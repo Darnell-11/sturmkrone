@@ -23,6 +23,8 @@ export interface ShowcaseOptions {
   onPlay: (kind: ArenaKind, slot?: number) => void;
   /** Fenster der 3D-Vorschau (CSS-Pixel), bei jeder Größenänderung */
   onWindow: (r: { x: number; y: number; w: number; h: number }) => void;
+  /** 4.93B-1-Overhaul: Hinweis zur Spielkamera der Vorschau an Land (Lauf-Tasten, Kamera, Zoom) */
+  landHint?: string;
   onBack: () => void;
   onStart: (spec: SpecId) => void;
   /** 4.9: Vorschau an Land bzw. auf See */
@@ -54,6 +56,7 @@ export class ClassShowcase {
       </nav>
       <section class="sc-stage" aria-label="Vorschau">
         <div class="sc-window"></div>
+        ${o.landHint ? `<p class="sc-hint">${esc(o.landHint)}</p>` : ''}
         <div class="sc-part" aria-live="polite"><b></b><ol class="sc-acts">${CINE_ACTS.map((a, i) => `<li data-act="${i}" title="${esc(ACT_LABEL[a])}">Akt ${i + 1} · ${ACT_SHORT[i]}</li>`).join('')}</ol></div>
         <div class="sc-play"><button class="mini sc-sea" data-a="sea" aria-pressed="false" title="Vorschau an Land (Übungsplatz) oder auf See (am Steuer gegen ein Zielschiff)">Vorschau: An Land</button><button class="mini" data-a="attack" title="Standardangriff: an Land die Kampf-Kombo, auf See eine Breitseite">⚔ Standardangriff</button><span class="sc-forms-bar" role="group" aria-label="Formen I bis X">${ROMAN.map((r, i) => `<button class="mini sc-fb" data-form="${i + 1}" data-roman="${r}" title="Form ${r} abspielen">${r}</button>`).join('')}</span><span class="sc-geist-bar" role="group" aria-label="Geistes-Faji">${[1, 2, 3, 4].map((g) => `<button class="mini sc-gb" data-geist="${g}" title="Geistes-Faji ${g} abspielen">G${g}</button>`).join('')}</span><button class="mini brass" data-a="ult" title="Level-60-Ultimate in drei Akten">✪ Ultimate</button><button class="mini sc-legend" data-a="legend" title="Legendäres Ultimate der Stufe 101 (${LEGEND_LABEL}) – für jede Klasse">${esc(LEGEND_BUTTON)}</button></div>
       </section>
@@ -92,6 +95,7 @@ export class ClassShowcase {
   sea = false;
   toggleSea(on = !this.sea) {
     this.sea = on;
+    this.root.classList.toggle('sea', on);
     const b = this.root.querySelector<HTMLElement>('[data-a="sea"]');
     if (b) { b.textContent = on ? 'Vorschau: Auf See' : 'Vorschau: An Land'; b.setAttribute('aria-pressed', String(on)); }
     this.o.onSea?.(on);
@@ -120,6 +124,7 @@ export class ClassShowcase {
     const cine = phase === 'ult' || phase === 'legend';
     p.classList.toggle('ult', cine);
     p.classList.toggle('on', !!label);
+    this.root.querySelector('.sc-hint')?.classList.toggle('off', !!label);
     for (const li of p.querySelectorAll<HTMLElement>('[data-act]')) li.classList.toggle('on', cine && +li.dataset.act! === act);
     for (const f of this.root.querySelectorAll<HTMLElement>('[data-form]')) f.classList.toggle('live', phase === 'form' && label.startsWith(`Form ${f.dataset.roman}:`));
     this.root.querySelector('.sc-ult')?.classList.toggle('live', phase === 'ult');

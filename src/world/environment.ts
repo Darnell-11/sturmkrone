@@ -75,7 +75,11 @@ export class Environment {
   readonly grade = {
     k: 0, horizon: new Color(), zenith: new Color(), fog: new Color(), light: new Color(1, 1, 1), lightK: 1, amb: new Color(1, 1, 1), ambK: 1,
     sea: new Color(), seaK: 0, fogFar: 0, fogShape: -1, exposure: 1,
+    /** 4.93B-1-Overhaul: wie rasch die Stimmung Sonne, Mond, Sterne und Sonnenhof verschluckt (Sichtbarkeit × (1 − min(1, k · discHide)); 0 = nie) */
+    discHide: 0,
   };
+  /** 4.93B-1-Overhaul: Sichtbarkeit von Sonne, Mond und Sternen nach `grade.discHide` (je Bild) – auch für die Sonnenscheibe (`Sky.follow`) */
+  private discVis = 1;
 
   /** Farbe in Richtung einer Tönung verschieben, ohne ihre Helligkeit zu ändern (nachts bleibt dunkel, mittags hell) */
   private tintKeepLum(c: Color, rgb: Rgb3, k: number) {
@@ -291,6 +295,13 @@ export class Environment {
     su.uFlash.value = flash * 0.6;
     su.uSunVis.value = pal.sunVis * (1 - greyK * 0.9);
     su.uMoonVis.value = pal.moonVis * (1 - greyK);
+    this.discVis = 1;
+    if (gr.k > 0 && gr.discHide > 0) {
+      // die Sturmfront verschluckt Sonne, Mond und Sterne (nur Uniforms; die Sonnenscheibe folgt über `Sky.follow`)
+      const hide = 1 - Math.min(1, gr.k * gr.discHide);
+      su.uSunVis.value *= hide; su.uMoonVis.value *= hide; su.uStars.value *= hide; su.uGlow.value.multiplyScalar(hide);
+      this.discVis = hide;
+    }
     su.uGrey.value = greyK;
 
     const cu = this.sky.cloudU;
@@ -448,7 +459,7 @@ export class Environment {
     ou.uRain.value = w.rain;
     this.ocean.follow(camera.position.x, camera.position.z, camera.position);
 
-    this.sky.follow(camera.position, pal.sunDir, pal.sunVis * (1 - greyK * 0.95));
+    this.sky.follow(camera.position, pal.sunDir, pal.sunVis * (1 - greyK * 0.95) * this.discVis);
     {
       // Regen nimmt Nebelfarbe und Licht auf: tags hell, nachts und im Unwetter dunkel, vor Sonne oder Mond glänzt er auf
       const rl = this.rainLook;

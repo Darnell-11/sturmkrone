@@ -21,8 +21,8 @@ export const SABRE_TUNING = Object.freeze({
   parryWindow: 1.1, parryHitStop: 0.06,
   /** Eingabepuffer (ms) – entspricht `ACTION_TUNING.bufferS` der Engine */
   bufferMs: 160,
-  /** Mikro-Hit-Stops (s): Kettenschläge bis Finisher */
-  microStop: Object.freeze([0.025, 0.055]) as readonly number[],
+  /** Mikro-Hit-Stops (s): Kettenschläge bis Finisher – 4.93B-1-Overhaul: jeder Treffer 0,035 – 0,055 s (spürbare Wucht) */
+  microStop: Object.freeze([0.035, 0.055]) as readonly number[],
   /** Kamera: Roll-Neigung bei Dash-Schnitten (Grad), Mikro-Ruck der Nahkampf-Stufe (Stärke) */
   rollDeg: 2.5, jolt: 0.32,
   /** Fechthaltung: Federn der Knie (Hz, m) wie auf schwankendem Deck */
@@ -63,12 +63,12 @@ const st = (stage: number, label: string, crouch: number, lean: number, twist: n
 
 /** Die sechs Stufen (Daten der Darstellung; die Treffer stehen in `SAEBEL_LIGHT`) */
 export const SABRE_COMBO: readonly SabreStage[] = Object.freeze([
-  st(1, 'Aufwärts-Enterhieb', 0.06, 0.12, -0.28, 0.8, 110, 'diagUp', 0.72, 1.15, 1.55, 1, 0.025),
-  st(2, 'Rippen-Finte', 0.04, 0.1, 0.42, 0.9, 130, 'backhand', -0.08, 1.25, 1.65, -1, 0.03),
-  st(3, 'Korsaren-Pirouette', 0.08, 0.06, 0.62, 1.1, 200, 'pirouette', 0.04, 1.05, 2.1, 0, 0.03),
-  st(4, 'Deck-Feger', 0.26, 0.3, -0.36, 1.0, 150, 'deckSweep', 0.02, 0.32, 1.9, 1, 0.035),
-  st(5, 'Zwillings-Kreuzschnitt', 0.1, 0.2, 0.18, 1.3, 100, 'crossTwin', 0.82, 1.2, 1.6, -1, 0.04),
-  st(6, 'Sturm-Ausfallstoß', 0.18, 0.42, 0.1, 1.6, 30, 'thrust', 0, 1.25, 2.4, 0, 0.05),
+  st(1, 'Aufwärts-Enterhieb', 0.06, 0.12, -0.28, 0.8, 110, 'diagUp', 0.72, 1.15, 1.55, 1, 0.035),
+  st(2, 'Rippen-Finte', 0.04, 0.1, 0.42, 0.9, 130, 'backhand', -0.08, 1.25, 1.65, -1, 0.04),
+  st(3, 'Korsaren-Pirouette', 0.08, 0.06, 0.62, 1.1, 200, 'pirouette', 0.04, 1.05, 2.1, 0, 0.04),
+  st(4, 'Deck-Feger', 0.26, 0.3, -0.36, 1.0, 150, 'deckSweep', 0.02, 0.32, 1.9, 1, 0.045),
+  st(5, 'Zwillings-Kreuzschnitt', 0.1, 0.2, 0.18, 1.3, 100, 'crossTwin', 0.82, 1.2, 1.6, -1, 0.045),
+  st(6, 'Sturm-Ausfallstoß', 0.18, 0.42, 0.1, 1.6, 30, 'thrust', 0, 1.25, 2.4, 0, 0.055),
 ]);
 
 const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -81,24 +81,106 @@ const L6 = timing('saebel.l6');
  */
 export const SAEBEL_LIGHT: ActionMove[] = [
   move({ id: 'saebel.l1', label: 'Aufwärts-Enterhieb', clip: 'Melee_1H_Attack_Slice_Diagonal', dur: 0.36, push: 0.8,
-    hits: [{ range: 2.7, arc: rad(110), up: 2.8, dmg: 0.42, poise: 9, knock: 2.5, hitstop: 0.025, shake: 0.1 }] }),
+    hits: [{ range: 2.7, arc: rad(110), up: 2.8, dmg: 0.42, poise: 9, knock: 2.5, hitstop: 0.035, shake: 0.12 }] }),
   move({ id: 'saebel.l2', label: 'Rippen-Finte', clip: 'Melee_1H_Attack_Slice_Horizontal', dur: 0.38, push: 0.9,
-    hits: [{ range: 2.8, arc: rad(130), dmg: 0.44, poise: 10, knock: 3, hitstop: 0.03, shake: 0.12 }] }),
+    hits: [{ range: 2.8, arc: rad(130), dmg: 0.44, poise: 10, knock: 3, hitstop: 0.04, shake: 0.14 }] }),
   move({ id: 'saebel.l3', label: 'Korsaren-Pirouette', clip: 'Melee_2H_Attack_Spinning', dur: 0.5, push: 1.1,
-    hits: [{ shape: 'arc', range: 3.1, arc: rad(200), dmg: 0.47, poise: 12, knock: 4, fx: 'spin', hitstop: 0.03, shake: 0.14 }] }),
+    hits: [{ shape: 'arc', range: 3.1, arc: rad(200), dmg: 0.47, poise: 12, knock: 4, fx: 'spin', hitstop: 0.04, shake: 0.16 }] }),
   move({ id: 'saebel.l4', label: 'Deck-Feger', clip: 'Melee_2H_Attack_Slice', dur: 0.44, push: 1.0,
-    hits: [{ range: 3.0, arc: rad(150), up: 1.2, down: 1.1, dmg: 0.5, poise: 14, knock: 3, launch: 1.5, hitstop: 0.035, shake: 0.18 }] }),
+    hits: [{ range: 3.0, arc: rad(150), up: 1.2, down: 1.1, dmg: 0.5, poise: 14, knock: 3, launch: 1.5, hitstop: 0.045, shake: 0.2 }] }),
   move({ id: 'saebel.l5', label: 'Zwillings-Kreuzschnitt', clip: 'Melee_1H_Attack_Chop', dur: 0.5, push: 1.3,
-    hits: ticks(2, 0.24, 0.56, { range: 2.9, arc: 1.75, dmg: 0.3, poise: 9, knock: 2, hitstop: 0.04, shake: 0.14 }, { knock: 4 }) }),
+    hits: ticks(2, 0.24, 0.56, { range: 2.9, arc: 1.75, dmg: 0.3, poise: 9, knock: 2, hitstop: 0.045, shake: 0.16 }, { knock: 4 }) }),
   move({
     id: 'saebel.l6', label: 'Sturm-Ausfallstoß', clip: 'Melee_1H_Attack_Stab', dur: L6.dur, ...span('Melee_1H_Attack_Stab', L6.f), push: 1.6, finisher: true, afterimage: true, vfx: 'wasser', color: '#00E5FF',
     hits: [
-      { shape: 'line', range: 3.4, width: 1.5, dmg: 0.62, poise: 24, knock: 7, fx: 'stab', hitstop: 0.05, shake: 0.26, at: L6.win },
+      { shape: 'line', range: 3.4, width: 1.5, dmg: 0.62, poise: 24, knock: 7, fx: 'stab', hitstop: 0.055, shake: 0.28, at: L6.win },
       // azurblaue Durchstoß-Schockwelle: wandernde Front 6,5 m, leichter Rückstoß
-      { shape: 'line', range: 6.5, width: 2.2, grow: true, dmg: 0.3, poise: 10, knock: 5, fling: 6, fx: 'stab', vfx: 'wasser', hitstop: 0.02, shake: 0.1, at: [L6.f + 0.02, Math.min(0.96, L6.f + 0.3)] },
+      { shape: 'line', range: 6.5, width: 2.2, grow: true, dmg: 0.3, poise: 10, knock: 5, fling: 6, fx: 'stab', vfx: 'wasser', hitstop: 0.035, shake: 0.12, at: [L6.f + 0.02, Math.min(0.96, L6.f + 0.3)] },
     ],
   }),
 ];
+
+// ---------------------------------------------------------------------------------------------------------------
+// 4.93B-1-Overhaul – Körper-Biomechanik (Rig-Schicht `strikeLayer` über dem Clip)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Ganzkörper-Bewegung eines Säbel-Hiebs: Ausholen (Antizipation) → Schlag (beschleunigt bis zum Treffer) → Nachschwung und Rückkehr. Je Größe
+ * ein Paar [Ausholen, Schlag]. Vorzeichen wie die Kino-Posen: Drehung + = nach links, Neigung + = nach vorn; Hüfte und Brust drehen getrennt –
+ * im Ausholen gegeneinander (Torsion, die Schulter holt aus), im Schlag führt die Hüfte, die Brust peitscht hinterher.
+ */
+export interface SabreMotion {
+  /** Anteil der Bewegung bis zum Ende des Ausholens bzw. bis zum Treffer */
+  wind: number; hit: number;
+  /** Hüft-Eindrehung (rad) */
+  hip: readonly [number, number];
+  /** Schulter-/Brust-Drehung (rad, relativ zur Hüfte) */
+  chest: readonly [number, number];
+  /** Oberkörper-Neigung (rad, + vorn) */
+  lean: readonly [number, number];
+  /** Knie-Federung: Absenken der Hüfte (m) */
+  sink: readonly [number, number];
+  /** Seitenneigung der Wirbelsäule (rad, + links) für Diagonalen */
+  roll: readonly [number, number];
+  /** rechter Oberarm: Ausholen nach hinten (+) bzw. vorn (−) in rad */
+  arm: readonly [number, number];
+  /** Schritt-Vorstoß: die Hüfte schiebt im Schlag so weit nach vorn (m), das vordere Knie fängt ab */
+  step: number;
+  /** Zahl schneller Pendel im Schlag (Zehnfach-Tanz, Tornado: Hüfte und Brust schwingen mit jedem Schnitt) */
+  osc?: number;
+}
+const mo = (wind: number, hit: number, hip: [number, number], chest: [number, number], lean: [number, number], sink: [number, number], roll: [number, number], arm: [number, number], step: number, osc = 0): SabreMotion =>
+  Object.freeze({ wind, hit, hip: Object.freeze(hip), chest: Object.freeze(chest), lean: Object.freeze(lean), sink: Object.freeze(sink), roll: Object.freeze(roll), arm: Object.freeze(arm), step, osc });
+
+/** Die sechs Kombo-Stufen und die zehn Formen (Kennung des Angriffs → Bewegung) */
+export const SABRE_MOTION: Readonly<Record<string, SabreMotion>> = Object.freeze({
+  // 1 Aufwärts-Enterhieb: tief links ausholen, mit dem Aufrichten diagonal nach oben rechts reißen
+  'saebel.l1': mo(0.28, 0.5, [0.14, -0.2], [0.28, -0.34], [0.14, -0.04], [0.08, 0.02], [0.08, -0.14], [-0.2, -0.55], 0.16),
+  // 2 Rippen-Finte: Klinge quer vor dem Körper links, Rückhand nach rechts, die Hüfte führt
+  'saebel.l2': mo(0.26, 0.48, [0.16, -0.3], [0.36, -0.46], [0.06, 0.16], [0.05, 0.08], [0, -0.06], [0.1, -0.4], 0.15),
+  // 3 Korsaren-Pirouette: tief rechts aufgezogen, der ganze Körper dreht durch (200°-Fächer)
+  'saebel.l3': mo(0.24, 0.55, [-0.2, 0.46], [-0.32, 0.52], [0.04, 0.12], [0.1, 0.13], [0, 0.08], [0.3, -0.3], 0.2),
+  // 4 Deck-Feger: tiefe Knie, weit vorgelehnt knapp über den Planken
+  'saebel.l4': mo(0.3, 0.52, [-0.16, 0.24], [-0.3, 0.36], [0.16, 0.44], [0.12, 0.28], [0, 0.12], [0.35, -0.3], 0.24),
+  // 5 Zwillings-Kreuzschnitt: Klinge hoch, zurückgelehnt – zwei Schnitte mit Vorstoß
+  'saebel.l5': mo(0.22, 0.5, [-0.1, 0.22], [-0.22, 0.3], [-0.1, 0.3], [0.04, 0.12], [0.12, -0.16], [-0.6, -0.2], 0.28, 2),
+  // 6 Sturm-Ausfallstoß: tiefe Spannung, rechte Schulter zurück – dann der gestreckte Ausfallschritt
+  'saebel.l6': mo(0.34, 0.5, [-0.18, 0.16], [-0.26, 0.32], [0.06, 0.5], [0.18, 0.22], [0, 0], [0.5, -0.62], 0.34),
+  // Formen I – X
+  'saebel.k1': mo(0.3, 0.5, [0.1, -0.22], [0.2, -0.36], [-0.08, 0.26], [0.05, 0.1], [0.1, -0.1], [-0.5, -0.3], 0.24),
+  'saebel.k2': mo(0.2, 0.5, [-0.2, 0.2], [-0.2, 0.36], [-0.26, 0.46], [0.16, 0.2], [0, 0], [0.4, -0.6], 0.3),
+  'saebel.k3': mo(0.24, 0.62, [-0.3, 0.6], [-0.42, 0.72], [0.04, 0.1], [0.12, 0.16], [0, 0.06], [0.2, -0.2], 0.08, 3),
+  'saebel.k4': mo(0.2, 0.45, [-0.14, 0.18], [-0.3, 0.26], [0.3, 0.5], [0.25, 0.2], [0, 0], [0.45, -0.66], 0.3),
+  'saebel.k5': mo(0.22, 0.5, [-0.18, 0.3], [-0.36, 0.46], [-0.1, 0.3], [0.08, 0.12], [0.14, -0.14], [0.2, -0.4], 0.24, 3),
+  'saebel.k6': mo(0.26, 0.6, [-0.3, 0.7], [-0.5, 0.8], [0.12, -0.2], [0.2, 0.02], [0, 0], [0.2, -0.5], 0.06, 4),
+  'saebel.k7': mo(0.12, 0.82, [0.12, -0.2], [0.26, -0.32], [-0.05, 0.3], [0.12, 0.15], [0, -0.08], [-0.2, -0.45], 0.24),
+  'saebel.k8': mo(0.24, 0.5, [-0.2, 0.32], [-0.3, 0.42], [0.3, 0.42], [0.24, 0.18], [0, 0.1], [0.4, -0.5], 0.3),
+  'saebel.k9': mo(0.3, 0.52, [-0.2, 0.26], [-0.3, 0.36], [0.45, -0.26], [0.32, 0.0], [0.04, -0.2], [0.55, -0.85], 0.24),
+  'saebel.k10': mo(0.1, 0.84, [-0.2, 0.3], [-0.3, 0.5], [0.1, 0.26], [0.15, 0.12], [0, 0.08], [0.2, -0.4], 0.18, 10),
+});
+
+/** Bewegung eines Säbel-Angriffs (Kennung der Engine) bzw. null */
+export const sabreMotionOf = (moveId: string | null | undefined): SabreMotion | null => (moveId ? SABRE_MOTION[moveId] ?? null : null);
+
+const sm = (x: number) => { const k = x < 0 ? 0 : x > 1 ? 1 : x; return k * k * (3 - 2 * k); };
+
+/**
+ * Hüllkurve einer Größe über die Bewegung (u = 0 … 1 der Angriffsdauer, rein, getestet): bis `wind` weich ins Ausholen (a), dann beschleunigt
+ * (kubisch) bis zum Treffer in den Schlag (b), danach ein kurzes Überschwingen (Nachschwung, +12 %) und die Rückkehr in die Fechthaltung (0)
+ */
+export function strikeCurve(u: number, wind: number, hit: number, a: number, b: number): number {
+  const x = u < 0 ? 0 : u > 1 ? 1 : u;
+  if (x <= wind) return a * sm(x / Math.max(1e-4, wind));
+  if (x <= hit) { const q = (x - wind) / Math.max(1e-4, hit - wind); return a + (b - a) * q * q * q; }
+  const r = (x - hit) / Math.max(1e-4, 1 - hit);
+  // Nachschwung (das erste Fünftel überschwingt um bis zu 12 %), erst danach die Rückkehr
+  return b * (1 + 0.12 * Math.sin(Math.PI * Math.min(1, r / 0.3))) * (1 - sm((r - 0.2) / 0.8));
+}
+
+/** Schritt-Vorstoß über die Bewegung: Null im Ausholen, voll im Treffer, dann zurück (die Engine trägt die Figur selbst weiter) */
+export function strikeStep(u: number, m: SabreMotion): number {
+  return strikeCurve(u, m.wind, m.hit, 0, m.step);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Zehn Formen
@@ -189,6 +271,25 @@ export const SABRE_SFX = Object.freeze({
 });
 /** Sprachzeile des Ultimates („Sturmflut der Hundert Schnitte!“) in `src/data/voiceLines.json` */
 export const SABRE_VOICE = 'cry_sturmflut';
+/**
+ * 4.93B-1-Overhaul – deutsche Anime-Synchro (Kokoro „Martin“ / „Victoria“, `src/data/voiceLines.json`): Kombo-Finisher (Stufe 6), die zehn Formen,
+ * der Konter der Gezeiten-Parade und das Ultimate. Spielt in Spiel UND Klassenvorschau (`audio.heroCry`).
+ */
+export const SABRE_CRY = Object.freeze({
+  finisher: 'cry_saebel_durchbruch',
+  forms: Object.freeze(['cry_saebel_k1', 'cry_saebel_k2', 'cry_saebel_k3', 'cry_saebel_k4', 'cry_saebel_k5', 'cry_saebel_k6', 'cry_saebel_k7', 'cry_saebel_k8', 'cry_saebel_k9', 'cry_saebel_k10']) as readonly string[],
+  counter: 'cry_saebel_konter',
+  ult: SABRE_VOICE,
+});
+/** Kampfruf der Form 1 … 10 */
+export const sabreFormCry = (slot: number): string => SABRE_CRY.forms[Math.max(0, Math.min(9, Math.round(slot) - 1))];
+/** alle Sprachzeilen des Säbels (13) */
+export const SABRE_VOICES: readonly string[] = Object.freeze([SABRE_CRY.finisher, ...SABRE_CRY.forms, SABRE_CRY.counter, SABRE_CRY.ult]);
+/**
+ * 4.93B-1-Overhaul: Musik-Untermalung des Ultimates – treibende Anime-Taiko- und Staccato-Streicher-Steigerung über 1,6 s, in Takt 3 für 140 ms
+ * auf −30 dB (Totenstille), beim Einrast-Klick ein tiefer Orchester-Brass- und Sub-Bass-Schlag (`scripts/audio/sfx_recipes.py`, Bus Musik)
+ */
+export const SABRE_MUSIC = 'sabre_ult_music_swell';
 /** Alle Klänge des Kits */
 export const SABRE_SOUNDS: readonly string[] = Object.freeze([...SABRE_SFX.combo, SABRE_SFX.draw, SABRE_SFX.sheath, SABRE_SFX.parry, SABRE_SFX.dash, SABRE_SFX.tornado, SABRE_SFX.ultBurst]);
 
@@ -201,6 +302,9 @@ export const SABRE_KIT = Object.freeze({
   vfx: Object.freeze(['vfx_sabre_flurry_arcs']) as readonly string[],
   sounds: SABRE_SOUNDS,
   voice: SABRE_VOICE,
+  /** 4.93B-1-Overhaul: alle 13 Sprachzeilen und die Musik-Untermalung des Ultimates */
+  voices: SABRE_VOICES,
+  music: SABRE_MUSIC,
 });
 
 /** Form X: Tonhöhe des Schnitts i (0 … 9) – stufenweise ansteigend */

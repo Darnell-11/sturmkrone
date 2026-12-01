@@ -178,7 +178,7 @@ describe('Vertrag Spiel ↔ Manifest (scripts/audio/build_audio_bank.py)', () =>
     for (const c of Object.values(SWING_CUES)) used.add(c.id);
     for (const st of ['saebel', 'doppel', 'langklinge', 'zweihaender', 'sturmfaust', 'erdspalter', 'feuer', 'priester']) for (const id of classSounds(st)) used.add(id);
     for (const id of ['ult.beat1', 'ult.beat2', 'ult.beat3', 'ult.subpunch', 'ult.ring', 'ult.erdspalter', 'ult.himmelssturz', 'fist.shockwave', 'fist.finisher',
-      'ship.mastbreak', 'ship.nail', 'ship.bucket', 'ship.grapple', 'ship.rope', 'amb.wind', 'amb.waves', 'amb.gull', 'amb.hull', 'amb.creak', 'magic.element', 'magic.lightrune']) used.add(id);
+      'ship.mastbreak', 'ship.nail', 'ship.bucket', 'ship.grapple', 'ship.rope', 'amb.gust', 'amb.waves', 'amb.gull', 'amb.hull', 'amb.creak', 'magic.element', 'magic.lightrune']) used.add(id);
     for (const id of used) expect(m.sounds[id], id).toBeTruthy();
     for (const [id, s] of Object.entries(m.sounds)) {
       expect(s.files.length, id).toBeGreaterThan(0);
@@ -190,8 +190,12 @@ describe('Vertrag Spiel ↔ Manifest (scripts/audio/build_audio_bank.py)', () =>
         expect(readFileSync(p).subarray(0, 4).toString('latin1')).toBe('OggS');
       }
     }
-    // Schleifen: Wellen, Wind, Rumpf-Grollen
-    for (const id of ['amb.wind', 'amb.waves', 'amb.hull']) expect(m.sounds[id].loop, id).toBe(true);
+    // Schleifen: Wellen und Rumpf-Grollen – 4.93B-1-Overhaul: der Wind ist KEINE Schleife mehr (Dauer-Rauschen, „Staubsauger“), nur einzelne Böen
+    for (const id of ['amb.waves', 'amb.hull']) expect(m.sounds[id].loop, id).toBe(true);
+    expect(m.sounds['amb.wind'], 'amb.wind').toBeUndefined();
+    expect(m.sounds['amb.gust'].loop).toBe(false);
+    // keine Schleife auf Kampf-, Klingen- oder Wind-Klängen
+    for (const [id, s] of Object.entries(m.sounds)) if (/^(blade|sabre|fist|ult|amb\.gust|sea)/.test(id)) expect(s.loop, id).toBe(false);
     // Basis-Slots Phase 1 (Klingen & Magie) und die Nahkampf-, See- und Crew-Klänge mit Varianten (organische Variation)
     for (const id of ['blade.saber', 'blade.parry', 'blade.longsword', 'blade.greatsword', 'blade.dagger', 'magic.element', 'magic.lightrune', 'fist.impact', 'ship.cannon', 'ship.nail', 'step.wood', 'step.sand']) {
       expect(m.sounds[id].files.length, id).toBeGreaterThanOrEqual(2);

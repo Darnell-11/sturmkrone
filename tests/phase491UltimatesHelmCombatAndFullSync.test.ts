@@ -13,7 +13,7 @@ import { ULTIMATES, ULTIMATE_ORDER } from '../src/data/cataclysms';
 import { ULTIMATE_CINEMATICS } from '../src/graphics/ultimateCinematics';
 import { CIRCLE_ULTS, SEA_ART, SEA_GEIST, SEA_ULT, helmTravel, pickHelmTarget, seaUltAnchor, type HelmCandidate } from '../src/data/seaArts';
 import type { NavalSystem } from '../src/naval/naval';
-import { ARENA, ARENA_DEMO, arenaLabel, arenaTargets, aspectPull, freeWindowHeight, landCameraPose, seaCameraPose, type ArenaCam } from '../src/data/showcaseArena';
+import { ARENA, ARENA_DEMO, arenaLabel, arenaTargets, aspectPull, freeWindowHeight, seaCameraPose, type ArenaCam } from '../src/data/showcaseArena';
 import { ROMAN } from '../src/data/classShowcase';
 import { TOUCH_SEA, TOUCH_SEA_PAGE2, TOUCH_SEA_PAGE3 } from '../src/data/touchLayout';
 import { HELM_GEIST_ACTIONS } from '../src/data/actions';
@@ -293,9 +293,6 @@ describe('Klassen-Vorschau in der echten Welt: an Land vor den Übungspuppen, au
     expect(Math.hypot(c.px, c.pz)).toBeGreaterThan(wide);
     expect(aspectPull(1.6)).toBe(1);
     expect(aspectPull(0.46)).toBeGreaterThan(1.9);
-    landCameraPose(0, 0, 0, 6, 0, 1.4, c);
-    expect(Math.abs(c.pz)).toBeGreaterThan(5);
-    expect(c.lx).toBeCloseTo(3, 6);
   });
 
   it('Handy: decken die Knöpfe mehr als ein Viertel des Fensters ab, zielt die Kamera in den freien Teil darüber (PC bleibt unverändert)', () => {

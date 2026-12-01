@@ -40,7 +40,7 @@ import { randomLook, sanitizeLook, type CharacterLook, type NpcRole } from '../d
 import { CAMERA_PLANES, type QualityConfig } from '../data/qualityTiers';
 import { HOME_SPAWN, WORLD_SCALE } from '../data/world';
 import { WATER_RESCUE, pierLandEnd, rescueKind } from '../data/waterWalk';
-import { FLAGSHIP, TUTORIAL } from '../data/prologue';
+import { FLAGSHIP, GRADES, TUTORIAL } from '../data/prologue';
 import { PrologueLive, type PrologueHost, type PrologueUi } from './prologueLive';
 import type { WorldGates } from '../story/tutorialInstance';
 import { SharedPresence, type PresenceHost } from './sharedPresence';
@@ -54,7 +54,7 @@ import { elementVoice, formVoiceLayer } from '../audio/classVoices';
 import { SEA_ART, SEA_GEIST, SEA_ULT, helmTravel, seaArtCd, seaArtDamage, seaFamily, seaGeistDamage, seaUltAnchor, PRIEST_FLEET_BLESS } from '../data/seaArts';
 import { SEA_CINE_SCALE } from '../graphics/formCinema';
 import { ART_ACTIONS, GEIST_ACTIONS, HELM_GEIST_ACTIONS, type ActionId } from '../data/actions';
-import { ARENA, ARENA_DEMO, KINO_PHASE_CHIPS, LEGEND_STAGE_CHIPS, arenaTargets, landCameraPose, seaCameraPose, type ArenaCam, type ArenaKind, type ArenaPart } from '../data/showcaseArena';
+import { ARENA, ARENA_DEMO, KINO_PHASE_CHIPS, LEGEND_STAGE_CHIPS, arenaTargets, seaCameraPose, type ArenaCam, type ArenaKind, type ArenaPart } from '../data/showcaseArena';
 import type { MmoClient } from '../net/mmoClient';
 import type { PlayerState } from '../net/mmoProtocol';
 import { rideToWorld, safeZoneAt, worldToRide, type PartyStance } from '../net/partyRules';
@@ -128,7 +128,7 @@ import type { AssistView } from '../ui/fighterHud';
 import type { ActionHit, ActionMove, ActionSkill, UltimateSpec } from '../data/actionKit';
 import { decisiveHit, formCinema, geistCinema, hitReach, projectileTime, type FormCinema } from '../graphics/formCinema';
 import { DIRECTOR_PHASES, DIRECTOR_TIMELINES, EndgameDirector, SABRE_ULT, autoActionOf, directorTimeline, formTimeline, isKinoStyle, isSabreStyle, stageAt, ultimateActionOf, type DirectorTimeline } from '../graphics/endgameDirector';
-import { SABRE_COMBO, SABRE_KIT, SABRE_SFX, SABRE_TUNING, danceRate } from '../data/sabreForms';
+import { SABRE_COMBO, SABRE_CRY, SABRE_KIT, SABRE_SFX, SABRE_TUNING, danceRate } from '../data/sabreForms';
 import { loadSabreVfx } from '../graphics/vfxMeshes';
 import { bearingTo, cannonStationFor, combatModeOf, stationSide, type CannonStation, type CombatMode } from '../combat/combatModes';
 import { CombatSystem } from '../combat/combat';
@@ -318,9 +318,10 @@ function visibleIn(o: Object3D, root: Object3D): boolean {
 }
 const CINE_TMP = new Vector3();
 /** 4.93B-1: Klänge des Säbel-Kits (zwölf Effekte und die Sprachzeile des Ultimates) */
-const SABRE_KIT_AUDIO: readonly string[] = [...SABRE_KIT.sounds, `voice.${SABRE_KIT.voice}`];
+/** 4.93B-1-Overhaul: alle Klänge, die 13 Sprachzeilen und die Musik-Untermalung des Säbel-Kits */
+const SABRE_KIT_AUDIO: readonly string[] = [...SABRE_KIT.sounds, SABRE_KIT.music, ...SABRE_KIT.voices.map((v) => `voice.${v}`)];
 /** 4.93B-1: Landeabstände hinter dem Ziel (m), der Reihe nach versucht */
-const SABRE_LAND_STEPS = [SABRE_ULT.landBehind, 6, 4.5, 2.5] as const;
+const SABRE_LAND_STEPS = [SABRE_ULT.landBehind, 7.75, 7, 6.25, 5.5, 4.75, 4, 3.25, 2.5] as const;
 const CINE_TMP2 = new Vector3();
 const CINE_P = { x: 0, y: 0, z: 0 };
 const CINE_KICK = { x: 0, y: 0, z: 0 };
@@ -1462,6 +1463,8 @@ export class SeaWorld {
       this.combat.onPeerHit = (id, raw) => this.onPeerHit?.(id, raw, true);
       this.combat.vfxHit = (x, y, z, dx, dz, col, el, heavy, crit, launch) => {
         this.cataclysm.hitImpact(x, y, z, dx, dz, col, el, heavy, crit);
+        // 4.93B-1-Overhaul: jeder Säbel-Treffer mit hell aufblitzenden Metall-Funken und Salzwasser-Gischt
+        if (isSabreStyle(this.foot?.fighter.style)) this.cataclysm.kino.sabreHit(x, y, z, dx, dz, heavy || crit);
         if (launch >= 6) this.cataclysm.launchFx(x, y, z, col);
       };
       this.combat.onSpawn = (o) => this.warmHook?.(o);
@@ -1554,8 +1557,10 @@ export class SeaWorld {
         const tx = f.x + Math.sin(f.yaw) * reach, tz = f.z + Math.cos(f.yaw) * reach;
         const code = swingCode(f.style, mv.id);
         this.sharedEnts?.sendAct('swing', f.x, f.y, f.z, f.yaw, f.style, mv.vfx || st.element, 0, tx, this.kinoY(tx, tz, f.y), tz, this.mode === 'sail' || this.ownDeck, code);
-        // 4.93-Audio: Kampfruf der Spielfigur bei Kombo-Stufe 3+, schwerem Schlag und Finisher (selten, nie zu dicht)
-        if (chainStage(code) >= 3 || code === SWING_CODE.heavy || code === SWING_CODE.finisher) audio.heroShout('combo', code === SWING_CODE.finisher ? 0.6 : 0.18);
+        // 4.93-Audio: Kampfruf der Spielfigur bei Kombo-Stufe 3+, schwerem Schlag und Finisher (selten, nie zu dicht);
+        // 4.93B-1-Overhaul: der Säbel ruft beim Kombo-Finisher (Stufe 6) „Durchbruch!“ – die Formen haben ihre eigenen Rufe
+        if (isSabreStyle(f.style)) { if (chainStage(code) === 6) audio.heroCry(SABRE_CRY.finisher, 0.95); }
+        else if (chainStage(code) >= 3 || code === SWING_CODE.heavy || code === SWING_CODE.finisher) audio.heroShout('combo', code === SWING_CODE.finisher ? 0.6 : 0.18);
       },
       onSwing: (mv, h, f) => {
         const st = ACTION_STYLES[f.style];
@@ -2194,7 +2199,7 @@ export class SeaWorld {
     return this.ground.islandAt(f.x, f.z) ? 'sand' : 'water';
   }
 
-  readonly sabreStats = { stages: 0, ticks: 0, parries: 0, parryLanded: 0, deflects: 0, tideMax: 0, vanish: 0, lands: 0, clicks: 0, kitLoads: 0, kitReleases: 0, sprintTrail: 0 };
+  readonly sabreStats = { stages: 0, ticks: 0, parries: 0, parryLanded: 0, deflects: 0, tideMax: 0, vanish: 0, lands: 0, clicks: 0, kitLoads: 0, kitReleases: 0, sprintTrail: 0, iai: 0, tsuba: 0, dives: 0, landBack: 0, stormMax: 0 };
 
   /** Kettenstufe 1 – 5: Schnittspur, Klang, Kamera-Neigung (Stufe 2 Nahkampf) – die Stufe 6 führt die Regie (`saebel.l6`) */
   private sabreStage(stage: number, f: FighterState) {
@@ -2234,6 +2239,8 @@ export class SeaWorld {
   private sabreParry(landed: number, f: FighterState) {
     this.cataclysm.kino.parryFlash(f.x, f.y, f.z, f.yaw);
     audio.sabre(SABRE_SFX.parry, 1, { x: f.x, y: f.y + 1.2, z: f.z });
+    // 4.93B-1-Overhaul: der erfolgreiche Konter – „Zu langsam!“
+    if (landed) audio.heroCry(SABRE_CRY.counter, 1);
     const tl = this.kino.tl;
     if (tl && tl.style === 'saebel' && tl.slot === 7 && this.kino.impactNow()) this.kinoImpactFx(tl, SABRE_TUNING.parryHitStop);
     this.hitstop.t = Math.max(this.hitstop.t, SABRE_TUNING.parryHitStop);
@@ -2276,7 +2283,9 @@ export class SeaWorld {
     this.sabreStats.kitLoads++;
     // Klänge: die eigene Klasse lädt sie über `bank.enterClass` (Bereich audio:class:saebel); die Vorschau und der Sichtkontakt zu einem
     // Säbel-Mitspieler laden die zwölf Klänge und die Sprachzeile hier in ihren eigenen Bereich (frei mit `dropSabreKit`)
-    if (scope !== 'class:saebel') void audio.bank.prefetch(SABRE_KIT_AUDIO, scope);
+    // 4.93B-1-Overhaul (Klassenvorschau-Synchro): sofort und parallel – die Vorschau spielt Stimmen und Klingen-Klänge vom ersten Knopfdruck an
+    if (scope === 'preview:saebel') void audio.bank.prefetchNow(SABRE_KIT_AUDIO, scope);
+    else if (scope !== 'class:saebel') void audio.bank.prefetch(SABRE_KIT_AUDIO, scope);
     void Promise.all([
       streamGearModels(SABRE_KIT.gear, scope, false),
       loadSabreVfx(scope, () => this.cataclysmFx.adoptMeshes()),
@@ -2309,24 +2318,54 @@ export class SeaWorld {
   private sabreUltFrame(t: number, t0: number) {
     const pl = this.player, foot = this.foot;
     if (!pl || !foot) return;
-    const helm = this.kino.mode === 'helm';
-    if (!helm && t0 < SABRE_ULT.vanish && t >= SABRE_ULT.vanish) { pl.holder.visible = false; this.sabreHidden = true; this.sabreStats.vanish++; }
-    if (t0 < SABRE_ULT.appear && t >= SABRE_ULT.appear) {
+    const U = SABRE_ULT, helm = this.kino.mode === 'helm' || this.helmUlt.live, A = this.kinoAt, K = this.cataclysm.kino;
+    // die Klänge der Scheide (Ziehen, Klick) kommen während der Sturmflut aus der Klang-Choreografie (audio.kinoBegin) – nie doppelt
+    this.sabreUltClick = t < U.total;
+    // Akt I – Einstellung 1: Iai-Haltung, der Säbel steckt in der Hüftscheide (Hand am Griff, Hand am Scheidenmund)
+    if (t0 <= 0.001 && t > 0) { pl.iaiReady(); this.sabreStats.iai++; }
+    // Einstellung 3: der Daumen drückt die Klinge zwei Zentimeter aus der Scheide – Glanz am Scheidenmund, ein weißer Blitz über die Schneide
+    if (t0 < U.drawClick && t >= U.drawClick) {
+      const hip = pl.charSockets?.get('hipLeft') ?? null;
+      if (hip) { hip.getWorldPosition(CINE_TMP); K.tsubaFlash(CINE_TMP.x, CINE_TMP.y + 0.1, CINE_TMP.z, foot.fighter.yaw); }
+      this.sabreStats.tsuba++;
+    }
+    // Akt II – Einstellung 4: Blitz-Antritt – er zieht und verschwindet (zu Fuß; am Steuerrad bleibt er am Bug und zieht dort)
+    if (t0 < U.vanish && t >= U.vanish) {
+      pl.sheatheSabre(false);
+      if (!helm) { pl.holder.visible = false; this.sabreHidden = true; }
+      this.sabreStats.vanish++;
+    }
+    // Einstellung 10: über dem pulsierenden Azur-Gitter erscheint er und stößt von oben zum X-Kreuzschnitt herab – nur in der Darstellung
+    // (die Kampf-Position bleibt bis zur Landung am Start: der X-Kreuzschnitt der Engine trifft von dort aus die Zone)
+    if (!helm && t >= U.grid && t < U.appear) {
+      if (t0 < U.grid) { pl.holder.visible = true; this.sabreHidden = false; this.sabreStats.dives++; }
+      const k = Math.min(1, (t - U.grid) / Math.max(0.05, U.strike - U.grid));
+      this.sabreDiveY = U.diveH * (1 - k * k) + 0.9 * k;
+      this.sabreDiveX = A.tx - foot.x; this.sabreDiveZ = A.tz - foot.z;
+      const gy = this.kinoY(A.tx, A.tz, foot.y);
+      if (Number.isFinite(gy)) this.sabreDiveY += gy - foot.y;
+    } else { this.sabreDiveY = 0; this.sabreDiveX = 0; this.sabreDiveZ = 0; }
+    // Akt III – Einstellung 12: Slow-Motion-Landung hinter dem Ziel, mit dem Rücken zum Gegner
+    if (t0 < U.appear && t >= U.appear) {
       if (!helm) this.sabreLand();
       if (this.sabreHidden) { pl.holder.visible = true; this.sabreHidden = false; }
       this.sabreStats.lands++;
     }
-    if (t0 < SABRE_ULT.land && t >= SABRE_ULT.land) pl.sheatheSabreQuick();
-    if (t0 < SABRE_ULT.click && t >= SABRE_ULT.click) {
-      this.sabreUltClick = true;
+    // langsam und kontrolliert zurück in die Scheide (0,65 s Echtzeit) …
+    if (t >= U.sheathFrom && t < U.click) pl.sheathProgress((t - U.sheathFrom) / U.sheathDur);
+    // … exakt im Einrast-Klick zerreißt das Gitter (Welt-Zeitachse der Kataklysmus-Regie)
+    if (t0 < U.click && t >= U.click) {
       pl.finishSheath();
-      this.sabreUltClick = false;
       foot.sabreRested();
       this.sabreStats.clicks++;
     }
   }
   private sabreHidden = false;
   private sabreUltClick = false;
+  /** 4.93B-1-Overhaul: Versatz der Darstellung des Kapitäns über dem Azur-Gitter (Einstellung 10, m) */
+  private sabreDiveY = 0;
+  private sabreDiveX = 0;
+  private sabreDiveZ = 0;
 
   /**
    * Landung hinter dem Ziel: Linie vom Start durch die Zielzone, ein Stück dahinter auf festem Boden (sonst so nah wie möglich). Gibt es dort
@@ -2342,6 +2381,7 @@ export class SeaWorld {
       if (!this.ground.islandAt(x, z)) continue;
       const h = this.groundProxy.height(x, z, A.oy + 2);
       if (!Number.isFinite(h) || Math.abs(h - A.oy) > 2.5) continue;
+      this.sabreStats.landBack = back;
       foot.place(x, z, yaw, this.groundProxy);
       return;
     }
@@ -2351,7 +2391,7 @@ export class SeaWorld {
   /** Säbel gezogen bzw. eingerastet (Figur der Spielfigur): Glanz an der Scheidenmündung, Klang (beim Ultimate klickt die Regie selbst) */
   private readonly onSabreSheath = (kind: 'draw' | 'click', x: number, y: number, z: number) => {
     this.cataclysm.kino.bladeGlint(x, y, z, kind === 'draw');
-    if (!this.sabreUltClick) audio.sabre(kind === 'draw' ? SABRE_SFX.draw : SABRE_SFX.sheath, 0.9, { x, y, z });
+    if (!(this.sabreUltClick && this.kino.tl?.id === 'saebel.u')) audio.sabre(kind === 'draw' ? SABRE_SFX.draw : SABRE_SFX.sheath, 0.9, { x, y, z });
   };
 
   /**
@@ -2399,6 +2439,10 @@ export class SeaWorld {
       this.hitstop.t = Math.max(this.hitstop.t, Math.min(tl.impactMs / 1000, stopCap));
       this.hitstop.scale = Math.min(this.hitstop.scale, tl.hitStop);
       this.kinoStats.frames++;
+    } else if (tl.style === 'saebel' && tl.kind === 'form' && !this.cine.active) {
+      // 4.93B-1-Overhaul: auch die Säbel-Formen ohne Impact-Frame (I – III) halten im Treffermoment 0,045 s an (spürbare Wucht)
+      this.hitstop.t = Math.max(this.hitstop.t, SABRE_TUNING.microStop[1] - 0.01);
+      this.hitstop.scale = Math.min(this.hitstop.scale, 0.05);
     }
     const yaw = this.kinoAt.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw);
     switch (tl.shakeDir) {
@@ -2592,6 +2636,36 @@ export class SeaWorld {
     if (st.dark > this.cataclysm.kinoDark) this.cataclysm.kinoDark = st.dark;
     if (st.shakeNow > 0) { this.hitShake.shake(st.shakeNow); this.kinoStats.remoteShakes++; }
   }
+
+  /**
+   * 4.93B-1-Overhaul: „Der Himmel verdunkelt sich zu Sturmgrau-Blau“ – die Licht-Stimmung `sturm` des Prologs (`Environment.grade`: Himmel,
+   * Wolken, Nebelfarbe, Sonnen- und Himmelslicht, Meer; nur Farben und Uniforms, kein neues Programm) folgt der Verdunkelung der eigenen
+   * Sturmflut bzw. der eines Mitspielers in der Nähe (`RemoteActionStage.storm`). Sichtweite und Nebelform bleiben (die Teleobjektiv-Einstellung
+   * am Steuerrad zeigt das Zielschiff in 650 m). Läuft der Prolog, führt er `grade` allein.
+   */
+  private stormGradeFrame(frameDt: number, inMenu: boolean) {
+    if (this.prologueRunning) { if (this.stormOwn) this.env.grade.discHide = 0; this.stormK = 0; this.stormOwn = false; return; }
+    const own = !inMenu && this.kino.tl?.id === 'saebel.u' ? Math.min(1, this.darkK / 0.82) : 0;
+    const remote = !inMenu && this.remoteFx ? this.remoteFx.stage.storm : 0;
+    const want = own > remote ? own : remote;
+    if (want <= 0 && !this.stormOwn) return;
+    const gr = this.env.grade;
+    if (!this.stormOwn) {
+      const g = GRADES.sturm;
+      gr.horizon.set(g.horizon); gr.zenith.set(g.zenith); gr.fog.set(g.fog); gr.light.set(g.light); gr.amb.set(g.amb); gr.sea.set(g.sea);
+      gr.lightK = g.lightK; gr.ambK = g.ambK; gr.seaK = g.seaK; gr.exposure = g.exposure; gr.fogFar = 0; gr.fogShape = -1;
+      // Sonne, Mond und Sterne verschwinden rasch hinter der Front (ab k ≈ 0,4 ganz)
+      gr.discHide = 2.5;
+      this.stormOwn = true;
+    }
+    // hinein so schnell wie die Verdunkelung, hinaus weich
+    this.stormK += (want - this.stormK) * (want > this.stormK ? 1 : Math.min(1, frameDt * 4));
+    if (want <= 0 && this.stormK < 0.004) { gr.k = 0; gr.discHide = 0; this.stormK = 0; this.stormOwn = false; return; }
+    gr.k = GRADES.sturm.k * this.stormK;
+    this.sabreStats.stormMax = Math.max(this.sabreStats.stormMax, gr.k);
+  }
+  private stormK = 0;
+  private stormOwn = false;
 
   /** 4.93B-1: Sprint mit gezogenem Säbel – die tief nachgezogene Klinge zieht eine feine Salzwasser-Luftspur */
   private sabreSprintTrail(dt: number) {
@@ -2787,6 +2861,9 @@ export class SeaWorld {
     else { A.hip.x = hp.x + Math.cos(A.yaw) * 0.18; A.hip.y = hp.y + 0.95; A.hip.z = hp.z - Math.sin(A.yaw) * 0.18; }
     this.cataclysm.cineThreat(A.threat);
     this.cataclysm.cineImpact(A.impact);
+    // 4.93B-1-Overhaul: Sturmflut vom Steuerrad – Akt 2 im Teleobjektiv am Zielschiff (Maßstab der Zielzone)
+    A.tele = this.cine.def?.kind === 'sevenSeas' && this.helmUlt.live && !!this.helmUlt.target;
+    A.scale = A.tele ? Math.max(1, this.cataclysm.kino.flurryRadius / SABRE_ULT.radius) : 1;
     // Mitte des Wegs: vom Start des Vorstoßes bis zur Figur (Iaijutsu, Zyklon), sonst zwischen Figur und Treffer
     const dashed = Math.hypot(f.x - this.ultSX, f.z - this.ultSZ) > 4;
     A.path.x = dashed ? (this.ultSX + f.x) / 2 : (hp.x + A.impact.x) / 2;
@@ -2918,6 +2995,17 @@ export class SeaWorld {
     f.cineClip = cine.clipU;
     const rx = pl.rigX;
     if (rx) { rx.cine.k = pk; rx.cine.crouch = pose.crouch; rx.cine.lean = pose.lean; rx.cine.look = pose.look; rx.cine.twist = pose.twist; }
+    // 4.93B-1-Overhaul: eigene Pose je Takt von Akt 1 (weich übergeblendet)
+    const bp = def.kino?.beatPose, bb = def.kino?.beats;
+    if (rx && bp && bb && cine.phase === 'prep') {
+      const tA = cine.u * def.dur[0];
+      let bi = 0;
+      for (let i = 1; i < bb.length; i++) if (tA >= bb[i].from) bi = i;
+      const nx = Math.min(bp.length - 1, bi + 1), w = bi === nx ? 0 : Math.max(0, Math.min(1, (tA - (bb[bi].to - 0.12)) / 0.12));
+      const a0 = bp[bi], a1 = bp[nx], e = w * w * (3 - 2 * w);
+      rx.cine.crouch = a0.crouch + (a1.crouch - a0.crouch) * e; rx.cine.lean = a0.lean + (a1.lean - a0.lean) * e;
+      rx.cine.look = a0.look + (a1.look - a0.look) * e; rx.cine.twist = a0.twist + (a1.twist - a0.twist) * e;
+    }
     if (pk > 0.25 && this.cineHandR === null) {
       this.cineHandR = rx?.handPose('r') ?? 'offen';
       this.cineHandL = rx?.handPose('l') ?? 'offen';
@@ -2929,10 +3017,17 @@ export class SeaWorld {
     }
     if (pk > 0.01) {
       const ku = cine.phase === 'prep' ? cine.u : 1;
+      // 4.93B-1-Overhaul Iai: Hände an Griff und Scheidenmund der echten Hüftscheide (folgt dem tiefen Kauern)
+      const iai = def.kind === 'sevenSeas' && cine.phase === 'prep' && !!pl.charSockets?.get('hipLeft');
       for (let s = 0; s < 2; s++) {
         const r = s ? pose.reachL : pose.reachR;
         if (!r) continue;
         reachTarget(r, ku, A.feet.x, A.feet.y, A.feet.z, A.yaw, CINE_P);
+        if (iai) {
+          const fx = Math.sin(A.yaw), fz = Math.cos(A.yaw), lx = Math.cos(A.yaw), lz = -Math.sin(A.yaw);
+          // Griff: etwas vor und über dem Scheidenmund, zur Körpermitte hin; Scheidenmund: am Hüftanker
+          CINE_P.x = A.hip.x + (s ? 0.02 : 0.11) * fx - (s ? 0 : 0.05) * lx; CINE_P.y = A.hip.y + (s ? 0.02 : 0.09); CINE_P.z = A.hip.z + (s ? 0.02 : 0.11) * fz - (s ? 0 : 0.05) * lz;
+        }
         const node = pl.charSockets?.get(s ? 'handOff' : 'handMain') ?? null;
         if (node) { node.getWorldPosition(CINE_TMP); CINE_TMP.lerp(CINE_TMP2.set(CINE_P.x, CINE_P.y, CINE_P.z), pk); }
         else CINE_TMP.set(CINE_P.x, CINE_P.y, CINE_P.z);
@@ -6841,8 +6936,12 @@ export class SeaWorld {
       input.inject(q.a);
     }
     this.arenaActTick();
-    // Vorführung ohne Klick
+    // Vorführung ohne Klick – nie, während man an Land frei läuft oder die Kamera dreht (Spielkamera seit 4.93B-1-Overhaul)
     if (this.cine.active || this.cataclysm.active) return;
+    if (input && !a.sea) {
+      const mv = input.move(), ld = input.lookDelta();
+      if (mv.x || mv.y || ld.x || ld.y) a.idleT = 0;
+    }
     a.idleT += dt;
     if (a.idleT < ARENA.idle) return;
     a.demoT -= dt;
@@ -6856,17 +6955,20 @@ export class SeaWorld {
     a.idleT = idle;
   }
 
-  /** Kamera der Vorschau: weite Seegefechts- bzw. Arena-Kamera (außer in der Kino-Regie) und Bildmitte im Vorschaufenster */
+  /**
+   * Kamera der Vorschau: auf See die weite Seegefechts-Kamera (außer in der Kino-Regie). An Land seit 4.93B-1-Overhaul die echte Spielkamera
+   * (4-Stufen-Schulterkamera mit Spring-Arm, wie im Spiel: frei über die Insel laufen, rechte Maustaste ziehen = drehen, Mausrad = Zoom) –
+   * die feste Seitenansicht zwischen Figur und Puppen verlor die Figur, sobald sie den Übungsplatz verließ. Bildmitte und Sichtfeld folgen
+   * in beiden Fällen dem Vorschaufenster.
+   */
   private arenaCamera(cam: PerspectiveCamera) {
     const a = this.arena, C = this.arenaCamPose;
     const r = a.win;
     const aspW = r ? r.w / Math.max(1, r.h) : cam.aspect;
-    if (!this.cine.active) {
-      if (a.sea) {
-        const s = this.ship, t = a.targets[0];
-        const tx = t ? t.ship.x : s.x + Math.cos(s.heading) * ARENA.targetDist, tz = t ? t.ship.z : s.z - Math.sin(s.heading) * ARENA.targetDist;
-        seaCameraPose(s.x, s.z, s.cls.L, tx, tz, aspW, C);
-      } else if (this.foot) landCameraPose(this.foot.x, this.foot.y, this.foot.z, a.spot.dx, a.spot.dz, aspW, C);
+    if (!this.cine.active && a.sea) {
+      const s = this.ship, t = a.targets[0];
+      const tx = t ? t.ship.x : s.x + Math.cos(s.heading) * ARENA.targetDist, tz = t ? t.ship.z : s.z - Math.sin(s.heading) * ARENA.targetDist;
+      seaCameraPose(s.x, s.z, s.cls.L, tx, tz, aspW, C);
       cam.position.set(C.px, C.py, C.pz);
       cam.lookAt(C.lx, C.ly, C.lz);
       cam.fov = C.fov;
@@ -7306,7 +7408,7 @@ export class SeaWorld {
       const pz = MathUtils.lerp(p.prev.z, p.z, alpha);
       const py = MathUtils.lerp(p.prev.y, p.y, alpha);
       const pyaw = p.prev.yaw + (MathUtils.euclideanModulo(p.yaw - p.prev.yaw + Math.PI, Math.PI * 2) - Math.PI) * alpha;
-      this.player.holder.position.set(px, py + this.cineLiftY, pz);
+      this.player.holder.position.set(px + this.sabreDiveX, py + this.cineLiftY + this.sabreDiveY, pz + this.sabreDiveZ);
       this.player.holder.rotation.set(0, pyaw, 0);
       // In der Kapitänskajüte: steilere, nähere Kamera über der Figur (das Dach ist ausgeblendet), Kajütenlicht an.
       // Die Zone der Spielfigur kommt aus ihrer eigenen Höhe (4.4.1), nicht aus dem gemeinsamen Zustand aller Läufer auf dem Deck
@@ -7463,6 +7565,7 @@ export class SeaWorld {
       const gameK = this.cine.active ? this.cine.timeScale : hs.freeze > 0 ? 0 : hs.t > 0 ? hs.scale : 1;
       this.cataclysm.update(frameDt * gameK, frameDt);
     }
+    this.stormGradeFrame(frameDt, inMenu);
     // 4.6G: Aura der Endgame-Ausrüstung (Teilchen über die Effekt-Schmiede, im Kampf stärker) und Glanz der Energie-Säume
     {
       const fightK = this.foot?.combatK ?? 0;

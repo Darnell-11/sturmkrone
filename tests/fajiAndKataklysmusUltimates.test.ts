@@ -343,7 +343,8 @@ describe('Aufladen und Anime-Impact-Frames (4.6I: Akt 1 und Treffermoment der Ki
         // 4.93A-Fix: Kino-Endgame-Ultimates laden in drei Takten 1,05 s echt auf (Akt 1: 0,00 – 1,05 s) – Zeitlupe um 0,34 … 0,38
         expect(tm.s1 * ULTIMATE_CINEMATICS[spec.kind].dur[0], id).toBeCloseTo(spec.charge, 6);
         expect(spec.charge, id).toBeGreaterThanOrEqual(0.36);
-        expect(ULTIMATE_CINEMATICS[spec.kind].dur[0], id).toBe(1.05);
+        // 4.93B-1-Overhaul: die Sturmflut hat ihren eigenen Akt I (1,65 s: Hero-Untersicht, Iai-Orbit, Tsuba-Zoom)
+        expect(ULTIMATE_CINEMATICS[spec.kind].dur[0], id).toBe(spec.kind === 'sevenSeas' ? 1.65 : 1.05);
         expect(tm.s1, id).toBeGreaterThan(0.33);
         expect(tm.s1, id).toBeLessThan(0.45);
         continue;
@@ -414,7 +415,7 @@ describe('Alle 15 Kataklysmus-Ultimates (4.7B: mit dem Erzengel-Himmelsgericht d
       expect(spec.frames).toBeGreaterThanOrEqual(2);
       expect(spec.frames).toBeLessThanOrEqual(4);
       // 4.93A: Kino-Endgame-Ultimates laden länger auf (Phase 1 dauert 0,9 – 1,0 s echt)
-      if (ULTIMATE_CINEMATICS[spec.kind].kino) { expect(spec.charge, id).toBeGreaterThanOrEqual(0.36); expect(spec.charge, id).toBeLessThanOrEqual(0.45); }
+      if (ULTIMATE_CINEMATICS[spec.kind].kino) { expect(spec.charge, id).toBeGreaterThanOrEqual(0.36); expect(spec.charge, id).toBeLessThanOrEqual(spec.kind === 'sevenSeas' ? 0.6 : 0.45); }
       else expect(spec.charge).toBeCloseTo(ULT_CHARGE, 6);
       expect(['face', 'low', 'side', 'sky']).toContain(spec.shot);
       expect(u.hits.length).toBeGreaterThan(0);

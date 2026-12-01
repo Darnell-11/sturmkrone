@@ -146,8 +146,8 @@ export const DIRECTOR = {
   impactMin: 70, impactMax: 180,
   /** Sichtfeld-Änderung im Aufbau: Formen I … X von −5° bis −11°; Rückzug im Nachbeben */
   fovBuildMin: -5, fovBuildMax: -11, fovAfter: 7,
-  /** Dauer der Formen und Ultimates (s); 4.93B-1: „Sturmflut der Hundert Schnitte“ endet mit dem Rücksteck-Finisher bei 3,10 s */
-  formMin: 0.55, formMax: 1.5, ultMin: 3.1, ultMax: 4.2,
+  /** Dauer der Formen und Ultimates (s); 4.93B-1-Overhaul: „Sturmflut der Hundert Schnitte“ ist ein 5,2-s-Storyboard aus 12 Einstellungen */
+  formMin: 0.55, formMax: 1.5, ultMin: 3.4, ultMax: 5.2,
   /** bleibt der Treffer der Welt aus, setzt die Regie ihn nach so vielen Sekunden selbst */
   overrun: 0.14,
   /** Reichweite am Steuerrad (m) */
@@ -172,15 +172,31 @@ export const CHARGE_BEATS: readonly ChargeBeat[] = Object.freeze([
   Object.freeze({ id: 'spiralOrbit' as const, label: 'Takt 2 – 120°-Spiral-Orbit mit Partikel-Sog', from: 0.35, to: 0.75, fov: -11, orbitDeg: 120, silenceMs: 0 }),
   Object.freeze({ id: 'apexOverload' as const, label: 'Takt 3 – Apex-Überladung & Totenstille', from: 0.75, to: CHARGE_END, fov: -14, orbitDeg: 0, silenceMs: 55 }),
 ]);
-/** Takt zur Zeit t (s ab Start) bzw. −1 nach Akt 1 */
-export function chargeBeatAt(t: number): number {
-  if (!(t >= 0) || t >= CHARGE_END) return -1;
-  for (let i = CHARGE_BEATS.length - 1; i >= 0; i--) if (t >= CHARGE_BEATS[i].from) return i;
+/**
+ * 4.93B-1-Overhaul – Akt I der „Sturmflut der Hundert Schnitte“ (1,65 s, Einstellungen 1 – 3): Hero-Untersicht-Cut (Sichtfeld 42°, 15° Dutch-
+ * Tilt), 180°-Iai-Sog-Orbit, Tsuba-Spannungs-Zoom (36°) mit 140 ms absoluter Totenstille vor dem Blitz-Antritt
+ */
+export const SABRE_CHARGE_BEATS: readonly ChargeBeat[] = Object.freeze([
+  Object.freeze({ id: 'heroClose' as const, label: 'Einstellung 1 – Hero-Untersicht-Cut', from: 0, to: 0.55, fov: -8, orbitDeg: 0, silenceMs: 0 }),
+  Object.freeze({ id: 'spiralOrbit' as const, label: 'Einstellung 2 – 180°-Iai-Sog-Orbit', from: 0.55, to: 1.1, fov: -8, orbitDeg: 180, silenceMs: 0 }),
+  Object.freeze({ id: 'apexOverload' as const, label: 'Einstellung 3 – Tsuba-Spannungs-Zoom & Totenstille', from: 1.1, to: 1.65, fov: -14, orbitDeg: 0, silenceMs: 140 }),
+]);
+
+/** Ende von Akt 1 einer Takt-Folge (Standard: die drei Takte aller Kino-Ultimates, 1,05 s) */
+export const chargeEndOf = (beats: readonly ChargeBeat[] = CHARGE_BEATS): number => beats[beats.length - 1].to;
+
+/** Takt zur Zeit t (s ab Start) bzw. −1 nach Akt 1; `beats` = Takt-Folge des Ultimates (Standard 1,05 s, Säbel 1,65 s) */
+export function chargeBeatAt(t: number, beats: readonly ChargeBeat[] = CHARGE_BEATS): number {
+  if (!(t >= 0) || t >= chargeEndOf(beats)) return -1;
+  for (let i = beats.length - 1; i >= 0; i--) if (t >= beats[i].from) return i;
   return 0;
 }
 
-/** Manga-Tusche: Tiefschwarz, Papierweiß, eine Signalfarbe; Länge der Folge (ms) und Zeitmaß der Mikro-Hit-Stops */
-export const MANGA = { black: '#050508', paper: '#FFFFFF', minMs: 200, maxMs: 250, microStop: 0.02 } as const;
+/**
+ * Manga-Tusche: Tiefschwarz, Papierweiß, eine Signalfarbe; Länge der Folge (ms) und Zeitmaß der Mikro-Hit-Stops. 4.93B-1-Overhaul: die Säbel-Folge
+ * steht 4 × 90 ms = 360 ms (die übrigen 200 – 250 ms)
+ */
+export const MANGA = { black: '#050508', paper: '#FFFFFF', minMs: 200, maxMs: 360, microStop: 0.02 } as const;
 /** Lage eines Tusche-Takts: `ink` = Tiefschwarz trägt (Schatten und Figuren schwarz auf Papier), `paper` = Gegenbild */
 export type MangaPolarity = 'ink' | 'paper';
 /**
@@ -200,7 +216,8 @@ export const MANGA_SEQUENCES: Readonly<Record<'sturmfaust.u' | 'erdspalter.u' | 
   'sturmfaust.u': Object.freeze({ id: 'blitzStakkato' as const, label: '3-Takt-Blitz-Stakkato', signal: '#2EC8FF', beats: Object.freeze([mb(72, 'paper'), mb(72, 'ink'), mb(81, 'paper')]) }),
   'erdspalter.u': Object.freeze({ id: 'tektonikBruch' as const, label: '2-Takt-Tektonik-Bruch', signal: '#FFB21E', beats: Object.freeze([mb(108, 'ink'), mb(127, 'paper')]) }),
   'kosmos.u': Object.freeze({ id: 'kataklysmus' as const, label: '3-Takt-Kataklysmus', signal: '#FF2E5E', beats: Object.freeze([mb(78, 'ink'), mb(78, 'paper'), mb(94, 'ink')]) }),
-  'saebel.u': Object.freeze({ id: 'klingenStakkato' as const, label: '4-Takt-Klingen-Stakkato', signal: '#00E5FF', beats: Object.freeze([mb(60, 'paper', 'diagL'), mb(60, 'ink', 'diagR'), mb(60, 'paper', 'horiz'), mb(60, 'ink', 'cross')]) }),
+  // 4.93B-1-Overhaul (Einstellung 11): 4 × 90 ms bei 0,02× Zeitlupe – Links-Diagonal → Rechts-Diagonal → Horizontal → X-Kreuz
+  'saebel.u': Object.freeze({ id: 'klingenStakkato' as const, label: '4-Beat-Manga-Tusche', signal: '#00E5FF', beats: Object.freeze([mb(90, 'paper', 'diagL'), mb(90, 'ink', 'diagR'), mb(90, 'paper', 'horiz'), mb(90, 'ink', 'cross')]) }),
 });
 /** Gesamtlänge einer Folge (ms) */
 export const mangaMs = (q: MangaSequence): number => q.beats.reduce((a, b) => a + b.ms, 0);
@@ -388,43 +405,109 @@ const AUTOS: readonly DirectorTimeline[] = [
 ];
 
 /**
- * 4.93B-1 – „Sturmflut der Hundert Schnitte“ (3,10 s): Zeiten der Teleport-Schnitt-Kaskade (s ab Start, Echtzeit wie die Zeitachse).
- * Akt 1 (0 – 1,05) drei Takte · Akt 2 (1,05 – 2,65): Gischt-Explosion, sieben Teleport-Schnitte aus wechselnden Winkeln durch die Zielzone,
- * im siebten Schnitt (= Treffermoment) das 4-Takt-Klingen-Stakkato (240 ms) · Akt 3 (2,65 – 3,10): Landung hinter dem Ziel, Rückstecken,
- * beim Klick der Scheide brechen alle sieben Wunden zugleich auf.
+ * 4.93B-1-Overhaul – „Sturmflut der Hundert Schnitte“ als 5,2-Sekunden-Film-Storyboard (s ab Start, ECHTZEIT wie die Zeitachse):
+ *  - Akt I „Der Schwur des Korsaren“ (0,00 – 1,65): Einstellung 1 Hero-Untersicht (Sichtfeld 42°, 15° Dutch-Tilt, Stimme setzt ein),
+ *    2 180°-Iai-Sog-Orbit, 3 Tsuba-Spannungs-Zoom (36°): der Daumen drückt die Klinge 2 cm aus der Scheide (`drawClick`, weißer Blitz),
+ *    dann 140 ms absolute Totenstille (`silence`, −30 dB, nur ein einzelner hoher Stahl-/Herzschlag-Ton)
+ *  - Akt II „Die Hundert Schnitte“ (1,65 – 3,45): 4 Blitz-Antritt (Gischt-/Luftdruck-Explosion, Azur-Abdruck, Whip-Pan), 5 – 9 sieben
+ *    Teleport-Schnitte aus vier Regie-Winkeln (je 0,045 s Mikro-Hit-Stop), 10 das pulsierende Azur-Gitter, der Kapitän setzt von oben zum
+ *    finalen X-Kreuzschnitt an
+ *  - Akt III „Manga-Tusche-Klimax & der Tsuba-Klick“ (3,45 – 5,20): 11 4-Beat-Manga-Tusche (4 × 90 ms bei 0,02×), 12 Landung 8,5 m hinter
+ *    dem Ziel in 0,30× Zeitlupe, 0,65 s Rückstecken, beim Einrast-Klick zerreißt das Gitter (Funken, Schockwelle, Fontänen, Nachbeben)
  */
 export const SABRE_ULT = Object.freeze({
-  /** Gischt-Explosion: der Kapitän verschwindet */
-  vanish: 1.08,
-  /** die sieben Teleport-Schnitte; der siebte ist der Treffermoment (Beginn des Impact-Frames) */
-  cuts: Object.freeze([1.2, 1.4, 1.58, 1.76, 1.94, 2.13, 2.41]) as readonly number[],
+  total: 5.2,
+  /** Akt I: Daumen-Klick am Schwertgriff (sabre_draw, Blitz über die Schneide), 140 ms Totenstille [Beginn, Ende] */
+  drawClick: 1.3, silence: Object.freeze([1.51, 1.65]) as readonly number[],
+  /** Akt II: Blitz-Antritt – der Kapitän verschwindet in einer Gischt- und Luftdruck-Explosion, ein glühender Azur-Abdruck bleibt */
+  vanish: 1.65,
+  /** die sieben Teleport-Schnitte (Einstellungen 5 – 9); jeder reißt ein Schnitt-Band und hält 0,045 s Mikro-Hit-Stop */
+  cuts: Object.freeze([1.88, 2.13, 2.31, 2.5, 2.7, 2.86, 3.02]) as readonly number[],
+  /** Mikro-Hit-Stop je Schnitt: Dauer (s, Echtzeit) und Zeitmaß */
+  microStop: 0.045, microScale: 0.02,
   /** Richtung jedes Schnitts durch das Ziel (rad, 0 = vom Kapitän aus geradeaus durch das Ziel) – wechselnde Winkel und Seiten */
   angles: Object.freeze([0.42, 2.55, -1.95, 1.2, -0.62, 2.95, 0]) as readonly number[],
+  /** Einstellung 10: das Azur-Gitter verharrt, der Kapitän erscheint über der Zone (Höhe m) und stößt herab; X-Kreuzschnitt = Treffermoment */
+  grid: 3.15, diveH: 6.5, strike: 3.45,
+  /** Akt III: Manga-Tusche [Beginn, Ende]; Landung hinter dem Ziel (Zeitlupe 0,30×) */
+  manga: Object.freeze([3.45, 3.81]) as readonly number[],
+  appear: 3.81, land: 3.81, slow: 0.3,
+  /** langsames Rückstecken (0,65 s Echtzeit) und der Einrast-Klick: das Gitter zerreißt */
+  sheathFrom: 4.05, sheathDur: 0.65, click: 4.7,
   /**
-   * der siebte Schnitt endet hinter dem Ziel: dort taucht der Kapitän wieder auf (kurz vor dem Treffermoment – Akt 3 richtet seine Kamera
-   * schon auf die Landestelle aus); Beginn von Akt 3 (ruhige Endpose, Rückstecken) und Klick der Scheide (alle Wunden brechen auf)
-   */
-  appear: 2.37, land: 2.65, click: 2.92,
-  /**
-   * halbe Länge eines Schnitts durch die Zielzone zu Fuß (m) und Landeabstand hinter dem Ziel (m): knapp außerhalb der Zone – die sieben
-   * Wunden brechen hinter dem Kapitän auf, nicht in ihm, und die Kamera von vorn sieht ihn vor der aufbrechenden Zone
+   * halbe Länge eines Schnitts durch die Zielzone zu Fuß (m) und Landeabstand hinter dem Ziel (m): außerhalb der Zone – die sieben Wunden
+   * brechen hinter dem Kapitän auf, nicht in ihm
    */
   radius: 7, landBehind: 8.5,
 });
 
+/** 4.93B-1-Overhaul: Kennungen der 12 Regie-Einstellungen */
+export type SabreShotId = 'heroLow' | 'iaiOrbit' | 'tsubaZoom' | 'blitzStart' | 'cutBlade' | 'cutBird' | 'cutLow' | 'cutTrack' | 'cutBlade2' | 'gridHold' | 'mangaInk' | 'slowLand';
+/** Kamerawinkel der Schnitt-Einstellungen: Nah-Vorbeiflug an der Klinge, Vogelperspektive, Untersicht gegen den Himmel, diagonales Tracking */
+export type SabreCutAngle = 'bladePass' | 'birdEye' | 'lowSky' | 'diagTrack';
+export interface SabreShot { n: number; id: SabreShotId; label: string; from: number; to: number; act: 0 | 1 | 2; angle?: SabreCutAngle; cuts?: readonly number[] }
+const shot = (n: number, id: SabreShotId, label: string, from: number, to: number, act: 0 | 1 | 2, angle?: SabreCutAngle, cuts?: readonly number[]): SabreShot =>
+  Object.freeze(angle ? { n, id, label, from, to, act, angle, cuts: Object.freeze(cuts ?? []) } : { n, id, label, from, to, act });
+/** Die 12 exakt getakteten Regie-Einstellungen (lückenlos von 0 bis 5,2 s) */
+export const SABRE_SHOTS: readonly SabreShot[] = Object.freeze([
+  shot(1, 'heroLow', 'Hero-Untersicht-Cut', 0, 0.55, 0),
+  shot(2, 'iaiOrbit', '180°-Iai-Sog-Orbit', 0.55, 1.1, 0),
+  shot(3, 'tsubaZoom', 'Tsuba-Spannungs-Zoom & Totenstille', 1.1, 1.65, 0),
+  shot(4, 'blitzStart', 'Der Blitz-Antritt', 1.65, 1.85, 1),
+  shot(5, 'cutBlade', 'Schnitt 1 – Nah-Vorbeiflug an der Klinge', 1.85, 2.1, 1, 'bladePass', [0]),
+  shot(6, 'cutBird', 'Schnitt 2 + 3 – steile Vogelperspektive auf das Schnitt-Netz', 2.1, 2.48, 1, 'birdEye', [1, 2]),
+  shot(7, 'cutLow', 'Schnitt 4 – tiefe Untersicht gegen den Sturmhimmel', 2.48, 2.67, 1, 'lowSky', [3]),
+  shot(8, 'cutTrack', 'Schnitt 5 + 6 – diagonales Hochgeschwindigkeits-Tracking', 2.67, 2.99, 1, 'diagTrack', [4, 5]),
+  shot(9, 'cutBlade2', 'Schnitt 7 – Vorbeiflug an der gleißenden Klinge', 2.99, 3.15, 1, 'bladePass', [6]),
+  shot(10, 'gridHold', 'Das Azur-Gitter & der finale Kreuz-Durchschlag', 3.15, 3.45, 1),
+  shot(11, 'mangaInk', '4-Beat-Manga-Tusche', 3.45, 3.81, 2),
+  shot(12, 'slowLand', 'Slow-Motion-Landung & verzögerte Detonation', 3.81, 5.2, 2),
+]);
+/** Einstellung zur Zeit t (s ab Start; Echtzeit) bzw. die letzte */
+export function sabreShotAt(t: number): SabreShot {
+  for (let i = SABRE_SHOTS.length - 1; i >= 0; i--) if (t >= SABRE_SHOTS[i].from) return SABRE_SHOTS[i];
+  return SABRE_SHOTS[0];
+}
+
+/**
+ * Spielzeit ab dem Ende von Akt I zur Echtzeit `t` (s ab Start) der Sturmflut: Akt II läuft in Echtzeit, nur die sieben Mikro-Hit-Stops (je
+ * 0,045 s bei 0,02×) halten die Welt fast an – so fallen die Treffer der Engine genau auf die Schnitte der Regie. Rein, getestet.
+ */
+export function sabreGameAfterCharge(t: number): number {
+  const U = SABRE_ULT, a1 = chargeEndOf(SABRE_CHARGE_BEATS);
+  let g = Math.max(0, Math.min(t, U.strike) - a1);
+  for (const c of U.cuts) {
+    if (t <= c) break;
+    g -= Math.min(U.microStop, t - c) * (1 - U.microScale);
+  }
+  return g;
+}
+
+/**
+ * Spielzeit ab dem Treffermoment (X-Kreuzschnitt) zur Echtzeit `t` bis zum Klick: die Manga-Tusche steht bei 0,02×, die Landung und das
+ * Rückstecken laufen in 0,30× Zeitlupe (die Detonation danach wieder in Echtzeit). Rein, getestet.
+ */
+export function sabreGameAfterStrike(t: number): number {
+  const U = SABRE_ULT, m0 = U.manga[0], m1 = U.manga[1];
+  if (!(t > m0)) return 0;
+  const ink = (Math.min(t, m1) - m0) * MANGA.microStop;
+  return ink + Math.max(0, Math.min(t, U.click) - m1) * U.slow + Math.max(0, t - U.click);
+}
+
 function ult(id: 'sturmfaust.u' | 'erdspalter.u' | 'kosmos.u' | 'saebel.u', style: DirectorTimeline['style'], label: string, cataclysm: CataclysmKind, stages: readonly DirectorStage[], t2: number,
-  impactStyle: ImpactStyle, silenceMs: number, o: { fovBuild: number; shake: number; shakeDir: DirectorTimeline['shakeDir']; darken: number; pose: DirectorPoseId; meshes: readonly VfxMeshFile[]; color: string; accent: string; beats: readonly [string, string, string, string] }): DirectorTimeline {
+  impactStyle: ImpactStyle, silenceMs: number, o: { fovBuild: number; shake: number; shakeDir: DirectorTimeline['shakeDir']; darken: number; pose: DirectorPoseId; meshes: readonly VfxMeshFile[]; color: string; accent: string; beats: readonly [string, string, string, string]; charge?: readonly ChargeBeat[] }): DirectorTimeline {
   const total = stages[stages.length - 1].to;
-  // 4.93A-Fix: Akt 1 endet für alle Kino-Ultimates bei 1,05 s (drei Takte); der Impact-Frame ist die mehrtaktige Manga-Folge (200 – 250 ms)
-  // mit Mikro-Hit-Stops (Zeitmaß 0,02)
+  // 4.93A-Fix: Akt 1 der Kino-Ultimates in drei Takten (1,05 s; 4.93B-1-Overhaul: die Sturmflut 1,65 s); der Impact-Frame ist die mehrtaktige
+  // Manga-Folge (200 – 360 ms) mit Mikro-Hit-Stops (Zeitmaß 0,02)
   const manga = MANGA_SEQUENCES[id];
   const impactMs = mangaMs(manga);
+  const charge = o.charge ?? CHARGE_BEATS;
   return Object.freeze({
-    id, kind: 'ultimate' as const, style, slot: 0, label, total, t1: CHARGE_END, t2, t3: r3(t2 + impactMs / 1000),
+    id, kind: 'ultimate' as const, style, slot: 0, label, total, t1: chargeEndOf(charge), t2, t3: r3(t2 + impactMs / 1000),
     impactMs, impactStyle, hitStop: MANGA.microStop, silenceMs,
     fovBuild: o.fovBuild, fovAfter: DIRECTOR.fovAfter, lowAngle: 1, whip: 1, speedlines: 1, shake: o.shake, shakeDir: o.shakeDir, darken: o.darken,
     poseFoot: o.pose, poseHelm: 'railLeap' as const, meshes: o.meshes, color: o.color, accent: o.accent, beats: o.beats, stages, cataclysm,
-    charge: CHARGE_BEATS, apexSilenceMs: CHARGE_BEATS[CHARGE_BEATS.length - 1].silenceMs, manga,
+    charge, apexSilenceMs: charge[charge.length - 1].silenceMs, manga,
   });
 }
 
@@ -447,13 +530,14 @@ const ULTS: readonly DirectorTimeline[] = [
     2.75, 'inkInv', 50,
     { fovBuild: -14, shake: 1.8, shakeDir: 'down', darken: 0.7, pose: 'gravityCall', meshes: ['vfx_meteor_colossus', 'vfx_meteor_shards', 'vfx_trench_fissure'], color: SKYFALL_COLORS.color, accent: SKYFALL_COLORS.accent,
       beats: ['Drei Takte: Nahaufnahme mit Himmelsbruch (−11°), 120°-Spiral-Orbit, während Kiesel und Meerwasser-Tropfen nach oben gesogen werden, Apex-Überladung (−14°) und 55 ms Totenstille', 'Der Himmel färbt sich glutrot-violett, fünf brennende Vorhut-Meteoriten schlagen ein; dann rast der 45 m große Koloss mit Plasma-Bugwelle herab', 'Ein Atemzug Stille, dann der 3-Takt-Kataklysmus in Manga-Tusche (Tiefschwarz, Papierweiß, Glutrot) mit Mikro-Hit-Stops', '120 m hohe Wasser- bzw. Lava-Fontäne, aufgerissener Krater, die getroffenen Kriegsschiffe zerbrechen'] }),
-  // 4.93B-1 Stufe 60, Pfad 3 (Säbel) – 3,10 s: Akt 1 1,05 s in drei Takten · Akt 2 1,6 s (sieben Teleport-Schnitte, im siebten das
-  // 4-Takt-Klingen-Stakkato, 240 ms) · Akt 3 0,45 s Rücksteck-Finisher (Klick → alle sieben Wunden brechen auf)
+  // 4.93B-1-Overhaul Stufe 60, Pfad 3 (Säbel) – 5,2-s-Storyboard aus 12 Einstellungen: Akt I 1,65 s (Hero-Untersicht, 180°-Iai-Orbit,
+  // Tsuba-Zoom + 140 ms Totenstille) · Akt II 1,8 s (Blitz-Antritt, sieben Teleport-Schnitte aus vier Winkeln, Azur-Gitter, X-Kreuzschnitt) ·
+  // Akt III 1,75 s (4-Beat-Manga-Tusche 4 × 90 ms, Slow-Motion-Landung, 0,65 s Rückstecken, Klick → das Gitter zerreißt)
   ult('saebel.u', 'saebel', 'Sturmflut der Hundert Schnitte', 'sevenSeas',
-    [{ label: 'Akt 1 – Drei Takte: Helden-Nahaufnahme, Spiral-Orbit, Apex-Überladung', from: 0, to: CHARGE_END }, { label: 'Akt 2 – Teleport-Schnitt-Kaskade & 4-Takt-Klingen-Stakkato', from: CHARGE_END, to: SABRE_ULT.land }, { label: 'Akt 3 – Rücksteck-Finisher', from: SABRE_ULT.land, to: 3.1 }],
-    SABRE_ULT.cuts[6], 'inkBlue', 45,
-    { fovBuild: -14, shake: 1.35, shakeDir: 'side', darken: 0.62, pose: 'tideCrown', meshes: ARCS, color: SABRE_COLORS.color, accent: SABRE_COLORS.accent,
-      beats: ['Drei Takte: Helden-Nahaufnahme mit dem Säbel diagonal vor dem Gesicht (−11°), der Himmel kippt in tiefes Sturmgrau-Blau, „Sturmflut der Hundert Schnitte!“; 120°-Spiral-Orbit, während Salzwasser-Tropfen und Azur-Funken in die Klinge gesogen werden; Apex-Überladung (−14°), die Klinge blitzt reinweiß, 55 ms Totenstille', 'Gischt-Explosion: der Kapitän verschwindet und zuckt in sieben Teleport-Schnitten aus wechselnden Winkeln durch die Zielzone – am Steuerrad als gigantische Klingen-Kaskade durch Mast und Deck des Zielschiffs bis 650 m –, begleitet von den sieben verschränkten Korsaren-Schnittbögen', 'Im siebten Schnitt das 4-Takt-Klingen-Stakkato in Manga-Tusche (diagonal links, diagonal rechts, waagerecht, X-Kreuz; Tiefschwarz, Papierweiß, Azur) mit Mikro-Hit-Stops', 'Landung in ruhiger Endpose hinter dem Ziel; der Säbel gleitet mit einem klaren Klick in die Scheide – genau jetzt brechen alle sieben Wunden mit Funken- und Gischt-Fontänen auf'] }),
+    [{ label: 'Akt I – Der Schwur des Korsaren', from: 0, to: chargeEndOf(SABRE_CHARGE_BEATS) }, { label: 'Akt II – Die Hundert Schnitte', from: chargeEndOf(SABRE_CHARGE_BEATS), to: SABRE_ULT.strike }, { label: 'Akt III – Manga-Tusche-Klimax & der Tsuba-Klick', from: SABRE_ULT.strike, to: SABRE_ULT.total }],
+    SABRE_ULT.strike, 'inkBlue', 45,
+    { fovBuild: -14, shake: 1.35, shakeDir: 'side', darken: 0.66, pose: 'tideCrown', meshes: ARCS, color: SABRE_COLORS.color, accent: SABRE_COLORS.accent, charge: SABRE_CHARGE_BEATS,
+      beats: ['Der Schwur des Korsaren: Hero-Untersicht (42°, 15° Dutch-Tilt) – Schatten über den Augen, Azur-Randlicht auf Blick und halb gezogener Klinge, der Himmel kippt in Sturmgrau-Blau, „Sturmflut der Hundert Schnitte!“; 180°-Iai-Orbit, Salzwasser und Azur-Fäden spiralen in die Scheide; Tsuba-Zoom (36°): Daumen-Klick, weißer Blitz über die Schneide, 140 ms Totenstille', 'Blitz-Antritt in einer Gischt- und Luftdruck-Explosion (Azur-Abdruck, Whip-Pan); sieben Teleport-Schnitte aus vier Kino-Winkeln – Vorbeiflug an der Klinge, Vogelperspektive, Untersicht gegen den Sturmhimmel, diagonales Tracking – mit je 0,045 s Mikro-Hit-Stop (am Steuerrad im Teleobjektiv am Zielschiff, vierfache Bögen, splitternde Relings, Fontänen)', 'Das Azur-Gitter verharrt, der Kapitän stößt von oben zum X-Kreuzschnitt herab – 4-Beat-Manga-Tusche (Links-Diagonal, Rechts-Diagonal, Horizontal, X-Kreuz; je 90 ms bei 0,02×)', 'Slow-Motion-Landung 8,5 m hinter dem Ziel (0,30×), Halb-Profil (46°), 0,65 s Rückstecken – beim Einrast-Klick zerreißt das Gitter in Funken, Schockwelle und Salzwasser-Fontänen, Nachbeben und Orchester-Brass'] }),
 ];
 
 /** Alle Zeitachsen nach Kennung */
@@ -704,15 +788,15 @@ export class EndgameDirector {
 
   /** 4.93A-Fix: Akt 1 eines Ultimates in drei Takten (Sichtfeld −11° → Orbit → −14°, Himmelsbruch, Sog, Überladung, Totenstille) */
   private applyCharge(tl: DirectorTimeline) {
-    const t = this.t, B = tl.charge;
-    const b = chargeBeatAt(t);
+    const t = this.t, B = tl.charge, end = tl.t1;
+    const b = chargeBeatAt(t, B);
     this.chargeBeat = b;
     const beat = B[b < 0 ? B.length - 1 : b];
     this.beatU = clamp01((t - beat.from) / Math.max(1e-4, beat.to - beat.from));
     const u1 = clamp01(t / B[0].to), u2 = clamp01((t - B[1].from) / (B[1].to - B[1].from)), u3 = clamp01((t - B[2].from) / (B[2].to - B[2].from));
     // Sichtfeld: Takt 1 zieht auf −11° heran, Takt 2 hält, Takt 3 presst auf −14°
     this.fovDelta = B[0].fov * easeOut(u1) + (B[2].fov - B[0].fov) * smooth(u3);
-    this.lowK = tl.lowAngle * smooth(t / CHARGE_END);
+    this.lowK = tl.lowAngle * smooth(t / end);
     this.whipK = 0;
     this.speedK = 0;
     this.poseK = smooth(u1 / 0.6);
@@ -723,8 +807,8 @@ export class EndgameDirector {
     this.orbitK = smooth(u2);
     this.suckK = b === 1 ? 0.4 + 0.6 * Math.sin(Math.PI * u2) : b === 2 ? 0.5 * (1 - u3) : 0;
     this.apexK = b === 2 ? smooth(u3 / 0.85) : 0;
-    this.liftK = easeOut(t / CHARGE_END);
-    this.silenceOn = b === 2 && t >= CHARGE_END - tl.apexSilenceMs / 1000;
+    this.liftK = easeOut(t / end);
+    this.silenceOn = b === 2 && t >= end - tl.apexSilenceMs / 1000;
   }
 
   /** Größen für den aktuellen Zeitpunkt */

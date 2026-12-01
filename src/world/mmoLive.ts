@@ -361,11 +361,18 @@ export class MmoLive {
         // nach dem Klick der Sturmflut gilt die Klinge als zur Ruhe gekommen (sonst zog die Figur sie nach dem Ende der Aktion noch einmal)
         if (cast) slot.calm = ult && ult.t >= SABRE_ULT.click ? SABRE_TUNING.sheathAfter : 0; else slot.calm += dt;
         if (ult) {
-          if (ult.t >= SABRE_ULT.click) ch.finishSheath();
-          else if (ult.t >= SABRE_ULT.land) ch.sheatheSabreQuick();
-          else ch.sheatheSabre(false);
-          if (!ult.helm && ult.t >= SABRE_ULT.vanish && ult.t < SABRE_ULT.appear) ch.holder.visible = false;
-          else if (!ult.helm && ult.t >= SABRE_ULT.appear) {
+          // 4.93B-1-Overhaul (5,2-s-Storyboard): Iai-Haltung mit gestecktem Säbel in Akt I, Ziehen beim Blitz-Antritt, über dem Azur-Gitter der
+          // Sturz von oben, Landung hinter dem Ziel, 0,65 s Rückstecken im Takt der Regie, Klick
+          const U = SABRE_ULT;
+          if (ult.t >= U.click) ch.finishSheath();
+          else if (ult.t >= U.sheathFrom) ch.sheathProgress((ult.t - U.sheathFrom) / U.sheathDur);
+          else if (ult.t < U.vanish) ch.iaiReady();
+          else if (ult.t < U.appear) ch.sheatheSabre(false);
+          if (!ult.helm && ult.t >= U.vanish && ult.t < U.grid) ch.holder.visible = false;
+          else if (!ult.helm && ult.t >= U.grid && ult.t < U.appear) {
+            const kk = Math.min(1, (ult.t - U.grid) / Math.max(0.05, U.strike - U.grid));
+            x = ult.tx; z = ult.tz; y = this.host.groundY(x, z, y) + U.diveH * (1 - kk * kk) + 0.9 * kk;
+          } else if (!ult.helm && ult.t >= SABRE_ULT.appear) {
             const dx = ult.tx - ult.x, dz = ult.tz - ult.z, dl = Math.hypot(dx, dz) || 1;
             x = ult.tx + (dx / dl) * SABRE_ULT.landBehind; z = ult.tz + (dz / dl) * SABRE_ULT.landBehind;
             y = this.host.groundY(x, z, y); yaw = Math.atan2(dx, dz);

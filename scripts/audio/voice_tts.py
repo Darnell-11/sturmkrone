@@ -44,12 +44,34 @@ class KokoroDE:
         self.sr = 24000
         self.detail = f'{self.device.upper()}' + (f' · {torch.cuda.get_device_name(0)}' if self.device == 'cuda' else '')
 
+    @staticmethod
+    def remap_key(k):
+        """4.93B-1-Overhaul: Schlüssel der deutschen Feinabstimmung auf den Kokoro-Lader abbilden – `module.`-Präfix weg und die neue
+        Weight-Norm-Parametrisierung (`parametrizations.weight.original0/1` = Betrag g / Richtung v) auf das alte Format `weight_g/weight_v`"""
+        if k.startswith('module.'):
+            k = k[7:]
+        return k.replace('.parametrizations.weight.original0', '.weight_g').replace('.parametrizations.weight.original1', '.weight_v')
+
     def _voice(self, v):
         if v not in self.models:
             repo = self.REPOS[v]
             w = self.dl(repo, f'kikiri_german_{v}_ep10.pth')
             p = self.dl(repo, f'voices/{v}.pt')
-            model = self.KModel(repo_id='hexgrad/Kokoro-82M', config=self.cfg, model=w).to(self.device).eval()
+            # 4.93B-1-Overhaul – Ursache des „Staubsauger“-Pfeiftons: KModel lädt fremde Gewichte bei einem Schlüssel-Fehler still mit
+            # strict=False. Die kikiri-Gewichte sind im neuen Weight-Norm-Format gespeichert – Text-Encoder und Decoder blieben dadurch
+            # ZUFÄLLIG initialisiert und erzeugten statt Sprache einen gleichmäßigen ~5-kHz-Ton. Darum: Grundmodell bauen, dann die
+            # Feinabstimmung mit umgeschriebenen Schlüsseln STRIKT laden (jede fehlende oder überzählige Gewichtung bricht ab).
+            model = self.KModel(repo_id='hexgrad/Kokoro-82M', config=self.cfg).eval()
+            sd = self.torch.load(w, map_location='cpu', weights_only=True)
+            for part, state in sd.items():
+                mod = getattr(model, part)
+                fixed = {self.remap_key(k): t for k, t in state.items()}
+                missing, unexpected = mod.load_state_dict(fixed, strict=False)
+                # die Affin-Werte der InstanceNorm fehlen auch im offiziellen Grundmodell (bleiben neutral: Gewicht 1, Versatz 0)
+                missing = [k for k in missing if not (k.endswith('.norm.weight') or k.endswith('.norm.bias'))]
+                if missing or unexpected:
+                    raise RuntimeError(f'{v}/{part}: {len(missing)} fehlende, {len(unexpected)} überzählige Gewichte (z. B. {(missing or unexpected)[:2]})')
+            model = model.to(self.device).eval()
             pack = self.torch.load(p, map_location='cpu', weights_only=True)
             self.models[v] = (model, pack)
         return self.models[v]
@@ -130,6 +152,25 @@ class XttsDE:
 
 
 ENGINES = [KokoroDE, EdgeTTS, SileroDE, XttsDE]
+
+
+def speech_check(a, sr):
+    """4.93B-1-Overhaul – Plausibilität einer Sprachaufnahme: Dynamik der 50-ms-Pegel (p90 − p10, dB) und spektraler Schwerpunkt (Hz). Echte
+    Sprache hat Silben und Pausen (> 8 dB) und ihren Schwerpunkt unter ~3,5 kHz; der kaputte Kokoro-Lader lieferte einen gleichmäßigen
+    ~5-kHz-Ton (0,5 dB, 5 kHz) – so etwas darf nie wieder ins Spiel. Gibt (Dynamik, Schwerpunkt, ok) zurück."""
+    a = np.asarray(a, dtype=np.float64)
+    fl = max(1, int(0.05 * sr))
+    nfr = len(a) // fl
+    if nfr < 4:
+        return 0.0, 0.0, False
+    rms = np.sqrt((a[:nfr * fl].reshape(nfr, fl) ** 2).mean(axis=1))
+    db = 20 * np.log10(rms / (rms.max() + 1e-12) + 1e-9)
+    dyn = float(np.percentile(db, 90) - np.percentile(db, 10))
+    n = min(len(a), sr)
+    P = np.abs(np.fft.rfft(a[:n] * np.hanning(n))) ** 2
+    f = np.fft.rfftfreq(n, 1 / sr)
+    cen = float((P * f).sum() / max(1e-20, P.sum()))
+    return dyn, cen, dyn > 8.0 and cen < 3500.0
 
 
 def pick_engine(prefer_gpu=True, only=None, log=print):

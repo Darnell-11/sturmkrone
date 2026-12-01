@@ -25,7 +25,7 @@ import { Vector3 } from 'three';
 import type { CataclysmKind, UltimateSpec } from '../data/actionKit';
 import type { HandPoseId } from '../data/characterRig';
 import { orbitBlend } from './cameraRig';
-import { CHARGE_BEATS, CHARGE_END, DIRECTOR_TIMELINES, chargeBeatAt, type DirectorActionId } from './endgameDirector';
+import { CHARGE_BEATS, DIRECTOR_TIMELINES, SABRE_CHARGE_BEATS, SABRE_SHOTS, SABRE_ULT, chargeBeatAt, chargeEndOf, type ChargeBeat, type DirectorActionId } from './endgameDirector';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Typen
@@ -63,8 +63,8 @@ export const CINE = {
   fovMin: 24, fovMax: 74,
   /** Sichtprüfung: so frei gilt eine Einstellung als frei */
   freeOk: 0.98,
-  /** 4.93A: Akt-Dauern und Gesamtdauer der Kino-Endgame-Ultimates (echte s) */
-  kinoPrep: [1.05, 1.05], kinoBuild: [0.5, 1.7], kinoImpact: [1.45, 2.1], kinoTotal: [3.4, 4.2],
+  /** 4.93A: Akt-Dauern und Gesamtdauer der Kino-Endgame-Ultimates (echte s); 4.93B-1-Overhaul: die Sturmflut 1,65 + 1,8 + 1,75 = 5,2 s */
+  kinoPrep: [1.05, 1.65], kinoBuild: [0.5, 1.8], kinoImpact: [1.45, 2.1], kinoTotal: [3.4, 5.2],
 } as const;
 
 /** Bezugspunkte der Einstellungen */
@@ -78,9 +78,14 @@ export interface CineAnchors {
   origin: CinePoint; feet: CinePoint; chest: CinePoint; head: CinePoint; hand: CinePoint; hip: CinePoint;
   /** die entstehende Gefahr (Meteor, Wellenfront, Säge, Wirbel, Blitzspitze …), der Treffer-/Zerstörungspunkt, Mitte des Wegs, Himmel */
   threat: CinePoint; impact: CinePoint; path: CinePoint; sky: CinePoint;
+  /**
+   * 4.93B-1-Overhaul: Teleobjektiv (Steuerrad bis 650 m): die Einstellungen von Akt 2 rücken im Maßstab `scale` (Zielzone ÷ 7 m) an das
+   * getroffene Schiff heran und schließen das Sichtfeld – der Einschlag am Gegnerschiff wirkt so nah und gewaltig wie im Nahkampf
+   */
+  tele: boolean; scale: number;
 }
 const pt = (): CinePoint => ({ x: 0, y: 0, z: 0 });
-export const makeAnchors = (): CineAnchors => ({ yaw: 0, origin: pt(), feet: pt(), chest: pt(), head: pt(), hand: pt(), hip: pt(), threat: pt(), impact: pt(), path: pt(), sky: pt() });
+export const makeAnchors = (): CineAnchors => ({ yaw: 0, origin: pt(), feet: pt(), chest: pt(), head: pt(), hand: pt(), hip: pt(), threat: pt(), impact: pt(), path: pt(), sky: pt(), tele: false, scale: 1 });
 
 /**
  * Schlüssel-Einstellung: Drehpunkt `at`, Abstand, Winkel um den Drehpunkt relativ zur Blickrichtung der Figur (0 = vor ihr, π = hinter ihr,
@@ -146,6 +151,21 @@ export interface CineKino {
    * Die Einstellungen schließen nahtlos aneinander an (Ende eines Takts = Anfang des nächsten).
    */
   charge?: readonly [CineShot, CineShot, CineShot];
+  /** 4.93B-1-Overhaul: eigene Takt-Fenster von Akt 1 (Sturmflut: 0,55 / 1,10 / 1,65 s); fehlt es, die gemeinsamen `CHARGE_BEATS` */
+  beats?: readonly ChargeBeat[];
+  /** 4.93B-1-Overhaul: Pose je Takt (Kauern m, Vorlage, Blick, Drehung – rad): Kopf gesenkt → tiefe Iai-Haltung → gespannt */
+  beatPose?: readonly { crouch: number; lean: number; look: number; twist: number }[];
+  /**
+   * 4.93B-1-Overhaul: mehrere harte Schnitte in Akt 2 (Anteil des Akts, ab dem die Einstellung gilt; der erste bei 0) – mit eigener Fassung
+   * für das Teleobjektiv am Steuerrad (`tele`; fehlt sie, rückt die Regie die Einstellung im Maßstab der Zone heran)
+   */
+  cuts?: readonly { at: number; shot: CineShot; tele?: CineShot }[];
+  /** 4.93B-1-Overhaul: Mikro-Hit-Stops in Akt 2 (Beginn in echten s ab Akt-2-Beginn), Dauer (s) und Zeitmaß */
+  stops?: readonly number[]; stopDur?: number; stopScale?: number;
+  /** 4.93B-1-Overhaul: harter Schnitt in Akt 3 nach der Manga-Tusche (Anteil von Akt 3) auf die Landung */
+  cut3?: { at: number; shot: CineShot };
+  /** 4.93B-1-Overhaul: die Zeitlupe von Akt 3 bleibt bis zu diesem Anteil auf `slow3[0]` (Klick der Scheide), dann zurück in Echtzeit */
+  slowHold?: number;
 }
 
 export interface UltimateCinematic {
@@ -201,6 +221,75 @@ const S = (from: CineKey, to: CineKey, ease: CineEase): CineShot => ({ from, to,
 const P = (id: CinePoseId, label: string, o: Partial<CinePose>): CinePose => ({
   id, label, clip: null, crouch: 0, lean: 0, look: 0, twist: 0, lift: 0, handR: 'offen', handL: 'offen', reachR: null, reachL: null, hold: false, whirl: 3, ...o,
 });
+
+/** 4.93B-1-Overhaul: Anteil eines Echtzeit-Punkts der Sturmflut an seinem Akt */
+const sabreAct1 = chargeEndOf(SABRE_CHARGE_BEATS), sabreAct2 = SABRE_ULT.strike - sabreAct1, sabreAct3 = SABRE_ULT.total - SABRE_ULT.strike;
+const inAct2 = (t: number) => Math.round(((t - sabreAct1) / sabreAct2) * 10000) / 10000;
+const inAct3 = (t: number) => Math.round(((t - SABRE_ULT.strike) / sabreAct3) * 10000) / 10000;
+/**
+ * Kamera des Vorbeiflugs an der Klinge: knapp außerhalb der Schnitt-Sichel (Halbmesser 0,95 R vor der Zonenmitte in Schnitt-Richtung `i`),
+ * leicht seitlich und in Fahrt um sie herum – die Sichel zieht quer durchs Bild (quer zur Linie stand die Kamera an der Sichel-Spitze und
+ * sah sie nur von der Kante)
+ */
+const bladePass = (i: number): CineShot => {
+  const a = SABRE_ULT.angles[i];
+  return S(K('impact', 9.5, a + 0.3, 1.5, 'impact', 1.2, 50), K('impact', 8.6, a + 0.72, 1.35, 'impact', 1.15, 56), 'linear');
+};
+const SABRE_ACT2: Readonly<Record<string, CineShot>> = {
+  // 4 Blitz-Antritt: Gischt-Explosion am Kapitän, die Kamera jagt ihm im Whip-Pan zur Zone hinterher
+  blitzStart: S(K('origin', 3.6, 2.6, 1.3, 'origin', 1.0, 50), K('origin', 3.2, 2.85, 1.5, 'impact', 1.2, 58, 0, 0.14), 'snap'),
+  // 6 steile Vogelperspektive auf das ganze Schnitt-Netz
+  cutBird: S(K('impact', 5.5, 0.35, 15, 'impact', 0, 56), K('impact', 4.5, 0.95, 16.5, 'impact', 0, 52), 'inOut'),
+  // 7 tiefe Untersicht gegen den verdunkelten Sturmhimmel
+  cutLow: S(K('impact', 11.5, 2.2, 1.3, 'impact', 4.6, 58), K('impact', 10.5, 2.5, 1.35, 'impact', 5.6, 62), 'out'),
+  // 8 diagonales Hochgeschwindigkeits-Tracking
+  cutTrack: S(K('impact', 11, -0.8, 3.6, 'impact', 1.0, 58), K('impact', 6.5, -2.1, 1.5, 'impact', 1.2, 63), 'linear'),
+  // 10 das Azur-Gitter verharrt, der Kapitän stößt von oben herab (Kamera tief jenseits der Zone, Blick zurück und nach oben)
+  gridHold: S(K('impact', 13.5, 0.12, 1.9, 'impact', 4.4, 58), K('impact', 12, 0.18, 1.7, 'impact', 2.8, 54), 'out'),
+};
+const SEVEN_SEAS: UltimateCinematic = {
+  kind: 'sevenSeas', title: 'Sturmflut der Hundert Schnitte',
+  beats: [
+    'Der Schwur des Korsaren: extremes Hero-Close-Up von schräg unten (42°, 15° Dutch-Tilt), Schatten über den Augen, Azur-Randlicht auf Blick und Klinge, der Himmel kippt in Sturmgrau-Blau; 180°-Iai-Orbit, Salzwasser und Azur-Fäden spiralen in die Scheide; Tsuba-Zoom (36°), Daumen-Klick, weißer Blitz – 140 ms Totenstille',
+    'Blitz-Antritt in einer Gischt- und Luftdruck-Explosion (Azur-Abdruck, Whip-Pan); sieben Teleport-Schnitte aus vier Kino-Winkeln (Vorbeiflug an der Klinge, Vogelperspektive, Untersicht, diagonales Tracking), je 0,045 s Mikro-Hit-Stop; das Azur-Gitter verharrt, der Kapitän stößt von oben herab',
+    '4-Beat-Manga-Tusche (4 × 90 ms bei 0,02×); Slow-Motion-Landung 8,5 m hinter dem Ziel im Halb-Profil (46°), 0,65 s Rückstecken – beim Einrast-Klick zerreißt das Gitter in Funken, Schockwelle und Fontänen',
+  ],
+  dur: [sabreAct1, sabreAct2, sabreAct3],
+  // tiefe Iai-Haltung: rechte Hand am Griff des Säbels in der linken Hüftscheide, linke Hand am Scheidenmund
+  pose: P('tideCrown', 'Iai-Haltung: Hand am Säbelgriff, Hand am Scheidenmund', { clip: [0.0, 0.1], crouch: 0.28, lean: 0.4, look: 0.04, twist: 0.32, lift: 0, handR: 'griff', handL: 'griff', reachR: [-0.04, 1.04, 0.3, 0.13, 0.98, 0.21], reachL: [0.26, 1.0, 0.16, 0.2, 0.94, 0.12], hold: false, whirl: 8 }),
+  sky: 'stormSpiral', threat: 'flurry',
+  shots: [
+    S(K('chest', 2.2, 0.5, -0.32, 'head', 0.02, 46, 0, 0.262), K('chest', 1.75, 0.4, -0.3, 'head', 0.03, 42, 0, 0.262), 'out'),
+    SABRE_ACT2.blitzStart,
+    // 11 Manga-Tusche: die Einstellung steht (Zeitlupe 0,02×) auf dem pulsierenden Gitter und dem X-Kreuzschnitt
+    S(K('impact', 10.5, 0.2, 2.6, 'impact', 1.6, 52), K('impact', 10.3, 0.21, 2.55, 'impact', 1.55, 51), 'linear'),
+  ],
+  frames: 4, kick: 1.35, kickDir: 'side', slow3: [SABRE_ULT.slow, 1], awayFromImpact3: true,
+  kino: {
+    ...kinoOf('saebel.u', [
+      // 1 Hero-Untersicht-Cut: schräg von unten, 42°, 15° Dutch-Tilt – der Kapitän senkt den Kopf
+      S(K('chest', 2.2, 0.5, -0.32, 'head', 0.02, 46, 0, 0.262), K('chest', 1.75, 0.4, -0.3, 'head', 0.03, 42, 0, 0.262), 'out'),
+      // 2 180°-Iai-Sog-Orbit: tiefe Halbkreis-Fahrt um den geduckten Kapitän
+      S(K('chest', 1.8, 0.4, -0.3, 'head', 0.0, 42, 0, 0.2), K('chest', 2.4, 0.4 + Math.PI, -0.12, 'hand', 0.05, 44, 0, 0.06), 'inOut'),
+      // 3 Tsuba-Spannungs-Zoom: harter Schnitt, rascher Zoom auf die Hand am Schwertgriff (36°)
+      S(K('hand', 1.4, 1.25, 0.2, 'hand', 0.02, 44, 0, 0.04), K('hand', 0.8, 1.15, 0.1, 'hand', 0, 36, 0, 0.02), 'snap'),
+    ]),
+    beats: SABRE_CHARGE_BEATS,
+    beatPose: [
+      { crouch: 0.1, lean: 0.06, look: -0.32, twist: 0.22 },
+      { crouch: 0.3, lean: 0.44, look: 0.04, twist: 0.34 },
+      { crouch: 0.32, lean: 0.46, look: 0.1, twist: 0.3 },
+    ],
+    cuts: SABRE_SHOTS.filter((sh) => sh.act === 1).map((sh) => ({
+      at: inAct2(sh.from),
+      shot: sh.angle === 'bladePass' ? bladePass(sh.cuts?.[0] ?? 0) : SABRE_ACT2[sh.id],
+    })),
+    stops: SABRE_ULT.cuts.map((c) => Math.round((c - sabreAct1) * 10000) / 10000), stopDur: SABRE_ULT.microStop, stopScale: SABRE_ULT.microScale,
+    // 12 Slow-Motion-Landung: heroisches Halb-Profil (46°) von der Gegenseite der Zone, langsamer Push-in
+    cut3: { at: inAct3(SABRE_ULT.manga[1]), shot: S(K('chest', 3.8, 0.85, 0.12, 'chest', 0.08, 46), K('chest', 3.3, 0.72, 0.18, 'chest', 0.12, 46), 'out') },
+    slowHold: inAct3(SABRE_ULT.click),
+  },
+};
 
 export const ULTIMATE_CINEMATICS: Readonly<Record<CataclysmKind, UltimateCinematic>> = {
   // 4.93A – Stufe 101: Himmelssturz in vier Stufen (4,2 s). Akt 1 = Stufe 1 (Schwerkraft-Umkehr), Akt 2 = Stufe 2 (Vorhut-Bombardement) und
@@ -293,36 +382,11 @@ export const ULTIMATE_CINEMATICS: Readonly<Record<CataclysmKind, UltimateCinemat
     ],
     frames: 2, kick: 1.0, kickDir: 'fwd', slow3: [0.3, 1],
   },
-  // 4.93B-1 – Stufe 60, Säbel: „Sturmflut der Hundert Schnitte“ (3,10 s = 1,05 in drei Takten + 1,36 Kaskade bis zum siebten Schnitt + 0,69
-  // Klingen-Stakkato und Rücksteck-Finisher). Akt 3 läuft in leichter Zeitlupe (0,55 → 1), damit der Klick der Scheide sitzt.
-  sevenSeas: {
-    kind: 'sevenSeas', title: 'Sturmflut der Hundert Schnitte',
-    beats: [
-      'Helden-Nahaufnahme: der Säbel steht diagonal vor dem Gesicht, der Himmel kippt in tiefes Sturmgrau-Blau; Spiral-Orbit, während Salzwasser und Azur-Funken in die Klinge gesogen werden; die Klinge blitzt reinweiß',
-      'Gischt-Explosion – der Kapitän verschwindet; die Kamera umkreist die Zielzone, während er in sieben Teleport-Schnitten aus wechselnden Winkeln hindurchzuckt',
-      'Im siebten Schnitt das 4-Takt-Klingen-Stakkato; harter Schnitt auf die Landung hinter dem Ziel – Rückstecken, Klick, alle sieben Wunden brechen auf',
-    ],
-    dur: [1.05, 1.36, 0.69],
-    pose: P('tideCrown', 'Säbel diagonal vor dem Gesicht', { clip: [0.0, 0.1], crouch: 0.18, lean: 0.12, look: 0.06, twist: 0.3, lift: 0.15, handR: 'griff', reachR: [-0.1, 1.5, 0.3, -0.04, 1.6, 0.32], whirl: 8 }),
-    sky: 'stormSpiral', threat: 'flurry',
-    shots: [
-      S(K('chest', 2.1, 0.55, 0.35, 'head', 0.1, 50), K('head', 1.5, 0.42, -0.06, 'head', -0.08, 39), 'out'),
-      // die Kaskade: langsamer Bogen um die Zielzone, die Blitze kommen aus wechselnden Richtungen ins Bild
-      S(K('impact', 14, 1.1, 4.5, 'impact', 1.2, 58, 0, 0.04), K('impact', 17, 1.95, 5.5, 'impact', 1, 62), 'linear'),
-      // Landung hinter dem Ziel: halbnah von der Gegenseite der Zone (`awayFromImpact3`: zu Fuß von vorn links, am Steuerrad über die
-      // Schulter), die aufbrechende Zone hinter dem Kapitän; zu Fuß sieht man so auch das Rückstecken in die linke Hüftscheide
-      S(K('chest', 3.4, 0.45, 0.2, 'chest', 0.12, 48, -0.6), K('chest', 4.3, 0.7, 0.5, 'chest', 0.4, 54, -1.6), 'out'),
-    ],
-    frames: 4, kick: 1.35, kickDir: 'side', slow3: [0.55, 1], awayFromImpact3: true,
-    kino: kinoOf('saebel.u', [
-      // Takt 1: Helden-Nahaufnahme, der Säbel diagonal vor dem Gesicht (50° → 39° = −11°)
-      S(K('chest', 2.1, 0.55, 0.35, 'head', 0.1, 50), K('head', 1.5, 0.42, -0.06, 'head', -0.08, 39), 'out'),
-      // Takt 2: Spiral-Orbit um 120° – Salzwasser-Tropfen und Azur-Funken werden in die Klinge gesogen
-      S(K('head', 1.5, 0.42, -0.06, 'head', -0.08, 39), K('chest', 1.9, 2.49, 0.5, 'hand', 0.05, 41), 'inOut'),
-      // Takt 3: Apex-Überladung auf die reinweiß blitzende Klinge (36° = −14°), dann 55 ms Totenstille
-      S(K('chest', 1.9, 2.49, 0.5, 'hand', 0.05, 41), K('chest', 1.6, 2.6, 0.35, 'hand', 0.02, 36), 'snap'),
-    ]),
-  },
+  // 4.93B-1-Overhaul – Stufe 60, Säbel: „Sturmflut der Hundert Schnitte“ als 5,2-s-Storyboard aus 12 Einstellungen (`SABRE_SHOTS`):
+  // Akt I 1,65 s (Hero-Untersicht 42° mit 15° Dutch-Tilt → 180°-Iai-Orbit → Tsuba-Zoom 36° mit 140 ms Totenstille), Akt II 1,8 s (Blitz-Antritt
+  // mit Whip-Pan, sieben Teleport-Schnitte aus vier Winkeln mit Mikro-Hit-Stops, das Azur-Gitter), Akt III 1,75 s (4-Beat-Manga-Tusche,
+  // Slow-Motion-Landung im Halb-Profil 46°, 0,65 s Rückstecken, Klick → Detonation; die Zeitlupe hält bis zum Klick)
+  sevenSeas: SEVEN_SEAS,
   // 4.93A – Stufe 60, Schneller Faustkämpfer: „Sturmfaust der Tausend Blitze“ (3,55 s = 1,05 in drei Takten + 0,6 + 1,9)
   fistStorm: {
     kind: 'fistStorm', title: 'Sturmfaust der Tausend Blitze',
@@ -567,7 +631,9 @@ export function cineTiming(def: UltimateCinematic, spec: Pick<UltimateSpec, 'str
   out.strike = lag > 0 ? 'launch' : 'impact';
   out.g2 = Math.max(0, spec.strikeAt) + lag;
   out.s1 = Math.max(0.05, spec.charge / def.dur[0]);
-  out.s2 = Math.min(CINE.maxBuildScale, Math.max(0.05, out.g2 / def.dur[1]));
+  // 4.93B-1-Overhaul: Mikro-Hit-Stops in Akt 2 kosten Spielzeit – der Rest des Akts läuft entsprechend schneller (Sturmflut: genau Echtzeit)
+  const k = def.kino, loss = k?.stops ? k.stops.length * (k.stopDur ?? 0) * (1 - (k.stopScale ?? 0)) : 0;
+  out.s2 = Math.min(CINE.maxBuildScale, Math.max(0.05, out.g2 / Math.max(0.05, def.dur[1] - loss)));
   return out;
 }
 
@@ -575,6 +641,14 @@ export function cineTiming(def: UltimateCinematic, spec: Pick<UltimateSpec, 'str
 export const cineTotal = (def: UltimateCinematic) => def.dur[0] + def.dur[1] + def.dur[2];
 /** 4.93A: Läuft in Akt 2 gerade die zweite Einstellung (nach dem Schnitt)? */
 export const cineAfterCut = (def: UltimateCinematic | null, act: number, u: number): boolean => !!def?.kino?.cut && act === 1 && u >= def.kino.cut.at;
+/** 4.93B-1-Overhaul: läuft in Akt 2 gerade ein Mikro-Hit-Stop (t = echte s seit Beginn von Akt 2)? */
+export function cineInStop(def: UltimateCinematic | null, t: number): boolean {
+  const k = def?.kino;
+  if (!k?.stops) return false;
+  const d = k.stopDur ?? 0;
+  for (const s of k.stops) if (t >= s && t < s + d) return true;
+  return false;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Verläufe
@@ -793,7 +867,8 @@ export class UltimateCinematics {
         this.lift = pose.lift * cineEase('out', u);
         break;
       case 'build':
-        this.timeScale = this.timing.s2;
+        // 4.93B-1-Overhaul: die Mikro-Hit-Stops der Teleport-Schnitte (0,045 s bei 0,02×)
+        this.timeScale = cineInStop(d, this.t) ? d.kino!.stopScale ?? 0.02 : this.timing.s2;
         this.camK = 1;
         this.glow = 0.75 + 0.25 * (1 - u);
         this.poseK = pose.hold ? 1 : 1 - smooth(u / 0.4);
@@ -806,7 +881,9 @@ export class UltimateCinematics {
         if (d.kino && this.holdEnd < 0) this.timeScale = d.kino.hitStop;
         else if (!d.kino && (framesLeft > 0 || this.holdEnd < 0)) this.timeScale = 0;
         else {
-          const k = smooth((this.t - this.holdEnd) / Math.max(0.05, d.dur[2] - this.holdEnd));
+          // 4.93B-1-Overhaul: die Zeitlupe hält bis `slowHold` (Klick der Scheide), danach läuft die Detonation zurück in Echtzeit
+          const h0 = Math.max(this.holdEnd, (d.kino?.slowHold ?? 0) * d.dur[2]);
+          const k = this.t < h0 ? 0 : smooth((this.t - h0) / Math.max(0.05, (d.dur[2] - h0) * (d.kino?.slowHold ? 0.3 : 1)));
           this.timeScale = d.slow3[0] + (d.slow3[1] - d.slow3[0]) * k;
         }
         this.camK = 1;
@@ -853,13 +930,31 @@ export class UltimateCinematics {
     const charge = act === 0 ? d.kino?.charge : undefined;
     let shot = second ? cut!.shot : d.shots[act];
     let e: number;
+    // 4.93B-1-Overhaul: Teleobjektiv-Maßstab (nur Akt 2 am Steuerrad)
+    let T = 1;
+    const cuts = act === 1 ? d.kino?.cuts : undefined, cut3 = act === 2 ? d.kino?.cut3 : undefined;
     if (charge) {
+      const B0 = d.kino?.beats ?? CHARGE_BEATS, end = chargeEndOf(B0);
       const tAct = u * d.dur[0];
-      const bi = Math.max(0, Math.min(2, chargeBeatAt(Math.min(tAct, CHARGE_END - 1e-4))));
-      const bt = CHARGE_BEATS[bi];
+      const bi = Math.max(0, Math.min(2, chargeBeatAt(Math.min(tAct, end - 1e-4), B0)));
+      const bt = B0[bi];
       shot = charge[bi];
       e = cineEase(shot.ease, (tAct - bt.from) / Math.max(1e-4, bt.to - bt.from));
-    } else e = cineEase(shot.ease, cut ? (second ? (u - cut.at) / Math.max(1e-4, 1 - cut.at) : u / Math.max(1e-4, cut.at)) : u);
+    } else if (cuts && cuts.length) {
+      // mehrere harte Schnitte (Sturmflut: Blitz-Antritt, fünf Schnitt-Einstellungen aus vier Winkeln, das Azur-Gitter)
+      let ci = 0;
+      for (let i = 1; i < cuts.length; i++) if (u >= cuts[i].at) ci = i;
+      const c0 = cuts[ci], c1 = ci + 1 < cuts.length ? cuts[ci + 1].at : 1;
+      if (a.tele) { shot = c0.tele ?? c0.shot; if (!c0.tele) T = Math.max(1, a.scale) * 2.2; } else shot = c0.shot;
+      e = cineEase(shot.ease, (u - c0.at) / Math.max(1e-4, c1 - c0.at));
+    } else if (cut3 && u >= cut3.at) {
+      shot = cut3.shot;
+      e = cineEase(shot.ease, (u - cut3.at) / Math.max(1e-4, 1 - cut3.at));
+    } else if (cut3 && a.tele) {
+      // Teleobjektiv auch auf dem Manga-Bild am Zielschiff
+      T = Math.max(1, a.scale) * 2.2;
+      e = cineEase(shot.ease, u / Math.max(1e-4, cut3.at));
+    } else e =cineEase(shot.ease, cut ? (second ? (u - cut.at) / Math.max(1e-4, 1 - cut.at) : cut3 ? u / Math.max(1e-4, cut3.at) : u / Math.max(1e-4, cut.at)) : cut3 ? u / Math.max(1e-4, cut3.at) : u);
     const A = shot.from, B = shot.to;
     const yaw = act === 2 && d.awayFromImpact3 ? awayYaw(a) : a.yaw;
     const fwx = Math.sin(yaw), fwz = Math.cos(yaw);
@@ -869,20 +964,22 @@ export class UltimateCinematics {
     const px = PA.x + (PB.x - PA.x) * e, py = PA.y + (PB.y - PA.y) * e, pz = PA.z + (PB.z - PA.z) * e;
     const sign = fix.mirror ? -1 : 1;
     const az = (A.az + (B.az - A.az) * e) * sign + fix.yaw;
-    const plan = Math.exp(Math.log(Math.max(0.05, A.dist)) + (Math.log(Math.max(0.05, B.dist)) - Math.log(Math.max(0.05, A.dist))) * e);
+    const plan = Math.exp(Math.log(Math.max(0.05, A.dist)) + (Math.log(Math.max(0.05, B.dist)) - Math.log(Math.max(0.05, A.dist))) * e) * T;
     const dist = Math.max(CINE.minDist, plan * fix.pull);
-    const dy = (A.dy + (B.dy - A.dy) * e) * Math.min(1, fix.pull + 0.25) + fix.lift * liftFor(plan);
+    const dy = (A.dy + (B.dy - A.dy) * e) * T * Math.min(1, fix.pull + 0.25) + fix.lift * liftFor(plan);
     const ang = yaw + az;
     out.px = px + Math.sin(ang) * dist;
     out.pz = pz + Math.cos(ang) * dist;
     out.py = py + dy;
     const la = anchorOf(a, A.look), lb = anchorOf(a, B.look);
-    LA.x = la.x + fwx * (A.ahead ?? 0); LA.y = la.y + A.ly; LA.z = la.z + fwz * (A.ahead ?? 0);
-    LB.x = lb.x + fwx * (B.ahead ?? 0); LB.y = lb.y + B.ly; LB.z = lb.z + fwz * (B.ahead ?? 0);
+    const lk = T > 1 ? Math.max(1, a.scale) : 1;
+    LA.x = la.x + fwx * (A.ahead ?? 0); LA.y = la.y + A.ly * lk; LA.z = la.z + fwz * (A.ahead ?? 0);
+    LB.x = lb.x + fwx * (B.ahead ?? 0); LB.y = lb.y + B.ly * lk; LB.z = lb.z + fwz * (B.ahead ?? 0);
     out.lx = LA.x + (LB.x - LA.x) * e;
     out.ly = LA.y + (LB.y - LA.y) * e;
     out.lz = LA.z + (LB.z - LA.z) * e;
-    out.fov = Math.min(CINE.fovMax, Math.max(CINE.fovMin, A.fov + (B.fov - A.fov) * e));
+    // Teleobjektiv: das Sichtfeld schließt sich auf gut die Hälfte (nie unter 24°)
+    out.fov = Math.min(CINE.fovMax, Math.max(CINE.fovMin, (A.fov + (B.fov - A.fov) * e) * (T > 1 ? 0.52 : 1)));
     out.roll = ((A.roll ?? 0) + ((B.roll ?? 0) - (A.roll ?? 0)) * e) * sign;
     if (!Number.isFinite(out.px + out.py + out.pz + out.lx + out.ly + out.lz)) { out.px = a.head.x - fwx * 3; out.py = a.head.y + 1; out.pz = a.head.z - fwz * 3; out.lx = a.head.x; out.ly = a.head.y; out.lz = a.head.z; }
     return out;

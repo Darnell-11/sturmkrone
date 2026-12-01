@@ -109,37 +109,36 @@ describe('Kino-Regie des Säbels: zehn Formen, Kombo-Finisher, Ultimate', () => 
     expect(isSabreStyle('sturmfaust')).toBe(false);
   });
 
-  it('4-Takt-Klingen-Stakkato: je 60 ms diagonal links, diagonal rechts, waagerecht, X – Tiefschwarz, Papierweiß, Azur', () => {
+  it('4-Beat-Manga-Tusche (4.93B-1-Overhaul): je 90 ms diagonal links, diagonal rechts, waagerecht, X – Tiefschwarz, Papierweiß, Azur', () => {
     const q = MANGA_SEQUENCES['saebel.u'];
     expect(q.id).toBe('klingenStakkato');
-    expect(q.beats.map((b) => b.ms)).toEqual([60, 60, 60, 60]);
+    expect(q.beats.map((b) => b.ms)).toEqual([90, 90, 90, 90]);
     expect(q.beats.map((b) => b.cut)).toEqual(['diagL', 'diagR', 'horiz', 'cross']);
-    expect(mangaMs(q)).toBe(240);
+    expect(mangaMs(q)).toBe(360);
     expect(q.signal.toUpperCase()).toBe('#00E5FF');
     expect(SABRE_COLORS.ink.toUpperCase()).toBe('#050508');
     expect(SABRE_COLORS.color.toUpperCase()).toBe('#00E5FF');
-    expect(DIRECTOR_TIMELINES['saebel.u'].impactMs).toBe(240);
+    expect(DIRECTOR_TIMELINES['saebel.u'].impactMs).toBe(360);
     // die vier Schnitt-Striche zeichnet das Overlay als SVG-Linien (kein WebGL-Shader)
     expect(src('ui/animeImpactOverlay.ts')).toMatch(/cut/);
     expect(src('ui/css/hud.css')).toMatch(/c-diagL[\s\S]*c-diagR[\s\S]*c-horiz[\s\S]*c-cross/);
   });
 
-  it('Sturmflut-Zeitplan: sieben aufsteigende Schnitte in Akt 2, der siebte ist der Treffermoment; Auftauchen davor, Klick vor dem Ende', () => {
+  it('Sturmflut-Zeitplan (4.93B-1-Overhaul): sieben aufsteigende Schnitte in Akt II, der X-Kreuzschnitt ist der Treffermoment; Landung nach der Tusche, Klick vor dem Ende', () => {
     const U = SABRE_ULT, d = ULTIMATE_CINEMATICS.sevenSeas;
     expect(U.cuts).toHaveLength(7);
     for (let i = 1; i < 7; i++) expect(U.cuts[i]).toBeGreaterThan(U.cuts[i - 1]);
-    expect(U.vanish).toBeGreaterThanOrEqual(1.05);
+    expect(U.vanish).toBeCloseTo(1.65, 6);
     expect(U.cuts[0]).toBeGreaterThan(U.vanish);
     const total = d.dur[0] + d.dur[1] + d.dur[2];
-    expect(total).toBeCloseTo(3.1, 5);
-    expect(d.dur[0]).toBeCloseTo(1.05, 5);
-    // der siebte Schnitt fällt mit dem Beginn von Akt 3 zusammen (Treffermoment der Regie)
-    expect(U.cuts[6]).toBeCloseTo(d.dur[0] + d.dur[1], 2);
-    // der Kapitän taucht kurz vor dem siebten Schnitt hinter dem Ziel auf (Akt 3 richtet die Kamera schon auf die Landestelle)
-    expect(U.appear).toBeLessThan(U.cuts[6]);
-    expect(U.appear).toBeGreaterThan(U.cuts[5]);
-    expect(U.land).toBeGreaterThan(U.cuts[6] + 0.2);
-    expect(U.click).toBeGreaterThan(U.land);
+    expect(total).toBeCloseTo(5.2, 5);
+    expect(d.dur[0]).toBeCloseTo(1.65, 5);
+    // der X-Kreuzschnitt nach den sieben Schnitten ist der Treffermoment (Beginn von Akt III)
+    expect(U.strike).toBeCloseTo(d.dur[0] + d.dur[1], 5);
+    expect(U.strike).toBeGreaterThan(U.cuts[6]);
+    // Landung erst nach der Manga-Tusche, Rückstecken 0,65 s, Klick vor dem Ende
+    expect(U.appear).toBeCloseTo(U.manga[1], 6);
+    expect(U.sheathFrom + U.sheathDur).toBeCloseTo(U.click, 6);
     expect(U.click).toBeLessThan(total);
     // Landung knapp außerhalb der Zone: die Wunden brechen hinter dem Kapitän auf, nicht in ihm
     expect(U.landBehind).toBeGreaterThan(U.radius);
@@ -147,18 +146,22 @@ describe('Kino-Regie des Säbels: zehn Formen, Kombo-Finisher, Ultimate', () => 
     expect(ULTIMATES.saebel!.ultimate!.color.toUpperCase()).toBe('#00E5FF');
   });
 
-  it('Akt 1 in drei Takten: Nahaufnahme 50° → 39° (−11°), Spiral-Orbit, Apex 36° (−14°); der Säbel steht diagonal vor dem Gesicht', () => {
+  it('Akt I in drei Einstellungen (4.93B-1-Overhaul): Hero-Untersicht 42° mit 15° Dutch-Tilt, 180°-Iai-Orbit, Tsuba-Zoom 36°; Hand am Säbelgriff', () => {
     const d = ULTIMATE_CINEMATICS.sevenSeas;
     const ch = d.kino!.charge!;
     expect(ch).toHaveLength(3);
-    expect(ch[0].from.fov - ch[0].to.fov).toBe(11);
+    expect(ch[0].to.fov).toBe(42);
+    expect(ch[0].to.roll).toBeCloseTo((15 * Math.PI) / 180, 2);
+    expect(ch[0].to.dy).toBeLessThan(0);
     expect(ch[2].to.fov).toBe(36);
-    expect(ch[2].from.fov - ch[2].to.fov).toBeGreaterThan(0);
-    expect(ch[1].to.az - ch[1].from.az).toBeCloseTo((120 * Math.PI) / 180, 1);
-    // Ziel der rechten Hand: vor dem Gesicht (Figurenraum: über 1,45 m, 0,3 m vor der Figur)
-    const r = d.pose.reachR!;
-    expect(r[4]).toBeGreaterThanOrEqual(1.45);
-    expect(r[5]).toBeGreaterThanOrEqual(0.28);
+    expect(ch[2].to.at).toBe('hand');
+    expect(ch[1].to.az - ch[1].from.az).toBeCloseTo(Math.PI, 5);
+    // Iai-Haltung: die rechte Hand greift den Säbelgriff an der linken Hüfte (Figurenraum: links, Hüfthöhe, knapp vor dem Körper)
+    const r = d.pose.reachR!, l = d.pose.reachL!;
+    expect(r[3]).toBeGreaterThan(0);
+    expect(r[4]).toBeGreaterThan(0.85); expect(r[4]).toBeLessThan(1.1);
+    expect(l[3]).toBeGreaterThan(0.1);
+    expect(d.pose.handR).toBe('griff');
     const p = reachTarget(r, 1, 10, 2, 20, 0, { x: 0, y: 0, z: 0 });
     expect(p.y).toBeCloseTo(2 + r[4], 5);
     expect(p.z).toBeCloseTo(20 + r[5], 5);
@@ -205,7 +208,7 @@ describe('6-Stufen-Speed-Kombo', () => {
       expect(SABRE_COMBO[i].hitStop).toBeGreaterThanOrEqual(SABRE_TUNING.microStop[0]);
       expect(SABRE_COMBO[i].hitStop).toBeLessThanOrEqual(SABRE_TUNING.microStop[1]);
     }
-    expect(SABRE_COMBO[5].hitStop).toBe(0.05);
+    expect(SABRE_COMBO[5].hitStop).toBe(0.055);
     expect(SABRE_TUNING.bufferMs).toBe(160);
     expect(SABRE_TUNING.rollDeg).toBe(2.5);
   });
@@ -335,8 +338,9 @@ describe('Übertragung an Mitspieler', () => {
 
   it('die Mitspieler-Figur: Verschwinden, Auftauchen beim siebten Schnitt, Rückstecken, nach dem Klick bleibt die Klinge in der Scheide', () => {
     const live = src('world/mmoLive.ts');
-    expect(live).toMatch(/SABRE_ULT\.vanish/);
+    expect(live).toMatch(/U\.vanish/);
     expect(live).toMatch(/SABRE_ULT\.appear/);
+    expect(live).toMatch(/sheathProgress\(\(ult\.t - U\.sheathFrom\) \/ U\.sheathDur\)/);
     expect(live).toMatch(/SABRE_ULT\.click \? SABRE_TUNING\.sheathAfter/);
     // die Darstellung des Ultimates beim Mitspieler läuft über die Kino-Effekte (Schnittbögen, Wunden), nie über Kamera oder Impact-Frame
     expect(src('world/kinoFx.ts')).toMatch(/kind === 'sevenSeas'[\s\S]{0,80}remoteFlurry/);

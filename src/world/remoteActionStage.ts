@@ -100,6 +100,8 @@ export class RemoteActionStage {
   readonly casts: RemoteCast[] = Array.from({ length: REMOTE_ACT.slots }, blank);
   /** Himmelsverdunkelung am Ort des Betrachters (0 … 1) – je `update` neu */
   dark = 0;
+  /** 4.93B-1-Overhaul: Anteil der Sturmgrau-Blau-Stimmung einer Sturmflut (`saebel.u`) am Ort des Betrachters (0 … 1) – je `update` neu */
+  storm = 0;
   /** Kamera-Stoß dieses Bilds (0 = keiner) – je `update` neu, die Welt reicht ihn an ihre Kamera */
   shakeNow = 0;
   /** laufende Aktionen */
@@ -173,7 +175,7 @@ export class RemoteActionStage {
   /** Je Bild in ECHTZEIT: Uhren, Phasen, Posen; Verdunkelung und Kamera-Stoß für den Betrachter am Ort (vx, vz) */
   update(realDt: number, vx: number, vz: number) {
     const dt = Math.max(0, Math.min(0.1, Number.isFinite(realDt) ? realDt : 0));
-    let dark = 0, shake = 0, active = 0;
+    let dark = 0, shake = 0, active = 0, storm = 0;
     for (const c of this.casts) {
       if (!c.on) continue;
       active++;
@@ -207,9 +209,10 @@ export class RemoteActionStage {
       if (!c.helm) c.leapK = 0;
       const d = remoteDark(near, c.darken) * env;
       if (d > dark) dark = d;
+      if (c.action === 'saebel.u') { const s = remoteDark(near, 1) * env; if (s > storm) storm = s; }
       if (t >= c.total) { c.on = false; this.stats.ended++; }
     }
-    this.dark = dark; this.shakeNow = shake; this.active = active;
+    this.dark = dark; this.shakeNow = shake; this.active = active; this.storm = storm;
   }
 
   /** Alles beenden (Szenenwechsel, Instanz verlassen) */

@@ -24,6 +24,8 @@ export class Input {
   padConnected = false;
   /** Nur im Spiel true – dann werden Browser-Standardaktionen (Scrollen mit Leertaste) unterdrückt. */
   gameplayActive = false;
+  /** 4.93B-1-Overhaul: die Klassen-Vorschau läuft mit der Spielkamera – rechte Maustaste ziehen dreht sie dort wie im Spiel */
+  arenaLook = false;
   /** Fängt die nächste Taste ab (für die Tastenbelegung im Menü). */
   captureNext: ((code: string) => void) | null = null;
   /** Kamera vertikal umkehren (Einstellung) */
@@ -269,7 +271,7 @@ export class Input {
 
   private onPointerMove = (e: PointerEvent) => {
     // Rechte Maustaste gedrückt halten und ziehen = Kamera drehen
-    if (e.pointerType === 'mouse' && (e.buttons & 2) && this.gameplayActive) this.addLook(e.movementX, e.movementY);
+    if (e.pointerType === 'mouse' && (e.buttons & 2) && (this.gameplayActive || this.arenaLook)) this.addLook(e.movementX, e.movementY);
   };
 
   releaseAll() {

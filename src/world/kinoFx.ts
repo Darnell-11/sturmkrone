@@ -10,8 +10,11 @@
 import { Color } from 'three';
 import { SHARD_ROCK_PRIMS, SHARD_TAIL_PRIMS, type CataclysmFx } from '../combat/cataclysmFx';
 import { bd, bo, bu, type AnimeVfxForge } from '../graphics/animeVfxForge';
-import { CHARGE_BEATS, CHARGE_END, SABRE_ULT, chargeBeatAt, type DirectorTimeline, type KinoStyleId } from '../graphics/endgameDirector';
+import { CHARGE_BEATS, SABRE_CHARGE_BEATS, SABRE_ULT, chargeBeatAt, chargeEndOf, sabreGameAfterCharge, type DirectorTimeline, type KinoStyleId } from '../graphics/endgameDirector';
 import { SABRE_ULT_CLICK, SABRE_ULT_CUT_T, SABRE_ULT_STRIKE, SKYFALL_COLOSSUS, SKYFALL_SHARDS, SKYFALL_TIMES } from '../data/cataclysms';
+
+/** 4.93B-1-Overhaul: Beginn des pulsierenden Azur-Gitters (Einstellung 10) in Spielzeit nach dem Blitz-Antritt */
+const SABRE_GRID_T = Math.max(0, sabreGameAfterCharge(SABRE_ULT.grid) - SABRE_ULT_STRIKE);
 import { SABRE_COMBO } from '../data/sabreForms';
 import type { ShipCut } from '../data/actionKit';
 import type { EnemyShip } from '../naval/naval';
@@ -107,7 +110,7 @@ export class KinoFx {
   readonly stats = {
     cones: 0, barrages: 0, fissures: 0, colossi: 0, shards: 0, builds: 0, releases: 0, impacts: 0, queued: 0, fistGlows: 0, deflects: 0, orbitBolts: 0, domes: 0, fountains: 0, vanguard: 0, gravity: 0, skyBreaks: 0, suction: 0, apex: 0, silentTicks: 0,
     // 4.93B-1 Säbel
-    flurry: 0, sabreSwings: 0, sickles: 0, sabreCuts: 0, parries: 0, glints: 0, teleportCuts: 0, vanish: 0, woundBursts: 0,
+    flurry: 0, sabreSwings: 0, sickles: 0, sabreCuts: 0, parries: 0, glints: 0, teleportCuts: 0, vanish: 0, woundBursts: 0, tsuba: 0, gridPulses: 0, crossCuts: 0, gridBursts: 0, sabreHits: 0,
   };
   /** 4.93B-1: die sieben Schnitt-Linien der laufenden Sturmflut (ax, az, bx, bz je Schnitt), ihr Radius und die Bodenhöhe der Zielzone */
   private readonly cutL = new Float32Array(7 * 4);
@@ -667,14 +670,24 @@ export class KinoFx {
     const fx = this.fx, b = fx.brush, vf = this.vfx;
     // 4.93A-Fix: Akt 1 in drei Takten – Takt 1 Himmelsbruch, Takt 2 Spiral-Sog, Takt 3 Apex-Überladung; in der Totenstille (letzte 55 ms)
     // entsteht nichts Neues (das Bild hält den Atem an)
-    const tb = Math.max(0, Math.min(CHARGE_END - 1e-4, u * CHARGE_END)), beat = chargeBeatAt(tb);
-    if (beat === 2 && tb >= CHARGE_END - CHARGE_BEATS[2].silenceMs / 1000) { this.stats.silentTicks++; return; }
+    // 4.93B-1-Overhaul: die Sturmflut hat ihre eigenen Takte (0,55 / 1,10 / 1,65 s, 140 ms Totenstille), alle anderen die gemeinsamen
+    const B = kind === 'sevenSeas' ? SABRE_CHARGE_BEATS : CHARGE_BEATS, end = chargeEndOf(B);
+    const tb = Math.max(0, Math.min(end - 1e-4, u * end)), beat = chargeBeatAt(tb, B);
+    if (beat === 2 && tb >= end - B[2].silenceMs / 1000) { this.stats.silentTicks++; return; }
     const p0 = kind === 'fistStorm' ? PAL_STURM : kind === 'oceanSplit' ? PAL_ERD : kind === 'sevenSeas' ? PAL_SABRE : PAL_KOSMOS;
-    const k1 = (tb - CHARGE_BEATS[1].from) / (CHARGE_BEATS[1].to - CHARGE_BEATS[1].from), k2 = (tb - CHARGE_BEATS[2].from) / (CHARGE_BEATS[2].to - CHARGE_BEATS[2].from);
-    if (beat === 0) this.skyBreak(x, y, z, p0, (tb - CHARGE_BEATS[0].from) / (CHARGE_BEATS[0].to - CHARGE_BEATS[0].from), g);
-    else if (kind === 'sevenSeas') {
-      // 4.93B-1: Sog und Überladung gehen in die Klinge (rx … = Ansatz, lx … = Spitze), nie zwei weißglühende Kugeln vor dem Gesicht
-      if (beat === 1) this.spiralSuck(kind, x, y, z, p0, k1, g, sea, (rx + lx) / 2, (ry + ly) / 2, (rz + lz) / 2);
+    const k1 = (tb - B[1].from) / (B[1].to - B[1].from), k2 = (tb - B[2].from) / (B[2].to - B[2].from);
+    if (beat === 0) {
+      this.skyBreak(x, y, z, p0, (tb - B[0].from) / (B[0].to - B[0].from), g);
+      // 4.93B-1-Overhaul (Einstellung 1): Windböen peitschen Salzwasser-Gischt quer durchs Bild
+      if (kind === 'sevenSeas' && rnd() < 0.6) {
+        // hinter der Figur (die Nahkamera steht vor ihr): die Gischt fegt durchs Bild, nie direkt vor die Linse
+        const side = rnd() < 0.5 ? 1 : -1, ax = Math.cos(yaw) * side, az = -Math.sin(yaw) * side, bx = -Math.sin(yaw) * 1.6, bz = -Math.cos(yaw) * 1.6;
+        vf.burst('drop', x + bx - ax * 3 + (rnd() - 0.5), y + 0.6 + rnd() * 1.6, z + bz - az * 3 + (rnd() - 0.5), 3, 8 / g, SALT, bd(ax, 0.06, az, 0.9, 0.3, 0.035, 0.5 * g));
+      }
+    } else if (kind === 'sevenSeas') {
+      // 4.93B-1-Overhaul (Einstellung 2): Hunderte Salzwasser-Tropfen und Azur-Fäden spiralen aus Boden bzw. Meer in die Scheide (zwischen den
+      // Händen: Griff und Scheidenmund); Einstellung 3: Spannung an Griff und Scheidenmund, bis die Totenstille alles anhält
+      if (beat === 1) { this.spiralSuck(kind, x, y, z, p0, k1, g, sea, (rx + lx) / 2, (ry + ly) / 2, (rz + lz) / 2); this.spiralSuck(kind, x, y, z, p0, k1, g, sea, (rx + lx) / 2, (ry + ly) / 2, (rz + lz) / 2); }
       else this.sabreApex(x, y, z, k2, g, rx, ry, rz, lx, ly, lz);
     } else if (beat === 1) this.spiralSuck(kind, x, y, z, p0, k1, g, sea);
     else if (beat === 2) this.apexOverload(x, y, z, p0, k2, g, rx, ry, rz, lx, ly, lz);
@@ -840,6 +853,19 @@ export class KinoFx {
     this.stats.flurry++;
   }
 
+  /**
+   * 4.93B-1-Overhaul: eine Linie des stehenden Azur-Gitters – ein schmaler, langer Lichtstreif (Funken-Grundform: y-Achse = Flugbahn, Fläche
+   * zur Kamera) quer durch die Zonenmitte entlang der Schnitt-Richtung `yaw`, leicht geneigt (`tilt`). Sieben Linien kreuzen sich in der Mitte
+   * und lesen sich als Gitter, statt als Wand aus übereinanderliegenden Bögen-Netzen.
+   */
+  gridLine(cx: number, y: number, cz: number, yaw: number, tilt: number, len: number, w: number, life: number, k: number, col: Color = PAL_SABRE.core) {
+    const b = this.fx.brush, ct = Math.cos(tilt);
+    // die Geschwindigkeit trägt nur die Richtung (2 cm/s: steht praktisch still)
+    b.reset().at(cx, y, cz).vel(Math.sin(yaw) * ct * 0.02, Math.sin(tilt) * 0.02, Math.cos(yaw) * ct * 0.02).size(w * 0.55, len * 0.92, 1, w, len, 1).span(life).col(col, k).fade(0.04, 0.3);
+    b.flicker = 0.1;
+    this.fx.emit('spark');
+  }
+
   /** Druckwellen-Kern des Bögen-Netzes (flach, wächst nach außen) */
   flurryCore(x: number, y: number, z: number, yaw: number, size: number, life: number, delay = 0, k = 2) {
     const fx = this.fx, b = fx.brush;
@@ -889,6 +915,20 @@ export class KinoFx {
       default: break;
     }
     this.stats.sabreSwings++;
+  }
+
+  /**
+   * 4.93B-1-Overhaul – jeder Säbel-Treffer: hell aufblitzende Metall-Funken quer zur Schnittrichtung und in Schlagrichtung, ein greller Lichtstern
+   * am Treffpunkt und Salzwasser-Gischt-Spritzer (alles aus den Instanz-Pools, keine Netze je Treffer)
+   */
+  sabreHit(x: number, y: number, z: number, dx: number, dz: number, heavy: boolean) {
+    const vf = this.vfx, fx = this.fx, b = fx.brush;
+    vf.burst('spark', x, y, z, heavy ? 14 : 9, heavy ? 12 : 9, WHITE, bd(-dz, 0.3, dx, 0.5, 1.6));
+    vf.burst('spark', x, y, z, heavy ? 8 : 5, 7, PAL_SABRE.core, bd(dx, 0.2, dz, 0.6, 1.2));
+    b.reset().at(x, y, z).rot(0, 0, rnd() * 6).size(0.12, 0.12, 1, heavy ? 0.9 : 0.6, heavy ? 0.9 : 0.6, 1).span(0.08).col(WHITE, 3).fade(0.01, 0.5);
+    fx.emit('ember');
+    vf.burst('drop', x + dx * 0.2, y - 0.2, z + dz * 0.2, heavy ? 12 : 7, heavy ? 5 : 3.6, SALT, bd(dx, 0.5, dz, 0.4, 2.2, 0.08, 0.5));
+    this.stats.sabreHits++;
   }
 
   /** Gezeiten-Rhythmus ab 4 Stapeln: eine Salzwasser-Gischt-Sichel fliegt 7,5 m mit dem Kettenschlag mit */
@@ -1118,9 +1158,28 @@ export class KinoFx {
     this.stats.impacts++;
   }
 
+  /** 4.93B-1-Overhaul: Halbmesser der laufenden Sturmflut-Zone (m; am Zielschiff nach seiner Länge – Maßstab des Teleobjektivs) */
+  get flurryRadius(): number { return this.flurryR; }
+
   /**
-   * Einschlag der Engine bei der Sturmflut (Beginn der Kaskade): Gischt-Explosion am Kapitän (er verschwindet), die sieben Schnitt-Linien
-   * durch die Zielzone werden festgelegt – zu Fuß 7 m Halbmesser, am Zielschiff nach dessen Länge.
+   * 4.93B-1-Overhaul – Einstellung 3 (Tsuba-Spannungs-Zoom): der Daumen drückt die Klinge zwei Zentimeter aus der Scheide – ein gleißend weißer
+   * Lichtblitz zuckt über die Schneide am Scheidenmund
+   */
+  tsubaFlash(x: number, y: number, z: number, yaw: number) {
+    const fx = this.fx, b = fx.brush;
+    for (let i = 0; i < 2; i++) {
+      b.reset().at(x, y, z).rot(yaw + Math.PI / 2, 0, 0.55 + i * Math.PI * 0.5).size(0.14, 0.03, 1, 0.9, 0.06, 1).span(0.14).col(WHITE, 3.2).fade(0.01, 0.55);
+      fx.emit('ember');
+    }
+    this.bladeGlint(x, y, z, true);
+    this.vfx.burst('spark', x, y, z, 6, 2.2, PAL_SABRE.core, bu(0.8, 0.05, 0.25));
+    this.stats.tsuba++;
+  }
+
+  /**
+   * Blitz-Antritt der Sturmflut (Beginn von Akt II, Einschlag der Engine): der Kapitän verschwindet in einer druckvollen Gischt- und
+   * Luftdruck-Explosion, auf dem Boden bzw. Deck bleibt ein glühender Azur-Abdruck; die sieben Schnitt-Linien durch die Zielzone werden
+   * festgelegt – zu Fuß 7 m Halbmesser, am Zielschiff nach dessen Länge (Teleobjektiv-Maßstab, vierfache Bögen).
    */
   beginSabreFlurry(d: KinoBridge, c: Cast) {
     const cy = this.yOf(c.cx, c.cz, c.y);
@@ -1132,22 +1191,31 @@ export class KinoFx {
       const a = c.yaw + SABRE_ULT.angles[k], sx = Math.sin(a), sz = Math.cos(a);
       this.cutL[k * 4] = c.cx - sx * R; this.cutL[k * 4 + 1] = c.cz - sz * R; this.cutL[k * 4 + 2] = c.cx + sx * R; this.cutL[k * 4 + 3] = c.cz + sz * R;
     }
-    const vf = this.vfx;
-    vf.burst('drop', c.x, c.y + 1, c.z, 26, 7, SALT, bu(5, 0.2, 0.8, 1.2, 9));
-    vf.burst('mist', c.x, c.y + 1, c.z, 6, 2, SALT, bu(1.5, 1.4, 0.8, 1.2));
-    vf.pressureRing(c.x, c.y + 1, c.z, c.yaw, false, 3.2, PAL_SABRE.core, 0.4);
+    const vf = this.vfx, fx = this.fx, b = fx.brush, gy = this.yOf(c.x, c.z, c.y);
+    vf.burst('drop', c.x, c.y + 1, c.z, 34, 9, SALT, bu(6, 0.2, 0.9, 1.4, 9));
+    vf.burst('mist', c.x, c.y + 1, c.z, 8, 2.6, SALT, bu(1.8, 1.5, 0.9, 1.4));
+    vf.pressureRing(c.x, c.y + 1, c.z, c.yaw, false, 4.2, PAL_SABRE.core, 0.45);
+    vf.pressureRing(c.x, c.y + 1.1, c.z, c.yaw, true, 2.4, WHITE, 0.25);
     this.flurryArcs(c.x, c.y + 1.1, c.z, c.yaw, -0.3, 0, 2.6, 0.35);
+    // der glühende Azur-Abdruck bleibt, bis die Wunden aufbrechen
+    b.reset().at(c.x, gy + 0.05, c.z).rot(rnd() * 6).size(0.9, 1, 0.9, 1.25, 1, 1.25).span(2.6).col(PAL_SABRE.core, 2.4).fade(0.02, 0.35);
+    b.flicker = 0.12;
+    fx.emit('ring');
+    vf.surfaceHit(c.x, gy, c.z, 1.3, PAL_SABRE.core, 1.8);
     this.stats.vanish++;
   }
 
   /**
-   * „Sturmflut der Hundert Schnitte“ – Welt-Zeitachse ab dem Einschlag der Engine (Spielzeit; Akt 2 läuft in Echtzeit): sieben Teleport-Schnitte
-   * aus wechselnden Winkeln durch die Zielzone (Schiffe werden markiert und gesplittert), im siebten (Treffermoment) alle sieben Bögen und der
-   * Druckwellen-Kern, beim Klick der Scheide brechen alle sieben Wunden zugleich auf und die markierten Schiffe zerbrechen.
+   * „Sturmflut der Hundert Schnitte“ – Welt-Zeitachse ab dem Blitz-Antritt (Spielzeit; Akt II läuft in Echtzeit bis auf die Mikro-Hit-Stops
+   * der Regie): sieben Teleport-Schnitte aus wechselnden Winkeln durch die Zielzone – jeder reißt ein neues glühendes Schnitt-Band, das bis
+   * zum Klick als Gitter in der Luft hängen bleibt (Schiffe werden markiert, Relings splittern, Fontänen steigen); ab Einstellung 10 pulsiert
+   * das Azur-Gitter, im Treffermoment fällt der X-Kreuzschnitt von oben; beim Einrast-Klick zerreißt das Gitter in einer Funken-, Schockwellen-
+   * und Salzwasser-Fontänen-Explosion und die markierten Schiffe zerbrechen.
    */
   stepSabreFlurry(d: KinoBridge, c: Cast, t0: number, t: number) {
     const L = Math.max(0.1, c.lag), R = this.flurryR, cy = this.flurryY;
-    const k = R > 12 ? R / SABRE_ULT.radius : 1;
+    const k = R > 12 ? R / SABRE_ULT.radius : 1, vf = this.vfx, fx = this.fx, b = fx.brush;
+    const C = L + SABRE_ULT_CLICK;
     for (let i = 0; i < 7; i++) {
       const at = SABRE_ULT_CUT_T[i] - SABRE_ULT_STRIKE;
       if (!(t0 < at && t >= at)) continue;
@@ -1155,80 +1223,130 @@ export class KinoFx {
       const yaw = Math.atan2(bx - ax, bz - az);
       this.teleportFlash(ax, this.yOf(ax, az, cy), az, yaw, Math.min(1.6, k));
       this.teleportFlash(bx, this.yOf(bx, bz, cy), bz, yaw + Math.PI, Math.min(1.6, k));
-      this.vfx.slash(c.cx, cy + 1.2 * k, c.cz, yaw, -0.35, (i % 2 ? 1 : -1) * (0.3 + 0.1 * i), R * 0.95, i % 2 ? WHITE : PAL_SABRE.core, PAL_SABRE.ink, { life: 0.34, sparks: 8, k: 1.8 });
-      this.flurryArcs(c.cx, cy + 1.3 * k, c.cz, yaw, -0.25, (i - 3) * 0.32, R * 0.8, (L - at) + SABRE_ULT_CLICK + 0.25, 0, 1.4 + i * 0.08);
-      this.vfx.burst('spark', c.cx, cy + 1.2 * k, c.cz, 14, 9 * k, WHITE, bu(3 * k, 0.14 * k, 0.4, 0.8 * k));
+      vf.slash(c.cx, cy + 1.2 * k, c.cz, yaw, -0.35, (i % 2 ? 1 : -1) * (0.3 + 0.1 * i), R * 0.95, i % 2 ? WHITE : PAL_SABRE.core, PAL_SABRE.ink, { life: 0.28, sparks: 10, k: 1.6 });
+      // gleißend weiß nur im Augenblick des Schnitts …
+      this.flurryArcs(c.cx, cy + 1.3 * k, c.cz, yaw, -0.25, (i - 3) * 0.32, R * 0.8, 0.22, 0, 1.6);
+      // … danach bleibt das Schnitt-Band als schmale Azur-Linie bis nach dem Klick in der Luft (das Gitter, ohne weiße Wand vor der Kamera)
+      this.gridLine(c.cx, cy + (1.05 + 0.09 * (i % 4)) * k, c.cz, yaw, (i - 3) * 0.05, R * 1.9, 0.14 * Math.min(2.5, k), (C - at) + 0.3, 1.5);
+      vf.burst('spark', c.cx, cy + 1.2 * k, c.cz, 18, 10 * k, WHITE, bu(3 * k, 0.14 * k, 0.4, 0.8 * k));
+      vf.burst('drop', c.cx, cy + 0.6 * k, c.cz, 10, 6 * k, SALT, bu(5 * k, 0.12 * k, 0.6, 0.6 * k, 9));
       d.threat(c.cx, cy + 2, c.cz);
       d.shake(0.22 + 0.04 * i);
       for (const e of d.ships) {
         if (e.ship.sinking > 0) continue;
-        if (Math.hypot(e.ship.x - c.cx, e.ship.z - c.cz) < R + e.ship.cls.L * 0.3) { d.mark(c, e); e.ship.punchHoles(1); if (i === 3) d.wreck(e, 1, 0.2); }
+        if (Math.hypot(e.ship.x - c.cx, e.ship.z - c.cz) < R + e.ship.cls.L * 0.3) {
+          d.mark(c, e); e.ship.punchHoles(1);
+          if (i === 3) d.wreck(e, 1, 0.2);
+          // am Steuerrad: splitternde Relings und meterhohe Wasserfontänen rund um den Rumpf
+          const sh = e.ship, hx = Math.sin(sh.heading), hz = Math.cos(sh.heading), side = i % 2 ? 1 : -1;
+          const ox = sh.x + hz * sh.cls.W * 0.5 * side + hx * sh.cls.L * (0.35 - 0.1 * i), oz = sh.z - hx * sh.cls.W * 0.5 * side + hz * sh.cls.L * (0.35 - 0.1 * i);
+          vf.burst('splinter', ox, cy + sh.model.deckY, oz, 14, 7, WOOD, bu(6, 0.2, 1.0, 1.6, 9));
+          b.reset().at(ox + hz * 2 * side, cy, oz - hx * 2 * side).size(0.6 * k, 1, 0.6 * k, 1.6 * k, 4.5 * k, 1.6 * k).span(0.9).col(SALT, 1.7).fade(0.05, 0.5);
+          fx.emit('column');
+        }
       }
       this.stats.teleportCuts++;
     }
-    // der siebte Schnitt = Treffermoment (die Regie zeigt dazu das 4-Takt-Klingen-Stakkato): alle sieben Bögen und der Druckwellen-Kern
-    if (t0 < L && t >= L) {
-      this.flurryArcs(c.cx, cy + 1.4 * k, c.cz, c.yaw, -0.2, 0, R * 1.35, 0.55, 0, 2.4);
-      this.flurryCore(c.cx, cy + 0.6 * k, c.cz, c.yaw, R * 1.6, 0.5);
-      this.vfx.pressureRing(c.cx, cy + 1.2 * k, c.cz, c.yaw, false, R * 1.1, PAL_SABRE.core, 0.5);
-      d.shake(1.1);
+    // Einstellung 10: das Azur-Gitter verharrt und pulsiert (alle sieben Linien flackern im Takt)
+    if (t > SABRE_GRID_T && t < L && c.tick > 0.07) {
+      c.tick = 0;
+      for (let i = 0; i < 7; i++) {
+        const u = rnd(), px = this.cutL[i * 4] + (this.cutL[i * 4 + 2] - this.cutL[i * 4]) * u, pz = this.cutL[i * 4 + 1] + (this.cutL[i * 4 + 3] - this.cutL[i * 4 + 1]) * u;
+        b.reset().at(px, cy + 1.25 * k, pz).rot(0, 0, rnd() * 6).size(0.2 * k, 0.2 * k, 1).span(0.12).col(i % 2 ? WHITE : PAL_SABRE.core, 2.6).fade(0.01, 0.4);
+        fx.emit('ember');
+      }
+      // Puls: zwei Linien leuchten kurz heller auf
+      for (let n = 0; n < 2; n++) {
+        const j = Math.min(6, (rnd() * 7) | 0), yaw = Math.atan2(this.cutL[j * 4 + 2] - this.cutL[j * 4], this.cutL[j * 4 + 3] - this.cutL[j * 4 + 1]);
+        this.gridLine(c.cx, cy + (1.05 + 0.09 * (j % 4)) * k, c.cz, yaw, (j - 3) * 0.05, R * 1.9, 0.2 * Math.min(2.5, k), 0.12, 2.6);
+      }
+      this.stats.gridPulses++;
     }
-    // Klick der Scheide: alle sieben Wunden brechen zugleich auf, die markierten Schiffe zerbrechen
-    const C = L + SABRE_ULT_CLICK;
+    // der X-Kreuzschnitt von oben = Treffermoment (die Regie zeigt dazu die 4-Beat-Manga-Tusche): zwei gleißende Diagonalen, alle Bögen, Kern
+    if (t0 < L && t >= L) {
+      for (let i = 0; i < 2; i++) vf.slash(c.cx, cy + 1.6 * k, c.cz, c.yaw + (i ? 0.78 : -0.78), -1.1, i ? 0.9 : -0.9, R * 1.05, i ? WHITE : PAL_SABRE.core, PAL_SABRE.ink, { life: 0.12, sparks: 14, k: 2.4 });
+      // 4.93B-1-Overhaul: Diagonalen und Bögen-Netz nur als kurzer Blitz (Spielzeit: in der 0,3×-Zeitlupe der Landung standen sie sonst
+      // über 1 s als Lichtvorhang vor der Kamera; die Manga-Tusche zeigt den X-Kreuzschnitt)
+      this.flurryArcs(c.cx, cy + 1.4 * k, c.cz, c.yaw, -0.2, 0, R * 1.2, 0.12, 0, 1.6, 0, 0, true);
+      this.flurryCore(c.cx, cy + 0.6 * k, c.cz, c.yaw, R * 1.6, 0.3);
+      vf.pressureRing(c.cx, cy + 1.2 * k, c.cz, c.yaw, false, R * 1.1, PAL_SABRE.core, 0.5);
+      d.shake(1.1);
+      this.stats.crossCuts++;
+    }
+    // Einrast-Klick: das Gitter zerreißt – Funken, Schockwelle, Salzwasser-Fontänen entlang jeder Wunde; die markierten Schiffe zerbrechen
     if (t0 < C && t >= C) {
       for (let i = 0; i < 7; i++) this.woundBurst(this.cutL[i * 4], this.cutL[i * 4 + 1], this.cutL[i * 4 + 2], this.cutL[i * 4 + 3], cy, Math.min(2, k), i);
-      this.vfx.surfaceHit(c.cx, cy, c.cz, R * 0.8, PAL_SABRE.core, 1.8);
-      if (!this.surf.isLand(c.cx, c.cz)) this.vfx.burst('drop', c.cx, cy + 0.5, c.cz, 40, 12 * k, SALT, bu(12 * k, 0.3 * k, 1.2, R * 0.4, 9));
-      d.shake(1.4);
+      vf.surfaceHit(c.cx, cy, c.cz, R * 0.8, PAL_SABRE.core, 1.8);
+      vf.pressureRing(c.cx, cy + 0.6 * k, c.cz, c.yaw, false, R * 1.6, WHITE, 0.6);
+      vf.pressureRing(c.cx, cy + 1.4 * k, c.cz, c.yaw, false, R * 1.25, PAL_SABRE.core, 0.5);
+      for (let i = 0; i < 7; i++) {
+        const u = 0.25 + 0.5 * rnd(), px = this.cutL[i * 4] + (this.cutL[i * 4 + 2] - this.cutL[i * 4]) * u, pz = this.cutL[i * 4 + 1] + (this.cutL[i * 4 + 3] - this.cutL[i * 4 + 1]) * u;
+        b.reset().at(px, this.yOf(px, pz, cy), pz).size(0.5 * k, 1, 0.5 * k, 1.3 * k, (3.8 + rnd() * 2) * k, 1.3 * k).span(1.1).col(SALT, 1.6).fade(0.05, 0.5);
+        fx.emit('column');
+      }
+      if (!this.surf.isLand(c.cx, c.cz)) vf.burst('drop', c.cx, cy + 0.5, c.cz, 50, 13 * k, SALT, bu(13 * k, 0.3 * k, 1.3, R * 0.45, 9));
+      d.shake(1.45);
       for (const e of d.ships) {
         if (e.ship.sinking > 0) continue;
         const dist = Math.hypot(e.ship.x - c.cx, e.ship.z - c.cz) - e.ship.cls.L * 0.5;
         if (dist <= R * 1.1) { d.wreck(e, 2, 0.3, 0.2); d.shipStrike(c, e, 'diagonal', 2, 3); }
       }
       d.areaShips(c, c.cx, c.cz, R * 1.8 + 12, 0.7, 'shove');
+      this.stats.gridBursts++;
     }
     // Nachglühen: Funken knistern entlang der Schnitt-Linien
     if (t > C + 0.05 && t < C + 0.7 && c.tick > 0.06) {
       c.tick = 0;
       const i = Math.min(6, (rnd() * 7) | 0), u = rnd();
       const px = this.cutL[i * 4] + (this.cutL[i * 4 + 2] - this.cutL[i * 4]) * u, pz = this.cutL[i * 4 + 1] + (this.cutL[i * 4 + 3] - this.cutL[i * 4 + 1]) * u;
-      this.vfx.burst('spark', px, this.yOf(px, pz, cy) + 0.6, pz, 3, 3, rnd() < 0.5 ? WHITE : PAL_SABRE.core, bu(2, 0.1, 0.3, 0.4));
+      vf.burst('spark', px, this.yOf(px, pz, cy) + 0.6, pz, 3, 3, rnd() < 0.5 ? WHITE : PAL_SABRE.core, bu(2, 0.1, 0.3, 0.4));
     }
   }
 
   /**
-   * Sturmflut eines Mitspielers (Echtzeit `t` ab Beginn seiner Aktion, Zeiten aus `SABRE_ULT`): Gischt-Explosion beim Verschwinden, sieben
-   * Teleport-Blitze mit Bögen-Netz durch die Zielzone, im Treffermoment alle sieben Bögen, beim Klick die aufbrechenden Wunden. Keine Wirkung.
+   * Sturmflut eines Mitspielers (Echtzeit `t` ab Beginn seiner Aktion, Zeiten aus `SABRE_ULT`): Gischt-Explosion mit Azur-Abdruck beim
+   * Blitz-Antritt, sieben Teleport-Blitze mit glühenden Schnitt-Bändern, das pulsierende Gitter, der X-Kreuzschnitt im Treffermoment, beim
+   * Klick die Detonation. Keine Wirkung, keine Kamera, kein Impact-Frame.
    */
   private remoteFlurry(tl: DirectorTimeline, ox: number, oy: number, oz: number, tx: number, gy: number, tz: number, yaw: number, sea: boolean, t0: number, t: number) {
-    const R = sea ? 24 : SABRE_ULT.radius, k = sea ? 2.2 : 1, vf = this.vfx;
-    if (t0 < SABRE_ULT.vanish && t >= SABRE_ULT.vanish) {
-      vf.burst('drop', ox, oy + 1, oz, 22, 7, SALT, bu(5, 0.2, 0.8, 1.2, 9));
-      vf.pressureRing(ox, oy + 1, oz, yaw, false, 3.2, PAL_SABRE.core, 0.4);
+    const U = SABRE_ULT, R = sea ? 24 : U.radius, k = sea ? 2.2 : 1, vf = this.vfx, fx = this.fx, b = fx.brush;
+    if (t0 < U.vanish && t >= U.vanish) {
+      vf.burst('drop', ox, oy + 1, oz, 26, 8, SALT, bu(5.5, 0.2, 0.8, 1.2, 9));
+      vf.pressureRing(ox, oy + 1, oz, yaw, false, 3.8, PAL_SABRE.core, 0.4);
+      b.reset().at(ox, this.yOf(ox, oz, oy) + 0.05, oz).rot(rnd() * 6).size(0.9, 1, 0.9, 1.25, 1, 1.25).span(2.4).col(PAL_SABRE.core, 2.2).fade(0.02, 0.35);
+      fx.emit('ring');
     }
     for (let i = 0; i < 7; i++) {
-      const at = SABRE_ULT.cuts[i];
+      const at = U.cuts[i];
       if (!(t0 < at && t >= at)) continue;
-      const a = yaw + SABRE_ULT.angles[i], sx = Math.sin(a), sz = Math.cos(a);
+      const a = yaw + U.angles[i], sx = Math.sin(a), sz = Math.cos(a);
       const ax = tx - sx * R, az = tz - sz * R, bx = tx + sx * R, bz = tz + sz * R;
       this.teleportFlash(ax, this.yOf(ax, az, gy), az, a, 1);
       this.teleportFlash(bx, this.yOf(bx, bz, gy), bz, a + Math.PI, 1);
       vf.slash(tx, gy + 1.2 * k, tz, a, -0.35, (i % 2 ? 1 : -1) * (0.3 + 0.1 * i), R * 0.95, i % 2 ? WHITE : PAL_SABRE.core, PAL_SABRE.ink, { life: 0.34, sparks: 6, k: 1.7 });
-      this.flurryArcs(tx, gy + 1.3 * k, tz, a, -0.25, (i - 3) * 0.32, R * 0.8, Math.max(0.3, SABRE_ULT.click - at + 0.2));
+      // wie beim Ausführenden: gleißend nur im Schnitt, danach eine schmale Azur-Linie des Gitters bis zum Klick
+      this.flurryArcs(tx, gy + 1.3 * k, tz, a, -0.25, (i - 3) * 0.32, R * 0.8, 0.22, 0, 1.6);
+      this.gridLine(tx, gy + (1.05 + 0.09 * (i % 4)) * k, tz, a, (i - 3) * 0.05, R * 1.9, 0.14 * Math.min(2.5, k), Math.max(0.3, U.click - at + 0.25), 1.5);
+    }
+    if (t > U.grid && t < tl.t2 && rnd() < 0.5) {
+      const i = (rnd() * 7) | 0, a = yaw + U.angles[i], u = rnd() * 2 - 1;
+      b.reset().at(tx + Math.sin(a) * R * u, gy + 1.25 * k, tz + Math.cos(a) * R * u).rot(0, 0, rnd() * 6).size(0.2 * k, 0.2 * k, 1).span(0.12).col(i % 2 ? WHITE : PAL_SABRE.core, 2.4).fade(0.01, 0.4);
+      fx.emit('ember');
     }
     if (t0 < tl.t2 && t >= tl.t2) {
-      this.flurryArcs(tx, gy + 1.4 * k, tz, yaw, -0.2, 0, R * 1.35, 0.55, 0, 2.4);
-      this.flurryCore(tx, gy + 0.6 * k, tz, yaw, R * 1.6, 0.5);
+      for (let i = 0; i < 2; i++) vf.slash(tx, gy + 1.6 * k, tz, yaw + (i ? 0.78 : -0.78), -1.1, i ? 0.9 : -0.9, R * 1.05, i ? WHITE : PAL_SABRE.core, PAL_SABRE.ink, { life: 0.3, sparks: 10, k: 2.2 });
+      this.flurryArcs(tx, gy + 1.4 * k, tz, yaw, -0.2, 0, R * 1.2, 0.12, 0, 1.6, 0, 0, true);
+      this.flurryCore(tx, gy + 0.6 * k, tz, yaw, R * 1.6, 0.3);
     }
-    if (t0 < SABRE_ULT.click && t >= SABRE_ULT.click) {
+    if (t0 < U.click && t >= U.click) {
       for (let i = 0; i < 7; i++) {
-        const a = yaw + SABRE_ULT.angles[i], sx = Math.sin(a), sz = Math.cos(a);
+        const a = yaw + U.angles[i], sx = Math.sin(a), sz = Math.cos(a);
         this.woundBurst(tx - sx * R, tz - sz * R, tx + sx * R, tz + sz * R, gy, k, i);
       }
+      vf.pressureRing(tx, gy + 0.6 * k, tz, yaw, false, R * 1.6, WHITE, 0.6);
     }
   }
 
-  /** Sturmfaust der Tausend Blitze – ein Blitzeinschlag der Umkreisung (Nummer i von n) um (cx, cz) mit Radius R */
   orbitBolt(i: number, n: number, cx: number, cy: number, cz: number, R: number, yaw: number): { x: number; z: number } {
     const p = PAL_STURM, vf = this.vfx;
     const a = yaw + (i / n) * Math.PI * 6 + (i % 3) * 0.2, r = R * (0.8 + (i % 4) * 0.09);

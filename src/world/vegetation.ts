@@ -112,9 +112,11 @@ varying vec3 vSkVW;`)
 vSkSurf = aSurf; vSkBk = aBk;
 ${thin ? `#ifdef USE_INSTANCING
 { vec3 skIp = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
-  float skKeep = 1.0 - smoothstep(24.0, 54.0, distance(skIp, cameraPosition));
+  float skCamD = distance(skIp, cameraPosition);
+  float skKeep = 1.0 - smoothstep(24.0, 54.0, skCamD);
   float skRnd = fract(sin(dot(skIp.xz, vec2(12.9898, 78.233))) * 43758.5453);
-  transformed *= clamp(1.0 + (skKeep * 1.1 - skRnd) * 5.0, 0.0, 1.0); }
+  // 4.93B-1-Overhaul: Büschel direkt an der Kamera schrumpfen weg (unter 1,2 m ganz, ab 2,6 m voll)
+  transformed *= clamp(1.0 + (skKeep * 1.1 - skRnd) * 5.0, 0.0, 1.0) * smoothstep(1.2, 2.6, skCamD); }
 #endif` : ''}
 { vec4 skVp = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING

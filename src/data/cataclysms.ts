@@ -8,6 +8,7 @@
 // Endboss-Schutz: ein Ultimate zählt gegen Endbosse wie EIN Treffer (Summe gedeckelt, `ultimateBossCap`), bricht aber sofort die Haltung.
 import { ROUND, move, ticks, type ActionMove, type ActionStyleId, type HitIn, type UltimateSpec } from './actionKit';
 import { KAISER_BOSS_HIT_CAP, RAID_BOSS_HIT_CAP, ULTIMATE_BOSS_CAP, type DangerTier } from './balanceConfig';
+import { SABRE_ULT, sabreGameAfterCharge, sabreGameAfterStrike } from '../graphics/endgameDirector';
 
 /**
  * Aufladen eines Ultimates in Spielzeit (Akt 1 „Vorbereitung & Aufladung“: die Engine hält den Angriff an, die Figur nimmt ihre Pose ein).
@@ -43,15 +44,20 @@ function ult(id: string, label: string, clip: string, dur: number, u: UltIn, hit
  */
 export const KINO_ULT_CHARGE = 0.36;
 /**
- * 4.93B-1 „Sturmflut der Hundert Schnitte“ in Spielzeit nach dem Aufladen: Einschlag (Gischt-Explosion, die Kaskade beginnt), Verzug bis zum
- * siebten Schnitt (Treffermoment), die sieben Schnitte, Klick der Scheide nach dem Treffermoment (Akt 3 läuft in leichter Zeitlupe) und Dauer.
- * Akt 2 läuft in Echtzeit: Zeiten = Echtzeit der Zeitachse (`SABRE_ULT` in graphics/endgameDirector.ts) minus 1,05 s.
+ * 4.93B-1-Overhaul – „Sturmflut der Hundert Schnitte“ in Spielzeit nach dem Aufladen, abgeleitet aus dem Echtzeit-Storyboard (`SABRE_ULT` in
+ * graphics/endgameDirector.ts – EINE Quelle): Akt I lädt 0,6 s Spielzeit in 1,65 s Echtzeit; Einschlag = Blitz-Antritt (der Kapitän
+ * verschwindet), Akt II läuft in Echtzeit bis auf die sieben Mikro-Hit-Stops (`sabreGameAfterCharge`), der X-Kreuzschnitt ist der
+ * Treffermoment (`strikeAt + lag`); Akt III steht in der Manga-Tusche (0,02×) und läuft in 0,30× Zeitlupe bis zum Klick (`sabreGameAfterStrike`).
  */
-export const SABRE_ULT_STRIKE = 0.12;
-export const SABRE_ULT_LAG = 1.24;
-export const SABRE_ULT_CUT_T: readonly number[] = [0.15, 0.35, 0.53, 0.71, 0.89, 1.08, 1.36];
-export const SABRE_ULT_CLICK = 0.17;
-export const SABRE_ULT_DUR = 1.75;
+export const SABRE_ULT_CHARGE = 0.6;
+const r4 = (x: number) => Math.round(x * 10000) / 10000;
+export const SABRE_ULT_STRIKE = r4(sabreGameAfterCharge(SABRE_ULT.vanish + 0.02));
+export const SABRE_ULT_LAG = r4(sabreGameAfterCharge(SABRE_ULT.strike) - SABRE_ULT_STRIKE);
+export const SABRE_ULT_CUT_T: readonly number[] = Object.freeze(SABRE_ULT.cuts.map((c) => r4(sabreGameAfterCharge(c))));
+/** Spielzeit vom Treffermoment bis zum Klick der Scheide (die Wunden brechen auf) */
+export const SABRE_ULT_CLICK = r4(sabreGameAfterStrike(SABRE_ULT.click));
+/** Dauer des Angriffs in Spielzeit: bis nach der Detonation (Echtzeit-Ende 5,2 s) */
+export const SABRE_ULT_DUR = r4(SABRE_ULT_STRIKE + SABRE_ULT_LAG + sabreGameAfterStrike(SABRE_ULT.total) + 0.05);
 function kinoUlt(m: ActionMove): ActionMove {
   m.cancel = Math.max(m.cancel, m.dur - 0.2);
   return m;
@@ -70,18 +76,19 @@ export const ULTIMATES: Partial<Record<ActionStyleId, ActionMove>> = {
     [{ shape: 'line', range: 150, width: 180, grow: true, at: [0.13, 0.75], dmg: 7, poise: 220, knock: 16, launch: 7, fling: 20, hitstop: 0.12, shake: 1.2, vfx: 'klinge' }],
     { from: 0.38, to: 0.9 }),
 
-  // 4.93B-1 Stufe 60, Pfad 3 (Säbel) – „Sturmflut der Hundert Schnitte“ (3,10 s, Kino-Endgame-Regie): Akt 1 (1,05 s) drei Takte mit dem Säbel
-  // diagonal vor dem Gesicht; Akt 2 (≈ Echtzeit) die Gischt-Explosion beim Einschlag (0,12 s nach dem Aufladen) und sieben Teleport-Schnitte
-  // durch die Zielzone – jeder trifft leicht und markiert; der siebte ist der Treffermoment (`strikeAt + lag` = 1,36 s, 4-Takt-Klingen-
-  // Stakkato); im Rücksteck-Finisher (Klick der Scheide, `SABRE_ULT_CLICK` Spielzeit danach) brechen alle markierten Wunden zugleich auf.
-  // Die Kaskade bewegt die Figur nicht (die Welt setzt sie bei der Landung hinter das Ziel, am Steuerrad bleibt der Kapitän am Bug).
+  // 4.93B-1-Overhaul Stufe 60, Pfad 3 (Säbel) – „Sturmflut der Hundert Schnitte“ (5,2-s-Storyboard, Kino-Endgame-Regie): Akt I lädt in 1,65 s;
+  // Einschlag = Blitz-Antritt (der Kapitän verschwindet), sieben Teleport-Schnitte treffen leicht und markieren; der finale X-Kreuzschnitt ist
+  // der Treffermoment (`strikeAt + lag`, 4-Beat-Manga-Tusche); beim Einrast-Klick der Scheide (`SABRE_ULT_CLICK` Spielzeit danach) brechen alle
+  // markierten Wunden zugleich auf. Die Kaskade bewegt die Figur nicht (die Welt setzt sie über die Zone und hinter das Ziel, am Steuerrad
+  // bleibt der Kapitän am Bug).
   saebel: kinoUlt(ult('saebel.u', 'Sturmflut der Hundert Schnitte', 'Melee_1H_Attack_Slice_Horizontal', SABRE_ULT_DUR,
-    { kind: 'sevenSeas', charge: KINO_ULT_CHARGE, strikeAt: SABRE_ULT_STRIKE, lag: SABRE_ULT_LAG, reach: 26, width: 18, center: 9, color: '#00E5FF', accent: '#E8FDFF', frames: 4 },
+    { kind: 'sevenSeas', charge: SABRE_ULT_CHARGE, strikeAt: SABRE_ULT_STRIKE, lag: SABRE_ULT_LAG, reach: 26, width: 18, center: 9, color: '#00E5FF', accent: '#E8FDFF', frames: 4 },
     [
-      ...SABRE_ULT_CUT_T.slice(0, 6).map((t): HitIn => ({ shape: 'circle', offset: 9, range: 8, at: [t / SABRE_ULT_DUR, (t + 0.05) / SABRE_ULT_DUR], dmg: 0.3, poise: 30, knock: 1, hitstop: 0, shake: 0, vfx: 'wasser' })),
-      { shape: 'circle', offset: 9, range: 9, at: [SABRE_ULT_CUT_T[6] / SABRE_ULT_DUR, (SABRE_ULT_CUT_T[6] + 0.05) / SABRE_ULT_DUR], dmg: 0.9, poise: 120, knock: 2, hitstop: 0, shake: 0, vfx: 'wasser' },
-      // die sieben Wunden: markiert während der Kaskade, alle zugleich beim Klick der Scheide
-      { shape: 'circle', offset: 9, range: 10, at: [0.05 / SABRE_ULT_DUR, (SABRE_ULT_CUT_T[6] + 0.06) / SABRE_ULT_DUR], delayTo: SABRE_ULT_STRIKE + SABRE_ULT_LAG + SABRE_ULT_CLICK, dmg: 4.4, poise: 220, knock: 12, launch: 5, fling: 16, hitstop: 0, shake: 0, vfx: 'blitz' },
+      ...SABRE_ULT_CUT_T.map((t, i): HitIn => ({ shape: 'circle', offset: 9, range: 8, at: [t / SABRE_ULT_DUR, (t + 0.05) / SABRE_ULT_DUR], dmg: i === 6 ? 0.6 : 0.3, poise: i === 6 ? 60 : 30, knock: 1, hitstop: 0, shake: 0, vfx: 'wasser' })),
+      // der finale X-Kreuzschnitt (Treffermoment, Manga-Tusche)
+      { shape: 'circle', offset: 9, range: 9, at: [(SABRE_ULT_STRIKE + SABRE_ULT_LAG) / SABRE_ULT_DUR, (SABRE_ULT_STRIKE + SABRE_ULT_LAG + 0.05) / SABRE_ULT_DUR], dmg: 0.9, poise: 120, knock: 2, hitstop: 0, shake: 0, vfx: 'blitz' },
+      // die sieben Wunden: markiert während der Kaskade, alle zugleich beim Einrast-Klick der Scheide
+      { shape: 'circle', offset: 9, range: 10, at: [0.03 / SABRE_ULT_DUR, (SABRE_ULT_STRIKE + SABRE_ULT_LAG + 0.06) / SABRE_ULT_DUR], delayTo: SABRE_ULT_STRIKE + SABRE_ULT_LAG + SABRE_ULT_CLICK, dmg: 4.4, poise: 220, knock: 12, launch: 5, fling: 16, hitstop: 0, shake: 0, vfx: 'blitz' },
     ],
     { from: 0.1, to: 0.62, afterimage: true })),
 

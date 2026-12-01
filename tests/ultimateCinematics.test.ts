@@ -141,12 +141,13 @@ describe('15 maßgeschneiderte 3-Akt-Choreografien', () => {
     expect(iai.shots[0].to.fov).toBeLessThanOrEqual(30);
     expect(iai.shots[2].from.at).toBe('hip'); // Scheide beim Einrasten
     expect(iai.shots[2].ease).toBe('hold');
-    // 4.93B-1: Säbel = „Sturmflut der Hundert Schnitte“ (Kino-Regie): drei Takte bis 1,05 s, Bogen um die Zielzone, Landung halbnah
+    // 4.93B-1-Overhaul: Säbel = „Sturmflut der Hundert Schnitte“ als 5,2-s-Storyboard (Akt I 1,65 s in drei Takten, Akt II 1,8 s mit sieben
+    // Schnitt-Einstellungen, Akt III 1,75 s mit Manga-Tusche und Slow-Motion-Landung)
     const sab = ULTIMATE_CINEMATICS.sevenSeas;
     expect(sab.kino?.action).toBe('saebel.u');
-    expect(sab.dur[0] + sab.dur[1] + sab.dur[2]).toBeCloseTo(3.1, 6);
-    expect(sab.shots[1].from.at).toBe('impact');
-    expect(sab.kino!.charge![2].to.fov).toBeLessThanOrEqual(sab.kino!.charge![0].from.fov - 13);
+    expect(sab.dur[0] + sab.dur[1] + sab.dur[2]).toBeCloseTo(5.2, 6);
+    expect(sab.shots[1].from.at).toBe('origin');
+    expect(sab.kino!.charge![2].to.fov).toBeLessThanOrEqual(sab.kino!.charge![0].from.fov - 10);
     expect(ULTIMATE_CINEMATICS.horizonCut.aura).toBeTruthy(); // schwarz-smaragdgrüne Klinge
     expect(ULTIMATE_CINEMATICS.thunderJudgment.pose.lift).toBeGreaterThan(3); // Raketen-Aufstieg
     expect(ULTIMATE_CINEMATICS.blackHole.shots[1].from.fov).toBeGreaterThanOrEqual(66); // Weitwinkel-Sog

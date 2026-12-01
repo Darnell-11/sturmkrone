@@ -379,7 +379,8 @@ else if (spec.kind === 'thunderJudgment') {
     const u = Math.min(1, c.t / c.dur);
     // Lebensdauer in Spielzeit für eine gewünschte Echtzeit (Zeitlupe von Akt 1)
     const g = c.gk;
-    this.rift = Math.max(this.rift, smooth(u * 1.6));
+    // 4.93B-1-Overhaul: die Sturmflut öffnet keinen Wolken-Riss (geschlossener Sturmhimmel)
+    if (c.kind !== 'sevenSeas') this.rift = Math.max(this.rift, smooth(u * 1.6));
     if (isKinoKind(c.kind)) {
       // 4.93A: Akt 1 der Kino-Endgame-Ultimates – blaue Blitze um die Fäuste, bebender Boden bzw. Schwerkraft-Umkehr (Effekte an den Händen)
       c.tick2 += realDt;
@@ -850,7 +851,7 @@ else if (spec.kind === 'thunderJudgment') {
       // 4.6D: auch Säbel (Sturmwolke) und Sonne (Hitze-Kontrast) dunkeln leicht ab – die Energie leuchtet vor dunklem Grund
       // 4.6I: auch Flutdrache, Tornado, Feuerdrache und Klingenwand dunkeln den Himmel ab (Sturmwolken): ihre durchscheinenden Kerne
       // blichen vor dem hellen Taghimmel aus, die Tusche-Bilder wurden fast ganz weiß
-      const k = c.kind === 'bloodMoon' ? 0.6 : c.kind === 'skyfall' ? 0.7 : c.kind === 'fistStorm' ? 0.6 : c.kind === 'oceanSplit' ? 0.42 : c.kind === 'thunderJudgment' ? 0.42 : c.kind === 'blackHole' ? 0.28 : c.kind === 'sevenSeas' ? 0.62
+      const k = c.kind === 'bloodMoon' ? 0.6 : c.kind === 'skyfall' ? 0.7 : c.kind === 'fistStorm' ? 0.6 : c.kind === 'oceanSplit' ? 0.42 : c.kind === 'thunderJudgment' ? 0.42 : c.kind === 'blackHole' ? 0.28 : c.kind === 'sevenSeas' ? 0.82
         : c.kind === 'floodDragon' ? 0.5 : c.kind === 'vacuumStorm' ? 0.3 : c.kind === 'fireDragons' ? 0.26 : c.kind === 'horizonCut' ? 0.22 : c.kind === 'sunDance' || c.kind === 'himmelsgericht' ? 0.15 : 0;
       dk = Math.max(dk, k * env);
     }
@@ -865,10 +866,12 @@ else if (spec.kind === 'thunderJudgment') {
     if ((this.pre.on && this.pre.kind === 'skyfall') || (this.charge.on && this.charge.kind === 'skyfall')) dk = Math.max(dk, 0.5);
     if (this.charge.on && this.charge.kind === 'fistStorm') dk = Math.max(dk, 0.5 * Math.min(1, this.charge.t / Math.max(0.1, this.charge.dur)));
     // 4.93B-1: Takt 1 der Sturmflut – der Himmel kippt rasch in tiefes Sturmgrau-Blau
-    if (this.charge.on && this.charge.kind === 'sevenSeas') dk = Math.max(dk, 0.62 * Math.min(1, (this.charge.t / Math.max(0.1, this.charge.dur)) * 3));
+    // 4.93B-1-Overhaul: kräftiger (0,85) und schon in Einstellung 1 – die Azur-Bögen und das Randlicht leuchten vor dunklem Sturmhimmel
+    if (this.charge.on && this.charge.kind === 'sevenSeas') dk = Math.max(dk, 0.85 * Math.min(1, (this.charge.t / Math.max(0.1, this.charge.dur)) * 4));
     // 4.93A: Aufbau der Formen (Kino-Endgame-Regie; die Welt setzt die Stärke je Bild)
     if (this.kinoDark > dk) dk = this.kinoDark;
-    this.dark += (dk - this.dark) * Math.min(1, realDt * 5);
+    // 4.93B-1-Overhaul: in der Sturmflut kippt der Himmel rasch (Einstellung 1 dauert nur 0,55 s)
+    this.dark += (dk - this.dark) * Math.min(1, realDt * (this.charge.on && this.charge.kind === 'sevenSeas' ? 12 : 5));
     if (this.dark < 0.002) this.dark = 0;
     this.host.darken?.(this.dark);
     // Himmelssturz: Blick zum Himmel, solange Meteoriten und Planet stürzen; zum Kollaps senkt sich die Kamera wieder auf den Einschlag
@@ -876,7 +879,7 @@ else if (spec.kind === 'thunderJudgment') {
     for (const c of this.casts) if (c.on && c.kind === 'skyfall') sky = Math.max(sky, smooth(c.t / 0.2) * (1 - smooth((c.t - (SKYFALL_TIMES.colossus - 0.25)) / 0.3)));
     this.host.skyLook?.(sky);
     // Wolken-Teilung klingt nach dem Ultimate langsam ab
-    const want = this.charge.on ? this.rift : this.casts.some((c) => c.on) ? 1 : 0;
+    const want = this.charge.on ? this.rift : this.casts.some((c) => c.on && c.kind !== 'sevenSeas') ? 1 : 0;
     this.rift += (want - this.rift) * Math.min(1, realDt * (want > this.rift ? 6 : 0.9));
     if (this.rift < 0.002) this.rift = 0;
     const src = this.charge.on ? this.charge : this.casts.find((c) => c.on) ?? this.charge;

@@ -90,6 +90,29 @@ def trim_tail(x, rel_db=-54.0, keep_ms=20.0, fade_ms=30.0):
     return y
 
 
+def trim_voice_tail(x, rel_db=-42.0, frame_ms=10.0, keep_ms=35.0, fade_ms=25.0):
+    """4.93B-1-Overhaul – Kampfrufe glasklar beenden: das Ende der Stimme aus der Energie in 10-ms-Fenstern (letztes Fenster über `rel_db`
+    unter dem lautesten), danach 35 ms Rest und 25 ms Ausblendung – kein Atem-, Rausch- oder Echo-Schweif hinter dem letzten Laut"""
+    a = (x.astype(np.float64) ** 2).mean(axis=0)
+    fl = max(1, int(frame_ms * SR / 1000))
+    nfr = len(a) // fl
+    if nfr < 2:
+        return x
+    rms = np.sqrt(a[:nfr * fl].reshape(nfr, fl).mean(axis=1))
+    pk = float(rms.max())
+    if pk <= 0:
+        return x
+    idx = np.flatnonzero(rms > pk * 10 ** (rel_db / 20))
+    if not len(idx):
+        return x
+    end = min(x.shape[1], (int(idx[-1]) + 1) * fl + int(keep_ms * SR / 1000))
+    y = x[:, :end].copy()
+    nf = min(end, int(fade_ms * SR / 1000))
+    if nf > 1:
+        y[:, -nf:] *= np.linspace(1, 0, nf, dtype=np.float32) ** 1.5
+    return y
+
+
 def trim_lead(x, db=SILENCE_DB):
     thr = 10 ** (db / 20)
     a = np.abs(x).max(axis=0)
@@ -230,6 +253,8 @@ def master_to_ogg(x, out_path, loop=False, quality=4, label='', keep_length=Fals
     hold = loop or keep_length
     if not hold:
         x = trim_tail(trim_lead(x))
+        if kind == 'voice':
+            x = trim_voice_tail(x)
         # Mindestlänge 0,6 s (Stille am Ende): genug 400-ms-Messblöcke, die Lautheit hängt nicht an einer Probe Länge
         if x.shape[1] < int(0.6 * SR):
             x = np.pad(x, ((0, 0), (0, int(0.6 * SR) - x.shape[1])))

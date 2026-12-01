@@ -34,8 +34,8 @@ export const ARENA = {
   clear: 320, fromHome: 900,
   /** Seegefechts-Kamera: hinter dem eigenen Schiff (× Schiffslänge), seitlich, Höhe; Blick auf den Punkt `lookK` zwischen Ziel und Schiff */
   seaBack: 1.5, seaSide: 0.9, seaUp: 0.85, lookK: 0.55, seaFov: 50,
-  /** an Land: Abstand Figur → Puppen (m), Kamera seitlich und hoch (m), Sichtfeld */
-  landDist: 5.5, landSide: 7, landUp: 2.4, landFov: 46,
+  /** an Land: Abstand Figur → Puppen (m); die Kamera ist seit 4.93B-1-Overhaul die echte Spielkamera (frei laufen wie im Spiel) */
+  landDist: 5.5,
   /** ohne Klick beginnt nach `idle` s die Vorführung (Abstand der Teile in s) */
   idle: 8, demoGap: 4.2,
   /** Ultimate: Erwachen, dann nach `chain` s das Ultimate */
@@ -82,7 +82,7 @@ export function arenaTargets(sx: number, sz: number, heading: number): ArenaShip
 
 export interface ArenaCam { px: number; py: number; pz: number; lx: number; ly: number; lz: number; fov: number }
 
-/** Hochformat: die Kamera rückt weiter weg, damit beide Schiffe bzw. Figur und Puppen ins schmale Fenster passen */
+/** Hochformat: die Seegefechts-Kamera rückt weiter weg, damit beide Schiffe ins schmale Fenster passen */
 export function aspectPull(aspect: number): number {
   return Math.min(2, Math.max(1, 1.1 / Math.max(0.3, Number.isFinite(aspect) ? aspect : 1)));
 }
@@ -102,18 +102,6 @@ export function seaCameraPose(sx: number, sz: number, L: number, tx: number, tz:
   out.fov = ARENA.seaFov;
   return out;
 }
-
-/** Kamera an Land: seitlich der Linie Figur → Puppen, etwas erhöht, Blick auf die Mitte */
-export function landCameraPose(fx: number, fy: number, fz: number, dx: number, dz: number, aspect: number, out: ArenaCam): ArenaCam {
-  const d = Math.hypot(dx - fx, dz - fz) || 1;
-  const ux = (dx - fx) / d, uz = (dz - fz) / d, nx = -uz, nz = ux;
-  const mx = (fx + dx) / 2, mz = (fz + dz) / 2, k = aspectPull(aspect);
-  out.px = mx + nx * ARENA.landSide * k; out.pz = mz + nz * ARENA.landSide * k; out.py = fy + ARENA.landUp * Math.sqrt(k);
-  out.lx = mx; out.lz = mz; out.ly = fy + 1.15;
-  out.fov = ARENA.landFov;
-  return out;
-}
-
 
 /** Anzeige des laufenden Vorschau-Teils */
 export function arenaLabel(p: ArenaPart, formName = '', ultName = '', sea = false): string {

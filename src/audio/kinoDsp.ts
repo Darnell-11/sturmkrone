@@ -112,10 +112,24 @@ interface Voice {
   sub3: OscillatorNode; g3s: GainNode; mid3: OscillatorNode; g3m: GainNode; g3c: GainNode; hp3: BiquadFilterNode; g3b: GainNode; lp3: BiquadFilterNode;
   // Schicht 4
   g4r: GainNode; lp4: BiquadFilterNode; g4c: GainNode; bp4: BiquadFilterNode; g4w: GainNode; bp4w: BiquadFilterNode;
+  /**
+   * 4.93B-1-Overhaul: Rausch-Abgriffe der Stimme (weiß, rosa, braun). Es gibt KEINE dauerhaft laufende Rauschquelle mehr (früher drei Puffer
+   * mit `loop = true`): nur Aktionen mit Rausch-Rezept (Faustkämpfer, Himmelssturz) legen für ihr Zeitfenster Einmal-Quellen an diese Abgriffe
+   */
+  nWhite: GainNode; nPink: GainNode; nBrown: GainNode; noiseSrcs: AudioBufferSourceNode[];
+  /** 4.93B-1-Overhaul, tonaler Klingen-Pfad: Peitschen-Luftschneide (Dreieck + Oktave durch Hochpass 340 Hz) und drei FM-Sing-Teiltöne */
+  whipO: OscillatorNode; whipO2: OscillatorNode; gWhip: GainNode; gWhip2: GainNode; hpWhip: BiquadFilterNode;
+  singCar: OscillatorNode[]; singMod: OscillatorNode[]; singDev: GainNode[]; singG: GainNode[];
   // Master-Kette
   duck: GainNode; shaper: WaveShaperNode; comp: DynamicsCompressorNode; pan: StereoPannerNode; dry: GainNode; send: GainNode;
   busyUntil: number;
 }
+
+/** 4.93B-1-Overhaul: Eckwerte des tonalen Klingen-Pfads (wie `BLADE_TONE` der Audio-Bank) */
+export const KINO_BLADE = {
+  sing: [2450, 4200, 6900] as readonly number[], singAttack: 0.014, fmRatio: 1.414, fmTau: 0.022,
+  whipFrom: 3400, whipTo: 360, whipS: 0.085, whipHp: 340, punchHz: 85,
+} as const;
 
 export class KinoDsp {
   ctx: AudioContext | null = null;
@@ -136,15 +150,14 @@ export class KinoDsp {
     if (this.ctx) return;
     this.ctx = ctx;
     const rate = ctx.sampleRate;
-    // geteilte Rauschquellen (2 s, in Schleife): weiß, rosa, braun
-    const src = (kind: 'white' | 'pink' | 'brown', seed: number): AudioBufferSourceNode => {
-      const buf = ctx.createBuffer(1, Math.floor(rate * 2), rate);
-      fillNoise(buf.getChannelData(0), kind, seed);
-      const s = this.mk(ctx.createBufferSource());
-      s.buffer = buf; s.loop = true; s.start();
-      return s;
+    // 4.93B-1-Overhaul: geteilte Rausch-PUFFER (2 s: weiß, rosa, braun) – aber keine dauerhaft laufende Quelle mehr (früher `loop = true`):
+    // Aktionen mit Rausch-Rezept spielen sie als Einmal-Quellen nur in ihrem Zeitfenster (`noiseWindow`), der Säbel-Pfad gar nicht
+    const buf = (kind: 'white' | 'pink' | 'brown', seed: number): AudioBuffer => {
+      const b = ctx.createBuffer(1, Math.floor(rate * 2), rate);
+      fillNoise(b.getChannelData(0), kind, seed);
+      return b;
     };
-    const white = src('white', 7), pink = src('pink', 19), brown = src('brown', 43);
+    this.bufs = { white: buf('white', 7), pink: buf('pink', 19), brown: buf('brown', 43) };
     // Hallräume: Ozean und Insel, über zwei Eingangs-Pegel überblendet
     const outGain = this.mk(ctx.createGain()); outGain.gain.value = KINO.out; outGain.connect(out);
     const room = (ocean: boolean): GainNode => {
@@ -172,6 +185,8 @@ export class KinoDsp {
       const dry = g(1), send = g(KINO.wetIsland);
       duck.connect(shaper); shaper.connect(comp); comp.connect(pan); pan.connect(dry); dry.connect(outGain);
       pan.connect(send); send.connect(this.revOcean); send.connect(this.revIsland);
+      // Rausch-Abgriffe der Stimme (gespeist nur im Zeitfenster einer Aktion mit Rausch-Rezept)
+      const white = g(1), pink = g(1), brown = g(1);
       // Schicht 1: Rauschen (rosa/braun) → Pegel → Bandpass; Puls-Sub mit LFO auf dem Pegel
       const pinkIn = g(), brownIn = g(), g1 = g(), bp1 = bq('bandpass', 120, 1.5);
       pink.connect(pinkIn); brown.connect(brownIn); pinkIn.connect(g1); brownIn.connect(g1); g1.connect(bp1); bp1.connect(duck);
@@ -192,7 +207,79 @@ export class KinoDsp {
       // Schicht 4: Tiefbass-Groll, Knistern, prasselndes Wasser
       const g4r = g(), lp4 = bq('lowpass', 80, 0.9), g4c = g(), bp4 = bq('bandpass', 4200, 3), g4w = g(), bp4w = bq('bandpass', 1500, 0.7);
       brown.connect(g4r); g4r.connect(lp4); lp4.connect(duck); white.connect(g4c); g4c.connect(bp4); bp4.connect(duck); pink.connect(g4w); g4w.connect(bp4w); bp4w.connect(duck);
-      this.voices.push({ g1, bp1, sub1, gSub, lfo, lfoDepth, pinkIn, brownIn, g2, bp2, dop, gDop, pan2, sub3, g3s, mid3, g3m, g3c, hp3, g3b, lp3, g4r, lp4, g4c, bp4, g4w, bp4w, duck, shaper, comp, pan, dry, send, busyUntil: 0 });
+      // 4.93B-1-Overhaul – tonaler Klingen-Pfad: Peitschen-Luftschneide (Dreieck + Oktave, Tonhöhen-Fahrt, Hochpass 340 Hz) in den Stereo-
+      // Schwung von Schicht 2; drei FM-Sing-Teiltöne (2 450 / 4 200 / 6 900 Hz) direkt in die Senke
+      const whipO = osc('triangle', KINO_BLADE.whipFrom), whipO2 = osc('sine', KINO_BLADE.whipFrom * 2), gWhip = g(), gWhip2 = g(), hpWhip = bq('highpass', KINO_BLADE.whipHp, 0.7);
+      whipO.connect(gWhip); whipO2.connect(gWhip2); gWhip.connect(hpWhip); gWhip2.connect(hpWhip); hpWhip.connect(pan2);
+      const singCar: OscillatorNode[] = [], singMod: OscillatorNode[] = [], singDev: GainNode[] = [], singG: GainNode[] = [];
+      for (const f of KINO_BLADE.sing) {
+        const car = osc('sine', f), mod = osc('sine', f * KINO_BLADE.fmRatio), dev = g(), sg = g();
+        mod.connect(dev); dev.connect(car.frequency); car.connect(sg); sg.connect(duck);
+        singCar.push(car); singMod.push(mod); singDev.push(dev); singG.push(sg);
+      }
+      this.voices.push({
+        g1, bp1, sub1, gSub, lfo, lfoDepth, pinkIn, brownIn, g2, bp2, dop, gDop, pan2, sub3, g3s, mid3, g3m, g3c, hp3, g3b, lp3, g4r, lp4, g4c, bp4, g4w, bp4w,
+        nWhite: white, nPink: pink, nBrown: brown, noiseSrcs: [], whipO, whipO2, gWhip, gWhip2, hpWhip, singCar, singMod, singDev, singG,
+        duck, shaper, comp, pan, dry, send, busyUntil: 0,
+      });
+    }
+  }
+
+  /** geteilte Rausch-Puffer (2 s) */
+  private bufs: { white: AudioBuffer; pink: AudioBuffer; brown: AudioBuffer } | null = null;
+  /** Zahl der angelegten Einmal-Rauschquellen (Prüfungen: der Säbel-Pfad legt nie eine an) */
+  noiseSources = 0;
+
+  /**
+   * Rauschen nur für das Zeitfenster [from, to] einer Aktion mit Rausch-Rezept: je Farbe eine Kette aus Einmal-Quellen (2-s-Puffer, OHNE
+   * Schleife), die nach dem Ende abgebaut werden. Alte Quellen einer neu belegten Stimme verstummen sofort.
+   */
+  private noiseWindow(v: Voice, from: number, to: number) {
+    const c = this.ctx, b = this.bufs;
+    if (!c || !b) return;
+    for (const s of v.noiseSrcs) { try { s.stop(from); } catch { /* weg */ } }
+    v.noiseSrcs.length = 0;
+    const pairs: [AudioBuffer, GainNode][] = [[b.white, v.nWhite], [b.pink, v.nPink], [b.brown, v.nBrown]];
+    for (const [bf, tap] of pairs) {
+      for (let t = from; t < to; t += bf.duration) {
+        const s = c.createBufferSource();
+        s.buffer = bf;
+        s.connect(tap);
+        s.start(t, 0);
+        s.stop(Math.min(to, t + bf.duration));
+        s.onended = () => { try { s.disconnect(); } catch { /* weg */ } const i = v.noiseSrcs.indexOf(s); if (i >= 0) v.noiseSrcs.splice(i, 1); };
+        v.noiseSrcs.push(s);
+        this.noiseSources++;
+      }
+    }
+  }
+
+  /** tonaler Pfad: Peitschen-Luftschneide ab `t` (Tonhöhe von → bis in `len` s, Pegel `g`) */
+  private whipAt(v: Voice, t: number, g: number, f0: number = KINO_BLADE.whipFrom, f1: number = KINO_BLADE.whipTo, len: number = KINO_BLADE.whipS) {
+    for (const [o, m] of [[v.whipO, 1], [v.whipO2, 2]] as [OscillatorNode, number][]) {
+      o.frequency.setValueAtTime(f0 * m, t); o.frequency.exponentialRampToValueAtTime(Math.max(40, f1 * m), t + len);
+    }
+    v.gWhip.gain.setValueAtTime(0, t); v.gWhip.gain.linearRampToValueAtTime(g, t + 0.002); v.gWhip.gain.setTargetAtTime(0, t + len * 0.45, len * 0.22);
+    v.gWhip2.gain.setValueAtTime(0, t); v.gWhip2.gain.linearRampToValueAtTime(g * 0.28, t + 0.002); v.gWhip2.gain.setTargetAtTime(0, t + len * 0.2, len * 0.15);
+  }
+
+  /** tonaler Pfad: Klingen-Sing-Impuls ab `t` (14 ms Anstieg, FM-Anschlag, Ausklingzeit `tau` s) */
+  private singAt(v: Voice, t: number, g: number, tau: number) {
+    for (let i = 0; i < v.singG.length; i++) {
+      const f = KINO_BLADE.sing[i];
+      v.singDev[i].gain.setValueAtTime(f * 1.8, t); v.singDev[i].gain.setTargetAtTime(0, t + 0.002, KINO_BLADE.fmTau);
+      const gi = g / (1 + i * 0.7), ti = Math.max(0.01, tau * (1 - i * 0.22));
+      v.singG[i].gain.setValueAtTime(0, t); v.singG[i].gain.linearRampToValueAtTime(gi, t + KINO_BLADE.singAttack); v.singG[i].gain.setTargetAtTime(0, t + KINO_BLADE.singAttack, ti);
+    }
+  }
+
+  /** tonale Knoten einer Stimme ab `t` zurücksetzen (verwirft alte Planungen) */
+  private resetTonal(v: Voice, t: number) {
+    for (const p of [v.gWhip.gain, v.gWhip2.gain, v.whipO.frequency, v.whipO2.frequency]) p.cancelScheduledValues(t);
+    v.gWhip.gain.setValueAtTime(0, t); v.gWhip2.gain.setValueAtTime(0, t);
+    for (let i = 0; i < v.singG.length; i++) {
+      v.singG[i].gain.cancelScheduledValues(t); v.singG[i].gain.setValueAtTime(0, t);
+      v.singDev[i].gain.cancelScheduledValues(t); v.singDev[i].gain.setValueAtTime(0, t);
     }
   }
 
@@ -230,13 +317,21 @@ export class KinoDsp {
     const v = this.pick(T0);
     v.busyUntil = T0 + tm.total + cue.afterDur + 0.4;
     this.place(v, T0, pan, sea, gain);
+    // 4.93B-1-Overhaul: Klingen-Rezepte (`tonal`) klingen nur aus Oszillatoren – kein Auflade-Sog aus Rauschen, keine Rausch-Peitsche; alle
+    // anderen bekommen ihr Rauschen nur für ihr eigenes Zeitfenster (Einmal-Quellen, keine Schleife)
+    const tonal = !!cue.tonal;
+    this.resetTonal(v, T0);
+    if (tonal) { for (const s of v.noiseSrcs) { try { s.stop(T0); } catch { /* weg */ } } v.noiseSrcs.length = 0; }
+    else this.noiseWindow(v, T0, v.busyUntil);
     // ----- Schicht 1: Auflade-Sog -----
     const pinkOn = cue.noise === 'pink' ? 1 : 0;
     v.pinkIn.gain.cancelScheduledValues(T0); v.pinkIn.gain.setValueAtTime(pinkOn, T0);
     v.brownIn.gain.cancelScheduledValues(T0); v.brownIn.gain.setValueAtTime(1 - pinkOn, T0);
     v.g1.gain.cancelScheduledValues(T0); v.g1.gain.setValueAtTime(0.0001, T0);
-    v.g1.gain.linearRampToValueAtTime(cue.chargeGain, apex > 0 ? Ta - 0.004 : T1);
-    v.g1.gain.setValueAtTime(cue.chargeGain, (apex > 0 ? Ta : Ts) - 0.004); v.g1.gain.linearRampToValueAtTime(0.0001, apex > 0 ? Ta : Ts);
+    if (!tonal) {
+      v.g1.gain.linearRampToValueAtTime(cue.chargeGain, apex > 0 ? Ta - 0.004 : T1);
+      v.g1.gain.setValueAtTime(cue.chargeGain, (apex > 0 ? Ta : Ts) - 0.004); v.g1.gain.linearRampToValueAtTime(0.0001, apex > 0 ? Ta : Ts);
+    }
     v.bp1.frequency.cancelScheduledValues(T0); v.bp1.frequency.setValueAtTime(cue.sweepFrom, T0);
     v.bp1.frequency.exponentialRampToValueAtTime(cue.sweepTo, Ts);
     v.sub1.frequency.cancelScheduledValues(T0); v.sub1.frequency.setValueAtTime(cue.pulseHz, T0); v.sub1.frequency.linearRampToValueAtTime(cue.pulseHz * 1.08, T1);
@@ -250,20 +345,23 @@ export class KinoDsp {
     v.bp2.frequency.cancelScheduledValues(T0); v.bp2.frequency.setValueAtTime(cue.whipFrom, T1);
     v.bp2.frequency.exponentialRampToValueAtTime(cue.whipTo, T1 + 0.11);
     v.g2.gain.cancelScheduledValues(T0); v.g2.gain.setValueAtTime(0.0001, T1 - 0.001);
-    v.g2.gain.linearRampToValueAtTime(cue.whipGain, T1 + 0.006); v.g2.gain.exponentialRampToValueAtTime(0.0001, T1 + (cue.double ? 0.06 : 0.16));
+    if (!tonal) { v.g2.gain.linearRampToValueAtTime(cue.whipGain, T1 + 0.006); v.g2.gain.exponentialRampToValueAtTime(0.0001, T1 + (cue.double ? 0.06 : 0.16)); }
+    // tonal: Peitschen-Luftschneide 3 400 → 360 Hz in 85 ms (Hochpass 340 Hz), kein Rauschen
+    else this.whipAt(v, T1, cue.whipGain, cue.whipFrom, cue.whipTo, KINO_BLADE.whipS);
     v.pan2.pan.cancelScheduledValues(T0);
     if (cue.double) {
       // Stereo-Doppelknall: links, 70 ms später rechts
       v.pan2.pan.setValueAtTime(-0.85, T1); v.pan2.pan.setValueAtTime(0.85, T1 + 0.066);
       v.bp2.frequency.setValueAtTime(cue.whipFrom * 1.12, T1 + 0.07); v.bp2.frequency.exponentialRampToValueAtTime(cue.whipTo, T1 + 0.18);
-      v.g2.gain.setValueAtTime(0.0001, T1 + 0.068); v.g2.gain.linearRampToValueAtTime(cue.whipGain, T1 + 0.076); v.g2.gain.exponentialRampToValueAtTime(0.0001, T1 + 0.22);
+      if (!tonal) { v.g2.gain.setValueAtTime(0.0001, T1 + 0.068); v.g2.gain.linearRampToValueAtTime(cue.whipGain, T1 + 0.076); v.g2.gain.exponentialRampToValueAtTime(0.0001, T1 + 0.22); }
+      else this.whipAt(v, T1 + 0.068, cue.whipGain, cue.whipFrom * 1.12, cue.whipTo * 1.1, KINO_BLADE.whipS);
     } else {
       v.pan2.pan.setValueAtTime(-0.9 * cue.doppler, T1); v.pan2.pan.linearRampToValueAtTime(0.9 * cue.doppler, Ts);
     }
     const dopF = cue.whipFrom * 0.24;
     v.dop.frequency.cancelScheduledValues(T0); v.dop.frequency.setValueAtTime(dopF, T1); v.dop.frequency.exponentialRampToValueAtTime(Math.max(60, dopF * 0.35), Ts);
     v.gDop.gain.cancelScheduledValues(T0); v.gDop.gain.setValueAtTime(0.0001, T1);
-    v.gDop.gain.linearRampToValueAtTime(0.4 * cue.doppler * cue.whipGain, T1 + (Ts - T1) * 0.45); v.gDop.gain.linearRampToValueAtTime(0.0001, Ts);
+    if (!tonal) { v.gDop.gain.linearRampToValueAtTime(0.4 * cue.doppler * cue.whipGain, T1 + (Ts - T1) * 0.45); v.gDop.gain.linearRampToValueAtTime(0.0001, Ts); }
     // Stakkato-Sub-Bass in Phase 2 (trommelnde Fäuste, Vorhut-Einschläge)
     v.g3s.gain.cancelScheduledValues(T0); v.g3s.gain.setValueAtTime(0.0001, T0);
     v.sub3.frequency.cancelScheduledValues(T0);
@@ -300,7 +398,10 @@ export class KinoDsp {
       v.duck.gain.cancelScheduledValues(T2 - KINO.lead * 0.5); v.duck.gain.setValueAtTime(1, T2 - KINO.lead * 0.5);
     }
     v.busyUntil = Math.max(v.busyUntil, T2 + 0.5 + cue.afterDur * 1.6);
-    const seaOn = sea > 0.5;
+    const seaOn = sea > 0.5, tonal = !!cue.tonal;
+    // Rauschen nur im Zeitfenster dieses Einschlags (Klingen-Rezepte: nie)
+    if (!tonal) this.noiseWindow(v, T2 - KINO.lead * 0.5, v.busyUntil);
+    else { this.resetTonal(v, T2 - 0.001); for (const s of v.noiseSrcs) { try { s.stop(T2); } catch { /* weg */ } } v.noiseSrcs.length = 0; }
     // ----- Schicht 3: Sub-Bass-Fall (90 Hz → Ziel in 150 ms) -----
     const dropEnd = T2 + cue.subMs / 1000, tail = 0.4 + cue.afterDur * 0.45;
     v.sub3.frequency.cancelScheduledValues(T2 - 0.001); v.sub3.frequency.setValueAtTime(cue.subFrom, T2);
@@ -322,6 +423,19 @@ export class KinoDsp {
     const bodyDec = kind === 'thunder' ? 1.1 : kind === 'stone' ? 0.5 : kind === 'water' ? 0.9 : kind === 'steel' ? 0.55 : 0.45;
     v.hp3.frequency.cancelScheduledValues(T2 - 0.001); v.hp3.frequency.setValueAtTime(hp, T2);
     v.g3c.gain.cancelScheduledValues(T2 - 0.001); v.g3c.gain.setValueAtTime(0.0001, T2 - 0.0005);
+    if (tonal) {
+      // 4.93B-1-Overhaul – Klinge: statt Rausch-Krachen der singende Stahl (FM-Teiltöne 2 450 / 4 200 / 6 900 Hz, 14 ms Anstieg), mehrstufig
+      // nachklingend; kein Körper aus Braun-Rauschen, kein Knistern, keine prasselnde Gischt
+      const tau = 0.1 + 0.22 * cue.afterDur;
+      this.singAt(v, T2, cue.crackGain, tau);
+      for (let i = 1; i <= cue.echoes; i++) this.singAt(v, T2 + 0.19 * i + 0.05 * i * i, cue.crackGain * Math.pow(0.55, i), tau * (0.7 + 0.15 * i));
+      v.g3b.gain.cancelScheduledValues(T2 - 0.001); v.g3b.gain.setValueAtTime(0, T2 - 0.0005);
+      v.g4r.gain.cancelScheduledValues(T2 - 0.001); v.g4r.gain.setValueAtTime(0, T2);
+      v.g4c.gain.cancelScheduledValues(T2 - 0.001); v.g4c.gain.setValueAtTime(0, T2);
+      v.g4w.gain.cancelScheduledValues(T2 - 0.001); v.g4w.gain.setValueAtTime(0, T2);
+      this.stats.impacts++;
+      return this.voices.indexOf(v);
+    }
     v.g3c.gain.linearRampToValueAtTime(cue.crackGain, T2 + 0.002); v.g3c.gain.exponentialRampToValueAtTime(0.0001, T2 + dec);
     let end = T2 + dec;
     if (kind === 'stone') {
@@ -393,6 +507,8 @@ export class KinoDsp {
       v.g4r.gain.cancelScheduledValues(t); v.g4r.gain.setValueAtTime(0, t + 0.2);
       v.g4c.gain.cancelScheduledValues(t); v.g4c.gain.setValueAtTime(0, t + 0.2);
       v.g4w.gain.cancelScheduledValues(t); v.g4w.gain.setValueAtTime(0, t + 0.2);
+      this.resetTonal(v, t + 0.2);
+      for (const s of v.noiseSrcs) { try { s.stop(t + 0.4); } catch { /* weg */ } }
       v.busyUntil = 0;
     }
   }

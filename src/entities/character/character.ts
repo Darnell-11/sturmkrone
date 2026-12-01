@@ -26,11 +26,11 @@ import { ROLES, type AnimRole, type ClipRef } from '../../data/animations';
 import { genderOf, type CharacterLook } from '../../data/characterParts';
 import { addOutlines } from '../../render/outline';
 import { CHARACTER_INK, cloneToon, extendToon, toon, toonChar, toonFx, type Surface, type ToonFxUniforms } from '../../render/toon';
-import { SABRE_TUNING } from '../../data/sabreForms';
+import { SABRE_TUNING, type SabreMotion } from '../../data/sabreForms';
 import { scabbardFor } from './weapons';
 import { disposeMaterial } from '../../render/dispose';
 import { audio } from '../../audio/audio';
-import { WeaponTrail } from '../../render/weaponTrail';
+import { TRAIL_DEFAULT, WeaponTrail, type TrailLook } from '../../render/weaponTrail';
 import { createLamp } from '../../render/lamps';
 
 /** Höhe der Hüftlaterne der Bausteinfigur über dem Becken-Knochen (die Anime-Figur hängt sie an den gemessenen Socket „hipLeft“) */
@@ -1194,10 +1194,12 @@ export class Character {
   private static trailed = new Set<Character>();
   private trails: WeaponTrail[] = [];
   private trailColor = '#ffffff';
+  private trailLook: TrailLook = TRAIL_DEFAULT;
 
-  /** Waffenschweif an/aus (z. B. während eines Hiebs); Farbe nach Kampfstil oder Element */
-  setTrail(on: boolean, color?: string) {
+  /** Waffenschweif an/aus (z. B. während eines Hiebs); Farbe nach Kampfstil oder Element; 4.93B-1-Overhaul: Aussehen (Säbel: `TRAIL_SABRE`) */
+  setTrail(on: boolean, color?: string, look?: TrailLook) {
     if (color) this.trailColor = color;
+    if (look) this.trailLook = look;
     if (on && !this.trails.length) {
       let root: Object3D = this.holder;
       while (root.parent) root = root.parent;
@@ -1206,11 +1208,11 @@ export class Character {
       this.holder.traverse((o) => { if (o.name === 'trailTip') tips.push(o); });
       for (const tip of tips) {
         const base = tip.parent?.getObjectByName('trailBase');
-        if (base) this.trails.push(new WeaponTrail(root as Scene, base, tip, this.trailColor));
+        if (base) this.trails.push(new WeaponTrail(root as Scene, base, tip, this.trailColor, this.trailLook));
       }
       if (this.trails.length) Character.trailed.add(this);
     }
-    for (const t of this.trails) { t.active = on; if (on && color) t.setColor(color); }
+    for (const t of this.trails) { t.active = on; if (on && color) t.setColor(color); if (on) t.setLook(this.trailLook); }
   }
 
   private dropTrails() {
@@ -1543,6 +1545,8 @@ export class Character {
   setReady(k: number) { this.rigX?.setReady(k); }
   /** 4.93B-1: Korsaren-Fechthaltung (0 … 1) und Sprint mit nachgezogener Klinge (0 … 1) – nur Säbel */
   setFence(k: number, sprint = 0) { const r = this.rigX; if (r) { r.fence.k = k; r.fence.sprint = sprint; } }
+  /** 4.93B-1-Overhaul: Ganzkörper-Bewegung des laufenden Säbel-Hiebs (null = keine), u = Anteil der Angriffsdauer */
+  setStrike(m: SabreMotion | null, u = 0) { const r = this.rigX; if (r) { r.strike.m = m; r.strike.u = u; } }
   /** Aufprall nach Sprung oder Sturz (m/s) */
   land(impact: number) { this.rigX?.land(impact); }
   /** Sprechen: Mund und Gesten für sec Sekunden */
@@ -1649,7 +1653,7 @@ export class Character {
   /** Hüftscheide (nur mit Säbel in der rechten Hand; hängt an der linken Hüfte, auch an den Figuren der Mitspieler) */
   private scabbard: Group | null = null;
   /** Rücksteck-Animation: Zeit (−1 = keine), Klinge, ihre Lage in der Hand, Griff-Haltung danach */
-  private readonly sabreAnim = { t: -1, obj: null as Object3D | null, p0: new V3(), q0: new Quaternion(), s0: new V3(1, 1, 1), grip: 0.3 };
+  private readonly sabreAnim = { t: -1, obj: null as Object3D | null, p0: new V3(), q0: new Quaternion(), s0: new V3(1, 1, 1), grip: 0.3, manual: false };
   /** Ereignisse der Scheide (Klang, Glanz): 'draw' beim Ziehen, 'click' beim Einrasten – Ort = Scheidenmündung in Welt */
   onSabreSheath: ((kind: 'draw' | 'click', x: number, y: number, z: number) => void) | null = null;
   private bladeGlowK = 0;
@@ -1732,8 +1736,30 @@ export class Character {
     const a = this.sabreAnim;
     if (a.t >= 0 && a.t < SABRE_TUNING.sheathSpin) a.t = SABRE_TUNING.sheathSpin;
   }
+  /** 4.93B-1-Overhaul: Iai-Haltung der Sturmflut – die Klinge steckt sofort (ohne Wirbel, ohne Klick) in der Hüftscheide */
+  iaiReady() {
+    if (!this.scabbard) return;
+    this.cancelSabreAnim();
+    if (!this.sheath) this.sheathe(true, 0.3, false);
+  }
+
+  /**
+   * 4.93B-1-Overhaul: Rückstecken genau nach dem Fortschritt der Regie (0 … 1 über 0,65 s Echtzeit, unabhängig von der Zeitlupe): die Klinge
+   * gleitet langsam und kontrolliert in die Scheide; den Klick setzt `finishSheath`
+   */
+  sheathProgress(u: number) {
+    const a = this.sabreAnim;
+    if (a.t < 0) { if (this.sheath) return; this.sheatheSabre(true, 0.3); }
+    if (a.t < 0) return;
+    a.manual = true;
+    const S = SABRE_TUNING.sheathSpin, D = SABRE_TUNING.sheathDur;
+    a.t = S + Math.max(0, Math.min(0.999, u)) * (D - S);
+    this.stepSabreAnim(0);
+  }
+
   finishSheath() {
     const a = this.sabreAnim;
+    a.manual = false;
     if (a.t < 0) { if (!this.sheath && this.scabbard) { this.sheathe(true, 0.3, false); this.emitSheath('click'); } return; }
     a.t = SABRE_TUNING.sheathDur + 1;
     this.stepSabreAnim(0);
@@ -1744,7 +1770,7 @@ export class Character {
     const a = this.sabreAnim;
     if (a.t < 0) return;
     if (a.obj) { a.obj.position.copy(a.p0); a.obj.quaternion.copy(a.q0); a.obj.scale.copy(a.s0); }
-    a.t = -1; a.obj = null;
+    a.t = -1; a.obj = null; a.manual = false;
   }
 
   /** je Bild: Wirbel, Gleiten, Einrasten */
@@ -1753,7 +1779,7 @@ export class Character {
     if (a.t < 0 || !o) return;
     const slot = o.parent, sc = this.scabbard;
     if (!slot || !sc) { this.cancelSabreAnim(); return; }
-    a.t += dt;
+    if (!a.manual) a.t += dt;
     const D = SABRE_TUNING.sheathDur, S = SABRE_TUNING.sheathSpin;
     if (a.t < S) {
       // Klingen-Wirbel aus dem Handgelenk: eine volle Drehung um die Querachse der Hand

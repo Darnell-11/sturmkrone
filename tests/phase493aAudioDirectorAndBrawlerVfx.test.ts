@@ -56,7 +56,7 @@ describe('Impact-Frames: 70 – 180 ms als Doppelbild', () => {
     for (const tl of Object.values(DIRECTOR_TIMELINES)) {
       if (tl.impactMs === 0) { expect(tl.kind === 'auto' || tl.slot <= 3, tl.id).toBe(true); continue; }
       // 4.93A-Fix: Ultimates zeigen eine mehrtaktige Manga-Tusche-Folge von 200 – 250 ms (eigene Prüfung in phase493aFix…)
-      if (tl.kind === 'ultimate') { expect(tl.impactMs, tl.id).toBeGreaterThanOrEqual(200); expect(tl.impactMs, tl.id).toBeLessThanOrEqual(250); continue; }
+      if (tl.kind === 'ultimate') { expect(tl.impactMs, tl.id).toBeGreaterThanOrEqual(200); expect(tl.impactMs, tl.id).toBeLessThanOrEqual(tl.id === 'saebel.u' ? 360 : 250); continue; }
       expect(tl.impactMs, tl.id).toBeGreaterThanOrEqual(DIRECTOR.impactMin);
       expect(tl.impactMs, tl.id).toBeLessThanOrEqual(DIRECTOR.impactMax);
     }
@@ -133,10 +133,21 @@ describe('Kino-DSP', () => {
     expect(dsp.ready).toBe(true);
     for (const k of KINO_MASTER_CHAIN) expect(made, k).toContain(k);
     const n = made.length;
+    // 4.93B-1-Overhaul: keine dauerhaft laufende Rauschquelle mehr (früher drei Puffer mit loop = true) – beim Aufbau KEINE Pufferquelle
+    expect(made.slice(0, n).filter((k) => k === 'AudioBufferSourceNode')).toHaveLength(0);
+    // der Säbel-Pfad (rein tonal) legt beim Abspielen keinen einzigen Knoten an
+    const ts = DIRECTOR_TIMELINES['saebel.u'];
+    const vs = dsp.charge(KINO_CUES['saebel.u'], { t1: ts.t1, t2: ts.t2, total: ts.total, silenceMs: ts.silenceMs }, 0.3, 0, 1);
+    dsp.impact(KINO_CUES['saebel.u'], vs, 0.3, 0, 1);
+    expect(made.length).toBe(n);
+    expect(dsp.noiseSources).toBe(0);
+    // Rausch-Rezepte (Faustkämpfer) bekommen ihr Rauschen nur als zeitbegrenzte Einmal-Quellen (keine Filter, Pegel oder Schleifen je Aufruf)
     const tl = DIRECTOR_TIMELINES['sturmfaust.u'];
     const v = dsp.charge(KINO_CUES['sturmfaust.u'], { t1: tl.t1, t2: tl.t2, total: tl.total, silenceMs: tl.silenceMs }, 0.3, 0, 1);
     dsp.impact(KINO_CUES['sturmfaust.u'], v, 0.3, 0, 1);
-    expect(made.length).toBe(n);
+    expect(made.length).toBeGreaterThan(n);
+    expect(made.slice(n).every((k) => k === 'AudioBufferSourceNode')).toBe(true);
+    expect(dsp.noiseSources).toBe(made.length - n);
     expect(KINO_SPEC.silenceMs).toBe(45);
     expect(KINO_SPEC.subDrop).toEqual([90, 22]);
     expect(KINO_CUES['kosmos.u'].subTo).toBe(22);

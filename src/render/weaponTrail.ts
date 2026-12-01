@@ -16,12 +16,24 @@ import {
  * Positionen der Klinge nachzeichnet und mit dem Alter verglüht. Zur Spitze hin heller (dort ist der Hieb am schnellsten).
  * Wird bei jedem Bild (nicht nur im Logikschritt) abgetastet – dadurch auch bei schnellen Schlägen glatt.
  */
-const N = 24;          // Stützpunkte entlang des Schweifs
-const S = 3;           // Unterteilung je Segment (Catmull-Rom): glatte Bögen auch bei niedriger Bildrate
+// 4.93B-1-Overhaul: hochaufgelöst – 32 Stützpunkte × 4 Unterteilungen (vorher 24 × 3): auch Pirouetten und Kreuzschnitte bei 60 fps als
+// glatter Lichtbogen statt Polygonzug
+const N = 32;          // Stützpunkte entlang des Schweifs
+const S = 4;           // Unterteilung je Segment (Catmull-Rom): glatte Bögen auch bei niedriger Bildrate
 const M = (N - 1) * S + 1;
-const MAX_AGE = 0.26;  // so lange zieht das Licht nach (Sekunden)
-/** Band-Ausdehnung relativ zur Klingenlänge: von 28 % der Klinge bis 24 % über die Spitze hinaus (der Hieb wirkt länger und schneidiger als die Klinge) */
-const IN = 0.28, OUT = 0.24;
+
+/**
+ * Aussehen eines Schweifs (dasselbe Shader-Programm für alle – nur Uniform-Werte): Nachglühen (s), Band von `inner` der Klinge bis `outer`
+ * über die Spitze hinaus, Schärfe der weißglühenden Schneide (Beginn des Kantenbands 0 … 1) und ihre Weiß-Stärke
+ */
+export interface TrailLook { maxAge: number; inner: number; outer: number; edge: number; white: number }
+/** Standard (alle Waffen): von 28 % der Klinge bis 24 % über die Spitze, weiches Kantenband */
+export const TRAIL_DEFAULT: TrailLook = Object.freeze({ maxAge: 0.26, inner: 0.28, outer: 0.24, edge: 0.7, white: 1 });
+/**
+ * 4.93B-1-Overhaul – Säbel: dynamisches Azur-Weiß-Lichtband an Spitze UND Schneide (ab 6 % der Klinge), rasiermesserscharfe weißglühende
+ * Kante, längeres Nachglühen – jeder Schwung, jede Pirouette und jeder Kreuzschnitt steht als scharfer Lichtbogen in der Luft
+ */
+export const TRAIL_SABRE: TrailLook = Object.freeze({ maxAge: 0.34, inner: 0.06, outer: 0.14, edge: 0.86, white: 1.7 });
 
 const VERT = /* glsl */ `
   attribute float aAge;
@@ -36,17 +48,20 @@ const VERT = /* glsl */ `
 const FRAG = /* glsl */ `
   uniform vec3 uColor;
   uniform float uOpacity;
+  uniform float uEdge;
+  uniform float uWhite;
   varying float vAge;
   varying float vSide;
   void main() {
     float a = clamp(1.0 - vAge, 0.0, 1.0);
-    // Schneidenkante (außen) glüht weißheiß, der Körper des Bandes verläuft weich in der Waffenfarbe nach innen
-    float edge = smoothstep(0.7, 1.0, vSide);
+    // Schneidenkante (außen) glüht weißheiß, der Körper des Bandes verläuft weich in der Waffenfarbe nach innen; uEdge = Beginn des
+    // Kantenbands (Säbel: schmal und scharf), uWhite = Weiß-Stärke der Kante
+    float edge = smoothstep(uEdge, 1.0, vSide);
     float body = pow(clamp(vSide, 0.0, 1.0), 1.6);
-    vec3 c = mix(uColor * 1.5, vec3(1.0, 0.97, 0.9), edge * (0.35 + 0.65 * a));
+    vec3 c = mix(uColor * 1.5, vec3(1.0, 0.98, 0.94), clamp(edge * (0.35 + 0.65 * a) * uWhite, 0.0, 1.0));
     float alpha = (body * 0.5 + edge * 0.85) * a * a * uOpacity;
     if (alpha < 0.003) discard;
-    gl_FragColor = vec4(c * (1.2 + 2.2 * a * (0.4 + edge)), alpha);
+    gl_FragColor = vec4(c * (1.2 + 2.2 * a * (0.4 + edge * uWhite)), alpha);
   }`;
 
 export class WeaponTrail {
@@ -65,8 +80,11 @@ export class WeaponTrail {
   private mat: ShaderMaterial;
   /** an: Schweif zeichnet neue Punkte; aus: vorhandener Schweif verglüht */
   active = false;
+  /** Aussehen (Nachglühen, Bandbreite, Kante) */
+  private look: TrailLook = TRAIL_DEFAULT;
 
-  constructor(scene: Scene, private base: Object3D, private tip: Object3D, color: Color | string) {
+  constructor(scene: Scene, private base: Object3D, private tip: Object3D, color: Color | string, look: TrailLook = TRAIL_DEFAULT) {
+    this.look = look;
     for (let i = 0; i < N; i++) this.samples.push({ b: new Vector3(), t: new Vector3(), time: -1 });
     const geo = new BufferGeometry();
     geo.setAttribute('position', new BufferAttribute(this.pos, 3).setUsage(35048));
@@ -79,7 +97,7 @@ export class WeaponTrail {
     geo.setIndex(idx);
     this.mat = new ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
-      uniforms: { uColor: { value: new Color(color) }, uOpacity: { value: 1 } },
+      uniforms: { uColor: { value: new Color(color) }, uOpacity: { value: 1 }, uEdge: { value: look.edge }, uWhite: { value: look.white } },
       transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
     });
     this.mesh = new Mesh(geo, this.mat);
@@ -92,6 +110,14 @@ export class WeaponTrail {
 
   setColor(c: Color | string) { (this.mat.uniforms.uColor.value as Color).set(c); }
 
+  /** 4.93B-1-Overhaul: Aussehen wechseln (Säbel: Azur-Weiß, scharfe Kante) – gleiches Programm, nur Uniform-Werte */
+  setLook(look: TrailLook) {
+    if (look === this.look) return;
+    this.look = look;
+    this.mat.uniforms.uEdge.value = look.edge;
+    this.mat.uniforms.uWhite.value = look.white;
+  }
+
   /** Bei jedem Bild aufrufen (nach dem Ausrichten der Figur); dt = Echtzeit */
   update(dt: number) {
     this.now += dt;
@@ -100,8 +126,8 @@ export class WeaponTrail {
       this.tip.getWorldPosition(this.wt);
       // Band über die Klinge hinaus verlängern (Länge der Klinge: Ansatz → Spitze)
       this.wd.copy(this.wt).sub(this.wb);
-      this.wt.addScaledVector(this.wd, OUT);
-      this.wb.addScaledVector(this.wd, IN);
+      this.wt.addScaledVector(this.wd, this.look.outer);
+      this.wb.addScaledVector(this.wd, this.look.inner);
       const last = this.samples[(this.head + N - 1) % N];
       // nur neue Stützpunkte bei echter Bewegung (ruhige Klinge zeichnet nichts)
       if (this.count === 0 || last.t.distanceToSquared(this.wt) > 0.0004) {
@@ -117,7 +143,7 @@ export class WeaponTrail {
     for (let k = 0; k < N; k++) {
       const s = this.samples[(this.head - this.count + k + N * 2) % N];
       const valid = k < this.count && s.time >= 0;
-      const a = valid ? (this.now - s.time) / MAX_AGE : 2;
+      const a = valid ? (this.now - s.time) / this.look.maxAge : 2;
       if (a < 1) live++;
       const src = valid ? s : last;
       const o = k * 6;

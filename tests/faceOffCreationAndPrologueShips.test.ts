@@ -15,7 +15,7 @@ import {
   ADMIRAL_FIGURES, BACK_SCALE, CREATION_STEPS, CreationFlow, FACE_OFF_CAM, FACE_OFF_SIDES, MARINE_LOCK_TEXT, PIRATE_CAPTAINS, PIRATE_FIGURES,
   RECRUITS, RECRUIT_SCALE, creationOfSpec, faceOffBuildOrder, pickSide,
 } from '../src/data/creationFlow';
-import { ROMAN, SHOWCASE_GROUPS, SHOWCASE_SLOW, SPEC_STRENGTHS, previewLength, previewScript, showcaseOf } from '../src/data/classShowcase';
+import { ROMAN, SHOWCASE_GROUPS, SHOWCASE_SLOW, SHOWCASE_ULT_MAX, SPEC_STRENGTHS, previewLength, previewScript, showcaseOf, showcaseSlow } from '../src/data/classShowcase';
 import { SPECS, SPEC_IDS, ULT_NODE, classBase, classOfCreation, classSpec, type RoleTag } from '../src/data/classes';
 import { ULTIMATE_CINEMATICS, cineTotal } from '../src/graphics/ultimateCinematics';
 
@@ -376,7 +376,9 @@ describe('4.7D.1 · Stufe C: Klassen-, Formen- & Ultimate-Showcase', () => {
       expect(s.filter((x) => x.part.kind === 'form').map((x) => (x.part as { slot: number }).slot)).toEqual([1, 5, 10]);
       for (let i = 1; i < s.length; i++) expect(s[i].at).toBeGreaterThanOrEqual(s[i - 1].at + s[i - 1].dur - 1e-9);
       const ult = s.find((x) => x.part.kind === 'ult')!;
-      expect(ult.dur).toBeCloseTo(showcaseOf(id).ultimate.dur * SHOWCASE_SLOW + 1.1, 9);
+      expect(ult.dur).toBeCloseTo(showcaseOf(id).ultimate.dur * showcaseSlow(id) + 1.1, 9);
+      expect(showcaseSlow(id)).toBeLessThanOrEqual(SHOWCASE_SLOW);
+      expect(ult.dur - 1.1).toBeLessThanOrEqual(SHOWCASE_ULT_MAX + 1e-9);
       expect(previewLength(id)).toBeLessThan(20);
     }
   });

@@ -107,6 +107,10 @@ export const SHOWCASE_GROUPS: readonly { base: ClassBase; label: string; icon: s
  * Akten – im Showcase 2,4-mal gedehnt, damit man die Choreografie lesen kann –, danach eine kurze Ruhe und von vorn.
  */
 export const SHOWCASE_SLOW = 2.4;
+/** 4.93B-1-Overhaul: gedehntes Ultimate höchstens so lang (s) – die 5,2-s-Sturmflut wird nur 1,7-fach gedehnt, die Schleife bleibt unter 20 s */
+export const SHOWCASE_ULT_MAX = 9;
+/** Dehnung des Ultimates einer Klasse in der Vorschau */
+export const showcaseSlow = (spec: SpecId): number => Math.min(SHOWCASE_SLOW, SHOWCASE_ULT_MAX / Math.max(0.1, showcaseOf(spec).ultimate.dur));
 export type PreviewPart = { kind: 'combo' } | { kind: 'form'; slot: number } | { kind: 'ult' } | { kind: 'rest' };
 export interface PreviewStep { at: number; dur: number; part: PreviewPart }
 
@@ -121,7 +125,7 @@ export function previewScript(spec: SpecId): PreviewStep[] {
     const d = Math.max(0.9, Math.min(1.8, (f?.dur ?? 1) + 0.35));
     out.push({ at: t, dur: d, part: { kind: 'form', slot } }); t += d + 0.25;
   }
-  const ud = e.ultimate.dur * SHOWCASE_SLOW + 1.1;
+  const ud = e.ultimate.dur * showcaseSlow(spec) + 1.1;
   out.push({ at: t, dur: ud, part: { kind: 'ult' } }); t += ud;
   out.push({ at: t, dur: 1.2, part: { kind: 'rest' } });
   return out;

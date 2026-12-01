@@ -103,6 +103,15 @@ export class ActionFx {
     this.streakCol[i * 3] = TMP.r; this.streakCol[i * 3 + 1] = TMP.g; this.streakCol[i * 3 + 2] = TMP.b;
   }
 
+  /**
+   * 4.93B-1-Overhaul: alle Nachbilder und Leuchtstreifen sofort beenden – beim Start einer Kino-Endgame-Ultimate (das Nachbild des Erwachens
+   * stand sonst als 2,3 m hohes additives Leuchtbild direkt vor der Nahaufnahme und blieb in der Zeitlupe von Akt I über 2 s stehen)
+   */
+  clear() {
+    for (let i = 0; i < ACTION_FX_CAP.ghosts; i++) this.ghosts[i * GF + 4] = 0;
+    for (let i = 0; i < ACTION_FX_CAP.streaks; i++) this.streaks[i * SF + 9] = 0;
+  }
+
   update(dt: number) {
     const G = this.ghostPool, S = this.streakPool, g = this.ghosts, s = this.streaks;
     G.begin();

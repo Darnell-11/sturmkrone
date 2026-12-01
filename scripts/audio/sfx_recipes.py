@@ -114,75 +114,121 @@ def ult_himmelssturz(rg, i):
     return fade_out(reverb(x, 3.0, 0.34, 60 + i, bright=0.25), 0.7)
 
 
-# ====================================================================================== Klingen & Magie (Basis-Slots Phase 1)
+# ====================================================================================== Klingen (4.93B-1-Overhaul: rauschfrei)
+# Kristallklare Stahl- und Luftschneiden-Transienten statt gefiltertem Rauschen (der „Staubsauger“ schneller Kombo-Serien). Bausteine – alle aus
+# Oszillatoren, 0 % Rauschen, Körper 65 – 150 ms, sauberer exponentieller Ausklang, kein Faltungshall (der Hall einer Rausch-Raumantwort ist
+# selbst ein Rauschschweif):
+#   steel_sing  – Klingen-Sing-Impuls: inharmonische FM-Teiltöne 2 450 / 4 200 / 6 900 Hz, 14 ms Anstieg
+#   air_whip    – Peitschen-Luftschneide: Tonhöhen-Fahrt 3 400 → 360 Hz in 85 ms (bandbegrenztes Dreieck + Oktave), Hochpass ab 340 Hz
+#   sub_punch   – trockener Treffer: 85-Hz-Sub-Bass-Punch
+#   steel_clink – kurzes Stahl-Klirren beim Aufprall
+BLADE_SING = (2450.0, 4200.0, 6900.0)
+BLADE_CLINK = (3100.0, 5200.0, 7400.0)
+
+
+def steel_sing(n, at=0.0, parts=BLADE_SING, tau=0.09, amp=0.7, fm=1.8, attack=0.014, fm_tau=0.022, ratio=1.414):
+    t = secs(n) - at
+    out = np.zeros(n, dtype=np.float64)
+    m = t >= 0
+    tt = t[m]
+    for i, f in enumerate(parts):
+        idx = fm * np.exp(-tt / fm_tau)
+        ph = PI2 * f * tt + idx * np.sin(PI2 * f * ratio * tt)
+        env = np.minimum(1.0, tt / attack) * np.exp(-np.maximum(0.0, tt - attack) / max(0.004, tau * (1 - i * 0.22)))
+        out[m] += np.sin(ph) * env * amp / (1 + i * 0.7)
+    return out.astype(np.float32)
+
+
+def air_whip(n, at=0.0, f0=3400.0, f1=360.0, dur=0.085, amp=1.0, hp=340.0):
+    t = secs(n) - at
+    out = np.zeros(n, dtype=np.float64)
+    m = (t >= 0) & (t < dur * 2.2)
+    tt = t[m]
+    k = np.clip(tt / dur, 0, 1)
+    f = f0 * (f1 / f0) ** k
+    ph = PI2 * np.cumsum(f) / SR
+    tri = np.zeros_like(tt)
+    for h, g in ((1, 1.0), (3, -1 / 9), (5, 1 / 25)):
+        tri += g * np.sin(h * ph) * (f * h < 19000)
+    octave = 0.28 * np.sin(2 * ph) * np.exp(-tt / (dur * 0.15))
+    env = np.minimum(1.0, tt / 0.002) * np.exp(-np.maximum(0.0, tt - dur * 0.45) / (dur * 0.22))
+    out[m] = (tri + octave) * env * amp
+    return highpass(out.astype(np.float32), hp)
+
+
+def sub_punch(n, at=0.0, f0=85.0, f1=48.0, tau=0.08, amp=1.0):
+    t = secs(n) - at
+    out = np.zeros(n, dtype=np.float64)
+    m = t >= 0
+    tt = t[m]
+    f = f1 + (f0 - f1) * np.exp(-tt / (tau * 0.6))
+    ph = PI2 * np.cumsum(f) / SR
+    out[m] = np.sin(ph) * np.minimum(1.0, tt / 0.002) * np.exp(-tt / tau) * amp
+    return out.astype(np.float32)
+
+
+def steel_clink(n, at=0.0, parts=BLADE_CLINK, tau=0.018, amp=0.5):
+    t = secs(n) - at
+    out = np.zeros(n, dtype=np.float64)
+    m = t >= 0
+    tt = t[m]
+    for i, f in enumerate(parts):
+        out[m] += np.sin(PI2 * f * tt + i) * np.minimum(1.0, tt / 0.001) * np.exp(-tt / max(0.003, tau * (1 - i * 0.2))) * amp / (1 + i * 0.5)
+    return out.astype(np.float32)
+
+
+def _blade(x):
+    """sanftes Limit (nur Spitzen, kein Rauschen) und 30 ms Ausblendung"""
+    return fade_out(sat(x, 1.15), 0.03)
+
+
 def blade_saber(rg, i):
-    """Säbel-Zischen: schneller, heller Luftzug mit pfeifender Klingenkante"""
-    dur = 0.24 + 0.025 * i
-    n = N(0.5)
-    e = swell_env(n, peak=dur / 0.5 * 0.42, floor=0.3, tail=dur / 0.5 * 0.7)
-    src = noise(n, rg)
-    air = sweep(src, 'bp', 1700 + 180 * i, 6400, q=2.0, curve=0.8) * e * 1.4
-    edge = resonator(noise(n, rg), 3100 + 260 * i, 35) * e * 0.55
-    x = air + edge
-    return fade_out(reverb(x, 0.35, 0.08, 70 + i, bright=0.6), 0.05)
+    """Säbel-Hieb: Peitschen-Luftschneide und ein heller Klingen-Sing-Impuls"""
+    n = N(0.36)
+    j = 1 + 0.03 * i
+    x = air_whip(n, 0, 3400 * j, 360 * j, 0.085, 1.0) + steel_sing(n, 0.03, tuple(f * j for f in BLADE_SING), 0.05, 0.42)
+    return _blade(x)
 
 
 def blade_parry(rg, i):
-    """Stahl-Parade: Klinge auf Klinge – Anschlag, inharmonisches Singen, kurzes Schaben"""
-    n = N(1.45)
+    """Stahl-Parade: Klirren, inharmonischer Stahl-Gesang, kurzer Sub-Stoß"""
+    n = N(1.0)
     f0 = 1080 + 140 * i
-    ring = modal(n, f0, [1, 1.41, 2.76, 3.18, 5.40, 6.9, 8.93], [1, .5, .7, .35, .4, .2, .15], [0.95, 0.62, 0.45, 0.36, 0.25, 0.18, 0.12], rg)
-    clash = highpass(noise(n, rg), 2400) * env_exp(n, 0.006) * 2.1
-    scrape = sweep(noise(n, rg), 'bp', 5200, 2400, q=3.0) * env_exp(n, 0.08) * 0.45
-    thump = sweep_sine(n, 260, 120, 0.6) * env_exp(n, 0.02) * 0.55
-    x = sat(ring * 0.5 + clash + scrape + thump, 1.25)
-    return fade_out(reverb(x, 0.9, 0.2, 80 + i, bright=0.65), 0.15)
+    ring = steel_sing(n, 0, (f0, f0 * 1.41, f0 * 2.76, f0 * 3.18, f0 * 5.4), 0.32, 0.8, fm=2.6)
+    x = steel_clink(n, 0, BLADE_CLINK, 0.02, 0.9) + ring + sub_punch(n, 0, 120, 60, 0.05, 0.5)
+    return _blade(x)
 
 
 def blade_longsword(rg, i):
-    """Langschwert-Luftklinge: tiefer, langer Hieb und die schneidende Luftklinge mit Schimmer"""
-    n = N(0.75)
-    e = swell_env(n, peak=0.3, floor=0.32, tail=0.55)
-    body = sweep(noise(n, rg), 'bp', 700 + 60 * i, 3200, q=1.2, curve=0.9) * e * 1.2
-    low = sweep(noise(n, rg), 'bp', 200, 620, q=1.0) * e * 0.8
-    shimmer = (modal(n, 2350 + 150 * i, [1, 1.5, 2.02], [1, .6, .4], [0.25, 0.18, 0.12], rg) * swell_env(n, 0.38, 0.0, 0.5)) * 0.18
-    x = body + low + shimmer
-    return fade_out(reverb(x, 0.5, 0.12, 90 + i, bright=0.6), 0.08)
+    """Langschwert-Luftklinge: lange, tiefere Schneide mit singendem Schimmer"""
+    n = N(0.5)
+    j = 1 + 0.04 * i
+    x = air_whip(n, 0, 2600 * j, 300 * j, 0.12, 1.0) + steel_sing(n, 0.06, (2350 * j, 3500 * j, 4750 * j), 0.07, 0.38, fm=1.4)
+    return _blade(x)
 
 
 def blade_greatsword(rg, i):
-    """Großschwert-Koloss-Hieb: schwerer, langsamer Luftzug mit dröhnendem Brummen"""
-    n = N(0.95)
-    t = secs(n)
-    e = swell_env(n, peak=0.42, floor=0.35, tail=0.5)
-    am = (1 + 0.35 * np.sin(PI2 * (26 + 3 * i) * t)).astype(np.float32)
-    low = sweep(noise(n, rg), 'bp', 150, 700, q=1.3, curve=0.9) * e * am * 1.4
-    mid = sweep(noise(n, rg), 'bp', 560, 1700, q=1.1) * e * 0.7
-    drone = sweep_sine(n, 70 + 6 * i, 110, 1.0) * e * 0.35
-    x = sat(low + mid + drone, 1.3)
-    return fade_out(reverb(x, 0.6, 0.14, 100 + i, bright=0.4), 0.1)
+    """Großschwert-Koloss-Hieb: schwere, tiefe Schneide mit Sub-Druck"""
+    n = N(0.6)
+    j = 1 + 0.04 * i
+    x = air_whip(n, 0, 1800 * j, 160 * j, 0.15, 1.0, hp=120) + sub_punch(n, 0.08, 85, 45, 0.12, 0.7) + steel_sing(n, 0.1, (1650 * j, 2900 * j, 4300 * j), 0.1, 0.3)
+    return _blade(x)
 
 
 def blade_dagger(rg, i):
-    """Dolch-Schnitt: kurzer, scharfer Schnitt mit hellem Klingen"""
-    n = N(0.4)
-    e = swell_env(n, peak=0.18, floor=0.45, tail=0.25)
-    cut = sweep(noise(n, rg), 'hp', 3600, 8800, curve=0.7) * e * 0.8
-    shing = modal(n, 5200 + 330 * i, [1, 1.33], [1, .5], [0.06, 0.04], rg) * 0.25
-    tail = sweep(noise(n, rg), 'bp', 5200, 2600, q=1.4) * env_exp(n, 0.09) * 0.7
-    x = cut + shing + tail
-    return fade_out(reverb(x, 0.25, 0.06, 110 + i, bright=0.7), 0.05)
+    """Dolch-Schnitt: sehr kurz und hoch"""
+    n = N(0.25)
+    j = 1 + 0.04 * i
+    x = air_whip(n, 0, 5200 * j, 900 * j, 0.055, 0.9) + steel_clink(n, 0.03, (5200 * j, 7000 * j, 8800 * j), 0.012, 0.35)
+    return _blade(x)
 
 
 def blade_hit(rg, i):
-    """Klingen-Treffer: Schnitt-Knall, dumpfer Körpertreffer, Klingenkante"""
-    n = N(0.55)
-    crack = bandpass(noise(n, rg), 2000, 6500) * env_exp(n, 0.01) * 1.4
-    flesh = sweep_sine(n, 170, 68, 0.6) * env_exp(n, 0.055) * 0.95
-    edge = modal(n, 2350 + 120 * i, [1, 2.1, 3.3], [1, .45, .25], [0.08, 0.05, 0.03], rg) * 0.3
-    rip = crackle(n, rg, 380, 0.002, 1500, 6000) * env_exp(n, 0.05) * 1.6
-    x = sat(crack + flesh + edge + rip, 1.4)
-    return fade_out(reverb(x, 0.4, 0.12, 120 + i, bright=0.5), 0.08)
+    """Klingen-Treffer: trockener 85-Hz-Punch und kurzes Stahl-Klirren"""
+    n = N(0.32)
+    j = 1 + 0.04 * i
+    x = sub_punch(n, 0, 85 * j, 48, 0.05, 1.0) + steel_clink(n, 0, tuple(f * j for f in BLADE_CLINK), 0.016, 0.55) + steel_sing(n, 0.002, (2350 * j, 3900 * j, 6400 * j), 0.04, 0.28)
+    return _blade(x)
 
 
 def magic_element(rg, i):
@@ -250,8 +296,9 @@ def ult_subpunch(rg, i):
     """gewichteter Sub-Bass-Punch des Ultimate-Einschlags: 70 → 30 Hz, gesättigt (Obertöne für kleine Lautsprecher), harter Anschlag"""
     n = N(1.0)
     sub = sweep_sine(n, 72 - 6 * i, 29, 0.42) * env_exp(n, 0.32) * 1.5
-    knock = lowpass(noise(n, rg), 600) * env_exp(n, 0.03) * 1.1
-    click = highpass(noise(n, rg), 2500) * env_exp(n, 0.003) * 0.6
+    # 4.93B-1-Overhaul: Anschlag tonal (kein Rausch-Knacks)
+    knock = sub_punch(n, 0, 160, 70, 0.03, 0.9)
+    click = steel_clink(n, 0, (2900, 4700, 6500), 0.004, 0.5)
     x = sat(sub + knock + click, 2.2)
     return fade_out(x, 0.15)
 
@@ -263,7 +310,8 @@ def ult_ring(rg, i):
     f0 = 520 + 60 * i
     ring = modal(n, f0, [1, 1.47, 2.09, 2.56, 3.39, 4.2, 5.86], [1, .7, .55, .45, .32, .2, .12], [2.4, 1.9, 1.5, 1.2, 0.9, 0.6, 0.4], rg)
     shimmer = (1 + 0.12 * np.sin(PI2 * 4.2 * t) * np.clip(t / 0.4, 0, 1)).astype(np.float32)
-    strike = highpass(noise(n, rg), 3000) * env_exp(n, 0.005) * 1.2
+    # 4.93B-1-Overhaul: der Anschlag ist ein Stahl-Klirren (kein Rausch-Stoß)
+    strike = steel_clink(n, 0, BLADE_CLINK, 0.008, 1.0)
     x = ring * shimmer * 0.8 + strike * 0.45
     return fade_out(reverb(x, 3.2, 0.4, 160 + i, bright=0.7), 0.5)
 
@@ -419,18 +467,26 @@ def _loop_bed(rg, sec, lo, hi, cycles, depth):
     return (x * m / max(1e-9, np.abs(x).max())).astype(np.float32), tt
 
 
-def amb_wind(rg, i):
-    """Meereswind (Schleife 14 s, Stereo): Böen, Pfeifen in Tauwerk und Wanten"""
-    L, tt = _loop_bed(d.Rng('wind_L'), 14, 180, 1800, (2, 3, 5), 0.55)
-    R, _ = _loop_bed(d.Rng('wind_R'), 14, 180, 1800, (2, 3, 5), 0.55)
-    n = len(L)
-    whistle = np.zeros(n, dtype=np.float32)
-    for k, (f, c) in enumerate(((920, 3), (1340, 5), (1760, 4))):
-        w = rg.standard_normal(n).astype(np.float32)
-        nar = d.BK.fft_gain(w, lambda fr, f=f: 1 / np.sqrt(1 + ((fr - f) / (f / 40)) ** 2))
-        whistle += nar / max(1e-9, np.abs(nar).max()) * (0.5 + 0.5 * np.sin(PI2 * c * tt + k)).astype(np.float32) ** 3 * 0.25
-    out = np.stack([L * 0.8 + whistle, R * 0.8 + np.roll(whistle, N(0.011))])
-    return out.astype(np.float32)
+def amb_gust(rg, i):
+    """4.93B-1-Overhaul – Windböe (2,6 – 4 s, Stereo, KEINE Schleife): weich an- und abschwellender Luftzug mit Pfeifen in Tauwerk und Wanten;
+    zwischen zwei Böen ist Ruhe (die alte 14-s-Wind-Schleife lief als Dauer-Rauschen selbst im Menü)"""
+    dur = 2.6 + 0.45 * i
+    n = N(dur)
+    t = secs(n)
+    env = (np.sin(np.pi * np.clip(t / dur, 0, 1)) ** 1.6).astype(np.float32)
+    out = []
+    for ch in range(2):
+        w = d.Rng(f'gust{i}_{ch}').standard_normal(n).astype(np.float32)
+        body = d.BK.fft_gain(w, lambda fr: (1 / np.sqrt(1 + (fr / 900) ** 4)) * (1 / np.sqrt(1 + (260 / np.maximum(fr, 1)) ** 4)))
+        body = body / max(1e-9, np.abs(body).max())
+        whistle = np.zeros(n, dtype=np.float32)
+        for k, f in enumerate((980 + 60 * i, 1420 + 40 * i, 1780)):
+            v = d.Rng(f'gw{i}_{ch}_{k}').standard_normal(n).astype(np.float32)
+            nar = d.BK.fft_gain(v, lambda fr, f=f: 1 / np.sqrt(1 + ((fr - f) / (f / 60)) ** 2))
+            whistle += nar / max(1e-9, np.abs(nar).max()) * 0.3 * (0.5 + 0.5 * np.sin(PI2 * (0.7 + 0.2 * k) * t + k + ch)).astype(np.float32) ** 2
+        out.append((body * 0.55 + whistle) * env)
+    st = np.stack(out)
+    return (st / max(1e-9, np.abs(st).max()) * 0.9).astype(np.float32)
 
 
 def amb_waves(rg, i):
@@ -441,8 +497,9 @@ def amb_waves(rg, i):
     foamR, _ = _loop_bed(d.Rng('wave_hi_R'), 14, 1500, 7000, (3,), 0.0)
     swell = (0.5 + 0.5 * np.sin(PI2 * 2 * tt)) * 0.6 + (0.5 + 0.5 * np.sin(PI2 * 3 * tt + 1.3)) * 0.4
     crest = swell ** 4
-    L = lowL * (0.45 + 0.55 * swell) + foamL * crest * 0.55
-    R = lowR * (0.45 + 0.55 * np.roll(swell, N(0.4))) + foamR * np.roll(crest, N(0.4)) * 0.55
+    # 4.93B-1-Overhaul: tiefere Täler zwischen den Wellen (vorher nie unter 45 % – ein gleichmäßiges Rauschband)
+    L = lowL * (0.16 + 0.84 * swell ** 1.4) + foamL * crest * 0.55
+    R = lowR * (0.16 + 0.84 * np.roll(swell, N(0.4)) ** 1.4) + foamR * np.roll(crest, N(0.4)) * 0.55
     return np.stack([L, R]).astype(np.float32)
 
 
@@ -598,145 +655,170 @@ def ui_levelup(rg, i):
 
 # ====================================================================================== Liste
 
-# ====================================================================================== 4.93B-1 Säbel („Korsaren-Sturmflut“)
-def _sabre_whoosh(rg, n, f0, f1, peak, tail, q=2.2, bright=1.0):
-    """Klingen-Luftzug: heller Bandpass-Sweep mit pfeifender Kante (Grundbaustein aller Säbel-Hiebe)"""
-    e = swell_env(n, peak=peak, floor=0.32, tail=tail)
-    air = sweep(noise(n, rg), 'bp', f0, f1, q=q, curve=0.8) * e * 1.35
-    edge = resonator(noise(n, rg), 0.55 * (f0 + f1) * bright, 38) * e * 0.5
-    return air + edge
-
-
-def _sabre_shing(rg, n, f0, tau=0.18, amp=0.3):
-    """singender Stahl: hoher, kurzer Modal-Klang der Klinge"""
-    return modal(n, f0, [1, 1.38, 2.71, 3.9], [1, .55, .35, .2], [tau, tau * 0.7, tau * 0.5, tau * 0.35], rg) * amp
-
-
+# ====================================================================================== 4.93B-1 Säbel („Korsaren-Sturmflut“) – rauschfrei
 def sabre_combo_1(rg, i):
-    """Stufe 1 – Aufwärts-Enterhieb: steigender, heller Diagonal-Zug (Tonhöhe steigt mit dem Schnitt)"""
-    n = N(0.42)
-    x = _sabre_whoosh(rg, n, 1500 + 90 * i, 7200, 0.36, 0.55)
-    x = x + _sabre_shing(rg, n, 3900 + 160 * i, 0.12, 0.18)
-    return fade_out(reverb(x, 0.35, 0.08, 400 + i, bright=0.65), 0.05)
+    """Stufe 1 – Aufwärts-Enterhieb: Luftschneide, dann der singende Stahl"""
+    n = N(0.36)
+    j = 1 + 0.025 * i
+    return _blade(air_whip(n, 0, 3400 * j, 360 * j, 0.085) + steel_sing(n, 0.03, tuple(f * j for f in BLADE_SING), 0.055, 0.5))
 
 
 def sabre_combo_2(rg, i):
-    """Stufe 2 – Rippen-Finte: waagerechter Rückhand-Zug, fallend, mit Funken-Knistern beim Aufprall"""
-    n = N(0.48)
-    x = _sabre_whoosh(rg, n, 6200, 1900 + 120 * i, 0.32, 0.6, q=1.8)
-    spark = crackle(n, rg, 220, 0.0016, 3000, 9000) * env_exp(n, 0.07) * 1.1
-    x = x + place(np.zeros(n, dtype=np.float32), spark[: n - N(0.13)], 0.13)
-    return fade_out(reverb(x, 0.38, 0.09, 410 + i, bright=0.65), 0.05)
+    """Stufe 2 – Rippen-Finte: höher, kürzer, Klirren beim Aufprall"""
+    n = N(0.34)
+    j = 1 + 0.025 * i
+    x = air_whip(n, 0, 3600 * j, 420 * j, 0.078) + steel_clink(n, 0.05, BLADE_CLINK, 0.016, 0.5) + steel_sing(n, 0.05, (2600 * j, 4450 * j, 7200 * j), 0.05, 0.42)
+    return _blade(x)
 
 
 def sabre_combo_3(rg, i):
-    """Stufe 3 – Korsaren-Pirouette: kreisender Doppelzug (Dopplerfahrt, zwei Gipfel)"""
-    n = N(0.62)
-    t = secs(n)
-    e = (0.35 + 0.65 * np.abs(np.sin(PI2 * 1.55 * t))).astype(np.float32) * swell_env(n, 0.5, 0.4, 0.55)
-    air = sweep(noise(n, rg), 'bp', 1200 + 80 * i, 5600, q=1.6, curve=1.0) * e * 1.3
-    edge = resonator(noise(n, rg), 3300 + 140 * i, 30) * e * 0.45
-    return fade_out(reverb(air + edge, 0.45, 0.1, 420 + i, bright=0.6), 0.06)
+    """Stufe 3 – Korsaren-Pirouette: zwei Schneiden im Kreis"""
+    n = N(0.46)
+    j = 1 + 0.03 * i
+    x = air_whip(n, 0, 3200 * j, 340 * j, 0.095, 0.9) + air_whip(n, 0.13, 3500 * j, 380 * j, 0.085) + steel_sing(n, 0.17, tuple(f * j for f in BLADE_SING), 0.06, 0.45)
+    return _blade(x)
 
 
 def sabre_combo_4(rg, i):
-    """Stufe 4 – Deck-Feger: tiefer, flacher Zug knapp über den Planken mit Holz-/Sand-Rascheln"""
-    n = N(0.55)
-    x = _sabre_whoosh(rg, n, 700 + 50 * i, 3400, 0.4, 0.55, q=1.4, bright=0.8)
-    rustle = crackle(n, rg, 160, 0.003, 700, 3200) * swell_env(n, 0.5, 0.0, 0.5) * 1.2
-    thud = sweep_sine(n, 140, 70, 0.6) * env_exp(n, 0.05) * 0.4
-    return fade_out(reverb(x + rustle + thud, 0.4, 0.1, 430 + i, bright=0.45), 0.06)
+    """Stufe 4 – Deck-Feger: tief und flach, mit Sub-Punch"""
+    n = N(0.4)
+    j = 1 + 0.03 * i
+    x = air_whip(n, 0, 2800 * j, 300 * j, 0.1) + sub_punch(n, 0.06, 85, 50, 0.05, 0.7) + steel_sing(n, 0.07, (2200 * j, 3800 * j, 6200 * j), 0.05, 0.36)
+    return _blade(x)
 
 
 def sabre_combo_5(rg, i):
-    """Stufe 5 – Zwillings-Kreuzschnitt: zwei rasante Züge kurz hintereinander (doppeltes Klingen-Zischen)"""
-    n = N(0.5)
-    one = _sabre_whoosh(rg, N(0.22), 2000 + 100 * i, 7600, 0.4, 0.6)
-    two = _sabre_whoosh(rg, N(0.24), 7400, 2200 + 100 * i, 0.38, 0.6)
-    x = np.zeros(n, dtype=np.float32)
-    x = place(x, one, 0.0, 1.0)
-    x = place(x, two, 0.12, 1.05)
-    x = x + _sabre_shing(rg, n, 4600 + 120 * i, 0.09, 0.16)
-    return fade_out(reverb(x, 0.35, 0.08, 440 + i, bright=0.7), 0.05)
+    """Stufe 5 – Zwillings-Kreuzschnitt: zwei Schnitte in 100 ms"""
+    n = N(0.4)
+    j = 1 + 0.03 * i
+    x = (air_whip(n, 0, 3400 * j, 360 * j, 0.075) + steel_sing(n, 0.03, tuple(f * j for f in BLADE_SING), 0.045, 0.45)
+         + air_whip(n, 0.1, 3700 * j, 400 * j, 0.075) + steel_sing(n, 0.13, (2650 * j, 4500 * j, 7300 * j), 0.055, 0.5))
+    return _blade(x)
 
 
 def sabre_combo_6(rg, i):
-    """Stufe 6 – Sturm-Ausfallstoß: Absprung, gestreckter Stich, azurblaue Durchstoß-Schockwelle (Druckstoß + Klingenhall)"""
-    n = N(0.95)
-    jump = sweep(noise(n, rg), 'bp', 900, 4800, q=1.5, curve=0.7) * swell_env(n, 0.18, 0.3, 0.25) * 0.9
-    stab = highpass(noise(n, rg), 2600) * env_exp(n, 0.012) * 1.4
-    shock = sweep_sine(n, 110, 42, 0.5) * env_exp(n, 0.16) * 0.95
-    wave = sweep(noise(n, rg), 'bp', 3800, 900, q=1.2) * env_exp(n, 0.22) * 0.7
-    x = np.zeros(n, dtype=np.float32)
-    x = place(x, jump, 0.0, 1.0)
-    x = place(x, sat(stab + shock + wave + _sabre_shing(rg, n, 3400 + 100 * i, 0.3, 0.25), 1.4)[: n - N(0.16)], 0.16)
-    return fade_out(reverb(x, 0.7, 0.14, 450 + i, bright=0.6), 0.1)
+    """Stufe 6 – Sturm-Ausfallstoß: Schneide, satter 85-Hz-Punch, Stahl-Klirren und langer Stahl-Gesang"""
+    n = N(0.7)
+    j = 1 + 0.03 * i
+    x = (air_whip(n, 0, 3400 * j, 360 * j, 0.085) + sub_punch(n, 0.085, 85, 45, 0.11, 1.0) + steel_clink(n, 0.085, BLADE_CLINK, 0.02, 0.6)
+         + steel_sing(n, 0.09, tuple(f * j for f in BLADE_SING), 0.16, 0.7))
+    return _blade(x)
 
 
 def sabre_draw(rg, i):
-    """Säbel ziehen: Stahl gleitet aus dem Mund der Scheide (Schaben), heller Schliff am Ende"""
-    n = N(0.5)
-    t = secs(n)
-    scrape = sweep(noise(n, rg), 'bp', 2400 + 120 * i, 6800, q=4.0, curve=0.9) * np.clip(t / 0.05, 0, 1).astype(np.float32) * env_exp(n, 0.22) * 1.1
-    ring = _sabre_shing(rg, n, 3200 + 180 * i, 0.4, 0.3)
-    return fade_out(reverb(scrape + ring, 0.45, 0.1, 460 + i, bright=0.7), 0.08)
+    """Säbel ziehen: die Klinge gleitet hörbar aufwärts aus der Scheide, dann singt sie"""
+    n = N(0.6)
+    j = 1 + 0.04 * i
+    return _blade(air_whip(n, 0, 900 * j, 3200 * j, 0.11, 0.7) + steel_sing(n, 0.1, tuple(f * j for f in BLADE_SING), 0.11, 0.55))
 
 
 def sabre_sheath_click(rg, i):
-    """Rückstecken: Gleiten in die Scheide und ein klarer metallischer Klick (Messing-Mundblech)"""
-    n = N(0.6)
-    slide = sweep(noise(n, rg), 'bp', 5200, 1800 + 100 * i, q=3.2) * swell_env(n, 0.3, 0.4, 0.4) * 0.55
-    click_t = 0.24
-    click = (highpass(noise(n, rg), 3500) * env_exp(n, 0.0025) * 1.8 + modal(n, 2650 + 90 * i, [1, 2.3, 3.7], [1, .5, .3], [0.05, 0.03, 0.02], rg) * 0.6)
-    x = slide + place(np.zeros(n, dtype=np.float32), click[: n - N(click_t)], click_t)
-    return fade_out(reverb(x, 0.35, 0.08, 470 + i, bright=0.7), 0.06)
+    """Klick der Scheide: zwei glasklare Stahl-Klicks und ein kurzer Holz-/Messing-Anschlag"""
+    n = N(0.25)
+    j = 1 + 0.03 * i
+    x = steel_clink(n, 0, tuple(f * j for f in BLADE_CLINK), 0.012, 0.9) + steel_clink(n, 0.018, (2650 * j, 4300 * j, 6100 * j), 0.01, 0.6) + sub_punch(n, 0, 300, 200, 0.02, 0.35)
+    return _blade(x)
 
 
 def sabre_parry_clang(rg, i):
-    """Gezeiten-Parade: Stahl auf Stahl, lange singende Resonanz und ein kurzer Blitz-Riss des Konters"""
-    n = N(1.6)
+    """Gezeiten-Parade: Stahl auf Stahl – Klirren, lange inharmonische Resonanz, Sub-Stoß"""
+    n = N(1.2)
     f0 = 960 + 120 * i
-    ring = modal(n, f0, [1, 1.41, 2.76, 3.18, 5.40, 6.9], [1, .55, .7, .35, .38, .2], [1.1, 0.7, 0.52, 0.4, 0.28, 0.2], rg)
-    clash = highpass(noise(n, rg), 2600) * env_exp(n, 0.005) * 2.3
-    zap = sweep(noise(n, rg), 'bp', 7000, 2400, q=2.5) * env_exp(n, 0.05) * 0.6
-    x = sat(ring * 0.55 + clash + zap, 1.3)
-    return fade_out(reverb(x, 1.0, 0.22, 480 + i, bright=0.7), 0.18)
+    x = steel_clink(n, 0, BLADE_CLINK, 0.02, 0.9) + steel_sing(n, 0, (f0, f0 * 1.41, f0 * 2.76, f0 * 3.18, f0 * 5.4), 0.32, 0.8, fm=2.6) + sub_punch(n, 0, 85, 55, 0.06, 0.6)
+    return _blade(x)
 
 
 def sabre_dash_whoosh(rg, i):
-    """Sturmschritt / Finte: Überschall-Zug mit Doppler und Gischt-Zischen"""
-    n = N(0.6)
-    t = secs(n)
-    e = swell_env(n, 0.42, 0.25, 0.5)
-    air = sweep(noise(n, rg), 'bp', 600 + 60 * i, 6800, q=1.3, curve=0.6) * e * 1.4
-    hiss = highpass(noise(n, rg), 5200) * e * (0.35 + 0.65 * (t / t[-1])).astype(np.float32) * 0.5
-    return fade_out(reverb(air + hiss, 0.4, 0.1, 490 + i, bright=0.6), 0.06)
+    """Sturmschritt / Finte / Blitz-Antritt: lange Schneide mit Doppler-Nachzug"""
+    n = N(0.4)
+    j = 1 + 0.04 * i
+    return _blade(air_whip(n, 0, 3400 * j, 360 * j, 0.14) + air_whip(n, 0.05, 2600 * j, 300 * j, 0.12, 0.6))
 
 
 def sabre_tornado_spin(rg, i):
-    """Klingen-Tornado: acht rotierende Bögen – pulsierender, steigender Wirbel mit Wind und Gischt"""
-    n = N(1.25)
-    t = secs(n)
-    rate = 6.0 + 7.0 * (t / t[-1])
-    puls = (0.45 + 0.55 * np.abs(np.sin(PI2 * np.cumsum(rate) / SR))).astype(np.float32)
-    e = swell_env(n, 0.7, 0.3, 0.3)
-    air = sweep(noise(n, rg), 'bp', 500 + 40 * i, 4200, q=1.2, curve=1.0) * e * puls * 1.4
-    wind = lowpass(noise(n, rg), 900) * e * 0.6
-    return fade_out(reverb(air + wind, 0.8, 0.16, 500 + i, bright=0.5), 0.12)
+    """Klingen-Tornado: acht Schneiden, immer schneller und einen Hauch höher"""
+    n = N(1.0)
+    x = np.zeros(n, dtype=np.float32)
+    for k, at in enumerate((0, 0.13, 0.25, 0.36, 0.46, 0.55, 0.63, 0.7)):
+        x = x + air_whip(n, at, 3000 * (1 + k * 0.03), 340, 0.06, 0.85)
+    return _blade(x + steel_sing(n, 0.7, BLADE_SING, 0.12, 0.45))
 
 
 def sabre_ult_slash_burst(rg, i):
-    """Sturmflut – die sieben Wunden brechen auf: Stakkato aus sieben Klingen-Rissen in einem Schlag, Sub-Stoß, prasselnde Gischt"""
-    n = N(1.9)
+    """Sturmflut – die sieben Wunden brechen auf: sieben Sing-Impulse in 84 ms, Sub-Punch, langer Stahl-Nachklang"""
+    n = N(1.6)
     x = np.zeros(n, dtype=np.float32)
     for k in range(7):
-        cut = highpass(noise(N(0.3), rg), 2600 + 180 * k) * env_exp(N(0.3), 0.02) * (1.2 - 0.05 * k)
-        x = place(x, cut, 0.012 * k, 1.0)
-    sub = sweep_sine(n, 82, 30, 0.42) * env_exp(n, 0.3) * 1.3
-    ring = modal(n, 610 + 50 * i, [1, 1.47, 2.09, 2.56, 3.39], [1, .7, .5, .4, .25], [1.6, 1.2, 0.9, 0.7, 0.5], rg) * 0.4
-    spray = crackle(n, rg, 520, 0.004, 800, 5200) * env_exp(n, 0.5) * 1.1
-    x = sat(x + sub + ring + spray, 1.7)
-    return fade_out(reverb(x, 1.4, 0.24, 510 + i, bright=0.55), 0.25)
+        x = x + steel_sing(n, k * 0.012, (2450 + k * 90, 4200 + k * 120, 6900), 0.06, 0.55 - k * 0.03)
+    x = x + sub_punch(n, 0, 85, 40, 0.24, 1.0) + steel_sing(n, 0.02, (610, 897, 1275, 1562, 2068), 0.55, 0.5, fm=1.2)
+    return _blade(x)
+
+
+def sabre_ult_music_swell(rg, i):
+    """Musik der Sturmflut (Echtzeit wie das Storyboard): treibende Taiko- und Staccato-Streicher-Steigerung über 1,6 s, in Takt 3 für 140 ms
+    auf −30 dB (Totenstille), Akt II ein gespannter Taiko-Puls auf den sieben Schnitten, Akt III tiefer Streicher-Orgelpunkt in der Zeitlupe –
+    beim Einrast-Klick (4,70 s) der tiefe Orchester-Brass- und Sub-Bass-Schlag"""
+    import music_synth as ms  # noqa: PLC0415
+    dur = 6.5
+    n = N(dur)
+    L = np.zeros(n, dtype=np.float32)
+    R = np.zeros(n, dtype=np.float32)
+
+    def put(x, t, pan=0.0, g=1.0):
+        a = (pan + 1) * math.pi / 4
+        place(L, x * math.cos(a) * g, t)
+        place(R, x * math.sin(a) * g, t)
+    # Akt I (0 – 1,51 s): Sechzehntel-Staccato (150 BPM), chromatisch steigend, Crescendo; tiefe Streicher wachsen; Taiko immer dichter
+    step = 0.1
+    roots = [50, 51, 52, 53]                      # D, Es, E, F – je 0,4 s ein Halbton höher
+    pat = [0, 7, 12, 7, 3, 7, 12, 15]
+    for k in range(15):
+        t = k * step
+        if t >= 1.5:
+            break
+        root = roots[min(3, int(t / 0.4))]
+        vel = 0.28 + 0.72 * (t / 1.5) ** 1.3
+        put(ms.spiccato(float(ms.mtof(root + 12 + pat[k % 8])), 0.09, vel * 0.7, rg, bright=40), t, -0.35)
+        put(ms.spiccato(float(ms.mtof(root + pat[(k + 4) % 8])), 0.09, vel * 0.55, rg, bright=32), t, 0.35)
+    put(ms.strings(float(ms.mtof(38)), 1.4, 0.55, rg, bright=18, voices=4, att=0.5, rel=0.08), 0.0, -0.2)
+    put(ms.strings(float(ms.mtof(45)), 1.4, 0.45, rg, bright=18, voices=4, att=0.6, rel=0.08), 0.05, 0.2)
+    for t, v, sz in ((0.0, 0.7, 1.0), (0.4, 0.75, 1.0), (0.8, 0.85, 1.05), (1.0, 0.85, 0.9), (1.2, 0.95, 1.0), (1.3, 0.9, 0.85), (1.4, 1.0, 0.95), (1.45, 1.0, 0.85)):
+        put(ms.taiko(v, sz, rg), t, 0.0, 0.9)
+    put(ms.cymbal(0.9, 0.35, rg, swell=True), 0.6, 0.25)
+    # Takt 3: 140 ms Totenstille (−30 dB) – der Rest aus Akt I klingt nicht hinein
+    a, b = int(1.51 * SR), int(1.65 * SR)
+    for ch in (L, R):
+        ch[a:b] *= 0.0316
+        ch[b:] *= 0.0
+    # Akt II (1,65 – 3,45 s): gespannter Puls – kleine Taiko auf den sieben Schnitten, tiefes Streicher-Tremolo, im Gitter ein hoher Cluster
+    for t in (1.88, 2.13, 2.31, 2.5, 2.7, 2.86, 3.02):
+        put(ms.taiko(0.5, 0.8, rg), t, 0.0, 0.55)
+    trem = ms.strings(float(ms.mtof(38)), 1.75, 0.3, rg, bright=14, voices=3, att=0.12, rel=0.1)
+    tt = np.arange(len(trem)) / SR
+    put((trem * (0.6 + 0.4 * np.sin(PI2 * 14 * tt))).astype(np.float32), 1.66, 0.0)
+    put(ms.strings(float(ms.mtof(74)), 0.3, 0.32, rg, bright=30, voices=4, att=0.12, rel=0.05), 3.15, -0.3)
+    put(ms.strings(float(ms.mtof(75)), 0.3, 0.32, rg, bright=30, voices=4, att=0.12, rel=0.05), 3.15, 0.3)
+    # Akt III: Manga-Tusche fast still, dann Orgelpunkt in der Zeitlupe und Pauken-Wirbel zum Klick
+    put(ms.strings(float(ms.mtof(38)), 0.95, 0.42, rg, bright=12, voices=4, att=0.25, rel=0.05), 3.81, -0.2)
+    put(ms.strings(float(ms.mtof(45)), 0.95, 0.34, rg, bright=12, voices=4, att=0.3, rel=0.05), 3.83, 0.2)
+    for k in range(10):
+        put(ms.timpani(float(ms.mtof(38)), 0.12 + 0.05 * k, rg, length=0.4), 4.2 + k * 0.05, 0.0, 0.6)
+    # 4,70 s – der Einrast-Klick: tiefer Orchester-Brass- und Sub-Bass-Schlag
+    for k, m in enumerate((38, 45, 50, 53, 57)):
+        put(ms.brass(float(ms.mtof(m)), 1.25, 0.95, rg, bright=1.0, att=0.012, rel=0.5), 4.7, -0.45 + 0.22 * k, 0.9)
+    sub = np.zeros(N(1.6), dtype=np.float32)
+    ts = secs(len(sub))
+    sub += (np.sin(PI2 * np.cumsum(30 + 14 * np.exp(-ts / 0.2)) / SR) * np.exp(-ts / 0.55)).astype(np.float32)
+    put(np.tanh(1.8 * sub).astype(np.float32), 4.7, 0.0, 1.0)
+    put(ms.taiko(1.0, 1.15, rg), 4.7, 0.0, 1.0)
+    put(ms.timpani(float(ms.mtof(38)), 1.0, rg, length=1.8), 4.7, 0.0, 0.8)
+    put(ms.cymbal(1.6, 0.55, rg), 4.71, 0.3)
+    st = np.stack([L, R])
+    st = st / max(1e-9, float(np.abs(st).max())) * 0.9
+    # sauberer Ausklang
+    nf = N(0.25)
+    st[:, -nf:] *= np.linspace(1, 0, nf, dtype=np.float32) ** 1.5
+    return st.astype(np.float32)
 
 def S(fn, variants, bus, gain_db, desc, loop=False, stereo=False, profile='foot'):
     return dict(fn=fn, variants=variants, bus=bus, gainDb=gain_db, desc=desc, loop=loop, stereo=stereo, profile=profile)
@@ -751,12 +833,13 @@ SOUNDS = {
     'ult.erdspalter': S(ult_erdspalter, 1, 'sfx', -2, 'Weltenbrecher – Erdspalter: Tektonik-Riss und Nachbeben-Grollen', profile='naval'),
     'ult.himmelssturz': S(ult_himmelssturz, 1, 'sfx', -2, 'Himmelssturz: Meteor-Einschlag', profile='naval'),
     # Klingen & Magie (Basis-Slots Phase 1)
-    'blade.saber': S(blade_saber, 4, 'sfx', -13, 'Säbel-Zischen'),
-    'blade.parry': S(blade_parry, 3, 'sfx', -10, 'Stahl-Parade'),
-    'blade.longsword': S(blade_longsword, 3, 'sfx', -12, 'Langschwert-Luftklinge'),
-    'blade.greatsword': S(blade_greatsword, 3, 'sfx', -10, 'Großschwert-Koloss-Hieb'),
-    'blade.dagger': S(blade_dagger, 4, 'sfx', -15, 'Dolch-Schnitt'),
-    'blade.hit': S(blade_hit, 4, 'sfx', -10, 'Klingen-Treffer'),
+    # 4.93B-1-Overhaul: alle Klingen rauschfrei (Luftschneide, Stahl-Gesang, Sub-Punch, Klirren)
+    'blade.saber': S(blade_saber, 4, 'sfx', -14, 'Säbel-Hieb (Luftschneide + Stahl-Gesang)'),
+    'blade.parry': S(blade_parry, 3, 'sfx', -11, 'Stahl-Parade'),
+    'blade.longsword': S(blade_longsword, 3, 'sfx', -13, 'Langschwert-Luftklinge'),
+    'blade.greatsword': S(blade_greatsword, 3, 'sfx', -11, 'Großschwert-Koloss-Hieb'),
+    'blade.dagger': S(blade_dagger, 4, 'sfx', -16, 'Dolch-Schnitt'),
+    'blade.hit': S(blade_hit, 4, 'sfx', -11, 'Klingen-Treffer (85-Hz-Punch + Klirren)'),
     # 4.93B-1 Säbel – die 6er-Speed-Kombo, Ziehen und Rückstecken, Parade, Dash, Tornado, Ultimate (Kennungen = Vertrag mit data/sabreForms.ts)
     'sabre_combo_1': S(sabre_combo_1, 3, 'sfx', -13, 'Säbel Stufe 1 – Aufwärts-Enterhieb'),
     'sabre_combo_2': S(sabre_combo_2, 3, 'sfx', -13, 'Säbel Stufe 2 – Rippen-Finte'),
@@ -770,6 +853,7 @@ SOUNDS = {
     'sabre_dash_whoosh': S(sabre_dash_whoosh, 2, 'sfx', -12, 'Säbel-Dash (Sturmschritt, Finte)'),
     'sabre_tornado_spin': S(sabre_tornado_spin, 1, 'sfx', -11, 'Klingen-Tornado'),
     'sabre_ult_slash_burst': S(sabre_ult_slash_burst, 1, 'sfx', -4, 'Sturmflut – die sieben Wunden brechen auf', profile='naval'),
+    'sabre_ult_music_swell': S(sabre_ult_music_swell, 1, 'music', -4, 'Sturmflut – Taiko-/Staccato-Steigerung, 140 ms Totenstille, Brass-Schlag beim Klick', stereo=True, profile='naval'),
     'magic.element': S(magic_element, 3, 'sfx', -10, 'Elementar-Entladung'),
     'magic.lightrune': S(magic_lightrune, 2, 'sfx', -12, 'Lichtrunen-Impuls'),
     # Ultimate: drei Takte und Einschlag
@@ -789,7 +873,7 @@ SOUNDS = {
     'ship.rope': S(ship_rope, 2, 'sfx', -14, 'Seilzug'),
     'sea.spray': S(sea_spray, 3, 'sfx', -10, 'Gischt-Fontäne', profile='naval'),
     # Atmosphäre
-    'amb.wind': S(amb_wind, 1, 'ambience', -15, 'Meereswind (Schleife)', loop=True, stereo=True),
+    'amb.gust': S(amb_gust, 4, 'ambience', -17, 'Windböe (einzeln, keine Schleife)', stereo=True),
     'amb.waves': S(amb_waves, 1, 'ambience', -13, 'Wellen (Schleife)', loop=True, stereo=True),
     'amb.gull': S(amb_gull, 4, 'ambience', -17, 'Möwen'),
     'amb.hull': S(amb_hull, 1, 'ambience', -10, 'Rumpf-Grollen im Unterdeck (Schleife)', loop=True),

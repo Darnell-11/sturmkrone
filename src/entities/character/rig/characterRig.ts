@@ -9,7 +9,7 @@
 // Keine Speicheranforderung je Bild: alle Hilfswerte sind vorab angelegt. Der Clip-Stand wird nach dem Mischer gesichert und vor dem
 // nächsten Mischer-Schritt zurückgesetzt – nichts summiert sich auf, auch wenn ein Clip einen Knochen nicht jedes Mal neu setzt.
 import { Object3D, Quaternion, Vector3, type SkinnedMesh } from 'three';
-import { SABRE_TUNING } from '../../../data/sabreForms';
+import { SABRE_TUNING, strikeCurve, strikeStep, type SabreMotion } from '../../../data/sabreForms';
 import { ARM_RELAX, BUILDS, FIGURE_POSE, LEG_CAPS, HAND_BLEND, HAND_POSES, LIFE, RIG_BONES, ROT_BUDGET, type BuildId, type ExpressionId, type FigurePose, type HandPoseId, type RigBone, type StanceId } from '../../../data/characterRig';
 import { BodyLife, type LifeInput } from './bodyLife';
 import { FaceMixer, morphMap, NCH } from './faceRig';
@@ -147,6 +147,15 @@ export class CharacterRig {
   readonly fence = { k: 0, sprint: 0 };
   private fencePh = 0;
   private fenceDrop = 0;
+  /**
+   * 4.93B-1-Overhaul: Ganzkörper-Bewegung des laufenden Säbel-Hiebs (`SABRE_MOTION`; u = Anteil der Angriffsdauer): Hüft-Eindrehung,
+   * Schulter-Ausholen (Torsion), Oberkörper-Neigung, Seitenneigung, Arm, Knie-Federung und Schritt-Vorstoß – über Clip und Fechthaltung
+   */
+  readonly strike = { m: null as SabreMotion | null, u: 0 };
+  private strikeDrop = 0;
+  private strikeFwd = 0;
+  /** Zahl der Bilder mit aktiver Schlag-Schicht (Prüfungen) */
+  strikeFrames = 0;
   /** 4.6G.2: Haltung des Geschlechts (FIGURE_POSE) */
   private figure: FigurePose = FIGURE_POSE.male;
   /** Einblendung des Kontraposts (0 … 1), Seite des Standbeins (±1), Gang-Anteil (0 … 1) und Schrittphase (−1 … 1) */
@@ -192,6 +201,7 @@ export class CharacterRig {
       hp.getWorldQuaternion(_q).premultiply(_q2).invert();
       _v.set(1, 0, 0).applyQuaternion(_q).toArray(this.hipAx, 0);
       _v.set(0, 1, 0).applyQuaternion(_q).toArray(this.hipAx, 3);
+      _v.set(0, 0, 1).applyQuaternion(_q).toArray(this.hipAx, 6);
     }
     const ul = this.b[I.upperLegL], ll = this.b[I.lowerLegL];
     this.legLen0 = ul && ll ? ul.getWorldPosition(_v).distanceTo(ll.getWorldPosition(_v2)) / Math.max(1e-6, host.holder.getWorldScale(_v3).x) : 0.4;
@@ -202,7 +212,7 @@ export class CharacterRig {
   }
   private readonly headBall: [number, number, number, number] | null;
   /** Achsen der Figur (X, Y) im Raum des Hüft-Elternknotens */
-  private readonly hipAx = new Float32Array(6);
+  private readonly hipAx = new Float32Array(9);
 
   // ---------- Einstellungen ----------
 
@@ -431,18 +441,21 @@ export class CharacterRig {
       this.bodyLayers(dt, o);
       this.cineLayer();
       this.fenceLayer(dt);
+      this.strikeLayer();
       // Hüfte: Pendeln, Kauern, Landung, Bodenausgleich – danach die Beine zu den gemerkten Füßen führen
       const hips = this.b[I.hips];
       let drop = 0;
       if (feetOn && this.ground) drop = this.sampleFeet(dt);
       else { this.footOff[0] *= 0.8; this.footOff[1] *= 0.8; this.footPitch[0] *= 0.8; this.footPitch[1] *= 0.8; }
-      const dy = -o.crouch - this.cine.k * this.cine.crouch - this.fenceDrop + o.landDip + drop;
-      if (hips && hips.parent && (Math.abs(o.hipX) > 1e-4 || Math.abs(dy) > 1e-4)) {
+      const dy = -o.crouch - this.cine.k * this.cine.crouch - this.fenceDrop - this.strikeDrop + o.landDip + drop;
+      const fw = this.strikeFwd;
+      if (hips && hips.parent && (Math.abs(o.hipX) > 1e-4 || Math.abs(dy) > 1e-4 || Math.abs(fw) > 1e-4)) {
         // im Raum des Hüft-Elternknotens (Achsen der Figur aus der Ruhelage): ohne Weltmatrizen, nichts summiert sich auf
+        // 4.93B-1-Overhaul: dazu der Schritt-Vorstoß nach vorn – die Füße bleiben stehen (Beinführung), das vordere Knie fängt den Ausfall ab
         const a = this.hipAx, u = this.posUnit(hips);
-        hips.position.x += (a[0] * o.hipX + a[3] * dy) * u;
-        hips.position.y += (a[1] * o.hipX + a[4] * dy) * u;
-        hips.position.z += (a[2] * o.hipX + a[5] * dy) * u;
+        hips.position.x += (a[0] * o.hipX + a[3] * dy + a[6] * fw) * u;
+        hips.position.y += (a[1] * o.hipX + a[4] * dy + a[7] * fw) * u;
+        hips.position.z += (a[2] * o.hipX + a[5] * dy + a[8] * fw) * u;
       }
       // 4.6G.2: Kontrapost und Hüftschwung (weiblich) über das Pendeln der Hüfte; die Fußführung danach hält die Füße am Boden
       const fp = this.figure;
@@ -651,6 +664,34 @@ export class CharacterRig {
     this.rot(I.upperArmL, AX_Z, cap(k * (0.58 + bob * 3), 0.9));
     this.rot(I.upperArmL, AX_X, cap(k * 0.18 - sp * 0.3, 0.6));
     this.rot(I.lowerArmL, AX_X, cap(-k * 0.5, 0.8));
+  }
+
+  /**
+   * 4.93B-1-Overhaul: Säbel-Hieb als Ganzkörper-Bewegung (statt steifer Arm-Bewegung über dem Clip): Ausholen – die Hüfte dreht gegen die
+   * Schulter (Torsion), die Knie federn ein, der Arm holt aus –, dann beschleunigt in den Schlag (die Hüfte führt, die Brust peitscht nach,
+   * Oberkörper-Neigung und Schritt-Vorstoß), danach Nachschwung und Rückkehr. Eigene Grenzen je Drehung; ohne Speicheranforderung.
+   */
+  private strikeLayer() {
+    const s = this.strike, m = s.m;
+    if (!m) { this.strikeDrop = 0; this.strikeFwd = 0; return; }
+    const u = s.u < 0 ? 0 : s.u > 1 ? 1 : s.u, w = m.wind, h = m.hit;
+    let hip = strikeCurve(u, w, h, m.hip[0], m.hip[1]), chest = strikeCurve(u, w, h, m.chest[0], m.chest[1]);
+    if (m.osc) {
+      // Stakkato (Zehnfach-Tanz, Tornado, Wirbel): Hüfte und Brust pendeln mit jedem Schnitt
+      const ph = u <= w ? 0 : Math.min(1, (u - w) / Math.max(1e-3, 1 - w)), o = Math.sin(ph * Math.PI * 2 * m.osc) * (1 - ph * 0.6) * 0.3;
+      hip += o * 0.5; chest += o;
+    }
+    const lean = strikeCurve(u, w, h, m.lean[0], m.lean[1]), roll = strikeCurve(u, w, h, m.roll[0], m.roll[1]), arm = strikeCurve(u, w, h, m.arm[0], m.arm[1]);
+    this.rot(I.hips, AX_Y, cap(hip, 0.75));
+    this.rot(I.spine, AX_Y, cap(chest * 0.45, 0.5));
+    this.rot(I.chest, AX_Y, cap(chest * 0.55, 0.55));
+    this.rot(I.spine, AX_X, cap(lean * 0.55, 0.5));
+    this.rot(I.chest, AX_X, cap(lean * 0.4, 0.45));
+    this.rot(I.spine, AX_Z, cap(roll, 0.35));
+    this.rot(I.upperArmR, AX_X, cap(arm, 1.1));
+    this.strikeDrop = cap(strikeCurve(u, w, h, m.sink[0], m.sink[1]), 0.35);
+    this.strikeFwd = cap(strikeStep(u, m), 0.36);
+    this.strikeFrames++;
   }
 
   /** Knocheneinheiten je Meter der Figur am Ort eines Knochens (Weltmaß des Elternknochens gegen die Figur) */

@@ -30,8 +30,9 @@ import { WATER_WALK, isWater, newWaterWalk, stepWaterWalk } from '../../data/wat
 import { CLOTH_IMPULSE, SHEATH, type ExpressionId } from '../../data/characterRig';
 import { Character as CharacterCls } from '../character/character';
 import { decisiveHit } from '../../graphics/formCinema';
-import { isDirectorAction, isKinoStyle, isSabreStyle } from '../../graphics/endgameDirector';
-import { SABRE_TUNING } from '../../data/sabreForms';
+import { SABRE_COLORS, isDirectorAction, isKinoStyle, isSabreStyle } from '../../graphics/endgameDirector';
+import { SABRE_TUNING, sabreMotionOf } from '../../data/sabreForms';
+import { TRAIL_SABRE, type TrailLook } from '../../render/weaponTrail';
 
 /** Zustand für Welt und HUD (wie vor 4.6A) */
 type FootState = 'move' | 'roll' | 'attack' | 'block' | 'charge' | 'hurt' | 'down';
@@ -846,7 +847,9 @@ export class PlayerFoot implements PlayerTarget {
           const mv = this.engine.moveAt(e.a);
           if (mv?.ultimate) {
             this.deps.onUltimate?.(mv, mv.ultimate, f);
-            afx?.afterimage(f.x, f.y, f.z, mv.ultimate.accent, 0.8, 1.2);
+            // 4.93B-1-Overhaul: die Kino-Regie beginnt mit einer Nahaufnahme – kein Nachbild (und das des Erwachens endet sofort)
+            if (isDirectorAction(mv.id)) afx?.clear();
+            else afx?.afterimage(f.x, f.y, f.z, mv.ultimate.accent, 0.8, 1.2);
             // 4.93A: kein Bodensiegel der alten Regie für die Kino-Endgame-Ultimates (ihr Aufbau ist die zusammenströmende Spirale)
             if (!isDirectorAction(mv.id)) fx?.sigil(this.tmpV.set(f.x, f.y + 0.05, f.z), 4, mv.ultimate.color, 1.6);
           }
@@ -974,11 +977,13 @@ export class PlayerFoot implements PlayerTarget {
     a.timeScale = 0;
   }
 
-  private setTrail(on: boolean, color?: string) {
+  private setTrail(on: boolean, color?: string, look?: TrailLook) {
     if (on === this.trailOn && !on) return;
     this.trailOn = on;
-    this.char.setTrail(on, color);
+    this.char.setTrail(on, color, look);
   }
+  /** 4.93B-1-Overhaul: Schlag-Bewegung (Biomechanik) des laufenden Säbel-Hiebs liegt an */
+  private strikeOn = false;
 
   /** Darstellung je Zustand: Angriff (Clip im Takt der Engine), Luft, Dash, Laufen */
   private animate(dt: number) {
@@ -990,12 +995,19 @@ export class PlayerFoot implements PlayerTarget {
       if (!mv) return;
       if (this.moveShown !== f.moveSeq) this.startClip(mv, true);
       else this.syncClip(mv);
-      // Lichtschweif an der Klinge: vom Ausholen bis kurz nach dem letzten Treffer
+      // Lichtschweif an der Klinge: vom Ausholen bis kurz nach dem letzten Treffer; 4.93B-1-Overhaul: der Säbel zeichnet jeden Schwung als
+      // Azur-Weiß-Lichtband an Spitze und Schneide (früher ein, später aus), dazu die Ganzkörper-Bewegung des Hiebs
+      const sabre = isSabreStyle(f.style);
+      const pre = sabre ? 0.14 : 0.1, post = sabre ? 0.14 : 0.08;
       let swing = false;
-      for (const h of mv.hits) if (!h.projectile && f.moveT >= h.t0 - 0.1 && f.moveT <= h.t1 + 0.08) { swing = true; break; }
-      this.setTrail(swing, mv.color || st.color);
+      for (const h of mv.hits) if (!h.projectile && f.moveT >= h.t0 - pre && f.moveT <= h.t1 + post) { swing = true; break; }
+      this.setTrail(swing, sabre ? SABRE_COLORS.color : mv.color || st.color, sabre ? TRAIL_SABRE : undefined);
+      const motion = sabre && f.moveKind !== 'ultimate' ? sabreMotionOf(mv.id) : null;
+      this.char.setStrike(motion, f.moveT / Math.max(0.05, mv.dur));
+      this.strikeOn = !!motion;
       return;
     }
+    if (this.strikeOn) { this.char.setStrike(null, 0); this.strikeOn = false; }
     if (this.trailOn) this.setTrail(false);
     if (f.phase === 'air') {
       if (this.anim !== 'jump' && this.anim !== 'fall') { this.char.playClip('Jump_Idle', { loop: true, fade: FADE.air }); this.anim = 'fall'; }

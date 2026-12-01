@@ -29,6 +29,12 @@ export interface KinoCue {
   after: AfterKind; afterGain: number; afterDur: number; rumbleHz: number;
   /** Musik absenken (Pegel 0 … 1 für die Dauer der Aktion) */
   duck: number;
+  /**
+   * 4.93B-1-Overhaul: rein tonales Rezept (Klingen): Schicht 1 ohne Rausch-Sog, Schicht 2 als Peitschen-Luftschneide (Tonhöhen-Fahrt 3 400 →
+   * 360 Hz in 85 ms, Hochpass 340 Hz), Schicht 3 als 85-Hz-Sub-Punch plus singender Stahl (FM 2 450 / 4 200 / 6 900 Hz), kein Nachbeben aus
+   * Rauschen – die Kino-DSP legt dafür keine einzige Rauschquelle an
+   */
+  tonal?: boolean;
 }
 
 /** Eckwerte der Vorgabe (Prüfungen lesen sie) */
@@ -70,21 +76,23 @@ function base(path: Path, k: number): KinoCue {
 }
 
 /**
- * 4.93B-1 Korsaren-Klinge: heller Luft-Riss (Klingen-Zischen 6,8 kHz → 1,4 kHz) mit starker Doppler-Fahrt, Puls-Sub im Fechttakt, Stahl-Krachen
- * mit Nachklang, Gischt-Prasseln über dem Meer bzw. Funken-Knistern an Land
+ * 4.93B-1 Korsaren-Klinge – 4.93B-1-Overhaul rein tonal (kein Rauschen mehr: der rosa Auflade-Sog und die Rausch-Peitsche klangen in Serie wie
+ * ein Staubsauger): Peitschen-Luftschneide 3 400 → 360 Hz in 85 ms mit Stereo-Fahrt, leiser Puls-Sub im Fechttakt, trockener 85-Hz-Sub-Punch
+ * und singender Stahl (FM-Teiltöne 2 450 / 4 200 / 6 900 Hz), der mit der Wucht länger nachklingt
  */
 function blade(k: number): KinoCue {
   return {
-    noise: 'pink', sweepFrom: 240, sweepTo: Math.round(1600 + (KINO_SPEC.sweep[1] - 1600) * k), chargeGain: 0.18 + 0.18 * k,
-    pulseHz: 58 + 12 * k, pulseRate: 7, pulseGain: 0.18 + 0.16 * k,
-    whipFrom: 6800, whipTo: 1400, whipGain: 0.36 + 0.22 * k, doppler: 0.5 + 0.4 * k,
+    noise: 'pink', sweepFrom: 240, sweepTo: Math.round(1600 + (KINO_SPEC.sweep[1] - 1600) * k), chargeGain: 0,
+    pulseHz: 58 + 12 * k, pulseRate: 7, pulseGain: 0.08 + 0.08 * k,
+    whipFrom: 3400, whipTo: 360, whipGain: 0.34 + 0.2 * k, doppler: 0.5 + 0.4 * k,
     double: false, staccato: 0,
     silenceMs: 0,
-    subFrom: KINO_SPEC.subDrop[0], subTo: Math.round(KINO_SPEC.subBand[1] - (KINO_SPEC.subBand[1] - 30) * k), subMs: KINO_SPEC.subDropMs, subGain: 0.42 + 0.4 * k,
-    midFrom: KINO_SPEC.mid[1], midTo: KINO_SPEC.mid[0], midGain: 0.26 + 0.24 * k,
-    crack: 'steel', crackGain: 0.32 + 0.3 * k, echoes: k > 0.75 ? 2 : k > 0.4 ? 1 : 0,
-    after: 'crackle', afterGain: 0.12 + 0.18 * k, afterDur: 0.3 + 0.6 * k, rumbleHz: 120,
+    subFrom: 85, subTo: Math.round(KINO_SPEC.subBand[1] - (KINO_SPEC.subBand[1] - 30) * k), subMs: 110, subGain: 0.42 + 0.4 * k,
+    midFrom: KINO_SPEC.mid[1], midTo: KINO_SPEC.mid[0], midGain: 0.14 + 0.12 * k,
+    crack: 'steel', crackGain: 0.3 + 0.26 * k, echoes: k > 0.75 ? 2 : k > 0.4 ? 1 : 0,
+    after: 'crackle', afterGain: 0, afterDur: 0.3 + 0.6 * k, rumbleHz: 120,
     duck: 0.78 - 0.3 * k,
+    tonal: true,
   };
 }
 
@@ -137,29 +145,29 @@ export const KINO_CUES: Readonly<Record<DirectorActionId, KinoCue>> = Object.fre
 
   // ---------- 4.93B-1 Pfad 3: Säbel (Korsaren-Sturmflut) ----------
   // Stufe 6 der Kombo: Sturm-Ausfallstoß – kurzer Riss und Stahl-Krachen, keine Stille
-  'saebel.l6': Object.freeze({ ...base('klinge', 0.1), chargeGain: 0.08, pulseGain: 0.06, subGain: 0.32, midGain: 0.22, crackGain: 0.3, afterGain: 0.06, afterDur: 0.2, duck: 1 }),
+  'saebel.l6': Object.freeze({ ...base('klinge', 0.1), pulseGain: 0.04, subGain: 0.36, midGain: 0.12, crackGain: 0.3, afterDur: 0.2, duck: 1 }),
   // I Kreuzschnitt-Welle: zwei gekreuzte Luftklingen (Doppelknall links/rechts)
   'saebel.k1': form('klinge', 1, false, { double: true, whipGain: 0.5 }),
   // II Korsaren-Finte: Rückwärts-Zischen, dann der Konter-Stich
-  'saebel.k2': form('klinge', 2, false, { doppler: 1, whipFrom: 5200, crackGain: 0.42 }),
+  'saebel.k2': form('klinge', 2, false, { doppler: 1, crackGain: 0.42 }),
   // III Wirbelklinge: rotierendes Zischen mit Gischt
-  'saebel.k3': form('klinge', 3, false, { doppler: 0.95, staccato: 3, after: 'water' as const, afterGain: 0.24 }),
+  'saebel.k3': form('klinge', 3, false, { doppler: 0.95, staccato: 3 }),
   // IV Sturmschritt-Stich: Überschall-Dash, dann der synchrone Funken-Schnitt
   'saebel.k4': form('klinge', 4, true, { doppler: 1, whipGain: 0.56, crackGain: 0.5 }),
   // V Halbmond-Salve: drei wachsende Sicheln
   'saebel.k5': form('klinge', 5, true, { staccato: 3, whipGain: 0.48 }),
   // VI Klingen-Tornado: aufsteigender Wirbel aus acht Bögen
-  'saebel.k6': form('klinge', 6, true, { chargeGain: 0.4, doppler: 1, staccato: 8, after: 'water' as const, afterGain: 0.3, afterDur: 0.9 }),
+  'saebel.k6': form('klinge', 6, true, { doppler: 1, staccato: 8, afterDur: 0.9 }),
   // VII Gezeiten-Parade: Stahl auf Stahl
   'saebel.k7': form('klinge', 7, true, { crackGain: 0.62, midGain: 0.46, echoes: 2 }),
   // VIII Fünffach-Schattenhieb: fünf Klingen zugleich
   'saebel.k8': form('klinge', 8, true, { double: true, staccato: 5, crackGain: 0.58 }),
   // IX Ozean-Reißer: Fontäne und hohe Klingenwelle
-  'saebel.k9': form('klinge', 9, true, { crack: 'water' as const, crackGain: 0.6, after: 'water' as const, afterGain: 0.42, afterDur: 1.1, echoes: 2 }),
+  'saebel.k9': form('klinge', 9, true, { crackGain: 0.6, afterDur: 1.1, echoes: 2 }),
   // X Zehnfach-Korsaren-Tanz: zehn Schnitte im Stakkato, der Schwung zur Seite
-  'saebel.k10': form('klinge', 10, true, { staccato: 10, chargeGain: 0.4, whipGain: 0.56, echoes: 2 }),
+  'saebel.k10': form('klinge', 10, true, { staccato: 10, whipGain: 0.56, echoes: 2 }),
   // Stufe 60: Sturmflut der Hundert Schnitte – sieben Stakkato-Schnitte, Stahl-Donner, prasselnde Gischt-Fontänen
-  'saebel.u': Object.freeze({ ...base('klinge', 1), silenceMs: KINO_SPEC.silenceMs, staccato: 7, subTo: 26, subGain: 1, crackGain: 0.74, echoes: 3, after: 'water' as const, afterGain: 0.44, afterDur: 1.4, duck: 0.3 }),
+  'saebel.u': Object.freeze({ ...base('klinge', 1), silenceMs: KINO_SPEC.silenceMs, staccato: 7, subTo: 30, subGain: 1, crackGain: 0.74, echoes: 3, afterDur: 1.4, duck: 0.3 }),
   // ---------- Stufe 101: Himmelssturz – 22 Hz Sub-Bass-Detonation, mehrstufiger Donnerhall ----------
   'kosmos.u': Object.freeze({ ...base('kosmos', 1), silenceMs: 50, staccato: 5, subTo: 22, subGain: 1, crack: 'thunder' as const, crackGain: 0.8, echoes: 4, after: 'rumble' as const, afterGain: 0.56, afterDur: 1.5, rumbleHz: 48, duck: 0.25 }),
 });

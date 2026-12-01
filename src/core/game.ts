@@ -1087,7 +1087,8 @@ export class Game {
     } else if (this.state.is('menu', 'boot')) {
       audio.setMood('menu');
       audio.setMusicContext(IDLE_MUSIC);
-      audio.setAmbience({ waves: 0.8, wind: 0.2, rain: 0, town: 0, gulls: 0.4, deep: 0, sailwind: 0, bow: 0, creak: 0 });
+      // 4.93B-1-Overhaul: Menü und Klassenvorschau ohne Windrauschen (früher lief hier die Wind-Schleife dauerhaft), leise Dünung
+      audio.setAmbience({ waves: 0.45, wind: 0, rain: 0, town: 0, gulls: 0.4, deep: 0, sailwind: 0, bow: 0, creak: 0 });
     }
     audio.update(dt);
   }
@@ -5758,6 +5759,7 @@ export class Game {
     const cls = (spec: SpecId) => { const e = showcaseOf(spec); return { action: e.style, style: visualStyleOf(e.style) }; };
     const c0 = cls(flow.state.spec);
     this.world.arenaInput = this.input;
+    this.input.arenaLook = true;
     this.world.startArena(r.look, c0.style, c0.action, false);
     this.arenaOn = true;
     this.useWorldView();
@@ -5775,6 +5777,8 @@ export class Game {
       onSelect: (spec) => { flow.preview(spec); const c = cls(spec); this.world.setArenaClass(r.look, c.style, c.action); },
       onPlay: (kind, n) => this.world.arenaPlay(kind, n ?? 0),
       onWindow: (rect) => this.world.arenaWindow(rect),
+      // 4.93B-1-Overhaul: an Land die echte Spielkamera – Hinweis mit der eigenen Belegung der Lauf-Tasten
+      landHint: `Frei laufen wie im Spiel: ${(['up', 'left', 'down', 'right'] as const).map((a) => this.input.keyLabel(this.input.getKeyBindings()[a]?.[0] ?? '')).join('')} · Kamera drehen: rechte Maustaste ziehen · Zoom: Mausrad`,
       // 4.9 / 4.91: Vorschau an Land bzw. auf See (Seegefecht am Steuer gegen ein Zielschiff)
       onSea: (sea) => this.world.setArenaSea(sea),
       // 4.92: Klassenvorschau vom Startbildschirm – kein Spielbeginn, zurück führt zum Hauptmenü
@@ -5846,7 +5850,7 @@ export class Game {
     this.showcase?.dispose(); this.showcase = null;
     const st = this.stage;
     if (st instanceof FaceOffStage) { st.attachVfx(null); st.dispose(); this.stage = null; }
-    if (this.arenaOn) { this.arenaOn = false; this.world.onArenaPart = null; this.world.endArena(title); }
+    if (this.arenaOn) { this.arenaOn = false; this.input.arenaLook = false; this.world.onArenaPart = null; this.world.endArena(title); }
     this.world.lendVfx(null, null);
     this.impactOverlay.apply('none', 0, 0, '#fff', 0);
   }

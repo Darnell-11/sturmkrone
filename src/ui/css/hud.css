@@ -734,6 +734,20 @@ html.in-studio .hud-notice { opacity: 0; }
 .c-cross .ai-cut i { transform: rotate(-31deg); height: 3.4vh; margin-top: -1.7vh; }
 .c-cross .ai-cut i + i { display: block; transform: rotate(31deg); }
 @media (prefers-reduced-motion: reduce) { .ai-cut i { box-shadow: 0 0 0 2px #050508; } }
+/* 4.93B-1-Overhaul (Einstellung 11, 4 × 90 ms): echte Manga-Panel-Schnitte – ein tiefschwarzer Steg (#050508) längs jedes Schnitts teilt das
+   Bild in zwei Panels, die Panel-Hälfte unter dem Schnitt sitzt mit hartem Tusche-Schlagschatten versetzt; das Schnitt-Licht selbst wird
+   schmaler und gleißender (Papierweiß mit Azur-Saum) */
+.c-diagL .ai-cut::before, .c-diagR .ai-cut::before, .c-horiz .ai-cut::before, .c-cross .ai-cut::before {
+  content: ''; position: absolute; left: -25%; right: -25%; top: 50%; height: 7.5vh; margin-top: -0.6vh; background: #050508;
+  box-shadow: 0 -1.6vh 0 0 rgba(5, 5, 8, 0.55), 0 2.2vh 0 0 rgba(5, 5, 8, 0.85); transform-origin: 50% 0;
+}
+.c-diagL .ai-cut::before { transform: rotate(-24deg); }
+.c-diagR .ai-cut::before { transform: rotate(24deg); }
+.c-horiz .ai-cut::before { transform: rotate(-3deg); }
+.c-cross .ai-cut::before { transform: rotate(-31deg); }
+.c-cross .ai-cut::after { content: ''; position: absolute; left: -25%; right: -25%; top: 50%; height: 7.5vh; margin-top: -0.6vh; background: #050508; transform-origin: 50% 0; transform: rotate(31deg); }
+.c-diagL .ai-cut i, .c-diagR .ai-cut i, .c-horiz .ai-cut i, .c-cross .ai-cut i { z-index: 1; filter: drop-shadow(0.7vh 0.9vh 0 #050508); }
+@media (prefers-reduced-motion: reduce) { .c-diagL .ai-cut::before, .c-diagR .ai-cut::before, .c-horiz .ai-cut::before, .c-cross .ai-cut::before, .c-cross .ai-cut::after { box-shadow: none; } }
 /* 4.93A: blau-weißer Impact-Frame – Speedlines in tiefem Blau */
 .m-blue.lines .ai-lines { background: repeating-conic-gradient(from 0.5deg at 50% 50%, transparent 0deg 1.5deg, rgba(4, 18, 60, 0.96) 1.5deg 2.1deg, rgba(235, 248, 255, 0.97) 2.1deg 3.1deg, rgba(4, 18, 60, 0.96) 3.1deg 3.7deg, transparent 3.7deg 5.5deg, rgba(4, 18, 60, 0.92) 5.5deg 5.8deg, rgba(235, 248, 255, 0.92) 5.8deg 6.2deg, rgba(4, 18, 60, 0.92) 6.2deg 6.5deg, transparent 6.5deg 8deg); }
 .m-blue.m-inv.lines .ai-lines { background: repeating-conic-gradient(from 1.8deg at 50% 50%, transparent 0deg 1.5deg, rgba(4, 18, 60, 0.96) 1.5deg 2.1deg, rgba(235, 248, 255, 0.97) 2.1deg 3.1deg, rgba(4, 18, 60, 0.96) 3.1deg 3.7deg, transparent 3.7deg 5.5deg, rgba(4, 18, 60, 0.92) 5.5deg 5.8deg, rgba(235, 248, 255, 0.92) 5.8deg 6.2deg, rgba(4, 18, 60, 0.92) 6.2deg 6.5deg, transparent 6.5deg 8deg); }

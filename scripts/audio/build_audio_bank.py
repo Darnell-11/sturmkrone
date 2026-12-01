@@ -96,7 +96,9 @@ def build_sfx(args, ex, manifest):
             continue
         for v in range(spec['variants']):
             x = R.render(sid, v)
-            futs.append((sid, v, ex.submit(M.master_to_ogg, x, sfx_path(sid, v), spec['loop'], 4, f'{sid}#{v}', False, 'music' if spec['loop'] else 'sfx')))
+            # Musik-Untermalungen (Bus Musik, z. B. die Sturmflut-Steigerung) wie Musik mastern: nur Begrenzer, kein Clipper
+            kind = 'music' if spec['loop'] or spec['bus'] == 'music' else 'sfx'
+            futs.append((sid, v, ex.submit(M.master_to_ogg, x, sfx_path(sid, v), spec['loop'], 4, f'{sid}#{v}', False, kind)))
     for sid, v, f in futs:
         info = f.result()
         spec = R.SOUNDS[sid]
@@ -172,6 +174,10 @@ def build_voice(args, ex, manifest):
                 key = f"{ln['id']}_{g}"
                 t0 = time.time()
                 a, sr = eng.synth(ln['text'], voice, sp['speed'], key)
+                # 4.93B-1-Overhaul: nie wieder ein Pfeifton statt Sprache (der alte Kokoro-Lader lieferte ~5 kHz Dauerton) – Abbruch statt Datei
+                dyn, cen, ok = V.speech_check(a, sr)
+                if not ok:
+                    raise RuntimeError(f'{key}: keine Sprache (Dynamik {dyn:.1f} dB, Schwerpunkt {cen:.0f} Hz) – Sprach-Engine prüfen')
                 raw = os.path.join(td, key + '.wav')
                 import soundfile as sf  # noqa: PLC0415
                 sf.write(raw, a, sr, subtype='FLOAT')

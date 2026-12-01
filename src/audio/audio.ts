@@ -16,9 +16,9 @@ import { smoothstep } from '../core/mathUtil';
 import { clamp01 } from '../core/mathUtil';
 import { KINO, KinoDsp, type KinoTimes } from './kinoDsp';
 import { KINO_CUES } from './kinoCues';
-import { CHARGE_BEATS, CHARGE_END, DIRECTOR_TIMELINES, SABRE_ULT, type DirectorActionId } from '../graphics/endgameDirector';
-import { SABRE_SOUNDS, SABRE_VOICE } from '../data/sabreForms';
-import { BANK, bank, distanceGain, airCutoffHz, panFor, travelDelay, voiceText, VOICE_LINES, type PlayOpts, type RangeProfile } from './AudioSampleBank';
+import { CHARGE_BEATS, DIRECTOR_TIMELINES, SABRE_ULT, type DirectorActionId } from '../graphics/endgameDirector';
+import { SABRE_MUSIC, SABRE_SOUNDS, SABRE_VOICES, sabreFormCry } from '../data/sabreForms';
+import { BANK, bank, distanceGain, airCutoffHz, panFor, travelDelay, voiceText, VOICE_LINES, type BankVoice, type PlayOpts, type RangeProfile } from './AudioSampleBank';
 
 export type Mood = 'menu' | 'sea' | 'harbor' | 'night' | 'battle' | 'boss' | 'victory';
 export type Sfx =
@@ -48,6 +48,11 @@ const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 /** Umgebungsschichten (je 0 … 1): Meer, Wind, Regen, Stadt, Möwen, Tiefe; auf See dazu Wind in den Segeln, Bugwelle und knarzendes Schiffsholz */
 interface Ambience { waves: number; wind: number; rain: number; town: number; gulls: number; deep: number; sailwind: number; bow: number; creak: number }
+
+/**
+ * 4.93B-1-Overhaul: Windböen statt Wind-Schleife – Böen erst ab dieser Windstärke (0 … 1), Abstand (s) und Pegel; zwischen zwei Böen ist Ruhe
+ */
+export const GUST = Object.freeze({ from: 0.3, gap: 2.4, spread: 5.5, vol: 0.85 });
 
 /** Effekte, die die Musik kurz absenken (Pegel, Haltezeit in s) */
 const DUCK: Partial<Record<Sfx, [number, number]>> = {
@@ -189,7 +194,7 @@ export function classSounds(style: string): string[] {
   if (w === 'faust') return ['fist.impact', 'fist.bone', 'fist.finisher', 'fist.shockwave', 'blade.saber', ...ult, style === 'erdspalter' ? 'ult.erdspalter' : 'ult.himmelssturz'];
   if (w === 'faji' || w === 'licht') return [SWING_CUES[w].id, 'magic.element', ...ult];
   // 4.93B-1: das Säbel-Kit (zwölf Klänge und die Sprachzeile des Ultimates) lädt nur, wenn die Klasse Säbel ist
-  if (style === 'saebel') return [SWING_CUES[w].id, 'blade.hit', 'blade.parry', ...ult, ...SABRE_SOUNDS, `voice.${SABRE_VOICE}`];
+  if (style === 'saebel') return [SWING_CUES[w].id, 'blade.hit', 'blade.parry', 'ult.subpunch', 'ult.ring', ...SABRE_SOUNDS, SABRE_MUSIC, ...SABRE_VOICES.map((v) => `voice.${v}`)];
   return [SWING_CUES[w].id, 'blade.hit', 'blade.parry', ...ult];
 }
 
@@ -255,12 +260,19 @@ class AudioEngine {
   private vols: Volumes = { master: 0.8, music: 0.7, sfx: 0.8, ambient: 0.6, voice: 0.8 };
   private throttle: Record<string, number> = {};
   // Umgebung
-  private amb: Record<keyof Ambience, { g: GainNode; f?: BiquadFilterNode }> | null = null;
+  private amb: Record<Exclude<keyof Ambience, 'wind' | 'sailwind'>, { g: GainNode; f?: BiquadFilterNode }> | null = null;
   private ambTarget: Ambience = { waves: 0.6, wind: 0.2, rain: 0, town: 0, gulls: 0.3, deep: 0, sailwind: 0, bow: 0, creak: 0 };
   private gullT = 2;
   private creakT = 3;
-  /** 4.93-Audio: Schleifen der Bank (Wellen, Meereswind, Rumpf-Grollen im Unterdeck) – ersetzen die Rauschbänder, sobald entschlüsselt */
-  private beds: { waves: BankVoiceRef; wind: BankVoiceRef; hull: BankVoiceRef } = { waves: null, wind: null, hull: null };
+  /**
+   * 4.93-Audio: Schleifen der Bank (Wellen, Rumpf-Grollen im Unterdeck). 4.93B-1-Overhaul: der Meereswind ist KEINE Schleife mehr – er lief
+   * selbst im Menü und in der Klassenvorschau mit mindestens 35 % Pegel als Dauer-Rauschen („Staubsauger“); jetzt einzelne Böen (`amb.gust`),
+   * nur bei echtem Wind und nie im Menü
+   */
+  private beds: { waves: BankVoiceRef; hull: BankVoiceRef } = { waves: null, hull: null };
+  private gustT = 1.5;
+  /** gespielte Böen (Prüfungen) */
+  gusts = 0;
   // Musik: mehrere Spuren gleichzeitig, damit Stücke weich ineinander überblenden
   private mood: Mood = 'menu';
   private players: MusicPlayer[] = [];
@@ -506,25 +518,17 @@ class AudioEngine {
     const wg = c.createGain(); wg.gain.value = 1;
     waves.g.disconnect(); waves.g.connect(wg); wg.connect(this.ambBus);
     lfo.connect(lg); lg.connect(wg.gain); lfo.start();
-    const wind = this.loopNoise('bandpass', 700, 0.6);
-    const wl = c.createOscillator(); wl.frequency.value = 0.07;
-    const wlg = c.createGain(); wlg.gain.value = 260;
-    wl.connect(wlg); wlg.connect(wind.f!.frequency); wl.start();
+    // 4.93B-1-Overhaul: kein Wind-Rauschband mehr (Böen über `gust`)
     const rain = this.loopNoise('highpass', 2600, 0.3);
     const town = this.loopNoise('bandpass', 380, 1.4);
     const deep = this.loopNoise('lowpass', 90);
     const gulls = { g: c.createGain() };
     gulls.g.gain.value = 0; gulls.g.connect(this.ambBus);
-    // Wind in den Segeln: schmales, pfeifendes Band, dessen Mitte mit den Böen wandert
-    const sailwind = this.loopNoise('bandpass', 520, 1.6);
-    const sl = c.createOscillator(); sl.frequency.value = 0.13;
-    const slg = c.createGain(); slg.gain.value = 190;
-    sl.connect(slg); slg.connect(sailwind.f!.frequency); sl.start();
     // Bugwelle: Rauschen der Gischt am Steven, wächst mit der Fahrt
     const bow = this.loopNoise('bandpass', 1500, 0.55);
     const creak = { g: c.createGain() };
     creak.g.gain.value = 0; creak.g.connect(this.ambBus);
-    this.amb = { waves, wind, rain, town, gulls, deep, sailwind, bow, creak };
+    this.amb = { waves, rain, town, gulls, deep, bow, creak };
   }
 
   setAmbience(a: Partial<Ambience>) { Object.assign(this.ambTarget, a); }
@@ -540,18 +544,21 @@ class AudioEngine {
     if (this.bedT <= 0) {
       this.bedT = 1.5;
       if (!this.beds.waves) this.beds.waves = bank.start('amb.waves', { vol: 0, organic: false });
-      if (!this.beds.wind) this.beds.wind = bank.start('amb.wind', { vol: 0, organic: false });
       if (!this.beds.hull) this.beds.hull = bank.start('amb.hull', { vol: 1, organic: false, inside: true });
     }
-    const sw = !!this.beds.waves, sn = !!this.beds.wind;
+    const sw = !!this.beds.waves;
     this.beds.waves?.setGain(a.waves, 0.5 * q);
-    this.beds.wind?.setGain(0.35 + 0.9 * a.wind, 0.7 * q);
     this.amb.waves.g.gain.setTargetAtTime(sw ? 0 : 0.09 * a.waves, t, 0.4 * q);
-    this.amb.wind.g.gain.setTargetAtTime(sn ? 0 : 0.06 * a.wind, t, 0.6 * q);
+    // 4.93B-1-Overhaul: Wind nur als einzelne Böen (Stärke = Wetter-Wind, auf Fahrt dazu der Wind in den Segeln); unter `GUST.from` still
+    this.gustT -= dt;
+    if (this.gustT <= 0) {
+      const w = Math.max(a.wind, a.sailwind * 0.9);
+      this.gustT = GUST.gap + Math.random() * GUST.spread / (0.3 + w);
+      if (w > GUST.from && !this.ambFast) this.gust(GUST.vol * (w - GUST.from) / (1 - GUST.from));
+    }
     this.amb.rain.g.gain.setTargetAtTime(0.05 * a.rain, t, 0.8 * q);
     this.amb.town.g.gain.setTargetAtTime(0.035 * a.town, t, 0.8 * q);
     this.amb.deep.g.gain.setTargetAtTime(0.25 * a.deep, t, 1 * q);
-    this.amb.sailwind.g.gain.setTargetAtTime(0.07 * a.sailwind, t, 0.8 * q);
     this.amb.bow.g.gain.setTargetAtTime(0.1 * a.bow * a.bow, t, 0.5 * q);
     // knarzendes Schiffsholz bei Seegang und Krängung: je stärker, desto öfter – im Unterdeck öfter und nah (Rumpf trägt den Klang)
     const inside = bank.interior > 0.5;
@@ -570,6 +577,21 @@ class AudioEngine {
     }
   }
   private bedT = 0;
+
+  /** eine Windböe (2,5 – 4 s, Pfeifen in den Wanten): Sample der Bank, sonst ein weich an- und abschwellender Luftstoß – nie eine Schleife */
+  private gust(v: number) {
+    this.gusts++;
+    if (bank.play('amb.gust', { vol: v, pan: Math.random() * 1.4 - 0.7 }) || !this.running) return;
+    const c = this.ctx!, t = c.currentTime, d = 1.8;
+    const s = c.createBufferSource(); s.buffer = this.noiseBuf;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.4;
+    f.frequency.setValueAtTime(380, t); f.frequency.linearRampToValueAtTime(620, t + d * 0.5); f.frequency.linearRampToValueAtTime(420, t + d);
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.035 * v, t + d * 0.45); g.gain.linearRampToValueAtTime(0, t + d);
+    const p = c.createStereoPanner(); p.pan.value = Math.random() * 1.2 - 0.6;
+    s.connect(f); f.connect(g); g.connect(p); p.connect(this.ambBus);
+    s.start(t, Math.random() * 0.1); s.stop(t + d + 0.02);
+    s.onended = () => { for (const n of [s, f, g, p]) { try { n.disconnect(); } catch { /* weg */ } } };
+  }
 
   private gull() {
     const c = this.ctx!;
@@ -822,6 +844,37 @@ class AudioEngine {
     return voiceText(id);
   }
 
+  /** laufender Kampfruf der Spielfigur (ein neuer löst ihn ab) und die Musik-Untermalung der Sturmflut */
+  private cryVoice: BankVoice | null = null;
+  private ultSwell: BankVoice | null = null;
+  /** Klang-Zeit des Einrast-Klicks der laufenden Sturmflut (Prüfungen) */
+  ultClickAt = -1;
+
+  /**
+   * 4.93B-1-Overhaul: deutscher Kampfruf der Spielfigur (Säbel-Formen, Kombo-Finisher „Durchbruch!“, Konter „Zu langsam!“, Ultimate) – in der
+   * Stimme der Figur ('m'/'w'); ein neuer Ruf löst den laufenden mit kurzer Ausblendung ab. Ist die Aufnahme noch nicht entschlüsselt (erste
+   * Sekunde der Klassenvorschau), erklingt sie nachgeholt, sobald sie da ist (höchstens 0,65 s später) – nie ein stummer oder rauschiger Ersatz.
+   */
+  heroCry(id: string, vol = 1): string {
+    const line = VOICE_LINES.find((l) => l.id === id);
+    if (!line) return '';
+    if (!bank.silent && !this.ok('cry:' + id, 0.5)) return line.text;
+    const sid = `voice.${id}`, o: PlayOpts = { vol, organic: false, variantKey: bank.heroVoice };
+    if (bank.silent || !bank.ready(sid)) { bank.playWhenReady(sid, o, 650); return voiceText(id); }
+    const c = this.ctx;
+    if (this.cryVoice && c) { this.cryVoice.setGain(0, 0.012); this.cryVoice.stop(c.currentTime + 0.05); }
+    this.cryVoice = bank.startCounted(sid, o);
+    return voiceText(id);
+  }
+
+  /** abgebrochenes Ultimate: Musik-Untermalung der Sturmflut sofort ausblenden */
+  stopUltSwell() {
+    const v = this.ultSwell, c = this.ctx;
+    this.ultSwell = null;
+    this.ultClickAt = -1;
+    if (v && c) { v.setGain(0, 0.05); v.stop(c.currentTime + 0.3); }
+  }
+
   /**
    * 4.93B-1: Säbel-Klang (Kennung des Säbel-Kits: `sabre_combo_1 … 6`, `sabre_draw`, `sabre_sheath_click`, `sabre_parry_clang` …) mit dem
    * synthetischen Rückfall der Bank (Safari ohne Ogg, Headless, vor dem Laden); `rate` = Tonhöhe (der Zehnfach-Tanz steigt Schnitt für Schnitt)
@@ -942,31 +995,50 @@ class AudioEngine {
     if (sil > 0 && this.kinoGain > 0.45) bank.deadSilence(t0 + tm.t2 - sil / 1000, sil);
     const pos = at ?? null, profile: RangeProfile = ult ? 'naval' : 'foot';
     if (ult) {
-      // drei Takte als Samples: Takt 1 Himmelsbruch (sofort), Takt 2 Spiral-Sog, Takt 3 Apex-Überladung bis zur Totenstille
-      bank.play('ult.beat1', { at: pos, profile, when: t0 + CHARGE_BEATS[0].from, vol: 0.95 });
-      bank.play('ult.beat2', { at: pos, profile, when: t0 + CHARGE_BEATS[1].from, vol: 0.9 });
-      bank.play('ult.beat3', { at: pos, profile, when: t0 + CHARGE_BEATS[2].from, vol: 0.9 });
+      // Ende von Akt 1 (Takt-Folge der Zeitachse: 1,05 s, die Sturmflut 1,65 s)
+      const B = tl.charge.length ? tl.charge : CHARGE_BEATS, end = tl.t1;
+      if (id === 'saebel.u') {
+        // 4.93B-1-Overhaul: eigene Musik-Untermalung (Taiko + Staccato-Streicher über 1,6 s, 140 ms bei −30 dB, Brass + Sub-Bass beim Klick)
+        // statt der drei Takt-Samples (der Spiral-Sog war ein Rausch-Sog) – nur für die eigene Aktion
+        if (own) {
+          const mo: PlayOpts = { when: t0, bus: 'music', organic: false, scope: 'audio:class:saebel' };
+          this.ultSwell = bank.ready(SABRE_MUSIC) ? bank.startCounted(SABRE_MUSIC, mo) : null;
+          if (!this.ultSwell) bank.playWhenReady(SABRE_MUSIC, mo, 300);
+        }
+      } else {
+        // drei Takte als Samples: Takt 1 Himmelsbruch (sofort), Takt 2 Spiral-Sog, Takt 3 Apex-Überladung bis zur Totenstille
+        bank.play('ult.beat1', { at: pos, profile, when: t0 + B[0].from, vol: 0.95 });
+        bank.play('ult.beat2', { at: pos, profile, when: t0 + B[1].from, vol: 0.9 });
+        bank.play('ult.beat3', { at: pos, profile, when: t0 + B[2].from, vol: 0.9 });
+      }
       if (own) {
-        // Takt 3: 55 ms Totenstille unmittelbar vor der Entladung – Sidechain drückt Musik und Umgebung in 15 ms auf −22 dB, die ganze Mischung schweigt
+        // Takt 3: Totenstille unmittelbar vor der Entladung (55 ms; die Sturmflut 140 ms bei −30 dB) – Sidechain drückt Musik und Umgebung in
+        // 15 ms auf −22 dB, die ganze Mischung schweigt; bei der Sturmflut bleibt ein einzelner hoher Stahl-/Herzschlag-Ton (am Senker vorbei)
         const apexMs = tm.apexMs && tm.apexMs > 0 ? tm.apexMs : BANK.apexSilenceMs;
-        const at3 = t0 + CHARGE_END - apexMs / 1000;
+        const at3 = t0 + end - apexMs / 1000;
         bank.sidechain(at3 - BANK.duckAttackMs / 1000, apexMs);
         bank.deadSilence(at3, apexMs);
+        if (id === 'saebel.u') bank.pierceTone(at3 + 0.004);
         const sig = ULT_SIGNATURE[id];
-        if (sig) this.voiceLine(sig.cry, null, 1);
+        if (sig) this.heroCry(sig.cry, 1);
       }
       if (id === 'saebel.u') {
-        // 4.93B-1 Sturmflut: sieben Teleport-Schnitte (jeder einen Hauch höher), dann beim Klick der Scheide die sieben aufbrechenden Wunden
-        for (let i = 0; i < SABRE_ULT.cuts.length; i++) bank.playOrSynth(i % 2 ? 'sabre_combo_5' : 'sabre_dash_whoosh', { at: pos, profile, when: t0 + SABRE_ULT.cuts[i], vol: 0.75, rate: 1 + i * 0.04 });
+        // 4.93B-1-Overhaul Sturmflut: Daumen-Klick am Schwertgriff, Blitz-Antritt, sieben Teleport-Schnitte (jeder einen Hauch höher), der
+        // X-Kreuzschnitt kommt mit dem Treffermoment (`kinoImpact`), beim Einrast-Klick der Scheide die sieben aufbrechenden Wunden
+        bank.playOrSynth('sabre_draw', { at: pos, profile, when: t0 + SABRE_ULT.drawClick, vol: 0.95 });
+        bank.playOrSynth('sabre_dash_whoosh', { at: pos, profile, when: t0 + SABRE_ULT.vanish, vol: 1 });
+        for (let i = 0; i < SABRE_ULT.cuts.length; i++) bank.playOrSynth(i % 2 ? 'sabre_combo_5' : 'sabre_combo_1', { at: pos, profile, when: t0 + SABRE_ULT.cuts[i], vol: 0.85, rate: 1 + i * 0.04 });
         bank.playOrSynth('sabre_sheath_click', { at: pos, profile, when: t0 + SABRE_ULT.click, vol: 1 });
         bank.playOrSynth('sabre_ult_slash_burst', { at: pos, profile, when: t0 + SABRE_ULT.click + 0.01, vol: 1 });
+        this.ultClickAt = t0 + SABRE_ULT.click;
       }
     } else if (whole && tl && tl.style === 'saebel') {
-      // 4.93B-1 Säbel-Form: eigener Klang beim Start und im Treffermoment (Kennungen des Säbel-Kits, Synthese als Rückfall)
+      // 4.93B-1 Säbel-Form: eigener Klang beim Start und im Treffermoment (Kennungen des Säbel-Kits, Synthese als Rückfall);
+      // 4.93B-1-Overhaul: dazu der deutsche Kampfruf der Form („Erste Form — Kreuzschnitt-Welle!“ …)
       const sx = SABRE_FORM_SFX[Math.max(0, Math.min(9, tl.slot - 1))];
       bank.playOrSynth(sx.start, { at: pos, profile, when: t0, vol: 0.85 });
       if (tl.slot !== 7) bank.playOrSynth(sx.hit, { at: pos, profile, when: t0 + tm.t2, vol: 0.9 });
-      if (own) this.heroShout('combo', 0.3);
+      if (own) this.heroCry(sabreFormCry(tl.slot), 1);
     } else if (whole && tl) {
       // Form zu Fuß: Einschlag im Treffermoment (Schlag, Finisher ab Form V, Schockwelle ab Form IX)
       const slot = tl.slot;
@@ -996,7 +1068,7 @@ class AudioEngine {
     if (!cue || !this.kinoPlace(at, vol, ult ? 'naval' : 'foot')) return -1;
     const pos = at ?? null;
     if (ult) {
-      if (this.kinoOwn(at) || this.kinoGain > 0.3) bank.sidechain(this.ctx!.currentTime, Math.max(200, Math.min(250, tl.impactMs || 220)));
+      if (this.kinoOwn(at) || this.kinoGain > 0.3) bank.sidechain(this.ctx!.currentTime, Math.max(200, Math.min(360, tl.impactMs || 220)));
       bank.play('ult.subpunch', { at: pos, profile: 'naval', vol: 1 });
       bank.play('ult.ring', { at: pos, profile: 'naval', vol: 0.85 });
       const sig = ULT_SIGNATURE[id];
@@ -1012,7 +1084,7 @@ class AudioEngine {
   silenceDip(when: number, ms: number) { bank.deadSilence(when, ms); }
 
   /** Kino-Klang abbrechen (Szenenwechsel) */
-  kinoSilence() { this.kino.silence(); bank.clearDucks(); }
+  kinoSilence() { this.kino.silence(); bank.clearDucks(); this.stopUltSwell(); }
 
   /** Variante 0 … n−1 wählen, nie zweimal dieselbe hintereinander */
   private pick(key: string, n: number) {
