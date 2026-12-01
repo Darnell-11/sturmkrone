@@ -92,6 +92,8 @@ export class Environment {
   /** Kaskadierte Schatten (ab Stufe Hoch); null = eine Schattenkarte um die Figur */
   private csm: CSM | null = null;
   private csmFrame = 0;
+  /** 4.93A-Fix: läuft gerade die Kino-Regie eines Ultimates (setzt die Welt je Bild) – ferne Kaskaden zeichnen dann seltener */
+  csmCinematic = false;
   private csmWant: { cascades: number; mapSize: number; far: number; soft: boolean } | null = null;
   private csmCam = { cam: null as PerspectiveCamera | null, fov: 0, aspect: 0, near: 0, far: 0 };
 
@@ -204,9 +206,12 @@ export class Environment {
     // Kaskaden gestaffelt zeichnen: die nächste jedes Bild, die zweite jedes zweite, die weiteren jedes dritte (versetzt). Die fernen Kaskaden
     // decken große Flächen mit grobem Raster ab, da fällt das nicht auf; die Schattenkarten kosteten auf Maximal rund 8 ms von 20 je Bild.
     this.csmFrame++;
+    // 4.93A-Fix: während der Kino-Regie eines Ultimates (schnelle Weitwinkel-Einstellungen, Effekte bestimmen das Bild) zeichnen die fernen
+    // Kaskaden noch seltener (zweite jedes dritte, weitere jedes vierte Bild)
+    const cine = this.csmCinematic;
     csm.lights.forEach((l, i) => {
       l.shadow.autoUpdate = false;
-      const every = i === 0 ? 1 : i === 1 ? 2 : 3;
+      const every = i === 0 ? 1 : i === 1 ? (cine ? 3 : 2) : cine ? 4 : 3;
       if (every === 1 || (this.csmFrame + i) % every === 0 || !l.shadow.map) l.shadow.needsUpdate = true;
     });
     const u = csmShared.uniforms;

@@ -54,6 +54,9 @@ import { installShaderLogFilter } from './shaderLog';
 import { clamp01 } from '../core/mathUtil';
 import { PostChainCache } from './postChainCache';
 import { markShared } from './dispose';
+import { installShaderPool, singlePass, singlePassTree } from './shaderPool';
+/** 4.93A-Fix: Gesichts-Kleinteile von Figuren weiter als so viele Meter von der Kamera werden nicht gezeichnet */
+export const FACE_DETAIL_RANGE = 24;
 
 export class WebGLUnavailableError extends Error {}
 
@@ -119,6 +122,8 @@ export class GameRenderer {
       throw new WebGLUnavailableError();
     }
     installShaderLogFilter();
+    // 4.93A-Fix: gemeinsamer Shader-Pool (ein Durchgang für durchscheinende doppelseitige Materialien, Schatten ohne Instanzfarben)
+    installShaderPool();
     // Im veröffentlichten Spiel keine Shader-Prüfung beim ersten Gebrauch eines Programms (getProgramInfoLog wartet auf den Treiber: beim Tausch einer
     // frisch gestreamten Insel bis 13 ms am Stück). In der Entwicklung bleibt sie an.
     this.gl.debug.checkShaderErrors = !!import.meta.env?.DEV;
@@ -370,7 +375,16 @@ export class GameRenderer {
    * Unbeleuchtete Leucht-Materialien (Laternen, Effekte) werfen nie Schatten.
    */
   private shadowLod(m: Mesh, cam: Vector3, range: number) {
-    const ud = m.userData as { skCast?: boolean; skR?: number };
+    const ud = m.userData as { skCast?: boolean; skR?: number; faceDetail?: boolean };
+    // 4.93A-Fix: Gesichts-Kleinteile (Augen, Brauen, Wimpern, Mund) ferner Figuren ausblenden – auf über 24 m nur wenige Pixel, aber je
+    // Teil ein Zeichenaufruf (gemessen: 10 Teile × 11 Figuren in der Weitwinkel-Einstellung des Himmelssturzes). Lage über den Elternknoten:
+    // ein verborgenes Netz führt seine eigene Weltmatrix nicht nach (matrixSkip).
+    if (ud.faceDetail && m.parent) {
+      const pe = m.parent.matrixWorld.elements;
+      const fx = pe[12] - cam.x, fy = pe[13] - cam.y, fz = pe[14] - cam.z;
+      const near = fx * fx + fy * fy + fz * fz < FACE_DETAIL_RANGE * FACE_DETAIL_RANGE;
+      if (m.visible !== near) m.visible = near;
+    }
     if (ud.skCast === undefined) {
       const mat = m.material as Material & { isMeshBasicMaterial?: boolean };
       ud.skCast = m.castShadow && !(mat && !Array.isArray(mat) && mat.isMeshBasicMaterial);
@@ -401,6 +415,8 @@ export class GameRenderer {
         // Durchscheinende Gesichtsteile (Wimpern, Augen, Glanz) sind flache Karten ohne Tiefenschreiben: three.js zeichnete sie in zwei Durchgängen
         // (Rück-, dann Vorderseite) und stieß dabei je Teil, Durchgang und Bild die Programmsuche an (needsUpdate); ein Durchgang sieht gleich aus
         if (mat.transparent && !mat.depthWrite && mat.side === DoubleSide && (o as SkinnedMesh).isSkinnedMesh) mat.forceSinglePass = true;
+        // 4.93A-Fix: dasselbe für alle durchscheinenden doppelseitigen Materialien (Segel beim Überblenden, Bühnen, Effekte) – ein Programm statt zwei
+        if (mat.transparent && mat.side === DoubleSide && !mat.forceSinglePass) singlePass(mat);
         if (!mat.transparent || mat.userData.maskKept) continue;
         mat.userData.maskKept = true;
         const additive = mat.blending === AdditiveBlending;
@@ -514,6 +530,7 @@ export class GameRenderer {
   /** Wie `warmObject`, mit einem Versprechen, das erfüllt ist, sobald alle Programme bereitstehen (Streaming: der Tausch einer Insel wartet darauf) */
   warmObjectAsync(o: Object3D): Promise<void> {
     if (!this.scene || !this.camera) return Promise.resolve();
+    singlePassTree(o);
     const rt = (this.composer as unknown as { inputBuffer?: WebGLRenderTarget } | null)?.inputBuffer ?? null;
     const prev = this.gl.getRenderTarget();
     try {
@@ -528,6 +545,7 @@ export class GameRenderer {
    * Bild musste alles noch einmal übersetzen (am Stück, mehrere Sekunden bis über eine Viertelminute beim allerersten Start).
    */
   async precompile(scene: Scene, camera: Camera) {
+    singlePassTree(scene);
     const prev = this.gl.getRenderTarget();
     const rt = (this.composer as unknown as { inputBuffer?: WebGLRenderTarget } | null)?.inputBuffer ?? null;
     try {

@@ -52,9 +52,11 @@ describe('Legacy-Purge: eine Kennung, nie zwei Auslöser', () => {
 });
 
 describe('Impact-Frames: 70 – 180 ms als Doppelbild', () => {
-  it('Formen IV – X und Ultimates liegen in den Grenzen, das zweite Halbbild ist das Gegenbild', () => {
+  it('Formen IV – X liegen in den Grenzen (Ultimates: Manga-Folge 200 – 250 ms), das zweite Halbbild ist das Gegenbild', () => {
     for (const tl of Object.values(DIRECTOR_TIMELINES)) {
       if (tl.impactMs === 0) { expect(tl.kind === 'auto' || tl.slot <= 3, tl.id).toBe(true); continue; }
+      // 4.93A-Fix: Ultimates zeigen eine mehrtaktige Manga-Tusche-Folge von 200 – 250 ms (eigene Prüfung in phase493aFix…)
+      if (tl.kind === 'ultimate') { expect(tl.impactMs, tl.id).toBeGreaterThanOrEqual(200); expect(tl.impactMs, tl.id).toBeLessThanOrEqual(250); continue; }
       expect(tl.impactMs, tl.id).toBeGreaterThanOrEqual(DIRECTOR.impactMin);
       expect(tl.impactMs, tl.id).toBeLessThanOrEqual(DIRECTOR.impactMax);
     }
@@ -141,7 +143,7 @@ describe('Kino-DSP', () => {
 });
 
 describe('Faustkämpfer und Himmelssturz', () => {
-  it('beide Pfade: 4er-Kombo, zehn Formen 0,55 – 1,50 s, Ultimates 3,4 / 3,6 s', () => {
+  it('beide Pfade: 4er-Kombo, zehn Formen 0,55 – 1,50 s, Ultimates 3,55 / 3,65 s (Akt 1 in drei Takten bis 1,05 s)', () => {
     for (const st of ['sturmfaust', 'erdspalter'] as const) {
       expect(ACTION_STYLES[st].light).toHaveLength(4);
       expect(ACTION_STYLES[st].skills).toHaveLength(10);
@@ -153,8 +155,9 @@ describe('Faustkämpfer und Himmelssturz', () => {
         expect(phaseAt(tl, tl.t2 + 1e-4)).toBe('einschlag');
       }
     }
-    expect(DIRECTOR_TIMELINES['sturmfaust.u'].total).toBe(3.4);
-    expect(DIRECTOR_TIMELINES['erdspalter.u'].total).toBe(3.6);
+    // 4.93A-Fix: Akt 1 dauert jetzt 1,05 s (drei Takte), Akt 2 und 3 unverändert
+    expect(DIRECTOR_TIMELINES['sturmfaust.u'].total).toBe(3.55);
+    expect(DIRECTOR_TIMELINES['erdspalter.u'].total).toBe(3.65);
   });
 
   it('Himmelssturz: 4,2 s in vier Stufen, 45-m-Koloss, 120-m-Fontäne', () => {

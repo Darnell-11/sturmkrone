@@ -1,10 +1,18 @@
 import { canHarm } from './targetLock';
+import { CombatModeGate } from './combatModes';
+import { InstancedFxPool } from '../render/instancedFxPool';
+import { whiteTex } from './fx';
+import { singlePass } from '../render/shaderPool';
 import type { SmokeSystem } from '../world/smoke';
 import { audio } from '../audio/audio';
 import type { AllyTarget } from '../entities/ally';
 import {
   AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
   Color,
+  DoubleSide,
+  Quaternion,
   CylinderGeometry,
   Group,
   Mesh,
@@ -71,6 +79,39 @@ const VOL = new OBB();
 const HB_TARGET = new Hurtbox();
 const HIT_P = new Vector3();
 const SEG_A = new Vector3(), SEG_B = new Vector3(), SEG_D = new Vector3();
+
+// 4.93A-Fix: Geschoss-Darstellung ohne Speicheranforderung je Schuss oder Bild
+const PROJ_CAP = 64;
+const PROJ_Q = new Quaternion();
+const PROJ_ID = new Quaternion();
+const PROJ_UP = new Vector3(0, 1, 0);
+const PROJ_AT = new Vector3();
+const PROJ_TONE = new Color();
+const PROJ_WHITE = new Color(1, 1, 1);
+type PuffOpts = NonNullable<Parameters<SmokeSystem['puff']>[3]>;
+/** wiederverwendete Rauch-Optionen (der Rauch-Pool kopiert die Werte sofort) */
+const PUFF_O: PuffOpts = { size: 1, grow: 1, life: 1 };
+let PROJ_MAT: MeshBasicMaterial | null = null;
+/** Material der Geschosse: dasselbe Programm wie die Kampfeffekte (weiße Textur × Eckpunktfarbe × Instanzfarbe, additiv, ein Durchgang) */
+function projMaterial(): MeshBasicMaterial {
+  PROJ_MAT ??= singlePass(markShared(new MeshBasicMaterial({ map: whiteTex(), vertexColors: true, side: DoubleSide, fog: false, transparent: true, depthWrite: false, blending: AdditiveBlending })));
+  return PROJ_MAT;
+}
+const PROJ_GEO: Partial<Record<'kern' | 'hof' | 'sichel', BufferGeometry>> = {};
+/** Einheits-Netze der Geschosse (ohne Normalen, Eckpunktfarbe 1): Kern und Hof als Kugel (Radius 1), Mondsichel als liegender Ring-Ausschnitt */
+function projGeo(kind: 'kern' | 'hof' | 'sichel'): BufferGeometry {
+  const hit = PROJ_GEO[kind];
+  if (hit) return hit;
+  const src = kind === 'sichel' ? new RingGeometry(0.7, 1.15, 24, 1, -1.1, 2.2).rotateX(-Math.PI / 2) : new SphereGeometry(1, 12, 8);
+  const g = new BufferGeometry();
+  g.setAttribute('position', src.getAttribute('position'));
+  g.setAttribute('uv', src.getAttribute('uv'));
+  g.setAttribute('color', new BufferAttribute(new Float32Array(src.getAttribute('position').count * 3).fill(1), 3));
+  if (src.index) g.setIndex(src.index);
+  g.computeBoundingSphere();
+  PROJ_GEO[kind] = markShared(g);
+  return PROJ_GEO[kind]!;
+}
 /** Teststrecken je Schlag: je Klinge/Glied die echte Strecke und ihr Schwertwind */
 const MAX_SEGS = 8;
 const PL_FRAME = new LogicFrame();
@@ -111,7 +152,11 @@ export interface CombatHooks {
   projTrail?(x: number, y: number, z: number, vx: number, vy: number, vz: number, color: string, radius: number): void;
 }
 
-interface Projectile { mesh: Mesh; vel: Vector3; life: number; radius: number; dmg: number; knock: number; team: 'player' | 'enemy'; from: Enemy | null; pierce: boolean; hit: Set<object>; color: string; poise: number; trail: number }
+/**
+ * Geschoss (4.93A-Fix: Einträge aus einem Vorrat, gezeichnet über Instanz-Netze – kein Netz, keine Geometrie, kein Material je Schuss).
+ * `pos` = Lage, `col` = Farbe, `crescent` = Mondsichel statt Kugel mit Hof.
+ */
+interface Projectile { pos: Vector3; vel: Vector3; yaw: number; crescent: boolean; col: Color; life: number; radius: number; dmg: number; knock: number; team: 'player' | 'enemy'; from: Enemy | null; pierce: boolean; hit: Set<object>; color: string; poise: number; trail: number }
 interface Aoe { x: number; z: number; y: number; r: number; t: number; dmg: number; knock: number; from: Enemy }
 interface Coin { mesh: Mesh; x: number; y: number; z: number; vy: number; vx: number; vz: number; value: number; t: number }
 
@@ -298,7 +343,22 @@ export class CombatSystem implements EnemyWorld {
     this.zones = new ZoneSystem(scene);
     this.loot = new LootSystem(scene, fx);
     this.loot.onPickup = (d) => hooks.loot(d);
+    // 4.93A-Fix: Geschosse als Instanz-Netze (Kern, Hof, Mondsichel) mit dem Material der Kampfeffekte – ein Zeichenaufruf je Art
+    const add = projMaterial();
+    this.projCore = new InstancedFxPool(projGeo('kern'), add, PROJ_CAP, 'fx-proj-kern', 8);
+    this.projHalo = new InstancedFxPool(projGeo('hof'), add, PROJ_CAP, 'fx-proj-hof', 8);
+    this.projCres = new InstancedFxPool(projGeo('sichel'), add, PROJ_CAP, 'fx-proj-sichel', 8);
+    scene.add(this.projCore.mesh, this.projHalo.mesh, this.projCres.mesh);
   }
+
+  /** 4.93A-Fix: Torwächter der Kampfmodi (Gesetz 3) – setzt die Welt je Bild */
+  readonly modeGate = new CombatModeGate();
+
+  /** Vorrat freier Geschoss-Einträge und die drei Instanz-Netze */
+  private readonly projFree: Projectile[] = [];
+  private readonly projCore: InstancedFxPool;
+  private readonly projHalo: InstancedFxPool;
+  private readonly projCres: InstancedFxPool;
 
   setOutline(v: boolean) { this.outline = v; }
 
@@ -730,6 +790,7 @@ export class CombatSystem implements EnemyWorld {
 
   /** Hieb des Spielers gegen einen Verband: Schaden mit Schwung-Bonus, Funken, Zahl und Treffer-Rückmeldung */
   private massHit(q: TroopSquad, def: AttackDef, dirX: number, dirZ: number, mult: number, color: string) {
+    if (!this.modeGate.allows('troop')) return;
     const crit = Math.random() < this.critChance;
     const dmg = Math.round(this.atk * def.dmg * mult * MASS_CLEAVE * (crit ? this.mods.critMult : 1) * (0.92 + Math.random() * 0.16));
     if (this.mods.lifesteal > 0) this.hooks.heal(dmg * this.mods.lifesteal * 0.2);
@@ -1082,6 +1143,8 @@ export class CombatSystem implements EnemyWorld {
   }
 
   private applyHit(obj: object, def: AttackDef, dirX: number, dirZ: number, mult: number, color: string, zone: Zone = 'rumpf', at?: Vector3) {
+    // 4.93A-Fix (Gesetz 3): am Steuerrad treffen Angriffe der Spielfigur nie Gegner zu Fuß (Übungspuppen zählen als Fußziel)
+    if (!this.modeGate.allows(obj instanceof Dummy ? 'footEnemy' : (obj as Enemy).def?.boss ? 'landBoss' : 'footEnemy')) return;
     const crit = Math.random() < this.critChance;
     const dmg = Math.round(this.atk * def.dmg * mult * (crit ? this.mods.critMult : 1) * (0.92 + Math.random() * 0.16));
     if (this.mods.lifesteal > 0) this.hooks.heal(dmg * this.mods.lifesteal);
@@ -1237,17 +1300,31 @@ export class CombatSystem implements EnemyWorld {
   }
 
   private spawnProjectile(from: Vector3, vel: Vector3, radius: number, dmg: number, knock: number, team: 'player' | 'enemy', src: Enemy | null, pierce: boolean, color: string, poise: number, kind: string = 'orb') {
-    const crescentShape = kind === 'crescent';
-    // Mondsichel: flacher Ring-Ausschnitt, quer zur Flugrichtung; sonst leuchtende Kugel mit Hof
-    const m = crescentShape
-      ? new Mesh(new RingGeometry(radius * 0.7, radius * 1.15, 24, 1, -1.1, 2.2).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: new Color(color).multiplyScalar(2.6), transparent: true, blending: AdditiveBlending, depthWrite: false, side: 2 }))
-      : new Mesh(new SphereGeometry(radius * 0.5, 12, 8), new MeshBasicMaterial({ color: new Color(color).multiplyScalar(3), transparent: true, blending: AdditiveBlending, depthWrite: false }));
-    if (crescentShape) m.rotation.y = Math.atan2(vel.x, vel.z) - Math.PI / 2;
-    const halo = new Mesh(new SphereGeometry(radius, 12, 8), new MeshBasicMaterial({ color: new Color(color).multiplyScalar(1.4), transparent: true, opacity: crescentShape ? 0 : 0.35, blending: AdditiveBlending, depthWrite: false }));
-    if (!crescentShape) m.add(halo); else halo.geometry.dispose();
-    m.position.copy(from);
-    this.scene.add(m);
-    this.projectiles.push({ mesh: m, vel, life: 2.2, radius, dmg, knock, team, from: src, pierce, hit: new Set(), color, poise, trail: 0 });
+    // Eintrag aus dem Vorrat (Mondsichel: flacher Ring-Ausschnitt quer zur Flugrichtung; sonst leuchtende Kugel mit Hof – Zeichnung in `drawProjectiles`)
+    const p = this.projFree.pop() ?? { pos: new Vector3(), vel: new Vector3(), yaw: 0, crescent: false, col: new Color(), life: 0, radius: 0, dmg: 0, knock: 0, team: 'player' as const, from: null, pierce: false, hit: new Set<object>(), color: '', poise: 0, trail: 0 };
+    p.pos.copy(from); p.vel.copy(vel); p.crescent = kind === 'crescent'; p.yaw = Math.atan2(vel.x, vel.z) - Math.PI / 2;
+    p.col.set(color); p.life = 2.2; p.radius = radius; p.dmg = dmg; p.knock = knock; p.team = team; p.from = src; p.pierce = pierce;
+    p.hit.clear(); p.color = color; p.poise = poise; p.trail = 0;
+    this.projectiles.push(p);
+  }
+
+  /** Lebende Geschosse in die Instanz-Netze schreiben (je Bild, ohne neue Objekte) */
+  private drawProjectiles() {
+    const C = this.projCore, H = this.projHalo, S = this.projCres;
+    C.begin(); H.begin(); S.begin();
+    for (const p of this.projectiles) {
+      if (p.life <= 0) continue;
+      const c = p.col, r = p.radius, x = p.pos.x, y = p.pos.y, z = p.pos.z;
+      if (p.crescent) {
+        PROJ_Q.setFromAxisAngle(PROJ_UP, p.yaw);
+        S.putTRS(x, y, z, PROJ_Q, r, r, r, c.r * 2.6, c.g * 2.6, c.b * 2.6);
+      } else {
+        C.putTRS(x, y, z, PROJ_ID, r * 0.5, r * 0.5, r * 0.5, c.r * 3, c.g * 3, c.b * 3);
+        // Hof: früher Deckkraft 0,35 bei Farbe × 1,4 (additiv) – dasselbe Licht über die Instanzfarbe
+        H.putTRS(x, y, z, PROJ_ID, r, r, r, c.r * 0.49, c.g * 0.49, c.b * 0.49);
+      }
+    }
+    C.end(); H.end(); S.end();
   }
 
   private spawnCoin(x: number, y: number, z: number, value: number) {
@@ -1301,6 +1378,7 @@ export class CombatSystem implements EnemyWorld {
   }
 
   private abilityHit(e: Enemy, dmg: number, status: Status | undefined, dur: number, dx: number, dz: number, el: Element) {
+    if (!this.modeGate.allows(e.def.boss ? 'landBoss' : 'footEnemy')) return;
     const crit = Math.random() < this.critChance;
     const amount = Math.round(dmg * (crit ? this.mods.critMult : 1));
     const res = e.takeHit({ dmg: amount, poise: 25, knock: status === 'launch' ? 2 : 4, dirX: dx, dirZ: dz, heavy: true, src: this.player?.entityId, ranged: true } as HitInfo, this.now, this);
@@ -1457,8 +1535,9 @@ export class CombatSystem implements EnemyWorld {
     this.targets.clear();
     this.dots.clear();
     this.swings.clear();
-    for (const p of this.projectiles) { p.mesh.removeFromParent(); p.mesh.geometry.dispose(); (p.mesh.material as MeshBasicMaterial).dispose(); }
-    this.projectiles = [];
+    for (const p of this.projectiles) { p.life = 0; p.hit.clear(); p.from = null; this.projFree.push(p); }
+    this.projectiles.length = 0;
+    this.drawProjectiles();
     // liegengebliebene Münzen sammelt die Crew beim Ablegen ein (nichts geht verloren)
     let left = 0;
     for (const c of this.coins) { c.mesh.removeFromParent(); if (c.t >= 0) left += c.value; }
@@ -1719,16 +1798,20 @@ export class CombatSystem implements EnemyWorld {
     // Geschosse
     for (const p of this.projectiles) {
       p.life -= dt;
-      SEG_A.copy(p.mesh.position);
-      p.mesh.position.addScaledVector(p.vel, dt);
-      const pos = p.mesh.position;
+      SEG_A.copy(p.pos);
+      p.pos.addScaledVector(p.vel, dt);
+      const pos = p.pos;
       // leuchtende Spur: Funken und ein Hauch farbiger Rauch in der Elementfarbe
       p.trail -= dt;
       if (p.trail <= 0) {
         p.trail = p.team === 'player' ? 0.035 : 0.06;
         this.fx.puffColor(pos, p.color);
         if (p.team === 'player') this.hooks.projTrail?.(pos.x, pos.y, pos.z, p.vel.x, p.vel.y, p.vel.z, p.color, p.radius);
-        if (p.team === 'player') this.smoke?.puff(pos.x, pos.y, pos.z, { size: p.radius * 0.6, grow: p.radius * 2.2, life: 0.7, tone: new Color(p.color).lerp(new Color(1, 1, 1), 0.4), spread: 0.2, rise: 0.3, alpha: 0.35, glow: 0.3, wind: 0.3 });
+        if (p.team === 'player' && this.smoke) {
+          const o = PUFF_O;
+          o.n = undefined; o.size = p.radius * 0.6; o.grow = p.radius * 2.2; o.life = 0.7; o.tone = PROJ_TONE.copy(p.col).lerp(PROJ_WHITE, 0.4); o.spread = 0.2; o.rise = 0.3; o.alpha = 0.35; o.glow = 0.3; o.wind = 0.3;
+          this.smoke.puff(pos.x, pos.y, pos.z, o);
+        }
       }
       if (pos.y < this.ground(pos.x, pos.z) + 0.1 && Number.isFinite(this.groundRef.height(pos.x, pos.z))) p.life = 0;
       if (p.team === 'enemy' && pl?.active) {
@@ -1757,7 +1840,7 @@ export class CombatSystem implements EnemyWorld {
             const d = Math.hypot(p.vel.x, p.vel.z) || 1;
             const dmg = Math.round(p.dmg * MASS_CLEAVE * 0.7);
             q.receive(dmg, p.vel.x / d, p.vel.z / d);
-            this.fx.hit(pos.clone(), 'magic', p.color);
+            this.fx.hit(pos, 'magic', p.color);
             this.overlay.number(new Vector3(q.x, q.y + 1.6, q.z), dmg, 'hit');
             if (q.heads <= 0) this.onSquadDown(q);
             if (!p.pierce) { p.life = 0; break; }
@@ -1786,21 +1869,23 @@ export class CombatSystem implements EnemyWorld {
         }
       }
       if (p.life <= 0) {
-        this.fx.hit(pos.clone(), 'magic', p.color, p.radius > 1);
+        this.fx.hit(pos, 'magic', p.color, p.radius > 1);
         if (p.team === 'player') {
           // Einschlag: Druckwelle, farbige Wolke, Funkenregen – größer bei aufgeladenen Geschossen
           const g = this.ground(pos.x, pos.z);
-          this.fx.shockwave(new Vector3(pos.x, Number.isFinite(g) ? g : pos.y - 1, pos.z), 1.5 + p.radius * 3, p.color);
-          this.smoke?.puff(pos.x, pos.y, pos.z, { n: p.radius > 1 ? 6 : 3, size: p.radius, grow: p.radius * 4.5, life: 1.6, tone: new Color(p.color).lerp(new Color(1, 1, 1), 0.3), spread: 1.4, rise: 0.6, alpha: 0.55, glow: 0.6, wind: 0.4 });
+          this.fx.shockwave(PROJ_AT.set(pos.x, Number.isFinite(g) ? g : pos.y - 1, pos.z), 1.5 + p.radius * 3, p.color);
+          if (this.smoke) {
+            const o = PUFF_O;
+            o.n = p.radius > 1 ? 6 : 3; o.size = p.radius; o.grow = p.radius * 4.5; o.life = 1.6; o.tone = PROJ_TONE.copy(p.col).lerp(PROJ_WHITE, 0.3); o.spread = 1.4; o.rise = 0.6; o.alpha = 0.55; o.glow = 0.6; o.wind = 0.4;
+            this.smoke.puff(pos.x, pos.y, pos.z, o);
+          }
           this.sparksBurst(pos, p.color, p.radius > 1 ? 40 : 18);
           if (p.radius > 1) { this.hooks.shake(0.35); this.overlay.speedlines(0.5); }
         }
-        p.mesh.removeFromParent();
-        p.mesh.geometry.dispose();
-        (p.mesh.material as MeshBasicMaterial).dispose();
       }
     }
-    { let n = 0; for (const p of this.projectiles) if (p.life > 0) this.projectiles[n++] = p; this.projectiles.length = n; }
+    { let n = 0; for (const p of this.projectiles) { if (p.life > 0) this.projectiles[n++] = p; else { p.hit.clear(); p.from = null; this.projFree.push(p); } } this.projectiles.length = n; }
+    this.drawProjectiles();
 
     // Flächenangriffe
     for (const a of this.aoes) {

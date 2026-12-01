@@ -1,5 +1,6 @@
 import { updateClothFlag } from '../../render/flagCloth';
 import { CircleGeometry, Color, Euler, MathUtils, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D, type Points, type Scene, type Sprite } from 'three';
+import { registerWarm } from '../../render/shaderPool';
 import { cloneToon } from '../../render/toon';
 import { RAM, hullArmorOf, mitigation, penTierOf } from '../../data/balanceConfig';
 import { RAM_AMMO } from '../../naval/ramming';
@@ -44,6 +45,8 @@ const _eu = new Euler();
 const _pv = new Vector3();
 
 const HOLE_MAT = markShared(new MeshBasicMaterial({ color: 0x1b1410, side: 2 }));
+// 4.93A-Fix: das Programm der Schusslöcher entsteht in der Vorwärm-Stufe (früher beim ersten Treffer eines Ultimates auf See)
+registerWarm(new Mesh(new CircleGeometry(0.3, 7), HOLE_MAT));
 
 /** Ein Schiff mit Fahrphysik, Schadenszonen und sichtbaren Schäden. */
 /** Lage eines geschlagenen Lochs (Schiffsraum), wiederverwendet */

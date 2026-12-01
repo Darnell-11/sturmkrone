@@ -18,6 +18,9 @@ import {
   Object3D,
   type Skeleton,
 } from 'three';
+
+/** 4.93A-Fix: kleinere Gesichtsteile (Radius der Hüllkugel in m) werfen keinen Schatten */
+export const FACE_SHADOW_MIN_R = 0.18;
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { ROLES, type AnimRole, type ClipRef } from '../../data/animations';
 import { genderOf, type CharacterLook } from '../../data/characterParts';
@@ -332,6 +335,14 @@ export class Character {
       const m = o as SkinnedMesh;
       if (!m.isSkinnedMesh) return;
       m.castShadow = true;
+      // 4.93A-Fix: Schatten-Diät der Gesichtsteile – Augen, Iris, Glanz, Brauen, Wimpern, Mund liegen in der Kopf-Silhouette; ihr Schatten ist
+      // unsichtbar, kostete aber je Teil und Kaskade einen Zeichenaufruf (gemessen: 10 Gesichtsteile ≈ 25 % aller Tiefen-Zeichenaufrufe im
+      // Ultimate-Aufbau). Es werfen nur die großen, deckenden Gesichtsflächen (Haut).
+      if (/Face/i.test(m.name)) {
+        if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+        const mt = m.material as { transparent?: boolean } | undefined;
+        if (mt?.transparent || (m.geometry.boundingSphere?.radius ?? 0) < FACE_SHADOW_MIN_R) { m.castShadow = false; m.userData.faceDetail = true; }
+      }
       // Anime-Gesichter bleiben schattenfrei (sonst legt sich ein dunkler Haarschatten über die Augen)
       m.receiveShadow = !/Face/i.test(m.name);
       m.frustumCulled = true;

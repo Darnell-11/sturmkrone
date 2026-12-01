@@ -1,5 +1,40 @@
 # Was ist neu
 
+## 4.9.3b – Patch 4.93A-Fix: flüssige Nachbeben, keine neuen Shader nach der Vorschau, schnellerer Start, 3-Takt-Aufbau der Ultimates mit Manga-Tusche, Schulterkamera (01.12.2026)
+
+**Was du siehst**
+- **Ultimates in drei Takten (Akt 1, 0,00 – 1,05 s):** Takt 1 Helden-Nahaufnahme (Sichtfeld −11°) mit Himmelsbruch, Takt 2 ein 120°-Spiral-Orbit, während Blitze, Gestein bzw. Kiesel und Tropfen spiralförmig in die Fäuste gesogen werden, Takt 3 die Apex-Überladung (−14°) mit 55 ms Totenstille vor der Entladung – beim Schnellen und beim Kräftigen Faustkämpfer und beim Himmelssturz.
+- **Mehrtaktige Manga-Tusche-Frames (200 – 250 ms):** nur Tiefschwarz, Papierweiß und eine Signalfarbe, jeder Takt ein eigener Schlag mit Mikro-Hit-Stop: Schneller Faustkämpfer 3-Takt-Blitz-Stakkato (Blitzblau, 225 ms), Kräftiger Faustkämpfer 2-Takt-Tektonik-Bruch (Bernstein, 235 ms), Himmelssturz 3-Takt-Kataklysmus (Glutrot, 250 ms).
+- **Mitspieler** sehen Aufbau, Pose, Verdunkelung und alle Takte von außen; ihre Kamera bleibt frei, sie bekommen keinen fremden Vollbild-Frame, nur ein Beben unter 90 m.
+- **Flüssigere Kämpfe:** Nachbeben aller Ultimates jetzt 9 – 10 ms je Bild statt bis 19 ms (Schneller Faustkämpfer), Stufe 4 des Himmelssturzes 15 ms statt 23 ms; Treffer, Schwertbögen, Druckringe, Warnkreise, Geschosse, Nachbilder und Element-Einschläge entstehen nicht mehr als Einzelobjekte.
+- **4-Stufen-Kamera:** zu Fuß eine Schulterkamera (≈ 2,4 m, 58°), im Nahkampf ≈ 3,4 m mit Neigung im Sprint und in der Ausweichrolle und einem kurzen Zoom-Stoß bei Treffern, im Deckgefecht diagonal von oben, am Steuerrad gleitet die Kamera in 0,35 s auf das erhöhte Achterdeck (62°). Das Mausrad zoomt weiter.
+- **Am Steuerrad trifft nichts zu Fuß, zu Fuß trifft nichts ein Schiff** – jetzt als feste Sperre im Kampfsystem.
+- **Schnellerer Start:** bis zum Hauptmenü 7,3 s statt 8,4 – 8,7 s (gemessen im Build).
+
+**Technik (für Entwickler)**
+- **Instanz-Pools (Zero-GC):** `render/instancedFxPool.ts` (`InstancedFxPool`: `begin` → `putTRS`/`putAxes` → `end`, Hüllkugel der lebenden Teile wird beim Schreiben mitgeführt, `frustumCulled` an, `computeBoundingSphere()` für die genaue Rechnung). `combat/fx.ts` neu: Sterne, Schmier-Bögen (instanzierter Shader, Bogenweite je Instanz in `aArc`), Druckringe, Warnkreise in festen Feldern statt Sprite/Material/Lebenslisten-Eintrag je Treffer. `combat/actionFx.ts` (Nachbilder, Streifen), Geschosse in `combat/combat.ts` (Vorrat + drei Instanz-Netze statt Kugel/Ring/Material je Schuss), `faji/elementFx.ts` (alle zwölf Elemente über `CataclysmFx`, `setElementPool`). `CataclysmFx` führt je Grundform die Hüllkugel mit und prüft den Bildausschnitt. Burst-/Blitz-Optionen wiederverwendet (`bu`, `bd`, `bo` in `graphics/animeVfxForge.ts`), keine Objekt-Literale mehr im Nachbeben.
+- **Gemeinsamer Shader-Pool** `render/shaderPool.ts` (`SHADER_BUDGET` 175): durchscheinende doppelseitige Materialien zeichnen in EINEM Durchgang (`singlePass`, Sicherheitsnetz über `Material.prototype.onBeforeRender`, vor `compileAsync` über `singlePassTree`) – three.js übersetzte sonst Rück- und Vorderseite getrennt und suchte je Netz und Bild zweimal ein Programm; Instanz-Netze werfen Schatten ohne Instanzfarbe (`onBeforeShadow`/`onAfterShadow`); `poolMaterial`, `registerWarm` (Zielfächer, Schusslöcher; die Vorwärm-Stufe übersetzt auch das Segel im Enter-Zustand). Gemessen: Hauptmenü 155 → 148 Programme, nach dem Vorwärmen 169 – 173 → 161, nach Vorschau und allen Ultimates 179 – 184 → 163 – 167.
+- **AssetStreamingPool** `core/assetStreamingPool.ts`: LRU mit Budget (Handy 96 MB, PC 384 MB), Bereiche (`leaveScope` entsorgt beim Klassen-/Szenenwechsel Geometrien, Texturen, Puffer), gleichzeitige Anfragen laden einmal. Die fünf Kino-Effekt-Netze (`graphics/vfxMeshes.ts`, Bereich 'vfx') und die 14 Raid-Boss-Modelle (`streamGearModels`, Bereich 'raid') laden erst nach dem Hauptmenü (`SeaWorld.streamDeferred`); Spielstart und Klassenvorschau warten darauf.
+- **Schatten-Diät:** Gesichts-Kleinteile werfen keinen Schatten (`FACE_SHADOW_MIN_R`) und werden ab 24 m nicht gezeichnet (`FACE_DETAIL_RANGE`); ferne Schattenkaskaden zeichnen während der Kino-Regie seltener (`Environment.csmCinematic`). Gemessen waren im Ultimate-Aufbau bis 833 Tiefen-Zeichenaufrufe je Bild, ein Viertel davon Augen, Brauen, Wimpern und Mund.
+- **Regie:** `CHARGE_BEATS`/`CHARGE_END`/`chargeBeatAt`, `MANGA`/`MANGA_SEQUENCES` in `graphics/endgameDirector.ts` (Ultimates: `t1` = 1,05 s, `impactMs` = Länge der Folge, `hitStop` 0,02; Laufzeit-Größen `chargeBeat`, `orbitK`, `suckK`, `apexK`, `skyBreakK`, `silenceOn`). Kamera der Takte `CineKino.charge` in `graphics/ultimateCinematics.ts`; Effekte `KinoFx.skyBreak/spiralSuck/apexOverload` (auch für Mitspieler über `remoteUlt`); Totenstille `KinoTimes.apexMs` in `audio/kinoDsp.ts`; Folgen `AnimeImpactRig.impactBeats`, SVG-Filter `ui/animeImpactOverlay.ts` (`mangaTables`, `mangaFilterId`; drei Farben, kein WebGL-Shader). Ultimates dauern 3,55 / 3,65 / 4,2 s.
+- **Gesetz 3:** `CombatModeGate` in `combat/combatModes.ts` – `CombatSystem.applyHit/abilityHit/massHit` fragen `modeGate.allows(...)`, die Welt setzt den Modus je Bild.
+- **Kamera:** `graphics/shoulderCamRig.ts` (`CAM_STAGES`, `camStageOf`, `ShoulderCamRig`); `SeaWorld` nutzt Abstand × Spieler-Zoom (`FOOT_DIST_REF`), Höhe, Schulterversatz, Seitwinkel, Sichtfeld und Sprint-Roll; am Steuerrad Achterdeck-Versatz (`helmCamK`) und Übergang `CAM_STAGES.helm.blend`.
+- **Blender-Netze:** `node scripts/audit-vfx-glb.mjs` prüft alle fünf `.glb` (Teile, R Kern / G Aura / B Phase, Kopplung der Phase an den UV-Lauf, höchstens zwei Material-Arten, keine Texturen). Befund: glTF speichert v gespiegelt – B fällt mit v (|r| ≥ 0,76), die Muster laufen trotzdem vom Kern zum Schweif; der Kommentar in `vfxMeshes.ts` war falsch und ist korrigiert.
+- **Messung (Build, Port 8799, RTX 5070 Ti, Ultra, 1728 × 1080):**
+
+  | Wert | vorher (4.9.3a) | jetzt |
+  | --- | --- | --- |
+  | Start bis Hauptmenü | 8,4 – 8,7 s | 7,25 – 7,41 s |
+  | Programme Hauptmenü / vorgewärmt | 155 / 169 – 173 | 148 / 161 |
+  | Programme nach Vorschau und allen Ultimates | 179 – 184 | 163 – 167 |
+  | Nachbeben Schneller Faustkämpfer | 18,8 ms | 9,1 ms |
+  | Nachbeben Kräftiger Faustkämpfer | 12,6 ms | 10,4 ms |
+  | Himmelssturz Stufe 4 | 22,6 ms | 15,0 ms |
+  | Aufbau-Akt Kräftiger Faustkämpfer | 16,5 ms | 11,0 ms |
+
+- Tests: `tests/phase493aFixPoolsShaderStreamingCamera.test.ts` (19), angepasst: Akt-1-Dauer und Ultimate-Längen in `fajiAndKataklysmusUltimates.test.ts` und `phase493aAudioDirectorAndBrawlerVfx.test.ts`; 1 586 Tests grün. Prüfskripte `qa_tmp/f493_*.js` (Basis/Zeiten, Programm-Wächter, Startphasen, Zeichenaufrufe, Abschluss mit zwei Tabs 1440 × 900 und 390 × 844 / 844 × 390), Server-Hilfen `qa_tmp/serve8799.ps1` / `stop8799.ps1`.
+- Offen: kein echtes Handy und kein Gamepad geprüft; zwei Programm-Varianten (Schatten der Palmen im Licht der Bühnenlaterne) entstehen weiter erst beim ersten Auftreten (innerhalb des Budgets); der allererste Aufruf einer frischen Installation (Service-Worker, leerer Cache) braucht ≈ 9,6 s.
+
 ## 4.9.3a – Phase 4.93A: Kino-Endgame-Regie für Faustkämpfer und Himmelssturz, Kino-Klang, Mitspieler sehen alles (27.11.2026)
 
 **Was du siehst**

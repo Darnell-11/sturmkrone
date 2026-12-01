@@ -31,8 +31,11 @@ export const KINO = {
   out: 0.9,
 } as const;
 
-/** Zeiten eines Klangs (s ab Start): Ende der Aufladung, Treffermoment, Gesamtdauer; Stille-Senke (ms) */
-export interface KinoTimes { t1: number; t2: number; total: number; silenceMs: number }
+/**
+ * Zeiten eines Klangs (s ab Start): Ende der Aufladung, Treffermoment, Gesamtdauer; Stille-Senke vor dem Einschlag (ms); 4.93A-Fix: Totenstille
+ * am Apex von Akt 1 (ms, nur Ultimates – die Aufladung bricht so lange vor der Entladung ab)
+ */
+export interface KinoTimes { t1: number; t2: number; total: number; silenceMs: number; apexMs?: number }
 
 /**
  * Kennlinie der Bass-Sättigung: y = tanh(drive · (x + asym · x²)) ÷ tanh(drive). Monoton, |y| ≤ 1, um 0 fast linear (subtil); der tanh-Anteil
@@ -220,6 +223,10 @@ export class KinoDsp {
     const T0 = c.currentTime + KINO.lead, T1 = T0 + tm.t1, T2 = T0 + Math.max(tm.t1 + 0.05, tm.t2);
     const sil = Math.min(tm.silenceMs > 0 ? tm.silenceMs : cue.silenceMs, (T2 - T1) * 500) / 1000;
     const Ts = T2 - sil;
+    // 4.93A-Fix: Totenstille am Apex (Ende von Akt 1): Sog und Puls brechen `apexMs` vor der Entladung ab, die Entladung (Schicht 2) setzt
+    // danach in die Stille ein
+    const apex = Math.max(0, Math.min(0.12, (tm.apexMs ?? 0) / 1000));
+    const Ta = apex > 0 ? T1 - apex : Ts;
     const v = this.pick(T0);
     v.busyUntil = T0 + tm.total + cue.afterDur + 0.4;
     this.place(v, T0, pan, sea, gain);
@@ -228,17 +235,17 @@ export class KinoDsp {
     v.pinkIn.gain.cancelScheduledValues(T0); v.pinkIn.gain.setValueAtTime(pinkOn, T0);
     v.brownIn.gain.cancelScheduledValues(T0); v.brownIn.gain.setValueAtTime(1 - pinkOn, T0);
     v.g1.gain.cancelScheduledValues(T0); v.g1.gain.setValueAtTime(0.0001, T0);
-    v.g1.gain.linearRampToValueAtTime(cue.chargeGain, T1);
-    v.g1.gain.setValueAtTime(cue.chargeGain, Ts - 0.004); v.g1.gain.linearRampToValueAtTime(0.0001, Ts);
+    v.g1.gain.linearRampToValueAtTime(cue.chargeGain, apex > 0 ? Ta - 0.004 : T1);
+    v.g1.gain.setValueAtTime(cue.chargeGain, (apex > 0 ? Ta : Ts) - 0.004); v.g1.gain.linearRampToValueAtTime(0.0001, apex > 0 ? Ta : Ts);
     v.bp1.frequency.cancelScheduledValues(T0); v.bp1.frequency.setValueAtTime(cue.sweepFrom, T0);
     v.bp1.frequency.exponentialRampToValueAtTime(cue.sweepTo, Ts);
     v.sub1.frequency.cancelScheduledValues(T0); v.sub1.frequency.setValueAtTime(cue.pulseHz, T0); v.sub1.frequency.linearRampToValueAtTime(cue.pulseHz * 1.08, T1);
     v.lfo.frequency.cancelScheduledValues(T0); v.lfo.frequency.setValueAtTime(cue.pulseRate, T0); v.lfo.frequency.linearRampToValueAtTime(cue.pulseRate * 1.8, Ts);
     const half = cue.pulseGain * 0.5;
-    v.gSub.gain.cancelScheduledValues(T0); v.gSub.gain.setValueAtTime(0.0001, T0); v.gSub.gain.linearRampToValueAtTime(half, T1);
-    v.gSub.gain.setValueAtTime(half, Ts - 0.004); v.gSub.gain.linearRampToValueAtTime(0.0001, Ts);
-    v.lfoDepth.gain.cancelScheduledValues(T0); v.lfoDepth.gain.setValueAtTime(0, T0); v.lfoDepth.gain.linearRampToValueAtTime(half, T1);
-    v.lfoDepth.gain.setValueAtTime(half, Ts - 0.004); v.lfoDepth.gain.linearRampToValueAtTime(0, Ts);
+    v.gSub.gain.cancelScheduledValues(T0); v.gSub.gain.setValueAtTime(0.0001, T0); v.gSub.gain.linearRampToValueAtTime(half, apex > 0 ? Ta - 0.004 : T1);
+    v.gSub.gain.setValueAtTime(half, (apex > 0 ? Ta : Ts) - 0.004); v.gSub.gain.linearRampToValueAtTime(0.0001, apex > 0 ? Ta : Ts);
+    v.lfoDepth.gain.cancelScheduledValues(T0); v.lfoDepth.gain.setValueAtTime(0, T0); v.lfoDepth.gain.linearRampToValueAtTime(half, apex > 0 ? Ta - 0.004 : T1);
+    v.lfoDepth.gain.setValueAtTime(half, (apex > 0 ? Ta : Ts) - 0.004); v.lfoDepth.gain.linearRampToValueAtTime(0, apex > 0 ? Ta : Ts);
     // ----- Schicht 2: Bewegungs-Transient (Riss mit schneller Tonhöhen-Hüllkurve) und Doppler-Schwung -----
     v.bp2.frequency.cancelScheduledValues(T0); v.bp2.frequency.setValueAtTime(cue.whipFrom, T1);
     v.bp2.frequency.exponentialRampToValueAtTime(cue.whipTo, T1 + 0.11);

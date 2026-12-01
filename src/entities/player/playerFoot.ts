@@ -218,6 +218,8 @@ export class PlayerFoot implements PlayerTarget {
 
   // Darstellung
   private anim = '';
+  /** 4.93A-Fix: läuft gerade die Ausweichrolle (Kamera: Sprint-Roll) */
+  get dodging(): boolean { return this.anim === 'dash'; }
   private moveAction: AnimationAction | null = null;
   private moveShown = -1;
   private realSpeed = 0;

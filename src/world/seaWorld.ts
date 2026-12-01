@@ -29,6 +29,9 @@ import {
   type Intersection,
   type Line,
 } from 'three';
+import { CAM_STAGES, ShoulderCamRig, camStageOf } from '../graphics/shoulderCamRig';
+/** 4.93A-Fix: Bezug des Spieler-Zooms zu Fuß (bisheriger Standardabstand, m) – die 4-Stufen-Kamera skaliert ihren Abstand damit */
+const FOOT_DIST_REF = 6.5;
 import { SeaSpray } from './seaSpray';
 import { ShipLightRig } from '../render/shipLights';
 import type { Input } from '../core/input/input';
@@ -115,6 +118,7 @@ import { UltimateCinematics, kickDirection, makeAnchors, makeCam, reachTarget, t
 import { sightGridHit, sightGridOf } from '../graphics/sightGrid';
 import { CataclysmFx } from '../combat/cataclysmFx';
 import { loadVfxMeshes, vfxMeshesReady } from '../graphics/vfxMeshes';
+import { BOSS_MODELS, streamGearModels } from '../entities/character/gear/glbGear';
 import { AnimeVfxForge } from '../graphics/animeVfxForge';
 import { CataclysmDirector } from './cataclysmDirector';
 import { createFighter, type FighterState } from '../combat/actionCombatEngine';
@@ -163,7 +167,7 @@ import type { RaidPartyContext } from '../raid/raidTypes';
 import type { LootOwned } from '../raid/raidLoot';
 import { MARINE_SERVICE_STANDING } from '../raid/raidRules';
 import { SmokeSystem } from './smoke';
-import { setElementSmoke } from '../faji/elementFx';
+import { setElementPool, setElementSmoke } from '../faji/elementFx';
 import { distToSegment, wrapAngle } from '../core/mathUtil';
 import { DebrisSystem } from './debris';
 import { islandLabel, islandTerrainSteps, OUTPOST_PIER, outpost, plant, ROCK_TYPES, rockFormation, styleKit, volcano, type StyleKit } from './islandStyle';
@@ -448,7 +452,7 @@ export class SeaWorld {
   private kinoVoice = -1;
   /** Ursprung, Ziel und Richtung der laufenden Regie-Aktion; `sea` = über dem Meer bzw. vom Steuerrad */
   private readonly kinoAt = { ox: 0, oy: 0, oz: 0, tx: 0, ty: 0, tz: 0, yaw: 0, sea: false, reach: 0 };
-  private readonly kinoTimes = { t1: 0, t2: 0, total: 0, silenceMs: 0 };
+  private readonly kinoTimes = { t1: 0, t2: 0, total: 0, silenceMs: 0, apexMs: 0 };
   /** Treffer einer Form vom Steuerrad im Treffermoment (Zielschiff, Schaden, Platz der Form) */
   private readonly kinoHelmHit = { t: null as EnemyShip | null, dmg: 0, slot: 0, style: '' };
   /** Sprung des Kapitäns auf die Bugreling während einer Form am Steuerrad (Anteil 0 … 1) */
@@ -516,6 +520,11 @@ export class SeaWorld {
   /** Fokus-Puls für Paraden und finale Boss-Treffer */
   readonly focusPulse = new FocusPulse();
   private readonly camBlend = new CameraBlend();
+  /** 4.93A-Fix: 4-Stufen-Kamera (Erkundung, Nahkampf, Deckgefecht, Steuerrad-Kommando) */
+  readonly camRig = new ShoulderCamRig();
+  private camRigYaw = 0;
+  /** Steuerrad-Kommando: Übergang auf das erhöhte Achterdeck (0 … 1, 0,35 s) */
+  private helmCamK = 0;
   private readonly armFoot = new SpringArm(FOOT_ARM);
   /** prüft den überblendeten Weg zu Fuß (ohne eigene Glättung) */
   private readonly armBlend = new SpringArm(BLEND_ARM);
@@ -814,8 +823,11 @@ export class SeaWorld {
       this.spray.emit(big ? 14 : 5, x, this.env.heightAt(x, z) + 0.1, z, { speed: big ? 2.5 : 1.5, up: big ? 5 : 3, life: 0.8, color: FOAM_COL, spread: 0.3 });
     };
     this.cataclysmFx = new CataclysmFx(this.scene);
-    // 4.93A: die Blender-Netze der Kino-Endgame-Regie lädt `main.ts` vor dem Bau der Welt; kam die Welt früher (Prüfaufbau), übernimmt der Pool sie nach
-    if (!vfxMeshesReady()) void loadVfxMeshes().then(() => { this.cataclysmFx.adoptMeshes(); });
+    // 4.93A-Fix: Element-Einschläge (Faji, Seekräfte) zeichnen über die Instanz-Netze dieses Pools
+    setElementPool(this.cataclysmFx);
+    // 4.93A-Fix: die Blender-Netze der Kino-Endgame-Regie streamt der AssetStreamingPool nach dem Hauptmenü (`streamDeferred`); der Pool
+    // übernimmt sie, sobald sie da sind (bis dahin zeichnen ihre Grundformen nichts)
+    if (vfxMeshesReady()) this.cataclysmFx.adoptMeshes();
     this.cataclysmFx.setCamera(this.camera);
     this.vfx = new AnimeVfxForge(this.cataclysmFx);
     this.cataclysm = this.makeCataclysm();
@@ -1395,7 +1407,9 @@ export class SeaWorld {
     if (!this.combat && this.overlay) {
       this.fx = new CombatFx(this.scene, this.sparks, this.dust);
       this.fx.decals.ground = (x, z) => this.groundProxy.height(x, z);
+      this.fx.cam = this.camera;
       this.actionFx = new ActionFx(this.scene);
+      this.actionFx.cam = this.camera;
       this.naval = new NavalSystem(this.scene, this.seaEnv, this.fx, this.overlay, this.spray, this.sparks, this.ground, {
         shake: (a) => { this.shake = Math.max(this.shake, a); },
         kick: (dx, dz, k) => this.hitShake.impulse(dx, 0, dz, k),
@@ -1421,7 +1435,7 @@ export class SeaWorld {
       this.createSeaEvents();
       this.combat = new CombatSystem(this.scene, this.fx, this.overlay, assets, this.groundProxy, {
         heal: (n) => { if (this.foot) this.foot.hp = Math.min(this.foot.maxHp, this.foot.hp + n); },
-        hitstop: (t, scale = 0.05) => { this.hitstop.t = Math.max(this.hitstop.t, t); this.hitstop.scale = Math.min(this.hitstop.scale, scale); },
+        hitstop: (t, scale = 0.05) => { this.hitstop.t = Math.max(this.hitstop.t, t); this.hitstop.scale = Math.min(this.hitstop.scale, scale); this.camRig.punch(Math.min(1, t * 9)); },
         shake: (a) => { this.shake = Math.max(this.shake, a); },
         impact: (dx, dz, k) => this.impact(dx, dz, k),
         kill: (e) => { if (e.def.raid === 'boss' || e.def.boss) this.focusPulse.trigger(1, 1.3); this.onKill(e); },
@@ -2097,7 +2111,7 @@ export class SeaWorld {
   /** Kampfmodus der Spielfigur: am Steuerrad (auch ein Wirken, das vom Steuerrad ausging) oder zu Fuß */
   combatMode(): CombatMode { return combatModeOf({ sailing: this.mode === 'sail', helmCast: this.helmUlt.live }); }
 
-  private kinoTm(tl: DirectorTimeline) { const k = this.kinoTimes; k.t1 = tl.t1; k.t2 = tl.t2; k.total = tl.total; k.silenceMs = tl.silenceMs; return k; }
+  private kinoTm(tl: DirectorTimeline) { const k = this.kinoTimes; k.t1 = tl.t1; k.t2 = tl.t2; k.total = tl.total; k.silenceMs = tl.silenceMs; k.apexMs = tl.apexSilenceMs; return k; }
 
   /** Boden- bzw. Wasserhöhe für die Regie-Effekte */
   private kinoY(x: number, z: number, y: number): number {
@@ -2593,7 +2607,10 @@ export class SeaWorld {
       // gerichteter Kamera-Stoß, Schicht 3 + 4 der Kino-DSP – kein alter Einzelton, kein Fokus-Puls
       const tl = DIRECTOR_TIMELINES[def.kino.action];
       this.kino.impactNow();
-      this.animeRig.impactFor(def.kino.impactMs, def.kino.impactStyle, this.impactLift());
+      // 4.93A-Fix: szenenspezifische Manga-Tusche-Folge (3-Takt-Blitz-Stakkato, 2-Takt-Tektonik-Bruch, 3-Takt-Kataklysmus) – nur die eigene
+      // Aktion; Mitspieler bekommen nie einen fremden Vollbild-Frame (`world/remoteActionStage.ts`)
+      if (tl.manga) this.animeRig.impactBeats(tl.manga.beats, tl.manga.signal, this.impactLift());
+      else this.animeRig.impactFor(def.kino.impactMs, def.kino.impactStyle, this.impactLift());
       if (this.foot) { kickDirection(def, this.foot.yaw, CINE_KICK); this.hitShake.impulse(CINE_KICK.x, CINE_KICK.y, CINE_KICK.z, def.kick); }
       this.hitShake.shake(1);
       const A = this.cineAnchors;
@@ -4822,6 +4839,10 @@ export class SeaWorld {
       this.fauna.update(dt, pp.x, pp.z, 1 - this.env.palette.sunVis, (x, z) => this.ground.height(x, z), (x, z) => this.env.heightAt(x, z));
     }
     this.updateNpcs(dt);
+    // 4.93A-Fix: ferne Schattenkaskaden während der Kino-Regie eines Ultimates seltener zeichnen
+    this.env.csmCinematic = this.cine.active;
+    // 4.93A-Fix (Gesetz 3): Kampfmodus je Bild an den Torwächter des Kampfsystems
+    this.combat?.modeGate.set(this.combatMode());
     this.combat?.update(dt, this.camera);
     this.updateCrew(dt);
     // 4.6H: Abklingzeiten und Zeitachse der Offiziers-Assists (Spielzeit)
@@ -5620,6 +5641,20 @@ export class SeaWorld {
   }
 
   /** Belagerung beginnen: Instanz bauen, Hauptkarte pausieren, Flotte vor die Küste. false, wenn gerade nicht möglich */
+  private deferred: Promise<void> | null = null;
+  /**
+   * 4.93A-Fix: was nicht zum Hauptmenü gehört, lädt danach über den AssetStreamingPool – die Kino-Effekt-Netze (Bereich 'vfx', der
+   * Effekt-Pool übernimmt sie) und die Modelle der Raid-Endbosse (Bereich 'raid'). Einmal; ein Spielstart und die Vorschau warten darauf.
+   */
+  streamDeferred(): Promise<void> {
+    if (this.deferred) return this.deferred;
+    this.deferred = Promise.all([
+      loadVfxMeshes().then(() => { this.cataclysmFx.adoptMeshes(); }),
+      streamGearModels(BOSS_MODELS, 'raid'),
+    ]).then(() => {}, (e) => { console.warn('Nachladen nach dem Hauptmenü unvollständig', e); });
+    return this.deferred;
+  }
+
   startRaid(def: IslandDef, ctx: RaidPartyContext, opts: { level: number; playerId: string; firstClear: boolean; conquestsBefore?: number; owned?: () => LootOwned }): boolean {
     if (this.raid || !this.naval || !this.combat || !this.assets) return false;
     const align = def.factionId === 'marine' ? 'marine' : this.playerFaction === 'pirat' ? 'marine' : 'pirat';
@@ -7039,21 +7074,32 @@ export class SeaWorld {
       const sky = inCab ? 0 : this.skyLookK;
       // 4.93A: Low-Angle-Zoom der Kino-Endgame-Regie (Formen): die Kamera sinkt hinter der Figur ab und rückt heran
       const kf = this.kino.active && this.kino.mode === 'foot' && !this.cine.active && !inCab ? this.kino : null;
-      const fPitch0 = inCab ? Math.max(this.footPitch, 0.95) : this.footPitch + (0.1 - this.footPitch) * sky;
+      // 4.93A-Fix: 4-Stufen-Kamera – Erkundung/Deck (Schulter, ~2,4 m, 58°), Nahkampf (~3,4 m, Sprint-Roll, Hit-Punch), Deckgefecht
+      // (diagonal überhöht); Abstand × Zoom des Spielers (Mausrad, Bezug FOOT_DIST_REF)
+      const rig = this.camRig;
+      rig.setStage(camStageOf({ onFoot: true, sailing: false, combatK: this.foot.combatK, onDeck: !!this.deckGround, boarding: !!this.boarding }));
+      const turn = (MathUtils.euclideanModulo(this.footYaw - this.camRigYaw + Math.PI, Math.PI * 2) - Math.PI) / Math.max(1e-3, frameDt);
+      this.camRigYaw = this.footYaw;
+      this.helmCamK = 0;
+      rig.update(frameDt, MathUtils.clamp((p.speed - 4.5) / 3.5, 0, 1), p.dodging, turn);
+      const fPitch0 = inCab ? Math.max(this.footPitch, 0.95) : Math.max(rig.pitchMin * (1 - sky), this.footPitch + (0.1 - this.footPitch) * sky);
       const fPitch = kf ? fPitch0 + (0.06 - fPitch0) * Math.min(1, kf.lowK) * 0.7 : fPitch0;
       const cp = Math.cos(fPitch);
       // Zielerfassung: Kamera rückt mit wachsendem Abstand zum Ziel zurück und blickt ein Stück zu ihm hin (Figur und Ziel im Bild)
       const ld = Math.hypot(this.lockDX, this.lockDZ);
       const lk = this.lockK * (ld > 0.01 ? 1 : 0);
-      const dist = Math.min(this.footDist + lk * MathUtils.clamp((ld - 5) * 0.3, 0, 3.5), inCab ? 4.8 : 99);
+      const dist = Math.min(rig.distFor(this.footDist / FOOT_DIST_REF) + lk * MathUtils.clamp((ld - 5) * 0.3, 0, 3.5), inCab ? 4.8 : 99);
       const shift = ld > 0.01 ? (lk * Math.min(3.2, ld * 0.28)) / ld : 0;
       // Fokus-Puls (Parade, Finisher): kurz näher heran
       const distF = dist * this.focusPulse.distK * (kf ? 1 - 0.16 * Math.min(1, kf.lowK) : 1);
-      this.tmp.set(px - Math.sin(this.footYaw) * distF * cp, py + 1.4 + Math.sin(fPitch) * distF, pz - Math.cos(this.footYaw) * distF * cp);
+      // Schulter rechts (in der Kajüte und beim Blick zum Himmel mittig), Seitwinkel im Deckgefecht
+      const sideK = inCab ? 0 : rig.side * (1 - sky), camYaw = this.footYaw + (inCab ? 0 : rig.yawOffset);
+      const rx = -Math.cos(this.footYaw) * sideK, rz = Math.sin(this.footYaw) * sideK, hgt = inCab ? 1.4 : rig.height;
+      this.tmp.set(px - Math.sin(camYaw) * distF * cp + rx, py + hgt + Math.sin(fPitch) * distF, pz - Math.cos(camYaw) * distF * cp + rz);
       // Wunschposition weich nachführen, dann Spring-Arm vom Kopf der Figur: Fels, Hänge, Bauten, Brücken (darüber und darunter), Stege und Rümpfe
       if (!this.footWantInit) { this.footWant.copy(this.tmp); this.footWantInit = true; }
       else this.footWant.lerp(this.tmp, smoothK(10, frameDt));
-      this.camAnchor.set(px, py + 1.4, pz);
+      this.camAnchor.set(px + rx * 0.5, py + Math.min(hgt, 1.6), pz + rz * 0.5);
       this.gatherCam(px, pz, distF + 6);
       this.armFoot.solve(this.camAnchor, this.footWant, this.camWorld, frameDt, cam.position);
       // Peitschen-Schwenk (Phase 2): der Blick schnellt der Flugbahn hinterher
@@ -7062,7 +7108,9 @@ export class SeaWorld {
         const dx = this.kinoAt.tx - px, dz = this.kinoAt.tz - pz, dl = Math.hypot(dx, dz);
         if (dl > 0.5) { const w = kf.whipK * Math.min(3.2, dl * 0.35) / dl; wx = dx * w; wz = dz * w; }
       }
-      cam.lookAt(px + this.lockDX * shift + Math.sin(this.footYaw) * sky * 4 + wx, py + 1.3 + sky * 3.2, pz + this.lockDZ * shift + Math.cos(this.footYaw) * sky * 4 + wz);
+      cam.lookAt(px + this.lockDX * shift + Math.sin(this.footYaw) * sky * 4 + wx + rx, py + 1.3 + (hgt - 1.4) * 0.6 + sky * 3.2, pz + this.lockDZ * shift + Math.cos(this.footYaw) * sky * 4 + wz + rz);
+      // Sprint-Roll (Nahkampf, Erkundung): die Kamera neigt sich in Sprint, Kurve und Ausweichrolle
+      if (Math.abs(rig.roll) > 1e-4 && !inCab) cam.rotateZ(rig.roll);
       this.focus.set(px, py + 1, pz);
     } else if (inMenu) {
       this.camSailInit = false;
@@ -7108,11 +7156,18 @@ export class SeaWorld {
       const wantFade = tk > 0.5;
       if (wantFade !== this.sailFaded) this.setSailFade(this.ship, wantFade);
       // Dünung: der Drehpunkt hebt und senkt sich langsam und begrenzt mit dem Wasser am Schiff (verträglich gegen Reisekrankheit)
-      const pivotY = 1.5 + this.swell.update(env.heightAt(x, z), frameDt) * (1 - tk);
+      // 4.93A-Fix: Steuerrad-Kommando – der Drehpunkt rückt weich (0,35 s) auf das erhöhte Achterdeck (achtern, Kastellhöhe), Sichtfeld 62°
+      const rig = this.camRig, HS = CAM_STAGES.helm;
+      rig.setStage('helm');
+      rig.update(frameDt);
+      this.helmCamK = Math.min(1, this.helmCamK + frameDt / HS.blend);
+      const qk = (1 - tk) * this.helmCamK * this.helmCamK * (3 - 2 * this.helmCamK), qd = L * HS.dist * qk;
+      const qx = -Math.sin(h) * qd, qz = -Math.cos(h) * qd;
+      const pivotY = 1.5 + HS.height * qk + this.swell.update(env.heightAt(x, z), frameDt) * (1 - tk);
       const ce = Math.cos(E);
-      this.tmp.set(this.camAx + Math.sin(this.camAz) * ce * R, pivotY + Math.sin(E) * R, this.camAz2 + Math.cos(this.camAz) * ce * R);
+      this.tmp.set(this.camAx + qx + Math.sin(this.camAz) * ce * R, pivotY + Math.sin(E) * R, this.camAz2 + qz + Math.cos(this.camAz) * ce * R);
       // Spring-Arm vom Schiff zur Kamera: Klippen, Inseln, Stege und andere Rümpfe ziehen die Kamera heran, Wasser bleibt unter ihr
-      this.camAnchor.set(this.camAx, pivotY + 2 + L * 0.08, this.camAz2);
+      this.camAnchor.set(this.camAx + qx, pivotY + 2 + L * 0.08, this.camAz2 + qz);
       this.gatherCam(this.camAx, this.camAz2, R + 20);
       this.armSea.solve(this.camAnchor, this.tmp, this.camWorld, frameDt, cam.position);
       // Blick: immer in Blickrichtung der Kamera vor das Schiff (das Schiff steht im unteren Bilddrittel); mit Gegner Richtung Feind, in der Draufsicht genau auf das Schiff.
@@ -7127,7 +7182,7 @@ export class SeaWorld {
         const dx = this.kinoAt.tx - x, dz = this.kinoAt.tz - z, dl = Math.hypot(dx, dz);
         if (dl > 1) { const w = ks.whipK * Math.min(46, dl * 0.3) / dl; swx = dx * w; swz = dz * w; }
       }
-      cam.lookAt(x + vx * ahead + swx, 2, z + vz * ahead + swz);
+      cam.lookAt(x + vx * ahead + swx + qx * 0.4, 2 + HS.height * qk * 0.5, z + vz * ahead + swz + qz * 0.4);
       // Die Kamera rollt leicht mit dem Schiff: Dünung und Rückstoß der Breitseiten werden spürbar (in der Draufsicht nicht)
       const g = s.model.group.rotation;
       const rel = this.camAz + Math.PI - h;
@@ -7178,7 +7233,9 @@ export class SeaWorld {
       const want = seaMode ? dynamicFovExtra(Math.abs(s0.speed) / vmax, Math.max(0, this.lastFlow - 1), s0.boost > 0 ? 1 : 0) : 0;
       const extra = this.fovExtra.step(want, 2.2, frameDt);
       // 4.93A: Sichtfeld der Kino-Endgame-Regie (Aufbau −5° … −11°, Nachbeben +7°); Ultimates führen ihr Sichtfeld über ihre Einstellungen
-      let fov = baseFov(innerWidth, innerHeight) + extra + this.focusPulse.fovDelta + (this.cine.active ? 0 : this.kino.fovDelta);
+      // 4.93A-Fix: Grund-Sichtfeld aus der 4-Stufen-Kamera (zu Fuß 58° / 60°, am Steuerrad 62°; Hochformat + 12°) statt fest 55°
+      const rigFov = !this.yardOn && (this.mode === 'foot' || seaMode) ? this.camRig.fovFor(innerHeight > innerWidth) : baseFov(innerWidth, innerHeight);
+      let fov = rigFov + extra + this.focusPulse.fovDelta + (this.cine.active ? 0 : this.kino.fovDelta);
       // Zwischensequenz: Sichtfeld der Einstellung (Gesicht eng, Himmel weit)
       if (this.rigFovK > 0) fov += (this.rigFov - fov) * this.rigFovK;
       if (Math.abs(cam.fov - fov) > 0.01) cam.fov = fov;
@@ -7198,7 +7255,8 @@ export class SeaWorld {
           this.footWantInit = false;
         }
       } else if (key !== this.camKey || jump > 4) {
-        if (this.camKey !== '' && !(key === 'menu' && this.camKey === 'menu')) this.camBlend.start(this.focus, jump > 60 ? 1.1 : this.camKey === 'menu' ? 1.0 : 0.7);
+        // 4.93A-Fix: vom Deck ans Steuerrad gleitet die Kamera in 0,35 s auf das erhöhte Achterdeck (Steuerrad-Kommando)
+        if (this.camKey !== '' && !(key === 'menu' && this.camKey === 'menu')) this.camBlend.start(this.focus, jump > 60 ? 1.1 : this.camKey === 'menu' ? 1.0 : key === 'sail' && this.camKey === 'foot' ? CAM_STAGES.helm.blend : 0.7);
         this.camKey = key;
         this.armFoot.reset(); this.armSea.reset(); this.armYard.reset(); this.armBlend.reset(); this.swell.reset();
         this.footWantInit = false;

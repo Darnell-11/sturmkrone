@@ -25,7 +25,7 @@ import { Vector3 } from 'three';
 import type { CataclysmKind, UltimateSpec } from '../data/actionKit';
 import type { HandPoseId } from '../data/characterRig';
 import { orbitBlend } from './cameraRig';
-import { DIRECTOR_TIMELINES, type DirectorActionId } from './endgameDirector';
+import { CHARGE_BEATS, CHARGE_END, DIRECTOR_TIMELINES, chargeBeatAt, type DirectorActionId } from './endgameDirector';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Typen
@@ -64,7 +64,7 @@ export const CINE = {
   /** Sichtprüfung: so frei gilt eine Einstellung als frei */
   freeOk: 0.98,
   /** 4.93A: Akt-Dauern und Gesamtdauer der Kino-Endgame-Ultimates (echte s) */
-  kinoPrep: [0.9, 1.0], kinoBuild: [0.5, 1.7], kinoImpact: [1.6, 2.1], kinoTotal: [3.4, 4.2],
+  kinoPrep: [1.05, 1.05], kinoBuild: [0.5, 1.7], kinoImpact: [1.45, 2.1], kinoTotal: [3.4, 4.2],
 } as const;
 
 /** Bezugspunkte der Einstellungen */
@@ -137,6 +137,11 @@ export interface CineKino {
   impactMs: number; impactStyle: 'ink' | 'inkInv' | 'inkBlue'; hitStop: number;
   /** zweite Einstellung in Akt 2 ab diesem Anteil (harter Schnitt) – Himmelssturz: die Kamera begleitet den Sturzflug des Kolosses */
   cut?: { at: number; shot: CineShot };
+  /**
+   * 4.93A-Fix: Akt 1 in drei Takten (`CHARGE_BEATS`): Helden-Nahaufnahme mit −11°, Spiral-Orbit über 120°, Apex-Überladung mit −14°.
+   * Die Einstellungen schließen nahtlos aneinander an (Ende eines Takts = Anfang des nächsten).
+   */
+  charge?: readonly [CineShot, CineShot, CineShot];
 }
 
 export interface UltimateCinematic {
@@ -176,9 +181,9 @@ export const GRADE_BLEND = 0.08;
 // ---------------------------------------------------------------------------------------------------------------
 
 /** 4.93A: Kino-Zusatz eines Ultimates aus seiner Zeitachse (Impact-Frame und Hit-Stop stehen nur dort) */
-function kinoOf(action: DirectorActionId, cut?: CineKino['cut']): CineKino {
+function kinoOf(action: DirectorActionId, charge: CineKino['charge'], cut?: CineKino['cut']): CineKino {
   const tl = DIRECTOR_TIMELINES[action];
-  return { action, impactMs: tl.impactMs, impactStyle: tl.impactStyle, hitStop: tl.hitStop, cut };
+  return { action, impactMs: tl.impactMs, impactStyle: tl.impactStyle, hitStop: tl.hitStop, cut, charge };
 }
 
 const K = (at: CineAnchorId, dist: number, az: number, dy: number, look: CineAnchorId, ly: number, fov: number, ahead = 0, roll = 0): CineKey => ({ at, dist, az, dy, look, ly, fov, ahead, roll });
@@ -197,7 +202,7 @@ export const ULTIMATE_CINEMATICS: Readonly<Record<CataclysmKind, UltimateCinemat
       'Vorhut-Bombardement: fünf brennende Meteoriten durchschlagen die glutrot-violette Wolkendecke; dann rast der 45 m große Koloss mit Plasma-Bugwelle herab, die Kamera begleitet den Sturzflug',
       'Stille, invertierter Schwarz-Weiß-Impact-Frame, 120 m hohe Wasser- bzw. Lava-Fontäne, aufgerissener Krater, zerbrechende Kriegsschiffe',
     ],
-    dur: [0.9, 1.7, 1.6],
+    dur: [1.05, 1.7, 1.45],
     pose: P('gravityCall', 'Hand zum aufreißenden Himmel', { clip: [0.0, 0.2], look: 0.55, lean: -0.14, lift: 0.5, handR: 'offen', handL: 'offen', reachR: [-0.3, 1.5, 0.3, -0.14, 2.1, 0.14], hold: true, whirl: 6 }),
     sky: 'starSpiral', threat: 'colossus',
     shots: [
@@ -214,7 +219,14 @@ export const ULTIMATE_CINEMATICS: Readonly<Record<CataclysmKind, UltimateCinemat
     // Stufe 3: Verfolgungskamera seitlich vor dem Koloss (der Anker `threat` wandert mit ihm herab) – aus 215 → 150 m, erst von unten gegen
     // den glutroten Himmel, am Ende knapp über ihm. Näher als 120 m steht die Kamera in der Plasma-Bugwelle (36 m Radius, 130 m Schweif):
     // dann füllt die leuchtende Hülle das ganze Bild und der gefurchte Brocken ist nicht mehr zu erkennen
-    kino: kinoOf('kosmos.u', { at: 0.9 / 1.7, shot: S(K('threat', 215, 1.95, -34, 'threat', -10, 46), K('threat', 150, 2.25, 12, 'threat', -8, 56), 'linear') }),
+    kino: kinoOf('kosmos.u', [
+      // Takt 1: Helden-Nahaufnahme von vorn links, der Himmel bricht auf (54° → 43°)
+      S(K('origin', 4.6, 0.62, 1.0, 'head', 0.35, 54), K('origin', 2.5, 0.9, 0.75, 'head', 0.4, 43), 'out'),
+      // Takt 2: Spiral-Orbit um 120° hinter den Kapitän, die Kamera sinkt, Kiesel und Tropfen werden nach oben gesogen
+      S(K('origin', 2.5, 0.9, 0.75, 'head', 0.4, 43), K('origin', 2.1, 3.0, 0.5, 'head', 0.55, 44), 'inOut'),
+      // Takt 3: Apex-Überladung – dicht hinter ihm, steil in den aufreißenden Himmel (40° = −14°)
+      S(K('origin', 2.1, 3.0, 0.5, 'head', 0.55, 44), K('origin', 1.9, 3.05, 0.45, 'head', 0.62, 40), 'snap'),
+    ], { at: 0.9 / 1.7, shot: S(K('threat', 215, 1.95, -34, 'threat', -10, 46), K('threat', 150, 2.25, 12, 'threat', -8, 56), 'linear') }),
   },
   horizonCut: {
     kind: 'horizonCut', title: 'Himmelsspalter: Horizont-Zäsur',
@@ -288,7 +300,7 @@ export const ULTIMATE_CINEMATICS: Readonly<Record<CataclysmKind, UltimateCinemat
     ],
     frames: 3, kick: 1.1, kickDir: 'down', slow3: [0.3, 1],
   },
-  // 4.93A – Stufe 60, Schneller Faustkämpfer: „Sturmfaust der Tausend Blitze“ (3,4 s = 0,9 + 0,6 + 1,9)
+  // 4.93A – Stufe 60, Schneller Faustkämpfer: „Sturmfaust der Tausend Blitze“ (3,55 s = 1,05 in drei Takten + 0,6 + 1,9)
   fistStorm: {
     kind: 'fistStorm', title: 'Sturmfaust der Tausend Blitze',
     beats: [
@@ -296,7 +308,7 @@ export const ULTIMATE_CINEMATICS: Readonly<Record<CataclysmKind, UltimateCinemat
       '24 Hochgeschwindigkeits-Blitzeinschläge umkreisen das Ziel bzw. Gegnerschiff, die Kamera peitscht der Bahn hinterher',
       'Stille, blau-weißer Manga-Impact-Frame, der Zentralschlag sprengt eine riesige Kugelblitz-Kuppel auf und zerbricht das Zielschiff',
     ],
-    dur: [0.9, 0.6, 1.9],
+    dur: [1.05, 0.6, 1.9],
     pose: P('stormCrown', 'Sturmkrone der Fäuste', { clip: [0.0, 0.05], crouch: 0.24, lean: 0.3, look: 0.1, twist: 0.25, lift: 0.2, handR: 'faust', handL: 'faust', reachR: [-0.24, 1.1, -0.1, -0.1, 1.42, 0.5], reachL: [0.2, 1.3, 0.25, 0.18, 1.5, 0.3], whirl: 8 }),
     sky: 'stormSpiral', threat: 'boltOrbit',
     shots: [
@@ -308,9 +320,17 @@ export const ULTIMATE_CINEMATICS: Readonly<Record<CataclysmKind, UltimateCinemat
       S(K('impact', 20, 2.5, 6, 'impact', 3, 55), K('impact', 38, 2.8, 14, 'impact', 1, 62), 'out'),
     ],
     frames: 4, kick: 1.4, kickDir: 'fwd', slow3: [0.3, 1],
-    kino: kinoOf('sturmfaust.u'),
+    kino: kinoOf('sturmfaust.u', [
+      // Takt 1: Helden-Nahaufnahme von vorn links, Untersicht, blaue Blitze reißen den Himmel auf (54° → 43°)
+      S(K('feet', 3.4, 0.5, 0.25, 'head', 0.1, 54), K('chest', 1.9, 0.62, 0.3, 'head', 0.12, 43), 'out'),
+      // Takt 2: Spiral-Orbit um 120°, steigend – die Blitze werden zu den Fäusten gesogen
+      S(K('chest', 1.9, 0.62, 0.3, 'head', 0.12, 43), K('chest', 2.3, 2.71, 0.85, 'head', 0.2, 45), 'inOut'),
+      // Takt 3: Apex-Überladung – hinter ihm in Brusthöhe auf die glühenden Fäuste (40° = −14°), dann 55 ms Totenstille. (Tief von unten
+      // stand nur noch heller Himmel bzw. die Hutkrempe als schwarze Fläche im Bild.)
+      S(K('chest', 2.3, 2.71, 0.85, 'head', 0.2, 45), K('chest', 2.1, 2.78, 0.5, 'chest', 0.15, 40), 'snap'),
+    ]),
   },
-  // 4.93A – Stufe 60, Kräftiger Faustkämpfer: „Weltenbrecher-Erdspalter“ (3,6 s = 1,0 + 0,5 + 2,1)
+  // 4.93A – Stufe 60, Kräftiger Faustkämpfer: „Weltenbrecher-Erdspalter“ (3,65 s = 1,05 in drei Takten + 0,5 + 2,1)
   oceanSplit: {
     kind: 'oceanSplit', title: 'Weltenbrecher-Erdspalter',
     beats: [
@@ -318,7 +338,7 @@ export const ULTIMATE_CINEMATICS: Readonly<Record<CataclysmKind, UltimateCinemat
       'Der Zentralschlag fährt nieder – tiefe Blickachse entlang der Schlagrichtung',
       'Stille, invertierter Manga-Impact-Frame: an Land reißt ein glühender Magma-Graben auf, auf See teilt die Schockwelle das Meer bis zum Grund und zerbricht das Zielschiff in zwei Hälften',
     ],
-    dur: [1.0, 0.5, 2.1],
+    dur: [1.05, 0.5, 2.1],
     pose: P('worldBreaker', 'Weltenbrecher-Stand', { clip: [0.1, 0.215], crouch: 0.3, lean: 0.34, look: -0.1, twist: 0.2, handR: 'faust', handL: 'faust', reachR: [-0.3, 1.5, 0.2, -0.2, 1.95, 0.25], reachL: [0.3, 1.5, 0.2, 0.2, 1.95, 0.25], whirl: 5 }),
     sky: 'rift', threat: 'worldSplit',
     shots: [
@@ -328,7 +348,14 @@ export const ULTIMATE_CINEMATICS: Readonly<Record<CataclysmKind, UltimateCinemat
       S(K('impact', 22, 2.0, 7, 'impact', -2, 55), K('impact', 34, 2.35, 13, 'impact', -3, 62), 'out'),
     ],
     frames: 4, kick: 1.5, kickDir: 'down', slow3: [0.3, 1],
-    kino: kinoOf('erdspalter.u'),
+    kino: kinoOf('erdspalter.u', [
+      // Takt 1: Helden-Nahaufnahme knapp über dem Boden, der Himmel bricht golden auf (52° → 41°)
+      S(K('feet', 4.2, 0.9, 0.18, 'chest', 0, 52), K('chest', 2.0, 0.75, 0.2, 'head', 0.05, 41), 'out'),
+      // Takt 2: Spiral-Orbit um 120° – Gestein und Staub werden spiralförmig zu den Fäusten gesogen
+      S(K('chest', 2.0, 0.75, 0.2, 'head', 0.05, 41), K('chest', 2.6, 2.84, 0.6, 'head', 0.1, 43), 'inOut'),
+      // Takt 3: Apex-Überladung – hinter ihm in Brusthöhe, der bebende Boden im Bild (38° = −14°), dann 55 ms Totenstille
+      S(K('chest', 2.6, 2.84, 0.6, 'head', 0.1, 43), K('chest', 2.3, 2.95, 0.45, 'chest', 0.1, 38), 'snap'),
+    ]),
   },
   blackHole: {
     kind: 'blackHole', title: '7. Form: Ereignishorizont – Schwarzer Abgrund',
@@ -799,8 +826,17 @@ export class UltimateCinematics {
     // 4.93A: harter Schnitt innerhalb von Akt 2 auf die zweite Einstellung (Himmelssturz: Sturzflug des Kolosses)
     const cut = act === 1 ? d.kino?.cut : undefined;
     const second = !!cut && u >= cut.at;
-    const shot = second ? cut!.shot : d.shots[act];
-    const e = cineEase(shot.ease, cut ? (second ? (u - cut.at) / Math.max(1e-4, 1 - cut.at) : u / Math.max(1e-4, cut.at)) : u);
+    // 4.93A-Fix: Akt 1 der Kino-Ultimates in drei Takten (Nahaufnahme, Spiral-Orbit, Apex-Überladung) – Fenster aus `CHARGE_BEATS`
+    const charge = act === 0 ? d.kino?.charge : undefined;
+    let shot = second ? cut!.shot : d.shots[act];
+    let e: number;
+    if (charge) {
+      const tAct = u * d.dur[0];
+      const bi = Math.max(0, Math.min(2, chargeBeatAt(Math.min(tAct, CHARGE_END - 1e-4))));
+      const bt = CHARGE_BEATS[bi];
+      shot = charge[bi];
+      e = cineEase(shot.ease, (tAct - bt.from) / Math.max(1e-4, bt.to - bt.from));
+    } else e = cineEase(shot.ease, cut ? (second ? (u - cut.at) / Math.max(1e-4, 1 - cut.at) : u / Math.max(1e-4, cut.at)) : u);
     const A = shot.from, B = shot.to;
     const yaw = a.yaw;
     const fwx = Math.sin(yaw), fwz = Math.cos(yaw);

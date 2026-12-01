@@ -8,6 +8,7 @@ import {
   type Scene,
   type WebGLRenderer,
 } from 'three';
+import { singlePass, warmList } from '../render/shaderPool';
 import { ELEMENT_COLORS, type Element } from '../data/skills';
 import { randomLook } from '../data/characterParts';
 import { Character } from '../entities/character/character';
@@ -210,6 +211,9 @@ export async function warmupExtras(d: ExtrasDeps): Promise<void> {
   const ships: Group[] = [];
   for (const cls of SHIP_CLASSES) {
     const m = buildShip(cls, DEFAULT_SHIP_LOOK(ships.length % 2 ? 'marine' : 'pirat'), false);
+    // 4.93A-Fix: beim ersten Schiff die Segel wie beim Entern durchsichtig stellen (`SeaWorld.setSailFade`, ein Durchgang) – diese Variante
+    // entstand sonst beim ersten Gang an Deck bzw. in der Vorschau „Auf See“ (die Segel dieses Warm-Schiffs gehören nur ihm)
+    if (ships.length === 0) for (const sl of m.sails) { const mt = sl.material as Material; mt.transparent = true; mt.opacity = 0.12; mt.depthWrite = false; singlePass(mt); mt.needsUpdate = true; }
     m.group.position.copy(at);
     m.group.scale.setScalar(0.01);
     root.add(m.group);
@@ -282,9 +286,20 @@ export async function warmupExtras(d: ExtrasDeps): Promise<void> {
   if (!keeper.parent) scene.add(keeper);
   await tick();
 
+  // ---- 4.93A-Fix: vorgemerkte Netze des gemeinsamen Shader-Pools (Zielfächer der Breitseiten, Schusslöcher …) mit übersetzen ----
+  const warmed: Object3D[] = [];
+  for (const o of warmList()) {
+    if (o.parent) continue;
+    o.position.copy(at);
+    o.scale.setScalar(0.001);
+    root.add(o);
+    hide(o);
+    warmed.push(o);
+  }
   // ---- Texturen hochladen und parallel übersetzen (die Grafikkarte arbeitet, das Titelbild läuft weiter) ----
   await uploadTextures(d.renderer, scene, undefined, before);
   await compileScene(d.renderer, scene, camera, d.precompile);
+  for (const o of warmed) o.removeFromParent();
   preload.mark(`warm: Hintergrund ${Math.round(performance.now() - t0)} ms #${d.renderer.info.programs?.length ?? 0}`);
 
   // ---- Aufräumen: Effekte sofort ablaufen lassen, Ebenen zurück, Schiffe weg, Figuren unsichtbar ----

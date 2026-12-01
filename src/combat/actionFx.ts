@@ -1,8 +1,13 @@
 // Effekte der Action-Kampf-Engine (4.6A): Blitz-Nachbilder (Sturm-Schritt, Rotations-Dash, Nachbild-Fäuste) und Leuchtstreifen entlang eines
-// Vorstoßes. Feste Pools: alle Sprites, Netze und Materialien entstehen einmal beim Start und werden reihum wiederverwendet – keine
-// Speicheranforderung im Kampf, ein Material je Platz (Farbe und Deckkraft je Nachbild).
-import { AdditiveBlending, CanvasTexture, CylinderGeometry, Mesh, MeshBasicMaterial, Sprite, SpriteMaterial, Vector3, type Scene } from 'three';
+// Vorstoßes. 4.93A-Fix: zwei Instanz-Netze statt 14 Sprites und 6 Zylinder mit je eigenem Material – ein Zeichenaufruf je Art, die Farbe
+// und das Ausblenden stehen in der Instanzfarbe, lebende Teile in festen Feldern (keine Speicheranforderung im Kampf).
+import {
+  AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, CylinderGeometry, DoubleSide, MeshBasicMaterial, Quaternion, Color, Vector3, type Scene,
+} from 'three';
 import { markShared } from '../render/dispose';
+import { InstancedFxPool } from '../render/instancedFxPool';
+import { singlePass } from '../render/shaderPool';
+import { whiteTex, type CombatFxCamera } from './fx';
 
 /** Silhouette einer Figur im Sprung-Schritt als weiches Leuchtbild (für die Nachbilder) */
 function ghostTexture(): CanvasTexture {
@@ -17,59 +22,71 @@ function ghostTexture(): CanvasTexture {
   g.lineCap = 'round'; g.strokeStyle = '#ffffff';
   g.lineWidth = 7; g.beginPath(); g.moveTo(22, 34); g.lineTo(10, 58); g.moveTo(42, 34); g.lineTo(55, 54); g.stroke();
   g.lineWidth = 9; g.beginPath(); g.moveTo(27, 70); g.lineTo(20, 120); g.moveTo(37, 70); g.lineTo(46, 118); g.stroke();
-  const t = new CanvasTexture(c);
-  return markShared(t);
+  return markShared(new CanvasTexture(c));
 }
 
-interface Ghost { s: Sprite; mat: SpriteMaterial; life: number; max: number; k: number }
-interface Streak { m: Mesh; mat: MeshBasicMaterial; life: number; max: number }
+/** Viereck (x ∈ [−0,5, 0,5], y ∈ [−0,5, 0,5]) ohne Normalen, Eckpunktfarbe 1 */
+function quad(): BufferGeometry {
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
+  g.setAttribute('color', new BufferAttribute(new Float32Array(12).fill(1), 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  g.computeBoundingSphere();
+  return markShared(g);
+}
+
+/** offener Zylinder (Radius 1, Höhe 1 um die Mitte) ohne Normalen, Eckpunktfarbe 1 */
+function tube(): BufferGeometry {
+  const src = new CylinderGeometry(1, 1, 1, 8, 1, true);
+  const g = new BufferGeometry();
+  g.setAttribute('position', src.getAttribute('position'));
+  g.setAttribute('uv', src.getAttribute('uv'));
+  g.setAttribute('color', new BufferAttribute(new Float32Array(src.getAttribute('position').count * 3).fill(1), 3));
+  g.setIndex(src.index);
+  g.computeBoundingSphere();
+  return markShared(g);
+}
+
+export const ACTION_FX_CAP = { ghosts: 14, streaks: 6 } as const;
+const GF = 11; // Nachbild: x y z size life max r g b – –
+const SF = 13; // Streifen: x y z qx qy qz qw width len life max (Farbe getrennt)
 
 const UP = new Vector3(0, 1, 0);
 const _d = new Vector3();
+const _q = new Quaternion();
+const _r = new Vector3();
+const _u = new Vector3();
+const _f = new Vector3();
+const TMP = new Color();
 
 export class ActionFx {
-  private readonly ghosts: Ghost[] = [];
-  private readonly streaks: Streak[] = [];
-  private gi = 0;
-  private si = 0;
   /** Menge nach Grafikstufe (Handy: weniger Nachbilder) */
   scale = 1;
+  /** Kamera der Szene (die Nachbilder drehen sich zu ihr, wie früher die Sprites) */
+  cam: CombatFxCamera | null = null;
+  private readonly ghostPool: InstancedFxPool;
+  private readonly streakPool: InstancedFxPool;
+  private readonly ghosts = new Float32Array(ACTION_FX_CAP.ghosts * GF);
+  private readonly streaks = new Float32Array(ACTION_FX_CAP.streaks * SF);
+  private readonly streakCol = new Float32Array(ACTION_FX_CAP.streaks * 3);
+  private gi = 0;
+  private si = 0;
 
   constructor(private scene: Scene) {
-    const tex = ghostTexture();
-    for (let i = 0; i < 14; i++) {
-      const mat = new SpriteMaterial({ map: tex, color: 0xffffff, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, fog: false });
-      const s = new Sprite(mat);
-      s.visible = false;
-      s.renderOrder = 8;
-      s.userData.noOutline = true;
-      scene.add(s);
-      this.ghosts.push({ s, mat, life: 0, max: 1, k: 1 });
-    }
-    const geo = markShared(new CylinderGeometry(1, 1, 1, 8, 1, true));
-    for (let i = 0; i < 6; i++) {
-      const mat = new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, fog: false });
-      const m = new Mesh(geo, mat);
-      m.visible = false;
-      m.renderOrder = 8;
-      m.frustumCulled = false;
-      m.userData.noOutline = true;
-      scene.add(m);
-      this.streaks.push({ m, mat, life: 0, max: 1 });
-    }
+    const add = (map: CanvasTexture | ReturnType<typeof whiteTex>) => singlePass(markShared(new MeshBasicMaterial({ map, vertexColors: true, side: DoubleSide, fog: false, transparent: true, depthWrite: false, blending: AdditiveBlending })));
+    this.ghostPool = new InstancedFxPool(quad(), add(ghostTexture()), ACTION_FX_CAP.ghosts, 'fx-afterimage', 8);
+    this.streakPool = new InstancedFxPool(tube(), add(whiteTex()), ACTION_FX_CAP.streaks, 'fx-streak', 8);
+    scene.add(this.ghostPool.mesh, this.streakPool.mesh);
   }
 
   /** Blitz-Nachbild an einer Stelle (Figur steht dort mit den Füßen auf `y`) */
   afterimage(x: number, y: number, z: number, color: string, life = 0.36, size = 1) {
     if (this.scale < 0.5 && (this.gi & 1)) { this.gi++; return; }
-    const g = this.ghosts[this.gi++ % this.ghosts.length];
-    g.life = g.max = life;
-    g.k = size;
-    g.mat.color.set(color).multiplyScalar(1.6);
-    g.mat.opacity = 0.85;
-    g.s.position.set(x, y + 0.95 * size, z);
-    g.s.scale.set(0.95 * size, 1.9 * size, 1);
-    g.s.visible = true;
+    const i = this.gi++ % ACTION_FX_CAP.ghosts, g = this.ghosts, o = i * GF;
+    TMP.set(color).multiplyScalar(1.6);
+    g[o] = x; g[o + 1] = y + 0.95 * size; g[o + 2] = z; g[o + 3] = size; g[o + 4] = life; g[o + 5] = life;
+    g[o + 6] = TMP.r; g[o + 7] = TMP.g; g[o + 8] = TMP.b;
   }
 
   /** Leuchtstreifen von A nach B (Zieh-Schnitt, Sturm-Schritt) */
@@ -77,40 +94,50 @@ export class ActionFx {
     _d.set(x1 - x0, y1 - y0, z1 - z0);
     const len = _d.length();
     if (len < 0.3) return;
-    const st = this.streaks[this.si++ % this.streaks.length];
-    st.life = st.max = life;
-    st.mat.color.set(color).multiplyScalar(2.2);
-    st.mat.opacity = 0.9;
-    st.m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-    st.m.quaternion.setFromUnitVectors(UP, _d.multiplyScalar(1 / len));
-    st.m.scale.set(width, len, width);
-    st.m.visible = true;
+    const i = this.si++ % ACTION_FX_CAP.streaks, s = this.streaks, o = i * SF;
+    _q.setFromUnitVectors(UP, _d.multiplyScalar(1 / len));
+    s[o] = (x0 + x1) / 2; s[o + 1] = (y0 + y1) / 2; s[o + 2] = (z0 + z1) / 2;
+    s[o + 3] = _q.x; s[o + 4] = _q.y; s[o + 5] = _q.z; s[o + 6] = _q.w;
+    s[o + 7] = width; s[o + 8] = len; s[o + 9] = life; s[o + 10] = life;
+    TMP.set(color).multiplyScalar(2.2);
+    this.streakCol[i * 3] = TMP.r; this.streakCol[i * 3 + 1] = TMP.g; this.streakCol[i * 3 + 2] = TMP.b;
   }
 
   update(dt: number) {
-    for (const g of this.ghosts) {
-      if (!g.s.visible) continue;
-      g.life -= dt;
-      if (g.life <= 0) { g.s.visible = false; continue; }
-      const k = g.life / g.max;
-      g.mat.opacity = 0.85 * k * k;
-      g.s.scale.set(0.95 * g.k * (1 + (1 - k) * 0.25), 1.9 * g.k * (1 + (1 - k) * 0.08), 1);
+    const G = this.ghostPool, S = this.streakPool, g = this.ghosts, s = this.streaks;
+    G.begin();
+    const cam = this.cam;
+    if (cam) { _r.set(1, 0, 0).applyQuaternion(cam.quaternion); _u.set(0, 1, 0).applyQuaternion(cam.quaternion); _f.set(0, 0, 1).applyQuaternion(cam.quaternion); }
+    else { _r.set(1, 0, 0); _u.set(0, 1, 0); _f.set(0, 0, 1); }
+    for (let i = 0; i < ACTION_FX_CAP.ghosts; i++) {
+      const o = i * GF;
+      if (g[o + 4] <= 0) continue;
+      g[o + 4] -= dt;
+      if (g[o + 4] <= 0) continue;
+      const k = g[o + 4] / g[o + 5], a = 0.85 * k * k, sz = g[o + 3];
+      const w = 0.95 * sz * (1 + (1 - k) * 0.25), h = 1.9 * sz * (1 + (1 - k) * 0.08);
+      G.putAxes(_r.x * w, _r.y * w, _r.z * w, _u.x * h, _u.y * h, _u.z * h, _f.x, _f.y, _f.z, g[o], g[o + 1], g[o + 2], g[o + 6] * a, g[o + 7] * a, g[o + 8] * a);
     }
-    for (const s of this.streaks) {
-      if (!s.m.visible) continue;
-      s.life -= dt;
-      if (s.life <= 0) { s.m.visible = false; continue; }
-      const k = s.life / s.max;
-      s.mat.opacity = 0.9 * k;
-      s.m.scale.x = s.m.scale.z = Math.max(0.02, s.m.scale.x * (0.86 + 0.1 * k));
+    G.end();
+    S.begin();
+    for (let i = 0; i < ACTION_FX_CAP.streaks; i++) {
+      const o = i * SF;
+      if (s[o + 9] <= 0) continue;
+      s[o + 9] -= dt;
+      if (s[o + 9] <= 0) continue;
+      const k = s[o + 9] / s[o + 10];
+      // Breite schrumpft wie früher (je Bild × (0,86 + 0,1 k)), Deckkraft 0,9 k über die Farbe
+      s[o + 7] = Math.max(0.02, s[o + 7] * (0.86 + 0.1 * k));
+      _q.set(s[o + 3], s[o + 4], s[o + 5], s[o + 6]);
+      const c = 0.9 * k;
+      S.putTRS(s[o], s[o + 1], s[o + 2], _q, s[o + 7], s[o + 8], s[o + 7], this.streakCol[i * 3] * c, this.streakCol[i * 3 + 1] * c, this.streakCol[i * 3 + 2] * c);
     }
+    S.end();
   }
 
   dispose() {
-    for (const g of this.ghosts) { g.s.removeFromParent(); g.mat.dispose(); }
-    for (const s of this.streaks) { s.m.removeFromParent(); s.mat.dispose(); }
-    this.ghosts.length = 0;
-    this.streaks.length = 0;
+    this.ghostPool.dispose();
+    this.streakPool.dispose();
     void this.scene;
   }
 }

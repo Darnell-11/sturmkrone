@@ -26,6 +26,7 @@ export class SkillStage extends EditorStage {
     this.sparks = new ParticleSystem(this.scene, true, 0.32);
     this.dust = new ParticleSystem(this.scene, false, 0.7);
     this.fx = new CombatFx(this.scene, this.sparks, this.dust);
+    this.fx.cam = this.camera;
     for (const [x, z] of [[2.6, 0], [4.2, -1.7], [4.2, 1.7]]) {
       const g = new Group();
       const post = new Mesh(new CylinderGeometry(0.07, 0.09, 1.7, 8), toon(0x8a5a2b));

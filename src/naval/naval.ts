@@ -21,6 +21,9 @@ import {
   type Camera,
   type Scene,
 } from 'three';
+import { registerWarm } from '../render/shaderPool';
+/** Netz für die Vorwärm-Stufe vormerken und zurückgeben */
+const registerWarmMesh = <T extends import('three').Object3D>(o: T): T => { registerWarm(o); return o; };
 import { NoColorSpace, type Texture } from 'three';
 import type { CombatFx } from '../combat/fx';
 import { AMMO, DEFAULT_SHIP_LOOK, factionShipLook, HULL_COLORS, SAIL_COLORS, SEA_SPEED, SHIP_CLASSES, type AmmoId, type NavalRole, type ShipLook } from '../data/ships';
@@ -370,6 +373,8 @@ export class NavalSystem {
     blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
   }));
   private fanRange = 0;
+  /** 4.93A-Fix: ein Fächer-Netz für die Vorwärm-Stufe (das Programm der Zielfächer entstand sonst beim ersten Zielen auf See) */
+  readonly fanWarm = registerWarmMesh(new Mesh(new RingGeometry(8, 72, 40, 1, 0, 1.24).rotateX(-Math.PI / 2), this.fanMats[0]));
   private rings = [0, 1].map(() => {
     // dezenter Messingring statt grellem Rot – wirkt wie eine Markierung auf der Seekarte
     const m = new Mesh(new RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: new Color(1.5, 1.05, 0.45), transparent: true, opacity: 0.55, depthWrite: false, side: DoubleSide, fog: false, blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor }));

@@ -7,7 +7,9 @@
 // und alle festen Brocken mit einem zweiten – ein eigener Shader für die drei Kanäle kostete ein neues Programm. Darum backt der Lader den
 // Hitzeverlauf beim Laden in die Eckpunktfarbe (drei gleiche Kanäle = Leuchtdichte: Kern weit über 1 → weißglühend, Rand → Farbe der Instanz
 // bis Schwarz) und entfernt die Normalen (dieselben Programme wie alle anderen Grundformen). Die Animationsphase B steckt bereits im
-// UV-Lauf der Netze (v wächst mit der Phase): die fließenden Texturen des Pools laufen damit vom Kern zum Schweif bzw. von Stufe zu Stufe.
+// UV-Lauf der Netze: glTF speichert v gegenüber Blender gespiegelt, B fällt darum mit v (geprüft: `node scripts/audit-vfx-glb.mjs`,
+// |r| ≥ 0,96 bei allen leuchtenden Schichten). Der Texturversatz des Pools wächst mit der Zeit, die Muster wandern zu kleinerem v = größerer
+// Phase: die fließenden Texturen laufen so vom Kern zum Schweif bzw. von Stufe zu Stufe.
 import { BufferAttribute, BufferGeometry, type Material, type Mesh } from 'three';
 import { markShared } from '../render/dispose';
 
@@ -138,35 +140,43 @@ export function adoptVfxMesh(name: string, geo: BufferGeometry): VfxMeshPart | n
 
 let loading: Promise<void> | null = null;
 
+/** Eine Datei laden und ihre Teile backen; gibt die Teile zurück (Eintrag im AssetStreamingPool) */
+async function loadVfxFile(file: VfxMeshFile): Promise<VfxMeshPart[]> {
+  const { preload } = await import('../core/preload');
+  const base = `${import.meta.env.BASE_URL}models/vfx/`;
+  const parts: VfxMeshPart[] = [];
+  const g = await preload.loadGltf(`${base}${file}.glb`);
+  g.scene.updateMatrixWorld(true);
+  g.scene.traverse((o) => {
+    const m = o as Mesh;
+    if (!m.isMesh) return;
+    const geo = m.geometry.clone();
+    geo.applyMatrix4(m.matrixWorld);
+    // Name des Netzes (Blender-Objekt); fällt er weg (Zusammenfassen beim Verkleinern), hilft die Rolle im Materialnamen nicht weiter
+    const part = adoptVfxMesh(m.name || m.parent?.name || '', geo) ?? adoptVfxMesh(m.parent?.name ?? '', geo);
+    geo.dispose();
+    if (part) { vfxMeshStats.loaded++; parts.push(part); }
+    else console.warn(`VFX-Netz ${file}: unbekanntes Teil „${m.name}“ (${((Array.isArray(m.material) ? m.material[0] : m.material) as Material)?.name ?? '?'})`);
+  });
+  // Rohdaten der Datei (Geometrien, Puffer, Texturen) sofort freigeben – gebraucht werden nur die gebackenen Netze
+  g.scene.traverse((o) => { const m = o as Mesh; if (m.isMesh) { m.geometry.dispose(); const mt = m.material as Material | Material[]; for (const x of Array.isArray(mt) ? mt : [mt]) x.dispose(); } });
+  return parts;
+}
+
 /**
- * Die fünf Dateien laden und in den gemeinsamen Pool-Vorrat legen (einmal; `main.ts` wartet vor dem Bau der Welt darauf, damit der Pool
- * seine Grundformen gleich mit den Netzen anlegt). Fehlt eine Datei, bleibt ihre Grundform leer – es gibt keinen Ersatz-Zylinder.
+ * Die fünf Dateien laden und in den gemeinsamen Pool-Vorrat legen (einmal). 4.93A-Fix: über den `AssetStreamingPool` (Bereich 'vfx') und
+ * NICHT mehr vor dem Bau der Welt – das Spiel streamt sie nach dem Hauptmenü (`SeaWorld.streamDeferred`), der Effekt-Pool übernimmt sie mit
+ * `adoptMeshes()`. Fehlt eine Datei, bleibt ihre Grundform leer – es gibt keinen Ersatz-Zylinder.
  */
 export function loadVfxMeshes(): Promise<void> {
   if (loading) return loading;
   loading = (async () => {
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-    const { preload } = await import('../core/preload');
-    const base = `${import.meta.env.BASE_URL}models/vfx/`;
-    await Promise.all(VFX_MESH_FILES.map(async (file) => {
-      try {
-        const g = await preload.loadGltf(`${base}${file}.glb`);
-        g.scene.updateMatrixWorld(true);
-        g.scene.traverse((o) => {
-          const m = o as Mesh;
-          if (!m.isMesh) return;
-          const geo = m.geometry.clone();
-          geo.applyMatrix4(m.matrixWorld);
-          // Name des Netzes (Blender-Objekt); fällt er weg (Zusammenfassen beim Verkleinern), hilft die Rolle im Materialnamen nicht weiter
-          const part = adoptVfxMesh(m.name || m.parent?.name || '', geo) ?? adoptVfxMesh(m.parent?.name ?? '', geo);
-          geo.dispose();
-          if (part) vfxMeshStats.loaded++;
-          else console.warn(`VFX-Netz ${file}: unbekanntes Teil „${m.name}“ (${((Array.isArray(m.material) ? m.material[0] : m.material) as Material)?.name ?? '?'})`);
-        });
-      } catch (e) {
-        console.warn(`VFX-Netz ${file} nicht geladen`, e);
-      }
-    }));
+    const { assetPool, geometryBytes } = await import('../core/assetStreamingPool');
+    await Promise.all(VFX_MESH_FILES.map((file) => assetPool.get(`vfx:${file}`, () => loadVfxFile(file), {
+      scope: 'vfx', pin: true,
+      bytes: (parts) => parts.reduce((b, pt) => b + geometryBytes(vfxMeshGeometry(pt) as never), 0),
+    }).catch((e) => { console.warn(`VFX-Netz ${file} nicht geladen`, e); })));
     if (typeof performance !== 'undefined') vfxMeshStats.ms = performance.now() - t0;
   })();
   return loading;

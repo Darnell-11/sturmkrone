@@ -48,6 +48,31 @@ export function combatModeOf(s: { sailing: boolean; helmCast: boolean }): Combat
   return s.sailing || s.helmCast ? 'helm' : 'foot';
 }
 
+/**
+ * 4.93A-Fix – Gesetz 3 als Laufzeit-Sperre: EIN Torwächter je Welt, den alle Schadensquellen der Spielfigur fragen. Die Welt setzt den Modus
+ * je Bild (`set`), Treffer prüfen `allows(ziel)`; abgewiesene Treffer zählen mit (Prüfungen), damit kein Pfad die Regel still umgeht.
+ */
+export class CombatModeGate {
+  mode: CombatMode = 'foot';
+  readonly stats = { allowed: 0, blocked: 0, deflected: 0, rangeCut: 0 };
+  set(mode: CombatMode) { this.mode = mode; }
+  /** Darf eine Aktion der Spielfigur jetzt dieses Ziel treffen? */
+  allows(target: ImpactTarget): boolean {
+    const ok = canImpact(this.mode, target);
+    if (ok) this.stats.allowed++; else this.stats.blocked++;
+    return ok;
+  }
+  /** Am Steuerrad: liegt das Ziel in Reichweite (`HELM_RANGE`)? Zu Fuß gilt keine See-Reichweite. */
+  inHelmRange(dist: number): boolean {
+    if (this.mode !== 'helm') return true;
+    const ok = Number.isFinite(dist) && dist <= HELM_RANGE;
+    if (!ok) this.stats.rangeCut++;
+    return ok;
+  }
+  /** Zu Fuß an einem Schiffsrumpf: abprallen (sichtbar, ohne Wirkung) */
+  deflect(): boolean { const d = deflectsOffHull(this.mode); if (d) this.stats.deflected++; return d; }
+}
+
 /** Standard-Angriff (Linksklick) je Modus */
 export type AutoAttack = 'cannons' | 'classCombo';
 export function autoAttackOf(mode: CombatMode): AutoAttack { return mode === 'helm' ? 'cannons' : 'classCombo'; }

@@ -127,6 +127,47 @@ export const DIRECTOR = {
   helmRange: 650,
 } as const;
 
+// ---------------------------------------------------------------------------------------------------------------
+// 4.93A-Fix: 3-Takt-Aufbau der Ultimates (Akt 1, 0,00 – 1,05 s) und mehrtaktige Manga-Tusche-Frames
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Ende von Akt 1 aller Kino-Ultimates (s) */
+export const CHARGE_END = 1.05;
+export type ChargeBeatId = 'heroClose' | 'spiralOrbit' | 'apexOverload';
+/** Ein Takt des Aufbaus: Zeitfenster (s ab Start), Sichtfeld relativ zur Ausgangseinstellung (Grad), Orbit (Grad), Stille am Ende (ms) */
+export interface ChargeBeat { id: ChargeBeatId; label: string; from: number; to: number; fov: number; orbitDeg: number; silenceMs: number }
+/**
+ * Die drei Takte: Takt 1 Helden-Nahaufnahme (Sichtfeld −11°) und Himmelsbruch → Takt 2 Spiral-Orbit über 120° mit Partikel-Sog →
+ * Takt 3 Apex-Überladung (Sichtfeld −14°) mit 55 ms Totenstille unmittelbar vor der Entladung.
+ */
+export const CHARGE_BEATS: readonly ChargeBeat[] = Object.freeze([
+  Object.freeze({ id: 'heroClose' as const, label: 'Takt 1 – Helden-Nahaufnahme & Himmelsbruch', from: 0, to: 0.35, fov: -11, orbitDeg: 0, silenceMs: 0 }),
+  Object.freeze({ id: 'spiralOrbit' as const, label: 'Takt 2 – 120°-Spiral-Orbit mit Partikel-Sog', from: 0.35, to: 0.75, fov: -11, orbitDeg: 120, silenceMs: 0 }),
+  Object.freeze({ id: 'apexOverload' as const, label: 'Takt 3 – Apex-Überladung & Totenstille', from: 0.75, to: CHARGE_END, fov: -14, orbitDeg: 0, silenceMs: 55 }),
+]);
+/** Takt zur Zeit t (s ab Start) bzw. −1 nach Akt 1 */
+export function chargeBeatAt(t: number): number {
+  if (!(t >= 0) || t >= CHARGE_END) return -1;
+  for (let i = CHARGE_BEATS.length - 1; i >= 0; i--) if (t >= CHARGE_BEATS[i].from) return i;
+  return 0;
+}
+
+/** Manga-Tusche: Tiefschwarz, Papierweiß, eine Signalfarbe; Länge der Folge (ms) und Zeitmaß der Mikro-Hit-Stops */
+export const MANGA = { black: '#050508', paper: '#FFFFFF', minMs: 200, maxMs: 250, microStop: 0.02 } as const;
+/** Lage eines Tusche-Takts: `ink` = Tiefschwarz trägt (Schatten und Figuren schwarz auf Papier), `paper` = Gegenbild */
+export type MangaPolarity = 'ink' | 'paper';
+export interface MangaBeat { ms: number; pol: MangaPolarity }
+export interface MangaSequence { id: 'blitzStakkato' | 'tektonikBruch' | 'kataklysmus'; label: string; signal: string; beats: readonly MangaBeat[] }
+const mb = (ms: number, pol: MangaPolarity): MangaBeat => Object.freeze({ ms, pol });
+/** Szenenspezifische Folgen: Schneller Faustkämpfer 3-Takt-Blitz-Stakkato, Kräftiger 2-Takt-Tektonik-Bruch, Himmelssturz 3-Takt-Kataklysmus */
+export const MANGA_SEQUENCES: Readonly<Record<'sturmfaust.u' | 'erdspalter.u' | 'kosmos.u', MangaSequence>> = Object.freeze({
+  'sturmfaust.u': Object.freeze({ id: 'blitzStakkato' as const, label: '3-Takt-Blitz-Stakkato', signal: '#2EC8FF', beats: Object.freeze([mb(72, 'paper'), mb(72, 'ink'), mb(81, 'paper')]) }),
+  'erdspalter.u': Object.freeze({ id: 'tektonikBruch' as const, label: '2-Takt-Tektonik-Bruch', signal: '#FFB21E', beats: Object.freeze([mb(108, 'ink'), mb(127, 'paper')]) }),
+  'kosmos.u': Object.freeze({ id: 'kataklysmus' as const, label: '3-Takt-Kataklysmus', signal: '#FF2E5E', beats: Object.freeze([mb(78, 'ink'), mb(78, 'paper'), mb(94, 'ink')]) }),
+});
+/** Gesamtlänge einer Folge (ms) */
+export const mangaMs = (q: MangaSequence): number => q.beats.reduce((a, b) => a + b.ms, 0);
+
 export interface DirectorStage { label: string; from: number; to: number }
 
 export interface DirectorTimeline {
@@ -156,6 +197,10 @@ export interface DirectorTimeline {
   stages: readonly DirectorStage[];
   /** Ultimates: Art des Kataklysmus (Welt-Zeitachse) */
   cataclysm: CataclysmKind | null;
+  /** 4.93A-Fix: Takte von Akt 1 (nur Ultimates; Formen: leer) und Totenstille vor der Entladung (ms) */
+  charge: readonly ChargeBeat[]; apexSilenceMs: number;
+  /** 4.93A-Fix: mehrtaktige Manga-Tusche-Frames (nur Ultimates; null = ein Impact-Frame im Stil `impactStyle`) */
+  manga: MangaSequence | null;
 }
 
 /** Farben der beiden Pfade: Blitz- & Vakuum-Sturm (blau-weiß), Tektonik- & Titanen-Wucht (gold-bernstein) */
@@ -190,7 +235,7 @@ function form(style: BrawlerStyleId, slot: FormSlot, o: FormIn): DirectorTimelin
     lowAngle: r3(0.35 + slot * 0.065), whip: o.whip ?? r3(0.4 + slot * 0.06), speedlines: r3(Math.min(1, 0.35 + slot * 0.07)),
     shake: o.shake, shakeDir: o.shakeDir, darken: o.darken ?? r3(slot >= 8 ? 0.3 + (slot - 8) * 0.1 : slot >= 5 ? 0.16 : 0.06),
     poseFoot: o.poseFoot, poseHelm: 'railLeap' as const, meshes: o.meshes, color: c.color, accent: c.accent, beats: o.beats,
-    stages: [], cataclysm: null,
+    stages: [], cataclysm: null, charge: [], apexSilenceMs: 0, manga: null,
   });
 }
 
@@ -258,6 +303,7 @@ function auto(style: BrawlerStyleId, label: string, total: number, pose: Directo
     impactMs: 0, impactStyle: 'ink' as const, hitStop: DIRECTOR.hitStop, silenceMs: 0,
     fovBuild: -2, fovAfter: 2.5, lowAngle: 0.15, whip: 0.2, speedlines: 0.25, shake: style === 'erdspalter' ? 0.55 : 0.3, shakeDir: style === 'erdspalter' ? 'down' as const : 'fwd' as const,
     darken: 0, poseFoot: pose, poseHelm: 'railLeap' as const, meshes, color: c.color, accent: c.accent, beats, stages: [], cataclysm: null,
+    charge: [], apexSilenceMs: 0, manga: null,
   });
 }
 
@@ -266,36 +312,41 @@ const AUTOS: readonly DirectorTimeline[] = [
   auto('erdspalter', 'Erd-Schmetterschlag', 0.9, 'bindSlam', FISS, ['Die Faust hebt sich', 'Sie fährt in den Boden', 'Der Boden bebt in 6 m, Haltungen brechen', 'Risse und Staub']),
 ];
 
-function ult(id: DirectorActionId, style: DirectorTimeline['style'], label: string, cataclysm: CataclysmKind, stages: readonly DirectorStage[], t1: number, t2: number,
-  impactMs: number, impactStyle: ImpactStyle, silenceMs: number, o: { fovBuild: number; shake: number; shakeDir: DirectorTimeline['shakeDir']; darken: number; pose: DirectorPoseId; meshes: readonly VfxMeshFile[]; color: string; accent: string; beats: readonly [string, string, string, string] }): DirectorTimeline {
+function ult(id: 'sturmfaust.u' | 'erdspalter.u' | 'kosmos.u', style: DirectorTimeline['style'], label: string, cataclysm: CataclysmKind, stages: readonly DirectorStage[], t2: number,
+  impactStyle: ImpactStyle, silenceMs: number, o: { fovBuild: number; shake: number; shakeDir: DirectorTimeline['shakeDir']; darken: number; pose: DirectorPoseId; meshes: readonly VfxMeshFile[]; color: string; accent: string; beats: readonly [string, string, string, string] }): DirectorTimeline {
   const total = stages[stages.length - 1].to;
+  // 4.93A-Fix: Akt 1 endet für alle Kino-Ultimates bei 1,05 s (drei Takte); der Impact-Frame ist die mehrtaktige Manga-Folge (200 – 250 ms)
+  // mit Mikro-Hit-Stops (Zeitmaß 0,02)
+  const manga = MANGA_SEQUENCES[id];
+  const impactMs = mangaMs(manga);
   return Object.freeze({
-    id, kind: 'ultimate' as const, style, slot: 0, label, total, t1, t2, t3: r3(t2 + impactMs / 1000),
-    impactMs, impactStyle, hitStop: DIRECTOR.hitStop, silenceMs,
+    id, kind: 'ultimate' as const, style, slot: 0, label, total, t1: CHARGE_END, t2, t3: r3(t2 + impactMs / 1000),
+    impactMs, impactStyle, hitStop: MANGA.microStop, silenceMs,
     fovBuild: o.fovBuild, fovAfter: DIRECTOR.fovAfter, lowAngle: 1, whip: 1, speedlines: 1, shake: o.shake, shakeDir: o.shakeDir, darken: o.darken,
     poseFoot: o.pose, poseHelm: 'railLeap' as const, meshes: o.meshes, color: o.color, accent: o.accent, beats: o.beats, stages, cataclysm,
+    charge: CHARGE_BEATS, apexSilenceMs: CHARGE_BEATS[CHARGE_BEATS.length - 1].silenceMs, manga,
   });
 }
 
 const ULTS: readonly DirectorTimeline[] = [
-  // Stufe 60, Pfad 1 – 3,4 s: Akt 1 0,9 s · Akt 2 0,6 s (→ 45 ms Stille → blau-weißer Impact-Frame, 150 ms) · Akt 3 1,9 s
+  // Stufe 60, Pfad 1 – 3,55 s: Akt 1 1,05 s in drei Takten · Akt 2 0,6 s (→ 45 ms Stille → 3-Takt-Blitz-Stakkato, 225 ms) · Akt 3 1,9 s
   ult('sturmfaust.u', 'sturmfaust', 'Sturmfaust der Tausend Blitze', 'fistStorm',
-    [{ label: 'Akt 1 – Der Himmel verdunkelt sich', from: 0, to: 0.9 }, { label: 'Akt 2 – 24 Blitzeinschläge umkreisen das Ziel', from: 0.9, to: 1.5 }, { label: 'Akt 3 – Die Kugelblitz-Kuppel zerspringt', from: 1.5, to: 3.4 }],
-    0.9, 1.5, 150, 'inkBlue', 45,
-    { fovBuild: -9, shake: 1.4, shakeDir: 'fwd', darken: 0.6, pose: 'stormCrown', meshes: CONE_BARR, color: BRAWLER_COLORS.sturmfaust.color, accent: BRAWLER_COLORS.sturmfaust.accent,
-      beats: ['Der Himmel verdunkelt sich, blaue Blitze tanzen um Fäuste bzw. Masten, Low-Angle-Zoom', '24 Hochgeschwindigkeits-Blitzeinschläge umkreisen das Ziel bzw. Gegnerschiff', 'Ein Atemzug Stille, dann der blau-weiße Manga-Impact-Frame mit Hit-Stop', 'Der Zentralschlag sprengt eine riesige Kugelblitz-Kuppel auf und zerbricht das Zielschiff'] }),
-  // Stufe 60, Pfad 2 – 3,6 s: Akt 1 1,0 s · Akt 2 0,5 s (→ 45 ms Stille → invertierter Impact-Frame, 165 ms) · Akt 3 2,1 s
+    [{ label: 'Akt 1 – Drei Takte: Nahaufnahme, Spiral-Orbit, Apex-Überladung', from: 0, to: CHARGE_END }, { label: 'Akt 2 – 24 Blitzeinschläge umkreisen das Ziel', from: CHARGE_END, to: 1.65 }, { label: 'Akt 3 – Die Kugelblitz-Kuppel zerspringt', from: 1.65, to: 3.55 }],
+    1.65, 'inkBlue', 45,
+    { fovBuild: -14, shake: 1.4, shakeDir: 'fwd', darken: 0.6, pose: 'stormCrown', meshes: CONE_BARR, color: BRAWLER_COLORS.sturmfaust.color, accent: BRAWLER_COLORS.sturmfaust.accent,
+      beats: ['Drei Takte: Helden-Nahaufnahme mit Himmelsbruch (−11°), 120°-Spiral-Orbit mit Blitz-Sog, Apex-Überladung (−14°) und 55 ms Totenstille', '24 Hochgeschwindigkeits-Blitzeinschläge umkreisen das Ziel bzw. Gegnerschiff', 'Ein Atemzug Stille, dann das 3-Takt-Blitz-Stakkato in Manga-Tusche (Tiefschwarz, Papierweiß, Blitzblau) mit Mikro-Hit-Stops', 'Der Zentralschlag sprengt eine riesige Kugelblitz-Kuppel auf und zerbricht das Zielschiff'] }),
+  // Stufe 60, Pfad 2 – 3,65 s: Akt 1 1,05 s in drei Takten · Akt 2 0,5 s (→ 45 ms Stille → 2-Takt-Tektonik-Bruch, 235 ms) · Akt 3 2,1 s
   ult('erdspalter.u', 'erdspalter', 'Weltenbrecher-Erdspalter', 'oceanSplit',
-    [{ label: 'Akt 1 – Die Fäuste glühen tektonisch-golden', from: 0, to: 1.0 }, { label: 'Akt 2 – Der Zentralschlag fällt', from: 1.0, to: 1.5 }, { label: 'Akt 3 – Magma-Graben bzw. geteiltes Meer', from: 1.5, to: 3.6 }],
-    1.0, 1.5, 165, 'inkInv', 45,
-    { fovBuild: -8, shake: 1.5, shakeDir: 'down', darken: 0.45, pose: 'worldBreaker', meshes: CONE_FISS, color: BRAWLER_COLORS.erdspalter.color, accent: BRAWLER_COLORS.erdspalter.accent,
-      beats: ['Beide Fäuste glühen tektonisch-golden, die Kamera fährt knapp über Boden bzw. Deck, die Erde grollt', 'Der Zentralschlag fährt nieder', 'Ein Atemzug Stille, dann der invertierte Manga-Impact-Frame mit Hit-Stop', 'An Land reißt ein glühender Magma-Graben auf; auf See teilt die Schockwelle das Meer bis zum Grund und zerbricht das Zielschiff in zwei Hälften'] }),
-  // Stufe 101 – 4,2 s in vier Stufen: Schwerkraft-Umkehr · Vorhut-Bombardement · Koloss-Meteorit · Impact-Frame & Kataklysmus
+    [{ label: 'Akt 1 – Drei Takte: Nahaufnahme, Spiral-Orbit, Apex-Überladung', from: 0, to: CHARGE_END }, { label: 'Akt 2 – Der Zentralschlag fällt', from: CHARGE_END, to: 1.55 }, { label: 'Akt 3 – Magma-Graben bzw. geteiltes Meer', from: 1.55, to: 3.65 }],
+    1.55, 'inkInv', 45,
+    { fovBuild: -14, shake: 1.5, shakeDir: 'down', darken: 0.45, pose: 'worldBreaker', meshes: CONE_FISS, color: BRAWLER_COLORS.erdspalter.color, accent: BRAWLER_COLORS.erdspalter.accent,
+      beats: ['Drei Takte: Helden-Nahaufnahme, der Himmel bricht golden auf (−11°), 120°-Spiral-Orbit mit Gesteins-Sog, Apex-Überladung (−14°) und 55 ms Totenstille', 'Der Zentralschlag fährt nieder', 'Ein Atemzug Stille, dann der 2-Takt-Tektonik-Bruch in Manga-Tusche (Tiefschwarz, Papierweiß, Bernstein) mit Mikro-Hit-Stops', 'An Land reißt ein glühender Magma-Graben auf; auf See teilt die Schockwelle das Meer bis zum Grund und zerbricht das Zielschiff in zwei Hälften'] }),
+  // Stufe 101 – 4,2 s in vier Stufen: Schwerkraft-Umkehr (drei Takte) · Vorhut-Bombardement · Koloss-Meteorit · 3-Takt-Kataklysmus
   ult('kosmos.u', 'kosmos', 'Himmelssturz', 'skyfall',
-    [{ label: 'Stufe 1 – Schwerkraft-Umkehr', from: 0, to: 0.9 }, { label: 'Stufe 2 – Vorhut-Bombardement', from: 0.9, to: 1.8 }, { label: 'Stufe 3 – Der Koloss-Meteorit', from: 1.8, to: 2.6 }, { label: 'Stufe 4 – Impact-Frame & Kataklysmus', from: 2.6, to: 4.2 }],
-    0.9, 2.6, 180, 'inkInv', 50,
-    { fovBuild: -11, shake: 1.8, shakeDir: 'down', darken: 0.7, pose: 'gravityCall', meshes: ['vfx_meteor_colossus', 'vfx_meteor_shards', 'vfx_trench_fissure'], color: SKYFALL_COLORS.color, accent: SKYFALL_COLORS.accent,
-      beats: ['Lila Gravitations-Ringe breiten sich aus, Kiesel und Meerwasser-Tropfen schweben nach oben, die Kamera blickt steil in den aufreißenden Himmel', 'Der Himmel färbt sich glutrot-violett, fünf brennende Vorhut-Meteoriten schlagen ein; dann rast der 45 m große Koloss mit Plasma-Bugwelle herab', 'Ein Atemzug Stille, dann der invertierte Schwarz-Weiß-Manga-Impact-Frame mit Hit-Stop', '120 m hohe Wasser- bzw. Lava-Fontäne, aufgerissener Krater, die getroffenen Kriegsschiffe zerbrechen'] }),
+    [{ label: 'Stufe 1 – Schwerkraft-Umkehr in drei Takten', from: 0, to: CHARGE_END }, { label: 'Stufe 2 – Vorhut-Bombardement', from: CHARGE_END, to: 1.95 }, { label: 'Stufe 3 – Der Koloss-Meteorit', from: 1.95, to: 2.75 }, { label: 'Stufe 4 – Manga-Kataklysmus', from: 2.75, to: 4.2 }],
+    2.75, 'inkInv', 50,
+    { fovBuild: -14, shake: 1.8, shakeDir: 'down', darken: 0.7, pose: 'gravityCall', meshes: ['vfx_meteor_colossus', 'vfx_meteor_shards', 'vfx_trench_fissure'], color: SKYFALL_COLORS.color, accent: SKYFALL_COLORS.accent,
+      beats: ['Drei Takte: Nahaufnahme mit Himmelsbruch (−11°), 120°-Spiral-Orbit, während Kiesel und Meerwasser-Tropfen nach oben gesogen werden, Apex-Überladung (−14°) und 55 ms Totenstille', 'Der Himmel färbt sich glutrot-violett, fünf brennende Vorhut-Meteoriten schlagen ein; dann rast der 45 m große Koloss mit Plasma-Bugwelle herab', 'Ein Atemzug Stille, dann der 3-Takt-Kataklysmus in Manga-Tusche (Tiefschwarz, Papierweiß, Glutrot) mit Mikro-Hit-Stops', '120 m hohe Wasser- bzw. Lava-Fontäne, aufgerissener Krater, die getroffenen Kriegsschiffe zerbrechen'] }),
 ];
 
 /** Alle Zeitachsen nach Kennung */
@@ -426,6 +477,17 @@ export class EndgameDirector {
   /** Zeitmaß der Spielzeit (1 außerhalb des Impact-Frames) und ob gerade der Impact-Frame steht */
   timeScale = 1;
   impactOn = false;
+  /**
+   * 4.93A-Fix – Takte von Akt 1 der Ultimates: laufender Takt (0 … 2, −1 = keiner), Anteil im Takt, Himmelsbruch (Takt 1), Orbit-Anteil
+   * und Partikel-Sog (Takt 2), Apex-Überladung (Takt 3), Totenstille (die letzten 55 ms vor der Entladung)
+   */
+  chargeBeat = -1;
+  beatU = 0;
+  skyBreakK = 0;
+  orbitK = 0;
+  suckK = 0;
+  apexK = 0;
+  silenceOn = false;
   private shift = 0;
   readonly stats = { begun: 0, ended: 0, preempted: 0, legacyBlocked: 0, impacts: 0, phases: 0, late: 0, unknown: 0 };
 
@@ -516,6 +578,32 @@ export class EndgameDirector {
 
   private idle() {
     this.fovDelta = 0; this.lowK = 0; this.whipK = 0; this.speedK = 0; this.poseK = 0; this.glowK = 0; this.darkK = 0; this.liftK = 0; this.timeScale = 1; this.impactOn = false;
+    this.chargeBeat = -1; this.beatU = 0; this.skyBreakK = 0; this.orbitK = 0; this.suckK = 0; this.apexK = 0; this.silenceOn = false;
+  }
+
+  /** 4.93A-Fix: Akt 1 eines Ultimates in drei Takten (Sichtfeld −11° → Orbit → −14°, Himmelsbruch, Sog, Überladung, Totenstille) */
+  private applyCharge(tl: DirectorTimeline) {
+    const t = this.t, B = tl.charge;
+    const b = chargeBeatAt(t);
+    this.chargeBeat = b;
+    const beat = B[b < 0 ? B.length - 1 : b];
+    this.beatU = clamp01((t - beat.from) / Math.max(1e-4, beat.to - beat.from));
+    const u1 = clamp01(t / B[0].to), u2 = clamp01((t - B[1].from) / (B[1].to - B[1].from)), u3 = clamp01((t - B[2].from) / (B[2].to - B[2].from));
+    // Sichtfeld: Takt 1 zieht auf −11° heran, Takt 2 hält, Takt 3 presst auf −14°
+    this.fovDelta = B[0].fov * easeOut(u1) + (B[2].fov - B[0].fov) * smooth(u3);
+    this.lowK = tl.lowAngle * smooth(t / CHARGE_END);
+    this.whipK = 0;
+    this.speedK = 0;
+    this.poseK = smooth(u1 / 0.6);
+    this.glowK = 0.35 * u1 + 0.35 * u2 + 0.3 * u3;
+    // Himmelsbruch in Takt 1: der Himmel reißt auf und verdunkelt rasch; danach bleibt er dunkel
+    this.skyBreakK = b === 0 ? Math.sin(Math.PI * clamp01(u1 * 1.15)) : b > 0 ? 0.35 * (1 - u2) : 0;
+    this.darkK = tl.darken * smooth(u1 * 1.4);
+    this.orbitK = smooth(u2);
+    this.suckK = b === 1 ? 0.4 + 0.6 * Math.sin(Math.PI * u2) : b === 2 ? 0.5 * (1 - u3) : 0;
+    this.apexK = b === 2 ? smooth(u3 / 0.85) : 0;
+    this.liftK = easeOut(t / CHARGE_END);
+    this.silenceOn = b === 2 && t >= CHARGE_END - tl.apexSilenceMs / 1000;
   }
 
   /** Größen für den aktuellen Zeitpunkt */
@@ -524,6 +612,8 @@ export class EndgameDirector {
     const u = this.u;
     this.timeScale = 1;
     this.impactOn = false;
+    this.chargeBeat = -1; this.skyBreakK = 0; this.orbitK = 0; this.suckK = 0; this.apexK = 0; this.silenceOn = false;
+    if (this.phase === 'aufbau' && tl.charge.length) { this.applyCharge(tl); return; }
     switch (this.phase) {
       case 'aufbau':
         this.fovDelta = tl.fovBuild * easeOut(u);

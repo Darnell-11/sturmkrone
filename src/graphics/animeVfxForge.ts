@@ -13,6 +13,7 @@ import {
   NormalBlending, RepeatWrapping, RGBAFormat, UnsignedByteType, type Texture,
 } from 'three';
 import { markShared } from '../render/dispose';
+import { singlePass } from '../render/shaderPool';
 import type { CataclysmFx } from '../combat/cataclysmFx';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -305,6 +306,10 @@ export function vfxMaterial(key: VfxTexKey, blend: VfxBlend, scroll = 0, level =
       opacity: blend === 'ink' ? INK_LEVELS[Math.max(0, Math.min(INK_LEVELS.length - 1, level))] : 1,
     });
     m.name = `vfx-${id}`;
+    // 4.93A-Fix: durchscheinende doppelseitige Schichten in EINEM Durchgang (three.js zeichnete Rück- und Vorderseite getrennt: zwei
+    // Programme, zwei Zeichenaufrufe und zwei Programmsuchen je Netz und Bild) – additiv ist die Reihenfolge ohnehin gleichgültig, die
+    // dunklen Mäntel haben je Instanz eine Farbe (die Mischung zweier gleichfarbiger Lagen hängt nicht von der Reihenfolge ab)
+    singlePass(m);
     MATS.set(id, markShared(m));
   }
   return m;
@@ -387,6 +392,30 @@ export interface BurstOpts {
   spread?: number;
   delay?: number;
 }
+
+/**
+ * 4.93A-Fix: wiederverwendete Burst-Optionen (Zero-GC) – `burst` liest alle Werte sofort am Anfang und hält das Objekt nicht fest. Für
+ * Aufrufe ohne Richtung: `bu(up, size, life, spread, grav, delay)`; ohne Optionen gilt `NO_BURST`.
+ */
+const BURST_O: BurstOpts = {};
+export const NO_BURST: Readonly<BurstOpts> = Object.freeze({});
+export const bu = (up?: number, size?: number, life?: number, spread?: number, grav?: number, delay?: number): BurstOpts => {
+  BURST_O.up = up; BURST_O.size = size; BURST_O.life = life; BURST_O.spread = spread; BURST_O.grav = grav; BURST_O.delay = delay;
+  BURST_O.dirX = undefined; BURST_O.dirY = undefined; BURST_O.dirZ = undefined; BURST_O.focus = undefined;
+  return BURST_O;
+};
+
+/** Blitz-Optionen (wiederverwendet; `bolt` liest sie sofort): Tiefe der Unterteilung, Äste, Zittern */
+const BOLT_O: BoltOpts = { depth: 3, branches: 1, jitter: 0.2 };
+const NO_BOLT: Readonly<BoltOpts> = Object.freeze({});
+export const bo = (depth: number, branches: number, jitter: number): BoltOpts => { BOLT_O.depth = depth; BOLT_O.branches = branches; BOLT_O.jitter = jitter; return BOLT_O; };
+
+/** Gerichtete Burst-Optionen (wiederverwendet): Richtung (dx, dy, dz), Bündelung, dann wie `bu` */
+export const bd = (dx: number, dy: number, dz: number, focus: number, up?: number, size?: number, life?: number): BurstOpts => {
+  const o = bu(up, size, life);
+  o.dirX = dx; o.dirY = dy; o.dirZ = dz; o.focus = focus;
+  return o;
+};
 
 export class AnimeVfxForge {
   /** Teilchenfaktor der Grafikstufe (setzt die Welt): Stürme werden auf schwachen Geräten dünner, die Schichten bleiben */
@@ -504,7 +533,7 @@ export class AnimeVfxForge {
    * Mehrgliedriger, gezackter 3D-Fraktal-Blitz von A nach B: Hauptader (2^depth Abschnitte) mit verästelten Nebenblitzen, jede Ader mit
    * dunklem Mantel; am Ende auf Wunsch Einschlag mit Krater- bzw. Gischtring und Funkenregen.
    */
-  bolt(ax: number, ay: number, az: number, bx: number, by: number, bz: number, core: Color, width: number, life: number, o: BoltOpts = {}) {
+  bolt(ax: number, ay: number, az: number, bx: number, by: number, bz: number, core: Color, width: number, life: number, o: Readonly<BoltOpts> = NO_BOLT) {
     const ink = this.inkOf(core, C1);
     const depth = Math.max(1, Math.min(6, o.depth ?? 3));
     const n = this.fractal(PTS, ax, ay, az, bx, by, bz, depth, o.jitter ?? 0.14);
@@ -542,8 +571,8 @@ export class AnimeVfxForge {
     if (land) {
       b.reset().at(x, gy + 0.05, z).rot(rnd() * 6).size(r * 0.4, 1, r * 0.4, r * 1.3, 1, r * 1.3).span(1.6 + r * 0.1, delay).col(this.inkOf(core, C1), 1).fade(0.02, 0.45);
       fx.emit('crater');
-      this.burst('rock', x, gy + 0.2, z, 3 * k + r * 0.6, 4 + r, ROCK, { up: 5 + r, size: 0.18 + r * 0.06, delay });
-      this.burst('dust', x, gy + 0.3, z, 3 * k + r * 0.4, 2.2 + r * 0.6, DUST, { up: 1.2, size: 0.9 + r * 0.25, life: 0.9, delay });
+      this.burst('rock', x, gy + 0.2, z, 3 * k + r * 0.6, 4 + r, ROCK, bu(5 + r, 0.18 + r * 0.06, undefined, undefined, undefined, delay));
+      this.burst('dust', x, gy + 0.3, z, 3 * k + r * 0.4, 2.2 + r * 0.6, DUST, bu(1.2, 0.9 + r * 0.25, 0.9, undefined, undefined, delay));
       this.stats.craters++;
     } else {
       b.reset().at(x, gy + 0.06, z).rot(rnd() * 6).size(r * 0.3, 1, r * 0.3, r * 1.7, 1, r * 1.7).span(1.1, delay).col(FOAM, 1).fade(0.02, 0.55);
@@ -551,18 +580,18 @@ export class AnimeVfxForge {
       b.reset().at(x, gy - 0.1, z).rot(rnd() * 6).size(r * 0.35, r * 0.2, r * 0.35, r * 0.8, r * 1.3, r * 0.8).span(0.75, delay).col(FOAM, 1).fade(0.02, 0.5);
       b.vy = 1.5; b.grav = 4;
       fx.emit('splash');
-      this.burst('drop', x, gy + 0.2, z, 5 * k + r, 3 + r * 0.8, FOAM, { up: 5 + r * 1.1, size: 0.2 + r * 0.03, grav: 14, delay });
-      this.burst('mist', x, gy + 0.4, z, 2 * k + r * 0.3, 1.6 + r * 0.4, FOAM, { up: 1.5, size: 1.1 + r * 0.3, life: 0.9, delay });
+      this.burst('drop', x, gy + 0.2, z, 5 * k + r, 3 + r * 0.8, FOAM, bu(5 + r * 1.1, 0.2 + r * 0.03, undefined, undefined, 14, delay));
+      this.burst('mist', x, gy + 0.4, z, 2 * k + r * 0.3, 1.6 + r * 0.4, FOAM, bu(1.5, 1.1 + r * 0.3, 0.9, undefined, undefined, delay));
       this.stats.splashes++;
     }
-    this.burst('spark', x, gy + 0.3, z, 4 * k, 7 + r, core, { up: 4, delay });
+    this.burst('spark', x, gy + 0.3, z, 4 * k, 7 + r, core, bu(4, undefined, undefined, undefined, undefined, delay));
     this.stats.impacts++;
   }
 
   // ---------- Partikelstürme ----------
 
   /** Partikelsturm einer Art (Funken, Glut, Eis, Tropfen, Gestein, Holzsplitter, Rauch, Nebel, Staub) */
-  burst(kind: BurstKind, x: number, y: number, z: number, n: number, speed: number, color: Color, o: BurstOpts = {}) {
+  burst(kind: BurstKind, x: number, y: number, z: number, n: number, speed: number, color: Color, o: Readonly<BurstOpts> = NO_BURST) {
     const fx = this.fx, b = fx.brush;
     const cnt = this.n(n);
     const up = o.up ?? 2, sz = o.size ?? 0.3, spread = o.spread ?? 0.2, focus = o.focus ?? 0;
@@ -625,7 +654,7 @@ export class AnimeVfxForge {
       b.reset().at(x, y, z).rot((i / n) * Math.PI * 2 + rnd() * 0.3).spin(spin).size(radius * 0.6, height * 0.2, radius * 0.6, radius * 1.15, height, radius * 1.15).span(life).col(i % 2 ? WHITE : core, i % 2 ? 1.5 : 2.4).fade(0.03, 0.55);
       fx.emit('ribbon');
     }
-    this.burst('ember', x, y + height * 0.3, z, 5, 1.5, core, { up: height * 1.6, spread: radius * 1.4, size: 0.22 });
+    this.burst('ember', x, y + height * 0.3, z, 5, 1.5, core, bu(height * 1.6, 0.22, undefined, radius * 1.4));
     this.stats.spirals++;
   }
 
@@ -671,7 +700,7 @@ export class AnimeVfxForge {
       const n = this.fractal(BPT, ax, ay, az, bx, by, bz, 2, 0.16);
       this.segments(BPT, n, core, ink, 0.07, life, 0.6, 2.4);
     }
-    this.burst('spark', x, y + 1, z, 6, 6, core, { up: 1.5, spread: 0.8 });
+    this.burst('spark', x, y + 1, z, 6, 6, core, bu(1.5, undefined, undefined, 0.8));
     this.stats.silhouettes++;
   }
 

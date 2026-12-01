@@ -6,7 +6,7 @@
 // aus (je Stufe ein Instanz-Netz mit eigenem Material, gleiches Programm), alles Additive über die Farbe gegen Schwarz.
 // Funken, Glut, Eis, Tropfen und Rauch drehen sich zur Kamera (Funken und Tropfen entlang ihrer Flugbahn), Blitz-Abschnitte um ihre Achse.
 import {
-  BufferAttribute, BufferGeometry, Color, Euler, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion,
+  BufferAttribute, BufferGeometry, Color, Euler, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Sphere,
   SphereGeometry, Vector3, DynamicDrawUsage, type MeshBasicMaterial, type Scene,
 } from 'three';
 import { advanceVfxScroll, vfxMaterial, INK_LEVELS, type VfxBlend, type VfxTexKey } from '../graphics/animeVfxForge';
@@ -612,7 +612,10 @@ class Pool {
       m.instanceColor.setUsage(DynamicDrawUsage);
       m.count = 0;
       m.visible = false;
-      m.frustumCulled = false;
+      // 4.93A-Fix: Bildausschnitt-Prüfung über die Hüllkugel der lebenden Teile (je Bild in `update` mitgeführt) – liegt alles außerhalb des
+      // Bilds (Kamera abgewandt, Effekt weit weg), kostet die Grundform keinen Zeichenaufruf
+      m.frustumCulled = true;
+      m.boundingSphere = new Sphere();
       m.userData.noOutline = true;
       m.name = `fx-${prim}`;
       // feste Brocken zuerst, dann die dunklen Mäntel, darüber der leuchtende Kern
@@ -622,7 +625,16 @@ class Pool {
     this.d = new Float32Array(cap * F);
     this.c = new Float32Array(cap * 4);
     this.flick = new Float32Array(cap);
+    this.geoR = geoRadius(geo);
   }
+  /** Radius der Geometrie um ihren Ursprung (Hüllkugel + Versatz der Mitte) – für die Hüllkugel der Instanzen */
+  geoR: number;
+}
+
+function geoRadius(geo: BufferGeometry): number {
+  if (!geo.boundingSphere) geo.computeBoundingSphere();
+  const bs = geo.boundingSphere!;
+  return bs.radius + bs.center.length();
 }
 
 const _q = new Quaternion();
@@ -636,6 +648,8 @@ const _ay = new Vector3();
 const _az = new Vector3();
 const _z = new Vector3(0, 0, 1);
 const _cnt = new Int32Array(8);
+/** Hüllquader je Ziel-Netz (min x y z, max x y z) – je Bild neu */
+const _bb = new Float64Array(8 * 6);
 
 /** Kamera für die Ausrichtung der Sprites (Lage und Drehung, je Bild gelesen) */
 export interface FxCamera { readonly position: Vector3; readonly quaternion: Quaternion }
@@ -679,6 +693,7 @@ export class CataclysmFx {
     for (const p of Object.keys(MESH_PRIMS) as FxPrim[]) {
       const geo = vfxMeshGeometry(MESH_PRIMS[p]!);
       for (const m of this.pools[p].meshes) if (m.geometry !== geo) m.geometry = geo;
+      this.pools[p].geoR = geoRadius(geo);
       if (geo.getAttribute('position').count > 3) n++;
     }
     return n;
@@ -765,7 +780,8 @@ export class CataclysmFx {
       if (pool.n === 0) { for (const m of meshes) if (m.visible) { m.visible = false; m.count = 0; } continue; }
       const d = pool.d, c = pool.c;
       const bb = this.cam ? pool.bb : 0;
-      for (let k = 0; k < nm; k++) _cnt[k] = 0;
+      for (let k = 0; k < nm; k++) { _cnt[k] = 0; const b = k * 6; _bb[b] = _bb[b + 1] = _bb[b + 2] = Infinity; _bb[b + 3] = _bb[b + 4] = _bb[b + 5] = -Infinity; }
+      const geoR = pool.geoR;
       let w = 0;
       for (let i = 0; i < pool.n; i++) {
         const o = i * F;
@@ -827,6 +843,11 @@ export class CataclysmFx {
           _mx.compose(_p, _q, _s);
         }
         m.setMatrixAt(slot, _mx);
+        {
+          const r = geoR * Math.max(Math.abs(_s.x), Math.abs(_s.y), Math.abs(_s.z)), b = mi * 6;
+          if (_p.x - r < _bb[b]) _bb[b] = _p.x - r; if (_p.y - r < _bb[b + 1]) _bb[b + 1] = _p.y - r; if (_p.z - r < _bb[b + 2]) _bb[b + 2] = _p.z - r;
+          if (_p.x + r > _bb[b + 3]) _bb[b + 3] = _p.x + r; if (_p.y + r > _bb[b + 4]) _bb[b + 4] = _p.y + r; if (_p.z + r > _bb[b + 5]) _bb[b + 5] = _p.z + r;
+        }
         const fl = pool.flick[w - 1];
         if (fl > 0 && !pool.ink) f *= 1 - fl + fl * (0.5 + 0.5 * Math.sin((d[ow + T] + w * 0.37) * 47));
         // vor der Linse: kleine leuchtende Teile blenden aus (Abstand zur Kamera minus halbe Größe)
@@ -848,6 +869,11 @@ export class CataclysmFx {
         m.count = cnt;
         m.visible = cnt > 0;
         if (!cnt) continue;
+        // Hüllkugel der lebenden Teile (Zero-GC: die Kugel liegt am Netz, nur Zahlen ändern sich)
+        const b = k * 6, bs = m.boundingSphere!;
+        bs.center.set((_bb[b] + _bb[b + 3]) * 0.5, (_bb[b + 1] + _bb[b + 4]) * 0.5, (_bb[b + 2] + _bb[b + 5]) * 0.5);
+        const dx = _bb[b + 3] - _bb[b], dy = _bb[b + 4] - _bb[b + 1], dz = _bb[b + 5] - _bb[b + 2];
+        bs.radius = 0.5 * Math.sqrt(dx * dx + dy * dy + dz * dz);
         // nur den belegten Teil hochladen (bei großen Pools spart das den Großteil der Übertragung)
         m.instanceMatrix.clearUpdateRanges();
         m.instanceMatrix.addUpdateRange(0, cnt * 16);

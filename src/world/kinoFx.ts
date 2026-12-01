@@ -9,8 +9,8 @@
 // `stepSkyfall` („Himmelssturz“) ersetzen die früheren Platzhalter-Zeitachsen der Kataklysmus-Regie.
 import { Color } from 'three';
 import { SHARD_ROCK_PRIMS, SHARD_TAIL_PRIMS, type CataclysmFx } from '../combat/cataclysmFx';
-import type { AnimeVfxForge, BoltOpts, BurstOpts } from '../graphics/animeVfxForge';
-import type { BrawlerStyleId, DirectorTimeline } from '../graphics/endgameDirector';
+import { bo, bu, type AnimeVfxForge } from '../graphics/animeVfxForge';
+import { CHARGE_BEATS, CHARGE_END, chargeBeatAt, type BrawlerStyleId, type DirectorTimeline } from '../graphics/endgameDirector';
 import { SKYFALL_COLOSSUS, SKYFALL_SHARDS, SKYFALL_TIMES } from '../data/cataclysms';
 import type { ShipCut } from '../data/actionKit';
 import type { EnemyShip } from '../naval/naval';
@@ -89,18 +89,11 @@ const rnd = Math.random;
 
 // Wiederverwendete Options-Objekte für alles, was je Bild oder in dichter Folge ausgestoßen wird (Aufladung, Faust-Glut, Umkreisung,
 // Nachbeben): diese Pfade fordern keinen Speicher an. Die Effekt-Schmiede liest die Werte sofort und hält das Objekt nicht fest.
-const BOLT_O: BoltOpts = { depth: 3, branches: 1, jitter: 0.2 };
-const bo = (depth: number, branches: number, jitter: number): BoltOpts => { BOLT_O.depth = depth; BOLT_O.branches = branches; BOLT_O.jitter = jitter; return BOLT_O; };
-const BURST_O: BurstOpts = {};
-const bu = (up: number, size?: number, life?: number, spread?: number, grav?: number, delay?: number): BurstOpts => {
-  BURST_O.up = up; BURST_O.size = size; BURST_O.life = life; BURST_O.spread = spread; BURST_O.grav = grav; BURST_O.delay = delay;
-  return BURST_O;
-};
 const smooth = (k: number) => { const v = k < 0 ? 0 : k > 1 ? 1 : k; return v * v * (3 - 2 * v); };
 
 export class KinoFx {
   /** Zähler für Prüfungen */
-  readonly stats = { cones: 0, barrages: 0, fissures: 0, colossi: 0, shards: 0, builds: 0, releases: 0, impacts: 0, queued: 0, fistGlows: 0, deflects: 0, orbitBolts: 0, domes: 0, fountains: 0, vanguard: 0, gravity: 0 };
+  readonly stats = { cones: 0, barrages: 0, fissures: 0, colossi: 0, shards: 0, builds: 0, releases: 0, impacts: 0, queued: 0, fistGlows: 0, deflects: 0, orbitBolts: 0, domes: 0, fountains: 0, vanguard: 0, gravity: 0, skyBreaks: 0, suction: 0, apex: 0, silentTicks: 0 };
   /** Teilchenfaktor der Grafikstufe */
   detail = 1;
   private readonly q: Pending[] = Array.from({ length: 10 }, () => ({ on: false, t: 0, step: 1 as const, tl: null, ox: 0, oy: 0, oz: 0, tx: 0, ty: 0, tz: 0, yaw: 0, scale: 1, sea: false, done: null }));
@@ -205,13 +198,13 @@ export class KinoFx {
     if (sea) {
       b.reset().at(x, y - 0.2, z).rot(rnd() * 6).size(height * 0.22, height * 0.2, height * 0.22, height * 0.3, height, height * 0.3).span(life, delay).col(SPRAY, 1).fade(0.03, 0.4);
       fx.emit('splash');
-      this.vfx.burst('drop', x, y + 0.4, z, 5, 4, SPRAY, { up: height * 1.6, size: 0.3, delay });
+      this.vfx.burst('drop', x, y + 0.4, z, 5, 4, SPRAY, bu(height * 1.6, 0.3, undefined, undefined, undefined, delay));
       return;
     }
     const w = height * 0.9;
     b.reset().at(x, y - height * 0.3, z).rot(rnd() * 6, -Math.PI / 2, rnd() * 6).size(w, w, height * 0.2, w, w, height).span(life, delay).col(p.rock, 1).fade(0.02, 0.25);
     fx.emit(SHARD_ROCK_PRIMS[i % 5]);
-    this.vfx.burst('rock', x, y + 0.2, z, 3, 4, ROCK, { up: 5, size: 0.22, delay });
+    this.vfx.burst('rock', x, y + 0.2, z, 3, 4, ROCK, bu(5, 0.22, undefined, undefined, undefined, delay));
   }
 
   /** Glühende Fäuste (je Bild an beiden Händen; lebt etwa anderthalb Bilder): Glutpunkte und feine Funken – keine Kugel */
@@ -228,7 +221,7 @@ export class KinoFx {
   /** Ein Angriff zu Fuß prallt an einem Schiffsrumpf ab: Funkenfächer und Druckring, keine Wirkung */
   deflect(x: number, y: number, z: number, yaw: number, size: number) {
     this.vfx.pressureRing(x, y, z, yaw, true, size, WHITE, 0.3);
-    this.vfx.burst('spark', x, y, z, 14, 12, WHITE, { up: 3, size: 0.3, spread: size * 0.6 });
+    this.vfx.burst('spark', x, y, z, 14, 12, WHITE, bu(3, 0.3, undefined, size * 0.6));
     this.stats.deflects++;
   }
 
@@ -265,7 +258,7 @@ export class KinoFx {
     }
     b.reset().at(x, y + 0.08, z).rot(rnd() * 6).spin(4).size(R, 1, R, 0.7 * scale, 1, 0.7 * scale).span(life).col(p.core, 1.5).fade(0.1, 0.4);
     fx.emit('ring');
-    if (tl.style === 'erdspalter') this.vfx.burst(sea ? 'drop' : 'rock', x, y + 0.1, z, 3 + tl.slot * 0.4, 1.6 * scale, sea ? SPRAY : ROCK, { up: 3.2 * scale, size: (sea ? 0.14 : 0.1) * scale, life: life, spread: R * 0.8, grav: 4 });
+    if (tl.style === 'erdspalter') this.vfx.burst(sea ? 'drop' : 'rock', x, y + 0.1, z, 3 + tl.slot * 0.4, 1.6 * scale, sea ? SPRAY : ROCK, bu(3.2 * scale, (sea ? 0.14 : 0.1) * scale, life, R * 0.8, 4));
     void yaw;
     this.stats.builds++;
   }
@@ -335,8 +328,8 @@ export class KinoFx {
       case 'skyBolt': {
         // Donner-Fallkick: blaue Blitzsäule vom Himmel auf das Ziel, ein Kegel stürzt mit herab
         const top = ty + 34 * scale;
-        vf.bolt(tx + (rnd() - 0.5) * 3, top, tz + (rnd() - 0.5) * 3, tx, ty + 0.2, tz, p.core, 0.5 * scale, D + 0.16, { depth: 5, branches: 3, jitter: 0.1 });
-        vf.bolt(tx, top, tz, tx, ty + 0.2, tz, WHITE, 0.22 * scale, D + 0.1, { depth: 4, branches: 1, jitter: 0.06 });
+        vf.bolt(tx + (rnd() - 0.5) * 3, top, tz + (rnd() - 0.5) * 3, tx, ty + 0.2, tz, p.core, 0.5 * scale, D + 0.16, bo(5, 3, 0.1));
+        vf.bolt(tx, top, tz, tx, ty + 0.2, tz, WHITE, 0.22 * scale, D + 0.1, bo(4, 1, 0.06));
         b.reset().at(tx, ty - 0.5, tz).size(0.5 * scale, top - ty, 0.5 * scale, 1.5 * scale, top - ty, 1.5 * scale).span(D + 0.2).col(p.core, 1.4).fade(0.1, 0.5);
         fx.emit('column');
         this.cone(tx, ty + 11 * scale, tz, yaw, Math.PI / 2, 1.5 * scale, 4.2 * scale, p, D + 0.04, k, 0, 0, -(10 * scale) / D, 0, 7);
@@ -372,7 +365,7 @@ export class KinoFx {
         }
         for (let i = 0; i < this.n(5); i++) {
           const a0 = rnd() * Math.PI * 2, a1 = a0 + 1.4 + rnd() * 1.6;
-          vf.bolt(tx + Math.sin(a0) * R * 0.9, ty + rnd() * R * 0.8, tz + Math.cos(a0) * R * 0.9, tx + Math.sin(a1) * R * 0.9, ty + rnd() * R * 0.8, tz + Math.cos(a1) * R * 0.9, i % 2 ? p.core : WHITE, 0.2 * scale, D + 0.1 + rnd() * 0.15, { depth: 4, branches: 1, jitter: 0.16 });
+          vf.bolt(tx + Math.sin(a0) * R * 0.9, ty + rnd() * R * 0.8, tz + Math.cos(a0) * R * 0.9, tx + Math.sin(a1) * R * 0.9, ty + rnd() * R * 0.8, tz + Math.cos(a1) * R * 0.9, i % 2 ? p.core : WHITE, 0.2 * scale, D + 0.1 + rnd() * 0.15, bo(4, 1, 0.16));
         }
         this.stats.domes++;
         break;
@@ -390,7 +383,7 @@ export class KinoFx {
         const len = dist * 1.02;
         this.cone(ox + dx * (len * 0.3), hy, oz + dz * (len * 0.3), yaw, 0, 1.9 * scale, len * 1.05, p, D + 0.35, k + 0.3, 0, dx * 4, 0, dz * 4, 10);
         this.barrage(ox + dx * scale, hy, oz + dz * scale, yaw, 0, 1.3 * scale, 9 * scale, p, D + 0.1, k, 0, Math.max(1, dist - 6 * scale) / (D + 0.08), 0.2);
-        for (let i = 0; i < 2; i++) vf.bolt(ox + dx * scale, hy + (i - 0.5) * 0.6, oz + dz * scale, tx, ty + 1.2 * scale, tz, i ? WHITE : p.core, (0.3 - i * 0.14) * scale, D + 0.3, { depth: 5, branches: 2 - i * 2, jitter: 0.05 });
+        for (let i = 0; i < 2; i++) vf.bolt(ox + dx * scale, hy + (i - 0.5) * 0.6, oz + dz * scale, tx, ty + 1.2 * scale, tz, i ? WHITE : p.core, (0.3 - i * 0.14) * scale, D + 0.3, bo(5, 2 - i * 2, 0.05));
         this.trail(ox, oy, oz, dx, dz, dist, D, scale, 6);
         break;
       }
@@ -429,7 +422,7 @@ export class KinoFx {
         // Tektonik-Fessel: der Boden um das Ziel reißt ringförmig auf
         b.reset().at(tx, ty + 0.1, tz).rot(rnd() * 6).spin(2).size(1 * scale, 1, 1 * scale, 3.6 * scale, 1, 3.6 * scale).span(D + 0.2).col(p.core, 1.6).fade(0.05, 0.4);
         fx.emit('shock');
-        vf.burst(sea ? 'drop' : 'dust', tx, ty + 0.2, tz, 6, 2.5 * scale, sea ? SPRAY : DUST, { up: 1.5, size: 0.7 * scale, spread: 3 * scale });
+        vf.burst(sea ? 'drop' : 'dust', tx, ty + 0.2, tz, 6, 2.5 * scale, sea ? SPRAY : DUST, bu(1.5, 0.7 * scale, undefined, 3 * scale));
         break;
       }
       case 'salvo': {
@@ -475,7 +468,7 @@ export class KinoFx {
     for (let i = 1; i <= n; i++) {
       const d = (i / n) * dist, px = ox + dx * d, pz = oz + dz * d;
       const land = this.surf.isLand(px, pz), py = land ? this.surf.groundY(px, pz, oy) : this.surf.waterY(px, pz);
-      this.vfx.burst(land ? 'dust' : 'drop', px, py + 0.2, pz, land ? 2 : 5, (land ? 1.6 : 4) * scale, land ? DUST : SPRAY, { up: (land ? 0.8 : 5) * scale, size: (land ? 0.8 : 0.35) * scale, delay: (d / dist) * D, life: land ? 0.7 : 0.8 });
+      this.vfx.burst(land ? 'dust' : 'drop', px, py + 0.2, pz, land ? 2 : 5, (land ? 1.6 : 4) * scale, land ? DUST : SPRAY, bu((land ? 0.8 : 5) * scale, (land ? 0.8 : 0.35) * scale, land ? 0.7 : 0.8, undefined, undefined, (d / dist) * D));
     }
   }
 
@@ -531,10 +524,10 @@ export class KinoFx {
       }
       case 'skyBolt': case 'avatar': case 'cage': {
         // Blitze fahren nach: aus dem Himmel in den Einschlag, vom Einschlag über den Boden
-        vf.bolt(x + (rnd() - 0.5) * 2, gy + 30 * scale, z + (rnd() - 0.5) * 2, x, gy + 0.2, z, WHITE, 0.4 * scale, 0.22, { depth: 5, branches: 3, jitter: 0.12 });
+        vf.bolt(x + (rnd() - 0.5) * 2, gy + 30 * scale, z + (rnd() - 0.5) * 2, x, gy + 0.2, z, WHITE, 0.4 * scale, 0.22, bo(5, 3, 0.12));
         for (let i = 0; i < this.n(2 + tier); i++) {
           const a = rnd() * Math.PI * 2, r = R * (0.6 + rnd() * 0.6);
-          vf.bolt(x, gy + 0.4, z, x + Math.sin(a) * r, this.yOf(x + Math.sin(a) * r, z + Math.cos(a) * r, gy) + 0.2, z + Math.cos(a) * r, p.core, 0.16 * scale, 0.2 + rnd() * 0.15, { depth: 3, branches: 1, jitter: 0.2 });
+          vf.bolt(x, gy + 0.4, z, x + Math.sin(a) * r, this.yOf(x + Math.sin(a) * r, z + Math.cos(a) * r, gy) + 0.2, z + Math.cos(a) * r, p.core, 0.16 * scale, 0.2 + rnd() * 0.15, bo(3, 1, 0.2));
         }
         if (rel === 'cage') for (let i = 0; i < 3; i++) { b.reset().at(x, gy + R * 0.35, z).rot(yaw + i * 1.05, Math.PI / 2, i * 0.6).size(R * 0.9, 1, R * 0.9, R * 1.5, 1, R * 1.5).span(0.3).col(WHITE, 2).fade(0.01, 0.7); fx.emit('ring'); }
         break;
@@ -577,7 +570,7 @@ export class KinoFx {
         // der Graben flammt auf: Glut schlägt entlang der Spalte hoch, Schollen kippen
         for (let i = 0; i < 5; i++) {
           const d = (i - 2) * R * 0.5, px = x + fwX * d, pz = z + fwZ * d;
-          vf.burst('ember', px, gy + 0.4, pz, 5, 2.5 * scale, land ? MAGMA : DEEP, { up: 7 * scale, size: 0.3 * scale, spread: 1.5 * scale, delay: i * 0.03 });
+          vf.burst('ember', px, gy + 0.4, pz, 5, 2.5 * scale, land ? MAGMA : DEEP, bu(7 * scale, 0.3 * scale, undefined, 1.5 * scale, undefined, i * 0.03));
           if (land) this.pillar(i, px + fwZ * 1.8 * scale, gy, pz - fwX * 1.8 * scale, 1.6 * scale, 0.9, i * 0.03, p, false);
         }
         break;
@@ -586,10 +579,10 @@ export class KinoFx {
     }
     // Teilchen des Einschlags und das Nachbeben (verzögerte Wellen)
     const kind = erd ? (land ? 'rock' : 'drop') : 'spark';
-    vf.burst(kind, x, gy + 0.5 * scale, z, 8 + slot * 2, (6 + slot) * scale, erd ? (land ? ROCK : SPRAY) : p.acc, { up: (5 + slot * 0.5) * scale, size: (erd ? 0.3 : 0.2) * scale, spread: R * 0.3 });
-    vf.burst(erd ? 'ember' : 'spark', x, gy + 0.4, z, 6 + slot * 2, 5 * scale, p.core, { up: 4.5 * scale, size: 0.16 * scale, life: 0.9, delay: 0.18, spread: R * 0.35 });
-    vf.burst(land ? 'dust' : 'mist', x, gy + 0.3, z, 2 + tier, 2.4 * scale, land ? DUST : SPRAY, { up: land ? 1 : 2.5, size: (land ? 1.2 : 1.5) * scale, life: 1, delay: 0.3, spread: R * 0.4 });
-    if (!erd && tier >= 2) vf.burst('spark', x, gy + 0.2, z, 6 + slot, 3 * scale, WHITE, { up: 1.5, size: 0.12 * scale, life: 0.5, delay: 0.45, spread: R * 0.7 });
+    vf.burst(kind, x, gy + 0.5 * scale, z, 8 + slot * 2, (6 + slot) * scale, erd ? (land ? ROCK : SPRAY) : p.acc, bu((5 + slot * 0.5) * scale, (erd ? 0.3 : 0.2) * scale, undefined, R * 0.3));
+    vf.burst(erd ? 'ember' : 'spark', x, gy + 0.4, z, 6 + slot * 2, 5 * scale, p.core, bu(4.5 * scale, 0.16 * scale, 0.9, R * 0.35, undefined, 0.18));
+    vf.burst(land ? 'dust' : 'mist', x, gy + 0.3, z, 2 + tier, 2.4 * scale, land ? DUST : SPRAY, bu(land ? 1 : 2.5, (land ? 1.2 : 1.5) * scale, 1, R * 0.4, undefined, 0.3));
+    if (!erd && tier >= 2) vf.burst('spark', x, gy + 0.2, z, 6 + slot, 3 * scale, WHITE, bu(1.5, 0.12 * scale, 0.5, R * 0.7, undefined, 0.45));
     this.stats.impacts++;
   }
 
@@ -649,6 +642,14 @@ export class KinoFx {
    */
   chargeTick(kind: 'fistStorm' | 'oceanSplit' | 'skyfall', x: number, y: number, z: number, yaw: number, u: number, g: number, rx: number, ry: number, rz: number, lx: number, ly: number, lz: number, sea: boolean) {
     const fx = this.fx, b = fx.brush, vf = this.vfx;
+    // 4.93A-Fix: Akt 1 in drei Takten – Takt 1 Himmelsbruch, Takt 2 Spiral-Sog, Takt 3 Apex-Überladung; in der Totenstille (letzte 55 ms)
+    // entsteht nichts Neues (das Bild hält den Atem an)
+    const tb = Math.max(0, Math.min(CHARGE_END - 1e-4, u * CHARGE_END)), beat = chargeBeatAt(tb);
+    if (beat === 2 && tb >= CHARGE_END - CHARGE_BEATS[2].silenceMs / 1000) { this.stats.silentTicks++; return; }
+    const p0 = kind === 'fistStorm' ? PAL_STURM : kind === 'oceanSplit' ? PAL_ERD : PAL_KOSMOS;
+    if (beat === 0) this.skyBreak(x, y, z, p0, (tb - CHARGE_BEATS[0].from) / (CHARGE_BEATS[0].to - CHARGE_BEATS[0].from), g);
+    else if (beat === 1) this.spiralSuck(kind, x, y, z, p0, (tb - CHARGE_BEATS[1].from) / (CHARGE_BEATS[1].to - CHARGE_BEATS[1].from), g, sea);
+    else if (beat === 2) this.apexOverload(x, y, z, p0, (tb - CHARGE_BEATS[2].from) / (CHARGE_BEATS[2].to - CHARGE_BEATS[2].from), g, rx, ry, rz, lx, ly, lz);
     if (kind === 'fistStorm') {
       const p = PAL_STURM;
       // blaue Blitze tanzen um die Fäuste und springen zu Boden bzw. an den Masten empor
@@ -692,6 +693,62 @@ export class KinoFx {
       if (rnd() < 0.35) vf.bolt(rx, ry, rz, rx + (rnd() - 0.5) * 2.4, ry + 1.5 + rnd() * 2.5, rz + (rnd() - 0.5) * 2.4, VIOLET, 0.07, 0.1 * g, bo(3, 1, 0.25));
     }
     void yaw;
+  }
+
+  /** 4.93A-Fix – Takt 1: Himmelsbruch – Risse laufen über die Wolkendecke über dem Kapitän, ein Bruchring öffnet sich hoch oben */
+  private skyBreak(x: number, y: number, z: number, p: Pal, k: number, g: number) {
+    const fx = this.fx, b = fx.brush, vf = this.vfx;
+    const top = y + 46 + rnd() * 10;
+    // zwei Risse je Takt-Schritt: quer über den Himmel, mit Ästen (Blitz-Adern in der Farbe des Pfads)
+    for (let i = 0; i < 2; i++) {
+      const a = rnd() * Math.PI * 2, r0 = 4 + rnd() * 10, r1 = r0 + 10 + rnd() * 16, a1 = a + (rnd() - 0.5) * 0.9;
+      vf.bolt(x + Math.sin(a) * r0, top, z + Math.cos(a) * r0, x + Math.sin(a1) * r1, top - 4 - rnd() * 6, z + Math.cos(a1) * r1, i ? WHITE : p.core, 0.42, 0.32 * g, bo(4, 2, 0.16));
+    }
+    if (rnd() < 0.45) {
+      const R = 10 + 26 * k;
+      b.reset().at(x, top, z).rot(rnd() * 6).spin(0.8).size(R * 0.5, 1, R * 0.5, R, 1, R).span(0.5 * g).col(rnd() < 0.5 ? p.acc : WHITE, 1.6).fade(0.05, 0.6);
+      b.flicker = 0.2;
+      fx.emit('ring');
+    }
+    this.stats.skyBreaks++;
+  }
+
+  /** 4.93A-Fix – Takt 2: Partikel-Sog – Teilchen strömen auf Spiralbahnen von außen in die Fäuste (Kosmos: Kiesel und Tropfen steigen auf) */
+  private spiralSuck(kind: 'fistStorm' | 'oceanSplit' | 'skyfall', x: number, y: number, z: number, p: Pal, k: number, g: number, sea: boolean) {
+    const fx = this.fx, b = fx.brush;
+    const cnt = this.n(5 + 3 * Math.sin(Math.PI * k));
+    const fly = 0.42 * g, inv = 1 / Math.max(0.05, fly);
+    for (let i = 0; i < cnt; i++) {
+      const a = rnd() * Math.PI * 2, r = 3.5 + rnd() * 5, h = 0.2 + rnd() * 2.6;
+      const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
+      // nach innen plus tangential (gegen den Uhrzeigersinn): die Bahn ist eine Spirale
+      const tx = Math.cos(a) * r * 1.4 * inv, tz = -Math.sin(a) * r * 1.4 * inv;
+      b.reset().at(px, y + h, pz).vel((x - px) * inv + tx, (y + 1.25 - (y + h)) * inv + (kind === 'skyfall' ? 2.2 : 0), (z - pz) * inv + tz)
+        .size(0.12, 0.5, 1, 0.04, 0.16, 1).span(fly).col(i % 2 ? p.core : p.acc, 2.6).fade(0.12, 0.3);
+      b.drag = 1.8;
+      fx.emit(kind === 'oceanSplit' ? (sea ? 'drop' : 'ember') : kind === 'skyfall' ? (sea ? 'drop' : 'ember') : 'spark');
+    }
+    if (rnd() < 0.35) {
+      const R = 3.2 - 1.6 * k;
+      b.reset().at(x, y, z).rot(rnd() * 6).spin(rnd() < 0.5 ? 11 : -11).size(R, 0.5, R, 0.35, 2.4, 0.35).span(0.36 * g).col(p.core, 2.2).fade(0.08, 0.4);
+      fx.emit('ribbon');
+    }
+    this.stats.suction++;
+  }
+
+  /** 4.93A-Fix – Takt 3: Apex-Überladung – weißglühende Fäuste, Druckringe ziehen sich auf den Kapitän zusammen, Funken knistern */
+  private apexOverload(x: number, y: number, z: number, p: Pal, k: number, g: number, rx: number, ry: number, rz: number, lx: number, ly: number, lz: number) {
+    const fx = this.fx, b = fx.brush;
+    for (let s = 0; s < 2; s++) {
+      const hx = s ? lx : rx, hy = s ? ly : ry, hz = s ? lz : rz;
+      b.reset().at(hx, hy, hz).rot(0, 0, rnd() * 6).size(0.5 + 0.6 * k, 0.5 + 0.6 * k, 1).span(0.07 * g).col(WHITE, 3 + 2 * k).fade(0, 0.3);
+      fx.emit('ember');
+    }
+    const R = 7 - 5.5 * k;
+    b.reset().at(x, y + 0.1, z).rot(rnd() * 6).size(R, 1, R, 0.6, 1, 0.6).span(0.2 * g).col(k > 0.5 ? WHITE : p.core, 2.2).fade(0.02, 0.2);
+    fx.emit('shock');
+    if (rnd() < 0.5) this.vfx.burst('spark', x, y + 1.2, z, 3, 4, p.acc, bu(1.5, 0.12, 0.2 * g, 0.6));
+    this.stats.apex++;
   }
 
   /** Sturmfaust der Tausend Blitze – ein Blitzeinschlag der Umkreisung (Nummer i von n) um (cx, cz) mit Radius R */
@@ -759,9 +816,9 @@ export class KinoFx {
     const n = Math.max(4, Math.round(length / 7));
     for (let i = 0; i < n; i++) {
       const d = (length * (i + 0.5)) / n, px = x + fwX * d, pz = z + fwZ * d, gy = this.surf.groundY(px, pz, y), dl = (d / length) * 0.42;
-      vf.burst('ember', px, gy + 0.4, pz, 5, 3, MAGMA, { up: 9, size: 0.4, spread: width * 0.3, delay: dl });
-      vf.burst('rock', px, gy + 0.3, pz, 4, 8, ROCK, { up: 10, size: 0.5, spread: width * 0.4, delay: dl });
-      if (i % 2 === 0) vf.burst('smoke', px, gy + 0.8, pz, 2, 1.2, SMOKE, { up: 3, size: 2.4, life: 1.8, delay: dl + 0.2, spread: width * 0.3 });
+      vf.burst('ember', px, gy + 0.4, pz, 5, 3, MAGMA, bu(9, 0.4, undefined, width * 0.3, undefined, dl));
+      vf.burst('rock', px, gy + 0.3, pz, 4, 8, ROCK, bu(10, 0.5, undefined, width * 0.4, undefined, dl));
+      if (i % 2 === 0) vf.burst('smoke', px, gy + 0.8, pz, 2, 1.2, SMOKE, bu(3, 2.4, 1.8, width * 0.3, undefined, dl + 0.2));
       if (i % 3 === 0) this.pillar(i, px + fwZ * width * 0.55, gy, pz - fwX * width * 0.55, 2 + rnd() * 2, life * 0.6, dl, p, false);
     }
     b.reset().at(x, y + 0.2, z).rot(rnd() * 6).size(2, 1, 2, width * 3, 1, width * 3).span(0.6).col(p.core, 2).fade(0.01, 0.6);
@@ -781,8 +838,8 @@ export class KinoFx {
         const h = depth * (0.9 + rnd() * 0.8) + 3;
         b.reset().at(px, wy - 0.5, pz).rot(rnd() * 6).size(3, h * 0.2, 3, 6.5, h, 6.5).span(1.5 + rnd() * 0.5, dl).col(SPRAY, 1).fade(0.03, 0.5);
         fx.emit('splash');
-        vf.burst('drop', px, wy + 1, pz, 6, 6, SPRAY, { up: h * 1.3, size: 0.45, spread: 3, delay: dl });
-        if (i % 2 === 0) vf.burst('mist', px, wy + 2, pz, 2, 2, SPRAY, { up: 2.5, size: 3.2, life: 1.4, delay: dl + 0.1 });
+        vf.burst('drop', px, wy + 1, pz, 6, 6, SPRAY, bu(h * 1.3, 0.45, undefined, 3, undefined, dl));
+        if (i % 2 === 0) vf.burst('mist', px, wy + 2, pz, 2, 2, SPRAY, bu(2.5, 3.2, 1.4, undefined, undefined, dl + 0.1));
       }
       // leuchtende Tiefsee-Spalte am Grund des Grabens
       const cx = x + fwX * d, cz = z + fwZ * d;
@@ -803,9 +860,9 @@ export class KinoFx {
     fx.emit(land ? 'column' : 'splash');
     vf.surfaceHit(x, y, z, 6.5, p.core, 1.7);
     for (let i = 0; i < 4; i++) { const a = yaw + i * (Math.PI / 2) + 0.4; this.fissure(x + Math.sin(a), y, z + Math.cos(a), a, 8, 1.8, land ? MAGMA : DEEP, land ? p.rock : null, 2, 0.16, 1.8, i * 0.01); }
-    vf.burst(land ? 'rock' : 'drop', x, y + 0.5, z, 10, 15, land ? ROCK : SPRAY, { up: 12, size: land ? 0.7 : 0.5, spread: 3 });
-    vf.burst('ember', x, y + 1, z, 16, 12, p.core, { up: 8, size: 0.45, spread: 3 });
-    vf.burst('smoke', x, y + 2, z, 3, 2, SMOKE, { up: 4, size: 4, life: 1.8, spread: 3 });
+    vf.burst(land ? 'rock' : 'drop', x, y + 0.5, z, 10, 15, land ? ROCK : SPRAY, bu(12, land ? 0.7 : 0.5, undefined, 3));
+    vf.burst('ember', x, y + 1, z, 16, 12, p.core, bu(8, 0.45, undefined, 3));
+    vf.burst('smoke', x, y + 2, z, 3, 2, SMOKE, bu(4, 4, 1.8, 3));
     this.stats.vanguard++;
   }
 
@@ -838,10 +895,10 @@ export class KinoFx {
     for (let k = 1; k <= 6; k++) { b.reset().at(x, y + 0.3, z).rot(rnd() * 6).size(4, 1, 4, reach * (0.35 + k * 0.28), 1, reach * (0.35 + k * 0.28)).span(0.7 + k * 0.14, k * 0.06).col(k % 2 ? p.core : k % 3 ? WHITE : p.acc, 2.2).fade(0.01, 0.6); fx.emit('shock'); }
     vf.pressureRing(x, y + 3, z, 0, false, reach * 1.4, p.core, 0.9);
     vf.surfaceHit(x, y, z, Math.min(24, C * 0.6), p.core, 2.8);
-    vf.burst(land ? 'rock' : 'drop', x, y + 1, z, 30, 30, land ? ROCK : SPRAY, { up: 26, size: land ? 1.4 : 0.9, spread: C * 0.4 });
-    vf.burst('ember', x, y + 3, z, 60, 34, p.core, { up: 22, size: 0.8, spread: C * 0.4 });
-    vf.burst('smoke', x, y + 4, z, 14, 5, SMOKE, { up: 9, size: 9, spread: C * 0.5, life: 2.6 });
-    vf.burst('ember', x, y + 8, z, 40, 10, p.acc, { up: 4, size: 0.5, life: 1.8, delay: 0.5, spread: reach * 0.7, grav: 5 });
+    vf.burst(land ? 'rock' : 'drop', x, y + 1, z, 30, 30, land ? ROCK : SPRAY, bu(26, land ? 1.4 : 0.9, undefined, C * 0.4));
+    vf.burst('ember', x, y + 3, z, 60, 34, p.core, bu(22, 0.8, undefined, C * 0.4));
+    vf.burst('smoke', x, y + 4, z, 14, 5, SMOKE, bu(9, 9, 2.6, C * 0.5));
+    vf.burst('ember', x, y + 8, z, 40, 10, p.acc, bu(4, 0.5, 1.8, reach * 0.7, 5, 0.5));
     this.stats.fountains++;
   }
 
@@ -940,7 +997,7 @@ export class KinoFx {
             if (!c.marked.includes(e)) c.marked.push(e);
             d.shipStrike(c, e, 'cross', 0, 2);
             const mx = c.x + fwX * along, mz = c.z + fwZ * along, wy = this.surf.waterY(mx, mz);
-            this.vfx.burst('splinter', mx, wy + 1.5, mz, 14, 9, WHITE, { up: 6, size: 0.45, spread: e.ship.cls.W });
+            this.vfx.burst('splinter', mx, wy + 1.5, mz, 14, 9, WHITE, bu(6, 0.45, undefined, e.ship.cls.W));
             this.vfx.pressureRing(mx, wy + 2, mz, c.yaw, true, e.ship.cls.W * 1.2, WHITE, 0.4);
           }
         }

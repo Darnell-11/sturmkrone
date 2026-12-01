@@ -44,6 +44,8 @@ import { WEATHER, type WeatherId } from '../data/world';
 import { CharacterAssets } from '../entities/character/assets';
 import { Character } from '../entities/character/character';
 import { Vector3, type PerspectiveCamera, type ShaderMaterial } from 'three';
+import { assetPool } from './assetStreamingPool';
+import { vfxMeshesReady } from '../graphics/vfxMeshes';
 import { SkyProbe } from '../render/ibl';
 import { preload } from './preload';
 import { LoadingScreen } from '../ui/loadingScreen';
@@ -712,6 +714,8 @@ export class Game {
     // Zweite Vorwärm-Stufe im Hintergrund (4.4B): Gegner, Rüstungssets, Schiffsklassen und Effekte übersetzt die Grafikkarte, während das
     // Menü schon bedienbar ist (früher stand dafür der Ladebildschirm rund 4 s länger). Ein Spielstart wartet darauf (`awaitWarm`).
     this.warmExtras = this.world.warmupExtras(this.renderer.gl, () => this.renderer.precompile(this.world.scene, this.world.camera)).catch((e) => { console.error(e); });
+    // 4.93A-Fix: Kino-Effekt-Netze und Raid-Boss-Modelle streamt der AssetStreamingPool erst jetzt (nicht mehr vor dem Hauptmenü)
+    void this.world.streamDeferred();
   }
 
   /** Läuft die zweite Vorwärm-Stufe noch? (null = fertig) */
@@ -726,6 +730,7 @@ export class Game {
     await new Promise((r) => setTimeout(r, 0));
     if (!done) this.hud.toast('Gegner und Effekte werden vorbereitet …', 2.5);
     await p;
+    await this.world.streamDeferred();
     this.warmExtras = null;
   }
 
@@ -871,7 +876,7 @@ export class Game {
       const proBars = inMenu ? 0 : this.world.prologueBars;
       // 4.93A: zeitgesteuerte Manga-Impact-Frames (ms) und die Speedlines der Entladung (Phase 2 der Kino-Endgame-Regie)
       const kd = this.world.kino;
-      this.impactOverlay.apply(rig.frame(frameDt), inMenu ? 0 : cine.barsK, inMenu ? 0 : cine.glow, this.world.cataclysm.chargeHex, frameDt, inMenu || !kd.tl ? 0 : kd.speedK, kd.tl ? kd.tl.accent : '#ffffff', rig.timedSeq, rig.lift);
+      this.impactOverlay.apply(rig.frame(frameDt), inMenu ? 0 : cine.barsK, inMenu ? 0 : cine.glow, this.world.cataclysm.chargeHex, frameDt, inMenu || !kd.tl ? 0 : kd.speedK, kd.tl ? kd.tl.accent : '#ffffff', rig.timedSeq, rig.lift, rig.signal);
       // in den Kino-Phasen des Prologs keine Schadenszahlen, Lebensleisten und Kombo-Zähler der Deckkämpfe über dem Bild
       const proCine = proBars > 0.5 || this.world.prologueLoading;
       if (proCine !== this.proCineShown) { this.proCineShown = proCine; document.documentElement.classList.toggle('pro-cine', proCine); }
@@ -5784,6 +5789,12 @@ export class Game {
   openClassPreview() {
     if (!this.assets) { this.hud.toast('Figuren werden noch geladen …'); return; }
     if (this.save || this.creation || this.showcase) return;
+    // 4.93A-Fix: die Vorschau zeigt die Kino-Effekte – sind ihre Netze noch unterwegs (AssetStreamingPool), kurz warten und dann öffnen
+    if (!vfxMeshesReady()) {
+      this.hud.toast('Effekte werden geladen …', 1.5);
+      void this.world.streamDeferred().then(() => { if (this.state.is('menu') && !this.save && !this.creation && !this.showcase) this.openClassPreview(); });
+      return;
+    }
     this.leaveCreationViews();
     this.menus.hide();
     this.classPreviewOn = true;
@@ -5794,6 +5805,8 @@ export class Game {
   /** 4.92: Klassenvorschau beenden – zurück auf den Startbildschirm (die Welt kehrt zum Titelbild zurück) */
   private closeClassPreview() {
     this.classPreviewOn = false;
+    // 4.93A-Fix: was die Vorschau auf Abruf geladen hat (Bereich 'preview'), gibt der AssetStreamingPool jetzt frei
+    assetPool.leaveScope('preview');
     this.useWorldView();
     this.renderer.resize();
     this.state.set('menu');

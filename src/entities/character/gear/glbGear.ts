@@ -36,33 +36,57 @@ export const GLB_MODELS = ['stulpenstiefel', 'stoffhose', 'stoffhose_stiefel', '
 
 const models = new Map<string, GlbModel>();
 
+/** 4.93A-Fix: Modelle der Raid-Endbosse – nicht mehr beim Start, sondern nach dem Hauptmenü über den AssetStreamingPool (Bereich 'raid') */
+export const BOSS_MODELS: readonly string[] = GLB_MODELS.filter((n) => n.startsWith('bosses/'));
+/** Modelle, die der Start bis zum Hauptmenü braucht */
+export const START_MODELS: readonly string[] = GLB_MODELS.filter((n) => !n.startsWith('bosses/'));
+
+/** Ein Modell laden und nach Rollen zusammenfassen (Rollen-Geometrien geteilt); gibt seine Rollen zurück */
+async function loadOneGear(name: string): Promise<GlbModel> {
+  const g = await preload.loadGltf(name.startsWith('bosses/') ? `${MODELS}${name}.glb` : `${BASE}${name}.glb`);
+  const by = new Map<string, BufferGeometry[]>();
+  g.scene.updateMatrixWorld(true);
+  g.scene.traverse((o) => {
+    const m = o as Mesh;
+    if (!m.isMesh) return;
+    const role = ((Array.isArray(m.material) ? m.material[0] : m.material) as Material).name.replace(/\.\d+$/, '') || 'main';
+    const geo = m.geometry.clone();
+    geo.applyMatrix4(m.matrixWorld);
+    const l = by.get(role);
+    if (l) l.push(geo); else by.set(role, [geo]);
+  });
+  const roles = new Map<string, BufferGeometry>();
+  for (const [role, list] of by) {
+    const geo = list.length === 1 ? list[0] : mergeList(list);
+    roles.set(role, markShared(geo));
+  }
+  const model = { name, roles };
+  models.set(name, model);
+  return model;
+}
+
 /** Modelle vorab laden (beim Start, über die zentrale Pipeline); fehlende Dateien werden übersprungen */
-export async function loadGearModels(names: readonly string[] = GLB_MODELS): Promise<void> {
+export async function loadGearModels(names: readonly string[] = START_MODELS): Promise<void> {
   await Promise.all(names.map(async (name) => {
     try {
-      const g = await preload.loadGltf(name.startsWith('bosses/') ? `${MODELS}${name}.glb` : `${BASE}${name}.glb`);
-      const by = new Map<string, BufferGeometry[]>();
-      g.scene.updateMatrixWorld(true);
-      g.scene.traverse((o) => {
-        const m = o as Mesh;
-        if (!m.isMesh) return;
-        const role = ((Array.isArray(m.material) ? m.material[0] : m.material) as Material).name.replace(/\.\d+$/, '') || 'main';
-        const geo = m.geometry.clone();
-        geo.applyMatrix4(m.matrixWorld);
-        const l = by.get(role);
-        if (l) l.push(geo); else by.set(role, [geo]);
-      });
-      const roles = new Map<string, BufferGeometry>();
-      for (const [role, list] of by) {
-        const geo = list.length === 1 ? list[0] : mergeList(list);
-        roles.set(role, markShared(geo));
-      }
-      models.set(name, { name, roles });
+      await loadOneGear(name);
     } catch (e) {
       // Modell fehlt oder ist defekt: Figuren ohne dieses Teil weiterspielen
       console.warn(`Ausrüstungsmodell ${name} nicht geladen`, e);
     }
   }));
+}
+
+/**
+ * 4.93A-Fix: Modelle auf Abruf über den AssetStreamingPool (gleichzeitige Anfragen laden einmal). Festgehalten (`pin`): Figuren tragen die
+ * Teile dauerhaft (Beute-Sets der Bosse), eine Entsorgung beim Szenenwechsel würde sichtbare Teile abreißen.
+ */
+export async function streamGearModels(names: readonly string[], scope: string): Promise<void> {
+  const { assetPool, geometryBytes } = await import('../../../core/assetStreamingPool');
+  await Promise.all(names.map((name) => (models.has(name) ? Promise.resolve() : assetPool.get(`gear:${name}`, () => loadOneGear(name), {
+    scope, pin: true,
+    bytes: (m) => { let b = 0; for (const geo of m.roles.values()) b += geometryBytes(geo as never); return b; },
+  }).then(() => {}, (e) => { console.warn(`Ausrüstungsmodell ${name} nicht geladen`, e); }))));
 }
 
 function mergeList(list: BufferGeometry[]): BufferGeometry {

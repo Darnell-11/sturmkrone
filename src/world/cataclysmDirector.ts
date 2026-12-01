@@ -16,7 +16,7 @@ import type { ActionHit, CataclysmKind, ShipCut, UltimateSpec } from '../data/ac
 import type { Sfx } from '../audio/audio';
 import { createFighter, type FighterState } from '../combat/actionCombatEngine';
 import type { DebrisSystem } from './debris';
-import { AnimeVfxForge } from '../graphics/animeVfxForge';
+import { AnimeVfxForge, bd, bo, bu } from '../graphics/animeVfxForge';
 import { SKYFALL_TIMES } from '../data/cataclysms';
 import { ULTIMATE_CINEMATICS, type CinePoint } from '../graphics/ultimateCinematics';
 import type { FormCinema } from '../graphics/formCinema';
@@ -280,7 +280,7 @@ export class CataclysmDirector {
     fx.emit('column');
     b.reset().at(x, y + 0.15, z).size(1, 1, 1, w * 2.4, 1, w * 2.4).span(0.8).col(acc, 1.8).fade(0.02, 0.6);
     fx.emit('ring');
-    this.vfx.burst('spark', x, y + 1, z, 18, 3, acc, { up: 6, life: 1.2, grav: -1 });
+    this.vfx.burst('spark', x, y + 1, z, 18, 3, acc, bu(6, undefined, 1.2, undefined, -1));
   }
 
   private color(hex: string): Color { let c = HEXC.get(hex); if (!c) { c = new Color(hex); HEXC.set(hex, c); } return c; }
@@ -457,13 +457,13 @@ export class CataclysmDirector {
         if (!c.once) { c.once = true; vf.spiral(p.rx, p.ry - 0.4, p.rz, 0.32, 1.6, c.aura, c.dur * g, 3, 10); }
         b.reset().at(p.rx, p.ry - 0.2, p.rz).rot(rnd() * 6).spin(9).size(0.25, 0.8, 0.25, 0.42, 1.8, 0.42).span(0.12 * g).col(c.auraInk, 1).fade(0.05, 0.5);
         fx.emit('ribbonInk');
-        vf.burst('spark', p.rx, p.ry, p.rz, 2, 3, c.aura, { up: 1.5, size: 0.18, life: 0.2 * g });
+        vf.burst('spark', p.rx, p.ry, p.rz, 2, 3, c.aura, bu(1.5, 0.18, 0.2 * g));
         break;
       }
       case 'iaiWorldBreak': {
         // stilles Glimmen am Griff, Staub wirbelt flach um die Füße
-        if (rnd() < 0.5) vf.burst('spark', p.rx, p.ry, p.rz, 1, 0.6, WHITE, { up: 0.3, size: 0.08, life: 0.18 * g });
-        vf.burst('dust', c.x, c.y + 0.1, c.z, 1, 2.4, TMP.setRGB(0.6, 0.6, 0.62), { up: 0.2, size: 0.5, life: 0.35 * g, spread: 1.2 });
+        if (rnd() < 0.5) vf.burst('spark', p.rx, p.ry, p.rz, 1, 0.6, WHITE, bu(0.3, 0.08, 0.18 * g));
+        vf.burst('dust', c.x, c.y + 0.1, c.z, 1, 2.4, TMP.setRGB(0.6, 0.6, 0.62), bu(0.2, 0.5, 0.35 * g, 1.2));
         break;
       }
       case 'sawCyclone': {
@@ -473,7 +473,7 @@ export class CataclysmDirector {
           vf.slash(c.x + fwX * 0.5, c.y + 1.5, c.z + fwZ * 0.5, c.yaw, -1.2, 0.8, 0.95, c.col, this.ink(c.acc), { life: c.dur * g, sparks: 4, k: 0.75 });
           vf.slash(c.x + fwX * 0.5, c.y + 1.5, c.z + fwZ * 0.5, c.yaw, -1.2, -0.8, 0.95, c.acc, this.ink(c.acc), { life: c.dur * g, sparks: 4, k: 0.75 });
         }
-        vf.burst('spark', p.rx, p.ry, p.rz, 2, 5, c.acc, { up: 2, size: 0.16, life: 0.2 * g });
+        vf.burst('spark', p.rx, p.ry, p.rz, 2, 5, c.acc, bu(2, 0.16, 0.2 * g));
         break;
       }
       case 'sevenSeas': {
@@ -502,21 +502,21 @@ export class CataclysmDirector {
           const hx = s ? p.lx : p.rx, hy = s ? p.ly : p.ry, hz = s ? p.lz : p.rz;
           b.reset().at(hx, hy - 0.45, hz).rot(rnd() * 6).spin(s ? -11 : 11).size(0.12, 0.4, 0.12, 0.24, 0.9, 0.24).span(0.12 * g).col(s ? c.acc : c.col, 2.2).fade(0.05, 0.5);
           fx.emit('ribbon');
-          vf.burst('ember', hx, hy, hz, 1, 1.4, s ? c.acc : EMBER, { up: 2, size: 0.15, life: 0.25 * g });
+          vf.burst('ember', hx, hy, hz, 1, 1.4, s ? c.acc : EMBER, bu(2, 0.15, 0.25 * g));
         }
         break;
       }
       case 'glacier': {
         // Frost an den Händen, Eiskristalle in der Luft, Raureif am Boden
-        vf.burst('ice', p.rx, p.ry, p.rz, 1, 1, ICE, { up: 0.5, size: 0.12, life: 0.3 * g });
-        vf.burst('ice', p.lx, p.ly, p.lz, 1, 1, ICE, { up: 0.5, size: 0.12, life: 0.3 * g });
-        if (rnd() < 0.3) vf.burst('mist', c.x, c.y + 0.2, c.z, 1, 1, FROST, { up: 0.3, size: 0.8, life: 0.4 * g, spread: 1.4 });
+        vf.burst('ice', p.rx, p.ry, p.rz, 1, 1, ICE, bu(0.5, 0.12, 0.3 * g));
+        vf.burst('ice', p.lx, p.ly, p.lz, 1, 1, ICE, bu(0.5, 0.12, 0.3 * g));
+        if (rnd() < 0.3) vf.burst('mist', c.x, c.y + 0.2, c.z, 1, 1, FROST, bu(0.3, 0.8, 0.4 * g, 1.4));
         break;
       }
       case 'floodDragon': {
         // ein Wasserstrudel steigt um die Figur auf
         if (!c.once) { c.once = true; vf.spiral(c.x, c.y, c.z, 1.3, 3.2, c.col, c.dur * g * 1.2, 3, 9); }
-        vf.burst('drop', c.x + (rnd() - 0.5) * 2, c.y + rnd() * 2.6, c.z + (rnd() - 0.5) * 2, 2, 2.5, SPRAY, { up: 2.5, size: 0.14, life: 0.3 * g, grav: 4 });
+        vf.burst('drop', c.x + (rnd() - 0.5) * 2, c.y + rnd() * 2.6, c.z + (rnd() - 0.5) * 2, 2, 2.5, SPRAY, bu(2.5, 0.14, 0.3 * g, undefined, 4));
         break;
       }
       case 'vacuumStorm': {
@@ -530,13 +530,13 @@ export class CataclysmDirector {
         const a = rnd() * Math.PI * 2, r = 0.8 + rnd() * 1.4;
         const gy = this.host.groundY(c.x + Math.sin(a) * r, c.z + Math.cos(a) * r, c.y);
         this.boltBetween(c.x, c.y + 0.2, c.z, c.x + Math.sin(a) * r, gy, c.z + Math.cos(a) * r, rnd() < 0.5 ? WHITE : c.acc, 2.6, 0.1 * g, 0.5);
-        vf.burst('spark', c.x, c.y + 0.3, c.z, 3, 6, c.col, { dirX: 0, dirY: -1, dirZ: 0, focus: 0.7, up: 0, size: 0.18, life: 0.2 * g });
+        vf.burst('spark', c.x, c.y + 0.3, c.z, 3, 6, c.col, bd(0, -1, 0, 0.7, 0, 0.18, 0.2 * g));
         break;
       }
       case 'sunDance': case 'himmelsgericht': {
         // blendender Sonnen-Kranz entzündet sich hinter den Schultern (dunkler Hitze-Kontrastring, kein Weiß)
         if (!c.once) { c.once = true; vf.corona(c.x - fwX * 0.45, c.y + 1.55, c.z - fwZ * 0.45, c.yaw, 0.75, c.col, c.acc, c.dur * g * 1.4); }
-        vf.burst('ember', c.x - fwX * 0.4 + (rnd() - 0.5) * 1.2, c.y + 1.3 + rnd() * 0.8, c.z - fwZ * 0.4 + (rnd() - 0.5) * 1.2, 1, 1.2, c.acc, { up: 1.5, size: 0.14, life: 0.3 * g });
+        vf.burst('ember', c.x - fwX * 0.4 + (rnd() - 0.5) * 1.2, c.y + 1.3 + rnd() * 0.8, c.z - fwZ * 0.4 + (rnd() - 0.5) * 1.2, 1, 1.2, c.acc, bu(1.5, 0.14, 0.3 * g));
         break;
       }
       case 'bloodMoon': {
@@ -602,8 +602,8 @@ export class CataclysmDirector {
     b.reset().at(s.x, s.model.deckY * 0.6, s.z).rot(yaw, 0, Math.PI / 2).size(0.6, 1, 0.6, s.cls.L * 0.55, 1, s.cls.L * 0.55).span(0.5).col(WHITE, 2.4).fade(0.01, 0.4);
     b.flicker = 0.3;
     fx.emit('blade');
-    this.vfx.burst('spark', s.x, s.model.deckY, s.z, 10, 9, c.acc, { up: 4, spread: s.cls.W, size: 0.3 });
-    this.vfx.burst('splinter', s.x, s.model.deckY, s.z, 5, 5, WHITE, { up: 3, size: 0.3, spread: s.cls.W });
+    this.vfx.burst('spark', s.x, s.model.deckY, s.z, 10, 9, c.acc, bu(4, 0.3, undefined, s.cls.W));
+    this.vfx.burst('splinter', s.x, s.model.deckY, s.z, 5, 5, WHITE, bu(3, 0.3, undefined, s.cls.W));
   }
 
   /** Der entscheidende Treffer: Akt 3 der Kino-Regie (die Welt zeigt Doppel-Impact-Frame, Stoß, Klang) */
@@ -615,13 +615,13 @@ export class CataclysmDirector {
     const fx = this.host.fx, b = fx.brush;
     const col = this.color(colorHex);
     const r = Math.max(0.25, radius);
-    this.vfx.burst('smoke', x, y, z, 1, 0.3, this.ink(col), { size: r * 1.2, life: 0.22 });
+    this.vfx.burst('smoke', x, y, z, 1, 0.3, this.ink(col), bu(undefined, r * 1.2, 0.22));
     b.reset().at(x, y, z).size(r * 0.55, r * 0.55, r * 0.55, r * 0.2, r * 0.2, r * 0.2).span(0.12).col(col, 2.6).fade(0.005, 0.7);
     fx.emit('orb');
     b.reset().at(x, y, z).size(r * 0.25, r * 0.25, r * 0.25, r * 0.08, r * 0.08, r * 0.08).span(0.08).col(WHITE, 2.4).fade(0.005, 0.7);
     fx.emit('orb');
     const sp = Math.hypot(vx, vy, vz) || 1;
-    this.vfx.burst('spark', x, y, z, 2, 3, col, { dirX: -vx / sp, dirY: -vy / sp, dirZ: -vz / sp, focus: 0.6, life: 0.25, size: r * 0.25 });
+    this.vfx.burst('spark', x, y, z, 2, 3, col, bd(-vx / sp, -vy / sp, -vz / sp, 0.6, undefined, r * 0.25, 0.25));
     this.stats.trails++;
   }
 
@@ -735,13 +735,13 @@ export class CataclysmDirector {
   private bridge(f: FighterState, ax: number, az: number, spec: UltimateSpec) {
     const vf = this.vfx, col = this.color(spec.color), acc = this.color(spec.accent);
     const ay = this.host.waterY(ax, az) + 2.5, oy = f.y + 1.3;
-    vf.bolt(f.x, oy, f.z, ax, ay, az, this.ink(col), 1.6, 0.55, { depth: 4, branches: 1, jitter: 0.03 });
-    vf.bolt(f.x, oy, f.z, ax, ay, az, col, 0.9, 0.5, { depth: 4, branches: 2, jitter: 0.05 });
-    vf.bolt(f.x, oy, f.z, ax, ay, az, WHITE, 0.32, 0.42, { depth: 3, branches: 0, jitter: 0.02 });
+    vf.bolt(f.x, oy, f.z, ax, ay, az, this.ink(col), 1.6, 0.55, bo(4, 1, 0.03));
+    vf.bolt(f.x, oy, f.z, ax, ay, az, col, 0.9, 0.5, bo(4, 2, 0.05));
+    vf.bolt(f.x, oy, f.z, ax, ay, az, WHITE, 0.32, 0.42, bo(3, 0, 0.02));
     const d = Math.hypot(ax - f.x, az - f.z), n = Math.min(10, Math.max(3, Math.round(d / 60)));
     for (let i = 1; i <= n; i++) {
       const k = i / n, px = f.x + (ax - f.x) * k, pz = f.z + (az - f.z) * k;
-      vf.burst('drop', px, this.host.waterY(px, pz) + 0.3, pz, 5, 6, SPRAY, { up: 7, size: 0.5, life: 0.8, delay: k * 0.25 });
+      vf.burst('drop', px, this.host.waterY(px, pz) + 0.3, pz, 5, 6, SPRAY, bu(7, 0.5, 0.8, undefined, undefined, k * 0.25));
     }
     vf.pressureRing(ax, ay, az, 0, false, 16, acc, 0.5);
     this.stats.bridges++;
@@ -945,7 +945,7 @@ export class CataclysmDirector {
             const px = c.x + Math.sin(a) * fr, pz = c.z + Math.cos(a) * fr;
             b.reset().at(px, this.host.waterY(px, pz), pz).rot(a).size(4, 2, 1, 10, (before ? 4 : 7) + rnd() * (before ? 3 : 5), 1).span(0.6).col(SPRAY, before ? 0.3 : 0.5).fade(0.05, 0.6);
             fx.emit('wall');
-            this.vfx.burst('spark', px, this.host.groundY(px, pz, c.y) + 1, pz, 3, 9, c.col, { up: 4 });
+            this.vfx.burst('spark', px, this.host.groundY(px, pz, c.y) + 1, pz, 3, 9, c.col, bu(4));
           }
           // 4.6D: glühende Schnittfurche: wo die Mitte der Klinge Land berührt, bleibt eine Magma-Spur (Krater, Glutring, Risse)
           const mx = c.x + fwdX * fr, mz = c.z + fwdZ * fr;
@@ -955,7 +955,7 @@ export class CataclysmDirector {
             fx.emit('crater');
             b.reset().at(mx, gy + 0.08, mz).rot(c.yaw).size(0.8, 1, 2.5, 1.6, 1, 5).span(2.8).col(EMBER, 1.8).fade(0.02, 0.4);
             fx.emit('shock');
-            this.vfx.burst('ember', mx, gy + 0.3, mz, 4, 2, EMBER, { up: 3, size: 0.25 });
+            this.vfx.burst('ember', mx, gy + 0.3, mz, 4, 2, EMBER, bu(3, 0.25));
             this.host.combatFx?.burn(V.set(mx, gy + 0.05, mz), 3.2, '#ff7a3a');
           }
         }
@@ -984,7 +984,7 @@ export class CataclysmDirector {
             }
             b.reset().at(wx, wy + 0.2, wz).size(2.5, 1, 2.5, 4.8, 1, 4.8).span(0.3).col(c.acc, 1.5).fade(0.05, 0.6).vel(0, 6, 0);
             fx.emit('ring');
-            this.vfx.burst('spark', wx, wy + 1.5, wz, 5, 14, c.acc, { up: 2, spread: 3 });
+            this.vfx.burst('spark', wx, wy + 1.5, wz, 5, 14, c.acc, bu(2, undefined, undefined, 3));
             if (rnd() < 0.3) this.vfx.surfaceHit(wx, wy, wz, 2.4, c.acc, 0.6);
           }
           // Schiffe, durch die sich der Wirbel sägt: Segel und Masten zerfetzt, im Treffermoment der Länge nach in vier sinkende Sektionen
@@ -1099,8 +1099,8 @@ export class CataclysmDirector {
       fx.emit('ring');
       // 4.6D: der Kollaps sprengt alles nach außen: Druckringe, Splitter, Funken (die zerquetschten Rümpfe fliegen auseinander)
       this.vfx.pressureRing(c.cx, cy, c.cz, 0, false, s.reach * 0.8, c.col, 0.7);
-      this.vfx.burst('spark', c.cx, cy, c.cz, 30, 22, c.col, { up: 2, size: 0.5 });
-      this.vfx.burst('splinter', c.cx, cy, c.cz, 18, 16, WHITE, { up: 6, size: 0.45, spread: 4 });
+      this.vfx.burst('spark', c.cx, cy, c.cz, 30, 22, c.col, bu(2, 0.5));
+      this.vfx.burst('splinter', c.cx, cy, c.cz, 18, 16, WHITE, bu(6, 0.45, undefined, 4));
       this.host.shake(1.2);
     }
   }
@@ -1127,7 +1127,7 @@ export class CataclysmDirector {
     fx.emit('ring');
     this.vfx.pressureRing(x, y + 1, z, 0, false, r, col, 0.5);
     this.vfx.surfaceHit(x, y, z, Math.min(10, r * 0.5), col, 1.2);
-    this.vfx.burst('rock', x, y + 0.5, z, 8, 10, TMP.setRGB(0.3, 0.27, 0.24), { up: 8, size: 0.6, spread: r * 0.4 });
+    this.vfx.burst('rock', x, y + 0.5, z, 8, 10, TMP.setRGB(0.3, 0.27, 0.24), bu(8, 0.6, undefined, r * 0.4));
     if (this.host.isLand(x, z)) this.host.combatFx?.crack(V.set(x, y + 0.05, z), r * 0.6);
     this.host.shake(0.8);
     this.sound('quakeRumble', 0.7, x, y, z);
@@ -1140,7 +1140,7 @@ export class CataclysmDirector {
     b.reset().at(x, y + 0.15, z).size(1, 1, 1, r * 1.1, 1, r * 1.1).span(0.35).col(col, 2.4).fade(0.01, 0.7);
     fx.emit('ring');
     this.vfx.pressureRing(x, y + 1, z, 0, false, r, col, 0.35);
-    this.vfx.burst(element === 'eis' ? 'ice' : element === 'feuer' || element === 'sonne' ? 'ember' : 'spark', x, y + 1, z, 16, 10, col, { up: 3, size: 0.4 });
+    this.vfx.burst(element === 'eis' ? 'ice' : element === 'feuer' || element === 'sonne' ? 'ember' : 'spark', x, y + 1, z, 16, 10, col, bu(3, 0.4));
   }
 
   // ---------- Schiffe ----------
@@ -1210,9 +1210,9 @@ export class CataclysmDirector {
     this.host.combatFx?.shockwave(V.set(s.x, 0.6, s.z), s.cls.L * 0.5, '#' + c.acc.getHexString());
     // 4.6D: Explosionen an der Bruchstelle – Holzsplitter, Glut, schwarzer Rauch, Gischtkrone an der Wasserlinie
     const wy = this.host.waterY(s.x, s.z);
-    this.vfx.burst('splinter', s.x, s.model.deckY, s.z, 14, 9, WHITE, { up: 8, size: 0.4, spread: s.cls.W });
-    this.vfx.burst('ember', s.x, s.model.deckY + 1, s.z, 8, 4, EMBER, { up: 4, spread: s.cls.W, size: 0.3 });
-    this.vfx.burst('smoke', s.x, s.model.deckY + 1.5, s.z, 6, 2, TMP.setRGB(0.05, 0.045, 0.04), { up: 2.5, size: 2.4, spread: s.cls.W, life: 1.6 });
+    this.vfx.burst('splinter', s.x, s.model.deckY, s.z, 14, 9, WHITE, bu(8, 0.4, undefined, s.cls.W));
+    this.vfx.burst('ember', s.x, s.model.deckY + 1, s.z, 8, 4, EMBER, bu(4, 0.3, undefined, s.cls.W));
+    this.vfx.burst('smoke', s.x, s.model.deckY + 1.5, s.z, 6, 2, TMP.setRGB(0.05, 0.045, 0.04), bu(2.5, 2.4, 1.6, s.cls.W));
     this.vfx.surfaceHit(s.x, wy, s.z, s.cls.W * 0.9, c.col, 1.3);
   }
 
@@ -1223,8 +1223,8 @@ export class CataclysmDirector {
     if (char > 0) {
       s.char(char, glow);
       this.stats.charred++;
-      this.vfx.burst('ember', s.x, s.model.deckY + 1, s.z, 10, 3, glow > 0 ? GOLD : EMBER, { up: 4, spread: s.cls.L * 0.5, size: 0.35 });
-      this.vfx.burst('smoke', s.x, s.model.deckY + 2, s.z, 5, 1.5, TMP.setRGB(0.04, 0.035, 0.03), { up: 3, spread: s.cls.L * 0.4, size: 2.6, life: 2 });
+      this.vfx.burst('ember', s.x, s.model.deckY + 1, s.z, 10, 3, glow > 0 ? GOLD : EMBER, bu(4, 0.35, undefined, s.cls.L * 0.5));
+      this.vfx.burst('smoke', s.x, s.model.deckY + 2, s.z, 5, 1.5, TMP.setRGB(0.04, 0.035, 0.03), bu(3, 2.6, 2, s.cls.L * 0.4));
     }
   }
 
@@ -1359,7 +1359,7 @@ export class CataclysmDirector {
     b.reset().at(x, y + 0.8, z).size(0.4, 0.4, 0.4, size * 0.9, size * 0.9, size * 0.9).span(0.3).col(col, 2.6).fade(0.01, 0.7);
     fx.emit('orb');
     this.vfx.surfaceHit(x, y, z, size * 0.8, col, 0.8);
-    this.vfx.burst('smoke', x, y + 1, z, 2, 1.2, TMP.setRGB(0.05, 0.045, 0.04), { up: 1.8, size: size * 0.7, life: 1.1 });
+    this.vfx.burst('smoke', x, y + 1, z, 2, 1.2, TMP.setRGB(0.05, 0.045, 0.04), bu(1.8, size * 0.7, 1.1));
     b.reset().at(x, y + 0.15, z).size(0.5, 1, 0.5, size * 2.2, 1, size * 2.2).span(0.5).col(col, 1.8).fade(0.01, 0.6);
     fx.emit('ring');
     if (land) {
@@ -1397,7 +1397,7 @@ export class CataclysmDirector {
         fx.emit('orb');
         // 4.6D: sichtbare Leuchtspur der Geister-Kugel (fast gerade Plasma-Ader mit dunklem Saum), Mündungsfeuer mit Rauch
         this.vfx.bolt(mx, my, mz, tx, ty + 0.5, tz, i % 3 ? GOLD : CRIMSON, 0.22, 0.26, { depth: 2, jitter: 0.015, flicker: 0.15 });
-        this.vfx.burst('smoke', mx, my, mz, 2, 1.5, TMP.setRGB(0.06, 0.05, 0.04), { size: 1.4, life: 0.9 });
+        this.vfx.burst('smoke', mx, my, mz, 2, 1.5, TMP.setRGB(0.06, 0.05, 0.04), bu(undefined, 1.4, 0.9));
         this.explode(tx, ty, tz, 2.4, i % 2 ? GOLD : CRIMSON, !ship && this.host.isLand(tx, tz), 160);
         if (ship && ship.ship.sinking <= 0) { ship.ship.punchHoles(1); ship.ship.fire = Math.max(ship.ship.fire, 10); }
       }
@@ -1446,8 +1446,8 @@ export class CataclysmDirector {
       }
       b.reset().at(wx, wy + 2 + rnd() * 10, wz).rot(t * 4).spin(4).size(4.5, 4, 4.5, 8.5, 12, 8.5).span(0.6).col(TMP.setRGB(0.07, 0.025, 0.015), 1).fade(0.06, 0.5);
       fx.emit('ribbonInk');
-      this.vfx.burst('ember', wx, wy + 4, wz, 4, 4, EMBER, { up: 6, spread: 6, size: 0.35 });
-      this.vfx.burst('smoke', wx, wy + 12, wz, 1, 2, TMP.setRGB(0.06, 0.03, 0.02), { up: 4, spread: 6, size: 4, life: 1.4 });
+      this.vfx.burst('ember', wx, wy + 4, wz, 4, 4, EMBER, bu(6, 0.35, undefined, 6));
+      this.vfx.burst('smoke', wx, wy + 12, wz, 1, 2, TMP.setRGB(0.06, 0.03, 0.02), bu(4, 4, 1.4, 6));
       // Spur: glühende Magmarisse an Land, Dampf auf dem Wasser
       if (this.host.isLand(wx, wz)) {
         if (rnd() < 0.35) {
@@ -1526,7 +1526,7 @@ export class CataclysmDirector {
           b.ease = 1;
           fx.emit('shard');
         }
-        this.vfx.burst('ice', sx, wy + 1, sz, 14, 7, ICE, { up: 7, spread: e.ship.cls.W, size: 0.45 });
+        this.vfx.burst('ice', sx, wy + 1, sz, 14, 7, ICE, bu(7, 0.45, undefined, e.ship.cls.W));
         this.vfx.surfaceHit(sx, wy, sz, e.ship.cls.W, FROST, 1.2);
         e.ship.frozen = Math.max(e.ship.frozen, 4);
         this.mark(c, e);
@@ -1536,7 +1536,7 @@ export class CataclysmDirector {
       // Zerspringen im Treffermoment (die Kino-Regie zeigt den Doppel-Impact-Frame): die angehobenen Schiffe brechen, Splitterwolke, Druckring
       if (c.lag <= 0) this.host.impactFrames?.(3);
       for (const e of c.marked) this.shipStrike(c, e, 'cross', 5.5);
-      this.vfx.burst('ice', c.x, c.y + 3, c.z, 60, 12, ICE, { up: 6, spread: s.reach, size: 0.5 });
+      this.vfx.burst('ice', c.x, c.y + 3, c.z, 60, 12, ICE, bu(6, 0.5, undefined, s.reach));
       const n = Math.round(110 * this.detailK);
       for (let i = 0; i < n; i++) {
         const a = rnd() * Math.PI * 2, r = rnd() * (s.reach + 4);
@@ -1625,7 +1625,7 @@ export class CataclysmDirector {
       fx.emit('ribbonInk');
       b.reset().at(c.x + fwdX * d, this.host.waterY(c.x + fwdX * d, c.z + fwdZ * d), c.z + fwdZ * d).rot(rnd() * 6).size(3, 2, 3, s.width * 0.4, 6, s.width * 0.4).span(0.6).col(SPRAY, 1).fade(0.04, 0.5);
       fx.emit('splash');
-      this.vfx.burst('drop', hx, hy, hz, 6, 6, SPRAY, { up: 3, spread: 4, size: 0.3 });
+      this.vfx.burst('drop', hx, hy, hz, 6, 6, SPRAY, bu(3, 0.3, undefined, 4));
       for (const side of [-1, 1]) {
         const wx = c.x + fwdX * d + fwdZ * side * s.width * 0.4, wz = c.z + fwdZ * d - fwdX * side * s.width * 0.4;
         b.reset().at(wx, this.host.waterY(wx, wz) - 0.5, wz).rot(c.yaw + Math.PI / 2).size(6, 2, 1, 10, 9 + rnd() * 5, 1).span(0.9).col(SPRAY, 0.5).fade(0.05, 0.6);
@@ -1643,7 +1643,7 @@ export class CataclysmDirector {
       // auf den Wellenkamm gehoben, kieloben gerollt, unter Wasserfontänen begraben
       const wy = this.host.waterY(e.ship.x, e.ship.z);
       for (let k = 0; k < 3; k++) { b.reset().at(e.ship.x + (rnd() - 0.5) * e.ship.cls.W, wy, e.ship.z + (rnd() - 0.5) * e.ship.cls.L * 0.6).rot(rnd() * 6).size(2, 3, 2, 4.5, 11 + rnd() * 5, 4.5).span(1.1, k * 0.12).col(SPRAY, 1).fade(0.03, 0.5); fx.emit('splash'); }
-      this.vfx.burst('drop', e.ship.x, wy + 2, e.ship.z, 22, 7, SPRAY, { up: 9, spread: e.ship.cls.W, size: 0.35 });
+      this.vfx.burst('drop', e.ship.x, wy + 2, e.ship.z, 22, 7, SPRAY, bu(9, 0.35, undefined, e.ship.cls.W));
     }
   }
 
@@ -1693,7 +1693,7 @@ export class CataclysmDirector {
         // hochgerissen, zerfetzt und nach außen geschleudert
         const dx = e.ship.x - c.x, dz = e.ship.z - c.z, d = Math.hypot(dx, dz) || 1;
         e.ship.shoveX += (dx / d) * 10; e.ship.shoveZ += (dz / d) * 10;
-        this.vfx.burst('splinter', e.ship.x, e.ship.model.deckY + 3, e.ship.z, 12, 12, WHITE, { up: 9, size: 0.4, spread: e.ship.cls.W });
+        this.vfx.burst('splinter', e.ship.x, e.ship.model.deckY + 3, e.ship.z, 12, 12, WHITE, bu(9, 0.4, undefined, e.ship.cls.W));
         this.shipStrike(c, e, 'cross', 6.5, 3);
       }
     }
@@ -1791,7 +1791,7 @@ export class CataclysmDirector {
       b.reset().at(ox + fwdX * 2, oy + 0.15, oz + fwdZ * 2).rot(c.yaw).size(4, 1, len * 0.5, 9, 1, len * 0.5).span(1.6).col(this.ink(c.acc), 1).fade(0.02, 0.4);
       b.ease = 0;
       fx.emit('crater');
-      for (let i = 0; i < 6; i++) { const d = rnd() * len; this.vfx.burst('ember', ox + fwdX * d, oy + 1, oz + fwdZ * d, 4, 3, c.acc, { up: 4, spread: 4, size: 0.3 }); }
+      for (let i = 0; i < 6; i++) { const d = rnd() * len; this.vfx.burst('ember', ox + fwdX * d, oy + 1, oz + fwdZ * d, 4, 3, c.acc, bu(4, 0.3, undefined, 4)); }
       b.reset().at(ox + fwdX * 2, oy + 1.2, oz + fwdZ * 2).rot(c.yaw, Math.PI / 2, 0).size(3, len, 3, 6, len, 6).span(1.5).col(c.col, 1.6).fade(0.02, 0.5);
       fx.emit('column');
       for (let i = 1; i <= 10; i++) {
@@ -1930,8 +1930,8 @@ export class CataclysmDirector {
       b.reset().at(mx, my, mz).size(0.4, 0.4, 0.4, 2.4, 2.4, 2.4).span(0.07).col(WHITE, 2.6).fade(0.005, 0.5);
       fx.emit('orb');
       vf.pressureRing(mx, my, mz, f.yaw, true, 0.95, ec, 0.24);
-      vf.burst('smoke', mx, my, mz, 3, 1.2, ink, { size: 0.8, life: 0.5 });
-      vf.burst('spark', mx, my, mz, 8, 11, ec, { dirX: fwdX, dirY: 0.1, dirZ: fwdZ, focus: 0.75, up: 0.5 });
+      vf.burst('smoke', mx, my, mz, 3, 1.2, ink, bu(undefined, 0.8, 0.5));
+      vf.burst('spark', mx, my, mz, 8, 11, ec, bd(fwdX, 0.1, fwdZ, 0.75, 0.5));
       return;
     }
     if (h.shape === 'line') {
@@ -1951,7 +1951,7 @@ export class CataclysmDirector {
       b.reset().at(f.x + fwdX * 0.9, f.y + 1, f.z + fwdZ * 0.9).size(0.4, 0.4, 0.4, 2, 2, 2).span(0.06).col(WHITE, 2.4).fade(0.005, 0.5);
       fx.emit('orb');
       const ex = f.x + fwdX * h.range, ez = f.z + fwdZ * h.range, ey = this.host.groundY(ex, ez, f.y);
-      vf.bolt(f.x + fwdX * 0.8, f.y + 0.55, f.z + fwdZ * 0.8, ex, ey + 0.5, ez, ec, 0.16, dur + 0.16, { depth: 3, branches: 0, jitter: 0.03 });
+      vf.bolt(f.x + fwdX * 0.8, f.y + 0.55, f.z + fwdZ * 0.8, ex, ey + 0.5, ez, ec, 0.16, dur + 0.16, bo(3, 0, 0.03));
       b.reset().at(ex, ey + 0.12, ez).rot(f.yaw).size(0.5, 1, 0.5, Math.max(2, w * 1.6), 1, Math.max(2, w * 1.6)).span(0.32, (h.range * 0.9) / sp).col(ec, 2).fade(0.01, 0.6);
       fx.emit('shock');
       return;
@@ -1970,7 +1970,7 @@ export class CataclysmDirector {
       if (!soft) vf.surfaceHit(cx, gy, cz, h.range * (meteor ? 0.9 : 0.6), ec, meteor ? 1.8 : 1);
       if (meteor) {
         for (let k = 1; k <= 3; k++) { b.reset().at(cx, gy + 0.1, cz).rot(rnd() * 6).size(1, 1, 1, h.range * (0.8 + k * 0.55), 1, h.range * (0.8 + k * 0.55)).span(0.35 + k * 0.12, k * 0.05).col(k === 2 ? WHITE : ec, 2).fade(0.01, 0.6); fx.emit('shock'); }
-        vf.burst(this.host.isLand(cx, cz) ? 'rock' : 'drop', cx, gy + 0.3, cz, 16, 8, this.host.isLand(cx, cz) ? TMP.setRGB(0.55, 0.5, 0.46) : SPRAY, { up: 9, size: 0.28 });
+        vf.burst(this.host.isLand(cx, cz) ? 'rock' : 'drop', cx, gy + 0.3, cz, 16, 8, this.host.isLand(cx, cz) ? TMP.setRGB(0.55, 0.5, 0.46) : SPRAY, bu(9, 0.28));
         vf.spiral(cx, gy, cz, h.range * 0.45, 3.5, ec, 0.45, 2, 9);
       }
       const n = Math.min(8, Math.max(3, Math.round(h.range)));
@@ -2025,12 +2025,12 @@ export class CataclysmDirector {
   hitImpact(x: number, y: number, z: number, dirX: number, dirZ: number, colorHex: string, element: string, heavy: boolean, crit: boolean) {
     const vf = this.vfx;
     const col = ELEMENT_COL[element] && element !== 'klinge' ? this.color(ELEMENT_COL[element]) : this.color(colorHex);
-    vf.burst('spark', x, y, z, heavy || crit ? 9 : 5, heavy ? 13 : 9, col, { dirX, dirY: 0.25, dirZ, focus: 0.65, up: 1.5 });
+    vf.burst('spark', x, y, z, heavy || crit ? 9 : 5, heavy ? 13 : 9, col, bd(dirX, 0.25, dirZ, 0.65, 1.5));
     if (heavy || crit) vf.surfaceHit(x, y - 1.2, z, heavy ? 1.4 : 0.9, col, 0.6);
     else {
       const s = vf.surface, land = s ? s.isLand(x, z) : true;
-      if (land) vf.burst('dust', x, y - 1.1, z, 2, 1.6, TMP.setRGB(0.62, 0.55, 0.45), { up: 0.8, size: 0.7, life: 0.6 });
-      else vf.burst('drop', x, (s ? s.waterY(x, z) : y - 1.2) + 0.1, z, 4, 2.5, SPRAY, { up: 3.5, size: 0.18 });
+      if (land) vf.burst('dust', x, y - 1.1, z, 2, 1.6, TMP.setRGB(0.62, 0.55, 0.45), bu(0.8, 0.7, 0.6));
+      else vf.burst('drop', x, (s ? s.waterY(x, z) : y - 1.2) + 0.1, z, 4, 2.5, SPRAY, bu(3.5, 0.18));
     }
     this.stats.impacts++;
   }
@@ -2052,7 +2052,7 @@ export class CataclysmDirector {
     fx.emit('ribbonInk');
     b.reset().at(ax, ay + 1, az).rot(yaw, Math.PI / 2, 0).size(0.1, len, 0.4, 0.04, len, 0.15).span(0.26).col(c, 2.2).fade(0.01, 0.6);
     fx.emit('ribbon');
-    if (air) this.vfx.burst('spark', bx, by + 1, bz, 6, 5, c, { dirX: -dx / len, dirY: 0, dirZ: -dz / len, focus: 0.6, up: 0.5 });
+    if (air) this.vfx.burst('spark', bx, by + 1, bz, 6, 5, c, bd(-dx / len, 0, -dz / len, 0.6, 0.5));
   }
 
   /** 4.6D: Sturm-Schritt (perfektes Ausweichen): scharfe Blitz-Silhouetten am Absprung- und Zielpunkt, Plasma-Ader dazwischen */
@@ -2075,13 +2075,13 @@ export class CataclysmDirector {
         fx.emit('rock');
         b.reset().at(x, y + 0.05, z).rot(rnd() * 6).size(sz * 0.6, 1, sz * 0.6, sz * 1.9, 1, sz * 1.9).span(1.3, delay).col(this.ink(col, INK2), 1).fade(0.02, 0.4);
         fx.emit('crater');
-        this.vfx.burst('dust', x, y + 0.3, z, 2, 2, TMP.setRGB(0.62, 0.55, 0.45), { up: 1, size: 0.9, life: 0.8, delay });
+        this.vfx.burst('dust', x, y + 0.3, z, 2, 2, TMP.setRGB(0.62, 0.55, 0.45), bu(1, 0.9, 0.8, undefined, undefined, delay));
         break;
       }
       case 'eis': {
         b.reset().at(x, y - 0.3, z).rot(rnd() * 6, (rnd() - 0.5) * 0.4, (rnd() - 0.5) * 0.4).size(0.2, 0.1, 0.2, 0.7 * k, (1.6 + rnd() * 1.8) * k, 0.7 * k).span(0.9, delay).col(col, 1.6).fade(0.04, 0.2);
         fx.emit('shard');
-        this.vfx.burst('ice', x, y + 0.4, z, 3, 3.5, ICE, { up: 3, size: 0.28, delay });
+        this.vfx.burst('ice', x, y + 0.4, z, 3, 3.5, ICE, bu(3, 0.28, undefined, undefined, undefined, delay));
         break;
       }
       case 'feuer': case 'sonne': {
@@ -2090,7 +2090,7 @@ export class CataclysmDirector {
         fx.emit('orb');
         b.reset().at(x, y + 0.1, z).rot(rnd() * 6).spin(4).size(0.4 * k, 0.6 * k, 0.4 * k, 0.8 * k, 2.2 * k, 0.8 * k).span(0.5, delay).col(col, 2).fade(0.03, 0.55);
         fx.emit('ribbon');
-        this.vfx.burst('ember', x, y + 0.5, z, 3, 2, el === 'sonne' ? col : EMBER, { up: 3, size: 0.22, delay });
+        this.vfx.burst('ember', x, y + 0.5, z, 3, 2, el === 'sonne' ? col : EMBER, bu(3, 0.22, undefined, undefined, undefined, delay));
         if (el === 'sonne') { b.reset().at(x, y - 0.2, z).size(0.3, 9 * k, 0.3, 0.6, 9 * k, 0.6).span(0.35, delay).col(col, 1.8).fade(0.1, 0.5); fx.emit('column'); }
         break;
       }
@@ -2099,13 +2099,13 @@ export class CataclysmDirector {
         fx.emit('wall');
         b.reset().at(x, y - 0.1, z).rot(rnd() * 6).size(0.4 * k, 0.4 * k, 0.4 * k, 1.1 * k, 1.8 * k, 1.1 * k).span(0.6, delay).col(SPRAY, 1).fade(0.02, 0.5);
         fx.emit('splash');
-        this.vfx.burst('drop', x, y + 0.3, z, 3, 3, SPRAY, { up: 4, size: 0.2, delay });
+        this.vfx.burst('drop', x, y + 0.3, z, 3, 3, SPRAY, bu(4, 0.2, undefined, undefined, undefined, delay));
         break;
       }
       case 'blitz': {
-        if (delay <= 0.02) this.vfx.bolt(x + (rnd() - 0.5) * 2, y + 7 * k, z + (rnd() - 0.5) * 2, x, y, z, col, 0.1 * k, 0.18, { depth: 3, branches: 1, jitter: 0.12 });
+        if (delay <= 0.02) this.vfx.bolt(x + (rnd() - 0.5) * 2, y + 7 * k, z + (rnd() - 0.5) * 2, x, y, z, col, 0.1 * k, 0.18, bo(3, 1, 0.12));
         else { b.reset().at(x, y + 0.5, z).size(0.3, 0.3, 0.3, 1.1 * k, 1.1 * k, 1.1 * k).span(0.2, delay).col(WHITE, 2.6).fade(0.01, 0.6); fx.emit('orb'); }
-        this.vfx.burst('spark', x, y + 0.3, z, 3, 6, col, { up: 3, delay });
+        this.vfx.burst('spark', x, y + 0.3, z, 3, 6, col, bu(3, undefined, undefined, undefined, undefined, delay));
         break;
       }
       case 'wind': {
@@ -2130,7 +2130,7 @@ export class CataclysmDirector {
         fx.emit('orb');
         b.reset().at(x, y + 0.08, z).rot(rnd() * 6).size(0.3, 1, 0.3, 1.6 * k, 1, 1.6 * k).span(0.3, delay).col(col, 1.6).fade(0.01, 0.6);
         fx.emit('shock');
-        this.vfx.burst('spark', x, y + 0.5, z, 3, 7, col, { up: 2.5, delay });
+        this.vfx.burst('spark', x, y + 0.5, z, 3, 7, col, bu(2.5, undefined, undefined, undefined, undefined, delay));
       }
     }
   }
@@ -2140,8 +2140,8 @@ export class CataclysmDirector {
     const fx = this.host.fx, b = fx.brush, vf = this.vfx;
     // Funkengarbe: zwei Fontänen quer zur Schlagrichtung, Splitterregen, Lichtkern mit dunklem Rauchkranz
     const sx = Math.cos(yaw), sz = -Math.sin(yaw);
-    vf.burst('spark', x, y, z, 26, 13, GOLD, { dirX: sx, dirY: 0.45, dirZ: sz, focus: 0.55, up: 3, size: 0.4 });
-    vf.burst('spark', x, y, z, 26, 13, GOLD, { dirX: -sx, dirY: 0.45, dirZ: -sz, focus: 0.55, up: 3, size: 0.4 });
+    vf.burst('spark', x, y, z, 26, 13, GOLD, bd(sx, 0.45, sz, 0.55, 3, 0.4));
+    vf.burst('spark', x, y, z, 26, 13, GOLD, bd(-sx, 0.45, -sz, 0.55, 3, 0.4));
     const n = Math.round(18 * this.detailK);
     for (let i = 0; i < n; i++) {
       const a = rnd() * Math.PI * 2, sp = 5 + rnd() * 11;
@@ -2149,7 +2149,7 @@ export class CataclysmDirector {
       b.grav = 18;
       fx.emit('shard');
     }
-    vf.burst('smoke', x, y, z, 4, 2, TMP.setRGB(0.05, 0.04, 0.03), { size: 1.2, life: 0.6 });
+    vf.burst('smoke', x, y, z, 4, 2, TMP.setRGB(0.05, 0.04, 0.03), bu(undefined, 1.2, 0.6));
     vf.pressureRing(x, y, z, yaw, true, 4.2, WHITE, 0.34);
     vf.pressureRing(x, y, z, yaw, true, 6.5, GOLD, 0.48);
     b.reset().at(x, y, z).size(0.2, 0.2, 0.2, 1.8, 1.8, 1.8).span(0.12).col(WHITE, 3).fade(0.01, 0.8);
@@ -2181,7 +2181,7 @@ export class CataclysmDirector {
   chain(ax: number, ay: number, az: number, bx: number, by: number, bz: number, color: string) {
     const c = this.color(color);
     this.vfx.bolt(ax, ay, az, bx, by, bz, c, 0.09, 0.24, { depth: 3, jitter: 0.14, branches: 1 });
-    this.vfx.burst('spark', bx, by, bz, 5, 6, c, { up: 2 });
+    this.vfx.burst('spark', bx, by, bz, 5, 6, c, bu(2));
     this.stats.chains++;
   }
 
@@ -2214,7 +2214,7 @@ export class CataclysmDirector {
     }
     for (let i = 0; i < c.swirls; i++) vf.auraSwirl(x, y, z, col, acc, (0.8 + i * 0.35) * scale, 0.35 + i * 0.1);
     vf.spiral(x, y, z, 0.9 * scale, Math.max(2.4, c.pillar * 0.35) * scale, col, 0.5 + c.tier * 0.1, 1 + c.tier, 8);
-    vf.burst('spark', x, y + 0.6, z, 6 + c.tier * 6, 2.4 * scale, acc, { up: 4 * scale, size: 0.12 * scale, life: 0.7, spread: 0.6 * scale });
+    vf.burst('spark', x, y + 0.6, z, 6 + c.tier * 6, 2.4 * scale, acc, bu(4 * scale, 0.12 * scale, 0.7, 0.6 * scale));
     b.reset().at(x, y + 0.08, z).size(1, 1, 1, (1.6 + c.tier) * scale, 1, (1.6 + c.tier) * scale).span(0.4).col(acc, 1.7).fade(0.02, 0.6);
     fx.emit('ring');
     this.host.focus?.(c.focus, 0.35 + c.tier * 0.15);
@@ -2255,11 +2255,11 @@ export class CataclysmDirector {
     this.elementBurst(element, x, gy + 0.6, z, col, (0.7 + c.tier * 0.3) * scale, 0);
     // Nachbeben: zwei verzögerte Wellen aus Funken bzw. Glut, an Land Staub, auf See Tropfen
     const kind = element === 'eis' ? 'ice' : element === 'feuer' || element === 'sonne' ? 'ember' : 'spark';
-    vf.burst(kind, x, gy + 0.4, z, c.after, 5 * scale, acc, { up: 4.5 * scale, size: 0.14 * scale, life: 1, delay: 0.18, spread: R * 0.25 });
-    vf.burst(land ? 'dust' : 'drop', x, gy + 0.3, z, Math.max(2, c.after >> 2), 2.6 * scale, land ? TMP.setRGB(0.6, 0.54, 0.46) : SPRAY, { up: land ? 1 : 5 * scale, size: land ? 1 * scale : 0.3 * scale, life: 0.9, delay: 0.42, spread: R * 0.3 });
+    vf.burst(kind, x, gy + 0.4, z, c.after, 5 * scale, acc, bu(4.5 * scale, 0.14 * scale, 1, R * 0.25, undefined, 0.18));
+    vf.burst(land ? 'dust' : 'drop', x, gy + 0.3, z, Math.max(2, c.after >> 2), 2.6 * scale, land ? TMP.setRGB(0.6, 0.54, 0.46) : SPRAY, bu(land ? 1 : 5 * scale, land ? 1 * scale : 0.3 * scale, 0.9, R * 0.3, undefined, 0.42));
     if (c.tier === 3) {
       // Stufe 3: ein Blitz fährt aus dem verdunkelten Himmel in den Einschlag
-      vf.bolt(x + (rnd() - 0.5) * 2, gy + 26 * scale, z + (rnd() - 0.5) * 2, x, gy + 0.3, z, WHITE, 0.3 * scale, 0.22, { depth: 5, branches: 3, jitter: 0.12 });
+      vf.bolt(x + (rnd() - 0.5) * 2, gy + 26 * scale, z + (rnd() - 0.5) * 2, x, gy + 0.3, z, WHITE, 0.3 * scale, 0.22, bo(5, 3, 0.12));
     }
     this.host.shake(c.shake);
     this.stats.formImpacts++;
@@ -2297,7 +2297,7 @@ export class CataclysmDirector {
       fx.emit('ring');
       b.reset().at(x, y + 0.1, z).spin(3).size(1.2, 1.4, 1.2, 3.4, 2.2, 3.4).span(0.6).col(WILL_INK, 1).fade(0.05, 0.4);
       fx.emit('ribbonInk');
-      vf.burst('ember', x, y + 1, z, 18, 3.5, GOLD, { up: 3, size: 0.2, life: 0.7, spread: 0.6 });
+      vf.burst('ember', x, y + 1, z, 18, 3.5, GOLD, bu(3, 0.2, 0.7, 0.6));
       this.stats.waves++;
     } else if (kind === 2) {
       // smaragd-goldene Lebensströme steigen spiralförmig auf
@@ -2305,8 +2305,8 @@ export class CataclysmDirector {
         b.reset().at(x, y + 0.1, z).rot((i / 3) * Math.PI * 2, 0).spin(4).size(0.6, 0.6, 0.6, 1.6, 2.6, 1.6).span(0.9).col(i === 1 ? GOLD : EMERALD, 1.8).fade(0.1, 0.5);
         fx.emit('ribbon');
       }
-      vf.burst('spark', x, y + 0.5, z, 28, 2.6, EMERALD, { up: 4.5, size: 0.22, life: 1.0, spread: 0.7 });
-      vf.burst('ember', x, y + 0.4, z, 14, 2, GOLD, { up: 3.5, size: 0.18, life: 0.9, spread: 0.5 });
+      vf.burst('spark', x, y + 0.5, z, 28, 2.6, EMERALD, bu(4.5, 0.22, 1.0, 0.7));
+      vf.burst('ember', x, y + 0.4, z, 14, 2, GOLD, bu(3.5, 0.18, 0.9, 0.5));
       b.reset().at(x, y + 0.1, z).size(1, 1, 1, 2.6, 1, 2.6).span(0.7).col(EMERALD, 1.6).fade(0.02, 0.7);
       fx.emit('ring');
     } else if (kind === 3) {
@@ -2320,7 +2320,7 @@ export class CataclysmDirector {
         const a = (i / 7) * Math.PI * 2 + rnd() * 0.5, d = r * (0.6 + rnd() * 0.4);
         vf.bolt(x, y + 1.2, z, x + Math.sin(a) * d, y + 0.2, z + Math.cos(a) * d, BLACK_BOLT, 0.12, 0.3, { depth: 3, jitter: 0.2, branches: 2 });
       }
-      vf.burst('dust', x, y + 0.3, z, 6, r * 0.5, TMP.setRGB(0.5, 0.45, 0.4), { up: 0.6, size: 1, life: 0.6, spread: r * 0.3 });
+      vf.burst('dust', x, y + 0.3, z, 6, r * 0.5, TMP.setRGB(0.5, 0.45, 0.4), bu(0.6, 1, 0.6, r * 0.3));
       this.stats.waves++;
     } else if (kind === 4) {
       // Druckkuppel: liegende und stehende Ringe, Säule, dunkler Himmel, schwebende Splitter
@@ -2358,7 +2358,7 @@ export class CataclysmDirector {
       const h = kind === 4 ? 2.6 : kind === 2 ? 1.5 : 0.9;
       b.reset().at(x, y - 0.05, z).rot(rnd() * 6).size(0.2, 0.3, 0.2, kind === 4 ? 1.5 : 0.7, h, kind === 4 ? 1.5 : 0.7).span(kind === 4 ? 0.7 : 0.42).col(SPRAY, 1).fade(0.03, 0.5);
       fx.emit('splash');
-      this.vfx.burst('drop', x, y + 0.2, z, kind === 4 ? 12 : kind === 2 ? 7 : 3, kind === 4 ? 4 : 2.6, SPRAY, { up: kind === 4 ? 4.5 : 3, size: 0.12, life: 0.55, spread: 0.3 });
+      this.vfx.burst('drop', x, y + 0.2, z, kind === 4 ? 12 : kind === 2 ? 7 : 3, kind === 4 ? 4 : 2.6, SPRAY, bu(kind === 4 ? 4.5 : 3, 0.12, 0.55, 0.3));
     }
   }
 
@@ -2368,7 +2368,7 @@ export class CataclysmDirector {
     b.reset().at(x, y + 0.2, z).size(1, 1, 1, r, 1, r).span(0.6).col(GOLD, 1.8).fade(0.02, 0.7);
     fx.emit('ring');
     this.vfx.pressureRing(x, y + 1.2, z, 0, false, r * 0.8, TMP.setRGB(1, 0.85, 0.5), 0.5);
-    this.vfx.burst('dust', x, y + 0.3, z, 4, r * 0.5, TMP.setRGB(0.62, 0.55, 0.45), { up: 0.6, size: 1.2, life: 0.7, spread: r * 0.3 });
+    this.vfx.burst('dust', x, y + 0.3, z, 4, r * 0.5, TMP.setRGB(0.62, 0.55, 0.45), bu(0.6, 1.2, 0.7, r * 0.3));
   }
 
   /** Aura des Sturm-Erwachens (an/aus); läuft in `update` als aufsteigende Flammen-Funken */

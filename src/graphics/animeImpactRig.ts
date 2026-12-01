@@ -9,14 +9,19 @@
 // Die Bildwirkung entsteht über einen leichten Vollbild-Overlay (CSS-Filter auf dem Canvas, `ui/animeImpactOverlay.ts`) – keine neuen
 // Material-Shader, kein neues Programm.
 
-export type ImpactMode = 'none' | 'invert' | 'ink' | 'inkInv' | 'inkBlue' | 'inkBlueInv';
+export type ImpactMode = 'none' | 'invert' | 'ink' | 'inkInv' | 'inkBlue' | 'inkBlueInv'
+  /** 4.93A-Fix: Manga-Tusche aus Tiefschwarz, Papierweiß und einer Signalfarbe – `manga` (Schwarz trägt) bzw. `mangaInv` (Gegenbild) */
+  | 'manga' | 'mangaInv';
+
+/** Ein Takt einer mehrtaktigen Manga-Folge (`graphics/endgameDirector.ts`, `MANGA_SEQUENCES`) */
+export interface ImpactBeat { readonly ms: number; readonly pol: 'ink' | 'paper' }
 /** Stile der zeitgesteuerten Impact-Frames (4.93A) */
 export type TimedImpactStyle = 'ink' | 'inkInv' | 'inkBlue';
 
 /** Zahl der Impact-Bilder je Treffermoment (gezählte Art) und Dauer der zeitgesteuerten Art (ms) */
 export const IMPACT = {
   framesMin: 2, framesMax: 4,
-  msMin: 30, msMax: 200,
+  msMin: 30, msMax: 250,
   /** Anteil des zeitgesteuerten Impact-Frames, nach dem das Bild ins Gegenbild umschlägt */
   flipAt: 0.5,
 } as const;
@@ -43,6 +48,14 @@ export class AnimeImpactRig {
   lastMs = 0;
   /** tatsächlich gezeigte Dauer des letzten zeitgesteuerten Impact-Frames (ms, Prüfungen) */
   shownMs = 0;
+  /** 4.93A-Fix: laufende Manga-Folge (Takte, Nummer und Rest des laufenden Takts), ihre Signalfarbe; Zahl der gezeigten Takte (Prüfungen) */
+  private beats: readonly ImpactBeat[] | null = null;
+  private beatIdx = 0;
+  private beatLeft = 0;
+  signal = '#ffffff';
+  beatsShown = 0;
+  /** gerade gezeigter Takt (−1 = keine Folge) */
+  get beat(): number { return this.beats ? this.beatIdx : -1; }
 
   /** Laufen noch Impact-Bilder? */
   get active(): boolean { return this.frames > 0 || this.ms > 0; }
@@ -72,6 +85,7 @@ export class AnimeImpactRig {
   impactFor(ms: number, style: TimedImpactStyle, lift = 0) {
     const d = Math.min(IMPACT.msMax, Math.max(IMPACT.msMin, Number.isFinite(ms) ? ms : IMPACT.msMin));
     if (this.ms >= d) return;
+    this.beats = null;
     this.lift = Number.isFinite(lift) ? Math.min(1, Math.max(0, lift)) : 0;
     this.frames = 0; this.frameIdx = 0;
     this.ms = d; this.msAll = d; this.msMode = style;
@@ -82,6 +96,27 @@ export class AnimeImpactRig {
   }
 
   /**
+   * 4.93A-Fix: mehrtaktige Manga-Tusche-Folge (200 – 250 ms): jeder Takt ein hartes Bild in Tiefschwarz, Papierweiß und der Signalfarbe,
+   * abwechselnd Schwarz tragend bzw. im Gegenbild; jeder Taktwechsel ist ein eigener Schlag (Lichtblitz und Zoom-Stoß der Bildschicht über
+   * `timedSeq`). Die Spielzeit steht währenddessen fast (Mikro-Hit-Stop 0,02, setzt die Regie). Das Feld wird nicht kopiert (Daten bleiben fest).
+   */
+  impactBeats(beats: readonly ImpactBeat[], signal: string, lift = 0) {
+    let total = 0;
+    for (const b of beats) total += b.ms;
+    if (!beats.length || !(total > 0)) return;
+    this.lift = Number.isFinite(lift) ? Math.min(1, Math.max(0, lift)) : 0;
+    this.frames = 0; this.frameIdx = 0;
+    this.beats = beats; this.beatIdx = 0; this.beatLeft = beats[0].ms;
+    this.signal = signal;
+    this.ms = total; this.msAll = total; this.msMode = 'ink';
+    this.lastMs = total; this.shownMs = 0;
+    this.timed++;
+    this.timedSeq++;
+    this.impacts++;
+    this.beatsShown++;
+  }
+
+  /**
    * Je GEZEICHNETEM Bild: Bildwirkung dieses Bilds. Gezählte Folgen zählen ein Bild herunter; ein zeitgesteuerter Frame zeigt sich, solange
    * mehr als ein halbes Bild seiner Dauer übrig ist (so trifft die gezeigte Zeit die Vorgabe auf ein halbes Bild genau), und zieht `realDt` ab.
    */
@@ -89,6 +124,15 @@ export class AnimeImpactRig {
     if (this.ms > 0) {
       // höchstens zwei Bilder (34 ms) je Schritt anrechnen: ein einzelnes langes Bild (Effekte des Einschlags) verschluckt den Frame nicht
       const step = Math.max(1, Math.min(34, (Number.isFinite(realDt) ? realDt : 1 / 60) * 1000));
+      const bs = this.beats;
+      if (bs && this.ms > step * 0.5) {
+        // Manga-Folge: Takt für Takt; ein Taktwechsel zählt `timedSeq` hoch (neuer Schlag der Bildschicht)
+        this.mode = bs[this.beatIdx].pol === 'ink' ? 'manga' : 'mangaInv';
+        this.ms -= step; this.shownMs += step; this.beatLeft -= step;
+        if (this.beatLeft <= step * 0.5 && this.beatIdx < bs.length - 1) { this.beatIdx++; this.beatLeft += bs[this.beatIdx].ms; this.timedSeq++; this.beatsShown++; }
+        if (this.ms < 0) this.ms = 0;
+        return this.mode;
+      }
       if (this.ms > step * 0.5) {
         // Doppelbild: erste Hälfte im Stil der Aktion, zweite im Gegenbild
         this.mode = this.ms > this.msAll * (1 - IMPACT.flipAt) ? this.msMode : IMPACT_FLIP[this.msMode];
@@ -98,6 +142,7 @@ export class AnimeImpactRig {
         return this.mode;
       }
       this.ms = 0;
+      this.beats = null;
     }
     if (this.frames <= 0) { this.mode = 'none'; return this.mode; }
     this.mode = this.frameIdx === 0 ? 'invert' : 'ink';
@@ -107,5 +152,5 @@ export class AnimeImpactRig {
   }
 
   /** Abbrechen (Szenenwechsel, K.O.) */
-  reset() { this.frames = 0; this.frameIdx = 0; this.ms = 0; this.msAll = 0; this.mode = 'none'; }
+  reset() { this.frames = 0; this.frameIdx = 0; this.ms = 0; this.msAll = 0; this.mode = 'none'; this.beats = null; }
 }

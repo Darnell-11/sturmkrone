@@ -18,6 +18,7 @@ import {
   type Scene,
 } from 'three';
 import type { CombatFx } from '../combat/fx';
+import type { CataclysmFx } from '../combat/cataclysmFx';
 import { ELEMENT_COLORS, type Element } from '../data/skills';
 import { toon } from '../render/toon';
 import { disposeObject } from '../render/dispose';
@@ -29,6 +30,22 @@ import { keepIf } from '../core/arrays';
 /** Rauch der Welt (setzt die Seewelt); in der Skillbaum-Vorschau gibt es keinen */
 let worldSmoke: SmokeSystem | null = null;
 export function setElementSmoke(s: SmokeSystem | null) { worldSmoke = s; }
+
+/**
+ * 4.93A-Fix: Effekt-Pool der Welt (`CataclysmFx`, Instanz-Netze). Hängt er in derselben Szene, zeichnet `impact` alle Formen (Flammenzungen,
+ * Eissplitter, Blitzsäulen, Felsen, Böenringe, Leere, Lichtsäule, Blasen, Flutsäule, Kuppel, Klingenstern) über ihn: keine eigenen Netze,
+ * Geometrien oder Materialien je Einschlag mehr. Ohne Pool (Skillbaum-Vorschau ohne geliehene Pools) bleibt die alte Form.
+ */
+let worldPool: CataclysmFx | null = null;
+export function setElementPool(p: CataclysmFx | null) { worldPool = p; }
+
+// wiederverwendete Werte des gepoolten Wegs (ohne Speicheranforderung je Einschlag)
+const GROUND = new Vector3();
+const FIRE_CORE = new Color(2.2, 1.5, 0.35);
+const ICE_COL = new Color(0.75, 1.4, 1.8);
+const STONE_COL = new Color('#7A6448');
+const PC = new Color();
+const PC2 = new Color();
 
 interface Live { obj: Object3D; t: number; max: number; step(k: number, o: Object3D): void }
 
@@ -120,8 +137,8 @@ export class ElementFx {
   impact(p: Vector3, el: Element, k: number) {
     // Wucht auf ein Raster: Effekte gleicher Stärke teilen sich ihre Netze
     const s = q(Math.max(0.4, k), 0.25);
-    const ground = p.clone();
-    const c = new Color(ELEMENT_COLORS[el]);
+    const ground = GROUND.copy(p);
+    const c = PC2.set(ELEMENT_COLORS[el]);
     // Spuren am Boden und Hitzeflimmern je Element (zweite Stufe des Einschlags)
     switch (el) {
       case 'feuer': this.fx.burn(ground, 2.6 * s); this.fx.heat(ground, 3.5 * s, 0.9, 1.6); break;
@@ -133,6 +150,13 @@ export class ElementFx {
       case 'schatten': case 'schwerkraft': this.fx.sigil(ground, 3 * s, '#B07CFF', 1.4); break;
       case 'koerper': this.fx.heat(ground, 2.5 * s, 0.35, 0.5); break;
       default: break;
+    }
+    // 4.93A-Fix: Formen über den Effekt-Pool der Welt (Instanz-Netze) – dann ist der alte Netz-Weg unten nicht nötig
+    if (worldPool && worldPool.group.parent === this.scene) {
+      this.pooledShapes(worldPool, p, el, s, ground);
+      if (k >= 1) this.hooks.shake(Math.min(1, 0.2 + k * 0.25));
+      if (k >= 1.6) { this.hooks.hitstop(0.06 + k * 0.03); this.hooks.speedlines(Math.min(1, k * 0.4)); }
+      return;
     }
     switch (el) {
       case 'feuer': {
@@ -286,6 +310,162 @@ export class ElementFx {
     // Wucht: Kamera, Trefferpause, Speedlines – je stärker die Fähigkeit, desto mehr
     if (k >= 1) this.hooks.shake(Math.min(1, 0.2 + k * 0.25));
     if (k >= 1.6) { this.hooks.hitstop(0.06 + k * 0.03); this.hooks.speedlines(Math.min(1, k * 0.4)); }
+  }
+
+  /** Zähler des gepoolten Wegs (Prüfungen) */
+  readonly poolStats = { impacts: 0, emits: 0 };
+
+  /**
+   * 4.93A-Fix: dieselben Formen wie der alte Netz-Weg, als Teile des Effekt-Pools (Größenverlauf, Bahn, Ein- und Ausblenden über den Pinsel)
+   * – samt Funken, Rauch, Druckwelle und Rissen wie bisher.
+   */
+  private pooledShapes(fx: CataclysmFx, p: Vector3, el: Element, s: number, ground: Vector3) {
+    const b = fx.brush;
+    const e0 = fx.emitted;
+    const rnd = Math.random;
+    switch (el) {
+      case 'feuer': {
+        const body = PC.copy(vivid('feuer', 1.15));
+        for (let i = 0; i < Math.round(4 + s * 3); i++) {
+          const a = rnd() * Math.PI * 2, d = rnd() * 1.2 * s, h = (1.2 + rnd() * 1.6) * s, life = 0.55 + rnd() * 0.3;
+          const x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
+          // Flammenzunge: tieforange Hülle + heißer gelber Kern, schießt auf und verjüngt sich
+          b.reset().at(x, p.y, z).rot(rnd() * 6).spin(9).size(0.38 * s, h * 0.3, 0.38 * s, 0.15 * s, h, 0.15 * s).span(life).col(body, 1.6).fade(0.06, 0.55);
+          fx.emit('column');
+          b.reset().at(x, p.y, z).rot(rnd() * 6).spin(-12).size(0.2 * s, h * 0.2, 0.2 * s, 0.06 * s, h * 0.75, 0.06 * s).span(life * 0.9).col(FIRE_CORE, 1).fade(0.04, 0.5);
+          fx.emit('column');
+        }
+        this.sparks(at(p, 0.5), 'feuer', Math.round(18 * s), 3 * s, 7, -3, 1.2);
+        this.smoke(at(p, 1), { n: Math.round(2 + s * 2), size: 0.8 * s, grow: 4 * s, life: 2.5, tone: 0.2, vy: 2.5, spread: 0.8, rise: 1.2, alpha: 0.6, glow: 0.9 });
+        if (s > 1) this.fx.crack(ground, 3 * s);
+        break;
+      }
+      case 'eis': {
+        const n = Math.round(5 + s * 4);
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2 + rnd() * 0.4, d = (0.6 + rnd() * 1.6) * s, h = (1 + rnd() * 1.8) * s;
+          // Splitter bricht schräg aus dem Boden, steht und zerfällt
+          b.reset().at(p.x + Math.cos(a) * d, p.y - h * 0.15, p.z + Math.sin(a) * d).rot(a, 0.5, 0).size(0.3 * s, h * 0.15, 0.3 * s, 0.3 * s, h, 0.3 * s).span(1.3).col(ICE_COL, 1.3).fade(0.02, 0.25);
+          fx.emit('shard');
+        }
+        this.sparks(at(p, 0.6), 'eis', Math.round(20 * s), 3.5 * s, 4, 4);
+        this.smoke(at(p, 0.4), { n: Math.round(2 + s * 2), size: 1 * s, grow: 4.5 * s, life: 2, tone: 1.1, spread: 1.2, rise: 0.1, alpha: 0.45 });
+        this.fx.shockwave(ground, 2.5 * s, '#CFF6FF');
+        break;
+      }
+      case 'blitz': {
+        const glow = PC.copy(vivid('blitz', 2.8));
+        for (let i = 0; i < Math.round(1 + s * 1.5); i++) {
+          const ox = (rnd() - 0.5) * 2 * s, oz = (rnd() - 0.5) * 2 * s;
+          // Blitzsäule aus dem Himmel: dünner weißglühender Kern in einer Hülle der Elementfarbe
+          b.reset().at(p.x + ox * 0.3, p.y, p.z + oz * 0.3).size(0.08 + 0.04 * s, 22, 0.08 + 0.04 * s).span(0.22).col(glow, 2.4).fade(0, 0.5);
+          b.flicker = 0.4;
+          fx.emit('column');
+          b.reset().at(p.x + ox * 0.3, p.y, p.z + oz * 0.3).size(0.25 + 0.1 * s, 22, 0.25 + 0.1 * s).span(0.2).col(glow, 1.1).fade(0, 0.5);
+          fx.emit('column');
+        }
+        b.reset().at(p.x, p.y + 0.8, p.z).size(0.56 * s, 0.56 * s, 0.56 * s, 2.5 * s, 2.5 * s, 2.5 * s).span(0.18).col(glow, 2.2).fade(0, 0.9);
+        fx.emit('orb');
+        this.sparks(at(p, 0.5), 'blitz', Math.round(24 * s), 8 * s, 4, 10, 0.4);
+        this.fx.shockwave(ground, 2 * s, '#F8F8B0');
+        break;
+      }
+      case 'erde': {
+        for (let i = 0; i < Math.round(4 + s * 3); i++) {
+          const a = rnd() * Math.PI * 2, d = (0.8 + rnd() * 1.8) * s, r = (0.35 + rnd() * 0.45) * s;
+          // Fels schießt hoch und fällt zurück (Wurfbahn statt Heben und Senken)
+          b.reset().at(p.x + Math.cos(a) * d, p.y - r * 0.4, p.z + Math.sin(a) * d).rot(rnd() * 6, rnd() * 6, rnd() * 6).spin(rnd() * 3, rnd() * 3).vel(0, Math.sqrt(64 * r), 0).size(r, r * 1.6, r).span(1.4).col(STONE_COL, 1).fade(0.02, 0.15);
+          b.grav = 20;
+          b.ease = 0;
+          fx.emit('rock');
+        }
+        this.fx.crack(ground, 3.5 * s);
+        this.smoke(at(p, 0.5), { n: Math.round(3 + s * 2), size: 1 * s, grow: 5 * s, life: 2.2, tone: PC.setRGB(0.62, 0.52, 0.38), vy: 1, spread: 2, rise: 0.2, alpha: 0.6 });
+        this.sparks(at(p, 0.3), 'erde', Math.round(14 * s), 4 * s, 6, 14);
+        break;
+      }
+      case 'sturm': {
+        const glow = PC.copy(vivid('sturm', 2.2 * 0.7));
+        // drei Böenringe steigen auf und weiten sich
+        for (let i = 0; i < 3; i++) {
+          b.reset().at(p.x, p.y, p.z).rot(rnd() * 6).spin(18).vel(0, 5 * s / 0.9, 0).size(0.5 * s, 1, 0.5 * s, 2.4 * s, 1, 2.4 * s).span(0.9 - i * 0.12, i * 0.12).col(glow, 1.4).fade(0.05, 0.6);
+          fx.emit('ring');
+        }
+        this.smoke(at(p, 0.5), { n: Math.round(2 + s), size: 0.6 * s, grow: 3.5 * s, life: 1.2, tone: 1, vx: 0, vy: 3, spread: 3, rise: 1, alpha: 0.35 });
+        this.sparks(at(p, 1), 'sturm', Math.round(16 * s), 6 * s, 3, 1, 0.8);
+        break;
+      }
+      case 'schatten': case 'schwerkraft': {
+        // Leere wächst, dann fällt sie in sich zusammen; ein Ring stürzt nach innen (Sog)
+        b.reset().at(p.x, p.y + 1, p.z).size(0.24 * s, 0.24 * s, 0.24 * s, 1.2 * s, 1.2 * s, 1.2 * s).span(0.42).col(VOID_COL, 1).fade(0.05, 0);
+        fx.emit('void');
+        b.reset().at(p.x, p.y + 1, p.z).size(1.2 * s, 1.2 * s, 1.2 * s, 0.05, 0.05, 0.05).span(0.28, 0.42).col(VOID_COL, 1).fade(0, 0.1);
+        b.ease = 0;
+        fx.emit('void');
+        b.reset().at(ground.x, ground.y + 0.1, ground.z).rot(rnd() * 6).size(4 * s, 1, 4 * s, 0.2, 1, 0.2).span(0.6).col(PC.copy(vivid(el, 2.8 * 0.7)), 1.6).fade(0.4, 0.05);
+        b.ease = 0;
+        fx.emit('shock');
+        this.smoke(at(p, 0.8), { n: Math.round(3 + s * 2), size: 0.8 * s, grow: 4 * s, life: 1.8, tone: PC2.setRGB(0.3, 0.18, 0.42), spread: 1.4, rise: 0.4, alpha: 0.7, glow: 0.3 });
+        break;
+      }
+      case 'licht': case 'geist': {
+        const glow = PC.copy(vivid(el, 3 * 0.7));
+        // Lichtsäule: blendet schlagartig auf und schnürt sich ein; zwei Ringe laufen am Boden aus
+        b.reset().at(p.x, p.y, p.z).size(0.1 * s, 26, 0.1 * s, 1 * s, 26, 1 * s).span(0.12).col(glow, 1.6).fade(0, 0);
+        fx.emit('column');
+        b.reset().at(p.x, p.y, p.z).size(1 * s, 26, 1 * s, 0.05, 26, 0.05).span(0.48, 0.12).col(glow, 1.6).fade(0, 0.8);
+        b.ease = 0;
+        fx.emit('column');
+        for (let i = 0; i < 2; i++) {
+          b.reset().at(ground.x, ground.y + 0.1 + i * 0.6, ground.z).rot(rnd() * 6).vel(0, 1.8, 0).size(0.5, 1, 0.5, 0.5 + 4 * s, 1, 0.5 + 4 * s).span(0.7).col(glow, 1.8).fade(0.02, 0.9);
+          fx.emit('ring');
+        }
+        this.sparks(at(p, 1.5), el, Math.round(24 * s), 2.5 * s, 6, -1, 1.4);
+        break;
+      }
+      case 'gift': {
+        this.smoke(at(p, 0.6), { n: Math.round(4 + s * 3), size: 1 * s, grow: 4.5 * s, life: 3, tone: PC.setRGB(0.5, 0.9, 0.3), spread: 1.6, rise: 0.15, alpha: 0.55, glow: 0.2 });
+        const body = PC2.copy(vivid('gift', 1.15));
+        for (let i = 0; i < Math.round(6 * s); i++) {
+          const br = 0.15 + rnd() * 0.15, a = rnd() * Math.PI * 2, d = rnd() * 1.6 * s, life = 1 + rnd() * 0.6;
+          b.reset().at(p.x + Math.cos(a) * d, p.y + 0.2, p.z + Math.sin(a) * d).vel(0, 1.2, 0).size(br * 0.5, br * 0.5, br * 0.5, br * 1.5, br * 1.5, br * 1.5).span(life).col(body, 1).fade(0.05, 0.8);
+          b.ease = 0;
+          fx.emit('orb');
+        }
+        break;
+      }
+      case 'flut': {
+        // Flutsäule bricht auf und sackt zusammen
+        b.reset().at(p.x, p.y, p.z).rot(rnd() * 6).size(0.8 * s, 0.6 * s, 0.8 * s, 2.2 * s, 6 * s, 2.2 * s).span(0.8).col(FLOOD_COL, 1).fade(0.02, 0.6);
+        fx.emit('splash');
+        this.particles.emit(Math.round(30 * s), p.x, p.y + 0.5, p.z, { speed: 4 * s, up: 9 * s, life: 1.2, color: PC.setRGB(0.9, 1, 1.1), gravity: 14, spread: 0.8 });
+        this.fx.shockwave(ground, 3.5 * s, '#9FD8FF');
+        break;
+      }
+      case 'meteor': case 'koerper': {
+        const fire = el === 'meteor';
+        b.reset().at(ground.x, ground.y, ground.z).size(0.5 * s, 0.25 * s, 0.5 * s, 3.7 * s, 1.85 * s, 3.7 * s).span(fire ? 0.6 : 0.35).col(PC.copy(vivid(el, (fire ? 3.2 : 2.2) * 0.7)), 1.3).fade(0.02, 0.9);
+        fx.emit('orb');
+        this.fx.crack(ground, (fire ? 5 : 3.5) * s);
+        if (fire) {
+          this.smoke(at(p, 1.2), { n: Math.round(4 + s * 3), size: 1.4 * s, grow: 7 * s, life: 4, tone: 0.18, vy: 4, spread: 2, rise: 1.4, alpha: 0.7, glow: 1 });
+          this.sparks(at(p, 0.6), 'meteor', Math.round(40 * s), 7 * s, 9, 8, 1.3);
+        } else {
+          this.smoke(at(p, 0.3), { n: Math.round(2 + s * 2), size: 0.8 * s, grow: 4 * s, life: 1.6, tone: 0.75, spread: 2.5, rise: 0.2, alpha: 0.5 });
+          this.sparks(at(p, 0.5), 'koerper', Math.round(18 * s), 6 * s, 4);
+        }
+        break;
+      }
+      case 'klinge': {
+        for (let i = 0; i < 2; i++) this.fx.smear(at(p, 1.1), rnd() * Math.PI * 2, 0.6 + i * 0.6, 2.2 * s, 1.4, ELEMENT_COLORS.klinge, i === 1);
+        b.reset().at(p.x, p.y + 1.1, p.z).rot(rnd() * 6).spin(24).size(0.2 * s, 0.2 * s, 0.2 * s, 3 * s, 0.6 * s, 0.6 * s).span(0.25).col(PC.copy(vivid('klinge', 3.5 * 0.7)), 1.6).fade(0, 0.9);
+        fx.emit('glass');
+        break;
+      }
+      default: break;
+    }
+    this.poolStats.impacts++;
+    this.poolStats.emits += fx.emitted - e0;
   }
 
   update(dt: number) {

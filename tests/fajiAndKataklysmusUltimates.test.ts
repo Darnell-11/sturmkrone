@@ -340,11 +340,11 @@ describe('Aufladen und Anime-Impact-Frames (4.6I: Akt 1 und Treffermoment der Ki
       const spec = ULTIMATES[id]!.ultimate!;
       const tm = cineTiming(ULTIMATE_CINEMATICS[spec.kind], spec);
       if (ULTIMATE_CINEMATICS[spec.kind].kino) {
-        // 4.93A: Kino-Endgame-Ultimates (beide Faustkämpfer-Pfade) laden 0,9 – 1,0 s echt auf – längere Aufladung der Engine, Zeitlupe um 0,4
+        // 4.93A-Fix: Kino-Endgame-Ultimates laden in drei Takten 1,05 s echt auf (Akt 1: 0,00 – 1,05 s) – Zeitlupe um 0,34 … 0,38
         expect(tm.s1 * ULTIMATE_CINEMATICS[spec.kind].dur[0], id).toBeCloseTo(spec.charge, 6);
         expect(spec.charge, id).toBeGreaterThanOrEqual(0.36);
-        expect(ULTIMATE_CINEMATICS[spec.kind].dur[0], id).toBeGreaterThanOrEqual(0.9);
-        expect(tm.s1, id).toBeGreaterThan(0.35);
+        expect(ULTIMATE_CINEMATICS[spec.kind].dur[0], id).toBe(1.05);
+        expect(tm.s1, id).toBeGreaterThan(0.33);
         expect(tm.s1, id).toBeLessThan(0.45);
         continue;
       }

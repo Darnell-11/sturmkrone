@@ -12,7 +12,7 @@
 // **Kamera und Impact-Frame gehören allein dem Ausführenden** – hier entsteht nichts davon. Die Bühne meldet nur die Himmelsverdunkelung am
 // Ort des Betrachters und den Kamera-Stoß (spürbar näher als 90 m); beides reicht die Welt an Himmel und Kamera weiter.
 import { Color } from 'three';
-import type { AnimeVfxForge } from '../graphics/animeVfxForge';
+import { bo, bu, type AnimeVfxForge } from '../graphics/animeVfxForge';
 import { ACTION_STYLES } from '../data/actionStyles';
 import type { ActNet } from '../net/mmoProtocol';
 import { audio, type Sfx } from '../audio/audio';
@@ -39,7 +39,7 @@ export class RemoteActionFx {
   readonly stats = { swing: 0, art: 0, geist: 0, heal: 0, ult: 0, kino: 0, builds: 0, releases: 0, impacts: 0 };
   /** Bühne der Mitspieler-Aktionen: Zeitachsen, Posen, Verdunkelung und Kamera-Stoß für den Betrachter */
   readonly stage = new RemoteActionStage();
-  private readonly times = { t1: 0, t2: 0, total: 0, silenceMs: 0 };
+  private readonly times = { t1: 0, t2: 0, total: 0, silenceMs: 0, apexMs: 0 };
 
   constructor(private readonly vfx: AnimeVfxForge, private readonly kino: KinoFx | null = null) {}
 
@@ -56,7 +56,7 @@ export class RemoteActionFx {
     this.stats.kino++;
     if (tl.kind === 'auto') return;
     const tm = this.times;
-    tm.t1 = tl.t1; tm.t2 = tl.t2; tm.total = tl.total; tm.silenceMs = tl.silenceMs;
+    tm.t1 = tl.t1; tm.t2 = tl.t2; tm.total = tl.total; tm.silenceMs = tl.silenceMs; tm.apexMs = tl.apexSilenceMs;
     if (tl.kind === 'ultimate') { _at.x = c.tx; _at.y = c.ty; _at.z = c.tz; audio.kinoBegin(c.action, tm, _at, c.sea, 0.9, true); }
     else { _at.x = x; _at.y = y; _at.z = z; audio.kinoBegin(c.action, tm, _at, c.sea, 0.85, true); }
   }
@@ -130,11 +130,11 @@ export class RemoteActionFx {
           // Faustschlag bzw. Tritt: Druckring am Treffpunkt und Funken – kein Klingenbogen
           const st = chainStage(c.n);
           v.pressureRing(fx, y + 1.15, fz, yaw, true, 0.55 + st * 0.12, _acc, 0.2);
-          v.burst('spark', fx, y + 1.15, fz, 4 + st, 4, _core, { up: 1, life: 0.25, size: 0.16 });
+          v.burst('spark', fx, y + 1.15, fz, 4 + st, 4, _core, bu(1, 0.16, 0.25));
           audio.play('swing', 0.5, _at);
         } else {
           const st = (ACTION_STYLES as Record<string, { faji?: boolean } | undefined>)[c.style];
-          if (st?.faji) { v.bolt(x, y + 1.35, z, tx, ty + 1, tz, _core, 0.18, 0.16, { depth: 3, branches: 0, jitter: 0.1 }); v.burst('spark', tx, ty + 1, tz, 5, 3, _acc, { up: 2, life: 0.4 }); }
+          if (st?.faji) { v.bolt(x, y + 1.35, z, tx, ty + 1, tz, _core, 0.18, 0.16, bo(3, 0, 0.1)); v.burst('spark', tx, ty + 1, tz, 5, 3, _acc, bu(2, undefined, 0.4)); }
           else v.slash(x, y + 1.1, z, yaw, -0.25, (Math.random() - 0.5) * 0.6, 1.7, _core, _ink, { life: 0.18, sparks: 4 });
           audio.play('swing', 0.55, _at);
         }
@@ -145,9 +145,9 @@ export class RemoteActionFx {
         const st = (ACTION_STYLES as Record<string, { faji?: boolean } | undefined>)[c.style];
         if (st?.faji) {
           // Element-Geschoss: Energieader zum Ziel, Einschlag mit Krater bzw. Gischtkrone, Element-Teilchen
-          v.bolt(x, y + 1.35, z, tx, ty + 1, tz, _core, 0.35 * k, 0.22, { depth: 4, branches: 2, jitter: 0.08 });
+          v.bolt(x, y + 1.35, z, tx, ty + 1, tz, _core, 0.35 * k, 0.22, bo(4, 2, 0.08));
           v.surfaceHit(tx, ty, tz, 2.2 * k, _core, k);
-          v.burst(c.el === 'eis' ? 'ice' : c.el === 'wasser' ? 'drop' : c.el === 'feuer' || c.el === 'sonne' ? 'ember' : 'spark', tx, ty + 1, tz, 14, 6 * k, _acc, { up: 4, life: 0.8 });
+          v.burst(c.el === 'eis' ? 'ice' : c.el === 'wasser' ? 'drop' : c.el === 'feuer' || c.el === 'sonne' ? 'ember' : 'spark', tx, ty + 1, tz, 14, 6 * k, _acc, bu(4, undefined, 0.8));
         } else {
           // Klingen- bzw. Faust-Form: große Sichel, Druckring nach vorn, Bodenreaktion vor dem Kämpfer
           const fx = x + Math.sin(yaw) * 1.6, fz = z + Math.cos(yaw) * 1.6;
@@ -162,14 +162,14 @@ export class RemoteActionFx {
       case 'geist': {
         if (c.slot === 1) { v.corona(x, y + 1.2, z, yaw, 2.4, _core, _acc, 0.6); v.auraSwirl(x, y, z, _core, _acc, 1.2, 0.5); }
         else if (c.slot === 2) v.spiral(x, y, z, 1.6, 3.4, _core, 0.9, 3, 6);
-        else if (c.slot === 3) { v.bolt(tx, ty + 38, tz, tx, ty, tz, _white, 0.6, 0.3, { depth: 5, branches: 3, jitter: 0.12 }); v.surfaceHit(tx, ty, tz, 3.4, _core, 1.2); }
-        else { v.pressureRing(x, y + 0.4, z, 0, false, 7, _core, 0.6); v.surfaceHit(x, y, z, 6, _core, 1.4); v.burst('rock', x, y + 0.4, z, 16, 7, _acc, { up: 6, life: 1 }); }
+        else if (c.slot === 3) { v.bolt(tx, ty + 38, tz, tx, ty, tz, _white, 0.6, 0.3, bo(5, 3, 0.12)); v.surfaceHit(tx, ty, tz, 3.4, _core, 1.2); }
+        else { v.pressureRing(x, y + 0.4, z, 0, false, 7, _core, 0.6); v.surfaceHit(x, y, z, 6, _core, 1.4); v.burst('rock', x, y + 0.4, z, 16, 7, _acc, bu(6, undefined, 1)); }
         audio.play((c.slot === 4 ? 'quakeRumble' : c.slot === 3 ? 'thunderClap' : c.slot === 2 ? 'moonChime' : 'cutin') as Sfx, 0.7, _at);
         break;
       }
       case 'heal': {
         v.spiral(x, y, z, 1.4, 3, _heal, 1, 3, 5);
-        v.burst('spark', x, y + 1, z, 18, 2.5, _heal, { up: 3, life: 1, grav: -1 });
+        v.burst('spark', x, y + 1, z, 18, 2.5, _heal, bu(3, undefined, 1, undefined, -1));
         v.pressureRing(x, y + 0.3, z, 0, false, Math.max(3, Math.min(14, c.slot || 6)), _heal, 0.7);
         audio.play('sunChoir', 0.5, _at);
         break;
@@ -181,8 +181,8 @@ export class RemoteActionFx {
         v.pressureRing(tx, ty + 0.5, tz, 0, false, 16, _acc, 0.9);
         v.pressureRing(tx, ty + 0.5, tz, 0, false, 9, _core, 0.6);
         v.surfaceHit(tx, ty, tz, 10, _core, 1.8);
-        for (let i = 0; i < 3; i++) { const a2 = i * 2.1, r = 5 + i * 2; v.bolt(tx + Math.sin(a2) * r, ty + 34, tz + Math.cos(a2) * r, tx + Math.sin(a2) * r * 0.3, ty, tz + Math.cos(a2) * r * 0.3, _white, 0.5, 0.4, { depth: 5, branches: 2, jitter: 0.1 }); }
-        v.burst('ember', tx, ty + 2, tz, 40, 14, _acc, { up: 10, life: 1.6 });
+        for (let i = 0; i < 3; i++) { const a2 = i * 2.1, r = 5 + i * 2; v.bolt(tx + Math.sin(a2) * r, ty + 34, tz + Math.cos(a2) * r, tx + Math.sin(a2) * r * 0.3, ty, tz + Math.cos(a2) * r * 0.3, _white, 0.5, 0.4, bo(5, 2, 0.1)); }
+        v.burst('ember', tx, ty + 2, tz, 40, 14, _acc, bu(10, undefined, 1.6));
         _at.x = tx; _at.y = ty; _at.z = tz;
         audio.play('cineDrop', 0.6, _at);
         audio.play(c.sea ? 'tidalRoar' : 'eruption', 0.9, _at);
