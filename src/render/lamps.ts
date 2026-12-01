@@ -245,22 +245,37 @@ export class LampPool {
     }
   }
 
-  /** Anzahl genutzter Lichter nach Grafikstufe (0 = keine; Lichtzahl ändert sich nur beim Stufenwechsel) */
+  /**
+   * Anzahl genutzter Lichter nach Grafikstufe. 4.94A: ALLE Lichter bleiben in der Szene und sichtbar (die Lichtzahl ist Teil der
+   * Shader-Fassung und auf jeder Stufe gleich) – ungenutzte stehen auf Stärke 0 und bekommen keinen Träger.
+   */
   setCount(n: number) {
     this.active = Math.max(0, Math.min(this.max, n));
-    this.lights.forEach((l, i) => { l.visible = i < this.active; if (i >= this.active) { l.intensity = 0; this.target[i] = null; } });
+    this.lights.forEach((l, i) => { l.visible = true; if (i >= this.active) { l.intensity = 0; this.target[i] = null; } });
   }
 
   /**
-   * Das erste Licht wirft Schatten (Würfel-Schattenkarte, 512²): es gehört immer dem nächsten Feuer oder der nächsten Lampe, damit
-   * Kisten, Figuren und Geländer Schatten ins Feuerlicht werfen. Das Flag bleibt fest (ein Wechsel würde alle Materialien neu übersetzen);
-   * am Tag friert die Karte ein (`autoUpdate` aus), kostet dann nichts.
+   * Das erste Licht wirft Schatten (Würfel-Schattenkarte): es gehört immer dem nächsten Feuer oder der nächsten Lampe, damit
+   * Kisten, Figuren und Geländer Schatten ins Feuerlicht werfen. 4.94A: das Schatten-Flag am Licht ist auf JEDER Stufe gesetzt (ein Wechsel
+   * übersetzte alle Materialien neu); „aus“ (Mobil Querformat) heißt nur Schatten-Stärke 0 und keine neuen Aufnahmen. `size` = Kantenlänge
+   * der Karte (256 auf Mobil, sonst 512). Am Tag friert die Karte ein (`autoUpdate` aus), kostet dann nichts.
    */
-  setShadows(on: boolean) {
+  setShadows(on: boolean, size = 512) {
     this.shadowOn = on;
-    for (let i = 0; i < this.lights.length; i++) this.lights[i].castShadow = on && i === 0;
+    const l0 = this.lights[0];
+    for (let i = 0; i < this.lights.length; i++) this.lights[i].castShadow = i === 0;
+    l0.shadow.intensity = on ? 1 : 0;
+    if (l0.shadow.mapSize.x !== size) {
+      l0.shadow.mapSize.set(size, size);
+      l0.shadow.map?.dispose();
+      (l0.shadow as unknown as { map: unknown }).map = null;
+    }
+    // ohne Schatten: nur die allererste Aufnahme (die Karte muss einmal bestehen), danach nie wieder
+    if (!on) l0.shadow.autoUpdate = !l0.shadow.map;
   }
   private shadowOn = false;
+  /** Besteht die Schattenkarte des ersten Lichts? (siehe `Environment.shadowsReady`) */
+  get shadowReady(): boolean { return !!this.lights[0].shadow.map; }
 
   /**
    * Jedes Bild: die nächsten Träger wählen; jedes Licht bleibt bei seinem Träger, solange er unter den nächsten ist.
@@ -271,6 +286,8 @@ export class LampPool {
     this.t += dt;
     const night = lampShared.night;
     const n = this.active;
+    // Schatten aus (Mobil): die Karte entsteht ein einziges Mal und friert dann ein
+    if (!this.shadowOn) this.lights[0].shadow.autoUpdate = !this.lights[0].shadow.map;
     if (n === 0) return;
     // die n nächsten Träger (Einfügesortierung in festen Feldern)
     let count = 0;

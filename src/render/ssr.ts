@@ -17,7 +17,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { BlendFunction, Effect, EffectAttribute, Pass } from 'postprocessing';
-import { CAMERA_PLANES } from '../data/qualityTiers';
+import { CAMERA_PLANES, PIPELINE } from '../data/qualityTiers';
 import { DEPTH_PARS } from './depthGlsl';
 
 /**
@@ -135,14 +135,18 @@ const FRAG = /* glsl */ `
   }
 `;
 
-export interface SsrConfig { steps: number; scale: number }
+export interface SsrConfig { scale: number }
 
 export class SsrPass extends Pass {
   readonly target: WebGLRenderTarget;
   private mat: ShaderMaterial;
   private up = new Vector3();
 
-  constructor(private cam: PerspectiveCamera, private cfg: SsrConfig) {
+  /** Auflösung relativ zum Bild (Stufe; nur die Puffergröße) */
+  private scale = 0.5;
+
+  /** 4.94A: die Strahlschritte sind fest (`PIPELINE.ssrSteps`) – ein Programm für alle Stufen */
+  constructor(private cam: PerspectiveCamera) {
     super('SsrPass');
     this.needsSwap = false;
     this.needsDepthTexture = true;
@@ -152,7 +156,7 @@ export class SsrPass extends Pass {
       name: 'SsrPassMaterial',
       vertexShader: VERT,
       fragmentShader: FRAG,
-      defines: { STEPS: String(cfg.steps), DEPTH_PACKING: String(BasicDepthPacking) },
+      defines: { STEPS: String(PIPELINE.ssrSteps), DEPTH_PACKING: String(BasicDepthPacking) },
       uniforms: {
         tDepth: new Uniform(null),
         tColor: new Uniform(null),
@@ -172,6 +176,12 @@ export class SsrPass extends Pass {
 
   /** 4.7E: Kamera umhängen (Bühnenwechsel ohne neue Pipeline) */
   override set mainCamera(c: Camera) { if ((c as PerspectiveCamera).isPerspectiveCamera) this.cam = c as PerspectiveCamera; }
+
+  /** Stufe anwenden: null = Durchgang überspringen (der Effekt steht dann auf Stärke 0). Danach `setSize` des Composers. */
+  configure(cfg: SsrConfig | null) {
+    this.enabled = !!cfg;
+    if (cfg) this.scale = cfg.scale;
+  }
 
   override setDepthTexture(depthTexture: Texture, depthPacking: DepthPackingStrategies = BasicDepthPacking) {
     this.mat.uniforms.tDepth.value = depthTexture;
@@ -197,7 +207,7 @@ export class SsrPass extends Pass {
   }
 
   override setSize(width: number, height: number) {
-    this.target.setSize(Math.max(1, Math.ceil(width * this.cfg.scale)), Math.max(1, Math.ceil(height * this.cfg.scale)));
+    this.target.setSize(Math.max(1, Math.ceil(width * this.scale)), Math.max(1, Math.ceil(height * this.scale)));
   }
 
   override dispose() {
@@ -211,6 +221,7 @@ export class SsrPass extends Pass {
 const COMPOSITE = /* glsl */ `
   uniform sampler2D tSsr;
   uniform vec2 ssrTexel;
+  uniform float ssrK;
   void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
     // leicht weichgezeichnet (Kreuz aus 5 Proben, nach Gewicht gemittelt): ruhiger aus der halben Auflösung
     vec4 s0 = texture2D(tSsr, uv);
@@ -220,7 +231,7 @@ const COMPOSITE = /* glsl */ `
     vec4 s4 = texture2D(tSsr, uv - vec2(0.0, ssrTexel.y));
     float w = clamp(s0.a * 0.4 + (s1.a + s2.a + s3.a + s4.a) * 0.15, 0.0, 1.0);
     vec3 c = (s0.rgb * s0.a * 0.4 + (s1.rgb * s1.a + s2.rgb * s2.a + s3.rgb * s3.a + s4.rgb * s4.a) * 0.15) / max(w, 1e-4);
-    outputColor = vec4(mix(inputColor.rgb, c, w), inputColor.a);
+    outputColor = vec4(mix(inputColor.rgb, c, w * ssrK), inputColor.a);
   }
 `;
 
@@ -233,10 +244,14 @@ export class SsrEffect extends Effect {
       uniforms: new Map<string, Uniform>([
         ['tSsr', new Uniform(pass.target.texture)],
         ['ssrTexel', new Uniform(new Vector2(1, 1))],
+        ['ssrK', new Uniform(1)],
       ]),
     });
     this.pass = pass;
   }
+
+  /** Stärke 0 … 1 (0 = aus: der Hilfsdurchgang läuft dann nicht) */
+  setStrength(k: number) { this.uniforms.get('ssrK')!.value = k; }
 
   override setSize() {
     const t = this.pass.target;

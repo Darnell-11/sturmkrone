@@ -30,6 +30,8 @@ let installed = false;
 const culled = new Set<Object3D>();
 /** Halter, die `updateCulledHolders` für dieses Bild ausgeblendet hat (werden nach dem Zeichnen wieder eingeblendet) */
 const hiddenNow: Object3D[] = [];
+/** 4.94A: für den Spiegel-Durchgang des Meeres (render/planarReflection.ts) ausgeblendete Figuren-Halter */
+const mirrorHidden: Object3D[] = [];
 const frustum = new Frustum();
 const pv = new Matrix4();
 const sph = new Sphere();
@@ -42,6 +44,8 @@ export function unregisterCulled(o: Object3D) {
   o.userData.skipKids = false;
   const i = hiddenNow.indexOf(o);
   if (i >= 0) { hiddenNow.splice(i, 1); o.visible = true; }
+  const j = mirrorHidden.indexOf(o);
+  if (j >= 0) { mirrorHidden.splice(j, 1); o.visible = true; }
 }
 
 /** Einmal je Bild vor dem Zeichnen: welche Figuren liegen außerhalb des Bilds? Sie werden bis `restoreCulledHolders` ausgeblendet. */
@@ -73,6 +77,23 @@ export function updateCulledHolders(camera: Camera) {
 export function restoreCulledHolders() {
   for (let i = 0; i < hiddenNow.length; i++) hiddenNow[i].visible = true;
   hiddenNow.length = 0;
+}
+
+/**
+ * Alle Figuren für den Spiegel-Durchgang ausblenden: im halb aufgelösten Spiegelbild wären sie wenige Bildpunkte groß, kosten aber je Figur
+ * Dutzende Zeichenaufrufe (und trügen außerhalb des Kamerabilds veraltete Knochen, siehe oben). Danach `restoreMirrorHolders`.
+ */
+export function hideHoldersForMirror() {
+  for (const h of culled) {
+    if (!h.visible) continue;
+    h.visible = false;
+    mirrorHidden.push(h);
+  }
+}
+
+export function restoreMirrorHolders() {
+  for (let i = 0; i < mirrorHidden.length; i++) mirrorHidden[i].visible = true;
+  mirrorHidden.length = 0;
 }
 
 export function installMatrixSkip(scene: Scene) {

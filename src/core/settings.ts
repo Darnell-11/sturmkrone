@@ -1,5 +1,5 @@
 import type { ActionId } from '../data/actions';
-import { QUALITY_IDS, type QualityTier } from '../data/qualityTiers';
+import { migrateTier, type QualityTier } from '../data/qualityTiers';
 import type { KeyValueStore } from './storage';
 import { unitOr } from './sanitize';
 import { clamp } from './mathUtil';
@@ -75,7 +75,8 @@ export function sanitizeSettings(raw: unknown): Settings {
   const vol = r.volume && typeof r.volume === 'object' ? r.volume : {};
   return {
     version: 1,
-    quality: QUALITY_IDS.includes(r.quality) ? r.quality : null,
+    // 4.94A: alte Stufennamen (Niedrig/Mittel → Mobil Querformat, Maximal → Kino Ultra) werden beim Laden abgebildet
+    quality: migrateTier(r.quality),
     qualityAuto: typeof r.qualityAuto === 'boolean' ? r.qualityAuto : d.qualityAuto,
     dynamicResolution: typeof r.dynamicResolution === 'boolean' ? r.dynamicResolution : d.dynamicResolution,
     resolution: isResolutionMode(r.resolution) ? r.resolution : d.resolution,

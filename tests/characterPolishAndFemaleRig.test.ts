@@ -425,13 +425,13 @@ describe('4.6G.2 Endgame- und Samurai-Rüstungen', () => {
 
   it('keine neuen Shader-Programme: Borten, Runen, Filigran und Bart laufen über die vorhandenen Figuren-Programme', () => {
     const trim = toon({ color: '#ffffff', surface: 'steel', trim: true, vertexColors: true, metalness: 0.6 });
-    expect(trim.customProgramCacheKey()).toBe('sk-toon-10ct');
+    expect(trim.customProgramCacheKey()).toBe('sk-toon-11ct');
     const fs = compiled(trim).fragmentShader;
     expect(fs).toContain('uniform sampler2D uSkOrn');
     expect(fs).toContain('textureGrad(uSkOrn');
     const beard = toon({ color: '#3A2618', surface: 'hair', hairC: [0, 0.08, 0], rim: 0.35, unique: true });
-    expect(beard.customProgramCacheKey()).toBe('sk-toon-10c');
-    expect(toon({ color: '#3A2618', surface: 'cloth' }).customProgramCacheKey()).toBe('sk-toon-10c');
+    expect(beard.customProgramCacheKey()).toBe('sk-toon-11c');
+    expect(toon({ color: '#3A2618', surface: 'cloth' }).customProgramCacheKey()).toBe('sk-toon-11c');
   });
 });
 

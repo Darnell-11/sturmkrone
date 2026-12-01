@@ -58,7 +58,10 @@ export const FORGE_RECIPES: Record<ForgeKind, ForgeRecipe> = {
   wasser: { rough: 0.06, metal: 0, relief: 16, tile: 9, depth: 0, albedo: false, uvNormal: true, label: 'Wasser-Mikrowellen' },
 };
 
-/** Kantenlänge je Grafikstufe: Ultra und Max 1024 px, Hoch und Mittel 512 px, Niedrig 256 px (Speicher am Handy) */
+/**
+ * Kantenlänge je Grafikstufe beim Start (4.94A, drei Stufen): Kino Ultra 1024 px, Hoch und Mobil Querformat 512 px. Die 2K-Sätze des Geländes
+ * entstehen nicht hier, sondern nach dem Hauptmenü auf Abruf (`forgeUpgrade`, graphics/pbrMaterialForge.ts). Alte Stufennamen zählen mit.
+ */
 export function forgeSizeForTier(tier: string): number {
   return tier === 'ultra' || tier === 'max' ? 1024 : tier === 'low' ? 256 : 512;
 }

@@ -27,19 +27,21 @@ describe('Robuste Bildraten-Messung', () => {
 });
 
 describe('Automatische Grafikstufe', () => {
-  it('senkt erst nach zwei langsamen Fenstern, nicht in den ersten Sekunden', () => {
+  it('senkt nicht voreilig: erst nach drei langsamen Fenstern von 8 s, nicht in den ersten 12 Sekunden (4.94A)', () => {
     const a = new AutoQuality();
-    // 1) erste 8 s langsam: ignoriert
+    // 1) erste 12 s langsam: ignoriert (Schonfrist nach Start und Stufenwechsel)
     let lowered = false;
-    for (let t = 0; t < 8; t += 1 / 25) lowered ||= a.sample(1 / 25);
+    for (let t = 0; t < 12; t += 1 / 25) lowered ||= a.sample(1 / 25);
     expect(lowered).toBe(false);
-    // 2) ein langsames Fenster (6 s), dann flüssig: nichts
-    for (let t = 0; t < 6; t += 1 / 25) lowered ||= a.sample(1 / 25);
+    // 2) zwei langsame Fenster (16 s), dann flüssig: nichts
+    for (let t = 0; t < 16.5; t += 1 / 25) lowered ||= a.sample(1 / 25);
     for (let t = 0; t < 30; t += 1 / 60) lowered ||= a.sample(1 / 60);
     expect(lowered).toBe(false);
-    // 3) zwei langsame Fenster in Folge: senken
-    for (let t = 0; t < 14; t += 1 / 25) lowered ||= a.sample(1 / 25);
+    // 3) drei langsame Fenster in Folge: senken
+    for (let t = 0; t < 26; t += 1 / 25) lowered ||= a.sample(1 / 25);
     expect(lowered).toBe(true);
+    expect(AutoQuality.BAD_WINDOWS).toBe(3);
+    expect(AutoQuality.WINDOW_S).toBeGreaterThanOrEqual(8);
   });
 
   it('Ruckler allein senken die Stufe nicht', () => {

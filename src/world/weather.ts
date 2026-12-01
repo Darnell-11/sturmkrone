@@ -183,6 +183,7 @@ export class Weather {
       mesh.userData.noOutline = true;
       mesh.frustumCulled = false;
       mesh.visible = false;
+      mesh.layers.set(1); // nicht im Planar-Spiegelbild des Meeres (NO_MIRROR_LAYER)
       scene.add(mesh);
       this.layers.push({ mesh, geo, mat, share: L.share, alpha: L.alpha });
     }

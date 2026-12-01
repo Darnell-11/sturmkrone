@@ -39,13 +39,14 @@ import {
   type Effect,
 } from 'postprocessing';
 import { budgetConfig } from './watchdog';
-import { MOBILE_AO_LIMIT, QUALITY_TIERS, RENDER_LOOK, type QualityConfig, type QualityTier } from '../data/qualityTiers';
+import { PIPELINE, QUALITY_TIERS, RENDER_LOOK, mobileDprCap, type QualityConfig, type QualityTier } from '../data/qualityTiers';
 import { AoEffect, AoPass } from './gtao';
 import { HeatEffect, heatShared } from './heat';
 import { installAtmosphere } from './atmosphere';
 import { ensureCsm } from './csm';
 import { baseFov } from './lens';
-import { restoreCulledHolders, updateCulledHolders } from './matrixSkip';
+import { hideHoldersForMirror, restoreCulledHolders, restoreMirrorHolders, updateCulledHolders } from './matrixSkip';
+import { NO_MIRROR_LAYER, PlanarReflection, planarShared } from './planarReflection';
 import { EdgeEffect, OpaqueEffect, WATER_ALPHA, setHullsVisible } from './outline';
 import { GradeEffect } from './grade';
 import { SsrEffect, SsrPass } from './ssr';
@@ -60,8 +61,14 @@ export const FACE_DETAIL_RANGE = 24;
 
 export class WebGLUnavailableError extends Error {}
 
+/** 4.94A: Netze mit kleinerer Hüllkugel (Meter) spiegeln sich nicht im Meer */
+export const MIRROR_MIN_R = 2.4;
+
 /** Grundstärke der Sonnenstrahlen */
 const GOD_WEIGHT = 0.26;
+
+/** `uGodRayAlpha`: gemeinsame Stärke aller Sonnenstrahlen (Bildraum-Streuung und Lichtkegel); die Welt setzt sie je Bild aus Sonnenstand und Wetter */
+export const godRayShared = { uGodRayAlpha: { value: 1 } };
 
 /**
  * Schutz vor „schwarzen Blöcken": Ein einziger ungültiger Bildpunkt (NaN/Unendlich aus irgendeinem Material) würde
@@ -81,12 +88,14 @@ function guardBloom(bloom: BloomEffect) {
 
 export class GameRenderer {
   readonly gl: WebGLRenderer;
-  tier: QualityTier = 'mid';
+  tier: QualityTier = 'high';
   /** Dynamische Auflösung: senkt das Pixelverhältnis bei zu niedriger Bildrate (nie unter 0,75 ×) */
   readonly dynRes = new DynamicResolution();
   /** Handy/Tablet (setzt das Spiel nach der Geräteerkennung): teure Effekte sparsamer */
   mobile = false;
-  config: QualityConfig = QUALITY_TIERS.mid;
+  config: QualityConfig = QUALITY_TIERS.high;
+  /** Arbeitsspeicher des Geräts in GB (setzt das Spiel; bestimmt den Pixel-Deckel der Stufe „Mobil Querformat“) */
+  memoryGb: number | null = null;
 
   private composer: EffectComposer | null = null;
   /** 4.7E: eine Pipeline je Grafikstufe – Bühnenwechsel hängen nur Szene, Kamera, Lichtquelle und Fokus um (keine neuen Shader) */
@@ -102,6 +111,18 @@ export class GameRenderer {
   private dof: DepthOfFieldEffect | null = null;
   private heat: HeatEffect | null = null;
   private grade: GradeEffect | null = null;
+  // 4.94A: Bausteine der EINEN Pipeline – die Stufe stellt an ihnen nur Größen, Stärken und an/aus (kein Neubau, kein neues Programm)
+  private aoPass: AoPass | null = null;
+  private aoEffect: AoEffect | null = null;
+  private ssrPass: SsrPass | null = null;
+  private ssrEffect: SsrEffect | null = null;
+  private dofPass: EffectPass | null = null;
+  private edge: EdgeEffect | null = null;
+  /** Planar-Spiegelung des Meeres (Kino Ultra): nur in der Szene der Seewelt (`setPlanarScene`) */
+  private planar: PlanarReflection | null = null;
+  private planarScene: Scene | null = null;
+  /** Anteil der Planar-Spiegelung 0 … 1 (weich ein- und ausgeblendet) */
+  private planarK = 0;
   /** Tiefenunschärfe: weich nachgeführter Fokuspunkt und optionales Ziel (erfasster Gegner) */
   private dofFocus = new Vector3();
   private dofRange = 60;
@@ -140,6 +161,8 @@ export class GameRenderer {
   setView(scene: Scene, camera: Camera) {
     this.scene = scene;
     this.camera = camera;
+    // 4.94A: Spielkameras sehen auch die Ebene der Dinge, die im Spiegelbild des Meeres fehlen (Meer, Himmel, Regen, Gischt, Gras)
+    camera.layers.enable(NO_MIRROR_LAYER);
     this.rebuildComposer();
   }
 
@@ -156,28 +179,38 @@ export class GameRenderer {
     this.applyQuality(this.tier, true);
   }
 
+  /**
+   * Grafikstufe anwenden. 4.94A: alle drei Stufen teilen dieselbe Shader-Fassung (`PIPELINE`) – ein Wechsel stellt nur Uniforms,
+   * Pixelverhältnis und Puffergrößen um. Kein `needsUpdate` an Materialien, keine neue Pipeline, kein neues Programm.
+   */
   applyQuality(tier: QualityTier, keepBudget = false) {
     this.tier = tier;
     if (!keepBudget) this.budget = 0;
     this.config = budgetConfig(QUALITY_TIERS[tier], this.budget);
     const c = this.config;
     const sm = this.gl.shadowMap;
-    const enabledBefore = sm.enabled;
-    sm.enabled = c.shadows.enabled;
-    // Seit three r186 gibt es nur noch PCFShadowMap; die Weichheit steuert light.shadow.radius (siehe Welt).
+    // Schatten sind auf jeder Stufe an (seit three r186 gibt es nur noch PCFShadowMap; die Weichheit steuert light.shadow.radius, siehe Welt)
+    sm.enabled = true;
     sm.type = PCFShadowMap;
-    // Shader müssen neu übersetzt werden, wenn sich Schatten an- oder ausschalten
-    if (enabledBefore !== sm.enabled && this.scene) {
-      this.scene.traverse((o: any) => {
-        const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-        for (const m of mats) m.needsUpdate = true;
-      });
-    }
     this.rebuildComposer();
+    this.configureComposer();
     this.dynRes.reset(this.basePixelRatio());
     this.resize();
     for (const l of this.listeners) l(c, tier);
   }
+
+  /** Szene mit Meer anmelden: nur dort läuft die Planar-Spiegelung (Bühnen wie Editor und Face-Off haben kein Meer) */
+  setPlanarScene(scene: Scene | null, level = 0) {
+    this.planarScene = scene;
+    this.planarLevel = level;
+    if (this.planar) this.planar.level = level;
+  }
+  private planarLevel = 0;
+  /**
+   * Darf der Spiegel-Durchgang laufen? Er zeichnet keine Schatten neu und braucht darum fertige Schattenkarten: im allerersten Bild und im Bild
+   * nach einer geänderten Kartengröße gibt es sie noch nicht (ein Schatten-Sampler ohne Tiefenkarte ist ein WebGL-Fehler). Setzt das Spiel.
+   */
+  planarGate: (() => boolean) | null = null;
 
   /** Lichtquelle für Sonnenstrahlen und Fokuspunkt für Tiefenunschärfe – 4.7E: nur umhängen (keine neue Pipeline, keine neuen Shader) */
   setEffectSources(sun: Mesh | null, focus: Vector3 | null) {
@@ -208,20 +241,18 @@ export class GameRenderer {
    * Alle eigenen Shader folgen den Regeln in depthGlsl.ts (feste Schleifen, keine Ableitungen in Schleifen).
    */
   private rebuildComposer() {
-    const c = this.config;
-    // Niedrig/Mittel: Konturen als Inverted Hull, Hoch/Maximal: Kantenerkennung als Post-Effekt
-    setHullsVisible(!c.post.outlines);
+    // Konturen: Kantenerkennung als Post-Effekt auf jeder Stufe (die Inverted-Hull-Netze bleiben unsichtbar)
+    setHullsVisible(false);
     // Wasser-Markierung im Alpha nur mit Post-Effekten, die das Bild am Ende wieder undurchsichtig machen
     WATER_ALPHA.value = 1;
-    const samples = Math.min(c.multisampling, this.gl.capabilities.maxSamples ?? 0);
-    const ready = c.post.enabled && !!this.scene && !!this.camera;
+    const ready = !!this.scene && !!this.camera;
     if (ready) WATER_ALPHA.value = 0;
-    // 4.7E: eine Pipeline je Grafikstufe; ein Bühnenwechsel hängt nur Szene, Kamera, Lichtquelle und Fokus um
+    // 4.94A: EINE Pipeline für alle Stufen und Sparstufen (fester Schlüssel); ein Bühnenwechsel hängt nur Szene, Kamera, Lichtquelle und Fokus um
     this.composer = this.postCache.use(
-      { enabled: ready, tier: this.tier, budget: this.budget, mobile: this.mobile, samples },
-      () => this.buildComposer(samples),
+      { enabled: ready, tier: 'pipeline', budget: 0, mobile: false, samples: 0 },
+      () => this.buildComposer(),
       (comp) => this.retargetComposer(comp),
-      (comp) => { comp.dispose(); this.heat = null; this.godRays = null; this.dof = null; this.grade = null; this.bloom = null; },
+      (comp) => { comp.dispose(); this.heat = null; this.godRays = null; this.dof = null; this.grade = null; this.bloom = null; this.aoPass = null; this.aoEffect = null; this.ssrPass = null; this.ssrEffect = null; this.dofPass = null; this.edge = null; },
     );
   }
 
@@ -234,37 +265,28 @@ export class GameRenderer {
     if (this.focus) this.dofFocus.copy(this.focus);
   }
 
-  /** Neue Pipeline (nur beim Wechsel der Grafikstufe oder Sparstufe) */
-  private buildComposer(samples: number): EffectComposer {
-    const c = this.config;
-    this.heat = null;
-    this.godRays = null;
-    this.dof = null;
-    this.grade = null;
-    this.bloom = null;
+  /**
+   * Die Pipeline (entsteht genau einmal). Welche Durchgänge und Effekte es gibt und wie ihre Programme aussehen, hängt an keiner Stufe mehr:
+   * Schleifenlängen kommen aus `PIPELINE`, alles Übrige stellt `configureComposer` als Größe, Stärke oder an/aus ein.
+   */
+  private buildComposer(): EffectComposer {
     const cam = this.camera as PerspectiveCamera;
+    const samples = Math.min(this.config.multisampling, this.gl.capabilities.maxSamples ?? 0);
     const composer = new EffectComposer(this.gl, { frameBufferType: HalfFloatType, multisampling: samples });
 
     // 1. Szene
     composer.addPass(new RenderPass(this.scene!, cam));
 
     // 2. Hilfsbilder in reduzierter Auflösung (lesen Tiefe und Wasser-Markierung, verändern das Bild selbst nicht)
-    const aoBase = c.post.ambientOcclusion;
-    const aoCfg = aoBase && this.mobile
-      ? { ...aoBase, dirs: Math.min(aoBase.dirs, MOBILE_AO_LIMIT.dirs), steps: Math.min(aoBase.steps, MOBILE_AO_LIMIT.steps), scale: Math.min(aoBase.scale, MOBILE_AO_LIMIT.scale) }
-      : aoBase;
-    const aoPass = aoCfg ? new AoPass(cam, aoCfg) : null;
-    if (aoPass) composer.addPass(aoPass);
-    // Bildschirm-Spiegelungen (am Handy zu teuer)
-    const ssrPass = c.post.ssr && !this.mobile ? new SsrPass(cam, c.post.ssr) : null;
-    if (ssrPass) composer.addPass(ssrPass);
+    this.aoPass = new AoPass(cam);
+    composer.addPass(this.aoPass);
+    this.ssrPass = new SsrPass(cam);
+    composer.addPass(this.ssrPass);
 
-    // 3. Tiefenunschärfe (braucht als Weichzeichner einen eigenen Durchgang); 4.7E: unabhängig vom Fokus der Bühne (sonst eine zweite Pipeline je Bühne)
-    if (c.post.depthOfField && !(this.mobile && this.tier === 'high')) {
+    // 3. Tiefenunschärfe (braucht als Weichzeichner einen eigenen Durchgang)
+    {
       // Nur der ferne Hintergrund wird weich: Vordergrund und alles bis zur Figur bleiben scharf.
-      // (Vorher wurde in beide Richtungen unscharf gezeichnet, mit festem Bereich von 40 m – das traf Wellen,
-      // Schiffsteile und Rauch vor der Figur.)
-      const dof = new DepthOfFieldEffect(cam, { focusDistance: 25, focusRange: 120, bokehScale: 1.3, resolutionScale: c.detail > 1.4 ? 1 : 0.5 });
+      const dof = new DepthOfFieldEffect(cam, { focusDistance: 25, focusRange: 120, bokehScale: 1.3, resolutionScale: 0.5 });
       // Fokus gleitet weich zum Ziel (Spielfigur oder erfasster Gegner)
       if (this.focus) this.dofFocus.copy(this.focus);
       dof.target = this.dofFocus;
@@ -272,26 +294,25 @@ export class GameRenderer {
       coc.fragmentShader = coc.fragmentShader.replace('magnitude*vec2(step(signedDistance,0.0),step(0.0,signedDistance))', 'magnitude*vec2(0.0,step(0.0,signedDistance))');
       coc.needsUpdate = true;
       this.dof = dof;
-      composer.addPass(new EffectPass(cam, dof));
+      this.dofPass = new EffectPass(cam, dof);
+      composer.addPass(this.dofPass);
     }
 
     // 4. Abschluss: ein einziger Durchgang für alles Übrige
     const effects: Effect[] = [];
-    // Hitzeflimmern verschiebt nur die Leseposition dieses Durchgangs (früher ein eigener Vollbild-Durchgang am Ende)
-    if (c.post.heat) {
-      this.heat = new HeatEffect();
-      effects.push(this.heat);
-    }
-    if (aoPass && aoCfg) effects.push(new AoEffect(aoPass, aoCfg.intensity));
-    if (ssrPass) effects.push(new SsrEffect(ssrPass));
-    if (c.post.godRays) {
-      // Lichtstreuung (Crepuscular Rays): Strahlen entstehen nur, wo die Sonne zwischen Kronen, Masten und Häusern hindurchscheint;
-      // 4.7E: auch auf Bühnen ohne Sonne im selben Abschluss-Durchgang (Ersatz-Lichtquelle, Gewicht 0) – derselbe Shader auf jeder Bühne
-      this.godRays = new GodRaysEffect(cam, this.sun ?? this.stageSunMesh(), { density: 0.96, decay: 0.935, weight: GOD_WEIGHT, exposure: 0.5, samples: c.detail > 1.4 ? 120 : c.detail > 1 ? 90 : 60, clampMax: 1, resolutionScale: 0.5, blur: true });
-      effects.push(this.godRays);
-    }
-    if (c.post.bloom) {
-      // Bloom im Stil von Unreal (Mipmap-Weichzeichnen) mit hoher Schwelle: nur echte Lichtquellen und Magie leuchten
+    // Hitzeflimmern verschiebt nur die Leseposition dieses Durchgangs
+    this.heat = new HeatEffect();
+    effects.push(this.heat);
+    this.aoEffect = new AoEffect(this.aoPass, 0);
+    effects.push(this.aoEffect);
+    this.ssrEffect = new SsrEffect(this.ssrPass);
+    effects.push(this.ssrEffect);
+    // Lichtstreuung (Crepuscular Rays): Strahlen entstehen nur, wo die Sonne zwischen Kronen, Masten und Häusern hindurchscheint;
+    // auch auf Bühnen ohne Sonne im selben Abschluss-Durchgang (Ersatz-Lichtquelle, Gewicht 0) – derselbe Shader auf jeder Bühne
+    this.godRays = new GodRaysEffect(cam, this.sun ?? this.stageSunMesh(), { density: 0.96, decay: 0.935, weight: GOD_WEIGHT, exposure: 0.5, samples: PIPELINE.godRaySamples, clampMax: 1, resolutionScale: 0.5, blur: true });
+    effects.push(this.godRays);
+    {
+      // Selektiver HDR-Bloom (Mipmap-Weichzeichnen) mit hoher Schwelle: nur echte Lichtquellen und Magie leuchten
       const b = RENDER_LOOK.bloom;
       const bloom = new BloomEffect({ intensity: b.intensity, luminanceThreshold: b.threshold, luminanceSmoothing: b.smoothing, mipmapBlur: true, radius: b.radius });
       guardBloom(bloom);
@@ -300,17 +321,47 @@ export class GameRenderer {
       effects.push(bloom);
     }
     effects.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
-    if (c.post.outlines) effects.push(new EdgeEffect({ thickness: Math.max(1, this.pixelRatio()), fadeFar: 320 }));
-    if (c.post.colorGrading) {
-      // ernster, düsterer Anime-Look: kühle Schatten, warme Lichter, ruhigere Farben, dezente Vignette
-      this.grade = new GradeEffect();
-      effects.push(this.grade);
-      effects.push(new VignetteEffect(RENDER_LOOK.vignette));
-    }
+    this.edge = new EdgeEffect({ thickness: Math.max(1, this.pixelRatio()), fadeFar: 320 });
+    effects.push(this.edge);
+    // ernster, düsterer Anime-Look: kühle Schatten, warme Lichter, ruhigere Farben, dezente Vignette
+    this.grade = new GradeEffect();
+    effects.push(this.grade);
+    effects.push(new VignetteEffect(RENDER_LOOK.vignette));
     // Immer zuletzt: fertiges Bild undurchsichtig (sonst schwarze Flächen auf Samsung-Handys)
     effects.push(new OpaqueEffect());
     composer.addPass(new EffectPass(cam, ...effects));
     return composer;
+  }
+
+  /**
+   * Stufe und Sparstufe an der bestehenden Pipeline einstellen: Kantenglättung und Größe der Hilfsbilder (Puffer), Stärken (Uniforms) und
+   * welche Hilfsdurchgänge laufen. Kein Programm ändert sich. Danach `resize` (setzt die Puffergrößen).
+   */
+  private configureComposer() {
+    const comp = this.composer;
+    if (!comp) return;
+    const c = this.config;
+    const samples = Math.min(c.multisampling, this.gl.capabilities.maxSamples ?? 0);
+    if (comp.multisampling !== samples) comp.multisampling = samples;
+    const ao = c.post.ambientOcclusion;
+    this.aoPass?.configure(ao);
+    this.aoEffect?.setBase(ao ? ao.intensity : 0);
+    const ssr = c.post.ssr ?? null;
+    this.ssrPass?.configure(ssr);
+    this.ssrEffect?.setStrength(ssr ? 1 : 0);
+    if (this.dofPass) this.dofPass.enabled = c.post.depthOfField;
+    if (this.dof) this.dof.resolution.scale = c.detail > 1.4 ? 1 : 0.5;
+    // Sonnenstrahlen im Bildraum: Stärke über `fx.godRays` (siehe render), Hilfsbild auf Mobil kleiner
+    if (this.godRays) this.godRays.resolution.scale = c.fx.tier <= 0 ? 0.35 : 0.5;
+    // Planar-Spiegelung: Puffer nur auf Stufen, die sie nutzen
+    if (c.planar > 0) {
+      // jedes zweite Bild neu (die Bildkoordinaten bleiben über die mitgespeicherte Matrix an der Welt verankert): halbe Kosten, kein sichtbarer Verzug
+      if (!this.planar) { this.planar = new PlanarReflection(); this.planar.level = this.planarLevel; this.planar.every = 2; }
+    } else {
+      this.planar?.shrink();
+      this.planarK = 0;
+      planarShared.uUsePlanarReflection.value = 0;
+    }
   }
 
   /** Pixelverhältnis inklusive dynamischer Auflösung (Untergrenze 0,75 bzw. das der Stufe, falls kleiner) */
@@ -339,9 +390,14 @@ export class GameRenderer {
     this.resize();
   }
 
-  /** Pixelverhältnis aus der Auflösungs-Einstellung (4.6J: die Grafikstufe hat keinen Einfluss mehr), höchstens 4K-Pixel */
+  /** Pixel-Deckel der Stufe (4.94A): Kino Ultra 2,0, Hoch 1,5, Mobil Querformat 1,25 – 1,5 nach Arbeitsspeicher */
+  dprCap(): number {
+    return this.tier === 'mobile' ? mobileDprCap(this.memoryGb) : this.config.dprCap;
+  }
+
+  /** Pixelverhältnis aus der Auflösungs-Einstellung, gedeckelt durch die Stufe (4.94A), höchstens 4K-Pixel */
   basePixelRatio(): number {
-    return renderPixelRatio(this.resolution, innerWidth, innerHeight, window.devicePixelRatio || 1);
+    return Math.min(renderPixelRatio(this.resolution, innerWidth, innerHeight, window.devicePixelRatio || 1), this.dprCap());
   }
 
   resize() {
@@ -350,6 +406,8 @@ export class GameRenderer {
     this.gl.setPixelRatio(this.pixelRatio());
     this.gl.setSize(w, h, false);
     this.composer?.setSize(w, h, false);
+    if (this.edge) this.edge.uniforms.get('thickness')!.value = Math.max(1, this.pixelRatio());
+    if (this.planar && this.config.planar > 0) this.planar.setSize(this.canvas.width, this.canvas.height, this.config.planar);
     const cam = this.camera as any;
     if (cam?.isPerspectiveCamera) {
       cam.aspect = w / h;
@@ -393,6 +451,10 @@ export class GameRenderer {
       const sc = Math.sqrt(Math.max(e[0] * e[0] + e[1] * e[1] + e[2] * e[2], e[4] * e[4] + e[5] * e[5] + e[6] * e[6], e[8] * e[8] + e[9] * e[9] + e[10] * e[10]));
       ud.skR = (m.geometry.boundingSphere?.radius ?? 0) * sc;
     }
+    // 4.94A: Kleinteile (Hüllkugel unter MIRROR_MIN_R: Kisten, Fässer, Geländer, Geschütze, Laub) fehlen im halb aufgelösten Planar-Spiegelbild
+    // des Meeres – dort wären sie wenige Bildpunkte groß, kosteten aber je Teil einen Zeichenaufruf (gemessen: der Spiegel-Durchgang
+    // 4,7 ms → siehe CHANGELOG). Rümpfe, Segel, Masten, Bauten und Gelände bleiben. Nur Netze, die noch auf der Grundebene liegen.
+    if (m.layers.mask === 1 && (ud.skR ?? 0) < MIRROR_MIN_R && !(m as unknown as { isInstancedMesh?: boolean }).isInstancedMesh) m.layers.set(NO_MIRROR_LAYER);
     if (!ud.skCast) { if (m.castShadow) m.castShadow = false; return; }
     const r = ud.skR ?? 0;
     if (r >= 1.6 || range <= 0) { if (!m.castShadow) m.castShadow = true; return; }
@@ -466,7 +528,7 @@ export class GameRenderer {
         k = clamp01((elev - 0.1) / 0.25);
       }
       // Bühnen ohne Sonne (Face-Off, Editor, Showcase): Strahlen aus, ohne den Durchgang zu wechseln
-      this.godRays.godRaysMaterial.uniforms.weight.value = GOD_WEIGHT * k;
+      this.godRays.godRaysMaterial.uniforms.weight.value = GOD_WEIGHT * k * this.config.fx.godRays * godRayShared.uGodRayAlpha.value;
     }
     // Schärfebereich wächst mit dem Kameraabstand: zu Fuß ist die Stadt dahinter leicht weich, auf See erst der Horizont
     if (this.dof && this.focus) {
@@ -488,6 +550,15 @@ export class GameRenderer {
     this.heat?.updateSources(this.camera, this.time);
     this.maskT -= dt;
     if (this.maskT <= 0) { this.maskT = 0.25; this.keepWaterMask(this.scene); }
+    // 4.94A: Planar-Spiegelung des Meeres (nur Kino Ultra, nur in der Seewelt) – vor dem Hauptbild, mit denselben Programmen
+    {
+      let on = false;
+      if (this.planar && this.config.planar > 0 && this.scene === this.planarScene && (this.camera as PerspectiveCamera).isPerspectiveCamera && (!this.planarGate || this.planarGate())) {
+        on = this.planar.render(this.gl, this.scene, this.camera as PerspectiveCamera, hideHoldersForMirror, restoreMirrorHolders);
+      }
+      this.planarK += ((on ? 1 : 0) - this.planarK) * Math.min(1, dt * 4);
+      planarShared.uUsePlanarReflection.value = this.planarK < 0.004 ? 0 : this.planarK;
+    }
     // Figuren außerhalb des Bilds tragen veraltete Knochen und werden für dieses Bild gar nicht gezeichnet (siehe matrixSkip.ts)
     updateCulledHolders(this.camera);
     try {

@@ -67,6 +67,9 @@ import type { CharacterAssets } from '../entities/character/assets';
 import { LampPool, lampShared } from '../render/lamps';
 import { installMatrixSkip } from '../render/matrixSkip';
 import { GlowSystem, glowHub, makeEmitter, type GlowEmitter, type GlowPlaced } from '../render/glow';
+import { assetPool } from '../core/assetStreamingPool';
+import { forgeUpgrade, TERRAIN_2K_BYTES, TERRAIN_2K_KINDS } from '../graphics/pbrMaterialForge';
+import { godRayShared } from '../render/renderer';
 import { Character } from '../entities/character/character';
 import { CLOTH_WIND, NPC_LIFE, type HandPoseId } from '../data/characterRig';
 import { shieldFor, weaponsFor } from '../entities/character/weapons';
@@ -302,6 +305,8 @@ const SPRAY_WHITE = new Color(1, 1, 1);
  * three legt bei Linien Treffer-Objekte an – vertretbar, weil es nicht je Bild geschieht.
  */
 const RIG_RAY = new Raycaster();
+/** beide Bordseiten (feste Liste: keine Zuweisung je Bild) */
+const SIDES2: readonly number[] = [-1, 1];
 const RIG_HITS: Intersection[] = [];
 const RIG_DIR = new Vector3();
 RIG_RAY.params.Line = { threshold: 0.06 };
@@ -3312,13 +3317,21 @@ export class SeaWorld {
     if (this.town) this.town.group.visible = Math.hypot(home.x - cp.x, home.z - cp.z) < vd + home.r * 1.5;
   }
 
+  /** 4.94A: Abklingzeit der Gischtwand beim Eintauchen des Bugs */
+  private plungeCd = 0;
+
+  /** 4.94A: stehen alle Schattenkarten (Kaskaden und Laternenlicht)? Erst dann darf der Spiegel-Durchgang des Meeres laufen. */
+  get shadowsReady(): boolean { return this.env.shadowsReady && this.lampPool.shadowReady; }
+
   applyQuality(c: QualityConfig) {
     this.figureDist = c.figureDistance;
     // 4.6F: Detailstufen des Figuren-Rigs (Stoff, Füße, Blick) folgen der Grafikstufe
     Character.setRigDetail(c.figureDistance / 112);
     this.lampPool.setCount(c.lamps);
-    this.lampPool.setShadows(c.shadows.enabled && c.shadows.cascades >= 2);
-    this.glow.quality = c.lamps > 0 ? 1 : 0.5;
+    this.lampPool.setShadows(c.lampShadow, c.fx.tier <= 0 ? 256 : 512);
+    // Wechsel auf „Kino Ultra“ im laufenden Spiel: die 2K-Geländekarten nachladen (nach dem Hauptmenü; beim Start übernimmt es streamDeferred)
+    if (c.fx.tier >= 2 && this.terrain2kArmed) void this.streamTerrain2k().catch(() => 0);
+    this.glow.quality = c.fx.tier > 0 ? 1 : 0.5;
     this.glow.heat = !!c.post.heat;
     // Sparstufen des Leistungs-Wächters kürzen die Sichtweite von Gras, Büschen und Blumen (weniger Zeichenaufrufe)
     this.vegLod = Math.max(0.4, Math.min(1.25, c.viewDistance / 800)) * (1 - 0.17 * (c.budget ?? 0));
@@ -5980,6 +5993,23 @@ export class SeaWorld {
    * 4.93A-Fix: was nicht zum Hauptmenü gehört, lädt danach über den AssetStreamingPool – die Kino-Effekt-Netze (Bereich 'vfx', der
    * Effekt-Pool übernimmt sie) und die Modelle der Raid-Endbosse (Bereich 'raid'). Einmal; ein Spielstart und die Vorschau warten darauf.
    */
+  /**
+   * 4.94A – prozedurale 2K-PBR-Karten des Inselbodens (nur „Kino Ultra“): entstehen nach dem Hauptmenü im Hintergrund (Web Worker, 0 Bytes
+   * Download) und werden über den AssetStreamingPool gehalten; der Tausch ändert nur Texturinhalte. Mehrfache Aufrufe teilen sich den Eintrag.
+   */
+  /** Erst nach dem Hauptmenü UND der zweiten Vorwärm-Stufe darf das Gelände in 2K nachladen (setzt das Spiel) */
+  terrain2kArmed = false;
+
+  /** Nach dem Hauptmenü und dem Vorwärmen: 2K-Geländekarten freigeben und – auf „Kino Ultra“ – gleich anstoßen */
+  armTerrain2k() {
+    this.terrain2kArmed = true;
+    if (this.env.fx.tier >= 2) void this.streamTerrain2k().catch(() => 0);
+  }
+
+  streamTerrain2k(): Promise<number> {
+    return assetPool.get('forge:terrain2k', () => forgeUpgrade(), { scope: 'terrain', pin: true, bytes: () => TERRAIN_2K_BYTES * TERRAIN_2K_KINDS.length });
+  }
+
   streamDeferred(): Promise<void> {
     if (this.deferred) return this.deferred;
     this.deferred = Promise.all([
@@ -7348,6 +7378,28 @@ export class SeaWorld {
         const px = x - f.x * L * 0.48, pz = z - f.z * L * 0.48;
         this.spray.emit(1, px, this.env.heightAt(px, pz) + 0.1, pz, { speed: 0.6, up: 0.9, life: 1.1, color: FOAM_COL, gravity: 3, spread: W * 0.6, size: 0.55 });
       }
+      // 4.94A – V-förmiges Heck-Kielwasser: Schaumflocken auf den beiden Armen hinter dem Heck (gleicher Öffnungswinkel wie die Kelvin-Kämme
+      // im Meeres-Shader), mit der Fahrt dichter; gepoolte Instanzen der Gischt, nichts Neues je Bild
+      if (Math.random() < frameDt * 46 * sp) {
+        const behind = L * (0.08 + Math.random() * 1.25);
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const lat = W * 0.35 + behind * 0.34;
+        const px = x - f.x * (L * 0.5 + behind) + rx * side * lat, pz = z - f.z * (L * 0.5 + behind) + rz * side * lat;
+        this.spray.emit(1, px, this.env.heightAt(px, pz) + 0.08, pz, { speed: 0.25, up: 0.5 + 0.9 * sp, life: 0.8 + 0.5 * sp, color: FOAM_COL, gravity: 3.6, spread: 0.5, size: 0.38 + 0.3 * sp, vx: rx * side * (0.6 + 1.2 * sp), vz: rz * side * (0.6 + 1.2 * sp) });
+      }
+      // 4.94A – Eintauchen bei hoher Fahrt (Ship.bowPlunge): der Bug sticht in die Welle, eine Gischtwand schlägt zu beiden Seiten hoch und
+      // weht als Schleier über das Vorschiff
+      this.plungeCd -= frameDt;
+      if (s.bowPlunge > 0.22 && this.plungeCd <= 0) {
+        const k = s.bowPlunge;
+        this.plungeCd = 0.28;
+        const bx = x + f.x * L * 0.5, bz = z + f.z * L * 0.5;
+        const wy = this.env.heightAt(bx, bz);
+        for (const side of SIDES2) {
+          this.spray.emit(Math.round(6 + 12 * k), bx + rx * side * W * 0.25, wy + 0.3, bz + rz * side * W * 0.25, { speed: 1.2 + 2 * k, up: 4 + 5.5 * k, life: 0.8 + 0.5 * k, color: FOAM_COL, gravity: 10, spread: W * 0.35, size: 0.34 + 0.3 * k, vx: rx * side * (2.2 + 3.5 * k) + f.x * 1.5, vz: rz * side * (2.2 + 3.5 * k) + f.z * 1.5 });
+        }
+        this.seaSpray.emit(bx, wy + 0.8, bz, f.x * s.speed * 0.5 + Math.sin(this.env.windDir) * 3, f.z * s.speed * 0.5 + Math.cos(this.env.windDir) * 3, 0.5 + 0.5 * k);
+      }
     }
     // Gischtfahnen (4.4B): bei Wind und Seegang reißt der Wind Gischt von den hohen Kämmen rund um das Schiff (nur echte Kämme: die Wasserhöhe
     // am Ort muss nahe am Wellenberg liegen) und trägt sie als weiche Schleier in Windrichtung davon
@@ -7658,6 +7710,16 @@ export class SeaWorld {
     // Lichtschein und Flammen aller Lampen und Feuer (nach der Kamera, damit nichts hinterherhinkt)
     // nachts liegt immer ein leichter Dunst in der Luft: Lichthöfe wachsen und werden weicher, unter Laternen zeichnen sich Lichtkegel ab
     this.glow.mist = Math.min(1, Math.max(env.weather.p.rain * 0.9, (1 - env.weather.p.visibility) * 0.9, this.glowNight * 0.24));
+    {
+      // 4.94A – Sonnenstrahlen (Lichtkegel im Glow-Pool): Lichtrichtung, Farbe, Stärke (uGodRayAlpha × Stufe), Zahl je Stufe, Wolkenzug
+      const sh = this.glow.shafts, su = env.sky.skyU, cw = env.sky.cloudU.uWind.value;
+      sh.dir.copy(su.uSunDir.value).negate().normalize();
+      sh.color.copy(su.uSunCol.value);
+      sh.strength = godRayShared.uGodRayAlpha.value * env.fx.godRays * 0.5;
+      sh.count = env.fx.tier >= 2 ? 14 : env.fx.tier >= 1 ? 8 : 4;
+      sh.driftX = -cw.x * env.clock * 1.6;
+      sh.driftZ = -cw.y * env.clock * 1.6;
+    }
     this.glow.update(frameDt, cam, this.glowNight, env.weather.p.rain);
     // Lebendiges Meer: Schaumlinien der Strömungen, Horizont-Signale, Wolken- und Nebelwände (nicht im Titelbild und im Raid)
     this.seaEvents?.render(frameDt, cam, pal.sunVis * (1 - env.weather.p.grey * 0.6), !inMenu && !this.raid);

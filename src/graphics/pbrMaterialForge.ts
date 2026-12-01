@@ -18,6 +18,7 @@ export * from './forgeMaps';
 /** Ein fertiger Satz: geteilte, geschützte Texturen samt Rezept */
 export interface ForgeSet {
   kind: ForgeKind;
+  /** Kantenlänge (wächst, wenn `forgeUpgrade` den Satz in 2K nachlädt) */
   size: number;
   recipe: ForgeRecipe;
   albedo: Texture | null;
@@ -34,8 +35,10 @@ let anisotropy = 4;
 let releasing = false;
 /** Alle je angelegten Schmiede-Texturen (für die endgültige Freigabe) */
 const made: Texture[] = [];
+/** echte Freigabe je Textur (nur die Schmiede selbst nutzt sie: endgültiges Aufräumen und der Tausch gegen eine größere Fassung) */
+const realDispose = new WeakMap<Texture, () => void>();
 /** Statistik für Tests und Prüfskripte */
-export const forgeStats = { built: 0, ms: 0, blockedDisposes: 0, released: 0, bytes: 0 };
+export const forgeStats = { built: 0, ms: 0, blockedDisposes: 0, released: 0, bytes: 0, upgraded: 0 };
 
 function makeTex(data: Uint8Array, size: number, srgb: boolean, repeat = 1): DataTexture {
   const t = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
@@ -50,6 +53,7 @@ function makeTex(data: Uint8Array, size: number, srgb: boolean, repeat = 1): Dat
   t.needsUpdate = true;
   t.userData.forge = true;
   made.push(t);
+  realDispose.set(t, () => real());
   forgeStats.bytes += data.byteLength;
   // nach dem Hochladen braucht die Grafikkarte die Bytes nicht mehr im Arbeitsspeicher
   t.onUpdate = () => { const img = t.image as { data: Uint8Array | null }; if (img.data) { forgeStats.bytes -= img.data.byteLength; img.data = null; } };
@@ -75,8 +79,15 @@ function adopt(kind: ForgeKind, size: number, albedo: Uint8Array | null, normal:
   let normalTex: Texture | null = normal ? makeTex(normal, size, false, rep) : null;
   let ormTex: Texture | null = null;
   let ormBytes: Uint8Array | null = orm;
-  const set: ForgeSet = {
+  const set: ForgeSet & { upgrade(size: number, orm: Uint8Array, normal: Uint8Array | null): void } = {
     kind, size, recipe: R,
+    /** 4.94A: größere Fassung in DIESELBEN Textur-Objekte laden – alle Materialien, die den Satz schon tragen, bekommen sie ohne neue Uniforms */
+    upgrade(newSize: number, orm: Uint8Array, normal: Uint8Array | null) {
+      if (newSize <= set.size) return;
+      if (ormTex) swapPixels(ormTex, orm, newSize); else ormBytes = orm;
+      if (normalTex && normal) swapPixels(normalTex, normal, newSize);
+      set.size = newSize;
+    },
     albedo: albedo ? makeTex(albedo, size, true, rep) : null,
     get normal(): Texture {
       // Relief-Sätze rechnen ihre Normale im Shader aus dem Höhenkanal; die Karte entsteht nur auf Nachfrage (Werkzeuge, Tests)
@@ -102,6 +113,46 @@ export function forgeSet(kind: ForgeKind, size = forgeKindSize(kind, defaultSize
   const set = adopt(kind, size, m.albedo, FORGE_RECIPES[kind].uvNormal ? m.normal : null, m.orm);
   forgeStats.ms += performance.now() - t0;
   return set;
+}
+
+/** Bild einer Schmiede-Textur gegen eine größere Fassung tauschen: Grafikspeicher der alten freigeben, neue Bytes beim nächsten Gebrauch hochladen */
+function swapPixels(t: Texture, data: Uint8Array, size: number) {
+  realDispose.get(t)?.();
+  (t as DataTexture).image = { data, width: size, height: size } as DataTexture['image'];
+  forgeStats.bytes += data.byteLength;
+  t.needsUpdate = true;
+}
+
+/** 4.94A – Sätze des Inselbodens, die „Kino Ultra“ nach dem Hauptmenü in 2K nachlädt (Sand, Waldboden, die drei Felsarten der Hänge) */
+export const TERRAIN_2K_KINDS: readonly ForgeKind[] = ['sand', 'boden', 'fels_kalk', 'fels_basalt', 'fels_obsidian'];
+export const TERRAIN_2K_SIZE = 2048;
+/** Grafikspeicher eines 2K-Satzes samt Mipmaps (für das Budget des AssetStreamingPool) */
+export const TERRAIN_2K_BYTES = Math.round(TERRAIN_2K_SIZE * TERRAIN_2K_SIZE * 4 * 1.34);
+
+/**
+ * 4.94A – Sätze in höherer Auflösung nachrechnen (ein Web Worker im Hintergrund, 0 Bytes Download) und in die bestehenden Texturen tauschen:
+ * prozedurale 2K-PBR-Karten des Geländes (ORMH = Verdeckung, Rauheit, Metall, Höhe; daraus Relief und Rauheit im Shader). Läuft erst NACH dem
+ * Hauptmenü über den `AssetStreamingPool` (Startzeit unberührt); der Tausch ändert nur Texturinhalte – kein Material, kein Programm.
+ * Liefert die Zahl der getauschten Sätze. Ohne Worker (alte Browser, Tests) bleibt es bei der Startgröße.
+ */
+export function forgeUpgrade(kinds: readonly ForgeKind[] = TERRAIN_2K_KINDS, size = TERRAIN_2K_SIZE): Promise<number> {
+  const todo = kinds.filter((k) => { const s = cache.get(k); return !s || s.size < size; });
+  if (!todo.length || typeof Worker === 'undefined') return Promise.resolve(0);
+  return new Promise<number>((resolve) => {
+    let n = 0;
+    let w: Worker;
+    try { w = new Worker(new URL('./forgeWorker.ts', import.meta.url), { type: 'module' }); } catch { resolve(0); return; }
+    const stop = () => { w.terminate(); resolve(n); };
+    w.onerror = (e) => { e.preventDefault?.(); stop(); };
+    w.onmessage = (e: MessageEvent<{ done?: boolean; kind?: ForgeKind; size?: number; normal?: Uint8Array | null; orm?: Uint8Array }>) => {
+      const d = e.data;
+      if (d.done) { stop(); return; }
+      if (!d.kind || !d.orm || !d.size) return;
+      const set = cache.get(d.kind) as (ForgeSet & { upgrade?(size: number, orm: Uint8Array, normal: Uint8Array | null): void }) | undefined;
+      if (set?.upgrade && d.size > set.size) { set.upgrade(d.size, d.orm, d.normal ?? null); n++; forgeStats.upgraded++; }
+    };
+    w.postMessage({ kinds: todo, size });
+  });
 }
 
 /** Ist ein Satz schon gebaut? (ohne ihn zu bauen) */

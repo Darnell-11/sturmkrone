@@ -414,7 +414,7 @@ describe('Endgame-Ausrüstung 4.6G: Effekte ohne neue Shader', () => {
 
   it('Säume und Runen laufen im bestehenden Borten-Programm (kein neuer Schlüssel), Leuchten über eine gemeinsame Uniform', () => {
     const m = toon({ color: '#ffffff', surface: 'cloth', vertexColors: true, trim: true });
-    expect(m.customProgramCacheKey()).toBe('sk-toon-10ct');
+    expect(m.customProgramCacheKey()).toBe('sk-toon-11ct');
     const sh = compiled(m);
     expect(sh.fragmentShader).toContain('vGSet.w > 2.5');
     expect(sh.fragmentShader).toContain('skGpat < 7.5');

@@ -43,7 +43,7 @@ function forgeGuess(): number {
     if (s?.quality) return forgeSizeForTier(s.quality);
   } catch { /* keine Einstellungen */ }
   const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-  return forgeSizeForTier(mobile ? 'mid' : (navigator.hardwareConcurrency ?? 4) >= 8 ? 'ultra' : 'high');
+  return forgeSizeForTier(mobile ? 'mobile' : (navigator.hardwareConcurrency ?? 4) >= 8 ? 'ultra' : 'high');
 }
 
 function fail(message: string) {

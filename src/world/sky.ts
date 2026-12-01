@@ -16,6 +16,7 @@ import {
   type Scene,
 } from 'three';
 import { seeded } from './waves';
+import { RENDER_LOOK } from '../data/qualityTiers';
 
 const SKY_FRAG = /* glsl */ `
   uniform vec3 uZenith, uHorizon, uSunDir, uSunCol, uMoonDir, uGlow;
@@ -36,7 +37,7 @@ const SKY_FRAG = /* glsl */ `
   // Wolkenrauschen: gedrehte Oktaven (keine Rasterkanten), Zahl der Oktaven nach Grafikstufe, auf 0 … 1 normiert
   float skFbm(vec2 p) {
     float s = 0.0, a = 0.5, norm = 0.0;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
       if (float(i) >= uCloudQ) break;
       s += a * skVn(p); norm += a;
       p = mat2(0.8, 0.6, -0.6, 0.8) * p * 2.03 + 1.7;
@@ -98,6 +99,8 @@ const SKY_FRAG = /* glsl */ `
     // Ascheschein (4.4C, Regions-Atmosphäre): Lavaglut und Glutfelder leuchten den Himmel über dem Horizont von unten an
     c += uAshGlow * exp(-max(d.y, 0.0) * 6.5) * 0.75;
     float skOcc = 0.0;
+    float skLining = 0.0;
+    float skCloudA = 0.0;
     // Wolkendecke (4.4.1): eine Schicht in rund 1,8 km Höhe, in die Ebene projiziert (zum Horizont flach und dicht), mit Wind und Kamera
     // ziehend. Beleuchtung aus einer zweiten Probe in Richtung Sonne (dichter dort = Eigenschatten), Silberrand im Gegenlicht, Dunst am Horizont.
     // Darüber feine Zirren bei klarem Himmel. Sterne und Mond verschwinden hinter den Wolken.
@@ -106,15 +109,31 @@ const SKY_FRAG = /* glsl */ `
       vec2 cp = d.xz / (hy + 0.06) * 0.55 + uCloudOff;
       float thr = mix(0.68, 0.3, uCover);
       float n = skFbm(cp);
-      float dens = smoothstep(thr, thr + 0.24, n);
+      // 4.94A – Kumulus in Schichten: große Wetterfelder (wo überhaupt Wolken stehen) tragen quellende Ballen (Billow-Rauschen: runde Kuppen
+      // über flacher Basis), dazu feine Fetzen am Rand. Ab fünf Oktaven (Hoch, Kino Ultra); Mobil bleibt bei der einen Schicht.
+      float skBil = 0.5;
+      if (uCloudQ > 4.5) {
+        skBil = 1.0 - abs(2.0 * skFbm(cp * 2.6 + vec2(11.7, 4.3)) - 1.0);
+        n = n * 0.74 + skBil * 0.22 + (skVn(cp * 0.33 + 4.2) - 0.5) * 0.2;
+      }
+      float dens = smoothstep(thr, thr + 0.2, n);
       vec2 sd = uSunDir.xz; float sl = length(sd);
       sd = sl > 1e-3 ? sd / sl : vec2(0.0);
       float n2 = skFbm(cp + sd * 0.07);
       float occl = smoothstep(thr - 0.04, thr + 0.4, n2);
       float lit = clamp(1.0 - occl * 0.72 - dens * 0.18 * uCover, 0.0, 1.0);
-      vec3 cc = mix(uCloudShade * 0.82, uCloudLit, lit);
-      // Silberrand: dünne Ränder leuchten in Sonnennähe auf (Vorwärtsstreuung)
-      cc += uCloudLit * pow(max(s, 1e-4), 10.0) * (1.0 - dens) * dens * 3.2 * uSunVis;
+      // Kuppen heller als die Basis: die Ballen bekommen Volumen
+      lit = clamp(lit * (0.82 + 0.36 * skBil), 0.0, 1.0);
+      vec3 cc = mix(uCloudShade * 0.78, uCloudLit, lit);
+      // Sonnen-Silver-Lining: die dünnen Ränder (Dichte um die Hälfte) leuchten im Gegenlicht – breiter Schein plus ein enger, gleißender
+      // Saum direkt an der Sonne (der Saum darf unten über die Bloom-Schwelle, siehe skLining)
+      float skEdge = dens * (1.0 - dens) * 4.0;
+      float skFwd = pow(max(s, 1e-4), 7.0);
+      cc += uCloudLit * skFwd * skEdge * 1.5 * uSunVis;
+      skLining = skEdge * pow(max(s, 1e-4), 22.0) * uSunVis;
+      // warme Lichtkurve der goldenen Stunde: bei tiefer Sonne glühen die beleuchteten Flanken bernsteinfarben, die Unterseiten rosé
+      float skGold = (1.0 - clamp(uSunDir.y * 3.2, 0.0, 1.0)) * uSunVis;
+      cc = mix(cc, cc * vec3(1.2, 0.95, 0.78) + uGlow * (0.22 + 0.55 * lit), skGold * 0.7);
       cc += uGlow * pow(max(s, 1e-4), 3.0) * 0.6;
       cc *= mix(1.0, 0.32, uDark);
       // Wolkenunterseiten fangen den Ascheschein auf
@@ -132,6 +151,7 @@ const SKY_FRAG = /* glsl */ `
       c = mix(c, mix(uCloudLit, uHorizon, 0.35) * mix(1.0, 0.4, uDark), cia);
       c = mix(c, cc, ca);
       skOcc = ca;
+      skCloudA = ca;
     }
     // Echter Nebel verschluckt auch den Himmel: von unten nach oben in die Nebelfarbe (die Sonne bleibt als heller Fleck)
     c = mix(c, uHorizon, uFogK * (0.95 - 0.35 * h));
@@ -141,6 +161,8 @@ const SKY_FRAG = /* glsl */ `
     float skL = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c *= min(1.0, uSkyCap / max(skL, 1e-4));
     c += skDisc * (1.0 - skOcc) * (1.0 - uFogK * 0.85);
+    // gleißender Wolkensaum an der Sonne (über der Himmels-Deckelung: nur dieser schmale Saum leuchtet nach)
+    c += uSunCol * skLining * skCloudA * 0.55 * (1.0 - uFogK);
     c += vec3(0.75, 0.8, 1.0) * uFlash;
     if (uRift.w > 0.0) {
       // Saum der Öffnung und der Lichtschacht in ihrer Mitte (darf über die Bloom-Schwelle: die Aura soll leuchten)
@@ -249,7 +271,7 @@ const CLOUD_VERT = /* glsl */ `
 const CLOUD_FRAG = /* glsl */ `
   uniform sampler2D uMap;
   uniform vec3 uLit, uShade, uHorizon;
-  uniform float uDark, uFlash, uOpacity;
+  uniform float uDark, uFlash, uOpacity, uSkyCap;
   uniform vec3 uAshGlow;
   varying vec2 vUv;
   varying float vAlpha;
@@ -266,6 +288,8 @@ const CLOUD_FRAG = /* glsl */ `
     c = mix(c, uHorizon, vFar * 0.65);
     // Unterseiten im Ascheschein (Regions-Atmosphäre)
     c += uAshGlow * (1.0 - smoothstep(0.22, 0.78, t.r)) * 0.7;
+    // 4.94A: gemalte Wolken bleiben wie der Himmel unter der Bloom-Schwelle (kein milchiger Schein um weiße Wolken)
+    c *= min(1.0, uSkyCap / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
     c += vec3(0.8, 0.85, 1.0) * uFlash * 0.8;
     gl_FragColor = vec4(c, a);
     #include <tonemapping_fragment>
@@ -296,13 +320,13 @@ export class Sky {
     uSunVis: { value: 1 },
     uMoonVis: { value: 0 },
     uGrey: { value: 0 },
-    /** Wolkendecke: Oktaven (0 = aus) und Versatz (Kamera und Wind, in Rausch-Einheiten) */
+    /** Wolkendecke: Oktaven (0 = aus; ab 5 mit Kumulus-Ballen, 4.94A) und Versatz (Kamera und Wind, in Rausch-Einheiten) */
     uCloudQ: { value: 5 },
     uCloudOff: { value: new Vector2() },
     /** Nebelform 0 … 1 (wie Fog.near): echter Nebel graut den Himmel ein */
     uFogK: { value: 0 },
     /** Höchste Helligkeit des Himmels (ohne Sonnen- und Mondscheibe): bleibt unter der Bloom-Schwelle (4.4C) */
-    uSkyCap: { value: 0.9 },
+    uSkyCap: { value: RENDER_LOOK.skyCap },
     /** Wolken-Teilung (4.6B): Richtung zur Öffnung (xyz) und Stärke (w), Farbe des Saums */
     uRift: { value: new Vector4(0, 1, 0, 0) },
     uRiftCol: { value: new Color(1, 0.9, 0.6) },
@@ -322,6 +346,8 @@ export class Sky {
     uOpacity: { value: 1 },
     /** Ascheschein der Regions-Atmosphäre (Lavaglut von unten), 4.4C */
     uAshGlow: { value: new Color(0, 0, 0) },
+    /** Höchste Helligkeit der gemalten Wolken (wie der Himmel unter der Bloom-Schwelle, 4.94A) */
+    uSkyCap: { value: RENDER_LOOK.skyCap },
   };
 
   constructor(scene: Scene) {

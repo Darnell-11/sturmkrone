@@ -1,3 +1,4 @@
+import { LANTERN_LIGHT } from '../data/lightLook';
 import { Color, Object3D, PointLight, type Scene } from 'three';
 
 /**
@@ -33,7 +34,7 @@ export class ShipLightRig {
 
   constructor(scene: Scene) {
     for (let i = 0; i < ShipLightRig.COUNT; i++) {
-      const l = new PointLight(0xffa24a, 0, 20, 1.5);
+      const l = new PointLight(LANTERN_LIGHT, 0, 20, 1.5);
       l.castShadow = false;
       l.name = 'shipLight' + i;
       scene.add(l);

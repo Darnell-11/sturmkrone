@@ -15,7 +15,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { BlendFunction, Effect, EffectAttribute, Pass } from 'postprocessing';
-import { CAMERA_PLANES, type AoConfig } from '../data/qualityTiers';
+import { CAMERA_PLANES, type AoConfig, PIPELINE } from '../data/qualityTiers';
 import { DEPTH_PARS, SKY_DEPTH } from './depthGlsl';
 
 /**
@@ -103,7 +103,11 @@ export class AoPass extends Pass {
   readonly target: WebGLRenderTarget;
   private mat: ShaderMaterial;
 
-  constructor(private cam: PerspectiveCamera, private cfg: AoConfig) {
+  /** Auflösung relativ zum Bild (Stufe; nur die Puffergröße) */
+  private scale = 0.5;
+
+  /** 4.94A: Richtungen und Schritte sind fest (`PIPELINE.ao`) – ein Programm für alle Stufen; die Stufe stellt nur Auflösung, Reichweite und an/aus */
+  constructor(private cam: PerspectiveCamera) {
     super('AoPass');
     this.needsSwap = false;
     this.needsDepthTexture = true;
@@ -113,14 +117,14 @@ export class AoPass extends Pass {
       name: 'AoPassMaterial',
       vertexShader: AO_VERT,
       fragmentShader: AO_FRAG,
-      defines: { DIRS: String(cfg.dirs), STEPS: String(cfg.steps), DEPTH_PACKING: String(BasicDepthPacking) },
+      defines: { DIRS: String(PIPELINE.ao.dirs), STEPS: String(PIPELINE.ao.steps), DEPTH_PACKING: String(BasicDepthPacking) },
       uniforms: {
         tDepth: new Uniform(null),
         tColor: new Uniform(null),
         projScale: new Uniform(new Vector2(1, 1)),
         cameraNear: new Uniform(CAMERA_PLANES.near),
         cameraFar: new Uniform(CAMERA_PLANES.far),
-        radius: new Uniform(cfg.radius),
+        radius: new Uniform(1.1),
         fadeFar: new Uniform(140),
       },
       blending: NoBlending,
@@ -132,6 +136,14 @@ export class AoPass extends Pass {
 
   /** 4.7E: Kamera umhängen (Bühnenwechsel ohne neue Pipeline) */
   override set mainCamera(c: Camera) { if ((c as PerspectiveCamera).isPerspectiveCamera) this.cam = c as PerspectiveCamera; }
+
+  /** Stufe anwenden: null = Durchgang überspringen (das Bild bleibt stehen, der Effekt steht dann auf Stärke 0). Danach `setSize` des Composers. */
+  configure(cfg: AoConfig | null) {
+    this.enabled = !!cfg;
+    if (!cfg) return;
+    this.scale = cfg.scale;
+    this.mat.uniforms.radius.value = cfg.radius;
+  }
 
   override setDepthTexture(depthTexture: Texture, depthPacking: DepthPackingStrategies = BasicDepthPacking) {
     this.mat.uniforms.tDepth.value = depthTexture;
@@ -153,7 +165,7 @@ export class AoPass extends Pass {
   }
 
   override setSize(width: number, height: number) {
-    this.target.setSize(Math.max(1, Math.ceil(width * this.cfg.scale)), Math.max(1, Math.ceil(height * this.cfg.scale)));
+    this.target.setSize(Math.max(1, Math.ceil(width * this.scale)), Math.max(1, Math.ceil(height * this.scale)));
   }
 
   override dispose() {
@@ -217,6 +229,9 @@ export class AoEffect extends Effect {
     this.pass = pass;
     this.base = intensity;
   }
+
+  /** Grundstärke der Stufe (0 = aus: der Hilfsdurchgang läuft dann nicht) */
+  setBase(intensity: number) { this.base = intensity; }
 
   override update() {
     this.uniforms.get('intensity')!.value = Math.min(1.25, this.base * aoShared.boost);

@@ -39,9 +39,9 @@ describe('Figuren-Shader zusammengelegt (4.4B)', () => {
     }
     keys.add(toon({ color: '#202020', surface: 'cloth' }).customProgramCacheKey());
     keys.add(toon({ color: '#202021', surface: 'leather', metalness: 0.4 }).customProgramCacheKey());
-    expect([...keys]).toEqual(['sk-toon-10c']);
+    expect([...keys]).toEqual(['sk-toon-11c']);
     // Borten (eigene Attribute) bleiben ein eigener Schlüssel
-    expect(toon({ color: '#c08063', surface: 'cloth', trim: true }).customProgramCacheKey()).toBe('sk-toon-10ct');
+    expect(toon({ color: '#c08063', surface: 'cloth', trim: true }).customProgramCacheKey()).toBe('sk-toon-11ct');
   });
 
   it('Oberfläche, Spiegelung, Maske und Schmiede laufen über Uniforms; die Welt behält feste Konstanten', () => {
@@ -88,9 +88,9 @@ describe('Figuren-Shader zusammengelegt (4.4B)', () => {
   it('Zusätze (Umhang- und Mantelwind) überleben die Effekt-Kopie', () => {
     const m = toon({ color: '#c08074', surface: 'cloth', unique: true });
     extendToon(m, '-tail', (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float tailK;'); });
-    expect(m.customProgramCacheKey()).toBe('sk-toon-10c-tail');
+    expect(m.customProgramCacheKey()).toBe('sk-toon-11c-tail');
     const fx = toonFx(m)!;
-    expect(fx.mat.customProgramCacheKey()).toBe('sk-toon-10c-tail');
+    expect(fx.mat.customProgramCacheKey()).toBe('sk-toon-11c-tail');
     expect(compiled(fx.mat).vertexShader).toContain('attribute float tailK;');
   });
 });

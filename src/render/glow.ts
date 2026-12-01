@@ -246,6 +246,19 @@ function makeLayer(scene: Scene, max: number, vert: string, frag: string, unifor
   return { mesh, geo, pos, size, col, n: 0, max };
 }
 
+/** 4.94A – Maße der Sonnenstrahlen: Rasterzelle (m), Reichweite in Zellen, Anteil der Zellen mit Wolkenlücke, Austrittshöhe, Breite, Sichtgrenzen */
+export const SHAFT = { cell: 230, reach: 3, gaps: 0.34, top: 260, width: 26, widthVar: 44, near: 60, far: 760 } as const;
+/** fester Zufall je Rasterzelle 0 … 1 (rein) */
+export function shaftHash(i: number, j: number): number {
+  const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+/** Winkel-Abhängigkeit der Strahlen: `toward` = 1 gegen die Sonne geschaut, −1 mit der Sonne im Rücken → 1 … 0,24 */
+export function shaftAngleK(toward: number): number {
+  const t = Math.max(0, Math.min(1, toward * 0.5 + 0.5));
+  return 0.24 + 0.76 * t * t;
+}
+
 const visibleUp = (o: Object3D | null) => { while (o) { if (!o.visible) return false; o = o.parent; } return true; };
 const _p = new Vector3();
 
@@ -271,6 +284,13 @@ export class GlowSystem {
   private cone: Layer;
   private time = { value: 0 };
   private wind3 = { value: new Vector3() };
+  private shaftDir = { value: new Vector3(0, -1, 0) };
+  /**
+   * 4.94A – Sonnenstrahlen (God Rays) als additive Lichtkegel im selben Instanz-Pool wie die Laternenkegel (kein neues Netz, kein neues
+   * Programm): `dir` = Richtung des Sonnenlichts (zeigt nach unten), `strength` = `uGodRayAlpha` × Stufe, `count` = Höchstzahl der Strahlen,
+   * `driftX/Z` = Zug der Wolkendecke in Metern (die Strahlen wandern mit den Wolkenlücken). Setzt die Welt je Bild.
+   */
+  readonly shafts = { dir: new Vector3(0, -1, 0), color: new Color(1, 0.9, 0.7), strength: 0, count: 0, driftX: 0, driftZ: 0 };
   private d2 = new Float32Array(2048);
   /** Emitter-Indizes, alle 20 Bilder nach Abstand sortiert: bei Überfüllung gewinnen die nächsten */
   private order: number[] = [];
@@ -286,7 +306,7 @@ export class GlowSystem {
   heat = false;
 
   constructor(scene: Scene) {
-    const uni = { uTime: this.time, uWind: this.wind3 };
+    const uni = { uTime: this.time, uWind: this.wind3, uShaftDir: this.shaftDir };
     // Reihenfolge: Rauch (Mischung), Bodenlicht, Lichtkegel, Halos, Flammen, Funken (alles Additive oben)
     this.smoke = makeLayer(scene, MAX_SMOKE, SMOKE_VERT, SMOKE_FRAG, { ...uni, uLit: smokeShared.uLit, uShade: smokeShared.uShade }, { geo: smokeGeometry(), normal: true, order: 7, col: false });
     this.pool = makeLayer(scene, MAX_POOL, poolVert, poolFrag, { uTime: this.time }, { offset: true, order: 8 });
@@ -419,10 +439,54 @@ export class GlowSystem {
       }
     }
     for (let i = heatN; i < this.heatSlots.length; i++) this.setHeat(i, 0, 0, 0, 0, 0);
+    this.emitShafts(cam);
     for (const l of layers) {
       l.geo.instanceCount = l.n;
       l.pos.needsUpdate = l.size.needsUpdate = true;
       l.col.needsUpdate = true;
+    }
+  }
+
+  /**
+   * 4.94A – Sonnenstrahlen in den Kegel-Pool schreiben. Die Strahlen stehen auf einem mit den Wolken ziehenden Raster um die Kamera (etwa jede
+   * dritte Zelle ist eine Wolkenlücke), fallen entlang der Lichtrichtung aus der Wolkendecke aufs Meer und sind winkelabhängig: gegen die
+   * Sonne geschaut am hellsten (Vorwärtsstreuung), mit dem Licht im Rücken fast unsichtbar. Inseln, Rümpfe und Takelage davor verdecken sie
+   * über den Tiefentest. Keine Zuweisung je Bild.
+   */
+  private emitShafts(cam: PerspectiveCamera) {
+    const S = this.shafts, C = this.cone;
+    if (S.strength <= 0.01 || S.count <= 0 || this.quality <= 0) return;
+    const dir = S.dir;
+    // sehr flache Sonne: die Strahlen lägen kilometerlang quer über dem Meer
+    if (dir.y > -0.14) return;
+    this.shaftDir.value.copy(dir);
+    const len = (SHAFT.top / -dir.y) * 1.1;
+    const cx = cam.position.x - S.driftX, cz = cam.position.z - S.driftZ;
+    const ci = Math.floor(cx / SHAFT.cell), cj = Math.floor(cz / SHAFT.cell);
+    const hl = Math.hypot(dir.x, dir.z) || 1;
+    let n = 0;
+    for (let j = -SHAFT.reach; j <= SHAFT.reach; j++) {
+      for (let i = -SHAFT.reach; i <= SHAFT.reach; i++) {
+        if (n >= S.count || C.n >= C.max) return;
+        const gi = ci + i, gj = cj + j;
+        const h = shaftHash(gi, gj);
+        if (h > SHAFT.gaps) continue;
+        const h2 = shaftHash(gi + 31, gj - 17), h3 = shaftHash(gi - 7, gj + 53);
+        // Fußpunkt auf dem Meer
+        const fx = (gi + 0.2 + 0.6 * h2) * SHAFT.cell + S.driftX, fz = (gj + 0.2 + 0.6 * h3) * SHAFT.cell + S.driftZ;
+        const dx = fx - cam.position.x, dz = fz - cam.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < SHAFT.near || dist > SHAFT.far) continue;
+        // Winkel zwischen Blick zum Strahl und der Richtung zur Sonne (1 = Strahl steht vor der Sonne)
+        const toward = -(dx * dir.x + dz * dir.z) / (dist * hl);
+        const ang = shaftAngleK(toward);
+        const fade = (1 - smoothstep(SHAFT.far * 0.68, SHAFT.far, dist)) * smoothstep(SHAFT.near, SHAFT.near * 2.6, dist);
+        const k = S.strength * ang * fade * (0.55 + 0.45 * h2);
+        if (k < 0.012) continue;
+        // Spitze oben in der Wolkendecke: Fußpunkt gegen die Lichtrichtung zurück; das Ende taucht knapp unter die Wasserlinie
+        put(C, fx - dir.x * len, -dir.y * len - 5, fz - dir.z * len, len, -(SHAFT.width + SHAFT.widthVar * h3), k, h * 40, S.color);
+        n++;
+      }
     }
   }
 

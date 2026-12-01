@@ -1,3 +1,4 @@
+import { LANTERN_LIGHT } from '../../data/lightLook';
 import {
   BoxGeometry,
   ExtrudeGeometry,
@@ -444,7 +445,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // Deckplanken: warmes, verwittertes Eichenholz mit dunklen Teerfugen (Textur trägt die Farbe, das Material färbt nur leicht und dunkelt bei
   // Nässe ab). Relief und Rauheit schwach (Normalkarte aus der Textur), damit nichts glitzert; Rauheit 0,68 bis 0,85. Pfützen nur sehr zurückhaltend.
   const deckBase = new Color('#F2E4CE');
-  const deckMat = toon({ color: deckBase, side: DoubleSide, map: deckTex, unique: true, puddles: 0.3, ...deckKit.pbr });
+  const deckMat = toon({ color: deckBase, side: DoubleSide, map: deckTex, unique: true, puddles: 0.3, deck: 1, ...deckKit.pbr });
   const deck = new Mesh(deckGeo, deckMat);
   deck.position.y = D - 0.05;
   deck.userData.noOutline = true;
@@ -572,7 +573,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     // Sturz über der Tür
     put(group, box(doorWC + 0.04, castleH - doorHC, wallT + 0.02), wood, 0, D + doorHC + (castleH - doorHC) / 2, castleZ1 - wallT / 2);
   }
-  const castleTop = new Mesh(new ExtrudeGeometry(cs, { depth: 0.14, bevelEnabled: false }).rotateX(-Math.PI / 2), toon({ color: deckBase, map: deckTex, unique: true, puddles: 0.3, ...deckKit.pbr }));
+  const castleTop = new Mesh(new ExtrudeGeometry(cs, { depth: 0.14, bevelEnabled: false }).rotateX(-Math.PI / 2), toon({ color: deckBase, map: deckTex, unique: true, puddles: 0.3, deck: 1, ...deckKit.pbr }));
   castleTop.position.y = D + castleH;
   castleTop.scale.set(1.06, 1, 1.02);
   group.add(castleTop);
@@ -842,7 +843,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     const foreBody = new Mesh(new ExtrudeGeometry(fs, { depth: fh, bevelEnabled: false }).rotateX(-Math.PI / 2), wood);
     foreBody.position.y = D;
     group.add(foreBody);
-    const foreTop = new Mesh(new ExtrudeGeometry(fs, { depth: 0.12, bevelEnabled: false }).rotateX(-Math.PI / 2), toon({ color: deckBase, map: deckTex, unique: true, puddles: 0.3, ...deckKit.pbr }));
+    const foreTop = new Mesh(new ExtrudeGeometry(fs, { depth: 0.12, bevelEnabled: false }).rotateX(-Math.PI / 2), toon({ color: deckBase, map: deckTex, unique: true, puddles: 0.3, deck: 1, ...deckKit.pbr }));
     foreTop.position.y = D + fh;
     foreTop.scale.set(1.04, 1, 1.0);
     group.add(foreTop);
@@ -1307,7 +1308,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       if (hero && lightSpots.has(p) && lights.length < 2) {
         // nur zwei Lichter (Heck, Mastkorb) – jedes Licht kostet jedes beleuchtete Pixel der Szene etwas
         // nur ein Anker: das echte Licht steht fest in der Szene (render/shipLights.ts, 4.4B)
-        const pl = new LightAnchor(0xffa24a, 60 * Math.min(1.6, 0.7 + sc * 0.4), 1.4);
+        // 4.94A: warm glühende Schiffslaternen (#FF9E44) – ziehen Bernstein-Lichtbahnen über nasse Planken (data/lightLook.ts)
+        const pl = new LightAnchor(LANTERN_LIGHT, 60 * Math.min(1.6, 0.7 + sc * 0.4), 1.4);
         pl.position.set(0, p[1] + 0.3, p[2]);
         group.add(pl);
         lights.push(pl);

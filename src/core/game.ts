@@ -43,7 +43,7 @@ import { defaultLook, randomLook, type CharacterLook } from '../data/characterPa
 import { WEATHER, type WeatherId } from '../data/world';
 import { CharacterAssets } from '../entities/character/assets';
 import { Character } from '../entities/character/character';
-import { Vector3, type PerspectiveCamera, type ShaderMaterial } from 'three';
+import { Vector3, type ShaderMaterial } from 'three';
 import { assetPool } from './assetStreamingPool';
 import { vfxMeshesReady } from '../graphics/vfxMeshes';
 import { SkyProbe } from '../render/ibl';
@@ -366,14 +366,8 @@ export class Game {
     this.settings = new SettingsStore(store);
     this.saves = new SaveManager(store, GAME_VERSION);
 
-    // Kantenglättung im Bildpuffer nur, wenn eine Stufe ohne Nachbearbeitung absehbar ist (gespeichert Niedrig/Mittel oder Handy bei
-    // automatischer Wahl) – sie muss beim Anlegen des Zeichenkontexts feststehen (4.4C)
-    {
-      const sd = this.settings.data;
-      const auto = !sd.quality || sd.qualityAuto;
-      const phone = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-      this.renderer = new GameRenderer(canvas, auto ? phone : sd.quality === 'low' || sd.quality === 'mid');
-    }
+    // 4.94A: jede Stufe zeichnet über die Nachbearbeitung (eine Shader-Fassung) – die Kantenglättung liegt im Effekt-Puffer, nie im Bildpuffer
+    this.renderer = new GameRenderer(canvas, false);
     // Grafikstufe vor dem Bau der Welt festlegen: die Texturen werden in passender Auflösung gemalt
     this.deviceInfo = gatherDeviceInfo(this.renderer.gl.getContext());
     // Verbirgt der Browser die Grafikkarte (Firefox, Brave …) oder ist sie unbekannt, misst ein kurzer Test die Leistung
@@ -386,6 +380,7 @@ export class Game {
     this.detected = detectTier(this.deviceInfo, bench);
     detectWebGpu().then((ok) => { this.webgpu = ok ? 'ja' : 'nein'; });
     this.renderer.mobile = this.deviceInfo.mobile;
+    this.renderer.memoryGb = this.deviceInfo.memoryGb;
     // Lade-Pipeline kennt jetzt die Grafikkarte (KTX2-Formate)
     preload.init(this.renderer.gl);
     const s = this.settings.data;
@@ -409,7 +404,7 @@ export class Game {
     // Spiegelungen (IBL): der Himmel wird regelmäßig als vorgefilterte Umgebungskarte aufgenommen
     this.skyProbe = new SkyProbe(this.renderer.gl, this.world.env.sky.dome.material as ShaderMaterial);
     this.renderer.onQualityChange((c) => this.world.applyQuality(c));
-    this.renderer.onQualityChange((_c, tier) => { document.documentElement.dataset.fx = tier === 'low' ? 'lite' : 'full'; });
+    this.renderer.onQualityChange((_c, tier) => { document.documentElement.dataset.fx = tier === 'mobile' && this.deviceInfo.mobile ? 'lite' : 'full'; });
     this.renderer.onQualityChange((c) => {
       this.skyProbe.setInterval(c.ibl);
       toonShared.envOn.value = c.ibl > 0 ? 1 : 0;
@@ -721,6 +716,8 @@ export class Game {
     // Menü schon bedienbar ist (früher stand dafür der Ladebildschirm rund 4 s länger). Ein Spielstart wartet darauf (`awaitWarm`).
     this.warmExtras = this.world.warmupExtras(this.renderer.gl, () => this.renderer.precompile(this.world.scene, this.world.camera)).catch((e) => { console.error(e); });
     void this.warmExtras?.then(() => audio.bank.prefetch(BANK_PRELOAD));
+    // 4.94A: prozedurale 2K-Geländekarten (nur „Kino Ultra“) erst nach Hauptmenü UND Vorwärmen – im Hintergrund, 0 Bytes Download
+    void this.warmExtras?.then(() => this.world.armTerrain2k());
     // 4.93A-Fix: Kino-Effekt-Netze und Raid-Boss-Modelle streamt der AssetStreamingPool erst jetzt (nicht mehr vor dem Hauptmenü)
     void this.world.streamDeferred();
   }
@@ -743,6 +740,9 @@ export class Game {
 
   private useWorldView() {
     this.renderer.setView(this.world.scene, this.world.camera);
+    // 4.94A: nur die Seewelt hat ein Meer – dort (und nur auf „Kino Ultra“) läuft die Planar-Spiegelung
+    this.renderer.setPlanarScene(this.world.scene, 0);
+    this.renderer.planarGate = () => this.world.shadowsReady;
     this.renderer.setEffectSources(this.world.env.sunMesh, this.world.focus);
   }
 
@@ -989,8 +989,8 @@ export class Game {
       // Leistungs-Wächter: unter 50 fps zuerst unsichtbare Last abbauen (Schatten, AO, Vegetation), erst danach Auflösung und Grafikstufe
       if (s.qualityAuto) {
         const lv = this.watchdog.sample(frameDt);
-        if (lv !== null) { this.renderer.setBudget(lv); this.renderer.dynRes.rewarm(); this.autoQuality.reset(); this.world.env.shadowStride = this.deviceInfo.mobile && lv >= 1 ? 2 : 1; }
-      } else if (this.watchdog.level > 0) { this.watchdog.reset(); this.renderer.setBudget(0); this.world.env.shadowStride = 1; }
+        if (lv !== null) { this.renderer.setBudget(lv); this.renderer.dynRes.rewarm(); this.autoQuality.reset(); }
+      } else if (this.watchdog.level > 0) { this.watchdog.reset(); this.renderer.setBudget(0); }
       const budgetSpent = !s.qualityAuto || this.watchdog.level >= PerfWatchdog.MAX;
       // Bremst der Prozessor (Zeichenaufrufe) statt der Grafikkarte, bringen weniger Pixel nichts: die Auflösung bleibt dann unangetastet
       // (sonst würde das Bild ohne Gewinn unscharf, bis der Probelauf der dynamischen Auflösung es zurücknimmt)
@@ -1007,11 +1007,9 @@ export class Game {
     const lower = lowerTier(this.renderer.tier);
     if (!lower) return;
     this.settings.update({ quality: lower });
-    // wie setQuality: nicht zeichnen, bis die Shader der neuen Stufe parallel übersetzt sind
-    this.qualitySwitching = true;
+    // 4.94A: ein Stufenwechsel stellt nur Uniforms, Pixelverhältnis und Puffergrößen um – nichts wird neu übersetzt, das Bild läuft weiter
     this.renderer.applyQuality(lower);
-    this.world.env.ensureCsm(this.world.camera as PerspectiveCamera);
-    this.renderer.precompile(this.world.scene, this.world.camera).catch(() => {}).finally(() => { this.qualitySwitching = false; });
+    this.sceneChanged(8);
     this.hud.toast(`Grafikstufe auf „${QUALITY_TIERS[lower].label}“ gesenkt, damit es flüssig läuft.`, 3.5);
   }
 
@@ -1045,7 +1043,7 @@ export class Game {
     const cp = w.camera.position;
     audio.setListener3D(cp.x, cp.y, cp.z, this.listenDir.x, this.listenDir.y, this.listenDir.z);
     audio.setEars(pos.x, ly, pos.z);
-    audio.setLite(this.renderer.mobile || this.renderer.tier === 'low');
+    audio.setLite(this.renderer.mobile || this.renderer.tier === 'mobile');
     if (this.state.is('play', 'pause')) {
       const env = w.env;
       const town = w.islandDefs.find((i) => i.kind === 'town');
@@ -7144,10 +7142,10 @@ export class Game {
   private qualitySwitching = false;
 
   /**
-   * Grafikstufe wechseln. Ein Wechsel schaltet Kaskaden-Schatten, Lichter und Nachbearbeitung um; alle beleuchteten Materialien brauchen
-   * neue Shader (beim ersten Wechsel auf Maximal über 19 s, wenn das Zeichnen sie nacheinander übersetzt: der Browser hing). Darum:
-   * Stufe setzen, solange nicht zeichnen, alle Shader parallel übersetzen (compileAsync, der Browser bleibt bedienbar), dann weiterzeichnen.
-   * Bereits übersetzte Stufen (Programme bleiben gehalten) wechseln ohne Pause.
+   * Grafikstufe wechseln (Live-Vorschau ohne Neuladen). 4.94A: alle drei Stufen teilen dieselbe Shader-Fassung – der Wechsel stellt nur
+   * Uniforms, Pixelverhältnis, Schattenkarten- und Puffergrößen um. Es wird nichts neu übersetzt, darum gibt es keine Wartepause mehr und
+   * die Zahl der Shader-Programme bleibt gleich, egal wie oft umgeschaltet wird (bis 4.9.3e: 165 → 859 nach zwei Runden durch alle Stufen).
+   * Bleibt `async`, damit Aufrufer und Prüfskripte unverändert `await g.setQuality(…)` schreiben können.
    */
   async setQuality(tier: QualityTier | 'auto') {
     if (this.qualitySwitching) return;
@@ -7160,16 +7158,11 @@ export class Game {
         this.settings.update({ qualityAuto: false, quality: tier });
         this.renderer.applyQuality(tier);
       }
-      this.sceneChanged(6);
-      if (this.world?.scene && this.world.camera) {
-        this.world.env.ensureCsm(this.world.camera as PerspectiveCamera);
-        this.hud.toast('Grafik wird angewendet …', 1.6);
-        await this.renderer.precompile(this.world.scene, this.world.camera).catch(() => {});
-      }
+      this.watchdog.reset();
     } finally {
       this.qualitySwitching = false;
-      // nach dem Übersetzen noch einmal: die ersten Bilder der neuen Stufe laden Schattenkarten und Zielpuffer nach
-      this.sceneChanged(6);
+      // die ersten Bilder der neuen Stufe legen Schattenkarten und Zielpuffer in neuer Größe an: die Wächter messen erst danach wieder
+      this.sceneChanged(8);
     }
   }
 

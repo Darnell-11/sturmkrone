@@ -213,6 +213,7 @@ export class SmokeSystem {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 7;
     this.mesh.userData.noOutline = true;
+    this.mesh.layers.set(1); // nicht im Planar-Spiegelbild des Meeres (NO_MIRROR_LAYER)
     scene.add(this.mesh);
   }
 

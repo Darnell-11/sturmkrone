@@ -316,6 +316,8 @@ export class Scatter {
       mesh.userData.noOutline = !bin.proto.outline;
       mesh.userData.instanced = true;
       mesh.computeBoundingSphere();
+      // 4.94A: Gras, Blumen und Büsche (kurze Sichtweite) fehlen im Planar-Spiegelbild des Meeres; Bäume und Felsen prägen die Silhouette und bleiben
+      if (bin.proto.near > 0) mesh.layers.set(1);
       group.add(mesh);
       if (bin.proto.glow) {
         const gm = new InstancedMesh(bin.proto.glow.geo, bin.proto.glow.mat, n);

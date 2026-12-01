@@ -58,15 +58,16 @@ export function gpuMasked(raw: string): boolean {
   return !raw || /or similar|webkit webgl|^mozilla|generic|unknown|disabled/i.test(raw) || !KNOWN_VENDOR.test(raw);
 }
 
-/** Stufe aus dem Leistungstest (Millisekunden je Durchgang, siehe benchmarkGpu; RTX 5070 Ti ≈ 0,1 ms) */
+/**
+ * Stufe aus dem Leistungstest (Millisekunden je Durchgang, siehe benchmarkGpu; RTX 5070 Ti ≈ 0,1 ms). 4.94A, drei Stufen: sehr starke Karten
+ * „Kino Ultra“, übliche PC-Karten „Hoch“, alles Schwächere und jedes Handy/Tablet „Mobil Querformat“ (Handys werden heiß und drosseln).
+ */
 export function tierFromBench(ms: number, mobile: boolean): QualityTier {
-  const t: QualityTier = ms <= 0.14 ? 'ultra' : ms <= 0.45 ? 'max' : ms <= 1.6 ? 'high' : ms <= 12 ? 'mid' : 'low';
-  // Handys werden heiß und drosseln: höchstens „Hoch“
-  if (mobile && (t === 'ultra' || t === 'max')) return 'high';
-  return t;
+  if (mobile) return 'mobile';
+  return ms <= 0.14 ? 'ultra' : ms <= 1.6 ? 'high' : 'mobile';
 }
 
-const BENCH_WORD: Record<QualityTier, string> = { ultra: 'sehr stark', max: 'stark', high: 'gut', mid: 'mittel', low: 'schwach' };
+const BENCH_WORD: Record<QualityTier, string> = { ultra: 'sehr stark', high: 'gut', mobile: 'schwach' };
 
 export interface Detected { tier: QualityTier; reason: string; software?: boolean; measured?: boolean }
 
@@ -76,15 +77,15 @@ export interface Detected { tier: QualityTier; reason: string; software?: boolea
  */
 export function detectTier(info: DeviceInfo, bench: number | null = null): Detected {
   const gpu = prettyGpu(info.gpu);
-  if (!info.webgl2) return { tier: 'low', reason: 'Älteres WebGL – Stufe Niedrig' };
-  if (SOFTWARE.test(info.gpu)) return { tier: 'low', reason: `Keine Grafikkarte in Benutzung – im Browser ist die Hardwarebeschleunigung aus (${gpu})`, software: true };
+  if (!info.webgl2) return { tier: 'mobile', reason: 'Älteres WebGL – Stufe Mobil Querformat' };
+  if (SOFTWARE.test(info.gpu)) return { tier: 'mobile', reason: `Keine Grafikkarte in Benutzung – im Browser ist die Hardwarebeschleunigung aus (${gpu})`, software: true };
   // Erkennung über den Leistungstest, wenn der Name nichts taugt oder in keiner Liste steht
   const listed = info.mobile
     ? WEAK_MOBILE.test(info.gpu) || STRONG_MOBILE.test(info.gpu)
     : ULTRA_DESKTOP.test(info.gpu) || STRONG_DESKTOP.test(info.gpu) || WEAK_DESKTOP.test(info.gpu);
   if (bench !== null && (gpuMasked(info.gpu) || !listed)) {
     // eine Messung über 60 ms je Durchgang heißt: Software-Grafik, auch wenn der Name etwas anderes sagt
-    if (bench > 60) return { tier: 'low', reason: 'Keine Grafikkarte in Benutzung – im Browser ist die Hardwarebeschleunigung aus', software: true };
+    if (bench > 60) return { tier: 'mobile', reason: 'Keine Grafikkarte in Benutzung – im Browser ist die Hardwarebeschleunigung aus', software: true };
     const tier = tierFromBench(bench, info.mobile);
     const name = gpuMasked(info.gpu) ? 'Grafikkarte (Name vom Browser verborgen)' : gpu;
     return { tier, reason: `${info.mobile ? 'Handy/Tablet' : 'PC'} mit ${name} – gemessen: ${BENCH_WORD[tier]}`, measured: true };
@@ -92,13 +93,11 @@ export function detectTier(info: DeviceInfo, bench: number | null = null): Detec
 
   let tier: QualityTier;
   if (info.mobile) {
-    if ((info.memoryGb !== null && info.memoryGb <= 2) || WEAK_MOBILE.test(info.gpu)) tier = 'low';
-    else if (STRONG_MOBILE.test(info.gpu) && (info.memoryGb ?? 8) >= 8) tier = 'high';
-    else tier = 'mid';
+    // jedes Handy und Tablet: „Mobil Querformat“ (Pixel-Deckel, kompakte Schatten, sparsamer Speicher)
+    tier = 'mobile';
   } else {
     if (ULTRA_DESKTOP.test(info.gpu)) tier = 'ultra';
-    else if (STRONG_DESKTOP.test(info.gpu)) tier = 'max';
-    else if (WEAK_DESKTOP.test(info.gpu)) tier = 'mid';
+    else if (WEAK_DESKTOP.test(info.gpu)) tier = 'mobile';
     else tier = 'high';
   }
   if (info.cores !== null && info.cores <= 2) tier = lowerTier(tier) ?? tier;
@@ -115,17 +114,20 @@ export function needsBench(info: DeviceInfo): boolean {
 }
 
 /**
- * Beobachtet die Bildrate im Spiel. Bleibt sie über mehrere Sekunden unter ~42 fps,
- * schlägt sie eine niedrigere Stufe vor (nur bei „Automatisch“).
+ * Beobachtet die Bildrate im Spiel. Bleibt sie über lange Zeit unter ~40 fps, schlägt sie eine niedrigere Stufe vor (nur bei „Automatisch“).
+ * 4.94A: nicht voreilig – drei aufeinanderfolgende Messfenster von 8 s (statt zwei von 6 s) und 12 s Schonfrist nach jedem Wechsel.
  */
 export class AutoQuality {
   private warmup = 0;
-  private warmFor = 8;
+  private warmFor = 12;
   private win = new FrameWindow();
-  /** aufeinanderfolgende zu langsame Messfenster (6 s): erst das zweite senkt die Stufe */
+  /** aufeinanderfolgende zu langsame Messfenster (8 s): erst das dritte senkt die Stufe */
   private bad = 0;
+  static readonly WINDOW_S = 8;
+  static readonly BAD_WINDOWS = 3;
+  static readonly LOW_FPS = 40;
 
-  reset(grace = 8) { this.warmFor = grace; this.warmup = 0; this.win.reset(); this.bad = 0; }
+  reset(grace = 12) { this.warmFor = grace; this.warmup = 0; this.win.reset(); this.bad = 0; }
 
   /**
    * true = Stufe senken. Die Stufe bleibt dann für die Sitzung gesenkt, deshalb gilt der strengste Maßstab der drei Wächter: zwei
@@ -138,11 +140,11 @@ export class AutoQuality {
     this.warmup += frameDt;
     if (this.warmup < this.warmFor) return false; // Shader-Kompilierung und Laden abwarten
     this.win.push(frameDt);
-    if (this.win.acc < 6) return false;
+    if (this.win.acc < AutoQuality.WINDOW_S) return false;
     const fps = this.win.fps();
     this.win.reset();
-    if (fps < 42) {
-      if (++this.bad >= 2) { this.bad = 0; this.warmup = 0; this.warmFor = 8; return true; }
+    if (fps < AutoQuality.LOW_FPS) {
+      if (++this.bad >= AutoQuality.BAD_WINDOWS) { this.bad = 0; this.warmup = 0; this.warmFor = 12; return true; }
     } else this.bad = 0;
     return false;
   }

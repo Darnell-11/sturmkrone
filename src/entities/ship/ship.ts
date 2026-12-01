@@ -1,3 +1,4 @@
+import { BUOY, bowPlunge, bowWaterline, buoyancy4, type BuoyancyOut } from '../../naval/buoyancy';
 import { updateClothFlag } from '../../render/flagCloth';
 import { CircleGeometry, Color, Euler, MathUtils, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D, type Points, type Scene, type Sprite } from 'three';
 import { registerWarm } from '../../render/shaderPool';
@@ -183,6 +184,9 @@ export class Ship {
   private ripple = 0;
   /** Gedämpfte Lage auf dem Wasser (Höhe, Neigung, Rollen) mit Geschwindigkeit: das Schiff folgt den Wellen mit Masse, statt jeder Welle sofort */
   private sm = { y: 0, p: 0, r: 0, vy: 0, vp: 0, vr: 0, init: false };
+  private buoy: BuoyancyOut = { heave: 0, pitch: 0, roll: 0 };
+  /** 4.94A: Eintauchen des Bugs 0 … 1 (hohe Fahrt gegen die Welle) – die Welt schleudert daraus Gischt über das Vorschiff */
+  bowPlunge = 0;
 
   /** 4.7D: vorab gebautes Schiffsmodell (Schlüssel aus Klasse, Aussehen, Spielerschiff, Ausbaustufen) – der nächste passende Umbau nimmt es */
   private static spare: { key: string; model: ShipModel } | null = null;
@@ -616,11 +620,12 @@ export class Ship {
     const fx = Math.sin(h), fz = Math.cos(h);
     this.hullFx.x = x; this.hullFx.z = z; this.hullFx.h = h;
     this.hullFx.speed = this.sinking > 0 ? 0 : clamp01((this.speed - 0.5) / 9);
-    const wy = env.heightAt(x, z);
-    const ahead = env.heightAt(x + fx * L * 0.4, z + fz * L * 0.4);
-    const behind = env.heightAt(x - fx * L * 0.4, z - fz * L * 0.4);
-    const sideA = env.heightAt(x + fz * W * 0.45, z - fx * W * 0.45);
-    const sideB = env.heightAt(x - fz * W * 0.45, z + fx * W * 0.45);
+    // 4.94A – Auftrieb an vier Punkten des Rumpfs (Bug, Heck, Backbord, Steuerbord): dieselbe Gerstner-Dünung wie das Meer (naval/buoyancy.ts)
+    const hBow = env.heightAt(x + fx * L * BUOY.bow, z + fz * L * BUOY.bow);
+    const hStern = env.heightAt(x - fx * L * BUOY.bow, z - fz * L * BUOY.bow);
+    const hPort = env.heightAt(x + fz * W * BUOY.side, z - fx * W * BUOY.side);
+    const hStar = env.heightAt(x - fz * W * BUOY.side, z + fx * W * BUOY.side);
+    const buoy = buoyancy4(hBow, hStern, hPort, hStar, L, W, this.buoy);
     const g = this.model.group;
     if (this.sinking > 0) {
       if (this.sinking <= 0.02 && this.sinkPitch === 0) {
@@ -640,12 +645,14 @@ export class Ship {
     // Festgemacht oder herangezogen: Seegang klingt ab (Höhe zur ruhigen Wasserlinie, Neigung und Rollen gegen null)
     this.calm += (this.calmTo - this.calm) * Math.min(1, frameDt * 1.4);
     const calmK = 1 - 0.88 * this.calm;
-    const tgtY = -0.25 + ((ahead + behind) / 2 * 0.6 + wy * 0.4) * (1 - 0.85 * this.calm);
+    const tgtY = -BUOY.draft + buoy.heave * (1 - 0.85 * this.calm);
     // Bug hebt sich mit Fahrt (Gleiten), das Heck sackt leicht ein
     const lift = Math.min(1, this.speed / 14);
-    const tgtP = (Math.atan2(behind - ahead, L * 0.8) - lift * 0.02) * calmK;
-    const tgtR = Math.atan2(sideA - sideB, W * 0.9) * 0.8 * calmK;
     const sm = this.sm;
+    // Eintauchen bei hoher Fahrt: steht die anlaufende Welle über der Bug-Wasserlinie, sticht der Bug hinein und nickt tiefer
+    this.bowPlunge = this.sinking > 0 || !sm.init ? 0 : bowPlunge(hBow, bowWaterline(sm.y, sm.p, L), this.speed) * calmK;
+    const tgtP = (buoy.pitch - lift * 0.02 + this.bowPlunge * BUOY.plungePitch) * calmK;
+    const tgtR = buoy.roll * calmK;
     if (!sm.init) { sm.y = tgtY; sm.p = tgtP; sm.r = tgtR; sm.vy = sm.vp = sm.vr = 0; sm.init = true; }
     // Federn: je größer das Schiff, desto träger (Eigenfrequenz 2,6 → 1,2 rad/s), leicht unterdämpft für weiches Nachschwingen
     {

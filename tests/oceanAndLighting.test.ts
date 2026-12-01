@@ -2,7 +2,7 @@
 import { DataTexture, ShaderLib } from 'three';
 import { describe, expect, it } from 'vitest';
 import { OCEAN_DEPTH, SEA_COLOR_GLSL, seaColorAt, seaDepthAt, seaWeights, type SeaColors } from '../src/data/oceanLook';
-import { QUALITY_TIERS, RENDER_LOOK } from '../src/data/qualityTiers';
+import { QUALITY_TIERS, RENDER_LOOK, PIPELINE } from '../src/data/qualityTiers';
 import { TIME_KEYS } from '../src/data/world';
 import { createPalette, DAY_PHASES, dayPhase, phaseWeights, samplePalette, type DayPhase } from '../src/world/timeOfDay';
 import { ATMO_SPOTS, atmosphereAt, createAtmoState, REGION_ATMO, sectorWeight, SECTOR_FEATHER } from '../src/world/regionAtmosphere';
@@ -33,9 +33,14 @@ describe('Küstentiefe und Wasserfarbe (data/oceanLook.ts)', () => {
       expect(w.lagoon + w.shallow + w.mid + w.deep + w.abyss).toBeCloseTo(1, 6);
     }
     expect(seaWeights(seaDepthAt(0), 0).lagoon).toBeGreaterThan(0.9);
-    // Türkis vorherrschend zwischen ~2,6 und ~5 m
-    const tq = seaWeights(4, 70);
+    // 4.94A: flaches Küstenwasser bis 4 m ist Türkis – #2DD4BF (shallow) um 1,7 m, #0EA5E9 (mid) um 4 m; darunter Saphir
+    const tq = seaWeights(1.7, 38);
     expect(tq.shallow).toBeGreaterThan(Math.max(tq.lagoon, tq.mid, tq.deep, tq.abyss));
+    const az = seaWeights(4, 90);
+    expect(az.mid).toBeGreaterThan(Math.max(az.lagoon, az.shallow, az.deep, az.abyss));
+    for (const d of [0.5, 1.5, 2.5, 3.5]) { const w = seaWeights(d, 30); expect(w.deep + w.abyss).toBeLessThan(0.02); }
+    const sap = seaWeights(11, 120);
+    expect(sap.deep).toBeGreaterThan(0.95);
     expect(seaWeights(seaDepthAt(255), 255).abyss).toBeGreaterThan(0.99);
   });
 
@@ -82,43 +87,51 @@ describe('Wasser-Mikrowellen aus der Schmiede', () => {
 });
 
 describe('Grafikstufen: Meer und Nachbearbeitung', () => {
-  it('Niedrig und Mittel ohne Nachbearbeitung, ab Hoch selektiver Bloom mit hoher Schwelle und geringer Stärke', () => {
-    expect(QUALITY_TIERS.low.post.enabled).toBe(false);
-    expect(QUALITY_TIERS.mid.post.enabled).toBe(false);
-    for (const t of ['high', 'max', 'ultra'] as const) {
+  it('jede Stufe zeichnet über dieselbe Nachbearbeitung; selektiver HDR-Bloom mit Schwelle 0,92, Stärke 0,36, Radius 0,52 (4.94A)', () => {
+    for (const t of ['mobile', 'high', 'ultra'] as const) {
       expect(QUALITY_TIERS[t].post.enabled).toBe(true);
       expect(QUALITY_TIERS[t].post.bloom).toBe(true);
     }
-    expect(RENDER_LOOK.bloom.threshold).toBeGreaterThanOrEqual(1.05);
-    expect(RENDER_LOOK.bloom.intensity).toBeLessThanOrEqual(1);
-    expect(RENDER_LOOK.bloom.radius).toBeGreaterThanOrEqual(0.8);
+    expect(RENDER_LOOK.bloom.threshold).toBe(0.92);
+    expect(RENDER_LOOK.bloom.intensity).toBe(0.36);
+    expect(RENDER_LOOK.bloom.radius).toBe(0.52);
+    // der Himmel bleibt unter der Schwelle: nichts wird milchig
+    expect(RENDER_LOOK.skyCap).toBeLessThan(RENDER_LOOK.bloom.threshold);
   });
 
-  it('Stufenwechsel am Meer: alte Geometrie und (bei anderer Kielwasser-Länge) altes Material werden freigegeben', () => {
+  it('Stufenwechsel am Meer (4.94A): nur Uniforms und Gitter – das Material und sein Programm bleiben auf jeder Stufe dieselben', () => {
     const ocean = new Ocean();
     ocean.uniforms.uWaterN.value = blank();
     let geoGone = 0, matGone = 0;
-    const g0 = ocean.mesh.geometry;
-    g0.addEventListener('dispose', () => geoGone++);
-    const m0 = ocean.mesh.material as unknown as { addEventListener: (t: string, f: () => void) => void };
+    ocean.mesh.geometry.addEventListener('dispose', () => geoGone++);
+    const m0 = ocean.mesh.material as unknown as { addEventListener: (t: string, f: () => void) => void; customProgramCacheKey: () => string; version: number };
     m0.addEventListener('dispose', () => matGone++);
-    ocean.setDetail(0.5, 8);  // Niedrig: andere Kielwasser-Länge → neues Material
+    const key = m0.customProgramCacheKey(), ver = m0.version;
+    const T = QUALITY_TIERS;
+    ocean.setDetail(T.mobile.detail, T.mobile.fx); // Mobil: eine Lage Kleinwellen, weniger Kielwasser-Punkte – gleiche Schleife im Shader
     expect(geoGone).toBe(1);
-    expect(matGone).toBe(1);
-    expect(ocean.uniforms.uWaterK.value).toBe(0);
-    expect(ocean.uniforms.uSss.value).toBe(0);
-    ocean.setDetail(0.75, 8); // Mittel: eine Lage Kleinwellen, keine Kamm-Streuung
     expect(ocean.uniforms.uWaterK.value).toBe(0.5);
-    expect(ocean.uniforms.uSss.value).toBe(0);
-    ocean.setDetail(1.6, 32); // Ultra: volle Kleinwellen und Streuung
+    expect(ocean.uniforms.uWakeN.value).toBe(T.mobile.fx.wakeN);
+    expect(ocean.uniforms.uQualityTier.value).toBe(0);
+    ocean.setDetail(T.high.detail, T.high.fx);
     expect(ocean.uniforms.uWaterK.value).toBe(1);
-    expect(ocean.uniforms.uSss.value).toBe(1);
+    expect(ocean.uniforms.uQualityTier.value).toBe(1);
+    ocean.setDetail(T.ultra.detail, T.ultra.fx);   // Kino Ultra: alle Kielwasser-Punkte, stärkste Lichtnetze
+    expect(ocean.uniforms.uWakeN.value).toBe(PIPELINE.wake);
+    expect(ocean.uniforms.uCausticsStrength.value).toBeGreaterThan(T.mobile.fx.caustics);
+    expect(ocean.uniforms.uQualityTier.value).toBe(2);
+    // 20 Wechsel: nie ein neues Material, nie ein anderer Programmschlüssel, nie eine neue Materialfassung
+    for (let i = 0; i < 20; i++) { const c = T[(['ultra', 'high', 'mobile'] as const)[i % 3]]; ocean.setDetail(c.detail, c.fx); }
+    expect(matGone).toBe(0);
+    expect(ocean.mesh.material).toBe(m0);
+    expect(m0.customProgramCacheKey()).toBe(key);
+    expect(m0.version).toBe(ver);
   });
 
   it('Farben, Tageszeit und Region ändern nur Uniforms: kein neues Programm, keine neue Materialfassung', () => {
     const ocean = new Ocean();
     ocean.uniforms.uWaterN.value = blank();
-    ocean.setDetail(1, 16);
+    ocean.setDetail(1, QUALITY_TIERS.high.fx);
     const mat = ocean.mesh.material as unknown as { version: number; customProgramCacheKey: () => string };
     const key = mat.customProgramCacheKey(), ver = mat.version;
     const u = ocean.uniforms;
@@ -129,7 +142,7 @@ describe('Grafikstufen: Meer und Nachbearbeitung', () => {
       u.uWaveScale.value = 0.9 + i * 0.03;
       u.uSunDir.value.set(Math.sin(i), 0.5, Math.cos(i)).normalize();
     }
-    ocean.setDetail(1.25, 16); // gleiche Kielwasser-Länge: nur Werte
+    ocean.setDetail(1.25, QUALITY_TIERS.ultra.fx); // andere Stufe: nur Werte
     expect(mat.customProgramCacheKey()).toBe(key);
     expect(mat.version).toBe(ver);
     expect(ocean.mesh.material).toBe(mat);
@@ -180,10 +193,12 @@ describe('Tageszeiten (vier Phasen, weiche Übergänge)', () => {
     }
   });
 
-  it('Belichtung je Phase: Mittag knapper (Kreide, Segel), Nacht offener; weich gemischt', () => {
+  it('Belichtung je Phase (4.94A): 1,08 am Tag, 1,16 zur goldenen Stunde und im Sturm, nachts offener; weich gemischt', () => {
     const e = RENDER_LOOK.phaseExposure;
-    expect(e.mittag).toBeLessThan(1);
-    expect(e.nacht).toBeGreaterThan(1);
+    expect(RENDER_LOOK.exposure * e.mittag).toBeCloseTo(1.08, 6);
+    expect(RENDER_LOOK.exposure * e.goldeneStunde).toBeCloseTo(1.16, 6);
+    expect(RENDER_LOOK.exposure * RENDER_LOOK.stormExposure).toBeCloseTo(1.16, 6);
+    expect(e.nacht).toBeGreaterThan(e.goldeneStunde);
     const w = { morgengrauen: 0, mittag: 0, goldeneStunde: 0, nacht: 0 } as Record<DayPhase, number>;
     let prev = -1;
     for (let m = 0; m <= 24 * 60; m += 5) {

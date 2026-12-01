@@ -5,7 +5,8 @@ import { FrameWindow } from './frameStats';
  * Leistungs-Wächter: Fällt die Bildrate unter 50 fps, nimmt er der Reihe nach Last weg, die man am wenigsten sieht
  * (Stufen 1 … 3: Schattenauflösung, Umgebungsverdeckung, Vegetationsdichte/Sichtweite, Partikel). Läuft es lange
  * wieder flüssig, gibt er die Stufen einzeln zurück. Erst wenn alle drei Stufen nicht reichen, greifen die
- * dynamische Auflösung und danach die Absenkung der ganzen Grafikstufe (siehe Game).
+ * dynamische Auflösung und danach die Absenkung der ganzen Grafikstufe (siehe Game). 4.94A: geduldiger (drei statt zwei schlechte
+ * Messfenster je Schritt), und jeder Schritt stellt nur Puffergrößen und Uniforms um.
  */
 export class PerfWatchdog {
   static readonly LOW = 50;
@@ -48,7 +49,7 @@ export class PerfWatchdog {
       this.good = 0;
       // wurde gerade erst zurückgegeben und es ruckelt wieder: Rücknahme war zu früh
       if (this.clock - this.lastUp < 20) this.blockUpUntil = this.clock + 90;
-      if (++this.bad >= 2 && this.level < PerfWatchdog.MAX) {
+      if (++this.bad >= 3 && this.level < PerfWatchdog.MAX) {
         this.bad = 0;
         this.level++;
         this.warmFor = 4; this.warm = 2; // 2 s beruhigen lassen (Schattenkarten und Nachbearbeitung werden neu aufgebaut)
@@ -73,26 +74,21 @@ export class PerfWatchdog {
 }
 
 /**
- * Qualitätsstufe mit Sparstufe: berechnet die wirksame Konfiguration. Stufe 1 halbiert die Schattenkarte (mind. 1024)
- * und spart bei der Umgebungsverdeckung; Stufe 2 senkt Schattenkarte und Kaskaden weiter, AO auf Minimum, Vegetation
- * und Sichtweite etwas kürzer; Stufe 3 schaltet AO ab, nutzt nur noch eine Schattenkarte und kürzt Partikel und Vegetation weiter.
+ * Qualitätsstufe mit Sparstufe: berechnet die wirksame Konfiguration. 4.94A: eine Sparstufe ändert nur noch Puffergrößen, Takte und Stärken –
+ * nie die Zahl der Kaskaden, Lichter oder Durchgänge der Shader-Fassung (`PIPELINE`), es entsteht also kein einziges neues Programm.
+ * Stufe 1 halbiert die Schattenkarten (mind. 512) und rechnet die Umgebungsverdeckung in halber Auflösung; Stufe 2 viertelt die Schattenkarten,
+ * zeichnet sie im halben Takt und überspringt die Umgebungsverdeckung; Stufe 3 überspringt zusätzlich Tiefenunschärfe, Bildschirm- und
+ * Planar-Spiegelung und kürzt die Partikel.
  */
 export function budgetConfig(base: QualityConfig, level: number): QualityConfig {
   if (level <= 0) return base;
   const c: QualityConfig = { ...base, shadows: { ...base.shadows }, post: { ...base.post }, budget: level };
-  if (c.shadows.enabled) {
-    c.shadows.mapSize = Math.max(1024, Math.round(base.shadows.mapSize / (level >= 2 ? 4 : 2)));
-    if (level >= 2) c.shadows.cascades = Math.min(c.shadows.cascades, 2);
-    if (level >= 3) c.shadows.cascades = 1;
-    c.shadows.soft = level >= 3 ? false : base.shadows.soft;
-  }
+  c.shadows.mapSize = Math.max(512, Math.round(base.shadows.mapSize / (level >= 2 ? 4 : 2)));
+  if (level >= 2) c.shadows.stride = Math.max(2, base.shadows.stride);
+  c.shadows.soft = level >= 3 ? false : base.shadows.soft;
   const ao = base.post.ambientOcclusion;
-  if (ao) {
-    c.post.ambientOcclusion = level >= 3 ? null
-      : level === 2 ? { ...ao, dirs: 3, steps: 3, scale: 0.5 }
-      : { ...ao, dirs: Math.max(3, ao.dirs - 2), steps: Math.max(3, ao.steps - 1), scale: Math.min(ao.scale, 0.5) };
-  }
-  if (level >= 3) { c.post.depthOfField = false; c.post.ssr = null; }
+  if (ao) c.post.ambientOcclusion = level >= 2 ? null : { ...ao, scale: Math.min(ao.scale, 0.5) };
+  if (level >= 3) { c.post.depthOfField = false; c.post.ssr = null; c.planar = 0; }
   c.particles = base.particles * (level >= 3 ? 0.55 : level === 2 ? 0.8 : 1);
   return c;
 }

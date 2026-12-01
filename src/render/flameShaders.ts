@@ -320,9 +320,10 @@ export function coneGeometry(seg = 18): BufferGeometry {
 
 export const CONE_VERT = /* glsl */ `
   attribute vec3 iPos;
-  attribute vec4 iSize;   // x Länge (m), y Weite (Radius unten = 0,5 · y), z Helligkeit, w Zufallsphase
+  attribute vec4 iSize;   // x Länge (m), y Weite (Radius unten = 0,5 · |y|; negativ = Sonnenstrahl entlang uShaftDir), z Helligkeit, w Zufallsphase
   attribute vec3 iCol;
   uniform float uTime;
+  uniform vec3 uShaftDir;
   varying vec3 vN;
   varying vec3 vV;
   varying vec3 vCol;
@@ -331,8 +332,14 @@ export const CONE_VERT = /* glsl */ `
   varying float vSeed;
   void main() {
     float t = -position.y;       // 0 an der Lampe, 1 unten
-    vec3 wp = iPos + vec3(position.x * iSize.y, position.y * iSize.x, position.z * iSize.y);
-    vN = normalize(normal);
+    // 4.94A: derselbe Kegel trägt auch die Sonnenstrahlen (God Rays) – mit negativer Weite liegt er entlang der Lichtrichtung statt lotrecht
+    float w = abs(iSize.y);
+    vec3 ax = iSize.y < 0.0 ? uShaftDir : vec3(0.0, -1.0, 0.0);
+    vec3 bx = cross(ax, abs(ax.z) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0));
+    bx = normalize(bx);
+    vec3 bz = cross(bx, ax);
+    vec3 wp = iPos + ax * (t * iSize.x) + (bx * position.x + bz * position.z) * w;
+    vN = normalize(bx * normal.x - ax * normal.y + bz * normal.z);
     vV = cameraPosition - wp;
     vCol = iCol; vI = iSize.z; vT = t; vSeed = iSize.w;
     gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);

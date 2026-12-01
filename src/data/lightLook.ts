@@ -1,0 +1,74 @@
+// Patch 4.94A – Licht-Look im Fighter-Stil („Jump Force“): alle Farben und Kurven als reine Daten (ohne three.js), damit sie prüfbar sind und
+// nur an EINER Stelle stehen. Die Umgebung (world/environment.ts) schreibt daraus je Bild die geteilten Uniforms der Toon-Materialien
+// (render/toon.ts: `toonShared`) – kein Shader-Schalter, kein neues Programm.
+
+/** sRGB-Hex → linear RGB 0 … 1 (wie three.js `Color.set` im linearen Arbeitsfarbraum) */
+export function hexLinear(hex: string): readonly [number, number, number] {
+  const n = parseInt(hex.replace('#', ''), 16);
+  const lin = (c: number) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  return [lin((n >> 16) & 255), lin((n >> 8) & 255), lin(n & 255)];
+}
+
+/** Farben des zweifarbigen Kantenlichts und des Schatten-Terminators (Hex wie in der Art Direction, linear umgerechnet) */
+export const FIGHTER_HEX = {
+  /** warme Sonnenkante am Tag */
+  rimDay: '#FFD89B',
+  /** Mondkante in der Nacht */
+  rimNight: '#9CC8FF',
+  /** kühle Ozean-Gegenkante */
+  rimOcean: '#38BDF8',
+  /** warmes Streulicht unter der Haut an der Hell-Dunkel-Kante */
+  terminator: '#FF9A76',
+  /** Schiffslaternen an Heck, Deck und Mast */
+  lantern: '#FF9E44',
+} as const;
+
+export const FIGHTER_LIGHT = {
+  rimDay: hexLinear(FIGHTER_HEX.rimDay),
+  rimNight: hexLinear(FIGHTER_HEX.rimNight),
+  rimOcean: hexLinear(FIGHTER_HEX.rimOcean),
+  terminator: hexLinear(FIGHTER_HEX.terminator),
+  /** Helligkeit der warmen Kante: knapp über der Bloom-Schwelle (0,92), damit die Spitzen der Kante leuchten, ohne das Bild milchig zu machen */
+  rimWarmK: 1.12,
+  /** Helligkeit der kühlen Gegenkante (bleibt unter der Schwelle: zeichnet nur die Silhouette) */
+  rimCoolK: 0.95,
+  /** Stärke des Terminator-Streulichts */
+  terminatorK: 0.9,
+} as const;
+
+/** Farbe der Schiffslaternen als Zahl (für three.js-Lichter) */
+export const LANTERN_LIGHT = parseInt(FIGHTER_HEX.lantern.slice(1), 16);
+
+/** Rauheit der Eichenplanken: trocken und nass (Deck-Nässe 0 → 1) */
+export const DECK_ROUGH = { dry: 0.78, wet: 0.22 } as const;
+
+const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+/** Rauheit der Planken bei Deck-Nässe `wet` (0 … 1) – dieselbe Kurve wie im Shader (`r · mix(1, wet/dry, Nässe)`) */
+export function deckRoughness(wet: number): number {
+  return DECK_ROUGH.dry * (1 + (DECK_ROUGH.wet / DECK_ROUGH.dry - 1) * clamp01(wet));
+}
+
+/**
+ * Ziel der Deck-Nässe aus Seegang (`waves`: 1 = ruhige Dünung, > 2 = Sturm), Wind (0 … 1) und Regen-Nässe (0 … 1): Gischt kommt erst bei
+ * bewegter See über die Reling, im Sturm sind die Planken ganz nass; Regen macht sie unabhängig vom Seegang nass.
+ */
+export function deckWetTarget(waves: number, wind: number, rainWet: number): number {
+  const sea = clamp01((waves - 1.05) / 1.1) * (0.6 + 0.4 * clamp01(wind * 1.4));
+  return clamp01(Math.max(sea, rainWet));
+}
+
+/** Sturm-Anteil 0 … 1 aus Bewölkungs-Grau und Lichtmenge des Wetters (für die Belichtung 1,16 im Sturm) */
+export function stormOf(grey: number, light: number): number {
+  return clamp01(grey * 1.1) * clamp01((1 - light) * 2.2);
+}
+
+/**
+ * `uGodRayAlpha`: Stärke der Sonnenstrahlen aus Sonnen-Sichtbarkeit, Bewölkungs-Grau, Anteil der goldenen Stunde und Wolkendecke. Strahlen
+ * brauchen Sonne UND Lücken: bei klarem Himmel schwach, bei aufgerissener Bewölkung (Decke 0,35 – 0,7) am stärksten, unter geschlossener
+ * Decke und nachts keine. Zur goldenen Stunde bis 1,6-fach (warme Lichtkurve).
+ */
+export function godRayStrength(sunVis: number, grey: number, golden: number, cover: number): number {
+  const gaps = 0.45 + 0.55 * Math.sin(Math.PI * clamp01((cover - 0.05) / 0.9));
+  return clamp01(sunVis) * (1 - clamp01(grey) * 0.9) * gaps * (1 + 0.6 * clamp01(golden));
+}

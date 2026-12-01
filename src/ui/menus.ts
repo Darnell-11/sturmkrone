@@ -1579,25 +1579,27 @@ export class Menus {
     if (tab === 'grafik') {
       const cur = g.renderer.tier;
       const size = g.renderer.drawSize();
-      body = `<div class="set-group"><h3>Grafik-Preset</h3>
-          <div class="chips">
+      // 4.94A: drei Stufen, von oben nach unten (Kino Ultra, Hoch, Mobil Querformat); der Wechsel wirkt sofort und ohne Neuladen
+      body = `<div class="set-group"><h3>Grafikstufe</h3>
+          <div class="chips tier-switch">
+            ${[...QUALITY_IDS].reverse().map((q) => `<button data-a="q" data-id="${q}" aria-pressed="${!s.qualityAuto && cur === q}">${QUALITY_TIERS[q].label}</button>`).join('')}
             <button data-a="q" data-id="auto" aria-pressed="${s.qualityAuto}">Automatisch</button>
-            ${QUALITY_IDS.map((q) => `<button data-a="q" data-id="${q}" aria-pressed="${!s.qualityAuto && cur === q}">${QUALITY_TIERS[q].label}</button>`).join('')}
           </div>
           <p class="tier-desc"><b>${QUALITY_TIERS[cur].label}:</b> ${esc(QUALITY_TIERS[cur].description)}</p>
-          <p class="soft small">Bei „Automatisch“ senkt das Spiel die Stufe selbst, wenn es ruckelt.</p></div>
+          <p class="soft small">Die Stufe wechselt sofort und ohne Neuladen – das Bild im Hintergrund zeigt sie gleich. Bei „Automatisch“ wählt das Spiel die Stufe für dein Gerät und senkt sie nur, wenn es lange ruckelt. Die Wahl bleibt auf diesem Gerät gespeichert.</p></div>
         <div class="set-group"><h3>Auflösung / Bildschärfe</h3>
           <div class="chips">
             ${RESOLUTION_MODES.map((m) => `<button data-a="res" data-id="${m}" aria-pressed="${s.resolution === m}">${esc(RESOLUTION_LABEL[m])}</button>`).join('')}
           </div>
           <p class="tier-desc"><b>${esc(RESOLUTION_LABEL[s.resolution])}:</b> ${esc(RESOLUTION_HINT[s.resolution])}</p>
-          <p class="soft small">Die Grafikstufe ändert die Schärfe nicht mehr: sie steuert Schatten, Bloom und Umgebungsverdeckung, Wasser-Spiegelungen, die Sichtweite von Bewuchs und Figuren und wie weit Stoff und Haare simuliert werden.</p></div>
+          <p class="soft small">Die Grafikstufe deckelt die Pixeldichte (Kino Ultra bis 2,0, Hoch bis 1,5, Mobil Querformat 1,25 – 1,5) und steuert Schattenkarten, Wasser-Spiegelung, Sonnenstrahlen, Gischt und Sichtweiten.</p></div>
         <div class="set-group"><h3>Leistung</h3>
           ${toggleHtml('dynres', 'Dynamische Auflösung', s.dynamicResolution, 'Fällt die Bildrate unter 50, rechnet das Spiel kurz mit weniger Pixeln (höchstens bis 75 % der Bildschärfe) und geht zurück, sobald es wieder flüssig läuft.')}
           ${toggleHtml('fps', 'Bildrate anzeigen', s.showFps, 'Bilder pro Sekunde und Grafikstufe in der Kapitänstafel.')}</div>
         <div class="set-group"><h3>Dein Gerät</h3><div class="facts">
           <div>Aktuelle Stufe<b>${QUALITY_TIERS[cur].label}${s.qualityAuto ? ' (automatisch)' : ''}</b></div>
           <div>Renderauflösung<b>${size.w} × ${size.h}${g.renderer.dynRes.scale < 0.999 ? ` (dynamisch ${Math.round(g.renderer.dynRes.scale * 100)} %)` : ''}</b></div>
+          <div>Pixeldichte<b>${g.renderer.pixelRatio().toFixed(2)} (Deckel ${g.renderer.dprCap().toFixed(2)})</b></div>
           <div>Erkanntes Gerät<b>${esc(g.detected.reason)}</b></div>
           <div>Vorschlag<b>${QUALITY_TIERS[g.detected.tier].label}</b></div>
           <div>Grafikschnittstelle<b>WebGL 2${g.webgpu === 'ja' ? ' (WebGPU wäre verfügbar)' : ''}</b></div>

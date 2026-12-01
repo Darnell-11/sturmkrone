@@ -1,15 +1,16 @@
-// Farbe des Meeres nach Wassertiefe (Phase 4.4C) – rein, ohne three.js: dieselben Zahlen erzeugen den GLSL-Code des Meeres (world/ocean.ts) und
-// die Rechnung auf der CPU (Tests, Werkzeuge). Die Tiefe kommt ohne eigenen Tiefen-Durchgang aus dem Küstenabstandsfeld (`Ocean.setIslands`): in
-// Strandlagunen kristallklares Smaragd-Türkis, über der Böschung Azur, auf offener See sattes Kobaltblau.
+// Farbe des Meeres nach Wassertiefe (Phase 4.4C, 4.94A) – rein, ohne three.js: dieselben Zahlen erzeugen den GLSL-Code des Meeres (world/ocean.ts)
+// und die Rechnung auf der CPU (Tests, Werkzeuge). Die Tiefe kommt ohne eigenen Tiefen-Durchgang aus dem Küstenabstandsfeld (`Ocean.setIslands`).
+// 4.94A: flaches Küstenwasser bis 4 m ist glasklares Karibik-Türkis (#2DD4BF am Strand, #0EA5E9 zur Kante hin), darunter fällt die Farbe rasch
+// in das satte Saphirblau der Hochsee (#062846).
 
 /** Übergänge der Wasserfarbe: Tiefe in Metern (lagoon, shallow, mid) bzw. Küstenabstand in Metern (abyss, offene See) */
 export const OCEAN_DEPTH = {
-  /** Smaragd-Lagune → Türkis (flache Strandlagunen bis etwa 2,5 m) */
-  lagoon: [0.4, 2.6] as const,
-  /** Türkis → Azur (unter etwa 6 m bleibt das Wasser türkis) */
-  shallow: [5.0, 10.0] as const,
-  /** Azur → Tiefblau über der Böschung */
-  mid: [9.0, 30.0] as const,
+  /** Smaragd-Lagune → Karibik-Türkis #2DD4BF (knietiefes Wasser am Strand) */
+  lagoon: [0.3, 1.6] as const,
+  /** Türkis #2DD4BF → Azur-Türkis #0EA5E9 (das flache Küstenwasser bis 4 m) */
+  shallow: [1.8, 4.0] as const,
+  /** ab 4 m Tiefe: Azur-Türkis → Saphirblau der Hochsee */
+  mid: [4.0, 9.5] as const,
   /** Tiefblau → Kobalt der offenen See (Küstenabstand; das Feld reicht 255 m weit) */
   abyss: [150, 250] as const,
 };
@@ -17,8 +18,12 @@ export const OCEAN_DEPTH = {
 /** Tönung von Lagune und offener See gegenüber den Tageszeit-Farben (siehe Environment): Anteil und Zielfarbe (linear) */
 export const OCEAN_TINT = {
   lagoon: { k: 0.42, rgb: [0.08, 0.8, 0.6] as const },
-  abyss: { k: 0.55, rgb: [0.03, 0.13, 0.42] as const },
+  // 4.94A: Farbton von #062846 (Saphir-/Ozeanblau, linear), kräftiger eingemischt
+  abyss: { k: 0.75, rgb: [0.0018, 0.0212, 0.0612] as const },
 };
+
+/** Flachwasser-Grenze der Art Direction (m): bis hierher Türkis, darunter Saphir */
+export const SHALLOW_LIMIT_M = 4;
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 /** GLSL-gleiches smoothstep */

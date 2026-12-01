@@ -14,7 +14,7 @@ import { TOUCH_FOOT, TOUCH_SEA } from '../src/data/touchLayout';
 import { SPLIT_FRAME_MS, beginShipSplit, cancelShipSplit, pendingShipSplits, pumpShipSplits, splitShipModel, updateShipSplit } from '../src/entities/ship/shipSplit';
 import { releaseIndexOnly } from '../src/render/dispose';
 import { RESOLUTION, RESOLUTION_LABEL, RESOLUTION_MODES, renderPixelRatio, renderSize } from '../src/render/resolution';
-import { QUALITY_IDS, QUALITY_TIERS, tierFeatures } from '../src/data/qualityTiers';
+import { QUALITY_IDS, QUALITY_TIERS, mobileDprCap, tierFeatures } from '../src/data/qualityTiers';
 import { SETTINGS_TAB_KEYS, defaultSettings, sanitizeSettings } from '../src/core/settings';
 import { GRADE_BLEND, ULTIMATE_CINEMATICS, UltimateCinematics } from '../src/graphics/ultimateCinematics';
 import { SKYFALL_ULTIMATE, ULTIMATES, ULTIMATE_ORDER } from '../src/data/cataclysms';
@@ -464,17 +464,22 @@ describe('Monitor-Auflösung unabhängig von den Grafikstufen', () => {
     expect(renderSize('1080p', 390, 844, 3).w).toBeLessThanOrEqual(1080);
   });
 
-  it('die Grafikstufe ändert die Auflösung nie – sie hat kein Pixelverhältnis mehr; der Renderer fragt nur die Einstellung', () => {
+  it('4.94A: die Stufe deckelt nur die Pixeldichte (Kino Ultra 2,0, Hoch 1,5, Mobil 1,25 – 1,5); die Auflösungs-Einstellung bleibt die Quelle', () => {
     for (const q of QUALITY_IDS) {
       const c = QUALITY_TIERS[q] as unknown as Record<string, unknown>;
       expect('pixelRatio' in c).toBe(false);
       expect('supersample' in c).toBe(false);
       expect('maxPixels' in c).toBe(false);
     }
-    // gleiche Eingaben, jede Stufe: gleiche Auflösung (die Funktion kennt keine Stufe)
+    expect(QUALITY_TIERS.ultra.dprCap).toBe(2);
+    expect(QUALITY_TIERS.high.dprCap).toBe(1.5);
+    expect(mobileDprCap(4)).toBe(1.25);
+    expect(mobileDprCap(8)).toBe(1.5);
+    expect(mobileDprCap(null)).toBe(1.5);
+    // die Funktion der Auflösung kennt weiter keine Stufe; der Renderer nimmt das Minimum aus Einstellung und Stufen-Deckel
     expect(renderPixelRatio.length).toBe(4);
     const r = readFileSync('src/render/renderer.ts', 'utf8');
-    expect(r).toMatch(/return renderPixelRatio\(this\.resolution, innerWidth, innerHeight, window\.devicePixelRatio \|\| 1\);/);
+    expect(r).toMatch(/Math\.min\(renderPixelRatio\(this\.resolution, innerWidth, innerHeight, window\.devicePixelRatio \|\| 1\), this\.dprCap\(\)\)/);
     expect(r).not.toMatch(/c\.supersample/);
   });
 
@@ -487,12 +492,14 @@ describe('Monitor-Auflösung unabhängig von den Grafikstufen', () => {
       expect(f[i].vegetation).toBeGreaterThan(f[i - 1].vegetation);
       expect(f[i].cloth).toBeGreaterThanOrEqual(f[i - 1].cloth);
     }
-    expect(f[0].bloom).toBe(false);
+    // 4.94A: jede Stufe hat Bloom und Schatten (eine Shader-Fassung); die Stufen unterscheiden sich in Größen und Reichweiten
+    expect(f[0].bloom).toBe(true);
     expect(f[f.length - 1].bloom).toBe(true);
-    expect(f[0].shadowTexels).toBe(0);
-    expect(f[0].waterReflections).toBe(0);
-    expect(f[f.length - 1].waterReflections).toBe(2);
-    expect(f[f.length - 1].cloth).toBeGreaterThan(f[0].cloth * 2);
+    expect(f[0].shadowTexels).toBeGreaterThan(0);
+    expect(f[0].waterReflections).toBe(1);
+    expect(f[f.length - 1].waterReflections).toBe(3);
+    expect(f[f.length - 1].cloth).toBeGreaterThan(f[0].cloth * 1.5);
+    expect(f[f.length - 1].dprCap).toBeGreaterThan(f[0].dprCap);
   });
 
   it('Einstellung „Auflösung / Bildschärfe“: Standard Automatisch, gesäubert, im Reiter Grafik, deutsche Namen', () => {
@@ -522,6 +529,6 @@ describe('Ozean: kein Kachel-/Gitter-Muster in der Ferne', () => {
     expect(o).toMatch(/vec2 skWarp = /);
     expect(o).toMatch(/rq \/ 61\.7/);
     expect(o).toMatch(/float skHgtK = 1\.0 - smoothstep\(140\.0, 520\.0, camD\)/);
-    expect(o).toMatch(/sk-ocean32-/);
+    expect(o).toMatch(/sk-ocean33-/);
   });
 });

@@ -12,6 +12,10 @@ import {
   type Texture,
 } from 'three';
 import { WAVES, WORLD_RADIUS } from '../data/world';
+import { PIPELINE, RENDER_LOOK, type TierUniforms } from '../data/qualityTiers';
+import { cubeUvDefines, envShared } from '../render/ibl';
+import { planarShared } from '../render/planarReflection';
+import { toonShared } from '../render/toon';
 import { WATER_ALPHA } from '../render/outline';
 import { SEA_COLOR_GLSL } from '../data/oceanLook';
 import { forgeSet } from '../graphics/pbrMaterialForge';
@@ -29,12 +33,14 @@ const SOFT_RAMP = (() => {
   return markShared(t);
 })();
 
+const LIT_KNEE = RENDER_LOOK.litShoulder.knee.toFixed(3);
+const LIT_SHOULDER = RENDER_LOOK.litShoulder.shoulder.toFixed(2);
 const G = 9.81;
 // deckt die ganze Meeresscheibe (seit 4.5C 15 930 m Radius: rund 8 m je Texel; Inseln liegen alle innerhalb von 15 500 m)
 const SHORE_SIZE = WORLD_RADIUS * 2.04;
 // Auflösung wächst mit der Welt: eine Zelle bleibt rund 5,5 m groß (sonst würden Brandung und Flachwasser grob); seit 4.3B 4096 × 4096 (ein Byte je Zelle)
 const SHORE_RES = 4096;
-const MAX_WAKE = 32;
+const MAX_WAKE = PIPELINE.wake;
 /** Schiffe, deren Rumpfschaum und Bugwelle das Wasser zeichnet (das eigene und die nächsten) */
 const MAX_HULL = 6;
 /** Wellen laufen mit einem Bruchteil der echten Tiefwasser-Geschwindigkeit: im Spiel wirkt das Meer sonst wie ein reißender Fluss */
@@ -94,6 +100,7 @@ export const GERSTNER_GLSL = /* glsl */ `
  *  den gespeicherten Spurpunkten und bleibt in Kurven dort, wo das Schiff gefahren ist, statt am Heck zu schwenken.
  *  Läuft im Vertex-Shader (echte Geometrie) und im Fragment-Shader (Normale per Differenz). */
 function hullGlsl(wakeN: number): string { return /* glsl */ `
+  uniform float uWakeN;
   uniform vec4 uHull[${MAX_HULL}];
   uniform vec4 uHullD[${MAX_HULL}];
   uniform vec4 uWake[${MAX_WAKE}];
@@ -154,11 +161,13 @@ function hullGlsl(wakeN: number): string { return /* glsl */ `
     float idxK = 1.0;
     bs = 0.0; bage = 0.0; bhw = 0.0; bspd = 0.0; bstr = 0.0;
     for (int i = 0; i < ${wakeN}; i++) {
+      // die Stufe begrenzt die genutzten Spurpunkte über ein Uniform (gleiches Programm auf jeder Stufe)
+      if (float(i) >= uWakeN) break;
       vec4 w = uWake[i];
       if (w.w <= 0.0) continue;
       vec2 d0 = p - w.xy;
       if (dot(d0, d0) > 6400.0) continue;
-      vec4 w2 = (i + 1 < ${wakeN}) ? uWake[i + 1] : vec4(0.0);
+      vec4 w2 = (float(i) + 1.0 < uWakeN) ? uWake[i + 1] : vec4(0.0);
       bool two = w2.w > 0.0;
       vec4 d1 = uWakeD[i];
       vec4 d2 = two ? uWakeD[i + 1] : d1;
@@ -180,7 +189,7 @@ function hullGlsl(wakeN: number): string { return /* glsl */ `
         float beyond = (!two || (tt <= 0.0 && i == 0)) ? abs(dot(e, dir)) : 0.0;
         endK = 1.0 - smoothstep(0.0, 4.0 + bhw * 1.5, beyond);
         // die letzten Spurpunkte des Feldes blenden aus (sonst endet die Spur bei Tempo mit einer hellen Querlinie, bevor das Alter sie auflöst)
-        idxK = 1.0 - smoothstep(float(${wakeN}) - 10.0, float(${wakeN}) - 2.0, float(i) + tt);
+        idxK = 1.0 - smoothstep(uWakeN - 10.0, uWakeN - 2.0, float(i) + tt);
       }
     }
     bstr *= endK * idxK;
@@ -290,8 +299,18 @@ export class Ocean {
     /** Kleinwellen aus der Schmiede (Satz `wasser`, 1024 px): Normalkarte und Stärke nach Grafikstufe (0 aus, 0,5 eine Lage, 1 zwei Lagen) */
     uWaterN: { value: null as Texture | null },
     uWaterK: { value: 1 },
-    /** Lichtstreuung durch dünne Wellenkämme im Gegenlicht (ab Hoch) */
+    /** Lichtstreuung durch dünne Wellenkämme im Gegenlicht (Stärke je Stufe) */
     uSss: { value: 1 },
+    /** 4.94A – Stufen-Uniforms (gleiches Programm auf jeder Stufe): Stufe 0 … 2, Stärke der Lichtnetze, genutzte Kielwasser-Punkte */
+    uQualityTier: { value: 1 },
+    uCausticsStrength: { value: 1 },
+    uWakeN: { value: MAX_WAKE as number },
+    /** HDR-Umgebungskarte des Himmels (PMREM, render/ibl.ts) und ihr Schalter; Planar-Spiegelung (render/planarReflection.ts) */
+    uSkEnv: envShared.map,
+    uEnvOn: toonShared.envOn,
+    uPlanar: planarShared.uPlanar,
+    uPlanarVP: planarShared.uPlanarVP,
+    uUsePlanarReflection: planarShared.uUsePlanarReflection,
     uFoam: { value: new Color(0xffffff) },
     uZenith: { value: new Color(0x2a7fd6) },
     uHorizon: { value: new Color(0xbfe8ff) },
@@ -327,7 +346,8 @@ export class Ocean {
     this.uniforms.uTrenchD.value.set(hw, t.depth, soft, 0);
   }
   private material: MeshToonMaterial;
-  private wakeCount = 16;
+  private wakeCount = MAX_WAKE;
+  private gridSegs = 96;
   /** Schiffe mit Wasserverdrängung je Grafikstufe (Handys rechnen weniger) */
   private hullMax = MAX_HULL;
   private tmp = { x: 0, y: 0, z: 0 };
@@ -376,7 +396,7 @@ export class Ocean {
         .replace('#include <project_vertex>', `#include <project_vertex>
           gl_Position.z = min(gl_Position.z, gl_Position.w * 0.999999);`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>
+        .replace('#include <common>', `${cubeUvDefines()}#include <common>
           #define WAKE_N ${wakeN}
           #define HULL_N ${MAX_HULL}
           ${GERSTNER_GLSL}
@@ -385,10 +405,15 @@ export class Ocean {
           uniform float uWorldR;
           uniform vec3 uDeep, uMid, uSand, uShallow, uFoam, uZenith, uHorizon, uSunDir, uSunCol, uLagoon, uAbyss;
           uniform float uSpecK, uWindDir, uWindK, uDetail, uWaterAlpha, uRain, uWaterK, uSss;
+          uniform float uQualityTier, uCausticsStrength, uEnvOn, uUsePlanarReflection;
           uniform sampler2D uWaterN;
+          uniform sampler2D uSkEnv;
+          uniform sampler2D uPlanar;
+          uniform mat4 uPlanarVP;
           ${hullGlsl(wakeN)}
           varying vec3 vSkW;
           varying float vCrest;
+          #include <cube_uv_reflection_fragment>
           vec2 skOsc(float a, float b) { return vec2(sin(uTime * a), cos(uTime * b)) * 2.0; }
           float skHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
           float skNoise(vec2 p) {
@@ -554,13 +579,23 @@ ${SEA_COLOR_GLSL}
           if (skTw > 0.0) skWater = mix(skWater, vec3(0.34, 0.29, 0.21), smoothstep(0.86, 0.98, skTw) * 0.85);
           // Meeresgrund: heller Sand scheint durch das klare Wasser, Rot wird zuerst verschluckt (daher türkis);
           // Lichtnetze (Kaustiken) wandern darüber. Mit der Tiefe verschwindet der Grund.
-          vec2 skCp = vSkW.xz * 0.5;
-          float skC1 = abs(skNoise(skCp + skOsc(0.3, 0.25)) - skNoise(skCp * 1.73 - skOsc(0.21, 0.27)));
-          float skC2 = abs(skNoise(skCp * 2.3 + skOsc(0.27, 0.33) + 7.0) - skNoise(skCp * 3.9 - skOsc(0.18, 0.24)));
-          float caust = pow(max(1.0 - clamp(skC1 * 2.4, 0.0, 1.0), 1e-4), 6.0) * 0.75 + pow(max(1.0 - clamp(skC2 * 2.8, 0.0, 1.0), 1e-4), 6.0) * 0.55;
-          float skCFade = (1.0 - smoothstep(70.0, 260.0, camD)) * uSpecK;
+          // 4.94A: tanzende Sonnenlicht-Netze. Die Lesestelle wird von der Wellen-Normale gebrochen (das Netz wandert und atmet mit jeder
+          // Welle), zwei Netzgrößen laufen gegeneinander; scharfe, helle Fäden statt weicher Flecken. Stärke je Stufe (uCausticsStrength).
+          float caust = 0.0;
+          float skCFade = (1.0 - smoothstep(70.0, 260.0, camD)) * uSpecK * uCausticsStrength;
+          if (skCFade > 0.003 && skZ < 9.0) {
+            vec2 skCp = (vSkW.xz + skNf.xz * (0.9 + 0.5 * skZ)) * 0.5;
+            float skC1 = abs(skNoise(skCp + skOsc(0.3, 0.25)) - skNoise(skCp * 1.73 - skOsc(0.21, 0.27)));
+            float skC2 = abs(skNoise(skCp * 2.3 + skOsc(0.27, 0.33) + 7.0) - skNoise(skCp * 3.9 - skOsc(0.18, 0.24)));
+            caust = pow(max(1.0 - clamp(skC1 * 2.7, 0.0, 1.0), 1e-4), 11.0) * 1.15 + pow(max(1.0 - clamp(skC2 * 3.1, 0.0, 1.0), 1e-4), 11.0) * 0.72;
+            // feinstes Geflecht nur ab „Hoch“ und nur nah (dritte, kleine Netzgröße)
+            if (uQualityTier > 0.5 && camD < 60.0) {
+              float skC3 = abs(skNoise(skCp * 5.3 - skOsc(0.36, 0.31) + 3.0) - skNoise(skCp * 8.1 + skOsc(0.29, 0.22)));
+              caust += pow(max(1.0 - clamp(skC3 * 3.4, 0.0, 1.0), 1e-4), 8.0) * 0.4 * (1.0 - smoothstep(25.0, 60.0, camD));
+            }
+          }
           vec3 skAbs = exp(-vec3(0.62, 0.11, 0.05) * skZ * 1.7);
-          vec3 skBed = uSand * (0.74 + 0.2 * skNoise(vSkW.xz * 0.8 + 3.0) + caust * 1.15 * skCFade) * skAbs;
+          vec3 skBed = uSand * (0.74 + 0.2 * skNoise(vSkW.xz * 0.8 + 3.0) + caust * 1.35 * skCFade) * skAbs;
           float skVis = exp(-skZ * 0.55);
           vec3 skBase = mix(skWater, skBed * 0.95 + skWater * 0.2, clamp(skVis * 1.05, 0.0, 1.0));
           // Großflächige Farbfelder: Strömungen und Plankton färben das Meer mal türkisgrün, mal tiefblau (langsam, ohne Wandern)
@@ -602,7 +637,7 @@ ${SEA_COLOR_GLSL}
           float coast = 1.0 - smoothstep(0.0, 5.5 + 4.0 * skSurfK, sd + (nz - 0.5) * 3.5);
           // blasiger Küstenschaum: dichte Kante, nach außen zerfasernde Spitze statt glatter Fläche
           float bub = skNoise(vSkW.xz * 2.2 + skOsc(0.25, 0.18)) * 0.6 + skNoise(vSkW.xz * 5.5 - skOsc(0.31, 0.22)) * 0.4;
-          float coastFoam = coast * smoothstep(0.58 - coast * 0.5, 0.72 - coast * 0.45, bub);
+          float coastFoam = coast * smoothstep(0.52 - coast * 0.5, 0.66 - coast * 0.45, bub);
           float wash = (1.0 - smoothstep(0.0, 9.0 + 8.0 * skSurfK, sd + (nz - 0.5) * 6.0)) * (0.5 + 0.5 * sin(uTime * (0.85 + 0.4 * skSurfK) + nz * 7.0));
           float washFoam = wash * smoothstep(0.4, 0.68, bub);
           skFoam = max(skFoam, max(max(bands * smoothstep(0.32, 0.58, bub) * 0.85, coastFoam * 0.96), washFoam * 0.7));
@@ -709,6 +744,12 @@ ${SEA_COLOR_GLSL}
             // Wasser streut wenig Licht zurück: der diffuse Anteil bleibt gedämpft (Schaum ausgenommen),
             // die Helligkeit kommt aus Himmelsspiegelung, Sonnenglanz und Licht im Wasserkörper
             outgoingLight *= mix(0.6, 1.0, skFoam);
+            // 4.94A – Schulter für das beleuchtete Wasser und den Schaum (RENDER_LOOK.litShoulder): bleibt unter der Bloom-Schwelle; darüber
+            // liegen nur Sonnenglitzern, Glanz und Spiegelungen, die danach dazukommen
+            {
+              float skL0 = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+              if (skL0 > ${LIT_KNEE}) { float skX = skL0 - ${LIT_KNEE}; outgoingLight *= (${LIT_KNEE} + skX / (1.0 + skX * ${LIT_SHOULDER})) / skL0; }
+            }
             vec3 Nw = normalize(inverseTransformDirection(normal, viewMatrix));
             vec3 Vw = normalize(cameraPosition - vSkW);
             float nv = clamp(dot(Nw, Vw), 1e-3, 1.0);
@@ -724,6 +765,26 @@ ${SEA_COLOR_GLSL}
             vec3 skyC = mix(uHorizon, uZenith, pow(clamp(R.y, 0.0, 1.0), 0.55));
             skyC = mix(skyC, uHorizon * 1.12, (1.0 - clamp(R.y * 3.0, 0.0, 1.0)) * 0.35);
             skyC += uSunCol * (pow(sdot, 6.0) * 0.28 + pow(sdot, 40.0) * 0.5) * uSpecK;
+            // 4.94A – HDR-Umgebungskarte (PMREM aus dem Himmel, render/ibl.ts): Wolken, Abendrot und Sonnenhof spiegeln sich im Wasser;
+            // die Sonnenscheibe selbst bleibt dem Glanz unten überlassen (begrenzt), rauer mit Wind und Entfernung
+            if (uEnvOn > 0.5) {
+              float skEr = clamp(0.06 + 0.1 * uWindK + 0.3 * smoothstep(60.0, 900.0, camD), 0.04, 0.6);
+              vec3 skEnvC = min(textureCubeUV(uSkEnv, R, skEr).rgb, vec3(1.7));
+              skyC = mix(skyC, skEnvC + uSunCol * pow(sdot, 40.0) * 0.3 * uSpecK, 0.72);
+            }
+            // 4.94A – Echtzeit-Planar-Spiegelung (Kino Ultra): Schiffe, Laternen und Klippen aus dem gespiegelten Bild; die Wellen-Normale
+            // verzieht die Lesestelle. Alpha ≥ 0,5 = Geometrie (ersetzt den Himmel), darunter nur Leuchten (addiert). Bei schwerer See
+            // (hohe Wellen, die Ebene stimmt dann nicht mehr) weich zurück zur Umgebungskarte.
+            if (uUsePlanarReflection > 0.003) {
+              vec4 skPc = uPlanarVP * vec4(vSkW.x, 0.0, vSkW.z, 1.0);
+              if (skPc.w > 0.01) {
+                vec2 skPuv = skPc.xy / skPc.w + Nw.xz * (0.045 / (1.0 + camD * 0.012));
+                vec4 skPr = texture2D(uPlanar, clamp(skPuv, 0.002, 0.998));
+                float skPm = smoothstep(0.3, 0.6, skPr.a);
+                float skPk = uUsePlanarReflection * (1.0 - smoothstep(1.5, 2.6, uWaveScale)) * (1.0 - smoothstep(500.0, 1100.0, camD));
+                skyC = mix(skyC, skPr.rgb, skPm * skPk) + skPr.rgb * (1.0 - skPm) * skPk;
+              }
+            }
             outgoingLight = mix(outgoingLight, skyC, fr * 0.78);
             // Sonnenglanz: GGX-Spiegelung an den Wellenfacetten. Rauer mit Wind, Entfernung und Seegang, damit
             // die Glitzerbahn zum Horizont hin breit und weich wird (kein Flimmern) und nah an der Kamera funkelt
@@ -766,7 +827,8 @@ ${SEA_COLOR_GLSL}
             float thin = clamp(skCrestF * 1.6 + 0.2, 0.0, 1.0) * smoothstep(-0.4, 1.6, skD.y);
             float face = clamp(1.0 - abs(Nw.y), 0.0, 1.0);
             // smaragdgrüne Lichtdurchlässigkeit hoher, dünner Kämme (4.4C: ab Hoch, uSss)
-            vec3 sssCol = mix(uShallow, vec3(0.12, 0.92, 0.62), 0.55);
+            // 4.94A: türkises Durchscheinen (Karibik-Türkis #2DD4BF) statt Smaragdgrün
+            vec3 sssCol = mix(uShallow, vec3(0.027, 0.658, 0.52), 0.6) * 1.25;
             float skHigh = smoothstep(0.2, 1.6, skD.y);
             outgoingLight += sssCol * back * (thin * (0.6 + 0.45 * skHigh) + face * 0.45) * 0.75 * uSpecK * (1.0 - skFoam) * uSss;
             // Wasserkörper je nach Blickwinkel: steil hinabgeschaut dunkler und tiefer, mit Aufhellung durch Streulicht
@@ -786,26 +848,30 @@ ${SEA_COLOR_GLSL}
           // die das Bild danach wieder undurchsichtig machen – sonst wäre das Wasser auf manchen Handys durchsichtig)
           gl_FragColor.a = uWaterAlpha;`);
     };
-    mat.customProgramCacheKey = () => `sk-ocean32-${wakeN}`;
+    mat.customProgramCacheKey = () => `sk-ocean33-${wakeN}`;
     // Kaskaden-Schatten: auch ein neu gebautes Wassermaterial zählt alle Kaskaden als ein Licht
     ensureCsm(mat);
     return mat;
   }
 
-  /** Auflösung und Kielwasser-Punkte je Grafikstufe */
-  setDetail(detail: number, wakeCount: number) {
-    this.uniforms.uDetail.value = detail <= 0.5 ? 0 : Math.min(1, detail);
-    // Kleinwellen aus der Karte: Mittel eine Lage, ab Hoch zwei; Streuung im Kamm ab Hoch (4.4C)
-    this.uniforms.uWaterK.value = detail <= 0.5 ? 0 : detail < 1 ? 0.5 : 1;
-    this.uniforms.uSss.value = detail >= 1 ? 1 : 0;
-    this.hullMax = detail <= 0.5 ? 2 : detail < 1 ? 3 : MAX_HULL;
-    this.mesh.geometry.dispose();
-    this.mesh.geometry = buildGrid(Math.max(48, Math.round(160 * detail)));
-    if (wakeCount !== this.wakeCount) {
-      this.wakeCount = wakeCount;
-      this.material.dispose();
-      this.material = this.makeMaterial();
-      this.mesh.material = this.material;
+  /**
+   * Stufe anwenden (4.94A): nur Uniforms und die Gitterauflösung – das Material und sein Programm bleiben auf jeder Stufe dieselben
+   * (bis 4.9.3e entstand je Stufe ein neues Wassermaterial mit eigener Kielwasser-Schleife).
+   */
+  setDetail(detail: number, fx: TierUniforms) {
+    const u = this.uniforms;
+    u.uDetail.value = Math.min(1, Math.max(0.5, detail));
+    u.uWaterK.value = fx.waterK;
+    u.uSss.value = fx.sss;
+    u.uQualityTier.value = fx.tier;
+    u.uCausticsStrength.value = fx.caustics;
+    u.uWakeN.value = Math.max(4, Math.min(MAX_WAKE, fx.wakeN));
+    this.hullMax = Math.max(1, Math.min(MAX_HULL, fx.hulls));
+    const segs = Math.max(48, Math.round(160 * detail));
+    if (segs !== this.gridSegs) {
+      this.gridSegs = segs;
+      this.mesh.geometry.dispose();
+      this.mesh.geometry = buildGrid(segs);
     }
   }
 
@@ -855,7 +921,7 @@ ${SEA_COLOR_GLSL}
     const arr = this.uniforms.uWake.value, dat = this.uniforms.uWakeD.value;
     for (let i = 0; i < MAX_WAKE; i++) {
       const p = points[i];
-      if (p && i < this.wakeCount) { arr[i].set(p.x, p.z, p.age, p.strength); dat[i].set(p.dx, p.dz, p.hw, p.spd); }
+      if (p && i < this.uniforms.uWakeN.value) { arr[i].set(p.x, p.z, p.age, p.strength); dat[i].set(p.dx, p.dz, p.hw, p.spd); }
       else { arr[i].set(0, 0, 0, 0); dat[i].set(0, 0, 0, 0); }
     }
   }

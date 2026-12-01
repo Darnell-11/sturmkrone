@@ -37,6 +37,11 @@ describe('Spielschleife', () => {
 describe('Einstellungen', () => {
   it('kennt die Stufe Ultra', () => {
     expect(sanitizeSettings({ quality: 'ultra' }).quality).toBe('ultra');
+    // 4.94A: alte Stufennamen werden abgebildet (Niedrig/Mittel → Mobil Querformat, Maximal → Kino Ultra)
+    expect(sanitizeSettings({ quality: 'low' }).quality).toBe('mobile');
+    expect(sanitizeSettings({ quality: 'mid' }).quality).toBe('mobile');
+    expect(sanitizeSettings({ quality: 'max' }).quality).toBe('ultra');
+    expect(sanitizeSettings({ quality: 'quatsch' }).quality).toBeNull();
   });
 
   it('ersetzt kaputte Werte durch Standardwerte', () => {
@@ -71,19 +76,20 @@ describe('Grafikstufen-Erkennung', () => {
   const tier = (p: Partial<DeviceInfo>) => detectTier({ ...base, ...p }).tier;
 
   it('wählt passende Stufen', () => {
-    expect(tier({ gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11)' })).toBe('max');
+    // 4.94A, drei Stufen: sehr starke Karten „Kino Ultra“, übliche PC-Karten „Hoch“, schwache Rechner und jedes Handy „Mobil Querformat“
+    expect(tier({ gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11)' })).toBe('high');
     expect(tier({ gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Direct3D11)' })).toBe('ultra');
     expect(tier({ gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11)' })).toBe('ultra');
-    expect(tier({ gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11)' })).toBe('max');
+    expect(tier({ gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11)' })).toBe('high');
     expect(tier({ gpu: 'ANGLE (AMD, AMD Radeon RX 580 Direct3D11)' })).toBe('high');
-    expect(tier({ gpu: 'ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11)' })).toBe('mid');
-    expect(tier({ gpu: 'Google SwiftShader' })).toBe('low');
-    expect(tier({ webgl2: false })).toBe('low');
-    expect(tier({ mobile: true, gpu: 'Adreno (TM) 660' })).toBe('mid');
-    expect(tier({ mobile: true, gpu: 'Mali-G52' })).toBe('low');
-    expect(tier({ mobile: true, gpu: 'Adreno (TM) 750', memoryGb: 8 })).toBe('high');
-    expect(tier({ mobile: true, gpu: 'Apple GPU', memoryGb: null })).toBe('mid');
-    expect(tier({ mobile: true, gpu: 'Adreno (TM) 660', memoryGb: 2 })).toBe('low');
+    expect(tier({ gpu: 'ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11)' })).toBe('mobile');
+    expect(tier({ gpu: 'Google SwiftShader' })).toBe('mobile');
+    expect(tier({ webgl2: false })).toBe('mobile');
+    expect(tier({ mobile: true, gpu: 'Adreno (TM) 660' })).toBe('mobile');
+    expect(tier({ mobile: true, gpu: 'Mali-G52' })).toBe('mobile');
+    expect(tier({ mobile: true, gpu: 'Adreno (TM) 750', memoryGb: 8 })).toBe('mobile');
+    expect(tier({ mobile: true, gpu: 'Apple GPU', memoryGb: null })).toBe('mobile');
+    expect(tier({ mobile: true, gpu: 'Adreno (TM) 660', memoryGb: 2 })).toBe('mobile');
   });
 
   it('misst die Leistung, wenn der Browser den Namen verbirgt', () => {
@@ -97,12 +103,12 @@ describe('Grafikstufen-Erkennung', () => {
     expect(needsBench({ ...base, gpu: 'Google SwiftShader' })).toBe(false);
     // RTX 5070 Ti misst ≈ 0,1 ms je Durchgang
     expect(detectTier({ ...base, gpu: ff }, 0.1).tier).toBe('ultra');
-    expect(detectTier({ ...base, gpu: ff }, 0.3).tier).toBe('max');
-    expect(detectTier({ ...base, gpu: 'WebKit WebGL' }, 5).tier).toBe('mid');
-    expect(detectTier({ ...base, gpu: 'WebKit WebGL', mobile: true }, 0.1).tier).toBe('high');
+    expect(detectTier({ ...base, gpu: ff }, 0.3).tier).toBe('high');
+    expect(detectTier({ ...base, gpu: 'WebKit WebGL' }, 5).tier).toBe('mobile');
+    expect(detectTier({ ...base, gpu: 'WebKit WebGL', mobile: true }, 0.1).tier).toBe('mobile');
     // so langsam, dass nur Software-Grafik in Frage kommt
     const sw = detectTier({ ...base, gpu: 'WebKit WebGL' }, 200);
-    expect(sw.tier).toBe('low');
+    expect(sw.tier).toBe('mobile');
     expect(sw.software).toBe(true);
     expect(detectTier({ ...base, gpu: 'Google SwiftShader' }).software).toBe(true);
   });

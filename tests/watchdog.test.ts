@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PerfWatchdog, budgetConfig } from '../src/render/watchdog';
-import { QUALITY_TIERS } from '../src/data/qualityTiers';
+import { QUALITY_TIERS, permutationKey } from '../src/data/qualityTiers';
 
 /** Simuliert Bilder mit fester Bildrate über n Sekunden; liefert alle Stufenwechsel */
 function run(w: PerfWatchdog, fps: number, seconds: number): number[] {
@@ -60,14 +60,23 @@ describe('Leistungs-Wächter', () => {
     expect(w.level).toBe(0);
   });
 
-  it('Sparstufen senken Schatten, AO und Partikel', () => {
-    const base = QUALITY_TIERS.max;
-    const l1 = budgetConfig(base, 1), l3 = budgetConfig(base, 3);
+  it('Sparstufen senken Schatten, AO und Partikel – aber nie die Shader-Fassung (4.94A)', () => {
+    const base = QUALITY_TIERS.ultra;
+    const l1 = budgetConfig(base, 1), l2 = budgetConfig(base, 2), l3 = budgetConfig(base, 3);
     expect(l1.shadows.mapSize).toBeLessThan(base.shadows.mapSize);
-    expect(l1.post.ambientOcclusion!.dirs).toBeLessThan(base.post.ambientOcclusion!.dirs);
+    expect(l1.post.ambientOcclusion!.scale).toBeLessThan(base.post.ambientOcclusion!.scale);
+    expect(l2.post.ambientOcclusion).toBeNull();
+    expect(l2.shadows.stride).toBeGreaterThan(base.shadows.stride);
     expect(l3.post.ambientOcclusion).toBeNull();
-    expect(l3.shadows.cascades).toBe(1);
+    expect(l3.post.depthOfField).toBe(false);
+    expect(l3.planar).toBe(0);
     expect(l3.particles).toBeLessThan(base.particles);
     expect(budgetConfig(base, 0)).toBe(base);
+    // die Zahl der Kaskaden und alles, was Programme bestimmt, bleibt auf jeder Sparstufe gleich
+    for (const c of [l1, l2, l3]) {
+      expect(c.shadows.cascades).toBe(base.shadows.cascades);
+      expect(c.shadows.enabled).toBe(true);
+      expect(permutationKey(c)).toBe(permutationKey(base));
+    }
   });
 });

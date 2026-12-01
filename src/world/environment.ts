@@ -1,6 +1,6 @@
 import { Color, DirectionalLight, Fog, HemisphereLight, Vector3, type PerspectiveCamera, type Scene } from 'three';
 import { DAY_MINUTES, WEATHER_IDS, type WeatherId } from '../data/world';
-import { CAMERA_PLANES, RENDER_LOOK, type QualityConfig } from '../data/qualityTiers';
+import { CAMERA_PLANES, PIPELINE, RENDER_LOOK, type QualityConfig } from '../data/qualityTiers';
 import { OCEAN_TINT } from '../data/oceanLook';
 import { atmosphereAt, createAtmoState, type Rgb3 } from './regionAtmosphere';
 import { DAY_PHASES, phaseWeights, type DayPhase } from './timeOfDay';
@@ -19,6 +19,10 @@ import { createPalette, samplePalette } from './timeOfDay';
 import { Weather, type RainLook } from './weather';
 import { lampLight } from '../render/lamps';
 import { WorldEdge } from './worldEdge';
+import { deckWetTarget, FIGHTER_LIGHT, godRayStrength, stormOf } from '../data/lightLook';
+import { godRayShared } from '../render/renderer';
+import { wetShared } from '../render/wetness';
+import { noMirror } from '../render/planarReflection';
 import { smokeShared } from './smoke';
 
 /** Rückstrahl von hellem Sand und flachem Türkiswasser: Schatten bleiben frisch statt braun oder schwarz */
@@ -55,9 +59,8 @@ export class Environment {
   /** Größte Texturgröße der Grafikkarte (setzt das Spiel) */
   maxTex = 4096;
   private shadowExtent = 40;
-  /** 1 = jedes Bild, 2 = jedes zweite Bild neue Schattenkarte (siehe update) */
-  shadowStride = 1;
-  private shadowTick = 0;
+  /** Takt der Schatten-Kaskaden (aus der Stufe): 1 = die nächste jedes Bild, 2 = jedes zweite; die ferneren entsprechend seltener */
+  private csmStride = 1;
   private tmpCol = new Color();
   private tmpZenith = new Color();
   /** Regions-Atmosphäre am Fokus (4.4C, wird je Bild überschrieben) */
@@ -107,6 +110,8 @@ export class Environment {
     this.sun.shadow.normalBias = 0.05;
     scene.add(this.sun, this.sun.target, this.hemi, this.ocean.mesh);
     this.sky = new Sky(scene);
+    // 4.94A: Meer, Himmel, Sonne und Wolken fehlen im Planar-Spiegelbild (der Himmel spiegelt aus der HDR-Umgebungskarte)
+    noMirror(this.ocean.mesh); noMirror(this.sky.dome); noMirror(this.sky.sunMesh); noMirror(this.sky.clouds);
     this.weather = new Weather(scene);
     this.edge = new WorldEdge(scene, this.sky.cloudU.uMap.value);
   }
@@ -117,47 +122,66 @@ export class Environment {
     this.viewDistance = c.viewDistance;
     this.hazeRange = c.hazeRange;
     this.setupCsm(c);
-    const sh = this.sun.shadow;
-    // mit Kaskaden übernehmen deren Lichter Licht und Schatten der Sonne
-    this.sun.castShadow = c.shadows.enabled && !this.csmWant;
-    this.sun.visible = !this.csmWant;
-    if (this.csmWant && sh.map) { sh.map.dispose(); (sh as any).map = null; }
-    // nicht größer als die Grafikkarte erlaubt (8192 bei Ultra)
-    const mapSize = Math.min(c.shadows.mapSize, this.maxTex);
-    if (c.shadows.enabled && sh.mapSize.x !== mapSize) {
-      sh.mapSize.set(mapSize, mapSize);
-      sh.map?.dispose();
-      (sh as any).map = null;
-    }
-    this.shadowExtent = mapSize >= 8192 ? 120 : mapSize >= 4096 ? 80 : mapSize >= 2048 ? 55 : 38;
-    const cam = sh.camera;
-    cam.left = -this.shadowExtent; cam.right = this.shadowExtent; cam.top = this.shadowExtent; cam.bottom = -this.shadowExtent;
-    cam.near = 1; cam.far = 400;
-    cam.updateProjectionMatrix();
-    sh.radius = c.shadows.soft ? 4 : 1.5;
+    // Die Kaskaden-Lichter tragen Licht und Schatten der Sonne auf JEDER Stufe (4.94A): die Sonne selbst bleibt unsichtbar und ohne Schatten –
+    // sie zählt nie als Licht, die Lichtzahl der Szene ist fest.
+    this.sun.castShadow = false;
+    this.sun.visible = false;
 
-    this.ocean.setDetail(c.detail, Math.round(8 + 24 * Math.min(1, c.detail)));
+    this.ocean.setDetail(c.detail, c.fx);
     this.sky.setCloudCount(Math.round(36 * c.detail + 12) + (c.detail >= 1 ? 30 : 0));
     this.weather.setMaxDrops(Math.round(2600 * c.particles));
     this.sky.cloudU.uRange.value = Math.min(2200, Math.max(1100, c.hazeRange * 0.5));
-    this.sky.skyU.uCloudQ.value = c.detail <= 0.5 ? 3 : c.detail < 1 ? 4 : 5;
+    this.sky.skyU.uCloudQ.value = c.fx.cloudOctaves;
+    this.fx.rim = c.fx.rim;
+    this.fx.caustics = c.fx.caustics;
+    this.fx.godRays = c.fx.godRays;
+    this.fx.tier = c.fx.tier;
   }
 
-  /** Kaskaden je nach Stufe ein-, um- oder ausschalten und alle beleuchteten Materialien umstellen */
+  /** Stufen-Stärken der geteilten Uniforms (Kantenlicht, Lichtnetze, Sonnenstrahlen); `render` schreibt sie je Bild mit Tageszeit und Wetter */
+  readonly fx = { rim: 1, caustics: 1, godRays: 1, tier: 1 };
+
+  /**
+   * Kaskaden an die Stufe anpassen. 4.94A: die ZAHL der Kaskaden ist fest (`PIPELINE.cascades`, Teil der Shader-Fassung) – beim ersten Aufruf
+   * bekommen alle beleuchteten Materialien einmal ihre Schalter, danach ändert ein Stufenwechsel nur noch Kartengröße, Reichweite, Weichheit
+   * und Takt. Kein Material wird je wieder neu übersetzt.
+   */
   private setupCsm(c: QualityConfig) {
-    const n = c.shadows.enabled ? c.shadows.cascades : 0;
-    const want = n >= 2 ? { cascades: n, mapSize: Math.min(c.shadows.mapSize, this.maxTex), far: c.shadows.far, soft: c.shadows.soft } : null;
-    const same = JSON.stringify(want) === JSON.stringify(this.csmWant);
-    if (same) return;
-    this.disposeCsm();
+    const want = { cascades: PIPELINE.cascades, mapSize: Math.min(c.shadows.mapSize, this.maxTex), far: c.shadows.far, soft: c.shadows.soft };
+    const prev = this.csmWant;
     this.csmWant = want;
-    csmShared.cascades = want ? want.cascades : 0;
-    const fix = (m: Material) => { if (ensureCsm(m)) m.needsUpdate = true; };
-    forEachToon(fix);
-    this.scene.traverse((o) => {
-      const m = (o as Mesh).material as Material | Material[] | undefined;
-      if (m) for (const x of Array.isArray(m) ? m : [m]) fix(x);
-    });
+    this.csmStride = Math.max(1, c.shadows.stride);
+    if (!prev) {
+      csmShared.cascades = want.cascades;
+      const fix = (m: Material) => { if (ensureCsm(m)) m.needsUpdate = true; };
+      forEachToon(fix);
+      this.scene.traverse((o) => {
+        const m = (o as Mesh).material as Material | Material[] | undefined;
+        if (m) for (const x of Array.isArray(m) ? m : [m]) fix(x);
+      });
+      return;
+    }
+    const csm = this.csm;
+    if (!csm) return;
+    if (prev.mapSize !== want.mapSize) {
+      // nur die Karten in neuer Größe (Puffer): die Lichter bleiben dieselben, das nächste Bild zeichnet alle Kaskaden neu
+      for (const l of csm.lights) {
+        l.shadow.mapSize.set(want.mapSize, want.mapSize);
+        l.shadow.map?.dispose();
+        (l.shadow as unknown as { map: unknown }).map = null;
+      }
+    }
+    csm.maxFar = want.far;
+    // Ausschnitte, Weichheit und Normalen-Versatz je Kaskade im nächsten Bild neu rechnen
+    this.csmCam.cam = null;
+  }
+
+  /** Stehen alle Schattenkarten der Kaskaden? (Der Spiegel-Durchgang des Meeres zeichnet keine Schatten neu und braucht fertige Karten.) */
+  get shadowsReady(): boolean {
+    const csm = this.csm;
+    if (!csm) return false;
+    for (let i = 0; i < csm.lights.length; i++) if (!csm.lights[i].shadow.map) return false;
+    return true;
   }
 
   /** Kaskaden sofort anlegen (nicht erst im ersten Bild): ihre Lichter ändern die Shader aller beleuchteten Materialien, die vorher übersetzt sein müssen */
@@ -175,14 +199,6 @@ export class Environment {
     csm.fade = true;
     this.csm = csm;
     this.csmCam.cam = null;
-  }
-
-  private disposeCsm() {
-    if (!this.csm) return;
-    this.csm.remove();
-    for (const l of this.csm.lights) l.dispose();
-    this.csm.dispose();
-    this.csm = null;
   }
 
   /** Jedes Bild: Kaskaden der Kamera folgen lassen, Sonnenlicht übernehmen */
@@ -213,11 +229,14 @@ export class Environment {
     // 4.93A-Fix: während der Kino-Regie eines Ultimates (schnelle Weitwinkel-Einstellungen, Effekte bestimmen das Bild) zeichnen die fernen
     // Kaskaden noch seltener (zweite jedes dritte, weitere jedes vierte Bild)
     const cine = this.csmCinematic;
-    csm.lights.forEach((l, i) => {
+    const base = this.csmStride;
+    for (let i = 0; i < csm.lights.length; i++) {
+      const l = csm.lights[i];
       l.shadow.autoUpdate = false;
-      const every = i === 0 ? 1 : i === 1 ? (cine ? 3 : 2) : cine ? 4 : 3;
+      // Takt der Stufe (Mobil und Sparstufen: halber Takt) mal Staffelung der Kaskaden
+      const every = base * (i === 0 ? 1 : i === 1 ? (cine ? 3 : 2) : cine ? 4 : 3);
       if (every === 1 || (this.csmFrame + i) % every === 0 || !l.shadow.map) l.shadow.needsUpdate = true;
-    });
+    }
     const u = csmShared.uniforms;
     (csm as unknown as { _getExtendedBreaks(t: unknown[]): void })._getExtendedBreaks(u.CSM_cascades.value);
     u.cameraNear.value = camera.near;
@@ -252,6 +271,12 @@ export class Environment {
     }
     // Wellenhöhe folgt dem Wetter (in der Logik, damit Schiffe und Darstellung übereinstimmen)
     this.ocean.uniforms.uWaveScale.value = this.weather.p.waves;
+    // 4.94A – Deck-Nässe (uDeckWetness): Seegang, Wind und Regen machen die Planken nass, in ruhiger Sonne trocknen sie langsam
+    {
+      const want = deckWetTarget(this.weather.p.waves, this.weather.p.wind, wetShared.uWet.value);
+      const u = toonShared.deckWet;
+      u.value += (want - u.value) * Math.min(1, dt * (want > u.value ? 0.12 : 0.025));
+    }
     this.ocean.uniforms.uTime.value = this.clock;
   }
 
@@ -278,7 +303,9 @@ export class Environment {
     {
       let e = 0;
       for (const p of DAY_PHASES) e += this.phases[p] * RENDER_LOOK.phaseExposure[p];
-      this.exposureK = e;
+      // 4.94A: im Sturm zieht die Belichtung auf 1,16 (wie zur goldenen Stunde), damit das düstere Bild lesbar bleibt
+      const storm = stormOf(greyK, w.light);
+      this.exposureK = e + (RENDER_LOOK.stormExposure - e) * storm;
     }
 
     const gr = this.grade;
@@ -375,11 +402,6 @@ export class Environment {
     this.sun.target.position.z = Math.round(this.sun.target.position.z / texel) * texel;
     this.sun.position.x = this.sun.target.position.x + pal.lightDir.x * 200;
     this.sun.position.z = this.sun.target.position.z + pal.lightDir.z * 200;
-    // Spar-Taktung (nur Handys, wenn der Leistungs-Wächter eingreift): die einzelne Schattenkarte alle `shadowStride` Bilder neu zeichnen.
-    // Die Karte bleibt mit ihrer Matrix an die Welt gebunden, nur die Schatten bewegter Figuren hinken ein Bild nach.
-    const sh = this.sun.shadow;
-    if (this.shadowStride > 1 && sh.map && !this.csmWant) { sh.autoUpdate = false; sh.needsUpdate = this.shadowTick++ % this.shadowStride === 0; }
-    else if (!sh.autoUpdate) sh.autoUpdate = true;
     this.updateCsm(camera, pal.lightDir);
 
     // Wind für Pflanzen: Zeit, Richtung (wohin er weht) und Stärke nach Wetter
@@ -401,7 +423,8 @@ export class Environment {
       const hh = this.time;
       const twi = Math.max(0, 1 - Math.min(Math.abs(hh - 18.6), Math.abs(hh - 6.4)) / 1.8);
       fogShared.skFogGround.value = Math.min(1, 0.08 + twi * 0.45 + (1 - pal.sunVis) * 0.25 + greyK * 0.5);
-      aoShared.boost = 0.85 + 0.45 * pal.noon + greyK * 0.1;
+      // 4.94A: Kontaktschatten auch nachts und im Laternenlicht kräftig (unter Füßen, Fässern und Aufbauten – nichts schwebt)
+      aoShared.boost = 0.95 + 0.35 * pal.noon + greyK * 0.1 + 0.28 * (1 - pal.sunVis);
     }
     // Spiegelungen: Ersatz-Himmelsverlauf (ohne Umgebungskarte) und Stärke nach Helligkeit
     toonShared.envLow.value.copy(horizon).multiplyScalar(0.8);
@@ -409,6 +432,19 @@ export class Environment {
     envShared.intensity.value = 0.55 + 0.45 * light;
 
     toonShared.rimColor.value.copy(pal.rim);
+    // 4.94A – Fighter-Licht (nur Uniforms): warme Kante Sonne → Mond, kühle Ozean-Gegenkante, Terminator, Lichtnetze, Sonnenstrahlen
+    {
+      const F = FIGHTER_LIGHT;
+      const nightK = 1 - pal.sunVis;
+      const lightK = Math.max(pal.sunVis, pal.moonVis * 0.8) * (1 - greyK * 0.4);
+      toonShared.rimWarm.value.setRGB(F.rimDay[0], F.rimDay[1], F.rimDay[2]).lerp(this.tmpTint.setRGB(F.rimNight[0], F.rimNight[1], F.rimNight[2]), nightK)
+        .multiplyScalar(F.rimWarmK * (0.45 + 0.55 * lightK));
+      toonShared.rimCool.value.setRGB(F.rimOcean[0], F.rimOcean[1], F.rimOcean[2]).multiplyScalar(F.rimCoolK * (0.6 + 0.4 * nightK) * (1 - greyK * 0.3));
+      toonShared.rimIntensity.value = this.fx.rim;
+      toonShared.terminator.value.setRGB(F.terminator[0], F.terminator[1], F.terminator[2]).multiplyScalar(F.terminatorK * (0.4 + 0.6 * pal.sunVis));
+      toonShared.caustics.value = this.fx.caustics * pal.sunVis * (1 - greyK) * (0.35 + 0.65 * light);
+      godRayShared.uGodRayAlpha.value = godRayStrength(pal.sunVis, greyK, this.phases.goldeneStunde + this.phases.morgengrauen * 0.6, w.clouds);
+    }
     // Schattenfarbe: tags kühles Blau, im Abendrot Violett, nachts tiefes Blau
     {
       const h = this.time;
@@ -443,7 +479,7 @@ export class Environment {
     ou.uLagoon.value.multiplyScalar(1.06);
     ou.uAbyss.value.copy(ou.uDeep.value);
     this.tintKeepLum(ou.uAbyss.value, OCEAN_TINT.abyss.rgb as unknown as Rgb3, OCEAN_TINT.abyss.k);
-    ou.uAbyss.value.multiplyScalar(0.82);
+    ou.uAbyss.value.multiplyScalar(0.8);
     if (gr.k > 0 && gr.seaK > 0) {
       const sk = gr.k * gr.seaK;
       ou.uDeep.value.lerp(gr.sea, sk); ou.uMid.value.lerp(gr.sea, sk * 0.8); ou.uShallow.value.lerp(gr.sea, sk * 0.6);

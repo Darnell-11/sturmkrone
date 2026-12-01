@@ -114,6 +114,7 @@ export class SeaSpray {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
     this.mesh.name = 'seaSpray';
+    this.mesh.layers.set(1); // nicht im Planar-Spiegelbild des Meeres (NO_MIRROR_LAYER)
     scene.add(this.mesh);
   }
 

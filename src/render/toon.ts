@@ -22,6 +22,14 @@ import { WATER_ALPHA } from './outline';
 import { WET_PARS, wetShared } from './wetness';
 import { clamp01 } from '../core/mathUtil';
 import { FORGE_RECIPES, forgeSet, type ForgeKind } from '../graphics/pbrMaterialForge';
+import { TERRAIN_BANDS, TERRAIN_ROUGH, TERRAIN_SLOPE } from '../data/terrainLook';
+
+import { RENDER_LOOK } from '../data/qualityTiers';
+
+const LIT_KNEE = RENDER_LOOK.litShoulder.knee.toFixed(3);
+const LIT_SHOULDER = RENDER_LOOK.litShoulder.shoulder.toFixed(2);
+const f2 = (n: number) => n.toFixed(2);
+const f3 = (n: number) => n.toFixed(3);
 
 /** Gemeinsame Werte für alle Toon-Materialien – die Umgebung passt sie an Tageszeit und Wetter an. */
 export const toonShared = {
@@ -39,6 +47,19 @@ export const toonShared = {
   heroRim: { value: new Color(0.42, 0.36, 0.3) },
   /** kühles Gegenlicht von hinten-links (Mond, Himmel) */
   heroFill: { value: new Color(0.12, 0.16, 0.24) },
+  // ---------- 4.94A: Fighter-Licht (alles Uniforms: ein Programm, jede Stufe) ----------
+  /** `uRimIntensity`: Stärke des zweifarbigen Kantenlichts (Grafikstufe × Tageszeit und Wetter) */
+  rimIntensity: { value: 1 },
+  /** warme Sonnen-/Mondkante: #FFD89B am Tag, #9CC8FF in der Nacht (setzt die Umgebung je Bild) */
+  rimWarm: { value: new Color('#FFD89B') },
+  /** kühle Ozean-Gegenkante (#38BDF8): Rückstrahl von Meer und Himmel auf der lichtabgewandten Seite */
+  rimCool: { value: new Color('#38BDF8') },
+  /** Schatten-Terminator: warme Streulicht-Kante an der Hell-Dunkel-Grenze (#FF9A76 mal Stärke) */
+  terminator: { value: new Color('#FF9A76') },
+  /** `uDeckWetness` 0 … 1: Seegang, Sturm und Regen machen Schiffsplanken nass (Rauheit 0,78 → 0,22, Himmel und Laternen spiegeln sich) */
+  deckWet: { value: 0 },
+  /** `uCausticsStrength`: tanzende Lichtnetze in der Gezeitenzone der Strände (Grafikstufe × Sonne) */
+  caustics: { value: 1 },
 };
 
 /** 3-stufige Licht-Rampe mit sauberen, leicht weichen Kanten (Schatten, Halbton, Licht) */
@@ -147,6 +168,11 @@ export interface ToonOptions {
   slopeRock?: ForgeKind;
   /** Farbe des Hangfelsens */
   slopeColor?: ColorRepresentation;
+  /**
+   * 4.94A – Schiffsplanken (0 … 1): nimmt die Deck-Nässe (`toonShared.deckWet`) an – glattere, dunklere, spiegelnde Planken bei Seegang und Sturm.
+   * Nur ein Uniform (`uSkDeckK`), kein eigenes Programm.
+   */
+  deck?: number;
 }
 export type Surface = 'skin' | 'cloth' | 'leather' | 'steel' | 'hair' | 'eye' | 'plain' | 'forge';
 const SURF_ID: Record<Surface, number> = { plain: 0, skin: 1, cloth: 2, leather: 3, steel: 4, hair: 5, eye: 6, forge: 7 };
@@ -250,6 +276,14 @@ function blankForge(): DataTexture {
 const PBR_PARS_GLSL = /* glsl */ `
   uniform float uRough;
   uniform float uMetal;
+  // 4.94A: Fighter-Licht und Deck-Nässe (geteilte Uniforms, siehe toonShared)
+  uniform float uRimIntensity;
+  uniform vec3 uRimWarm;
+  uniform vec3 uRimCool;
+  uniform vec3 uSkTerm;
+  uniform float uDeckWetness;
+  uniform float uSkDeckK;
+  uniform float uCausticsStrength;
   uniform float uEnvOn;
   uniform float uEnvI;
   uniform vec3 uEnvLow;
@@ -302,7 +336,8 @@ const WET_PRE_GLSL = /* glsl */ `
   float skPud = 0.0;
   vec3 skUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
   float skUp = clamp(dot(normal, skUpV), 0.0, 1.0);
-  float skWetK = max(uWet * (0.35 + 0.65 * skUp), skShoreWet * (0.35 + 0.65 * skUp));
+  // 4.94A: nasse Schiffsplanken (uDeckWetness, nur Materialien mit uSkDeckK) laufen über denselben Pfad wie Regen-Nässe
+  float skWetK = max(max(uWet, uDeckWetness * uSkDeckK) * (0.35 + 0.65 * skUp), skShoreWet * (0.35 + 0.65 * skUp));
   vec3 skWN = normal;
   #ifdef SK_PUDDLE
   if (uPuddle > 0.002) {
@@ -361,11 +396,15 @@ const WET_POST_GLSL = /* glsl */ `
 const LIGHTS_GLSL = /* glsl */ `
 varying vec3 vViewPosition;
 struct ToonMaterial { vec3 diffuseColor; };
+// 4.94A: Glanzlichter aller Lichter (GGX) getrennt vom diffusen Licht – die Schulter für beleuchtete Flächen staucht nur das Diffuse
+vec3 skSpecAcc = vec3(0.0);
 float skRoughL() {
   float r = uRough * skRoughK;
   #ifdef SK_ROUGHMAP
     r *= texture2D(uRoughMap, SK_PBR_UV).g;
   #endif
+  // 4.94A: Deck-Nässe senkt die Rauheit der Eichenplanken von 0,78 auf 0,22 – Sonne und Laternen ziehen Lichtbahnen über das nasse Holz
+  r = mix(r, r * 0.282, uDeckWetness * uSkDeckK);
   return clamp(mix(r, 0.1, uWet * 0.7), 0.05, 1.0);
 }
 float skMetalL() {
@@ -384,12 +423,32 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
   #ifdef SK_CHAR
     // Figuren (4.4B, Anime-Fighter-Look): drei klar gezeichnete Stufen – Schatten, Halbton, Licht – mit schmalen, geglätteten Kanten
     // statt des weichen Verlaufs. uSkCel mischt zwischen beiden (Haut etwas weicher als Stoff und Metall).
-    float skCelA = smoothstep(-0.02, 0.06, nl), skCelB = smoothstep(0.5, 0.58, nl);
-    float skCel = 0.36 + 0.36 * skCelA + 0.28 * skCelB;
+    // 4.94A – Schatten-Terminator im Fighter-Stil: das Licht greift ein Stück um die Form (Wrap-Diffuse, Haut am weitesten), die Stufen sind
+    // schmaler und kontraststärker (Schatten 0,30 statt 0,36), und genau an der Hell-Dunkel-Kante streut warmes Licht unter der Oberfläche
+    // (uSkTerm, #FF9A76: kräftig auf Haut, ein Hauch auf Stoff und Leder) – satte Schatten statt ausgewaschener Grautöne.
+    #ifdef SK_MICRO
+      float skWrap = skSurf == 1 ? 0.2 : 0.07;
+    #else
+      float skWrap = 0.07;
+    #endif
+    float skNlW = (nl + skWrap) / (1.0 + skWrap);
+    float skCelA = smoothstep(-0.02, 0.05, skNlW), skCelB = smoothstep(0.5, 0.57, skNlW);
+    float skCel = 0.3 + 0.4 * skCelA + 0.3 * skCelB;
     lit = mix(lit, skCel, uSkCel);
   #endif
   vec3 albedo = material.diffuseColor * (1.0 - metal * 0.8);
   reflectedLight.directDiffuse += directLight.color * lit * BRDF_Lambert(albedo);
+  #ifdef SK_CHAR
+    {
+      float skTermB = smoothstep(-0.2, -0.01, skNlW) * (1.0 - smoothstep(0.02, 0.26, skNlW));
+      #ifdef SK_MICRO
+        float skTermK = skSurf == 1 ? 0.6 : (skSurf == 5 || skSurf == 6 ? 0.0 : 0.16);
+      #else
+        float skTermK = 0.16;
+      #endif
+      reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(albedo) * uSkTerm * skTermB * skTermK;
+    }
+  #endif
   #if defined(SK_MICRO) && defined(SK_CHAR)
     // Haare und Augen haben eigenen Glanz (anisotrop bzw. Glanzpunkte)
     if (skSurf == 5 || skSurf == 6) return;
@@ -406,8 +465,8 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
   vec3 F0 = mix(vec3(0.04), material.diffuseColor, metal);
   // Fresnel, bei rauen Flächen gedämpft (sonst überzieht der Streifwinkel-Glanz Stoff und Leder im Gegenlicht mit Dunst)
   vec3 F = F0 + (vec3(1.0) - F0) * pow(1.0 - lh, 5.0) * (1.0 - rough * 0.88);
-  // der Toon-Shader zählt reflectedLight.directSpecular nicht mit: Glanz in den diffuse-Anteil
-  reflectedLight.directDiffuse += directLight.color * nlc * F * (D * vis) * 0.9;
+  // der Toon-Shader zählt reflectedLight.directSpecular nicht mit: der Glanz wird gesammelt und nach der Schulter addiert (RIM_SPEC)
+  skSpecAcc += directLight.color * nlc * F * (D * vis) * 0.9;
 }
 void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
   reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert(material.diffuseColor * (1.0 - skMetalL() * 0.8));
@@ -664,6 +723,8 @@ const CHAR_GLSL = /* glsl */ `
     } else if (skSurf == 4) {
       // Stahl: enger Glanzkern über dem Anime-Glanzfleck
       outgoingLight += skLC * mix(vec3(1.0), diffuseColor.rgb, 0.5) * pow(skNH, 160.0) * 0.9 * skLit;
+      // 4.94A: gestochen scharfer Glanzpunkt auf Schneiden und Messing (über der Bloom-Schwelle: blitzt kurz auf)
+      outgoingLight += skLC * mix(vec3(1.0), diffuseColor.rgb, 0.35) * pow(skNH, 520.0) * 1.5 * skLit;
     } else if (skSurf == 5) {
       // Haar: anisotroper Glanz (Kajiya-Kay). Die Strähnen laufen am Kopf entlang nach unten; das Lichtband liegt quer dazu
       // und wandert mit Blickwinkel und Licht. Zwei Bänder: schmal und hell, darunter breiter in der Haarfarbe.
@@ -686,7 +747,8 @@ const CHAR_GLSL = /* glsl */ `
         float skB2 = pow(sqrt(max(1.0 - skD2 * skD2, 1e-4)), 14.0);
         float skFace = smoothstep(0.0, 0.5, clamp(dot(skHN, viewDir), 0.0, 1.0)) * smoothstep(0.003, 0.1, skTl);
         float skLum = clamp(dot(skLC, vec3(0.3, 0.6, 0.1)), 0.18, 1.2) * (0.45 + 0.55 * skLit);
-        outgoingLight += mix(diffuseColor.rgb * 1.8, vec3(1.0), 0.22) * smoothstep(0.08, 0.85, skB1) * skLum * skFace * 0.42;
+        // 4.94A: der schmale Glanz der Strähnen etwas klarer gezeichnet
+        outgoingLight += mix(diffuseColor.rgb * 1.8, vec3(1.0), 0.26) * smoothstep(0.1, 0.8, skB1) * skLum * skFace * 0.52;
         outgoingLight += diffuseColor.rgb * skB2 * skLum * skFace * 0.38;
       }
     } else if (skSurf == 6) {
@@ -725,21 +787,40 @@ const CHAR_GLSL = /* glsl */ `
     // so vor jedem Hintergrund ab (Nacht, Sturm, Lava, Hafenfeuer); die Stärke stellt die Umgebung je Tageszeit und Wetter ein.
     float skEdge = 1.0 - ndv;
     float skEdge2 = skEdge * skEdge;
+    // 4.94A: auf schon hellen Flächen (weiße Hemden im Laternen- oder Sonnenlicht) nimmt sich alles Kantenlicht zurück – die Kante soll dunkle
+    // Silhouetten zeichnen, nicht helle Stoffe ausbrennen (Sichtprüfung: „clipped white“ auf Westen und Hemden)
+    float skRoomK = 1.0 - 0.8 * smoothstep(0.5, 1.0, dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)));
     float skKey = clamp(dot(normal, normalize(vec3(0.62, 0.45, -0.64))) * 0.9 + 0.2, 0.0, 1.0);
     float skFill = clamp(dot(normal, normalize(vec3(-0.7, 0.25, -0.66))) * 0.9 + 0.15, 0.0, 1.0);
     float skHeroK = 1.0;
     #ifdef SK_FX
       skHeroK = uSkHeroK;
     #endif
-    outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.6) * (uHeroRim * skKey + uHeroFill * skFill) * skEdge2 * smoothstep(0.15, 0.6, skEdge) * uRimAmount * skHeroK;
+    outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.6) * (uHeroRim * skKey + uHeroFill * skFill) * skEdge2 * smoothstep(0.15, 0.6, skEdge) * uRimAmount * skHeroK * 0.72 * skRoomK;
     // scharfe Lichtkante (4.4B): schmales, klar gezeichnetes Band an der Silhouette auf der Seite des Hauptlichts – wie im Fighter-Anime
     float skHard = smoothstep(0.62, 0.7, skEdge) * clamp(dot(normal, skL) * 1.4 + 0.25, 0.0, 1.0);
-    outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.7) * (skLC * 0.32 + uHeroRim * 0.5) * skHard * uRimAmount * (0.6 + 0.4 * skHeroK);
+    outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.7) * (skLC * 0.32 + uHeroRim * 0.5) * skHard * uRimAmount * (0.6 + 0.4 * skHeroK) * skRoomK;
+    // 4.94A – zweifarbiges Fresnel-Kantenlicht im Fighter-Stil: eine gestochen scharfe warme Kante (Sonne am Tag #FFD89B, Mond in der Nacht
+    // #9CC8FF) auf der Lichtseite und eine kühle Ozean-Gegenkante (#38BDF8) auf der abgewandten Seite. Schmal und hell (knapp über der
+    // Bloom-Schwelle), damit sich Kapitäne, Frisuren, Umhänge und Klingen vor jedem Hintergrund abheben. Stärke: uRimIntensity.
+    {
+      float skLineW = smoothstep(0.74, 0.82, skEdge) * clamp(skKey * 1.25, 0.0, 1.0);
+      float skLineC = smoothstep(0.75, 0.83, skEdge) * skFill * (1.0 - 0.75 * clamp(skKey * 1.25, 0.0, 1.0));
+      outgoingLight += (uRimWarm * skLineW + uRimCool * skLineC * 0.8) * uRimIntensity * uRimAmount * (0.55 + 0.45 * skHeroK) * skRoomK;
+    }
   }
 `;
 
 const RIM_SPEC_GLSL = /* glsl */ `
   {
+    // 4.94A – Schulter für beleuchtete Flächen (RENDER_LOOK.litShoulder): heller Sand, Kreide, Segel und weiße Kleidung bleiben unter der
+    // Bloom-Schwelle und behalten Zeichnung; Leuchten (Emissive) und die Glanzlichter der Lichter bleiben unberührt und kommen danach dazu.
+    {
+      vec3 skLit0 = outgoingLight - totalEmissiveRadiance;
+      float skL0 = dot(skLit0, vec3(0.2126, 0.7152, 0.0722));
+      if (skL0 > ${LIT_KNEE}) { float skX = skL0 - ${LIT_KNEE}; skLit0 *= (${LIT_KNEE} + skX / (1.0 + skX * ${LIT_SHOULDER})) / skL0; }
+      outgoingLight = skLit0 + totalEmissiveRadiance + skSpecAcc;
+    }
     float skRough = uRough * skRoughK;
     float skMetal = uMetal;
     #ifdef SK_ROUGHMAP
@@ -778,8 +859,21 @@ const RIM_SPEC_GLSL = /* glsl */ `
       rim *= 0.55 + 0.45 * clamp(dot(-viewDir, L) * 0.5 + 0.5, 0.0, 1.0);
       // Der Glanz der Sonne kommt jetzt aus dem PBR-Lichtmodell (RE_Direct_Toon: GGX mit Rauheit und Metall), nicht mehr
       // aus einem harten Glanzfleck. Hier bleibt nur der nasse Glanz (WET_POST).
+      float skRimSun = clamp(dot(normal, L) * 0.7 + 0.4, 0.0, 1.0);
+    #else
+      float skRimSun = 0.5;
     #endif
-    outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.35) * uRimColor * rim;
+    #ifdef SK_CHAR
+      outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.35) * uRimColor * rim;
+    #else
+      // 4.94A – zweifarbiges Kantenlicht der Welt (Schiffsrümpfe, Masten, Bauten, Kanonen): warme Sonnen-/Mondkante auf der Lichtseite, kühle
+      // Ozean-Gegenkante auf Flächen, die vom Licht weg und nach unten zum Wasser zeigen. Gleiche Stärke-Regler wie bisher (uRimAmount je Material).
+      {
+        float skDown = clamp(0.55 - normalize((vec4(normal, 0.0) * viewMatrix).xyz).y * 0.6, 0.0, 1.0);
+        vec3 skRimC = mix(uRimColor, uRimWarm, 0.6) * skRimSun + uRimCool * (1.0 - skRimSun) * skDown * 0.7;
+        outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.35) * skRimC * rim * mix(1.0, uRimIntensity, 0.8);
+      }
+    #endif
     #ifdef SK_ENV
     if (uSkEnvK > 0.5) {
       // Bildbasierte Spiegelung (IBL): Himmel, Sonne und Abendrot aus der vorgefilterten Umgebungskarte
@@ -842,10 +936,37 @@ const DETAIL_FRAG: Record<DetailKind, string> = {
     diffuseColor.rgb *= 1.0 + grain + (ripK - 0.5) * 0.16 * (1.0 - smoothstep(50.0, 140.0, camD)) + macro * 0.26;
     // Farbspiel: helle, trockene Flächen gegen goldbraune Senken
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.94, 0.8), smoothstep(0.45, 0.8, skdF(p * 0.07 + 3.1)) * 0.6);
-    // Nass-Sand an der Wasserlinie: dunkler, warm und satt (goldbraun), mit feuchtem Glanz (Himmelsspiegelung über skShoreWet)
-    float wet = 1.0 - smoothstep(0.62, 1.95, vSkWorld.y);
-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.74, 0.64, 0.5), wet * 0.9);
-    skShoreWet = wet * 0.85;
+    // 4.94A – vier Höhenschichten des Inselbodens (Höhe über der ruhigen Wasserlinie, siehe data/terrainLook.ts):
+    // (1) Nasse Gezeitenzone 0 – 1,4 m: dunkler, spiegelnder Ufersand (Rauheit ~0,18). Die Nassgrenze atmet mit den auflaufenden Wellen
+    //     (sanfte Benetzung), dicht an der Wasserlinie tanzt das Licht der Kaustiken über den Sand.
+    float skWash = sin(uSkWetTime * 0.75 + skdN(p * 0.13) * 6.2831) * 0.16 + (skdN(p * 0.6 + 2.0) - 0.5) * 0.22;
+    float wet = 1.0 - smoothstep(${f2(TERRAIN_BANDS.tidal - 0.5)}, ${f2(TERRAIN_BANDS.tidal + 0.12)}, vSkWorld.y + skWash);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.66, 0.58, 0.46), wet * 0.92);
+    skShoreWet = wet * 0.95;
+    skRoughK *= mix(${f3(TERRAIN_ROUGH.beach / 0.85)}, ${f3(TERRAIN_ROUGH.tidal / 0.85)}, wet);
+    if (uCausticsStrength > 0.01 && vSkWorld.y < 0.55) {
+      // weiche Lichtflecken dicht an der Wasserlinie (breit und ruhig: ein Widerschein, kein Liniennetz auf trockenem Sand)
+      vec2 skCq = p * 0.7;
+      vec2 skCt = vec2(sin(uSkWetTime * 0.3), cos(uSkWetTime * 0.25)) * 2.0;
+      float skCn = abs(skdN(skCq + skCt) - skdN(skCq * 1.73 - skCt * 0.8));
+      float skCa = pow(max(1.0 - clamp(skCn * 2.2, 0.0, 1.0), 1e-4), 4.0);
+      diffuseColor.rgb += vec3(0.5, 0.62, 0.56) * skCa * uCausticsStrength * (1.0 - smoothstep(0.05, 0.55, vSkWorld.y)) * (1.0 - smoothstep(40.0, 130.0, camD)) * 0.34;
+    }
+    // (2) Sonnengebleichter Karibikstrand 1,4 – 4,5 m: heller Korallensand, feine Körnung (Rauheit ~0,82)
+    float skBleach = smoothstep(${f2(TERRAIN_BANDS.tidal)}, ${f2(TERRAIN_BANDS.tidal + 0.9)}, vSkWorld.y) * (1.0 - smoothstep(${f2(TERRAIN_BANDS.beach - 0.5)}, ${f2(TERRAIN_BANDS.beach + 0.6)}, vSkWorld.y));
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.02, 1.0, 0.955), skBleach * 0.8);
+    diffuseColor.rgb *= 1.0 + (skdN(p * 58.0) - 0.5) * 0.1 * skBleach * fineK;
+    // (3) Dichter Tropenboden über 4,5 m: wo keine Wiese liegt, ist der Grund dunkle Walderde mit Moosflecken (flache Stellen)
+    {
+      float skSoil = smoothstep(${f2(TERRAIN_BANDS.beach - 0.2)}, ${f2(TERRAIN_BANDS.beach + 1.3)}, vSkWorld.y + (skdF(p * 0.09 + 13.0) - 0.5) * 1.6);
+      if (skSoil > 0.003) {
+        float skMossN = smoothstep(0.42, 0.72, skdF(p * 0.21 + 31.0));
+        vec3 skEarth = mix(vec3(0.23, 0.17, 0.11), vec3(0.15, 0.26, 0.1), skMossN);
+        skEarth *= 0.82 + 0.36 * skdN(p * 3.1 + 9.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, skEarth * (0.7 + 0.5 * dot(diffuseColor.rgb, vec3(0.333))), skSoil * 0.78);
+        skRoughK *= mix(1.0, 1.08, skSoil);
+      }
+    }
     // Dünen: flache Wellen im Maßstab von Metern, Kämme heller, Mulden warm und dunkel (gibt der Fläche Tiefe, auch aus der Ferne)
     float dn = skdF(p * 0.11 + 17.0);
     float duneBand = sin((p.x * 0.7 + p.y * 0.45) * 0.55 + dn * 6.0) * 0.5 + 0.5;
@@ -1029,13 +1150,14 @@ const DETAIL_FRAG: Record<DetailKind, string> = {
   }`,
 };
 
-interface PbrPatch { rough: number; metal: number; roughMap: Texture | null; metalMap: Texture | null; env: boolean; envOn: boolean; fx?: ToonFxUniforms; reflect: number; puddles: number; ringel: number; trim: boolean; surf: number; char: boolean; eyeUv: [number, number, number, number] | null; hairC: [number, number, number] | null; mask: boolean; forge: ForgeKind | null; forgeScale: number; forgeTex: { tex: Texture; depth: number; rough: number } | null; slope: ForgeKind | null; slopeColor: Color | null }
+interface PbrPatch { deck: number; rough: number; metal: number; roughMap: Texture | null; metalMap: Texture | null; env: boolean; envOn: boolean; fx?: ToonFxUniforms; reflect: number; puddles: number; ringel: number; trim: boolean; surf: number; char: boolean; eyeUv: [number, number, number, number] | null; hairC: [number, number, number] | null; mask: boolean; forge: ForgeKind | null; forgeScale: number; forgeTex: { tex: Texture; depth: number; rough: number } | null; slope: ForgeKind | null; slopeColor: Color | null }
 
 /** Steile Hänge werden zu Fels (4.4A): Neigung aus der Eckpunkt-Normale, Fels dreiseitig im Inselraum projiziert; nach dem Muster des Bodens eingemischt */
 const SLOPE_GLSL = /* glsl */ `
   {
     vec3 skWnS = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz);
-    float skSteep = smoothstep(uSkSlopeP.z, uSkSlopeP.z + 0.15, 1.0 - skWnS.y);
+    // 4.94A: Klippen ab 38° Neigung (uSkSlopeP.z = 1 − cos 36°, weicher Übergang bis ~41°)
+    float skSteep = smoothstep(uSkSlopeP.z, uSkSlopeP.z + ${f3(TERRAIN_SLOPE.span)}, 1.0 - skWnS.y);
     if (skSteep > 0.002) {
       vec3 w = abs(skWnS); w = w * w; w = w * w; w /= (w.x + w.y + w.z + 1e-5);
       vec3 q = vSkLoc * uSkSlopeP.x;
@@ -1043,6 +1165,13 @@ const SLOPE_GLSL = /* glsl */ `
       float camDs = distance(vSkWorld, cameraPosition);
       // Fels: Grundfarbe mit Schichten aus dem Höhenkanal und dunklen Fugen aus der Verdeckung; großflächig etwas Abwechslung
       vec3 rc = uSkSlopeC * (0.62 + 0.55 * r.a) * (0.5 + 0.5 * r.r) * (0.9 + 0.2 * skdF(vSkLoc.xz * 0.05));
+      // 4.94A – verwitterter, dunkler Vulkan- und Kalkfels: Regenrinnen laufen die Wand hinab (dunkle Streifen), in Fugen und auf Absätzen
+      // sitzen grüne Moos-Adern (folgen der Verdeckung des Felsens und großen Rauschfeldern, an Steilwänden nach unten gezogen)
+      float skStreak = skdN(vec2(dot(vSkLoc.xz, vec2(0.71, 0.7)) * 1.9, vSkLoc.y * 0.22));
+      rc *= 0.84 - 0.2 * smoothstep(0.55, 0.9, skStreak);
+      float skVein = smoothstep(0.5, 0.74, skdF(vec2(dot(vSkLoc.xz, vec2(0.6, 0.8)) * 0.42, vSkLoc.y * 0.16) + 23.0)) * smoothstep(0.75, 0.35, r.r + (skdN(vSkLoc.xz * 2.3 + vSkLoc.y) - 0.5) * 0.3);
+      skVein = max(skVein, smoothstep(0.25, 0.6, skWnS.y) * smoothstep(0.45, 0.7, skdF(vSkLoc.xz * 0.3 + 5.0)) * 0.8);
+      rc = mix(rc, vec3(0.12, 0.23, 0.085) * (0.75 + 0.5 * r.a), skVein * 0.7);
       diffuseColor.rgb = mix(diffuseColor.rgb, rc, skSteep);
       skDetH = mix(skDetH, r.a * 1.6, skSteep);
       skDetA = mix(skDetA, uSkSlopeP.y * (1.0 - smoothstep(25.0, 110.0, camDs)), skSteep);
@@ -1059,6 +1188,7 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
   const uMetal = { value: pbr.metal };
   const uRoughMap = { value: pbr.roughMap };
   const uMetalMap = { value: pbr.metalMap };
+  const uDeckK = { value: pbr.deck };
   mat.onBeforeCompile = (shader) => {
     // Pflanzen wiegen sich im Wind (Gewicht je Eckpunkt in aWind, siehe render/wind.ts)
     if (isWind(mat)) {
@@ -1091,6 +1221,14 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
     shader.uniforms.uEnvI = envShared.intensity;
     shader.uniforms.uEnvLow = toonShared.envLow;
     shader.uniforms.uEnvHigh = toonShared.envHigh;
+    // 4.94A: Fighter-Licht, Deck-Nässe und Lichtnetze (geteilt; uSkDeckK je Material)
+    shader.uniforms.uRimIntensity = toonShared.rimIntensity;
+    shader.uniforms.uRimWarm = toonShared.rimWarm;
+    shader.uniforms.uRimCool = toonShared.rimCool;
+    shader.uniforms.uSkTerm = toonShared.terminator;
+    shader.uniforms.uDeckWetness = toonShared.deckWet;
+    shader.uniforms.uSkDeckK = uDeckK;
+    shader.uniforms.uCausticsStrength = toonShared.caustics;
     fogUniforms(shader);
     // Figuren tragen den Treffer-/Auflöse-Pfad immer (4.4B): ohne eigene Werte mit den geteilten Nullwerten, dann teilen sich alle ein Programm
     const fxU = pbr.fx ?? (pbr.char ? NO_FX : undefined);
@@ -1135,7 +1273,7 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
       const R = FORGE_RECIPES[pbr.slope];
       shader.uniforms.uSkRock = { value: forgeSet(pbr.slope).orm };
       // x = Kacheln je Meter, y = Reliefstärke, z = Neigung (1 − n.y), ab der Fels einsetzt
-      shader.uniforms.uSkSlopeP = { value: new Vector3(1 / R.tile, 0.12, 0.085) };
+      shader.uniforms.uSkSlopeP = { value: new Vector3(1 / R.tile, 0.12, TERRAIN_SLOPE.start) };
       shader.uniforms.uSkSlopeC = { value: pbr.slopeColor ?? new Color(0.5, 0.48, 0.45) };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vSkLoc;')
@@ -1229,8 +1367,8 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
   // Figuren (4.4B): Oberfläche, Schmiede, Spiegelung, Kantenmaske und Treffer-Effekt sind Uniforms – im Schlüssel stehen nur noch Merkmale mit
   // eigenen Attributen (Borten, Ringel) und eigene Karten. Früher ergab das rund 25 Figuren-Programme je Grundform, jetzt eines.
   const progKey = pbr.char
-    ? `sk-toon-10c${pbr.roughMap ? 'r' : ''}${pbr.metalMap ? 'm' : ''}${pbr.reflect > 0 ? 's' : ''}${pbr.puddles > 0 ? 'p' : ''}${pbr.ringel > 0 ? 'g' : ''}${pbr.trim ? 't' : ''}`
-    : `sk-toon-10${(!!pbr.forge && pbr.surf >= 0) ? '-F' : ''}${pbr.slope && detail ? '-S' : ''}${pbr.surf >= 0 ? 'u' + pbr.surf : ''}${detail ? '-' + detail : ''}-${pbr.env ? 'e' : ''}${pbr.roughMap ? 'r' : ''}${pbr.metalMap ? 'm' : ''}${pbr.fx ? 'f' : ''}${pbr.reflect > 0 ? 's' : ''}${pbr.puddles > 0 ? 'p' : ''}${pbr.ringel > 0 ? 'g' : ''}${pbr.trim ? 't' : ''}-wet`;
+    ? `sk-toon-11c${pbr.roughMap ? 'r' : ''}${pbr.metalMap ? 'm' : ''}${pbr.reflect > 0 ? 's' : ''}${pbr.puddles > 0 ? 'p' : ''}${pbr.ringel > 0 ? 'g' : ''}${pbr.trim ? 't' : ''}`
+    : `sk-toon-11${(!!pbr.forge && pbr.surf >= 0) ? '-F' : ''}${pbr.slope && detail ? '-S' : ''}${pbr.surf >= 0 ? 'u' + pbr.surf : ''}${detail ? '-' + detail : ''}-${pbr.env ? 'e' : ''}${pbr.roughMap ? 'r' : ''}${pbr.metalMap ? 'm' : ''}${pbr.fx ? 'f' : ''}${pbr.reflect > 0 ? 's' : ''}${pbr.puddles > 0 ? 'p' : ''}${pbr.ringel > 0 ? 'g' : ''}${pbr.trim ? 't' : ''}-wet`;
   mat.customProgramCacheKey = () => progKey + (isWind(mat) ? 'w' : '');
 }
 
@@ -1291,6 +1429,7 @@ export function toon(opts: ToonOptions | ColorRepresentation): MeshToonMaterial 
   patch(mat, spec, o.rim ?? 1, o.detail, {
     forge, forgeScale: o.forgeScale ?? (forge ? FORGE_RECIPES[forge].tile : 1), forgeTex: o.forgeTex ?? null,
     slope: o.slopeRock ?? null, slopeColor: o.slopeColor !== undefined ? new Color(o.slopeColor) : null,
+    deck: o.deck ?? 0,
     rough, metal, roughMap: o.roughnessMap ?? null, metalMap: o.metalnessMap ?? null,
     // Spiegelungen nur, wo sie sichtbar sind: Metall oder glatte Flächen (Eis, Lack). Figuren tragen den Pfad immer und schalten ihn
     // über uSkEnvK (ein Programm für alle Figuren-Oberflächen)

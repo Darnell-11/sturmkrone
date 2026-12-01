@@ -137,6 +137,7 @@ export class ParticleSystem {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = additive ? 8 : 6;
     this.mesh.userData.noOutline = true;
+    this.mesh.layers.set(1); // nicht im Planar-Spiegelbild des Meeres (NO_MIRROR_LAYER)
     scene.add(this.mesh);
   }
 
