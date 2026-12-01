@@ -15,7 +15,7 @@ import { Color } from 'three';
 import { bo, bu, type AnimeVfxForge } from '../graphics/animeVfxForge';
 import { ACTION_STYLES } from '../data/actionStyles';
 import type { ActNet } from '../net/mmoProtocol';
-import { audio, type Sfx } from '../audio/audio';
+import { audio, weaponForStyle, type Sfx } from '../audio/audio';
 import { elementVoice, formVoiceLayer } from '../audio/classVoices';
 import { isBrawlerStyle } from '../graphics/endgameDirector';
 import { SEA_CINE_SCALE } from '../graphics/formCinema';
@@ -131,12 +131,12 @@ export class RemoteActionFx {
           const st = chainStage(c.n);
           v.pressureRing(fx, y + 1.15, fz, yaw, true, 0.55 + st * 0.12, _acc, 0.2);
           v.burst('spark', fx, y + 1.15, fz, 4 + st, 4, _core, bu(1, 0.16, 0.25));
-          audio.play('swing', 0.5, _at);
+          audio.play('swing', 0.5, _at, 'faust');
         } else {
           const st = (ACTION_STYLES as Record<string, { faji?: boolean } | undefined>)[c.style];
           if (st?.faji) { v.bolt(x, y + 1.35, z, tx, ty + 1, tz, _core, 0.18, 0.16, bo(3, 0, 0.1)); v.burst('spark', tx, ty + 1, tz, 5, 3, _acc, bu(2, undefined, 0.4)); }
           else v.slash(x, y + 1.1, z, yaw, -0.25, (Math.random() - 0.5) * 0.6, 1.7, _core, _ink, { life: 0.18, sparks: 4 });
-          audio.play('swing', 0.55, _at);
+          audio.play('swing', 0.55, _at, weaponForStyle(c.style));
         }
         break;
       }
@@ -184,7 +184,9 @@ export class RemoteActionFx {
         for (let i = 0; i < 3; i++) { const a2 = i * 2.1, r = 5 + i * 2; v.bolt(tx + Math.sin(a2) * r, ty + 34, tz + Math.cos(a2) * r, tx + Math.sin(a2) * r * 0.3, ty, tz + Math.cos(a2) * r * 0.3, _white, 0.5, 0.4, bo(5, 2, 0.1)); }
         v.burst('ember', tx, ty + 2, tz, 40, 14, _acc, bu(10, undefined, 1.6));
         _at.x = tx; _at.y = ty; _at.z = tz;
-        audio.play('cineDrop', 0.6, _at);
+        // 4.93-Audio: der Einschlag eines Mitspieler-Ultimates klingt für Zuschauer als Sub-Bass-Punch mit Klingen-Nachhall (Bank, 650 m:
+        // ferne Einschläge grollen dumpf wie Donner und kommen mit der Laufzeit des Schalls)
+        audio.play('impactCrack', 0.85, _at);
         audio.play(c.sea ? 'tidalRoar' : 'eruption', 0.9, _at);
         break;
       }

@@ -472,6 +472,10 @@ export class NavalSystem {
   }
 
   /** Fächer und Zielringe jeden Frame nachführen */
+  /** 4.93-Audio: war die Breitseite je Seite im letzten Bild bereit? (Crew-Ruf beim Wechsel auf bereit) und Rumpf-Anteil für „Wasser im Unterdeck!“ */
+  private readyWas = [true, true];
+  private hullWas = 1;
+
   updateAim(dt: number, show: boolean, range: number, readyL: boolean, readyR: boolean) {
     const p = this.player;
     this.aimT += dt;
@@ -495,6 +499,14 @@ export class NavalSystem {
     this.fanGroup.position.set(p.x, 1.15, p.z);
     this.fanGroup.rotation.y = p.heading;
     const near = this.enemies.some((e) => !e.companion && e.ship.alive && e.role !== 'haendler' && Math.hypot(e.ship.x - p.x, e.ship.z - p.z) < range * 1.8);
+    // Crew ruft, sobald eine Breitseite im Gefecht wieder geladen ist; und wenn der Rumpf unter ein Drittel fällt
+    if (show && near) {
+      const rd = [readyL, readyR];
+      for (let i = 0; i < 2; i++) { if (rd[i] && !this.readyWas[i]) audio.crewCall('crew_breitseite', 14); this.readyWas[i] = rd[i]; }
+    } else { this.readyWas[0] = readyL; this.readyWas[1] = readyR; }
+    const hf = p.maxHull > 0 ? p.hull / p.maxHull : 1;
+    if (hf < 0.34 && this.hullWas >= 0.34 && p.alive) audio.crewCall('crew_wasser', 30);
+    this.hullWas = hf;
     this.aiming = false;
     [1, -1].forEach((side, i) => {
       const t = this.sideTarget(side, range);

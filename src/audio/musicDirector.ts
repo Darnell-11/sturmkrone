@@ -1,5 +1,6 @@
-import { groupTracks, trackById, type MusicLayer, type MusicSector, type MusicTrack } from '../data/musicTracks';
+import { groupTracks, THEMES, THEME_FADE, type MusicLayer, type MusicSector, type MusicTrack } from '../data/musicTracks';
 import { smoothstep } from '../core/mathUtil';
+import { bank } from './AudioSampleBank';
 
 /**
  * MusicDirector: spielt die gerenderten Orchester-Stems (public/audio/music/, Manifest in data/musicTracks.ts) klickfrei und blendet sie nach der
@@ -9,6 +10,10 @@ import { smoothstep } from '../core/mathUtil';
  * `active` falsch und die prozedurale Musik aus `audio.ts` spielt weiter.
  *
  * Die Auswahl (`chooseScene`) ist reine Logik ohne Web Audio und getestet.
+ *
+ * Patch 4.93-Audio: die Puffer liefert die zentrale `AudioSampleBank` (Laden erst nach dem Hauptmenü, Speicher im AssetStreamingPool, Bereich
+ * 'music'); der Pegel jedes Stücks kommt aus dem Manifest (`gainDb`: die Dateien liegen bei −14 LUFS). Die 4-Stufen-Musik – Erkundung,
+ * Seefahrt, Seeschlacht, Boss-Klimax – und das Sieg-Thema wechseln mit 1,2 s Gleichleistungs-Überblendung (`THEME_FADE`).
  */
 
 export interface MusicRaid {
@@ -36,9 +41,13 @@ export interface MusicContext {
   seaBattle: boolean;
   boarding: boolean;
   raid: MusicRaid | null;
+  /** 4.93-Audio: gerade gewonnen (Seeschlacht, Legende, Belagerung) – das Sieg-Thema spielt */
+  victory?: boolean;
+  /** 4.93-Audio: Boss-Klimax (Weltboss, Legende, Kaiser – oder Raid-Endboss unter 25 % Leben) */
+  apex?: boolean;
 }
 
-export const IDLE_MUSIC: MusicContext = { mode: 'menu', sector: 'ankergluck', harbor: false, harborSector: 'ankergluck', speed: 0, wind: 0, storm: 0, threat: 0, seaBattle: false, boarding: false, raid: null };
+export const IDLE_MUSIC: MusicContext = { mode: 'menu', sector: 'ankergluck', harbor: false, harborSector: 'ankergluck', speed: 0, wind: 0, storm: 0, threat: 0, seaBattle: false, boarding: false, raid: null, victory: false, apex: false };
 
 export interface Scene {
   group: string;
@@ -50,22 +59,29 @@ export interface Scene {
 }
 
 
+/** Thema der 4-Stufen-Musik (eine Schicht 'main', 1,2 s Gleichleistungs-Überblendung) */
+const theme = (group: string, urgent: boolean): Scene => ({ group, levels: { main: 1 }, urgent, fade: THEME_FADE });
+
 /** Welches Stück und welche Schichten passen zur Lage? null = Menü (keine Dateimusik) */
 export function chooseScene(c: MusicContext): Scene | null {
   if (c.mode === 'menu') return null;
   const raid = c.raid && !c.raid.over ? c.raid : null;
   const boss = raid?.boss;
   if (boss?.faction) {
-    // Phase 2 ab 50 % Boss-Leben: Chor und schwere Trommeln kommen dazu
+    // 4.93-Audio: die letzten 25 % des Endbosses sind der Klimax (Anime-Tempo); davor die Musik der Macht, Phase 2 ab 50 % mit Chor
+    if (boss.hp <= 0.25 || c.apex) return theme(THEMES.apex, true);
     return { group: `boss_${boss.faction}`, levels: { p1: 1, p2: boss.hp <= 0.5 || boss.phase >= 2 ? 1 : 0 }, urgent: true, fade: 1.6 };
   }
+  // Weltboss, Legende, Kaiser: Boss-Klimax; danach (und nach gewonnener Schlacht oder Belagerung) das Sieg-Thema
+  if (c.apex && c.threat > 0.3) return theme(THEMES.apex, true);
+  if (c.victory) return theme(THEMES.victory, true);
   if (c.boarding) return { group: 'boarding', levels: { main: 1 }, urgent: true, fade: 0.35 };
   if (raid) return { group: raid.route === 'B' ? 'siege_b' : 'siege_a', levels: { base: 1, intense: smoothstep(0.25, 0.75, c.threat) }, urgent: true, fade: 1.8 };
-  if (c.mode === 'sail' && (c.seaBattle || c.threat > 0.55)) {
-    return { group: 'battle_sea', levels: { base: 1, intense: Math.min(1, smoothstep(0.55, 0.95, c.threat) * 0.9 + (c.seaBattle ? 0.2 : 0)) }, urgent: true, fade: 1.2 };
-  }
+  if (c.mode === 'sail' && (c.seaBattle || c.threat > 0.55)) return theme(THEMES.battle, true);
   if (c.mode === 'sail' && c.storm > 0.55) return { group: 'storm', levels: { base: 1, intense: smoothstep(0.7, 1.0, Math.max(c.storm, c.wind)) }, urgent: false, fade: 2.5 };
-  if (c.harbor && c.threat < 0.45) return { group: `harbor_${c.harborSector}`, levels: { main: 1 }, urgent: false, fade: 2.2 };
+  // Ankerglück (Kernmeer): Erkundung und Hafen bzw. Seefahrt sind die Themen der 4-Stufen-Musik; die Mächte behalten ihre Stücke
+  if (c.harbor && c.threat < 0.45) return c.harborSector === 'ankergluck' ? theme(THEMES.explore, false) : { group: `harbor_${c.harborSector}`, levels: { main: 1 }, urgent: false, fade: 2.2 };
+  if (c.sector === 'ankergluck' && c.threat < 0.35) return theme(c.mode === 'sail' ? THEMES.sea : THEMES.explore, false);
   // Region: Ruhig immer, Spannung mit Gefahr und bei voller Fahrt im starken Wind (Trommeln und Streicher), Kampf bei Gefahr
   const combat = smoothstep(0.55, 0.9, c.threat);
   const drive = c.mode === 'sail' ? 0.85 * smoothstep(0.3, 0.95, c.speed) * (0.35 + 0.65 * Math.min(1, c.wind)) : 0;
@@ -73,7 +89,7 @@ export function chooseScene(c: MusicContext): Scene | null {
   return { group: `reg_${c.sector}`, levels: { calm: 1 - 0.45 * combat, tension, combat }, urgent: false, fade: 3.0 };
 }
 
-/** Pegelausgleich je Schicht im Mix (die Stems sind je auf ihren Zielpegel gerendert) */
+/** Pegelausgleich je Schicht im Mix (zusätzlich zum Pegel des Stücks aus dem Manifest der Bank) */
 const LAYER_TRIM: Partial<Record<MusicLayer, number>> = { calm: 1, tension: 0.9, combat: 0.85, base: 1, intense: 0.85, main: 1, p1: 1, p2: 0.85 };
 /** Obergrenze der gleichzeitig im Speicher gehaltenen Stücke (entschlüsselte Puffer sind groß: etwa 10 MB je Stem) */
 const MAX_RESIDENT = 5;
@@ -105,7 +121,6 @@ const CURVE_UP = fadeCurve(64, true), CURVE_DOWN = fadeCurve(64, false);
 export class MusicDirector {
   readonly out: GainNode;
   private duckGain: GainNode;
-  private buffers = new Map<string, AudioBuffer>();
   private loading = new Map<string, Promise<boolean>>();
   private failed = new Map<string, number>();
   private lastUse = new Map<string, number>();
@@ -151,31 +166,21 @@ export class MusicDirector {
     return groupTracks(group).filter((t) => !(this.lite && t.layer === 'tension'));
   }
 
-  private async fetchBuffer(t: MusicTrack): Promise<AudioBuffer | null> {
-    const hit = this.buffers.get(t.trackId);
-    if (hit) return hit;
-    try {
-      const res = await fetch(`${import.meta.env.BASE_URL}audio/${t.file}`);
-      if (!res.ok) return null;
-      const ab = await res.arrayBuffer();
-      const buf = await new Promise<AudioBuffer>((ok, bad) => { this.ctx.decodeAudioData(ab, ok, bad); });
-      this.buffers.set(t.trackId, buf);
-      return buf;
-    } catch {
-      return null;
-    }
-  }
+  /** entschlüsselter Puffer eines Stems (aus dem Speicher der Audio-Bank) */
+  private buf(t: MusicTrack): AudioBuffer | null { return bank.peekFile(t.file); }
+
+  private ready(group: string): boolean { const tr = this.layersOf(group); return tr.length > 0 && tr.every((t) => !!this.buf(t)); }
 
   /** Alle Stems eines Stücks laden (einmal; parallele Aufrufe teilen sich die Arbeit). Wahr, wenn alle da sind. */
   load(group: string): Promise<boolean> {
     const tr = this.layersOf(group);
     if (!tr.length) return Promise.resolve(false);
-    if (tr.every((t) => this.buffers.has(t.trackId))) { this.lastUse.set(group, this.clock); return Promise.resolve(true); }
+    if (this.ready(group)) { this.lastUse.set(group, this.clock); return Promise.resolve(true); }
     const failedAt = this.failed.get(group);
     if (failedAt !== undefined && this.clock - failedAt < 30) return Promise.resolve(false);
     let p = this.loading.get(group);
     if (!p) {
-      p = Promise.all(tr.map((t) => this.fetchBuffer(t))).then((all) => {
+      p = Promise.all(tr.map((t) => bank.loadMusic(t.file))).then((all) => {
         const ok = all.every((b) => !!b);
         if (!ok) { this.failed.set(group, this.clock); if (this.failed.size === 1) console.info(`Musik: Stück ${group} nicht geladen, die prozedurale Musik bleibt`); }
         else this.lastUse.set(group, this.clock);
@@ -194,27 +199,35 @@ export class MusicDirector {
     void this.load(group);
   }
 
+  /** Stücke über der Obergrenze aus dem Speicher der Bank nehmen (am längsten ungenutzte zuerst; laufende, ausblendende und erwartete bleiben) */
   private evict() {
     const limit = this.lite ? MAX_RESIDENT_LITE : MAX_RESIDENT;
     const groups = new Set<string>();
-    for (const id of this.buffers.keys()) { const t = trackById(id); if (t) groups.add(t.group); }
+    for (const g of this.lastUse.keys()) if (this.layersOf(g).some((t) => !!this.buf(t))) groups.add(g);
     if (groups.size <= limit) return;
     const keep = new Set<string>([this.cur?.group ?? '', this.pending ?? '', ...this.fading.map((f) => f.group)]);
     const order = [...groups].filter((g) => !keep.has(g)).sort((a, b) => (this.lastUse.get(a) ?? 0) - (this.lastUse.get(b) ?? 0));
     for (const g of order) {
       if (groups.size <= limit) break;
-      for (const t of groupTracks(g)) this.buffers.delete(t.trackId);
+      for (const t of groupTracks(g)) bank.releaseMusic(t.file);
       this.asked.delete(g);
+      this.lastUse.delete(g);
       groups.delete(g);
+      this.evicted++;
     }
   }
+
+  /** aus dem Speicher genommene Stücke (Prüfungen: kein Leck bei häufigen Wechseln) */
+  evicted = 0;
+  /** gestartete Stücke (Prüfungen) */
+  started = 0;
 
   // ---------- Szenen ----------
 
   private startScene(scene: Scene, oneShot = false): Live | null {
     const c = this.ctx;
     const tracks = this.layersOf(scene.group);
-    if (!tracks.length || !tracks.every((t) => this.buffers.has(t.trackId))) return null;
+    if (!tracks.length || !this.ready(scene.group)) return null;
     const t0 = c.currentTime;
     const when = t0 + 0.04;
     const master = c.createGain();
@@ -222,7 +235,7 @@ export class MusicDirector {
     master.connect(this.duckGain);
     const stems: Live['stems'] = [];
     for (const track of tracks) {
-      const buf = this.buffers.get(track.trackId)!;
+      const buf = this.buf(track)!;
       const src = c.createBufferSource();
       src.buffer = buf;
       src.loop = track.loop && !oneShot;
@@ -232,7 +245,7 @@ export class MusicDirector {
         src.loopEnd = end;
       }
       const gain = c.createGain();
-      gain.gain.value = (scene.levels[track.layer] ?? 0) * (LAYER_TRIM[track.layer] ?? 1);
+      gain.gain.value = (scene.levels[track.layer] ?? 0) * (LAYER_TRIM[track.layer] ?? 1) * bank.musicGain(track.trackId);
       src.connect(gain); gain.connect(master);
       src.start(when, 0);
       stems.push({ track, src, gain });
@@ -240,6 +253,7 @@ export class MusicDirector {
     // Gleichleistungs-Einblenden (Sinus), damit sich zwei Stücke ohne Pegelloch überlagern
     master.gain.setValueCurveAtTime(CURVE_UP, when, Math.max(0.05, scene.fade));
     this.lastUse.set(scene.group, this.clock);
+    this.started++;
     const first = tracks[0];
     return { group: scene.group, title: first.title, master, stems, started: t0, oneShot };
   }
@@ -257,7 +271,7 @@ export class MusicDirector {
 
   private applyLevels(l: Live, levels: Scene['levels']) {
     const t = this.now();
-    for (const s of l.stems) s.gain.gain.setTargetAtTime(Math.max(0, levels[s.track.layer] ?? 0) * (LAYER_TRIM[s.track.layer] ?? 1), t, 0.6);
+    for (const s of l.stems) s.gain.gain.setTargetAtTime(Math.max(0, levels[s.track.layer] ?? 0) * (LAYER_TRIM[s.track.layer] ?? 1) * bank.musicGain(s.track.trackId), t, 0.6);
   }
 
   /** Musik kurz absenken (große Effekte, Fanfaren): auf `amount` (0 … 1), `hold` Sekunden halten, dann sanft zurück */
@@ -302,7 +316,8 @@ export class MusicDirector {
     const eff: MusicContext = { ...c, sector: this.sectorShown, threat: this.threatS, seaBattle: c.seaBattle || this.battleHold > 0, boarding: c.boarding || this.boardHold > 0 };
     // vorausschauend laden
     if (!this.lite) {
-      if (c.threat > 0.25 && c.mode === 'sail') { this.preload('battle_sea'); this.preload('boarding'); }
+      if (c.threat > 0.25 && c.mode === 'sail') { this.preload(THEMES.battle); this.preload('boarding'); }
+      if (c.apex || c.raid?.boss) this.preload(THEMES.apex);
       if (c.storm > 0.3) this.preload('storm');
       if (c.harbor) this.preload(`harbor_${c.harborSector}`);
       if (c.raid && !c.raid.over) { this.preload('siege_a'); this.preload('siege_b'); }
@@ -317,7 +332,7 @@ export class MusicDirector {
       // das laufende Stück verlassen: Gefahrenstücke erst nach ihrer Mindestdauer (Erkundung ruhig → Musik nicht hektisch)
       const dwell = this.clock - (this.cur ? this.cur.started : -999);
       const minDwell = want.urgent ? 0.4 : 5;
-      const ready = this.layersOf(want.group).every((t) => this.buffers.has(t.trackId));
+      const ready = this.ready(want.group);
       if (!ready) {
         // noch nicht im Speicher: laden (das laufende Stück spielt weiter); schlägt es fehl, bleibt die prozedurale Musik
         if (this.pending !== want.group || this.clock - this.pendingAt > 10) { this.pending = want.group; this.pendingAt = this.clock; void this.load(want.group); }

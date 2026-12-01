@@ -18,6 +18,8 @@ export interface Settings {
   /** 4.6J: Auflösung / Bildschärfe – unabhängig von der Grafikstufe (render/resolution.ts) */
   resolution: ResolutionMode;
   volume: { master: number; music: number; sfx: number; ambient: number; voice: number };
+  /** 4.93-Audio: Stumm-Schalter des Mischpults (alle Klänge aus, die Regler bleiben stehen) */
+  muted: boolean;
   /** Klang anhalten, wenn Tab oder Fenster den Fokus verlieren */
   muteWhenUnfocused: boolean;
   textScale: number;
@@ -48,6 +50,7 @@ export function defaultSettings(): Settings {
     dynamicResolution: true,
     resolution: 'auto',
     volume: { master: 0.8, music: 0.7, sfx: 0.8, ambient: 0.6, voice: 0.8 },
+    muted: false,
     muteWhenUnfocused: true,
     textScale: 1,
     showFps: false,
@@ -83,6 +86,7 @@ export function sanitizeSettings(raw: unknown): Settings {
       ambient: unitOr(vol.ambient, d.volume.ambient),
       voice: unitOr(vol.voice, d.volume.voice),
     },
+    muted: typeof r.muted === 'boolean' ? r.muted : d.muted,
     muteWhenUnfocused: typeof r.muteWhenUnfocused === 'boolean' ? r.muteWhenUnfocused : d.muteWhenUnfocused,
     textScale: [1, 1.15, 1.3].includes(r.textScale) ? r.textScale : 1,
     showFps: typeof r.showFps === 'boolean' ? r.showFps : d.showFps,
@@ -103,7 +107,7 @@ export type SettingsTab = 'grafik' | 'steuerung' | 'ton' | 'anzeige';
 export const SETTINGS_TAB_KEYS: Record<SettingsTab, (keyof Settings)[]> = {
   grafik: ['quality', 'qualityAuto', 'dynamicResolution', 'resolution'],
   steuerung: ['touchControls', 'invertLookY', 'keyBindings'],
-  ton: ['volume', 'muteWhenUnfocused'],
+  ton: ['volume', 'muted', 'muteWhenUnfocused'],
   anzeige: ['textScale', 'showFps', 'colorblind', 'hudScale', 'sectorBanner', 'damageNumbers', 'camShake', 'gearAura'],
 };
 

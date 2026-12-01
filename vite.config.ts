@@ -41,13 +41,19 @@ export default defineConfig({
       workbox: {
         // Draco-Decoder (wasm) gehört zum Offline-Paket; der KTX2-Transcoder wird nur bei Bedarf geladen
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,json,glb,wasm}'],
-        globIgnores: ['**/libs/basis/**', '**/audio/music/manifest.json'],
+        // 4.93-Audio: das Audio-Manifest gehört nicht ins Vorab-Paket – die Audio-Bank lädt es (und jede Klangdatei) erst nach dem Hauptmenü
+        globIgnores: ['**/libs/basis/**', '**/audio/**'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        // Musik (rund 22 MB als Ogg) gehört nicht ins Offline-Paket, wird aber beim ersten Hören zwischengespeichert; ohne Datei spielt die prozedurale Musik
+        // Klangdateien (Musik, Effekte, Stimmen: rund 30 MB Ogg) gehören nicht ins Offline-Paket, werden aber beim ersten Hören zwischengespeichert;
+        // ohne Datei spielt die prozedurale Synthese. Das Manifest wird bei jedem Start im Hintergrund aufgefrischt.
         runtimeCaching: [{
-          urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/audio/music/') && url.pathname.endsWith('.ogg'),
+          urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/audio/') && url.pathname.endsWith('.ogg'),
           handler: 'CacheFirst',
-          options: { cacheName: 'sturmkrone-musik', expiration: { maxEntries: 80 }, cacheableResponse: { statuses: [200] } },
+          options: { cacheName: 'sturmkrone-audio', expiration: { maxEntries: 320 }, cacheableResponse: { statuses: [200] } },
+        }, {
+          urlPattern: ({ url }: { url: URL }) => url.pathname.endsWith('/audio/audio-manifest.json'),
+          handler: 'StaleWhileRevalidate',
+          options: { cacheName: 'sturmkrone-audio-manifest', cacheableResponse: { statuses: [200] } },
         }],
       },
     }),

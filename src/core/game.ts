@@ -98,7 +98,8 @@ import type { StyleId } from '../data/animations';
 import { SettingsStore } from './settings';
 import { StateMachine } from './state';
 import { browserStore } from './storage';
-import { audio, type Mood } from '../audio/audio';
+import { audio, classSounds, weaponForStyle, type Mood } from '../audio/audio';
+import { BANK_PRELOAD } from '../audio/AudioSampleBank';
 import { EDGE_WALL } from '../data/world';
 import { QuestSystem, stepText } from '../story/questSystem';
 import { TOWN_NPCS, VILLAGE_NPC_BY_ID, VILLAGE_NPCS, type QuestDef, type TownNpcDef } from '../data/quests';
@@ -215,6 +216,8 @@ const NO_PARTY_VIEWS: readonly PartyMarkView[] = [];
 
 export class Game {
   readonly state = new StateMachine();
+  /** 4.93-Audio: die Klang-Engine mit ihrer zentralen Audio-Bank (`audio.bank`) – für Prüfungen und die Konsole */
+  readonly audio = audio;
   readonly settings: SettingsStore;
   readonly saves: SaveManager;
   readonly persistent: boolean;
@@ -625,7 +628,7 @@ export class Game {
     };
     audio.attachUnlock();
     // Regler über die Audio-Schnittstelle (3.0-Menü, HUD) landen in den Geräteeinstellungen; umgekehrt setzt applySettings sie
-    audio.onPrefsChange((p) => this.settings.update({ volume: { ...this.settings.data.volume, master: p.masterVolume, music: p.musicVolume, sfx: p.sfxVolume, ambient: p.ambienceVolume }, muteWhenUnfocused: p.muteWhenUnfocused }));
+    audio.onPrefsChange((p) => this.settings.update({ volume: { master: p.masterVolume, music: p.musicVolume, sfx: p.sfxVolume, ambient: p.ambienceVolume, voice: p.voiceVolume }, muted: p.muted, muteWhenUnfocused: p.muteWhenUnfocused }));
     audio.onTrackChange((n) => this.sectorBanner.setTrack(n?.title ?? null, n?.category === 'region' || n?.category === 'harbor'));
     this.world.ammoOk = (id) => this.eco().ammo.includes(id);
     this.world.ammoLockText = (id) => { const v = this.ammoView(id); return v.gate || `${AMMO[id].n} ist noch nicht freigeschaltet: beim Munitionsmeister in der Werft (${v.price} Gold).`; };
@@ -711,9 +714,13 @@ export class Game {
     await loading.finish();
     this.state.set('menu');
     this.menus.showMain();
+    // 4.93-Audio: erst jetzt darf die Audio-Bank Dateien laden (Manifest in Leerlaufzeit); die häufigsten Klänge entschlüsselt sie, sobald die
+    // zweite Vorwärm-Stufe durch ist – vor dem Hauptmenü kein einziger Audio-Download
+    audio.bank.arm();
     // Zweite Vorwärm-Stufe im Hintergrund (4.4B): Gegner, Rüstungssets, Schiffsklassen und Effekte übersetzt die Grafikkarte, während das
     // Menü schon bedienbar ist (früher stand dafür der Ladebildschirm rund 4 s länger). Ein Spielstart wartet darauf (`awaitWarm`).
     this.warmExtras = this.world.warmupExtras(this.renderer.gl, () => this.renderer.precompile(this.world.scene, this.world.camera)).catch((e) => { console.error(e); });
+    void this.warmExtras?.then(() => audio.bank.prefetch(BANK_PRELOAD));
     // 4.93A-Fix: Kino-Effekt-Netze und Raid-Boss-Modelle streamt der AssetStreamingPool erst jetzt (nicht mehr vor dem Hauptmenü)
     void this.world.streamDeferred();
   }
@@ -1050,6 +1057,13 @@ export class Game {
       audio.setMood(mood, threat, this.region.song ?? 'sea', w.mode === 'sail');
       // Untergrund der Schritte: Deck und Stege aus Holz, Stadt gepflastert, sonst Sand und Gras
       audio.surface = w.onDeck ? 'holz' : dTown < 70 ? 'stein' : 'sand';
+      // 4.93-Audio: Waffe (Hieb-Klang), Stimme der Spielfigur (Kampfrufe) und Klassen-Klänge (Speicher-Bereich je Klasse)
+      if (this.save) {
+        const st = this.currentAction();
+        audio.weapon = weaponForStyle(st);
+        audio.heroVoice = this.save.player.look.gender === 'female' ? 'w' : 'm';
+        audio.bank.enterClass(st, classSounds(st));
+      }
       const wp = env.weather.p;
       const edge = Math.hypot(pos.x, pos.z);
       // Umgebung nach Fahrt, Seegang und Küstennähe: knarzendes Holz, Wind in den Segeln, Bugwelle, Möwen nur in Küstennähe
@@ -1097,9 +1111,12 @@ export class Game {
     const storm = Math.max(clamp01((wp.waves - 1.8) / 0.8), Math.min(1, wp.lightning / 6));
     const battle = w.battleMarks.some((m) => Math.hypot(m.x - pos.x, m.z - pos.z) < 900);
     void dTown;
+    // 4.93-Audio: Sieg (gewonnene Schlacht, Legende, Belagerung) und Boss-Klimax (Weltboss/Legende in Kampfnähe)
+    const raid = w.musicRaid;
+    const victory = audio.victoryActive || (!!raid && raid.over && raid.phase === 'victory');
     return {
       mode: w.mode === 'foot' ? 'foot' : 'sail', sector, harbor, harborSector, speed, wind: Math.min(1, wp.wind), storm, threat,
-      seaBattle: battle && w.mode === 'sail', boarding: w.isBoarding, raid: w.musicRaid,
+      seaBattle: battle && w.mode === 'sail', boarding: w.isBoarding, raid, victory, apex: w.bossNear && threat > 0.45,
     };
   }
 
@@ -3522,6 +3539,8 @@ export class Game {
     this.overlay.showBanner(o.verdict.kind === 'both' ? 'Doppelspiel!' : 'Partei ergriffen!', o.verdict.kind === 'both' ? `${name(A)} und ${name(B)} jagen dich · Doppel-Loot` : o.text);
     this.hud.toast(lines.join(' · '), 8);
     audio.play(o.verdict.kind === 'both' ? 'crack' : 'win');
+    // 4.93-Audio: Partei ergriffen und gewonnen – das Sieg-Thema
+    if (o.verdict.kind !== 'both') audio.celebrate(14);
     if (this.playerRank >= 5) this.dropWarlord(o.verdict.kind === 'both' ? 0.25 : 0.15, 'Seeschlacht an der Grenze');
     this.persist();
     this.inventoryUi?.refresh();
@@ -6220,12 +6239,16 @@ export class Game {
     const label = c ? (sp ? SPECS[sp].label : CLASS_BASES[classBase(c)].label) : st.label;
     // 4.9: Faji-Wirker üben die Element-Salve (Name des Elements im Text)
     this.prologueUi.coach(combatCoach(label, st.light.map((m) => m.label), !st.physical, st.faji ? SALVO_ELEMENT[st.element] ?? '' : ''), 'Waffenmeister Konrad');
+    // 4.93-Audio: Konrad spricht die Lehrstunde an
+    audio.voiceLine('konrad_training_1');
   }
 
   /** Einführung (Konrad): Faustkämpfer wählen ihren Pfad – Schnell oder Kräftig, für immer; danach öffnet sich der Klassenbaum */
   private tutorialPathCard() {
     if (!this.state.is('play')) return;
     this.state.set('pause');
+    // 4.93-Audio: Konrad stellt die Wahl laut
+    audio.voiceLine('konrad_training_2');
     this.menus.showChoice({
       kicker: 'Waffenmeister Konrad', title: 'Dein Weg der Faust',
       text: '„Zwei Wege hat die Faust, Junge: der Blitz oder der Berg. Wähl mit Bedacht – zurück gibt es keinen.“',
@@ -7159,6 +7182,7 @@ export class Game {
     this.input.setKeyBindings(s.keyBindings);
     this.input.invertY = s.invertLookY;
     audio.setVolumes(s.volume);
+    audio.muted = s.muted;
     audio.muteWhenUnfocused = s.muteWhenUnfocused;
     document.documentElement.classList.toggle('cb', s.colorblind);
     mapPalette.colorblind = s.colorblind;

@@ -35,6 +35,17 @@ Herkunft und Lizenz jedes fremden Assets und jeder Bibliothek.
 
 Die Modelle sind komprimiert: Anime-Figuren und Mannequin mit Draco, die KayKit-Animationen mit Meshopt (`gltf-transform draco` bzw. `meshopt`). Die Animationen werden beim Laden von KayKit auf die Anime-Figuren übertragen. Kopfbedeckungen, Augenklappe, Ohrring, Waffen, Schiffe, Inseln und die Ersatzfiguren aus Bausteinen sind eigene Entwürfe für Sturmkrone, per Code erzeugt.
 
+## Klang und Stimmen (Patch 4.93-Audio)
+
+| Was | Autor | Lizenz | Quelle |
+|---|---|---|---|
+| Deutsche Sprachaufnahmen (`public/audio/voice/*.ogg`: Kampfrufe, Crew-Rufe, Waffenmeister Konrad) – erzeugt mit dem Sprachmodell Kokoro-82M und den deutschen Feinabstimmungen „Martin“ und „Victoria“ (Texte: `src/data/voiceLines.json`, eigene) | Modell: hexgrad (Kokoro-82M) · deutsche Stimmen: kikiri-tts (kikiri-german-martin, kikiri-german-victoria) | Apache-2.0 (Modelle) · Aufnahmen: eigene Erstellung für Sturmkrone | https://huggingface.co/hexgrad/Kokoro-82M · https://huggingface.co/kikiri-tts/kikiri-german-martin · https://huggingface.co/kikiri-tts/kikiri-german-victoria |
+| Lautschrift beim Erzeugen der Stimmen (Werkzeug, nicht im Spiel) | misaki (hexgrad), espeak-ng | Apache-2.0 bzw. GPL-3.0 (nur Werkzeug) | https://github.com/hexgrad/misaki · https://github.com/espeak-ng/espeak-ng |
+| Rechenwerk der Erzeugung (Werkzeug, nicht im Spiel) | PyTorch (CUDA), NumPy, SciPy, soundfile, ffmpeg 9.1 (libvorbis, EBU-R128-Messung) | BSD-3 / BSD / LGPL-2.1+ bzw. GPL (ffmpeg-Build, nur Werkzeug) | https://pytorch.org · https://ffmpeg.org |
+
+Alle Soundeffekte (`public/audio/sfx/`) und die Musik (`public/audio/music/`: fünf Themen der 4-Stufen-Musik und die Orchester-Stems) sind
+prozedural für Sturmkrone erzeugt (`scripts/audio/build_audio_bank.py`, `scripts/music_synth.py`) – keine fremden Aufnahmen.
+
 ## Eigene Werke
 
 - App-Symbol (`public/favicon.svg`), Platzhalter-Boot und Testszene: eigene Erstellung für Sturmkrone.

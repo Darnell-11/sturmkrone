@@ -1,0 +1,27 @@
+{
+  "_info": "Patch 4.93-Audio: deutsche Sprachaufnahmen. Einzige Quelle der Texte – das Spiel (src/audio/AudioSampleBank.ts) und die Erzeugung (python scripts/audio/build_audio_bank.py, Kokoro-TTS auf der GPU) lesen diese Datei. Klang-ID im Spiel: 'voice.<id>'. Sprecher 'held' gibt es als männliche (m) und weibliche (w) Stimme, die Crew ruft mit beiden.",
+  "speakers": {
+    "held": { "label": "Spielfigur", "voices": { "m": "martin", "w": "victoria" }, "speed": 1.08, "fx": "schrei", "gainDb": -3 },
+    "crew": { "label": "Crew", "voices": { "m": "martin", "w": "victoria" }, "speed": 1.1, "fx": "ruf", "gainDb": -6 },
+    "konrad": { "label": "Waffenmeister Konrad", "voices": { "m": "martin" }, "speed": 0.92, "fx": "meister", "gainDb": -4 }
+  },
+  "lines": [
+    { "id": "cry_weltenbrecher", "speaker": "held", "text": "Weltenbrecher – Erdspalter!" },
+    { "id": "cry_himmelssturz", "speaker": "held", "text": "Himmelssturz!" },
+    { "id": "cry_sturmfaust", "speaker": "held", "text": "Sturmfaust – entfesselt!" },
+    { "id": "combo_1", "speaker": "held", "text": "Nimm das!" },
+    { "id": "combo_2", "speaker": "held", "text": "Und noch einer!" },
+    { "id": "combo_3", "speaker": "held", "text": "Jetzt!" },
+    { "id": "combo_4", "speaker": "held", "text": "Hier kommt's!" },
+    { "id": "hit_1", "speaker": "held", "text": "Uff!" },
+    { "id": "hit_2", "speaker": "held", "text": "Verdammt!" },
+    { "id": "hit_3", "speaker": "held", "text": "Das war knapp!" },
+    { "id": "crew_breitseite", "speaker": "crew", "text": "Breitseite bereit!" },
+    { "id": "crew_wasser", "speaker": "crew", "text": "Wasser im Unterdeck!" },
+    { "id": "crew_enterhaken", "speaker": "crew", "text": "Enterhaken los!" },
+    { "id": "konrad_gruss_1", "speaker": "konrad", "text": "Schultern locker, Füße fest. Und nie den Gegner aus den Augen lassen." },
+    { "id": "konrad_gruss_2", "speaker": "konrad", "text": "Die Puppen schlagen nicht zurück. Die Kurogane schon." },
+    { "id": "konrad_training_1", "speaker": "konrad", "text": "Gut so! Schlag, Schlag, Schritt – und dann mit ganzer Kraft hinterher!" },
+    { "id": "konrad_training_2", "speaker": "konrad", "text": "Noch einmal! Und diesmal mit Herz, nicht nur mit den Fäusten." }
+  ]
+}

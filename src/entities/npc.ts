@@ -6,6 +6,7 @@ import type { CharacterAssets } from './character/assets';
 import { Character } from './character/character';
 import { NPC_LIFE } from '../data/characterRig';
 import { mintEntityId, type EntityId } from '../sim/entityId';
+import { audio } from '../audio/audio';
 
 type Mood = 'wander' | 'idle' | 'sit' | 'work' | 'cheer';
 
@@ -156,6 +157,9 @@ export class Npc {
     if (pd < 4.5 && this.greeted <= 0 && this.mood !== 'sit') {
       this.greeted = 25;
       this.char.play('wave', { fade: 0.25, onDone: () => this.pick() });
+      // 4.93-Audio: Figuren mit Sprachaufnahmen (Waffenmeister Konrad) grüßen hörbar – mit einem ihrer Sätze, am eigenen Ort
+      const g = this.townDef?.greet;
+      if (g?.length) audio.npcLine(this.townDef!.id, g[Math.floor(this.rng() * g.length)], { x: this.x, y: this.char.holder.position.y + 1.6, z: this.z });
       this.mood = 'idle';
       this.timer = 3;
     }

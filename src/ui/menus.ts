@@ -567,6 +567,8 @@ export class Menus {
     const offers = qs.available(npc.id);
     const running = save.progress.quests.map((p) => QUEST_BY_ID[p.id]).filter((q) => q && q.giver === npc.id);
     const line = npc.greet[Math.floor(Math.random() * npc.greet.length)];
+    // 4.93-Audio: Figuren mit Sprachaufnahmen sprechen ihren Gruß (Text = Aufnahme, src/data/voiceLines.json)
+    audio.npcLine(npc.id, line);
     const reward = (q: QuestDef) => [`${q.reward.gold} Gold`, `${q.reward.xp} EP`, `${q.reward.fame} Ruhm`, q.reward.sp ? `${q.reward.sp} Talentpunkt${q.reward.sp > 1 ? 'e' : ''}` : ''].filter(Boolean).join(' · ');
     const shopBtn: Record<ShopKind, string> = {
       smith: 'Waffen &amp; Rüstung ansehen', market: 'Proviant kaufen', shrine: 'Zum Faji-Schrein', shipyard: 'Zur Werft',
@@ -1628,10 +1630,12 @@ export class Menus {
 
     if (tab === 'ton') {
       const vols: [keyof Settings['volume'], string][] = [['master', 'Gesamt'], ['music', 'Musik'], ['sfx', 'Effekte'], ['ambient', 'Umgebung'], ['voice', 'Stimmen']];
-      body = `<div class="set-group"><h3>Lautstärke</h3>${vols.map(([k, label]) => sliderHtml({ label, input: 'vol', id: k, min: 0, max: 100, step: 5, value: Math.round(s.volume[k] * 100), unit: ' %' })).join('')}</div>
+      body = `<div class="set-group"><h3>Mischpult</h3>${toggleHtml('muteall', 'Stumm', s.muted, 'Alle Klänge aus – die Regler bleiben, wie sie sind.')}
+        ${vols.map(([k, label]) => sliderHtml({ label, input: 'vol', id: k, min: 0, max: 100, step: 5, value: Math.round(s.volume[k] * 100), unit: ' %' })).join('')}</div>
         <div class="set-group"><h3>Fokus</h3>${toggleHtml('mute', 'Stumm, wenn das Fenster nicht aktiv ist', s.muteWhenUnfocused, 'Musik und Klänge pausieren, solange du in einem anderen Tab oder Programm bist.')}</div>
         <div class="set-group"><h3>Gerade zu hören</h3><p class="note">${audio.currentTrackTitle ? `♪ <b>${esc(audio.currentTrackTitle)}</b>` : 'Begleitmusik des Spiels (mit eigenen Stücken lässt sie sich ersetzen)'}</p></div>`;
       handlers.mute = () => { g.settings.update({ muteWhenUnfocused: !s.muteWhenUnfocused }); rerender(); };
+      handlers.muteall = () => { g.settings.update({ muted: !g.settings.data.muted }); audio.play('ui'); rerender(); };
       handlers.vol = (val, el) => {
         const k = el.dataset.id as keyof Settings['volume'];
         g.settings.update({ volume: { ...g.settings.data.volume, [k]: +val / 100 } });

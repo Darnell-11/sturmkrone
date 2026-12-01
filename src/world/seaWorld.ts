@@ -48,7 +48,7 @@ import { MmoLive, type MmoLiveHost } from './mmoLive';
 import { PartyMarkers } from './partyMarkers';
 import { SharedEntities } from './sharedEntities';
 import { RemoteActionFx } from './remoteActionFx';
-import { swingCode } from '../combat/actionBroadcast';
+import { swingCode, chainStage, SWING_CODE } from '../combat/actionBroadcast';
 import type { EntKillNet } from '../net/mmoProtocol';
 import { elementVoice, formVoiceLayer } from '../audio/classVoices';
 import { SEA_ART, SEA_GEIST, SEA_ULT, helmTravel, seaArtCd, seaArtDamage, seaFamily, seaGeistDamage, seaUltAnchor, PRIEST_FLEET_BLESS } from '../data/seaArts';
@@ -1536,7 +1536,10 @@ export class SeaWorld {
         const far = mv.hits.length ? mv.hits[mv.hits.length - 1] : null;
         const reach = st.faji ? 14 : far ? (far.shape === 'line' ? far.range : far.shape === 'circle' ? Math.max(1.2, far.offset) : 2.2) : 2.2;
         const tx = f.x + Math.sin(f.yaw) * reach, tz = f.z + Math.cos(f.yaw) * reach;
-        this.sharedEnts?.sendAct('swing', f.x, f.y, f.z, f.yaw, f.style, mv.vfx || st.element, 0, tx, this.kinoY(tx, tz, f.y), tz, this.mode === 'sail' || this.ownDeck, swingCode(f.style, mv.id));
+        const code = swingCode(f.style, mv.id);
+        this.sharedEnts?.sendAct('swing', f.x, f.y, f.z, f.yaw, f.style, mv.vfx || st.element, 0, tx, this.kinoY(tx, tz, f.y), tz, this.mode === 'sail' || this.ownDeck, code);
+        // 4.93-Audio: Kampfruf der Spielfigur bei Kombo-Stufe 3+, schwerem Schlag und Finisher (selten, nie zu dicht)
+        if (chainStage(code) >= 3 || code === SWING_CODE.heavy || code === SWING_CODE.finisher) audio.heroShout('combo', code === SWING_CODE.finisher ? 0.6 : 0.18);
       },
       onSwing: (mv, h, f) => {
         const st = ACTION_STYLES[f.style];
@@ -5662,6 +5665,7 @@ export class SeaWorld {
     this.kaiserLive?.leaveIsland();
     this.kaiserLive?.deactivate();
     this.raid = new RaidDirector(this.raidHost(), def, ctx, { ...opts, align });
+    audio.bank.enterScene('raid', ['ship.cannon', 'ship.broadside', 'ship.splinter', 'ship.mastbreak', 'fist.shockwave', 'sea.spray']);
     // 4.92: Bauwerke einer gemeinsamen Belagerung an die Mitspieler der Instanz
     this.raid.onStructure = (id, frac) => this.sharedEnts?.sendBau(id, frac);
     this.raid.begin();
@@ -5700,7 +5704,7 @@ export class SeaWorld {
       setWeather: (id) => { this.env.weather.auto = false; this.env.weather.setWeather(id, false); },
       view: (v) => this.onRaidView(v),
       // Rückkehr aus der Belagerung: das Schiff steht wieder am Ausgangsort (teleportShip lief noch mit gesetztem `raid`), jetzt die Inseln dort sofort fertig bauen
-      ended: (i) => { this.raid = null; if (this.streamReady) this.streamer.forceSyncAround(this.x, this.z); this.onRaidEnd(i); },
+      ended: (i) => { this.raid = null; audio.bank.enterScene(''); if (this.streamReady) this.streamer.forceSyncAround(this.x, this.z); this.onRaidEnd(i); },
     };
   }
 
@@ -6088,7 +6092,8 @@ export class SeaWorld {
     this.docking.startBoarding(e.ship, this.preyDG);
     this.overlay?.showCutin('Entern!', '#A8322A');
     this.overlay?.speedlines(1);
-    audio.play('board');
+    // 4.93-Audio: Enterhaken-Wurf, Haken schlägt ein, Seilzug – und die Crew ruft „Enterhaken los!“
+    audio.grapple({ x: e.ship.x, z: e.ship.z });
   }
 
   /** Phasenwechsel des Enterkampfs (aus `DockingSystem`) */
@@ -7068,6 +7073,8 @@ export class SeaWorld {
       // Die Zone der Spielfigur kommt aus ihrer eigenen Höhe (4.4.1), nicht aus dem gemeinsamen Zustand aller Läufer auf dem Deck
       this.deckGround?.notePlayer(p.x, p.z, p.y);
       const inCab = !!this.deckGround?.inCabin;
+      // 4.93-Audio: Schiffsinneres – Außenwind, Kanonen und Kampf dumpf (Tiefpass ~950 Hz), Rumpf-Grollen und Planken nach vorn
+      audio.setInterior(inCab ? 1 : 0);
       const cabLight = this.ship.model.cabinLight;
       if (cabLight) cabLight.intensity += ((inCab ? 4.5 : 0) - cabLight.intensity) * Math.min(1, frameDt * 6);
       // Himmelssturz: die Kamera sinkt hinter die Figur und blickt zum Himmel (stürzende Meteoriten, Planet), danach zurück

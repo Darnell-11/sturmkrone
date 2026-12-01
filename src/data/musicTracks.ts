@@ -1,11 +1,12 @@
 // Musik-Manifest: alle Stücke und ihre Schichten (Stems). Datengetrieben: der MusicDirector (audio/musicDirector.ts) liest nur diese Tabelle.
-// Die Dateien in public/audio/music/ rendert `python scripts/generate_music.py` (Dauer und BPM stehen auch in public/audio/music/manifest.json,
-// ein Test vergleicht beides). Eigene Aufnahmen einhängen: Datei (.ogg oder .mp3) nach public/audio/music/ legen und hier `file` ändern;
+// Die Dateien in public/audio/music/ rendert `python scripts/audio/build_audio_bank.py` (Patch 4.93-Audio; Dauer, BPM und Mix-Pegel stehen
+// auch in public/audio/audio-manifest.json, ein Test vergleicht beides). Eigene Aufnahmen einhängen: Datei (.ogg oder .mp3) nach public/audio/music/ legen und hier `file` ändern;
 // `loopStart` und `loopEnd` (Sekunden) setzen die Schleife (MP3 hat am Anfang ein kurzes Rauschen aus dem Codec: loopStart etwas später ansetzen).
 // Ein Stück (`group`) besteht aus gleich langen Schichten (`layer`), die zusammen starten:
 //   region:   reg_<sektor>   calm (Melodie und Bett), tension (Ostinato, Trommeln, Blech), combat (volle Kraft)
 //   harbor:   harbor_<sektor>   main (Hafen und Taverne)
-//   storm, battle_sea, siege_a, siege_b:   base und intense
+//   storm, siege_a, siege_b:   base und intense
+//   theme_*:  die 4-Stufen-Musik (Erkundung, Seefahrt, Seeschlacht, Boss-Klimax) und der Sieg – je eine Schicht 'main', 1,2 s Überblendung
 //   boarding:   main
 //   boss_<macht>:   p1 (Phase 1) und p2 (Chor und Trommeln ab 50 % Boss-Leben)
 //   sting_conquest, sting_alarm:   main, spielt einmal
@@ -14,7 +15,7 @@
 export type MusicSector = 'ankergluck' | 'england' | 'niederlande' | 'deutschland' | 'frankreich' | 'kurogane' | 'marine';
 export const MUSIC_SECTORS: readonly MusicSector[] = ['ankergluck', 'england', 'niederlande', 'deutschland', 'frankreich', 'kurogane', 'marine'];
 
-export type MusicCategory = 'region' | 'harbor' | 'storm' | 'battle' | 'boarding' | 'siege' | 'boss' | 'sting';
+export type MusicCategory = 'region' | 'harbor' | 'storm' | 'battle' | 'boarding' | 'siege' | 'boss' | 'sting' | 'theme';
 export type MusicLayer = 'calm' | 'tension' | 'combat' | 'base' | 'intense' | 'main' | 'p1' | 'p2';
 
 export interface MusicTrack {
@@ -37,6 +38,16 @@ export interface MusicTrack {
 
 const t = (group: string, layer: MusicLayer, title: string, category: MusicCategory, factionId: MusicSector | null, bpm: number, loopEnd: number, loop = true): MusicTrack =>
   ({ trackId: `${group}_${layer}`, title, category, factionId, group, layer, bpm, loopStart: 0, loopEnd, loop, file: `music/${group}_${layer}.ogg` });
+/** Thema der 4-Stufen-Musik: eine Schicht, Kennung = Stück (Datei `music/<thema>.ogg`) */
+const th = (group: string, title: string, bpm: number, loopEnd: number): MusicTrack =>
+  ({ trackId: group, title, category: 'theme', factionId: null, group, layer: 'main', bpm, loopStart: 0, loopEnd, loop: true, file: `music/${group}.ogg` });
+
+/** Patch 4.93-Audio: die Themen der 4-Stufen-Musik (Erkundung → Seefahrt → Seeschlacht → Boss-Klimax) und des Siegs */
+export const THEMES = Object.freeze({
+  explore: 'theme_harbor_explore', sea: 'theme_open_sea_shanty', battle: 'theme_naval_battle', apex: 'theme_boss_apex', victory: 'theme_victory_tavern',
+} as const);
+/** Gleichleistungs-Überblendung zwischen den Themen (s) */
+export const THEME_FADE = 1.2;
 
 export const MUSIC_TRACKS: MusicTrack[] = [
   // ---- region
@@ -61,8 +72,7 @@ export const MUSIC_TRACKS: MusicTrack[] = [
   t('reg_niederlande', 'calm', 'Niederlande – Hafenshanty', 'region', 'niederlande', 96, 30.0),
   t('reg_niederlande', 'combat', 'Niederlande – Hafenshanty', 'region', 'niederlande', 96, 30.0),
   t('reg_niederlande', 'tension', 'Niederlande – Hafenshanty', 'region', 'niederlande', 96, 30.0),
-  // ---- harbor
-  t('harbor_ankergluck', 'main', 'Ankerglück – Zur Müden Möwe', 'harbor', 'ankergluck', 96, 20.0),
+  // ---- harbor (Ankerglück: Thema „Hafen der Glücksritter“)
   t('harbor_deutschland', 'main', 'Deutschland – Hansekontor', 'harbor', 'deutschland', 84, 34.2857),
   t('harbor_england', 'main', 'England – Hafenmeister', 'harbor', 'england', 108, 35.5556),
   t('harbor_frankreich', 'main', 'Frankreich – Salon am Kai', 'harbor', 'frankreich', 100, 38.4),
@@ -72,9 +82,12 @@ export const MUSIC_TRACKS: MusicTrack[] = [
   // ---- storm
   t('storm', 'base', 'Sturmfahrt', 'storm', null, 150, 25.6),
   t('storm', 'intense', 'Sturmfahrt', 'storm', null, 150, 25.6),
-  // ---- battle
-  t('battle_sea', 'base', 'Seeschlacht', 'battle', null, 144, 26.6667),
-  t('battle_sea', 'intense', 'Seeschlacht', 'battle', null, 144, 26.6667),
+  // ---- 4-Stufen-Musik und Sieg (Patch 4.93-Audio)
+  th('theme_harbor_explore', 'Ankerglück – Hafen der Glücksritter', 96, 40.0),
+  th('theme_open_sea_shanty', 'Offene See – Shanty der Sturmkrone', 112, 51.4286),
+  th('theme_naval_battle', 'Seeschlacht – Breitseiten im Donner', 140, 41.1429),
+  th('theme_boss_apex', 'Boss-Klimax – Krone oder Untergang', 172, 44.6512),
+  th('theme_victory_tavern', 'Sieg – Runde für die ganze Crew', 120, 32.0),
   // ---- boarding
   t('boarding', 'main', 'Black Flag – Entern!', 'boarding', null, 150, 25.6),
   // ---- siege

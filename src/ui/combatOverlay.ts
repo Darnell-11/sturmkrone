@@ -124,7 +124,7 @@ export class CombatOverlay {
     const at = { x: pos.x, y: pos.y, z: pos.z };
     if (style === 'hit') audio.play('hit', 0.9, at);
     else if (style === 'crit') { audio.play('heavy', 1, at); audio.play('crit', 0.8); }
-    else if (style === 'hurt') audio.play('hurt');
+    else if (style === 'hurt') { audio.play('hurt'); audio.heroShout('hit', 0.3); }
     else if (style === 'gold') audio.play('coin', 0.8, at);
     else if (value === 'Parade!') audio.play('parry');
     else if (value === 'Geblockt' || value === 'Abgewehrt') audio.play('clang', 1, at);

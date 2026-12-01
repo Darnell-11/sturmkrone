@@ -21,6 +21,7 @@ import {
   setCrewFrac, setPoolHeads, type BoardingStrength, startRepair, stepPassiveRepair, stepRepair, stepSailSet, type CrewEffects, type SailPerformance, type ShipSimState,
 } from '../../naval/shipSim';
 import { clamp01 } from '../../core/mathUtil';
+import { audio } from '../../audio/audio';
 import { stepMotion, windSpeedK, type Motion, type MotionParams } from '../../naval/shipMotion';
 import { beginShipSplit, cancelShipSplit, updateShipSplit, type ShipCut, type ShipSplit } from './shipSplit';
 
@@ -462,6 +463,7 @@ export class Ship {
     const masts = this.model.masts;
     if (!masts.length) return;
     this.blown = true;
+    audio.mastBreak({ x: this.x, z: this.z });
     const idx = masts.map((_, i) => i).sort(() => Math.random() - 0.5).slice(0, Math.min(masts.length, n));
     this.fallPlan = idx.map((i, k) => ({ up: masts[i].up, py: masts[i].pivotY, pz: masts[i].z, roll: (k % 2 ? -1 : 1) * (Math.random() < 0.5 ? -1 : 1) * (1.1 + Math.random() * 0.5), pitch: (Math.random() - 0.5) * 0.9 }));
     this.model.rigging.visible = false;
@@ -514,7 +516,7 @@ export class Ship {
       const m = masts[i];
       return { up: m.up, py: m.pivotY, pz: m.z, roll: (k % 2 ? -1 : 1) * (Math.random() < 0.5 ? -1 : 1) * (1.0 + Math.random() * 0.45), pitch: (Math.random() - 0.5) * 0.6 };
     });
-    if (this.fallPlan.length) this.model.rigging.visible = false;
+    if (this.fallPlan.length) { this.model.rigging.visible = false; audio.mastBreak({ x: this.x, z: this.z }); }
     this.fall = 0;
   }
 
@@ -581,6 +583,8 @@ export class Ship {
 
   /** Laufende Reparatur auf See vorrücken; liefert das Ergebnis, sobald sie fertig ist (für Meldung und Effekte) */
   tickRepair(dt: number) {
+    // 4.93-Audio: Planken vernageln und Wasser schöpfen, solange die Crew repariert (am Schiff, organisch variiert)
+    if (this.sim.repair && dt > 0) audio.repair({ x: this.x, z: this.z });
     const r = stepRepair(this.sim, dt);
     if (r) { this.updateSailDamage(); this.onRepaired?.(r); }
     return r;

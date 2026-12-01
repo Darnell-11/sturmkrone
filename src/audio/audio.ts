@@ -1,8 +1,13 @@
-// Klang-Engine: komplett mit der Web Audio API erzeugt (keine Audiodateien nötig).
+// Klang-Engine: die Ereignis-Schnittstelle des Spiels (`audio.play('swing')`, `audio.kinoBegin(…)`, `audio.voiceLine(…)` …).
+// Patch 4.93-Audio: Kontext, Busse, Mischpult, Raumklang, Unterdeck-Filter, Sidechain und alle Klangdateien gehören der EINEN zentralen
+// `AudioSampleBank` (`AudioSampleBank.ts`). Jeder Effekt spielt zuerst sein Sample aus der Bank (gerendert von scripts/audio/build_audio_bank.py,
+// Tabelle `SFX_CUES`); solange es noch nicht entschlüsselt ist (oder im Browser ohne Ogg), klingt die prozedurale Synthese unten als Rückfall.
 // Musik in Schichten (ruhig, Spannung, Kampf), Umgebungsklang und Soundeffekte.
 // 4.93A: die Kino-Endgame-Regie (Formen und Ultimates der ausgebauten Klassen) klingt über die mehrschichtige Kino-DSP (`kinoDsp.ts`,
 // Rezepte in `kinoCues.ts`): feste Routing-Knoten, vier Schichten und die Stille-Senke vor dem Einschlag. Für diese Aktionen spielen die
 // alten Einzelton-Auslöser nicht mehr (`kinoBegin`/`kinoImpact` statt `play('cineDrop' | 'impactCrack' | 'fistBarrage' | …)`).
+// 4.93-Audio: dazu Sample-Schichten je Takt (Himmelsbruch, Spiral-Sog, Apex-Überladung), 55 ms Totenstille mit Sidechain (−22 dB in 15 ms),
+// Sidechain über die Manga-Tusche-Frames und beim Einschlag Sub-Bass-Punch plus metallisches Klingen-Nachhallen.
 
 import type { MusicSector } from '../data/musicTracks';
 import { SONGS, type SongId } from './songs';
@@ -11,7 +16,8 @@ import { smoothstep } from '../core/mathUtil';
 import { clamp01 } from '../core/mathUtil';
 import { KINO, KinoDsp, type KinoTimes } from './kinoDsp';
 import { KINO_CUES } from './kinoCues';
-import type { DirectorActionId } from '../graphics/endgameDirector';
+import { CHARGE_BEATS, CHARGE_END, DIRECTOR_TIMELINES, type DirectorActionId } from '../graphics/endgameDirector';
+import { BANK, bank, distanceGain, airCutoffHz, panFor, travelDelay, voiceText, VOICE_LINES, type RangeProfile } from './AudioSampleBank';
 
 export type Mood = 'menu' | 'sea' | 'harbor' | 'night' | 'battle' | 'boss' | 'victory';
 export type Sfx =
@@ -52,7 +58,10 @@ const DUCK: Partial<Record<Sfx, [number, number]>> = {
 };
 
 /** Reglerstand für Einstellungsmenü und HUD */
-export interface AudioPrefs { masterVolume: number; musicVolume: number; sfxVolume: number; ambienceVolume: number; muteWhenUnfocused: boolean }
+export interface AudioPrefs { masterVolume: number; musicVolume: number; sfxVolume: number; ambienceVolume: number; voiceVolume: number; muted: boolean; muteWhenUnfocused: boolean }
+
+/** laufende Schleife der Bank (null = noch nicht gestartet) */
+type BankVoiceRef = import('./AudioSampleBank').BankVoice | null;
 
 /**
  * Pegelausgleich je Stück (offline gemessen): ruhige Stücke etwas leiser als Kampf, aber alle gut hörbar.
@@ -83,17 +92,117 @@ interface MusicPlayer {
   hot: Record<Stem, number>;
 }
 
-/** Hörbarkeit je Klangart: volle Lautstärke bis ref, danach −6 dB × rolloff je Abstandsverdopplung (logarithmisch) */
-interface SpatialCat { ref: number; rolloff: number; max: number; cap: number }
+/**
+ * Hörbarkeit je Klangart (4.93-Audio): zwei Reichweiten-Profile der Bank – Fußkampf 90 m, Kanonen/Explosionen/Ultimates 650 m – mit
+ * quadratischer Entfernungsdämpfung und Luft-Tiefpass (`AudioSampleBank.distanceGain`/`airCutoffHz`); `range` verkürzt leise Klänge,
+ * `cap` begrenzt gleichzeitige prozedurale Stimmen je Art.
+ */
+interface SpatialCat { profile: RangeProfile; range: number; cap: number }
 const SPATIAL_CAT: Record<'near' | 'combat' | 'loud' | 'mid', SpatialCat> = {
-  /** Schritte: schnell leiser, höchstens 8 gleichzeitig */
-  near: { ref: 2.5, rolloff: 1.2, max: 45, cap: 8 },
-  /** Hiebe, Treffer, Paraden */
-  combat: { ref: 4, rolloff: 1.0, max: 110, cap: 10 },
-  /** Kanonen, Explosionen, Einschläge, Untergang: weit hörbar */
-  loud: { ref: 22, rolloff: 0.75, max: 900, cap: 14 },
-  mid: { ref: 8, rolloff: 1.0, max: 260, cap: 10 },
+  /** Schritte: halbe Fußkampf-Reichweite, höchstens 8 gleichzeitig */
+  near: { profile: 'foot', range: 0.5, cap: 8 },
+  /** Hiebe, Treffer, Paraden: 90 m */
+  combat: { profile: 'foot', range: 1, cap: 10 },
+  /** Kanonen, Explosionen, Einschläge, Untergang: 650 m */
+  loud: { profile: 'naval', range: 1, cap: 14 },
+  /** Element-Klänge, Feuer: 260 m */
+  mid: { profile: 'naval', range: 0.4, cap: 10 },
 };
+
+/** Waffe der Spielfigur für den Hieb-Klang (Basis-Slots Phase 1) */
+export type WeaponSound = 'saebel' | 'langschwert' | 'grossschwert' | 'dolch' | 'faust' | 'faji' | 'licht';
+
+/**
+ * Sample-Zuordnung eines Effekts der Engine (Kennung im Manifest der Audio-Bank, Pegel-/Tonhöhen-Faktor, zweite Schicht); `layer` = die
+ * prozedurale Element-Farbe klingt leiser über dem Sample weiter (Elemente der Faji-Formen: ein Körper, viele Farben)
+ */
+interface SfxCue { id: string; gain?: number; rate?: number; also?: string; alsoGain?: number; layer?: boolean }
+
+/**
+ * Welche Samples der Audio-Bank die Effekte der Engine spielen (Patch 4.93-Audio). Fehlt ein Eintrag oder ist das Sample noch nicht da,
+ * klingt die prozedurale Synthese. Schritte und Hiebe hängen zusätzlich an Untergrund bzw. Waffe (`cueFor`).
+ */
+export const SFX_CUES: Partial<Record<Sfx, SfxCue>> = {
+  punch: { id: 'fist.impact' },
+  heavy: { id: 'fist.bone' },
+  hit: { id: 'blade.hit' },
+  crit: { id: 'fist.finisher', gain: 0.8 },
+  clang: { id: 'blade.parry', gain: 0.8 },
+  parry: { id: 'blade.parry' },
+  clash: { id: 'blade.parry', rate: 0.9 },
+  bladeHiss: { id: 'blade.saber' },
+  bladeWave: { id: 'blade.longsword' },
+  fistQuake: { id: 'fist.shockwave' },
+  impactCrack: { id: 'ult.subpunch', also: 'ult.ring', alsoGain: 0.7 },
+  quakeRumble: { id: 'fist.shockwave', gain: 0.75 },
+  // Formen I – X der Faji-Wirker und Priester (classVoices.ts): Elementar-Entladung bzw. Lichtrunen-Impuls, je Element gestimmt
+  fireHiss: { id: 'magic.element', rate: 0.88, layer: true },
+  iceShatter: { id: 'magic.element', rate: 1.18, layer: true },
+  tidalRoar: { id: 'magic.element', rate: 0.94, layer: true },
+  windHowl: { id: 'magic.element', rate: 1.04, layer: true },
+  whipCrack: { id: 'magic.element', rate: 1.08, layer: true },
+  voidRumble: { id: 'magic.element', rate: 0.8, layer: true },
+  sunChoir: { id: 'magic.lightrune', layer: true },
+  moonChime: { id: 'magic.lightrune', rate: 0.84, layer: true },
+  choirBell: { id: 'magic.lightrune', layer: true },
+  cineDrop: { id: 'ult.beat1' },
+  boom: { id: 'ship.cannon' },
+  broadside: { id: 'ship.broadside' },
+  woodImpact: { id: 'ship.splinter' },
+  splash: { id: 'sea.spray' },
+  board: { id: 'ship.grapple', also: 'ship.rope', alsoGain: 0.8 },
+  ui: { id: 'ui.click' },
+  uiBack: { id: 'ui.back' },
+  quest: { id: 'ui.quest' },
+  level: { id: 'ui.levelup' },
+};
+
+/** Hieb-Klang je Waffe (Säbel-Zischen, Langschwert-Luftklinge, Großschwert-Koloss-Hieb, Dolch-Schnitt, Faust, Elementar-Entladung, Lichtrunen-Impuls) */
+export const SWING_CUES: Readonly<Record<WeaponSound, SfxCue>> = Object.freeze({
+  saebel: { id: 'blade.saber' },
+  langschwert: { id: 'blade.longsword' },
+  grossschwert: { id: 'blade.greatsword' },
+  dolch: { id: 'blade.dagger' },
+  faust: { id: 'blade.saber', rate: 0.74, gain: 0.8 },
+  faji: { id: 'magic.element', gain: 0.55 },
+  licht: { id: 'magic.lightrune', gain: 0.6 },
+});
+
+/** Waffen-Klang je Action-Stil der Klassen (Säbel, Doppelklingen = Dolch-Schnitte, Langklinge, Zweihänder, Fäuste, Faji, Priester) */
+export function weaponForStyle(style: string): WeaponSound {
+  switch (style) {
+    case 'saebel': return 'saebel';
+    case 'doppel': return 'dolch';
+    case 'langklinge': return 'langschwert';
+    case 'zweihaender': return 'grossschwert';
+    case 'sturmfaust': case 'erdspalter': return 'faust';
+    case 'priester': return 'licht';
+    default: return 'faji';
+  }
+}
+
+/** Klänge einer Klasse (werden beim Klassenwechsel im eigenen Speicher-Bereich vorgeladen, die der alten Klasse freigegeben) */
+export function classSounds(style: string): string[] {
+  const w = weaponForStyle(style);
+  const ult = ['ult.beat1', 'ult.beat2', 'ult.beat3', 'ult.subpunch', 'ult.ring'];
+  if (w === 'faust') return ['fist.impact', 'fist.bone', 'fist.finisher', 'fist.shockwave', 'blade.saber', ...ult, style === 'erdspalter' ? 'ult.erdspalter' : 'ult.himmelssturz'];
+  if (w === 'faji' || w === 'licht') return [SWING_CUES[w].id, 'magic.element', ...ult];
+  return [SWING_CUES[w].id, 'blade.hit', 'blade.parry', ...ult];
+}
+
+/** Schritt-Klang je Untergrund (nasses Holzdeck, Inselsand, Pflaster) */
+export const STEP_CUES: Readonly<Record<'holz' | 'sand' | 'stein', string>> = Object.freeze({ holz: 'step.wood', sand: 'step.sand', stein: 'step.stone' });
+
+/** Tonhöhe der Elementar-Entladung je Element (eine Aufnahme, je Element anders gestimmt) */
+const ELEMENT_RATE: Partial<Record<string, number>> = { blitz: 1.08, feuer: 0.88, flamme: 0.88, eis: 1.18, frost: 1.18, erde: 0.76, schatten: 0.82, wasser: 0.94, flut: 0.94, sturm: 1.04, wind: 1.04, gift: 0.9, geist: 0.8 };
+
+/** Kino-Signatur des Ultimate-Einschlags (zusätzlich zu Sub-Bass-Punch und Klingen-Nachhall) und der Kampfruf der Spielfigur */
+const ULT_SIGNATURE: Partial<Record<string, { impact: string; cry: string }>> = {
+  'erdspalter.u': { impact: 'ult.erdspalter', cry: 'cry_weltenbrecher' },
+  'kosmos.u': { impact: 'ult.himmelssturz', cry: 'cry_himmelssturz' },
+  'sturmfaust.u': { impact: 'fist.shockwave', cry: 'cry_sturmfaust' },
+};
+
 const CAT_OF: Partial<Record<Sfx, keyof typeof SPATIAL_CAT>> = {
   step: 'near', swing: 'combat', hit: 'combat', punch: 'combat', heavy: 'combat', clang: 'combat', parry: 'combat', crit: 'combat',
   roll: 'combat', whoosh: 'combat', crack: 'combat', hurt: 'combat', clash: 'combat', chase: 'combat', bladeWave: 'combat', sheathClick: 'combat',
@@ -109,17 +218,18 @@ export type Surface = 'sand' | 'holz' | 'stein';
 export interface Volumes { master: number; music: number; sfx: number; ambient: number; voice: number }
 
 class AudioEngine {
-  ctx: AudioContext | null = null;
-  private master!: GainNode;
-  /** 4.93A: Stille-Senke der ganzen Mischung („Silence before the Storm“: Musik, Umgebung und Effekte schweigen 45 ms vor dem Einschlag) */
-  private dip!: GainNode;
+  /** Patch 4.93-Audio: Kontext und Busse gehören der zentralen Audio-Bank (kein zweiter Kontext, kein zweiter Mischer) */
+  readonly bank = bank;
+  get ctx(): AudioContext | null { return bank.ctx; }
+  private get musicBus(): GainNode { return bank.bus!.music; }
+  private get sfxBus(): GainNode { return bank.bus!.sfx; }
+  private get ambBus(): GainNode { return bank.bus!.ambience; }
   /** 4.93A: Kino-DSP (vier Schichten je Regie-Aktion auf festen Knoten) */
   readonly kino = new KinoDsp();
-  private musicBus!: GainNode;
-  private sfxBus!: GainNode;
-  private ambBus!: GainNode;
   private send!: GainNode;
   private noiseBuf!: AudioBuffer;
+  /** Klang-Graph der Engine (Hall, Musik-Hall, Umgebung, MusicDirector) steht */
+  private built = false;
   private vols: Volumes = { master: 0.8, music: 0.7, sfx: 0.8, ambient: 0.6, voice: 0.8 };
   private throttle: Record<string, number> = {};
   // Umgebung
@@ -127,6 +237,8 @@ class AudioEngine {
   private ambTarget: Ambience = { waves: 0.6, wind: 0.2, rain: 0, town: 0, gulls: 0.3, deep: 0, sailwind: 0, bow: 0, creak: 0 };
   private gullT = 2;
   private creakT = 3;
+  /** 4.93-Audio: Schleifen der Bank (Wellen, Meereswind, Rumpf-Grollen im Unterdeck) – ersetzen die Rauschbänder, sobald entschlüsselt */
+  private beds: { waves: BankVoiceRef; wind: BankVoiceRef; hull: BankVoiceRef } = { waves: null, wind: null, hull: null };
   // Musik: mehrere Spuren gleichzeitig, damit Stücke weich ineinander überblenden
   private mood: Mood = 'menu';
   private players: MusicPlayer[] = [];
@@ -140,16 +252,6 @@ class AudioEngine {
   private layerTension = 0;
   private verb!: GainNode;
   private musicMix!: GainNode;
-  /** Hörerposition (für Abstand und Stereo): Kamera; Abstände zählen ab den „Ohren“ (Spielfigur) */
-  private lx = 0;
-  private lz = 0;
-  private ly = 0;
-  private cx = 0;
-  private cy = 0;
-  private cz = 0;
-  private fx = 0;
-  private fy = 0;
-  private fz = 1;
   /** Ende-Zeiten laufender räumlicher Klänge je Art (Stimmenbegrenzung) */
   private voices: Record<string, number[]> = {};
   // Varianz: Tonhöhe und Pegel des gerade gespielten Effekts, zuletzt gewählte Variante je Effekt
@@ -158,6 +260,8 @@ class AudioEngine {
   private lastPick: Record<string, number> = {};
   /** Untergrund für Schritte */
   surface: Surface = 'sand';
+  /** 4.93-Audio: Waffe der Spielfigur (Hieb-Klang der eigenen Auto-Angriffe) */
+  weapon: WeaponSound = 'saebel';
   // Adaptive Musik: geglättete Bedrohung (schnell rein, langsam raus), Seeschlacht-Klangfarbe, sparsamer Modus
   private threatRaw = 0;
   private threatS = 0;
@@ -165,45 +269,29 @@ class AudioEngine {
   private naval = false;
   private lite = false;
   private stingT = 0;
-  /** Räumlicher Ausgang des gerade gespielten Effekts (PannerNode) – tone()/noise() hängen sich daran */
+  /** Räumlicher Eingang des gerade gespielten prozeduralen Effekts – tone()/noise() hängen sich daran */
   private spatialOut: AudioNode | null = null;
-  /** HRTF (kopfbezogen, sehr räumlich) am PC; am Handy das sparsamere Equal-Power-Verfahren */
-  private panning: PanningModelType = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'equalpower' : 'HRTF';
-  /** Entfernungsdämpfung: bis refDistance volle Lautstärke, danach umgekehrt proportional */
 
-
-  /** Beim ersten Tippen/Tastendruck starten (Browser verlangen eine Nutzeraktion) */
+  /** Beim ersten Tippen/Tastendruck starten (Browser verlangen eine Nutzeraktion) – die Bank gibt den Kontext frei */
   attachUnlock() {
-    const go = () => this.unlock();
-    for (const ev of ['pointerdown', 'keydown', 'touchend']) addEventListener(ev, go, { capture: true, passive: true });
+    bank.attachUnlock(() => this.unlock());
     // Fenster ohne Fokus (anderes Fenster im Vordergrund) zählt wie ein versteckter Tab
     addEventListener('blur', () => this.setFocused(false));
     addEventListener('focus', () => this.setFocused(!document.hidden));
   }
 
   unlock() {
-    const AC = window.AudioContext ?? (window as any).webkitAudioContext;
-    if (!AC) return;
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {}); return; }
-    // 44,1 kHz wie die Musikdateien: sonst rechnen manche Geräte mit 96 kHz und die entschlüsselten Musikpuffer wären mehr als doppelt so groß
-    let c: AudioContext;
-    try { c = new AC({ sampleRate: 44100 }); } catch { c = new AC(); }
-    this.ctx = c;
-    this.master = c.createGain();
-    const comp = c.createDynamicsCompressor();
-    comp.threshold.value = -14; comp.ratio.value = 4;
-    // 4.93A: Master → Stille-Senke → Kompressor
-    this.dip = c.createGain();
-    this.master.connect(this.dip); this.dip.connect(comp); comp.connect(c.destination);
-    this.musicBus = c.createGain(); this.musicBus.connect(this.master);
-    // Dateimusik (gerenderte Orchester-Stems, `musicDirector.ts`); bleibt sie aus, spielt die prozedurale Musik unten
+    const c = bank.ensureContext();
+    if (!c) return;
+    if (c.state === 'suspended') c.resume().catch(() => {});
+    if (this.built) return;
+    this.built = true;
+    // Dateimusik (Orchester-Stems und Themen, `musicDirector.ts`, Puffer aus der Bank); bleibt sie aus, spielt die prozedurale Musik unten
     this.director = new MusicDirector(c, this.musicBus, {
       onTrack: (n) => { this.nowPlaying = n; for (const f of this.trackListeners) f(n); },
       onSector: (s, p) => { for (const f of this.sectorListeners) f(s, p); },
     });
     this.director.setLite(this.lite);
-    this.sfxBus = c.createGain(); this.sfxBus.connect(this.master);
-    this.ambBus = c.createGain(); this.ambBus.connect(this.master);
     // 4.93A: Kino-DSP am Effekt-Bus (alle Knoten einmal, danach nur noch Automationen) – einen Moment nach dem ersten Klick, damit dessen
     // Bild nicht stockt; ein Fehler dort (alter Browser ohne Sättigungs- oder Panorama-Knoten) nimmt nur den Kino-Klang weg
     setTimeout(() => {
@@ -213,7 +301,7 @@ class AudioEngine {
     const dl = c.createDelay(1); dl.delayTime.value = 0.13;
     const fb = c.createGain(); fb.gain.value = 0.32;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1900;
-    dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(this.master);
+    dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(this.sfxBus);
     const dl2 = c.createDelay(1); dl2.delayTime.value = 0.29;
     const fb2 = c.createGain(); fb2.gain.value = 0.22;
     dl2.connect(fb2); fb2.connect(dl2); fb2.connect(lp);
@@ -274,13 +362,22 @@ class AudioEngine {
   set sfxVolume(v: number) { this.setVolume('sfx', v); }
   get ambienceVolume() { return this.vols.ambient; }
   set ambienceVolume(v: number) { this.setVolume('ambient', v); }
+  /** 4.93-Audio: Stimmen (Kampfrufe, Crew-Rufe, Waffenmeister Konrad) */
+  get voiceVolume() { return this.vols.voice; }
+  set voiceVolume(v: number) { this.setVolume('voice', v); }
+  /** 4.93-Audio: Stumm-Schalter des Mischpults (alle Klänge aus, Regler bleiben stehen) */
+  get muted() { return this.muteAll; }
+  set muted(v: boolean) { if (v === this.muteAll) return; this.muteAll = v; this.applyVolumes(); this.emitPrefs(); }
+  private muteAll = false;
   /** Beim Verlassen des Fensters oder Tabs den Klang anhalten (Standard: an) */
   get muteWhenUnfocused() { return this.mute; }
   set muteWhenUnfocused(v: boolean) { if (v === this.mute) return; this.mute = v; this.applyFocus(); this.emitPrefs(); }
   /** Titel des laufenden Musikstücks (leer, solange nur die prozedurale Musik oder keine spielt) */
   get currentTrackTitle(): string { return this.nowPlaying?.title ?? ''; }
   get currentTrack(): NowPlaying | null { return this.nowPlaying; }
-  get prefs(): AudioPrefs { return { masterVolume: this.vols.master, musicVolume: this.vols.music, sfxVolume: this.vols.sfx, ambienceVolume: this.vols.ambient, muteWhenUnfocused: this.mute }; }
+  get prefs(): AudioPrefs {
+    return { masterVolume: this.vols.master, musicVolume: this.vols.music, sfxVolume: this.vols.sfx, ambienceVolume: this.vols.ambient, voiceVolume: this.vols.voice, muted: this.muteAll, muteWhenUnfocused: this.mute };
+  }
   /** Wechsel des Musikstücks (null: keine Dateimusik) */
   onTrackChange(f: (n: NowPlaying | null) => void) { this.trackListeners.push(f); }
   /** Wechsel der Sektor-Färbung der Musik (Überqueren einer Grenze) */
@@ -303,103 +400,67 @@ class AudioEngine {
 
   /** Tab oder Fenster hat den Fokus verloren oder wieder (mit „Stumm bei Fokusverlust“ wird der Klang angehalten) */
   setFocused(f: boolean) { this.focused = f; this.applyFocus(); }
-  private applyFocus() {
-    if (!this.ctx) return;
-    (!this.focused && this.mute ? this.ctx.suspend() : this.ctx.resume()).catch(() => {});
-  }
+  private applyFocus() { bank.suspend(!this.focused && this.mute); }
 
-  private applyVolumes() {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    const v = this.vols;
-    this.master.gain.setTargetAtTime(v.master, t, 0.05);
-    this.musicBus.gain.setTargetAtTime(v.music * 0.85, t, 0.05);
-    this.sfxBus.gain.setTargetAtTime(v.sfx, t, 0.05);
-    this.ambBus.gain.setTargetAtTime(v.ambient, t, 0.05);
-  }
+  /** Mischpult der Bank: Gesamt, Musik, Effekte, Umgebung, Stimmen und Stumm-Schalter */
+  private applyVolumes() { bank.setMix(this.vols, this.muteAll); }
 
-  /** Bei verstecktem Tab alles leise */
-  suspend(s: boolean) {
-    if (!this.ctx) return;
-    // Browser können das Fortsetzen ablehnen (z. B. ohne Nutzeraktion) – dann beim nächsten Tippen erneut
-    (s ? this.ctx.suspend() : this.ctx.resume()).catch(() => {});
-  }
+  /** Bei verstecktem Tab alles leise (Browser können das Fortsetzen ablehnen – dann beim nächsten Tippen erneut) */
+  suspend(s: boolean) { bank.suspend(s); }
 
-  /** 2D-Hörer (ohne Kamera): Position am Boden; die Blickrichtung kommt über setListener3D */
-  setListener(x: number, z: number, _yaw: number) { this.lx = x; this.lz = z; }
+  /** 2D-Hörer (ohne Kamera): bleibt für ältere Aufrufer; Abstände kommen über `setEars`, Richtung über `setListener3D` */
+  setListener(_x: number, _z: number, _yaw: number) { /* Bank: setEars + setListener3D */ }
 
   /** „Ohren“: Punkt, ab dem die Entfernung zählt (die Spielfigur – sonst wären eigene Schritte zu leise) */
-  setEars(x: number, y: number, z: number) { this.lx = x; this.ly = y; this.lz = z; }
+  setEars(x: number, y: number, z: number) { this.ears.x = x; this.ears.y = y; this.ears.z = z; this.pushListener(); }
+  private readonly ears = { x: 0, y: 0, z: 0 };
+  private readonly cam = { x: 0, z: 0, fx: 0, fz: 1 };
+  private pushListener() { bank.setListener(this.ears.x, this.ears.y, this.ears.z, this.cam.x, this.cam.z, this.cam.fx, this.cam.fz); }
 
   /** Sparsamer Modus (Handy, niedrige Grafikstufen): weniger Stimmen im Orchester */
   setLite(v: boolean) { this.lite = v; this.director?.setLite(v); }
 
   /**
-   * 3D-Hörer: Position (die Spielfigur – so klingt die eigene Figur nah) und Blickrichtung der Kamera,
-   * damit links/rechts und vorn/hinten zum Bild passen.
+   * Hörer-Richtung: Kamera-Position und Blickrichtung (links/rechts passt zum Bild); die Entfernung zählt ab den Ohren (`setEars`).
+   * 4.93-Audio: Stereo über `StereoPannerNode` der Bank statt HRTF-Panner (gleich für Samples und prozedurale Klänge).
    */
-  setListener3D(x: number, y: number, z: number, fx: number, fy: number, fz: number) {
-    this.cx = x; this.cy = y; this.cz = z;
-    this.fx = fx; this.fy = fy; this.fz = fz;
-    const c = this.ctx;
-    if (!c) return;
-    const L = c.listener as AudioListener & { positionX?: AudioParam };
-    const t = c.currentTime;
-    if (L.positionX) {
-      L.positionX.setTargetAtTime(x, t, 0.02); L.positionY!.setTargetAtTime(y, t, 0.02); L.positionZ!.setTargetAtTime(z, t, 0.02);
-      L.forwardX.setTargetAtTime(fx, t, 0.02); L.forwardY.setTargetAtTime(fy, t, 0.02); L.forwardZ.setTargetAtTime(fz, t, 0.02);
-      L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0;
-    } else {
-      // ältere Browser
-      (L as unknown as { setPosition(a: number, b: number, c: number): void }).setPosition(x, y, z);
-      (L as unknown as { setOrientation(a: number, b: number, c: number, d: number, e: number, f: number): void }).setOrientation(fx, fy, fz, 0, 1, 0);
-    }
+  setListener3D(x: number, _y: number, z: number, fx: number, _fy: number, fz: number) {
+    this.cam.x = x; this.cam.z = z; this.cam.fx = fx; this.cam.fz = fz;
+    this.pushListener();
   }
 
   /**
-   * Räumlichen Ausgang für einen Klang an Weltposition at anlegen; null = zu leise/zu weit weg oder zu viele Stimmen.
-   *  - Dämpfung logarithmisch (exponential-Modell): −6 dB × rolloff je Verdopplung des Abstands ab ref
-   *  - Abstand ab den Ohren (Spielfigur), Richtung ab der Kamera: links/rechts passt immer zum Bild
-   *  - Luftdämpfung: entfernte Klänge verlieren Höhen (Tiefpass sinkt mit dem Abstand)
+   * Räumlichen Eingang für einen prozeduralen Klang an Weltposition at anlegen; null = zu leise/zu weit weg oder zu viele Stimmen.
+   * Gleiche Physik wie die Samples der Bank: quadratische Entfernungsdämpfung bis zum Rand der Reichweite (Fußkampf 90 m, See 650 m),
+   * Luft-Tiefpass nach Abstand, Panorama aus der Kamera-Richtung, auf See die Laufzeit des Schalls.
    */
   private spatial(at: SoundPos, vol: number, cat: SpatialCat, catKey: string, dur = 0.5): AudioNode | null {
     const c = this.ctx!;
-    const y = at.y ?? this.ly - 1.2;
-    const d = Math.min(cat.max, Math.hypot(at.x - this.lx, y - this.ly, at.z - this.lz));
-    const att = Math.pow(Math.max(d, cat.ref) / cat.ref, -cat.rolloff);
-    if (vol * att < 0.012 || d >= cat.max) return null;
+    const d = bank.distanceTo(at);
+    const g = distanceGain(d, cat.profile, cat.range);
+    if (vol * g < 0.012) return null;
     // Stimmen begrenzen: laufende zählen, bei vollem Kontingent fällt der neue (leise) Klang weg
     const t = c.currentTime;
     const list = (this.voices[catKey] ??= []);
     let n = 0;
     for (let i = 0; i < list.length; i++) if (list[i] > t) list[n++] = list[i];
     list.length = n;
-    if (n >= cat.cap && vol * att < 0.5) return null;
+    if (n >= cat.cap && vol * g < 0.5) return null;
     list.push(t + dur);
-    // Richtung von der Kamera aus, Entfernung von den Ohren
-    let dx = at.x - this.cx, dy = y - this.cy, dz = at.z - this.cz;
-    const dc = Math.hypot(dx, dy, dz);
-    if (dc < 0.01) { dx = this.fx; dy = this.fy; dz = this.fz; } else { dx /= dc; dy /= dc; dz /= dc; }
-    const pd = Math.max(0.05, d);
-    const p = c.createPanner();
-    p.panningModel = this.panning;
-    p.distanceModel = 'exponential';
-    p.refDistance = cat.ref;
-    p.rolloffFactor = cat.rolloff;
-    p.maxDistance = cat.max;
-    const px = this.cx + dx * pd, py = this.cy + dy * pd, pz = this.cz + dz * pd;
-    if (p.positionX) { p.positionX.value = px; p.positionY.value = py; p.positionZ.value = pz; }
-    else (p as unknown as { setPosition(a: number, b: number, c: number): void }).setPosition(px, py, pz);
-    p.connect(this.sfxBus);
-    if (d > cat.ref * 2) {
-      const lp = c.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = Math.max(700, Math.min(20000, 20000 * Math.pow(cat.ref * 2 / d, 0.9)));
-      lp.Q.value = 0.5;
-      lp.connect(p);
-      return lp;
+    const gain = c.createGain(); gain.gain.value = g;
+    let tail: AudioNode = gain;
+    let head: AudioNode = gain;
+    if (d > BANK.nearRef[cat.profile] * 2) {
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.5;
+      lp.frequency.value = airCutoffHz(d, cat.profile, cat.range);
+      lp.connect(gain); head = lp;
     }
-    return p;
+    const pan = panFor(at.x - this.cam.x, at.z - this.cam.z, this.cam.fx, this.cam.fz);
+    if (pan !== 0) { const p = c.createStereoPanner(); p.pan.value = pan; tail.connect(p); tail = p; }
+    const delay = travelDelay(d, cat.profile);
+    if (delay > 0.001) { const dl = c.createDelay(BANK.delayMax + 0.1); dl.delayTime.value = delay; tail.connect(dl); tail = dl; }
+    tail.connect(this.sfxBus);
+    return head;
   }
 
   // ---------- Umgebung ----------
@@ -452,27 +513,41 @@ class AudioEngine {
     // 4.7D: die Prolog-Regie gibt den Umgebungsklang vor (absolute Stille: in 50 ms auf null)
     const a = this.ambLock ?? this.ambTarget;
     const q = this.ambFast ? 0.05 : 1;
-    this.amb.waves.g.gain.setTargetAtTime(0.09 * a.waves, t, 0.4 * q);
-    this.amb.wind.g.gain.setTargetAtTime(0.06 * a.wind, t, 0.6 * q);
+    // 4.93-Audio: Wellen und Meereswind als Schleifen der Bank (gerendert), sobald entschlüsselt; bis dahin die Rauschbänder
+    this.bedT -= dt;
+    if (this.bedT <= 0) {
+      this.bedT = 1.5;
+      if (!this.beds.waves) this.beds.waves = bank.start('amb.waves', { vol: 0, organic: false });
+      if (!this.beds.wind) this.beds.wind = bank.start('amb.wind', { vol: 0, organic: false });
+      if (!this.beds.hull) this.beds.hull = bank.start('amb.hull', { vol: 1, organic: false, inside: true });
+    }
+    const sw = !!this.beds.waves, sn = !!this.beds.wind;
+    this.beds.waves?.setGain(a.waves, 0.5 * q);
+    this.beds.wind?.setGain(0.35 + 0.9 * a.wind, 0.7 * q);
+    this.amb.waves.g.gain.setTargetAtTime(sw ? 0 : 0.09 * a.waves, t, 0.4 * q);
+    this.amb.wind.g.gain.setTargetAtTime(sn ? 0 : 0.06 * a.wind, t, 0.6 * q);
     this.amb.rain.g.gain.setTargetAtTime(0.05 * a.rain, t, 0.8 * q);
     this.amb.town.g.gain.setTargetAtTime(0.035 * a.town, t, 0.8 * q);
     this.amb.deep.g.gain.setTargetAtTime(0.25 * a.deep, t, 1 * q);
     this.amb.sailwind.g.gain.setTargetAtTime(0.07 * a.sailwind, t, 0.8 * q);
     this.amb.bow.g.gain.setTargetAtTime(0.1 * a.bow * a.bow, t, 0.5 * q);
-    // knarzendes Schiffsholz bei Seegang und Krängung: je stärker, desto öfter
+    // knarzendes Schiffsholz bei Seegang und Krängung: je stärker, desto öfter – im Unterdeck öfter und nah (Rumpf trägt den Klang)
+    const inside = bank.interior > 0.5;
+    const creak = inside ? Math.max(a.creak, 0.55) : a.creak;
     this.creakT -= dt;
     if (this.creakT <= 0) {
-      this.creakT = 1.2 + Math.random() * 3.5 / (0.25 + a.creak);
-      if (Math.random() < a.creak) this.creakWood();
+      this.creakT = 1.2 + Math.random() * 3.5 / (0.25 + creak);
+      if (Math.random() < creak && !bank.play('amb.creak', { vol: inside ? 1.2 : 0.8, inside, pan: Math.random() * 1.4 - 0.7 })) this.creakWood();
     }
     // Möwen und Stadtrufe
     this.gullT -= dt;
     if (this.gullT <= 0) {
       this.gullT = 3 + Math.random() * 7;
-      if (Math.random() < a.gulls) this.gull();
+      if (Math.random() < a.gulls && !bank.play('amb.gull', { vol: 0.6 + 0.4 * Math.random(), pan: Math.random() * 1.6 - 0.8 })) this.gull();
       if (Math.random() < a.town * 0.6) this.townCall();
     }
   }
+  private bedT = 0;
 
   private gull() {
     const c = this.ctx!;
@@ -654,17 +729,29 @@ class AudioEngine {
   private warmed = false;
   private warmTries = 0;
 
-  /** Effekt abspielen; at = Weltposition für Lautstärke nach Entfernung und Stereo */
-  play(name: Sfx, vol = 1, at?: SoundPos) {
+  /**
+   * Effekt abspielen; at = Weltposition für Lautstärke nach Entfernung und Stereo. 4.93-Audio: zuerst das Sample der Audio-Bank
+   * (`SFX_CUES`, Schritte nach Untergrund, Hiebe nach Waffe – `weapon` setzt die Waffe eines bestimmten Hiebs, sonst die der Spielfigur),
+   * sonst die prozedurale Synthese.
+   */
+  play(name: Sfx, vol = 1, at?: SoundPos, weapon?: WeaponSound) {
+    if (bank.silent) { const cue = this.cueFor(name, weapon); if (cue) bank.play(cue.id); return; }
     if (!this.running) return;
     // große Effekte senken die Musik kurz ab (nur hörbare, nicht das lautlose Vorwärmen)
     const dk = DUCK[name];
     if (dk && vol > 0.05) this.director?.duck(dk[0], dk[1]);
+    // Sieg-Fanfare (Legende, Kaiser, Aufstieg, offener Horizont) = Sieg-Thema; Beute-Fanfaren nicht
+    if (name === 'victory') this.celebrate();
+    let v = vol;
+    if (vol > 0.001 && this.playSample(name, vol, at, weapon)) {
+      if (!this.cueFor(name, weapon)?.layer) return;
+      v = vol * 0.55;
+    }
     const pan = 0;
-    // Räumlicher Klang: Richtung (HRTF/Equal-Power) und Entfernungsdämpfung übernimmt ein PannerNode
+    // Räumlicher Klang: quadratische Entfernungsdämpfung, Luft-Tiefpass, Stereo aus der Kamera-Richtung (wie die Samples der Bank)
     if (at) {
       const key = CAT_OF[name] ?? 'mid';
-      this.spatialOut = this.spatial(at, vol, SPATIAL_CAT[key], key, name === 'broadside' || name === 'sink' ? 1.6 : 0.5);
+      this.spatialOut = this.spatial(at, v, SPATIAL_CAT[key], key, name === 'broadside' || name === 'sink' ? 1.6 : 0.5);
       if (!this.spatialOut) return;
     }
     // Varianz: Schritte und Hiebe ±5 % Tonhöhe und ±15 % Pegel, Treffer etwas weniger, alles andere kaum
@@ -673,72 +760,213 @@ class AudioEngine {
     const pr = strong ? 0.05 : mid ? 0.035 : 0.012;
     this.pitch = 1 + (Math.random() * 2 - 1) * pr;
     this.gainVar = 1 + (Math.random() * 2 - 1) * (strong ? 0.15 : mid ? 0.1 : 0.03);
-    try { this.playVoice(name, vol, pan); } finally { this.spatialOut = null; this.pitch = 1; this.gainVar = 1; }
+    try { this.playVoice(name, v, pan); } finally { this.spatialOut = null; this.pitch = 1; this.gainVar = 1; }
   }
 
-  // ---------- 4.93A: Kino-Klang der Endgame-Regie ----------
+  /** Sample-Zuordnung eines Effekts (Schritte nach Untergrund, Hiebe nach Waffe) */
+  private cueFor(name: Sfx, weapon?: WeaponSound): SfxCue | null {
+    if (name === 'step') return { id: STEP_CUES[this.surface] };
+    if (name === 'swing') return SWING_CUES[weapon ?? this.weapon];
+    return SFX_CUES[name] ?? null;
+  }
+
+  /** Sample spielen (true = erledigt, false = noch nicht entschlüsselt → prozedural) */
+  private playSample(name: Sfx, vol: number, at: SoundPos | undefined, weapon?: WeaponSound): boolean {
+    const cue = this.cueFor(name, weapon);
+    if (!cue) return false;
+    const key = CAT_OF[name] ?? 'mid';
+    const sc = SPATIAL_CAT[key];
+    const ok = bank.play(cue.id, { vol: vol * (cue.gain ?? 1), at: at ?? null, profile: at ? sc.profile : undefined, range: at ? sc.range : undefined, rate: cue.rate, inside: name === 'step' && bank.interior > 0.5 && !at });
+    if (ok && cue.also) bank.play(cue.also, { vol: vol * (cue.alsoGain ?? 1), at: at ?? null, profile: at ? sc.profile : undefined, range: at ? sc.range : undefined });
+    return ok;
+  }
+
+  // ---------- 4.93-Audio: Stimmen, Crew, Schiffsarbeit, Ober-/Unterdeck ----------
+
+  /** Stimme der Spielfigur für Kampfrufe ('m' / 'w') */
+  set heroVoice(v: 'm' | 'w') { bank.heroVoice = v; }
+  get heroVoice(): 'm' | 'w' { return bank.heroVoice; }
+
+  /**
+   * Sprachaufnahme abspielen (`src/data/voiceLines.json`): Held (Stimme der Spielfigur), Crew (wechselnd) oder Waffenmeister Konrad.
+   * `at` = Sprecher in der Welt (Raumklang, 90 m), sonst nah. Gibt den Text zurück (Untertitel) bzw. '' ohne Aufnahme.
+   */
+  voiceLine(id: string, at?: SoundPos | null, vol = 1): string {
+    const line = VOICE_LINES.find((l) => l.id === id);
+    if (!line) return '';
+    if (!this.ok('vo:' + id, 0.6)) return line.text;
+    const key = line.speaker === 'held' ? bank.heroVoice : line.speaker === 'crew' ? (Math.random() < 0.5 ? 'm' : 'w') : undefined;
+    bank.play(`voice.${id}`, { vol, at: at ?? null, profile: 'foot', variantKey: key, organic: false });
+    return voiceText(id);
+  }
+
+  /** Crew-Ruf (Breitseite bereit, Wasser im Unterdeck, Enterhaken los) – höchstens alle `gap` Sekunden je Ruf */
+  crewCall(id: 'crew_breitseite' | 'crew_wasser' | 'crew_enterhaken', gap = 12, at?: SoundPos | null) {
+    if (!this.ok('crew:' + id, gap)) return;
+    this.voiceLine(id, at ?? null, 0.9);
+  }
+
+  /** Kampfruf der Spielfigur bei Kombos (selten, nie zweimal hintereinander derselbe) bzw. beim Treffer */
+  heroShout(kind: 'combo' | 'hit', chance = 0.22) {
+    if (Math.random() > chance || !this.ok('shout', kind === 'hit' ? 4 : 2.2)) return;
+    const n = kind === 'combo' ? 4 : 3;
+    this.voiceLine(`${kind}_${this.pick('shout:' + kind, n) + 1}`, null, kind === 'hit' ? 0.75 : 0.85);
+  }
+
+  /** Schiffsreparatur: Planken vernageln und Wasser schöpfen im Wechsel (organisch variiert); prozedural ein Hammerklopfen */
+  repair(at?: SoundPos | null) {
+    if (!this.ok('repair', 0.55)) return;
+    const id = this.pick('repair', 3) === 2 ? 'ship.bucket' : 'ship.nail';
+    if (!bank.play(id, { vol: 0.9, at: at ?? null, profile: 'foot', range: 0.6, inside: bank.interior > 0.5 && !at }) && this.running) {
+      const t = this.ctx!.currentTime;
+      this.tone(2300 * (0.95 + Math.random() * 0.1), t, 0.06, 'triangle', 0.035, 0.1, 0, 0.001);
+      this.noise(t, 0.05, 0.08, 420, 'lowpass');
+    }
+  }
+
+  /** Mastbruch (Enterphase, schwere Treffer): Bruch, Ächzen, Einschlag aufs Deck */
+  mastBreak(at?: SoundPos | null) {
+    if (!this.ok('mast', 1.2)) return;
+    if (!bank.play('ship.mastbreak', { at: at ?? null, profile: 'naval' })) this.play('woodImpact', 1, at ?? undefined);
+  }
+
+  /** Enterhaken fliegen (Entern beginnt): Wurf, Haken schlägt ein, Seilzug, Ruf der Crew */
+  grapple(at?: SoundPos | null) {
+    this.play('board', 1, at ?? undefined);
+    this.crewCall('crew_enterhaken', 8);
+  }
+
+  /**
+   * Begrüßung bzw. Satz einer Figur mit Sprachaufnahme (Sprecher = NPC-Kennung, Text gleich der Anzeige): spielt die Aufnahme am Ort der Figur
+   * (90 m) bzw. nah. Gibt true zurück, wenn es eine Aufnahme gibt.
+   */
+  npcLine(npcId: string, text: string, at?: SoundPos | null): boolean {
+    const norm = (t: string) => t.replace(/[„“"«»–—-]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    const n = norm(text);
+    const line = VOICE_LINES.find((l) => l.speaker === npcId && norm(l.text) === n);
+    if (!line) return false;
+    this.voiceLine(line.id, at ?? null, 1);
+    return true;
+  }
+
+  /** Ober- (0) bzw. Unterdeck/Schiffsinneres (1): Tiefpass ~950 Hz auf den Außenklang, Rumpf-Grollen und Planken nach vorn */
+  setInterior(k: number) { bank.setInterior(k); }
+
+  /** Sieg: das Sieg-Thema („Runde für die ganze Crew“) für `sec` Sekunden (MusicDirector) */
+  celebrate(sec = 16) { this.victoryUntil = Math.max(this.victoryUntil, this.clock + sec); }
+  /** läuft gerade die Sieg-Musik? (Lage für den MusicDirector) */
+  get victoryActive(): boolean { return this.clock < this.victoryUntil; }
+  private victoryUntil = -1;
+  private clock = 0;
+
+  // ---------- 4.93A: Kino-Klang der Endgame-Regie (4.93-Audio: mit Sample-Schichten der Bank) ----------
 
   private kinoPan = 0;
   private kinoGain = 1;
+  private kinoDist = 0;
 
   /**
-   * Ort eines Kino-Klangs: Panorama aus der Richtung zur Schallquelle (von der Kamera aus, rechts = +1), Pegel aus dem Abstand zu den Ohren
-   * (wie laute Einschläge: voll bis 22 m, danach −4,5 dB je Verdopplung, bis 900 m). false = unhörbar weit weg.
+   * Ort eines Kino-Klangs: Panorama aus der Richtung zur Schallquelle (von der Kamera aus), Pegel aus dem Abstand zu den Ohren mit der
+   * quadratischen Dämpfung der Bank (Ultimates und Kanonen 650 m, Formen zu Fuß 90 m). false = unhörbar weit weg.
    */
-  private kinoPlace(at: SoundPos | undefined, vol: number): boolean {
-    this.kinoPan = 0; this.kinoGain = vol;
+  private kinoPlace(at: SoundPos | undefined, vol: number, profile: RangeProfile): boolean {
+    this.kinoPan = 0; this.kinoGain = vol; this.kinoDist = 0;
     if (!at) return vol > 0.004;
-    const cat = SPATIAL_CAT.loud;
-    const y = at.y ?? this.ly;
-    const d = Math.hypot(at.x - this.lx, y - this.ly, at.z - this.lz);
-    if (d >= cat.max) return false;
-    this.kinoGain = vol * Math.pow(Math.max(d, cat.ref) / cat.ref, -cat.rolloff);
-    const dx = at.x - this.cx, dz = at.z - this.cz, dl = Math.hypot(dx, dz);
-    // rechts der Kamera: Blickrichtung × oben = (−fz, 0, fx)
-    if (dl > 0.5) this.kinoPan = Math.max(-1, Math.min(1, ((dx * -this.fz + dz * this.fx) / dl) * 0.85));
+    const d = bank.distanceTo(at);
+    this.kinoDist = d;
+    this.kinoGain = vol * distanceGain(d, profile);
+    this.kinoPan = panFor(at.x - this.cam.x, at.z - this.cam.z, this.cam.fx, this.cam.fz);
     return this.kinoGain > 0.004;
   }
+
+  /** eigene Aktion (Sprecher bei den Ohren) – nur dann Kampfruf und Vollbild-Stille */
+  private kinoOwn(at: SoundPos | undefined): boolean { return !at || this.kinoDist < 4; }
 
   /**
    * Kino-Klang einer Regie-Aktion beginnen: Schicht 1 (Auflade-Sog) und 2 (Bewegungs-Transient, Doppler) samt der Stille-Senke vor dem
    * Einschlag. `whole` = auch Schicht 3 + 4 gleich mitplanen (Formen: ihr Treffermoment liegt fest); sonst meldet die Welt den Einschlag
    * über `kinoImpact`. `sea` = über dem Meer (Wasserfontäne statt Steinbruch, Ozean-Hall). Gibt die Stimme zurück (−1 = nichts gespielt).
+   * 4.93-Audio: Ultimates bekommen ihre drei Takte als Samples (Himmelsbruch, Spiral-Sog, Apex-Überladung), am Apex 55 ms Totenstille mit
+   * Sidechain (Musik und Umgebung in 15 ms auf −22 dB) und den Kampfruf; Formen ihren Einschlag als Sample im Treffermoment.
    */
   kinoBegin(id: DirectorActionId, tm: KinoTimes, at: SoundPos | undefined, sea: boolean, vol = 1, whole = false): number {
-    if (!this.running || !this.kino.ready) return -1;
+    const tl = DIRECTOR_TIMELINES[id];
+    const ult = tl?.kind === 'ultimate';
+    if (bank.silent) {
+      bank.play(ult ? 'ult.beat1' : 'fist.impact');
+      if (ult) { bank.sidechain(0, BANK.apexSilenceMs); bank.deadSilence(0, BANK.apexSilenceMs); }
+      return -1;
+    }
+    if (!this.running) return -1;
     const cue = KINO_CUES[id];
-    if (!cue || !this.kinoPlace(at, vol)) return -1;
+    if (!cue || !this.kinoPlace(at, vol, ult ? 'naval' : 'foot')) return -1;
+    const c = this.ctx!;
+    const t0 = c.currentTime + KINO.lead;
+    const own = this.kinoOwn(at);
     if (vol > 0.05 && cue.duck < 1) this.director?.duck(cue.duck, tm.total);
     const sil = tm.silenceMs > 0 ? tm.silenceMs : cue.silenceMs;
     // die Stille gilt der ganzen Mischung – aber nur für nahe, laute Aktionen (eine ferne Form eines Mitspielers lässt die Welt nicht verstummen)
-    if (sil > 0 && this.kinoGain > 0.45) this.silenceDip(this.ctx!.currentTime + KINO.lead + tm.t2 - sil / 1000, sil);
+    if (sil > 0 && this.kinoGain > 0.45) bank.deadSilence(t0 + tm.t2 - sil / 1000, sil);
+    const pos = at ?? null, profile: RangeProfile = ult ? 'naval' : 'foot';
+    if (ult) {
+      // drei Takte als Samples: Takt 1 Himmelsbruch (sofort), Takt 2 Spiral-Sog, Takt 3 Apex-Überladung bis zur Totenstille
+      bank.play('ult.beat1', { at: pos, profile, when: t0 + CHARGE_BEATS[0].from, vol: 0.95 });
+      bank.play('ult.beat2', { at: pos, profile, when: t0 + CHARGE_BEATS[1].from, vol: 0.9 });
+      bank.play('ult.beat3', { at: pos, profile, when: t0 + CHARGE_BEATS[2].from, vol: 0.9 });
+      if (own) {
+        // Takt 3: 55 ms Totenstille unmittelbar vor der Entladung – Sidechain drückt Musik und Umgebung in 15 ms auf −22 dB, die ganze Mischung schweigt
+        const apexMs = tm.apexMs && tm.apexMs > 0 ? tm.apexMs : BANK.apexSilenceMs;
+        const at3 = t0 + CHARGE_END - apexMs / 1000;
+        bank.sidechain(at3 - BANK.duckAttackMs / 1000, apexMs);
+        bank.deadSilence(at3, apexMs);
+        const sig = ULT_SIGNATURE[id];
+        if (sig) this.voiceLine(sig.cry, null, 1);
+      }
+    } else if (whole && tl) {
+      // Form zu Fuß: Einschlag im Treffermoment (Schlag, Finisher ab Form V, Schockwelle ab Form IX)
+      const slot = tl.slot;
+      const hit = slot >= 9 ? 'fist.shockwave' : slot >= 5 ? 'fist.finisher' : id.startsWith('erdspalter') ? 'fist.bone' : 'fist.impact';
+      bank.play(hit, { at: pos, profile, when: t0 + tm.t2, vol: 0.9 });
+      if (own) this.heroShout('combo', 0.35);
+    }
     const s = sea ? 1 : 0;
     return whole ? this.kino.play(cue, tm, this.kinoPan, s, this.kinoGain) : this.kino.charge(cue, tm, this.kinoPan, s, this.kinoGain);
   }
 
-  /** Einschlag einer Regie-Aktion: Schicht 3 (Sub-Bass-Fall, Mitten-Punch, Krachen) und 4 (Nachbeben) – sofort, auf der Stimme aus `kinoBegin` */
+  /**
+   * Einschlag einer Regie-Aktion: Schicht 3 (Sub-Bass-Fall, Mitten-Punch, Krachen) und 4 (Nachbeben) – sofort, auf der Stimme aus `kinoBegin`.
+   * 4.93-Audio: Ultimates – Sidechain über die Manga-Tusche-Frames (200 – 250 ms, Musik und Umgebung −22 dB in 15 ms), dann gewichteter
+   * Sub-Bass-Punch, metallisches Klingen-Nachhallen und die Signatur (Tektonik-Riss, Meteor-Einschlag, Schockwelle); entfernte Einschläge
+   * kommen mit der Laufzeit des Schalls und grollen dumpf (Luft-Tiefpass, 650 m).
+   */
   kinoImpact(id: DirectorActionId, voice: number, at: SoundPos | undefined, sea: boolean, vol = 1): number {
-    if (!this.running || !this.kino.ready) return -1;
+    const tl = DIRECTOR_TIMELINES[id];
+    const ult = tl?.kind === 'ultimate';
+    if (bank.silent) {
+      if (ult) { bank.sidechain(0, tl.impactMs); bank.play('ult.subpunch'); bank.play('ult.ring'); } else bank.play('fist.impact');
+      return -1;
+    }
+    if (!this.running) return -1;
     const cue = KINO_CUES[id];
-    if (!cue || !this.kinoPlace(at, vol)) return -1;
+    if (!cue || !this.kinoPlace(at, vol, ult ? 'naval' : 'foot')) return -1;
+    const pos = at ?? null;
+    if (ult) {
+      if (this.kinoOwn(at) || this.kinoGain > 0.3) bank.sidechain(this.ctx!.currentTime, Math.max(200, Math.min(250, tl.impactMs || 220)));
+      bank.play('ult.subpunch', { at: pos, profile: 'naval', vol: 1 });
+      bank.play('ult.ring', { at: pos, profile: 'naval', vol: 0.85 });
+      const sig = ULT_SIGNATURE[id];
+      if (sig) bank.play(sig.impact, { at: pos, profile: 'naval', vol: 0.95 });
+    } else if (tl?.kind === 'auto') {
+      bank.play(id.startsWith('erdspalter') ? 'fist.bone' : 'fist.impact', { at: pos, profile: 'foot', vol: 0.85 });
+    }
     return this.kino.impact(cue, voice, this.kinoPan, sea ? 1 : 0, this.kinoGain, 0);
   }
 
   /** Stille-Senke der ganzen Mischung: ab `when` (Zeit der Klangkarte) für `ms` Millisekunden fast stumm, danach schlagartig wieder da */
-  silenceDip(when: number, ms: number) {
-    const c = this.ctx;
-    if (!c || !this.dip) return;
-    const t = Math.max(c.currentTime + 0.002, when), d = Math.max(0.01, ms / 1000);
-    const g = this.dip.gain;
-    g.cancelScheduledValues(t - 0.004);
-    g.setValueAtTime(1, Math.max(c.currentTime, t - 0.004));
-    g.linearRampToValueAtTime(0.03, t);
-    g.setValueAtTime(0.03, t + d - 0.002);
-    g.linearRampToValueAtTime(1, t + d + 0.003);
-  }
+  silenceDip(when: number, ms: number) { bank.deadSilence(when, ms); }
 
   /** Kino-Klang abbrechen (Szenenwechsel) */
-  kinoSilence() { this.kino.silence(); if (this.ctx && this.dip) { this.dip.gain.cancelScheduledValues(this.ctx.currentTime); this.dip.gain.setValueAtTime(1, this.ctx.currentTime); } }
+  kinoSilence() { this.kino.silence(); bank.clearDucks(); }
 
   /** Variante 0 … n−1 wählen, nie zweimal dieselbe hintereinander */
   private pick(key: string, n: number) {
@@ -1060,9 +1288,13 @@ class AudioEngine {
 
   /** Faji-Klang je Element */
   power(el: Element, vol = 1, at?: SoundPos) {
+    if (bank.silent) { bank.play(el === 'licht' ? 'magic.lightrune' : 'magic.element'); return; }
     if (!this.ok('pow', 0.08)) return;
-    if (at) { this.spatialOut = this.spatial(at, vol, SPATIAL_CAT.mid, 'pow', 1); if (!this.spatialOut) return; }
-    try { this.powerVoice(el, vol); } finally { this.spatialOut = null; }
+    // 4.93-Audio: Elementar-Entladung bzw. Lichtrunen-Impuls aus der Bank als Körper, darüber die Element-Farbe der Synthese (leiser)
+    const sample = bank.play(el === 'licht' ? 'magic.lightrune' : 'magic.element', { vol: vol * 0.85, at: at ?? null, profile: 'naval', range: 0.4, rate: ELEMENT_RATE[el] ?? 1 });
+    const v = sample ? vol * 0.55 : vol;
+    if (at) { this.spatialOut = this.spatial(at, v, SPATIAL_CAT.mid, 'pow', 1); if (!this.spatialOut) return; }
+    try { this.powerVoice(el, v); } finally { this.spatialOut = null; }
   }
 
   private powerVoice(el: Element, vol: number) {
@@ -1580,6 +1812,7 @@ class AudioEngine {
   }
 
   update(dt: number) {
+    this.clock += dt;
     if (!this.running) return;
     this.updateAmbience(dt);
     // 4.7D: der Prolog-Soundtrack verdrängt Datei- und Stimmungsmusik, solange er läuft (er spielt seine Puffer selbst ab)

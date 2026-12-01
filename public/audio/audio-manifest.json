@@ -1,0 +1,1736 @@
+{
+ "version": 2,
+ "patch": "4.93-Audio",
+ "sampleRate": 44100,
+ "targetLufs": -14.0,
+ "truePeakDb": -1.0,
+ "codec": "vorbis",
+ "pipeline": {
+  "compute": "PyTorch 2.14.1+cu130 · CUDA · NVIDIA GeForce RTX 5070 Ti",
+  "gpu": true,
+  "ffmpeg": "9.1-full_build-www.gyan.dev",
+  "fftCalls": 104,
+  "python": "3.12.10",
+  "built": "2026-12-01",
+  "voice": {
+   "engine": "kokoro",
+   "license": "Kokoro-82M (hexgrad, Apache-2.0) mit kikiri-german-martin/-victoria (kikiri-tts, Apache-2.0)",
+   "device": "CUDA · NVIDIA GeForce RTX 5070 Ti"
+  }
+ },
+ "sounds": {
+  "amb.creak": {
+   "bus": "ambience",
+   "gainDb": -15,
+   "profile": "foot",
+   "loop": false,
+   "desc": "knarrende Planken",
+   "files": [
+    "sfx/amb_creak_1.ogg",
+    "sfx/amb_creak_2.ogg",
+    "sfx/amb_creak_3.ogg",
+    "sfx/amb_creak_4.ogg"
+   ],
+   "dur": [
+    1.147,
+    1.342,
+    1.505,
+    1.67
+   ]
+  },
+  "amb.gull": {
+   "bus": "ambience",
+   "gainDb": -17,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Möwen",
+   "files": [
+    "sfx/amb_gull_1.ogg",
+    "sfx/amb_gull_2.ogg",
+    "sfx/amb_gull_3.ogg",
+    "sfx/amb_gull_4.ogg"
+   ],
+   "dur": [
+    1.237,
+    1.524,
+    1.872,
+    1.279
+   ]
+  },
+  "amb.hull": {
+   "bus": "ambience",
+   "gainDb": -10,
+   "profile": "foot",
+   "loop": true,
+   "desc": "Rumpf-Grollen im Unterdeck (Schleife)",
+   "files": [
+    "sfx/amb_hull_1.ogg"
+   ],
+   "dur": [
+    12.0
+   ]
+  },
+  "amb.waves": {
+   "bus": "ambience",
+   "gainDb": -13,
+   "profile": "foot",
+   "loop": true,
+   "desc": "Wellen (Schleife)",
+   "files": [
+    "sfx/amb_waves_1.ogg"
+   ],
+   "dur": [
+    14.0
+   ]
+  },
+  "amb.wind": {
+   "bus": "ambience",
+   "gainDb": -15,
+   "profile": "foot",
+   "loop": true,
+   "desc": "Meereswind (Schleife)",
+   "files": [
+    "sfx/amb_wind_1.ogg"
+   ],
+   "dur": [
+    14.0
+   ]
+  },
+  "blade.dagger": {
+   "bus": "sfx",
+   "gainDb": -15,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Dolch-Schnitt",
+   "files": [
+    "sfx/blade_dagger_1.ogg",
+    "sfx/blade_dagger_2.ogg",
+    "sfx/blade_dagger_3.ogg",
+    "sfx/blade_dagger_4.ogg"
+   ],
+   "dur": [
+    0.6,
+    0.6,
+    0.6,
+    0.6
+   ]
+  },
+  "blade.greatsword": {
+   "bus": "sfx",
+   "gainDb": -10,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Großschwert-Koloss-Hieb",
+   "files": [
+    "sfx/blade_greatsword_1.ogg",
+    "sfx/blade_greatsword_2.ogg",
+    "sfx/blade_greatsword_3.ogg"
+   ],
+   "dur": [
+    1.14,
+    1.118,
+    1.12
+   ]
+  },
+  "blade.hit": {
+   "bus": "sfx",
+   "gainDb": -10,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Klingen-Treffer",
+   "files": [
+    "sfx/blade_hit_1.ogg",
+    "sfx/blade_hit_2.ogg",
+    "sfx/blade_hit_3.ogg",
+    "sfx/blade_hit_4.ogg"
+   ],
+   "dur": [
+    0.6,
+    0.6,
+    0.6,
+    0.6
+   ]
+  },
+  "blade.longsword": {
+   "bus": "sfx",
+   "gainDb": -12,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Langschwert-Luftklinge",
+   "files": [
+    "sfx/blade_longsword_1.ogg",
+    "sfx/blade_longsword_2.ogg",
+    "sfx/blade_longsword_3.ogg"
+   ],
+   "dur": [
+    0.802,
+    0.803,
+    0.798
+   ]
+  },
+  "blade.parry": {
+   "bus": "sfx",
+   "gainDb": -10,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Stahl-Parade",
+   "files": [
+    "sfx/blade_parry_1.ogg",
+    "sfx/blade_parry_2.ogg",
+    "sfx/blade_parry_3.ogg"
+   ],
+   "dur": [
+    1.958,
+    1.898,
+    1.952
+   ]
+  },
+  "blade.saber": {
+   "bus": "sfx",
+   "gainDb": -13,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Säbel-Zischen",
+   "files": [
+    "sfx/blade_saber_1.ogg",
+    "sfx/blade_saber_2.ogg",
+    "sfx/blade_saber_3.ogg",
+    "sfx/blade_saber_4.ogg"
+   ],
+   "dur": [
+    0.6,
+    0.6,
+    0.6,
+    0.6
+   ]
+  },
+  "fist.bone": {
+   "bus": "sfx",
+   "gainDb": -9,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Knochen- und Rüstungs-Wucht",
+   "files": [
+    "sfx/fist_bone_1.ogg",
+    "sfx/fist_bone_2.ogg",
+    "sfx/fist_bone_3.ogg"
+   ],
+   "dur": [
+    0.65,
+    0.666,
+    0.676
+   ]
+  },
+  "fist.finisher": {
+   "bus": "sfx",
+   "gainDb": -5,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Kombo-Finisher",
+   "files": [
+    "sfx/fist_finisher_1.ogg",
+    "sfx/fist_finisher_2.ogg"
+   ],
+   "dur": [
+    2.136,
+    2.137
+   ]
+  },
+  "fist.impact": {
+   "bus": "sfx",
+   "gainDb": -7,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Faust-Impact, schwer",
+   "files": [
+    "sfx/fist_impact_1.ogg",
+    "sfx/fist_impact_2.ogg",
+    "sfx/fist_impact_3.ogg",
+    "sfx/fist_impact_4.ogg"
+   ],
+   "dur": [
+    0.697,
+    1.16,
+    0.761,
+    1.16
+   ]
+  },
+  "fist.shockwave": {
+   "bus": "sfx",
+   "gainDb": -4,
+   "profile": "naval",
+   "loop": false,
+   "desc": "Schockwellen-Boom",
+   "files": [
+    "sfx/fist_shockwave_1.ogg",
+    "sfx/fist_shockwave_2.ogg"
+   ],
+   "dur": [
+    5.14,
+    5.14
+   ]
+  },
+  "magic.element": {
+   "bus": "sfx",
+   "gainDb": -10,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Elementar-Entladung",
+   "files": [
+    "sfx/magic_element_1.ogg",
+    "sfx/magic_element_2.ogg",
+    "sfx/magic_element_3.ogg"
+   ],
+   "dur": [
+    1.349,
+    1.35,
+    1.395
+   ]
+  },
+  "magic.lightrune": {
+   "bus": "sfx",
+   "gainDb": -12,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Lichtrunen-Impuls",
+   "files": [
+    "sfx/magic_lightrune_1.ogg",
+    "sfx/magic_lightrune_2.ogg"
+   ],
+   "dur": [
+    2.95,
+    2.899
+   ]
+  },
+  "sea.spray": {
+   "bus": "sfx",
+   "gainDb": -10,
+   "profile": "naval",
+   "loop": false,
+   "desc": "Gischt-Fontäne",
+   "files": [
+    "sfx/sea_spray_1.ogg",
+    "sfx/sea_spray_2.ogg",
+    "sfx/sea_spray_3.ogg"
+   ],
+   "dur": [
+    1.759,
+    1.766,
+    1.74
+   ]
+  },
+  "ship.broadside": {
+   "bus": "sfx",
+   "gainDb": -3,
+   "profile": "naval",
+   "loop": false,
+   "desc": "Breitseite",
+   "files": [
+    "sfx/ship_broadside_1.ogg",
+    "sfx/ship_broadside_2.ogg"
+   ],
+   "dur": [
+    8.28,
+    8.28
+   ]
+  },
+  "ship.bucket": {
+   "bus": "sfx",
+   "gainDb": -14,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Wasser-Eimer-Schöpfen",
+   "files": [
+    "sfx/ship_bucket_1.ogg",
+    "sfx/ship_bucket_2.ogg",
+    "sfx/ship_bucket_3.ogg"
+   ],
+   "dur": [
+    1.76,
+    1.735,
+    1.731
+   ]
+  },
+  "ship.cannon": {
+   "bus": "sfx",
+   "gainDb": -5,
+   "profile": "naval",
+   "loop": false,
+   "desc": "Schiffs-Kanone",
+   "files": [
+    "sfx/ship_cannon_1.ogg",
+    "sfx/ship_cannon_2.ogg",
+    "sfx/ship_cannon_3.ogg",
+    "sfx/ship_cannon_4.ogg"
+   ],
+   "dur": [
+    3.266,
+    3.187,
+    2.857,
+    2.674
+   ]
+  },
+  "ship.grapple": {
+   "bus": "sfx",
+   "gainDb": -9,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Enterhaken-Wurf",
+   "files": [
+    "sfx/ship_grapple_1.ogg",
+    "sfx/ship_grapple_2.ogg"
+   ],
+   "dur": [
+    1.457,
+    1.498
+   ]
+  },
+  "ship.mastbreak": {
+   "bus": "sfx",
+   "gainDb": -5,
+   "profile": "naval",
+   "loop": false,
+   "desc": "Mastbruch",
+   "files": [
+    "sfx/ship_mastbreak_1.ogg"
+   ],
+   "dur": [
+    3.612
+   ]
+  },
+  "ship.nail": {
+   "bus": "sfx",
+   "gainDb": -14,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Planken-Vernageln",
+   "files": [
+    "sfx/ship_nail_1.ogg",
+    "sfx/ship_nail_2.ogg",
+    "sfx/ship_nail_3.ogg",
+    "sfx/ship_nail_4.ogg"
+   ],
+   "dur": [
+    0.6,
+    0.6,
+    0.6,
+    0.6
+   ]
+  },
+  "ship.rope": {
+   "bus": "sfx",
+   "gainDb": -14,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Seilzug",
+   "files": [
+    "sfx/ship_rope_1.ogg",
+    "sfx/ship_rope_2.ogg"
+   ],
+   "dur": [
+    1.974,
+    2.016
+   ]
+  },
+  "ship.splinter": {
+   "bus": "sfx",
+   "gainDb": -8,
+   "profile": "naval",
+   "loop": false,
+   "desc": "splitterndes Eichenholz",
+   "files": [
+    "sfx/ship_splinter_1.ogg",
+    "sfx/ship_splinter_2.ogg",
+    "sfx/ship_splinter_3.ogg"
+   ],
+   "dur": [
+    1.944,
+    1.874,
+    1.892
+   ]
+  },
+  "step.sand": {
+   "bus": "sfx",
+   "gainDb": -18,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Schritt im Inselsand",
+   "files": [
+    "sfx/step_sand_1.ogg",
+    "sfx/step_sand_2.ogg",
+    "sfx/step_sand_3.ogg",
+    "sfx/step_sand_4.ogg"
+   ],
+   "dur": [
+    0.6,
+    0.6,
+    0.6,
+    0.6
+   ]
+  },
+  "step.stone": {
+   "bus": "sfx",
+   "gainDb": -18,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Schritt auf Pflaster",
+   "files": [
+    "sfx/step_stone_1.ogg",
+    "sfx/step_stone_2.ogg",
+    "sfx/step_stone_3.ogg",
+    "sfx/step_stone_4.ogg"
+   ],
+   "dur": [
+    0.6,
+    0.93,
+    0.6,
+    0.6
+   ]
+  },
+  "step.wood": {
+   "bus": "sfx",
+   "gainDb": -17,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Schritt auf nassem Holzdeck",
+   "files": [
+    "sfx/step_wood_1.ogg",
+    "sfx/step_wood_2.ogg",
+    "sfx/step_wood_3.ogg",
+    "sfx/step_wood_4.ogg"
+   ],
+   "dur": [
+    0.6,
+    0.6,
+    0.6,
+    0.6
+   ]
+  },
+  "ui.back": {
+   "bus": "ui",
+   "gainDb": -20,
+   "profile": "foot",
+   "loop": false,
+   "desc": "UI zurück",
+   "files": [
+    "sfx/ui_back_1.ogg"
+   ],
+   "dur": [
+    0.6
+   ]
+  },
+  "ui.click": {
+   "bus": "ui",
+   "gainDb": -20,
+   "profile": "foot",
+   "loop": false,
+   "desc": "UI-Klick",
+   "files": [
+    "sfx/ui_click_1.ogg",
+    "sfx/ui_click_2.ogg"
+   ],
+   "dur": [
+    0.6,
+    0.6
+   ]
+  },
+  "ui.levelup": {
+   "bus": "ui",
+   "gainDb": -10,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Level-Up-Fanfare",
+   "files": [
+    "sfx/ui_levelup_1.ogg"
+   ],
+   "dur": [
+    3.2
+   ]
+  },
+  "ui.quest": {
+   "bus": "ui",
+   "gainDb": -11,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Quest-Fanfare",
+   "files": [
+    "sfx/ui_quest_1.ogg"
+   ],
+   "dur": [
+    2.6
+   ]
+  },
+  "ult.beat1": {
+   "bus": "sfx",
+   "gainDb": -8,
+   "profile": "naval",
+   "loop": false,
+   "desc": "Takt 1 – Himmelsbruch",
+   "files": [
+    "sfx/ult_beat1_1.ogg"
+   ],
+   "dur": [
+    3.8
+   ]
+  },
+  "ult.beat2": {
+   "bus": "sfx",
+   "gainDb": -11,
+   "profile": "naval",
+   "loop": false,
+   "desc": "Takt 2 – Spiral-Sog",
+   "files": [
+    "sfx/ult_beat2_1.ogg"
+   ],
+   "dur": [
+    0.6
+   ]
+  },
+  "ult.beat3": {
+   "bus": "sfx",
+   "gainDb": -11,
+   "profile": "naval",
+   "loop": false,
+   "desc": "Takt 3 – Apex-Überladung",
+   "files": [
+    "sfx/ult_beat3_1.ogg"
+   ],
+   "dur": [
+    0.6
+   ]
+  },
+  "ult.erdspalter": {
+   "bus": "sfx",
+   "gainDb": -2,
+   "profile": "naval",
+   "loop": false,
+   "desc": "Weltenbrecher – Erdspalter: Tektonik-Riss und Nachbeben-Grollen",
+   "files": [
+    "sfx/ult_erdspalter_1.ogg"
+   ],
+   "dur": [
+    7.76
+   ]
+  },
+  "ult.himmelssturz": {
+   "bus": "sfx",
+   "gainDb": -2,
+   "profile": "naval",
+   "loop": false,
+   "desc": "Himmelssturz: Meteor-Einschlag",
+   "files": [
+    "sfx/ult_himmelssturz_1.ogg"
+   ],
+   "dur": [
+    6.439
+   ]
+  },
+  "ult.ring": {
+   "bus": "sfx",
+   "gainDb": -9,
+   "profile": "naval",
+   "loop": false,
+   "desc": "metallisches Klingen-Nachhallen",
+   "files": [
+    "sfx/ult_ring_1.ogg",
+    "sfx/ult_ring_2.ogg"
+   ],
+   "dur": [
+    4.968,
+    5.304
+   ]
+  },
+  "ult.subpunch": {
+   "bus": "sfx",
+   "gainDb": -3,
+   "profile": "naval",
+   "loop": false,
+   "desc": "gewichteter Sub-Bass-Punch",
+   "files": [
+    "sfx/ult_subpunch_1.ogg",
+    "sfx/ult_subpunch_2.ogg"
+   ],
+   "dur": [
+    1.0,
+    1.0
+   ]
+  },
+  "voice.combo_1": {
+   "bus": "voice",
+   "gainDb": -3,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "held",
+   "text": "Nimm das!",
+   "files": [
+    "voice/held_combo_1_m.ogg",
+    "voice/held_combo_1_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    1.151,
+    1.251
+   ]
+  },
+  "voice.combo_2": {
+   "bus": "voice",
+   "gainDb": -3,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "held",
+   "text": "Und noch einer!",
+   "files": [
+    "voice/held_combo_2_m.ogg",
+    "voice/held_combo_2_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    1.251,
+    1.401
+   ]
+  },
+  "voice.combo_3": {
+   "bus": "voice",
+   "gainDb": -3,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "held",
+   "text": "Jetzt!",
+   "files": [
+    "voice/held_combo_3_m.ogg",
+    "voice/held_combo_3_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    0.851,
+    1.051
+   ]
+  },
+  "voice.combo_4": {
+   "bus": "voice",
+   "gainDb": -3,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "held",
+   "text": "Hier kommt's!",
+   "files": [
+    "voice/held_combo_4_m.ogg",
+    "voice/held_combo_4_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    1.001,
+    1.301
+   ]
+  },
+  "voice.crew_breitseite": {
+   "bus": "voice",
+   "gainDb": -6,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "crew",
+   "text": "Breitseite bereit!",
+   "files": [
+    "voice/crew_crew_breitseite_m.ogg",
+    "voice/crew_crew_breitseite_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    1.595,
+    1.82
+   ]
+  },
+  "voice.crew_enterhaken": {
+   "bus": "voice",
+   "gainDb": -6,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "crew",
+   "text": "Enterhaken los!",
+   "files": [
+    "voice/crew_crew_enterhaken_m.ogg",
+    "voice/crew_crew_enterhaken_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    1.545,
+    1.87
+   ]
+  },
+  "voice.crew_wasser": {
+   "bus": "voice",
+   "gainDb": -6,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "crew",
+   "text": "Wasser im Unterdeck!",
+   "files": [
+    "voice/crew_crew_wasser_m.ogg",
+    "voice/crew_crew_wasser_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    1.645,
+    1.92
+   ]
+  },
+  "voice.cry_himmelssturz": {
+   "bus": "voice",
+   "gainDb": -3,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "held",
+   "text": "Himmelssturz!",
+   "files": [
+    "voice/held_cry_himmelssturz_m.ogg",
+    "voice/held_cry_himmelssturz_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    1.201,
+    1.451
+   ]
+  },
+  "voice.cry_sturmfaust": {
+   "bus": "voice",
+   "gainDb": -3,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "held",
+   "text": "Sturmfaust – entfesselt!",
+   "files": [
+    "voice/held_cry_sturmfaust_m.ogg",
+    "voice/held_cry_sturmfaust_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    1.776,
+    2.076
+   ]
+  },
+  "voice.cry_weltenbrecher": {
+   "bus": "voice",
+   "gainDb": -3,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "held",
+   "text": "Weltenbrecher – Erdspalter!",
+   "files": [
+    "voice/held_cry_weltenbrecher_m.ogg",
+    "voice/held_cry_weltenbrecher_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    1.876,
+    2.201
+   ]
+  },
+  "voice.hit_1": {
+   "bus": "voice",
+   "gainDb": -3,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "held",
+   "text": "Uff!",
+   "files": [
+    "voice/held_hit_1_m.ogg",
+    "voice/held_hit_1_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    0.701,
+    0.851
+   ]
+  },
+  "voice.hit_2": {
+   "bus": "voice",
+   "gainDb": -3,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "held",
+   "text": "Verdammt!",
+   "files": [
+    "voice/held_hit_2_m.ogg",
+    "voice/held_hit_2_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    0.976,
+    1.151
+   ]
+  },
+  "voice.hit_3": {
+   "bus": "voice",
+   "gainDb": -3,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "held",
+   "text": "Das war knapp!",
+   "files": [
+    "voice/held_hit_3_m.ogg",
+    "voice/held_hit_3_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    1.126,
+    1.451
+   ]
+  },
+  "voice.konrad_gruss_1": {
+   "bus": "voice",
+   "gainDb": -4,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "konrad",
+   "text": "Schultern locker, Füße fest. Und nie den Gegner aus den Augen lassen.",
+   "files": [
+    "voice/konrad_konrad_gruss_1_m.ogg"
+   ],
+   "variantKey": [
+    "m"
+   ],
+   "dur": [
+    5.072
+   ]
+  },
+  "voice.konrad_gruss_2": {
+   "bus": "voice",
+   "gainDb": -4,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "konrad",
+   "text": "Die Puppen schlagen nicht zurück. Die Kurogane schon.",
+   "files": [
+    "voice/konrad_konrad_gruss_2_m.ogg"
+   ],
+   "variantKey": [
+    "m"
+   ],
+   "dur": [
+    3.597
+   ]
+  },
+  "voice.konrad_training_1": {
+   "bus": "voice",
+   "gainDb": -4,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "konrad",
+   "text": "Gut so! Schlag, Schlag, Schritt – und dann mit ganzer Kraft hinterher!",
+   "files": [
+    "voice/konrad_konrad_training_1_m.ogg"
+   ],
+   "variantKey": [
+    "m"
+   ],
+   "dur": [
+    4.172
+   ]
+  },
+  "voice.konrad_training_2": {
+   "bus": "voice",
+   "gainDb": -4,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "konrad",
+   "text": "Noch einmal! Und diesmal mit Herz, nicht nur mit den Fäusten.",
+   "files": [
+    "voice/konrad_konrad_training_2_m.ogg"
+   ],
+   "variantKey": [
+    "m"
+   ],
+   "dur": [
+    4.122
+   ]
+  }
+ },
+ "music": {
+  "boarding_main": {
+   "file": "music/boarding_main.ogg",
+   "gainDb": -0.1,
+   "title": "Black Flag – Entern!",
+   "group": "boarding",
+   "layer": "main",
+   "category": "boarding",
+   "faction": null,
+   "bpm": 150,
+   "loopStart": 0.0,
+   "loopEnd": 25.6,
+   "duration": 25.6,
+   "loop": true
+  },
+  "boss_deutschland_p1": {
+   "file": "music/boss_deutschland_p1.ogg",
+   "gainDb": -2.16,
+   "title": "Großkomtur von Eisenstein",
+   "group": "boss_deutschland",
+   "layer": "p1",
+   "category": "boss",
+   "faction": "deutschland",
+   "bpm": 112,
+   "loopStart": 0.0,
+   "loopEnd": 34.2857,
+   "duration": 34.2857,
+   "loop": true
+  },
+  "boss_deutschland_p2": {
+   "file": "music/boss_deutschland_p2.ogg",
+   "gainDb": -3.32,
+   "title": "Großkomtur von Eisenstein",
+   "group": "boss_deutschland",
+   "layer": "p2",
+   "category": "boss",
+   "faction": "deutschland",
+   "bpm": 112,
+   "loopStart": 0.0,
+   "loopEnd": 34.2857,
+   "duration": 34.2857,
+   "loop": true
+  },
+  "boss_england_p1": {
+   "file": "music/boss_england_p1.ogg",
+   "gainDb": -1.5,
+   "title": "Lord-Admiral Blackwood",
+   "group": "boss_england",
+   "layer": "p1",
+   "category": "boss",
+   "faction": "england",
+   "bpm": 132,
+   "loopStart": 0.0,
+   "loopEnd": 29.0909,
+   "duration": 29.0909,
+   "loop": true
+  },
+  "boss_england_p2": {
+   "file": "music/boss_england_p2.ogg",
+   "gainDb": -3.3,
+   "title": "Lord-Admiral Blackwood",
+   "group": "boss_england",
+   "layer": "p2",
+   "category": "boss",
+   "faction": "england",
+   "bpm": 132,
+   "loopStart": 0.0,
+   "loopEnd": 29.0909,
+   "duration": 29.0909,
+   "loop": true
+  },
+  "boss_frankreich_p1": {
+   "file": "music/boss_frankreich_p1.ogg",
+   "gainDb": -1.59,
+   "title": "Marquis-Amiral De Valois",
+   "group": "boss_frankreich",
+   "layer": "p1",
+   "category": "boss",
+   "faction": "frankreich",
+   "bpm": 138,
+   "loopStart": 0.0,
+   "loopEnd": 27.8261,
+   "duration": 27.8261,
+   "loop": true
+  },
+  "boss_frankreich_p2": {
+   "file": "music/boss_frankreich_p2.ogg",
+   "gainDb": -3.35,
+   "title": "Marquis-Amiral De Valois",
+   "group": "boss_frankreich",
+   "layer": "p2",
+   "category": "boss",
+   "faction": "frankreich",
+   "bpm": 138,
+   "loopStart": 0.0,
+   "loopEnd": 27.8261,
+   "duration": 27.8261,
+   "loop": true
+  },
+  "boss_kurogane_p1": {
+   "file": "music/boss_kurogane_p1.ogg",
+   "gainDb": -2.1,
+   "title": "Schattenfürst Kurogane",
+   "group": "boss_kurogane",
+   "layer": "p1",
+   "category": "boss",
+   "faction": "kurogane",
+   "bpm": 120,
+   "loopStart": 0.0,
+   "loopEnd": 32.0,
+   "duration": 32.0,
+   "loop": true
+  },
+  "boss_kurogane_p2": {
+   "file": "music/boss_kurogane_p2.ogg",
+   "gainDb": -3.31,
+   "title": "Schattenfürst Kurogane",
+   "group": "boss_kurogane",
+   "layer": "p2",
+   "category": "boss",
+   "faction": "kurogane",
+   "bpm": 120,
+   "loopStart": 0.0,
+   "loopEnd": 32.0,
+   "duration": 32.0,
+   "loop": true
+  },
+  "boss_marine_p1": {
+   "file": "music/boss_marine_p1.ogg",
+   "gainDb": -1.46,
+   "title": "Großadmiral Valken",
+   "group": "boss_marine",
+   "layer": "p1",
+   "category": "boss",
+   "faction": "marine",
+   "bpm": 100,
+   "loopStart": 0.0,
+   "loopEnd": 38.4,
+   "duration": 38.4,
+   "loop": true
+  },
+  "boss_marine_p2": {
+   "file": "music/boss_marine_p2.ogg",
+   "gainDb": -3.24,
+   "title": "Großadmiral Valken",
+   "group": "boss_marine",
+   "layer": "p2",
+   "category": "boss",
+   "faction": "marine",
+   "bpm": 100,
+   "loopStart": 0.0,
+   "loopEnd": 38.4,
+   "duration": 38.4,
+   "loop": true
+  },
+  "boss_niederlande_p1": {
+   "file": "music/boss_niederlande_p1.ogg",
+   "gainDb": -2.15,
+   "title": "Generalgouverneur Van Der Berg",
+   "group": "boss_niederlande",
+   "layer": "p1",
+   "category": "boss",
+   "faction": "niederlande",
+   "bpm": 140,
+   "loopStart": 0.0,
+   "loopEnd": 27.4286,
+   "duration": 27.4286,
+   "loop": true
+  },
+  "boss_niederlande_p2": {
+   "file": "music/boss_niederlande_p2.ogg",
+   "gainDb": -3.33,
+   "title": "Generalgouverneur Van Der Berg",
+   "group": "boss_niederlande",
+   "layer": "p2",
+   "category": "boss",
+   "faction": "niederlande",
+   "bpm": 140,
+   "loopStart": 0.0,
+   "loopEnd": 27.4286,
+   "duration": 27.4286,
+   "loop": true
+  },
+  "harbor_deutschland_main": {
+   "file": "music/harbor_deutschland_main.ogg",
+   "gainDb": -3.58,
+   "title": "Deutschland – Hansekontor",
+   "group": "harbor_deutschland",
+   "layer": "main",
+   "category": "harbor",
+   "faction": "deutschland",
+   "bpm": 84,
+   "loopStart": 0.0,
+   "loopEnd": 34.2857,
+   "duration": 34.2857,
+   "loop": true
+  },
+  "harbor_england_main": {
+   "file": "music/harbor_england_main.ogg",
+   "gainDb": -3.49,
+   "title": "England – Hafenmeister",
+   "group": "harbor_england",
+   "layer": "main",
+   "category": "harbor",
+   "faction": "england",
+   "bpm": 108,
+   "loopStart": 0.0,
+   "loopEnd": 35.5556,
+   "duration": 35.5556,
+   "loop": true
+  },
+  "harbor_frankreich_main": {
+   "file": "music/harbor_frankreich_main.ogg",
+   "gainDb": -4.0,
+   "title": "Frankreich – Salon am Kai",
+   "group": "harbor_frankreich",
+   "layer": "main",
+   "category": "harbor",
+   "faction": "frankreich",
+   "bpm": 100,
+   "loopStart": 0.0,
+   "loopEnd": 38.4,
+   "duration": 38.4,
+   "loop": true
+  },
+  "harbor_kurogane_main": {
+   "file": "music/harbor_kurogane_main.ogg",
+   "gainDb": -4.19,
+   "title": "Kurogane – Teehaus am Glutring",
+   "group": "harbor_kurogane",
+   "layer": "main",
+   "category": "harbor",
+   "faction": "kurogane",
+   "bpm": 72,
+   "loopStart": 0.0,
+   "loopEnd": 40.0,
+   "duration": 40.0,
+   "loop": true
+  },
+  "harbor_marine_main": {
+   "file": "music/harbor_marine_main.ogg",
+   "gainDb": -4.46,
+   "title": "Marine – Wachstube",
+   "group": "harbor_marine",
+   "layer": "main",
+   "category": "harbor",
+   "faction": "marine",
+   "bpm": 92,
+   "loopStart": 0.0,
+   "loopEnd": 31.3044,
+   "duration": 31.3044,
+   "loop": true
+  },
+  "harbor_niederlande_main": {
+   "file": "music/harbor_niederlande_main.ogg",
+   "gainDb": -3.46,
+   "title": "Niederlande – Grachtenschenke",
+   "group": "harbor_niederlande",
+   "layer": "main",
+   "category": "harbor",
+   "faction": "niederlande",
+   "bpm": 108,
+   "loopStart": 0.0,
+   "loopEnd": 17.7778,
+   "duration": 17.7778,
+   "loop": true
+  },
+  "reg_ankergluck_calm": {
+   "file": "music/reg_ankergluck_calm.ogg",
+   "gainDb": -3.93,
+   "title": "Ankerglück – Sonnenhafen",
+   "group": "reg_ankergluck",
+   "layer": "calm",
+   "category": "region",
+   "faction": "ankergluck",
+   "bpm": 84,
+   "loopStart": 0.0,
+   "loopEnd": 34.2857,
+   "duration": 34.2857,
+   "loop": true
+  },
+  "reg_ankergluck_combat": {
+   "file": "music/reg_ankergluck_combat.ogg",
+   "gainDb": -2.45,
+   "title": "Ankerglück – Sonnenhafen",
+   "group": "reg_ankergluck",
+   "layer": "combat",
+   "category": "region",
+   "faction": "ankergluck",
+   "bpm": 84,
+   "loopStart": 0.0,
+   "loopEnd": 34.2857,
+   "duration": 34.2857,
+   "loop": true
+  },
+  "reg_ankergluck_tension": {
+   "file": "music/reg_ankergluck_tension.ogg",
+   "gainDb": -5.78,
+   "title": "Ankerglück – Sonnenhafen",
+   "group": "reg_ankergluck",
+   "layer": "tension",
+   "category": "region",
+   "faction": "ankergluck",
+   "bpm": 84,
+   "loopStart": 0.0,
+   "loopEnd": 34.2857,
+   "duration": 34.2857,
+   "loop": true
+  },
+  "reg_deutschland_calm": {
+   "file": "music/reg_deutschland_calm.ogg",
+   "gainDb": -5.49,
+   "title": "Deutschland – Nordwacht",
+   "group": "reg_deutschland",
+   "layer": "calm",
+   "category": "region",
+   "faction": "deutschland",
+   "bpm": 72,
+   "loopStart": 0.0,
+   "loopEnd": 40.0,
+   "duration": 40.0,
+   "loop": true
+  },
+  "reg_deutschland_combat": {
+   "file": "music/reg_deutschland_combat.ogg",
+   "gainDb": -3.31,
+   "title": "Deutschland – Nordwacht",
+   "group": "reg_deutschland",
+   "layer": "combat",
+   "category": "region",
+   "faction": "deutschland",
+   "bpm": 72,
+   "loopStart": 0.0,
+   "loopEnd": 40.0,
+   "duration": 40.0,
+   "loop": true
+  },
+  "reg_deutschland_tension": {
+   "file": "music/reg_deutschland_tension.ogg",
+   "gainDb": -6.54,
+   "title": "Deutschland – Nordwacht",
+   "group": "reg_deutschland",
+   "layer": "tension",
+   "category": "region",
+   "faction": "deutschland",
+   "bpm": 72,
+   "loopStart": 0.0,
+   "loopEnd": 40.0,
+   "duration": 40.0,
+   "loop": true
+  },
+  "reg_england_calm": {
+   "file": "music/reg_england_calm.ogg",
+   "gainDb": -4.43,
+   "title": "England – Königliche Flotte",
+   "group": "reg_england",
+   "layer": "calm",
+   "category": "region",
+   "faction": "england",
+   "bpm": 104,
+   "loopStart": 0.0,
+   "loopEnd": 36.9231,
+   "duration": 36.9231,
+   "loop": true
+  },
+  "reg_england_combat": {
+   "file": "music/reg_england_combat.ogg",
+   "gainDb": -2.33,
+   "title": "England – Königliche Flotte",
+   "group": "reg_england",
+   "layer": "combat",
+   "category": "region",
+   "faction": "england",
+   "bpm": 104,
+   "loopStart": 0.0,
+   "loopEnd": 36.9231,
+   "duration": 36.9231,
+   "loop": true
+  },
+  "reg_england_tension": {
+   "file": "music/reg_england_tension.ogg",
+   "gainDb": -6.13,
+   "title": "England – Königliche Flotte",
+   "group": "reg_england",
+   "layer": "tension",
+   "category": "region",
+   "faction": "england",
+   "bpm": 104,
+   "loopStart": 0.0,
+   "loopEnd": 36.9231,
+   "duration": 36.9231,
+   "loop": true
+  },
+  "reg_frankreich_calm": {
+   "file": "music/reg_frankreich_calm.ogg",
+   "gainDb": -3.7,
+   "title": "Frankreich – Armada Royale",
+   "group": "reg_frankreich",
+   "layer": "calm",
+   "category": "region",
+   "faction": "frankreich",
+   "bpm": 96,
+   "loopStart": 0.0,
+   "loopEnd": 40.0,
+   "duration": 40.0,
+   "loop": true
+  },
+  "reg_frankreich_combat": {
+   "file": "music/reg_frankreich_combat.ogg",
+   "gainDb": -2.2,
+   "title": "Frankreich – Armada Royale",
+   "group": "reg_frankreich",
+   "layer": "combat",
+   "category": "region",
+   "faction": "frankreich",
+   "bpm": 96,
+   "loopStart": 0.0,
+   "loopEnd": 40.0,
+   "duration": 40.0,
+   "loop": true
+  },
+  "reg_frankreich_tension": {
+   "file": "music/reg_frankreich_tension.ogg",
+   "gainDb": -5.82,
+   "title": "Frankreich – Armada Royale",
+   "group": "reg_frankreich",
+   "layer": "tension",
+   "category": "region",
+   "faction": "frankreich",
+   "bpm": 96,
+   "loopStart": 0.0,
+   "loopEnd": 40.0,
+   "duration": 40.0,
+   "loop": true
+  },
+  "reg_kurogane_calm": {
+   "file": "music/reg_kurogane_calm.ogg",
+   "gainDb": -4.2,
+   "title": "Kurogane – Glutring",
+   "group": "reg_kurogane",
+   "layer": "calm",
+   "category": "region",
+   "faction": "kurogane",
+   "bpm": 68,
+   "loopStart": 0.0,
+   "loopEnd": 42.3529,
+   "duration": 42.3529,
+   "loop": true
+  },
+  "reg_kurogane_combat": {
+   "file": "music/reg_kurogane_combat.ogg",
+   "gainDb": -3.24,
+   "title": "Kurogane – Glutring",
+   "group": "reg_kurogane",
+   "layer": "combat",
+   "category": "region",
+   "faction": "kurogane",
+   "bpm": 68,
+   "loopStart": 0.0,
+   "loopEnd": 42.3529,
+   "duration": 42.3529,
+   "loop": true
+  },
+  "reg_kurogane_tension": {
+   "file": "music/reg_kurogane_tension.ogg",
+   "gainDb": -6.8,
+   "title": "Kurogane – Glutring",
+   "group": "reg_kurogane",
+   "layer": "tension",
+   "category": "region",
+   "faction": "kurogane",
+   "bpm": 68,
+   "loopStart": 0.0,
+   "loopEnd": 42.3529,
+   "duration": 42.3529,
+   "loop": true
+  },
+  "reg_marine_calm": {
+   "file": "music/reg_marine_calm.ogg",
+   "gainDb": -4.63,
+   "title": "Marine – Ordnung und Eisen",
+   "group": "reg_marine",
+   "layer": "calm",
+   "category": "region",
+   "faction": "marine",
+   "bpm": 88,
+   "loopStart": 0.0,
+   "loopEnd": 32.7273,
+   "duration": 32.7273,
+   "loop": true
+  },
+  "reg_marine_combat": {
+   "file": "music/reg_marine_combat.ogg",
+   "gainDb": -2.61,
+   "title": "Marine – Ordnung und Eisen",
+   "group": "reg_marine",
+   "layer": "combat",
+   "category": "region",
+   "faction": "marine",
+   "bpm": 88,
+   "loopStart": 0.0,
+   "loopEnd": 32.7273,
+   "duration": 32.7273,
+   "loop": true
+  },
+  "reg_marine_tension": {
+   "file": "music/reg_marine_tension.ogg",
+   "gainDb": -6.08,
+   "title": "Marine – Ordnung und Eisen",
+   "group": "reg_marine",
+   "layer": "tension",
+   "category": "region",
+   "faction": "marine",
+   "bpm": 88,
+   "loopStart": 0.0,
+   "loopEnd": 32.7273,
+   "duration": 32.7273,
+   "loop": true
+  },
+  "reg_niederlande_calm": {
+   "file": "music/reg_niederlande_calm.ogg",
+   "gainDb": -4.02,
+   "title": "Niederlande – Hafenshanty",
+   "group": "reg_niederlande",
+   "layer": "calm",
+   "category": "region",
+   "faction": "niederlande",
+   "bpm": 96,
+   "loopStart": 0.0,
+   "loopEnd": 30.0,
+   "duration": 30.0,
+   "loop": true
+  },
+  "reg_niederlande_combat": {
+   "file": "music/reg_niederlande_combat.ogg",
+   "gainDb": -2.54,
+   "title": "Niederlande – Hafenshanty",
+   "group": "reg_niederlande",
+   "layer": "combat",
+   "category": "region",
+   "faction": "niederlande",
+   "bpm": 96,
+   "loopStart": 0.0,
+   "loopEnd": 30.0,
+   "duration": 30.0,
+   "loop": true
+  },
+  "reg_niederlande_tension": {
+   "file": "music/reg_niederlande_tension.ogg",
+   "gainDb": -6.21,
+   "title": "Niederlande – Hafenshanty",
+   "group": "reg_niederlande",
+   "layer": "tension",
+   "category": "region",
+   "faction": "niederlande",
+   "bpm": 96,
+   "loopStart": 0.0,
+   "loopEnd": 30.0,
+   "duration": 30.0,
+   "loop": true
+  },
+  "siege_a_base": {
+   "file": "music/siege_a_base.ogg",
+   "gainDb": -3.37,
+   "title": "Belagerung – Die Bresche",
+   "group": "siege_a",
+   "layer": "base",
+   "category": "siege",
+   "faction": null,
+   "bpm": 108,
+   "loopStart": 0.0,
+   "loopEnd": 35.5556,
+   "duration": 35.5556,
+   "loop": true
+  },
+  "siege_a_intense": {
+   "file": "music/siege_a_intense.ogg",
+   "gainDb": -2.23,
+   "title": "Belagerung – Die Bresche",
+   "group": "siege_a",
+   "layer": "intense",
+   "category": "siege",
+   "faction": null,
+   "bpm": 108,
+   "loopStart": 0.0,
+   "loopEnd": 35.5556,
+   "duration": 35.5556,
+   "loop": true
+  },
+  "siege_b_base": {
+   "file": "music/siege_b_base.ogg",
+   "gainDb": -3.16,
+   "title": "Belagerung – Marsch durch die Viertel",
+   "group": "siege_b",
+   "layer": "base",
+   "category": "siege",
+   "faction": null,
+   "bpm": 96,
+   "loopStart": 0.0,
+   "loopEnd": 40.0,
+   "duration": 40.0,
+   "loop": true
+  },
+  "siege_b_intense": {
+   "file": "music/siege_b_intense.ogg",
+   "gainDb": -2.22,
+   "title": "Belagerung – Marsch durch die Viertel",
+   "group": "siege_b",
+   "layer": "intense",
+   "category": "siege",
+   "faction": null,
+   "bpm": 96,
+   "loopStart": 0.0,
+   "loopEnd": 40.0,
+   "duration": 40.0,
+   "loop": true
+  },
+  "sting_alarm_main": {
+   "file": "music/sting_alarm_main.ogg",
+   "gainDb": 4.03,
+   "title": "Alarm: Rückeroberungsflotte",
+   "group": "sting_alarm",
+   "layer": "main",
+   "category": "sting",
+   "faction": null,
+   "bpm": 90,
+   "loopStart": 0.0,
+   "loopEnd": 10.6667,
+   "duration": 10.6667,
+   "loop": false
+  },
+  "sting_conquest_main": {
+   "file": "music/sting_conquest_main.ogg",
+   "gainDb": 2.22,
+   "title": "Eroberungs-Fanfare",
+   "group": "sting_conquest",
+   "layer": "main",
+   "category": "sting",
+   "faction": null,
+   "bpm": 120,
+   "loopStart": 0.0,
+   "loopEnd": 14.0,
+   "duration": 14.0,
+   "loop": false
+  },
+  "storm_base": {
+   "file": "music/storm_base.ogg",
+   "gainDb": -3.49,
+   "title": "Sturmfahrt",
+   "group": "storm",
+   "layer": "base",
+   "category": "storm",
+   "faction": null,
+   "bpm": 150,
+   "loopStart": 0.0,
+   "loopEnd": 25.6,
+   "duration": 25.6,
+   "loop": true
+  },
+  "storm_intense": {
+   "file": "music/storm_intense.ogg",
+   "gainDb": -2.61,
+   "title": "Sturmfahrt",
+   "group": "storm",
+   "layer": "intense",
+   "category": "storm",
+   "faction": null,
+   "bpm": 150,
+   "loopStart": 0.0,
+   "loopEnd": 25.6,
+   "duration": 25.6,
+   "loop": true
+  },
+  "theme_boss_apex": {
+   "file": "music/theme_boss_apex.ogg",
+   "gainDb": -6.0,
+   "title": "Boss-Klimax – Krone oder Untergang",
+   "stage": "apex",
+   "bpm": 172,
+   "loopStart": 0.0,
+   "loopEnd": 44.6512,
+   "duration": 44.6512,
+   "loop": true,
+   "group": "theme_boss_apex",
+   "layer": "main",
+   "category": "theme",
+   "faction": null
+  },
+  "theme_harbor_explore": {
+   "file": "music/theme_harbor_explore.ogg",
+   "gainDb": -6.0,
+   "title": "Ankerglück – Hafen der Glücksritter",
+   "stage": "explore",
+   "bpm": 96,
+   "loopStart": 0.0,
+   "loopEnd": 40.0,
+   "duration": 40.0,
+   "loop": true,
+   "group": "theme_harbor_explore",
+   "layer": "main",
+   "category": "theme",
+   "faction": null
+  },
+  "theme_naval_battle": {
+   "file": "music/theme_naval_battle.ogg",
+   "gainDb": -6.0,
+   "title": "Seeschlacht – Breitseiten im Donner",
+   "stage": "battle",
+   "bpm": 140,
+   "loopStart": 0.0,
+   "loopEnd": 41.1429,
+   "duration": 41.1429,
+   "loop": true,
+   "group": "theme_naval_battle",
+   "layer": "main",
+   "category": "theme",
+   "faction": null
+  },
+  "theme_open_sea_shanty": {
+   "file": "music/theme_open_sea_shanty.ogg",
+   "gainDb": -6.0,
+   "title": "Offene See – Shanty der Sturmkrone",
+   "stage": "sea",
+   "bpm": 112,
+   "loopStart": 0.0,
+   "loopEnd": 51.4286,
+   "duration": 51.4286,
+   "loop": true,
+   "group": "theme_open_sea_shanty",
+   "layer": "main",
+   "category": "theme",
+   "faction": null
+  },
+  "theme_victory_tavern": {
+   "file": "music/theme_victory_tavern.ogg",
+   "gainDb": -6.0,
+   "title": "Sieg – Runde für die ganze Crew",
+   "stage": "victory",
+   "bpm": 120,
+   "loopStart": 0.0,
+   "loopEnd": 32.0,
+   "duration": 32.0,
+   "loop": true,
+   "group": "theme_victory_tavern",
+   "layer": "main",
+   "category": "theme",
+   "faction": null
+  }
+ }
+}

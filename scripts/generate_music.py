@@ -3,8 +3,9 @@
 """
 Offline-Musikrenderer für Sturmkrone: erzeugt die Orchester-Stems nach public/audio/music/ (44,1 kHz Stereo, Ogg Vorbis, nahtlos loopbar).
 
-Aufruf:   python scripts/generate_music.py [--only <Teil des Namens>] [--list] [--emit-ts] [--wav]
-Braucht:  numpy, soundfile   (pip install numpy soundfile)   – ohne soundfile werden WAV-Dateien geschrieben (groß).
+Aufruf:   python scripts/generate_music.py [--only <Teil des Namens>] [--list]
+          (leitet seit Patch 4.93-Audio an scripts/audio/build_audio_bank.py weiter: dort Mastering auf −14 LUFS und das eine Manifest
+          public/audio/audio-manifest.json; diese Datei enthält nur noch die Kompositionen der Orchester-Stems)
 Bausteine (Synthese, Hall, Komposition): scripts/music_synth.py.
 
 Jedes Stück ist ein Satz Stems (ruhig, Spannung, Kampf bzw. Phase 1 und 2), die taktgenau gleich lang sind: der MusicDirector
@@ -432,9 +433,11 @@ def jobs():
     for r, c in REGIONS.items():
         J.append(dict(group=f'reg_{r}', category='region', faction=r, title=c['title'], loop=True, fn=lambda r=r, c=c: region_stems(f'reg_{r}', c), target={'calm': -21, 'tension': -22, 'combat': -19}))
     for r, h in HARBORS.items():
+        if r == 'ankergluck':
+            continue    # 4.93-Audio: Ankerglück-Hafen spielt das Thema „Hafen der Glücksritter“ (scripts/audio/theme_music.py)
         J.append(dict(group=f'harbor_{r}', category='harbor', faction=r, title=h['title'], loop=True, fn=lambda r=r, h=h: harbor_stem(f'harbor_{r}', h), target={'main': -21}))
     J.append(dict(group='storm', category='storm', faction=None, title='Sturmfahrt', loop=True, fn=lambda: storm_stems('storm'), target={'base': -19, 'intense': -18}))
-    J.append(dict(group='battle_sea', category='battle', faction=None, title='Seeschlacht', loop=True, fn=lambda: battle_stems('battle_sea'), target={'base': -19, 'intense': -18}))
+    # 4.93-Audio: die Seeschlacht spielt das Thema „Breitseiten im Donner“ (scripts/audio/theme_music.py)
     J.append(dict(group='boarding', category='boarding', faction=None, title='Black Flag – Entern!', loop=True, fn=lambda: boarding_stems('boarding'), target={'main': -17}))
     J.append(dict(group='siege_a', category='siege', faction=None, title='Belagerung – Die Bresche', loop=True, fn=lambda: siege_a_stems('siege_a'), target={'base': -19, 'intense': -18}))
     J.append(dict(group='siege_b', category='siege', faction=None, title='Belagerung – Marsch durch die Viertel', loop=True, fn=lambda: siege_b_stems('siege_b'), target={'base': -19, 'intense': -18}))
@@ -455,66 +458,19 @@ def master(x, target_db):
     return x.astype(np.float32)
 
 
-def write_audio(path_no_ext, x, force_wav=False):
-    os.makedirs(os.path.dirname(path_no_ext), exist_ok=True)
-    if not force_wav:
-        try:
-            import soundfile as sf
-            p = path_no_ext + '.ogg'
-            # in Blöcken und aus zusammenhängendem Speicher schreiben (ein Aufruf mit der ganzen, transponierten Ansicht brachte libsndfile unter Windows zum Absturz)
-            y = np.ascontiguousarray(x.T)
-            with sf.SoundFile(p, 'w', samplerate=SR, channels=2, format='OGG', subtype='VORBIS') as f:
-                for i in range(0, len(y), SR):
-                    f.write(y[i:i + SR])
-            return p
-        except Exception as e:  # noqa: BLE001
-            print('  (soundfile fehlt oder Ogg nicht möglich, schreibe WAV):', e)
-    import wave
-    p = path_no_ext + '.wav'
-    pcm = (np.clip(x.T, -1, 1) * 32767).astype('<i2')
-    with wave.open(p, 'wb') as w:
-        w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes(pcm.tobytes())
-    return p
-
-
 def main():
-    args = sys.argv[1:]
-    only = args[args.index('--only') + 1] if '--only' in args else None
-    J = jobs()
-    if '--list' in args:
-        for j in J:
+    """Patch 4.93-Audio: Rendern, Mastern (−14 LUFS) und das Manifest übernimmt scripts/audio/build_audio_bank.py – dieser Aufruf leitet dorthin."""
+    import subprocess
+    here = os.path.dirname(os.path.abspath(__file__))
+    extra = sys.argv[1:]
+    args = [sys.executable, os.path.join(here, 'audio', 'build_audio_bank.py'), '--skip-sfx', '--skip-voice']
+    if '--list' in extra:
+        for j in jobs():
             print(j['group'], '|', j['title'], '|', j['category'])
         return
-    manifest = []
-    t_all = time.time()
-    for j in J:
-        if only and only not in j['group']:
-            continue
-        t0 = time.time()
-        P, stems = j['fn']()
-        for layer, x in stems.items():
-            y = master(x, j['target'][layer])
-            tid = f"{j['group']}_{layer}"
-            p = write_audio(os.path.join(OUT, tid), y, '--wav' in args)
-            peak = float(np.abs(y).max())
-            rms = float(np.sqrt((y.astype(np.float64) ** 2).mean()))
-            manifest.append(dict(id=tid, group=j['group'], layer=layer, title=j['title'], category=j['category'], faction=j['faction'], file=os.path.relpath(p, os.path.join(ROOT, 'public', 'audio')).replace('\\', '/'),
-                                 bpm=P.bpm, spb=P.spb, bars=P.bars, duration=round(P.dur, 4), loop=j['loop'], loopStart=0.0, loopEnd=round(P.dur, 4), peak=round(peak, 3), rms_db=round(20 * math.log10(max(rms, 1e-9)), 1),
-                                 bytes=os.path.getsize(p)))
-            print(f"  {tid:28s} {P.dur:6.1f} s  peak {peak:.2f}  rms {20 * math.log10(rms):6.1f} dB  {os.path.getsize(p) / 1024:6.0f} KB", flush=True)
-        print(f"{j['group']}: {time.time() - t0:.1f} s", flush=True)
-    mp = os.path.join(OUT, 'manifest.json')
-    if only and os.path.exists(mp):
-        old = {m['id']: m for m in json.load(open(mp, encoding='utf-8'))['tracks']}
-        for m in manifest:
-            old[m['id']] = m
-        manifest = list(old.values())
-    os.makedirs(OUT, exist_ok=True)
-    json.dump({'version': 1, 'sampleRate': SR, 'tracks': manifest}, open(mp, 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
-    print(f'{len(manifest)} Dateien, {sum(m["bytes"] for m in manifest) / 1048576:.1f} MB, {time.time() - t_all:.0f} s gesamt')
-    if '--emit-ts' in args:
-        for m in manifest:
-            print(f"  {m['id']}: bpm {m['bpm']} dauer {m['duration']}")
+    if '--only' in extra:
+        args += ['--only', extra[extra.index('--only') + 1]]
+    sys.exit(subprocess.run(args).returncode)
 
 
 if __name__ == '__main__':

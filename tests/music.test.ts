@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MUSIC_GROUPS, MUSIC_SECTORS, MUSIC_TRACKS, groupTracks, trackById, type MusicSector } from '../src/data/musicTracks';
+import { MUSIC_GROUPS, MUSIC_SECTORS, MUSIC_TRACKS, THEMES, THEME_FADE, groupTracks, trackById, type MusicSector } from '../src/data/musicTracks';
 import { IDLE_MUSIC, chooseScene, type MusicContext } from '../src/audio/musicDirector';
 import { defaultSettings, sanitizeSettings } from '../src/core/settings';
 
@@ -14,7 +14,7 @@ describe('Musik-Manifest', () => {
     for (const t of MUSIC_TRACKS) {
       expect(ids.has(t.trackId), t.trackId).toBe(false);
       ids.add(t.trackId);
-      expect(t.trackId).toBe(`${t.group}_${t.layer}`);
+      expect(t.trackId).toBe(t.category === 'theme' ? t.group : `${t.group}_${t.layer}`);
       expect(t.file.startsWith('music/')).toBe(true);
       expect(t.loopStart).toBeGreaterThanOrEqual(0);
       expect(t.loopEnd).toBeGreaterThan(t.loopStart + 1);
@@ -25,10 +25,14 @@ describe('Musik-Manifest', () => {
   it('jede Region, jeder Hafen und jeder Endboss hat sein Stück, alle Schichten einer Gruppe sind gleich lang', () => {
     for (const s of MUSIC_SECTORS) {
       expect(groupTracks(`reg_${s}`).map((t) => t.layer).sort(), s).toEqual(['calm', 'combat', 'tension']);
-      expect(groupTracks(`harbor_${s}`).length, `harbor_${s}`).toBe(1);
+      // 4.93-Audio: Ankerglück-Hafen spielt das Thema „Hafen der Glücksritter“
+      expect(groupTracks(`harbor_${s}`).length, `harbor_${s}`).toBe(s === 'ankergluck' ? 0 : 1);
     }
     for (const f of ['england', 'niederlande', 'deutschland', 'frankreich', 'kurogane', 'marine']) expect(groupTracks(`boss_${f}`).map((t) => t.layer).sort()).toEqual(['p1', 'p2']);
-    for (const g of ['storm', 'battle_sea', 'siege_a', 'siege_b']) expect(groupTracks(g).map((t) => t.layer).sort(), g).toEqual(['base', 'intense']);
+    for (const g of ['storm', 'siege_a', 'siege_b']) expect(groupTracks(g).map((t) => t.layer).sort(), g).toEqual(['base', 'intense']);
+    // 4.93-Audio: fünf Themen (4-Stufen-Musik + Sieg), je eine Schicht; das alte Seeschlacht-Stück ist ersetzt
+    for (const g of Object.values(THEMES)) expect(groupTracks(g).map((t) => t.layer), g).toEqual(['main']);
+    expect(groupTracks('battle_sea').length).toBe(0);
     expect(groupTracks('boarding').length).toBe(1);
     expect(trackById('sting_conquest_main')?.loop).toBe(false);
     expect(trackById('sting_alarm_main')?.loop).toBe(false);
@@ -38,18 +42,23 @@ describe('Musik-Manifest', () => {
     }
   });
 
-  const haveFiles = existsSync(join(AUDIO, 'music', 'manifest.json'));
-  it.runIf(haveFiles)('gerenderte Dateien sind da (Ogg), stimmen in Dauer und BPM mit dem Manifest überein und clippen nicht', () => {
-    const json = JSON.parse(readFileSync(join(AUDIO, 'music', 'manifest.json'), 'utf8')) as { sampleRate: number; tracks: { id: string; file: string; bpm: number; duration: number; peak: number }[] };
+  const haveFiles = existsSync(join(AUDIO, 'audio-manifest.json'));
+  it.runIf(haveFiles)('gerenderte Dateien sind da (Ogg), stimmen in Dauer, BPM und Datei mit dem Manifest der Audio-Bank überein (Patch 4.93-Audio)', () => {
+    const json = JSON.parse(readFileSync(join(AUDIO, 'audio-manifest.json'), 'utf8')) as { sampleRate: number; targetLufs: number; music: Record<string, { file: string; bpm: number; duration: number; gainDb: number }> };
     expect(json.sampleRate).toBe(44100);
-    expect(json.tracks.length).toBe(MUSIC_TRACKS.length);
-    for (const m of json.tracks) {
-      const t = trackById(m.id);
-      expect(t, m.id).toBeTruthy();
-      expect(t!.file, m.id).toBe(m.file);
-      expect(t!.bpm, m.id).toBe(m.bpm);
-      expect(Math.abs(t!.loopEnd - m.duration), m.id).toBeLessThan(0.02);
-      expect(m.peak, m.id).toBeLessThanOrEqual(0.95);
+    expect(json.targetLufs).toBe(-14);
+    expect(Object.keys(json.music).length).toBe(MUSIC_TRACKS.length);
+    for (const [id, m] of Object.entries(json.music)) {
+      const t = trackById(id);
+      expect(t, id).toBeTruthy();
+      expect(t!.file, id).toBe(m.file);
+      expect(t!.bpm, id).toBe(m.bpm);
+      expect(Math.abs(t!.loopEnd - m.duration), id).toBeLessThan(0.02);
+      // Mix-Pegel: die Dateien liegen bei −14 LUFS; gainDb stellt den alten Pegel der Stems wieder her (Schichten passen zueinander),
+      // die Themen sitzen bei −20 LUFS wie die Region-Stücke
+      expect(m.gainDb, id).toBeLessThan(6);
+      expect(m.gainDb, id).toBeGreaterThan(-10);
+      if (t!.category === 'theme') expect(m.gainDb, id).toBe(-6);
       const p = join(AUDIO, m.file);
       expect(existsSync(p), p).toBe(true);
       expect(statSync(p).size).toBeGreaterThan(20_000);
@@ -81,18 +90,20 @@ describe('MusicDirector: Auswahl der Lage', () => {
     expect(fight.levels.calm!).toBeLessThan(0.6);
   });
 
-  it('Region folgt dem Sektor, jeder Sektor hat sein Stück', () => {
-    for (const s of MUSIC_SECTORS) expect(chooseScene(ctx({ sector: s }))!.group).toBe(`reg_${s}`);
+  it('Region folgt dem Sektor, jeder Sektor hat sein Stück (Ankerglück: die Themen der 4-Stufen-Musik, bei Gefahr die Region mit Kampfschicht)', () => {
+    for (const s of MUSIC_SECTORS) expect(chooseScene(ctx({ sector: s }))!.group).toBe(s === 'ankergluck' ? THEMES.sea : `reg_${s}`);
+    expect(chooseScene(ctx({ mode: 'foot', sector: 'ankergluck' }))!.group).toBe(THEMES.explore);
+    expect(chooseScene(ctx({ mode: 'foot', sector: 'ankergluck', threat: 0.5 }))!.group).toBe('reg_ankergluck');
   });
 
   it('Sturm wechselt in das Sturm-Arrangement, die zweite Schicht kommt mit dem Gewitter', () => {
-    expect(chooseScene(ctx({ storm: 0.3 }))!.group).toBe('reg_ankergluck');
+    expect(chooseScene(ctx({ storm: 0.3 }))!.group).toBe(THEMES.sea);
     const s1 = chooseScene(ctx({ storm: 0.6, wind: 0.6 }))!;
     expect(s1.group).toBe('storm');
     const s2 = chooseScene(ctx({ storm: 1, wind: 1 }))!;
     expect(s2.levels.intense!).toBeGreaterThan(s1.levels.intense!);
     // zu Fuß kein Sturm-Stück
-    expect(chooseScene(ctx({ mode: 'foot', storm: 1 }))!.group).toBe('reg_ankergluck');
+    expect(chooseScene(ctx({ mode: 'foot', storm: 1 }))!.group).toBe(THEMES.explore);
   });
 
   it('Hafen: Tavernenmusik der Macht der Stadt, bei Gefahr nicht', () => {
@@ -100,13 +111,30 @@ describe('MusicDirector: Auswahl der Lage', () => {
     expect(chooseScene(ctx({ harbor: true, harborSector: 'niederlande', threat: 0.8 }))!.group).not.toBe('harbor_niederlande');
   });
 
-  it('Seeschlacht und Grenzschlacht: Schlachtstück mit Ostinato, die volle Schicht mit der Bedrohung', () => {
+  it('Seeschlacht und Grenzschlacht: das Thema „Breitseiten im Donner“, sofort, 1,2 s Überblendung', () => {
     const a = chooseScene(ctx({ seaBattle: true }))!;
-    expect(a.group).toBe('battle_sea');
+    expect(a.group).toBe(THEMES.battle);
     expect(a.urgent).toBe(true);
-    const b = chooseScene(ctx({ threat: 0.95 }))!;
-    expect(b.group).toBe('battle_sea');
-    expect(b.levels.intense!).toBeGreaterThan(a.levels.intense!);
+    expect(a.fade).toBe(THEME_FADE);
+    expect(chooseScene(ctx({ threat: 0.95 }))!.group).toBe(THEMES.battle);
+  });
+
+  it('4-Stufen-Musik: Erkundung → Seefahrt → Seeschlacht → Boss-Klimax, dazu der Sieg – jeder Wechsel 1,2 s gleichleistend', () => {
+    const steps = [
+      chooseScene(ctx({ mode: 'foot', sector: 'ankergluck' }))!,
+      chooseScene(ctx({ sector: 'ankergluck', speed: 0.8, wind: 0.6 }))!,
+      chooseScene(ctx({ sector: 'ankergluck', seaBattle: true, threat: 0.7 }))!,
+      chooseScene(ctx({ sector: 'ankergluck', threat: 0.8, apex: true }))!,
+      chooseScene(ctx({ sector: 'ankergluck', victory: true }))!,
+    ];
+    expect(steps.map((x) => x.group)).toEqual([THEMES.explore, THEMES.sea, THEMES.battle, THEMES.apex, THEMES.victory]);
+    for (const x of steps) { expect(x.fade).toBe(1.2); expect(x.levels).toEqual({ main: 1 }); }
+    // Hafen von Ankerglück: Erkundungsthema; der Raid-Endboss wird unter 25 % Leben zum Klimax
+    expect(chooseScene(ctx({ harbor: true, harborSector: 'ankergluck' }))!.group).toBe(THEMES.explore);
+    const raid = { route: 'A' as const, phase: 'boss', over: false, boss: { faction: 'england' as MusicSector, hp: 0.2, phase: 2 } };
+    expect(chooseScene(ctx({ mode: 'foot', raid }))!.group).toBe(THEMES.apex);
+    // gewonnene Belagerung bzw. Schlacht: Sieg vor allem anderen außer dem Klimax
+    expect(chooseScene(ctx({ victory: true, seaBattle: true }))!.group).toBe(THEMES.victory);
   });
 
   it('Entern hat Vorrang vor Seeschlacht und Sturm und setzt sofort ein (kurze Überblendung)', () => {
@@ -156,5 +184,14 @@ describe('Audio-Einstellungen', () => {
     expect(sanitizeSettings({ muteWhenUnfocused: 'ja' }).muteWhenUnfocused).toBe(true);
     expect(sanitizeSettings({}).muteWhenUnfocused).toBe(true);
     expect(sanitizeSettings({ volume: { master: 5, music: -1, sfx: 'x', ambient: 0.3 } }).volume).toMatchObject({ master: 1, music: 0, ambient: 0.3 });
+  });
+
+  it('4.93-Audio: Mischpult mit Stimmen-Regler und Stumm-Schalter, gespeichert und gesäubert', () => {
+    const d = defaultSettings();
+    expect(d.muted).toBe(false);
+    expect(d.volume.voice).toBeGreaterThan(0);
+    expect(sanitizeSettings({ muted: true }).muted).toBe(true);
+    expect(sanitizeSettings({ muted: 'ja' }).muted).toBe(false);
+    expect(sanitizeSettings({ volume: { voice: 0.25 } }).volume.voice).toBe(0.25);
   });
 });
