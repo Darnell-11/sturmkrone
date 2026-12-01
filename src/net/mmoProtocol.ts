@@ -437,6 +437,11 @@ export function cleanProfile(raw: unknown): PlayerProfile | null {
 }
 
 const ENUM_RE = /^[a-z0-9_]{1,40}$/;
+/**
+ * 4.93B-1: Element bzw. Art einer Kampf-Aktion – die Ultimate-Arten heißen in CamelCase (`sevenSeas`, `fistStorm`, `oceanSplit`); mit `ENUM_RE`
+ * verwarf jeder Empfänger sie, die Mitspieler sahen dann nur die allgemeine Ultimate-Darstellung statt der Kino-Regie
+ */
+const KIND_RE = /^[A-Za-z0-9_]{1,40}$/;
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const ITEM_RE = /^[a-z0-9_]{1,48}$/;
 
@@ -582,7 +587,7 @@ export function cleanAct(raw: unknown): ActNet | null {
   return {
     t: raw.t as ActKind, ent: cleanId(raw.ent), x: num(raw.x, 0, -W, W), y: num(raw.y, 0, -200, 400), z: num(raw.z, 0, -W, W), yaw: num(raw.yaw, 0, -100, 100),
     side: raw.side === -1 || raw.side === 1 ? raw.side : 0, n: Math.round(num(raw.n, 1, 0, 48)),
-    style: typeof raw.style === 'string' && ENUM_RE.test(raw.style) ? raw.style : '', el: typeof raw.el === 'string' && ENUM_RE.test(raw.el) ? raw.el : '',
+    style: typeof raw.style === 'string' && ENUM_RE.test(raw.style) ? raw.style : '', el: typeof raw.el === 'string' && KIND_RE.test(raw.el) ? raw.el : '',
     slot: Math.round(num(raw.slot, 0, 0, 16)), tx: num(raw.tx, 0, -W, W), ty: num(raw.ty, 0, -200, 400), tz: num(raw.tz, 0, -W, W), sea: bool(raw.sea),
   };
 }

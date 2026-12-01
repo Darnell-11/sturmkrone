@@ -883,7 +883,7 @@ export class Game {
       const proBars = inMenu ? 0 : this.world.prologueBars;
       // 4.93A: zeitgesteuerte Manga-Impact-Frames (ms) und die Speedlines der Entladung (Phase 2 der Kino-Endgame-Regie)
       const kd = this.world.kino;
-      this.impactOverlay.apply(rig.frame(frameDt), inMenu ? 0 : cine.barsK, inMenu ? 0 : cine.glow, this.world.cataclysm.chargeHex, frameDt, inMenu || !kd.tl ? 0 : kd.speedK, kd.tl ? kd.tl.accent : '#ffffff', rig.timedSeq, rig.lift, rig.signal);
+      this.impactOverlay.apply(rig.frame(frameDt), inMenu ? 0 : cine.barsK, inMenu ? 0 : cine.glow, this.world.cataclysm.chargeHex, frameDt, inMenu || !kd.tl ? 0 : kd.speedK, kd.tl ? kd.tl.accent : '#ffffff', rig.timedSeq, rig.lift, rig.signal, rig.cut);
       // in den Kino-Phasen des Prologs keine Schadenszahlen, Lebensleisten und Kombo-Zähler der Deckkämpfe über dem Bild
       const proCine = proBars > 0.5 || this.world.prologueLoading;
       if (proCine !== this.proCineShown) { this.proCineShown = proCine; document.documentElement.classList.toggle('pro-cine', proCine); }
@@ -1063,6 +1063,8 @@ export class Game {
         audio.weapon = weaponForStyle(st);
         audio.heroVoice = this.save.player.look.gender === 'female' ? 'w' : 'm';
         audio.bank.enterClass(st, classSounds(st));
+        // 4.93B-1: Säbel-Kit (Hüftscheide, Schnittbögen) nur mit der Klasse Säbel; beim Klassenwechsel gibt der Pool es frei
+        this.world.sabreKitFor(st);
       }
       const wp = env.weather.p;
       const edge = Math.hypot(pos.x, pos.z);
@@ -7203,8 +7205,10 @@ export class Game {
   private controlsHint(): string {
     const dev = this.input.lastDevice;
     const foot = this.world.mode === 'foot';
+    // 4.93B-1: Länge der Kette aus dem Kampfstil (Säbel: sechs Stufen, sonst meist fünf)
+    const chain = ACTION_STYLES[this.currentAction()]?.light.length || 5;
     if (dev === 'touch') return foot
-      ? 'Links ziehen: Laufen · Rechts ziehen: Kamera · Angriff ×5 = Kombo · Schwer, Sprung, Dash · 1–5 (6–10 umschalten): Formen · Wille, Leben, Erwacht, König: Geistes-Faji · Goldener Knopf: Aktion'
+      ? `Links ziehen: Laufen · Rechts ziehen: Kamera · Angriff ×${chain} = Kombo · Schwer, Sprung, Dash · 1–5 (6–10 umschalten): Formen · Wille, Leben, Erwacht, König: Geistes-Faji · Goldener Knopf: Aktion`
       : 'Links ziehen: Steuern · Rechts ziehen: Kamera · Feuer, Breitseiten, Schub · Goldener Knopf: Aktion';
     if (dev === 'gamepad') return foot
       ? 'Linker Stick: Laufen · Rechter Stick: Kamera · A: Angriff · Y: Schwer · X: Sprung/Aktion · B: Dash · Steuerkreuz: Kampfkünste · Start: Pause'
@@ -7212,7 +7216,7 @@ export class Game {
     const b = this.input.getKeyBindings();
     const k = (a: keyof typeof b) => (b[a][0] ? this.input.keyLabel(b[a][0]) : '–');
     return foot
-      ? `${k('up')}${k('left')}${k('down')}${k('right')}: Laufen · ${k('jump')}: Sprung · ${k('dodge')}: Dash · ${k('attack')}/Klick: Angriff (×5 Kombo, dann ${k('heavy')}) · ${k('heavy')}: Schwer · ${k('art1')}–${k('art5')} / ${k('art6')}–${k('art10')}: Formen · ${k('geist1')}/${k('geist2')}/${k('geist3')}/${k('geist4')}: Geistes-Faji · ${k('interact')}: Aktion · Esc: Pause`
+      ? `${k('up')}${k('left')}${k('down')}${k('right')}: Laufen · ${k('jump')}: Sprung · ${k('dodge')}: Dash · ${k('attack')}/Klick: Angriff (×${chain} Kombo, dann ${k('heavy')}) · ${k('heavy')}: Schwer · ${k('art1')}–${k('art5')} / ${k('art6')}–${k('art10')}: Formen · ${k('geist1')}/${k('geist2')}/${k('geist3')}/${k('geist4')}: Geistes-Faji · ${k('interact')}: Aktion · Esc: Pause`
       : `${k('up')}/${k('down')}: Fahrt · ${k('left')}/${k('right')}: Steuern · ${k('attack')}: Feuer · ${k('fireLeft')}/${k('fireRight')}: Breitseiten · ${k('dodge')}: Schub · ${k('art1')}–${k('art5')}: Formen · ${k('helmGeist1')}/${k('helmGeist2')}/${k('helmGeist3')}/${k('helmGeist4')}: Geistes-Faji · ${k('awaken')}: Ultimate · ${k('interact')}: Aktion · Esc: Pause`;
   }
 }

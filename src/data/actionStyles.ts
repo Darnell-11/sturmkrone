@@ -15,6 +15,7 @@ import {
 import { FAJI_STYLES, PRIEST_STYLE } from './fajiArts';
 import { extraForms } from './classForms';
 import { ERDSPALTER_FORMS, ERDSPALTER_LIGHT, STURMFAUST_FORMS, STURMFAUST_LIGHT } from './brawlerForms';
+import { SABRE_RHYTHM, SAEBEL_FORMS, SAEBEL_LIGHT } from './sabreForms';
 import { SKYFALL_ULTIMATE, ULTIMATES } from './cataclysms';
 
 export * from './actionKit';
@@ -60,39 +61,31 @@ const ZW: ActionStyleDef = {
 // ---------- Säbel ----------
 
 const SA: ActionStyleDef = {
-  id: 'saebel', label: 'Säbel', title: 'Korsaren-Souverän', color: '#FFE3B0', accent: '#FF4A3A', visual: 'saebel', idleClip: 'Idle_A',
-  desc: 'Schnelle, elegante Hiebketten mit golden-roten Sturm-Blitzen und den höchsten Krit-Multiplikatoren.',
-  light: [
-    move({ id: 'saebel.l1', label: 'Diagonalhieb', clip: 'Melee_1H_Attack_Slice_Diagonal', dur: 0.4, hits: [{ range: 2.6, arc: 2.4, dmg: 0.44, poise: 9 }] }),
-    move({ id: 'saebel.l2', label: 'Querhieb', clip: 'Melee_1H_Attack_Slice_Horizontal', dur: 0.42, hits: [{ range: 2.7, arc: 2.8, dmg: 0.46, poise: 9 }] }),
-    move({ id: 'saebel.l3', label: 'Rückhandschnitt', clip: 'Melee_1H_Attack_Chop', dur: 0.4, hits: [{ range: 2.6, arc: 2.0, dmg: 0.49, poise: 10 }] }),
-    move({ id: 'saebel.l4', label: 'Degenstoß', clip: 'Melee_1H_Attack_Stab', dur: 0.46, lunge: 4, hits: [{ range: 3.1, arc: 0.9, dmg: 0.6, poise: 14, knock: 5, fx: 'stab', hitstop: 0.07 }] }),
-    // 4.7C: Luft-Wirbel – der Säbel reißt die Figur kreiselnd in die Luft (die Luft-Kette schließt an)
-    move({ id: 'saebel.l5', label: 'Sturmkronen-Luftwirbel', clip: 'Melee_2H_Attack_Spin', dur: 0.82, finisher: true, rise: 6.5, airOk: true, color: '#FF5A3A', hits: ticks(3, 0.18, 0.72, { shape: 'arc', arc: ROUND, range: 3.7, up: 3.2, down: 1.6, dmg: 0.36, poise: 14, knock: 6, launch: 5, fling: 7, fx: 'spin', hitstop: 0.06, shake: 0.35 }, { launch: 7, fling: 10, hitstop: 0.12, shake: 0.55 }) }),
-  ],
+  // 4.93B-1 „Korsaren-Sturmflut“ (Kino-Endgame-Regie): weißglühende Schneide, elektrische Azur-/Meeres-Aura; Passiv „Gezeiten-Rhythmus“
+  id: 'saebel', label: 'Säbel', title: 'Korsaren-Sturmflut', color: '#BFF8FF', accent: '#00E5FF', visual: 'saebel', idleClip: 'Idle_A',
+  desc: 'Freibeuter-Fechtkunst: eine 6er-Speed-Kombo, die mit jedem Treffer schneller wird (Gezeiten-Rhythmus), Paraden, Blitz-Sprints und die höchsten Krit-Multiplikatoren.',
+  // 4.93B-1: 6er-Speed-Kombo aus `data/sabreForms.ts` (Aufwärts-Enterhieb … Sturm-Ausfallstoß)
+  light: SAEBEL_LIGHT,
   branch: [
     move({ id: 'saebel.b1', label: 'Schildbrecher-Stoß', clip: 'Melee_1H_Attack_Stab', dur: 0.5, lunge: 5.5, hits: [{ range: 3.2, arc: 1.1, dmg: 0.75, poise: 42, knock: 6, breakGuard: true, fx: 'stab', hitstop: 0.1, shake: 0.4 }] }),
     move({ id: 'saebel.b2', label: 'Orkan-Launcher', clip: 'Melee_1H_Attack_Slice_Diagonal', dur: 0.5, rise: 10.4, hits: [{ shape: 'circle', offset: 1.2, range: 2.9, dmg: 0.67, poise: 22, knock: 1, launch: 10.6, maxTargets: 12, fx: 'heavy', hitstop: 0.08, shake: 0.35 }] }),
     move({ id: 'saebel.b3', label: '360°-Massenschlacht-Feger', clip: 'Melee_2H_Attack_Spin', dur: 0.86, hits: ticks(2, 0.2, 0.74, { shape: 'arc', arc: ROUND, range: 4.4, dmg: 0.49, poise: 18, knock: 9, fling: 9, fx: 'spin', hitstop: 0.06, shake: 0.3 }) }),
-    move({ id: 'saebel.b4', label: 'Langstrecken-Schockwelle', clip: 'Melee_1H_Attack_Jump_Chop', dur: 0.72, color: '#FF5A3A', hits: [{ shape: 'line', range: 14, width: 2.8, dmg: 0.93, poise: 28, knock: 7, fling: 9, fx: 'heavy', hitstop: 0.09, shake: 0.5 }] }),
+    move({ id: 'saebel.b4', label: 'Langstrecken-Schockwelle', clip: 'Melee_1H_Attack_Jump_Chop', dur: 0.72, color: '#00E5FF', hits: [{ shape: 'line', range: 14, width: 2.8, dmg: 0.93, poise: 28, knock: 7, fling: 9, fx: 'heavy', hitstop: 0.09, shake: 0.5 }] }),
   ],
   heavy: move({ id: 'saebel.s', label: 'Sprunghieb', clip: 'Melee_1H_Attack_Jump_Chop', dur: 0.72, lunge: 4, hits: [{ range: 2.9, arc: 2.2, dmg: 1.07, poise: 34, knock: 7, fx: 'heavy', hitstop: 0.12, shake: 0.55 }] }),
   air: [
     move({ id: 'saebel.a1', label: 'Luftdiagonale', clip: 'Melee_1H_Attack_Slice_Diagonal', dur: 0.36, air: true, hits: [{ ...AIR, range: 2.7, arc: 2.6, dmg: 0.43, poise: 9 }] }),
     move({ id: 'saebel.a2', label: 'Luftquerhieb', clip: 'Melee_1H_Attack_Slice_Horizontal', dur: 0.38, air: true, hits: [{ ...AIR, range: 2.8, arc: 2.8, dmg: 0.44, poise: 9 }] }),
-    move({ id: 'saebel.a3', label: 'Blitzspalter', clip: 'Melee_1H_Attack_Chop', dur: 0.4, air: true, color: '#FF5A3A', hits: [{ ...AIR, range: 2.8, arc: 2.2, dmg: 0.51, poise: 12, juggle: 4.2 }] }),
+    move({ id: 'saebel.a3', label: 'Blitzspalter', clip: 'Melee_1H_Attack_Chop', dur: 0.4, air: true, color: '#00E5FF', hits: [{ ...AIR, range: 2.8, arc: 2.2, dmg: 0.51, poise: 12, juggle: 4.2 }] }),
   ],
-  meteor: move({ id: 'saebel.m', label: 'Meteor-Sturzangriff', clip: 'Melee_1H_Attack_Jump_Chop', dur: 1.05, meteor: true, air: true, color: '#FF5A3A', hits: [{ shape: 'circle', range: 4.0, dmg: 1.07, poise: 30, knock: 8, launch: 4, fling: 10, fx: 'heavy', hitstop: 0.11, shake: 0.7 }] }),
-  finisher: move({ id: 'saebel.f', label: 'Kronenblitz', clip: 'Melee_1H_Attack_Stab', dur: 1.05, hyper: true, iframes: 1.05, cutin: 'Kronenblitz!', color: '#FF4A3A', hits: [{ range: 3.4, arc: 1.4, dmg: 1, poise: 0, knock: 10, fx: 'stab', hitstop: 0.3, shake: 1.0 }] }),
-  skills: [
-    skill({ id: 'saebel.k1', through: true, slot: 1, label: 'Kronenblitz-Sprint', short: 'Blitz', icon: 'ϟ', cd: 7, desc: 'Golden-roter Blitzschnitt quer durch alle Gegner auf 7 m.', clip: 'Melee_1H_Attack_Slice_Horizontal', dur: 0.62, dashTo: 7, dashTime: 0.16, iframes: 0.3, afterimage: true, color: '#FF4A3A', hits: [{ shape: 'line', range: 3.4, width: 2.6, dmg: 2.32, poise: 26, knock: 6, fx: 'slash', hitstop: 0.1, shake: 0.4, at: [0.3, 0.55], up: 2.6 }] }),
-    skill({ id: 'saebel.k2', slot: 2, label: 'Donnerfächer', short: 'Fächer', icon: '✦', cd: 10, desc: 'Drei Sturm-Blitze im Fächer, 9 m weit.', clip: 'Ranged_Magic_Shoot', dur: 0.75, magnet: false, lunge: 0, color: '#FF5A3A', hits: ticks(3, 0.3, 0.7, { shape: 'arc', range: 9, arc: 1.25, dmg: 1, poise: 12, knock: 4, fx: 'magic', hitstop: 0.05 }) }),
-    skill({ id: 'saebel.k3', slot: 3, label: 'Freibeuter-Tanz', short: 'Tanz', icon: '❖', cd: 11, desc: 'Sechs blitzschnelle Hiebe im Halbkreis.', clip: 'Melee_1H_Attack_Slice_Horizontal', dur: 1.0, from: 0.1, to: 0.9, hits: ticks(6, 0.08, 0.92, { range: 3.0, arc: 3.0, dmg: 0.62, poise: 7, knock: 2, hitstop: 0.03 }) }),
-    skill({ id: 'saebel.k4', slot: 4, label: 'Sturmkrone', short: 'Krone', icon: '♛', cd: 20, desc: 'Blitzring und 8 s Sturm: +25 % Krit-Chance.', clip: 'Ranged_Magic_Raise', dur: 0.85, magnet: false, buff: { kind: 'crit', dur: 8 }, cutin: 'Sturmkrone!', color: '#FF4A3A', airOk: true, hits: [{ shape: 'circle', range: 4.2, dmg: 0.8, poise: 20, knock: 7, fling: 6, fx: 'magic', at: [0.45, 0.62], down: 2.6 }] }),
-  ],
+  meteor: move({ id: 'saebel.m', label: 'Meteor-Sturzangriff', clip: 'Melee_1H_Attack_Jump_Chop', dur: 1.05, meteor: true, air: true, color: '#00E5FF', hits: [{ shape: 'circle', range: 4.0, dmg: 1.07, poise: 30, knock: 8, launch: 4, fling: 10, fx: 'heavy', hitstop: 0.11, shake: 0.7 }] }),
+  finisher: move({ id: 'saebel.f', label: 'Kronenblitz', clip: 'Melee_1H_Attack_Stab', dur: 1.05, hyper: true, iframes: 1.05, cutin: 'Kronenblitz!', color: '#00E5FF', hits: [{ range: 3.4, arc: 1.4, dmg: 1, poise: 0, knock: 10, fx: 'stab', hitstop: 0.3, shake: 1.0 }] }),
+  // 4.93B-1: zehn eigene Formen I – X (Kreuzschnitt-Welle … Zehnfach-Korsaren-Tanz) aus `data/sabreForms.ts`
+  skills: SAEBEL_FORMS,
   jumps: 2, airDashes: 1, dashSpeed: 16, dashTime: 0.26, perfectWindow: ACTION_TUNING.perfectWindow,
   critMult: 2.1, critBonus: 0.08, penBonus: 0, postureK: 0.9, physical: true,
-  faji: false, element: 'blitz', awakenWave: awakenWave({ range: 10, width: 2.4, vfx: 'blitz', status: 'shock', statusDur: 1 }), ultimate: ULTIMATES['saebel'] ?? null,
+  faji: false, element: 'wasser', awakenWave: awakenWave({ range: 10, width: 2.4, vfx: 'wasser', status: 'shock', statusDur: 1 }), ultimate: ULTIMATES['saebel'] ?? null,
+  rhythm: SABRE_RHYTHM,
 };
 
 // ---------- Doppelklinge ----------

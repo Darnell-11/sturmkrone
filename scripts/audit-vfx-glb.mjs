@@ -1,4 +1,4 @@
-// 4.93A-Fix – Prüfung der fünf Blender-Effekt-Netze (public/models/vfx/*.glb) für den gemeinsamen Effekt-Pool:
+// 4.93A-Fix – Prüfung der Blender-Effekt-Netze (4.93B-1: sechs) (public/models/vfx/*.glb) für den gemeinsamen Effekt-Pool:
 //  - jedes Teil (Netz-Name) ist bekannt und vollständig (Ziel: VFX_MESH_NODES in src/graphics/vfxMeshes.ts),
 //  - Eckpunktfarbe COLOR_0 vorhanden (R = weißglühende Kern-Intensität, G = Aura-/Randverlauf, B = Animationsphase) und genutzt,
 //  - B ist an den UV-Lauf v gekoppelt (glTF-v ist gegenüber Blender gespiegelt: B fällt mit v; der wachsende Texturversatz des Pools lässt
@@ -21,6 +21,8 @@ export const EXPECTED = {
   vfx_trench_fissure: ['trench_fissure_rock', 'trench_fissure_glow'],
   vfx_meteor_colossus: ['meteor_colossus_rock', 'meteor_colossus_plasma'],
   vfx_meteor_shards: [0, 1, 2, 3, 4].flatMap((i) => [`meteor_shard_${i}_rock`, `meteor_shard_${i}_plasma`]),
+  // 4.93B-1: sieben verschränkte Korsaren-Schnittbögen + Druckwellen-Kern (scripts/blender/buildSabreFlurryVfx.py, < 2 500 Dreiecke)
+  vfx_sabre_flurry_arcs: ['sabre_flurry_arcs', 'sabre_flurry_core'],
 };
 
 const pearson = (a, b) => {
@@ -99,5 +101,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     for (const p of r.parts) console.log(`   ${p.name}: ${p.verts} Ecken, ${p.tris} Dreiecke, R ${p.R.map((v) => v.toFixed(2)).join('…')} G ${p.G.map((v) => v.toFixed(2)).join('…')} B ${p.B.map((v) => v.toFixed(2)).join('…')}, Phase↔v r=${p.phaseUv}`);
   }
   if (problems.length) { console.log('\nProbleme:'); for (const p of problems) console.log(' - ' + p); process.exit(1); }
-  console.log('\nAlle fünf Dateien in Ordnung.');
+  console.log(`\nAlle ${files.length} Dateien in Ordnung.`);
 }

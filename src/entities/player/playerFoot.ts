@@ -30,7 +30,8 @@ import { WATER_WALK, isWater, newWaterWalk, stepWaterWalk } from '../../data/wat
 import { CLOTH_IMPULSE, SHEATH, type ExpressionId } from '../../data/characterRig';
 import { Character as CharacterCls } from '../character/character';
 import { decisiveHit } from '../../graphics/formCinema';
-import { isBrawlerStyle, isDirectorAction } from '../../graphics/endgameDirector';
+import { isDirectorAction, isKinoStyle, isSabreStyle } from '../../graphics/endgameDirector';
+import { SABRE_TUNING } from '../../data/sabreForms';
 
 /** Zustand für Welt und HUD (wie vor 4.6A) */
 type FootState = 'move' | 'roll' | 'attack' | 'block' | 'charge' | 'hurt' | 'down';
@@ -87,6 +88,10 @@ export interface FootDeps {
   onFormHit?: (slot: number, mv: ActionMove, h: ActionHit, f: FighterState) => void;
   /** 4.6D: Kettenschlag (L1 – L5, Luft-Kette): Klingen-/Faustbogen; `step` wechselt die Schlagrichtung */
   onSlash?: (mv: ActionMove, h: ActionHit, f: FighterState, step: number) => void;
+  /** 4.93B-1 Säbel: Gezeiten-Rhythmus (Stapel, 1 = gewonnen / 0 = verfallen), Gischt-Sichel, Gezeiten-Parade (1 = Konter traf) */
+  onTide?: (stacks: number, gained: number, f: FighterState) => void;
+  onSickle?: (stacks: number, f: FighterState) => void;
+  onParry?: (landed: number, f: FighterState) => void;
   /** 4.6D: Dash am Boden oder in der Luft (Weg von A nach B), Sturm-Schritt (Blitz-Silhouetten an Absprung- und Zielpunkt) */
   onDash?: (ax: number, ay: number, az: number, bx: number, by: number, bz: number, f: FighterState, air: boolean) => void;
   onStormStep?: (ox: number, oy: number, oz: number, f: FighterState) => void;
@@ -247,6 +252,13 @@ export class PlayerFoot implements PlayerTarget {
   private engaged = false;
   /** 4.6G: Sekunden ohne Kampf (danach steckt die Figur die Klinge auf den Rücken) */
   private calmT = 0;
+  /** 4.93B-1: Fechthaltung und Sprint-Haltung des Säbels (geglättet 0 … 1) */
+  private fenceK = 0;
+  private fenceRun = 0;
+  /** Säbel: Sprint mit gezogener Klinge (Salzwasser-Luftspur an der Klinge, Welt) */
+  get sabreSprint(): number { return this.fenceRun; }
+  /** 4.93B-1: der Säbel steckt nach dem Rücksteck-Finisher des Ultimates – er bleibt stecken bis zur nächsten Kampfaktion */
+  sabreRested() { this.calmT = SABRE_TUNING.sheathAfter + 0.1; }
   /** zuletzt gezeigter Stand-Clip (wechselt mit dem Wegstecken) */
   private idleShown = '';
   /** 4.6G: Kampfnähe 0 … 1 (1 im Kampf, klingt nach drei ruhigen Sekunden ab) – verstärkt Aura und Energie-Säume */
@@ -420,6 +432,9 @@ export class PlayerFoot implements PlayerTarget {
     }
     const ox = this.x, oy = this.y, oz = this.z;
     const r = this.engine.incoming(att, dirX, dirZ, this.world);
+    // 4.93B-1 Gezeiten-Parade: Stahl auf Stahl – kein Schaden, kein Sturm-Schritt; die Welt zeigt Klirren, Konter und Hit-Stop
+    const pr = r === 'counter' ? this.engine.takeParry() : -1;
+    if (pr >= 0) { this.calmT = 0; this.char.sheatheSabre(false); this.deps.onParry?.(pr, this.fighter); return 'riposte'; }
     if (r === 'perfect' || r === 'counter') { this.stormStepFx(ox, oy, oz, r === 'counter'); return 'perfect'; }
     if (r === 'dodged' || r === 'none') return 'dodged';
     if (Math.random() < this.dodgeChance) return 'dodged';
@@ -704,7 +719,7 @@ export class PlayerFoot implements PlayerTarget {
         }
         case 'impact': {
           const at = this.tmpV.set(f.x, f.y, f.z);
-          if (isBrawlerStyle(f.style)) {
+          if (isKinoStyle(f.style)) {
             // 4.93A: kein Ring + Riss + Siegel und kein weißer Einheits-Blitz mehr für die Faustkämpfer – die Welt zeigt den Aufprall
             this.deps.onGroundSlam?.(f.x, f.y, f.z, e.a, f);
             CharacterCls.blastAll(f.x, f.y + 0.4, f.z, e.a * 1.6 + 2, CLOTH_IMPULSE.blast * 0.8);
@@ -870,24 +885,43 @@ export class PlayerFoot implements PlayerTarget {
           const h = mv?.hits[e.b];
           if (h?.projectile) this.tally.salvo++;
           if (mv && h) this.deps.onSwing?.(mv, h, f);
-          // 4.91: Treffermoment einer Form = Schwungfenster ihres stärksten Treffers
-          if (mv && h && f.moveKind === 'skill') {
+          // 4.91: Treffermoment einer Form = Schwungfenster ihres stärksten Treffers; 4.93B-1: ein verzögerter Treffer (Sturmschritt-Stich)
+          // hat seinen Treffermoment erst beim Einrasten (Ereignis 'sheath')
+          if (mv && h && f.moveKind === 'skill' && !(h.delayTo > 0)) {
             const slot = this.engine.formSlot(mv);
             if (slot > 0 && e.b === decisiveHit(mv.hits)) this.deps.onFormHit?.(slot, mv, h, f);
           }
           break;
         }
+        case 'tide':
+          // 4.93B-1 Gezeiten-Rhythmus: das Azur-Randlicht der Klinge wird mit jedem Stapel heller
+          this.char.setBladeGlow(e.a > 0 ? 0.25 + e.a * 0.19 : 0);
+          this.deps.onTide?.(e.a, e.b, f);
+          break;
+        case 'sickle':
+          this.deps.onSickle?.(e.a, f);
+          break;
         case 'slash': {
           const mv = this.engine.moveAt(e.a);
           const h = mv?.hits[e.b];
           if (mv && h) this.deps.onSlash?.(mv, h, f, this.slashStep++);
           break;
         }
-        case 'sheath':
+        case 'sheath': {
+          // 4.93B-1: verzögerter Treffer einer Regie-Form (Sturmschritt-Stich: der synchrone Funken-Schnitt) bzw. des Ultimates (die Wunden
+          // brechen auf) – hier liegt ihr Treffermoment; kein weißer Einheits-Blitz (die Regie führt den Impact-Frame)
+          const sm = this.engine.move;
+          if (sm && isDirectorAction(sm.id)) {
+            const slot = this.engine.formSlot(sm);
+            const di = decisiveHit(sm.hits), dh = sm.hits[di];
+            if (slot > 0 && dh && dh.delayTo > 0) this.deps.onFormHit?.(slot, sm, dh, f);
+            break;
+          }
           // Iaijutsu: die Klinge rastet ein – alles Durchquerte zerbricht zugleich
           if (ov) ov.number(this.tmpV.set(f.x, f.y + 2.6, f.z), e.a > 0 ? `Klick. ${e.a}× Weltenbruch` : 'Klick.', 'crit');
           ov?.impactFrame();
           break;
+        }
         case 'buff':
           if (ov) ov.number(this.tmpV.set(f.x, f.y + 2.6, f.z), e.s === 'hyper' ? 'Unbeugsam! Hyper-Armor' : e.s === 'crit' ? 'Sturmkrone! Krit +25 %' : 'Stärkung!', 'crit');
           break;
@@ -1021,8 +1055,25 @@ export class PlayerFoot implements PlayerTarget {
     if (this.glowStyle !== f.style) { this.glowStyle = f.style; ch.setGlowColor(st.accent); }
     ch.setReady(fight && f.phase !== 'move' ? 1 : 0);
     // 4.6G: nach einigen ruhigen Sekunden wandert die Klinge auf den Rücken; jede Kampfhandlung zieht sie im selben Bild
-    if (fight || f.awakenT > 0 || this.inUltimate || f.phase === 'down') this.calmT = 0; else this.calmT += dt;
-    ch.sheathe(this.calmT > SHEATH.calmAfter);
+    // 4.93B-1 Säbel: Ruhe zählt ab der letzten eigenen Kampfaktion (Angriff, Form, Block, Ausweichen, Treffer) – nach 3,5 s steckt der Kapitän
+    // den Säbel mit Wirbel und Klick in die Hüftscheide; jede Kampfaktion zieht ihn sofort wieder (Glanz, Ziehen-Klang)
+    const sabre = isSabreStyle(f.style) && ch.hasScabbard;
+    if (sabre) {
+      // das Ultimate führt die Scheide selbst (Ziehen in Takt 1, Rückstecken mit Klick im Finisher – danach bleibt der Säbel stecken)
+      const act = (f.phase === 'move' && f.moveKind !== 'ultimate') || f.phase === 'block' || f.phase === 'dash' || f.phase === 'hurt' || f.phase === 'cast';
+      if (act || f.phase === 'down') this.calmT = 0; else this.calmT += dt;
+      if (!this.inUltimate) ch.sheatheSabre(this.calmT > SABRE_TUNING.sheathAfter);
+      // Fechthaltung im Kampfmodus (Klinge gezogen, Gegner nah oder Ziel erfasst), im Sprint vorgelehnt mit nachgezogener Klinge
+      const drawn = !ch.sheathed && !ch.sheathing;
+      const run = this.realSpeed > 4.2 && f.grounded && f.phase === 'ground';
+      this.fenceK += ((drawn && fight && f.phase === 'ground' && !run ? 1 : 0) - this.fenceK) * Math.min(1, dt * 6);
+      this.fenceRun += ((drawn && run ? 1 : 0) - this.fenceRun) * Math.min(1, dt * 5);
+      ch.setFence(this.fenceK, this.fenceRun);
+    } else {
+      if (fight || f.awakenT > 0 || this.inUltimate || f.phase === 'down') this.calmT = 0; else this.calmT += dt;
+      ch.sheathe(this.calmT > SHEATH.calmAfter);
+      if (this.fenceK > 0 || this.fenceRun > 0) { this.fenceK = 0; this.fenceRun = 0; ch.setFence(0, 0); }
+    }
     // Blick: erfasstes Ziel, sonst der nächste Gegner in 10 m
     const t = lockId ? this.engine.target(lockId) : null;
     if (t) ch.lookAt(t.x, t.y + t.height * 0.85, t.z);

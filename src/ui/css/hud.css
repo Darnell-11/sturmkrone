@@ -723,6 +723,17 @@ html.in-studio .hud-notice { opacity: 0; }
 .punch .ai-flash { animation: ai-flash 0.17s ease-out; }
 @keyframes ai-flash { 0% { opacity: 1; transform: scale(0.35); } 35% { opacity: 0.9; transform: scale(1.2); } 100% { opacity: 0; transform: scale(2.4); } }
 @media (prefers-reduced-motion: reduce) { .punch .ai-flash { animation: none; } }
+/* 4.93B-1: Klingen-Stakkato des Säbels – je Takt ein harter Schnitt quer über das Bild (Papierweiß mit Signalfarben-Saum --ms) */
+.ai-cut { display: none; overflow: hidden; }
+.ai-cut i { position: absolute; left: -20%; right: -20%; top: 50%; height: 2.6vh; margin-top: -1.3vh; background: linear-gradient(180deg, transparent 0%, var(--ms, #00e5ff) 18%, #fff 38%, #fff 62%, var(--ms, #00e5ff) 82%, transparent 100%); box-shadow: 0 0 0 2px #050508, 0 0 26px 6px var(--ms, #00e5ff); }
+.ai-cut i + i { display: none; }
+.c-diagL .ai-cut, .c-diagR .ai-cut, .c-horiz .ai-cut, .c-cross .ai-cut { display: block; }
+.c-diagL .ai-cut i { transform: rotate(-24deg); }
+.c-diagR .ai-cut i { transform: rotate(24deg); }
+.c-horiz .ai-cut i { transform: rotate(-3deg); height: 3.2vh; margin-top: -1.6vh; }
+.c-cross .ai-cut i { transform: rotate(-31deg); height: 3.4vh; margin-top: -1.7vh; }
+.c-cross .ai-cut i + i { display: block; transform: rotate(31deg); }
+@media (prefers-reduced-motion: reduce) { .ai-cut i { box-shadow: 0 0 0 2px #050508; } }
 /* 4.93A: blau-weißer Impact-Frame – Speedlines in tiefem Blau */
 .m-blue.lines .ai-lines { background: repeating-conic-gradient(from 0.5deg at 50% 50%, transparent 0deg 1.5deg, rgba(4, 18, 60, 0.96) 1.5deg 2.1deg, rgba(235, 248, 255, 0.97) 2.1deg 3.1deg, rgba(4, 18, 60, 0.96) 3.1deg 3.7deg, transparent 3.7deg 5.5deg, rgba(4, 18, 60, 0.92) 5.5deg 5.8deg, rgba(235, 248, 255, 0.92) 5.8deg 6.2deg, rgba(4, 18, 60, 0.92) 6.2deg 6.5deg, transparent 6.5deg 8deg); }
 .m-blue.m-inv.lines .ai-lines { background: repeating-conic-gradient(from 1.8deg at 50% 50%, transparent 0deg 1.5deg, rgba(4, 18, 60, 0.96) 1.5deg 2.1deg, rgba(235, 248, 255, 0.97) 2.1deg 3.1deg, rgba(4, 18, 60, 0.96) 3.1deg 3.7deg, transparent 3.7deg 5.5deg, rgba(4, 18, 60, 0.92) 5.5deg 5.8deg, rgba(235, 248, 255, 0.92) 5.8deg 6.2deg, rgba(4, 18, 60, 0.92) 6.2deg 6.5deg, transparent 6.5deg 8deg); }

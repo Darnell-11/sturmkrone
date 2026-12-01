@@ -7,7 +7,7 @@ import {
   DIRECTOR, DIRECTOR_TIMELINES, EndgameDirector, LEGACY_PURGED, directorActionOfAct, engineDuration, phaseAt, stageAt, type DirectorActionId,
 } from '../src/graphics/endgameDirector';
 import { AnimeImpactRig, IMPACT_FLIP } from '../src/graphics/animeImpactRig';
-import { VFX_MESH_FILES } from '../src/graphics/vfxMeshes';
+import { CORE_VFX_FILES, VFX_MESH_FILES } from '../src/graphics/vfxMeshes';
 import { bearingTo, canImpact, cannonStationFor, combatModeOf, deflectsOffHull, modeDamage, stationSide } from '../src/combat/combatModes';
 import { KINO, KINO_MASTER_CHAIN, KinoDsp, saturationCurve } from '../src/audio/kinoDsp';
 import { KINO_CUES, KINO_SPEC } from '../src/audio/kinoCues';
@@ -73,7 +73,9 @@ describe('Impact-Frames: 70 – 180 ms als Doppelbild', () => {
 
 describe('Blender-Netze', () => {
   it('fünf .glb-Dateien unter public/models/vfx/ mit Vertex-Farben', () => {
-    expect(VFX_MESH_FILES).toHaveLength(5);
+    // 4.93B-1: dazu das Säbel-Netz (lädt nur auf Abruf – eigene Prüfung in phase493b1SabreKorsarenSturmflut.test.ts)
+    expect(CORE_VFX_FILES).toHaveLength(5);
+    expect(VFX_MESH_FILES).toHaveLength(6);
     for (const f of ['vfx_fist_shockcone', 'vfx_fist_rapid_barrage', 'vfx_trench_fissure', 'vfx_meteor_colossus', 'vfx_meteor_shards']) {
       const p = `public/models/vfx/${f}.glb`;
       expect(existsSync(p), p).toBe(true);

@@ -29,7 +29,12 @@ export type FxPrim =
    */
   | 'shockcone' | 'shockconeInk' | 'barrage' | 'barrageInk' | 'fissureRock' | 'fissureGlow' | 'colossusRock' | 'colossusPlasma'
   | 'shardRock0' | 'shardRock1' | 'shardRock2' | 'shardRock3' | 'shardRock4'
-  | 'shardPlasma0' | 'shardPlasma1' | 'shardPlasma2' | 'shardPlasma3' | 'shardPlasma4';
+  | 'shardPlasma0' | 'shardPlasma1' | 'shardPlasma2' | 'shardPlasma3' | 'shardPlasma4'
+  /**
+   * 4.93B-1: Säbel-Kit (auf Abruf geladen) – sieben verschränkte Korsaren-Schnittbögen (leuchtender Kern + Tusche-Mantel) und der zentrale
+   * Druckwellen-Kern. Normiert auf ≈ 1 m Durchmesser, +Z = Schlagrichtung.
+   */
+  | 'flurryArcs' | 'flurryArcsInk' | 'flurryCore';
 export const FX_PRIMS: readonly FxPrim[] = [
   'arc', 'ring', 'column', 'bolt', 'shard', 'orb', 'blade', 'cannon', 'rock', 'wall', 'void', 'disc', 'cloud',
   'sickle', 'sickleInk', 'ribbon', 'ribbonInk', 'jag', 'jagInk', 'shock', 'crater', 'foam', 'splash',
@@ -37,6 +42,7 @@ export const FX_PRIMS: readonly FxPrim[] = [
   'shockcone', 'shockconeInk', 'barrage', 'barrageInk', 'fissureRock', 'fissureGlow', 'colossusRock', 'colossusPlasma',
   'shardRock0', 'shardRock1', 'shardRock2', 'shardRock3', 'shardRock4',
   'shardPlasma0', 'shardPlasma1', 'shardPlasma2', 'shardPlasma3', 'shardPlasma4',
+  'flurryArcs', 'flurryArcsInk', 'flurryCore',
 ];
 
 /** 4.93A: Grundformen, deren Geometrie ein Blender-Netz ist (Teil in `graphics/vfxMeshes.ts`); Mantel und Kern teilen sich das Netz */
@@ -45,6 +51,7 @@ export const MESH_PRIMS: Readonly<Partial<Record<FxPrim, VfxMeshPart>>> = {
   fissureRock: 'fissureRock', fissureGlow: 'fissureGlow', colossusRock: 'colossusRock', colossusPlasma: 'colossusPlasma',
   shardRock0: 'shardRock0', shardRock1: 'shardRock1', shardRock2: 'shardRock2', shardRock3: 'shardRock3', shardRock4: 'shardRock4',
   shardPlasma0: 'shardPlasma0', shardPlasma1: 'shardPlasma1', shardPlasma2: 'shardPlasma2', shardPlasma3: 'shardPlasma3', shardPlasma4: 'shardPlasma4',
+  flurryArcs: 'flurryArcs', flurryArcsInk: 'flurryArcs', flurryCore: 'flurryCore',
 };
 /** Die fünf Vorhut-Brocken (Gestein) und ihre Feuerschweife als Grundformen, in gleicher Reihenfolge */
 export const SHARD_ROCK_PRIMS: readonly FxPrim[] = ['shardRock0', 'shardRock1', 'shardRock2', 'shardRock3', 'shardRock4'];
@@ -62,6 +69,8 @@ export const FX_CAP: Readonly<Record<FxPrim, number>> = {
   shockcone: 28, shockconeInk: 14, barrage: 20, barrageInk: 10, fissureRock: 8, fissureGlow: 12, colossusRock: 2, colossusPlasma: 4,
   shardRock0: 3, shardRock1: 3, shardRock2: 3, shardRock3: 3, shardRock4: 3,
   shardPlasma0: 4, shardPlasma1: 4, shardPlasma2: 4, shardPlasma3: 4, shardPlasma4: 4,
+  // 4.93B-1: das Ultimate stößt bis zu neun Bögen-Netze aus (je Teleport-Schnitt eines), der Klingen-Tornado acht (ohne weiße Schneide)
+  flurryArcs: 28, flurryArcsInk: 16, flurryCore: 6,
 };
 const CAP = FX_CAP;
 
@@ -125,6 +134,10 @@ export const PRIM_LOOK: Readonly<Record<FxPrim, PrimLook>> = {
   shardPlasma2: { tex: 'flameBrush', blend: 'add', scroll: -3, bb: 0 },
   shardPlasma3: { tex: 'flameBrush', blend: 'add', scroll: -3, bb: 0 },
   shardPlasma4: { tex: 'flameBrush', blend: 'add', scroll: -3, bb: 0 },
+  // 4.93B-1 Säbel: Schnittbögen mit der Sichel-Textur (Schneide hell, Schweif reißt auf), Tusche-Mantel dahinter, Druckwellen-Kern mit Gischt
+  flurryArcs: { tex: 'slashArc', blend: 'add', scroll: -2.2, bb: 0 },
+  flurryArcsInk: { tex: 'slashArc', blend: 'ink', scroll: -1.4, bb: 0 },
+  flurryCore: { tex: 'waterFoam', blend: 'add', scroll: -1.6, bb: 0 },
 };
 
 // ---------- Geometrien (einmal gebaut, geteilt; Position, Eckpunktfarbe und UV – nie Normalen: gleiche Programme) ----------
@@ -545,6 +558,7 @@ const GEOS: Record<FxPrim, () => BufferGeometry> = {
   shardRock3: () => vfxMeshGeometry('shardRock3'), shardRock4: () => vfxMeshGeometry('shardRock4'),
   shardPlasma0: () => vfxMeshGeometry('shardPlasma0'), shardPlasma1: () => vfxMeshGeometry('shardPlasma1'), shardPlasma2: () => vfxMeshGeometry('shardPlasma2'),
   shardPlasma3: () => vfxMeshGeometry('shardPlasma3'), shardPlasma4: () => vfxMeshGeometry('shardPlasma4'),
+  flurryArcs: () => vfxMeshGeometry('flurryArcs'), flurryArcsInk: () => vfxMeshGeometry('flurryArcs'), flurryCore: () => vfxMeshGeometry('flurryCore'),
 };
 
 // ---------- Pinsel und Pool ----------

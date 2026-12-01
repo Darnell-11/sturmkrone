@@ -9,7 +9,7 @@
   "compute": "PyTorch 2.14.1+cu130 · CUDA · NVIDIA GeForce RTX 5070 Ti",
   "gpu": true,
   "ffmpeg": "9.1-full_build-www.gyan.dev",
-  "fftCalls": 104,
+  "fftCalls": 0,
   "python": "3.12.10",
   "built": "2026-12-01",
   "voice": {
@@ -300,6 +300,186 @@
    "dur": [
     2.95,
     2.899
+   ]
+  },
+  "sabre_combo_1": {
+   "bus": "sfx",
+   "gainDb": -13,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Säbel Stufe 1 – Aufwärts-Enterhieb",
+   "files": [
+    "sfx/sabre_combo_1_1.ogg",
+    "sfx/sabre_combo_1_2.ogg",
+    "sfx/sabre_combo_1_3.ogg"
+   ],
+   "dur": [
+    0.6,
+    0.6,
+    0.6
+   ]
+  },
+  "sabre_combo_2": {
+   "bus": "sfx",
+   "gainDb": -13,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Säbel Stufe 2 – Rippen-Finte",
+   "files": [
+    "sfx/sabre_combo_2_1.ogg",
+    "sfx/sabre_combo_2_2.ogg",
+    "sfx/sabre_combo_2_3.ogg"
+   ],
+   "dur": [
+    0.6,
+    0.6,
+    0.6
+   ]
+  },
+  "sabre_combo_3": {
+   "bus": "sfx",
+   "gainDb": -13,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Säbel Stufe 3 – Korsaren-Pirouette",
+   "files": [
+    "sfx/sabre_combo_3_1.ogg",
+    "sfx/sabre_combo_3_2.ogg"
+   ],
+   "dur": [
+    0.778,
+    0.771
+   ]
+  },
+  "sabre_combo_4": {
+   "bus": "sfx",
+   "gainDb": -13,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Säbel Stufe 4 – Deck-Feger",
+   "files": [
+    "sfx/sabre_combo_4_1.ogg",
+    "sfx/sabre_combo_4_2.ogg"
+   ],
+   "dur": [
+    0.62,
+    0.661
+   ]
+  },
+  "sabre_combo_5": {
+   "bus": "sfx",
+   "gainDb": -12,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Säbel Stufe 5 – Zwillings-Kreuzschnitt",
+   "files": [
+    "sfx/sabre_combo_5_1.ogg",
+    "sfx/sabre_combo_5_2.ogg"
+   ],
+   "dur": [
+    0.6,
+    0.6
+   ]
+  },
+  "sabre_combo_6": {
+   "bus": "sfx",
+   "gainDb": -9,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Säbel Stufe 6 – Sturm-Ausfallstoß",
+   "files": [
+    "sfx/sabre_combo_6_1.ogg",
+    "sfx/sabre_combo_6_2.ogg"
+   ],
+   "dur": [
+    1.145,
+    1.15
+   ]
+  },
+  "sabre_dash_whoosh": {
+   "bus": "sfx",
+   "gainDb": -12,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Säbel-Dash (Sturmschritt, Finte)",
+   "files": [
+    "sfx/sabre_dash_whoosh_1.ogg",
+    "sfx/sabre_dash_whoosh_2.ogg"
+   ],
+   "dur": [
+    0.659,
+    0.654
+   ]
+  },
+  "sabre_draw": {
+   "bus": "sfx",
+   "gainDb": -14,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Säbel ziehen",
+   "files": [
+    "sfx/sabre_draw_1.ogg",
+    "sfx/sabre_draw_2.ogg"
+   ],
+   "dur": [
+    0.706,
+    0.714
+   ]
+  },
+  "sabre_parry_clang": {
+   "bus": "sfx",
+   "gainDb": -9,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Gezeiten-Parade – Stahl auf Stahl",
+   "files": [
+    "sfx/sabre_parry_clang_1.ogg",
+    "sfx/sabre_parry_clang_2.ogg"
+   ],
+   "dur": [
+    2.215,
+    2.179
+   ]
+  },
+  "sabre_sheath_click": {
+   "bus": "sfx",
+   "gainDb": -12,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Säbel in die Scheide – Klick",
+   "files": [
+    "sfx/sabre_sheath_click_1.ogg",
+    "sfx/sabre_sheath_click_2.ogg"
+   ],
+   "dur": [
+    0.6,
+    0.6
+   ]
+  },
+  "sabre_tornado_spin": {
+   "bus": "sfx",
+   "gainDb": -11,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Klingen-Tornado",
+   "files": [
+    "sfx/sabre_tornado_spin_1.ogg"
+   ],
+   "dur": [
+    1.565
+   ]
+  },
+  "sabre_ult_slash_burst": {
+   "bus": "sfx",
+   "gainDb": -4,
+   "profile": "naval",
+   "loop": false,
+   "desc": "Sturmflut – die sieben Wunden brechen auf",
+   "files": [
+    "sfx/sabre_ult_slash_burst_1.ogg"
+   ],
+   "dur": [
+    2.782
    ]
   },
   "sea.spray": {
@@ -833,6 +1013,26 @@
    "dur": [
     1.776,
     2.076
+   ]
+  },
+  "voice.cry_sturmflut": {
+   "bus": "voice",
+   "gainDb": -3,
+   "profile": "foot",
+   "loop": false,
+   "speaker": "held",
+   "text": "Sturmflut der Hundert Schnitte!",
+   "files": [
+    "voice/held_cry_sturmflut_m.ogg",
+    "voice/held_cry_sturmflut_w.ogg"
+   ],
+   "variantKey": [
+    "m",
+    "w"
+   ],
+   "dur": [
+    2.001,
+    2.201
    ]
   },
   "voice.cry_weltenbrecher": {

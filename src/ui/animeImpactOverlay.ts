@@ -59,7 +59,7 @@ export class AnimeImpactOverlay {
     this.root = document.createElement('div');
     this.root.className = 'anime-impact';
     this.root.setAttribute('aria-hidden', 'true');
-    this.root.innerHTML = '<div class="ai-bars"><i></i><i></i></div><div class="ai-glow"></div><div class="ai-speed"></div><div class="ai-lines"></div><div class="ai-flash"></div>';
+    this.root.innerHTML = '<div class="ai-bars"><i></i><i></i></div><div class="ai-glow"></div><div class="ai-speed"></div><div class="ai-lines"></div><div class="ai-flash"></div><div class="ai-cut"><i></i><i></i></div>';
     this.cracksEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     this.cracksEl.setAttribute('class', 'ai-cracks');
     this.cracksEl.setAttribute('viewBox', '-50 -50 100 100');
@@ -80,6 +80,9 @@ export class AnimeImpactOverlay {
   private zoomOn = false;
   /** Zahl der Lichtblitze mit Zoom-Stoß (Prüfungen) */
   punches = 0;
+  /** 4.93B-1: gezeigter Schnitt-Winkel des Klingen-Stakkatos und Zahl der gezeigten Schnitte (Prüfungen) */
+  private cutNow = '';
+  cutsShown = 0;
 
   /**
    * CSS-Filter des Canvas je Bildwirkung (rein, getestet). `lift` (0 … 1, in Zwanzigsteln) hellt das Bild vor der Tusche-Schwelle auf:
@@ -148,7 +151,7 @@ export class AnimeImpactOverlay {
    * Je gezeichnetem Bild: Bildwirkung (aus dem Rig), Zwischensequenz-Stärke 0 … 1, Aura-Farbe, Echtzeit; 4.93A: Speedlines am Bildrand
    * (Stärke 0 … 1) in der Farbe der laufenden Regie-Aktion.
    */
-  apply(mode: ImpactMode, cineK: number, glow: number, color: string, realDt: number, speedK = 0, speedColor = '#ffffff', punchSeq = 0, lift = 0, signal = '#ffffff') {
+  apply(mode: ImpactMode, cineK: number, glow: number, color: string, realDt: number, speedK = 0, speedColor = '#ffffff', punchSeq = 0, lift = 0, signal = '#ffffff', cut = '') {
     let m = mode;
     if (this.reduce && (m === 'invert' || m === 'inkInv')) m = 'ink';
     if (this.reduce && m === 'inkBlueInv') m = 'inkBlue';
@@ -163,6 +166,14 @@ export class AnimeImpactOverlay {
       if (m === 'manga' || m === 'mangaInv') { this.ensureManga(signal); this.signalNow = signal; this.root.style.setProperty('--ms', signal); }
       if (this.canvas) this.canvas.style.filter = AnimeImpactOverlay.filterOf(m, lift, signal);
       this.mode = m;
+    }
+    // 4.93B-1: Klingen-Stakkato – je Takt ein harter Papierweiß-Schnitt mit Signalfarben-Saum quer über das Bild (diagonal links/rechts,
+    // waagerecht, X-Kreuz); reine Bildschicht über dem Canvas, kein Shader
+    const c = m === 'manga' || m === 'mangaInv' ? cut : '';
+    if (c !== this.cutNow) {
+      this.cutNow = c;
+      this.root.classList.remove('c-diagL', 'c-diagR', 'c-horiz', 'c-cross');
+      if (c) { this.root.classList.add(`c-${c}`); this.cutsShown++; }
     }
     if (m !== 'none') {
       this.framesShown++;

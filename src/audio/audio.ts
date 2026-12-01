@@ -16,8 +16,9 @@ import { smoothstep } from '../core/mathUtil';
 import { clamp01 } from '../core/mathUtil';
 import { KINO, KinoDsp, type KinoTimes } from './kinoDsp';
 import { KINO_CUES } from './kinoCues';
-import { CHARGE_BEATS, CHARGE_END, DIRECTOR_TIMELINES, type DirectorActionId } from '../graphics/endgameDirector';
-import { BANK, bank, distanceGain, airCutoffHz, panFor, travelDelay, voiceText, VOICE_LINES, type RangeProfile } from './AudioSampleBank';
+import { CHARGE_BEATS, CHARGE_END, DIRECTOR_TIMELINES, SABRE_ULT, type DirectorActionId } from '../graphics/endgameDirector';
+import { SABRE_SOUNDS, SABRE_VOICE } from '../data/sabreForms';
+import { BANK, bank, distanceGain, airCutoffHz, panFor, travelDelay, voiceText, VOICE_LINES, type PlayOpts, type RangeProfile } from './AudioSampleBank';
 
 export type Mood = 'menu' | 'sea' | 'harbor' | 'night' | 'battle' | 'boss' | 'victory';
 export type Sfx =
@@ -187,8 +188,27 @@ export function classSounds(style: string): string[] {
   const ult = ['ult.beat1', 'ult.beat2', 'ult.beat3', 'ult.subpunch', 'ult.ring'];
   if (w === 'faust') return ['fist.impact', 'fist.bone', 'fist.finisher', 'fist.shockwave', 'blade.saber', ...ult, style === 'erdspalter' ? 'ult.erdspalter' : 'ult.himmelssturz'];
   if (w === 'faji' || w === 'licht') return [SWING_CUES[w].id, 'magic.element', ...ult];
+  // 4.93B-1: das Säbel-Kit (zwölf Klänge und die Sprachzeile des Ultimates) lädt nur, wenn die Klasse Säbel ist
+  if (style === 'saebel') return [SWING_CUES[w].id, 'blade.hit', 'blade.parry', ...ult, ...SABRE_SOUNDS, `voice.${SABRE_VOICE}`];
   return [SWING_CUES[w].id, 'blade.hit', 'blade.parry', ...ult];
 }
+
+/**
+ * 4.93B-1: Säbel-Formen – Klang beim Start (Bewegung) und im Treffermoment (Kennungen des Säbel-Kits; die Kino-DSP legt ihre vier Schichten
+ * darunter). Die Gezeiten-Parade klirrt erst beim Konter (`sabre_parry_clang` aus der Welt).
+ */
+export const SABRE_FORM_SFX: readonly { start: string; hit: string }[] = Object.freeze([
+  { start: 'sabre_combo_2', hit: 'sabre_combo_5' },
+  { start: 'sabre_dash_whoosh', hit: 'sabre_combo_6' },
+  { start: 'sabre_tornado_spin', hit: 'sabre_combo_3' },
+  { start: 'sabre_dash_whoosh', hit: 'sabre_combo_5' },
+  { start: 'sabre_combo_1', hit: 'sabre_combo_6' },
+  { start: 'sabre_tornado_spin', hit: 'sabre_combo_6' },
+  { start: 'sabre_draw', hit: 'sabre_combo_2' },
+  { start: 'sabre_dash_whoosh', hit: 'sabre_ult_slash_burst' },
+  { start: 'sabre_combo_4', hit: 'sabre_combo_6' },
+  { start: 'sabre_combo_3', hit: 'sabre_ult_slash_burst' },
+]);
 
 /** Schritt-Klang je Untergrund (nasses Holzdeck, Inselsand, Pflaster) */
 export const STEP_CUES: Readonly<Record<'holz' | 'sand' | 'stein', string>> = Object.freeze({ holz: 'step.wood', sand: 'step.sand', stein: 'step.stone' });
@@ -198,6 +218,8 @@ const ELEMENT_RATE: Partial<Record<string, number>> = { blitz: 1.08, feuer: 0.88
 
 /** Kino-Signatur des Ultimate-Einschlags (zusätzlich zu Sub-Bass-Punch und Klingen-Nachhall) und der Kampfruf der Spielfigur */
 const ULT_SIGNATURE: Partial<Record<string, { impact: string; cry: string }>> = {
+  // 4.93B-1: im siebten Schnitt der Sturm-Ausfallstoß-Klang; die aufbrechenden Wunden klingen beim Klick der Scheide (`kinoBegin`)
+  'saebel.u': { impact: 'sabre_combo_6', cry: 'cry_sturmflut' },
   'erdspalter.u': { impact: 'ult.erdspalter', cry: 'cry_weltenbrecher' },
   'kosmos.u': { impact: 'ult.himmelssturz', cry: 'cry_himmelssturz' },
   'sturmfaust.u': { impact: 'fist.shockwave', cry: 'cry_sturmfaust' },
@@ -800,6 +822,17 @@ class AudioEngine {
     return voiceText(id);
   }
 
+  /**
+   * 4.93B-1: Säbel-Klang (Kennung des Säbel-Kits: `sabre_combo_1 … 6`, `sabre_draw`, `sabre_sheath_click`, `sabre_parry_clang` …) mit dem
+   * synthetischen Rückfall der Bank (Safari ohne Ogg, Headless, vor dem Laden); `rate` = Tonhöhe (der Zehnfach-Tanz steigt Schnitt für Schnitt)
+   */
+  sabre(id: string, vol = 1, at?: SoundPos | null, rate = 1) {
+    const o = this.sabreO;
+    o.vol = vol; o.at = at ?? null; o.rate = rate; o.profile = 'foot'; o.inside = bank.interior > 0.5 && !at;
+    bank.playOrSynth(id, o);
+  }
+  private readonly sabreO: PlayOpts = {};
+
   /** Crew-Ruf (Breitseite bereit, Wasser im Unterdeck, Enterhaken los) – höchstens alle `gap` Sekunden je Ruf */
   crewCall(id: 'crew_breitseite' | 'crew_wasser' | 'crew_enterhaken', gap = 12, at?: SoundPos | null) {
     if (!this.ok('crew:' + id, gap)) return;
@@ -922,6 +955,18 @@ class AudioEngine {
         const sig = ULT_SIGNATURE[id];
         if (sig) this.voiceLine(sig.cry, null, 1);
       }
+      if (id === 'saebel.u') {
+        // 4.93B-1 Sturmflut: sieben Teleport-Schnitte (jeder einen Hauch höher), dann beim Klick der Scheide die sieben aufbrechenden Wunden
+        for (let i = 0; i < SABRE_ULT.cuts.length; i++) bank.playOrSynth(i % 2 ? 'sabre_combo_5' : 'sabre_dash_whoosh', { at: pos, profile, when: t0 + SABRE_ULT.cuts[i], vol: 0.75, rate: 1 + i * 0.04 });
+        bank.playOrSynth('sabre_sheath_click', { at: pos, profile, when: t0 + SABRE_ULT.click, vol: 1 });
+        bank.playOrSynth('sabre_ult_slash_burst', { at: pos, profile, when: t0 + SABRE_ULT.click + 0.01, vol: 1 });
+      }
+    } else if (whole && tl && tl.style === 'saebel') {
+      // 4.93B-1 Säbel-Form: eigener Klang beim Start und im Treffermoment (Kennungen des Säbel-Kits, Synthese als Rückfall)
+      const sx = SABRE_FORM_SFX[Math.max(0, Math.min(9, tl.slot - 1))];
+      bank.playOrSynth(sx.start, { at: pos, profile, when: t0, vol: 0.85 });
+      if (tl.slot !== 7) bank.playOrSynth(sx.hit, { at: pos, profile, when: t0 + tm.t2, vol: 0.9 });
+      if (own) this.heroShout('combo', 0.3);
     } else if (whole && tl) {
       // Form zu Fuß: Einschlag im Treffermoment (Schlag, Finisher ab Form V, Schockwelle ab Form IX)
       const slot = tl.slot;
@@ -957,7 +1002,8 @@ class AudioEngine {
       const sig = ULT_SIGNATURE[id];
       if (sig) bank.play(sig.impact, { at: pos, profile: 'naval', vol: 0.95 });
     } else if (tl?.kind === 'auto') {
-      bank.play(id.startsWith('erdspalter') ? 'fist.bone' : 'fist.impact', { at: pos, profile: 'foot', vol: 0.85 });
+      if (id === 'saebel.l6') bank.playOrSynth('sabre_combo_6', { at: pos, profile: 'foot', vol: 0.9 });
+      else bank.play(id.startsWith('erdspalter') ? 'fist.bone' : 'fist.impact', { at: pos, profile: 'foot', vol: 0.85 });
     }
     return this.kino.impact(cue, voice, this.kinoPan, sea ? 1 : 0, this.kinoGain, 0);
   }

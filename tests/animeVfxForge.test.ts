@@ -449,13 +449,14 @@ describe('Alle 14 Ultimates: 3-Schicht-Inszenierung und physische Zerstörung', 
     }
   });
 
-  it('Säbel: dunkle Sturmwolke statt violetter Überstrahlung, gold-rote Akzente, Masten abgesprengt, Löcher, Brand, Kentern', () => {
-    expect(ULTIMATES.saebel!.ultimate!.accent.toUpperCase()).not.toBe('#B04AFF');
-    const r = castUlt('saebel', false, (x) => { x.ship(0, 60); x.ship(30, 80); });
-    expect(r.seen.get('cloud')!).toBeGreaterThan(0);
-    expect(r.ships.every((e) => e.ship.masts > 0)).toBe(true);
-    expect(r.ships.some((e) => e.ship.holes > 0 && e.ship.fire > 0)).toBe(true);
-    expect(r.rec.splits).toContain('capsize');
+  it('Säbel (4.93B-1): Sturmflut der Hundert Schnitte – Bögen-Netz und Druckwellen-Kern, Löcher in der Kaskade, schräger Bruch beim Klick', () => {
+    expect(ULTIMATES.saebel!.ultimate!.color.toUpperCase()).toBe('#00E5FF');
+    const r = castUlt('saebel', false, (x) => { x.ship(0, 9); });
+    expect(r.seen.get('flurryArcs')!).toBeGreaterThan(0);
+    expect(r.seen.get('flurryArcsInk')!).toBeGreaterThan(0);
+    expect(r.seen.get('flurryCore')!).toBeGreaterThan(0);
+    expect(r.ships[0].ship.holes).toBeGreaterThan(0);
+    expect(r.rec.splits).toContain('diagonal');
   });
 
   it('Doppelklinge: schwarz-smaragdgrüne Kreissäge zerlegt Schiffe der Länge nach in vier Sektionen, Masten und Segel zerfetzt', () => {

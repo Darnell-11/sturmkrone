@@ -340,9 +340,9 @@ describe('Kampfmodus-Trennung (Gesetz 3) und 4-Stufen-Kamera', () => {
 });
 
 describe('Blender-Effekt-Netze und Figuren-Schatten', () => {
-  it('alle fünf .glb: Teile vollständig, R Kern / G Aura / B Phase belegt, Phase am UV-Lauf, Shader-Teilen', async () => {
+  it('alle .glb (4.93B-1: sechs mit den Schnittbögen des Säbels): Teile vollständig, R Kern / G Aura / B Phase belegt, Phase am UV-Lauf, Shader-Teilen', async () => {
     const { files, problems } = await auditVfxGlb();
-    expect(files).toHaveLength(5);
+    expect(files).toHaveLength(6);
     expect(problems).toEqual([]);
   }, 30000);
 

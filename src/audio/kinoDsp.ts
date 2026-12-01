@@ -314,11 +314,12 @@ export class KinoDsp {
     v.g3m.gain.linearRampToValueAtTime(cue.midGain, T2 + 0.004); v.g3m.gain.exponentialRampToValueAtTime(0.0001, T2 + 0.22);
     // hochfrequentes Krachen mit Körper – Donnerknall, Steinbruch, Wasserfontäne oder Kanonen-Detonation
     const kind = crackFor(cue, seaOn);
-    const hp = kind === 'thunder' ? 1800 : kind === 'stone' ? 2600 : kind === 'water' ? 700 : 1200;
-    const dec = kind === 'thunder' ? 0.5 : kind === 'stone' ? 0.045 : kind === 'water' ? 0.9 : 0.12;
-    const bodyFrom = kind === 'thunder' ? 400 : kind === 'stone' ? 600 : kind === 'water' ? 1200 : 300;
-    const bodyTo = kind === 'thunder' ? 90 : kind === 'stone' ? 140 : kind === 'water' ? 300 : 70;
-    const bodyDec = kind === 'thunder' ? 1.1 : kind === 'stone' ? 0.5 : kind === 'water' ? 0.9 : 0.45;
+    // 4.93B-1 `steel`: heller, sehr kurzer Klingen-Riss, der Körper klingt hoch und lange (singender Stahl) aus
+    const hp = kind === 'thunder' ? 1800 : kind === 'stone' ? 2600 : kind === 'water' ? 700 : kind === 'steel' ? 3400 : 1200;
+    const dec = kind === 'thunder' ? 0.5 : kind === 'stone' ? 0.045 : kind === 'water' ? 0.9 : kind === 'steel' ? 0.07 : 0.12;
+    const bodyFrom = kind === 'thunder' ? 400 : kind === 'stone' ? 600 : kind === 'water' ? 1200 : kind === 'steel' ? 2800 : 300;
+    const bodyTo = kind === 'thunder' ? 90 : kind === 'stone' ? 140 : kind === 'water' ? 300 : kind === 'steel' ? 1100 : 70;
+    const bodyDec = kind === 'thunder' ? 1.1 : kind === 'stone' ? 0.5 : kind === 'water' ? 0.9 : kind === 'steel' ? 0.55 : 0.45;
     v.hp3.frequency.cancelScheduledValues(T2 - 0.001); v.hp3.frequency.setValueAtTime(hp, T2);
     v.g3c.gain.cancelScheduledValues(T2 - 0.001); v.g3c.gain.setValueAtTime(0.0001, T2 - 0.0005);
     v.g3c.gain.linearRampToValueAtTime(cue.crackGain, T2 + 0.002); v.g3c.gain.exponentialRampToValueAtTime(0.0001, T2 + dec);

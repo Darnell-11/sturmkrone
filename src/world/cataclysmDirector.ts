@@ -146,13 +146,16 @@ const rnd = Math.random;
 export const CATACLYSM_DUR: Record<CataclysmKind, number> = {
   // 4.6I: kürzer – der Höhepunkt liegt jetzt im Treffermoment der Kino-Regie (~0,3 s nach dem Einschlag), danach klingt die Welt aus
   // 4.93A: die drei Kino-Endgame-Ultimates laufen länger (Nachbeben von Akt 3: Kuppel verglüht, Graben schließt sich, Krater glüht nach)
-  horizonCut: 1.6, sevenSeas: 1.4, sawCyclone: 1.2, iaiWorldBreak: 1.4, fistStorm: 1.9, oceanSplit: 4.3, blackHole: 1.3, fireDragons: 2.2,
+  horizonCut: 1.6, sevenSeas: 2.1, sawCyclone: 1.2, iaiWorldBreak: 1.4, fistStorm: 1.9, oceanSplit: 4.3, blackHole: 1.3, fireDragons: 2.2,
   glacier: 1.8, floodDragon: 1.6, vacuumStorm: 1.9, thunderJudgment: 2.0, sunDance: 1.8, bloodMoon: 1.6, skyfall: 3.3, himmelsgericht: 1.8,
 };
 
-/** 4.93A: Ultimates der Kino-Endgame-Regie (eigene Zeitachsen in `kinoFx.ts`, kein alter Standard-Effekt, kein Einzelton) */
-export const KINO_KINDS: readonly CataclysmKind[] = ['fistStorm', 'oceanSplit', 'skyfall'];
-export const isKinoKind = (k: CataclysmKind): boolean => k === 'fistStorm' || k === 'oceanSplit' || k === 'skyfall';
+/**
+ * 4.93A: Ultimates der Kino-Endgame-Regie (eigene Zeitachsen in `kinoFx.ts`, kein alter Standard-Effekt, kein Einzelton); 4.93B-1: dazu
+ * `sevenSeas` = „Sturmflut der Hundert Schnitte“ des Säbels
+ */
+export const KINO_KINDS: readonly CataclysmKind[] = ['fistStorm', 'oceanSplit', 'skyfall', 'sevenSeas'];
+export const isKinoKind = (k: CataclysmKind): boolean => k === 'fistStorm' || k === 'oceanSplit' || k === 'skyfall' || k === 'sevenSeas';
 
 /** Signatur-Klang je Ultimate beim Einschlag (die neun ausgebauten setzen ihre eigenen Klänge in der Zeitachse) */
 const STRIKE_SOUND: Partial<Record<CataclysmKind, Sfx>> = {
@@ -168,7 +171,7 @@ export const ELEMENT_COL: Readonly<Record<string, string>> = {
 /** Reichweite, in der ein Ultimate Schiffe einsammelt (m um die Figur bzw. den Mittelpunkt) */
 function shipReach(kind: CataclysmKind, s: UltimateSpec): number {
   switch (kind) {
-    case 'sevenSeas': return 170;
+    case 'sevenSeas': return s.reach + 60;
     case 'sawCyclone': case 'iaiWorldBreak': return s.reach + 60;
     case 'blackHole': return s.reach + 40;
     case 'fistStorm': return s.reach * 1.5 + 40;
@@ -201,7 +204,7 @@ export class CataclysmDirector {
   /**
    * 4.6I: Bezugspunkte der Figur für die Pose-Effekte von Akt 1 (Hände, Kopf; setzt die Welt je Bild). `on` = gültig.
    */
-  readonly poseAt = { on: false, rx: 0, ry: 0, rz: 0, lx: 0, ly: 0, lz: 0, hx: 0, hy: 0, hz: 0 };
+  readonly poseAt = { on: false, rx: 0, ry: 0, rz: 0, lx: 0, ly: 0, lz: 0, hx: 0, hy: 0, hz: 0, blade: false, bx: 0, by: 0, bz: 0, tx: 0, ty: 0, tz: 0 };
   /** 4.6I: Gefahr (Akt 2) und Treffer-/Zerstörungspunkt (Akt 3) für die Kino-Kamera */
   private readonly threatPt: CinePoint = { x: 0, y: 0, z: 0 };
   private readonly impactPt: CinePoint = { x: 0, y: 0, z: 0 };
@@ -232,10 +235,7 @@ export class CataclysmDirector {
   /** Schnitte, die in diesem Bild noch sofort erlaubt sind */
   private splitBudget = 1;
   private seed = 1;
-  /** Säbel: Mündungen der Geister-Armada (x, y, z je Geschütz), beim Aufladen hinter die Figur gestellt */
-  private readonly armada = new Float32Array(3 * 16);
-  private armadaN = 0;
-  /** Zeit zwischen Zwischensequenz und Einschlag (Spielzeit): Säbel-Blitze beim Sprung, Aufstieg in die Gewitterwolke */
+  /** Zeit zwischen Zwischensequenz und Einschlag (Spielzeit): Aufstieg in die Gewitterwolke */
   private readonly pre = { on: false, t: 0, tick: 0, kind: 'horizonCut' as CataclysmKind, f: null as FighterState | null, acc: new Color(), cloudY: 0, sx: 0, sy: 0, sz: 0, lx: 0, lz: 0, strikeAt: 0.4 };
   /** Verdunkeln des Bildes (Blutmond, Gewitter, Schwarzes Loch) */
   private dark = 0;
@@ -304,7 +304,7 @@ export class CataclysmDirector {
     this.riftCol.copy(c.col);
     this.chargeHex = cine?.aura ?? spec.accent;
     const fx = this.host.fx, b = fx.brush;
-    const fwX = Math.sin(f.yaw), fwZ = Math.cos(f.yaw), lfX = Math.cos(f.yaw), lfZ = -Math.sin(f.yaw);
+    const fwX = Math.sin(f.yaw), fwZ = Math.cos(f.yaw);
     const kino = isKinoKind(spec.kind);
     if (kino) {
       // 4.93A Phase 1 – Aufbau: zusammenströmende Spirale um die Figur (Lebensdauern in Spielzeit: Akt 1 läuft in Zeitlupe); keine
@@ -337,28 +337,7 @@ export class CataclysmDirector {
       this.vfx.skyVortex(sx, f.y + 58, sz, 46, c.acc, ink, life, cine.sky === 'gale' ? 0.9 : 0.55, spec.charge * 0.35);
       this.stats.vortices++;
     }
-    if (spec.kind === 'sevenSeas') {
-      // 4.6I Geister-Armada: zwei Flügel goldener Schiffsgeschütze links und rechts hinter dem Kapitän, die in Akt 2 nacheinander in
-      // Stellung gehen (gestaffelt erscheinend), alle nach vorn auf das Ziel gerichtet
-      this.armadaN = 0;
-      for (const side of [-1, 1]) for (let row = 0; row < 2; row++) for (let i = 0; i < 4; i++) {
-        const back = 3 + row * 3.5 + i * 1.2, out = 6 + i * 3.1 + row * 1.5;
-        const gx = f.x - fwX * back + lfX * side * out, gz = f.z - fwZ * back + lfZ * side * out, gy = f.y + 4 + row * 3.2 + i * 0.7;
-        const k = this.armadaN++;
-        const delay = spec.charge * 0.9 + k * (spec.strikeAt * 0.045);
-        b.reset().at(gx, gy, gz).rot(f.yaw - side * 0.08, -0.16, 0).size(0.2, 0.2, 0.2, 2.6 + row * 0.4, 2.6 + row * 0.4, 2.6 + row * 0.4).span(life, delay).col(row === 1 ? c.acc : GOLD, 1.7).fade(0.08, 0.15);
-        b.flicker = 0.12;
-        fx.emit('cannon');
-        // Erscheinen: goldener Lichtring an der Lafette
-        b.reset().at(gx, gy, gz).rot(f.yaw, Math.PI / 2, 0).size(0.4, 1, 0.4, 3.2, 1, 3.2).span(0.18, delay).col(GOLD, 2).fade(0.01, 0.6);
-        fx.emit('ring');
-        this.armada[k * 3] = gx + fwX * 2.6; this.armada[k * 3 + 1] = gy; this.armada[k * 3 + 2] = gz + fwZ * 2.6;
-      }
-      // 4.6D: dunkle Sturmwolke über dem Sprung (Kontrast für das Gold; keine violette Überstrahlung mehr aus großer Höhe)
-      b.reset().at(f.x - Math.sin(f.yaw) * 6, f.y + 24, f.z - Math.cos(f.yaw) * 6).rot(rnd() * 6).size(4, 3, 4, 30, 20, 30).span(life, spec.charge * 0.6).col(TMP.setRGB(0.17, 0.15, 0.17), 1).fade(0.15, 0.25);
-      b.ease = 1;
-      fx.emit('cloud');
-    } else if (spec.kind === 'thunderJudgment') {
+else if (spec.kind === 'thunderJudgment') {
       // die Gewitterwolke über dem Schlachtfeld, zu der die Figur aufsteigt (Unterseite ~19,4 m über dem Start: die Kamera folgt der Figur
       // bis gut 16 m hinauf und darf nie in die Wolke geraten); 4.6D: dunkler, damit die Blitze leuchten
       b.reset().at(f.x, f.y + 21, f.z).rot(rnd() * 6).size(4, 3, 4, 34, 26, 34).span(life, spec.charge * 0.6).col(TMP.setRGB(0.21, 0.22, 0.29), 1).fade(0.15, 0.25);
@@ -407,9 +386,11 @@ export class CataclysmDirector {
       const pa = this.poseAt;
       while (c.tick2 > 0.045) {
         c.tick2 -= 0.045;
-        const hx = pa.on ? pa.rx : c.x + Math.cos(c.yaw) * -0.3, hy = pa.on ? pa.ry : c.y + 1.3, hz = pa.on ? pa.rz : c.z - Math.sin(c.yaw) * -0.3;
-        const kx = pa.on ? pa.lx : c.x + Math.cos(c.yaw) * 0.3, ky = pa.on ? pa.ly : c.y + 1.3, kz = pa.on ? pa.lz : c.z - Math.sin(c.yaw) * 0.3;
-        this.kino.chargeTick(c.kind as 'fistStorm' | 'oceanSplit' | 'skyfall', c.x, c.y, c.z, c.yaw, u, g, hx, hy, hz, kx, ky, kz, !this.host.isLand(c.x, c.z));
+        // 4.93B-1: die Sturmflut lädt die Klinge auf – statt der beiden Hände Ansatz (h) und Spitze (k) der Klinge, solange sie in der Hand liegt
+        const blade = c.kind === 'sevenSeas' && pa.on && pa.blade;
+        const hx = blade ? pa.bx : pa.on ? pa.rx : c.x + Math.cos(c.yaw) * -0.3, hy = blade ? pa.by : pa.on ? pa.ry : c.y + 1.3, hz = blade ? pa.bz : pa.on ? pa.rz : c.z - Math.sin(c.yaw) * -0.3;
+        const kx = blade ? pa.tx : pa.on ? pa.lx : c.x + Math.cos(c.yaw) * 0.3, ky = blade ? pa.ty : pa.on ? pa.ly : c.y + 1.3, kz = blade ? pa.tz : pa.on ? pa.lz : c.z - Math.sin(c.yaw) * 0.3;
+        this.kino.chargeTick(c.kind as 'fistStorm' | 'oceanSplit' | 'skyfall' | 'sevenSeas', c.x, c.y, c.z, c.yaw, u, g, hx, hy, hz, kx, ky, kz, !this.host.isLand(c.x, c.z));
         this.stats.poseFx++;
       }
       if (c.t >= c.dur + 0.2) c.on = false;
@@ -474,13 +455,6 @@ export class CataclysmDirector {
           vf.slash(c.x + fwX * 0.5, c.y + 1.5, c.z + fwZ * 0.5, c.yaw, -1.2, -0.8, 0.95, c.acc, this.ink(c.acc), { life: c.dur * g, sparks: 4, k: 0.75 });
         }
         vf.burst('spark', p.rx, p.ry, p.rz, 2, 5, c.acc, bu(2, 0.16, 0.2 * g));
-        break;
-      }
-      case 'sevenSeas': {
-        // golden-rote Säbel-Blitze um die springende Figur
-        const a0 = rnd() * Math.PI * 2, r0 = 1.4 + rnd(), a1 = a0 + (rnd() - 0.5) * 1.4, r1 = 1.6 + rnd() * 1.4;
-        this.boltBetween(c.x + Math.sin(a0) * r0, c.y + 0.4 + rnd() * 1.8, c.z + Math.cos(a0) * r0, c.x + Math.sin(a1) * r1, c.y + rnd() * 3, c.z + Math.cos(a1) * r1, rnd() < 0.5 ? GOLD : CRIMSON, 2.6, 0.15 * g, 0.5);
-        if (rnd() < 0.5) this.boltBetween(p.rx, p.ry, p.rz, p.rx + (rnd() - 0.5) * 1.2, p.ry + 0.4 + rnd(), p.rz + (rnd() - 0.5) * 1.2, GOLD, 1.6, 0.1 * g, 0.6);
         break;
       }
       case 'blackHole': {
@@ -820,7 +794,9 @@ export class CataclysmDirector {
         fx.emit('ribbonInk');
         break;
       }
-      case 'sevenSeas': case 'fireDragons': case 'glacier': case 'floodDragon': case 'vacuumStorm':
+      // 4.93B-1: Sturmflut der Hundert Schnitte – die Gischt-Explosion, die Kaskade legt ihre sieben Schnitt-Linien fest
+      case 'sevenSeas': this.kino.beginSabreFlurry(this.kinoBridge, c); break;
+      case 'fireDragons': case 'glacier': case 'floodDragon': case 'vacuumStorm':
       case 'thunderJudgment': case 'sunDance': case 'himmelsgericht': case 'bloodMoon':
         this.beginUlt(c);
         break;
@@ -874,7 +850,7 @@ export class CataclysmDirector {
       // 4.6D: auch Säbel (Sturmwolke) und Sonne (Hitze-Kontrast) dunkeln leicht ab – die Energie leuchtet vor dunklem Grund
       // 4.6I: auch Flutdrache, Tornado, Feuerdrache und Klingenwand dunkeln den Himmel ab (Sturmwolken): ihre durchscheinenden Kerne
       // blichen vor dem hellen Taghimmel aus, die Tusche-Bilder wurden fast ganz weiß
-      const k = c.kind === 'bloodMoon' ? 0.6 : c.kind === 'skyfall' ? 0.7 : c.kind === 'fistStorm' ? 0.6 : c.kind === 'oceanSplit' ? 0.42 : c.kind === 'thunderJudgment' ? 0.42 : c.kind === 'blackHole' ? 0.28 : c.kind === 'sevenSeas' ? 0.3
+      const k = c.kind === 'bloodMoon' ? 0.6 : c.kind === 'skyfall' ? 0.7 : c.kind === 'fistStorm' ? 0.6 : c.kind === 'oceanSplit' ? 0.42 : c.kind === 'thunderJudgment' ? 0.42 : c.kind === 'blackHole' ? 0.28 : c.kind === 'sevenSeas' ? 0.62
         : c.kind === 'floodDragon' ? 0.5 : c.kind === 'vacuumStorm' ? 0.3 : c.kind === 'fireDragons' ? 0.26 : c.kind === 'horizonCut' ? 0.22 : c.kind === 'sunDance' || c.kind === 'himmelsgericht' ? 0.15 : 0;
       dk = Math.max(dk, k * env);
     }
@@ -888,6 +864,8 @@ export class CataclysmDirector {
     // Himmelssturz: der Himmel reißt schon in der Zwischensequenz auf (glutrot-violett); 4.93A: auch die Sturmfaust verdunkelt ihn in Akt 1
     if ((this.pre.on && this.pre.kind === 'skyfall') || (this.charge.on && this.charge.kind === 'skyfall')) dk = Math.max(dk, 0.5);
     if (this.charge.on && this.charge.kind === 'fistStorm') dk = Math.max(dk, 0.5 * Math.min(1, this.charge.t / Math.max(0.1, this.charge.dur)));
+    // 4.93B-1: Takt 1 der Sturmflut – der Himmel kippt rasch in tiefes Sturmgrau-Blau
+    if (this.charge.on && this.charge.kind === 'sevenSeas') dk = Math.max(dk, 0.62 * Math.min(1, (this.charge.t / Math.max(0.1, this.charge.dur)) * 3));
     // 4.93A: Aufbau der Formen (Kino-Endgame-Regie; die Welt setzt die Stärke je Bild)
     if (this.kinoDark > dk) dk = this.kinoDark;
     this.dark += (dk - this.dark) * Math.min(1, realDt * 5);
@@ -961,7 +939,7 @@ export class CataclysmDirector {
         }
         break;
       }
-      case 'sevenSeas': this.stepSevenSeas(c, t0, t); break;
+      case 'sevenSeas': this.kino.stepSabreFlurry(this.kinoBridge, c, t0, t); break;
       case 'sawCyclone': {
         if (f && t < 1.0) {
           // Der Klingen-Wirbel rast entlang der Blickrichtung voran (4.6I: volle Reichweite bis zum Treffermoment, ~0,3 s – Überschall); die
@@ -1280,23 +1258,6 @@ export class CataclysmDirector {
     const fx = this.host.fx, b = fx.brush, s = c.spec!;
     const fwdX = Math.sin(c.yaw), fwdZ = Math.cos(c.yaw);
     switch (c.kind) {
-      case 'sevenSeas': {
-        // Blitz-Zäsur: ein golden-purpurner Schnitt vom Himmel bis zum Boden, die Länge der Blickrichtung entlang
-        const len = s.reach + 14;
-        b.reset().at(c.x, c.y - 2, c.z).rot(c.yaw).size(4, 10, 4, len, 34, len).span(0.8).col(WHITE, 2.6).fade(0.02, 0.5);
-        fx.emit('arc');
-        b.reset().at(c.x, c.y - 3, c.z).rot(c.yaw).size(4, 14, 4, len * 0.97, 48, len * 0.97).span(0.95).col(c.acc, 2.1).fade(0.02, 0.55);
-        fx.emit('arc');
-        for (let i = 0; i < 12; i++) {
-          const d = 5 + (len - 5) * (i / 11), px = c.x + fwdX * d + (rnd() - 0.5) * 6, pz = c.z + fwdZ * d + (rnd() - 0.5) * 6;
-          const gy = this.host.groundY(px, pz, c.y);
-          // 4.6D: golden-rote Fraktal-Blitze mit Ästen und dunklem Mantel, Einschlag mit Krater bzw. Gischt
-          this.vfx.bolt(px + (rnd() - 0.5) * 8, gy + 55, pz + (rnd() - 0.5) * 8, px, gy, pz, i % 2 ? GOLD : CRIMSON, 0.32, 0.45, { depth: 4, branches: 2, jitter: 0.13, impact: i % 3 === 0 ? 2.4 : 0 });
-          if (this.host.isLand(px, pz)) this.host.combatFx?.crack(V.set(px, gy + 0.05, pz), 3.2);
-        }
-        this.sound('thunderClap', 1, c.x + fwdX * 20, c.y, c.z + fwdZ * 20);
-        break;
-      }
       case 'fireDragons': {
         // Sonne über dem Wirbel: purpur-orangefarbener Kern, darunter der Feuerdrachen-Wirbelsturm (Zeitachse)
         b.reset().at(c.x, c.y + 14, c.z).size(0.5, 0.5, 0.5, 4.2, 4.2, 4.2).span(2.7).col(c.acc, 2.4).fade(0.1, 0.3);
@@ -1378,36 +1339,6 @@ export class CataclysmDirector {
     if (blast > 0) this.host.naval?.cataclysmBlast(x, y + 1, z, blast);
   }
 
-  /** Säbel – Souverän-Orkan: Geister-Armada feuert drei Salven konzentriertes Sperrfeuer, Kriegsschiffe kentern oder zerbrechen */
-  private stepSevenSeas(c: Cast, t0: number, t: number) {
-    const s = c.spec!;
-    for (let v = 0; v < 3; v++) {
-      // 4.6I: drei Salven dicht hintereinander – die erste im Impact-Frame, die dritte bricht die Kriegsschiffe noch in Akt 3
-      const at = 0.001 + v * 0.08;
-      if (!(t0 < at && t >= at)) continue;
-      const n = this.armadaN;
-      for (let i = 0; i < n; i++) {
-        const mx = this.armada[i * 3], my = this.armada[i * 3 + 1], mz = this.armada[i * 3 + 2];
-        const ship = this.ships.length ? this.ships[(i + v) % this.ships.length] : null;
-        let tx: number, tz: number, ty: number;
-        if (ship) { tx = ship.ship.x + (rnd() - 0.5) * ship.ship.cls.W; tz = ship.ship.z + (rnd() - 0.5) * ship.ship.cls.L * 0.6; ty = ship.ship.model.deckY; }
-        else { const ra = rnd() * Math.PI * 2, rr = rnd() * s.reach * 0.6; tx = c.cx + Math.sin(ra) * rr; tz = c.cz + Math.cos(ra) * rr; ty = this.host.groundY(tx, tz, c.y); }
-        const fx = this.host.fx, b = fx.brush;
-        b.reset().at(mx, my, mz).size(0.3, 0.3, 0.3, 2.2, 2.2, 2.2).span(0.16).col(WHITE, 3).fade(0.01, 0.7);
-        fx.emit('orb');
-        // 4.6D: sichtbare Leuchtspur der Geister-Kugel (fast gerade Plasma-Ader mit dunklem Saum), Mündungsfeuer mit Rauch
-        this.vfx.bolt(mx, my, mz, tx, ty + 0.5, tz, i % 3 ? GOLD : CRIMSON, 0.22, 0.26, { depth: 2, jitter: 0.015, flicker: 0.15 });
-        this.vfx.burst('smoke', mx, my, mz, 2, 1.5, TMP.setRGB(0.06, 0.05, 0.04), bu(undefined, 1.4, 0.9));
-        this.explode(tx, ty, tz, 2.4, i % 2 ? GOLD : CRIMSON, !ship && this.host.isLand(tx, tz), 160);
-        if (ship && ship.ship.sinking <= 0) { ship.ship.punchHoles(1); ship.ship.fire = Math.max(ship.ship.fire, 10); }
-      }
-      this.sound('ghostVolley', 1, c.cx, c.y, c.cz);
-      this.host.shake(0.8);
-      // zweite Salve: Masten abgesprengt; letzte: Kriegsschiffe kentern brennend (jedes zweite) oder brechen auseinander
-      if (v === 1) for (const e of this.ships) if (e.ship.sinking <= 0) this.wreck(e, 2, 0.4);
-      if (v === 2) this.ships.forEach((e, i) => this.shipStrike(c, e, i % 2 ? 'cross' : 'capsize'));
-    }
-  }
 
   /** Feuer – Purpur-Sonneninferno: ein Feuerdrachen-Wirbelsturm fegt über Land und Meer, Lavarisse bleiben zurück, Schiffe brennen */
   private stepFireDragons(c: Cast, t0: number, t: number) {
@@ -1885,13 +1816,6 @@ export class CataclysmDirector {
         p.lx = f.x; p.lz = f.z;
       }
       this.threat(f.x, f.y + 1.1, f.z);
-    } else if (p.kind === 'sevenSeas') {
-      this.threat(f.x, f.y + 4, f.z);
-      // golden-purpurne Säbel-Blitze um die springende Figur
-      for (let i = 0; i < 2; i++) {
-        const a0 = rnd() * Math.PI * 2, r0 = 1.5 + rnd(), a1 = a0 + (rnd() - 0.5) * 1.4, r1 = 1.6 + rnd() * 1.4;
-        this.boltBetween(f.x + Math.sin(a0) * r0, f.y + 0.4 + rnd() * 1.6, f.z + Math.cos(a0) * r0, f.x + Math.sin(a1) * r1, f.y + rnd() * 3, f.z + Math.cos(a1) * r1, i ? GOLD : CRIMSON, 2.6, 0.08, 0.5);
-      }
     } else if (p.kind === 'thunderJudgment') {
       // Blitze zwischen Figur und Wolke, die Figur steigt hinein (Fußpunkte auf einem Ring um die Figur, nicht vor dem Gesicht)
       const a = rnd() * Math.PI * 2, r = 1.6 + rnd() * 1.2, r2 = 4 + rnd() * 6;

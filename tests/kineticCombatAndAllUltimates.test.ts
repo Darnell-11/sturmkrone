@@ -413,12 +413,11 @@ describe('Alle 14 Ultimates: Pool- und Zerstörungsprüfung', () => {
     }
   });
 
-  it('Säbel: Geister-Armada aus goldenen Geschützen feuert drei Salven, Kriegsschiffe kentern, Festungshöfe werden getroffen', () => {
-    const r = runUltimate('saebel', (x) => { x.ship(0, 60); x.ship(30, 80); });
-    expect(r.rec.sounds.filter((s) => s === 'ghostVolley')).toHaveLength(3);
-    expect(r.rec.splits).toContain('capsize');
-    expect(r.rec.splits).toContain('cross');
-    expect(r.rec.blasts).toBeGreaterThan(20);
+  it('Säbel (4.93B-1): sieben Teleport-Schnitte durchlöchern das Zielschiff, beim Klick der Scheide zerbricht es schräg (keine Armada mehr)', () => {
+    const r = runUltimate('saebel', (x) => { x.ship(0, 9); });
+    expect(r.rec.sounds).not.toContain('ghostVolley');
+    expect(r.rec.splits).toContain('diagonal');
+    expect(r.ships[0].ship.holes).toBeGreaterThan(0);
   });
 
   it('Sturmfaust der Tausend Blitze (4.93A): umkreisende Blitze durchlöchern das Zielschiff, der Zentralschlag zerbricht es radial', () => {
@@ -532,11 +531,16 @@ describe('Aufstieg der Ultimates nach der Zwischensequenz', () => {
     expect(f.grounded).toBe(true);
   });
 
-  it('Säbel: der Sprung-Hieb springt nach der Zwischensequenz wirklich ab (früher schluckte die Sequenz den Sprung)', () => {
+  it('Säbel (4.93B-1): die Sturmflut bewegt die Figur nicht (die Welt setzt sie bei der Landung hinter das Ziel), die Wunden brechen einmal auf', () => {
     const { w, eng, inp, f } = cast('saebel');
-    let top = 0;
-    for (let i = 0; i < 240; i++) { tick(eng, w, inp); top = Math.max(top, f.y); }
-    expect(top).toBeGreaterThan(2.5);
+    let far = 0, sheath = 0;
+    for (let i = 0; i < 240; i++) {
+      const ev = tick(eng, w, inp);
+      far = Math.max(far, Math.hypot(f.x, f.z));
+      for (let k = 0; k < ev.n; k++) if (ev.items[k].type === 'sheath') sheath++;
+    }
+    expect(far).toBeLessThan(2.5);
+    expect(sheath).toBe(1);
     expect(f.grounded).toBe(true);
   });
 });

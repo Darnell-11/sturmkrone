@@ -597,6 +597,147 @@ def ui_levelup(rg, i):
 
 
 # ====================================================================================== Liste
+
+# ====================================================================================== 4.93B-1 Säbel („Korsaren-Sturmflut“)
+def _sabre_whoosh(rg, n, f0, f1, peak, tail, q=2.2, bright=1.0):
+    """Klingen-Luftzug: heller Bandpass-Sweep mit pfeifender Kante (Grundbaustein aller Säbel-Hiebe)"""
+    e = swell_env(n, peak=peak, floor=0.32, tail=tail)
+    air = sweep(noise(n, rg), 'bp', f0, f1, q=q, curve=0.8) * e * 1.35
+    edge = resonator(noise(n, rg), 0.55 * (f0 + f1) * bright, 38) * e * 0.5
+    return air + edge
+
+
+def _sabre_shing(rg, n, f0, tau=0.18, amp=0.3):
+    """singender Stahl: hoher, kurzer Modal-Klang der Klinge"""
+    return modal(n, f0, [1, 1.38, 2.71, 3.9], [1, .55, .35, .2], [tau, tau * 0.7, tau * 0.5, tau * 0.35], rg) * amp
+
+
+def sabre_combo_1(rg, i):
+    """Stufe 1 – Aufwärts-Enterhieb: steigender, heller Diagonal-Zug (Tonhöhe steigt mit dem Schnitt)"""
+    n = N(0.42)
+    x = _sabre_whoosh(rg, n, 1500 + 90 * i, 7200, 0.36, 0.55)
+    x = x + _sabre_shing(rg, n, 3900 + 160 * i, 0.12, 0.18)
+    return fade_out(reverb(x, 0.35, 0.08, 400 + i, bright=0.65), 0.05)
+
+
+def sabre_combo_2(rg, i):
+    """Stufe 2 – Rippen-Finte: waagerechter Rückhand-Zug, fallend, mit Funken-Knistern beim Aufprall"""
+    n = N(0.48)
+    x = _sabre_whoosh(rg, n, 6200, 1900 + 120 * i, 0.32, 0.6, q=1.8)
+    spark = crackle(n, rg, 220, 0.0016, 3000, 9000) * env_exp(n, 0.07) * 1.1
+    x = x + place(np.zeros(n, dtype=np.float32), spark[: n - N(0.13)], 0.13)
+    return fade_out(reverb(x, 0.38, 0.09, 410 + i, bright=0.65), 0.05)
+
+
+def sabre_combo_3(rg, i):
+    """Stufe 3 – Korsaren-Pirouette: kreisender Doppelzug (Dopplerfahrt, zwei Gipfel)"""
+    n = N(0.62)
+    t = secs(n)
+    e = (0.35 + 0.65 * np.abs(np.sin(PI2 * 1.55 * t))).astype(np.float32) * swell_env(n, 0.5, 0.4, 0.55)
+    air = sweep(noise(n, rg), 'bp', 1200 + 80 * i, 5600, q=1.6, curve=1.0) * e * 1.3
+    edge = resonator(noise(n, rg), 3300 + 140 * i, 30) * e * 0.45
+    return fade_out(reverb(air + edge, 0.45, 0.1, 420 + i, bright=0.6), 0.06)
+
+
+def sabre_combo_4(rg, i):
+    """Stufe 4 – Deck-Feger: tiefer, flacher Zug knapp über den Planken mit Holz-/Sand-Rascheln"""
+    n = N(0.55)
+    x = _sabre_whoosh(rg, n, 700 + 50 * i, 3400, 0.4, 0.55, q=1.4, bright=0.8)
+    rustle = crackle(n, rg, 160, 0.003, 700, 3200) * swell_env(n, 0.5, 0.0, 0.5) * 1.2
+    thud = sweep_sine(n, 140, 70, 0.6) * env_exp(n, 0.05) * 0.4
+    return fade_out(reverb(x + rustle + thud, 0.4, 0.1, 430 + i, bright=0.45), 0.06)
+
+
+def sabre_combo_5(rg, i):
+    """Stufe 5 – Zwillings-Kreuzschnitt: zwei rasante Züge kurz hintereinander (doppeltes Klingen-Zischen)"""
+    n = N(0.5)
+    one = _sabre_whoosh(rg, N(0.22), 2000 + 100 * i, 7600, 0.4, 0.6)
+    two = _sabre_whoosh(rg, N(0.24), 7400, 2200 + 100 * i, 0.38, 0.6)
+    x = np.zeros(n, dtype=np.float32)
+    x = place(x, one, 0.0, 1.0)
+    x = place(x, two, 0.12, 1.05)
+    x = x + _sabre_shing(rg, n, 4600 + 120 * i, 0.09, 0.16)
+    return fade_out(reverb(x, 0.35, 0.08, 440 + i, bright=0.7), 0.05)
+
+
+def sabre_combo_6(rg, i):
+    """Stufe 6 – Sturm-Ausfallstoß: Absprung, gestreckter Stich, azurblaue Durchstoß-Schockwelle (Druckstoß + Klingenhall)"""
+    n = N(0.95)
+    jump = sweep(noise(n, rg), 'bp', 900, 4800, q=1.5, curve=0.7) * swell_env(n, 0.18, 0.3, 0.25) * 0.9
+    stab = highpass(noise(n, rg), 2600) * env_exp(n, 0.012) * 1.4
+    shock = sweep_sine(n, 110, 42, 0.5) * env_exp(n, 0.16) * 0.95
+    wave = sweep(noise(n, rg), 'bp', 3800, 900, q=1.2) * env_exp(n, 0.22) * 0.7
+    x = np.zeros(n, dtype=np.float32)
+    x = place(x, jump, 0.0, 1.0)
+    x = place(x, sat(stab + shock + wave + _sabre_shing(rg, n, 3400 + 100 * i, 0.3, 0.25), 1.4)[: n - N(0.16)], 0.16)
+    return fade_out(reverb(x, 0.7, 0.14, 450 + i, bright=0.6), 0.1)
+
+
+def sabre_draw(rg, i):
+    """Säbel ziehen: Stahl gleitet aus dem Mund der Scheide (Schaben), heller Schliff am Ende"""
+    n = N(0.5)
+    t = secs(n)
+    scrape = sweep(noise(n, rg), 'bp', 2400 + 120 * i, 6800, q=4.0, curve=0.9) * np.clip(t / 0.05, 0, 1).astype(np.float32) * env_exp(n, 0.22) * 1.1
+    ring = _sabre_shing(rg, n, 3200 + 180 * i, 0.4, 0.3)
+    return fade_out(reverb(scrape + ring, 0.45, 0.1, 460 + i, bright=0.7), 0.08)
+
+
+def sabre_sheath_click(rg, i):
+    """Rückstecken: Gleiten in die Scheide und ein klarer metallischer Klick (Messing-Mundblech)"""
+    n = N(0.6)
+    slide = sweep(noise(n, rg), 'bp', 5200, 1800 + 100 * i, q=3.2) * swell_env(n, 0.3, 0.4, 0.4) * 0.55
+    click_t = 0.24
+    click = (highpass(noise(n, rg), 3500) * env_exp(n, 0.0025) * 1.8 + modal(n, 2650 + 90 * i, [1, 2.3, 3.7], [1, .5, .3], [0.05, 0.03, 0.02], rg) * 0.6)
+    x = slide + place(np.zeros(n, dtype=np.float32), click[: n - N(click_t)], click_t)
+    return fade_out(reverb(x, 0.35, 0.08, 470 + i, bright=0.7), 0.06)
+
+
+def sabre_parry_clang(rg, i):
+    """Gezeiten-Parade: Stahl auf Stahl, lange singende Resonanz und ein kurzer Blitz-Riss des Konters"""
+    n = N(1.6)
+    f0 = 960 + 120 * i
+    ring = modal(n, f0, [1, 1.41, 2.76, 3.18, 5.40, 6.9], [1, .55, .7, .35, .38, .2], [1.1, 0.7, 0.52, 0.4, 0.28, 0.2], rg)
+    clash = highpass(noise(n, rg), 2600) * env_exp(n, 0.005) * 2.3
+    zap = sweep(noise(n, rg), 'bp', 7000, 2400, q=2.5) * env_exp(n, 0.05) * 0.6
+    x = sat(ring * 0.55 + clash + zap, 1.3)
+    return fade_out(reverb(x, 1.0, 0.22, 480 + i, bright=0.7), 0.18)
+
+
+def sabre_dash_whoosh(rg, i):
+    """Sturmschritt / Finte: Überschall-Zug mit Doppler und Gischt-Zischen"""
+    n = N(0.6)
+    t = secs(n)
+    e = swell_env(n, 0.42, 0.25, 0.5)
+    air = sweep(noise(n, rg), 'bp', 600 + 60 * i, 6800, q=1.3, curve=0.6) * e * 1.4
+    hiss = highpass(noise(n, rg), 5200) * e * (0.35 + 0.65 * (t / t[-1])).astype(np.float32) * 0.5
+    return fade_out(reverb(air + hiss, 0.4, 0.1, 490 + i, bright=0.6), 0.06)
+
+
+def sabre_tornado_spin(rg, i):
+    """Klingen-Tornado: acht rotierende Bögen – pulsierender, steigender Wirbel mit Wind und Gischt"""
+    n = N(1.25)
+    t = secs(n)
+    rate = 6.0 + 7.0 * (t / t[-1])
+    puls = (0.45 + 0.55 * np.abs(np.sin(PI2 * np.cumsum(rate) / SR))).astype(np.float32)
+    e = swell_env(n, 0.7, 0.3, 0.3)
+    air = sweep(noise(n, rg), 'bp', 500 + 40 * i, 4200, q=1.2, curve=1.0) * e * puls * 1.4
+    wind = lowpass(noise(n, rg), 900) * e * 0.6
+    return fade_out(reverb(air + wind, 0.8, 0.16, 500 + i, bright=0.5), 0.12)
+
+
+def sabre_ult_slash_burst(rg, i):
+    """Sturmflut – die sieben Wunden brechen auf: Stakkato aus sieben Klingen-Rissen in einem Schlag, Sub-Stoß, prasselnde Gischt"""
+    n = N(1.9)
+    x = np.zeros(n, dtype=np.float32)
+    for k in range(7):
+        cut = highpass(noise(N(0.3), rg), 2600 + 180 * k) * env_exp(N(0.3), 0.02) * (1.2 - 0.05 * k)
+        x = place(x, cut, 0.012 * k, 1.0)
+    sub = sweep_sine(n, 82, 30, 0.42) * env_exp(n, 0.3) * 1.3
+    ring = modal(n, 610 + 50 * i, [1, 1.47, 2.09, 2.56, 3.39], [1, .7, .5, .4, .25], [1.6, 1.2, 0.9, 0.7, 0.5], rg) * 0.4
+    spray = crackle(n, rg, 520, 0.004, 800, 5200) * env_exp(n, 0.5) * 1.1
+    x = sat(x + sub + ring + spray, 1.7)
+    return fade_out(reverb(x, 1.4, 0.24, 510 + i, bright=0.55), 0.25)
+
 def S(fn, variants, bus, gain_db, desc, loop=False, stereo=False, profile='foot'):
     return dict(fn=fn, variants=variants, bus=bus, gainDb=gain_db, desc=desc, loop=loop, stereo=stereo, profile=profile)
 
@@ -616,6 +757,19 @@ SOUNDS = {
     'blade.greatsword': S(blade_greatsword, 3, 'sfx', -10, 'Großschwert-Koloss-Hieb'),
     'blade.dagger': S(blade_dagger, 4, 'sfx', -15, 'Dolch-Schnitt'),
     'blade.hit': S(blade_hit, 4, 'sfx', -10, 'Klingen-Treffer'),
+    # 4.93B-1 Säbel – die 6er-Speed-Kombo, Ziehen und Rückstecken, Parade, Dash, Tornado, Ultimate (Kennungen = Vertrag mit data/sabreForms.ts)
+    'sabre_combo_1': S(sabre_combo_1, 3, 'sfx', -13, 'Säbel Stufe 1 – Aufwärts-Enterhieb'),
+    'sabre_combo_2': S(sabre_combo_2, 3, 'sfx', -13, 'Säbel Stufe 2 – Rippen-Finte'),
+    'sabre_combo_3': S(sabre_combo_3, 2, 'sfx', -13, 'Säbel Stufe 3 – Korsaren-Pirouette'),
+    'sabre_combo_4': S(sabre_combo_4, 2, 'sfx', -13, 'Säbel Stufe 4 – Deck-Feger'),
+    'sabre_combo_5': S(sabre_combo_5, 2, 'sfx', -12, 'Säbel Stufe 5 – Zwillings-Kreuzschnitt'),
+    'sabre_combo_6': S(sabre_combo_6, 2, 'sfx', -9, 'Säbel Stufe 6 – Sturm-Ausfallstoß'),
+    'sabre_draw': S(sabre_draw, 2, 'sfx', -14, 'Säbel ziehen'),
+    'sabre_sheath_click': S(sabre_sheath_click, 2, 'sfx', -12, 'Säbel in die Scheide – Klick'),
+    'sabre_parry_clang': S(sabre_parry_clang, 2, 'sfx', -9, 'Gezeiten-Parade – Stahl auf Stahl'),
+    'sabre_dash_whoosh': S(sabre_dash_whoosh, 2, 'sfx', -12, 'Säbel-Dash (Sturmschritt, Finte)'),
+    'sabre_tornado_spin': S(sabre_tornado_spin, 1, 'sfx', -11, 'Klingen-Tornado'),
+    'sabre_ult_slash_burst': S(sabre_ult_slash_burst, 1, 'sfx', -4, 'Sturmflut – die sieben Wunden brechen auf', profile='naval'),
     'magic.element': S(magic_element, 3, 'sfx', -10, 'Elementar-Entladung'),
     'magic.lightrune': S(magic_lightrune, 2, 'sfx', -12, 'Lichtrunen-Impuls'),
     # Ultimate: drei Takte und Einschlag

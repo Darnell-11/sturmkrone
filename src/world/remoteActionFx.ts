@@ -18,6 +18,7 @@ import type { ActNet } from '../net/mmoProtocol';
 import { audio, weaponForStyle, type Sfx } from '../audio/audio';
 import { elementVoice, formVoiceLayer } from '../audio/classVoices';
 import { isBrawlerStyle } from '../graphics/endgameDirector';
+import { SABRE_COMBO } from '../data/sabreForms';
 import { SEA_CINE_SCALE } from '../graphics/formCinema';
 import { chainStage } from '../combat/actionBroadcast';
 import type { KinoFx } from './kinoFx';
@@ -41,6 +42,9 @@ export class RemoteActionFx {
   readonly stage = new RemoteActionStage();
   private readonly times = { t1: 0, t2: 0, total: 0, silenceMs: 0, apexMs: 0 };
 
+  /** 4.93B-1: Sichtkontakt zu einem Säbel-Mitspieler (die Welt lädt dann das Säbel-Kit) */
+  onSabre: (() => void) | null = null;
+
   constructor(private readonly vfx: AnimeVfxForge, private readonly kino: KinoFx | null = null) {}
 
   /**
@@ -50,6 +54,7 @@ export class RemoteActionFx {
   play(a: ActNet, x: number, y: number, z: number, yaw: number, from = '') {
     const c = this.stage.begin(from || `anon:${a.x.toFixed(0)}:${a.z.toFixed(0)}`, a, x, y, z, yaw);
     if (!c) return;
+    if (a.style === 'saebel') this.onSabre?.();
     this.stats[c.kind]++;
     const tl = c.tl;
     if (!tl || !this.kino || !c.action) return;
@@ -126,7 +131,12 @@ export class RemoteActionFx {
     switch (c.kind) {
       case 'swing': {
         const fx = x + Math.sin(yaw) * 1.3, fz = z + Math.cos(yaw) * 1.3;
-        if (isBrawlerStyle(c.style)) {
+        const sg = c.style === 'saebel' ? chainStage(c.n) : 0;
+        if (sg >= 1 && sg <= 5 && this.kino) {
+          // 4.93B-1: Kettenstufe des Säbels – dieselbe Schnittspur und derselbe Klang wie beim Auslöser (Stufe 6 führt die Regie)
+          this.kino.sabreSwing(sg, x, y, z, yaw, 0, c.sea ? 'water' : 'sand');
+          audio.sabre(SABRE_COMBO[sg - 1].sfx, 0.55, _at);
+        } else if (isBrawlerStyle(c.style)) {
           // Faustschlag bzw. Tritt: Druckring am Treffpunkt und Funken – kein Klingenbogen
           const st = chainStage(c.n);
           v.pressureRing(fx, y + 1.15, fz, yaw, true, 0.55 + st * 0.12, _acc, 0.2);

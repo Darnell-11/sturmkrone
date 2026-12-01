@@ -88,8 +88,11 @@ export class ShoulderCamRig {
   blendU = 1;
   private blendDur = 0.45;
   private f = { dist: 0, fov: 0, height: 0, side: 0, pitchMin: 0, yawOffset: 0 };
-  /** Zähler (Prüfungen): Stufenwechsel und Treffer-Stöße */
-  readonly stats = { changes: 0, punches: 0 };
+  /** Zähler (Prüfungen): Stufenwechsel, Treffer-Stöße und Schnitt-Neigungen */
+  readonly stats = { changes: 0, punches: 0, cutRolls: 0 };
+  /** 4.93B-1: Roll-Neigung eines Dash-Schnitts (rad), klingt rasch ab; Grund-Neigung aus Sprint, Kurve und Ausweichrolle */
+  cutRollV = 0;
+  private baseRoll = 0;
 
   /** Stufe wählen; ein Wechsel startet den Übergang von den aktuellen Werten */
   setStage(next: CamStage) {
@@ -107,6 +110,16 @@ export class ShoulderCamRig {
     if (!(k > 0)) return;
     this.punchK = Math.max(this.punchK, Math.min(1, k));
     this.stats.punches++;
+  }
+
+  /**
+   * 4.93B-1: leichte Roll-Neigung der Schulterkamera bei einem Dash-Schnitt bzw. einer Kettenstufe (Säbel): ±`deg` Grad in Schnittrichtung,
+   * klingt in gut 0,2 s ab (nur in der Nahkampf- und Erkundungs-Stufe)
+   */
+  cutRoll(sign: number, deg = 2.5) {
+    if (!(Math.abs(sign) > 0)) return;
+    this.cutRollV = (sign > 0 ? 1 : -1) * Math.min(4, Math.max(0, deg)) * (Math.PI / 180);
+    this.stats.cutRolls++;
   }
 
   /**
@@ -131,7 +144,10 @@ export class ShoulderCamRig {
     // Sprint-Roll: im Nahkampf und beim Erkunden neigt sich die Kamera in Sprint, Kurve und Ausweichrolle (am Steuer nie)
     const rollable = this.stage === 'melee' || this.stage === 'explore';
     const want = rollable ? Math.max(-1, Math.min(1, -turn * 0.35)) * (CAM_FEEL.sprintRoll * clamp01(sprintK)) + (dodge ? CAM_FEEL.dodgeRoll * (turn >= 0 ? -1 : 1) : 0) : 0;
-    this.roll += (want - this.roll) * Math.min(1, d * 7);
+    this.baseRoll += (want - this.baseRoll) * Math.min(1, d * 7);
+    // 4.93B-1: Schnitt-Neigung kommt sofort und klingt ab (Halbwertszeit ≈ 70 ms)
+    if (this.cutRollV !== 0) { this.cutRollV *= Math.exp(-d * 10); if (Math.abs(this.cutRollV) < 1e-4) this.cutRollV = 0; }
+    this.roll = this.baseRoll + (rollable ? this.cutRollV : 0);
     if (this.punchK > 0) this.punchK = Math.max(0, this.punchK - d * CAM_FEEL.punchDecay * Math.max(0.2, this.punchK));
   }
 

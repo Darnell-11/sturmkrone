@@ -10,7 +10,7 @@
 // das angewählte Schiff. Formen mit Impact-Frame tragen keinen eigenen Hit-Stop und kein eigenes Kamerawackeln mehr (beides führt die Regie:
 // kein doppeltes Anhalten der Zeit).
 import { CLIP_SWING, move, skill, ticks, type ActionMove, type ActionSkill, type HitIn } from './actionKit';
-import { DIRECTOR_TIMELINES, decisiveFraction, engineDuration, type BrawlerStyleId, type DirectorActionId, type FormSlot } from '../graphics/endgameDirector';
+import { DIRECTOR_TIMELINES, decisiveFraction, engineDuration, type BrawlerStyleId, type DirectorActionId, type FormSlot, type KinoStyleId } from '../graphics/endgameDirector';
 
 /** Abklingzeiten der zehn Formen (s) – wie bisher: vier Signatur-Techniken, sechs taktische Formen */
 export const BRAWLER_FORM_CD: Readonly<Record<BrawlerStyleId, readonly number[]>> = {
@@ -21,17 +21,20 @@ export const BRAWLER_FORM_CD: Readonly<Record<BrawlerStyleId, readonly number[]>
 /** Reichweite des Vakuum-Stoßes (m) und Radius des Erd-Schmetterschlags (m) */
 export const AUTO_FINISHER = { vacuumRange: 18, quakeRadius: 6 } as const;
 
-interface Timing { dur: number; f: number; t1: number; win: readonly [number, number]; long: readonly [number, number]; regie: boolean }
+export interface Timing { dur: number; f: number; t1: number; win: readonly [number, number]; long: readonly [number, number]; regie: boolean }
 
-/** Zeiten einer Regie-Aktion für die Engine: Dauer, Treffermoment (Anteil), Ende der Aufladung (Anteil), Trefferfenster kurz und lang */
-function timing(id: DirectorActionId): Timing {
+/**
+ * Zeiten einer Regie-Aktion für die Engine: Dauer, Treffermoment (Anteil), Ende der Aufladung (Anteil), Trefferfenster kurz und lang.
+ * 4.93B-1: gemeinsam für alle Klassen der Kino-Regie (Faustkämpfer und Säbel, `data/sabreForms.ts`).
+ */
+export function timing(id: DirectorActionId): Timing {
   const tl = DIRECTOR_TIMELINES[id];
   const dur = engineDuration(tl), f = decisiveFraction(tl);
   return { dur, f, t1: tl.t1 / dur, win: [f, Math.min(0.97, f + 0.07)], long: [f, Math.min(0.97, f + 0.14)], regie: tl.impactMs > 0 };
 }
 
 /** Clip-Abschnitt, dessen Schwung auf den Treffermoment `f` (Anteil der Dauer) fällt */
-function span(clip: string, f: number, lead = 0.22): { from: number; to: number } {
+export function span(clip: string, f: number, lead = 0.22): { from: number; to: number } {
   const c = CLIP_SWING[clip];
   if (!c) return { from: 0, to: 1 };
   let from = Math.max(0, c[1] - lead), to = from + (c[1] - from) / f;
@@ -42,20 +45,23 @@ function span(clip: string, f: number, lead = 0.22): { from: number; to: number 
 /** Treffer einer Form: mit Impact-Frame ohne eigenen Hit-Stop und ohne eigenes Wackeln (führt die Regie) */
 const H = (tm: Timing, h: HitIn): HitIn => (tm.regie ? { ...h, hitstop: 0, shake: 0 } : h);
 
-interface FormIn {
+export interface KinoFormIn {
   short: string; icon: string; desc: string; clip: string; hits: (tm: Timing) => HitIn[];
   extra?: Partial<ActionMove> & { from?: number; to?: number };
 }
 
-function formOf(style: BrawlerStyleId, slot: FormSlot, o: FormIn): ActionSkill {
+/** Form einer Klasse der Kino-Regie: Dauer und Treffermoment aus ihrer Zeitachse, Abklingzeit `cd` (s) */
+export function kinoForm(style: KinoStyleId, slot: FormSlot, cd: number, o: KinoFormIn): ActionSkill {
   const id = `${style}.k${slot}` as DirectorActionId;
   const tl = DIRECTOR_TIMELINES[id], tm = timing(id);
   return skill({
-    id, slot, label: tl.label, short: o.short, icon: o.icon, desc: o.desc, cd: BRAWLER_FORM_CD[style][slot - 1],
+    id, slot, label: tl.label, short: o.short, icon: o.icon, desc: o.desc, cd,
     clip: o.clip, dur: tm.dur, ...span(o.clip, tm.f), formMin: 1,
     hits: o.hits(tm).map((h) => H(tm, h)), ...o.extra,
   });
 }
+
+const formOf = (style: BrawlerStyleId, slot: FormSlot, o: KinoFormIn): ActionSkill => kinoForm(style, slot, BRAWLER_FORM_CD[style][slot - 1], o);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Pfad 1 – Schneller Faustkämpfer

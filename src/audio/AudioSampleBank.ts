@@ -174,11 +174,47 @@ interface LiveVoice { id: string; src: AudioBufferSourceNode; nodes: AudioNode[]
 
 export interface BankStats {
   plays: number; played: number; fallback: number; culled: number; stolen: number; loads: number; decoded: number; failed: number;
+  /** 4.93B-1: gespielte synthetische Rückfälle (`SYNTH_FALLBACKS`) */
+  synth: number;
   voices: number; peakVoices: number; ducks: number; silences: number; interiorChanges: number; mode: 'aus' | 'live' | 'stumm';
   lastId: string; byId: Record<string, number>;
 }
 
 type BufEntry = AudioBuffer;
+
+
+// ------------------------------------------------------------------------------------------------ 4.93B-1 synthetische Rückfälle
+/**
+ * Rezept einer Web-Audio-Synthese – der Rückfall eines Säbel-Klangs, solange sein Sample nicht entschlüsselt ist, im Browser ohne Ogg-Vorbis
+ * (Safari) und in Headless-Umgebungen. Bausteine: gefiltertes Rauschen mit Frequenzfahrt (`whoosh`), Teiltöne mit Abklingen (`metal`),
+ * Anschlag + Teiltöne (`click`), Stakkato-Risse + Sub-Fall (`burst`), pulsierender Wirbel (`spin`). Alle Knoten je Aufruf, keine je Bild.
+ */
+export interface SynthRecipe {
+  kind: 'whoosh' | 'metal' | 'click' | 'burst' | 'spin';
+  /** Dauer (s), Frequenz von → bis (Hz), Güte des Filters, Pegel (linear) */
+  dur: number; f0: number; f1: number; q: number; gain: number;
+  /** Teiltöne (Vielfache von f0) für Metall und Klick */
+  ring?: readonly number[];
+  /** Zahl der Risse (burst) bzw. Pulse je s (spin) */
+  n?: number;
+}
+const SR = (kind: SynthRecipe['kind'], dur: number, f0: number, f1: number, q: number, gain: number, ring?: readonly number[], n?: number): SynthRecipe =>
+  Object.freeze({ kind, dur, f0, f1, q, gain, ring, n });
+/** Rückfälle aller Säbel-Kennungen (Vertrag: `SABRE_SFX` in data/sabreForms.ts, Rezepte der Samples in scripts/audio/sfx_recipes.py) */
+export const SYNTH_FALLBACKS: Readonly<Record<string, SynthRecipe>> = Object.freeze({
+  sabre_combo_1: SR('whoosh', 0.3, 1500, 6800, 2.2, 0.42),
+  sabre_combo_2: SR('whoosh', 0.32, 6200, 1900, 1.8, 0.42),
+  sabre_combo_3: SR('spin', 0.5, 1300, 5200, 1.6, 0.4, undefined, 3.2),
+  sabre_combo_4: SR('whoosh', 0.38, 700, 3400, 1.4, 0.45),
+  sabre_combo_5: SR('burst', 0.34, 2200, 7400, 2.0, 0.42, undefined, 2),
+  sabre_combo_6: SR('burst', 0.7, 900, 4800, 1.5, 0.55, undefined, 1),
+  sabre_draw: SR('metal', 0.5, 3200, 6800, 4.0, 0.3, [1, 1.38, 2.71]),
+  sabre_sheath_click: SR('click', 0.32, 2650, 5200, 3.2, 0.5, [1, 2.3, 3.7]),
+  sabre_parry_clang: SR('metal', 1.4, 960, 2400, 2.5, 0.5, [1, 1.41, 2.76, 3.18, 5.4]),
+  sabre_dash_whoosh: SR('whoosh', 0.5, 600, 6800, 1.3, 0.5),
+  sabre_tornado_spin: SR('spin', 1.2, 500, 4200, 1.2, 0.45, undefined, 9),
+  sabre_ult_slash_burst: SR('burst', 1.6, 2600, 5200, 1.8, 0.62, [1, 1.47, 2.09], 7),
+});
 
 // ------------------------------------------------------------------------------------------------ die Bank
 export class AudioSampleBank {
@@ -186,7 +222,7 @@ export class AudioSampleBank {
   /** Silent-Mock: Bank läuft stumm (Headless ohne Audio, kein Web Audio, `?audio=stumm`) – Aufrufe werden nur gezählt */
   silent = false;
   readonly stats: BankStats = {
-    plays: 0, played: 0, fallback: 0, culled: 0, stolen: 0, loads: 0, decoded: 0, failed: 0, voices: 0, peakVoices: 0, ducks: 0, silences: 0,
+    plays: 0, played: 0, fallback: 0, culled: 0, stolen: 0, loads: 0, decoded: 0, failed: 0, synth: 0, voices: 0, peakVoices: 0, ducks: 0, silences: 0,
     interiorChanges: 0, mode: 'aus', lastId: '', byId: {},
   };
   /** Busse (nach `ensureContext`): Eingänge der Gruppen */
@@ -697,6 +733,93 @@ export class AudioSampleBank {
 
   /** laufende Stimmen (Prüfungen) */
   get liveVoices(): number { return this.live.length; }
+
+  // ---------------------------------------------------------------------------------- 4.93B-1 Synthese-Rückfall
+  /** Rauschpuffer der Synthese (einmal angelegt, 1 s) */
+  private noiseBuf: AudioBuffer | null = null;
+
+  /**
+   * Klang mit synthetischem Rückfall: zuerst das Sample der Bank; ist es noch nicht entschlüsselt (oder spielt der Browser kein Ogg), die
+   * Web-Audio-Synthese seines Rezepts (`SYNTH_FALLBACKS`) mit derselben Raumklang-Physik. Rückgabe: true = erklungen bzw. bewusst weggelassen.
+   */
+  playOrSynth(id: string, o?: PlayOpts): boolean {
+    if (this.play(id, o)) return true;
+    return this.synth(id, o);
+  }
+
+  /** Nur die Synthese eines Rezepts (Prüfungen, Safari) */
+  synth(id: string, o: PlayOpts = {}): boolean {
+    const r = SYNTH_FALLBACKS[id];
+    if (!r) return false;
+    this.stats.synth++;
+    if (this.silent) return true;
+    const c = this.ctx;
+    if (!c || !this.bus || c.state === 'closed') return false;
+    let level = r.gain * (o.vol ?? 1), pan = o.pan ?? 0, cutoff = 0, delay = 0;
+    const profile = o.profile ?? 'foot';
+    if (o.at) {
+      const d = this.distanceTo(o.at);
+      level *= distanceGain(d, profile, o.range ?? 1);
+      if (level < BANK.cull) { this.stats.culled++; return true; }
+      pan = panFor(o.at.x - this.cx, o.at.z - this.cz, this.fx, this.fz);
+      if (d > BANK.nearRef[profile] * 2) cutoff = airCutoffHz(d, profile, o.range ?? 1);
+      delay = travelDelay(d, profile);
+    }
+    const t = Math.max(c.currentTime, o.when ?? c.currentTime) + delay, rate = o.rate ?? 1, dur = r.dur / Math.max(0.3, rate);
+    if (!this.noiseBuf) {
+      const n = Math.round(c.sampleRate), b = c.createBuffer(1, n, c.sampleRate), ch = b.getChannelData(0);
+      let s = 0x2468ace;
+      for (let i = 0; i < n; i++) { s = (s * 1664525 + 1013904223) >>> 0; ch[i] = s / 2147483648 - 1; }
+      this.noiseBuf = b;
+    }
+    const out = c.createGain(); out.gain.value = 0;
+    const nodes: AudioNode[] = [out];
+    let tail: AudioNode = out;
+    if (cutoff > 0 && cutoff < 17000) { const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = cutoff; tail.connect(lp); tail = lp; nodes.push(lp); }
+    if (pan !== 0) { const p = c.createStereoPanner(); p.pan.value = pan; tail.connect(p); tail = p; nodes.push(p); }
+    tail.connect(this.busIn(o.bus ?? 'sfx', !!o.inside));
+    const srcs: AudioScheduledSourceNode[] = [];
+    const noise = (from: number, to: number, f0: number, f1: number, q: number, g: number, attack = 0.012) => {
+      const src = c.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q;
+      bp.frequency.setValueAtTime(f0 * rate, from); bp.frequency.exponentialRampToValueAtTime(Math.max(40, f1 * rate), to);
+      const e = c.createGain(); e.gain.setValueAtTime(0.0001, from); e.gain.exponentialRampToValueAtTime(g, from + attack); e.gain.exponentialRampToValueAtTime(0.0001, to);
+      src.connect(bp); bp.connect(e); e.connect(out); src.start(from); src.stop(to + 0.02);
+      srcs.push(src); nodes.push(src, bp, e);
+    };
+    const tone = (from: number, f: number, tau: number, g: number, type: OscillatorType = 'sine') => {
+      const osc = c.createOscillator(); osc.type = type; osc.frequency.value = f * rate;
+      const e = c.createGain(); e.gain.setValueAtTime(g, from); e.gain.exponentialRampToValueAtTime(0.0001, from + tau);
+      osc.connect(e); e.connect(out); osc.start(from); osc.stop(from + tau + 0.02);
+      srcs.push(osc); nodes.push(osc, e);
+    };
+    out.gain.setValueAtTime(level, t);
+    switch (r.kind) {
+      case 'whoosh': noise(t, t + dur, r.f0, r.f1, r.q, 1, dur * 0.35); break;
+      case 'spin': {
+        const k = Math.max(1, Math.round((r.n ?? 4) * dur));
+        for (let i = 0; i < k; i++) { const a = t + (dur * i) / k; noise(a, a + dur / k * 1.2, r.f0 * (1 + i * 0.08), r.f1, r.q, 0.85, 0.02); }
+        break;
+      }
+      case 'metal': for (const [i, m] of (r.ring ?? [1]).entries()) tone(t, r.f0 * m, dur * (1 - i * 0.12), 0.35 / (1 + i * 0.6)); noise(t, t + 0.06, r.f1, r.f1 * 0.6, 2, 0.8, 0.002); break;
+      case 'click': noise(t, t + 0.18, r.f1, r.f0, r.q, 0.35, 0.03); for (const [i, m] of (r.ring ?? [1]).entries()) tone(t + 0.15, r.f0 * m, 0.08 / (1 + i * 0.4), 0.5 / (1 + i)); noise(t + 0.15, t + 0.17, 6000, 4000, 1, 1.2, 0.001); break;
+      case 'burst': {
+        const k = r.n ?? 3;
+        for (let i = 0; i < k; i++) noise(t + i * 0.012, t + i * 0.012 + 0.09, r.f0 + i * 180, r.f0 * 0.7, r.q, 0.9 - i * 0.05, 0.002);
+        tone(t, 82, Math.min(dur, 0.45), 0.6);
+        for (const [i, m] of (r.ring ?? []).entries()) tone(t, 610 * m, dur * 0.6, 0.18 / (1 + i));
+        if (dur > 0.5) noise(t + 0.05, t + dur, 4200, 900, 0.8, 0.45, 0.05);
+        break;
+      }
+      default: break;
+    }
+    const end = t + dur + 0.25;
+    const lv: LiveVoice = { id, src: srcs[0] as AudioBufferSourceNode, nodes, end, level, loop: false };
+    this.live.push(lv);
+    srcs[srcs.length - 1].onended = () => this.drop(lv);
+    this.stats.voices = this.live.length;
+    return true;
+  }
 }
 
 /** die eine Audio-Bank des Spiels */

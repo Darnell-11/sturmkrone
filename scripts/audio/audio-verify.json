@@ -1,6 +1,6 @@
 {
  "summary": {
-  "files": 181,
+  "files": 207,
   "failed": 0,
   "lufsMin": -14.1,
   "lufsMax": -13.9,
@@ -12,7 +12,7 @@
   "rates": [
    44100
   ],
-  "bytes": 28358033
+  "bytes": 28684434
  },
  "files": [
   {
@@ -540,6 +540,270 @@
    "dur": 2.899365,
    "lufs": -14.0,
    "truePeak": -1.8,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_1_1.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.6,
+   "lufs": -13.9,
+   "truePeak": -3.7,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_1_2.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.6,
+   "lufs": -14.0,
+   "truePeak": -2.8,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_1_3.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.6,
+   "lufs": -14.0,
+   "truePeak": -3.5,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_2_1.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.6,
+   "lufs": -14.0,
+   "truePeak": -2.8,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_2_2.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.6,
+   "lufs": -14.0,
+   "truePeak": -3.2,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_2_3.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.6,
+   "lufs": -14.0,
+   "truePeak": -3.0,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_3_1.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.778209,
+   "lufs": -14.0,
+   "truePeak": -3.5,
+   "leadMs": 0.023,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_3_2.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.771406,
+   "lufs": -13.9,
+   "truePeak": -1.9,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_4_1.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.619637,
+   "lufs": -14.0,
+   "truePeak": -2.3,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_4_2.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.660658,
+   "lufs": -14.0,
+   "truePeak": -1.7,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_5_1.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.6,
+   "lufs": -14.0,
+   "truePeak": -2.3,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_5_2.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.6,
+   "lufs": -14.0,
+   "truePeak": -2.9,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_6_1.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 1.144853,
+   "lufs": -14.1,
+   "truePeak": -1.2,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_combo_6_2.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 1.150408,
+   "lufs": -14.1,
+   "truePeak": -1.4,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_dash_whoosh_1.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.658798,
+   "lufs": -14.0,
+   "truePeak": -2.1,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_dash_whoosh_2.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.654263,
+   "lufs": -14.0,
+   "truePeak": -2.3,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_draw_1.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.705896,
+   "lufs": -14.1,
+   "truePeak": -2.4,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_draw_2.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.714354,
+   "lufs": -14.1,
+   "truePeak": -2.7,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_parry_clang_1.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 2.214807,
+   "lufs": -14.0,
+   "truePeak": -2.8,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_parry_clang_2.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 2.178753,
+   "lufs": -14.0,
+   "truePeak": -1.7,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_sheath_click_1.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.6,
+   "lufs": -14.0,
+   "truePeak": -2.6,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_sheath_click_2.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 0.6,
+   "lufs": -14.0,
+   "truePeak": -2.9,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_tornado_spin_1.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 1.565125,
+   "lufs": -14.0,
+   "truePeak": -1.5,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "sfx/sabre_ult_slash_burst_1.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 2.78195,
+   "lufs": -14.1,
+   "truePeak": -1.2,
    "leadMs": 0.0,
    "ok": true
   },
@@ -1871,6 +2135,28 @@
    "dur": 2.075964,
    "lufs": -14.0,
    "truePeak": -5.9,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "voice/held_cry_sturmflut_m.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 2.000975,
+   "lufs": -14.1,
+   "truePeak": -4.4,
+   "leadMs": 0.0,
+   "ok": true
+  },
+  {
+   "file": "voice/held_cry_sturmflut_w.ogg",
+   "codec": "vorbis",
+   "rate": 44100,
+   "ch": 1,
+   "dur": 2.200975,
+   "lufs": -14.1,
+   "truePeak": -4.4,
    "leadMs": 0.0,
    "ok": true
   },

@@ -99,7 +99,9 @@ export type CinePoseId =
   | 'skyHand' | 'twoHandDraw' | 'thumbHilt' | 'crossJump' | 'sabreLeap' | 'fistLunge' | 'crouchWindup' | 'palmSphere'
   | 'flameArms' | 'palmSlam' | 'flowHands' | 'windGather' | 'rocketRise' | 'sunCrown' | 'crimsonArc'
   /** 4.93A: Sturmkrone der Fäuste, Weltenbrecher-Stand, Hand zum aufreißenden Himmel (Schwerkraft-Umkehr) */
-  | 'stormCrown' | 'worldBreaker' | 'gravityCall';
+  | 'stormCrown' | 'worldBreaker' | 'gravityCall'
+  /** 4.93B-1: Säbel diagonal vor dem Gesicht (Sturmflut der Hundert Schnitte) */
+  | 'tideCrown';
 /** Hand-Ziel im Figurenraum (x links, y oben ab den Füßen, z vorn; m): Anfang (x, y, z) → Ende (x, y, z) von Akt 1 */
 export type CineReach = readonly [number, number, number, number, number, number];
 /** Kampf-Pose der Figur in Akt 1 */
@@ -127,7 +129,9 @@ export type CineThreat =
   | 'meteors' | 'bladeWave' | 'dash' | 'saw' | 'armada' | 'fistFlood' | 'trench' | 'vortex' | 'dragons' | 'glacier' | 'tsunami'
   | 'tornado' | 'bolt' | 'sunRing' | 'sickleRain'
   /** 4.93A: 24 Blitzeinschläge um das Ziel, der Zentralschlag der Welten-Teilung, Vorhut und Koloss-Meteorit */
-  | 'boltOrbit' | 'worldSplit' | 'colossus';
+  | 'boltOrbit' | 'worldSplit' | 'colossus'
+  /** 4.93B-1: Teleport-Schnitt-Kaskade (sieben Blitz-Schnitte durch die Zielzone) */
+  | 'flurry';
 
 /** 4.93A: Zusatz der Kino-Endgame-Ultimates */
 export interface CineKino {
@@ -171,6 +175,12 @@ export interface UltimateCinematic {
   grade2?: { exposure: number; bloom: number };
   /** 4.93A: Kino-Endgame-Ultimate (vier Phasen, Impact-Frame nach Millisekunden, Hit-Stop 0,04) */
   kino?: CineKino;
+  /**
+   * 4.93B-1: Akt 3 richtet sich nach der Zone statt nach der Blickrichtung der Figur – „vorn“ heißt dann: von der Zone weg (der Treffer liegt
+   * hinter der Figur). Zu Fuß landet der Säbel-Kapitän mit dem Rücken zur Zone, am Steuerrad steht er ihr zugewandt; in beiden Fällen steht
+   * die Kamera auf der Gegenseite und blickt durch den Kapitän auf die aufbrechende Zone.
+   */
+  awayFromImpact3?: boolean;
 }
 
 /** 4.6J: Akt-2-Bildregelung blendet so schnell ein und am Beginn von Akt 3 aus (echte s) */
@@ -283,22 +293,35 @@ export const ULTIMATE_CINEMATICS: Readonly<Record<CataclysmKind, UltimateCinemat
     ],
     frames: 2, kick: 1.0, kickDir: 'fwd', slow3: [0.3, 1],
   },
+  // 4.93B-1 – Stufe 60, Säbel: „Sturmflut der Hundert Schnitte“ (3,10 s = 1,05 in drei Takten + 1,36 Kaskade bis zum siebten Schnitt + 0,69
+  // Klingen-Stakkato und Rücksteck-Finisher). Akt 3 läuft in leichter Zeitlupe (0,55 → 1), damit der Klick der Scheide sitzt.
   sevenSeas: {
-    kind: 'sevenSeas', title: 'Souverän-Orkan: Sieben-Meere-Zäsur',
+    kind: 'sevenSeas', title: 'Sturmflut der Hundert Schnitte',
     beats: [
-      'Sprung in die Luft mit golden-roten Säbel-Blitzen',
-      'Weite Halbkreis-Kamera hinter dem Kapitän: links und rechts geht die Geister-Armada aus goldenen Schiffsgeschützen in Stellung',
-      'Herabfahrende Blitz-Zäsur und Leuchtspur-Kanonensalve mit Impact-Frame',
+      'Helden-Nahaufnahme: der Säbel steht diagonal vor dem Gesicht, der Himmel kippt in tiefes Sturmgrau-Blau; Spiral-Orbit, während Salzwasser und Azur-Funken in die Klinge gesogen werden; die Klinge blitzt reinweiß',
+      'Gischt-Explosion – der Kapitän verschwindet; die Kamera umkreist die Zielzone, während er in sieben Teleport-Schnitten aus wechselnden Winkeln hindurchzuckt',
+      'Im siebten Schnitt das 4-Takt-Klingen-Stakkato; harter Schnitt auf die Landung hinter dem Ziel – Rückstecken, Klick, alle sieben Wunden brechen auf',
     ],
-    dur: [0.32, 0.4, 0.36],
-    pose: P('sabreLeap', 'Säbel-Sprung', { clip: [0.05, 0.15], crouch: 0.12, lean: 0.1, lift: 0.9, handR: 'griff', whirl: 6 }),
-    sky: 'stormSpiral', threat: 'armada',
+    dur: [1.05, 1.36, 0.69],
+    pose: P('tideCrown', 'Säbel diagonal vor dem Gesicht', { clip: [0.0, 0.1], crouch: 0.18, lean: 0.12, look: 0.06, twist: 0.3, lift: 0.15, handR: 'griff', reachR: [-0.1, 1.5, 0.3, -0.04, 1.6, 0.32], whirl: 8 }),
+    sky: 'stormSpiral', threat: 'flurry',
     shots: [
-      S(K('origin', 3.4, 0.4, 0.3, 'head', 0.1, 44), K('origin', 3.8, 0.55, -0.1, 'head', 0.6, 50), 'out'),
-      S(K('chest', 12, 1.9, 4, 'chest', 1, 58, 6), K('chest', 13, 4.4, 5.5, 'chest', 1.5, 60, 10), 'inOut'),
-      S(K('chest', 9, 3.3, 5, 'impact', 0, 60), K('impact', 30, 3.0, 12, 'impact', 0, 60), 'out'),
+      S(K('chest', 2.1, 0.55, 0.35, 'head', 0.1, 50), K('head', 1.5, 0.42, -0.06, 'head', -0.08, 39), 'out'),
+      // die Kaskade: langsamer Bogen um die Zielzone, die Blitze kommen aus wechselnden Richtungen ins Bild
+      S(K('impact', 14, 1.1, 4.5, 'impact', 1.2, 58, 0, 0.04), K('impact', 17, 1.95, 5.5, 'impact', 1, 62), 'linear'),
+      // Landung hinter dem Ziel: halbnah von der Gegenseite der Zone (`awayFromImpact3`: zu Fuß von vorn links, am Steuerrad über die
+      // Schulter), die aufbrechende Zone hinter dem Kapitän; zu Fuß sieht man so auch das Rückstecken in die linke Hüftscheide
+      S(K('chest', 3.4, 0.45, 0.2, 'chest', 0.12, 48, -0.6), K('chest', 4.3, 0.7, 0.5, 'chest', 0.4, 54, -1.6), 'out'),
     ],
-    frames: 3, kick: 1.1, kickDir: 'down', slow3: [0.3, 1],
+    frames: 4, kick: 1.35, kickDir: 'side', slow3: [0.55, 1], awayFromImpact3: true,
+    kino: kinoOf('saebel.u', [
+      // Takt 1: Helden-Nahaufnahme, der Säbel diagonal vor dem Gesicht (50° → 39° = −11°)
+      S(K('chest', 2.1, 0.55, 0.35, 'head', 0.1, 50), K('head', 1.5, 0.42, -0.06, 'head', -0.08, 39), 'out'),
+      // Takt 2: Spiral-Orbit um 120° – Salzwasser-Tropfen und Azur-Funken werden in die Klinge gesogen
+      S(K('head', 1.5, 0.42, -0.06, 'head', -0.08, 39), K('chest', 1.9, 2.49, 0.5, 'hand', 0.05, 41), 'inOut'),
+      // Takt 3: Apex-Überladung auf die reinweiß blitzende Klinge (36° = −14°), dann 55 ms Totenstille
+      S(K('chest', 1.9, 2.49, 0.5, 'hand', 0.05, 41), K('chest', 1.6, 2.6, 0.35, 'hand', 0.02, 36), 'snap'),
+    ]),
   },
   // 4.93A – Stufe 60, Schneller Faustkämpfer: „Sturmfaust der Tausend Blitze“ (3,55 s = 1,05 in drei Takten + 0,6 + 1,9)
   fistStorm: {
@@ -838,7 +861,7 @@ export class UltimateCinematics {
       e = cineEase(shot.ease, (tAct - bt.from) / Math.max(1e-4, bt.to - bt.from));
     } else e = cineEase(shot.ease, cut ? (second ? (u - cut.at) / Math.max(1e-4, 1 - cut.at) : u / Math.max(1e-4, cut.at)) : u);
     const A = shot.from, B = shot.to;
-    const yaw = a.yaw;
+    const yaw = act === 2 && d.awayFromImpact3 ? awayYaw(a) : a.yaw;
     const fwx = Math.sin(yaw), fwz = Math.cos(yaw);
     const pa = anchorOf(a, A.at), pb = anchorOf(a, B.at);
     PA.x = pa.x; PA.y = pa.y; PA.z = pa.z;
@@ -955,6 +978,12 @@ const TRY_CAM: CineCam = makeCam();
  * Hand-Ziel einer Pose in der Welt zum Anteil k (0 Anfang, 1 Ende von Akt 1): Figurenraum (x links, y oben ab den Füßen, z vorn) um die
  * Blickrichtung gedreht und an die Füße gesetzt. Schreibt in `out`.
  */
+/** 4.93B-1: Richtung von der Zone (Treffer) zur Figur (rad, wie `yaw`); liegt der Treffer unter der Figur, ihre Blickrichtung */
+export function awayYaw(a: CineAnchors): number {
+  const dx = a.feet.x - a.impact.x, dz = a.feet.z - a.impact.z;
+  return dx * dx + dz * dz > 1 ? Math.atan2(dx, dz) : a.yaw;
+}
+
 export function reachTarget(r: CineReach, k: number, feetX: number, feetY: number, feetZ: number, yaw: number, out: CinePoint): CinePoint {
   const e = smoother(k);
   const x = r[0] + (r[3] - r[0]) * e, y = r[1] + (r[4] - r[1]) * e, z = r[2] + (r[5] - r[2]) * e;

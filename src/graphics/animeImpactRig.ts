@@ -14,7 +14,11 @@ export type ImpactMode = 'none' | 'invert' | 'ink' | 'inkInv' | 'inkBlue' | 'ink
   | 'manga' | 'mangaInv';
 
 /** Ein Takt einer mehrtaktigen Manga-Folge (`graphics/endgameDirector.ts`, `MANGA_SEQUENCES`) */
-export interface ImpactBeat { readonly ms: number; readonly pol: 'ink' | 'paper' }
+export interface ImpactBeat {
+  readonly ms: number; readonly pol: 'ink' | 'paper';
+  /** 4.93B-1: Schnitt-Winkel des Takts (Klingen-Stakkato): diagonal links, diagonal rechts, waagerecht, X-Kreuz */
+  readonly cut?: 'diagL' | 'diagR' | 'horiz' | 'cross';
+}
 /** Stile der zeitgesteuerten Impact-Frames (4.93A) */
 export type TimedImpactStyle = 'ink' | 'inkInv' | 'inkBlue';
 
@@ -56,6 +60,8 @@ export class AnimeImpactRig {
   beatsShown = 0;
   /** gerade gezeigter Takt (−1 = keine Folge) */
   get beat(): number { return this.beats ? this.beatIdx : -1; }
+  /** 4.93B-1: Schnitt-Winkel des gerade gezeigten Takts ('' = keiner) */
+  get cut(): string { return this.beats && this.mode !== 'none' ? (this.beats[this.beatIdx].cut ?? '') : ''; }
 
   /** Laufen noch Impact-Bilder? */
   get active(): boolean { return this.frames > 0 || this.ms > 0; }

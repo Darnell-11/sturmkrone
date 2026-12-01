@@ -42,6 +42,16 @@ function ult(id: string, label: string, clip: string, dur: number, u: UltIn, hit
  * Nachbeben gehört zur Choreografie; der Kapitän kehrt danach in seine Ausgangshaltung bzw. ans Steuerrad zurück).
  */
 export const KINO_ULT_CHARGE = 0.36;
+/**
+ * 4.93B-1 „Sturmflut der Hundert Schnitte“ in Spielzeit nach dem Aufladen: Einschlag (Gischt-Explosion, die Kaskade beginnt), Verzug bis zum
+ * siebten Schnitt (Treffermoment), die sieben Schnitte, Klick der Scheide nach dem Treffermoment (Akt 3 läuft in leichter Zeitlupe) und Dauer.
+ * Akt 2 läuft in Echtzeit: Zeiten = Echtzeit der Zeitachse (`SABRE_ULT` in graphics/endgameDirector.ts) minus 1,05 s.
+ */
+export const SABRE_ULT_STRIKE = 0.12;
+export const SABRE_ULT_LAG = 1.24;
+export const SABRE_ULT_CUT_T: readonly number[] = [0.15, 0.35, 0.53, 0.71, 0.89, 1.08, 1.36];
+export const SABRE_ULT_CLICK = 0.17;
+export const SABRE_ULT_DUR = 1.75;
 function kinoUlt(m: ActionMove): ActionMove {
   m.cancel = Math.max(m.cancel, m.dur - 0.2);
   return m;
@@ -60,15 +70,20 @@ export const ULTIMATES: Partial<Record<ActionStyleId, ActionMove>> = {
     [{ shape: 'line', range: 150, width: 180, grow: true, at: [0.13, 0.75], dmg: 7, poise: 220, knock: 16, launch: 7, fling: 20, hitstop: 0.12, shake: 1.2, vfx: 'klinge' }],
     { from: 0.38, to: 0.9 }),
 
-  saebel: ult('saebel.u', 'Souverän-Orkan: Sieben-Meere-Zäsur', 'Melee_1H_Attack_Jump_Chop', 0.95,
-    // 4.6D: Akzent golden-rot statt violett (aus großer Höhe überstrahlte das Violett das ganze Bild); Violett bleibt nur im dunklen Mantel.
-    // 4.6I: Sprung in Akt 2, der Hieb (Clip-Fenster 0,45) fällt genau auf den Einschlag 0,38 s – Blitz-Zäsur und erste Salve im Impact-Frame
-    { kind: 'sevenSeas', strikeAt: 0.38, reach: 46, width: 34, center: 20, shot: 'sky', color: '#FFD27A', accent: '#FF3A2A', frames: 3 },
+  // 4.93B-1 Stufe 60, Pfad 3 (Säbel) – „Sturmflut der Hundert Schnitte“ (3,10 s, Kino-Endgame-Regie): Akt 1 (1,05 s) drei Takte mit dem Säbel
+  // diagonal vor dem Gesicht; Akt 2 (≈ Echtzeit) die Gischt-Explosion beim Einschlag (0,12 s nach dem Aufladen) und sieben Teleport-Schnitte
+  // durch die Zielzone – jeder trifft leicht und markiert; der siebte ist der Treffermoment (`strikeAt + lag` = 1,36 s, 4-Takt-Klingen-
+  // Stakkato); im Rücksteck-Finisher (Klick der Scheide, `SABRE_ULT_CLICK` Spielzeit danach) brechen alle markierten Wunden zugleich auf.
+  // Die Kaskade bewegt die Figur nicht (die Welt setzt sie bei der Landung hinter das Ziel, am Steuerrad bleibt der Kapitän am Bug).
+  saebel: kinoUlt(ult('saebel.u', 'Sturmflut der Hundert Schnitte', 'Melee_1H_Attack_Slice_Horizontal', SABRE_ULT_DUR,
+    { kind: 'sevenSeas', charge: KINO_ULT_CHARGE, strikeAt: SABRE_ULT_STRIKE, lag: SABRE_ULT_LAG, reach: 26, width: 18, center: 9, color: '#00E5FF', accent: '#E8FDFF', frames: 4 },
     [
-      ...ticks(5, 0.4, 0.55, { shape: 'circle', offset: 14, range: 10, dmg: 0.55, poise: 30, knock: 6, status: 'shock', statusDur: 1.5, vfx: 'blitz' }),
-      // drei Salven der Geister-Armada (Welt: 0 / 0,08 / 0,16 s nach dem Einschlag)
-      ...ticks(3, 0.41, 0.62, { shape: 'circle', offset: 20, range: 16, dmg: 1.4, poise: 60, knock: 14, fling: 16, launch: 5, vfx: 'kanone' }, { hitstop: 0.12, shake: 1.1 }),
-    ], { rise: 13, airOk: true, from: 0.15, to: 0.9 }),
+      ...SABRE_ULT_CUT_T.slice(0, 6).map((t): HitIn => ({ shape: 'circle', offset: 9, range: 8, at: [t / SABRE_ULT_DUR, (t + 0.05) / SABRE_ULT_DUR], dmg: 0.3, poise: 30, knock: 1, hitstop: 0, shake: 0, vfx: 'wasser' })),
+      { shape: 'circle', offset: 9, range: 9, at: [SABRE_ULT_CUT_T[6] / SABRE_ULT_DUR, (SABRE_ULT_CUT_T[6] + 0.05) / SABRE_ULT_DUR], dmg: 0.9, poise: 120, knock: 2, hitstop: 0, shake: 0, vfx: 'wasser' },
+      // die sieben Wunden: markiert während der Kaskade, alle zugleich beim Klick der Scheide
+      { shape: 'circle', offset: 9, range: 10, at: [0.05 / SABRE_ULT_DUR, (SABRE_ULT_CUT_T[6] + 0.06) / SABRE_ULT_DUR], delayTo: SABRE_ULT_STRIKE + SABRE_ULT_LAG + SABRE_ULT_CLICK, dmg: 4.4, poise: 220, knock: 12, launch: 5, fling: 16, hitstop: 0, shake: 0, vfx: 'blitz' },
+    ],
+    { from: 0.1, to: 0.62, afterimage: true })),
 
   // Doppelklinge: Überschall-Vorstoß (40 m in 0,34 s) direkt hinter der Kreissäge; was sie durchfräst, bricht im Impact-Frame in vier Teile
   doppel: ult('doppel.u', 'Klingen-Zyklon: Tausend-Schnitt-Wirbel', 'Melee_2H_Attack_Spinning', 0.8,

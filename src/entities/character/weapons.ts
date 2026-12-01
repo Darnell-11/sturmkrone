@@ -45,6 +45,7 @@ function sword(length: number, width: number, curve: number, look: WeaponLook, t
   const bladeMat = toon({ color: look.blade, spec: 1, forge: 'stahl', roughness: 0.22, emissive: look.glow ? new Color(look.blade).multiplyScalar(0.35) : 0x000000 });
   const blade = new Mesh(bladeGeo(length, width, curve), bladeMat);
   blade.position.y = 0.12;
+  blade.userData.role = 'steel';
   g.add(blade);
   const guard = new Mesh(new BoxGeometry(width * 2.4, 0.04, 0.07), toon({ color: GUARD, spec: 0.8 }));
   guard.position.y = 0.11;
@@ -98,10 +99,25 @@ function glbWeapon(model: string, look: WeaponLook, trail: [number, number, numb
     }
     const mesh = new Mesh(geo, mat);
     mesh.castShadow = true;
+    // 4.93B-1: Rolle merken – das Randlicht der Klinge (Gezeiten-Rhythmus) leuchtet nur auf Klinge und Schneide
+    mesh.userData.role = role;
     g.add(mesh);
   }
   addOutlines(g, 0.7);
   trailMarks(g, trail[0], trail[1], trail[2]);
+  return g;
+}
+
+/**
+ * 4.93B-1: Hüftscheide des Säbels (Blender `w_saebel_scheide`, tools/blender/build_scheide.py) im Raum der Handhalterung – ein gesteckter
+ * Säbel sitzt genau auf ihrem Ursprung. Dieselben Material-Rollen wie der Säbel (kein neues Shader-Programm). null, solange das Säbel-Kit
+ * nicht geladen ist (es lädt auf Abruf).
+ */
+export function scabbardFor(look: WeaponLook = { blade: '#C9D2DA' }): Group | null {
+  const g = glbWeapon('w_saebel_scheide', look, [0, 0.1, 0]);
+  if (!g) return null;
+  for (const c of [...g.children]) if (c.name === 'trailBase' || c.name === 'trailTip') g.remove(c);
+  g.name = 'saebelScheide';
   return g;
 }
 

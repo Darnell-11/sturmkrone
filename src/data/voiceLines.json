@@ -9,6 +9,7 @@
     { "id": "cry_weltenbrecher", "speaker": "held", "text": "Weltenbrecher – Erdspalter!" },
     { "id": "cry_himmelssturz", "speaker": "held", "text": "Himmelssturz!" },
     { "id": "cry_sturmfaust", "speaker": "held", "text": "Sturmfaust – entfesselt!" },
+    { "id": "cry_sturmflut", "speaker": "held", "text": "Sturmflut der Hundert Schnitte!" },
     { "id": "combo_1", "speaker": "held", "text": "Nimm das!" },
     { "id": "combo_2", "speaker": "held", "text": "Und noch einer!" },
     { "id": "combo_3", "speaker": "held", "text": "Jetzt!" },

@@ -25,7 +25,9 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { ROLES, type AnimRole, type ClipRef } from '../../data/animations';
 import { genderOf, type CharacterLook } from '../../data/characterParts';
 import { addOutlines } from '../../render/outline';
-import { CHARACTER_INK, extendToon, toon, toonChar, toonFx, type Surface, type ToonFxUniforms } from '../../render/toon';
+import { CHARACTER_INK, cloneToon, extendToon, toon, toonChar, toonFx, type Surface, type ToonFxUniforms } from '../../render/toon';
+import { SABRE_TUNING } from '../../data/sabreForms';
+import { scabbardFor } from './weapons';
 import { disposeMaterial } from '../../render/dispose';
 import { audio } from '../../audio/audio';
 import { WeaponTrail } from '../../render/weaponTrail';
@@ -1508,6 +1510,7 @@ export class Character {
       this.eyeGlow(rx.glow);
     }
     this.syncCull();
+    this.stepSabreAnim(dt);
     this.updateCape(dt);
     if (this.lamp) {
       // die Laterne pendelt leicht, beim Gehen stärker
@@ -1538,6 +1541,8 @@ export class Character {
   lookAt(x: number | null, y = 0, z = 0) { this.rigX?.lookAt(x, y, z); }
   setMood(id: ExpressionId, k = 1) { this.rigX?.setMood(id, k); }
   setReady(k: number) { this.rigX?.setReady(k); }
+  /** 4.93B-1: Korsaren-Fechthaltung (0 … 1) und Sprint mit nachgezogener Klinge (0 … 1) – nur Säbel */
+  setFence(k: number, sprint = 0) { const r = this.rigX; if (r) { r.fence.k = k; r.fence.sprint = sprint; } }
   /** Aufprall nach Sprung oder Sturz (m/s) */
   land(impact: number) { this.rigX?.land(impact); }
   /** Sprechen: Mund und Gesten für sec Sekunden */
@@ -1575,6 +1580,25 @@ export class Character {
     }
   }
 
+  /**
+   * 4.93B-1: Ansatz und Spitze der Klinge in der rechten Hand (Welt, schreibt in `base`/`tip`); false = keine Klinge in der Hand
+   * (weggesteckt oder leer). Nutzt die Lichtschweif-Marken des Säbels, sonst die Klingenlänge entlang der lokalen y-Achse.
+   */
+  bladeLine(base: V3, tip: V3): boolean {
+    if (this.sheath) return false;
+    const slot = this.sockets.node('mainHand');
+    const o = slot && slot.children.length ? slot.children[0] : null;
+    if (!o || typeof o.userData.bladeLen !== 'number') return false;
+    let b: Object3D | null = null, t: Object3D | null = null;
+    for (let i = 0; i < o.children.length; i++) { const c = o.children[i]; if (c.name === 'trailBase') b = c; else if (c.name === 'trailTip') t = c; }
+    if (b && t) { b.getWorldPosition(base); t.getWorldPosition(tip); return true; }
+    const L = o.userData.bladeLen as number;
+    o.updateWorldMatrix(true, false);
+    base.set(0, L * 0.3, 0).applyMatrix4(o.matrixWorld);
+    tip.set(0, L, 0).applyMatrix4(o.matrixWorld);
+    return true;
+  }
+
   /** Objekt in eine Hand legen ('r' oder 'l'). null entfernt. */
   /** Waffen aus Modellen der Ausrüstung (Entermesser rechts, Parierdolch links) und ob rechts gerade ein Säbel liegt */
   private heldSkin: { r: Object3D | null; l: Object3D | null } = { r: null, l: null };
@@ -1606,7 +1630,8 @@ export class Character {
     // ein Schild links verdeckt die Laterne an der linken Hüfte: sie wechselt dann die Seite
     // (die Halterung schaut mit dem Rücken zum Körper: beim Seitenwechsel mitdrehen)
     if (side === 'l' && this.lamp && this.vroid) {
-      const left = !obj?.userData.wide;
+      // 4.93B-1: am Säbel hängt links die Hüftscheide – die Laterne bleibt dann rechts
+      const left = !obj?.userData.wide && !this.scabbard;
       const node = this.rigX?.sockets.get(left ? 'hipLeft' : 'hipRight');
       if (node && this.lamp.parent !== node) { node.add(this.lamp); this.lamp.position.set(0, 0, 0); }
       this.lamp.rotation.y = left ? Math.PI : 0;
@@ -1615,7 +1640,174 @@ export class Character {
     // Länge der Klinge für die Rückenwaffe (Modelle aus Blender: Entermesser rechts, Parierdolch links)
     if (obj && obj === this.heldSkin.r) obj.userData.bladeLen ??= SHEATH_LEN.entermesser;
     if (obj && obj === this.heldSkin.l) obj.userData.bladeLen ??= SHEATH_LEN.dolch;
+    if (side === 'r') { this.cancelSabreAnim(); this.bladeGlowK = -1; this.fitScabbard(); }
     if (sh) this.sheathe(true, sh.grip, sh.all);
+  }
+
+  // ---------- 4.93B-1 Säbel: Hüftscheide, Zieh- und Rücksteck-Regie, Klingen-Leuchten ----------
+
+  /** Hüftscheide (nur mit Säbel in der rechten Hand; hängt an der linken Hüfte, auch an den Figuren der Mitspieler) */
+  private scabbard: Group | null = null;
+  /** Rücksteck-Animation: Zeit (−1 = keine), Klinge, ihre Lage in der Hand, Griff-Haltung danach */
+  private readonly sabreAnim = { t: -1, obj: null as Object3D | null, p0: new V3(), q0: new Quaternion(), s0: new V3(1, 1, 1), grip: 0.3 };
+  /** Ereignisse der Scheide (Klang, Glanz): 'draw' beim Ziehen, 'click' beim Einrasten – Ort = Scheidenmündung in Welt */
+  onSabreSheath: ((kind: 'draw' | 'click', x: number, y: number, z: number) => void) | null = null;
+  private bladeGlowK = 0;
+
+  /** Trägt die Figur gerade einen Säbel (Hüftscheide)? */
+  get hasScabbard(): boolean { return !!this.scabbard; }
+  /** Läuft gerade die Rücksteck-Animation? */
+  get sheathing(): boolean { return this.sabreAnim.t >= 0; }
+
+  /** Hüftscheide an- bzw. abhängen (nur mit Säbel); ohne geladenes Säbel-Kit bleibt sie weg, bis die Waffe neu angelegt wird */
+  private fitScabbard() {
+    if (!this.sabre || !this.vroid) {
+      if (this.scabbard) { this.scabbard.removeFromParent(); disposeObject(this.scabbard); this.scabbard = null; }
+      return;
+    }
+    if (!this.scabbard) {
+      const sc = scabbardFor();
+      if (!sc) return;
+      this.stylize(sc);
+      this.scabbard = sc;
+    }
+    const node = this.rigX?.sockets.get('hipLeft');
+    if (node && this.scabbard.parent !== node) node.add(this.scabbard);
+    this.scabbard.position.copy(SCABBARD_POS);
+    this.scabbard.quaternion.copy(SCABBARD_Q);
+    // die Laterne weicht auf die rechte Hüfte aus (die Halterung schaut mit dem Rücken zum Körper)
+    if (this.lamp) {
+      const r = this.rigX?.sockets.get('hipRight');
+      if (r && this.lamp.parent !== r) { r.add(this.lamp); this.lamp.position.set(0, 0, 0); }
+      this.lamp.rotation.y = 0;
+    }
+  }
+
+  /** Säbel-Kit nachgeladen: Hüftscheide anhängen und einen weggesteckten Säbel neu in sie stecken */
+  refitScabbard() {
+    if (!this.sabre || this.scabbard) return;
+    const sh = this.sheath;
+    if (sh) this.unsheatheNow();
+    this.fitScabbard();
+    if (sh) this.sheathe(true, sh.grip, sh.all);
+  }
+
+  /** Mündung der Scheide in Welt (Ziel des Glanzes und des Klangs) */
+  private scabbardMouth(out: V3): V3 {
+    if (this.scabbard) return this.scabbard.localToWorld(out.set(0, 0.11, 0));
+    return this.holder.getWorldPosition(out).setY(out.y + 1);
+  }
+
+  private emitSheath(kind: 'draw' | 'click') {
+    if (!this.onSabreSheath) return;
+    const p = this.scabbardMouth(_sab.P);
+    this.onSabreSheath(kind, p.x, p.y, p.z);
+  }
+
+  /**
+   * Säbel wegstecken (mit Regie) bzw. ziehen. Wegstecken: ein Klingen-Wirbel aus dem Handgelenk, dann gleitet die Klinge in die Scheide und
+   * rastet mit einem Klick ein (`SABRE_TUNING.sheathDur`). Ziehen: sofort, mit einem Glanz an der Scheidenmündung. Ohne Scheide wie `sheathe`.
+   */
+  sheatheSabre(on: boolean, grip = 0.3) {
+    if (!this.scabbard) { this.sheathe(on, grip, false); return; }
+    const a = this.sabreAnim;
+    if (!on) {
+      if (a.t >= 0) { this.cancelSabreAnim(); return; }
+      if (this.sheath) { this.sheathe(false); this.emitSheath('draw'); }
+      return;
+    }
+    if (this.sheath || a.t >= 0) return;
+    const o = this.sockets.node('mainHand')?.children[0] ?? null;
+    if (!o) return;
+    a.t = 0; a.obj = o; a.grip = grip;
+    a.p0.copy(o.position); a.q0.copy(o.quaternion); a.s0.copy(o.scale);
+  }
+
+  /**
+   * 4.93B-1: Rückstecken ohne Wirbel (Ultimate-Finisher: die Klinge gleitet nur noch in die Scheide); `finishSheath` rastet sofort ein (Klick
+   * genau im Takt der Regie)
+   */
+  sheatheSabreQuick(grip = 0.3) {
+    this.sheatheSabre(true, grip);
+    const a = this.sabreAnim;
+    if (a.t >= 0 && a.t < SABRE_TUNING.sheathSpin) a.t = SABRE_TUNING.sheathSpin;
+  }
+  finishSheath() {
+    const a = this.sabreAnim;
+    if (a.t < 0) { if (!this.sheath && this.scabbard) { this.sheathe(true, 0.3, false); this.emitSheath('click'); } return; }
+    a.t = SABRE_TUNING.sheathDur + 1;
+    this.stepSabreAnim(0);
+  }
+
+  /** Rücksteck-Animation abbrechen (Angriff, neue Waffe): die Klinge liegt wieder in der Hand */
+  private cancelSabreAnim() {
+    const a = this.sabreAnim;
+    if (a.t < 0) return;
+    if (a.obj) { a.obj.position.copy(a.p0); a.obj.quaternion.copy(a.q0); a.obj.scale.copy(a.s0); }
+    a.t = -1; a.obj = null;
+  }
+
+  /** je Bild: Wirbel, Gleiten, Einrasten */
+  private stepSabreAnim(dt: number) {
+    const a = this.sabreAnim, o = a.obj;
+    if (a.t < 0 || !o) return;
+    const slot = o.parent, sc = this.scabbard;
+    if (!slot || !sc) { this.cancelSabreAnim(); return; }
+    a.t += dt;
+    const D = SABRE_TUNING.sheathDur, S = SABRE_TUNING.sheathSpin;
+    if (a.t < S) {
+      // Klingen-Wirbel aus dem Handgelenk: eine volle Drehung um die Querachse der Hand
+      const w = a.t / S, e = w * w * (3 - 2 * w);
+      o.position.copy(a.p0); o.scale.copy(a.s0);
+      o.quaternion.copy(a.q0).multiply(_sab.Q.setFromAxisAngle(_xAxis, -Math.PI * 2 * e));
+      return;
+    }
+    if (a.t < D) {
+      // die Klinge gleitet aus der Hand in die Scheide: Weltlage überblenden, als Kind der Hand gesetzt
+      const w = (a.t - S) / Math.max(1e-3, D - S), e = w * w * (3 - 2 * w);
+      _sab.M.compose(a.p0, a.q0, a.s0).premultiply(slot.matrixWorld).decompose(_sab.PA, _sab.QA, _sab.SA);
+      sc.updateWorldMatrix(true, false);
+      sc.matrixWorld.decompose(_sab.PB, _sab.QB, _sab.SB);
+      _sab.PA.lerp(_sab.PB, e); _sab.QA.slerp(_sab.QB, e); _sab.SA.lerp(_sab.SB, e);
+      _sab.M.compose(_sab.PA, _sab.QA, _sab.SA).premultiply(_sab.MI.copy(slot.matrixWorld).invert());
+      _sab.M.decompose(o.position, o.quaternion, o.scale);
+      return;
+    }
+    // eingerastet: Hand-Lage zurück (sheathe merkt sie sich), dann in die Scheide und Klick
+    o.position.copy(a.p0); o.quaternion.copy(a.q0); o.scale.copy(a.s0);
+    a.t = -1; a.obj = null;
+    this.sheathe(true, a.grip, false);
+    this.emitSheath('click');
+  }
+
+  /**
+   * Klingen-Leuchten (Gezeiten-Rhythmus, 0 … 1,5): Azur-Eigenleuchten auf Klinge und Schneide des Säbels, das mit jedem Stapel heller über das
+   * Fresnel-Randlicht hinaus glüht. Eigene Materialkopien je Figur (`cloneToon`: dasselbe Shader-Programm), nie das geteilte Material färben.
+   */
+  setBladeGlow(k: number, color: ColorRepresentation = SABRE_GLOW) {
+    const v = !(k > 0.01) ? 0 : Math.min(1.5, k);
+    if (Math.abs(v - this.bladeGlowK) < 0.01) return;
+    this.bladeGlowK = v;
+    const r = this.sockets.node('mainHand')?.children[0] ?? this.sheath?.items.find((it) => it.side === 'r')?.obj ?? null;
+    if (!r) return;
+    _sab.C.set(color);
+    r.traverse((o) => {
+      const m = o as Mesh;
+      const role = m.userData?.role;
+      if (!m.isMesh || (role !== 'steel' && role !== 'edge') || Array.isArray(m.material)) return;
+      let mat = m.material as MeshToonMaterial;
+      if (!mat.emissive) return;
+      if (!this.fxMats.includes(mat)) {
+        if (v === 0) return;
+        m.userData.baseEmissive ??= mat.emissive.clone();
+        mat = cloneToon(mat);
+        this.fxMats.push(mat);
+        m.material = mat;
+      }
+      const base = m.userData.baseEmissive as Color | undefined;
+      mat.emissive.copy(_sab.C).multiplyScalar(v * (role === 'edge' ? 1.1 : 0.5));
+      if (base) mat.emissive.add(base);
+    });
   }
 
   /** 4.6G: weggesteckte Waffen (Rücken-Socket) samt ihrer Lage in der Hand */
@@ -1638,7 +1830,9 @@ export class Character {
     const slots = { r: this.sockets.node('mainHand'), l: this.sockets.node('offHand') };
     const held = { r: slots.r?.children[0] ?? null, l: slots.l?.children[0] ?? null };
     const blade = (o: Object3D | null) => !!o && typeof o.userData.bladeLen === 'number';
-    const double = blade(held.r) && blade(held.l);
+    // 4.93B-1: der Säbel steckt in der Hüftscheide – ein Parierdolch daneben liegt dann allein (nicht gekreuzt) auf dem Rücken
+    const hip = this.sabre && !!this.scabbard;
+    const double = blade(held.r) && blade(held.l) && !hip;
     const covered = !!this.rigX?.cloth?.isOn('cape');
     const clear = this.sheathClear();
     const items: NonNullable<Character['sheath']>['items'] = [];
@@ -1649,7 +1843,13 @@ export class Character {
       const wide = !!o.userData.wide;
       if (!blade(o) && !wide && !all) continue;
       items.push({ obj: o, side, pos: o.position.clone(), quat: o.quaternion.clone(), scale: o.scale.clone(), visible: o.visible });
-      if (back && blade(o)) {
+      if (hip && side === 'r' && blade(o)) {
+        this.scabbard!.add(o);
+        o.position.set(0, 0, 0);
+        o.quaternion.identity();
+        o.scale.setScalar(1);
+        o.visible = true;
+      } else if (back && blade(o)) {
         const p = sheathPose(o.userData.bladeLen as number, side, double, clear);
         back.add(o);
         o.position.set(p.hx, p.hy, p.z);
@@ -1700,8 +1900,10 @@ export class Character {
   dispose() {
     Character.moving.delete(this);
     Character.all.delete(this);
-    // weggesteckte Waffen hängen am Rücken-Socket: zurück in die Hände, damit sie mit der Figur freigegeben werden
+    // weggesteckte Waffen hängen am Rücken-Socket bzw. in der Hüftscheide: zurück in die Hände, damit sie mit der Figur freigegeben werden
+    this.cancelSabreAnim();
     this.unsheatheNow();
+    if (this.scabbard) { this.scabbard.removeFromParent(); disposeObject(this.scabbard); this.scabbard = null; }
     this.rigX?.sockets.clear();
     Character.lamped.delete(this);
     unregisterCulled(this.holder);
@@ -1720,7 +1922,24 @@ export class Character {
   }
 }
 
-const _zAxis = new V3(0, 0, 1), _yAxis = new V3(0, 1, 0);
+const _zAxis = new V3(0, 0, 1), _yAxis = new V3(0, 1, 0), _xAxis = new V3(1, 0, 0);
+
+/** 4.93B-1: Azur des Klingen-Leuchtens (Gezeiten-Rhythmus) */
+const SABRE_GLOW = '#00E5FF';
+/**
+ * Lage der Hüftscheide im Socket `hipLeft` (+Z vorn, +Y oben, +X zur linken Körperseite, m): die Mündung sitzt vorn an der linken Hüfte, die
+ * Klinge (lokal +Y) läuft schräg nach hinten unten und leicht nach außen, die Krümmung (lokal +X) zeigt nach unten-vorn – die Spitze hebt sich.
+ */
+const SCABBARD_POS = new V3(0.07, -0.04, 0.1);
+const SCABBARD_Q = (() => {
+  const y = new V3(0.1, -0.55, -0.83).normalize();
+  const x = new V3(0, -0.83, 0.55);
+  x.sub(y.clone().multiplyScalar(x.dot(y))).normalize();
+  const z = new V3().crossVectors(x, y).normalize();
+  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, z));
+})();
+/** wiederverwendete Rechenobjekte der Scheiden-Regie (keine Speicheranforderung je Bild) */
+const _sab = { P: new V3(), PA: new V3(), PB: new V3(), SA: new V3(), SB: new V3(), Q: new Quaternion(), QA: new Quaternion(), QB: new Quaternion(), M: new Matrix4(), MI: new Matrix4(), C: new Color() };
 
 /**
  * Geometrie freigeben, die ihre Punktdaten mit der Grundfigur teilt: nur was der Figur allein gehört.

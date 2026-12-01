@@ -119,7 +119,7 @@ import { sightGridHit, sightGridOf } from '../graphics/sightGrid';
 import { CataclysmFx } from '../combat/cataclysmFx';
 import { loadVfxMeshes, vfxMeshesReady } from '../graphics/vfxMeshes';
 import { BOSS_MODELS, streamGearModels } from '../entities/character/gear/glbGear';
-import { AnimeVfxForge } from '../graphics/animeVfxForge';
+import { AnimeVfxForge, bu } from '../graphics/animeVfxForge';
 import { CataclysmDirector } from './cataclysmDirector';
 import { createFighter, type FighterState } from '../combat/actionCombatEngine';
 import { skyfallShift, type ShipFootprint } from '../combat/skyfallClearance';
@@ -127,7 +127,9 @@ import { OfficerAssistDirector, type AssistHost } from './officerAssistDirector'
 import type { AssistView } from '../ui/fighterHud';
 import type { ActionHit, ActionMove, ActionSkill, UltimateSpec } from '../data/actionKit';
 import { decisiveHit, formCinema, geistCinema, hitReach, projectileTime, type FormCinema } from '../graphics/formCinema';
-import { DIRECTOR_PHASES, DIRECTOR_TIMELINES, EndgameDirector, directorTimeline, formTimeline, isBrawlerStyle, stageAt, ultimateActionOf, type DirectorTimeline } from '../graphics/endgameDirector';
+import { DIRECTOR_PHASES, DIRECTOR_TIMELINES, EndgameDirector, SABRE_ULT, autoActionOf, directorTimeline, formTimeline, isKinoStyle, isSabreStyle, stageAt, ultimateActionOf, type DirectorTimeline } from '../graphics/endgameDirector';
+import { SABRE_COMBO, SABRE_KIT, SABRE_SFX, SABRE_TUNING, danceRate } from '../data/sabreForms';
+import { loadSabreVfx } from '../graphics/vfxMeshes';
 import { bearingTo, cannonStationFor, combatModeOf, stationSide, type CannonStation, type CombatMode } from '../combat/combatModes';
 import { CombatSystem } from '../combat/combat';
 import type { LootDrop } from '../data/loot';
@@ -315,6 +317,10 @@ function visibleIn(o: Object3D, root: Object3D): boolean {
   return false;
 }
 const CINE_TMP = new Vector3();
+/** 4.93B-1: Klänge des Säbel-Kits (zwölf Effekte und die Sprachzeile des Ultimates) */
+const SABRE_KIT_AUDIO: readonly string[] = [...SABRE_KIT.sounds, `voice.${SABRE_KIT.voice}`];
+/** 4.93B-1: Landeabstände hinter dem Ziel (m), der Reihe nach versucht */
+const SABRE_LAND_STEPS = [SABRE_ULT.landBehind, 6, 4.5, 2.5] as const;
 const CINE_TMP2 = new Vector3();
 const CINE_P = { x: 0, y: 0, z: 0 };
 const CINE_KICK = { x: 0, y: 0, z: 0 };
@@ -1402,6 +1408,8 @@ export class SeaWorld {
     this.assets = assets;
     this.player?.dispose();
     this.player = new Character(assets, look, true);
+    // 4.93B-1: Säbel ziehen bzw. einrasten – Glanz an der Scheidenmündung und Klang
+    this.player.onSabreSheath = this.onSabreSheath;
     this.scene.add(this.player.holder);
     if (overlay) this.overlay = overlay;
     if (!this.combat && this.overlay) {
@@ -1524,10 +1532,18 @@ export class SeaWorld {
       onFormHit: (slot, mv, h, f) => this.formAct2(slot, mv, h, f),
       // 4.93A: Aufprall eines Faustkämpfers (Sturzangriff aus der Luft): Stoßkrone, Risse bzw. Gischt aus den Blender-Netzen statt Ring + Riss + Siegel
       onGroundSlam: (x, y, z, r, f) => {
-        if (!isBrawlerStyle(f.style)) return;
-        this.cataclysm.kino.formImpact(DIRECTOR_TIMELINES[`${f.style}.l4`], x, y, z, f.yaw, Math.max(0.7, Math.min(1.6, r / 4)), false);
-        audio.kinoImpact(`${f.style}.l4`, -1, { x, y, z }, !this.ground.islandAt(x, z), 0.8);
+        const au = autoActionOf(f.style);
+        if (!au) return;
+        this.cataclysm.kino.formImpact(DIRECTOR_TIMELINES[au.id], x, y, z, f.yaw, Math.max(0.7, Math.min(1.6, r / 4)), false);
+        audio.kinoImpact(au.id, -1, { x, y, z }, !this.ground.islandAt(x, z), 0.8);
       },
+      // 4.93B-1 Säbel: Gezeiten-Rhythmus, Gischt-Sicheln, Gezeiten-Parade
+      onTide: (stacks, gained, f) => this.sabreTide(stacks, gained, f),
+      onSickle: (stacks, f) => {
+        this.cataclysm.kino.tideSickle(f.x, f.y, f.z, f.yaw, stacks);
+        audio.sabre(SABRE_SFX.dash, 0.32, { x: f.x, y: f.y + 1, z: f.z }, 1.3);
+      },
+      onParry: (landed, f) => this.sabreParry(landed, f),
       // 4.93A: jede Stufe des Standard-Angriffs (Kette, Verzweigung, Schwer, Luft, Meteor, Finisher) geht beim Start an die Mitspieler –
       // sie sehen den Clip an der Figur und im Treffermoment die Wirkung. Formen und Ultimates melden sich selbst (auch beim Start).
       onMove: (mv, kind, f) => {
@@ -1543,6 +1559,8 @@ export class SeaWorld {
       },
       onSwing: (mv, h, f) => {
         const st = ACTION_STYLES[f.style];
+        // 4.93B-1: die einzelnen Schnitte der Säbel-Formen (Zehnfach-Tanz mit steigender Tonhöhe, Halbmond-Salve, Tornado, Wirbelklinge)
+        if (isSabreStyle(f.style) && f.moveKind === 'skill') this.sabreTick(mv, h, f);
         // 4.93A: Regie-Aktionen (Formen der ausgebauten Klassen) haben ihre eigene 4-Phasen-Regie – kein alter Standard-Effekt, kein
         // Einzelton, keine zweite Übertragung (die Form ging beim Start an die Mitspieler)
         if (!this.kino.legacyAllowed(mv.id)) { this.kinoStats.legacyBlocked++; return; }
@@ -1563,6 +1581,8 @@ export class SeaWorld {
         // 4.93A: der vierte Schlag der Faustkämpfer-Kette (Vakuum-Stoß, Erd-Schmetterschlag) ist eine Regie-Aktion
         const tl = directorTimeline(mv.id);
         if (tl) { this.kinoAutoHit(tl, mv, h, f); return; }
+        // 4.93B-1: die Stufen 1 – 5 der 6er-Speed-Kombo – je Stufe eigene Schnittspur, eigener Klang, leichte Kamera-Neigung
+        if (isSabreStyle(f.style) && !mv.air) { const sg = chainStage(swingCode(f.style, mv.id)); if (sg >= 1 && sg <= 5) { if (mv.hits.indexOf(h) === 0) this.sabreStage(sg, f); return; } }
         this.cataclysm.slashFx(h, f, mv.color || st.color, mv.vfx || st.element, step, st.visual === 'faust' || st.faji, !f.grounded);
       },
       onDash: (ax, ay, az, bx, by, bz, f, air) => this.cataclysm.dashFx(ax, ay, az, bx, by, bz, ACTION_STYLES[f.style].accent, air),
@@ -2144,6 +2164,8 @@ export class SeaWorld {
     this.kino.begin(tl.id, 'foot');
     this.cataclysm.kino.formBuild(tl, f.x, f.y, f.z, f.yaw, 1, A.sea);
     this.kinoVoice = audio.kinoBegin(tl.id, this.kinoTm(tl), { x: f.x, y: f.y, z: f.z }, A.sea, 1, true);
+    // 4.93B-1: Dash-Schnitte des Säbels (Finte, Sturmschritt) neigen die Schulterkamera kurz in die Schnittrichtung
+    if (tl.style === 'saebel' && (tl.slot === 2 || tl.slot === 4)) this.camRig.cutRoll(tl.slot === 2 ? -1 : 1, SABRE_TUNING.rollDeg);
     this.sharedEnts?.sendAct('art', f.x, f.y, f.z, f.yaw, f.style, mv.vfx || st.element, tl.slot, A.tx, A.ty, A.tz, this.mode === 'sail' || this.ownDeck);
     this.formStats.charges++;
     this.kinoStats.forms++;
@@ -2157,8 +2179,180 @@ export class SeaWorld {
     A.tx = x; A.tz = z; A.ty = this.kinoY(x, z, f.y); A.yaw = f.yaw;
     this.cataclysm.kino.formImpact(tl, x, A.ty, z, f.yaw, 1, false);
     this.formStats.hits++;
+    // 4.93A/4.93B-1 Gesetz 3: zu Fuß prallt die Form an jedem Schiffsrumpf im Wirkungsbereich ab – Funkenflug und metallisches Klirren
+    this.footDeflect(x, A.ty, z, f, tl.style === 'saebel');
     if (this.kino.id === tl.id && this.kino.impactNow()) this.kinoImpactFx(tl);
   }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // 4.93B-1 Säbel („Korsaren-Sturmflut“): Kettenstufen, Gezeiten-Rhythmus, Parade, Mehrfach-Schnitte, Ultimate-Kaskade, Kit
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /** Untergrund unter den Füßen für Splitter, Sand bzw. Gischt des Deck-Fegers */
+  private footSurface(f: FighterState): 'deck' | 'sand' | 'water' {
+    if (this.deckGround) return 'deck';
+    return this.ground.islandAt(f.x, f.z) ? 'sand' : 'water';
+  }
+
+  readonly sabreStats = { stages: 0, ticks: 0, parries: 0, parryLanded: 0, deflects: 0, tideMax: 0, vanish: 0, lands: 0, clicks: 0, kitLoads: 0, kitReleases: 0, sprintTrail: 0 };
+
+  /** Kettenstufe 1 – 5: Schnittspur, Klang, Kamera-Neigung (Stufe 2 Nahkampf) – die Stufe 6 führt die Regie (`saebel.l6`) */
+  private sabreStage(stage: number, f: FighterState) {
+    const sd = SABRE_COMBO[stage - 1];
+    this.cataclysm.kino.sabreSwing(stage, f.x, f.y, f.z, f.yaw, f.tide, this.footSurface(f));
+    audio.sabre(sd.sfx, 0.85, { x: f.x, y: f.y + 1.1, z: f.z });
+    if (sd.camRoll) this.camRig.cutRoll(sd.camRoll, SABRE_TUNING.rollDeg * 0.7);
+    this.sabreStats.stages++;
+  }
+
+  /** Gezeiten-Rhythmus: Anzeige beim vollen Rhythmus, Zählung für Prüfungen */
+  private sabreTide(stacks: number, gained: number, f: FighterState) {
+    if (stacks > this.sabreStats.tideMax) this.sabreStats.tideMax = stacks;
+    if (gained && stacks === 5 && this.overlay) this.overlay.number(this.sabreP.set(f.x, f.y + 2.5, f.z), 'Gezeiten-Rhythmus ×5', 'crit');
+  }
+  private readonly sabreP = new Vector3();
+
+  /** Einzelne Schnitte der Säbel-Formen (Fenster der Engine) */
+  private sabreTick(mv: ActionMove, h: ActionHit, f: FighterState) {
+    const slot = this.foot ? this.foot.engine.formSlot(mv) : 0, i = mv.hits.indexOf(h), K = this.cataclysm.kino;
+    const at = this.sabreP.set(f.x, f.y + 1.1, f.z);
+    if (slot === 10 && i >= 0 && i < 10) {
+      // Zehnfach-Korsaren-Tanz: zehn Schnitte, jeder einen Ton höher
+      K.sabreCut(i, f.x, f.y, f.z, f.yaw);
+      audio.sabre(SABRE_SFX.combo[i % 5], 0.7, at, danceRate(i));
+      if (i % 3 === 2) this.camRig.cutRoll(i % 2 ? 1 : -1, SABRE_TUNING.rollDeg * 0.6);
+    } else if (slot === 5 && i < 2) {
+      K.sabreCut(i * 3 + 1, f.x, f.y, f.z, f.yaw);
+      audio.sabre(SABRE_SFX.combo[i ? 1 : 0], 0.75, at, 1.05 + i * 0.08);
+    } else if ((slot === 6 || slot === 3) && i < mv.hits.length - 1) {
+      audio.sabre(SABRE_SFX.combo[2], 0.45, at, 1 + i * 0.06);
+    } else return;
+    this.sabreStats.ticks++;
+  }
+
+  /** Gezeiten-Parade: Stahl auf Stahl – Klirren, Funken, garantierter Krit-Konter mit 0,06 s Hit-Stop und Impact-Frame der Regie */
+  private sabreParry(landed: number, f: FighterState) {
+    this.cataclysm.kino.parryFlash(f.x, f.y, f.z, f.yaw);
+    audio.sabre(SABRE_SFX.parry, 1, { x: f.x, y: f.y + 1.2, z: f.z });
+    const tl = this.kino.tl;
+    if (tl && tl.style === 'saebel' && tl.slot === 7 && this.kino.impactNow()) this.kinoImpactFx(tl, SABRE_TUNING.parryHitStop);
+    this.hitstop.t = Math.max(this.hitstop.t, SABRE_TUNING.parryHitStop);
+    this.hitstop.scale = Math.min(this.hitstop.scale, 0.05);
+    this.camRig.punch(0.8);
+    this.hitShake.impulse(Math.sin(f.yaw), -0.2, Math.cos(f.yaw), 0.5);
+    if (this.overlay) this.overlay.number(this.sabreP.set(f.x, f.y + 2.4, f.z), landed ? 'Gezeiten-Parade! Konter' : 'Gezeiten-Parade!', 'crit');
+    this.sabreStats.parries++;
+    if (landed) this.sabreStats.parryLanded++;
+  }
+
+  /**
+   * Gesetz 3 zu Fuß: eine Form trifft nie ein Schiff – liegt ein Rumpf im Wirkungsbereich, prallt sie an ihm mit Funkenflug ab (Säbel: dazu
+   * metallisches Klirren). Wirkung keine (die Sperre im Kampfsystem lässt nur Fußgegner zu).
+   */
+  private footDeflect(x: number, y: number, z: number, f: FighterState, clink: boolean) {
+    const nav = this.naval;
+    if (!nav) return;
+    for (const e of nav.enemies) {
+      const sh = e.ship;
+      if (!sh.alive) continue;
+      const dx = sh.x - x, dz = sh.z - z, d = Math.hypot(dx, dz);
+      if (d > sh.cls.L * 0.5 + 3) continue;
+      const ox = sh.x - f.x, oz = sh.z - f.z, ol = Math.hypot(ox, oz) || 1;
+      const hx = sh.x - (ox / ol) * sh.cls.W * 0.5, hz = sh.z - (oz / ol) * sh.cls.W * 0.5, hy = Math.max(y + 1, sh.model.group.position.y + sh.model.deckY * 0.6);
+      this.cataclysm.kino.deflect(hx, hy, hz, Math.atan2(ox, oz), Math.min(4, sh.cls.W * 0.5));
+      if (clink) audio.sabre(SABRE_SFX.parry, 0.6, { x: hx, y: hy, z: hz }, 1.25);
+      this.sabreStats.deflects++;
+      break;
+    }
+  }
+
+  /**
+   * Säbel-Kit auf Abruf (0 Bytes vor dem Hauptmenü): Hüftscheide und Effekt-Netz der Schnittbögen über den AssetStreamingPool – Bereich
+   * 'class:saebel' bei Klassenwahl, 'mmo:saebel' bei Sichtkontakt zu einem Säbel-Mitspieler. Danach legt die Figur ihre Waffe neu an (Scheide).
+   */
+  wantSabreKit(scope: 'class:saebel' | 'mmo:saebel' | 'preview:saebel') {
+    if (this.sabreScopes.has(scope)) return;
+    this.sabreScopes.add(scope);
+    this.sabreStats.kitLoads++;
+    // Klänge: die eigene Klasse lädt sie über `bank.enterClass` (Bereich audio:class:saebel); die Vorschau und der Sichtkontakt zu einem
+    // Säbel-Mitspieler laden die zwölf Klänge und die Sprachzeile hier in ihren eigenen Bereich (frei mit `dropSabreKit`)
+    if (scope !== 'class:saebel') void audio.bank.prefetch(SABRE_KIT_AUDIO, scope);
+    void Promise.all([
+      streamGearModels(SABRE_KIT.gear, scope, false),
+      loadSabreVfx(scope, () => this.cataclysmFx.adoptMeshes()),
+    ]).then(() => {
+      if (!this.sabreScopes.has(scope)) return;
+      if (this.player && isSabreStyle(this.foot?.fighter.style)) { this.equip(this.style); this.player.refitScabbard(); }
+      this.mmoLive?.forEachRig((c) => c.refitScabbard());
+    });
+  }
+  private readonly sabreScopes = new Set<string>();
+
+  /** Klasse der Spielfigur (je Bild, billig): wer Säbel ist, hält das Kit; beim Klassenwechsel gibt der Pool es frei */
+  sabreKitFor(style: string) {
+    if (style === 'saebel') this.wantSabreKit('class:saebel');
+    else this.dropSabreKit('class:saebel');
+  }
+
+  /** Bereich des Säbel-Kits verlassen: was kein anderer Bereich mehr braucht, entsorgt der Pool (`dispose` der Geometrien) */
+  dropSabreKit(scope: string) {
+    if (!this.sabreScopes.has(scope)) return;
+    this.sabreScopes.delete(scope);
+    void import('../core/assetStreamingPool').then(({ assetPool }) => assetPool.leaveScope(scope));
+    this.sabreStats.kitReleases++;
+  }
+
+  /**
+   * Ultimate „Sturmflut der Hundert Schnitte“ je Bild (Echtzeit der Regie): in der Gischt-Explosion verschwindet der Kapitän (zu Fuß), bei der
+   * Landung steht er hinter dem Ziel und steckt den Säbel weg, beim Klick rastet er ein. Am Steuerrad bleibt der Kapitän am Bug.
+   */
+  private sabreUltFrame(t: number, t0: number) {
+    const pl = this.player, foot = this.foot;
+    if (!pl || !foot) return;
+    const helm = this.kino.mode === 'helm';
+    if (!helm && t0 < SABRE_ULT.vanish && t >= SABRE_ULT.vanish) { pl.holder.visible = false; this.sabreHidden = true; this.sabreStats.vanish++; }
+    if (t0 < SABRE_ULT.appear && t >= SABRE_ULT.appear) {
+      if (!helm) this.sabreLand();
+      if (this.sabreHidden) { pl.holder.visible = true; this.sabreHidden = false; }
+      this.sabreStats.lands++;
+    }
+    if (t0 < SABRE_ULT.land && t >= SABRE_ULT.land) pl.sheatheSabreQuick();
+    if (t0 < SABRE_ULT.click && t >= SABRE_ULT.click) {
+      this.sabreUltClick = true;
+      pl.finishSheath();
+      this.sabreUltClick = false;
+      foot.sabreRested();
+      this.sabreStats.clicks++;
+    }
+  }
+  private sabreHidden = false;
+  private sabreUltClick = false;
+
+  /**
+   * Landung hinter dem Ziel: Linie vom Start durch die Zielzone, ein Stück dahinter auf festem Boden (sonst so nah wie möglich). Gibt es dort
+   * keinen Halt (Küste, Klippe), taucht der Kapitän am Start wieder auf – mit dem Rücken zum Ziel, wie nach dem Durchschnitt.
+   */
+  private sabreLand() {
+    const foot = this.foot, A = this.kinoAt;
+    if (!foot) return;
+    const dx = A.tx - A.ox, dz = A.tz - A.oz, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, yaw = Math.atan2(ux, uz);
+    for (const back of SABRE_LAND_STEPS) {
+      const x = A.tx + ux * back, z = A.tz + uz * back;
+      if (this.deckGround) { foot.place(x, z, yaw, this.deckGround); return; }
+      if (!this.ground.islandAt(x, z)) continue;
+      const h = this.groundProxy.height(x, z, A.oy + 2);
+      if (!Number.isFinite(h) || Math.abs(h - A.oy) > 2.5) continue;
+      foot.place(x, z, yaw, this.groundProxy);
+      return;
+    }
+    foot.place(foot.x, foot.z, yaw + Math.PI, this.groundProxy);
+  }
+
+  /** Säbel gezogen bzw. eingerastet (Figur der Spielfigur): Glanz an der Scheidenmündung, Klang (beim Ultimate klickt die Regie selbst) */
+  private readonly onSabreSheath = (kind: 'draw' | 'click', x: number, y: number, z: number) => {
+    this.cataclysm.kino.bladeGlint(x, y, z, kind === 'draw');
+    if (!this.sabreUltClick) audio.sabre(kind === 'draw' ? SABRE_SFX.draw : SABRE_SFX.sheath, 0.9, { x, y, z });
+  };
 
   /**
    * Vierter Schlag der Faustkämpfer-Kette (Auto-Angriff zu Fuß): beim ersten Trefferfenster löst sich die Kraft (Vakuum-Stoß: die komprimierte
@@ -2198,10 +2392,11 @@ export class SeaWorld {
   }
 
   /** Phase 3 der Regie: Manga-Impact-Frame nach Millisekunden, Hit-Stop (Zeitmaß 0,04) und gerichteter Kamera-Stoß */
-  private kinoImpactFx(tl: DirectorTimeline) {
+  private kinoImpactFx(tl: DirectorTimeline, stopCap = Infinity) {
     if (tl.impactMs > 0 && !this.cine.active) {
       this.animeRig.impactFor(tl.impactMs, tl.impactStyle, this.impactLift());
-      this.hitstop.t = Math.max(this.hitstop.t, tl.impactMs / 1000);
+      // 4.93B-1: der Frame steht volle Länge, der Hit-Stop darf kürzer sein (Gezeiten-Parade: 0,06 s)
+      this.hitstop.t = Math.max(this.hitstop.t, Math.min(tl.impactMs / 1000, stopCap));
       this.hitstop.scale = Math.min(this.hitstop.scale, tl.hitStop);
       this.kinoStats.frames++;
     }
@@ -2225,7 +2420,7 @@ export class SeaWorld {
     const f = this.foot!.fighter, st = ACTION_STYLES[f.style];
     const sy = s.model.group.position.y + s.model.deckY;
     // Rundum-Formen (Parade, Bollwerk, Weltbeben) wirken am eigenen Schiff, alle anderen am Ziel – mit Vorhalt auf den Treffermoment
-    const self = slot === 3 || (f.style === 'erdspalter' && slot === 10);
+    const self = slot === 3 || (f.style === 'erdspalter' && slot === 10) || (f.style === 'saebel' && slot === 7);
     const hx = Math.sin(s.heading), hz = Math.cos(s.heading);
     let tx = t ? t.ship.x + Math.sin(t.ship.heading) * t.ship.speed * tl.t2 : s.x + hx * 140;
     let tz = t ? t.ship.z + Math.cos(t.ship.heading) * t.ship.speed * tl.t2 : s.z + hz * 140;
@@ -2261,7 +2456,15 @@ export class SeaWorld {
         const dx = Math.sin(A.yaw), dz = Math.cos(A.yaw);
         // Zusatzwirkung je Form: der Sog reißt das Zielschiff quer, der Käfig lässt es das Feuer einstellen, die Fessel hält es fest,
         // Rammstoß und Ansturm drücken es zurück
-        if (!erd && hit.slot === 6) { t.ship.shoveX += dz * 7; t.ship.shoveZ -= dx * 7; }
+        const sab = hit.style === 'saebel';
+        if (sab) {
+          // 4.93B-1 Säbel am Steuerrad: der Klingen-Tornado zerfetzt die Segel (nur am eigenen Gegner, nie an der Kopie eines Mitspielers),
+          // der Ozean-Reißer und der Zehnfach-Tanz brechen Masten, der Sturmschritt-Stich schiebt das Schiff zurück
+          const own = !(t.shared && !t.shared.owner);
+          if (hit.slot === 6 && own) t.ship.sail = Math.max(0, t.ship.sail - 0.38);
+          else if ((hit.slot === 9 || hit.slot === 10) && own) t.ship.blowMasts(1);
+          else if (hit.slot === 4) { t.ship.shoveX += dx * 4; t.ship.shoveZ += dz * 4; }
+        } else if (!erd && hit.slot === 6) { t.ship.shoveX += dz * 7; t.ship.shoveZ -= dx * 7; }
         else if (!erd && hit.slot === 8) t.ship.ceasefire = Math.max(t.ship.ceasefire, 2.5);
         else if (erd && hit.slot === 6) t.ship.frozen = Math.max(t.ship.frozen, 1.6);
         else if (hit.slot === 1 || hit.slot === 4) { t.ship.shoveX += dx * 4; t.ship.shoveZ += dz * 4; }
@@ -2275,8 +2478,9 @@ export class SeaWorld {
           }
           if (best) { nav.artHit(best, hit.dmg * 0.7); this.helmStats.hits++; this.cataclysm.kino.formImpact(tl, best.ship.x, best.ship.model.group.position.y + best.ship.model.deckY * 0.6, best.ship.z, A.yaw, SEA_CINE_SCALE * 0.8, true); }
         }
-      } else if (hit.slot === 3) {
-        // Parade bzw. Bollwerk am eigenen Schiff: Feinde im Umkreis stellen kurz das Feuer ein (ihre Geschosse prallen ab)
+      } else if (hit.slot === 3 || (hit.style === 'saebel' && hit.slot === 7)) {
+        // Parade bzw. Bollwerk am eigenen Schiff (4.93B-1: auch die Gezeiten-Parade und die Wirbelklinge des Säbels): Feinde im Umkreis stellen
+        // kurz das Feuer ein (ihre Geschosse prallen ab)
         for (const e of nav.harmableAround(s.x, s.z, 150, this.helmAround)) e.ship.ceasefire = Math.max(e.ship.ceasefire, 2.2);
       } else if (erd && hit.slot === 10) {
         // Weltbeben-Stoß: das ganze Schlachtfeld bebt
@@ -2316,8 +2520,12 @@ export class SeaWorld {
    */
   private applyKino(frameDt: number, inMenu: boolean) {
     const k = this.kino;
+    const kt0 = k.t;
     k.update(frameDt);
     const tl = k.tl, pl = this.player;
+    // 4.93B-1: Sturmflut – Verschwinden, Landung hinter dem Ziel, Klick der Scheide (Echtzeit der Regie)
+    if (tl && tl.id === 'saebel.u' && !inMenu) this.sabreUltFrame(k.t, kt0);
+    this.sabreSprintTrail(frameDt);
     // Verdunkeln der Formen (Ultimates dunkeln über ihre Welt-Zeitachse ab)
     this.cataclysm.kinoDark = tl && tl.kind !== 'ultimate' && !inMenu ? k.darkK : 0;
     if (!tl || inMenu) { this.kinoRelease(); return; }
@@ -2385,9 +2593,27 @@ export class SeaWorld {
     if (st.shakeNow > 0) { this.hitShake.shake(st.shakeNow); this.kinoStats.remoteShakes++; }
   }
 
+  /** 4.93B-1: Sprint mit gezogenem Säbel – die tief nachgezogene Klinge zieht eine feine Salzwasser-Luftspur */
+  private sabreSprintTrail(dt: number) {
+    const foot = this.foot, pl = this.player;
+    if (!foot || !pl || this.mode !== 'foot' || foot.sabreSprint < 0.5) return;
+    this.sabreTrailT -= dt;
+    if (this.sabreTrailT > 0) return;
+    this.sabreTrailT = 0.05;
+    const node = pl.charSockets?.get('handMain');
+    if (!node) return;
+    node.getWorldPosition(this.sabreP);
+    const f = foot.fighter;
+    this.cataclysm.vfx.burst('drop', this.sabreP.x - Math.sin(f.yaw) * 0.55, this.sabreP.y - 0.25, this.sabreP.z - Math.cos(f.yaw) * 0.55, 2, 0.6, this.sabreSalt, bu(0.4, 0.07, 0.35, 0.05, 3));
+    this.sabreStats.sprintTrail++;
+  }
+  private sabreTrailT = 0;
+  private readonly sabreSalt = new Color('#CFF6FF');
+
   /** Regie beendet: Pose, Hände und Sprung zurück (der Kapitän steht wieder in seiner Ausgangshaltung bzw. am Steuerrad) */
   private kinoRelease() {
     const pl = this.player;
+    if (this.sabreHidden && pl) { pl.holder.visible = true; this.sabreHidden = false; }
     if (this.kinoPoseOn) {
       this.kinoPoseOn = false;
       if (!this.cine.active) { if (pl?.rigX) pl.rigX.cine.k = 0; this.cineLiftY = 0; }
@@ -2575,6 +2801,9 @@ export class SeaWorld {
     if (off) { off.getWorldPosition(CINE_TMP); pa.lx = CINE_TMP.x; pa.ly = CINE_TMP.y; pa.lz = CINE_TMP.z; }
     else { pa.lx = head.x + Math.cos(A.yaw) * 0.3; pa.ly = head.y - 0.55; pa.lz = head.z - Math.sin(A.yaw) * 0.3; }
     pa.hx = head.x; pa.hy = head.y; pa.hz = head.z;
+    // 4.93B-1: Klinge in der rechten Hand (Ansatz → Spitze) für das Aufladen der Sturmflut
+    pa.blade = pl.bladeLine(CINE_TMP, CINE_TMP2);
+    if (pa.blade) { pa.bx = CINE_TMP.x; pa.by = CINE_TMP.y; pa.bz = CINE_TMP.z; pa.tx = CINE_TMP2.x; pa.ty = CINE_TMP2.y; pa.tz = CINE_TMP2.z; }
   }
 
   /**
@@ -2817,6 +3046,7 @@ export class SeaWorld {
       const tl = DIRECTOR_TIMELINES[act];
       const mode = this.combatMode();
       this.kino.begin(act, mode);
+      if (act === 'saebel.u') this.player?.sheatheSabre(false);
       const K = this.kinoAt;
       K.ox = f.x; K.oy = f.y; K.oz = f.z; K.yaw = f.yaw; K.sea = !this.ground.islandAt(f.x, f.z) || this.ownDeck || mode === 'helm';
       const tgt = this.helmUlt.live ? this.helmUlt.target : null;
@@ -3869,6 +4099,8 @@ export class SeaWorld {
     this.presence?.dispose(); this.presence = null;
     this.mmoLive = new MmoLive(this.mmoLiveHost(), client);
     this.remoteFx = new RemoteActionFx(this.cataclysm.vfx, this.cataclysm.kino);
+    // 4.93B-1: Sichtkontakt (CombatActionBroadcast) zu einem Säbel-Mitspieler lädt das Säbel-Kit
+    this.remoteFx.onSabre = () => this.wantSabreKit('mmo:saebel');
     this.sharedEnts = new SharedEntities({
       naval: () => this.naval,
       client: () => this.mmoLive?.client ?? null,
@@ -4319,6 +4551,8 @@ export class SeaWorld {
         for (let k = 0; k < 32 && !look; k++) { const l = randomLook(seeded(0x6d6d1 + i * 7919 + k * 104729), 'pirat'); if ((l.gender === 'female') === female) look = l; }
         const c = new Character(w.assets, look ?? randomLook(seeded(0x6d6d1 + i), 'pirat'), w.outlineNpcs);
         c.walkVariant = 'Walking_B';
+        // 4.93B-1: Säbel der Mitspieler – Glanz und Klang (gedämpft nach Entfernung) beim Ziehen und Einrasten
+        c.onSabreSheath = (kind, x, y, z) => { w.cataclysm.kino.bladeGlint(x, y, z, kind === 'draw'); audio.sabre(kind === 'draw' ? SABRE_SFX.draw : SABRE_SFX.sheath, 0.7, { x, y, z }); };
         c.setGround((x, z, y) => w.groundProxy.height(x, z, y));
         c.stepVol = 0.3;
         return c;
@@ -4345,6 +4579,8 @@ export class SeaWorld {
         }
         char.setLook(look);
         const style = app && (REMOTE_STYLES as readonly string[]).includes(app.style) ? (app.style as StyleId) : null;
+        // 4.93B-1: Sichtkontakt zu einem Säbel-Mitspieler lädt das Säbel-Kit (Hüftscheide, Schnittbögen, Klänge)
+        if (style === 'saebel') w.wantSabreKit('mmo:saebel');
         if (style) {
           const wpn = weaponsFor(style, { blade: app!.blade, glow: app!.glow });
           char.hold('r', wpn.right);
@@ -6372,6 +6608,8 @@ export class SeaWorld {
     const a = this.arena, foot = this.foot;
     if (!foot) return;
     a.style = style; a.action = action;
+    // 4.93B-1: die Vorschau ist eine Klassenwahl – für den Säbel lädt das Säbel-Kit (eigener Bereich, frei beim Wechsel bzw. Verlassen)
+    if (action === 'saebel') this.wantSabreKit('preview:saebel'); else this.dropSabreKit('preview:saebel');
     this.updatePlayer(look, style, action);
     this.setActionStyle(action);
     foot.engine.setClass(10, true);
@@ -6409,7 +6647,7 @@ export class SeaWorld {
   private arenaChips(p: ArenaPart | null): readonly string[] | null {
     if (!p) return null;
     if (p.kind === 'legend') return LEGEND_STAGE_CHIPS;
-    return p.kind === 'ult' && isBrawlerStyle(this.arena.action) ? KINO_PHASE_CHIPS : null;
+    return p.kind === 'ult' && isKinoStyle(this.arena.action) ? KINO_PHASE_CHIPS : null;
   }
 
   /** an Land: Übungsplatz von Ankerglück vor den Übungspuppen */
@@ -6529,6 +6767,7 @@ export class SeaWorld {
     this.arenaReset();
     this.arenaClearTargets();
     a.on = false;
+    this.dropSabreKit('preview:saebel');
     a.win = null;
     this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
@@ -7261,7 +7500,9 @@ export class SeaWorld {
           this.armFoot.reset(); this.armSea.reset(); this.armYard.reset(); this.armBlend.reset(); this.swell.reset();
           this.footWantInit = false;
         }
-      } else if (key !== this.camKey || jump > 4) {
+      } else if (key !== this.camKey || (jump > 4 && !(this.cine.active && this.cine.camK > 0.5))) {
+        // 4.93B-1: solange die Kino-Regie eines Ultimates die Kamera führt, schneidet sie selbst – ein Fokus-Sprung (die Landung des Säbel-
+        // Kapitäns 13 m hinter dem Ziel) startet keine Überblendung (sonst hing die Kamera 0,7 s an der alten Stelle, die Figur blieb im Bild aus)
         // 4.93A-Fix: vom Deck ans Steuerrad gleitet die Kamera in 0,35 s auf das erhöhte Achterdeck (Steuerrad-Kommando)
         if (this.camKey !== '' && !(key === 'menu' && this.camKey === 'menu')) this.camBlend.start(this.focus, jump > 60 ? 1.1 : this.camKey === 'menu' ? 1.0 : key === 'sail' && this.camKey === 'foot' ? CAM_STAGES.helm.blend : 0.7);
         this.camKey = key;

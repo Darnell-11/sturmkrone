@@ -229,7 +229,24 @@ export interface ActionMove {
    */
   heal?: number;
   healR?: number;
+  /**
+   * 4.93B-1 Gezeiten-Parade (Säbel, Form VII): die Konterhaltung (`counter`) ist eine Fecht-Parade – ein Treffer in ihr kostet 0 Schaden, die
+   * Figur bleibt stehen (kein Sturm-Schritt hinter den Angreifer) und kontert sofort mit einem garantierten kritischen Blitz-Hieb.
+   */
+  parry?: boolean;
+  /**
+   * 4.93B-1 Korsaren-Finte (Säbel, Form II): erst `back` m rückwärts in `backTime` s (Unverwundbarkeit über `iframes`), nach `pause` s der
+   * Konter-Ausfallschritt `lunge` m in `lungeTime` s zurück ins Ziel (endet kurz davor, sofern nicht `through`).
+   */
+  feint?: { back: number; backTime: number; pause: number; lunge: number; lungeTime: number };
 }
+
+/**
+ * 4.93B-1 Passiv „Gezeiten-Rhythmus“ (Säbel): jeder Treffer der Leicht-Kette gibt einen Stapel (höchstens `max`, `dur` s, erneuert sich bei
+ * jedem Treffer); je Stapel `speed` mehr Angriffstempo der Kette; ab `sickleAt` Stapeln fliegt mit jedem Kettenschlag eine Salzwasser-
+ * Gischt-Sichel (`sickle`) mit.
+ */
+export interface RhythmDef { max: number; dur: number; speed: number; sickleAt: number; sickle: ActionHit }
 
 /** Welt-Effekt eines Ultimates (Darstellung und Wirkung auf Schiffe, Meer und Massen: `world/cataclysmDirector.ts`) */
 export type CataclysmKind =
@@ -316,6 +333,8 @@ export interface ActionStyleDef {
   awakenWave: ActionHit;
   /** Kataklysmus-Ultimate des Stils (Faji-Künste: die 7. Form); null = keins */
   ultimate: ActionMove | null;
+  /** 4.93B-1: Passiv „Gezeiten-Rhythmus“ (nur der Säbel) */
+  rhythm?: RhythmDef;
 }
 
 // ---------- Clips: Dauer (s) und Schwungfenster (Anteil) ----------

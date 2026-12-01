@@ -29,6 +29,8 @@ const MODELS = `${import.meta.env.BASE_URL}models/`;
 export const GLB_MODELS = ['stulpenstiefel', 'stoffhose', 'stoffhose_stiefel', 'gehrock', 'dreispitz', 'entermesser', 'parierdolch', 'sandalen',
   'helm_ritter2', 'helm_drache2', 'helm_kabuto2', 'helm_krone2', 'helm_kapuze2', 'helm_engel2', 'helm_hoerner2', 'schulter_lamellen2', 'schulter_drache3', 'schulter_fluegel3',
   'w_saebel', 'w_katana', 'w_zweihaender', 'w_kurzklinge', 'w_faust_leder', 'w_faust_stahl', 'w_faust_dorn', 'w_fokus', 'w_muskete',
+  // 4.93B-1: Hüftscheide des Säbels (tools/blender/build_scheide.py) – Säbel-Kit, lädt nur auf Abruf
+  'w_saebel_scheide',
   // Raid-Endbosse (public/models/bosses/, tools/blender/build_bosse.py)
   'bosses/blackwood_head', 'bosses/blackwood_saebel', 'bosses/blackwood_pistole', 'bosses/vanderberg_head', 'bosses/vanderberg_hellebarde', 'bosses/eisenstein_head',
   'bosses/eisenstein_zweihaender', 'bosses/devalois_head', 'bosses/devalois_rapier', 'bosses/kurogane_head', 'bosses/kurogane_katana', 'bosses/kurogane_wakizashi',
@@ -38,8 +40,14 @@ const models = new Map<string, GlbModel>();
 
 /** 4.93A-Fix: Modelle der Raid-Endbosse – nicht mehr beim Start, sondern nach dem Hauptmenü über den AssetStreamingPool (Bereich 'raid') */
 export const BOSS_MODELS: readonly string[] = GLB_MODELS.filter((n) => n.startsWith('bosses/'));
+/**
+ * 4.93B-1: Modelle des Säbel-Kits – 0 Bytes vor dem Hauptmenü; sie laden auf Abruf (Klassenwahl Säbel bzw. Sichtkontakt zu einem
+ * Säbel-Mitspieler) über den AssetStreamingPool und werden beim Klassenwechsel wieder freigegeben. Der Säbel selbst (w_saebel, Entermesser,
+ * Parierdolch) bleibt Teil der allgemeinen Ausrüstung: Gegner, Offiziere und die Vorwärm-Stufe tragen ihn.
+ */
+export const SABRE_KIT_MODELS: readonly string[] = ['w_saebel_scheide'];
 /** Modelle, die der Start bis zum Hauptmenü braucht */
-export const START_MODELS: readonly string[] = GLB_MODELS.filter((n) => !n.startsWith('bosses/'));
+export const START_MODELS: readonly string[] = GLB_MODELS.filter((n) => !n.startsWith('bosses/') && !SABRE_KIT_MODELS.includes(n));
 
 /** Ein Modell laden und nach Rollen zusammenfassen (Rollen-Geometrien geteilt); gibt seine Rollen zurück */
 async function loadOneGear(name: string): Promise<GlbModel> {
@@ -81,11 +89,14 @@ export async function loadGearModels(names: readonly string[] = START_MODELS): P
  * 4.93A-Fix: Modelle auf Abruf über den AssetStreamingPool (gleichzeitige Anfragen laden einmal). Festgehalten (`pin`): Figuren tragen die
  * Teile dauerhaft (Beute-Sets der Bosse), eine Entsorgung beim Szenenwechsel würde sichtbare Teile abreißen.
  */
-export async function streamGearModels(names: readonly string[], scope: string): Promise<void> {
+export async function streamGearModels(names: readonly string[], scope: string, pin = true): Promise<void> {
   const { assetPool, geometryBytes } = await import('../../../core/assetStreamingPool');
-  await Promise.all(names.map((name) => (models.has(name) ? Promise.resolve() : assetPool.get(`gear:${name}`, () => loadOneGear(name), {
-    scope, pin: true,
+  // 4.93B-1: nicht festgehaltene Modelle (Säbel-Kit) sind auch dann ein Treffer, wenn sie schon da sind – der Bereich kommt dazu, damit
+  // `leaveScope` sie erst freigibt, wenn KEIN Bereich sie mehr braucht
+  await Promise.all(names.map((name) => (pin && models.has(name) ? Promise.resolve() : assetPool.get(`gear:${name}`, () => loadOneGear(name), {
+    scope, pin,
     bytes: (m) => { let b = 0; for (const geo of m.roles.values()) b += geometryBytes(geo as never); return b; },
+    dispose: pin ? undefined : (m) => { if (models.get(name) === m) models.delete(name); for (const geo of m.roles.values()) geo.dispose(); },
   }).then(() => {}, (e) => { console.warn(`Ausrüstungsmodell ${name} nicht geladen`, e); }))));
 }
 

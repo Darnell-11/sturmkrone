@@ -27,15 +27,23 @@ import type { VfxMeshFile } from './vfxMeshes';
 
 export type BrawlerStyleId = 'sturmfaust' | 'erdspalter';
 export const BRAWLER_STYLES: readonly BrawlerStyleId[] = ['sturmfaust', 'erdspalter'];
+/**
+ * 4.93B-1: Klassen der Kino-Endgame-Regie – beide Faustkämpfer-Pfade und der Schwertkämpfer · Säbel („Korsaren-Sturmflut“, Kombo-DPS).
+ * Eine Regie für alle: der Säbel läuft über dieselben Zeitachsen, Phasen, Posen, Kanäle und Empfänger wie die Faustkämpfer.
+ */
+export type KinoStyleId = BrawlerStyleId | 'saebel';
+export const KINO_STYLES: readonly KinoStyleId[] = ['sturmfaust', 'erdspalter', 'saebel'];
 export type FormSlot = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
 /** Kennung einer Kino-Aktion = Kennung ihres Angriffs in der Engine (`ActionMove.id`) */
 export type DirectorActionId =
-  | `${BrawlerStyleId}.k${FormSlot}`
-  /** Auto-Angriff: der vierte Schlag der Kette (Vakuum-Stoß bzw. Erd-Schmetterschlag) */
+  | `${KinoStyleId}.k${FormSlot}`
+  /** Auto-Angriff: der vierte Schlag der Faustkämpfer-Kette (Vakuum-Stoß bzw. Erd-Schmetterschlag) */
   | `${BrawlerStyleId}.l4`
-  /** Stufe-60-Ultimates der beiden Pfade und das Stufe-101-Ultimate (Kosmos) */
-  | `${BrawlerStyleId}.u` | 'kosmos.u';
+  /** 4.93B-1 Auto-Angriff des Säbels: Stufe 6 der 6er-Speed-Kombo (Sturm-Ausfallstoß, Kombo-Finisher) */
+  | 'saebel.l6'
+  /** Stufe-60-Ultimates der drei Pfade und das Stufe-101-Ultimate (Kosmos) */
+  | `${KinoStyleId}.u` | 'kosmos.u';
 
 export type DirectorPhaseId = 'aufbau' | 'entladung' | 'einschlag' | 'nachbeben';
 export const DIRECTOR_PHASES: readonly DirectorPhaseId[] = ['aufbau', 'entladung', 'einschlag', 'nachbeben'];
@@ -59,7 +67,13 @@ export type DirectorPoseId =
   /** am Steuerrad: Sprung auf die Bugreling mit aufgeladener Aura */
   | 'railLeap'
   /** Ultimates: tiefe Stellung mit glühenden Fäusten, Hand zum aufreißenden Himmel */
-  | 'stormCrown' | 'worldBreaker' | 'gravityCall';
+  | 'stormCrown' | 'worldBreaker' | 'gravityCall'
+  /**
+   * 4.93B-1 Säbel: asymmetrische Fechthaltung, Sturm-Ausfallstoß, die zehn Formen und das Ultimate (Säbel diagonal vor dem Gesicht).
+   * Die Hand hält den Griff (keine Fäuste, keine Faust-Glut – die Klinge leuchtet über ihr Randlicht).
+   */
+  | 'fencingGuard' | 'stormLunge' | 'bladeCross' | 'feintBack' | 'whirlGuard' | 'crescentDraw' | 'tornadoRise' | 'tideParry' | 'shadowStar'
+  | 'oceanRip' | 'corsairDance' | 'tideCrown';
 
 export interface DirectorPose {
   id: DirectorPoseId; label: string;
@@ -100,6 +114,19 @@ export const DIRECTOR_POSES: Readonly<Record<DirectorPoseId, DirectorPose>> = {
   stormCrown: P('stormCrown', 'Sturmkrone der Fäuste', 0.24, 0.3, 0.1, 0.25, 0.2, 8),
   worldBreaker: P('worldBreaker', 'Weltenbrecher-Stand', 0.34, 0.4, -0.1, 0.2, 0, 5),
   gravityCall: P('gravityCall', 'Hand zum Himmel', 0.06, -0.14, 0.55, 0, 0.5, 6, false),
+  // 4.93B-1 Säbel (Hand am Griff: `fists` aus)
+  fencingGuard: P('fencingGuard', 'Korsaren-Fechtstand', 0.12, 0.12, 0, 0.38, 0, 3, false),
+  stormLunge: P('stormLunge', 'Sturm-Ausfallstoß', 0.3, 0.44, -0.04, 0.12, 0.35, 6, false),
+  bladeCross: P('bladeCross', 'Kreuzschnitt-Auslage', 0.16, 0.2, 0, -0.32, 0, 4, false),
+  feintBack: P('feintBack', 'Korsaren-Finte', 0.24, -0.16, 0.02, 0.22, 0, 5, false),
+  whirlGuard: P('whirlGuard', 'Wirbelklingen-Auslage', 0.14, 0.04, 0.04, 0.58, 0, 8, false),
+  crescentDraw: P('crescentDraw', 'Halbmond-Auszug', 0.18, 0.22, 0.04, -0.44, 0, 5, false),
+  tornadoRise: P('tornadoRise', 'Aufsteigender Klingen-Tornado', 0.1, -0.06, 0.3, 0.62, 0.7, 9, false),
+  tideParry: P('tideParry', 'Gezeiten-Parade', 0.16, 0.04, 0.02, 0.3, 0, 2, false),
+  shadowStar: P('shadowStar', 'Schattenstern-Auslage', 0.26, 0.3, 0, 0.26, 0, 6, false),
+  oceanRip: P('oceanRip', 'Ozean-Reißer', 0.34, 0.36, -0.12, -0.2, 0, 5, false),
+  corsairDance: P('corsairDance', 'Korsaren-Tanz', 0.2, 0.26, 0, 0.46, 0, 7, false),
+  tideCrown: P('tideCrown', 'Säbel diagonal vor dem Gesicht', 0.18, 0.12, 0.06, 0.3, 0.15, 8, false),
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -119,8 +146,8 @@ export const DIRECTOR = {
   impactMin: 70, impactMax: 180,
   /** Sichtfeld-Änderung im Aufbau: Formen I … X von −5° bis −11°; Rückzug im Nachbeben */
   fovBuildMin: -5, fovBuildMax: -11, fovAfter: 7,
-  /** Dauer der Formen und Ultimates (s) */
-  formMin: 0.55, formMax: 1.5, ultMin: 3.4, ultMax: 4.2,
+  /** Dauer der Formen und Ultimates (s); 4.93B-1: „Sturmflut der Hundert Schnitte“ endet mit dem Rücksteck-Finisher bei 3,10 s */
+  formMin: 0.55, formMax: 1.5, ultMin: 3.1, ultMax: 4.2,
   /** bleibt der Treffer der Welt aus, setzt die Regie ihn nach so vielen Sekunden selbst */
   overrun: 0.14,
   /** Reichweite am Steuerrad (m) */
@@ -156,14 +183,24 @@ export function chargeBeatAt(t: number): number {
 export const MANGA = { black: '#050508', paper: '#FFFFFF', minMs: 200, maxMs: 250, microStop: 0.02 } as const;
 /** Lage eines Tusche-Takts: `ink` = Tiefschwarz trägt (Schatten und Figuren schwarz auf Papier), `paper` = Gegenbild */
 export type MangaPolarity = 'ink' | 'paper';
-export interface MangaBeat { ms: number; pol: MangaPolarity }
-export interface MangaSequence { id: 'blitzStakkato' | 'tektonikBruch' | 'kataklysmus'; label: string; signal: string; beats: readonly MangaBeat[] }
-const mb = (ms: number, pol: MangaPolarity): MangaBeat => Object.freeze({ ms, pol });
-/** Szenenspezifische Folgen: Schneller Faustkämpfer 3-Takt-Blitz-Stakkato, Kräftiger 2-Takt-Tektonik-Bruch, Himmelssturz 3-Takt-Kataklysmus */
-export const MANGA_SEQUENCES: Readonly<Record<'sturmfaust.u' | 'erdspalter.u' | 'kosmos.u', MangaSequence>> = Object.freeze({
+/**
+ * 4.93B-1: Schnitt-Winkel eines Tusche-Takts (Klingen-Stakkato): ein harter Papierweiß-Schnitt mit Signalfarben-Saum quer über das ganze Bild
+ * – diagonal links, diagonal rechts, waagerecht oder als X-Kreuz. Gezeichnet von der Bildschicht (`ui/animeImpactOverlay.ts`), kein Shader.
+ */
+export type MangaCut = 'diagL' | 'diagR' | 'horiz' | 'cross';
+export interface MangaBeat { ms: number; pol: MangaPolarity; cut?: MangaCut }
+export interface MangaSequence { id: 'blitzStakkato' | 'tektonikBruch' | 'kataklysmus' | 'klingenStakkato'; label: string; signal: string; beats: readonly MangaBeat[] }
+const mb = (ms: number, pol: MangaPolarity, cut?: MangaCut): MangaBeat => Object.freeze(cut ? { ms, pol, cut } : { ms, pol });
+/**
+ * Szenenspezifische Folgen: Schneller Faustkämpfer 3-Takt-Blitz-Stakkato, Kräftiger 2-Takt-Tektonik-Bruch, Himmelssturz 3-Takt-Kataklysmus;
+ * 4.93B-1 Säbel: 4-Takt-Klingen-Stakkato (je 60 ms ein Schnitt-Winkel: diagonal links, diagonal rechts, waagerecht, X-Kreuz) in Tiefschwarz
+ * #050508, Papierweiß und Signalfarbe Azur #00E5FF.
+ */
+export const MANGA_SEQUENCES: Readonly<Record<'sturmfaust.u' | 'erdspalter.u' | 'kosmos.u' | 'saebel.u', MangaSequence>> = Object.freeze({
   'sturmfaust.u': Object.freeze({ id: 'blitzStakkato' as const, label: '3-Takt-Blitz-Stakkato', signal: '#2EC8FF', beats: Object.freeze([mb(72, 'paper'), mb(72, 'ink'), mb(81, 'paper')]) }),
   'erdspalter.u': Object.freeze({ id: 'tektonikBruch' as const, label: '2-Takt-Tektonik-Bruch', signal: '#FFB21E', beats: Object.freeze([mb(108, 'ink'), mb(127, 'paper')]) }),
   'kosmos.u': Object.freeze({ id: 'kataklysmus' as const, label: '3-Takt-Kataklysmus', signal: '#FF2E5E', beats: Object.freeze([mb(78, 'ink'), mb(78, 'paper'), mb(94, 'ink')]) }),
+  'saebel.u': Object.freeze({ id: 'klingenStakkato' as const, label: '4-Takt-Klingen-Stakkato', signal: '#00E5FF', beats: Object.freeze([mb(60, 'paper', 'diagL'), mb(60, 'ink', 'diagR'), mb(60, 'paper', 'horiz'), mb(60, 'ink', 'cross')]) }),
 });
 /** Gesamtlänge einer Folge (ms) */
 export const mangaMs = (q: MangaSequence): number => q.beats.reduce((a, b) => a + b.ms, 0);
@@ -171,7 +208,7 @@ export const mangaMs = (q: MangaSequence): number => q.beats.reduce((a, b) => a 
 export interface DirectorStage { label: string; from: number; to: number }
 
 export interface DirectorTimeline {
-  id: DirectorActionId; kind: DirectorKind; style: BrawlerStyleId | 'kosmos';
+  id: DirectorActionId; kind: DirectorKind; style: KinoStyleId | 'kosmos';
   /** Form 1 … 10 (sonst 0) */
   slot: number;
   label: string;
@@ -208,6 +245,10 @@ export const BRAWLER_COLORS: Readonly<Record<BrawlerStyleId, { color: string; ac
   sturmfaust: { color: '#7FD0FF', accent: '#EAF8FF', ink: '#061426' },
   erdspalter: { color: '#FFC860', accent: '#E08A2A', ink: '#1A0E03' },
 };
+/** 4.93B-1: Korsaren-Sturmflut – weißglühende Schneide, elektrische Azur-/Meeres-Aura, Tiefschwarz-Tusche */
+export const SABRE_COLORS = { color: '#00E5FF', accent: '#E8FDFF', ink: '#050508' } as const;
+/** Farben aller Klassen der Kino-Regie */
+export const KINO_COLORS: Readonly<Record<KinoStyleId, { color: string; accent: string; ink: string }>> = { ...BRAWLER_COLORS, saebel: SABRE_COLORS };
 export const SKYFALL_COLORS = { color: '#FF7A3A', accent: '#B07DFF', ink: '#12061C' } as const;
 
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
@@ -215,21 +256,23 @@ const r3 = (x: number) => Math.round(x * 1000) / 1000;
 interface FormIn {
   label: string; total: number; impactMs: number; style?: ImpactStyle; shake: number; shakeDir: DirectorTimeline['shakeDir'];
   poseFoot: DirectorPoseId; meshes: readonly VfxMeshFile[]; darken?: number; whip?: number; beats: readonly [string, string, string, string];
+  /** 4.93B-1: eigene Phasengrenzen (s), wo die Vorlage nicht passt (Gezeiten-Parade: der Treffermoment ist das Ende des Parade-Fensters) */
+  t1?: number; t2?: number;
 }
 
 /**
  * Zeitachse einer Form: die Phasen folgen der Vorlage 180 / 320 / 380 / 900 ms im Verhältnis der Dauer; Phase 3 ist so lang wie der
  * Impact-Frame der Form (Formen ohne Impact-Frame: der Anteil der Vorlage).
  */
-function form(style: BrawlerStyleId, slot: FormSlot, o: FormIn): DirectorTimeline {
+function form(style: KinoStyleId, slot: FormSlot, o: FormIn): DirectorTimeline {
   const k = o.total / (FORM_TEMPLATE_MS.total / 1000);
-  const t1 = r3((FORM_TEMPLATE_MS.build / 1000) * k), t2 = r3((FORM_TEMPLATE_MS.release / 1000) * k);
+  const t1 = o.t1 ?? r3((FORM_TEMPLATE_MS.build / 1000) * k), t2 = o.t2 ?? r3((FORM_TEMPLATE_MS.release / 1000) * k);
   const win = o.impactMs > 0 ? o.impactMs / 1000 : ((FORM_TEMPLATE_MS.impact - FORM_TEMPLATE_MS.release) / 1000) * k;
-  const c = BRAWLER_COLORS[style];
+  const c = KINO_COLORS[style];
   return Object.freeze({
     id: `${style}.k${slot}` as DirectorActionId, kind: 'form' as const, style, slot, label: o.label,
     total: o.total, t1, t2, t3: r3(t2 + win),
-    impactMs: o.impactMs, impactStyle: o.style ?? (slot >= 8 ? 'inkInv' : style === 'sturmfaust' ? 'inkBlue' : 'ink'), hitStop: DIRECTOR.hitStop,
+    impactMs: o.impactMs, impactStyle: o.style ?? (slot >= 8 ? 'inkInv' : style === 'erdspalter' ? 'ink' : 'inkBlue'), hitStop: DIRECTOR.hitStop,
     silenceMs: o.impactMs > 0 && slot >= 5 ? DIRECTOR.silenceMs : 0,
     fovBuild: r3(DIRECTOR.fovBuildMin + ((DIRECTOR.fovBuildMax - DIRECTOR.fovBuildMin) * (slot - 1)) / 9), fovAfter: slot >= 4 ? DIRECTOR.fovAfter : r3(DIRECTOR.fovAfter * 0.6),
     lowAngle: r3(0.35 + slot * 0.065), whip: o.whip ?? r3(0.4 + slot * 0.06), speedlines: r3(Math.min(1, 0.35 + slot * 0.07)),
@@ -294,25 +337,82 @@ const ERD_FORMS: readonly DirectorTimeline[] = [
     beats: ['Der Himmel verdunkelt sich, alles hält den Atem an', 'Eine radiale Schockwelle rast über das Schlachtfeld', 'Impact-Frame: das ganze Feld bebt', 'Spalten glühen, Druckringe laufen aus'] }),
 ];
 
-/** Auto-Angriff (vierter Schlag der Kette): kurze Zeitachse ohne Impact-Frame – die Kette darf die Kamera nicht führen */
-function auto(style: BrawlerStyleId, label: string, total: number, pose: DirectorPoseId, meshes: readonly VfxMeshFile[], beats: readonly [string, string, string, string]): DirectorTimeline {
-  const k = total / (FORM_TEMPLATE_MS.total / 1000), c = BRAWLER_COLORS[style];
+/** 4.93B-1: das mehrschichtige Blender-Netz der Korsaren-Schnittbögen (sieben verschränkte Bögen + Druckwellen-Kern) */
+const ARCS: readonly VfxMeshFile[] = ['vfx_sabre_flurry_arcs'];
+
+/**
+ * Pfad 3 – Schwertkämpfer · Säbel („Korsaren-Sturmflut“, Kombo-DPS): die zehn Formen. Zu Fuß treffen sie nur Fuß-Gegner (an Rümpfen prallen
+ * sie mit Funken und Klirren ab), am Steuerrad lösen sie sich am Bugspriet als überdimensionierte Meeresklingen bis 650 m.
+ */
+const SABRE_FORMS: readonly DirectorTimeline[] = [
+  form('saebel', 1, { label: 'Kreuzschnitt-Welle', total: 0.6, impactMs: 0, shake: 0.35, shakeDir: 'fwd', poseFoot: 'bladeCross', meshes: ARCS,
+    beats: ['Der Säbel kreuzt vor der Brust, Azur-Funken laufen die Schneide hinab', 'Zwei gekreuzte Azur-Luftklingen schnellen nach vorn (16 m – am Steuerrad als X-Wasserbogen bis 650 m)', 'Die Klingen kreuzen sich am Ziel zu einem Funkenschnitt', 'Gischt bzw. Funken regnen, der Kapitän federt zurück in die Auslage'] }),
+  form('saebel', 2, { label: 'Korsaren-Finte', total: 0.8, impactMs: 0, shake: 0.4, shakeDir: 'fwd', poseFoot: 'feintBack', meshes: ARCS, t1: 0.16, t2: 0.4, whip: 0.5,
+    beats: ['Ein Zucken der Schultern – die Finte', 'Rückwärts-Ausweichschritt (4 m) mit Salzwasser-Rauchspur, 0,35 s unverwundbar', 'Der Konter-Ausfallschritt (8 m) durchbohrt das Ziel', 'Der Rauch verweht, die Klinge glüht nach'] }),
+  form('saebel', 3, { label: 'Wirbelklinge', total: 0.8, impactMs: 0, shake: 0.35, shakeDir: 'radial', poseFoot: 'whirlGuard', meshes: ARCS, whip: 0.2,
+    beats: ['Die Klinge zieht einen Kreis, Gischt steigt', '360°-Klingenwirbel mit dichtem Azur-Gischt-Ring – feindliche Geschosse prallen ab', 'Der Ring sprengt nach außen und stößt die Umzingelnden zurück', 'Tropfen regnen, der Wirbel verebbt'] }),
+  form('saebel', 4, { label: 'Sturmschritt-Stich', total: 0.85, impactMs: 75, shake: 0.6, shakeDir: 'fwd', poseFoot: 'stormLunge', meshes: ARCS, t1: 0.12, t2: 0.38,
+    beats: ['Tiefes Kauern, Blitze laufen über die Klinge', 'Geradliniger Blitz-Dash über 12 m mit Geister-Nachbildern', '0,18 s später: synchroner Funken-Schnitt durch alle auf der Linie – Mini-Impact-Frame', 'Die Nachbilder zerfallen in Gischt'] }),
+  form('saebel', 5, { label: 'Halbmond-Salve', total: 0.95, impactMs: 90, shake: 0.65, shakeDir: 'fwd', poseFoot: 'crescentDraw', meshes: ARCS, t1: 0.16, t2: 0.46,
+    beats: ['Die Klinge zieht zum Halbmond aus', 'Drei Luft-Sicheln – links diagonal, rechts diagonal, vertikal –, jede breiter und wuchtiger', 'Impact-Frame mit der dritten, senkrechten Sichel', 'Die Sicheln verglühen in Azur-Funken'] }),
+  form('saebel', 6, { label: 'Klingen-Tornado', total: 1.05, impactMs: 95, shake: 0.7, shakeDir: 'up', poseFoot: 'tornadoRise', meshes: ARCS, whip: 0.3,
+    beats: ['Die Klinge kreist, der Wind dreht sich um den Kapitän', 'Acht rotierende Klingenbögen steigen als Wirbelwind auf und heben Fuß-Gegner in die Luft – am Steuerrad zerfetzen sie die feindlichen Segel', 'Impact-Frame im Auge des Tornados', 'Die Bögen zerstieben, Gischt regnet'] }),
+  form('saebel', 7, { label: 'Gezeiten-Parade', total: 1.45, impactMs: 110, shake: 0.55, shakeDir: 'fwd', poseFoot: 'tideParry', meshes: ARCS, t1: 0.12, t2: 1.18, whip: 0.15,
+    beats: ['Säbel schräg vor der Brust, blaues Fresnel-Schild-Schimmern: 1,1 s aktive Parade', 'Wer jetzt zuschlägt, trifft auf Stahl – sein Schaden wird zu 0', 'Garantierter kritischer Blitz-Konter mit 0,06 s Hit-Stop und Parade-Klirren (ohne Angriff: ein Abschluss-Schnitt)', 'Das Schild-Schimmern verlischt'] }),
+  form('saebel', 8, { label: 'Fünffach-Schattenhieb', total: 1.15, impactMs: 115, shake: 0.85, shakeDir: 'radial', poseFoot: 'shadowStar', meshes: ARCS, whip: 0.3,
+    beats: ['Der Kapitän verschwimmt zu fünf Korsaren-Nachbildern', 'Die Nachbilder erscheinen sternförmig um das Ziel bzw. rund um das feindliche Schiff', 'Impact-Frame: alle fünf schlagen zeitgleich ein', 'Die Schatten zerfallen in Azur-Funken'] }),
+  form('saebel', 9, { label: 'Ozean-Reißer', total: 1.3, impactMs: 130, shake: 1.05, shakeDir: 'up', poseFoot: 'oceanRip', meshes: ARCS,
+    beats: ['Tiefe Ausholpose, die Klinge streift fast den Boden bzw. das Wasser', 'Der schwere Aufwärtshieb reißt eine meterhohe Gischt-Fontäne aus Meer bzw. Boden', 'Impact-Frame: eine hohe vertikale Klingenwelle rast nach vorn', 'Die Fontäne fällt in sich zusammen'] }),
+  form('saebel', 10, { label: 'Zehnfach-Korsaren-Tanz', total: 1.5, impactMs: 145, shake: 1.15, shakeDir: 'side', poseFoot: 'corsairDance', meshes: ARCS, darken: 0.45, t1: 0.1, t2: 1.25,
+    beats: ['Der Himmel verdunkelt sich, die Klinge hebt sich', 'Zehn präzise Schnitte in 1,3 s – jeder einen Ton höher', 'Impact-Frame: der dramatische Klingen-Schwung zur Seite', 'Alle Schnittspuren brechen zugleich auf'] }),
+];
+
+/** Auto-Angriff (Finisher der Kette): kurze Zeitachse ohne Impact-Frame – die Kette darf die Kamera nicht führen */
+function auto(style: KinoStyleId, id: DirectorActionId, label: string, total: number, pose: DirectorPoseId, meshes: readonly VfxMeshFile[], beats: readonly [string, string, string, string]): DirectorTimeline {
+  const k = total / (FORM_TEMPLATE_MS.total / 1000), c = KINO_COLORS[style];
   const t1 = r3(0.18 * k), t2 = r3(0.32 * k);
   return Object.freeze({
-    id: `${style}.l4` as DirectorActionId, kind: 'auto' as const, style, slot: 0, label, total, t1, t2, t3: r3(t2 + 0.06 * k),
+    id, kind: 'auto' as const, style, slot: 0, label, total, t1, t2, t3: r3(t2 + 0.06 * k),
     impactMs: 0, impactStyle: 'ink' as const, hitStop: DIRECTOR.hitStop, silenceMs: 0,
-    fovBuild: -2, fovAfter: 2.5, lowAngle: 0.15, whip: 0.2, speedlines: 0.25, shake: style === 'erdspalter' ? 0.55 : 0.3, shakeDir: style === 'erdspalter' ? 'down' as const : 'fwd' as const,
+    fovBuild: -2, fovAfter: 2.5, lowAngle: 0.15, whip: 0.2, speedlines: 0.25, shake: style === 'erdspalter' ? 0.55 : style === 'saebel' ? 0.42 : 0.3, shakeDir: style === 'erdspalter' ? 'down' as const : 'fwd' as const,
     darken: 0, poseFoot: pose, poseHelm: 'railLeap' as const, meshes, color: c.color, accent: c.accent, beats, stages: [], cataclysm: null,
     charge: [], apexSilenceMs: 0, manga: null,
   });
 }
 
 const AUTOS: readonly DirectorTimeline[] = [
-  auto('sturmfaust', 'Vakuum-Stoß', 0.58, 'jabCoil', CONE, ['Die Faust zieht eine Luftblase zusammen', 'Eine komprimierte blaue Luftdruckkugel schießt 18 m weit', 'Sie platzt am Ziel', 'Druckring und Gischt bzw. Staub']),
-  auto('erdspalter', 'Erd-Schmetterschlag', 0.9, 'bindSlam', FISS, ['Die Faust hebt sich', 'Sie fährt in den Boden', 'Der Boden bebt in 6 m, Haltungen brechen', 'Risse und Staub']),
+  auto('sturmfaust', 'sturmfaust.l4', 'Vakuum-Stoß', 0.58, 'jabCoil', CONE, ['Die Faust zieht eine Luftblase zusammen', 'Eine komprimierte blaue Luftdruckkugel schießt 18 m weit', 'Sie platzt am Ziel', 'Druckring und Gischt bzw. Staub']),
+  auto('erdspalter', 'erdspalter.l4', 'Erd-Schmetterschlag', 0.9, 'bindSlam', FISS, ['Die Faust hebt sich', 'Sie fährt in den Boden', 'Der Boden bebt in 6 m, Haltungen brechen', 'Risse und Staub']),
+  // 4.93B-1: Stufe 6 der Säbel-Kombo – akrobatischer Sprung-Vorstoß mit gestreckter Klinge, azurblaue Durchstoß-Schockwelle, FOV-Punch
+  auto('saebel', 'saebel.l6', 'Sturm-Ausfallstoß', 0.62, 'stormLunge', ARCS, ['Akrobatischer Absprung, die Klinge streckt sich', 'Sprung-Vorstoß (1,6 m) mit gestreckter Klinge', 'Azurblaue Durchstoß-Schockwelle, 0,05 s Hit-Stop, FOV-Punch', 'Leichter Rückstoß, Gischt sinkt']),
 ];
 
-function ult(id: 'sturmfaust.u' | 'erdspalter.u' | 'kosmos.u', style: DirectorTimeline['style'], label: string, cataclysm: CataclysmKind, stages: readonly DirectorStage[], t2: number,
+/**
+ * 4.93B-1 – „Sturmflut der Hundert Schnitte“ (3,10 s): Zeiten der Teleport-Schnitt-Kaskade (s ab Start, Echtzeit wie die Zeitachse).
+ * Akt 1 (0 – 1,05) drei Takte · Akt 2 (1,05 – 2,65): Gischt-Explosion, sieben Teleport-Schnitte aus wechselnden Winkeln durch die Zielzone,
+ * im siebten Schnitt (= Treffermoment) das 4-Takt-Klingen-Stakkato (240 ms) · Akt 3 (2,65 – 3,10): Landung hinter dem Ziel, Rückstecken,
+ * beim Klick der Scheide brechen alle sieben Wunden zugleich auf.
+ */
+export const SABRE_ULT = Object.freeze({
+  /** Gischt-Explosion: der Kapitän verschwindet */
+  vanish: 1.08,
+  /** die sieben Teleport-Schnitte; der siebte ist der Treffermoment (Beginn des Impact-Frames) */
+  cuts: Object.freeze([1.2, 1.4, 1.58, 1.76, 1.94, 2.13, 2.41]) as readonly number[],
+  /** Richtung jedes Schnitts durch das Ziel (rad, 0 = vom Kapitän aus geradeaus durch das Ziel) – wechselnde Winkel und Seiten */
+  angles: Object.freeze([0.42, 2.55, -1.95, 1.2, -0.62, 2.95, 0]) as readonly number[],
+  /**
+   * der siebte Schnitt endet hinter dem Ziel: dort taucht der Kapitän wieder auf (kurz vor dem Treffermoment – Akt 3 richtet seine Kamera
+   * schon auf die Landestelle aus); Beginn von Akt 3 (ruhige Endpose, Rückstecken) und Klick der Scheide (alle Wunden brechen auf)
+   */
+  appear: 2.37, land: 2.65, click: 2.92,
+  /**
+   * halbe Länge eines Schnitts durch die Zielzone zu Fuß (m) und Landeabstand hinter dem Ziel (m): knapp außerhalb der Zone – die sieben
+   * Wunden brechen hinter dem Kapitän auf, nicht in ihm, und die Kamera von vorn sieht ihn vor der aufbrechenden Zone
+   */
+  radius: 7, landBehind: 8.5,
+});
+
+function ult(id: 'sturmfaust.u' | 'erdspalter.u' | 'kosmos.u' | 'saebel.u', style: DirectorTimeline['style'], label: string, cataclysm: CataclysmKind, stages: readonly DirectorStage[], t2: number,
   impactStyle: ImpactStyle, silenceMs: number, o: { fovBuild: number; shake: number; shakeDir: DirectorTimeline['shakeDir']; darken: number; pose: DirectorPoseId; meshes: readonly VfxMeshFile[]; color: string; accent: string; beats: readonly [string, string, string, string] }): DirectorTimeline {
   const total = stages[stages.length - 1].to;
   // 4.93A-Fix: Akt 1 endet für alle Kino-Ultimates bei 1,05 s (drei Takte); der Impact-Frame ist die mehrtaktige Manga-Folge (200 – 250 ms)
@@ -347,11 +447,18 @@ const ULTS: readonly DirectorTimeline[] = [
     2.75, 'inkInv', 50,
     { fovBuild: -14, shake: 1.8, shakeDir: 'down', darken: 0.7, pose: 'gravityCall', meshes: ['vfx_meteor_colossus', 'vfx_meteor_shards', 'vfx_trench_fissure'], color: SKYFALL_COLORS.color, accent: SKYFALL_COLORS.accent,
       beats: ['Drei Takte: Nahaufnahme mit Himmelsbruch (−11°), 120°-Spiral-Orbit, während Kiesel und Meerwasser-Tropfen nach oben gesogen werden, Apex-Überladung (−14°) und 55 ms Totenstille', 'Der Himmel färbt sich glutrot-violett, fünf brennende Vorhut-Meteoriten schlagen ein; dann rast der 45 m große Koloss mit Plasma-Bugwelle herab', 'Ein Atemzug Stille, dann der 3-Takt-Kataklysmus in Manga-Tusche (Tiefschwarz, Papierweiß, Glutrot) mit Mikro-Hit-Stops', '120 m hohe Wasser- bzw. Lava-Fontäne, aufgerissener Krater, die getroffenen Kriegsschiffe zerbrechen'] }),
+  // 4.93B-1 Stufe 60, Pfad 3 (Säbel) – 3,10 s: Akt 1 1,05 s in drei Takten · Akt 2 1,6 s (sieben Teleport-Schnitte, im siebten das
+  // 4-Takt-Klingen-Stakkato, 240 ms) · Akt 3 0,45 s Rücksteck-Finisher (Klick → alle sieben Wunden brechen auf)
+  ult('saebel.u', 'saebel', 'Sturmflut der Hundert Schnitte', 'sevenSeas',
+    [{ label: 'Akt 1 – Drei Takte: Helden-Nahaufnahme, Spiral-Orbit, Apex-Überladung', from: 0, to: CHARGE_END }, { label: 'Akt 2 – Teleport-Schnitt-Kaskade & 4-Takt-Klingen-Stakkato', from: CHARGE_END, to: SABRE_ULT.land }, { label: 'Akt 3 – Rücksteck-Finisher', from: SABRE_ULT.land, to: 3.1 }],
+    SABRE_ULT.cuts[6], 'inkBlue', 45,
+    { fovBuild: -14, shake: 1.35, shakeDir: 'side', darken: 0.62, pose: 'tideCrown', meshes: ARCS, color: SABRE_COLORS.color, accent: SABRE_COLORS.accent,
+      beats: ['Drei Takte: Helden-Nahaufnahme mit dem Säbel diagonal vor dem Gesicht (−11°), der Himmel kippt in tiefes Sturmgrau-Blau, „Sturmflut der Hundert Schnitte!“; 120°-Spiral-Orbit, während Salzwasser-Tropfen und Azur-Funken in die Klinge gesogen werden; Apex-Überladung (−14°), die Klinge blitzt reinweiß, 55 ms Totenstille', 'Gischt-Explosion: der Kapitän verschwindet und zuckt in sieben Teleport-Schnitten aus wechselnden Winkeln durch die Zielzone – am Steuerrad als gigantische Klingen-Kaskade durch Mast und Deck des Zielschiffs bis 650 m –, begleitet von den sieben verschränkten Korsaren-Schnittbögen', 'Im siebten Schnitt das 4-Takt-Klingen-Stakkato in Manga-Tusche (diagonal links, diagonal rechts, waagerecht, X-Kreuz; Tiefschwarz, Papierweiß, Azur) mit Mikro-Hit-Stops', 'Landung in ruhiger Endpose hinter dem Ziel; der Säbel gleitet mit einem klaren Klick in die Scheide – genau jetzt brechen alle sieben Wunden mit Funken- und Gischt-Fontänen auf'] }),
 ];
 
 /** Alle Zeitachsen nach Kennung */
 export const DIRECTOR_TIMELINES: Readonly<Record<DirectorActionId, DirectorTimeline>> = Object.freeze(
-  Object.fromEntries([...STURM_FORMS, ...ERD_FORMS, ...AUTOS, ...ULTS].map((t) => [t.id, t])) as Record<DirectorActionId, DirectorTimeline>,
+  Object.fromEntries([...STURM_FORMS, ...ERD_FORMS, ...SABRE_FORMS, ...AUTOS, ...ULTS].map((t) => [t.id, t])) as Record<DirectorActionId, DirectorTimeline>,
 );
 export const DIRECTOR_ACTION_IDS: readonly DirectorActionId[] = Object.freeze(Object.keys(DIRECTOR_TIMELINES) as DirectorActionId[]);
 
@@ -363,17 +470,25 @@ export function directorTimeline(moveId: string | null | undefined): DirectorTim
   return isDirectorAction(moveId) ? DIRECTOR_TIMELINES[moveId] : null;
 }
 export const isBrawlerStyle = (style: string | null | undefined): style is BrawlerStyleId => style === 'sturmfaust' || style === 'erdspalter';
+/** 4.93B-1: Klasse der Kino-Endgame-Regie (Faustkämpfer beider Pfade oder Säbel) */
+export const isKinoStyle = (style: string | null | undefined): style is KinoStyleId => style === 'sturmfaust' || style === 'erdspalter' || style === 'saebel';
+export const isSabreStyle = (style: string | null | undefined): style is 'saebel' => style === 'saebel';
 
 /** Zeitachse einer Form (Stil, Platz 1 … 10) bzw. null, wenn der Stil (noch) nicht zur Kino-Endgame-Regie gehört */
 export function formTimeline(style: string, slot: number): DirectorTimeline | null {
-  if (!isBrawlerStyle(style)) return null;
+  if (!isKinoStyle(style)) return null;
   const s = Math.round(slot);
   return s >= 1 && s <= 10 ? DIRECTOR_TIMELINES[`${style}.k${s as FormSlot}`] : null;
 }
 
-/** Kennung des Ultimates einer Kataklysmus-Art (nur die drei ausgebauten) */
+/** Kennung des Ultimates einer Kataklysmus-Art (nur die ausgebauten; `sevenSeas` = „Sturmflut der Hundert Schnitte“ des Säbels) */
 export function ultimateActionOf(kind: string): DirectorActionId | null {
-  return kind === 'fistStorm' ? 'sturmfaust.u' : kind === 'oceanSplit' ? 'erdspalter.u' : kind === 'skyfall' ? 'kosmos.u' : null;
+  return kind === 'fistStorm' ? 'sturmfaust.u' : kind === 'oceanSplit' ? 'erdspalter.u' : kind === 'skyfall' ? 'kosmos.u' : kind === 'sevenSeas' ? 'saebel.u' : null;
+}
+
+/** Kennung des Kombo-Finishers einer Klasse der Kino-Regie (Faustkämpfer: vierter Schlag, Säbel: sechste Stufe) und seine Kettenstufe */
+export function autoActionOf(style: string): { id: DirectorActionId; stage: number } | null {
+  return style === 'saebel' ? { id: 'saebel.l6', stage: 6 } : isBrawlerStyle(style) ? { id: `${style}.l4`, stage: 4 } : null;
 }
 
 /**
@@ -385,7 +500,7 @@ export function ultimateActionOf(kind: string): DirectorActionId | null {
 export function directorActionOfAct(a: { t: string; style: string; slot: number; el: string; n?: number }): DirectorActionId | null {
   if (a.t === 'ult') return ultimateActionOf(a.el);
   if (a.t === 'art') return formTimeline(a.style, a.slot)?.id ?? null;
-  if (a.t === 'swing' && isBrawlerStyle(a.style) && a.n === 4) return `${a.style}.l4`;
+  if (a.t === 'swing') { const au = autoActionOf(a.style); if (au && a.n === au.stage) return au.id; }
   return null;
 }
 
@@ -436,6 +551,12 @@ export const LEGACY_PURGED: readonly { where: string; what: string }[] = [
   { where: 'world/remoteActionFx.ts', what: 'Einheits-Darstellung fremder Faustkämpfer-Formen und Ultimates (Sichel + Druckring bzw. Wirbel + Säule) samt `cineDrop`' },
   { where: 'graphics/ultimateCinematics.ts', what: '3-Akt-Kurzfassungen (≈ 1 s) von fistStorm, oceanSplit und skyfall – ersetzt durch die 4-Phasen-Regie mit 3,4 / 3,6 / 4,2 s' },
   { where: 'audio/classVoices.ts', what: 'Einzelton-Stimmen `fistBarrage` und `fistQuake` als Signatur der Faustkämpfer-Formen – ersetzt durch die 4-Schichten-Rezepte der Kino-DSP' },
+  // 4.93B-1 – Säbel
+  { where: 'world/cataclysmDirector.ts', what: '`stepSevenSeas` samt Geister-Armada (goldene Geschütz-Würfel, Leuchtspur-Salven, Blitz-Zäsur) – ersetzt durch „Sturmflut der Hundert Schnitte“ (`KinoFx.stepSabreFlurry`)' },
+  { where: 'graphics/ultimateCinematics.ts', what: '3-Akt-Kurzfassung „Souverän-Orkan: Sieben-Meere-Zäsur“ (≈ 1,1 s) – ersetzt durch die 4-Phasen-Regie mit 3,10 s und Klingen-Stakkato' },
+  { where: 'data/actionStyles.ts', what: '5er-Kette (Diagonalhieb … Sturmkronen-Luftwirbel) und die vier alten Säbel-Kampfkünste samt sechs Muster-Formen aus `classForms.ts` – ersetzt durch die 6er-Speed-Kombo und zehn eigene Formen (`data/sabreForms.ts`)' },
+  { where: 'world/seaWorld.ts', what: 'Einheits-Klingenbogen `slashFx`, `bladeWave`/`eruption`-Einzeltöne und `elementVoice` für Säbel-Formen und -Kettenstufen – ersetzt durch je Stufe eigene Schnittspur und `sabre_combo_1 … 6`' },
+  { where: 'entities/character/character.ts', what: 'Säbel auf dem Rücken nach 6 s Ruhe – ersetzt durch die Hüftscheide mit Zieh- und Rücksteck-Regie (3,5 s, Klick)' },
 ];
 
 // ---------------------------------------------------------------------------------------------------------------

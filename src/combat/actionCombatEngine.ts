@@ -143,6 +143,14 @@ export interface FighterState {
   wallNX: number;
   wallNZ: number;
   wallKicks: number;
+  /**
+   * 4.93B-1 Passiv „Gezeiten-Rhythmus“ (Säbel, `ActionStyleDef.rhythm`): Stapel 0 … 5 und ihre Restzeit (erneuert sich bei jedem Treffer der
+   * Kette); Gischt-Sichel des laufenden Kettenschlags (Nummer des Angriffs, der sie schon ausgelöst hat; Laufzeit, −1 = keine)
+   */
+  tide: number;
+  tideT: number;
+  sickleSeq: number;
+  sickleT: number;
 }
 
 export function createFighter(entityId: string, style: ActionStyleId, x = 0, y = 0, z = 0, yaw = 0): FighterState {
@@ -160,6 +168,7 @@ export function createFighter(entityId: string, style: ActionStyleId, x = 0, y =
     marks: new Array<string>(MAX_MARKS).fill(''), markN: 0, marksDone: false, chaseT: 0, clashSeq: -1,
     autoChase: false, shockN: 0, shockT: 0, shockX: 0, shockZ: 0,
     wallT: 9, wallNX: 0, wallNZ: 0, wallKicks: 0,
+    tide: 0, tideT: 0, sickleSeq: -1, sickleT: -1,
   };
 }
 
@@ -280,6 +289,8 @@ export type ActionEventType =
   | 'aftershock' | 'stormBurst'
   /** 4.6H: Wandsprung (a = Zahl der Wandsprünge, b/c = Wandnormale x/z), Kantengriff (a = Höhe des Hochziehens) */
   | 'wallKick' | 'ledge'
+  /** 4.93B-1 Gezeiten-Rhythmus: Stapel geändert (a = Stapel, b = 1 neu gewonnen / 0 verfallen), Gischt-Sichel fliegt mit (a = Stapel) */
+  | 'tide' | 'sickle'
   /**
    * 4.7B: Heilung (a = Anteil der Höchst-LP, b = Radius für Verbündete, 0 = nur selbst; Priester-Formen, Ultimate, Lebensstrom-Fokus) und
    * Geistes-Faji (a = Kraft 1 … 4, b = Radius bzw. Dauer/Heilung, c = getroffene Ziele; b = −1 gesperrt, −2 noch nicht bereit)
@@ -314,6 +325,12 @@ const RIPOSTE: ActionHit = {
   juggle: 0, fling: 6, breakGuard: true, pull: false, pen: 2, maxTargets: 1, hitstop: 0.22, shake: 0.7, fx: 'slash', projectile: null,
   grow: false, status: '', statusDur: 0, chain: 0, chainRange: 6, vortex: 0, delayTo: 0, vfx: '',
 };
+
+/** 4.93B-1 Gezeiten-Parade: garantierter kritischer Blitz-Hieb auf den Angreifer (0,06 s Hit-Stop), die Figur bleibt stehen */
+const PARRY_RIPOSTE: ActionHit = { ...RIPOSTE, shape: 'arc', range: 3.8, arc: 3.2, dmg: 2.8, poise: 60, knock: 9, pen: 2, hitstop: 0.06, shake: 0.55, fx: 'slash', vfx: 'blitz' };
+/** Gischt-Sichel des Gezeiten-Rhythmus: eigener Platz der Trefferliste (Kettenschläge haben höchstens drei Fenster) und Laufzeit (s) */
+const SICKLE_TICK = 14;
+const SICKLE_DUR = 0.16;
 
 /** Suchradius der Ziele je Logikbild (größte Reichweite der normalen Angriffe: Schockwellen bis 18 m); Ultimates erweitern ihn */
 const QUERY_R = 20;
@@ -406,6 +423,11 @@ export class ActionCombatEngine {
    * es und räumt es beim Verlassen wieder ab (`SeaWorld.endArena`); null = wie immer.
    */
   forceUlt: ActionMove | null = null;
+  /** 4.93B-1: zuletzt parierter Treffer der Gezeiten-Parade (−1 = keiner; 1 = der Konter traf, 0 = ohne Angreifer in Reichweite) */
+  private parried = -1;
+  /** Gezeiten-Parade abholen (der Aufrufer von `incoming` zeigt Klirren, Konter und Hit-Stop); danach wieder −1 */
+  takeParry(): number { const p = this.parried; this.parried = -1; return p; }
+
   ultimateOf(st: ActionStyleDef): ActionMove | null { if (this.forceUlt) return this.forceUlt; return this.tal && this.tal.useCosmic && this.tal.cosmic ? this.tal.cosmic : st.ultimate; }
   /** Im Sturm-Erwachen? */
   get awakened(): boolean { return this.f.awakenT > 0; }
@@ -523,6 +545,32 @@ export class ActionCombatEngine {
     if (f.phase === 'down') return 'none';
     // Ultimate (Aufladen und Einschlag): unverwundbar
     if (f.cineT > 0 || (f.phase === 'move' && this.move?.ultimate)) return 'dodged';
+    if (f.counterStance > 0 && this.move?.parry && f.phase === 'move') {
+      // 4.93B-1 Gezeiten-Parade: Stahl auf Stahl – kein Schaden, die Figur bleibt stehen, wendet sich dem Angreifer zu und kontert sofort mit
+      // einem garantierten kritischen Blitz-Hieb (Hit-Stop 0,06 s)
+      f.counterStance = 0;
+      const mv = this.move;
+      this.clearMove();
+      f.phase = f.grounded ? 'ground' : 'air';
+      f.iframes = Math.max(f.iframes, 0.35);
+      let landed = 0;
+      if (att) {
+        f.yaw = Math.atan2(att.x - f.x, att.z - f.z);
+        for (let i = 0; i < this.poolN; i++) {
+          const t = this.pool[i];
+          if (t.id !== att.id || !t.alive) continue;
+          const c = this.fillCtx('skill', 0);
+          const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz) || 1;
+          c.dirX = dx / d; c.dirZ = dz / d; c.crit = T.counterCrit;
+          if (w.hit(t, PARRY_RIPOSTE, mv, c) > 0) { f.hits++; f.hitT = T.hitReset; landed = 1; }
+          break;
+        }
+      }
+      this.events.push('counter', landed, 2);
+      this.parried = landed;
+      this.addWill(WILL.counter);
+      return 'counter';
+    }
     if (f.counterStance > 0) {
       f.counterStance = 0;
       if (att) this.behind(att, w);
@@ -607,6 +655,8 @@ export class ActionCombatEngine {
     for (let i = 0; i < 4; i++) f.geistCd[i] = dec(f.geistCd[i], dt);
     if (f.willT > 0) { f.willT -= dt; if (f.willT <= 0) { f.willT = 0; f.willDmg = 0; } }
     if (f.hitT > 0) { f.hitT -= dt; if (f.hitT <= 0) { f.hitT = 0; f.hits = 0; } }
+    // 4.93B-1 Gezeiten-Rhythmus: ohne neuen Treffer verfallen alle Stapel nach `rhythm.dur` s
+    if (f.tideT > 0) { f.tideT -= dt; if (f.tideT <= 0) { f.tideT = 0; if (f.tide > 0) { f.tide = 0; this.events.push('tide', 0, 0); } } }
     f.blockSince += dt;
     if (f.staminaPause > 0) f.staminaPause -= dt;
     else if (f.stamina < T.stamina) f.stamina = Math.min(T.stamina, f.stamina + dt * this.tp.regenK * (f.phase === 'ground' && inp.mag < 0.1 ? T.staminaRegenIdle : T.staminaRegen));
@@ -1037,7 +1087,7 @@ export class ActionCombatEngine {
     if (inp && inp.hardLockId) f.lockId = inp.hardLockId;
     else if (lockOverride) f.lockId = lockOverride;
     else if (inp && inp.softLockId && (kind === 'skill' || kind === 'ultimate') && this.inAim(inp.softLockId)) { f.lockId = inp.softLockId; aimed = true; }
-    else if (f.lockFree <= 0 && (mv.magnet || mv.dashTo > 0)) {
+    else if (f.lockFree <= 0 && (mv.magnet || mv.dashTo > 0 || !!mv.feint)) {
       const cur = f.lockId ? this.target(f.lockId) : null;
       if (!cur || Math.hypot(cur.x - f.x, cur.z - f.z) > T.magnetRange + cur.radius) f.lockId = this.acquire(inp);
     }
@@ -1136,7 +1186,9 @@ export class ActionCombatEngine {
     const t0 = f.moveT;
     const mk = f.moveKind;
     const talentK = mk === 'light' || mk === 'air' || mk === 'swap' ? this.tp.comboK : mk === 'heavy' || mk === 'branch' || mk === 'finisher' || mk === 'meteor' ? this.tp.heavyK : 1;
-    f.moveT += dt * (f.speedT > 0 ? 1.15 : 1) * (f.awakenT > 0 && f.moveKind !== 'ultimate' ? WILL.awakenSpeed : 1) * talentK;
+    // 4.93B-1 Gezeiten-Rhythmus: je Stapel schneller in der Kette (+5 % bis +25 %)
+    const tideK = mk === 'light' && st.rhythm && f.tide > 0 ? 1 + st.rhythm.speed * f.tide : 1;
+    f.moveT += dt * (f.speedT > 0 ? 1.15 : 1) * (f.awakenT > 0 && f.moveKind !== 'ultimate' ? WILL.awakenSpeed : 1) * talentK * tideK;
     // Meteor: in der Luft bleibt der Clip vor dem Einschlag stehen; der Treffer kommt beim Aufprall
     if (mv.meteor && !f.grounded) {
       const hold = mv.hits.length ? mv.hits[0].t0 - 0.02 : mv.dur * 0.5;
@@ -1153,7 +1205,21 @@ export class ActionCombatEngine {
     }
     let mx = 0, mz = 0, impulse = false;
     const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
-    if (f.rushLeft > 0 && t0 < mv.dashTime + 1e-6) {
+    const fe = mv.feint;
+    if (fe && t0 < fe.backTime + fe.pause + fe.lungeTime + 1e-6) {
+      // 4.93B-1 Korsaren-Finte: erst rückwärts (unverwundbar über `iframes`), kurz verharren, dann der Konter-Ausfallschritt ins Ziel
+      if (t0 < fe.backTime) {
+        const step = (fe.back / Math.max(0.05, fe.backTime)) * Math.min(dt, fe.backTime - t0);
+        mx -= fx * step; mz -= fz * step;
+        impulse = true;
+      } else if (t0 >= fe.backTime + fe.pause) {
+        if (tg) this.turnTo(Math.atan2(tg.x - f.x, tg.z - f.z), dt, 30);
+        let step = (fe.lunge / Math.max(0.05, fe.lungeTime)) * Math.min(dt, fe.backTime + fe.pause + fe.lungeTime - t0);
+        if (tg && !mv.through) step = Math.min(step, Math.max(0, Math.hypot(tg.x - f.x, tg.z - f.z) - tg.radius - ActionCombatEngine.reachStop(mv)));
+        mx += Math.sin(f.yaw) * step; mz += Math.cos(f.yaw) * step;
+        impulse = true;
+      }
+    } else if (f.rushLeft > 0 && t0 < mv.dashTime + 1e-6) {
       // Vorstoß (Zieh-Schnitt, Sprungtritt): mit Ziel bis kurz davor, „hindurch“-Stöße über die volle Strecke
       let step = Math.min(f.rushLeft, (mv.dashTo / Math.max(0.05, mv.dashTime)) * dt);
       if (tg && !mv.through) step = Math.min(step, Math.max(0, Math.hypot(tg.x - f.x, tg.z - f.z) - tg.radius - ActionCombatEngine.reachStop(mv)));
@@ -1233,6 +1299,14 @@ export class ActionCombatEngine {
         const grow = h.grow ? Math.max(0.05, Math.min(1, (t1 - h.t0) / Math.max(1e-3, h.t1 - h.t0))) : 1;
         this.hitWindow(h, i, mv, w, st, grow * fk, h.delayTo > 0);
       }
+      // 4.93B-1 Gezeiten-Rhythmus: ab `sickleAt` Stapeln fliegt mit jedem Kettenschlag eine Salzwasser-Gischt-Sichel mit
+      const rh = st.rhythm;
+      if (rh && f.moveKind === 'light' && f.tide >= rh.sickleAt && f.sickleSeq !== f.moveSeq && mv.hits.length && t1 >= mv.hits[0].t0) {
+        f.sickleSeq = f.moveSeq;
+        f.sickleT = 0;
+        this.memoN[SICKLE_TICK] = 0;
+        this.events.push('sickle', f.tide, f.moveIdx);
+      }
       // Sturm-Erwachen: eine Energiewelle begleitet jeden normalen Schlag
       if (f.awakenT > 0 && f.waveSeq !== f.moveSeq && (f.moveKind === 'light' || f.moveKind === 'air' || f.moveKind === 'swap') && mv.hits.length && t1 >= mv.hits[0].t0) {
         f.waveSeq = f.moveSeq;
@@ -1245,6 +1319,11 @@ export class ActionCombatEngine {
       f.waveT += dt;
       this.hitWindow(st.awakenWave, WAVE_TICK, mv, w, st, Math.min(1, f.waveT / WAVE_DUR), false);
       if (f.waveT >= WAVE_DUR) f.waveT = -1;
+    }
+    if (f.sickleT >= 0 && st.rhythm) {
+      f.sickleT += dt;
+      this.hitWindow(st.rhythm.sickle, SICKLE_TICK, mv, w, st, Math.min(1, f.sickleT / SICKLE_DUR), false);
+      if (f.sickleT >= SICKLE_DUR) f.sickleT = -1;
     }
     if (f.moveT >= mv.dur - 1e-6) { this.endMove(); return; }
     // nach dem letzten Treffer bricht Laufen den Ausschwung ab – man ist nie lange festgenagelt
@@ -1314,6 +1393,12 @@ export class ActionCombatEngine {
     f.hits += landed;
     f.hitT = T.hitReset;
     f.moveHits += landed;
+    // 4.93B-1 Gezeiten-Rhythmus: jeder Treffer der Kette (nicht die Gischt-Sichel selbst) gibt einen Stapel und erneuert die Laufzeit
+    const rh = this.style.rhythm;
+    if (rh && f.moveKind === 'light' && tick !== SICKLE_TICK && tick !== WAVE_TICK) {
+      f.tideT = rh.dur;
+      if (f.tide < rh.max) { f.tide++; this.events.push('tide', f.tide, 1); }
+    }
     if (f.hits > f.maxHits) f.maxHits = f.hits;
     this.addWill(Math.min(landed, WILL.hitCap) * WILL.hit + broke * WILL.broke + (f.moveKind === 'finisher' ? WILL.finisher : 0));
     // Lufttreffer: kurz schweben (verlangsamter Fall), damit die Luft-Kombo trägt

@@ -260,8 +260,9 @@ describe('4.7C eigene Standardangriffe und Kombos aller 15 Klassen', () => {
     const last = (id: ActionStyleId) => { const l = ACTION_STYLES[id].light; return l[l.length - 1]; };
     const d = last('doppel');
     expect(d.label).toBe('Kreuzschnitt-Dash'); expect(d.dashTo).toBeGreaterThan(5); expect(d.through).toBe(true);
+    // 4.93B-1: die Säbel-Kette ist jetzt die 6er-Speed-Kombo – ihr Finisher ist der Sturm-Ausfallstoß mit Durchstoß-Schockwelle
     const s = last('saebel');
-    expect(s.label).toContain('Luftwirbel'); expect(s.rise).toBeGreaterThan(4);
+    expect(s.label).toBe('Sturm-Ausfallstoß'); expect(ACTION_STYLES.saebel.light).toHaveLength(6); expect(s.hits.some((h) => h.shape === 'line' && h.range >= 6)).toBe(true);
     const l = last('langklinge');
     expect(l.label).toBe('Iai-Fernschnitt'); expect(Math.max(...l.hits.map((h) => (h.shape === 'line' ? h.range : 0)))).toBeGreaterThanOrEqual(10);
     const z = last('zweihaender');

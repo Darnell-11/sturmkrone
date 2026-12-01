@@ -22,6 +22,8 @@ import type { FactionId } from '../data/factions';
 import type { AnimRole } from '../data/animations';
 import type { HandPoseId } from '../data/characterRig';
 import { castClipAt, type RemoteCast } from './remoteActionStage';
+import { SABRE_ULT } from '../graphics/endgameDirector';
+import { SABRE_TUNING } from '../data/sabreForms';
 
 /** Was die Mitspieler-Darstellung von der Seewelt braucht */
 export interface MmoLiveHost {
@@ -75,6 +77,8 @@ interface RigSlot {
   char: Character;
   female: boolean;
   id: string;
+  /** 4.93B-1: Sekunden seit der letzten Kampf-Aktion (Säbel: nach 3,5 s wieder in die Hüftscheide) */
+  calm: number;
   anim: AnimRole | '';
   acc: number;
   /** 4.8B: Aussehen aus dem Pool (zum Zurückkleiden) und das angelegte (Kennung + Steckbrief-Version; '' = Pool) */
@@ -168,7 +172,7 @@ export class MmoLive {
     char.holder.visible = false;
     this.host.scene.add(char.holder);
     this.host.warm?.(char.holder);
-    this.rigs.push({ char, female, id: '', anim: '', acc: 0, base: char.look, dressed: '', castSeq: 0, castOn: false, castAct: null, handR: null, handL: null });
+    this.rigs.push({ char, female, id: '', anim: '', acc: 0, base: char.look, dressed: '', castSeq: 0, castOn: false, castAct: null, handR: null, handL: null, calm: 99 });
     this.stats.rigs = this.rigs.length;
   }
 
@@ -350,6 +354,24 @@ export class MmoLive {
         if (anim !== slot.anim) { slot.anim = anim; ch.play(anim, { fade: 0.25 }); }
         if (anim !== 'idle') ch.setLocoSpeed(Math.max(0.6, spd));
       }
+      // 4.93B-1 Säbel: Ziehen bei der ersten Kampf-Aktion, Rückstecken mit Klick nach 3,5 s Ruhe; im Ultimate verschwindet der Kapitän in der
+      // Teleport-Kaskade (zu Fuß), landet hinter dem Ziel und steckt den Säbel im Takt der Regie weg
+      if (ch.hasScabbard) {
+        const ult = cast && cast.action === 'saebel.u' ? cast : null;
+        // nach dem Klick der Sturmflut gilt die Klinge als zur Ruhe gekommen (sonst zog die Figur sie nach dem Ende der Aktion noch einmal)
+        if (cast) slot.calm = ult && ult.t >= SABRE_ULT.click ? SABRE_TUNING.sheathAfter : 0; else slot.calm += dt;
+        if (ult) {
+          if (ult.t >= SABRE_ULT.click) ch.finishSheath();
+          else if (ult.t >= SABRE_ULT.land) ch.sheatheSabreQuick();
+          else ch.sheatheSabre(false);
+          if (!ult.helm && ult.t >= SABRE_ULT.vanish && ult.t < SABRE_ULT.appear) ch.holder.visible = false;
+          else if (!ult.helm && ult.t >= SABRE_ULT.appear) {
+            const dx = ult.tx - ult.x, dz = ult.tz - ult.z, dl = Math.hypot(dx, dz) || 1;
+            x = ult.tx + (dx / dl) * SABRE_ULT.landBehind; z = ult.tz + (dz / dl) * SABRE_ULT.landBehind;
+            y = this.host.groundY(x, z, y); yaw = Math.atan2(dx, dz);
+          }
+        } else ch.sheatheSabre(slot.calm > SABRE_TUNING.sheathAfter);
+      }
       ch.place(x, y, z, yaw);
       slot.acc += dt;
       const far = _candD[k];
@@ -385,6 +407,8 @@ export class MmoLive {
   dressedOf(id: string): string { for (const s of this.rigs) if (s.id === id) return s.dressed; return ''; }
   /** Figur eines Mitspielers (Prüfungen) */
   rigOf(id: string): Character | null { for (const s of this.rigs) if (s.id === id) return s.char; return null; }
+  /** 4.93B-1: jede Figur des Vorrats (Säbel-Kit nachgeladen: Hüftscheiden anhängen) */
+  forEachRig(fn: (c: Character) => void) { for (const s of this.rigs) fn(s.char); }
 
   private freeRig(female: boolean, look: number): RigSlot | null {
     let any: RigSlot | null = null;

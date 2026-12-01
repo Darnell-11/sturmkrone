@@ -13,15 +13,25 @@
 import { BufferAttribute, BufferGeometry, type Material, type Mesh } from 'three';
 import { markShared } from '../render/dispose';
 
-/** Die fünf Blender-Dateien (ohne Endung) */
-export const VFX_MESH_FILES = ['vfx_fist_shockcone', 'vfx_fist_rapid_barrage', 'vfx_trench_fissure', 'vfx_meteor_colossus', 'vfx_meteor_shards'] as const;
+/**
+ * Die Blender-Dateien (ohne Endung). 4.93B-1: `vfx_sabre_flurry_arcs` (sieben verschränkte Korsaren-Schnittbögen + Druckwellen-Kern,
+ * scripts/blender/buildSabreFlurryVfx.py) gehört dem Säbel und lädt NICHT mit den übrigen nach dem Hauptmenü, sondern nur auf Abruf
+ * (`loadSabreVfx`: Klassenwahl oder Sichtkontakt zu einem Säbel-Mitspieler) – beim Klassenwechsel wird es wieder freigegeben.
+ */
+export const VFX_MESH_FILES = ['vfx_fist_shockcone', 'vfx_fist_rapid_barrage', 'vfx_trench_fissure', 'vfx_meteor_colossus', 'vfx_meteor_shards', 'vfx_sabre_flurry_arcs'] as const;
 export type VfxMeshFile = (typeof VFX_MESH_FILES)[number];
+/** Dateien, die nach dem Hauptmenü für alle laden (Faustkämpfer, Himmelssturz) */
+export const CORE_VFX_FILES: readonly VfxMeshFile[] = ['vfx_fist_shockcone', 'vfx_fist_rapid_barrage', 'vfx_trench_fissure', 'vfx_meteor_colossus', 'vfx_meteor_shards'];
+/** Dateien des Säbel-Kits (nur auf Abruf) */
+export const SABRE_VFX_FILES: readonly VfxMeshFile[] = ['vfx_sabre_flurry_arcs'];
 
 /** Teile, wie der Pool sie als Grundform führt */
 export type VfxMeshPart =
   | 'shockcone' | 'barrage' | 'fissureRock' | 'fissureGlow' | 'colossusRock' | 'colossusPlasma'
   | 'shardRock0' | 'shardRock1' | 'shardRock2' | 'shardRock3' | 'shardRock4'
-  | 'shardPlasma0' | 'shardPlasma1' | 'shardPlasma2' | 'shardPlasma3' | 'shardPlasma4';
+  | 'shardPlasma0' | 'shardPlasma1' | 'shardPlasma2' | 'shardPlasma3' | 'shardPlasma4'
+  /** 4.93B-1: die sieben Schnittbögen (leuchtend) und der zentrale Druckwellen-Kern */
+  | 'flurryArcs' | 'flurryCore';
 
 /** Zahl der Vorhut-Brocken des Himmelssturzes */
 export const SHARD_COUNT = 5;
@@ -38,6 +48,7 @@ export const VFX_MESH_NODES: Readonly<Record<string, VfxMeshPart>> = {
   meteor_colossus_plasma: 'colossusPlasma',
   meteor_shard_0_rock: 'shardRock0', meteor_shard_1_rock: 'shardRock1', meteor_shard_2_rock: 'shardRock2', meteor_shard_3_rock: 'shardRock3', meteor_shard_4_rock: 'shardRock4',
   meteor_shard_0_plasma: 'shardPlasma0', meteor_shard_1_plasma: 'shardPlasma1', meteor_shard_2_plasma: 'shardPlasma2', meteor_shard_3_plasma: 'shardPlasma3', meteor_shard_4_plasma: 'shardPlasma4',
+  sabre_flurry_arcs: 'flurryArcs', sabre_flurry_core: 'flurryCore',
 };
 export const VFX_MESH_PARTS: readonly VfxMeshPart[] = Object.values(VFX_MESH_NODES);
 
@@ -48,7 +59,10 @@ export const VFX_FILE_PARTS: Readonly<Record<VfxMeshFile, readonly VfxMeshPart[]
   vfx_trench_fissure: ['fissureRock', 'fissureGlow'],
   vfx_meteor_colossus: ['colossusRock', 'colossusPlasma'],
   vfx_meteor_shards: [...SHARD_ROCKS, ...SHARD_TAILS],
+  vfx_sabre_flurry_arcs: ['flurryArcs', 'flurryCore'],
 };
+/** Teile der allgemein geladenen Dateien (ohne Säbel-Kit) */
+const CORE_PARTS: readonly VfxMeshPart[] = CORE_VFX_FILES.flatMap((f) => VFX_FILE_PARTS[f]);
 
 /** Hitzeverlauf: `glow` = leuchtende Schicht (additiv), `rock` = festes Gestein mit glühenden Adern */
 export type HeatKind = 'glow' | 'rock';
@@ -103,7 +117,8 @@ function emptyGeo(): BufferGeometry {
 /** Geometrie eines Teils für den Pool (geteilt; vor dem Laden die leere Grundform) */
 export function vfxMeshGeometry(part: VfxMeshPart): BufferGeometry { return GEOS.get(part) ?? emptyGeo(); }
 export const hasVfxMesh = (part: VfxMeshPart): boolean => GEOS.has(part);
-export const vfxMeshesReady = (): boolean => GEOS.size >= VFX_MESH_PARTS.length;
+/** Die allgemein geladenen Netze sind da (das Säbel-Kit zählt nicht: es lädt nur auf Abruf) */
+export const vfxMeshesReady = (): boolean => CORE_PARTS.every((p) => GEOS.has(p));
 
 /**
  * Netz aus der Datei für den Pool aufbereiten: Lage und UV übernehmen, Hitzeverlauf aus (R, G) backen (drei Kanäle, keine Deckkraft – ein
@@ -173,11 +188,37 @@ export function loadVfxMeshes(): Promise<void> {
   loading = (async () => {
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
     const { assetPool, geometryBytes } = await import('../core/assetStreamingPool');
-    await Promise.all(VFX_MESH_FILES.map((file) => assetPool.get(`vfx:${file}`, () => loadVfxFile(file), {
+    await Promise.all(CORE_VFX_FILES.map((file) => assetPool.get(`vfx:${file}`, () => loadVfxFile(file), {
       scope: 'vfx', pin: true,
       bytes: (parts) => parts.reduce((b, pt) => b + geometryBytes(vfxMeshGeometry(pt) as never), 0),
     }).catch((e) => { console.warn(`VFX-Netz ${file} nicht geladen`, e); })));
     if (typeof performance !== 'undefined') vfxMeshStats.ms = performance.now() - t0;
   })();
   return loading;
+}
+
+/** Teile einer Datei aus dem Vorrat nehmen und freigeben (Säbel-Kit beim Klassenwechsel); die Grundformen zeichnen danach nichts */
+export function releaseVfxParts(parts: readonly VfxMeshPart[]) {
+  for (const p of parts) {
+    const g = GEOS.get(p);
+    if (!g) continue;
+    GEOS.delete(p);
+    delete vfxMeshStats.tris[p];
+    g.dispose();
+  }
+}
+
+/**
+ * 4.93B-1: das Säbel-Kit der Effekt-Netze auf Abruf laden (Bereich `scope`: 'class:saebel' bei Klassenwahl, 'mmo:saebel' bei Sichtkontakt
+ * zu einem Säbel-Mitspieler). Nicht festgehalten: verlässt das Spiel beide Bereiche, gibt der Pool die Geometrien frei (`dispose`).
+ * `adopt` übernimmt sie danach in den Effekt-Pool (bzw. setzt dessen Grundformen nach der Freigabe zurück).
+ */
+export async function loadSabreVfx(scope: string, adopt: () => void): Promise<void> {
+  const { assetPool, geometryBytes } = await import('../core/assetStreamingPool');
+  await Promise.all(SABRE_VFX_FILES.map((file) => assetPool.get(`vfx:${file}`, () => loadVfxFile(file), {
+    scope,
+    bytes: (parts) => parts.reduce((b, pt) => b + geometryBytes(vfxMeshGeometry(pt) as never), 0),
+    dispose: (parts) => { releaseVfxParts(parts); adopt(); },
+  }).catch((e) => { console.warn(`VFX-Netz ${file} nicht geladen`, e); })));
+  adopt();
 }

@@ -53,10 +53,14 @@ import { UltimateBossLedger, ultimateBossCap } from '../data/cataclysms';
 import { AURA } from '../data/fajiArts';
 import { mintEntityId } from '../sim/entityId';
 import { pvpLandDamage } from '../data/balanceConfig';
-import { isBrawlerStyle, isDirectorAction } from '../graphics/endgameDirector';
+import { isDirectorAction, isKinoStyle } from '../graphics/endgameDirector';
 
 /** Ergebnis eines Treffers auf die Spielfigur; `perfect` = Sturm-Schritt (perfektes Ausweichen hinter den Angreifer, 4.6A) */
-export type PlayerHitResult = 'hit' | 'blocked' | 'parried' | 'dodged' | 'perfect';
+/**
+ * Ergebnis eines Treffers auf die Spielfigur. 4.93B-1: `riposte` = Gezeiten-Parade des Säbels (Stahl auf Stahl, kein Schaden) – der Angreifer
+ * taumelt, Klirren, Konter, 0,06-s-Hit-Stop und Impact-Frame zeigt die Welt selbst (keine Zeitlupe des Sturm-Schritts, kein zweiter Schriftzug)
+ */
+export type PlayerHitResult = 'hit' | 'blocked' | 'parried' | 'dodged' | 'perfect' | 'riposte';
 
 export interface PlayerTarget {
   /** Kennung der Spielfigur (Schlüssel der Bedrohungstabellen) */
@@ -661,6 +665,8 @@ export class CombatSystem implements EnemyWorld {
       this.hooks.hitstop(0.35, 0.15);
       this.hooks.shake(0.4);
       this.hooks.focus?.(0.75);
+    } else if (res === 'riposte') {
+      from?.parried(this);
     } else if (res === 'perfect') {
       // Sturm-Schritt: Zeitlupe, Fokus und Schriftzug – die Figur steht schon hinter dem Angreifer (Nachbild zeichnet die Spielfigur)
       this.overlay.number(new Vector3(pl.x, pl.y + 2.4, pl.z), pl.aura === 1 ? 'Sturmblick!' : 'Sturm-Schritt!', 'crit');
@@ -927,7 +933,7 @@ export class CombatSystem implements EnemyWorld {
     const heavy = h.fx === 'heavy' || h.poise >= 30;
     // 4.93A: Klassen der Kino-Endgame-Regie (Faustkämpfer, Regie-Aktionen) zeigen ihre Treffer nur über die Effekt-Schmiede (`vfxHit`) und die
     // Regie – der generische Treffer-Blitz, die weiße Bodenwelle, Risse und der Einheits-Impact-Frame laufen für sie nicht mehr mit
-    const kino = isBrawlerStyle(st.id) || isDirectorAction(m.id);
+    const kino = isKinoStyle(st.id) || isDirectorAction(m.id);
     const d = this.actDef;
     d.fx = h.fx; d.hitstop = h.hitstop; d.shake = h.shake; d.dmg = h.dmg; d.poise = h.poise; d.knock = h.knock; d.launch = h.launch || undefined; d.clip = m.clip;
     if (obj instanceof Dummy) {

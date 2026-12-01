@@ -24,7 +24,7 @@ const DT = 1 / 60;
 const ALL: ActionMove[] = [...ULTIMATE_ORDER.map((id) => ULTIMATES[id]!), SKYFALL_ULTIMATE];
 const specOf = (kind: CataclysmKind): UltimateSpec => ALL.find((m) => m.ultimate!.kind === kind)!.ultimate!;
 const moveOf = (kind: CataclysmKind): ActionMove => ALL.find((m) => m.ultimate!.kind === kind)!;
-const IMPACT_TYPES: CataclysmKind[] = ['sevenSeas', 'iaiWorldBreak', 'thunderJudgment'];
+const IMPACT_TYPES: CataclysmKind[] = ['iaiWorldBreak', 'thunderJudgment'];
 
 /** Bezugspunkte einer Figur bei (0, 0, 0) mit Blick +Z, Gefahr 25 m voraus in der Luft, Treffer 30 m voraus */
 function anchors(): CineAnchors {
@@ -141,8 +141,12 @@ describe('15 maßgeschneiderte 3-Akt-Choreografien', () => {
     expect(iai.shots[0].to.fov).toBeLessThanOrEqual(30);
     expect(iai.shots[2].from.at).toBe('hip'); // Scheide beim Einrasten
     expect(iai.shots[2].ease).toBe('hold');
+    // 4.93B-1: Säbel = „Sturmflut der Hundert Schnitte“ (Kino-Regie): drei Takte bis 1,05 s, Bogen um die Zielzone, Landung halbnah
     const sab = ULTIMATE_CINEMATICS.sevenSeas;
-    expect(Math.abs(sab.shots[1].to.az - sab.shots[1].from.az)).toBeGreaterThan(2); // Halbkreis hinter dem Kapitän
+    expect(sab.kino?.action).toBe('saebel.u');
+    expect(sab.dur[0] + sab.dur[1] + sab.dur[2]).toBeCloseTo(3.1, 6);
+    expect(sab.shots[1].from.at).toBe('impact');
+    expect(sab.kino!.charge![2].to.fov).toBeLessThanOrEqual(sab.kino!.charge![0].from.fov - 13);
     expect(ULTIMATE_CINEMATICS.horizonCut.aura).toBeTruthy(); // schwarz-smaragdgrüne Klinge
     expect(ULTIMATE_CINEMATICS.thunderJudgment.pose.lift).toBeGreaterThan(3); // Raketen-Aufstieg
     expect(ULTIMATE_CINEMATICS.blackHole.shots[1].from.fov).toBeGreaterThanOrEqual(66); // Weitwinkel-Sog

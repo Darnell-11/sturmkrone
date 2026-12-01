@@ -9,6 +9,7 @@
 // Keine Speicheranforderung je Bild: alle Hilfswerte sind vorab angelegt. Der Clip-Stand wird nach dem Mischer gesichert und vor dem
 // nächsten Mischer-Schritt zurückgesetzt – nichts summiert sich auf, auch wenn ein Clip einen Knochen nicht jedes Mal neu setzt.
 import { Object3D, Quaternion, Vector3, type SkinnedMesh } from 'three';
+import { SABRE_TUNING } from '../../../data/sabreForms';
 import { ARM_RELAX, BUILDS, FIGURE_POSE, LEG_CAPS, HAND_BLEND, HAND_POSES, LIFE, RIG_BONES, ROT_BUDGET, type BuildId, type ExpressionId, type FigurePose, type HandPoseId, type RigBone, type StanceId } from '../../../data/characterRig';
 import { BodyLife, type LifeInput } from './bodyLife';
 import { FaceMixer, morphMap, NCH } from './faceRig';
@@ -139,6 +140,13 @@ export class CharacterRig {
    * Blick nach oben (rad), Drehung der Brust (rad, + links). Liegt über Clip und Leben, eigene Grenzen (nicht im Budget des Alltags).
    */
   readonly cine = { k: 0, crouch: 0, lean: 0, look: 0, twist: 0 };
+  /**
+   * 4.93B-1: asymmetrische Korsaren-Fechthaltung des Säbels (0 … 1): seitlich gedreht, federnde Knie wie auf schwankendem Deck, die rechte
+   * Hand hält den Säbel tief nach hinten unten, die linke balanciert aus; `sprint` (0 … 1): Oberkörper nach vorn, die Klinge tief nachgezogen
+   */
+  readonly fence = { k: 0, sprint: 0 };
+  private fencePh = 0;
+  private fenceDrop = 0;
   /** 4.6G.2: Haltung des Geschlechts (FIGURE_POSE) */
   private figure: FigurePose = FIGURE_POSE.male;
   /** Einblendung des Kontraposts (0 … 1), Seite des Standbeins (±1), Gang-Anteil (0 … 1) und Schrittphase (−1 … 1) */
@@ -422,12 +430,13 @@ export class CharacterRig {
       this.figureStep(dt, inp.speed, holder);
       this.bodyLayers(dt, o);
       this.cineLayer();
+      this.fenceLayer(dt);
       // Hüfte: Pendeln, Kauern, Landung, Bodenausgleich – danach die Beine zu den gemerkten Füßen führen
       const hips = this.b[I.hips];
       let drop = 0;
       if (feetOn && this.ground) drop = this.sampleFeet(dt);
       else { this.footOff[0] *= 0.8; this.footOff[1] *= 0.8; this.footPitch[0] *= 0.8; this.footPitch[1] *= 0.8; }
-      const dy = -o.crouch - this.cine.k * this.cine.crouch + o.landDip + drop;
+      const dy = -o.crouch - this.cine.k * this.cine.crouch - this.fenceDrop + o.landDip + drop;
       if (hips && hips.parent && (Math.abs(o.hipX) > 1e-4 || Math.abs(dy) > 1e-4)) {
         // im Raum des Hüft-Elternknotens (Achsen der Figur aus der Ruhelage): ohne Weltmatrizen, nichts summiert sich auf
         const a = this.hipAx, u = this.posUnit(hips);
@@ -617,6 +626,31 @@ export class CharacterRig {
     if (c.lean) { this.rot(I.spine, AX_X, cap(k * c.lean * 0.5, 0.6)); this.rot(I.chest, AX_X, cap(k * c.lean * 0.45, 0.6)); }
     if (c.twist) this.rot(I.chest, AX_Y, cap(k * c.twist, 0.7));
     if (c.look) this.rot(I.head, AX_X, cap(-k * c.look, 0.8));
+  }
+
+  /**
+   * 4.93B-1: Korsaren-Fechthaltung über Clip und Leben (Achsen wie in den Arm-Schichten: Oberarm +X = nach hinten, −X = nach vorn; Abspreizen
+   * rechts −Z, links +Z; Unterarm −X = Ellbogen beugen). Federn der Knie über die Hüfte (`fenceDrop`), eigene Grenzen je Drehung.
+   */
+  private fenceLayer(dt: number) {
+    const f = this.fence, k = Math.min(1, Math.max(0, f.k)), sp = Math.min(1, Math.max(0, f.sprint));
+    if (!(k > 0.001) && !(sp > 0.001)) { this.fenceDrop = 0; return; }
+    this.fencePh += dt * SABRE_TUNING.bobHz * Math.PI * 2;
+    if (this.fencePh > 1e4) this.fencePh -= 1e4;
+    const bob = Math.sin(this.fencePh) * SABRE_TUNING.bobM;
+    this.fenceDrop = k * (0.05 + bob) * (1 - sp * 0.6);
+    // seitlich gedreht (rechte Schulter vorn), Oberkörper leicht bzw. im Sprint deutlich nach vorn
+    this.rot(I.chest, AX_Y, cap(k * 0.34 * (1 - sp * 0.5), 0.5));
+    this.rot(I.spine, AX_X, cap(k * 0.05 + sp * 0.3, 0.5));
+    this.rot(I.chest, AX_X, cap(sp * 0.16, 0.4));
+    // rechte Hand: Säbel tief nach hinten unten (im Sprint weit nachgezogen), Ellbogen leicht gebeugt
+    this.rot(I.upperArmR, AX_X, cap(k * 0.36 + sp * 0.62, 1.0));
+    this.rot(I.upperArmR, AX_Z, cap(-k * 0.14, 0.4));
+    this.rot(I.lowerArmR, AX_X, cap(-k * 0.18, 0.5));
+    // linke Hand balanciert seitlich aus und wippt mit dem Federn
+    this.rot(I.upperArmL, AX_Z, cap(k * (0.58 + bob * 3), 0.9));
+    this.rot(I.upperArmL, AX_X, cap(k * 0.18 - sp * 0.3, 0.6));
+    this.rot(I.lowerArmL, AX_X, cap(-k * 0.5, 0.8));
   }
 
   /** Knocheneinheiten je Meter der Figur am Ort eines Knochens (Weltmaß des Elternknochens gegen die Figur) */

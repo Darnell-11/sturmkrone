@@ -9,9 +9,10 @@
 // `stepSkyfall` („Himmelssturz“) ersetzen die früheren Platzhalter-Zeitachsen der Kataklysmus-Regie.
 import { Color } from 'three';
 import { SHARD_ROCK_PRIMS, SHARD_TAIL_PRIMS, type CataclysmFx } from '../combat/cataclysmFx';
-import { bo, bu, type AnimeVfxForge } from '../graphics/animeVfxForge';
-import { CHARGE_BEATS, CHARGE_END, chargeBeatAt, type BrawlerStyleId, type DirectorTimeline } from '../graphics/endgameDirector';
-import { SKYFALL_COLOSSUS, SKYFALL_SHARDS, SKYFALL_TIMES } from '../data/cataclysms';
+import { bd, bo, bu, type AnimeVfxForge } from '../graphics/animeVfxForge';
+import { CHARGE_BEATS, CHARGE_END, SABRE_ULT, chargeBeatAt, type DirectorTimeline, type KinoStyleId } from '../graphics/endgameDirector';
+import { SABRE_ULT_CLICK, SABRE_ULT_CUT_T, SABRE_ULT_STRIKE, SKYFALL_COLOSSUS, SKYFALL_SHARDS, SKYFALL_TIMES } from '../data/cataclysms';
+import { SABRE_COMBO } from '../data/sabreForms';
 import type { ShipCut } from '../data/actionKit';
 import type { EnemyShip } from '../naval/naval';
 import type { Cast } from './cataclysmDirector';
@@ -32,6 +33,12 @@ interface Pal { core: Color; acc: Color; ink: Color; rock: Color }
 const PAL_STURM: Pal = { core: new Color('#7FD0FF'), acc: new Color('#EAF8FF'), ink: new Color(0.015, 0.045, 0.11), rock: new Color(0.6, 0.78, 1) };
 const PAL_ERD: Pal = { core: new Color('#FFC860'), acc: new Color('#E08A2A'), ink: new Color(0.1, 0.045, 0.008), rock: new Color(1, 0.74, 0.5) };
 const PAL_KOSMOS: Pal = { core: new Color('#FF7A3A'), acc: new Color('#B07DFF'), ink: new Color(0.06, 0.02, 0.1), rock: new Color(1, 0.7, 0.52) };
+/** 4.93B-1 Korsaren-Sturmflut: elektrische Azur-/Meeres-Aura, weißglühende Schneide, Tiefschwarz-Tusche */
+const PAL_SABRE: Pal = { core: new Color('#00E5FF'), acc: new Color('#E8FDFF'), ink: new Color(0.004, 0.014, 0.034), rock: new Color(0.78, 0.96, 1) };
+/** Salzwasser-Gischt, Holzsplitter der Planken, Inselsand */
+const SALT = new Color('#CFF6FF');
+const WOOD = new Color(0.46, 0.32, 0.2);
+const SAND = new Color(0.86, 0.76, 0.55);
 /**
  * Gestein der Meteoriten (Koloss, Vorhut): dunkler, rötlicher Basalt – die eingebrannte Glut der Furchen (Kanal R der Netze) leuchtet damit
  * gelb-orange, die Flächen bleiben fast schwarz. Mit dem hellen Schollen-Ton wirkten die Brocken wie graue Kiesel.
@@ -42,7 +49,7 @@ const DEEP = new Color('#5AD8FF');
 const MAGMA = new Color('#FF8A2A');
 const VIOLET = new Color('#9A5AFF');
 
-export const palOf = (style: string): Pal => (style === 'erdspalter' ? PAL_ERD : style === 'kosmos' ? PAL_KOSMOS : PAL_STURM);
+export const palOf = (style: string): Pal => (style === 'erdspalter' ? PAL_ERD : style === 'kosmos' ? PAL_KOSMOS : style === 'saebel' ? PAL_SABRE : PAL_STURM);
 
 /** Was die Kino-Effekte von der Welt brauchen */
 export interface KinoSurface {
@@ -70,13 +77,17 @@ export interface KinoBridge {
 /** Art der Entladung einer Form (Phase 2) – je Pfad zehn */
 type Rel =
   | 'cone' | 'sickles' | 'dome' | 'dash' | 'skyBolt' | 'vortex' | 'barrage' | 'cage' | 'avatar' | 'beam'
-  | 'fan' | 'armor' | 'ram' | 'hammer' | 'pillars' | 'salvo' | 'rift' | 'giant' | 'quake' | 'airball' | 'slam';
-export const FORM_RELEASE: Readonly<Record<BrawlerStyleId, readonly Rel[]>> = {
+  | 'fan' | 'armor' | 'ram' | 'hammer' | 'pillars' | 'salvo' | 'rift' | 'giant' | 'quake' | 'airball' | 'slam'
+  /** 4.93B-1 Säbel: zehn Formen und der Sturm-Ausfallstoß (Stufe 6 der Kombo) */
+  | 'xBlades' | 'feint' | 'whirl' | 'stormDash' | 'crescents' | 'tornado' | 'parry' | 'shadowStar' | 'oceanRip' | 'dance' | 'thrust';
+export const FORM_RELEASE: Readonly<Record<KinoStyleId, readonly Rel[]>> = {
   sturmfaust: ['cone', 'sickles', 'dome', 'dash', 'skyBolt', 'vortex', 'barrage', 'cage', 'avatar', 'beam'],
   erdspalter: ['cone', 'fan', 'armor', 'ram', 'hammer', 'pillars', 'salvo', 'rift', 'giant', 'quake'],
+  saebel: ['xBlades', 'feint', 'whirl', 'stormDash', 'crescents', 'tornado', 'parry', 'shadowStar', 'oceanRip', 'dance'],
 };
 const relOf = (tl: DirectorTimeline): Rel =>
-  tl.kind === 'auto' ? (tl.style === 'erdspalter' ? 'slam' : 'airball') : FORM_RELEASE[tl.style === 'erdspalter' ? 'erdspalter' : 'sturmfaust'][Math.max(0, Math.min(9, tl.slot - 1))];
+  tl.kind === 'auto' ? (tl.style === 'erdspalter' ? 'slam' : tl.style === 'saebel' ? 'thrust' : 'airball')
+    : FORM_RELEASE[tl.style === 'erdspalter' || tl.style === 'saebel' ? tl.style : 'sturmfaust'][Math.max(0, Math.min(9, tl.slot - 1))];
 
 /** Ausstehender Schritt einer abgespielten Form (vorab angelegt) */
 interface Pending {
@@ -93,7 +104,15 @@ const smooth = (k: number) => { const v = k < 0 ? 0 : k > 1 ? 1 : k; return v * 
 
 export class KinoFx {
   /** Zähler für Prüfungen */
-  readonly stats = { cones: 0, barrages: 0, fissures: 0, colossi: 0, shards: 0, builds: 0, releases: 0, impacts: 0, queued: 0, fistGlows: 0, deflects: 0, orbitBolts: 0, domes: 0, fountains: 0, vanguard: 0, gravity: 0, skyBreaks: 0, suction: 0, apex: 0, silentTicks: 0 };
+  readonly stats = {
+    cones: 0, barrages: 0, fissures: 0, colossi: 0, shards: 0, builds: 0, releases: 0, impacts: 0, queued: 0, fistGlows: 0, deflects: 0, orbitBolts: 0, domes: 0, fountains: 0, vanguard: 0, gravity: 0, skyBreaks: 0, suction: 0, apex: 0, silentTicks: 0,
+    // 4.93B-1 Säbel
+    flurry: 0, sabreSwings: 0, sickles: 0, sabreCuts: 0, parries: 0, glints: 0, teleportCuts: 0, vanish: 0, woundBursts: 0,
+  };
+  /** 4.93B-1: die sieben Schnitt-Linien der laufenden Sturmflut (ax, az, bx, bz je Schnitt), ihr Radius und die Bodenhöhe der Zielzone */
+  private readonly cutL = new Float32Array(7 * 4);
+  private flurryR = 7;
+  private flurryY = 0;
   /** Teilchenfaktor der Grafikstufe */
   detail = 1;
   private readonly q: Pending[] = Array.from({ length: 10 }, () => ({ on: false, t: 0, step: 1 as const, tl: null, ox: 0, oy: 0, oz: 0, tx: 0, ty: 0, tz: 0, yaw: 0, scale: 1, sea: false, done: null }));
@@ -259,6 +278,8 @@ export class KinoFx {
     b.reset().at(x, y + 0.08, z).rot(rnd() * 6).spin(4).size(R, 1, R, 0.7 * scale, 1, 0.7 * scale).span(life).col(p.core, 1.5).fade(0.1, 0.4);
     fx.emit('ring');
     if (tl.style === 'erdspalter') this.vfx.burst(sea ? 'drop' : 'rock', x, y + 0.1, z, 3 + tl.slot * 0.4, 1.6 * scale, sea ? SPRAY : ROCK, bu(3.2 * scale, (sea ? 0.14 : 0.1) * scale, life, R * 0.8, 4));
+    // 4.93B-1: Salzwasser-Tropfen steigen um den Säbel-Kapitän auf und werden in die Klinge gesogen
+    if (tl.style === 'saebel') this.vfx.burst('drop', x, y + 0.2, z, 4 + tl.slot * 0.4, 1.4 * scale, SALT, bu(2.2 * scale, 0.12 * scale, life, R * 0.75, 5));
     void yaw;
     this.stats.builds++;
   }
@@ -274,6 +295,7 @@ export class KinoFx {
     const dx = dx0 / dist, dz = dz0 / dist, sp = dist / D;
     const hy = oy + 1.2 * scale;
     const k = tl.kind === 'auto' ? 1.5 : 1.7 + tl.slot * 0.07;
+    if (tl.style === 'saebel') { this.sabreRelease(tl, relOf(tl), ox, oy, oz, tx, ty, tz, yaw, scale, sea); this.stats.releases++; return; }
     switch (relOf(tl)) {
       case 'airball': {
         // Vakuum-Stoß: komprimierte blaue Luftdruckkugel – ein kurzer, dichter Kegel, der bis 18 m weit schießt
@@ -485,6 +507,7 @@ export class KinoFx {
     const R = (2.4 + slot * 0.6) * scale;
     const rel = relOf(tl), erd = tl.style === 'erdspalter';
     const fwX = Math.sin(yaw), fwZ = Math.cos(yaw);
+    if (tl.style === 'saebel') { this.sabreImpact(tl, rel, x, gy, z, yaw, scale, sea, land); return; }
     // Stoßkrone: Kegel schießt aus dem Einschlag nach oben
     this.cone(x, gy + 0.1, z, yaw, -Math.PI / 2, R * 0.36, R * 0.85, p, 0.3 + tier * 0.06, 1.7 + tier * 0.2, 0, 0, R * 1.2, 0, 6);
     for (let k = 1; k <= 1 + tier; k++) {
@@ -640,17 +663,34 @@ export class KinoFx {
    * Akt 1 eines Kino-Ultimates im Echtzeit-Takt: `u` = Anteil des Akts, `g` = Spielzeit je Echtzeit (Lebensdauern), Hände (r, l) und Kopf
    * der Figur, `sea` = die Figur steht an Deck (Blitze tanzen um die Masten).
    */
-  chargeTick(kind: 'fistStorm' | 'oceanSplit' | 'skyfall', x: number, y: number, z: number, yaw: number, u: number, g: number, rx: number, ry: number, rz: number, lx: number, ly: number, lz: number, sea: boolean) {
+  chargeTick(kind: 'fistStorm' | 'oceanSplit' | 'skyfall' | 'sevenSeas', x: number, y: number, z: number, yaw: number, u: number, g: number, rx: number, ry: number, rz: number, lx: number, ly: number, lz: number, sea: boolean) {
     const fx = this.fx, b = fx.brush, vf = this.vfx;
     // 4.93A-Fix: Akt 1 in drei Takten – Takt 1 Himmelsbruch, Takt 2 Spiral-Sog, Takt 3 Apex-Überladung; in der Totenstille (letzte 55 ms)
     // entsteht nichts Neues (das Bild hält den Atem an)
     const tb = Math.max(0, Math.min(CHARGE_END - 1e-4, u * CHARGE_END)), beat = chargeBeatAt(tb);
     if (beat === 2 && tb >= CHARGE_END - CHARGE_BEATS[2].silenceMs / 1000) { this.stats.silentTicks++; return; }
-    const p0 = kind === 'fistStorm' ? PAL_STURM : kind === 'oceanSplit' ? PAL_ERD : PAL_KOSMOS;
+    const p0 = kind === 'fistStorm' ? PAL_STURM : kind === 'oceanSplit' ? PAL_ERD : kind === 'sevenSeas' ? PAL_SABRE : PAL_KOSMOS;
+    const k1 = (tb - CHARGE_BEATS[1].from) / (CHARGE_BEATS[1].to - CHARGE_BEATS[1].from), k2 = (tb - CHARGE_BEATS[2].from) / (CHARGE_BEATS[2].to - CHARGE_BEATS[2].from);
     if (beat === 0) this.skyBreak(x, y, z, p0, (tb - CHARGE_BEATS[0].from) / (CHARGE_BEATS[0].to - CHARGE_BEATS[0].from), g);
-    else if (beat === 1) this.spiralSuck(kind, x, y, z, p0, (tb - CHARGE_BEATS[1].from) / (CHARGE_BEATS[1].to - CHARGE_BEATS[1].from), g, sea);
-    else if (beat === 2) this.apexOverload(x, y, z, p0, (tb - CHARGE_BEATS[2].from) / (CHARGE_BEATS[2].to - CHARGE_BEATS[2].from), g, rx, ry, rz, lx, ly, lz);
-    if (kind === 'fistStorm') {
+    else if (kind === 'sevenSeas') {
+      // 4.93B-1: Sog und Überladung gehen in die Klinge (rx … = Ansatz, lx … = Spitze), nie zwei weißglühende Kugeln vor dem Gesicht
+      if (beat === 1) this.spiralSuck(kind, x, y, z, p0, k1, g, sea, (rx + lx) / 2, (ry + ly) / 2, (rz + lz) / 2);
+      else this.sabreApex(x, y, z, k2, g, rx, ry, rz, lx, ly, lz);
+    } else if (beat === 1) this.spiralSuck(kind, x, y, z, p0, k1, g, sea);
+    else if (beat === 2) this.apexOverload(x, y, z, p0, k2, g, rx, ry, rz, lx, ly, lz);
+    if (kind === 'sevenSeas') {
+      // 4.93B-1: die Klinge glüht entlang der Schneide azur und zuletzt reinweiß (kleine Kerne statt einer Kugel um die Hand – in der
+      // Nahaufnahme 1,5 m vor dem Gesicht überstrahlte die Kugel das ganze Bild), Salzwasser-Tropfen und Azur-Funken tanzen um sie
+      const p = PAL_SABRE, white = u > 0.82, s = 0.07 + 0.07 * u;
+      for (let i = 0; i < 3; i++) {
+        const f = 0.15 + i * 0.36;
+        b.reset().at(rx + (lx - rx) * f, ry + (ly - ry) * f, rz + (lz - rz) * f).rot(0, 0, rnd() * 6).size(s, s, 1).span(0.06 * g).col(white ? WHITE : p.core, 1.5 + 1.3 * u).fade(0, 0.3);
+        fx.emit('ember');
+      }
+      if (rnd() < 0.5) vf.burst('drop', lx, ly, lz, 2, 1.2, SALT, bu(0.5, 0.06, 0.3 * g, 0.4));
+      if (rnd() < 0.35) vf.bolt(lx, ly, lz, lx + (rnd() - 0.5) * 1.2, ly + 0.2 + rnd() * 0.6, lz + (rnd() - 0.5) * 1.2, p.core, 0.04, 0.08 * g, bo(2, 1, 0.2));
+      if (rnd() < 0.25) vf.auraSwirl(x, y, z, p.core, p.acc, 1.1, 0.3 * g);
+    } else if (kind === 'fistStorm') {
       const p = PAL_STURM;
       // blaue Blitze tanzen um die Fäuste und springen zu Boden bzw. an den Masten empor
       for (let s = 0; s < 2; s++) {
@@ -714,19 +754,21 @@ export class KinoFx {
   }
 
   /** 4.93A-Fix – Takt 2: Partikel-Sog – Teilchen strömen auf Spiralbahnen von außen in die Fäuste (Kosmos: Kiesel und Tropfen steigen auf) */
-  private spiralSuck(kind: 'fistStorm' | 'oceanSplit' | 'skyfall', x: number, y: number, z: number, p: Pal, k: number, g: number, sea: boolean) {
+  private spiralSuck(kind: 'fistStorm' | 'oceanSplit' | 'skyfall' | 'sevenSeas', x: number, y: number, z: number, p: Pal, k: number, g: number, sea: boolean, cx = x, cy = y + 1.25, cz = z) {
     const fx = this.fx, b = fx.brush;
     const cnt = this.n(5 + 3 * Math.sin(Math.PI * k));
-    const fly = 0.42 * g, inv = 1 / Math.max(0.05, fly);
+    const fly = 0.42 * g, inv = 1 / Math.max(0.05, fly), sabre = kind === 'sevenSeas';
     for (let i = 0; i < cnt; i++) {
       const a = rnd() * Math.PI * 2, r = 3.5 + rnd() * 5, h = 0.2 + rnd() * 2.6;
       const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
-      // nach innen plus tangential (gegen den Uhrzeigersinn): die Bahn ist eine Spirale
+      // nach innen plus tangential (gegen den Uhrzeigersinn): die Bahn ist eine Spirale – Ziel ist die Mitte (Säbel: die Klinge)
       const tx = Math.cos(a) * r * 1.4 * inv, tz = -Math.sin(a) * r * 1.4 * inv;
-      b.reset().at(px, y + h, pz).vel((x - px) * inv + tx, (y + 1.25 - (y + h)) * inv + (kind === 'skyfall' ? 2.2 : 0), (z - pz) * inv + tz)
-        .size(0.12, 0.5, 1, 0.04, 0.16, 1).span(fly).col(i % 2 ? p.core : p.acc, 2.6).fade(0.12, 0.3);
+      b.reset().at(px, y + h, pz).vel((cx - px) * inv + tx, (cy - (y + h)) * inv + (kind === 'skyfall' ? 2.2 : 0), (cz - pz) * inv + tz);
+      // 4.93B-1: Salzwasser-Tropfen (hell, schwächer) und Azur-Funken – kein fast weißes Licht, das vor der nahen Kamera überstrahlt
+      if (sabre) b.size(0.08, 0.34, 1, 0.03, 0.1, 1).span(fly).col(i % 2 ? SALT : p.core, i % 2 ? 1.3 : 2.1).fade(0.12, 0.3);
+      else b.size(0.12, 0.5, 1, 0.04, 0.16, 1).span(fly).col(i % 2 ? p.core : p.acc, 2.6).fade(0.12, 0.3);
       b.drag = 1.8;
-      fx.emit(kind === 'oceanSplit' ? (sea ? 'drop' : 'ember') : kind === 'skyfall' ? (sea ? 'drop' : 'ember') : 'spark');
+      fx.emit(kind === 'oceanSplit' ? (sea ? 'drop' : 'ember') : kind === 'skyfall' ? (sea ? 'drop' : 'ember') : sabre ? (i % 2 ? 'drop' : 'spark') : 'spark');
     }
     if (rnd() < 0.35) {
       const R = 3.2 - 1.6 * k;
@@ -734,6 +776,29 @@ export class KinoFx {
       fx.emit('ribbon');
     }
     this.stats.suction++;
+  }
+
+  /**
+   * 4.93B-1 – Takt 3 der Sturmflut: die Klinge (Ansatz b → Spitze t) blitzt reinweiß, an der Spitze ein gekreuzter Lichtstern; Druckringe
+   * ziehen sich auf den Kapitän zusammen, Azur-Funken knistern an der Spitze
+   */
+  private sabreApex(x: number, y: number, z: number, k: number, g: number, bx: number, by: number, bz: number, tx: number, ty: number, tz: number) {
+    const fx = this.fx, b = fx.brush, p = PAL_SABRE, s = 0.09 + 0.08 * k, hot = k > 0.45;
+    for (let i = 0; i < 4; i++) {
+      const f = 0.12 + i * 0.28;
+      b.reset().at(bx + (tx - bx) * f, by + (ty - by) * f, bz + (tz - bz) * f).rot(0, 0, rnd() * 6).size(s, s, 1).span(0.07 * g).col(hot ? WHITE : p.core, 2 + 1.6 * k).fade(0, 0.3);
+      fx.emit('ember');
+    }
+    const L = 0.24 + 0.34 * k, w = L * 0.16, r0 = 0.6 + rnd() * 0.2;
+    for (let i = 0; i < 2; i++) {
+      b.reset().at(tx, ty, tz).rot(0, 0, r0 + i * Math.PI * 0.5).size(L, w, 1).span(0.07 * g).col(WHITE, 2.4 + 1.4 * k).fade(0, 0.3);
+      fx.emit('ember');
+    }
+    const R = 7 - 5.5 * k;
+    b.reset().at(x, y + 0.1, z).rot(rnd() * 6).size(R, 1, R, 0.6, 1, 0.6).span(0.2 * g).col(k > 0.5 ? WHITE : p.core, 2.2).fade(0.02, 0.2);
+    fx.emit('shock');
+    if (rnd() < 0.5) this.vfx.burst('spark', tx, ty, tz, 3, 3, p.core, bu(1.2, 0.08, 0.2 * g, 0.6));
+    this.stats.apex++;
   }
 
   /** 4.93A-Fix – Takt 3: Apex-Überladung – weißglühende Fäuste, Druckringe ziehen sich auf den Kapitän zusammen, Funken knistern */
@@ -749,6 +814,418 @@ export class KinoFx {
     fx.emit('shock');
     if (rnd() < 0.5) this.vfx.burst('spark', x, y + 1.2, z, 3, 4, p.acc, bu(1.5, 0.12, 0.2 * g, 0.6));
     this.stats.apex++;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // 4.93B-1 – Säbel („Korsaren-Sturmflut“): Kettenstufen, Gischt-Sicheln, Parade, Zieh-/Rücksteck-Glanz, zehn Formen, Ultimate
+  // Alles aus den Pools: Sicheln der Schmiede, die sieben verschränkten Schnittbögen (`flurryArcs*`) und ihr Druckwellen-Kern
+  // (`flurryCore`) aus dem Blender-Netz `vfx_sabre_flurry_arcs` – dieselben beiden Programme wie alle Effekte.
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /**
+   * Das mehrschichtige Bögen-Netz (Durchmesser `size` m): Tusche-Mantel, Azur-Kern und – ohne `bare` – die weißglühende Schneide. `spin` dreht
+   * um die eigene Hochachse (Tornado), `vy` lässt es steigen. Lebensdauern in Spielzeit.
+   */
+  flurryArcs(x: number, y: number, z: number, yaw: number, pitch: number, roll: number, size: number, life: number, delay = 0, k = 1.8, spin = 0, vy = 0, bare = false) {
+    const fx = this.fx, b = fx.brush, p = PAL_SABRE;
+    b.reset().at(x, y, z).rot(yaw, pitch, roll).vel(0, vy, 0).spin(spin).size(size * 0.7, size * 0.7, size * 0.7, size * 1.12, size * 1.12, size * 1.12).span(life * 1.2, delay).col(p.ink, 1).fade(0.03, 0.5);
+    fx.emit('flurryArcsInk');
+    b.reset().at(x, y, z).rot(yaw, pitch, roll).vel(0, vy, 0).spin(spin).size(size * 0.62, size * 0.62, size * 0.62, size, size, size).span(life, delay).col(p.core, k).fade(0.02, 0.5);
+    b.flicker = 0.08;
+    fx.emit('flurryArcs');
+    if (!bare) {
+      b.reset().at(x, y, z).rot(yaw, pitch, roll + 0.05).vel(0, vy, 0).spin(spin).size(size * 0.6, size * 0.6, size * 0.6, size * 0.94, size * 0.94, size * 0.94).span(life * 0.7, delay).col(WHITE, k * 0.75).fade(0.02, 0.55);
+      fx.emit('flurryArcs');
+    }
+    this.stats.flurry++;
+  }
+
+  /** Druckwellen-Kern des Bögen-Netzes (flach, wächst nach außen) */
+  flurryCore(x: number, y: number, z: number, yaw: number, size: number, life: number, delay = 0, k = 2) {
+    const fx = this.fx, b = fx.brush;
+    b.reset().at(x, y, z).rot(yaw, 0, 0).spin(2.5).size(size * 0.3, size * 0.3, size * 0.3, size, size * 0.6, size).span(life, delay).col(PAL_SABRE.core, k).fade(0.01, 0.6);
+    fx.emit('flurryCore');
+  }
+
+  /**
+   * Kettenstufe 1 … 5 des Säbels (Stufe 6, der Sturm-Ausfallstoß, ist eine Regie-Aktion): je Stufe eine eigene Schnittspur – Lage, Höhe und Größe
+   * aus `SABRE_COMBO` – aus Tusche-Mantel, Azur-Kern und weißer Schneide, dazu ihr Aufprall-Detail. `tide` = Stapel des Gezeiten-Rhythmus
+   * (das Azur leuchtet mit jedem heller), `ground` = Untergrund unter den Füßen (Deck: Holzsplitter, Insel: Sand, Wasser: Gischt).
+   */
+  sabreSwing(stage: number, x: number, y: number, z: number, yaw: number, tide: number, ground: 'deck' | 'sand' | 'water') {
+    const sd = SABRE_COMBO[Math.max(0, Math.min(SABRE_COMBO.length - 1, stage - 1))];
+    const vf = this.vfx, p = PAL_SABRE, fx = this.fx, b = fx.brush, k = 1.15 + tide * 0.12;
+    const fwX = Math.sin(yaw), fwZ = Math.cos(yaw), hy = y + sd.height;
+    switch (sd.trail) {
+      case 'diagUp':
+        // Aufwärts-Enterhieb: Diagonale von unten links nach oben rechts
+        vf.slash(x + fwX * 0.3, hy, z + fwZ * 0.3, yaw, -0.55, sd.roll, sd.radius, p.core, p.ink, { life: 0.2, sparks: 4, k });
+        break;
+      case 'backhand':
+        // Rippen-Finte: waagerechter Rückhandschnitt auf Brusthöhe, Funkenregen beim Aufprall
+        vf.slash(x + fwX * 0.3, hy, z + fwZ * 0.3, yaw + 0.25, -0.95, sd.roll, sd.radius, p.core, p.ink, { life: 0.2, sparks: 7, k });
+        vf.burst('spark', x + fwX * 1.6, hy, z + fwZ * 1.6, 8, 6, WHITE, bu(2.5, 0.12, 0.3, 0.4));
+        break;
+      case 'pirouette':
+        // Korsaren-Pirouette: weiter Rundum-Schnitt über den vorderen 200°-Fächer, ein Wirbelring am Boden
+        for (let i = 0; i < 2; i++) vf.slash(x, hy, z, yaw + (i ? -0.95 : 0.95), -0.28, (i ? -1 : 1) * 0.05, sd.radius, i ? WHITE : p.core, p.ink, { life: 0.24, sparks: 5, k, spin: i ? -8 : 8 });
+        b.reset().at(x, y + 0.08, z).rot(rnd() * 6).spin(9).size(0.6, 1, 0.6, sd.radius * 1.3, 1, sd.radius * 1.3).span(0.3).col(p.core, 1.6).fade(0.03, 0.55);
+        fx.emit('ring');
+        break;
+      case 'deckSweep': {
+        // Deck-Feger: tief über den Planken – Holzsplitter bzw. Sand und Salzwasser-Gischt wirbeln hoch
+        vf.slash(x + fwX * 0.4, hy, z + fwZ * 0.4, yaw, -0.12, sd.roll, sd.radius, p.core, p.ink, { life: 0.22, sparks: 6, k });
+        const px = x + fwX * 1.2, pz = z + fwZ * 1.2;
+        if (ground === 'deck') vf.burst('splinter', px, y + 0.15, pz, 9, 3.4, WOOD, bu(3.4, 0.12, 0.6, 0.9, 9));
+        else if (ground === 'sand') vf.burst('dust', px, y + 0.15, pz, 4, 2.2, SAND, bu(1.4, 0.7, 0.6, 1.0));
+        vf.burst('drop', px, y + 0.2, pz, 10, 3.2, SALT, bu(3, 0.12, 0.55, 0.8, 9));
+        break;
+      }
+      case 'crossTwin':
+        // Zwillings-Kreuzschnitt: zwei rasante X-Schnitte in einem Takt
+        vf.slash(x + fwX * 0.4, hy, z + fwZ * 0.4, yaw, -0.7, sd.roll, sd.radius, p.core, p.ink, { life: 0.18, sparks: 4, k });
+        vf.slash(x + fwX * 0.45, hy, z + fwZ * 0.45, yaw, -0.7, -sd.roll, sd.radius, WHITE, p.ink, { life: 0.18, sparks: 4, k, delay: 0.08 });
+        break;
+      default: break;
+    }
+    this.stats.sabreSwings++;
+  }
+
+  /** Gezeiten-Rhythmus ab 4 Stapeln: eine Salzwasser-Gischt-Sichel fliegt 7,5 m mit dem Kettenschlag mit */
+  tideSickle(x: number, y: number, z: number, yaw: number, tide: number) {
+    const fwX = Math.sin(yaw), fwZ = Math.cos(yaw), v = 7.5 / 0.24;
+    this.vfx.slash(x + fwX * 0.8, y + 1.0, z + fwZ * 0.8, yaw, -0.85, (rnd() - 0.5) * 0.6, 1.3, SALT, PAL_SABRE.ink, { life: 0.24, vx: fwX * v, vz: fwZ * v, sparks: 3, k: 1 + 0.15 * tide });
+    this.vfx.burst('drop', x + fwX * 1.2, y + 1.0, z + fwZ * 1.2, 6, 3, SALT, bd(fwX, 0.2, fwZ, 0.7, 1.5, 0.1, 0.35));
+    this.stats.sickles++;
+  }
+
+  /** Ein Schnitt einer Mehrfach-Form (Zehnfach-Korsaren-Tanz, Halbmond-Salve): kurze Schnittspur, Winkel wechselt mit dem goldenen Winkel */
+  sabreCut(i: number, x: number, y: number, z: number, yaw: number, scale = 1) {
+    const fwX = Math.sin(yaw), fwZ = Math.cos(yaw), roll = (((i * 2.399) % (Math.PI * 2)) - Math.PI) * 0.5;
+    this.vfx.slash(x + fwX * 1.0 * scale, y + 1.15 * scale, z + fwZ * 1.0 * scale, yaw + (i % 2 ? 0.3 : -0.3), -0.6, roll, 1.4 * scale, i % 3 ? PAL_SABRE.core : WHITE, PAL_SABRE.ink, { life: 0.16, sparks: 3, k: 1.3 + i * 0.05 });
+    this.stats.sabreCuts++;
+  }
+
+  /** Gezeiten-Parade: blaues Fresnel-Schild-Schimmern vor der Brust (so lange wie die Parade) */
+  parryShield(x: number, y: number, z: number, yaw: number, life: number, scale = 1) {
+    const fx = this.fx, b = fx.brush, p = PAL_SABRE, fwX = Math.sin(yaw), fwZ = Math.cos(yaw);
+    const px = x + fwX * 0.55 * scale, py = y + 1.25 * scale, pz = z + fwZ * 0.55 * scale;
+    b.reset().at(px, py, pz).rot(yaw, Math.PI / 2, 0).spin(0, 0, 1.2).size(0.5 * scale, 1, 0.5 * scale, 0.95 * scale, 1, 0.95 * scale).span(life).col(p.core, 1.4).fade(0.06, 0.25);
+    b.flicker = 0.18;
+    fx.emit('ring');
+    b.reset().at(px, py, pz).rot(yaw, Math.PI / 2, 0).spin(0, 0, -2).size(0.3 * scale, 1, 0.3 * scale, 0.75 * scale, 1, 0.75 * scale).span(life * 0.9).col(WHITE, 0.9).fade(0.06, 0.3);
+    fx.emit('ring');
+    this.vfx.auraSwirl(x, y, z, p.core, p.acc, 0.8 * scale, life * 0.6);
+  }
+
+  /** Parade-Konter: Stahl auf Stahl – Funkenfächer, heller Druckring und der Blitz-Hieb */
+  parryFlash(x: number, y: number, z: number, yaw: number) {
+    const fwX = Math.sin(yaw), fwZ = Math.cos(yaw), vf = this.vfx;
+    vf.burst('spark', x + fwX * 0.7, y + 1.3, z + fwZ * 0.7, 22, 9, WHITE, bu(2.5, 0.14, 0.35, 0.3));
+    vf.pressureRing(x + fwX * 0.7, y + 1.3, z + fwZ * 0.7, yaw, true, 1.6, PAL_SABRE.core, 0.28);
+    vf.slash(x + fwX * 0.6, y + 1.2, z + fwZ * 0.6, yaw, -0.6, 0.9, 2.0, WHITE, PAL_SABRE.ink, { life: 0.2, sparks: 8, k: 2 });
+    this.stats.parries++;
+  }
+
+  /** Säbel gezogen (an der Klinge) bzw. eingerastet (an der Scheidenmündung): ein Glanzstern und ein paar Funken */
+  bladeGlint(x: number, y: number, z: number, big: boolean) {
+    const fx = this.fx, b = fx.brush, s0 = big ? 0.9 : 0.45;
+    b.reset().at(x, y, z).rot(0, 0, rnd() * 6).size(0.1, 0.1, 1, s0, s0, 1).span(big ? 0.16 : 0.12).col(WHITE, 3).fade(0.01, 0.6);
+    fx.emit('ember');
+    this.vfx.burst('spark', x, y, z, big ? 6 : 3, big ? 2.6 : 1.4, PAL_SABRE.core, bu(1, 0.07, 0.18));
+    this.stats.glints++;
+  }
+
+  /** Teleport-Schnitt: der Kapitän blitzt als Nachbild auf, Gischt spritzt, ein Druckring */
+  teleportFlash(x: number, y: number, z: number, yaw: number, scale = 1) {
+    const vf = this.vfx;
+    vf.silhouette(x, y, z, yaw, PAL_SABRE.core, 0.28);
+    vf.burst('drop', x, y + 0.9 * scale, z, 10, 4 * scale, SALT, bu(2.5 * scale, 0.12 * scale, 0.5, 0.6 * scale, 9));
+    vf.pressureRing(x, y + 1.0 * scale, z, yaw, true, 1.2 * scale, PAL_SABRE.acc, 0.2);
+  }
+
+  /**
+   * Klick der Scheide: eine Schnitt-Wunde bricht entlang ihrer Linie mit Funken- und Gischt-Fontänen auf. `i` = Nummer der Wunde (abwechselnd
+   * Azur- und Weißkern); der Lichtschnitt deckt nur die inneren drei Viertel der Linie – sieben weiße Schnitte über die ganze Zone liefen
+   * bis vor die Kamera der Landung und überstrahlten das Bild
+   */
+  woundBurst(ax: number, az: number, bx: number, bz: number, y: number, scale = 1, i = 1) {
+    const vf = this.vfx;
+    for (let i = 0; i < 3; i++) {
+      const u = 0.2 + i * 0.3, px = ax + (bx - ax) * u, pz = az + (bz - az) * u, py = this.yOf(px, pz, y);
+      vf.burst('spark', px, py + 1.0 * scale, pz, 10, 7 * scale, i % 2 ? WHITE : PAL_SABRE.core, bu(4 * scale, 0.14 * scale, 0.5, 0.4));
+      vf.burst('drop', px, py + 0.4, pz, 12, 6 * scale, SALT, bu(7 * scale, 0.16 * scale, 0.8, 0.8 * scale, 9));
+    }
+    const yaw = Math.atan2(bx - ax, bz - az), mx = (ax + bx) / 2, mz = (az + bz) / 2, my = this.yOf(mx, mz, y);
+    vf.slash(mx, my + 1.1 * scale, mz, yaw, -0.2, 0.1, Math.hypot(bx - ax, bz - az) * 0.375, i % 2 ? WHITE : PAL_SABRE.core, PAL_SABRE.ink, { life: 0.28, sparks: 6, k: 1.6 });
+    vf.surfaceHit(mx, my, mz, 1.6 * scale, PAL_SABRE.core, 1.2);
+    this.stats.woundBursts++;
+  }
+
+  /** Phase 2 einer Säbel-Form (bzw. des Sturm-Ausfallstoßes): die Klinge entlädt sich – zu Fuß in Figurengröße, am Steuerrad im Schiffsmaßstab */
+  private sabreRelease(tl: DirectorTimeline, rel: Rel, ox: number, oy: number, oz: number, tx: number, ty: number, tz: number, yaw: number, scale: number, sea: boolean) {
+    const fx = this.fx, b = fx.brush, vf = this.vfx, p = PAL_SABRE;
+    const D = Math.max(0.05, tl.t2 - tl.t1);
+    const dx0 = tx - ox, dz0 = tz - oz, dist = Math.max(0.5, Math.hypot(dx0, dz0));
+    const dx = dx0 / dist, dz = dz0 / dist, sp = dist / D;
+    const hy = oy + 1.2 * scale, k = tl.kind === 'auto' ? 1.5 : 1.7 + tl.slot * 0.07;
+    const helm = scale > 1.5;
+    switch (rel) {
+      case 'thrust': {
+        // Sturm-Ausfallstoß: azurblaue Durchstoß-Schockwelle aus der Klingenspitze
+        const v = (6.5 * scale) / (D + 0.18);
+        this.cone(ox + dx * 1.3 * scale, hy, oz + dz * 1.3 * scale, yaw, 0, 0.5 * scale, 2.4 * scale, p, D + 0.18, k, 0, dx * v, 0, dz * v, 10);
+        vf.pressureRing(ox + dx * 1.4 * scale, hy, oz + dz * 1.4 * scale, yaw, true, 0.8 * scale, p.acc, 0.22, dx * v * 0.4, dz * v * 0.4);
+        vf.slash(ox + dx * 0.6 * scale, hy, oz + dz * 0.6 * scale, yaw, -1.45, 0, 1.6 * scale, WHITE, p.ink, { life: 0.16, sparks: 4, k: 1.6 });
+        break;
+      }
+      case 'xBlades':
+        // Kreuzschnitt-Welle: zwei gekreuzte Azur-Luftklingen (am Steuerrad ein X-Wasserbogen)
+        for (let i = 0; i < 2; i++) vf.slash(ox + dx * 0.8 * scale, hy, oz + dz * 0.8 * scale, yaw, -0.25, i ? -0.78 : 0.78, 1.7 * scale, i ? WHITE : p.core, p.ink, { life: D + 0.15, vx: dx * sp, vz: dz * sp, sparks: 6, k: 1.4, delay: i * 0.03 });
+        this.trail(ox, oy, oz, dx, dz, dist, D, scale, 4);
+        break;
+      case 'feint': {
+        // Korsaren-Finte: Salzwasser-Rauchspur hinter dem Start, das Nachbild am Umkehrpunkt, dann der Konter-Stich ins Ziel
+        for (let i = 0; i < 4; i++) vf.burst('mist', ox - dx * (0.6 + i) * scale, oy + 0.6 * scale, oz - dz * (0.6 + i) * scale, 2, 1.2, SALT, bu(0.8, 0.9 * scale, 0.7, 0.4));
+        vf.silhouette(ox - dx * 4 * scale, oy, oz - dz * 4 * scale, yaw, p.core, D + 0.2);
+        const fly = D + 0.12, run = dist + 4 * scale;
+        this.cone(ox - dx * 2 * scale, hy, oz - dz * 2 * scale, yaw, 0, 0.6 * scale, 2.6 * scale, p, fly, k, 0, (dx * run) / fly, 0, (dz * run) / fly, 9);
+        break;
+      }
+      case 'whirl': {
+        // Wirbelklinge: drei rotierende Klingenringe in Stufen, ein Azur-Gischt-Ring am Boden bzw. auf dem Wasser
+        for (let i = 0; i < 3; i++) vf.slash(ox, oy + (0.7 + i * 0.35) * scale, oz, yaw + i * 2.09, -0.12, 0.05, (2.4 + i * 0.4) * scale, i % 2 ? WHITE : p.core, p.ink, { life: D + 0.25, spin: 9 + i * 2, sparks: 4, k: 1.3 });
+        b.reset().at(ox, oy + 0.3 * scale, oz).rot(rnd() * 6).spin(10).size(0.8 * scale, 1, 0.8 * scale, 4.2 * scale, 1, 4.2 * scale).span(D + 0.3).col(p.core, 1.8).fade(0.05, 0.5);
+        fx.emit('ring');
+        vf.burst('drop', ox, oy + 0.8 * scale, oz, 20, 6 * scale, SALT, bu(2.5 * scale, 0.14 * scale, D + 0.4, 3.6 * scale, 8));
+        break;
+      }
+      case 'stormDash': {
+        // Sturmschritt-Stich: Geister-Nachbilder entlang der 12-m-Linie, ein Blitz-Streif – der Funken-Schnitt folgt im Einschlag
+        for (let i = 0; i < 5; i++) vf.silhouette(ox + dx * dist * (i / 5), oy, oz + dz * dist * (i / 5), yaw, i % 2 ? p.core : p.acc, D + 0.22 + i * 0.03);
+        vf.bolt(ox, hy, oz, tx, ty + 1.2 * scale, tz, p.core, 0.12 * scale, D + 0.2, bo(3, 1, 0.06));
+        this.trail(ox, oy, oz, dx, dz, dist, D, scale, 5);
+        break;
+      }
+      case 'crescents': {
+        // Halbmond-Salve: links diagonal, rechts diagonal, vertikal – zeitversetzt, jede breiter und heller
+        for (let i = 0; i < 3; i++) {
+          const dl = (D * i) / 2.5, fly = Math.max(0.08, D - dl + 0.12);
+          vf.slash(ox + dx * 0.8 * scale, hy, oz + dz * 0.8 * scale, yaw, i === 2 ? 0 : -0.3, i === 0 ? 0.8 : i === 1 ? -0.8 : Math.PI / 2, (1.4 + i * 0.6) * scale, i === 2 ? WHITE : p.core, p.ink, { life: fly, vx: dx * (dist / fly), vz: dz * (dist / fly), sparks: 4 + i * 2, k: 1.3 + i * 0.3, delay: dl });
+        }
+        break;
+      }
+      case 'tornado': {
+        // Klingen-Tornado: acht rotierende Bögen steigen als Wirbelwind auf – zu Fuß um den Kapitän, am Steuerrad am Zielschiff (Segel)
+        const cx = helm ? tx : ox, cz = helm ? tz : oz, cy = helm ? ty : oy;
+        for (let i = 0; i < 8; i++) this.flurryArcs(cx, cy + (0.4 + i * 0.35) * scale, cz, yaw + i * (Math.PI / 4), -Math.PI / 2 + 0.25, 0, (1.6 + i * 0.12) * scale, D + 0.45, i * 0.02, 1.6, 9 + i, 2.4 * scale, true);
+        vf.spiral(cx, cy, cz, 1.6 * scale, 4.5 * scale, p.core, D + 0.4, 3, 10);
+        vf.burst('drop', cx, cy + 0.6 * scale, cz, 18, 5 * scale, SALT, bu(4 * scale, 0.12 * scale, D + 0.4, 2 * scale, 6));
+        break;
+      }
+      case 'parry':
+        // Gezeiten-Parade: das Schild-Schimmern hält bis zum Ende des Parade-Fensters
+        this.parryShield(ox, oy, oz, yaw, Math.max(0.3, tl.t2 - tl.t1), scale);
+        break;
+      case 'shadowStar': {
+        // Fünffach-Schattenhieb: fünf Nachbilder sternförmig um das Ziel (am Steuerrad um das feindliche Schiff)
+        const Rr = (helm ? 3.2 : 2.4) * scale;
+        for (let i = 0; i < 5; i++) {
+          const a = yaw + Math.PI + (i * Math.PI * 2) / 5, px = tx + Math.sin(a) * Rr, pz = tz + Math.cos(a) * Rr, py = helm ? ty : this.yOf(px, pz, ty);
+          vf.silhouette(px, py, pz, a + Math.PI, i % 2 ? p.acc : p.core, D + 0.15);
+          vf.burst('mist', px, py + 0.8, pz, 2, 0.8, SALT, bu(0.6, 0.6 * scale, 0.5, 0.3));
+        }
+        break;
+      }
+      case 'oceanRip': {
+        // Ozean-Reißer: meterhohe Gischt-Fontäne vor dem Kapitän, dann eine hohe vertikale Klingenwelle zum Ziel
+        const fxp = ox + dx * 1.6 * scale, fzp = oz + dz * 1.6 * scale, fy = helm ? oy : this.yOf(fxp, fzp, oy);
+        vf.burst('drop', fxp, fy + 0.3, fzp, 36, 10 * scale, SALT, bu(11 * scale, 0.2 * scale, 1.0, 0.7 * scale, 9));
+        b.reset().at(fxp, fy, fzp).size(0.3 * scale, scale, 0.3 * scale, 1.4 * scale, 7 * scale, 1.4 * scale).span(D + 0.5).col(SALT, 1.6).fade(0.05, 0.5);
+        fx.emit('column');
+        vf.slash(fxp, fy + 2.4 * scale, fzp, yaw, 0, Math.PI / 2, 3.4 * scale, WHITE, p.ink, { life: D + 0.12, vx: dx * sp, vz: dz * sp, sparks: 10, k: 1.8 });
+        this.trail(ox, oy, oz, dx, dz, dist, D, scale, 6);
+        break;
+      }
+      case 'dance': {
+        // Zehnfach-Korsaren-Tanz: Nachbilder umkreisen den Kapitän (die Schnitte selbst laufen zu Fuß über `sabreCut`); am Steuerrad fallen
+        // die zehn Schnitte als riesige Meeresklingen nacheinander über das Zielschiff
+        for (let i = 0; i < 3; i++) vf.silhouette(ox + Math.sin(yaw + i * 2.1) * 0.9 * scale, oy, oz + Math.cos(yaw + i * 2.1) * 0.9 * scale, yaw + i * 2.1, i % 2 ? p.core : p.acc, D * 0.5 + 0.2);
+        vf.auraSwirl(ox, oy, oz, p.core, p.acc, 1.6 * scale, D + 0.2);
+        if (helm) for (let i = 0; i < 10; i++) vf.slash(tx, ty + 1.6 * scale, tz, yaw + (i % 2 ? 0.4 : -0.4), -0.5, (((i * 2.399) % (Math.PI * 2)) - Math.PI) * 0.5, 2.2 * scale, i % 3 ? p.core : WHITE, p.ink, { life: 0.22, sparks: 4, k: 1.4 + i * 0.06, delay: (D * i) / 10 });
+        break;
+      }
+      default: break;
+    }
+    void sea;
+  }
+
+  /** Phase 3 einer Säbel-Form: Azur-Druckring, Funkenstern, Gischt- bzw. Staubkrone, dazu das Bild der Form */
+  private sabreImpact(tl: DirectorTimeline, rel: Rel, x: number, gy: number, z: number, yaw: number, scale: number, sea: boolean, land: boolean) {
+    const vf = this.vfx, p = PAL_SABRE, fx = this.fx, b = fx.brush;
+    const slot = tl.kind === 'auto' ? 2 : tl.slot, tier = slot >= 8 ? 3 : slot >= 5 ? 2 : 1, R = (1.6 + slot * 0.42) * scale;
+    const fwX = Math.sin(yaw), fwZ = Math.cos(yaw);
+    vf.pressureRing(x, gy + 1.0 * scale, z, yaw, true, R * 0.5, p.core, 0.28);
+    vf.burst('spark', x, gy + 1.1 * scale, z, 8 + tier * 6, 6 * scale, WHITE, bu(2.5 * scale, 0.12 * scale, 0.35, 0.4 * scale));
+    vf.surfaceHit(x, gy, z, R * 0.3, p.core, 0.8 + tier * 0.25);
+    if (!land) vf.burst('drop', x, gy + 0.3, z, 8 + tier * 4, 4 * scale, SALT, bu(4 * scale, 0.14 * scale, 0.6, R * 0.3, 9));
+    switch (rel) {
+      case 'thrust': case 'feint':
+        this.cone(x, gy + 1.1 * scale, z, yaw, 0, R * 0.32, R * 0.9, p, 0.24, 2, 0, fwX * R * 2.2, 0, fwZ * R * 2.2, 9);
+        break;
+      case 'xBlades':
+        for (let i = 0; i < 2; i++) vf.slash(x, gy + 1.1 * scale, z, yaw, -0.25, i ? -0.78 : 0.78, R * 0.75, i ? WHITE : p.core, p.ink, { life: 0.22, sparks: 6, k: 1.6 });
+        break;
+      case 'whirl':
+        vf.burst('drop', x, gy + 0.6 * scale, z, 30, 8 * scale, SALT, bu(3 * scale, 0.14 * scale, 0.6, R * 0.6, 8));
+        b.reset().at(x, gy + 0.2 * scale, z).rot(rnd() * 6).spin(6).size(R * 0.4, 1, R * 0.4, R * 1.6, 1, R * 1.6).span(0.4).col(p.acc, 1.8).fade(0.02, 0.6);
+        fx.emit('shock');
+        break;
+      case 'stormDash':
+        // synchroner Funken-Schnitt entlang der ganzen Durchstoß-Linie (vom Ziel zurück zum Start)
+        for (let i = 0; i < 6; i++) {
+          const d = (i / 5) * 12 * scale, px = x - fwX * d, pz = z - fwZ * d;
+          vf.slash(px, this.yOf(px, pz, gy) + 1.1 * scale, pz, yaw + Math.PI / 2, -0.4, (i % 2 ? 1 : -1) * 0.6, 1.5 * scale, i % 2 ? WHITE : p.core, p.ink, { life: 0.2, sparks: 5, k: 1.8 });
+        }
+        break;
+      case 'crescents':
+        vf.slash(x, gy + 1.4 * scale, z, yaw, 0, Math.PI / 2, R * 0.9, WHITE, p.ink, { life: 0.26, sparks: 10, k: 2 });
+        break;
+      case 'tornado':
+        this.flurryCore(x, gy + 0.4 * scale, z, yaw, R * 1.5, 0.45);
+        vf.burst('drop', x, gy + 1 * scale, z, 24, 7 * scale, SALT, bu(8 * scale, 0.16 * scale, 0.8, R * 0.4, 9));
+        break;
+      case 'parry':
+        vf.slash(x, gy + 1.2 * scale, z, yaw, -0.6, 0.9, R * 0.8, WHITE, p.ink, { life: 0.2, sparks: 10, k: 2 });
+        break;
+      case 'shadowStar':
+        this.flurryArcs(x, gy + 1.2 * scale, z, yaw, -0.2, 0, R * 1.2, 0.5);
+        this.flurryCore(x, gy + 0.5 * scale, z, yaw, R * 1.4, 0.4);
+        for (let i = 0; i < 5; i++) vf.slash(x, gy + 1.1 * scale, z, yaw + (i * Math.PI * 2) / 5, -0.45, 0.3, R * 0.6, i % 2 ? WHITE : p.core, p.ink, { life: 0.2, sparks: 4, k: 1.7 });
+        break;
+      case 'oceanRip':
+        vf.burst('drop', x, gy + 0.4, z, 40, 11 * scale, SALT, bu(12 * scale, 0.2 * scale, 1.1, R * 0.35, 9));
+        vf.slash(x, gy + 2.2 * scale, z, yaw, 0, Math.PI / 2, R * 1.1, WHITE, p.ink, { life: 0.28, sparks: 10, k: 2.1 });
+        break;
+      case 'dance':
+        // der dramatische Klingen-Schwung zur Seite, die Bögen des Tanzes brechen zugleich auf
+        vf.slash(x - fwX * 0.6 * scale, gy + 1.15 * scale, z - fwZ * 0.6 * scale, yaw + Math.PI / 2, -0.35, 0.12, R * 1.05, WHITE, p.ink, { life: 0.3, sparks: 12, k: 2.2 });
+        this.flurryArcs(x, gy + 1.2 * scale, z, yaw, -0.3, 0, R * 1.15, 0.55);
+        break;
+      default: break;
+    }
+    void sea;
+    this.stats.impacts++;
+  }
+
+  /**
+   * Einschlag der Engine bei der Sturmflut (Beginn der Kaskade): Gischt-Explosion am Kapitän (er verschwindet), die sieben Schnitt-Linien
+   * durch die Zielzone werden festgelegt – zu Fuß 7 m Halbmesser, am Zielschiff nach dessen Länge.
+   */
+  beginSabreFlurry(d: KinoBridge, c: Cast) {
+    const cy = this.yOf(c.cx, c.cz, c.y);
+    let R: number = SABRE_ULT.radius;
+    const tgt = d.ships.length ? this.closest(d.ships, c.cx, c.cz) : null;
+    if (tgt) R = Math.max(R, tgt.ship.cls.L * 0.6 + 5);
+    this.flurryR = R; this.flurryY = cy;
+    for (let k = 0; k < 7; k++) {
+      const a = c.yaw + SABRE_ULT.angles[k], sx = Math.sin(a), sz = Math.cos(a);
+      this.cutL[k * 4] = c.cx - sx * R; this.cutL[k * 4 + 1] = c.cz - sz * R; this.cutL[k * 4 + 2] = c.cx + sx * R; this.cutL[k * 4 + 3] = c.cz + sz * R;
+    }
+    const vf = this.vfx;
+    vf.burst('drop', c.x, c.y + 1, c.z, 26, 7, SALT, bu(5, 0.2, 0.8, 1.2, 9));
+    vf.burst('mist', c.x, c.y + 1, c.z, 6, 2, SALT, bu(1.5, 1.4, 0.8, 1.2));
+    vf.pressureRing(c.x, c.y + 1, c.z, c.yaw, false, 3.2, PAL_SABRE.core, 0.4);
+    this.flurryArcs(c.x, c.y + 1.1, c.z, c.yaw, -0.3, 0, 2.6, 0.35);
+    this.stats.vanish++;
+  }
+
+  /**
+   * „Sturmflut der Hundert Schnitte“ – Welt-Zeitachse ab dem Einschlag der Engine (Spielzeit; Akt 2 läuft in Echtzeit): sieben Teleport-Schnitte
+   * aus wechselnden Winkeln durch die Zielzone (Schiffe werden markiert und gesplittert), im siebten (Treffermoment) alle sieben Bögen und der
+   * Druckwellen-Kern, beim Klick der Scheide brechen alle sieben Wunden zugleich auf und die markierten Schiffe zerbrechen.
+   */
+  stepSabreFlurry(d: KinoBridge, c: Cast, t0: number, t: number) {
+    const L = Math.max(0.1, c.lag), R = this.flurryR, cy = this.flurryY;
+    const k = R > 12 ? R / SABRE_ULT.radius : 1;
+    for (let i = 0; i < 7; i++) {
+      const at = SABRE_ULT_CUT_T[i] - SABRE_ULT_STRIKE;
+      if (!(t0 < at && t >= at)) continue;
+      const ax = this.cutL[i * 4], az = this.cutL[i * 4 + 1], bx = this.cutL[i * 4 + 2], bz = this.cutL[i * 4 + 3];
+      const yaw = Math.atan2(bx - ax, bz - az);
+      this.teleportFlash(ax, this.yOf(ax, az, cy), az, yaw, Math.min(1.6, k));
+      this.teleportFlash(bx, this.yOf(bx, bz, cy), bz, yaw + Math.PI, Math.min(1.6, k));
+      this.vfx.slash(c.cx, cy + 1.2 * k, c.cz, yaw, -0.35, (i % 2 ? 1 : -1) * (0.3 + 0.1 * i), R * 0.95, i % 2 ? WHITE : PAL_SABRE.core, PAL_SABRE.ink, { life: 0.34, sparks: 8, k: 1.8 });
+      this.flurryArcs(c.cx, cy + 1.3 * k, c.cz, yaw, -0.25, (i - 3) * 0.32, R * 0.8, (L - at) + SABRE_ULT_CLICK + 0.25, 0, 1.4 + i * 0.08);
+      this.vfx.burst('spark', c.cx, cy + 1.2 * k, c.cz, 14, 9 * k, WHITE, bu(3 * k, 0.14 * k, 0.4, 0.8 * k));
+      d.threat(c.cx, cy + 2, c.cz);
+      d.shake(0.22 + 0.04 * i);
+      for (const e of d.ships) {
+        if (e.ship.sinking > 0) continue;
+        if (Math.hypot(e.ship.x - c.cx, e.ship.z - c.cz) < R + e.ship.cls.L * 0.3) { d.mark(c, e); e.ship.punchHoles(1); if (i === 3) d.wreck(e, 1, 0.2); }
+      }
+      this.stats.teleportCuts++;
+    }
+    // der siebte Schnitt = Treffermoment (die Regie zeigt dazu das 4-Takt-Klingen-Stakkato): alle sieben Bögen und der Druckwellen-Kern
+    if (t0 < L && t >= L) {
+      this.flurryArcs(c.cx, cy + 1.4 * k, c.cz, c.yaw, -0.2, 0, R * 1.35, 0.55, 0, 2.4);
+      this.flurryCore(c.cx, cy + 0.6 * k, c.cz, c.yaw, R * 1.6, 0.5);
+      this.vfx.pressureRing(c.cx, cy + 1.2 * k, c.cz, c.yaw, false, R * 1.1, PAL_SABRE.core, 0.5);
+      d.shake(1.1);
+    }
+    // Klick der Scheide: alle sieben Wunden brechen zugleich auf, die markierten Schiffe zerbrechen
+    const C = L + SABRE_ULT_CLICK;
+    if (t0 < C && t >= C) {
+      for (let i = 0; i < 7; i++) this.woundBurst(this.cutL[i * 4], this.cutL[i * 4 + 1], this.cutL[i * 4 + 2], this.cutL[i * 4 + 3], cy, Math.min(2, k), i);
+      this.vfx.surfaceHit(c.cx, cy, c.cz, R * 0.8, PAL_SABRE.core, 1.8);
+      if (!this.surf.isLand(c.cx, c.cz)) this.vfx.burst('drop', c.cx, cy + 0.5, c.cz, 40, 12 * k, SALT, bu(12 * k, 0.3 * k, 1.2, R * 0.4, 9));
+      d.shake(1.4);
+      for (const e of d.ships) {
+        if (e.ship.sinking > 0) continue;
+        const dist = Math.hypot(e.ship.x - c.cx, e.ship.z - c.cz) - e.ship.cls.L * 0.5;
+        if (dist <= R * 1.1) { d.wreck(e, 2, 0.3, 0.2); d.shipStrike(c, e, 'diagonal', 2, 3); }
+      }
+      d.areaShips(c, c.cx, c.cz, R * 1.8 + 12, 0.7, 'shove');
+    }
+    // Nachglühen: Funken knistern entlang der Schnitt-Linien
+    if (t > C + 0.05 && t < C + 0.7 && c.tick > 0.06) {
+      c.tick = 0;
+      const i = Math.min(6, (rnd() * 7) | 0), u = rnd();
+      const px = this.cutL[i * 4] + (this.cutL[i * 4 + 2] - this.cutL[i * 4]) * u, pz = this.cutL[i * 4 + 1] + (this.cutL[i * 4 + 3] - this.cutL[i * 4 + 1]) * u;
+      this.vfx.burst('spark', px, this.yOf(px, pz, cy) + 0.6, pz, 3, 3, rnd() < 0.5 ? WHITE : PAL_SABRE.core, bu(2, 0.1, 0.3, 0.4));
+    }
+  }
+
+  /**
+   * Sturmflut eines Mitspielers (Echtzeit `t` ab Beginn seiner Aktion, Zeiten aus `SABRE_ULT`): Gischt-Explosion beim Verschwinden, sieben
+   * Teleport-Blitze mit Bögen-Netz durch die Zielzone, im Treffermoment alle sieben Bögen, beim Klick die aufbrechenden Wunden. Keine Wirkung.
+   */
+  private remoteFlurry(tl: DirectorTimeline, ox: number, oy: number, oz: number, tx: number, gy: number, tz: number, yaw: number, sea: boolean, t0: number, t: number) {
+    const R = sea ? 24 : SABRE_ULT.radius, k = sea ? 2.2 : 1, vf = this.vfx;
+    if (t0 < SABRE_ULT.vanish && t >= SABRE_ULT.vanish) {
+      vf.burst('drop', ox, oy + 1, oz, 22, 7, SALT, bu(5, 0.2, 0.8, 1.2, 9));
+      vf.pressureRing(ox, oy + 1, oz, yaw, false, 3.2, PAL_SABRE.core, 0.4);
+    }
+    for (let i = 0; i < 7; i++) {
+      const at = SABRE_ULT.cuts[i];
+      if (!(t0 < at && t >= at)) continue;
+      const a = yaw + SABRE_ULT.angles[i], sx = Math.sin(a), sz = Math.cos(a);
+      const ax = tx - sx * R, az = tz - sz * R, bx = tx + sx * R, bz = tz + sz * R;
+      this.teleportFlash(ax, this.yOf(ax, az, gy), az, a, 1);
+      this.teleportFlash(bx, this.yOf(bx, bz, gy), bz, a + Math.PI, 1);
+      vf.slash(tx, gy + 1.2 * k, tz, a, -0.35, (i % 2 ? 1 : -1) * (0.3 + 0.1 * i), R * 0.95, i % 2 ? WHITE : PAL_SABRE.core, PAL_SABRE.ink, { life: 0.34, sparks: 6, k: 1.7 });
+      this.flurryArcs(tx, gy + 1.3 * k, tz, a, -0.25, (i - 3) * 0.32, R * 0.8, Math.max(0.3, SABRE_ULT.click - at + 0.2));
+    }
+    if (t0 < tl.t2 && t >= tl.t2) {
+      this.flurryArcs(tx, gy + 1.4 * k, tz, yaw, -0.2, 0, R * 1.35, 0.55, 0, 2.4);
+      this.flurryCore(tx, gy + 0.6 * k, tz, yaw, R * 1.6, 0.5);
+    }
+    if (t0 < SABRE_ULT.click && t >= SABRE_ULT.click) {
+      for (let i = 0; i < 7; i++) {
+        const a = yaw + SABRE_ULT.angles[i], sx = Math.sin(a), sz = Math.cos(a);
+        this.woundBurst(tx - sx * R, tz - sz * R, tx + sx * R, tz + sz * R, gy, k, i);
+      }
+    }
   }
 
   /** Sturmfaust der Tausend Blitze – ein Blitzeinschlag der Umkreisung (Nummer i von n) um (cx, cz) mit Radius R */
@@ -1157,7 +1634,7 @@ export class KinoFx {
    */
   remoteUlt(tl: DirectorTimeline, ox: number, oy: number, oz: number, tx: number, ty: number, tz: number, yaw: number, sea: boolean, t0: number, t: number) {
     const kind = tl.cataclysm;
-    if (kind !== 'fistStorm' && kind !== 'oceanSplit' && kind !== 'skyfall') return;
+    if (kind !== 'fistStorm' && kind !== 'oceanSplit' && kind !== 'skyfall' && kind !== 'sevenSeas') return;
     const T1 = tl.t1, T2 = tl.t2, D = Math.max(0.1, T2 - T1);
     const fwX = Math.sin(yaw), fwZ = Math.cos(yaw);
     const gy = this.yOf(tx, tz, ty);
@@ -1167,7 +1644,9 @@ export class KinoFx {
       const sx = Math.cos(yaw) * 0.3, sz = -Math.sin(yaw) * 0.3, hy = oy + (kind === 'skyfall' ? 2.05 : 1.3);
       this.chargeTick(kind, ox, oy, oz, yaw, t / T1, 1, ox - sx + fwX * 0.25, hy, oz - sz + fwZ * 0.25, ox + sx + fwX * 0.25, hy, oz + sz + fwZ * 0.25, sea);
     }
-    if (kind === 'fistStorm') {
+    if (kind === 'sevenSeas') {
+      this.remoteFlurry(tl, ox, oy, oz, tx, gy, tz, yaw, sea, t0, t);
+    } else if (kind === 'fistStorm') {
       const N = 24, R = sea ? 22 : 10;
       if (t >= T1 && t0 < T2) {
         const i0 = t0 < T1 ? -1 : Math.floor(((t0 - T1) / D) * N), i1 = Math.min(N - 1, Math.floor(((t - T1) / D) * N));

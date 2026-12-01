@@ -42,7 +42,8 @@ export default defineConfig({
         // Draco-Decoder (wasm) gehört zum Offline-Paket; der KTX2-Transcoder wird nur bei Bedarf geladen
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,json,glb,wasm}'],
         // 4.93-Audio: das Audio-Manifest gehört nicht ins Vorab-Paket – die Audio-Bank lädt es (und jede Klangdatei) erst nach dem Hauptmenü
-        globIgnores: ['**/libs/basis/**', '**/audio/**'],
+        // 4.93B-1: das Säbel-Kit (Hüftscheide, Schnittbögen) lädt nur bei Klassenwahl oder Sichtkontakt – nie im Vorab-Paket vor dem Hauptmenü
+        globIgnores: ['**/libs/basis/**', '**/audio/**', '**/models/gear/w_saebel_scheide.glb', '**/models/vfx/vfx_sabre_flurry_arcs.glb'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         // Klangdateien (Musik, Effekte, Stimmen: rund 30 MB Ogg) gehören nicht ins Offline-Paket, werden aber beim ersten Hören zwischengespeichert;
         // ohne Datei spielt die prozedurale Synthese. Das Manifest wird bei jedem Start im Hintergrund aufgefrischt.
@@ -54,6 +55,11 @@ export default defineConfig({
           urlPattern: ({ url }: { url: URL }) => url.pathname.endsWith('/audio/audio-manifest.json'),
           handler: 'StaleWhileRevalidate',
           options: { cacheName: 'sturmkrone-audio-manifest', cacheableResponse: { statuses: [200] } },
+        }, {
+          // 4.93B-1: Klassen-Kits auf Abruf – beim ersten Laden zwischengespeichert (danach auch offline da)
+          urlPattern: ({ url }: { url: URL }) => /\/models\/(gear\/w_saebel_scheide|vfx\/vfx_sabre_flurry_arcs)\.glb$/.test(url.pathname),
+          handler: 'CacheFirst',
+          options: { cacheName: 'sturmkrone-kits', expiration: { maxEntries: 32 }, cacheableResponse: { statuses: [200] } },
         }],
       },
     }),
