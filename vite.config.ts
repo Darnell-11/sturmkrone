@@ -43,7 +43,9 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,json,glb,wasm}'],
         // 4.93-Audio: das Audio-Manifest gehört nicht ins Vorab-Paket – die Audio-Bank lädt es (und jede Klangdatei) erst nach dem Hauptmenü
         // 4.93B-1: das Säbel-Kit (Hüftscheide, Schnittbögen) lädt nur bei Klassenwahl oder Sichtkontakt – nie im Vorab-Paket vor dem Hauptmenü
-        globIgnores: ['**/libs/basis/**', '**/audio/**', '**/models/gear/w_saebel_scheide.glb', '**/models/vfx/vfx_sabre_flurry_arcs.glb'],
+        // 4.9.5: Figuren (Hero-Körper und -Kleidung, KayKit-Animationen) und Ausrüstungsmodelle lädt das Spiel erst nach dem Hauptmenü – nie im
+        // Vorab-Paket (sonst lüde der Service Worker gut 60 MB parallel zum Start); sie landen beim ersten Laden im Laufzeit-Cache `sturmkrone-figures`
+        globIgnores: ['**/libs/basis/**', '**/audio/**', '**/models/gear/**', '**/models/vfx/vfx_sabre_flurry_arcs.glb', '**/assets/characters/**'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         // Klangdateien (Musik, Effekte, Stimmen: rund 30 MB Ogg) gehören nicht ins Offline-Paket, werden aber beim ersten Hören zwischengespeichert;
         // ohne Datei spielt die prozedurale Synthese. Das Manifest wird bei jedem Start im Hintergrund aufgefrischt.
@@ -60,6 +62,11 @@ export default defineConfig({
           urlPattern: ({ url }: { url: URL }) => /\/models\/(gear\/w_saebel_scheide|vfx\/vfx_sabre_flurry_arcs)\.glb$/.test(url.pathname),
           handler: 'CacheFirst',
           options: { cacheName: 'sturmkrone-kits', expiration: { maxEntries: 32 }, cacheableResponse: { statuses: [200] } },
+        }, {
+          // 4.9.5: Figuren und Ausrüstung nach dem Hauptmenü – beim ersten Laden zwischengespeichert (danach auch offline da)
+          urlPattern: ({ url }: { url: URL }) => /\/(assets\/characters\/(hero495|kaykit)\/|models\/gear\/)/.test(url.pathname),
+          handler: 'CacheFirst',
+          options: { cacheName: 'sturmkrone-figures', expiration: { maxEntries: 400 }, cacheableResponse: { statuses: [200] } },
         }],
       },
     }),

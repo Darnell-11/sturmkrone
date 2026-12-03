@@ -70,7 +70,7 @@ import { detectWebGpu, AutoQuality, benchmarkGpu, detectTier, gatherDeviceInfo, 
 import { GameRenderer } from '../render/renderer';
 import { setTexDetail } from '../render/texDetail';
 import { forgePrewarm, forgeSizeForTier } from '../graphics/pbrMaterialForge';
-import { CharacterEditor, styleIdOf, type EditorGearHost, type EditorResult } from '../ui/editor';
+import { CharacterEditor, heroFixedLook, styleIdOf, underwearLook, type EditorGearHost, type EditorResult } from '../ui/editor';
 import { Hud, type SeaView } from '../ui/hud';
 import { HelmDial } from '../ui/helmDial';
 import { SectorBanner } from '../ui/sectorBanner';
@@ -688,8 +688,9 @@ export class Game {
       preload.step('world', 1);
       // Titelbild: das Prachtschiff segelt durch Abendgold, Sturm und Mondnacht (Zeit und Wetter gehören der Regie, bis das Spiel beginnt)
       this.world.titleMood();
-      preload.setPhase('Figuren und Animationen werden geladen …');
-      this.assets = await CharacterAssets.load();
+      // 4.9.5: vor dem Hauptmenü nur die Hero-Skelette (aus den Daten, 0 Bytes) – Körper, Kleidung, Animationen und Waffen lädt `assets.load()` danach
+      this.assets = CharacterAssets.shell();
+      this.assets.onLoaded = () => this.heroAssetsArrived();
       preload.completeFiles();
       preload.step('prepare', 0.02, 'Figuren werden vorbereitet …');
       await tick();
@@ -714,12 +715,19 @@ export class Game {
     audio.bank.arm();
     // Zweite Vorwärm-Stufe im Hintergrund (4.4B): Gegner, Rüstungssets, Schiffsklassen und Effekte übersetzt die Grafikkarte, während das
     // Menü schon bedienbar ist (früher stand dafür der Ladebildschirm rund 4 s länger). Ein Spielstart wartet darauf (`awaitWarm`).
-    this.warmExtras = this.world.warmupExtras(this.renderer.gl, () => this.renderer.precompile(this.world.scene, this.world.camera)).catch((e) => { console.error(e); });
+    // 4.9.5: Figuren-Dateien (Animationen, Waffen, Körper, Starter-Kleidung) erst jetzt; die Vorwärm-Stufe braucht sie (angezogene Figuren)
+    const chars = this.assets ? this.assets.load().catch((e) => { console.error(e); this.hud.toast('Figuren konnten nicht geladen werden – prüfe die Verbindung.', 5); }) : Promise.resolve();
+    this.warmExtras = chars.then(() => this.world.warmupExtras(this.renderer.gl, () => this.renderer.precompile(this.world.scene, this.world.camera))).catch((e) => { console.error(e); });
     void this.warmExtras?.then(() => audio.bank.prefetch(BANK_PRELOAD));
     // 4.94A: prozedurale 2K-Geländekarten (nur „Kino Ultra“) erst nach Hauptmenü UND Vorwärmen – im Hintergrund, 0 Bytes Download
     void this.warmExtras?.then(() => this.world.armTerrain2k());
     // 4.93A-Fix: Kino-Effekt-Netze und Raid-Boss-Modelle streamt der AssetStreamingPool erst jetzt (nicht mehr vor dem Hauptmenü)
     void this.world.streamDeferred();
+  }
+
+  /** 4.9.5: Körper, Kleidung, Animationen und Waffen sind da – wartende Figuren anziehen und ihre Waffen gegen die Modelle tauschen */
+  private heroAssetsArrived() {
+    Character.heroArrived();
   }
 
   /** Läuft die zweite Vorwärm-Stufe noch? (null = fertig) */
@@ -5612,9 +5620,11 @@ export class Game {
     if (!this.assets) { this.hud.toast('Figuren werden noch geladen …'); return; }
     const isNew = newSlot !== null;
     const p = this.save?.player;
+    // 4.9.5: eine neue Figur beginnt in Unterwäsche; ältere Figuren bekommen ihre abgeleitete Kleidung als feste Wahl (Editor zeigt sie an)
     const initial: EditorResult = resume ? structuredClone(resume) : isNew || !p
-      ? { name: 'Fynn', faction: 'pirat', style: 'schwert', blade: 'saebel', look: createSave('Fynn', 'pirat', GAME_VERSION).player.look }
-      : { name: p.name, faction: p.faction, style: p.style, blade: p.blade, look: structuredClone(p.look) };
+      ? { name: 'Fynn', faction: 'pirat', style: 'schwert', blade: 'saebel', look: underwearLook(createSave('Fynn', 'pirat', GAME_VERSION).player.look) }
+      : { name: p.name, faction: p.faction, style: p.style, blade: p.blade, look: heroFixedLook(structuredClone(p.look)) };
+    if (!this.assets.loaded) this.hud.toast('Figuren werden noch geladen …', 2);
     this.menus.hide();
     this.stage ??= new EditorStage();
     // Vorschau mit der angelegten Ausrüstung: eigener Look aus dem Editor, darüber Beute, Schienen, Helm und die Anprobe
@@ -5653,7 +5663,7 @@ export class Game {
     this.editor = new CharacterEditor(this.uiRoot, {
       isNew,
       classInfo: !isNew && this.classSave() ? `${classTitle(this.classSave()!)}${classRole(this.classSave()!) ? ` · ${classRole(this.classSave()!)}` : ''}` : undefined,
-      anime: !!this.assets.vroid,
+      anime: true,
       initial,
       gear,
       onChange: (r, sid, tryOn) => { this.stage?.show(this.assets!, gearLook(r.look, tryOn), sid); },

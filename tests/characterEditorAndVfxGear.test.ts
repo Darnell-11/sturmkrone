@@ -276,7 +276,8 @@ describe('Sockets 4.6G: Kopfteile und Rückenwaffen ohne Clipping-Ausreißer', (
 
   it('Hüte mit gemessener Kappe oder Sitzhöhe: jede Kopfbedeckung ist erfasst', () => {
     const measured = new Set([...Object.keys(CAPPED), 'dreispitz', 'zweispitz', 'marine', 'kochmuetze', 'suedwester', 'helm', 'bandana', 'muetze']);
-    for (const hat of Object.keys(COSMETIC_HATS)) if (hat !== 'keiner') expect(measured.has(hat), hat).toBe(true);
+    // 4.9.5: der Strohhut gibt es nur als Hero-Modell (eigene Hut-Frisur), nicht im alten VRoid-Hutsystem
+    for (const hat of Object.keys(COSMETIC_HATS)) if (hat !== 'keiner' && hat !== 'stroh') expect(measured.has(hat), hat).toBe(true);
   });
 });
 

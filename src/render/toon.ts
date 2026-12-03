@@ -106,6 +106,8 @@ export interface ToonOptions {
   /** Reliefkarte (Tangentenraum) und ihre Stärke */
   normalMap?: Texture | null;
   normalScale?: number;
+  /** 4.9.5: Reliefkarte in glTF-Anordnung (Textur ohne flipY, Ableitungs-Tangenten): Y gespiegelt wie im GLTFLoader – nur ein Uniform */
+  normalFlipY?: boolean;
   /** Umgebungsverdeckung aus der Textur (Kanal R) */
   aoMap?: Texture | null;
   aoMapIntensity?: number;
@@ -829,6 +831,8 @@ const RIM_SPEC_GLSL = /* glsl */ `
     #ifdef SK_METALMAP
       skMetal *= texture2D(uMetalMap, SK_PBR_UV).b;
     #endif
+    // 4.9.5: Faktor × Karte darf 1 übersteigen (matte Hero-Stoffe) – für Spiegelung und Fresnel auf 1 begrenzen
+    skRough = min(skRough, 1.0);
     // Nässe: Wasserfilm macht die Fläche glatt (Rauheit sinkt), die Pfütze spiegelt wie ein Spiegel (Spiegelanteil steigt);
     // nasse Stoffe, Holz und Erde werden dunkler und satter
     skRough = mix(skRough, 0.06, max(skWetK * 0.8, skPud));
@@ -1411,7 +1415,7 @@ export function toon(opts: ToonOptions | ColorRepresentation): MeshToonMaterial 
     aoMap: o.aoMap ?? null,
     aoMapIntensity: o.aoMapIntensity ?? 1,
   });
-  if (o.normalMap) mat.normalScale.setScalar(o.normalScale ?? 1);
+  if (o.normalMap) { const s = o.normalScale ?? 1; mat.normalScale.set(s, o.normalFlipY ? -s : s); }
   // Stein, Ziegel und Putz brauchen die exakten Eckpunkt-Normalen (die Muster rechnen mit Weltkoordinaten bis 3000 m: aus Pixel-Ableitungen
   // schwankte die Richtung und das Mauerwerk kritzelte). Flache Flächen bringen ihre Normalen aus dem Modell mit.
   if (o.flatShading && o.detail !== 'stone' && o.detail !== 'tile' && o.detail !== 'plaster') (mat as any).flatShading = true;

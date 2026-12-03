@@ -386,7 +386,8 @@ describe('Klang-Vertrag und Kit auf Abruf', () => {
     expect(statSync(sc).size).toBeLessThan(64 * 1024);
     // auch der Service Worker legt das Kit nicht vorab ab (er lädt sonst beim ersten Besuch alle .glb im Hintergrund)
     const vite = readFileSync('vite.config.ts', 'utf8');
-    expect(vite).toContain("'**/models/gear/w_saebel_scheide.glb'");
+    // 4.9.5: seit dem Hero-Umbau fehlt der ganze Ausrüstungs-Ordner im Vorab-Paket (schließt die Hüftscheide ein)
+    expect(vite).toMatch(/'\*\*\/models\/gear\/(w_saebel_scheide\.glb|\*\*)'/);
     expect(vite).toContain("'**/models/vfx/vfx_sabre_flurry_arcs.glb'");
     // nur die Klasse Säbel lädt die Klänge ihres Kits
     const sabre = classSounds('saebel');

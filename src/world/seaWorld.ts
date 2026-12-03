@@ -1624,6 +1624,8 @@ export class SeaWorld {
         const n = new Npc(assets, home, this.ground, d.role, rng, this.outlineNpcs);
         n.pin(home.x + d.x, home.z + d.z, d.yaw);
         n.townDef = d;
+        // 4.9.5: Waffenmeister Konrad trägt sein eigenes Gewand (Oberteil, Hose und Stiefel in einem Netz, heroWear.ts)
+        if (d.id === 'konrad') n.char.setLook({ ...n.char.look, gender: 'male', top: 'konrad', legs: 'keiner', feet: 'keiner', hands: 'keiner', hat: 'keiner' });
         this.scene.add(n.char.holder);
         this.npcs.push(n);
         yield 0.1 + 0.85 * (++made / total);

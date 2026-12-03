@@ -106,7 +106,8 @@ export interface AppearanceNet {
 }
 
 /** Felder von `CharacterLook` mit Auswahl-Kennung, Farbe bzw. Schalter (neue Felder hier ergänzen) */
-export const APP_ENUM_KEYS: readonly string[] = ['gender', 'body', 'face', 'eyes', 'brows', 'mouth', 'hair', 'beard', 'outfit', 'shoes', 'coat', 'hat', 'glasses', 'hairModel'];
+// 4.9.5: Hero-Kleidung je Platz und die Regler-Kodierung (`shape`, 17 Zeichen aus 0–9/a–y) laufen als Kennungen mit
+export const APP_ENUM_KEYS: readonly string[] = ['gender', 'body', 'face', 'eyes', 'brows', 'mouth', 'hair', 'beard', 'outfit', 'shoes', 'coat', 'hat', 'glasses', 'hairModel', 'top', 'legs', 'feet', 'hands', 'shape'];
 export const APP_COLOR_KEYS: readonly string[] = ['skin', 'eyeColor', 'hairColor', 'outfitColor', 'accentColor', 'pantsColor', 'shoesColor', 'coatColor', 'hatColor', 'hatAccent'];
 export const APP_BOOL_KEYS: readonly string[] = ['scar', 'earring', 'eyepatch', 'scarf', 'gloves'];
 

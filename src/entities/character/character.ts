@@ -27,7 +27,7 @@ import { genderOf, type CharacterLook } from '../../data/characterParts';
 import { addOutlines } from '../../render/outline';
 import { CHARACTER_INK, cloneToon, extendToon, toon, toonChar, toonFx, type Surface, type ToonFxUniforms } from '../../render/toon';
 import { SABRE_TUNING, type SabreMotion } from '../../data/sabreForms';
-import { scabbardFor } from './weapons';
+import { remakeWeapon, scabbardFor, type WeaponRemake } from './weapons';
 import { disposeMaterial } from '../../render/dispose';
 import { audio } from '../../audio/audio';
 import { TRAIL_DEFAULT, WeaponTrail, type TrailLook } from '../../render/weaponTrail';
@@ -38,10 +38,10 @@ const LAMP_HIP_Y = 0.04;
 import { glowHub, makeEmitter } from '../../render/glow';
 import { Quaternion, Vector3 as V3, Vector4, type Scene } from 'three';
 import type { ColorRepresentation, Material, Mesh, MeshToonMaterial } from 'three';
-import { disposeObject, markShared } from '../../render/dispose';
+import { disposeObject } from '../../render/dispose';
 import type { CharacterAssets } from './assets';
-import { buildCharacterGeometry, LIMB_EXT } from './builder';
-import { GARMENT_LEVEL, garmentKey, slotTurn, VROID_BONES, VroidBase, type GarmentKind, type GarmentSetData } from './vroid';
+import { GARMENT_LEVEL, garmentKey, VROID_BONES, VroidBase, type GarmentKind, type GarmentSetData } from './vroid';
+import { dressHero, heroBaseFor, heroDressKey, HeroDress, heroMissing, setHeroShape, undressHero, type HeroBase } from './heroKit';
 import type { AuditLayer } from './audit';
 import { maskEngine, type MaskLayer } from './bodyMask';
 
@@ -88,7 +88,6 @@ function isFemale(l: CharacterLook) { return genderOf(l) === 'female'; }
 /** Weltmaßstab: Skelett ist 2,2 Einheiten hoch → Figur ca. 1,75 m */
 export const CHARACTER_SCALE = 0.8;
 
-const IDENTITY = new Matrix4();
 /**
  * Halbmesser der Hüllkugel einer Figur um ihre Hüfte (m): kein Körperteil ist in irgendeiner Pose weiter entfernt.
  * three.js berechnet die Kugel eines Skelett-Netzes sonst nur einmal aus der ersten Pose – liegt die Figur später,
@@ -96,32 +95,9 @@ const IDENTITY = new Matrix4();
  * (eine feste, große Kugel hielt 30 Figuren im Schattenbild und kostete ein Fünftel mehr Bildzeit).
  */
 const CULL_RADIUS = 1.45;
-const geoCache = new Map<string, { main: BufferGeometry; detail: BufferGeometry | null; users: number }>();
-
-function lookKey(l: CharacterLook) { return JSON.stringify(l); }
 
 const tmpA = new Vector3();
 const tmpB = new Vector3();
-
-/** Skelett auf Anime-Proportionen bringen; die Figur wird um die längeren Beine angehoben */
-function applyAnimeProportions(rig: Object3D, bones: Record<string, Bone>) {
-  // Knochen verlängern (Knie, Knöchel, Ellbogen, Handgelenk weiter nach außen) – keine Verzerrung bei Bewegung
-  const lengthen = (b: Bone | undefined, ext: number) => {
-    if (!b) return;
-    const len = b.position.length();
-    if (len > 1e-4) b.position.multiplyScalar((len + ext) / len);
-  };
-  for (const s of ['l', 'r']) {
-    lengthen(bones[`lowerleg${s}`], LIMB_EXT.thigh);
-    lengthen(bones[`foot${s}`], LIMB_EXT.shin);
-    lengthen(bones[`lowerarm${s}`], LIMB_EXT.upperArm);
-    lengthen(bones[`wrist${s}`], LIMB_EXT.foreArm);
-  }
-  for (const [n, s] of Object.entries(Character.PROPORTIONS)) bones[n]?.scale.setScalar(s);
-  // längere Beine: Figur anheben, damit die Füße auf dem Boden bleiben
-  rig.position.y += (LIMB_EXT.thigh + LIMB_EXT.shin) * rig.scale.y;
-  void tmpA; void tmpB;
-}
 
 export interface PlayOptions {
   fade?: number;
@@ -229,7 +205,6 @@ export class Character {
   readonly bones: Record<string, Bone> = {};
   mixer!: AnimationMixer;
   look!: CharacterLook;
-  private skeleton!: Skeleton;
   /** Anime-Grundfigur (VRoid) oder null für die Bausteinfigur */
   private vroid: VroidBase | null = null;
   /** Organisches Rig (4.6F): Anatomie, Leben, Gesicht, Hände, Stoff- und Haarphysik, Sockets */
@@ -249,13 +224,10 @@ export class Character {
   private headgear: Object3D[] = [];
   /** Aus dem Körper erzeugte Kleidung (Hose, Stiefel, Mantel) */
   private garments: SkinnedMesh[] = [];
-  private mesh: SkinnedMesh | null = null;
-  private detail: SkinnedMesh | null = null;
   private actions = new Map<string, AnimationAction>();
   private current: AnimationAction | null = null;
   private currentName = '';
   private doneCb: (() => void) | null = null;
-  private key = '';
 
   /** Proportionen: kleinerer Kopf, längere Glieder (realistischer Anime-Stil statt Chibi) */
   static readonly PROPORTIONS: Record<string, number> = { head: 0.68, spine: 1.05 };
@@ -263,30 +235,53 @@ export class Character {
   constructor(private assets: CharacterAssets, look: CharacterLook, private outline = true) {
     // Figuren zeichnen ihre Ränder mit Himmelslicht (Fresnel) statt mit Tusche
     this.outline = outline && CHARACTER_INK;
-    const vb = assets.vroid ? (isFemale(look) ? assets.vroid.female : assets.vroid.male) : null;
-    if (vb) { this.initVroid(vb, look); return; }
-    this.rig = cloneSkinned(assets.rig);
-    let tmpl: SkinnedMesh | null = null;
-    const old: Object3D[] = [];
-    this.rig.traverse((o) => {
-      if ((o as SkinnedMesh).isSkinnedMesh) { tmpl ??= o as SkinnedMesh; old.push(o); }
-      if ((o as Bone).isBone) this.bones[o.name] = o as Bone;
-    });
-    this.skeleton = (tmpl as unknown as SkinnedMesh).skeleton;
-    for (const o of old) o.removeFromParent();
-    // Halterungen für Waffen (wie in den Animationsdateien)
-    for (const s of ['l', 'r']) {
+    // 4.9.5: nur noch Hero-Figuren (Skelett sofort, Körper und Kleidung nach dem Hauptmenü) – keine VRoid- und keine Bausteinfiguren mehr
+    this.initHero(heroBaseFor(look), look);
+  }
+
+  // ---------- Hero-Figur (4.9.5) ----------
+
+  /** Hero-Grundfigur dieser Figur (null nur im alten VRoid-Pfad) */
+  private hero: HeroBase | null = null;
+  private readonly heroDress = new HeroDress();
+  /** Gewartete Ladung: Zähler, damit eine überholte Anfrage nichts mehr anzieht */
+  private heroGen = 0;
+  /** Gewünschte Animation, solange die Animationen noch nicht geladen sind */
+  private pendingClip: { name: string; opts: PlayOptions } | null = null;
+
+  private initHero(hb: HeroBase, look: CharacterLook) {
+    const old = this.rig;
+    const held = { l: this.bones.handslotl?.children[0] ?? null, r: this.bones.handslotr?.children[0] ?? null };
+    held.l?.removeFromParent(); held.r?.removeFromParent();
+    if (old) { this.mixer?.stopAllAction(); this.mixer?.uncacheRoot(old); this.undress(); disposeRig(old); }
+    this.rigX?.sockets.clear();
+    this.vroid = null;
+    this.hero = hb;
+    this.actions.clear();
+    this.current = null;
+    this.currentName = '';
+    this.rig = hb.template.clone(true);
+    for (const k of Object.keys(this.bones)) delete this.bones[k];
+    const byName = new Map<string, Bone>();
+    this.rig.traverse((o) => { if ((o as Bone).isBone) byName.set(o.name, o as Bone); });
+    this.heroBones = byName;
+    for (const [ours, theirs] of Object.entries({ ...VROID_BONES, ...VroidBase.HAND_ALIAS })) {
+      const b = byName.get(theirs);
+      if (b) this.bones[ours] = b;
+    }
+    for (const s of ['l', 'r'] as const) {
       const slot = new Bone();
       slot.name = `handslot${s}`;
-      slot.position.set(0, 0.096, -0.058);
-      slot.quaternion.copy(slotTurn(s as 'l' | 'r'));
       this.bones[`hand${s}`]?.add(slot);
       this.bones[slot.name] = slot;
+      if (held[s]) slot.add(held[s]!);
     }
-    this.rig.scale.setScalar(CHARACTER_SCALE);
+    this.placeSlots();
+    this.sockets = new SocketRig(this.rig, 'vroid', (n) => hb.restQuat(n));
     this.holder.add(this.rig);
-    this.sockets = new SocketRig(this.rig, 'block', (n) => assets.rig.getObjectByName(n)?.getWorldQuaternion(new Quaternion()) ?? null);
-    applyAnimeProportions(this.rig, this.bones);
+    this.rigX = new CharacterRig({ holder: this.holder, rig: this.rig }, { seed: this.seed, cloth: null, measures: null, face: [] });
+    Character.all.add(this);
+    for (const s of ['l', 'r'] as const) this.rigX.setHand(s, held[s] ? 'griff' : 'offen', true);
     this.mixer = new AnimationMixer(this.rig);
     this.mixer.addEventListener('finished', (e) => {
       if (e.action === this.current && this.doneCb) {
@@ -296,11 +291,82 @@ export class Character {
       }
     });
     this.look = look;
-    this.applyLook(look);
-    this.rigX = new CharacterRig({ holder: this.holder, rig: this.rig }, { seed: this.seed });
-    Character.all.add(this);
+    this.applyHeroLook(look);
     this.mountLamp();
   }
+
+  /** Knochen der Figur nach Namen (Hero) */
+  private heroBones = new Map<string, Bone>();
+
+  /** Waffenhalterungen nach der Grundfigur legen (vorläufig vor dem Laden der Animationen, danach wie die Quellfigur) */
+  private placeSlots() {
+    const hb = this.hero;
+    if (!hb) return;
+    for (const s of ['l', 'r'] as const) {
+      const slot = this.bones[`handslot${s}`];
+      if (!slot) continue;
+      slot.position.copy(hb.slot[s].pos);
+      slot.quaternion.copy(hb.slot[s].quat);
+      slot.scale.setScalar(hb.slot[s].scale);
+    }
+  }
+
+  /** Aussehen der Hero-Figur: Netze anziehen (sobald geladen), Regler, Größe */
+  private applyHeroLook(look: CharacterLook) {
+    const gen = ++this.heroGen;
+    this.rigX?.setFigure(isFemale(look) ? 'female' : 'male');
+    { const rp = rigProfile(look); this.rigX?.setTraits(rp.eyes, rp.brows, rp.mouth); }
+    const h = Math.min(1.1, Math.max(0.9, look.height));
+    this.rig.scale.setScalar(h);
+    if (this.buildOverride) this.rigX?.setBuild(this.buildOverride);
+    const key = heroDressKey(look);
+    if (key === this.heroDress.key) {
+      setHeroShape(this.heroDress, look);
+    } else {
+      const wait = this.assets.loaded ? heroMissing(look) : null;
+      if (this.assets.loaded && !wait) this.dressNow(look);
+      else if (wait) void wait.then(() => { if (gen === this.heroGen && !this.disposed) this.dressNow(this.look); });
+    }
+    this.sockets.normalize();
+    this.fitCull();
+  }
+
+  private dressNow(look: CharacterLook) {
+    const root = this.rig.getObjectByName('HeroRoot') ?? this.rig;
+    const hadFx = this.fxReady;
+    if (hadFx) this.dropFx();
+    if (!dressHero(this.heroDress, look, this.heroBones, root)) return;
+    if (hadFx) this.enableFx();
+    this.fitCull();
+  }
+
+  /** Animationen und Grundteile sind geladen: Halterungen neu legen, Figur anziehen, wartende Animation starten */
+  private heroLoaded() {
+    if (!this.hero || this.disposed) return;
+    this.placeSlots();
+    this.sockets.normalize();
+    this.actions.clear();
+    this.heroDress.key = this.heroDress.meshes.length ? this.heroDress.key : '';
+    this.applyHeroLook(this.look);
+    // Waffen aus der Zeit vor dem Laden: gegen die Modelle aus Blender tauschen (weapons.ts, `userData.remake`)
+    for (const s of ['r', 'l'] as const) {
+      const cur = this.sockets.node(s === 'r' ? 'mainHand' : 'offHand')?.children[0];
+      const r = cur?.userData.remake as WeaponRemake | undefined;
+      const o = r ? remakeWeapon(r) : null;
+      if (o) this.hold(s, o, (cur!.userData.remakeGrip as number | undefined) ?? 0.3);
+    }
+    const p = this.pendingClip;
+    this.pendingClip = null;
+    if (p) this.playClip(p.name, { ...p.opts, fade: 0.01, restart: true });
+    else this.play('idle', { fade: 0.01 });
+  }
+
+  /** Nach dem Laden der Figuren-Dateien (CharacterAssets.onLoaded): alle lebenden Figuren anziehen */
+  static heroArrived() {
+    for (const c of [...Character.all]) c.heroLoaded();
+  }
+
+  private disposed = false;
 
   // ---------- Anime-Figur (VRoid) ----------
 
@@ -374,11 +440,12 @@ export class Character {
     this.lamp = null;
     glowHub.removeOwner(this);
     // Anime-Figur: an der linken Hüfte (Socket „hipLeft“ aus dem neuen Rig, gemessen an Gürtel und Mantel); Bausteinfigur: alter Hüft-Socket
-    const node = this.vroid ? this.rigX?.sockets.get('hipLeft') ?? null : this.sockets.node('legs');
+    const anime = !!(this.vroid || this.hero);
+    const node = anime ? this.rigX?.sockets.get('hipLeft') ?? null : this.sockets.node('legs');
     if (!node) { Character.lamped.delete(this); return; }
     this.sockets.normalize();
     const lamp = createLamp(1.25);
-    if (this.vroid) { lamp.position.set(0, 0, 0); lamp.rotation.y = Math.PI; } else lamp.position.set(-0.22, LAMP_HIP_Y, 0);
+    if (anime) { lamp.position.set(0, 0, 0); lamp.rotation.y = Math.PI; } else lamp.position.set(-0.22, LAMP_HIP_Y, 0);
     lamp.userData.holder = this.holder;
     node.add(lamp);
     this.lamp = lamp;
@@ -453,6 +520,7 @@ export class Character {
 
   /** Kleidung, Hut, Anker und Masken abnehmen und alles freigeben, was nur dieser Figur gehört */
   private undress() {
+    undressHero(this.heroDress);
     for (const p of this.headgear) disposeObject(p);
     this.headgear = [];
     for (const a of this.sockets?.takeAnchors() ?? []) disposeObject(a);
@@ -1012,6 +1080,7 @@ export class Character {
 
   /** Für das Prüfwerkzeug (audit.ts): alle gezeichneten Schichten von innen nach außen */
   auditLayers(): AuditLayer[] {
+    if (this.hero) return this.heroDress.meshes.map((m, i) => ({ name: `hero${i}`, level: i === 0 ? 0 : 1, mesh: m }));
     const vb = this.vroid;
     if (!vb) return [];
     const out: AuditLayer[] = [];
@@ -1038,61 +1107,24 @@ export class Character {
     if (hadFx) this.dropFx();
     this.look = look;
     if (hadFx) queueMicrotask(() => this.enableFx());
+    // 4.9.5: Hero-Figuren (Geschlechtswechsel baut das Skelett neu)
+    if (this.hero) {
+      const hb = heroBaseFor(look);
+      if (hb !== this.hero) { this.initHero(hb, look); this.play('idle', { fade: 0.01 }); }
+      else this.applyHeroLook(look);
+      return;
+    }
     if (this.assets.vroid) {
       const vb = isFemale(look) ? this.assets.vroid.female : this.assets.vroid.male;
       if (vb !== this.vroid) { this.initVroid(vb, look); this.play('idle', { fade: 0.01 }); }
       else this.applyVroidLook(look);
-      return;
-    }
-    this.applyLook(look);
-  }
-
-  private applyLook(look: CharacterLook) {
-    this.releaseGeometry();
-    const key = lookKey(look);
-    let entry = geoCache.get(key);
-    if (!entry) {
-      const g = buildCharacterGeometry(look, this.assets.boneIndex);
-      entry = { main: markShared(g.main), detail: g.detail ? markShared(g.detail) : null, users: 0 };
-      geoCache.set(key, entry);
-    }
-    entry.users++;
-    this.key = key;
-    const mat = toon({ color: 0xffffff, vertexColors: true, spec: 0.15, surface: 'cloth' });
-    this.mesh = new SkinnedMesh(entry.main, mat);
-    // Bindungsraum = Raum der Vorlage; die Bindungsmatrizen des Skeletts bleiben unverändert
-    this.mesh.bind(this.skeleton, IDENTITY);
-    this.mesh.castShadow = true;
-    this.mesh.receiveShadow = true;
-    this.mesh.frustumCulled = false;
-    this.rig.add(this.mesh);
-    if (this.outline) addOutlines(this.mesh, 0.8);
-    if (entry.detail) {
-      this.detail = new SkinnedMesh(entry.detail, toon({ color: 0xffffff, vertexColors: true, rim: 0 }));
-      this.detail.bind(this.skeleton, IDENTITY);
-      this.detail.frustumCulled = false;
-      this.detail.userData.noOutline = true;
-      this.rig.add(this.detail);
-    }
-    const h = Math.min(1.1, Math.max(0.9, look.height));
-    this.rig.scale.setScalar(CHARACTER_SCALE * h);
-  }
-
-  private releaseGeometry() {
-    for (const m of [this.mesh, this.detail]) m?.removeFromParent();
-    this.mesh = this.detail = null;
-    const entry = geoCache.get(this.key);
-    if (entry && --entry.users <= 0 && geoCache.size > 40) {
-      entry.main.dispose();
-      entry.detail?.dispose();
-      geoCache.delete(this.key);
     }
   }
 
   private action(name: string): AnimationAction | null {
     let a = this.actions.get(name);
     if (!a) {
-      const clip = this.vroid ? this.vroid.clip(name) : this.assets.clips.get(name);
+      const clip = this.hero ? this.hero.clip(name) : this.vroid ? this.vroid.clip(name) : this.assets.clips.get(name);
       if (!clip) return null;
       a = this.mixer.clipAction(clip);
       this.actions.set(name, a);
@@ -1111,7 +1143,8 @@ export class Character {
 
   playClip(name: string, opts: PlayOptions = {}): AnimationAction | null {
     const a = this.action(name);
-    if (!a) return null;
+    // 4.9.5: Animationen kommen erst nach dem Hauptmenü – der letzte Wunsch startet dann (heroLoaded)
+    if (!a) { if (this.hero && !this.hero.ready) this.pendingClip = { name, opts }; return null; }
     const fade = opts.fade ?? 0.18;
     const speed = opts.speed ?? 1;
     const loop = opts.loop ?? true;
@@ -1630,10 +1663,10 @@ export class Character {
     this.dropTrails();
     // Vorige Waffe freigeben (Modelle aus Blender sind geteilt und bleiben, Säbel und Schilde aus Formen werden frei)
     for (const c of [...slot.children]) { slot.remove(c); if (c !== obj) disposeObject(c); }
-    if (obj) { slot.add(obj); this.stylize(obj); }
+    if (obj) { slot.add(obj); this.stylize(obj); if (obj.userData.remake) obj.userData.remakeGrip = grip; }
     // ein Schild links verdeckt die Laterne an der linken Hüfte: sie wechselt dann die Seite
     // (die Halterung schaut mit dem Rücken zum Körper: beim Seitenwechsel mitdrehen)
-    if (side === 'l' && this.lamp && this.vroid) {
+    if (side === 'l' && this.lamp && (this.vroid || this.hero)) {
       // 4.93B-1: am Säbel hängt links die Hüftscheide – die Laterne bleibt dann rechts
       const left = !obj?.userData.wide && !this.scabbard;
       const node = this.rigX?.sockets.get(left ? 'hipLeft' : 'hipRight');
@@ -1665,7 +1698,7 @@ export class Character {
 
   /** Hüftscheide an- bzw. abhängen (nur mit Säbel); ohne geladenes Säbel-Kit bleibt sie weg, bis die Waffe neu angelegt wird */
   private fitScabbard() {
-    if (!this.sabre || !this.vroid) {
+    if (!this.sabre || !(this.vroid || this.hero)) {
       if (this.scabbard) { this.scabbard.removeFromParent(); disposeObject(this.scabbard); this.scabbard = null; }
       return;
     }
@@ -1924,6 +1957,7 @@ export class Character {
 
   /** Figur entfernen und alles freigeben, was nur ihr gehört (Kleidung, Hut, Waffen, Skelett-Daten) */
   dispose() {
+    this.disposed = true;
     Character.moving.delete(this);
     Character.all.delete(this);
     // weggesteckte Waffen hängen am Rücken-Socket bzw. in der Hüftscheide: zurück in die Hände, damit sie mit der Figur freigegeben werden
@@ -1940,7 +1974,6 @@ export class Character {
     for (const m of this.fxMats) disposeMaterial(m);
     this.fxMats = [];
     this.fxU = [];
-    this.releaseGeometry();
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.rig);
     this.undress();

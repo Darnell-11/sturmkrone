@@ -320,7 +320,7 @@ export function installAudit(game: GameLike) {
     reach() { const a = getAssets(); return a ? reach(a) : null; },
     /** Warten, bis Figuren geladen sind; Schleife anhalten und den Editor-Raum öffnen */
     async ready() {
-      await new Promise<void>((r) => { const i = setInterval(() => { if (game.assets?.vroid) { clearInterval(i); r(); } }, 300); });
+      await new Promise<void>((r) => { const i = setInterval(() => { if (game.assets?.loaded) { clearInterval(i); r(); } }, 300); });
       await new Promise((r) => setTimeout(r, 1200));
       game.loop.stop();
       if (!game.state.is('editor') || !game.stage?.char) game.openEditor(2);

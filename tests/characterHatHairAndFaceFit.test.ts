@@ -92,7 +92,8 @@ describe('4.6G.3 Hüte sitzen auf dem Kopf (Schädel) statt auf den Haarspitzen'
   const seats = Object.fromEntries(SEATED_HATS.map((h) => [h, seatFromSkull(skullR, 0, SKULL_TOP, EYE_Y, h)])) as Record<string, HatSeat>;
 
   it('alle Standard-Hüte des Editors sitzen am Schädel', () => {
-    for (const h of Object.keys(COSMETIC_HATS)) if (h !== 'keiner') expect(isSeatedHat(h), h).toBe(true);
+    // 4.9.5: Strohhut nur als Hero-Modell (sitzt mit eigener Hut-Frisur), nicht im alten VRoid-Hutsystem
+    for (const h of Object.keys(COSMETIC_HATS)) if (h !== 'keiner' && h !== 'stroh') expect(isSeatedHat(h), h).toBe(true);
     expect(isSeatedHat('helm_ritter')).toBe(false);
     expect(isSeatedHat('keiner')).toBe(false);
   });

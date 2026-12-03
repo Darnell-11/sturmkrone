@@ -226,7 +226,7 @@ export function shieldFor(color: string): Object3D {
 
 /** Waffen für Gegner (zusätzlich Muskete und Schild) */
 export function enemyWeapons(kind: StyleId | 'muskete' | 'schild'): HeldWeapons {
-  if (kind === 'muskete') return { right: inHand(musket()), left: null };
+  if (kind === 'muskete') return tagRemake({ right: inHand(musket()), left: null }, kind, null);
   if (kind === 'schild') {
     // der Schild ist auf die ungedrehte Hand ausgelegt: Drehung der linken Halterung (−90°) ausgleichen
     const s = new Group();
@@ -250,8 +250,31 @@ function inHand(o: Object3D): Object3D {
   return g;
 }
 
+/**
+ * 4.9.5: Waffenmodelle kommen erst nach dem Hauptmenü. Waffen, die vorher entstehen (Spielfigur, Stadtbewohner), merken sich ihren Bauplan
+ * (`userData.remake`); `Character.heroLoaded` tauscht sie gegen die Modelle aus Blender, sobald diese geladen sind.
+ */
+export interface WeaponRemake { style: StyleId | 'muskete' | 'schild'; look: WeaponLook | null; side: 'right' | 'left' }
+const gearReady = () => !!glbModel('w_saebel');
+function tagRemake(h: HeldWeapons, style: WeaponRemake['style'], look: WeaponLook | null): HeldWeapons {
+  if (gearReady()) return h;
+  if (h.right) h.right.userData.remake = { style, look, side: 'right' } satisfies WeaponRemake;
+  if (h.left) h.left.userData.remake = { style, look, side: 'left' } satisfies WeaponRemake;
+  return h;
+}
+/** Neubau einer gemerkten Waffe (null, solange die Modelle fehlen) */
+export function remakeWeapon(r: WeaponRemake): Object3D | null {
+  if (!gearReady()) return null;
+  const h = r.style === 'muskete' || r.style === 'schild' || !r.look ? enemyWeapons(r.style) : weaponsFor(r.style, r.look);
+  return h[r.side];
+}
+
 /** Waffen passend zum Kampfstil */
 export function weaponsFor(style: StyleId, look: WeaponLook = { blade: '#C9D2DA' }): HeldWeapons {
+  return tagRemake(buildWeapons(style, look), style, look);
+}
+
+function buildWeapons(style: StyleId, look: WeaponLook): HeldWeapons {
   switch (style) {
     case 'saebel': {
       // Entermesser aus Blender (und Parierdolch links) ersetzen diesen Säbel, wenn die Figur sie trägt (Character.hold)

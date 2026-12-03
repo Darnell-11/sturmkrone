@@ -9,7 +9,45 @@ import { CAT_LABEL, EQUIP_BY_ID, GEAR_CATS, catOf, type EquipDef, type GearCat }
 import { SETS, describeBonus, type GearSet } from '../data/gear';
 import { RARITY, type Rarity } from '../data/rarity';
 import { setBonuses } from '../core/gearBag';
+import { HERO_SETS, HERO_SLIDERS, decodeShape, encodeShape, heroChoices, heroHairColor, heroOutfit, type HeroSlot } from '../data/heroWear';
 import { esc } from './dom';
+
+/** 4.9.5: Haarfarben der Hero-Figuren (kein reines Weiß, kein Grün – heroHairColor), ohne Doppelte */
+export const HERO_HAIR_COLORS: readonly string[] = [...new Set(HAIR_COLORS.map((c) => heroHairColor(c).toUpperCase()))];
+
+/**
+ * 4.9.5: Zufallsfigur aus den Hero-Teilen – ein Starter-Set, Frisur, selten Hut oder Handschutz, beim Mann oft ein Bart, Regler leicht
+ * gestreut. Rein (Tests).
+ */
+export function heroRandomLook(rng: () => number, g: Gender, faction: Faction): CharacterLook {
+  const one = <T,>(a: readonly T[]): T => a[Math.floor(rng() * a.length) % a.length];
+  const l = lookForGender(randomLook(rng, faction === 'marine' ? 'marine' : 'pirat'), g);
+  const set = one(HERO_SETS);
+  l.top = set.top; l.legs = set.legs; l.feet = set.feet;
+  l.hands = rng() < 0.3 ? one(heroChoices('hands', g)).id : 'keiner';
+  l.hair = one(heroChoices('hair', g)).id as CharacterLook['hair'];
+  l.hat = (rng() < 0.35 ? one(heroChoices('hat', g)).id : 'keiner') as CharacterLook['hat'];
+  l.beard = (g === 'male' && rng() < 0.55 ? one(heroChoices('beard', g)).id : 'keiner') as CharacterLook['beard'];
+  l.hairColor = one(HERO_HAIR_COLORS);
+  l.glasses = 'keine';
+  l.shape = encodeShape(HERO_SLIDERS.map(() => (rng() * 2 - 1) * 0.45));
+  return l;
+}
+
+/** 4.9.5: Aussehen aus der Zeit vor 4.9.5 (ohne `top`): abgeleitete Kleidung, Frisur und Hut als feste Wahl eintragen. Rein (Tests). */
+export function heroFixedLook(look: CharacterLook): CharacterLook {
+  if (look.top !== undefined) return look;
+  const o = heroOutfit(look);
+  return {
+    ...look, top: o.top ?? 'keiner', legs: o.legs ?? 'keiner', feet: o.feet ?? 'keiner', hands: o.hands ?? 'keiner',
+    hair: (o.hair ?? 'glatze') as CharacterLook['hair'], hat: (o.hat ?? 'keiner') as CharacterLook['hat'],
+  };
+}
+
+/** 4.9.5: Aussehen in Unterwäsche (Start des Editors bei einer neuen Figur) */
+export function underwearLook(look: CharacterLook): CharacterLook {
+  return { ...look, top: 'keiner', legs: 'keiner', feet: 'keiner', hands: 'keiner', hat: 'keiner', glasses: 'keine', eyepatch: false, earring: false };
+}
 
 export interface EditorResult {
   name: string;
@@ -82,8 +120,10 @@ const SLOT_ICON: Record<GearCat, string> = { head: '🪖', shoulder: '🛡', che
 const DYE_COLORS = [...CLOTH_COLORS, '#9AA3AD', '#C9A13B', '#E3B04B', '#B070FF', '#7FD8FF', '#C8302A', '#F2F0EA', '#17121F'];
 /** Kopfbedeckungen ohne eigene Farbe (Stahlhelm) */
 const HAT_NO_COLOR = new Set(['keiner', 'helm']);
-/** 4.6G.2: Größe der Grundfiguren in cm (Regler „Größe“ zeigt Grundgröße × Faktor) */
-export const BASE_CM: Record<Gender, number> = { male: 175, female: 164 };
+/** Größe der Grundfiguren in cm (Regler „Größe“ zeigt Grundgröße × Faktor; 4.9.5: Hero-Körper 1,76 m und 1,60 m) */
+export const BASE_CM: Record<Gender, number> = { male: 176, female: 160 };
+/** Anzeige eines Hero-Reglers (−1 … 1) */
+export function sliderText(x: number): string { const p = Math.round(x * 100); return p === 0 ? 'Mitte' : `${p > 0 ? '+' : '−'}${Math.abs(p)}`; }
 
 /** 4.6G.2: Kurzbeschreibung der Geschlechter (Karten oben im Reiter „Körper & Statur“) */
 export const GENDER_INFO: Record<Gender, string> = { male: 'Breite Schultern, kantiges Kinn', female: 'Schmale Taille, eigene Haltung' };
@@ -234,6 +274,14 @@ export class CharacterEditor {
       const el = e.target as HTMLInputElement;
       if (el.id === 'ed-name') this.r.name = el.value;
       if (el.dataset.k === 'height') { this.r.look.height = +el.value / 100; this.changed(false); el.parentElement?.querySelector('output')!.replaceChildren(`${Math.round(this.r.look.height * BASE_CM[genderOf(this.r.look)])} cm`); }
+      if (el.dataset.k === 'shape') {
+        // 4.9.5: Regler der Hero-Figur (Shape Keys) – nur die Gewichte ändern sich, die Figur wird nicht neu angezogen
+        const v = decodeShape(this.r.look.shape);
+        v[+(el.dataset.i ?? 0)] = +el.value / 100;
+        this.r.look.shape = encodeShape(v);
+        this.changed(false);
+        el.parentElement?.querySelector('output')!.replaceChildren(sliderText(+el.value / 100));
+      }
       if (el.dataset.k === 'gearaura') { this.auraLevel = +el.value / 100; this.o.onAuraLevel?.(this.auraLevel); el.parentElement?.querySelector('output')!.replaceChildren(`${Math.round(this.auraLevel * 100)} %`); }
     });
     this.panel.addEventListener('change', (e) => {
@@ -348,7 +396,14 @@ export class CharacterEditor {
         if (genderOf(this.r.look) === 'female') this.r.look.beard = 'keiner';
         break;
       }
+      case 'heroset': {
+        // 4.9.5: Starter-Set (Oberteil, Hose, Schuhe) oder zurück in die Unterwäsche
+        const s = HERO_SETS.find((x) => x.id === v);
+        this.r.look = s ? { ...this.r.look, top: s.top, legs: s.legs, feet: s.feet } : { ...this.r.look, top: 'keiner', legs: 'keiner', feet: 'keiner', hands: 'keiner' };
+        break;
+      }
       case 'random': {
+        if (this.o.anime) { this.r.look = heroRandomLook(Math.random, genderOf(this.r.look), this.r.faction); break; }
         // 4.6G.2: Zufall behält das gewählte Geschlecht (Frisur und Bart passend dazu)
         const keep = { gloves: this.r.look.gloves };
         const g = genderOf(this.r.look);
@@ -427,6 +482,29 @@ export class CharacterEditor {
   }
 
   private opt(label: string, html: string) { return `<div class="opt"><span class="label">${label}</span>${html}</div>`; }
+
+  /** 4.9.5: Schieberegler der Hero-Figur einer Gruppe (Frau-Regler nur bei der Frau) */
+  private heroSliders(group: 'koerper' | 'gesicht') {
+    const female = genderOf(this.r.look) === 'female';
+    const v = decodeShape(this.r.look.shape);
+    return `<div class="ed3-sliders">${HERO_SLIDERS.map((s, i) => (s.group !== group || (s.female && !female) ? '' : `<label class="slider">${s.label}<input type="range" min="-100" max="100" step="3" value="${Math.round(v[i] * 100)}" data-k="shape" data-i="${i}" aria-label="${s.label}"><output>${sliderText(v[i])}</output></label>`)).join('')}</div>`;
+  }
+
+  /** 4.9.5: Auswahl der Hero-Teile eines Platzes; `none` = Kennung für „nichts“ (null = keine solche Wahl) */
+  private heroChips(slot: HeroSlot, k: keyof CharacterLook, none: string | null, noneLabel: string) {
+    const raw = (this.r.look as unknown as Record<string, unknown>)[k];
+    const cur = raw === undefined ? none : raw;
+    const list = heroChoices(slot, genderOf(this.r.look));
+    return `<div class="chips">${none !== null ? `<button data-a="set" data-k="${k}" data-v="${none}" aria-pressed="${cur === none}">${noneLabel}</button>` : ''}${list.map((i) => `<button data-a="set" data-k="${k}" data-v="${i.id}" aria-pressed="${cur === i.id}">${esc(i.label)}</button>`).join('')}</div>`;
+  }
+
+  /** 4.9.5: die drei Starter-Sets und die Unterwäsche als Karten */
+  private heroSets() {
+    const l = this.r.look;
+    const bare = (!l.top || l.top === 'keiner') && (!l.legs || l.legs === 'keiner') && (!l.feet || l.feet === 'keiner');
+    const info: Record<string, string> = { leinen: 'Weißes Hemd, Hose mit roter Schärpe, Sandalen', kette: 'Kettenhemd, Kettenhose, Kettenstiefel', leder: 'Lederwams, Lederhose, Lederschuhe' };
+    return `<div class="ed3-cards">${HERO_SETS.map((s) => `<button class="ed3-pick" data-a="heroset" data-v="${s.id}" aria-pressed="${l.top === s.top && l.legs === s.legs && l.feet === s.feet}"><b>${esc(s.label)}</b><small>${info[s.id] ?? ''}</small></button>`).join('')}<button class="ed3-pick" data-a="heroset" data-v="-" aria-pressed="${bare}"><b>Unterwäsche</b><small>Nur Grundkleidung</small></button></div>`;
+  }
 
   /** 4.6G.2: Vorlagen des Reiters für das gewählte Geschlecht (setzen mehrere Werte auf einmal) */
   private presets(tab: PresetTab) {
@@ -514,7 +592,41 @@ export class CharacterEditor {
     const r = this.r;
     const anime = !!this.o.anime;
     let body = '';
-    switch (this.tab) {
+    // 4.9.5: Hero-Figuren – Regler statt Staturkarten, eigene Frisuren/Bärte, Starter-Sets und Extras (keine Marine-Teile, keine Umhänge)
+    if (anime && this.tab !== 'ruestung') {
+      const female = genderOf(r.look) === 'female';
+      const named = this.o.isNew ? this.opt('Name', `<input id="ed-name" class="txt" maxlength="24" value="${esc(r.name)}" autocomplete="off" aria-label="Name">`) : '';
+      switch (this.tab) {
+        case 'koerper':
+          body = named
+            + this.opt('Geschlecht', `<div class="ed3-cards">${(Object.keys(GENDERS) as Gender[]).map((g) => `<button class="ed3-pick" data-a="gender" data-v="${g}" aria-pressed="${genderOf(r.look) === g}"><b>${GENDERS[g]}</b><small>${GENDER_INFO[g]}</small></button>`).join('')}</div>`)
+            + this.opt('Größe', `<label class="slider">Größe<input type="range" min="90" max="110" step="1" value="${Math.round(r.look.height * 100)}" data-k="height"><output>${Math.round(r.look.height * BASE_CM[genderOf(r.look)])} cm</output></label>`)
+            + this.opt('Hautton', this.swatches('skin', SKIN_TONES, 'Hautton'))
+            + this.opt('Körperbau', this.heroSliders('koerper') + `<p class="tier-desc">${female ? 'Gewicht, Muskeln, Taille, Oberweite und Hüfte' : 'Gewicht und Muskeln'} – Kleidung folgt jeder Form.</p>`);
+          break;
+        case 'gesicht':
+          body = this.opt('Gesichtszüge', this.heroSliders('gesicht'));
+          break;
+        case 'haare':
+          body = this.opt('Frisur', this.heroChips('hair', 'hair', 'glatze', 'Glatze'))
+            + this.opt('Haarfarbe', this.swatches('hairColor', [...HERO_HAIR_COLORS], 'Haarfarbe'))
+            + (female ? '' : this.opt('Bart', this.heroChips('beard', 'beard', 'keiner', 'Glatt rasiert') + '<p class="tier-desc">Bärte tragen die Haarfarbe.</p>'));
+          break;
+        case 'kleidung':
+          body = this.opt('Starter-Sets', this.heroSets())
+            + this.opt('Oberteil', this.heroChips('top', 'top', 'keiner', 'Keins'))
+            + this.opt('Hose', this.heroChips('legs', 'legs', 'keiner', 'Unterwäsche'))
+            + this.opt('Schuhe', this.heroChips('feet', 'feet', 'keiner', 'Barfuß'))
+            + this.opt('Arme', this.heroChips('hands', 'hands', 'keiner', 'Frei'));
+          break;
+        case 'accessoires': {
+          const glasses = !!r.look.glasses && r.look.glasses !== 'keine';
+          body = this.opt('Kopfbedeckung', this.heroChips('hat', 'hat', 'keiner', 'Keine') + '<p class="tier-desc">Unter dem Hut liegt die Frisur flach an.</p>')
+            + this.opt('Schmuck und Zubehör', `<div class="chips"><button data-a="set" data-k="glasses" data-v="${glasses ? 'keine' : 'rund'}" aria-pressed="${glasses}">Brille</button>${this.toggle('eyepatch', 'Augenklappe')}${this.toggle('earring', female ? 'Ohrringe' : 'Ohrring')}</div>`);
+          break;
+        }
+      }
+    } else switch (this.tab) {
       case 'koerper':
         body = (this.o.isNew ? this.opt('Name', `<input id="ed-name" class="txt" maxlength="24" value="${esc(r.name)}" autocomplete="off" aria-label="Name">`)
           + `<p class="tier-desc">${r.faction === 'pirat' ? 'Du beginnst als Schiffsjunge der Schwarzen Krone – frei, laut und ohne Gesetz.' : 'Du beginnst als Rekrut der Marine – mit Befehlen, Ehre und Pflicht.'}</p>` : '')

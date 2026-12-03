@@ -10,6 +10,8 @@ export const MOUTH_STYLES = { laecheln: 'Lächeln', grinsen: 'Grinsen', ernst: '
 export const HAIR_STYLES = {
   kurz: 'Kurz', stachel: 'Stachelig', igel: 'Igel', seitenscheitel: 'Seitenscheitel', wuschel: 'Wuschelig',
   lang: 'Lang', pferdeschwanz: 'Pferdeschwanz', zoepfe: 'Zwei Zöpfe', zopf: 'Zopf', dutt: 'Dutt', glatze: 'Glatze',
+  // 4.9.5: Frisuren der Hero-Figuren (data/heroWear.ts)
+  maehne: 'Mähne', undercut: 'Undercut', samurai: 'Kriegerknoten', wellen: 'Wellen',
 } as const;
 // 4.6G.2: Drei-Tage-Bart (Stoppeln) neu; Bärte bestehen aus geformten Strähnen (vroid.ts `beard`)
 export const BEARD_STYLES = { keiner: 'Keiner', stoppeln: 'Drei-Tage-Bart', kinnbart: 'Kinnbart', schnurrbart: 'Schnurrbart', vollbart: 'Vollbart', koteletten: 'Koteletten' } as const;
@@ -20,6 +22,8 @@ export const SHOES = { stiefel: 'Stiefel', schuhe: 'Schuhe', sandalen: 'Sandalen
 export const COSMETIC_HATS = {
   keiner: 'Keiner', dreispitz: 'Dreispitz', zweispitz: 'Zweispitz', bandana: 'Kopftuch', muetze: 'Wollmütze',
   marine: 'Marinemütze', kochmuetze: 'Kochmütze', suedwester: 'Südwester', helm: 'Helm',
+  // 4.9.5: Strohhut der Hero-Figuren
+  stroh: 'Strohhut',
 } as const;
 /** Brillen (4.6G): eigene Kategorie – Hut und Brille lassen sich zusammen tragen */
 export const GLASSES = { keine: 'Keine', flieger: 'Fliegerbrille', rund: 'Runde Brille', monokel: 'Monokel' } as const;
@@ -98,6 +102,16 @@ export interface CharacterLook {
   scarf: boolean;
   /** Fäustlinge (automatisch bei Faustkämpfern) */
   gloves: boolean;
+  /**
+   * 4.9.5: Hero-Kleidung je Platz (Kennungen aus data/heroWear.ts, 'keiner' = Unterwäsche). Fehlt `top`, leitet `heroOutfit` die Kleidung aus
+   * outfit/coat/shoes/gloves ab (alte Spielstände, Zufallsfiguren, Gegner).
+   */
+  top?: string;
+  legs?: string;
+  feet?: string;
+  hands?: string;
+  /** 4.9.5: Körper- und Gesichtsregler (data/heroWear.ts `encodeShape`, ein Zeichen je Regler) */
+  shape?: string;
   /**
    * Zusätzliche Ausrüstung aus dem Inventar (IDs aus data/equipment.ts). Wird nur für die Anzeige gesetzt und nie
    * gespeichert – im Spielstand steht sie unter gear.
@@ -247,6 +261,9 @@ export function sanitizeLook(raw: unknown, faction: Faction): CharacterLook {
   // 4.6H: die Frisur-Wahl (Grundfrisur oder „Mehrlagig“) überlebt das Laden – bis 4.6G.3 fiel sie hier weg; unbekannte Kennungen übergeht die
   // Ausrüstung (`loadoutFromLook`)
   if (typeof r.hairModel === 'string' && /^frisur_[a-z0-9_]+$/.test(r.hairModel)) out.hairModel = r.hairModel;
+  // 4.9.5: Hero-Kleidung und Regler (unbekannte Teile verwirft `heroOutfit`, das Format hier nur grob)
+  for (const k of ['top', 'legs', 'feet', 'hands'] as const) if (typeof r[k] === 'string' && /^[a-z0-9_]{1,24}$/.test(r[k] as string)) out[k] = r[k];
+  if (typeof r.shape === 'string' && /^[0-9a-y]{1,24}$/.test(r.shape)) out.shape = r.shape;
   return out as CharacterLook;
 }
 

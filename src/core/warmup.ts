@@ -10,8 +10,18 @@ import {
 } from 'three';
 import { singlePass, warmList } from '../render/shaderPool';
 import { ELEMENT_COLORS, type Element } from '../data/skills';
-import { randomLook } from '../data/characterParts';
+import { randomLook, type CharacterLook } from '../data/characterParts';
 import { Character } from '../entities/character/character';
+import { heroPrefetch } from '../entities/character/heroKit';
+import { seeded } from '../world/waves';
+
+/** 4.9.5: Aussehen der Vorwärm-Figuren – beide Körper, alle Platz-Arten (Kleidung, Hände, Hut mit Hut-Frisur, Bart, Brille, Klappe, Ohrring) */
+const WARM_LOOKS: Partial<CharacterLook>[] = [
+  { gender: 'male', top: 'leder', legs: 'leder', feet: 'lederschuh', hands: 'stulpen', hat: 'dreispitz', hair: 'kurz', beard: 'vollbart', glasses: 'rund', eyepatch: false, earring: true },
+  { gender: 'female', top: 'kette', legs: 'kette', feet: 'kettenstiefel', hands: 'bandagen', hat: 'stroh', hair: 'zopf', beard: 'keiner', glasses: 'keine', eyepatch: true, earring: true },
+  { gender: 'male', top: 'leinenhemd', legs: 'schaerpe', feet: 'sandale', hands: 'keiner', hat: 'keiner', hair: 'stachel', beard: 'stoppeln', glasses: 'keine', eyepatch: false, earring: false },
+  { gender: 'female', top: 'keiner', legs: 'keiner', feet: 'keiner', hands: 'keiner', hat: 'keiner', hair: 'maehne', beard: 'keiner', glasses: 'keine', eyepatch: false, earring: false },
+];
 import { enemyWeapons } from '../entities/character/weapons';
 import type { CharacterAssets } from '../entities/character/assets';
 import type { CombatFx } from '../combat/fx';
@@ -168,41 +178,23 @@ export async function warmupExtras(d: ExtrasDeps): Promise<void> {
   scene.add(root);
   const hide = (o: Object3D) => o.traverse((c) => c.layers.set(HIDDEN_LAYER));
 
-  // ---- Figuren: beide Grundfiguren mit Waffen und Effekt-Materialien ----
+  // ---- Figuren: beide Hero-Grundfiguren mit Hut, Bart, Zubehör, Waffen und Effekt-Materialien ----
+  // 4.9.5: feste Aussehen (ihre Teile werden vorher geladen – sonst zögen die Figuren sich erst nach dem Vorwärmen an); Kleidung, Hut und Zubehör
+  // teilen ein Programm, der Bart hat ein eigenes
+  const looks = WARM_LOOKS.map((p) => ({ ...randomLook(seeded(0x495), 'pirat'), ...p }) as CharacterLook);
+  await heroPrefetch(looks);
   const figs: Character[] = [];
-  for (const role of ['pirat', 'marine'] as const) {
-    for (const female of [false, true]) {
-      const look = randomLook(Math.random, role);
-      // 4.6G.2: das Geschlecht bestimmt die Grundfigur (beide werden vorgewärmt)
-      look.gender = female ? 'female' : 'male';
-      look.hair = female ? 'lang' : 'stachel';
-      if (female) look.beard = 'keiner';
-      const c = new Character(d.assets, look, true);
-      c.holder.position.copy(at).add(new Vector3(figs.length * 0.9 - 1.4, 0, 0));
-      root.add(c.holder);
-      const w = enemyWeapons(figs.length % 2 ? 'schild' : 'saebel');
-      c.hold('r', w.right);
-      c.hold('l', w.left);
-      c.play('idle');
-      c.update(0.016);
-      c.enableFx();
-      c.hitFlash('#ffffff');
-      hide(c.holder);
-      figs.push(c);
-      await tick();
-    }
-  }
-  // ---- Ausrüstung: Figuren in ganzen Sets, damit alle Oberflächen (Stoff, Leder, Stahl, Gold, Seide) samt Borten und Mustern vorab übersetzt sind ----
-  for (const set of ['eisenwall', 'drache', 'sturmkrone', 'kapitaen', 'strand']) {
-    const look = randomLook(Math.random, 'pirat');
-    look.extra = ['head', 'shoulder', 'chest', 'cloak', 'hands', 'legs', 'feet', 'mainhand', 'offhand'].map((c) => `${set}_${c}`);
-    if (set === 'strand') look.hairModel = 'frisur_mehrlagig';
+  for (const look of looks) {
     const c = new Character(d.assets, look, true);
     c.holder.position.copy(at).add(new Vector3(figs.length * 0.9 - 1.4, 0, 0));
     root.add(c.holder);
+    const w = enemyWeapons(figs.length % 2 ? 'schild' : 'saebel');
+    c.hold('r', w.right);
+    c.hold('l', w.left);
     c.play('idle');
     c.update(0.016);
     c.enableFx();
+    c.hitFlash('#ffffff');
     hide(c.holder);
     figs.push(c);
     await tick();
