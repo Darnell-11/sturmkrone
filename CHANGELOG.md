@@ -1,5 +1,30 @@
 # Was ist neu
 
+## 4.9.5b – Hero-Overhaul: 14 realistische Frisuren, neue Garderobe mit Hosen-/Lagen-Regel, 15 Meshy-Waffen, drei Umhänge, AAA-Charakter-Look auf der Schiffsdeck-Bühne, neuer Editor mit 12 Gesichts-Vorlagen, Paletten, Bärten und Narben, Arm-Clipping-Fix und Kampfposen im Black-Flag-/Witcher-Stil (06.12.2026)
+
+**Was du siehst**
+- **Neuer Charakter-Editor** im Stil „Kapitänskajüte“: Reiter Gesicht, Augen, Haare, Körper, Garderobe und Waffen, eine Schiffsdeck-Bühne mit Sonne und Laterne, Lichtwechsel und Kampfhaltung zum Probieren. Der Editor lädt erst, wenn du ihn öffnest – das Hauptmenü bleibt so schnell wie vorher.
+- **Zwölf Gesichts-Vorlagen** (je sechs für Mann und Frau), Paletten für Haut, Haar und Augen, Lidschatten und Lippenfarbe, **Narben**, Drei-Tage-Bart, Schnurrbart, Kinnbart, Koteletten und ein neuer **Vollbart**, der am Kiefer anliegt. Schnurr- und Kinnbart sitzen am echten Mund (die Oberlippe bleibt frei), der Vollbart hat einen weichen Wangenrand und Tiefe in den Strähnen – auch in Kupferrot.
+- **Gesicht:** wärmere Nase, Wangen und Ohren, kühlere Augenhöhlen und Kieferunterseite, feine Lippenkontur mit Schatten im Mundspalt, feinere Brauen bei der Frau, leiser Schatten an Lid und Wimpern, Augen mit Glanzlicht. Das Lid der Frau liegt sauber am Auge, der dunkle Keil unter dem Auge ist verschwunden.
+- **14 realistische 3D-Frisuren** (sieben je Grundfigur) plus Glatze, mit gebackenem Strähnen-Relief, weichem Glanz und eigener Hut-Frisur unter Strohhut, Dreispitz und Kopftuch.
+- **Garderobe:** getrennte Hosenbeine (Schärpe, Stoffhose), Oberteile liegen immer über der Hose, niedrige Schuhe unter dem Hosensaum, geschlossene Risse in der Robe, Ohrringe für die Frau.
+- **Drei Umhänge** – Kapitänsumhang, Schal-Umhang und Schulterpanzer-Umhang – für Mann und Frau, auf einem eigenen Platz über dem Oberteil; unter langen Umhängen stehen die Hüftscheiden steiler.
+- **15 Waffen aus Meshy-Modellen** an den Händen der Figuren (Säbel, Lang- und Großschwert, Doppelklingen, Cestus, Schlagring, neun Faji-Foki und Stäbe), mit Scheiden, Laterne hinter der Hüfte und Wasser-Buch auf der linken Hand.
+- **Haltung:** Lang- und Großschwert halten beide Hände vor der Körpermitte (die Arme gehen nicht mehr durch den Körper), jede Waffenart hat eine eigene Kampfpose (Säbel als Duellant mit angewinkeltem Schwertarm), im Stand Kontrapost mit offener Brust – Mann „breit-souverän“, Frau „elegant-stark“.
+
+**Was sich für dich ändert**
+- Ältere Figuren behalten ihr Aussehen; Gesichts-Bemalung, Bärte, Umhang und Form kommen auch bei Mitspielern an.
+- 0 neue Meshy-Credits für den ganzen Patch (alles aus dem Archiv und vorhandenen Modellen).
+
+**Technik (für Entwickler)**
+- Editor-Daten rein in `data/heroEditorData.ts`, `data/heroPalettes.ts`, `data/heroFaceData.ts` (Vorlagen, Bemalung `look.facePaint`, Mund-Maße `HERO_FACE.mouth` mit `seam`/`cx`/`cy`); UI `ui/editor.ts` + `ui/uiTheme.ts` + `css/editor.css`/`theme.css`, Helfer ohne Editor in `ui/editorLooks.ts` (der Editor ist ein eigener Chunk, `game.ts` importiert ihn nur dynamisch). Bühne `render/studioLook.ts`.
+- Gesichts-Leinwand `entities/character/faceCanvas.ts` + `heroFace.ts` (eine Fläche je Figur, gedrosselt, Freigabe beim Abbau), Shader-Teil `render/heroFaceGlsl.ts` (Hautzonen, Lippenspalt, Lid-Schatten; Augenzonen-Normalen über `skEyeZoneK`/`skFaceFwdV` in `toon.ts`). Die obere Bart-Reihe b0–b3 ist per Hash im Test eingefroren.
+- Bart-Netze: Eckfarbe B = Tiefen-Kanal (`DEPTH_VAR` in `beards495.py`, nur Vollbart); ohne ihn rechnet `BEARD_GLSL` wie vorher.
+- Hand-Feinschliff der Kleidung: `data/heroHandTuned.ts` + `tools/blender/hero495/hand_tuned.json` (13 Teile, Blender-Addon „Fit-Studio“ in `tools/blender/fit_studio/`).
+- Haltung: `HOLD_POSE.guard`, `COMBAT_STANCE`, `FENCE_POSE`, `FIGURE_POSE.chestOpen/shoulderBack/torsoYaw` in `data/characterRig.ts`.
+- Grundfiguren: Eckenzahl, Reihenfolge, UV, Gewichte, 24 Knochen und 18 Morphs von `body_male`/`body_female` sind per Test festgeschrieben.
+- **Messwerte** (Build, Port 8799): Warmstart bis Hauptmenü 6,81 – 6,97 s, 0 Figuren-Dateien vor dem Menü, Shader-Programme Menü 144 / Editor höchstens 162, Stresstest mit 390 Editor-Klicks: Spitze 763 MB, nach Speicherbereinigung konstant 606 MB, 0 Konsolenfehler, 1 715 Tests grün.
+
 ## 4.9.5 – Neuaufbau der Figuren: realistische Hero-Körper (Mann 1,76 m, Frau 1,60 m) mit Formreglern, 3D-Frisuren und Bärten, drei Starter-Sets aus eigenen Kleidungsnetzen, Waffenmeister Konrad und 0 Bytes Figuren-Download vor dem Hauptmenü (03.12.2026)
 
 **Was du siehst**

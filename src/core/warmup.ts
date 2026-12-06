@@ -17,10 +17,10 @@ import { seeded } from '../world/waves';
 
 /** 4.9.5: Aussehen der Vorwärm-Figuren – beide Körper, alle Platz-Arten (Kleidung, Hände, Hut mit Hut-Frisur, Bart, Brille, Klappe, Ohrring) */
 const WARM_LOOKS: Partial<CharacterLook>[] = [
-  { gender: 'male', top: 'leder', legs: 'leder', feet: 'lederschuh', hands: 'stulpen', hat: 'dreispitz', hair: 'kurz', beard: 'vollbart', glasses: 'rund', eyepatch: false, earring: true },
-  { gender: 'female', top: 'kette', legs: 'kette', feet: 'kettenstiefel', hands: 'bandagen', hat: 'stroh', hair: 'zopf', beard: 'keiner', glasses: 'keine', eyepatch: true, earring: true },
-  { gender: 'male', top: 'leinenhemd', legs: 'schaerpe', feet: 'sandale', hands: 'keiner', hat: 'keiner', hair: 'stachel', beard: 'stoppeln', glasses: 'keine', eyepatch: false, earring: false },
-  { gender: 'female', top: 'keiner', legs: 'keiner', feet: 'keiner', hands: 'keiner', hat: 'keiner', hair: 'maehne', beard: 'keiner', glasses: 'keine', eyepatch: false, earring: false },
+  { gender: 'male', top: 'leder', legs: 'leder', feet: 'lederschuh', hands: 'stulpen', hat: 'dreispitz', hair: 'm_rogue_crop', beard: 'vollbart', glasses: 'rund', eyepatch: false, earring: true },
+  { gender: 'female', top: 'kette', legs: 'kette', feet: 'kettenstiefel', hands: 'bandagen', hat: 'stroh', hair: 'f_long_braid', beard: 'keiner', glasses: 'keine', eyepatch: true, earring: true },
+  { gender: 'male', top: 'leinenhemd', legs: 'schaerpe', feet: 'sandale', hands: 'keiner', hat: 'keiner', hair: 'm_corsair_waves', beard: 'stoppeln', glasses: 'keine', eyepatch: false, earring: false },
+  { gender: 'female', top: 'keiner', legs: 'keiner', feet: 'keiner', hands: 'keiner', hat: 'keiner', hair: 'f_curly_long', beard: 'keiner', glasses: 'keine', eyepatch: false, earring: false },
 ];
 import { enemyWeapons } from '../entities/character/weapons';
 import type { CharacterAssets } from '../entities/character/assets';

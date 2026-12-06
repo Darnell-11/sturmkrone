@@ -460,6 +460,16 @@ export class Environment {
       const dark = 1 - pal.sunVis;
       toonShared.heroRim.value.copy(pal.rim).multiplyScalar(0.3 + 0.55 * dark + 0.3 * greyK);
       toonShared.heroFill.value.setRGB(0.32, 0.44, 0.66).multiplyScalar(0.1 + 0.32 * dark + 0.18 * greyK);
+      // Block C1 – weiche Aufhellung realistischer Figuren von der Kamera her (Himmels- und Wasser-Rückstrahl): leise am Tag, kräftiger im
+      // Gegenlicht der goldenen Stunde, in der Dämmerung und nachts (dort mit Mondblau), damit Gesicht und Kleidung nie im Dunkel versinken
+      const gold = this.phases.goldeneStunde + this.phases.morgengrauen * 0.6;
+      toonShared.heroFront.value.copy(horizon).lerp(zenith, 0.45).multiplyScalar(0.07 + 0.1 * dark + 0.12 * gold + 0.05 * greyK);
+      toonShared.heroFront.value.r += 0.014 * dark; toonShared.heroFront.value.g += 0.02 * dark; toonShared.heroFront.value.b += 0.034 * dark;
+      // Block C2 – Nacht (Sonne unter dem Horizont, klarer Himmel): dezentes warmes Fülllicht wie von der Hüftlaterne auf Gesicht und Kleidung,
+      // dazu ein kühles Mond-Kantenlicht von der Seite – die Figur löst sich vom Nachtblau, ohne angestrahlt zu wirken
+      const moonK = dark * pal.moonVis * (1 - greyK * 0.6);
+      toonShared.heroFront.value.r += 0.055 * moonK; toonShared.heroFront.value.g += 0.036 * moonK; toonShared.heroFront.value.b += 0.016 * moonK;
+      toonShared.heroFill.value.r += 0.1 * moonK; toonShared.heroFill.value.g += 0.15 * moonK; toonShared.heroFill.value.b += 0.24 * moonK;
     }
 
     // Meer

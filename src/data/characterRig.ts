@@ -132,15 +132,27 @@ export const FACE_SPEED = { brow: 9, eye: 11, mouth: 7 } as const;
 
 // ---------- Hände ----------
 
-export type HandPoseId = 'offen' | 'faust' | 'griff' | 'steuer' | 'zeigen' | 'geste';
+export type HandPoseId = 'offen' | 'locker' | 'faust' | 'griff' | 'steuer' | 'zeigen' | 'geste' | 'buch';
 /** Je Finger (Zeige-, Mittel-, Ring-, kleiner Finger) Beugung der drei Glieder und Spreizung; Daumen: drei Glieder und Gegenstellung (rad) */
 export interface HandPose { label: string; fingers: [number, number, number, number][]; thumb: [number, number, number, number] }
 
 export const HAND_POSES: Record<HandPoseId, HandPose> = {
+  // 4.9.5b 3B-Abschluss: Buch auf der Handfläche – Finger fast gestreckt unter dem Buchdeckel, der Daumen liegt seitlich am Buchrücken
+  buch: {
+    label: 'Buch tragen',
+    fingers: [[0.06, 0.08, 0.05, 0.04], [0.07, 0.09, 0.05, 0], [0.08, 0.1, 0.06, -0.03], [0.1, 0.12, 0.07, -0.06]],
+    thumb: [0.1, 0.16, 0.1, 0.3],
+  },
   offen: {
     label: 'Entspannt offen',
     fingers: [[0.16, 0.22, 0.14, 0.06], [0.22, 0.3, 0.2, 0.0], [0.3, 0.36, 0.24, -0.05], [0.38, 0.42, 0.28, -0.11]],
     thumb: [0.12, 0.18, 0.12, 0.22],
+  },
+  // 4.9.5b Abschluss-Lauf: freie Hand der Meshy-Hero-Figur – entspannte C-Form (Finger zum kleinen hin stärker gebeugt, Daumen leicht gegenüber)
+  locker: {
+    label: 'Locker gekrümmt',
+    fingers: [[0.3, 0.42, 0.26, 0.06], [0.38, 0.5, 0.32, 0.0], [0.46, 0.56, 0.36, -0.05], [0.54, 0.62, 0.4, -0.1]],
+    thumb: [0.2, 0.3, 0.2, 0.32],
   },
   faust: {
     label: 'Geballte Faust',
@@ -375,9 +387,128 @@ export const ARM_RELAX = {
   elbow: 0.16, palm: 0.18,
   /** Anteil mit Waffe in der Hand */
   armed: 0.45,
+  /**
+   * 4.9.5b Block B 3A: Hero-Figuren (Meshy-Körper) halten die Arme im Stand ~5° weiter von der Hüfte – die Hände versinken sonst in breiten
+   * Schärpen und Mantelschößen. Wirkt auch, wenn der Clip den Arm schon enger hält (dann drückt das Rig ihn um höchstens diesen Betrag nach außen).
+   */
+  hero: 0.085,
+  /**
+   * 4.9.5b 3B-Abschluss: Hero-Figuren lassen die Arme im Stand weiter vorn hängen (Oberarm nach vorn, Ellbogen etwas mehr gebeugt): gemessen
+   * lagen die Handgelenke im Clip auf der Linie des Hüftgelenks und die Ellbogen 6 – 8 cm dahinter – von schräg vorn wirkten die Hände wie
+   * hinter dem Gesäß. Ziel: Handgelenk 6 – 9 cm vor dem Hüftgelenk, neben dem Oberschenkel.
+   */
+  fwd: 0.17, fwdElbow: 0.07,
   /** Ein- und Ausblenden (je Sekunde) */
   speed: 3.5,
 } as const;
+
+/**
+ * 4.9.5b 3B-Abschluss: Halte-Schicht des Rigs für Meshy-Waffen (`CharacterRig.holdLayer`). Lagen als Anteile der Armlänge (Schulter → Handgelenk)
+ * in den Achsen der Figur: `down` hinab, `fwd` nach vorn, `out` zur eigenen Körperseite hinaus (negativ = zur Körpermitte). Richtungen als
+ * [außen, auf, vor]. Stäbe stehen im ruhigen Stand aufrecht vor der Hüfte (Ellbogen gebeugt), das Buch liegt vor der Brust auf der Handfläche,
+ * das Großschwert und das Langschwert führt die linke Hand am Griff unter der rechten (`grip` = Anteil Hand → Knauf).
+ */
+export const HOLD_POSE = {
+  staff: { down: 0.66, fwd: 0.34, out: 0.3, dir: [0.22, 1, 0.08] as const, pole: [0.5, -0.5, -0.35] as const, busyAim: 0.55 },
+  book: { down: 0.58, fwd: 0.52, out: -0.2, palm: [0.12, 1, -0.5] as const, pole: [0.45, -0.6, -0.1] as const },
+  two: { grip: 0.56 },
+  /**
+   * Block C2.5: Wachhaltung der Zweihänder (ruhiger Kampfstand und Hafen-Stand): die rechte Hand führt den Griff vor die Körpermitte, die
+   * linke folgt am Griff darunter – beide Arme laufen VOR Brust und Bauch, Ellbogen nach außen unten (`pole` = [außen, auf, vor] je Seite
+   * in Armlängen ab der Schulter). Lage der rechten Hand ab der Schultermitte in Armlängen (`down`, `fwd`, `side` + = zur linken Seite),
+   * Klingenrichtung `blade` = [links, auf, vor]. Mehr Abstand mit dem Körperumfang (`bulkFwd` × `CharacterRig.bulk`) und der weiblichen Figur
+   * (`figureFwd` × −`FIGURE_POSE.armIn`). Das linke Schlüsselbein schiebt die Schulter nach vorn (`protract`, rad), damit der Arm nicht durch
+   * die Brust zieht. `rest` gilt im Hafen-Stand (tiefe Wache), `fight` in Kampfbereitschaft.
+   */
+  guard: {
+    w_grossschwert: {
+      fight: { down: 0.34, fwd: 0.95, side: -0.05, blade: [0.1, 0.86, 0.5] as const },
+      rest: { down: 0.75, fwd: 0.85, side: -0.08, blade: [0.1, -0.25, 0.96] as const },
+    },
+    w_langschwert: {
+      fight: { down: 0.4, fwd: 0.95, side: -0.06, blade: [0.16, 0.6, 0.78] as const },
+      rest: { down: 0.78, fwd: 0.85, side: -0.08, blade: [0.12, -0.3, 0.95] as const },
+    },
+    poleR: [1.2, -0.2, 0.2] as const,
+    poleL: [1.2, -0.2, 0.2] as const,
+    bulkFwd: 0.35, figureFwd: 0.8, protract: 0.3, speed: 5,
+  },
+  /**
+   * 4.9.5b Abschluss-Lauf: ruhiger Stand mit freier Hand (Hero-Figur): Handgelenk per IK neben dem Oberschenkel, leicht vorn, Ellbogen ~18°
+   * gebeugt und nach hinten außen (vorher lagen die Hände auf Bundhöhe vor der Hüfte); die Handfläche zeigt zum Oberschenkel, der Daumen nach
+   * vorn (`thumb` = Richtung der Halterungs-Achse +Y, [außen, auf, vor]). `out` wächst unter Mantel (`coat`) und mit der Statur
+   * (`build` × Abspreiz-Ziel über athletisch) und mit dem Körperumfang der Formschlüssel (`bulk` × `CharacterRig.bulk`); die breitere Hüfte der Frau über
+   * `figure` × `FIGURE_POSE.armIn`. Im Gehen bleibt die alte, additive Vorschwing-Drehung (`ARM_RELAX.fwd`).
+   */
+  stand: { down: 0.95, fwd: 0.1, out: 0.08, coat: 0.05, build: 0.8, pole: [0.25, -0.45, -0.7] as const, thumb: [0, -0.3, 1] as const, bulk: 0.07, figure: 1.2 },
+  /** Ein- und Ausblenden je Sekunde */
+  speed: 6,
+} as const;
+
+/**
+ * Block C2.5: Kampfposen je Waffenart (Editor „Kampf“ und Kampfbereitschaft im Spiel, nur im ruhigen Stand; Zweihänder über
+ * `HOLD_POSE.guard`, der Säbel über die Fechthaltung). Hände per Arm-IK: Ziel ab der Schultermitte in Armlängen (`down`, `fwd`, `out` = zur
+ * eigenen Körperseite hinaus), Ellbogen-Richtung `pole` = [außen, auf, vor] ab der Schulter, Waffen- bzw. Daumen-Achse `dir` und Handfläche
+ * `palm` je [außen, auf, vor]. Körper: Kauern `crouch` (m), Vorlage `lean` (rad), Drehung `twist` (rad, + = rechte Schulter vorn; der Hals
+ * gleicht zur Hälfte aus), Kinn `chin` (rad, + = gesenkt). `free` = Wirkhand (offene, gespannte Hand). Großstab ab `longStaff` m Länge.
+ */
+export interface StanceArm { down: number; fwd: number; out: number; pole: readonly [number, number, number]; dir?: readonly [number, number, number]; palm?: readonly [number, number, number] }
+export interface CombatStance { r?: StanceArm; l?: StanceArm; crouch: number; lean: number; twist: number; chin: number; free?: 'l' | 'r' }
+export type CombatStanceId = 'doppel' | 'faust' | 'grossstab' | 'fokus' | 'buch' | 'saebel';
+export const COMBAT_STANCE: Record<CombatStanceId, CombatStance> & { longStaff: number; speed: number; bobHz: number; bobM: number; bobLean: number } = {
+  // Doppelklingen: tiefe Jäger-Haltung – Führhand links vorn, Klinge zum Gegner, rechte Klinge tief zurück
+  doppel: {
+    crouch: 0.09, lean: 0.16, twist: -0.12, chin: 0.05,
+    l: { down: 0.32, fwd: 0.8, out: 0.1, pole: [1.0, -0.7, 0.1], dir: [0.15, 0.3, 1], palm: [-1, 0, 0] },
+    r: { down: 0.6, fwd: 0.38, out: 0.42, pole: [1.0, -0.4, -0.3], dir: [0.3, -0.2, 0.93], palm: [-1, 0, 0] },
+  },
+  // Schlagring und Cestus: kompakte Boxer-Deckung – Fäuste vor dem Kinn, Ellbogen tief vor den Rippen, linke Schulter vorn
+  faust: {
+    crouch: -0.12, lean: 0.09, twist: -0.22, chin: 0.07,
+    l: { down: 0.16, fwd: 0.64, out: -0.02, pole: [0.35, -1, 0.05], dir: [-0.3, 1, 0.2], palm: [-1, -0.3, 0] },
+    r: { down: 0.2, fwd: 0.46, out: 0.08, pole: [0.6, -1, 0.1], dir: [-0.3, 1, 0.2], palm: [-1, -0.2, 0] },
+  },
+  // Großstab: autoritär schräg vor der rechten Seite, freie Wirkhand bereit vor der Brust
+  grossstab: {
+    crouch: 0.02, lean: 0.0, twist: 0.08, chin: -0.03, free: 'l',
+    r: { down: 0.6, fwd: 0.45, out: 0.55, pole: [1, -0.6, -0.3], dir: [-0.3, 1, 0.42], palm: [-1, 0, 0] },
+    l: { down: 0.38, fwd: 0.78, out: 0.05, pole: [1, -0.5, 0], dir: [0, 1, 0.2], palm: [0, 0.15, 1] },
+  },
+  // kompakte Foki und Zepter: zielgerichtet nach vorn, die Linke stützt offen
+  fokus: {
+    crouch: 0.03, lean: 0.05, twist: 0.12, chin: 0.02, free: 'l',
+    r: { down: 0.32, fwd: 0.88, out: 0.12, pole: [1, -0.5, 0], dir: [-0.05, 0.35, 1], palm: [-1, 0, 0] },
+    l: { down: 0.55, fwd: 0.52, out: 0.2, pole: [1, -0.6, 0.1], dir: [0, 1, 0.3], palm: [0, 0.2, 1] },
+  },
+  // Wasser-Buch: offen auf der linken Handfläche, die rechte Wirkhand gespannt nach vorn
+  buch: {
+    crouch: 0.03, lean: 0.04, twist: -0.1, chin: 0.04, free: 'r',
+    l: { down: 0.45, fwd: 0.6, out: 0.22, pole: [1, -0.7, 0], palm: [0, 1, -0.1] },
+    r: { down: 0.25, fwd: 0.8, out: 0.45, pole: [1, -0.5, -0.1], dir: [0, 1, 0.3], palm: [-0.2, 0.1, 1] },
+  },
+  // Säbel (Black-Flag-Duellant, zusammen mit der Fechthaltung `FENCE_POSE`): Schwertarm angewinkelt vor der rechten Brust, Klinge zum Gegner,
+  // die freie Hand als Gegengewicht hinten oben
+  saebel: {
+    crouch: 0, lean: 0, twist: 0, chin: 0.03, free: 'l',
+    r: { down: 0.38, fwd: 0.8, out: 0.3, pole: [1, -0.75, -0.2], dir: [-0.1, 0.6, 1], palm: [-1, 0, 0] },
+    l: { down: 0.0, fwd: -0.5, out: 0.9, pole: [0.3, -1, -0.5], palm: [0.3, 0.2, 1] },
+  },
+  longStaff: 1.15,
+  speed: 5,
+  /** Mikro-Bewegung: Federn (Hz, m) und Atmen des Oberkörpers (rad) */
+  bobHz: 0.55, bobM: 0.006, bobLean: 0.012,
+};
+
+/**
+ * Block C2.5: Säbel-Fechthaltung (Black-Flag-Duellant) als Zusatz über dem Kampf-Clip (rad; Achsen wie `fenceLayer`: Oberarm +X = zurück,
+ * −X = vor, Abspreizen rechts −Z / links +Z, Unterarm −X = beugen). `armR` = [Oberarm vor/zurück, Abspreizen, Ellbogen], `armL` = [Heben
+ * zur Seite, zurück, Ellbogen]; Ausfall-Stand über `drop` (m) und `twist` (rechte Schulter vorn), `lean` = Vorlage.
+ */
+export const FENCE_POSE = {
+  drop: 0.075, twist: 0.36, lean: 0.06,
+  armR: [-0.42, -0.2, -0.95] as const,
+  armL: [1.05, 0.32, -1.15] as const,
+};
 
 /**
  * 4.6G.2: Haltung je Geschlecht (rad, additiv über allen Clips, mit jeder Statur kombinierbar). Weiblich: Kontrapost im Stand (Hüfte kippt zum
@@ -393,11 +524,18 @@ export interface FigurePose {
   walkYaw: number; walkRoll: number; walkCounter: number;
   /** Arme näher am Körper (rad weniger Abspreizung, negativ = weiter weg), Schultern (rad, − = tiefer), Kinn (rad, − = gehoben) */
   armIn: number; shoulders: number; chin: number;
+  /**
+   * Block C2.5: Kontrapost im ruhigen Stand (mit `contraK` eingeblendet): offener Brustkorb (rad, oberer Brustkorb zurück), Schultern zurück
+   * (rad, Schlüsselbeine nach hinten), kleine Oberkörper-Drehung zum Standbein (rad; der Hals dreht zur Hälfte zurück, der Blick bleibt vorn)
+   */
+  chestOpen: number; shoulderBack: number; torsoYaw: number;
 }
 export const FIGURE_POSE: Record<'male' | 'female', FigurePose> = {
-  male: { sway: 1, contra: 0, contraCounter: 0, walkYaw: 0, walkRoll: 0, walkCounter: 0, armIn: 0, shoulders: 0, chin: 0 },
+  // Block C2.5: „breit-souverän“ – Gewicht auf einem Bein, offene Brust, Schultern zurück, Arme etwas weiter vom Körper
+  male: { sway: 1, contra: 0.035, contraCounter: 0.7, walkYaw: 0, walkRoll: 0, walkCounter: 0, armIn: -0.02, shoulders: -0.01, chin: -0.012, chestOpen: 0.05, shoulderBack: 0.07, torsoYaw: 0.035 },
   // armIn negativ: die breitere Hüfte der weiblichen Grundfigur braucht mehr Abstand (sonst stachen die Finger durch Hose und Rock)
-  female: { sway: 1.3, contra: 0.05, contraCounter: 0.75, walkYaw: 0.11, walkRoll: 0.045, walkCounter: 0.07, armIn: -0.075, shoulders: -0.022, chin: -0.02 },
+  // Block C2.5: „elegant-stark“ – deutlicherer Kontrapost, offene Brust, Schultern zurück, leichte Drehung
+  female: { sway: 1.3, contra: 0.06, contraCounter: 0.75, walkYaw: 0.11, walkRoll: 0.045, walkCounter: 0.07, armIn: -0.075, shoulders: -0.022, chin: -0.02, chestOpen: 0.04, shoulderBack: 0.06, torsoYaw: 0.045 },
 };
 
 /**

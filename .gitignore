@@ -13,3 +13,7 @@ qa_tmp/
 
 # Server-Umgebung (Vorlage: .env.example)
 .env
+backups/
+
+# Python-Zwischenstände der Blender-Skripte
+__pycache__/

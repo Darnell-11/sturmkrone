@@ -397,6 +397,10 @@
 .ed3-sub { margin-bottom: 10px; }
 .ed3-set.endgame { box-shadow: 0 0 18px color-mix(in srgb, var(--c) 30%, transparent); }
 .ed3-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+/* 4.9.5b: Regler der Hero-Figur mit beschrifteten Enden (schmal … breit) */
+.ed3-sliders .hs-track { display: grid; min-width: 0; }
+.ed3-sliders .hs-ends { display: flex; justify-content: space-between; margin-top: -3px; font: 600 0.66rem var(--font-text); color: var(--ink-dim); pointer-events: none; }
+.ed3-sliders .hs-ends i { font-style: normal; }
 .ed3-pick { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--glass-edge-soft); border-radius: var(--r-sm); background: rgba(255, 226, 150, 0.04); color: inherit; font: inherit; text-align: left; }
 .ed3-pick small { color: var(--ink-dim); font-size: 0.78rem; }
 .ed3-pick[aria-pressed='true'] { border-color: var(--brass-300); background: rgba(215, 174, 82, 0.16); }

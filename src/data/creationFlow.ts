@@ -205,17 +205,17 @@ export const ADMIRAL_FIGURES: readonly FaceOffFigure[] = ADMIRALS.map((a, i) => 
 export const PIRATE_CAPTAINS: readonly { id: string; name: string; title: string; color: string; look: Partial<CharacterLook> }[] = [
   { id: 'schwarzbart', name: SCHWARZBART.name, title: SCHWARZBART.title, color: SCHWARZBART.aura, look: SCHWARZBART.look },
   { id: 'sturmzahn', name: 'Kapitänin Rabea Sturmzahn', title: 'Die Hai-Königin der Brandung', color: '#FF3A4A',
-    look: { gender: 'female', body: 'normal', hair: 'lang', hairColor: '#B0201C', outfit: 'weste', outfitColor: '#2A1416', accentColor: '#FFC23A', coat: 'lang', coatColor: '#5A0E14', hat: 'bandana', hatColor: '#B0201C', beard: 'keiner', earring: true } },
+    look: { gender: 'female', body: 'normal', hair: 'f_curly_long', hairColor: '#B0201C', outfit: 'weste', outfitColor: '#2A1416', accentColor: '#FFC23A', coat: 'lang', coatColor: '#5A0E14', hat: 'bandana', hatColor: '#B0201C', beard: 'keiner', earring: true } },
   { id: 'knochenbrecher', name: 'Kapitän Odo Knochenbrecher', title: 'Die Faust des Südmeers', color: '#FF8A2A',
-    look: { gender: 'male', body: 'kraeftig', hair: 'igel', hairColor: '#1A1414', outfit: 'matrose', outfitColor: '#E8DCC4', accentColor: '#7A1F1A', coat: 'schulter', coatColor: '#3A1A10', hat: 'keiner', beard: 'vollbart', scar: true, gloves: true } },
+    look: { gender: 'male', body: 'kraeftig', hair: 'm_rogue_crop', hairColor: '#1A1414', outfit: 'matrose', outfitColor: '#E8DCC4', accentColor: '#7A1F1A', coat: 'schulter', coatColor: '#3A1A10', hat: 'keiner', beard: 'vollbart', scar: true, gloves: true } },
   { id: 'nachtflut', name: 'Kapitänin Ysra Nachtflut', title: 'Herrin der Schattensegel', color: '#B44DFF',
-    look: { gender: 'female', body: 'schmal', hair: 'lang', hairColor: '#120E1A', outfit: 'jacke', outfitColor: '#1A1224', accentColor: '#B44DFF', coat: 'kapitaen', coatColor: '#140E1E', hat: 'dreispitz', hatColor: '#0A0810', beard: 'keiner', eyepatch: true } },
+    look: { gender: 'female', body: 'schmal', hair: 'f_side_swept_long', hairColor: '#120E1A', outfit: 'jacke', outfitColor: '#1A1224', accentColor: '#B44DFF', coat: 'kapitaen', coatColor: '#140E1E', hat: 'dreispitz', hatColor: '#0A0810', beard: 'keiner', eyepatch: true } },
   { id: 'goldkiel', name: 'Kapitän Gerrit Goldkiel', title: 'Der Schatzfürst der Bernsteinsee', color: '#FFD23A',
-    look: { gender: 'male', body: 'normal', hair: 'seitenscheitel', hairColor: '#C89A3A', outfit: 'weste', outfitColor: '#F3E6C8', accentColor: '#C9A13B', coat: 'kapitaen', coatColor: '#3A2410', hat: 'dreispitz', hatColor: '#2A1A0E', beard: 'schnurrbart', earring: true, glasses: 'monokel' } },
+    look: { gender: 'male', body: 'normal', hair: 'm_noble_slickback', hairColor: '#C89A3A', outfit: 'weste', outfitColor: '#F3E6C8', accentColor: '#C9A13B', coat: 'kapitaen', coatColor: '#3A2410', hat: 'dreispitz', hatColor: '#2A1A0E', beard: 'schnurrbart', earring: true, glasses: 'monokel' } },
   { id: 'feuerbart', name: 'Kapitän Bram Feuerbart', title: 'Der lebende Vulkan', color: '#FF5A1A',
-    look: { gender: 'male', body: 'kraeftig', hair: 'wuschel', hairColor: '#D2451A', outfit: 'hemd', outfitColor: '#2A1A14', accentColor: '#FF7A2A', coat: 'lang', coatColor: '#2A0E08', hat: 'keiner', beard: 'vollbart' } },
+    look: { gender: 'male', body: 'kraeftig', hair: 'm_wild_mane', hairColor: '#D2451A', outfit: 'hemd', outfitColor: '#2A1A14', accentColor: '#FF7A2A', coat: 'lang', coatColor: '#2A0E08', hat: 'keiner', beard: 'vollbart' } },
   { id: 'windlied', name: 'Kapitänin Lene Windlied', title: 'Die Sturmsängerin', color: '#3AF0C8',
-    look: { gender: 'female', body: 'normal', hair: 'lang', hairColor: '#E8E0D0', outfit: 'tunika', outfitColor: '#1E3A3A', accentColor: '#3AF0C8', coat: 'schulter', coatColor: '#123030', hat: 'keiner', beard: 'keiner', scarf: true } },
+    look: { gender: 'female', body: 'normal', hair: 'f_long_braid', hairColor: '#E8E0D0', outfit: 'tunika', outfitColor: '#1E3A3A', accentColor: '#3AF0C8', coat: 'schulter', coatColor: '#123030', hat: 'keiner', beard: 'keiner', scarf: true } },
 ];
 
 /** Aufstellung der Piraten: Schwarzbart in der Mitte vorn (riesig), je drei Kapitäne links und rechts gestaffelt */

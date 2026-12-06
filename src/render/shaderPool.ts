@@ -15,8 +15,11 @@
 import { DoubleSide, InstancedMesh, Material, type InstancedBufferAttribute, type Object3D } from 'three';
 import { markShared } from './dispose';
 
-/** Höchstzahl der Shader-Programme (Start, Vorschau, Kampf) */
-export const SHADER_BUDGET = 175;
+/**
+ * Höchstzahl der Shader-Programme (Start, Vorschau, Kampf). 4.9.5b: 167 (Nutzer-Vorgabe) – gemessen über den ganzen Einstieg
+ * Face-Off → Editor (alle Frisuren, Bärte, Hüte, Sets, Frau) → Vorschau Land/See → Spiel mit Kampf: 162 (`qa_tmp/b5b_progflow2.js`).
+ */
+export const SHADER_BUDGET = 167;
 
 /** Zähler für Prüfungen */
 export const shaderPoolStats = { singled: 0, shadowStrips: 0, pooled: 0, pooledHits: 0, warmed: 0 };

@@ -49,3 +49,4 @@ prozedural für Sturmkrone erzeugt (`scripts/audio/build_audio_bank.py`, `script
 ## Eigene Werke
 
 - App-Symbol (`public/favicon.svg`), Platzhalter-Boot und Testszene: eigene Erstellung für Sturmkrone.
+- Hero-Figuren, Kleidung, Frisuren, Umhänge und die Meshy-Waffen (`public/assets/characters/hero495/`, Patch 4.9.5 und 4.9.5b): für Sturmkrone mit Meshy AI auf dem Konto des Projekts erzeugt und in Blender nachbearbeitet (`tools/blender/hero495/`).

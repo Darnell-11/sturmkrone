@@ -313,9 +313,15 @@ export function buildCharacterGeometry(look: CharacterLook, bones: Record<string
 }
 
 // ---------- Haare ----------
+/** 4.9.5b: Form der einfachen Ersatzfigur je realistischer Frisur (die alten Grundformen leben nur hier weiter) */
+const SIMPLE_HAIR: Record<string, string> = {
+  m_corsair_waves: 'wuschel', m_rogue_crop: 'stachel', m_noble_slickback: 'seitenscheitel', m_wild_mane: 'lang', m_pirate_braids: 'zoepfe',
+  m_curly_medium: 'wuschel', m_pirate_halfup: 'pferdeschwanz', f_side_swept_long: 'lang', f_layered_mid: 'seitenscheitel', f_curly_long: 'lang',
+  f_corsair_ponytail: 'pferdeschwanz', f_long_braid: 'zopf', f_corsair_bun: 'dutt', f_pirate_braidwaves: 'zoepfe',
+};
 function buildHair(M: PartList, look: CharacterLook) {
-  const h = look.hair;
-  if (h === 'glatze') return;
+  if (look.hair === 'glatze') return;
+  const h: string = SIMPLE_HAIR[look.hair] ?? look.hair;
   const c = look.hairColor;
   const C = HEAD_C;
   const R = HEAD_R;

@@ -1,0 +1,166 @@
+/* ==========================================================================
+   Charakter-Editor (Block C2) – nur das Layout; Aussehen aller Bausteine kommt aus theme.css (.skt-*).
+   Die 3D-Bühne füllt den ganzen Bildschirm (Zeichenfläche dahinter), die Oberfläche liegt in einem zentrierten Rahmen
+   (höchstens 1840 px breit: 21:9 und 32:9 bleiben kompakt). Querformat: Reiter oben, Options-Feld rechts, Bühnenleiste unten.
+   Hochformat/Handy: Reiter oben, Figur darunter, dann Bühnenleiste, Options-Feld und Aktionen.
+   Maße wie EDITOR_FRAME in ui/uiTheme.ts (Test gleicht ab).
+   ========================================================================== */
+
+.editor.ed4 { display: block; --ed-panel-w: clamp(380px, 30vw, 480px); --ed-frame-max: 1840px; }
+/* Bühne: der ganze Bildschirm nimmt das Ziehen an (drehen, kippen, zoomen) */
+.ed4-stage { position: absolute; inset: 0; touch-action: none; cursor: grab; }
+.ed4-stage:active { cursor: grabbing; }
+/* Kino-Abdunklung oben und unten über die ganze Breite (hält Schrift lesbar, auch außerhalb des Rahmens) */
+.editor.ed4 > .ed4-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(6, 8, 11, 0.62) 0, rgba(6, 8, 11, 0.18) 11%, transparent 20%, transparent 76%, rgba(6, 8, 11, 0.3) 88%, rgba(6, 8, 11, 0.7) 100%); }
+
+.editor.ed4 > .ed4-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: var(--ed-frame-max);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--ed-panel-w);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'top top' 'free panel' 'bottom bottom';
+  gap: 0.8rem 1rem;
+  padding: max(0.8rem, env(safe-area-inset-top, 0px)) max(1.1rem, env(safe-area-inset-right, 0px)) max(0.8rem, env(safe-area-inset-bottom, 0px)) max(1.1rem, env(safe-area-inset-left, 0px));
+  pointer-events: none;
+}
+.ed4-frame > * { pointer-events: auto; }
+
+/* ---------- Kopf: Titel, sechs Reiter, Schritt ---------- */
+.ed4-top { grid-area: top; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 1rem; pointer-events: none !important; }
+.ed4-top > * { pointer-events: auto; }
+.ed4-brand { display: grid; gap: 0.15rem; min-width: 0; padding-bottom: 0.3rem; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
+.ed4-brand .skt-h { font-size: 1.62rem; white-space: nowrap; }
+.ed4-tabs { display: flex; justify-content: center; padding: 0 0.3rem; border-radius: var(--skt-r-lg); }
+.ed4-tabs .skt-tab { min-width: 6.6rem; max-width: 9.6rem; }
+.ed4-tabs .skt-tab span { text-wrap: balance; }
+.ed4-step { justify-self: end; display: flex; align-items: center; gap: 0.5rem; padding-bottom: 0.45rem; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
+.ed4-step i { width: 7px; height: 7px; border: 1px solid var(--skt-gold-500); transform: rotate(45deg); }
+.ed4-step i.on { background: var(--skt-amber); border-color: var(--skt-amber); box-shadow: 0 0 8px var(--skt-amber-glow); }
+.ed4-step i.done { background: var(--skt-gold-700); }
+
+/* ---------- freie Bühnenfläche (lässt Zeiger zur Bühne durch) ---------- */
+.ed4-frame > .ed4-free { grid-area: free; position: relative; min-width: 0; min-height: 0; pointer-events: none; }
+.ed4-free > * { pointer-events: auto; }
+.ed4-free .skt-banner { position: absolute; left: 50%; top: 0; transform: translateX(-50%); max-width: 100%; white-space: nowrap; }
+.ed4-hint { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); pointer-events: none !important; font: 600 0.7rem var(--skt-font-ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--skt-ink-faint); text-shadow: 0 1px 2px #000; white-space: nowrap; opacity: 0.85; }
+
+/* ---------- Options-Feld ---------- */
+.ed4-panel { grid-area: panel; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0.95rem 0.55rem 0.7rem 1rem; }
+.ed4-phead { padding-right: 0.45rem; }
+.ed4-phead .skt-rule { margin: 0.55rem 0 0.7rem; }
+.ed4-subs { margin: 0 0 0.7rem; }
+.ed4-body { flex: 1; min-height: 0; padding-right: 0.45rem; }
+.ed4-body > :last-child { margin-bottom: 0.3rem; }
+.ed4-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.ed4-gender { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; }
+.ed4-gap { height: 0.5rem; }
+.ed4-own { margin: -0.35rem 0 1rem; }
+
+/* ---------- Bühnenleiste unten ---------- */
+.ed4-bottom { grid-area: bottom; display: flex; align-items: flex-end; gap: 0.6rem 1rem; flex-wrap: wrap; pointer-events: none !important; }
+.ed4-bottom > * { pointer-events: auto; }
+.ed4-ctl { display: flex; align-items: flex-end; gap: 0.55rem 0.75rem; flex-wrap: wrap; min-width: 0; pointer-events: none; }
+.ed4-ctl .skt-seg > button { padding-left: 0.6rem; padding-right: 0.6rem; }
+.ed4-ctl > * { pointer-events: auto; }
+.ed4-grp { display: grid; gap: 0.25rem; }
+.ed4-grp .skt-kicker { text-shadow: 0 1px 2px #000; }
+.ed4-grp .ed4-icons { display: flex; gap: 0.3rem; }
+.ed4-actions { margin-left: auto; display: flex; align-items: stretch; gap: 0.4rem; }
+.ed4-actions .skt-btn { min-height: 3rem; }
+/* im Spiel trägt die Leiste zwei Gesten mehr (Angriff, Schwer): „Zurücksetzen“ dann nur als Zeichen */
+.ed4-game .ed4-actions .ed4-opt { display: none; }
+.ed4-hint { transition: opacity 0.6s; }
+.ed4-used .ed4-hint { opacity: 0; }
+
+/* ---------- Beute-Ausrüstung und Rüstkammer (Farbe der Seltenheit in --c) ---------- */
+.ed4-doll { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; margin-bottom: 0.8rem; }
+.skt .ed4-slot { display: grid; justify-items: center; gap: 1px; min-width: 0; padding: 0.4rem 0.25rem; border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); border-radius: var(--skt-r); background: rgba(255, 236, 190, 0.025); }
+.skt .ed4-slot[aria-pressed='true'] { border-color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); box-shadow: 0 0 12px color-mix(in srgb, var(--c) 40%, transparent); }
+.ed4-slot .ic { font-size: 1.3rem; line-height: 1.1; }
+.ed4-slot small { font: 700 0.6rem var(--skt-font-ui); letter-spacing: 0.1em; text-transform: uppercase; color: var(--skt-ink-faint); }
+.ed4-slot em { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: 0.72rem; font-weight: 700; }
+.ed4-list { display: grid; gap: 0.4rem; margin-bottom: 0.8rem; }
+.skt .ed4-item { display: flex; gap: 0.6rem; align-items: center; padding: 0.45rem 0.6rem; border: 1px solid color-mix(in srgb, var(--c, #6a6458) 55%, transparent); border-radius: var(--skt-r); background: rgba(255, 236, 190, 0.025); text-align: left; }
+.skt .ed4-item[aria-pressed='true'] { border-color: var(--c, var(--skt-amber)); background: color-mix(in srgb, var(--c, #e8a440) 15%, transparent); box-shadow: 0 0 12px color-mix(in srgb, var(--c, #e8a440) 32%, transparent); }
+.ed4-item .ic { font-size: 1.5rem; }
+.ed4-item .tx { display: grid; gap: 1px; min-width: 0; }
+.ed4-item .tx b { font: 400 0.98rem var(--skt-font-display); letter-spacing: 0.03em; }
+.ed4-item .tx small { color: var(--skt-ink-dim); font-size: 0.76rem; }
+.ed4-rar { color: var(--c); font: 800 0.7rem var(--skt-font-ui); letter-spacing: 0.04em; }
+.ed4-dye { margin: 0 0 0.6rem; }
+.ed4-dye .skt-sw { width: 1.6rem; height: 1.6rem; }
+.ed4-bonus { list-style: none; margin: 0 0 0.6rem; padding: 0; display: grid; gap: 0.25rem; font-size: 0.84rem; }
+.ed4-bonus i { color: var(--skt-gold-100); font-style: normal; font-weight: 700; }
+.ed4-set { margin-bottom: 0.6rem; padding: 0.6rem 0.7rem; border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); border-radius: var(--skt-r); background: linear-gradient(135deg, color-mix(in srgb, var(--c) 11%, transparent), transparent 60%); }
+.ed4-set.endgame { box-shadow: 0 0 18px color-mix(in srgb, var(--c) 26%, transparent); }
+.ed4-set p { margin: 0.25rem 0; font-size: 0.82rem; color: var(--skt-ink-dim); }
+.ed4-sethead { display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; }
+.ed4-sethead b { font: 400 1.06rem var(--skt-font-display); color: var(--c); }
+.ed4-pieces { display: flex; gap: 0.35rem; margin: 0.4rem 0; flex-wrap: wrap; }
+.skt .ed4-piece { position: relative; width: 2.5rem; height: 2.5rem; border: 1px solid var(--skt-line-soft); border-radius: var(--skt-r); background: rgba(255, 236, 190, 0.03); font-size: 1.2rem; opacity: 0.72; }
+.skt .ed4-piece.own { opacity: 1; border-color: var(--c); }
+.ed4-piece i { position: absolute; right: 1px; bottom: 0; font-size: 0.6rem; line-height: 1; font-style: normal; }
+
+/* ---------- niedrige Querformate (Handy quer, kleine Fenster) ---------- */
+@media (orientation: landscape) and (max-height: 640px) {
+  .editor.ed4 > .ed4-frame { gap: 0.4rem 0.7rem; padding-top: max(0.35rem, env(safe-area-inset-top, 0px)); padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px)); }
+  .ed4-brand .skt-kicker, .ed4-step, .ed4-hint, .ed4-grp > .skt-kicker { display: none; }
+  .ed4-brand .skt-h { font-size: 1.1rem; }
+  .ed4-tabs .skt-tab { min-width: 0; padding: 0.3rem 0.6rem 0.4rem; font-size: 0.7rem; }
+  .ed4-tabs .skt-tab svg { width: 1.1rem; height: 1.1rem; }
+  .ed4-bottom { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .ed4-ctl { flex-wrap: nowrap; }
+  .ed4-actions .skt-btn { min-height: 2.4rem; }
+  .ed4-actions .skt-btn.primary small { display: none; }
+  .ed4-panel { padding-top: 0.6rem; }
+}
+/* schmale Querformate: Reiter-Beschriftung kürzen, Titel weglassen */
+@media (orientation: landscape) and (max-width: 1500px) {
+  .ed4-top { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .ed4-tabs .skt-tab { min-width: 0; padding-left: 0.6rem; padding-right: 0.6rem; }
+}
+@media (orientation: landscape) and (max-width: 1820px) { .ed4-actions .skt-btn .ed4-opt { display: none; } }
+@media (orientation: landscape) and (max-width: 1180px) {
+  .ed4-brand, .ed4-step { display: none; }
+  .ed4-top { grid-template-columns: minmax(0, 1fr); }
+  .ed4-tabs { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  /* die Eckwinkel der Tafel würden mit dem Inhalt mitrollen */
+  .ed4-tabs.skt-panel::before, .ed4-tabs.skt-panel::after { display: none; }
+}
+
+/* ---------- Hochformat und Handy ---------- */
+@media (max-width: 699px), (orientation: portrait) {
+  .editor.ed4 > .ed4-frame {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 37vh) auto;
+    grid-template-areas: 'top' 'free' 'ctl' 'panel' 'actions';
+    gap: 0.35rem;
+    padding: max(0.3rem, env(safe-area-inset-top, 0px)) max(0.4rem, env(safe-area-inset-right, 0px)) max(0.4rem, env(safe-area-inset-bottom, 0px)) max(0.4rem, env(safe-area-inset-left, 0px));
+  }
+  .ed4-top { grid-template-columns: minmax(0, 1fr); }
+  .ed4-brand, .ed4-step, .ed4-hint, .ed4-grp > .skt-kicker { display: none; }
+  .ed4-tabs { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; padding: 0; }
+  .ed4-tabs.skt-panel::before, .ed4-tabs.skt-panel::after { display: none; }
+  .ed4-tabs .skt-tab { flex: 1 0 auto; min-width: 4.3rem; padding: 0.35rem 0.5rem 0.45rem; font-size: 0.66rem; letter-spacing: 0.03em; }
+  .ed4-tabs .skt-tab svg { width: 1.2rem; height: 1.2rem; }
+  .ed4-bottom { display: contents; }
+  .ed4-ctl { grid-area: ctl; flex-wrap: nowrap; gap: 0.4rem; overflow-x: auto; scrollbar-width: none; align-items: center; pointer-events: auto; }
+  .ed4-ctl .skt-seg > button { min-height: 1.9rem; padding: 0.25rem 0.55rem; font-size: 0.76rem; }
+  .ed4-ctl .skt-icon { width: 1.9rem; height: 1.9rem; }
+  .ed4-panel { padding: 0.6rem 0.35rem 0.4rem 0.7rem; }
+  .ed4-phead .skt-h { font-size: 1.1rem; }
+  .ed4-phead .skt-kicker { display: none; }
+  .ed4-phead .skt-rule { margin: 0.35rem 0 0.5rem; }
+  .ed4-actions { grid-area: actions; margin: 0; gap: 0.35rem; }
+  .ed4-actions .skt-btn.primary { flex: 1; }
+  .ed4-actions .skt-btn { min-height: 2.7rem; padding: 0.4rem 0.7rem; }
+  .ed4-actions .skt-btn .lbl { display: none; }
+  .ed4-actions .skt-btn.primary .lbl { display: grid; }
+  .ed4-actions .skt-btn.primary { padding: 0.4rem 0.8rem; font-size: 1rem; }
+  .ed4-free .skt-banner { font-size: 0.78rem; white-space: normal; width: max-content; max-width: 96%; }
+  .skt-cards.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

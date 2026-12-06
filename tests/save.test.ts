@@ -115,7 +115,8 @@ describe('Spielstände', () => {
     expect(r.data.progress.quest).toBe(5);
     expect(r.data.legacy10?.crew).toEqual(['cat', 'cook']);
     // Look aus 1.0 im Charakter-Editor 2.0
-    expect(r.data.player.look).toMatchObject({ skin: '#E8BE96', hair: 'kurz', hairColor: '#5A3A22', outfitColor: '#1F4E79', hat: 'dreispitz', gloves: true });
+    // 4.9.5b: alte Frisur-Kennungen laufen über LEGACY_HAIR auf die neuen Frisuren der Grundfigur („kurz“ → Schurkenschnitt beim Mann)
+    expect(r.data.player.look).toMatchObject({ skin: '#E8BE96', hair: 'm_rogue_crop', hairColor: '#5A3A22', outfitColor: '#1F4E79', hat: 'dreispitz', gloves: true });
   });
 
   it('hebt Version-2-Stände auf den neuen Look', () => {

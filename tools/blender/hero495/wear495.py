@@ -28,6 +28,15 @@ exec(open(os.path.join(LIB, 'pipeline.py')).read())
 HERO = os.path.join(ROOT, 'public', 'assets', 'characters', 'hero495')
 DEST = os.path.join(HERO, 'wear')
 TMP = os.path.join(ROOT, 'qa_tmp', 'c495', 'wear')
+
+
+def _hand_tuned_guard(path):
+    """Fit-Studio-Schutz: von Hand nachgestellte Live-Dateien nie automatisch überschreiben (hand_tuned.py)."""
+    import importlib.util
+    here = os.path.join(ROOT, 'tools', 'blender', 'hero495', 'hand_tuned.py')
+    spec = importlib.util.spec_from_file_location('hand_tuned', here)
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    mod.guard(path)
 RAW494 = os.path.join(WORK, 'raw')
 RAW495 = os.path.join(ROOT, 'qa_tmp', 'c495', 'raw')
 KEYS = ['weight', 'thin', 'muscle', 'waist', 'bust', 'hips', 'jaw', 'chin', 'cheek', 'eyeSize', 'eyeTilt', 'browHeight', 'browTilt',
@@ -62,7 +71,8 @@ RECIPES495 = {
     'npc_konrad':      R(kind='body', off=0.006, tris=7000, tex=2048, scraps=(30, 2.5e-4)),
     'hat_dreispitz':   R(kind='head', off=0.003, tris=1900, tex=2048, hat=True, recolor={'white': (0.10, 0.09, 0.09), 'red': (0.45, 0.10, 0.09)}),
     'hat_bandana':     R(kind='head', off=0.002, tris=1600, tex=1024, hat=True, recolor={'white': (0.55, 0.10, 0.08), 'red': (0.30, 0.05, 0.05)}),
-    'hat_stroh':       R(kind='head', lift=(0.056, 0.054), off=0.003, tris=2200, tex=2048, hat=True, new=True),
+    # 4.9.5b Piloten: Krone saß 19 – 35 mm über der Kopfhaut (schwebender Hut) – `seat_hat` setzt sie 1,5 – 2,5 cm tiefer und satt an die Schläfen
+    'hat_stroh':       R(kind='head', lift=(0.056, 0.054), off=0.003, tris=2200, tex=2048, hat=True, new=True, seat=dict(gap=0.006, drop=0.015, tilt=4.0)),
 }
 for _h in ('hair_kurz', 'hair_stachel', 'hair_zopf', 'hair_maehne', 'hair_undercut', 'hair_samurai', 'hair_wellen'):
     RECIPES495[_h] = R(kind='head', mode='hair', off=0.0015, tris=3200, tex=1024, hair=True)
@@ -371,14 +381,102 @@ def run_head495(name, rec, gender):
     drop_small(ob, 30)
     if rec.get('hair'):
         info['blobs'] = drop_face_blobs(ob, B)
-        info['face_clear'] = clear_face(ob, B)
+        # 4.9.5b: kein Zickzack-Schnitt mehr vor dem Gesicht – lose Teile weg, Pony weich über die Brauen gehoben
+        info['face_clear'] = clear_face(ob, B, soft=True)
+        info['bangs'] = lift_bangs(ob, B)
     if rec.get('neck_front'):
-        info['neck_front'] = clear_neck_front(ob, B)
+        info['neck_front'] = soft_nape(ob, B)
+    if rec.get('hair'):
+        info['hug'] = hug_hairline(ob, B)
     if rec.get('lift'):
         # Hut sitzt nach dem ICP zu tief (Krempe vor den Augen): starr anheben
         set_coords(ob, coords(ob) + np.array([0.0, 0.0, rec['lift'][0]]))
+    if rec.get('seat'):
+        info['seat'] = seat_hat(ob, B, **rec['seat'])
     push_outside(ob, B, rec['off'])
     return ob, info
+
+
+def crown_gaps(P, B, sectors=((-45, 45), (-120, -45), (45, 120), (120, 240))):
+    """Abstand Unterkante der Hutkrone ↔ Kopfhaut je Richtung (mm-genau über B.signed): Rückgabe Liste [min-Abstand] je Sektor (0° = vorn)."""
+    C, Rr = B.mk['skull']
+    rel = P - C
+    rh = np.hypot(rel[:, 0], rel[:, 1])
+    az = np.degrees(np.arctan2(rel[:, 0], rel[:, 1]))
+    crown = rh < max(Rr[0], Rr[1]) + 0.02
+    out = []
+    for a0, a1 in sectors:
+        a = (az - a0) % 360
+        sel = crown & (a <= (a1 - a0))
+        if not sel.any():
+            out.append(None); continue
+        zc = P[sel, 2].min()
+        ring = np.where(sel & (P[:, 2] < zc + 0.01))[0][:300]
+        ds = [B.signed(Vector(P[i]))[0] for i in ring]
+        ds = [d for d in ds if d is not None and abs(d) < 1.0]
+        out.append(float(min(ds)) if ds else None)
+    return out
+
+
+def seat_hat(ob, B, gap=0.006, drop=0.02, tilt=0.0, rounds=5, max_shift=0.03, bins=24, fade=0.045):
+    """4.9.5b Piloten: Strohhut satt auf Stirn und Schläfen. Die Krone stand nach dem starren Anheben 19 – 35 mm über der Kopfhaut (ein Haarberg
+    unter der Krempe). Absenken allein hilft an Stirn und Schläfen kaum (die Haut steht dort senkrecht, der Spalt ist waagrecht): die Krone war
+    zu weit. Darum: `drop` tiefer, dann je Richtung (24 Sektoren, ringsum geglättet) die unteren 3 cm der Krone waagrecht an die Kopfhaut
+    führen, bis überall `gap` Luft bleibt (Platz für das gestauchte Hut-Haar). Die Krempe macht die Verschiebung innen mit und läuft nach
+    `fade` außen auf null aus (die Krempe behält ihre Größe); die Kuppel oben folgt mit (rh / Kronenradius)²."""
+    C, Rr = B.mk['skull']
+    P = coords(ob)
+    g0 = crown_gaps(P, B)
+    P = P - np.array([0.0, 0.0, drop])
+    if tilt:
+        # nach hinten geneigt (vorn hoch, hinten tief): die Krempe bleibt über den Brauen, der Hut sitzt hinten und seitlich tiefer
+        t = math.radians(tilt)
+        zp = float(np.median(P[:, 2]))
+        y0, z0 = P[:, 1] - C[1], P[:, 2] - zp
+        P[:, 1] = C[1] + y0 * math.cos(t) - z0 * math.sin(t)
+        P[:, 2] = zp + y0 * math.sin(t) + z0 * math.cos(t)
+    rel = P - C
+    rh = np.hypot(rel[:, 0], rel[:, 1])
+    az = np.arctan2(rel[:, 0], rel[:, 1])
+    ux, uy = rel[:, 0] / np.maximum(rh, 1e-6), rel[:, 1] / np.maximum(rh, 1e-6)
+    crown = rh < max(Rr[0], Rr[1]) + 0.02
+    zc = float(P[crown, 2].min())
+    band = crown & (P[:, 2] < zc + 0.03)
+    cen = -np.pi + (np.arange(bins) + 0.5) * 2 * np.pi / bins
+    bi = np.clip(((az + np.pi) / (2 * np.pi) * bins).astype(int), 0, bins - 1)
+    rc = np.array([np.median(rh[band & (bi == b)]) if (band & (bi == b)).any() else np.median(rh[band]) for b in range(bins)])
+
+    def circ(x):
+        for _ in range(2):
+            x = 0.25 * np.roll(x, 1) + 0.5 * x + 0.25 * np.roll(x, -1)
+        return x
+
+    def at(v, a):
+        return np.interp(a, np.concatenate([cen - 2 * np.pi, cen, cen + 2 * np.pi]), np.concatenate([v, v, v]))
+    rcs = circ(rc)
+    total = np.zeros(bins)
+    hist = []
+    for r in range(rounds):
+        s = np.zeros(bins)
+        for b in range(bins):
+            ids = np.where(band & (bi == b))[0]
+            ids = ids[::max(1, len(ids) // 60)]
+            ds = [B.signed(Vector(P[i]))[0] for i in ids]
+            ds = [d for d in ds if abs(d) < 1.0]
+            s[b] = (min(ds) - gap) if ds else 0.0
+        hist.append(round(float(np.abs(s).max()) * 1000, 1))
+        s = np.clip(circ(s) * 0.85, -max_shift - total, max_shift - total)
+        total += s
+        sv, rcv = at(s, az), at(rcs, az)
+        w = np.clip((rcv + fade - rh) / fade, 0, 1) * np.clip(rh / np.maximum(rcv, 1e-6), 0, 1) ** 2
+        rh = np.maximum(rh - sv * w, 0.0)
+        P[:, 0] = C[0] + ux * rh
+        P[:, 1] = C[1] + uy * rh
+    set_coords(ob, P)
+    g2 = crown_gaps(P, B)
+    return {'drop_mm': round(drop * 1000, 1), 'tilt_deg': tilt, 'shift_mm_min_max': [round(float(total.min()) * 1000, 1), round(float(total.max()) * 1000, 1)],
+            'rest_mm': hist, 'gap_before_mm': [None if x is None else round(x * 1000, 1) for x in g0],
+            'gap_after_mm': [None if x is None else round(x * 1000, 1) for x in g2]}
 
 
 def clear_neck_front(ob, B):
@@ -396,10 +494,91 @@ def clear_neck_front(ob, B):
     return int(kill.sum())
 
 
-def clear_face(ob, B):
+def soft_nape(ob, B):
+    """4.9.5b – kurze Frisuren ohne Halsring: Meshy-Tuchreste tief am Hals (mehr als 3,5 cm unter Mundhöhe) fallen weg, alles dazwischen wird
+    weich über die Linie gehoben (exponentiell gestaucht wie der Pony) statt ringsum waagrecht abgeschnitten; `hug_hairline` legt den Rand danach
+    an den Nacken."""
+    # 4.9.5b (2): der sichtbare Halsring entstand aus Meshy-Resten IM Hals (bis 4 cm unter der Haut, Analyse qa_tmp/b5b_stachel_an.py):
+    # `push_outside` schob sie nach außen, das Stauchen legte sie flach – eine waagrechte Scheibe um den Hals. Jetzt: was unterhalb von
+    # 2 cm über der Mundhöhe mehr als 8 mm in der Haut steckt, ist kein Haar und fällt weg; nichts wird mehr flach gestaucht. Der Rand am
+    # Nacken legt sich danach über `hug_hairline` an die Haut.
+    mk = B.mk
+    zc = mk['mouth'][2] - 0.01
+    me = ob.data
+    nf = len(me.polygons)
+    ctr = np.empty(nf * 3); me.polygons.foreach_get('center', ctr); ctr = ctr.reshape(nf, 3)
+    kill = ctr[:, 2] < zc - 0.035
+    inner = 0
+    for i in np.where((ctr[:, 2] < zc + 0.02) & ~kill)[0]:
+        sd, loc, nor = B.signed(Vector(ctr[i]))
+        if loc is not None and sd < -0.008:
+            kill[i] = True
+            inner += 1
+    bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.where(kill)[0]], context='FACES')
+    bm.to_mesh(me); bm.free(); me.update()
+    drop_small(ob, 30)
+    return [int(kill.sum()), inner]
+
+
+def lift_bangs(ob, B, K=0.008):
+    """4.9.5b – Pony und Strähnen vor den Augen weich über die Brauen heben statt abschneiden. Haaransatz-Linie L(x): über den Augen 6 mm über
+    der Braue, zu den Schläfen hin tiefer (bis 4,4 cm unter die Braue). Was darunter hängt und vor den Augenhöhlen liegt, wird exponentiell
+    gestaucht (z' = L − K·(1 − e^(−d/K))): die Spitzen behalten Form und Reihenfolge, nichts wird gelöscht, keine Zickzack-Kante."""
+    mk = B.mk
+    eye_y = (mk['eyeL'][1] + mk['eyeR'][1]) / 2
+    brow = mk['brow']
+    P = coords(ob)
+    ax = np.abs(P[:, 0])
+    side = np.clip((ax - 0.045) / 0.03, 0, 1); side = side * side * (3 - 2 * side)
+    L = brow + 0.006 - 0.02 * side
+    front = np.clip((P[:, 1] - (eye_y - 0.06)) / 0.035, 0, 1); front = front * front * (3 - 2 * front)
+    # 4.9.5b (2): nur vor den Augen anheben – Seitensträhnen neben Wange und Schläfe hängen frei (gestaucht wurden sie zu flachen Zacken)
+    wx = np.clip((0.078 - ax) / 0.02, 0, 1); wx = wx * wx * (3 - 2 * wx)
+    d = np.maximum(L - P[:, 2], 0)
+    zt = L - K * (1 - np.exp(-d / K))
+    dz = np.where(d > 0, (zt - P[:, 2]) * front * wx, 0.0)
+    disp = np.zeros_like(P); disp[:, 2] = dz
+    disp = group_smooth(ob, disp, 2, 0.4)
+    set_coords(ob, P + disp)
+    return int((np.abs(dz) > 1e-4).sum())
+
+
+def hug_hairline(ob, B, gap=0.004, band=0.045, k=0.75):
+    """4.9.5b – kein schwebender Abstand an Stirn, Schläfen und Nacken: im Band über dem Haaransatz (vorn über der Braue, hinten über der
+    Mundhöhe) wird der Abstand zur Haut über `gap` um bis zu 75 % verkürzt – am Rand am stärksten, nach oben auslaufend. Das Haar wird am Rand
+    dünner (wie echtes Haar am Ansatz), die Form darüber bleibt."""
+    mk = B.mk
+    brow = mk['brow']
+    zn = mk['mouth'][2] - 0.01
+    C, Rr = mk['skull']
+    P = coords(ob)
+    disp = np.zeros_like(P)
+    n = 0
+    for i, p in enumerate(P):
+        frontish = p[1] > C[1] - 0.03
+        z0 = brow - 0.05 if frontish else zn
+        if p[2] > z0 + band + 0.02 or p[2] < z0 - 0.06:
+            continue
+        sd, loc, nor = B.signed(Vector(p))
+        if loc is None or sd <= gap or sd > 0.04:
+            continue
+        w = 1.0 - min(max((p[2] - z0) / band, 0.0), 1.0)
+        pull = (sd - gap) * k * w
+        if pull > 1e-4:
+            disp[i] = -np.array(nor) * pull
+            n += 1
+    disp = group_smooth(ob, disp, 3, 0.45)
+    set_coords(ob, P + disp)
+    return n
+
+
+def clear_face(ob, B, soft=False):
     """Frisur: Gesicht frei. Nichts vor Augen, Nase und Mund (|x| < 5,5 cm, unter der Braue bis 1,5 cm unter das Kinn, vor den Augenhöhlen)
     und nichts vorn am Hals unter dem Kinn (Meshy-Kragenstücke). Lose Teile, die zu mehr als 35 % in der Zone liegen, fallen ganz weg
-    (keine angeschnittenen Strähnen-Reste), sonst nur die Flächen in der Zone. Läuft am Mann vor der Übertragung auf die Frau."""
+    (keine angeschnittenen Strähnen-Reste), sonst nur die Flächen in der Zone. Läuft am Mann vor der Übertragung auf die Frau.
+    4.9.5b `soft`: vor dem Gesicht werden keine Flächen mehr geschnitten (das gab die Zickzack-Kante), nur noch lose Teile und der Kragen;
+    den Pony hebt danach `lift_bangs`."""
     mk = B.mk
     eye_y = (mk['eyeL'][1] + mk['eyeR'][1]) / 2
     chin = mk['chin']
@@ -411,6 +590,10 @@ def clear_face(ob, B):
         collar = (np.abs(x) < 0.075) & (z < chin[2] + 0.005) & (y > 0.0)
         return face | collar
     inz = zone(P)
+    if soft:
+        def collar_only(Q):
+            x, y, z = Q[..., 0], Q[..., 1], Q[..., 2]
+            return (np.abs(x) < 0.075) & (z < chin[2] + 0.005) & (y > 0.0)
     w = weld_map(ob); me = ob.data
     n = int(w.max()) + 1
     parent = np.arange(n)
@@ -434,7 +617,7 @@ def clear_face(ob, B):
             kill_v |= m; parts += 1
     nf = len(me.polygons)
     ctr = np.empty(nf * 3); me.polygons.foreach_get('center', ctr); ctr = ctr.reshape(nf, 3)
-    kill_f = zone(ctr)
+    kill_f = collar_only(ctr) if soft else zone(ctr)
     bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
     faces = [bm.faces[i] for i in np.where(kill_f)[0]]
     bmesh.ops.delete(bm, geom=faces, context='FACES_ONLY')
@@ -578,6 +761,39 @@ def group_smooth(ob, X, iters, k=0.5, fixed=None):
     return Xg[w]
 
 
+def coat_skirt(P, Wg, names, g, depth=0.22, hips_share=0.35, half=0.07):
+    """Lange Mantelschöße (4.9.5b 3A): unter dem Schritt folgt der Stoff nicht mehr dem nächsten Bein-Dreieck (Knie knickt den Saum, zwischen
+    den Beinen reißt er), sondern Hüfte + beiden Oberschenkeln – links/rechts weich über die Körpermitte verteilt. Übergang über `depth`
+    unterhalb der Schritthöhe; Unterschenkel- und Fuß-Anteile wandern auf den Oberschenkel derselben Seite."""
+    arm = bpy.data.objects[f'SK_Arm_{g}']
+    M = arm.matrix_world
+    hd = lambda b: np.array(M @ arm.data.bones[b].head_local)
+    lL, lR = hd('J_Bip_L_UpperLeg'), hd('J_Bip_R_UpperLeg')
+    crotch = float(min(lL[2], lR[2])) - 0.04
+    s = np.clip((crotch - P[:, 2]) / depth, 0, 1)
+    s = s * s * (3 - 2 * s)
+    if not s.any():
+        return Wg
+    ix = {nm: i for i, nm in enumerate(names)}
+    W2 = Wg.copy()
+    for side in ('L', 'R'):
+        up = ix[f'J_Bip_{side}_UpperLeg']
+        for b in (f'J_Bip_{side}_LowerLeg', f'J_Bip_{side}_Foot', f'J_Bip_{side}_ToeBase'):
+            if b in ix:
+                W2[:, up] += W2[:, ix[b]]; W2[:, ix[b]] = 0
+    # Seite aus der Lage zwischen den beiden Hüftgelenken
+    ax = lL[:2] - lR[:2]; mid = (lL[:2] + lR[:2]) / 2
+    u = ((P[:, :2] - mid) @ ax) / max(float(ax @ ax) ** 0.5, 1e-6)
+    sl = np.clip(0.5 + u / (2 * half), 0, 1); sl = sl * sl * (3 - 2 * sl)
+    Ws = np.zeros_like(Wg)
+    Ws[:, ix['J_Bip_C_Hips']] = hips_share
+    Ws[:, ix['J_Bip_L_UpperLeg']] = (1 - hips_share) * sl
+    Ws[:, ix['J_Bip_R_UpperLeg']] = (1 - hips_share) * (1 - sl)
+    # ganz unten nur noch das Schoß-Muster, oben weich aus den (umverteilten) Körpergewichten
+    W2 /= np.maximum(W2.sum(1, keepdims=True), 1e-9)
+    return Wg * (1 - s[:, None]) + (W2 * 0.35 + Ws * 0.65) * s[:, None]
+
+
 def skin_and_keys(ob, g, rec):
     """Gewichte (höchstens 4 Knochen) und 18 Shape Keys vom nächsten Körper-Dreieck."""
     bd = body_data(g)
@@ -615,12 +831,30 @@ def skin_and_keys(ob, g, rec):
         if far.any():
             Ws = group_smooth(ob, Wg, 12, 0.6)
             Wg = Wg * (1 - far[:, None]) + Ws * far[:, None]
+        if rec.get('coat'):
+            Wg = coat_skirt(P, Wg, names, g)
     # höchstens 4 Einflüsse, normiert
     idx = np.argsort(-Wg, axis=1)[:, :4]
     top = np.take_along_axis(Wg, idx, 1)
     top = np.maximum(top, 0); top /= np.maximum(top.sum(1, keepdims=True), 1e-9)
     # Shape Keys glätten (Felder sind auf der Haut schon glatt; hier nur Treppen durch Dreiecks-Wechsel)
     Ks = np.stack([group_smooth(ob, Kg[k], 2, 0.5) for k in range(len(KEYS))])
+    R = rec.get('keyspread', 0)
+    if R:
+        # mehrlagige Teile (Hemd unter Leder, Halstuch über Kragen): Lagen, die nah beieinander liegen, bekommen dieselbe Verschiebung – sonst
+        # wandern sie an den Enden der Körper-Regler auseinander (Spalt zwischen Halstuch und Ausschnitt, Falten stechen durch die Nachbarlage)
+        from mathutils.kdtree import KDTree
+        kd = KDTree(n)
+        for i, p in enumerate(P):
+            kd.insert(Vector(p), i)
+        kd.balance()
+        Kr = np.empty_like(Ks)
+        for i, p in enumerate(P):
+            nb = kd.find_range(Vector(p), R)
+            jj = np.fromiter((x[1] for x in nb), np.int64, len(nb))
+            w = (1.0 - np.fromiter((x[2] for x in nb), np.float64, len(nb)) / R) ** 2 + 1e-4
+            Kr[:, i] = np.einsum('j,kjc->kc', w / w.sum(), Ks[:, jj])
+        Ks = Kr
     me = ob.data
     ob.vertex_groups.clear()
     vgs = [ob.vertex_groups.new(name=nm) for nm in names]
@@ -693,14 +927,16 @@ def hat_squeeze(ob, g):
 
 # ---------------------------------------------------------------- Ausgabe
 def export_skinned(ob, g, path):
+    _hand_tuned_guard(path)
     arm = bpy.data.objects[f'SK_Arm_{g}']
     ob.parent = arm
     ob.matrix_parent_inverse = arm.matrix_world.inverted()
     for md in list(ob.modifiers):
         ob.modifiers.remove(md)
     md = ob.modifiers.new('Armature', 'ARMATURE'); md.object = arm
-    for o in bpy.context.view_layer.objects:
-        o.select_set(False)
+    for o in list(bpy.context.view_layer.objects):
+        if o is not None:
+            o.select_set(False)
     show(ob, True); show(arm, True)
     ob.select_set(True); arm.select_set(True)
     bpy.context.view_layer.objects.active = ob
@@ -744,6 +980,8 @@ def run_item(name):
         if rec.get('lift'):
             lf = rec['lift'][1] - rec['lift'][0] * Rf[2] / Rm[2]
             set_coords(obf, coords(obf) + np.array([0.0, 0.0, lf]))
+        if rec.get('seat'):
+            info0['seat_female'] = seat_hat(obf, Bf, **rec['seat'])
         push_outside(obf, Bf, rec['off'], smooth=1)
         finf = {'face_push': push_faces_outside(obf, Bf, clear=min(rec['off'], 0.0025)), 'inside_final': inside_count(obf, Bf, 0.0)[0]}
         for g, ob, info in (('male', obm, info0), ('female', obf, finf)):

@@ -155,7 +155,20 @@ export class GameRenderer {
     this.gl.toneMappingExposure = RENDER_LOOK.exposure;
     addEventListener('resize', () => this.resize());
     screen.orientation?.addEventListener?.('change', () => setTimeout(() => this.resize(), 120));
+    // 4.9.5b: Zeichenpuffer und Kamera folgen der tatsächlichen Canvas-Größe (keine CSS-Streckung, auch wenn sich nur das Element ändert)
+    if (typeof ResizeObserver === 'function') {
+      let lw = 0, lh = 0;
+      new ResizeObserver(() => {
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (w > 0 && h > 0 && (w !== lw || h !== lh)) { lw = w; lh = h; this.resize(); }
+      }).observe(canvas);
+    }
   }
+
+  /** 4.9.5b: CSS-Größe der Zeichenfläche (Fallback: Fenster) – Grundlage für Puffergröße und Seitenverhältnis aller Kameras */
+  viewWidth(): number { return this.canvas.clientWidth || innerWidth; }
+  viewHeight(): number { return this.canvas.clientHeight || innerHeight; }
+  viewAspect(): number { return this.viewWidth() / Math.max(1, this.viewHeight()); }
 
   /** Szene und Kamera setzen (Bühnenwechsel): die Nachbearbeitung wird umgehängt, nicht neu gebaut (4.7E) */
   setView(scene: Scene, camera: Camera) {
@@ -397,12 +410,12 @@ export class GameRenderer {
 
   /** Pixelverhältnis aus der Auflösungs-Einstellung, gedeckelt durch die Stufe (4.94A), höchstens 4K-Pixel */
   basePixelRatio(): number {
-    return Math.min(renderPixelRatio(this.resolution, innerWidth, innerHeight, window.devicePixelRatio || 1), this.dprCap());
+    return Math.min(renderPixelRatio(this.resolution, this.viewWidth(), this.viewHeight(), window.devicePixelRatio || 1), this.dprCap());
   }
 
   resize() {
-    const w = innerWidth;
-    const h = innerHeight;
+    const w = this.viewWidth();
+    const h = this.viewHeight();
     this.gl.setPixelRatio(this.pixelRatio());
     this.gl.setSize(w, h, false);
     this.composer?.setSize(w, h, false);

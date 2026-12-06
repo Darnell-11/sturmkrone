@@ -1,6 +1,6 @@
 # Patch 4.9.5 – Bärte als eigene Netze auf der Gesichtshaut des Männerkörpers (Schalen-Technik).
 #
-#   blender --background --python tools/blender/hero495/beards495.py
+#   blender --background --python tools/blender/hero495/beards495.py [-- <stil> …]   (mit Stil-Namen: nur diese, Textur bleibt)
 #
 # Je Stil wird die Gesichtshaut in der Bart-Zone (aus den Merkmalen body_male_marks.json: Nase, Mund, Kinn, Ohren) herausgelöst und in
 # mehreren Schalen entlang der Hautnormale aufgebaut (Abstand bis `depth`, am Rand der Zone weich auf 0). Alle Schalen lesen EINE kachelbare
@@ -72,16 +72,19 @@ def soft(v, w=0.004):
     return np.clip(v / w + 0.5, 0, 1)
 
 
-def masks(Q):
-    """Bart-Zonen als Funktion der Lage (nach dem Unterteilen neu ausgewertet). Rückgabe: {stil: Maske}, Kinn-Faktor, Kopf-Bereich."""
+def masks(Q, sk=1.0):
+    """Bart-Zonen als Funktion der Lage (nach dem Unterteilen neu ausgewertet). Rückgabe: {stil: Maske}, Kinn-Faktor, Kopf-Bereich.
+    `sk` > 1 (4.9.5b, nur Vollbart): breitere, tiefer ansetzende Übergänge an Wangenlinie, Ohr und Hals – der Rand läuft weich aus."""
     x, y, z = Q[:, 0], Q[:, 1], Q[:, 2]
     ax = np.abs(x)
+    wide = sk - 1.0
     no_ear = 1 - soft(ax - (EAR_X - 0.018), 0.004)          # die Ohrmuschel steht seitlich ab: nie Bart darauf
-    front = soft(y - (EAR_Y + 0.006), 0.01) * no_ear         # vor der Ohr-Vorderkante
-    head = soft(z - (CHIN[2] - 0.024), 0.016)                 # läuft 1,6 – 3,2 cm unter dem Kinn weich aus (nie als Kragen am Hals)
+    front = soft(y - (EAR_Y + 0.006 + 0.004 * wide), 0.01 * sk) * no_ear         # vor der Ohr-Vorderkante
+    # läuft 1,6 – 3,2 cm unter dem Kinn weich aus (nie als Kragen am Hals); Vollbart: Auslauf von Kinnhöhe bis 3,4 cm darunter
+    head = soft(z - (CHIN[2] - 0.024 + 0.006 * wide), 0.016 * sk)
     no_lips = 1.0 - soft(1 - ((ax / 0.027) ** 2 + ((z - MOUTH[2] - 0.0005) / 0.0068) ** 2), 0.5) * (y > MOUTH[1] - 0.025)
     nose_base = NOSE[2] - 0.016
-    upper = soft((nose_base - 0.002 + 0.55 * ax) - z, 0.011) * soft((EAR_Z - 0.008) - z, 0.01)
+    upper = soft((nose_base - 0.002 - 0.004 * wide + 0.55 * ax) - z, 0.011 * sk) * soft((EAR_Z - 0.008) - z, 0.01)
     neck_back = soft((CHIN[2] - 0.012) - z, 0.01) * soft((CHIN[1] - 0.05) - y, 0.02)   # Unterkiefer hinten: nicht in den Nacken
     full = front * head * upper * no_lips * (1 - neck_back)
     mous_band = soft(z - (MOUTH[2] + 0.004), 0.003) * soft((NOSE[2] - 0.0115 + 0.25 * ax) - z, 0.003) * soft(0.034 - ax, 0.006)
@@ -90,8 +93,17 @@ def masks(Q):
     chin = soft(0.026 - ax, 0.008) * soft((MOUTH[2] - 0.011) - z, 0.004) * soft(z - (CHIN[2] - 0.022), 0.008) * soft(y - (CHIN[1] - 0.035), 0.012)
     side = soft(ax - 0.062, 0.008) * no_ear * soft(y - (EAR_Y + 0.008), 0.006) * soft((EAR_Y + 0.036) - y, 0.008) *         soft(z - (EAR_Z - 0.058), 0.008) * soft((EAR_Z + 0.01) - z, 0.006)
     chinK = soft(0.05 - ax, 0.03) * soft((MOUTH[2] - 0.01) - z, 0.02)   # Bart hängt am Kinn und unter dem Kiefer länger
+    # Block C2 Feinschliff (Vollbart): die Unterkante folgt der Kieferlinie statt einer waagrechten Kante unter dem Kinn – 1 cm unter der
+    # Kinnspitze, zum Kieferwinkel hin parabolisch bis 0,8 cm unter die Kieferlinie (kein Kasten unter dem Kiefer), weich über 1,4 cm
+    jz = CHIN[2] + 0.0234
+    zl = (CHIN[2] - 0.010) + ((jz - 0.008) - (CHIN[2] - 0.010)) * np.clip(ax / 0.062, 0, 1.2) ** 2
+    jaw_hug = soft(z - zl, 0.014)
+    # Wangen-Oberkante: zum Ohr hin runder (Bogen statt schräger Gerade) und tiefer angesetzt
+    # Block C2.5: weichere Wangenkante – Übergang 1,8 → 3,2 cm breit (Mitte 3 mm höher, damit der dichte Teil gleich tief beginnt), zum Ohr 2,2 cm
+    cheek = soft((nose_base - 0.001 + 0.42 * ax + 3.2 * np.maximum(ax - 0.04, 0) ** 2) - z, 0.032) * soft((EAR_Z - 0.010) - z, 0.022)
+    vb = front * jaw_hug * cheek * no_lips * (1 - neck_back)
     return {'stoppeln': np.maximum(full, moustache), 'schnurrbart': moustache, 'kinnbart': np.maximum(chin, moustache),
-            'koteletten': side, 'vollbart': np.maximum(full, moustache)}, chinK, head
+            'koteletten': side, 'vollbart': np.maximum(vb, moustache)}, chinK, (np.ones_like(z) if sk > 1 else head)
 
 
 # Stil: (Schalen, Tiefe in m, Kinn-Zuschlag, Stoppel-Spalte, Unterteilungen)
@@ -100,8 +112,20 @@ STYLES = {
     'schnurrbart': (3, 0.004, 0.0, False, 2),
     'kinnbart':    (3, 0.005, 0.8, False, 1),
     'koteletten':  (3, 0.003, 0.0, False, 1),
-    'vollbart':    (4, 0.0055, 0.9, False, 1),
+    # 4.9.5b: Vollbart flach am Kiefer (5,5 → 1,6 mm, am Kinn 2 statt 10 mm; mit 2,8 mm wirkte er im Vergleich noch wie ein Block) – siehe EDGE
+    'vollbart':    (4, 0.0016, 0.25, False, 1),
 }
+# Rand und Dichte je Stil: (Masken-Breite sk, Rand-Anstieg, Abnahme je Schale, Höchstwert je Schale). Die Eckpunkt-Alpha ist im Shader die
+# Auflöse-Schwelle (heroKit.ts BEARD_GLSL): unter 1 scheint zwischen den Strähnen die Haut durch, die innerste Schale ist kein dunkler Filz mehr.
+# Vollbart: Rand-Anstieg 1,0 (Alpha = Maske) – die Dichte erreicht ihr Maximum erst in der Mitte der Übergangszone, Wange und Hals laufen
+# über 2 – 3 cm in einzelne Strähnen aus; Höchstwerte ≤ 0,56: die Lücken zwischen den Strähnen bleiben offen (kein Filz), ~ 70 % der Strähnen stehen
+# Block C2 Feinschliff: in der Mitte dichter (0,56 → 0,72: die Löcher bis auf die dunkle Innenschale wirkten wie ein Schwamm), zum Rand wie bisher
+EDGE = {'vollbart': (2.0, 1.0, 0.03, (0.72, 0.64, 0.56, 0.48))}
+# Höhe der Schalen ∝ Maske^THICK_POW: am Rand (Wangenkante, Kiefer, Hals) liegt der Bart bündig auf der Haut statt als Absatz abzustehen
+THICK_POW = {'vollbart': 2.0}
+# Block C2.5: Eckpunkt-Blau = Büschel-Tiefe im Shader (heroKit.ts BEARD_GLSL: Büschel heller/dunkler, satter Ansatz); 0 = alter Stand (übrige Bärte)
+DEPTH_VAR = {'vollbart': 1.0}
+EDGE_STD = (1.0, 1.6, 0.12, (1.0, 1.0, 1.0, 1.0))
 # grobe Gesichtszone (alle Stile liegen darin): vor dem Hinterkopf, zwischen Hals und Augen
 _fx, _fy, _fz = P[:, 0], P[:, 1], P[:, 2]
 FACE = (_fy > EAR_Y - 0.01) & (_fz > CHIN[2] - 0.065) & (_fz < EAR_Z + 0.02)
@@ -168,13 +192,14 @@ def subdivide(tri, A):
 
 def build(style):
     layers, depth, chinAdd, stub, subdiv = STYLES[style]
+    sk, aK, aStep, aMax = EDGE.get(style, EDGE_STD)
     tri = T[FACE[T].all(1)]
     used = np.unique(tri)
     remap = -np.ones(nV, np.int64); remap[used] = np.arange(len(used))
     tri = remap[tri]
     # Felder je Punkt: Lage, Normale, Gewichte, Keys (flach (n, 18·3)); die Masken werden nach dem Unterteilen an der neuen Lage ausgewertet
     A = [P[used], N[used], W[used], K[:, used].transpose(1, 0, 2).reshape(len(used), -1)]
-    m0 = masks(A[0])[0][style]
+    m0 = masks(A[0], sk)[0][style]
     keep = m0[tri].max(1) > 0.0
     # Nachbarn der Zone mitnehmen (Dreiecke am Rand werden erst nach dem Unterteilen fein beschnitten)
     vin = np.zeros(len(used), bool); vin[tri[keep].ravel()] = True
@@ -182,7 +207,7 @@ def build(style):
     for _ in range(subdiv):
         tri, A = subdivide(tri, A)
     Pu, Nu, Wu, Ku = A
-    ms, ck, hd = masks(Pu)
+    ms, ck, hd = masks(Pu, sk)
     wu = ms[style] * hd
     tri = tri[(wu[tri].max(1) > 0.03) & (wu[tri].min(1) > 0.0)]
     u2 = np.unique(tri)
@@ -190,7 +215,7 @@ def build(style):
     Pu, Nu, Wu, Ku, wu, cku = Pu[u2], Nu[u2], Wu[u2], Ku[u2], wu[u2], ck[u2]
     Nu = Nu / np.maximum(np.linalg.norm(Nu, axis=1), 1e-9)[:, None]
     Ku = Ku.reshape(len(Pu), len(KEYS), 3).transpose(1, 0, 2)
-    thick = depth * wu * (1 + chinAdd * cku)
+    thick = depth * wu ** THICK_POW.get(style, 1.0) * (1 + chinAdd * cku)
     # UV in Metern Haut / TILE: Bogenlänge um die Kopfachse (u), Höhe (v; v wächst nach oben, Strähnen hängen nach unten)
     ang = np.arctan2(Pu[:, 0], Pu[:, 1] - SKC[1])
     rad = np.hypot(Pu[:, 0], Pu[:, 1] - SKC[1])
@@ -206,9 +231,9 @@ def build(style):
         base = len(verts)
         verts.extend(off.tolist())
         uvs.extend(np.stack([uL, vL + h * COMB / TILE], 1).tolist())
-        a = np.clip(wu * 1.6 - 0.12 * L, 0, 1)
+        a = np.clip(wu * aK - aStep * L, 0, aMax[min(L, len(aMax) - 1)])
         one = np.ones_like(wu)
-        cols.extend(np.stack([one * h, one * (1.0 if stub else 0.0), one * 0.0, a], 1).tolist())
+        cols.extend(np.stack([one * h, one * (1.0 if stub else 0.0), one * DEPTH_VAR.get(style, 0.0), a], 1).tolist())
         lay.extend([L] * nU)
         faces.extend((tri + base).tolist())
     mesh = bpy.data.meshes.new(f'beard_{style}')
@@ -254,7 +279,12 @@ def build(style):
     bpy.data.objects.remove(ob, do_unlink=True)
 
 
-strand_tex()
+# Aufruf ohne Angabe: Textur und alle Stile; mit Stil-Namen nur diese (die gemeinsame Textur bleibt dann unverändert)
+import sys
+_only = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+if not _only:
+    strand_tex()
 for s in STYLES:
-    build(s)
+    if not _only or s in _only:
+        build(s)
 print('OK')

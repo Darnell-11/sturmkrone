@@ -1,6 +1,6 @@
 import { CREW_BY_ID, defaultParty } from '../../data/crew';
 import { officerSlots } from '../../data/crewTiers';
-import { defaultLook, type CharacterLook } from '../../data/characterParts';
+import { defaultLook, genderOf, heroHair, type CharacterLook } from '../../data/characterParts';
 import { defaultProgress, defaultShip, SAVE_VERSION, type Faction, type FightStyle, type SaveData, type SkillState } from './types';
 import { finiteOr } from '../sanitize';
 import { legacyUpToEvo } from '../../data/shipEvolution';
@@ -21,7 +21,8 @@ export function lookFromLegacy(raw: unknown, faction: Faction, style: FightStyle
   const l = defaultLook(faction);
   if (raw && typeof raw === 'object') {
     const r = raw as Record<string, unknown>;
-    const hairMap: Record<string, CharacterLook['hair']> = { kurz: 'kurz', zopf: 'zopf', lang: 'lang', igel: 'igel', glatze: 'glatze' };
+    // 4.9.5b: alte Frisuren über die Übersetzung der realistischen Frisuren (Grundfigur der Vorgabe)
+    const hairMap: Record<string, CharacterLook['hair']> = Object.fromEntries(['kurz', 'zopf', 'lang', 'igel', 'glatze'].map((h) => [h, heroHair(h, genderOf(l))]));
     const hatMap: Record<string, CharacterLook['hat']> = {
       dreispitz: 'dreispitz', bandana: 'bandana', kochmuetze: 'kochmuetze', muetze: 'muetze',
       suedwester: 'suedwester', helm: 'helm', keine: 'keiner',

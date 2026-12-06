@@ -1,3 +1,4 @@
+import type { ActionStyleId } from '../data/actionStyles';
 import { CylinderGeometry, Group, Mesh, SphereGeometry, Vector3 } from 'three';
 import { CombatFx } from '../combat/fx';
 import type { StyleId } from '../data/animations';
@@ -7,11 +8,13 @@ import type { CharacterAssets } from '../entities/character/assets';
 import { AbilityRunner, castClip, type AbilityTarget } from '../faji/abilities';
 import { addOutlines } from '../render/outline';
 import { toon } from '../render/toon';
-import { EditorStage } from './editorStage';
+import { EditorStage, shiftView } from './editorStage';
 import { ParticleSystem } from './particles';
 
 /** Vorschau im Faji-Baum: die eigene Figur zeigt jede Fähigkeit an Übungspuppen. */
 export class SkillStage extends EditorStage {
+  /** 4.9.5b: die Klassen-Vorschau zeigt die Waffen der Klasse auch in Unterwäsche */
+  protected bareUndressed = false;
   private fx: CombatFx;
   private sparks: ParticleSystem;
   private dust: ParticleSystem;
@@ -58,8 +61,8 @@ export class SkillStage extends EditorStage {
     });
   }
 
-  override show(assets: CharacterAssets, look: CharacterLook, style: StyleId) {
-    super.show(assets, look, style);
+  override show(assets: CharacterAssets, look: CharacterLook, style: StyleId, act?: ActionStyleId | null) {
+    super.show(assets, look, style, act);
     this.resetCaster();
   }
 
@@ -99,8 +102,8 @@ export class SkillStage extends EditorStage {
     cam.fov = portrait ? 50 : 38;
     cam.position.set(1.6, 4.4, portrait ? 13.5 : 12.5);
     cam.lookAt(new Vector3(1.6, 1, 0));
-    if (portrait) cam.setViewOffset(1000, 1000, 0, panelFraction * 520, 1000, 1000);
-    else cam.setViewOffset(1000, 1000, panelFraction * 330, 0, 1000, 1000);
+    if (portrait) shiftView(cam, 0, panelFraction * 0.52);
+    else shiftView(cam, panelFraction * 0.33, 0);
     cam.updateProjectionMatrix();
   }
 }

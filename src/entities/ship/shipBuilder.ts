@@ -370,7 +370,7 @@ export function buildShip(c: ShipClass, look: ShipLook, hero = false, evo: ShipE
  * 4096²-Decktextur erneut hoch (180 – 210 ms im ersten Bild, in dem es erschien).
  */
 let deckKitCache: { src: Texture; tex: Texture; pbr: ReturnType<typeof toonPbr> } | null = null;
-function shipDeckKit() {
+export function shipDeckKit() {
   const src = deckTexture();
   if (deckKitCache && deckKitCache.src === src) return deckKitCache;
   const tex = markShared(src.clone());

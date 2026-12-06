@@ -327,8 +327,9 @@ describe('4.7D.1 · Ablauf: Face-Off → Aussehen (ohne Waffen) → Klassen-Show
     // Vorschau unbewaffnet, ohne Angriffs-Knöpfe
     expect(ed).toMatch(/this\.o\.isNew \? 'faust'/);
     expect(ed).toMatch(/o\.isNew \? '' : '<button class="mini" data-p="attack">/);
-    // Aussehen bleibt vollständig: Körperbau, Geschlecht, Gesicht, Frisur, Bart, Hut, Kleidung, Mantel
-    for (const k of ["'Statur'", "'Geschlecht'", "'Augenfarbe'", "'Frisur'", "'Bart'", "'Kopfbedeckung'", "'Oberteil'", "'Mantel'"]) expect(ed).toContain(k);
+    // Aussehen bleibt vollständig: Körperbau, Geschlecht, Gesicht, Frisur, Bart, Hut, Kleidung, Umhang (Block C2: die Hero-Figuren tragen
+    // Umhänge auf eigenem Platz – der alte Abschnitt „Mantel“ der VRoid-Figuren ist entfallen)
+    for (const k of ["'Statur'", "'Geschlecht'", "'Augenfarbe'", "'Frisur'", "'Bart'", "'Kopfbedeckung'", "'Oberteil'", "'Umhang'"]) expect(ed).toContain(k);
   });
 
   it('Game: „Neues Spiel“ öffnet den Face-Off; Editor → Showcase; „Abenteuer starten“ beginnt das Spiel (und damit den Prolog)', () => {

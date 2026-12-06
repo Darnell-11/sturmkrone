@@ -11,7 +11,9 @@ import sharp from 'sharp';
 
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const HERO = join(root, 'public', 'assets', 'characters', 'hero495');
-const WEAR = join(HERO, 'wear');
+// Fit-Studio: HERO495_WEAR_DIR = Zwischenordner (nur Fremdobjekte entfernen, keine Karten, Körper-Ordner unberührt)
+const STAGE = process.env.HERO495_WEAR_DIR || '';
+const WEAR = STAGE || join(HERO, 'wear');
 const TMP = join(root, 'qa_tmp', 'c495', 'wear');
 const only = new Set(process.argv.slice(2));
 const STRAY = /^(Cube|Icosphere|Sphere|Plane|Camera|Light|Suzanne)(\.\d+)?$/;
@@ -34,7 +36,7 @@ async function clean(path) {
 }
 
 const stem = (f) => f.replace(/_(male|female)\.glb$/, '').replace(/_hat$/, '');
-for (const dir of [HERO, WEAR]) {
+for (const dir of STAGE ? [WEAR] : [HERO, WEAR]) {
   if (!existsSync(dir)) continue;
   for (const f of readdirSync(dir).filter((x) => x.endsWith('.glb'))) {
     if (only.size && !only.has(stem(f)) && dir === WEAR) continue;
@@ -45,14 +47,14 @@ for (const dir of [HERO, WEAR]) {
 }
 // Bart: Daten-Textur (R Helligkeit, G Länge, B Auflösen, A Stoppeln) verlustfrei MIT Alpha – die Kanäle sind Schwellwerte, keine Farbe
 const beardSrc = join(TMP, 'beard', 'beard_tex.png');
-if (existsSync(beardSrc) && (!only.size || only.has('beard'))) {
+if (!STAGE && existsSync(beardSrc) && (!only.size || only.has('beard'))) {
   const dst = join(WEAR, 'beard_tex.webp');
   // exact: die Kanäle unter Alpha 0 sind Daten (Länge, Auflösen) – ohne `exact` überschreibt der Kodierer sie (847 000 von 858 000 Pixeln)
   await sharp(beardSrc).webp({ lossless: true, effort: 6, exact: true }).toFile(dst);
   console.log('karte', 'beard_tex.webp', (statSync(dst).size / 1024).toFixed(0), 'KB');
 }
 // Karten: Farbe sRGB-WebP q88, Relief und ORM verlustarm (q95), 2048 bzw. 1024 wie aus Blender
-if (existsSync(TMP)) {
+if (!STAGE && existsSync(TMP)) {
   for (const t of readdirSync(TMP)) {
     if (only.size && !only.has(t)) continue;
     // Bart: nur die Daten-Textur oben (die Farbe rechnet der Shader aus Haarfarbe und Helligkeitskanal)

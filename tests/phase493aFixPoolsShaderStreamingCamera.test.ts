@@ -68,8 +68,8 @@ describe('Instanz-Pool der Kampf-Effekte (Zero-GC, Hüllkugel)', () => {
 });
 
 describe('Gemeinsamer Shader-Pool', () => {
-  it('Budget 175; durchscheinende doppelseitige Materialien zeichnen in EINEM Durchgang (Effekt-Schmiede ab Werk)', () => {
-    expect(SHADER_BUDGET).toBe(175);
+  it('Budget 167 (4.9.5b); durchscheinende doppelseitige Materialien zeichnen in EINEM Durchgang (Effekt-Schmiede ab Werk)', () => {
+    expect(SHADER_BUDGET).toBe(167);
     const m = new MeshBasicMaterial({ transparent: true, side: DoubleSide });
     expect(singlePass(m).forceSinglePass).toBe(true);
     const keep = new MeshBasicMaterial({ transparent: true, side: DoubleSide });

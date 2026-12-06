@@ -1,3 +1,4 @@
+import { armHeroWeapons, armPlayerHeroWeapon } from '../entities/character/heroWeapons';
 import { TargetFrame } from '../ui/targetFrame';
 import { MmoClient, type PartyWarn, type PendingInvite } from '../net/mmoClient';
 import { PartyPlates } from '../ui/partyPlates';
@@ -43,10 +44,12 @@ import { defaultLook, randomLook, type CharacterLook } from '../data/characterPa
 import { WEATHER, type WeatherId } from '../data/world';
 import { CharacterAssets } from '../entities/character/assets';
 import { Character } from '../entities/character/character';
+import { setHeroAnisotropy } from '../entities/character/heroFace';
 import { Vector3, type ShaderMaterial } from 'three';
 import { assetPool } from './assetStreamingPool';
 import { vfxMeshesReady } from '../graphics/vfxMeshes';
 import { SkyProbe } from '../render/ibl';
+import { enterStudio, holdStudio, leaveStudio } from '../render/studioLook';
 import { preload } from './preload';
 import { LoadingScreen } from '../ui/loadingScreen';
 import { runSteps, tick } from './yield';
@@ -70,7 +73,16 @@ import { detectWebGpu, AutoQuality, benchmarkGpu, detectTier, gatherDeviceInfo, 
 import { GameRenderer } from '../render/renderer';
 import { setTexDetail } from '../render/texDetail';
 import { forgePrewarm, forgeSizeForTier } from '../graphics/pbrMaterialForge';
-import { CharacterEditor, heroFixedLook, styleIdOf, underwearLook, type EditorGearHost, type EditorResult } from '../ui/editor';
+import type { CharacterEditor, EditorGearHost, EditorResult } from '../ui/editor';
+import { editorStageShift, heroFixedLook, styleIdOf, underwearLook } from '../ui/editorLooks';
+
+/** Block C2: der Charakter-Editor (Code, Theme-Bausteine, Editor-Daten) ist ein eigener Teil des Builds und lädt erst beim Öffnen */
+type EditorModule = typeof import('../ui/editor');
+let editorModule: EditorModule | null = null;
+let editorLoading: Promise<EditorModule> | null = null;
+function loadEditorModule(): Promise<EditorModule> {
+  return (editorLoading ??= import('../ui/editor').then((m) => (editorModule = m)));
+}
 import { Hud, type SeaView } from '../ui/hud';
 import { HelmDial } from '../ui/helmDial';
 import { SectorBanner } from '../ui/sectorBanner';
@@ -393,6 +405,8 @@ export class Game {
     this.forgeMs = forgePrewarm(forgeSizeForTier(this.settings.data.quality ?? this.detected.tier), Math.min(startTier.anisotropy, caps.getMaxAnisotropy()));
     // Alle Modell-Texturen (Figuren, Blender-Bauten) laden mit derselben Filterung wie die gemalten
     preload.setAnisotropy(Math.min(startTier.anisotropy, caps.getMaxAnisotropy()));
+    // 4.9.5b: Hero-Figuren (Gesicht, Kleidung, Haar) immer mit der höchsten anisotropen Filterung der Grafikkarte – scharf auch unter flachem Winkel
+    setHeroAnisotropy(caps.getMaxAnisotropy());
     this.world = new SeaWorld(deferWorld);
     this.world.env.maxTex = caps.maxTextureSize;
     this.world.warmHook = (o) => this.renderer.warmObject(o);
@@ -648,6 +662,8 @@ export class Game {
       this.overlay.setVisible(next === 'play' || next === 'pause');
       this.updateTouchVisibility();
       if (next !== 'play') this.input.releaseAll();
+      // 3B-Abschluss: die Meshy-Waffe der Spielfigur erst im Spiel (im Menü kostete sie ein Programm)
+      else armPlayerHeroWeapon();
     });
 
     document.addEventListener('visibilitychange', () => {
@@ -719,6 +735,8 @@ export class Game {
     const chars = this.assets ? this.assets.load().catch((e) => { console.error(e); this.hud.toast('Figuren konnten nicht geladen werden – prüfe die Verbindung.', 5); }) : Promise.resolve();
     this.warmExtras = chars.then(() => this.world.warmupExtras(this.renderer.gl, () => this.renderer.precompile(this.world.scene, this.world.camera))).catch((e) => { console.error(e); });
     void this.warmExtras?.then(() => audio.bank.prefetch(BANK_PRELOAD));
+    // 4.9.5b, Block B: Meshy-Waffen der Figuren (Spielfigur, Editor, Mitspieler) laden erst ab hier auf Abruf
+    void this.warmExtras?.then(() => armHeroWeapons());
     // 4.94A: prozedurale 2K-Geländekarten (nur „Kino Ultra“) erst nach Hauptmenü UND Vorwärmen – im Hintergrund, 0 Bytes Download
     void this.warmExtras?.then(() => this.world.armTerrain2k());
     // 4.93A-Fix: Kino-Effekt-Netze und Raid-Boss-Modelle streamt der AssetStreamingPool erst jetzt (nicht mehr vor dem Hauptmenü)
@@ -844,8 +862,15 @@ export class Game {
     }
     // 4.6G: Welt-Meldungen (Ereignisse, Krieg) nicht über die Studio-Bühne legen – Klasse nur beim Wechsel setzen
     const inStudio = this.state.is('editor') && !!this.stage;
-    if (inStudio !== this.studioShown) { this.studioShown = inStudio; document.documentElement.classList.toggle('in-studio', inStudio); }
+    if (inStudio !== this.studioShown) {
+      this.studioShown = inStudio;
+      document.documentElement.classList.toggle('in-studio', inStudio);
+      // 4.9.5b: Studio-Licht statt der Figuren-Werte der letzten Tageszeit; beim Verlassen kommen die Werte der Welt zurück
+      if (inStudio) enterStudio(this.renderer.gl);
+      else { leaveStudio(this.skyProbe.enabled); this.skyProbe.refresh(); }
+    }
     if (this.state.is('editor') && this.stage) {
+      holdStudio(this.renderer.gl);
       // Kompassleiste gehört zum Spiel: im Editor und in den Fenstern (Inventar, Fähigkeiten) nicht darüber zeigen
       this.compass.setVisible(false);
       // Studio: neutrale Farbstimmung, nicht die der letzten Tageszeit
@@ -857,9 +882,13 @@ export class Game {
       // ein laufendes Impact-Bild nie im Editor stehen lassen (der Filter liegt auf dem Canvas) – außer den Impact-Frames der
       // Ultimate-Vorschau im Klassen-Showcase (4.7D.1)
       this.impactOverlay.apply('none', 0, 0, '#fff', frameDt);
-      const portrait = innerHeight > innerWidth || innerWidth < 700;
+      // 4.9.5b: Seitenverhältnis aus der echten Canvas-Größe (die Bühnen verschieben den Ausschnitt jetzt ohne es zu verbiegen)
+      const vw = this.renderer.viewWidth(), vh = this.renderer.viewHeight();
+      const portrait = vh > vw || vw < 700;
       const sk = this.stage instanceof SkillStage;
-      this.stage.frame(innerWidth / innerHeight, portrait, portrait ? (sk ? 0.64 : 0.48) : Math.min(sk ? 520 : 420, innerWidth * (sk ? 0.52 : 0.44)) / innerWidth);
+      // Block C2: der Charakter-Editor liegt in einem zentrierten Rahmen (ui/uiTheme.ts) – die Figur steht in dessen freier Fläche
+      if (this.editor) { const fs = editorStageShift(vw, vh); this.stage.frame(vw / Math.max(1, vh), fs.portrait, fs.fraction); }
+      else this.stage.frame(vw / Math.max(1, vh), portrait, portrait ? (sk ? 0.64 : 0.48) : Math.min(sk ? 520 : 420, vw * (sk ? 0.52 : 0.44)) / vw);
       this.renderer.render(frameDt);
       return;
     }
@@ -1812,6 +1841,7 @@ export class Game {
   private closeInventory() {
     this.inventoryUi?.dispose();
     this.inventoryUi = null;
+    this.stage?.releaseKit();
     this.stage = null;
     this.useWorldView();
     this.renderer.resize();
@@ -1829,7 +1859,7 @@ export class Game {
     const stage = new SkillStage();
     this.stage = stage;
     const style = () => this.activeStyle();
-    stage.show(this.assets, this.displayLook(), style());
+    stage.show(this.assets, this.displayLook(), style(), this.world.actionStyle);
     this.renderer.setView(stage.scene, stage.camera);
     this.renderer.setEffectSources(null, stage.focus);
     this.state.set('editor');
@@ -1865,7 +1895,7 @@ export class Game {
       }
       return null;
     };
-    const refreshLook = () => { this.world.updatePlayer(this.displayLook(), style()); stage.show(this.assets!, this.displayLook(), style()); };
+    const refreshLook = () => { this.world.updatePlayer(this.displayLook(), style()); stage.show(this.assets!, this.displayLook(), style(), this.world.actionStyle); };
     const apply = () => { this.applyPower(); this.persist(); refreshLook(); this.inventoryUi?.refresh(); };
     const host: InventoryHost = {
       items,
@@ -5634,7 +5664,9 @@ export class Game {
     this.stage.setLight('sonne');
     this.stage.gearAura.level = this.settings.data.gearAura;
     this.stage.attachVfx(this.world.lendVfx(this.stage.scene, this.stage.camera));
-    this.stage.show(this.assets, gearLook(initial.look, null), styleIdOf(initial.style, initial.blade));
+    const baseAct = isNew ? null : this.world.actionStyle;
+    this.stage.armBare = false;
+    this.stage.show(this.assets, gearLook(initial.look, null), styleIdOf(initial.style, initial.blade), baseAct);
     this.stage.preset('ganz');
     this.renderer.setView(this.stage.scene, this.stage.camera);
     this.renderer.setEffectSources(null, this.stage.focus);
@@ -5644,6 +5676,7 @@ export class Game {
       this.editor = null;
       this.stage?.setAura(null);
       this.stage?.attachVfx(null);
+      this.stage?.releaseKit();
       this.world.lendVfx(null, null);
       this.useWorldView();
       this.renderer.resize();
@@ -5660,13 +5693,19 @@ export class Game {
         dye: (id, c) => this.dyeLoot(id, c),
       };
     })() : undefined;
-    this.editor = new CharacterEditor(this.uiRoot, {
+    const buildEditor = (Ctor: EditorModule['CharacterEditor']): CharacterEditor => new Ctor(this.uiRoot, {
       isNew,
       classInfo: !isNew && this.classSave() ? `${classTitle(this.classSave()!)}${classRole(this.classSave()!) ? ` · ${classRole(this.classSave()!)}` : ''}` : undefined,
       anime: true,
       initial,
       gear,
-      onChange: (r, sid, tryOn) => { this.stage?.show(this.assets!, gearLook(r.look, tryOn), sid); },
+      // Block C2: `weapon` = Waffe nur zur Ansicht (Reiter „Waffen“) – dann auch in Unterwäsche sichtbar; sonst die Waffe der Klasse
+      onChange: (r, sid, tryOn, weapon) => {
+        const st = this.stage;
+        if (!st) return;
+        st.armBare = !!weapon;
+        st.show(this.assets!, gearLook(r.look, tryOn), sid, weapon ? weapon.act : baseAct);
+      },
       onPreview: (k) => this.stage?.preview(k),
       onRotate: (dx, dy) => this.stage?.rotate(dx, dy),
       onZoom: (d) => this.stage?.zoomBy(d),
@@ -5691,7 +5730,24 @@ export class Game {
         if (isNew) { this.state.set('menu'); this.menus.showSlots(); }
         else { this.state.set('pause'); this.menus.showPause(); }
       },
+      // Block C2: „Zurück zum Menü“ – die Erschaffung endet ganz (Hauptmenü), im Spiel geht es ins Pausenmenü (Änderungen verworfen)
+      onMenu: () => {
+        close();
+        if (!isNew) { this.state.set('pause'); this.menus.showPause(); return; }
+        if (this.creation) { this.leaveCreationViews(); this.creation = null; this.stage = null; this.useWorldView(); this.renderer.resize(); }
+        this.state.set('menu');
+        this.menus.showSlots();
+      },
     });
+    // Block C2: Editor-Modul erst jetzt laden (beim ersten Öffnen wenige Millisekunden, die Bühne steht schon); wurde die Ansicht
+    // inzwischen verlassen, entsteht kein Editor mehr
+    const stageAtOpen = this.stage;
+    const mount = (m: EditorModule) => {
+      if (this.editor || this.stage !== stageAtOpen || !this.state.is('editor')) return;
+      this.editor = buildEditor(m.CharacterEditor);
+    };
+    if (editorModule) mount(editorModule);
+    else loadEditorModule().then(mount, (e: unknown) => { console.warn('Editor konnte nicht geladen werden', e); this.hud.toast('Editor konnte nicht geladen werden'); });
   }
 
   // ---------- 4.7D.1: Einstieg bei „Neues Spiel“ (Face-Off → Aussehen → Klassen-Showcase → Prolog) ----------
@@ -5702,6 +5758,8 @@ export class Game {
     this.leaveCreationViews();
     this.creation = new CreationFlow();
     this.creationSlot = slot;
+    // Block C2: das Editor-Modul lädt während des Face-Offs (erst jetzt, nie vor dem Hauptmenü)
+    void loadEditorModule().catch(() => {});
     this.menus.hide();
     this.openFaceOff();
   }
@@ -6578,7 +6636,7 @@ export class Game {
     const dyeSrc = (look.dye ?? {}) as Record<string, [string, string]>;
     const dye: [string, string, string][] = Object.entries(dyeSrc).slice(0, 16).map(([id, [a, b]]) => [id, a, b]);
     const wl = this.world.weaponLook;
-    return { look: rec, extra, dye, style: this.activeStyle(), blade: wl.blade, glow: !!wl.glow };
+    return { look: rec, extra, dye, style: this.activeStyle(), blade: wl.blade, glow: !!wl.glow, act: this.world.actionStyle };
   }
 
   // ---------- 4.8B: Gruppen-Beute (Würfel „Bedarf / Gier / Passen“) ----------

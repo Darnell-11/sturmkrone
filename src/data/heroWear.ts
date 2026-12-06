@@ -1,13 +1,19 @@
 // Patch 4.9.5 – Katalog der Hero-Figuren: Grundkörper (Mann 1,76 m, Frau 1,60 m), Schieberegler (Shape Keys), Frisuren, Bärte, Kleidung und Zubehör.
 // Rein (ohne three.js): Daten, die Zuordnung alter Aussehen-Felder auf die neuen Teile und die Kodierung der Schieberegler für Spielstand und Netz.
 // Modelle: public/assets/characters/hero495/ (body_<sex>.glb) und wear/<teil>_<sex>.glb, Karten wear/<textur>_{col,nrm,orm}.webp.
-import type { CharacterLook, Gender } from './characterParts';
+import { FEMALE_HAIR, HAIR_STYLES, MALE_HAIR, heroHair, type CharacterLook, type Gender } from './characterParts';
 
-/** Reihenfolge der Morph-Ziele in allen Hero-Dateien (Körper und Kleidung teilen sie: Kleidung folgt dem Körper) */
+/**
+ * Reihenfolge der Morph-Ziele in allen Hero-Netzen (Körper und Kleidung teilen sie: Kleidung folgt dem Körper). Die ersten 18 stehen in den Dateien;
+ * 4.9.5b: die Gesichtsziele (jaw … mouthWidth außer ears) und die zwei neuen (faceShape, eyeSpacing) rechnet `heroFace.ts` beim Laden als weiche
+ * Felder neu – für Körper, Haar, Bart, Hut und Brille gleich, damit alles am Gesicht mitgeht.
+ */
 export const HERO_KEYS = [
   'weight', 'thin', 'muscle', 'waist', 'bust', 'hips', 'jaw', 'chin', 'cheek', 'eyeSize', 'eyeTilt', 'browHeight', 'browTilt', 'noseWidth', 'noseProfile', 'ears',
-  'lips', 'mouthWidth',
+  'lips', 'mouthWidth', 'faceShape', 'eyeSpacing',
 ] as const;
+/** Ziele, die in den Dateien stehen (die übrigen hängt `heroFace.ts` an) */
+export const HERO_FILE_KEYS = 18;
 export type HeroKey = (typeof HERO_KEYS)[number];
 
 /** Grundhöhen der Hero-Körper (m, Sohle bis Scheitel) */
@@ -17,26 +23,38 @@ export const HERO_HEIGHT: Record<Gender, number> = { male: 1.76, female: 1.6 };
  * Schieberegler des Editors. `keys` = Morph-Ziele je Richtung (negativ, positiv); ein Ziel ohne Gegenstück bleibt bei negativen Werten 0.
  * `female` = nur für die Frau (Taille, Oberweite, Hüfte/Gesäß).
  */
-export interface HeroSlider { id: string; label: string; group: 'koerper' | 'gesicht'; neg: HeroKey | null; pos: HeroKey; female?: boolean }
+/**
+ * `sym` (4.9.5b): Gesichtsfeld, das sich nach beiden Seiten gleich stark umkehrt (weiche Felder aus heroFace.ts); ohne `sym` gilt links der Mitte 60 %.
+ * `lo`/`hi`: Beschriftung der Enden (Ausgabe neben dem Regler). Die Reihenfolge ist die der Kodierung (Spielstand) – angezeigt wird nach `HERO_SLIDER_ORDER`.
+ */
+export interface HeroSlider { id: string; label: string; group: 'koerper' | 'gesicht'; neg: HeroKey | null; pos: HeroKey; female?: boolean; sym?: boolean; lo?: string; hi?: string }
 export const HERO_SLIDERS: readonly HeroSlider[] = [
   { id: 'gewicht', label: 'Gewicht', group: 'koerper', neg: 'thin', pos: 'weight' },
   { id: 'statur', label: 'Muskeln', group: 'koerper', neg: null, pos: 'muscle' },
   { id: 'taille', label: 'Taille', group: 'koerper', neg: null, pos: 'waist', female: true },
   { id: 'oberweite', label: 'Oberweite', group: 'koerper', neg: null, pos: 'bust', female: true },
   { id: 'huefte', label: 'Hüfte', group: 'koerper', neg: null, pos: 'hips', female: true },
-  { id: 'kiefer', label: 'Kiefer', group: 'gesicht', neg: null, pos: 'jaw' },
-  { id: 'kinn', label: 'Kinn', group: 'gesicht', neg: null, pos: 'chin' },
-  { id: 'wangen', label: 'Wangen', group: 'gesicht', neg: null, pos: 'cheek' },
-  { id: 'augen', label: 'Augengröße', group: 'gesicht', neg: null, pos: 'eyeSize' },
-  { id: 'augenwinkel', label: 'Augenwinkel', group: 'gesicht', neg: null, pos: 'eyeTilt' },
-  { id: 'brauen', label: 'Brauenhöhe', group: 'gesicht', neg: null, pos: 'browHeight' },
-  { id: 'brauenwinkel', label: 'Brauenwinkel', group: 'gesicht', neg: null, pos: 'browTilt' },
-  { id: 'nase', label: 'Nasenbreite', group: 'gesicht', neg: null, pos: 'noseWidth' },
-  { id: 'nasenruecken', label: 'Nasenrücken', group: 'gesicht', neg: null, pos: 'noseProfile' },
+  { id: 'kiefer', label: 'Kieferbreite', group: 'gesicht', neg: null, pos: 'jaw', sym: true, lo: 'schmal', hi: 'breit' },
+  { id: 'kinn', label: 'Kinn', group: 'gesicht', neg: null, pos: 'chin', sym: true, lo: 'zurück', hi: 'markant' },
+  { id: 'wangen', label: 'Wangenknochen', group: 'gesicht', neg: null, pos: 'cheek', sym: true, lo: 'flach', hi: 'hoch' },
+  { id: 'augen', label: 'Augengröße', group: 'gesicht', neg: null, pos: 'eyeSize', sym: true, lo: 'klein', hi: 'groß' },
+  { id: 'augenwinkel', label: 'Augenform', group: 'gesicht', neg: null, pos: 'eyeTilt', sym: true, lo: 'hängend', hi: 'mandelförmig' },
+  { id: 'brauen', label: 'Brauenhöhe', group: 'gesicht', neg: null, pos: 'browHeight', sym: true, lo: 'tief', hi: 'hoch' },
+  { id: 'brauenwinkel', label: 'Ausdruck', group: 'gesicht', neg: null, pos: 'browTilt', sym: true, lo: 'freundlich', hi: 'ernst' },
+  { id: 'nase', label: 'Nasenbreite', group: 'gesicht', neg: null, pos: 'noseWidth', sym: true, lo: 'schmal', hi: 'breit' },
+  { id: 'nasenruecken', label: 'Nasenrücken', group: 'gesicht', neg: null, pos: 'noseProfile', sym: true, lo: 'klein', hi: 'kräftig' },
   { id: 'ohren', label: 'Ohren', group: 'gesicht', neg: null, pos: 'ears' },
-  { id: 'lippen', label: 'Lippen', group: 'gesicht', neg: null, pos: 'lips' },
-  { id: 'mund', label: 'Mundbreite', group: 'gesicht', neg: null, pos: 'mouthWidth' },
+  { id: 'lippen', label: 'Lippen', group: 'gesicht', neg: null, pos: 'lips', sym: true, lo: 'schmal', hi: 'voll' },
+  { id: 'mund', label: 'Mundbreite', group: 'gesicht', neg: null, pos: 'mouthWidth', sym: true, lo: 'schmal', hi: 'breit' },
+  // 4.9.5b: neue Regler (hinten angehängt – ältere Kodierungen bleiben gültig)
+  { id: 'gesichtsform', label: 'Gesichtsform', group: 'gesicht', neg: null, pos: 'faceShape', sym: true, lo: 'rund', hi: 'lang' },
+  { id: 'augenabstand', label: 'Augenabstand', group: 'gesicht', neg: null, pos: 'eyeSpacing', sym: true, lo: 'eng', hi: 'weit' },
 ];
+/** Anzeige-Reihenfolge der Regler im Editor (Kennungen) */
+export const HERO_SLIDER_ORDER = [
+  'gewicht', 'statur', 'taille', 'oberweite', 'huefte',
+  'gesichtsform', 'kiefer', 'kinn', 'wangen', 'augen', 'augenwinkel', 'augenabstand', 'brauen', 'brauenwinkel', 'nase', 'nasenruecken', 'lippen', 'mund', 'ohren',
+] as const;
 
 /** Stufen eines Schiebereglers im Spielstand/Netz: ein Zeichen je Regler, 0 … 34 (17 = Mitte) */
 const CODE = '0123456789abcdefghijklmnopqrstuvwxy';
@@ -65,7 +83,7 @@ export function encodeShape(v: readonly number[]): string {
   return s;
 }
 
-/** Gewichte der 18 Morph-Ziele aus den Reglern (Frau-Regler zählen beim Mann nicht) */
+/** Gewichte der Morph-Ziele aus den Reglern (Frau-Regler zählen beim Mann nicht) */
 export function morphWeights(code: string | undefined, gender: Gender, out: number[] = new Array<number>(HERO_KEYS.length)): number[] {
   out.fill(0);
   const v = decodeShape(code);
@@ -74,13 +92,13 @@ export function morphWeights(code: string | undefined, gender: Gender, out: numb
     const x = v[i];
     if (x >= 0) out[HERO_KEYS.indexOf(s.pos)] = x;
     else if (s.neg) out[HERO_KEYS.indexOf(s.neg)] = -x;
-    // einseitige Regler: links der Mitte schwächer als die Grundform (Morph-Ziele lassen sich linear umkehren)
-    else out[HERO_KEYS.indexOf(s.pos)] = x * 0.6;
+    // einseitige Regler: links der Mitte schwächer als die Grundform (Morph-Ziele lassen sich linear umkehren); Gesichtsfelder voll
+    else out[HERO_KEYS.indexOf(s.pos)] = x * (s.sym ? 1 : 0.6);
   });
   return out;
 }
 
-export type HeroSlot = 'top' | 'legs' | 'feet' | 'hands' | 'hat' | 'hair' | 'beard' | 'acc';
+export type HeroSlot = 'top' | 'legs' | 'feet' | 'hands' | 'cape' | 'hat' | 'hair' | 'beard' | 'acc';
 export type HeroSurface = 'cloth' | 'leather' | 'steel' | 'hair';
 
 /** Ein Teil aus wear/: Dateistamm `<file>_<sex>.glb`, Karten `<tex>_{col,nrm,orm}.webp` */
@@ -97,16 +115,23 @@ export interface HeroItem {
   covers?: HeroSlot[];
   /** im Starter-Editor wählbar (alles außer NPC-Gewändern) */
   editor: boolean;
+  /** 4.9.5b: Frisur mit gebackenem Strähnen-Relief vom Meshy-Original (leiseres prozedurales Relief, weicher Glanz) */
+  baked?: boolean;
+  /** 4.9.5b Block B 3A: oben offener Hut (Kronenreif) – die Frisur bleibt ungestaucht (keine Hut-Frisur `hair_<id>_hat`) */
+  keepHair?: boolean;
+  /** Block C1: langer Umhang (reicht hinten bis zur Wade) – Hüftscheiden hängen darunter steil, sonst stächen ihre Spitzen durch die Bahn */
+  long?: boolean;
 }
 
-const BEARD_LABEL: Record<string, string> = { stoppeln: 'Drei-Tage-Bart', schnurrbart: 'Schnurrbart', kinnbart: 'Kinnbart', koteletten: 'Koteletten', vollbart: 'Vollbart' };
+const BEARD_LABEL: Record<string, string> = { stoppeln: 'Drei-Tage-Bart', schnurrbart: 'Schnurrbart', kinnbart: 'Kinnbart', koteletten: 'Koteletten', vollbart: 'Gepflegter Vollbart' };
 
 const item = (slot: HeroSlot, id: string, label: string, surface: HeroSurface, extra: Partial<HeroItem> = {}): HeroItem => ({
   id, slot, label, surface, file: `${slot}_${id}`, tex: `${slot}_${id}`, editor: true, ...extra,
 });
 
 /**
- * Alle Teile. Keine Marine-Uniformen und keine Umhänge im Starter-Editor (Nutzer-Vorgabe 4.9.5); die sechs Beute-Sets aus dem Archiv kommen später.
+ * Alle Teile. Keine Marine-Uniformen im Starter-Editor (Nutzer-Vorgabe 4.9.5); die sechs Beute-Sets aus dem Archiv kommen später.
+ * Block C1: drei Umhänge auf dem eigenen Platz `cape` (über jedem Oberteil, „Kein Umhang“ = 'keiner').
  * Waffenmeister Konrad trägt sein eigenes Gewand (Oberteil, Hose und Stiefel in einem Netz).
  */
 export const HERO_ITEMS: readonly HeroItem[] = [
@@ -115,6 +140,10 @@ export const HERO_ITEMS: readonly HeroItem[] = [
   item('top', 'kette', 'Kettenhemd', 'steel'),
   item('top', 'leder', 'Lederwams', 'leather'),
   item('top', 'gehrock', 'Gehrock', 'cloth'),
+  // 4.9.5b Block B 3A: drei lange Röcke aus dem Archiv
+  item('top', 'marine', 'Marine-Rock', 'cloth'),
+  item('top', 'waffenrock', 'Waffenrock', 'cloth'),
+  item('top', 'robe', 'Robe', 'cloth'),
   { id: 'konrad', slot: 'top', label: 'Waffenmeister-Gewand', surface: 'leather', file: 'npc_konrad', tex: 'npc_konrad', covers: ['legs', 'feet'], editor: false, only: 'male' },
   // Hosen
   item('legs', 'schaerpe', 'Leinenhose mit Schärpe', 'cloth'),
@@ -127,21 +156,23 @@ export const HERO_ITEMS: readonly HeroItem[] = [
   item('feet', 'kettenstiefel', 'Kettenstiefel', 'steel'),
   item('feet', 'lederschuh', 'Lederschuhe', 'leather'),
   item('feet', 'seestiefel', 'Seestiefel', 'leather'),
+  item('feet', 'stulpen', 'Stulpenstiefel', 'leather'),
   // Hände
   item('hands', 'bandagen', 'Armbandagen', 'cloth'),
   item('hands', 'stulpen', 'Lederstulpen', 'leather'),
+  // Block C1: Umhänge / Schulterstücke (eigener Platz, liegen über dem Oberteil)
+  item('cape', 'kapitaen', 'Kapitänsumhang', 'cloth', { long: true }),
+  item('cape', 'schal', 'Schulterschal', 'cloth'),
+  item('cape', 'schulterpanzer', 'Schulterpanzer', 'steel'),
   // Hüte (mit eigener Hut-Frisur `hair_<id>_hat`)
   item('hat', 'dreispitz', 'Piratenhut', 'leather'),
   item('hat', 'bandana', 'Kopftuch', 'cloth'),
   item('hat', 'stroh', 'Strohhut', 'cloth'),
-  // Frisuren (färbbar)
-  item('hair', 'kurz', 'Kurz', 'hair'),
-  item('hair', 'stachel', 'Stachelig', 'hair'),
-  item('hair', 'zopf', 'Zopf', 'hair'),
-  item('hair', 'maehne', 'Mähne', 'hair'),
-  item('hair', 'undercut', 'Undercut', 'hair'),
-  item('hair', 'samurai', 'Kriegerknoten', 'hair'),
-  item('hair', 'wellen', 'Wellen', 'hair'),
+  item('hat', 'kapitaen', 'Kapitänshut', 'leather'),
+  item('hat', 'kronenreif', 'Kronenreif', 'steel', { keepHair: true }),
+  // Frisuren (färbbar). 4.9.5b: nur noch realistische Frisuren je Grundfigur (Meshy-7.1, gebackenes Relief, eine Material-Signatur);
+  // Namen und Reihenfolge aus HAIR_STYLES (characterParts.ts), Grundfigur aus dem Präfix
+  ...[...MALE_HAIR, ...FEMALE_HAIR].filter((h) => h !== 'glatze').map((h) => item('hair', h, HAIR_STYLES[h], 'hair', { only: h.startsWith('f_') ? 'female' : 'male', baked: true })),
   // Bärte (nur Mann; Strähnen-Textur `beard_tex`)
   ...(['stoppeln', 'schnurrbart', 'kinnbart', 'koteletten', 'vollbart'] as const).map((b) => ({ id: b, slot: 'beard' as const, label: BEARD_LABEL[b], surface: 'hair' as const, file: `beard_${b}`, tex: 'beard_tex', only: 'male' as const, editor: true })),
   // Zubehör (ein gemeinsamer Atlas `acc`)
@@ -169,21 +200,27 @@ export const HERO_SETS: readonly HeroSet[] = [
   { id: 'leder', label: 'Leder', top: 'leder', legs: 'leder', feet: 'lederschuh' },
 ];
 
-/** Frisur der neuen Figur aus der alten Frisur-Kennung (alte Spielstände, Zufallsfiguren) */
-const HAIR_MAP: Record<string, string | null> = {
-  kurz: 'kurz', stachel: 'stachel', igel: 'stachel', seitenscheitel: 'kurz', wuschel: 'wellen', glatze: null,
-  lang: 'maehne', pferdeschwanz: 'zopf', zoepfe: 'zopf', zopf: 'zopf', dutt: 'samurai',
-  maehne: 'maehne', undercut: 'undercut', samurai: 'samurai', wellen: 'wellen',
-};
 /** Hut der neuen Figur aus der alten Hut-Kennung: nur Piratenhut, Kopftuch und Strohhut (keine Marine-Mützen) */
 const HAT_MAP: Record<string, string | null> = {
   keiner: null, dreispitz: 'dreispitz', zweispitz: 'dreispitz', bandana: 'bandana', muetze: 'bandana', kochmuetze: 'bandana', suedwester: 'dreispitz',
-  marine: 'dreispitz', helm: null, stroh: 'stroh',
+  marine: 'dreispitz', helm: null, stroh: 'stroh', kapitaen: 'kapitaen', kronenreif: 'kronenreif',
 };
 
 /** Was eine Figur trägt (Kennungen je Platz, null = nichts) */
 export interface HeroOutfit {
-  top: string | null; legs: string | null; feet: string | null; hands: string | null; hat: string | null; hair: string | null; beard: string | null; acc: string[];
+  top: string | null; legs: string | null; feet: string | null; hands: string | null; cape: string | null; hat: string | null; hair: string | null; beard: string | null; acc: string[];
+  /** Block C2: der Bart entsteht nur auf der Gesichts-Leinwand (fein gestrichelte Strähnen, kein 3D-Netz, keine Datei) */
+  beardFlat?: boolean;
+}
+
+/**
+ * Block C2 Feinschliff: Schnurrbart und Kinnbart zeichnet die Gesichts-Leinwand als dichte, gerichtete Strähnen (wie die Korsaren-/Anker-Stoppeln,
+ * nur voller) – sobald die Figur eine Leinwand hat (Aussehen aus dem neuen Editor). Alte Stände und NPCs ohne Leinwand behalten das 3D-Netz.
+ */
+export const CANVAS_BEARDS: readonly string[] = ['schnurrbart', 'kinnbart'];
+/** gleiche Regel wie `hasFaceCanvas` (heroFaceData.ts; dort nicht importierbar: heroFaceData importiert diese Datei) – ein Test hält beide gleich */
+function canvasLook(look: Pick<CharacterLook, 'facePaint'>): boolean {
+  return typeof look.facePaint === 'string' && look.facePaint.length > 12;
 }
 
 /** kleiner, deterministischer Streuwert aus einer Farbe (Zufallsfiguren bekommen so verschiedene Hosen, ohne neues Feld) */
@@ -219,17 +256,23 @@ export function heroOutfit(look: CharacterLook): HeroOutfit {
   if (covered.includes('legs')) legs = null;
   if (covered.includes('feet')) feet = null;
   const hat = HAT_MAP[look.hat] ?? null;
-  // Glatze = keine Frisur (null in der Tabelle); unbekannte Kennungen werden „Kurz“
-  const hair = look.hair in HAIR_MAP ? HAIR_MAP[look.hair] : 'kurz';
+  // Glatze = keine Frisur; 4.9.5b: Frisuren gibt es nur für ihre Grundfigur, alte Kennungen übersetzt `heroHair`
+  const hh = heroHair(look.hair, g);
+  const hair = hh === 'glatze' ? null : hh;
   const beard = g === 'male' && look.beard && look.beard !== 'keiner' ? look.beard : null;
   const acc: string[] = [];
   if (look.glasses && look.glasses !== 'keine') acc.push('brille');
   if (look.eyepatch) acc.push('augenklappe');
-  if (look.earring) acc.push(g === 'female' ? 'ohrringe' : 'ohrring');
+  // Block C1: beide Grundfiguren tragen `acc_ohrring` – bis Block B bekam die Frau das Paar `acc_ohrringe`, ihr von Hand im Fit-Studio
+  // nachgestellter `acc_ohrring_female` wurde im Spiel nie gezeigt. Fit-Studio und Spiel zeigen jetzt dasselbe Modell.
+  if (look.earring) acc.push('ohrring');
+  // Block C1: Umhang – eigener Platz, unabhängig vom Oberteil (alte Stände ohne Feld: keiner); nicht über dem Waffenmeister-Gewand
+  const cape = look.cape && look.cape !== 'keiner' && !heroItem('top', top)?.covers ? look.cape : null;
   return {
     top: heroItem('top', top) ? top : null, legs: heroItem('legs', legs) ? legs : null, feet: heroItem('feet', feet) ? feet : null,
-    hands: heroItem('hands', hands) ? hands : null, hat: heroItem('hat', hat) ? hat : null, hair: hair && heroItem('hair', hair) ? hair : null,
+    hands: heroItem('hands', hands) ? hands : null, cape: heroItem('cape', cape) ? cape : null, hat: heroItem('hat', hat) ? hat : null, hair: hair && heroItem('hair', hair) ? hair : null,
     beard: beard && heroItem('beard', beard) ? beard : null, acc,
+    beardFlat: !!beard && CANVAS_BEARDS.includes(beard) && canvasLook(look),
   };
 }
 
@@ -239,9 +282,12 @@ export function outfitFiles(o: HeroOutfit): { slot: HeroSlot; item: HeroItem; fi
   const add = (slot: HeroSlot, id: string | null) => {
     const it = heroItem(slot, id);
     if (!it) return;
-    out.push({ slot, item: it, file: slot === 'hair' && o.hat ? `${it.file}_hat` : it.file });
+    // ein oben offener Hut (Kronenreif) sitzt auf der normalen Frisur
+    const flat = slot === 'hair' && !!o.hat && !heroItem('hat', o.hat)?.keepHair;
+    out.push({ slot, item: it, file: flat ? `${it.file}_hat` : it.file });
   };
-  add('top', o.top); add('legs', o.legs); add('feet', o.feet); add('hands', o.hands); add('hat', o.hat); add('hair', o.hair); add('beard', o.beard);
+  add('top', o.top); add('legs', o.legs); add('feet', o.feet); add('hands', o.hands); add('cape', o.cape); add('hat', o.hat); add('hair', o.hair);
+  if (!o.beardFlat) add('beard', o.beard);
   for (const a of o.acc) add('acc', a);
   return out;
 }

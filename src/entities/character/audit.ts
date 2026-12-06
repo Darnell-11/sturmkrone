@@ -144,23 +144,23 @@ function testLooks(): { id: string; look: CharacterLook }[] {
   const out: { id: string; look: CharacterLook }[] = [];
   const outfits: Outfit[] = ['hemd', 'weste', 'jacke', 'matrose', 'uniform', 'tunika'];
   const coats: Coat[] = ['keiner', 'lang'];
-  for (const hair of ['kurz', 'lang'] as const) {
+  for (const hair of ['m_rogue_crop', 'f_side_swept_long'] as const) {
     let k = 0;
     for (const outfit of outfits) for (const coat of coats) {
-      const look: CharacterLook = { ...defaultLook('pirat'), hair, outfit, coat, hat: 'keiner', earring: false, shoes: k % 3 === 2 ? 'schuhe' : 'stiefel', scarf: k % 2 === 1, gloves: k % 4 === 0 };
-      out.push({ id: `${hair === 'kurz' ? 'm' : 'w'}-${outfit}-${coat}${look.scarf ? '-schal' : ''}${look.gloves ? '-handschuh' : ''}-${look.shoes}`, look });
+      const look: CharacterLook = { ...defaultLook('pirat'), gender: hair.startsWith('f_') ? 'female' : 'male', hair, outfit, coat, hat: 'keiner', earring: false, shoes: k % 3 === 2 ? 'schuhe' : 'stiefel', scarf: k % 2 === 1, gloves: k % 4 === 0 };
+      out.push({ id: `${hair.startsWith('m_') ? 'm' : 'w'}-${outfit}-${coat}${look.scarf ? '-schal' : ''}${look.gloves ? '-handschuh' : ''}-${look.shoes}`, look });
       k++;
     }
-    out.push({ id: `${hair === 'kurz' ? 'm' : 'w'}-weste-kurz-stiefel`, look: { ...defaultLook('pirat'), hair, outfit: 'weste', coat: 'kurz', hat: 'bandana', earring: false } });
+    out.push({ id: `${hair.startsWith('m_') ? 'm' : 'w'}-weste-kurz-stiefel`, look: { ...defaultLook('pirat'), gender: hair.startsWith('f_') ? 'female' : 'male', hair, outfit: 'weste', coat: 'kurz', hat: 'bandana', earring: false } });
   }
   // Ausrüstung mit Modellen aus Blender: ganze Sets und Teile, einzeln und gemischt
-  const set = (id: string, extra: string[], hairModel?: string, hair: 'kurz' | 'lang' = 'kurz') => out.push({ id: `gear-${id}`, look: { ...defaultLook('pirat'), hair, outfit: 'hemd', coat: 'keiner', hat: 'keiner', earring: false, extra, hairModel } });
+  const set = (id: string, extra: string[], hairModel?: string, hair: 'm_rogue_crop' | 'f_side_swept_long' = 'm_rogue_crop') => out.push({ id: `gear-${id}`, look: { ...defaultLook('pirat'), gender: hair.startsWith('f_') ? 'female' : 'male', hair, outfit: 'hemd', coat: 'keiner', hat: 'keiner', earring: false, extra, hairModel } });
   const all = ['head', 'chest', 'legs', 'feet', 'mainhand', 'offhand'].map((c) => `kapitaen_${c}`);
   set('kapitaen', all);
   set('kapitaen-frisur', all, 'frisur_mehrlagig');
   set('strand', ['strand_legs', 'strand_feet'], 'frisur_mehrlagig');
-  set('kapitaen-w', all, 'frisur_mehrlagig', 'lang');
-  set('strand-w', ['strand_legs', 'strand_feet'], undefined, 'lang');
+  set('kapitaen-w', all, 'frisur_mehrlagig', 'f_side_swept_long');
+  set('strand-w', ['strand_legs', 'strand_feet'], undefined, 'f_side_swept_long');
   set('stiefel', ['kapitaen_feet']);
   set('gehrock', ['kapitaen_chest']);
   set('hose-stiefel', ['kapitaen_legs', 'kapitaen_feet']);
@@ -238,8 +238,8 @@ function auditLook(assets: CharacterAssets, id: string, look: CharacterLook): Lo
 /** Größter Abstand eines Knochens von der Figurenmitte über alle Clips (für den Halbmesser der Hüllkugel) */
 function reach(assets: CharacterAssets) {
   const out: Record<string, { r: number; clip: string }> = {};
-  for (const hair of ['kurz', 'lang'] as const) {
-    const c = new Character(assets, { ...defaultLook('pirat'), hair }, false);
+  for (const hair of ['m_rogue_crop', 'f_side_swept_long'] as const) {
+    const c = new Character(assets, { ...defaultLook('pirat'), gender: hair.startsWith('f_') ? 'female' : 'male', hair }, false);
     const anyC = c as unknown as { action(n: string): import('three').AnimationAction | null; mixer: import('three').AnimationMixer };
     const center = new Vector3(), v = new Vector3();
     let worst = 0, at = '';
@@ -257,7 +257,7 @@ function reach(assets: CharacterAssets) {
         c.rig.traverse((o) => { if ((o as { isBone?: boolean }).isBone) { const d = o.getWorldPosition(v).distanceTo(center); if (d > worst) { worst = d; at = name; } } });
       }
     }
-    out[hair === 'kurz' ? 'm' : 'w'] = { r: worst, clip: at };
+    out[hair.startsWith('m_') ? 'm' : 'w'] = { r: worst, clip: at };
     c.dispose();
   }
   return out;

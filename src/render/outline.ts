@@ -224,7 +224,9 @@ const EDGE_FRAG = /* glsl */ `
     float srcA = texture2D(inputBuffer, uv).a;
     if (depth >= ${SKY_DEPTH} || srcA < 0.5 || inputColor.a < 0.5) edge = 0.0;
     // Figuren (Alpha 0,98, siehe toon.ts) zeichnen ihre Ränder mit Licht statt mit Tusche
-    if (abs(srcA - 0.98) < 0.012) edge = 0.0;
+    // 4.9.5b: Haut und Haar schreiben 0,99 – und Randpixel der Kantenglättung mischen die Kennung mit dem Hintergrund (0,98 … 1,0).
+    // Das alte Fenster (±0,012 um 0,98) ließ sie durch: eine gepunktete dunkle Kontur um jede Hero-Figur.
+    if (srcA > 0.968 && srcA < 0.997) edge = 0.0;
     outputColor = vec4(mix(inputColor.rgb, edgeColor, edge * strength), inputColor.a);
   }
 `;

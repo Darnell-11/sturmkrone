@@ -28,7 +28,7 @@ export const SCHWARZBART = {
   /** schwerer dunkler Kapitänsmantel, dichter Vollbart, Dreispitz, Narbe – Teile aus dem Baukasten (data/characterParts.ts) */
   look: {
     gender: 'male', body: 'kraeftig', height: 1.1, skin: '#B97E55', face: 'kantig', eyes: 'scharf', eyeColor: '#C77DFF', brows: 'dick', mouth: 'ernst',
-    hair: 'lang', hairColor: '#141012', beard: 'vollbart', outfit: 'weste', outfitColor: '#231816', accentColor: '#B8892E', pantsColor: '#16121A',
+    hair: 'm_wild_mane', hairColor: '#141012', beard: 'vollbart', outfit: 'weste', outfitColor: '#231816', accentColor: '#B8892E', pantsColor: '#16121A',
     shoes: 'stiefel', shoesColor: '#141016', coat: 'kapitaen', coatColor: '#0E0B0C', hat: 'dreispitz', hatColor: '#0A0809', scar: true, earring: true,
     eyepatch: false, scarf: false, gloves: false,
   } as Partial<CharacterLook>,

@@ -17,10 +17,13 @@ import { addOutlines } from '../../render/outline';
 import { toon } from '../../render/toon';
 import { glbModel } from './gear/glbGear';
 import { finishMat, glowMat } from './gear/kit';
+import { heroPlaceholder, heroWeaponFor, heroWeaponOf } from './heroWeapons';
+import type { ActionStyleId } from '../../data/actionStyles';
 import { SHEATH_LEN, type SheathKind } from '../../data/characterRig';
 
 /** Klingenfarben je Waffenstufe (aus 1.0: Rostiger Säbel … Himmelsschneide) */
-export interface WeaponLook { blade: string; glow?: boolean }
+/** `act` (4.9.5b): Action-Stil der Figur – wählt die Meshy-Waffe der Spielfigur (Feuer-Stab, Eis-Stab, Buch …); fehlt: Standard des Stils */
+export interface WeaponLook { blade: string; glow?: boolean; act?: ActionStyleId | null }
 
 const HANDLE = '#5A3A22';
 const EDGE_WHITE = new Color('#ffffff');
@@ -254,24 +257,40 @@ function inHand(o: Object3D): Object3D {
  * 4.9.5: Waffenmodelle kommen erst nach dem Hauptmenü. Waffen, die vorher entstehen (Spielfigur, Stadtbewohner), merken sich ihren Bauplan
  * (`userData.remake`); `Character.heroLoaded` tauscht sie gegen die Modelle aus Blender, sobald diese geladen sind.
  */
-export interface WeaponRemake { style: StyleId | 'muskete' | 'schild'; look: WeaponLook | null; side: 'right' | 'left' }
+export interface WeaponRemake { style: StyleId | 'muskete' | 'schild'; look: WeaponLook | null; side: 'right' | 'left'; hero?: boolean }
 const gearReady = () => !!glbModel('w_saebel');
-function tagRemake(h: HeldWeapons, style: WeaponRemake['style'], look: WeaponLook | null): HeldWeapons {
+function tagRemake(h: HeldWeapons, style: WeaponRemake['style'], look: WeaponLook | null, hero = false): HeldWeapons {
   if (gearReady()) return h;
-  if (h.right) h.right.userData.remake = { style, look, side: 'right' } satisfies WeaponRemake;
-  if (h.left) h.left.userData.remake = { style, look, side: 'left' } satisfies WeaponRemake;
+  if (h.right) h.right.userData.remake = { style, look, side: 'right', hero } satisfies WeaponRemake;
+  if (h.left) h.left.userData.remake = { style, look, side: 'left', hero } satisfies WeaponRemake;
   return h;
 }
 /** Neubau einer gemerkten Waffe (null, solange die Modelle fehlen) */
 export function remakeWeapon(r: WeaponRemake): Object3D | null {
   if (!gearReady()) return null;
-  const h = r.style === 'muskete' || r.style === 'schild' || !r.look ? enemyWeapons(r.style) : weaponsFor(r.style, r.look);
+  const h = r.style === 'muskete' || r.style === 'schild' || !r.look ? enemyWeapons(r.style) : weaponsFor(r.style, r.look, false);
   return h[r.side];
 }
 
-/** Waffen passend zum Kampfstil */
-export function weaponsFor(style: StyleId, look: WeaponLook = { blade: '#C9D2DA' }): HeldWeapons {
+/**
+ * Waffen passend zum Kampfstil. `hero` (4.9.5b, Block B): die Spielfigur, Mitspieler und die Editor-Bühne tragen die Waffe vom 1:1-Meshy-
+ * Rohmodell (`heroWeapons.ts`, Wahl über `look.act`), sobald sie geladen ist – bis dahin einen leeren Platzhalter mit `userData.heroWant`
+ * (die Figur tauscht ihn über `onHeroWeaponLoaded`), nie die alten Rollen-Modelle. Gegner, Offiziere und Stadtbewohner rufen ohne `hero`.
+ */
+export function weaponsFor(style: StyleId, look: WeaponLook = { blade: '#C9D2DA' }, hero = false): HeldWeapons {
+  if (hero) return heroWeapons(style, look);
   return tagRemake(buildWeapons(style, look), style, look);
+}
+
+/** Meshy-Waffen der Spielfigur: Doppelklingen, Cestus und Schlagring in beiden Händen, das Buch links, alles andere rechts */
+function heroWeapons(style: StyleId, look: WeaponLook): HeldWeapons {
+  const id = heroWeaponOf(style, look.act);
+  const lk = { blade: look.blade, glow: look.glow };
+  const one = (side: 'r' | 'l') => heroWeaponFor(id, lk, side) ?? heroPlaceholder(id, lk, style, look.act, side);
+  const both = id === 'w_doppelklinge' || id === 'w_cestus' || id === 'w_schlagring';
+  // Block C2.5: das Wasser-Buch liegt offen auf der linken Hand, die Rechte bleibt frei als Wirkhand
+  if (id === 'w_wasser') return { right: null, left: one('l') };
+  return { right: one('r'), left: both ? one('l') : null };
 }
 
 function buildWeapons(style: StyleId, look: WeaponLook): HeldWeapons {

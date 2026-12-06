@@ -25,6 +25,7 @@ import { FORGE_RECIPES, forgeSet, type ForgeKind } from '../graphics/pbrMaterial
 import { TERRAIN_BANDS, TERRAIN_ROUGH, TERRAIN_SLOPE } from '../data/terrainLook';
 
 import { RENDER_LOOK } from '../data/qualityTiers';
+import { FACE_FRAG_GLSL, FACE_PARS_GLSL } from './heroFaceGlsl';
 
 const LIT_KNEE = RENDER_LOOK.litShoulder.knee.toFixed(3);
 const LIT_SHOULDER = RENDER_LOOK.litShoulder.shoulder.toFixed(2);
@@ -47,6 +48,11 @@ export const toonShared = {
   heroRim: { value: new Color(0.42, 0.36, 0.3) },
   /** kühles Gegenlicht von hinten-links (Mond, Himmel) */
   heroFill: { value: new Color(0.12, 0.16, 0.24) },
+  /**
+   * Block C1 – weiche Aufhellung realistischer Figuren von der Kamera her (`uHeroFront`, Farbe mal Stärke): im Gegenlicht der goldenen Stunde
+   * und nachts versanken Gesicht und Kleidung sonst vor dem hellen Himmel. Die Umgebung stellt sie je Tageszeit ein, die Bühnen fast aus.
+   */
+  heroFront: { value: new Color(0, 0, 0) },
   // ---------- 4.94A: Fighter-Licht (alles Uniforms: ein Programm, jede Stufe) ----------
   /** `uRimIntensity`: Stärke des zweifarbigen Kantenlichts (Grafikstufe × Tageszeit und Wetter) */
   rimIntensity: { value: 1 },
@@ -175,8 +181,76 @@ export interface ToonOptions {
    * Nur ein Uniform (`uSkDeckK`), kein eigenes Programm.
    */
   deck?: number;
+  /**
+   * 4.9.5b – Realismus der Hero-Figuren (0 = Anime-Fighter-Look, 1 = realistisch): weiches Wrap-Licht statt Cel-Stufen, kein Zusatzglanz auf
+   * Haut und Leder, leiser Terminator und Schattenfarbe. Nur ein Uniform (`uSkReal`), kein eigenes Programm.
+   */
+  real?: number;
+  /**
+   * 4.9.5b – Feinabstimmung je Figuren-Material (nur Uniforms, kein eigenes Programm): Stärke des Strähnen-/Stoff-Reliefs (`relief`), der
+   * dunklen Vertiefungen (`cavity`), der Umgebungs-Spiegelung (`envK`, 1 = voll) und des Haar-Lichtbands (`gloss`, 1 = voll). Frisuren mit
+   * gebackenem Relief vom Meshy-Original brauchen das prozedurale Relief kaum noch (doppeltes Relief wirkte nass und streifig).
+   */
+  relief?: number;
+  cavity?: number;
+  envK?: number;
+  gloss?: number;
+  /**
+   * Block C1 – leises Eigenleuchten der Kerne magischer Foki (0 = aus): die gesättigt roten Kristall-Flächen der Karte glimmen aus sich
+   * selbst, bleiben unter der Bloom-Schwelle (kein Comic-Glühen). Nur Uniform, kein eigenes Programm.
+   */
+  core?: number;
+  /** 4.9.5b: Gesichts-Ebene der Hero-Haut (Augen, Brauen, Wimpern, Make-up, Zeichen, Lidschlag, Blick) – Uniforms je Figur, kein eigenes Programm */
+  face?: FaceUniforms;
 }
-export type Surface = 'skin' | 'cloth' | 'leather' | 'steel' | 'hair' | 'eye' | 'plain' | 'forge';
+/**
+ * 4.9.5b – Gesichts-Ebene der Hero-Haut (render/heroFaceGlsl.ts). Alle Werte im Raum des Körpernetzes (Meter, y oben, −z vorn, vor Morph und Skinning).
+ * `on` = 0: Pfad aus (alle anderen Figuren-Materialien teilen die Nullwerte).
+ */
+export interface FaceUniforms {
+  on: { value: number };
+  /** Gesichts-Grundbild (Frontalprojektion, RGBA: Haut ohne gemalte Brauen und Augen, A = Anteil) */
+  tex: { value: Texture | null };
+  /** Ausschnitt der Projektion: x0, y0 (unten links), 1/Breite, 1/Höhe */
+  box: { value: Vector4 };
+  /** Augen: Mitte (x, y) je Seite – xy links, zw rechts (Betrag von x gleich, Vorzeichen je Seite) */
+  eyeC: { value: Vector4 };
+  /** Lidform: halbe Breite, Oberlid-Höhe, Unterlid-Höhe, Neigung der Lidachse (rad, außen hoch) */
+  eyeShape: { value: Vector4 };
+  /** Iris: Farbe (rgb) und Radius (m) */
+  iris: { value: Vector4 };
+  /** Blick (x, y in m auf der Augenebene), Lidschlag 0 … 1, Pupille (0 … 1) */
+  gaze: { value: Vector4 };
+  /** Brauen: Bogen (× Grundbogen), Lage der Spitze (0 … 1), Kantenschärfe, Dichte */
+  brow: { value: Vector4 };
+  /** Brauen: Dicke innen und außen (m), Frau (0/1), Ausdruck (−1 freundlich … 1 ernst) */
+  browTh: { value: Vector4 };
+  /** Brauen-Lage über der Augenmitte (|x|, y): innerer Ansatz, Bogenspitze */
+  browIn: { value: Vector4 };
+  /** Brauen-Ende (|x|, y) */
+  browOut: { value: Vector4 };
+  /** Farbe der Brauen und Wimpern (rgb), Wimpern-Länge 0 … 1 */
+  browCol: { value: Vector4 };
+  /** Lidschatten (rgb, Stärke) */
+  shadow: { value: Vector4 };
+  /** Lippen (rgb, Stärke) */
+  lip: { value: Vector4 };
+  /** Mund: Mitte y, halbe Breite, Ober- und Unterkante (y) */
+  mouth: { value: Vector4 };
+  /** Lidstrich, Rouge, Sommersprossen, Lippenglanz */
+  paint: { value: Vector4 };
+  /** Zeichen (Narben, Tätowierungen): Art (0 = keine), Seite (±1), Stärke, Tönung (Tätowierung: Blauschwarz … Rotbraun) */
+  mark: { value: Vector4 };
+  /** Block C2: Gesichts-Leinwand der Figur (Bemalung + Datenfeld, vormultipliziert) – null = keine */
+  can: { value: Texture | null };
+  /** Block C2 – Auge: Tiefe hinter der Lidkante (m), Lid-/Wimpernschatten 0 … 1, blinde Seite (±1, 0 = keine), Leinwand an (0/1) */
+  eye2: { value: Vector4 };
+  /** Block C2 – Stoppeln: Farbe (rgb, linear) und Stärke */
+  stub: { value: Vector4 };
+  /** Block C2 – Gesicht: Haaransatz-Schatten 0 … 1, Kinn-Höhe y (m), gemalte Brauen aus (1 = Brauen kommen von der Leinwand), Ohr-Grenze z (m) */
+  face2: { value: Vector4 };
+}
+export type Surface ='skin' | 'cloth' | 'leather' | 'steel' | 'hair' | 'eye' | 'plain' | 'forge';
 const SURF_ID: Record<Surface, number> = { plain: 0, skin: 1, cloth: 2, leather: 3, steel: 4, hair: 5, eye: 6, forge: 7 };
 
 /** Figuren zeichnen ihre Ränder mit Licht statt mit Tusche (Konturen an Figuren aus) */
@@ -262,6 +336,15 @@ const NO_FX: ToonFxUniforms = { hit: { value: 0 }, hitCol: { value: new Color(1,
 
 /** Anteil der dreistufigen Cel-Rampe an Figuren (4.4B): 0 = weicher Verlauf wie in der Welt, 1 = harte Anime-Stufen */
 export const CEL = { skin: 0.55, cloth: 0.8, hair: 0.65 };
+
+/** 4.9.5b: Gesichts-Ebene aus – geteilt von allen Figuren-Materialien ohne Hero-Gesicht (gleiches Programm, Pfad über uSkFaceOn = 0) */
+const NO_FACE: FaceUniforms = {
+  on: { value: 0 }, tex: { value: null }, box: { value: new Vector4(0, 0, 1, 1) }, eyeC: { value: new Vector4() }, eyeShape: { value: new Vector4(0.01, 0.004, 0.004, 0) },
+  iris: { value: new Vector4(0, 0, 0, 0.005) }, gaze: { value: new Vector4() }, brow: { value: new Vector4() }, browTh: { value: new Vector4() }, browIn: { value: new Vector4() },
+  browOut: { value: new Vector4(0.05, 0, 0, 0) }, browCol: { value: new Vector4() }, shadow: { value: new Vector4() }, lip: { value: new Vector4() }, mouth: { value: new Vector4() },
+  paint: { value: new Vector4() }, mark: { value: new Vector4() },
+  can: { value: null }, eye2: { value: new Vector4(0.001, 0, 0, 0) }, stub: { value: new Vector4() }, face2: { value: new Vector4(0, 1.5, 0, 0) },
+};
 
 let blankTex: DataTexture | null = null;
 /** 1 × 1 neutrale ORMH-Textur für Figuren-Materialien ohne Schmiede-Satz (der Pfad ist dann über uSkForgeOn aus) */
@@ -400,6 +483,39 @@ varying vec3 vViewPosition;
 struct ToonMaterial { vec3 diffuseColor; };
 // 4.94A: Glanzlichter aller Lichter (GGX) getrennt vom diffusen Licht – die Schulter für beleuchtete Flächen staucht nur das Diffuse
 vec3 skSpecAcc = vec3(0.0);
+// Block C2: Metall-Anteil der Karte je Pixel nachstellen (Gold auf Stoff: nur was auch goldfarben ist) und wie stark Metall die matte Grundfarbe verdrängt
+float skMetalK = 1.0;
+float skMetalDim = 0.8;
+#if defined(SK_CHAR) && defined(SK_MICRO)
+  /**
+   * Block C1 – realistische Figuren (uSkReal): die Rauheit jeder Oberfläche liegt im Bereich des echten Materials, die Karte verteilt sie darin.
+   * Haut 0,36 – 0,64 (Lippen und T-Zone unten, Wangen oben), Hornhaut 0,14, Stoff 0,82 – 0,95, Leder 0,42 – 0,65, Metall 0,22 – 0,38
+   * (Stahlteile, dazu jeder Pixel, den die Metall-Karte ausweist: Goldknöpfe, Tressen, Schnallen, Kettenringe).
+   */
+  float skRoughHero(float r, float metal) {
+    if (uSkReal < 0.5) return r;
+    r = min(r, 1.0);
+    float rs = r;
+    if (skSurf == 1) rs = skEyeK > 0.5 ? 0.14 : mix(0.36, 0.64, smoothstep(0.15, 1.0, r));
+    else if (skSurf == 2) rs = mix(0.82, 0.95, smoothstep(0.45, 1.0, r));
+    else if (skSurf == 3) rs = mix(0.42, 0.65, smoothstep(0.3, 1.0, r));
+    else if (skSurf == 4) rs = mix(0.5, 0.7, smoothstep(0.3, 1.0, r));
+    else return r;
+    return mix(rs, mix(0.22, 0.38, smoothstep(0.2, 0.9, r)), smoothstep(0.25, 0.65, metal));
+  }
+  /** schwache Werte der Metall-Karte (Goldknöpfe 0,2 – 0,4, Kettenringe 0,45) werden bei realistischen Figuren klar zu Metall */
+  float skMetalHero(float m) { return uSkReal > 0.5 ? smoothstep(0.08, 0.42, m) : m; }
+#endif
+float skMetalL() {
+  float m = uMetal;
+  #ifdef SK_METALMAP
+    m *= texture2D(uMetalMap, SK_PBR_UV).b;
+  #endif
+  #if defined(SK_CHAR) && defined(SK_MICRO)
+    m = skMetalHero(m);
+  #endif
+  return m * skMetalK;
+}
 float skRoughL() {
   float r = uRough * skRoughK;
   #ifdef SK_ROUGHMAP
@@ -407,14 +523,16 @@ float skRoughL() {
   #endif
   // 4.94A: Deck-Nässe senkt die Rauheit der Eichenplanken von 0,78 auf 0,22 – Sonne und Laternen ziehen Lichtbahnen über das nasse Holz
   r = mix(r, r * 0.282, uDeckWetness * uSkDeckK);
+  #if defined(SK_CHAR) && defined(SK_MICRO)
+    r = skRoughHero(r, skMetalL());
+  #endif
   return clamp(mix(r, 0.1, uWet * 0.7), 0.05, 1.0);
 }
-float skMetalL() {
-  float m = uMetal;
-  #ifdef SK_METALMAP
-    m *= texture2D(uMetalMap, SK_PBR_UV).b;
-  #endif
-  return m;
+/** GGX-Glanz (Verteilung × Sichtbarkeit) für eine Rauheit */
+float skGgx(float rough, float nh, float nv, float nlc) {
+  float a = rough * rough, a2 = a * a;
+  float d = nh * nh * (a2 - 1.0) + 1.0;
+  return a2 / (PI * d * d) * 0.5 / (nlc * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nlc * nlc * (1.0 - a2) + a2) + 1e-4);
 }
 void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
   vec3 N = geometryNormal, L = directLight.direction, V = geometryViewDir;
@@ -437,9 +555,43 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
     float skCelA = smoothstep(-0.02, 0.05, skNlW), skCelB = smoothstep(0.5, 0.57, skNlW);
     float skCel = 0.3 + 0.4 * skCelA + 0.3 * skCelB;
     lit = mix(lit, skCel, uSkCel);
+    // 4.9.5b – Realismus (uSkReal, Hero-Figuren): echtes Lambert mit weichem Wrap (Haut streut, Stoff kaum), nur ein Hauch Anhebung – die Form
+    // entsteht aus Licht und Schatten statt aus Stufen; die Schattenseite hellt Umgebung und Fülllicht auf
+    #ifdef SK_MICRO
+      float skWrapR = skSurf == 1 ? 0.22 : (skSurf == 5 ? 0.18 : 0.1);
+    #else
+      float skWrapR = 0.1;
+    #endif
+    float skLam = clamp((nl + skWrapR) / (1.0 + skWrapR), 0.0, 1.0);
+    lit = mix(lit, 0.05 + 0.95 * skLam * skLam * (3.0 - 2.0 * skLam) * 0.35 + 0.95 * skLam * 0.65, uSkReal);
   #endif
-  vec3 albedo = material.diffuseColor * (1.0 - metal * 0.8);
-  reflectedLight.directDiffuse += directLight.color * lit * BRDF_Lambert(albedo);
+  vec3 albedo = material.diffuseColor * (1.0 - metal * skMetalDim);
+  vec3 skLit3 = vec3(lit);
+  #if defined(SK_CHAR) && defined(SK_MICRO)
+    if (skSurf == 1 && uSkReal > 0.5) {
+      if (skEyeK > 0.5) {
+        // Block C1 – Auge: die Lederhaut ist eine Kugel, die Iris liegt als flache Schale HINTER der Hornhaut – ihr Licht fällt auf die dem
+        // Licht abgewandte Seite (nach innen gewölbte Normale): die Iris bekommt Tiefe statt wie aufgemalt zu wirken
+        float skNlE = dot(normalize(mix(N, skIrisNv, skIrisK)), L);
+        // Block C2: das Auge sitzt in der Höhle – es bekommt nie mehr direktes Licht als die Haut ringsum (Normale der Haut vor der
+        // Hornhaut-Wölbung). Im Gegenlicht bleibt es so dunkel wie das Gesicht, statt weiß herauszuleuchten
+        float skSkinE = clamp((dot(skSkinNv, L) + 0.22) / 1.22, 0.0, 1.0);
+        float skEyeE = clamp((skNlE + 0.3) / 1.3, 0.0, 1.0);
+        skLit3 = vec3(0.04 + 0.96 * min(skEyeE, skSkinE * 1.2 + 0.04)) * (0.92 + 0.08 * skIrisK);
+      } else {
+        // Block C1 – Streuung unter der Haut (Wrap je Farbkanal): Rot greift am weitesten um die Form, Blau kaum – an der Hell-Dunkel-Grenze
+        // (Ohren, Nasenflügel, Wangen, Lippen, Hals) entsteht der warme, rötlich-bernsteinfarbene Saum echter Haut statt grauer Schatten
+        // Block C2: weniger Orange (Rot greift nicht mehr so weit um die Form) – klarere Plastik aus Licht und Schatten
+        vec3 skW3 = vec3(0.4, 0.25, 0.17);
+        vec3 skL3 = clamp((vec3(nl) + skW3) / (1.0 + skW3), 0.0, 1.0);
+        skL3 = skL3 * skL3 * (3.0 - 2.0 * skL3) * 0.35 + skL3 * 0.65;
+        skLit3 = mix(vec3(lit), 0.03 + 0.97 * skL3, 0.84);
+      }
+    }
+    // Verdeckung im Gesicht (Augenhöhlen, Nasenunterseite, Mundwinkel, Kinn): dämpft auch das direkte Licht ein Stück
+    skLit3 *= mix(1.0, skFaceAO, 0.45);
+  #endif
+  reflectedLight.directDiffuse += directLight.color * skLit3 * BRDF_Lambert(albedo);
   #ifdef SK_CHAR
     {
       float skTermB = smoothstep(-0.2, -0.01, skNlW) * (1.0 - smoothstep(0.02, 0.26, skNlW));
@@ -448,6 +600,8 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
       #else
         float skTermK = 0.16;
       #endif
+      // realistisch: nur der leise rötliche Streusaum der Haut bleibt
+      skTermK *= 1.0 - 0.65 * uSkReal;
       reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(albedo) * uSkTerm * skTermB * skTermK;
     }
   #endif
@@ -458,20 +612,52 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
   float nlc = clamp(nl, 0.0, 1.0);
   if (nlc <= 0.0) return;
   float rough = skRoughL();
-  float a = rough * rough, a2 = a * a;
   vec3 H = normalize(L + V);
   float nh = clamp(dot(N, H), 0.0, 1.0), nv = clamp(dot(N, V), 0.0, 1.0) + 1e-4, lh = clamp(dot(L, H), 0.0, 1.0);
-  float d = nh * nh * (a2 - 1.0) + 1.0;
-  float D = a2 / (PI * d * d);
-  float vis = 0.5 / (nlc * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nlc * nlc * (1.0 - a2) + a2) + 1e-4);
+  float skDV = skGgx(rough, nh, nv, nlc);
   vec3 F0 = mix(vec3(0.04), material.diffuseColor, metal);
   // Fresnel, bei rauen Flächen gedämpft (sonst überzieht der Streifwinkel-Glanz Stoff und Leder im Gegenlicht mit Dunst)
   vec3 F = F0 + (vec3(1.0) - F0) * pow(1.0 - lh, 5.0) * (1.0 - rough * 0.88);
+  float skSpecCap = 1e6;
+  #if defined(SK_CHAR) && defined(SK_MICRO)
+    if (uSkReal > 0.5) {
+      if (skSurf == 1) {
+        if (skEyeK > 0.5) {
+          // Block C1 – feuchte Hornhaut: ein enger, klarer Glanzpunkt je Licht (Hauptlicht, Laterne, Sonne), knapp über Weiß, ohne Überstrahlen
+          // Block C2: physikalisch begrenzt – F0 der Hornhaut 0,026, enge Keule ohne Verstärkung, je Licht höchstens ein hellgrauer Punkt;
+          // ohne Licht auf der Haut ringsum (Gegenlicht, Schatten der Hutkrempe) kein Glanzpunkt
+          // Block C2 Feinschliff: der scharfe Punkt +18 % (Deckel 0,78 → 0,9 = der Gesamtdeckel der Hornhaut weiter unten) – lebendiger, aber
+          // weiterhin unter Weiß; die breite Spiegelung und das Gegenlicht-Gate bleiben unverändert
+          F = vec3(0.026 + 0.3 * pow(1.0 - lh, 5.0)) * smoothstep(-0.12, 0.22, dot(skSkinNv, L)) * 1.18;
+          skDV = skGgx(0.2, nh, nv, nlc);
+          skSpecCap = 0.9;
+        } else {
+          // Block C1 – Haut mit zwei Glanzkeulen: ein engerer Film (Talg, 22 %) über einer breiten, weichen Keule (78 %); F0 der Haut 0,028.
+          // Der Deckel hält den Glanz als Schimmer (T-Zone, Wangenknochen, Schlüsselbein) – nie als öliger, weißer Fleck
+          skDV = skGgx(max(rough * 0.74, 0.27), nh, nv, nlc) * 0.22 + skGgx(min(rough * 1.25, 1.0), nh, nv, nlc) * 0.78;
+          F = vec3(0.028 + 0.972 * pow(1.0 - lh, 5.0) * (1.0 - rough * 0.7));
+          skSpecCap = 0.3;
+        }
+        F *= mix(1.0, skFaceAO, 0.7);
+      } else {
+        // Stoff, Leder, Metall: scharfe Glanzlichter ja, ausgebrannte weiße Flecken nein (Kettenhemd, Messing, Klingen)
+        skSpecCap = mix(0.8, 1.9, metal);
+      }
+    }
+  #endif
   // der Toon-Shader zählt reflectedLight.directSpecular nicht mit: der Glanz wird gesammelt und nach der Schulter addiert (RIM_SPEC)
-  skSpecAcc += directLight.color * nlc * F * (D * vis) * 0.9;
+  vec3 skSp = directLight.color * nlc * F * skDV * 0.9;
+  float skSpL = max(max(skSp.r, skSp.g), skSp.b);
+  if (skSpL > skSpecCap) skSp *= skSpecCap / skSpL;
+  skSpecAcc += skSp;
 }
 void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
-  reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert(material.diffuseColor * (1.0 - skMetalL() * 0.8));
+  vec3 skIrr = irradiance;
+  #ifdef SK_CHAR
+    // Block C1: das Umgebungslicht erreicht Augenhöhlen, Nasenunterseite, Mundwinkel und die Kinnunterseite nur gedämpft
+    skIrr *= skFaceAO;
+  #endif
+  reflectedLight.indirectDiffuse += skIrr * BRDF_Lambert(material.diffuseColor * (1.0 - skMetalL() * skMetalDim));
 }
 #define RE_Direct RE_Direct_Toon
 #define RE_IndirectDiffuse RE_IndirectDiffuse_Toon
@@ -647,6 +833,10 @@ const MICRO_PARS_GLSL = /* glsl */ `
       float n = skMN(p * 240.0) * 0.65 + skMN(p * 610.0) * 0.35;
       float h = 1.0 - abs(n - 0.5) * 2.0;
       skR = vec3(h * 0.0011, h, 130.0);
+      #ifdef SK_CHAR
+        // Block C1: geöltes Leder – die Narben-Täler sind rauer, die getragenen Kuppen glatter
+        if (uSkReal > 0.5) skRoughK *= mix(1.16, 0.88, h);
+      #endif
     } else if (skSurf == 4) {
       // Stahl: gebürstete Riefen längs, dazu einzelne Kratzer
       float n = skMN(vec3(p.x * 1100.0, p.y * 45.0, p.z * 1100.0));
@@ -655,9 +845,42 @@ const MICRO_PARS_GLSL = /* glsl */ `
       skR = vec3(h * 0.00016, h, 520.0);
     } else if (skSurf == 1) {
       // Haut: sehr feine Poren (wirken nur im Glanz)
+      // Block C2: Poren etwas tiefer und bis in den Porträt-Abstand sichtbar
       float h = skMN(p * 820.0) * 0.6 + skMN(p * 2100.0) * 0.4;
-      skR = vec3(h * 0.00009, h, 520.0);
+      skR = vec3(h * 0.00013, h, 400.0);
+      #ifdef SK_CHAR
+        // Block C1: Poren sind matter als die Haut dazwischen (bricht den Glanz in feines Korn statt in eine glatte Fläche)
+        if (uSkReal > 0.5) skRoughK *= mix(1.14, 0.9, h);
+      #endif
     }
+    #ifdef SK_CHAR
+    else if (skSurf == 5 && uSkReal > 0.5) {
+      // 4.9.5b: Strähnen statt glatter Schale (Meshy-Frisuren haben keine Strähnen-UV). Um die Kopfmitte (uHairC) laufen die Haare vom Scheitel
+      // abwärts: quer dazu (Winkel um die Hochachse) liegen Bündel und feine Haare, längs (Polarwinkel) ändert sich das Muster nur langsam.
+      // Rauschen auf dem Einheitskreis statt atan: keine Naht am Hinterkopf. Feine Haare blenden aus, bevor sie kleiner als ein Bildpunkt werden.
+      vec3 hp = vSkHairP;
+      float hl = length(hp.xz);
+      vec2 hq = hp.xz / max(hl, 1e-4);
+      float th = atan(hl, hp.y);
+      #ifdef SK_BEARD
+        // Bart: kurze, krause Haare – dichter quer, deutlich kürzer längs, stärker verwirbelt (kein Cord-Muster)
+        vec3 c3 = vec3(hq * 16.0, th * 14.0);
+        float n1 = skMN(c3);
+        vec3 s3 = vec3(hq * 80.0, th * 9.0) + vec3((n1 - 0.5) * 3.0, (skMN(c3 * 2.3 + 4.1) - 0.5) * 3.0, (n1 - 0.5) * 2.0);
+      #else
+        vec3 c3 = vec3(hq * 7.0, th * 2.4);
+        float n1 = skMN(c3);
+        vec3 s3 = vec3(hq * 44.0, th * 1.2) + vec3((n1 - 0.5) * 1.6, (skMN(c3 * 1.9 + 4.1) - 0.5) * 1.6, 0.0);
+      #endif
+      float fw = length(fwidth(s3));
+      // Block C1: feine Haare blenden etwas früher in ihren Mittelwert (kein Flirren in der Halbtotalen)
+      float kF = 1.0 - smoothstep(0.38, 1.0, fw);
+      float fine = smoothstep(0.2, 0.8, skMN(s3) * 0.65 + skMN(s3 * vec3(2.3, 2.3, 1.3) + 7.1) * 0.35);
+      float h = mix(0.5, fine, kF) * 0.72 + n1 * 0.28;
+      skHairH = h;
+      skR = vec3(h * 0.00022, h, 1.0);
+    }
+    #endif
     return skR;
   }
 `;
@@ -667,6 +890,10 @@ const MICRO_FRAG_GLSL = /* glsl */ `
   #ifdef SK_FORGE
     // 4.6G.2: Haar-Oberfläche mit eigener Textur (Bart-Strähnen): Verdeckung zwischen den Haaren aus der Textur
     if (skSurf == 5 && uSkForgeOn > 0.5) skMicroOn = true;
+  #endif
+  #ifdef SK_CHAR
+    // 4.9.5b: realistisches Haar und Bart – Strähnen-Relief aus der Lage um die Kopfmitte (skMicroH)
+    if (skSurf == 5 && uSkReal > 0.5) skMicroOn = true;
   #endif
   if (skMicroOn) {
     // in der Ferne ausblenden, bevor das Muster kleiner als ein Bildpunkt wird (kein Flimmern)
@@ -689,11 +916,55 @@ const MICRO_FRAG_GLSL = /* glsl */ `
       #endif
     }
   }
+  #ifdef SK_CHAR
+  if (uSkReal > 0.5) {
+    // Block C2.5 – Augenzone: Unterlid-Wölbung und Unterseite des Brauenbogens zeigen auf dem groben Netz je Dreieck nach unten und bekamen
+    // fast nur das olivgrüne Bodenlicht (Meer, Deck) – eckige graue Keile unter und Flecken über den Augen. Die Licht-Normale wird dort zur
+    // Blickrichtung des Gesichts hin geglättet (die Form bleibt, die Dreiecke verschwinden)
+    if (skEyeZoneK > 0.001) normal = normalize(mix(normal, skFaceFwdV, 0.7 * skEyeZoneK));
+    skSkinNv = normal;
+    if (skEyeK > 0.001) {
+      // Block C1 – Hornhaut: gedachte Augapfel-Wölbung statt der flachen Gesichtshaut (scharfe Glanzpunkte, Spiegelung der Umgebung)
+      normal = normalize(mix(normal, skEyeNv, skEyeK * 0.94));
+      skMicroN = normal;
+    }
+    if (skSurf == 2) {
+      // Block C2 – Gold auf Stoff (Knöpfe, Epauletten, Tressen und Kordeln der Marine-Uniform): warmes Messing statt dunkler Flecken. Als Metall
+      // zählt nur, was die Karte ausweist UND goldfarben ist (Rot > Grün > Blau) – weißes Tuch neben verschmierten Rändern der Metall-Karte
+      // bleibt Tuch; das Gold behält seine matte Eigenfarbe (es spiegelt sonst nur den dunklen Abendhimmel und wird schwarz)
+      float skMt0 = skMetalL();
+      if (skMt0 > 0.03) {
+        float skGr = max(diffuseColor.r, 0.02);
+        float skGold = smoothstep(0.16, 0.36, (diffuseColor.r - diffuseColor.b) / skGr) * smoothstep(0.32, 0.5, diffuseColor.g / skGr);
+        float skGl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.62, 0.2) * clamp(skGl * 1.5 + 0.34, 0.46, 1.0), skMt0 * skGold * 0.72);
+        skMetalK = skGold;
+        skMetalDim = 0.38;
+      }
+      // Block C1 – kein Reinweiß: helle, ungesättigte Stoffe (Leinen, Rüschen, Schal) bekommen den warmen Ton gealterten Naturleinens
+      float skMx = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b), skMi = min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b);
+      float skWh = smoothstep(0.42, 0.8, skMi) * (1.0 - smoothstep(0.06, 0.2, skMx - skMi));
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.86, 0.755), skWh);
+    } else if (skSurf == 5) {
+      // Block C1 – Haar mit Tiefe: am Oberkopf (Ansatz) dunkler, in den Längen heller, die Lücken zwischen den Strähnen tiefer
+      diffuseColor.rgb *= mix(1.12, 0.92, smoothstep(-0.22, 0.03, vSkHairP.y));
+      diffuseColor.rgb *= 1.0 - 0.22 * (1.0 - smoothstep(0.1, 0.44, skHairH));
+    } else if (skSurf == 1) {
+      // Block C2 – Haut lebt: leise Farbflecken (≈ 4 mm und 1,5 mm), in den dunkleren Stellen rötlicher – weg vom gleichmäßigen
+      // Knetmasse-Ton; blendet aus, bevor das Muster kleiner als ein Bildpunkt wird
+      float skMp = length(fwidth(vSkObj));
+      float skMo = (skMN(vSkObj * 240.0) - 0.5) * (1.0 - smoothstep(0.0012, 0.004, skMp)) * 0.55 + (skMN(vSkObj * 640.0 + 3.1) - 0.5) * (1.0 - smoothstep(0.0005, 0.0015, skMp)) * 0.45;
+      diffuseColor.rgb *= vec3(1.0) + skMo * vec3(0.05, 0.11, 0.12) * (1.0 - skEyeK);
+    }
+  }
+  #endif
 `;
 
 /** Oberflächen der Figuren: Glanz und Streuung je Material, Lichtband im Haar, Glanzpunkte im Auge, Randlicht aus dem Himmel */
 const CHAR_GLSL = /* glsl */ `
   {
+    // Block C2: das Auge trägt kein Rand- und Kantenlicht (die gedachte Wölbung stünde sonst im Profil als weiße Kante da)
+    if (skSurf == 1) ndv = mix(ndv, 1.0, skEyeK);
     vec3 skNW = inverseTransformDirection(normal, viewMatrix);
     vec3 skUpC = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
     float skLit = 1.0 - skShade;
@@ -709,29 +980,35 @@ const CHAR_GLSL = /* glsl */ `
     if (skSurf == 1) {
       // Haut: Licht streut unter der Oberfläche. Rötlicher Saum an der Schattengrenze, warme statt kühle Schatten,
       // Durchleuchten an dünnen Rändern (Ohren, Finger) im Gegenlicht, dazu ein weicher, breiter Glanz
+      // 4.9.5b: realistisch nur noch ein leiser Streusaum, kein Zusatzglanz (der Ölfilm-Look kam von hier, nicht von der Rauheit)
       float skBand = skShade * skLit * 4.0;
-      outgoingLight += diffuseColor.rgb * vec3(0.9, 0.24, 0.14) * skBand * 0.3;
-      outgoingLight += diffuseColor.rgb * vec3(0.3, 0.06, 0.03) * skShade * 0.22;
+      // Block C1: realistisch übernimmt die Streuung je Farbkanal im Lichtmodell – hier bleibt nur ein Hauch
+      float skSssK = 1.0 - 0.72 * uSkReal;
+      outgoingLight += diffuseColor.rgb * vec3(0.9, 0.24, 0.14) * skBand * 0.3 * skSssK;
+      outgoingLight += diffuseColor.rgb * vec3(0.3, 0.06, 0.03) * skShade * 0.22 * skSssK;
       float skBack = pow(clamp(dot(viewDir, -skL), 0.0, 1.0), 3.0) * (1.0 - ndv) * (1.0 - ndv);
-      outgoingLight += diffuseColor.rgb * vec3(1.0, 0.3, 0.18) * skLC * skBack * 0.5;
-      outgoingLight += skLC * (pow(skNH, 42.0) * 0.07 + pow(skNH, 9.0) * 0.03) * skLit;
+      outgoingLight += diffuseColor.rgb * vec3(1.0, 0.3, 0.18) * skLC * skBack * 0.5 * skSssK;
+      outgoingLight += skLC * (pow(skNH, 42.0) * 0.07 + pow(skNH, 9.0) * 0.03) * skLit * (1.0 - uSkReal);
     } else if (skSurf == 2) {
       // Stoff: matter Schimmer zu den Rändern hin (Fasern stehen ab)
       float skSheen = pow(1.0 - clamp(dot(skN2, viewDir), 0.0, 1.0), 3.0);
-      outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.25) * (skLC * (0.25 + 0.75 * skLit) + skSkyC * 0.5) * skSheen * 0.16;
+      outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.25) * (skLC * (0.25 + 0.75 * skLit) + skSkyC * 0.5) * skSheen * 0.16 * (1.0 - 0.6 * uSkReal);
+      // Block C1 – Stoff-Schimmer (abstehende Fasern): zum Rand hin ein weicher Hauch in der Stofffarbe, auf der Lichtseite kräftiger
+      outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.12) * (skLC * (0.12 + 0.88 * skLit) + skSkyC * 0.35) * pow(1.0 - clamp(dot(skN2, viewDir), 0.0, 1.0), 4.0) * 0.2 * uSkReal * (1.0 - skMetal);
     } else if (skSurf == 3) {
       // Leder: weicher, mittelgroßer Glanz, an der Narbung gebrochen
-      outgoingLight += skLC * mix(vec3(1.0), diffuseColor.rgb, 0.3) * pow(skNH, 46.0) * 0.3 * skLit;
+      outgoingLight += skLC * mix(vec3(1.0), diffuseColor.rgb, 0.3) * pow(skNH, 46.0) * 0.3 * skLit * (1.0 - 0.9 * uSkReal);
     } else if (skSurf == 4) {
       // Stahl: enger Glanzkern über dem Anime-Glanzfleck
-      outgoingLight += skLC * mix(vec3(1.0), diffuseColor.rgb, 0.5) * pow(skNH, 160.0) * 0.9 * skLit;
+      outgoingLight += skLC * mix(vec3(1.0), diffuseColor.rgb, 0.5) * pow(skNH, 160.0) * 0.9 * skLit * (1.0 - uSkReal);
       // 4.94A: gestochen scharfer Glanzpunkt auf Schneiden und Messing (über der Bloom-Schwelle: blitzt kurz auf)
-      outgoingLight += skLC * mix(vec3(1.0), diffuseColor.rgb, 0.35) * pow(skNH, 520.0) * 1.5 * skLit;
+      outgoingLight += skLC * mix(vec3(1.0), diffuseColor.rgb, 0.35) * pow(skNH, 520.0) * 1.5 * skLit * (1.0 - uSkReal);
     } else if (skSurf == 5) {
       // Haar: anisotroper Glanz (Kajiya-Kay). Die Strähnen laufen am Kopf entlang nach unten; das Lichtband liegt quer dazu
       // und wandert mit Blickwinkel und Licht. Zwei Bänder: schmal und hell, darunter breiter in der Haarfarbe.
       // Kopfrundung statt Strähnen-Normale: sonst zerfällt das Band an jeder Strähne in Splitter
-      vec3 skHN = normalize(mix(normal, normalize(vSkSph), 0.8));
+      // 4.9.5b realistisch: die Strähnen-Normale wirkt stärker mit (das Band bricht je Strähne)
+      vec3 skHN = normalize(mix(normal, normalize(vSkSph), 0.8 - 0.35 * uSkReal));
       vec3 skT = skUpC - skHN * dot(skUpC, skHN);
       float skTl = dot(skT, skT);
       if (skTl > 0.003) {
@@ -741,7 +1018,7 @@ const CHAR_GLSL = /* glsl */ `
         // 4.6G.3: weicher Seidenglanz statt eines gezackten weißen Streifens – das Band wellt sich nur noch sanft über den Strähnen
         // (Rauschen aus der Lage statt aus dem Winkel um den Kopf: keine Naht am Hinterkopf), Kern breit und weich ausgeblendet,
         // getönt in der Haarfarbe statt fast weiß; das zweite, breite Band trägt den Schimmer
-        float skJit = skMN(vec3(vSkObj.x * 9.0, vSkObj.y * 4.0, vSkObj.z * 9.0)) - 0.5;
+        float skJit = mix(skMN(vec3(vSkObj.x * 9.0, vSkObj.y * 4.0, vSkObj.z * 9.0)) - 0.5, (skHairH - 0.5) * 2.2, uSkReal);
         vec3 skT1 = normalize(skT + skHN * (-0.42 + skJit * 0.07));
         vec3 skT2 = normalize(skT + skHN * (-0.7 + skJit * 0.12));
         float skD1 = dot(skT1, skHh), skD2 = dot(skT2, skHh);
@@ -750,8 +1027,21 @@ const CHAR_GLSL = /* glsl */ `
         float skFace = smoothstep(0.0, 0.5, clamp(dot(skHN, viewDir), 0.0, 1.0)) * smoothstep(0.003, 0.1, skTl);
         float skLum = clamp(dot(skLC, vec3(0.3, 0.6, 0.1)), 0.18, 1.2) * (0.45 + 0.55 * skLit);
         // 4.94A: der schmale Glanz der Strähnen etwas klarer gezeichnet
-        outgoingLight += mix(diffuseColor.rgb * 1.8, vec3(1.0), 0.26) * smoothstep(0.1, 0.8, skB1) * skLum * skFace * 0.52;
-        outgoingLight += diffuseColor.rgb * skB2 * skLum * skFace * 0.38;
+        // 4.9.5b: realistisch matter (Rauheit ≈ 0,6) – der schmale Glanz leiser und in der Haarfarbe, der breite Schimmer bleibt
+        if (uSkReal > 0.5) {
+          // 4.9.5b: echter Haarglanz – schmales, helles Band vom Schuppenrand (auch schwarzes Haar glänzt grau-weiß) und breites Band in der
+          // Haarfarbe; beide je Strähne verschoben und in den Lücken zwischen den Haaren gedämpft (kein glatter Plastik-Streifen)
+          float skStr = smoothstep(0.25, 0.85, skHairH);
+          vec3 skC1 = mix(vec3(0.78, 0.75, 0.7), diffuseColor.rgb * 3.0 + 0.04, 0.35);
+          // 4.9.5b Piloten: uSkGloss je Material (gebackene Meshy-Frisuren und Bärte leiser: weich statt nass gestreift)
+          // Block C1: seidiges Band – der schmale Glanz klarer und enger, der breite Schimmer in der Haarfarbe trägt ihn
+          // (Abstimmung: das schmale Band weich ausgeblendet und je Strähne nur sanft gebrochen – Seide, kein nasser Kamm-Streifen)
+          outgoingLight += skC1 * smoothstep(0.04, 1.0, skB1) * skLum * skFace * 0.27 * (0.5 + 0.5 * skStr) * uSkGloss;
+          outgoingLight += diffuseColor.rgb * 1.6 * skB2 * skLum * skFace * 0.6 * (0.6 + 0.4 * skStr) * uSkGloss;
+        } else {
+          outgoingLight += mix(diffuseColor.rgb * 1.8, vec3(1.0), 0.26) * smoothstep(0.1, 0.8, skB1) * skLum * skFace * 0.52;
+          outgoingLight += diffuseColor.rgb * skB2 * skLum * skFace * 0.38;
+        }
       }
     } else if (skSurf == 6) {
       // Auge: zwei scharfe Glanzpunkte auf der Iris. Sie wandern ein Stück mit dem Licht und überstrahlen leicht (Bloom).
@@ -784,7 +1074,8 @@ const CHAR_GLSL = /* glsl */ `
     float skFr = pow(1.0 - ndv, 3.4);
     float skSun = clamp(dot(-viewDir, skL) * 0.5 + 0.5, 0.0, 1.0);
     vec3 skRimC = skSkyC * (0.55 + 0.45 * clamp(skNW.y + 0.6, 0.0, 1.0)) + uRimColor * skLC * skSun * skSun * 0.55;
-    outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.55) * skRimC * skFr * uRimAmount * 1.35;
+    // 4.9.5b: realistisch nimmt der Saum die eigene Farbe an (kein weißer Draht an Hals, Schultern und Strähnen-Kanten)
+    outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.55 - 0.35 * uSkReal) * skRimC * skFr * uRimAmount * 1.35 * (1.0 - (skSurf == 5 ? 0.6 : 0.3) * uSkReal);
     // Heroisches Kantenlicht (4.4A): zwei feste Lichter im Blickraum hinter der Figur – warm von rechts oben, kühl von links. Die Silhouette hebt sich
     // so vor jedem Hintergrund ab (Nacht, Sturm, Lava, Hafenfeuer); die Stärke stellt die Umgebung je Tageszeit und Wetter ein.
     float skEdge = 1.0 - ndv;
@@ -801,15 +1092,20 @@ const CHAR_GLSL = /* glsl */ `
     outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.6) * (uHeroRim * skKey + uHeroFill * skFill) * skEdge2 * smoothstep(0.15, 0.6, skEdge) * uRimAmount * skHeroK * 0.72 * skRoomK;
     // scharfe Lichtkante (4.4B): schmales, klar gezeichnetes Band an der Silhouette auf der Seite des Hauptlichts – wie im Fighter-Anime
     float skHard = smoothstep(0.62, 0.7, skEdge) * clamp(dot(normal, skL) * 1.4 + 0.25, 0.0, 1.0);
-    outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.7) * (skLC * 0.32 + uHeroRim * 0.5) * skHard * uRimAmount * (0.6 + 0.4 * skHeroK) * skRoomK;
+    // 4.9.5b: die gezeichnete Anime-Kante gibt es im Realismus nicht (weiße Linien an Hals, Schultern und jeder Haarsträhne)
+    outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.7) * (skLC * 0.32 + uHeroRim * 0.5) * skHard * uRimAmount * (0.6 + 0.4 * skHeroK) * skRoomK * (1.0 - 0.9 * uSkReal);
     // 4.94A – zweifarbiges Fresnel-Kantenlicht im Fighter-Stil: eine gestochen scharfe warme Kante (Sonne am Tag #FFD89B, Mond in der Nacht
     // #9CC8FF) auf der Lichtseite und eine kühle Ozean-Gegenkante (#38BDF8) auf der abgewandten Seite. Schmal und hell (knapp über der
     // Bloom-Schwelle), damit sich Kapitäne, Frisuren, Umhänge und Klingen vor jedem Hintergrund abheben. Stärke: uRimIntensity.
     {
       float skLineW = smoothstep(0.74, 0.82, skEdge) * clamp(skKey * 1.25, 0.0, 1.0);
       float skLineC = smoothstep(0.75, 0.83, skEdge) * skFill * (1.0 - 0.75 * clamp(skKey * 1.25, 0.0, 1.0));
-      outgoingLight += (uRimWarm * skLineW + uRimCool * skLineC * 0.8) * uRimIntensity * uRimAmount * (0.55 + 0.45 * skHeroK) * skRoomK;
+      outgoingLight += (uRimWarm * skLineW + uRimCool * skLineC * 0.8) * uRimIntensity * uRimAmount * (0.55 + 0.45 * skHeroK) * skRoomK * (1.0 - 0.8 * uSkReal);
     }
+    // Block C1 – weiche Aufhellung von der Kamera her (nur realistische Figuren): hält Gesicht und Kleidung im Gegenlicht lesbar
+    outgoingLight += diffuseColor.rgb * (1.0 - skMetal * 0.7) * uHeroFront * (0.4 + 0.6 * ndv) * skFaceAO * uSkReal;
+    // Block C1 – Kerne magischer Foki (gesättigtes Rubinrot der Karte) glimmen leise aus sich selbst, auch auf der Schattenseite
+    if (uSkCore > 0.0) outgoingLight += diffuseColor.rgb * smoothstep(0.3, 0.58, diffuseColor.r - max(diffuseColor.g, diffuseColor.b)) * uSkCore * (0.75 + 0.25 * ndv);
   }
 `;
 
@@ -821,6 +1117,10 @@ const RIM_SPEC_GLSL = /* glsl */ `
       vec3 skLit0 = outgoingLight - totalEmissiveRadiance;
       float skL0 = dot(skLit0, vec3(0.2126, 0.7152, 0.0722));
       if (skL0 > ${LIT_KNEE}) { float skX = skL0 - ${LIT_KNEE}; skLit0 *= (${LIT_KNEE} + skX / (1.0 + skX * ${LIT_SHOULDER})) / skL0; }
+      #ifdef SK_CHAR
+        // Block C2: alle Glanzpunkte im Auge zusammen bleiben unter Weiß (kein Überstrahlen, kein Bloom)
+        if (skSurf == 1 && skEyeK > 0.5) skSpecAcc = min(skSpecAcc, vec3(0.9));
+      #endif
       outgoingLight = skLit0 + totalEmissiveRadiance + skSpecAcc;
     }
     float skRough = uRough * skRoughK;
@@ -833,6 +1133,11 @@ const RIM_SPEC_GLSL = /* glsl */ `
     #endif
     // 4.9.5: Faktor × Karte darf 1 übersteigen (matte Hero-Stoffe) – für Spiegelung und Fresnel auf 1 begrenzen
     skRough = min(skRough, 1.0);
+    #if defined(SK_CHAR) && defined(SK_MICRO)
+      // Block C1: gleiche Bereiche wie im Lichtmodell (skRoughL/skMetalL)
+      skMetal = skMetalHero(skMetal) * skMetalK;
+      skRough = skRoughHero(skRough, skMetal);
+    #endif
     // Nässe: Wasserfilm macht die Fläche glatt (Rauheit sinkt), die Pfütze spiegelt wie ein Spiegel (Spiegelanteil steigt);
     // nasse Stoffe, Holz und Erde werden dunkler und satter
     skRough = mix(skRough, 0.06, max(skWetK * 0.8, skPud));
@@ -842,7 +1147,12 @@ const RIM_SPEC_GLSL = /* glsl */ `
     float skLum = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
     float skBase = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) + 0.001;
     float skShade = 1.0 - smoothstep(0.5, 0.95, skLum / skBase);
-    outgoingLight = mix(outgoingLight, outgoingLight * uShadowTint, skShade * 0.75);
+    #ifdef SK_CHAR
+      // 4.9.5b: realistische Figuren nur leicht kühl in den Schatten
+      outgoingLight = mix(outgoingLight, outgoingLight * uShadowTint, skShade * 0.75 * (1.0 - 0.6 * uSkReal));
+    #else
+      outgoingLight = mix(outgoingLight, outgoingLight * uShadowTint, skShade * 0.75);
+    #endif
     vec3 viewDir = normalize(vViewPosition);
     float ndv = clamp(dot(normal, viewDir), 0.0, 1.0);
     #ifdef SK_MICRO
@@ -879,15 +1189,30 @@ const RIM_SPEC_GLSL = /* glsl */ `
       }
     #endif
     #ifdef SK_ENV
-    if (uSkEnvK > 0.5) {
+    if (uSkEnvK > 0.01) {
       // Bildbasierte Spiegelung (IBL): Himmel, Sonne und Abendrot aus der vorgefilterten Umgebungskarte
       vec3 rW = inverseTransformDirection(reflect(-viewDir, skN2), viewMatrix);
       vec3 envC = uEnvOn > 0.5 ? textureCubeUV(uSkEnv, rW, skRough).rgb : mix(uEnvLow, uEnvHigh, clamp(rW.y * 0.5 + 0.5, 0.0, 1.0));
       float fres = pow(1.0 - ndv, 5.0);
       vec3 F0 = mix(vec3(0.04), diffuseColor.rgb, skMetal);
       vec3 F = F0 + (vec3(1.0) - F0) * fres * (1.0 - skRough * 0.8);
+      #ifdef SK_CHAR
+        // 4.9.5b: Haar streut zwischen den Fasern – kaum Spiegelung am Rand (sonst weiße Streifen an jeder Strähnen-Kante)
+        if (skSurf == 5) F *= 1.0 - 0.7 * uSkReal;
+        // 4.9.5b: matte Haut spiegelt am Rand nur einen Hauch – die volle Fresnel-Spiegelung zog an jeder streifend gesehenen Rundung
+        // (Kieferunterseite vom Ohr bis zum Kinn, Nasenflügel, Halsansatz) eine hellgraue Linie
+        // Block C1: die Hornhaut spiegelt voll (feuchter Schimmer, Fenster der Umgebung); Verdeckung dämpft die Spiegelung im Gesicht
+        if (skSurf == 1) F *= (1.0 - 0.75 * uSkReal * (1.0 - skEyeK)) * mix(1.0, skFaceAO, 0.8);
+        // Block C2 – Hornhaut: begrenzte Spiegelung (kein weißer Streifwinkel-Rand im Profil, kein ausgebranntes Auge im Gegenlicht); Brauen und
+        // Wimpern verdecken den Himmel über dem Auge
+        if (skSurf == 1 && skEyeK > 0.5) { F = min(F, vec3(0.13)) * (1.0 - 0.7 * smoothstep(0.1, 0.7, rW.y)); envC = min(envC, vec3(1.4)); }
+        // realistisch: was nach unten spiegelt, sieht den eigenen Körper und den Boden, nicht den hellen Himmel der Umgebungskarte
+        F *= 1.0 - uSkReal * (1.0 - smoothstep(-0.55, 0.12, rW.y)) * (skMetal > 0.5 ? 0.5 : 0.8);
+        // 4.9.5b: Stärke der Spiegelung je Material (1 = voll; gebackene Frisuren 0,4)
+        F *= uSkEnvK;
+      #endif
       // Metall: die Farbe kommt aus der Spiegelung, die matte Grundfarbe tritt zurück
-      outgoingLight = outgoingLight * (1.0 - skMetal * 0.55) + envC * F * uEnvI;
+      outgoingLight = outgoingLight * (1.0 - skMetal * 0.6875 * skMetalDim) + envC * F * uEnvI;
     }
     #endif
     #ifdef SK_CHAR
@@ -1154,7 +1479,7 @@ const DETAIL_FRAG: Record<DetailKind, string> = {
   }`,
 };
 
-interface PbrPatch { deck: number; rough: number; metal: number; roughMap: Texture | null; metalMap: Texture | null; env: boolean; envOn: boolean; fx?: ToonFxUniforms; reflect: number; puddles: number; ringel: number; trim: boolean; surf: number; char: boolean; eyeUv: [number, number, number, number] | null; hairC: [number, number, number] | null; mask: boolean; forge: ForgeKind | null; forgeScale: number; forgeTex: { tex: Texture; depth: number; rough: number } | null; slope: ForgeKind | null; slopeColor: Color | null }
+interface PbrPatch { deck: number; rough: number; metal: number; roughMap: Texture | null; metalMap: Texture | null; env: boolean; envOn: boolean; fx?: ToonFxUniforms; reflect: number; puddles: number; ringel: number; trim: boolean; surf: number; char: boolean; eyeUv: [number, number, number, number] | null; hairC: [number, number, number] | null; mask: boolean; forge: ForgeKind | null; forgeScale: number; forgeTex: { tex: Texture; depth: number; rough: number } | null; slope: ForgeKind | null; slopeColor: Color | null; real: number; face: FaceUniforms | null; relief?: number; cavity?: number; envK?: number; gloss?: number; core?: number }
 
 /** Steile Hänge werden zu Fels (4.4A): Neigung aus der Eckpunkt-Normale, Fels dreiseitig im Inselraum projiziert; nach dem Muster des Bodens eingemischt */
 const SLOPE_GLSL = /* glsl */ `
@@ -1211,7 +1536,7 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
     shader.uniforms.uSkWetTime = windShared.uSkTime;
     if (pbr.puddles > 0) shader.uniforms.uPuddleAmt = { value: pbr.puddles };
     shader.uniforms.uRimColor = toonShared.rimColor;
-    if (pbr.char) { shader.uniforms.uHeroRim = toonShared.heroRim; shader.uniforms.uHeroFill = toonShared.heroFill; }
+    if (pbr.char) { shader.uniforms.uHeroRim = toonShared.heroRim; shader.uniforms.uHeroFill = toonShared.heroFill; shader.uniforms.uHeroFront = toonShared.heroFront; shader.uniforms.uSkCore = { value: pbr.core ?? 0 }; }
     shader.uniforms.uRimStrength = toonShared.rimStrength;
     shader.uniforms.uShadowTint = toonShared.shadowTint;
     shader.uniforms.uSpec = uSpec;
@@ -1250,16 +1575,46 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
         // Nahbereichs-Ausblenden: gerastertes Verwerfen über ein Rauschen in Bildschirmkoordinaten (bleibt undurchsichtig, keine Sortierung, kein neues Programm)
         .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uDissolve > 0.0 && skFxNoise() < uDissolve) discard;\nif (uSkNear > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uSkNear) discard;');
     }
-    const cav = [0, 0.05, 0.2, 0.26, 0.12, 0, 0, 0.3][Math.max(0, pbr.surf)];
-    const relief = [0, 0.35, 0.7, 0.7, 0.5, 0, 0, 0.8][Math.max(0, pbr.surf)];
+    // 4.9.5b: realistisches Haar (Hero) mit Strähnen-Relief und dunklen Lücken zwischen den Haaren (nur Werte, kein neues Programm)
+    const realHair = pbr.char && pbr.surf === 5 && pbr.real > 0.5;
+    const cav = pbr.cavity ?? (realHair ? 0.7 : [0, 0.05, 0.2, 0.26, 0.12, 0, 0, 0.3][Math.max(0, pbr.surf)]);
+    const relief = pbr.relief ?? (realHair ? 0.75 : [0, 0.35, 0.7, 0.7, 0.5, 0, 0, 0.8][Math.max(0, pbr.surf)]);
     const forgeOn = (!!pbr.forge || pbr.char) && pbr.surf >= 0;
     if (pbr.surf >= 0) {
       shader.uniforms.uSkSurf = { value: pbr.surf };
       shader.uniforms.uSkCavity = { value: cav };
       shader.uniforms.uSkRelief = { value: relief };
     }
-    if (pbr.char) shader.uniforms.uSkCel = { value: pbr.surf === 1 ? CEL.skin : pbr.surf === 5 || pbr.surf === 6 ? CEL.hair : CEL.cloth };
-    if (pbr.env) shader.uniforms.uSkEnvK = { value: pbr.envOn ? 1 : 0 };
+    if (pbr.char) {
+      const real = clamp01(pbr.real);
+      shader.uniforms.uSkCel = { value: (pbr.surf === 1 ? CEL.skin : pbr.surf === 5 || pbr.surf === 6 ? CEL.hair : CEL.cloth) * (1 - real) };
+      shader.uniforms.uSkReal = { value: real };
+      shader.uniforms.uSkGloss = { value: pbr.gloss ?? 1 };
+      // 4.9.5b: Gesichts-Ebene (je Figur eigene Werte, sonst die geteilten Nullwerte – ein Programm)
+      const fu = pbr.face ?? NO_FACE;
+      shader.uniforms.uSkFaceOn = fu.on;
+      shader.uniforms.uSkFaceTex = fu.tex;
+      shader.uniforms.uSkFaceBox = fu.box;
+      shader.uniforms.uSkEyeC = fu.eyeC;
+      shader.uniforms.uSkEyeShape = fu.eyeShape;
+      shader.uniforms.uSkIris = fu.iris;
+      shader.uniforms.uSkGaze = fu.gaze;
+      shader.uniforms.uSkBrow = fu.brow;
+      shader.uniforms.uSkBrowTh = fu.browTh;
+      shader.uniforms.uSkBrowIn = fu.browIn;
+      shader.uniforms.uSkBrowOut = fu.browOut;
+      shader.uniforms.uSkBrowCol = fu.browCol;
+      shader.uniforms.uSkShadowC = fu.shadow;
+      shader.uniforms.uSkLip = fu.lip;
+      shader.uniforms.uSkMouth = fu.mouth;
+      shader.uniforms.uSkPaint = fu.paint;
+      shader.uniforms.uSkMark = fu.mark;
+      shader.uniforms.uSkFaceCan = fu.can;
+      shader.uniforms.uSkEye2 = fu.eye2;
+      shader.uniforms.uSkStub = fu.stub;
+      shader.uniforms.uSkFace2 = fu.face2;
+    }
+    if (pbr.env) shader.uniforms.uSkEnvK = { value: pbr.envOn ? (pbr.envK ?? 1) : 0 };
     if (forgeOn) {
       // geteilte Schmiede-Textur (beim ersten Übersetzen geholt: dann steht der Startsatz schon bereit); Figuren ohne Satz bekommen eine
       // leere Textur und schalten den Pfad über uSkForgeOn ab (ein Programm für alle Figuren-Oberflächen, 4.4B)
@@ -1286,7 +1641,7 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
     // Oberfläche: Figuren als Uniform (ein Programm für Haut, Stoff, Leder, Stahl, Haar, Auge), Welt als Konstante (der Übersetzer faltet die Zweige weg)
     const defs = (pbr.surf >= 0 ? '#define SK_MICRO\n' + (pbr.char ? 'uniform int uSkSurf;\n#define skSurf uSkSurf\n' : `const int skSurf = ${pbr.surf};\n`) : '') + (forgeOn ? '#define SK_FORGE\n' : '') + (pbr.slope && detail ? '#define SK_SLOPE\n' : '') + (pbr.char ? '#define SK_CHAR\n' : '') + (pbr.puddles > 0 ? '#define SK_PUDDLE\n' : '') + (pbr.roughMap ? '#define SK_ROUGHMAP\n' : '') + (pbr.metalMap ? '#define SK_METALMAP\n' : '') + (pbr.env ? '#define SK_ENV\n' + cubeUvDefines() : '') + (fxU ? '#define SK_FX\n' : '');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', defs + '#include <common>\nuniform vec3 uShadowTint;\nuniform vec3 uRimColor;\nuniform float uRimStrength;\nuniform float uSpec;\nuniform float uRimAmount;\nfloat skRoughK = 1.0;\n' + (pbr.char ? 'uniform vec3 uHeroRim;\nuniform vec3 uHeroFill;\nuniform float uSkCel;\nuniform float uSkMaskK;\n' : '') + PBR_PARS_GLSL + WET_PARS + 'float skShoreWet = 0.0;\n' + (pbr.puddles > 0 ? 'uniform float uPuddleAmt;\n' : '') + (fxU ? FX_PARS_GLSL : '') + (pbr.surf >= 0 ? (pbr.char ? 'uniform vec4 uEyeUv;\nvarying vec3 vSkSph;\n' + (!(pbr.reflect > 0 || pbr.puddles > 0) ? 'uniform float uSkMaskOff;\n' : '') : '') + MICRO_PARS_GLSL : '') + (pbr.env ? '#include <cube_uv_reflection_fragment>\n' : ''))
+      .replace('#include <common>', defs + '#include <common>\nuniform vec3 uShadowTint;\nuniform vec3 uRimColor;\nuniform float uRimStrength;\nuniform float uSpec;\nuniform float uRimAmount;\nfloat skRoughK = 1.0;\n' + (pbr.char ? 'uniform vec3 uHeroRim;\nuniform vec3 uHeroFill;\nuniform vec3 uHeroFront;\nuniform float uSkCore;\nuniform float uSkCel;\nuniform float uSkGloss;\nuniform float uSkMaskK;\n' + FACE_PARS_GLSL : '') + PBR_PARS_GLSL + WET_PARS + 'float skShoreWet = 0.0;\n' + (pbr.puddles > 0 ? 'uniform float uPuddleAmt;\n' : '') + (fxU ? FX_PARS_GLSL : '') + (pbr.surf >= 0 ? (pbr.char ? 'uniform vec4 uEyeUv;\nvarying vec3 vSkSph;\nvarying vec3 vSkHairP;\nfloat skHairH = 0.5;\n' + (!(pbr.reflect > 0 || pbr.puddles > 0) ? 'uniform float uSkMaskOff;\n' : '') : '') + MICRO_PARS_GLSL : '') + (pbr.env ? '#include <cube_uv_reflection_fragment>\n' : ''))
       .replace('#include <lights_toon_pars_fragment>', LIGHTS_GLSL)
       .replace('#include <opaque_fragment>', WET_PRE_GLSL + RIM_SPEC_GLSL + WET_POST_GLSL + '\n#include <opaque_fragment>'
         + (pbr.reflect > 0 ? '\ngl_FragColor.a = mix(1.0 - 0.4 * clamp(uReflect, 0.0, 1.0), 1.0, uSkMaskOff);' : '')
@@ -1307,14 +1662,17 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
         // Haare: Richtung von der Kopfmitte zum Punkt, mit dem Skelett mitgedreht (für das Lichtband); für alle Figuren-Oberflächen gleich (ein Programm)
         shader.uniforms.uHairC = { value: new Vector3(...(pbr.hairC ?? [0, 0, 0])) };
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nuniform vec3 uHairC;\nvarying vec3 vSkSph;')
-          .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\n{ vec3 skSph = position - uHairC;\n#ifdef USE_SKINNING\nskSph = (skinMatrix * vec4(skSph, 0.0)).xyz;\n#endif\nvSkSph = normalMatrix * skSph; }');
+          .replace('#include <common>', '#include <common>\nuniform vec3 uHairC;\nvarying vec3 vSkSph;\nvarying vec3 vSkHairP;')
+          // 4.9.5b: vSkHairP = Lage zur Kopfmitte im Modellraum (vor dem Skinning – das Strähnen-Muster klebt am Haar)
+          .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\n{ vec3 skSph = position - uHairC;\nvSkHairP = skSph;\n#ifdef USE_SKINNING\nskSph = (skinMatrix * vec4(skSph, 0.0)).xyz;\n#endif\nvSkSph = normalMatrix * skSph; }');
       }
       if (pbr.char) { shader.uniforms.uSkMaskOff = WATER_ALPHA; shader.uniforms.uSkMaskK = { value: pbr.mask ? 1 : 0 }; }
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vSkObj;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkObj = position * length(modelMatrix[1].xyz);');
       shader.fragmentShader = shader.fragmentShader
+        // 4.9.5b: Gesichts-Ebene der Hero-Haut (aus über uSkFaceOn; vor dem Feinrelief, damit Augen und Lippen dessen Rauheit mitnehmen)
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + (pbr.char ? FACE_FRAG_GLSL : ''))
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + MICRO_FRAG_GLSL)
         // 4.6G.2: Haut, Haar und Augen schreiben eine eigene Kennung (CLEAN_ALPHA) – die Umgebungsverdeckung lässt sie aus (keine Schmutzflecken im Gesicht)
         .replace('#include <opaque_fragment>', '#include <opaque_fragment>' + (pbr.char ? `\ngl_FragColor.a = mix(gl_FragColor.a, mix((skSurf <= 1 || skSurf == 5 || skSurf == 6) ? ${CLEAN_ALPHA.toFixed(3)} : ${CHAR_ALPHA.toFixed(3)}, 1.0, uSkMaskOff), uSkMaskK);` : ''));
@@ -1399,6 +1757,8 @@ export function toon(opts: ToonOptions | ColorRepresentation): MeshToonMaterial 
     ...o, color: new Color(o.color).getHex(), emissive: o.emissive !== undefined ? new Color(o.emissive).getHex() : 0,
     map: tex(o.map), normalMap: tex(o.normalMap), aoMap: tex(o.aoMap), roughnessMap: tex(o.roughnessMap), metalnessMap: tex(o.metalnessMap),
     forgeTex: o.forgeTex ? `${o.forgeTex.tex.uuid}|${o.forgeTex.depth}|${o.forgeTex.rough}` : null,
+    // Gesichts-Werte gehören einer Figur: solche Materialien sind immer `unique` (hier nur, damit der Schlüssel keine Texturen serialisiert)
+    face: o.face ? 'face' : null,
   });
   const hit = unique ? undefined : cache.get(key);
   if (hit) return hit;
@@ -1452,6 +1812,9 @@ export function toon(opts: ToonOptions | ColorRepresentation): MeshToonMaterial 
     hairC: o.hairC ?? null,
     // undurchsichtige Figurenteile melden sich bei der Kantenerkennung ab (durchscheinende mischen ihr Alpha)
     mask: !!o.surface && !o.transparent && !(o.reflect ?? 0) && !(o.puddles ?? 0),
+    real: o.real ?? 0,
+    face: o.face ?? null,
+    relief: o.relief, cavity: o.cavity, envK: o.envK, gloss: o.gloss, core: o.core,
   });
   optsOf.set(mat, o);
   if (fx) fxOf.set(mat, fx);

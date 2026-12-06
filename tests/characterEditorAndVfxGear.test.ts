@@ -46,10 +46,12 @@ function germanLabel(l: string, where: string) {
 
 describe('Charakter-Editor 4.6G: Reiter, Vorlagen und Beschriftungen', () => {
   it('sechs Reiter in der vorgegebenen Reihenfolge, Kamera-Fokus, Haltungen und Licht', () => {
-    expect(EDITOR_TABS.map((t) => t.label)).toEqual(['Körper & Statur', 'Gesicht & Augen', 'Haare & Bärte', 'Kleidung & Mäntel', 'Hüte & Accessoires', 'Rüstung & Waffen-Optik']);
+    // Block C2 (4.9.5b): sechs neu geordnete Haupt-Reiter; die Garderobe fasst Hüte, Kleidung, Umhänge und Zubehör, „Waffen“ ist reine Ansicht
+    expect(EDITOR_TABS.map((t) => t.label)).toEqual(['Gesicht & Herkunft', 'Augen, Brauen & Narben', 'Haare & Bärte', 'Körperbau', 'Garderobe', 'Waffen']);
     expect(CAM_FOCUS.map((c) => c.label)).toEqual(['Gesicht (Nahaufnahme)', 'Oberkörper & Mantel', 'Ganzkörper']);
     expect(STAGE_POSES.map((p) => p.label)).toEqual(['Entspannte Hafen-Haltung', 'Kampfbereitschaft', 'Sturm-Erwachen']);
-    expect(STAGE_LIGHTS.map((l) => l.label)).toEqual(['Hafen-Sonne', 'Nacht-Laterne']);
+    // Block C2: drei Lichtstimmungen auf dem Schiffsdeck (Abenddeck = die bisherige Sonne, dazu Tageslicht)
+    expect(STAGE_LIGHTS.map((l) => l.label)).toEqual(['Abenddeck', 'Tageslicht', 'Nacht-Laterne']);
     // jeder Kamera-Fokus hat Werte im Studio
     for (const c of CAM_FOCUS) expect(STAGE_FOCUS[c.id], c.id).toBeTruthy();
     for (const f of Object.values(STAGE_FOCUS)) { expect(f.zoom).toBeGreaterThan(0.1); expect(f.zoom).toBeLessThanOrEqual(1.3); }

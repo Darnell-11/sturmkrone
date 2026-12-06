@@ -103,11 +103,13 @@ export interface AppearanceNet {
   style: string;
   blade: string;
   glow: boolean;
+  /** 4.9.5b: Action-Stil (Spezialisierung) – bestimmt die Meshy-Waffe; fehlt bei älteren Ständen */
+  act?: string;
 }
 
 /** Felder von `CharacterLook` mit Auswahl-Kennung, Farbe bzw. Schalter (neue Felder hier ergänzen) */
-// 4.9.5: Hero-Kleidung je Platz und die Regler-Kodierung (`shape`, 17 Zeichen aus 0–9/a–y) laufen als Kennungen mit
-export const APP_ENUM_KEYS: readonly string[] = ['gender', 'body', 'face', 'eyes', 'brows', 'mouth', 'hair', 'beard', 'outfit', 'shoes', 'coat', 'hat', 'glasses', 'hairModel', 'top', 'legs', 'feet', 'hands', 'shape'];
+// 4.9.5: Hero-Kleidung je Platz und die Regler-Kodierung (`shape`, 19 Zeichen aus 0–9/a–y) laufen als Kennungen mit; 4.9.5b: Gesichts-Bemalung (`facePaint`)
+export const APP_ENUM_KEYS: readonly string[] = ['gender', 'body', 'face', 'eyes', 'brows', 'mouth', 'hair', 'beard', 'outfit', 'shoes', 'coat', 'hat', 'glasses', 'hairModel', 'top', 'legs', 'feet', 'hands', 'cape', 'shape', 'facePaint'];
 export const APP_COLOR_KEYS: readonly string[] = ['skin', 'eyeColor', 'hairColor', 'outfitColor', 'accentColor', 'pantsColor', 'shoesColor', 'coatColor', 'hatColor', 'hatAccent'];
 export const APP_BOOL_KEYS: readonly string[] = ['scar', 'earring', 'eyepatch', 'scarf', 'gloves'];
 
@@ -464,6 +466,7 @@ export function cleanAppearance(raw: unknown): AppearanceNet | null {
     style: typeof raw.style === 'string' && ENUM_RE.test(raw.style) ? raw.style : '',
     blade: typeof raw.blade === 'string' && COLOR_RE.test(raw.blade) ? raw.blade.toLowerCase() : '#c9d2da',
     glow: bool(raw.glow),
+    ...(typeof raw.act === 'string' && ENUM_RE.test(raw.act) ? { act: raw.act } : {}),
   };
 }
 

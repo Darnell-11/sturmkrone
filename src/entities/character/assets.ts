@@ -77,7 +77,7 @@ export class CharacterAssets {
 function starterLooks(): CharacterLook[] {
   const out: CharacterLook[] = [];
   for (const gender of ['male', 'female'] as const) {
-    const base: CharacterLook = { ...defaultLook('pirat'), gender, top: 'keiner', legs: 'keiner', feet: 'keiner', hands: 'keiner', hat: 'keiner', hair: 'kurz', beard: 'keiner' };
+    const base: CharacterLook = { ...defaultLook('pirat'), gender, top: 'keiner', legs: 'keiner', feet: 'keiner', hands: 'keiner', hat: 'keiner', hair: defaultLook('pirat', gender).hair, beard: 'keiner' };
     out.push(base);
     for (const s of HERO_SETS) out.push({ ...base, top: s.top, legs: s.legs, feet: s.feet });
   }

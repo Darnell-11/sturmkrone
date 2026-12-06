@@ -1,0 +1,116 @@
+{
+  "info": "Von Hand im Fit-Studio nachgestellte Teile. Automatische Läufe (wear495/wearraw/hatraw/acc495/hair495c/fix495/weaponraw/sabreraw) überschreiben sie nicht. Eintrag entfernen = wieder freigeben (oder im Addon „Auf Original zurücksetzen“).",
+  "teile": {
+    "hair_f_side_swept_long_female": {
+      "teil": "Seitenwellen",
+      "art": "haar",
+      "eckpunkte": 46919,
+      "abdeckung": null,
+      "zeit": "2026-12-05 00:55"
+    },
+    "hair_f_layered_mid_female": {
+      "teil": "Stufenschnitt",
+      "art": "haar",
+      "eckpunkte": 53660,
+      "abdeckung": null,
+      "zeit": "2026-12-05 00:57"
+    },
+    "hair_m_corsair_waves_male": {
+      "teil": "Korsarenwellen",
+      "art": "haar",
+      "eckpunkte": 45288,
+      "abdeckung": null,
+      "zeit": "2026-12-05 01:09"
+    },
+    "hair_m_noble_slickback_male": {
+      "teil": "Zurückgekämmt",
+      "art": "haar",
+      "eckpunkte": 37141,
+      "abdeckung": null,
+      "zeit": "2026-12-05 01:10"
+    },
+    "hair_m_pirate_halfup_male": {
+      "teil": "Halb gebunden",
+      "art": "haar",
+      "eckpunkte": 63208,
+      "abdeckung": null,
+      "zeit": "2026-12-05 01:16"
+    },
+    "top_robe_male": {
+      "teil": "Robe",
+      "art": "kleidung",
+      "eckpunkte": 5589,
+      "abdeckung": {
+        "auto": 29893,
+        "verstecken": 0,
+        "zeigen": 0,
+        "gesamt": 29893
+      },
+      "zeit": "2026-12-05 01:26"
+    },
+    "top_gehrock_male": {
+      "teil": "Gehrock",
+      "art": "kleidung",
+      "eckpunkte": 7864,
+      "abdeckung": {
+        "auto": 24361,
+        "verstecken": 0,
+        "zeigen": 0,
+        "gesamt": 24361
+      },
+      "zeit": "2026-12-05 01:31"
+    },
+    "top_gehrock_female": {
+      "teil": "Gehrock",
+      "art": "kleidung",
+      "eckpunkte": 7857,
+      "abdeckung": {
+        "auto": 31893,
+        "verstecken": 0,
+        "zeigen": 0,
+        "gesamt": 31893
+      },
+      "zeit": "2026-12-05 01:35"
+    },
+    "top_kette_female": {
+      "teil": "Kettenhemd",
+      "art": "kleidung",
+      "eckpunkte": 4962,
+      "abdeckung": {
+        "auto": 32441,
+        "verstecken": 0,
+        "zeigen": 0,
+        "gesamt": 32441
+      },
+      "zeit": "2026-12-05 01:42"
+    },
+    "acc_brille_male": {
+      "teil": "Brille",
+      "art": "kopf",
+      "eckpunkte": 756,
+      "abdeckung": null,
+      "zeit": "2026-12-05 01:49"
+    },
+    "acc_augenklappe_male": {
+      "teil": "Augenklappe",
+      "art": "kopf",
+      "eckpunkte": 911,
+      "abdeckung": null,
+      "zeit": "2026-12-05 01:50"
+    },
+    "acc_ohrring_male": {
+      "teil": "Ohrring",
+      "art": "kopf",
+      "eckpunkte": 225,
+      "abdeckung": null,
+      "zeit": "2026-12-05 01:51"
+    },
+    "acc_ohrring_female": {
+      "teil": "Ohrring",
+      "art": "kopf",
+      "eckpunkte": 225,
+      "abdeckung": null,
+      "zeit": "2026-12-05 01:52"
+    }
+  }
+}

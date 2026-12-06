@@ -26,6 +26,16 @@ WEAR = os.path.join(HERO, 'wear')
 CHECK = '--check' in sys.argv
 
 
+
+def _hand_tuned_guard(path):
+    """Fit-Studio-Schutz: von Hand nachgestellte Live-Dateien nie automatisch überschreiben (hand_tuned.py)."""
+    import importlib.util
+    here = os.path.join(ROOT, 'tools', 'blender', 'hero495', 'hand_tuned.py')
+    spec = importlib.util.spec_from_file_location('hand_tuned', here)
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    mod.guard(path)
+
+
 class Glb:
     def __init__(self, path):
         self.path = path
@@ -42,7 +52,7 @@ class Glb:
     def _view(self, acc_i, comps):
         a = self.j['accessors'][acc_i]
         bv = self.j['bufferViews'][a['bufferView']]
-        assert a['componentType'] == 5126 and not bv.get('byteStride'), 'nur dichte Float-Daten'
+        assert a['componentType'] == 5126 and bv.get('byteStride', comps * 4) == comps * 4, 'nur dichte Float-Daten'
         o = bv.get('byteOffset', 0) + a.get('byteOffset', 0)
         return o, a['count']
 
@@ -67,6 +77,7 @@ class Glb:
         return np.frombuffer(bytes(self.bin[o:o + a['count'] * sz]), dtype=dt).reshape(-1, 3).astype(np.int64)
 
     def save(self):
+        _hand_tuned_guard(self.path)
         js = json.dumps(self.j, separators=(',', ':')).encode()
         js += b' ' * (-len(js) % 4)
         bn = bytes(self.bin) + b'\0' * (-len(self.bin) % 4)
@@ -89,7 +100,10 @@ def body_points(sex):
                 a = j['accessors'][p['attributes'][name]]
                 bv = j['bufferViews'][a['bufferView']]
                 o = bin0 + bv.get('byteOffset', 0) + a.get('byteOffset', 0)
-                out.append(np.frombuffer(b[o:o + a['count'] * 12], dtype='<f4').reshape(-1, 3).astype(np.float64))
+                st = bv.get('byteStride', 12)
+                raw = np.frombuffer(b[o:o + (a['count'] - 1) * st + 12], dtype=np.uint8)
+                rows = np.lib.stride_tricks.as_strided(raw, shape=(a['count'], 12), strides=(st, 1))   # verschränkt seit 4.9.5
+                out.append(np.ascontiguousarray(rows).view('<f4').reshape(-1, 3).astype(np.float64))
             if j['materials'][p['material']]['name'] != 'Body_SKIN':
                 # Unterwäsche ist eine Doppelschale: die Innenseite (3 mm hinter der Außenseite, rund 40 % der Punkte) zeigt nach innen,
                 # und unter ihr hat die Haut ein Loch. Vor dem Schritt der Frau stimmte so die Mehrheit für „innen“. Die Wäschestücke
@@ -425,7 +439,14 @@ def skin_of(sex):
         bv = j['bufferViews'][a['bufferView']]
         o = bin0 + bv.get('byteOffset', 0) + a.get('byteOffset', 0)
         n = a['count'] * comps      # Index-Zugriffe zählen Indizes (SCALAR), Lagen zählen Punkte (VEC3)
-        return np.frombuffer(b[o:o + n * np.dtype(dt).itemsize], dtype=dt).astype(np.float64 if dt == '<f4' else np.int64)
+        sz = np.dtype(dt).itemsize
+        st = bv.get('byteStride', 0)
+        if st and st != comps * sz:
+            # verschränkte Puffer (Lage + Normale in einer bufferView, seit dem Körper-Neuaufbau 4.9.5): je Punkt `st` Byte weiter
+            raw = np.frombuffer(b[o:o + (a['count'] - 1) * st + comps * sz], dtype=np.uint8)
+            rows = np.lib.stride_tricks.as_strided(raw, shape=(a['count'], comps * sz), strides=(st, 1))
+            return np.ascontiguousarray(rows).view(dt).reshape(-1).astype(np.float64 if dt == '<f4' else np.int64)
+        return np.frombuffer(b[o:o + n * sz], dtype=dt).astype(np.float64 if dt == '<f4' else np.int64)
     P = acc(p['attributes']['POSITION'], 3, '<f4').reshape(-1, 3)
     N = acc(p['attributes']['NORMAL'], 3, '<f4').reshape(-1, 3)
     a = j['accessors'][p['indices']]
@@ -434,9 +455,60 @@ def skin_of(sex):
 
 
 LINING_LIFT = 0.004
+SPLIT_LEGS = ('legs_stoffhose', 'legs_schaerpe')   # Abschluss Block B: getrennte Oberschenkel, Restlöcher mit Futter
 
 
-def lining(stem, sex, rad=0.06, span=0.15, near=0.08):
+def ray_hits(O, D, V, T, reach):
+    """Trifft der Strahl O + t·D (0 < t < reach) ein Dreieck (Möller–Trumbore, alle Dreiecke, in Blöcken)?"""
+    hit = np.zeros(len(O), bool)
+    A, B_, C = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
+    e1, e2 = B_ - A, C - A
+    for s0 in range(0, len(O), 64):
+        o, d = O[s0:s0 + 64, None, :], D[s0:s0 + 64, None, :]
+        pv = np.cross(d, e2[None])
+        det = (e1[None] * pv).sum(-1)
+        ok = np.abs(det) > 1e-12
+        inv = np.where(ok, 1.0 / np.where(ok, det, 1), 0)
+        tv = o - A[None]
+        u = (tv * pv).sum(-1) * inv
+        qv = np.cross(tv, e1[None])
+        v = (d * qv).sum(-1) * inv
+        t = (e2[None] * qv).sum(-1) * inv
+        hit[s0:s0 + 64] = (ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0) & (t < reach)).any(1)
+    return hit
+
+
+def tri_dist(P, V, T, k=24):
+    """Abstand jedes Punkts zur nächsten Dreiecksfläche (Kandidaten: k nächste Schwerpunkte; Ericson, nächster Punkt im Dreieck)."""
+    C = V[T].mean(1)
+    ci, _ = knn(P, C, min(k, len(C)))
+    A, B_, Cc = V[T[ci, 0]], V[T[ci, 1]], V[T[ci, 2]]
+    p = P[:, None, :]
+    ab, ac, ap = B_ - A, Cc - A, p - A
+    d1, d2 = (ab * ap).sum(-1), (ac * ap).sum(-1)
+    bp = p - B_
+    d3, d4 = (ab * bp).sum(-1), (ac * bp).sum(-1)
+    cp = p - Cc
+    d5, d6 = (ab * cp).sum(-1), (ac * cp).sum(-1)
+    va, vb, vc = d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2
+    den = np.where(np.abs(va + vb + vc) > 1e-18, va + vb + vc, 1e-18)
+    v, w = vb / den, vc / den
+    Q = A + ab * v[..., None] + ac * w[..., None]                       # innen
+    def seg(X, Y):
+        e = Y - X
+        t = np.clip(((p - X) * e).sum(-1) / np.maximum((e * e).sum(-1), 1e-18), 0, 1)
+        return X + e * t[..., None]
+    out = (va < 0) | (vb < 0) | (vc < 0)
+    if out.any():                                                        # außen: nächster Punkt der drei Kanten
+        E = [seg(A, B_), seg(A, Cc), seg(B_, Cc)]
+        de = np.stack([np.linalg.norm(p - e, axis=-1) for e in E], -1)
+        j = de.argmin(-1)
+        Qe = np.stack(E, -2)[np.arange(len(P))[:, None], np.arange(ci.shape[1])[None], j]
+        Q = np.where(out[..., None], Qe, Q)
+    return np.linalg.norm(p - Q, axis=-1).min(1)
+
+
+def lining(stem, sex, rad=0.06, span=0.15, near=0.08, holes=False):
     """Die Meshy-Hosen haben echte Risse (Lederhose und Beinschienen am Knie, Schärpenhose an der Kniekehle – schon in den Originalen).
     Durch sie sah man die Haut. Futter = Hautpunkte, die das Teil nicht verdeckt, über und unter denen aber Stoff liegt (gleiches Bein,
     waagrecht höchstens `rad`, senkrecht höchstens `span`) und die höchstens `near` vom Stoff entfernt sind. Das Spiel zeichnet diese Haut
@@ -463,6 +535,42 @@ def lining(stem, sex, rad=0.06, span=0.15, near=0.08):
         below = (near_xz & (dy < -0.005) & (dy > -span)).any(1)
         d3 = np.sqrt(dxz ** 2 + dy ** 2).min(1)
         keep[c] = above & below & (d3 < near)
+    if holes:
+        # Abschluss Block B (getrennte Hosenbeine): Haut unter einem Loch im Stoff – verdeckt ODER frei (verdeckte Haut blendet das Spiel aus,
+        # das Loch wäre sonst durchsichtig). Loch = Strahl entlang der Hautnormale trifft binnen 4 cm keinen Stoff, der Stoff liegt aber
+        # höchstens 2,5 cm entfernt UND ober- wie unterhalb (also mitten im Teil, nicht an Bund oder Saum).
+        T = Glb(os.path.join(WEAR, f'{stem}_{sex}.glb')).tris()
+        foot_y = marks(sex)[0]['height'] * 0.065       # Fußrücken/Knöchel (Mann 11 cm): dort ist es der offene Saum, kein Loch
+        ca = np.nonzero((SP[:, 1] > max(G[:, 1].min(), foot_y)) & (SP[:, 1] < min(G[:, 1].max(), arm_y)))[0]
+        gi, gd = knn(SP[ca], G, 1)
+        ca = ca[gd[:, 0] < 0.025]
+        ok = np.zeros(len(ca), bool)
+        for s0 in range(0, len(ca), 1024):
+            c = ca[s0:s0 + 1024]
+            dxz = np.sqrt((SP[c, None, 0] - G[None, :, 0]) ** 2 + (SP[c, None, 2] - G[None, :, 2]) ** 2)
+            dy = G[None, :, 1] - SP[c, None, 1]
+            nx = dxz < rad
+            d3 = np.sqrt(dxz ** 2 + dy ** 2)
+            # unterhalb muss Stoff NAH sein (4 cm): unter einem Saum (kurze Hose, Schienbein) liegt der Stoff nur oben und seitlich
+            ok[s0:s0 + 1024] = (nx & (dy > 0.005) & (dy < span)).any(1) & ((dy < -0.005) & (d3 < 0.04)).any(1)
+        c2 = ca[ok]
+        keep[:] = False      # seit 3B deckt die Abdeckung nur noch sicher Verdecktes ab: „frei mit Stoff drüber“ ist kein Riss mehr
+        free = np.ones(len(SP), bool)   # Dreieck-Regel unten: jede Ecke muss Futter sein (verdeckt zählt nicht mehr als Ersatz)
+        if len(c2):
+            _, n2, _ = skin_side(SP[c2], SP, SN)
+            ray = ~ray_hits(SP[c2] + n2 * 0.001, n2, G, T, 0.04)
+            hole = np.zeros(len(SP), bool)
+            hole[c2[ray]] = True
+            # Nachbarn dazu (Haut unter dem Lochrand), sonst fehlt das Dreieck über dem Loch; Naht-Zwillinge mitnehmen
+            _, gq = np.unique(np.round(SP / 1e-5).astype(np.int64), axis=0, return_inverse=True)
+            gq = gq.ravel()
+            ring = hole
+            for _ in range(2):          # zwei Ringe: an Schlitz-Rändern streift der Strahl die Gegenkante und meldet „Stoff“
+                r2 = np.zeros(len(SP), bool)
+                r2[ST[ring[ST].any(1)].ravel()] = True
+                twin = np.zeros(gq.max() + 1, bool); twin[gq[r2]] = True
+                ring = twin[gq]
+            keep |= ring
     # Futter-Dreiecke: alle Ecken frei-im-Riss oder verdeckt, mindestens eine im Riss. Das Spiel blendet jedes Haut-Dreieck aus, dessen
     # Ecken alle in Abdeckung ∪ Futter liegen – mit den Übergangs-Dreiecken bleibt zwischen Futter und verdeckter Haut kein Schlitz.
     tri = (keep | ~free)[ST].all(1) & keep[ST].any(1)
@@ -477,10 +585,18 @@ def lining(stem, sex, rad=0.06, span=0.15, near=0.08):
         grp = grp.ravel()
         m = np.stack([np.bincount(grp, n[:, c]) for c in range(3)], 1)
         m /= np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
-        off = np.round(m[grp] * LINING_LIFT * 1e4).astype(int)
+        lift = np.full(len(ids), LINING_LIFT)
+        if holes:
+            # Abschluss Block B: liegt der Stoff näher als die Anhebung, stach das Futter als dunkle Punkte durch (Gesäß, Hüfte) –
+            # dort 1,5 mm unter dem Stoff bleiben (mindestens 0,5 mm über der Haut, die darunter ohnehin ausgeblendet ist)
+            T = Glb(os.path.join(WEAR, f'{stem}_{sex}.glb')).tris()
+            lift = np.clip(tri_dist(SP[ids], G, T) - 0.0015, 0.0005, LINING_LIFT)
+            lift = np.minimum.reduceat(lift[np.argsort(grp)], np.r_[0, np.nonzero(np.diff(np.sort(grp)))[0] + 1])[grp]
+        off = np.round(m[grp] * lift[:, None] * 1e4).astype(int)
         pairs = [[int(a), int(b), int(o[0]), int(o[1]), int(o[2])] for a, b, o in zip(ids, gi[:, 0], off)]
     J['lining'] = pairs
     if not CHECK:
+        _hand_tuned_guard(jp)
         json.dump(J, open(jp, 'w'), separators=(',', ':'))
     return {'stem': f'{stem}_{sex}', 'lining_verts': len(pairs), 'lining_tris': int(tri.sum())}
 
@@ -513,4 +629,5 @@ if __name__ == '__main__':
         for sex in ('male', 'female'):
             for f in sorted(os.listdir(WEAR)):
                 if f.endswith(f'_{sex}.glb') and f.startswith('legs_'):
-                    print(json.dumps(lining(f[:-len(f'_{sex}.glb')], sex)))
+                    st = f[:-len(f'_{sex}.glb')]
+                    print(json.dumps(lining(st, sex, holes=st in SPLIT_LEGS)))

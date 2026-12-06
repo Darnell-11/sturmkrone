@@ -479,7 +479,8 @@ describe('Monitor-Auflösung unabhängig von den Grafikstufen', () => {
     // die Funktion der Auflösung kennt weiter keine Stufe; der Renderer nimmt das Minimum aus Einstellung und Stufen-Deckel
     expect(renderPixelRatio.length).toBe(4);
     const r = readFileSync('src/render/renderer.ts', 'utf8');
-    expect(r).toMatch(/Math\.min\(renderPixelRatio\(this\.resolution, innerWidth, innerHeight, window\.devicePixelRatio \|\| 1\), this\.dprCap\(\)\)/);
+    // 4.9.5b: Maße aus der Zeichenfläche (ResizeObserver: viewWidth/viewHeight) statt aus dem Fenster
+    expect(r).toMatch(/Math\.min\(renderPixelRatio\(this\.resolution, this\.viewWidth\(\), this\.viewHeight\(\), window\.devicePixelRatio \|\| 1\), this\.dprCap\(\)\)/);
     expect(r).not.toMatch(/c\.supersample/);
   });
 

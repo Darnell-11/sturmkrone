@@ -73,9 +73,14 @@ import { godRayShared } from '../render/renderer';
 import { Character } from '../entities/character/character';
 import { CLOTH_WIND, NPC_LIFE, type HandPoseId } from '../data/characterRig';
 import { shieldFor, weaponsFor } from '../entities/character/weapons';
+import { heroWeaponOf, holdHeroWeapon, streamHeroSabre, type HeroWeaponId } from '../entities/character/heroWeapons';
 
 /** 4.8B: Darstellungsstile, deren Waffe ein Mitspieler sichtbar tragen kann */
 const REMOTE_STYLES: readonly StyleId[] = ['faust', 'saebel', 'langklinge', 'zweihaender', 'doppel', 'effekt'];
+/** 4.9.5b: Halter-Kennung der Meshy-Waffe je Pool-Figur der Mitspieler (`holdHeroWeapon`) */
+const mmoHolders = new WeakMap<object, string>();
+let mmoHolderN = 0;
+const mmoHolder = (c: object): string => { let k = mmoHolders.get(c); if (!k) { k = `mmo:${mmoHolderN++}`; mmoHolders.set(c, k); } return k; };
 import { Npc } from '../entities/npc';
 import { PlayerFoot } from '../entities/player/playerFoot';
 import { addOutlines, addOutlinesSteps } from '../render/outline';
@@ -1413,7 +1418,7 @@ export class SeaWorld {
   *setCharactersSteps(assets: CharacterAssets, look: CharacterLook, style: StyleId, overlay?: CombatOverlay): Generator<number, void> {
     this.assets = assets;
     this.player?.dispose();
-    this.player = new Character(assets, look, true);
+    this.player = new Character(assets, look, true, true);
     // 4.93B-1: Säbel ziehen bzw. einrasten – Glanz an der Scheidenmündung und Klang
     this.player.onSabreSheath = this.onSabreSheath;
     this.scene.add(this.player.holder);
@@ -1975,6 +1980,8 @@ export class SeaWorld {
     if (this.foot.actionStyle !== id) this.foot.engine.switchStyle(id);
     const vis = ACTION_STYLES[id].visual;
     if (vis !== this.style) { this.foot.style = vis; this.style = vis; this.equip(vis); }
+    // 4.9.5b: gleicher Darstellungsstil, andere Spezialisierung (Feuer → Eis): andere Meshy-Waffe
+    else if (this.player && heroWeaponOf(vis, id) !== this.heroWeapon) this.equip(vis);
   }
 
   /** Aktueller Action-Stil der Spielfigur */
@@ -2295,6 +2302,8 @@ export class SeaWorld {
     else if (scope !== 'class:saebel') void audio.bank.prefetch(SABRE_KIT_AUDIO, scope);
     void Promise.all([
       streamGearModels(SABRE_KIT.gear, scope, false),
+      // 4.9.5b: Säbel und Scheide der Spielfigur vom Meshy-Rohmodell (derselbe Bereich, frei mit `dropSabreKit`)
+      streamHeroSabre(scope),
       loadSabreVfx(scope, () => this.cataclysmFx.adoptMeshes()),
     ]).then(() => {
       if (!this.sabreScopes.has(scope)) return;
@@ -3255,9 +3264,17 @@ export class SeaWorld {
     this.equip(this.style);
   }
 
+  /** 4.9.5b: Meshy-Waffe, die die Spielfigur gerade trägt (Bereich `hw:player` im AssetStreamingPool) */
+  private heroWeapon: HeroWeaponId | null = null;
+
   private equip(style: StyleId) {
     if (!this.player) return;
-    const w = weaponsFor(style, this.weaponLook);
+    const act = this.actionStyle;
+    // Meshy-Waffe der Spezialisierung auf Abruf; bis sie geladen ist, hält die Figur einen leeren Platzhalter (kein altes Rollen-Modell)
+    const id = heroWeaponOf(style, act);
+    if (id !== this.heroWeapon) { this.heroWeapon = id; this.lookVersion++; }
+    holdHeroWeapon('player', id);
+    const w = weaponsFor(style, { ...this.weaponLook, act }, true);
     this.player.hold('r', w.right);
     this.player.hold('l', w.left ?? (this.offhand && style !== 'zweihaender' && style !== 'langklinge' ? shieldFor(this.offhand) : null));
     // Am Steuer sind die Hände am Rad: Klingen und Schild stecken auf dem Rücken (4.6G), Fäuste und Fokus ruhen; beim Verlassen kommen sie wieder
@@ -4692,11 +4709,14 @@ export class SeaWorld {
         // 4.93B-1: Sichtkontakt zu einem Säbel-Mitspieler lädt das Säbel-Kit (Hüftscheide, Schnittbögen, Klänge)
         if (style === 'saebel') w.wantSabreKit('mmo:saebel');
         if (style) {
-          const wpn = weaponsFor(style, { blade: app!.blade, glow: app!.glow });
+          // 4.9.5b: Meshy-Waffe der Spezialisierung (`app.act`, sonst Standard des Stils) auf Abruf je Pool-Figur (Bereich `hw:mmo:<n>`)
+          const act = app!.act && (ACTION_STYLES as Record<string, { visual: StyleId } | undefined>)[app!.act]?.visual === style ? (app!.act as ActionStyleId) : null;
+          holdHeroWeapon(mmoHolder(char), heroWeaponOf(style, act));
+          const wpn = weaponsFor(style, { blade: app!.blade, glow: app!.glow, act }, true);
           char.hold('r', wpn.right);
           char.hold('l', wpn.left);
           char.sheathe(true, 0.3, false);
-        } else { char.hold('r', null); char.hold('l', null); }
+        } else { holdHeroWeapon(mmoHolder(char), null); char.hold('r', null); char.hold('l', null); }
         w.warmHook?.(char.holder);
       },
     };

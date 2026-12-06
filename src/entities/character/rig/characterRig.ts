@@ -8,9 +8,10 @@
 // - Stoff und Haar: Feder-Ketten (clothRig.ts) gegen Beine, Rumpf, Kopf und Boden.
 // Keine Speicheranforderung je Bild: alle Hilfswerte sind vorab angelegt. Der Clip-Stand wird nach dem Mischer gesichert und vor dem
 // nächsten Mischer-Schritt zurückgesetzt – nichts summiert sich auf, auch wenn ein Clip einen Knochen nicht jedes Mal neu setzt.
-import { Object3D, Quaternion, Vector3, type SkinnedMesh } from 'three';
+import { Euler, Object3D, Quaternion, Vector3, type SkinnedMesh } from 'three';
 import { SABRE_TUNING, strikeCurve, strikeStep, type SabreMotion } from '../../../data/sabreForms';
-import { ARM_RELAX, BUILDS, FIGURE_POSE, LEG_CAPS, HAND_BLEND, HAND_POSES, LIFE, RIG_BONES, ROT_BUDGET, type BuildId, type ExpressionId, type FigurePose, type HandPoseId, type RigBone, type StanceId } from '../../../data/characterRig';
+import { FREE_HAND, type FingerTune } from '../../../data/heroHandTuned';
+import { ARM_RELAX, BUILDS, COMBAT_STANCE, FENCE_POSE, FIGURE_POSE, HOLD_POSE, type CombatStance, LEG_CAPS, HAND_BLEND, HAND_POSES, LIFE, RIG_BONES, ROT_BUDGET, type BuildId, type ExpressionId, type FigurePose, type HandPoseId, type RigBone, type StanceId } from '../../../data/characterRig';
 import { BodyLife, type LifeInput } from './bodyLife';
 import { FaceMixer, morphMap, NCH } from './faceRig';
 import { ClothRig, type ChainKind, type ClothLayout } from './clothRig';
@@ -37,15 +38,55 @@ const PARENT: Partial<Record<RigBone, RigBone>> = {
   upperLegL: 'hips', lowerLegL: 'upperLegL', footL: 'lowerLegL', upperLegR: 'hips', lowerLegR: 'upperLegR', footR: 'lowerLegR',
 };
 const FINGERS = ['Index', 'Middle', 'Ring', 'Little', 'Thumb'] as const;
+/** Hände mit einem einzigen Fingergelenk: Anteil der Beugung des zweiten Glieds und Obergrenze (rad) */
+const ONE_JOINT_K = 0.55, ONE_JOINT_MAX = 1.95;
+/** Daumen der Meshy-Hand: ein Gelenk am Handknochen, das um eine Achse (`THUMB_SEG.ax`) vor die Finger dreht; Winkel = Summe der Daumenbeugung × K */
+const THUMB_K = 0.5;
+const D2R_T = Math.PI / 180;
+const _eT = new Euler();
+/**
+ * Fit-Studio: Griff in die 16 Fingerwerte schreiben. Die Meshy-Hand liest nur die Mittelfinger-Werte (Glieder 4 … 6) und die Summe des Daumens
+ * (12 … 14, × THUMB_K); `spread` neigt die eine Fingerkette seitlich (Wert 7). Alle Eingaben in Grad.
+ */
+function applyFingerTune(t: FingerTune, out: Float32Array) {
+  out[4] = t.curl[0] * D2R_T; out[5] = t.curl[1] * D2R_T; out[6] = t.curl[2] * D2R_T; out[7] = t.spread * D2R_T;
+  out[12] = (t.thumb * D2R_T) / THUMB_K; out[13] = 0; out[14] = 0;
+}
+/** Meshy-Hand: Fingergelenk mit Ruhe-Drehung und Beugeachse (Knochenraum), dazu die beiden ergänzten Glieder (falls vorhanden) */
+interface OneJoint { rest: Quaternion; ax: Vector3; side: Vector3 | null; segs: [Object3D, Object3D] | null; thumb: { bone: Object3D; ax: Vector3 } | null }
+/** Haltungen, in denen eine Hand etwas umschließt (Griff, Faust, Steuerrad) */
+const HOLD_POSES: ReadonlySet<HandPoseId> = new Set<HandPoseId>(['griff', 'faust', 'steuer']);
 
 const AX_X = 0, AX_Y = 1, AX_Z = 2;
 const _q = new Quaternion(), _q2 = new Quaternion(), _q3 = new Quaternion(), _qd = new Quaternion(), _qi = new Quaternion();
 const _v = new Vector3(), _v2 = new Vector3(), _v3 = new Vector3(), _v4 = new Vector3(), _v5 = new Vector3();
 const _s = new Vector3();
 const _fx = new Vector3(), _fy = new Vector3();
+/** Rechenwerte der Halte-Schicht (eigene, damit `aim` sie nicht überschreibt) */
+const _hA = new Vector3(), _hB = new Vector3(), _hC = new Vector3(), _hT = new Vector3(), _hP = new Vector3(), _hU = new Vector3(), _hV = new Vector3(), _hD = new Vector3();
+const _hx = new Vector3(), _hy = new Vector3(), _hz = new Vector3(), _hS = new Vector3();
+const _hq = new Quaternion(), _hq2 = new Quaternion(), _hsave = [new Quaternion(), new Quaternion(), new Quaternion()];
+const _gM = new Vector3(), _gT = new Vector3(), _gP = new Vector3(), _gD = new Vector3(), _gU = new Vector3(), _gV = new Vector3(), _gW = new Vector3();
+type GuardSet = { fight: GuardPose; rest: GuardPose };
+type GuardPose = { down: number; fwd: number; side: number; blade: readonly number[] };
+/** Block C2.5: Kampfpose zur gehaltenen Waffe (rechts bzw. links); Zweihänder und Säbel haben eigene Schichten */
+const stanceOf = (r: Object3D | null, l: Object3D | null): CombatStance | null => {
+  const o = r ?? l;
+  if (!o) return null;
+  const id = o.userData.heroWeapon;
+  if (id === 'w_doppelklinge') return COMBAT_STANCE.doppel;
+  if (id === 'w_saebel') return COMBAT_STANCE.saebel;
+  if (id === 'w_cestus' || id === 'w_schlagring') return COMBAT_STANCE.faust;
+  if ((r ?? l)!.userData.carryFlat || l?.userData.carryFlat) return COMBAT_STANCE.buch;
+  if (typeof o.userData.carryLen === 'number') return (o.userData.carryLen as number) >= COMBAT_STANCE.longStaff ? COMBAT_STANCE.grossstab : COMBAT_STANCE.fokus;
+  return null;
+};
+const guardOf = (id: unknown): GuardSet | null => (id === 'w_grossschwert' || id === 'w_langschwert' ? HOLD_POSE.guard[id] : null);
 /** Wert auf ±m begrenzen (4.6G: Budget der Zusatz-Drehungen) */
 const cap = (x: number, m: number) => (x > m ? m : x < -m ? -m : x);
 const IDQ = new Quaternion();
+/** Halte-Art eines gehaltenen Teils: 1 Stab/Zepter (`carryLen`), 2 Buch (`carryFlat`), sonst 0 */
+const kindOf = (o: Object3D | undefined, v: boolean) => (!v || !o ? 0 : typeof o.userData.carryLen === 'number' ? 1 : o.userData.carryFlat ? 2 : 0);
 
 /** Was das Rig von der Figur braucht */
 export interface RigHost { holder: Object3D; rig: Object3D }
@@ -68,6 +109,11 @@ const BODY_ORDER: RigBone[] = ['hips', 'spine', 'chest', 'upperChest', 'neck', '
 const BODY_IDX = BODY_ORDER.map((b) => I[b]);
 
 export class CharacterRig {
+  /** Prüfungen: Halte-Zahlen zum Nachstellen im laufenden Spiel (dieselbe Tabelle wie `HOLD_POSE`) */
+  static readonly holdPose = HOLD_POSE;
+  static readonly combatStance = COMBAT_STANCE;
+  static readonly figurePoses = FIGURE_POSE;
+  static readonly fencePose = FENCE_POSE;
   /** Alle Figuren teilen Wind (Welt, m/s) und Betrachter (Kamera) */
   static readonly wind = new Vector3();
   static readonly viewer = new Vector3();
@@ -92,12 +138,31 @@ export class CharacterRig {
   /** Zuletzt gesetzte Bank-Drehung der Skelett-Wurzel */
   private readonly host: RigHost;
   private readonly fingerB: { l: (Object3D | null)[]; r: (Object3D | null)[] } = { l: [], r: [] };
+  private readonly oneJoint: { l: OneJoint | null; r: OneJoint | null } = { l: null, r: null };
+  /** Fit-Studio: Griff je Hand, solange eine nachgestellte Waffe sichtbar darin liegt (null = Haltung aus `HAND_POSES`) */
+  private readonly tuneF: { l: FingerTune | null; r: FingerTune | null } = { l: null, r: null };
+  /** Fit-Studio: Handgelenk-Drehung in den Achsen der Halterung (im Knochenraum der Hand), aktiv je Seite */
+  private readonly wristQ = { l: new Quaternion(), r: new Quaternion() };
+  private readonly wristOn = { l: false, r: false };
   private readonly hand = {
     l: { from: new Float32Array(16), to: new Float32Array(16), cur: new Float32Array(16), t: 1, id: 'offen' as HandPoseId, dirty: true },
     r: { from: new Float32Array(16), to: new Float32Array(16), cur: new Float32Array(16), t: 1, id: 'offen' as HandPoseId, dirty: true },
   };
   /** Unterarm-Achse im Handraum und Armachse im Oberarmraum (für Drehungs-Verteilung und Schlüsselbein) */
   private readonly forearmAx = [new Vector3(1, 0, 0), new Vector3(-1, 0, 0)];
+  /** 3B-Abschluss: Waffenhalterungen der Hände (Halte-Schicht) und Einblendung je Seite (l, r) */
+  private slots: { l: Object3D | null; r: Object3D | null } = { l: null, r: null };
+  private readonly holdW = [0, 0];
+  /** Block C2.5: Einblendung der Zweihand-Wachhaltung (rechte Hand vor der Körpermitte) */
+  private guardW = 0;
+  /** Block C2.5: Einblendung der Kampfpose je Waffenart, Kauern daraus (m), Wirkhand (Seite und vorige Handhaltung) */
+  private stanceW = 0;
+  private stanceDrop = 0;
+  private stancePh = 0;
+  private stanceHand: 'l' | 'r' | null = null;
+  private stanceHandPrev: HandPoseId = 'offen';
+  /** Art der Haltung je Seite (Prüfungen): 0 keine, 1 Stab, 2 Buch, 3 Zweihand-Griff (linke Hand am Griff der rechten Waffe) */
+  readonly holdKind = [0, 0];
   private faceInf: number[] | null = null;
   private morph: Int16Array | null = null;
   private readonly lifeIn: LifeInput = { speed: 0, turn: 0, accel: 0, grounded: true, busy: false, hasLook: false, lookYaw: 0, lookPitch: 0, ready: 0 };
@@ -127,6 +192,8 @@ export class CharacterRig {
   busy = false;
   /** 4.6G: ein ruhiger Stand-Clip läuft (Arme dürfen natürlich hängen; setzt die Figur) */
   relaxClip = false;
+  /** 4.9.5b Abschluss-Lauf: Körperumfang der Hero-Formschlüssel (Gewicht + ½ Hüfte + 0,4 Statur, ≥ 0) – die Arme hängen weiter außen */
+  bulk = 0;
   /** Mantel oder Jacke: die Arme brauchen etwas Luft (setzt die Figur) */
   coatOn = false;
   /** Einblendung der entspannten Arme (0 … 1) */
@@ -194,8 +261,25 @@ export class CharacterRig {
       for (const f of FINGERS) for (let j = 1; j <= 3; j++) this.fingerB[s].push(root.getObjectByName(`J_Bip_${S}_${f}${j}`) ?? null);
       const mid = root.getObjectByName(`J_Bip_${S}_Middle1`);
       if (mid && mid.position.lengthSq() > 1e-10) this.forearmAx[s === 'l' ? 0 : 1].copy(mid.position).normalize();
-      for (const k of ['from', 'to', 'cur'] as const) this.poseInto('offen', this.hand[s][k]);
+      // Hand mit einem einzigen Fingergelenk (Meshy-Körper): Ruhe-Drehung behalten; Beugeachse quer über die Handfläche = −Z der Figur im
+      // Knochenraum (die Figur schaut nach +Z, die Handfläche in Ruhelage nach unten: so schließen sich die Finger zur Handfläche)
+      if (mid && !root.getObjectByName(`J_Bip_${S}_Middle2`)) {
+        mid.getWorldQuaternion(_q).premultiply(_q2).invert();
+        // 4.9.5b 3B: zwei Fingerglieder, die das Laden der Meshy-Haut zur Laufzeit ergänzt (`J_Bip_*_Middle1_2/_3`): echte Faust statt starrem Brett
+        const segs = [root.getObjectByName(`J_Bip_${S}_Middle1_2`) ?? null, root.getObjectByName(`J_Bip_${S}_Middle1_3`) ?? null] as const;
+        const th = root.getObjectByName(`J_Bip_${S}_ThumbM`), ta = th?.userData.thumbAx as number[] | undefined;
+        this.oneJoint[s] = {
+          // Fit-Studio: Neige-Achse = Handflächen-Normale (oben der Figur in Ruhelage)
+          rest: mid.quaternion.clone(), ax: new Vector3(0, 0, -1).applyQuaternion(_q), side: new Vector3(0, 1, 0).applyQuaternion(_q), segs: segs[0] && segs[1] ? [segs[0], segs[1]] : null,
+          thumb: th && ta ? { bone: th, ax: new Vector3().fromArray(ta).normalize() } : null,
+        };
+      }
+      for (const k of ['from', 'to', 'cur'] as const) {
+        if (this.oneJoint[s] && !this.oneJoint[s]!.segs) this.hand[s][k].fill(0);
+        else this.poseInto('offen', this.hand[s][k]);
+      }
     }
+    this.slots = { l: root.getObjectByName('handslotl') ?? null, r: root.getObjectByName('handslotr') ?? null };
     const hp = this.b[I.hips]?.parent;
     if (hp) {
       hp.getWorldQuaternion(_q).premultiply(_q2).invert();
@@ -313,12 +397,42 @@ export class CharacterRig {
     if (h.id === id && !instant) return;
     h.id = id;
     h.from.set(h.cur);
-    this.poseInto(id, h.to);
+    // 4.9.5b 3B-Abschluss: auch die Meshy-Hand (drei Glieder + Daumen) liegt frei in der entspannten C-Form der Haltung (vorher gestreckt)
+    // – eine Hand mit nur einem Fingergelenk ohne ergänzte Glieder bleibt gestreckt (ein starres Brett würde sonst abknicken)
+    if (this.oneJoint[side] && !this.oneJoint[side]!.segs && !HOLD_POSES.has(id)) h.to.fill(0);
+    // 4.9.5b Abschluss-Lauf: die freie Meshy-Hand (drei Glieder) liegt in der deutlicheren C-Form `locker` (die VRoid-Haltung `offen` war fast gestreckt)
+    else {
+      const pose = id === 'offen' && this.oneJoint[side]?.segs ? 'locker' : id;
+      this.poseInto(pose, h.to);
+      // Fit-Studio: nachgestellter Waffengriff bzw. freie Hand (nur die Meshy-Hand mit drei Gliedern)
+      const t = this.oneJoint[side]?.segs ? this.tuneF[side] ?? (pose === 'locker' ? FREE_HAND : null) : null;
+      if (t) applyFingerTune(t, h.to);
+    }
     h.t = instant ? 1 : 0;
     if (instant) h.cur.set(h.to);
     h.dirty = true;
   }
   handPose(side: 'l' | 'r') { return this.hand[side].id; }
+
+  /**
+   * Fit-Studio: Griff einer nachgestellten Waffe (null = keiner) – die Figur ruft es bei jedem Halten, Wegstecken und Ziehen vor `setHand`.
+   * Wirkt nur an der Meshy-Hand; das Handgelenk dreht nach der Halte-Schicht (Achsen der Halterung `handslotr/l`).
+   */
+  setHandTune(side: 'l' | 'r', t: FingerTune | null) {
+    if (this.tuneF[side] === t) return;
+    this.tuneF[side] = t;
+    const w = t?.wrist, slot = this.slots[side];
+    this.wristOn[side] = !!(w && slot && this.oneJoint[side] && (w[0] || w[1] || w[2]));
+    if (this.wristOn[side]) {
+      // Drehung in den Achsen der Halterung, ausgedrückt im Raum des Handknochens (Halterung = Kind der Hand): q_s · R · q_s⁻¹
+      _q.setFromEuler(_eT.set(w![0] * D2R_T, w![1] * D2R_T, w![2] * D2R_T));
+      this.wristQ[side].copy(slot!.quaternion).multiply(_q).multiply(_q2.copy(slot!.quaternion).invert());
+    }
+    // Ziel neu rechnen (gleiche Haltung, neuer Griff)
+    const h = this.hand[side], id = h.id;
+    h.id = '' as HandPoseId;
+    this.setHand(side, id);
+  }
 
   private poseInto(id: HandPoseId, out: Float32Array) {
     const p = HAND_POSES[id] ?? HAND_POSES.offen;
@@ -442,12 +556,17 @@ export class CharacterRig {
       this.cineLayer();
       this.fenceLayer(dt);
       this.strikeLayer();
+      this.holdLayer(dt);
+      this.stanceLayer(dt);
+      // Fit-Studio: Handgelenk der nachgestellten Waffe (nach der Halte-Schicht, die Hand ist ein Clip-Knochen und wird je Schritt zurückgesetzt)
+      if (this.wristOn.l) this.b[I.handL]?.quaternion.multiply(this.wristQ.l);
+      if (this.wristOn.r) this.b[I.handR]?.quaternion.multiply(this.wristQ.r);
       // Hüfte: Pendeln, Kauern, Landung, Bodenausgleich – danach die Beine zu den gemerkten Füßen führen
       const hips = this.b[I.hips];
       let drop = 0;
       if (feetOn && this.ground) drop = this.sampleFeet(dt);
       else { this.footOff[0] *= 0.8; this.footOff[1] *= 0.8; this.footPitch[0] *= 0.8; this.footPitch[1] *= 0.8; }
-      const dy = -o.crouch - this.cine.k * this.cine.crouch - this.fenceDrop - this.strikeDrop + o.landDip + drop;
+      const dy = -o.crouch - this.cine.k * this.cine.crouch - this.fenceDrop - this.strikeDrop - this.stanceDrop + o.landDip + drop;
       const fw = this.strikeFwd;
       if (hips && hips.parent && (Math.abs(o.hipX) > 1e-4 || Math.abs(dy) > 1e-4 || Math.abs(fw) > 1e-4)) {
         // im Raum des Hüft-Elternknotens (Achsen der Figur aus der Ruhelage): ohne Weltmatrizen, nichts summiert sich auf
@@ -538,6 +657,13 @@ export class CharacterRig {
     if (this.walkK > 0.01 && fp.walkCounter) this.rot(I.chest, AX_Y, -this.walkK * fp.walkCounter * this.swing);
     this.rot(I.chest, AX_X, this.budget((o.chestFwd - this.chestOut) * 0.25 + o.landLean * 0.4 - o.lookPitch * sh.chest + this.extraPitch * 0.45, ROT_BUDGET.chestPitch));
     this.rot(I.chest, AX_Y, this.budget(o.lookYaw * sh.chest, ROT_BUDGET.chestYaw));
+    // Block C2.5: Kontrapost – offener Brustkorb und kleine Drehung zum Standbein (der Hals dreht zur Hälfte zurück, der Blick bleibt vorn)
+    const cK = this.contraK;
+    if (cK > 0.01) {
+      this.rot(I.upperChest, AX_X, -cK * fp.chestOpen);
+      this.rot(I.chest, AX_Y, cK * fp.torsoYaw * this.contraSide);
+      this.rot(I.neck, AX_Y, -cK * fp.torsoYaw * this.contraSide * 0.5);
+    }
     // Kopf → Hals: Teil der Kopfdrehung im Hals (weicher Nacken statt Knick am Schädelansatz)
     const nk = b[I.neck], hd = b[I.head];
     if (nk && hd) {
@@ -579,6 +705,9 @@ export class CharacterRig {
       }
       if (cl) {
         this.axisQ(si, AX_Z, s ? -lift : lift, _qd);
+        // Block C2.5: Schultern im Kontrapost zurück (Schlüsselbein nach hinten)
+        const back = this.contraK * fp.shoulderBack;
+        if (back > 1e-4) _qd.multiply(this.axisQ(si, AX_Y, s ? -back : back, _q3));
         cl.quaternion.copy(this.restQ[si]).multiply(_qd);
         // Oberarm = C⁻¹ · U (gleiche Weltrichtung, nur das Gelenk wandert mit)
         ua.quaternion.premultiply(_qi.copy(_qd).invert());
@@ -593,9 +722,10 @@ export class CharacterRig {
         _v3.setFromMatrixPosition(la.matrixWorld).sub(_v2);
         const out = (s ? -1 : 1) * _v3.dot(_fx), down = -_v3.dot(_fy);
         const abd = Math.atan2(out, Math.max(1e-4, down));
-        const target = Math.max(0.06, (ARM_RELAX.target[this.build] ?? 0.16) + (this.coatOn ? ARM_RELAX.coat : 0) - fp.armIn);
+        const open = this.oneJoint.l ? ARM_RELAX.hero : 0;
+        const target = Math.max(0.06, (ARM_RELAX.target[this.build] ?? 0.16) + (this.coatOn ? ARM_RELAX.coat : 0) - fp.armIn + open);
         const k = this.relaxK * (this.hand[s ? 'r' : 'l'].id === 'griff' ? ARM_RELAX.armed : 1);
-        relax = Math.min(ARM_RELAX.max, Math.max(0, abd - target)) * k;
+        relax = Math.min(ARM_RELAX.max, Math.max(-open, abd - target)) * k;
         if (relax > 0) this.rot(li, AX_X, -ARM_RELAX.elbow * k);
       }
       this.rot(ui, AX_X, (s ? o.armR : o.armL) - o.guard - ga * 0.55);
@@ -603,29 +733,344 @@ export class CharacterRig {
       if (ga > 0 && la) this.rot(li, AX_X, -ga * 0.95);
     }
     // Unterarm übernimmt die halbe Drehung der Hand um die Armachse (kein verdrehtes „Bonbonpapier“ am Handgelenk)
-    for (let s = 0; s < 2; s++) {
-      const hi = s ? I.handR : I.handL, li = s ? I.lowerArmR : I.lowerArmL;
-      const hn = b[hi], ln = b[li];
-      if (!hn || !ln) continue;
-      const Hr = this.restQ[hi];
-      _qd.copy(Hr).invert().multiply(hn.quaternion); // D
-      const a = this.forearmAx[s];
-      const d = _qd.x * a.x + _qd.y * a.y + _qd.z * a.z;
-      _q.set(a.x * d, a.y * d, a.z * d, _qd.w);
-      const l = Math.hypot(_q.x, _q.y, _q.z, _q.w);
-      if (l < 1e-6) continue;
-      _q.x /= l; _q.y /= l; _q.z /= l; _q.w /= l; // Drehanteil T
-      _q2.copy(IDQ).slerp(_q, S.forearmTwist); // T^h
-      // Unterarm' = L · (H_ruhe · T^h · H_ruhe⁻¹), Hand' = H_ruhe · T^−h · D
-      ln.quaternion.multiply(_q3.copy(Hr).multiply(_q2).multiply(_qi.copy(Hr).invert()));
-      hn.quaternion.copy(Hr).multiply(_q2.invert()).multiply(_qd);
-    }
+    for (let s = 0; s < 2; s++) this.shareTwist(s);
     // Augen eilen dem Kopf voraus
     for (const ei of [I.eyeL, I.eyeR]) {
       const e = b[ei];
       if (!e) continue;
       e.quaternion.copy(this.restQ[ei]).multiply(this.axisQ(ei, AX_Y, o.eyeYaw, _q)).multiply(this.axisQ(ei, AX_X, -o.eyePitch, _q2));
     }
+  }
+
+  /** Unterarm übernimmt die halbe Drehung der Hand um die Armachse (kein verdrehtes „Bonbonpapier“ am Handgelenk) */
+  private shareTwist(s: number) {
+    const hi = s ? I.handR : I.handL, li = s ? I.lowerArmR : I.lowerArmL;
+    const hn = this.b[hi], ln = this.b[li];
+    if (!hn || !ln) return;
+    const Hr = this.restQ[hi];
+    _qd.copy(Hr).invert().multiply(hn.quaternion); // D
+    const a = this.forearmAx[s];
+    const d = _qd.x * a.x + _qd.y * a.y + _qd.z * a.z;
+    _q.set(a.x * d, a.y * d, a.z * d, _qd.w);
+    const l = Math.hypot(_q.x, _q.y, _q.z, _q.w);
+    if (l < 1e-6) return;
+    _q.x /= l; _q.y /= l; _q.z /= l; _q.w /= l; // Drehanteil T
+    _q2.copy(IDQ).slerp(_q, LIFE.spread.forearmTwist); // T^h
+    // Unterarm' = L · (H_ruhe · T^h · H_ruhe⁻¹), Hand' = H_ruhe · T^−h · D
+    ln.quaternion.multiply(_q3.copy(Hr).multiply(_q2).multiply(_qi.copy(Hr).invert()));
+    hn.quaternion.copy(Hr).multiply(_q2.invert()).multiply(_qd);
+  }
+
+  /**
+   * 4.9.5b 3B-Abschluss: Halte-Schicht für Meshy-Waffen (über Clip, Leben und Fechthaltung; Zahlen in `HOLD_POSE`). Stäbe stehen im ruhigen
+   * Stand aufrecht vor der Hüfte (Arm-IK mit gebeugtem Ellbogen, das Handgelenk richtet den Stab auf; in Angriffs-Clips nur das Handgelenk,
+   * anteilig), das Buch liegt vor der Brust auf der Handfläche, Großschwert und Langschwert führt die linke Hand am Griff unter der rechten
+   * (Zweihand-IK, auch in Angriffs-Clips). Nur Weltrechnung über vorhandene Knochen – keine Speicheranforderung, keine Wirkung ohne Meshy-Waffe.
+   */
+  private holdLayer(dt: number) {
+    const sl = this.slots;
+    const or = sl.r?.children[0], ol = sl.l?.children[0];
+    const vr = !!or && or.visible, vl = !!ol && ol.visible;
+    const kr = kindOf(or, vr);
+    const kl = kindOf(ol, vl) || (vr && !vl && typeof or!.userData.twoHand === 'number' ? 3 : 0);
+    this.holdKind[0] = kl; this.holdKind[1] = kr;
+    const calm = !this.busy && this.grounded;
+    const sp = Math.min(1, dt * HOLD_POSE.speed);
+    // Hero-Figur im ruhigen Stand: Arme hängen weiter vorn neben den Oberschenkeln (Weltachse quer zur Figur; im Knochenraum wäre es Verdrillung)
+    const standK = this.oneJoint.l ? this.relaxK : 0;
+    let fresh = false;
+    // Block C2.5: Zweihänder – erst die rechte Hand in die Wache vor die Körpermitte, dann greift die linke darunter (beide Arme vor dem Torso)
+    const gs = kl === 3 && vr ? guardOf(or!.userData.heroWeapon) : null;
+    this.guardW += ((gs && !this.busy && this.grounded ? 1 : 0) - this.guardW) * Math.min(1, dt * HOLD_POSE.guard.speed);
+    if (!gs) this.guardW = 0;
+    if (gs && this.guardW > 0.01) {
+      this.refreshBody();
+      const e = this.host.holder.matrixWorld.elements;
+      _hx.set(e[0], e[1], e[2]).normalize(); _hy.set(e[4], e[5], e[6]).normalize(); _hz.set(e[8], e[9], e[10]).normalize();
+      fresh = true;
+      this.guardTwo(gs, or!, this.guardW);
+    }
+    for (let s = 0; s < 2; s++) {
+      const kind = s ? kr : kl;
+      if (!kind) this.holdW[s] = 0;
+      if (!kind && !(standK > 0.01)) continue;
+      if (!fresh) {
+        this.refreshBody();
+        const e = this.host.holder.matrixWorld.elements;
+        _hx.set(e[0], e[1], e[2]).normalize(); _hy.set(e[4], e[5], e[6]).normalize(); _hz.set(e[8], e[9], e[10]).normalize();
+        fresh = true;
+      }
+      if (!kind) {
+        if (s === 1 && this.guardW > 0.01) continue;
+        const ua0 = this.b[s ? I.upperArmR : I.upperArmL], la0 = this.b[s ? I.lowerArmR : I.lowerArmL], hn0 = this.b[s ? I.handR : I.handL];
+        if (!ua0 || !la0 || !hn0) continue;
+        ua0.updateMatrixWorld(true);
+        // im Stehen Ziel-Lage per IK, im Gehen nur die additive Vorschwing-Drehung (der Armschwung des Clips bleibt)
+        const idleK = standK * Math.max(0, 1 - this.walkK * 2.5), walkPart = standK - idleK;
+        if (walkPart > 0.01) {
+          this.turnWorld(ua0, _hx, -ARM_RELAX.fwd * walkPart);
+          this.turnWorld(la0, _hx, -ARM_RELAX.fwdElbow * walkPart);
+        }
+        if (idleK > 0.01) {
+          const St = HOLD_POSE.stand, out = s ? -1 : 1;
+          _hsave[0].copy(ua0.quaternion); _hsave[1].copy(la0.quaternion);
+          _hA.setFromMatrixPosition(ua0.matrixWorld);
+          const L = _hA.distanceTo(_hB.setFromMatrixPosition(la0.matrixWorld)) + _hB.distanceTo(_hC.setFromMatrixPosition(hn0.matrixWorld));
+          const o = St.out + (this.coatOn ? St.coat : 0) + Math.max(0, (ARM_RELAX.target[this.build] ?? 0.155) - ARM_RELAX.target.athletisch) * St.build + this.bulk * St.bulk - this.figure.armIn * St.figure;
+          _hT.copy(_hA).addScaledVector(_hy, -St.down * L).addScaledVector(_hz, St.fwd * L).addScaledVector(_hx, out * o * L);
+          _hP.copy(_hA).addScaledVector(_hx, out * St.pole[0] * L).addScaledVector(_hy, St.pole[1] * L).addScaledVector(_hz, St.pole[2] * L);
+          _hsave[2].copy(hn0.quaternion);
+          this.reach(ua0, la0, hn0, _hT, _hP);
+          // Hand hängt gerade: Daumen-Achse nach vorn, Handfläche zum Oberschenkel (nur Drehung um die Daumen-Achse im zweiten Schritt)
+          const slot0 = s ? sl.r : sl.l;
+          if (slot0) {
+            _hD.set(0, 0, 0).addScaledVector(_hx, out * St.thumb[0]).addScaledVector(_hy, St.thumb[1]).addScaledVector(_hz, St.thumb[2]).normalize();
+            this.turnHand(hn0, slot0, 0, 1, 0, _hD);
+            _hU.copy(_hx).multiplyScalar(-out).addScaledVector(_hD, out * _hx.dot(_hD)).normalize();
+            this.turnHand(hn0, slot0, 0, 0, -1, _hU);
+          }
+          if (idleK < 0.999) {
+            _hq.copy(ua0.quaternion); ua0.quaternion.copy(_hsave[0]).slerp(_hq, idleK);
+            _hq.copy(la0.quaternion); la0.quaternion.copy(_hsave[1]).slerp(_hq, idleK);
+            _hq.copy(hn0.quaternion); hn0.quaternion.copy(_hsave[2]).slerp(_hq, idleK);
+          }
+          ua0.updateMatrixWorld(true);
+        }
+        continue;
+      }
+      const want = kind === 3 ? 1 : calm ? 1 : 0;
+      this.holdW[s] += (want - this.holdW[s]) * sp;
+      const w = this.holdW[s];
+      const aimW = kind === 1 ? Math.max(w, HOLD_POSE.staff.busyAim) : w;
+      if (aimW < 0.01) continue;
+      const ua = this.b[s ? I.upperArmR : I.upperArmL], la = this.b[s ? I.lowerArmR : I.lowerArmL], hn = this.b[s ? I.handR : I.handL];
+      const slot = s ? sl.r : sl.l;
+      if (!ua || !la || !hn || !slot) continue;
+      ua.updateMatrixWorld(true);
+      _hsave[0].copy(ua.quaternion); _hsave[1].copy(la.quaternion); _hsave[2].copy(hn.quaternion);
+      const out = s ? -1 : 1; // Körperseite hinaus (+X der Figur = links)
+      _hA.setFromMatrixPosition(ua.matrixWorld);
+      const L = _hA.distanceTo(_hB.setFromMatrixPosition(la.matrixWorld)) + _hB.distanceTo(_hC.setFromMatrixPosition(hn.matrixWorld));
+      if (kind === 1 || kind === 2) {
+        const P = kind === 1 ? HOLD_POSE.staff : HOLD_POSE.book;
+        if (w > 0.01) {
+          _hT.copy(_hA).addScaledVector(_hy, -P.down * L).addScaledVector(_hz, P.fwd * L).addScaledVector(_hx, out * P.out * L);
+          _hP.copy(_hA).addScaledVector(_hx, out * P.pole[0] * L).addScaledVector(_hy, P.pole[1] * L).addScaledVector(_hz, P.pole[2] * L);
+          this.reach(ua, la, hn, _hT, _hP);
+        }
+        if (kind === 1) {
+          const d = HOLD_POSE.staff.dir;
+          _hD.set(0, 0, 0).addScaledVector(_hx, out * d[0]).addScaledVector(_hy, d[1]).addScaledVector(_hz, d[2]).normalize();
+          this.turnHand(hn, slot, 0, 1, 0, _hD);
+        } else {
+          const d = HOLD_POSE.book.palm;
+          _hD.set(0, 0, 0).addScaledVector(_hx, out * d[0]).addScaledVector(_hy, d[1]).addScaledVector(_hz, d[2]).normalize();
+          this.turnHand(hn, slot, 0, 0, -1, _hD);
+        }
+        // in Angriffs-Clips nur das Handgelenk: Arm zurück auf den Clip-Stand, die Hand behält die neue Richtung anteilig
+        const kArm = w, kHand = kind === 1 ? aimW : w;
+        if (kArm < 0.999) { _hq.copy(ua.quaternion); ua.quaternion.copy(_hsave[0]).slerp(_hq, kArm); _hq.copy(la.quaternion); la.quaternion.copy(_hsave[1]).slerp(_hq, kArm); }
+        if (kHand < 0.999) { _hq.copy(hn.quaternion); hn.quaternion.copy(_hsave[2]).slerp(_hq, kHand); }
+      } else {
+        // Zweihand: Griffpunkt unter der rechten Hand; die linke Waffenhalterung (nicht das Handgelenk) soll dort sitzen, entlang der Klinge
+        const sw = or!;
+        sw.updateMatrixWorld(true);
+        _hT.set(0, sw.userData.twoHand as number, 0).applyMatrix4(sw.matrixWorld);
+        _hD.set(0, 1, 0).transformDirection(sw.matrixWorld);
+        _hP.setFromMatrixPosition(la.matrixWorld).addScaledVector(_hy, -0.2 * L).addScaledVector(_hx, out * 0.15 * L);
+        // in der Wache: Ellbogen nach außen unten (der Arm läuft vor der Brust zum Griff, nie hindurch)
+        const gw = this.guardW;
+        if (gw > 0.01) {
+          const pl = HOLD_POSE.guard.poleL;
+          _gP.copy(_hA).addScaledVector(_hx, out * pl[0] * L).addScaledVector(_hy, pl[1] * L).addScaledVector(_hz, pl[2] * L);
+          _hP.lerp(_gP, gw);
+        }
+        for (let it = 0; it < 2; it++) {
+          slot.updateMatrixWorld(true);
+          _hS.setFromMatrixPosition(slot.matrixWorld).sub(_hC.setFromMatrixPosition(hn.matrixWorld));
+          _hU.copy(_hT).sub(_hS);
+          this.reach(ua, la, hn, _hU, _hP);
+          this.turnHand(hn, slot, 0, 1, 0, _hD);
+          if (this.guardW > 0.01) { _gU.copy(_hx).multiplyScalar(-1); this.rollPalm(hn, slot, _hD, _gU, this.guardW); }
+        }
+        if (w < 0.999) {
+          _hq.copy(ua.quaternion); ua.quaternion.copy(_hsave[0]).slerp(_hq, w);
+          _hq.copy(la.quaternion); la.quaternion.copy(_hsave[1]).slerp(_hq, w);
+          _hq.copy(hn.quaternion); hn.quaternion.copy(_hsave[2]).slerp(_hq, w);
+        }
+      }
+      this.shareTwist(s);
+      ua.updateMatrixWorld(true);
+    }
+  }
+
+  /**
+   * Block C2.5: Kampfpose je Waffenart (`COMBAT_STANCE`) über Clip, Leben und Halte-Schicht – nur in Kampfbereitschaft im ruhigen Stand.
+   * Erst der Körper (Vorlage, Drehung, Kinn; das Kauern wirkt über die Hüfte im nächsten Schritt), dann beide Hände per Arm-IK zu ihren Zielen
+   * vor dem Körper, Waffen- bzw. Daumen-Achse und Handfläche ausgerichtet; die Wirkhand öffnet sich. Ohne Speicheranforderung.
+   */
+  private stanceLayer(dt: number) {
+    const sl = this.slots, or = sl.r?.children[0], ol = sl.l?.children[0];
+    const wr = or && or.visible ? or : null, wl = ol && ol.visible ? ol : null;
+    const st = stanceOf(wr, wl);
+    // der Säbel steht nur mit der Fechthaltung (Kampfbereitschaft im Spiel bzw. Editor „Kampf“)
+    const fenceOk = st !== COMBAT_STANCE.saebel || this.fence.k > 0.5;
+    const want = st && fenceOk && this.readyK > 0.5 && !this.busy && this.grounded && this.lifeIn.speed < 1.2 ? 1 : 0;
+    this.stanceW += (want - this.stanceW) * Math.min(1, dt * COMBAT_STANCE.speed);
+    if (!st) this.stanceW = 0;
+    const w = this.stanceW;
+    // Mikro-Bewegung der Kampfpose (nur vorhandene Knochen): Federn in den Knien und leichtes Atmen des Oberkörpers
+    this.stancePh += dt * COMBAT_STANCE.bobHz * Math.PI * 2;
+    if (this.stancePh > 1e4) this.stancePh -= 1e4;
+    const bob = Math.sin(this.stancePh);
+    this.stanceDrop = st ? (st.crouch + bob * COMBAT_STANCE.bobM) * w : 0;
+    // Wirkhand: offen und gespannt, solange die Pose steht; danach die vorige Haltung
+    const fs = st && w > 0.5 ? st.free ?? null : null;
+    if (fs !== this.stanceHand) {
+      if (this.stanceHand) this.setHand(this.stanceHand, this.stanceHandPrev);
+      if (fs) { this.stanceHandPrev = this.hand[fs].id; this.setHand(fs, 'geste'); }
+      this.stanceHand = fs;
+    }
+    if (!st || w < 0.01) return;
+    this.rot(I.spine, AX_X, cap(w * (st.lean * 0.55 + bob * COMBAT_STANCE.bobLean), 0.4));
+    this.rot(I.chest, AX_X, cap(w * st.lean * 0.45, 0.4));
+    this.rot(I.chest, AX_Y, cap(w * st.twist, 0.5));
+    this.rot(I.neck, AX_Y, cap(-w * st.twist * 0.5, 0.3));
+    this.rot(I.head, AX_X, cap(w * st.chin, 0.2));
+    this.refreshBody();
+    const e = this.host.holder.matrixWorld.elements;
+    _hx.set(e[0], e[1], e[2]).normalize(); _hy.set(e[4], e[5], e[6]).normalize(); _hz.set(e[8], e[9], e[10]).normalize();
+    const uaL = this.b[I.upperArmL], uaR = this.b[I.upperArmR];
+    if (!uaL || !uaR) return;
+    uaL.updateMatrixWorld(true); uaR.updateMatrixWorld(true);
+    _gM.setFromMatrixPosition(uaL.matrixWorld).add(_hA.setFromMatrixPosition(uaR.matrixWorld)).multiplyScalar(0.5);
+    for (let s = 0; s < 2; s++) {
+      const A = s ? st.r : st.l;
+      const ua = this.b[s ? I.upperArmR : I.upperArmL], la = this.b[s ? I.lowerArmR : I.lowerArmL], hn = this.b[s ? I.handR : I.handL];
+      const slot = s ? sl.r : sl.l, wpn = s ? wr : wl;
+      if (!A || !ua || !la || !hn || !slot) continue;
+      const out = s ? -1 : 1;
+      ua.updateMatrixWorld(true);
+      _hsave[0].copy(ua.quaternion); _hsave[1].copy(la.quaternion); _hsave[2].copy(hn.quaternion);
+      _hA.setFromMatrixPosition(ua.matrixWorld);
+      const L = _hA.distanceTo(_hB.setFromMatrixPosition(la.matrixWorld)) + _hB.distanceTo(_hC.setFromMatrixPosition(hn.matrixWorld));
+      const fwd = A.fwd + this.bulk * HOLD_POSE.guard.bulkFwd + Math.max(0, -this.figure.armIn) * HOLD_POSE.guard.figureFwd;
+      _gT.copy(_gM).addScaledVector(_hy, -A.down * L).addScaledVector(_hz, fwd * L).addScaledVector(_hx, out * A.out * L);
+      _gP.copy(_hA).addScaledVector(_hx, out * A.pole[0] * L).addScaledVector(_hy, A.pole[1] * L).addScaledVector(_hz, A.pole[2] * L);
+      if (A.dir) _gD.set(0, 0, 0).addScaledVector(_hx, out * A.dir[0]).addScaledVector(_hy, A.dir[1]).addScaledVector(_hz, A.dir[2]).normalize();
+      if (A.palm) _gW.set(0, 0, 0).addScaledVector(_hx, out * A.palm[0]).addScaledVector(_hy, A.palm[1]).addScaledVector(_hz, A.palm[2]).normalize();
+      const grip = wpn ?? slot;
+      for (let it = 0; it < 2; it++) {
+        grip.updateMatrixWorld(true);
+        _hS.setFromMatrixPosition(grip.matrixWorld).sub(_hC.setFromMatrixPosition(hn.matrixWorld));
+        _hU.copy(_gT).sub(_hS);
+        this.reach(ua, la, hn, _hU, _gP);
+        if (A.dir) {
+          this.turnHand(hn, wpn && typeof wpn.userData.carryLen !== 'number' && !wpn.userData.handPose ? wpn : slot, 0, 1, 0, _gD);
+          if (A.palm) { _gU.copy(_gW); this.rollPalm(hn, slot, _gD, _gU, 1); }
+        } else if (A.palm) { _gU.copy(_gW); this.turnHand(hn, slot, 0, 0, -1, _gU); }
+      }
+      if (w < 0.999) {
+        _hq.copy(ua.quaternion); ua.quaternion.copy(_hsave[0]).slerp(_hq, w);
+        _hq.copy(la.quaternion); la.quaternion.copy(_hsave[1]).slerp(_hq, w);
+        _hq.copy(hn.quaternion); hn.quaternion.copy(_hsave[2]).slerp(_hq, w);
+      }
+      this.shareTwist(s);
+      ua.updateMatrixWorld(true);
+    }
+  }
+
+  /**
+   * Block C2.5: Wachhaltung der Zweihänder – rechte Hand (Griff = Ursprung der Waffe) vor die Körpermitte, Klinge in die Wach-Richtung,
+   * Handfläche zur Körpermitte, Ellbogen außen unten; das linke Schlüsselbein schiebt die Schulter vor. Hafen-Stand (`relaxK`) = tiefe Wache.
+   */
+  private guardTwo(gs: GuardSet, wpn: Object3D, w: number) {
+    const G = HOLD_POSE.guard, b = this.b;
+    const ua = b[I.upperArmR], la = b[I.lowerArmR], hn = b[I.handR], uaL = b[I.upperArmL], clL = b[I.shoulderL], slot = this.slots.r;
+    if (!ua || !la || !hn || !uaL || !slot) return;
+    if (clL) this.turnWorld(clL, _hy, -G.protract * w);
+    ua.updateMatrixWorld(true); uaL.updateMatrixWorld(true);
+    _hsave[0].copy(ua.quaternion); _hsave[1].copy(la.quaternion); _hsave[2].copy(hn.quaternion);
+    _hA.setFromMatrixPosition(ua.matrixWorld);
+    _gM.setFromMatrixPosition(uaL.matrixWorld).add(_hA).multiplyScalar(0.5);
+    const L = _hA.distanceTo(_hB.setFromMatrixPosition(la.matrixWorld)) + _hB.distanceTo(_hC.setFromMatrixPosition(hn.matrixWorld));
+    const r = Math.min(1, Math.max(0, this.relaxK)), f = gs.fight, q = gs.rest;
+    const mix = (a: number, c: number) => a + (c - a) * r;
+    const fwd = mix(f.fwd, q.fwd) + this.bulk * G.bulkFwd + Math.max(0, -this.figure.armIn) * G.figureFwd;
+    _gT.copy(_gM).addScaledVector(_hy, -mix(f.down, q.down) * L).addScaledVector(_hz, fwd * L).addScaledVector(_hx, mix(f.side, q.side) * L);
+    _gD.set(0, 0, 0).addScaledVector(_hx, mix(f.blade[0], q.blade[0])).addScaledVector(_hy, mix(f.blade[1], q.blade[1])).addScaledVector(_hz, mix(f.blade[2], q.blade[2])).normalize();
+    const pr = G.poleR;
+    _gP.copy(_hA).addScaledVector(_hx, -pr[0] * L).addScaledVector(_hy, pr[1] * L).addScaledVector(_hz, pr[2] * L);
+    for (let it = 0; it < 2; it++) {
+      wpn.updateMatrixWorld(true);
+      _hS.setFromMatrixPosition(wpn.matrixWorld).sub(_hC.setFromMatrixPosition(hn.matrixWorld));
+      _hU.copy(_gT).sub(_hS);
+      this.reach(ua, la, hn, _hU, _gP);
+      this.turnHand(hn, wpn, 0, 1, 0, _gD);
+      this.rollPalm(hn, slot, _gD, _hx, 1);
+    }
+    if (w < 0.999) {
+      _hq.copy(ua.quaternion); ua.quaternion.copy(_hsave[0]).slerp(_hq, w);
+      _hq.copy(la.quaternion); la.quaternion.copy(_hsave[1]).slerp(_hq, w);
+      _hq.copy(hn.quaternion); hn.quaternion.copy(_hsave[2]).slerp(_hq, w);
+    }
+    this.shareTwist(1);
+    ua.updateMatrixWorld(true);
+  }
+
+  /** Hand um die Achse ax (Welt, Einheit) drehen, bis die Handfläche (−Z der Halterung) zur Richtung palm zeigt (Anteil k) */
+  private rollPalm(hn: Object3D, slot: Object3D, ax: Vector3, palm: Vector3, k: number) {
+    slot.updateMatrixWorld(true);
+    _gV.set(0, 0, -1).transformDirection(slot.matrixWorld).addScaledVector(ax, -_gV.dot(ax));
+    _gW.copy(palm).addScaledVector(ax, -palm.dot(ax));
+    if (_gV.lengthSq() < 1e-8 || _gW.lengthSq() < 1e-8) return;
+    _gV.normalize(); _gW.normalize();
+    const ang = Math.atan2(ax.dot(_gU.crossVectors(_gV, _gW)), _gV.dot(_gW));
+    this.turnWorld(hn, ax, ang * k);
+  }
+
+  /** Zwei-Knochen-IK (Welt): Oberarm und Unterarm so drehen, dass das Handgelenk auf T liegt; der Ellbogen zeigt zur Seite des Punkts P */
+  private reach(ua: Object3D, la: Object3D, hn: Object3D, T: Vector3, P: Vector3) {
+    _hA.setFromMatrixPosition(ua.matrixWorld);
+    _hB.setFromMatrixPosition(la.matrixWorld);
+    _hC.setFromMatrixPosition(hn.matrixWorld);
+    const l1 = _hA.distanceTo(_hB), l2 = _hB.distanceTo(_hC);
+    _hU.copy(T).sub(_hA);
+    let d = _hU.length();
+    if (!(d > 1e-5) || !(l1 > 1e-5) || !(l2 > 1e-5)) return;
+    _hU.multiplyScalar(1 / d);
+    d = Math.min((l1 + l2) * 0.995, Math.max(Math.abs(l1 - l2) + 1e-3, d));
+    const ca = Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)));
+    const sa = Math.sqrt(Math.max(0, 1 - ca * ca));
+    _hV.copy(P).sub(_hA);
+    _hV.addScaledVector(_hU, -_hV.dot(_hU));
+    if (_hV.lengthSq() < 1e-10) _hV.copy(_hy).multiplyScalar(-1).addScaledVector(_hU, _hU.y);
+    _hV.normalize();
+    _hB.copy(_hA).addScaledVector(_hU, l1 * ca).addScaledVector(_hV, l1 * sa);
+    this.aim(ua, la, _hB.x, _hB.y, _hB.z);
+    _hC.copy(_hA).addScaledVector(_hU, d);
+    this.aim(la, hn, _hC.x, _hC.y, _hC.z);
+  }
+
+  /** Knochen um eine Weltachse drehen (Weltlage des Knochens frisch; frischt Kinder auf) */
+  private turnWorld(bone: Object3D, axis: Vector3, angle: number) {
+    if (!angle || !bone.parent) return;
+    bone.matrixWorld.decompose(_hS, _hq2, _s);
+    _hq.setFromAxisAngle(axis, angle).multiply(_hq2);
+    bone.parent.matrixWorld.decompose(_hS, _hq2, _s);
+    bone.quaternion.copy(_hq2.invert().multiply(_hq));
+    bone.updateMatrixWorld(true);
+  }
+
+  /** Handgelenk so drehen, dass die Achse (lx, ly, lz) der Waffenhalterung in die Weltrichtung dir zeigt (kleinste Drehung) */
+  private turnHand(hn: Object3D, slot: Object3D, lx: number, ly: number, lz: number, dir: Vector3) {
+    slot.updateMatrixWorld(true);
+    _hV.set(lx, ly, lz).transformDirection(slot.matrixWorld);
+    _hq.setFromUnitVectors(_hV, dir);
+    hn.matrixWorld.decompose(_hS, _hq2, _s);
+    _hq.multiply(_hq2);
+    if (hn.parent) { hn.parent.matrixWorld.decompose(_hS, _hq2, _s); hn.quaternion.copy(_hq2.invert().multiply(_hq)); } else hn.quaternion.copy(_hq);
+    hn.updateMatrixWorld(true);
   }
 
   /**
@@ -651,19 +1096,22 @@ export class CharacterRig {
     this.fencePh += dt * SABRE_TUNING.bobHz * Math.PI * 2;
     if (this.fencePh > 1e4) this.fencePh -= 1e4;
     const bob = Math.sin(this.fencePh) * SABRE_TUNING.bobM;
-    this.fenceDrop = k * (0.05 + bob) * (1 - sp * 0.6);
+    const F = FENCE_POSE;
+    this.fenceDrop = k * (F.drop + bob) * (1 - sp * 0.6);
     // seitlich gedreht (rechte Schulter vorn), Oberkörper leicht bzw. im Sprint deutlich nach vorn
-    this.rot(I.chest, AX_Y, cap(k * 0.34 * (1 - sp * 0.5), 0.5));
-    this.rot(I.spine, AX_X, cap(k * 0.05 + sp * 0.3, 0.5));
+    this.rot(I.chest, AX_Y, cap(k * F.twist * (1 - sp * 0.5), 0.5));
+    this.rot(I.neck, AX_Y, cap(-k * F.twist * 0.45 * (1 - sp), 0.3));
+    this.rot(I.spine, AX_X, cap(k * F.lean + sp * 0.3, 0.5));
     this.rot(I.chest, AX_X, cap(sp * 0.16, 0.4));
-    // rechte Hand: Säbel tief nach hinten unten (im Sprint weit nachgezogen), Ellbogen leicht gebeugt
-    this.rot(I.upperArmR, AX_X, cap(k * 0.36 + sp * 0.62, 1.0));
-    this.rot(I.upperArmR, AX_Z, cap(-k * 0.14, 0.4));
-    this.rot(I.lowerArmR, AX_X, cap(-k * 0.18, 0.5));
-    // linke Hand balanciert seitlich aus und wippt mit dem Federn
-    this.rot(I.upperArmL, AX_Z, cap(k * (0.58 + bob * 3), 0.9));
-    this.rot(I.upperArmL, AX_X, cap(k * 0.18 - sp * 0.3, 0.6));
-    this.rot(I.lowerArmL, AX_X, cap(-k * 0.5, 0.8));
+    // Block C2.5 (Black-Flag-Duellant): Schwertarm angewinkelt vor dem Körper, Klinge zum Gegner; im Sprint weit nachgezogen wie bisher
+    const kf = k * (1 - sp) * (1 - this.stanceW);
+    this.rot(I.upperArmR, AX_X, cap(kf * F.armR[0] + sp * 0.62, 1.1));
+    this.rot(I.upperArmR, AX_Z, cap(kf * F.armR[1] - sp * 0.14, 0.6));
+    this.rot(I.lowerArmR, AX_X, cap(kf * F.armR[2] - sp * 0.18, 1.3));
+    // freie Hand als Gegengewicht erhoben (hinten oben, Hand locker), wippt mit dem Federn
+    this.rot(I.upperArmL, AX_Z, cap(kf * (F.armL[0] + bob * 3) + sp * 0.58, 1.4));
+    this.rot(I.upperArmL, AX_X, cap(kf * F.armL[1] - sp * 0.3, 0.8));
+    this.rot(I.lowerArmL, AX_X, cap(kf * F.armL[2] - sp * 0.5, 1.5));
   }
 
   /**
@@ -832,9 +1280,24 @@ export class CharacterRig {
     for (let f = 0; f < 4; f++) for (let j = 0; j < 3; j++) {
       const bn = B[f * 3 + j];
       if (!bn) continue;
+      // Hand mit nur einem Fingergelenk (Meshy-Körper): das eine Gelenk trägt auch einen Teil der Beugung des fehlenden zweiten
+      const one = j === 0 ? this.oneJoint[side] : null;
+      if (one) {
+        if (one.segs) {
+          // drei Glieder (Grund-, Mittel-, Endglied): jedes beugt um dieselbe Achse quer über die Handfläche
+          bn.quaternion.copy(one.rest).multiply(_q.setFromAxisAngle(one.ax, sg * p[f * 4]));
+          // Fit-Studio: seitliche Neigung der Fingerkette um die Handflächen-Normale (Achse quer zur Beugeachse)
+          if (p[f * 4 + 3] !== 0 && one.side) bn.quaternion.multiply(_q.setFromAxisAngle(one.side, sg * p[f * 4 + 3]));
+          one.segs[0].quaternion.setFromAxisAngle(one.ax, sg * p[f * 4 + 1]);
+          one.segs[1].quaternion.setFromAxisAngle(one.ax, sg * p[f * 4 + 2]);
+        } else bn.quaternion.copy(one.rest).multiply(_q.setFromAxisAngle(one.ax, sg * Math.min(ONE_JOINT_MAX, p[f * 4] + ONE_JOINT_K * p[f * 4 + 1])));
+        continue;
+      }
       bn.quaternion.setFromAxisAngle(_v.set(0, 0, 1), sg * p[f * 4 + j]);
       if (j === 0 && p[f * 4 + 3] !== 0) bn.quaternion.multiply(_q.setFromAxisAngle(_v.set(0, 1, 0), sg * p[f * 4 + 3]));
     }
+    const th = this.oneJoint[side]?.thumb;
+    if (th) th.bone.quaternion.setFromAxisAngle(th.ax, THUMB_K * (p[12] + p[13] + p[14]));
     for (let j = 0; j < 3; j++) {
       const bn = B[12 + j];
       if (!bn) continue;

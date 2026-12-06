@@ -136,7 +136,8 @@ describe('4.6G.2 Geschlechtswahl: Männlich und Weiblich', () => {
     const f = lookForGender(m, 'female');
     expect(f.gender).toBe('female');
     expect(f.beard).toBe('keiner');
-    expect(f.hair).toBe('lang');
+    // 4.9.5b: Gegenstück der Frisur (Korsarenwellen ↔ Seitenwellen)
+    expect(f.hair).toBe('f_side_swept_long');
     expect(f.coatColor).toBe('#123456');
     const back = lookForGender(f, 'male');
     expect(back.gender).toBe('male');
@@ -145,7 +146,10 @@ describe('4.6G.2 Geschlechtswahl: Männlich und Weiblich', () => {
 
   it('weibliche Haltung: Kontrapost, Hüftschwung, Arme mit Abstand zur Hüfte – männlich neutral, mit jeder Statur kombinierbar', () => {
     const m = FIGURE_POSE.male, f = FIGURE_POSE.female;
-    expect(m.contra + m.walkYaw + m.walkRoll + m.walkCounter + m.armIn + m.shoulders + m.chin).toBe(0);
+    // Block C2.5: männlich „breit-souverän“ – leichter Kontrapost im Stand, aber kein Hüftschwung im Gehen und schwächer als weiblich
+    expect(m.walkYaw + m.walkRoll + m.walkCounter).toBe(0);
+    expect(m.contra).toBeLessThan(f.contra);
+    for (const v of [m.contra, Math.abs(m.armIn), Math.abs(m.shoulders), Math.abs(m.chin)]) expect(v).toBeLessThan(0.05);
     expect(m.sway).toBe(1);
     expect(f.contra).toBeGreaterThan(0.02);
     expect(f.walkYaw).toBeGreaterThan(0.05);

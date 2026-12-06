@@ -7,11 +7,16 @@ export const FACE_SHAPES = { rund: 'Rund', schmal: 'Schmal', kantig: 'Kantig' } 
 export const EYE_STYLES = { gross: 'Groß', scharf: 'Scharf', sanft: 'Sanft', muede: 'Verschlafen' } as const;
 export const BROW_STYLES = { normal: 'Normal', dick: 'Buschig', schraeg: 'Entschlossen', hoch: 'Freundlich' } as const;
 export const MOUTH_STYLES = { laecheln: 'Lächeln', grinsen: 'Grinsen', ernst: 'Ernst', offen: 'Staunen' } as const;
+/**
+ * 4.9.5b: nur noch die realistischen Frisuren (Meshy-7.1, gebackenes Relief) – sieben je Grundfigur plus Glatze. Präfix `m_`/`f_` = Grundfigur.
+ * Ältere Kennungen (bis 4.9.5) übersetzt `heroHair` beim Laden (`LEGACY_HAIR`).
+ */
 export const HAIR_STYLES = {
-  kurz: 'Kurz', stachel: 'Stachelig', igel: 'Igel', seitenscheitel: 'Seitenscheitel', wuschel: 'Wuschelig',
-  lang: 'Lang', pferdeschwanz: 'Pferdeschwanz', zoepfe: 'Zwei Zöpfe', zopf: 'Zopf', dutt: 'Dutt', glatze: 'Glatze',
-  // 4.9.5: Frisuren der Hero-Figuren (data/heroWear.ts)
-  maehne: 'Mähne', undercut: 'Undercut', samurai: 'Kriegerknoten', wellen: 'Wellen',
+  glatze: 'Glatze',
+  m_corsair_waves: 'Korsarenwellen', m_rogue_crop: 'Söldnerschnitt', m_noble_slickback: 'Zurückgekämmt', m_wild_mane: 'Wilde Mähne',
+  m_pirate_braids: 'Seilzöpfe', m_curly_medium: 'Naturlocken', m_pirate_halfup: 'Halb gebunden',
+  f_side_swept_long: 'Seitenwellen', f_layered_mid: 'Stufenschnitt', f_curly_long: 'Lockenmähne', f_corsair_ponytail: 'Pferdeschwanz',
+  f_long_braid: 'Langer Zopf', f_corsair_bun: 'Lockerer Dutt', f_pirate_braidwaves: 'Zopfkranz',
 } as const;
 // 4.6G.2: Drei-Tage-Bart (Stoppeln) neu; Bärte bestehen aus geformten Strähnen (vroid.ts `beard`)
 export const BEARD_STYLES = { keiner: 'Keiner', stoppeln: 'Drei-Tage-Bart', kinnbart: 'Kinnbart', schnurrbart: 'Schnurrbart', vollbart: 'Vollbart', koteletten: 'Koteletten' } as const;
@@ -33,24 +38,57 @@ export const GEAR_HATS = {
   helm_kappe: 'Eisenkappe', helm_ritter: 'Ritterhelm', helm_hoerner: 'Hörnerhelm', helm_fluegel: 'Flügelhelm', helm_krone: 'Krone',
   helm_kapuze: 'Kapuze', helm_samurai: 'Kabuto', helm_drache: 'Drachenhelm', helm_sturmkrone: 'Sturmkrone',
 } as const;
-export const HATS = { ...COSMETIC_HATS, ...GEAR_HATS } as const;
+/** 4.9.5b Block B 3A: Hüte nur der Hero-Figuren (Meshy-Rohmodelle; im alten Figuren-Editor nicht wählbar) */
+export const HERO_HATS = { kapitaen: 'Kapitänshut', kronenreif: 'Kronenreif' } as const;
+export const HATS = { ...COSMETIC_HATS, ...GEAR_HATS, ...HERO_HATS } as const;
 
 /** 4.6G.2: Geschlecht der Figur – wählt die Grundfigur (Körper, Gesicht, Grundfrisur), Haltung und Bewegung; Kleidung passt sich an */
 export const GENDERS = { male: 'Männlich', female: 'Weiblich' } as const;
 export type Gender = keyof typeof GENDERS;
 /** Frisuren, die bis 4.6G die weibliche Grundfigur wählten (alte Spielstände ohne `gender` behalten so ihre Figur) */
 export const LEGACY_FEMALE_HAIR: readonly string[] = ['lang', 'pferdeschwanz', 'zoepfe', 'zopf', 'dutt'];
-/** Kurze und lange Frisuren (Zufallsfiguren, Wechsel des Geschlechts im Editor) */
-export const MALE_HAIR = ['kurz', 'stachel', 'igel', 'seitenscheitel', 'wuschel', 'glatze'] as const;
-export const FEMALE_HAIR = ['lang', 'pferdeschwanz', 'zoepfe', 'zopf', 'dutt'] as const;
+/** Frisuren je Grundfigur (Editor, Zufallsfiguren; Glatze nur beim Mann im Zufall) */
+export const MALE_HAIR = ['m_corsair_waves', 'm_rogue_crop', 'm_noble_slickback', 'm_wild_mane', 'm_pirate_braids', 'm_curly_medium', 'm_pirate_halfup', 'glatze'] as const;
+export const FEMALE_HAIR = ['f_side_swept_long', 'f_layered_mid', 'f_curly_long', 'f_corsair_ponytail', 'f_long_braid', 'f_corsair_bun', 'f_pirate_braidwaves'] as const;
+/** Gegenstück je Frisur beim Wechsel des Geschlechts (gleicher Charakter: kurz ↔ kurz, Zopf ↔ Zopf …) */
+const HAIR_TWIN: Record<string, string> = {
+  m_corsair_waves: 'f_side_swept_long', m_rogue_crop: 'f_layered_mid', m_noble_slickback: 'f_corsair_bun', m_wild_mane: 'f_curly_long',
+  m_pirate_braids: 'f_long_braid', m_curly_medium: 'f_pirate_braidwaves', m_pirate_halfup: 'f_corsair_ponytail',
+};
+for (const [m, f] of Object.entries(HAIR_TWIN)) HAIR_TWIN[f] = m;
+/** Frisuren bis 4.9.5 (VRoid-Grundfrisuren und die ungebackenen Hero-Frisuren) → [Mann, Frau] */
+export const LEGACY_HAIR: Readonly<Record<string, readonly [string, string]>> = {
+  kurz: ['m_rogue_crop', 'f_layered_mid'], stachel: ['m_rogue_crop', 'f_layered_mid'], igel: ['m_rogue_crop', 'f_layered_mid'],
+  seitenscheitel: ['m_noble_slickback', 'f_side_swept_long'], wuschel: ['m_curly_medium', 'f_curly_long'],
+  lang: ['m_wild_mane', 'f_side_swept_long'], pferdeschwanz: ['m_pirate_halfup', 'f_corsair_ponytail'],
+  zoepfe: ['m_pirate_braids', 'f_long_braid'], zopf: ['m_pirate_braids', 'f_long_braid'], dutt: ['m_pirate_halfup', 'f_corsair_bun'],
+  maehne: ['m_wild_mane', 'f_curly_long'], undercut: ['m_noble_slickback', 'f_layered_mid'], samurai: ['m_pirate_halfup', 'f_corsair_bun'],
+  wellen: ['m_corsair_waves', 'f_pirate_braidwaves'],
+};
+
+/**
+ * Frisur für eine Grundfigur: Glatze bleibt, eigene Frisuren bleiben, die des anderen Geschlechts werden zum Gegenstück, alte Kennungen werden
+ * übersetzt, Unbekanntes wird der kurze Schnitt. Rein (Spielstände, Netz, Crew-Daten, Editor).
+ */
+export function heroHair(hair: string | null | undefined, g: Gender): HairStyle {
+  const pre = g === 'female' ? 'f_' : 'm_';
+  if (hair === 'glatze') return 'glatze';
+  if (typeof hair === 'string') {
+    if (hair in HAIR_STYLES && hair.startsWith(pre)) return hair as HairStyle;
+    if (hair in HAIR_TWIN) return HAIR_TWIN[hair] as HairStyle;
+    const old = LEGACY_HAIR[hair];
+    if (old) return old[g === 'female' ? 1 : 0] as HairStyle;
+  }
+  return g === 'female' ? 'f_layered_mid' : 'm_rogue_crop';
+}
 
 /**
  * Geschlecht eines Aussehens. Fehlt es (Spielstände bis Version 23 und Daten ohne Angabe), gilt `male` – außer die Figur trug eine der langen
- * Frisuren, mit denen bis 4.6G die weibliche Grundfigur gewählt wurde: dann bleibt sie weiblich und sieht nach dem Laden aus wie vorher.
+ * Frisuren, mit denen bis 4.6G die weibliche Grundfigur gewählt wurde (oder eine Frauen-Frisur `f_…`): dann bleibt sie weiblich.
  */
-export function genderOf(l: Partial<Pick<CharacterLook, 'gender' | 'hair'>> | null | undefined): Gender {
+export function genderOf(l: Partial<Pick<CharacterLook, 'gender'> & { hair: string }> | null | undefined): Gender {
   if (l?.gender === 'female' || l?.gender === 'male') return l.gender;
-  return typeof l?.hair === 'string' && LEGACY_FEMALE_HAIR.includes(l.hair) ? 'female' : 'male';
+  return typeof l?.hair === 'string' && (LEGACY_FEMALE_HAIR.includes(l.hair) || l.hair.startsWith('f_')) ? 'female' : 'male';
 }
 
 export type BodyType = keyof typeof BODY_TYPES;
@@ -110,8 +148,12 @@ export interface CharacterLook {
   legs?: string;
   feet?: string;
   hands?: string;
+  /** Block C1: Umhang / Schulterstück der Hero-Figuren (data/heroWear.ts, Platz `cape`); fehlt oder 'keiner' = kein Umhang */
+  cape?: string;
   /** 4.9.5: Körper- und Gesichtsregler (data/heroWear.ts `encodeShape`, ein Zeichen je Regler) */
   shape?: string;
+  /** 4.9.5b: Gesichts-Bemalung der Hero-Figuren – Brauen, Wimpern, Make-up, Zeichen (data/heroFaceData.ts `encodePaint`) */
+  facePaint?: string;
   /**
    * Zusätzliche Ausrüstung aus dem Inventar (IDs aus data/equipment.ts). Wird nur für die Anzeige gesetzt und nie
    * gespeichert – im Spielstand steht sie unter gear.
@@ -122,7 +164,7 @@ export interface CharacterLook {
 }
 
 export const SKIN_TONES = ['#F7DCC6', '#F0C8A8', '#E8BE96', '#DDA77F', '#C68A5E', '#A9714A', '#8D5A3B', '#6B4229'];
-export const HAIR_COLORS = ['#1E1A18', '#3A2618', '#5A3A22', '#8A5A2E', '#A8442A', '#D9B25A', '#F0E6C8', '#C8CCD8', '#2E4F8C', '#3F7A6A', '#C76BA8', '#7A3FA8'];
+export const HAIR_COLORS = ['#1E1A18', '#3A2618', '#5A3A22', '#8A5A2E', '#A8442A', '#C9A26B', '#F0E6C8', '#C8CCD8', '#2E4F8C', '#3F7A6A', '#C76BA8', '#7A3FA8'];
 export const EYE_COLORS = ['#5A3A22', '#2F6FB5', '#3F8F4A', '#C88A2A', '#7A4FB8', '#B8343A', '#5A6A78', '#1FA8A8'];
 export const CLOTH_COLORS = [
   '#F3E6C8', '#FFFFFF', '#1E1A20', '#3A3A44', '#7A1F1A', '#A8322A', '#D96C3A', '#E8B33A', '#6E8B3D', '#2F6E4F',
@@ -144,13 +186,13 @@ export function defaultLook(faction: Faction, gender: Gender = 'male'): Characte
   return faction === 'pirat'
     ? {
       gender: 'male', body: 'normal', height: 1, skin: '#E8BE96', face: 'rund', eyes: 'gross', eyeColor: '#2F6FB5', brows: 'schraeg', mouth: 'grinsen',
-      hair: 'stachel', hairColor: '#3A2618', beard: 'keiner', outfit: 'weste', outfitColor: '#F3E6C8', accentColor: '#A8322A',
+      hair: 'm_corsair_waves', hairColor: '#3A2618', beard: 'keiner', outfit: 'weste', outfitColor: '#F3E6C8', accentColor: '#A8322A',
       pantsColor: '#3A3A44', shoes: 'stiefel', shoesColor: '#5A3A22', coat: 'lang', coatColor: '#7A1F1A', hat: 'dreispitz', hatColor: '#1E1A20',
       scar: false, earring: true, eyepatch: false, scarf: false, gloves: false,
     }
     : {
       gender: 'male', body: 'normal', height: 1, skin: '#F0C8A8', face: 'schmal', eyes: 'scharf', eyeColor: '#5A6A78', brows: 'normal', mouth: 'ernst',
-      hair: 'seitenscheitel', hairColor: '#D9B25A', beard: 'keiner', outfit: 'uniform', outfitColor: '#FFFFFF', accentColor: '#1F4E79',
+      hair: 'm_noble_slickback', hairColor: '#C9A26B', beard: 'keiner', outfit: 'uniform', outfitColor: '#FFFFFF', accentColor: '#1F4E79',
       pantsColor: '#FFFFFF', shoes: 'stiefel', shoesColor: '#1E1A20', coat: 'lang', coatColor: '#14284A', hat: 'marine', hatColor: '#FFFFFF',
       scar: false, earring: false, eyepatch: false, scarf: false, gloves: false,
     };
@@ -161,13 +203,13 @@ function femaleLook(faction: Faction): CharacterLook {
   return faction === 'pirat'
     ? {
       gender: 'female', body: 'schmal', height: 0.97, skin: '#F0C8A8', face: 'rund', eyes: 'gross', eyeColor: '#3F8F4A', brows: 'hoch', mouth: 'laecheln',
-      hair: 'lang', hairColor: '#A8442A', beard: 'keiner', outfit: 'weste', outfitColor: '#F3E6C8', accentColor: '#A8322A',
+      hair: 'f_side_swept_long', hairColor: '#A8442A', beard: 'keiner', outfit: 'weste', outfitColor: '#F3E6C8', accentColor: '#A8322A',
       pantsColor: '#3A3A44', shoes: 'stiefel', shoesColor: '#5A3A22', coat: 'kurz', coatColor: '#7A1F1A', hat: 'dreispitz', hatColor: '#1E1A20',
       scar: false, earring: true, eyepatch: false, scarf: true, gloves: false,
     }
     : {
       gender: 'female', body: 'schmal', height: 0.97, skin: '#F7DCC6', face: 'schmal', eyes: 'scharf', eyeColor: '#2F6FB5', brows: 'normal', mouth: 'ernst',
-      hair: 'lang', hairColor: '#1E1A18', beard: 'keiner', outfit: 'uniform', outfitColor: '#FFFFFF', accentColor: '#1F4E79',
+      hair: 'f_corsair_bun', hairColor: '#1E1A18', beard: 'keiner', outfit: 'uniform', outfitColor: '#FFFFFF', accentColor: '#1F4E79',
       pantsColor: '#14284A', shoes: 'stiefel', shoesColor: '#1E1A20', coat: 'lang', coatColor: '#14284A', hat: 'marine', hatColor: '#FFFFFF',
       scar: false, earring: false, eyepatch: false, scarf: false, gloves: false,
     };
@@ -224,7 +266,8 @@ export const LOOK_PRESETS: Record<Gender, Record<PresetTab, readonly LookPreset[
     haare: [
       { id: 'f_rot', label: 'Feuerrot', look: { hairColor: '#A8442A' } },
       { id: 'f_nacht', label: 'Nachtblau', look: { hairColor: '#2E4F8C' } },
-      { id: 'f_gold', label: 'Goldblond', look: { hairColor: '#D9B25A' } },
+      // 4.9.5b Piloten: Honig-/Weizenblond (vorher #D9B25A – im Spiel gelbgrün)
+      { id: 'f_gold', label: 'Goldblond', look: { hairColor: '#C9A26B' } },
       { id: 'f_silber', label: 'Silberweiß', look: { hairColor: '#F0E6C8' } },
     ],
     kleidung: [
@@ -248,8 +291,10 @@ export function sanitizeLook(raw: unknown, faction: Faction): CharacterLook {
   const out: any = { ...d };
   for (const [k, opts] of Object.entries(LOOK_OPTIONS)) if (typeof r[k] === 'string' && r[k] as string in opts) out[k] = r[k];
   // 4.6G.2: Geschlecht – fehlt es, entscheidet genderOf (männlich; alte Stände mit langer Grundfrisur bleiben weiblich)
-  out.gender = genderOf({ gender: r.gender as Gender | undefined, hair: typeof r.hair === 'string' ? r.hair as HairStyle : out.hair });
+  out.gender = genderOf({ gender: r.gender as Gender | undefined, hair: typeof r.hair === 'string' ? r.hair : out.hair });
   if (out.gender === 'female') out.beard = 'keiner';
+  // 4.9.5b: Frisur passend zur Grundfigur; alte Kennungen (bis 4.9.5) werden übersetzt
+  out.hair = heroHair(typeof r.hair === 'string' ? r.hair : out.hair, out.gender);
   for (const k of ['skin', 'eyeColor', 'hairColor', 'outfitColor', 'accentColor', 'pantsColor', 'shoesColor', 'coatColor', 'hatColor']) {
     if (typeof r[k] === 'string' && /^#[0-9a-f]{6}$/i.test(r[k] as string)) out[k] = r[k];
   }
@@ -262,8 +307,10 @@ export function sanitizeLook(raw: unknown, faction: Faction): CharacterLook {
   // Ausrüstung (`loadoutFromLook`)
   if (typeof r.hairModel === 'string' && /^frisur_[a-z0-9_]+$/.test(r.hairModel)) out.hairModel = r.hairModel;
   // 4.9.5: Hero-Kleidung und Regler (unbekannte Teile verwirft `heroOutfit`, das Format hier nur grob)
-  for (const k of ['top', 'legs', 'feet', 'hands'] as const) if (typeof r[k] === 'string' && /^[a-z0-9_]{1,24}$/.test(r[k] as string)) out[k] = r[k];
+  for (const k of ['top', 'legs', 'feet', 'hands', 'cape'] as const) if (typeof r[k] === 'string' && /^[a-z0-9_]{1,24}$/.test(r[k] as string)) out[k] = r[k];
   if (typeof r.shape === 'string' && /^[0-9a-y]{1,24}$/.test(r.shape)) out.shape = r.shape;
+  // 4.9.5b: Gesichts-Bemalung (data/heroFaceData.ts)
+  if (typeof r.facePaint === 'string' && /^[0-9a-y]{1,24}$/.test(r.facePaint)) out.facePaint = r.facePaint;
   return out as CharacterLook;
 }
 

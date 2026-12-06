@@ -13,7 +13,7 @@ import type { CharacterAssets } from '../entities/character/assets';
 import { defaultLook, type CharacterLook } from '../data/characterParts';
 import { weaponsFor } from '../entities/character/weapons';
 import { toonShared } from '../render/toon';
-import { EditorStage } from './editorStage';
+import { EditorStage, shiftView } from './editorStage';
 import {
   FACE_OFF_CAM, FACE_OFF_SIDES, RECRUITS, faceOffBuildOrder, type FaceOffFigure, type FaceOffSide,
 } from '../data/creationFlow';
@@ -30,6 +30,8 @@ const C_PIRATE2 = new Color(FACE_OFF_SIDES.pirat.accent);
 const ease = (x: number) => { const k = x < 0 ? 0 : x > 1 ? 1 : x; return k * k * k * (k * (k * 6 - 15) + 10); };
 
 export class FaceOffStage extends EditorStage {
+  /** 4.9.5b: die Face-Off-Figuren zeigen ihre Waffen immer */
+  protected bareUndressed = false;
   private readonly figures: Placed[] = [];
   private queue: FaceOffFigure[] = [];
   private assets: CharacterAssets | null = null;
@@ -60,6 +62,8 @@ export class FaceOffStage extends EditorStage {
     this.ring.visible = false;
     this.bgU.top.value.setHex(0x05070d);
     this.bgU.bottom.value.setHex(0x1c2233);
+    // Block C1: der Face-Off behält seinen schlichten Sturmhimmel (kein Abendhafen, keine Laternen)
+    this.bgU.harbour.value = 0;
     this.floorMat.color.setHex(0x161a24);
     this.key.color.setHex(0xc8d4ff); this.key.intensity = 0.55;
     this.back.color.setHex(0xb8c8ff); this.back.intensity = 2.0;
@@ -228,7 +232,7 @@ export class FaceOffStage extends EditorStage {
     cam.position.set(px, py, pz);
     cam.lookAt(lx, ly, lz);
     // Hochformat: oben ist viel Himmel – das Bild rückt nach unten, die Lager stehen im unteren Drittel über dem Knopf
-    if ((portrait || aspect < 1.2) && this.zoomT < 0) cam.setViewOffset(1000, 1000, 0, -120, 1000, 1000);
+    if ((portrait || aspect < 1.2) && this.zoomT < 0) shiftView(cam, 0, -0.12);
     cam.updateProjectionMatrix();
   }
 

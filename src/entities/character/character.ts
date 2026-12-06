@@ -27,7 +27,9 @@ import { genderOf, type CharacterLook } from '../../data/characterParts';
 import { addOutlines } from '../../render/outline';
 import { CHARACTER_INK, cloneToon, extendToon, toon, toonChar, toonFx, type Surface, type ToonFxUniforms } from '../../render/toon';
 import { SABRE_TUNING, type SabreMotion } from '../../data/sabreForms';
-import { remakeWeapon, scabbardFor, type WeaponRemake } from './weapons';
+import { remakeWeapon, scabbardFor, weaponsFor, type WeaponLook, type WeaponRemake } from './weapons';
+import { heroScabbardFor, heroScabbardOf, heroWeaponReady, onHeroWeaponLoaded, type HeroWeaponId } from './heroWeapons';
+import { weaponTune, type PlaceTune } from '../../data/heroHandTuned';
 import { disposeMaterial } from '../../render/dispose';
 import { audio } from '../../audio/audio';
 import { TRAIL_DEFAULT, WeaponTrail, type TrailLook } from '../../render/weaponTrail';
@@ -36,12 +38,17 @@ import { createLamp } from '../../render/lamps';
 /** Höhe der Hüftlaterne der Bausteinfigur über dem Becken-Knochen (die Anime-Figur hängt sie an den gemessenen Socket „hipLeft“) */
 const LAMP_HIP_Y = 0.04;
 import { glowHub, makeEmitter } from '../../render/glow';
-import { Quaternion, Vector3 as V3, Vector4, type Scene } from 'three';
+import { Euler, Quaternion, Vector3 as V3, Vector4, type Scene } from 'three';
 import type { ColorRepresentation, Material, Mesh, MeshToonMaterial } from 'three';
 import { disposeObject } from '../../render/dispose';
 import type { CharacterAssets } from './assets';
 import { GARMENT_LEVEL, garmentKey, VROID_BONES, VroidBase, type GarmentKind, type GarmentSetData } from './vroid';
 import { dressHero, heroBaseFor, heroDressKey, HeroDress, heroMissing, setHeroShape, undressHero, type HeroBase } from './heroKit';
+import { heroItem, heroOutfit } from '../../data/heroWear';
+import { channelIndex } from './rig/faceRig';
+
+/** 4.9.5b: Kanal des Lidschlags im Mimik-Mischpult (die Hero-Augen sind gemalt und schließen im Shader) */
+const EYE_CLOSE_CH = channelIndex('eyeClose');
 import type { AuditLayer } from './audit';
 import { maskEngine, type MaskLayer } from './bodyMask';
 
@@ -140,6 +147,8 @@ export class Character {
   static readonly lamped = new Set<Character>();
   /** Laterne an der Hüfte (hängt am Becken-Knochen, pendelt beim Gehen) */
   lamp: Mesh | null = null;
+  /** 4.9.5b: Laterne ausgeblendet (Editor im Unterwäsche-Zustand); gilt auch für eine neu angehängte Laterne */
+  private lampOff = false;
   private lampPhase = Math.random() * 6.28;
   private from = { x: 0, y: 0, z: 0, yaw: 0 };
   private tgt = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -232,9 +241,13 @@ export class Character {
   /** Proportionen: kleinerer Kopf, längere Glieder (realistischer Anime-Stil statt Chibi) */
   static readonly PROPORTIONS: Record<string, number> = { head: 0.68, spine: 1.05 };
 
-  constructor(private assets: CharacterAssets, look: CharacterLook, private outline = true) {
+  /**
+   * `faceHi`: feine Gesichts-Leinwand (1024 statt 512 Bildpunkte) für Figuren in Nahaufnahme – die Bühnenfigur des Editors und die Spielfigur.
+   */
+  constructor(private assets: CharacterAssets, look: CharacterLook, private outline = true, faceHi = false) {
     // Figuren zeichnen ihre Ränder mit Himmelslicht (Fresnel) statt mit Tusche
     this.outline = outline && CHARACTER_INK;
+    if (faceHi) this.heroDress.face.setRes(1024);
     // 4.9.5: nur noch Hero-Figuren (Skelett sofort, Körper und Kleidung nach dem Hauptmenü) – keine VRoid- und keine Bausteinfiguren mehr
     this.initHero(heroBaseFor(look), look);
   }
@@ -281,7 +294,7 @@ export class Character {
     this.holder.add(this.rig);
     this.rigX = new CharacterRig({ holder: this.holder, rig: this.rig }, { seed: this.seed, cloth: null, measures: null, face: [] });
     Character.all.add(this);
-    for (const s of ['l', 'r'] as const) this.rigX.setHand(s, held[s] ? 'griff' : 'offen', true);
+    for (const s of ['l', 'r'] as const) this.rigX.setHand(s, held[s] ? (held[s]!.userData.handPose as HandPoseId | undefined) ?? 'griff' : 'offen', true);
     this.mixer = new AnimationMixer(this.rig);
     this.mixer.addEventListener('finished', (e) => {
       if (e.action === this.current && this.doneCb) {
@@ -311,9 +324,20 @@ export class Character {
     }
   }
 
+  /** Block C1: trägt die Figur einen langen Umhang (Kapitänsumhang)? Dann hängen die Hüftscheiden steil unter der Bahn (`steepUnderCape`) */
+  private capeSteep = false;
+
   /** Aussehen der Hero-Figur: Netze anziehen (sobald geladen), Regler, Größe */
   private applyHeroLook(look: CharacterLook) {
     const gen = ++this.heroGen;
+    const steep = !!heroItem('cape', heroOutfit(look).cape)?.long;
+    if (steep !== this.capeSteep) {
+      // Umhang gewechselt: Hüftscheiden (samt gesteckter Klingen) neu legen
+      this.capeSteep = steep;
+      if (this.scabbard) this.fitScabbard();
+      this.fitHipScab('r');
+      this.fitHipScab('l');
+    }
     this.rigX?.setFigure(isFemale(look) ? 'female' : 'male');
     { const rp = rigProfile(look); this.rigX?.setTraits(rp.eyes, rp.brows, rp.mouth); }
     const h = Math.min(1.1, Math.max(0.9, look.height));
@@ -419,7 +443,7 @@ export class Character {
     this.holder.add(this.rig);
     this.rigX = new CharacterRig({ holder: this.holder, rig: this.rig }, { seed: this.seed, cloth: vb.cloth, measures: vb.socketMeasures(), face: faces });
     Character.all.add(this);
-    for (const s of ['l', 'r'] as const) this.rigX.setHand(s, held[s] ? 'griff' : 'offen', true);
+    for (const s of ['l', 'r'] as const) this.rigX.setHand(s, held[s] ? (held[s]!.userData.handPose as HandPoseId | undefined) ?? 'griff' : 'offen', true);
     this.mixer = new AnimationMixer(this.rig);
     this.mixer.addEventListener('finished', (e) => {
       if (e.action === this.current && this.doneCb) {
@@ -432,6 +456,12 @@ export class Character {
     this.applyVroidLook(look);
     if (this.outline) this.rig.traverse((o) => { const m = o as SkinnedMesh; if (m.isSkinnedMesh && !(m.material as { transparent?: boolean }).transparent) addOutlines(m, 0.7); });
     this.mountLamp();
+  }
+
+  /** 4.9.5b: Hüft-Laterne zeigen oder ausblenden (nur Darstellung; der Editor zeigt die Figur in Unterwäsche ohne Laterne) */
+  showLamp(on: boolean) {
+    this.lampOff = !on;
+    if (this.lamp) this.lamp.visible = on;
   }
 
   /** Laterne an die Hüfte hängen (Socket „legs“, Maße in Metern): außen an der Hüfte, etwa in Oberschenkelhöhe */
@@ -447,6 +477,7 @@ export class Character {
     const lamp = createLamp(1.25);
     if (anime) { lamp.position.set(0, 0, 0); lamp.rotation.y = Math.PI; } else lamp.position.set(-0.22, LAMP_HIP_Y, 0);
     lamp.userData.holder = this.holder;
+    lamp.visible = !this.lampOff;
     node.add(lamp);
     this.lamp = lamp;
     // Lichthof an der Laterne (das Glas hängt etwa 0,25 m unter dem Aufhängepunkt)
@@ -1080,7 +1111,8 @@ export class Character {
 
   /** Für das Prüfwerkzeug (audit.ts): alle gezeichneten Schichten von innen nach außen */
   auditLayers(): AuditLayer[] {
-    if (this.hero) return this.heroDress.meshes.map((m, i) => ({ name: `hero${i}`, level: i === 0 ? 0 : 1, mesh: m }));
+    // Frisuren mit freigegebenen CPU-Kopien (heroKit `freeAfterUpload`) haben keine lesbaren Eckpunkte mehr
+    if (this.hero) return this.heroDress.meshes.filter((m) => !m.geometry.userData.cpuFree).map((m, i) => ({ name: `hero${i}`, level: i === 0 ? 0 : 1, mesh: m }));
     const vb = this.vroid;
     if (!vb) return [];
     const out: AuditLayer[] = [];
@@ -1539,10 +1571,13 @@ export class Character {
       // 4.6G: entspannte Arme nur in ruhigen Stand- und Geh-Clips (nie am Steuer, im Sitzen oder in Kampfhaltungen)
       rx.relaxClip = RELAX_CLIP.test(this.currentName);
       rx.coatOn = this.coatOn;
+      { const f = this.heroDress.inf; rx.bulk = Math.max(0, f[0]) + 0.5 * Math.max(0, f[5]) + 0.4 * Math.max(0, f[2]); }
       // Gang: Oberkörper etwas aufrechter als im Clip (vorher als eigene Neigung, jetzt im Rig)
       rx.extraPitch = this.gaitPitch;
       rx.apply(dt);
       this.eyeGlow(rx.glow);
+      // 4.9.5b: Lidschlag (aus dem Mimik-Mischpult) und ruhige Blicksprünge der gemalten Hero-Augen
+      if (this.hero && this.heroDress.meshes.length) this.heroDress.face.update(dt, rx.face.weights[EYE_CLOSE_CH]);
     }
     this.syncCull();
     this.stepSabreAnim(dt);
@@ -1640,6 +1675,8 @@ export class Character {
   /** Waffen aus Modellen der Ausrüstung (Entermesser rechts, Parierdolch links) und ob rechts gerade ein Säbel liegt */
   private heldSkin: { r: Object3D | null; l: Object3D | null } = { r: null, l: null };
   private sabre = false;
+  /** 4.9.5b: rechts liegt der Säbel vom Meshy-Rohmodell (dann hängt auch seine Scheide an der Hüfte) */
+  private sabreHero = false;
 
   hold(side: 'l' | 'r', obj: Object3D | null, grip = 0.3) {
     const slot = this.sockets.node(side === 'r' ? 'mainHand' : 'offHand');
@@ -1658,27 +1695,93 @@ export class Character {
         skin.add(b, t);
         obj = skin;
       }
+      this.sabreHero = !!obj?.userData.heroSabre;
     } else if (!obj && this.sabre && this.heldSkin.l) obj = this.heldSkin.l;
     // neue Waffe: Schweife beim nächsten Einschalten neu anlegen
     this.dropTrails();
     // Vorige Waffe freigeben (Modelle aus Blender sind geteilt und bleiben, Säbel und Schilde aus Formen werden frei)
     for (const c of [...slot.children]) { slot.remove(c); if (c !== obj) disposeObject(c); }
     if (obj) { slot.add(obj); this.stylize(obj); if (obj.userData.remake) obj.userData.remakeGrip = grip; }
-    // ein Schild links verdeckt die Laterne an der linken Hüfte: sie wechselt dann die Seite
-    // (die Halterung schaut mit dem Rücken zum Körper: beim Seitenwechsel mitdrehen)
-    if (side === 'l' && this.lamp && (this.vroid || this.hero)) {
-      // 4.93B-1: am Säbel hängt links die Hüftscheide – die Laterne bleibt dann rechts
-      const left = !obj?.userData.wide && !this.scabbard;
-      const node = this.rigX?.sockets.get(left ? 'hipLeft' : 'hipRight');
-      if (node && this.lamp.parent !== node) { node.add(this.lamp); this.lamp.position.set(0, 0, 0); }
-      this.lamp.rotation.y = left ? Math.PI : 0;
-    }
-    this.rigX?.setHand(side, obj ? 'griff' : grip >= 0.95 ? 'faust' : grip >= 0.6 ? 'steuer' : 'offen');
+    // 4.9.5b: Fäuste (Cestus, Schlagring) ballen die Hand, das Buch liegt in der offenen Hand (`userData.handPose`)
+    this.rigX?.setHandTune(side, obj ? weaponTune(obj.userData.heroWeapon as string | undefined)?.fingers?.[side] ?? null : null);
+    this.rigX?.setHand(side, obj ? (obj.userData.handPose as HandPoseId | undefined) ?? 'griff' : grip >= 0.95 ? 'faust' : grip >= 0.6 ? 'steuer' : 'offen');
     // Länge der Klinge für die Rückenwaffe (Modelle aus Blender: Entermesser rechts, Parierdolch links)
     if (obj && obj === this.heldSkin.r) obj.userData.bladeLen ??= SHEATH_LEN.entermesser;
     if (obj && obj === this.heldSkin.l) obj.userData.bladeLen ??= SHEATH_LEN.dolch;
     if (side === 'r') { this.cancelSabreAnim(); this.bladeGlowK = -1; this.fitScabbard(); }
+    // 4.9.5b: eigene Hüftscheiden der Meshy-Klingen (Langschwert, Doppelklinge), danach die Laterne auf die freie Hüfte
+    this.fitHipScab(side);
+    this.placeLamp();
     if (sh) this.sheathe(true, sh.grip, sh.all);
+  }
+
+  /** 4.9.5b: Hüftscheiden der Meshy-Klingen: rechte Klinge an der linken Hüfte (wie der Säbel), linke Doppelklinge gespiegelt an der rechten */
+  private hipScab: { r: Group | null; l: Group | null } = { r: null, l: null };
+
+  private fitHipScab(side: 'l' | 'r') {
+    const o = this.sockets.node(side === 'r' ? 'mainHand' : 'offHand')?.children[0] ?? null;
+    const id = (o?.userData.hipScab as HeroWeaponId | undefined) ?? null;
+    let sc = this.hipScab[side];
+    if (sc && (sc.userData.heroScab !== id || !(this.vroid || this.hero))) { sc.removeFromParent(); disposeObject(sc); sc = this.hipScab[side] = null; }
+    if (!id || !(this.vroid || this.hero)) return;
+    if (!sc) {
+      sc = heroScabbardOf(id);
+      if (!sc) return;
+      this.stylize(sc);
+      this.hipScab[side] = sc;
+    }
+    const node = this.rigX?.sockets.get(side === 'r' ? 'hipLeft' : 'hipRight');
+    if (node && sc.parent !== node) node.add(sc);
+    const f = HIP_SCAB_FIT[id] ?? HIP_SCAB_FIT.w_saebel!;
+    sc.position.fromArray(f.p);
+    sc.quaternion.copy(f.q);
+    sc.scale.setScalar(HERO_SCABBARD_SCALE);
+    if (!(this.look && isFemale(this.look))) sc.position.x += HERO_SCABBARD_MALE_OUT;
+    if (this.capeSteep) steepUnderCape(sc, !!(this.look && isFemale(this.look)));
+    // Fit-Studio: Zusatz-Lage der Scheide (Raum der rechten Klinge; die linke Doppelklinge bekommt sie gespiegelt)
+    scabTune(sc, weaponTune(id)?.scab ?? null);
+    if (side === 'l') {
+      // Spiegelbild an der rechten Hüfte (Socket-Raum: +X = links): Lage spiegeln, Netz über scale.x = −1 (Material doppelseitig)
+      const q = sc.quaternion;
+      sc.position.x = -sc.position.x;
+      q.set(q.x, -q.y, -q.z, q.w);
+      sc.scale.x = -sc.scale.x;
+    }
+  }
+
+  /** Hüft-Laterne auf die freie Hüfte: links, solange dort weder Schild, Säbel- noch Klingenscheide hängt (sonst rechts, bei zwei Scheiden hinten) */
+  private placeLamp() {
+    if (!this.lamp || !(this.vroid || this.hero)) return;
+    const l = this.sockets.node('offHand')?.children[0] ?? this.sheath?.items.find((it) => it.side === 'l')?.obj ?? null;
+    const r = this.sockets.node('mainHand')?.children[0] ?? this.sheath?.items.find((it) => it.side === 'r')?.obj ?? null;
+    const leftBusy = !!l?.userData.wide || !!this.scabbard || !!this.hipScab.r;
+    const rightBusy = !!this.hipScab.l || !!r?.userData.carryFlat || !!l?.userData.carryFlat;
+    const left = !leftBusy;
+    const node = this.rigX?.sockets.get(left ? 'hipLeft' : 'hipRight');
+    if (node && this.lamp.parent !== node) node.add(this.lamp);
+    // 3B-Abschluss: hält (oder trägt) die Hand derselben Seite eine Waffe, rückt die Laterne nach hinten und etwas hinaus – sonst schnitten
+    // Laterne und Kette den Säbelkorb, das Handgelenk bzw. die Doppelklingen-Scheide; bei zwei Scheiden ganz nach hinten
+    const handBusy = left ? !!l : !!r;
+    const back = leftBusy && rightBusy ? LAMP_BACK.both : handBusy ? LAMP_BACK.hand : 0;
+    // die Halterung schaut mit dem Rücken zum Körper: beim Seitenwechsel mitdrehen
+    // Block B: ohne Waffe an der Seite hängt die Laterne 3,5 cm weiter außen (das Glas streifte sonst den Oberschenkel)
+    this.lamp.position.set((left ? 1 : -1) * (back ? LAMP_BACK.out : LAMP_BACK.side), 0, back);
+    this.lamp.rotation.y = left ? Math.PI : 0;
+    // Fit-Studio: Verschiebung der Laterne zur getragenen Waffe (rechte Hand zuerst)
+    const lt = weaponTune((r?.userData.heroWeapon ?? l?.userData.heroWeapon) as string | undefined)?.lamp;
+    if (lt) this.lamp.position.x += lt[0], this.lamp.position.y += lt[1], this.lamp.position.z += lt[2];
+  }
+
+  /** 4.9.5b: eine Meshy-Waffe ist geladen – Platzhalter in den Händen (auch weggesteckte) gegen die echte Waffe tauschen */
+  refitHeroWeapons() {
+    if (this.disposed) return;
+    for (const side of ['r', 'l'] as const) {
+      const cur = this.sockets.node(side === 'r' ? 'mainHand' : 'offHand')?.children[0] ?? this.sheath?.items.find((it) => it.side === side)?.obj ?? null;
+      const want = cur?.userData.heroWant as { id: HeroWeaponId; look: WeaponLook; style: Parameters<typeof weaponsFor>[0]; act: WeaponLook['act'] } | undefined;
+      if (!want || !heroWeaponReady(want.id)) continue;
+      const w = weaponsFor(want.style, { ...want.look, act: want.act }, true);
+      this.hold(side, side === 'r' ? w.right : w.left);
+    }
   }
 
   // ---------- 4.93B-1 Säbel: Hüftscheide, Zieh- und Rücksteck-Regie, Klingen-Leuchten ----------
@@ -1698,31 +1801,41 @@ export class Character {
 
   /** Hüftscheide an- bzw. abhängen (nur mit Säbel); ohne geladenes Säbel-Kit bleibt sie weg, bis die Waffe neu angelegt wird */
   private fitScabbard() {
-    if (!this.sabre || !(this.vroid || this.hero)) {
+    // 4.9.5b: Platzhalter des Meshy-Säbels (Kit lädt noch): keine Scheide, schon gar nicht die alte Rollen-Scheide
+    const want = !!this.sockets.node('mainHand')?.children[0]?.userData.heroWant;
+    if (!this.sabre || want || !(this.vroid || this.hero)) {
       if (this.scabbard) { this.scabbard.removeFromParent(); disposeObject(this.scabbard); this.scabbard = null; }
       return;
     }
+    // Scheide passend zur Klinge: Meshy-Säbel → Meshy-Scheide, Rollen-Säbel → Rollen-Scheide
+    if (this.scabbard && !!this.scabbard.userData.heroSabre !== this.sabreHero) { this.scabbard.removeFromParent(); disposeObject(this.scabbard); this.scabbard = null; }
     if (!this.scabbard) {
-      const sc = scabbardFor();
+      const sc = this.sabreHero ? heroScabbardFor() : scabbardFor();
       if (!sc) return;
       this.stylize(sc);
       this.scabbard = sc;
     }
     const node = this.rigX?.sockets.get('hipLeft');
     if (node && this.scabbard.parent !== node) node.add(this.scabbard);
-    this.scabbard.position.copy(SCABBARD_POS);
+    // Meshy-Figur: die Mündung sitzt weiter vorn und tiefer – die ruhende linke Hand hängt hinter dem Korb statt durch ihn hindurch
+    this.scabbard.position.copy(this.sabreHero ? HERO_SCABBARD_POS : SCABBARD_POS);
+    if (this.sabreHero && !(this.look && isFemale(this.look))) this.scabbard.position.x += HERO_SCABBARD_MALE_OUT;
     this.scabbard.quaternion.copy(SCABBARD_Q);
-    // die Laterne weicht auf die rechte Hüfte aus (die Halterung schaut mit dem Rücken zum Körper)
-    if (this.lamp) {
-      const r = this.rigX?.sockets.get('hipRight');
-      if (r && this.lamp.parent !== r) { r.add(this.lamp); this.lamp.position.set(0, 0, 0); }
-      this.lamp.rotation.y = 0;
-    }
+    // Meshy-Scheide im Maß der Hand (Handhalterung 0,8): der gesteckte Säbel ist genau so groß wie der gezogene
+    this.scabbard.scale.setScalar(this.sabreHero ? HERO_SCABBARD_SCALE : 1);
+    if (this.sabreHero && this.capeSteep) steepUnderCape(this.scabbard, !!(this.look && isFemale(this.look)));
+    if (this.sabreHero) scabTune(this.scabbard, weaponTune('w_saebel')?.scab ?? null);
+    // die Laterne weicht auf die rechte Hüfte aus
+    this.placeLamp();
   }
 
   /** Säbel-Kit nachgeladen: Hüftscheide anhängen und einen weggesteckten Säbel neu in sie stecken */
   refitScabbard() {
-    if (!this.sabre || this.scabbard) return;
+    if (!this.sabre) return;
+    // 4.9.5b: der Rollen-Säbel wartete auf das Meshy-Modell – jetzt tauschen (`hold` hängt die passende Scheide um und steckt wieder weg)
+    const cur = this.sockets.node('mainHand')?.children[0] ?? this.sheath?.items.find((it) => it.side === 'r')?.obj ?? null;
+    if (cur?.userData.heroWant) { this.refitHeroWeapons(); return; }
+    if (this.scabbard) return;
     const sh = this.sheath;
     if (sh) this.unsheatheNow();
     this.fitScabbard();
@@ -1731,7 +1844,7 @@ export class Character {
 
   /** Mündung der Scheide in Welt (Ziel des Glanzes und des Klangs) */
   private scabbardMouth(out: V3): V3 {
-    if (this.scabbard) return this.scabbard.localToWorld(out.set(0, 0.11, 0));
+    if (this.scabbard) return this.scabbard.localToWorld(out.set(0, (this.scabbard.userData.mouthY as number | undefined) ?? 0.11, 0));
     return this.holder.getWorldPosition(out).setY(out.y + 1);
   }
 
@@ -1827,6 +1940,7 @@ export class Character {
       _sab.M.compose(a.p0, a.q0, a.s0).premultiply(slot.matrixWorld).decompose(_sab.PA, _sab.QA, _sab.SA);
       sc.updateWorldMatrix(true, false);
       sc.matrixWorld.decompose(_sab.PB, _sab.QB, _sab.SB);
+      _sab.SB.multiplyScalar((o.userData.tuneS as number | undefined) ?? 1);
       _sab.PA.lerp(_sab.PB, e); _sab.QA.slerp(_sab.QB, e); _sab.SA.lerp(_sab.SB, e);
       _sab.M.compose(_sab.PA, _sab.QA, _sab.SA).premultiply(_sab.MI.copy(slot.matrixWorld).invert());
       _sab.M.decompose(o.position, o.quaternion, o.scale);
@@ -1900,21 +2014,61 @@ export class Character {
       const o = held[side];
       if (!o) continue;
       const wide = !!o.userData.wide;
-      if (!blade(o) && !wide && !all) continue;
+      // 4.9.5b: Stäbe und Zepter (`carryLen`) quer über den Rücken, das Buch (`carryFlat`) an die rechte Hüfte – auch in der Hafen-Haltung
+      const carry = typeof o.userData.carryLen === 'number', flat = !!o.userData.carryFlat;
+      const heroK = o.userData.heroWeapon ? HERO_SCABBARD_SCALE : 1;
+      // Fit-Studio: Größe der Waffe (`tuneS`) und Zusatz-Lage weggesteckt (`holster`; Klingen in der Scheide folgen der Scheide)
+      const ts = (o.userData.tuneS as number | undefined) ?? 1, hk = heroK * ts;
+      const holsterT = weaponTune(o.userData.heroWeapon as string | undefined)?.holster ?? null;
+      const hs = this.hipScab[side];
+      const hipR = flat ? this.rigX?.sockets.get('hipRight') ?? null : null;
+      if (!blade(o) && !wide && !carry && !flat && !all) continue;
       items.push({ obj: o, side, pos: o.position.clone(), quat: o.quaternion.clone(), scale: o.scale.clone(), visible: o.visible });
       if (hip && side === 'r' && blade(o)) {
         this.scabbard!.add(o);
         o.position.set(0, 0, 0);
         o.quaternion.identity();
-        o.scale.setScalar(1);
+        o.scale.setScalar(ts);
+        o.visible = true;
+      } else if (hs && blade(o) && o.userData.hipScab === hs.userData.heroScab) {
+        // Langschwert, Doppelklinge: in die eigene Hüftscheide (derselbe Raum wie die Klinge in der Hand)
+        hs.add(o);
+        o.position.set(0, 0, 0);
+        o.quaternion.identity();
+        o.scale.setScalar(ts);
         o.visible = true;
       } else if (back && blade(o)) {
-        const p = sheathPose(o.userData.bladeLen as number, side, double, clear);
+        // Meshy-Klingen im Maß der Hand (Halterung 0,8): der Großschwert-Griff ragt so weit über die Schulter wie gezogen
+        const p = sheathPose((o.userData.bladeLen as number) * hk, side, double, clear);
         back.add(o);
         o.position.set(p.hx, p.hy, p.z);
         o.quaternion.setFromAxisAngle(_zAxis, p.rotZ);
-        o.scale.setScalar(1);
+        o.scale.setScalar(hk);
+        holsterTune(o, holsterT);
         o.visible = !covered;
+      } else if (back && carry) {
+        // Stab: Kopf über der rechten Schulter, Mitte des Stabs zwischen den Schulterblättern
+        const top = ((o.userData.carryTop as number | undefined) ?? 0.8) * hk, bot = ((o.userData.carryBot as number | undefined) ?? -0.4) * hk;
+        const c = (top + bot) / 2, t = STAFF_BACK.tilt;
+        back.add(o);
+        o.quaternion.setFromAxisAngle(_zAxis, t);
+        // 3B-Abschluss: über langem Haar (Frau) liegt der Stab weiter vom Rücken – der Orb des Schwarzloch-Zepters saß sonst im Haar
+        const hairOff = this.look && isFemale(this.look) ? STAFF_BACK.hair : 0;
+        // Block B: kurzes Zepter (Schwarzloch): der Orb liegt auf Schulterhöhe – beim Mann (ohne Haar-Abstand) drückte er in den Rücken
+        const orbOff = !hairOff && (o.userData.carryLen as number) < 1 ? STAFF_BACK.orb : 0;
+        o.position.set(Math.sin(t) * c, STAFF_BACK.y - Math.cos(t) * c, -clear - STAFF_BACK.off - hairOff - orbOff);
+        o.scale.setScalar(hk);
+        holsterTune(o, holsterT);
+        o.visible = !covered;
+      } else if (hipR && flat) {
+        // Buch flach an der rechten Hüfte: Lage des Rohmodells (ohne die Hand-Lage `heroFit`, Größe wie in der Hand) über BOOK_HIP
+        const fit = o.getObjectByName('heroFit');
+        hipR.add(o);
+        _sab.M.compose(BOOK_HIP.p, BOOK_HIP.q, _sab.SA.setScalar(hk * (fit ? Math.abs(fit.scale.y) : 1)));
+        if (fit) _sab.M.multiply(_sab.MI.copy(fit.matrix).invert());
+        _sab.M.decompose(o.position, o.quaternion, o.scale);
+        holsterTune(o, holsterT);
+        o.visible = true;
       } else if (back && wide) {
         // Schild flach zwischen den Schulterblättern (Rand nach oben), unter dem Umhang verdeckt
         back.add(o);
@@ -1927,7 +2081,8 @@ export class Character {
     this.sheath = { grip, all, items };
     for (const side of ['r', 'l'] as const) {
       const still = slots[side]?.children[0];
-      this.rigX?.setHand(side, still && still.visible ? 'griff' : grip >= 0.95 ? 'faust' : grip >= 0.6 ? 'steuer' : 'offen');
+      this.rigX?.setHandTune(side, still && still.visible ? weaponTune(still.userData.heroWeapon as string | undefined)?.fingers?.[side] ?? null : null);
+      this.rigX?.setHand(side, still && still.visible ? (still.userData.handPose as HandPoseId | undefined) ?? 'griff' : grip >= 0.95 ? 'faust' : grip >= 0.6 ? 'steuer' : 'offen');
     }
   }
 
@@ -1944,7 +2099,8 @@ export class Character {
       it.obj.quaternion.copy(it.quat);
       it.obj.scale.copy(it.scale);
       it.obj.visible = it.visible;
-      this.rigX?.setHand(it.side, 'griff');
+      this.rigX?.setHandTune(it.side, it.visible ? weaponTune(it.obj.userData.heroWeapon as string | undefined)?.fingers?.[it.side] ?? null : null);
+      this.rigX?.setHand(it.side, (it.obj.userData.handPose as HandPoseId | undefined) ?? 'griff');
     }
   }
 
@@ -1964,6 +2120,7 @@ export class Character {
     this.cancelSabreAnim();
     this.unsheatheNow();
     if (this.scabbard) { this.scabbard.removeFromParent(); disposeObject(this.scabbard); this.scabbard = null; }
+    for (const k of ['r', 'l'] as const) { const sc = this.hipScab[k]; if (sc) { sc.removeFromParent(); disposeObject(sc); this.hipScab[k] = null; } }
     this.rigX?.sockets.clear();
     Character.lamped.delete(this);
     unregisterCulled(this.holder);
@@ -1977,6 +2134,8 @@ export class Character {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.rig);
     this.undress();
+    // Block C2: Gesichts-Leinwand und ihre Textur gehören der Figur
+    this.heroDress.face.dispose();
     disposeRig(this.holder);
   }
 }
@@ -1990,6 +2149,12 @@ const SABRE_GLOW = '#00E5FF';
  * Klinge (lokal +Y) läuft schräg nach hinten unten und leicht nach außen, die Krümmung (lokal +X) zeigt nach unten-vorn – die Spitze hebt sich.
  */
 const SCABBARD_POS = new V3(0.07, -0.04, 0.1);
+/** Lage der Meshy-Hüftscheide (Meshy-Körper: Arme hängen enger an der Hüfte als bei der alten Grundfigur; gemessen in der Hafen-Haltung an Mann und Frau) */
+const HERO_SCABBARD_POS = new V3(0.05, -0.07, 0.17);
+/** Maßstab der Meshy-Hüftscheide = Maßstab der Handhalterung (`heroKit`/`vroid`: 0,8) */
+const HERO_SCABBARD_SCALE = 0.8;
+/** Block B: beim Mann liegt der Hüft-Socket näher an Becken und Oberschenkel – Scheide (samt gesteckter Klinge) 3 cm weiter nach außen */
+const HERO_SCABBARD_MALE_OUT = 0.03;
 const SCABBARD_Q = (() => {
   const y = new V3(0.1, -0.55, -0.83).normalize();
   const x = new V3(0, -0.83, 0.55);
@@ -1997,6 +2162,55 @@ const SCABBARD_Q = (() => {
   const z = new V3().crossVectors(x, y).normalize();
   return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, z));
 })();
+/** 4.9.5b: Lage der Hüftscheiden der Meshy-Klingen im Socket `hipLeft` (rechte Klinge; die linke Doppelklinge gespiegelt an `hipRight`) */
+const HIP_SCAB_FIT: Partial<Record<HeroWeaponId, { p: [number, number, number]; q: Quaternion }>> = {
+  w_saebel: { p: [HERO_SCABBARD_POS.x, HERO_SCABBARD_POS.y, HERO_SCABBARD_POS.z], q: SCABBARD_Q },
+  w_langschwert: { p: [HERO_SCABBARD_POS.x, HERO_SCABBARD_POS.y, HERO_SCABBARD_POS.z], q: SCABBARD_Q },
+  w_doppelklinge: { p: [HERO_SCABBARD_POS.x, HERO_SCABBARD_POS.y, HERO_SCABBARD_POS.z], q: SCABBARD_Q },
+};
+/**
+ * Block C1 – Hüftscheide unter einem langen Umhang (Socket-Raum, m): die Rückenbahn hängt links hinten 15 – 20 cm hinter dem Hüft-Socket.
+ * `tipZ` = so weit hinten darf die Scheidenspitze höchstens liegen, `out` = Anteil nach außen (weg vom Oberschenkel), `floor` = Boden unter
+ * dem Socket je Grundfigur, `clear` = Mindesthöhe der Spitze über dem Boden (lange Klingen hängen dafür etwas flacher).
+ */
+const CAPE_SCAB = { tipZ: -0.11, out: 0.05, floor: { male: 0.98, female: 0.905 }, clear: 0.1 };
+const _capeD = new V3(), _capeN = new V3(), _capeQ = new Quaternion();
+/**
+ * Scheide steil stellen: gedreht wird um den Griff der gesteckten Klinge (Ursprung der Scheide – die Hand findet ihn an derselben Stelle),
+ * die Spitze bleibt unter der Bahn. Vor der Fit-Studio-Zusatzlage (`scabTune`) und vor dem Spiegeln der linken Doppelklinge aufrufen.
+ */
+function steepUnderCape(sc: Object3D, female: boolean) {
+  const L = ((sc.userData.tipY as number | undefined) ?? 0.86) * Math.abs(sc.scale.y);
+  if (!(L > 0.05)) return;
+  // waagrechter Weg nach hinten bis zur erlaubten Spitzenlage, mindestens so steil, dass die Spitze über dem Boden bleibt
+  const back = Math.max(0, Math.min(0.9 * L, sc.position.z - CAPE_SCAB.tipZ));
+  let drop = Math.sqrt(Math.max(L * L - back * back, 0)) * Math.sqrt(1 - CAPE_SCAB.out * CAPE_SCAB.out);
+  const room = sc.position.y + (female ? CAPE_SCAB.floor.female : CAPE_SCAB.floor.male) - CAPE_SCAB.clear;
+  if (drop > room) drop = Math.max(room, 0.3 * L);
+  const dy = -drop / L, dx = CAPE_SCAB.out;
+  _capeN.set(dx, dy, -Math.sqrt(Math.max(1 - dy * dy - dx * dx, 0)));
+  _capeD.set(0, 1, 0).applyQuaternion(sc.quaternion);
+  // nur steiler, nie flacher als die Grundlage
+  if (_capeN.y >= _capeD.y) return;
+  sc.quaternion.premultiply(_capeQ.setFromUnitVectors(_capeD, _capeN));
+}
+/** 4.9.5b: Stab auf dem Rücken (Socket `backWeapon`): Neigung aus der Senkrechten (Kopf zur rechten Schulter), Höhe der Stabmitte, Abstand */
+const STAFF_BACK = { tilt: 0.42, y: -0.06, off: 0.035, hair: 0.075, orb: 0.035 };
+/** 3B-Abschluss: Hüft-Laterne hinter der Hand bzw. hinter zwei Scheiden (Socket-Raum: z nach hinten negativ, out < 0 = etwas zur Wirbelsäule hin) */
+const LAMP_BACK = { hand: -0.15, both: -0.17, out: -0.03, side: 0.035 };
+/** 4.9.5b: Buch an der rechten Hüfte (Socket `hipRight`, Raum des Rohmodells: Buchdeckel flach am Oberschenkel) */
+const BOOK_HIP = { p: new V3(-0.1, -0.1, 0.0), q: new Quaternion().setFromAxisAngle(new V3(0, 1, 0), Math.PI / 2) };
+/** Fit-Studio: Zusatz-Lage weggesteckt – Verschieben im Raum der Halterung, Drehen um den Waffen-Ursprung (Grad) */
+function holsterTune(o: Object3D, t: PlaceTune | null) {
+  if (!t) return;
+  o.position.x += t.p[0]; o.position.y += t.p[1]; o.position.z += t.p[2];
+  o.quaternion.multiply(_tuneQ.setFromEuler(_tuneE.set(t.r[0] * TUNE_D2R, t.r[1] * TUNE_D2R, t.r[2] * TUNE_D2R)));
+}
+/** Fit-Studio: Zusatz-Lage einer Hüftscheide (gleiche Regel wie weggesteckt) */
+const scabTune = holsterTune;
+const TUNE_D2R = Math.PI / 180;
+const _tuneQ = new Quaternion();
+const _tuneE = new Euler();
 /** wiederverwendete Rechenobjekte der Scheiden-Regie (keine Speicheranforderung je Bild) */
 const _sab = { P: new V3(), PA: new V3(), PB: new V3(), SA: new V3(), SB: new V3(), Q: new Quaternion(), QA: new Quaternion(), QB: new Quaternion(), M: new Matrix4(), MI: new Matrix4(), C: new Color() };
 
@@ -2026,3 +2240,6 @@ function disposeRig(root: Object3D) {
   for (const s of skeletons) s.dispose();
   disposeObject(root);
 }
+
+// 4.9.5b: geladene Meshy-Waffe → alle lebenden Figuren tauschen ihre Platzhalter
+onHeroWeaponLoaded(() => { for (const c of [...Character.all]) c.refitHeroWeapons(); });
