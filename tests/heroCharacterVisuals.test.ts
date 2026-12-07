@@ -54,10 +54,13 @@ describe('Figuren-Shader zusammengelegt (4.4B)', () => {
     const glass = compiled(toon({ color: '#c08071', surface: 'plain', transparent: true }));
     expect((glass.uniforms.uSkMaskK as { value: number }).value).toBe(0);
     expect((glass.uniforms.uSkEnvK as { value: number }).value).toBe(0);
-    // Welt-Metall: Oberfläche als Konstante (der Übersetzer faltet die Zweige weg), kein Figuren-Pfad
-    const world = compiled(toon({ color: '#888888', metalness: 1, roughness: 0.4 }));
-    expect(world.fragmentShader).toMatch(/const int skSurf = \d;/);
-    expect(world.fragmentShader).not.toContain('uSkSurf');
+    // Welt-Metall: seit 4.9.6a echter PBR-Welt-Shader (MeshStandardMaterial, Schlüssel sk-pbr), kein Figuren-Pfad
+    const wm = toon({ color: '#888888', metalness: 1, roughness: 0.4 });
+    expect(wm.type).toBe('MeshStandardMaterial');
+    expect(wm.customProgramCacheKey()).toMatch(/^sk-pbr/);
+    const world = compiled(wm);
+    // Pool A: Varianten (Oberfläche, Detail, Eckpunktfarben) als Uniforms – ein Programm für viele Welt-Materialien
+    expect(world.fragmentShader).toContain('uniform int uSkSurf;');
     expect(world.fragmentShader).not.toContain('#define SK_CHAR');
   });
 

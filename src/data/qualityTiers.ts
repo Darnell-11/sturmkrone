@@ -65,6 +65,7 @@ export interface QualityConfig {
   post: {
     enabled: boolean;
     bloom: boolean;
+    /** 4.9.6a: immer false (PBR-Welt ohne Tusche-Konturen); das Feld bleibt für alte Schlüssel */
     outlines: boolean;
     colorGrading: boolean;
     godRays: boolean;
@@ -168,7 +169,7 @@ export function mobileDprCap(memoryGb: number | null): number {
   return memoryGb !== null && memoryGb <= 4 ? 1.25 : 1.5;
 }
 
-const POST_ALL = { enabled: true, bloom: true, outlines: true, colorGrading: true, godRays: true, heat: true } as const;
+const POST_ALL = { enabled: true, bloom: true, outlines: false, colorGrading: true, godRays: true, heat: true } as const;
 
 export const QUALITY_TIERS: Record<QualityTier, QualityConfig> = {
   mobile: {

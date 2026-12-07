@@ -4,8 +4,10 @@ import {
   DataTexture,
   FrontSide,
   LinearFilter,
+  MeshStandardMaterial,
   MeshToonMaterial,
   RGBAFormat,
+  ShaderChunk,
   type ColorRepresentation,
   type Material,
   type Side,
@@ -305,7 +307,7 @@ const fxOf = new WeakMap<Material, ToonFxUniforms>();
  * Eigene Kopie eines Toon-Materials mit Treffer-Randlicht (Fresnel) und Auflösen – je Figur, damit nur der
  * getroffene Gegner aufleuchtet. Gleiches Shader-Programm für alle Figuren; wird mit der Figur freigegeben.
  */
-export function toonFx(src: Material): { mat: MeshToonMaterial; u: ToonFxUniforms } | null {
+export function toonFx(src: Material): { mat: ToonMaterial; u: ToonFxUniforms } | null {
   const o = optsOf.get(src);
   if (!o) return null;
   const mat = inheritState(toon({ ...o, unique: true, fx: true }), src);
@@ -329,7 +331,7 @@ export function extendToon(mat: Material, key: string, fn: ToonExtra['fn']) {
   ud.skExtra = [...(ud.skExtra ?? []), { key, fn }];
 }
 
-const cache = new Map<string, MeshToonMaterial>();
+const cache = new Map<string, ToonMaterial>();
 
 /** Geteilte Nullwerte des Treffer-/Auflöse-Effekts für Figuren-Materialien ohne eigene Kopie (gleiches Programm wie die Kopien) */
 const NO_FX: ToonFxUniforms = { hit: { value: 0 }, hitCol: { value: new Color(1, 1, 1) }, dissolve: { value: 0 }, dissolveCol: { value: new Color(1, 0.45, 0.12) }, hero: { value: 1 }, near: { value: 0 } };
@@ -1748,8 +1750,297 @@ DETAIL_FRAG.grassCap = DETAIL_FRAG.grass + /* glsl */ `
     if (eLine > 0.86) discard;
   }`;
 
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// 4.9.6a – Anti-Toon-PBR-Welt: Häuser, Stege, Festungen, Inseln, Schiffe und Props zeichnen mit einem echten MeshStandardMaterial
+// (Lambert + GGX, Mehrfachstreuung, Bildbasierte Beleuchtung aus derselben Himmelskarte wie Figuren und Wasser). Alle Oberflächen-Varianten
+// (Detail-Muster, Schmiede-Satz, Hangfels, Feinrelief, Pfützen, Spiegelungsmaske, Deck-Nässe, Eckpunktfarben, flache Schattierung) sind
+// Uniforms: im Programm-Schlüssel stehen nur noch Merkmale mit eigenem Attribut (Wiesenrand `aEdge`, Wind `aWind`) und der Treffer-Effekt.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+/** Welt-Licht (4.9.6a): Anteile von Halbkugel-Licht und Himmelskarte am Umgebungslicht – eine Lichtwelt, nie doppelt (setzt die Umgebung) */
+export const worldLight = {
+  /** Anteil des Halbkugel-/Umgebungslichts, solange die Himmelskarte da ist (ohne Karte immer 1) */
+  hemiW: { value: 0.22 },
+  /** Anteil der Himmelskarte am diffusen Umgebungslicht */
+  iblW: { value: 0.44 },
+  /** Sonne/Mond auf der Welt (nur Welt-Materialien, Figuren unberührt): trägt das Licht, damit Schlagschatten gegen das Umgebungslicht lesbar bleiben */
+  sunW: { value: 1.6 },
+  /** Laternen und Feuer auf der Welt: Stärke des direkten Lichts und weicher Lichthof (Streulicht aus allen Richtungen, Anteil) */
+  lampK: { value: 1.45 },
+  lampFill: { value: 0.3 },
+  /** Anteil der Himmelskarte an der Spiegelung */
+  specW: { value: 1 },
+  /** Sättigung der Grundfarben (Black-Flag-Palette: gedämpft, erdig; 1 = unverändert) */
+  sat: { value: 0.74 },
+  /** Nässe an der Wasserlinie (Pfähle, Stege, Rümpfe, Felsen ohne eigenes Bodenmuster): dunkler und glatter bis ~1,5 m über dem Meer */
+  shore: { value: 0.85 },
+};
+
+const DET_ID: Record<DetailKind, number> = { sand: 1, grass: 2, grassCap: 3, rock: 4, stone: 5, tile: 6, plaster: 7 };
+
+/** Alle Detail-Muster in einem Programm: Auswahl über `uSkDet` (der Wiesenrand mit `discard` nur im eigenen Programm `SK_CAP`) */
+const WORLD_DETAIL_GLSL = /* glsl */ `
+  if (uSkDet == 1) ${DETAIL_FRAG.sand}
+  else if (uSkDet == 2) ${DETAIL_FRAG.grass}
+  else if (uSkDet == 4) ${DETAIL_FRAG.rock}
+  else if (uSkDet == 5) ${DETAIL_FRAG.stone}
+  else if (uSkDet == 6) ${DETAIL_FRAG.tile}
+  else if (uSkDet == 7) ${DETAIL_FRAG.plaster}
+  #ifdef SK_CAP
+  else if (uSkDet == 3) { ${DETAIL_FRAG.grassCap} }
+  #endif
+  if (uSkSlopeOn > 0.5) ${SLOPE_GLSL}
+  // Wasserlinie: was nah über dem Meer steht, ist nass (Spritzwasser, Gezeiten) – Bodenmuster (Sand, Wiese) haben ihre eigene Uferzone
+  if (uSkDet == 0) skShoreWet = max(skShoreWet, (1.0 - smoothstep(0.15, 1.5, vSkWorld.y)) * uSkShore);
+  // gedämpfte Palette: Grundfarben zur Helligkeit hin ziehen (Leuchtfarben über totalEmissiveRadiance bleiben unberührt)
+  diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, uSkSat);
+`;
+
+const WORLD_BUMP_GLSL = /* glsl */ `
+  if (skDetA > 0.0) {
+    vec3 skSx = dFdx(-vViewPosition), skSy = dFdy(-vViewPosition);
+    vec3 skR1 = cross(skSy, normal), skR2 = cross(normal, skSx);
+    float skDet = dot(skSx, skR1);
+    vec2 skGd = vec2(dFdx(skDetH), dFdy(skDetH));
+    float skGl = length(skGd);
+    skGd *= min(1.0, 0.22 / max(skGl, 1e-5));
+    vec3 skG = sign(skDet) * (skGd.x * skR1 + skGd.y * skR2) * skDetA;
+    normal = normalize(abs(skDet) * normal - skG);
+  }
+`;
+
+/** Nässe als echte Materialwerte: nasse Flächen werden glatt und dunkler, Pfützen spiegeln flach (vor der Beleuchtung) */
+const WORLD_WET_GLSL = /* glsl */ `
+  {
+    roughnessFactor *= skRoughK;
+    // nasse Schiffsplanken (Seegang, Sturm, Regen): Eiche von ~0,78 auf ~0,22
+    roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.282, uDeckWetness * uSkDeckK);
+    roughnessFactor = clamp(mix(roughnessFactor, 0.1, uWet * 0.7), 0.045, 1.0);
+    roughnessFactor = mix(roughnessFactor, 0.06, max(skWetK * 0.8, skPud));
+    // Wasser im Porenraum: dunkler und satter (Holz, Stein, Erde); Metall bleibt
+    diffuseColor.rgb *= 1.0 - skWetK * 0.3 * (1.0 - metalnessFactor);
+    diffuseColor.rgb *= 1.0 - 0.62 * skPud;
+    normal = normalize(mix(normal, skWN, skPud));
+  }
+`;
+
+/** Bildbasierte Beleuchtung aus der gemeinsamen Himmelskarte (envShared) – ohne Karte ein einfacher Himmelsverlauf für die Spiegelung */
+const WORLD_IBL_GLSL = /* glsl */ `
+  {
+    vec3 skNw = inverseTransformDirection(geometryNormal, viewMatrix);
+    vec3 skRv = reflect(-geometryViewDir, geometryNormal);
+    skRv = inverseTransformDirection(normalize(mix(skRv, geometryNormal, material.roughness * material.roughness)), viewMatrix);
+    if (uEnvOn > 0.5) {
+      irradiance *= uSkHemiW;
+      iblIrradiance += PI * textureCubeUV(uSkEnv, skNw, 1.0).rgb * uEnvI * uSkIblW;
+      radiance += textureCubeUV(uSkEnv, skRv, material.roughness).rgb * uEnvI * uSkSpecW;
+    } else {
+      radiance += mix(uEnvLow, uEnvHigh, clamp(skRv.y * 0.5 + 0.5, 0.0, 1.0)) * uEnvI * uSkSpecW;
+    }
+  }
+`;
+
+/** Schulter nur für das diffuse Licht (heller Sand, Kalk und Segel bleiben unter der Bloom-Schwelle); Glanzspitzen begrenzt (keine Glühwürmchen) */
+const WORLD_OUT_GLSL = /* glsl */ `
+  {
+    vec3 skD = totalDiffuse;
+    float skL0 = dot(skD, vec3(0.2126, 0.7152, 0.0722));
+    if (skL0 > ${LIT_KNEE}) { float skX = skL0 - ${LIT_KNEE}; skD *= (${LIT_KNEE} + skX / (1.0 + skX * ${LIT_SHOULDER})) / skL0; }
+    vec3 skS = totalSpecular;
+    float skSl = max(max(skS.r, skS.g), skS.b);
+    if (skSl > 6.0) skS *= 6.0 / skSl;
+    outgoingLight = skD + skS + totalEmissiveRadiance;
+    #ifdef SK_FX
+      float skNdv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+      float skFres = pow(1.0 - skNdv, 3.0);
+      outgoingLight += uHitCol * (skFres * 2.4 + 0.1) * uHit;
+      if (uDissolve > 0.0) {
+        float skEdge = 1.0 - smoothstep(0.0, 0.07, skFxNoise() - uDissolve);
+        outgoingLight = mix(outgoingLight, uDissolveCol * 3.0, skEdge);
+      }
+    #endif
+  }
+`;
+
+interface WorldPatch {
+  detail: DetailKind | undefined; vc: boolean; flat: boolean; deck: number; reflect: number; puddles: number;
+  surf: number; forge: ForgeKind | null; forgeScale: number; slope: ForgeKind | null; slopeColor: Color | null; fx?: ToonFxUniforms;
+}
+
+function patchWorld(mat: MeshStandardMaterial, p: WorldPatch) {
+  const cap = p.detail === 'grassCap';
+  const forgeR = p.forge ? FORGE_RECIPES[p.forge] : null;
+  const slopeR = p.slope && p.detail ? FORGE_RECIPES[p.slope] : null;
+  const u = {
+    uSkVc: { value: p.vc ? 1 : 0 },
+    uSkFlat: { value: p.flat ? 1 : 0 },
+    uSkDet: { value: p.detail ? DET_ID[p.detail] : 0 },
+    uSkSurf: { value: p.surf },
+    uSkCavity: { value: [0, 0.05, 0.2, 0.26, 0.12, 0, 0, 0.3][Math.max(0, p.surf)] },
+    uSkRelief: { value: [0, 0.35, 0.7, 0.7, 0.5, 0, 0, 0.8][Math.max(0, p.surf)] },
+    uSkForgeP: { value: new Vector4(1 / p.forgeScale, forgeR?.depth ?? 0, forgeR?.rough ?? 0.5, forgeR ? 1 : 0) },
+    uSkForgeOn: { value: forgeR && p.surf >= 0 ? 1 : 0 },
+    uSkSlopeOn: { value: slopeR ? 1 : 0 },
+    uSkSlopeP: { value: new Vector3(slopeR ? 1 / slopeR.tile : 1, 0.12, TERRAIN_SLOPE.start) },
+    uSkSlopeC: { value: p.slopeColor ?? new Color(0.5, 0.48, 0.45) },
+    uSkDeckK: { value: p.deck },
+    uReflect: { value: p.reflect },
+    uPuddleAmt: { value: p.puddles },
+  };
+  mat.userData.skWorld = u;
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    // geteilte Texturen erst beim Übersetzen holen (dann steht der Startsatz der Schmiede bereit)
+    shader.uniforms.uSkForge = { value: forgeR && p.surf >= 0 ? forgeSet(p.forge!).orm : blankForge() };
+    shader.uniforms.uSkRock = { value: slopeR ? forgeSet(p.slope!).orm : blankForge() };
+    shader.uniforms.uWet = wetShared.uWet;
+    shader.uniforms.uPuddle = wetShared.uPuddle;
+    shader.uniforms.uRain = wetShared.uRain;
+    shader.uniforms.uSkWetTime = windShared.uSkTime;
+    shader.uniforms.uSkMaskOff = WATER_ALPHA;
+    shader.uniforms.uDeckWetness = toonShared.deckWet;
+    shader.uniforms.uCausticsStrength = toonShared.caustics;
+    shader.uniforms.uSkEnv = envShared.map;
+    shader.uniforms.uEnvOn = toonShared.envOn;
+    shader.uniforms.uEnvI = envShared.intensity;
+    shader.uniforms.uEnvLow = toonShared.envLow;
+    shader.uniforms.uEnvHigh = toonShared.envHigh;
+    shader.uniforms.uSkHemiW = worldLight.hemiW;
+    shader.uniforms.uSkIblW = worldLight.iblW;
+    shader.uniforms.uSkSunW = worldLight.sunW;
+    shader.uniforms.uSkSpecW = worldLight.specW;
+    shader.uniforms.uSkSat = worldLight.sat;
+    shader.uniforms.uSkLampK = worldLight.lampK;
+    shader.uniforms.uSkLampFill = worldLight.lampFill;
+    shader.uniforms.uSkShore = worldLight.shore;
+    fogUniforms(shader);
+    if (p.fx) {
+      shader.uniforms.uHit = p.fx.hit;
+      shader.uniforms.uHitCol = p.fx.hitCol;
+      shader.uniforms.uDissolve = p.fx.dissolve;
+      shader.uniforms.uDissolveCol = p.fx.dissolveCol;
+      shader.uniforms.uSkHeroK = p.fx.hero;
+      shader.uniforms.uSkNear = p.fx.near;
+    }
+    // SK_PUDDLE immer: ob ein Boden Pfützen bildet, entscheidet `uPuddleAmt` (ohne den Schalter fiel der ganze Pfützen-Pfad weg)
+    const defs = '#define SK_WORLD\n#define SK_MICRO\n#define SK_FORGE\n#define SK_PUDDLE\n' + cubeUvDefines() + (cap ? '#define SK_CAP\n' : '') + (p.fx ? '#define SK_FX\n' : '');
+    let vs = shader.vertexShader
+      .replace('#include <common>', defs + `#include <common>
+attribute vec4 color;
+varying vec4 vSkVc;
+varying vec3 vSkWorld;
+varying vec3 vSkLoc;
+varying vec3 vSkObj;
+varying vec3 vSkObjN;
+#ifdef SK_CAP
+attribute float aEdge;
+varying float vSkEdge;
+#endif
+#ifdef SK_FX
+varying vec3 vSkFxPos;
+#endif`)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvSkObjN = objectNormal;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vSkVc = color;
+vSkLoc = position;
+vSkObj = position * length(modelMatrix[1].xyz);
+#ifdef SK_CAP
+vSkEdge = aEdge;
+#endif
+#ifdef SK_FX
+vSkFxPos = position;
+#endif
+{ vec4 skWp = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+skWp = instanceMatrix * skWp;
+#endif
+vSkWorld = (modelMatrix * skWp).xyz; }`);
+    // Pflanzen und Tuch wiegen sich im Wind (Gewicht je Eckpunkt in aWind, siehe render/wind.ts)
+    if (isWind(mat)) {
+      Object.assign(shader.uniforms, windShared);
+      vs = vs.replace('#include <common>', '#include <common>\n' + WIND_PARS).replace(/(vSkWorld = \(modelMatrix \* skWp\)\.xyz; \})/, '$1\n' + WIND_VERTEX);
+    }
+    shader.vertexShader = vs;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', defs + `#include <common>
+uniform int uSkSurf;
+#define skSurf uSkSurf
+float skRoughK = 1.0;
+uniform float uSkVc;
+uniform float uSkFlat;
+uniform int uSkDet;
+varying vec4 vSkVc;
+varying vec3 vSkWorld;
+varying vec3 vSkLoc;
+uniform float uSkDeckK;
+uniform float uDeckWetness;
+uniform float uCausticsStrength;
+uniform float uEnvOn;
+uniform float uEnvI;
+uniform vec3 uEnvLow;
+uniform vec3 uEnvHigh;
+uniform sampler2D uSkEnv;
+uniform float uSkHemiW;
+uniform float uSkIblW;
+uniform float uSkSunW;
+uniform float uSkSpecW;
+uniform float uSkSat;
+uniform float uSkShore;
+uniform float uSkLampK;
+uniform float uSkLampFill;
+vec3 skLampAmb = vec3(0.0);
+uniform float uReflect;
+uniform float uSkMaskOff;
+uniform float uPuddleAmt;
+uniform sampler2D uSkRock;
+uniform vec3 uSkSlopeP;
+uniform vec3 uSkSlopeC;
+uniform float uSkSlopeOn;
+#ifdef SK_CAP
+varying float vSkEdge;
+#endif
+${WET_PARS}
+float skShoreWet = 0.0;
+${DETAIL_GLSL}
+float skDetH = 0.0;
+float skDetA = 0.0;
+${MICRO_PARS_GLSL}
+#ifdef SK_FX
+${FX_PARS_GLSL}
+#endif`)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n#ifdef SK_FX\nif (uDissolve > 0.0 && skFxNoise() < uDissolve) discard;\nif (uSkNear > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uSkNear) discard;\n#endif')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= mix(vec4(1.0), vSkVc, uSkVc);\n' + WORLD_DETAIL_GLSL)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (uSkFlat > 0.5) normal = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + WORLD_BUMP_GLSL + MICRO_FRAG_GLSL)
+      .replace('#include <lights_physical_fragment>', WET_PRE_GLSL.replace('if (uPuddle > 0.002) {', 'if (uPuddle * uPuddleAmt > 0.002) {') + WORLD_WET_GLSL + '#include <lights_physical_fragment>')
+      // Laternen: Punktlichter etwas kräftiger und mit weichem Lichthof (warme Lichtinseln auf Stegen, Mauern und Rümpfen);
+      // Sonne/Mond (alle Richtungslichter samt CSM-Kaskaden) tragen das Welt-Licht über `uSkSunW`, damit Schlagschatten lesbar bleiben
+      .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin
+        .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', 'getPointLightInfo( pointLight, geometryPosition, directLight );\n\t\tdirectLight.color *= uSkLampK;\n\t\tskLampAmb += directLight.color * uSkLampFill;')
+        .split('getDirectionalLightInfo( directionalLight, directLight );').join('getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= uSkSunW;')
+        .split('getDirectionalLightInfo( directionalLights[0], directLight );').join('getDirectionalLightInfo( directionalLights[0], directLight );\n\t\tdirectLight.color *= uSkSunW;'))
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + WORLD_IBL_GLSL + 'irradiance += skLampAmb;\n')
+      .replace('#include <opaque_fragment>', WORLD_OUT_GLSL + `#include <opaque_fragment>
+if (uReflect > 0.0) gl_FragColor.a = mix(1.0 - 0.4 * clamp(uReflect, 0.0, 1.0), 1.0, uSkMaskOff);
+if (skPud > 0.05) gl_FragColor.a = min(gl_FragColor.a, mix(1.0 - 0.38 * skPud, 1.0, uSkMaskOff));`);
+  };
+  const key = `sk-pbr-1${cap ? 'c' : ''}${p.fx ? 'f' : ''}`;
+  mat.customProgramCacheKey = () => key + (isWind(mat) ? 'w' : '');
+  // fehlende Attribute (Eckpunktfarbe, Wind, Wiesenrand) lesen sich als Weiß bzw. 0
+  (mat as unknown as { defaultAttributeValues: Record<string, number[]> }).defaultAttributeValues = { color: [1, 1, 1, 1], aWind: [0], aEdge: [0] };
+}
+
 /** Toon-Material im Anime-Stil (gecacht – gleiche Optionen ergeben dasselbe Material). */
-export function toon(opts: ToonOptions | ColorRepresentation): MeshToonMaterial {
+/** Welt (4.9.6a): MeshStandardMaterial; Figuren und Ausrüstung: MeshToonMaterial */
+export type ToonMaterial = MeshToonMaterial | MeshStandardMaterial;
+
+/** Eckpunktfarben eines Toon-Materials (Welt-Materialien lesen sie über eine Uniform, nicht über three.js `vertexColors`) */
+export function usesVertexColors(m: Material): boolean {
+  const u = (m.userData as { skVc?: boolean }).skVc;
+  return u ?? !!(m as Material & { vertexColors?: boolean }).vertexColors;
+}
+
+export function toon(opts: ToonOptions | ColorRepresentation): ToonMaterial {
   const o: ToonOptions = typeof opts === 'object' && opts !== null && 'color' in (opts as object) ? (opts as ToonOptions) : { color: opts as ColorRepresentation };
   const unique = !!o.unique;
   const tex = (t: Texture | null | undefined) => t?.uuid ?? null;
@@ -1762,6 +2053,43 @@ export function toon(opts: ToonOptions | ColorRepresentation): MeshToonMaterial 
   });
   const hit = unique ? undefined : cache.get(key);
   if (hit) return hit;
+  // Metall und Rauheit: bisherige Glanz-Materialien (spec ≥ 0,8: Klingen, Rüstung, Gold, Kanonen) werden zu Metall
+  const spec = o.spec ?? 0;
+  const metal = o.metalness ?? (spec >= 0.8 ? 1 : 0);
+  const surfRough: Partial<Record<Surface, number>> = { skin: 0.55, cloth: 0.9, leather: 0.5, hair: 0.6, eye: 0.2 };
+  const rough = o.roughness ?? (o.surface && metal === 0 && surfRough[o.surface] !== undefined ? surfRough[o.surface]! : metal > 0 ? (spec >= 1 ? 0.3 : 0.42) : 0.85);
+  const fx: ToonFxUniforms | undefined = o.fx
+    ? { hit: { value: 0 }, hitCol: { value: new Color(1, 1, 1) }, dissolve: { value: 0 }, dissolveCol: { value: new Color(1.0, 0.45, 0.12) }, hero: { value: 1 }, near: { value: 0 } }
+    : undefined;
+  // PBR-Schmiede (4.4A): Figuren-Stoff und -Leder, Metall ohne eigene Reliefkarte und ausdrücklich gewählte Sätze
+  const forge: ForgeKind | null = o.forge ?? (o.surface === 'cloth' || o.micro === 'cloth' ? 'stoff' : o.surface === 'leather' || o.micro === 'leather' ? 'leder' : metal > 0 && !o.normalMap && !o.surface ? 'stahl' : null);
+  // 4.9.6a – Welt: echtes PBR-Material (Figuren, Ausrüstung mit Borten/Ringeln und Gesichter bleiben beim Figuren-Shader)
+  if (!o.surface && !o.trim && !(o.ringel ?? 0) && !o.face) {
+    const wm = new MeshStandardMaterial({
+      color: o.color, map: o.map ?? null, emissive: o.emissive ?? 0x000000, side: o.side ?? FrontSide,
+      transparent: o.transparent ?? false, opacity: o.opacity ?? 1, normalMap: o.normalMap ?? null,
+      aoMap: o.aoMap ?? null, aoMapIntensity: o.aoMapIntensity ?? 1, roughness: rough, metalness: metal,
+      roughnessMap: o.roughnessMap ?? null, metalnessMap: o.metalnessMap ?? null,
+    });
+    if (o.normalMap) { const s = o.normalScale ?? 1; wm.normalScale.set(s, o.normalFlipY ? -s : s); }
+    if (o.layer) { wm.polygonOffset = true; wm.polygonOffsetFactor = -o.layer; wm.polygonOffsetUnits = -4 * o.layer; }
+    const flat = !!o.flatShading && o.detail !== 'stone' && o.detail !== 'tile' && o.detail !== 'plaster';
+    patchWorld(wm, {
+      detail: o.detail, vc: !!o.vertexColors, flat, deck: o.deck ?? 0, reflect: o.reflect ?? 0, puddles: o.puddles ?? 0,
+      surf: o.micro ? SURF_ID[o.micro] : forge ? SURF_ID.forge : metal > 0 && !o.normalMap ? SURF_ID.steel : -1,
+      forge, forgeScale: o.forgeScale ?? (forge ? FORGE_RECIPES[forge].tile : 1),
+      slope: o.slopeRock ?? null, slopeColor: o.slopeColor !== undefined ? new Color(o.slopeColor) : null, fx,
+    });
+    wm.userData.skVc = !!o.vertexColors;
+    wm.userData.skFlat = flat;
+    optsOf.set(wm, o);
+    if (fx) fxOf.set(wm, fx);
+    wm.userData.toon = true;
+    ensureCsm(wm);
+    if (unique) return wm;
+    cache.set(key, wm);
+    return markShared(wm);
+  }
   const mat = new MeshToonMaterial({
     color: o.color,
     map: o.map ?? null,
@@ -1780,16 +2108,6 @@ export function toon(opts: ToonOptions | ColorRepresentation): MeshToonMaterial 
   // schwankte die Richtung und das Mauerwerk kritzelte). Flache Flächen bringen ihre Normalen aus dem Modell mit.
   if (o.flatShading && o.detail !== 'stone' && o.detail !== 'tile' && o.detail !== 'plaster') (mat as any).flatShading = true;
   if (o.layer) { mat.polygonOffset = true; mat.polygonOffsetFactor = -o.layer; mat.polygonOffsetUnits = -4 * o.layer; }
-  // Metall und Rauheit: bisherige Glanz-Materialien (spec ≥ 0,8: Klingen, Rüstung, Gold, Kanonen) werden zu Metall
-  const spec = o.spec ?? 0;
-  const metal = o.metalness ?? (spec >= 0.8 ? 1 : 0);
-  const surfRough: Partial<Record<Surface, number>> = { skin: 0.55, cloth: 0.9, leather: 0.5, hair: 0.6, eye: 0.2 };
-  const rough = o.roughness ?? (o.surface && metal === 0 && surfRough[o.surface] !== undefined ? surfRough[o.surface]! : metal > 0 ? (spec >= 1 ? 0.3 : 0.42) : 0.85);
-  const fx: ToonFxUniforms | undefined = o.fx
-    ? { hit: { value: 0 }, hitCol: { value: new Color(1, 1, 1) }, dissolve: { value: 0 }, dissolveCol: { value: new Color(1.0, 0.45, 0.12) }, hero: { value: 1 }, near: { value: 0 } }
-    : undefined;
-  // PBR-Schmiede (4.4A): Figuren-Stoff und -Leder, Metall ohne eigene Reliefkarte und ausdrücklich gewählte Sätze
-  const forge: ForgeKind | null = o.forge ?? (o.surface === 'cloth' || o.micro === 'cloth' ? 'stoff' : o.surface === 'leather' || o.micro === 'leather' ? 'leder' : metal > 0 && !o.normalMap && !o.surface ? 'stahl' : null);
   patch(mat, spec, o.rim ?? 1, o.detail, {
     forge, forgeScale: o.forgeScale ?? (forge ? FORGE_RECIPES[forge].tile : 1), forgeTex: o.forgeTex ?? null,
     slope: o.slopeRock ?? null, slopeColor: o.slopeColor !== undefined ? new Color(o.slopeColor) : null,
@@ -1826,7 +2144,7 @@ export function toon(opts: ToonOptions | ColorRepresentation): MeshToonMaterial 
 }
 
 /** Alle zwischengespeicherten Toon-Materialien (z. B. um Schatten-Schalter umzustellen) */
-export function forEachToon(fn: (m: MeshToonMaterial) => void) {
+export function forEachToon(fn: (m: ToonMaterial) => void) {
   for (const m of cache.values()) fn(m);
 }
 
@@ -1838,6 +2156,8 @@ export function cloneToon<T extends Material>(src: T): T {
   // clone() kopiert userData als JSON: die Zusätze (Funktionen) ausdrücklich mitnehmen
   if ((src.userData as { skExtra?: unknown }).skExtra) (c.userData as { skExtra?: unknown }).skExtra = (src.userData as { skExtra?: unknown }).skExtra;
   c.defines = { ...(src.defines ?? {}) };
+  const dav = (src as { defaultAttributeValues?: unknown }).defaultAttributeValues;
+  if (dav) (c as { defaultAttributeValues?: unknown }).defaultAttributeValues = dav;
   ensureCsm(c);
   return c;
 }

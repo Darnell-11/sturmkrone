@@ -3,6 +3,7 @@ import { markShared } from '../render/dispose';
 import { preload } from '../core/preload';
 import { toon } from '../render/toon';
 import { windify } from '../render/wind';
+import { rgbColors } from '../render/fxUber';
 
 /**
  * Insel-Flora und Felsen aus Blender (tools/blender/build_env.py), Dateien in public/models/env/.
@@ -104,6 +105,8 @@ export function archGroup(name: string, material: (role: string) => Material | n
   const g = new Group();
   for (const p of parts) {
     const mat = material(p.role);
+    // 4.9.6a: gebündelte Effekt-Shader (Glut) wollen RGB-Farben, sonst eigenes Programm
+    if (mat?.userData.rgbColors) rgbColors(p.geo);
     if (mat) g.add(new Mesh(p.geo, mat));
   }
   // 4.6H: Modellname für die Dachfelder (begehbare Dächer, Wehrgänge, Zinnen: world/roofFields.ts)

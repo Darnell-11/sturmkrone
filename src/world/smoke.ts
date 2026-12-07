@@ -6,13 +6,13 @@ import {
   Mesh,
   PlaneGeometry,
   ShaderMaterial,
-  UniformsLib,
-  UniformsUtils,
   Vector2,
   type Scene,
 } from 'three';
 import { detailCanvas } from '../render/texDetail';
 import { markShared } from '../render/dispose';
+import { fogMaterial, withNormal } from '../render/fxUber';
+import { FOG_PART } from '../render/fxShaderParts';
 
 /**
  * Pulverdampf, Rauchsäulen und Nebelschwaden als weiche, sich drehende Wolken-Billboards.
@@ -59,76 +59,7 @@ function puffTexture(): CanvasTexture {
   return puffTex;
 }
 
-const VERT = /* glsl */ `
-  // Startwerte je Wolke; Bahn, Größe, Drehung und Ausblenden rechnet die Grafikkarte geschlossen aus
-  attribute vec3 iP0;
-  attribute vec3 iV0;
-  attribute vec4 iA;   // Startzeit, Lebensdauer, Startgröße, Endgröße
-  attribute vec4 iB;   // Drehung, Drall, Deckkraft, Glut
-  attribute vec4 iC;   // Auftrieb, Luftwiderstand, Windanteil, –
-  attribute vec3 iCol;
-  uniform float uTime;
-  uniform float uClear;
-  uniform vec2 uWind;
-  varying vec2 vUv;
-  varying float vAlpha;
-  varying float vGlow;
-  varying vec3 vCol;
-  varying float vRot;
-  #include <fog_pars_vertex>
-  void main() {
-    float age = uTime - iA.x;
-    float L = iA.y;
-    if (age < 0.0 || age >= L || iA.x < uClear) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vAlpha = 0.0; return; }
-    float t = age / L;
-    float k = max(iC.y, 1e-3);
-    float e = exp(-k * age);
-    float hor = (1.0 - e) / k;
-    float r = iC.x / k;
-    // Wind wirkt erst nach und nach (Anteil steigt im ersten Viertel des Lebens auf 1)
-    float s1 = 0.26667 * L;
-    float wi = age <= s1 ? 0.2 * age + 1.5 * age * age / L : 0.2 * s1 + 1.5 * s1 * s1 / L + (age - s1);
-    vec3 p = iP0 + vec3(iV0.x * hor + uWind.x * iC.z * wi, r * age + (iV0.y - r) * hor, iV0.z * hor + uWind.y * iC.z * wi);
-    float g = 1.0 - pow(1.0 - t, 3.5);
-    float size = iA.z + (iA.w - iA.z) * g;
-    float fade = min(1.0, t / 0.06) * pow(1.0 - t, 1.6);
-    float rot = iB.x + iB.y * age;
-    vUv = uv;
-    vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
-    float c = cos(rot), sn = sin(rot);
-    mvPosition.xy += mat2(c, -sn, sn, c) * position.xy * size;
-    vAlpha = iB.z * fade;
-    vGlow = iB.w * max(0.0, 1.0 - t * 2.5);
-    vCol = iCol;
-    vRot = rot;
-    gl_Position = projectionMatrix * mvPosition;
-    #include <fog_vertex>
-  }`;
-
-const FRAG = /* glsl */ `
-  uniform sampler2D uMap;
-  uniform vec3 uLit;
-  uniform vec3 uShade;
-  varying vec2 vUv;
-  varying float vAlpha;
-  varying float vGlow;
-  varying vec3 vCol;
-  varying float vRot;
-  #include <fog_pars_fragment>
-  void main() {
-    vec4 t = texture2D(uMap, vUv);
-    vec2 q = vUv - 0.5;
-    // Licht von oben (im Bild), unabhängig von der Drehung der Wolke
-    float up = -sin(vRot) * q.x + cos(vRot) * q.y;
-    float lit = smoothstep(-0.35, 0.4, up * 1.8 + (t.r - 0.75) * 1.2);
-    vec3 col = mix(uShade, uLit, lit) * vCol * (0.7 + 0.3 * t.r);
-    // Glut von unten (brennende Schiffe, Mündungsfeuer)
-    col += vec3(1.5, 0.55, 0.12) * vGlow * (1.0 - lit) * (1.0 - lit);
-    float a = t.a * vAlpha;
-    if (a < 0.004) discard;
-    gl_FragColor = vec4(col, a);
-    #include <fog_fragment>
-  }`;
+// 4.9.6a: der Rauch-Shader ist ein Teil des gebündelten Effekt-Shaders mit Nebel (`render/fxShaderParts.ts`)
 
 export interface PuffOpts {
   /** Anzahl Wolken */
@@ -197,17 +128,11 @@ export class SmokeSystem {
     geo.instanceCount = 0;
     this.geo = geo;
 
-    const mat = new ShaderMaterial({
-      uniforms: UniformsUtils.merge([UniformsLib.fog, { uMap: { value: null }, uTime: { value: 0 }, uClear: { value: -1e9 }, uWind: { value: new Vector2() } }]),
-      vertexShader: VERT,
-      fragmentShader: FRAG,
+    withNormal(geo);
+    const mat = fogMaterial(FOG_PART.smoke, { uMap: { value: puffTexture() }, uTime: { value: 0 }, uClear: { value: -1e9 }, uWind: { value: new Vector2() }, uLit: smokeShared.uLit, uShade: smokeShared.uShade }, {
       transparent: true,
       depthWrite: false,
-      fog: true,
     });
-    mat.uniforms.uMap.value = puffTexture();
-    mat.uniforms.uLit = smokeShared.uLit;
-    mat.uniforms.uShade = smokeShared.uShade;
     this.mat = mat;
     this.mesh = new Mesh(geo, mat);
     this.mesh.frustumCulled = false;

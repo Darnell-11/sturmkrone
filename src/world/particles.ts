@@ -8,11 +8,11 @@ import {
   NormalBlending,
   PlaneGeometry,
   ShaderMaterial,
-  UniformsLib,
-  UniformsUtils,
   type Scene,
 } from 'three';
 import { markShared } from '../render/dispose';
+import { fogMaterial, withNormal } from '../render/fxUber';
+import { FOG_PART } from '../render/fxShaderParts';
 
 const BASE_MAX = 1600;
 
@@ -38,43 +38,7 @@ function dot(): CanvasTexture {
  * und Schwerkraft ergibt sich die Position zu jedem Zeitpunkt geschlossen (Luftwiderstand 0,25^t waagrecht).
  * Der Prozessor schreibt nur beim Ausstoßen die Startwerte der neuen Teilchen – keine Schleife pro Bild.
  */
-const VERT = /* glsl */ `
-  attribute vec3 iP0;
-  attribute vec3 iV0;
-  attribute vec4 iT;   // Startzeit, Lebensdauer, Schwerkraft, Größenfaktor (0 = 1)
-  attribute vec3 iCol;
-  uniform float uTime;
-  uniform float uSize;
-  varying vec2 vUv;
-  varying vec3 vCol;
-  varying float vLife;
-  #include <fog_pars_vertex>
-  void main() {
-    float age = uTime - iT.x;
-    if (age < 0.0 || age >= iT.y) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vLife = 0.0; return; }
-    vLife = 1.0 - age / iT.y;
-    float dr = (pow(0.25, age) - 1.0) / -1.3862944;
-    vec3 p = iP0 + vec3(iV0.x * dr, iV0.y * age - 0.5 * iT.z * age * age, iV0.z * dr);
-    vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
-    mvPosition.xy += position.xy * uSize * SIZE_CURVE * (iT.w > 0.0 ? iT.w : 1.0);
-    gl_Position = projectionMatrix * mvPosition;
-    vUv = uv;
-    vCol = iCol;
-    #include <fog_vertex>
-  }`;
-
-const FRAG = /* glsl */ `
-  uniform sampler2D uMap;
-  varying vec2 vUv;
-  varying vec3 vCol;
-  varying float vLife;
-  #include <fog_pars_fragment>
-  void main() {
-    float a = texture2D(uMap, vUv).a * ALPHA_CURVE;
-    if (a < 0.004) discard;
-    gl_FragColor = vec4(vCol, a);
-    #include <fog_fragment>
-  }`;
+// 4.9.6a: der Partikel-Shader ist ein Teil des gebündelten Effekt-Shaders mit Nebel (`render/fxShaderParts.ts`); additiv/Staub über `uAdd`
 
 export interface EmitOpts { speed: number; up: number; life: number; color: Color; gravity?: number; spread?: number;
   /** Größenfaktor (Tröpfchen < 1) und zusätzliche Anfangsgeschwindigkeit, z. B. seitlich vom Rumpf weg */
@@ -119,18 +83,12 @@ export class ParticleSystem {
     geo.setAttribute('iCol', this.col);
     geo.instanceCount = 0;
     this.geo = geo;
-    // Größenkurve wie bisher: Funken schrumpfen, Staub quillt auf (Punktgröße → Weltgröße umgerechnet)
-    const sizeCurve = additive ? 'mix(0.15, 1.0, vLife)' : 'mix(1.6, 0.7, vLife)';
-    const alphaCurve = additive ? 'vLife' : 'smoothstep(0.0, 0.6, vLife) * 0.75';
-    this.mat = new ShaderMaterial({
-      uniforms: UniformsUtils.merge([UniformsLib.fog, { uTime: { value: 0 }, uSize: { value: size * 0.55 }, uMap: { value: null } }]),
-      defines: { SIZE_CURVE: sizeCurve, ALPHA_CURVE: alphaCurve },
-      vertexShader: VERT,
-      fragmentShader: FRAG,
+    // Größenkurve wie bisher: Funken schrumpfen, Staub quillt auf (Punktgröße → Weltgröße umgerechnet) – im Shader über `uAdd`
+    withNormal(geo);
+    this.mat = fogMaterial(FOG_PART.particle, { uTime: { value: 0 }, uSize: { value: size * 0.55 }, uMap: { value: null }, uAdd: { value: additive ? 1 : 0 } }, {
       transparent: true,
       depthWrite: false,
       blending: additive ? AdditiveBlending : NormalBlending,
-      fog: true,
     });
     this.mat.uniforms.uMap.value = dot();
     this.mesh = new Mesh(geo, this.mat);

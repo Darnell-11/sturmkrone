@@ -1,11 +1,11 @@
 import {
   AdditiveBlending,
   Color,
-  DoubleSide,
   FrontSide,
   DynamicDrawUsage,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
+  Float32BufferAttribute,
   Mesh,
   NormalBlending,
   PlaneGeometry,
@@ -25,6 +25,7 @@ import {
   coneGeometry, emberGeometry, flameGeometry, smokeGeometry,
 } from './flameShaders';
 import { smoothstep } from '../core/mathUtil';
+import { mergeShaders } from './uberShader';
 
 /**
  * Lichtschein und Flammen: jede Lichtquelle der Welt (Lagerfeuer, Feuerkörbe, Fackeln, Laternen an Land, auf Schiffen, an
@@ -220,9 +221,26 @@ interface Layer {
   max: number;
 }
 
-interface LayerOpt { side?: boolean; depthTest?: boolean; offset?: boolean; order: number; geo?: BufferGeometry; normal?: boolean; col?: boolean }
+interface LayerOpt { depthTest?: boolean; offset?: boolean; order: number; geo?: BufferGeometry; normal?: boolean; col?: boolean }
 
-function makeLayer(scene: Scene, max: number, vert: string, frag: string, uniforms: Record<string, { value: unknown }>, opt: LayerOpt): Layer {
+/**
+ * 4.9.6a – alle sieben Schichten teilen EIN Programm (gebündelter Uniform-Shader, `uberShader.ts`): Teil-Nummer über `uSkPart`.
+ * Damit die Programm-Schalter gleich bleiben, haben alle Geometrien Normalen (Funken, Rauch: Dummy) und alle Schichten zeichnen einseitig
+ * (der Lichtkegel trägt seine Rückseite als eigene Dreiecke).
+ */
+const GLOW_PART = { smoke: 0, pool: 1, glint: 2, cone: 3, halo: 4, flame: 5, ember: 6 } as const;
+let glowUber: ReturnType<typeof mergeShaders> | null = null;
+const glowShader = () => (glowUber ??= mergeShaders([
+  { vert: SMOKE_VERT, frag: SMOKE_FRAG },
+  { vert: poolVert, frag: poolFrag },
+  { vert: glintVert, frag: glintFrag },
+  { vert: CONE_VERT, frag: CONE_FRAG },
+  { vert: haloVert, frag: haloFrag },
+  { vert: FLAME_VERT, frag: FLAME_FRAG },
+  { vert: EMBER_VERT, frag: EMBER_FRAG },
+]));
+
+function makeLayer(scene: Scene, max: number, part: number, uniforms: Record<string, { value: unknown }>, opt: LayerOpt): Layer {
   const base = opt.geo ?? new PlaneGeometry(1, 1);
   const geo = new InstancedBufferGeometry();
   geo.index = base.index;
@@ -233,9 +251,16 @@ function makeLayer(scene: Scene, max: number, vert: string, frag: string, unifor
   geo.setAttribute('iPos', pos); geo.setAttribute('iSize', size);
   if (opt.col !== false) geo.setAttribute('iCol', col);
   geo.instanceCount = 0;
+  if (!geo.getAttribute('normal')) {
+    // Dummy-Normale: dieselben Programm-Schalter wie die Schichten mit Normalen (Flamme, Kegel, Flächen)
+    const n = new Float32Array(base.getAttribute('position').count * 3);
+    for (let i = 2; i < n.length; i += 3) n[i] = 1;
+    geo.setAttribute('normal', new Float32BufferAttribute(n, 3));
+  }
+  const sh = glowShader();
   const mat = markShared(new ShaderMaterial({
-    vertexShader: vert, fragmentShader: frag, uniforms,
-    transparent: true, depthWrite: false, depthTest: opt.depthTest ?? true, side: opt.side ? DoubleSide : FrontSide, blending: opt.normal ? NormalBlending : AdditiveBlending, fog: false,
+    vertexShader: sh.vertexShader, fragmentShader: sh.fragmentShader, uniforms: { ...uniforms, uSkPart: { value: part } },
+    transparent: true, depthWrite: false, depthTest: opt.depthTest ?? true, side: FrontSide, blending: opt.normal ? NormalBlending : AdditiveBlending, fog: false,
     polygonOffset: !!opt.offset, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
   }));
   const mesh = new Mesh(geo, mat);
@@ -308,13 +333,13 @@ export class GlowSystem {
   constructor(scene: Scene) {
     const uni = { uTime: this.time, uWind: this.wind3, uShaftDir: this.shaftDir };
     // Reihenfolge: Rauch (Mischung), Bodenlicht, Lichtkegel, Halos, Flammen, Funken (alles Additive oben)
-    this.smoke = makeLayer(scene, MAX_SMOKE, SMOKE_VERT, SMOKE_FRAG, { ...uni, uLit: smokeShared.uLit, uShade: smokeShared.uShade }, { geo: smokeGeometry(), normal: true, order: 7, col: false });
-    this.pool = makeLayer(scene, MAX_POOL, poolVert, poolFrag, { uTime: this.time }, { offset: true, order: 8 });
-    this.glint = makeLayer(scene, MAX_GLINT, glintVert, glintFrag, { uTime: this.time }, { offset: true, order: 8 });
-    this.cone = makeLayer(scene, MAX_CONE, CONE_VERT, CONE_FRAG, uni, { geo: coneGeometry(), order: 8, side: true });
-    this.halo = makeLayer(scene, MAX_HALO, haloVert, haloFrag, { uTime: this.time }, { order: 9 });
-    this.flame = makeLayer(scene, MAX_FLAME, FLAME_VERT, FLAME_FRAG, uni, { geo: flameGeometry(), order: 10 });
-    this.ember = makeLayer(scene, MAX_EMBER, EMBER_VERT, EMBER_FRAG, uni, { geo: emberGeometry(), order: 11 });
+    this.smoke = makeLayer(scene, MAX_SMOKE, GLOW_PART.smoke, { ...uni, uLit: smokeShared.uLit, uShade: smokeShared.uShade }, { geo: smokeGeometry(), normal: true, order: 7, col: false });
+    this.pool = makeLayer(scene, MAX_POOL, GLOW_PART.pool, { uTime: this.time }, { offset: true, order: 8 });
+    this.glint = makeLayer(scene, MAX_GLINT, GLOW_PART.glint, { uTime: this.time }, { offset: true, order: 8 });
+    this.cone = makeLayer(scene, MAX_CONE, GLOW_PART.cone, uni, { geo: coneGeometry(), order: 8 });
+    this.halo = makeLayer(scene, MAX_HALO, GLOW_PART.halo, { uTime: this.time }, { order: 9 });
+    this.flame = makeLayer(scene, MAX_FLAME, GLOW_PART.flame, uni, { geo: flameGeometry(), order: 10 });
+    this.ember = makeLayer(scene, MAX_EMBER, GLOW_PART.ember, uni, { geo: emberGeometry(), order: 11 });
   }
 
   update(dt: number, cam: PerspectiveCamera, night: number, rain: number) {

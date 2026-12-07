@@ -47,7 +47,7 @@ import { ensureCsm } from './csm';
 import { baseFov } from './lens';
 import { hideHoldersForMirror, restoreCulledHolders, restoreMirrorHolders, updateCulledHolders } from './matrixSkip';
 import { NO_MIRROR_LAYER, PlanarReflection, planarShared } from './planarReflection';
-import { EdgeEffect, OpaqueEffect, WATER_ALPHA, setHullsVisible } from './outline';
+import { OpaqueEffect, WATER_ALPHA } from './outline';
 import { GradeEffect } from './grade';
 import { SsrEffect, SsrPass } from './ssr';
 import { DynamicResolution } from './dynamicResolution';
@@ -117,7 +117,6 @@ export class GameRenderer {
   private ssrPass: SsrPass | null = null;
   private ssrEffect: SsrEffect | null = null;
   private dofPass: EffectPass | null = null;
-  private edge: EdgeEffect | null = null;
   /** Planar-Spiegelung des Meeres (Kino Ultra): nur in der Szene der Seewelt (`setPlanarScene`) */
   private planar: PlanarReflection | null = null;
   private planarScene: Scene | null = null;
@@ -254,8 +253,6 @@ export class GameRenderer {
    * Alle eigenen Shader folgen den Regeln in depthGlsl.ts (feste Schleifen, keine Ableitungen in Schleifen).
    */
   private rebuildComposer() {
-    // Konturen: Kantenerkennung als Post-Effekt auf jeder Stufe (die Inverted-Hull-Netze bleiben unsichtbar)
-    setHullsVisible(false);
     // Wasser-Markierung im Alpha nur mit Post-Effekten, die das Bild am Ende wieder undurchsichtig machen
     WATER_ALPHA.value = 1;
     const ready = !!this.scene && !!this.camera;
@@ -265,7 +262,7 @@ export class GameRenderer {
       { enabled: ready, tier: 'pipeline', budget: 0, mobile: false, samples: 0 },
       () => this.buildComposer(),
       (comp) => this.retargetComposer(comp),
-      (comp) => { comp.dispose(); this.heat = null; this.godRays = null; this.dof = null; this.grade = null; this.bloom = null; this.aoPass = null; this.aoEffect = null; this.ssrPass = null; this.ssrEffect = null; this.dofPass = null; this.edge = null; },
+      (comp) => { comp.dispose(); this.heat = null; this.godRays = null; this.dof = null; this.grade = null; this.bloom = null; this.aoPass = null; this.aoEffect = null; this.ssrPass = null; this.ssrEffect = null; this.dofPass = null; },
     );
   }
 
@@ -334,8 +331,6 @@ export class GameRenderer {
       effects.push(bloom);
     }
     effects.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
-    this.edge = new EdgeEffect({ thickness: Math.max(1, this.pixelRatio()), fadeFar: 320 });
-    effects.push(this.edge);
     // ernster, düsterer Anime-Look: kühle Schatten, warme Lichter, ruhigere Farben, dezente Vignette
     this.grade = new GradeEffect();
     effects.push(this.grade);
@@ -419,7 +414,6 @@ export class GameRenderer {
     this.gl.setPixelRatio(this.pixelRatio());
     this.gl.setSize(w, h, false);
     this.composer?.setSize(w, h, false);
-    if (this.edge) this.edge.uniforms.get('thickness')!.value = Math.max(1, this.pixelRatio());
     if (this.planar && this.config.planar > 0) this.planar.setSize(this.canvas.width, this.canvas.height, this.config.planar);
     const cam = this.camera as any;
     if (cam?.isPerspectiveCamera) {
@@ -636,10 +630,14 @@ export class GameRenderer {
       if (rt) this.gl.setRenderTarget(rt);
       await this.gl.compileAsync(scene, camera);
       // Auch die Vollbild-Durchgänge (Bloom, Tiefenunschärfe, Umgebungsverdeckung, Spiegelungen, Farbkorrektur …): jeder hat eigene Szene
-      // und Kamera mit einem Vollbild-Netz; sie übersetzen sonst erst beim ersten Bild und zwar nacheinander
-      const passes = (this.composer as unknown as { passes?: { scene?: Scene; camera?: Camera }[] } | null)?.passes ?? [];
+      // und Kamera mit einem Vollbild-Netz; sie übersetzen sonst erst beim ersten Bild und zwar nacheinander.
+      // 4.9.6a: Ziel JE Durchgang neu setzen – nach jedem `await` hat das laufende Bild das Ziel zurückgesetzt (Bildschirm), und die Durchgänge
+      // entstanden ein zweites Mal im Bildschirm-Farbraum mit Tonemapping (GTAO, GTAO-Weichzeichner, Tiefenunschärfe: drei unbenutzte Programme).
+      // Der letzte Durchgang zeichnet auf den Bildschirm, alle anderen in Puffer.
+      const passes = (this.composer as unknown as { passes?: { scene?: Scene; camera?: Camera; renderToScreen?: boolean }[] } | null)?.passes ?? [];
       for (const p of passes) {
         if (!p.scene || !p.camera || p.scene === scene) continue;
+        this.gl.setRenderTarget(p.renderToScreen ? null : rt);
         try { await this.gl.compileAsync(p.scene, p.camera); } catch { /* wird beim ersten Bild übersetzt */ }
       }
     } catch {

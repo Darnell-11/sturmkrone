@@ -16,6 +16,8 @@ import {
   type Camera,
   type Scene,
 } from 'three';
+import { nofogMaterial, withNormal } from '../render/fxUber';
+import { NOFOG_PART } from '../render/fxShaderParts';
 import { WEATHER, WEATHER_IDS, type WeatherDef, type WeatherId } from '../data/world';
 
 type Params = Omit<WeatherDef, 'label' | 'weight'>;
@@ -33,7 +35,7 @@ const RAIN_LAYERS = [
   { box: [70, 40, 70], share: 0.8, len: 1.15, width: 0.014, alpha: 0.48, fade: [2.6, 6.5], shift: [0, 0, 0] },
   { box: [200, 70, 200], share: 1.7, len: 3.6, width: 0.017, alpha: 0.27, fade: [8, 20], shift: [0.67, 0.13, 0.29] },
 ] as const;
-const FALL = 28;
+
 const WHITE = new Color(1, 1, 1);
 
 interface RainLayer { mesh: Mesh; geo: InstancedBufferGeometry; mat: ShaderMaterial; share: number; alpha: number }
@@ -98,85 +100,30 @@ export class Weather {
       geo.index = quad.index;
       geo.setAttribute('position', quad.getAttribute('position'));
       geo.setAttribute('uv', quad.getAttribute('uv'));
-      geo.setAttribute('aSeed', seedAttr);
+      geo.setAttribute('aSeed3', seedAttr);
+      withNormal(geo);
       geo.instanceCount = 0;
-      const mat = new ShaderMaterial({
+      // 4.9.6a: Teil des gebündelten Effekt-Shaders ohne Nebel (`render/fxShaderParts.ts`, Attribut `aSeed3`)
+      const mat = nofogMaterial(NOFOG_PART.rain, {
+        uFall: { value: 0 },
+        uTime: { value: 0 },
+        uDrift: { value: new Vector3() },
+        uCenter: { value: new Vector3() },
+        uBox: { value: new Vector3(L.box[0], L.box[1], L.box[2]) },
+        uShift: { value: new Vector3(L.shift[0], L.shift[1], L.shift[2]) },
+        uWind: { value: new Vector3(6, 0, 2) },
+        uAlpha: { value: 0 },
+        uColor: { value: new Color(0.75, 0.82, 0.95) },
+        uLen: { value: L.len },
+        uWidth: { value: L.width },
+        uFade: { value: new Vector3(L.fade[0], L.fade[1], 0) },
+        uSunDir: { value: new Vector3(0, 1, 0) },
+        uSunK: { value: 0 },
+      }, {
         transparent: true,
         // der Streifen dreht sich zur Kamera, seine Wicklung hängt aber von der Fallrichtung ab: beide Seiten zeichnen
         side: DoubleSide,
         depthWrite: false,
-        uniforms: {
-          uFall: { value: 0 },
-          uTime: { value: 0 },
-          uDrift: { value: new Vector3() },
-          uCenter: { value: new Vector3() },
-          uBox: { value: new Vector3(L.box[0], L.box[1], L.box[2]) },
-          uShift: { value: new Vector3(L.shift[0], L.shift[1], L.shift[2]) },
-          uWind: { value: new Vector3(6, 0, 2) },
-          uAlpha: { value: 0 },
-          uColor: { value: new Color(0.75, 0.82, 0.95) },
-          uLen: { value: L.len },
-          uWidth: { value: L.width },
-          uFade: { value: new Vector3(L.fade[0], L.fade[1], 0) },
-          uSunDir: { value: new Vector3(0, 1, 0) },
-          uSunK: { value: 0 },
-        },
-        vertexShader: /* glsl */ `
-          attribute vec3 aSeed;
-          uniform float uFall, uTime, uLen, uWidth, uSunK;
-          uniform vec3 uCenter, uBox, uWind, uDrift, uShift, uFade, uSunDir;
-          varying vec2 vUv;
-          varying float vNear;
-          varying float vVar;
-          varying float vGlint;
-          void main() {
-            vec3 s = fract(aSeed + uShift);
-            float sp = 0.85 + s.y * 0.3;
-            // Fall und Winddrift werden einzeln aufsummiert (CPU): ändert sich der Wind, treibt der Regen sanft mit statt zu springen
-            vec3 rel = s * uBox + vec3(0.0, -${FALL.toFixed(1)} * sp * uFall, 0.0) + uDrift;
-            rel = mod(rel - uCenter + uBox * 0.5, uBox) - uBox * 0.5;
-            vec3 p = rel + uCenter;
-            // Böen: die Luft schwankt mit der Höhe leicht hin und her (glatt, ohne Sprünge)
-            float gust = sin(uTime * 0.6 + p.y * 0.07 + p.x * 0.021) * 0.6 + sin(uTime * 1.3 + p.z * 0.03) * 0.4;
-            p.xz += uWind.xz * 0.05 * gust;
-            vec3 vel = vec3(uWind.x * (1.0 + 0.12 * gust), -${FALL.toFixed(1)} * sp, uWind.z * (1.0 + 0.12 * gust));
-            vec3 dir = normalize(vel);
-            vec3 toCam = normalize(cameraPosition - p);
-            vec3 side = normalize(cross(dir, toCam));
-            float camD = distance(cameraPosition, p);
-            // weiter weg etwas breiter, damit Tropfen nicht zu flimmernden Pixeln werden
-            float w = uWidth * (1.0 + camD * 0.045);
-            // Tropfen direkt vor der Linse ausblenden, am Rand des Regenkastens weich ein- und ausblenden (kein Auftauchen aus dem Nichts)
-            vec3 e = abs(rel) / (uBox * 0.5);
-            float edge = 1.0 - smoothstep(0.7, 1.0, max(max(e.x, e.z), e.y));
-            vNear = smoothstep(uFade.x, uFade.y, camD) * edge;
-            vVar = 0.5 + 0.5 * fract(s.x * 7.31 + s.z * 3.77);
-            // Gegenlicht: Tropfen vor der Sonne oder dem Mond leuchten auf
-            vec3 view = normalize(p - cameraPosition);
-            vGlint = uSunK * smoothstep(0.35, 0.97, dot(view, uSunDir));
-            float len = uLen * (0.75 + s.z * 0.5);
-            vec3 q = p - dir * (position.y + 0.5) * len + side * position.x * w;
-            vUv = uv;
-            gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.0);
-          }`,
-        fragmentShader: /* glsl */ `
-          uniform float uAlpha; uniform vec3 uColor;
-          varying vec2 vUv;
-          varying float vNear;
-          varying float vVar;
-          varying float vGlint;
-          void main() {
-            // Kopf hell, Schweif läuft aus; heller Kern mit weichem Rand (kein harter Strich)
-            float along = vUv.y;
-            float across = clamp(1.0 - abs(vUv.x - 0.5) * 2.0, 0.0, 1.0);
-            float core = across * sqrt(across);
-            float body = (1.0 - smoothstep(0.1, 1.0, along)) * smoothstep(0.0, 0.1, along);
-            float a = uAlpha * (0.45 + 0.55 * vVar) * core * body * vNear * (1.0 + 1.1 * vGlint);
-            if (a < 0.01) discard;
-            vec3 col = uColor * (0.8 + 0.4 * vVar) + vec3(0.9, 0.95, 1.0) * vGlint * 0.35;
-            gl_FragColor = vec4(col, min(a, 0.9));
-            #include <colorspace_fragment>
-          }`,
       });
       const mesh = new Mesh(geo, mat);
       mesh.renderOrder = 6;

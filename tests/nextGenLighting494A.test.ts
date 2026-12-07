@@ -54,7 +54,9 @@ describe('4.94A Drei Grafikstufen, eine Shader-Fassung', () => {
       const c = QUALITY_TIERS[q];
       expect(c.shadows.enabled).toBe(true);
       expect(c.shadows.cascades).toBe(PIPELINE.cascades);
-      expect(c.post.enabled && c.post.bloom && c.post.outlines && c.post.colorGrading && c.post.godRays).toBe(true);
+      expect(c.post.enabled && c.post.bloom && c.post.colorGrading && c.post.godRays).toBe(true);
+      // 4.9.6a: Anti-Toon-PBR-Welt ohne Tusche-Konturen (kein Kanten-Effekt, keine Hüllen-Netze)
+      expect(c.post.outlines).toBe(false);
       expect(c.lamps).toBeLessThanOrEqual(PIPELINE.lamps);
       expect(c.fx.wakeN).toBeLessThanOrEqual(PIPELINE.wake);
     }

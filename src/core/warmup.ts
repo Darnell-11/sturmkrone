@@ -266,7 +266,9 @@ export async function warmupExtras(d: ExtrasDeps): Promise<void> {
       // gleiche Objektart wie das Original (Netz/Skin/Instanz zählen zum Programm) – die Figuren selbst bleiben unten erhalten
       if ((o as { isSkinnedMesh?: boolean }).isSkinnedMesh || (o as { isInstancedMesh?: boolean }).isInstancedMesh) continue;
       if (!mesh.isMesh || !mesh.geometry) continue;
-      const copy = (m as Material & { userData: { toon?: boolean } }).userData?.toon ? cloneToon(m) : m.clone();
+      // 4.9.6a: jede Kopie behält onBeforeCompile und Programm-Schlüssel (clone() verliert beides) – sonst hielt der Bewahrer ein fremdes,
+      // nie gebrauchtes Programm am Leben (Fahnentuch ohne Wehen und Fransen) statt des Programms des Originals
+      const copy = cloneToon(m);
       const k = new Mesh(mesh.geometry, copy);
       k.frustumCulled = false;
       k.position.copy(at);

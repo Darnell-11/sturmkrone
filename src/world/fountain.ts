@@ -13,6 +13,8 @@ import {
   type Material,
 } from 'three';
 import { markShared } from '../render/dispose';
+import { nofogMaterial, withNormal } from '../render/fxUber';
+import { NOFOG_PART } from '../render/fxShaderParts';
 import { toon } from '../render/toon';
 import { archGroup } from './envModels';
 
@@ -39,80 +41,15 @@ const stoneMat = (role: string): Material => {
 
 /** Wasserfläche (undurchsichtig): Tiefenfarbe, Wellenringe um Aufprallpunkte, Glanzlichter, Himmelsspiegelung, Schaum am Rand */
 function poolMaterial(src: [number, number, number][], r: number, hole: number): ShaderMaterial {
-  return new ShaderMaterial({
-    uniforms: {
-      uTime: T.uTime,
-      uDay: T.uDay,
-      uSrc: { value: Array.from({ length: 8 }, (_, i) => new Vector3(...(src[i] ?? [0, 0, 0]))) },
-      uSrcN: { value: src.length },
-      uR: { value: r },
-      uHole: { value: hole },
-    },
-    vertexShader: /* glsl */ `
-      varying vec2 vP;
-      varying vec3 vW;
-      void main() {
-        vP = position.xz;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vW = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uDay;
-      uniform vec3 uSrc[8];
-      uniform int uSrcN;
-      uniform float uR;
-      uniform float uHole;
-      varying vec2 vP;
-      varying vec3 vW;
-      float skRipple(vec2 p) {
-        float h = 0.0;
-        for (int i = 0; i < 8; i++) {
-          if (i >= uSrcN) break;
-          vec2 d = p - uSrc[i].xy;
-          float r = length(d);
-          float ph = r * 11.0 - uTime * 3.6 + uSrc[i].z;
-          h += sin(ph) * exp(-r * 0.85) * 0.5;
-        }
-        // leichte Grundbewegung
-        h += 0.12 * sin(p.x * 3.1 + uTime * 0.9) * sin(p.y * 2.7 - uTime * 0.7);
-        return h;
-      }
-      void main() {
-        float r = length(vP);
-        if (r < uHole) discard;
-        float e = 0.02;
-        float h0 = skRipple(vP);
-        float hx = skRipple(vP + vec2(e, 0.0)) - h0;
-        float hy = skRipple(vP + vec2(0.0, e)) - h0;
-        vec3 n = normalize(vec3(-hx / e * 0.07, 1.0, -hy / e * 0.07));
-        vec3 V = normalize(cameraPosition - vW);
-        float fres = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 3.0);
-        // Tiefenfarbe: außen heller und türkis (flach), innen dunkler
-        float t = clamp(r / uR, 0.0, 1.0);
-        vec3 deep = vec3(0.04, 0.27, 0.35), shallow = vec3(0.16, 0.62, 0.68);
-        vec3 col = mix(deep, shallow, smoothstep(0.1, 1.0, t) * 0.8 + 0.1);
-        // Lichtmuster (Brechung auf dem Beckenboden)
-        float c1 = sin(vP.x * 9.0 + h0 * 6.0 + uTime * 1.1) * sin(vP.y * 8.0 - h0 * 5.0 - uTime * 0.9);
-        col += vec3(0.05, 0.12, 0.12) * smoothstep(0.35, 0.95, c1);
-        // Himmel im Wasser
-        col = mix(col, vec3(0.66, 0.82, 0.96), fres * 0.6);
-        // Glanzlicht der Sonne
-        vec3 L = normalize(vec3(0.45, 0.8, 0.35));
-        float sp = pow(max(dot(reflect(-L, n), V), 0.0), 90.0);
-        col += vec3(1.0, 0.96, 0.84) * sp * 1.6;
-        // Schaum am Beckenrand und an der Säule
-        float edge = smoothstep(uR - 0.2, uR, r) + (uHole > 0.0 ? smoothstep(uHole + 0.22, uHole, r) : 0.0);
-        float foam = edge * (0.5 + 0.5 * sin(atan(vP.y, vP.x) * 24.0 + uTime * 1.5 + r * 30.0));
-        col = mix(col, vec3(0.92, 0.97, 1.0), foam * 0.55);
-        col *= mix(0.16, 1.0, uDay);
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-    fog: false,
-  });
+  // 4.9.6a: Teil des gebündelten Effekt-Shaders ohne Nebel (`render/fxShaderParts.ts`)
+  return nofogMaterial(NOFOG_PART.pool, {
+    uTime: T.uTime,
+    uDay: T.uDay,
+    uSrc: { value: Array.from({ length: 8 }, (_, i) => new Vector3(...(src[i] ?? [0, 0, 0]))) },
+    uSrcN: { value: src.length },
+    uR: { value: r },
+    uHole: { value: hole },
+  }, {});
 }
 
 function poolMesh(y: number, r: number, hole: number, src: [number, number, number][]): Mesh {
@@ -130,37 +67,11 @@ let flowMat: ShaderMaterial | null = null;
 /** fließendes Wasser (Bögen, Schleier): helle, entlang der Strömung laufende Streifen, an den Enden weich */
 function flowMaterial(): ShaderMaterial {
   if (flowMat) return flowMat;
-  flowMat = markShared(new ShaderMaterial({
-    uniforms: { uTime: T.uTime, uDay: T.uDay },
-    vertexShader: /* glsl */ `
-      attribute float aU;
-      attribute float aSeed;
-      varying float vU; varying float vSeed; varying vec3 vN; varying vec3 vV;
-      void main() {
-        vU = aU; vSeed = aSeed;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vN = normalize(mat3(modelMatrix) * normal);
-        vV = normalize(cameraPosition - wp.xyz);
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uDay;
-      varying float vU; varying float vSeed; varying vec3 vN; varying vec3 vV;
-      void main() {
-        float s = 0.7 + 0.3 * sin(vU * 46.0 - uTime * 15.0 + vSeed * 6.28);
-        s *= 0.8 + 0.2 * sin(vU * 17.0 - uTime * 8.0 + vSeed * 11.0);
-        float side = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);
-        float ends = smoothstep(0.0, 0.06, vU) * (1.0 - smoothstep(0.92, 1.0, vU));
-        float a = clamp(s * pow(max(side, 1e-4), 0.8) * ends * 0.55 * mix(0.3, 1.0, uDay), 0.0, 1.0);
-        if (a < 0.02) discard;
-        gl_FragColor = vec4(vec3(0.7, 0.88, 1.0) * (0.8 + 0.5 * s), a);
-      }`,
+  flowMat = markShared(nofogMaterial(NOFOG_PART.flow, { uTime: T.uTime, uDay: T.uDay }, {
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
     side: DoubleSide,
-    fog: false,
   }));
   return flowMat;
 }
@@ -236,38 +147,10 @@ let dropMat: ShaderMaterial | null = null;
 /** Tropfen und Gischt: Wurfparabeln im Vertex-Shader (Ursprung, Anfangsgeschwindigkeit, Lebensdauer je Punkt) */
 function dropMaterial(): ShaderMaterial {
   if (dropMat) return dropMat;
-  dropMat = markShared(new ShaderMaterial({
-    uniforms: { uTime: T.uTime, uDay: T.uDay },
-    vertexShader: /* glsl */ `
-      uniform float uTime;
-      attribute vec3 aVel;
-      attribute vec4 aInfo; // x: Lebensdauer, y: Phase, z: Bodenhöhe, w: Größe
-      varying float vA;
-      void main() {
-        float life = aInfo.x;
-        float t = mod(uTime + aInfo.y * life, life);
-        vec3 p = position + aVel * t;
-        p.y -= 4.9 * t * t;
-        float ground = aInfo.z;
-        vA = (p.y > ground ? 1.0 : 0.0) * smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(life * 0.8, life, t));
-        p.y = max(p.y, ground);
-        vec4 mv = viewMatrix * modelMatrix * vec4(p, 1.0);
-        gl_PointSize = clamp(aInfo.w * 120.0 / max(-mv.z, 1.0), 1.0, 7.0);
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform float uDay;
-      varying float vA;
-      void main() {
-        float d = length(gl_PointCoord - 0.5);
-        float a = smoothstep(0.5, 0.1, d) * vA * 0.9 * mix(0.3, 1.0, uDay);
-        if (a < 0.02) discard;
-        gl_FragColor = vec4(vec3(0.85, 0.95, 1.0) * 1.3, a);
-      }`,
+  dropMat = markShared(nofogMaterial(NOFOG_PART.drops, { uTime: T.uTime, uDay: T.uDay }, {
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
-    fog: false,
   }));
   return dropMat;
 }
@@ -308,7 +191,7 @@ function dropPoints(): Points {
   geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
   geo.setAttribute('aVel', new Float32BufferAttribute(vel, 3));
   geo.setAttribute('aInfo', new Float32BufferAttribute(info, 4));
-  const pts = new Points(geo, dropMaterial());
+  const pts = new Points(withNormal(geo), dropMaterial());
   pts.frustumCulled = false; pts.renderOrder = 7; pts.userData.noOutline = true;
   return pts;
 }

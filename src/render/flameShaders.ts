@@ -311,6 +311,9 @@ export function coneGeometry(seg = 18): BufferGeometry {
     }
   }
   for (let s = 0; s < seg; s++) idx.push(s, seg + s, seg + (s + 1) % seg, s, seg + (s + 1) % seg, (s + 1) % seg);
+  // 4.9.6a: Rückseite als eigene Dreiecke (umgekehrter Umlauf) – das Material zeichnet einseitig und teilt so das Programm der übrigen
+  // Glow-Schichten; der Fresnel rechnet mit |n·v| und sieht von beiden Seiten gleich aus
+  for (let s = 0; s < seg; s++) idx.push(s, seg + (s + 1) % seg, seg + s, s, (s + 1) % seg, seg + (s + 1) % seg);
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new Float32BufferAttribute(nor, 3));

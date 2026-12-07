@@ -3,7 +3,7 @@
 // keine Einzel-KI. Gefallene Köpfe liegen kurz am Boden (kleiner Ringpuffer) und sinken dann weg.
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Euler, Group, InstancedBufferAttribute, InstancedMesh,
-  Matrix4, Mesh, Object3D, Quaternion, SphereGeometry, Vector3, type MeshToonMaterial,
+  Matrix4, Mesh, Object3D, Quaternion, SphereGeometry, Vector3, type MeshToonMaterial, type Material,
 } from 'three';
 import { buildSoldier, type SoldierPalette } from './soldierGeometry';
 import { markWind } from '../../render/wind';
@@ -266,7 +266,7 @@ export class TroopRenderer {
 // ---------- Beiboot ----------
 
 let boatGeo: BufferGeometry | null = null;
-let boatMat: MeshToonMaterial | null = null;
+let boatMat: Material | null = null;
 function boatGeometry(): BufferGeometry {
   if (boatGeo) return boatGeo;
   const cyl = new CylinderGeometry(1, 1, 1, 10, 1);
@@ -284,6 +284,6 @@ function boatGeometry(): BufferGeometry {
   for (const p of parts) p.dispose();
   return boatGeo;
 }
-function boatMaterial(): MeshToonMaterial {
+function boatMaterial(): Material {
   return boatMat ??= markShared(toon({ color: 0xffffff, vertexColors: true, side: 2 }));
 }

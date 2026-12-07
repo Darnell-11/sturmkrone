@@ -22,7 +22,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { IslandDef } from '../data/regions';
 import { addOutlines } from '../render/outline';
-import { cloneToon, toon } from '../render/toon';
+import { cloneToon, toon, usesVertexColors } from '../render/toon';
 import { crateTexture, deckUV, plankTexture } from '../render/textures';
 import { detailCanvas, texDetail } from '../render/texDetail';
 import { boxBlocker, type WalkIsland } from './islandGround';
@@ -814,7 +814,7 @@ export function* mergeByMaterialSteps(group: Group, keep: Set<Mesh>): Generator<
     // Texturkoordinaten nur behalten, wenn das Material eine Textur hat (Kisten, Fässer)
     const keepUv = !!(m.material as Material & { map?: unknown }).map && !!g.attributes.uv;
     // Eckpunktfarben (Ambient-Occlusion der Blender-Bauten) bleiben, wenn das Material sie nutzt
-    const keepCol = !!(m.material as Material & { vertexColors?: boolean }).vertexColors;
+    const keepCol = usesVertexColors(m.material as Material);
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'aWind' && k !== 'aEdge' && k !== 'aFlag' && !(keepUv && k === 'uv') && !(keepCol && k === 'color')) g.deleteAttribute(k);
     g = g.applyMatrix4(rel(m));
     b.geos.push(g);

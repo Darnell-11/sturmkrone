@@ -1,5 +1,26 @@
 # Was ist neu
 
+## 4.9.6a – Anti-Toon-PBR-Welt: ein gemeinsamer PBR-Welt-Pool, eine Lichtwelt mit Himmelslicht und lesbaren Schatten, gebündelte Effekt-Shader, Nachbearbeitung ohne Comic-Konturen und 52 Shader-Programme weniger (07.12.2026)
+
+**Was du siehst**
+- **Die Welt ist kein Comic mehr:** Häfen, Häuser, Felsen, Stege, Planken und Bäume nutzen ein gemeinsames PBR-Material im Stil ernster Piratenabenteuer – keine Toon-Stufen und keine schwarzen Tusche-Konturen mehr an der Welt. Holz, Stein und Metall unterscheiden sich über Rauheit und Glanz statt über Farbflächen.
+- **Eine Lichtwelt für alles:** Sonne bzw. Mond, Himmelslicht und Laternen sind für alle Welt-Teile gleich abgestimmt. Die Sonne trägt das Licht, das Umgebungslicht ist zurückgenommen – dadurch werfen Häuser, Masten, Fässer und Bäume wieder deutlich lesbare Schatten auf Boden und Planken.
+- **Nasse Böden:** Bei Regen und danach bilden sich wieder Pfützen auf Wegen und Plätzen, in denen sich Himmel und Laternen spiegeln.
+- **Wasser, Meer, Spiegelung und alle Figuren** (Haut, Augen im Gegenlicht, Haare, Kleidung, Editor) sehen aus wie in 4.9.5b.
+
+**Was sich für dich ändert**
+- Schnellerer Einstieg und weniger Ruckler beim ersten Betreten neuer Orte: das Spiel muss 52 Shader-Programme weniger übersetzen (Hauptmenü 144 → 92, Hafen 148 → 96, Editor 160 → 108).
+- Weniger Speicher im Hafen (rund 30 – 45 MB weniger).
+- 0 neue Meshy-Credits; Spielstand, Figuren und Einstellungen bleiben unverändert.
+
+**Technik (für Entwickler)**
+- **PBR-Welt-Pool:** `patchWorld` in `render/toon.ts` erweitert `MeshStandardMaterial` per `onBeforeCompile` (Schlüssel `sk-pbr-1` mit Teil-Kennungen `c`/`f`/`w`), alle Varianten (Nässe, Pfützen, Ufer, Wind, Schmiede-Kanäle) sind Uniforms. Vorher 40 Toon-Varianten (`sk-toon-11…`) im Hafen, jetzt 17 Welt-Programme. Figuren (Pool D) laufen unverändert über das Figuren-Material.
+- **Gemeinsame IBL-/Schatten-Kalibrierung** in `worldLight`: `hemiW` 0,22 und `iblW` 0,44 (Himmelskarte als diffuses Umgebungslicht), `sunW` 1,6 als Faktor auf alle Richtungslichter samt CSM-Kaskaden (`uSkSunW`, nur Welt-Materialien), `lampK`/`lampFill` für Laternen. Pfützen: `#define SK_PUDDLE` steht immer in den Welt-Defines, ob ein Boden Pfützen bildet, entscheidet `uPuddleAmt`.
+- **Effekt-Bündelung (Pool C):** `render/uberShader.ts` (`mergeShaders`, rein, getestet) führt eigenständige Effekt-Shader zu einem Quelltext zusammen, der Teil läuft über die Uniform `uSkPart`. `render/fxShaderParts.ts` definiert zwei Familien – `nofog` (Leuchtturm, Brunnen, Regen, Regenbogen) und `fog` (Glut/Laternenkern, Laternenglas, Partikel, Rauch, Wasserfall am Weltrand), `render/fxUber.ts` baut die Materialien mit gleichen Programm-Schaltern (weiße 1×1-Karte statt fehlendem Sampler, Seitenwahl `uSkFront`, `CustomBlending` 1/0 statt `OPAQUE`).
+- **Nachbearbeitung gesäubert:** Die Inverted-Hull-Konturen (`render/outline.ts`) sind entfernt (sie waren auf jeder Stufe unsichtbar, kosteten aber gut 650 Zusatz-Netze im Hafen und zwei Programme); die Aufrufe bleiben als leere Hülle.
+- Wasser (`ocean.ts`, `planarReflection.ts`), Fit-Studio, die 13 `hand_tuned`-Teile, `hero495` und der Editor sind unverändert (per Prüfsummen verglichen).
+- **Messwerte** (Build, Port 8799, 1440 × 900, A/B gegen 4.9.5b unter gleichen Bedingungen): Programme Menü / Hafen / Editor 92 / 96 / 108 (vorher 144 / 148 / 160), Warmstart bis Hauptmenü 6,43 – 6,50 s (vorher 6,45 – 6,84 s), JS-Speicher im Hafen 590 – 656 MB (vorher 621 – 701 MB), 23 Dateien vor dem Menü, 0 Link-Fehler, 0 Konsolenfehler, 1 720 Tests grün.
+
 ## 4.9.5b – Hero-Overhaul: 14 realistische Frisuren, neue Garderobe mit Hosen-/Lagen-Regel, 15 Meshy-Waffen, drei Umhänge, AAA-Charakter-Look auf der Schiffsdeck-Bühne, neuer Editor mit 12 Gesichts-Vorlagen, Paletten, Bärten und Narben, Arm-Clipping-Fix und Kampfposen im Black-Flag-/Witcher-Stil (06.12.2026)
 
 **Was du siehst**

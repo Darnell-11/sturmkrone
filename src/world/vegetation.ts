@@ -99,10 +99,14 @@ export function vegSoftMat(): MeshToonMaterial {
 function patchVeg(m: MeshToonMaterial, thin = false) {
   const orig = m.onBeforeCompile.bind(m);
   const key = m.customProgramCacheKey.bind(m);
+  const uThin = { value: thin ? 1 : 0 };
   m.onBeforeCompile = (shader, renderer) => {
     orig(shader, renderer);
+    // 4.9.6a: Ausdünnen als Uniform – Bäume und Gras teilen ein Programm
+    shader.uniforms.uSkThin = uThin;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
+uniform float uSkThin;
 attribute float aSurf;
 attribute vec2 aBk;
 varying float vSkSurf;
@@ -110,14 +114,14 @@ varying vec2 vSkBk;
 varying vec3 vSkVW;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vSkSurf = aSurf; vSkBk = aBk;
-${thin ? `#ifdef USE_INSTANCING
-{ vec3 skIp = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
+#ifdef USE_INSTANCING
+if (uSkThin > 0.5) { vec3 skIp = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
   float skCamD = distance(skIp, cameraPosition);
   float skKeep = 1.0 - smoothstep(24.0, 54.0, skCamD);
   float skRnd = fract(sin(dot(skIp.xz, vec2(12.9898, 78.233))) * 43758.5453);
   // 4.93B-1-Overhaul: Büschel direkt an der Kamera schrumpfen weg (unter 1,2 m ganz, ab 2,6 m voll)
   transformed *= clamp(1.0 + (skKeep * 1.1 - skRnd) * 5.0, 0.0, 1.0) * smoothstep(1.2, 2.6, skCamD); }
-#endif` : ''}
+#endif
 { vec4 skVp = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
 skVp = instanceMatrix * skVp;
@@ -178,7 +182,7 @@ if (vSkSurf > 1.5 && vSkSurf < 2.5) {
 }
 #endif`);
   };
-  m.customProgramCacheKey = () => key() + (thin ? 'veg4t' : 'veg4');
+  m.customProgramCacheKey = () => key() + 'veg5';
 }
 
 const protos = new Map<string, Proto>();
@@ -199,14 +203,14 @@ function protoFrom(id: string, obj: Object3D, o: ProtoOpts): Proto {
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'aWind' && !(k === 'uv' && isCyl)) g.deleteAttribute(k);
     g.applyMatrix4(m.matrixWorld);
     const n = g.attributes.position.count;
-    if (!(mat as { isMeshToonMaterial?: boolean }).isMeshToonMaterial) {
+    if (!mat.userData.toon) {
       // selbstleuchtend (Kristall): eigenes Netz, keine Farben nötig
       g.deleteAttribute('aWind');
       g.deleteAttribute('uv');
       glowGeos.push(g);
       glowMat = mat;
     } else {
-      if ((mat as unknown as { flatShading?: boolean }).flatShading) g.computeVertexNormals();
+      if ((mat as unknown as { flatShading?: boolean }).flatShading || mat.userData.skFlat) g.computeVertexNormals();
       if (o.soft) {
         const nor = g.attributes.normal;
         for (let i = 0; i < n; i++) {

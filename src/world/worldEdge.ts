@@ -21,6 +21,8 @@ const OUT = new Vector3();
 const VIEW = new Vector3();
 import { WORLD_RADIUS, WORLD_SCALE } from '../data/world';
 import { clamp01 } from '../core/mathUtil';
+import { fogMaterial, nofogMaterial } from '../render/fxUber';
+import { FOG_PART, NOFOG_PART } from '../render/fxShaderParts';
 
 const FALL_HEIGHT = 700;
 const MIST_COUNT = 70;
@@ -48,41 +50,11 @@ export class WorldEdge {
   readonly bowU = { uAlpha: { value: 0 } };
 
   constructor(scene: Scene, cloudMap: Texture) {
-    const fallMat = new ShaderMaterial({
-      uniforms: this.fallU,
-      fog: true,
+    // 4.9.6a: Teil des gebündelten Effekt-Shaders mit Nebel (`render/fxShaderParts.ts`)
+    const fallMat = fogMaterial(FOG_PART.fall, this.fallU, {
       transparent: true,
       depthWrite: false,
       side: DoubleSide,
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        #include <fog_pars_vertex>
-        void main() {
-          vUv = uv;
-          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-          gl_Position = projectionMatrix * mvPosition;
-          #include <fog_vertex>
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform float uTime; uniform vec3 uWater, uDeep, uFoam;
-        varying vec2 vUv;
-        #include <fog_pars_fragment>
-        float hh(float x) { x = fract(x * 0.1031); x *= x + 33.33; x *= x + x; return fract(x); }
-        void main() {
-          float col = floor(vUv.x * ${(2400 * WORLD_SCALE).toFixed(1)});
-          float sp = 0.7 + hh(col) * 0.8;
-          float s = fract(vUv.y * 7.0 * sp + uTime * 0.9 * sp + hh(col) * 9.0);
-          float streak = smoothstep(0.45, 1.0, s);
-          float top = smoothstep(0.93, 1.0, vUv.y);
-          vec3 c = mix(mix(uDeep, uWater, smoothstep(0.3, 0.95, vUv.y)), uFoam, clamp(streak * 0.7 + top * 0.9, 0.0, 1.0));
-          // unten löst sich das Wasser in Nebel auf
-          float a = smoothstep(0.0, 0.55, vUv.y) * 0.96;
-          c = mix(vec3(0.85, 0.9, 0.95) * uWater * 1.6, c, smoothstep(0.1, 0.6, vUv.y));
-          gl_FragColor = vec4(c, a);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-          #include <fog_fragment>
-        }`,
     });
     this.fall = new Mesh(new CylinderGeometry(WORLD_RADIUS, WORLD_RADIUS * 0.985, FALL_HEIGHT, 360 * WORLD_SCALE, 1, true), fallMat);
     this.fall.position.y = -FALL_HEIGHT / 2 + 0.3;
@@ -133,27 +105,12 @@ export class WorldEdge {
     scene.add(this.mist);
 
     // Regenbogen über dem Abgrund
-    this.rainbow = new Mesh(new RingGeometry(330, 390, 96, 1, 0, Math.PI), new ShaderMaterial({
-      uniforms: this.bowU,
+    // 4.9.6a: Teil des gebündelten Effekt-Shaders ohne Nebel
+    this.rainbow = new Mesh(new RingGeometry(330, 390, 96, 1, 0, Math.PI), nofogMaterial(NOFOG_PART.rainbow, this.bowU, {
       transparent: true,
       depthWrite: false,
       blending: AdditiveBlending,
       side: DoubleSide,
-      vertexShader: /* glsl */ `
-        varying vec2 vP;
-        void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: /* glsl */ `
-        uniform float uAlpha;
-        varying vec2 vP;
-        vec3 hue(float h) { return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }
-        void main() {
-          float t = (length(vP) - 330.0) / 60.0;
-          float edge = smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.85, 1.0, t));
-          vec3 c = hue(t * 0.8);
-          float foot = smoothstep(-40.0, 120.0, vP.y);
-          gl_FragColor = vec4(c * edge * uAlpha * 0.5 * foot, 1.0);
-          #include <colorspace_fragment>
-        }`,
     }));
     this.rainbow.frustumCulled = false;
     this.rainbow.renderOrder = 3;
