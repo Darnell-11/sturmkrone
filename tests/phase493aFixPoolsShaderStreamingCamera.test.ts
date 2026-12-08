@@ -308,7 +308,8 @@ describe('Kampfmodus-Trennung (Gesetz 3) und 4-Stufen-Kamera', () => {
   });
 
   it('vier Stufen mit den Vorgaben; Übergänge weich, Steuerrad in 0,35 s', () => {
-    expect(CAM_STAGES.explore.dist).toBe(2.4);
+    // 4.9.6c: tiefere, etwas weitere Kino-Schulterkamera (Standard 3,1 – 3,4 m, hart 2,1 – 4,6 m)
+    expect(CAM_STAGES.explore.dist).toBe(3.2);
     expect(CAM_STAGES.explore.fov).toBe(58);
     expect(CAM_STAGES.melee.dist).toBe(3.4);
     expect(CAM_STAGES.deckBattle.yawOffset).toBeGreaterThan(0.3);

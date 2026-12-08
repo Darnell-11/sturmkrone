@@ -112,6 +112,7 @@ import { StateMachine } from './state';
 import { browserStore } from './storage';
 import { audio, classSounds, weaponForStyle, type Mood } from '../audio/audio';
 import { BANK_PRELOAD } from '../audio/AudioSampleBank';
+import { MOCAP_SFX_PRELOAD } from '../data/mocap496b';
 import { EDGE_WALL } from '../data/world';
 import { QuestSystem, stepText } from '../story/questSystem';
 import { TOWN_NPCS, VILLAGE_NPC_BY_ID, VILLAGE_NPCS, type QuestDef, type TownNpcDef } from '../data/quests';
@@ -738,7 +739,8 @@ export class Game {
     // 4.9.5: Figuren-Dateien (Animationen, Waffen, Körper, Starter-Kleidung) erst jetzt; die Vorwärm-Stufe braucht sie (angezogene Figuren)
     const chars = this.assets ? this.assets.load().catch((e) => { console.error(e); this.hud.toast('Figuren konnten nicht geladen werden – prüfe die Verbindung.', 5); }) : Promise.resolve();
     this.warmExtras = chars.then(() => this.world.warmupExtras(this.renderer.gl, () => this.renderer.precompile(this.world.scene, this.world.camera))).catch((e) => { console.error(e); });
-    void this.warmExtras?.then(() => audio.bank.prefetch(BANK_PRELOAD));
+    // 4.9.6c: die eigenen Aufnahmen (Hafen-Schleife, Schritte, Dash, Hiebe) gleich mit – das Ergänzungs-Manifest kommt mit dem Haupt-Manifest
+    void this.warmExtras?.then(() => audio.bank.prefetch([...BANK_PRELOAD, ...MOCAP_SFX_PRELOAD]));
     // 4.9.5b, Block B: Meshy-Waffen der Figuren (Spielfigur, Editor, Mitspieler) laden erst ab hier auf Abruf
     void this.warmExtras?.then(() => armHeroWeapons());
     // 4.94A: prozedurale 2K-Geländekarten (nur „Kino Ultra“) erst nach Hauptmenü UND Vorwärmen – im Hintergrund, 0 Bytes Download

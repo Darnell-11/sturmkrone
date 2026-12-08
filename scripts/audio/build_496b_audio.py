@@ -27,15 +27,15 @@ XFADE, WRAP = 1.5, 0.25
 
 # id → (Datei, Ziel-LUFS, Bus, Pegel im Spiel dB, Kanäle, kbit/s, Schleife, Beschreibung)
 SOUNDS = {
-    'p496.ambience_harbor': ('ambience_harbor', -20.0, 'ambience', -12, 2, 96, True, 'Hafen-Atmosphäre (nahtlose Schleife)'),
-    'p496.step_wood': ('step_wood', -14.0, 'sfx', -17, 1, 96, False, 'Schritt auf Holz (Steg, Deck)'),
-    'p496.step_stone': ('step_stone', -14.0, 'sfx', -18, 1, 96, False, 'Schritt auf Stein (Pflaster)'),
-    'p496.step_sand': ('step_sand', -14.0, 'sfx', -18, 1, 96, False, 'Schritt auf Sand'),
-    'p496.sfx_dash': ('sfx_dash', -14.0, 'sfx', -12, 2, 128, False, 'Soru-Dash'),
-    'p496.sfx_sword_light': ('sfx_sword_light', -14.0, 'sfx', -13, 2, 128, False, 'leichter Schwerthieb'),
-    'p496.sfx_sword_heavy': ('sfx_sword_heavy', -14.0, 'sfx', -11, 2, 128, False, 'schwerer Schwerthieb'),
-    'p496.sfx_hit_heavy': ('sfx_hit_heavy', -14.0, 'sfx', -10, 2, 128, False, 'schwerer Treffer (Hit-Stop)'),
-    'p496.sfx_magic_cast': ('sfx_magic_cast', -14.0, 'sfx', -12, 2, 128, False, 'Magie wirken'),
+    'p496.ambience_harbor': ('ambience_harbor', -20.0, 'ambience', -4, 2, 96, True, 'Hafen-Atmosphäre (nahtlose Schleife)'),
+    'p496.step_wood': ('step_wood', -14.0, 'sfx', -8, 1, 96, False, 'Schritt auf Holz (Steg, Deck)'),
+    'p496.step_stone': ('step_stone', -14.0, 'sfx', -8, 1, 96, False, 'Schritt auf Stein (Pflaster)'),
+    'p496.step_sand': ('step_sand', -14.0, 'sfx', -8, 1, 96, False, 'Schritt auf Sand'),
+    'p496.sfx_dash': ('sfx_dash', -14.0, 'sfx', -6, 2, 128, False, 'Soru-Dash'),
+    'p496.sfx_sword_light': ('sfx_sword_light', -14.0, 'sfx', -6, 2, 128, False, 'leichter Schwerthieb'),
+    'p496.sfx_sword_heavy': ('sfx_sword_heavy', -14.0, 'sfx', -5, 2, 128, False, 'schwerer Schwerthieb'),
+    'p496.sfx_hit_heavy': ('sfx_hit_heavy', -14.0, 'sfx', -5, 2, 128, False, 'schwerer Treffer (Hit-Stop)'),
+    'p496.sfx_magic_cast': ('sfx_magic_cast', -14.0, 'sfx', -6, 2, 128, False, 'Magie wirken'),
 }
 
 

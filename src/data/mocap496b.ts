@@ -45,10 +45,13 @@ export const MOCAP_WINDOW = Object.freeze({
 });
 
 export const MOCAP_TUNING = Object.freeze({
-  /** Lauf-Stufen mit Hysterese (m/s): Gehen → Joggen, Joggen → Sprint */
-  jogFrom: 2.6, jogBack: 2.2, sprintFrom: 5.0, sprintBack: 4.5,
-  /** Grenzen des Abspieltempos der Lauf-Clips (darüber rutschen die Füße, darunter schleppt der Gang) */
-  minScale: 0.55, maxScale: 1.6,
+  /** Lauf-Stufen mit Hysterese (m/s): Gehen → Joggen, Joggen → Sprint (4.9.6c: Sprint nur noch mit gehaltener Ausweichen-Taste, ab 4,6 m/s) */
+  jogFrom: 2.5, jogBack: 2.1, sprintFrom: 4.2, sprintBack: 3.9,
+  /**
+   * Grenzen des Abspieltempos der Lauf-Clips. 4.9.6c: hart 0,90 … 1,03 – die Beine strampeln nie im Zeitraffer; das Tempo der Figur ist dafür
+   * auf die natürliche Schrittlänge kalibriert (`mocapGait`), schnellere Bewegung kommt über Dash und Kampf-Schub
+   */
+  minScale: 0.9, maxScale: 1.03,
   /** Überblendzeiten (s) */
   locoFade: 0.22, idleFade: 0.35,
   /** Beine laufen unter einem Angriff weiter, sobald die Figur so schnell gleitet (m/s) */
@@ -71,6 +74,36 @@ export function mocapMarks(id: MocapId, female: boolean): MocapMarks & { dur: nu
 export function mocapNaturalSpeed(id: MocapId, female: boolean, scale = 1): number {
   const s = (female ? MOCAP_MARKS[id].female : MOCAP_MARKS[id].male).speed ?? 0;
   return s * scale;
+}
+
+/**
+ * 4.9.6c Gangarten der Spielfigur (m/s): natürliche Schrittlänge der Lauf-Clips × `k` (~0,96-faches Abspieltempo), begrenzt auf die
+ * Spielgefühl-Bänder (souveränes Gehen 1,6 – 1,8, kontrolliertes Joggen 3,1 – 3,5, athletischer Sprint 4,6 – 5,0).
+ */
+export const MOCAP_GAIT = Object.freeze({
+  k: 0.96,
+  walk: [1.6, 1.8] as const,
+  jog: [3.1, 3.5] as const,
+  sprint: [4.6, 5.0] as const,
+});
+
+export interface MocapGait { walk: number; jog: number; sprint: number }
+
+/** Gangarten einer Grundfigur (`scale` = Weltmaß der Figur); schreibt in `out` (keine Speicheranforderung je Bild) */
+export function mocapGait(female: boolean, scale = 1, out: MocapGait = { walk: 0, jog: 0, sprint: 0 }): MocapGait {
+  const G = MOCAP_GAIT;
+  const band = (id: MocapId, b: readonly [number, number]) => {
+    const n = mocapNaturalSpeed(id, female, scale), v = n * G.k;
+    const w = v < b[0] ? b[0] : v > b[1] ? b[1] : v;
+    // die Füße rutschen nie: das Band gilt nur, solange der Clip dafür zwischen minScale und maxScale abgespielt wird (die weibliche Figur
+    // geht mit ihrer kürzeren Schrittlänge darum ≈ 1,56 statt 1,6 m/s)
+    const lo = n * MOCAP_TUNING.minScale, hi = n * MOCAP_TUNING.maxScale;
+    return w < lo ? lo : w > hi ? hi : w;
+  };
+  out.walk = band('02_walk', G.walk);
+  out.jog = band('03_jog', G.jog);
+  out.sprint = band('04_sprint', G.sprint);
+  return out;
 }
 
 /** Abspieltempo eines Lauf-Clips für ein Tempo (m/s): Füße rollen ab statt zu rutschen */
@@ -192,6 +225,14 @@ export const MOCAP_SFX = Object.freeze({
   hitHeavy: 'p496.sfx_hit_heavy',
   magic: 'p496.sfx_magic_cast',
 });
+
+/**
+ * 4.9.6c: diese Klänge lädt das Spiel nach dem Vorwärmen vorab (Hafen-Schleife, Schritte, Dash, Hiebe, Treffer) – sonst fehlen die ersten
+ * Schritte und die Hafen-Atmosphäre setzt erst nach dem Entschlüsseln ein
+ */
+export const MOCAP_SFX_PRELOAD: readonly string[] = Object.freeze([
+  MOCAP_SFX.ambience, MOCAP_SFX.step.holz, MOCAP_SFX.step.stein, MOCAP_SFX.step.sand, MOCAP_SFX.dash, MOCAP_SFX.swingLight, MOCAP_SFX.swingHeavy, MOCAP_SFX.hitHeavy,
+]);
 
 /** Welcher Klang zum Schwung-Scheitel eines Mocap-Angriffs gehört */
 export function mocapSwingSfx(id: MocapId): string {

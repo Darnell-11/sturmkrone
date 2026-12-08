@@ -6,7 +6,8 @@
 //    plus die Hüft-Position mit fester Ruhe-X/Z (nur die senkrechte Bewegung, keine Wurzelbewegung); keine Skalen-, keine Morph-Spuren.
 //  • src/data/mocap496bMarks.ts – gemessene Marken: Dauer, Fußaufsätze und natürliches Lauftempo (Schritte), Schwungfenster der Angriffe.
 // Haltungs-Korrekturen je Clip stehen in POSE_FIX (feste Drehung je Knochen im Figurenraum, als konstante lokale Vor-Drehung eingerechnet –
-// Atem und Wiegen des Clips bleiben); bisher nur 08_combat_idle_1h (rechter Arm, Klinge vor der Brust statt vor dem Gesicht).
+// Atem und Wiegen des Clips bleiben): 08_combat_idle_1h (rechter Arm, Klinge vor der Brust statt vor dem Gesicht) und seit 4.9.6c die Lauf-Clips
+// 02/03/04 (Wirbelsäule und Hals: aufrechte Haltung, Blick zum Horizont).
 // Aufruf: node scripts/mocap496b-pack.mjs [pfad/zu/mocap_deltas.json]
 import { Document, NodeIO } from '@gltf-transform/core';
 import { Matrix4, Quaternion, Vector3 } from 'three';
@@ -57,6 +58,24 @@ const POSE_FIX = {
     { bone: 'J_Bip_R_UpperArm', rot: [['x', 25]] },
     { bone: 'J_Bip_R_LowerArm', rot: [['x', 60]] },
     { bone: 'J_Bip_R_Hand', rot: [['x', -38], ['f', 10], ['y', -40]] },
+  ],
+  // 4.9.6c Lauf-Aura: aufrechter Oberkörper, offene Brust, Blick zum Horizont. Vorher (Mittel über den Clip): Joggen Rumpf 26° vor, Brust
+  // 34° zum Boden; Sprint Rumpf 20° vor, Kopf 15° zum Boden; Gehen Kopf 5° zum Boden. Der Hals gleicht aus, damit der Kopf nicht nach oben
+  // kippt (Kopf-Blick danach −1 … −3°). Die Beine bleiben unberührt – Schrittlänge und Fußaufsätze ändern sich nicht.
+  '02_walk': [
+    { bone: 'J_Bip_C_Neck', rot: [['x', 3]] },
+  ],
+  '03_jog': [
+    { bone: 'J_Bip_C_Spine', rot: [['x', 11]] },
+    { bone: 'J_Bip_C_Chest', rot: [['x', 17]] },
+    { bone: 'J_Bip_C_UpperChest', rot: [['x', 20]] },
+    { bone: 'J_Bip_C_Neck', rot: [['x', 5]] },
+  ],
+  '04_sprint': [
+    { bone: 'J_Bip_C_Spine', rot: [['x', 6]] },
+    { bone: 'J_Bip_C_Chest', rot: [['x', 10]] },
+    { bone: 'J_Bip_C_UpperChest', rot: [['x', 12]] },
+    { bone: 'J_Bip_C_Neck', rot: [['x', 12]] },
   ],
 };
 const AXIS = { x: new Vector3(1, 0, 0), y: new Vector3(0, 1, 0), f: new Vector3(0, 0, -1) };

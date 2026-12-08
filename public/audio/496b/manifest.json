@@ -1,11 +1,11 @@
 {
  "version": 1,
- "patch": "4.9.6b",
+ "patch": "4.9.6c",
  "codec": "mp3",
  "sounds": {
   "p496.ambience_harbor": {
    "bus": "ambience",
-   "gainDb": -12,
+   "gainDb": -4,
    "profile": "foot",
    "loop": true,
    "desc": "Hafen-Atmosphäre (nahtlose Schleife)",
@@ -20,7 +20,7 @@
   },
   "p496.step_wood": {
    "bus": "sfx",
-   "gainDb": -17,
+   "gainDb": -8,
    "profile": "foot",
    "loop": false,
    "desc": "Schritt auf Holz (Steg, Deck)",
@@ -33,7 +33,7 @@
   },
   "p496.step_stone": {
    "bus": "sfx",
-   "gainDb": -18,
+   "gainDb": -8,
    "profile": "foot",
    "loop": false,
    "desc": "Schritt auf Stein (Pflaster)",
@@ -46,7 +46,7 @@
   },
   "p496.step_sand": {
    "bus": "sfx",
-   "gainDb": -18,
+   "gainDb": -8,
    "profile": "foot",
    "loop": false,
    "desc": "Schritt auf Sand",
@@ -59,7 +59,7 @@
   },
   "p496.sfx_dash": {
    "bus": "sfx",
-   "gainDb": -12,
+   "gainDb": -6,
    "profile": "foot",
    "loop": false,
    "desc": "Soru-Dash",
@@ -72,7 +72,7 @@
   },
   "p496.sfx_sword_light": {
    "bus": "sfx",
-   "gainDb": -13,
+   "gainDb": -6,
    "profile": "foot",
    "loop": false,
    "desc": "leichter Schwerthieb",
@@ -85,7 +85,7 @@
   },
   "p496.sfx_sword_heavy": {
    "bus": "sfx",
-   "gainDb": -11,
+   "gainDb": -5,
    "profile": "foot",
    "loop": false,
    "desc": "schwerer Schwerthieb",
@@ -98,7 +98,7 @@
   },
   "p496.sfx_hit_heavy": {
    "bus": "sfx",
-   "gainDb": -10,
+   "gainDb": -5,
    "profile": "foot",
    "loop": false,
    "desc": "schwerer Treffer (Hit-Stop)",
@@ -111,7 +111,7 @@
   },
   "p496.sfx_magic_cast": {
    "bus": "sfx",
-   "gainDb": -12,
+   "gainDb": -6,
    "profile": "foot",
    "loop": false,
    "desc": "Magie wirken",

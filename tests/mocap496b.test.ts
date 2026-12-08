@@ -79,7 +79,11 @@ describe('4.9.6b Lauf-Stufen und Schritte', () => {
     expect(mocapLocoFor(2.4, '03_jog')).toBe('03_jog');
     expect(mocapLocoFor(2.4, '02_walk')).toBe('02_walk');
     expect(mocapLocoFor(4.7, '04_sprint')).toBe('04_sprint');
-    expect(mocapLocoFor(4.3, '04_sprint')).toBe('03_jog');
+    // 4.9.6c: Stufen-Grenzen zu den neuen Gangarten (Joggen 3,1 – 3,5, Sprint 4,6 – 5,0 m/s)
+    expect(mocapLocoFor(4.3, '04_sprint')).toBe('04_sprint');
+    expect(mocapLocoFor(3.8, '04_sprint')).toBe('03_jog');
+    expect(mocapLocoFor(3.5, '03_jog')).toBe('03_jog');
+    expect(mocapLocoFor(1.8, null)).toBe('02_walk');
     for (const v of [0.3, 2, 9]) {
       const k = mocapLocoScale('03_jog', v, false);
       expect(k).toBeGreaterThanOrEqual(MOCAP_TUNING.minScale); expect(k).toBeLessThanOrEqual(MOCAP_TUNING.maxScale);
@@ -156,12 +160,15 @@ describe('4.9.6b Kampfhaltung 08 (Haltungs-Korrektur im Pack-Skript)', () => {
     }
   });
 
-  it('nur der rechte Arm von Clip 08 ist korrigiert (Schulter, Ellbogen, Handgelenk)', () => {
+  it('Clip 08: nur der rechte Arm ist korrigiert; 4.9.6c richtet zusätzlich nur Rumpf und Hals der Lauf-Clips auf', () => {
     const src = readFileSync('scripts/mocap496b-pack.mjs', 'utf8');
     const block = src.slice(src.indexOf('const POSE_FIX = {'), src.indexOf('const AXIS ='));
     expect(Object.keys(MOCAP_MARKS)).toContain('08_combat_idle_1h');
-    expect(block.match(/'\d\d_[a-z0-9_]+':/g)).toEqual(["'08_combat_idle_1h':"]);
-    expect([...block.matchAll(/bone: '(J_Bip_[A-Za-z_]+)'/g)].map((m) => m[1])).toEqual(['J_Bip_R_UpperArm', 'J_Bip_R_LowerArm', 'J_Bip_R_Hand']);
+    expect(block.match(/'\d\d_[a-z0-9_]+':/g)).toEqual(["'08_combat_idle_1h':", "'02_walk':", "'03_jog':", "'04_sprint':"]);
+    const b08 = block.slice(block.indexOf("'08_combat_idle_1h':"), block.indexOf("'02_walk':"));
+    expect([...b08.matchAll(/bone: '(J_Bip_[A-Za-z_]+)'/g)].map((m) => m[1])).toEqual(['J_Bip_R_UpperArm', 'J_Bip_R_LowerArm', 'J_Bip_R_Hand']);
+    const loco = block.slice(block.indexOf("'02_walk':"));
+    for (const m of loco.matchAll(/bone: '(J_Bip_[A-Za-z_]+)'/g)) expect(['J_Bip_C_Spine', 'J_Bip_C_Chest', 'J_Bip_C_UpperChest', 'J_Bip_C_Neck']).toContain(m[1]);
   });
 });
 

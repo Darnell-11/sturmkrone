@@ -543,7 +543,8 @@ class AudioEngine {
     // 4.93-Audio: Wellen und Meereswind als Schleifen der Bank (gerendert), sobald entschlüsselt; bis dahin die Rauschbänder
     this.bedT -= dt;
     if (this.bedT <= 0) {
-      this.bedT = 1.5;
+      // 4.9.6c: solange ein Bett fehlt (Kontext erst nach dem ersten Klick, Puffer noch nicht entschlüsselt), alle 0,4 s erneut versuchen
+      this.bedT = this.beds.waves && this.beds.hull && (this.beds.harbor || !((a.harbor ?? 0) > 0.01)) ? 1.5 : 0.4;
       if (!this.beds.waves) this.beds.waves = bank.start('amb.waves', { vol: 0, organic: false });
       if (!this.beds.hull) this.beds.hull = bank.start('amb.hull', { vol: 1, organic: false, inside: true });
       // 4.9.6b: Hafen-Atmosphäre als nahtlose Schleife unter Musik und Effekten (Pegel folgt der Nähe zum Hafen, im Menü und Editor gedämpft)

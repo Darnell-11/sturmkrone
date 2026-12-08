@@ -134,13 +134,14 @@ function pressAndRun(eng: ActionCombatEngine, w: TestWorld, inp: ActionInput, pr
 const moveOf = (id: string) => ALL_MOVES[moveIndex(id)];
 
 describe('Action-Kampf: freie 3D-Bewegung ohne Arena', () => {
-  it('Kampf erzeugt keine Wände: mitten unter Gegnern läuft die Figur ungehindert 60 m weit', () => {
+  it('Kampf erzeugt keine Wände: mitten unter Gegnern läuft die Figur 10 s lang ungehindert im Lauftempo', () => {
     const { w, eng, inp, f } = setup();
     for (let i = 0; i < 12; i++) w.foe(Math.cos(i) * 4, Math.sin(i) * 4);
     pressAndRun(eng, w, inp, { light: true });
     inp.moveX = 1; inp.moveZ = 0; inp.mag = 1;
     frames(eng, w, inp, 600);
-    expect(f.x).toBeGreaterThan(55);
+    // 4.9.6c: Lauftempo 3,4 m/s (vorher 6,2) – abzüglich Anlaufen und Angriffsende
+    expect(f.x).toBeGreaterThan(T.run * 10 * 0.85);
     expect(f.phase).toBe('ground');
   });
 

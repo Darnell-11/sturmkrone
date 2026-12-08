@@ -29,7 +29,7 @@ import {
   type Intersection,
   type Line,
 } from 'three';
-import { CAM_STAGES, ShoulderCamRig, camStageOf } from '../graphics/shoulderCamRig';
+import { CAM_STAGES, FOOT_CAM, ShoulderCamRig, camStageOf } from '../graphics/shoulderCamRig';
 /** 4.93A-Fix: Bezug des Spieler-Zooms zu Fuß (bisheriger Standardabstand, m) – die 4-Stufen-Kamera skaliert ihren Abstand damit */
 const FOOT_DIST_REF = 6.5;
 import { SeaSpray } from './seaSpray';
@@ -799,8 +799,10 @@ export class SeaWorld {
   private lockK = 0;
   private lockDX = 0;
   private lockDZ = 0;
-  private footPitch = 0.32;
-  private footDist = 7;
+  private footPitch: number = FOOT_CAM.pitch;
+  /** 4.9.6c: zuletzt gesehener Schrittzähler der Spielfigur (Schritt-Impuls der Kamera) */
+  private camStepSeen = 0;
+  private footDist = FOOT_DIST_REF;
   /** Titelbild: Kamerafahrt des Prachtschiffs in drei Stimmungen (siehe titleDirector.ts) */
   readonly title: TitleDirector;
   private tmp = new Vector3();
@@ -4820,8 +4822,8 @@ export class SeaWorld {
     this.landed = false;
     this.scene.add(this.player.holder);
     const p = this.preyDG.world(rx, rz);
-    this.footDist = 6.5;
-    this.footPitch = 0.55;
+    this.footDist = FOOT_DIST_REF;
+    this.footPitch = FOOT_CAM.pitch;
     this.foot.place(p.x, p.z, e.ship.heading, this.groundProxy);
     this.foot.onFoot = true;
     this.footYaw = e.ship.heading;
@@ -5430,8 +5432,9 @@ export class SeaWorld {
     const ld = input.lookDelta();
     const la = input.lookAxis();
     this.footYaw -= ld.x * 0.006 + la.x * 2.4 * dt;
-    this.footPitch = MathUtils.clamp(this.footPitch + ld.y * 0.004 + la.y * 1.5 * dt, 0.05, 1.2);
-    this.footDist = MathUtils.clamp(this.footDist + input.zoomDelta() * 0.8, 3.5, 14);
+    this.footPitch = MathUtils.clamp(this.footPitch + ld.y * 0.004 + la.y * 1.5 * dt, 0.05, FOOT_CAM.pitchMax);
+    // 4.9.6c: Mausrad-Zoom nur in der Spanne, die der Kino-Abstand (2,1 … 4,6 m) zulässt – keine toten Rad-Schritte
+    this.footDist = MathUtils.clamp(this.footDist + input.zoomDelta() * 0.5, FOOT_DIST_REF * FOOT_CAM.zoomMin, FOOT_DIST_REF * FOOT_CAM.zoomMax);
     const c = this.combat;
     // Lock-on (F, T, mittlere Maustaste) und Durchschalten laufen seit 4.6J über `updateTargets`
     // Ziel gefallen: zum nächsten Gegner in Reichweite wechseln statt die Erfassung zu verlieren
@@ -5769,8 +5772,8 @@ export class SeaWorld {
     this.scene.add(this.player.holder);
     // Der Steuermann bleibt am Steuerrad stehen (kein Versetzen): von dort läuft man selbst die Treppe hinunter aufs Hauptdeck
     const start = dg.world(0, this.ship.model.helm.z - 0.15);
-    this.footDist = 6.5;
-    this.footPitch = 0.55;
+    this.footDist = FOOT_DIST_REF;
+    this.footPitch = FOOT_CAM.pitch;
     this.foot.place(start.x, start.z, this.ship.heading, this.groundProxy);
     this.foot.onFoot = true;
     this.footYaw = this.ship.heading;
@@ -7517,14 +7520,18 @@ export class SeaWorld {
       const turn = (MathUtils.euclideanModulo(this.footYaw - this.camRigYaw + Math.PI, Math.PI * 2) - Math.PI) / Math.max(1e-3, frameDt);
       this.camRigYaw = this.footYaw;
       this.helmCamK = 0;
-      rig.update(frameDt, MathUtils.clamp((p.speed - 4.5) / 3.5, 0, 1), p.dodging, turn, p.speed);
+      // 4.9.6c: Schritt-Impuls – jeder Fußaufsatz der Spielfigur gibt der Kamera einen kurzen, gedämpften Stoß nach unten
+      const stc = this.player.stepCount;
+      if (stc !== this.camStepSeen) { this.camStepSeen = stc; if (!p.airborne) rig.step(this.player.stepSpeed); }
+      rig.update(frameDt, MathUtils.clamp((p.speed - 3.8) / 1.2, 0, 1), p.dodging, turn, p.speed);
       const fPitch0 = inCab ? Math.max(this.footPitch, 0.95) : Math.max(rig.pitchMin * (1 - sky), this.footPitch + (0.1 - this.footPitch) * sky);
       const fPitch = kf ? fPitch0 + (0.06 - fPitch0) * Math.min(1, kf.lowK) * 0.7 : fPitch0;
       const cp = Math.cos(fPitch);
       // Zielerfassung: Kamera rückt mit wachsendem Abstand zum Ziel zurück und blickt ein Stück zu ihm hin (Figur und Ziel im Bild)
       const ld = Math.hypot(this.lockDX, this.lockDZ);
       const lk = this.lockK * (ld > 0.01 ? 1 : 0);
-      const dist = Math.min(rig.distFor(this.footDist / FOOT_DIST_REF) + lk * MathUtils.clamp((ld - 5) * 0.3, 0, 3.5), inCab ? 4.8 : 99);
+      // 4.9.6c: Abstand hart 2,1 … 4,6 m (Zoom, Zielerfassung und Treffer-Stoß eingeschlossen) – nie die Ameisen-Perspektive
+      const dist = Math.min(rig.distFor(this.footDist / FOOT_DIST_REF, lk * MathUtils.clamp((ld - 5) * 0.3, 0, 3.5)), inCab ? 4.8 : 99);
       const shift = ld > 0.01 ? (lk * Math.min(3.2, ld * 0.28)) / ld : 0;
       // Fokus-Puls (Parade, Finisher): kurz näher heran
       const distF = dist * this.focusPulse.distK * (kf ? 1 - 0.16 * Math.min(1, kf.lowK) : 1);
@@ -7538,13 +7545,15 @@ export class SeaWorld {
       this.camAnchor.set(px + rx * 0.5, py + Math.min(hgt, 1.6), pz + rz * 0.5);
       this.gatherCam(px, pz, distF + 6);
       this.armFoot.solve(this.camAnchor, this.footWant, this.camWorld, frameDt, cam.position);
+      cam.position.y += rig.bobY;
       // Peitschen-Schwenk (Phase 2): der Blick schnellt der Flugbahn hinterher
       let wx = 0, wz = 0;
       if (kf && kf.whipK > 0.001) {
         const dx = this.kinoAt.tx - px, dz = this.kinoAt.tz - pz, dl = Math.hypot(dx, dz);
         if (dl > 0.5) { const w = kf.whipK * Math.min(3.2, dl * 0.35) / dl; wx = dx * w; wz = dz * w; }
       }
-      cam.lookAt(px + this.lockDX * shift + Math.sin(this.footYaw) * sky * 4 + wx + rx, py + 1.3 + (hgt - 1.4) * 0.6 + sky * 3.2, pz + this.lockDZ * shift + Math.cos(this.footYaw) * sky * 4 + wz + rz);
+      // 4.9.6c: Blickpunkt auf Brust-/Schulterhöhe (leicht zum Horizont statt steil herab), mit dem Schritt-Impuls verschoben (keine Nickbewegung)
+      cam.lookAt(px + this.lockDX * shift + Math.sin(this.footYaw) * sky * 4 + wx + rx, py + (inCab ? 1.3 : FOOT_CAM.lookY) + (hgt - 1.42) * 0.6 + sky * 3.2 + rig.bobY, pz + this.lockDZ * shift + Math.cos(this.footYaw) * sky * 4 + wz + rz);
       // Sprint-Roll (Nahkampf, Erkundung): die Kamera neigt sich in Sprint, Kurve und Ausweichrolle
       if (Math.abs(rig.roll) > 1e-4 && !inCab) cam.rotateZ(rig.roll);
       this.focus.set(px, py + 1, pz);

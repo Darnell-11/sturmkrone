@@ -19,7 +19,7 @@ import { createPalette, samplePalette } from './timeOfDay';
 import { Weather, type RainLook } from './weather';
 import { lampLight } from '../render/lamps';
 import { WorldEdge } from './worldEdge';
-import { deckWetTarget, FIGHTER_LIGHT, godRayStrength, heroDaylight, stormOf } from '../data/lightLook';
+import { deckWetTarget, FIGHTER_LIGHT, godRayStrength, HERO_WORLD_MARK, heroDaylight, stormOf } from '../data/lightLook';
 import { godRayShared } from '../render/renderer';
 import { wetShared } from '../render/wetness';
 import { noMirror } from '../render/planarReflection';
@@ -474,7 +474,8 @@ export class Environment {
       toonShared.heroFill.value.r += 0.1 * moonK; toonShared.heroFill.value.g += 0.15 * moonK; toonShared.heroFill.value.b += 0.24 * moonK;
       // 4.9.6b – klares Tageslicht: Figuren nehmen weniger Halbkugel-Licht, Stoff-Schimmer und Himmelsspiegelung (Falten und Leder lesbar)
       const hd = heroDaylight(pal.sunVis, greyK, this.heroDay);
-      toonShared.heroWorld.value.set(hd[0], hd[1], hd[2], hd[3]);
+      // 4.9.6c: + HERO_WORLD_MARK = Welt-Kennung (Haar- und Stoff-Feinzeichnung nur in der Welt, nie auf den Bühnen)
+      toonShared.heroWorld.value.set(hd[0], hd[1], hd[2], hd[3] + HERO_WORLD_MARK);
     }
 
     // Meer

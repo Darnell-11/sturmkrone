@@ -575,6 +575,7 @@ describe('Boss-Schutz bleibt bestehen', () => {
     const z0 = f.z;
     inp.moveX = 0; inp.moveZ = 1; inp.mag = 1;
     run(eng, w, inp, 120);
-    expect(f.z - z0).toBeGreaterThan(8);
+    // 4.9.6c: 2 s im Lauftempo (3,4 m/s, vorher 6,2) abzüglich 0,3 s Anlaufen
+    expect(f.z - z0).toBeGreaterThan(T.run * 2 * 0.8);
   });
 });

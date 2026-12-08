@@ -28,6 +28,7 @@ import { TERRAIN_BANDS, TERRAIN_ROUGH, TERRAIN_SLOPE } from '../data/terrainLook
 
 import { RENDER_LOOK } from '../data/qualityTiers';
 import { FACE_FRAG_GLSL, FACE_PARS_GLSL } from './heroFaceGlsl';
+import { HERO_DETAIL_GATE } from '../data/lightLook';
 
 const LIT_KNEE = RENDER_LOOK.litShoulder.knee.toFixed(3);
 const LIT_SHOULDER = RENDER_LOOK.litShoulder.shoulder.toFixed(2);
@@ -972,6 +973,36 @@ const MICRO_FRAG_GLSL = /* glsl */ `
       diffuseColor.rgb *= vec3(1.0) + skMo * vec3(0.05, 0.11, 0.12) * (1.0 - skEyeK);
     }
   }
+  // 4.9.6c – Stoff-Web und Leder-Körnung im Spielabstand (nur in der Welt: uHeroWorld.w über der Welt-Kennung; Editor und Bühnen unverändert).
+  // Das feine Köper- und Narbenrelief oben blendet schon ab ~0,6 m aus – im Spiel (2 – 5 m) wirkten Leinen und Leder wie glattes Plastik. Zwei
+  // gröbere Lagen nur aus Rechnung: Leinen-Unruhe (Schuss- und Kettfäden, ≈ 1,4 cm quer, längs gestreckt) bzw. Leder-Falten und Patina
+  // (≈ 2 – 4 cm), dazu nah die Fadenreihen (≈ 4,5 mm) bzw. die Narbung (≈ 3 mm). Normale über die Bildschirm-Ableitung, Mikro-Kontrast in der
+  // Farbe, Leder an getragenen Graten glatter. Beide Lagen blenden aus, bevor ein Muster kleiner als drei Bildpunkte wird (kein Flimmern).
+  if (uSkReal > 0.5 && uHeroWorld.w > ${HERO_DETAIL_GATE.toFixed(4)} && (skSurf == 2 || skSurf == 3)) {
+    vec3 skQ = vSkObj;
+    float skFp = length(dFdx(vSkObj)) + length(dFdy(vSkObj));
+    float skC, skM;
+    if (skSurf == 2) {
+      skC = skMN(vec3(skQ.x * 16.0, skQ.y * 72.0, skQ.z * 16.0)) * 0.6 + skMN(vec3(skQ.x * 64.0, skQ.y * 14.0, skQ.z * 64.0) + 3.7) * 0.4;
+      skM = sin((skQ.y + 0.3 * skQ.x) * 1400.0 + skC * 3.0) * sin((skQ.y - 0.3 * skQ.z) * 1400.0) * 0.5 + 0.5;
+    } else {
+      float skLn = skMN(skQ * 34.0) * 0.65 + skMN(skQ * 90.0 + 1.3) * 0.35;
+      skC = 1.0 - abs(skLn - 0.5) * 2.0;
+      skM = skMN(skQ * 330.0);
+    }
+    float skKc = 1.0 - smoothstep(0.008, 0.02, skFp);
+    float skKm = 1.0 - smoothstep(0.0016, 0.0036, skFp);
+    float skHd = (skC - 0.5) * 0.0008 * skKc + (skM - 0.5) * 0.00022 * skKm;
+    vec3 skSx = dFdx(-vViewPosition), skSy = dFdy(-vViewPosition);
+    vec3 skR1 = cross(skSy, normal), skR2 = cross(normal, skSx);
+    float skDet = dot(skSx, skR1);
+    vec3 skNg = abs(skDet) * normal - sign(skDet) * (dFdx(skHd) * skR1 + dFdy(skHd) * skR2);
+    vec3 skNd = skNg * inversesqrt(max(dot(skNg, skNg), 1e-20)) - normal;
+    normal = normalize(normal + skNd * 0.75);
+    skMicroN = normalize(skMicroN + skNd);
+    diffuseColor.rgb *= 1.0 + (skC - 0.5) * (skSurf == 2 ? 0.1 : 0.16) * skKc + (skM - 0.5) * 0.08 * skKm;
+    if (skSurf == 3) skRoughK *= mix(1.0, mix(1.1, 0.88, skC), skKc);
+  }
   #endif
 `;
 
@@ -1054,6 +1085,14 @@ const CHAR_GLSL = /* glsl */ `
           // (Abstimmung: das schmale Band weich ausgeblendet und je Strähne nur sanft gebrochen – Seide, kein nasser Kamm-Streifen)
           outgoingLight += skC1 * smoothstep(0.04, 1.0, skB1) * skLum * skFace * 0.27 * (0.5 + 0.5 * skStr) * uSkGloss;
           outgoingLight += diffuseColor.rgb * 1.6 * skB2 * skLum * skFace * 0.6 * (0.6 + 0.4 * skStr) * uSkGloss;
+          // 4.9.6c – nur in der Welt: feine anisotrope Strähnen-Glanzlinie – ein drittes, sehr enges Band nah am Schuppenrand, je Strähne
+          // versetzt und nur auf den Kuppen der Haare, in der Farbe der Sonne: im Hafenlicht liest sich das Haar als Strähnen statt als Kappe
+          if (uHeroWorld.w > ${HERO_DETAIL_GATE.toFixed(4)}) {
+            vec3 skT3 = normalize(skT + skHN * (-0.3 + skJit * 0.1));
+            float skD3 = dot(skT3, skHh);
+            float skB3 = pow(sqrt(max(1.0 - skD3 * skD3, 1e-4)), 240.0);
+            outgoingLight += mix(vec3(1.0, 0.96, 0.9), diffuseColor.rgb * 2.6 + 0.08, 0.3) * skLC * skB3 * smoothstep(0.5, 0.92, skHairH) * skFace * skLit * 0.52 * uSkGloss;
+          }
         } else {
           outgoingLight += mix(diffuseColor.rgb * 1.8, vec3(1.0), 0.26) * smoothstep(0.1, 0.8, skB1) * skLum * skFace * 0.52;
           outgoingLight += diffuseColor.rgb * skB2 * skLum * skFace * 0.38;
@@ -1124,6 +1163,15 @@ const CHAR_GLSL = /* glsl */ `
     outgoingLight += diffuseColor.rgb * (1.0 - skMetal * 0.7) * uHeroFront * (0.4 + 0.6 * ndv) * skFaceAO * uSkReal;
     // Block C1 – Kerne magischer Foki (gesättigtes Rubinrot der Karte) glimmen leise aus sich selbst, auch auf der Schattenseite
     if (uSkCore > 0.0) outgoingLight += diffuseColor.rgb * smoothstep(0.3, 0.58, diffuseColor.r - max(diffuseColor.g, diffuseColor.b)) * uSkCore * (0.75 + 0.25 * ndv);
+    // 4.9.6c – kein blaues Aufleuchten der Haare (nur in der Welt): die kühlen Kanten – Ozean-Gegenkante (#38BDF8, knapp über der Bloom-Schwelle),
+    // Himmels-Saum, kühles Gegenlicht und Himmelsspiegelung – zogen dunkles und braunes Haar bei jeder Drehung im Angriff ins Cyan. Zum Rand hin
+    // bleibt jeder Kanal nahe am Farbton des Haars selbst (blau gefärbtes Haar darf blau leuchten; die Lichtbänder in der Mitte bleiben unberührt)
+    if (skSurf == 5 && uHeroWorld.w > ${HERO_DETAIL_GATE.toFixed(4)}) {
+      float skLo = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+      vec3 skHue = diffuseColor.rgb / max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.01);
+      vec3 skAllow = (skHue * 0.85 + 0.15) * skLo * 1.08 + 0.01;
+      outgoingLight = mix(outgoingLight, min(outgoingLight, skAllow), smoothstep(0.3, 0.75, 1.0 - ndv));
+    }
   }
 `;
 

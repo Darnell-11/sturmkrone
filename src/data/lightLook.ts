@@ -68,6 +68,16 @@ export function heroDaylight(sunVis: number, greyK: number, out: [number, number
   return out;
 }
 
+/**
+ * 4.9.6c – Welt-Kennung der Figuren-Feinzeichnung: die Umgebung legt diesen Hauch auf `uHeroWorld.w` (0,1 % mehr direktes Licht, unsichtbar),
+ * die Studio-Bühnen (Editor, Face-Off, Klassen-Vorschau) halten genau 1. Der Figuren-Shader schaltet Strähnen-Glanzlinie, Blau-Sperre im Haar,
+ * Stoff-Web und Leder-Körnung nur ein, wenn `uHeroWorld.w` über `HERO_DETAIL_GATE` liegt – kein neues Programm, kein `#define`, Editor-Look
+ * bit-gleich.
+ */
+export const HERO_WORLD_MARK = 0.001;
+/** Schwelle im Shader (zwischen 1 = Bühne und 1 + `HERO_WORLD_MARK` = Welt bei Nacht) */
+export const HERO_DETAIL_GATE = 1.0005;
+
 /** Farbe der Schiffslaternen als Zahl (für three.js-Lichter) */
 export const LANTERN_LIGHT = parseInt(FIGHTER_HEX.lantern.slice(1), 16);
 

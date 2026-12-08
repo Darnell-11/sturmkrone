@@ -102,6 +102,10 @@ export interface FighterState {
   stamina: number; staminaPause: number; staminaFlash: number;
   /** Tempo-Faktor von außen (Ausrüstung, Fesseln) */
   speedK: number;
+  /** 4.9.6c Gangarten (m/s): Gehen, Joggen (Standard), Sprint (gehaltene Ausweichen-Taste) – die Spielfigur setzt sie je Grundfigur */
+  gaitWalk: number; gaitJog: number; gaitSprint: number;
+  /** 4.9.6c Körpergewicht: Laufgeschwindigkeit am Boden mit Anlauf- und Abbrems-Trägheit (m/s, Welt) */
+  runVX: number; runVZ: number;
   /** taumelndes Ziel in Reichweite des Haltungsbruch-Finishers ('' = keins) */
   finisherId: string;
   /** Treffer des laufenden Angriffs */
@@ -164,6 +168,7 @@ export function createFighter(entityId: string, style: ActionStyleId, x = 0, y =
     formsOpen: 10, ultOpen: true, geistRank: [0, 0, 0, 0], geistCd: [0, 0, 0, 0], bufG: -1, geistSlot: 0, willT: 0, willDmg: 0,
     hyperT: 0, critT: 0, poiseT: 0, speedT: 0, swapBonus: 1, hits: 0, hitT: 0, maxHits: 0, lastLabel: '',
     stamina: T.stamina, staminaPause: 0, staminaFlash: 0, speedK: 1, finisherId: '', moveHits: 0,
+    gaitWalk: T.walk, gaitJog: T.run, gaitSprint: T.sprint, runVX: 0, runVZ: 0,
     will: 0, awakenT: 0, ultReady: false, bufU: -1, aura: 0, kingT: AURA.kingEvery, form: 1, cineT: 0, strikeSeq: -1, waveSeq: -1, waveT: -1,
     marks: new Array<string>(MAX_MARKS).fill(''), markN: 0, marksDone: false, chaseT: 0, clashSeq: -1,
     autoChase: false, shockN: 0, shockT: 0, shockX: 0, shockZ: 0,
@@ -184,6 +189,8 @@ export interface ActionInput {
   camYaw: number;
   /** Knöpfe, gerade gedrückt */
   light: boolean; heavy: boolean; jump: boolean; dash: boolean;
+  /** 4.9.6c: Ausweichen-Taste gehalten – nach dem Dash läuft die Figur im Sprint weiter (sonst Joggen) */
+  sprint: boolean;
   /** Form 1 … 10, gerade gedrückt (0 = keine) */
   skill: number;
   /** 4.7B Geistes-Faji 1 … 4 (Q Willens-Entfesselung, R Lebensstrom-Fokus, T Erwachter Wille, G Königsdruck), gerade gedrückt (0 = keine) */
@@ -203,7 +210,7 @@ export interface ActionInput {
 }
 
 export function makeInput(): ActionInput {
-  return { moveX: 0, moveZ: 1, mag: 0, camYaw: 0, light: false, heavy: false, jump: false, dash: false, skill: 0, geist: 0, blockHeld: false, blockPressed: false, hardLockId: '', hardLockYaw: NaN, softLockId: '', awaken: false, aura: false };
+  return { moveX: 0, moveZ: 1, mag: 0, camYaw: 0, light: false, heavy: false, jump: false, dash: false, sprint: false, skill: 0, geist: 0, blockHeld: false, blockPressed: false, hardLockId: '', hardLockYaw: NaN, softLockId: '', awaken: false, aura: false };
 }
 
 /** Ein Ziel in der Nähe (vom Spiel je Bild in vorab angelegte Plätze geschrieben) */
@@ -462,6 +469,14 @@ export class ActionCombatEngine {
   /** 4.7B Klassenbaum: freie Formen und Ultimate setzen (Spiel aus dem Spielstand) */
   setClass(forms: number, ult: boolean) { this.f.formsOpen = Math.max(0, Math.min(10, Math.floor(forms))); this.f.ultOpen = ult; }
   /** 4.7B Geistes-Faji: Ränge 0 … 5 der vier Kräfte */
+  /** 4.9.6c: Gangarten der Figur (m/s) – aus der natürlichen Schrittlänge ihrer Lauf-Clips (`mocapGait`) */
+  setGait(walk: number, jog: number, sprint: number) {
+    const f = this.f;
+    if (walk > 0) f.gaitWalk = walk;
+    if (jog > 0) f.gaitJog = jog;
+    if (sprint > 0) f.gaitSprint = sprint;
+  }
+
   setGeist(ranks: readonly number[]) { for (let i = 0; i < 4; i++) this.f.geistRank[i] = Math.max(0, Math.min(5, Math.floor(ranks[i] ?? 0))); }
   /** Abklingzeit einer Geistes-Kraft als Anteil 0 (bereit) … 1 */
   geistFrac(i: number): number { const r = this.f.geistRank[i]; if (r <= 0) return 0; const cd = GEIST_CD[i](r); return cd > 0 ? Math.min(1, this.f.geistCd[i] / cd) : 0; }
@@ -473,6 +488,7 @@ export class ActionCombatEngine {
     const f = this.f;
     f.x = x; f.y = y; f.z = z; f.yaw = yaw;
     f.vx = f.vy = f.vz = f.kx = f.kz = 0;
+    f.runVX = f.runVZ = 0;
     f.grounded = true; f.airT = 0; f.jumps = 0; f.airDashes = 0; f.airIdx = 0; f.hover = 0;
     this.clearMove();
     f.phase = 'ground'; f.lightIdx = 0; f.comboWindow = 0; f.iframes = 0; f.perfectT = 0; f.counterT = 0; f.counterStance = 0;
@@ -484,6 +500,7 @@ export class ActionCombatEngine {
     const f = this.f;
     f.x = x; f.y = y; f.z = z; f.yaw = yaw;
     f.vx = f.vy = f.vz = 0;
+    f.runVX = f.runVZ = 0;
     f.grounded = true; f.airT = 0;
     if (f.phase !== 'down') { this.clearMove(); f.phase = 'ground'; }
   }
@@ -722,6 +739,8 @@ export class ActionCombatEngine {
       case 'hurt': this.passive(dt, w); break;
       default: break;
     }
+    // 4.9.6c: nach Angriff, Block, Taumeln oder Zaubern läuft die Figur aus dem Stand wieder an (Dash und Sprung tragen ihren Schwung selbst)
+    if (f.phase !== 'ground' && f.phase !== 'air' && f.phase !== 'dash') { f.runVX = 0; f.runVZ = 0; }
   }
 
   // ---------- Entscheidungen ----------
@@ -878,7 +897,11 @@ export class ActionCombatEngine {
     f.hover = 0;
     f.dashAir = false;
     // Schwung mitnehmen: aus dem Lauf weit, aus dem Stand senkrecht
-    if (inp.mag > 0.1) { const sp = T.run * 0.92 * Math.min(1, inp.mag) * f.speedK; f.vx = inp.moveX * sp; f.vz = inp.moveZ * sp; }
+    if (inp.mag > 0.1) {
+      // 4.9.6c: Absprung mit dem Tempo des Laufs (Trägheit), mindestens dem Jogg-Tempo der Auslenkung
+      const sp = Math.max(Math.hypot(f.runVX, f.runVZ), f.gaitJog * 0.92 * Math.min(1, inp.mag) * f.speedK);
+      f.vx = inp.moveX * sp; f.vz = inp.moveZ * sp;
+    }
     // Wandsprung: leichter Abstoß von der Wand (die Luftsteuerung führt zur Wand zurück – so klettert man von Absprung zu Absprung)
     if (wallKick) { f.vx = f.vx * 0.35 + f.wallNX * T.wallKickPush; f.vz = f.vz * 0.35 + f.wallNZ * T.wallKickPush; this.events.push('wallKick', f.wallKicks, f.wallNX, f.wallNZ); }
     if (f.lockId) { f.lockId = ''; this.events.push('lockLost'); }
@@ -1521,15 +1544,53 @@ export class ActionCombatEngine {
     else if (h > f.y && f.vy <= 0.5) this.land(h, w);
   }
 
+  /** 4.9.6c Zieltempo am Boden: Gehen bis zur halben Auslenkung (Stick), darüber Joggen, mit gehaltener Ausweichen-Taste Sprint */
+  private gaitSpeed(mag: number, sprint: boolean): number {
+    const f = this.f;
+    if (mag > 0.7) return sprint ? f.gaitSprint : f.gaitJog;
+    return 0.5 + (f.gaitWalk - 0.5) * (mag / 0.7);
+  }
+
+  /**
+   * 4.9.6c Körpergewicht: die Laufgeschwindigkeit folgt dem Ziel mit begrenzter Beschleunigung – Anlaufen in `accelT`, Abbremsen in `brakeT`
+   * (beides unabhängig vom Tempo), Richtungswechsel zügiger (bis 2,6-fach bei einer Kehrtwende), damit die Figur nicht seitlich wegrutscht.
+   */
+  private approachRun(tx: number, tz: number, dt: number) {
+    const f = this.f;
+    const dx = tx - f.runVX, dz = tz - f.runVZ;
+    const d = Math.hypot(dx, dz);
+    if (d < 1e-4) { f.runVX = tx; f.runVZ = tz; return; }
+    const cur = Math.hypot(f.runVX, f.runVZ), tgt = Math.hypot(tx, tz);
+    const cos = cur > 0.1 && tgt > 0.1 ? (f.runVX * tx + f.runVZ * tz) / (cur * tgt) : 1;
+    const turnK = 1 + (1 - cos) * 0.8;
+    // Bremsen linear (fester Bezug: das Jogg-Tempo der Figur, darüber das aktuelle) – sonst liefe das Abbremsen exponentiell aus (≈ 0,8 s);
+    // aus dem Joggen steht die Figur nach `brakeT`, aus dem Gehen schneller, aus dem Sprint etwas später
+    const a = (tgt < cur || cos < 0 ? Math.max(cur, f.gaitJog * f.speedK, 1) / T.brakeT : Math.max(tgt, 1) / T.accelT) * turnK;
+    const step = a * dt;
+    if (step >= d) { f.runVX = tx; f.runVZ = tz; }
+    else { f.runVX += (dx / d) * step; f.runVZ += (dz / d) * step; }
+  }
+
+  /** 4.9.6c: Schwung aus Sprung oder Dash als Laufgeschwindigkeit übernehmen (höchstens Sprint-Tempo) */
+  private carryRun(vx: number, vz: number) {
+    const f = this.f;
+    const sp = Math.hypot(vx, vz), cap = f.gaitSprint * f.speedK;
+    const k = sp > cap ? cap / sp : 1;
+    f.runVX = vx * k; f.runVZ = vz * k;
+  }
+
   private stepGround(inp: ActionInput, dt: number, w: ActionWorld) {
     const f = this.f;
     let vx = 0, vz = 0;
     const hard = !Number.isNaN(inp.hardLockYaw);
     if (inp.mag > 0.05) {
-      const sp = (inp.mag > 0.7 ? T.run : 0.6 + 1.6 * (inp.mag / 0.7)) * f.speedK * (f.speedT > 0 ? 1.15 : 1);
+      const sp = this.gaitSpeed(inp.mag, inp.sprint) * f.speedK * (f.speedT > 0 ? 1.15 : 1);
       vx = inp.moveX * sp; vz = inp.moveZ * sp;
       this.turnTo(hard && inp.mag < 0.7 ? inp.hardLockYaw : Math.atan2(inp.moveX, inp.moveZ), dt, 12);
     } else if (hard) this.turnTo(inp.hardLockYaw, dt, 8);
+    // 4.9.6c Körpergewicht: Anlaufen und Abbremsen brauchen ~0,3 s (statt sofort einzurasten); Kehrtwenden etwas zügiger als ein voller Stopp
+    this.approachRun(vx, vz, dt);
+    vx = f.runVX; vz = f.runVZ;
     f.vx = vx; f.vz = vz;
     const mx = (vx + f.kx) * dt, mz = (vz + f.kz) * dt;
     this.decayKnock(dt);
@@ -1576,6 +1637,8 @@ export class ActionCombatEngine {
     else this.groundFollow(dt, w);
     if (f.dashT <= 0 && f.phase === 'dash') {
       f.phase = f.grounded ? 'ground' : 'air';
+      // 4.9.6c: aus dem Dash heraus weiterlaufen (gehaltene Taste: Sprint), statt nach dem Soru-Schritt stehenzubleiben
+      if (f.grounded) this.carryRun(f.dashX * sp, f.dashZ * sp);
       // in der Luft trägt der Dash-Schwung weiter
       if (!f.grounded) { f.vx = f.dashX * T.airSpeed; f.vz = f.dashZ * T.airSpeed; }
       f.dashAir = false;
@@ -1663,6 +1726,8 @@ export class ActionCombatEngine {
     f.y = h; f.vy = 0;
     f.grounded = true; f.airT = 0; f.jumps = 0; f.airDashes = 0; f.airIdx = 0; f.hover = 0;
     f.wallKicks = 0; f.wallT = 9;
+    // 4.9.6c: der Lauf geht nach der Landung mit dem Schwung weiter (höchstens Sprint-Tempo), statt aus dem Stand neu anzulaufen
+    if (f.phase === 'air') this.carryRun(f.vx, f.vz);
     f.vx = 0; f.vz = 0;
     this.events.push('land', fall);
     if (f.phase === 'air') { f.phase = 'ground'; return; }

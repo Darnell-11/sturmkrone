@@ -867,14 +867,18 @@ export class CharacterRig {
       const L = _hA.distanceTo(_hB.setFromMatrixPosition(la.matrixWorld)) + _hB.distanceTo(_hC.setFromMatrixPosition(hn.matrixWorld));
       if (kind === 1 || kind === 2) {
         const P = kind === 1 ? HOLD_POSE.staff : HOLD_POSE.book;
+        // 4.9.6c: Kampfbereitschaft im Spiel (Mocap aktiv, nie im Editor): Stab schräg seitlich statt aufrecht vor dem Körper
+        const gw = kind === 1 ? this.mocapK * (this.readyK > 1 ? 1 : this.readyK) : 0, Q = HOLD_POSE.staffWar;
         if (w > 0.01) {
-          _hT.copy(_hA).addScaledVector(_hy, -P.down * L).addScaledVector(_hz, P.fwd * L).addScaledVector(_hx, out * P.out * L);
-          _hP.copy(_hA).addScaledVector(_hx, out * P.pole[0] * L).addScaledVector(_hy, P.pole[1] * L).addScaledVector(_hz, P.pole[2] * L);
+          const dn = P.down + (Q.down - P.down) * gw, fw = P.fwd + (Q.fwd - P.fwd) * gw, ou = P.out + (Q.out - P.out) * gw;
+          _hT.copy(_hA).addScaledVector(_hy, -dn * L).addScaledVector(_hz, fw * L).addScaledVector(_hx, out * ou * L);
+          _hP.copy(_hA).addScaledVector(_hx, out * (P.pole[0] + (Q.pole[0] - P.pole[0]) * gw) * L).addScaledVector(_hy, (P.pole[1] + (Q.pole[1] - P.pole[1]) * gw) * L)
+            .addScaledVector(_hz, (P.pole[2] + (Q.pole[2] - P.pole[2]) * gw) * L);
           this.reach(ua, la, hn, _hT, _hP);
         }
         if (kind === 1) {
-          const d = HOLD_POSE.staff.dir;
-          _hD.set(0, 0, 0).addScaledVector(_hx, out * d[0]).addScaledVector(_hy, d[1]).addScaledVector(_hz, d[2]).normalize();
+          const d = HOLD_POSE.staff.dir, q = Q.dir;
+          _hD.set(0, 0, 0).addScaledVector(_hx, out * (d[0] + (q[0] - d[0]) * gw)).addScaledVector(_hy, d[1] + (q[1] - d[1]) * gw).addScaledVector(_hz, d[2] + (q[2] - d[2]) * gw).normalize();
           this.turnHand(hn, slot, 0, 1, 0, _hD);
         } else {
           const d = HOLD_POSE.book.palm;
@@ -958,11 +962,16 @@ export class CharacterRig {
     if (!uaL || !uaR) return;
     uaL.updateMatrixWorld(true); uaR.updateMatrixWorld(true);
     _gM.setFromMatrixPosition(uaL.matrixWorld).add(_hA.setFromMatrixPosition(uaR.matrixWorld)).multiplyScalar(0.5);
+    // 4.9.6c: im Spiel (Mocap) führt die Halte-Schicht den Stab seitlich-schräg (`HOLD_POSE.staffWar`) – die Editor-Kampfpose des Stabarms
+    // (schräg zur Körpermitte) weicht dort ganz; im Editor (ohne Mocap) bleibt sie unverändert
+    const staffSt = st === COMBAT_STANCE.grossstab || st === COMBAT_STANCE.fokus;
     for (let s = 0; s < 2; s++) {
       const A = s ? st.r : st.l;
       const ua = this.b[s ? I.upperArmR : I.upperArmL], la = this.b[s ? I.lowerArmR : I.lowerArmL], hn = this.b[s ? I.handR : I.handL];
       const slot = s ? sl.r : sl.l, wpn = s ? wr : wl;
       if (!A || !ua || !la || !hn || !slot) continue;
+      const aw = staffSt && s === 1 ? w * (1 - this.mocapK) : w;
+      if (aw < 0.01) continue;
       const out = s ? -1 : 1;
       ua.updateMatrixWorld(true);
       _hsave[0].copy(ua.quaternion); _hsave[1].copy(la.quaternion); _hsave[2].copy(hn.quaternion);
@@ -984,10 +993,10 @@ export class CharacterRig {
           if (A.palm) { _gU.copy(_gW); this.rollPalm(hn, slot, _gD, _gU, 1); }
         } else if (A.palm) { _gU.copy(_gW); this.turnHand(hn, slot, 0, 0, -1, _gU); }
       }
-      if (w < 0.999) {
-        _hq.copy(ua.quaternion); ua.quaternion.copy(_hsave[0]).slerp(_hq, w);
-        _hq.copy(la.quaternion); la.quaternion.copy(_hsave[1]).slerp(_hq, w);
-        _hq.copy(hn.quaternion); hn.quaternion.copy(_hsave[2]).slerp(_hq, w);
+      if (aw < 0.999) {
+        _hq.copy(ua.quaternion); ua.quaternion.copy(_hsave[0]).slerp(_hq, aw);
+        _hq.copy(la.quaternion); la.quaternion.copy(_hsave[1]).slerp(_hq, aw);
+        _hq.copy(hn.quaternion); hn.quaternion.copy(_hsave[2]).slerp(_hq, aw);
       }
       this.shareTwist(s);
       ua.updateMatrixWorld(true);

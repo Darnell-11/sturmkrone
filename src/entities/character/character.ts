@@ -52,7 +52,7 @@ const EYE_CLOSE_CH = channelIndex('eyeClose');
 import type { AuditLayer } from './audit';
 import { maskEngine, type MaskLayer } from './bodyMask';
 import { legsOnly } from './mocap';
-import { MOCAP_ALIAS, MOCAP_LOCO, MOCAP_TUNING, isMc, mcId, mcName, mocapLocoFor, mocapLocoScale, mocapStepsBetween, type MocapId } from '../../data/mocap496b';
+import { MOCAP_ALIAS, MOCAP_LOCO, MOCAP_TUNING, isMc, mcId, mcName, mocapGait, mocapLocoFor, mocapLocoScale, mocapStepsBetween, type MocapGait, type MocapId } from '../../data/mocap496b';
 
 /** Umhang: weht beim Laufen nach hinten, flattert leicht in Wellen; oben am Nacken bleibt er fest (Gewicht capeK) */
 const CAPE_GLSL = /* glsl */ `
@@ -196,6 +196,7 @@ export class Character {
     const stride = Math.min(1.4, Math.max(0.7, 0.5 + speed * 0.12));
     if (this.stepAcc >= stride) {
       this.stepAcc -= stride;
+      this.stepCount++; this.stepSpeed = speed;
       audio.play('step', this.stepVol * Math.min(1.2, 0.6 + speed * 0.1), { x, y: y + 0.1, z });
     }
   }
@@ -1240,6 +1241,9 @@ export class Character {
   mcCur: MocapId | null = null;
   /** Schritt-Ereignis eines Mocap-Lauf-Clips (frame-genau am Fußaufsatz); ohne Abnehmer spielt die Figur den Schritt selbst */
   onMocapStep: ((foot: 'L' | 'R', speed: number) => void) | null = null;
+  /** 4.9.6c: Zähler der Fußaufsätze (Mocap frame-genau, sonst nach Schrittweite) und Tempo dabei (m/s) – Schritt-Impuls der Kamera */
+  stepCount = 0;
+  stepSpeed = 0;
   /** Fenster-Wiedergabe: Clip-Zeit (s), an der der Clip anhält (−1 = keine) */
   private winEnd = -1;
   private winHold = true;
@@ -1318,6 +1322,7 @@ export class Character {
 
   /** Fußaufsatz eines Mocap-Lauf-Clips */
   private mocapStep(foot: 'L' | 'R') {
+    this.stepCount++; this.stepSpeed = this.locoMps;
     if (this.onMocapStep) { this.onMocapStep(foot, this.locoMps); return; }
     if (this.stepVol <= 0) return;
     const p = this.holder.position;
@@ -1396,6 +1401,9 @@ export class Character {
     if (this.currentName in WALK_NATURAL) a.timeScale = Math.max(0.4, Math.min(2.1, mps / WALK_NATURAL[this.currentName]));
     else if (this.currentName === 'Running_A') a.timeScale = Math.max(0.6, Math.min(1.7, mps / 5.9));
   }
+
+  /** 4.9.6c: Gangarten dieser Figur (m/s) aus der natürlichen Schrittlänge ihrer Mocap-Lauf-Clips (Grundfigur und Weltmaß) */
+  gait(out: MocapGait): MocapGait { return mocapGait(this.female, this.holder.scale.y * this.rig.scale.y, out); }
 
   /** Fortschritt der aktuellen Animation 0 … 1 */
   get progress() {

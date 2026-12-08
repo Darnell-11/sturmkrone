@@ -1,5 +1,27 @@
 # Was ist neu
 
+## 4.9.6c – Teil 1: Aura & Gewicht der Spielfigur, tiefere Kino-Schulterkamera, hörbarer Ton auf GitHub Pages, feinere Haare und Stoffe im Hafenlicht (08.12.2026)
+
+**Was du siehst**
+- **Kein Zeitraffer mehr:** Gehen (1,6 – 1,8 m/s), Joggen mit W (3,1 – 3,5 m/s) und Sprint nur mit gehaltener Umschalt-Taste (4,6 – 5,0 m/s). Die Lauf-Clips spielen dabei immer mit 0,90 – 1,03-facher Geschwindigkeit – die Beine rasen nicht mehr und die Füße rutschen nicht.
+- **Gewicht statt Schlittschuh:** Anlaufen und Abbremsen dauern rund 0,28 s, auch nach einer Landung oder einem Dash nimmt die Figur ihren Schwung mit.
+- **Stolze Haltung:** Gehen, Joggen und Sprint sind aufgerichtet – Brust offen, Kopf hoch, Blick nach vorn statt zum Boden.
+- **Magierstab:** In der Kampfhaltung im Spiel hält die Figur den Stab seitlich vor der Hüfte, nicht mehr vor dem Gesicht. Die Posen im Charakter-Editor bleiben unverändert.
+- **Kino-Schulterkamera:** tiefer auf Schulterhöhe, leicht über die rechte Schulter, Blick zum Horizont. Abstand fest zwischen 2,1 und 4,6 m (Standard 3,2 m), auch beim Zoomen und bei der Zielerfassung. Jeder Schritt gibt der Kamera einen ganz leisen, gedämpften Impuls.
+- **Ton auf GitHub Pages:** Hafen-Atmosphäre, Schritte, Dash, Säbelhiebe und schwere Treffer sind deutlich lauter und werden vorab geladen; die Hafen-Schleife startet zuverlässig neu, sobald sie geladen ist. Der Ton beginnt mit dem ersten Klick oder Tastendruck.
+- **Haare und Kleidung im Hafenlicht:** feine Glanzlinien entlang der Haarsträhnen, kein blaues Aufleuchten der Haare mehr bei normalen Angriffen, sichtbares Leinengewebe und Lederkörnung statt glattem Plastik. Nur in der Welt – der Editor sieht aus wie bisher.
+
+**Was sich für dich ändert**
+- Hauptmenü weiter unter 7 Sekunden (gemessen 6,55 / 6,69 s), keine neuen Shader-Programme (Menü 92, Hafen 95, Editor 108), 0 Meshy-Credits, Spielstand unverändert.
+
+**Technik (für Entwickler)**
+- **Gangarten:** `ACTION_TUNING` walk 1,7 / run 3,4 / sprint 4,8, `accelT` 0,3, `brakeT` 0,28 (`data/actionKit.ts`); je Figur `ActionCombatEngine.setGait(walk, jog, sprint)` aus `Character.gait()` → `mocapGait` (natürliches Clip-Tempo × 0,96, in die Bänder geklemmt und danach in [0,90; 1,03] × Clip-Tempo, damit die Füße nie rutschen); Sprint nur über `ActionInput.sprint` (`playerFoot`: Stick > 0,7 und gehaltene Ausweich-Taste). Trägheit über `runVX/runVZ` (`approachRun`: Anlaufen linear in `accelT`, Bremsen linear mit festem Bezug Jogg-Tempo in `brakeT`), Schwung nach Landung/Dash über `carryRun`.
+- **Haltung:** `POSE_FIX` im Pack-Skript richtet Rumpf und Hals von 02/03/04 auf (Joggen: Rumpf 25,7° → 16,7°, Kopf-Blick −5,5° → −1,1°; Sprint: 20° → 14,8°, −14,8° → −3,2°), neu gepacktes `mocap496b.glb`. Stab: `HOLD_POSE.staffWar`, gewichtet mit `mocapK × readyK` (im Editor ist `mocapK` 0).
+- **Kamera:** `FOOT_CAM` (`minDist` 2,1, `maxDist` 4,6, `pitch` 0,09, `lookY` 1,42), Stufen `explore` 3,2 m / Höhe 1,32 und `melee` 3,4 m / 1,34 (Linse ≈ 1,6 m); `ShoulderCamRig.distFor` klemmt hart; Schritt-Impuls `step(speed)` → `bobY` (kritisch gedämpft, `stepDip` 1,6 cm × Tempo-Anteil, nie am Steuerrad), ausgelöst über `Character.stepCount`.
+- **Audio:** Pegel in `public/audio/496b/manifest.json` und `scripts/audio/build_496b_audio.py` (Hafen −12 → −4 dB, Schritte −17/−18 → −8, Dash −12 → −6, Hiebe −13/−11 → −6/−5, schwerer Treffer −10 → −5, Zauber −12 → −6), Vorladen `MOCAP_SFX_PRELOAD` nach dem Vorwärmen, Hafen-Bett-Wiederholung alle 0,4 s, solange es fehlt. Pfade liefen schon über `import.meta.env.BASE_URL`, die Freigabe über pointerdown/keydown/touchend.
+- **Shader:** Welt-Kennung `uHeroWorld.w` (die Welt addiert `HERO_WORLD_MARK` 0,001, Schwelle `HERO_DETAIL_GATE` 1,0005, Bühnen halten genau 1) schaltet drei reine GLSL-Zusätze im `SK_CHAR`-Zweig: Stoff-Web und Leder-Körnung (Bildraum-Normalen aus Höhenrauschen im Objektraum, Ausblenden nach Bildpunktgröße), anisotrope Strähnen-Glanzlinie und eine farbtreue Sperre gegen kühle Randlichter am Haar. Keine Karten, kein `#define`, kein Schlüssel-Anteil.
+- **Prüfung:** `tests/phase496cAuraCameraAudioDetail.test.ts` (12 Tests), 1 761 Tests grün, `tsc` sauber, 655/655 geschützte Dateien bit-gleich, Prüfbogen `qa_tmp/496c1/check.jpg` (Messung `measure.js`, Bilder `shots.js`, Bogen `make_check.py`).
+
 ## 4.9.6b – Echtes Motion-Capture der Spielfigur, Anime-Takt im Kampf, Sichtfeld-Kick bei Sprint und Dash, eigene Schritt- und Kampfklänge, klarere Kleidung im Hafenlicht (08.12.2026)
 
 **Was du siehst**

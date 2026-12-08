@@ -33,8 +33,11 @@ import { decisiveHit } from '../../graphics/formCinema';
 import { SABRE_COLORS, isDirectorAction, isKinoStyle, isSabreStyle } from '../../graphics/endgameDirector';
 import { SABRE_TUNING, sabreMotionOf } from '../../data/sabreForms';
 import { TRAIL_SABRE, type TrailLook } from '../../render/weaponTrail';
-import { MOCAP_SFX, MOCAP_TUNING, MOCAP_WINDOW, animeWarp, mcName, mocapAttackOf, mocapCombatIdle, mocapMarks, mocapSwingSfx, type MocapId } from '../../data/mocap496b';
+import { MOCAP_SFX, MOCAP_TUNING, MOCAP_WINDOW, animeWarp, mcName, mocapAttackOf, mocapCombatIdle, mocapMarks, mocapSwingSfx, type MocapGait, type MocapId } from '../../data/mocap496b';
 import { audio } from '../../audio/audio';
+
+/** 4.9.6c: Arbeitsobjekt der Gangarten (je Schritt überschrieben) */
+const GAIT: MocapGait = { walk: 0, jog: 0, sprint: 0 };
 
 /** Zustand für Welt und HUD (wie vor 4.6A) */
 type FootState = 'move' | 'roll' | 'attack' | 'block' | 'charge' | 'hurt' | 'down';
@@ -590,6 +593,10 @@ export class PlayerFoot implements PlayerTarget {
     inp.heavy = input.pressed('heavy');
     inp.jump = input.pressed('jump') && !(this.jumpBlocked && input.pressed('interact'));
     inp.dash = input.pressed('dodge');
+    // 4.9.6c: gehaltene Ausweichen-Taste = Sprint (nach dem Soru-Dash läuft die Figur im Sprint weiter); Gangarten aus der Schrittlänge der Figur
+    inp.sprint = inp.mag > 0.7 && input.down('dodge');
+    const gt = this.char.gait(GAIT);
+    this.engine.setGait(gt.walk, gt.jog, gt.sprint);
     // 4.7B: zehn Formen (1 – 5, Umschalt + 1 – 5, Touch-Seiten, Klick in der Leiste über `queueForm`)
     inp.skill = 0;
     for (let i = 0; i < 10; i++) if (input.pressed(ART_ACTIONS[i])) { inp.skill = i + 1; break; }

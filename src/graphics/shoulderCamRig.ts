@@ -1,7 +1,7 @@
 // 4.93A-Fix – 4-Stufen-Kamera-Rig (rein, ohne three.js; getestet). Die Welt wählt je Bild die Stufe, das Rig führt Abstand, Sichtfeld, Höhe,
 // Schulterversatz, Neigung und Seitwinkel weich nach (Zero-GC) und liefert dazu Sprint-Roll und Treffer-Stoß:
 //
-//   1. Erkundung / Deck      Schulterkamera ~2,4 m, Sichtfeld 58°
+//   1. Erkundung / Deck      Schulterkamera ~3,2 m (4.9.6c: Kino-Abstand, tief auf Schulterhöhe), Sichtfeld 58°
 //   2. Nahkampf              ~3,4 m mit Sprint-Roll (die Kamera neigt sich in Sprint und Ausweichrolle) und Hit-Punch (kurzer Zoom-Stoß)
 //   3. Deckgefecht           diagonal überhöht: seitlich versetzt (≈ 32°), höher und weiter, damit Enterkampf und Deck im Bild sind
 //   4. Steuerrad-Kommando    weicher 0,35-s-Übergang auf das erhöhte Achterdeck, Sichtfeld 62°
@@ -31,11 +31,24 @@ export interface CamStageSpec {
 }
 
 export const CAM_STAGES: Readonly<Record<CamStage, CamStageSpec>> = Object.freeze({
-  explore: Object.freeze({ label: 'Erkundung / Deck', dist: 2.4, fov: 58, height: 1.55, side: 0.55, pitchMin: 0.08, yawOffset: 0, blend: 0.45 }),
-  melee: Object.freeze({ label: 'Nahkampf', dist: 3.4, fov: 60, height: 1.5, side: 0.35, pitchMin: 0.14, yawOffset: 0, blend: 0.3 }),
-  deckBattle: Object.freeze({ label: 'Deckgefecht (diagonal überhöht)', dist: 5.2, fov: 60, height: 2.4, side: 0.9, pitchMin: 0.42, yawOffset: 0.56, blend: 0.5 }),
+  explore: Object.freeze({ label: 'Erkundung / Deck', dist: 3.2, fov: 58, height: 1.32, side: 0.52, pitchMin: 0.05, yawOffset: 0, blend: 0.45 }),
+  melee: Object.freeze({ label: 'Nahkampf', dist: 3.4, fov: 60, height: 1.34, side: 0.36, pitchMin: 0.08, yawOffset: 0, blend: 0.3 }),
+  deckBattle: Object.freeze({ label: 'Deckgefecht (diagonal überhöht)', dist: 4.4, fov: 60, height: 2.0, side: 0.75, pitchMin: 0.3, yawOffset: 0.5, blend: 0.5 }),
   helm: Object.freeze({ label: 'Steuerrad-Kommando (erhöhtes Achterdeck)', dist: 0.3, fov: 62, height: 2.2, side: 0, pitchMin: 0.3, yawOffset: 0, blend: 0.35 }),
 });
+
+/**
+ * 4.9.6c Kino-Schulterkamera zu Fuß: Abstand hart zwischen `minDist` und `maxDist` (auch mit Mausrad-Zoom, Zielerfassung und Treffer-Stoß –
+ * nie mehr die Ameisen-Perspektive), Standard-Neigung `pitch` (rad, flach: die Linse steht mit Drehpunkt 1,32 m bei ≈ 1,6 m = Schulterhöhe,
+ * Horizont knapp über der Bildmitte), Höhe des Blickpunkts über den Füßen
+ * `lookY` (Brust/Schulter), Zoom-Spanne des Spielers als Faktor auf den Stufen-Abstand. Schritt-Impuls: beim Aufsetzen eines Fußes sinkt die
+ * Kamera kurz um `stepDip` × Tempo-Anteil (m) und federt kritisch gedämpft (`stepHz`) zurück – Lage UND Blickpunkt gemeinsam, also keine Nickbewegung.
+ */
+export const FOOT_CAM = {
+  minDist: 2.1, maxDist: 4.6, pitch: 0.09, pitchMax: 1.0, lookY: 1.42,
+  zoomMin: 0.66, zoomMax: 1.42,
+  stepDip: 0.016, stepHz: 2.6,
+} as const;
 
 /** Sichtfeld-Zuschlag im Hochformat (Grad) – schmale Bildschirme brauchen mehr Rundumsicht */
 export const PORTRAIT_FOV = 12;
@@ -46,11 +59,11 @@ export const CAM_FEEL = {
   /** Treffer-Stoß: Sichtfeld (Grad), Abstand (m), Abklingen (1/s) */
   punchFov: -3.2, punchDist: -0.28, punchDecay: 11,
   /**
-   * 4.9.6b: Sichtfeld-Kick – Sprint bis +4° (weich über das Lauftempo `sprintFrom` … `sprintFull` m/s), Dash/Soru +7° sofort und rasch abklingend
+   * 4.9.6b: Sichtfeld-Kick – Sprint bis +4° (weich über das Lauftempo `sprintFrom` … `sprintFull` m/s; 4.9.6c: Sprint jetzt 4,6 – 5 m/s), Dash/Soru +7° sofort und rasch abklingend
    * (1/s); alles zusammen höchstens `fovCap` (Kamera-Engine: nie mehr als +8°). Trägheit: die Wunschlage folgt mit `follow` 1/s, im Sprint
    * etwas träger (`followSprint`) – die Figur zieht leicht vor, ohne Schaukeln (keine Feder, nur Glättung).
    */
-  sprintFov: 4, sprintFrom: 4.2, sprintFull: 6.4, dashFov: 7, dashDecay: 5.5, fovCap: 8, follow: 10, followSprint: 7.5,
+  sprintFov: 4, sprintFrom: 3.9, sprintFull: 4.8, dashFov: 7, dashDecay: 5.5, fovCap: 8, follow: 10, followSprint: 7.5,
 } as const;
 
 /** Was die Welt je Bild meldet */
@@ -103,8 +116,26 @@ export class ShoulderCamRig {
   sprintK = 0;
   dashK = 0;
 
+  /** 4.9.6c Schritt-Impuls: Absenkung der Kamera (m, ≤ 0) und ihre Geschwindigkeit */
+  bobY = 0;
+  private bobV = 0;
+  readonly stepStats = { steps: 0 };
+
   /** 4.9.6b: Dash/Soru beginnt – Sichtfeld springt um `dashFov` auf und klingt rasch ab (nicht am Steuerrad) */
   dash() { if (this.stage !== 'helm') this.dashK = 1; }
+
+  /**
+   * 4.9.6c: ein Fuß setzt auf (`speed` m/s) – kurzer, gewichtiger Mikro-Impuls nach unten (Gehen kaum spürbar, Sprint deutlicher), am Steuerrad nie.
+   * Als Geschwindigkeits-Stoß auf eine kritisch gedämpfte Feder: kein Nachschwingen, keine Seekrankheit.
+   */
+  step(speed: number) {
+    if (this.stage === 'helm' || !(speed > 0.5)) return;
+    const k = Math.min(1, speed / 5);
+    const w = FOOT_CAM.stepHz * Math.PI * 2;
+    // Stoß so, dass die tiefste Stelle bei ≈ stepDip · k liegt (kritisch gedämpft: Maximum = v / (ω · e))
+    this.bobV = Math.min(this.bobV, -FOOT_CAM.stepDip * k * w * Math.E);
+    this.stepStats.steps++;
+  }
 
   /** Stufe wählen; ein Wechsel startet den Übergang von den aktuellen Werten */
   setStage(next: CamStage) {
@@ -166,6 +197,15 @@ export class ShoulderCamRig {
     if (this.cutRollV !== 0) { this.cutRollV *= Math.exp(-d * 10); if (Math.abs(this.cutRollV) < 1e-4) this.cutRollV = 0; }
     this.roll = this.baseRoll + (rollable ? this.cutRollV : 0);
     if (this.punchK > 0) this.punchK = Math.max(0, this.punchK - d * CAM_FEEL.punchDecay * Math.max(0.2, this.punchK));
+    // 4.9.6c Schritt-Impuls: kritisch gedämpfte Feder (halbimplizit, stabil bis 0,1 s)
+    if (this.bobV !== 0 || this.bobY !== 0) {
+      const w = FOOT_CAM.stepHz * Math.PI * 2;
+      this.bobV += (-w * w * this.bobY - 2 * w * this.bobV) * d;
+      this.bobY += this.bobV * d;
+      if (this.bobY > 0) { this.bobY = 0; if (this.bobV > 0) this.bobV = 0; }
+      if (this.bobY < -FOOT_CAM.stepDip * 1.5) this.bobY = -FOOT_CAM.stepDip * 1.5;
+      if (Math.abs(this.bobY) < 1e-5 && Math.abs(this.bobV) < 1e-4) { this.bobY = 0; this.bobV = 0; }
+    }
   }
 
   /** Sichtfeld inklusive Hochformat und Treffer-Stoß (Grad) */
@@ -174,6 +214,11 @@ export class ShoulderCamRig {
   get kickFov(): number { return Math.min(CAM_FEEL.fovCap, CAM_FEEL.sprintFov * this.sprintK + CAM_FEEL.dashFov * this.dashK); }
   /** 4.9.6b: Folgetempo der Wunschlage (1/s) – im Sprint etwas träger */
   get followRate(): number { return CAM_FEEL.follow + (CAM_FEEL.followSprint - CAM_FEEL.follow) * this.sprintK; }
-  /** Abstand inklusive Zoom des Spielers (Faktor) und Treffer-Stoß (m) */
-  distFor(zoomK: number): number { return Math.max(0.6, this.dist * (Number.isFinite(zoomK) && zoomK > 0 ? zoomK : 1) + CAM_FEEL.punchDist * this.punchK); }
+  /** Abstand inklusive Zoom des Spielers (Faktor) und Treffer-Stoß (m); zu Fuß hart in [`minDist`, `maxDist`] (4.9.6c, am Steuerrad frei) */
+  distFor(zoomK: number, extra = 0): number {
+    const z = Number.isFinite(zoomK) && zoomK > 0 ? Math.min(FOOT_CAM.zoomMax, Math.max(FOOT_CAM.zoomMin, zoomK)) : 1;
+    const d = this.dist * z + CAM_FEEL.punchDist * this.punchK + (Number.isFinite(extra) ? extra : 0);
+    if (this.stage === 'helm') return Math.max(0.6, d);
+    return d < FOOT_CAM.minDist ? FOOT_CAM.minDist : d > FOOT_CAM.maxDist ? FOOT_CAM.maxDist : d;
+  }
 }

@@ -410,6 +410,11 @@ export const ARM_RELAX = {
  */
 export const HOLD_POSE = {
   staff: { down: 0.66, fwd: 0.34, out: 0.3, dir: [0.22, 1, 0.08] as const, pole: [0.5, -0.5, -0.35] as const, busyAim: 0.55 },
+  /**
+   * 4.9.6c: Stab und Zepter in der Kampfbereitschaft IM SPIEL (nur unter Mocap, nie im Editor – die C2.5-Posen bleiben): Hand seitlich vor der
+   * Hüfte, der Stab schräg nach außen-vorn geneigt, damit er aus keiner Richtung vor dem Gesicht steht
+   */
+  staffWar: { down: 0.62, fwd: 0.36, out: 0.5, dir: [0.72, 0.66, 0.22] as const, pole: [0.85, -0.45, -0.3] as const },
   book: { down: 0.58, fwd: 0.52, out: -0.2, palm: [0.12, 1, -0.5] as const, pole: [0.45, -0.6, -0.1] as const },
   two: { grip: 0.56 },
   /**
