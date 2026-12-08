@@ -33,6 +33,8 @@ import { decisiveHit } from '../../graphics/formCinema';
 import { SABRE_COLORS, isDirectorAction, isKinoStyle, isSabreStyle } from '../../graphics/endgameDirector';
 import { SABRE_TUNING, sabreMotionOf } from '../../data/sabreForms';
 import { TRAIL_SABRE, type TrailLook } from '../../render/weaponTrail';
+import { MOCAP_SFX, MOCAP_TUNING, MOCAP_WINDOW, animeWarp, mcName, mocapAttackOf, mocapCombatIdle, mocapMarks, mocapSwingSfx, type MocapId } from '../../data/mocap496b';
+import { audio } from '../../audio/audio';
 
 /** Zustand für Welt und HUD (wie vor 4.6A) */
 type FootState = 'move' | 'roll' | 'attack' | 'block' | 'charge' | 'hurt' | 'down';
@@ -227,6 +229,17 @@ export class PlayerFoot implements PlayerTarget {
   /** 4.93A-Fix: läuft gerade die Ausweichrolle (Kamera: Sprint-Roll) */
   get dodging(): boolean { return this.anim === 'dash'; }
   private moveAction: AnimationAction | null = null;
+  /**
+   * 4.9.6b: laufender Mocap-Angriff – Clip, Schwungfenster des Clips und Trefferfenster der Engine (Anteile), Klang-Marke. Die Zeit verzerrt
+   * `animeWarp`: der Clip-Schwung fällt genau auf das Trefferfenster, davor gespanntes Ausholen, danach wuchtiges Auslaufen.
+   */
+  private mcAttack: { id: MocapId; swing: [number, number]; uHit: [number, number]; sfx: boolean } | null = null;
+  /** Zähler der leichten Kette (Einhand: 10 → 11 → 10 …) */
+  private comboN = 0;
+  /** Kampfbereitschaft des letzten Rig-Schritts (Kampfhaltung im Stand) */
+  private fightOn = false;
+  /** Restzeit des Vault-Fensters (s) */
+  private vaultT = 0;
   private moveShown = -1;
   private realSpeed = 0;
   private landT = 0;
@@ -272,6 +285,13 @@ export class PlayerFoot implements PlayerTarget {
     this.fighter = createFighter(this.entityId, action ?? actionStyleOf(style));
     this.engine = new ActionCombatEngine(this.fighter);
     this.world = new FootWorld(this);
+    // 4.9.6b: die Spielfigur trägt echtes Motion-Capture (Editor, Vorschau und NPCs bleiben bei KayKit); Trefferpause und Treffer-Klang der Mocap-Hiebe
+    char.setMocap(true);
+    if (deps.combat) {
+      deps.combat.mocapHit = () => !!this.mcAttack;
+      // schwerer Mocap-Treffer: Klang im Hit-Stop und ein kurzer Mikro-Stoß (der gerichtete Stoß kommt aus `impact` des Kampfsystems)
+      deps.combat.onMocapHeavy = (x, y, z) => { if (!this.mcAttack) return; audio.sample(MOCAP_SFX.hitHeavy, 1, { x, y, z }); this.deps.shake?.(0.22); };
+    }
   }
 
   get combat(): CombatSystem | null { return this.deps.combat; }
@@ -669,8 +689,17 @@ export class PlayerFoot implements PlayerTarget {
           const at = this.tmpV.set(f.x, f.y, f.z);
           if (e.a >= 2) { fx?.shockwave(at, 1.8, st.color); afx?.afterimage(f.x, f.y - 0.3, f.z, st.color, 0.25, 0.9); }
           else fx?.puff(at, 6);
-          this.char.playClip('Jump_Start', { loop: false, speed: e.a >= 2 ? 2.2 : 1.7, fade: FADE.air, restart: true });
-          this.anim = 'jump';
+          // 4.9.6b: Vault über Kante/Hindernis im Lauf, sonst der Absprung des Mocap-Sprungs; ohne Mocap KayKit
+          const T = MOCAP_TUNING, Wv = MOCAP_WINDOW.vault, Wj = MOCAP_WINDOW.jumpUp;
+          if (e.a < 2 && this.realSpeed > T.jogFrom && this.char.mocapReady && this.vaultAhead() && this.char.playWindow('07_vault', Wv[0], Wv[1], T.vaultDur, { fade: 0.1, hold: true })) {
+            this.anim = 'vault';
+            this.vaultT = T.vaultDur;
+          } else {
+            if (!this.char.playWindow('05_jump_air', Wj[0], Wj[1], e.a >= 2 ? 0.26 : 0.34, { fade: FADE.air, hold: true })) {
+              this.char.playClip('Jump_Start', { loop: false, speed: e.a >= 2 ? 2.2 : 1.7, fade: FADE.air, restart: true });
+            }
+            this.anim = 'jump';
+          }
           this.moveShown = -1;
           this.setTrail(false);
           break;
@@ -679,10 +708,15 @@ export class PlayerFoot implements PlayerTarget {
           // 4.6F: federndes In-die-Knie-Gehen (Aufprall in m/s)
           this.char.land(e.a);
           if (e.a > 7) { fx?.puff(this.tmpV.set(f.x, f.y, f.z), 10); this.deps.shake?.(Math.min(0.35, e.a * 0.02)); }
-          if (f.phase === 'ground' && e.a > 5) { this.char.playClip('Jump_Land', { loop: false, speed: 1.6, fade: FADE.land, restart: true }); this.anim = 'land'; this.landT = 0.25; }
+          if (f.phase === 'ground' && (e.a > 5 || this.anim === 'vault')) {
+            const Wl = MOCAP_WINDOW.jumpLand;
+            if (!this.char.playWindow('05_jump_air', Wl[0], Wl[1], 0.3, { fade: FADE.land, hold: true })) this.char.playClip('Jump_Land', { loop: false, speed: 1.6, fade: FADE.land, restart: true });
+            this.anim = 'land'; this.landT = 0.25;
+          } else if (this.anim === 'vault') this.anim = '';
+          this.vaultT = 0;
           break;
         }
-        case 'fall': if (f.phase === 'air') { this.char.playClip('Jump_Idle', { loop: true, fade: FADE.air }); this.anim = 'fall'; } break;
+        case 'fall': if (f.phase === 'air' && this.anim !== 'vault') { this.fallPose(FADE.air); this.anim = 'fall'; } break;
         case 'wallKick': {
           // 4.6H Wandsprung: Staub und Nachbild an der Wand (hinter der Figur, entgegen der Wandnormale), Mantel schlägt nach unten
           const at = this.tmpV.set(f.x - e.b * 0.4, f.y + 0.6, f.z - e.c * 0.4);
@@ -701,7 +735,12 @@ export class PlayerFoot implements PlayerTarget {
         }
         case 'dash': {
           const back = e.b === 1;
-          this.char.playClip(back ? 'Dodge_Backward' : 'Dodge_Forward', { loop: false, speed: 0.38 / Math.max(0.12, f.dashDur), fade: FADE.dodge, restart: true });
+          // 4.9.6b: Soru – der explosive Antritt des Mocap-Hechtsprungs über die Dash-Dauer gerafft, mit eigenem Dash-Klang
+          const Wd = MOCAP_WINDOW.dash;
+          if (back || !this.char.playWindow('06_dash', Wd[0], Wd[1], Math.max(0.12, f.dashDur), { fade: FADE.dodge, hold: true })) {
+            this.char.playClip(back ? 'Dodge_Backward' : 'Dodge_Forward', { loop: false, speed: 0.38 / Math.max(0.12, f.dashDur), fade: FADE.dodge, restart: true });
+          }
+          audio.sample(MOCAP_SFX.dash, 0.95, { x: f.x, y: f.y + 1, z: f.z });
           this.anim = 'dash';
           this.moveShown = -1;
           this.setTrail(false);
@@ -957,7 +996,17 @@ export class PlayerFoot implements PlayerTarget {
 
   /** Clip eines Angriffs starten; die Zeit hält danach `syncClip` an der Engine fest */
   private startClip(mv: ActionMove, chain: boolean) {
-    this.moveAction = this.char.playSynced(mv.clip, chain ? FADE.chain : FADE.move);
+    // 4.9.6b: Hiebe mit Klinge und Magie als Mocap (Fäuste, Tritte, Drehungen, Regie-Formen und Ultimates bleiben bei ihren Clips)
+    this.comboN = chain ? this.comboN + 1 : 0;
+    const id = this.char.mocapReady && !mv.ultimate && !isDirectorAction(mv.id) ? mocapAttackOf(mv.clip, this.comboN) : null;
+    const mk = id ? mocapMarks(id, this.char.female) : null;
+    if (id && mk?.swing) {
+      let h0 = 1, h1 = 0;
+      for (const h of mv.hits) { h0 = Math.min(h0, h.t0 / mv.dur); h1 = Math.max(h1, h.t1 / mv.dur); }
+      if (!(h1 > h0)) { h0 = 0.35; h1 = 0.5; }
+      this.mcAttack = { id, swing: [mk.swing[0], mk.swing[1]], uHit: [h0, h1], sfx: false };
+    } else this.mcAttack = null;
+    this.moveAction = this.char.playSynced(this.mcAttack ? mcName(this.mcAttack.id) : mv.clip, chain ? FADE.chain : FADE.move);
     this.moveShown = this.fighter.moveSeq;
     this.anim = 'move';
     this.syncClip(mv);
@@ -973,8 +1022,41 @@ export class PlayerFoot implements PlayerTarget {
       return;
     }
     const u = Math.max(0, Math.min(0.999, this.fighter.moveT / mv.dur));
+    const mc = this.mcAttack;
+    if (mc) {
+      // Anime-Takt: Ausholen 0,85× → Hieb 1,52× → Auslaufen 0,9×, der Clip-Schwung liegt exakt im Trefferfenster der Engine
+      const k = animeWarp(u, mc.uHit, mc.swing);
+      a.time = Math.min(d - 0.001, k * d);
+      a.timeScale = 0;
+      // Hieb-Klang am Schwung-Scheitel (Beginn des Schwungs: der Klang trägt den Hieb bis zum Treffer)
+      if (!mc.sfx && k >= mc.swing[0]) {
+        mc.sfx = true;
+        const f = this.fighter;
+        audio.sample(mocapSwingSfx(mc.id), 0.9, { x: f.x, y: f.y + 1.2, z: f.z });
+      }
+      return;
+    }
     a.time = Math.min(d - 0.001, (mv.clipFrom + (mv.clipTo - mv.clipFrom) * u) * d);
     a.timeScale = 0;
+  }
+
+  /**
+   * 4.9.6b: Vault-Auslöser – vor der Figur (0,7 … 1,4 m) liegt eine Kante oder ein niedriges Hindernis (0,35 … 1,15 m über den Füßen), über das
+   * der Sprung trägt: erhöhte Fläche (Kiste, Mauer mit Dachfeld) oder ein Blocker, der in Fußhöhe sperrt und darüber frei ist (Zaun, Fass).
+   */
+  private vaultAhead(): boolean {
+    const g = this.world.ground, f = this.fighter;
+    if (!g || !f.grounded) return false;
+    const T = MOCAP_TUNING, sx = Math.sin(f.yaw), sz = Math.cos(f.yaw);
+    for (const dd of [0.7, 1.05, T.vaultReach]) {
+      const x = f.x + sx * dd, z = f.z + sz * dd;
+      const top = g.height(x, z, f.y + T.vaultMaxH + 0.2);
+      const dh = top - f.y;
+      if (Number.isFinite(dh) && dh >= T.vaultMinH && dh <= T.vaultMaxH) return true;
+      const lo = g.constrain(x, z, 0.3, f.y + 0.05, true), hi = g.constrain(x, z, 0.3, f.y + T.vaultMaxH, true);
+      if (Math.hypot(lo.x - x, lo.z - z) > 0.15 && Math.hypot(hi.x - x, hi.z - z) < 0.05) return true;
+    }
+    return false;
   }
 
   private setTrail(on: boolean, color?: string, look?: TrailLook) {
@@ -984,6 +1066,23 @@ export class PlayerFoot implements PlayerTarget {
   }
   /** 4.93B-1-Overhaul: Schlag-Bewegung (Biomechanik) des laufenden Säbel-Hiebs liegt an */
   private strikeOn = false;
+
+  /** Fall-Haltung in der Luft: Mocap-Ausschnitt des Sprung-Clips (gehalten), sonst KayKit */
+  private fallPose(fade: number) {
+    const W = MOCAP_WINDOW.jumpFall;
+    if (!this.char.playWindow('05_jump_air', W[0], W[1], 0.28, { fade, hold: true })) this.char.playClip('Jump_Idle', { loop: true, fade });
+  }
+
+  /**
+   * Stand-Clip: weggesteckte Klinge → locker; 4.9.6b mit Mocap: ruhig → Helden-Stand (01), im Kampf mit gezogener Waffe → Kampfhaltung
+   * Einhand (08, Säbel, Doppelklinge, Faji-Wirker) bzw. Zweihand (09, Großschwert, Langklinge); Fäuste bleiben in ihrer Faust-Haltung.
+   */
+  private idleFor(styleIdle: string, visual: string): string {
+    const calm = this.char.sheathed && styleIdle === 'Melee_2H_Idle' ? 'Idle_A' : styleIdle;
+    if (!this.char.mocapReady || visual === 'faust') return calm;
+    if (!this.fightOn || this.char.sheathed) return mcName('01_idle_hero');
+    return mcName(mocapCombatIdle(visual === 'zweihaender' || visual === 'langklinge'));
+  }
 
   /** Darstellung je Zustand: Angriff (Clip im Takt der Engine), Luft, Dash, Laufen */
   private animate(dt: number) {
@@ -1002,16 +1101,21 @@ export class PlayerFoot implements PlayerTarget {
       let swing = false;
       for (const h of mv.hits) if (!h.projectile && f.moveT >= h.t0 - pre && f.moveT <= h.t1 + post) { swing = true; break; }
       this.setTrail(swing, sabre ? SABRE_COLORS.color : mv.color || st.color, sabre ? TRAIL_SABRE : undefined);
-      const motion = sabre && f.moveKind !== 'ultimate' ? sabreMotionOf(mv.id) : null;
+      // 4.9.6b: unter einem Mocap-Hieb trägt der Clip die Ganzkörper-Bewegung (keine zweite Schlag-Schicht); beim Laufen bleiben die Beine im Lauf
+      const motion = sabre && f.moveKind !== 'ultimate' && !this.mcAttack ? sabreMotionOf(mv.id) : null;
+      this.char.setLegLoco(this.mcAttack ? this.realSpeed : 0);
       this.char.setStrike(motion, f.moveT / Math.max(0.05, mv.dur));
       this.strikeOn = !!motion;
       return;
     }
     if (this.strikeOn) { this.char.setStrike(null, 0); this.strikeOn = false; }
     if (this.trailOn) this.setTrail(false);
+    this.mcAttack = null;
+    this.char.setLegLoco(0);
     if (f.phase === 'air') {
-      if (this.anim !== 'jump' && this.anim !== 'fall') { this.char.playClip('Jump_Idle', { loop: true, fade: FADE.air }); this.anim = 'fall'; }
-      else if (this.anim === 'jump' && f.vy < 0.5) { this.char.playClip('Jump_Idle', { loop: true, fade: 0.2 }); this.anim = 'fall'; }
+      if (this.anim === 'vault') { this.vaultT -= dt; if (this.vaultT > 0) return; this.anim = ''; }
+      if (this.anim !== 'jump' && this.anim !== 'fall') { this.fallPose(FADE.air); this.anim = 'fall'; }
+      else if (this.anim === 'jump' && f.vy < 0.5) { this.fallPose(0.2); this.anim = 'fall'; }
       return;
     }
     if (f.phase === 'block') {
@@ -1030,7 +1134,7 @@ export class PlayerFoot implements PlayerTarget {
         : cur === 'walk' ? (sp > 3.0 ? 'run' : sp < 0.15 ? 'idle' : 'walk')
           : (sp > 3.0 ? 'run' : sp > 0.25 ? 'walk' : 'idle');
     // 4.6G: mit weggesteckter Klinge steht die Figur locker (Idle_A) statt in der Zweihand-Kampfhaltung mit leeren Händen
-    const idleClip = this.char.sheathed && st.idleClip === 'Melee_2H_Idle' ? 'Idle_A' : st.idleClip;
+    const idleClip = this.idleFor(st.idleClip, st.visual);
     if (want === 'idle' && this.anim === 'idle' && idleClip !== this.idleShown) { this.idleShown = idleClip; this.char.playClip(idleClip, { loop: true, fade: 0.45 }); }
     if (want !== this.anim) {
       this.anim = want;
@@ -1058,6 +1162,7 @@ export class PlayerFoot implements PlayerTarget {
       this.engaged = near;
     }
     const fight = this.engaged || f.phase === 'move' || f.phase === 'block' || !!lockId;
+    this.fightOn = fight;
     const st = ACTION_STYLES[f.style];
     const mood: ExpressionId = f.phase === 'down' ? 'ko'
       : f.awakenT > 0 || this.inUltimate ? 'entschlossen'

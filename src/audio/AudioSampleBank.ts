@@ -64,6 +64,8 @@ export const BANK_PRELOAD: readonly string[] = Object.freeze([
 export interface BankSound {
   bus: BusId; gainDb: number; profile: RangeProfile; loop: boolean; files: string[]; dur: number[];
   desc?: string; variantKey?: string[]; text?: string; speaker?: string;
+  /** 4.9.6b: Schleifen-Grenzen (s) – MP3-Schleifen tragen einen Wickelrand, Codec-Vorlauf und -Polster liegen außerhalb */
+  loopStart?: number; loopEnd?: number;
 }
 export interface BankMusic {
   file: string; gainDb: number; title: string; group: string; layer: string; category: string; faction: string | null;
@@ -569,6 +571,11 @@ export class AudioSampleBank {
     if (!this.manifestP) {
       this.manifestP = fetch(this.url('audio-manifest.json'))
         .then((r) => (r.ok ? r.json() as Promise<AudioManifest> : null))
+        // 4.9.6b: Ergänzungs-Manifest der eigenen Aufnahmen (public/audio/496b/manifest.json, MP3) dazunehmen – fehlt es, bleibt alles wie bisher
+        .then((m) => (m && m.sounds ? fetch(this.url('496b/manifest.json')).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((x: { sounds?: Record<string, BankSound> } | null) => {
+          if (x?.sounds) for (const [k, v] of Object.entries(x.sounds)) if (!m.sounds[k]) m.sounds[k] = v;
+          return m;
+        }) : null))
         .then((m) => { this.manifest = m && m.sounds ? m : null; return this.manifest; })
         .catch(() => { this.manifestP = null; return null; });
     }
@@ -783,6 +790,8 @@ export class AudioSampleBank {
     const src = c.createBufferSource();
     src.buffer = buf;
     src.loop = o.bus === 'music' ? false : snd.loop;
+    const loopAt = src.loop && snd.loopEnd ? (snd.loopStart ?? 0) : 0;
+    if (src.loop && snd.loopEnd) { src.loopStart = loopAt; src.loopEnd = Math.min(buf.duration, snd.loopEnd); }
     if (rate !== 1) src.playbackRate.value = rate;
     const gain = c.createGain();
     gain.gain.value = level;
@@ -802,7 +811,7 @@ export class AudioSampleBank {
       tail.connect(dl); tail = dl; nodes.push(dl);
     }
     tail.connect(this.busIn(o.bus ?? snd.bus, !!o.inside));
-    src.start(when);
+    src.start(when, loopAt);
     const end = snd.loop ? Infinity : when + delay + buf.duration / rate + 0.05;
     const lv: LiveVoice = { id, src, srcs: [src], amp: gain, nodes, start: when + delay, end, level, loop: snd.loop };
     this.live.push(lv);

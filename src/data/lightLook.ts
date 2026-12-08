@@ -36,6 +36,38 @@ export const FIGHTER_LIGHT = {
   terminatorK: 0.9,
 } as const;
 
+/**
+ * 4.9.6b – Figuren im Tageslicht der Welt (Hafen, See, Inseln): die Welt nimmt das Halbkugel-Licht seit 4.9.6a nur zu 22 % (`worldLight.hemiW`),
+ * Figuren bekamen es weiter voll – dazu den sonnengetriebenen Stoff-Schimmer und die Himmelsspiegelung. Vor dem hellen, cyanblauen Hafenhimmel
+ * wusch das helle Stoffe aus (Hemd blass und satiniert, Falten flach) und legte einen Himmelsschleier auf dunkles Leder. Bei klarem Tageslicht
+ * verschiebt die Umgebung deshalb NUR auf Figuren das Gewicht vom Himmel zur Sonne (Uniform `toonShared.heroWorld`, kein neues Programm):
+ * weniger Halbkugel-Licht, Stoff-Schimmer und Himmelsspiegelung, etwas mehr Sonne – die Lichtspitzen bleiben, wo sie waren, Schatten und
+ * Falten werden tiefer. Nachts, im Sturm und auf den Studio-Bühnen bleibt alles bei 1 (Editor-Look unverändert).
+ */
+export const HERO_DAYLIGHT = {
+  /** Abzug am Halbkugel-/Umgebungslicht der Figuren bei vollem Tageslicht (0,5 → die Hälfte bleibt) */
+  amb: 0.5,
+  /** Abzug am Stoff-Schimmer (abstehende Fasern) – die harte Mittagssonne zog sonst helle Satin-Bänder über jede Falte */
+  sheen: 0.55,
+  /** Abzug an der Himmelsspiegelung (IBL) auf Haut, Stoff und Leder (Metall behält seine Spiegelung) */
+  env: 0.35,
+  /** Zuschlag auf das direkte Licht (Sonne) der Figuren – hält die beleuchtete Seite so hell wie zuvor */
+  sun: 0.15,
+} as const;
+
+/**
+ * Gewichte [Umgebungslicht, Stoff-Schimmer, Himmelsspiegelung, direktes Licht] der Figuren für Sonnen-Sichtbarkeit `sunVis` (0 … 1) und
+ * Eintrübung `greyK` (0 klar … 1 Sturmgrau): volles Tageslicht → 1 ∓ Wert aus `HERO_DAYLIGHT`, Nacht und Unwetter → 1.
+ */
+export function heroDaylight(sunVis: number, greyK: number, out: [number, number, number, number] = [1, 1, 1, 1]): [number, number, number, number] {
+  const day = clamp01(sunVis) * (1 - clamp01(greyK));
+  out[0] = 1 - HERO_DAYLIGHT.amb * day;
+  out[1] = 1 - HERO_DAYLIGHT.sheen * day;
+  out[2] = 1 - HERO_DAYLIGHT.env * day;
+  out[3] = 1 + HERO_DAYLIGHT.sun * day;
+  return out;
+}
+
 /** Farbe der Schiffslaternen als Zahl (für three.js-Lichter) */
 export const LANTERN_LIGHT = parseInt(FIGHTER_HEX.lantern.slice(1), 16);
 

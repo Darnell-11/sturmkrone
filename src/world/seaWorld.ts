@@ -653,6 +653,20 @@ export class SeaWorld {
   private climbPose = { x: 0, y: 0, z: 0, yaw: 0 };
   /** Steht die Spielfigur auf einem Schiffsdeck (Entern, an Bord)? */
   get onDeck() { return !!this.deckGround || this.mode === 'sail'; }
+  private readonly woodPiers: Pier[] = [];
+  /** 4.9.6b: Spielfigur steht auf Holz – Deck oder Steg (Schritt-Klang `holz`); Steg = über dem Rechteck eines Stegs auf seiner Höhe */
+  get onWood(): boolean {
+    if (this.onDeck) return true;
+    if (this.mode !== 'foot' || !this.foot) return false;
+    const f = this.foot, list = this.ground.getNearbyPiers(f.x, f.z, 40, this.woodPiers);
+    for (const p of list) {
+      const vx = p.bx - p.ax, vz = p.bz - p.az, len = Math.hypot(vx, vz) || 1;
+      const dx = f.x - p.ax, dz = f.z - p.az;
+      const along = (dx * vx + dz * vz) / len, across = Math.abs(dx * -vz + dz * vx) / len;
+      if (along >= -0.3 && along <= len + 0.3 && across <= p.hw + 0.3 && Math.abs(f.y - p.y) < 0.6) return true;
+    }
+    return false;
+  }
   /** Inseldaten (gleiche Reihenfolge wie ground.islands) */
   islandDefs: IslandDef[] = [];
   town: TownBuild | null = null;
@@ -1600,7 +1614,7 @@ export class SeaWorld {
         if (isSabreStyle(f.style) && !mv.air) { const sg = chainStage(swingCode(f.style, mv.id)); if (sg >= 1 && sg <= 5) { if (mv.hits.indexOf(h) === 0) this.sabreStage(sg, f); return; } }
         this.cataclysm.slashFx(h, f, mv.color || st.color, mv.vfx || st.element, step, st.visual === 'faust' || st.faji, !f.grounded);
       },
-      onDash: (ax, ay, az, bx, by, bz, f, air) => this.cataclysm.dashFx(ax, ay, az, bx, by, bz, ACTION_STYLES[f.style].accent, air),
+      onDash: (ax, ay, az, bx, by, bz, f, air) => { this.camRig.dash(); this.cataclysm.dashFx(ax, ay, az, bx, by, bz, ACTION_STYLES[f.style].accent, air); },
       onStormStep: (ox, oy, oz, f) => this.cataclysm.stormStepFx(ox, oy, oz, f.x, f.y, f.z, f.yaw, ACTION_STYLES[f.style].accent),
       // 4.6E: Talent-Entladungen – Nachbeben des Ultimates, Element-Entladung beim Sturm-Schritt
       onAftershock: (x, z, r, f) => this.cataclysm.aftershockFx(x, z, r, ACTION_STYLES[f.style].accent),
@@ -7503,7 +7517,7 @@ export class SeaWorld {
       const turn = (MathUtils.euclideanModulo(this.footYaw - this.camRigYaw + Math.PI, Math.PI * 2) - Math.PI) / Math.max(1e-3, frameDt);
       this.camRigYaw = this.footYaw;
       this.helmCamK = 0;
-      rig.update(frameDt, MathUtils.clamp((p.speed - 4.5) / 3.5, 0, 1), p.dodging, turn);
+      rig.update(frameDt, MathUtils.clamp((p.speed - 4.5) / 3.5, 0, 1), p.dodging, turn, p.speed);
       const fPitch0 = inCab ? Math.max(this.footPitch, 0.95) : Math.max(rig.pitchMin * (1 - sky), this.footPitch + (0.1 - this.footPitch) * sky);
       const fPitch = kf ? fPitch0 + (0.06 - fPitch0) * Math.min(1, kf.lowK) * 0.7 : fPitch0;
       const cp = Math.cos(fPitch);
@@ -7520,7 +7534,7 @@ export class SeaWorld {
       this.tmp.set(px - Math.sin(camYaw) * distF * cp + rx, py + hgt + Math.sin(fPitch) * distF, pz - Math.cos(camYaw) * distF * cp + rz);
       // Wunschposition weich nachführen, dann Spring-Arm vom Kopf der Figur: Fels, Hänge, Bauten, Brücken (darüber und darunter), Stege und Rümpfe
       if (!this.footWantInit) { this.footWant.copy(this.tmp); this.footWantInit = true; }
-      else this.footWant.lerp(this.tmp, smoothK(10, frameDt));
+      else this.footWant.lerp(this.tmp, smoothK(rig.followRate, frameDt));
       this.camAnchor.set(px + rx * 0.5, py + Math.min(hgt, 1.6), pz + rz * 0.5);
       this.gatherCam(px, pz, distF + 6);
       this.armFoot.solve(this.camAnchor, this.footWant, this.camWorld, frameDt, cam.position);

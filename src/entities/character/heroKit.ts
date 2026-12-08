@@ -44,6 +44,8 @@ export class HeroBase {
   private src: { rig: Object3D; clips: Map<string, AnimationClip> } | null = null;
   private clips = new Map<string, AnimationClip>();
   private rctx: RetargetCtx | null = null;
+  /** 4.9.6b: Mocap-Clips dieser Grundfigur (Name `mc:<id>`, schon auf das J_Bip-Skelett gebacken – keine Übertragung); null bis geladen */
+  mocap: Map<string, AnimationClip> | null = null;
 
   constructor(readonly sex: Gender) {
     this.female = sex === 'female';

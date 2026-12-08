@@ -5,6 +5,7 @@ import { ANIM_FILES } from '../../data/animations';
 import type { VroidBase } from './vroid';
 import { START_MODELS, loadGearModels } from './gear/glbGear';
 import { heroBases, heroPrefetch, type HeroBase } from './heroKit';
+import { loadMocap } from './mocap';
 import { HERO_SETS } from '../../data/heroWear';
 import { defaultLook, type CharacterLook } from '../../data/characterParts';
 import type { Gender } from '../../data/characterParts';
@@ -64,8 +65,11 @@ export class CharacterAssets {
     this.rig = rig;
     const slot = new Vector3(0, 0.096, -0.058);
     for (const hb of Object.values(this.hero)) hb.attachSource(rig, this.clips, slot);
+    // 4.9.6b: Mocap-Bündel der Spielfigur (Animationen ohne Netz, < 1 MB) parallel zu den Ausrüstungsmodellen – nur nach dem Hauptmenü
+    const mocap = loadMocap(this.hero);
     // Ausrüstungsmodelle aus Blender (Waffen, Helme …; fehlende Dateien werden übersprungen)
     await loadGearModels(START_MODELS);
+    await mocap;
     // Körper beider Seiten und die drei Starter-Sets (Editor, Stadt) – die übrigen Teile lädt jede Figur bei Bedarf
     await heroPrefetch(starterLooks());
     this.loaded = true;

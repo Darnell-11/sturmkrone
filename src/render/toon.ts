@@ -55,6 +55,12 @@ export const toonShared = {
    * und nachts versanken Gesicht und Kleidung sonst vor dem hellen Himmel. Die Umgebung stellt sie je Tageszeit ein, die Bühnen fast aus.
    */
   heroFront: { value: new Color(0, 0, 0) },
+  /**
+   * 4.9.6b – Figuren im Tageslicht der Welt (`uHeroWorld`): x = Anteil des Halbkugel-/Umgebungslichts, y = Stoff-Schimmer, z = Himmelsspiegelung
+   * (ohne Metall), w = direktes Licht. Die Umgebung setzt sie bei klarem Tag (`heroDaylight`), die Studio-Bühnen halten 1 – nur Werte, kein
+   * neues Programm.
+   */
+  heroWorld: { value: new Vector4(1, 1, 1, 1) },
   // ---------- 4.94A: Fighter-Licht (alles Uniforms: ein Programm, jede Stufe) ----------
   /** `uRimIntensity`: Stärke des zweifarbigen Kantenlichts (Grafikstufe × Tageszeit und Wetter) */
   rimIntensity: { value: 1 },
@@ -538,6 +544,12 @@ float skGgx(float rough, float nh, float nv, float nlc) {
 }
 void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
   vec3 N = geometryNormal, L = directLight.direction, V = geometryViewDir;
+  // 4.9.6b: Figuren im Tageslicht der Welt etwas mehr direktes Licht gegen das gedämpfte Halbkugel-Licht (uHeroWorld.w; Bühnen 1)
+  #ifdef SK_CHAR
+    vec3 skDC = directLight.color * uHeroWorld.w;
+  #else
+    vec3 skDC = directLight.color;
+  #endif
   float nl = dot(N, L);
   float metal = skMetalL();
   // weicher Übergang von Schatten zu Licht (keine Stufen): Schattenseite auf 32 % angehoben, wie zuvor die unterste Stufe
@@ -593,7 +605,7 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
     // Verdeckung im Gesicht (Augenhöhlen, Nasenunterseite, Mundwinkel, Kinn): dämpft auch das direkte Licht ein Stück
     skLit3 *= mix(1.0, skFaceAO, 0.45);
   #endif
-  reflectedLight.directDiffuse += directLight.color * skLit3 * BRDF_Lambert(albedo);
+  reflectedLight.directDiffuse += skDC * skLit3 * BRDF_Lambert(albedo);
   #ifdef SK_CHAR
     {
       float skTermB = smoothstep(-0.2, -0.01, skNlW) * (1.0 - smoothstep(0.02, 0.26, skNlW));
@@ -604,7 +616,7 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
       #endif
       // realistisch: nur der leise rötliche Streusaum der Haut bleibt
       skTermK *= 1.0 - 0.65 * uSkReal;
-      reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(albedo) * uSkTerm * skTermB * skTermK;
+      reflectedLight.directDiffuse += skDC * BRDF_Lambert(albedo) * uSkTerm * skTermB * skTermK;
     }
   #endif
   #if defined(SK_MICRO) && defined(SK_CHAR)
@@ -648,7 +660,7 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
     }
   #endif
   // der Toon-Shader zählt reflectedLight.directSpecular nicht mit: der Glanz wird gesammelt und nach der Schulter addiert (RIM_SPEC)
-  vec3 skSp = directLight.color * nlc * F * skDV * 0.9;
+  vec3 skSp = skDC * nlc * F * skDV * 0.9;
   float skSpL = max(max(skSp.r, skSp.g), skSp.b);
   if (skSpL > skSpecCap) skSp *= skSpecCap / skSpL;
   skSpecAcc += skSp;
@@ -657,7 +669,8 @@ void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in vec3 geometryPo
   vec3 skIrr = irradiance;
   #ifdef SK_CHAR
     // Block C1: das Umgebungslicht erreicht Augenhöhlen, Nasenunterseite, Mundwinkel und die Kinnunterseite nur gedämpft
-    skIrr *= skFaceAO;
+    // 4.9.6b: im Tageslicht der Welt nur ein Teil des Halbkugel-Lichts (uHeroWorld.x; Bühnen 1)
+    skIrr *= skFaceAO * uHeroWorld.x;
   #endif
   reflectedLight.indirectDiffuse += skIrr * BRDF_Lambert(material.diffuseColor * (1.0 - skMetalL() * skMetalDim));
 }
@@ -993,10 +1006,11 @@ const CHAR_GLSL = /* glsl */ `
       outgoingLight += skLC * (pow(skNH, 42.0) * 0.07 + pow(skNH, 9.0) * 0.03) * skLit * (1.0 - uSkReal);
     } else if (skSurf == 2) {
       // Stoff: matter Schimmer zu den Rändern hin (Fasern stehen ab)
+      // 4.9.6b: beide Schimmer im Tageslicht der Welt gedämpft (uHeroWorld.y; Bühnen 1)
       float skSheen = pow(1.0 - clamp(dot(skN2, viewDir), 0.0, 1.0), 3.0);
-      outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.25) * (skLC * (0.25 + 0.75 * skLit) + skSkyC * 0.5) * skSheen * 0.16 * (1.0 - 0.6 * uSkReal);
+      outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.25) * (skLC * (0.25 + 0.75 * skLit) + skSkyC * 0.5) * skSheen * 0.16 * (1.0 - 0.6 * uSkReal) * uHeroWorld.y;
       // Block C1 – Stoff-Schimmer (abstehende Fasern): zum Rand hin ein weicher Hauch in der Stofffarbe, auf der Lichtseite kräftiger
-      outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.12) * (skLC * (0.12 + 0.88 * skLit) + skSkyC * 0.35) * pow(1.0 - clamp(dot(skN2, viewDir), 0.0, 1.0), 4.0) * 0.2 * uSkReal * (1.0 - skMetal);
+      outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.12) * (skLC * (0.12 + 0.88 * skLit) + skSkyC * 0.35) * pow(1.0 - clamp(dot(skN2, viewDir), 0.0, 1.0), 4.0) * 0.2 * uSkReal * (1.0 - skMetal) * uHeroWorld.y;
     } else if (skSurf == 3) {
       // Leder: weicher, mittelgroßer Glanz, an der Narbung gebrochen
       outgoingLight += skLC * mix(vec3(1.0), diffuseColor.rgb, 0.3) * pow(skNH, 46.0) * 0.3 * skLit * (1.0 - 0.9 * uSkReal);
@@ -1077,7 +1091,9 @@ const CHAR_GLSL = /* glsl */ `
     float skSun = clamp(dot(-viewDir, skL) * 0.5 + 0.5, 0.0, 1.0);
     vec3 skRimC = skSkyC * (0.55 + 0.45 * clamp(skNW.y + 0.6, 0.0, 1.0)) + uRimColor * skLC * skSun * skSun * 0.55;
     // 4.9.5b: realistisch nimmt der Saum die eigene Farbe an (kein weißer Draht an Hals, Schultern und Strähnen-Kanten)
-    outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.55 - 0.35 * uSkReal) * skRimC * skFr * uRimAmount * 1.35 * (1.0 - (skSurf == 5 ? 0.6 : 0.3) * uSkReal);
+    // 4.9.6b: im Tageslicht der Welt nimmt sich der Himmels-Saum wie die Himmelsspiegelung zurück (uHeroWorld.z, Metall nicht; Bühnen 1) –
+    // sonst liegt ein Cyan-Schleier auf dunklem Leder und auf den Kanten heller Stoffe
+    outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.55 - 0.35 * uSkReal) * skRimC * skFr * uRimAmount * 1.35 * (1.0 - (skSurf == 5 ? 0.6 : 0.3) * uSkReal) * mix(uHeroWorld.z, 1.0, skMetal);
     // Heroisches Kantenlicht (4.4A): zwei feste Lichter im Blickraum hinter der Figur – warm von rechts oben, kühl von links. Die Silhouette hebt sich
     // so vor jedem Hintergrund ab (Nacht, Sturm, Lava, Hafenfeuer); die Stärke stellt die Umgebung je Tageszeit und Wetter ein.
     float skEdge = 1.0 - ndv;
@@ -1210,8 +1226,9 @@ const RIM_SPEC_GLSL = /* glsl */ `
         if (skSurf == 1 && skEyeK > 0.5) { F = min(F, vec3(0.13)) * (1.0 - 0.7 * smoothstep(0.1, 0.7, rW.y)); envC = min(envC, vec3(1.4)); }
         // realistisch: was nach unten spiegelt, sieht den eigenen Körper und den Boden, nicht den hellen Himmel der Umgebungskarte
         F *= 1.0 - uSkReal * (1.0 - smoothstep(-0.55, 0.12, rW.y)) * (skMetal > 0.5 ? 0.5 : 0.8);
-        // 4.9.5b: Stärke der Spiegelung je Material (1 = voll; gebackene Frisuren 0,4)
-        F *= uSkEnvK;
+        // 4.9.5b: Stärke der Spiegelung je Material (1 = voll; gebackene Frisuren 0,4); 4.9.6b: im Tageslicht der Welt auf Stoff, Leder und Haut
+        // gedämpft (uHeroWorld.z) – Metall behält seine Spiegelung (seine Farbe kommt aus ihr)
+        F *= uSkEnvK * mix(uHeroWorld.z, 1.0, skMetal);
       #endif
       // Metall: die Farbe kommt aus der Spiegelung, die matte Grundfarbe tritt zurück
       outgoingLight = outgoingLight * (1.0 - skMetal * 0.6875 * skMetalDim) + envC * F * uEnvI;
@@ -1538,7 +1555,7 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
     shader.uniforms.uSkWetTime = windShared.uSkTime;
     if (pbr.puddles > 0) shader.uniforms.uPuddleAmt = { value: pbr.puddles };
     shader.uniforms.uRimColor = toonShared.rimColor;
-    if (pbr.char) { shader.uniforms.uHeroRim = toonShared.heroRim; shader.uniforms.uHeroFill = toonShared.heroFill; shader.uniforms.uHeroFront = toonShared.heroFront; shader.uniforms.uSkCore = { value: pbr.core ?? 0 }; }
+    if (pbr.char) { shader.uniforms.uHeroRim = toonShared.heroRim; shader.uniforms.uHeroFill = toonShared.heroFill; shader.uniforms.uHeroFront = toonShared.heroFront; shader.uniforms.uHeroWorld = toonShared.heroWorld; shader.uniforms.uSkCore = { value: pbr.core ?? 0 }; }
     shader.uniforms.uRimStrength = toonShared.rimStrength;
     shader.uniforms.uShadowTint = toonShared.shadowTint;
     shader.uniforms.uSpec = uSpec;
@@ -1643,7 +1660,7 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
     // Oberfläche: Figuren als Uniform (ein Programm für Haut, Stoff, Leder, Stahl, Haar, Auge), Welt als Konstante (der Übersetzer faltet die Zweige weg)
     const defs = (pbr.surf >= 0 ? '#define SK_MICRO\n' + (pbr.char ? 'uniform int uSkSurf;\n#define skSurf uSkSurf\n' : `const int skSurf = ${pbr.surf};\n`) : '') + (forgeOn ? '#define SK_FORGE\n' : '') + (pbr.slope && detail ? '#define SK_SLOPE\n' : '') + (pbr.char ? '#define SK_CHAR\n' : '') + (pbr.puddles > 0 ? '#define SK_PUDDLE\n' : '') + (pbr.roughMap ? '#define SK_ROUGHMAP\n' : '') + (pbr.metalMap ? '#define SK_METALMAP\n' : '') + (pbr.env ? '#define SK_ENV\n' + cubeUvDefines() : '') + (fxU ? '#define SK_FX\n' : '');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', defs + '#include <common>\nuniform vec3 uShadowTint;\nuniform vec3 uRimColor;\nuniform float uRimStrength;\nuniform float uSpec;\nuniform float uRimAmount;\nfloat skRoughK = 1.0;\n' + (pbr.char ? 'uniform vec3 uHeroRim;\nuniform vec3 uHeroFill;\nuniform vec3 uHeroFront;\nuniform float uSkCore;\nuniform float uSkCel;\nuniform float uSkGloss;\nuniform float uSkMaskK;\n' + FACE_PARS_GLSL : '') + PBR_PARS_GLSL + WET_PARS + 'float skShoreWet = 0.0;\n' + (pbr.puddles > 0 ? 'uniform float uPuddleAmt;\n' : '') + (fxU ? FX_PARS_GLSL : '') + (pbr.surf >= 0 ? (pbr.char ? 'uniform vec4 uEyeUv;\nvarying vec3 vSkSph;\nvarying vec3 vSkHairP;\nfloat skHairH = 0.5;\n' + (!(pbr.reflect > 0 || pbr.puddles > 0) ? 'uniform float uSkMaskOff;\n' : '') : '') + MICRO_PARS_GLSL : '') + (pbr.env ? '#include <cube_uv_reflection_fragment>\n' : ''))
+      .replace('#include <common>', defs + '#include <common>\nuniform vec3 uShadowTint;\nuniform vec3 uRimColor;\nuniform float uRimStrength;\nuniform float uSpec;\nuniform float uRimAmount;\nfloat skRoughK = 1.0;\n' + (pbr.char ? 'uniform vec3 uHeroRim;\nuniform vec3 uHeroFill;\nuniform vec3 uHeroFront;\nuniform vec4 uHeroWorld;\nuniform float uSkCore;\nuniform float uSkCel;\nuniform float uSkGloss;\nuniform float uSkMaskK;\n' + FACE_PARS_GLSL : '') + PBR_PARS_GLSL + WET_PARS + 'float skShoreWet = 0.0;\n' + (pbr.puddles > 0 ? 'uniform float uPuddleAmt;\n' : '') + (fxU ? FX_PARS_GLSL : '') + (pbr.surf >= 0 ? (pbr.char ? 'uniform vec4 uEyeUv;\nvarying vec3 vSkSph;\nvarying vec3 vSkHairP;\nfloat skHairH = 0.5;\n' + (!(pbr.reflect > 0 || pbr.puddles > 0) ? 'uniform float uSkMaskOff;\n' : '') : '') + MICRO_PARS_GLSL : '') + (pbr.env ? '#include <cube_uv_reflection_fragment>\n' : ''))
       .replace('#include <lights_toon_pars_fragment>', LIGHTS_GLSL)
       .replace('#include <opaque_fragment>', WET_PRE_GLSL + RIM_SPEC_GLSL + WET_POST_GLSL + '\n#include <opaque_fragment>'
         + (pbr.reflect > 0 ? '\ngl_FragColor.a = mix(1.0 - 0.4 * clamp(uReflect, 0.0, 1.0), 1.0, uSkMaskOff);' : '')

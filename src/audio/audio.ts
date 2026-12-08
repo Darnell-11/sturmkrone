@@ -18,6 +18,7 @@ import { KINO, KinoDsp, type KinoTimes } from './kinoDsp';
 import { KINO_CUES } from './kinoCues';
 import { CHARGE_BEATS, DIRECTOR_TIMELINES, SABRE_ULT, type DirectorActionId } from '../graphics/endgameDirector';
 import { SABRE_MUSIC, SABRE_SOUNDS, SABRE_VOICES, sabreFormCry } from '../data/sabreForms';
+import { MOCAP_SFX } from '../data/mocap496b';
 import { BANK, bank, distanceGain, airCutoffHz, panFor, travelDelay, voiceText, VOICE_LINES, type BankVoice, type PlayOpts, type RangeProfile } from './AudioSampleBank';
 
 export type Mood = 'menu' | 'sea' | 'harbor' | 'night' | 'battle' | 'boss' | 'victory';
@@ -47,7 +48,7 @@ export type Element = string;
 const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 /** Umgebungsschichten (je 0 … 1): Meer, Wind, Regen, Stadt, Möwen, Tiefe; auf See dazu Wind in den Segeln, Bugwelle und knarzendes Schiffsholz */
-interface Ambience { waves: number; wind: number; rain: number; town: number; gulls: number; deep: number; sailwind: number; bow: number; creak: number }
+interface Ambience { waves: number; wind: number; rain: number; town: number; gulls: number; deep: number; sailwind: number; bow: number; creak: number; harbor?: number }
 
 /**
  * 4.93B-1-Overhaul: Windböen statt Wind-Schleife – Böen erst ab dieser Windstärke (0 … 1), Abstand (s) und Pegel; zwischen zwei Böen ist Ruhe
@@ -260,7 +261,7 @@ class AudioEngine {
   private vols: Volumes = { master: 0.8, music: 0.7, sfx: 0.8, ambient: 0.6, voice: 0.8 };
   private throttle: Record<string, number> = {};
   // Umgebung
-  private amb: Record<Exclude<keyof Ambience, 'wind' | 'sailwind'>, { g: GainNode; f?: BiquadFilterNode }> | null = null;
+  private amb: Record<Exclude<keyof Ambience, 'wind' | 'sailwind' | 'harbor'>, { g: GainNode; f?: BiquadFilterNode }> | null = null;
   private ambTarget: Ambience = { waves: 0.6, wind: 0.2, rain: 0, town: 0, gulls: 0.3, deep: 0, sailwind: 0, bow: 0, creak: 0 };
   private gullT = 2;
   private creakT = 3;
@@ -269,7 +270,7 @@ class AudioEngine {
    * selbst im Menü und in der Klassenvorschau mit mindestens 35 % Pegel als Dauer-Rauschen („Staubsauger“); jetzt einzelne Böen (`amb.gust`),
    * nur bei echtem Wind und nie im Menü
    */
-  private beds: { waves: BankVoiceRef; hull: BankVoiceRef } = { waves: null, hull: null };
+  private beds: { waves: BankVoiceRef; hull: BankVoiceRef; harbor: BankVoiceRef } = { waves: null, hull: null, harbor: null };
   private gustT = 1.5;
   /** gespielte Böen (Prüfungen) */
   gusts = 0;
@@ -545,7 +546,10 @@ class AudioEngine {
       this.bedT = 1.5;
       if (!this.beds.waves) this.beds.waves = bank.start('amb.waves', { vol: 0, organic: false });
       if (!this.beds.hull) this.beds.hull = bank.start('amb.hull', { vol: 1, organic: false, inside: true });
+      // 4.9.6b: Hafen-Atmosphäre als nahtlose Schleife unter Musik und Effekten (Pegel folgt der Nähe zum Hafen, im Menü und Editor gedämpft)
+      if (!this.beds.harbor && (a.harbor ?? 0) > 0.01) this.beds.harbor = bank.start(MOCAP_SFX.ambience, { vol: 0, organic: false });
     }
+    this.beds.harbor?.setGain(a.harbor ?? 0, 0.8 * q);
     const sw = !!this.beds.waves;
     this.beds.waves?.setGain(a.waves, 0.5 * q);
     this.amb.waves.g.gain.setTargetAtTime(sw ? 0 : 0.09 * a.waves, t, 0.4 * q);
@@ -778,6 +782,16 @@ class AudioEngine {
    * (`SFX_CUES`, Schritte nach Untergrund, Hiebe nach Waffe – `weapon` setzt die Waffe eines bestimmten Hiebs, sonst die der Spielfigur),
    * sonst die prozedurale Synthese.
    */
+  /**
+   * 4.9.6b: eigene Aufnahme der Spielfigur (Dash, Hieb am Schwung-Scheitel, schwerer Treffer, Magie) – räumlich wie Kampfklänge, leichte
+   * Tonhöhen-Variation; false = (noch) nicht geladen, dann spielt der Aufrufer seinen bisherigen Klang.
+   */
+  sample(id: string, vol = 1, at?: SoundPos): boolean {
+    if (!bank.has(id)) return false;
+    const sc = SPATIAL_CAT.combat;
+    return bank.play(id, { vol, at: at ?? null, profile: at ? sc.profile : undefined, range: at ? sc.range : undefined, rate: 0.97 + Math.random() * 0.06 });
+  }
+
   play(name: Sfx, vol = 1, at?: SoundPos, weapon?: WeaponSound) {
     if (bank.silent) { const cue = this.cueFor(name, weapon); if (cue) bank.play(cue.id); return; }
     if (!this.running) return;
@@ -809,7 +823,11 @@ class AudioEngine {
 
   /** Sample-Zuordnung eines Effekts (Schritte nach Untergrund, Hiebe nach Waffe) */
   private cueFor(name: Sfx, weapon?: WeaponSound): SfxCue | null {
-    if (name === 'step') return { id: STEP_CUES[this.surface] };
+    if (name === 'step') {
+      // 4.9.6b: eigene Schritt-Aufnahmen je Untergrund (Holzsteg, Pflaster, Sand), sobald ihr Manifest da ist
+      const own = MOCAP_SFX.step[this.surface];
+      return { id: bank.has(own) ? own : STEP_CUES[this.surface] };
+    }
     if (name === 'swing') return SWING_CUES[weapon ?? this.weapon];
     return SFX_CUES[name] ?? null;
   }

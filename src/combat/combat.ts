@@ -54,6 +54,7 @@ import { AURA } from '../data/fajiArts';
 import { mintEntityId } from '../sim/entityId';
 import { pvpLandDamage } from '../data/balanceConfig';
 import { isDirectorAction, isKinoStyle } from '../graphics/endgameDirector';
+import { ANIME_TIMING, mocapHitstop } from '../data/mocap496b';
 
 /** Ergebnis eines Treffers auf die Spielfigur; `perfect` = Sturm-Schritt (perfektes Ausweichen hinter den Angreifer, 4.6A) */
 /**
@@ -857,6 +858,10 @@ export class CombatSystem implements EnemyWorld {
   /** 4.8B: Treffer gegen einen Mitspieler (roh = Schaden wie gegen einen Gegner; der Shard skaliert) */
   onPeerHit: ((id: string, raw: number) => void) | null = null;
   /** Hilfsangriff für die Rückmeldung (Funken, Trefferpause, Wackeln): je Treffer neu beschrieben */
+  /** 4.9.6b: läuft der Hieb der Spielfigur als Mocap? (dann Trefferpause 45 – 70 ms am Treffer-Bild und ein schwerer Treffer-Klang) */
+  mocapHit: (() => boolean) | null = null;
+  onMocapHeavy: ((x: number, y: number, z: number) => void) | null = null;
+  private mocapCap = false;
   private readonly actDef: AttackDef = { clip: '', speed: 1, hitStart: 0, hitEnd: 0, range: 2, arc: 2, dmg: 1, poise: 10, knock: 3, hitstop: 0.05, shake: 0.15, fx: 'slash' };
 
   /**
@@ -936,6 +941,8 @@ export class CombatSystem implements EnemyWorld {
     const kino = isKinoStyle(st.id) || isDirectorAction(m.id);
     const d = this.actDef;
     d.fx = h.fx; d.hitstop = h.hitstop; d.shake = h.shake; d.dmg = h.dmg; d.poise = h.poise; d.knock = h.knock; d.launch = h.launch || undefined; d.clip = m.clip;
+    const mocap = !!this.mocapHit?.();
+    if (mocap) d.hitstop = mocapHitstop(h.hitstop, heavy);
     if (obj instanceof Dummy) {
       const dmg = Math.round(this.atk * h.dmg * mult);
       obj.wobble = Math.min(1.5, obj.wobble + 0.6);
@@ -945,8 +952,9 @@ export class CombatSystem implements EnemyWorld {
       this.overlay.number(HIT_P, dmg, crit ? 'crit' : 'hit');
       this.overlay.addCombo();
       this.hooks.impact(c.dirX, c.dirZ, crit || heavy ? 1 : 0.6);
-      this.hooks.hitstop(h.hitstop);
+      this.hooks.hitstop(d.hitstop);
       this.hooks.shake(h.shake);
+      if (mocap && heavy) this.onMocapHeavy?.(HIT_P.x, HIT_P.y, HIT_P.z);
       return 1;
     }
     if (obj instanceof PeerFoe) {
@@ -1000,12 +1008,15 @@ export class CombatSystem implements EnemyWorld {
     if (c.clash) { info.dmg = Math.round(info.dmg * 0.5); info.poise = h.poise * c.postureK * ACTION_TUNING.clashPosture + 20; info.knock *= 0.6; }
     const res = e.takeHit(info, this.now, this);
     if (c.clash) this.clashFx(e, res, c);
+    if (mocap && heavy && res !== 'blocked') this.onMocapHeavy?.(e.x, e.y + 1.2 * e.def.scale, e.z);
     if (res !== 'blocked' && this.vfxHit) {
       HIT_P.set(e.x - c.dirX * 0.3, e.y + 1.2 * e.def.scale, e.z - c.dirZ * 0.3);
       this.vfxHit(HIT_P.x, HIT_P.y, HIT_P.z, c.dirX, c.dirZ, color, h.vfx || st.element, heavy || c.finisher, crit, e.def.boss || e.def.raid ? 0 : h.launch);
     }
     if (c.ultimate) this.ultLedger.record(hpBefore - e.hp);
+    this.mocapCap = mocap;
     this.enemyFeedback(e, res, dmg, crit, false, heavy, d, c.dirX, c.dirZ, color, undefined, kino);
+    this.mocapCap = false;
     if (h.status && res !== 'blocked' && res !== 'kill') this.actionStatus(e, h, c, dmg);
     if (c.finisher && res !== 'blocked') {
       // filmreifer Haltungsbruch-Finisher: Zeitlupe, Fokus, Druckwelle und Risse
@@ -1191,7 +1202,7 @@ export class CombatSystem implements EnemyWorld {
       this.overlay.addCombo();
       if (res === 'stagger') { this.overlay.number(pos.clone().setY(pos.y + 0.7), 'Haltung gebrochen!', 'info'); }
       this.hooks.impact(dirX, dirZ, res === 'kill' || crit || heavy ? 1.2 : 0.7);
-      this.hooks.hitstop(res === 'kill' ? def.hitstop * 1.8 : def.hitstop);
+      { const hs = res === 'kill' ? def.hitstop * 1.8 : def.hitstop; this.hooks.hitstop(this.mocapCap ? Math.min(hs, ANIME_TIMING.hitstopHeavy) : hs); }
       this.hooks.shake(def.shake + (res === 'kill' ? 0.2 : 0));
       if (res === 'kill') this.onKill(e);
       return;

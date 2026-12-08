@@ -13,6 +13,7 @@ import { SABRE_TUNING, strikeCurve, strikeStep, type SabreMotion } from '../../.
 import { FREE_HAND, type FingerTune } from '../../../data/heroHandTuned';
 import { ARM_RELAX, BUILDS, COMBAT_STANCE, FENCE_POSE, FIGURE_POSE, HOLD_POSE, type CombatStance, LEG_CAPS, HAND_BLEND, HAND_POSES, LIFE, RIG_BONES, ROT_BUDGET, type BuildId, type ExpressionId, type FigurePose, type HandPoseId, type RigBone, type StanceId } from '../../../data/characterRig';
 import { BodyLife, type LifeInput } from './bodyLife';
+import { MOCAP_TUNING } from '../../../data/mocap496b';
 import { FaceMixer, morphMap, NCH } from './faceRig';
 import { ClothRig, type ChainKind, type ClothLayout } from './clothRig';
 import { addCapsule, addSphere, makeColliders } from './springChain';
@@ -192,6 +193,12 @@ export class CharacterRig {
   busy = false;
   /** 4.6G: ein ruhiger Stand-Clip läuft (Arme dürfen natürlich hängen; setzt die Figur) */
   relaxClip = false;
+  /** 4.9.6b: ein echter Mocap-Clip läuft (0/1, Ziel); `mocapK` blendet weich – konkurrierende Stand-/Lauf-/Arm-Haltungen weichen bis auf `rigKeep` */
+  mocapWant = 0;
+  private mocapK = 0;
+  /** Anteil der konkurrierenden prozeduralen Haltungen (1 = KayKit, `rigKeep` = voller Mocap) */
+  private mk = 1;
+  get mocapShare() { return this.mocapK; }
   /** 4.9.5b Abschluss-Lauf: Körperumfang der Hero-Formschlüssel (Gewicht + ½ Hüfte + 0,4 Statur, ≥ 0) – die Arme hängen weiter außen */
   bulk = 0;
   /** Mantel oder Jacke: die Arme brauchen etwas Luft (setzt die Figur) */
@@ -536,6 +543,13 @@ export class CharacterRig {
       }
     }
     const o = this.life.update(dt, inp);
+    // 4.9.6b: unter Mocap tragen Atem, Gewicht, Kauern und Vorlage nur noch einen Rest; Blick, Kurvenneigung und Landung bleiben
+    this.mocapK += (this.mocapWant - this.mocapK) * Math.min(1, dt * MOCAP_TUNING.rigBlend);
+    const mk = (this.mk = 1 - this.mocapK * (1 - MOCAP_TUNING.rigKeep));
+    if (mk < 0.999) {
+      o.hipX *= mk; o.hipRoll *= mk; o.counterRoll *= mk; o.crouch *= mk; o.chestFwd *= mk; o.chestPitch *= mk;
+      o.armL *= mk; o.armR *= mk; o.shoulders *= mk; o.guard *= mk; o.chin *= mk;
+    }
     if (o.saccade && Math.random() < 0.6) this.face.blink.trigger();
     // Kurvenneigen und Sprint-Vorlage: die ganze Figur kippt um die Füße (wirkt ab dem nächsten Durchlauf)
     // 4.6G: Kurvenneigen begrenzt (bis 17° wirkte die Figur wie umgeweht)
@@ -610,7 +624,7 @@ export class CharacterRig {
     if (!fp.contra && !fp.walkYaw) { this.contraK = 0; this.walkK = 0; return; }
     const kl = this.b[I.lowerLegL], kr = this.b[I.lowerLegR];
     const k = Math.min(1, dt * 6);
-    const walking = this.grounded && !this.busy ? Math.min(1, Math.max(0, (speed - 0.4) / 1.4)) * (speed < 6 ? 1 : 0.5) : 0;
+    const walking = (this.grounded && !this.busy ? Math.min(1, Math.max(0, (speed - 0.4) / 1.4)) * (speed < 6 ? 1 : 0.5) : 0) * this.mk;
     this.walkK += (walking - this.walkK) * k;
     if (kl && kr && this.walkK > 0.01) {
       const e = holder.matrixWorld.elements;
@@ -620,7 +634,7 @@ export class CharacterRig {
       const sw = d / Math.max(1e-4, this.legLen0 * (Math.hypot(e[0], e[1], e[2]) || 1) * 0.9);
       this.swing += ((sw > 1 ? 1 : sw < -1 ? -1 : sw) - this.swing) * Math.min(1, dt * 18);
     } else this.swing *= 0.9;
-    const calm = this.relaxClip && !this.busy && this.readyK < 0.5 && this.walkK < 0.2 ? 1 : 0;
+    const calm = this.relaxClip && !this.busy && this.readyK < 0.5 && this.walkK < 0.2 ? this.mk : 0;
     this.contraK += (calm - this.contraK) * Math.min(1, dt * 1.6);
     // Standbein wechselt selten (mit dem langsamen Pendeln), nie mitten im Schritt
     if (this.contraK < 0.05) this.contraSide = this.swing >= 0 ? 1 : -1;
@@ -682,7 +696,7 @@ export class CharacterRig {
     this.rot(I.head, AX_X, this.budget(-o.lookPitch * sh.head + o.headPitch + (this.chin + o.chin + fp.chin) + g.nod, ROT_BUDGET.headPitch));
     // 4.6G: entspannte Arme im Stand – Frontalebene der Figur (Weltachsen des Halters)
     const relaxOn = this.relaxClip && !this.busy && this.readyK < 0.5;
-    this.relaxK += ((relaxOn ? 1 : 0) - this.relaxK) * Math.min(1, dt * ARM_RELAX.speed);
+    this.relaxK += ((relaxOn ? this.mk : 0) - this.relaxK) * Math.min(1, dt * ARM_RELAX.speed);
     if (this.relaxK > 0.01) {
       const e = this.host.holder.matrixWorld.elements;
       _fx.set(e[0], e[1], e[2]).normalize();
@@ -781,7 +795,7 @@ export class CharacterRig {
     let fresh = false;
     // Block C2.5: Zweihänder – erst die rechte Hand in die Wache vor die Körpermitte, dann greift die linke darunter (beide Arme vor dem Torso)
     const gs = kl === 3 && vr ? guardOf(or!.userData.heroWeapon) : null;
-    this.guardW += ((gs && !this.busy && this.grounded ? 1 : 0) - this.guardW) * Math.min(1, dt * HOLD_POSE.guard.speed);
+    this.guardW += ((gs && !this.busy && this.grounded ? this.mk : 0) - this.guardW) * Math.min(1, dt * HOLD_POSE.guard.speed);
     if (!gs) this.guardW = 0;
     if (gs && this.guardW > 0.01) {
       this.refreshBody();
@@ -915,7 +929,7 @@ export class CharacterRig {
     const st = stanceOf(wr, wl);
     // der Säbel steht nur mit der Fechthaltung (Kampfbereitschaft im Spiel bzw. Editor „Kampf“)
     const fenceOk = st !== COMBAT_STANCE.saebel || this.fence.k > 0.5;
-    const want = st && fenceOk && this.readyK > 0.5 && !this.busy && this.grounded && this.lifeIn.speed < 1.2 ? 1 : 0;
+    const want = st && fenceOk && this.readyK > 0.5 && !this.busy && this.grounded && this.lifeIn.speed < 1.2 ? this.mk : 0;
     this.stanceW += (want - this.stanceW) * Math.min(1, dt * COMBAT_STANCE.speed);
     if (!st) this.stanceW = 0;
     const w = this.stanceW;
@@ -1091,7 +1105,7 @@ export class CharacterRig {
    * rechts −Z, links +Z; Unterarm −X = Ellbogen beugen). Federn der Knie über die Hüfte (`fenceDrop`), eigene Grenzen je Drehung.
    */
   private fenceLayer(dt: number) {
-    const f = this.fence, k = Math.min(1, Math.max(0, f.k)), sp = Math.min(1, Math.max(0, f.sprint));
+    const f = this.fence, k = Math.min(1, Math.max(0, f.k)) * this.mk, sp = Math.min(1, Math.max(0, f.sprint)) * this.mk;
     if (!(k > 0.001) && !(sp > 0.001)) { this.fenceDrop = 0; return; }
     this.fencePh += dt * SABRE_TUNING.bobHz * Math.PI * 2;
     if (this.fencePh > 1e4) this.fencePh -= 1e4;

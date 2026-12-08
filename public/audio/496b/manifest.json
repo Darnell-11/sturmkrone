@@ -1,0 +1,126 @@
+{
+ "version": 1,
+ "patch": "4.9.6b",
+ "codec": "mp3",
+ "sounds": {
+  "p496.ambience_harbor": {
+   "bus": "ambience",
+   "gainDb": -12,
+   "profile": "foot",
+   "loop": true,
+   "desc": "Hafen-Atmosphäre (nahtlose Schleife)",
+   "files": [
+    "496b/ambience_harbor.mp3"
+   ],
+   "loopStart": 0.25,
+   "loopEnd": 28.75,
+   "dur": [
+    29.0
+   ]
+  },
+  "p496.step_wood": {
+   "bus": "sfx",
+   "gainDb": -17,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Schritt auf Holz (Steg, Deck)",
+   "files": [
+    "496b/step_wood.mp3"
+   ],
+   "dur": [
+    0.394
+   ]
+  },
+  "p496.step_stone": {
+   "bus": "sfx",
+   "gainDb": -18,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Schritt auf Stein (Pflaster)",
+   "files": [
+    "496b/step_stone.mp3"
+   ],
+   "dur": [
+    0.177
+   ]
+  },
+  "p496.step_sand": {
+   "bus": "sfx",
+   "gainDb": -18,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Schritt auf Sand",
+   "files": [
+    "496b/step_sand.mp3"
+   ],
+   "dur": [
+    0.843
+   ]
+  },
+  "p496.sfx_dash": {
+   "bus": "sfx",
+   "gainDb": -12,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Soru-Dash",
+   "files": [
+    "496b/sfx_dash.mp3"
+   ],
+   "dur": [
+    1.06
+   ]
+  },
+  "p496.sfx_sword_light": {
+   "bus": "sfx",
+   "gainDb": -13,
+   "profile": "foot",
+   "loop": false,
+   "desc": "leichter Schwerthieb",
+   "files": [
+    "496b/sfx_sword_light.mp3"
+   ],
+   "dur": [
+    0.708
+   ]
+  },
+  "p496.sfx_sword_heavy": {
+   "bus": "sfx",
+   "gainDb": -11,
+   "profile": "foot",
+   "loop": false,
+   "desc": "schwerer Schwerthieb",
+   "files": [
+    "496b/sfx_sword_heavy.mp3"
+   ],
+   "dur": [
+    1.304
+   ]
+  },
+  "p496.sfx_hit_heavy": {
+   "bus": "sfx",
+   "gainDb": -10,
+   "profile": "foot",
+   "loop": false,
+   "desc": "schwerer Treffer (Hit-Stop)",
+   "files": [
+    "496b/sfx_hit_heavy.mp3"
+   ],
+   "dur": [
+    1.863
+   ]
+  },
+  "p496.sfx_magic_cast": {
+   "bus": "sfx",
+   "gainDb": -12,
+   "profile": "foot",
+   "loop": false,
+   "desc": "Magie wirken",
+   "files": [
+    "496b/sfx_magic_cast.mp3"
+   ],
+   "dur": [
+    1.265
+   ]
+  }
+ }
+}

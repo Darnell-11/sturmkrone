@@ -108,6 +108,7 @@ function studioEnv(gl: WebGLRenderer): Texture {
 
 interface Saved {
   map: Texture | null; envI: number; envOn: number; envLow: Color; envHigh: Color; heroRim: Color; heroFill: Color; heroFront: Color;
+  heroWorld: [number, number, number, number];
   rimIntensity: number; terminator: Color; shadowTint: Color;
   wet: number; puddle: number; rain: number; deckWet: number; lampNight: number;
 }
@@ -120,6 +121,7 @@ export function enterStudio(gl: WebGLRenderer) {
       map: envShared.map.value, envI: envShared.intensity.value, envOn: toonShared.envOn.value,
       envLow: toonShared.envLow.value.clone(), envHigh: toonShared.envHigh.value.clone(),
       heroRim: toonShared.heroRim.value.clone(), heroFill: toonShared.heroFill.value.clone(), heroFront: toonShared.heroFront.value.clone(),
+      heroWorld: [toonShared.heroWorld.value.x, toonShared.heroWorld.value.y, toonShared.heroWorld.value.z, toonShared.heroWorld.value.w],
       rimIntensity: toonShared.rimIntensity.value, terminator: toonShared.terminator.value.clone(), shadowTint: toonShared.shadowTint.value.clone(),
       wet: wetShared.uWet.value, puddle: wetShared.uPuddle.value, rain: wetShared.uRain.value, deckWet: toonShared.deckWet.value,
       lampNight: lampFx.uNight.value,
@@ -139,6 +141,8 @@ export function holdStudio(gl: WebGLRenderer) {
   toonShared.heroRim.value.setRGB(L.heroRim[0], L.heroRim[1], L.heroRim[2]);
   toonShared.heroFill.value.setRGB(L.heroFill[0], L.heroFill[1], L.heroFill[2]);
   toonShared.heroFront.value.setRGB(L.heroFront[0], L.heroFront[1], L.heroFront[2]);
+  // 4.9.6b: das Tageslicht-Gewicht der Welt (Umgebungslicht, Stoff-Schimmer, Himmelsspiegelung) gilt auf den Bühnen nicht
+  toonShared.heroWorld.value.set(1, 1, 1, 1);
   toonShared.rimIntensity.value = L.rimIntensity;
   toonShared.terminator.value.set('#FF9A76').multiplyScalar(L.terminatorK);
   toonShared.shadowTint.value.setRGB(L.shadowTint[0], L.shadowTint[1], L.shadowTint[2]);
@@ -163,6 +167,7 @@ export function leaveStudio(probeOn: boolean) {
   toonShared.heroRim.value.copy(s.heroRim);
   toonShared.heroFill.value.copy(s.heroFill);
   toonShared.heroFront.value.copy(s.heroFront);
+  toonShared.heroWorld.value.set(s.heroWorld[0], s.heroWorld[1], s.heroWorld[2], s.heroWorld[3]);
   toonShared.rimIntensity.value = s.rimIntensity;
   toonShared.terminator.value.copy(s.terminator);
   toonShared.shadowTint.value.copy(s.shadowTint);

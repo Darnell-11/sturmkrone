@@ -40,7 +40,7 @@ import { TUTORIAL_END, dissolve, enterTutorial, isPrivate, legacyInstance, skipI
 import { HOME_SPAWN } from '../data/world';
 import { FAJI_ART_IDS, FORM_NAMES, MASTERY_CAP, WILL, WILL_AURAS, cleanFaji, formOf, formProgress, isFajiArt, type AuraId, type FajiArtId, type FajiSave } from '../data/fajiArts';
 import { FORM_THRESHOLDS } from '../data/fajiArts';
-import { defaultLook, randomLook, type CharacterLook } from '../data/characterParts';
+import { harborStandardLook, type CharacterLook } from '../data/characterParts';
 import { WEATHER, type WeatherId } from '../data/world';
 import { CharacterAssets } from '../entities/character/assets';
 import { Character } from '../entities/character/character';
@@ -226,6 +226,9 @@ const ALLY_CONTRACTS: WarContract[] = [];
 /** 4.9: leere Ansichtsliste der Gruppen-Schilder (ohne MMO-Verbindung) */
 const NO_PARTY_VIEWS: readonly PartyMarkView[] = [];
 
+
+/** 4.9.6b: Pegel der Hafen-Atmosphäre (Anteil): im Spiel am Hafen, im Hauptmenü und im Editor gedämpft */
+const HARBOR_AMB = Object.freeze({ play: 1, menu: 0.3, editor: 0.22 });
 export class Game {
   readonly state = new StateMachine();
   /** 4.93-Audio: die Klang-Engine mit ihrer zentralen Audio-Bank (`audio.bank`) – für Prüfungen und die Konsole */
@@ -710,7 +713,8 @@ export class Game {
       preload.completeFiles();
       preload.step('prepare', 0.02, 'Figuren werden vorbereitet …');
       await tick();
-      await runSteps(this.world.setCharactersSteps(this.assets, randomLook(Math.random, 'pirat'), 'saebel', this.overlay), (p) => preload.step('prepare', p));
+      // 4.9.6b: Titel-/Hafen-Figur ist die Standardfigur (saubere Frisur ohne Kopfbedeckung) statt einer Zufallsfigur mit Kopftuch
+      await runSteps(this.world.setCharactersSteps(this.assets, harborStandardLook(), 'saebel', this.overlay), (p) => preload.step('prepare', p));
       preload.step('prepare', 1);
       // Shader vorkompilieren, damit Gegner, Treffer und Fähigkeiten beim ersten Mal nicht ruckeln
       preload.setPhase('Effekte werden vorbereitet …');
@@ -1091,7 +1095,8 @@ export class Game {
       // Seeschlacht: volles Blech, Taiko-Ensemble und Chor in der Kampfschicht
       audio.setMood(mood, threat, this.region.song ?? 'sea', w.mode === 'sail');
       // Untergrund der Schritte: Deck und Stege aus Holz, Stadt gepflastert, sonst Sand und Gras
-      audio.surface = w.onDeck ? 'holz' : dTown < 70 ? 'stein' : 'sand';
+      // 4.9.6b: auch Stege zählen als Holz (eigene Schritt-Aufnahmen je Untergrund)
+      audio.surface = w.onWood ? 'holz' : dTown < 70 ? 'stein' : 'sand';
       // 4.93-Audio: Waffe (Hieb-Klang), Stimme der Spielfigur (Kampfrufe) und Klassen-Klänge (Speicher-Bereich je Klasse)
       if (this.save) {
         const st = this.currentAction();
@@ -1112,7 +1117,10 @@ export class Game {
       const calmDock = sailing && !!w.ship.moored;
       audio.setAmbience({
         waves: w.mode === 'foot' ? 0.55 : 0.95, wind: 0.15 + wp.wind * 0.85, rain: wp.rain,
-        town: Math.max(0, 1 - dTown / 170), gulls: night || wp.rain > 0.3 ? 0.05 : 0.08 + 0.55 * coastal,
+        town: Math.max(0, 1 - dTown / 170),
+        // 4.9.6b: Hafen-Atmosphäre (eigene Aufnahme) nah am Hafen voll, auf See ausgeblendet
+        harbor: HARBOR_AMB.play * clamp01(1 - (dTown - 60) / 260),
+        gulls: night || wp.rain > 0.3 ? 0.05 : 0.08 + 0.55 * coastal,
         deep: clamp01((edge - (EDGE_WALL - 450)) / 400),
         sailwind: sailing && !calmDock ? Math.min(1, wp.wind) * (0.3 + 0.7 * speed01) : 0,
         bow: calmDock ? 0 : speed01,
@@ -1123,7 +1131,10 @@ export class Game {
       audio.setMood('menu');
       audio.setMusicContext(IDLE_MUSIC);
       // 4.93B-1-Overhaul: Menü und Klassenvorschau ohne Windrauschen (früher lief hier die Wind-Schleife dauerhaft), leise Dünung
-      audio.setAmbience({ waves: 0.45, wind: 0, rain: 0, town: 0, gulls: 0.4, deep: 0, sailwind: 0, bow: 0, creak: 0 });
+      audio.setAmbience({ waves: 0.45, wind: 0, rain: 0, town: 0, gulls: 0.4, deep: 0, sailwind: 0, bow: 0, creak: 0, harbor: HARBOR_AMB.menu });
+    } else if (this.state.is('editor')) {
+      // 4.9.6b: im Charakter-Editor bleibt der Hafen nur leise im Hintergrund
+      audio.setAmbience({ harbor: HARBOR_AMB.editor });
     }
     audio.update(dt);
   }
@@ -5889,7 +5900,7 @@ export class Game {
     this.leaveCreationViews();
     this.menus.hide();
     this.classPreviewOn = true;
-    const look = this.world.playerLook ?? defaultLook('pirat');
+    const look = this.world.playerLook ?? harborStandardLook();
     this.openShowcase(-1, { name: 'Kapitän', faction: 'pirat', style: 'schwert', blade: 'saebel', look }, new CreationFlow(previewCreation()));
   }
 

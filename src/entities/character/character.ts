@@ -51,6 +51,8 @@ import { channelIndex } from './rig/faceRig';
 const EYE_CLOSE_CH = channelIndex('eyeClose');
 import type { AuditLayer } from './audit';
 import { maskEngine, type MaskLayer } from './bodyMask';
+import { legsOnly } from './mocap';
+import { MOCAP_ALIAS, MOCAP_LOCO, MOCAP_TUNING, isMc, mcId, mcName, mocapLocoFor, mocapLocoScale, mocapStepsBetween, type MocapId } from '../../data/mocap496b';
 
 /** Umhang: weht beim Laufen nach hinten, flattert leicht in Wellen; oben am Nacken bleibt er fest (Gewicht capeK) */
 const CAPE_GLSL = /* glsl */ `
@@ -129,7 +131,7 @@ const SLOT_SURFACE: Record<string, Surface> = { skin: 'skin', hair: 'hair', top:
 /** 4.6G.2: Ton der Wimpern und des Lidstrichs (fast schwarz, mit einem Hauch der Haarfarbe) */
 const LASH_TONE = new Color('#1A1214');
 /** Clips ohne eigene Ganzkörper-Aktion: hier legt das Rig Atem, Blick und Gewicht voll darüber (4.6F) */
-const CALM_CLIP = /^(Idle_|Walking_|Running_|Melee_Unarmed_Idle|Melee_2H_Idle|Holding_|Sit_|Lie_Idle|Fishing_Idle|Melee_Blocking|Skeletons_Idle|Skeletons_Walking|Ranged_1H_Aiming)/;
+const CALM_CLIP = /^(mc:0[1-4]_|mc:0[89]_|Idle_|Walking_|Running_|Melee_Unarmed_Idle|Melee_2H_Idle|Holding_|Sit_|Lie_Idle|Fishing_Idle|Melee_Blocking|Skeletons_Idle|Skeletons_Walking|Ranged_1H_Aiming)/;
 /** 4.6G: Clips, in denen die Arme entspannt hängen dürfen */
 const RELAX_CLIP = /^(Idle_[AB]$|Walking_[AB]$|Skeletons_Idle)/;
 /** Anteil der Kette an Mantelschößen und Rocksaum (der Rest folgt Hüfte und Beinen) */
@@ -186,6 +188,8 @@ export class Character {
     const moved = Number.isNaN(p.x) ? 0 : Math.hypot(x - p.x, z - p.z);
     p.x = x; p.z = z;
     if (this.stepVol <= 0 || moved > 1.5) { this.stepAcc = 0; return; }
+    // 4.9.6b: Mocap-Lauf meldet seine Schritte frame-genau am Fußaufsatz (update)
+    if (this.mcCur && this.current && MOCAP_LOCO.has(this.current.getClip().name)) { this.stepAcc = 0; return; }
     const speed = moved * 60;
     if (speed < 0.6) { this.stepAcc = 0; return; }
     this.stepAcc += moved;
@@ -273,6 +277,7 @@ export class Character {
     this.actions.clear();
     this.current = null;
     this.currentName = '';
+    this.legAct = null; this.legK = 0; this.legPhaseSrc = null; this.mcCur = null; this.winEnd = -1;
     this.rig = hb.template.clone(true);
     for (const k of Object.keys(this.bones)) delete this.bones[k];
     const byName = new Map<string, Bone>();
@@ -369,6 +374,8 @@ export class Character {
     if (!this.hero || this.disposed) return;
     this.placeSlots();
     this.sockets.normalize();
+    this.dropLegs();
+    this.legPhaseSrc = null;
     this.actions.clear();
     this.heroDress.key = this.heroDress.meshes.length ? this.heroDress.key : '';
     this.applyHeroLook(this.look);
@@ -1153,10 +1160,23 @@ export class Character {
     }
   }
 
+  /**
+   * 4.9.6b: Name der wirklich gespielten Animation – trägt die Figur Mocap (`mocapOn`, nur die Spielfigur im Spiel), werden KayKit-Namen
+   * über `MOCAP_ALIAS` und `mc:`-Namen auf die Clips des Bündels umgelenkt; fehlt das Bündel, bleibt KayKit.
+   */
+  private resolveClip(name: string): string {
+    if (!this.mocapOn) return name;
+    const mc = this.hero?.mocap;
+    if (!mc) return name;
+    const id = isMc(name) ? mcId(name) : MOCAP_ALIAS[name];
+    return id && mc.has(mcName(id)) ? mcName(id) : name;
+  }
+
   private action(name: string): AnimationAction | null {
+    name = this.resolveClip(name);
     let a = this.actions.get(name);
     if (!a) {
-      const clip = this.hero ? this.hero.clip(name) : this.vroid ? this.vroid.clip(name) : this.assets.clips.get(name);
+      const clip = isMc(name) ? this.hero?.mocap?.get(name) ?? null : this.hero ? this.hero.clip(name) : this.vroid ? this.vroid.clip(name) : this.assets.clips.get(name);
       if (!clip) return null;
       a = this.mixer.clipAction(clip);
       this.actions.set(name, a);
@@ -1177,6 +1197,11 @@ export class Character {
     const a = this.action(name);
     // 4.9.5: Animationen kommen erst nach dem Hauptmenü – der letzte Wunsch startet dann (heroLoaded)
     if (!a) { if (this.hero && !this.hero.ready) this.pendingClip = { name, opts }; return null; }
+    // 4.9.6b: Lauf-Clip → Lauf-Clip unter Mocap: die Stufe wählt setLocoSpeed nach dem Tempo (kein Hin und Her an den Schwellen der Aufrufer)
+    if (!isMc(name) && this.current && this.current !== a && opts.loop !== false && MOCAP_LOCO.has(a.getClip().name) && MOCAP_LOCO.has(this.current.getClip().name)) {
+      this.currentName = name;
+      return this.current;
+    }
     const fade = opts.fade ?? 0.18;
     const speed = opts.speed ?? 1;
     const loop = opts.loop ?? true;
@@ -1191,7 +1216,8 @@ export class Character {
     a.enabled = true;
     a.setEffectiveWeight(1);
     // Gehen ↔ Rennen: Schrittphase übernehmen, damit beim Überblenden nicht plötzlich das andere Bein vorn ist
-    if (this.current && this.current !== a && loop && LOCO_CLIPS.has(name) && LOCO_CLIPS.has(this.currentName)) {
+    const key = a.getClip().name;
+    if (this.current && this.current !== a && loop && ((LOCO_CLIPS.has(name) && LOCO_CLIPS.has(this.currentName)) || (MOCAP_LOCO.has(key) && MOCAP_LOCO.has(this.current.getClip().name)))) {
       const cur = this.current;
       a.time = ((cur.time / cur.getClip().duration) % 1) * a.getClip().duration;
     }
@@ -1201,8 +1227,114 @@ export class Character {
     this.current = a;
     this.currentName = name;
     this.doneCb = opts.onDone ?? null;
+    this.winEnd = -1;
+    this.mcNote(a);
     return a;
   }
+
+  // ---------- 4.9.6b: Motion-Capture der Spielfigur ----------
+
+  /** Mocap-Clips statt KayKit (nur die Spielfigur im Spiel; Editor, Vorschau und NPCs bleiben bei KayKit und den C2.5-Posen) */
+  mocapOn = false;
+  /** Gerade gespielter Mocap-Clip (null = KayKit) */
+  mcCur: MocapId | null = null;
+  /** Schritt-Ereignis eines Mocap-Lauf-Clips (frame-genau am Fußaufsatz); ohne Abnehmer spielt die Figur den Schritt selbst */
+  onMocapStep: ((foot: 'L' | 'R', speed: number) => void) | null = null;
+  /** Fenster-Wiedergabe: Clip-Zeit (s), an der der Clip anhält (−1 = keine) */
+  private winEnd = -1;
+  private winHold = true;
+  private readonly stepOut: ('L' | 'R')[] = [];
+  /** Bein-Schicht unter einem Angriff (Lauf-Clip, nur Beine) */
+  private legAct: AnimationAction | null = null;
+  private legK = 0;
+  private legWant = 0;
+  private legSpeed = 0;
+  /** Weibliche Grundfigur (Schritt-Marken und Tempo je Grundfigur) */
+  get female() { return isFemale(this.look); }
+
+  /** Mocap an/aus; ein laufender Clip wird umgehend auf die andere Quelle gelegt */
+  setMocap(on: boolean) {
+    if (on === this.mocapOn) return;
+    this.mocapOn = on;
+    if (!on) this.dropLegs();
+    const n = this.currentName;
+    if (n && this.current && this.current.loop !== LoopOnce) this.playClip(isMc(n) ? 'Idle_A' : n, { fade: 0.2, restart: true });
+  }
+
+  /** Ist das Mocap-Bündel für diese Figur da? */
+  get mocapReady() { return this.mocapOn && !!this.hero?.mocap?.size; }
+
+  private mcNote(a: AnimationAction) {
+    const n = a.getClip().name;
+    this.mcCur = isMc(n) ? mcId(n) : null;
+  }
+
+  /**
+   * Ausschnitt eines Mocap-Clips (Anteile w0 … w1) in `dur` Sekunden spielen; am Ende hält der Clip (hold) oder meldet `onDone`.
+   * null = kein Mocap (dann spielt der Aufrufer seinen KayKit-Clip).
+   */
+  playWindow(id: MocapId, w0: number, w1: number, dur: number, opts: { fade?: number; hold?: boolean; onDone?: () => void } = {}): AnimationAction | null {
+    if (!this.mocapReady) return null;
+    const name = mcName(id);
+    if (!this.hero!.mocap!.has(name)) return null;
+    const a = this.playClip(name, { loop: false, fade: opts.fade ?? 0.12, restart: true, onDone: opts.onDone });
+    if (!a) return null;
+    const d = a.getClip().duration;
+    a.time = w0 * d;
+    a.timeScale = Math.max(0.05, ((w1 - w0) * d) / Math.max(0.05, dur));
+    this.winEnd = w1 * d;
+    this.winHold = opts.hold ?? true;
+    return a;
+  }
+
+  /** Bein-Schicht: unter einem Ganzkörper-Angriff laufen die Beine im Lauf-Clip weiter (mps = Tempo, 0 = aus) */
+  setLegLoco(mps: number) {
+    this.legWant = this.mocapReady && mps > MOCAP_TUNING.upperFrom ? 1 : 0;
+    if (this.legWant) this.legSpeed = mps;
+  }
+
+  private stepLegs(dt: number) {
+    if (!this.legWant && !this.legAct) return;
+    const k = this.legK + (this.legWant - this.legK) * Math.min(1, dt * 10);
+    this.legK = this.legWant ? k : k < 0.02 ? 0 : k;
+    if (!this.legAct && this.legWant) {
+      const id = mocapLocoFor(this.legSpeed, '03_jog');
+      const src = this.hero?.mocap?.get(mcName(id));
+      if (!src) return;
+      const a = this.mixer.clipAction(legsOnly(src));
+      a.reset(); a.setLoop(LoopRepeat, Infinity); a.enabled = true; a.play();
+      // Schrittphase des zuletzt gelaufenen Clips übernehmen
+      const cur = this.legPhaseSrc;
+      if (cur) a.time = ((cur.time / cur.getClip().duration) % 1) * a.getClip().duration;
+      this.legAct = a;
+    }
+    const a = this.legAct;
+    if (!a) return;
+    if (this.legK <= 0) { this.dropLegs(); return; }
+    a.setEffectiveWeight(MOCAP_TUNING.legWeight * this.legK);
+    const id = mcId(a.getClip().name.replace('#beine', '')) ?? '03_jog';
+    a.timeScale = mocapLocoScale(id, this.legSpeed, this.female, this.holder.scale.y * this.rig.scale.y);
+  }
+
+  /** Fußaufsatz eines Mocap-Lauf-Clips */
+  private mocapStep(foot: 'L' | 'R') {
+    if (this.onMocapStep) { this.onMocapStep(foot, this.locoMps); return; }
+    if (this.stepVol <= 0) return;
+    const p = this.holder.position;
+    audio.play('step', this.stepVol * Math.min(1.2, 0.6 + this.locoMps * 0.1), { x: p.x, y: p.y + 0.1, z: p.z });
+  }
+
+  private dropLegs() {
+    const a = this.legAct;
+    if (a) { a.stop(); this.mixer.uncacheAction(a.getClip(), this.rig); }
+    this.legAct = null;
+    this.legK = 0;
+  }
+
+  /** Letztes Lauftempo (m/s) für die Schritt-Klänge */
+  private locoMps = 0;
+  /** Letzter gelaufener Lauf-Clip (Phase für die Bein-Schicht) */
+  private legPhaseSrc: AnimationAction | null = null;
 
   get playing() { return this.currentName; }
 
@@ -1229,9 +1361,12 @@ export class Character {
     if (this.current && this.current !== a) a.crossFadeFrom(this.current, fade, false);
     else a.fadeIn(fade);
     a.play();
+    if (this.current && MOCAP_LOCO.has(this.current.getClip().name)) this.legPhaseSrc = this.current;
     this.current = a;
     this.currentName = name;
     this.doneCb = null;
+    this.winEnd = -1;
+    this.mcNote(a);
     return a;
   }
 
@@ -1243,6 +1378,20 @@ export class Character {
   setLocoSpeed(mps: number) {
     const a = this.current;
     if (!a) return;
+    // 4.9.6b: Mocap-Lauf – Stufe (Gehen/Joggen/Sprint, mit Hysterese) nach dem Tempo, Abspieltempo aus dem gemessenen Fuß-Gleiten
+    if (this.mcCur && MOCAP_LOCO.has(mcName(this.mcCur))) {
+      const want = mocapLocoFor(mps, this.mcCur);
+      let act = a;
+      if (want !== this.mcCur) {
+        const keep = this.currentName;
+        const b = this.playClip(mcName(want), { fade: MOCAP_TUNING.locoFade });
+        this.currentName = keep;
+        if (b) act = b;
+      }
+      act.timeScale = mocapLocoScale(this.mcCur ?? want, mps, this.female, this.holder.scale.y * this.rig.scale.y);
+      this.locoMps = mps;
+      return;
+    }
     // Weite Grenzen: bei schnellerem Spieler (Fähigkeiten, Tempo-Bonus) darf der Clip nicht an die Grenze stoßen, sonst rutscht er
     if (this.currentName in WALK_NATURAL) a.timeScale = Math.max(0.4, Math.min(2.1, mps / WALK_NATURAL[this.currentName]));
     else if (this.currentName === 'Running_A') a.timeScale = Math.max(0.6, Math.min(1.7, mps / 5.9));
@@ -1561,15 +1710,33 @@ export class Character {
     const rx = this.rigX;
     // Clip-Stand des letzten Schritts zurück (alles vom Rig Gesetzte fällt weg), Mischer, Clip-Stand sichern
     rx?.restore();
+    // 4.9.6b: Schritt-Marken des Mocap-Lauf-Clips (Zeit vor und nach dem Mischer-Schritt)
+    const cur = this.current;
+    const stepClip = this.mcCur && cur && MOCAP_LOCO.has(cur.getClip().name) && cur.getEffectiveWeight() > 0.5 ? this.mcCur : null;
+    const t0 = stepClip ? cur!.time : 0;
+    this.stepLegs(dt);
     this.mixer.update(dt);
+    if (stepClip) {
+      const steps = mocapStepsBetween(stepClip, this.female, t0, t0 + dt * cur!.timeScale, this.stepOut);
+      for (const ft of steps) this.mocapStep(ft);
+    }
+    // Fenster-Wiedergabe: am Ende des Ausschnitts anhalten (Haltepose) oder melden
+    if (this.winEnd >= 0 && cur && cur.time >= this.winEnd) {
+      cur.time = this.winEnd;
+      cur.timeScale = 0;
+      this.winEnd = -1;
+      if (!this.winHold && this.doneCb) { const cb = this.doneCb; this.doneCb = null; cb(); }
+    }
     rx?.snapshot();
     this.gaitPitchWant = 0;
-    if (this.currentName in WALK_NATURAL) this.softenGait();
+    if (this.currentName in WALK_NATURAL && !this.mcCur) this.softenGait();
     this.gaitPitch += (this.gaitPitchWant - this.gaitPitch) * Math.min(1, dt * 6);
     if (rx) {
       rx.busy = !CALM_CLIP.test(this.currentName);
       // 4.6G: entspannte Arme nur in ruhigen Stand- und Geh-Clips (nie am Steuer, im Sitzen oder in Kampfhaltungen)
       rx.relaxClip = RELAX_CLIP.test(this.currentName);
+      // 4.9.6b: echter Mocap-Clip → konkurrierende prozedurale Stand-, Lauf- und Armwinkel weichen (Blick, Kurvenneigung, Griffe bleiben)
+      rx.mocapWant = this.mcCur ? 1 : 0;
       rx.coatOn = this.coatOn;
       { const f = this.heroDress.inf; rx.bulk = Math.max(0, f[0]) + 0.5 * Math.max(0, f[5]) + 0.4 * Math.max(0, f[2]); }
       // Gang: Oberkörper etwas aufrechter als im Clip (vorher als eigene Neigung, jetzt im Rig)

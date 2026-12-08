@@ -64,7 +64,7 @@ export default defineConfig({
           options: { cacheName: 'sturmkrone-kits', expiration: { maxEntries: 32 }, cacheableResponse: { statuses: [200] } },
         }, {
           // 4.9.5: Figuren und Ausrüstung nach dem Hauptmenü – beim ersten Laden zwischengespeichert (danach auch offline da)
-          urlPattern: ({ url }: { url: URL }) => /\/(assets\/characters\/(hero495|kaykit)\/|models\/gear\/)/.test(url.pathname),
+          urlPattern: ({ url }: { url: URL }) => /\/(assets\/characters\/(hero495|kaykit|mocap)\/|models\/gear\/)/.test(url.pathname),
           handler: 'CacheFirst',
           options: { cacheName: 'sturmkrone-figures', expiration: { maxEntries: 400 }, cacheableResponse: { statuses: [200] } },
         }],

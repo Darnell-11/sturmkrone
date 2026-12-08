@@ -1,0 +1,74 @@
+{
+ "p496.ambience_harbor": {
+  "cutLeadS": 0.0,
+  "lufsIn": -38.4,
+  "gainDb": 18.3,
+  "lufsOut": -20.5,
+  "truePeakOut": -2.3,
+  "bytes": 348936
+ },
+ "p496.step_wood": {
+  "cutLeadS": 0.342,
+  "lufsIn": -70.0,
+  "gainDb": 4.0,
+  "lufsOut": -70.0,
+  "truePeakOut": -2.3,
+  "bytes": 5687
+ },
+ "p496.step_stone": {
+  "cutLeadS": 0.372,
+  "lufsIn": -70.0,
+  "gainDb": 13.7,
+  "lufsOut": -70.0,
+  "truePeakOut": -2.0,
+  "bytes": 2866
+ },
+ "p496.step_sand": {
+  "cutLeadS": 0.157,
+  "lufsIn": -36.4,
+  "gainDb": 11.4,
+  "lufsOut": -29.0,
+  "truePeakOut": -2.6,
+  "bytes": 11016
+ },
+ "p496.sfx_dash": {
+  "cutLeadS": 0.085,
+  "lufsIn": -19.2,
+  "gainDb": 4.3,
+  "lufsOut": -15.3,
+  "truePeakOut": -2.2,
+  "bytes": 18016
+ },
+ "p496.sfx_sword_light": {
+  "cutLeadS": 0.264,
+  "lufsIn": -20.2,
+  "gainDb": 6.0,
+  "lufsOut": -14.4,
+  "truePeakOut": -2.0,
+  "bytes": 12582
+ },
+ "p496.sfx_sword_heavy": {
+  "cutLeadS": 0.061,
+  "lufsIn": -11.5,
+  "gainDb": -2.5,
+  "lufsOut": -14.4,
+  "truePeakOut": -3.8,
+  "bytes": 21777
+ },
+ "p496.sfx_hit_heavy": {
+  "cutLeadS": 0.052,
+  "lufsIn": -15.5,
+  "gainDb": 0.0,
+  "lufsOut": -16.0,
+  "truePeakOut": -1.9,
+  "bytes": 30973
+ },
+ "p496.sfx_magic_cast": {
+  "cutLeadS": 0.18,
+  "lufsIn": -20.4,
+  "gainDb": 6.4,
+  "lufsOut": -14.4,
+  "truePeakOut": -2.7,
+  "bytes": 21359
+ }
+}

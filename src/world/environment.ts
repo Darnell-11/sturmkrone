@@ -19,7 +19,7 @@ import { createPalette, samplePalette } from './timeOfDay';
 import { Weather, type RainLook } from './weather';
 import { lampLight } from '../render/lamps';
 import { WorldEdge } from './worldEdge';
-import { deckWetTarget, FIGHTER_LIGHT, godRayStrength, stormOf } from '../data/lightLook';
+import { deckWetTarget, FIGHTER_LIGHT, godRayStrength, heroDaylight, stormOf } from '../data/lightLook';
 import { godRayShared } from '../render/renderer';
 import { wetShared } from '../render/wetness';
 import { noMirror } from '../render/planarReflection';
@@ -66,6 +66,8 @@ export class Environment {
   /** Regions-Atmosphäre am Fokus (4.4C, wird je Bild überschrieben) */
   readonly atmo = createAtmoState();
   private tmpTint = new Color();
+  /** 4.9.6b: Arbeitsfeld der Figuren-Tageslicht-Gewichte (nichts Neues je Bild) */
+  private heroDay: [number, number, number, number] = [1, 1, 1, 1];
   /** Anteile der vier Tagesphasen (4.4C, je Bild überschrieben) */
   readonly phases: Record<DayPhase, number> = { morgengrauen: 0, mittag: 0, goldeneStunde: 0, nacht: 0 };
   /** Belichtung relativ zu RENDER_LOOK.exposure (Tagesphase): Mittag etwas knapper (Kreide, Segel), Nacht etwas offener */
@@ -470,6 +472,9 @@ export class Environment {
       const moonK = dark * pal.moonVis * (1 - greyK * 0.6);
       toonShared.heroFront.value.r += 0.055 * moonK; toonShared.heroFront.value.g += 0.036 * moonK; toonShared.heroFront.value.b += 0.016 * moonK;
       toonShared.heroFill.value.r += 0.1 * moonK; toonShared.heroFill.value.g += 0.15 * moonK; toonShared.heroFill.value.b += 0.24 * moonK;
+      // 4.9.6b – klares Tageslicht: Figuren nehmen weniger Halbkugel-Licht, Stoff-Schimmer und Himmelsspiegelung (Falten und Leder lesbar)
+      const hd = heroDaylight(pal.sunVis, greyK, this.heroDay);
+      toonShared.heroWorld.value.set(hd[0], hd[1], hd[2], hd[3]);
     }
 
     // Meer

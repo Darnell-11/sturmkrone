@@ -324,6 +324,21 @@ export type NpcRole = 'buerger' | 'fischer' | 'haendler' | 'pirat' | 'marine' | 
 /** 4.6G.2: Anteil weiblicher Figuren je Rolle (Stadtleute, Seeleute, Marine) */
 export const FEMALE_SHARE: Record<NpcRole, number> = { buerger: 0.45, fischer: 0.25, haendler: 0.4, pirat: 0.35, marine: 0.3, offizier: 0.3, koch: 0.3, schmied: 0.2, wirt: 0.35 };
 
+/** 4.9.6b: Frisuren der Standardfigur – beide von Hand im Fit-Studio eingepasst (`hand_tuned.json`) */
+export const HARBOR_HAIR: Readonly<Record<Gender, HairStyle>> = { male: 'm_corsair_waves', female: 'f_side_swept_long' };
+
+/**
+ * 4.9.6b: Standardfigur im Hafen – Titel-Figur vor dem ersten Spielstand, Klassenvorschau ohne Spielstand und alle Prüfaufbauten.
+ * Saubere, von Hand eingepasste Frisur OHNE Kopfbedeckung (der Zufall der Titel-Figur setzte oft das bauchige rote Kopftuch auf),
+ * dazu Leinenhemd, Lederhose und Lederschuhe. Der Editor (beginnt in Unterwäsche), `defaultLook` und neue Spielstände bleiben unverändert.
+ */
+export function harborStandardLook(gender: Gender = 'male'): CharacterLook {
+  return {
+    ...defaultLook('pirat', gender), hat: 'keiner', hair: HARBOR_HAIR[gender], beard: 'keiner', glasses: 'keine', eyepatch: false, coat: 'keiner',
+    top: 'leinenhemd', legs: 'leder', feet: 'lederschuh', hands: 'keiner',
+  };
+}
+
 export function randomLook(rng: Rng, role: NpcRole = 'buerger'): CharacterLook {
   const faction: Faction = role === 'marine' || role === 'offizier' ? 'marine' : 'pirat';
   const l = defaultLook(faction);

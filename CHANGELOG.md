@@ -1,5 +1,31 @@
 # Was ist neu
 
+## 4.9.6b – Echtes Motion-Capture der Spielfigur, Anime-Takt im Kampf, Sichtfeld-Kick bei Sprint und Dash, eigene Schritt- und Kampfklänge, klarere Kleidung im Hafenlicht (08.12.2026)
+
+**Was du siehst**
+- **Echte Bewegungen:** Die Spielfigur steht, geht, joggt, sprintet, springt, weicht aus und flankt über Hindernisse mit Motion-Capture statt mit Baukasten-Animationen – Mann und Frau mit eigenem Schritt. Die Füße rollen im Tempo ab, statt über den Boden zu rutschen.
+- **Kampf im Anime-Takt:** Hiebe holen etwas langsamer aus und schlagen dann explosiv zu, die Endpose bleibt kurz stehen; jeder Treffer friert für 45 – 70 ms ein (schwere Hiebe länger). Kampfhaltungen für Ein- und Zweihänder, eigener Zauber-Wurf und Treffer-Reaktion. Läufst du beim Zuschlagen, laufen die Beine weiter.
+- **Säbel-Kampfhaltung:** Die Klinge liegt souverän flach vor der Brust und zeigt schräg nach vorn außen, statt senkrecht vor dem Gesicht zu stehen – das Gesicht bleibt aus jedem Blickwinkel frei.
+- **Kamera mit Wucht:** Beim Sprint öffnet sich das Bild weich um bis zu 4°, ein Dash reißt es kurz um 7° auf (zusammen höchstens 8°) und klingt rasch ab. Die Figur zieht im Sprint leicht vor. Am Steuerrad bleibt die Kamera ruhig.
+- **Eigene Klänge:** Schritte auf Holzsteg, Pflaster und Sand, Säbel-Hiebe leicht und schwer, schwerer Treffer, Dash, Zauber und eine durchgehende Hafen-Atmosphäre.
+- **Hafen-Standardfigur ohne rote Mütze:** saubere Frisur (Korsaren-Wellen bzw. seitlich langes Haar).
+- **Kleidung im Sonnenlicht:** Helle Hemden brennen nicht mehr aus, Falten und der Unterschied zwischen Stoff und Leder sind wieder klar zu sehen.
+- **Unverändert:** Charakter-Editor mit allen Showcase-Posen, Grundfiguren, Frisuren, Bärte, Fit-Studio, Welt und Wasser.
+
+**Was sich für dich ändert**
+- Hauptmenü weiter in unter 7 Sekunden (gemessen 6,5 – 7,0 s); das Bewegungs-Paket (0,9 MB) und die Klänge (0,5 MB) laden erst nach dem Hauptmenü.
+- Keine neuen Shader-Programme (Menü 92, Hafen 95, Editor 108), Speicher im Hafen unter 700 MB.
+- 0 Meshy-Credits; Spielstand und Einstellungen bleiben unverändert.
+
+**Technik (für Entwickler)**
+- **Mocap-Kette:** 14 Mixamo-Clips → Blender (`tools/blender/mocap496b/retarget496b.py`, Bewegung je Knochen in Weltlage auf das J_Bip-Skelett) → `scripts/mocap496b-pack.mjs` → `public/assets/characters/mocap/mocap496b.glb` (nur 24 Drehspuren + Hüfthöhe je Grundfigur, 941 060 B) und gemessene Marken `src/data/mocap496bMarks.ts`. Regeln rein in `src/data/mocap496b.ts`, Laden in `entities/character/mocap.ts` (nach dem Hauptmenü, Rückfall KayKit). Mocap gilt nur für die Spielfigur im Spiel (`Character.setMocap`), Editor und NPCs bleiben unverändert.
+- **Haltungs-Korrektur je Clip** in `POSE_FIX` (`scripts/mocap496b-pack.mjs`): feste Drehung je Knochen im Figurenraum, als konstante lokale Vor-Drehung eingerechnet (Atem und Wiegen bleiben). `08_combat_idle_1h`: rechte Schulter +25°, Ellbogen +60°, Handgelenk −38°/+10°/−40° – Klinge 64° → 25° Steigung, Spitze 10 – 21 cm unter den Augen und 24 – 40 cm neben dem Gesicht, Gesicht in 0 von 26 Bildern × 9 Blickwinkeln verdeckt (vorher 26/26). Nur die drei Drehspuren des rechten Arms in Clip 08 (Mann und Frau) ändern sich, alles andere ist byte-gleich; Test `4.9.6b Kampfhaltung 08` rechnet die Klinge je Bild aus dem Bündel nach.
+- **Anime-Takt** über `animeWarp` (Zeitverzerrung des Clips um das gemessene Schwungfenster) und `mocapHitstop`; Schritte frame-genau aus den Fußaufsatz-Marken (`mocapStepsBetween`).
+- **Kamera:** `CAM_FEEL` + `ShoulderCamRig.kickFov`/`followRate`/`dash()`.
+- **Licht:** `toonShared.heroWorld` (`uHeroWorld`) verschiebt bei klarem Tag nur an Figuren das Gewicht vom Himmelslicht zur Sonne (`HERO_DAYLIGHT`: Umgebung −50 %, Stoff-Schimmer −55 %, Himmelsspiegelung −35 %, Sonne +15 %); Studio-Bühnen halten 1. Faltenkontrast Leinenhemd +10 – 21 %, Leder +1 – 5 %, 0 % ausgebrannte Pixel.
+- **Audio:** `scripts/audio/build_496b_audio.py` (−14 LUFS, Hafen-Atmosphäre −20 LUFS, nahtlose Schleife mit Wickelrand), Ergänzungs-Manifest `public/audio/496b/manifest.json`, das `AudioSampleBank.ensureManifest` dazunimmt.
+- **Messwerte** (Build, Port 8799, 1440 × 900, A/B gegen 4.9.6a): Programme Menü / Hafen / Editor 92 / 94 → 95 / 108 (vorher 92 / 94 → 96 / 108), Warmstart 6,78 s (vorher 6,95 s), Heap Hafen 679 MB (vorher 674 – 679 MB), Bildkosten Ruhe/Gehen/Laufen 4,6 / 4,8 – 5,1 / 4,8 – 5,5 ms (vorher 4,5 – 4,7 / 4,7 – 4,9 / 4,9 – 5,1 ms), Haupt-JS +15,7 KB, 655 geschützte Dateien bit-gleich, 0 Konsolenfehler, 1 749 Tests grün. Nach der Haltungs-Korrektur 08: Menü 92, Editor 108, Hafen (Rückkehrer) Tag 95 und Gold 95 – 96 – mit altem und neuem Clip im selben Lauf gleich (das schwankende Programm gehört zu einem Objekt 1,4 km draußen auf See), Warmstart 6,35 s (6,28 – 6,43), 0 hero495-Bytes vor dem Menü.
+
 ## 4.9.6a – Anti-Toon-PBR-Welt: ein gemeinsamer PBR-Welt-Pool, eine Lichtwelt mit Himmelslicht und lesbaren Schatten, gebündelte Effekt-Shader, Nachbearbeitung ohne Comic-Konturen und 52 Shader-Programme weniger (07.12.2026)
 
 **Was du siehst**

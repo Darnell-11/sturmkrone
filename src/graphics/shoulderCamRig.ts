@@ -45,6 +45,12 @@ export const CAM_FEEL = {
   sprintRoll: 0.035, dodgeRoll: 0.085,
   /** Treffer-Stoß: Sichtfeld (Grad), Abstand (m), Abklingen (1/s) */
   punchFov: -3.2, punchDist: -0.28, punchDecay: 11,
+  /**
+   * 4.9.6b: Sichtfeld-Kick – Sprint bis +4° (weich über das Lauftempo `sprintFrom` … `sprintFull` m/s), Dash/Soru +7° sofort und rasch abklingend
+   * (1/s); alles zusammen höchstens `fovCap` (Kamera-Engine: nie mehr als +8°). Trägheit: die Wunschlage folgt mit `follow` 1/s, im Sprint
+   * etwas träger (`followSprint`) – die Figur zieht leicht vor, ohne Schaukeln (keine Feder, nur Glättung).
+   */
+  sprintFov: 4, sprintFrom: 4.2, sprintFull: 6.4, dashFov: 7, dashDecay: 5.5, fovCap: 8, follow: 10, followSprint: 7.5,
 } as const;
 
 /** Was die Welt je Bild meldet */
@@ -93,6 +99,12 @@ export class ShoulderCamRig {
   /** 4.93B-1: Roll-Neigung eines Dash-Schnitts (rad), klingt rasch ab; Grund-Neigung aus Sprint, Kurve und Ausweichrolle */
   cutRollV = 0;
   private baseRoll = 0;
+  /** 4.9.6b: Sprint- und Dash-Anteil des Sichtfeld-Kicks (0 … 1) */
+  sprintK = 0;
+  dashK = 0;
+
+  /** 4.9.6b: Dash/Soru beginnt – Sichtfeld springt um `dashFov` auf und klingt rasch ab (nicht am Steuerrad) */
+  dash() { if (this.stage !== 'helm') this.dashK = 1; }
 
   /** Stufe wählen; ein Wechsel startet den Übergang von den aktuellen Werten */
   setStage(next: CamStage) {
@@ -126,8 +138,13 @@ export class ShoulderCamRig {
    * Je Bild (Echtzeit): Werte nachführen. `sprintK` 0 … 1 (Laufgeschwindigkeit über Gehen), `dodge` = Ausweichrolle läuft, `turn` = Drehrate
    * der Figur (rad/s, + = links) – die Kamera neigt sich in die Kurve.
    */
-  update(dt: number, sprintK = 0, dodge = false, turn = 0) {
+  update(dt: number, sprintK = 0, dodge = false, turn = 0, speed = 0) {
     const d = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0));
+    // 4.9.6b: Sichtfeld-Kick (Sprint weich, Dash als Flanke)
+    const F = CAM_FEEL;
+    const sw = this.stage === 'helm' ? 0 : smooth((speed - F.sprintFrom) / (F.sprintFull - F.sprintFrom));
+    this.sprintK += (sw - this.sprintK) * Math.min(1, d * 3);
+    if (this.dashK > 0) { this.dashK *= Math.exp(-d * F.dashDecay); if (this.dashK < 1e-3) this.dashK = 0; }
     const t = CAM_STAGES[this.stage];
     if (this.blendU < 1) this.blendU = Math.min(1, this.blendU + d / Math.max(0.05, this.blendDur));
     const e = smooth(this.blendU), f = this.f;
@@ -152,7 +169,11 @@ export class ShoulderCamRig {
   }
 
   /** Sichtfeld inklusive Hochformat und Treffer-Stoß (Grad) */
-  fovFor(portrait: boolean): number { return this.fov + (portrait ? PORTRAIT_FOV : 0) + CAM_FEEL.punchFov * this.punchK; }
+  fovFor(portrait: boolean): number { return this.fov + (portrait ? PORTRAIT_FOV : 0) + CAM_FEEL.punchFov * this.punchK + this.kickFov; }
+  /** 4.9.6b: Sichtfeld-Kick aus Sprint und Dash (Grad, höchstens `fovCap`) */
+  get kickFov(): number { return Math.min(CAM_FEEL.fovCap, CAM_FEEL.sprintFov * this.sprintK + CAM_FEEL.dashFov * this.dashK); }
+  /** 4.9.6b: Folgetempo der Wunschlage (1/s) – im Sprint etwas träger */
+  get followRate(): number { return CAM_FEEL.follow + (CAM_FEEL.followSprint - CAM_FEEL.follow) * this.sprintK; }
   /** Abstand inklusive Zoom des Spielers (Faktor) und Treffer-Stoß (m) */
   distFor(zoomK: number): number { return Math.max(0.6, this.dist * (Number.isFinite(zoomK) && zoomK > 0 ? zoomK : 1) + CAM_FEEL.punchDist * this.punchK); }
 }
