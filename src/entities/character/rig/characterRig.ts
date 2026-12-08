@@ -59,7 +59,7 @@ interface OneJoint { rest: Quaternion; ax: Vector3; side: Vector3 | null; segs: 
 const HOLD_POSES: ReadonlySet<HandPoseId> = new Set<HandPoseId>(['griff', 'faust', 'steuer']);
 
 const AX_X = 0, AX_Y = 1, AX_Z = 2;
-const _q = new Quaternion(), _q2 = new Quaternion(), _q3 = new Quaternion(), _qd = new Quaternion(), _qi = new Quaternion();
+const _q = new Quaternion(), _q2 = new Quaternion(), _q3 = new Quaternion(), _qd = new Quaternion(), _qi = new Quaternion(), _qb = new Quaternion();
 const _v = new Vector3(), _v2 = new Vector3(), _v3 = new Vector3(), _v4 = new Vector3(), _v5 = new Vector3();
 const _s = new Vector3();
 const _fx = new Vector3(), _fy = new Vector3();
@@ -196,6 +196,13 @@ export class CharacterRig {
   /** 4.9.6b: ein echter Mocap-Clip läuft (0/1, Ziel); `mocapK` blendet weich – konkurrierende Stand-/Lauf-/Arm-Haltungen weichen bis auf `rigKeep` */
   mocapWant = 0;
   private mocapK = 0;
+  /**
+   * 4.9.6c-3: ein Stand-/Lauf-Clip aus `MOCAP_CLIP_TRUE` läuft (0/1, Ziel; setzt die Figur). Dann behalten oberer Brustkorb, Hals und Schlüsselbeine
+   * die Drehungen des Clips (vorher überschrieb das Rig sie mit der Ruhelage: Arme 15° abgespreizt, Haltungs-Korrekturen des Rumpfs verloren) und
+   * die Sprint-Vorlage der ganzen Figur weicht bis auf `rigKeep` (der Clip trägt seine Vorlage selbst). Bei 0 rechnet das Rig exakt wie vorher.
+   */
+  clipTrueWant = 0;
+  private ctK = 0;
   /** Anteil der konkurrierenden prozeduralen Haltungen (1 = KayKit, `rigKeep` = voller Mocap) */
   private mk = 1;
   get mocapShare() { return this.mocapK; }
@@ -546,6 +553,9 @@ export class CharacterRig {
     // 4.9.6b: unter Mocap tragen Atem, Gewicht, Kauern und Vorlage nur noch einen Rest; Blick, Kurvenneigung und Landung bleiben
     this.mocapK += (this.mocapWant - this.mocapK) * Math.min(1, dt * MOCAP_TUNING.rigBlend);
     const mk = (this.mk = 1 - this.mocapK * (1 - MOCAP_TUNING.rigKeep));
+    const ctW = this.clipTrueWant < this.mocapWant ? this.clipTrueWant : this.mocapWant;
+    this.ctK += (ctW - this.ctK) * Math.min(1, dt * MOCAP_TUNING.rigBlend);
+    if (this.ctK < 1e-4) this.ctK = 0; else if (this.ctK > 1 - 1e-4) this.ctK = 1;
     if (mk < 0.999) {
       o.hipX *= mk; o.hipRoll *= mk; o.counterRoll *= mk; o.crouch *= mk; o.chestFwd *= mk; o.chestPitch *= mk;
       o.armL *= mk; o.armR *= mk; o.shoulders *= mk; o.guard *= mk; o.chin *= mk;
@@ -553,7 +563,8 @@ export class CharacterRig {
     if (o.saccade && Math.random() < 0.6) this.face.blink.trigger();
     // Kurvenneigen und Sprint-Vorlage: die ganze Figur kippt um die Füße (wirkt ab dem nächsten Durchlauf)
     // 4.6G: Kurvenneigen begrenzt (bis 17° wirkte die Figur wie umgeweht)
-    if (near) rig.rotation.set(cap(o.bankPitch, ROT_BUDGET.bankPitch) * (this.grounded ? 1 : 0.3), 0, -cap(o.bankRoll, ROT_BUDGET.bankRoll));
+    const pk = this.ctK > 0 ? 1 - this.ctK * (1 - MOCAP_TUNING.rigKeep) : 1;
+    if (near) rig.rotation.set(cap(o.bankPitch, ROT_BUDGET.bankPitch) * (this.grounded ? 1 : 0.3) * pk, 0, -cap(o.bankRoll, ROT_BUDGET.bankRoll));
     else rig.rotation.set(0, 0, 0);
     // Füße für die Beinführung merken (Clip-Stand nach der Gang-Dämpfung)
     const feetOn = full && this.grounded && inp.speed < 4.5;
@@ -647,10 +658,14 @@ export class CharacterRig {
     // Brust → oberer Brustkorb: ein Teil der Clip-Biegung wandert eine Etage höher (keine Knickstelle unter den Schultern)
     const ch = b[I.chest], uc = b[I.upperChest];
     if (ch && uc) {
+      // 4.9.6c-3: unter einem Stand-/Lauf-Clip (`ctK`) keine Umverteilung – der Clip dreht den oberen Brustkorb selbst
+      const ct = this.ctK, su = S.upperChest * (1 - ct);
       _qd.copy(this.restQ[I.chest]).invert().multiply(ch.quaternion); // D
-      _q3.copy(IDQ).slerp(_qd, S.upperChest); // D^s
-      ch.quaternion.copy(this.restQ[I.chest]).multiply(_q.copy(IDQ).slerp(_qd, 1 - S.upperChest));
-      uc.quaternion.copy(_q3).multiply(this.restQ[I.upperChest]);
+      _q3.copy(IDQ).slerp(_qd, su); // D^s
+      ch.quaternion.copy(this.restQ[I.chest]).multiply(_q.copy(IDQ).slerp(_qd, 1 - su));
+      _qb.copy(this.restQ[I.upperChest]);
+      if (ct > 0) _qb.slerp(uc.quaternion, ct);
+      uc.quaternion.copy(_q3).multiply(_qb);
       uc.position.copy(this.baseP[I.upperChest]);
       // Atem: Brustkorb hebt sich und kippt leicht zurück
       const ui = I.upperChest, ax = this.ax;
@@ -681,12 +696,14 @@ export class CharacterRig {
     // Kopf → Hals: Teil der Kopfdrehung im Hals (weicher Nacken statt Knick am Schädelansatz)
     const nk = b[I.neck], hd = b[I.head];
     if (nk && hd) {
-      const Hr = this.restQ[I.head];
+      const Hr = this.restQ[I.head], ct = this.ctK, sn = S.neck * (1 - ct);
       _qd.copy(Hr).invert().multiply(hd.quaternion); // D
-      _q3.copy(IDQ).slerp(_qd, S.neck); // D^s
-      // Hals = N_ruhe · (H_ruhe · D^s · H_ruhe⁻¹), Kopf = H_ruhe · D^(1−s)
-      nk.quaternion.copy(this.restQ[I.neck]).multiply(_q.copy(Hr).multiply(_q3).multiply(_qi.copy(Hr).invert()));
-      hd.quaternion.copy(Hr).multiply(_q2.copy(IDQ).slerp(_qd, 1 - S.neck));
+      _q3.copy(IDQ).slerp(_qd, sn); // D^s
+      // Hals = N_ruhe · (H_ruhe · D^s · H_ruhe⁻¹), Kopf = H_ruhe · D^(1−s); 4.9.6c-3: unter Stand-/Lauf-Clips Hals und Kopf aus dem Clip
+      _qb.copy(this.restQ[I.neck]);
+      if (ct > 0) _qb.slerp(nk.quaternion, ct);
+      nk.quaternion.copy(_qb).multiply(_q.copy(Hr).multiply(_q3).multiply(_qi.copy(Hr).invert()));
+      hd.quaternion.copy(Hr).multiply(_q2.copy(IDQ).slerp(_qd, 1 - sn));
       this.rot(I.neck, AX_Y, this.budget(o.lookYaw * sh.neck, ROT_BUDGET.neckYaw));
       this.rot(I.neck, AX_X, this.budget(-o.lookPitch * sh.neck, ROT_BUDGET.neckPitch));
     }
@@ -722,7 +739,10 @@ export class CharacterRig {
         // Block C2.5: Schultern im Kontrapost zurück (Schlüsselbein nach hinten)
         const back = this.contraK * fp.shoulderBack;
         if (back > 1e-4) _qd.multiply(this.axisQ(si, AX_Y, s ? -back : back, _q3));
-        cl.quaternion.copy(this.restQ[si]).multiply(_qd);
+        // 4.9.6c-3: unter Stand-/Lauf-Clips bleibt die Schlüsselbein-Drehung des Clips die Grundlage (sonst spreizen die Arme ab)
+        _qb.copy(this.restQ[si]);
+        if (this.ctK > 0) _qb.slerp(cl.quaternion, this.ctK);
+        cl.quaternion.copy(_qb).multiply(_qd);
         // Oberarm = C⁻¹ · U (gleiche Weltrichtung, nur das Gelenk wandert mit)
         ua.quaternion.premultiply(_qi.copy(_qd).invert());
       }

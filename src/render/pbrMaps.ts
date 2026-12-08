@@ -103,5 +103,8 @@ export function toonPbr(tex: Texture, o: PbrOpts & { normalScale?: number } = {}
     normalMap = fit(normalMap);
     orm = fit(orm);
   }
-  return { normalMap, normalScale: o.normalScale ?? 1, aoMap: orm, aoMapIntensity: 1, roughnessMap: orm };
+  // 4.9.6c-3: die Karte trägt die Rauheit absolut (`rough` ± `roughVar`, siehe PbrOpts) – three multipliziert sie mit `roughness`, darum 1.
+  // Vorher blieb die Standard-Rauheit 0,85 stehen: Pflaster 0,7 × 0,85 ≈ 0,6, Steinkuppen ≈ 0,45 (poliert). Unsichtbar, solange die Welt keinen
+  // Glanz hatte (DFG-Lücke bis 4.9.6c-2); mit echtem Glanz glänzten trockenes Pflaster und Planken wie lackiert.
+  return { normalMap, normalScale: o.normalScale ?? 1, aoMap: orm, aoMapIntensity: 1, roughnessMap: orm, roughness: 1 };
 }

@@ -295,9 +295,11 @@ export function dirtMaterial(k = 0, tint = '#C4A676'): Material {
   return m;
 }
 
+/** 4.9.6c-3: trockenes Kopfsteinpflaster – Kuppen abgelaufen ≈ 0,71, Fugen 1,0 (vorher 0,7 ± 0,3: Kuppen 0,4 – 0,5, bei echtem Glanz wie lackiert) */
+const COBBLE_ROUGH = 0.84, COBBLE_ROUGH_VAR = 0.18;
 /** Pflaster-Material für Wege außerhalb der Stadt (Burghöfe, Dörfer); k = Tiefenschicht gegen Flackern bei Überlappung */
 export function cobbleMaterial(k = 1, tint = '#A89C88'): Material {
-  const m = cloneToon(toon({ color: tint, map: cobbleTexture(), side: DoubleSide, puddles: 1, ...toonPbr(cobbleTexture(), { strength: 1.6, rough: 0.7, roughVar: 0.3, ao: 0.9 }) }));
+  const m = cloneToon(toon({ color: tint, map: cobbleTexture(), side: DoubleSide, puddles: 1, ...toonPbr(cobbleTexture(), { strength: 1.6, rough: COBBLE_ROUGH, roughVar: COBBLE_ROUGH_VAR, ao: 0.9 }) }));
   m.polygonOffset = true; m.polygonOffsetFactor = -1 - k; m.polygonOffsetUnits = -2 - k * 2;
   return m;
 }
@@ -773,7 +775,7 @@ export function buildTown(def: IslandDef, walk: WalkIsland, groundAt: (x: number
   for (const m of [crystal, forge]) m.userData.noOutline = true;
   addOutlines(group);
   // Straßen und Platz erst nach dem Zusammenfassen (brauchen ihre Texturkoordinaten)
-  const cobble = toon({ color: '#A89C88', map: cobbleTexture(), side: DoubleSide, puddles: 1, ...toonPbr(cobbleTexture(), { strength: 1.6, rough: 0.7, roughVar: 0.3, ao: 0.9 }) });
+  const cobble = toon({ color: '#A89C88', map: cobbleTexture(), side: DoubleSide, puddles: 1, ...toonPbr(cobbleTexture(), { strength: 1.6, rough: COBBLE_ROUGH, roughVar: COBBLE_ROUGH_VAR, ao: 0.9 }) });
   // Straßen überlappen sich an Kreuzungen und mit dem Platz auf gleicher Höhe: jede Fläche bekommt eine eigene
   // Tiefenverschiebung (polygonOffset), sonst flackern die Pflastersteine dort (Z-Fighting)
   const layered = (k: number) => {

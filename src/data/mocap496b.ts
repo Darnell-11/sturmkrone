@@ -31,6 +31,12 @@ export const MOCAP_ALIAS: Readonly<Record<string, MocapId>> = Object.freeze({
 
 /** Clips mit Schrittzyklus (Phasen-Übernahme beim Überblenden) */
 export const MOCAP_LOCO: ReadonlySet<string> = new Set([mcName('02_walk'), mcName('03_jog'), mcName('04_sprint')]);
+/**
+ * 4.9.6c-3: Stand- und Lauf-Clips, deren eigene Drehungen von oberem Brustkorb, Hals und Schlüsselbeinen das Rig unverändert lässt (statt sie wie
+ * bei KayKit absolut aus der Ruhelage zu setzen) und die keine zusätzliche Sprint-Vorlage der ganzen Figur bekommen. Kampf-Clips (08 – 13) bleiben
+ * bewusst draußen: ihre abgenommene Lage im Spiel (Klinge 25°) entstand mit dem alten Rig-Verhalten.
+ */
+export const MOCAP_CLIP_TRUE: ReadonlySet<string> = new Set(['01_idle_hero', '02_walk', '03_jog', '04_sprint']);
 
 /** Ausschnitte (Anteil der Clip-Dauer) für Sprung, Ausweichen und Vault */
 export const MOCAP_WINDOW = Object.freeze({

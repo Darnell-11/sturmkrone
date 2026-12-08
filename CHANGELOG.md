@@ -1,5 +1,23 @@
 # Was ist neu
 
+## 4.9.6c – Teil 3: echter Glanz in der Welt ohne Plastik-Look, aufrechte Haltung und natürliche Arme beim Stehen, Gehen, Joggen und Sprinten (09.12.2026)
+
+**Was du siehst**
+- **Die Welt glänzt jetzt echt:** Metall, Laternen, nasse Kanten, nasser Strand und Steine spiegeln Sonne und Himmel (vorher hatte die Welt gar keinen Glanz). Trockenes Pflaster, Planken, Kisten und Erde bleiben matt und behalten ihre Farbe – kein Plastik-Schimmer.
+- **Aufrechte Haltung:** Im Stand steht die Figur gerade mit breiten Schultern und lockeren Armen, beim Gehen schwingen die Arme näher am Körper, beim Joggen bleibt der Oberkörper aufrecht, und im Sprint gibt es eine kontrollierte Vorlage mit kräftigem Armzug statt eines tiefen Vornüberfallens. Das gilt für die männliche und die weibliche Figur.
+- **Unverändert:** die Säbel-Kampfhaltung mit der 25°-Klinge, alle Angriffe (09 – 13), Ultimates, Kampf-Effekte, die Nacht-Tönung und der Charakter-Editor.
+
+**Was sich für dich ändert**
+- Nichts an Steuerung oder Spielstand. Hauptmenü in 5,8 s, 0 Meshy-Credits.
+
+**Technik (für Entwickler)**
+- **DFG in der Welt:** `patchWorld` nutzt `pbrLightsBegin` mit `DFG_GLSL` (Schlüssel `sk-pbr-2`); vorher war jeder Welt-Glanz 0 (CSM-Baustein ohne `material.dfg`).
+- **Rauheits-Ursache:** `toonPbr` (`render/pbrMaps.ts`) setzt jetzt `roughness: 1` – die Reliefkarte trägt die Rauheit absolut. Vorher multiplizierte three die Karte mit 0,85: Pflaster-Kuppen ≈ 0,45 (poliert). Pflaster neu `COBBLE_ROUGH` 0,84 ± 0,18 (`town.ts`). Dazu `worldLight.drySpec` 0,35: Rest der Himmelsspiegelung auf trockenen, rauen Flächen (ab Rauheit 0,5 eingeblendet), nasse Flächen, Metall und Glas voll.
+- **Gemessen (Hafen, Tag, trocken, Bodenfläche):** Helligkeit gegenüber „ohne Himmelsspiegelung“ Pflaster +2 %, Steg +4 %, Sättigung gehalten (Pflaster 0,142 statt vorher 0,140); mit voller Spiegelung wären es +5 % / +6 % bei einem Fünftel weniger Sättigung gewesen.
+- **Haltung:** `POSE_FIX` für `01_idle_hero` … `04_sprint` (Rumpf, Hals, Kopf, Schlüsselbeine, Arme; nie Beine), neu gepackt mit `node scripts/mocap496b-pack.mjs`. Das Rig übernimmt für Clips in `MOCAP_CLIP_TRUE` (nur 01 – 04) Brustkorb, Hals und Schlüsselbeine aus dem Clip (`clipTrueWant`/`ctK`, `bankPitch` mitskaliert) statt sie zu überschreiben. Clips 05 – 14 und `mocap496bMarks.ts` bit-gleich, Klingenlage 08 unverändert (Elevation 25,2°).
+- **Grenzen:** Menü 90 (≤ 92), Editor 106 (≤ 108), Hafen 95 (≤ 145) Programme, 0 Link-Fehler, Warmstart 5,79 – 5,92 s, Hafen-Speicher 584 MB, 0 Konsolenfehler.
+- **Prüfung:** `tsc` sauber, 1 770 Tests grün (neu: `MOCAP_CLIP_TRUE` schließt 08 – 13 aus, POSE_FIX-Regel für 01 – 04), 655/655 geschützte Dateien bit-gleich, Editor-Probe unter der Rauschgrenze, Prüfbogen `qa_tmp/496c3/check.jpg`; Meshy-Inventar (34 Modelle) in `qa_tmp/meshy_pool/inventar.md`/`.jpg` (nicht im Spiel).
+
 ## 4.9.6c – Teil 2: drei Gangarten mit Umschalt, entspannter Jogging-Clip, echtes PBR für die Figuren in der Spielwelt (08.12.2026)
 
 **Was du siehst**

@@ -1811,6 +1811,14 @@ export const worldLight = {
   lampFill: { value: 0.3 },
   /** Anteil der Himmelskarte an der Spiegelung */
   specW: { value: 1 },
+  /**
+   * 4.9.6c-3 Rauheits-Schutz: Rest der Himmelsspiegelung auf trockenen, rauen Flächen (Rauheit ≥ 0,8; ab 0,5 eingeblendet). Eine raue Keule
+   * sieht ringsum Häuser, Boden und die Mikro-Schatten der eigenen Körnung, nicht den freien Himmel der Karte. Gemessen im Hafen (Tag, trocken,
+   * Bodenfläche) nach der Rauheits-Korrektur der Reliefkarten (`toonPbr`, `roughness: 1`): Pflaster +2 % und Steg +4 % Helligkeit gegenüber
+   * ganz ohne Himmelsspiegelung bei voller Sättigung; mit 1 waren es +5 % / +6 % und das Pflaster verlor ein Fünftel der Sättigung.
+   * Die eigentliche Ursache des Plastik-Glanzes war die Karten-Rauheit (Steinkuppen ≈ 0,45), nicht dieser Wert. Nasse Flächen, Metall, Glas: voll.
+   */
+  drySpec: { value: 0.35 },
   /** Sättigung der Grundfarben (Black-Flag-Palette: gedämpft, erdig; 1 = unverändert) */
   sat: { value: 0.74 },
   /** Nässe an der Wasserlinie (Pfähle, Stege, Rümpfe, Felsen ohne eigenes Bodenmuster): dunkler und glatter bis ~1,5 m über dem Meer */
@@ -1878,12 +1886,15 @@ const WORLD_IBL_GLSL = /* glsl */ `
     vec3 skNw = inverseTransformDirection(geometryNormal, viewMatrix);
     vec3 skRv = reflect(-geometryViewDir, geometryNormal);
     skRv = inverseTransformDirection(normalize(mix(skRv, geometryNormal, material.roughness * material.roughness)), viewMatrix);
+    // 4.9.6c-3 Rauheits-Schutz: eine raue Keule sieht ringsum Häuser, Boden und Mikro-Schatten der eigenen Körnung, nicht den freien Himmel der
+    // Karte – trockene, raue Flächen (Planken, Pflaster, Putz, Dächer, Wiese, Sand) spiegeln ihn nur gedämpft; nasse (Rauheit < 0,5), Metall und Glas voll
+    float skDry = mix(1.0, uSkDrySpec, smoothstep(0.5, 0.8, material.roughness));
     if (uEnvOn > 0.5) {
       irradiance *= uSkHemiW;
       iblIrradiance += PI * textureCubeUV(uSkEnv, skNw, 1.0).rgb * uEnvI * uSkIblW;
-      radiance += textureCubeUV(uSkEnv, skRv, material.roughness).rgb * uEnvI * uSkSpecW;
+      radiance += textureCubeUV(uSkEnv, skRv, material.roughness).rgb * uEnvI * uSkSpecW * skDry;
     } else {
-      radiance += mix(uEnvLow, uEnvHigh, clamp(skRv.y * 0.5 + 0.5, 0.0, 1.0)) * uEnvI * uSkSpecW;
+      radiance += mix(uEnvLow, uEnvHigh, clamp(skRv.y * 0.5 + 0.5, 0.0, 1.0)) * uEnvI * uSkSpecW * skDry;
     }
   }
 `;
@@ -1957,6 +1968,7 @@ function patchWorld(mat: MeshStandardMaterial, p: WorldPatch) {
     shader.uniforms.uSkIblW = worldLight.iblW;
     shader.uniforms.uSkSunW = worldLight.sunW;
     shader.uniforms.uSkSpecW = worldLight.specW;
+    shader.uniforms.uSkDrySpec = worldLight.drySpec;
     shader.uniforms.uSkSat = worldLight.sat;
     shader.uniforms.uSkLampK = worldLight.lampK;
     shader.uniforms.uSkLampFill = worldLight.lampFill;
@@ -2032,6 +2044,7 @@ uniform float uSkHemiW;
 uniform float uSkIblW;
 uniform float uSkSunW;
 uniform float uSkSpecW;
+uniform float uSkDrySpec;
 uniform float uSkSat;
 uniform float uSkShore;
 uniform float uSkLampK;
@@ -2063,13 +2076,14 @@ ${FX_PARS_GLSL}
       .replace('#include <lights_physical_fragment>', WET_PRE_GLSL.replace('if (uPuddle > 0.002) {', 'if (uPuddle * uPuddleAmt > 0.002) {') + WORLD_WET_GLSL + '#include <lights_physical_fragment>')
       // Laternen: Punktlichter etwas kräftiger und mit weichem Lichthof (warme Lichtinseln auf Stegen, Mauern und Rümpfen);
       // Sonne/Mond (alle Richtungslichter samt CSM-Kaskaden) tragen das Welt-Licht über `uSkSunW`, damit Schlagschatten lesbar bleiben
-      .replace('#include <lights_fragment_begin>', worldLightsBegin())
+      // 4.9.6c-3: mit DFG-Tabelle (`pbrLightsBegin`) – ohne sie hatte die Welt seit 4.9.6a keinen Glanz und keine Himmelsspiegelung
+      .replace('#include <lights_fragment_begin>', pbrLightsBegin())
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + WORLD_IBL_GLSL + 'irradiance += skLampAmb;\n')
       .replace('#include <opaque_fragment>', WORLD_OUT_GLSL + `#include <opaque_fragment>
 if (uReflect > 0.0) gl_FragColor.a = mix(1.0 - 0.4 * clamp(uReflect, 0.0, 1.0), 1.0, uSkMaskOff);
 if (skPud > 0.05) gl_FragColor.a = min(gl_FragColor.a, mix(1.0 - 0.38 * skPud, 1.0, uSkMaskOff));`);
   };
-  const key = `sk-pbr-1${cap ? 'c' : ''}${p.fx ? 'f' : ''}`;
+  const key = `sk-pbr-2${cap ? 'c' : ''}${p.fx ? 'f' : ''}`;
   mat.customProgramCacheKey = () => key + (isWind(mat) ? 'w' : '');
   // fehlende Attribute (Eckpunktfarbe, Wind, Wiesenrand) lesen sich als Weiß bzw. 0
   (mat as unknown as { defaultAttributeValues: Record<string, number[]> }).defaultAttributeValues = { color: [1, 1, 1, 1], aWind: [0], aEdge: [0] };
@@ -2094,7 +2108,8 @@ function worldLightsBegin(): string {
 /**
  * 4.9.6c-2 – DFG-Tabelle für PBR-Glanz: der CSM-Baustein aus three/examples (`render/csm.ts` ersetzt damit `lights_fragment_begin` global) stammt
  * aus der Zeit vor r18x und setzt weder `material.dfg` noch `material.multiScatteringCompensation` – beide blieben 0, jedes Standard-Material
- * verlor damit seinen gesamten Glanz (Sonne UND Umgebungsspiegelung; Metall wurde schwarz). Die Hero-Fassung holt den Block aus dem Kern nach.
+ * verlor damit seinen gesamten Glanz (Sonne UND Umgebungsspiegelung; Metall wurde schwarz). Hero-Figuren (4.9.6c-2) und Welt (`patchWorld`,
+ * 4.9.6c-3) holen den Block aus dem Kern nach; jedes neue PBR-Material mit dem CSM-Baustein braucht ihn ebenso.
  */
 const DFG_GLSL = /* glsl */ `
 #ifdef STANDARD
@@ -2102,7 +2117,7 @@ const DFG_GLSL = /* glsl */ `
   material.multiScatteringCompensation = 1.0 + material.specularColorBlended * ( 1.0 / max( material.dfg.x + material.dfg.y, 1e-3 ) - 1.0 );
 #endif
 `;
-function heroLightsBegin(): string {
+function pbrLightsBegin(): string {
   const src = worldLightsBegin();
   // der Kern-Baustein setzt die Tabelle selbst (falls CSM einmal aus ist) – dann nichts doppelt
   if (src.includes('material.dfg =')) return src;
@@ -2384,7 +2399,7 @@ ${FX_PARS_GLSL}`)
       // Gold auf Stoff behält einen Teil seiner matten Eigenfarbe (es spiegelte sonst nur den dunklen Abendhimmel und würde schwarz)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + MICRO_FRAG_GLSL + '\nmetalnessFactor *= skMetalK * (skMetalDim < 0.5 ? 0.62 : 1.0);\n')
       .replace('#include <lights_physical_fragment>', WET_PRE_GLSL + HERO_ROUGH_GLSL + '#include <lights_physical_fragment>')
-      .replace('#include <lights_fragment_begin>', heroLightsBegin())
+      .replace('#include <lights_fragment_begin>', pbrLightsBegin())
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + HERO_IBL_GLSL)
       .replace('#include <opaque_fragment>', HERO_OUT_GLSL + `#include <opaque_fragment>
 gl_FragColor.a = mix(gl_FragColor.a, mix((skSurf <= 1 || skSurf == 5 || skSurf == 6) ? ${CLEAN_ALPHA.toFixed(3)} : ${CHAR_ALPHA.toFixed(3)}, 1.0, uSkMaskOff), uSkMaskK);`);

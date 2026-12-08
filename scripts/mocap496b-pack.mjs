@@ -64,24 +64,43 @@ const POSE_FIX = {
     { bone: 'J_Bip_R_LowerArm', rot: [['x', 60]] },
     { bone: 'J_Bip_R_Hand', rot: [['x', -38], ['f', 10], ['y', -40]] },
   ],
-  // 4.9.6c Lauf-Aura: aufrechter Oberkörper, offene Brust, Blick zum Horizont. Vorher (Mittel über den Clip): Joggen Rumpf 26° vor, Brust
-  // 34° zum Boden; Sprint Rumpf 20° vor, Kopf 15° zum Boden; Gehen Kopf 5° zum Boden. Der Hals gleicht aus, damit der Kopf nicht nach oben
-  // kippt (Kopf-Blick danach −1 … −3°). Die Beine bleiben unberührt – Schrittlänge und Fußaufsätze ändern sich nicht.
+  // 4.9.6c-3 Haltung & Arme (ersetzt die Lauf-Aura aus 4.9.6c): aufrechter Rumpf, Kopf über den Schultern, Blick zum Horizont, Arme näher am
+  // Körper. Eintrag eines Knochens = seine Welt-Lage im ersten Bild (R · Original, unabhängig von den Eltern) – Oberarme und Unterarme tragen
+  // darum den Rumpf-Anteil selbst mit. Die Beine bleiben unberührt: Schrittlänge und Fußaufsätze ändern sich nicht.
+  '01_idle_hero': [
+    { bone: 'J_Bip_C_Neck', rot: [['x', 2]] },
+    { bone: 'J_Bip_C_Head', rot: [['x', 5]] },
+    { bone: 'J_Bip_L_Shoulder', rot: [['y', 4]] },
+    { bone: 'J_Bip_R_Shoulder', rot: [['y', -4]] },
+  ],
   '02_walk': [
     { bone: 'J_Bip_C_Neck', rot: [['x', 3]] },
+    { bone: 'J_Bip_L_UpperArm', rot: [['f', -6]] },
+    { bone: 'J_Bip_R_UpperArm', rot: [['f', 4]] },
+    { bone: 'J_Bip_L_LowerArm', rot: [['x', -16], ['f', -6]] },
+    { bone: 'J_Bip_R_LowerArm', rot: [['x', -9], ['f', 4]] },
   ],
-  // 4.9.6c Teil 2: neuer, entspannter Jogging-Clip (Mixamo „Jogging“) – roh Rumpf 14,6° vor, Brust-Blick −20,8°, Kopf-Blick −4,4°
   '03_jog': [
-    { bone: 'J_Bip_C_Spine', rot: [['x', 4]] },
-    { bone: 'J_Bip_C_Chest', rot: [['x', 7]] },
-    { bone: 'J_Bip_C_UpperChest', rot: [['x', 9]] },
-    { bone: 'J_Bip_C_Neck', rot: [['x', 3]] },
+    { bone: 'J_Bip_C_Spine', rot: [['x', 8]] },
+    { bone: 'J_Bip_C_Chest', rot: [['x', 13]] },
+    { bone: 'J_Bip_C_UpperChest', rot: [['x', 17]] },
+    { bone: 'J_Bip_C_Neck', rot: [['x', 13]] },
+    { bone: 'J_Bip_C_Head', rot: [['x', 5]] },
+    { bone: 'J_Bip_L_UpperArm', rot: [['x', 8], ['f', -10]] },
+    { bone: 'J_Bip_R_UpperArm', rot: [['x', 8], ['f', 10]] },
+    { bone: 'J_Bip_L_LowerArm', rot: [['x', 20], ['f', -10]] },
+    { bone: 'J_Bip_R_LowerArm', rot: [['x', 18], ['f', 10]] },
   ],
   '04_sprint': [
-    { bone: 'J_Bip_C_Spine', rot: [['x', 6]] },
-    { bone: 'J_Bip_C_Chest', rot: [['x', 10]] },
-    { bone: 'J_Bip_C_UpperChest', rot: [['x', 12]] },
-    { bone: 'J_Bip_C_Neck', rot: [['x', 12]] },
+    { bone: 'J_Bip_C_Spine', rot: [['x', 9]] },
+    { bone: 'J_Bip_C_Chest', rot: [['x', 15]] },
+    { bone: 'J_Bip_C_UpperChest', rot: [['x', 21]] },
+    { bone: 'J_Bip_C_Neck', rot: [['x', 20]] },
+    { bone: 'J_Bip_C_Head', rot: [['x', 15]] },
+    { bone: 'J_Bip_L_UpperArm', rot: [['x', 9], ['f', -17]] },
+    { bone: 'J_Bip_R_UpperArm', rot: [['x', 9], ['f', 9]] },
+    { bone: 'J_Bip_L_LowerArm', rot: [['x', 21], ['f', -17]] },
+    { bone: 'J_Bip_R_LowerArm', rot: [['x', 19], ['f', 9]] },
   ],
 };
 // Messhilfe: MOCAP_NOFIX=03_jog packt einen Clip ohne Haltungs-Korrektur (nur zum Vermessen des Roh-Clips, nie so ausliefern)

@@ -5,7 +5,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { HERO_SKELETON } from '../src/data/heroSkeleton';
 import {
-  ANIME_TIMING, MOCAP_FILE, MOCAP_IDS, MOCAP_LOCO, MOCAP_SFX, MOCAP_TUNING, MOCAP_WINDOW, animeRate, animeWarp, mcName, mocapAttackOf,
+  ANIME_TIMING, MOCAP_CLIP_TRUE, MOCAP_FILE, MOCAP_IDS, MOCAP_LOCO, MOCAP_SFX, MOCAP_TUNING, MOCAP_WINDOW, animeRate, animeWarp, mcName, mocapAttackOf,
   mocapCombatIdle, mocapHitstop, mocapLocoFor, mocapLocoScale, mocapMarks, mocapNaturalSpeed, mocapStepsBetween, mocapSwingSfx, stepVariation,
 } from '../src/data/mocap496b';
 import { MOCAP_BUNDLE_BYTES, MOCAP_MARKS } from '../src/data/mocap496bMarks';
@@ -168,15 +168,21 @@ describe('4.9.6b Kampfhaltung 08 (Haltungs-Korrektur im Pack-Skript)', () => {
     }
   });
 
-  it('Clip 08: nur der rechte Arm ist korrigiert; 4.9.6c richtet zusätzlich nur Rumpf und Hals der Lauf-Clips auf', () => {
+  it('Clip 08: nur der rechte Arm ist korrigiert; 4.9.6c-3 richtet nur Oberkörper und Arme der Stand-/Lauf-Clips 01 – 04 auf, nie Beine', () => {
     const src = readFileSync('scripts/mocap496b-pack.mjs', 'utf8');
     const block = src.slice(src.indexOf('const POSE_FIX = {'), src.indexOf('const AXIS ='));
     expect(Object.keys(MOCAP_MARKS)).toContain('08_combat_idle_1h');
-    expect(block.match(/'\d\d_[a-z0-9_]+':/g)).toEqual(["'08_combat_idle_1h':", "'02_walk':", "'03_jog':", "'04_sprint':"]);
-    const b08 = block.slice(block.indexOf("'08_combat_idle_1h':"), block.indexOf("'02_walk':"));
+    expect(block.match(/'\d\d_[a-z0-9_]+':/g)).toEqual(["'08_combat_idle_1h':", "'01_idle_hero':", "'02_walk':", "'03_jog':", "'04_sprint':"]);
+    const b08 = block.slice(block.indexOf("'08_combat_idle_1h':"), block.indexOf("'01_idle_hero':"));
     expect([...b08.matchAll(/bone: '(J_Bip_[A-Za-z_]+)'/g)].map((m) => m[1])).toEqual(['J_Bip_R_UpperArm', 'J_Bip_R_LowerArm', 'J_Bip_R_Hand']);
-    const loco = block.slice(block.indexOf("'02_walk':"));
-    for (const m of loco.matchAll(/bone: '(J_Bip_[A-Za-z_]+)'/g)) expect(['J_Bip_C_Spine', 'J_Bip_C_Chest', 'J_Bip_C_UpperChest', 'J_Bip_C_Neck']).toContain(m[1]);
+    const loco = block.slice(block.indexOf("'01_idle_hero':"));
+    const upper = /^J_Bip_(C_(Spine|Chest|UpperChest|Neck|Head)|[LR]_(Shoulder|UpperArm|LowerArm))$/;
+    for (const m of loco.matchAll(/bone: '(J_Bip_[A-Za-z_]+)'/g)) expect(m[1]).toMatch(upper);
+  });
+
+  it('4.9.6c-3: nur die Stand-/Lauf-Clips 01 – 04 behalten Brustkorb, Hals und Schlüsselbeine aus dem Clip (Kampf-Clips 08 – 13 nie)', () => {
+    expect([...MOCAP_CLIP_TRUE].sort()).toEqual(['01_idle_hero', '02_walk', '03_jog', '04_sprint']);
+    for (const id of MOCAP_IDS) if (/^(0[89]|1[0-3])_/.test(id)) expect(MOCAP_CLIP_TRUE.has(id)).toBe(false);
   });
 });
 

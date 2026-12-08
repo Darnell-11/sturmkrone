@@ -52,7 +52,7 @@ const EYE_CLOSE_CH = channelIndex('eyeClose');
 import type { AuditLayer } from './audit';
 import { maskEngine, type MaskLayer } from './bodyMask';
 import { legsOnly } from './mocap';
-import { MOCAP_ALIAS, MOCAP_LOCO, MOCAP_TUNING, isMc, mcId, mcName, mocapGait, mocapLocoFor, mocapLocoScale, mocapStepsBetween, type MocapGait, type MocapId } from '../../data/mocap496b';
+import { MOCAP_ALIAS, MOCAP_CLIP_TRUE, MOCAP_LOCO, MOCAP_TUNING, isMc, mcId, mcName, mocapGait, mocapLocoFor, mocapLocoScale, mocapStepsBetween, type MocapGait, type MocapId } from '../../data/mocap496b';
 /** 4.9.6c Teil 2: Gangarten der Figur für die Stufen-Grenzen der Lauf-Clips (je Aufruf neu beschrieben, nichts Neues je Bild) */
 const LOCO_GAIT: MocapGait = { walk: 0, jog: 0, sprint: 0 };
 
@@ -1761,6 +1761,8 @@ export class Character {
       rx.relaxClip = RELAX_CLIP.test(this.currentName);
       // 4.9.6b: echter Mocap-Clip → konkurrierende prozedurale Stand-, Lauf- und Armwinkel weichen (Blick, Kurvenneigung, Griffe bleiben)
       rx.mocapWant = this.mcCur ? 1 : 0;
+      // 4.9.6c-3: Stand- und Lauf-Clips behalten Brustkorb, Hals und Schlüsselbeine des Clips (Kampf-Clips nicht)
+      rx.clipTrueWant = this.mcCur && MOCAP_CLIP_TRUE.has(this.mcCur) ? 1 : 0;
       rx.coatOn = this.coatOn;
       { const f = this.heroDress.inf; rx.bulk = Math.max(0, f[0]) + 0.5 * Math.max(0, f[5]) + 0.4 * Math.max(0, f[2]); }
       // Gang: Oberkörper etwas aufrechter als im Clip (vorher als eigene Neigung, jetzt im Rig)
