@@ -1,5 +1,26 @@
 # Was ist neu
 
+## 4.9.6c – Teil 2: drei Gangarten mit Umschalt, entspannter Jogging-Clip, echtes PBR für die Figuren in der Spielwelt (08.12.2026)
+
+**Was du siehst**
+- **Drei Gangarten:** WASD geht (1,65 m/s). Umschalt kurz tippen wechselt zwischen Gehen und Joggen, Umschalt gedrückt halten sprintet (4,8 m/s, das Sichtfeld öffnet sich um 4°). Lässt du Umschalt los, läufst du in deiner gewählten Gangart weiter. Anlaufen, Abbremsen und jeder Wechsel gehen weich ineinander über.
+- **Neuer Jogging-Clip:** entspanntes, natürliches Joggen statt hektischem Rennen. Alle übrigen Bewegungen – auch die Säbel-Kampfhaltung mit der flach liegenden Klinge – sind unverändert.
+- **Figuren im Spiel sehen echt aus:** Haut, Haar, Stoff, Leder und Metall reagieren jetzt wie echte Materialien auf Sonne und Himmel (Richtung Black Flag / Witcher 3): Haare glänzen natürlich ohne blaues Leuchten, Haut wirkt warm statt wächsern, Leder hat matten Glanz, Kettenhemden und Klingen spiegeln den Himmel. Schatten liegen sauber auf der Figur, ohne Streifen im Gesicht.
+- **Der Charakter-Editor bleibt, wie er ist:** dort und beim Face-Off behalten die Figuren ihren Studio-Look.
+
+**Was sich für dich ändert**
+- Kein Warten beim Spielstart: die neuen Figuren-Shader werden während der Klassenwahl im Hintergrund vorbereitet; beim Weiterspielen ziehen sich die Figuren um, sobald das fertig ist (meist nach wenigen Sekunden, danach aus dem Zwischenspeicher sofort).
+- Hauptmenü weiter unter 7 Sekunden (gemessen 5,8 s), 0 Meshy-Credits, Spielstand unverändert.
+
+**Technik (für Entwickler)**
+- **Gangarten:** Zustandsmaschine `core/input/gaitControl.ts` (Umschalt tippen = Grundgangart Gehen ↔ Joggen, halten = Sprint, Rückkehr zur Grundgangart; `Input.gaitEdges`/`shiftComboSeq`; Stick und Touch über die Auslenkung). Bänder `MOCAP_GAIT` Gehen 1,65 – 1,80 / Joggen 3,0 – 3,4 / Sprint 4,8 – 5,2 m/s, Abspielgrenzen je Clip `MOCAP_LOCO_SCALE` (Gehen 0,92 – 1,08, Joggen 0,92 – 1,03, Sprint 1,00 – 1,08); der entspannte Clip hat eine Schrittlänge für ≈ 2,3 m/s, darum joggt die Figur mit 1,03× (≈ 2,2 – 2,4 m/s) – Füße vor Zahl. Rampen `accelT` 0,30 s, `brakeT` 0,28 s, `gaitDownT` 0,25 s (`data/actionKit.ts`).
+- **Jogging-Clip:** nur `03_jog` neu übertragen (`tools/blender/mocap496b/bake_one496c.py`, Einsetzen über `scripts/mocap496c_merge.py`, dann `node scripts/mocap496b-pack.mjs`); alle anderen 13 Clips des Bündels und ihre Marken sind spurgleich (Prüfung je Clip gegen den letzten Commit), Kampfhaltung 08 weiter 25°.
+- **PBR-Figuren:** `toon({ …, heroPbr: true })` → `MeshStandardMaterial` + `patchHero` (GLB-Karten `map`/`normalMap`/ORM, Hafen-IBL, `worldLight`, CSM; Rauheits-Bereiche `HERO_PBR_ROUGH` Haut 0,58 – 0,68, Haar 0,48 – 0,58, Stoff 0,82 – 0,90, Leder 0,45 – 0,55, Metall über die Metallkarte; Haar Kajiya-Kay ohne Blau, Haut-Streuung je Kanal; Tönungen, 18 Morphs, 24 Knochen unverändert; ein Programm `sk-hero-2` plus Bart). Das Stoff-/Leder-Rauschen aus Teil 1 ist entfernt. Studio-Figuren (`new Character(…, studio = true)`: Editor, Face-Off, Vorwärm-Figuren) bleiben Toon; die Welt schaltet über `Character.setWorldPbr(true)` beim Spielstart um (`heroPbrStale` zieht nur betroffene Figuren neu an).
+- **DFG-Falle behoben:** der globale CSM-Baustein (`render/csm.ts`) ersetzt `lights_fragment_begin` ohne `material.dfg`/`multiScatteringCompensation` – jeder Glanz war 0, Metall schwarz. `heroLightsBegin` fügt den Block für die Figuren ein. Die Welt-Materialien (`patchWorld`, seit 4.9.6a) haben denselben Befund, ihr abgenommener Look ist bewusst noch unverändert.
+- **Übersetzen ohne Wartezeit:** `warmupHeroWorld` übersetzt zwei verborgene PBR-Figuren (`withHeroPbr`) über `warmObjectAsync`; `Game.prewarmHeroPbr` startet das im Klassen-Showcase, `awaitWarm` blockiert nie (gemessen: Spielstart 0,27 s, keine Bildlücke über 100 ms im Showcase).
+- **Grenzen:** Menü 90 (≤ 92), Editor 106 (≤ 108), Hafen 96 bzw. 113 nach dem Showcase (≤ 145) Programme, 0 Link-Fehler, Hafen-Speicher 596 MB, Warmstart 5,82 – 5,84 s, 0 Bytes hero495 vor dem Menü.
+- **Prüfung:** `tsc` sauber, 1 769 Tests grün (neu `tests/gaitControl496c2.test.ts`), 655/655 geschützte Dateien bit-gleich, Editor-Probe unter der Rauschgrenze, Prüfbogen `qa_tmp/496c2/check.jpg` (`measure.js`, `shots.js`, `shots_vorher.js`, `editor_noise.js`, `make_check.py`).
+
 ## 4.9.6c – Teil 1: Aura & Gewicht der Spielfigur, tiefere Kino-Schulterkamera, hörbarer Ton auf GitHub Pages, feinere Haare und Stoffe im Hafenlicht (08.12.2026)
 
 **Was du siehst**

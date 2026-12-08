@@ -99,7 +99,7 @@ export const QUESTS: QuestDef[] = [
       { type: 'talk', npc: 'konrad', text: 'Melde dich bei Waffenmeister Konrad an den Übungspuppen' },
       // 4.9: Faji-Wirker üben statt der Nahkampf-Kombo eine Element-Salve aus der Ferne (core/tutorialFlow.ts `salvoDone`)
       { type: 'act', act: 'combo', text: 'Übungspuppe: Klassen-Kombo mit 5 Treffern – als Faji-Wirker eine Element-Salve aus der Ferne (Linksklick / J)' },
-      { type: 'act', act: 'dash', text: 'Weiche mit dem Sturm-Schritt aus (Umschalt)' },
+      { type: 'act', act: 'dash', text: 'Weiche mit dem Sturm-Schritt aus (X)' },
       { type: 'act', act: 'target', text: 'Erfasse ein Ziel mit Tab oder Mausklick' },
       { type: 'act', act: 'talent', text: 'Du bist Stufe 2: setze deinen ersten Punkt im Sternbild-Klassenbaum (Taste N)' },
     ],

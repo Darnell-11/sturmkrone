@@ -77,11 +77,19 @@ describe('4.9.6b Lauf-Stufen und Schritte', () => {
     expect(mocapLocoFor(3.2, null)).toBe('03_jog');
     expect(mocapLocoFor(6.2, null)).toBe('04_sprint');
     expect(mocapLocoFor(2.4, '03_jog')).toBe('03_jog');
-    expect(mocapLocoFor(2.4, '02_walk')).toBe('02_walk');
+    expect(mocapLocoFor(2.0, '02_walk')).toBe('02_walk');
     expect(mocapLocoFor(4.7, '04_sprint')).toBe('04_sprint');
-    // 4.9.6c: Stufen-Grenzen zu den neuen Gangarten (Joggen 3,1 – 3,5, Sprint 4,6 – 5,0 m/s)
+    // 4.9.6c Teil 2: Stufen-Grenzen zwischen den Gangarten (Gehen ≈ 1,66, entspanntes Joggen ≈ 2,38, Sprint ≈ 5,05 m/s)
     expect(mocapLocoFor(4.3, '04_sprint')).toBe('04_sprint');
-    expect(mocapLocoFor(3.8, '04_sprint')).toBe('03_jog');
+    expect(mocapLocoFor(3.3, '04_sprint')).toBe('03_jog');
+    expect(mocapLocoFor(2.2, '02_walk')).toBe('03_jog');
+    expect(mocapLocoFor(1.9, '03_jog')).toBe('02_walk');
+    // mit den Gangarten der Figur liegen die Grenzen zwischen ihnen (die weibliche Figur joggt mit ≈ 2,2 m/s)
+    const gw = { walk: 1.52, jog: 2.22, sprint: 4.8 };
+    expect(mocapLocoFor(gw.jog, '02_walk', gw)).toBe('03_jog');
+    expect(mocapLocoFor(gw.walk, '03_jog', gw)).toBe('02_walk');
+    expect(mocapLocoFor(gw.sprint, '03_jog', gw)).toBe('04_sprint');
+    expect(mocapLocoFor(gw.jog, '04_sprint', gw)).toBe('03_jog');
     expect(mocapLocoFor(3.5, '03_jog')).toBe('03_jog');
     expect(mocapLocoFor(1.8, null)).toBe('02_walk');
     for (const v of [0.3, 2, 9]) {

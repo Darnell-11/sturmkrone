@@ -43,7 +43,7 @@ import type { ColorRepresentation, Material, Mesh, MeshToonMaterial } from 'thre
 import { disposeObject } from '../../render/dispose';
 import type { CharacterAssets } from './assets';
 import { GARMENT_LEVEL, garmentKey, VROID_BONES, VroidBase, type GarmentKind, type GarmentSetData } from './vroid';
-import { dressHero, heroBaseFor, heroDressKey, HeroDress, heroMissing, setHeroShape, undressHero, type HeroBase } from './heroKit';
+import { dressHero, heroBaseFor, heroDressKey, HeroDress, heroMissing, heroPbrStale, setHeroShape, setHeroWorldPbr, undressHero, type HeroBase } from './heroKit';
 import { heroItem, heroOutfit } from '../../data/heroWear';
 import { channelIndex } from './rig/faceRig';
 
@@ -53,6 +53,8 @@ import type { AuditLayer } from './audit';
 import { maskEngine, type MaskLayer } from './bodyMask';
 import { legsOnly } from './mocap';
 import { MOCAP_ALIAS, MOCAP_LOCO, MOCAP_TUNING, isMc, mcId, mcName, mocapGait, mocapLocoFor, mocapLocoScale, mocapStepsBetween, type MocapGait, type MocapId } from '../../data/mocap496b';
+/** 4.9.6c Teil 2: Gangarten der Figur für die Stufen-Grenzen der Lauf-Clips (je Aufruf neu beschrieben, nichts Neues je Bild) */
+const LOCO_GAIT: MocapGait = { walk: 0, jog: 0, sprint: 0 };
 
 /** Umhang: weht beim Laufen nach hinten, flattert leicht in Wellen; oben am Nacken bleibt er fest (Gewicht capeK) */
 const CAPE_GLSL = /* glsl */ `
@@ -249,10 +251,15 @@ export class Character {
   /**
    * `faceHi`: feine Gesichts-Leinwand (1024 statt 512 Bildpunkte) für Figuren in Nahaufnahme – die Bühnenfigur des Editors und die Spielfigur.
    */
-  constructor(private assets: CharacterAssets, look: CharacterLook, private outline = true, faceHi = false) {
+  /**
+   * `studio`: Figur einer Bühne (Aussehens-Editor, Face-Off, Vorwärm-Figuren des Editors) – behält den Studio-Look des Toon-Pfads; alle
+   * anderen Figuren zeichnen in der Spielwelt mit echtem PBR (4.9.6c-2, `setWorldPbr`)
+   */
+  constructor(private assets: CharacterAssets, look: CharacterLook, private outline = true, faceHi = false, studio = false) {
     // Figuren zeichnen ihre Ränder mit Himmelslicht (Fresnel) statt mit Tusche
     this.outline = outline && CHARACTER_INK;
     if (faceHi) this.heroDress.face.setRes(1024);
+    this.heroDress.world = !studio;
     // 4.9.5: nur noch Hero-Figuren (Skelett sofort, Körper und Kleidung nach dem Hauptmenü) – keine VRoid- und keine Bausteinfiguren mehr
     this.initHero(heroBaseFor(look), look);
   }
@@ -396,6 +403,15 @@ export class Character {
   /** Nach dem Laden der Figuren-Dateien (CharacterAssets.onLoaded): alle lebenden Figuren anziehen */
   static heroArrived() {
     for (const c of [...Character.all]) c.heroLoaded();
+  }
+
+  /**
+   * 4.9.6c-2: Weltfiguren auf echtes PBR umstellen (beim ersten Spielstart, `Game.awaitWarm`) – angezogene Figuren der Welt ziehen sich mit den
+   * PBR-Materialien neu an (gleiche Netze, nur der Material-Pfad wechselt); Bühnenfiguren bleiben beim Studio-Look
+   */
+  static setWorldPbr(on: boolean) {
+    setHeroWorldPbr(on);
+    for (const c of [...Character.all]) if (c.hero && !c.disposed && heroPbrStale(c.heroDress)) c.dressNow(c.look);
   }
 
   private disposed = false;
@@ -1302,7 +1318,7 @@ export class Character {
     const k = this.legK + (this.legWant - this.legK) * Math.min(1, dt * 10);
     this.legK = this.legWant ? k : k < 0.02 ? 0 : k;
     if (!this.legAct && this.legWant) {
-      const id = mocapLocoFor(this.legSpeed, '03_jog');
+      const id = mocapLocoFor(this.legSpeed, '03_jog', this.gait(LOCO_GAIT));
       const src = this.hero?.mocap?.get(mcName(id));
       if (!src) return;
       const a = this.mixer.clipAction(legsOnly(src));
@@ -1385,7 +1401,7 @@ export class Character {
     if (!a) return;
     // 4.9.6b: Mocap-Lauf – Stufe (Gehen/Joggen/Sprint, mit Hysterese) nach dem Tempo, Abspieltempo aus dem gemessenen Fuß-Gleiten
     if (this.mcCur && MOCAP_LOCO.has(mcName(this.mcCur))) {
-      const want = mocapLocoFor(mps, this.mcCur);
+      const want = mocapLocoFor(mps, this.mcCur, this.gait(LOCO_GAIT));
       let act = a;
       if (want !== this.mcCur) {
         const keep = this.currentName;

@@ -580,7 +580,7 @@ export function combatCoach(classLabel: string, combo: readonly string[], ranged
     : { title: `Deine Kombo · ${classLabel}`, text: `Linksklick (oder J) im Takt: ${chain}. Der letzte Schlag ist dein Finisher – fünf Treffer an der Übungspuppe genügen.` };
   return [
     first,
-    { title: 'Sturm-Schritt', text: 'Umschalt (oder die Ausweich-Taste) lässt dich blitzschnell durch Angriffe gleiten – im richtigen Moment ist er ein perfektes Ausweichen.' },
+    { title: 'Sturm-Schritt', text: 'X (die Ausweich-Taste) lässt dich blitzschnell durch Angriffe gleiten – im richtigen Moment ist er ein perfektes Ausweichen.' },
     { title: 'Ziel erfassen', text: 'Tab wählt das nächste Ziel, ein Mausklick (oder Tipp) auf einen Gegner erfasst ihn direkt. Das Ziel-Fenster oben zeigt Leben und Haltung.' },
     { title: 'Sternbild-Klassenbaum', text: 'Mit Stufe 2 bekommst du deinen ersten Talentpunkt: N öffnet deinen Klassenbaum. Der goldene Knoten ist dein nächster Schritt.' },
   ];

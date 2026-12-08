@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ActionCombatEngine, createFighter, makeInput, type ActionWorld } from '../src/combat/actionCombatEngine';
 import { ACTION_TUNING as T } from '../src/data/actionStyles';
-import { MOCAP_GAIT, MOCAP_SFX, MOCAP_SFX_PRELOAD, MOCAP_TUNING, mocapGait, mocapLocoFor, mocapLocoScale, mocapNaturalSpeed } from '../src/data/mocap496b';
+import { MOCAP_GAIT, MOCAP_LOCO_SCALE, MOCAP_SFX, MOCAP_SFX_PRELOAD, mocapGait, mocapLocoFor, mocapLocoScale, mocapNaturalSpeed } from '../src/data/mocap496b';
 import { CAM_FEEL, CAM_STAGES, FOOT_CAM, ShoulderCamRig } from '../src/graphics/shoulderCamRig';
 import { HERO_DETAIL_GATE, HERO_WORLD_MARK, heroDaylight } from '../src/data/lightLook';
 import { HOLD_POSE } from '../src/data/characterRig';
@@ -23,7 +23,7 @@ const flat: ActionWorld = {
   shoot: () => {},
 };
 
-function runner(gait = { walk: 1.7, jog: 3.4, sprint: 4.8 }) {
+function runner(gait = { walk: 1.7, jog: 2.4, sprint: 5 }) {
   const eng = new ActionCombatEngine(createFighter('foot-496c', 'saebel', 0, 0, 0, 0));
   eng.setGait(gait.walk, gait.jog, gait.sprint);
   const inp = makeInput();
@@ -33,70 +33,101 @@ function runner(gait = { walk: 1.7, jog: 3.4, sprint: 4.8 }) {
 }
 
 describe('4.9.6c Aura und Gewicht: Gangarten und Abspieltempo', () => {
-  it('Spielgefühl-Bänder: Gehen 1,6 – 1,8, Joggen 3,1 – 3,5, Sprint 4,6 – 5,0 m/s; Clips laufen mit 0,90 – 1,03× (keine Zeitraffer-Beine)', () => {
-    expect(T.walk).toBeGreaterThanOrEqual(1.6); expect(T.walk).toBeLessThanOrEqual(1.8);
-    expect(T.run).toBeGreaterThanOrEqual(3.1); expect(T.run).toBeLessThanOrEqual(3.5);
-    expect(T.sprint).toBeGreaterThanOrEqual(4.6); expect(T.sprint).toBeLessThanOrEqual(5.0);
-    expect(MOCAP_TUNING.minScale).toBe(0.9);
-    expect(MOCAP_TUNING.maxScale).toBe(1.03);
+  it('Spielgefühl-Bänder (Teil 2): Gehen 1,65 – 1,80, Sprint 4,8 – 5,2 m/s; jeder Lauf-Clip mit eigenen Abspielgrenzen (keine Zeitraffer-Beine)', () => {
+    expect(T.walk).toBeGreaterThanOrEqual(1.65); expect(T.walk).toBeLessThanOrEqual(1.8);
+    expect(T.sprint).toBeGreaterThanOrEqual(4.8); expect(T.sprint).toBeLessThanOrEqual(5.2);
+    expect(MOCAP_LOCO_SCALE['02_walk']).toEqual([0.92, 1.08]);
+    expect(MOCAP_LOCO_SCALE['03_jog']).toEqual([0.92, 1.03]);
+    expect(MOCAP_LOCO_SCALE['04_sprint']).toEqual([1.0, 1.08]);
+    expect(MOCAP_GAIT.walk).toEqual([1.65, 1.8]);
+    expect(MOCAP_GAIT.jog).toEqual([3.0, 3.4]);
+    expect(MOCAP_GAIT.sprint).toEqual([4.8, 5.2]);
     for (const female of [false, true]) {
       for (const scale of [1.05, 1.085, 1.12]) {
         const g = mocapGait(female, scale);
         const ids = [['02_walk', g.walk, MOCAP_GAIT.walk], ['03_jog', g.jog, MOCAP_GAIT.jog], ['04_sprint', g.sprint, MOCAP_GAIT.sprint]] as const;
         for (const [id, v, band] of ids) {
-          // Abspieltempo bei diesem Tempo: nie über 1,03× und nie unter 0,90×, Füße rollen ab
-          const k = v / mocapNaturalSpeed(id, female, scale);
-          expect(k, `${female ? 'w' : 'm'} ${scale} ${id}`).toBeGreaterThanOrEqual(0.9 - 1e-9);
-          expect(k, `${female ? 'w' : 'm'} ${scale} ${id}`).toBeLessThanOrEqual(1.03 + 1e-9);
+          // Abspieltempo bei diesem Tempo: in den Grenzen des Clips, Füße rollen ab
+          const k = v / mocapNaturalSpeed(id, female, scale), lim = MOCAP_LOCO_SCALE[id]!;
+          expect(k, `${female ? 'w' : 'm'} ${scale} ${id}`).toBeGreaterThanOrEqual(lim[0] - 1e-9);
+          expect(k, `${female ? 'w' : 'm'} ${scale} ${id}`).toBeLessThanOrEqual(lim[1] + 1e-9);
           expect(mocapLocoScale(id, v, female, scale)).toBeCloseTo(k, 9);
-          // im Band – nur wenn das Band die Füße rutschen ließe (sehr kleine oder große Statur), gewinnt das Abspieltempo (höchstens 6 % daneben)
-          expect(v).toBeLessThanOrEqual(band[1] * 1.06);
-          expect(v).toBeGreaterThan(band[0] * 0.94);
-          if (scale === 1.085 && !female) { expect(v).toBeGreaterThanOrEqual(band[0]); expect(v).toBeLessThanOrEqual(band[1] + 1e-9); }
-          // die Gangart wählt ihren eigenen Clip (Hysterese der Lauf-Stufen)
-          expect(mocapLocoFor(v, id)).toBe(id);
-          expect(mocapLocoFor(v, null)).toBe(id);
+          // im Band – außerhalb nur, wenn der Clip am Abspielrand läuft (Füße vor Zahl: kurze Schritte, sehr große Statur)
+          if (v < band[0] - 1e-9) expect(k).toBeCloseTo(lim[1], 9);
+          if (v > band[1] + 1e-9) expect(k).toBeCloseTo(lim[0], 9);
+          // die Gangart wählt ihren eigenen Clip (Grenzen zwischen den Gangarten der Figur)
+          expect(mocapLocoFor(v, id, g)).toBe(id);
+          expect(mocapLocoFor(v, null, g)).toBe(id);
         }
       }
     }
-    // Spielfigur (männlich, Weltmaß ≈ 1,085): alle drei im Band und bei ≈ 0,96× bzw. am Rand des Bands
+    // Spielfigur (männlich, Weltmaß ≈ 1,085): Gehen und Sprint im Band bei 1,00×; der entspannte Jogging-Clip läuft mit 1,03× (≈ 2,38 m/s)
     const m = mocapGait(false, 1.085);
-    expect(m.walk).toBeGreaterThanOrEqual(1.6);
-    expect(m.jog).toBeGreaterThanOrEqual(3.1);
-    expect(m.sprint).toBeGreaterThanOrEqual(4.6);
+    expect(m.walk).toBeGreaterThanOrEqual(1.65); expect(m.walk).toBeLessThanOrEqual(1.8);
+    expect(m.sprint).toBeGreaterThanOrEqual(4.8); expect(m.sprint).toBeLessThanOrEqual(5.2);
+    expect(m.jog).toBeGreaterThan(2.3); expect(m.jog).toBeLessThan(2.5);
+    expect(mocapLocoScale('02_walk', m.walk, false, 1.085)).toBeCloseTo(1, 3);
+    expect(mocapLocoScale('04_sprint', m.sprint, false, 1.085)).toBeGreaterThanOrEqual(1);
+    // Standardfigur im Spiel (Weltmaß 1, natürliches Gehen ≈ 1,53 m/s): Gehen erreicht 1,65 m/s über das Abspieltempo bis 1,08×
+    const d = mocapGait(false, 1);
+    expect(d.walk).toBeGreaterThanOrEqual(1.65); expect(d.walk).toBeLessThanOrEqual(1.8);
+    expect(mocapLocoScale('02_walk', d.walk, false, 1)).toBeLessThanOrEqual(1.08 + 1e-9);
   });
 
-  it('Trägheit: Anlaufen und Abbremsen dauern 0,25 – 0,35 s', () => {
-    expect(T.accelT).toBeGreaterThanOrEqual(0.25); expect(T.accelT).toBeLessThanOrEqual(0.35);
-    expect(T.brakeT).toBeGreaterThanOrEqual(0.25); expect(T.brakeT).toBeLessThanOrEqual(0.35);
-    const r = runner();
-    r.inp.moveX = 0; r.inp.moveZ = 1; r.inp.mag = 1;
-    let up = -1;
-    for (let i = 1; i <= 60; i++) { r.step(1); if (up < 0 && r.speed() >= 3.4 * 0.98) up = i * DT; }
-    expect(up).toBeGreaterThanOrEqual(0.22);
-    expect(up).toBeLessThanOrEqual(0.36);
-    expect(r.speed()).toBeCloseTo(3.4, 3);
-    r.inp.moveZ = 0; r.inp.mag = 0;
-    let down = -1;
-    for (let i = 1; i <= 60; i++) { r.step(1); if (down < 0 && r.speed() < 0.05) down = i * DT; }
-    expect(down).toBeGreaterThanOrEqual(0.22);
-    expect(down).toBeLessThanOrEqual(0.36);
+  it('Trägheit (Teil 2): Anlaufen 0,30 s, Anhalten aus jeder Gangart 0,28 s, Sprint loslassen 0,25 s – je linear mit fester Dauer', () => {
+    expect(T.accelT).toBeGreaterThanOrEqual(0.25); expect(T.accelT).toBeLessThanOrEqual(0.32);
+    expect(T.brakeT).toBeGreaterThanOrEqual(0.25); expect(T.brakeT).toBeLessThanOrEqual(0.32);
+    expect(T.gaitDownT).toBeGreaterThanOrEqual(0.2); expect(T.gaitDownT).toBeLessThanOrEqual(0.3);
+    const timeTo = (r: ReturnType<typeof runner>, ok: () => boolean) => { for (let i = 1; i <= 90; i++) { r.step(1); if (ok()) return i * DT; } return -1; };
+    for (const gait of [0, 1, 2]) {
+      const r = runner(), want = [1.7, 2.4, 5][gait];
+      r.inp.moveX = 0; r.inp.moveZ = 1; r.inp.mag = 1; r.inp.gait = gait;
+      const up = timeTo(r, () => r.speed() >= want * 0.98);
+      expect(up, `Anlauf ${gait}`).toBeGreaterThanOrEqual(0.25);
+      expect(up, `Anlauf ${gait}`).toBeLessThanOrEqual(0.32);
+      r.step(30);
+      expect(r.speed()).toBeCloseTo(want, 3);
+      r.inp.moveZ = 0; r.inp.mag = 0;
+      const down = timeTo(r, () => r.speed() < 0.05);
+      expect(down, `Anhalten ${gait}`).toBeGreaterThanOrEqual(0.25);
+      expect(down, `Anhalten ${gait}`).toBeLessThanOrEqual(0.32);
+    }
+    // Sprint loslassen: zurück zur Grundgangart (Gehen bzw. Joggen) in ≈ 0,25 s
+    for (const base of [0, 1]) {
+      const r = runner(), want = [1.7, 2.4][base];
+      r.inp.moveX = 1; r.inp.moveZ = 0; r.inp.mag = 1; r.inp.gait = 2;
+      r.step(60);
+      expect(r.speed()).toBeCloseTo(5, 3);
+      r.inp.gait = base;
+      const back = timeTo(r, () => r.speed() <= want * 1.02);
+      expect(back, `Sprint → ${base}`).toBeGreaterThanOrEqual(0.2);
+      expect(back, `Sprint → ${base}`).toBeLessThanOrEqual(0.28);
+    }
   });
 
-  it('Sprint nur mit gehaltener Ausweich-Taste; Joggen ist der Standard', () => {
+  it('drei Gangarten über die Eingabe: Gehen ist der Standard, Joggen und Sprint wählt die Gangart-Taste', () => {
     const r = runner();
     r.inp.moveX = 1; r.inp.moveZ = 0; r.inp.mag = 1;
-    r.step(90);
-    expect(r.speed()).toBeCloseTo(3.4, 2);
-    r.inp.sprint = true;
-    r.step(90);
-    expect(r.speed()).toBeCloseTo(4.8, 2);
-    r.inp.sprint = false;
-    r.step(90);
-    expect(r.speed()).toBeCloseTo(3.4, 2);
-    // die Spielfigur setzt den Sprint aus der gehaltenen Ausweich-Taste und die Gangart aus der eigenen Schrittlänge
+    r.step(60);
+    expect(r.speed()).toBeCloseTo(1.7, 2);
+    r.inp.gait = 1;
+    r.step(60);
+    expect(r.speed()).toBeCloseTo(2.4, 2);
+    r.inp.gait = 2;
+    r.step(60);
+    expect(r.speed()).toBeCloseTo(5, 2);
+    r.inp.gait = 1;
+    r.step(60);
+    expect(r.speed()).toBeCloseTo(2.4, 2);
+    // halbe Auslenkung (Stick) geht immer, gleich welche Gangart
+    r.inp.mag = 0.5; r.inp.moveX = 0.5;
+    r.step(60);
+    expect(r.speed()).toBeLessThan(1.7);
+    // die Spielfigur setzt die Gangart aus der Umschalt-Steuerung (Tastatur), der vollen Auslenkung (Stick, Touch) und der gehaltenen
+    // Ausweich-Taste (Sprint auf jedem Gerät) – und die Tempi aus der eigenen Schrittlänge
     const pf = readFileSync('src/entities/player/playerFoot.ts', 'utf8');
-    expect(pf).toMatch(/inp\.sprint = inp\.mag > 0\.7 && input\.down\('dodge'\)/);
+    expect(pf).toMatch(/gaitLevel\(gc, performance\.now\(\), input\.shiftComboSeq, moving\)/);
+    expect(pf).toMatch(/inp\.gait = inp\.mag > 0\.7 && input\.down\('dodge'\) \? GAIT_SPRINT/);
     expect(pf).toMatch(/this\.engine\.setGait\(gt\.walk, gt\.jog, gt\.sprint\)/);
   });
 
@@ -247,24 +278,21 @@ describe('4.9.6c Haar- und Stoff-Feinzeichnung (nur Welt, kein neues Programm)',
     expect(readFileSync('src/render/studioLook.ts', 'utf8')).toMatch(/heroWorld\.value\.set\(1, 1, 1, 1\)/);
   });
 
-  it('drei Zusätze, alle hinter der Welt-Kennung, ohne neue Karten, #define-Flags oder Schlüssel-Anteile', () => {
+  it('4.9.6c-2: zwei Zusätze hinter der Welt-Kennung (Toon-Weltfiguren vor dem ersten Spielstart), das Stoff-/Leder-Rauschen ist entfernt', () => {
     const gate = `uHeroWorld.w > ${HERO_DETAIL_GATE.toFixed(4)}`;
-    expect(src.split('uHeroWorld.w > ${HERO_DETAIL_GATE.toFixed(4)}').length - 1).toBe(3);
+    expect(src.split('uHeroWorld.w > ${HERO_DETAIL_GATE.toFixed(4)}').length - 1).toBe(2);
     expect(gate).toBe('uHeroWorld.w > 1.0005');
+    // Teil 2: echtes PBR statt prozeduralem Rauschen – der Block aus Teil 1 ist weg
+    expect(src).not.toMatch(/Stoff-Web und Leder-Körnung/);
+    expect(src).not.toMatch(/skKc|skKm/);
     const seg = (from: string, len: number) => src.slice(src.indexOf(from), src.indexOf(from) + len);
-    const cloth = seg('4.9.6c – Stoff-Web und Leder-Körnung', 3200);
     const strand = seg('4.9.6c – nur in der Welt: feine anisotrope Strähnen-Glanzlinie', 900);
     const blue = seg('4.9.6c – kein blaues Aufleuchten der Haare', 1100);
-    for (const s of [cloth, strand, blue]) {
+    for (const s of [strand, blue]) {
       expect(s.length).toBeGreaterThan(200);
       expect(s).not.toMatch(/#define|#ifdef|texture2D|uniform /);
     }
-    // nur Figuren (SK_CHAR-Zweig) und nur die gemeinten Oberflächen
-    expect(cloth).toMatch(/skSurf == 2 \|\| skSurf == 3/);
     expect(blue).toMatch(/skSurf == 5/);
     expect(src).not.toMatch(/progKey[^\n]*(HERO_DETAIL|heroDetail)/);
-    // Anti-Flimmern: beide Lagen blenden nach der Bildpunktgröße aus
-    expect(cloth).toMatch(/smoothstep\(0\.008, 0\.02, skFp\)/);
-    expect(cloth).toMatch(/smoothstep\(0\.0016, 0\.0036, skFp\)/);
   });
 });

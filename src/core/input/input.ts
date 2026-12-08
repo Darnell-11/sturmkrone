@@ -51,6 +51,17 @@ export class Input {
    * Laufrichtung (oder sobald eine dazukommt) bleibt der Dash sofort.
    */
   private shiftDefer = '';
+  /** Aktionen, die das wartende Umschalt auslöst (Ausweichen bzw. seit 4.9.6c Teil 2 die Gangart – auf See der Schub) */
+  private shiftDeferActs: ActionId[] = [];
+  /**
+   * 4.9.6c Teil 2: Drücken und Loslassen der Gangart-Taste als Paare [Zeit ms (+ gedrückt, − losgelassen), Kombinations-Zähler] – gesammelt
+   * bis zum nächsten Logikschritt, damit auch ein Tippen innerhalb eines Bilds zählt; der Zähler der Umschalt-Kombinationen zeigt, ob Umschalt
+   * nur Vorsatz war (Umschalt + 1 … 5, Umschalt + Tab)
+   */
+  private gaitAcc: number[] = [];
+  private gaitStep: number[] = [];
+  private gaitHeld = false;
+  private comboSeq = 0;
   /** 4.9: Umschalt-Kombinationen, die gerade nicht gelten (Geistes-Faji am Steuer, solange man zu Fuß ist): die Taste wirkt dann wie ohne Umschalt */
   readonly comboOff = new Set<string>();
   /** 4.9: Umschalt-Kombinationen gelten nur so lange nach dem Drücken von Umschalt (ms; 0 = immer) – auf See ist Umschalt auch der Schub */
@@ -156,19 +167,34 @@ export class Input {
       // Umschalt (Ausweichen) wartet kurz (4.7C, `shiftGate.ts`): im Stand bis zum Loslassen (Umschalt + Tab), im Laufen höchstens
       // `SHIFT_COMBO_MS` – kommt in der Zeit Umschalt + 1 … 5 (Form 6 – 10), verfällt der Dash. Ohne Umschalt-Kombinationen wie bisher sofort.
       const shift = code === 'ShiftLeft' || code === 'ShiftRight';
-      const defer = shift && acts.includes('dodge') && (this.hasShiftCombos || !this.moving());
-      for (const a of acts) if (!(defer && a === 'dodge')) this.press(a);
-      if (defer) { this.shiftDefer = code; this.shiftAt = performance.now(); }
+      const deferrable = (a: ActionId) => a === 'dodge' || a === 'gait';
+      const defer = shift && acts.some(deferrable) && (this.hasShiftCombos || !this.moving());
+      for (const a of acts) if (!(defer && deferrable(a))) this.press(a);
+      if (defer) { this.shiftDefer = code; this.shiftAt = performance.now(); this.shiftDeferActs = acts.filter(deferrable); }
       // Laufrichtung kommt zu einem wartenden Umschalt dazu: ausweichen, sobald die Wartezeit um ist (beginStep)
       else if (this.shiftDefer && !this.hasShiftCombos && acts.some((a) => a === 'up' || a === 'down' || a === 'left' || a === 'right')) this.flushShift(true);
     }
+    if (!this.gaitHeld && acts?.includes('gait')) { this.gaitHeld = true; this.gaitAcc.push(performance.now(), this.comboSeq); }
     this.held.add(code);
   }
+
+  /** 4.9.6c Teil 2: eine Taste wurde losgelassen – war es die letzte gehaltene der Gangart, zählt das Loslassen */
+  private gaitRelease() {
+    if (!this.gaitHeld) return;
+    for (const c of this.bindings.gait) if (this.held.has(c)) return;
+    this.gaitHeld = false;
+    this.gaitAcc.push(-performance.now(), this.comboSeq);
+  }
+
+  /** Drücken (+ms) und Loslassen (−ms) der Gangart-Taste in diesem Logikschritt, je mit dem Kombinations-Zähler: [t, n, t, n, …] (wiederverwendet) */
+  gaitEdges(): readonly number[] { return this.gaitStep; }
+  /** Zähler der ausgelösten Umschalt-Kombinationen (ändert er sich während Umschalt gehalten wird, war Umschalt nur Vorsatz) */
+  get shiftComboSeq(): number { return this.comboSeq; }
 
   /** Wartendes Umschalt-Ausweichen auslösen (`fire`) oder verwerfen */
   private flushShift(fire: boolean) {
     if (!this.shiftDefer) return;
-    if (fire) this.press('dodge');
+    if (fire) for (const a of this.shiftDeferActs) this.press(a);
     this.shiftDefer = '';
   }
 
@@ -202,6 +228,7 @@ export class Input {
       if (combo && comboLive) {
         if (this.gameplayActive) e.preventDefault();
         this.flushShift(false);
+        this.comboSeq++;
         for (const a of combo) this.press(a);
         this.held.add(e.code);
         return;
@@ -210,6 +237,7 @@ export class Input {
     // 4.6J: Umschalt + Tab (bzw. die Taste von „Nächstes Ziel“) = voriges Ziel; das wartende Umschalt-Ausweichen verfällt
     if (e.shiftKey && !this.held.has(e.code) && this.keyMap.get(e.code)?.includes('targetNext')) {
       this.flushShift(false);
+      this.comboSeq++;
       this.press('targetPrev');
       this.held.add(e.code);
       return;
@@ -219,6 +247,7 @@ export class Input {
 
   private onKeyUp = (e: KeyboardEvent) => {
     this.held.delete(e.code);
+    this.gaitRelease();
     // Umschalt allein beim Umbelegen losgelassen: Umschalt selbst ist die Taste
     if (this.captureNext && e.code === this.captureShift) {
       const cb = this.captureNext;
@@ -266,7 +295,7 @@ export class Input {
   consumeAttack() { this.pressedNow.delete('attack'); }
 
   private onPointerUp = (e: PointerEvent) => {
-    if (e.pointerType === 'mouse') this.held.delete('Mouse' + e.button);
+    if (e.pointerType === 'mouse') { this.held.delete('Mouse' + e.button); this.gaitRelease(); }
   };
 
   private onPointerMove = (e: PointerEvent) => {
@@ -276,6 +305,7 @@ export class Input {
 
   releaseAll() {
     this.held.clear();
+    this.gaitRelease();
     this.shiftDefer = '';
     this.virtualHeld.clear();
     this.touchStick = { x: 0, y: 0 };
@@ -369,6 +399,11 @@ export class Input {
     this.pressedNow.clear();
     for (const [a, n] of this.pressCount) if (n > 0) this.pressedNow.add(a);
     this.pressCount.clear();
+    // Gangart-Flanken übergeben (zwei Listen im Wechsel, nichts Neues je Schritt)
+    const gs = this.gaitStep;
+    this.gaitStep = this.gaitAcc;
+    this.gaitAcc = gs;
+    gs.length = 0;
     const ca = this.clickAcc, cs = this.clickStep;
     cs.on = ca.n > 0; cs.x = ca.x; cs.y = ca.y; cs.touch = ca.touch;
     ca.n = 0;
@@ -382,6 +417,8 @@ export class Input {
   flush() {
     this.pressCount.clear();
     this.pressedNow.clear();
+    this.gaitAcc.length = 0;
+    this.gaitStep.length = 0;
     this.clickAcc.n = 0;
     this.clickStep.on = false;
     this.shiftDefer = '';

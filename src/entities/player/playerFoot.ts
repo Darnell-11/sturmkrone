@@ -35,6 +35,7 @@ import { SABRE_TUNING, sabreMotionOf } from '../../data/sabreForms';
 import { TRAIL_SABRE, type TrailLook } from '../../render/weaponTrail';
 import { MOCAP_SFX, MOCAP_TUNING, MOCAP_WINDOW, animeWarp, mcName, mocapAttackOf, mocapCombatIdle, mocapMarks, mocapSwingSfx, type MocapGait, type MocapId } from '../../data/mocap496b';
 import { audio } from '../../audio/audio';
+import { GAIT_JOG, GAIT_SPRINT, gaitDown, gaitLevel, gaitUp, newGaitControl } from '../../core/input/gaitControl';
 
 /** 4.9.6c: Arbeitsobjekt der Gangarten (je Schritt überschrieben) */
 const GAIT: MocapGait = { walk: 0, jog: 0, sprint: 0 };
@@ -204,6 +205,8 @@ export class PlayerFoot implements PlayerTarget {
   gearArmor = 0;
   gearResist = 0;
   dodgeChance = 0;
+  /** 4.9.6c Teil 2: Gangart über Umschalt (Grundgangart Gehen/Joggen bleibt nach dem Anhalten, gehalten Sprint) */
+  readonly gaitCtl = newGaitControl();
   speedMult = 1;
   invuln = false;
   parryBonus = 0;
@@ -593,8 +596,16 @@ export class PlayerFoot implements PlayerTarget {
     inp.heavy = input.pressed('heavy');
     inp.jump = input.pressed('jump') && !(this.jumpBlocked && input.pressed('interact'));
     inp.dash = input.pressed('dodge');
-    // 4.9.6c: gehaltene Ausweichen-Taste = Sprint (nach dem Soru-Dash läuft die Figur im Sprint weiter); Gangarten aus der Schrittlänge der Figur
-    inp.sprint = inp.mag > 0.7 && input.down('dodge');
+    // 4.9.6c Teil 2: drei Gangarten – Tastatur über die Gangart-Taste (Umschalt: tippen Gehen ↔ Joggen, halten Sprint; `gaitControl.ts`),
+    // Stick und Touch analog (halbe Auslenkung Gehen, volle Joggen); die gehaltene Ausweichen-Taste sprintet auf jedem Gerät weiter (nach
+    // dem Soru-Dash). Gangarten aus der Schrittlänge der Figur
+    const moving = inp.mag > 0.05, gc = this.gaitCtl, edges = input.gaitEdges();
+    for (let i = 0; i + 1 < edges.length; i += 2) {
+      if (edges[i] > 0) gaitDown(gc, edges[i], edges[i + 1], moving);
+      else gaitUp(gc, -edges[i], edges[i + 1]);
+    }
+    const kb = gaitLevel(gc, performance.now(), input.shiftComboSeq, moving);
+    inp.gait = inp.mag > 0.7 && input.down('dodge') ? GAIT_SPRINT : input.lastDevice !== 'keyboard' ? Math.max(kb, GAIT_JOG) : kb;
     const gt = this.char.gait(GAIT);
     this.engine.setGait(gt.walk, gt.jog, gt.sprint);
     // 4.7B: zehn Formen (1 – 5, Umschalt + 1 – 5, Touch-Seiten, Klick in der Leiste über `queueForm`)

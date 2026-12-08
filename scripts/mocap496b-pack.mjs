@@ -51,6 +51,11 @@ const r6 = (x) => Math.round(x * 1e6) / 1e6;
 // des Clips bleibt erhalten, nur die Grundhaltung dreht. Achsen: 'x' (+° hebt Vorwärtszeigendes, schwingt Herabhängendes nach vorn),
 // 'y' (−° dreht Vorwärtszeigendes zur rechten Figurenseite), 'f' (Vorwärtsachse, +° kippt Aufrechtes zur rechten Figurenseite).
 // Reihenfolge der Teil-Drehungen wie notiert (erste zuerst).
+/** Lauf-Clips, deren Fußaufsätze am Zehenballen gemessen werden (4.9.6c Teil 2: nur der neue Jogging-Clip – Gehen und Sprint behalten ihre
+ * abgenommenen Marken) */
+const STEP_CONTACT = new Set(['03_jog']);
+
+const POSE_FIX_NONE = process.env.MOCAP_NOFIX ? process.env.MOCAP_NOFIX.split(',') : [];
 const POSE_FIX = {
   // 08: die Klinge stand fast senkrecht (≈ 68°) bis über Augenhöhe und schwang beim Wiegen in den Gesichts-Korridor – jetzt liegt die Hand
   // etwas vor der Hüfte, die Klinge zeigt flach nach vorn-oben und leicht nach außen, die Spitze bleibt unter Kinnhöhe seitlich vor der Brust
@@ -65,11 +70,12 @@ const POSE_FIX = {
   '02_walk': [
     { bone: 'J_Bip_C_Neck', rot: [['x', 3]] },
   ],
+  // 4.9.6c Teil 2: neuer, entspannter Jogging-Clip (Mixamo „Jogging“) – roh Rumpf 14,6° vor, Brust-Blick −20,8°, Kopf-Blick −4,4°
   '03_jog': [
-    { bone: 'J_Bip_C_Spine', rot: [['x', 11]] },
-    { bone: 'J_Bip_C_Chest', rot: [['x', 17]] },
-    { bone: 'J_Bip_C_UpperChest', rot: [['x', 20]] },
-    { bone: 'J_Bip_C_Neck', rot: [['x', 5]] },
+    { bone: 'J_Bip_C_Spine', rot: [['x', 4]] },
+    { bone: 'J_Bip_C_Chest', rot: [['x', 7]] },
+    { bone: 'J_Bip_C_UpperChest', rot: [['x', 9]] },
+    { bone: 'J_Bip_C_Neck', rot: [['x', 3]] },
   ],
   '04_sprint': [
     { bone: 'J_Bip_C_Spine', rot: [['x', 6]] },
@@ -78,6 +84,8 @@ const POSE_FIX = {
     { bone: 'J_Bip_C_Neck', rot: [['x', 12]] },
   ],
 };
+// Messhilfe: MOCAP_NOFIX=03_jog packt einen Clip ohne Haltungs-Korrektur (nur zum Vermessen des Roh-Clips, nie so ausliefern)
+for (const c of POSE_FIX_NONE) delete POSE_FIX[c];
 const AXIS = { x: new Vector3(1, 0, 0), y: new Vector3(0, 1, 0), f: new Vector3(0, 0, -1) };
 function figRot(list) {
   const R = new Quaternion();
@@ -112,6 +120,7 @@ for (const [clip, c] of Object.entries(D)) {
     const hipT = new Float32Array(n * 3);
     // Welt je Bild (für die Marken)
     const world = Array.from({ length: n }, () => ({}));
+    const worldM = Array.from({ length: n }, () => ({}));
     const dW = {}, q = new Quaternion(), qp = new Quaternion();
     // Haltungs-Korrektur: feste lokale Vor-Multiplikation je Knochen aus dem ersten Bild
     const fixL = {};
@@ -162,6 +171,7 @@ for (const [clip, c] of Object.entries(D)) {
         const t = b === 'J_Bip_C_Hips' ? [hipT[f * 3], hipT[f * 3 + 1], hipT[f * 3 + 2]] : j.t;
         M[b] = new Matrix4().multiplyMatrices(parentM, new Matrix4().compose(new Vector3(...t), new Quaternion().fromArray(tq[b], f * 4), new Vector3(...j.s)));
         world[f][b] = new Vector3().setFromMatrixPosition(M[b]);
+        worldM[f][b] = M[b];
       }
     }
     const pre = `${sex}/${clip}`;
@@ -177,7 +187,23 @@ for (const [clip, c] of Object.entries(D)) {
       const s = doc.createAnimationSampler().setInput(inAcc).setOutput(out).setInterpolation('LINEAR');
       anim.addSampler(s).addChannel(doc.createAnimationChannel().setTargetNode(nodes['J_Bip_C_Hips']).setTargetPath('translation').setSampler(s));
     }
-    if (POSE_FIX[clip]) {
+    if (/^0[234]_/.test(clip)) {
+      // 4.9.6c Teil 2: Haltung der Lauf-Clips (Mittel über den Clip) – Rumpf = Neigung Hüfte → Hals nach vorn (°), Brust-/Kopf-Blick =
+      // Neigung der Blickachse (Ruhe −Z) von UpperChest/Head gegen die Waagrechte (− = zum Boden)
+      const rq = new Quaternion(), dir = new Vector3();
+      let lean = 0, chest = 0, head = 0;
+      for (let f = 0; f < n; f++) {
+        const h = world[f]['J_Bip_C_Hips'], k = world[f]['J_Bip_C_Neck'];
+        lean += (Math.atan2(-(k.z - h.z), k.y - h.y) * 180) / Math.PI;
+        for (const [b, add] of [['J_Bip_C_UpperChest', (v) => { chest += v; }], ['J_Bip_C_Head', (v) => { head += v; }]]) {
+          rq.setFromRotationMatrix(new Matrix4().extractRotation(worldM[f][b])).multiply(restQ[b].clone().invert());
+          dir.set(0, 0, -1).applyQuaternion(rq);
+          add((Math.asin(Math.max(-1, Math.min(1, dir.y))) * 180) / Math.PI);
+        }
+      }
+      console.log(`Haltung ${clip} ${sex}: Rumpf ${(lean / n).toFixed(1)}° Brust-Blick ${(chest / n).toFixed(1)}° Kopf-Blick ${(head / n).toFixed(1)}°`);
+    }
+    if (POSE_FIX[clip] && clip.startsWith('08')) {
       // Kontrolle: Lage der Waffenhand gegen den Kopf (Armatur-Raum, Mittel über den Clip)
       const avg = (b) => world.reduce((s, w) => s.add(w[b]), new Vector3()).multiplyScalar(1 / n).toArray().map((v) => +v.toFixed(3));
       console.log(`Haltungs-Korrektur ${clip} ${sex}: Kopf ${avg('J_Bip_C_Head')} Schulter ${avg('J_Bip_R_UpperArm')} Ellbogen ${avg('J_Bip_R_LowerArm')} Hand ${avg('J_Bip_R_Hand')} Finger ${avg('J_Bip_R_Middle1')}`);
@@ -201,9 +227,20 @@ function measure(clip, world, fps, n) {
       const enter = lo + (hi - lo) * 0.25, leave = lo + (hi - lo) * 0.5;
       let was = false;
       for (let f = 0; f < n; f++) { if (ys[f] < enter) was = true; else if (ys[f] > leave) was = false; }
+      // 4.9.6c Teil 2 (nur Clips in STEP_CONTACT): echter Bodenkontakt statt Hysterese am Knöchel – der Knöchel unterschreitet 25 % seines
+      // Hubs schon im Abschwung (beim neuen Joggen 4 Bilder ≈ 130 ms zu früh). Hier zählt der Zehenballen unter 12 % seines Hubs, zwischen
+      // zwei Bildern auf Bruchteile eingemittelt (Schleife: das letzte Bild gleicht dem ersten)
+      if (STEP_CONTACT.has(clip)) {
+        const ts = world.map((w) => w[`J_Bip_${s}_ToeBase`].y);
+        const tlo = Math.min(...ts), thi = Math.max(...ts), th = tlo + (thi - tlo) * 0.12, m = n - 1;
+        for (let f = 0; f < m; f++) {
+          const a = ts[(f + m - 1) % m], b = ts[f];
+          if (a > th && b <= th) steps.push({ t: r6((((f - 1 + (a - th) / (a - b)) % m) + m) % m / fps), foot: s });
+        }
+      }
       for (let f = 0; f < n; f++) {
         const on = ys[f] < enter || (was && ys[f] <= leave);
-        if (on && !was && f < n - 1) steps.push({ t: r6(f / fps), foot: s });
+        if (on && !was && f < n - 1 && !STEP_CONTACT.has(clip)) steps.push({ t: r6(f / fps), foot: s });
         // fester Stand (unter 12 % des Hubs): der Fuß gleitet nach hinten (+Z, die Figur blickt nach −Z) – genau so schnell muss sie laufen
         if (f > 0 && ys[f] < lo + (hi - lo) * 0.12 && ys[f - 1] < lo + (hi - lo) * 0.12) {
           const a = world[f - 1][`J_Bip_${s}_Foot`], b = world[f][`J_Bip_${s}_Foot`];

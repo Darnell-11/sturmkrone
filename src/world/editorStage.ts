@@ -189,7 +189,7 @@ export class EditorStage {
   /** Figur anzeigen (neu oder aktualisiert); `act` = Action-Stil (Spezialisierung) für die Meshy-Waffe, fehlt: Standard des Stils */
   show(assets: CharacterAssets, look: CharacterLook, style: StyleId, act?: ActionStyleId | null) {
     if (!this.char) {
-      this.char = new Character(assets, look, true, true);
+      this.char = new Character(assets, look, true, true, true);
       this.scene.add(this.char.holder);
     } else this.char.setLook(look);
     // 4.9.5b: im Aussehens-Editor ohne Oberteil und Hose (Unterwäsche) weder Waffen noch Hüft-Laterne

@@ -54,15 +54,19 @@ export const ACTION_TUNING = {
   wallKicks: 3,
   wallGrace: 0.2,
   /**
-   * Laufen am Boden und Steuerung in der Luft (4.9.6c: auf die natürliche Schrittlänge der Mocap-Clips kalibriert – Gehen, Joggen als
-   * Standard, Sprint nur mit gehaltener Ausweichen-Taste nach dem Dash; die Spielfigur setzt die Werte je Grundfigur über `setGait`)
+   * Laufen am Boden und Steuerung in der Luft (4.9.6c: auf die natürliche Schrittlänge der Mocap-Clips kalibriert; Teil 2: Gehen als Standard,
+   * Umschalt tippen = Joggen, halten = Sprint; die Spielfigur setzt die Werte je Grundfigur über `setGait`)
    */
   walk: 1.7,
-  run: 3.4,
-  sprint: 4.8,
+  run: 2.4,
+  sprint: 5,
   /** 4.9.6c Körpergewicht: so lange (s) dauert das Anlaufen bis zum Zieltempo bzw. das Abbremsen bis zum Stand */
   accelT: 0.3,
   brakeT: 0.28,
+  /** 4.9.6c Teil 2: Zurückfallen in eine langsamere Gangart (Sprint losgelassen, Joggen → Gehen) in dieser Zeit (s) */
+  gaitDownT: 0.25,
+  /** 4.9.6c Teil 2: Mindest-Schwung eines Sprungs mit Laufrichtung (m/s; = früheres Jogg-Tempo × 0,92 – Sprungweiten bleiben gleich) */
+  jumpCarry: 3.13,
   airSpeed: 4.6,
   airControl: 6,
   /** Ausweichen (Dash): Unverwundbarkeit, Ausdauerkosten (am Boden / in der Luft), Tempo-Faktor des Luft-Dashs, Mindesttempo am Ende */

@@ -193,7 +193,7 @@ import { buildTown, mergeByMaterialSteps, type TownBuild } from './town';
 import { updateBeams } from './lighthouseBeam';
 import { updateFountains } from './fountain';
 import { SeaLife } from './life';
-import { warmupExtras, warmupShaders } from '../core/warmup';
+import { warmupExtras, warmupHeroWorld, warmupShaders } from '../core/warmup';
 import { clamp01 } from '../core/mathUtil';
 import type { WebGLRenderer } from 'three';
 import { TOWN_NPCS, VILLAGE_NPCS, type TownNpcDef } from '../data/quests';
@@ -202,9 +202,12 @@ import { SKYFALL_ULTIMATE } from '../data/cataclysms';
 // Feste Partikelfarben (die Partikel kopieren die Farbe – so entsteht pro Bild kein neues Objekt)
 /** 4.7A: Eingabe, solange der Prolog Regie führt (die Figur steht, die Kamera gehört der Regie) */
 const HELD_ZERO = { x: 0, y: 0 };
+const HELD_EDGES: readonly number[] = [];
 const HELD_INPUT = {
   pressed: () => false, down: () => false, move: () => HELD_ZERO, lookDelta: () => HELD_ZERO, lookAxis: () => HELD_ZERO,
   zoomDelta: () => 0, click: () => null, consumeAttack: () => false,
+  // 4.9.6c-2: Gangart-Flanken der Umschalt-Taste (keine) und Kombi-Zähler – sonst bricht die Fußfigur bei festgehaltener Eingabe ab
+  gaitEdges: () => HELD_EDGES, shiftComboSeq: 0, lastDevice: 'keyboard',
 } as unknown as Input;
 /** 4.7A: Kennung des Kurogane-Stoßtrupps der Einführung */
 export const TUTORIAL_RAID_TAG = 'einfuehrung:kurogane';
@@ -1424,6 +1427,12 @@ export class SeaWorld {
   warmupExtras(renderer: WebGLRenderer, precompile?: () => Promise<void>): Promise<void> {
     if (!this.assets || !this.fx) return Promise.resolve();
     return warmupExtras({ renderer, scene: this.scene, camera: this.camera, assets: this.assets, fx: this.fx, particles: this.sparks, precompile, cataclysm: this.cataclysmFx });
+  }
+
+  /** 4.9.6c-2: beim ersten Spielstart Weltfiguren auf echtes PBR umstellen und ihre Programme vorübersetzen (siehe `warmupHeroWorld`) */
+  warmupHeroWorld(renderer: WebGLRenderer, warmObj: (o: Object3D) => Promise<void>): Promise<void> {
+    if (!this.assets || !this.fx) return Promise.resolve();
+    return warmupHeroWorld({ renderer, scene: this.scene, camera: this.camera, assets: this.assets, fx: this.fx, particles: this.sparks, cataclysm: this.cataclysmFx }, warmObj);
   }
 
   setCharacters(assets: CharacterAssets, look: CharacterLook, style: StyleId, overlay?: CombatOverlay) {
@@ -5350,7 +5359,8 @@ export class SeaWorld {
 
     this.boostCd = Math.max(0, this.boostCd - dt);
     this.cdBow = Math.max(0, this.cdBow - dt);
-    if (!locked && (input.pressed('dodge') || input.pressed('jump')) && this.boostCd <= 0) {
+    // 4.9.6c Teil 2: Umschalt ist an Land die Gangart-Taste – auf See gibt sie (wie Leertaste und X) weiter Schub
+    if (!locked && (input.pressed('dodge') || input.pressed('jump') || input.pressed('gait')) && this.boostCd <= 0) {
       s.boost = 2.5;
       this.boostCd = 8;
       this.shake = Math.max(this.shake, 0.5);

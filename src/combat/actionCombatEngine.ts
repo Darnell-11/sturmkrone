@@ -102,10 +102,12 @@ export interface FighterState {
   stamina: number; staminaPause: number; staminaFlash: number;
   /** Tempo-Faktor von außen (Ausrüstung, Fesseln) */
   speedK: number;
-  /** 4.9.6c Gangarten (m/s): Gehen, Joggen (Standard), Sprint (gehaltene Ausweichen-Taste) – die Spielfigur setzt sie je Grundfigur */
+  /** 4.9.6c Gangarten (m/s): Gehen (Standard), Joggen, Sprint – die Spielfigur setzt sie je Grundfigur */
   gaitWalk: number; gaitJog: number; gaitSprint: number;
   /** 4.9.6c Körpergewicht: Laufgeschwindigkeit am Boden mit Anlauf- und Abbrems-Trägheit (m/s, Welt) */
   runVX: number; runVZ: number;
+  /** 4.9.6c Teil 2: laufender Tempowechsel – Zieltempo und Abstand zu Beginn (m/s); daraus folgt eine feste Dauer je Wechsel */
+  rampTgt: number; rampRef: number;
   /** taumelndes Ziel in Reichweite des Haltungsbruch-Finishers ('' = keins) */
   finisherId: string;
   /** Treffer des laufenden Angriffs */
@@ -168,7 +170,7 @@ export function createFighter(entityId: string, style: ActionStyleId, x = 0, y =
     formsOpen: 10, ultOpen: true, geistRank: [0, 0, 0, 0], geistCd: [0, 0, 0, 0], bufG: -1, geistSlot: 0, willT: 0, willDmg: 0,
     hyperT: 0, critT: 0, poiseT: 0, speedT: 0, swapBonus: 1, hits: 0, hitT: 0, maxHits: 0, lastLabel: '',
     stamina: T.stamina, staminaPause: 0, staminaFlash: 0, speedK: 1, finisherId: '', moveHits: 0,
-    gaitWalk: T.walk, gaitJog: T.run, gaitSprint: T.sprint, runVX: 0, runVZ: 0,
+    gaitWalk: T.walk, gaitJog: T.run, gaitSprint: T.sprint, runVX: 0, runVZ: 0, rampTgt: 0, rampRef: 0,
     will: 0, awakenT: 0, ultReady: false, bufU: -1, aura: 0, kingT: AURA.kingEvery, form: 1, cineT: 0, strikeSeq: -1, waveSeq: -1, waveT: -1,
     marks: new Array<string>(MAX_MARKS).fill(''), markN: 0, marksDone: false, chaseT: 0, clashSeq: -1,
     autoChase: false, shockN: 0, shockT: 0, shockX: 0, shockZ: 0,
@@ -189,8 +191,11 @@ export interface ActionInput {
   camYaw: number;
   /** Knöpfe, gerade gedrückt */
   light: boolean; heavy: boolean; jump: boolean; dash: boolean;
-  /** 4.9.6c: Ausweichen-Taste gehalten – nach dem Dash läuft die Figur im Sprint weiter (sonst Joggen) */
-  sprint: boolean;
+  /**
+   * 4.9.6c Teil 2: Gangart bei voller Auslenkung – 0 Gehen (Standard), 1 Joggen, 2 Sprint (Umschalt tippen/halten über `core/input/gaitControl.ts`,
+   * am Stick volle Auslenkung Joggen, gehaltene Ausweichen-Taste Sprint); unter halber Auslenkung geht die Figur immer
+   */
+  gait: number;
   /** Form 1 … 10, gerade gedrückt (0 = keine) */
   skill: number;
   /** 4.7B Geistes-Faji 1 … 4 (Q Willens-Entfesselung, R Lebensstrom-Fokus, T Erwachter Wille, G Königsdruck), gerade gedrückt (0 = keine) */
@@ -210,7 +215,7 @@ export interface ActionInput {
 }
 
 export function makeInput(): ActionInput {
-  return { moveX: 0, moveZ: 1, mag: 0, camYaw: 0, light: false, heavy: false, jump: false, dash: false, sprint: false, skill: 0, geist: 0, blockHeld: false, blockPressed: false, hardLockId: '', hardLockYaw: NaN, softLockId: '', awaken: false, aura: false };
+  return { moveX: 0, moveZ: 1, mag: 0, camYaw: 0, light: false, heavy: false, jump: false, dash: false, gait: 0, skill: 0, geist: 0, blockHeld: false, blockPressed: false, hardLockId: '', hardLockYaw: NaN, softLockId: '', awaken: false, aura: false };
 }
 
 /** Ein Ziel in der Nähe (vom Spiel je Bild in vorab angelegte Plätze geschrieben) */
@@ -898,8 +903,9 @@ export class ActionCombatEngine {
     f.dashAir = false;
     // Schwung mitnehmen: aus dem Lauf weit, aus dem Stand senkrecht
     if (inp.mag > 0.1) {
-      // 4.9.6c: Absprung mit dem Tempo des Laufs (Trägheit), mindestens dem Jogg-Tempo der Auslenkung
-      const sp = Math.max(Math.hypot(f.runVX, f.runVZ), f.gaitJog * 0.92 * Math.min(1, inp.mag) * f.speedK);
+      // 4.9.6c: Absprung mit dem Tempo des Laufs (Trägheit), mindestens dem Sprung-Schwung der Auslenkung (Teil 2: fester Wert – mit Gehen als
+      // Standard und dem entspannten Joggen wären alle Sprünge über Spalten, Zinnen und Wände kürzer geworden)
+      const sp = Math.max(Math.hypot(f.runVX, f.runVZ), T.jumpCarry * Math.min(1, inp.mag) * f.speedK);
       f.vx = inp.moveX * sp; f.vz = inp.moveZ * sp;
     }
     // Wandsprung: leichter Abstoß von der Wand (die Luftsteuerung führt zur Wand zurück – so klettert man von Absprung zu Absprung)
@@ -1544,16 +1550,18 @@ export class ActionCombatEngine {
     else if (h > f.y && f.vy <= 0.5) this.land(h, w);
   }
 
-  /** 4.9.6c Zieltempo am Boden: Gehen bis zur halben Auslenkung (Stick), darüber Joggen, mit gehaltener Ausweichen-Taste Sprint */
-  private gaitSpeed(mag: number, sprint: boolean): number {
+  /** 4.9.6c Zieltempo am Boden: bis zur halben Auslenkung (Stick) Gehen, darüber die gewählte Gangart (Teil 2: Gehen, Joggen oder Sprint) */
+  private gaitSpeed(mag: number, gait: number): number {
     const f = this.f;
-    if (mag > 0.7) return sprint ? f.gaitSprint : f.gaitJog;
+    if (mag > 0.7) return gait >= 2 ? f.gaitSprint : gait >= 1 ? f.gaitJog : f.gaitWalk;
     return 0.5 + (f.gaitWalk - 0.5) * (mag / 0.7);
   }
 
   /**
    * 4.9.6c Körpergewicht: die Laufgeschwindigkeit folgt dem Ziel mit begrenzter Beschleunigung – Anlaufen in `accelT`, Abbremsen in `brakeT`
    * (beides unabhängig vom Tempo), Richtungswechsel zügiger (bis 2,6-fach bei einer Kehrtwende), damit die Figur nicht seitlich wegrutscht.
+   * Teil 2: jeder Wechsel des Zieltempos ist linear mit fester Dauer – der Abstand zu Beginn des Wechsels (`rampRef`) bestimmt das Tempo der
+   * Änderung (Anhalten aus jeder Gangart in `brakeT`, Zurückfallen aus dem Sprint in die Grundgangart in `gaitDownT`).
    */
   private approachRun(tx: number, tz: number, dt: number) {
     const f = this.f;
@@ -1563,9 +1571,12 @@ export class ActionCombatEngine {
     const cur = Math.hypot(f.runVX, f.runVZ), tgt = Math.hypot(tx, tz);
     const cos = cur > 0.1 && tgt > 0.1 ? (f.runVX * tx + f.runVZ * tz) / (cur * tgt) : 1;
     const turnK = 1 + (1 - cos) * 0.8;
-    // Bremsen linear (fester Bezug: das Jogg-Tempo der Figur, darüber das aktuelle) – sonst liefe das Abbremsen exponentiell aus (≈ 0,8 s);
-    // aus dem Joggen steht die Figur nach `brakeT`, aus dem Gehen schneller, aus dem Sprint etwas später
-    const a = (tgt < cur || cos < 0 ? Math.max(cur, f.gaitJog * f.speedK, 1) / T.brakeT : Math.max(tgt, 1) / T.accelT) * turnK;
+    // neuer Wechsel (anderes Zieltempo oder größere Lücke als zu Beginn): Bezug neu setzen – so bleibt jede Änderung linear mit fester Dauer
+    if (Math.abs(tgt - f.rampTgt) > 0.05 || Math.abs(tgt - cur) > f.rampRef + 0.05) { f.rampTgt = tgt; f.rampRef = Math.abs(tgt - cur); }
+    const slow = tgt < cur || cos < 0;
+    const dur = !slow ? T.accelT : tgt < 0.3 ? T.brakeT : T.gaitDownT;
+    // in Kurven und Kehrtwenden zählt das ganze Zieltempo (sonst lenkte die Figur nach einer kleinen Tempo-Änderung träge)
+    const a = (Math.max(f.rampRef, 1 - cos > 0.02 ? tgt : 0, 1) / dur) * turnK;
     const step = a * dt;
     if (step >= d) { f.runVX = tx; f.runVZ = tz; }
     else { f.runVX += (dx / d) * step; f.runVZ += (dz / d) * step; }
@@ -1584,7 +1595,7 @@ export class ActionCombatEngine {
     let vx = 0, vz = 0;
     const hard = !Number.isNaN(inp.hardLockYaw);
     if (inp.mag > 0.05) {
-      const sp = this.gaitSpeed(inp.mag, inp.sprint) * f.speedK * (f.speedT > 0 ? 1.15 : 1);
+      const sp = this.gaitSpeed(inp.mag, inp.gait) * f.speedK * (f.speedT > 0 ? 1.15 : 1);
       vx = inp.moveX * sp; vz = inp.moveZ * sp;
       this.turnTo(hard && inp.mag < 0.7 ? inp.hardLockYaw : Math.atan2(inp.moveX, inp.moveZ), dt, 12);
     } else if (hard) this.turnTo(inp.hardLockYaw, dt, 8);

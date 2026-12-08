@@ -211,6 +211,12 @@ export interface ToonOptions {
   core?: number;
   /** 4.9.5b: Gesichts-Ebene der Hero-Haut (Augen, Brauen, Wimpern, Make-up, Zeichen, Lidschlag, Blick) – Uniforms je Figur, kein eigenes Programm */
   face?: FaceUniforms;
+  /**
+   * 4.9.6c-2 – Hero-Figur in der Spielwelt: echtes MeshStandardMaterial (GGX, Mehrfachstreuung, Hafen-Himmelskarte als IBL, Schatten wie die
+   * Welt) mit den GLB-Karten statt des Figuren-Toon-Shaders. Gesicht, Feinrelief, Treffer-Effekt und Kantenmaske laufen mit (`patchHero`).
+   * Editor und Bühnen setzen es nie (C2-/C2.5-Studio-Look bleibt beim Toon-Pfad).
+   */
+  heroPbr?: boolean;
 }
 /**
  * 4.9.5b – Gesichts-Ebene der Hero-Haut (render/heroFaceGlsl.ts). Alle Werte im Raum des Körpernetzes (Meter, y oben, −z vorn, vor Morph und Skinning).
@@ -972,36 +978,6 @@ const MICRO_FRAG_GLSL = /* glsl */ `
       float skMo = (skMN(vSkObj * 240.0) - 0.5) * (1.0 - smoothstep(0.0012, 0.004, skMp)) * 0.55 + (skMN(vSkObj * 640.0 + 3.1) - 0.5) * (1.0 - smoothstep(0.0005, 0.0015, skMp)) * 0.45;
       diffuseColor.rgb *= vec3(1.0) + skMo * vec3(0.05, 0.11, 0.12) * (1.0 - skEyeK);
     }
-  }
-  // 4.9.6c – Stoff-Web und Leder-Körnung im Spielabstand (nur in der Welt: uHeroWorld.w über der Welt-Kennung; Editor und Bühnen unverändert).
-  // Das feine Köper- und Narbenrelief oben blendet schon ab ~0,6 m aus – im Spiel (2 – 5 m) wirkten Leinen und Leder wie glattes Plastik. Zwei
-  // gröbere Lagen nur aus Rechnung: Leinen-Unruhe (Schuss- und Kettfäden, ≈ 1,4 cm quer, längs gestreckt) bzw. Leder-Falten und Patina
-  // (≈ 2 – 4 cm), dazu nah die Fadenreihen (≈ 4,5 mm) bzw. die Narbung (≈ 3 mm). Normale über die Bildschirm-Ableitung, Mikro-Kontrast in der
-  // Farbe, Leder an getragenen Graten glatter. Beide Lagen blenden aus, bevor ein Muster kleiner als drei Bildpunkte wird (kein Flimmern).
-  if (uSkReal > 0.5 && uHeroWorld.w > ${HERO_DETAIL_GATE.toFixed(4)} && (skSurf == 2 || skSurf == 3)) {
-    vec3 skQ = vSkObj;
-    float skFp = length(dFdx(vSkObj)) + length(dFdy(vSkObj));
-    float skC, skM;
-    if (skSurf == 2) {
-      skC = skMN(vec3(skQ.x * 16.0, skQ.y * 72.0, skQ.z * 16.0)) * 0.6 + skMN(vec3(skQ.x * 64.0, skQ.y * 14.0, skQ.z * 64.0) + 3.7) * 0.4;
-      skM = sin((skQ.y + 0.3 * skQ.x) * 1400.0 + skC * 3.0) * sin((skQ.y - 0.3 * skQ.z) * 1400.0) * 0.5 + 0.5;
-    } else {
-      float skLn = skMN(skQ * 34.0) * 0.65 + skMN(skQ * 90.0 + 1.3) * 0.35;
-      skC = 1.0 - abs(skLn - 0.5) * 2.0;
-      skM = skMN(skQ * 330.0);
-    }
-    float skKc = 1.0 - smoothstep(0.008, 0.02, skFp);
-    float skKm = 1.0 - smoothstep(0.0016, 0.0036, skFp);
-    float skHd = (skC - 0.5) * 0.0008 * skKc + (skM - 0.5) * 0.00022 * skKm;
-    vec3 skSx = dFdx(-vViewPosition), skSy = dFdy(-vViewPosition);
-    vec3 skR1 = cross(skSy, normal), skR2 = cross(normal, skSx);
-    float skDet = dot(skSx, skR1);
-    vec3 skNg = abs(skDet) * normal - sign(skDet) * (dFdx(skHd) * skR1 + dFdy(skHd) * skR2);
-    vec3 skNd = skNg * inversesqrt(max(dot(skNg, skNg), 1e-20)) - normal;
-    normal = normalize(normal + skNd * 0.75);
-    skMicroN = normalize(skMicroN + skNd);
-    diffuseColor.rgb *= 1.0 + (skC - 0.5) * (skSurf == 2 ? 0.1 : 0.16) * skKc + (skM - 0.5) * 0.08 * skKm;
-    if (skSurf == 3) skRoughK *= mix(1.0, mix(1.1, 0.88, skC), skKc);
   }
   #endif
 `;
@@ -1841,6 +1817,13 @@ export const worldLight = {
   shore: { value: 0.85 },
 };
 
+/**
+ * 4.9.6c-2: Rauheits-Bereiche der Hero-Figuren in der Spielwelt (echtes PBR, `patchHero`): die Karte verteilt die Rauheit innerhalb des Bereichs
+ * (Haut matt mit leisem Schimmer, Haar seidig, Leinen stumpf, geöltes Leder). Metall-Pixel der Karte liegen bei 0,22 – 0,38.
+ */
+export const HERO_PBR_ROUGH = { skin: [0.58, 0.68], cloth: [0.82, 0.9], leather: [0.45, 0.55], hair: [0.48, 0.58] } as const;
+const hr = (k: keyof typeof HERO_PBR_ROUGH, i: 0 | 1) => HERO_PBR_ROUGH[k][i].toFixed(3);
+
 const DET_ID: Record<DetailKind, number> = { sand: 1, grass: 2, grassCap: 3, rock: 4, stone: 5, tile: 6, plaster: 7 };
 
 /** Alle Detail-Muster in einem Programm: Auswahl über `uSkDet` (der Wiesenrand mit `discard` nur im eigenen Programm `SK_CAP`) */
@@ -2080,10 +2063,7 @@ ${FX_PARS_GLSL}
       .replace('#include <lights_physical_fragment>', WET_PRE_GLSL.replace('if (uPuddle > 0.002) {', 'if (uPuddle * uPuddleAmt > 0.002) {') + WORLD_WET_GLSL + '#include <lights_physical_fragment>')
       // Laternen: Punktlichter etwas kräftiger und mit weichem Lichthof (warme Lichtinseln auf Stegen, Mauern und Rümpfen);
       // Sonne/Mond (alle Richtungslichter samt CSM-Kaskaden) tragen das Welt-Licht über `uSkSunW`, damit Schlagschatten lesbar bleiben
-      .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin
-        .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', 'getPointLightInfo( pointLight, geometryPosition, directLight );\n\t\tdirectLight.color *= uSkLampK;\n\t\tskLampAmb += directLight.color * uSkLampFill;')
-        .split('getDirectionalLightInfo( directionalLight, directLight );').join('getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= uSkSunW;')
-        .split('getDirectionalLightInfo( directionalLights[0], directLight );').join('getDirectionalLightInfo( directionalLights[0], directLight );\n\t\tdirectLight.color *= uSkSunW;'))
+      .replace('#include <lights_fragment_begin>', worldLightsBegin())
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + WORLD_IBL_GLSL + 'irradiance += skLampAmb;\n')
       .replace('#include <opaque_fragment>', WORLD_OUT_GLSL + `#include <opaque_fragment>
 if (uReflect > 0.0) gl_FragColor.a = mix(1.0 - 0.4 * clamp(uReflect, 0.0, 1.0), 1.0, uSkMaskOff);
@@ -2093,6 +2073,323 @@ if (skPud > 0.05) gl_FragColor.a = min(gl_FragColor.a, mix(1.0 - 0.38 * skPud, 1
   mat.customProgramCacheKey = () => key + (isWind(mat) ? 'w' : '');
   // fehlende Attribute (Eckpunktfarbe, Wind, Wiesenrand) lesen sich als Weiß bzw. 0
   (mat as unknown as { defaultAttributeValues: Record<string, number[]> }).defaultAttributeValues = { color: [1, 1, 1, 1], aWind: [0], aEdge: [0] };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// 4.9.6c-2 – Hero-Figuren in der Spielwelt mit echtem PBR: MeshStandardMaterial mit den GLB-Karten (Farbe, Normale, Rauheit/Metall/AO aus der
+// ORM-Karte), dasselbe Welt-Licht wie Häuser und Schiffe (Sonne `sunW`, Halbkugel `hemiW`, Hafen-Himmelskarte als IBL, Laternen, CSM-Schatten).
+// Von der Figuren-Fassung bleiben nur Dinge, die das PBR-Modell nicht selbst kann: Gesichts-Ebene (Augen, Brauen, Lippen), Feinrelief und
+// Strähnen, Rauheits-Bereiche je Oberfläche, Haut-Streuung, anisotroper Haarglanz, ein leises Kantenlicht, Treffer/Auflösen und die Kantenmaske.
+// Editor, Face-Off und Bühnen bleiben beim Toon-Pfad (Studio-Look C2/C2.5 unverändert). Ein Programm für alle Hero-Teile, der Bart ein zweites.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+/** Sonne/Mond und Laternen wie die Welt (`patchWorld`): Sonnen-Gewicht und Laternen-Hof auf das direkte Licht (CSM-Fassung des Chunks) */
+function worldLightsBegin(): string {
+  return ShaderChunk.lights_fragment_begin
+    .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', 'getPointLightInfo( pointLight, geometryPosition, directLight );\n\t\tdirectLight.color *= uSkLampK;\n\t\tskLampAmb += directLight.color * uSkLampFill;')
+    .split('getDirectionalLightInfo( directionalLight, directLight );').join('getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= uSkSunW;')
+    .split('getDirectionalLightInfo( directionalLights[0], directLight );').join('getDirectionalLightInfo( directionalLights[0], directLight );\n\t\tdirectLight.color *= uSkSunW;');
+}
+
+/**
+ * 4.9.6c-2 – DFG-Tabelle für PBR-Glanz: der CSM-Baustein aus three/examples (`render/csm.ts` ersetzt damit `lights_fragment_begin` global) stammt
+ * aus der Zeit vor r18x und setzt weder `material.dfg` noch `material.multiScatteringCompensation` – beide blieben 0, jedes Standard-Material
+ * verlor damit seinen gesamten Glanz (Sonne UND Umgebungsspiegelung; Metall wurde schwarz). Die Hero-Fassung holt den Block aus dem Kern nach.
+ */
+const DFG_GLSL = /* glsl */ `
+#ifdef STANDARD
+  material.dfg = texture2D( dfgLUT, vec2( material.roughness, saturate( dot( geometryNormal, geometryViewDir ) ) ) ).rg;
+  material.multiScatteringCompensation = 1.0 + material.specularColorBlended * ( 1.0 / max( material.dfg.x + material.dfg.y, 1e-3 ) - 1.0 );
+#endif
+`;
+function heroLightsBegin(): string {
+  const src = worldLightsBegin();
+  // der Kern-Baustein setzt die Tabelle selbst (falls CSM einmal aus ist) – dann nichts doppelt
+  if (src.includes('material.dfg =')) return src;
+  return src.replace('IncidentLight directLight;', DFG_GLSL + 'IncidentLight directLight;');
+}
+
+/**
+ * Direktes Licht der Hero-Figuren: PBR (`RE_Direct_Physical`) mit drei Ausnahmen – Haar (weiches Lambert + zwei anisotrope Bänder nach
+ * Kajiya-Kay statt der runden GGX-Keule), Auge (nie heller als die Haut ringsum: es sitzt in der Höhle) und Haut (Streuung unter der Oberfläche:
+ * Rot greift weiter um die Form als Blau – warmer Saum an der Hell-Dunkel-Grenze). Verdeckung im Gesicht dämpft auch das direkte Licht.
+ */
+const HERO_DIRECT_GLSL = /* glsl */ `
+#undef RE_Direct
+void RE_Direct_Hero( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+  IncidentLight skDl = directLight;
+  skDl.color *= mix(1.0, skFaceAO, 0.45);
+  vec3 N = geometryNormal, L = skDl.direction, V = geometryViewDir;
+  float nl = dot(N, L);
+  if (skSurf == 5) {
+    float skLam = clamp((nl + 0.18) / 1.18, 0.0, 1.0);
+    reflectedLight.directDiffuse += skLam * skDl.color * BRDF_Lambert(material.diffuseContribution);
+    vec3 skHN = normalize(mix(N, normalize(vSkSph), 0.45));
+    vec3 skUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+    vec3 skT = skUp - skHN * dot(skUp, skHN);
+    float skTl = dot(skT, skT);
+    if (skTl > 0.003) {
+      skT *= inversesqrt(skTl);
+      vec3 skH = normalize(L + V);
+      float skJit = (skHairH - 0.5) * 2.2;
+      vec3 skT1 = normalize(skT + skHN * (-0.42 + skJit * 0.07));
+      vec3 skT2 = normalize(skT + skHN * (-0.7 + skJit * 0.12));
+      float skD1 = dot(skT1, skH), skD2 = dot(skT2, skH);
+      float skB1 = pow(sqrt(max(1.0 - skD1 * skD1, 1e-4)), 90.0);
+      float skB2 = pow(sqrt(max(1.0 - skD2 * skD2, 1e-4)), 16.0);
+      float skStr = smoothstep(0.25, 0.85, skHairH);
+      float skVis = smoothstep(0.0, 0.5, clamp(dot(skHN, V), 0.0, 1.0)) * smoothstep(0.003, 0.1, skTl) * smoothstep(-0.1, 0.35, nl);
+      vec3 skC1 = mix(vec3(0.78, 0.75, 0.7), material.diffuseColor * 3.0 + 0.04, 0.35);
+      reflectedLight.directSpecular += skDl.color * skVis * uSkGloss * (skC1 * skB1 * 0.2 * (0.5 + 0.5 * skStr) + material.diffuseColor * skB2 * 0.5 * (0.6 + 0.4 * skStr));
+    }
+    return;
+  }
+  if (skSurf == 1 && skEyeK > 0.5) {
+    float skSkinL = clamp((dot(skSkinNv, L) + 0.22) / 1.22, 0.0, 1.0) * 1.2 + 0.04;
+    skDl.color *= min(1.0, skSkinL / max(nl, 1e-3)) * smoothstep(-0.12, 0.22, dot(skSkinNv, L));
+  }
+  RE_Direct_Physical(skDl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+  if (skSurf == 1 && skEyeK < 0.5) {
+    vec3 skW3 = vec3(0.3, 0.15, 0.08);
+    vec3 skL3 = clamp((vec3(nl) + skW3) / (1.0 + skW3), 0.0, 1.0);
+    reflectedLight.directDiffuse += max(skL3 - vec3(clamp(nl, 0.0, 1.0)), 0.0) * skDl.color * BRDF_Lambert(material.diffuseContribution);
+  }
+}
+#define RE_Direct RE_Direct_Hero
+`;
+
+/** Rauheit je Oberfläche (aus der Karte in den Bereich des echten Materials gelegt), Metall-Pixel glatt, Nässe; vor der Beleuchtung */
+const HERO_ROUGH_GLSL = /* glsl */ `
+  {
+    float skR0 = min(roughnessFactor * skRoughK, 1.0);
+    float skRs = skR0;
+    if (skSurf == 1) skRs = skEyeK > 0.5 ? 0.14 : mix(${hr('skin', 0)}, ${hr('skin', 1)}, smoothstep(0.15, 1.0, skR0));
+    else if (skSurf == 2) skRs = mix(${hr('cloth', 0)}, ${hr('cloth', 1)}, smoothstep(0.45, 1.0, skR0));
+    else if (skSurf == 3) skRs = mix(${hr('leather', 0)}, ${hr('leather', 1)}, smoothstep(0.3, 1.0, skR0));
+    else if (skSurf == 4) skRs = mix(0.3, 0.48, smoothstep(0.3, 1.0, skR0));
+    else if (skSurf == 5) skRs = mix(${hr('hair', 0)}, ${hr('hair', 1)}, smoothstep(0.2, 1.0, skR0));
+    roughnessFactor = mix(skRs, mix(0.22, 0.38, smoothstep(0.2, 0.9, skR0)), smoothstep(0.25, 0.65, metalnessFactor));
+    // Regen: nasse Haut, Leder und Haare glänzen; Stoff saugt sich voll und bleibt matter (aber dunkler)
+    float skWetH = max(uWet * 0.6, skWetK * 0.5) * (1.0 - skEyeK);
+    roughnessFactor = mix(roughnessFactor, 0.16, skWetH * (skSurf == 2 ? 0.35 : 1.0));
+    diffuseColor.rgb *= 1.0 - skWetK * 0.22 * (1.0 - metalnessFactor) * (skSurf == 1 ? 0.3 : 1.0);
+  }
+`;
+
+/** Bildbasierte Beleuchtung aus der Hafen-Himmelskarte (wie die Welt), mit Spiegel-Verdeckung nach unten, im Gesicht und im Haar */
+const HERO_IBL_GLSL = /* glsl */ `
+  {
+    vec3 skNw = inverseTransformDirection(geometryNormal, viewMatrix);
+    vec3 skRv = reflect(-geometryViewDir, geometryNormal);
+    skRv = inverseTransformDirection(normalize(mix(skRv, geometryNormal, material.roughness * material.roughness)), viewMatrix);
+    // was nach unten spiegelt, sieht den eigenen Körper und den Boden, nicht den hellen Himmel; Augenhöhlen und Nasenunterseite sehen wenig Himmel
+    float skSpK = (1.0 - (1.0 - smoothstep(-0.55, 0.12, skRv.y)) * mix(0.8, 0.5, material.metalness)) * mix(1.0, skFaceAO, 0.8);
+    if (skSurf == 5) skSpK *= 0.3;
+    if (skSurf == 1 && skEyeK > 0.5) skSpK *= 0.7 * (1.0 - 0.7 * smoothstep(0.1, 0.7, skRv.y));
+    vec3 skRad;
+    if (uEnvOn > 0.5) {
+      irradiance *= uSkHemiW;
+      iblIrradiance += PI * textureCubeUV(uSkEnv, skNw, 1.0).rgb * uEnvI * uSkIblW;
+      skRad = textureCubeUV(uSkEnv, skRv, material.roughness).rgb * uEnvI * uSkSpecW;
+    } else {
+      skRad = mix(uEnvLow, uEnvHigh, clamp(skRv.y * 0.5 + 0.5, 0.0, 1.0)) * uEnvI * uSkSpecW;
+    }
+    // kein blaues Aufleuchten der Haare: die Himmelsspiegelung nimmt den Farbton des Haars an
+    if (skSurf == 5) {
+      float skHl = max(dot(material.diffuseColor, vec3(0.2126, 0.7152, 0.0722)), 0.02);
+      skRad = dot(skRad, vec3(0.2126, 0.7152, 0.0722)) * mix(vec3(1.0), min(material.diffuseColor / skHl, vec3(2.0)), 0.5);
+    }
+    radiance += skRad * skSpK;
+    irradiance += skLampAmb;
+    irradiance *= skFaceAO;
+    iblIrradiance *= skFaceAO;
+  }
+`;
+
+/** Ausgabe: Schulter fürs diffuse Licht, Glanzdeckel (Auge unter Weiß), warmer Hautsaum, leises Kantenlicht, Front-Aufhellung, Treffer */
+const HERO_OUT_GLSL = /* glsl */ `
+  {
+    vec3 skD = totalDiffuse;
+    float skL0 = dot(skD, vec3(0.2126, 0.7152, 0.0722));
+    if (skL0 > ${LIT_KNEE}) { float skX = skL0 - ${LIT_KNEE}; skD *= (${LIT_KNEE} + skX / (1.0 + skX * ${LIT_SHOULDER})) / skL0; }
+    vec3 skS = totalSpecular;
+    float skSl = max(max(skS.r, skS.g), skS.b);
+    float skCap = (skSurf == 1 && skEyeK > 0.5) ? 0.9 : 6.0;
+    if (skSl > skCap) skS *= skCap / skSl;
+    outgoingLight = skD + skS + totalEmissiveRadiance;
+    vec3 skV = normalize(vViewPosition);
+    float skNdv = clamp(dot(normal, skV), 0.0, 1.0);
+    if (skSurf == 1) skNdv = mix(skNdv, 1.0, skEyeK);
+    float skEdge = 1.0 - skNdv;
+    #if NUM_DIR_LIGHTS > 0
+      vec3 skLd = directionalLights[0].direction;
+      vec3 skLc = directionalLights[0].color * uSkSunW;
+    #else
+      vec3 skLd = vec3(0.0, 1.0, 0.0);
+      vec3 skLc = vec3(0.0);
+    #endif
+    // warmer Saum der Haut: Licht scheint im Gegen- und Seitenlicht durch Ohren, Nasenflügel und Hals
+    if (skSurf == 1) {
+      float skBack = pow(clamp(dot(skV, -skLd), 0.0, 1.0), 3.0) * skEdge * skEdge;
+      float skSide = skEdge * skEdge * skEdge * clamp(dot(normal, skLd) * 0.6 + 0.4, 0.0, 1.0);
+      outgoingLight += diffuseColor.rgb * vec3(1.0, 0.42, 0.26) * skLc * (skBack * 0.3 + skSide * 0.12) * skFaceAO * (1.0 - skEyeK);
+    }
+    // leises Kantenlicht (zwei feste Lichter im Blickraum hinter der Figur): die Silhouette hebt sich vor jeder Kulisse ab
+    float skKey = clamp(dot(normal, normalize(vec3(0.62, 0.45, -0.64))) * 0.9 + 0.2, 0.0, 1.0);
+    float skFill = clamp(dot(normal, normalize(vec3(-0.7, 0.25, -0.66))) * 0.9 + 0.15, 0.0, 1.0);
+    float skRoomK = 1.0 - 0.8 * smoothstep(0.5, 1.0, dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)));
+    vec3 skRimT = skSurf == 5 ? diffuseColor.rgb / max(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 0.02) : mix(diffuseColor.rgb, vec3(1.0), 0.6);
+    outgoingLight += skRimT * (uHeroRim * skKey + uHeroFill * skFill) * skEdge * skEdge * smoothstep(0.15, 0.6, skEdge) * uRimAmount * uSkHeroK * 0.72 * skRoomK;
+    // weiche Aufhellung von der Kamera her: Gesicht und Kleidung bleiben im Gegenlicht lesbar
+    outgoingLight += diffuseColor.rgb * (1.0 - metalnessFactor * 0.7) * uHeroFront * (0.4 + 0.6 * skNdv) * skFaceAO * 0.5;
+    // Treffer: Fresnel-Randlicht; Auflösen: glühender Rand an der Schwelle
+    outgoingLight += uHitCol * (pow(skEdge, 3.0) * 2.4 + 0.1) * uHit;
+    if (uDissolve > 0.0) {
+      float skDe = 1.0 - smoothstep(0.0, 0.07, skFxNoise() - uDissolve);
+      outgoingLight = mix(outgoingLight, uDissolveCol * 3.0, skDe);
+    }
+  }
+`;
+
+interface HeroPatch {
+  surf: number; cavity: number; relief: number; gloss: number; rim: number; mask: boolean; hairC: [number, number, number] | null;
+  forge: ForgeKind | null; forgeScale: number; forgeTex: ToonOptions['forgeTex'] | null; face: FaceUniforms | null; fx: ToonFxUniforms | null;
+}
+
+function patchHero(mat: MeshStandardMaterial, p: HeroPatch) {
+  const fxU = p.fx ?? NO_FX;
+  const R = p.forge ? FORGE_RECIPES[p.forge] : null;
+  const ft = p.forgeTex;
+  const u = {
+    uSkSurf: { value: p.surf },
+    uSkCavity: { value: p.cavity },
+    uSkRelief: { value: p.relief },
+    uSkReal: { value: 1 },
+    uSkGloss: { value: p.gloss },
+    uSkMaskK: { value: p.mask ? 1 : 0 },
+    uRimAmount: { value: p.rim },
+    uHairC: { value: new Vector3(...(p.hairC ?? [0, 0, 0])) },
+    uSkForgeP: { value: new Vector4(1 / p.forgeScale, ft ? ft.depth : R?.depth ?? 0, ft ? ft.rough : R?.rough ?? 0.5, ft || R ? 1 : 0) },
+    uSkForgeOn: { value: ft || R ? 1 : 0 },
+    uSkDeckK: { value: 0 },
+  };
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.uniforms.uSkForge = { value: ft ? ft.tex : p.forge ? forgeSet(p.forge).orm : blankForge() };
+    shader.uniforms.uWet = wetShared.uWet;
+    shader.uniforms.uPuddle = wetShared.uPuddle;
+    shader.uniforms.uRain = wetShared.uRain;
+    shader.uniforms.uSkWetTime = windShared.uSkTime;
+    shader.uniforms.uSkMaskOff = WATER_ALPHA;
+    shader.uniforms.uDeckWetness = toonShared.deckWet;
+    shader.uniforms.uSkEnv = envShared.map;
+    shader.uniforms.uEnvOn = toonShared.envOn;
+    shader.uniforms.uEnvI = envShared.intensity;
+    shader.uniforms.uEnvLow = toonShared.envLow;
+    shader.uniforms.uEnvHigh = toonShared.envHigh;
+    shader.uniforms.uSkHemiW = worldLight.hemiW;
+    shader.uniforms.uSkIblW = worldLight.iblW;
+    shader.uniforms.uSkSunW = worldLight.sunW;
+    shader.uniforms.uSkSpecW = worldLight.specW;
+    shader.uniforms.uSkLampK = worldLight.lampK;
+    shader.uniforms.uSkLampFill = worldLight.lampFill;
+    shader.uniforms.uHeroRim = toonShared.heroRim;
+    shader.uniforms.uHeroFill = toonShared.heroFill;
+    shader.uniforms.uHeroFront = toonShared.heroFront;
+    shader.uniforms.uHit = fxU.hit;
+    shader.uniforms.uHitCol = fxU.hitCol;
+    shader.uniforms.uDissolve = fxU.dissolve;
+    shader.uniforms.uDissolveCol = fxU.dissolveCol;
+    shader.uniforms.uSkHeroK = fxU.hero;
+    shader.uniforms.uSkNear = fxU.near;
+    const fu = p.face ?? NO_FACE;
+    shader.uniforms.uSkFaceOn = fu.on;
+    shader.uniforms.uSkFaceTex = fu.tex;
+    shader.uniforms.uSkFaceBox = fu.box;
+    shader.uniforms.uSkEyeC = fu.eyeC;
+    shader.uniforms.uSkEyeShape = fu.eyeShape;
+    shader.uniforms.uSkIris = fu.iris;
+    shader.uniforms.uSkGaze = fu.gaze;
+    shader.uniforms.uSkBrow = fu.brow;
+    shader.uniforms.uSkBrowTh = fu.browTh;
+    shader.uniforms.uSkBrowIn = fu.browIn;
+    shader.uniforms.uSkBrowOut = fu.browOut;
+    shader.uniforms.uSkBrowCol = fu.browCol;
+    shader.uniforms.uSkShadowC = fu.shadow;
+    shader.uniforms.uSkLip = fu.lip;
+    shader.uniforms.uSkMouth = fu.mouth;
+    shader.uniforms.uSkPaint = fu.paint;
+    shader.uniforms.uSkMark = fu.mark;
+    shader.uniforms.uSkFaceCan = fu.can;
+    shader.uniforms.uSkEye2 = fu.eye2;
+    shader.uniforms.uSkStub = fu.stub;
+    shader.uniforms.uSkFace2 = fu.face2;
+    fogUniforms(shader);
+    const defs = '#define SK_HERO_PBR\n#define SK_CHAR\n#define SK_MICRO\n#define SK_FORGE\n#define SK_FX\n' + cubeUvDefines();
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+uniform vec3 uHairC;
+varying vec3 vSkSph;
+varying vec3 vSkHairP;
+varying vec3 vSkObj;
+varying vec3 vSkObjN;
+varying vec3 vSkFxPos;`)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvSkObjN = objectNormal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkFxPos = position;\nvSkObj = position * length(modelMatrix[1].xyz);')
+      .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\n{ vec3 skSph = position - uHairC;\nvSkHairP = skSph;\n#ifdef USE_SKINNING\nskSph = (skinMatrix * vec4(skSph, 0.0)).xyz;\n#endif\nvSkSph = normalMatrix * skSph; }');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', defs + `#include <common>
+uniform int uSkSurf;
+#define skSurf uSkSurf
+float skRoughK = 1.0;
+uniform float uSkGloss;
+uniform float uSkMaskK;
+uniform float uSkMaskOff;
+uniform float uRimAmount;
+uniform vec3 uHeroRim;
+uniform vec3 uHeroFill;
+uniform vec3 uHeroFront;
+uniform float uDeckWetness;
+uniform float uSkDeckK;
+uniform float uEnvOn;
+uniform float uEnvI;
+uniform vec3 uEnvLow;
+uniform vec3 uEnvHigh;
+uniform sampler2D uSkEnv;
+uniform float uSkHemiW;
+uniform float uSkIblW;
+uniform float uSkSunW;
+uniform float uSkSpecW;
+uniform float uSkLampK;
+uniform float uSkLampFill;
+vec3 skLampAmb = vec3(0.0);
+varying vec3 vSkSph;
+varying vec3 vSkHairP;
+float skHairH = 0.5;
+float skMetalK = 1.0;
+float skMetalDim = 0.8;
+float skMetalNow = 0.0;
+float skMetalL() { return skMetalNow * skMetalK; }
+${FACE_PARS_GLSL}
+${WET_PARS}
+float skShoreWet = 0.0;
+${MICRO_PARS_GLSL}
+${FX_PARS_GLSL}`)
+      .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + HERO_DIRECT_GLSL)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uDissolve > 0.0 && skFxNoise() < uDissolve) discard;\nif (uSkNear > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uSkNear) discard;')
+      // Gesichts-Ebene vor dem Feinrelief (Augen und Lippen nehmen dessen Rauheit mit)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FACE_FRAG_GLSL)
+      // schwache Werte der Metall-Karte (Goldknöpfe, Kettenringe) werden klar zu Metall
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = smoothstep(0.08, 0.42, metalnessFactor);\nskMetalNow = metalnessFactor;')
+      // Gold auf Stoff behält einen Teil seiner matten Eigenfarbe (es spiegelte sonst nur den dunklen Abendhimmel und würde schwarz)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + MICRO_FRAG_GLSL + '\nmetalnessFactor *= skMetalK * (skMetalDim < 0.5 ? 0.62 : 1.0);\n')
+      .replace('#include <lights_physical_fragment>', WET_PRE_GLSL + HERO_ROUGH_GLSL + '#include <lights_physical_fragment>')
+      .replace('#include <lights_fragment_begin>', heroLightsBegin())
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + HERO_IBL_GLSL)
+      .replace('#include <opaque_fragment>', HERO_OUT_GLSL + `#include <opaque_fragment>
+gl_FragColor.a = mix(gl_FragColor.a, mix((skSurf <= 1 || skSurf == 5 || skSurf == 6) ? ${CLEAN_ALPHA.toFixed(3)} : ${CHAR_ALPHA.toFixed(3)}, 1.0, uSkMaskOff), uSkMaskK);`);
+  };
+  mat.customProgramCacheKey = () => 'sk-hero-2';
 }
 
 /** Toon-Material im Anime-Stil (gecacht – gleiche Optionen ergeben dasselbe Material). */
@@ -2128,6 +2425,35 @@ export function toon(opts: ToonOptions | ColorRepresentation): ToonMaterial {
     : undefined;
   // PBR-Schmiede (4.4A): Figuren-Stoff und -Leder, Metall ohne eigene Reliefkarte und ausdrücklich gewählte Sätze
   const forge: ForgeKind | null = o.forge ?? (o.surface === 'cloth' || o.micro === 'cloth' ? 'stoff' : o.surface === 'leather' || o.micro === 'leather' ? 'leder' : metal > 0 && !o.normalMap && !o.surface ? 'stahl' : null);
+  // 4.9.6c-2 – Hero-Figur in der Spielwelt: echtes PBR mit den GLB-Karten (Editor und Bühnen kommen ohne `heroPbr` hierher nie)
+  if (o.surface && o.heroPbr) {
+    const hm = new MeshStandardMaterial({
+      color: o.color, map: o.map ?? null, emissive: o.emissive ?? 0x000000, side: o.side ?? FrontSide,
+      transparent: o.transparent ?? false, opacity: o.opacity ?? 1, normalMap: o.normalMap ?? null, vertexColors: o.vertexColors ?? false,
+      aoMap: o.aoMap ?? null, aoMapIntensity: o.aoMapIntensity ?? 1, roughness: rough, metalness: metal,
+      roughnessMap: o.roughnessMap ?? null, metalnessMap: o.metalnessMap ?? null,
+    });
+    if (o.normalMap) { const s = o.normalScale ?? 1; hm.normalScale.set(s, o.normalFlipY ? -s : s); }
+    if (o.layer) { hm.polygonOffset = true; hm.polygonOffsetFactor = -o.layer; hm.polygonOffsetUnits = -4 * o.layer; }
+    const surf = SURF_ID[o.surface];
+    const realHair = surf === 5;
+    patchHero(hm, {
+      surf,
+      cavity: o.cavity ?? (realHair ? 0.7 : [0, 0.05, 0.2, 0.26, 0.12, 0, 0, 0.3][surf]),
+      relief: o.relief ?? (realHair ? 0.75 : [0, 0.35, 0.7, 0.7, 0.5, 0, 0, 0.8][surf]),
+      gloss: o.gloss ?? 1, rim: o.rim ?? 1, mask: !o.transparent, hairC: o.hairC ?? null,
+      forge, forgeScale: o.forgeScale ?? (forge ? FORGE_RECIPES[forge].tile : 1), forgeTex: o.forgeTex ?? null,
+      face: o.face ?? null, fx: fx ?? null,
+    });
+    optsOf.set(hm, o);
+    if (fx) fxOf.set(hm, fx);
+    hm.userData.toon = true;
+    hm.userData.heroPbr = true;
+    ensureCsm(hm);
+    if (unique) return hm;
+    cache.set(key, hm);
+    return markShared(hm);
+  }
   // 4.9.6a – Welt: echtes PBR-Material (Figuren, Ausrüstung mit Borten/Ringeln und Gesichter bleiben beim Figuren-Shader)
   if (!o.surface && !o.trim && !(o.ringel ?? 0) && !o.face) {
     const wm = new MeshStandardMaterial({

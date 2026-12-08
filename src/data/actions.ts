@@ -3,7 +3,7 @@ import type { CommandState } from './troops';
 // Alle Spielaktionen. Das Spiel fragt nur Aktionen ab, nie konkrete Tasten.
 export const ACTION_IDS = [
   'up', 'down', 'left', 'right',
-  'attack', 'heavy', 'dodge', 'jump', 'interact', 'block', 'lockon',
+  'attack', 'heavy', 'dodge', 'gait', 'jump', 'interact', 'block', 'lockon',
   'targetNext', 'targetPrev',
   'fireLeft', 'fireRight',
   'skill1', 'skill2', 'skill3',
@@ -31,6 +31,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   attack: 'Angriff',
   heavy: 'Schwerer Angriff',
   dodge: 'Ausweichen (Dash) / Schub',
+  gait: 'Gangart: tippen Gehen/Joggen, halten Sprint',
   jump: 'Springen (Doppelsprung)',
   interact: 'Aktion',
   block: 'Blocken / Parade',
@@ -95,8 +96,10 @@ export const DEFAULT_KEYS: Record<ActionId, string[]> = {
   right: ['KeyD', 'ArrowRight'],
   attack: ['KeyJ', 'Mouse0'],
   heavy: ['KeyU'],
-  // Leertaste springt (seit 4.6A), Umschalt weicht aus; auf See gibt die Leertaste weiter Schub (siehe SeaWorld)
-  dodge: ['ShiftLeft', 'ShiftRight'],
+  // Leertaste springt (seit 4.6A); auf See geben Leertaste, Umschalt und X Schub (siehe SeaWorld).
+  // 4.9.6c Teil 2: Umschalt ist zu Fuß die Gangart (tippen Gehen ↔ Joggen, halten Sprint, `core/input/gaitControl.ts`), der Dash liegt auf X
+  dodge: ['KeyX'],
+  gait: ['ShiftLeft', 'ShiftRight'],
   jump: ['Space'],
   interact: ['KeyR', 'Enter'],
   block: ['KeyC'],
@@ -175,6 +178,8 @@ export const DEFAULT_PAD: Record<ActionId, number[]> = {
   attack: [0],
   heavy: [3],
   dodge: [1],
+  // 4.9.6c Teil 2: am Gamepad bleibt die Gangart analog – halbe Auslenkung Gehen, volle Joggen, B gehalten Sprint
+  gait: [],
   // Springen liegt mit „Aktion“ auf X: steht eine Handlung an (Kontextplakette), gewinnt die Handlung (PlayerFoot.jumpBlocked)
   jump: [2],
   interact: [2],
@@ -301,7 +306,7 @@ export function commandOnKey(binds: Record<ActionId, string[]>, item: ActionId):
 /** Bereiche der Tastenbelegung im Einstellungsmenü; jede Aktion steht in genau einem Bereich (ein Test prüft das) */
 
 export const ACTION_GROUPS: { id: string; label: string; actions: ActionId[] }[] = [
-  { id: 'move', label: 'Bewegung und Aktion', actions: ['up', 'down', 'left', 'right', 'jump', 'dodge', 'interact', 'talk'] },
+  { id: 'move', label: 'Bewegung und Aktion', actions: ['up', 'down', 'left', 'right', 'jump', 'dodge', 'gait', 'interact', 'talk'] },
   { id: 'target', label: 'Ziel-Erfassung', actions: ['targetNext', 'targetPrev', 'lockon'] },
   // 4.7B: eine feste Klasse – kein Waffen- oder Stilwechsel mehr; zehn Formen und die Geistes-Faji
   { id: 'fight', label: 'Kampf', actions: ['attack', 'heavy', 'block', 'awaken', 'aura', 'skill1', 'skill2', 'skill3'] },

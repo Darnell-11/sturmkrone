@@ -92,7 +92,7 @@ export class FaceOffStage extends EditorStage {
   private spawnNext(): boolean {
     const d = this.queue.shift();
     if (!d || !this.assets) return false;
-    const c = new Character(this.assets, this.lookOf(d), true);
+    const c = new Character(this.assets, this.lookOf(d), true, false, true);
     c.holder.position.set(d.x, 0, d.z);
     c.holder.rotation.y = d.yaw;
     c.holder.scale.setScalar(d.scale);

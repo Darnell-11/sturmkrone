@@ -138,9 +138,9 @@ describe('Action-Kampf: freie 3D-Bewegung ohne Arena', () => {
     const { w, eng, inp, f } = setup();
     for (let i = 0; i < 12; i++) w.foe(Math.cos(i) * 4, Math.sin(i) * 4);
     pressAndRun(eng, w, inp, { light: true });
-    inp.moveX = 1; inp.moveZ = 0; inp.mag = 1;
+    inp.moveX = 1; inp.moveZ = 0; inp.mag = 1; inp.gait = 1;
     frames(eng, w, inp, 600);
-    // 4.9.6c: Lauftempo 3,4 m/s (vorher 6,2) – abzüglich Anlaufen und Angriffsende
+    // 4.9.6c: Jogg-Tempo (Teil 2: Umschalt-Gangart 1) – abzüglich Anlaufen und Angriffsende
     expect(f.x).toBeGreaterThan(T.run * 10 * 0.85);
     expect(f.phase).toBe('ground');
   });

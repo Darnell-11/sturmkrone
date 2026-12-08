@@ -45,13 +45,16 @@ export const MOCAP_WINDOW = Object.freeze({
 });
 
 export const MOCAP_TUNING = Object.freeze({
-  /** Lauf-Stufen mit Hysterese (m/s): Gehen → Joggen, Joggen → Sprint (4.9.6c: Sprint nur noch mit gehaltener Ausweichen-Taste, ab 4,6 m/s) */
-  jogFrom: 2.5, jogBack: 2.1, sprintFrom: 4.2, sprintBack: 3.9,
   /**
-   * Grenzen des Abspieltempos der Lauf-Clips. 4.9.6c: hart 0,90 … 1,03 – die Beine strampeln nie im Zeitraffer; das Tempo der Figur ist dafür
-   * auf die natürliche Schrittlänge kalibriert (`mocapGait`), schnellere Bewegung kommt über Dash und Kampf-Schub
+   * Lauf-Stufen mit Hysterese (m/s), wenn die Gangarten der Figur nicht bekannt sind (sonst liegen die Grenzen zwischen ihren Gangarten,
+   * `mocapLocoFor(…, gait)`). 4.9.6c Teil 2: Gehen ≈ 1,66, entspanntes Joggen ≈ 2,38, Sprint ≈ 5,05 m/s
    */
-  minScale: 0.9, maxScale: 1.03,
+  jogFrom: 2.07, jogBack: 1.92, sprintFrom: 3.72, sprintBack: 3.45,
+  /**
+   * Äußere Grenzen des Abspieltempos der Lauf-Clips (je Clip enger: `MOCAP_LOCO_SCALE`) – die Beine strampeln nie im Zeitraffer; das Tempo
+   * der Figur ist dafür auf die natürliche Schrittlänge kalibriert (`mocapGait`), schnellere Bewegung kommt über Dash und Kampf-Schub
+   */
+  minScale: 0.92, maxScale: 1.08,
   /** Überblendzeiten (s) */
   locoFade: 0.22, idleFade: 0.35,
   /** Beine laufen unter einem Angriff weiter, sobald die Figur so schnell gleitet (m/s) */
@@ -70,6 +73,19 @@ export function mocapMarks(id: MocapId, female: boolean): MocapMarks & { dur: nu
   return { ...(female ? m.female : m.male), dur: m.dur };
 }
 
+/**
+ * 4.9.6c Teil 2: Abspieltempo je Lauf-Clip (Gehen 0,92 – 1,08, Joggen 0,92 – 1,03, Sprint 1,00 – 1,08) – die Gangarten der Figur bleiben
+ * darin (`mocapGait`), beim Anlaufen und Abbremsen hält der Clip die Grenze. Gehen bis 1,08×: die Standardfigur (Weltmaß 1, natürliches
+ * Tempo 1,53 m/s) erreicht so die verlangten 1,65 m/s – Tempo und Abspieltempo bleiben gekoppelt, die Füße rutschen nicht, nur die
+ * Schrittfolge wird um bis zu 8 % schneller
+ */
+export const MOCAP_LOCO_SCALE: Readonly<Partial<Record<MocapId, readonly [number, number]>>> = Object.freeze({
+  '02_walk': [0.92, 1.08] as const,
+  '03_jog': [0.92, 1.03] as const,
+  '04_sprint': [1.0, 1.08] as const,
+});
+const scaleOf = (id: MocapId): readonly [number, number] => MOCAP_LOCO_SCALE[id] ?? [MOCAP_TUNING.minScale, MOCAP_TUNING.maxScale];
+
 /** Natürliches Lauftempo eines Lauf-Clips (m/s im Weltmaß der Figur) */
 export function mocapNaturalSpeed(id: MocapId, female: boolean, scale = 1): number {
   const s = (female ? MOCAP_MARKS[id].female : MOCAP_MARKS[id].male).speed ?? 0;
@@ -77,14 +93,16 @@ export function mocapNaturalSpeed(id: MocapId, female: boolean, scale = 1): numb
 }
 
 /**
- * 4.9.6c Gangarten der Spielfigur (m/s): natürliche Schrittlänge der Lauf-Clips × `k` (~0,96-faches Abspieltempo), begrenzt auf die
- * Spielgefühl-Bänder (souveränes Gehen 1,6 – 1,8, kontrolliertes Joggen 3,1 – 3,5, athletischer Sprint 4,6 – 5,0).
+ * 4.9.6c Gangarten der Spielfigur (m/s): natürliche Schrittlänge der Lauf-Clips × `k`, begrenzt auf die Spielgefühl-Bänder (Teil 2: souveränes
+ * Gehen 1,65 – 1,80, entspanntes Joggen 3,0 – 3,4, Sprint 4,8 – 5,2) – aber nur so weit, wie der Clip dafür innerhalb von `MOCAP_LOCO_SCALE`
+ * spielt. Der neue Jogging-Clip (Mixamo „Jogging“) hat eine natürliche Schrittlänge für ≈ 2,3 m/s: das Band ist mit sauberen Füßen nicht
+ * erreichbar, darum joggt die Figur mit dem schnellsten erlaubten Abspieltempo (1,03 → ≈ 2,38 m/s).
  */
 export const MOCAP_GAIT = Object.freeze({
-  k: 0.96,
-  walk: [1.6, 1.8] as const,
-  jog: [3.1, 3.5] as const,
-  sprint: [4.6, 5.0] as const,
+  k: 1,
+  walk: [1.65, 1.8] as const,
+  jog: [3.0, 3.4] as const,
+  sprint: [4.8, 5.2] as const,
 });
 
 export interface MocapGait { walk: number; jog: number; sprint: number }
@@ -95,9 +113,9 @@ export function mocapGait(female: boolean, scale = 1, out: MocapGait = { walk: 0
   const band = (id: MocapId, b: readonly [number, number]) => {
     const n = mocapNaturalSpeed(id, female, scale), v = n * G.k;
     const w = v < b[0] ? b[0] : v > b[1] ? b[1] : v;
-    // die Füße rutschen nie: das Band gilt nur, solange der Clip dafür zwischen minScale und maxScale abgespielt wird (die weibliche Figur
-    // geht mit ihrer kürzeren Schrittlänge darum ≈ 1,56 statt 1,6 m/s)
-    const lo = n * MOCAP_TUNING.minScale, hi = n * MOCAP_TUNING.maxScale;
+    // die Füße rutschen nie: das Band gilt nur, solange der Clip dafür innerhalb seiner Abspiel-Grenzen läuft (die weibliche Figur geht mit
+    // ihrer kürzeren Schrittlänge darum etwas langsamer)
+    const sc = scaleOf(id), lo = n * sc[0], hi = n * sc[1];
     return w < lo ? lo : w > hi ? hi : w;
   };
   out.walk = band('02_walk', G.walk);
@@ -110,16 +128,24 @@ export function mocapGait(female: boolean, scale = 1, out: MocapGait = { walk: 0
 export function mocapLocoScale(id: MocapId, mps: number, female: boolean, scale = 1): number {
   const n = mocapNaturalSpeed(id, female, scale);
   if (!(n > 0)) return 1;
-  const k = mps / n;
-  return k < MOCAP_TUNING.minScale ? MOCAP_TUNING.minScale : k > MOCAP_TUNING.maxScale ? MOCAP_TUNING.maxScale : k;
+  const k = mps / n, sc = scaleOf(id);
+  return k < sc[0] ? sc[0] : k > sc[1] ? sc[1] : k;
 }
 
-/** Lauf-Stufe zum Tempo mit Hysterese (aktuelle Stufe zählt) */
-export function mocapLocoFor(mps: number, cur: MocapId | null): MocapId {
+/**
+ * Lauf-Stufe zum Tempo mit Hysterese (aktuelle Stufe zählt). Mit den Gangarten der Figur (`gait`) liegen die Grenzen zwischen ihnen
+ * (Teil 2: Gehen und Joggen liegen nah beieinander – feste Grenzen würden die weibliche Figur im Joggen gehen lassen)
+ */
+export function mocapLocoFor(mps: number, cur: MocapId | null, gait?: MocapGait): MocapId {
   const T = MOCAP_TUNING;
-  if (cur === '04_sprint') return mps < T.sprintBack ? (mps < T.jogBack ? '02_walk' : '03_jog') : '04_sprint';
-  if (cur === '03_jog') return mps > T.sprintFrom ? '04_sprint' : mps < T.jogBack ? '02_walk' : '03_jog';
-  return mps > T.sprintFrom ? '04_sprint' : mps > T.jogFrom ? '03_jog' : '02_walk';
+  let jogFrom: number = T.jogFrom, jogBack: number = T.jogBack, sprintFrom: number = T.sprintFrom, sprintBack: number = T.sprintBack;
+  if (gait && gait.walk > 0 && gait.jog > gait.walk && gait.sprint > gait.jog) {
+    const wj = (gait.walk + gait.jog) / 2, js = (gait.jog + gait.sprint) / 2, hw = (gait.jog - gait.walk) * 0.1;
+    jogFrom = wj + hw; jogBack = wj - hw; sprintFrom = js; sprintBack = js - (gait.sprint - gait.jog) * 0.1;
+  }
+  if (cur === '04_sprint') return mps < sprintBack ? (mps < jogBack ? '02_walk' : '03_jog') : '04_sprint';
+  if (cur === '03_jog') return mps > sprintFrom ? '04_sprint' : mps < jogBack ? '02_walk' : '03_jog';
+  return mps > sprintFrom ? '04_sprint' : mps > jogFrom ? '03_jog' : '02_walk';
 }
 
 /**

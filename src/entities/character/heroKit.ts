@@ -827,11 +827,13 @@ export function beardTone(hairC: Color): Color {
 
 const BAKED_HAIR = { normalScale: 0.62, relief: 0.2, cavity: 0.12, envK: 0.4, gloss: 0.55, r: 1.25 } as const;
 
-function heroMat(color: Color, m: HeroMaps | { col: Texture | null; nrm: Texture | null; orm: Texture | null }, surface: Surface, face: HeroFace | null = null, hairC?: [number, number, number], baked = false): Material {
+function heroMat(color: Color, m: HeroMaps | { col: Texture | null; nrm: Texture | null; orm: Texture | null }, surface: Surface, face: HeroFace | null = null, hairC?: [number, number, number], baked = false, pbr = false): Material {
   const p = HERO_PBR[surface] ?? { r: 1, m: 0 };
   const b = baked ? BAKED_HAIR : null;
   return toon({
     color, map: m.col, normalMap: m.nrm, normalFlipY: true, roughnessMap: m.orm, metalnessMap: m.orm, surface, side: DoubleSide,
+    // 4.9.6c-2: Weltfiguren mit echtem PBR (ORM-Karte auch als Verdeckung, glTF-Regel: Kanal R); Editor und Bühnen ohne beides
+    ...(pbr ? { heroPbr: true, aoMap: m.orm } : {}),
     roughness: b ? b.r : p.r, metalness: p.m, rim: HERO_RIM, real: HERO_REAL, ...(hairC ? { hairC } : {}),
     ...(b ? { normalScale: b.normalScale, relief: b.relief, cavity: b.cavity, envK: b.envK, gloss: b.gloss } : {}),
     // die Haut mit Gesicht gehört einer Figur (eigene Uniforms, gleiches Programm)
@@ -896,9 +898,9 @@ const BEARD_GLSL = /* glsl */ `
     diffuseColor.rgb = bTip * bSh * 2.2 * mix( bVar, 1.0, bIsS ) * ( 1.0 + 0.3 * bRim ) + vec3( 0.03, 0.026, 0.02 ) * bStrand * bH * bH * bt.r * ( 1.0 - bIsS );
   }`;
 
-function beardMat(color: Color, tex: Texture, hairC: [number, number, number]): Material {
+function beardMat(color: Color, tex: Texture, hairC: [number, number, number], pbr = false): Material {
   // 4.9.5b Piloten: matter (Rauheit 0,85 = keine Umgebungs-Spiegelung) und halbes Lichtband – der harte Glanz ließ den Vollbart nass wirken
-  const mat = toon({ color, map: tex, vertexColors: true, surface: 'hair', side: DoubleSide, rim: HERO_RIM, real: HERO_REAL, hairC, roughness: 0.78, gloss: 0.85, cavity: 0.26 });
+  const mat = toon({ color, map: tex, vertexColors: true, surface: 'hair', side: DoubleSide, rim: HERO_RIM, real: HERO_REAL, hairC, roughness: 0.78, gloss: 0.85, cavity: 0.26, ...(pbr ? { heroPbr: true } : {}) });
   if (!mat.userData.heroBeard) {
     mat.userData.heroBeard = true;
     extendToon(mat, '-beard', (sh) => {
@@ -1750,9 +1752,36 @@ export class HeroDress {
   ownMats: Material[] = [];
   /** Block C1: abgeleitete Netze je Kombination, die diese Figur gerade trägt (Nutzung im Vorrat gezählt) */
   derived: BufferGeometry[] = [];
+  /**
+   * 4.9.6c-2: Figur der Spielwelt (echtes PBR, sobald `setHeroWorldPbr(true)` gilt); Editor, Face-Off und Bühnen setzen `false` und behalten den
+   * Studio-Look (Toon-Pfad C2/C2.5)
+   */
+  world = true;
+  /** Material-Pfad der aktuell getragenen Netze (true = PBR) – `heroPbrStale` meldet, wenn die Figur neu angezogen werden muss */
+  pbr = false;
+  /** Vorwärm-Figur: trägt PBR schon vor dem Welt-Schalter (`withHeroPbr`), damit die Programme vor dem Spielstart übersetzt sind */
+  forcePbr = false;
   constructor(seed = ++dressSeed) { this.face = new HeroFace(seed); }
 }
 let dressSeed = 0;
+
+/**
+ * 4.9.6c-2: Weltfiguren zeichnen erst ab dem ersten Spielstart mit echtem PBR. Vorher (Titelbild, Charaktererstellung) tragen auch sie den
+ * Toon-Pfad der Bühnen: so übersetzt das Hauptmenü und der Editor kein einziges PBR-Programm (Budget Menü ≤ 92, Editor ≤ 108 unverändert).
+ */
+let worldPbr = false;
+let forcePbr = false;
+export function setHeroWorldPbr(on: boolean) { worldPbr = on; }
+export function heroWorldPbr(): boolean { return worldPbr; }
+/** Figuren, die in `fn` entstehen, tragen PBR unabhängig vom Welt-Schalter (Vorwärmen der Programme im Hintergrund) */
+export function withHeroPbr<T>(fn: () => T): T {
+  const prev = forcePbr;
+  forcePbr = true;
+  try { return fn(); } finally { forcePbr = prev; }
+}
+const wantPbr = (d: HeroDress) => d.world && (worldPbr || d.forcePbr);
+/** Trägt die Figur gerade den falschen Material-Pfad (Welt-Schalter umgelegt)? */
+export function heroPbrStale(d: HeroDress): boolean { return d.meshes.length > 0 && d.pbr !== wantPbr(d); }
 
 /** Kennung eines Aussehens für die Hero-Netze (Änderungen außerhalb davon brauchen kein neues Anziehen) */
 export function heroDressKey(look: CharacterLook): string {
@@ -1776,6 +1805,9 @@ export function dressHero(d: HeroDress, look: CharacterLook, bones: Map<string, 
   undressHero(d, false);
   d.outfit = o;
   d.key = heroDressKey(look);
+  if (forcePbr) d.forcePbr = true;
+  const pbr = wantPbr(d);
+  d.pbr = pbr;
   const canon = new Skeleton(body.joints.map((n) => bones.get(n) ?? new Bone()), body.ibm);
   d.skeletons.push(canon);
   const add = (geo: BufferGeometry, part: HeroPart, mat: Material, shadow = true) => {
@@ -1829,7 +1861,7 @@ export function dressHero(d: HeroDress, look: CharacterLook, bones: Map<string, 
     if (!geo) return;
     const isSkin = p.role === 'skin';
     // 4.9.5b: die Haut trägt die Gesichts-Ebene dieser Figur (eigenes Material, gleiches Programm)
-    const mat = heroMat(isSkin ? tint : new Color(0xffffff), { col: p.mat.map, nrm: p.mat.normalMap, orm: p.mat.roughnessMap ?? p.mat.metalnessMap }, isSkin ? 'skin' : 'cloth', isSkin ? d.face : null);
+    const mat = heroMat(isSkin ? tint : new Color(0xffffff), { col: p.mat.map, nrm: p.mat.normalMap, orm: p.mat.roughnessMap ?? p.mat.metalnessMap }, isSkin ? 'skin' : 'cloth', isSkin ? d.face : null, undefined, false, pbr);
     if (isSkin) d.ownMats.push(mat);
     add(geo, p, mat);
   });
@@ -1849,14 +1881,14 @@ export function dressHero(d: HeroDress, look: CharacterLook, bones: Map<string, 
     if (f.slot === 'beard') {
       // 4.9.5b: gleiche Helligkeit wie das Haupthaar (Bart-Shader ≈ ×0,76) – dunkle Bärte waren schwarze Flächen ohne Strähnen
       // Block C2: natürliches Dunkelbraun statt Schwarz – etwas heller und mit warmem Boden (schwarzes Haar wird Tiefbraun-Schwarz)
-      if (beardDone) { const bh = beardHexOf(look); mat = beardMat(beardTone(bh ? new Color(heroHairColor(bh)) : hairC), beardDone, headC); }
+      if (beardDone) { const bh = beardHexOf(look); mat = beardMat(beardTone(bh ? new Color(heroHairColor(bh)) : hairC), beardDone, headC, pbr); }
     } else {
       const m = mapDone.get(f.item.tex);
       if (!m) continue;
       // Haar: graue Farbkarte × Haarfarbe (×2,2 wie in den Prüfbildern, farbtreu begrenzt)
       const isHair = f.slot === 'hair';
       const c = isHair ? boostHue(hairC, 2.2, 0.018) : new Color(0xffffff);
-      mat = heroMat(c, m, SURF[f.item.surface], null, isHair ? headC : undefined, isHair && !!f.item.baked);
+      mat = heroMat(c, m, SURF[f.item.surface], null, isHair ? headC : undefined, isHair && !!f.item.baked, pbr);
     }
     if (!mat) continue;
     // Hose im Schaft eines Schaftstiefels: gekapptes, in die Öffnung gelegtes Netz je Kombination (geteilt)

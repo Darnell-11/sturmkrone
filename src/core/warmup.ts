@@ -12,7 +12,7 @@ import { singlePass, warmList } from '../render/shaderPool';
 import { ELEMENT_COLORS, type Element } from '../data/skills';
 import { randomLook, type CharacterLook } from '../data/characterParts';
 import { Character } from '../entities/character/character';
-import { heroPrefetch } from '../entities/character/heroKit';
+import { heroPrefetch, withHeroPbr } from '../entities/character/heroKit';
 import { seeded } from '../world/waves';
 
 /** 4.9.5: Aussehen der Vorwärm-Figuren – beide Körper, alle Platz-Arten (Kleidung, Hände, Hut mit Hut-Frisur, Bart, Brille, Klappe, Ohrring) */
@@ -185,7 +185,7 @@ export async function warmupExtras(d: ExtrasDeps): Promise<void> {
   await heroPrefetch(looks);
   const figs: Character[] = [];
   for (const look of looks) {
-    const c = new Character(d.assets, look, true);
+    const c = new Character(d.assets, look, true, false, true);
     c.holder.position.copy(at).add(new Vector3(figs.length * 0.9 - 1.4, 0, 0));
     root.add(c.holder);
     const w = enemyWeapons(figs.length % 2 ? 'schild' : 'saebel');
@@ -311,4 +311,40 @@ export async function warmupExtras(d: ExtrasDeps): Promise<void> {
     // Figur bleibt unsichtbar bestehen: ihre Effekt-Materialien halten die Programme der Gegner am Leben
     c.holder.visible = false;
   }
+}
+
+/**
+ * 4.9.6c-2 – PBR-Programme der Weltfiguren (Hero-Teile, Bart, Effekt-Kopien) im Hintergrund übersetzen: zwei unsichtbare Figuren tragen PBR schon
+ * vor dem Welt-Schalter (`withHeroPbr`), übersetzt wird parallel (`warmObj` = compileAsync, die Spielschleife läuft weiter). Startet im
+ * Klassen-Showcase (oder spätestens beim Spielstart); Hauptmenü und Aussehens-Editor übersetzen so kein einziges zusätzliches Programm
+ * (Budget Menü ≤ 92, Editor ≤ 108). Kalt kostet ein Figuren-Programm rund 3 s – darum nie erst im Moment des Spielstarts.
+ */
+export async function warmupHeroWorld(d: ExtrasDeps, warmObj: (o: Object3D) => Promise<void>): Promise<void> {
+  const { scene, camera } = d;
+  const t0 = performance.now();
+  const looks = WARM_LOOKS.slice(0, 2).map((p) => ({ ...randomLook(seeded(0x495), 'pirat'), ...p }) as CharacterLook);
+  await heroPrefetch(looks);
+  const t1 = performance.now();
+  const at = camera.position.clone();
+  at.y -= 400;
+  const root = new Group();
+  root.name = 'warmHeroWorld';
+  scene.add(root);
+  for (const look of looks) {
+    const c = withHeroPbr(() => new Character(d.assets, look, true));
+    c.holder.position.copy(at);
+    root.add(c.holder);
+    c.play('idle');
+    c.update(0.016);
+    c.enableFx();
+    c.hitFlash('#ffffff');
+    c.holder.traverse((o) => o.layers.set(HIDDEN_LAYER));
+  }
+  const t2 = performance.now();
+  await uploadTextures(d.renderer, root);
+  await warmObj(root);
+  // wie die Vorwärm-Figuren des Menüs: unsichtbar bestehen lassen (ihre Effekt-Materialien halten die PBR-Programme der Gegner am Leben)
+  root.visible = false;
+  const t3 = performance.now();
+  preload.mark(`warm: Welt-Figuren PBR ${Math.round(t3 - t0)} ms (laden ${Math.round(t1 - t0)}, Figuren ${Math.round(t2 - t1)}, übersetzen ${Math.round(t3 - t2)}) #${d.renderer.info.programs?.length ?? 0}`);
 }

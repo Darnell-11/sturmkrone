@@ -760,15 +760,33 @@ export class Game {
   /** Vor dem Spielstart: auf die zweite Vorwärm-Stufe warten (meist längst fertig, wenn jemand Spielstand und Figur gewählt hat) */
   private async awaitWarm() {
     const p = this.warmExtras;
-    if (!p) return;
-    let done = false;
-    void p.then(() => { done = true; });
+    if (p) {
+      let done = false;
+      void p.then(() => { done = true; });
+      await new Promise((r) => setTimeout(r, 0));
+      if (!done) this.hud.toast('Gegner und Effekte werden vorbereitet …', 2.5);
+      await p;
+      await this.world.streamDeferred();
+      this.warmExtras = null;
+    }
+    // 4.9.6c-2: erst beim Spielstart tragen die Weltfiguren echtes PBR (Menü und Editor bleiben ohne PBR-Figuren-Programme). Beim neuen Spiel
+    // sind die Programme schon im Klassen-Showcase übersetzt (`prewarmHeroPbr`); beim Weiterspielen wartet das Spiel nie darauf: die Figuren
+    // tragen bis dahin den Toon-Look und ziehen sich um, sobald das Übersetzen im Hintergrund fertig ist (kalt rund 3 s je Programm)
+    const hw = this.prewarmHeroPbr();
+    let ready = false;
+    void hw.then(() => { ready = true; });
     await new Promise((r) => setTimeout(r, 0));
-    if (!done) this.hud.toast('Gegner und Effekte werden vorbereitet …', 2.5);
-    await p;
-    await this.world.streamDeferred();
-    this.warmExtras = null;
+    if (ready) Character.setWorldPbr(true);
+    else void hw.then(() => Character.setWorldPbr(true));
   }
+
+  /**
+   * 4.9.6c-2: PBR-Programme der Weltfiguren im Hintergrund übersetzen (einmal je Seite) – startet im Klassen-Showcase, spätestens beim Spielstart
+   */
+  prewarmHeroPbr(): Promise<void> {
+    return (this.heroPbrWarm ??= this.world.warmupHeroWorld(this.renderer.gl, (o) => this.renderer.warmObjectAsync(o)).catch((e) => { console.error(e); }));
+  }
+  private heroPbrWarm: Promise<void> | null = null;
 
   private useWorldView() {
     this.renderer.setView(this.world.scene, this.world.camera);
@@ -5841,6 +5859,8 @@ export class Game {
     this.input.arenaLook = true;
     this.world.startArena(r.look, c0.style, c0.action, false);
     this.arenaOn = true;
+    // 4.9.6c-2: während der Klassenwahl die PBR-Programme der Weltfiguren übersetzen (das Spiel startet danach ohne Wartezeit)
+    if (!preview) void this.prewarmHeroPbr();
     this.useWorldView();
     this.renderer.resize();
     this.state.set('editor');
@@ -7294,7 +7314,7 @@ export class Game {
     const b = this.input.getKeyBindings();
     const k = (a: keyof typeof b) => (b[a][0] ? this.input.keyLabel(b[a][0]) : '–');
     return foot
-      ? `${k('up')}${k('left')}${k('down')}${k('right')}: Laufen · ${k('jump')}: Sprung · ${k('dodge')}: Dash · ${k('attack')}/Klick: Angriff (×${chain} Kombo, dann ${k('heavy')}) · ${k('heavy')}: Schwer · ${k('art1')}–${k('art5')} / ${k('art6')}–${k('art10')}: Formen · ${k('geist1')}/${k('geist2')}/${k('geist3')}/${k('geist4')}: Geistes-Faji · ${k('interact')}: Aktion · Esc: Pause`
+      ? `${k('up')}${k('left')}${k('down')}${k('right')}: Laufen · ${k('jump')}: Sprung · ${k('gait')}: Gehen/Joggen (halten: Sprint) · ${k('dodge')}: Dash · ${k('attack')}/Klick: Angriff (×${chain} Kombo, dann ${k('heavy')}) · ${k('heavy')}: Schwer · ${k('art1')}–${k('art5')} / ${k('art6')}–${k('art10')}: Formen · ${k('geist1')}/${k('geist2')}/${k('geist3')}/${k('geist4')}: Geistes-Faji · ${k('interact')}: Aktion · Esc: Pause`
       : `${k('up')}/${k('down')}: Fahrt · ${k('left')}/${k('right')}: Steuern · ${k('attack')}: Feuer · ${k('fireLeft')}/${k('fireRight')}: Breitseiten · ${k('dodge')}: Schub · ${k('art1')}–${k('art5')}: Formen · ${k('helmGeist1')}/${k('helmGeist2')}/${k('helmGeist3')}/${k('helmGeist4')}: Geistes-Faji · ${k('awaken')}: Ultimate · ${k('interact')}: Aktion · Esc: Pause`;
   }
 }
