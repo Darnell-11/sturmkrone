@@ -276,7 +276,7 @@ function buildGrid(segs: number): BufferGeometry {
   return g;
 }
 
-export interface IslandShape { x: number; z: number; r: number; /** Küstenlinie wie in islandGround (sonst Kreis) */ coast?: { a: number; f: number; p: number }[]; base?: number }
+export interface IslandShape { x: number; z: number; r: number; /** Küstenlinie wie in islandGround (sonst Kreis) */ coast?: { a: number; f: number; p: number }[]; base?: number; /** 4.9.6e: eigener Küstenabstand in Metern (Inselkoordinaten, 0 an Land) statt der Strahl-Rechnung */ shore?: (lx: number, lz: number) => number }
 
 export class Ocean {
   readonly mesh: Mesh;
@@ -891,8 +891,15 @@ ${SEA_COLOR_GLSL}
           const x = (i + 0.5 - SHORE_RES / 2) * cell;
           // Abstand zur echten Küstenlinie (nicht zu einem Kreis) – sonst liegen breite Schaumringe auf dem Wasser
           let edge = s.r;
-          if (s.coast && s.base) { let k = 1; const a = Math.atan2(z - s.z, x - s.x); for (const w of s.coast) k += w.a * Math.sin(w.f * a + w.p); edge = s.base * k; }
-          const d = Math.max(0, Math.hypot(x - s.x, z - s.z) - edge);
+          if (s.coast && s.base) {
+            const a = Math.atan2(z - s.z, x - s.x), L = (s.coast as { lut?: Float32Array }).lut;
+            let k = 1;
+            if (L) { const n = L.length; let f = ((a + Math.PI) / (Math.PI * 2)) * n; f -= Math.floor(f / n) * n; const i0 = Math.floor(f); k = L[i0] + (L[i0 + 1 < n ? i0 + 1 : 0] - L[i0]) * (f - i0); }
+            else for (const w of s.coast) k += w.a * Math.sin(w.f * a + w.p);
+            edge = s.base * k;
+          }
+          // 4.9.6e: Inseln mit eigenem Abstandsfeld (zerklüftete Küste, Riffe, Lagune) liefern den Küstenabstand selbst
+          const d = s.shore ? s.shore(x - s.x, z - s.z) : Math.max(0, Math.hypot(x - s.x, z - s.z) - edge);
           const k = j * SHORE_RES + i;
           if (d < data[k]) data[k] = Math.min(255, Math.round(d));
         }

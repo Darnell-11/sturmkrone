@@ -1,3 +1,4 @@
+import { ANKER_NPC } from '../data/ankerIsland';
 import { armHeroWeapons, armPlayerHeroWeapon } from '../entities/character/heroWeapons';
 import { TargetFrame } from '../ui/targetFrame';
 import { MmoClient, type PartyWarn, type PendingInvite } from '../net/mmoClient';
@@ -6295,7 +6296,7 @@ export class Game {
       spawnRaid: (extra) => {
         // der Trupp kommt vom Hafen her (Hafenmeisterin Ilse) und landet ein Stück vor der Figur
         const home = g.world.homeIsland, p = g.world.playerPos;
-        const lx = p.x - home.x, lz = p.z - home.z, dx = -10 - lx, dz = -52 - lz, d = Math.hypot(dx, dz) || 1, k = Math.min(14, d) / d;
+        const lx = p.x - home.x, lz = p.z - home.z, dx = ANKER_NPC.ilse[0] - lx, dz = ANKER_NPC.ilse[1] - lz, d = Math.hypot(dx, dz) || 1, k = Math.min(14, d) / d;
         return g.world.spawnRaid([...(extra ? TUTORIAL.raidExtra : TUTORIAL.raid)], TUTORIAL.raidLevel, lx + dx * k, lz + dz * k);
       },
       raidLeft: () => g.world.raidLeft(),

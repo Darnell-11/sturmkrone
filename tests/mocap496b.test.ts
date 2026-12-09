@@ -79,10 +79,11 @@ describe('4.9.6b Lauf-Stufen und Schritte', () => {
     expect(mocapLocoFor(2.4, '03_jog')).toBe('03_jog');
     expect(mocapLocoFor(2.0, '02_walk')).toBe('02_walk');
     expect(mocapLocoFor(4.7, '04_sprint')).toBe('04_sprint');
-    // 4.9.6c Teil 2: Stufen-Grenzen zwischen den Gangarten (Gehen ≈ 1,66, entspanntes Joggen ≈ 2,38, Sprint ≈ 5,05 m/s)
+    // 4.9.6e Drei-Stufen-Tempo: Stufen-Grenzen zwischen den Gangarten (Gehen ≈ 1,65, Joggen ≈ 3,1, Sprint ≈ 5,3 m/s)
     expect(mocapLocoFor(4.3, '04_sprint')).toBe('04_sprint');
     expect(mocapLocoFor(3.3, '04_sprint')).toBe('03_jog');
-    expect(mocapLocoFor(2.2, '02_walk')).toBe('03_jog');
+    expect(mocapLocoFor(2.6, '02_walk')).toBe('03_jog');
+    expect(mocapLocoFor(2.2, '02_walk')).toBe('02_walk');
     expect(mocapLocoFor(1.9, '03_jog')).toBe('02_walk');
     // mit den Gangarten der Figur liegen die Grenzen zwischen ihnen (die weibliche Figur joggt mit ≈ 2,2 m/s)
     const gw = { walk: 1.52, jog: 2.22, sprint: 4.8 };
@@ -94,7 +95,8 @@ describe('4.9.6b Lauf-Stufen und Schritte', () => {
     expect(mocapLocoFor(1.8, null)).toBe('02_walk');
     for (const v of [0.3, 2, 9]) {
       const k = mocapLocoScale('03_jog', v, false);
-      expect(k).toBeGreaterThanOrEqual(MOCAP_TUNING.minScale); expect(k).toBeLessThanOrEqual(MOCAP_TUNING.maxScale);
+      // 4.9.6e: Joggen und Sprint spielen bis 1,14× (`MOCAP_LOCO_SCALE`), nie schneller
+      expect(k).toBeGreaterThanOrEqual(MOCAP_TUNING.minScale); expect(k).toBeLessThanOrEqual(1.14);
     }
     // bei natürlichem Tempo spielt der Clip mit 1× (keine rutschenden Füße)
     expect(mocapLocoScale('02_walk', mocapNaturalSpeed('02_walk', false), false)).toBeCloseTo(1, 6);

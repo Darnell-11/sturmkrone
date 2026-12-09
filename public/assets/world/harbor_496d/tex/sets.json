@@ -54,5 +54,21 @@
   "uv": false,
   "src": "polyhaven.com/a/rough_wood",
   "license": "CC0"
+ },
+ "koralle": {
+  "size": 1.36,
+  "gain": 2.24,
+  "rough": 0.664,
+  "uv": false,
+  "src": "polyhaven.com/a/coral_fort_wall_01",
+  "license": "CC0"
+ },
+ "terrakotta": {
+  "size": 2.08,
+  "gain": 3.6,
+  "rough": 0.751,
+  "uv": false,
+  "src": "polyhaven.com/a/terracotta_floor_tiles",
+  "license": "CC0"
  }
 }

@@ -29,18 +29,37 @@ SPECS = [
     ('treibholz', os.path.join(U, 'Meshy_AI_Weathered_Driftwood_20261009_texture.glb'),     4000,  ('l', 3.2),  1024),
     ('baumstamm', os.path.join(U, 'Meshy_AI_Mossy_Hollow_Log_20261009_texture.glb'),        4000,  ('l', 3.8),  1024),
     ('wurzel',    os.path.join(U, 'Meshy_AI_Gnarled_Tree_Root_20261130_texture.glb'),       4000,  ('l', 2.6),  1024),
-    ('schmiede',  os.path.join(POOL, 'Meshy_AI_Blacksmith_s_Forge_20260809_texture.glb'),  20000, ('h', 6.2),  2048),
     ('fass',      os.path.join(POOL, 'Meshy_AI_Ironbound_Oak_Barrel_20261115_texture.glb'), 2500,  ('h', 1.0),  1024),
     ('kiste',     os.path.join(POOL, 'Meshy_AI_Ironbound_Wooden_Crate_20260826_texture.glb'), 1500, ('h', 0.9),  1024),
     ('kanone',    os.path.join(POOL, 'Meshy_AI_Kanone_20261128_texture.glb'),               4000,  ('h', 1.3),  1024),
     ('poller',    os.path.join(POOL, 'Meshy_AI_Weathered_Mooring_Posts_20261118_texture.glb'), 6500, ('h', 1.6),  1024),   # Taurolle zerfällt unter ~6k
     # 4.9.6d-Abschluss: Löwenbrunnen für die Platzmitte, 4,4 m Becken (Flachseite zu Flachseite), 3,84 m hoch; Wasser kommt aus dem Code
     ('fontaene',  os.path.join(POOL, 'Meshy_AI_Fonte_dos_Leoes_Fountain_20260929_image-to-3d-texture.glb'), 16000, ('l', 4.4), 2048),
+    # 4.9.6e: Ausstattung für Taverne, Schmiede, Markt, Bastion und Bucht (die alte Meshy-Schmiede N2 entfällt, die Schmiede ist jetzt ein Bau aus dem Code)
+    ('krug',      os.path.join(POOL, 'Meshy_AI_wooden_beer_mug_3d_20261208_image-to-3d-texture.glb'), 500, ('h', 0.17), 512),
+    ('hocker',    os.path.join(POOL, 'Meshy_AI_Weathered_Wooden_Stool_20261114_texture.glb'), 1000, ('h', 0.76), 512),
+    ('amboss',    os.path.join(POOL, 'Meshy_AI_Blacksmith_s_Anvil_20260421_texture.glb'), 1500, ('l', 1.05), 512),
+    ('tisch',     os.path.join(POOL, 'Meshy_AI_Rustic_Round_Wooden_Table_20261205_texture.glb'), 2000, ('h', 0.76), 1024),
+    ('gewuerzstand', os.path.join(POOL, 'Meshy_AI_Spice_Bazaar_Stall_20261004_texture_remesh_tri.glb'), 3500, ('h', 2.7), 1024),
+    ('anker',     os.path.join(POOL, 'Meshy_AI_massive_anchor_boss_3d_20261028_texture.glb'), 2500, ('h', 2.8), 1024),
+    ('karren',    os.path.join(POOL, 'Meshy_AI_Rustic_Merchant_Wagon_20261128_texture.glb'), 4500, ('l', 4.2), 1024),
+    ('esse',      os.path.join(POOL, 'Meshy_AI_The_Forge_Table_20261018_texture.glb'), 6000, ('l', 2.8), 1024),
+    ('ruderboot', os.path.join(POOL, 'Meshy_AI_Netted_Rowboat_20260704_texture_remesh_tri.glb'), 4500, ('l', 4.2), 1024),
+    ('tresen',    os.path.join(POOL, 'Meshy_AI_The_Dragon_s_Cellar_20260823_texture.glb'), 10000, ('l', 5.0), 1024),
+    ('segelboot', os.path.join(POOL, 'Meshy_AI_Weathered_Sailboat_20260924_texture.glb'), 6000, ('l', 7.0), 1024),
+    ('segelboot2', os.path.join(POOL, 'Meshy_AI_Ancient_Sailboat_20261114_texture.glb'), 6000, ('l', 8.0), 1024),
 ]
 
 # Farbkorrektur der Farbkarte je Modell (Sättigung, Helligkeit): das Moos der Meshy-Felsen und -Stämme ist neongrün – an der Küste
 # gedeckt (Oliv, Moos, Ocker), wie die übrige Vegetation des Hafens
 GRADE = {'fels': (0.5, 0.86), 'baumstamm': (0.7, 0.92), 'wurzel': (0.85, 1.0), 'treibholz': (0.85, 1.0), 'kiste': (0.92, 2.0), 'brunnen': (0.9, 1.28)}
+
+# 4.9.6e: Modelle aus vielen losen Schalen (Gewürzstand, Esse) lassen sich nicht sauber auf das Budget reduzieren (Collapse bleibt hängen oder
+# reißt Löcher). Für sie erst eine geschlossene Hülle per Voxel-Remesh (Kantenlänge = Anteil der größten Ausdehnung), dann reduzieren und vom
+# Original backen
+VOXEL = {'esse': 1 / 320, 'gewuerzstand': 1 / 480}
+# offene Flächen (Planen, Bretter) vor der Hülle aufdicken (Anteil der größten Ausdehnung), sonst fallen sie durch das Voxel-Raster
+SOLID = {'gewuerzstand': 1 / 220}
 
 TEAR_MEAN, TEAR_FRAC = 0.025, 0.003   # mittlere Abweichung (0 … 1) bzw. Anteil stark abweichender Bildpunkte (> 0,2), ab dem eine Textur als zerrissen gilt (geeicht am Fass: sichtbare Atlas-Flecken bei 0,7 %)
 
@@ -120,6 +139,19 @@ def decimate(o, target):
     m.ratio = target / n
     m.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier='dec')
+    # 4.9.6e: bleibt das Netz deutlich über dem Budget (Kanten an Normalen-Grenzen gesperrt, z. B. Gewürzstand, Esse), ohne Grenzen nachreduzieren –
+    # diese Modelle gehen ohnehin den Back-Weg (neue UVs)
+    for _ in range(3):
+        n2 = tri_count(o)
+        if n2 <= target * 1.08:
+            break
+        m = o.modifiers.new('dec2', 'DECIMATE')
+        m.decimate_type = 'COLLAPSE'
+        m.ratio = target / n2
+        m.use_collapse_triangulate = True
+        if hasattr(m, 'delimit'):
+            m.delimit = set()
+        bpy.ops.object.modifier_apply(modifier='dec2')
     return tri_count(o)
 
 
@@ -433,6 +465,20 @@ for (aid, src, budget, spec, size) in SPECS:
     dims = normalize(high, spec)
     span = max(dims)
     low = duplicate(high, 'low')
+    if aid in VOXEL:
+        if aid in SOLID:
+            so = low.modifiers.new('sol', 'SOLIDIFY')
+            so.thickness = span * SOLID[aid]
+            so.offset = 0.0
+            bpy.context.view_layer.objects.active = low
+            bpy.ops.object.modifier_apply(modifier='sol')
+        rm = low.modifiers.new('vox', 'REMESH')
+        rm.mode = 'VOXEL'
+        rm.voxel_size = span * VOXEL[aid]
+        rm.use_smooth_shade = False
+        bpy.context.view_layer.objects.active = low
+        bpy.ops.object.modifier_apply(modifier='vox')
+        log('  Voxel-Hülle', tri_count(low))
     tris1 = decimate(low, budget)
     log('  reduziert', tris0, '->', tris1, 'Maße', dims)
     # Prüfung: UV-Erhalt (alte UVs, alte Karten) gegen das Original
@@ -442,7 +488,7 @@ for (aid, src, budget, spec, size) in SPECS:
     A = shoot([high], cam, c, r, 'hi')
     B = shoot([low], cam, c, r, 'uv')
     uv_mean, uv_frac = compare(A, B)
-    torn = uv_mean > TEAR_MEAN or uv_frac > TEAR_FRAC
+    torn = uv_mean > TEAR_MEAN or uv_frac > TEAR_FRAC or aid in VOXEL
     log(f'  UV-Erhalt: Abweichung {uv_mean:.4f}, stark {uv_frac:.4f} ->', 'zerrissen' if torn else 'sauber')
     save_cmp(A, B, os.path.join(QA, f'{aid}_uv.png'))
     if torn:

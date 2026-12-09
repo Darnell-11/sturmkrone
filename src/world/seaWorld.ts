@@ -1,3 +1,4 @@
+import { ANKER_DUMMIES, ANKER_NPC } from '../data/ankerIsland';
 import { audio } from '../audio/audio';
 import { CrewAboard, type CrossingPlan, type LandingPlan } from './crewAboard';
 import type { CommandState, TroopRoster } from '../data/troops';
@@ -15,7 +16,6 @@ import {
   MathUtils,
   Matrix3,
   Matrix4,
-  Quaternion,
   Mesh,
   MeshBasicMaterial,
   OctahedronGeometry,
@@ -84,7 +84,7 @@ const mmoHolder = (c: object): string => { let k = mmoHolders.get(c); if (!k) { 
 import { Npc } from '../entities/npc';
 import { PlayerFoot } from '../entities/player/playerFoot';
 import { addOutlines, addOutlinesSteps } from '../render/outline';
-import { cloneToon, toon, toonShared } from '../render/toon';
+import { toon, toonShared } from '../render/toon';
 import { GearAura } from '../graphics/gearAura';
 import { disposeObject, markShared } from '../render/dispose';
 import { HorizonLayer } from './islandHorizon';
@@ -92,7 +92,7 @@ import { buildBlueprints, isVolcanic, islandForm, shapeOf, walkOf, type IslandBl
 import { WorldStreamer, type StreamHost } from './worldStreamer';
 import { EDGE_WARNING, applyEdgeDrift, clampToHardRadius, edgeWarningLevel, newEdgeZone } from './stormEdge';
 import { Environment, type EnvState } from './environment';
-import { coastK, deckHeight, inBox, IslandGround, type Blocker, type WalkIsland } from './islandGround';
+import { coastK, deckHeight, IslandGround, type Blocker, type WalkIsland } from './islandGround';
 import { BLEND_ARM, CINE_ARM, CameraBlend, DampedValue, dynamicFovExtra, FocusPulse, FOOT_ARM, HitShake, navalFrame, NearFade, orbitBlend, SEA_ARM, SpringArm, SwellFollow, YARD_ARM, smoothK, type CameraWorld, type NavalFrame } from '../graphics/cameraRig';
 import { FactionWarEngine, NationRegistry, cleanFactionWar, warWorldFromDefs, type FactionWarState, type WarNotice } from './factionWarEngine';
 import { FactionWarLive } from './factionWarLive';
@@ -107,8 +107,9 @@ import { dressIslandSteps, plantFactionBanners } from './islandDress';
 import { SITES } from '../data/settlements';
 import { buildSiteSteps } from './settlement';
 import { setSiteNight } from './architecture';
-import { cachedProto, coastFloraProto, coastGrassProto, floraProto, Scatter, type Biome, type VegChunk } from './vegetation';
-import { applyHarbor496d, HARBOR, loadHarbor496d } from './harbor496d';
+import { cachedProto, floraProto, Scatter, type Biome, type VegChunk } from './vegetation';
+import { loadHarbor496d } from './harbor496d';
+import { ankerBuild, ankerShell, type AnkerTown } from './anker/ankerTown';
 import { Object3D, type BufferGeometry, type Material, type Texture } from 'three';
 
 /** Netz, Linie, Punkte oder Instanz-Netz mit Geometrie (für das Vorrechnen der Begrenzungskugeln) */
@@ -190,7 +191,7 @@ import { TreasureHuntView, MAX_SITES, type HuntSiteView } from './treasureHunt';
 import { HUNT } from '../data/seaEvents';
 import type { SupplyFront, WorldEvent } from './worldEventDirector';
 import type { WorldEventState } from './worldEventDirector';
-import { buildTown, mergeByMaterialSteps, type TownBuild } from './town';
+import { mergeByMaterialSteps } from './town';
 import { updateBeams } from './lighthouseBeam';
 import { updateFountains } from './fountain';
 import { SeaLife } from './life';
@@ -673,7 +674,7 @@ export class SeaWorld {
   }
   /** Inseldaten (gleiche Reihenfolge wie ground.islands) */
   islandDefs: IslandDef[] = [];
-  town: TownBuild | null = null;
+  town: AnkerTown | null = null;
   life: SeaLife | null = null;
   private buoys: { g: Group; x: number; z: number; lamp: Mesh }[] = [];
   /** Die Inseln der Hauptkarte (Daten dauerhaft, Darstellung gestreamt); entdeckte Inseln (IDs) setzt das Spiel */
@@ -1052,6 +1053,22 @@ export class SeaWorld {
       vis.group = isl;
       const kit = s.kit;
       const glow = new Set<Mesh>();
+      if (town) {
+        // 4.9.6e: Ankerglück ist eine Großinsel mit gebackenem Höhenfeld. Hier (vor dem Menü, ohne Datei) entstehen nur die grobe Silhouette,
+        // die Wege der Bewohner und die Schiffs-Sperren; Gelände, Stadt und Ausstattung baut `streamHarbor` nach dem Hauptmenü.
+        if (!this.town) {
+          this.town = ankerShell(s.def, walk);
+          this.scene.add(this.town.group);
+          this.ground.shipBlockers.push(...this.town.shipBlockers);
+        }
+        const label = islandLabel(s.def.name, s.def.kind, s.def.level, undefined, this.ownerName(s.def));
+        label.position.set(s.x, 62, s.z);
+        label.visible = false;
+        vis.label = label;
+        if (first) slot.detailDone = true;
+        ok = true;
+        return;
+      }
       // Grasfläche: üppig bis fast an den Strand oder karg mit viel Sand – je nach Region und Inselart
       const style = s.def.biome ?? styleOf(s.def.region);
       const lushK = style === 'tropisch' || style === 'nord' ? 1 : style === 'nebel' ? 0.8 : style === 'schlund' ? 0.6 : 0.35;
@@ -1196,95 +1213,6 @@ export class SeaWorld {
       lap('3c Schild und Schatten');
       yield* addOutlinesSteps(isl);
       lap('3d Konturen');
-      if (first) {
-        if (town) {
-          // Steg nach Süden (siehe buildTown): kommt aus dem Blueprint (`townPier`)
-          // 4.9.6d: Meeresboden fürs Küsten-Layout des Hafen-Umbaus (Ufer, Flachwasser) – ohne Ersatzwert über dem Wasser
-          const seabed = (x: number, z: number) => { const v = solo.islandHeight(walk, x, z, false, true); return Number.isFinite(v) ? v : -3; };
-          this.town = buildTown(s.def, walk, (x, z) => { const h = this.ground.height(x, z); return Number.isFinite(h) ? h : 1.3; }, seabed);
-          this.scene.add(this.town.group);
-          walk.walkways = this.town.streets;
-          // Steg-Ausstattung und Wrack gelten auch über dem Wasser (Steg-Hindernisse), das Wrack hält Schiffe ab
-          this.ground.pierBlockers.push(...this.town.harbor.pierBlockers);
-          this.ground.touchPierBlockers();
-          this.ground.shipBlockers.push(...this.town.harbor.shipBlockers);
-          // 4.9.6d: Wiese und Strand der Hafeninsel gedeckt (Oliv statt Neon-Grün, Sand nicht mehr fast weiß) – eigene Kopien mit demselben
-          // Programm, die übrigen Inseln derselben Art behalten ihre Farben
-          const recolor = new Map<Material, Material>();
-          for (const [src, hex] of [[kit.grassCap, HARBOR.meadow], [kit.grass, HARBOR.meadow2], [kit.sand, HARBOR.sand]] as const) {
-            const c = cloneToon(src) as Material & { color?: Color };
-            c.color?.set(hex);
-            recolor.set(src, c);
-          }
-          isl.traverse((o) => { const m = o as Mesh; if (m.isMesh && !Array.isArray(m.material)) { const nm = recolor.get(m.material); if (nm) m.material = nm; } });
-          if (padBounds.length) {
-            const Hn2 = (lx: number, lz: number) => { const v = solo.islandHeight(walk, s.x + lx, s.z + lz, false, true); return Number.isFinite(v) ? v : -1.7; };
-            terrain.refresh(Hn2, padBounds);
-            padBounds.length = 0;
-          }
-          // Wiese und Strand von Ankerglück: Gras, Blumen, Büsche, Treibholz – nur abseits von Straßen und Bauten
-          {
-            const tv = new Scatter();
-            const trnd = seeded(hashId(s.def.id) ^ 0x51ed);
-            const dens = Math.max(0.4, Math.min(1.6, texDetail.density));
-            const near = (px: number, pz: number, rr: number) => {
-              const wx = s.x + px, wz = s.z + pz;
-              if (Math.hypot(px, pz) < 17.8 + rr) return true; // Marktplatz
-              for (const st of walk.walkways ?? []) {
-                for (let i = 1; i < st.pts.length; i++) {
-                  const [ax, az] = st.pts[i - 1], [bx, bz] = st.pts[i];
-                  const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
-                  const t = clamp01(((wx - ax) * dx + (wz - az) * dz) / l2);
-                  if (Math.hypot(wx - (ax + dx * t), wz - (az + dz * t)) < st.w / 2 + 0.9 + rr) return true;
-                }
-              }
-              return walk.blockers.some((b) => (b.hw !== undefined ? inBox(b, wx, wz, rr + 0.5) : Math.hypot(wx - b.x, wz - b.z) < b.r + rr + 0.3));
-            };
-            // 4.9.6d: gedeckte Küstenflora (Oliv, Moos, Ocker) statt Neon-Gras und Kugelbüschen; schlanke Palmen und Bäume, Strandgras am Ufer.
-            // Treibholz, Stämme und Wurzeln am Strand setzt jetzt der Hafen-Umbau (echte Modelle mit Kollider)
-            type Pick = (i: number) => ReturnType<typeof floraProto> | null;
-            const put = (pick: Pick, n: number, d0: number, d1: number, rr: number, sc: [number, number], minH: number, maxH = 99, slim = 1) => {
-              for (let i = 0; i < n; i++) {
-                const a = trnd() * Math.PI * 2, d = r * coastK(form.coast, a) * (d0 + trnd() * (d1 - d0));
-                const x = Math.cos(a) * d, z = Math.sin(a) * d, h = hAt(x, z);
-                if (h < minH || h > maxH || near(x, z, rr)) continue;
-                const k = sc[0] + trnd() * (sc[1] - sc[0]);
-                const p = pick(Math.floor(trnd() * 6));
-                if (p) tv.add(p, x, h, z, trnd() * 6.28, k * slim, k * (0.85 + trnd() * 0.3));
-              }
-            };
-            put((v) => coastFloraProto('gras', v), Math.round(r * 22 * dens), 0.1, 0.92, 0.2, [0.75, 1.3], 1.0);
-            put((v) => coastGrassProto(v), Math.round(r * 9 * dens), 0.55, 0.96, 0.3, [0.8, 1.3], 0.6, 2.4);
-            put((v) => coastFloraProto('blume', v), Math.round(r * 2.5 * dens), 0.15, 0.8, 0.2, [0.8, 1.2], 1.0);
-            put((v) => coastFloraProto(v % 2 ? 'farn' : 'busch', v % 2 ? v : 3), Math.round(r * 0.9 * dens), 0.2, 0.88, 0.9, [0.8, 1.2], 1.0);
-            put((v) => coastFloraProto('halme', v), Math.round(r * 5 * dens), 0.7, 0.97, 0.3, [0.9, 1.5], 0.8, 1.6);
-            put((v) => coastFloraProto('palme', v), 12, 0.45, 0.9, 1.6, [0.85, 1.15], 1.0, 99, 0.72);
-            put((v) => coastFloraProto('laubbaum', v), 6, 0.35, 0.85, 2.2, [0.75, 0.95], 1.2, 99, 0.7);
-            vis.vegChunks.push(...tv.build(isl));
-          }
-          vis.glows.push({ list: this.town.glows.map((g2) => ({ ...g2, x: g2.x, z: g2.z })), ox: s.x, oz: s.z });
-          // Laternen der Hafenstadt: Lichthof und Bodenlicht (Glas-Kugeln aus town.ts; Fensterflächen leuchten selbst)
-          this.town.group.updateMatrixWorld(true);
-          const tq = new Quaternion();
-          for (const l of this.town.lights) {
-            const v = l.getWorldPosition(new Vector3());
-            if ((l.geometry as { type?: string }).type === 'SphereGeometry') {
-              const em = glowHub.add(makeEmitter('lamp', v.x, v.y, v.z, { size: 1.25, ground: v.y - 2.3, pool: 10 }));
-              // Straßenlaterne: auch ein echtes, weiches Licht (der LampPool nimmt die nächsten)
-              const c = new Object3D();
-              c.userData.seed = em.seed; c.userData.fire = false; c.userData.fixed = true; c.userData.lightK = 1.9;
-              c.position.set(v.x, v.y - 0.1, v.z);
-              this.scene.add(c);
-              c.updateMatrixWorld(true);
-              this.fireCarriers.push(c);
-              continue;
-            }
-            // Fensterflächen: Hof und Lichtfleck auf dem Boden vor dem Fenster (Blickrichtung aus der Drehung der Fläche)
-            const n = new Vector3(0, 0, 1).applyQuaternion(l.getWorldQuaternion(tq));
-            glowHub.add(makeEmitter('window', v.x, v.y, v.z, { size: 0.5, ground: v.y < 3.2 ? v.y - 1.9 : null, pool: 2.8, pdx: n.x * 1.3, pdz: n.z * 1.3 }));
-          }
-        }
-      }
       // Messhilfe: die Zahlen, die ein Neuaufbau berechnet hat (müssen denen des ersten Aufbaus gleichen: der Bau ist deterministisch)
       if (this.islandProfile) { this.islandProfile['#Hindernisse'] = walk.blockers.length; this.islandProfile['#Einebnungen'] = walk.pads?.length ?? 0; this.islandProfile['#Stege'] = sink.piers.length; }
       // Shader der Insel parallel vorübersetzen, bevor sie getauscht wird (sonst übersetzt der erste Bildaufbau alles am Stück)
@@ -1528,8 +1456,7 @@ export class SeaWorld {
       this.combat.onPeerStrike = (e, peer, dmg) => this.sharedEnts?.peerHitFoe(e, peer, dmg);
       this.combat.onTelegraph = (e, shape, x, z, yaw, size, width, delay) => this.sharedEnts?.sendTele(e, shape, x, z, yaw, size, width, delay);
       const home = this.ground.islands[0];
-      this.combat.addDummy(home.x + 6, home.z - home.r * 0.55);
-      this.combat.addDummy(home.x - 6, home.z - home.r * 0.55);
+      for (const [dx, dz] of ANKER_DUMMIES) this.combat.addDummy(home.x + dx, home.z + dz);
     }
     this.combat?.leaveIsland();
     this.events.cancel();
@@ -3430,6 +3357,10 @@ export class SeaWorld {
       // nie an Land aufwachen (alte Spielstände nach dem Umbau der Karte, Teleport): an die nächste Küste hinaus
       const isl = this.ground.islandAt(this.x, this.z, 14);
       if (isl) { const p = this.ground.pushOut(isl, this.x, this.z, isl.r * 0.14 + 18); this.x = p.x; this.z = p.z; }
+      // 4.9.6e: nie in einem Steg aufwachen (Stände aus dem alten Ankerglück lagen am früheren Steg – dort steht jetzt der neue Hauptsteg):
+      // steckt der Rumpf in einem Steg, geht es an den Heimatplatz vor dem Hafen
+      const hw = this.ship.cls.W * 0.5 - 0.3;
+      if (this.piers.some((q) => distToSegment(this.x, this.z, q.ax, q.az, q.bx, q.bz) < q.hw + hw)) { this.x = HOME_SPAWN.x; this.z = HOME_SPAWN.z; this.heading = HOME_SPAWN.heading; }
     } else {
       this.x = HOME_SPAWN.x; this.z = HOME_SPAWN.z; this.heading = HOME_SPAWN.heading;
     }
@@ -5047,7 +4978,8 @@ export class SeaWorld {
     const nav = this.naval;
     if (!nav) return;
     const home = this.ground.islands[0];
-    const hx = home.x - 10, hz = home.z - 52;
+    // vor dem Hafen: in Verlängerung der Linie Inselmitte → Hafenmeisterei, hinter dem Stegende
+    const hx = home.x + ANKER_NPC.ilse[0], hz = home.z + ANKER_NPC.ilse[1];
     const dx = hx - home.x, dz = hz - home.z, d = Math.hypot(dx, dz) || 1;
     let sx = hx + (dx / d) * 175, sz = hz + (dz / d) * 175;
     for (let k = 0; k < 10 && !nav.freeWater(sx, sz, 9, 20); k++) { sx += (dx / d) * 25; sz += (dz / d) * 25; }
@@ -5108,7 +5040,7 @@ export class SeaWorld {
   tutorialTarget(act: string): { x: number; z: number } | null {
     const home = this.ground.islands[0];
     switch (act) {
-      case 'combo': case 'dash': case 'target': return { x: home.x, z: home.z - home.r * 0.55 };
+      case 'combo': case 'dash': case 'target': return { x: home.x + (ANKER_DUMMIES[0][0] + ANKER_DUMMIES[1][0]) / 2, z: home.z + (ANKER_DUMMIES[0][1] + ANKER_DUMMIES[1][1]) / 2 };
       case 'hire': return this.npcPos('ilse');
       case 'helm': return this.stowed ? null : { x: this.ship.x, z: this.ship.z };
       case 'art': case 'raid': {
@@ -6111,12 +6043,21 @@ export class SeaWorld {
       const a = await loadHarbor496d(lite);
       if (this.harborDone) return;
       this.harborDone = true;
-      await applyHarbor496d(town.group, town.harbor, a, {
+      const slot = this.slots.find((q) => q.spec.def.kind === 'town');
+      if (!slot) return;
+      await ankerBuild(town, a, {
+        walk: slot.walk,
         warm: this.warmAsyncHook ?? this.warmIsland,
         upload: this.texHook ? (t) => { this.texHook!.upload(t); } : null,
+        addVeg: (chunks) => { for (const c of chunks) this.vegChunks.push(c); },
+        addPierBlockers: (list) => { this.ground.pierBlockers.push(...list); },
+        seaHeight: (x, z) => this.env.heightAt(x, z),
+        addGlows: (list) => { if (slot.vis) this.addGlows(list, slot.spec.x, slot.spec.z, slot.vis); },
+        refreshSea: () => this.env.setIslands(this.islands),
       });
+      this.ground.reindex();
     } catch (e) {
-      console.warn('Hafen-Umbau (4.9.6d) nicht geladen – die alte Ausstattung bleibt', e);
+      console.warn('Ankerglück (4.9.6e): Stadt nicht geladen – es bleibt die grobe Insel', e);
     }
   }
 
@@ -6883,7 +6824,7 @@ export class SeaWorld {
     const home = this.ground.islands[0];
     const dm = c ? c.trainingDummies : [];
     const dx = dm.length ? dm.reduce((s, d) => s + d.x, 0) / dm.length : home.x;
-    const dz = dm.length ? dm.reduce((s, d) => s + d.z, 0) / dm.length : home.z - home.r * 0.55;
+    const dz = dm.length ? dm.reduce((s, d) => s + d.z, 0) / dm.length : home.z + ANKER_DUMMIES[0][1];
     // die Figur steht zur Inselmitte hin vor den Puppen
     const ix = home.x - dx, iz = home.z - dz, il = Math.hypot(ix, iz) || 1;
     const fx = dx + (ix / il) * ARENA.landDist, fz = dz + (iz / il) * ARENA.landDist;
@@ -7249,6 +7190,8 @@ export class SeaWorld {
       }
     }
     for (const p of this.camPiers) { if (y > p.y - 0.6 && y < p.y + 0.05 && this.inPier(p, x, z)) return true; }
+    // Großinsel: Decken über Arkaden und Innenräumen
+    if (this.town?.solid && this.town.solid(x - this.town.def.x, y, z - this.town.def.z)) return true;
     for (const b of this.camBlockers) {
       const dx = x - b.x, dz = z - b.z;
       const base = t > -Infinity ? t : 0;
@@ -7262,7 +7205,7 @@ export class SeaWorld {
       }
       if (!inside) continue;
       // Höhe aus der Größe: Hütten und Mauern ~4,5 m, große Bauten ~9 m
-      if (y < base + (b.r < 3 ? 4.5 : 9)) return true;
+      if (y < (b.camTop ?? base + (b.r < 3 ? 4.5 : 9))) return true;
     }
     for (const s of this.camShips) {
       const lz = this.hullLocal(s, x, z);
@@ -7546,7 +7489,10 @@ export class SeaWorld {
     }
     for (const l of this.lamps) l.scale.setScalar(0.6 + night * 0.7);
     setSiteNight(night);
-    if (this.town) for (const l of this.town.lights) l.visible = night > 0.2;
+    if (this.town) {
+      for (const l of this.town.lights) l.visible = night > 0.2;
+      this.town.update?.(0, this.env.clock, night, this.camera.position.x, this.camera.position.z);
+    }
 
     const cam = this.camera;
     if (this.yardOn && !inMenu) {

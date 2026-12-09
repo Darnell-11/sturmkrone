@@ -270,13 +270,15 @@ describe('Blueprint-Phase beim Weltstart: reine Daten, kein Netz', () => {
   it('Blueprints sind deterministisch und reines JSON (Rundlauf ohne Verlust)', () => {
     const again = buildBlueprints(ALL, REGIONS);
     expect(JSON.stringify(again)).toBe(JSON.stringify(BP));
-    expect(JSON.parse(JSON.stringify(BP))).toEqual(BP);
+    // 4.9.6e: Ankerglück trägt seine Küste als gebackene Tabelle (`coast.lut`, abgeleitet aus `data/ankerBaked.ts`) – sie gehört nicht in den JSON-Stand
+    const plain = BP.map((b) => (b.kind === 'town' ? { ...b, coast: [...b.coast] } : b));
+    expect(JSON.parse(JSON.stringify(plain))).toEqual(plain);
     expect(BP).toHaveLength(ALL.length);
   });
 
   it('enthalten Küste, Böschung, Kollisionsradius, Rasterzellen, Stege und Markt für jede Insel', () => {
     for (const b of BP) {
-      expect(b.coast.length, b.id).toBeGreaterThan(1);
+      if (b.kind === 'town') expect((b.coast as { lut?: Float32Array }).lut?.length, b.id).toBe(1440); else expect(b.coast.length, b.id).toBeGreaterThan(1);
       expect(b.shelf, b.id).toBeGreaterThan(0);
       expect(b.bound, b.id).toBeCloseTo(b.r * 1.9, 9);
       expect(b.waterR, b.id).toBeGreaterThan(b.r);

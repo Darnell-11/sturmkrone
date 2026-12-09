@@ -512,7 +512,7 @@ export function linenLook<T extends Partial<CharacterLook>>(look: T): T {
 export const TUTORIAL_NPC_IDS = { pier: 'hinnerk', smith: 'bodo', master: 'konrad', harbor: 'ilse', mayor: 'gerstenkorn' } as const;
 
 /** Startpunkt am Strand (relativ zur Inselmitte von Ankerglück): freier Sand südwestlich des Piers, Blick zum Pier und zu Hinnerk */
-export const BEACH_START = { x: -54, z: -64, yaw: 1.47 };
+export const BEACH_START = { x: -107, z: -90, yaw: 1.57 };
 
 /** Die Einführungs-Aufträge der Reihe nach (IDs in data/quests.ts) */
 export const TUTORIAL_QUESTS = ['t1', 't2', 't3', 't4', 't5'] as const;

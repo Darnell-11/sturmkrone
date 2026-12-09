@@ -63,7 +63,7 @@ export const CAM_FEEL = {
    * (1/s); alles zusammen höchstens `fovCap` (Kamera-Engine: nie mehr als +8°). Trägheit: die Wunschlage folgt mit `follow` 1/s, im Sprint
    * etwas träger (`followSprint`) – die Figur zieht leicht vor, ohne Schaukeln (keine Feder, nur Glättung).
    */
-  sprintFov: 4, sprintFrom: 3.9, sprintFull: 4.8, dashFov: 7, dashDecay: 5.5, fovCap: 8, follow: 10, followSprint: 7.5,
+  sprintFov: 4, sprintFrom: 4.1, sprintFull: 5.2, dashFov: 7, dashDecay: 5.5, fovCap: 8, follow: 10, followSprint: 7.5,
 } as const;
 
 /** Was die Welt je Bild meldet */

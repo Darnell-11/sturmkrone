@@ -139,7 +139,13 @@ describe('Spielstände', () => {
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.migratedFrom).toBe(1);
-      expect(r.data.world).toEqual({ boat: { x: 5, z: 6, heading: 1 }, time: 22, weather: 'klar', seaEvents: null, chart: { islands: [], zones: [] }, mega: {}, kaiser: {}, factionWar: null, warQuests: null });
+      // 4.9.6e: die Lage (5, 6) lag früher im Wasser nördlich vor dem alten Ankerglück – heute steht dort die Großinsel (Radius 200 m); die
+      // Migration schiebt das Boot radial vor die Küste (Schutzring r · 1,2 + 15 m um die Inselmitte (0, 160))
+      const boat = r.data.world.boat!;
+      expect(boat.heading).toBe(1);
+      expect(Math.hypot(boat.x, boat.z - 160)).toBeGreaterThanOrEqual(255 - 1e-6); expect(Math.hypot(boat.x, boat.z - 160)).toBeLessThan(275);
+      expect(boat.z).toBeLessThan(0);
+      expect(r.data.world).toEqual({ boat, time: 22, weather: 'klar', seaEvents: null, chart: { islands: [], zones: [] }, mega: {}, kaiser: {}, factionWar: null, warQuests: null });
     }
   });
 

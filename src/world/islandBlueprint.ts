@@ -12,6 +12,8 @@ import type { FactionId } from '../data/factions';
 import { GOODS, profileOf, type GoodId, type MarketProfile } from '../data/economy';
 import { eqStockOf } from '../core/economyEngine';
 import { SITES, type SiteDef } from '../data/settlements';
+import { ANKER_PIERS } from '../data/ankerIsland';
+import { ankerCoast, ankerHeight, ankerShore } from './anker/ankerField';
 import { coastK, coastMax, fitHills, ISLAND_BOUND_K, makeIslandShape, shelfOf, WATERLINE, type Hill, type Pier, type WalkIsland } from './islandGround';
 import { hashId, seeded } from './waves';
 import { chunkCoord, chunkKey, CHUNK_SIZE } from './worldGrid';
@@ -74,8 +76,10 @@ export function styleOfDef(def: IslandDef, regions: readonly RegionDef[]): Islan
  */
 export function islandForm(def: IslandDef): { coast: WalkIsland['coast']; hills: Hill[]; shapeRnd: () => number } {
   const shapeRnd = seeded(hashId(def.id));
+  // 4.9.6e: Ankerglück ist eine Großinsel mit gebackener Küste (Tabelle statt Sinus-Summe) und eigenem Höhenfeld – keine Kreis-Hügel
+  if (def.kind === 'town') return { coast: ankerCoast(def.r), hills: [], shapeRnd };
   const site = def.site ? SITES[def.site] : null;
-  const simple = def.kind === 'town' || def.kind === 'lighthouse' || isVolcanic(def);
+  const simple = def.kind === 'lighthouse' || isVolcanic(def);
   const form = site ? { coast: site.coast, hills: fitHills(def.r, site.coast, site.hills) } : makeIslandShape(def.r, def.hill, shapeRnd, simple);
   return { coast: form.coast, hills: form.hills, shapeRnd };
 }
@@ -144,12 +148,12 @@ export function outpostPier(def: Pick<IslandDef, 'x' | 'z' | 'r'>, coast: WalkIs
   return { ax: def.x + fx * (e + OUTPOST_PIER.from), az: def.z + fz * (e + OUTPOST_PIER.from), bx: def.x + fx * (e + OUTPOST_PIER.to), bz: def.z + fz * (e + OUTPOST_PIER.to), hw: 1.5, y: 1.45 };
 }
 
-/** Steg der Hafenstadt Ankerglück: nach Süden, weit über den Inselrand hinaus (siehe buildTown) */
-export const townPier = (def: Pick<IslandDef, 'x' | 'z' | 'r'>): Pier => ({ ax: def.x, az: def.z - def.r + 5, bx: def.x, bz: def.z - def.r - 75, hw: 2.4, y: 1.65 });
+/** Stege der Hafenstadt Ankerglück (4.9.6e): Hauptsteg zuerst (Liegeplatz des Flaggschiffs), dann Fischersteg, Kap-Steg und die zwei Pfahlstege der Lagune */
+export const townPiers = (def: Pick<IslandDef, 'x' | 'z'>): Pier[] => ANKER_PIERS.map((p) => ({ ax: def.x + p.ax, az: def.z + p.az, bx: def.x + p.bx, bz: def.z + p.bz, hw: p.hw, y: p.y }));
 
 /** Stege einer Insel aus ihrer Definition (Siedlung, Außenposten-Hafen oder Stadt) */
 export function piersOf(def: IslandDef, coast: WalkIsland['coast']): Pier[] {
-  if (def.kind === 'town') return [townPier(def)];
+  if (def.kind === 'town') return townPiers(def);
   const site = def.site ? SITES[def.site] : null;
   if (site) return sitePiers(def, site);
   if (def.kind === 'harbor') return [outpostPier(def, coast)];
@@ -199,13 +203,14 @@ export function walkOf(bp: IslandBlueprint): WalkIsland {
   return {
     x: bp.x, z: bp.z, r: bp.r, beachY: bp.beachY, hillY: bp.hillY, coast: bp.coast, hills: bp.hills.map((h) => ({ ...h, x: bp.x + h.x, z: bp.z + h.z })),
     shelf: bp.shelf, blockers: [], reliefAmp: bp.reliefAmp, reliefSeed: bp.reliefSeed,
+    ...(bp.kind === 'town' ? { field: ankerHeight } : null),
   };
 }
 
 /** Küstenform für Wasser und Brandung (ocean.ts) aus dem Blueprint */
 export function shapeOf(bp: IslandBlueprint): IslandShape {
   const wl = 1 + bp.shelf * WATERLINE;
-  return { x: bp.x, z: bp.z, r: bp.waterR, coast: bp.coast, base: bp.r * wl };
+  return { x: bp.x, z: bp.z, r: bp.waterR, coast: bp.coast, base: bp.r * wl, ...(bp.kind === 'town' ? { shore: ankerShore } : null) };
 }
 
 /** Kantenlänge einer Rasterzelle (für Anzeigen) */

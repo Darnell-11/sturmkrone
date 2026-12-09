@@ -80,16 +80,17 @@ const POSE_FIX = {
     { bone: 'J_Bip_L_LowerArm', rot: [['x', -16], ['f', -6]] },
     { bone: 'J_Bip_R_LowerArm', rot: [['x', -9], ['f', 4]] },
   ],
+  // 4.9.6e: neuer Clip „Slow Run“ (roh: Rumpf 18°, Brust-Blick −26°, Kopf −13,5°) – stärker aufgerichtet als das alte „Jogging“
   '03_jog': [
-    { bone: 'J_Bip_C_Spine', rot: [['x', 8]] },
-    { bone: 'J_Bip_C_Chest', rot: [['x', 13]] },
-    { bone: 'J_Bip_C_UpperChest', rot: [['x', 17]] },
-    { bone: 'J_Bip_C_Neck', rot: [['x', 13]] },
-    { bone: 'J_Bip_C_Head', rot: [['x', 5]] },
-    { bone: 'J_Bip_L_UpperArm', rot: [['x', 8], ['f', -10]] },
-    { bone: 'J_Bip_R_UpperArm', rot: [['x', 8], ['f', 10]] },
-    { bone: 'J_Bip_L_LowerArm', rot: [['x', 20], ['f', -10]] },
-    { bone: 'J_Bip_R_LowerArm', rot: [['x', 18], ['f', 10]] },
+    { bone: 'J_Bip_C_Spine', rot: [['x', 10]] },
+    { bone: 'J_Bip_C_Chest', rot: [['x', 17]] },
+    { bone: 'J_Bip_C_UpperChest', rot: [['x', 22]] },
+    { bone: 'J_Bip_C_Neck', rot: [['x', 19]] },
+    { bone: 'J_Bip_C_Head', rot: [['x', 13]] },
+    { bone: 'J_Bip_L_UpperArm', rot: [['x', 10], ['f', -8]] },
+    { bone: 'J_Bip_R_UpperArm', rot: [['x', 10], ['f', 8]] },
+    { bone: 'J_Bip_L_LowerArm', rot: [['x', 22], ['f', -8]] },
+    { bone: 'J_Bip_R_LowerArm', rot: [['x', 20], ['f', 8]] },
   ],
   '04_sprint': [
     { bone: 'J_Bip_C_Spine', rot: [['x', 9]] },
@@ -254,7 +255,8 @@ function measure(clip, world, fps, n) {
         const tlo = Math.min(...ts), thi = Math.max(...ts), th = tlo + (thi - tlo) * 0.12, m = n - 1;
         for (let f = 0; f < m; f++) {
           const a = ts[(f + m - 1) % m], b = ts[f];
-          if (a > th && b <= th) steps.push({ t: r6((((f - 1 + (a - th) / (a - b)) % m) + m) % m / fps), foot: s });
+          // 4.9.6e: nur ein Aufsatz, der hält (zwei weitere Bilder am Boden) – beim Slow Run streift der Ballen im Vorschwung kurz die Schwelle
+          if (a > th && b <= th && ts[(f + 1) % m] <= th && ts[(f + 2) % m] <= th) steps.push({ t: r6((((f - 1 + (a - th) / (a - b)) % m) + m) % m / fps), foot: s });
         }
       }
       for (let f = 0; f < n; f++) {
@@ -272,6 +274,12 @@ function measure(clip, world, fps, n) {
     speeds.sort((a, b) => a - b);
     out.steps = steps;
     out.speed = r6(speeds[Math.floor(speeds.length / 2)] ?? 0);
+    // 4.9.6e (nur Clips in STEP_CONTACT): beim Lauf mit Flugphase zählt die Hochebene des Standfußes (Werte ab 80 % des Höchstwerts) – der
+    // Median über alle tiefen Bilder nimmt Aufsetzen und Abrollen mit und liegt 7 % zu niedrig (Füße würden beim Sollwert nach hinten wischen)
+    if (STEP_CONTACT.has(clip) && speeds.length) {
+      const top = speeds[speeds.length - 1], pl = speeds.filter((v) => v >= top * 0.8);
+      out.speed = r6(pl[Math.floor(pl.length / 2)]);
+    }
   }
   if (/^1[0-3]_/.test(clip)) {
     // Schwungfenster: Tempo der Waffenhand(e) gegen die Hüfte; Fenster = über 55 % der Spitze rund um die Spitze

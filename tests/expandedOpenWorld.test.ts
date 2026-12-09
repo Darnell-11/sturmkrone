@@ -189,7 +189,9 @@ describe('105 – 112 Hauptinseln: 36 neue Inseln über die Ringe 2 bis 5', () =
     expect([...bare].filter((b) => b.startsWith('three'))).toEqual([]);
     expect(BP).toHaveLength(ALL.length);
     expect(ALL.length).toBeGreaterThanOrEqual(150);
-    expect(JSON.parse(JSON.stringify(BP))).toEqual(BP);
+    // 4.9.6e: Ankerglück trägt seine Küste als gebackene Tabelle (`coast.lut`, abgeleitet aus `data/ankerBaked.ts`) – sie gehört nicht in den JSON-Stand
+    const plain = BP.map((b) => (b.kind === 'town' ? { ...b, coast: [...b.coast] } : b));
+    expect(JSON.parse(JSON.stringify(plain))).toEqual(plain);
   });
 });
 

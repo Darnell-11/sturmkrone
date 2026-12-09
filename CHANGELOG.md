@@ -1,5 +1,29 @@
 # Was ist neu
 
+## 4.9.6e – Teil 1: Ankerglück wird zur Hafenhauptstadt (09.12.2026)
+
+**Was du siehst**
+- **Eine neue Großinsel (336 × 262 m):** schmaler Felsgrat (+26 bis +30 m) hinter der Stadt, Nordklippe, West-Lagune mit Palmenhain, West-Riff mit dem Wrack, sieben Felsnadeln im Meer, Hafenbecken mit drei Stegen und ein Festungs-Kap mit Kanonen-Bastion. Steile Hänge sind Fels mit eingebetteten Felsgruppen statt gedehnter Wiese.
+- **Havanna-Stadt:** 48 Kolonialhäuser in Ocker, Terrakotta, Kalk, gedecktem Rosa und Blau, 9 Arkaden-Kontore am Kai, Gouverneurspalast, Kloster, Kaserne und Zeughaus, dazu 21 schiefe Holzhütten im Piratenviertel. Zurückgesetzte Fenster mit Holzläden, Balkone mit Geländern, Dachüberstände, Schornsteine, 6 Torbögen, 6 Patios, 11 Sonnensegel und Wimpelketten über den Gassen. Jedes Haus steht auf einem tiefen Bruchstein-Sockel – am Hang schwebt nichts.
+- **Stadtmauer und Kap:** 189 m Bruchstein-Mauer mit begehbarem Wehrgang, Stadttor, Schlupfpforte, Wachturm und der Bastion mit Kanonen und einem großen Schiffsanker.
+- **Drei begehbare Bauten:** die Taverne „Zum Schwarzen Anker“ (Veranda, Schild, Tresen, runde Tische, Hocker, Bierkrüge, Kamin), die offene Meister-Schmiede (Esse mit glühender Kohle, Amboss davor) und die Karibik-Kathedrale mit Zwillingstürmen, Rosette, Buntglas, Säulen, Bänken, Altar und Lichtstrahlen. Alle Eingänge sind mindestens 2,8 m breit und 3,2 m hoch, die Räume hoch genug für die Kamera.
+- **Schmugglerpfad und Höhle:** ein Dschungelpfad führt durch eine begehbare Höhle aus Felsbögen (Laterne, Kisten, Fässer) zur Schlupfpforte in der Stadtmauer.
+- **Markt, Kai, Lagune:** Löwenbrunnen und vier Gewürzstände am Markt; Lastenkran, Poller, Kisten, Fässer, Karren und Anker am Kai; blaues Ruderboot, Treibholz und Wurzeln an der Lagune. Im flachen Wasser der Lagune und am Riff ist das Meer hell türkis, am Ufer liegt nasser Sand.
+- **Leben:** Passatwind in Palmen, Sonnensegeln und Wimpeln, Rauch aus den Schornsteinen von Schmiede und Taverne, warme Gassenlaternen und beleuchtete Fenster am Abend, Möwen über der Bucht und Segel-Fischerboote, die um die Insel kreuzen oder vor Anker liegen.
+- **Drei Lauf-Tempi:** Gehen 1,65 m/s, Joggen 3,1 – 3,4 m/s (neue Lauf-Aufnahme), Sprint 5,3 – 5,6 m/s mit leichtem Weitwinkel-Zug – ohne rutschende Füße.
+
+**Was sich für dich ändert**
+- Dein Schiff legt am Hauptsteg an, von dort blickst du auf Kai und Skyline. Alle Bewohner sind umgezogen: Wirt in die Taverne, Grete und Bodo an die Schmiede, Waffenmeister Konrad mit den Übungspuppen auf den Piratenplatz, Händlerin Mara an den Markt, Ilyas zum Kristall auf dem Domplatz. Minikarte und Seekarte zeigen die neue Insel.
+- Die alte unscharfe Schmiede und die Comic-Kugelbüsche sind weg. Die Insel lädt weiter erst nach dem Hauptmenü im Hintergrund (rund 29 MB beim ersten Mal). Spielstand und Steuerung bleiben, 0 Meshy-Credits.
+
+**Technik (für Entwickler)**
+- **Daten:** Generator `src/data/ankerIsland.ts` (rein: Küste, Grat, Terrassen, Gassen, Blockrand-Bauplätze, Mauer, Orte, Bewohner, Boote). Das Höhenfeld wird beim Bauen gebacken (`npx vitest run --config tools/world/vitest.bake.config.ts --root .` → `public/assets/world/harbor_496d/anker/terrain.bin` + `layout.json` und die kleine Paket-Tabelle `src/data/ankerBaked.ts` für Küste, Schiffe und Titelbild).
+- **Welt:** `src/world/anker/` – `ankerField` (Laufhöhe: Gelände, Treppenstufen, Böden; der höchste Boden gewinnt, `sinkAnkerGround` senkt das Gelände unter Böden ab), `ankerTerrain` (Sand, Bewuchs, Pflaster auf demselben Raster wie die Laufhöhe), `ankerCity` (Häuser aus fünf instanzierten Modulen), `ankerFort`, `ankerHeroes`, `ankerProps`, `ankerLife`, `ankerTown` (Hülle vor dem Menü, Aufbau in Zeitscheiben danach). Das alte Schmiede-Modell `schmiede.glb` ist gelöscht.
+- **Neue Modelle:** 12 Einzel-Props aus dem Meshy-Bestand (Tresen, Tisch, Hocker, Krug, Esse, Amboss, Gewürzstand, Anker, Karren, Ruderboot, zwei Segelboote), headless in Blender verkleinert und neu gebacken (zusammen 6,3 MB, `qa_tmp/meshy_pool/inventar.md`); zwei neue Poly-Haven-Sätze (Korallenstein, Terrakotta-Fliesen).
+- **Shader:** Leuchtflächen (Buntglas, Laternenkerne, Lichtstrahlen) tragen ihre Farbe im Material statt je Eckpunkt und behalten ihre Normalen-Spur – so nutzen sie vorhandene Programme (`splitByColor` in `ankerGeo.ts`).
+- **Bewegung:** nur `03_jog` neu gebacken („Slow Run“), Clips 01, 02, 04 – 14 bit-gleich; Abspieltempo höchstens 1,14×.
+- **Gemessen (Build, 1440 × 900):** Warmstart 6,00 – 6,13 s; 0 Bytes Hafen vor dem Menü, danach 29,3 MB in 46 Dateien (fertig 13,1 – 13,7 s nach dem Menü); Programme Menü 92, Editor 108, Hafen 98, 0 Link-Fehler; Speicher im Hafen 628 MB; Bildzeit Markt 9,1 / Kai 9,9 / Kathedrale 5,3 / Taverne 8,1 ms; 0 Konsolenfehler; 1779 Tests; 655 geschützte Dateien bit-gleich. Lauf-Raster: von rund 21 000 Punkten sinkt keiner mehr als 6 cm ein (Ausnahmen: ein Pflasterpunkt 10 cm, die 14-cm-Randbalken der Stege).
+
 ## 4.9.6d – Teil B: der Hafen von Ankerglück im Black-Flag-/Witcher-3-Look (09.12.2026)
 
 **Was du siehst**

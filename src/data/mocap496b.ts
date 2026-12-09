@@ -55,7 +55,7 @@ export const MOCAP_TUNING = Object.freeze({
    * Lauf-Stufen mit Hysterese (m/s), wenn die Gangarten der Figur nicht bekannt sind (sonst liegen die Grenzen zwischen ihren Gangarten,
    * `mocapLocoFor(…, gait)`). 4.9.6c Teil 2: Gehen ≈ 1,66, entspanntes Joggen ≈ 2,38, Sprint ≈ 5,05 m/s
    */
-  jogFrom: 2.07, jogBack: 1.92, sprintFrom: 3.72, sprintBack: 3.45,
+  jogFrom: 2.45, jogBack: 2.3, sprintFrom: 4.2, sprintBack: 3.98,
   /**
    * Äußere Grenzen des Abspieltempos der Lauf-Clips (je Clip enger: `MOCAP_LOCO_SCALE`) – die Beine strampeln nie im Zeitraffer; das Tempo
    * der Figur ist dafür auf die natürliche Schrittlänge kalibriert (`mocapGait`), schnellere Bewegung kommt über Dash und Kampf-Schub
@@ -87,8 +87,8 @@ export function mocapMarks(id: MocapId, female: boolean): MocapMarks & { dur: nu
  */
 export const MOCAP_LOCO_SCALE: Readonly<Partial<Record<MocapId, readonly [number, number]>>> = Object.freeze({
   '02_walk': [0.92, 1.08] as const,
-  '03_jog': [0.92, 1.03] as const,
-  '04_sprint': [1.0, 1.08] as const,
+  '03_jog': [0.95, 1.14] as const,
+  '04_sprint': [1.0, 1.14] as const,
 });
 const scaleOf = (id: MocapId): readonly [number, number] => MOCAP_LOCO_SCALE[id] ?? [MOCAP_TUNING.minScale, MOCAP_TUNING.maxScale];
 
@@ -99,6 +99,8 @@ export function mocapNaturalSpeed(id: MocapId, female: boolean, scale = 1): numb
 }
 
 /**
+ * 4.9.6e Drei-Stufen-Tempo: Gehen 1,65, Joggen 3,1 – 3,4 (neuer Clip „Slow Run“, natürlich ≈ 2,76 m/s), Sprint 5,3 – 5,6; Abspieltempo
+ * höchstens 1,14× (`MOCAP_LOCO_SCALE`), die Füße rutschen nicht.
  * 4.9.6c Gangarten der Spielfigur (m/s): natürliche Schrittlänge der Lauf-Clips × `k`, begrenzt auf die Spielgefühl-Bänder (Teil 2: souveränes
  * Gehen 1,65 – 1,80, entspanntes Joggen 3,0 – 3,4, Sprint 4,8 – 5,2) – aber nur so weit, wie der Clip dafür innerhalb von `MOCAP_LOCO_SCALE`
  * spielt. Der neue Jogging-Clip (Mixamo „Jogging“) hat eine natürliche Schrittlänge für ≈ 2,3 m/s: das Band ist mit sauberen Füßen nicht
@@ -107,8 +109,8 @@ export function mocapNaturalSpeed(id: MocapId, female: boolean, scale = 1): numb
 export const MOCAP_GAIT = Object.freeze({
   k: 1,
   walk: [1.65, 1.8] as const,
-  jog: [3.0, 3.4] as const,
-  sprint: [4.8, 5.2] as const,
+  jog: [3.1, 3.4] as const,
+  sprint: [5.3, 5.6] as const,
 });
 
 export interface MocapGait { walk: number; jog: number; sprint: number }

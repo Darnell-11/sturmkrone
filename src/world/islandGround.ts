@@ -71,6 +71,23 @@ export interface WalkIsland extends IslandShape {
    * (Spielfigur): Gegner, Kamera und Effekte sehen weiter den Boden.
    */
   roofs?: Roof[];
+  /**
+   * 4.9.6e: eigenes Höhenfeld der Insel (Inselkoordinaten, Meter; −∞ = offenes Wasser). Ersetzt Plateau, Hügel, Relief, Einebnungen und
+   * Wiesendecke: Großinseln mit gebackener Topografie (Ankerglück) liefern Gelände und Laufhöhe aus derselben Tabelle.
+   */
+  field?: (lx: number, lz: number) => number;
+}
+
+/** 4.9.6e: Küste als Tabelle statt als Sinus-Summe – das Feld hängt an der (leeren) Küstenliste: Faktor je Richtung, `n` Stufen ab −π */
+export type CoastLut = WalkIsland['coast'] & { lut?: Float32Array };
+
+/** Küstenfaktor aus einer Tabelle (linear zwischen den Stufen) */
+export function coastLutK(L: Float32Array, a: number): number {
+  const n = L.length;
+  let f = ((a + Math.PI) / (Math.PI * 2)) * n;
+  f -= Math.floor(f / n) * n;
+  const i = Math.floor(f), t = f - i;
+  return L[i] + (L[i + 1 < n ? i + 1 : 0] - L[i]) * t;
 }
 
 function vnoise(x: number, z: number, seed: number): number {
@@ -114,6 +131,8 @@ export interface Blocker {
    * (Weltkoordinate) – wer im Sprung darüber ist, kommt hinüber.
    */
   low?: number;
+  /** 4.9.6e: Oberkante für die Kamera (Welt): Bauten der Großinsel kennen ihre Traufe, statt 4,5/9 m zu schätzen */
+  camTop?: number;
 }
 
 /**
@@ -134,6 +153,8 @@ export function inBox(b: Blocker, x: number, z: number, m = 0) {
 
 /** Küstenfaktor in einer Richtung (Winkel wie atan2(z, x)) */
 export function coastK(c: WalkIsland['coast'], a: number): number {
+  const L = (c as CoastLut).lut;
+  if (L) return coastLutK(L, a);
   let k = 1;
   for (const w of c) k += w.a * Math.sin(w.f * a + w.p);
   return k;
@@ -764,6 +785,7 @@ export class IslandGround implements Ground {
         if (y > -Infinity) return Math.max(y, this.islandHeight(i, x, z, withLift, withPads, false));
       }
     }
+    if (i.field) return i.field(x - i.x, z - i.z);
     const e = this.edge(i, x, z);
     if (d > e * (1 + i.shelf)) return -Infinity;
     // Plateau bis zur Küste, dann gleichmäßig 3 m über die Böschung hinab (wie das Strand-Mesh)

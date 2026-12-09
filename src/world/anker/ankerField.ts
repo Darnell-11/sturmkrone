@@ -1,0 +1,260 @@
+// Ankerglück 4.9.6e: Küste, Laufhöhe und Flachwasser der Großinsel aus den gebackenen Tabellen (rein, ohne three.js).
+//
+// Vor dem Hauptmenü gibt es nur die Paket-Daten (`data/ankerBaked.ts`): Küsten-Tabelle, grobes Höhenraster (6 m) und Landmaske (4 m) – das reicht
+// für Schiffe, Brandung, Karte und die Silhouette im Titelbild. Nach dem Menü kommt `terrain.bin` (1-m-Raster samt Masken) dazu
+// (`setAnkerFine`); ab dann sind Gelände-Netz und Laufhöhe Zelle für Zelle dieselbe Rechnung (gleiche Dreiecks-Teilung), Treppen sind echte Stufen.
+import { ANKER_BAKED } from '../../data/ankerBaked';
+import { ANKER_LANES } from '../../data/ankerIsland';
+import type { CoastLut } from '../islandGround';
+
+function bytes(b64: string): Uint8Array {
+  const bin = atob(b64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u;
+}
+
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+const sstep = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+// ---------- Küste ----------
+
+let lutR: Float32Array | null = null;
+/** Küstenradius (m) je Richtung, `ANKER_BAKED.lutN` Stufen ab −π */
+export function ankerCoastRadii(): Float32Array {
+  if (lutR) return lutR;
+  const b = bytes(ANKER_BAKED.lut), u = new Uint16Array(b.buffer, 0, ANKER_BAKED.lutN);
+  lutR = new Float32Array(u.length);
+  for (let i = 0; i < u.length; i++) lutR[i] = u[i] / 100;
+  return lutR;
+}
+
+const coasts = new Map<number, CoastLut>();
+/** Küste der Insel als Tabelle für `coastK` (Faktor = Radius ÷ Inselradius `r`) */
+export function ankerCoast(r: number): CoastLut {
+  let c = coasts.get(r);
+  if (!c) {
+    const R = ankerCoastRadii(), L = new Float32Array(R.length);
+    for (let i = 0; i < R.length; i++) L[i] = R[i] / r;
+    c = [] as CoastLut;
+    c.lut = L;
+    coasts.set(r, c);
+  }
+  return c;
+}
+
+// ---------- Flachwasser: Abstand zur Küste samt Riff und Felsnadeln ----------
+
+let shoreCells: Float32Array | null = null;
+let maskBits: Uint8Array | null = null;
+function maskAt(i: number, j: number): boolean {
+  const m = ANKER_BAKED.mask;
+  if (i < 0 || j < 0 || i >= m.nx || j >= m.nz) return false;
+  const k = j * m.nx + i;
+  return (maskBits![k >> 3] & (1 << (k & 7))) !== 0;
+}
+function shoreInit() {
+  const m = ANKER_BAKED.mask;
+  maskBits = bytes(m.data);
+  const out: number[] = [];
+  for (let j = 0; j < m.nz; j++) for (let i = 0; i < m.nx; i++) {
+    if (!maskAt(i, j)) continue;
+    if (maskAt(i - 1, j) && maskAt(i + 1, j) && maskAt(i, j - 1) && maskAt(i, j + 1)) continue;
+    out.push(m.x0 + (i + 0.5) * m.cell, m.z0 + (j + 0.5) * m.cell);
+  }
+  shoreCells = new Float32Array(out);
+}
+
+/**
+ * Küstenabstand fürs Meer (Inselkoordinaten, m; 0 an Land). West-Lagune und Riff zählen flacher (Türkis reicht weiter hinaus), das Hafenbecken
+ * fällt an der Kaimauer gleich ab (tiefes Hafenblau, keine Brandung am Kai).
+ */
+export function ankerShore(lx: number, lz: number): number {
+  if (!shoreCells) shoreInit();
+  const m = ANKER_BAKED.mask, C = shoreCells!;
+  if (maskAt(Math.floor((lx - m.x0) / m.cell), Math.floor((lz - m.z0) / m.cell))) return 0;
+  let best = 1e9;
+  for (let k = 0; k < C.length; k += 2) { const dx = lx - C[k], dz = lz - C[k + 1], d = dx * dx + dz * dz; if (d < best) best = d; }
+  const d = Math.max(0, Math.sqrt(best) - m.cell * 0.5);
+  // Lagune und Riff im Westen: flacher; Hafenbecken zwischen Westmole und Kap: tiefer
+  const lag = sstep(-70, -110, lx) * sstep(-10, -40, lz) * sstep(-250, -215, lz);
+  const hav = sstep(-62, -44, lx) * sstep(96, 76, lx) * sstep(-84, -100, lz) * sstep(-215, -185, lz);
+  return d * (1 - 0.48 * lag) * (1 + 0.6 * hav) + 20 * hav * sstep(0, 5, d);
+}
+
+// ---------- Höhen ----------
+
+let coarse: Float32Array | null = null;
+function coarseAt(lx: number, lz: number): number {
+  const c = ANKER_BAKED.coarse;
+  if (!coarse) { const b = bytes(c.data); coarse = new Float32Array(b.length); for (let i = 0; i < b.length; i++) coarse[i] = c.min + (b[i] / 255) * c.span; }
+  const fx = (lx - c.x0) / c.cell, fz = (lz - c.z0) / c.cell;
+  if (fx < 0 || fz < 0 || fx > c.nx - 1 || fz > c.nz - 1) return -Infinity;
+  const i = Math.min(c.nx - 2, Math.floor(fx)), j = Math.min(c.nz - 2, Math.floor(fz)), tx = fx - i, tz = fz - j, k = j * c.nx + i;
+  return (coarse[k] * (1 - tx) + coarse[k + 1] * tx) * (1 - tz) + (coarse[k + c.nx] * (1 - tx) + coarse[k + c.nx + 1] * tx) * tz;
+}
+
+/** Feines Feld aus `terrain.bin` */
+export interface AnkerFine {
+  nx: number; nz: number; x0: number; z0: number;
+  /** Höhe in cm */
+  h: Int16Array;
+  /** Pflaster: Abstand zur Kante × 10 (innen positiv) */
+  cob: Int8Array;
+  /** Bewuchs 0 … 255 */
+  veg: Uint8Array;
+  /** festgetretene Erde 0 … 255 */
+  dirt: Uint8Array;
+  /** Abstand zur Küste × 4 (Land positiv) */
+  sd: Int8Array;
+}
+
+let fine: AnkerFine | null = null;
+export function ankerFine(): AnkerFine | null { return fine; }
+
+/** `terrain.bin` lesen (Kopf 8 × int32, Höhen int16, vier Masken); ab jetzt gilt das feine Feld */
+export function setAnkerFine(buf: ArrayBuffer): AnkerFine {
+  const head = new Int32Array(buf, 0, 8);
+  if (head[0] !== 0x314b4e41) throw new Error('terrain.bin: unbekanntes Format');
+  const nx = head[1], nz = head[2], n = nx * nz;
+  let o = 32;
+  const h = new Int16Array(buf, o, n); o += n * 2;
+  const cob = new Int8Array(buf, o, n); o += n;
+  const veg = new Uint8Array(buf, o, n); o += n;
+  const dirt = new Uint8Array(buf, o, n); o += n;
+  const sd = new Int8Array(buf, o, n);
+  fine = { nx, nz, x0: head[3], z0: head[4], h, cob, veg, dirt, sd };
+  return fine;
+}
+
+/** Pflaster liegt als eigene Schicht über dem Grund (Meter) */
+export const COB_LIFT = 0.04;
+/** Tiefer als das ist offene See (wie die Strandböschung der übrigen Inseln) */
+const SEA_FLOOR = -2;
+
+/** Treppenläufe: Anfang, Ende, halbe Breite, Stufenzahl (Steigung ≈ 17 cm) */
+export interface StairRun { ax: number; az: number; ay: number; bx: number; bz: number; by: number; hw: number; n: number; len: number; id: string }
+export const ANKER_STAIRS: StairRun[] = [];
+for (const L of ANKER_LANES) {
+  if (!L.stairs) continue;
+  for (let i = 1; i < L.pts.length; i++) {
+    const [ax, az, ay] = L.pts[i - 1], [bx, bz, by] = L.pts[i];
+    ANKER_STAIRS.push({ ax, az, ay, bx, bz, by, hw: L.hw, n: Math.max(1, Math.round(Math.abs(by - ay) / 0.17)), len: Math.hypot(bx - ax, bz - az), id: L.id });
+  }
+}
+
+/** Höhe der Stufe, auf der (lx, lz) liegt; NaN abseits der Treppen */
+export function stairHeight(lx: number, lz: number): number {
+  for (let k = 0; k < ANKER_STAIRS.length; k++) {
+    const s = ANKER_STAIRS[k];
+    const ex = s.bx - s.ax, ez = s.bz - s.az, px = lx - s.ax, pz = lz - s.az;
+    const t = (px * ex + pz * ez) / (s.len * s.len);
+    if (t < 0 || t >= 1) continue;
+    if (Math.abs(px * -ez + pz * ex) / s.len > s.hw) continue;
+    return s.ay + ((s.by - s.ay) * (Math.floor(t * s.n) + 1)) / s.n;
+  }
+  return NaN;
+}
+
+/** Geländehöhe des feinen Felds (Dreiecke wie im Netz: Diagonale von (i+1, j) nach (i, j+1)), ohne Treppen und Pflaster */
+export function fineGround(f: AnkerFine, lx: number, lz: number): number {
+  const fx = lx - f.x0, fz = lz - f.z0;
+  if (fx < 0 || fz < 0 || fx >= f.nx - 1 || fz >= f.nz - 1) return -Infinity;
+  const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, k = j * f.nx + i, h = f.h;
+  const y = tx + tz <= 1
+    ? h[k] + (h[k + 1] - h[k]) * tx + (h[k + f.nx] - h[k]) * tz
+    : h[k + f.nx + 1] + (h[k + f.nx] - h[k + f.nx + 1]) * (1 - tx) + (h[k + 1] - h[k + f.nx + 1]) * (1 - tz);
+  return y * 0.01;
+}
+
+/** Maske (bilinear) an einer Stelle */
+export function fineMask(f: AnkerFine, m: ArrayLike<number>, lx: number, lz: number): number {
+  const fx = clamp(lx - f.x0, 0, f.nx - 1.001), fz = clamp(lz - f.z0, 0, f.nz - 1.001);
+  const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, k = j * f.nx + i;
+  return (m[k] * (1 - tx) + m[k + 1] * tx) * (1 - tz) + (m[k + f.nx] * (1 - tx) + m[k + f.nx + 1] * tx) * tz;
+}
+
+/** Zusätzliche ebene Böden (Innenräume, Podeste): Vieleck in Inselkoordinaten auf fester Höhe; gewinnen über das Feld */
+export interface AnkerFloor { poly: readonly (readonly [number, number])[]; y: number; x0: number; x1: number; z0: number; z1: number }
+const floors: AnkerFloor[] = [];
+export function addAnkerFloor(poly: readonly (readonly [number, number])[], y: number) {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  floors.push({ poly, y, x0, x1, z0, z1 });
+}
+export function clearAnkerFloors() { floors.length = 0; }
+
+function inPoly(P: readonly (readonly [number, number])[], x: number, z: number): boolean {
+  let c = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const zi = P[i][1], zj = P[j][1];
+    if (zi > z !== zj > z && x < ((P[j][0] - P[i][0]) * (z - zi)) / (zj - zi) + P[i][0]) c = !c;
+  }
+  return c;
+}
+
+/** Abstand eines Punkts zu einem Vieleck (0 = innen) */
+function polyDist(P: readonly (readonly [number, number])[], x: number, z: number): number {
+  if (inPoly(P, x, z)) return 0;
+  let d = Infinity;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const ax = P[j][0], az = P[j][1], ex = P[i][0] - ax, ez = P[i][1] - az, l2 = ex * ex + ez * ez;
+    const t = l2 > 1e-9 ? clamp(((x - ax) * ex + (z - az) * ez) / l2, 0, 1) : 0;
+    d = Math.min(d, Math.hypot(x - ax - ex * t, z - az - ez * t));
+  }
+  return d;
+}
+
+/** So weit um Böden und Treppen wird abgesenkt: jeder Eckpunkt eines Gelände-Dreiecks, das die Fläche berührt (Raster 1 m, Diagonale √2) */
+const SINK_REACH = 1.42;
+/** Gelände liegt mindestens so tief unter einem Boden (Pflaster-Schicht `COB_LIFT` eingerechnet) */
+const SINK_DEPTH = 0.1;
+
+/**
+ * Gelände unter Böden (Arkaden, Patios, Innenräume, Podeste) und Treppen absenken – nach dem Bau der Stadt, VOR dem Geländenetz. Ein Höhenfeld
+ * kennt keine Bauten: auf dem Hang ragte das Pflaster sonst durch die Platten einer Arkade oder über die oberen Stufen einer Treppe, und die Figur
+ * lief „im“ Boden. Geändert wird das Feld selbst – Laufhöhe und Netz bleiben eins. Mehrfach aufrufbar (senkt nur, was noch zu hoch liegt).
+ */
+export function sinkAnkerGround(): number {
+  const f = fine;
+  if (!f) return 0;
+  let n = 0;
+  const cap = (i: number, j: number, y: number) => { const k = j * f.nx + i, c = Math.floor(y * 100); if (f.h[k] > c) { f.h[k] = c; n++; } };
+  const R = SINK_REACH;
+  for (const F of floors) {
+    const i0 = Math.max(0, Math.ceil(F.x0 - R - f.x0)), i1 = Math.min(f.nx - 1, Math.floor(F.x1 + R - f.x0));
+    const j0 = Math.max(0, Math.ceil(F.z0 - R - f.z0)), j1 = Math.min(f.nz - 1, Math.floor(F.z1 + R - f.z0));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      // nur wo das Gelände (samt Pflaster-Schicht) den Boden wirklich überragt – Terrassenränder und ebene Höfe bleiben unberührt
+      if (f.h[j * f.nx + i] * 0.01 + COB_LIFT <= F.y + 0.005) continue;
+      if (polyDist(F.poly, f.x0 + i, f.z0 + j) <= R) cap(i, j, F.y - SINK_DEPTH);
+    }
+  }
+  for (const s of ANKER_STAIRS) {
+    const ux = (s.bx - s.ax) / s.len, uz = (s.bz - s.az) / s.len, w = s.hw + R;
+    const i0 = Math.max(0, Math.ceil(Math.min(s.ax, s.bx) - w - f.x0)), i1 = Math.min(f.nx - 1, Math.floor(Math.max(s.ax, s.bx) + w - f.x0));
+    const j0 = Math.max(0, Math.ceil(Math.min(s.az, s.bz) - w - f.z0)), j1 = Math.min(f.nz - 1, Math.floor(Math.max(s.az, s.bz) + w - f.z0));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const px = f.x0 + i - s.ax, pz = f.z0 + j - s.az, l = px * ux + pz * uz, o = Math.abs(pz * ux - px * uz);
+      if (l < -R || l > s.len + R || o > w) continue;
+      // unter den Stufen knapp unter der Rampe, daneben und an den Enden höchstens auf Rampenhöhe (die Tritte liegen nie darunter)
+      const inside = l > 0 && l < s.len && o <= s.hw + 0.05;
+      cap(i, j, s.ay + (s.by - s.ay) * clamp(l / s.len, 0, 1) - (inside ? SINK_DEPTH : 0));
+    }
+  }
+  return n;
+}
+
+/** Laufhöhe und Geländehöhe der Insel (Inselkoordinaten; −∞ = offene See) – `WalkIsland.field` */
+export function ankerHeight(lx: number, lz: number): number {
+  const f = fine;
+  if (!f) { const y = coarseAt(lx, lz); return y < SEA_FLOOR ? -Infinity : y; }
+  // der höchste Boden gewinnt (Altarstufen über dem Kirchenboden, Stöße der Wehrgang-Platten)
+  let fy = -Infinity;
+  for (let k = 0; k < floors.length; k++) { const F = floors[k]; if (F.y > fy && lx >= F.x0 && lx <= F.x1 && lz >= F.z0 && lz <= F.z1 && inPoly(F.poly, lx, lz)) fy = F.y; }
+  if (fy > -Infinity) return fy;
+  const st = stairHeight(lx, lz);
+  if (st === st) return st;
+  const y = fineGround(f, lx, lz);
+  if (y < SEA_FLOOR) return -Infinity;
+  return fineMask(f, f.cob, lx, lz) > 0 ? y + COB_LIFT : y;
+}

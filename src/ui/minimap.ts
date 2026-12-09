@@ -50,6 +50,9 @@ export interface MapOpts {
 }
 
 export function coastK(c: NonNullable<ShapeLike['coast']>, a: number): number {
+  // 4.9.6e: Küste als Tabelle (Ankerglück)
+  const L = (c as { lut?: Float32Array }).lut;
+  if (L) { const n = L.length; let f = ((a + Math.PI) / (Math.PI * 2)) * n; f -= Math.floor(f / n) * n; const i = Math.floor(f); return L[i] + (L[i + 1 < n ? i + 1 : 0] - L[i]) * (f - i); }
   let k = 1;
   for (const w of c) k += w.a * Math.sin(w.f * a + w.p);
   return k;
@@ -60,7 +63,7 @@ export function outline(ctx: CanvasRenderingContext2D, X: (x: number) => number,
   ctx.beginPath();
   if (shape?.coast) {
     const base = (shape.base ?? shape.r) * grow;
-    const n = 28;
+    const n = (shape.coast as { lut?: Float32Array }).lut ? 144 : 28;
     for (let k = 0; k <= n; k++) {
       const a = (k / n) * Math.PI * 2;
       const r = base * coastK(shape.coast, a);

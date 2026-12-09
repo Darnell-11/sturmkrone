@@ -1,4 +1,3 @@
-import { plankTexture, sailTexture } from '../render/textures';
 import {
   BoxGeometry,
   CanvasTexture,
@@ -19,7 +18,6 @@ import { addOutlines } from '../render/outline';
 import { toon } from '../render/toon';
 import type { ParticleSystem } from './particles';
 import { markShared } from '../render/dispose';
-import { toonPbr } from '../render/pbrMaps';
 import { keepIf } from '../core/arrays';
 import { DolphinModel } from './dolphin';
 import { createGulls } from './gull';
@@ -31,7 +29,6 @@ interface Floater { g: Group; x: number; z: number; kind: 'raft' | 'bottle'; t: 
 /** Delfin neben dem Schiff: Lage relativ zum Schiff (seitlich und längs), Sprung-Takt und Schwimmphase */
 interface Dolphin { m: DolphinModel; t: number; side: number; lat: number; along: number; off: number; period: number; jump: number; air: boolean; life: number; idx: number }
 const DOLPHIN_SPRAY = new Color(0.95, 0.98, 1);
-interface Boat { g: Group; cx: number; cz: number; r: number; a: number; speed: number }
 export interface DigSpot { island: string; x: number; z: number; marker: Mesh }
 
 /**
@@ -55,7 +52,6 @@ export class SeaLife {
   private gullJoinT = 2;
   private dolphins: Dolphin[] = [];
   private dolphinPool: DolphinModel[] = [];
-  private boats: Boat[] = [];
   private floaters: Floater[] = [];
   digs: DigSpot[] = [];
   private whale: Group;
@@ -71,8 +67,11 @@ export class SeaLife {
     this.gullFlap = swarm.flap;
     scene.add(this.gulls);
     const homes = islands.filter((i) => i.kind !== 'camp');
+    const townHome = islands.find((i) => i.kind === 'town');
     for (let i = 0; i < GULLS; i++) {
-      const h = homes[i % homes.length];
+      // die ersten zehn kreisen über der Bucht der Hafenstadt (Hafenbecken südlich der Inselmitte)
+      const bay = i < 10 && townHome ? townHome : null;
+      const h = bay ? { x: bay.x - 10, z: bay.z - 128, r: 70 } : homes[i % homes.length];
       const a = Math.random() * Math.PI * 2, r = h.r * (0.6 + Math.random());
       this.gullData.push({
         cx: h.x, cz: h.z, r, h: 12 + Math.random() * 14, dir: Math.random() < 0.5 ? -1 : 1, ph: Math.random() * 6.28, fl: 0.5,
@@ -98,29 +97,7 @@ export class SeaLife {
     this.whale.visible = false;
     scene.add(this.whale);
 
-    // Fischerboote vor der Stadt
-    const town = islands.find((i) => i.kind === 'town');
-    if (town) for (let i = 0; i < 3; i++) this.boats.push(this.makeBoat(town.x + (i - 1) * 60, town.z - town.r - 70 - i * 20, 25 + i * 10));
-  }
-
-  private makeBoat(cx: number, cz: number, r: number): Boat {
-    const g = new Group();
-    const hull = new Mesh(new BoxGeometry(1.8, 0.8, 5), toon({ color: '#9A6A3B', map: plankTexture(), ...toonPbr(plankTexture(), { strength: 1.2, rough: 0.82, roughVar: 0.2, ao: 0.7 }) }));
-    hull.position.y = 0.3;
-    const mast = new Mesh(new CylinderGeometry(0.06, 0.08, 4, 6), toon('#5A3A22'));
-    mast.position.y = 2.4;
-    const sail = new Mesh(new PlaneGeometry(2.2, 2.6), toon({ color: 0xffffff, side: DoubleSide, map: sailTexture(['#E8DCC0', '#C9A27A', '#D9C8A8'][Math.floor(Math.random() * 3)], null, Math.floor(Math.random() * 999)), unique: true }));
-    sail.position.set(0.05, 2.6, -0.4);
-    sail.rotation.y = Math.PI / 2;
-    sail.userData.noOutline = true;
-    g.add(hull, mast, sail);
-    addOutlines(g);
-    this.scene.add(g);
-    // gleich auf die Bahn setzen (sonst liegen alle Boote bis zum ersten `update` übereinander am Weltursprung)
-    const a = Math.random() * Math.PI * 2;
-    g.position.set(cx + Math.cos(a) * r, -0.1, cz + Math.sin(a) * r);
-    g.rotation.y = -a;
-    return { g, cx, cz, r, a, speed: 0.08 + Math.random() * 0.05 };
+    // Fischerboote: seit 4.9.6e instanzierte Segel-Fischerboote der Hafenstadt (world/anker/ankerLife.ts)
   }
 
   private addDolphin(): DolphinModel {
@@ -413,13 +390,6 @@ export class SeaLife {
       if (w.t > 10) this.whale.visible = false;
     }
 
-    // Fischerboote
-    for (const b of this.boats) {
-      b.a += b.speed * dt;
-      const x = b.cx + Math.cos(b.a) * b.r, z = b.cz + Math.sin(b.a) * b.r;
-      b.g.position.set(x, heightAt(x, z) - 0.1, z);
-      b.g.rotation.set(Math.sin(this.t * 1.3 + b.cx) * 0.06, -b.a, Math.sin(this.t + b.cz) * 0.08, 'YXZ');
-    }
     // Treibgut schaukelt
     for (const f of this.floaters) {
       f.t += dt;

@@ -93,7 +93,7 @@ export const BERNSTEINSEE: RegionDef = {
   desc: 'Tropisches Startmeer mit der Hafenstadt Ankerglück.',
   style: 'tropisch', song: 'sea', level: 1,
   islands: [
-    { id: 'ankerglueck', name: 'Ankerglück', x: 0, z: 160, r: 78, hill: 0.12, kind: 'town', palms: 14, info: 'Hafenstadt der Bernsteinsee: Taverne, Werft, Schmiede, Markt und Faji-Schrein.' },
+    { id: 'ankerglueck', name: 'Ankerglück', x: 0, z: 160, r: 200, placed: true, hill: 0.12, kind: 'town', palms: 0, info: 'Hafenhauptstadt der Bernsteinsee: Kai und Markt, Taverne „Zum Schwarzen Anker“, Meister-Schmiede, Kathedrale, Piratenviertel und Festungs-Kap.' },
     { id: 'muschelruh', name: 'Muschelruh', x: -347, z: 53, r: 30, hill: 0.2, kind: 'treasure', palms: 5, info: 'Ruhige Muschelinsel. Man munkelt von vergrabenem Gold.' },
     { id: 'kraehenfels', name: 'Krähenfels', x: 463, z: 376, r: 34, hill: 0.25, kind: 'camp', palms: 3, rocks: 3, level: 1, info: 'Ein Lager von Halsabschneidern hat sich hier eingenistet.' },
     { id: 'moewennest', name: 'Möwennest', x: -234, z: 614, r: 26, hill: 0.3, kind: 'quiet', palms: 4, info: 'Hunderte Möwen nisten auf den Klippen.' },

@@ -35,13 +35,15 @@ function runner(gait = { walk: 1.7, jog: 2.4, sprint: 5 }) {
 describe('4.9.6c Aura und Gewicht: Gangarten und Abspieltempo', () => {
   it('Spielgefühl-Bänder (Teil 2): Gehen 1,65 – 1,80, Sprint 4,8 – 5,2 m/s; jeder Lauf-Clip mit eigenen Abspielgrenzen (keine Zeitraffer-Beine)', () => {
     expect(T.walk).toBeGreaterThanOrEqual(1.65); expect(T.walk).toBeLessThanOrEqual(1.8);
-    expect(T.sprint).toBeGreaterThanOrEqual(4.8); expect(T.sprint).toBeLessThanOrEqual(5.2);
+    expect(T.sprint).toBeGreaterThanOrEqual(5.3); expect(T.sprint).toBeLessThanOrEqual(5.6);
     expect(MOCAP_LOCO_SCALE['02_walk']).toEqual([0.92, 1.08]);
-    expect(MOCAP_LOCO_SCALE['03_jog']).toEqual([0.92, 1.03]);
-    expect(MOCAP_LOCO_SCALE['04_sprint']).toEqual([1.0, 1.08]);
+    // 4.9.6e Drei-Stufen-Tempo: Joggen und Sprint dürfen bis 1,14× spielen (neuer Clip „Slow Run“)
+    expect(MOCAP_LOCO_SCALE['03_jog']).toEqual([0.95, 1.14]);
+    expect(MOCAP_LOCO_SCALE['04_sprint']).toEqual([1.0, 1.14]);
+    for (const lim of Object.values(MOCAP_LOCO_SCALE)) expect(lim![1]).toBeLessThanOrEqual(1.14);
     expect(MOCAP_GAIT.walk).toEqual([1.65, 1.8]);
-    expect(MOCAP_GAIT.jog).toEqual([3.0, 3.4]);
-    expect(MOCAP_GAIT.sprint).toEqual([4.8, 5.2]);
+    expect(MOCAP_GAIT.jog).toEqual([3.1, 3.4]);
+    expect(MOCAP_GAIT.sprint).toEqual([5.3, 5.6]);
     for (const female of [false, true]) {
       for (const scale of [1.05, 1.085, 1.12]) {
         const g = mocapGait(female, scale);
@@ -64,14 +66,20 @@ describe('4.9.6c Aura und Gewicht: Gangarten und Abspieltempo', () => {
     // Spielfigur (männlich, Weltmaß ≈ 1,085): Gehen und Sprint im Band bei 1,00×; der entspannte Jogging-Clip läuft mit 1,03× (≈ 2,38 m/s)
     const m = mocapGait(false, 1.085);
     expect(m.walk).toBeGreaterThanOrEqual(1.65); expect(m.walk).toBeLessThanOrEqual(1.8);
-    expect(m.sprint).toBeGreaterThanOrEqual(4.8); expect(m.sprint).toBeLessThanOrEqual(5.2);
-    expect(m.jog).toBeGreaterThan(2.3); expect(m.jog).toBeLessThan(2.5);
+    expect(m.sprint).toBeGreaterThanOrEqual(5.3); expect(m.sprint).toBeLessThanOrEqual(5.6);
+    expect(m.jog).toBeGreaterThanOrEqual(3.1); expect(m.jog).toBeLessThanOrEqual(3.4);
+    // spürbare Abstufung: jede Stufe mindestens 1,6× der vorigen
+    expect(m.jog / m.walk).toBeGreaterThan(1.6); expect(m.sprint / m.jog).toBeGreaterThan(1.6);
     expect(mocapLocoScale('02_walk', m.walk, false, 1.085)).toBeCloseTo(1, 3);
     expect(mocapLocoScale('04_sprint', m.sprint, false, 1.085)).toBeGreaterThanOrEqual(1);
     // Standardfigur im Spiel (Weltmaß 1, natürliches Gehen ≈ 1,53 m/s): Gehen erreicht 1,65 m/s über das Abspieltempo bis 1,08×
     const d = mocapGait(false, 1);
     expect(d.walk).toBeGreaterThanOrEqual(1.65); expect(d.walk).toBeLessThanOrEqual(1.8);
     expect(mocapLocoScale('02_walk', d.walk, false, 1)).toBeLessThanOrEqual(1.08 + 1e-9);
+    // Standardfigur: Joggen 3,1 und Sprint 5,3 m/s liegen innerhalb von 1,14×
+    expect(d.jog).toBeGreaterThanOrEqual(3.1 - 1e-9); expect(d.sprint).toBeGreaterThanOrEqual(5.3 - 1e-9);
+    expect(mocapLocoScale('03_jog', d.jog, false, 1)).toBeLessThanOrEqual(1.14 + 1e-9);
+    expect(mocapLocoScale('04_sprint', d.sprint, false, 1)).toBeLessThanOrEqual(1.14 + 1e-9);
   });
 
   it('Trägheit (Teil 2): Anlaufen 0,30 s, Anhalten aus jeder Gangart 0,28 s, Sprint loslassen 0,25 s – je linear mit fester Dauer', () => {
@@ -190,7 +198,8 @@ describe('4.9.6c Kino-Schulterkamera', () => {
       expect(Math.atan2(eye - look, S.dist), st).toBeLessThan(0.12);
     }
     expect(CAM_FEEL.sprintFrom).toBeLessThan(T.sprint);
-    expect(CAM_FEEL.sprintFull).toBeLessThanOrEqual(5.0);
+    expect(CAM_FEEL.sprintFull).toBeLessThanOrEqual(5.3);
+    expect(CAM_FEEL.sprintFov).toBe(4);
   });
 
   it('Schritt-Impuls: ganz leise Absenkung (≤ 2,4 cm), kritisch gedämpft zurück, nie am Steuerrad', () => {

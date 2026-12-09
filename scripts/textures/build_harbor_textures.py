@@ -25,6 +25,9 @@ SETS = {
     'ziegel':   ('clay_roof_tiles_02',     1024, 0.6, False),
     'schiefer': ('roof_slates_02',         1024, 0.6, False),
     'balken':   ('rough_wood',             1024, 0.35, False),
+    # 4.9.6e: Korallenkalk der Stützmauern, Bastion und Kathedrale; Terrakotta-Fliesen für Taverne, Kathedrale und Arkaden
+    'koralle':  ('coral_fort_wall_01',     2048, 0.3, False),
+    'terrakotta': ('terracotta_floor_tiles', 1024, 0.15, False),
 }
 M_PX = 1024   # AO/Rauheit/Höhe reichen in 1K (2,4 mm je Bildpunkt beim Mauerstein)
 MAPS = {'diff': 'Diffuse', 'nor': 'nor_gl', 'arm': 'arm', 'disp': 'Displacement'}

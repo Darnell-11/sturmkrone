@@ -181,6 +181,8 @@ export interface ToonOptions {
    * Läuft über dieselben Uniforms wie die Schmiede (kein neues Programm); `depth` = Relieftiefe in m, `rough` = Grundrauheit der Textur.
    */
   forgeTex?: { tex: Texture; depth: number; rough: number };
+  /** 4.9.6e: echte Oberfläche ausdrücklich wählen (sonst aus `detail`/`forge` abgeleitet) – Korallenstein, Terrakotta-Platten */
+  realKind?: RealKind;
   /** Gelände: steile Hänge werden zu Fels dieser Art (Neigung aus der Eckpunkt-Normale, dreiseitig projiziert im Inselraum) */
   slopeRock?: ForgeKind;
   /** Farbe des Hangfelsens */
@@ -2601,12 +2603,13 @@ export function forEachToon(fn: (m: ToonMaterial) => void) {
 // Material-Objekt: kein neues Programm, kein Neuübersetzen. Die Sätze lädt der Hafen nach dem Hauptmenü (`world/harbor496d.ts`).
 // ---------------------------------------------------------------------------------------------------------------------------------------
 
-export type RealKind = 'stein' | 'putz' | 'ziegel' | 'schiefer' | 'balken';
+export type RealKind = 'stein' | 'putz' | 'ziegel' | 'schiefer' | 'balken' | 'koralle' | 'terrakotta';
 /** Ein Satz: Farbe (sRGB, Mittel ≈ 1/gain), Karte R = 1, G = Rauheit, B = Höhe (ohne Alpha); Kantenlänge in Metern, Rauheits-Mittel, Relieftiefe (m) */
 export interface RealSurface { color: Texture; ormh: Texture; size: number; gain: number; rough: number; depth: number }
 
 /** Welche echte Oberfläche ein Welt-Material bekommt (Bodenbeläge mit `layer` behalten ihr Muster) */
 function realKindOf(o: ToonOptions): RealKind | null {
+  if (o.realKind) return o.realKind;
   if (o.layer || o.map) return null;
   if (o.detail === 'stone') return 'stein';
   if (o.detail === 'plaster') return 'putz';

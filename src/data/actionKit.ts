@@ -58,8 +58,8 @@ export const ACTION_TUNING = {
    * Umschalt tippen = Joggen, halten = Sprint; die Spielfigur setzt die Werte je Grundfigur über `setGait`)
    */
   walk: 1.7,
-  run: 2.4,
-  sprint: 5,
+  run: 3.1,
+  sprint: 5.3,
   /** 4.9.6c Körpergewicht: so lange (s) dauert das Anlaufen bis zum Zieltempo bzw. das Abbremsen bis zum Stand */
   accelT: 0.3,
   brakeT: 0.28,

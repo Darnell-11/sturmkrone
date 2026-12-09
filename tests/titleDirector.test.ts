@@ -3,6 +3,8 @@ import { Object3D, PerspectiveCamera, Vector3 } from 'three';
 import { distToSegment, wrapAngle } from '../src/core/mathUtil';
 import { HOME_SPAWN } from '../src/data/world';
 import { BERNSTEINSEE } from '../src/data/regions';
+import { ANKER_PIERS } from '../src/data/ankerIsland';
+import { ankerHeight } from '../src/world/anker/ankerField';
 import { SHIP_CLASSES, TITLE_SHIP } from '../src/data/ships';
 import { bearingOf, fitFor, headingOf, layoutShift, lensShift, TITLE_SHOTS, TitleDirector, type TitleHost, type TitleShip, type WeatherValues } from '../src/world/titleDirector';
 
@@ -234,19 +236,22 @@ describe('Titelbild: Ablauf', () => {
 describe('Heimatplatz des Schiffs', () => {
   it('liegt im freien Wasser vor dem Steg, auch für das größte Schiff (kein Hängen im Steg wie bei (0, 12))', () => {
     const town = BERNSTEINSEE.islands.find((i) => i.id === 'ankerglueck')!;
-    // der Steg läuft nach Süden von der Küste hinaus; der Inselradius ist im Spiel etwas größer als in den Daten (Küstenböschung)
-    for (const r of [town.r, town.r * 1.1, town.r * 1.25]) {
-      const pier = { ax: town.x, az: town.z - r + 5, bx: town.x, bz: town.z - r - 75, hw: 2.4 };
+    // 4.9.6e: die Großinsel hat fünf Stege (Inselkoordinaten); der Heimatplatz hält von jedem Abstand und liegt über offener See
+    for (const pier of ANKER_PIERS) {
       for (const cls of SHIP_CLASSES) {
         const f = { x: Math.sin(HOME_SPAWN.heading), z: Math.cos(HOME_SPAWN.heading) };
         for (const k of [-0.46, -0.3, 0, 0.3, 0.46]) {
           const px = HOME_SPAWN.x + f.x * cls.L * k, pz = HOME_SPAWN.z + f.z * cls.L * k;
-          const d = distToSegment(px, pz, pier.ax, pier.az, pier.bx, pier.bz);
-          expect(d, `${cls.id} bei k=${k}, r=${Math.round(r)}`).toBeGreaterThan(pier.hw + cls.W * 0.5 + 0.35 + 8);
+          const d = distToSegment(px, pz, town.x + pier.ax, town.z + pier.az, town.x + pier.bx, town.z + pier.bz);
+          expect(d, `${cls.id} bei k=${k}, Steg ${pier.id}`).toBeGreaterThan(pier.hw + cls.W * 0.5 + 0.35 + 8);
+          // Wasser unter dem ganzen Rumpf (grobes Feld: offene See = −∞)
+          expect(ankerHeight(px - town.x, pz - town.z), `${cls.id} bei k=${k}`).toBeLessThan(-3);
         }
       }
     }
-    // und weit genug von der Küste: der Bug zeigt zum Hafen, die Entfernung bis zum Strand reicht für einige Sekunden Fahrt
-    expect(Math.hypot(HOME_SPAWN.x - town.x, HOME_SPAWN.z - town.z)).toBeGreaterThan(town.r * 1.25 + 80);
+    // der Bug zeigt zum Hafen: der Hauptsteg liegt voraus, sein Ende in Rufweite
+    const main = ANKER_PIERS[0], tx = town.x + main.bx - HOME_SPAWN.x, tz = town.z + main.bz - HOME_SPAWN.z;
+    expect(Math.hypot(tx, tz)).toBeGreaterThan(30); expect(Math.hypot(tx, tz)).toBeLessThan(90);
+    expect(tx * Math.sin(HOME_SPAWN.heading) + tz * Math.cos(HOME_SPAWN.heading)).toBeGreaterThan(0);
   });
 });
