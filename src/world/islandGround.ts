@@ -561,6 +561,13 @@ export class IslandGround implements Ground {
   piers: Pier[] = [];
   /** Feste Hindernisse nur für Schiffe (Seetor und Mauern der Raid-Instanz): gedrehte Quader in Weltkoordinaten; leer = nichts zu prüfen */
   shipBlockers: Blocker[] = [];
+  /**
+   * 4.9.6d: Hindernisse auf Stegen (Fässer, Kisten, Poller, Kanonen; Kreise mit `top`). Stege reichen über die Küste hinaus, wo die
+   * Insel-Hindernisse nicht mehr gelten; diese hier gelten immer (auch für die freie Spielfigur). Nach Änderungen `touchPierBlockers()`.
+   */
+  pierBlockers: Blocker[] = [];
+  private pbBox = { x0: 0, z0: 0, x1: 0, z1: 0, n: -1 };
+  touchPierBlockers(): void { this.pbBox.n = -1; }
 
   // ---------- Broadphase (Phase 4.3A): Raster aus 750-m-Zellen für Inseln und Stege ----------
 
@@ -850,6 +857,14 @@ export class IslandGround implements Ground {
    * (`Blocker.top`); wer auf einem Dach steht, stößt dort an Schornsteine, Zinnen und höhere Dachteile (`roofWall`).
    */
   constrain(x: number, z: number, radius = 0.35, y?: number, free = false): { x: number; z: number } {
+    if (this.pierBlockers.length && this.nearPierBlockers(x, z, radius)) {
+      for (let k = 0; k < this.pierBlockers.length; k++) {
+        const b = this.pierBlockers[k];
+        if (y !== undefined && b.top !== undefined && y >= b.top - ROOF.step) continue;
+        const dx = x - b.x, dz = z - b.z, d = Math.hypot(dx, dz), min = b.r + radius;
+        if (d < min && d > 0.0001) { x = b.x + (dx / d) * min; z = b.z + (dz / d) * min; }
+      }
+    }
     const isl = this.islandAt(x, z, 4);
     // Wer auf einem Steg steht, bleibt auf den Bohlen (quer begrenzt, an der Spitze gestoppt) – 4.7C: außer der Spielfigur (sie läuft ins Wasser)
     const pn = this.piers.length && !free ? this.pierNear(x, z, 1.0) : null;
@@ -911,6 +926,17 @@ export class IslandGround implements Ground {
       x = isl.x + (dx / d) * max; z = isl.z + (dz / d) * max;
     }
     return { x, z };
+  }
+
+  /** Liegt (x, z) im Umkreis der Steg-Hindernisse? (Hüllrechteck, neu berechnet nach `touchPierBlockers` oder geänderter Zahl) */
+  private nearPierBlockers(x: number, z: number, radius: number): boolean {
+    const bb = this.pbBox, list = this.pierBlockers;
+    if (bb.n !== list.length) {
+      bb.x0 = bb.z0 = Infinity; bb.x1 = bb.z1 = -Infinity;
+      for (const b of list) { bb.x0 = Math.min(bb.x0, b.x - b.r); bb.z0 = Math.min(bb.z0, b.z - b.r); bb.x1 = Math.max(bb.x1, b.x + b.r); bb.z1 = Math.max(bb.z1, b.z + b.r); }
+      bb.n = list.length;
+    }
+    return x > bb.x0 - radius && x < bb.x1 + radius && z > bb.z0 - radius && z < bb.z1 + radius;
   }
 
   /** Punkt auf die Bohlen eines Stegs setzen: quer höchstens bis zum Rand, längs bis zur Spitze */

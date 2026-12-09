@@ -747,6 +747,8 @@ export class Game {
     void this.warmExtras?.then(() => this.world.armTerrain2k());
     // 4.93A-Fix: Kino-Effekt-Netze und Raid-Boss-Modelle streamt der AssetStreamingPool erst jetzt (nicht mehr vor dem Hauptmenü)
     void this.world.streamDeferred();
+    // 4.9.6d: Hafen-Umbau von Ankerglück (Modelle + echte Oberflächen) erst nach der zweiten Vorwärm-Stufe
+    void this.world.streamHarborAfter(this.warmExtras ?? Promise.resolve());
   }
 
   /** 4.9.5: Körper, Kleidung, Animationen und Waffen sind da – wartende Figuren anziehen und ihre Waffen gegen die Modelle tauschen */
@@ -767,6 +769,7 @@ export class Game {
       if (!done) this.hud.toast('Gegner und Effekte werden vorbereitet …', 2.5);
       await p;
       await this.world.streamDeferred();
+      await this.world.harborReady();
       this.warmExtras = null;
     }
     // 4.9.6c-2: erst beim Spielstart tragen die Weltfiguren echtes PBR (Menü und Editor bleiben ohne PBR-Figuren-Programme). Beim neuen Spiel

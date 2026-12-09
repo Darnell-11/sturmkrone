@@ -84,7 +84,7 @@ const mmoHolder = (c: object): string => { let k = mmoHolders.get(c); if (!k) { 
 import { Npc } from '../entities/npc';
 import { PlayerFoot } from '../entities/player/playerFoot';
 import { addOutlines, addOutlinesSteps } from '../render/outline';
-import { toon, toonShared } from '../render/toon';
+import { cloneToon, toon, toonShared } from '../render/toon';
 import { GearAura } from '../graphics/gearAura';
 import { disposeObject, markShared } from '../render/dispose';
 import { HorizonLayer } from './islandHorizon';
@@ -107,7 +107,8 @@ import { dressIslandSteps, plantFactionBanners } from './islandDress';
 import { SITES } from '../data/settlements';
 import { buildSiteSteps } from './settlement';
 import { setSiteNight } from './architecture';
-import { cachedProto, floraProto, Scatter, type Biome, type VegChunk } from './vegetation';
+import { cachedProto, coastFloraProto, coastGrassProto, floraProto, Scatter, type Biome, type VegChunk } from './vegetation';
+import { applyHarbor496d, HARBOR, loadHarbor496d } from './harbor496d';
 import { Object3D, type BufferGeometry, type Material, type Texture } from 'three';
 
 /** Netz, Linie, Punkte oder Instanz-Netz mit Geometrie (für das Vorrechnen der Begrenzungskugeln) */
@@ -1198,9 +1199,24 @@ export class SeaWorld {
       if (first) {
         if (town) {
           // Steg nach Süden (siehe buildTown): kommt aus dem Blueprint (`townPier`)
-          this.town = buildTown(s.def, walk, (x, z) => { const h = this.ground.height(x, z); return Number.isFinite(h) ? h : 1.3; });
+          // 4.9.6d: Meeresboden fürs Küsten-Layout des Hafen-Umbaus (Ufer, Flachwasser) – ohne Ersatzwert über dem Wasser
+          const seabed = (x: number, z: number) => { const v = solo.islandHeight(walk, x, z, false, true); return Number.isFinite(v) ? v : -3; };
+          this.town = buildTown(s.def, walk, (x, z) => { const h = this.ground.height(x, z); return Number.isFinite(h) ? h : 1.3; }, seabed);
           this.scene.add(this.town.group);
           walk.walkways = this.town.streets;
+          // Steg-Ausstattung und Wrack gelten auch über dem Wasser (Steg-Hindernisse), das Wrack hält Schiffe ab
+          this.ground.pierBlockers.push(...this.town.harbor.pierBlockers);
+          this.ground.touchPierBlockers();
+          this.ground.shipBlockers.push(...this.town.harbor.shipBlockers);
+          // 4.9.6d: Wiese und Strand der Hafeninsel gedeckt (Oliv statt Neon-Grün, Sand nicht mehr fast weiß) – eigene Kopien mit demselben
+          // Programm, die übrigen Inseln derselben Art behalten ihre Farben
+          const recolor = new Map<Material, Material>();
+          for (const [src, hex] of [[kit.grassCap, HARBOR.meadow], [kit.grass, HARBOR.meadow2], [kit.sand, HARBOR.sand]] as const) {
+            const c = cloneToon(src) as Material & { color?: Color };
+            c.color?.set(hex);
+            recolor.set(src, c);
+          }
+          isl.traverse((o) => { const m = o as Mesh; if (m.isMesh && !Array.isArray(m.material)) { const nm = recolor.get(m.material); if (nm) m.material = nm; } });
           if (padBounds.length) {
             const Hn2 = (lx: number, lz: number) => { const v = solo.islandHeight(walk, s.x + lx, s.z + lz, false, true); return Number.isFinite(v) ? v : -1.7; };
             terrain.refresh(Hn2, padBounds);
@@ -1224,21 +1240,26 @@ export class SeaWorld {
               }
               return walk.blockers.some((b) => (b.hw !== undefined ? inBox(b, wx, wz, rr + 0.5) : Math.hypot(wx - b.x, wz - b.z) < b.r + rr + 0.3));
             };
-            const put = (kind: 'gras' | 'blume' | 'busch' | 'halme' | 'treibholz', n: number, d0: number, d1: number, rr: number, sc: [number, number], minH: number, maxH = 99) => {
+            // 4.9.6d: gedeckte Küstenflora (Oliv, Moos, Ocker) statt Neon-Gras und Kugelbüschen; schlanke Palmen und Bäume, Strandgras am Ufer.
+            // Treibholz, Stämme und Wurzeln am Strand setzt jetzt der Hafen-Umbau (echte Modelle mit Kollider)
+            type Pick = (i: number) => ReturnType<typeof floraProto> | null;
+            const put = (pick: Pick, n: number, d0: number, d1: number, rr: number, sc: [number, number], minH: number, maxH = 99, slim = 1) => {
               for (let i = 0; i < n; i++) {
                 const a = trnd() * Math.PI * 2, d = r * coastK(form.coast, a) * (d0 + trnd() * (d1 - d0));
                 const x = Math.cos(a) * d, z = Math.sin(a) * d, h = hAt(x, z);
                 if (h < minH || h > maxH || near(x, z, rr)) continue;
                 const k = sc[0] + trnd() * (sc[1] - sc[0]);
-                veg_add(floraProto('tropisch', kind, Math.floor(trnd() * 3)), x, h, z, trnd() * 6.28, k, k * (0.85 + trnd() * 0.3));
+                const p = pick(Math.floor(trnd() * 6));
+                if (p) tv.add(p, x, h, z, trnd() * 6.28, k * slim, k * (0.85 + trnd() * 0.3));
               }
             };
-            const veg_add = (p: ReturnType<typeof floraProto>, x: number, y: number, z: number, yaw: number, sx: number, sy: number) => tv.add(p, x, y, z, yaw, sx, sy);
-            put('gras', Math.round(r * 34 * dens), 0.1, 0.92, 0.2, [0.9, 1.7], 1.0);
-            put('blume', Math.round(r * 8 * dens), 0.15, 0.8, 0.2, [0.9, 1.5], 1.0);
-            put('busch', Math.round(r * 0.9 * dens), 0.2, 0.85, 0.9, [0.8, 1.3], 1.0);
-            put('halme', Math.round(r * 7 * dens), 0.7, 0.97, 0.3, [0.9, 1.6], 0.8, 1.6);
-            put('treibholz', 3, 0.9, 0.98, 1.2, [0.85, 1.35], 0.5, 1.4);
+            put((v) => coastFloraProto('gras', v), Math.round(r * 22 * dens), 0.1, 0.92, 0.2, [0.75, 1.3], 1.0);
+            put((v) => coastGrassProto(v), Math.round(r * 9 * dens), 0.55, 0.96, 0.3, [0.8, 1.3], 0.6, 2.4);
+            put((v) => coastFloraProto('blume', v), Math.round(r * 2.5 * dens), 0.15, 0.8, 0.2, [0.8, 1.2], 1.0);
+            put((v) => coastFloraProto(v % 2 ? 'farn' : 'busch', v % 2 ? v : 3), Math.round(r * 0.9 * dens), 0.2, 0.88, 0.9, [0.8, 1.2], 1.0);
+            put((v) => coastFloraProto('halme', v), Math.round(r * 5 * dens), 0.7, 0.97, 0.3, [0.9, 1.5], 0.8, 1.6);
+            put((v) => coastFloraProto('palme', v), 12, 0.45, 0.9, 1.6, [0.85, 1.15], 1.0, 99, 0.72);
+            put((v) => coastFloraProto('laubbaum', v), 6, 0.35, 0.85, 2.2, [0.75, 0.95], 1.2, 99, 0.7);
             vis.vegChunks.push(...tv.build(isl));
           }
           vis.glows.push({ list: this.town.glows.map((g2) => ({ ...g2, x: g2.x, z: g2.z })), ox: s.x, oz: s.z });
@@ -5226,7 +5247,7 @@ export class SeaWorld {
     this.updateAir(dt);
     {
       const pp = this.playerPos;
-      updateFountains(dt, clamp01(0.18 + 0.82 * this.env.palette.sunVis));
+      updateFountains(dt, clamp01(0.18 + 0.82 * this.env.palette.sunVis), this.env.palette.horizon, this.env.palette.zenith);
       // Leuchtturm: nur abends und nachts oder bei schlechter Sicht (Nebel, Regen, Sturm); klarer Tag = aus
       const wp = this.env.weather.p, bad = Math.max(wp.grey * 1.25, wp.rain * 1.2, wp.lightning);
       updateBeams(dt, clamp01((0.75 - this.env.palette.sunVis) * 2.2), clamp01((bad - 0.3) / 0.35));
@@ -6066,6 +6087,37 @@ export class SeaWorld {
       streamGearModels(BOSS_MODELS, 'raid'),
     ]).then(() => {}, (e) => { console.warn('Nachladen nach dem Hauptmenü unvollständig', e); });
     return this.deferred;
+  }
+
+  /** 4.9.6d: Hafen-Umbau von Ankerglück (Modelle, echte Oberflächen) – erst nach dem Hauptmenü UND nach der zweiten Vorwärm-Stufe, die `Game`
+   *  als Tor übergibt (kein Byte vor dem Menü, kein Wettlauf mit dem Vorwärmen); ohne Dateien bleibt die alte Ausstattung */
+  streamHarborAfter(gate: Promise<unknown>): Promise<void> {
+    this.harborP ??= gate.then(() => this.streamHarbor(), () => this.streamHarbor());
+    return this.harborP;
+  }
+
+  /** Spielstart: auf den Hafen-Umbau warten (startet ihn, falls noch kein Tor gesetzt ist) */
+  harborReady(): Promise<void> {
+    return this.harborP ?? this.streamHarborAfter(Promise.resolve());
+  }
+
+  private harborP: Promise<void> | null = null;
+  private harborDone = false;
+  private async streamHarbor(): Promise<void> {
+    const town = this.town;
+    if (!town || this.harborDone) return;
+    try {
+      const lite = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+      const a = await loadHarbor496d(lite);
+      if (this.harborDone) return;
+      this.harborDone = true;
+      await applyHarbor496d(town.group, town.harbor, a, {
+        warm: this.warmAsyncHook ?? this.warmIsland,
+        upload: this.texHook ? (t) => { this.texHook!.upload(t); } : null,
+      });
+    } catch (e) {
+      console.warn('Hafen-Umbau (4.9.6d) nicht geladen – die alte Ausstattung bleibt', e);
+    }
   }
 
   startRaid(def: IslandDef, ctx: RaidPartyContext, opts: { level: number; playerId: string; firstClear: boolean; conquestsBefore?: number; owned?: () => LootOwned }): boolean {

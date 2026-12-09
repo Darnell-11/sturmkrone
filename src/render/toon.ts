@@ -345,6 +345,10 @@ export function extendToon(mat: Material, key: string, fn: ToonExtra['fn']) {
 }
 
 const cache = new Map<string, ToonMaterial>();
+/** 4.9.6d: geladene echte Oberflächen je Art (früh angelegt: `toon()` fragt sie schon beim Modul-Laden anderer Dateien) */
+const realSets = new Map<RealKind, RealSurface>();
+/** Uniforms der Welt-Materialien (patchWorld); Kopien über cloneToon teilen sie mit dem Original (gleiches onBeforeCompile) */
+const worldU = new WeakMap<Material, RealUniforms>();
 
 /** Geteilte Nullwerte des Treffer-/Auflöse-Effekts für Figuren-Materialien ohne eigene Kopie (gleiches Programm wie die Kopien) */
 const NO_FX: ToonFxUniforms = { hit: { value: 0 }, hitCol: { value: new Color(1, 1, 1) }, dissolve: { value: 0 }, dissolveCol: { value: new Color(1, 0.45, 0.12) }, hero: { value: 1 }, near: { value: 0 } };
@@ -826,8 +830,37 @@ const MICRO_PARS_GLSL = /* glsl */ `
   uniform float uSkForgeOn;
   varying vec3 vSkObjN;
   float skForgeAO = 1.0;
+  #ifdef SK_WORLD
+  /** 4.9.6d – echte Oberflächen (Poly Haven) an Bauten ohne UV: x = an, y = Farb-Verstärkung (Mittel der Farbkarte → 1) */
+  uniform vec4 uSkRealP;
+  /**
+   * Projektion in Metern (Objektraum). Ebene Flächen über ihre eigene Ebene: u waagrecht entlang der Fläche, v die Fallinie hinauf (schräg
+   * gestellte Häuser ohne Verzerrung, Ziegelreihen laufen parallel zum First); waagrechte Flächen von oben; gekrümmte Flächen (Rundtürme,
+   * Kegeldächer – dort ergäbe die Ebene Streifen) dreiseitig. Gradienten vor der Verzweigung (textureGrad), Krümmung aus den Ableitungen
+   * der Normale je Meter (eine ebene Fläche hat 0).
+   */
+  vec4 skRealTex(sampler2D t, vec3 p, vec3 n) {
+    vec3 q = p * uSkForgeP.x;
+    vec3 qx = dFdx(q), qy = dFdy(q);
+    float flatK = 1.0 - smoothstep(0.05, 0.16, length(fwidth(n)) / max(length(fwidth(p)), 1e-5));
+    bool top = abs(n.y) > 0.96;
+    vec3 T = top ? vec3(1.0, 0.0, 0.0) : normalize(vec3(n.z, 0.0, -n.x));
+    vec3 B = top ? vec3(0.0, 0.0, 1.0) : cross(n, T);
+    vec4 r = vec4(0.0);
+    if (flatK > 0.01) r = textureGrad(t, vec2(dot(q, T), dot(q, B)), vec2(dot(qx, T), dot(qx, B)), vec2(dot(qy, T), dot(qy, B))) * flatK;
+    if (flatK < 0.99) {
+      vec3 w = abs(n); w = w * w; w = w * w; w /= (w.x + w.y + w.z + 1e-5);
+      r += (textureGrad(t, q.zy, qx.zy, qy.zy) * w.x + textureGrad(t, q.xz, qx.xz, qy.xz) * w.y + textureGrad(t, q.xy, qx.xy, qy.xy) * w.z) * (1.0 - flatK);
+    }
+    return r;
+  }
+  #endif
   /** Dreiseitige Projektion im Objektraum: Gewichte aus der Objekt-Normale (scharf, ohne UV-Verzerrung) */
   vec4 skForgeTri(vec3 p) {
+    #ifdef SK_WORLD
+    // Karte der echten Oberflächen ohne Alpha (R = 1, G = Rauheit, B = Höhe) → Schmiede-Belegung (R = AO, G = Rauheit, A = Höhe)
+    if (uSkRealP.x > 0.5) { vec4 skRt = skRealTex(uSkForge, p, normalize(vSkObjN)); return vec4(skRt.r, skRt.g, 0.0, skRt.b); }
+    #endif
     vec3 w = abs(normalize(vSkObjN)); w = w * w; w = w * w; w /= (w.x + w.y + w.z + 1e-5);
     vec3 q = p * uSkForgeP.x;
     return texture2D(uSkForge, q.zy) * w.x + texture2D(uSkForge, q.xz) * w.y + texture2D(uSkForge, q.xy) * w.z;
@@ -1945,13 +1978,19 @@ function patchWorld(mat: MeshStandardMaterial, p: WorldPatch) {
     uSkDeckK: { value: p.deck },
     uReflect: { value: p.reflect },
     uPuddleAmt: { value: p.puddles },
+    // 4.9.6d: Texturen im Material-Objekt, damit `setRealSurfaces` sie ohne Neuübersetzen tauschen kann. `uSkRock` ist der zweite Satz:
+    // Hangfels (Sand, Wiese) oder die Farbkarte einer echten Oberfläche (Bauten haben keinen Hangfels) – kein zusätzlicher Textur-Platz
+    uSkForge: { value: null as Texture | null },
+    uSkRock: { value: null as Texture | null },
+    uSkRealP: { value: new Vector4(0, 1, 0, 0) },
   };
-  mat.userData.skWorld = u;
+  // nicht in userData: `clone()` kopiert userData als JSON (Texturen würden dabei als Bild serialisiert); Kopien teilen die Uniforms über cloneToon
+  worldU.set(mat, u);
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, u);
     // geteilte Texturen erst beim Übersetzen holen (dann steht der Startsatz der Schmiede bereit)
-    shader.uniforms.uSkForge = { value: forgeR && p.surf >= 0 ? forgeSet(p.forge!).orm : blankForge() };
-    shader.uniforms.uSkRock = { value: slopeR ? forgeSet(p.slope!).orm : blankForge() };
+    u.uSkForge.value ??= forgeR && p.surf >= 0 ? forgeSet(p.forge!).orm : blankForge();
+    u.uSkRock.value ??= slopeR ? forgeSet(p.slope!).orm : blankForge();
+    Object.assign(shader.uniforms, u);
     shader.uniforms.uWet = wetShared.uWet;
     shader.uniforms.uPuddle = wetShared.uPuddle;
     shader.uniforms.uRain = wetShared.uRain;
@@ -2070,7 +2109,7 @@ ${MICRO_PARS_GLSL}
 ${FX_PARS_GLSL}
 #endif`)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n#ifdef SK_FX\nif (uDissolve > 0.0 && skFxNoise() < uDissolve) discard;\nif (uSkNear > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uSkNear) discard;\n#endif')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= mix(vec4(1.0), vSkVc, uSkVc);\n' + WORLD_DETAIL_GLSL)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= mix(vec4(1.0), vSkVc, uSkVc);\nif (uSkRealP.x > 0.5) diffuseColor.rgb *= skRealTex(uSkRock, vSkObj, normalize(vSkObjN)).rgb * uSkRealP.y;\n' + WORLD_DETAIL_GLSL)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (uSkFlat > 0.5) normal = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + WORLD_BUMP_GLSL + MICRO_FRAG_GLSL)
       .replace('#include <lights_physical_fragment>', WET_PRE_GLSL.replace('if (uPuddle > 0.002) {', 'if (uPuddle * uPuddleAmt > 0.002) {') + WORLD_WET_GLSL + '#include <lights_physical_fragment>')
@@ -2488,6 +2527,8 @@ export function toon(opts: ToonOptions | ColorRepresentation): ToonMaterial {
     });
     wm.userData.skVc = !!o.vertexColors;
     wm.userData.skFlat = flat;
+    const rk = realKindOf(o);
+    if (rk) { wm.userData.skReal = rk; const rs = realSets.get(rk); if (rs) applyReal(wm, rs); }
     optsOf.set(wm, o);
     if (fx) fxOf.set(wm, fx);
     wm.userData.toon = true;
@@ -2554,6 +2595,61 @@ export function forEachToon(fn: (m: ToonMaterial) => void) {
   for (const m of cache.values()) fn(m);
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// 4.9.6d – echte Oberflächen an Bauten (Poly Haven, CC0): Mauerstein, Putz, Ton- und Schieferdächer, Fachwerk-Balken. Die Bauten haben keine
+// UV; der Welt-Shader projiziert Farbe und AO/Rauheit/Höhe im Objektraum (`skRealTex`). Alles läuft über Uniforms und Texturen im
+// Material-Objekt: kein neues Programm, kein Neuübersetzen. Die Sätze lädt der Hafen nach dem Hauptmenü (`world/harbor496d.ts`).
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+export type RealKind = 'stein' | 'putz' | 'ziegel' | 'schiefer' | 'balken';
+/** Ein Satz: Farbe (sRGB, Mittel ≈ 1/gain), Karte R = 1, G = Rauheit, B = Höhe (ohne Alpha); Kantenlänge in Metern, Rauheits-Mittel, Relieftiefe (m) */
+export interface RealSurface { color: Texture; ormh: Texture; size: number; gain: number; rough: number; depth: number }
+
+/** Welche echte Oberfläche ein Welt-Material bekommt (Bodenbeläge mit `layer` behalten ihr Muster) */
+function realKindOf(o: ToonOptions): RealKind | null {
+  if (o.layer || o.map) return null;
+  if (o.detail === 'stone') return 'stein';
+  if (o.detail === 'plaster') return 'putz';
+  if (o.detail === 'tile') { const c = new Color(o.color); return c.b >= c.r * 0.92 ? 'schiefer' : 'ziegel'; }
+  if (o.forge === 'fachwerk') return 'balken';
+  return null;
+}
+
+function applyReal(m: Material, s: RealSurface) {
+  const u = worldU.get(m);
+  if (!u) return;
+  u.uSkDet.value = 0;
+  u.uSkSurf.value = SURF_ID.forge;
+  u.uSkForgeOn.value = 1;
+  u.uSkCavity.value = 0.3;
+  u.uSkRelief.value = 0.8;
+  u.uSkForgeP.value.set(1 / s.size, s.depth, s.rough, 1);
+  u.uSkForge.value = s.ormh;
+  u.uSkRock.value = s.color;
+  u.uSkRealP.value.set(1, s.gain, 0, 0);
+}
+/** Die Uniforms aus `patchWorld`, die eine echte Oberfläche setzt */
+interface RealUniforms {
+  uSkDet: { value: number }; uSkSurf: { value: number }; uSkForgeOn: { value: number }; uSkCavity: { value: number }; uSkRelief: { value: number };
+  uSkForgeP: { value: Vector4 }; uSkForge: { value: Texture | null }; uSkRock: { value: Texture | null }; uSkRealP: { value: Vector4 };
+}
+
+/** Echte Oberflächen übernehmen: alle Welt-Materialien der Art (auch später angelegte) tauschen Muster gegen die Sätze */
+export function setRealSurfaces(sets: Partial<Record<RealKind, RealSurface>>) {
+  for (const k of Object.keys(sets) as RealKind[]) realSets.set(k, sets[k]!);
+  forEachToon((m) => {
+    const k = m.userData.skReal as RealKind | undefined;
+    const rs = k ? realSets.get(k) : undefined;
+    if (rs) applyReal(m, rs);
+  });
+}
+/** Prüfen (Entwicklung): Zahl der Welt-Materialien je echter Oberfläche */
+export function realSurfaceStats(): Record<string, number> {
+  const n: Record<string, number> = {};
+  forEachToon((m) => { const k = m.userData.skReal as string | undefined; if (k && realSets.has(k as RealKind)) n[k] = (n[k] ?? 0) + 1; });
+  return n;
+}
+
 /** Kopie eines Toon-Materials, die Anime-Shading und Schatten-Schalter behält (clone() verliert beides) */
 export function cloneToon<T extends Material>(src: T): T {
   const c = src.clone() as T;
@@ -2562,6 +2658,8 @@ export function cloneToon<T extends Material>(src: T): T {
   // clone() kopiert userData als JSON: die Zusätze (Funktionen) ausdrücklich mitnehmen
   if ((src.userData as { skExtra?: unknown }).skExtra) (c.userData as { skExtra?: unknown }).skExtra = (src.userData as { skExtra?: unknown }).skExtra;
   c.defines = { ...(src.defines ?? {}) };
+  const wu = worldU.get(src);
+  if (wu) worldU.set(c, wu);
   const dav = (src as { defaultAttributeValues?: unknown }).defaultAttributeValues;
   if (dav) (c as { defaultAttributeValues?: unknown }).defaultAttributeValues = dav;
   ensureCsm(c);

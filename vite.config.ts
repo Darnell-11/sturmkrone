@@ -45,7 +45,8 @@ export default defineConfig({
         // 4.93B-1: das Säbel-Kit (Hüftscheide, Schnittbögen) lädt nur bei Klassenwahl oder Sichtkontakt – nie im Vorab-Paket vor dem Hauptmenü
         // 4.9.5: Figuren (Hero-Körper und -Kleidung, KayKit-Animationen) und Ausrüstungsmodelle lädt das Spiel erst nach dem Hauptmenü – nie im
         // Vorab-Paket (sonst lüde der Service Worker gut 60 MB parallel zum Start); sie landen beim ersten Laden im Laufzeit-Cache `sturmkrone-figures`
-        globIgnores: ['**/libs/basis/**', '**/audio/**', '**/models/gear/**', '**/models/vfx/vfx_sabre_flurry_arcs.glb', '**/assets/characters/**'],
+        // 4.9.6d: Hafen-Modelle und -Texturen von Ankerglück (rund 20 MB) laden nach dem Hauptmenü (`world/harbor496d.ts`), nie im Vorab-Paket
+        globIgnores: ['**/libs/basis/**', '**/audio/**', '**/models/gear/**', '**/models/vfx/vfx_sabre_flurry_arcs.glb', '**/assets/characters/**', '**/assets/world/harbor_496d/**'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         // Klangdateien (Musik, Effekte, Stimmen: rund 30 MB Ogg) gehören nicht ins Offline-Paket, werden aber beim ersten Hören zwischengespeichert;
         // ohne Datei spielt die prozedurale Synthese. Das Manifest wird bei jedem Start im Hintergrund aufgefrischt.
@@ -67,6 +68,11 @@ export default defineConfig({
           urlPattern: ({ url }: { url: URL }) => /\/(assets\/characters\/(hero495|kaykit|mocap)\/|models\/gear\/)/.test(url.pathname),
           handler: 'CacheFirst',
           options: { cacheName: 'sturmkrone-figures', expiration: { maxEntries: 400 }, cacheableResponse: { statuses: [200] } },
+        }, {
+          // 4.9.6d: Hafen-Umbau (Modelle und Oberflächen) nach dem Hauptmenü – beim ersten Laden zwischengespeichert
+          urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/assets/world/harbor_496d/'),
+          handler: 'CacheFirst',
+          options: { cacheName: 'sturmkrone-harbor', expiration: { maxEntries: 64 }, cacheableResponse: { statuses: [200] } },
         }],
       },
     }),

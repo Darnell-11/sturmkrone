@@ -1,5 +1,28 @@
 # Was ist neu
 
+## 4.9.6d – Teil B: der Hafen von Ankerglück im Black-Flag-/Witcher-3-Look (09.12.2026)
+
+**Was du siehst**
+- **Echte Oberflächen:** Steg-Planken aus verwittertem Holz, Kopfsteinpflaster auf Platz und Straßen, Bruchstein an Mauern und Türmen, gealterter Putz, dunkles Fachwerk, Terrakotta- und Schieferdächer (CC0-Fotomaterial von Poly Haven statt gemalter Muster).
+- **Löwenbrunnen in der Platzmitte:** ein großer Steinbrunnen mit achteckigem Becken (4,4 m), vier geflügelten Löwen und zwei Schalen in Bronze-Patina ersetzt den alten Marmorbrunnen. Aus den Löwenmäulern springen vier Wasserbögen ins Becken, über die Schalenränder fallen Wasserschleier, die Vase oben sprudelt; auf allen drei Wasserflächen laufen Ringwellen von den Einschlägen aus, und sie spiegeln den Himmel der Tageszeit (zur Goldenen Stunde warm). Du läufst nicht mehr hindurch.
+- **Neue Hafen-Modelle:** eine große Schmiede mit glühender Esse statt des alten Steinhauses, ein überdachter Ziehbrunnen am Rand des Platzes, Kisten, Fässer, Poller und Kanonen auf Steg und Kai, Felsklippen und Felsgruppen an der Küste, Treibholz, Baumstämme und Wurzeln am Strand und ein halb versunkenes Wrack am Rand der Bucht. Alles hat Kollision – du läufst nicht mehr hindurch.
+- **Natürlichere Pflanzen:** gedeckte Oliv-, Moos- und Ockertöne statt Neon-Grün, Strandgras, Sträucher, schlanke Palmen und Laubbäume, die sanft im Wind gehen; die Wiese der Hafeninsel ist olivgrün, der Sand warm statt fast weiß.
+- **Goldene Stunde:** die tiefe Sonne wirft weiter lange warme Schatten, Himmel und Meer hellen sie jetzt kühl-bläulich auf, der Horizontdunst ist pfirsichfarben statt gelb.
+- **Unverändert:** Figuren, Bewegung, Kamera, Kampf, Ultimates, Klang und der Charakter-Editor.
+
+**Was sich für dich ändert**
+- Nichts an Steuerung oder Spielstand. Der neue Hafen lädt erst nach dem Hauptmenü im Hintergrund (rund 20 MB, beim ersten Mal); bis dahin steht kurz die alte Ausstattung. 0 Meshy-Credits.
+
+**Technik (für Entwickler)**
+- **Modul** `world/harbor496d.ts`: reines, deterministisches Layout (`layoutHarbor496d`, in `buildTown` vor dem Verschmelzen), Laden über den `AssetStreamingPool` (Bereich `harbor`) und Einbau als `InstancedMesh` je Modell und Teil (`applyHarbor496d`). Kollider an Land in `walk.blockers`, auf dem Steg und am Wrack in `IslandGround.pierBlockers`, das Wrack zusätzlich für Schiffe in `shipBlockers` (der Raid stellt die Hauptliste jetzt wieder her statt sie zu leeren). Die letzten 14 m des Stegs bleiben für die Gangway frei.
+- **Strikt nach dem Menü:** `SeaWorld.streamHarborAfter(warmExtras)` startet erst nach der zweiten Vorwärm-Stufe, `awaitWarm` wartet über `harborReady()`; nicht im Vorab-Paket des Service Workers (Laufzeit-Cache `sturmkrone-harbor`).
+- **Meshy-Modelle:** `tools/blender/harbor496d/build_harbor496d.py` (headless: Dezimieren mit UV- und Riss-Prüfung, sonst Backen, Meter, Drehpunkt unten, WebP, Draco; Farbkorrektur je Modell über `GRADE`, u. a. gegen Neon-Moos und zu dunkle Kisten). 12 Modelle, zusammen 15,2 MB; Ordner `harbor_496d` mit Oberflächen 23,1 MB.
+- **Löwenbrunnen (Abschluss):** Meshy-Modell „Fonte dos Leões“ (1,34 M Dreiecke) auf 16 000 Dreiecke, 2K-Karten neu gebacken (Farbe/Normale/Rauheit/Metall, Albedo-Mittel 0,40, kein Schwarz), Drehpunkt auf Y = 0, 4,4 m Becken × 3,84 m Höhe (2,4 MB). Wasserhöhen und Ausgüsse in Blender gemessen (`LION_FOUNTAIN` in `world/fountain.ts`: Becken 0,335 m, große Schale 2,075 m, kleine Schale 3,11 m – je 2 cm über dem Steinboden; Löwenmäuler 1,46 m auf den Achsen, Schleier nur auf den Diagonalen, wo kein Löwe den Rand verdeckt). Das Wasser (`buildLionFountainWater`) nutzt die gebündelten Effekt-Teile `pool`/`flow`/`drops` – kein neues Programm-Schlüssel; der gespiegelte Himmel kommt jetzt aus der Tagespalette (`updateFountains(…, horizon, zenith)`), Beckenfarben je Brunnen als Uniforms. Kollision: Zylinder r 2,3 m (die Figur bleibt 2,65 m vor der Mitte stehen). Der Ziehbrunnen sucht seinen Platz am Rand des Platzes (`HARBOR.wellSpots`, Spiralsuche).
+- **Oberflächen:** `scripts/textures/build_harbor_textures.py` erzeugt 2K-Sätze (`_c`/`_n`/`_m`, `_m` = Eins, Rauheit, Höhe) und den Vertrag `tex/sets.json`; die Häuser wechseln über `setRealSurfaces` (nur Uniforms), Bohlen und Pflaster über Material-Tausch mit gleichen Programmen. Uniforms der Welt-Materialien liegen jetzt in einer WeakMap (`userData` wurde beim Klonen als JSON kopiert).
+- **Grenzen:** Hafen/Spielwelt neu <= 160 Programme (CLAUDE.md). Gemessen: Menü 92, Editor 108, Hafen 98 Programme, 0 Link-Fehler; Warmstart 6,58 – 6,79 s (4.9.6c-3 in derselben Sitzung 6,41 – 6,55 s); 0 Bytes Hafen vor dem Menü; Hafen-Speicher 635 MB (vorher 631); Bildzeit Platz 10,1 / Steg 7,3 / Schmiede 10,5 ms (vorher 9,7 / 7,6 / 10,3); 0 Konsolenfehler.
+- **Kurzmessung nach dem Brunnen:** Warmstart 6,54 / 6,66 / 6,76 s; 0 Bytes Hafen vor dem Menü, danach 22,1 MB in 29 Dateien (fertig 12,5 – 13,0 s nach dem Menü); Menü 92, Editor 108, Hafen 98 – 99 Programme, 0 Link-Fehler; Hafen-Speicher 636 – 640 MB; Bildzeit Platz 10,7 – 11,0 / Steg 6,9 – 7,8 / Schmiede 11,1 ms; 0 Konsolenfehler.
+- **Prüfung:** `tsc` sauber, 1 776 Tests grün (neu: `tests/harbor496d.test.ts`, mit Wasserhöhen und Brunnen-Kollision), 655/655 geschützte Dateien bit-gleich, Editor-Probe unter der Rauschgrenze, Prüfbögen `qa_tmp/496d/check.jpg` und `qa_tmp/496d/raw/f_sheet3.jpg`.
+
 ## 4.9.6c – Teil 3: echter Glanz in der Welt ohne Plastik-Look, aufrechte Haltung und natürliche Arme beim Stehen, Gehen, Joggen und Sprinten (09.12.2026)
 
 **Was du siehst**

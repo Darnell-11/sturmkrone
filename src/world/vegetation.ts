@@ -682,6 +682,28 @@ export function floraProto(biome: Biome, flora: FloraId, v: number): Proto {
   return fromEnv ?? cachedProto(id, (rnd) => MAKERS[flora](PAL[biome], rnd, k), spec);
 }
 
+/**
+ * 4.9.6d – Küste von Ankerglück: gedeckte Farben (Oliv, Moos, Ocker) statt Tropen-Grün; dieselben Modelle und Programme, nur andere Farben.
+ * `k` wählt die Variante frei (der dürre Strauch, Variante 4, ist hier erwünscht: keine glatten Kugelbüsche am Hafen).
+ */
+const HAFEN_PAL: Pal = {
+  trunk: '#6A5844', leaf: ['#5C6B3A', '#6A7642', '#525F36', '#7A8250'], bush: ['#5E6A3C', '#6C7446', '#7A7C4E'], grass: ['#7C7E4A', '#8C8752', '#6C7044'],
+  reed: '#B49E68', rock: ['#8C887E', '#9A958A', '#7C7870'], flowers: ['#D6CCA4', '#C49A4A', '#A86A54'],
+};
+export function coastFloraProto(flora: FloraId, k: number): Proto {
+  const spec = FLORA[flora];
+  const v = k % spec.variants;
+  const env = ENV_FLORA[flora];
+  const id = `hafen:${flora}:${v}`;
+  const fromEnv = env && hasEnv(`${env.name}_${v + 1}`) ? envProto(id, `${env.name}_${v + 1}`, envColors(HAFEN_PAL, flora, v), { ...spec, wind: env.wind * 0.8 }) : null;
+  return fromEnv ?? cachedProto(id, (rnd) => MAKERS[flora](HAFEN_PAL, rnd, v), spec);
+}
+/** Strandgras der Hafenküste (Blender `strandgras_1/2`) in Ocker und Oliv */
+export function coastGrassProto(v: number): Proto | null {
+  return envProto(`hafen:strandgras:${v % 2}`, `strandgras_${(v % 2) + 1}`, (role) => (role === 'fruit' ? '#CDBE8A' : role === 'leaf2' ? '#9A9058' : '#83854C'),
+    { surf: 'plant', near: 170, cast: false, outline: false, soft: true, wind: 0.16 });
+}
+
 // ---------- Belegung und Verteilung ----------
 
 /** Belegte Flächen in einem Raster: schnelle Antwort auf „ist hier frei?“, auch bei tausenden Pflanzen */

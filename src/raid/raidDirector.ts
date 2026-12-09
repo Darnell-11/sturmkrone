@@ -17,7 +17,7 @@ import type { TroopFoe } from '../entities/troops/squad';
 import type { DebrisSystem } from '../world/debris';
 import type { ParticleSystem } from '../world/particles';
 import type { SmokeSystem } from '../world/smoke';
-import type { IslandGround, Pier } from '../world/islandGround';
+import type { Blocker, IslandGround, Pier } from '../world/islandGround';
 import { audio } from '../audio/audio';
 import { Horde, hordePalette, HORDE_DMG, type HordeOrigin } from './horde';
 import { captainDef, RAID_BOSSES } from './raidBosses';
@@ -108,6 +108,8 @@ export class RaidDirector {
   readonly session: RaidInstanceSession;
   readonly layout: RaidLayout;
   world: RaidWorld | null = null;
+  /** 4.9.6d: Schiffs-Hindernisse der Hauptkarte während des Raids (danach zurück) */
+  private mainShipBlockers: Blocker[] | null = null;
   /** Die Verbände der Verteidiger (dichte Formationen, instanziert gezeichnet) */
   horde: Horde | null = null;
   private tracked: { e: Enemy; district: Origin; counted: boolean; key?: string }[] = [];
@@ -172,6 +174,8 @@ export class RaidDirector {
       host: { damage: (id, dmg, ammo) => this.damage(id, dmg, ammo) },
     });
     h.suspendMain(this.world, this.def);
+    // 4.9.6d: Schiffs-Hindernisse der Hauptkarte (Wrack vor Ankerglück) nach dem Raid zurück
+    this.mainShipBlockers = h.ground.shipBlockers;
     h.ground.shipBlockers = this.world.shipBlockers;
     h.combat.leaveIsland();
     // Verbände der Verteidiger: dieselbe Liste liest das Kampfsystem (Treffer, Fähigkeiten) und die eigenen Trupps (Gegner)
@@ -637,7 +641,8 @@ export class RaidDirector {
     n.raidEscorts = null;
     n.clear();
     h.setRaidPiers([]);
-    h.ground.shipBlockers = [];
+    h.ground.shipBlockers = this.mainShipBlockers ?? [];
+    this.mainShipBlockers = null;
     h.resumeMain();
     this.world?.dispose();
     this.world = null;

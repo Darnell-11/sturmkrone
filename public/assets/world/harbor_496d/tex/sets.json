@@ -1,0 +1,58 @@
+{
+ "planken": {
+  "size": 1.8,
+  "gain": 2.889,
+  "rough": 0.654,
+  "uv": true,
+  "src": "polyhaven.com/a/weathered_brown_planks",
+  "license": "CC0"
+ },
+ "pflaster": {
+  "size": 1.5,
+  "gain": 2.735,
+  "rough": 0.627,
+  "uv": true,
+  "src": "polyhaven.com/a/cobblestone_floor_04",
+  "license": "CC0"
+ },
+ "stein": {
+  "size": 2.5,
+  "gain": 3.524,
+  "rough": 0.522,
+  "uv": false,
+  "src": "polyhaven.com/a/castle_wall_slates",
+  "license": "CC0"
+ },
+ "putz": {
+  "size": 2.0,
+  "gain": 2.0,
+  "rough": 0.919,
+  "uv": false,
+  "src": "polyhaven.com/a/painted_plaster_wall",
+  "license": "CC0"
+ },
+ "ziegel": {
+  "size": 2.5,
+  "gain": 3.849,
+  "rough": 0.915,
+  "uv": false,
+  "src": "polyhaven.com/a/clay_roof_tiles_02",
+  "license": "CC0"
+ },
+ "schiefer": {
+  "size": 3.0,
+  "gain": 2.777,
+  "rough": 0.845,
+  "uv": false,
+  "src": "polyhaven.com/a/roof_slates_02",
+  "license": "CC0"
+ },
+ "balken": {
+  "size": 0.5,
+  "gain": 3.263,
+  "rough": 0.51,
+  "uv": false,
+  "src": "polyhaven.com/a/rough_wood",
+  "license": "CC0"
+ }
+}

@@ -165,6 +165,10 @@ const POOL: ShaderPart = {
       uniform int uSrcN;
       uniform float uR;
       uniform float uHole;
+      uniform vec3 uDeep;
+      uniform vec3 uShallow;
+      uniform vec3 uSkyRef;
+      uniform float uRefl;
       varying vec2 vP;
       varying vec3 vW;
       float skRipple(vec2 p) {
@@ -192,13 +196,13 @@ const POOL: ShaderPart = {
         float fres = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 3.0);
         // Tiefenfarbe: außen heller und türkis (flach), innen dunkler
         float t = clamp(r / uR, 0.0, 1.0);
-        vec3 deep = vec3(0.04, 0.27, 0.35), shallow = vec3(0.16, 0.62, 0.68);
-        vec3 col = mix(deep, shallow, smoothstep(0.1, 1.0, t) * 0.8 + 0.1);
+        // Farben je Becken (Uniforms), Himmel aus der Tageszeit (Horizont/Zenit, updateFountains)
+        vec3 col = mix(uDeep, uShallow, smoothstep(0.1, 1.0, t) * 0.8 + 0.1);
         // Lichtmuster (Brechung auf dem Beckenboden)
         float c1 = sin(vP.x * 9.0 + h0 * 6.0 + uTime * 1.1) * sin(vP.y * 8.0 - h0 * 5.0 - uTime * 0.9);
         col += vec3(0.05, 0.12, 0.12) * smoothstep(0.35, 0.95, c1);
         // Himmel im Wasser
-        col = mix(col, vec3(0.66, 0.82, 0.96), fres * 0.6);
+        col = mix(col, uSkyRef, fres * uRefl);
         // Glanzlicht der Sonne
         vec3 L = normalize(vec3(0.45, 0.8, 0.35));
         float sp = pow(max(dot(reflect(-L, n), V), 0.0), 90.0);

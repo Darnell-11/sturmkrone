@@ -18,6 +18,7 @@ import {
   TorusGeometry,
   Vector3,
   type Material,
+  type Object3D,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { IslandDef } from '../data/regions';
@@ -37,6 +38,7 @@ import type { GlowPlaced } from '../render/glow';
 import { hasArch as hasArchModel, hasArch, archGroup } from './envModels';
 import { buildFountain } from './fountain';
 import { clamp01 } from '../core/mathUtil';
+import { HARBOR, HARBOR_DIMS, layoutHarbor496d, type HarborLayout } from './harbor496d';
 
 // verwitterter Putz und satte, gedeckte Dachfarben (Hafenstadt, kein Ferienort)
 const WALLS = ['#E2D6BC', '#D4BF9A', '#C9CFD0', '#DCC4B0', '#CDD2BE'];
@@ -52,6 +54,8 @@ export interface TownBuild {
   glows: GlowPlaced[];
   /** Straßen in Weltkoordinaten (Mittellinie, Breite): Bewohner gehen darauf spazieren */
   streets: { pts: [number, number][]; w: number }[];
+  /** 4.9.6d: Hafen-Umbau (Orte, Kollider, Platzhalter, Steg- und Pflaster-Material); die Modelle hängt `applyHarbor496d` nach dem Hauptmenü an */
+  harbor: HarborLayout;
 }
 
 /** Gebäude: Wände, Satteldach, Tür, Fenster, Fundament */
@@ -370,7 +374,7 @@ function plazaMesh(r: number, cx: number, cz: number, groundAt: (x: number, z: n
 }
 
 /** Baut Ankerglück auf der Stadtinsel. Liefert die Gruppe und trägt Hindernisse in die Insel ein. */
-export function buildTown(def: IslandDef, walk: WalkIsland, groundAt: (x: number, z: number) => number): TownBuild {
+export function buildTown(def: IslandDef, walk: WalkIsland, groundAt: (x: number, z: number) => number, seabed?: (x: number, z: number) => number): TownBuild {
   setYardCompact(true); // enge Höfe: nichts ragt von den Häusern in die Straße
   const group = new Group();
   const lights: Mesh[] = [];
@@ -380,6 +384,10 @@ export function buildTown(def: IslandDef, walk: WalkIsland, groundAt: (x: number
   const lampMat = new MeshBasicMaterial({ color: new Color(4, 2.6, 1) });
   const plinthMat = toon('#8E8576');
   const cx = def.x, cz = def.z;
+  // 4.9.6d: Hafen-Umbau – Orte und Kollider entstehen hier (Daten), die Modelle kommen nach dem Hauptmenü (world/harbor496d.ts)
+  const harbor: HarborLayout = { places: [], pierBlockers: [], shipBlockers: [], old: [], plank: null, cobbles: [], fountainBlocker: null, smoke: null, glow: null };
+  /** Platzhalter, die die Modelle ersetzen: bleiben aus dem Verschmelzen heraus, damit sie sich ausblenden lassen */
+  const oldParts: Object3D[] = [];
   // Marktplatz: runde, eingeebnete Fläche (Radius 16,5) mit weichem Übergang in den Hang
   walk.addPad?.(cx, cz, 33, 33, 0, 7, true);
   /**
@@ -470,6 +478,7 @@ export function buildTown(def: IslandDef, walk: WalkIsland, groundAt: (x: number
   const plank = new Mesh(deck, toon({ color: '#B08A58', map: plankTexture(), puddles: 0.6, ...toonPbr(plankTexture(), { strength: 1.2, rough: 0.82, roughVar: 0.2, ao: 0.7 }) }));
   plank.position.set(0, 1.5, 0);
   pier.add(plank);
+  harbor.plank = plank.material as Material;
   for (let i = 0; i < 16; i++) for (const s of [-1, 1]) {
     const post = new Mesh(new CylinderGeometry(0.22, 0.25, 5, 6), toon('#5A3A22'));
     post.position.set(s * 2.4, -0.8, -38 + i * 5.2);
@@ -485,12 +494,14 @@ export function buildTown(def: IslandDef, walk: WalkIsland, groundAt: (x: number
       crate.position.set(cx + (i % 2 ? 1.6 : -1.6), 1.65, cz - def.r - 4 - i * 6);
       crate.rotation.y = i;
       group.add(crate);
+      oldParts.push(crate);
       continue;
     }
     const crate = new Mesh(new BoxGeometry(1.1, 1.1, 1.1), toon({ color: '#9A6A3A', map: crateTexture(), ...toonPbr(crateTexture(), { strength: 1.2, rough: 0.82, roughVar: 0.2, ao: 0.7 }) }));
     crate.position.set(cx + (i % 2 ? 1.6 : -1.6), 2.2, cz - def.r - 4 - i * 6);
     crate.rotation.y = i;
     group.add(crate);
+    oldParts.push(crate);
   }
 
   // Wichtige Gebäude
@@ -505,10 +516,23 @@ export function buildTown(def: IslandDef, walk: WalkIsland, groundAt: (x: number
   const anvil = new Mesh(new BoxGeometry(1.2, 0.8, 0.6), toon({ color: '#3A3A44', spec: 1 }));
   anvil.position.set(-1, 0.4, 6);
   smithy.add(chimney, forge, anvil);
-  place(smithy, 38, 14, -Math.PI / 2, [7.4, 5.6]);
-  extra(38, 14, -Math.PI / 2, -1, 6, 0.75);
-  extra(38, 14, -Math.PI / 2, -3, 5, 0.75);
+  // 4.9.6d: die Schmiede des Hafen-Umbaus (8,3 × 9,2 m, offene Front zum Platz) ersetzt die alte am selben Ort. Einebnung und Kollider
+  // (exakter Außenquader) gelten schon jetzt; die alte steht nur, bis die Modelle nach dem Hauptmenü da sind
+  {
+    const yaw = -Math.PI / 2, fs = HARBOR.forgeScale;
+    const w = HARBOR_DIMS.schmiede[0] * fs, d = HARBOR_DIMS.schmiede[1] * fs, wx = cx + 38, wz = cz + 14;
+    walk.addPad?.(wx, wz, w + 0.8, d + 0.8, yaw, 2);
+    const y = rectRange(wx, wz, yaw, w, d).mn;
+    smithy.position.set(wx, y, wz);
+    smithy.rotation.y = yaw;
+    group.add(smithy);
+    walk.blockers.push(boxBlocker(wx, wz, w, d, yaw));
+    harbor.places.push({ kind: 'schmiede', x: wx, y, z: wz, yaw, s: fs, roll: 0, pitch: 0 });
+    oldParts.push(smithy);
+  }
   smoke.push(new Vector3(cx + 38 - 2, groundAt(cx + 38, cz + 14) + 8, cz + 14 + 3));
+  harbor.smoke = smoke[smoke.length - 1];
+  harbor.glow = forge;
 
   // Werft: Schiffsgerippe und Kran
   const yard = new Group();
@@ -579,6 +603,8 @@ export function buildTown(def: IslandDef, walk: WalkIsland, groundAt: (x: number
   const modelFountain = hasArchModel('brunnen') ? buildFountain() : null;
   if (modelFountain) {
     place(modelFountain, 0, 2, 0, 3.55);
+    harbor.fountainBlocker = walk.blockers[walk.blockers.length - 1];
+    oldParts.push(modelFountain);
   } else {
     const fountain = new Group();
     const basin = new Mesh(new CylinderGeometry(3, 3.3, 0.9, 20), toon('#C8C0B0'));
@@ -597,6 +623,15 @@ export function buildTown(def: IslandDef, walk: WalkIsland, groundAt: (x: number
     finial.position.y = 2.95;
     fountain.add(basin, water, column, bowl, bowlWater, finial);
     place(fountain, 0, 2, 0, 3.4);
+    harbor.fountainBlocker = walk.blockers[walk.blockers.length - 1];
+    oldParts.push(fountain);
+  }
+  // 4.9.6d: Löwenbrunnen (Meshy, 4,4 m Becken) statt des alten Springbrunnens am selben Ort; ein Löwe blickt zum Hafen (−z). Er steht auf dem
+  // tiefsten Punkt unter dem Becken (nichts schwebt), der Kollider schrumpft beim Tausch auf `HARBOR.fountainR`
+  {
+    let fy = groundAt(cx, cz + 2);
+    for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; fy = Math.min(fy, groundAt(cx + Math.cos(a) * 2.2, cz + 2 + Math.sin(a) * 2.2)); }
+    harbor.places.push({ kind: 'fontaene', x: cx, y: fy, z: cz + 2, yaw: 0, s: 1, roll: 0, pitch: 0 });
   }
 
   // Hafentor und Hafenmauer: Torhaus über der Hauptstraße, Zinnenmauern und Rundtürme links und rechts
@@ -768,7 +803,14 @@ export function buildTown(def: IslandDef, walk: WalkIsland, groundAt: (x: number
   }
   for (const [x, z, col] of [[-15, 10, '#A8322A'], [15, -9, '#1F4E79'], [-9, -15, '#E3B04B']] as const) place(flagPole(col), x, z, 0.6, 0.3);
 
-  mergeByMaterial(group, new Set([crystal, forge]));
+  // 4.9.6d: Steg- und Kai-Ausstattung, Küstenfelsen, Wrack und Strandgut (gegen alle bis hier eingetragenen Hindernisse geprüft)
+  layoutHarbor496d({ cx, cz, r: def.r, seabed: seabed ?? groundAt, walk, streetDist: (x, z) => distToStreets(x, z, -1) }, harbor);
+  const keep = new Set<Mesh>([crystal, forge]);
+  for (const o of oldParts) {
+    o.traverse((m) => { if ((m as Mesh).isMesh && m !== forge) { keep.add(m as Mesh); harbor.old.push(m); } });
+    harbor.old.push(o);
+  }
+  mergeByMaterial(group, keep);
   // Fenster und Laternen: je ein zusammengefasstes Mesh, ohne Kontur und Schatten
   const glow = group.children.filter((c) => (c as Mesh).isMesh && ((c as Mesh).material === windowMat || (c as Mesh).material === lampMat)) as Mesh[];
   for (const m of glow) { m.userData.noOutline = true; m.castShadow = false; m.receiveShadow = false; }
@@ -781,6 +823,7 @@ export function buildTown(def: IslandDef, walk: WalkIsland, groundAt: (x: number
   const layered = (k: number) => {
     const m = cloneToon(cobble);
     m.polygonOffset = true; m.polygonOffsetFactor = -1 - k; m.polygonOffsetUnits = -2 - k * 2;
+    harbor.cobbles.push(m);
     return m;
   };
   // Randstreifen aus festgetretener Erde unter dem Pflaster: die Straße wirkt eingebettet statt aufgeklebt
@@ -788,7 +831,7 @@ export function buildTown(def: IslandDef, walk: WalkIsland, groundAt: (x: number
   STREETS.forEach((st, i) => group.add(roadMesh(st.pts, st.w, cx, cz, groundAt, layered(i + 1))));
   group.add(plazaMesh(16, cx, cz, groundAt, layered(0)));
   setYardCompact(false);
-  return { group, lights: glow, crystal, smoke, glows: townGlows, streets: STREETS.map((st) => ({ pts: st.pts.map(([px, pz]) => [cx + px, cz + pz] as [number, number]), w: st.w })) };
+  return { group, harbor, lights: glow, crystal, smoke, glows: townGlows, streets: STREETS.map((st) => ({ pts: st.pts.map(([px, pz]) => [cx + px, cz + pz] as [number, number]), w: st.w })) };
 }
 
 /** Statische Teile pro Material zusammenfassen (wenige Zeichenaufrufe) */
