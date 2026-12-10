@@ -1862,6 +1862,12 @@ export const worldLight = {
   sat: { value: 0.74 },
   /** Nässe an der Wasserlinie (Pfähle, Stege, Rümpfe, Felsen ohne eigenes Bodenmuster): dunkler und glatter bis ~1,5 m über dem Meer */
   shore: { value: 0.85 },
+  /**
+   * 4.9.6e-1c Warm/Kalt-Tageslicht (nur Welt-Materialien, Figuren unberührt): Farbe der Sonne (warmes Karibik-Gold) und des Himmels-/Umgebungslichts
+   * (kühles Blau in den Schatten) als Faktor auf das jeweilige Licht; die Umgebung setzt beide aus `worldDaylight` (Nacht, Sturm: Weiß)
+   */
+  sunTint: { value: new Color(1, 1, 1) },
+  skyTint: { value: new Color(1, 1, 1) },
 };
 
 /**
@@ -1891,6 +1897,54 @@ const WORLD_DETAIL_GLSL = /* glsl */ `
   diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, uSkSat);
 `;
 
+/** 4.9.6e-1c – Hafen-Feinschliff: Rauschen im Inselraum (Objektraum der Stadt-Netze: |x| < 200 m, kein Float-Rauschen) */
+const HARBOR_PARS_GLSL = /* glsl */ `
+uniform vec4 uSkHv;
+uniform vec4 uSkHv2;
+uniform sampler2D uSkHvTex;
+uniform vec3 uSkSunTint;
+uniform vec3 uSkSkyTint;
+varying float vSkHv;
+float skHvWet = 0.0;
+float skHvH(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float skHvN(vec3 x) {
+  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(skHvH(i), skHvH(i + vec3(1, 0, 0)), f.x), mix(skHvH(i + vec3(0, 1, 0)), skHvH(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(skHvH(i + vec3(0, 0, 1)), skHvH(i + vec3(1, 0, 1)), f.x), mix(skHvH(i + vec3(0, 1, 1)), skHvH(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float skHvF(vec3 p) { return skHvN(p) * 0.55 + skHvN(p * 2.13 + 7.1) * 0.3 + skHvN(p * 4.71 + 2.3) * 0.15; }
+`;
+
+/**
+ * 4.9.6e-1c – Havanna-Putz und Natursteinpflaster (nach Farbe und Detail, vor der Beleuchtung). Putz: an Flecken aus Inselraum-Rauschen schimmert
+ * der Bruchstein-Satz durch (dunkler Bruchrand), zum Mauerfuß hin mehr (vSkHv = 1 am Boden, 0 ab 1,3 m); Sockel-Schmutz dunkelt und befeuchtet
+ * den Mauerfuß. Boden: großflächiges Farbspiel der Steine, nasse glänzende Flecken nach vSkHv (Brunnen, Kai, Rinnen). Sättigung je Material zuletzt.
+ */
+const HARBOR_COLOR_GLSL = /* glsl */ `
+  if (uSkHv.y > 0.0) {
+    vec3 skHp = vSkObj * 0.42;
+    float skHn = skHvF(skHp + vec3(0.0, vSkObj.y * 0.35, 0.0));
+    float skHt = 0.7 - 0.3 * vSkHv;
+    float skHm = smoothstep(skHt, skHt + 0.035, skHn) * uSkHv.y;
+    float skHr = (smoothstep(skHt - 0.07, skHt, skHn) - smoothstep(skHt + 0.01, skHt + 0.05, skHn)) * uSkHv.y;
+    vec3 skSt = skRealTex(uSkHvTex, vSkObj * (uSkHv2.z / max(uSkForgeP.x, 1e-4)), normalize(vSkObjN)).rgb * uSkHv2.y;
+    diffuseColor.rgb = mix(diffuseColor.rgb, skSt * vec3(0.98, 0.93, 0.85), skHm);
+    diffuseColor.rgb *= 1.0 - 0.4 * skHr;
+    skRoughK *= mix(1.0, 1.08, skHm);
+  }
+  if (uSkHv.w > 0.0) {
+    float skHg = vSkHv * vSkHv * uSkHv.w;
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.5, 0.52, 0.5), skHg);
+    skHvWet = max(skHvWet, skHg * 0.4);
+  }
+  if (uSkHv.z > 0.0) {
+    float skHa = skHvF(vec3(vSkObj.xz * 0.09, 1.7)), skHb = skHvN(vec3(vSkObj.xz * 0.55, 4.2));
+    diffuseColor.rgb *= mix(vec3(0.72, 0.7, 0.68), vec3(1.14, 1.08, 0.98), skHa) * (0.86 + 0.28 * skHb) * mix(1.0, 1.0, uSkHv.z);
+    skHvWet = max(skHvWet, smoothstep(0.32, 0.62, vSkHv * (0.55 + 0.9 * skHvF(vec3(vSkObj.xz * 0.35, 9.0)))) * uSkHv.z);
+  }
+  if (uSkHv2.x != 1.0) diffuseColor.rgb = max(mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, uSkHv2.x), 0.0);
+`;
+
 const WORLD_BUMP_GLSL = /* glsl */ `
   if (skDetA > 0.0) {
     vec3 skSx = dFdx(-vViewPosition), skSy = dFdy(-vViewPosition);
@@ -1916,6 +1970,8 @@ const WORLD_WET_GLSL = /* glsl */ `
     diffuseColor.rgb *= 1.0 - skWetK * 0.3 * (1.0 - metalnessFactor);
     diffuseColor.rgb *= 1.0 - 0.62 * skPud;
     normal = normalize(mix(normal, skWN, skPud));
+    // 4.9.6e-1c: feuchte Flecken (Brunnen, Kai, Rinnen) und Mauerfuß: glatter (Rauheit ~0,2) und dunkler, aber keine Pfütze
+    if (skHvWet > 0.0) { roughnessFactor = mix(roughnessFactor, uSkHv2.w, skHvWet); diffuseColor.rgb *= 1.0 - 0.3 * skHvWet * (1.0 - metalnessFactor); }
   }
 `;
 
@@ -1928,12 +1984,17 @@ const WORLD_IBL_GLSL = /* glsl */ `
     // 4.9.6c-3 Rauheits-Schutz: eine raue Keule sieht ringsum Häuser, Boden und Mikro-Schatten der eigenen Körnung, nicht den freien Himmel der
     // Karte – trockene, raue Flächen (Planken, Pflaster, Putz, Dächer, Wiese, Sand) spiegeln ihn nur gedämpft; nasse (Rauheit < 0,5), Metall und Glas voll
     float skDry = mix(1.0, uSkDrySpec, smoothstep(0.5, 0.8, material.roughness));
+    // 4.9.6e-1c: Himmelslicht je Material (matte Hafenflächen 0,35 – 0,5 gegen den Kalkschleier; Metall und Nasses behalten das volle Licht)
+    // und kühler Himmel (Warm/Kalt-Kontrast zur goldenen Sonne)
+    float skEnvK = mix(uSkHv.x, 1.0, clamp(max(metalnessFactor, max(skHvWet, max(skWetK, skPud))), 0.0, 1.0));
+    // Innenräume (Himmelslicht-Faktor unter 0,4): auch das Halbkugel-Licht gedämpft (0,2 → 55 %), damit Kamin, Kerzen und Laternen tragen
+    irradiance *= uSkSkyTint * clamp(0.55 + (skEnvK - 0.2) * 2.25, 0.55, 1.0);
     if (uEnvOn > 0.5) {
       irradiance *= uSkHemiW;
-      iblIrradiance += PI * textureCubeUV(uSkEnv, skNw, 1.0).rgb * uEnvI * uSkIblW;
-      radiance += textureCubeUV(uSkEnv, skRv, material.roughness).rgb * uEnvI * uSkSpecW * skDry;
+      iblIrradiance += PI * textureCubeUV(uSkEnv, skNw, 1.0).rgb * uEnvI * uSkIblW * skEnvK * uSkSkyTint;
+      radiance += textureCubeUV(uSkEnv, skRv, material.roughness).rgb * uEnvI * uSkSpecW * skDry * skEnvK;
     } else {
-      radiance += mix(uEnvLow, uEnvHigh, clamp(skRv.y * 0.5 + 0.5, 0.0, 1.0)) * uEnvI * uSkSpecW * skDry;
+      radiance += mix(uEnvLow, uEnvHigh, clamp(skRv.y * 0.5 + 0.5, 0.0, 1.0)) * uEnvI * uSkSpecW * skDry * skEnvK;
     }
   }
 `;
@@ -1989,6 +2050,11 @@ function patchWorld(mat: MeshStandardMaterial, p: WorldPatch) {
     uSkForge: { value: null as Texture | null },
     uSkRock: { value: null as Texture | null },
     uSkRealP: { value: new Vector4(0, 1, 0, 0) },
+    // 4.9.6e-1c Hafen-Feinschliff, neutral = aus (`harborMaterial` gibt Kopien eigene Werte): x Himmelslicht/Spiegelung, y abblätternder Putz,
+    // z Boden (Farbspiel, nasse Flecken), w Sockel-Schmutz; zweiter Satz: x Sättigung, y Helligkeit und z Kantenlänge (1/m) des Bruchsteins, w Nass-Rauheit
+    uSkHv: { value: new Vector4(1, 0, 0, 0) },
+    uSkHv2: { value: new Vector4(1, 1, 1, 0.2) },
+    uSkHvTex: { value: null as Texture | null },
   };
   // nicht in userData: `clone()` kopiert userData als JSON (Texturen würden dabei als Bild serialisiert); Kopien teilen die Uniforms über cloneToon
   worldU.set(mat, u);
@@ -1996,7 +2062,10 @@ function patchWorld(mat: MeshStandardMaterial, p: WorldPatch) {
     // geteilte Texturen erst beim Übersetzen holen (dann steht der Startsatz der Schmiede bereit)
     u.uSkForge.value ??= forgeR && p.surf >= 0 ? forgeSet(p.forge!).orm : blankForge();
     u.uSkRock.value ??= slopeR ? forgeSet(p.slope!).orm : blankForge();
+    u.uSkHvTex.value ??= blankForge();
     Object.assign(shader.uniforms, u);
+    shader.uniforms.uSkSunTint = worldLight.sunTint;
+    shader.uniforms.uSkSkyTint = worldLight.skyTint;
     shader.uniforms.uWet = wetShared.uWet;
     shader.uniforms.uPuddle = wetShared.uPuddle;
     shader.uniforms.uRain = wetShared.uRain;
@@ -2037,6 +2106,8 @@ varying vec3 vSkWorld;
 varying vec3 vSkLoc;
 varying vec3 vSkObj;
 varying vec3 vSkObjN;
+attribute float aSkHv;
+varying float vSkHv;
 #ifdef SK_CAP
 attribute float aEdge;
 varying float vSkEdge;
@@ -2047,6 +2118,7 @@ varying vec3 vSkFxPos;
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvSkObjN = objectNormal;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vSkVc = color;
+vSkHv = aSkHv;
 vSkLoc = position;
 vSkObj = position * length(modelMatrix[1].xyz);
 #ifdef SK_CAP
@@ -2102,6 +2174,7 @@ uniform sampler2D uSkRock;
 uniform vec3 uSkSlopeP;
 uniform vec3 uSkSlopeC;
 uniform float uSkSlopeOn;
+${HARBOR_PARS_GLSL}
 #ifdef SK_CAP
 varying float vSkEdge;
 #endif
@@ -2115,14 +2188,14 @@ ${MICRO_PARS_GLSL}
 ${FX_PARS_GLSL}
 #endif`)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n#ifdef SK_FX\nif (uDissolve > 0.0 && skFxNoise() < uDissolve) discard;\nif (uSkNear > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uSkNear) discard;\n#endif')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= mix(vec4(1.0), vSkVc, uSkVc);\nif (uSkRealP.x > 0.5) diffuseColor.rgb *= skRealTex(uSkRock, vSkObj, normalize(vSkObjN)).rgb * uSkRealP.y;\n' + WORLD_DETAIL_GLSL)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= mix(vec4(1.0), vSkVc, uSkVc);\nif (uSkRealP.x > 0.5) diffuseColor.rgb *= skRealTex(uSkRock, vSkObj, normalize(vSkObjN)).rgb * uSkRealP.y;\n' + WORLD_DETAIL_GLSL + HARBOR_COLOR_GLSL)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (uSkFlat > 0.5) normal = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + WORLD_BUMP_GLSL + MICRO_FRAG_GLSL)
       .replace('#include <lights_physical_fragment>', WET_PRE_GLSL.replace('if (uPuddle > 0.002) {', 'if (uPuddle * uPuddleAmt > 0.002) {') + WORLD_WET_GLSL + '#include <lights_physical_fragment>')
       // Laternen: Punktlichter etwas kräftiger und mit weichem Lichthof (warme Lichtinseln auf Stegen, Mauern und Rümpfen);
       // Sonne/Mond (alle Richtungslichter samt CSM-Kaskaden) tragen das Welt-Licht über `uSkSunW`, damit Schlagschatten lesbar bleiben
       // 4.9.6c-3: mit DFG-Tabelle (`pbrLightsBegin`) – ohne sie hatte die Welt seit 4.9.6a keinen Glanz und keine Himmelsspiegelung
-      .replace('#include <lights_fragment_begin>', pbrLightsBegin())
+      .replace('#include <lights_fragment_begin>', pbrLightsBegin().split('directLight.color *= uSkSunW;').join('directLight.color *= uSkSunW * uSkSunTint;'))
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + WORLD_IBL_GLSL + 'irradiance += skLampAmb;\n')
       .replace('#include <opaque_fragment>', WORLD_OUT_GLSL + `#include <opaque_fragment>
 if (uReflect > 0.0) gl_FragColor.a = mix(1.0 - 0.4 * clamp(uReflect, 0.0, 1.0), 1.0, uSkMaskOff);
@@ -2131,7 +2204,7 @@ if (skPud > 0.05) gl_FragColor.a = min(gl_FragColor.a, mix(1.0 - 0.38 * skPud, 1
   const key = `sk-pbr-2${cap ? 'c' : ''}${p.fx ? 'f' : ''}`;
   mat.customProgramCacheKey = () => key + (isWind(mat) ? 'w' : '');
   // fehlende Attribute (Eckpunktfarbe, Wind, Wiesenrand) lesen sich als Weiß bzw. 0
-  (mat as unknown as { defaultAttributeValues: Record<string, number[]> }).defaultAttributeValues = { color: [1, 1, 1, 1], aWind: [0], aEdge: [0] };
+  (mat as unknown as { defaultAttributeValues: Record<string, number[]> }).defaultAttributeValues = { color: [1, 1, 1, 1], aWind: [0], aEdge: [0], aSkHv: [0] };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
@@ -2655,6 +2728,42 @@ export function realSurfaceStats(): Record<string, number> {
   const n: Record<string, number> = {};
   forEachToon((m) => { const k = m.userData.skReal as string | undefined; if (k && realSets.has(k as RealKind)) n[k] = (n[k] ?? 0) + 1; });
   return n;
+}
+
+/** 4.9.6e-1c – Werte des Hafen-Feinschliffs (alle optional, neutral = aus) */
+export interface HarborLook {
+  /** Himmelslicht und Spiegelung (envMapIntensity): matt 0,35 – 0,5, Metall/Nasses bleiben voll */
+  env?: number;
+  /** abblätternder Putz: Anteil 0 … 1, Bruchstein-Satz (Farbe), dessen Helligkeit und Kantenlänge (m) */
+  peel?: number; peelTex?: Texture | null; peelGain?: number; peelSize?: number;
+  /** Boden: Farbspiel und nasse Flecken nach Attribut `aSkHv` */
+  ground?: number;
+  /** Sockel-Schmutz nach Attribut `aSkHv` (1 am Boden) */
+  grime?: number;
+  /** Sättigung (1 = unverändert) */
+  sat?: number;
+  /** Rauheit nasser Flecken */
+  wetRough?: number;
+}
+interface HarborU { uSkHv: { value: Vector4 }; uSkHv2: { value: Vector4 }; uSkHvTex: { value: Texture | null } }
+/**
+ * Eigene Kopie eines Welt-Materials mit eigenen Feinschliff-Werten (gleicher Programm-Schlüssel, kein neues Programm): das Grundmaterial aus dem
+ * Toon-Cache (geteilt mit Menü, Inseln, Editor-Bühnen) bleibt unberührt. Wieder aufrufbar auf einer Kopie (neue Werte überschreiben).
+ */
+export function harborMaterial<T extends Material>(src: T, look: HarborLook): T {
+  const c = cloneToon(src);
+  const hv: HarborU = {
+    uSkHv: { value: new Vector4(look.env ?? 1, look.peel ?? 0, look.ground ?? 0, look.grime ?? 0) },
+    uSkHv2: { value: new Vector4(look.sat ?? 1, look.peelGain ?? 1, 1 / Math.max(0.1, look.peelSize ?? 1), look.wetRough ?? 0.2) },
+    uSkHvTex: { value: look.peelTex ?? null },
+  };
+  const base = c.onBeforeCompile;
+  c.onBeforeCompile = (sh, r) => {
+    base.call(c, sh, r);
+    hv.uSkHvTex.value ??= blankForge();
+    Object.assign(sh.uniforms, hv);
+  };
+  return c;
 }
 
 /** Kopie eines Toon-Materials, die Anime-Shading und Schatten-Schalter behält (clone() verliert beides) */

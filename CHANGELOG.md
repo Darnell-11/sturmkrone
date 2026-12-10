@@ -1,5 +1,44 @@
 # Was ist neu
 
+## 4.9.6e – Teil 1c: Licht mit Charakter, Putz mit Geschichte, Türen mit Treppen (10.12.2026)
+
+**Was du siehst**
+- **Licht:** Die Sonne ist goldener, die Schatten sind kühl-blau. Matte Flächen spiegeln weniger Himmel, darum verschwindet der milchige Kalkschleier. Metall und nasser Stein glänzen weiter voll. Die Palette ist satter; der bunte Kolonialbau (Haus 11) ist etwas entsättigt und passt jetzt zu seinen Nachbarn.
+- **Putz und Pflaster:**
+  - Havanna-Putz: Stellenweise blättert der Putz ab und Bruchstein schaut durch, zum Mauerfuß hin mehr. Die unteren 1,3 m sind dunkel und feucht.
+  - Das Pflaster ist dunkler Naturstein mit Farbspiel und nassen, glänzenden Flecken an Brunnen, Kai und Rinnen.
+- **Türen:** Alle 101 Haustüren sind erreichbar. 61 haben Treppen mit 2 bis 5 Stufen, Podest, Wangen und Geländer; dazu kommen Seitentreppen längs der Fassade und Kellerluken.
+- **Architektur:** Sparren und Traufen, Gesimse, Eckquader, Giebel, Bögen, Balkone mit Konsolen, Markisen und Schornsteine. Über den Gassen hängen Wäscheleinen und schmiedeeiserne Laternenbügel. Auf Augenhöhe stehen Bänke, Kisten, Fässer, Karren und Kübel an den Wänden, nie vor Türen.
+- **Brunnen und Plätze:** Der Löwenbrunnen ist 1,45-mal so groß und steht auf einem zweistufigen Achteck-Podest mit Kübeln und Pflasterringen. Markt und Galgenplatz sind gefüllt.
+- **Festungs-Kap:** Kugelstapel, ein Munitionsschuppen mit Fässern und Kisten, eine Geschützbank, Brandflecken, Taurollen, Banner und ein 11,5 m hoher Flaggenmast.
+- **Übergänge:** Im Piratenviertel führen dunkle Bohlenpfade über die Erde. Am Höhlenmund geht das Gras über Erde in Fels über.
+- **Taverne:** Auch bei Tag ist sie warm: hohe dunkle Vertäfelung, rauchiger Ocker-Putz, Deckenbalken, ein Läufer und ein Fass-Tisch mit Kerzen. Kamin, Kerzen und Laternen tragen das Licht.
+- **Kathedrale:** Bleisprossen in den Fenstern und Edelstein-Töne im Glas.
+
+**Was sich für dich ändert**
+- Von 22 135 Prüfpunkten liegt keiner über 6 cm (Füße sinken nirgends ein); keine Tür schwebt oder ist unerreichbar.
+- Es gibt keine neuen Modelle und keine neuen Downloads. Spielstand, Steuerung, Editor, Bewegung, Kamera und Klang bleiben unverändert.
+
+**Technik (für Entwickler)**
+- **Licht:**
+  - `WORLD_TINT` / `worldTint` in `data/lightLook.ts` färbt die Sonne warm und den Himmel kühl.
+  - `Environment` setzt `worldLight.sunTint/skyTint` (Nacht und Unwetter: Weiß).
+  - Figuren sind ausgenommen.
+- **Hafen-Materialien:**
+  - `harborMaterial(src, HarborLook)` in `render/toon.ts` legt Klone mit festem `customProgramCacheKey` an.
+  - Werte stehen in den Uniforms `uSkHv`/`uSkHv2`: Himmelslicht (`env`), abblätternder Putz (`peel`), Natursteinboden (`ground`), Sockel-Schmutz (`grime`), Sättigung (`sat`), Rauheit nasser Stellen.
+  - Je Modell steht der Look in `HARBOR_MODEL_LOOK` (`world/harbor496d.ts`); Innenräume haben Himmelslicht 0,2.
+  - Menü- und Editor-Programme bleiben unberührt.
+- **Türen:**
+  - `doorStairs`/`sideStairs` in `world/anker/ankerCity.ts`.
+  - Jede Wange und jede Stufe ist ein eigener Boden (`addAnkerFloor`); Podest- und Stufenböden beginnen in der Wand (−0,12 m).
+  - Tür-Audit: `qa_tmp/496e1c/doors.js`.
+- **Ausstattung:**
+  - `streetLife` in `world/anker/ankerProps.ts`: Wäscheleinen folgen ihrem Durchhang (Teilstücke längs z, geneigt), die Tücher haben eine Mittelfalte.
+  - Brunnen-Podest als Achteck (`octRing`).
+  - Piratenbohlen liegen nur auf ebenem Grund (Bogen ≤ 2,5 cm); ihre UV ist an der Maserung ausgerichtet.
+  - Niedrige Blocker brauchen `low` ≥ 0,62 (die Stufen-Regel überspringt sonst alles unter 0,55 m).
+
 ## 4.9.6e – Teil 1b: 28 neue Modelle, tieferes Licht, eingerichtete Räume (10.12.2026)
 
 **Was du siehst**

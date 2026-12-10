@@ -6,7 +6,7 @@
 // Vor dem Menü steht nur die grobe Silhouette aus dem Paket (`ankerCoarseTerrain`).
 import { BufferAttribute, BufferGeometry, Group, Mesh, type Material } from 'three';
 import { ANKER_BAKED } from '../../data/ankerBaked';
-import { fbm } from '../../data/ankerIsland';
+import { ANKER_PIRATE_ZONE, ANKER_SPOTS, fbm, pointInPoly } from '../../data/ankerIsland';
 import { ANKER_STAIRS, COB_LIFT, type AnkerFine } from './ankerField';
 
 const TILE = 64;
@@ -62,7 +62,7 @@ export function ankerCoarseTerrain(sand: Material, grass: Material): Group {
 
 /** Marching-Squares-Sammler einer Kachel: Eckpunkte des Rasters und Schnittpunkte auf Rasterkanten je einmal */
 class Layer {
-  pos: number[] = []; nor: number[] = []; uv: number[] = []; col: number[] = []; idx: number[] = [];
+  pos: number[] = []; nor: number[] = []; uv: number[] = []; col: number[] = []; hv: number[] = []; idx: number[] = [];
   private ids = new Map<number, number>();
   constructor(private f: AnkerFine, private nrm: Float32Array, private lift: number, private uvK: number) {}
   /** Rasterpunkt */
@@ -91,12 +91,24 @@ class Layer {
       this.uv.push(x * this.uvK, z * this.uvK);
       // Pflaster: großflächige Helligkeits- und Farbschwankung (alte, geflickte, ausgetretene Flächen) – bricht die Kachel-Wiederholung
       const k = 0.86 + 0.2 * fbm(x / 11, z / 11, 91) + 0.1 * fbm(x / 3.1, z / 3.1, 92), w = 0.04 * fbm(x / 23, z / 23, 93);
-      this.col.push(k + w, k, k - w);
+      // 4.9.6e-1c: sandig-staubiger Saum an Bordsteinen und Hauswänden (Feld `cob` = Abstand zum Pflasterrand in dm)
+      const cv = f.cob[a] + (f.cob[b] - f.cob[a]) * t, du = Math.max(0, Math.min(1, 1 - cv / 9)) * (0.55 + 0.45 * fbm(x / 1.7, z / 1.7, 94));
+      const ds = du * du * (3 - 2 * du);
+      this.col.push((k + w) * (1 + 0.3 * ds), k * (1 + 0.22 * ds), (k - w) * (1 + 0.06 * ds));
+      // nasse, glänzende Stellen: Kai (tief), Rinnsteine (Saum), Brunnenplatz – fleckig über Rauschen (aSkHv → Rauheit ≈ 0,2)
+      const yy = (f.h[a] + (f.h[b] - f.h[a]) * t) * 0.01, dF = Math.hypot(x - ANKER_SPOTS.brunnen[0], z - ANKER_SPOTS.brunnen[1]);
+      const n = fbm(x / 2.6, z / 2.6, 95), patch = Math.max(0, Math.min(1, (n - 0.56) * 4.5));
+      const wet = Math.max(patch * (yy < 2.1 ? 0.95 : cv < 7 ? 0.75 : 0.28), dF < 13 ? Math.max(0, Math.min(1, (13 - dF) / 5)) * (0.55 + 0.45 * patch) : 0);
+      this.hv.push(wet);
     }
     return this.pos.length / 3 - 1;
   }
   get empty() { return this.idx.length === 0; }
-  geo(): BufferGeometry { return finish(this.pos, this.nor, this.idx, this.uvK ? { uv: this.uv, col: this.col } : undefined); }
+  geo(): BufferGeometry {
+    const g = finish(this.pos, this.nor, this.idx, this.uvK ? { uv: this.uv, col: this.col } : undefined);
+    if (this.uvK) g.setAttribute('aSkHv', new BufferAttribute(new Float32Array(this.hv), 1));
+    return g;
+  }
 }
 
 /**
@@ -176,7 +188,9 @@ export function* ankerTerrainSteps(f: AnkerFine, m: AnkerTerrainMats): Generator
       nor.push(nrm[k * 3], nrm[k * 3 + 1], nrm[k * 3 + 2]);
       // nasser Ufersaum (dunkler, satter Sand knapp über und unter der Wasserlinie), festgetretene Erde im Piratenviertel und auf dem Pfad
       const wet = 1 - 0.3 * Math.max(0, 1 - Math.abs(y - 0.12) / 0.55) - (y < -0.4 ? 0.16 : 0);
-      const dk = f.dirt[k] / 255;
+      let dk = f.dirt[k] / 255;
+      // 4.9.6e-1c: Piratenviertel – fleckige, dunkle Trampelerde statt glattem Sand
+      if (y > 1.25 && pointInPoly(ANKER_PIRATE_ZONE, x0 + i, z0 + j)) dk = Math.max(dk, Math.min(1, 0.45 + 0.75 * fbm((x0 + i) / 4.8, (z0 + j) / 4.8, 98) * (0.7 + 0.3 * fbm((x0 + i) / 1.3, (z0 + j) / 1.3, 99))));
       // Böschungen in der Stadt (zu steil für Pflaster): dunkler Schutt statt hellem Sand
       const tk = f.cob[k] > -45 ? 0.56 : 1;
       // 4.9.6e-1b: weicher Übergang Gras → Sand – vor dem Rand der Wiese (Feld 80 … 128) wird der Sand erdig-oliv und dunkler, mit Rauschen

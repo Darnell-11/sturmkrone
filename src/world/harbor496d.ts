@@ -16,7 +16,7 @@ import {
   type BufferGeometry, type Material, type Mesh, type MeshStandardMaterial, type Texture } from 'three';
 import { preload } from '../core/preload';
 import { assetPool, geometryBytes } from '../core/assetStreamingPool';
-import { toon, type RealKind, type RealSurface } from '../render/toon';
+import { harborMaterial, toon, type HarborLook, type RealKind, type RealSurface } from '../render/toon';
 import { markWind } from '../render/wind';
 import { BufferAttribute, DoubleSide } from 'three';
 
@@ -46,6 +46,8 @@ export const HARBOR_DIMS: Record<HarborAsset, readonly [number, number, number]>
 export const HARBOR = {
   /** Löwenbrunnen in der Platzmitte: Kollider (Achteck 4,4 m, Eckpfosten bis 2,38 m – mit dem Figurenradius dicht) */
   fountainR: 2.3,
+  /** 4.9.6e-1c: Brunnen ×1,45 (Becken ≈ 6,4 m, Höhe ≈ 5,6 m) auf zwei Achteck-Stufen (Außenradius 5,3 / 4,35 m, je 0,25 m) */
+  fountain: { scale: 1.45, step: 0.25, tier1: 5.3, tier2: 4.35 },
   /** Kanonen-Rohr zeigt im Modell nach −x: Drehung, damit es aufs Meer (−z der Stadt) zeigt */
   cannonYaw: -Math.PI / 2,
   /** Steg: Höhe der Bohlen, halbe Breite */
@@ -53,7 +55,9 @@ export const HARBOR = {
   /** Wiese (Decke, Hang) und Strand der Hafeninsel: gedecktes Oliv statt Neon-Grün, warmer Sand statt fast Weiß */
   meadow: '#7E8650', meadow2: '#747C48', sand: '#E6CEA0',
   /** Tönung (Endmittel der Farbe, linear) für Steg-Bohlen und Pflaster */
-  plankTint: '#958069', cobbleTint: '#9C9486',
+  plankTint: '#958069',
+  /** 4.9.6e-1c: dunkleres, kontrastreiches Natursteinpflaster (vorher #9C9486; das Farbspiel kommt aus `harborMaterial`, ground = 1) */
+  cobbleTint: '#7F776B',
   /** Rauheit wie 4.9.6c-3 (trockenes Holz und Pflaster matt): Ziel-Mittel ÷ Mittel der Rauheitskarte */
   plankRough: 0.82,
   /** Pflaster wie `COBBLE_ROUGH` in town.ts (0,84) */
@@ -87,6 +91,16 @@ async function tex(name: string, color: boolean): Promise<Texture> {
 /** 4.9.6e-1b: Pflanzen im Passatwind – Ausschlag an der Spitze (m bei voller Windstärke); Gewicht wächst mit (Höhe ÷ Modellhöhe)^1,6 */
 export const HARBOR_WIND: Partial<Record<HarborAsset, number>> = { kokospalme: 0.34, dschungelbaum: 0.22, frangipani: 0.12, farn: 0.09, efeu: 0.04 };
 
+/**
+ * 4.9.6e-1c – Feinschliff je Modell: der bunte Kolonialbau (Nr. 11) etwas entsättigt und gedämpft, damit er verwittert zu den Nachbarn passt;
+ * Innenraum-Stücke (Kamin, Kronleuchter, Kerzen, Regal, Tresen, Tafel) fast ohne Himmelslicht
+ */
+export const HARBOR_MODEL_LOOK: Partial<Record<HarborAsset, HarborLook>> = {
+  kolonialhaus: { sat: 0.68, grime: 0 },
+  steinkamin: { env: 0.2 }, kronleuchter: { env: 0.3 }, kerzen: { env: 0.2 }, wandregal: { env: 0.2 }, tresen: { env: 0.2 }, tafel: { env: 0.2 },
+  hocker: { env: 0.25 }, tisch: { env: 0.25 }, krug: { env: 0.3 }, kirchenbank: { env: 0.3 }, lesepult: { env: 0.3 }, kelch: { env: 0.6 },
+};
+
 /** Modell als Teile (Geometrie in Modellraum, Material als Welt-Material über `toon`) */
 async function model(id: HarborAsset): Promise<ModelPart[]> {
   const g = await preload.loader.loadAsync(`${BASE}${id}.glb`);
@@ -97,10 +111,12 @@ async function model(id: HarborAsset): Promise<ModelPart[]> {
     if (!m.isMesh) return;
     const geo = m.geometry.clone().applyMatrix4(m.matrixWorld);
     const src = m.material as MeshStandardMaterial;
-    const mat = toon({
+    const base = toon({
       color: '#ffffff', map: src.map, normalMap: src.normalMap, normalScale: Math.abs(src.normalScale?.x ?? 1) * HARBOR.modelNormal, normalFlipY: (src.normalScale?.y ?? 1) < 0,
       roughnessMap: src.roughnessMap, metalnessMap: src.metalnessMap, roughness: src.roughnessMap ? 1 : src.roughness, metalness: src.metalnessMap ? 1 : 0,
     });
+    // 4.9.6e-1c: eigene Kopie (der Toon-Cache bleibt unberührt) mit mattem Himmelslicht; Metall-Pixel behalten über die Metallkarte das volle Licht
+    const mat = harborMaterial(base, { env: 0.45, ...HARBOR_MODEL_LOOK[id] });
     // 4.9.6e-1b: Blattkarten (glTF alphaMode MASK, z. B. Farn): ausgestanzt und beidseitig; Schatten stanzt three über alphaTest mit aus
     if (src.alphaTest > 0) { mat.alphaTest = 0.5; mat.side = DoubleSide; mat.shadowSide = DoubleSide; }
     const amp = HARBOR_WIND[id];
@@ -108,7 +124,7 @@ async function model(id: HarborAsset): Promise<ModelPart[]> {
       const pos = geo.attributes.position, h = Math.max(0.1, HARBOR_DIMS[id][2]), w = new Float32Array(pos.count);
       for (let i = 0; i < pos.count; i++) w[i] = amp * Math.pow(Math.min(1, Math.max(0, pos.getY(i) / h)), 1.6);
       geo.setAttribute('aWind', new BufferAttribute(w, 1));
-      markWind(mat);
+      markWind(base);  // das Grundmaterial: Programm-Schlüssel und Wind-Shader der Kopie fragen es ab
     }
     parts.push({ geo, mat });
   });

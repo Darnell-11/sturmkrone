@@ -154,6 +154,17 @@ function thickWall(L: Loc, ax: number, az: number, bx: number, bz: number, y0: n
       L.box('steinI', mid[0], q.v0, mid[2], 0.07, top - q.v0 + (q.arch ? R : 0), 0.16, yawW);
       for (const f of [0.25, 0.75]) { const m2 = pt(q.u0 + wl * f, q.v0, 0.5); L.box('steinI', m2[0], q.v0, m2[2], 0.035, top - q.v0, 0.14, yawW); }
       for (let j = 1; j * 1.56 < top - q.v0 + 0.3; j++) L.box('steinI', mid[0], q.v0 + j * 1.56 - 0.03, mid[2], wl, 0.06, 0.14, yawW);
+      // 4.9.6e-1c: Bleiruten zwischen allen Feldern (dunkel, 2,5 cm), dazu Speichen im Bogen – liest sich als echtes Bleiglas
+      B.tint([0.05, 0.05, 0.055]);
+      for (let h = 1; h < nc; h++) { if (h === 2) continue; const m2 = pt(q.u0 + cw * h, q.v0, 0.5); L.box('steinI', m2[0], q.v0, m2[2], 0.025, top - q.v0, 0.13, yawW); }
+      for (let j = 1; j < nb; j++) { const v = q.v0 + ((top - q.v0) * j) / nb; L.box('steinI', mid[0], v - 0.0125, mid[2], wl, 0.025, 0.13, yawW); }
+      if (q.arch) for (let i = 1; i < 8; i++) {
+        const t = Math.PI * (1 - i / 8), ex = Math.cos(t), ey = Math.sin(t), px = -ey * 0.0125, py = ex * 0.0125;
+        for (const [k, sg] of [[0.43, 1], [0.57, -1]] as const) {
+          const nn: V3 = [nx * sg, 0, nz * sg];
+          L.quad('steinI', pt(uc + px, top + py, k), pt(uc - px, top - py, k), pt(uc + R * ex - px, top + R * ey - py, k), pt(uc + R * ex + px, top + R * ey + py, k), nn);
+        }
+      }
     }
   }
   if (o.block !== false) {
@@ -222,7 +233,8 @@ function lantern(L: Loc, G: Loc, lx: number, yTop: number, lz: number, drop: num
 
 function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
   const B = L.B, hw = 7.5, hd = 5.5, zV = -2.9, Hw = 5.0, th = 0.4;
-  const x0 = -hw + 0.15, x1 = hw - 0.15, z1 = hd - 0.15, len = x1 - x0, inn: RGB = [0.78, 0.7, 0.56];
+  // 4.9.6e-1c: rauchig-warmer Ocker-Putz über der Täfelung statt hellem Kalk
+  const x0 = -hw + 0.15, x1 = hw - 0.15, z1 = hd - 0.15, len = x1 - x0, inn: RGB = [0.5, 0.36, 0.22];
   // Sockel, Böden (Veranda-Bohlen, Terrakotta in der Schankstube)
   B.tint(STONE);
   L.box('stein', 0, -2.4, 0, 2 * hw, 2.4, 2 * hd, 0, 1 | 2);
@@ -241,15 +253,20 @@ function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
   thickWall(L, x1, zV, x1, z1, 0.05, Hw, [win(1.7)], W);
   thickWall(L, x0, z1, x1, z1, 0.05, Hw, [win(3.2, 1.3, 3.0, 4.1), win(len - 3.2, 1.3, 3.0, 4.1)], W);
   // 4.9.6e-1b: dunkle Holzvertäfelung bis unter die Fenster (Rück- und Seitenwände, Front innen), Abschlussleiste
-  B.tint(WOOD_D, 1.05);
-  L.box('holzI', 0, 0.05, z1 - th - 0.03, len - 2 * th, 1.05, 0.06);
-  L.box('holzI', x0 + th + 0.03, 0.05, (zV + z1) / 2, 0.06, 1.05, z1 - zV - 2 * th);
-  L.box('holzI', x1 - th - 0.03, 0.05, (zV + z1) / 2 - 2.6, 0.06, 1.05, z1 - zV - 2 * th - 5.4);
-  for (const [a, b] of [[x0 + th, -1.75], [1.75, x1 - th]] as const) L.box('holzI', (a + b) / 2, 0.05, zV + th + 0.03, b - a, 1.05, 0.06);
-  B.tint([0.2, 0.14, 0.1]);
-  L.box('holzI', 0, 1.1, z1 - th - 0.05, len - 2 * th, 0.07, 0.1);
-  L.box('holzI', x0 + th + 0.05, 1.1, (zV + z1) / 2, 0.1, 0.07, z1 - zV - 2 * th);
-  L.box('holzI', x1 - th - 0.05, 1.1, (zV + z1) / 2 - 2.6, 0.1, 0.07, z1 - zV - 2 * th - 5.4);
+  // 4.9.6e-1c: hohe, dunkle Kassetten-Täfelung (1,05 m an den Fensterwänden, 1,65 m an der Rückwand) mit Rahmenleisten und Stielen
+  const WH = 1.05, WR = 1.65;
+  B.tint(WOOD_D, 0.82);
+  L.box('holzI', 0, 0.05, z1 - th - 0.03, len - 2 * th, WR, 0.06);
+  L.box('holzI', x0 + th + 0.03, 0.05, (zV + z1) / 2, 0.06, WH, z1 - zV - 2 * th);
+  L.box('holzI', x1 - th - 0.03, 0.05, (zV + z1) / 2 - 2.6, 0.06, WH, z1 - zV - 2 * th - 5.4);
+  for (const [a, b] of [[x0 + th, -1.75], [1.75, x1 - th]] as const) L.box('holzI', (a + b) / 2, 0.05, zV + th + 0.03, b - a, WH, 0.06);
+  B.tint([0.17, 0.115, 0.08]);
+  L.box('holzI', 0, WR + 0.05, z1 - th - 0.05, len - 2 * th, 0.09, 0.12);
+  L.box('holzI', 0, 0.05, z1 - th - 0.05, len - 2 * th, 0.16, 0.1);
+  L.box('holzI', x0 + th + 0.05, WH + 0.05, (zV + z1) / 2, 0.1, 0.08, z1 - zV - 2 * th);
+  L.box('holzI', x1 - th - 0.05, WH + 0.05, (zV + z1) / 2 - 2.6, 0.1, 0.08, z1 - zV - 2 * th - 5.4);
+  for (let x = x0 + th + 0.45; x < x1 - th - 0.3; x += 0.92) L.box('holzI', x, 0.05, z1 - th - 0.07, 0.07, WR, 0.04);
+  for (let z = zV + th + 0.45; z < z1 - th - 0.3; z += 0.92) L.box('holzI', x0 + th + 0.07, 0.05, z, 0.04, WH, 0.07);
   // Ständerbalken vor den Wänden bis unter die Deckenbalken
   for (const bx of [-5.2, -1.75, 1.75, 5.2]) L.box('holzI', bx, 0.05, z1 - th - 0.1, 0.22, Hw - 0.05, 0.16);
   // Holz: Türrahmen, Stürze, offene Läden an der Fassade
@@ -269,9 +286,14 @@ function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
   // Decke mit Balken (lichte Höhe 4,68 m), Satteldach
   B.tint(WOOD_D, 1.2);
   L.quad('holzI', [x0, Hw, zV], [x1, Hw, zV], [x1, Hw, z1], [x0, Hw, z1], [0, -1, 0]);
-  B.tint([0.22, 0.15, 0.1]);
-  for (const bx of [-5.2, -1.75, 1.75, 5.2]) L.box('holzI', bx, Hw - 0.36, (zV + z1) / 2, 0.3, 0.36, z1 - zV - 2 * th);
-  L.box('holzI', 0, Hw - 0.6, (zV + z1) / 2, len - 2 * th, 0.24, 0.26);
+  // 4.9.6e-1c: kräftige Deckenbalken (0,38 × 0,48 m), Unterzug, Querbalken dazwischen, Kopfbänder an den Ständern
+  B.tint([0.17, 0.11, 0.075]);
+  for (const bx of [-5.2, -1.75, 1.75, 5.2]) L.box('holzI', bx, Hw - 0.48, (zV + z1) / 2, 0.38, 0.48, z1 - zV - 2 * th);
+  L.box('holzI', 0, Hw - 0.78, (zV + z1) / 2, len - 2 * th, 0.3, 0.32);
+  B.tint([0.2, 0.135, 0.09]);
+  for (let z = zV + th + 0.6; z < z1 - th - 0.3; z += 1.15) L.box('holzI', 0, Hw - 0.2, z, len - 2 * th, 0.2, 0.16);
+  B.tint([0.17, 0.11, 0.075]);
+  for (const bx of [-5.2, -1.75, 1.75, 5.2]) L.box('holzI', bx, Hw - 1.45, z1 - th - 0.55, 0.14, 0.14, 1.0, 0, 0, 0.78);
   gableRoof(L, -hw, hw, zV - 0.2, hd, Hw + 0.12, 2.7, 0.6, true, TILE, null, 'putz', wallTint);
   L.sink.ceilings.push({ poly: L.rect(-hw, zV, hw, hd), y0: L.y + Hw - 0.08, y1: L.y + Hw + 3.6 });
   // Veranda: Pfosten, Geländer, Pultdach
@@ -355,6 +377,24 @@ function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
     if (i !== 1) L.prop(out.props, 'kerzen', tx - 0.12, 0.05 + 0.76 * 0.86, tz + 0.1, i, 0.55);
   });
   for (let k = 0; k < 3; k++) L.prop(out.props, 'hocker', -4.6 + k * 1.5, 0.05, zc - 1.95, k, 0.86);
+  // 4.9.6e-1c: vorne in der Mitte – Läufer vom Eingang zur Tafel, Fass-Stehtisch mit Hockern und Kerzen, Kerzen auf dem Sims
+  B.tint(RUNNER, 0.95);
+  L.quad('holzI', [-0.85, 0.062, zV + 0.45], [0.85, 0.062, zV + 0.45], [0.85, 0.062, -0.75], [-0.85, 0.062, -0.75], [0, 1, 0]);
+  B.tint(RUNNER_D, 0.9);
+  for (const s2 of [-1, 1]) L.quad('holzI', [s2 * 0.85, 0.064, zV + 0.45], [s2 * 0.7, 0.064, zV + 0.45], [s2 * 0.7, 0.064, -0.75], [s2 * 0.85, 0.064, -0.75], [0, 1, 0]);
+  {
+    const bx = -2.3, bz = -1.55;
+    L.prop(out.props, 'fass', bx, 0.05, bz, 0.4, 1.05);
+    B.tint(WOOD_D, 0.9);
+    L.box('holzI', bx, 1.02, bz, 0.95, 0.06, 0.95, 0.35);
+    L.prop(out.props, 'kerzen', bx + 0.1, 1.08, bz - 0.05, 0.3, 0.55);
+    L.prop(out.props, 'krug', bx - 0.25, 1.08, bz + 0.18, 1.2, 1.1);
+    L.round(bx, bz, 0.55, 1.1);
+    for (let k = 0; k < 2; k++) { const a = 2.4 + k * 1.9; L.prop(out.props, 'hocker', bx + Math.cos(a) * 1.0, 0.05, bz + Math.sin(a) * 1.0, a, 0.8); }
+    L.glow('lamp', bx + 0.1, 1.32, bz - 0.05, 0.18, 0.05, 1.6);
+  }
+  L.prop(out.props, 'kerzen', 2.4, 0.05, -2.2, 1.1, 0.8);
+  L.glow('lamp', 2.4, 0.4, -2.2, 0.2, 0.05, 1.6);
   for (const [bx, bz, s] of [[6.4, 4.5, 1.1], [5.5, 4.6, 1.0], [6.5, 3.6, 0.95], [-6.6, -4.2, 1.05], [6.2, -4.3, 1.0]] as const) { L.prop(out.props, 'fass', bx, 0.05, bz, bx * 3, s); L.round(bx, bz, 0.42 * s, 1.0); }
 }
 
@@ -496,7 +536,8 @@ function cathTower(L: Loc, G: Loc, tx: number, tz: number, w: number, h: number)
 
 function cathedral(L: Loc, G: Loc, Hh: H, out: HeroOut): void {
   const B = L.B, hw = 9, hd = 17, th = 0.8, Hn = 13.2, tw = 5.6, zT = -hd + tw, tx = hw - tw / 2;
-  const PANES: RGB[] = [[0.5, 0.07, 0.05], [0.06, 0.16, 0.5], [0.62, 0.42, 0.06], [0.05, 0.34, 0.17], [0.36, 0.08, 0.38], [0.7, 0.62, 0.42]];
+  // 4.9.6e-1c: tiefere Edelstein-Töne (Rubin, Saphir, Bernstein, Smaragd, Amethyst, Altgold)
+  const PANES: RGB[] = [[0.56, 0.025, 0.035], [0.025, 0.09, 0.52], [0.68, 0.34, 0.02], [0.02, 0.33, 0.11], [0.3, 0.03, 0.42], [0.68, 0.5, 0.2]];
   // 4.9.6e-1b: hell-weißer Innenraum (Putz, Boden heller), roter Läufer statt Terrakotta-Gang
   const inn: RGB = [0.97, 0.95, 0.9];
   // Sockel, Boden (Steinplatten, Mittelgang mit rotem Läufer)

@@ -89,6 +89,25 @@ export function worldDaylight(sunVis: number, greyK: number, out: [number, numbe
 }
 
 /**
+ * 4.9.6e-1c – Warm/Kalt-Tageslicht der Welt (Karibik): die Sonne wird goldener, das Himmels-/Umgebungslicht in den Schatten kühler und etwas
+ * schwächer (Faktoren auf die Lichtfarbe, linear; Helligkeit der Sonne ≈ 1, Himmel ≈ 0,9). Nacht, Dämmerung ohne Sonne und Unwetter: Weiß.
+ */
+export const WORLD_TINT = {
+  sun: [1.1, 0.98, 0.8] as const,
+  sky: [0.88, 0.95, 1.08] as const,
+} as const;
+
+/** Faktoren [Sonne r,g,b, Himmel r,g,b] für Sonnen-Sichtbarkeit und Eintrübung (stetig, wie `worldDaylight`) */
+export function worldTint(sunVis: number, greyK: number, out: [number, number, number, number, number, number] = [1, 1, 1, 1, 1, 1]): [number, number, number, number, number, number] {
+  const day = clamp01(sunVis) * (1 - clamp01(greyK));
+  for (let i = 0; i < 3; i++) {
+    out[i] = 1 + (WORLD_TINT.sun[i] - 1) * day;
+    out[3 + i] = 1 + (WORLD_TINT.sky[i] - 1) * day;
+  }
+  return out;
+}
+
+/**
  * 4.9.6c – Welt-Kennung der Figuren-Feinzeichnung: die Umgebung legt diesen Hauch auf `uHeroWorld.w` (0,1 % mehr direktes Licht, unsichtbar),
  * die Studio-Bühnen (Editor, Face-Off, Klassen-Vorschau) halten genau 1. Der Figuren-Shader schaltet Strähnen-Glanzlinie, Blau-Sperre im Haar,
  * Stoff-Web und Leder-Körnung nur ein, wenn `uHeroWorld.w` über `HERO_DETAIL_GATE` liegt – kein neues Programm, kein `#define`, Editor-Look

@@ -3,8 +3,8 @@
 // die begehbare Schmugglerhöhle aus überlappenden Felsbögen, Patios, Laternen und Schilder an den Hauswänden, Palmenhain und Dschungel.
 // Modelle stehen als Instanz-Orte (`PropPlace`) – je Art und Kachel ein Instanz-Netz, alle im selben Programm.
 import { Euler, InstancedMesh, Matrix4, Quaternion, Vector3, type Group } from 'three';
-import { ANKER_MARKET_1B, ANKER_TERRACES, ANKER_WALL, ANKER_LANES, ANKER_PIERS, ANKER_QUAY, ANKER_SPOTS, ANKER_STALLS, ANKER_TOWN_BASE, pointInPoly, polyDist, segDist } from '../../data/ankerIsland';
-import { HARBOR_DIMS, type HarborAsset, type ModelPart } from '../harbor496d';
+import { ANKER_MARKET_1B, ANKER_PIRATE_ZONE, ANKER_TERRACES, ANKER_WALL, ANKER_LANES, ANKER_PIERS, ANKER_QUAY, ANKER_SPOTS, ANKER_STALLS, ANKER_TOWN_BASE, pointInPoly, polyDist, segDist } from '../../data/ankerIsland';
+import { HARBOR, HARBOR_DIMS, type HarborAsset, type ModelPart } from '../harbor496d';
 import type { Blocker } from '../islandGround';
 import { coastFloraProto, coastGrassProto, type Scatter } from '../vegetation';
 import { addAnkerFloor, sinkAnkerGround } from './ankerField';
@@ -117,7 +117,209 @@ function bastionDress(c: PropsCtx, f: BastionFrame): void {
   { const p = q(0.2, 0, 0.9); ballStack(B, p[0], y, p[2], f.yaw); }
   // zwei rote Banner an der Brüstung der Landseite, links und rechts der Rampe
   for (const sx of [-1, 1]) { const p = T.P(sx * 3.6, 0, f.hd - 0.55); put(c, 'banner', p[0], y, p[2], f.yaw + Math.PI, 1.05); }
+  // 4.9.6e-1c: erhöhte Geschützbank (Bankett) an den drei Seeseiten zwischen den Scharten – begehbar, Steinkante
+  const sides: [number, number, number, number, number, number][] = [[-f.hw, -f.hd, f.hw, -f.hd, 0, -1], [f.hw, -f.hd, f.hw, f.hd, 1, 0], [-f.hw, f.hd, -f.hw, -f.hd, -1, 0]];
+  for (const [ax, az, bx, bz, nx, nz] of sides) {
+    const L = Math.hypot(bx - ax, bz - az), nc = Math.max(2, Math.round(L / 5.5));
+    for (let k = 0; k <= nc; k++) {
+      const t = k / nc, lx = ax + (bx - ax) * t - nx * 1.32, lz = az + (bz - az) * t - nz * 1.32;
+      const ux = (bx - ax) / L, uz = (bz - az) / L, hl = k === 0 || k === nc ? 1.9 : 1.25;
+      const sx0 = k === 0 ? 1.0 : -hl, sx1 = k === nc ? -1.0 : hl;
+      const p0 = T.P(lx + ux * sx0 - nx * 0.42, 0, lz + uz * sx0 - nz * 0.42), p1 = T.P(lx + ux * sx1 - nx * 0.42, 0, lz + uz * sx1 - nz * 0.42);
+      const p2 = T.P(lx + ux * sx1 + nx * 0.42, 0, lz + uz * sx1 + nz * 0.42), p3 = T.P(lx + ux * sx0 + nx * 0.42, 0, lz + uz * sx0 + nz * 0.42);
+      const m = T.P(lx + ux * (sx0 + sx1) / 2, 0, lz + uz * (sx0 + sx1) / 2);
+      B.tint(STONE, 0.86);
+      B.box('stein', m[0], y - 0.05, m[2], Math.abs(sx1 - sx0), 0.42, 0.84, Math.atan2(-(p1[2] - p0[2]), p1[0] - p0[0]));
+      B.tint(CORAL, 0.9);
+      B.quad('koralle', [p0[0], y + 0.375, p0[2]], [p1[0], y + 0.375, p1[2]], [p2[0], y + 0.375, p2[2]], [p3[0], y + 0.375, p3[2]], 0, 1, 0);
+      addAnkerFloor([p0, p1, p2, p3].map((p) => [p[0], p[2]] as [number, number]), y + 0.375);
+    }
+  }
+  // Ruß- und Abriebflecken hinter jeder Kanone (unregelmäßige Achtecke knapp über den Platten)
+  c.cannons.forEach(([x, , z, th], i) => {
+    const bx = x - Math.sin(th) * 1.4, bz = z - Math.cos(th) * 1.4;
+    for (const [rr, k, dy] of [[1.55, 0.42, 0.012], [0.9, 0.3, 0.016]] as const) {
+      B.tint([k, k * 0.95, k * 0.9]);
+      for (let j = 0; j < 9; j++) {
+        const a0 = (j / 9) * Math.PI * 2, a1 = ((j + 1) / 9) * Math.PI * 2, r0 = rr * (0.75 + ((i * 5 + j * 3) % 7) * 0.05), r1 = rr * (0.75 + ((i * 5 + j * 3 + 3) % 7) * 0.05);
+        const P0: V3 = [bx + Math.cos(a0) * r0, y + dy, bz + Math.sin(a0) * r0], P1: V3 = [bx + Math.cos(a1) * r1, y + dy, bz + Math.sin(a1) * r1], C0: V3 = [bx, y + dy, bz];
+        B.tri('stein', C0, P1, P0, 0, 1, 0);
+      }
+    }
+  });
+  // aufgeschossene Taue (drei flache Ringe) neben dem Munitionsdach und an der Rampe
+  for (const [lx, lz] of [[f.hw - 9.4, f.hd - 2.2], [-f.hw + 2.2, f.hd - 2.0], [2.9, -f.hd + 3.0]] as const) {
+    const p = T.P(lx, 0, lz);
+    for (let k = 0; k < 3; k++) { B.tint([0.62 - k * 0.04, 0.52 - k * 0.03, 0.36]); B.column('holz', p[0], y + k * 0.07, p[2], 0.46 - k * 0.07, 0.44 - k * 0.07, 0.07, 12, true); }
+    round(c, p[0], p[2], 0.48, 0.62);
+  }
+  // hoher Fahnenmast an der Seespitze mit Rahe; die Flagge weht in `buildCloth` (sink.flags)
+  {
+    const p = T.P(-f.hw + 2.6, 0, -f.hd + 2.6), H = 11.5;
+    B.tint(STONE, 0.8);
+    B.box('stein', p[0], y - 0.1, p[2], 1.1, 0.55, 1.1, f.yaw);
+    B.tint(WOOD_D, 0.85);
+    B.column('holz', p[0], y + 0.45, p[2], 0.13, 0.07, H, 8, true);
+    B.box('holz', p[0], y + H - 0.9, p[2], 1.6, 0.06, 0.06, f.yaw);
+    B.tint([0.7, 0.55, 0.2]);
+    B.column('stein', p[0], y + 0.45 + H, p[2], 0.1, 0.02, 0.22, 6, true);
+    round(c, p[0], p[2], 0.62, 0.62);
+    c.sink.flags?.push([p[0], y + H - 0.2, p[2], f.yaw - Math.PI / 4]);
+  }
 }
+
+/** Tuchfarben der Wäsche und Sonnensegel */
+const LINEN: RGB[] = [[0.86, 0.83, 0.76], [0.72, 0.36, 0.26], [0.36, 0.48, 0.6], [0.8, 0.66, 0.38], [0.55, 0.6, 0.44], [0.9, 0.88, 0.84]];
+const IRON_D: RGB = [0.12, 0.115, 0.11];
+
+/** Steinbank mit Holzauflage an einer Wand (Rücken zur Wand, Sitz zur Gasse) */
+function bench(c: PropsCtx, x: number, z: number, yaw: number): void {
+  const B = c.B, y = gh(c.H, x, z), ux = Math.cos(yaw), uz = -Math.sin(yaw);
+  B.tint(STONE, 0.85);
+  for (const s of [-0.7, 0.7]) B.box('stein', x + ux * s, y - 0.15, z + uz * s, 0.2, 0.55, 0.42, yaw);
+  B.tint(WOOD, 0.9);
+  B.box('holz', x, y + 0.4, z, 1.8, 0.07, 0.46, yaw);
+  boxB(c, x, z, 1.9, 0.5, yaw, 0.9);
+}
+
+/** Markt-Vordach an einer Wand: Ursprung am Wandfuß, (ux, uz) zeigt von der Wand weg; Tuch in Streifen, zwei Pfosten vorn */
+function canopy(c: PropsCtx, x: number, z: number, ux: number, uz: number): void {
+  const B = c.B, g = gh(c.H, x, z), tx = -uz, tz = ux, W = 3.2, D = 2.2, y0 = g + 2.75, y1 = g + 2.15, N = 6;
+  const col = LINEN[1 + Math.floor(c.rnd() * 4)];
+  for (let i = 0; i < N; i++) {
+    const a0 = -W / 2 + (i * W) / N, a1 = a0 + W / N;
+    B.tint(col, i % 2 ? 1 : 0.78);
+    const P = (a: number, o: number, y: number): V3 => [x + tx * a + ux * o, y, z + tz * a + uz * o];
+    B.quad('tuch', P(a0, 0, y0), P(a1, 0, y0), P(a1, D, y1), P(a0, D, y1), 0, 1, 0);
+    B.quad('tuch', P(a1, 0, y0 - 0.01), P(a0, 0, y0 - 0.01), P(a0, D, y1 - 0.01), P(a1, D, y1 - 0.01), 0, -1, 0);
+    B.quad('tuch', P(a0, D, y1), P(a1, D, y1), P(a1, D + 0.02, y1 - 0.24), P(a0, D + 0.02, y1 - 0.24), ux, 0, uz);
+  }
+  B.tint(WOOD_D, 0.9);
+  for (const sd of [-1, 1]) {
+    const px = x + tx * sd * (W / 2 - 0.1) + ux * (D - 0.1), pz = z + tz * sd * (W / 2 - 0.1) + uz * (D - 0.1), pg = gh(c.H, px, pz);
+    B.box('holz', px, pg - 0.2, pz, 0.12, y1 - pg + 0.2, 0.12);
+    round(c, px, pz, 0.14);
+  }
+  B.box('holz', x + ux * (D - 0.1), y1 - 0.12, z + uz * (D - 0.1), W, 0.1, 0.1, Math.atan2(-tz, tx));
+}
+
+/**
+ * 4.9.6e-1c – Gassenleben: Wäscheleinen und schmiedeeiserne Laternenbügel quer über schmalen Gassen, auf Augenhöhe Bänke, Kisten, Fässer,
+ * Karren und Kübel an den Hauswänden (nie vor Türen, nie in der Gassenmitte), dazu der Galgenplatz und die Marktränder.
+ */
+function streetLife(c: PropsCtx): void {
+  const B = c.B, Hh = c.H, r = c.rnd, doors = c.sink.doors ?? [];
+  const nearDoor = (x: number, z: number, d: number) => doors.some((o) => Math.hypot(o.x - x, o.z - z) < d);
+  const fx = ANKER_SPOTS.brunnen[0], fz = ANKER_SPOTS.brunnen[1];
+  let over = 0, eye = 0;
+  for (const L of ANKER_LANES) {
+    if (L.trail) continue;
+    for (let i = 1; i < L.pts.length; i++) {
+      const a = L.pts[i - 1], b = L.pts[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len, nx = -uz, nz = ux;
+      // ---- über Kopf: alle ~8 m, wenn links und rechts ein Haus steht ----
+      if (!L.stairs) for (let u = 4 + r() * 3; u < len - 2; u += 7 + r() * 3) {
+        const x = a[0] + ux * u, z = a[1] + uz * u, w = L.hw + 0.6;
+        if (!c.inLot(x + nx * (w + 0.6), z + nz * (w + 0.6)) || !c.inLot(x - nx * (w + 0.6), z - nz * (w + 0.6))) continue;
+        if (Math.hypot(x - fx, z - fz) < 9) continue;
+        const g = gh(Hh, x, z), y0 = g + 4.7 + r() * 0.7, q = r();
+        const p0: V3 = [x + nx * w, y0, z + nz * w], p1: V3 = [x - nx * w, y0 + (r() - 0.5) * 0.4, z - nz * w];
+        const yawA = Math.atan2(-(p1[2] - p0[2]), p1[0] - p0[0]), span = Math.hypot(p1[0] - p0[0], p1[2] - p0[2]);
+        if (q < 0.62) {
+          // Wäscheleine mit Durchhang und hängenden Tüchern
+          const N = 8, sag = 0.35 + span * 0.04, at = (t: number): V3 => [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t - Math.sin(t * Math.PI) * sag, p0[2] + (p1[2] - p0[2]) * t];
+          B.tint([0.42, 0.36, 0.28]);
+          for (let k = 0; k < N; k++) {
+            const s0 = at(k / N), s1 = at((k + 1) / N), mx = (s0[0] + s1[0]) / 2, my = (s0[1] + s1[1]) / 2, mz = (s0[2] + s1[2]) / 2;
+            // Teilstück längs der lokalen z-Achse und um den Durchhang geneigt (sonst steht die Leine als Treppe aus Strichen)
+            const hl = Math.hypot(s1[0] - s0[0], s1[2] - s0[2]), dy = s1[1] - s0[1];
+            B.box('holz', mx, my - 0.012, mz, 0.025, 0.025, Math.hypot(hl, dy) + 0.02, Math.atan2(s1[0] - s0[0], s1[2] - s0[2]), 0, -Math.atan2(dy, hl));
+          }
+          for (let k = 1; k < N - 1; k++) {
+            if (r() < 0.3) continue;
+            const t = (k + 0.5) / N, s0 = at(t - 0.04), s1 = at(t + 0.04), cw = 0.35 + r() * 0.35, ch = 0.45 + r() * 0.5, col = LINEN[Math.floor(r() * LINEN.length)];
+            const dx = (p1[0] - p0[0]) / span, dz = (p1[2] - p0[2]) / span, m = at(t);
+            B.tint(col, 1.12);
+            // Tuch mit senkrechter Mittelfalte (zwei Bahnen je Seite, die Mitte bauscht 6 – 10 cm in Gassenrichtung): liest sich als Stoff, nicht als Platte
+            const A: V3 = [m[0] - dx * cw / 2, m[1], m[2] - dz * cw / 2], Bq: V3 = [m[0] + dx * cw / 2, m[1] + (s1[1] - s0[1]) * 0.5, m[2] + dz * cw / 2];
+            const fo = (0.06 + ((k * 7) % 5) * 0.01) * (k % 2 ? -1 : 1), M: V3 = [m[0] + ux * fo * 0.4, m[1] - 0.01, m[2] + uz * fo * 0.4];
+            const dn = (p: V3, o: number): V3 => [p[0] + uz * 0.03 + ux * o, p[1] - ch, p[2] - ux * 0.03 + uz * o];
+            const Ad = dn(A, 0), Bd = dn(Bq, 0), Md = dn(M, fo);
+            for (const sd of [1, -1]) {
+              const tx = dx * sd * 0.5, tz = dz * sd * 0.5, nx1 = ux * sd + tx * Math.sign(fo), nz1 = uz * sd + tz * Math.sign(fo), nx2 = ux * sd - tx * Math.sign(fo), nz2 = uz * sd - tz * Math.sign(fo);
+              if (sd > 0) { B.quad('tuch', A, M, Md, Ad, nx1, 0, nz1); B.quad('tuch', M, Bq, Bd, Md, nx2, 0, nz2); }
+              else { B.quad('tuch', M, A, Ad, Md, nx1, 0, nz1); B.quad('tuch', Bq, M, Md, Bd, nx2, 0, nz2); }
+            }
+          }
+          // Eisenhaken in den Wänden
+          B.tint(IRON_D);
+          for (const p of [p0, p1]) B.box('stein', p[0], p[1] - 0.06, p[2], 0.05, 0.12, 0.05);
+        } else {
+          // schmiedeeiserner Bügel quer über die Gasse mit hängender Laterne in der Mitte
+          B.tint(IRON_D);
+          B.box('stein', (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2, span, 0.05, 0.05, yawA);
+          for (const sd of [-1, 1]) {
+            const e = sd < 0 ? p0 : p1, dx = (x - e[0]) * 0.18, dz = (z - e[2]) * 0.18;
+            B.box('stein', e[0] + dx, e[1] - 0.55, e[2] + dz, 0.04, 0.6, 0.04, 0, 0, sd * 0.6);
+          }
+          const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2, mz = (p0[2] + p1[2]) / 2;
+          B.box('stein', mx, my - 0.5, mz, 0.03, 0.5, 0.03);
+          lanternAt(c, mx, my - 0.95, mz, false);
+        }
+        over++;
+      }
+      // ---- Augenhöhe: an beiden Gassenrändern, ~0,45 m vor der Hauswand ----
+      for (let u = 2 + r() * 3; u < len - 1.5; u += 4.5 + r() * 4) {
+        const sd = r() < 0.5 ? -1 : 1, x = a[0] + ux * u + nx * sd * (L.hw - 0.45), z = a[1] + uz * u + nz * sd * (L.hw - 0.45);
+        if (!c.inLot(x + nx * sd * 1.0, z + nz * sd * 1.0) || c.inLot(x, z) || nearDoor(x, z, 2.4) || slopeAt(Hh, x, z) > (L.stairs ? 9 : 0.22) || L.stairs) continue;
+        if (Math.hypot(x - fx, z - fz) < 8.5) continue;
+        const yaw = Math.atan2(nx * sd, nz * sd) + Math.PI, q = r();
+        if (q < 0.26) bench(c, x, z, Math.atan2(-uz, ux));
+        else if (q < 0.62) cluster(c, x, z, 1 + Math.floor(r() * 3));
+        else if (q < 0.72 && L.hw >= 2.2) { put(c, 'karren', x + nx * sd * 0.1, gh(Hh, x, z), z + nz * sd * 0.1, Math.atan2(ux, uz) + (r() - 0.5) * 0.3, 0.72); round(c, x, z, 0.8, 1.0); }
+        else if (q < 0.86) {
+          // Pflanzkübel (Terrakotta) mit Farn
+          const y = gh(Hh, x, z);
+          B.tint([0.62, 0.34, 0.22]);
+          B.column('terrakotta', x, y, z, 0.3, 0.38, 0.55, 10, true);
+          put(c, 'farn', x, y + 0.5, z, r() * 6.28, 0.6 * (FLORA_1B.fernH / HARBOR_DIMS.farn[2]));
+          round(c, x, z, 0.4, 0.62);
+        } else {
+          // Sackstapel
+          const y = gh(Hh, x, z);
+          for (let k = 0; k < 3; k++) { B.tint([0.66, 0.58, 0.42], 0.9 + k * 0.05); B.box('tuch', x + (k - 1) * 0.42, y + (k === 1 ? 0.3 : 0), z, 0.5, 0.32, 0.38, yaw + k * 0.2); }
+          round(c, x, z, 0.6, 0.62);
+        }
+        eye++;
+      }
+    }
+  }
+  // ---- Galgenplatz: Bänke an den Rändern, Kisten, Fässer, ein Karren, Kübel ----
+  const plaza = (id: string, spots: number, avoid: [number, number, number][]) => {
+    const T = ANKER_TERRACES.find((t) => t.id === id);
+    if (!T) return;
+    let cx = 0, cz = 0;
+    for (const [x, z] of T.poly) { cx += x; cz += z; }
+    cx /= T.poly.length; cz /= T.poly.length;
+    for (let k = 0, n = 0; k < 60 && n < spots; k++) {
+      const e = Math.floor(r() * T.poly.length), p = T.poly[e], q2 = T.poly[(e + 1) % T.poly.length], t = 0.15 + r() * 0.7;
+      const ex = p[0] + (q2[0] - p[0]) * t, ez = p[1] + (q2[1] - p[1]) * t, dx = cx - ex, dz = cz - ez, dl = Math.hypot(dx, dz) || 1;
+      const x = ex + (dx / dl) * 1.6, z = ez + (dz / dl) * 1.6;
+      if (c.inLot(x, z) || nearDoor(x, z, 2.6) || avoid.some(([ax, az, ar]) => Math.hypot(ax - x, az - z) < ar) || wayGap(x, z) < -L_CORE) continue;
+      const q = r();
+      // Vordach (gestreiftes Tuch auf zwei Pfosten) an der Fassade hinter dem Platzrand
+      if (c.inLot(ex - (dx / dl) * 0.9, ez - (dz / dl) * 0.9) && r() < 0.7) canopy(c, ex + (dx / dl) * 0.05, ez + (dz / dl) * 0.05, dx / dl, dz / dl);
+      if (q < 0.3) bench(c, x, z, Math.atan2(dz, -dx) + Math.PI / 2);
+      else if (q < 0.75) cluster(c, x, z, 2 + Math.floor(r() * 2));
+      else { put(c, 'karren', x, gh(Hh, x, z), z, Math.atan2(dx, dz) + 1.4, 0.75); round(c, x, z, 0.85, 1.0); }
+      avoid.push([x, z, 3.2]);
+      n++;
+    }
+  };
+  plaza('piratenplatz', 7, [[ANKER_MARKET_1B.galgen[0], ANKER_MARKET_1B.galgen[1], 4.5], [ANKER_MARKET_1B.feuer[0], ANKER_MARKET_1B.feuer[1], 3.8]]);
+  plaza('markt', 8, [[fx, fz, 9], ...ANKER_STALLS.map(([x, z]) => [x, z, 4] as [number, number, number]), ...Object.values(ANKER_MARKET_1B).map(([x, z]) => [x, z, 4.2] as [number, number, number])]);
+  void over; void eye;
+}
+const L_CORE = 0.2;
 
 /** Kisten- und Fassgruppe um einen Ort */
 function cluster(c: PropsCtx, x: number, z: number, n: number): void {
@@ -308,10 +510,76 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
   yield;
   // ---- Markt: Löwenbrunnen, Gewürzstände ----
   {
-    const [fx, fz] = ANKER_SPOTS.brunnen, fy = gh(Hh, fx, fz);
-    put(c, 'fontaene', fx, fy, fz, 0, 1);
+    const [fx, fz] = ANKER_SPOTS.brunnen;
+    // 4.9.6e-1c: monumentaler Brunnen (×1,45) auf zweistufigem, verwittertem Achteck-Podest (+0,5 m) mit radialem Pflaster und nassem Glanz
+    const F = HARBOR.fountain, R1 = F.tier1, R2 = F.tier2;
+    let gmax = -Infinity, gmin = Infinity;
+    for (let k = 0; k < 16; k++) for (const rr of [0, R1 * 0.5, R1]) {
+      const h = gh(Hh, fx + Math.cos((k / 16) * Math.PI * 2) * rr, fz + Math.sin((k / 16) * Math.PI * 2) * rr);
+      gmax = Math.max(gmax, h); gmin = Math.min(gmin, h);
+    }
+    const t1 = gmax + F.step, t2 = t1 + F.step, fy = t2;
+    const oct = (rr: number, k: number): [number, number] => { const a = ((k + 0.5) / 8) * Math.PI * 2; return [fx + Math.cos(a) * rr, fz + Math.sin(a) * rr]; };
+    const wet = (x: number, z: number) => { const d = Math.hypot(x - fx, z - fz); return d < R2 ? 1 : Math.max(0, 1 - (d - R2) / 3.6) * 0.85; };
+    // Stufenkörper: Bruchstein-Wangen bis unter das Gelände, Kante aus hellerem Kalkstein
+    for (const [rr, top, kt] of [[R1, t1, 0.92], [R2, t2, 1.0]] as const) {
+      for (let k = 0; k < 8; k++) {
+        const p0 = oct(rr, k), p1 = oct(rr, k + 1), mx = (p0[0] + p1[0]) / 2 - fx, mz = (p0[1] + p1[1]) / 2 - fz, ml = Math.hypot(mx, mz);
+        B.tint(STONE, 0.78 * kt);
+        B.quad('stein', [p0[0], gmin - 0.4, p0[1]], [p1[0], gmin - 0.4, p1[1]], [p1[0], top - 0.07, p1[1]], [p0[0], top - 0.07, p0[1]], mx / ml, 0, mz / ml);
+        B.tint(CORAL, 0.86 * kt);
+        const q0 = oct(rr + 0.05, k), q1 = oct(rr + 0.05, k + 1), i0 = oct(rr - 0.35, k), i1 = oct(rr - 0.35, k + 1);
+        B.quad('koralle', [q0[0], top - 0.08, q0[1]], [q1[0], top - 0.08, q1[1]], [q1[0], top, q1[1]], [q0[0], top, q0[1]], mx / ml, 0, mz / ml);
+        B.quad('koralle', [q0[0], top, q0[1]], [q1[0], top, q1[1]], [i1[0], top, i1[1]], [i0[0], top, i0[1]], 0, 1, 0);
+      }
+      addAnkerFloor(Array.from({ length: 8 }, (_, k) => oct(rr + 0.05, k)), top);
+    }
+    // radiales Pflaster auf beiden Stufen (Ringe aus Polarkoordinaten-UV) und als Ring um das Podest auf dem Platz
+    B.hvAt = wet;
+    const ring = (r0: number, r1: number, yOf: (x: number, z: number) => number, seg: number) => {
+      for (let k = 0; k < seg; k++) {
+        const a0 = (k / seg) * Math.PI * 2, a1 = ((k + 1) / seg) * Math.PI * 2;
+        const P = (a: number, rr: number): V3 => { const x = fx + Math.cos(a) * rr, z = fz + Math.sin(a) * rr; return [x, yOf(x, z), z]; };
+        const uv = [a0 * r0 / 2.2, r0 / 2.2, a1 * r0 / 2.2, r0 / 2.2, a1 * r1 / 2.2, r1 / 2.2, a0 * r1 / 2.2, r1 / 2.2];
+        B.tint([0.8 + ((k * 7) % 5) * 0.02, 0.77 + ((k * 3) % 5) * 0.015, 0.72], 1);
+        B.quad('pflaster', P(a0, r0), P(a1, r0), P(a1, r1), P(a0, r1), 0, 1, 0, uv);
+      }
+    };
+    void ring;
+    // Achteck-Ringe (passen lückenlos an die Achteck-Kanten der Stufen): je Kante m Stücke, UV polar
+    const octRing = (r0: number, r1: number, yOf: (x: number, z: number) => number, m: number) => {
+      for (let k = 0; k < 8; k++) for (let s = 0; s < m; s++) {
+        const t0 = s / m, t1 = (s + 1) / m, a0 = ((k + 0.5 + t0) / 8) * Math.PI * 2, a1 = ((k + 0.5 + t1) / 8) * Math.PI * 2;
+        const L = (rr: number, t: number): V3 => { const p = oct(rr, k), q = oct(rr, k + 1), x = p[0] + (q[0] - p[0]) * t, z = p[1] + (q[1] - p[1]) * t; return [x, yOf(x, z), z]; };
+        const uv = [a0 * r0 / 2.2, r0 / 2.2, a1 * r0 / 2.2, r0 / 2.2, a1 * r1 / 2.2, r1 / 2.2, a0 * r1 / 2.2, r1 / 2.2];
+        B.tint([0.8 + (((k * m + s) * 7) % 5) * 0.02, 0.77 + (((k * m + s) * 3) % 5) * 0.015, 0.72], 1);
+        B.quad('pflaster', L(r0, t0), L(r0, t1), L(r1, t1), L(r1, t0), 0, 1, 0, uv);
+      }
+    };
+    octRing(R2 * 0.55, R2 - 0.33, () => t2 + 0.005, 5);
+    octRing(R2 - 0.1, R1 - 0.33, () => t1 + 0.005, 6);
+    // Platzhöhe etwas außerhalb messen: genau auf der Podest-Kante liefert das Feld schon die Stufenhöhe
+    for (const [r0, r1] of [[R1 + 0.05, R1 + 1.6], [R1 + 1.6, R1 + 3.2]] as const) octRing(r0, r1, (x, z) => gh(Hh, fx + (x - fx) * 1.04 + Math.sign(x - fx) * 0.05, fz + (z - fz) * 1.04 + Math.sign(z - fz) * 0.05) + 0.035, 7);
+    B.hvAt = null;
+    put(c, 'fontaene', fx, fy, fz, 0, F.scale);
     out.fountain = [fx, fy, fz];
-    round(c, fx, fz, 2.3);
+    round(c, fx, fz, HARBOR.fountainR * F.scale);
+    // Poller und Pflanzkübel mit Frangipani an den acht Ecken des Platzes, Bänke dazwischen
+    for (let k = 0; k < 8; k++) {
+      const a = ((k + 0.5) / 8) * Math.PI * 2, x = fx + Math.cos(a) * (R1 + 2.4), z = fz + Math.sin(a) * (R1 + 2.4), y = gh(Hh, x, z);
+      if (c.inLot(x, z)) continue;
+      if (k % 2 === 0) {
+        B.tint(CORAL, 0.82);
+        B.column('koralle', x, y - 0.1, z, 0.62, 0.55, 0.72, 8, true);
+        B.tint([0.26, 0.2, 0.14]);
+        B.column('stein', x, y + 0.6, z, 0.5, 0.5, 0.04, 8, true);
+        put(c, 'frangipani', x, y + 0.62, z, k, (FLORA_1B.frangiH / HARBOR_DIMS.frangipani[2]) * 0.62);
+        round(c, x, z, 0.62, 0.75);
+      } else {
+        put(c, 'poller', x, y, z, a, 0.8);
+        round(c, x, z, 0.3, 0.9);
+      }
+    }
     for (const [sx, sz, yaw] of ANKER_STALLS) {
       const y = gh(Hh, sx, sz);
       put(c, 'gewuerzstand', sx, y, sz, yaw, 1.05);
@@ -446,6 +714,9 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
       if (!c.inLot(x, z) && wayGap(x, z) > -0.9 && slopeAt(Hh, x, z) < 0.25) cluster(c, x, z, 1 + Math.floor(r() * 2));
     }
   }
+  // 4.9.6e-1c: Gassenleben über Kopf und auf Augenhöhe, Galgenplatz und Markt gefüllt
+  streetLife(c);
+  yield;
   // ---- Faji-Kristall auf dem Domplatz: Sockel aus Korallenstein ----
   {
     const [kx, kz] = ANKER_SPOTS.kristall, ky = gh(Hh, kx, kz);
@@ -535,6 +806,69 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
         if (r() < 0.6) farnM(x + (ex / el) * 0.8, z + (ez / el) * 0.8, 0.55 + r() * 0.3);
         nm++;
       } else farn(x, z, 0.55 + r() * 0.5);
+    }
+  }
+  // 4.9.6e-1c: Piratenviertel – grobe Bohlenstege über der Trampelerde, Unkraut und Farnbüschel an Hütten und Wegrändern
+  {
+    const zone = ANKER_PIRATE_ZONE, B = c.B;
+    for (const L of ANKER_LANES) {
+      if (L.stairs) continue;
+      for (let i = 1; i < L.pts.length; i++) {
+        const a = L.pts[i - 1], b = L.pts[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len, nx = -uz, nz = ux;
+        for (let u = 1 + r() * 1.5; u < len - 1; u += 2.0 + r() * 1.6) {
+          const x = a[0] + ux * u + nx * (r() - 0.5) * 0.8, z = a[1] + uz * u + nz * (r() - 0.5) * 0.8;
+          if (!pointInPoly(zone, x, z) || c.inLot(x, z) || r() < 0.12 || gh(Hh, x, z) < 1.3) continue;
+          // 5 – 7 Bohlen quer zum Weg, leicht verdreht, mit Fugen; Höhe folgt dem Gelände je Ecke (+3 cm)
+          const nb = 5 + Math.floor(r() * 3), tw = 0.24, yaw0 = (r() - 0.5) * 0.25, cy = Math.cos(yaw0), sy = Math.sin(yaw0);
+          const ax = ux * cy - nx * sy, az = uz * cy - nz * sy, bx = nx * cy + ux * sy, bz = nz * cy + uz * sy, half = Math.min(L.hw - 0.2, 1.1 + r() * 0.4);
+          for (let k = 0; k < nb; k++) {
+            if (r() < 0.12) continue;
+            const o = (k - (nb - 1) / 2) * (tw + 0.035), sh = (r() - 0.5) * 0.25, ln = half + (r() - 0.5) * 0.3;
+            const P = (along: number, across: number): V3 => { const px = x + ax * along + bx * across, pz = z + az * along + bz * across; return [px, gh(Hh, px, pz) + 0.03, pz]; };
+            B.tint([0.33 + r() * 0.08, 0.27 + r() * 0.05, 0.2 + r() * 0.03]);
+            const p0 = P(o - tw / 2, -ln + sh), p1 = P(o + tw / 2, -ln + sh), p2 = P(o + tw / 2, ln + sh), p3 = P(o - tw / 2, ln + sh);
+            const u0 = r() * 2;
+            // nur wo das Gelände unter der Bohle eben genug ist (die Bohle ist gerade, der Boden darunter nicht): 3 cm Abstand + ≤ 2,5 cm Bogen < 6 cm
+            let bend = 0;
+            for (const t of [0.25, 0.5, 0.75]) { const q = P(o, (-ln + sh) * (1 - t) + (ln + sh) * t), lin = (p0[1] + p1[1]) / 2 * (1 - t) + (p2[1] + p3[1]) / 2 * t; bend = Math.max(bend, Math.abs(q[1] - lin)); }
+            if (bend > 0.025) continue;
+            // UV wie die Stegbohlen: die Maserung läuft in der Textur waagrecht (u = Länge, 4 m), je Bohle ein Streifen von 1/13 in v
+            const v0 = ((k * 5 + nb) % 13) / 13 + 0.004, v1 = v0 + 0.07, u1 = u0 + (2 * ln) / 4;
+            B.quad('planke', p0, p1, p2, p3, 0, 1, 0, [u0, v0, u0, v1, u1, v1, u1, v0]);
+          }
+        }
+      }
+    }
+    // Unkraut und Farne an Hüttenwänden und Wegrändern im Viertel
+    let nw = 0;
+    for (let k = 0; k < 1400 && nw < 110; k++) {
+      const x = -118 + r() * 64, z = -106 + r() * 66;
+      if (!pointInPoly(zone, x, z) || c.inLot(x, z) || wayGap(x, z) < -0.6 || wayGap(x, z) > 3) continue;
+      if (r() < 0.35) farnM(x, z, 0.45 + r() * 0.35); else farn(x, z, 0.4 + r() * 0.45);
+      nw++;
+    }
+  }
+  // 4.9.6e-1c: Höhlenmund – Felsbrocken, Geröll und Farne brechen den glatten Grashang auf
+  {
+    const [hx, hz] = ANKER_SPOTS.hoehle;
+    let nr = 0, nf = 0;
+    for (let k = 0; k < 700 && (nr < 18 || nf < 34); k++) {
+      const x = hx + 2 + r() * 24, z = hz - 14 + r() * 28;
+      if (c.inLot(x, z) || wayGap(x, z) < 0.6 || !free(x, z, 0.9)) continue;
+      const y = gh(Hh, x, z);
+      if (y < 2) continue;
+      if (nr < 18 && r() < 0.42) {
+        const sc = 0.22 + r() * 0.45;
+        put(c, 'fels', x, y - 0.55 * sc * HARBOR_DIMS.fels[2] * 0.4, z, r() * 6.28, sc, { sy: sc * (0.55 + r() * 0.35), roll: (r() - 0.5) * 0.4 });
+        if (sc > 0.35) c.sink.blockers.push({ x: c.sink.ox + x, z: c.sink.oz + z, r: 1.2 * sc, low: 0.9 } as Blocker);
+        taken.push([x, z, 1.4 * sc]);
+        // Geröll drumherum
+        for (let j = 0; j < 3; j++) { const gx = x + (r() - 0.5) * 2.4, gz = z + (r() - 0.5) * 2.4, s2 = 0.06 + r() * 0.08; put(c, 'fels', gx, gh(Hh, gx, gz) - 0.08, gz, r() * 6.28, s2, { sy: s2 * 0.6 }); }
+        nr++;
+      } else if (nf < 34) {
+        if (r() < 0.5) farnM(x, z, 0.6 + r() * 0.5); else farn(x, z, 0.7 + r() * 0.6);
+        nf++;
+      }
     }
   }
   // Patios: Frangipani (01) im Pflanzkübel statt Palme, Farne drumherum

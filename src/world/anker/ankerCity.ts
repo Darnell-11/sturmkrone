@@ -6,7 +6,7 @@
 // Arkaden-Joch, Portal, Schornstein (`cityModules`). Farben: Havanna-Palette als Eckpunkt- bzw. Instanzfarbe über die Poly-Haven-Sätze.
 import { Color, MeshBasicMaterial, type Material } from 'three';
 import { pointInPoly } from '../../data/ankerIsland';
-import { toon } from '../../render/toon';
+import { harborMaterial, toon, type HarborLook, type RealSurface } from '../../render/toon';
 import type { Blocker } from '../islandGround';
 import { addAnkerFloor } from './ankerField';
 import { Batch, Modules, rgb, seededOf, type ModulePart, type RGB, type V3 } from './ankerGeo';
@@ -18,17 +18,20 @@ type P = readonly [number, number];
 type LotL = AnkerLayout['lots'][number];
 
 /**
- * 4.9.6e-1b: verwitterter, wärmerer Putz – jede Farbe 16 % zu einem warmen Umbra gezogen, Blau leicht gedämpft und 6 % dunkler
- * (kein frisch gestrichenes Pastell mehr, sondern sonnengebleichter, salzverkrusteter Kalk)
+ * 4.9.6e-1b: verwitterter, wärmerer Putz – jede Farbe zu einem warmen Umbra gezogen und etwas dunkler (sonnengebleichter, salzverkrusteter Kalk).
+ * 4.9.6e-1c: weniger Ausbleichen (10 % statt 16 %), dafür die sattere, gealterte Havanna-Palette unten
  */
 const UMBRA = rgb('#9C8262');
 function aged(c: RGB): RGB {
-  const k = 0.16, d = 0.94;
-  return [(c[0] * (1 - k) + UMBRA[0] * k) * d * 1.02, (c[1] * (1 - k) + UMBRA[1] * k) * d, (c[2] * (1 - k) + UMBRA[2] * k) * d * 0.93];
+  const k = 0.1, d = 0.95;
+  return [(c[0] * (1 - k) + UMBRA[0] * k) * d * 1.02, (c[1] * (1 - k) + UMBRA[1] * k) * d, (c[2] * (1 - k) + UMBRA[2] * k) * d * 0.95];
 }
-/** Havanna-Palette (Putz): Ocker, Terrakotta, Kalk, gedecktes Rosa und Blau, dazu Gelb, Mint, Koralle */
-export const HAVANNA = ['#D8B26A', '#C98C64', '#E8E0CC', '#D6A596', '#9FB7C6', '#E2C67E', '#AEC6AA', '#DC9A7E', '#E6D2A8', '#C7B08C'].map((h) => aged(rgb(h)));
-const KALK = ['#E8E0CC', '#EDE6D6', '#E2D8BE', '#E6D2A8'].map((h) => aged(rgb(h)));
+/**
+ * Havanna-Palette (Putz), 4.9.6e-1c vertieft: warmes Terrakotta, tiefer Sonnen-Ocker, gealterter Korallenkalk, gedämpftes Kolonialblau, Olivgrün,
+ * dazu Altrosa, Senfgelb, Meergrün, Ziegelrot und Sandstein – statt ausgewaschener Pastellblöcke
+ */
+export const HAVANNA = ['#C8873F', '#B5603E', '#D8C6A2', '#B97A66', '#5E86A0', '#D2A447', '#7F8A4E', '#C9715A', '#6D9884', '#A55A43', '#CDB48A'].map((h) => aged(rgb(h)));
+const KALK = ['#DCCFB0', '#E2D6BC', '#D6C7A4', '#D8BE92'].map((h) => aged(rgb(h)));
 /** Läden, Türen, Balkone */
 const HOLZ_FARBEN = ['#3F6E5C', '#2F5F80', '#6E4C30', '#8C322C', '#D6D0BE', '#2E4A3C', '#4A6E8A', '#7A5A3A'].map((h) => rgb(h, 1.9));
 const HUETTEN = ['#9A7E60', '#86705A', '#A88E6C', '#7C6A58', '#B09878'].map((h) => rgb(h, 1.35));
@@ -37,16 +40,31 @@ const ZIEGEL: RGB[] = [[0.46, 0.31, 0.25], [0.42, 0.29, 0.25], [0.5, 0.33, 0.25]
 
 export interface CityMats { [k: string]: Material }
 
-/** Materialien der Stadt: je Oberfläche EIN Material (Farbe je Haus über Eckpunkt-/Instanzfarbe) */
-export function cityMats(): CityMats {
+/**
+ * 4.9.6e-1c – Feinschliff je Oberfläche (eigene Kopien, `harborMaterial`): matte Flächen nehmen nur 0,35 – 0,5 des Himmelslichts (kein
+ * Kalkschleier), Putz blättert zum Sockel hin ab (Bruchstein-Satz schimmert durch), Mauerfüße sind bis 1,3 m feucht verschmutzt
+ */
+export const CITY_LOOK: Record<string, HarborLook> = {
+  putz: { env: 0.42, peel: 0.62, grime: 0.85, sat: 1.3 },
+  stein: { env: 0.45, grime: 0.7 },
+  koralle: { env: 0.45, grime: 0.6 },
+  ziegel: { env: 0.45 }, terrakotta: { env: 0.45 }, schiefer: { env: 0.5 },
+  holz: { env: 0.4, grime: 0.45 },
+};
+
+/** Materialien der Stadt: je Oberfläche EIN Material (Farbe je Haus über Eckpunkt-/Instanzfarbe); `peel` = Bruchstein-Satz für den Putz */
+export function cityMats(peel?: RealSurface): CityMats {
+  const hv = (k: string, m: Material) => harborMaterial(m, { ...CITY_LOOK[k], ...(k === 'putz' && peel ? { peelTex: peel.color, peelGain: peel.gain, peelSize: peel.size } : { peel: 0 }) });
   return {
-    putz: toon({ color: '#ffffff', detail: 'plaster', vertexColors: true }),
-    stein: toon({ color: '#ffffff', detail: 'stone', vertexColors: true }),
-    koralle: toon({ color: '#ffffff', detail: 'stone', vertexColors: true, realKind: 'koralle' }),
-    ziegel: toon({ color: '#ffffff', detail: 'tile', vertexColors: true, realKind: 'ziegel' }),
-    terrakotta: toon({ color: '#ffffff', detail: 'tile', vertexColors: true, realKind: 'terrakotta' }),
-    schiefer: toon({ color: '#ffffff', detail: 'tile', vertexColors: true, realKind: 'schiefer' }),
-    holz: toon({ color: '#ffffff', vertexColors: true, realKind: 'balken' }),
+    putz: hv('putz', toon({ color: '#ffffff', detail: 'plaster', vertexColors: true })),
+    stein: hv('stein', toon({ color: '#ffffff', detail: 'stone', vertexColors: true })),
+    koralle: hv('koralle', toon({ color: '#ffffff', detail: 'stone', vertexColors: true, realKind: 'koralle' })),
+    ziegel: hv('ziegel', toon({ color: '#ffffff', detail: 'tile', vertexColors: true, realKind: 'ziegel' })),
+    terrakotta: hv('terrakotta', toon({ color: '#ffffff', detail: 'tile', vertexColors: true, realKind: 'terrakotta' })),
+    schiefer: hv('schiefer', toon({ color: '#ffffff', detail: 'tile', vertexColors: true, realKind: 'schiefer' })),
+    holz: hv('holz', toon({ color: '#ffffff', vertexColors: true, realKind: 'balken' })),
+    // 4.9.6e-1c: Markisen-Tuch, Blumen und Blätter (Farbe aus der Geometrie bzw. Instanz; gleiches Programm wie die übrigen Module)
+    tuch: harborMaterial(toon({ color: '#ffffff', vertexColors: true, roughness: 0.92 }), { env: 0.5 }),
     glas: toon({ color: '#18222B', metalness: 0.2, roughness: 0.25 }),
     licht: new MeshBasicMaterial({ color: new Color(2.6, 1.8, 0.7) }),
   };
@@ -70,10 +88,14 @@ export function cityModules(m: CityMats): Record<string, ModulePart[]> {
   }
   f.box('holz', 0, 0, -0.12, 0.05, 1.7, 0.05, 0, 1 | 2 | 16);
   f.box('holz', 0, 0.95, -0.12, 1.0, 0.05, 0.05, 0, 4 | 8 | 16);
-  // 2 · Balkon: Fenstertür 1,1 × 2,4 m, Platte auf Konsolen, Holzgeländer mit Stäben, hohe Läden
-  const k = new Batch();
+  // 2 · Balkon: Fenstertür 1,1 × 2,4 m, Platte auf Konsolen, Holzgeländer mit Stäben, hohe Läden (zweimal: „balkonb“ trägt Blumen und Tuch)
+  const balcony = (k: Batch) => {
   k.box('stein', 0, -0.14, 0.5, 2.3, 0.14, 1.0);
-  for (const x of [-0.92, 0, 0.92]) k.box('stein', x, -0.5, 0.26, 0.15, 0.36, 0.52, 0, 2);
+  // 4.9.6e-1c: schräge Stützkonsolen (Stein) unter der Platte statt kurzer Klötze
+  for (const x of [-0.92, 0.92]) {
+    k.box('stein', x, -0.62, 0.11, 0.16, 0.5, 0.22, 0, 2);
+    k.box('stein', x, -0.66, 0.06, 0.12, 0.13, 1.02, 0, 0, -0.86);
+  }
   k.box('stein', 0, 2.4, 0.05, 1.46, 0.2, 0.16);
   for (const s of [-1, 1]) {
     k.box('holz', s * 0.97, 0.02, 0.12, 0.54, 2.36, 0.05, -s * 0.2);
@@ -85,6 +107,9 @@ export function cityModules(m: CityMats): Record<string, ModulePart[]> {
   k.box('holz', 0, 0.05, 0.97, 2.2, 0.06, 0.06);
   k.box('holz', 0, 0.95, 0.97, 2.3, 0.07, 0.08);
   for (let i = 1; i < 9; i++) k.box('holz', -1.11 + i * 0.2467, 0.1, 0.97, 0.04, 0.86, 0.04, 0, 1 | 2);
+  };
+  const k = new Batch(), k2 = new Batch();
+  balcony(k); balcony(k2);
   // 3 · Arkaden-Joch 3,2 × 3,9 m: zwei halbe Pfeiler, Rundbogen, Zwickel bis zur Deckenkante
   const a = new Batch();
   {
@@ -124,6 +149,56 @@ export function cityModules(m: CityMats): Record<string, ModulePart[]> {
   p.box('stein', 0, 2.7, 0.07, 2.0, 0.34, 0.22);
   p.box('stein', 0, 2.64, 0.1, 0.3, 0.46, 0.27, 0, 1);
   p.box('stein', 0, -0.16, 0.3, 1.9, 0.16, 0.6);
+  // 4.9.6e-1c: Rundbogen über dem Sturz (Keilsteine) mit dunklem Oberlicht und Sprossenfächer – der Eingang liest sich als Kolonial-Bogen
+  const pa = new Batch();
+  {
+    const cy = 3.04, r0 = 0.62, r1 = 0.86, N = 9;
+    for (let i = 0; i < N; i++) {
+      const t0 = Math.PI * (i / N), t1 = Math.PI * ((i + 1) / N), tm = (t0 + t1) / 2;
+      const P = (t: number, r: number, z: number): V3 => [Math.cos(t) * r, cy + Math.sin(t) * r, z];
+      p.quad('stein', P(t0, r0, 0.12), P(t1, r0, 0.12), P(t1, r1, 0.12), P(t0, r1, 0.12), 0, 0, 1);
+      p.quad('stein', P(t0, r1, 0.12), P(t1, r1, 0.12), P(t1, r1, 0.0), P(t0, r1, 0.0), Math.cos(tm), Math.sin(tm), 0);
+      p.quad('stein', P(t0, r0, 0.12), P(t1, r0, 0.12), P(t1, r0, 0.0), P(t0, r0, 0.0), -Math.cos(tm), -Math.sin(tm), 0);
+      pa.tint([0.05, 0.06, 0.07]);
+      pa.tri('tuch', [0, cy, 0.02], P(t1, r0, 0.02), P(t0, r0, 0.02), 0, 0, 1);
+    }
+    p.box('stein', 0, cy + r0 - 0.02, 0.06, 0.2, r1 - r0 + 0.1, 0.16);
+    for (const t of [Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4]) p.box('holz', Math.cos(t) * 0.3, cy + Math.sin(t) * 0.3 - 0.3, 0.04, 0.035, 0.62, 0.03, 0, 0, 0);
+  }
+  // 4.9.6e-1c · Blumenkästen und Tuch über dem Geländer (Variante „balkonb“), Farben aus der Geometrie
+  const fl = new Batch();
+  for (const s0 of [-1, 1]) {
+    fl.tint(rgb('#A0583A', 1.4)); fl.box('tuch', s0 * 0.62, 0.98, 1.06, 0.78, 0.2, 0.2);
+    for (let j = 0; j < 5; j++) {
+      const x = s0 * 0.62 + (j - 2) * 0.15;
+      fl.tint(rgb(j % 2 ? '#4E6B2E' : '#5D7A34', 1.3)); fl.box('tuch', x, 1.15, 1.06 + ((j % 3) - 1) * 0.04, 0.2, 0.22 + (j % 2) * 0.08, 0.18, j * 0.7);
+      fl.tint(rgb(['#C8334A', '#E6D2C8', '#D45A8A', '#E8A33A'][(j + (s0 > 0 ? 1 : 0)) % 4], 1.25)); fl.box('tuch', x + 0.03, 1.33 + (j % 2) * 0.08, 1.08, 0.11, 0.09, 0.11, j);
+    }
+  }
+  // ein Tuch hängt über dem Geländer (gefaltet, leicht schräg)
+  fl.tint(rgb('#B8A47E', 1.25)); fl.quad('tuch', [-0.2, 1.0, 1.03], [0.35, 1.0, 1.03], [0.4, 0.35, 1.07], [-0.24, 0.42, 1.07], 0, 0, 1);
+  fl.quad('tuch', [-0.2, 1.0, 0.95], [0.35, 1.0, 0.95], [0.35, 0.62, 0.92], [-0.2, 0.66, 0.92], 0, 0, -1);
+  // 4.9.6e-1c · Sparren unter der Traufe: Ursprung = Wandkrone (Traufe), +z nach außen, Oberkante folgt der Traufuntersicht (Neigung 0,46)
+  const sp = new Batch(), ph = Math.atan(0.46);
+  sp.box('holz', 0, -0.05 - 0.12 * Math.cos(ph) - 0.2 * 0.46, 0.2 - 0.12 * Math.sin(ph), 0.1, 0.12, 0.95, 0, 0, ph);
+  // 4.9.6e-1c · Eckquader (Einheitswürfel, Mitte unten), Markise (gestreiftes Tuch auf zwei Eisenarmen)
+  const qd = new Batch();
+  qd.box('stein', 0, 0, 0, 1, 1, 1, 0, 1);
+  const mk = new Batch(), mkm = new Batch();
+  {
+    const N = 7, w = 1.5, out = 1.05, drop = 0.48;
+    for (let i = 0; i < N; i++) {
+      const x0 = -w / 2 + (i * w) / N, x1 = x0 + w / N;
+      mk.tint(i % 2 ? [0.95, 0.92, 0.86] : [1, 1, 1]);
+      mk.quad('tuch', [x0, 0, 0.02], [x1, 0, 0.02], [x1, -drop, out], [x0, -drop, out], 0, 0.9, 0.42);
+      mk.quad('tuch', [x0, 0, 0.0], [x1, 0, 0.0], [x1, -drop, out - 0.02], [x0, -drop, out - 0.02], 0, -0.9, -0.42);
+      // Volant mit Bogenkante
+      mk.quad('tuch', [x0, -drop, out], [x1, -drop, out], [x1, -drop - 0.2, out + 0.01], [x0, -drop - 0.26, out + 0.01], 0, 0, 1);
+      mk.quad('tuch', [x0, -drop, out - 0.015], [x1, -drop, out - 0.015], [x1, -drop - 0.2, out - 0.005], [x0, -drop - 0.26, out - 0.005], 0, 0, -1);
+    }
+    mkm.tint([0.16, 0.15, 0.15]);
+    for (const sx of [-1, 1]) mkm.box('stein', sx * 0.7, -drop * 0.5 - 0.02, out * 0.5, 0.035, 0.035, Math.hypot(out, drop) + 0.04, 0, 0, Math.atan2(drop, out) - Math.PI / 2 + Math.PI / 2);
+  }
   // 5 · Schornstein
   const c = new Batch();
   c.box('stein', 0, -0.6, 0, 0.7, 2.1, 0.7, 0, 1 | 2);
@@ -133,7 +208,11 @@ export function cityModules(m: CityMats): Record<string, ModulePart[]> {
     fenster: [part(f, 'stein', false), part(f, 'holz')],
     balkon: [part(k, 'stein'), part(k, 'holz')],
     arkade: [part(a, 'stein')],
-    portal: [part(p, 'stein', false), part(p, 'holz', false)],
+    portal: [part(p, 'stein', false), part(p, 'holz', false), { geo: pa.geo('tuch')!, mat: m.tuch, tint: 0, cast: false }],
+    balkonb: [part(k2, 'stein'), part(k2, 'holz'), { geo: fl.geo('tuch')!, mat: m.tuch, tint: 0 }],
+    sparren: [part(sp, 'holz')],
+    quader: [part(qd, 'stein')],
+    markise: [{ geo: mk.geo('tuch')!, mat: m.tuch, tint: 1 }, { geo: mkm.geo('stein')!, mat: m.koralle, tint: 0, cast: false }],
     schornstein: [part(c, 'stein')],
   };
 }
@@ -237,6 +316,196 @@ export function wallBlocker(sink: AnkerSink, a: P, b: P, nx: number, nz: number,
   return bl;
 }
 
+/**
+ * 4.9.6e-1c – Tür-Schwelle: liegt die Gasse vor einer Haustür tiefer als die Schwelle (> `DOOR.ok`), entsteht ein begehbares Steinpodest mit
+ * Stufen (Steigung ≤ 0,19 m, 0,32 m Auftritt), Steinwangen, ab drei Stufen Holzgeländer und bei hohem Sockel eine Kellerluke daneben. Jede
+ * Tür landet in `sink.doors` (Prüfung „0 schwebende Türen“ läuft im Spiel über die echte Laufhöhe).
+ */
+/** 4.9.6e-1c: Markisentuch (Terrakotta, Ocker, Kalk, Kolonialblau, Oliv, Bordeaux) und Schmiedeeisen */
+const AWNING: RGB[] = ['#B5603E', '#C8973F', '#D9CDB0', '#4E7590', '#6F7B45', '#8A3A36'].map((h) => rgb(h, 1.15));
+const IRON: RGB = [0.13, 0.12, 0.12];
+/** geschweifter Giebel: Mittelteil mit Volutenschwüngen über der Brüstung (Putz, Gesimskante, Front + Rückseite + Deckleiste) */
+function curvedGable(B: Batch, m: P, u: P, nx: number, nz: number, yb: number, w: number, col: RGB, frame: RGB): void {
+  const N = 16, h = 1.25, prof = (t: number) => {
+    // t ∈ [-1, 1]: Schwung (S-Kurve) zum Scheitel, oben flache Kappe
+    const x = Math.abs(t);
+    if (x > 0.32) { const k = (1 - x) / 0.68; return h * (0.18 + 0.62 * (0.5 - 0.5 * Math.cos(Math.PI * k))); }
+    return h * (0.86 + 0.14 * Math.cos((x / 0.32) * Math.PI * 0.5));
+  };
+  const at = (t: number, dz: number, y: number): V3 => [m[0] + u[0] * t * (w / 2) + nx * dz, y, m[1] + u[1] * t * (w / 2) + nz * dz];
+  for (let i = 0; i < N; i++) {
+    const t0 = -1 + (2 * i) / N, t1 = -1 + (2 * (i + 1)) / N, y0 = yb + prof(t0), y1 = yb + prof(t1);
+    B.tint(col);
+    B.quad('putz', at(t0, 0.02, yb), at(t1, 0.02, yb), at(t1, 0.02, y1), at(t0, 0.02, y0), nx, 0, nz);
+    B.quad('putz', at(t1, -0.26, yb), at(t0, -0.26, yb), at(t0, -0.26, y0), at(t1, -0.26, y1), -nx, 0, -nz);
+    B.tint(frame);
+    const dy = y1 - y0, dl = (2 * w) / (2 * N), ln = Math.hypot(dy, dl) || 1;
+    B.quad('koralle', at(t0, 0.07, y0 + 0.02), at(t1, 0.07, y1 + 0.02), at(t1, -0.31, y1 + 0.02), at(t0, -0.31, y0 + 0.02), (-u[0] * dy) / ln, dl / ln, (-u[1] * dy) / ln);
+  }
+  // kleine Nische mit dunklem Rund im Scheitel (Glockenöffnung)
+  B.tint([0.1, 0.1, 0.11]);
+  const r = 0.22, cy = yb + h * 0.62;
+  for (let k = 0; k < 8; k++) {
+    const a0 = (k / 8) * Math.PI * 2, a1 = ((k + 1) / 8) * Math.PI * 2;
+    B.tri('stein', at(0, 0.03, cy), at((Math.cos(a0) * r * 2) / w, 0.03, cy + Math.sin(a0) * r), at((Math.cos(a1) * r * 2) / w, 0.03, cy + Math.sin(a1) * r), nx, 0, nz);
+  }
+}
+
+export const DOOR = { ok: 0.22, rise: 0.19, tread: 0.32, landing: 0.75, maxSteps: 16, maxRun: 2.1, sideDepth: 1.15, cellarAbove: 2.2 } as const;
+/** Podest und Stufen vor einer Tür bis in die Gasse; `dry` = nur prüfen, ob die Tür so erreichbar wird (nichts bauen). Ergebnis: erreichbar? */
+export function doorStairs(c: CityCtx, x: number, z: number, nx: number, nz: number, sill: number, width: number, kind: string, dry = false): boolean {
+  const { b: B, H, sink } = c, tx = nz, tz = -nx, yaw = Math.atan2(nx, nz);
+  const at = (o: number, u = 0): [number, number] => [x + nx * o + tx * u, z + nz * o + tz * u];
+  const gAt = (o: number) => { let g = Infinity; for (const u of [-width / 2, 0, width / 2]) { const [px, pz] = at(o, u), h = H(px, pz); if (Number.isFinite(h)) g = Math.min(g, h); } return Number.isFinite(g) ? g : sill; };
+  const gMid = (o: number) => { let g = Infinity; for (const u of [-width / 4, 0, width / 4]) { const [px, pz] = at(o, u), h = H(px, pz); if (Number.isFinite(h)) g = Math.min(g, h); } return Number.isFinite(g) ? g : sill; };
+  let n = 0, r = 0;
+  const g0 = Math.min(gMid(0.3), gMid(0.6), gMid(DOOR.landing + 0.3));
+  if (sill - g0 > DOOR.ok) {
+    // Stufen nach außen abschreiten: jede höchstens DOOR.rise tiefer und dem Boden folgend, bis der Boden des nächsten Abschnitts in Stufenreichweite liegt
+    const tops: number[] = [];
+    let lv = sill, done = false;
+    for (let i = 0; i <= DOOR.maxSteps; i++) {
+      // Laufhöhe in der Mitte der Treppe (die Blöcke reichen an den Rändern ohnehin bis unter den tiefsten Boden)
+      const o0 = DOOR.landing + i * DOOR.tread, lo = Math.min(gMid(o0 + 0.04), gMid(o0 + DOOR.tread * 0.5), gMid(o0 + DOOR.tread + 0.25));
+      if (lv - lo <= DOOR.rise) { done = true; break; }
+      lv = Math.max(lv - DOOR.rise, lo + 0.02); tops.push(lv);
+    }
+    n = tops.length;
+    const yEnd = n ? tops[n - 1] : sill;
+    r = n ? (sill - yEnd) / n : 0;
+    // längere Treppen versperrten die Gasse: dann eine Wangentreppe an der Fassade entlang (Podest vor der Tür, Lauf seitlich)
+    if (!done || DOOR.landing + n * DOOR.tread > DOOR.maxRun) {
+      const k = sideStairs(c, x, z, nx, nz, sill, width, dry);
+      if (k) { if (!dry) sink.doors?.push({ x, z, y: sill, nx, nz, steps: k.n, rise: k.r, kind: kind + ':seite', side: k.sd, run: k.run }); return true; }
+    }
+    if (dry) return done;
+    const wd = width + 0.3, stone: RGB = STAIR_STONE;
+    const box = (o0: number, o1: number, top: number, w: number, u = 0, mat = 'stein') => {
+      const [cx, cz] = at((o0 + o1) / 2, u), bot = Math.min(gAt(o0), gAt(o1)) - 0.4;
+      B.box(mat, cx, bot, cz, w, top - bot, o1 - o0, yaw);
+    };
+    // Podest vor der Tür, dann die Stufen nach außen
+    B.tint(stone, 1.05);
+    box(-0.12, DOOR.landing, sill, wd);
+    const quad = (o0: number, o1: number): [number, number][] => [at(o0, -wd / 2), at(o0, wd / 2), at(o1, wd / 2), at(o1, -wd / 2)];
+    addAnkerFloor(quad(-0.12, DOOR.landing), sill);
+    // Wangen sind begehbar (niedrige Mauer): ihre Oberkante ist Laufboden, sonst sänke man beim Daraufsteigen ein
+    const cheek = (o0: number, o1: number, u: number, top: number) => { box(o0, o1, top, 0.24, u); addAnkerFloor([at(o0, u - 0.12), at(o0, u + 0.12), at(o1, u + 0.12), at(o1, u - 0.12)], top); };
+    for (let i = 1; i <= n; i++) {
+      const o0 = DOOR.landing + (i - 1) * DOOR.tread, o1 = o0 + DOOR.tread, top = tops[i - 1];
+      B.tint(stone, 0.98 + (i % 2) * 0.05);
+      box(o0, o1, top, wd);
+      addAnkerFloor(quad(o0, o1), top);
+    }
+    // Steinwangen (je Stufe ein Block, 0,25 m über dem Tritt) und ihre Hindernisse
+    const end = DOOR.landing + n * DOOR.tread;
+    B.tint(stone, 0.9);
+    for (const sd of [-1, 1]) {
+      cheek(-0.12, DOOR.landing, sd * (wd / 2 + 0.12), sill + 0.28);
+      for (let i = 1; i <= n; i++) { const o0 = DOOR.landing + (i - 1) * DOOR.tread; cheek(o0, o0 + DOOR.tread, sd * (wd / 2 + 0.12), tops[i - 1] + 0.28); }
+      const [bx, bz] = at(end / 2, sd * (wd / 2 + 0.12));
+      sink.blockers.push({ x: sink.ox + bx, z: sink.oz + bz, r: end / 2 + 0.15, hw: 0.14, hd: end / 2, yaw: Math.atan2(-tz, tx), low: 0.62 } as Blocker);
+    }
+    // Holzgeländer auf den Wangen ab drei Stufen
+    if (n >= 3) {
+      B.tint(rgb('#5A4030', 1.6));
+      for (const sd of [-1, 1]) {
+        const u = sd * (wd / 2 + 0.12);
+        for (const [o, y] of [[0.3, sill + 0.28], [end - 0.15, yEnd + 0.28]] as const) { const [px, pz] = at(o, u); B.box('holz', px, y, pz, 0.08, 0.9, 0.08, yaw); }
+        const [p0x, p0z] = at(0.3, u), [p1x, p1z] = at(end - 0.15, u), y0r = sill + 1.15, y1r = yEnd + 1.15;
+        const L = Math.hypot(p1x - p0x, p1z - p0z), pitch = Math.atan2(y0r - y1r, L);
+        B.box('holz', (p0x + p1x) / 2, (y0r + y1r) / 2 - 0.04, (p0z + p1z) / 2, 0.07, 0.07, Math.hypot(L, y0r - y1r), yaw, 0, pitch);
+      }
+    }
+    // Kellerluke im Sockel neben dem Podest
+    if (sill - g0 > 0.6) {
+      const [kx, kz] = at(0.13, wd / 2 + 1.0), gk = H(kx, kz);
+      if (Number.isFinite(gk) && sill - gk > 0.55) {
+        B.tint(rgb('#4A3626', 1.5));
+        B.box('holz', kx, gk + 0.06, kz, 0.95, Math.min(0.62, sill - gk - 0.1), 0.06, yaw);
+        B.tint([0.2, 0.2, 0.21]);
+        B.box('stein', kx, gk + 0.06 + Math.min(0.62, sill - gk - 0.1) * 0.5, kz + nz * 0.04, 0.5, 0.04, 0.04, yaw);
+      }
+    }
+  }
+  if (!dry) sink.doors?.push({ x, z, y: sill, nx, nz, steps: n, rise: r, kind });
+  return true;
+}
+
+const STAIR_STONE: RGB = [0.4, 0.38, 0.34];
+/** Wangentreppe parallel zur Fassade: Podest vor der Tür, Lauf zur Seite mit dem höheren Gassenboden, Geländer an der Außenkante */
+function sideStairs(c: CityCtx, x: number, z: number, nx: number, nz: number, sill: number, width: number, dry = false): { n: number; r: number; sd: number; run: number } | null {
+  const { b: B, H, sink } = c, tx = nz, tz = -nx, yaw = Math.atan2(nx, nz), wd = width + 0.3, D = DOOR.sideDepth, T = DOOR.tread, R = DOOR.rise;
+  const at = (o: number, u: number): [number, number] => [x + nx * o + tx * u, z + nz * o + tz * u];
+  // Boden über einem Abschnitt der Laufbahn (min und max über Tiefe und Länge)
+  const seg = (sd: number, u0: number, u1: number): [number, number] => {
+    let lo = Infinity, hi = -Infinity;
+    for (const o of [0.3, 0.65, D - 0.05]) for (const k of [0, 0.5, 1]) { const [px, pz] = at(o, sd * (u0 + (u1 - u0) * k)), h = H(px, pz); if (Number.isFinite(h)) { lo = Math.min(lo, h); hi = Math.max(hi, h); } }
+    return Number.isFinite(lo) ? [lo, hi] : [sill, sill];
+  };
+  const gU = (u: number) => { let g = Infinity; for (const o of [0.3, 0.65, D - 0.05]) { const [px, pz] = at(o, u), h = H(px, pz); if (Number.isFinite(h)) g = Math.min(g, h); } return Number.isFinite(g) ? g : sill; };
+  const blocked = (sd: number, u: number) => { const [px, pz] = at(D / 2, sd * u); return c.lots.some((o) => pointInPoly(o.poly, px, pz)); };
+  // Laufbahn seitlich abschreiten: Stufen gehen höchstens R tiefer und folgen dem Boden; fertig, sobald der Boden des nächsten Abschnitts in Stufenreichweite liegt.
+  // flat = Terrasse auf Schwellenhöhe (Gasse steigt seitlich bis zur Schwelle)
+  const march = (sd: number, flat: boolean): number[] | null => {
+    const tops: number[] = []; let L = sill;
+    for (let i = 0; i <= DOOR.maxSteps; i++) {
+      const u0 = wd / 2 + i * T, [lo, hi] = seg(sd, u0 + 0.04, u0 + T + 0.25);
+      if (blocked(sd, u0 + T * 0.5)) return null;
+      if (L - lo <= R && hi - L <= R) return tops;
+      if (hi - L > R) return null;
+      L = flat ? sill : Math.max(L - R, lo + 0.02); tops.push(L);
+    }
+    return null;
+  };
+  let best: { sd: number; tops: number[] } | null = null;
+  for (const flat of [false, true]) for (const sd of [1, -1]) { const t = march(sd, flat); if (t && (!best || t.length < best.tops.length)) best = { sd, tops: t }; }
+  if (!best) return null;
+  const { sd, tops } = best, n = tops.length;
+  if (dry) return { n, r: 0, sd, run: wd / 2 + n * T };
+  const box = (u0: number, u1: number, o0: number, o1: number, top: number) => {
+    const [cx, cz] = at((o0 + o1) / 2, (u0 + u1) / 2), bot = Math.min(gU(u0), gU(u1), top) - 0.4;
+    B.box('stein', cx, bot, cz, Math.abs(u1 - u0), top - bot, o1 - o0, yaw);
+  };
+  const quad = (u0: number, u1: number, o0: number, o1: number): [number, number][] => [at(o0, u0), at(o0, u1), at(o1, u1), at(o1, u0)];
+  B.tint(STAIR_STONE, 1.05);
+  box(-wd / 2, wd / 2, -0.12, D, sill);
+  addAnkerFloor(quad(-wd / 2, wd / 2, -0.12, D), sill);
+  for (let i = 1; i <= n; i++) {
+    const u0 = sd * (wd / 2 + (i - 1) * T), u1 = sd * (wd / 2 + i * T), top = tops[i - 1];
+    B.tint(STAIR_STONE, 0.96 + (i % 2) * 0.06);
+    box(Math.min(u0, u1), Math.max(u0, u1), -0.12, D, top);
+    addAnkerFloor(quad(Math.min(u0, u1), Math.max(u0, u1), -0.12, D), top);
+  }
+  // Außenwange (Stein) vom Podest bis zum Fuß, Holzgeländer ab drei Stufen
+  const uEnd = sd * (wd / 2 + n * T), uStart = -sd * wd / 2, Lw = Math.abs(uEnd - uStart), yEnd = n ? tops[n - 1] : sill;
+  B.tint(STAIR_STONE, 0.86);
+  for (let i = 0; i <= n; i++) {
+    const u0 = i === 0 ? uStart : sd * (wd / 2 + (i - 1) * T), u1 = i === 0 ? sd * wd / 2 : sd * (wd / 2 + i * T);
+    const ct = (i === 0 ? sill : tops[i - 1]) + 0.26;
+    box(Math.min(u0, u1), Math.max(u0, u1), D, D + 0.22, ct);
+    addAnkerFloor(quad(Math.min(u0, u1), Math.max(u0, u1), D, D + 0.22), ct);
+  }
+  {
+    const e0 = Math.min(uStart, uStart - sd * 0.22), e1 = Math.max(uStart, uStart - sd * 0.22);
+    box(e0, e1, -0.12, D + 0.22, sill + 0.26);
+    addAnkerFloor(quad(e0, e1, -0.12, D + 0.22), sill + 0.26);
+  }
+  if (n >= 3 && sill - yEnd > 0.4) {
+    B.tint(rgb('#4A3626', 1.5));
+    const post = (u: number, y: number) => { const [px, pz] = at(D + 0.11, u); B.box('holz', px, y, pz, 0.08, 0.95, 0.08, yaw); };
+    post(uStart + sd * 0.1, sill + 0.26); post(sd * wd / 2, sill + 0.26); post(uEnd - sd * 0.12, yEnd + 0.26);
+    const [p0x, p0z] = at(D + 0.11, sd * wd / 2), [p1x, p1z] = at(D + 0.11, uEnd - sd * 0.12), y0r = sill + 1.18, y1r = yEnd + 1.18;
+    const Lr = Math.hypot(p1x - p0x, p1z - p0z), ya = Math.atan2(-(p1z - p0z), p1x - p0x);
+    B.box('holz', (p0x + p1x) / 2, (y0r + y1r) / 2 - 0.035, (p0z + p1z) / 2, 0.07, 0.07, Math.hypot(Lr, y0r - y1r), Math.atan2(p1x - p0x, p1z - p0z), 0, Math.atan2(y0r - y1r, Lr));
+    const [q0x, q0z] = at(D + 0.11, uStart + sd * 0.1);
+    B.box('holz', (q0x + p0x) / 2, y0r - 0.035, (q0z + p0z) / 2, Math.hypot(p0x - q0x, p0z - q0z), 0.07, 0.07, ya);
+  }
+  const [bx, bz] = at(D + 0.11, (uStart + uEnd) / 2);
+  sink.blockers.push({ x: sink.ox + bx, z: sink.oz + bz, r: Lw / 2 + 0.2, hw: Lw / 2, hd: 0.13, yaw: Math.atan2(-tz, tx), low: 0.62 } as Blocker);
+  return { n, r: n ? (sill - yEnd) / n : 0, sd, run: wd / 2 + n * T };
+}
+
 function building(c: CityCtx, l: LotL): void {
   const st = STYLES[l.kind];
   if (!st) return;
@@ -285,21 +554,51 @@ function building(c: CityCtx, l: LotL): void {
     const rec = arc ? Math.min(2.4, l.d * 0.3) : 0;
     const ga: P = rec ? [a[0] - nx * rec, a[1] - nz * rec] : a, gq: P = rec ? [q[0] - nx * rec, q[1] - nz * rec] : q;
     const nb = Math.max(1, Math.round(L / st.bay)), bw = L / nb;
-    const doorBay = street ? Math.floor(nb / 2) : -1;
+    // 4.9.6e-1c: am Hang wandert die Tür in das Joch mit dem höchsten Gassenboden (Erdgeschoss auf Straßenhöhe statt Riesentreppe)
+    let doorBay = street ? Math.floor(nb / 2) : -1;
+    if (street && nb > 1) {
+      const gAt = (k: number) => { const u = (k + 0.5) * (L / nb), h = H(a[0] + ((q[0] - a[0]) * u) / L + nx * 1.2, a[1] + ((q[1] - a[1]) * u) / L + nz * 1.2); return Number.isFinite(h) ? h : -Infinity; };
+      if (y0 - gAt(doorBay) > 0.8) { let best = doorBay; for (let k = 0; k < nb; k++) if (gAt(k) > gAt(best) + 0.05) best = k; doorBay = best; }
+    }
     const opens: Opening[] = [];
     const gy = (u: number, o = 0.5) => H(a[0] + ((q[0] - a[0]) * u) / L + nx * o, a[1] + ((q[1] - a[1]) * u) / L + nz * o);
+    // 4.9.6e-1c: Tür nur dort, wo sie erreichbar wird – Erdgeschoss-Schwelle, sonst ebenerdig ins Souterrain (Tür im Sockel); geht beides nicht, bleibt das Joch ein Fenster
+    const big0 = l.kind === 'lager' ? 1.45 : l.kind === 'palast' ? 1.25 : 1;
+    const doorAt = (k: number): number | null => {
+      const u = (k + 0.5) * bw, px = a[0] + ((q[0] - a[0]) * u) / L, pz = a[1] + ((q[1] - a[1]) * u) / L;
+      if (bw < 1.9 * big0) return null;
+      let gd = Infinity, gt = -Infinity;
+      for (const o of [0.4, 0.9, 1.4]) for (const w of [-0.6, 0, 0.6]) { const h = gy(u + w, o); if (Number.isFinite(h)) { gd = Math.min(gd, h); if (o < 1) gt = Math.max(gt, h); } }
+      if (!(Number.isFinite(gd) && y0 - gd > DOOR.cellarAbove) && doorStairs(c, px, pz, nx, nz, y0, 1.5 * big0, l.kind, true)) return y0;
+      const yc = Math.min(y0, gt + 0.03);
+      if (Number.isFinite(gt) && y0 - yc > 0.5 && doorStairs(c, px + nx * 0.1, pz + nz * 0.1, nx, nz, yc, 1.5 * big0, l.kind, true)) return yc;
+      return null;
+    };
+    let doorY = y0;
+    if (doorBay >= 0 && !rec) {
+      const order = [doorBay, ...Array.from({ length: nb }, (_, k) => k).filter((k) => k !== doorBay).sort((i, j) => (gy((j + 0.5) * bw, 1.2) || -1e9) - (gy((i + 0.5) * bw, 1.2) || -1e9))];
+      doorBay = -1;
+      for (const k of order) { const y = doorAt(k); if (y !== null) { doorBay = k; doorY = y; break; } }
+    }
     if (open && (!side || L > 5)) for (let k = 0; k < nb; k++) {
       const u = (k + 0.5) * bw, ground = gy(u);
       if (side && k % 2) continue;
       if (k === doorBay) {
-        const big = l.kind === 'lager' ? 1.45 : l.kind === 'palast' ? 1.25 : 1;
+        const big = big0;
         if (bw < 1.9 * big) continue;
-        opens.push({ u0: u - 0.75 * big, u1: u + 0.75 * big, v0: y0, v1: y0 + 2.7 * big, pane: false });
-        mod.put('portal', a[0] + ((q[0] - a[0]) * u) / L - nx * rec, y0, a[1] + ((q[1] - a[1]) * u) / L - nz * rec, yaw, big, big, big, wood, frame);
+        // Souterrain-Tür (im Bruchsteinsockel), wenn doorAt die Erdgeschoss-Schwelle verworfen hat
+        const cellar = !rec && doorY < y0 - 0.01, yd = doorY;
+        if (!cellar) opens.push({ u0: u - 0.75 * big, u1: u + 0.75 * big, v0: y0, v1: y0 + 2.7 * big, pane: false });
+        mod.put('portal', a[0] + ((q[0] - a[0]) * u) / L - nx * rec + (cellar ? nx * 0.1 : 0), yd, a[1] + ((q[1] - a[1]) * u) / L - nz * rec + (cellar ? nz * 0.1 : 0), yaw, big, big, big, wood, frame);
+        // hinter einer Arkade liegt die Tür auf dem Arkadenboden (gleiche Höhe); sonst Podest und Stufen bis in die Gasse
+        if (!rec) doorStairs(c, a[0] + ((q[0] - a[0]) * u) / L + (cellar ? nx * 0.1 : 0), a[1] + ((q[1] - a[1]) * u) / L + (cellar ? nz * 0.1 : 0), nx, nz, yd, 1.5 * big, l.kind + (cellar ? ':souterrain' : ''));
+        else sink.doors?.push({ x: a[0] + ((q[0] - a[0]) * u) / L - nx * rec, z: a[1] + ((q[1] - a[1]) * u) / L - nz * rec, y: y0, nx, nz, steps: 0, rise: 0, kind: l.kind + ':arkade' });
       } else if (!st.sparse && bw >= 1.7 && ground < y0 + 0.5) {
         const sy = st.h0 > 4.2 ? 1.2 : 1.1;
         opens.push({ u0: u - 0.5, u1: u + 0.5, v0: y0 + 1.0, v1: y0 + 1.0 + 1.7 * sy, pane: true });
         mod.put('fenster', a[0] + ((q[0] - a[0]) * u) / L - nx * rec, y0 + 1.0, a[1] + ((q[1] - a[1]) * u) / L - nz * rec, yaw, 1, sy, 1, wood, frame);
+        // 4.9.6e-1c: Markisen über Laden-Fenstern an der Gasse (gestreiftes Tuch auf Eisenarmen)
+        if (street && !rec && rnd() < 0.34) mod.put('markise', a[0] + ((q[0] - a[0]) * u) / L + nx * 0.04, y0 + 1.0 + 1.7 * sy + 0.32, a[1] + ((q[1] - a[1]) * u) / L + nz * 0.04, yaw, 1, 1, 1, AWNING[Math.floor(rnd() * AWNING.length)], frame);
       }
     }
     B.tint(tintOf(st.ground));
@@ -342,7 +641,9 @@ function building(c: CityCtx, l: LotL): void {
         const balc = street && bw >= 2.5 && !st.sparse && (l.kind === 'palast' ? f === 1 : pat === 1 ? k === doorBay : pat === 2 ? f === 1 : pat === 3 ? (k + f) % 2 === 0 : pat === 4 ? f === nf - 1 && k % 2 === 0 : false);
         if (balc) {
           ops.push({ u0: u - 0.55, u1: u + 0.55, v0: yf + 0.05, v1: yf + 2.45, pane: true });
-          mod.put('balkon', px, yf + 0.05, pz, yaw, 1, 1, 1, wood, frame);
+          // 4.9.6e-1c: jeder zweite Balkon mit Schmiedeeisen-Geländer, Blumenkästen und Tuch
+          if (rnd() < 0.55) mod.put('balkonb', px, yf + 0.05, pz, yaw, 1, 1, 1, IRON, frame);
+          else mod.put('balkon', px, yf + 0.05, pz, yaw, 1, 1, 1, wood, frame);
         } else {
           const sy = l.kind === 'kloster' ? 0.8 : 1;
           ops.push({ u0: u - 0.5, u1: u + 0.5, v0: yf + 0.95, v1: yf + 0.95 + 1.7 * sy, pane: true });
@@ -351,10 +652,28 @@ function building(c: CityCtx, l: LotL): void {
       }
       B.tint(tintOf(st.wall));
       wall(c, st.wall, a, q, nx, nz, yf, yf + st.hf, ops, rnd);
-      if (!side || open) { B.tint(frame); band(B, 'koralle', a, q, nx, nz, yf - 0.1, yf + 0.08, 0.07); }
+      // 4.9.6e-1c: kräftigere Geschossgesimse (Platte + Wulst darunter)
+      if (!side || open) { B.tint(frame); band(B, 'koralle', a, q, nx, nz, yf - 0.06, yf + 0.1, 0.15); B.tint(frame, 0.88); band(B, 'koralle', a, q, nx, nz, yf - 0.16, yf - 0.06, 0.08); }
     }
     // Traufgesims
     if (!side || open) { B.tint(frame); band(B, 'koralle', a, q, nx, nz, y1 - 0.22, y1, flat ? 0.16 : 0.1); }
+    // 4.9.6e-1c: sichtbare Sparrenköpfe unter der tiefen Traufe (Gasse und Hof)
+    if (!flat && (street || court)) for (let u = 0.32; u < L - 0.2; u += 0.62) {
+      mod.put('sparren', a[0] + ((q[0] - a[0]) * u) / L, y1, a[1] + ((q[1] - a[1]) * u) / L, yaw, 1, 1, 1, rgb('#6A4C34', 1.7), frame);
+    }
+    // 4.9.6e-1c: geschweifter Kolonialgiebel über der Brüstung (Flachdach, Gassenseite, jedes zweite Haus)
+    if (flat && street && L > 5.2 && st.wall === 'putz' && rnd() < 0.55) curvedGable(B, mix(a, q, 0.5), [(q[0] - a[0]) / L, (q[1] - a[1]) / L], nx, nz, y1 + 0.95, Math.min(4.2, L * 0.45), col, frame);
+    // 4.9.6e-1c: Eckquader aus Naturstein an freien Gassenecken von Putzhäusern
+    if (street && st.wall === 'putz') for (const [cp, dir, ok] of [[a, 1, i === 0], [q, -1, i === ns - 2]] as const) {
+      if (!ok) continue;
+      const ux = ((q[0] - a[0]) / L) * dir, uz = ((q[1] - a[1]) / L) * dir;
+      if (!free(cp, [cp[0] - ux, cp[1] - uz], -ux, -uz)) continue;
+      const qyaw = Math.atan2(nx, nz);
+      for (let y = y0 + (arc ? st.h0 : 0.55), k = 0; y < y1 - 0.3; y += 0.3, k++) {
+        const w = k % 2 ? 0.42 : 0.68;
+        mod.put('quader', cp[0] + ux * (w / 2 - 0.05) - nx * 0.25, y, cp[1] + uz * (w / 2 - 0.05) - nz * 0.25, qyaw, w, 0.27, 0.6, wood, [stone[0] * 1.08, stone[1] * 1.06, stone[2] * 1.02]);
+      }
+    }
     if (flat) {
       // Brüstung der Dachterrasse
       B.tint(col);
@@ -448,6 +767,7 @@ function hut(c: CityCtx, l: LotL): void {
         ops.push({ u0: u - 0.6, u1: u + 0.6, v0: y0, v1: y0 + 2.3, pane: false });
         B.tint(wood, 0.8);
         B.box('holz', px - nx * 0.12, y0, pz - nz * 0.12, 1.2, 2.3, 0.07, yaw);
+        doorStairs(c, px + nx * 0.14, pz + nz * 0.14, nx, nz, y0, 1.2, 'huette');
       } else if (bw > 2 && (street || k % 2 === 0)) {
         ops.push({ u0: u - 0.5, u1: u + 0.5, v0: y0 + 1.1, v1: y0 + 1.1 + 1.19, pane: true });
         mod.put('fenster', px, y0 + 1.1, pz, yaw + (rnd() - 0.5) * 0.02, 1, 0.7, 1, wood, dark);
@@ -557,8 +877,14 @@ function modelHouse(c: CityCtx, l: LotL, kind: HarborAsset): void {
   const m = mix(a, q, 0.5), fw = FRONT_WALL[kind] ?? 0;
   const cx = hut ? l.x : m[0] - nx * fw * s, cz = hut ? l.z : m[1] - nz * fw * s;
   const yaw = Math.atan2(nx, nz) + (turn ? Math.PI / 2 : 0) + (hut ? (rnd() - 0.5) * 0.22 : 0);
-  const y = hut ? yMin + (y0 - yMin) * 0.35 : y0 + 0.04;
+  // 4.9.6e-1c: Tür in der Mitte der Modell-Front (Modell +z); die Hütte steht nie tiefer als der Boden vor ihrer Tür (keine versunkene Schwelle)
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), half = (D0 * s) / 2, dx = cx + fx * half, dz = cz + fz * half;
+  let gF = -Infinity;
+  for (const o of [0.35, 0.8]) for (const w of [-0.5, 0, 0.5]) { const h = H(dx + fx * o + fz * w, dz + fz * o - fx * w); if (Number.isFinite(h)) gF = Math.max(gF, h); }
+  const y = hut ? Math.max(yMin + (y0 - yMin) * 0.35, gF + 0.02) : y0 + 0.04;
   c.models?.push({ kind, x: cx, y, z: cz, yaw, s });
+  // Podest und Stufen, wenn die Gasse tiefer liegt
+  doorStairs(c, dx, dz, fx, fz, y, hut ? 1.3 : 1.7, kind);
   // Sockel aus Bruchstein (deckt Hang und Kante; nichts schwebt)
   B.tint([0.5, 0.47, 0.42]);
   // Sockel und Kollision im Rahmen der Gasse (Breite entlang der Gasse, Tiefe in den Platz), unabhängig von der Modell-Drehung

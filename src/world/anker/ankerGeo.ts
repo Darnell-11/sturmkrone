@@ -9,7 +9,7 @@ import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, Q
 export type V3 = readonly [number, number, number];
 export type RGB = readonly [number, number, number];
 
-interface Buf { pos: number[]; nor: number[]; col: number[]; uv: number[]; idx: number[]; uvs: boolean }
+interface Buf { pos: number[]; nor: number[]; col: number[]; uv: number[]; idx: number[]; uvs: boolean; hv: number[]; hvs: boolean }
 
 const _c = new Color();
 /** Farbe (sRGB-Hex) als lineare Eckpunktfarbe */
@@ -28,8 +28,8 @@ export function seededOf(id: string): () => number {
 
 /** Materialien mit Fußpunkt-Verschattung (Mauerwerk, Putz, Holz; Innen-Varianten mit „I“) */
 const AO_MATS: ReadonlySet<string> = new Set(['stein', 'putz', 'koralle', 'holz', 'terrakotta', 'steinI', 'putzI', 'holzI', 'koralleI', 'terrakottaI']);
-/** Höhe der Fußpunkt-Verschattung (m) */
-const AO_FOOT = 1.2;
+/** Höhe der Fußpunkt-Verschattung (m); 4.9.6e-1c: 1,3 m, Wände werden dort und bei 0,45 m geteilt (scharfer Sockel statt Verlauf über die ganze Wand) */
+const AO_FOOT = 1.3;
 
 export class Batch {
   private bufs = new Map<string, Buf>();
@@ -40,17 +40,30 @@ export class Batch {
    */
   ground: ((x: number, z: number) => number) | null = null;
   aoMats: ReadonlySet<string> = AO_MATS;
+  /** 4.9.6e-1c: Wert des Attributs `aSkHv` für Flächen ohne Fußpunkt (Böden: Nässe 0 … 1 je Ort); null = 0 */
+  hvAt: ((x: number, z: number) => number) | null = null;
   /** `tile` 0 = alles in ein Netz je Material */
   constructor(private tile = 0) {}
   tint(c: RGB, k = 1): this { this.r = c[0] * k; this.g = c[1] * k; this.b = c[2] * k; return this; }
   private buf(mat: string, x: number, z: number): Buf {
     const key = this.tile ? `${mat}|${Math.floor(x / this.tile)}:${Math.floor(z / this.tile)}` : mat;
     let b = this.bufs.get(key);
-    if (!b) { b = { pos: [], nor: [], col: [], uv: [], idx: [], uvs: false }; this.bufs.set(key, b); }
+    if (!b) { b = { pos: [], nor: [], col: [], uv: [], idx: [], uvs: false, hv: [], hvs: false }; this.bufs.set(key, b); }
     return b;
   }
   /** Viereck a → b → c → d (umlaufend); (nx, ny, nz) ist die gewünschte Außenseite und bestimmt die Windung */
   quad(mat: string, a: V3, b: V3, c: V3, d: V3, nx: number, ny: number, nz: number, uv?: readonly number[]): void {
+    // 4.9.6e-1c: senkrechte Wandstücke (a, b unten, d über a, c über b) am Mauerfuß teilen – der Sockel-Schmutz endet bei 1,3 m
+    if (this.ground && !uv && Math.abs(ny) < 0.55 && this.aoMats.has(mat) && Math.abs(a[1] - b[1]) < 0.01 && Math.abs(c[1] - d[1]) < 0.01 && d[1] - a[1] > 0.3) {
+      const gm = this.ground((a[0] + b[0]) / 2, (a[2] + b[2]) / 2);
+      if (Number.isFinite(gm)) for (const cut of [gm + 0.45, gm + AO_FOOT]) if (cut > a[1] + 0.05 && cut < d[1] - 0.05) {
+        const t = (cut - a[1]) / (d[1] - a[1]);
+        const e: V3 = [a[0] + (d[0] - a[0]) * t, cut, a[2] + (d[2] - a[2]) * t], f: V3 = [b[0] + (c[0] - b[0]) * t, cut, b[2] + (c[2] - b[2]) * t];
+        this.quad(mat, a, b, f, e, nx, ny, nz);
+        this.quad(mat, e, f, c, d, nx, ny, nz);
+        return;
+      }
+    }
     const B = this.buf(mat, a[0], a[2]);
     // Flächen-Normale aus den Diagonalen (auch für leicht windschiefe Vierecke)
     const e1x = c[0] - a[0], e1y = c[1] - a[1], e1z = c[2] - a[2], e2x = d[0] - b[0], e2y = d[1] - b[1], e2z = d[2] - b[2];
@@ -62,17 +75,24 @@ export class Batch {
     const i0 = B.pos.length / 3;
     B.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
     if (this.ground && Math.abs(fy) < 0.55 && this.aoMats.has(mat)) {
-      for (const q of [a, b, c, d]) { const k = this.footAo(q); B.nor.push(fx, fy, fz); B.col.push(this.r * k, this.g * k, this.b * k * 0.97); }
-    } else for (let k = 0; k < 4; k++) { B.nor.push(fx, fy, fz); B.col.push(this.r, this.g, this.b); }
+      for (const q of [a, b, c, d]) {
+        const t = this.footT(q), k = 0.78 + 0.22 * t * t * (3 - 2 * t);
+        B.nor.push(fx, fy, fz); B.col.push(this.r * k, this.g * k, this.b * k * 0.98);
+        B.hv.push(1 - t); if (t < 1) B.hvs = true;
+      }
+    } else for (const q of [a, b, c, d]) {
+      B.nor.push(fx, fy, fz); B.col.push(this.r, this.g, this.b);
+      const h = this.hvAt ? this.hvAt(q[0], q[2]) : 0;
+      B.hv.push(h); if (h) B.hvs = true;
+    }
     if (uv) { B.uv.push(...uv); B.uvs = true; } else B.uv.push(0, 0, 0, 0, 0, 0, 0, 0);
     if (flip) B.idx.push(i0, i0 + 2, i0 + 1, i0, i0 + 3, i0 + 2); else B.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
   }
-  /** Verschattungs-Faktor eines Eckpunkts am Mauerfuß (0,6 am Boden → 1 ab 1,2 m) */
-  private footAo(q: V3): number {
+  /** Höhe eines Eckpunkts über dem Gelände als Anteil von `AO_FOOT` (0 am Boden, 1 ab 1,3 m); Verschattung 0,78 → 1, Schmutz im Shader */
+  private footT(q: V3): number {
     const g = this.ground!(q[0], q[2]);
     if (!Number.isFinite(g)) return 1;
-    const t = Math.min(1, Math.max(0, (q[1] - g) / AO_FOOT));
-    return 0.6 + 0.4 * t * t * (3 - 2 * t);
+    return Math.min(1, Math.max(0, (q[1] - g) / AO_FOOT));
   }
   tri(mat: string, a: V3, b: V3, c: V3, nx: number, ny: number, nz: number): void {
     const B = this.buf(mat, a[0], a[2]);
@@ -84,7 +104,7 @@ export class Batch {
     if (flip) { fx = -fx; fy = -fy; fz = -fz; }
     const i0 = B.pos.length / 3;
     B.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-    for (let k = 0; k < 3; k++) { B.nor.push(fx, fy, fz); B.col.push(this.r, this.g, this.b); B.uv.push(0, 0); }
+    for (let k = 0; k < 3; k++) { B.nor.push(fx, fy, fz); B.col.push(this.r, this.g, this.b); B.uv.push(0, 0); B.hv.push(0); }
     if (flip) B.idx.push(i0, i0 + 2, i0 + 1); else B.idx.push(i0, i0 + 1, i0 + 2);
   }
   /**
@@ -178,6 +198,7 @@ function toGeo(b: Buf): BufferGeometry {
   g.setAttribute('normal', new BufferAttribute(new Float32Array(b.nor), 3));
   g.setAttribute('color', new BufferAttribute(new Float32Array(b.col), 3));
   if (b.uvs) g.setAttribute('uv', new BufferAttribute(new Float32Array(b.uv), 2));
+  if (b.hvs) g.setAttribute('aSkHv', new BufferAttribute(new Float32Array(b.hv), 1));
   g.setIndex(new BufferAttribute(b.pos.length / 3 > 65535 ? new Uint32Array(b.idx) : new Uint16Array(b.idx), 1));
   g.computeBoundingSphere();
   g.computeBoundingBox();
@@ -186,7 +207,7 @@ function toGeo(b: Buf): BufferGeometry {
 
 // ---------- instanzierte Module ----------
 
-export interface ModulePart { geo: BufferGeometry; mat: Material; /** Instanzfarbe: 1 = Holzfarbe (Läden, Türen, Geländer), 2 = Stein-/Putzfarbe */ tint: 1 | 2; cast?: boolean }
+export interface ModulePart { geo: BufferGeometry; mat: Material; /** Instanzfarbe: 1 = Holzfarbe (Läden, Türen, Geländer), 2 = Stein-/Putzfarbe, 0 = Weiß (Farbe aus der Geometrie) */ tint: 0 | 1 | 2; cast?: boolean }
 
 const _m = new Matrix4(), _q = new Quaternion(), _p = new Vector3(), _s = new Vector3(), _up = new Vector3(0, 1, 0), _col = new Color();
 
@@ -213,7 +234,7 @@ export class Modules {
           _q.setFromAxisAngle(_up, l[o + 3]);
           _m.compose(_p.set(l[o], l[o + 1], l[o + 2]), _q, _s.set(l[o + 4], l[o + 5], l[o + 6]));
           im.setMatrixAt(i, _m);
-          im.setColorAt(i, _col.setRGB(l[o + k], l[o + k + 1], l[o + k + 2]));
+          im.setColorAt(i, part.tint === 0 ? _col.setRGB(1, 1, 1) : _col.setRGB(l[o + k], l[o + k + 1], l[o + k + 2]));
         }
         im.instanceMatrix.needsUpdate = true;
         if (im.instanceColor) im.instanceColor.needsUpdate = true;

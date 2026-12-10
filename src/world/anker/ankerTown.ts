@@ -7,7 +7,7 @@
 import { AdditiveBlending, Color, Group, Mesh, MeshBasicMaterial, OctahedronGeometry, Vector3, type Material, type Object3D, type Texture } from 'three';
 import type { IslandDef } from '../../data/regions';
 import { ANKER_LANES, ANKER_REEF, ANKER_SPOTS, type Lot } from '../../data/ankerIsland';
-import { cloneToon, setRealSurfaces, toon } from '../../render/toon';
+import { harborMaterial, setRealSurfaces, toon } from '../../render/toon';
 import { rockForgeKind } from '../../graphics/pbrMaterialForge';
 import type { Blocker, Deck, WalkIsland } from '../islandGround';
 import type { Roof } from '../roofFields';
@@ -56,6 +56,8 @@ export interface AnkerTown {
   update: ((dt: number, clock: number, night: number, camX: number, camZ: number) => void) | null;
   /** Zahlen des Aufbaus (Prüfung) */
   stats: Record<string, number>;
+  /** 4.9.6e-1c: Haustüren der Stadt (Prüfung) */
+  doors?: AnkerDoor[];
   def: IslandDef;
 }
 
@@ -88,7 +90,14 @@ export interface AnkerSink {
   ceilings: { poly: [number, number][]; y0: number; y1: number }[];
   /** Inselmitte (Welt) */
   ox: number; oz: number;
+  /** 4.9.6e-1c: Haustüren (Inselkoordinaten, Schwelle, Außen-Normale, Stufen) für die Prüfung „keine schwebende Tür“ */
+  doors?: AnkerDoor[];
+  /** 4.9.6e-1c: wehende Flaggen (Mastspitze x, y, z, Richtung des Tuchs) */
+  flags?: [number, number, number, number][];
 }
+
+/** Tür mit Zugang: Wangentreppen (`side` ±1) laufen an der Fassade entlang, `run` = Länge vom Podest-Mittelpunkt bis zum Treppenfuß */
+export interface AnkerDoor { x: number; z: number; y: number; nx: number; nz: number; steps: number; rise: number; kind: string; side?: number; run?: number }
 
 export const ANKER_COLORS = {
   /** Kalkfels des Grats (etwas dunkler als der Strandfels der kleinen Inseln) */
@@ -96,6 +105,15 @@ export const ANKER_COLORS = {
   /** Dschungelboden */
   jungle: '#66793F',
   stone: '#BDB5A3',
+} as const;
+
+/** 4.9.6e-1c – Feinschliff der Böden (`harborMaterial`): Himmelslicht matt, Pflaster mit Farbspiel und nassen Flecken, Innenräume fast ohne Himmel */
+export const HARBOR_GROUND = {
+  cobble: { env: 0.45, ground: 1, wetRough: 0.2 },
+  soft: { env: 0.48 },
+  stone: { env: 0.45, grime: 0.5 },
+  plank: { env: 0.5 },
+  inside: { env: 0.2, peel: 0, grime: 0.25 },
 } as const;
 
 function sandMat(): Material {
@@ -168,15 +186,22 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   clearAnkerFloors();
   const { fine, layout } = await loadAnkerData();
   const def = town.def;
-  const sink: AnkerSink = { blockers: [], decks: [], roofs: [], glows: [], lights: [], smoke: [], ceilings: [], ox: def.x, oz: def.z };
-  const cobble = cloneToon(a.cobble);
+  const sink: AnkerSink = { blockers: [], decks: [], roofs: [], glows: [], lights: [], smoke: [], ceilings: [], ox: def.x, oz: def.z, doors: [], flags: [] };
+  // 4.9.6e-1c: Natursteinpflaster mit Farbspiel und nassen Flecken (aSkHv), mattes Himmelslicht
+  const cobble = harborMaterial(a.cobble, HARBOR_GROUND.cobble);
   cobble.polygonOffset = true; cobble.polygonOffsetFactor = -2; cobble.polygonOffsetUnits = -4;
   setRealSurfaces(a.surfaces);
-  const mats: AnkerTerrainMats = { sand: sandMat(), grass: grassMat(), cobble, cobSize: 3, stone: toon({ color: ANKER_COLORS.stone, detail: 'stone' }) };
+  const mats: AnkerTerrainMats = {
+    sand: harborMaterial(sandMat(), HARBOR_GROUND.soft), grass: harborMaterial(grassMat(), HARBOR_GROUND.soft), cobble, cobSize: 3,
+    stone: harborMaterial(toon({ color: ANKER_COLORS.stone, detail: 'stone' }), HARBOR_GROUND.stone),
+  };
+  // Platzpflaster (radial um den Löwenbrunnen, Treppen-Podeste): eigene Kopie mit stärkerem Versatz über dem Geländepflaster
+  const cobbleR = harborMaterial(a.cobble, HARBOR_GROUND.cobble);
+  cobbleR.polygonOffset = true; cobbleR.polygonOffsetFactor = -4; cobbleR.polygonOffsetUnits = -8;
   const root = new Group();
   root.name = 'anker:stadt';
   // Stadt: Häuser, Kontore, Hütten (Flächen je Material und Kachel, Module instanziert)
-  const cm = cityMats();
+  const cm = cityMats(a.surfaces.stein);
   const ctx: CityCtx = { b: new Batch(96), lit: new Batch(96), mod: new Modules(96), sink, H: ankerHeight, lots: layout.lots, models: [] };
   // 4.9.6e-1b: Mauerfuß-Verschattung gegen das (noch nicht abgesenkte) feine Gelände
   ctx.b.ground = (x, z) => fineGround(fine, x, z);
@@ -199,10 +224,11 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   root.add(await runSteps(ankerTerrainSteps(fine, mats)));
   const cloth = buildCloth(root, ctx.b, sink, ankerHeight, seededOf('ankerglueck:tuch'));
   // Innenräume: dieselben Oberflächen mit warmem Grundlicht (Laternen- und Kerzenschein; Uniform, kein neues Programm)
-  const warmOf = (m: Material, r: number, g: number, b: number): Material => { const c = cloneToon(m as never) as Material & { emissive: Color }; c.emissive = new Color(r, g, b); return c; };
+  // Innenräume: warmer Grundton, fast kein Himmelslicht (4.9.6e-1c: 0,2 – Kamin, Kerzen und Laternen tragen den Raum auch mittags)
+  const warmOf = (m: Material, r: number, g: number, b: number): Material => { const c = harborMaterial(m as never, HARBOR_GROUND.inside) as Material & { emissive: Color }; c.emissive = new Color(r, g, b); return c; };
   const all: Record<string, Material> = {
     ...cm, putzI: warmOf(cm.putz, 0.15, 0.095, 0.045), steinI: warmOf(cm.stein, 0.07, 0.045, 0.02), holzI: warmOf(cm.holz, 0.06, 0.038, 0.016),
-    terrakottaI: warmOf(cm.terrakotta, 0.07, 0.042, 0.02), koralleI: warmOf(cm.koralle, 0.07, 0.045, 0.022), planke: a.plank, pflaster: a.cobble,
+    terrakottaI: warmOf(cm.terrakotta, 0.07, 0.042, 0.02), koralleI: warmOf(cm.koralle, 0.07, 0.045, 0.022), planke: harborMaterial(a.plank, HARBOR_GROUND.plank), pflaster: cobbleR,
   };
   ctx.b.build(root, all, { cast: (m) => m !== 'glas' && !m.endsWith('I') });
   // Leuchtendes: Buntglas, Laternenkerne, Kerzen (immer sichtbar, über der Bloom-Schwelle) und additive Lichtstrahlen. Farbe im Material
@@ -225,6 +251,9 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   // Wasser des Löwenbrunnens, Faji-Kristall
   const water = buildLionFountainWater();
   water.position.set(props.fountain[0], props.fountain[1], props.fountain[2]);
+  // 4.9.6e-1c: Wasser wächst mit dem Stein (×1,45) – Bögen, Schleier und Becken bleiben deckungsgleich
+  water.scale.setScalar(HARBOR.fountain.scale);
+  water.updateMatrix();
   root.add(water);
   const crystal = new Mesh(new OctahedronGeometry(1.1, 0), new MeshBasicMaterial({ color: new Color(1.8, 1.0, 3.2) }));
   crystal.position.set(props.crystal[0], props.crystal[1], props.crystal[2]);
@@ -235,6 +264,7 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   for (const m of ctx.lit.build(root, cm, { cast: () => false, name: 'anker:licht' })) { m.visible = false; sink.lights.push(m); }
   const mods = ctx.mod.build(root, cityModules(cm));
   town.stats = { ...ctx.mod.count, module: mods.length, props: hero.props.length, propNetze: propMeshes.length, bewuchs: veg.count };
+  town.doors = sink.doors;
   for (const t of a.textures) host.upload?.(t);
   town.group.add(root);
   host.addVeg(veg.build(town.group));

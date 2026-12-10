@@ -19,7 +19,7 @@ import { createPalette, samplePalette } from './timeOfDay';
 import { Weather, type RainLook } from './weather';
 import { lampLight } from '../render/lamps';
 import { WorldEdge } from './worldEdge';
-import { deckWetTarget, FIGHTER_LIGHT, godRayStrength, HERO_WORLD_MARK, heroDaylight, stormOf, worldDaylight } from '../data/lightLook';
+import { deckWetTarget, FIGHTER_LIGHT, godRayStrength, HERO_WORLD_MARK, heroDaylight, stormOf, worldDaylight, worldTint } from '../data/lightLook';
 import { godRayShared } from '../render/renderer';
 import { wetShared } from '../render/wetness';
 import { noMirror } from '../render/planarReflection';
@@ -68,6 +68,7 @@ export class Environment {
   private tmpTint = new Color();
   /** 4.9.6b: Arbeitsfeld der Figuren-Tageslicht-Gewichte (nichts Neues je Bild) */
   private heroDay: [number, number, number, number] = [1, 1, 1, 1];
+  private worldTintV: [number, number, number, number, number, number] = [1, 1, 1, 1, 1, 1];
   private worldDay: [number, number, number] = [0, 0, 0];
   /** Anteile der vier Tagesphasen (4.4C, je Bild überschrieben) */
   readonly phases: Record<DayPhase, number> = { morgengrauen: 0, mittag: 0, goldeneStunde: 0, nacht: 0 };
@@ -480,6 +481,10 @@ export class Environment {
       // 4.9.6e-1b – Welt-Materialien bei Tag: weniger Himmelslicht, kräftigere Sonne (tiefere Schatten auf Stein, Putz, Holz)
       const wd = worldDaylight(pal.sunVis, greyK, this.worldDay);
       worldLight.hemiW.value = wd[0]; worldLight.iblW.value = wd[1]; worldLight.sunW.value = wd[2];
+      // 4.9.6e-1c – goldene Sonne gegen kühle Himmelsschatten (nur Welt-Materialien)
+      const wt = worldTint(pal.sunVis, greyK, this.worldTintV);
+      worldLight.sunTint.value.setRGB(wt[0], wt[1], wt[2]);
+      worldLight.skyTint.value.setRGB(wt[3], wt[4], wt[5]);
     }
 
     // Meer

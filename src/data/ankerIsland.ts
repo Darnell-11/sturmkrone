@@ -452,7 +452,8 @@ export const ANKER_TOWN_BASE: P2 = [
 ]
 /** Festungs-Kap: verwitterte Steinplatten statt Rasen zwischen Kaprampe, Wachturm und Bastion (4.9.6e-1b) */
 export const ANKER_CAPE_PAVE: P2 = [[86, -104], [100, -102], [104, -120], [108, -130], [113, -140], [114, -158], [110, -172], [96, -179], [82, -172], [81, -150], [82, -128]];
-export const ANKER_PIRATE_ZONE: P2 = [[-114, -104], [-62, -101], [-62, -89], [-72, -78], [-76, -62], [-80, -50], [-86, -46], [-100, -52], [-114, -60]];
+/** Piratenviertel (4.9.6e-1c erweitert bis an den Galgenplatz und die Quergasse): Trampelerde, Bohlen, Unkraut */
+export const ANKER_PIRATE_ZONE: P2 = [[-118, -106], [-58, -104], [-54, -92], [-60, -78], [-56, -66], [-60, -44], [-84, -40], [-104, -48], [-118, -58]];
 
 /** Laufhöhe der Grundfläche: vom Kai nach Norden und Osten ansteigend, ab der Hangstraße steiler zur Oberstadt */
 function townBase(x: number, z: number): number {

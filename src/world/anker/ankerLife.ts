@@ -91,6 +91,16 @@ export function buildCloth(parent: Group, B: Batch, sink: AnkerSink, Hh: H, rnd:
       C.idx.push(t0, t1, t2);
     }
   });
+  // 4.9.6e-1c: Flaggen an Masten (Fort-Kap) – rotes Tuch mit dunklem Saum und goldenem Streifen, Gewicht wächst vom Mast weg
+  for (const [x, y, z, yaw] of sink.flags ?? []) {
+    const ux = Math.sin(yaw), uz = Math.cos(yaw), nx = uz, nz = -ux, W = 3.4, Hf = 2.1, nu = 10, nv = 6, base = C.pos.length / 3;
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const s = i / nu, t = j / nv, edge = t < 0.12 || t > 0.88 ? 0.55 : Math.abs(t - 0.5) < 0.07 ? 1.6 : 1;
+      const col: RGB = Math.abs(t - 0.5) < 0.07 ? [0.82, 0.62, 0.2] : [0.56, 0.11, 0.09];
+      C.v(x + ux * (0.12 + s * W), y - t * Hf - s * 0.12, z + uz * (0.12 + s * W), nx, 0, nz, col, edge === 1.6 ? 1 : edge, s * 1.15);
+    }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const k = base + j * (nu + 1) + i; C.idx.push(k, k + nu + 1, k + 1, k + 1, k + nu + 1, k + nu + 2); }
+  }
   const mat = waveMaterial(toon({ color: '#ffffff', vertexColors: true, side: DoubleSide, roughness: 0.92 }), 0.9);
   const mesh = new Mesh(C.geo(), mat);
   mesh.name = 'anker:tuch';
