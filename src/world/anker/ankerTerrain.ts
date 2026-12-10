@@ -179,7 +179,12 @@ export function* ankerTerrainSteps(f: AnkerFine, m: AnkerTerrainMats): Generator
       const dk = f.dirt[k] / 255;
       // Böschungen in der Stadt (zu steil für Pflaster): dunkler Schutt statt hellem Sand
       const tk = f.cob[k] > -45 ? 0.56 : 1;
-      col.push(wet * (1 - 0.3 * dk) * tk, wet * (1 - 0.42 * dk) * tk * 0.97, wet * (1 - 0.56 * dk) * tk * 0.9);
+      // 4.9.6e-1b: weicher Übergang Gras → Sand – vor dem Rand der Wiese (Feld 80 … 128) wird der Sand erdig-oliv und dunkler, mit Rauschen
+      // ausgefranst; die harte Kante der Wiesendecke liegt so auf einem schon begrünten Saum statt auf hellem Sand
+      const gk = Math.max(0, Math.min(1, (f.veg[k] - 80 + 26 * (fbm((x0 + i) / 4.3, (z0 + j) / 4.3, 97) - 0.5)) / 48)) * (y > 0.6 ? 1 : 0);
+      const sr = wet * (1 - 0.3 * dk) * tk, sg = wet * (1 - 0.42 * dk) * tk * 0.97, sb = wet * (1 - 0.56 * dk) * tk * 0.9;
+      const gm = gk * gk * (3 - 2 * gk) * 0.62;
+      col.push(sr + (0.5 - sr) * gm, sg + (0.53 - sg) * gm, sb + (0.3 - sb) * gm);
       return (vid[q] = pos.length / 3 - 1);
     };
     const grass = new Layer(f, nrm, 0.03, 0), cob = new Layer(f, nrm, COB_LIFT, 1 / m.cobSize);

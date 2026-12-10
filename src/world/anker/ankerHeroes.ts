@@ -3,7 +3,7 @@
 // die 3rd-Person-Kamera hat überall Platz. Einrichtung als Instanz-Orte (`PropPlace`), Licht über den Lichthof-Dienst (`GlowPlaced`).
 import { Vector3 } from 'three';
 import type { GlowKind } from '../../render/glow';
-import type { HarborAsset } from '../harbor496d';
+import { HARBOR_DIMS, type HarborAsset } from '../harbor496d';
 import type { Blocker } from '../islandGround';
 import { addAnkerFloor } from './ankerField';
 import type { Batch, RGB, V3 } from './ankerGeo';
@@ -15,10 +15,11 @@ export interface HeroOut { props: PropPlace[] }
 type H = (x: number, z: number) => number;
 type P2 = [number, number];
 
-const STONE: RGB = [0.56, 0.52, 0.45], STONE_I: RGB = [0.6, 0.55, 0.47], CORAL: RGB = [0.62, 0.58, 0.5], CORAL_D: RGB = [0.42, 0.4, 0.35];
+const STONE: RGB = [0.56, 0.52, 0.45], STONE_I: RGB = [0.6, 0.55, 0.47], CORAL: RGB = [0.62, 0.58, 0.5];
 const WOOD: RGB = [0.5, 0.36, 0.24], WOOD_D: RGB = [0.3, 0.21, 0.14], WOOD_L: RGB = [0.66, 0.52, 0.36];
-const TILE: RGB = [0.46, 0.31, 0.25], FLOOR: RGB = [0.46, 0.36, 0.3];
+const TILE: RGB = [0.46, 0.31, 0.25];
 const WARM: RGB = [1.25, 0.95, 0.55];
+const TAV_FLOOR: RGB = [0.3, 0.21, 0.15], RUNNER: RGB = [0.5, 0.07, 0.07], RUNNER_D: RGB = [0.62, 0.48, 0.16];
 
 /** Bau-Rahmen eines Lots: lokale Koordinaten → Insel, Hindernisse, Böden, Lichter */
 export class Loc {
@@ -228,8 +229,8 @@ function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
   L.floor(-hw, -hd, hw, hd, 0.05);
   B.tint(WOOD);
   for (let k = 0; k < 10; k++) { const xa = -hw + (k * 2 * hw) / 10, xb = xa + (2 * hw) / 10; B.tint(WOOD, 0.9 + ((k * 7) % 5) * 0.04); L.quad('holz', [xa, 0.05, -hd], [xb, 0.05, -hd], [xb, 0.05, zV], [xa, 0.05, zV], [0, 1, 0]); }
-  B.tint(FLOOR);
-  L.quad('terrakottaI', [-hw, 0.05, zV], [hw, 0.05, zV], [hw, 0.05, hd], [-hw, 0.05, hd], [0, 1, 0]);
+  // 4.9.6e-1b: dunkler Dielenboden der Schankstube (Bohlen quer, Ton wechselt je Bohle)
+  for (let k = 0; k < 14; k++) { const xa = -hw + (k * 2 * hw) / 14, xb = xa + (2 * hw) / 14; B.tint(TAV_FLOOR, 0.86 + ((k * 5) % 7) * 0.035); L.quad('holzI', [xa, 0.05, zV], [xb, 0.05, zV], [xb, 0.05, hd], [xa, 0.05, hd], [0, 1, 0]); }
   frontSteps(L, Hh, 0, -hd, 5.2);
   // Wände der Schankstube
   const W: WallOpts = { th, out: 'putz', tOut: wallTint, inn: 'putzI', tInn: inn, rx: 0, rz: 1.2, glass: G };
@@ -239,16 +240,18 @@ function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
   thickWall(L, x0, zV, x0, z1, 0.05, Hw, [win(2.6), win(6.0)], W);
   thickWall(L, x1, zV, x1, z1, 0.05, Hw, [win(1.7)], W);
   thickWall(L, x0, z1, x1, z1, 0.05, Hw, [win(3.2, 1.3, 3.0, 4.1), win(len - 3.2, 1.3, 3.0, 4.1)], W);
-  // halbhohe Holzvertäfelung an Rück- und Seitenwänden (unter den Fenstern), Wandbord mit Krügen hinter dem Tresen
-  B.tint(WOOD, 0.9);
-  L.box('holzI', 0, 0.05, z1 - th - 0.03, len - 2 * th, 1.0, 0.06);
-  L.box('holzI', x0 + th + 0.03, 0.05, (zV + z1) / 2, 0.06, 1.0, z1 - zV - 2 * th);
-  L.box('holzI', x1 - th - 0.03, 0.05, (zV + z1) / 2 - 2.6, 0.06, 1.0, z1 - zV - 2 * th - 5.4);
-  B.tint(WOOD_D, 1.1);
-  L.box('holzI', 0, 1.05, z1 - th - 0.05, len - 2 * th, 0.07, 0.1);
-  L.box('holzI', x0 + th + 0.05, 1.05, (zV + z1) / 2, 0.1, 0.07, z1 - zV - 2 * th);
-  for (const sy of [1.9, 2.55]) L.box('holzI', -3.0, sy, z1 - th - 0.17, 4.4, 0.06, 0.3);
-  for (let k = 0; k < 9; k++) L.prop(out.props, 'krug', -4.9 + k * 0.47 + (k % 2) * 0.06, k % 3 === 0 ? 2.61 : 1.96, z1 - th - 0.18, k * 1.3, 1.1);
+  // 4.9.6e-1b: dunkle Holzvertäfelung bis unter die Fenster (Rück- und Seitenwände, Front innen), Abschlussleiste
+  B.tint(WOOD_D, 1.05);
+  L.box('holzI', 0, 0.05, z1 - th - 0.03, len - 2 * th, 1.05, 0.06);
+  L.box('holzI', x0 + th + 0.03, 0.05, (zV + z1) / 2, 0.06, 1.05, z1 - zV - 2 * th);
+  L.box('holzI', x1 - th - 0.03, 0.05, (zV + z1) / 2 - 2.6, 0.06, 1.05, z1 - zV - 2 * th - 5.4);
+  for (const [a, b] of [[x0 + th, -1.75], [1.75, x1 - th]] as const) L.box('holzI', (a + b) / 2, 0.05, zV + th + 0.03, b - a, 1.05, 0.06);
+  B.tint([0.2, 0.14, 0.1]);
+  L.box('holzI', 0, 1.1, z1 - th - 0.05, len - 2 * th, 0.07, 0.1);
+  L.box('holzI', x0 + th + 0.05, 1.1, (zV + z1) / 2, 0.1, 0.07, z1 - zV - 2 * th);
+  L.box('holzI', x1 - th - 0.05, 1.1, (zV + z1) / 2 - 2.6, 0.1, 0.07, z1 - zV - 2 * th - 5.4);
+  // Ständerbalken vor den Wänden bis unter die Deckenbalken
+  for (const bx of [-5.2, -1.75, 1.75, 5.2]) L.box('holzI', bx, 0.05, z1 - th - 0.1, 0.22, Hw - 0.05, 0.16);
   // Holz: Türrahmen, Stürze, offene Läden an der Fassade
   B.tint(WOOD_D);
   for (const s of [-1, 1]) L.box('holz', s * 1.7, 0.05, zV - 0.05, 0.2, 3.6, 0.5);
@@ -264,10 +267,11 @@ function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
     for (const s of [-1, 1]) L.box('holz', cx + s * 1.16, 1.1, zV - 0.05, 0.74, 2.0, 0.06);
   }
   // Decke mit Balken (lichte Höhe 4,68 m), Satteldach
-  B.tint(WOOD);
+  B.tint(WOOD_D, 1.2);
   L.quad('holzI', [x0, Hw, zV], [x1, Hw, zV], [x1, Hw, z1], [x0, Hw, z1], [0, -1, 0]);
-  B.tint(WOOD_D, 1.15);
-  for (const bx of [-5.2, -1.75, 1.75, 5.2]) L.box('holzI', bx, Hw - 0.32, (zV + z1) / 2, 0.28, 0.32, z1 - zV - 2 * th);
+  B.tint([0.22, 0.15, 0.1]);
+  for (const bx of [-5.2, -1.75, 1.75, 5.2]) L.box('holzI', bx, Hw - 0.36, (zV + z1) / 2, 0.3, 0.36, z1 - zV - 2 * th);
+  L.box('holzI', 0, Hw - 0.6, (zV + z1) / 2, len - 2 * th, 0.24, 0.26);
   gableRoof(L, -hw, hw, zV - 0.2, hd, Hw + 0.12, 2.7, 0.6, true, TILE, null, 'putz', wallTint);
   L.sink.ceilings.push({ poly: L.rect(-hw, zV, hw, hd), y0: L.y + Hw - 0.08, y1: L.y + Hw + 3.6 });
   // Veranda: Pfosten, Geländer, Pultdach
@@ -300,40 +304,55 @@ function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
   L.box('holz', 0, yV + 1.28, -hd - 0.31, 3.16, 0.08, 0.12);
   L.prop(out.props, 'anker', 0, yV + 0.36, -hd - 0.42, 0, 0.31);
   for (const s of [-1, 1]) lantern(L, G, s * 2.5, yV, -hd + 0.62, 0.45);
-  // Kamin an der rechten Wand (innen Feuerstelle, außen Schlot)
-  const fz = 2.2, fx = x1 - th;
-  B.tint(STONE_I);
-  for (const s of [-1, 1]) L.box('steinI', fx - 0.45, 0.05, fz + s * 0.95, 0.9, 1.5, 0.4);
-  L.box('steinI', fx - 0.45, 1.55, fz, 0.95, 0.4, 2.35);
-  L.box('steinI', fx - 0.36, 1.95, fz, 0.72, Hw - 1.95, 1.7);
-  B.tint([0.08, 0.07, 0.07]);
-  L.quad('steinI', [fx - 0.02, 0.05, fz - 0.75], [fx - 0.02, 0.05, fz + 0.75], [fx - 0.02, 1.55, fz + 0.75], [fx - 0.02, 1.55, fz - 0.75], [-1, 0, 0]);
-  B.tint(WOOD_D, 0.7);
-  L.box('holz', fx - 0.4, 0.07, fz, 0.16, 0.16, 0.9, 0.3);
-  L.box('holz', fx - 0.5, 0.2, fz, 0.14, 0.14, 0.8, -0.4);
-  L.glow('fire', fx - 0.45, 0.3, fz, 0.55, 0.05, 4.2);
-  L.block(fx - 0.45, fz, 0.9, 2.3, { camTop: Hw });
+  // Kamin an der rechten Wand: Steinkamin (Modell 28, Front in den Raum), flackerndes Feuer, Schlot außen mit Rauch; darüber
+  // der gemauerte Rauchfang bis zur Decke
+  const fz = 2.2, fx = x1 - th, [kw, kd, kh] = HARBOR_DIMS.steinkamin;
+  L.prop(out.props, 'steinkamin', fx - kd / 2 - 0.02, 0.05, fz, -Math.PI / 2, 1);
+  B.tint(STONE_I, 0.8);
+  L.box('steinI', fx - 0.3, kh + 0.05, fz, 0.6, Hw - kh - 0.05, kw * 0.7);
+  L.glow('fire', fx - kd * 0.45, 0.32, fz, 0.42, 0.05, 4.6);
+  L.block(fx - kd / 2, fz, kd, kw, { camTop: Hw });
   B.tint(STONE);
   L.box('stein', x1 + 0.4, -2.2, fz, 1.0, Hw + 2.2 + 3.4, 1.4, 0, 1);
   B.tint(CORAL);
   L.box('koralle', x1 + 0.4, Hw + 3.4, fz, 1.2, 0.2, 1.6);
   L.smoke(x1 + 0.4, Hw + 3.8, fz);
   L.block(x1 + 0.4, fz, 1.0, 1.4, { camTop: Hw + 3.4 });
-  // Licht: Hängelaternen, warme Fenster
-  lantern(L, G, -5.2, Hw - 0.32, 0.3, 0.75);
-  lantern(L, G, 1.75, Hw - 0.32, -0.4, 0.75);
-  lantern(L, G, -1.75, Hw - 0.32, 3.0, 0.75);
+  // Licht (gedimmt, warm): zwei Kerzen-Kronleuchter (Modell 32) unter den Deckenbalken, eine Hängelaterne am Eingang, warme Fenster
+  for (const [cx, cz] of [[-3.45, 0.2], [3.45, 0.9]] as const) {
+    const top = Hw - 0.36, [, , ch] = HARBOR_DIMS.kronleuchter, y = top - 0.55 - ch;
+    L.prop(out.props, 'kronleuchter', cx, y, cz, cx, 1);
+    L.B.tint(WOOD_D, 0.5);
+    L.box('holz', cx, y + ch - 0.05, cz, 0.03, 0.62, 0.03);
+    L.glow('lamp', cx, y + ch * 0.45, cz, 0.36, 0.05, 3.0);
+  }
+  lantern(L, G, 0, Hw - 0.36, -1.7, 0.6);
   for (const u of [2.7, len - 2.7]) L.glow('window', x0 + u, 2.0, zV - 0.3, 0.9, 0.05);
-  // Einrichtung: Tresen an der Rückwand, runde Tische, Hocker, Krüge, Fässer
+  // Einrichtung: Tresen an der Rückwand – das Modell hat sein Regal auf lokal −z: um 180° gedreht steht es bündig an der Wand, der
+  // Schanktisch zeigt in den Raum (4.9.6e-1b); warmes Tresenlicht darüber. Dazu runde Tische, Hocker, Krüge, Fässer
   const zc = z1 - th - 1.55;
-  L.prop(out.props, 'tresen', -3.0, 0.05, zc, 0, 1);
+  L.prop(out.props, 'tresen', -3.0, 0.05, zc, Math.PI, 1);
   L.block(-3.0, zc, 5.0, 2.9, { low: 1.3 });
-  const tables: P2[] = [[-4.9, -0.7], [3.9, -0.6], [4.2, 3.0], [0.4, 0.5]];
+  lantern(L, G, -4.3, Hw - 0.32, zc - 0.55, 1.35);
+  lantern(L, G, -1.7, Hw - 0.32, zc - 0.55, 1.35);
+  L.glow('lamp', -3.0, 1.25, zc - 0.6, 0.5, 0.05, 3.4);
+  // lange Tischgruppe (Modell 36) in der Raummitte, Wandregal (33) zwischen den Fenstern links, rotes Banner (35) an der Rückwand,
+  // Kerzen-Gruppen (44) auf Tischen und am Kaminsims
+  L.prop(out.props, 'tafel', 0.2, 0.05, 0.4, 0.12, 1);
+  L.block(0.2, 0.4, HARBOR_DIMS.tafel[0] * 0.95, HARBOR_DIMS.tafel[1] * 0.85, { low: 0.85, lyaw: 0.12 });
+  L.prop(out.props, 'kerzen', 0.5, 0.05 + 0.78, 0.4, 0.5, 0.9);
+  const rs = 0.9, [rw, rd] = HARBOR_DIMS.wandregal;
+  L.prop(out.props, 'wandregal', x0 + th + 0.1 + (rd * rs) / 2, 0.05, 1.4, Math.PI / 2, rs);
+  L.block(x0 + th + 0.1 + (rd * rs) / 2, 1.4, rd * rs, rw * rs, { camTop: 2.0 });
+  L.prop(out.props, 'banner', 1.5, 1.95, z1 - th - 0.14, Math.PI, 1);
+  L.prop(out.props, 'kerzen', fx - kd + 0.25, 0.05 + kh * 0.47, fz - 0.62, 0, 0.7);
+  const tables: P2[] = [[-4.9, -0.7], [4.3, -0.9], [4.2, 3.0]];
   tables.forEach(([tx, tz], i) => {
     L.prop(out.props, 'tisch', tx, 0.05, tz, i * 0.7, 0.86);
     L.round(tx, tz, 0.72, 0.8);
     for (let k = 0; k < 3; k++) { const a = i * 1.3 + (k * Math.PI * 2) / 3; L.prop(out.props, 'hocker', tx + Math.cos(a) * 1.18, 0.05, tz + Math.sin(a) * 1.18, a, 0.72); }
     for (let k = 0; k < 2; k++) { const a = i * 2.1 + k * 2.6; L.prop(out.props, 'krug', tx + Math.cos(a) * 0.36, 0.05 + 0.76 * 0.86, tz + Math.sin(a) * 0.36, a * 3, 1.15); }
+    if (i !== 1) L.prop(out.props, 'kerzen', tx - 0.12, 0.05 + 0.76 * 0.86, tz + 0.1, i, 0.55);
   });
   for (let k = 0; k < 3; k++) L.prop(out.props, 'hocker', -4.6 + k * 1.5, 0.05, zc - 1.95, k, 0.86);
   for (const [bx, bz, s] of [[6.4, 4.5, 1.1], [5.5, 4.6, 1.0], [6.5, 3.6, 0.95], [-6.6, -4.2, 1.05], [6.2, -4.3, 1.0]] as const) { L.prop(out.props, 'fass', bx, 0.05, bz, bx * 3, s); L.round(bx, bz, 0.42 * s, 1.0); }
@@ -344,8 +363,15 @@ function smithy(L: Loc, G: Loc, Hh: H, out: HeroOut): void {
   // Sockel und Boden aus Steinplatten
   B.tint(STONE);
   L.box('stein', 0, -2.4, 0, 2 * hw, 2.4, 2 * hd, 0, 1 | 2);
-  B.tint(CORAL_D);
-  L.quad('koralle', [-hw, 0.05, -hd], [hw, 0.05, -hd], [hw, 0.05, hd], [-hw, 0.05, hd], [0, 1, 0]);
+  // 4.9.6e-1b: verrußter Steinboden – je Feld dunkler, je näher an Esse und Amboss (Ruß und Zunder), keine Deckschichten (kein Z-Fighting)
+  const nx = 10, nz = 8;
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    const xa = -hw + (2 * hw * i) / nx, xb = -hw + (2 * hw * (i + 1)) / nx, za = -hd + (2 * hd * j) / nz, zb = -hd + (2 * hd * (j + 1)) / nz;
+    const mx = (xa + xb) / 2, mz = (za + zb) / 2, d = Math.min(Math.hypot(mx - 3.0, mz - 3.2), Math.hypot(mx - 1.1, mz - 0.9) + 0.8);
+    const k = 0.55 + 0.45 * Math.min(1, d / 6.5) - ((i * 7 + j * 3) % 5) * 0.02;
+    B.tint([0.4 * k, 0.37 * k, 0.33 * k]);
+    L.quad('koralle', [xa, 0.05, za], [xb, 0.05, za], [xb, 0.05, zb], [xa, 0.05, zb], [0, 1, 0]);
+  }
   L.floor(-hw, -hd, hw, hd, 0.05);
   frontSteps(L, Hh, 0, -hd, 2 * hw - 1.2);
   // Bruchstein-Pfeiler, darauf Fachwerk-Ständer und Rähm
@@ -406,11 +432,33 @@ function smithy(L: Loc, G: Loc, Hh: H, out: HeroOut): void {
   // Abschreck-Fass, Kisten, Werkzeug-Bord
   for (const [bx, bz, s] of [[-0.6, 3.3, 1.05], [-5.0, 3.5, 1.0], [-4.1, 3.7, 0.9]] as const) { L.prop(out.props, 'fass', bx, 0.05, bz, bx, s); L.round(bx, bz, 0.42 * s, 1.0); }
   for (const [bx, bz, s, a] of [[-5.1, 2.3, 1.0, 0.2], [-5.0, 1.2, 0.85, 0.9], [5.3, -0.4, 0.9, 0.5]] as const) { L.prop(out.props, 'kiste', bx, 0.05, bz, a, s); L.block(bx, bz, 0.9 * s, 0.9 * s, { low: 0.9, lyaw: a }); }
+  // Werkbank (Modell 40) an der Rückwand unter dem Werkzeug-Bord, zwei Waffenständer (41) an den Seitenmauern, Abschreck-Wanne,
+  // Kohlehaufen neben der Esse, Zangen; der Weg Amboss → Esse bleibt frei
+  const [bw, bd, bh] = HARBOR_DIMS.werkbank;
+  L.prop(out.props, 'werkbank', -2.6, 0.05, pz[1] - 0.25 - bd / 2, Math.PI, 1);
+  L.block(-2.6, pz[1] - 0.25 - bd / 2, bw * 0.95, bd * 0.8, { low: 1.0 });
   B.tint(WOOD);
-  L.box('holz', -2.6, 1.5, pz[1] - 0.3, 3.2, 0.08, 0.34);
-  L.box('holz', -2.6, 2.2, pz[1] - 0.3, 3.2, 0.08, 0.34);
+  L.box('holz', -2.6, bh + 0.45, pz[1] - 0.3, 3.2, 0.08, 0.34);
+  L.box('holz', -2.6, bh + 1.05, pz[1] - 0.3, 3.2, 0.08, 0.34);
   B.tint([0.2, 0.2, 0.22]);
-  for (let k = 0; k < 5; k++) L.box('steinI', -3.9 + k * 0.62, 1.58, pz[1] - 0.3, 0.1, 0.5, 0.06, 0.2 * k);
+  for (let k = 0; k < 5; k++) L.box('steinI', -3.9 + k * 0.62, bh + 0.53, pz[1] - 0.3, 0.1, 0.5, 0.06, 0.2 * k);
+  const [ww, wd] = HARBOR_DIMS.waffenstaender;
+  L.prop(out.props, 'waffenstaender', px[0] + 0.3 + wd / 2, 0.05, -1.3, Math.PI / 2, 1);
+  L.block(px[0] + 0.3 + wd / 2, -1.3, wd, ww * 0.95, { low: 1.4 });
+  L.prop(out.props, 'waffenstaender', px[2] - 0.3 - wd / 2, 0.05, 1.35, -Math.PI / 2, 1);
+  L.block(px[2] - 0.3 - wd / 2, 1.35, wd, ww * 0.95, { low: 1.4 });
+  // Abschreck-Wanne: Bohlenkasten, dunkles Wasser 6 cm unter der Kante
+  B.tint(WOOD_D);
+  L.box('holz', -1.05, 0.05, 0.35, 1.5, 0.66, 0.72, 0.25);
+  B.tint([0.05, 0.07, 0.08]);
+  L.box('steinI', -1.05, 0.62, 0.35, 1.36, 0.02, 0.58, 0.25);
+  L.block(-1.05, 0.35, 1.5, 0.72, { low: 0.7, lyaw: 0.25 });
+  B.tint([0.24, 0.24, 0.26]);
+  for (const [dx, dz, a] of [[0.55, -0.42, 0.3], [0.7, -0.4, -0.2]] as const) L.box('steinI', -1.05 + dx, 0.05, 0.35 + dz, 0.04, 0.95, 0.04, a, 0, 0.32);
+  // Kohlehaufen: gestufte, unregelmäßige Brocken
+  B.tint([0.09, 0.085, 0.08]);
+  for (let k = 0; k < 9; k++) { const a = k * 2.4, r = 0.15 + (k % 3) * 0.17; L.box('steinI', 1.0 + Math.cos(a) * r, 0.05, 3.75 + Math.sin(a) * r * 0.7, 0.34 - (k % 3) * 0.06, 0.3 - (k % 3) * 0.07, 0.3, a); }
+  L.round(1.0, 3.75, 0.55, 0.4);
   lantern(L, G, -3.2, yE - 0.3, -0.6, 0.9);
   lantern(L, G, 0, yE - 0.3, -hd + 0.55, 0.6);
 }
@@ -446,18 +494,21 @@ function cathTower(L: Loc, G: Loc, tx: number, tz: number, w: number, h: number)
   void G;
 }
 
-function cathedral(L: Loc, G: Loc, Hh: H): void {
+function cathedral(L: Loc, G: Loc, Hh: H, out: HeroOut): void {
   const B = L.B, hw = 9, hd = 17, th = 0.8, Hn = 13.2, tw = 5.6, zT = -hd + tw, tx = hw - tw / 2;
   const PANES: RGB[] = [[0.5, 0.07, 0.05], [0.06, 0.16, 0.5], [0.62, 0.42, 0.06], [0.05, 0.34, 0.17], [0.36, 0.08, 0.38], [0.7, 0.62, 0.42]];
-  const inn: RGB = [0.8, 0.75, 0.64];
-  // Sockel, Boden (Steinplatten, Mittelgang aus Terrakotta)
+  // 4.9.6e-1b: hell-weißer Innenraum (Putz, Boden heller), roter Läufer statt Terrakotta-Gang
+  const inn: RGB = [0.97, 0.95, 0.9];
+  // Sockel, Boden (Steinplatten, Mittelgang mit rotem Läufer)
   B.tint(STONE);
   L.box('stein', 0, -2.6, 0, 2 * hw + 0.6, 2.6, 2 * hd + 0.6, 0, 1 | 2);
   L.floor(-hw, -hd, hw, hd, 0.06);
-  B.tint(CORAL_D);
+  B.tint([0.78, 0.76, 0.71]);
   L.quad('koralleI', [-hw, 0.06, -hd], [hw, 0.06, -hd], [hw, 0.06, hd], [-hw, 0.06, hd], [0, 1, 0]);
-  B.tint(FLOOR, 1.05);
-  L.quad('terrakottaI', [-1.3, 0.075, -hd + 0.4], [1.3, 0.075, -hd + 0.4], [1.3, 0.075, 11.2], [-1.3, 0.075, 11.2], [0, 1, 0]);
+  B.tint(RUNNER);
+  L.box('putzI', 0, 0.06, (-hd + 0.4 + 11.6) / 2, 1.5, 0.025, 11.6 + hd - 0.4, 0, 2);
+  B.tint(RUNNER_D);
+  for (const sx of [-1, 1]) L.box('putzI', sx * 0.7, 0.06, (-hd + 0.4 + 11.6) / 2, 0.08, 0.03, 11.6 + hd - 0.4, 0, 2);
   frontSteps(L, Hh, 0, -hd - 0.2, 8.4, 0.06);
   // Zwillingstürme
   for (const s of [-1, 1]) cathTower(L, G, s * tx, -hd + tw / 2, tw, 22);
@@ -542,6 +593,22 @@ function cathedral(L: Loc, G: Loc, Hh: H): void {
   L.box('koralle', 0, 0.24, (za + 0.5 + hd - th) / 2, 10.0, 0.18, hd - th - za - 0.5);
   L.floor(-5.5, za, 5.5, hd - th, 0.24);
   L.floor(-5.0, za + 0.5, 5.0, hd - th, 0.42);
+  // Läufer über die Stufen bis vor den Altar
+  B.tint(RUNNER);
+  L.box('putzI', 0, 0.24, za + 0.25, 1.5, 0.025, 0.5, 0, 2);
+  L.box('putzI', 0, 0.42, (za + 0.5 + 13.5) / 2, 1.5, 0.025, 13.5 - za - 0.5, 0, 2);
+  // Engelsstatuen (47) zu beiden Seiten des Altars, Stein-Lesepult (48), Gold-Kelch (45) und Kerzen-Gruppe (44), rote Banner (35)
+  for (const s of [-1, 1]) {
+    const [ew, ed] = HARBOR_DIMS.engel;
+    L.prop(out.props, 'engel', s * 3.5, 0.42, hd - th - 0.12 - ed / 2, Math.PI - s * 0.25, 1);
+    L.block(s * 3.5, hd - th - 0.12 - ed / 2, ew * 0.7, ed * 0.8, { camTop: 2.9, lyaw: -s * 0.25 });
+    L.prop(out.props, 'banner', s * 2.6, 4.7, hd - th - 0.11, Math.PI, 1.15);
+  }
+  L.prop(out.props, 'lesepult', -2.4, 0.42, 12.85, Math.PI + 0.35, 1);
+  L.round(-2.4, 12.85, 0.5, 1.4);
+  L.prop(out.props, 'kelch', 0.55, 1.495, 14.05, 0, 1);
+  L.prop(out.props, 'kerzen', 4.3, 0.42, 12.85, 0.4, 0.9);
+  L.glow('lamp', 4.3, 0.42 + 0.5, 12.85, 0.2, 0.42, 1.8);
   B.tint(CORAL, 1.15);
   L.box('koralle', 0, 0.42, 14.2, 2.8, 1.05, 1.1);
   B.tint([0.95, 0.93, 0.88]);
@@ -562,17 +629,14 @@ function cathedral(L: Loc, G: Loc, Hh: H): void {
     G.box('licht', x, yb + 0.27 + h, z, 0.035, 0.07, 0.035);
   };
   for (const s of [-1, 1]) { candle(s * 1.1, 1.52, 14.2, 0.25); L.glow('lamp', s * 1.1, 1.52 + 0.6, 14.2, 0.2, 0.42); }
-  for (const s of [-1, 1]) for (const z of [12.4, 15.6]) { candle(s * 3.6, 0.42, z, 1.5); L.glow('lamp', s * 3.6, 0.42 + 1.85, z, 0.24, 0.42); }
+  for (const s of [-1, 1]) { candle(s * 3.6, 0.42, 12.4, 1.5); L.glow('lamp', s * 3.6, 0.42 + 1.85, 12.4, 0.24, 0.42); }
   for (const s of [-1, 1]) for (const z of [cz[0], cz[2]]) { candle(s * (cx - 0.95), 0.06, z, 1.5); L.glow('lamp', s * (cx - 0.95), 1.9, z, 0.22, 0.06); }
-  // Bankreihen
+  // Bankreihen: Kirchenbänke (Modell 49), Sitz zum Altar, je Reihe minimal versetzt
+  const bs = 0.8, [kbw, kbd] = HARBOR_DIMS.kirchenbank;
   for (const s of [-1, 1]) for (let k = 0; k < 8; k++) {
-    const z = -8.2 + k * 2.3, x = s * 2.75;
-    B.tint(WOOD, 0.95);
-    L.box('holzI', x, 0.4, z, 2.7, 0.07, 0.48);
-    L.box('holzI', x, 0.06, z + 0.26, 2.7, 0.98, 0.07);
-    B.tint(WOOD_D);
-    for (const e of [-1, 1]) L.box('holzI', x + e * 1.38, 0.06, z + 0.02, 0.07, 1.04, 0.56);
-    L.block(x, z + 0.05, 2.84, 0.62, { low: 1.05 });
+    const z = -8.2 + k * 2.3, x = s * 2.75 + (((k * 5 + (s > 0 ? 2 : 0)) % 3) - 1) * 0.03;
+    L.prop(out.props, 'kirchenbank', x, 0.06, z, ((k * 7) % 3 - 1) * 0.008, bs);
+    L.block(x, z, kbw * bs, kbd * bs, { low: 1.05 });
   }
   // dezente Lichtstrahlen durch die Fenster der rechten Seite (additiv, zum Boden hin auslaufend)
   for (let k = 0; k < nwin; k++) {
@@ -600,7 +664,7 @@ export function* heroSteps(B: Batch, glass: Batch, sink: AnkerSink, Hh: H, layou
     const L = new Loc(B, sink, l.x, layout.floors[l.kind], l.z, (l.yaw * Math.PI) / 180), G = L.on(glass);
     if (l.kind === 'taverne') tavern(L, G, Hh, out, [0.78, 0.62, 0.36]);
     else if (l.kind === 'schmiede') smithy(L, G, Hh, out);
-    else cathedral(L, G, Hh);
+    else cathedral(L, G, Hh, out);
     yield;
   }
   return out;

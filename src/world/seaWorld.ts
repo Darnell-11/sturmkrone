@@ -3831,12 +3831,16 @@ export class SeaWorld {
     if (!show) { if (this.beacon) this.beacon.visible = false; return; }
     if (!this.beacon) {
       const g = new Group();
-      const mat = new MeshBasicMaterial({ color: new Color(1.6, 1.25, 0.5), transparent: true, opacity: 0.32, depthWrite: false, fog: false });
-      const column = new Mesh(new CylinderGeometry(2.2, 3.2, 140, 16, 1, true), mat);
-      column.position.y = 70;
-      const ring = new Mesh(new CylinderGeometry(1, 1, 0.6, 48, 1, true), new MeshBasicMaterial({ color: new Color(1.8, 1.4, 0.5), transparent: true, opacity: 0.7, depthWrite: false, fog: false }));
-      ring.position.y = 1.2;
-      g.add(column, ring);
+      // 4.9.6e-1b: dezenter Marker statt Lichtstrahl bis in die Wolken – drei kurze, nach oben blasser werdende Ringe einer weichen Säule
+      // (zusammen 18 m über dem Boden des Ziels, warm, unter der Bloom-Schwelle; ein Material je Stufe, alle im selben Programm)
+      for (const [y0, h, op] of [[0, 7, 0.13], [7, 6, 0.07], [13, 5, 0.03]] as const) {
+        const seg = new Mesh(new CylinderGeometry(0.95 - y0 * 0.02, 1.25 - y0 * 0.02, h, 16, 1, true), new MeshBasicMaterial({ color: new Color(1.05, 0.82, 0.42), transparent: true, opacity: op, depthWrite: false, fog: false }));
+        seg.position.y = y0 + h / 2;
+        g.add(seg);
+      }
+      const ring = new Mesh(new CylinderGeometry(1, 1, 0.4, 48, 1, true), new MeshBasicMaterial({ color: new Color(1.2, 0.95, 0.45), transparent: true, opacity: 0.45, depthWrite: false, fog: false }));
+      ring.position.y = 0.6;
+      g.add(ring);
       g.userData.ring = ring;
       g.renderOrder = 5;
       this.scene.add(g);
@@ -3844,7 +3848,8 @@ export class SeaWorld {
     }
     const b = this.beacon;
     b.visible = true;
-    b.position.set(t!.x, 0, t!.z);
+    const gy = this.ground.height(t!.x, t!.z);
+    b.position.set(t!.x, Number.isFinite(gy) ? Math.max(0, gy) : 0, t!.z);
     const ring = b.userData.ring as Mesh;
     ring.scale.set(t!.r * 1.15, 1, t!.r * 1.15).multiplyScalar(1 + Math.sin(this.env.clock * 3) * 0.04);
     b.rotation.y += dt * 0.3;

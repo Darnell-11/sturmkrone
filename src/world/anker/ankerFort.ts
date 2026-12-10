@@ -19,6 +19,10 @@ export const WALL = { h: 5.4, th: 2.6, par: 1.1, parTh: 0.5 } as const;
 const lerp2 = (a: P, b: P, t: number): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 const gh = (Hh: H, x: number, z: number, sea = -3) => { const v = Hh(x, z); return Number.isFinite(v) ? v : sea; };
 
+/** Plattform der Kanonen-Bastion (Mitte, Laufhöhe, Drehung, halbe Maße; Landseite = lokal +z) für die Ausstattung */
+export interface BastionFrame { x: number; y: number; z: number; yaw: number; hw: number; hd: number }
+export interface FortOut { cannons: [number, number, number, number][]; anchor: [number, number, number, number] | null; lanterns: [number, number, number][]; bastion: BastionFrame | null }
+
 /** Lage im Raum: lokales (x, y, z) mit Drehung um y wie `rotation.y` */
 export function xform(x: number, y: number, z: number, yaw: number) {
   const c = Math.cos(yaw), s = Math.sin(yaw);
@@ -236,9 +240,9 @@ function tower(B: Batch, sink: AnkerSink, Hh: H, x: number, z: number, w: number
 }
 
 /** Stadtmauer, Tor, Schlupfpforte, Wachturm, Bastion, Torbögen */
-export function* fortSteps(B: Batch, sink: AnkerSink, Hh: H, layout: AnkerLayout): Generator<void, { cannons: [number, number, number, number][]; anchor: [number, number, number, number] | null; lanterns: [number, number, number][] }> {
+export function* fortSteps(B: Batch, sink: AnkerSink, Hh: H, layout: AnkerLayout): Generator<void, FortOut> {
   const cannons: [number, number, number, number][] = [], lanterns: [number, number, number][] = [];
-  let anchor: [number, number, number, number] | null = null;
+  let anchor: [number, number, number, number] | null = null, bastion: BastionFrame | null = null;
   // ---- Stadtmauer (zwei Züge), Aufgänge ----
   const runs = ANKER_WALL.map((l) => wallRun(B, sink, Hh, l, 20, -30));
   yield;
@@ -319,16 +323,20 @@ export function* fortSteps(B: Batch, sink: AnkerSink, Hh: H, layout: AnkerLayout
         }
       }
       // Plattform (Bruchstein-Platten) – gilt als Laufhöhe
-      B.tint(STONE, 0.56);
-      B.quad('stein', [c[0][0], yP, c[0][2]], [c[1][0], yP, c[1][2]], [c[2][0], yP, c[2][2]], [c[3][0], yP, c[3][2]], 0, 1, 0);
+      // 4.9.6e-1b: verwitterte Steinplatten (Pflaster-Material mit Welt-UV, eine Kachel = 3 m) statt hellem Bruchstein
+      const pUV = (q: readonly V3[]) => q.flatMap((p) => [p[0] / 3, p[2] / 3]);
+      B.tint([0.86, 0.82, 0.76]);
+      B.quad('pflaster', [c[0][0], yP, c[0][2]], [c[1][0], yP, c[1][2]], [c[2][0], yP, c[2][2]], [c[3][0], yP, c[3][2]], 0, 1, 0, pUV(c));
       addAnkerFloor(c.map((p) => [p[0], p[2]] as [number, number]), yP);
       // Rampe an der Landseite (+z lokal): 6 m lang
       const r0 = T.P(0, 0, hd + 6.5), r1 = T.P(0, 0, hd - 0.2), yR = gh(Hh, r0[0], r0[2], 0);
-      B.tint(STONE, 0.6);
+      B.tint([0.82, 0.78, 0.72]);
       const rp = [T.P(-2.2, 0, hd + 6.5), T.P(2.2, 0, hd + 6.5), T.P(2.2, 0, hd - 0.2), T.P(-2.2, 0, hd - 0.2)];
-      B.quad('stein', [rp[0][0], yR, rp[0][2]], [rp[1][0], yR, rp[1][2]], [rp[2][0], yP, rp[2][2]], [rp[3][0], yP, rp[3][2]], 0, 1, 0);
+      B.quad('pflaster', [rp[0][0], yR, rp[0][2]], [rp[1][0], yR, rp[1][2]], [rp[2][0], yP, rp[2][2]], [rp[3][0], yP, rp[3][2]], 0, 1, 0, pUV(rp));
+      B.tint(STONE, 0.6);
       for (const s of [0, 1]) { const p = rp[s], q = rp[3 - s], nn = T.N(s ? 1 : -1, 0, 0); B.quad('stein', [p[0], yB - 2, p[2]], [q[0], yB - 2, q[2]], [q[0], yP, q[2]], [p[0], yR, p[2]], nn[0], 0, nn[2]); }
       sink.decks.push({ x: sink.ox + (r0[0] + r1[0]) / 2, z: sink.oz + (r0[2] + r1[2]) / 2, hw: 2.2, hl: 3.35, yaw: Math.atan2(r1[0] - r0[0], r1[2] - r0[2]), y0: yR, y1: yP, r2: 6 ** 2 });
+      bastion = { x: l.x, y: yP, z: l.z, yaw, hw, hd };
       const ap = T.P(-hw + 4, 0, hd - 4);
       anchor = [ap[0], yP, ap[2], yaw + 0.7];
       const fp = T.P(hw - 2.5, 0, hd - 2.5);
@@ -354,5 +362,5 @@ export function* fortSteps(B: Batch, sink: AnkerSink, Hh: H, layout: AnkerLayout
     yield;
   }
   void ANKER_GATE;
-  return { cannons, anchor, lanterns };
+  return { cannons, anchor, lanterns, bastion };
 }

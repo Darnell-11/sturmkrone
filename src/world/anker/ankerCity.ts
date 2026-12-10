@@ -11,13 +11,24 @@ import type { Blocker } from '../islandGround';
 import { addAnkerFloor } from './ankerField';
 import { Batch, Modules, rgb, seededOf, type ModulePart, type RGB, type V3 } from './ankerGeo';
 import type { AnkerLayout, AnkerSink } from './ankerTown';
+import { HARBOR_DIMS, type HarborAsset } from '../harbor496d';
+import type { PropPlace } from './ankerHeroes';
 
 type P = readonly [number, number];
 type LotL = AnkerLayout['lots'][number];
 
+/**
+ * 4.9.6e-1b: verwitterter, wärmerer Putz – jede Farbe 16 % zu einem warmen Umbra gezogen, Blau leicht gedämpft und 6 % dunkler
+ * (kein frisch gestrichenes Pastell mehr, sondern sonnengebleichter, salzverkrusteter Kalk)
+ */
+const UMBRA = rgb('#9C8262');
+function aged(c: RGB): RGB {
+  const k = 0.16, d = 0.94;
+  return [(c[0] * (1 - k) + UMBRA[0] * k) * d * 1.02, (c[1] * (1 - k) + UMBRA[1] * k) * d, (c[2] * (1 - k) + UMBRA[2] * k) * d * 0.93];
+}
 /** Havanna-Palette (Putz): Ocker, Terrakotta, Kalk, gedecktes Rosa und Blau, dazu Gelb, Mint, Koralle */
-export const HAVANNA = ['#D8B26A', '#C98C64', '#E8E0CC', '#D6A596', '#9FB7C6', '#E2C67E', '#AEC6AA', '#DC9A7E', '#E6D2A8', '#C7B08C'].map((h) => rgb(h));
-const KALK = ['#E8E0CC', '#EDE6D6', '#E2D8BE', '#E6D2A8'].map((h) => rgb(h));
+export const HAVANNA = ['#D8B26A', '#C98C64', '#E8E0CC', '#D6A596', '#9FB7C6', '#E2C67E', '#AEC6AA', '#DC9A7E', '#E6D2A8', '#C7B08C'].map((h) => aged(rgb(h)));
+const KALK = ['#E8E0CC', '#EDE6D6', '#E2D8BE', '#E6D2A8'].map((h) => aged(rgb(h)));
 /** Läden, Türen, Balkone */
 const HOLZ_FARBEN = ['#3F6E5C', '#2F5F80', '#6E4C30', '#8C322C', '#D6D0BE', '#2E4A3C', '#4A6E8A', '#7A5A3A'].map((h) => rgb(h, 1.9));
 const HUETTEN = ['#9A7E60', '#86705A', '#A88E6C', '#7C6A58', '#B09878'].map((h) => rgb(h, 1.35));
@@ -162,6 +173,8 @@ export interface CityCtx {
   sink: AnkerSink;
   H: (x: number, z: number) => number;
   lots: LotL[];
+  /** 4.9.6e-1b: Modell-Bauten (Piratenhütten 10/12, Prachtfassaden 11/13) als Instanz-Orte */
+  models?: PropPlace[];
 }
 
 const len = (a: P, b: P) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -301,7 +314,8 @@ function building(c: CityCtx, l: LotL): void {
       }
       for (let k = 0; k <= na; k++) { const m = mix(a, q, k / na); sink.blockers.push({ x: sink.ox + m[0] - nx * 0.28, z: sink.oz + m[1] - nz * 0.28, r: 0.36 }); }
       // Boden der Arkade (Terrakotta-Platten) auf Hausniveau: Laufhöhe und Netz gleich
-      addAnkerFloor([[a[0], a[1]], [q[0], q[1]], [gq[0], gq[1]], [ga[0], ga[1]]], y0);
+      // 4.9.6e-1b: bis über die Sockel-Schwelle (10 cm vor der Bauflucht), sonst steht man zwischen den Pfeilern in der Schwelle
+      addAnkerFloor([[a[0] + nx * 0.12, a[1] + nz * 0.12], [q[0] + nx * 0.12, q[1] + nz * 0.12], [gq[0], gq[1]], [ga[0], ga[1]]], y0);
       B.tint(ZIEGEL[1], 0.9);
       B.quad('terrakotta', [a[0], y0, a[1]], [q[0], y0, q[1]], [gq[0], y0, gq[1]], [ga[0], y0, ga[1]], 0, 1, 0);
       B.tint(col, 0.82);
@@ -494,9 +508,72 @@ function hut(c: CityCtx, l: LotL): void {
 }
 
 /** Alle Häuser der Stadt (ohne Taverne, Schmiede, Kathedrale, Bastion, Wachturm) in Teilschritten */
+/**
+ * 4.9.6e-1b – Welche Bauplätze ein Meshy-Bau übernimmt: die Hütten der Piratengassen (ph*) abwechselnd Blockhütte und Strohhütte, dazu
+ * Prachtfassaden (Kolonialbau, Toskana-Haus) auf einfachen Reihenhaus-Plätzen, deren Fassadenlänge zum Modell passt (Maßstab 0,9 – 1,1),
+ * mindestens 28 m auseinander. Rein aus den Daten (deterministisch).
+ */
+export const MODEL_LOT = { hutFront: 1.0, keep: 28, perKind: 4 } as const;
+const FRONT_WALL: Partial<Record<HarborAsset, number>> = { kolonialhaus: 2.55, toskanahaus: 2.62 };
+export function modelLots(lots: readonly LotL[]): Map<string, HarborAsset> {
+  const out = new Map<string, HarborAsset>();
+  let k = 0;
+  for (const l of lots) if (l.kind === 'huette' && l.id.startsWith('ph')) out.set(l.id, k++ % 2 ? 'strohhuette' : 'blockhuette');
+  const taken: P[] = [];
+  const count: Partial<Record<HarborAsset, number>> = {};
+  const cands = lots.filter((l) => l.kind === 'haus' && (l.ns ?? 2) === 2 && l.poly.length === 4).sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const l of cands) {
+    const L = len(l.poly[0], l.poly[1]);
+    for (const kind of (k++ % 2 ? ['toskanahaus', 'kolonialhaus'] : ['kolonialhaus', 'toskanahaus']) as HarborAsset[]) {
+      const [W, D] = HARBOR_DIMS[kind], s = L / W;
+      if (s < 0.9 || s > 1.1 || l.d < D * s * 0.8 || (count[kind] ?? 0) >= MODEL_LOT.perKind) continue;
+      if (taken.some((t) => Math.hypot(t[0] - l.x, t[1] - l.z) < MODEL_LOT.keep)) continue;
+      out.set(l.id, kind);
+      taken.push([l.x, l.z]);
+      count[kind] = (count[kind] ?? 0) + 1;
+      break;
+    }
+  }
+  return out;
+}
+
+/** Bauplatz mit einem Meshy-Bau: Front zur Gasse (Modell +z), Bruchstein-Sockel bis unter das Gelände, Kollision als Kasten */
+function modelHouse(c: CityCtx, l: LotL, kind: HarborAsset): void {
+  const { b: B, H, sink } = c, rnd = seededOf(l.id + ':modell');
+  const poly = l.poly, n = poly.length, sg = areaSign(poly), a = poly[0], q = poly[1], [nx, nz] = outN(a, q, sg), L = len(a, q);
+  const [W0, D0, Hm] = HARBOR_DIMS[kind];
+  const hut = kind === 'blockhuette' || kind === 'strohhuette';
+  // Hütten: die Ausrichtung wählen, in der das Modell größer in den Platz passt (die lange Strohhütte steht mit dem Giebel zur Gasse)
+  const s0 = Math.min(L / W0, l.d / D0), s1 = Math.min(L / D0, l.d / W0), turn = hut && s1 > s0 * 1.05;
+  const W = turn ? D0 : W0, D = turn ? W0 : D0;
+  const s = hut ? Math.min(1.05, Math.max(0.65, (turn ? s1 : s0) * MODEL_LOT.hutFront)) : L / W;
+  let y0 = -Infinity, yMin = Infinity;
+  for (let i = 0; i < n; i++) {
+    const p0 = poly[i], p1 = poly[(i + 1) % n];
+    for (let t = 0; t <= 1.001; t += 0.25) { const m = mix(p0, p1, t), h = H(m[0], m[1]); if (Number.isFinite(h)) { yMin = Math.min(yMin, h); y0 = Math.max(y0, h); } }
+  }
+  if (!Number.isFinite(y0)) return;
+  // Hütten stehen mittig im Platz und etwas schief, Fassaden bündig an der Gasse
+  const m = mix(a, q, 0.5), fw = FRONT_WALL[kind] ?? 0;
+  const cx = hut ? l.x : m[0] - nx * fw * s, cz = hut ? l.z : m[1] - nz * fw * s;
+  const yaw = Math.atan2(nx, nz) + (turn ? Math.PI / 2 : 0) + (hut ? (rnd() - 0.5) * 0.22 : 0);
+  const y = hut ? yMin + (y0 - yMin) * 0.35 : y0 + 0.04;
+  c.models?.push({ kind, x: cx, y, z: cz, yaw, s });
+  // Sockel aus Bruchstein (deckt Hang und Kante; nichts schwebt)
+  B.tint([0.5, 0.47, 0.42]);
+  // Sockel und Kollision im Rahmen der Gasse (Breite entlang der Gasse, Tiefe in den Platz), unabhängig von der Modell-Drehung
+  const fy = yaw - (turn ? Math.PI / 2 : 0);
+  B.box('stein', cx, yMin - 1.6, cz, W * s * (hut ? 0.82 : 0.9), y - yMin + 1.62, D * s * (hut ? 0.74 : 0.86), fy, 1);
+  const hw = (W * s) / 2 - (hut ? 0.55 : 0.4), hd = (D * s) / 2 - (hut ? 0.5 : 0.35);
+  sink.blockers.push({ x: sink.ox + cx, z: sink.oz + cz, r: Math.hypot(hw, hd), hw, hd, yaw: fy, camTop: y + Hm * s } as Blocker);
+}
+
 export function* ankerCitySteps(c: CityCtx): Generator<void, void> {
+  const swap = modelLots(c.lots);
   for (const l of c.lots) {
-    if (l.kind === 'huette') hut(c, l);
+    const mk = c.models ? swap.get(l.id) : undefined;
+    if (mk) modelHouse(c, l, mk);
+    else if (l.kind === 'huette') hut(c, l);
     else if (STYLES[l.kind]) building(c, l);
     yield;
   }

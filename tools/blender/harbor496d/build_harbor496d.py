@@ -48,6 +48,35 @@ SPECS = [
     ('tresen',    os.path.join(POOL, 'Meshy_AI_The_Dragon_s_Cellar_20260823_texture.glb'), 10000, ('l', 5.0), 1024),
     ('segelboot', os.path.join(POOL, 'Meshy_AI_Weathered_Sailboat_20260924_texture.glb'), 6000, ('l', 7.0), 1024),
     ('segelboot2', os.path.join(POOL, 'Meshy_AI_Ancient_Sailboat_20261114_texture.glb'), 6000, ('l', 8.0), 1024),
+    # 4.9.6e Teil 1b: 28 ausgewählte Modelle (Nummern aus qa_tmp/496e1/inventar_1b.json); 2K nur Gebäude, 1K große Props und Bäume, 512 kompakte Deko
+    ('frangipani', os.path.join(POOL, 'Meshy_AI_Blooming_Frangipani_Tree_20260824_texture_remesh_tri.glb'), 8000, ('h', 4.6), 1024),
+    ('efeu', os.path.join(POOL, 'Meshy_AI_Climbing_Ivy_Vines_3D_20261007_image-to-3d-texture_remesh_tri.glb'), 4000, ('h', 3.2), 512),
+    ('farn', os.path.join(POOL, 'Meshy_AI_Emerald_Fern_Canopy_20261114_texture.glb'), 4000, ('h', 1.15), 1024),
+    ('dschungelbaum', os.path.join(POOL, 'Meshy_AI_realistic_jungle_tree_20261006_image-to-3d-texture.glb'), 11000, ('h', 11.0), 1024),
+    ('kokospalme', os.path.join(POOL, 'Meshy_AI_tropical_coconut_palm_tree_20261011_image-to-3d-texture.glb'), 11000, ('h', 9.5), 1024),
+    ('blockhuette', os.path.join(POOL, 'Meshy_AI_CliffsideCabin3D_20261203_image-to-3d-texture_remesh_tri.glb'), 9870, ('l', 7.2), 2048),
+    ('kolonialhaus', os.path.join(POOL, 'Meshy_AI_Colorful_Colonial_Building_20261202_texture.glb'), 16000, ('l', 10.5), 2048),
+    ('strohhuette', os.path.join(POOL, 'Meshy_AI_Thatch_and_Wattle_Homestead_20261201_texture.glb'), 15000, ('l', 9.0), 2048),
+    ('toskanahaus', os.path.join(POOL, 'Meshy_AI_village_house_tuscany_20260914_texture.glb'), 14000, ('l', 9.0), 2048),
+    ('keramikstand', os.path.join(POOL, 'Meshy_AI_Earthenware_Market_Stall_20261114_texture.glb'), 9000, ('l', 3.4), 1024),
+    ('galgen', os.path.join(POOL, 'Meshy_AI_Galgen_20261120_texture.glb'), 6000, ('h', 4.4), 1024),
+    ('fleischerstand', os.path.join(POOL, 'Meshy_AI_Rustic_Butcher_s_Stall_20261030_texture.glb'), 9000, ('l', 3.4), 1024),
+    ('anschlagbrett', os.path.join(POOL, 'Meshy_AI_Rustic_Notice_Board_20261027_texture.glb'), 4000, ('h', 2.5), 1024),
+    ('eisentruhe', os.path.join(POOL, 'Meshy_AI_Strict_orthographic_front_view_of_a_20260424_texture.glb'), 9000, ('l', 1.15), 512),
+    ('prunktruhe', os.path.join(POOL, 'Meshy_AI_Gilded_Treasure_Chest_20261015_texture.glb'), 3000, ('l', 1.05), 512),
+    ('steinkamin', os.path.join(POOL, 'Meshy_AI_Hearth_of_Emberstone_20261124_texture.glb'), 7000, ('h', 2.9), 1024),
+    ('kronleuchter', os.path.join(POOL, 'Meshy_AI_Rustic_Candle_Chandelier_20261031_texture_remesh_tri.glb'), 5000, ('l', 1.4), 1024),
+    ('wandregal', os.path.join(POOL, 'Meshy_AI_Rustic_Hearth_Shelf_20261116_texture.glb'), 25000, ('l', 2.0), 512),
+    ('banner', os.path.join(POOL, 'Meshy_AI_Tattered_Crimson_Banner_20261105_texture.glb'), 2000, ('h', 2.8), 512),
+    ('tafel', os.path.join(POOL, 'Meshy_AI_Tavern_Dining_Table_Set_20261208_image-to-3d-texture.glb'), 9000, ('l', 3.2), 1024),
+    ('feuerstelle', os.path.join(POOL, 'Meshy_AI_Ember_Ring_20260428_texture.glb'), 3000, ('l', 1.7), 512),
+    ('werkbank', os.path.join(POOL, 'Meshy_AI_Ironwood_Forge_Bench_20261104_texture_remesh_tri.glb'), 6000, ('l', 2.1), 1024),
+    ('waffenstaender', os.path.join(POOL, 'Meshy_AI_Viking_Weapon_Rack_20261115_texture.glb'), 6000, ('l', 1.9), 1024),
+    ('kerzen', os.path.join(POOL, 'Meshy_AI_Melting_Candlelight_Cluster_20261105_texture.glb'), 3000, ('h', 0.5), 512),
+    ('kelch', os.path.join(POOL, 'Meshy_AI_Pentacle_Chalice_20261115_texture.glb'), 2000, ('h', 0.34), 512),
+    ('engel', os.path.join(POOL, 'Meshy_AI_Silent_Guardian_20261105_texture.glb'), 9000, ('h', 2.5), 1024),
+    ('lesepult', os.path.join(POOL, 'Meshy_AI_Stone_Lectern_Reading_Stand_20261202_texture.glb'), 5000, ('h', 1.35), 512),
+    ('kirchenbank', os.path.join(POOL, 'Meshy_AI_Wooden_Church_Pew_20261105_texture.glb'), 3500, ('l', 3.4), 1024),
 ]
 
 # Farbkorrektur der Farbkarte je Modell (Sättigung, Helligkeit): das Moos der Meshy-Felsen und -Stämme ist neongrün – an der Küste
@@ -61,6 +90,13 @@ VOXEL = {'esse': 1 / 320, 'gewuerzstand': 1 / 480}
 # offene Flächen (Planen, Bretter) vor der Hülle aufdicken (Anteil der größten Ausdehnung), sonst fallen sie durch das Voxel-Raster
 SOLID = {'gewuerzstand': 1 / 220}
 
+# 4.9.6e Teil 1b: sRGB-Helligkeit der Farbkarte (Median der belegten Bildpunkte, Luminanz Rec. 709 im sRGB-Raum). Liegt sie unter LIFT_MIN, hebt
+# der Bau die Karte auf LIFT_TO an (höchstens LIFT_MAX-fach) – sonst säuft das Modell im PBR-Licht schwarz ab; schwarze Atlas-Füllflächen zählen nicht
+LIFT_MIN, LIFT_TO, LIFT_MAX = 0.2, 0.26, 1.6
+
+RECALC_NORMALS = set()
+# 4.9.6e-1b: Eisen-Truhe (5 000 nicht-mannigfaltige Kanten): verschweißt räumt Collapse den Korpus ab – ohne Verschweißen bleibt er
+NO_WELD = {'eisentruhe'}
 TEAR_MEAN, TEAR_FRAC = 0.025, 0.003   # mittlere Abweichung (0 … 1) bzw. Anteil stark abweichender Bildpunkte (> 0,2), ab dem eine Textur als zerrissen gilt (geeicht am Fass: sichtbare Atlas-Flecken bei 0,7 %)
 
 
@@ -78,7 +114,7 @@ def tri_count(o):
     return len(me.loop_triangles)
 
 
-def import_joined(path):
+def import_joined(path, weld=True):
     bpy.ops.import_scene.gltf(filepath=path)
     meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
     bpy.ops.object.select_all(action='DESELECT')
@@ -94,10 +130,11 @@ def import_joined(path):
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     # Meshy trennt das Netz an jeder UV-Naht (glTF: doppelte Eckpunkte). Ohne Verschweißen reduziert Decimate jede Insel für sich und
     # reißt an den Rändern Löcher (dunkle Flecken). Die UVs bleiben je Ecke erhalten.
-    bpy.ops.object.mode_set(mode='EDIT')
-    bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.mesh.remove_doubles(threshold=0.00001)
-    bpy.ops.object.mode_set(mode='OBJECT')
+    if weld:
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.mesh.remove_doubles(threshold=0.00001)
+        bpy.ops.object.mode_set(mode='OBJECT')
     o.name = 'high'
     return o
 
@@ -152,6 +189,37 @@ def decimate(o, target):
         if hasattr(m, 'delimit'):
             m.delimit = set()
         bpy.ops.object.modifier_apply(modifier='dec2')
+    # 4.9.6e-1b: dichtes Laub (Farn, Dschungelbaum, Efeu, Palme) bleibt mit Collapse weit über dem Budget – das Netz ist fast geschlossen,
+    # Collapse bleibt bei ~600 k stehen. Stufe 1: Punkte verschweißen und weiter reduzieren; Stufe 2: Voxel-Neuaufbau (0,65 % der größten
+    # Kante, ~1,2 cm beim Farn) und dann reduzieren. Diese Modelle gehen ohnehin den Back-Weg (neue UVs, Karten vom Original gebacken).
+    def collapse(rounds):
+        for _ in range(rounds):
+            n2 = tri_count(o)
+            if n2 <= target * 1.08:
+                return
+            m = o.modifiers.new('dec3', 'DECIMATE')
+            m.decimate_type = 'COLLAPSE'
+            m.ratio = target / n2
+            m.use_collapse_triangulate = True
+            if hasattr(m, 'delimit'):
+                m.delimit = set()
+            bpy.ops.object.modifier_apply(modifier='dec3')
+    if tri_count(o) > target * 1.25:
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=(max(o.dimensions) or 1.0) * 0.0015)
+        bm.to_mesh(o.data)
+        bm.free()
+        collapse(6)
+        print('[h496d]   Stufe 1 (verschweißt):', tri_count(o))
+    if tri_count(o) > target * 1.25:
+        m = o.modifiers.new('vox', 'REMESH')
+        m.mode = 'VOXEL'
+        m.voxel_size = max(o.dimensions) * 0.0065
+        m.use_smooth_shade = True
+        bpy.ops.object.modifier_apply(modifier='vox')
+        print('[h496d]   Stufe 2 (Voxel', round(m.voxel_size if False else max(o.dimensions) * 0.0065, 4), 'm):', tri_count(o))
+        collapse(10)
     return tri_count(o)
 
 
@@ -417,6 +485,27 @@ def grade_image(im, sat, gain):
     im.update()
 
 
+def srgb_level(im):
+    if not im:
+        return None
+    a = np.empty(len(im.pixels), dtype=np.float32)
+    im.pixels.foreach_get(a)
+    a = a.reshape(-1, 4)[::7]
+    lum = a[:, :3] @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    lum = lum[(lum > 0.02) & (a[:, 3] > 0.5)]
+    return float(np.median(lum)) if len(lum) else None
+
+
+def lift_dark(im):
+    """Helligkeits-Prüfung: (vorher, nachher, Faktor)"""
+    v = srgb_level(im)
+    if v is None or v >= LIFT_MIN:
+        return v, v, 1.0
+    k = min(LIFT_MAX, LIFT_TO / max(v, 1e-3))
+    grade_image(im, 1.0, k)
+    return v, srgb_level(im), k
+
+
 def downscale_source_maps(o, size):
     """UV-Weg: Karten des Originals auf die Zielgröße verkleinern (der Exporter schreibt sie als WebP)"""
     seen = set()
@@ -460,7 +549,7 @@ for (aid, src, budget, spec, size) in SPECS:
     t0 = time.time()
     log('==', aid, os.path.basename(src))
     reset()
-    high = import_joined(src)
+    high = import_joined(src, aid not in NO_WELD)
     tris0 = tri_count(high)
     dims = normalize(high, spec)
     span = max(dims)
@@ -480,6 +569,14 @@ for (aid, src, budget, spec, size) in SPECS:
         bpy.ops.object.modifier_apply(modifier='vox')
         log('  Voxel-Hülle', tri_count(low))
     tris1 = decimate(low, budget)
+    if aid in RECALC_NORMALS:
+        # 4.9.6e-1b: Netze mit vielen nicht-mannigfaltigen Kanten (Eisen-Truhe: 5 000) drehen beim Collapse Flächen um – nach außen ausrichten
+        bm = bmesh.new()
+        bm.from_mesh(low.data)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.to_mesh(low.data)
+        bm.free()
+        log('  Normalen nach außen ausgerichtet')
     log('  reduziert', tris0, '->', tris1, 'Maße', dims)
     # Prüfung: UV-Erhalt (alte UVs, alte Karten) gegen das Original
     cam = setup_workbench()
@@ -507,6 +604,17 @@ for (aid, src, budget, spec, size) in SPECS:
                 if n:
                     grade_image(n.image, *GRADE[aid])
         path = 'uv'
+    # Helligkeits-Prüfung der Farbkarte (sRGB)
+    level = None
+    if path == 'gebacken':
+        level = lift_dark(maps['albedo'])
+    else:
+        for ms in low.material_slots:
+            n = base_color_node(ms.material) if ms.material else None
+            if n and n.image:
+                level = lift_dark(n.image)
+                break
+    log('  Helligkeit sRGB', level)
     # Endkontrolle gegen das Original
     setup_workbench()
     set_active_tex(low)
@@ -519,7 +627,7 @@ for (aid, src, budget, spec, size) in SPECS:
     export(low, out)
     report[aid] = dict(src=os.path.basename(src), tris_src=tris0, tris=tri_count(low), dims_m=dims, tex=size, path=path, device=dev,
                        uv_check=[round(uv_mean, 4), round(uv_frac, 4)], final_check=[round(fin_mean, 4), round(fin_frac, 4)],
-                       kb=round(os.path.getsize(out) / 1024), sec=round(time.time() - t0))
+                       kb=round(os.path.getsize(out) / 1024), sec=round(time.time() - t0), srgb=level)
     json.dump(report, open(report_path, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     log('  fertig', report[aid]['kb'], 'KB', report[aid]['sec'], 's')
 log('ALLES FERTIG')

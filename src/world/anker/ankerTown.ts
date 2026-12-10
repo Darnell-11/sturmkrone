@@ -13,7 +13,7 @@ import type { Blocker, Deck, WalkIsland } from '../islandGround';
 import type { Roof } from '../roofFields';
 import type { GlowPlaced } from '../../render/glow';
 import { HARBOR, type HarborAssets } from '../harbor496d';
-import { ankerHeight, clearAnkerFloors, setAnkerFine, sinkAnkerGround, type AnkerFine } from './ankerField';
+import { ankerHeight, clearAnkerFloors, fineGround, setAnkerFine, sinkAnkerGround, type AnkerFine } from './ankerField';
 import { Batch, splitByColor, Modules, seededOf } from './ankerGeo';
 import { ankerCitySteps, cityMats, cityModules, type CityCtx } from './ankerCity';
 import { edgeWallSteps, fortSteps } from './ankerFort';
@@ -177,7 +177,9 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   root.name = 'anker:stadt';
   // Stadt: Häuser, Kontore, Hütten (Flächen je Material und Kachel, Module instanziert)
   const cm = cityMats();
-  const ctx: CityCtx = { b: new Batch(96), lit: new Batch(96), mod: new Modules(96), sink, H: ankerHeight, lots: layout.lots };
+  const ctx: CityCtx = { b: new Batch(96), lit: new Batch(96), mod: new Modules(96), sink, H: ankerHeight, lots: layout.lots, models: [] };
+  // 4.9.6e-1b: Mauerfuß-Verschattung gegen das (noch nicht abgesenkte) feine Gelände
+  ctx.b.ground = (x, z) => fineGround(fine, x, z);
   await runSteps(ankerCitySteps(ctx));
   const inLot = (x: number, z: number) => { for (const l of layout.lots) if (Math.abs(x - l.x) < l.w + l.d && Math.abs(z - l.z) < l.w + l.d && inPoly(l.poly, x, z)) return true; return false; };
   await runSteps(edgeWallSteps(ctx.b, sink, ankerHeight, layout.lots, inLot));
@@ -188,8 +190,9 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   // Ausstattung: Stege, Markt, Kai, Bastion, Lagune, Felsen, Höhle; Bewuchs
   // Arkaden, Innenräume und Wehrgänge stehen: Gelände darunter absenken (die Patios folgen in `propSteps`)
   sinkAnkerGround();
-  const pc: PropsCtx = { B: ctx.b, G: glass, sink, H: ankerHeight, layout, rnd: seededOf('ankerglueck:props'), inLot, cannons: fort.cannons, anchor: fort.anchor, lanterns: fort.lanterns, places: hero.props };
+  const pc: PropsCtx = { B: ctx.b, G: glass, sink, H: ankerHeight, layout, rnd: seededOf('ankerglueck:props'), inLot, cannons: fort.cannons, anchor: fort.anchor, lanterns: fort.lanterns, bastion: fort.bastion, places: hero.props };
   const props = await runSteps(propSteps(pc));
+  ctx.b.ground = null;
   const veg = new Scatter();
   await runSteps(floraSteps(veg, { ...pc, rnd: seededOf('ankerglueck:flora') }));
   // Geländenetz erst jetzt: es zeigt das abgesenkte Feld (Laufhöhe und Netz bleiben eins)
@@ -199,7 +202,7 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   const warmOf = (m: Material, r: number, g: number, b: number): Material => { const c = cloneToon(m as never) as Material & { emissive: Color }; c.emissive = new Color(r, g, b); return c; };
   const all: Record<string, Material> = {
     ...cm, putzI: warmOf(cm.putz, 0.15, 0.095, 0.045), steinI: warmOf(cm.stein, 0.07, 0.045, 0.02), holzI: warmOf(cm.holz, 0.06, 0.038, 0.016),
-    terrakottaI: warmOf(cm.terrakotta, 0.07, 0.042, 0.02), koralleI: warmOf(cm.koralle, 0.07, 0.045, 0.022), planke: a.plank,
+    terrakottaI: warmOf(cm.terrakotta, 0.07, 0.042, 0.02), koralleI: warmOf(cm.koralle, 0.07, 0.045, 0.022), planke: a.plank, pflaster: a.cobble,
   };
   ctx.b.build(root, all, { cast: (m) => m !== 'glas' && !m.endsWith('I') });
   // Leuchtendes: Buntglas, Laternenkerne, Kerzen (immer sichtbar, über der Bloom-Schwelle) und additive Lichtstrahlen. Farbe im Material
@@ -217,7 +220,7 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
     }
     src.dispose();
   }
-  const propMeshes = buildProps(root, a.models, hero.props);
+  const propMeshes = buildProps(root, a.models, [...hero.props, ...(ctx.models ?? [])]);
   const boats = buildBoats(root, a.models, def.x, def.z, seededOf('ankerglueck:boote'));
   // Wasser des Löwenbrunnens, Faji-Kristall
   const water = buildLionFountainWater();

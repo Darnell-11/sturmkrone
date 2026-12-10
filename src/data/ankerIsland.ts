@@ -421,15 +421,20 @@ export const ANKER_SPOTS = {
   carts: [[-55, -60], [-86, -66], [-34, -88], [42, -97], [-100, -86], [66, -110]] as readonly (readonly [number, number])[],
 } as const;
 
+/** 4.9.6e-1b: weitere Marktstände (Keramik, Fleischer) und das Anschlagbrett um den Löwenbrunnen, Galgen und Feuerstelle am Piratenplatz: x, z */
+export const ANKER_MARKET_1B = {
+  keramikstand: [-31, -66], fleischerstand: [0.5, -70], anschlagbrett: [-17, -54.2],
+  galgen: [-53.6, -55.2], feuer: [-73, -57.5],
+} as const satisfies Record<string, readonly [number, number]>;
 /** Gewürzstände am Markt: x, z, Drehung (Vorderseite zum Löwenbrunnen) */
 export const ANKER_STALLS: readonly (readonly [number, number, number])[] = [[-24, -60, 2.356], [-9, -59.5, -2.453], [-26, -75, 0.96], [-6.5, -75.5, -0.903]];
 /** Wimpelketten zwischen je zwei Masten: ax, az, bx, bz */
 export const ANKER_PENNANTS: readonly (readonly [number, number, number, number])[] = [
   [-30, -74, 1, -63], [-2, -78, -24, -55], [-73, -58, -55, -55], [-60, -46, -56, -62], [56, -55, 74, -48],
 ];
-/** Standorte der Bewohner (Inselkoordinaten x, z, Blickrichtung): Wirt hinter dem Tresen-Ende der Taverne, Grete und Bodo am Amboss der Schmiede */
+/** Standorte der Bewohner (Inselkoordinaten x, z, Blickrichtung): Wirt zwischen Regal und Schanktisch der Taverne, Grete und Bodo am Amboss der Schmiede */
 export const ANKER_NPC = {
-  ilse: [-1, -101, -2.85], wirt: [-42.52, -47.64, 1.219], grete: [-28.36, -34.48, -2.241], bodo: [-26.55, -35.81, -0.373], mara: [-21.8, -59.9, 2.52],
+  ilse: [-1, -101, -2.85], wirt: [-40.68, -51.51, 0.927], grete: [-28.36, -34.48, -2.241], bodo: [-26.55, -35.81, -0.373], mara: [-21.8, -59.9, 2.52],
   ilyas: [-56.4, -11.2, 2.85], jasper: [47, -106, 3.1416], hinnerk: [-49, -106, -2.59], konrad: [-70, -52, 2.1], gerstenkorn: [11.2, -43.2, 2.83], ole: [-40, -100, 3.1416],
 } as const satisfies Record<string, readonly [number, number, number]>;
 /** Übungspuppen auf dem Piratenplatz */
@@ -445,6 +450,8 @@ export const ANKER_TOWN_BASE: P2 = [
   [-114, -104], [-60, -100], [56, -98], [66, -92], [80, -70], [90, -48], [91, -20], [90, 6], [86, 22], [64, 22], [40, 22], [20, 30], [0, 36], [-12, 40],
   [-42, 42], [-74, 38], [-100, 32], [-110, 8], [-106, -12], [-88, -15], [-80, -34], [-78, -48], [-100, -54], [-114, -60],
 ]
+/** Festungs-Kap: verwitterte Steinplatten statt Rasen zwischen Kaprampe, Wachturm und Bastion (4.9.6e-1b) */
+export const ANKER_CAPE_PAVE: P2 = [[86, -104], [100, -102], [104, -120], [108, -130], [113, -140], [114, -158], [110, -172], [96, -179], [82, -172], [81, -150], [82, -128]];
 export const ANKER_PIRATE_ZONE: P2 = [[-114, -104], [-62, -101], [-62, -89], [-72, -78], [-76, -62], [-80, -50], [-86, -46], [-100, -52], [-114, -60]];
 
 /** Laufhöhe der Grundfläche: vom Kai nach Norden und Osten ansteigend, ab der Hangstraße steiler zur Oberstadt */
@@ -452,22 +459,30 @@ function townBase(x: number, z: number): number {
   return 1.8 + 0.04 * Math.max(0, z + 88) + 0.02 * Math.max(0, x + 10) + 0.1 * Math.max(0, z + 40) + 0.25 * fbm(x / 18, z / 18, 31);
 }
 
+/** Ebene Schulter neben der Fahrbahn einer Gasse bis an die Fassaden (m) und Breite des steilen Übergangs dahinter (m) */
+export const LANE_SHOULDER = 2.4;
+export const LANE_EDGE = 0.8;
+
 /** Stadt über das natürliche Gelände legen: Grundfläche, Terrassen setzen ihre Höhe, Gassen und Treppen folgen ihrer Linie, Pfade blenden weich */
 export function ankerTown(x: number, z: number, y: number): number {
   if (pointInPoly(ANKER_TOWN_BASE, x, z)) {
     const w = sstep(0, 12, polyDist(ANKER_TOWN_BASE, x, z));
     y += (Math.max(y, townBase(x, z)) - y) * w;
   }
-  for (const t of ANKER_TERRACES) if (pointInPoly(t.poly, x, z)) y = t.y + (t.gx ?? 0) * x + (t.gz ?? 0) * z;
+  let onTerrace = false;
+  for (const t of ANKER_TERRACES) if (pointInPoly(t.poly, x, z)) { y = t.y + (t.gx ?? 0) * x + (t.gz ?? 0) * z; onTerrace = true; }
+  // Gassen: der Querschnitt ist eben bis an die Fassaden (Schulter `LANE_SHOULDER` neben der Fahrbahn), dahinter ein kurzer, steiler Übergang –
+  // Höhenunterschiede nehmen Sockel, Bordsteine und Stufen auf, nie eine Halfpipe, die an den Hauswänden hochläuft (4.9.6e-1b)
   for (const L of ANKER_LANES) {
-    const soft = L.trail ? 3 : 0;
+    const flat = L.trail || L.stairs || onTerrace ? L.hw : L.hw + LANE_SHOULDER;
+    const soft = L.trail ? 3 : L.stairs || onTerrace ? 0 : LANE_EDGE;
     for (let i = 1; i < L.pts.length; i++) {
       const [ax, az, ay] = L.pts[i - 1], [bx, bz, by] = L.pts[i];
       const ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez;
       const t = clamp01(((x - ax) * ex + (z - az) * ez) / l2);
       const d = Math.hypot(x - (ax + ex * t), z - (az + ez * t));
-      if (d <= L.hw + soft) {
-        const k = d <= L.hw ? 1 : 1 - sstep(L.hw, L.hw + soft, d);
+      if (d <= flat + soft) {
+        const k = d <= flat ? 1 : 1 - sstep(flat, flat + soft, d);
         y += (ay + (by - ay) * t - y) * k;
         break;
       }

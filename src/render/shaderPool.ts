@@ -9,10 +9,12 @@
 //  2. Instanz-Netze mit Instanzfarben (Palmen, Büsche, Trupps) brauchten in jedem Schattendurchgang (Kaskaden, Würfelkarte der Laterne)
 //     eigene Tiefen- und Abstandsprogramme mit Instanzfarbe – die Farbe spielt für Schatten keine Rolle. `installShaderPool` nimmt sie für
 //     den Schattendurchgang weg (`onBeforeShadow`/`onAfterShadow`): alle Instanz-Netze teilen dieselben Schattenprogramme.
+//     4.9.6e-1b: ebenso die Farbtextur – three gibt sie dem Tiefen-/Abstandsmaterial immer mit (`mapUv` im Programm-Schlüssel), gebraucht
+//     wird sie nur zum Ausstanzen (`alphaTest`). Instanzierte Hafen-Modelle mit Textur im Schatten der Titel-Kamera kosteten so +2 Programme im Menü.
 //  3. Materialien der Vorschau-Bühne und Effekte, die erst beim ersten Einsatz übersetzt wurden, binden sich über `poolMaterial` an
 //     vorhandene Materialien gleicher Art (ein Material je Schlüssel) bzw. über `registerWarm` an die Vorwärm-Stufe.
 // Rein bis auf three.js-Typen; keine Speicheranforderung je Bild.
-import { DoubleSide, InstancedMesh, Material, type InstancedBufferAttribute, type Object3D } from 'three';
+import { DoubleSide, InstancedMesh, Material, type InstancedBufferAttribute, type MeshDepthMaterial, type Object3D } from 'three';
 import { markShared } from './dispose';
 
 /**
@@ -63,6 +65,7 @@ export function registerWarm(o: Object3D) { if (!WARM.includes(o)) WARM.push(o);
 export function warmList(): readonly Object3D[] { return WARM; }
 
 interface ShadowStrip { __skCol?: InstancedBufferAttribute | null }
+type ShadowMat = MeshDepthMaterial & { alphaToCoverage: boolean };
 let installed = false;
 
 /**
@@ -79,7 +82,9 @@ export function installShaderPool() {
     prevMat.apply(this, a);
   };
   const ip = InstancedMesh.prototype as InstancedMesh & ShadowStrip;
-  ip.onBeforeShadow = function (this: InstancedMesh & ShadowStrip) {
+  ip.onBeforeShadow = function (this: InstancedMesh & ShadowStrip, _r: unknown, _o: unknown, _c: unknown, _sc: unknown, _g: unknown, depth: ShadowMat) {
+    // ohne Ausstanzen braucht der Schatten keine Farbtextur (three setzt sie je Netz neu, darum genügt das Löschen hier)
+    if (depth && depth.map && !(depth.alphaTest > 0) && !depth.alphaToCoverage) depth.map = null;
     if (this.instanceColor === null) return;
     this.__skCol = this.instanceColor;
     this.instanceColor = null;

@@ -149,7 +149,8 @@ export function stairHeight(lx: number, lz: number): number {
     const ex = s.bx - s.ax, ez = s.bz - s.az, px = lx - s.ax, pz = lz - s.az;
     const t = (px * ex + pz * ez) / (s.len * s.len);
     if (t < 0 || t >= 1) continue;
-    if (Math.abs(px * -ez + pz * ex) / s.len > s.hw) continue;
+    // Netz der Stufen ist 5 cm breiter als der Lauf (Wangen): dort gilt die Stufe ebenfalls
+    if (Math.abs(px * -ez + pz * ex) / s.len > s.hw + 0.06) continue;
     return s.ay + ((s.by - s.ay) * (Math.floor(t * s.n) + 1)) / s.n;
   }
   return NaN;

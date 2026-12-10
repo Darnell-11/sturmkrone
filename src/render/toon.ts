@@ -1337,9 +1337,12 @@ const DETAIL_FRAG: Record<DetailKind, string> = {
     // feines Korn aus weichem Rauschen (keine Pixelquadrate aus der Nähe)
     float fineK = (1.0 - smoothstep(8.0, 40.0, camD)) * skFade(0.03, skFp);
     float grain = (skdN(p * 34.0) - 0.5) * 0.2 * fineK + (skdN(p * 11.0) - 0.5) * 0.12 * nearK * skFade(0.09, skFp) + (skdN(p * 5.0) - 0.5) * 0.14 * (1.0 - smoothstep(60.0, 160.0, camD)) * skFade(0.2, skFp);
-    float rip = sin((p.x * 0.8 + p.y * 0.35) * 3.2 + skdN(p * 0.6) * 4.0) * 0.5 + 0.5;
+    // 4.9.6e-1b: Windrippel ohne Parallel-Streifen – Phase großräumig verbogen (Domänen-Verzerrung, ~25 m), Stärke fleckig (Rippelfelder
+    // wechseln mit glattem Sand), damit die Lagune aus der Höhe kein Linienraster zeigt
+    float rip = sin((p.x * 0.8 + p.y * 0.35) * 3.2 + skdF(p * 0.045 + 7.0) * 26.0 + skdN(p * 0.6) * 4.0) * 0.5 + 0.5;
     float macro = skdF(p * 0.04) - 0.5;
-    float ripK = smoothstep(0.25, 0.75, rip);
+    float ripMask = smoothstep(0.38, 0.72, skdF(p * 0.06 + 23.0));
+    float ripK = mix(0.5, smoothstep(0.25, 0.75, rip), ripMask);
     diffuseColor.rgb *= 1.0 + grain + (ripK - 0.5) * 0.16 * (1.0 - smoothstep(50.0, 140.0, camD)) + macro * 0.26;
     // Farbspiel: helle, trockene Flächen gegen goldbraune Senken
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.94, 0.8), smoothstep(0.45, 0.8, skdF(p * 0.07 + 3.1)) * 0.6);
@@ -1376,7 +1379,8 @@ const DETAIL_FRAG: Record<DetailKind, string> = {
     }
     // Dünen: flache Wellen im Maßstab von Metern, Kämme heller, Mulden warm und dunkel (gibt der Fläche Tiefe, auch aus der Ferne)
     float dn = skdF(p * 0.11 + 17.0);
-    float duneBand = sin((p.x * 0.7 + p.y * 0.45) * 0.55 + dn * 6.0) * 0.5 + 0.5;
+    float duneBand = sin((p.x * 0.7 + p.y * 0.45) * 0.55 + dn * 6.0 + skdF(p * 0.018 + 5.0) * 16.0) * 0.5 + 0.5;
+    duneBand = mix(0.5, duneBand, smoothstep(0.3, 0.7, skdF(p * 0.03 + 61.0)));
     diffuseColor.rgb *= 0.93 + duneBand * 0.14;
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.05, 0.9, 0.78), smoothstep(0.5, 0.85, skdF(p * 0.23 + 41.0)) * 0.45);
     // Spülsaum: dunkle Linie aus Tang und Treibgut am Flutrand, dahinter feuchter Glanz

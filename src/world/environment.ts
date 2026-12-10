@@ -4,7 +4,7 @@ import { CAMERA_PLANES, PIPELINE, RENDER_LOOK, type QualityConfig } from '../dat
 import { OCEAN_TINT } from '../data/oceanLook';
 import { atmosphereAt, createAtmoState, type Rgb3 } from './regionAtmosphere';
 import { DAY_PHASES, phaseWeights, type DayPhase } from './timeOfDay';
-import { forEachToon, toonShared } from '../render/toon';
+import { forEachToon, toonShared, worldLight } from '../render/toon';
 import { csmShared, ensureCsm } from '../render/csm';
 import { fogShared } from '../render/atmosphere';
 import { aoShared } from '../render/gtao';
@@ -19,7 +19,7 @@ import { createPalette, samplePalette } from './timeOfDay';
 import { Weather, type RainLook } from './weather';
 import { lampLight } from '../render/lamps';
 import { WorldEdge } from './worldEdge';
-import { deckWetTarget, FIGHTER_LIGHT, godRayStrength, HERO_WORLD_MARK, heroDaylight, stormOf } from '../data/lightLook';
+import { deckWetTarget, FIGHTER_LIGHT, godRayStrength, HERO_WORLD_MARK, heroDaylight, stormOf, worldDaylight } from '../data/lightLook';
 import { godRayShared } from '../render/renderer';
 import { wetShared } from '../render/wetness';
 import { noMirror } from '../render/planarReflection';
@@ -68,6 +68,7 @@ export class Environment {
   private tmpTint = new Color();
   /** 4.9.6b: Arbeitsfeld der Figuren-Tageslicht-Gewichte (nichts Neues je Bild) */
   private heroDay: [number, number, number, number] = [1, 1, 1, 1];
+  private worldDay: [number, number, number] = [0, 0, 0];
   /** Anteile der vier Tagesphasen (4.4C, je Bild überschrieben) */
   readonly phases: Record<DayPhase, number> = { morgengrauen: 0, mittag: 0, goldeneStunde: 0, nacht: 0 };
   /** Belichtung relativ zu RENDER_LOOK.exposure (Tagesphase): Mittag etwas knapper (Kreide, Segel), Nacht etwas offener */
@@ -476,6 +477,9 @@ export class Environment {
       const hd = heroDaylight(pal.sunVis, greyK, this.heroDay);
       // 4.9.6c: + HERO_WORLD_MARK = Welt-Kennung (Haar- und Stoff-Feinzeichnung nur in der Welt, nie auf den Bühnen)
       toonShared.heroWorld.value.set(hd[0], hd[1], hd[2], hd[3] + HERO_WORLD_MARK);
+      // 4.9.6e-1b – Welt-Materialien bei Tag: weniger Himmelslicht, kräftigere Sonne (tiefere Schatten auf Stein, Putz, Holz)
+      const wd = worldDaylight(pal.sunVis, greyK, this.worldDay);
+      worldLight.hemiW.value = wd[0]; worldLight.iblW.value = wd[1]; worldLight.sunW.value = wd[2];
     }
 
     // Meer

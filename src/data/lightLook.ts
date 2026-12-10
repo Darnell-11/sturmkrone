@@ -69,6 +69,26 @@ export function heroDaylight(sunVis: number, greyK: number, out: [number, number
 }
 
 /**
+ * 4.9.6e-1b – Welt im klaren Tageslicht („AAA-Finish“ Ankerglück): weniger Halbkugel- und Himmelslicht, kräftigere Sonne. Stein, Putz und Holz
+ * bekommen tiefe, lesbare Schatten statt eines gleichmäßig hellen Schleiers. Nacht, Dämmerung ohne Sonne und Unwetter bleiben bei den
+ * Grundwerten (`base`), die Studio-Bühnen nutzen die Welt-Materialien nicht.
+ */
+export const WORLD_DAYLIGHT = {
+  base: { hemi: 0.22, ibl: 0.44, sun: 1.6 },
+  day: { hemi: 0.15, ibl: 0.33, sun: 1.95 },
+} as const;
+
+/** [Halbkugel, Himmelskarte, Sonne] der Welt-Materialien für Sonnen-Sichtbarkeit und Eintrübung (stetig) */
+export function worldDaylight(sunVis: number, greyK: number, out: [number, number, number] = [0, 0, 0]): [number, number, number] {
+  const day = clamp01(sunVis) * (1 - clamp01(greyK));
+  const b = WORLD_DAYLIGHT.base, d = WORLD_DAYLIGHT.day;
+  out[0] = b.hemi + (d.hemi - b.hemi) * day;
+  out[1] = b.ibl + (d.ibl - b.ibl) * day;
+  out[2] = b.sun + (d.sun - b.sun) * day;
+  return out;
+}
+
+/**
  * 4.9.6c – Welt-Kennung der Figuren-Feinzeichnung: die Umgebung legt diesen Hauch auf `uHeroWorld.w` (0,1 % mehr direktes Licht, unsichtbar),
  * die Studio-Bühnen (Editor, Face-Off, Klassen-Vorschau) halten genau 1. Der Figuren-Shader schaltet Strähnen-Glanzlinie, Blau-Sperre im Haar,
  * Stoff-Web und Leder-Körnung nur ein, wenn `uHeroWorld.w` über `HERO_DETAIL_GATE` liegt – kein neues Programm, kein `#define`, Editor-Look

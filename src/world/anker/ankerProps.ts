@@ -3,16 +3,21 @@
 // die begehbare Schmugglerhöhle aus überlappenden Felsbögen, Patios, Laternen und Schilder an den Hauswänden, Palmenhain und Dschungel.
 // Modelle stehen als Instanz-Orte (`PropPlace`) – je Art und Kachel ein Instanz-Netz, alle im selben Programm.
 import { Euler, InstancedMesh, Matrix4, Quaternion, Vector3, type Group } from 'three';
-import { ANKER_LANES, ANKER_PIERS, ANKER_QUAY, ANKER_SPOTS, ANKER_STALLS, ANKER_TOWN_BASE, pointInPoly, polyDist, segDist } from '../../data/ankerIsland';
-import type { HarborAsset, ModelPart } from '../harbor496d';
+import { ANKER_MARKET_1B, ANKER_TERRACES, ANKER_WALL, ANKER_LANES, ANKER_PIERS, ANKER_QUAY, ANKER_SPOTS, ANKER_STALLS, ANKER_TOWN_BASE, pointInPoly, polyDist, segDist } from '../../data/ankerIsland';
+import { HARBOR_DIMS, type HarborAsset, type ModelPart } from '../harbor496d';
 import type { Blocker } from '../islandGround';
 import { coastFloraProto, coastGrassProto, type Scatter } from '../vegetation';
 import { addAnkerFloor, sinkAnkerGround } from './ankerField';
 import type { Batch, RGB, V3 } from './ankerGeo';
+import { xform, type BastionFrame } from './ankerFort';
+import { modelLots } from './ankerCity';
 import type { PropPlace } from './ankerHeroes';
 import type { AnkerLayout, AnkerSink } from './ankerTown';
 
 type H = (x: number, z: number) => number;
+
+/** 4.9.6e-1b – Bewuchs aus Meshy-Modellen: Zielhöhen (m bei Maßstab 1) und Mengen */
+export const FLORA_1B = { palmH: 8.6, treeH: 10.5, fernH: 1.05, frangiH: 3.6, ivyH: 3.2, grove: 46, coast: 34, jungle: 96, wallFerns: 70, facadeIvy: 16, caveFerns: 60 } as const;
 
 const WOOD: RGB = [0.46, 0.34, 0.24], WOOD_D: RGB = [0.28, 0.2, 0.14], STONE: RGB = [0.56, 0.52, 0.45], CORAL: RGB = [0.7, 0.66, 0.57], WARM: RGB = [1.25, 0.95, 0.55];
 
@@ -22,6 +27,7 @@ export interface PropsCtx {
   cannons: readonly (readonly [number, number, number, number])[];
   anchor: readonly [number, number, number, number] | null;
   lanterns: readonly (readonly [number, number, number])[];
+  bastion: BastionFrame | null;
   places: PropPlace[];
 }
 export interface PropsOut { pierBlockers: Blocker[]; fountain: [number, number, number]; crystal: [number, number, number] }
@@ -62,6 +68,57 @@ function boxB(c: PropsCtx, x: number, z: number, w: number, d: number, yaw: numb
   c.sink.blockers.push(b);
 }
 
+/** Kanonenkugel (Achtkant-Doppelkegel, Eisen) – Stapel als Pyramide 3 × 3 + 2 × 2 + 1 */
+function ballStack(B: Batch, x: number, y: number, z: number, yaw: number): void {
+  const R = 0.12, c = Math.cos(yaw), s = Math.sin(yaw);
+  B.tint([0.13, 0.13, 0.14]);
+  for (const [n, h] of [[3, 0], [2, 1], [1, 2]] as const) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const lx = (i - (n - 1) / 2) * 2 * R, lz = (j - (n - 1) / 2) * 2 * R, px = x + lx * c + lz * s, pz = z - lx * s + lz * c, py = y + h * R * 1.45;
+    B.column('stein', px, py, pz, R * 0.45, R, R, 8, true);
+    B.column('stein', px, py + R, pz, R, R * 0.45, R, 8, true);
+  }
+}
+
+/** Bastion: Munitionsdach (Holz, Ziegel), Pulverfässer, Kisten, Kugelstapel an den Kanonen, zwei rote Banner an der Landseite */
+function bastionDress(c: PropsCtx, f: BastionFrame): void {
+  const B = c.B, r = c.rnd, T = xform(f.x, f.y, f.z, f.yaw), y = f.y;
+  // Kugelstapel neben jeder zweiten Kanone (seitlich versetzt, leicht gedreht)
+  c.cannons.forEach(([x, , z, th], i) => {
+    if (i % 2) return;
+    const sx = Math.cos(th), sz = -Math.sin(th);
+    ballStack(B, x + sx * 1.5, y, z + sz * 1.5, th + (r() - 0.5) * 0.5);
+    round(c, x + sx * 1.5, z + sz * 1.5, 0.45, 0.6);
+  });
+  // Munitionsdach an der Landseite rechts der Rampe: vier Pfosten, Pultdach, darunter Fässer und Kisten
+  const cx = f.hw - 6.2, cz = f.hd - 2.6, w = 5.4, d = 3.0;
+  B.tint(WOOD_D);
+  for (const [px, pz, h] of [[-w / 2, -d / 2, 2.5], [w / 2, -d / 2, 2.5], [-w / 2, d / 2, 2.1], [w / 2, d / 2, 2.1]] as const) {
+    const p = T.P(cx + px, 0, cz + pz);
+    B.box('holz', p[0], y, p[2], 0.2, h, 0.2, f.yaw);
+    round(c, p[0], p[2], 0.18);
+  }
+  for (const pz of [-d / 2, d / 2]) { const p = T.P(cx, 0, cz + pz); B.box('holz', p[0], y + (pz < 0 ? 2.5 : 2.1), p[2], w + 0.4, 0.16, 0.18, f.yaw); }
+  const q = (lx: number, ly: number, lz: number) => T.P(cx + lx, ly, cz + lz);
+  const n = T.N(0, 0.98, 0.18);
+  B.tint([0.5, 0.33, 0.26]);
+  B.quad('ziegel', q(-w / 2 - 0.3, 2.68, -d / 2 - 0.4), q(w / 2 + 0.3, 2.68, -d / 2 - 0.4), q(w / 2 + 0.3, 2.28, d / 2 + 0.3), q(-w / 2 - 0.3, 2.28, d / 2 + 0.3), n[0], n[1], n[2]);
+  B.tint(WOOD_D, 0.8);
+  B.quad('holz', q(-w / 2 - 0.3, 2.62, -d / 2 - 0.4), q(-w / 2 - 0.3, 2.22, d / 2 + 0.3), q(w / 2 + 0.3, 2.22, d / 2 + 0.3), q(w / 2 + 0.3, 2.62, -d / 2 - 0.4), -n[0], -n[1], -n[2]);
+  c.sink.ceilings.push({ poly: [T.P(cx - w / 2, 0, cz - d / 2), T.P(cx + w / 2, 0, cz - d / 2), T.P(cx + w / 2, 0, cz + d / 2), T.P(cx - w / 2, 0, cz + d / 2)].map((p) => [p[0], p[2]] as [number, number]), y0: y + 2.15, y1: y + 2.8 });
+  // Pulverfässer (gruppiert, eins liegend), Kisten gestapelt
+  for (const [lx, lz, s] of [[-1.9, 0.7, 1.0], [-1.1, 0.9, 0.95], [-1.5, -0.05, 1.05], [-0.3, 0.85, 0.9]] as const) { const p = q(lx, 0, lz); put(c, 'fass', p[0], y, p[2], r() * 6, s); round(c, p[0], p[2], 0.42 * s, 1.0); }
+  { const p = q(0.9, 0, -0.2); put(c, 'fass', p[0], y + 0.42, p[2], f.yaw + 1.57, 0.9, { roll: 1.57 }); round(c, p[0], p[2], 0.5, 0.9); }
+  for (const [lx, lz, s, st] of [[1.9, 0.75, 1.0, true], [1.8, -0.35, 0.9, false]] as const) {
+    const p = q(lx, 0, lz), yaw = f.yaw + (r() - 0.5) * 0.6;
+    put(c, 'kiste', p[0], y, p[2], yaw, s);
+    if (st) put(c, 'kiste', p[0] + 0.04, y + 0.9 * s, p[2] - 0.03, yaw + 0.4, s * 0.78);
+    boxB(c, p[0], p[2], 0.95 * s, 0.95 * s, yaw, 0.95);
+  }
+  { const p = q(0.2, 0, 0.9); ballStack(B, p[0], y, p[2], f.yaw); }
+  // zwei rote Banner an der Brüstung der Landseite, links und rechts der Rampe
+  for (const sx of [-1, 1]) { const p = T.P(sx * 3.6, 0, f.hd - 0.55); put(c, 'banner', p[0], y, p[2], f.yaw + Math.PI, 1.05); }
+}
+
 /** Kisten- und Fassgruppe um einen Ort */
 function cluster(c: PropsCtx, x: number, z: number, n: number): void {
   const r = c.rnd;
@@ -95,7 +152,7 @@ function piers(c: PropsCtx, out: PropsOut): void {
     B.quad('holz', P(0, -hw, y - 0.22), P(0, hw, y - 0.22), P(len, hw, y - 0.22), P(len, -hw, y - 0.22), 0, -1, 0);
     for (const s of [-1, 1]) {
       B.quad('holz', P(0, s * hw, y - 0.26), P(len, s * hw, y - 0.26), P(len, s * hw, y + 0.02), P(0, s * hw, y + 0.02), px * s, 0, pz * s);
-      const m = P(len / 2, s * (hw - 0.1), y + 0.02);
+      const m = P(len / 2, s * (hw - 0.1), y - 0.08);
       B.box('holz', m[0], m[1], m[2], len, 0.12, 0.16, Math.atan2(-uz, ux));
     }
     B.quad('holz', P(len, -hw, y - 0.26), P(len, hw, y - 0.26), P(len, hw, y + 0.02), P(len, -hw, y + 0.02), ux, 0, uz);
@@ -146,6 +203,7 @@ function crane(c: PropsCtx): void {
 
 /** Schmugglerhöhle: überlappende Felsbögen über dem Pfad (Seitenfelsen + Deckfelsen), innen Laterne, Kisten und Fässer */
 function cave(c: PropsCtx): void {
+  const B = c.B;
   const trail = ANKER_LANES.find((l) => l.id === 'schmugglerpfad')!;
   // Abschnitt um die Höhle: Punkte entlang des Pfads im Umkreis des Höhlen-Orts
   const [hx, hz] = ANKER_SPOTS.hoehle, pts: [number, number][] = [];
@@ -172,18 +230,46 @@ function cave(c: PropsCtx): void {
       const s2 = 2.3 + r() * 0.4;
       put(c, 'fels', x + nx * s * 3.4 + (tx / tl) * 1.6, g + 4.6, z + nz * s * 3.4 + (tz / tl) * 1.6, r() * 6.28, s2, { sy: s2 * 0.6, roll: s * 0.35 });
     }
+    // 4.9.6e-1b: Zwickel zwischen Wand und Dach schließen (dort schien links unter dem Felsdach der Himmel durch) – Füllfelsen über Kopfhöhe
+    for (const s of [-1, 1]) {
+      const sc = 1.8 + r() * 0.4, sx = x + nx * s * 4.5, sz = z + nz * s * 4.5;
+      put(c, 'fels', sx, g + 2.9, sz, r() * 6.28, sc, { sy: sc * 0.75, roll: s * 0.5, pitch: (r() - 0.5) * 0.3 });
+    }
     c.sink.ceilings.push({ poly: [[x - 4.5, z - 4.5], [x + 4.5, z - 4.5], [x + 4.5, z + 4.5], [x - 4.5, z + 4.5]], y0: g + 3.5, y1: g + 9 });
     if (i === Math.floor(pts.length / 2)) {
-      // Schmugglerlager in der Mitte: Kisten, Fässer, Laterne auf einer Kiste
-      const bx = x + nx * 1.45, bz = z + nz * 1.45, by = gh(c.H, bx, bz);
-      put(c, 'kiste', bx, by, bz, 0.3, 1.0);
-      put(c, 'kiste', bx - tx / tl * 1.0, by, bz - tz / tl * 1.0, 1.1, 0.85);
-      put(c, 'fass', bx + tx / tl * 1.0, by, bz + tz / tl * 1.0, 0, 1.0);
-      put(c, 'fass', x - nx * 1.5, gh(c.H, x - nx * 1.5, z - nz * 1.5), z - nz * 1.5, 2, 0.9);
-      boxB(c, bx, bz, 3.0, 1.0, Math.atan2(-tz, tx), 1.0);
-      round(c, x - nx * 1.5, z - nz * 1.5, 0.42, 1.0);
-      lanternAt(c, bx, by + 0.92, bz, false);
-      c.sink.glows.push({ kind: 'lamp', x: x - nx * 1.2, y: g + 2.4, z: z - nz * 1.2, ground: g, size: 0.3 });
+      // Schmugglerlager in der Mitte (4.9.6e-1b): Bohlen am Boden, Eisentruhe und Prunktruhe, Rumfässer, Feuerstelle mit Glut, Kerzen
+      const ux = tx / tl, uz = tz / tl, yawT = Math.atan2(ux, uz);
+      const bx = x + nx * 1.6, bz = z + nz * 1.6, by = gh(c.H, bx, bz);
+      B.tint([1, 1, 1], 0.78);
+      for (let k = -2; k <= 2; k++) {
+        const ox = x + ux * k * 0.9 + nx * 1.2, oz = z + uz * k * 0.9 + nz * 1.2, w = 0.42, L = 1.5 + ((k + 2) % 2) * 0.4;
+        // Bohle folgt dem Höhlenboden in 0,5-m-Stücken (eine starre Bohle stand am Hang bis 7 cm über der Laufhöhe)
+        const P = (a: number, b: number): V3 => { const px = ox + ux * a + nx * b, pz = oz + uz * a + nz * b; return [px, gh(c.H, px, pz) + 0.025, pz]; };
+        const ns = Math.max(2, Math.round((2 * L) / 0.5));
+        for (let q = 0; q < ns; q++) {
+          const b0 = -L + (2 * L * q) / ns, b1 = -L + (2 * L * (q + 1)) / ns;
+          B.quad('planke', P(-w, b0), P(w, b0), P(w, b1), P(-w, b1), 0, 1, 0, [0, (b0 + L) / 1.28, 0.21, (b0 + L) / 1.28, 0.21, (b1 + L) / 1.28, 0, (b1 + L) / 1.28]);
+        }
+      }
+      put(c, 'eisentruhe', bx, by + 0.03, bz, yawT + Math.PI / 2, 1.0);
+      put(c, 'prunktruhe', bx + ux * 1.35, by + 0.03, bz + uz * 1.35, yawT + Math.PI / 2 - 0.25, 0.95);
+      boxB(c, bx + ux * 0.65, bz + uz * 0.65, 2.6, 0.9, Math.atan2(-uz, ux), 0.9);
+      for (const [a, b, s] of [[-1.4, 1.4, 1.0], [-2.1, 1.7, 0.92], [-1.8, 2.4, 0.86]] as const) {
+        const fx = x + ux * a + nx * b, fz = z + uz * a + nz * b;
+        put(c, 'fass', fx, gh(c.H, fx, fz), fz, r() * 6, s);
+        round(c, fx, fz, 0.42 * s, 1.0);
+      }
+      put(c, 'kerzen', bx - ux * 0.05, by + 0.03 + 0.81, bz - uz * 0.05, r() * 6, 0.55);
+      c.G.tint([1.6, 1.15, 0.5]);
+      c.G.box('licht', bx - ux * 0.05, by + 0.03 + 0.81 + 0.3, bz - uz * 0.05, 0.03, 0.05, 0.03);
+      c.sink.glows.push({ kind: 'lamp', x: bx, y: by + 1.3, z: bz, ground: by, size: 0.18 });
+      // Feuerstelle auf der Gegenseite: Steinring mit Glut, gedämpftes Feuerlicht
+      const ex = x - nx * 1.7 + ux * 1.2, ez = z - nz * 1.7 + uz * 1.2, ey = gh(c.H, ex, ez);
+      put(c, 'feuerstelle', ex, ey, ez, r() * 6.28, 0.8);
+      round(c, ex, ez, 0.7, 0.4);
+      c.sink.glows.push({ kind: 'fire', x: ex, y: ey + 0.18, z: ez, ground: ey, size: 0.28, pool: 2.6 });
+      lanternAt(c, x - nx * 1.6 - ux * 1.6, gh(c.H, x - nx * 1.6 - ux * 1.6, z - nz * 1.6 - uz * 1.6) + 1.9, z - nz * 1.6 - uz * 1.6, true);
+      round(c, x - nx * 1.6 - ux * 1.6, z - nz * 1.6 - uz * 1.6, 0.15);
     }
   }
 }
@@ -234,6 +320,25 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
       put(c, 'fass', sx + Math.cos(yaw) * 2.0, y, sz - Math.sin(yaw) * 2.0, yaw, 0.6);
       put(c, 'kiste', sx - Math.cos(yaw) * 2.0, y, sz + Math.sin(yaw) * 2.0, yaw + 0.3, 0.62);
     }
+    // 4.9.6e-1b: Keramik- und Fleischerstand, Anschlagbrett – Vorderseite (Modell +z) zum Brunnen, leicht verdreht
+    const face = (x: number, z: number) => Math.atan2(fx - x, fz - z);
+    for (const kind of ['keramikstand', 'fleischerstand', 'anschlagbrett'] as const) {
+      const [x, z] = ANKER_MARKET_1B[kind], y = gh(Hh, x, z), yaw = face(x, z) + (r() - 0.5) * 0.2, [w, d] = HARBOR_DIMS[kind];
+      put(c, kind, x, y - 0.02, z, yaw, 1);
+      boxB(c, x, z, w * 0.92, d * 0.85, yaw, kind === 'anschlagbrett' ? undefined : 1.3);
+    }
+    { const [x, z] = ANKER_MARKET_1B.keramikstand, yaw = face(x, z); cluster(c, x + Math.cos(yaw) * 2.6, z - Math.sin(yaw) * 2.6, 2); }
+  }
+  // ---- Piratenplatz: Galgen (prominent zur Platzmitte), Feuerstelle mit Fässern ----
+  {
+    const [x, z] = ANKER_MARKET_1B.galgen, y = gh(Hh, x, z), yaw = Math.atan2(-63 - x, -55 - z), [w, d] = HARBOR_DIMS.galgen;
+    put(c, 'galgen', x, y - 0.03, z, yaw, 1);
+    boxB(c, x, z, w * 0.8, d * 0.8, yaw);
+    const [ex, ez] = ANKER_MARKET_1B.feuer, ey = gh(Hh, ex, ez);
+    put(c, 'feuerstelle', ex, ey, ez, 0.4, 1.0);
+    round(c, ex, ez, 0.85, 0.4);
+    c.sink.glows.push({ kind: 'fire', x: ex, y: ey + 0.25, z: ez, ground: ey, size: 0.45, pool: 3.4 });
+    cluster(c, ex - 2.2, ez + 1.6, 3);
   }
   crane(c);
   yield;
@@ -265,6 +370,7 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
     boxB(c, x, z, 3.4, 4.2, yaw, 0.8);
     for (let k = 0; k < 3; k++) { const px = x + 5 + k * 1.0, pz = z + 1.5 - (k % 2) * 0.9; put(c, 'fass', px, y, pz, k, 0.95); round(c, px, pz, 0.42, 1.0); }
   }
+  if (c.bastion) bastionDress(c, c.bastion);
   for (const [x, y, z] of c.lanterns) lanternAt(c, x, y, z, false);
   // ---- Lagune: Ruderboot, Treibholz, Wurzeln, Stämme; Wrack am Riff ----
   {
@@ -302,7 +408,7 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
     B.column('koralle', cx, y, cz, 1.05, 0.95, 0.55, 8, false);
     B.tint([0.3, 0.24, 0.18]);
     B.column('koralle', cx, y + 0.5, cz, 0.85, 0.85, 0.02, 8, true);
-    round(c, cx, cz, 1.1, 0.6);
+    round(c, cx, cz, 1.15);
     put(c, 'fass', cx + 2.2, y, cz + 0.4, 1, 0.8);
   }
   // alle Böden stehen fest: Gelände darunter absenken (vor Kanten-Dressing und Geländenetz)
@@ -310,8 +416,10 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
   yield;
   // ---- Kanten-Dressing: Laternen, Schilder, Fässer und Kisten an Hauswänden ----
   let li = 0;
+  const swapped = modelLots(c.layout.lots);
   for (const l of c.layout.lots) {
     if (l.kind !== 'haus' && l.kind !== 'kontor' && l.kind !== 'huette' && l.kind !== 'hafenamt' && l.kind !== 'palast') continue;
+    if (swapped.has(l.id)) continue;
     const a = l.poly[0], b = l.poly[1], ex = b[0] - a[0], ez = b[1] - a[1], el = Math.hypot(ex, ez);
     if (el < 4) continue;
     let nx = ez / el, nz = -ex / el;
@@ -359,15 +467,20 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
   const taken: [number, number, number][] = [];
   const free = (x: number, z: number, d: number) => { for (const t of taken) if (Math.hypot(t[0] - x, t[1] - z) < d + t[2]) return false; return true; };
   const inTown = (x: number, z: number) => pointInPoly(ANKER_TOWN_BASE, x, z) || polyDist(ANKER_TOWN_BASE, x, z) < 2.5;
+  // 4.9.6e-1b: Palmen und Laubbäume sind die Meshy-Modelle 09 (Kokospalme) und 07 (Dschungelbaum) als Instanzen – Neigung, Drehung,
+  // Größe streuen, Passatwind über `aWind`; nur die Bananenstauden bleiben prozedural
+  const palmH = FLORA_1B.palmH / HARBOR_DIMS.kokospalme[2], treeH = FLORA_1B.treeH / HARBOR_DIMS.dschungelbaum[2];
   const tree = (flora: 'palme' | 'laubbaum' | 'banane', x: number, z: number, s: number) => {
     const y = gh(Hh, x, z);
-    veg.add(coastFloraProto(flora, Math.floor(r() * 6)), x, y - 0.15, z, r() * 6.28, s, s * (0.9 + r() * 0.25), 0, (r() - 0.5) * (flora === 'palme' ? 0.34 : 0.1), 0.92 + r() * 0.16);
+    if (flora === 'palme') put(c, 'kokospalme', x, y - 0.12, z, r() * 6.28, s * palmH, { sy: s * palmH * (0.92 + r() * 0.2), pitch: (r() - 0.5) * 0.24, roll: (r() - 0.5) * 0.24 });
+    else if (flora === 'laubbaum') put(c, 'dschungelbaum', x, y - 0.2, z, r() * 6.28, s * treeH, { sy: s * treeH * (0.9 + r() * 0.2), pitch: (r() - 0.5) * 0.06, roll: (r() - 0.5) * 0.06 });
+    else veg.add(coastFloraProto(flora, Math.floor(r() * 6)), x, y - 0.15, z, r() * 6.28, s, s * (0.9 + r() * 0.25), 0, (r() - 0.5) * 0.1, 0.92 + r() * 0.16);
     taken.push([x, z, flora === 'banane' ? 0.8 : 1.3]);
     if (flora !== 'banane') c.sink.blockers.push({ x: c.sink.ox + x, z: c.sink.oz + z, r: 0.42 });
   };
   // dichter Palmenhain an der Lagune und auf dem West-Arm
   let n = 0;
-  for (let k = 0; k < 2600 && n < 64; k++) {
+  for (let k = 0; k < 2600 && n < FLORA_1B.grove; k++) {
     const x = -156 + r() * 62, z = -160 + r() * 150, y = gh(Hh, x, z, -9);
     if (y < 0.95 || y > 4.2 || slopeAt(Hh, x, z) > 0.4 || inTown(x, z) || wayGap(x, z) < 1.2 || !free(x, z, 1.7)) continue;
     tree('palme', x, z, 0.95 + r() * 0.5);
@@ -376,7 +489,7 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
   yield;
   // Küstenpalmen rund um die Insel
   n = 0;
-  for (let k = 0; k < 3000 && n < 46; k++) {
+  for (let k = 0; k < 3000 && n < FLORA_1B.coast; k++) {
     const x = -210 + r() * 360, z = -196 + r() * 300, y = gh(Hh, x, z, -9);
     if (y < 1.0 || y > 3.4 || slopeAt(Hh, x, z) > 0.35 || inTown(x, z) || wayGap(x, z) < 1.2 || c.inLot(x, z) || !free(x, z, 2.6)) continue;
     tree('palme', x, z, 0.9 + r() * 0.45);
@@ -385,11 +498,12 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
   yield;
   // Dschungel auf Grat und Hängen (außerhalb der Stadt): Laubbäume, Palmen, Bananenstauden
   n = 0;
-  for (let k = 0; k < 6000 && n < 120; k++) {
+  for (let k = 0; k < 6000 && n < FLORA_1B.jungle; k++) {
     const x = -200 + r() * 345, z = -60 + r() * 165, y = gh(Hh, x, z, -9);
     if (y < 3.2 || slopeAt(Hh, x, z) > 0.62 || inTown(x, z) || wayGap(x, z) < 1.4 || c.inLot(x, z) || !free(x, z, 2.2)) continue;
-    const q = r();
-    tree(q < 0.22 ? 'laubbaum' : q < 0.8 ? 'palme' : 'banane', x, z, 0.85 + r() * 0.5);
+    // auf dem Grat (über 9 m) mehr Dschungelbäume
+    const q = r(), tk = y > 9 ? 0.42 : 0.2;
+    tree(q < tk ? 'laubbaum' : q < 0.8 ? 'palme' : 'banane', x, z, 0.85 + r() * 0.45);
     n++;
     if ((n & 31) === 0) yield;
   }
@@ -404,6 +518,9 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
     n++;
   }
   yield;
+  // Farne 04 (Meshy) an Mauerkanten der Häuser: gruppiert (2 – 3 je Stelle), nie mitten in der Gasse; prozedurale nur als Füllung dazwischen
+  const farnM = (x: number, z: number, s: number) => put(c, 'farn', x, gh(Hh, x, z) - 0.05, z, r() * 6.28, s * (FLORA_1B.fernH / HARBOR_DIMS.farn[2]), { sy: s * (FLORA_1B.fernH / HARBOR_DIMS.farn[2]) * (0.85 + r() * 0.3) });
+  let nm = 0;
   for (const l of c.layout.lots) {
     const P = l.poly, m = P.length;
     for (let i = 0; i < m; i++) {
@@ -411,17 +528,101 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
       const a = P[i], b = P[(i + 1) % m], t = 0.1 + r() * 0.8, ex = b[0] - a[0], ez = b[1] - a[1], el = Math.hypot(ex, ez) || 1;
       let nx = ez / el, nz = -ex / el;
       if (nx * ((a[0] + b[0]) / 2 - l.x) + nz * ((a[1] + b[1]) / 2 - l.z) < 0) { nx = -nx; nz = -nz; }
-      const x = a[0] + ex * t + nx * 0.32, z = a[1] + ez * t + nz * 0.32;
+      const x = a[0] + ex * t + nx * 0.36, z = a[1] + ez * t + nz * 0.36;
       if (c.inLot(x, z) || wayGap(x, z) < -1.2) continue;
-      farn(x, z, 0.55 + r() * 0.5);
+      if (nm < FLORA_1B.wallFerns && r() < 0.42 && wayGap(x, z) > -0.4) {
+        farnM(x, z, 0.75 + r() * 0.4);
+        if (r() < 0.6) farnM(x + (ex / el) * 0.8, z + (ez / el) * 0.8, 0.55 + r() * 0.3);
+        nm++;
+      } else farn(x, z, 0.55 + r() * 0.5);
     }
   }
+  // Patios: Frangipani (01) im Pflanzkübel statt Palme, Farne drumherum
   for (const p of c.layout.patios) {
     let cx = 0, cz = 0;
     for (const [x, z] of p.poly) { cx += x; cz += z; }
     cx /= p.poly.length; cz /= p.poly.length;
-    veg.add(coastFloraProto('palme', Math.floor(r() * 6)), cx, gh(Hh, cx, cz) + 0.4, cz, r() * 6.28, 0.8, 0.8, 0, 0.08);
-    for (let k = 0; k < 3; k++) farn(cx + Math.cos(k * 2.1) * 0.6, cz + Math.sin(k * 2.1) * 0.6, 0.7);
+    put(c, 'frangipani', cx, gh(Hh, cx, cz) + 0.5, cz, r() * 6.28, (FLORA_1B.frangiH / HARBOR_DIMS.frangipani[2]) * (0.85 + r() * 0.25));
+    for (let k = 0; k < 3; k++) farn(cx + Math.cos(k * 2.1) * 0.7, cz + Math.sin(k * 2.1) * 0.7, 0.7);
+  }
+  // Plätze: je zwei bis drei Frangipani in gemauerten Beeten an den Rändern (nie in Gassenmündungen, nie vor Türen)
+  for (const t of ANKER_TERRACES) {
+    if (t.id === 'kai' || t.id === 'kathedrale') continue;
+    let cx = 0, cz = 0;
+    for (const [x, z] of t.poly) { cx += x; cz += z; }
+    cx /= t.poly.length; cz /= t.poly.length;
+    let put2 = 0;
+    for (let i = 0; i < t.poly.length && put2 < 3; i++) {
+      const [vx, vz] = t.poly[(i * 2 + 1) % t.poly.length], dx = cx - vx, dz = cz - vz, dl = Math.hypot(dx, dz) || 1;
+      const x = vx + (dx / dl) * 3.4, z = vz + (dz / dl) * 3.4;
+      if (c.inLot(x, z) || wayGap(x, z) < 1.6 || Math.hypot(x - ANKER_SPOTS.brunnen[0], z - ANKER_SPOTS.brunnen[1]) < 7 || !free(x, z, 2.5)) continue;
+      if (ANKER_STALLS.some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 4.5) || Object.values(ANKER_MARKET_1B).some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 5)) continue;
+      const y = gh(Hh, x, z);
+      c.B.tint(CORAL);
+      c.B.column('koralle', x, y - 0.3, z, 1.05, 0.98, 0.78, 10, true);
+      c.B.tint([0.3, 0.24, 0.18]);
+      c.B.column('koralle', x, y + 0.46, z, 0.9, 0.9, 0.02, 10, true);
+      round(c, x, z, 1.15); // Kübel mit Baum: fest (nicht überspringbar, sonst steht die Figur halb im Beet)
+      put(c, 'frangipani', x, y + 0.42, z, r() * 6.28, (FLORA_1B.frangiH / HARBOR_DIMS.frangipani[2]) * (0.8 + r() * 0.3));
+      taken.push([x, z, 1.4]);
+      put2++;
+    }
+  }
+  yield;
+  // Efeu (02) an der Stadtmauer (Innenseite, hängt vom Wehrgang), an den Torbögen und an einzelnen Fassaden
+  const ivyS = FLORA_1B.ivyH / HARBOR_DIMS.efeu[2];
+  for (const W of ANKER_WALL) for (let i = 1; i < W.length; i++) {
+    const a = W[i - 1], b = W[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
+    let nx = uz, nz = -ux;
+    if (nx * (20 - a[0]) + nz * (-30 - a[1]) < 0) { nx = -nx; nz = -nz; }
+    for (let u = 3 + r() * 4; u < L - 2; u += 7 + r() * 6) {
+      const x = a[0] + ux * u + nx * 1.62, z = a[1] + uz * u + nz * 1.62, g = gh(Hh, x, z);
+      const s = ivyS * (0.8 + r() * 0.35);
+      put(c, 'efeu', x, g + 5.4 + 1.1 - HARBOR_DIMS.efeu[2] * s * 0.98, z, Math.atan2(nx, nz) + (r() - 0.5) * 0.4, s);
+      if (r() < 0.45) put(c, 'efeu', x + ux * 0.9, g + 5.4 + 1.1 - HARBOR_DIMS.efeu[2] * s * 1.2, z + uz * 0.9, Math.atan2(nx, nz) + (r() - 0.5) * 0.4, s * 0.85);
+    }
+  }
+  for (const [x, z, deg] of ANKER_SPOTS.arches) {
+    const yaw = (deg * Math.PI) / 180, T = xform(x, gh(Hh, x, z, 0), z, yaw);
+    for (const s of [-1, 1]) {
+      if (r() < 0.35) continue;
+      const p = T.P(s * 2.6, 0, s * 1.05), sc = ivyS * (0.85 + r() * 0.3);
+      put(c, 'efeu', p[0], p[1] + 5.3 - HARBOR_DIMS.efeu[2] * sc, p[2], yaw + (s < 0 ? Math.PI : 0), sc);
+    }
+  }
+  const swapped = modelLots(c.layout.lots);
+  let iv = 0;
+  for (const l of c.layout.lots) {
+    if ((l.kind !== 'haus' && l.kind !== 'kloster' && l.kind !== 'kontor') || swapped.has(l.id) || r() > 0.2 || iv >= FLORA_1B.facadeIvy) continue;
+    const a = l.poly[0], b = l.poly[1], ex = b[0] - a[0], ez = b[1] - a[1], el = Math.hypot(ex, ez) || 1;
+    let nx = ez / el, nz = -ex / el;
+    if (nx * ((a[0] + b[0]) / 2 - l.x) + nz * ((a[1] + b[1]) / 2 - l.z) < 0) { nx = -nx; nz = -nz; }
+    // an der Hausecke (neben der Brandwand), weg von Tür und Fenstern der Mitte
+    const t = r() < 0.5 ? 0.06 : 0.94, x = a[0] + ex * t + nx * 0.3, z = a[1] + ez * t + nz * 0.3, g = gh(Hh, x, z);
+    const sc = ivyS * (1.1 + r() * 0.5);
+    put(c, 'efeu', x, g + 0.05, z, Math.atan2(nx, nz) + (r() - 0.5) * 0.3, sc, { sy: sc * (1.1 + r() * 0.4) });
+    iv++;
+  }
+  yield;
+  // 4.9.6e-1b: Höhlen-Saum – dichte Farne (04), Büsche und halb eingesunkene Felsen auf dem Gras-/Sand-Übergang rund um die Höhle,
+  // nie auf dem Schmugglerpfad (wayGap) und nicht im Felsbogen selbst (≥ 9 m vom Höhlenort)
+  {
+    const [hx, hz] = ANKER_SPOTS.hoehle, cx = hx - 6, bushP = coastFloraProto('busch', 0), bushQ = coastFloraProto('busch', 1);
+    let nf = 0, nb = 0, nr = 0;
+    for (let k = 0; k < 2400 && (nf < FLORA_1B.caveFerns || nb < 34 || nr < 16); k++) {
+      const a = r() * 6.28, d = 9 + r() * 13, x = cx + Math.cos(a) * d, z = hz + Math.sin(a) * d * 0.85, y = gh(Hh, x, z, -9);
+      if (y < 0.9 || slopeAt(Hh, x, z) > 0.7 || wayGap(x, z) < 0.6 || c.inLot(x, z)) continue;
+      const q = r();
+      if (q < 0.5 && nf < FLORA_1B.caveFerns) { farnM(x, z, 0.8 + r() * 0.55); nf++; }
+      else if (q < 0.85 && nb < 34) { veg.add(nb & 1 ? bushQ : bushP, x, y - 0.08, z, r() * 6.28, 0.7 + r() * 0.5, 0.65 + r() * 0.4, 0, 0, 0.9 + r() * 0.2); nb++; }
+      else if (nr < 16 && free(x, z, 1.2)) {
+        const sc = 0.45 + r() * 0.55;
+        put(c, 'fels', x, y - 0.5 * sc, z, r() * 6.28, sc, { sy: sc * (0.55 + r() * 0.3), pitch: (r() - 0.5) * 0.3 });
+        if (sc > 0.7) c.sink.blockers.push({ x: c.sink.ox + x, z: c.sink.oz + z, r: 0.95 * sc, low: 0.8 * sc });
+        taken.push([x, z, 1.1 * sc]);
+        nr++;
+      }
+    }
   }
   yield;
   // Strandgras an Dünen und Lagunenufer
@@ -437,7 +638,11 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
 
 const _m = new Matrix4(), _q = new Quaternion(), _e = new Euler(0, 0, 0, 'YXZ'), _p = new Vector3(), _s = new Vector3();
 /** Arten, die man nur aus der Nähe sieht (Einrichtung): Sichtweite in Metern */
-const NEAR: Partial<Record<HarborAsset, number>> = { krug: 45, hocker: 70, tisch: 90, tresen: 110, amboss: 90, esse: 130, fass: 170, kiste: 170, poller: 200, gewuerzstand: 220, karren: 220, anker: 220, treibholz: 220, wurzel: 220, baumstamm: 220, brunnen: 200, kanone: 260 };
+const NEAR: Partial<Record<HarborAsset, number>> = { krug: 45, hocker: 70, tisch: 90, tresen: 110, amboss: 90, esse: 130, fass: 170, kiste: 170, poller: 200, gewuerzstand: 220, karren: 220, anker: 220, treibholz: 220, wurzel: 220, baumstamm: 220, brunnen: 200, kanone: 260,
+  // 4.9.6e-1b: Bäume in Kacheln (Kegel-Auslese je Kachel, Silhouette bleibt bis zum Horizont), Einrichtung nur nah
+  kokospalme: 1400, dschungelbaum: 1400, frangipani: 260, farn: 110, efeu: 240, banner: 240, galgen: 380, keramikstand: 220, fleischerstand: 220, anschlagbrett: 200,
+  feuerstelle: 160, eisentruhe: 90, prunktruhe: 90, kerzen: 45, kelch: 40, kronleuchter: 70, wandregal: 60, tafel: 90, steinkamin: 120, werkbank: 90, waffenstaender: 90,
+  engel: 120, lesepult: 70, kirchenbank: 110 };
 
 /** Instanz-Netze je Art und Kachel (alle Modelle teilen ein Programm: gleiche Karten-Belegung, immer instanziert) */
 export function buildProps(parent: Group, models: Map<HarborAsset, ModelPart[]>, places: readonly PropPlace[], tile = 80): { mesh: InstancedMesh; near: number }[] {

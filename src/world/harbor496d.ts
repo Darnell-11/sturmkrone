@@ -17,13 +17,18 @@ import {
 import { preload } from '../core/preload';
 import { assetPool, geometryBytes } from '../core/assetStreamingPool';
 import { toon, type RealKind, type RealSurface } from '../render/toon';
+import { markWind } from '../render/wind';
+import { BufferAttribute, DoubleSide } from 'three';
 
 const BASE = `${import.meta.env.BASE_URL}assets/world/harbor_496d/`;
 
 export type HarborAsset = 'brunnen' | 'fels' | 'wrack' | 'treibholz' | 'baumstamm' | 'wurzel' | 'fass' | 'kiste' | 'kanone' | 'poller' | 'fontaene'
-  | 'amboss' | 'anker' | 'esse' | 'gewuerzstand' | 'hocker' | 'karren' | 'krug' | 'ruderboot' | 'segelboot' | 'segelboot2' | 'tisch' | 'tresen';
+  | 'amboss' | 'anker' | 'esse' | 'gewuerzstand' | 'hocker' | 'karren' | 'krug' | 'ruderboot' | 'segelboot' | 'segelboot2' | 'tisch' | 'tresen'
+  // 4.9.6e-1b: 28 Modelle aus dem Pool (Inventar Teil 1b)
+  | 'frangipani' | 'efeu' | 'farn' | 'dschungelbaum' | 'kokospalme' | 'blockhuette' | 'kolonialhaus' | 'strohhuette' | 'toskanahaus' | 'keramikstand' | 'galgen' | 'fleischerstand' | 'anschlagbrett' | 'eisentruhe' | 'prunktruhe' | 'steinkamin' | 'kronleuchter' | 'wandregal' | 'banner' | 'tafel' | 'feuerstelle' | 'werkbank' | 'waffenstaender' | 'kerzen' | 'kelch' | 'engel' | 'lesepult' | 'kirchenbank';
 export const HARBOR_ASSETS: readonly HarborAsset[] = ['brunnen', 'fels', 'wrack', 'treibholz', 'baumstamm', 'wurzel', 'fass', 'kiste', 'kanone', 'poller', 'fontaene',
-  'amboss', 'anker', 'esse', 'gewuerzstand', 'hocker', 'karren', 'krug', 'ruderboot', 'segelboot', 'segelboot2', 'tisch', 'tresen'];
+  'amboss', 'anker', 'esse', 'gewuerzstand', 'hocker', 'karren', 'krug', 'ruderboot', 'segelboot', 'segelboot2', 'tisch', 'tresen',
+  'frangipani', 'efeu', 'farn', 'dschungelbaum', 'kokospalme', 'blockhuette', 'kolonialhaus', 'strohhuette', 'toskanahaus', 'keramikstand', 'galgen', 'fleischerstand', 'anschlagbrett', 'eisentruhe', 'prunktruhe', 'steinkamin', 'kronleuchter', 'wandregal', 'banner', 'tafel', 'feuerstelle', 'werkbank', 'waffenstaender', 'kerzen', 'kelch', 'engel', 'lesepult', 'kirchenbank'];
 
 /** Maße der Modelle in Metern: Breite (x), Tiefe (z), Höhe (Blender-Bericht qa_tmp/496d/assets/report.json; Drehpunkt unten mittig) */
 export const HARBOR_DIMS: Record<HarborAsset, readonly [number, number, number]> = {
@@ -33,6 +38,8 @@ export const HARBOR_DIMS: Record<HarborAsset, readonly [number, number, number]>
   // 4.9.6e (qa_tmp/496e1/assets/report.json)
   amboss: [1.05, 0.49, 0.53], anker: [2.17, 0.35, 2.8], esse: [2.8, 1.38, 2.56], gewuerzstand: [2.72, 1.34, 2.68], hocker: [0.63, 0.65, 0.76], karren: [4.2, 1.82, 1.76],
   krug: [0.18, 0.14, 0.17], ruderboot: [4.2, 1.65, 1.0], segelboot: [7.0, 2.06, 5.42], segelboot2: [8.0, 2.33, 5.52], tisch: [1.61, 1.61, 0.76], tresen: [5.0, 2.96, 2.24],
+  // 4.9.6e-1b (qa_tmp/496e1b/assets/report.json)
+  frangipani: [3.405, 3.068, 4.6], efeu: [1.37, 0.926, 3.2], farn: [1.771, 1.96, 1.118], dschungelbaum: [9.33, 6.837, 11.0], kokospalme: [6.144, 6.273, 8.352], blockhuette: [5.503, 7.2, 5.445], kolonialhaus: [10.5, 6.302, 9.829], strohhuette: [9.0, 5.755, 7.227], toskanahaus: [9, 7.098, 7.825], keramikstand: [3.4, 2.265, 2.251], galgen: [4.643, 4.927, 4.4], fleischerstand: [3.4, 1.645, 2.328], anschlagbrett: [2.617, 1.005, 2.5], eisentruhe: [1.15, 0.69, 0.808], prunktruhe: [1.05, 0.663, 0.778], steinkamin: [2.122, 1.372, 2.9], kronleuchter: [1.4, 1.212, 1.449], wandregal: [2, 0.55, 1.795], banner: [1.097, 0.217, 2.8], tafel: [3.2, 2.25, 1.324], feuerstelle: [1.7, 1.666, 0.34], werkbank: [2.1, 1.474, 1.486], waffenstaender: [1.9, 0.779, 1.956], kerzen: [0.458, 0.461, 0.5], kelch: [0.177, 0.177, 0.34], engel: [1.315, 0.748, 2.5], lesepult: [1.115, 0.691, 1.35], kirchenbank: [3.4, 1.07, 1.542],
 };
 
 /** Zahlen des Umbaus (Maßstäbe, Abstände, Tönungen) */
@@ -44,15 +51,17 @@ export const HARBOR = {
   /** Steg: Höhe der Bohlen, halbe Breite */
   pierY: 1.65, pierHw: 2.5,
   /** Wiese (Decke, Hang) und Strand der Hafeninsel: gedecktes Oliv statt Neon-Grün, warmer Sand statt fast Weiß */
-  meadow: '#7E8650', meadow2: '#747C48', sand: '#E2D2AC',
+  meadow: '#7E8650', meadow2: '#747C48', sand: '#E6CEA0',
   /** Tönung (Endmittel der Farbe, linear) für Steg-Bohlen und Pflaster */
   plankTint: '#958069', cobbleTint: '#9C9486',
   /** Rauheit wie 4.9.6c-3 (trockenes Holz und Pflaster matt): Ziel-Mittel ÷ Mittel der Rauheitskarte */
   plankRough: 0.82,
   /** Pflaster wie `COBBLE_ROUGH` in town.ts (0,84) */
   cobbleRough: 0.84,
-  /** Relieftiefe (m) der Projektions-Sätze an Bauten */
-  depth: { stein: 0.03, putz: 0.004, ziegel: 0.025, schiefer: 0.012, balken: 0.006, koralle: 0.012, terrakotta: 0.008 } as Record<RealKind, number>,
+  /** Relieftiefe (m) der Projektions-Sätze an Bauten (4.9.6e-1b: Bruchstein, Putz, Holz × 1,5 – tiefere Fugen und Maserung im Streiflicht) */
+  depth: { stein: 0.045, putz: 0.006, ziegel: 0.03, schiefer: 0.014, balken: 0.009, koralle: 0.018, terrakotta: 0.01 } as Record<RealKind, number>,
+  /** 4.9.6e-1b: Normalen-Stärke von Steg-Bohlen und Pflaster (vorher 1 / 1,1) und der Meshy-Modelle aus Holz/Stein/Putz */
+  plankNormal: 1.45, cobbleNormal: 1.55, modelNormal: 1.4,
 } as const;
 
 export interface ModelPart { geo: BufferGeometry; mat: Material }
@@ -75,6 +84,9 @@ async function tex(name: string, color: boolean): Promise<Texture> {
   return t;
 }
 
+/** 4.9.6e-1b: Pflanzen im Passatwind – Ausschlag an der Spitze (m bei voller Windstärke); Gewicht wächst mit (Höhe ÷ Modellhöhe)^1,6 */
+export const HARBOR_WIND: Partial<Record<HarborAsset, number>> = { kokospalme: 0.34, dschungelbaum: 0.22, frangipani: 0.12, farn: 0.09, efeu: 0.04 };
+
 /** Modell als Teile (Geometrie in Modellraum, Material als Welt-Material über `toon`) */
 async function model(id: HarborAsset): Promise<ModelPart[]> {
   const g = await preload.loader.loadAsync(`${BASE}${id}.glb`);
@@ -86,9 +98,18 @@ async function model(id: HarborAsset): Promise<ModelPart[]> {
     const geo = m.geometry.clone().applyMatrix4(m.matrixWorld);
     const src = m.material as MeshStandardMaterial;
     const mat = toon({
-      color: '#ffffff', map: src.map, normalMap: src.normalMap, normalScale: Math.abs(src.normalScale?.x ?? 1), normalFlipY: (src.normalScale?.y ?? 1) < 0,
-      roughnessMap: src.roughnessMap, metalnessMap: src.metalnessMap, roughness: 1, metalness: src.metalnessMap ? 1 : 0,
+      color: '#ffffff', map: src.map, normalMap: src.normalMap, normalScale: Math.abs(src.normalScale?.x ?? 1) * HARBOR.modelNormal, normalFlipY: (src.normalScale?.y ?? 1) < 0,
+      roughnessMap: src.roughnessMap, metalnessMap: src.metalnessMap, roughness: src.roughnessMap ? 1 : src.roughness, metalness: src.metalnessMap ? 1 : 0,
     });
+    // 4.9.6e-1b: Blattkarten (glTF alphaMode MASK, z. B. Farn): ausgestanzt und beidseitig; Schatten stanzt three über alphaTest mit aus
+    if (src.alphaTest > 0) { mat.alphaTest = 0.5; mat.side = DoubleSide; mat.shadowSide = DoubleSide; }
+    const amp = HARBOR_WIND[id];
+    if (amp) {
+      const pos = geo.attributes.position, h = Math.max(0.1, HARBOR_DIMS[id][2]), w = new Float32Array(pos.count);
+      for (let i = 0; i < pos.count; i++) w[i] = amp * Math.pow(Math.min(1, Math.max(0, pos.getY(i) / h)), 1.6);
+      geo.setAttribute('aWind', new BufferAttribute(w, 1));
+      markWind(mat);
+    }
     parts.push({ geo, mat });
   });
   return parts;
@@ -118,11 +139,11 @@ export function loadHarbor496d(lite: boolean): Promise<HarborAssets> {
     // Pflaster: Straßen und Platz haben 1 Einheit = 3 m
     for (const t of [cc, cn, cm]) t.repeat.set(3 / sc.size, 3 / sc.size);
     const plank = toon({
-      color: new Color(HARBOR.plankTint).multiplyScalar(sp.gain), map: pc, puddles: 0.6, normalMap: pn, normalScale: 1,
+      color: new Color(HARBOR.plankTint).multiplyScalar(sp.gain), map: pc, puddles: 0.6, normalMap: pn, normalScale: HARBOR.plankNormal,
       aoMap: pm, aoMapIntensity: 1, roughnessMap: pm, roughness: HARBOR.plankRough / sp.rough,
     });
     const cobble = toon({
-      color: new Color(HARBOR.cobbleTint).multiplyScalar(sc.gain), map: cc, side: 2, puddles: 1, vertexColors: true, normalMap: cn, normalScale: 1.1,
+      color: new Color(HARBOR.cobbleTint).multiplyScalar(sc.gain), map: cc, side: 2, puddles: 1, vertexColors: true, normalMap: cn, normalScale: HARBOR.cobbleNormal,
       aoMap: cm, aoMapIntensity: 1, roughnessMap: cm, roughness: HARBOR.cobbleRough / sc.rough,
     });
     const map = new Map<HarborAsset, ModelPart[]>(models);

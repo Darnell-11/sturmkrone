@@ -86,7 +86,7 @@ describe('Großinsel Ankerglück 4.9.6e – Umzug', () => {
 });
 
 describe('Hafen-Dateien 4.9.6e', () => {
-  it('jedes Modell hat Datei und Maße; das alte Schmiede-Modell ist entfernt; der Ordner bleibt unter 35 MB', () => {
+  it('jedes Modell hat Datei und Maße; das alte Schmiede-Modell ist entfernt; der Ordner bleibt unter 52 MB (Teil 1b: 28 Modelle dazu)', () => {
     for (const id of HARBOR_ASSETS) {
       expect(existsSync(join(DIR, `${id}.glb`)), id).toBe(true);
       expect(HARBOR_DIMS[id], id).toBeDefined();
@@ -94,7 +94,7 @@ describe('Hafen-Dateien 4.9.6e', () => {
     expect((HARBOR_ASSETS as readonly string[]).includes('schmiede')).toBe(false);
     expect(existsSync(join(DIR, 'schmiede.glb'))).toBe(false);
     const size = (d: string): number => readdirSync(d).reduce((s, f) => { const st = statSync(join(d, f)); return s + (st.isDirectory() ? size(join(d, f)) : st.size); }, 0);
-    expect(size(DIR)).toBeLessThanOrEqual(35 * 1024 * 1024);
+    expect(size(DIR)).toBeLessThanOrEqual(52 * 1024 * 1024);
   });
 });
 

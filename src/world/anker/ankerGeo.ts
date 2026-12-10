@@ -26,9 +26,20 @@ export function seededOf(id: string): () => number {
   return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
 }
 
+/** Materialien mit Fußpunkt-Verschattung (Mauerwerk, Putz, Holz; Innen-Varianten mit „I“) */
+const AO_MATS: ReadonlySet<string> = new Set(['stein', 'putz', 'koralle', 'holz', 'terrakotta', 'steinI', 'putzI', 'holzI', 'koralleI', 'terrakottaI']);
+/** Höhe der Fußpunkt-Verschattung (m) */
+const AO_FOOT = 1.2;
+
 export class Batch {
   private bufs = new Map<string, Buf>();
   r = 1; g = 1; b = 1;
+  /**
+   * 4.9.6e-1b – Fußpunkt-Verschattung: liefert die Geländehöhe (lokal), dann werden Wand-Eckpunkte (|n.y| < 0,55) bis 1,2 m über dem
+   * Gelände dunkler (Spritzwasser, Schmutz, fehlendes Himmelslicht am Mauerfuß). Nur Materialien aus `aoMats`.
+   */
+  ground: ((x: number, z: number) => number) | null = null;
+  aoMats: ReadonlySet<string> = AO_MATS;
   /** `tile` 0 = alles in ein Netz je Material */
   constructor(private tile = 0) {}
   tint(c: RGB, k = 1): this { this.r = c[0] * k; this.g = c[1] * k; this.b = c[2] * k; return this; }
@@ -50,9 +61,18 @@ export class Batch {
     if (flip) { fx = -fx; fy = -fy; fz = -fz; }
     const i0 = B.pos.length / 3;
     B.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
-    for (let k = 0; k < 4; k++) { B.nor.push(fx, fy, fz); B.col.push(this.r, this.g, this.b); }
+    if (this.ground && Math.abs(fy) < 0.55 && this.aoMats.has(mat)) {
+      for (const q of [a, b, c, d]) { const k = this.footAo(q); B.nor.push(fx, fy, fz); B.col.push(this.r * k, this.g * k, this.b * k * 0.97); }
+    } else for (let k = 0; k < 4; k++) { B.nor.push(fx, fy, fz); B.col.push(this.r, this.g, this.b); }
     if (uv) { B.uv.push(...uv); B.uvs = true; } else B.uv.push(0, 0, 0, 0, 0, 0, 0, 0);
     if (flip) B.idx.push(i0, i0 + 2, i0 + 1, i0, i0 + 3, i0 + 2); else B.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
+  }
+  /** Verschattungs-Faktor eines Eckpunkts am Mauerfuß (0,6 am Boden → 1 ab 1,2 m) */
+  private footAo(q: V3): number {
+    const g = this.ground!(q[0], q[2]);
+    if (!Number.isFinite(g)) return 1;
+    const t = Math.min(1, Math.max(0, (q[1] - g) / AO_FOOT));
+    return 0.6 + 0.4 * t * t * (3 - 2 * t);
   }
   tri(mat: string, a: V3, b: V3, c: V3, nx: number, ny: number, nz: number): void {
     const B = this.buf(mat, a[0], a[2]);

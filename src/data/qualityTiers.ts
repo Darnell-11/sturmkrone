@@ -159,7 +159,8 @@ export const RENDER_LOOK = {
    * Belichtung je Tagesphase als Faktor auf `exposure` (weich gemischt über world/timeOfDay.ts `phaseWeights`): Tag 1,08, goldene Stunde 1,16,
    * Morgengrauen dazwischen, nachts etwas offener für silbriges Mondlicht und tiefe, lesbare Schatten.
    */
-  phaseExposure: { morgengrauen: 1.12 / 1.08, mittag: 1.0, goldeneStunde: 1.16 / 1.08, nacht: 1.2 / 1.08 },
+  // 4.9.6e-1b: der Tag zieht auf 1,0 (vorher 1,08) – weniger ausgewaschen, mit `DAY_LIGHT_496E` (Environment) tiefere Schatten
+  phaseExposure: { morgengrauen: 1.12 / 1.08, mittag: 1.0 / 1.08, goldeneStunde: 1.16 / 1.08, nacht: 1.2 / 1.08 },
   /** Belichtung im Sturm (Faktor auf `exposure`, mit der Wetter-Düsternis eingeblendet): 1,16 */
   stormExposure: 1.16 / 1.08,
 };

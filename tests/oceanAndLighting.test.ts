@@ -195,7 +195,8 @@ describe('Tageszeiten (vier Phasen, weiche Übergänge)', () => {
 
   it('Belichtung je Phase (4.94A): 1,08 am Tag, 1,16 zur goldenen Stunde und im Sturm, nachts offener; weich gemischt', () => {
     const e = RENDER_LOOK.phaseExposure;
-    expect(RENDER_LOOK.exposure * e.mittag).toBeCloseTo(1.08, 6);
+    // 4.9.6e-1b: Tag 1,0 (vorher 1,08)
+    expect(RENDER_LOOK.exposure * e.mittag).toBeCloseTo(1.0, 6);
     expect(RENDER_LOOK.exposure * e.goldeneStunde).toBeCloseTo(1.16, 6);
     expect(RENDER_LOOK.exposure * RENDER_LOOK.stormExposure).toBeCloseTo(1.16, 6);
     expect(e.nacht).toBeGreaterThan(e.goldeneStunde);

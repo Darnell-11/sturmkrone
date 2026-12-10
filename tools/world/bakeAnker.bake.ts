@@ -10,7 +10,7 @@ import { test } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import {
   ankerField, ankerCoastLut, ankerLots, ankerPatios, lotPoly, pointInPoly, polyDist, segDist, fbm,
-  ANKER_TERRACES, ANKER_LANES, ANKER_TOWN_BASE, ANKER_PIRATE_ZONE, COAST_LUT_N, type Lot,
+  ANKER_TERRACES, ANKER_LANES, ANKER_TOWN_BASE, ANKER_PIRATE_ZONE, ANKER_CAPE_PAVE, COAST_LUT_N, type Lot,
 } from '../../src/data/ankerIsland';
 
 const OUT = 'public/assets/world/harbor_496d/anker/';
@@ -66,6 +66,7 @@ test('Ankerglück backen', () => {
     const dPir = polyDist(ANKER_PIRATE_ZONE, x, z), sPir = pointInPoly(ANKER_PIRATE_ZONE, x, z) ? dPir : -dPir;
     let pv = sTown;
     for (const t of paved) { const d = polyDist(t.poly, x, z); pv = Math.max(pv, pointInPoly(t.poly, x, z) ? d : -d); }
+    { const d = polyDist(ANKER_CAPE_PAVE, x, z); pv = Math.max(pv, pointInPoly(ANKER_CAPE_PAVE, x, z) ? d : -d); }
     let trail = -99, lane = -99;
     for (const L of ANKER_LANES) for (let q = 1; q < L.pts.length; q++) {
       const d = L.hw - segDist(x, z, L.pts[q - 1][0], L.pts[q - 1][1], L.pts[q][0], L.pts[q][1]);

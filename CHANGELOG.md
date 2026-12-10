@@ -1,5 +1,50 @@
 # Was ist neu
 
+## 4.9.6e – Teil 1b: 28 neue Modelle, tieferes Licht, eingerichtete Räume (10.12.2026)
+
+**Was du siehst**
+- **Natur:** Kokospalmen mit Variation, die sich im Passatwind wiegen; Dschungelbäume auf dem Grat, Frangipani in Patios und auf Plätzen, Farne an Mauerkanten und am Höhlenmund, Efeu an Mauern, Bögen und Fassaden.
+- **Stadt:** Kolonialbau und Toskana-Haus als Hero-Fassaden, Block- und Strohhütten mit Feuerstellen, Netzen und Fässern im Piratenviertel. Am Löwenbrunnen stehen Keramik-Stand, Fleischerstand und Anschlagbrett, der Galgen steht gut sichtbar am Platz. Das Festungs-Kap ist ausgestattet: Steinplatten, Kugelstapel, Fässer, Kisten, ein Holz-Unterstand und rote Banner.
+- **Innenräume:**
+  - Taverne: Steinkamin mit Flackern und Rauch, Kerzen-Kronleuchter, Wandregal, lange Tafel, Kerzen; der Tresen ist umgedreht.
+  - Schmiede: rußiger Boden, zwei Waffenständer, Werkbank, Löschtrog, Kohle und Werkzeug; der Weg zu Amboss und Esse bleibt frei.
+  - Kathedrale: hell, Kirchenbänke aus Holz, Altarpodest mit rotem Läufer, zwei Engelsstatuen, Lesepult, Kelch.
+- **Höhle:** geschlossen, mit Bohlen, Eisen- und Prunktruhe, Rumfässern und einer Feuerstelle mit Glut.
+- **Licht und Boden:** weniger Himmelslicht und eine kräftigere Sonne geben tiefere Schatten. Putz und Böden sind wärmer und verwittert, Stein und Holz haben mehr Relief. Der Lagunen-Sand ist warm und ohne Streifen, mit nassem Spülsaum. Am Höhlenmund geht das Gras weich in Sand über.
+- **Auftrags-Markierung:** Die Lichtsäule ist jetzt dezent und niedrig.
+
+**Was sich für dich ändert**
+- Nirgends sinken die Füße mehr ein: von 22 359 Prüfpunkten liegt keiner über 6 cm (vorher 11 bis 12).
+- Die Insel lädt weiter erst nach dem Hauptmenü (beim ersten Mal 44,9 MB). Spielstand, Steuerung, Editor, Bewegung, Kamera und Klang bleiben unverändert; es wurden 0 Meshy-Credits verbraucht.
+
+**Technik (für Entwickler)**
+- **Modelle:** `tools/blender/harbor496d/build_harbor496d.py` (`NO_WELD` für Teile, die beim Verschweißen Löcher bekommen, `RECALC_NORMALS`). Farn und Palme baut `build_foliage_cards.py`: Fiedern als echte, deckende Geometrie auf einem prozeduralen Atlas aus den Meshy-Farben, der Palmenstamm ist aus dem Meshy-Modell gebacken. Alpha-Karten hätten neue Programme gekostet.
+- **Wind:** `HARBOR_WIND` in `world/harbor496d.ts` (Attribut `aWind`, `markWind`).
+- **Licht:**
+  - `WORLD_DAYLIGHT` / `worldDaylight` in `data/lightLook.ts`, gesetzt in `SeaWorld` über `worldLight`.
+  - `phaseExposure.mittag` 1,0.
+  - Reliefstärken `HARBOR.depth`, `plankNormal`, `cobbleNormal`, `modelNormal`.
+- **Laufhöhe:**
+  - Kübel mit Bäumen sind feste Blocker.
+  - Treppen-Toleranz `s.hw + 0,06` in `stairHeight`.
+  - Arkadenboden über der Sockel-Schwelle.
+  - Höhlen-Bohlen folgen dem Boden in 0,5-m-Stücken.
+- **Shader:** `installShaderPool` entfernt im Schattendurchgang von Instanz-Netzen auch die Farbtextur, solange nichts ausgestanzt wird. three gibt sonst dem Tiefen- und Abstandsmaterial immer `map` mit: +2 Programme im Menü, sobald Hafen-Instanzen in den Schatten der Titel-Kamera fallen.
+- **Gemessen (Build, 1440 × 900):**
+
+  | Größe | Wert |
+  |---|---|
+  | Warmstart | 5,16 – 5,25 s |
+  | Hafen-Bytes vor dem Menü | 0 |
+  | Programme Menü / Editor / Hafen | 92 / 108 / 98 |
+  | Speicher | 615 MB |
+  | Bildzeit | 3,9 – 6,7 ms |
+  | Hafen-Ordner | 43,8 MiB |
+  | Konsolenfehler | 0 |
+  | Tests | 1779 |
+  | Geschützte Dateien | 655 bit-gleich |
+  | Editor-Bild | 0,15 / 255 Abweichung |
+
 ## 4.9.6e – Teil 1: Ankerglück wird zur Hafenhauptstadt (09.12.2026)
 
 **Was du siehst**
