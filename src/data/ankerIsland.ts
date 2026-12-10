@@ -398,14 +398,39 @@ export const ANKER_WALL: readonly P2[] = [
 /** Stadttor über der Kaprampe (Mitte, Drehung in Grad) */
 export const ANKER_GATE = { x: 82.5, z: -71, yaw: -40 } as const;
 
-/** Stege: Haupt-Steg (letzte 14 m frei für das Spielerschiff), Fischer- und Kap-Steg, zwei Pfahlstege in der Lagune */
+/**
+ * Stege: Haupt-Steg (letzte 14 m frei für das Spielerschiff), Fischer- und Kap-Steg, zwei Pfahlstege in der Lagune.
+ * 4.9.6e-1e: der Hauptsteg ist 6 m breit (vorher 4,8 m) – 4 m Laufbahn in der Mitte bleiben frei, je 1 m am Rand trägt Fracht und Poller
+ */
 export const ANKER_PIERS = [
-  { id: 'haupt', ax: -6, az: -106, bx: -2, bz: -178, hw: 2.4, y: 1.65 },
+  { id: 'haupt', ax: -6, az: -106, bx: -2, bz: -178, hw: 3.0, y: 1.65 },
   { id: 'fischer', ax: -52, az: -114, bx: -68, bz: -140, hw: 1.3, y: 1.45 },
   { id: 'kap', ax: 58, az: -132, bx: 38, bz: -140, hw: 1.3, y: 1.45 },
   { id: 'pfahl1', ax: -108, az: -72, bx: -126, bz: -70, hw: 1.1, y: 1.2 },
   { id: 'pfahl2', ax: -109, az: -95, bx: -126, bz: -99, hw: 1.1, y: 1.2 },
 ] as const;
+
+/**
+ * 4.9.6e-1e – Ausbau des Hauptstegs zum Black-Flag-Anleger, im Rahmen des Stegs: u = Meter ab der Stegwurzel, o = seitlich (+ = Ost).
+ * Zwei versetzte Plattformen (Hafenmeister- und Zollhaus im Osten, Rum-Stegbar im Westen) auf Pfählen, alle landwärts von u = 28 –
+ * ein großes Schiff am Liegeplatz (Gangway bei u ≈ 68) reicht mit Rumpf und Bugspriet bis etwa u = 30. Laufbahn |o| < `lane` bleibt frei,
+ * ab `tipFree` vor der Spitze nur Niedriges. Ruderboot und Dalben liegen ebenfalls landwärts vom Rumpf.
+ */
+export const ANKER_PIER_1E = {
+  lane: 2.0, tipFree: 14, arch: 1.4,
+  zoll: { u0: 5, u1: 19.5, o0: 3.0, o1: 8.6 },
+  bar: { u0: 15.5, u1: 27.6, o0: -3.0, o1: -8.4 },
+  ladder: 30.2,
+  /** Ruderboot (u, o) und Dalben (u, o) */
+  boat: [31.8, -4.25] as const,
+  dolphins: [[28.4, -4.7], [23.4, 4.9]] as readonly (readonly [number, number])[],
+} as const;
+
+/** Lage im Rahmen des Hauptstegs → Inselkoordinaten (x, z) und Richtung der Stegachse */
+export function hauptFrame(): { at: (u: number, o: number) => [number, number]; ux: number; uz: number; len: number; hw: number; y: number } {
+  const p = ANKER_PIERS[0], dx = p.bx - p.ax, dz = p.bz - p.az, len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len;
+  return { at: (u, o) => [p.ax + ux * u - uz * o, p.az + uz * u + ux * o], ux, uz, len, hw: p.hw, y: p.y };
+}
 
 /** Orte ohne Bau: Brunnen, Kran, Bootsflick-Ecke, Wrack, Höhle, Felsnadeln (x, z, Höhe), Torbögen, Sonnensegel, Fässer, Karren */
 export const ANKER_SPOTS = {

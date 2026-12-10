@@ -91,6 +91,31 @@ export function buildCloth(parent: Group, B: Batch, sink: AnkerSink, Hh: H, rnd:
       C.idx.push(t0, t1, t2);
     }
   });
+  // 4.9.6e-1e: Sonnensegel mit festen Ecken (Stegbar): Ecken fest, die Mitte bläht sich, Streifen im Ocker/Kalk
+  (sink.sails ?? []).forEach((q, si) => {
+    const nu = 7, nv = 6, base = C.pos.length / 3, c = CLOTH[(si * 3 + 2) % CLOTH.length], c2 = CLOTH[0];
+    type P3 = [number, number, number];
+    const L = (a: P3, b: P3, t: number): P3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const s = i / nu, t = j / nv, p = L(L(q[0], q[1], s), L(q[3], q[2], s), t);
+      const edge = Math.sin(s * Math.PI) * Math.sin(t * Math.PI);
+      C.v(p[0], p[1] - 0.3 * edge, p[2], 0, 1, 0, i % 2 ? c : c2, 1, edge * 0.6);
+    }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const k = base + j * (nu + 1) + i; C.idx.push(k, k + nu + 1, k + 1, k + 1, k + nu + 1, k + nu + 2); }
+  });
+  (sink.pennants ?? []).forEach(([a, b], li) => {
+    const len = Math.hypot(b[0] - a[0], b[2] - a[2]), ux = (b[0] - a[0]) / len, uz = (b[2] - a[2]) / len, nx = -uz, nz = ux, n = Math.max(5, Math.round(len / 0.7));
+    const at = (t: number): [number, number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - Math.sin(t * Math.PI) * (0.25 + len * 0.03), a[2] + (b[2] - a[2]) * t];
+    for (let k = 0; k < n; k++) {
+      const p = at(k / n), q = at((k + 1) / n), m = at((k + 0.5) / n), c = CLOTH[(k + li * 3) % CLOTH.length];
+      const r0 = C.v(p[0], p[1] + 0.012, p[2], nx, 0, nz, WOOD_D, 1, 0), r1 = C.v(q[0], q[1] + 0.012, q[2], nx, 0, nz, WOOD_D, 1, 0);
+      const r2 = C.v(q[0], q[1] - 0.012, q[2], nx, 0, nz, WOOD_D, 1, 0), r3 = C.v(p[0], p[1] - 0.012, p[2], nx, 0, nz, WOOD_D, 1, 0);
+      C.idx.push(r0, r1, r2, r0, r2, r3);
+      const w = 0.16, t0 = C.v(m[0] - ux * w, m[1], m[2] - uz * w, nx, 0, nz, c, 1, 0), t1 = C.v(m[0] + ux * w, m[1], m[2] + uz * w, nx, 0, nz, c, 1, 0);
+      const t2 = C.v(m[0], m[1] - 0.42, m[2], nx, 0, nz, c, 0.9, 1);
+      C.idx.push(t0, t1, t2);
+    }
+  });
   // 4.9.6e-1c: Flaggen an Masten (Fort-Kap) – rotes Tuch mit dunklem Saum und goldenem Streifen, Gewicht wächst vom Mast weg
   for (const [x, y, z, yaw] of sink.flags ?? []) {
     const ux = Math.sin(yaw), uz = Math.cos(yaw), nx = uz, nz = -ux, W = 3.4, Hf = 2.1, nu = 10, nv = 6, base = C.pos.length / 3;
@@ -120,7 +145,8 @@ const _m = new Matrix4(), _q = new Quaternion(), _e = new Euler(0, 0, 0, 'YXZ'),
  * Fischerboote als Instanz-Netze (zwei Modelle): sechs auf Bahnen um die Insel, zwei vor Anker im Hafenbecken.
  * `bowYaw` dreht das Modell so, dass der Bug in Fahrtrichtung zeigt; `draft` = Tiefgang in Metern (saubere Wasserlinie).
  */
-export function buildBoats(parent: Group, models: Map<HarborAsset, ModelPart[]>, ox: number, oz: number, rnd: () => number): (clock: number, sea: H) => void {
+/** `rows` (4.9.6e-1e): vertäute Ruderboote (Inselkoordinaten x, z, Richtung der Längsachse) – schaukeln an der Leine, ohne zu treiben */
+export function buildBoats(parent: Group, models: Map<HarborAsset, ModelPart[]>, ox: number, oz: number, rnd: () => number, rows: readonly (readonly [number, number, number])[] = []): (clock: number, sea: H) => void {
   const kinds: HarborAsset[] = ['segelboot', 'segelboot2'];
   const boats: Boat[] = [];
   ANKER_BOATS.rings.forEach((_r, ri) => {
@@ -138,7 +164,22 @@ export function buildBoats(parent: Group, models: Map<HarborAsset, ModelPart[]>,
     return im;
   }));
   const DRAFT = [0.48, 0.72], BOW_YAW = [BOAT.bow0, BOAT.bow1];
+  const rowPh = rows.map(() => rnd() * 6.28);
+  const rowMeshes = rows.length ? (models.get('ruderboot') ?? []).map((part) => {
+    const im = new InstancedMesh(part.geo, part.mat, rows.length);
+    im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.userData.noOutline = true; im.name = 'anker:ruderboot';
+    parent.add(im);
+    return im;
+  }) : [];
   return (clock, sea) => {
+    for (let i = 0; i < rows.length; i++) {
+      const [x, z, yaw] = rows[i], ph = rowPh[i];
+      // an Bug- und Heckleine: leichtes Gieren, Rollen und Stampfen im Takt der Wellen
+      _e.set(Math.sin(clock * 0.9 + ph) * 0.035, yaw + Math.sin(clock * 0.27 + ph) * 0.05, Math.sin(clock * 1.25 + ph * 1.3) * 0.06);
+      _m.compose(_p.set(x, sea(ox + x, oz + z) - BOAT.rowDraft, z), _q.setFromEuler(_e), _s);
+      for (const im of rowMeshes) im.setMatrixAt(i, _m);
+    }
+    for (const im of rowMeshes) im.instanceMatrix.needsUpdate = true;
     const n = [0, 0];
     for (let i = 0; i < boats.length; i++) {
       const b = boats[i];
@@ -161,4 +202,4 @@ export function buildBoats(parent: Group, models: Map<HarborAsset, ModelPart[]>,
 }
 
 /** Ausrichtung der Boots-Modelle: Drehung, damit der Bug (Modell +x bzw. −x) in Fahrtrichtung +z zeigt */
-export const BOAT = { bow0: Math.PI / 2, bow1: Math.PI / 2 };
+export const BOAT = { bow0: Math.PI / 2, bow1: Math.PI / 2, rowDraft: 0.3 };

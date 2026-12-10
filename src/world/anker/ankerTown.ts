@@ -6,7 +6,7 @@
 // an der Inselmitte (Inselkoordinaten = Koordinaten des Generators `data/ankerIsland.ts`).
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, OctahedronGeometry, Vector2, Vector3, type Material, type Object3D, type Texture } from 'three';
 import type { IslandDef } from '../../data/regions';
-import { ANKER_LANES, ANKER_REEF, ANKER_SPOTS, type Lot } from '../../data/ankerIsland';
+import { ANKER_LANES, ANKER_PIER_1E, ANKER_REEF, ANKER_SPOTS, hauptFrame, type Lot } from '../../data/ankerIsland';
 import { harborMaterial, setRealSurfaces, toon } from '../../render/toon';
 import { lampFx } from '../../render/lampMaterials';
 import { rockForgeKind } from '../../graphics/pbrMaterialForge';
@@ -96,6 +96,9 @@ export interface AnkerSink {
   doors?: AnkerDoor[];
   /** 4.9.6e-1c: wehende Flaggen (Mastspitze x, y, z, Richtung des Tuchs) */
   flags?: [number, number, number, number][];
+  /** 4.9.6e-1e: Sonnensegel mit festen Ecken (je vier Punkte x, y, z im Umlauf) und Wimpelketten zwischen zwei Punkten (x, y, z) */
+  sails?: [number, number, number][][];
+  pennants?: [[number, number, number], [number, number, number]][];
 }
 
 /** Tür mit Zugang: Wangentreppen (`side` ±1) laufen an der Fassade entlang, `run` = Länge vom Podest-Mittelpunkt bis zum Treppenfuß */
@@ -142,6 +145,13 @@ function shipBlockers(def: IslandDef): Blocker[] {
   }
   const [wx, wz] = ANKER_SPOTS.wrack;
   out.push({ x: def.x + wx, z: def.z + wz, r: 12, hw: 5, hd: 9, yaw: 0.6 });
+  // 4.9.6e-1e: Steg-Plattformen und Dalben am Hauptsteg (Schiffe gleiten daran ab, statt hindurchzufahren)
+  const F = hauptFrame(), yawU = Math.atan2(F.ux, F.uz);
+  for (const q of [ANKER_PIER_1E.zoll, ANKER_PIER_1E.bar]) {
+    const [cx, cz] = F.at((q.u0 + q.u1) / 2, (q.o0 + q.o1) / 2), hw = Math.abs(q.o1 - q.o0) / 2, hd = (q.u1 - q.u0) / 2;
+    out.push({ x: def.x + cx, z: def.z + cz, r: Math.hypot(hw, hd), hw, hd, yaw: yawU });
+  }
+  for (const [u, o] of ANKER_PIER_1E.dolphins) { const [x, z] = F.at(u, o); out.push({ x: def.x + x, z: def.z + z, r: 1.2, hw: 0.7, hd: 0.7, yaw: yawU }); }
   return out;
 }
 
@@ -356,7 +366,9 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
       root.add(m);
     }
   }
-  const boats = buildBoats(root, a.models, def.x, def.z, seededOf('ankerglueck:boote'));
+  // 4.9.6e-1e: das blaue Ruderboot am Hauptsteg (West, an Dalbe und Leiter vertäut), Längsachse entlang des Stegs
+  const HF = hauptFrame(), rowAt = HF.at(ANKER_PIER_1E.boat[0], ANKER_PIER_1E.boat[1]);
+  const boats = buildBoats(root, a.models, def.x, def.z, seededOf('ankerglueck:boote'), [[rowAt[0], rowAt[1], Math.atan2(-HF.uz, HF.ux)]]);
   // Wasser des Löwenbrunnens, Faji-Kristall
   const water = buildLionFountainWater();
   water.position.set(props.fountain[0], props.fountain[1], props.fountain[2]);

@@ -231,7 +231,8 @@ function frontSteps(L: Loc, Hh: H, cx: number, zF: number, width: number, top = 
 }
 
 /** Hängelaterne: Kette, Käfig, warmer Kern, Lichtquelle */
-export function lantern(L: Loc, G: Loc, lx: number, yTop: number, lz: number, drop: number): void {
+/** `pool` (4.9.6e-1e): Radius des Bodenlichts (Innenräume klein, sonst stapeln sich die Lichtflecken nachts zu einer hellen Fläche) */
+export function lantern(L: Loc, G: Loc, lx: number, yTop: number, lz: number, drop: number, pool?: number, day?: number, room?: GlowPlaced['room']): void {
   L.B.tint(WOOD_D, 0.6);
   L.box('holz', lx, yTop - drop, lz, 0.03, drop, 0.03);
   L.box('holz', lx, yTop - drop - 0.34, lz, 0.24, 0.04, 0.24);
@@ -239,7 +240,7 @@ export function lantern(L: Loc, G: Loc, lx: number, yTop: number, lz: number, dr
   for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) L.box('holz', lx + dx * 0.1, yTop - drop - 0.32, lz + dz * 0.1, 0.025, 0.3, 0.025);
   G.B.tint(WARM);
   G.box('licht', lx, yTop - drop - 0.29, lz, 0.13, 0.22, 0.13);
-  L.glow('lamp', lx, yTop - drop - 0.18, lz, 0.32);
+  L.glow('lamp', lx, yTop - drop - 0.18, lz, 0.32, 0.05, pool, day, room);
 }
 
 function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
@@ -264,7 +265,11 @@ function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
   const win = (u: number, w = 1.5, v0 = 1.1, v1 = 3.1): Open => ({ u0: u - w / 2, u1: u + w / 2, v0, v1 });
   const door: Open = { u0: len / 2 - 1.6, u1: len / 2 + 1.6, v0: 0.05, v1: 3.55 };
   thickWall(L, x0, zV, x1, zV, 0.05, Hw, [door, win(2.7), win(len - 2.7)], W);
-  thickWall(L, x0, zV, x0, z1, 0.05, Hw, [win(2.6), win(6.0)], W);
+  // 4.9.6e-1e: zwei große Karibik-Fenster in der freien linken Außenwand (draußen 12 m weit kein Nachbarbau, ebener Vorplatz, dann die
+  // tiefere Gasse): 1,9 × 2,32 m, Brüstung = Oberkante der Täfelung
+  const SW = [2.4, 6.25] as const, swW = 1.9, swV0 = 1.18, swV1 = 3.5;
+  thickWall(L, x0, zV, x0, z1, 0.05, Hw, SW.map((u) => win(u, swW, swV0, swV1)), W);
+  for (const u of SW) sideWindow(L, G, x0, zV + u, swW, swV0, swV1, th);
   thickWall(L, x1, zV, x1, z1, 0.05, Hw, [win(1.7)], W);
   thickWall(L, x0, z1, x1, z1, 0.05, Hw, [win(3.2, 1.3, 3.0, 4.1), win(len - 3.2, 1.3, 3.0, 4.1)], W);
   // 4.9.6e-1b: dunkle Holzvertäfelung bis unter die Fenster (Rück- und Seitenwände, Front innen), Abschlussleiste
@@ -343,7 +348,7 @@ function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
   L.box('holz', 0, yV + 0.24, -hd - 0.31, 3.16, 0.08, 0.12);
   L.box('holz', 0, yV + 1.28, -hd - 0.31, 3.16, 0.08, 0.12);
   L.prop(out.props, 'anker', 0, yV + 0.36, -hd - 0.42, 0, 0.31);
-  for (const s of [-1, 1]) lantern(L, G, s * 2.5, yV, -hd + 0.62, 0.45);
+  for (const s of [-1, 1]) lantern(L, G, s * 2.5, yV, -hd + 0.62, 0.45, 1.8);
   // Kamin an der rechten Wand: Steinkamin (Modell 28, Front in den Raum), flackerndes Feuer, Schlot außen mit Rauch; darüber
   // der gemauerte Rauchfang bis zur Decke
   const fz = 2.2, fx = x1 - th, [kw, kd, kh] = HARBOR_DIMS.steinkamin;
@@ -352,7 +357,7 @@ function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
   L.box('tavSteinI', fx - 0.3, kh + 0.05, fz, 0.6, Hw - kh - 0.05, kw * 0.7);
   // 4.9.6e-1d: Vorrang in der Schankstube auch am Tag (Feuer brennt ohnehin)
   const stube = L.room(x0 + th, zV + th, x1 - th, z1 - th);
-  L.glow('fire', fx - kd * 0.45, 0.32, fz, 0.42, 0.05, 4.6, 1, stube);
+  L.glow('fire', fx - kd * 0.45, 0.32, fz, 0.42, 0.05, 2.6, 1, stube);
   L.block(fx - kd / 2, fz, kd, kw, { camTop: Hw });
   B.tint(STONE);
   L.box('stein', x1 + 0.4, -2.2, fz, 1.0, Hw + 2.2 + 3.4, 1.4, 0, 1);
@@ -367,18 +372,23 @@ function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
     L.B.tint(WOOD_D, 0.5);
     L.box('holz', cx, y + ch - 0.05, cz, 0.03, 0.62, 0.03);
     // 4.9.6e-1d: die Kronleuchter brennen auch am Tag (echtes, warmes Licht über Tische, Schrank und Regal)
-    L.glow('lamp', cx, y + ch * 0.45, cz, 0.36, 0.05, 3.0, 0.62, stube);
+    L.glow('lamp', cx, y + ch * 0.45, cz, 0.36, 0.05, 1.8, 0.62, stube);
   }
-  lantern(L, G, 0, Hw - 0.36, -1.7, 0.6);
-  for (const u of [2.7, len - 2.7]) L.glow('window', x0 + u, 2.0, zV - 0.3, 0.9, 0.05);
+  // 4.9.6e-1e (Nacht-Fix): Innen-Laternen mit kleinem Bodenlicht (11 m große Lichtflecken summierten sich nachts zu einer beigen Fläche)
+  lantern(L, G, 0, Hw - 0.36, -1.7, 0.6, 1.4);
+  // 4.9.6e-1e (Nacht-Fix): Fensterschein ohne Bodenlicht – der Fleck (Radius 2,8 m) reichte durch die Wand bis in die Stube
+  for (const u of [2.7, len - 2.7]) L.glow('window', x0 + u, 2.0, zV - 0.3, 0.9, null);
   // Einrichtung: Tresen an der Rückwand – das Modell hat sein Regal auf lokal −z: um 180° gedreht steht es bündig an der Wand, der
   // Schanktisch zeigt in den Raum (4.9.6e-1b); warmes Tresenlicht darüber. Dazu runde Tische, Hocker, Krüge, Fässer
   const zc = z1 - th - 1.55;
   L.prop(out.props, 'tresen', -3.0, 0.05, zc, Math.PI, 1);
   L.block(-3.0, zc, 5.0, 2.9, { low: 1.3 });
-  lantern(L, G, -4.3, Hw - 0.32, zc - 0.55, 1.35);
-  lantern(L, G, -1.7, Hw - 0.32, zc - 0.55, 1.35);
-  L.glow('lamp', -3.0, 1.25, zc - 0.6, 0.5, 0.05, 3.4, 0.8, stube);
+  lantern(L, G, -4.3, Hw - 0.32, zc - 0.55, 1.35, 1.3);
+  lantern(L, G, -1.7, Hw - 0.32, zc - 0.55, 1.35, 1.3);
+  // 4.9.6e-1e: das warme Tresenlicht stand bisher HINTER der Schankfront (zc − 0,6 liegt im Tresen, Front bei zc − 1,12) und ließ die
+  // Front im Schatten – jetzt hängt eine dritte Laterne 0,6 m vor der Front (Kern 2,3 m hoch, brennt auch am Tag): die Holzfront liest
+  // sich, die Dielen davor bekommen einen kleinen Lichtfleck
+  lantern(L, G, -3.0, Hw - 0.32, zc - 1.75, 2.2, 1.6, 0.8, stube);
   // lange Tischgruppe (Modell 36) in der Raummitte, Wandregal (33) zwischen den Fenstern links, rotes Banner (35) an der Rückwand,
   // Kerzen-Gruppen (44) auf Tischen und am Kaminsims
   L.prop(out.props, 'tafel', 0.2, 0.05, 0.4, 0.12, 1);
@@ -450,6 +460,45 @@ function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
   const room = [x0 + th + 0.04, zV + th + 0.04, x1 - th - 0.04, z1 - th - 0.04] as const;
   const SUN: V3 = [-0.35, -0.5, 0.79];
   for (const u of [2.7, len - 2.7]) sunWindow(G, x0 + u, zV + th, 1, 0, 0.75, 1.1, 3.1, 2.06, SUN, tops, room);
+}
+
+/**
+ * 4.9.6e-1e: Seitenfenster in einer Wand bei lokal x = xo (außen = −x) um z = zc: tiefe Laibung (Wand + 5 cm Holzfutter = 0,45 m),
+ * Fensterbank innen und außen, Sturz, zwei halb aufgeschlagene Holzlamellen-Läden (Rahmen, schräge Lamellen) im Blau-Grün der
+ * Frontläden, nachts warmer Fensterschein nach außen. Nur vorhandene Holz-Materialien (`holz` außen, `tavHolzI` innen)
+ */
+function sideWindow(L: Loc, G: Loc, xo: number, zc: number, w: number, v0: number, v1: number, th: number): void {
+  const B = L.B, z0 = zc - w / 2, z1 = zc + w / 2, h = v1 - v0;
+  // Holzfutter: Leibungsbretter steht 5 cm vor der Fassade, Sturz, Außenbank mit Tropfkante
+  B.tint(WOOD_D, 0.95);
+  for (const z of [z0 - 0.06, z1 + 0.06]) L.box('holz', xo - 0.015, v0 - 0.04, z, 0.13, h + 0.12, 0.12);
+  L.box('holz', xo - 0.015, v1, zc, 0.13, 0.14, w + 0.26);
+  B.tint(WOOD, 0.9);
+  L.box('holz', xo - 0.08, v0 - 0.09, zc, 0.2, 0.07, w + 0.34);
+  // Fensterbank innen (ruht auf der Leiste der Täfelung)
+  B.tint(WOOD_D, 1.05);
+  L.box('tavHolzI', xo + th + 0.02, v0 - 0.05, zc, 0.2, 0.05, w + 0.1);
+  // Läden: je Flügel halbe Breite, am Futter angeschlagen, 112° nach außen aufgeschwenkt (liegen schräg an der Fassade, der Blick bleibt frei)
+  const lw = w / 2, open = (112 * Math.PI) / 180;
+  for (const sg of [-1, 1]) {
+    const hz = sg < 0 ? z0 - 0.1 : z1 + 0.1;
+    const dx = -Math.sin(open), dz = -sg * Math.cos(open);
+    const yaw = Math.atan2(-dz, dx), at = (k: number): [number, number] => [xo - 0.09 + dx * lw * k, hz + dz * lw * k];
+    B.tint([0.2, 0.34, 0.36]);
+    // Rahmen: zwei Stiele, drei Riegel
+    for (const k of [0.04, 0.96]) { const p = at(k); L.box('holz', p[0], v0, p[1], 0.07, h, 0.04, yaw); }
+    for (const v of [v0, v0 + h / 2 - 0.05, v1 - 0.1]) { const p = at(0.5); L.box('holz', p[0], v, p[1], lw, 0.1, 0.045, yaw); }
+    // Lamellen (schräg gestellt), Abstand 9 cm
+    B.tint([0.17, 0.3, 0.32]);
+    const p = at(0.5);
+    for (let v = v0 + 0.13; v < v1 - 0.14; v += 0.09) { if (Math.abs(v - (v0 + h / 2)) < 0.07) continue; L.box('holz', p[0], v, p[1], lw - 0.1, 0.012, 0.075, yaw, 0, 0.62); }
+    // Haken an der Wand
+    B.tint([0.12, 0.11, 0.1]);
+    L.box('holz', xo - 0.06, v0 + h * 0.45, hz + dz * 0.15 - sg * 0.0, 0.08, 0.025, 0.025);
+  }
+  // nachts warmer Schein nach draußen
+  L.glow('window', xo - 0.35, v0 + h * 0.4, zc, 0.95, null);
+  void G;
 }
 
 /** Tischplatte o. Ä., auf die Sonnenlicht fällt (lokale Höhe, Treffer-Test lokal) */

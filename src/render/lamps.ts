@@ -305,8 +305,10 @@ export class LampPool {
     if (n === 0) return;
     // die n nächsten Träger (Einfügesortierung in festen Feldern)
     let count = 0;
+    let roomFocus = false;
     for (const o of lamps) {
       if (!o.parent) continue;
+      if (!roomFocus && inDayRoom(o, focus)) roomFocus = true;
       o.getWorldPosition(this.tmp);
       // Feuer und Fackeln haben Vorrang vor Laternen an Figuren (zählen, als wären sie näher); 4.9.6e-1d: Lampen eines Innenraums, die auch
       // am Tag brennen (`dayRoom`, nur die Taverne), gehen vor allen anderen – aber nur, solange der Blickpunkt in diesem Raum ist
@@ -358,7 +360,12 @@ export class LampPool {
       const fire = tg.userData.fire === true;
       const k = (tg.userData.lightK as number | undefined) ?? 1;
       const fl2 = fire ? 1 + (flickerOf(this.t, seed) - 1) * 1.15 : fl;
-      const want = (fire ? 5.2 : 3.4) * (fire ? Math.max(night, 0.22) : (inDayRoom(tg, focus) ? Math.max(night, tg.userData.dayK as number) : night)) * k * fl2;
+      // 4.9.6e-1e (Nacht-Fix Taverne): steht der Blickpunkt in einem Tag-Raum, brennen dessen Lampen nachts nur wenig heller als am Tag
+      // (Kamin 0,22 → 0,67, Lampen Tageswert + 30 % des Rests) und alle übrigen Träger halb so stark – nachts addierten sich sechs volle
+      // Lichter (Kamin 9,2) in 15 × 11 m zu einer ausgebrannten Stube; draußen gilt weiter die volle Nachtstärke
+      const dk = tg.userData.dayK as number | undefined;
+      const lvl = dk && inDayRoom(tg, focus) ? (fire ? 0.22 + 0.45 * night : dk + (1 - dk) * 0.3 * night) : (fire ? Math.max(night, 0.22) : night) * (roomFocus ? 1 - 0.5 * night : 1);
+      const want = (fire ? 5.2 : 3.4) * lvl * k * fl2;
       l.color.copy(fire ? FIRE_L : WARM);
       l.distance = fire ? 28 : 20;
       l.intensity += (want - l.intensity) * Math.min(1, dt * 10);

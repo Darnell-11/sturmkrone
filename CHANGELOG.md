@@ -1,5 +1,52 @@
 # Was ist neu
 
+## 4.9.6e – Teil 1e: Black-Flag-Anleger am Hauptsteg, Tavernen-Seitenfenster, Nachtlicht (10.12.2026)
+
+**Was du siehst**
+- **Hauptsteg:**
+  - Der Steg ist jetzt 6 m breit. Die mittlere Laufbahn von 4 m bleibt frei; Fracht, Poller und Taurollen stehen nur am Rand. Auf den letzten 14 m vor der Spitze stehen nur Poller, Taurollen und niedrige Laternen.
+  - **Holzbogen** an der Stegwurzel, 5,2 × 5,5 m frei: Hängeschild mit Anker, Hängelaternen und Wimpelketten.
+  - **Hafenmeister- und Zollhaus** auf einer Plattform im Osten: Pultdach, Luke mit Tresen, Schreibpult, Truhe, Anschlagbrett, Flagge mit Banner und Laterne. Man kann hineinlaufen.
+  - Daneben ein Schwenkkran mit Netzlast, ein geparkter Karren und Getreidesäcke.
+  - **Rum-Stegbar** auf einer versetzten Plattform im Westen: Fass-Bohlen-Tresen, Hocker, runder Tisch, Krüge, Rumfässer, Sonnensegel im Wind, Schiffslaternen und Fischernetze über dem Seilgeländer.
+  - Dalben mit Vertäuung, eine Leiter ins Wasser und ein blaues Ruderboot, das sanft an der Leine schaukelt.
+  - **Salzwasser-Patina:** Alle Stegpfähle sind unten dunkel, nass und grün veralgt. Die Bohlen sind leicht unterschiedlich verwittert.
+  - Nachts leuchten die Laternen bernsteinfarben mit kleinem Bodenlicht.
+- **Taverne:**
+  - Zwei große Seitenfenster mit tiefer Laibung, Fensterbänken und halb aufgeschlagenen Lamellenläden.
+  - Die Tresenfront ist heller.
+  - Nachts ist die Stube warm statt überstrahlt.
+
+**Was sich für dich ändert**
+- Plattformen, Zollhaus und Bar sind begehbar, ohne dass die Füße einsinken. Die Seilgeländer lassen sich überspringen.
+- Schiffe gleiten an Plattformen und Dalben ab. Der Liegeplatz an der Stegspitze bleibt auf beiden Seiten frei.
+- Es gibt keine neuen Modelle, Shader oder Downloads. Spielstand, Steuerung, Editor, Kamera und Klang bleiben unverändert.
+
+**Technik (für Entwickler)**
+- **Daten:** `ANKER_PIER_1E` und `hauptFrame()` in `data/ankerIsland.ts`. Der Rahmen nutzt u ab der Stegwurzel und o seitlich (+ = Ost). Neue Steg-Bauten legen dort ihre Lage fest.
+- **Bau:**
+  - `pierWorks`, `pile` und `pierLamp` in `world/anker/ankerProps.ts`. Alles Feste ist je Material verschmolzen, Props laufen als Instanz-Orte.
+  - Laufen auf den Plattformen über `addAnkerFloor`.
+  - Schiffs-Quader in `shipBlockers(def)` (`ankerTown.ts`).
+  - Die Zufallsfolge der entfernten alten Poller wird weiter gezogen, und Hangfelsen im Stegbereich werden nach dem Würfeln übersprungen (`inPierWorks`). So bleibt die übrige Stadt unverändert.
+- **Tuch und Boote:**
+  - `AnkerSink.sails`/`pennants`: Segel mit festen Ecken und Wimpel zwischen zwei Punkten im selben Tuchnetz.
+  - Vertäute Ruderboote über `buildBoats(…, rows)`.
+- **Licht:**
+  - `LampPool` (`render/lamps.ts`) dämpft nachts alle Lichter, solange der Blickpunkt in einem Tagesraum steht.
+  - `lantern(…, pool, day, room)` in `ankerHeroes.ts`.
+  - `HARBOR_MODEL_GAIN` hebt die Grundfarbe einzelner Modelle an (kein neues Programm).
+- **Messwerte:**
+
+  | Messgröße | Wert |
+  |---|---|
+  | Warmstart | 5,2 – 6,1 s |
+  | Hafen | 48,0 MB, 0 B vor dem Menü |
+  | Programme Menü / Editor / Hafen | 88 / 104 / 98 |
+  | JS-Halde | 633 MB |
+  | Bildzeit | höchstens 11,8 ms (Stegbar) |
+  | Tests | 1779 |
+
 ## 4.9.6e – Teil 1d: Kathedrale im Havanna-Barock, acht Inventar-Modelle, AAA-Nuancen (10.12.2026)
 
 **Was du siehst**

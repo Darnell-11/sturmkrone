@@ -103,12 +103,16 @@ export const HARBOR_WIND: Partial<Record<HarborAsset, number>> = { kokospalme: 0
  */
 export const HARBOR_MODEL_LOOK: Partial<Record<HarborAsset, HarborLook>> = {
   kolonialhaus: { sat: 0.68, grime: 0 },
-  // 4.9.6e-1d (Tavernen-Fix): Möbel, die nur in der Taverne stehen, mit mehr Himmelslicht (lesbare Mitten und Kanten statt schwarzer Klumpen)
-  steinkamin: { env: 0.3 }, kronleuchter: { env: 0.3 }, kerzen: { env: 0.2 }, wandregal: { env: 0.38 }, tresen: { env: 0.42 }, tafel: { env: 0.36 },
+  // 4.9.6e-1d (Tavernen-Fix): Möbel, die nur in der Taverne stehen, mit mehr Himmelslicht (lesbare Mitten und Kanten statt schwarzer Klumpen);
+  // 4.9.6e-1e: die Schankfront (Tresen) noch einmal heller in Maserung und Kanten (0,42 → 0,8)
+  steinkamin: { env: 0.3 }, kronleuchter: { env: 0.3 }, kerzen: { env: 0.2 }, wandregal: { env: 0.38 }, tresen: { env: 0.8 }, tafel: { env: 0.36 },
   hocker: { env: 0.36 }, tisch: { env: 0.36 }, krug: { env: 0.3 }, kirchenbank: { env: 0.3 }, lesepult: { env: 0.3 }, kelch: { env: 0.6 },
   // 4.9.6e-1d: Kathedralen-Fenster und Innen-Deko fast ohne Himmelslicht (kühl und schattig, die Glasfenster leuchten selbst)
   gotikfenster: { env: 0.22 }, rosette: { env: 0.2 }, holzschrank: { env: 0.4 }, buecherregal: { env: 0.22 }, wandfesseln: { env: 0.35 },
 };
+
+/** 4.9.6e-1e: Grundfarbe einzelner Modelle anheben (nur die Materialfarbe, kein neues Programm) – die Schankfront liegt im Gegenlicht der Fenster */
+export const HARBOR_MODEL_GAIN: Partial<Record<HarborAsset, number>> = { tresen: 1.45 };
 
 /** Modell als Teile (Geometrie in Modellraum, Material als Welt-Material über `toon`) */
 async function model(id: HarborAsset): Promise<ModelPart[]> {
@@ -126,6 +130,8 @@ async function model(id: HarborAsset): Promise<ModelPart[]> {
     });
     // 4.9.6e-1c: eigene Kopie (der Toon-Cache bleibt unberührt) mit mattem Himmelslicht; Metall-Pixel behalten über die Metallkarte das volle Licht
     const mat = harborMaterial(base, { env: 0.45, ...HARBOR_MODEL_LOOK[id] });
+    const gain = HARBOR_MODEL_GAIN[id];
+    if (gain) (mat as unknown as { color?: { multiplyScalar(k: number): void } }).color?.multiplyScalar(gain);
     // 4.9.6e-1b: Blattkarten (glTF alphaMode MASK, z. B. Farn): ausgestanzt und beidseitig; Schatten stanzt three über alphaTest mit aus
     if (src.alphaTest > 0) { mat.alphaTest = 0.5; mat.side = DoubleSide; mat.shadowSide = DoubleSide; }
     const amp = HARBOR_WIND[id];

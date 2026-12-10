@@ -3,7 +3,7 @@
 // die begehbare Schmugglerhöhle aus überlappenden Felsbögen, Patios, Laternen und Schilder an den Hauswänden, Palmenhain und Dschungel.
 // Modelle stehen als Instanz-Orte (`PropPlace`) – je Art und Kachel ein Instanz-Netz, alle im selben Programm.
 import { Euler, InstancedMesh, Matrix4, Quaternion, Vector3, type Group } from 'three';
-import { ANKER_MARKET_1B, ANKER_PIRATE_ZONE, ANKER_TERRACES, ANKER_WALL, ANKER_LANES, ANKER_PIERS, ANKER_QUAY, ANKER_SPOTS, ANKER_STALLS, ANKER_TOWN_BASE, pointInPoly, polyDist, segDist } from '../../data/ankerIsland';
+import { ANKER_MARKET_1B, ANKER_PIER_1E, ANKER_PIRATE_ZONE, ANKER_TERRACES, ANKER_WALL, ANKER_LANES, ANKER_PIERS, hauptFrame, ANKER_QUAY, ANKER_SPOTS, ANKER_STALLS, ANKER_TOWN_BASE, pointInPoly, polyDist, segDist } from '../../data/ankerIsland';
 import { HARBOR, HARBOR_DIMS, type HarborAsset, type ModelPart } from '../harbor496d';
 import type { Blocker } from '../islandGround';
 import { coastFloraProto, coastGrassProto, type Scatter } from '../vegetation';
@@ -522,7 +522,7 @@ function piers(c: PropsCtx, out: PropsOut): void {
     const n = Math.ceil(len / 3.2);
     for (let k = 0; k < n; k++) {
       const u0 = (k * len) / n, u1 = ((k + 1) * len) / n;
-      B.tint([1, 1, 1], 0.9 + ((k * 5) % 4) * 0.05);
+      if (p.id === 'haupt') B.tint(PLANK_TONES[(k * 5) % PLANK_TONES.length]); else B.tint([1, 1, 1], 0.9 + ((k * 5) % 4) * 0.05);
       B.quad('planke', P(u0, -hw, y), P(u0, hw, y), P(u1, hw, y), P(u1, -hw, y), 0, 1, 0, [0, u0 / 2.56, (2 * hw) / 4, u0 / 2.56, (2 * hw) / 4, u1 / 2.56, 0, u1 / 2.56]);
     }
     B.tint(WOOD_D);
@@ -533,27 +533,338 @@ function piers(c: PropsCtx, out: PropsOut): void {
       B.box('holz', m[0], m[1], m[2], len, 0.12, 0.16, Math.atan2(-uz, ux));
     }
     B.quad('holz', P(len, -hw, y - 0.26), P(len, hw, y - 0.26), P(len, hw, y + 0.02), P(len, -hw, y + 0.02), ux, 0, uz);
+    // 4.9.6e-1e: Pfähle mit Salzwasser-Patina (unten dunkel, feucht, veralgt)
     const np = Math.max(2, Math.round(len / 5.5));
     for (let k = 0; k <= np; k++) for (const s of [-1, 1]) {
       const q = P((k * len) / np, s * (hw + 0.08), 0), top = y + (hw > 2 ? 0.75 : 0.45);
-      B.tint(WOOD_D, 0.85 + ((k + s) & 1) * 0.12);
-      B.column('holz', q[0], -3.4, q[2], 0.2, 0.17, top + 3.4, 7, true);
+      pile(B, q[0], q[2], top, 0.2, (k + s) & 1);
     }
-    if (p.id !== 'haupt') continue;
-    // Poller an beiden Kanten, Ladung am Stegkopf (nur auf den ersten 40 m: das Ende bleibt frei zum Anlegen)
-    for (let u = 9; u < len - 15; u += 11.5) for (const s of [-1, 1]) {
-      const q = P(u, s * (hw - 0.55), y);
-      put(c, 'poller', q[0], q[1], q[2], c.rnd() * 6, 0.5);
-      out.pierBlockers.push({ x: c.sink.ox + q[0], z: c.sink.oz + q[2], r: 0.36, low: 0.9 });
-    }
-    for (const [u, o, kind, s] of [[5, 1.5, 'kiste', 1], [6.1, 1.55, 'fass', 0.95], [16, -1.5, 'kiste', 0.9], [17, -1.45, 'kiste', 0.8], [27, 1.5, 'fass', 1], [28, 1.4, 'fass', 0.9], [38, -1.5, 'kiste', 1]] as const) {
-      const q = P(u, o, y);
-      put(c, kind, q[0], q[1], q[2], u, s);
-      out.pierBlockers.push({ x: c.sink.ox + q[0], z: c.sink.oz + q[2], r: 0.5 * s, low: 1.0 });
-    }
-    lanternAt(c, P(1.5, hw + 0.08, 0)[0], y + 2.6, P(1.5, hw + 0.08, 0)[2], true);
-    lanternAt(c, P(len - 16, -hw - 0.08, 0)[0], y + 2.6, P(len - 16, -hw - 0.08, 0)[2], true);
+    // 4.9.6e-1e: die alten zehn Poller zogen je eine Zufallszahl – weiter ziehen, damit alles danach (Markt, Kai, Lagune) unverändert bleibt
+    if (p.id === 'haupt') { for (let k = 0; k < 10; k++) c.rnd(); pierWorks(c, out); }
   }
+}
+
+/**
+ * 4.9.6e-1e – Hauptsteg als Black-Flag-Anleger (Rahmen `hauptFrame`: u ab der Wurzel, o seitlich, + = Ost). Laufbahn |o| < 2 m bleibt
+ * frei, die letzten 14 m tragen nur Poller, Taurollen und niedrige Laternen. Alles Feste in `B` (je Material ein Netz je Kachel), Ausstattung
+ * als Instanz-Orte. Ost: Hafenmeister- und Zollhaus auf einer Plattform (Pultdach, Luke mit Tresen, Pult, Anschlagbrett, Flagge, Kran,
+ * Karren, Säcke). West, versetzt: Rum-Stegbar (Fass-Bohlen-Tresen, Hocker, Tisch, Krüge, Rumfässer, Sonnensegel, Schiffslaternen,
+ * Netze über dem Seilgeländer). Dazu der Holzbogen an der Wurzel, Dalben, Leiter, Fracht am Rand, Salzwasser-Patina an allen Pfählen.
+ */
+function pierWorks(c: PropsCtx, out: PropsOut): void {
+  const B = c.B, F = hauptFrame(), y = F.y, yawB = Math.atan2(-F.uz, F.ux), D = ANKER_PIER_1E;
+  /** Punkt im Stegrahmen (Höhe absolut) */
+  const P = (u: number, o: number, yy: number): V3 => { const [x, z] = F.at(u, o); return [x, yy, z]; };
+  /** Quader im Stegrahmen: su entlang des Stegs, so quer, Unterkante yb */
+  const bx = (mat: string, u: number, o: number, yb: number, su: number, sy: number, so: number, dyaw = 0, pitch = 0) => { const [x, z] = F.at(u, o); B.box(mat, x, yb, z, su, sy, so, yawB + dyaw, 0, pitch); };
+  const putF = (kind: HarborAsset, u: number, o: number, yy: number, yaw: number, s = 1, o2: { sy?: number; pitch?: number; roll?: number } = {}) => { const [x, z] = F.at(u, o); put(c, kind, x, yy, z, yawB + yaw, s, o2); };
+  const pierBlock = (u: number, o: number, r: number, low = 1.0) => { const [x, z] = F.at(u, o); out.pierBlockers.push({ x: c.sink.ox + x, z: c.sink.oz + z, r, low }); };
+  const isleBox = (u: number, o: number, su: number, so: number, low?: number) => { const [x, z] = F.at(u, o); boxB(c, x, z, su, so, yawB, low); };
+  const ao = (u: number, o: number, au: number, ao2: number) => { const [x, z] = F.at(u, o); out.ao.push([x, y, z, ao2, au, yawB]); };
+  // ---- Plattformen: Bohlen, Stirnbretter, Randbalken, Pfähle bis in den Grund (mit Patina), Boden zum Laufen ----
+  const platform = (q: { u0: number; u1: number; o0: number; o1: number }) => {
+    const oa = Math.min(q.o0, q.o1), ob = Math.max(q.o0, q.o1), n = Math.ceil((q.u1 - q.u0) / 3.2);
+    for (let k = 0; k < n; k++) {
+      const u0 = q.u0 + ((q.u1 - q.u0) * k) / n, u1 = q.u0 + ((q.u1 - q.u0) * (k + 1)) / n;
+      B.tint(PLANK_TONES[(k * 3 + Math.round(q.u0)) % PLANK_TONES.length]);
+      B.quad('planke', P(u0, oa, y), P(u0, ob, y), P(u1, ob, y), P(u1, oa, y), 0, 1, 0, [oa / 4, u0 / 2.56, ob / 4, u0 / 2.56, ob / 4, u1 / 2.56, oa / 4, u1 / 2.56]);
+    }
+    B.tint(WOOD_D);
+    B.quad('holz', P(q.u0, oa, y - 0.22), P(q.u1, oa, y - 0.22), P(q.u1, ob, y - 0.22), P(q.u0, ob, y - 0.22), 0, -1, 0);
+    const out1 = q.o1 > 0 ? 1 : -1;
+    // Stirnbretter an den drei Wasserkanten
+    for (const [a, b2, nx] of [[P(q.u0, oa, 0), P(q.u0, ob, 0), -1], [P(q.u1, oa, 0), P(q.u1, ob, 0), 1]] as const) {
+      B.quad('holz', [a[0], y - 0.26, a[2]], [b2[0], y - 0.26, b2[2]], [b2[0], y + 0.02, b2[2]], [a[0], y + 0.02, a[2]], F.ux * nx, 0, F.uz * nx);
+    }
+    { const a = P(q.u0, q.o1, 0), b2 = P(q.u1, q.o1, 0); B.quad('holz', [a[0], y - 0.26, a[2]], [b2[0], y - 0.26, b2[2]], [b2[0], y + 0.02, b2[2]], [a[0], y + 0.02, a[2]], -F.uz * out1, 0, F.ux * out1); }
+    // Pfähle: Raster ~3,6 m, Kopf 0,1 m unter den Bohlen (die Randpfähle tragen das Seilgeländer)
+    const nu = Math.max(2, Math.round((q.u1 - q.u0) / 3.6)), no = Math.max(1, Math.round((ob - oa) / 3.6));
+    for (let i = 0; i <= nu; i++) for (let j = 1; j <= no; j++) {
+      const u = q.u0 + ((q.u1 - q.u0) * i) / nu, o = q.o0 + ((q.o1 - q.o0) * j) / no, [x, z] = F.at(u, o);
+      pile(B, x, z, j === no ? y + 1.05 : y - 0.1, 0.19, (i + j) & 1);
+    }
+    addAnkerFloor([F.at(q.u0, oa), F.at(q.u1, oa), F.at(q.u1, ob), F.at(q.u0, ob)], y);
+    // Seilgeländer an der Außenkante und den beiden Stirnseiten (zum Steg hin offen): zwei Taue, niedrige Sperre (überspringbar)
+    const rope = (ua: number, oa2: number, ub: number, ob2: number) => {
+      const a = P(ua, oa2, 0), b2 = P(ub, ob2, 0), len = Math.hypot(b2[0] - a[0], b2[2] - a[2]), yaw = Math.atan2(-(b2[2] - a[2]), b2[0] - a[0]);
+      B.tint([0.55, 0.47, 0.34]);
+      for (const h of [0.55, 0.98]) {
+        const n2 = Math.max(2, Math.round(len / 1.8));
+        for (let k = 0; k < n2; k++) {
+          const t0 = k / n2, t1 = (k + 1) / n2, m = (t0 + t1) / 2, sag = 0.07;
+          B.box('holz', a[0] + (b2[0] - a[0]) * m, y + h - sag, a[2] + (b2[2] - a[2]) * m, len / n2 + 0.02, 0.035, 0.035, yaw);
+        }
+      }
+      const n3 = Math.max(1, Math.round(len / 1.9));
+      B.tint(WOOD_D, 0.9);
+      for (let k = 1; k < n3; k++) { const t = k / n3; B.box('holz', a[0] + (b2[0] - a[0]) * t, y, a[2] + (b2[2] - a[2]) * t, 0.1, 1.05, 0.1, yaw); }
+      const cx = (a[0] + b2[0]) / 2, cz = (a[2] + b2[2]) / 2;
+      const bl: Blocker = { x: c.sink.ox + cx, z: c.sink.oz + cz, r: len / 2 + 0.2, hw: len / 2, hd: 0.12, yaw, low: 1.05 };
+      c.sink.blockers.push(bl);
+    };
+    const ins = 0.12 * out1;
+    rope(q.u0 + 0.12, q.o1 - ins, q.u1 - 0.12, q.o1 - ins);
+    rope(q.u0 + 0.12, q.o0 + out1 * 1.1, q.u0 + 0.12, q.o1 - ins);
+    rope(q.u1 - 0.12, q.o0 + out1 * 1.1, q.u1 - 0.12, q.o1 - ins);
+  };
+  platform(D.zoll);
+  platform(D.bar);
+  // ---- Hafenmeister- und Zollhaus (Ost, landwärts): offener Holzstand mit Pultdach, Luke über dem Tresen zum Steg ----
+  {
+    const u0 = 6.4, u1 = 11.6, oF = 4.3, oB = 8.05, hF = 3.25, hB = 2.6, t = 0.12, um = (u0 + u1) / 2;
+    const top = (o: number) => hF + ((o - oF) / (oB - oF)) * (hB - hF);
+    B.tint(WOOD, 0.95);
+    // Rückwand (zum Wasser), Seitenwände mit Giebeldreieck, Tür in der landwärtigen Seite
+    bx('holz', um, oB, y, u1 - u0, hB, t);
+    for (const u of [u0, u1]) {
+      const door = u === u0;
+      if (door) { bx('holz', u, (oF + 5.1) / 2, y, t, hF - 0.25, 5.1 - oF); bx('holz', u, (6.25 + oB) / 2, y, t, hB, oB - 6.25); bx('holz', u, (5.1 + 6.25) / 2, y + 2.25, t, top(5.7) - 2.25, 1.15); }
+      else bx('holz', u, (oF + oB) / 2, y, t, hB, oB - oF);
+      const a = P(u, oF, y + hB), b2 = P(u, oB, y + hB), cc = P(u, oF, y + hF);
+      for (const sg of [-1, 1]) B.tri('holz', a, b2, cc, F.ux * sg, 0, F.uz * sg);
+    }
+    // Front: Brüstung mit Tresenbrett, Luke (aufgestellte Klappe auf zwei Stützen), Wandstücke daneben und darüber
+    B.tint(WOOD_D, 1.05);
+    bx('holz', um, oF, y, u1 - u0, 1.05, t);
+    bx('holz', um, oF - 0.1, y + 1.05, u1 - u0 + 0.1, 0.06, 0.62);
+    B.tint(WOOD, 0.95);
+    for (const u of [u0 + 0.4, u1 - 0.4]) bx('holz', u, oF, y + 1.11, 0.8, hF - 1.11, t);
+    bx('holz', um, oF, y + 2.35, u1 - u0, hF - 2.35, t);
+    B.tint(WOOD_D, 0.9);
+    bx('holz', um, oF - 0.55, y + 2.3, u1 - u0 - 1.7, 0.05, 1.1, 0, -0.35);
+    for (const u of [u0 + 1.0, u1 - 1.0]) bx('holz', u, oF - 0.98, y + 1.11, 0.05, 1.2, 0.05);
+    // Pultdach (Bretter, Überstand 0,35 m), Traufbrett, Decke für die Kamera
+    B.tint([0.36, 0.25, 0.17]);
+    const r0 = P(u0 - 0.35, oF - 0.55, y + hF + 0.12 + 0.08), r1 = P(u1 + 0.35, oF - 0.55, y + hF + 0.12 + 0.08), r2 = P(u1 + 0.35, oB + 0.35, y + hB + 0.02 - 0.05), r3 = P(u0 - 0.35, oB + 0.35, y + hB + 0.02 - 0.05);
+    B.quad('holz', r0, r1, r2, r3, 0, 1, 0);
+    B.quad('holz', [r0[0], r0[1] - 0.08, r0[2]], [r3[0], r3[1] - 0.08, r3[2]], [r2[0], r2[1] - 0.08, r2[2]], [r1[0], r1[1] - 0.08, r1[2]], 0, -1, 0);
+    for (let k = 0; k <= 8; k++) { const u = u0 - 0.3 + ((u1 - u0 + 0.6) * k) / 8; B.tint([0.3, 0.21, 0.14], 0.9 + (k % 3) * 0.06); bx('holz', u, (oF + oB) / 2 - 0.1, y + (hF + hB) / 2 + 0.14, 0.05, 0.04, oB - oF + 0.8, 0, 0); }
+    c.sink.ceilings.push({ poly: [F.at(u0, oF), F.at(u1, oF), F.at(u1, oB), F.at(u0, oB)], y0: y + hB - 0.05, y1: y + hF + 0.6 });
+    // Wände als Hindernisse (Tür frei), Brüstung überspringbar
+    isleBox(um, oB, u1 - u0, 0.2);
+    isleBox(u1, (oF + oB) / 2, 0.2, oB - oF);
+    isleBox(u0, (oF + 5.1) / 2, 0.2, 5.1 - oF);
+    isleBox(u0, (6.25 + oB) / 2, 0.2, oB - 6.25);
+    isleBox(um, oF, u1 - u0, 0.2, 1.1);
+    // Innen: Schreibpult, Truhe, Kerzen; außen Laterne unter dem Traufbrett, Anschlagbrett, Flaggenmast mit Banner und wehender Flagge
+    putF('lesepult', um + 0.9, oB - 0.85, y, Math.PI / 2, 0.95);
+    isleBox(um + 0.9, oB - 0.85, 0.8, 1.1);
+    putF('eisentruhe', u1 - 0.75, oB - 0.6, y, 0, 0.9);
+    putF('kerzen', um + 0.6, oF - 0.15, y + 1.11, 0.4, 0.5);
+    putF('krug', um - 1.3, oF - 0.2, y + 1.11, 1.1, 1.2);
+    const [lx, lz] = F.at(um, oF - 0.75);
+    B.tint(WOOD_D, 0.6); B.box('holz', lx, y + 2.72, lz, 0.03, 0.5, 0.03);
+    pierLamp(c, lx, y + 2.3, lz, y);
+    putF('anschlagbrett', 13.6, 7.75, y, Math.PI, 0.9);
+    isleBox(13.6, 7.75, 2.4, 0.5);
+    {
+      const [fx, fz] = F.at(12.6, 4.0);
+      B.tint(WOOD_D);
+      B.column('holz', fx, y - 0.05, fz, 0.09, 0.06, 6.4, 7, true);
+      c.sink.blockers.push({ x: c.sink.ox + fx, z: c.sink.oz + fz, r: 0.18 });
+      (c.sink.flags ??= []).push([fx, y + 6.25, fz, yawB + Math.PI / 2 + 0.5]);
+      bx('holz', 12.6, 4.0, y + 4.05, 0.06, 0.06, 1.3);
+      putF('banner', 12.6, 4.55, y + 1.2, Math.PI / 2, 0.95);
+    }
+    // Karren (geparkt) und Getreidesäcke neben dem Kran
+    putF('karren', 15.2, 5.35, y, Math.PI / 2 + 0.06, 0.92);
+    isleBox(15.2, 5.35, 3.9, 1.7, 1.0);
+    ao(15.2, 5.35, 1.8, 0.8);
+    for (const [u, o, s, yw] of [[17.0, 6.9, 0.75, 0.2], [17.8, 7.3, 0.7, 1.4], [17.35, 7.1, 0.62, 0.8]] as const) putF('getreidesaecke', u, o, y + (s < 0.65 ? 0.38 : 0), yw, s);
+    isleBox(17.4, 7.1, 1.7, 1.2, 1.0);
+    // Lade-Schwenkkran an der Außenecke: Fuß, Mast, Ausleger über das Wasser, Strebe, Winde, Seil mit Netzlast
+    {
+      const ku = 18.6, ko = 7.85, [kx, kz] = F.at(ku, ko), sw = -0.65, dx = Math.sin(yawB + Math.PI / 2 + sw), dz = Math.cos(yawB + Math.PI / 2 + sw);
+      B.tint(WOOD_D, 0.95);
+      bx('holz', ku, ko, y, 0.9, 0.3, 0.9);
+      B.box('holz', kx, y + 0.3, kz, 0.3, 4.6, 0.3, yawB);
+      B.box('holz', kx + dx * 1.7, y + 4.55, kz + dz * 1.7, 0.22, 0.24, 3.8, yawB + sw + Math.PI / 2);
+      B.box('holz', kx + dx * 0.95, y + 3.3, kz + dz * 0.95, 0.12, 0.14, 2.2, yawB + sw + Math.PI / 2, 0, -0.62);
+      B.tint(WOOD);
+      B.box('holz', kx - dx * 0.35, y + 0.9, kz - dz * 0.35, 0.8, 0.55, 0.42, yawB + sw + Math.PI / 2);
+      B.tint([0.2, 0.18, 0.15]);
+      B.box('holz', kx + dx * 3.4, y + 1.75, kz + dz * 3.4, 0.04, 2.85, 0.04);
+      put(c, 'kiste', kx + dx * 3.4, y + 0.95, kz + dz * 3.4, yawB + 0.4, 0.85);
+      c.sink.blockers.push({ x: c.sink.ox + kx, z: c.sink.oz + kz, r: 0.6 });
+    }
+  }
+  // ---- Rum-Stegbar (West, versetzt): Fass-Bohlen-Tresen, Hocker, runder Tisch, Rumfässer, Sonnensegel, Schiffslaternen, Netze ----
+  {
+    const oc = -6.6, ua = 18.6, ub = 24.4;
+    for (let k = 0; k < 4; k++) { const u = ua + 0.45 + ((ub - ua - 0.9) * k) / 3; putF('fass', u, oc, y, k * 1.3, 1.08); }
+    B.tint(WOOD, 1.05);
+    bx('planke', (ua + ub) / 2, oc, y + 1.08, ub - ua + 0.3, 0.08, 1.0);
+    B.tint(WOOD_D);
+    bx('holz', (ua + ub) / 2, oc + 0.48, y + 1.02, ub - ua + 0.3, 0.06, 0.06);
+    isleBox((ua + ub) / 2, oc, ub - ua + 0.3, 1.0, 1.15);
+    ao((ua + ub) / 2, oc, 3.2, 0.7);
+    for (let k = 0; k < 4; k++) putF('krug', ua + 0.7 + k * 1.45, oc + 0.15 - (k % 2) * 0.25, y + 1.16, k * 1.7, 1.25);
+    putF('kerzen', ub - 0.3, oc - 0.2, y + 1.16, 0.3, 0.45);
+    // Rum-Regal hinter dem Tresen: liegende Fässer auf einem Bock
+    B.tint(WOOD_D, 0.9);
+    bx('holz', (ua + ub) / 2, -8.0, y, ub - ua - 0.8, 0.55, 0.6);
+    for (let k = 0; k < 5; k++) putF('fass', ua + 0.9 + k * 1.05, -8.0, y + 0.95, 0, 0.62, { pitch: Math.PI / 2 });
+    isleBox((ua + ub) / 2, -8.0, ub - ua - 0.6, 0.7, 1.4);
+    // Hocker vor dem Tresen (Seite zum Steg)
+    for (const u of [19.6, 21.5, 23.4]) putF('hocker', u, -5.45, y, u, 0.86);
+    // runder Tisch mit zwei Hockern und Krügen
+    putF('tisch', 26.0, -4.7, y, 0.4, 0.82);
+    { const [tx, tz] = F.at(26.0, -4.7); round(c, tx, tz, 0.7, 0.8); }
+    for (const a of [0.6, 3.4]) putF('hocker', 26.0 + Math.cos(a) * 1.05, -4.7 + Math.sin(a) * 1.05, y, a, 0.74);
+    putF('krug', 25.85, -4.6, y + 0.63, 0.7, 1.2);
+    putF('krug', 26.2, -4.85, y + 0.63, 2.1, 1.2);
+    // Rumfässer (gestapelt) und Kisten an der landwärtigen Ecke
+    for (const [u, o, yy, s] of [[16.4, -7.6, 0, 1.0], [17.35, -7.7, 0, 0.95], [16.85, -7.65, 0.88, 0.9], [16.3, -6.65, 0, 0.9]] as const) putF('fass', u, o, y + yy, u * 2, s);
+    isleBox(16.9, -7.4, 2.0, 1.6, 1.0);
+    putF('kiste', 16.35, -4.6, y, 0.3, 0.95);
+    putF('kiste', 16.4, -4.55, y + 0.85, 0.9, 0.75);
+    isleBox(16.35, -4.6, 1.0, 1.0, 0.95);
+    // Sonnensegel: vier Masten, Ecken landseitig höher, Schiffslaternen an den Stegmasten
+    const cor: [number, number, number][] = [];
+    for (const [u, o, h] of [[18.2, -3.5, 3.55], [27.0, -3.5, 3.45], [27.0, -8.0, 2.95], [18.2, -8.0, 3.05]] as const) {
+      const [x, z] = F.at(u, o);
+      B.tint(WOOD_D);
+      B.column('holz', x, y - 0.05, z, 0.085, 0.07, h + 0.25, 7, true);
+      c.sink.blockers.push({ x: c.sink.ox + x, z: c.sink.oz + z, r: 0.14 });
+      cor.push([x, y + h, z]);
+    }
+    (c.sink.sails ??= []).push(cor);
+    for (const u of [18.2, 27.0]) { const [x, z] = F.at(u, -3.62); pierLamp(c, x, y + 2.05, z, y); B.tint(WOOD_D, 0.6); B.box('holz', x, y + 2.47, z, 0.05, 0.05, 0.05); }
+    // Fischernetze über dem Seilgeländer (Außenkante): Maschen aus dünnen Tauen, durchhängend, mit Korkschwimmern
+    for (const [ua2, ub2] of [[19.0, 22.6], [23.6, 26.2]] as const) {
+      const oe = D.bar.o1 + 0.12, n = Math.round((ub2 - ua2) / 0.24);
+      B.tint([0.3, 0.27, 0.2]);
+      for (let k = 0; k <= n; k++) {
+        const u = ua2 + ((ub2 - ua2) * k) / n, hang = 0.55 + 0.25 * Math.sin((k / n) * Math.PI);
+        bx('holz', u, oe - 0.05, y + 0.98 - hang, 0.012, hang, 0.012, 0, 0.12);
+        bx('holz', u, oe + 0.16, y + 1.0 - hang * 0.9, 0.012, hang * 0.85, 0.012, 0, -0.2);
+      }
+      for (const v of [0.18, 0.4, 0.62]) bx('holz', (ua2 + ub2) / 2, oe - 0.06 + v * 0.1, y + 1.0 - v, ub2 - ua2, 0.012, 0.012);
+      B.tint([0.62, 0.48, 0.28]);
+      for (let k = 0; k < 5; k++) bx('holz', ua2 + 0.35 + k * ((ub2 - ua2 - 0.7) / 4), oe + 0.05, y + 0.38 + (k % 2) * 0.12, 0.12, 0.08, 0.08);
+    }
+  }
+  // ---- Holzbogen am Übergang zum Kai: 5,1 m lichte Breite, 5,0 m lichte Höhe, Hängeschild, Hängelaternen, Wimpel ----
+  {
+    const u = D.arch, oP = F.hw - 0.22, hP = 6.1, lint = y + 5.55;
+    B.tint(WOOD_D, 1.05);
+    for (const s of [-1, 1]) {
+      bx('holz', u, s * oP, y - 0.05, 0.38, hP, 0.38);
+      bx('holz', u, s * oP, y - 0.05, 0.56, 0.5, 0.56);
+      pierBlock(u, s * oP, 0.36, 9);
+      // Kopfbänder (über 4,8 m: die lichte Höhe bleibt)
+      bx('holz', u, s * (oP - 0.45), lint - 0.62, 0.16, 0.16, 1.1, 0, 0);
+    }
+    bx('holz', u, 0, lint, 0.46, 0.4, 2 * oP + 1.3);
+    bx('holz', u, 0, lint + 0.55, 0.3, 0.22, 2 * oP + 0.9);
+    B.tint(WOOD, 0.9);
+    for (const s of [-1, 1]) bx('holz', u, s * (oP - 0.62), lint + 0.4, 0.22, 0.15, 0.22);
+    // Hängeschild: Ketten, schwarzes Brett mit Goldrand, Anker davor (Unterkante 5,0 m über dem Steg)
+    const sy0 = y + 5.0, sh = 0.62, sw = 2.5;
+    B.tint([0.15, 0.14, 0.13]);
+    for (const s of [-1, 1]) bx('holz', u, s * (sw / 2 - 0.2), sy0 + sh, 0.025, lint - sy0 - sh, 0.025);
+    B.tint([0.1, 0.09, 0.09]);
+    bx('holz', u, 0, sy0, 0.08, sh, sw);
+    B.tint([0.72, 0.56, 0.2]);
+    for (const yy of [sy0 - 0.03, sy0 + sh - 0.03]) bx('holz', u, 0, yy, 0.11, 0.06, sw + 0.06);
+    for (const s of [-1, 1]) bx('holz', u, s * (sw / 2), sy0, 0.11, sh, 0.06);
+    for (const s of [-1, 1]) putF('anker', u + s * 0.07, 0, sy0 + 0.06, s > 0 ? 0 : Math.PI, 0.18);
+    // Hängelaternen an den Auslegern außen
+    for (const s of [-1, 1]) {
+      bx('holz', u, s * (oP + 0.45), lint - 0.1, 0.1, 0.1, 0.8);
+      const [x, z] = F.at(u, s * (oP + 0.75));
+      B.tint(WOOD_D, 0.6); B.box('holz', x, y + 4.55, z, 0.03, lint - 0.1 - y - 4.55, 0.03);
+      pierLamp(c, x, y + 4.1, z, y);
+    }
+    // Wimpel: über den Bogen (landwärts versetzt) und zu den Zollhaus- und Segelmasten
+    const top = (o: number): [number, number, number] => [...P(u - 0.35, o, lint + 0.75)] as [number, number, number];
+    (c.sink.pennants ??= []).push([top(-oP - 0.3), top(oP + 0.3)]);
+    c.sink.pennants.push([top(oP + 0.3), [...P(12.6, 4.0, y + 5.8)] as [number, number, number]]);
+    c.sink.pennants.push([top(-oP - 0.3), [...P(18.2, -3.5, y + 3.5)] as [number, number, number]]);
+  }
+  // ---- Dalben mit Vertäuung, Leiter ins Wasser ----
+  for (const [u, o] of D.dolphins) {
+    const [x, z] = F.at(u, o);
+    // Bündel: ein hoher Mittelpfahl, vier etwas kürzere im Kranz
+    pile(B, x, z, y + 1.25, 0.17, 0);
+    for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI * 2 + 0.4; pile(B, x + Math.cos(a) * 0.34, z + Math.sin(a) * 0.34, y + 0.65 + (k % 2) * 0.15, 0.16, (k + 1) & 1); }
+    B.tint([0.42, 0.35, 0.24]);
+    for (const h of [y + 0.15, y + 0.65]) B.column('holz', x, h, z, 0.58, 0.58, 0.12, 10, false);
+    // Tau zum nächsten Poller auf dem Steg (durchhängend)
+    const [px, pz] = F.at(u + (o < 0 ? 1.4 : -1.2), Math.sign(o) * (F.hw - 0.4)), dxp = px - x, dzp = pz - z, len = Math.hypot(dxp, dzp), yaw = Math.atan2(-dzp, dxp);
+    B.tint([0.55, 0.47, 0.34]);
+    for (let k = 0; k < 4; k++) { const t = (k + 0.5) / 4; B.box('holz', x + dxp * t, y + 0.55 - Math.sin(t * Math.PI) * 0.35 + t * 0.2, z + dzp * t, len / 4 + 0.03, 0.04, 0.04, yaw); }
+  }
+  {
+    const u = D.ladder, o = -(F.hw + 0.12);
+    B.tint(WOOD_D, 0.95);
+    for (const du of [-0.3, 0.3]) { const [x, z] = F.at(u + du, o); B.box('holz', x, -1.5, z, 0.07, y + 1.5 + 0.9, 0.07, yawB); B.tint(PATINA); B.box('holz', x, -1.5, z, 0.075, 1.5 + PATINA_TOP, 0.075, yawB); B.tint(WOOD_D, 0.95); }
+    for (let h = -1.2; h < y; h += 0.3) { B.tint(h < PATINA_TOP ? PATINA : WOOD_D, h < PATINA_TOP ? 1 : 0.9); bx('holz', u, o, h, 0.6, 0.05, 0.06); }
+  }
+  // ---- Fracht an den Stegrändern (|o| ≥ 2,05: die Laufbahn bleibt frei), Poller mit Taurollen; die Spitze trägt nur Niedriges ----
+  const tip = F.len - D.tipFree, H2 = F.hw - 0.5;
+  const pollers: [number, number][] = [[30.6, 1], [42.5, 1], [42.5, -1], [54.5, 1], [54.5, -1], [36.6, -1], [61.0, 1], [61.0, -1]];
+  for (const [u, s] of pollers) {
+    putF('poller', u, s * (F.hw - 0.42), y, u, 0.5);
+    pierBlock(u, s * (F.hw - 0.42), 0.34, 0.9);
+    // aufgerollte Tauschlinge daneben
+    const [x, z] = F.at(u + 0.75, s * (F.hw - 0.45));
+    B.tint([0.6, 0.51, 0.36]);
+    for (let k = 0; k < 4; k++) B.column('holz', x, y + k * 0.055, z, 0.3 - k * 0.025, 0.3 - k * 0.025, 0.05, 10, true);
+  }
+  const cargo: [number, number, HarborAsset, number, number][] = [
+    [32.6, 1, 'getreidesaecke', 0.7, 0.1], [34.6, 1, 'fass', 0.95, 0], [35.5, 1, 'fass', 0.9, 0], [37.6, 1, 'kiste', 0.92, 0.1], [38.5, 1, 'kiste', 0.85, 0.4],
+    [46.0, 1, 'kiste', 0.95, 0.2], [48.4, 1, 'getreidesaecke', 0.7, 1.4], [50.6, 1, 'fass', 0.95, 0],
+    [34.0, -1, 'kiste', 0.9, 0.3], [39.4, -1, 'fass', 0.95, 0], [40.3, -1, 'fass', 0.88, 0], [45.2, -1, 'getreidesaecke', 0.7, 0.3], [47.6, -1, 'kiste', 0.95, 0.6], [48.5, -1, 'kiste', 0.8, 0.1], [51.8, -1, 'fass', 0.95, 0],
+  ];
+  for (const [u, s, kind, sc, yw] of cargo) {
+    const o = s * H2;
+    putF(kind, u, o, y, yw + (kind === 'getreidesaecke' ? Math.PI / 2 : 0), sc);
+    pierBlock(u, o, kind === 'getreidesaecke' ? 0.62 : 0.48 * sc, 1.0);
+    ao(u, o, 0.55, 0.5);
+  }
+  putF('kiste', 37.65, H2, y + 0.83, 0.6, 0.72);
+  putF('kiste', 46.05, H2, y + 0.87, 0.9, 0.75);
+  // niedrige Laternen an der Spitze (Pfosten 1,1 m) und Stegmitte
+  for (const [u, s] of [[F.len - 1.2, 1], [F.len - 1.2, -1], [44.5, -1]] as const) {
+    const [x, z] = F.at(u, s * (F.hw - 0.2));
+    pierLamp(c, x, y + (u > tip ? 1.1 : 2.6), z, y, true);
+    pierBlock(u, s * (F.hw - 0.2), 0.16, 2);
+  }
+}
+
+/** 4.9.6e-1e: liegt (x, z) im Bereich der Steg-Bauten (Bogen, Plattformen, Dalben, Boot)? */
+function inPierWorks(x: number, z: number): boolean {
+  const F = hauptFrame(), dx = x - F.at(0, 0)[0], dz = z - F.at(0, 0)[1], u = dx * F.ux + dz * F.uz, o = -dx * F.uz + dz * F.ux;
+  return u > -3 && u < 35 && Math.abs(o) < 11;
+}
+
+/** 4.9.6e-1e: Salzwasser-Patina – die unteren 0,7 m über dem Wasser (und alles darunter) dunkel, feucht und grün veralgt */
+const PATINA: RGB = [0.12, 0.2, 0.11], PATINA_TOP = 0.72, PILE_WOOD: RGB = [0.4, 0.3, 0.21];
+/** verwitterte Bohlen: leicht wechselnde Töne (grau ausgeblichen, warm, dunkler) */
+const PLANK_TONES: RGB[] = [[0.95, 0.95, 0.95], [0.86, 0.88, 0.9], [1.0, 0.95, 0.88], [0.9, 0.9, 0.9], [0.8, 0.8, 0.8], [0.97, 0.93, 0.86]];
+/** Pfahl bis in den Grund: Patina-Abschnitt bis 0,72 m über dem Wasser, darüber Holz */
+function pile(B: Batch, x: number, z: number, top: number, r: number, alt: number): void {
+  B.tint(PATINA, 0.9 + alt * 0.12);
+  B.column('holz', x, -3.4, z, r, r * 0.96, 3.4 + PATINA_TOP, 7, false);
+  // feuchter Übergang (dunkler Spritzwasser-Saum), darüber ausgeblichenes Holz
+  B.tint([0.2, 0.17, 0.12], 1);
+  B.column('holz', x, PATINA_TOP, z, r * 0.96, r * 0.95, 0.14, 7, false);
+  B.tint(PILE_WOOD, 0.85 + alt * 0.12);
+  B.column('holz', x, PATINA_TOP + 0.14, z, r * 0.95, r * 0.88, top - PATINA_TOP - 0.14, 7, true);
+}
+
+/** 4.9.6e-1e: Steglaterne – Gehäuse wie `lanternAt`, Bodenlicht klein (2 m) auf den Bohlen statt auf dem Wasser; `post`: Pfosten ab dem Steg */
+function pierLamp(c: PropsCtx, x: number, y: number, z: number, floor: number, post = false): void {
+  const B = c.B;
+  B.tint(WOOD_D, 0.6);
+  if (post) B.box('holz', x, floor - 0.05, z, 0.12, y - floor + 0.05, 0.12);
+  B.box('holz', x, y, z, 0.3, 0.05, 0.3);
+  B.box('holz', x, y + 0.4, z, 0.32, 0.06, 0.32);
+  for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) B.box('holz', x + dx * 0.12, y + 0.05, z + dz * 0.12, 0.03, 0.36, 0.03);
+  c.G.tint(WARM);
+  c.G.box('licht', x, y + 0.08, z, 0.16, 0.26, 0.16);
+  c.sink.glows.push({ kind: 'lamp', x, y: y + 0.22, z, ground: floor, size: 0.3, pool: 2.0 });
 }
 
 function crane(c: PropsCtx): void {
@@ -663,10 +974,12 @@ function* cliffRocks(c: PropsCtx): Generator<void, void> {
       if (sl < 0.7) continue;
       if (pointInPoly(ANKER_TOWN_BASE, px, pz) && polyDist(ANKER_TOWN_BASE, px, pz) > 3) continue;
       if (wayGap(px, pz) < 3.2 || c.inLot(px, pz)) continue;
-      const s = 0.8 + r() * 1.25, sy = s * (0.7 + r() * 0.55);
-      put(c, 'fels', px, y - 3.0 * sy * 0.38, pz, r() * 6.28, s, { sy, pitch: (r() - 0.5) * 0.3, roll: (r() - 0.5) * 0.3 });
-      if (s > 1.1) c.sink.blockers.push({ x: c.sink.ox + px, z: c.sink.oz + pz, r: 1.15 * s });
+      const s = 0.8 + r() * 1.25, sy = s * (0.7 + r() * 0.55), yaw = r() * 6.28, pitch = (r() - 0.5) * 0.3, roll = (r() - 0.5) * 0.3;
       n++;
+      // 4.9.6e-1e: nicht auf den Steg-Plattformen und am Bogen (gleiche Zufallsfolge wie vorher, die übrige Stadt bleibt, wie sie war)
+      if (inPierWorks(px, pz)) continue;
+      put(c, 'fels', px, y - 3.0 * sy * 0.38, pz, yaw, s, { sy, pitch, roll });
+      if (s > 1.1) c.sink.blockers.push({ x: c.sink.ox + px, z: c.sink.oz + pz, r: 1.15 * s });
     }
     yield;
   }
