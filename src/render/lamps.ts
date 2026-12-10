@@ -216,6 +216,18 @@ export function createLamp(height = 1): Mesh {
   return m;
 }
 
+/**
+ * 4.9.6e-1d: Träger einer Innenraum-Lampe, die auch am Tag brennt (`userData.dayK`), mit ihrem Raum (`userData.dayRoom` = Mitte x/z, cos, sin,
+ * halbe Breite, halbe Tiefe; Rahmen wie `Loc` in ankerHeroes): gilt nur, wenn der Blickpunkt darin steht – sonst leuchtete das Licht am Tag
+ * durch die Wände auf die Gasse
+ */
+function inDayRoom(o: Object3D, f: Vector3): boolean {
+  const r = o.userData.dayRoom as readonly number[] | undefined;
+  if (!r || !o.userData.dayK) return false;
+  const dx = f.x - r[0], dz = f.z - r[1];
+  return Math.abs(dx * r[2] - dz * r[3]) < r[4] && Math.abs(dx * r[3] + dz * r[2]) < r[5];
+}
+
 /** Wenige echte Lichter, die den nächsten Laternen-Trägern folgen */
 export class LampPool {
   readonly lights: PointLight[] = [];
@@ -274,6 +286,8 @@ export class LampPool {
     if (!on) l0.shadow.autoUpdate = !l0.shadow.map;
   }
   private shadowOn = false;
+  /** 4.9.6e-1d: Träger, für den die eingefrorene Würfel-Schattenkarte am Tag gilt */
+  private stillFor: Object3D | null = null;
   /** Besteht die Schattenkarte des ersten Lichts? (siehe `Environment.shadowsReady`) */
   get shadowReady(): boolean { return !!this.lights[0].shadow.map; }
 
@@ -294,8 +308,9 @@ export class LampPool {
     for (const o of lamps) {
       if (!o.parent) continue;
       o.getWorldPosition(this.tmp);
-      // Feuer und Fackeln haben Vorrang vor Laternen an Figuren (zählen, als wären sie näher)
-      const d = ((this.tmp.x - focus.x) ** 2 + (this.tmp.y - focus.y) ** 2 + (this.tmp.z - focus.z) ** 2) * (o.userData.fire === true ? 0.5 : 1);
+      // Feuer und Fackeln haben Vorrang vor Laternen an Figuren (zählen, als wären sie näher); 4.9.6e-1d: Lampen eines Innenraums, die auch
+      // am Tag brennen (`dayRoom`, nur die Taverne), gehen vor allen anderen – aber nur, solange der Blickpunkt in diesem Raum ist
+      const d = ((this.tmp.x - focus.x) ** 2 + (this.tmp.y - focus.y) ** 2 + (this.tmp.z - focus.z) ** 2) * (inDayRoom(o, focus) ? 0.02 : o.userData.fire === true ? 0.5 : 1);
       if (d > 45 * 45) continue;
       if (count === n && d >= this.bestD[n - 1]) continue;
       let i = count < n ? count : n - 1;
@@ -343,13 +358,21 @@ export class LampPool {
       const fire = tg.userData.fire === true;
       const k = (tg.userData.lightK as number | undefined) ?? 1;
       const fl2 = fire ? 1 + (flickerOf(this.t, seed) - 1) * 1.15 : fl;
-      const want = (fire ? 5.2 : 3.4) * (fire ? Math.max(night, 0.22) : night) * k * fl2;
+      const want = (fire ? 5.2 : 3.4) * (fire ? Math.max(night, 0.22) : (inDayRoom(tg, focus) ? Math.max(night, tg.userData.dayK as number) : night)) * k * fl2;
       l.color.copy(fire ? FIRE_L : WARM);
       l.distance = fire ? 28 : 20;
       l.intensity += (want - l.intensity) * Math.min(1, dt * 10);
     }
     // Schattenkarte nur rechnen, solange das Licht leuchtet
     if (this.shadowOn) this.lights[0].shadow.autoUpdate = (this.lights[0].intensity > 0.25 && !fade0) || !this.lights[0].shadow.map;
+    // 4.9.6e-1d: feste Innenraum-Lampe am Tag (Taverne): Würfel-Schattenkarte nur einmal je Träger aufnehmen, dann einfrieren (sechs Pässe je
+    // Bild kosteten in der Schankstube ~3 ms); nachts und bei allen übrigen Trägern bleibt es beim Rechnen je Bild
+    const t0 = this.target[0];
+    if (this.shadowOn && t0 && night < 0.3 && inDayRoom(t0, focus)) {
+      const l0 = this.lights[0];
+      if (this.stillFor !== t0 && l0.intensity > 0.25) { this.stillFor = t0; l0.shadow.needsUpdate = true; }
+      if (l0.shadow.map) l0.shadow.autoUpdate = false;
+    } else this.stillFor = null;
   }
 
   /** Licht an die Laterne setzen, etwas von der Figur weg nach außen (sonst blendet es Haut und Kleidung des Trägers aus) */

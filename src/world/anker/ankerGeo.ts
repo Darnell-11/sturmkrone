@@ -27,7 +27,7 @@ export function seededOf(id: string): () => number {
 }
 
 /** Materialien mit Fußpunkt-Verschattung (Mauerwerk, Putz, Holz; Innen-Varianten mit „I“) */
-const AO_MATS: ReadonlySet<string> = new Set(['stein', 'putz', 'koralle', 'holz', 'terrakotta', 'steinI', 'putzI', 'holzI', 'koralleI', 'terrakottaI']);
+const AO_MATS: ReadonlySet<string> = new Set(['stein', 'putz', 'koralle', 'holz', 'terrakotta', 'steinI', 'putzI', 'holzI', 'koralleI', 'terrakottaI', 'tavPutzI', 'tavHolzI', 'tavSteinI']);
 /** Höhe der Fußpunkt-Verschattung (m); 4.9.6e-1c: 1,3 m, Wände werden dort und bei 0,45 m geteilt (scharfer Sockel statt Verlauf über die ganze Wand) */
 const AO_FOOT = 1.3;
 
@@ -144,6 +144,18 @@ export class Batch {
   }
   get keys(): string[] { return [...this.bufs.keys()]; }
   /** Netze je Material und Kachel an die Gruppe hängen; `mats` ordnet den Material-Namen zu */
+  /** 4.9.6e-1d: Puffer eines Materials an ein anderes hängen (weniger Zeichenaufrufe; nur ohne Kachelung sinnvoll) */
+  mergeInto(from: string, to: string): void {
+    const a = this.bufs.get(from);
+    if (!a) return;
+    const b = this.bufs.get(to);
+    if (!b) { this.bufs.delete(from); this.bufs.set(to, a); return; }
+    const off = b.pos.length / 3;
+    for (const k of ['pos', 'nor', 'col', 'uv', 'hv'] as const) { const src = a[k], dst = b[k]; for (let i = 0; i < src.length; i++) dst.push(src[i]); }
+    for (const i of a.idx) b.idx.push(i + off);
+    b.uvs ||= a.uvs; b.hvs ||= a.hvs;
+    this.bufs.delete(from);
+  }
   build(parent: Group, mats: Record<string, Material>, opts: { cast?: (mat: string) => boolean; name?: string } = {}): Mesh[] {
     const out: Mesh[] = [];
     for (const [key, b] of this.bufs) {

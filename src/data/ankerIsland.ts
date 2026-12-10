@@ -414,7 +414,8 @@ export const ANKER_SPOTS = {
   kristall: [-59, -10],
   stacks: [[138, -194, 18], [152, -172, 11], [-208, -40, 15], [-206, 34, 10], [40, 96, 12], [-80, 94, 9], [128, 64, 14]] as readonly (readonly [number, number, number])[],
   /** Torbögen: x, z, Drehung (Grad, Durchgang entlang lokal z) */
-  arches: [[-10, -91.5, -8], [-28.5, -48.5, -37], [-49.5, -12.5, -32], [-51, -66.5, 70], [24.2, -62.5, -10], [-71.5, -44, 25]] as readonly (readonly [number, number, number])[],
+  // 4.9.6e-1d: der Bogen vor der Domtreppe (−49,5 | −12,5) ist entfallen – freie Sichtachse vom Domplatz auf die Kathedrale
+  arches: [[-10, -91.5, -8], [-28.5, -48.5, -37], [-51, -66.5, 70], [24.2, -62.5, -10], [-71.5, -44, 25]] as readonly (readonly [number, number, number])[],
   /** Sonnensegel über Gassen: x, z */
   sails: [[-31, -44.5], [-36, -37.5], [16, -59.5], [36, -57], [12, -43], [30.6, -28], [25, -16], [52, 0], [64, -12], [0, 10], [-44, -83]] as readonly (readonly [number, number])[],
   barrels: [[-58, -58], [-66, -70], [-98, -76], [-62, -104], [50, -104], [30, -95], [-108, -78], [-84, -72], [-40, -40]] as readonly (readonly [number, number])[],

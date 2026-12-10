@@ -77,6 +77,15 @@ SPECS = [
     ('engel', os.path.join(POOL, 'Meshy_AI_Silent_Guardian_20261105_texture.glb'), 9000, ('h', 2.5), 1024),
     ('lesepult', os.path.join(POOL, 'Meshy_AI_Stone_Lectern_Reading_Stand_20261202_texture.glb'), 5000, ('h', 1.35), 512),
     ('kirchenbank', os.path.join(POOL, 'Meshy_AI_Wooden_Church_Pew_20261105_texture.glb'), 3500, ('l', 3.4), 1024),
+    # 4.9.6e Teil 1d: acht weitere Modelle aus dem Pool (Nummern aus qa_tmp/496e1/inventar_1b.json); Kathedralen-Fenster 1K, Mikro-Deko 512
+    ('gotikfenster', os.path.join(POOL, 'Meshy_AI_Gothic_20261119_texture.glb'), 3800, ('h', 4.8), 1024),
+    ('rosette', os.path.join(POOL, 'Meshy_AI_Rose_Cathedral_Window_20261023_texture.glb'), 3800, ('h', 4.8), 1024),
+    ('backwaren', os.path.join(POOL, 'Meshy_AI_Baking_Supplies_20260408_texture.glb'), 2200, ('l', 0.95), 512),
+    ('getreidesaecke', os.path.join(POOL, 'Meshy_AI_Cereales_2_20261119_texture.glb'), 2600, ('l', 1.35), 512),
+    ('brotkorb', os.path.join(POOL, 'Meshy_AI_Rustic_Bread_Basket_20261114_texture.glb'), 2200, ('l', 0.62), 512),
+    ('holzschrank', os.path.join(POOL, 'Meshy_AI_Helmkeeper_s_Cabinet_20260830_texture.glb'), 3000, ('h', 2.05), 512),
+    ('wandfesseln', os.path.join(POOL, 'Meshy_AI_Wall_Mounted_Shackles_20260405_texture.glb'), 2000, ('h', 1.15), 512),
+    ('buecherregal', os.path.join(POOL, 'Meshy_AI_Weathered_Tales_20261116_texture.glb'), 3000, ('h', 2.15), 512),
 ]
 
 # Farbkorrektur der Farbkarte je Modell (Sättigung, Helligkeit): das Moos der Meshy-Felsen und -Stämme ist neongrün – an der Küste
@@ -86,7 +95,7 @@ GRADE = {'fels': (0.5, 0.86), 'baumstamm': (0.7, 0.92), 'wurzel': (0.85, 1.0), '
 # 4.9.6e: Modelle aus vielen losen Schalen (Gewürzstand, Esse) lassen sich nicht sauber auf das Budget reduzieren (Collapse bleibt hängen oder
 # reißt Löcher). Für sie erst eine geschlossene Hülle per Voxel-Remesh (Kantenlänge = Anteil der größten Ausdehnung), dann reduzieren und vom
 # Original backen
-VOXEL = {'esse': 1 / 320, 'gewuerzstand': 1 / 480}
+VOXEL = {'esse': 1 / 320, 'gewuerzstand': 1 / 480, 'holzschrank': 1 / 300, 'getreidesaecke': 1 / 260}  # 4.9.6e-1d: Schrank und Säcke zerfallen beim direkten Reduzieren
 # offene Flächen (Planen, Bretter) vor der Hülle aufdicken (Anteil der größten Ausdehnung), sonst fallen sie durch das Voxel-Raster
 SOLID = {'gewuerzstand': 1 / 220}
 

@@ -1,5 +1,50 @@
 # Was ist neu
 
+## 4.9.6e – Teil 1d: Kathedrale im Havanna-Barock, acht Inventar-Modelle, AAA-Nuancen (10.12.2026)
+
+**Was du siehst**
+- **Kathedrale außen:** Monumentaler Havanna-Barock mit Zweiturm-Fassade, Volutengiebel und Säulenportal mit Nischenfiguren. Dazu kommen eine Tambour-Kuppel in Grünspan, Turmhelme in Terrakotta, Querhaus, Apsis und Strebepfeiler. Der Bogen vor der Domtreppe ist weg, die Sichtachse vom Platz ist frei.
+- **Domplatz:** Plattenmuster entlang der Achse und zwei Feuerkörbe.
+- **Kathedrale innen:** Kühles, schattiges Schiff (Himmelslicht 0,17 – 0,20). Goldene Lichtstrahlen fallen aus dem Tambour, Buntglas wirft farbige Flecken auf den Boden, und im Licht schwebt Goldstaub. Gotikfenster und Rosenfenster sind Modelle; die Bleiglas-Innenseiten leuchten. Gewölbe und Kuppel werfen Schatten. Nachts erlöschen Strahlen und Staub; Kerzen und Leuchter tragen dann das Licht.
+- **Maße innen:** Mittelgang 5 m breit, Portal 3,4 m frei.
+- **Stadt:**
+  - Fassaden: Regen- und Schmutzschlieren unter Gesimsen und Fensterbänken. Die Dachziegel wechseln von Dach zu Dach zwischen frisch, verblichen und bemoost.
+  - Markt: Backwaren, Getreidesäcke und Brotkörbe.
+  - 61 Türtreppen: Kübel, Kisten, Fässer und Pollerlaternen.
+  - Abflussgitter mit Pfützen auf Markt, Kai und Gassen.
+  - Pranger mit Wandfesseln am Galgen, an der Bastion und in der Schmugglerhöhle.
+  - Weiche Kontaktschatten unter Treppen und Ausstattung.
+- **Taverne:**
+  - Das grelle Mittagslicht-Dreieck ist weg, weil die Decke jetzt Schatten wirft. Neu sind ein Holzschrank, ein Bücherregal, zwei Seestücke, ein Anker an der Wand und Kerzen auf den Tischen.
+  - Dunkle Holzdielen mit deutlichen Fugen und ein roter Orientteppich mit Goldbord, Medaillon und Fransen.
+  - Tresen, Tische, Hocker, Schrank und Regale zeigen auch mittags Maserung und Kanten. Kronleuchter, Tresenlampe und Kamin geben am Tag echtes, warmes Licht, solange du in der Schankstube bist.
+  - Durch die beiden Vorderfenster fallen weiche, goldene Sonnenflecken mit dem Schatten des Fensterkreuzes auf Boden und Tische. Wände und Decke bleiben dunkel und gemütlich.
+
+**Was sich für dich ändert**
+- Es gibt acht neue Modelle aus dem vorhandenen Bestand (3,0 MiB, geladen nach dem Menü) und keine Meshy-Credits.
+- Spielstand, Steuerung, Editor, Bewegung, Kamera und Klang bleiben unverändert.
+- Die Füße sinken nirgends ein, und keine Tür schwebt.
+
+**Technik (für Entwickler)**
+- **Kathedrale:**
+  - Neuer Baustein `world/anker/ankerCathedral.ts` mit Fassade, Schiff, Kuppel, Apsis und Platz.
+  - `Batch.mergeInto(from, to)` faltet Kleinteil-Materialien in verwandte. Die Kathedrale braucht damit 10 Netze statt 13.
+  - Bänke, Engel, Leuchter und Fenster sind Instanzen.
+- **Schatten-Falle:** Einseitige Dächer werfen in three.js keinen Schatten. Ein FrontSide-Material wirft ihn nur mit der Rückseite. Wer Schatten braucht, legt nach unten oder innen zeigende Werfer-Flächen an (Gewölbe der Kathedrale, Decke der Taverne).
+- **Tag und Nacht:**
+  - Die Innen-Materialien (`putzI/steinI/holzI/terrakottaI/koralleI`) leuchten bei Tag ×2,4, nachts ×1. Gesteuert über `lampFx.uNight` in `onBeforeRender`.
+  - Lichtstrahlen (`strahl`) und Goldstaub blenden nachts aus.
+- **Programm-Budget:**
+  - Goldstaub sind winzige Achtflächner, Kontaktschatten drei gestapelte Achtecke je Fleck, die Rosenfenster-Glut sind Flächen. Alles läuft im Strahlen-Material: Basis-Material ohne Textur, MIT Normalen-Spur (ohne `normal` wählt three.js ein eigenes Programm).
+  - Punkte mit Textur, eine Fleck-Textur oder eine Leuchtkarte am Modell kosteten je ein Programm.
+  - Menü nach dem Hafen-Laden 92 (wie 1c).
+- **Hafen-Shader:** Schlieren und Dach-Variation im Hafen-Look (`HARBOR_COLOR_GLSL`, Dächer über `uSkHv.y < 0`) – nur Uniforms, kein neuer Schlüssel.
+- **Tavernen-Fix:**
+  - Eigene Materialien `tavPutzI/tavHolzI/tavSteinI/tavTeppichI/tavDieleI` (`ankerTown.ts`) ohne den Tages-Faktor ×2,4 der übrigen Innenräume. Die Dielen sind die Hafen-Planken mit UV, ×1,5 Normalen-Stärke. Möbel-Modelle bekommen mehr Himmelslicht (`HARBOR_MODEL_LOOK`: tresen, tafel, holzschrank, wandregal, tisch, hocker, steinkamin).
+  - **Lampen am Tag:** `GlowPlaced.day` + `room` (`Loc.room`) → `userData.dayK/dayRoom`. Der `LampPool` lässt solche Lampen nur dann am Tag brennen und vor allen anderen Trägern wählen, wenn der Blickpunkt im Raum steht. So bleiben die Gasse und die abgenommene Stadt unverändert. Die Würfel-Schattenkarte einer solchen Lampe wird am Tag einmal je Träger aufgenommen und dann eingefroren (6 Pässe je Bild kosteten ~3 ms).
+  - **Sonnenflecken** (`sunWindow` in `ankerHeroes.ts`): je Scheibe fünf eingerückte Lagen im Strahlen-Material, das Fensterkreuz bleibt frei; Flecken auf Tischplatten; ein zarter senkrechter Lichtschacht. Kein neues Programm.
+- **Gemessen (Build, 1440 × 900):** Warmstart 5,19 – 5,22 s; 0 Bytes Hafen vor dem Menü; Programme Menü 92, Editor 104 (Hafen gesperrt), Hafen 98; 623 MB; Bildzeit Markt 10,6 / Kai 11,6 / Kathedrale 6,1 / Taverne außen 10,4 / innen 12,0 ms; 0 Konsolenfehler; 1779 Tests; 655/655 geschützte Dateien.
+
 ## 4.9.6e – Teil 1c: Licht mit Charakter, Putz mit Geschichte, Türen mit Treppen (10.12.2026)
 
 **Was du siehst**

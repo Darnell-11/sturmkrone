@@ -7797,7 +7797,7 @@ export class SeaWorld {
       const soft = g.kind === 'lamp' || g.kind === 'window';
       // Laternen und Fenster leuchten als weiche, warme Punktlichter (kein Feuer): der LampPool wählt die nächsten und blendet sie weich über
       c.position.set(x, soft ? g.y - 0.1 : g.y + Math.max(0.6, (g.size ?? 1) * 0.5), z);
-      c.userData.fire = !soft; c.userData.fixed = true; c.userData.lightK = g.kind === 'fire' ? 1.7 : g.kind === 'lamp' ? 1.15 : g.kind === 'window' ? 0.55 : 0.3;
+      c.userData.fire = !soft; c.userData.fixed = true; if (g.day && g.room) { c.userData.dayK = g.day; c.userData.dayRoom = [ox + g.room[0], oz + g.room[1], Math.cos(g.room[2]), Math.sin(g.room[2]), g.room[3], g.room[4]]; } c.userData.lightK = g.kind === 'fire' ? 1.7 : g.kind === 'lamp' ? 1.15 : g.kind === 'window' ? 0.55 : 0.3;
       this.scene.add(c);
       c.updateMatrixWorld(true);
       this.fireCarriers.push(c);

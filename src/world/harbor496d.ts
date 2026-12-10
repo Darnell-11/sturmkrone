@@ -25,10 +25,13 @@ const BASE = `${import.meta.env.BASE_URL}assets/world/harbor_496d/`;
 export type HarborAsset = 'brunnen' | 'fels' | 'wrack' | 'treibholz' | 'baumstamm' | 'wurzel' | 'fass' | 'kiste' | 'kanone' | 'poller' | 'fontaene'
   | 'amboss' | 'anker' | 'esse' | 'gewuerzstand' | 'hocker' | 'karren' | 'krug' | 'ruderboot' | 'segelboot' | 'segelboot2' | 'tisch' | 'tresen'
   // 4.9.6e-1b: 28 Modelle aus dem Pool (Inventar Teil 1b)
-  | 'frangipani' | 'efeu' | 'farn' | 'dschungelbaum' | 'kokospalme' | 'blockhuette' | 'kolonialhaus' | 'strohhuette' | 'toskanahaus' | 'keramikstand' | 'galgen' | 'fleischerstand' | 'anschlagbrett' | 'eisentruhe' | 'prunktruhe' | 'steinkamin' | 'kronleuchter' | 'wandregal' | 'banner' | 'tafel' | 'feuerstelle' | 'werkbank' | 'waffenstaender' | 'kerzen' | 'kelch' | 'engel' | 'lesepult' | 'kirchenbank';
+  | 'frangipani' | 'efeu' | 'farn' | 'dschungelbaum' | 'kokospalme' | 'blockhuette' | 'kolonialhaus' | 'strohhuette' | 'toskanahaus' | 'keramikstand' | 'galgen' | 'fleischerstand' | 'anschlagbrett' | 'eisentruhe' | 'prunktruhe' | 'steinkamin' | 'kronleuchter' | 'wandregal' | 'banner' | 'tafel' | 'feuerstelle' | 'werkbank' | 'waffenstaender' | 'kerzen' | 'kelch' | 'engel' | 'lesepult' | 'kirchenbank'
+  // 4.9.6e-1d: Kathedralen-Fenster und Mikro-Deko (Inventar Teil 1d)
+  | 'gotikfenster' | 'rosette' | 'backwaren' | 'getreidesaecke' | 'brotkorb' | 'holzschrank' | 'wandfesseln' | 'buecherregal';
 export const HARBOR_ASSETS: readonly HarborAsset[] = ['brunnen', 'fels', 'wrack', 'treibholz', 'baumstamm', 'wurzel', 'fass', 'kiste', 'kanone', 'poller', 'fontaene',
   'amboss', 'anker', 'esse', 'gewuerzstand', 'hocker', 'karren', 'krug', 'ruderboot', 'segelboot', 'segelboot2', 'tisch', 'tresen',
-  'frangipani', 'efeu', 'farn', 'dschungelbaum', 'kokospalme', 'blockhuette', 'kolonialhaus', 'strohhuette', 'toskanahaus', 'keramikstand', 'galgen', 'fleischerstand', 'anschlagbrett', 'eisentruhe', 'prunktruhe', 'steinkamin', 'kronleuchter', 'wandregal', 'banner', 'tafel', 'feuerstelle', 'werkbank', 'waffenstaender', 'kerzen', 'kelch', 'engel', 'lesepult', 'kirchenbank'];
+  'frangipani', 'efeu', 'farn', 'dschungelbaum', 'kokospalme', 'blockhuette', 'kolonialhaus', 'strohhuette', 'toskanahaus', 'keramikstand', 'galgen', 'fleischerstand', 'anschlagbrett', 'eisentruhe', 'prunktruhe', 'steinkamin', 'kronleuchter', 'wandregal', 'banner', 'tafel', 'feuerstelle', 'werkbank', 'waffenstaender', 'kerzen', 'kelch', 'engel', 'lesepult', 'kirchenbank',
+  'gotikfenster', 'rosette', 'backwaren', 'getreidesaecke', 'brotkorb', 'holzschrank', 'wandfesseln', 'buecherregal'];
 
 /** Maße der Modelle in Metern: Breite (x), Tiefe (z), Höhe (Blender-Bericht qa_tmp/496d/assets/report.json; Drehpunkt unten mittig) */
 export const HARBOR_DIMS: Record<HarborAsset, readonly [number, number, number]> = {
@@ -40,6 +43,9 @@ export const HARBOR_DIMS: Record<HarborAsset, readonly [number, number, number]>
   krug: [0.18, 0.14, 0.17], ruderboot: [4.2, 1.65, 1.0], segelboot: [7.0, 2.06, 5.42], segelboot2: [8.0, 2.33, 5.52], tisch: [1.61, 1.61, 0.76], tresen: [5.0, 2.96, 2.24],
   // 4.9.6e-1b (qa_tmp/496e1b/assets/report.json)
   frangipani: [3.405, 3.068, 4.6], efeu: [1.37, 0.926, 3.2], farn: [1.771, 1.96, 1.118], dschungelbaum: [9.33, 6.837, 11.0], kokospalme: [6.144, 6.273, 8.352], blockhuette: [5.503, 7.2, 5.445], kolonialhaus: [10.5, 6.302, 9.829], strohhuette: [9.0, 5.755, 7.227], toskanahaus: [9, 7.098, 7.825], keramikstand: [3.4, 2.265, 2.251], galgen: [4.643, 4.927, 4.4], fleischerstand: [3.4, 1.645, 2.328], anschlagbrett: [2.617, 1.005, 2.5], eisentruhe: [1.15, 0.69, 0.808], prunktruhe: [1.05, 0.663, 0.778], steinkamin: [2.122, 1.372, 2.9], kronleuchter: [1.4, 1.212, 1.449], wandregal: [2, 0.55, 1.795], banner: [1.097, 0.217, 2.8], tafel: [3.2, 2.25, 1.324], feuerstelle: [1.7, 1.666, 0.34], werkbank: [2.1, 1.474, 1.486], waffenstaender: [1.9, 0.779, 1.956], kerzen: [0.458, 0.461, 0.5], kelch: [0.177, 0.177, 0.34], engel: [1.315, 0.748, 2.5], lesepult: [1.115, 0.691, 1.35], kirchenbank: [3.4, 1.07, 1.542],
+  // 4.9.6e-1d (qa_tmp/496e1d/assets/report.json)
+  gotikfenster: [2.267, 0.692, 4.8], rosette: [2.222, 0.244, 4.8], backwaren: [0.95, 0.855, 0.183], getreidesaecke: [1.35, 1.268, 0.535], brotkorb: [0.62, 0.522, 0.415],
+  holzschrank: [1.304, 0.438, 2.05], wandfesseln: [1.041, 0.572, 1.15], buecherregal: [1.912, 0.761, 2.15],
 };
 
 /** Zahlen des Umbaus (Maßstäbe, Abstände, Tönungen) */
@@ -97,8 +103,11 @@ export const HARBOR_WIND: Partial<Record<HarborAsset, number>> = { kokospalme: 0
  */
 export const HARBOR_MODEL_LOOK: Partial<Record<HarborAsset, HarborLook>> = {
   kolonialhaus: { sat: 0.68, grime: 0 },
-  steinkamin: { env: 0.2 }, kronleuchter: { env: 0.3 }, kerzen: { env: 0.2 }, wandregal: { env: 0.2 }, tresen: { env: 0.2 }, tafel: { env: 0.2 },
-  hocker: { env: 0.25 }, tisch: { env: 0.25 }, krug: { env: 0.3 }, kirchenbank: { env: 0.3 }, lesepult: { env: 0.3 }, kelch: { env: 0.6 },
+  // 4.9.6e-1d (Tavernen-Fix): Möbel, die nur in der Taverne stehen, mit mehr Himmelslicht (lesbare Mitten und Kanten statt schwarzer Klumpen)
+  steinkamin: { env: 0.3 }, kronleuchter: { env: 0.3 }, kerzen: { env: 0.2 }, wandregal: { env: 0.38 }, tresen: { env: 0.42 }, tafel: { env: 0.36 },
+  hocker: { env: 0.36 }, tisch: { env: 0.36 }, krug: { env: 0.3 }, kirchenbank: { env: 0.3 }, lesepult: { env: 0.3 }, kelch: { env: 0.6 },
+  // 4.9.6e-1d: Kathedralen-Fenster und Innen-Deko fast ohne Himmelslicht (kühl und schattig, die Glasfenster leuchten selbst)
+  gotikfenster: { env: 0.22 }, rosette: { env: 0.2 }, holzschrank: { env: 0.4 }, buecherregal: { env: 0.22 }, wandfesseln: { env: 0.35 },
 };
 
 /** Modell als Teile (Geometrie in Modellraum, Material als Welt-Material über `toon`) */

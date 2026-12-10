@@ -4,10 +4,11 @@
 // Nach dem Menü (`ankerBuild`): Hafen-Dateien (Modelle, echte Oberflächen, `terrain.bin`, `layout.json`), dann in Zeitscheiben das feine Gelände,
 // die Stadt (ankerCity), die drei begehbaren Bauten (ankerHeroes), Ausstattung (ankerProps) und Leben (ankerLife). Alles hängt in EINER Gruppe
 // an der Inselmitte (Inselkoordinaten = Koordinaten des Generators `data/ankerIsland.ts`).
-import { AdditiveBlending, Color, Group, Mesh, MeshBasicMaterial, OctahedronGeometry, Vector3, type Material, type Object3D, type Texture } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, OctahedronGeometry, Vector2, Vector3, type Material, type Object3D, type Texture } from 'three';
 import type { IslandDef } from '../../data/regions';
 import { ANKER_LANES, ANKER_REEF, ANKER_SPOTS, type Lot } from '../../data/ankerIsland';
 import { harborMaterial, setRealSurfaces, toon } from '../../render/toon';
+import { lampFx } from '../../render/lampMaterials';
 import { rockForgeKind } from '../../graphics/pbrMaterialForge';
 import type { Blocker, Deck, WalkIsland } from '../islandGround';
 import type { Roof } from '../roofFields';
@@ -18,6 +19,7 @@ import { Batch, splitByColor, Modules, seededOf } from './ankerGeo';
 import { ankerCitySteps, cityMats, cityModules, type CityCtx } from './ankerCity';
 import { edgeWallSteps, fortSteps } from './ankerFort';
 import { heroSteps } from './ankerHeroes';
+import { inCathedral } from './ankerCathedral';
 import { buildProps, floraSteps, propSteps, type PropsCtx } from './ankerProps';
 import { buildBoats, buildCloth } from './ankerLife';
 import { buildLionFountainWater } from '../fountain';
@@ -116,6 +118,8 @@ export const HARBOR_GROUND = {
   inside: { env: 0.2, peel: 0, grime: 0.25 },
 } as const;
 
+
+
 function sandMat(): Material {
   return toon({ color: HARBOR.sand, detail: 'sand', slopeRock: rockForgeKind('default'), slopeColor: ANKER_COLORS.rock, forge: 'sand', rim: 0.1, puddles: 0.75, vertexColors: true });
 }
@@ -206,12 +210,19 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   // 4.9.6e-1b: Mauerfuß-Verschattung gegen das (noch nicht abgesenkte) feine Gelände
   ctx.b.ground = (x, z) => fineGround(fine, x, z);
   await runSteps(ankerCitySteps(ctx));
-  const inLot = (x: number, z: number) => { for (const l of layout.lots) if (Math.abs(x - l.x) < l.w + l.d && Math.abs(z - l.z) < l.w + l.d && inPoly(l.poly, x, z)) return true; return false; };
+  // 4.9.6e-1d: die Kathedrale ist größer als ihr Bauplatz (Freitreppe, Seitenschiffe, Apsis) – auch dort keine Ausstattung
+  const kl = layout.lots.find((l) => l.kind === 'kathedrale'), kc = kl ? Math.cos((kl.yaw * Math.PI) / 180) : 1, ks = kl ? Math.sin((kl.yaw * Math.PI) / 180) : 0;
+  const inKath = (x: number, z: number) => !!kl && inCathedral((x - kl.x) * kc - (z - kl.z) * ks, (x - kl.x) * ks + (z - kl.z) * kc);
+  const inLot = (x: number, z: number) => { if (inKath(x, z)) return true; for (const l of layout.lots) if (Math.abs(x - l.x) < l.w + l.d && Math.abs(z - l.z) < l.w + l.d && inPoly(l.poly, x, z)) return true; return false; };
   await runSteps(edgeWallSteps(ctx.b, sink, ankerHeight, layout.lots, inLot));
   const fort = await runSteps(fortSteps(ctx.b, sink, ankerHeight, layout));
   // Taverne, Schmiede, Kathedrale (begehbar); Leuchtflächen und Lichtstrahlen in eigenen Netzen
   const glass = new Batch(0);
-  const hero = await runSteps(heroSteps(ctx.b, glass, sink, ankerHeight, layout));
+  // 4.9.6e-1d: die Kathedrale sammelt ihre Flächen in einem eigenen Batch ohne Kacheln (ein Netz je Material für den ganzen Bau)
+  const kath = new Batch(0);
+  kath.ground = ctx.b.ground;
+  const hero = await runSteps(heroSteps(ctx.b, glass, sink, ankerHeight, layout, kath));
+  kath.ground = null;
   // Ausstattung: Stege, Markt, Kai, Bastion, Lagune, Felsen, Höhle; Bewuchs
   // Arkaden, Innenräume und Wehrgänge stehen: Gelände darunter absenken (die Patios folgen in `propSteps`)
   sinkAnkerGround();
@@ -227,10 +238,82 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   // Innenräume: warmer Grundton, fast kein Himmelslicht (4.9.6e-1c: 0,2 – Kamin, Kerzen und Laternen tragen den Raum auch mittags)
   const warmOf = (m: Material, r: number, g: number, b: number): Material => { const c = harborMaterial(m as never, HARBOR_GROUND.inside) as Material & { emissive: Color }; c.emissive = new Color(r, g, b); return c; };
   const all: Record<string, Material> = {
-    ...cm, putzI: warmOf(cm.putz, 0.15, 0.095, 0.045), steinI: warmOf(cm.stein, 0.07, 0.045, 0.02), holzI: warmOf(cm.holz, 0.06, 0.038, 0.016),
+    ...cm, putzI: warmOf(cm.putz, 0.15, 0.095, 0.045), steinI: warmOf(cm.stein, 0.07, 0.045, 0.02), holzI: warmOf(cm.holz, 0.08, 0.05, 0.022),
     terrakottaI: warmOf(cm.terrakotta, 0.07, 0.042, 0.02), koralleI: warmOf(cm.koralle, 0.07, 0.045, 0.022), planke: harborMaterial(a.plank, HARBOR_GROUND.plank), pflaster: cobbleR,
   };
-  ctx.b.build(root, all, { cast: (m) => m !== 'glas' && !m.endsWith('I') });
+  // 4.9.6e-1d (Tavernen-Fix): die Schankstube hat eigene Kopien – OHNE das Tages-Eigenleuchten der übrigen Innenräume (×2,4 legte eine
+  // flache Beige-Schicht über Boden, Teppich und Wände): gedämpfter Ocker-Putz, dunkles Holz mit mehr Himmelslicht an den Kanten,
+  // dunkle geölte Dielen aus der Steg-Oberfläche (Fugen, Normalen ×1,5), Teppich-Tuch. Licht tragen Kamin, Kronleuchter und Tresenlampe
+  // (brennen auch am Tag, `GlowPlaced.day`) und die Sonnenstreifen der Fenster
+  {
+    const tav = (m: Material, look: { env: number; grime?: number }, e: [number, number, number]): Material => { const c = harborMaterial(m as never, { peel: 0, grime: 0.2, ...look }) as Material & { emissive: Color }; c.emissive = new Color(e[0], e[1], e[2]); return c; };
+    all.tavPutzI = tav(cm.putz, { env: 0.12, grime: 0.3 }, [0.036, 0.023, 0.011]);
+    all.tavSteinI = tav(cm.stein, { env: 0.16 }, [0.03, 0.02, 0.01]);
+    all.tavHolzI = tav(cm.holz, { env: 0.34, grime: 0.1 }, [0.03, 0.019, 0.009]);
+    all.tavTeppichI = tav(cm.tuch, { env: 0.22, grime: 0 }, [0.012, 0.006, 0.004]);
+    const dl = harborMaterial(a.plank, { env: 0.22 }) as Material & { color: Color; normalScale: Vector2; roughness: number };
+    dl.color.multiplyScalar(0.5).multiply(new Color(1.0, 0.86, 0.74));
+    dl.normalScale.multiplyScalar(1.5);
+    dl.roughness *= 0.82;
+    all.tavDieleI = dl;
+  }
+  const built = ctx.b.build(root, all, { cast: (m) => m !== 'glas' && !m.endsWith('I') });
+  // 4.9.6e-1d: Decken werfen jetzt Schatten (kein Sonnenkeil auf den Dielen) – bei Tag trägt warmes Streulicht von Fenstern und Tür
+  // den Raum (Eigenleuchten ×2,4, nachts ×1: dann übernehmen Kamin, Kerzen und Laternen); ein Wert je Material, nichts Neues je Bild
+  const innerMats = new Set(['putzI', 'steinI', 'holzI', 'terrakottaI', 'koralleI'].map((k) => all[k] as Material & { emissiveIntensity: number }));
+  for (const m of built) {
+    const mat = m.material as Material & { emissiveIntensity: number };
+    if (innerMats.has(mat)) m.onBeforeRender = () => { mat.emissiveIntensity = 1 + 1.4 * Math.max(0, 1 - lampFx.uNight.value * 1.15); };
+  }
+  // Kathedrale: kühler Stein und Gewölbe (wenig Himmelslicht, Schatten der Seitenschiffe bleiben dunkel), polierter Marmor, dunkles Holz,
+  // Altgold (metallisch: volle Spiegelung), Grünspan-Kupfer der Kuppel. Alles Kopien vorhandener Stadt-Materialien (gleiche Programme)
+  const tune = <M extends Material>(m: M, o: { rough?: number; metal?: number; emi?: [number, number, number] }): M => {
+    const t = m as unknown as { roughness: number; metalness: number; emissive: Color };
+    if (o.rough !== undefined) t.roughness = o.rough;
+    if (o.metal !== undefined) t.metalness = o.metal;
+    if (o.emi) t.emissive = new Color(o.emi[0], o.emi[1], o.emi[2]);
+    return m;
+  };
+  const kathMats: Record<string, Material> = {
+    ...all,
+    kathSI: tune(harborMaterial(cm.koralle as never, { env: 0.2, grime: 0.35 }), { emi: [0.018, 0.02, 0.026] }),
+    kathPI: tune(harborMaterial(cm.putz as never, { env: 0.17, peel: 0, grime: 0.15 }), { emi: [0.02, 0.021, 0.026] }),
+    marmorI: tune(harborMaterial(cm.tuch as never, { env: 0.32 }), { rough: 0.3, emi: [0.01, 0.01, 0.012] }),
+    holzKI: tune(harborMaterial(cm.holz as never, { env: 0.18, grime: 0.2 }), { emi: [0.012, 0.007, 0.004] }),
+    goldI: tune(harborMaterial(cm.tuch as never, { env: 1 }), { rough: 0.3, metal: 0.95, emi: [0.05, 0.032, 0.008] }),
+    gold: tune(harborMaterial(cm.tuch as never, { env: 1 }), { rough: 0.4, metal: 0.9 }),
+    patina: tune(harborMaterial(cm.tuch as never, { env: 0.5 }), { rough: 0.6, metal: 0.1 }),
+  };
+  // 4.9.6e-1d: Kleinteile in verwandte Materialien (13 → 10 Netze): Sprossen zur Innenwand, Holz zum Innenholz, Turmkuppeln zum Ziegel
+  kath.mergeInto('steinI', 'kathSI');
+  kath.mergeInto('holz', 'holzKI');
+  kath.mergeInto('terrakotta', 'ziegel');
+  // 4.9.6e-1d: Gewölbe/Kuppeln (kathPI, Innenseite = Rückseite zum Licht) werfen Schatten – die einseitigen Dächer tun es nicht, sonst schiene die Sonne hinein
+  kath.build(root, kathMats, { cast: (m) => m === 'kathPI' || (m !== 'glas' && !m.endsWith('I')), name: 'anker:kathedrale' });
+  // Goldstaub in den Lichtstrahlen: ein Punkte-Netz, das langsam schwebt (Bewegung über die Objektmatrix, nichts Neues je Bild)
+  if (hero.dust?.length) {
+    // 4.9.6e-1d: winzige Achtflächner im Lichtstrahl-Material (dasselbe Programm wie die Strahlen; Punkte mit Textur kosteten ein eigenes)
+    const oct = new OctahedronGeometry(0.011, 0), op = oct.attributes.position, on = oct.attributes.normal, per = op.count;
+    const pos = new Float32Array(hero.dust.length * per * 3), nor = new Float32Array(pos.length);
+    hero.dust.forEach((p, i) => { for (let k = 0; k < per; k++) { const o = (i * per + k) * 3; pos.set([p[0] + op.getX(k), p[1] + op.getY(k), p[2] + op.getZ(k)], o); nor.set([on.getX(k), on.getY(k), on.getZ(k)], o); } });
+    oct.dispose();
+    // Normalen-Spur wie bei den Strahlen-Netzen (ohne sie wählt three.js ein eigenes Programm)
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(pos, 3));
+    g.setAttribute('normal', new BufferAttribute(nor, 3));
+    g.computeBoundingSphere();
+    const dc = new Color(1.5, 1.15, 0.6).multiplyScalar(0.75), dm = new MeshBasicMaterial({ color: dc.clone(), transparent: true, blending: AdditiveBlending, depthWrite: false });
+    const dust = new Mesh(g, dm);
+    dust.name = 'anker:goldstaub'; dust.userData.noOutline = true; dust.renderOrder = 5; dust.matrixAutoUpdate = false; dust.castShadow = false; dust.receiveShadow = false;
+    dust.onBeforeRender = () => {
+      const t = performance.now() * 0.001;
+      dm.color.copy(dc).multiplyScalar(Math.max(0, 1 - lampFx.uNight.value * 1.15));
+      dust.position.set(Math.sin(t * 0.11) * 0.25, Math.sin(t * 0.07) * 0.35 + ((t * 0.04) % 1) * 0.12, Math.cos(t * 0.09) * 0.25);
+      dust.updateMatrix();
+      dust.updateMatrixWorld();
+    };
+    root.add(dust);
+  }
   // Leuchtendes: Buntglas, Laternenkerne, Kerzen (immer sichtbar, über der Bloom-Schwelle) und additive Lichtstrahlen. Farbe im Material
   // statt je Eckpunkt: so laufen beide über die vorhandenen Grundprogramme (mit Eckpunktfarben wären es zwei eigene – three.js trennt
   // zusätzlich nach „deckend“); je Farbe ein kleines Netz mit eigener Hüllkugel
@@ -241,12 +324,38 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
       const col = new Color(part.rgb[0], part.rgb[1], part.rgb[2]);
       const m = new Mesh(part.geo, kind === 'licht' ? new MeshBasicMaterial({ color: col }) : new MeshBasicMaterial({ color: col, transparent: true, blending: AdditiveBlending, depthWrite: false }));
       m.name = `anker:glut:${kind}`; m.castShadow = false; m.receiveShadow = false; m.userData.noOutline = true; m.matrixAutoUpdate = false;
-      if (kind === 'strahl') m.renderOrder = 4;
+      // 4.9.6e-1d: Sonnenstrahlen und Lichtflecken nur bei Tag (Nachtwert der Laternen; je Netz ein Farbwert, nichts Neues je Bild)
+      if (kind === 'strahl') { m.renderOrder = 4; const mc = (m.material as MeshBasicMaterial).color; m.onBeforeRender = () => { mc.copy(col).multiplyScalar(Math.max(0, 1 - lampFx.uNight.value * 1.15)); }; }
       root.add(m);
     }
     src.dispose();
   }
   const propMeshes = buildProps(root, a.models, [...hero.props, ...(ctx.models ?? [])]);
+  // 4.9.6e-1d: weiche Kontaktschatten unter Türtreppen und neuer Ausstattung: drei gestapelte Achtecke je Fleck (Rand 16 %, Mitte ~40 %),
+  // je Lage ein zusammengefasstes Netz ohne Textur (dasselbe Grundprogramm wie die Lichtstrahlen; eine Fleck-Textur kostete ein eigenes)
+  if (props.ao.length) {
+    for (const [li, k] of [1, 0.7, 0.42].entries()) {
+      const pos = new Float32Array(props.ao.length * 8 * 9);
+      let o = 0;
+      for (const [x, y, z, aw, ad, yaw] of props.ao) {
+        const c = Math.cos(yaw), sn = Math.sin(yaw), yy = y + 0.025;
+        const P = (a: number): [number, number, number] => { const u = Math.cos(a) * aw * k, v = Math.sin(a) * ad * k; return [x + u * c + v * sn, yy, z - u * sn + v * c]; };
+        for (let j = 0; j < 8; j++) {
+          const p0 = P((j / 8) * Math.PI * 2), p1 = P(((j + 1) / 8) * Math.PI * 2);
+          pos.set([x, yy, z, p1[0], p1[1], p1[2], p0[0], p0[1], p0[2]], o); o += 9;
+        }
+      }
+      const nor = new Float32Array(pos.length);
+      for (let i = 1; i < nor.length; i += 3) nor[i] = 1;
+      const g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(pos, 3));
+      g.setAttribute('normal', new BufferAttribute(nor, 3));
+      g.computeBoundingSphere();
+      const m = new Mesh(g, new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.16, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 - li }));
+      m.name = 'anker:kontaktschatten'; m.userData.noOutline = true; m.castShadow = false; m.receiveShadow = false; m.renderOrder = 1; m.matrixAutoUpdate = false;
+      root.add(m);
+    }
+  }
   const boats = buildBoats(root, a.models, def.x, def.z, seededOf('ankerglueck:boote'));
   // Wasser des Löwenbrunnens, Faji-Kristall
   const water = buildLionFountainWater();

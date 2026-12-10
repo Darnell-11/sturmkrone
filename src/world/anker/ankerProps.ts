@@ -8,9 +8,9 @@ import { HARBOR, HARBOR_DIMS, type HarborAsset, type ModelPart } from '../harbor
 import type { Blocker } from '../islandGround';
 import { coastFloraProto, coastGrassProto, type Scatter } from '../vegetation';
 import { addAnkerFloor, sinkAnkerGround } from './ankerField';
-import type { Batch, RGB, V3 } from './ankerGeo';
+import { seededOf, type Batch, type RGB, type V3 } from './ankerGeo';
 import { xform, type BastionFrame } from './ankerFort';
-import { modelLots } from './ankerCity';
+import { DOOR, modelLots } from './ankerCity';
 import type { PropPlace } from './ankerHeroes';
 import type { AnkerLayout, AnkerSink } from './ankerTown';
 
@@ -30,7 +30,8 @@ export interface PropsCtx {
   bastion: BastionFrame | null;
   places: PropPlace[];
 }
-export interface PropsOut { pierBlockers: Blocker[]; fountain: [number, number, number]; crystal: [number, number, number] }
+/** `ao` = weiche Kontaktschatten (x, y, z, Halbachse quer, Halbachse längs, Drehung) unter Türtreppen und neuer Ausstattung */
+export interface PropsOut { pierBlockers: Blocker[]; fountain: [number, number, number]; crystal: [number, number, number]; ao: [number, number, number, number, number, number][] }
 
 const gh = (Hh: H, x: number, z: number, sea = -3) => { const v = Hh(x, z); return Number.isFinite(v) ? v : sea; };
 const slopeAt = (Hh: H, x: number, z: number) => Math.hypot(gh(Hh, x + 1.5, z) - gh(Hh, x - 1.5, z), gh(Hh, x, z + 1.5) - gh(Hh, x, z - 1.5)) / 3;
@@ -321,6 +322,180 @@ function streetLife(c: PropsCtx): void {
 }
 const L_CORE = 0.2;
 
+/**
+ * 4.9.6e-1d – Feinschliff: Kübel, Laternen, Kisten und Fässer neben den Türtreppen; Backwaren (14), Getreidesäcke (15) und Brotkörbe (21) an
+ * Markt und Kai; Wandfesseln (37) an Pranger-Pfählen bei Bastion, Galgen und in der Schmugglerhöhle; Abflussgitter mit Pfützen,
+ * weitere Markisen an Markt, Kai und Ostplatz; Kontaktschatten unter Treppen und neuer Ausstattung (`out.ao`).
+ */
+function dress1d(c: PropsCtx, out: PropsOut): void {
+  const B = c.B, Hh = c.H, r = seededOf('ankerglueck:1d'), c2: PropsCtx = { ...c, rnd: r }, doors = c.sink.doors ?? [];
+  const ao = (x: number, y: number, z: number, a: number, b: number, yaw = 0) => out.ao.push([x, y, z, a, b, yaw]);
+  const taken: [number, number, number][] = [];
+  const free = (x: number, z: number, d: number) => !taken.some(([tx, tz, tr]) => Math.hypot(tx - x, tz - z) < d + tr);
+  // ---- Türtreppen: Kontaktschatten und eine Kleinigkeit auf der Seite ohne Kellerluke ----
+  let n = 0;
+  for (const d of doors) {
+    if (!d.steps || d.kind.endsWith(':seite') || d.kind.endsWith(':arkade')) continue;
+    const yaw = Math.atan2(d.nx, d.nz), tx = d.nz, tz = -d.nx, ext = DOOR.landing + d.steps * DOOR.tread, oc = ext / 2;
+    const ax = d.x + d.nx * oc, az = d.z + d.nz * oc;
+    ao(ax, gh(Hh, ax, az), az, 1.25, ext / 2 + 0.35, yaw);
+    const o = Math.min(ext - 0.35, DOOR.landing + 0.5), u = -1.42, x = d.x + d.nx * o + tx * u, z = d.z + d.nz * o + tz * u, y = gh(Hh, x, z);
+    if (c.inLot(x, z) || wayGap(x, z) < -1.3 || !free(x, z, 0.6) || doors.some((e) => e !== d && Math.hypot(e.x - x, e.z - z) < 1.9) || slopeAt(Hh, x, z) > 0.3) continue;
+    const q = (n++ * 7 + Math.floor(r() * 3)) % 6;
+    if (q === 0 || q === 3) {
+      B.tint([0.62, 0.34, 0.22], 0.9 + r() * 0.2);
+      B.column('terrakotta', x, y, z, 0.26, 0.33, 0.5, 10, true);
+      put(c, 'farn', x, y + 0.45, z, r() * 6.28, 0.5 * (FLORA_1B.fernH / HARBOR_DIMS.farn[2]));
+      round(c, x, z, 0.36, 0.55);
+      ao(x, y, z, 0.48, 0.48);
+    } else if (q === 1) {
+      put(c, 'kiste', x, y, z, yaw + (r() - 0.5) * 0.4, 0.55);
+      round(c, x, z, 0.4, 0.5);
+      ao(x, y, z, 0.5, 0.5, yaw);
+    } else if (q === 2 || q === 5) {
+      put(c, 'fass', x, y, z, r() * 6.28, 0.62);
+      round(c, x, z, 0.32, 0.62);
+      ao(x, y, z, 0.42, 0.42);
+    } else {
+      // kleine Laterne auf einem Steinpoller
+      B.tint(STONE, 0.9);
+      B.box('stein', x, y - 0.1, z, 0.34, 0.85, 0.34, yaw);
+      lanternAt(c, x, y + 0.75, z, false);
+      round(c, x, z, 0.25, 0.75);
+      ao(x, y, z, 0.4, 0.4, yaw);
+    }
+    taken.push([x, z, 0.5]);
+  }
+  // ---- Markt: an jedem Gewürzstand Brotkorb oder Backwaren auf der Kiste, Getreidesäcke daneben ----
+  const kH = HARBOR_DIMS.kiste[2] * 0.62;
+  ANKER_STALLS.forEach(([sx, sz, yaw], i) => {
+    const cx = sx - Math.cos(yaw) * 2.0, cz = sz + Math.sin(yaw) * 2.0, cy = gh(Hh, cx, cz);
+    if (i % 2) put(c, 'backwaren', cx, cy + kH, cz, yaw + 0.3, 0.62);
+    else put(c, 'brotkorb', cx, cy + kH, cz, yaw + 0.3, 0.9);
+    const gx = sx - Math.cos(yaw) * 3.5 + Math.sin(yaw) * 0.4, gz = sz + Math.sin(yaw) * 3.5 + Math.cos(yaw) * 0.4, gy = gh(Hh, gx, gz);
+    if (!c.inLot(gx, gz)) {
+      put(c, 'getreidesaecke', gx, gy, gz, yaw + 1.2 + r() * 0.4, 0.95);
+      boxB(c, gx, gz, 1.3, 1.2, yaw + 1.3, 0.55);
+      ao(gx, gy, gz, 0.85, 0.8, yaw);
+      if (i % 2) { const bx = gx + Math.sin(yaw) * 1.1, bz = gz + Math.cos(yaw) * 1.1; put(c, 'brotkorb', bx, gh(Hh, bx, bz), bz, r() * 6, 0.85); round(c, bx, bz, 0.3, 0.4); }
+    }
+    ao(sx, gh(Hh, sx, sz), sz, 1.7, 1.0, yaw + Math.PI / 2);
+    taken.push([sx, sz, 3.2]);
+  });
+  {
+    const [mx, mz] = ANKER_MARKET_1B.fleischerstand, my = gh(Hh, mx, mz), fx = ANKER_SPOTS.brunnen[0], fz = ANKER_SPOTS.brunnen[1], yaw = Math.atan2(fx - mx, fz - mz);
+    const bx = mx + Math.cos(yaw) * 2.4, bz = mz - Math.sin(yaw) * 2.4;
+    if (!c.inLot(bx, bz)) { put(c, 'getreidesaecke', bx, gh(Hh, bx, bz), bz, yaw + 0.5, 0.9); boxB(c, bx, bz, 1.2, 1.15, yaw + 0.5, 0.55); ao(bx, gh(Hh, bx, bz), bz, 0.8, 0.75, yaw); }
+    void my;
+  }
+  // ---- Kai: Sackstapel und Brotkörbe an den Fassgruppen am Wasser ----
+  for (const [x, z] of ANKER_SPOTS.barrels) {
+    if (z > -88) continue;
+    const gx = x + 1.9, gz = z + 0.8, gy = gh(Hh, gx, gz);
+    if (c.inLot(gx, gz) || gy < 0.9) continue;
+    put(c, 'getreidesaecke', gx, gy, gz, r() * 6.28, 1.0);
+    boxB(c, gx, gz, 1.35, 1.25, 0, 0.55);
+    ao(gx, gy, gz, 0.9, 0.85);
+    const bx = gx + 0.2, bz = gz - 1.2;
+    put(c, 'brotkorb', bx, gh(Hh, bx, bz), bz, r() * 6, 0.8);
+    taken.push([gx, gz, 1.2]);
+  }
+  // ---- Pranger-Pfähle mit Wandfesseln (37): Galgenplatz, Bastion, Schmugglerhöhle ----
+  const [fw, fd] = HARBOR_DIMS.wandfesseln;
+  const pillory = (x: number, z: number, yaw: number, wood: boolean) => {
+    const y = gh(Hh, x, z), fx = Math.sin(yaw), fz = Math.cos(yaw);
+    B.tint(wood ? WOOD_D : STONE, wood ? 0.8 : 0.82);
+    B.box(wood ? 'holz' : 'stein', x, y - 0.3, z, 0.44, 2.75, 0.44, yaw);
+    B.tint(IRON_D);
+    B.box('stein', x, y + 2.42, z, 0.52, 0.08, 0.52, yaw);
+    put(c, 'wandfesseln', x + fx * (0.22 + fd / 2), y + 0.75, z + fz * (0.22 + fd / 2), yaw, 1);
+    round(c, x, z, 0.38);
+    ao(x, y, z, 0.55, 0.55, yaw);
+    void fw;
+  };
+  {
+    const [x, z] = ANKER_MARKET_1B.galgen, yaw = Math.atan2(-63 - x, -55 - z), [w] = HARBOR_DIMS.galgen;
+    pillory(x + Math.cos(yaw) * (w * 0.5 + 1.2), z - Math.sin(yaw) * (w * 0.5 + 1.2), yaw, true);
+  }
+  if (c.anchor) {
+    const [ax, , az, ay] = c.anchor;
+    pillory(ax - Math.cos(ay) * 3.4 + Math.sin(ay) * 1.2, az + Math.sin(ay) * 3.4 + Math.cos(ay) * 1.2, ay + Math.PI, false);
+  }
+  {
+    const trail = ANKER_LANES.find((l) => l.id === 'schmugglerpfad'), [hx, hz] = ANKER_SPOTS.hoehle, pts: [number, number][] = [];
+    if (trail) for (let i = 1; i < trail.pts.length; i++) {
+      const a = trail.pts[i - 1], b = trail.pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), k2 = Math.ceil(l / 3.3);
+      for (let k = 0; k < k2; k++) { const t = k / k2, x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t; if (Math.abs(x - (hx - 6)) < 11.5 && Math.abs(z - hz) < 12) pts.push([x, z]); }
+    }
+    const i = Math.floor(pts.length / 2) + 1;
+    if (pts.length > 3 && i < pts.length - 1) {
+      const [x, z] = pts[i], q = pts[i + 1], p = pts[i - 1], tl = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = -(q[1] - p[1]) / tl, nz = (q[0] - p[0]) / tl;
+      pillory(x - nx * 2.0, z - nz * 2.0, Math.atan2(nx, nz), true);
+    }
+  }
+  // ---- Abflussgitter und flache Pfützen (dunkles, glattes Wasser) an Markt, Kai und Kap ----
+  const puddle = (x: number, z: number, rr: number) => {
+    const N = 9, ph = r() * 6.28, rad = Array.from({ length: N }, (_, k) => rr * (0.7 + 0.3 * Math.sin(k * 2.1 + ph) + r() * 0.15));
+    const P = (k: number): V3 => { const a = (k / N) * Math.PI * 2, px = x + Math.cos(a) * rad[k % N], pz = z + Math.sin(a) * rad[k % N]; return [px, gh(Hh, px, pz) + 0.02, pz]; };
+    B.tint([0.36, 0.42, 0.46]);
+    const m: V3 = [x, gh(Hh, x, z) + 0.02, z];
+    for (let k = 0; k < N; k++) B.tri('glas', m, P(k + 1), P(k), 0, 1, 0);
+  };
+  const grate = (x: number, z: number, yaw: number) => {
+    const y = gh(Hh, x, z), cx = Math.cos(yaw), sz = -Math.sin(yaw);
+    B.tint([0.1, 0.095, 0.09]);
+    B.box('holz', x, y - 0.06, z, 0.95, 0.075, 0.55, yaw);
+    B.tint([0.2, 0.19, 0.18]);
+    for (let k = -3; k <= 3; k++) B.box('holz', x + cx * k * 0.12, y - 0.01, z + sz * k * 0.12, 0.035, 0.03, 0.5, yaw);
+  };
+  let grates = 0;
+  for (const id of ['hafengasse', 'westgasse', 'oststrasse', 'kontorgasse', 'kaigasse', 'kaprampe', 'lagunenweg']) {
+    const L = ANKER_LANES.find((l) => l.id === id);
+    if (!L) continue;
+    for (let i = 1; i < L.pts.length; i++) {
+      const a = L.pts[i - 1], b = L.pts[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len, nx = -uz, nz = ux;
+      const sd = i % 2 ? 1 : -1, off = L.hw - 0.3;
+      const gx = a[0] + ux * len * 0.55 + nx * sd * off, gz = a[1] + uz * len * 0.55 + nz * sd * off;
+      if (c.inLot(gx, gz) || !free(gx, gz, 1.0) || slopeAt(Hh, gx, gz) > 0.2) continue;
+      grate(gx, gz, Math.atan2(nx, nz) + Math.PI / 2);
+      puddle(gx - nx * sd * 0.8 + ux * 0.4, gz - nz * sd * 0.8 + uz * 0.4, 0.32 + r() * 0.22);
+      taken.push([gx, gz, 1.2]);
+      grates++;
+    }
+  }
+  for (let i = 2; i < ANKER_QUAY.length; i += 2) {
+    const a = ANKER_QUAY[i - 1], b = ANKER_QUAY[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
+    let gx = a[0] + ux * l * 0.5 - uz * 3.2, gz = a[1] + uz * l * 0.5 + ux * 3.2;
+    if (gh(Hh, gx, gz) < 0.9) { gx = a[0] + ux * l * 0.5 + uz * 3.2; gz = a[1] + uz * l * 0.5 - ux * 3.2; }
+    if (gh(Hh, gx, gz) < 0.9 || c.inLot(gx, gz) || !free(gx, gz, 1.2) || wayGap(gx, gz) < -3) continue;
+    grate(gx, gz, Math.atan2(ux, uz));
+    puddle(gx + uz * 0.8, gz - ux * 0.8, 0.38 + r() * 0.25);
+    taken.push([gx, gz, 1.2]);
+    grates++;
+  }
+  // zwei flache Pfützen am Brunnenrand (nasses Pflaster), eine am Kap
+  { const [fx, fz] = ANKER_SPOTS.brunnen, R = HARBOR.fountain.tier1 + 4.2; for (const a of [0.7, 3.9]) { const x = fx + Math.cos(a) * R, z = fz + Math.sin(a) * R; if (!c.inLot(x, z) && free(x, z, 1)) puddle(x, z, 0.5); } }
+  // ---- zusätzliche Markisen an Fassaden um Markt, Kai und Ostplatz ----
+  for (const [id, want] of [['markt', 3], ['kai', 4], ['ostplatz', 2]] as const) {
+    const T = ANKER_TERRACES.find((t) => t.id === id);
+    if (!T) continue;
+    let cx = 0, cz = 0;
+    for (const [x, z] of T.poly) { cx += x; cz += z; }
+    cx /= T.poly.length; cz /= T.poly.length;
+    for (let k = 0, m = 0; k < 80 && m < want; k++) {
+      const e = Math.floor(r() * T.poly.length), p = T.poly[e], q2 = T.poly[(e + 1) % T.poly.length], t = 0.15 + r() * 0.7;
+      const ex = p[0] + (q2[0] - p[0]) * t, ez = p[1] + (q2[1] - p[1]) * t, dx = cx - ex, dz = cz - ez, dl = Math.hypot(dx, dz) || 1;
+      if (!c.inLot(ex - (dx / dl) * 0.9, ez - (dz / dl) * 0.9) || c.inLot(ex + (dx / dl) * 1.2, ez + (dz / dl) * 1.2)) continue;
+      const mx = ex + (dx / dl) * 1.2, mz = ez + (dz / dl) * 1.2;
+      if (!free(mx, mz, 2.4) || doors.some((o) => Math.hypot(o.x - mx, o.z - mz) < 2.2) || wayGap(mx, mz) < -1.5) continue;
+      canopy(c2, ex + (dx / dl) * 0.05, ez + (dz / dl) * 0.05, dx / dl, dz / dl);
+      taken.push([mx, mz, 2.0]);
+      m++;
+    }
+  }
+  void grates;
+}
+
 /** Kisten- und Fassgruppe um einen Ort */
 function cluster(c: PropsCtx, x: number, z: number, n: number): void {
   const r = c.rnd;
@@ -505,7 +680,7 @@ function* cliffRocks(c: PropsCtx): Generator<void, void> {
 /** Markt, Kai, Bastion, Lagune, Wrack, Patios, Laternen und Schilder */
 export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
   const B = c.B, Hh = c.H, r = c.rnd;
-  const out: PropsOut = { pierBlockers: [], fountain: [0, 0, 0], crystal: [0, 0, 0] };
+  const out: PropsOut = { pierBlockers: [], fountain: [0, 0, 0], crystal: [0, 0, 0], ao: [] };
   piers(c, out);
   yield;
   // ---- Markt: Löwenbrunnen, Gewürzstände ----
@@ -716,6 +891,9 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
   }
   // 4.9.6e-1c: Gassenleben über Kopf und auf Augenhöhe, Galgenplatz und Markt gefüllt
   streetLife(c);
+  yield;
+  // 4.9.6e-1d: Feinschliff mit eigenem Zufall (die Plätze aus 1c bleiben unverändert)
+  dress1d(c, out);
   yield;
   // ---- Faji-Kristall auf dem Domplatz: Sockel aus Korallenstein ----
   {

@@ -42,7 +42,7 @@ export type GlowKind = 'fire' | 'lamp' | 'torch' | 'window';
 export interface GlowSpec { kind: GlowKind; x: number; y: number; z: number; gy?: number | null; size?: number; pool?: number; /** Versatz des Bodenlichts (Objektraum), z. B. vor einem Fenster */ px?: number; pz?: number; glint?: boolean }
 
 /** Lichtquelle in Inselkoordinaten mit absoluter Bodenhöhe (null = kein Bodenlicht) */
-export interface GlowPlaced { kind: GlowKind; x: number; y: number; z: number; ground: number | null; size?: number; pool?: number; pdx?: number; pdz?: number; glint?: boolean }
+export interface GlowPlaced { kind: GlowKind; x: number; y: number; z: number; ground: number | null; size?: number; pool?: number; pdx?: number; pdz?: number; glint?: boolean; /** 4.9.6e-1d: Innenraum-Lampe, die auch am Tag brennt (Anteil der Nachtstärke), solange der Blickpunkt im Raum `room` steht (Mitte x/z, Drehung, halbe Breite, halbe Tiefe) */ day?: number; room?: readonly [number, number, number, number, number] }
 
 export interface GlowEmitter {
   x: number; y: number; z: number;

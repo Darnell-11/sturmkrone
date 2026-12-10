@@ -48,13 +48,14 @@ export const CITY_LOOK: Record<string, HarborLook> = {
   putz: { env: 0.42, peel: 0.62, grime: 0.85, sat: 1.3 },
   stein: { env: 0.45, grime: 0.7 },
   koralle: { env: 0.45, grime: 0.6 },
-  ziegel: { env: 0.45 }, terrakotta: { env: 0.45 }, schiefer: { env: 0.5 },
+  // 4.9.6e-1d: negativer `peel` = Farb- und Altersspiel je Dach (Zweig `uSkHv.y < 0` im Hafen-Shader)
+  ziegel: { env: 0.45, peel: -1 }, terrakotta: { env: 0.45, peel: -1 }, schiefer: { env: 0.5, peel: -0.5 },
   holz: { env: 0.4, grime: 0.45 },
 };
 
 /** Materialien der Stadt: je Oberfläche EIN Material (Farbe je Haus über Eckpunkt-/Instanzfarbe); `peel` = Bruchstein-Satz für den Putz */
 export function cityMats(peel?: RealSurface): CityMats {
-  const hv = (k: string, m: Material) => harborMaterial(m, { ...CITY_LOOK[k], ...(k === 'putz' && peel ? { peelTex: peel.color, peelGain: peel.gain, peelSize: peel.size } : { peel: 0 }) });
+  const hv = (k: string, m: Material) => harborMaterial(m, { ...CITY_LOOK[k], ...(k === 'putz' && peel ? { peelTex: peel.color, peelGain: peel.gain, peelSize: peel.size } : { peel: Math.min(0, CITY_LOOK[k]?.peel ?? 0) }) });
   return {
     putz: hv('putz', toon({ color: '#ffffff', detail: 'plaster', vertexColors: true })),
     stein: hv('stein', toon({ color: '#ffffff', detail: 'stone', vertexColors: true })),

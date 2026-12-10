@@ -1931,6 +1931,19 @@ const HARBOR_COLOR_GLSL = /* glsl */ `
     diffuseColor.rgb = mix(diffuseColor.rgb, skSt * vec3(0.98, 0.93, 0.85), skHm);
     diffuseColor.rgb *= 1.0 - 0.4 * skHr;
     skRoughK *= mix(1.0, 1.08, skHm);
+    // 4.9.6e-1d: senkrechte Regen- und Schmutzschlieren unter Gesimsen, Fensterbänken und Balkonen (je ~3,3 m Geschoss nach unten auslaufend)
+    vec3 skNn = normalize(vSkObjN);
+    float skU = dot(vSkObj.xz, vec2(-skNn.z, skNn.x));
+    float skStr = smoothstep(0.55, 0.85, skHvF(vec3(skU * 2.3, vSkObj.y * 0.09, 5.3))) * smoothstep(0.35, 0.7, skHvF(vec3(skU * 0.55, vSkObj.y * 0.05 + 3.0, 7.1)));
+    skStr *= mix(0.3, 1.0, fract(vSkObj.y / 3.3 + 0.12)) * (1.0 - smoothstep(0.25, 0.5, abs(skNn.y))) * (1.0 - skHm);
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.7, 0.68, 0.64), skStr * uSkHv.y);
+  } else if (uSkHv.y < 0.0) {
+    // 4.9.6e-1d: Dachziegel – Farbe und Alter wechseln von Dach zu Dach (frisch orange ↔ verblichen grau, dunkle alte Dächer, Moos in Flecken)
+    float skG = -uSkHv.y, skA = skHvF(vec3(vSkObj.xz * 0.075, 11.0)), skB = skHvF(vec3(vSkObj.xz * 0.075 + 17.0, 3.0));
+    vec3 skTn = mix(vec3(1.14, 0.97, 0.86), vec3(0.8, 0.76, 0.72), smoothstep(0.3, 0.7, skA)) * mix(1.0, 0.82, smoothstep(0.55, 0.85, skB));
+    float skMs = smoothstep(0.6, 0.8, skHvF(vec3(vSkObj.xz * 0.6, vSkObj.y * 0.4 + 1.0))) * smoothstep(0.4, 0.7, skB);
+    diffuseColor.rgb *= mix(vec3(1.0), skTn, skG);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.6, 0.68, 0.48), skMs * 0.55 * skG);
   }
   if (uSkHv.w > 0.0) {
     float skHg = vSkHv * vSkHv * uSkHv.w;
