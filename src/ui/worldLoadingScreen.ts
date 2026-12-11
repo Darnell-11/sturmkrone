@@ -1,22 +1,13 @@
-// Patch 4.9.7a – Ladebildschirm Stufe 2 („Welt betreten“ / „Segel setzen“): dunkle karibische Nacht mit Mond, Inselsilhouette, Galeone am
-// Horizont, Nebel und Gischt; feiner Gold-Fortschritt mit echtem Fortschritt (gewichtet aus den Ladeabschnitten, siehe `Game.enterWorld`) und
-// wechselnden Lore-Zeilen. Deckt das Bild ab, solange Hafen, Figuren und Shader entstehen; blendet erst aus, wenn die Welt fertig gezeichnet ist.
-// Bewusst ohne WebGL (CSS, SVG und eine 2D-Staubfläche): kein Shader-Programm, kein Eingriff in die Szene darunter.
+// Patch 4.9.7a – Ladebildschirm Stufe 2 („Welt betreten“ / „Segel setzen“): echter Fortschritt (gewichtet aus den Ladeabschnitten, siehe
+// `Game.enterWorld`) und wechselnde Lore-Zeilen. Deckt das Bild ab, solange Hafen, Figuren und Shader entstehen; blendet erst aus, wenn die Welt
+// fertig gezeichnet ist. Bewusst ohne WebGL (CSS, SVG und 2D-Staubflächen): kein Shader-Programm, kein Eingriff in die Szene darunter.
+// 4.9.7a-Polish: vollflächiges Panorama in vier Tiefen-Ebenen (`worldLoaderArt.ts`: Sturmhimmel mit Mond, Ankerglück mit Kathedrale und
+// Bastion, spiegelndes Meer, Galeone im Gegenlicht), treibende Nebel, Staub und warme Funken; unten ein Obsidian-Schleier mit Titel, Lore und
+// Altgold-Leiste. Bewegt wird nur über `transform`/`opacity` (läuft auf dem Compositor, auch während die Grafikkarte Shader übersetzt).
 
 import { AaaMotes } from './aaaAtmos';
-import { aaaEmblemSvg } from './aaaEmblem';
+import { worldLoaderStage } from './worldLoaderArt';
 import { LORE_LINES } from '../data/worldLore';
-
-const SCENE_SVG = `<svg viewBox="0 0 1600 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><g fill="#05080b">
-<path d="M0 300V262c70-6 120-22 190-24 60-2 90 12 150 10 40-1 60-8 90-8c34 2 70 30 120 60Z" opacity=".9"/>
-<path d="M800 300c30-8 56-26 80-40c40-10 70-34 120-44 30-6 50-22 82-24 36-2 52 18 86 22 44 5 70-14 112-6 46 9 80 40 140 52 60 12 110 4 180 10v30Z"/>
-<path d="M1062 222c-6-36 2-62 14-84M1076 138c-14-6-30-4-44 4M1076 138c-4-14-14-24-28-28M1076 138c10-12 24-18 40-16M1076 138c14 0 26 8 34 20M1076 138c2 14-2 28-12 38" stroke="#05080b" stroke-width="5" fill="none" stroke-linecap="round"/>
-<path d="M1180 230c4-40 14-66 30-88M1210 142c-16-4-32 0-46 10M1210 142c-2-16-10-28-24-34M1210 142c12-10 28-14 42-10M1210 142c14 2 24 12 30 26" stroke="#05080b" stroke-width="5" fill="none" stroke-linecap="round"/>
-<path d="M1318 246c-2-30 4-52 18-70M1336 176c-12-4-26-2-36 6M1336 176c0-12-6-22-16-28M1336 176c10-8 22-10 34-6" stroke="#05080b" stroke-width="4" fill="none" stroke-linecap="round"/>
-<path d="M1440 252v-62h10v62Z M1436 190h18l-9-14Z"/>
-<g transform="translate(600 250)"><path d="M0 34h150l-14 16H16Z"/><path d="M28 34V-26M74 34V-46M118 34V-22" stroke="#05080b" stroke-width="3"/>
-<path d="M30-22c14 6 16 26 0 38M76-42c18 8 20 34 0 50M120-18c12 6 14 22 0 32" fill="#06090c"/><path d="M74-46l14 5-14 4Z"/></g>
-</g><circle cx="1445" cy="186" r="2.6" fill="#f2b46a" opacity=".9"/><circle cx="1445" cy="186" r="9" fill="#f2b46a" opacity=".12"/></svg>`;
 
 export class WorldLoadingScreen {
   readonly el: HTMLElement;
@@ -25,6 +16,7 @@ export class WorldLoadingScreen {
   private readonly status: HTMLElement;
   private readonly lore: HTMLElement;
   private readonly motes: AaaMotes;
+  private readonly sparks: AaaMotes;
   private target = 0;
   private shown = 0;
   private raf = 0;
@@ -41,14 +33,13 @@ export class WorldLoadingScreen {
     el.setAttribute('aria-valuemin', '0');
     el.setAttribute('aria-valuemax', '100');
     el.setAttribute('aria-label', `${opts.destination} wird geladen`);
-    el.innerHTML = `<div class="wl-sky"></div><div class="wl-moon"></div><div class="wl-sea"></div><div class="wl-scene">${SCENE_SVG}</div>
-      <div class="wl-fog"></div><div class="wl-fog2"></div><div class="wl-vig"></div><div class="wl-bars"></div>
+    el.innerHTML = `${worldLoaderStage()}<div class="wl-fx"></div><div class="wl-vig"></div><div class="wl-veil"></div><div class="wl-bars"></div>
       <div class="wl-ui">
-        <div class="wl-emblem">${aaaEmblemSvg('wl')}</div>
         <p class="aaa-kicker"></p>
         <h2 class="wl-dest"></h2>
+        <div class="wl-orn"><i></i></div>
         <p class="wl-lore"></p>
-        <div class="aaa-progress"><i></i></div>
+        <div class="aaa-meter wl-meter"><div class="aaa-progress"><i></i></div></div>
         <div class="wl-row"><span class="wl-status"></span><b class="wl-pct">0 %</b></div>
       </div>`;
     el.querySelector('.aaa-kicker')!.textContent = opts.kicker;
@@ -60,7 +51,9 @@ export class WorldLoadingScreen {
     this.status = el.querySelector('.wl-status')!;
     this.lore = el.querySelector('.wl-lore')!;
     this.lore.textContent = LORE_LINES[this.loreI];
-    this.motes = new AaaMotes(el, { count: 46, rgb: [196, 210, 228], rise: -4, size: 1.4 });
+    const fx = el.querySelector<HTMLElement>('.wl-fx')!;
+    this.motes = new AaaMotes(fx, { count: 34, rgb: [196, 210, 228], rise: -4, size: 1.3 });
+    this.sparks = new AaaMotes(fx, { count: 20, rgb: [242, 182, 110], rise: 12, size: 1.6, band: [0.56, 0.98] });
     this.raf = requestAnimationFrame(this.tick);
   }
 
@@ -119,6 +112,7 @@ export class WorldLoadingScreen {
     this.gone = true;
     cancelAnimationFrame(this.raf);
     this.motes.dispose();
+    this.sparks.dispose();
     this.el.remove();
   }
 }

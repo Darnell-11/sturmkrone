@@ -22,12 +22,16 @@ import {
   TorusGeometry,
   type BufferGeometry,
   type Texture,
+  Vector3,
 } from 'three';
 import { EditorStage, type StageLight } from './editorStage';
 import { STAGE_RIG } from '../data/editorStudio';
 import { toon, toonShared } from '../render/toon';
 import { disposeObject } from '../render/dispose';
 import { studioLamp } from '../render/studioLook';
+
+/** vorab angelegt (kein neues Objekt je Bild) */
+const _fw = new Vector3();
 
 /** Maße der Krypta (Meter; Figur bei 0/0, Kamera auf +z, Blick nach −z) */
 export const CRYPT = {
@@ -41,7 +45,10 @@ export const CRYPT = {
   candles: [[-1.75, -0.95, 5], [1.95, -1.55, 4], [-2.25, -4.2, 3], [2.4, -4.6, 3]] as ReadonlyArray<readonly [number, number, number]>,
   /** Licht: Mond (Farbe, Stärke, Lage), Kerzen (Farbe, Grundstärke) */
   moon: { color: 0xb7c6ff, intensity: 2.6, pos: [0.9, 7.6, 2.0] as const },
-  candle: { color: 0xffa04a, rim: 1.65, lantern: 1.45 },
+  /** 4.9.7a-Polish: Kerzen-Fülllicht etwas näher vor Gesicht und Oberkörper (vorn rechts, Brusthöhe) und einen Hauch kräftiger */
+  candle: { color: 0xffa04a, rim: 1.65, lantern: 1.6, lanternPos: [1.3, 1.5, 0.85] as const },
+  /** 4.9.7a-Polish: Kamera rückt entlang der Blickachse um diesen Anteil näher an die Figur */
+  camPull: 0.12,
   /** Spitzbogen-Fenster der Rückwand: Breite, Kämpferhöhe, Brüstung (Scheitel ≈ 3,6 m: die Figuren-Kamera sieht an der Rückwand bis etwa 4 m) */
   window: { w: 1.3, h: 1.45, sill: 1.2 },
 } as const;
@@ -318,7 +325,7 @@ export class CryptStage extends EditorStage {
     this.fill.color.setHex(0x5b6c92); this.fill.intensity = 0.32;
     this.hemi.color.setHex(0x2c3446); this.hemi.groundColor.setHex(0x120e0b); this.hemi.intensity = 0.42;
     this.lantern.color.setHex(C.candle.color); this.lantern.intensity = C.candle.lantern;
-    this.lantern.position.set(1.7, 1.25, 0.2);
+    this.lantern.position.set(...C.candle.lanternPos);
     this.bgU.top.value.setHex(0x05070a); this.bgU.bottom.value.setHex(0x0b0e12);
     this.bgU.lamps.value = 0;
     studioLamp.night = 0.9;
@@ -343,6 +350,9 @@ export class CryptStage extends EditorStage {
   override frame(aspect: number, portrait: boolean, _panelFraction: number) {
     super.frame(aspect, portrait, portrait ? 0.34 : 0);
     const cam = this.camera, t = this.t;
+    // näher heran: entlang der Blickachse bis zur Figurenachse (x = 0, z = 0) – Blickrichtung und Bildausschnitt bleiben gleich
+    _fw.set(0, 0, -1).applyQuaternion(cam.quaternion);
+    if (_fw.z < -1e-3) cam.position.addScaledVector(_fw, (cam.position.z / -_fw.z) * CRYPT.camPull);
     cam.position.x += Math.sin(t * 0.37) * 0.045 + Math.sin(t * 0.91) * 0.012;
     cam.position.y += Math.sin(t * 0.53 + 1.1) * 0.03;
   }

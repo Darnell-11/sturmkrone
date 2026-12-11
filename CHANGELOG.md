@@ -1,5 +1,62 @@
 # Was ist neu
 
+## 4.9.7a-Polish – Wappen-Lader, Panorama beim Weltladen, mehr Luft im Menü, nähere Krypta (11.12.2026)
+
+**Was du siehst**
+- **Boot-Lader:**
+  - Großes Sturmkrone-Wappen mit Kompassrose in der Mitte. Ein goldener Hof atmet, feine Strahlen drehen sich langsam.
+  - Dahinter eine rauchig-dunkle Vignette.
+  - Die Wortmarke ist größer und heller, darunter ein Zierstrich mit Raute.
+  - Die Altgold-Leiste hat Filigran-Enden und einen wandernden Glanz.
+- **Welt-Lader:** Ein bildfüllendes Panorama in vier Tiefen:
+  - Sturmhimmel, durch dessen aufreißende Wolken fahles Mondlicht fällt.
+  - Ankerglück am Horizont: Barock-Kathedrale mit Zwillingstürmen und Kuppel, Festungsbastion, Palmen, Hafengiebel, warme Fenster und deren Spiegelung im Wasser.
+  - Eine Glitzerbahn des Mondes auf dem Meer.
+  - Vorn eine Piraten-Galeone im Gegenlicht mit Takelage, Wanten und geblähten Segeln.
+  - Darüber treiben Nebelschleier, Staub und warme Funken.
+  - Unten liegt ein Obsidian-Schleier mit dem Titel „ANKERGLÜCK“, der Lore-Zeile und der Gold-Leiste. Er ist in 16:10, 16:9 und 21:9 gut lesbar.
+  - Der Fortschritt ist weiterhin echt.
+- **Hauptmenü:** Über „STURMKRONE“ ist mehr Luft (+32 px). Wortmarke und Wappen sind etwas größer und tragen einen leichten Goldschein.
+- **Seitenwahl:**
+  - „WÄHLE DEINE SEITE“ steht 33 px tiefer.
+  - Die nicht gewählte Karte bleibt lesbar (64 % statt 40 %).
+  - Die gewählte Karte ist weiter klar hervorgehoben: Goldrand, angehoben.
+- **Krypta:**
+  - Die Kamera steht 12 % näher an der Figur.
+  - Die Kerzenlaterne leuchtet Gesicht und Oberkörper etwas wärmer an.
+  - Die Lichter sind dieselben wie vorher, nur Lage und Stärke haben sich geändert.
+
+**Technik**
+- Das Panorama ist reines SVG und CSS in `src/ui/worldLoaderArt.ts`:
+  - ein gemeinsames Raster von 2560 × 1080, skaliert wie `cover`;
+  - Zufall aus festen Startwerten;
+  - einmal erzeugt, etwa 114 KB Markup;
+  - keine Bilddatei, kein WebGL, keine neuen Shader-Programme.
+- Bewegung läuft nur über `transform` und `opacity`, also ohne animierten Weichzeichner. Das gilt für Wolken-Drift, Schaukeln der Galeone, Dünung, Glitzern und Nebel in drei Tiefen.
+- Staub und Funken kommen aus zwei `AaaMotes`-Flächen.
+- Das Wappen `aaaCrestSvg` steht in `src/ui/aaaEmblem.ts`. `scripts/build-logo.mjs` setzt es in `index.html` ein.
+- Die Leiste mit den Enden heißt `.aaa-meter`. Beide Ladestufen nutzen sie.
+- Krypta:
+  - Die Kamera rückt entlang der Blickachse vor (`CRYPT.camPull`, ein vorab angelegter Vektor, nichts Neues je Bild).
+  - Die Laterne steht neu bei `CRYPT.candle.lanternPos`.
+- C2-Editor und Einstellungen sind unverändert.
+
+**Prüfung**
+- Der Bogen liegt unter `qa_tmp/497a_polish/check.jpg`.
+- Gemessen wurde im Wechsel gegen den 4.9.7a-Build auf demselben Rechner:
+
+  | Messung | Ergebnis |
+  |---|---|
+  | Warmstart | 5,22–5,30 s (Basis 5,30–5,40 s) |
+  | Hafen-Bytes vor Spielstart | 0 |
+  | Programme Menü / Editor / Krypta / Hafen | 88 / 97 / 99 / 110 (wie die Basis) |
+  | RAM | 650 MB |
+  | Bildzeit im Hafen | 7,3–11,4 ms (Basis 7,2–11,0 ms) |
+
+- Es gab 0 Konsolenfehler und 0 Antworten mit Fehlercode 404.
+- Die 655 geschützten Dateien sind unverändert.
+- 1811 Tests sind grün.
+
 ## 4.9.7a – AAA-Oberfläche vor dem Spiel: Hauptmenü, Seitenwahl, Krypta-Charakterwahl, zweistufiges Laden (11.12.2026)
 
 **Was du siehst**

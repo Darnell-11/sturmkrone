@@ -112,13 +112,24 @@ html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdr
 @media (hover: hover) { .aaa-btn.danger:hover { color: #f3b9a8; border-color: rgba(192, 99, 75, 0.7); } }
 .aaa-btn small { font: 500 0.66rem/1 var(--aaa-font-ui); letter-spacing: 0.16em; color: var(--aaa-ink-2); }
 
-.aaa-progress { position: relative; height: 3px; background: rgba(194, 155, 87, 0.14); overflow: hidden; }
-.aaa-progress::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(194, 155, 87, 0.22); }
+.aaa-progress { position: relative; height: 5px; background: none; overflow: hidden; }
+.aaa-progress::before { content: ''; position: absolute; left: 0; right: 0; top: 2px; height: 1px; background: rgba(194, 155, 87, 0.34); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.55); }
 .aaa-progress > i {
-  position: absolute; inset: 0; display: block; transform-origin: left center; transform: scaleX(0);
-  background: linear-gradient(90deg, var(--aaa-gold-dim), var(--aaa-gold) 70%, var(--aaa-gold-hi));
+  position: absolute; left: 0; right: 0; top: 1px; height: 3px; display: block; overflow: hidden; transform-origin: left center; transform: scaleX(0);
+  background: linear-gradient(90deg, rgba(140, 109, 56, 0.4), var(--aaa-gold-dim) 16%, var(--aaa-gold) 70%, var(--aaa-gold-hi));
 }
-.aaa-progress > i::after { content: ''; position: absolute; right: 0; top: -2px; bottom: -2px; width: 22px; background: radial-gradient(closest-side, rgba(255, 236, 196, 0.85), transparent); }
+.aaa-progress > i::before { /* Lichtlauf über die Füllung (nur transform: läuft auf dem Compositor) */
+  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 26%;
+  background: linear-gradient(90deg, transparent, rgba(255, 242, 212, 0.55), transparent); animation: aaa-bar-run 2.8s ease-in-out infinite;
+}
+.aaa-progress > i::after { content: ''; position: absolute; right: 0; top: -2px; bottom: -2px; width: 22px; background: radial-gradient(closest-side, rgba(255, 236, 196, 0.9), transparent); }
+/* filigrane Endkerben: Raute auf dem Ende, feiner Querstrich davor */
+.aaa-meter { position: relative; padding: 0 19px;
+  background: linear-gradient(var(--aaa-gold), var(--aaa-gold)) 14px 50% / 1px 11px no-repeat, linear-gradient(var(--aaa-gold), var(--aaa-gold)) calc(100% - 14px) 50% / 1px 11px no-repeat; }
+.aaa-meter::before, .aaa-meter::after { content: ''; position: absolute; top: 50%; width: 7px; height: 7px; margin-top: -4.5px; border: 1px solid var(--aaa-gold); background: var(--aaa-obsidian); transform: rotate(45deg); }
+.aaa-meter::before { left: 2px; }
+.aaa-meter::after { right: 2px; }
+@keyframes aaa-bar-run { from { transform: translateX(-110%); } to { transform: translateX(420%); } }
 
 .aaa-motes { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none !important; }
 .aaa-fade { position: fixed; inset: 0; z-index: var(--z-loading); background: #000; opacity: 0; pointer-events: none !important; transition: opacity 0.5s ease; }
@@ -135,75 +146,122 @@ html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdr
 /* ---------- Stufe 1: Boot-Ladebildschirm (steht in index.html, Klassen von ui/loadingScreen.ts) ---------- */
 
 .loading {
-  position: fixed; inset: 0; z-index: var(--z-loading); display: grid; place-items: center; text-align: center;
-  background: radial-gradient(120% 90% at 50% 42%, #10151c 0%, var(--aaa-obsidian) 58%, #06080a 100%);
+  position: fixed; inset: 0; z-index: var(--z-loading); display: grid; place-items: center; text-align: center; overflow: hidden;
+  background: radial-gradient(130% 100% at 50% 38%, #141b24 0%, #0d1117 36%, #07090c 68%, #030405 100%);
   color: var(--aaa-ink); transition: opacity 0.4s ease;
 }
 .loading::before { /* feine Körnung gegen Banding */
-  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0.35;
+  content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0.35;
   background: repeating-radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.012) 0 1px, transparent 1px 3px);
 }
-.loading.done { opacity: 0; pointer-events: none !important; }
-.loading .ld-card { position: relative; width: min(30rem, 86vw); padding: 0 16px; }
-.loading .ld-crest { width: 5.6rem; margin: 0 auto 1.1rem; opacity: 0.95; animation: aaa-in 0.9s ease both; }
-.loading .ld-crest svg { width: 100%; height: auto; display: block; }
-.loading .ld-title { font: 400 1.9rem/1 var(--aaa-font-title); letter-spacing: 0.34em; padding-left: 0.34em; color: var(--aaa-ink); }
-.loading .ld-rule { height: 1px; width: 9rem; margin: 1rem auto 0; background: linear-gradient(90deg, transparent, var(--aaa-line), transparent); }
-.loading .ld-phase { margin-top: 1.4rem; min-height: 1.3em; font: 500 0.82rem/1.3 var(--aaa-font-ui); letter-spacing: 0.16em; text-transform: uppercase; color: var(--aaa-ink-2); }
-.loading .bar { position: relative; width: 100%; height: 3px; margin: 0.8rem auto 0; background: rgba(194, 155, 87, 0.14); overflow: hidden; }
-.loading .bar::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(194, 155, 87, 0.24); }
-.loading .bar i {
-  position: absolute; inset: 0; display: block; transform-origin: left center; transform: scaleX(0);
-  background: linear-gradient(90deg, var(--aaa-gold-dim), var(--aaa-gold) 70%, var(--aaa-gold-hi));
+.loading::after { /* rauchig-dunkle Tiefen-Vignette */
+  content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(78% 72% at 50% 42%, transparent 42%, rgba(0, 0, 0, 0.5) 80%, rgba(0, 0, 0, 0.84) 100%);
 }
-.loading .ld-pct { margin-top: 0.6rem; font: 600 0.78rem/1 var(--aaa-font-ui); letter-spacing: 0.22em; color: var(--aaa-gold); font-variant-numeric: tabular-nums; }
+.loading.done { opacity: 0; pointer-events: none !important; }
+/* Rauch: weiche Verläufe ohne Filter, nur langsam verschoben (Compositor) – kein Weichzeichner, der die Grafikkarte beim Shader-Übersetzen bremst */
+.loading .ld-atmo { position: absolute; inset: 0; z-index: 0; pointer-events: none !important; }
+.loading .ld-smoke { position: absolute; display: block; left: -25%; right: -25%; top: -12%; bottom: -12%; }
+.loading .ld-smoke.a { background: radial-gradient(36% 28% at 28% 64%, rgba(122, 134, 152, 0.11), transparent 70%), radial-gradient(30% 24% at 74% 30%, rgba(122, 134, 152, 0.075), transparent 72%), radial-gradient(24% 20% at 60% 80%, rgba(156, 132, 98, 0.065), transparent 70%); animation: aaa-drift 36s ease-in-out infinite alternate; }
+.loading .ld-smoke.b { background: radial-gradient(34% 26% at 68% 66%, rgba(112, 124, 142, 0.09), transparent 70%), radial-gradient(26% 22% at 20% 26%, rgba(112, 124, 142, 0.065), transparent 72%); animation: aaa-drift2 46s ease-in-out infinite alternate; }
+.loading .ld-card { position: relative; z-index: 2; width: min(36rem, 90vw); padding: 0 16px; }
+.loading .ld-crest { position: relative; isolation: isolate; width: min(10.5rem, 30vmin); margin: 0 auto 1.6rem; animation: aaa-in 1.1s ease both; }
+.loading .ld-crest svg { position: relative; width: 100%; height: auto; display: block; filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.7)); }
+.loading .ld-crest::before { /* warmer Altgold-Lichthof hinter dem Wappen */
+  content: ''; position: absolute; inset: -72%; z-index: -1; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(194, 155, 87, 0.17), rgba(194, 155, 87, 0.06) 50%, transparent);
+  animation: ld-breathe 5.5s ease-in-out infinite alternate;
+}
+.loading .ld-crest::after { /* feine Lichtstrahlen, drehen sehr langsam */
+  content: ''; position: absolute; inset: -150%; z-index: -1; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(226, 196, 138, 0.075) 7deg, transparent 20deg, transparent 78deg, rgba(226, 196, 138, 0.05) 90deg, transparent 103deg,
+    transparent 168deg, rgba(226, 196, 138, 0.065) 180deg, transparent 194deg, transparent 256deg, rgba(226, 196, 138, 0.045) 268deg, transparent 282deg);
+  -webkit-mask-image: radial-gradient(closest-side, #000 14%, transparent 100%); mask-image: radial-gradient(closest-side, #000 14%, transparent 100%);
+  animation: ld-turn 90s linear infinite;
+}
+.loading .ld-title { font: 400 clamp(1.7rem, 6.2vw, 2.8rem)/1 var(--aaa-font-title); letter-spacing: 0.4em; padding-left: 0.4em; color: #efe7d4; text-shadow: 0 2px 24px rgba(0, 0, 0, 0.85), 0 0 34px rgba(194, 155, 87, 0.16); }
+.loading .ld-rule { position: relative; height: 1px; width: min(19rem, 70vw); margin: 1.1rem auto 0; background: linear-gradient(90deg, transparent, var(--aaa-line) 30%, var(--aaa-line) 70%, transparent); }
+.loading .ld-rule i { position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; margin: -4px 0 0 -4px; transform: rotate(45deg); border: 1px solid var(--aaa-gold); background: var(--aaa-obsidian); }
+.loading .ld-sub { margin-top: 1rem; font: 600 0.7rem/1.2 var(--aaa-font-ui); letter-spacing: 0.46em; padding-left: 0.46em; text-transform: uppercase; color: var(--aaa-gold); }
+.loading .ld-phase { margin-top: 2.6rem; min-height: 1.3em; font: 500 0.8rem/1.3 var(--aaa-font-ui); letter-spacing: 0.2em; text-transform: uppercase; color: var(--aaa-ink-2); }
+.loading .ld-meter { width: min(27rem, 84vw); margin: 0.85rem auto 0; }
+.loading .ld-pct { margin-top: 0.7rem; font: 600 0.8rem/1 var(--aaa-font-ui); letter-spacing: 0.24em; padding-left: 0.24em; color: var(--aaa-gold-hi); font-variant-numeric: tabular-nums; }
 .loading.waiting .bar i { animation: aaa-wait 1.5s ease-in-out infinite; }
 .loading.waiting .ld-pct { visibility: hidden; }
-.loading .ld-tip { min-height: 2.6em; margin-top: 2.2rem; font: italic 400 0.92rem/1.45 var(--aaa-font-text); color: var(--aaa-ink-3); }
-@media (prefers-reduced-motion: reduce) { .loading.waiting .bar i { animation: none; transform: scaleX(0.34); } }
+.loading .ld-tip { min-height: 2.6em; max-width: 30rem; margin: 2.2rem auto 0; font: italic 400 0.94rem/1.45 var(--aaa-font-text); color: var(--aaa-ink-3); }
+@keyframes ld-breathe { from { opacity: 0.72; transform: scale(0.96); } to { opacity: 1; transform: scale(1.04); } }
+@keyframes ld-turn { to { transform: rotate(360deg); } }
+@media (max-height: 620px) { .loading .ld-crest { width: 6.5rem; margin-bottom: 1rem; } .loading .ld-phase { margin-top: 1.5rem; } .loading .ld-tip { margin-top: 1.2rem; } }
+@media (prefers-reduced-motion: reduce) {
+  .loading.waiting .bar i { animation: none; transform: scaleX(0.34); }
+  .loading .ld-smoke, .loading .ld-crest::before, .loading .ld-crest::after, .aaa-progress > i::before { animation: none; }
+}
 
 /* ---------- Stufe 2: Welt-Ladebildschirm (ui/worldLoadingScreen.ts) ---------- */
 
 .aaa-wload {
-  position: fixed; inset: 0; z-index: var(--z-loading); overflow: hidden; color: var(--aaa-ink);
-  background: linear-gradient(180deg, #04070a 0%, #08111a 46%, #0c1a24 61%, #050a0f 62%, #03060a 100%);
+  position: fixed; inset: 0; z-index: var(--z-loading); overflow: hidden; color: var(--aaa-ink); background: #03060a;
   opacity: 0; transition: opacity 0.7s ease;
 }
 .aaa-wload.in { opacity: 1; }
 .aaa-wload.out { opacity: 0; transition-duration: 1.1s; pointer-events: none !important; }
 .aaa-wload > * { pointer-events: none !important; }
-.aaa-wload .wl-moon { position: absolute; right: 16%; top: 13%; width: 7.5vmin; aspect-ratio: 1; border-radius: 50%;
-  background: radial-gradient(circle at 42% 40%, #f3ecd8 0%, #d9d2bf 55%, #b6b09f 100%);
-  box-shadow: 0 0 6vmin 2vmin rgba(214, 222, 236, 0.13), 0 0 22vmin 10vmin rgba(150, 175, 205, 0.07); opacity: 0.88; }
-.aaa-wload .wl-sky { position: absolute; inset: 0 0 38% 0; background: radial-gradient(60% 70% at 80% 18%, rgba(120, 150, 190, 0.12), transparent 70%); }
-.aaa-wload .wl-sea {
-  position: absolute; left: 0; right: 0; top: 62%; bottom: 0;
+/* Bühne im Raster 2560 × 1080 (21:9), skaliert wie `object-fit: cover`, unten bündig: alle Ebenen (worldLoaderArt.ts) liegen genau übereinander */
+.aaa-wload .wl-stage {
+  --u: max(calc(100vw / 2560), calc(100vh / 1080));
+  position: absolute; bottom: 0; left: calc(50% - 1280 * var(--u)); width: calc(2560 * var(--u)); height: calc(1080 * var(--u));
   background:
-    radial-gradient(28% 40% at 82% 0%, rgba(214, 222, 236, 0.16), transparent 70%),
-    repeating-linear-gradient(180deg, rgba(160, 185, 210, 0.05) 0 1px, transparent 1px 7px),
-    linear-gradient(180deg, #0a1720, #03070b);
-  animation: wl-swell 9s ease-in-out infinite alternate;
+    radial-gradient(24% 34% at 58.6% 61%, rgba(150, 170, 200, 0.16), transparent 72%),
+    linear-gradient(180deg, #04070b 0%, #070d14 20%, #0b1520 42%, #13202d 54%, #1b2837 59.2%, #0e1923 59.3%, #0a141d 66%, #060c12 82%, #03070b 100%);
 }
-.aaa-wload .wl-scene { position: absolute; left: 0; right: 0; bottom: 38%; width: 100%; height: 30vh; }
-.aaa-wload .wl-scene svg { position: absolute; inset: auto 0 0 0; width: 100%; height: 100%; }
-.aaa-wload .wl-fog, .aaa-wload .wl-fog2 { position: absolute; left: -20%; right: -20%; height: 46%; filter: blur(24px); }
-.aaa-wload .wl-fog { bottom: 26%; background: radial-gradient(50% 60% at 30% 60%, rgba(150, 170, 190, 0.11), transparent 70%), radial-gradient(40% 50% at 75% 50%, rgba(150, 170, 190, 0.08), transparent 70%); animation: aaa-drift 38s ease-in-out infinite alternate; }
-.aaa-wload .wl-fog2 { bottom: 4%; background: radial-gradient(45% 55% at 60% 60%, rgba(120, 140, 160, 0.1), transparent 70%); animation: aaa-drift2 46s ease-in-out infinite alternate; }
-.aaa-wload .wl-bars::before, .aaa-wload .wl-bars::after { content: ''; position: absolute; left: 0; right: 0; height: 7vh; background: #000; }
+.aaa-wload .wl-l { position: absolute; inset: 0; }
+.aaa-wload .wl-l svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.aaa-wload .wl-clouds { animation: wl-cloud 48s ease-in-out infinite alternate; }
+.aaa-wload .wl-ship { inset: auto; animation: wl-bob 7.5s ease-in-out infinite alternate; }
+.aaa-wload .wl-city, .aaa-wload .wl-glit, .aaa-wload .wl-swell { inset: auto; }
+.aaa-wload .wl-glit.a { animation: wl-twinkle 1.9s ease-in-out infinite alternate; }
+.aaa-wload .wl-glit.b { animation: wl-twinkle 2.7s ease-in-out infinite alternate-reverse; }
+.aaa-wload .wl-swell { animation: wl-roll 17s ease-in-out infinite alternate; }
+/* Nebel: weiche Verläufe ohne Weichzeichner-Filter, in drei Tiefen mit eigener Drift (Parallaxe) */
+.aaa-wload .wl-fogl { position: absolute; left: -12%; right: -12%; }
+.aaa-wload .wl-haze { top: 49%; height: 17%;
+  background: radial-gradient(38% 46% at 28% 55%, rgba(128, 146, 168, 0.17), transparent 70%), radial-gradient(34% 40% at 70% 50%, rgba(128, 146, 168, 0.12), transparent 72%), radial-gradient(22% 36% at 48% 62%, rgba(128, 146, 168, 0.1), transparent 70%);
+  animation: aaa-drift 44s ease-in-out infinite alternate; }
+.aaa-wload .wl-mist { top: 61%; height: 16%;
+  background: radial-gradient(36% 44% at 36% 50%, rgba(110, 126, 146, 0.13), transparent 70%), radial-gradient(30% 40% at 78% 60%, rgba(110, 126, 146, 0.1), transparent 72%);
+  animation: aaa-drift2 34s ease-in-out infinite alternate; }
+.aaa-wload .wl-wisp { top: 70%; height: 22%;
+  background: radial-gradient(30% 34% at 64% 40%, rgba(134, 148, 168, 0.11), transparent 70%), radial-gradient(26% 30% at 22% 52%, rgba(134, 148, 168, 0.08), transparent 72%);
+  animation: wl-wisp 23s ease-in-out infinite alternate; }
+.aaa-wload .wl-fx { position: absolute; inset: 0; }
+.aaa-wload .wl-vig { position: absolute; inset: 0; background: radial-gradient(115% 90% at 54% 42%, transparent 52%, rgba(0, 0, 0, 0.62) 100%); }
+/* Obsidian-Schleier: unten durchgehend, hinter der Schrift zusätzlich dunkler (Lesbarkeit in 16:9 und 21:9) */
+.aaa-wload .wl-veil { position: absolute; left: 0; right: 0; bottom: 0; height: 46%;
+  background:
+    radial-gradient(40% 62% at 50% 76%, rgba(3, 5, 8, 0.8), rgba(3, 5, 8, 0.42) 55%, transparent 80%),
+    linear-gradient(180deg, rgba(4, 6, 9, 0) 0%, rgba(4, 6, 9, 0.32) 34%, rgba(4, 6, 9, 0.74) 74%, rgba(4, 6, 9, 0.92) 100%); }
+.aaa-wload .wl-bars::before, .aaa-wload .wl-bars::after { content: ''; position: absolute; left: 0; right: 0; height: 6vh; background: #000; }
 .aaa-wload .wl-bars::before { top: 0; }
 .aaa-wload .wl-bars::after { bottom: 0; }
-.aaa-wload .wl-vig { position: absolute; inset: 0; background: radial-gradient(110% 85% at 50% 45%, transparent 55%, rgba(0, 0, 0, 0.7) 100%); }
-.aaa-wload .wl-ui { position: absolute; left: 50%; bottom: calc(7vh + 2.4rem); transform: translateX(-50%); width: min(40rem, 88vw); text-align: center; }
-.aaa-wload .wl-emblem { width: 3.2rem; margin: 0 auto 0.8rem; opacity: 0.9; }
-.aaa-wload .wl-emblem svg { width: 100%; height: auto; display: block; }
-.aaa-wload .wl-dest { margin: 0.35rem 0 0; font: 400 2.3rem/1 var(--aaa-font-title); letter-spacing: 0.18em; color: var(--aaa-ink); text-shadow: 0 2px 20px rgba(0, 0, 0, 0.8); }
-.aaa-wload .wl-lore { min-height: 3em; margin: 1.1rem auto 0; max-width: 34rem; font: italic 400 1.04rem/1.5 var(--aaa-font-text); color: #cfc6b2; transition: opacity 0.8s ease; }
+.aaa-wload .wl-ui { position: absolute; left: 50%; bottom: calc(6vh + 2.2rem); transform: translateX(-50%); width: min(44rem, 90vw); text-align: center; }
+.aaa-wload .wl-ui .aaa-kicker { text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9); }
+.aaa-wload .wl-dest { margin: 0.5rem 0 0; font: 400 clamp(2.1rem, 3.3vw, 3.4rem)/1 var(--aaa-font-title); letter-spacing: 0.28em; padding-left: 0.28em; color: #efe7d4; text-shadow: 0 2px 26px rgba(0, 0, 0, 0.92), 0 0 30px rgba(194, 155, 87, 0.12); }
+.aaa-wload .wl-orn { position: relative; height: 1px; width: min(22rem, 70vw); margin: 0.95rem auto 0; background: linear-gradient(90deg, transparent, var(--aaa-line) 28%, var(--aaa-line) 72%, transparent); }
+.aaa-wload .wl-orn i { position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; margin: -4px 0 0 -4px; transform: rotate(45deg); border: 1px solid var(--aaa-gold); background: #05070a; }
+.aaa-wload .wl-lore { min-height: 3em; margin: 1rem auto 0; max-width: 36rem; font: italic 400 1.06rem/1.5 var(--aaa-font-text); color: #d4cbb7; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.95); transition: opacity 0.8s ease; }
 .aaa-wload .wl-lore.swap { opacity: 0; }
-.aaa-wload .aaa-progress { margin: 1.4rem auto 0; }
-.aaa-wload .wl-row { display: flex; justify-content: space-between; gap: 1rem; margin-top: 0.6rem; font: 600 0.74rem/1 var(--aaa-font-ui); letter-spacing: 0.2em; text-transform: uppercase; color: var(--aaa-ink-2); }
-.aaa-wload .wl-row b { color: var(--aaa-gold); font-weight: 600; font-variant-numeric: tabular-nums; }
-@keyframes wl-swell { from { background-position: 0 0, 0 0, 0 0; } to { background-position: -3% 0, 0 6px, 0 0; } }
-@media (max-height: 560px) { .aaa-wload .wl-dest { font-size: 1.6rem; } .aaa-wload .wl-lore { min-height: 0; font-size: 0.9rem; } .aaa-wload .wl-emblem { display: none; } }
+.aaa-wload .wl-meter { width: min(38rem, 88vw); margin: 1.25rem auto 0; }
+.aaa-wload .wl-row { display: flex; justify-content: space-between; gap: 1rem; margin: 0.65rem auto 0; width: min(38rem, 88vw); padding: 0 19px; box-sizing: border-box; font: 600 0.74rem/1 var(--aaa-font-ui); letter-spacing: 0.2em; text-transform: uppercase; color: var(--aaa-ink-2); }
+.aaa-wload .wl-row b { color: var(--aaa-gold-hi); font-weight: 600; font-variant-numeric: tabular-nums; }
+@keyframes wl-cloud { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-1.5%, 0.4%, 0); } }
+@keyframes wl-bob { from { transform: translate3d(0, 0, 0) rotate(-0.45deg); } to { transform: translate3d(0, -0.7%, 0) rotate(0.55deg); } }
+@keyframes wl-twinkle { from { opacity: 0.3; } to { opacity: 1; } }
+@keyframes wl-roll { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(1.1%, -0.6%, 0); } }
+@keyframes wl-wisp { from { transform: translate3d(4%, 0, 0) scale(1.04); } to { transform: translate3d(-6%, -3%, 0) scale(1.1); } }
+/* Hochformat: Bühne so verschieben, dass Mond, Bug und Takelage im Bild stehen */
+@media (max-aspect-ratio: 1/1) { .aaa-wload .wl-stage { left: calc(50% - 1700 * var(--u)); } }
+@media (max-height: 560px) { .aaa-wload .wl-dest { font-size: 1.6rem; } .aaa-wload .wl-lore { min-height: 0; font-size: 0.9rem; } .aaa-wload .wl-orn { margin-top: 0.6rem; } }
+@media (prefers-reduced-motion: reduce) { .aaa-wload .wl-clouds, .aaa-wload .wl-ship, .aaa-wload .wl-glit, .aaa-wload .wl-swell, .aaa-wload .wl-fogl { animation: none; } }
 
 /* ---------- Hauptmenü (Menus.showMain) ---------- */
 
@@ -213,7 +271,7 @@ html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdr
 .aaa-main {
   position: relative; min-height: 100vh; min-height: 100dvh; display: grid;
   grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto;
-  padding: max(2.2rem, env(safe-area-inset-top, 0px)) max(3.2rem, env(safe-area-inset-right, 0px)) max(1.6rem, env(safe-area-inset-bottom, 0px)) max(3.6rem, env(safe-area-inset-left, 0px));
+  padding: max(4.2rem, env(safe-area-inset-top, 0px)) max(3.2rem, env(safe-area-inset-right, 0px)) max(1.6rem, env(safe-area-inset-bottom, 0px)) max(3.6rem, env(safe-area-inset-left, 0px));
   color: var(--aaa-ink);
 }
 /* Bildwirkung über der Echtzeit-Szene: links dunkel (Lesbarkeit der Navigation), Vignette, Nebel, Staub */
@@ -227,8 +285,8 @@ html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdr
   animation: aaa-drift 42s ease-in-out infinite alternate; }
 .aaa-main .aaa-motes { position: fixed; z-index: -1; }
 .aaa-brand { display: flex; align-items: center; gap: 1.05rem; }
-.aaa-brand .aaa-emblem { width: 3.6rem; height: auto; flex: none; filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.6)); }
-.aaa-wordmark { margin: 0; font: 400 2.05rem/1 var(--aaa-font-title); letter-spacing: 0.3em; color: var(--aaa-ink); text-shadow: 0 2px 18px rgba(0, 0, 0, 0.7); }
+.aaa-brand .aaa-emblem { width: 4.1rem; height: auto; flex: none; filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 14px rgba(194, 155, 87, 0.18)); }
+.aaa-wordmark { margin: 0; font: 400 2.35rem/1 var(--aaa-font-title); letter-spacing: 0.3em; color: #efe7d4; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.75), 0 0 28px rgba(194, 155, 87, 0.16); }
 .aaa-tagline { margin: 0.42rem 0 0; font: 600 0.66rem/1 var(--aaa-font-ui); letter-spacing: 0.42em; text-transform: uppercase; color: var(--aaa-gold); }
 .aaa-nav { position: relative; align-self: center; display: grid; gap: 0.15rem; width: min(25rem, 100%); padding: 0.6rem 0 0.6rem 1.7rem; }
 .aaa-nav::before { /* die feine Goldlinie */
@@ -387,7 +445,7 @@ html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdr
   background: linear-gradient(97deg, transparent 30%, rgba(8, 9, 11, 0.95) 48%, rgba(8, 9, 11, 0.95) 52%, transparent 70%); filter: blur(10px); }
 .aaa-side .sd-seam::after { content: ''; position: absolute; left: 50%; top: 6%; bottom: 6%; width: 1px; transform: rotate(7deg); background: linear-gradient(180deg, transparent, var(--aaa-line-soft) 20%, var(--aaa-line-soft) 80%, transparent); }
 .aaa-side .aaa-motes { z-index: 1; }
-.aaa-side .sd-top { position: absolute; left: 0; right: 0; top: max(2rem, env(safe-area-inset-top, 0px)); z-index: 3; text-align: center; pointer-events: none !important; }
+.aaa-side .sd-top { position: absolute; left: 0; right: 0; top: max(4.1rem, env(safe-area-inset-top, 0px)); z-index: 3; text-align: center; pointer-events: none !important; }
 .aaa-side .sd-top .aaa-h { font-size: 2rem; letter-spacing: 0.22em; margin-top: 0.45rem; text-shadow: 0 2px 20px rgba(0, 0, 0, 0.8); }
 .aaa-side .sd-card {
   position: absolute; bottom: 9%; z-index: 3; width: min(25rem, 38vw); padding: 1.4rem 1.5rem 1.3rem;
@@ -411,7 +469,8 @@ html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdr
 /* Fokus: die gewählte Seite tritt ins Fackel- bzw. Mondlicht, die andere tritt zurück */
 .aaa-side.focus-marine .sd-half.marine .sd-light, .aaa-side.focus-pirat .sd-half.pirat .sd-light { opacity: 1; }
 .aaa-side.focus-marine .sd-half.pirat, .aaa-side.focus-pirat .sd-half.marine { filter: brightness(0.38) saturate(0.6); }
-.aaa-side.focus-marine .sd-card.pirat, .aaa-side.focus-pirat .sd-card.marine { opacity: 0.4; transform: translateY(8px) scale(0.98); }
+/* die andere Karte bleibt lesbar (0,64), tritt aber klar zurück: kein Goldrand, kleiner, etwas tiefer */
+.aaa-side.focus-marine .sd-card.pirat, .aaa-side.focus-pirat .sd-card.marine { opacity: 0.64; transform: translateY(8px) scale(0.97); }
 .aaa-side.focus-marine .sd-card.marine, .aaa-side.focus-pirat .sd-card.pirat { border-color: var(--aaa-line); transform: translateY(-4px); }
 .aaa-side.chosen .sd-card, .aaa-side.chosen .sd-top { opacity: 0; transition: opacity 0.5s ease; }
 .aaa-side .sd-msg { position: absolute; left: 50%; top: 46%; z-index: 4; transform: translate(-50%, -50%); max-width: min(30rem, 86vw); padding: 1rem 1.3rem; text-align: center; font: 500 0.95rem/1.45 var(--aaa-font-text); opacity: 0; transition: opacity 0.3s ease; pointer-events: none !important; }
@@ -427,7 +486,9 @@ html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdr
   .aaa-side .sd-card.pirat { bottom: 3%; }
   .aaa-side .sd-card dl { display: none; }
   .aaa-side .sd-crest { width: 22vmin; }
+  .aaa-side .sd-top { top: max(2rem, env(safe-area-inset-top, 0px)); }
 }
+@media (max-height: 620px) { .aaa-side .sd-top { top: max(1.6rem, env(safe-area-inset-top, 0px)); } }
 
 /* ---------- Charakterwahl in der Krypta (ui/characterSelect.ts) ---------- */
 

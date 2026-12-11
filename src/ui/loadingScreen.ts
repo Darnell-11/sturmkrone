@@ -3,8 +3,10 @@
  * Der Balken läuft weich auf den echten Fortschritt zu (kein Springen) und wird über transform gezeichnet.
  * Er verschwindet erst, wenn alles geladen UND alle Shader vorbereitet sind. 4.9.7a: AAA-Designsystem (`aaa.css`); geladen werden hier nur
  * Engine, Oberfläche, Menü-Szene und die leichte Charakterwahl – die Welt lädt Stufe 2 (`worldLoadingScreen.ts`) nach „Welt betreten“.
+ * 4.9.7a-Polish: großes Kompassrosen-Wappen, Rauch-Vignette mit Altgold-Schimmer (nur CSS-Verläufe und Transform-Animationen: laufen auf dem
+ * Compositor weiter, auch wenn die Grafikkarte Shader übersetzt), Leiste mit Endkerben (`.aaa-meter`).
  */
-import { aaaEmblemSvg } from './aaaEmblem';
+import { aaaCrestSvg } from './aaaEmblem';
 
 const TIPS = [
   'Halte den schweren Angriff gedrückt – aufgeladen trifft er mit voller Wucht.',
@@ -42,12 +44,14 @@ export class LoadingScreen {
       this.el.setAttribute('aria-valuemin', '0');
       this.el.setAttribute('aria-valuemax', '100');
       this.el.innerHTML = `
+      <div class="ld-atmo" aria-hidden="true"><i class="ld-smoke a"></i><i class="ld-smoke b"></i></div>
       <div class="ld-card">
-        <div class="ld-crest">${aaaEmblemSvg('ld')}</div>
+        <div class="ld-crest">${aaaCrestSvg('ld')}</div>
         <div class="ld-title">Sturmkrone</div>
-        <div class="ld-rule"></div>
+        <div class="ld-rule"><i></i></div>
+        <div class="ld-sub">Ein Piratenabenteuer auf hoher See</div>
         <div class="ld-phase">Die Crew macht sich bereit …</div>
-        <div class="bar"><i></i></div>
+        <div class="aaa-meter ld-meter"><div class="bar aaa-progress"><i></i></div></div>
         <div class="ld-pct">0 %</div>
         <div class="ld-tip"></div>
       </div>`;
