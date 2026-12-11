@@ -308,8 +308,8 @@ describe('Kampfmodus-Trennung (Gesetz 3) und 4-Stufen-Kamera', () => {
   });
 
   it('vier Stufen mit den Vorgaben; Übergänge weich, Steuerrad in 0,35 s', () => {
-    // 4.9.6e-Fix: Black-Flag-Kamera (Erkundung 4,5 m, Nahkampf 4,6 m)
-    expect(CAM_STAGES.explore.dist).toBe(4.5);
+    // Fix 2: Kino-Kamera (Erkundung 4,3 m, Nahkampf 4,6 m)
+    expect(CAM_STAGES.explore.dist).toBe(4.3);
     expect(CAM_STAGES.explore.fov).toBe(58);
     expect(CAM_STAGES.melee.dist).toBe(4.6);
     expect(CAM_STAGES.deckBattle.yawOffset).toBeGreaterThan(0.3);

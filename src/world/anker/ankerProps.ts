@@ -7,8 +7,10 @@ import { ANKER_MARKET_1B, ANKER_PIER_1E, ANKER_PIRATE_ZONE, ANKER_TERRACES, ANKE
 import { HARBOR, HARBOR_DIMS, type HarborAsset, type ModelPart } from '../harbor496d';
 import type { Blocker } from '../islandGround';
 import { coastFloraProto, pebbleProto, tropicGrassProto, type Scatter } from '../vegetation';
+import { NO_MIRROR_LAYER } from '../../render/planarReflection';
+import { clusterLod } from './meshLod';
 import { addAnkerFloor, ankerFine, ankerFloorAt, fineGround, fineMask, sinkAnkerGround, stairHeight } from './ankerField';
-import { ankerGreenAt, groundTintAt } from './ankerTerrain';
+import { ankerGreenAt, GROVE, groundTintAt, groveK } from './ankerTerrain';
 import { seededOf, type Batch, type RGB, type V3 } from './ankerGeo';
 import { patioWallSteps, xform, type BastionFrame } from './ankerFort';
 import { DOOR, modelLots } from './ankerCity';
@@ -1367,7 +1369,10 @@ function sandRim(c: PropsCtx, x: number, z: number, ax: number, az: number, bx: 
 
 /** Palmenhain an der Lagune, Küstenpalmen, Dschungel auf dem Grat, Farne an Mauerkanten und in den Patios */
 export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
-  const Hh = c.H, r = c.rnd;
+  const Hh = c.H;
+  // 4.9.6e-Fix2: `r` wechselt am Ende auf eine eigene Folge (der Hain-Bewuchs verschiebt so keinen Zufall der übrigen Bauteile)
+  let r: () => number = c.rnd;
+  const grovePalms: [number, number][] = [];
   const taken: [number, number, number][] = [];
   const free = (x: number, z: number, d: number) => { for (const t of taken) if (Math.hypot(t[0] - x, t[1] - z) < d + t[2]) return false; return true; };
   const inTown = (x: number, z: number) => pointInPoly(ANKER_TOWN_BASE, x, z) || polyDist(ANKER_TOWN_BASE, x, z) < 2.5;
@@ -1425,7 +1430,7 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
   for (let k = 0; k < 2600 && n < FLORA_1B.grove; k++) {
     const x = -156 + r() * 62, z = -160 + r() * 150, y = gh(Hh, x, z, -9);
     if (y < 0.95 || y > 4.2 || slopeAt(Hh, x, z) > 0.4 || inTown(x, z) || wayGap(x, z) < 1.2 || !free(x, z, 1.7)) continue;
-    if (tree('palme', x, z, 0.95 + r() * 0.5)) n++;
+    if (tree('palme', x, z, 0.95 + r() * 0.5)) { n++; grovePalms.push([x, z]); }
   }
   yield;
   // Küstenpalmen rund um die Insel
@@ -1651,42 +1656,114 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
     for (let t = 0; t < 1 + Math.floor(r() * 3); t++) ok = tuft(x + (r() - 0.5) * 1.1, z + (r() - 0.5) * 1.1, 0.55 + r() * 0.4) || ok;
     if (ok) n++;
   }
+  yield;
+  // 4.9.6e-Fix2: Palmenhain – Gras, Erde und Sand gemischt statt glatter Wiese: um jeden Palmenfuß ein Kranz weich gebogener Tropengras-Büschel
+  // und 1 – 2 Farne 04 in gestreuter Größe; auf der Wiese dichte Büschel-Gruppen (bricht die glatte Fläche auf), am zerfaserten Rand Büschel,
+  // Farne und Kiesel, im Sand nur vereinzelt. Alles über `soil` (nie auf Pflaster, Kai, Stufen), eigene Zufallsfolge
+  r = seededOf('anker:hain-496e-fix2');
+  for (const [px, pz] of grovePalms) {
+    const nt = 3 + Math.floor(r() * 3);
+    for (let k = 0; k < nt; k++) { const a = r() * 6.28, d = 0.5 + r() * 0.85; tuft(px + Math.cos(a) * d, pz + Math.sin(a) * d, 0.85 + r() * 0.5, 0.2); }
+    const nf = r() < 0.55 ? 2 : 1;
+    for (let k = 0; k < nf; k++) { const a = r() * 6.28, d = 0.95 + r() * 0.6; farnM(px + Math.cos(a) * d, pz + Math.sin(a) * d, 0.45 + r() * 0.45); }
+  }
+  {
+    const f = ankerFine();
+    let ng = 0;
+    for (let k = 0; f && k < 16000 && ng < 560; k++) {
+      if ((k & 2047) === 2047) yield;
+      const x = GROVE.x + (r() * 2 - 1) * GROVE.r1, z = GROVE.z + (r() * 2 - 1) * GROVE.r1, w = groveK(x, z);
+      if (w <= 0 || r() > w) continue;
+      const y = gh(Hh, x, z, -9);
+      if (y < 0.95 || slopeAt(Hh, x, z) > 0.5 || wayGap(x, z) < 0.3 || c.inLot(x, z)) continue;
+      const g = ankerGreenAt(f, x, z);
+      let ok = false;
+      if (g > 25) { for (let t = 0; t < 2 + Math.floor(r() * 3); t++) ok = tuft(x + (r() - 0.5) * 1.2, z + (r() - 0.5) * 1.2, 0.9 + r() * 0.6) || ok; }
+      else if (g > -70) {
+        const q = r();
+        if (q < 0.7) { for (let t = 0; t < 1 + Math.floor(r() * 3); t++) ok = tuft(x + (r() - 0.5) * 0.9, z + (r() - 0.5) * 0.9, 0.7 + r() * 0.5) || ok; }
+        else if (q < 0.85) ok = farnM(x, z, 0.4 + r() * 0.4);
+        else ok = pebbles(x, z, 0.7 + r() * 0.6);
+      } else if (r() < 0.2) ok = tuft(x, z, 0.5 + r() * 0.3);
+      if (ok) ng++;
+    }
+  }
 }
 
 const _m = new Matrix4(), _q = new Quaternion(), _e = new Euler(0, 0, 0, 'YXZ'), _p = new Vector3(), _s = new Vector3();
 /** Arten, die man nur aus der Nähe sieht (Einrichtung): Sichtweite in Metern */
 const NEAR: Partial<Record<HarborAsset, number>> = { krug: 45, hocker: 70, tisch: 90, tresen: 110, amboss: 90, esse: 130, fass: 170, kiste: 170, poller: 200, gewuerzstand: 220, karren: 220, anker: 220, treibholz: 220, wurzel: 220, baumstamm: 220, brunnen: 200, kanone: 260,
   // 4.9.6e-1b: Bäume in Kacheln (Kegel-Auslese je Kachel, Silhouette bleibt bis zum Horizont), Einrichtung nur nah
-  kokospalme: 1400, dschungelbaum: 1400, frangipani: 260, farn: 110, efeu: 240, banner: 240, galgen: 380, keramikstand: 220, fleischerstand: 220, anschlagbrett: 200,
+  kokospalme: 1400, dschungelbaum: 1400, frangipani: 260, farn: 70, efeu: 240, banner: 240, galgen: 380, keramikstand: 220, fleischerstand: 220, anschlagbrett: 200,
   feuerstelle: 160, eisentruhe: 90, prunktruhe: 90, kerzen: 45, kelch: 40, kronleuchter: 70, wandregal: 60, tafel: 90, steinkamin: 120, werkbank: 90, waffenstaender: 90,
-  engel: 120, lesepult: 70, kirchenbank: 110 };
+  engel: 120, lesepult: 70, kirchenbank: 110,
+  // 4.9.6e-Fix2: Felsen in Kacheln (vorher EIN Instanz-Netz mit 397 Felsen zu je 6 000 Dreiecken: ohne Kegel-Auslese 7,9 Mio. Dreiecke je Bild in
+  // Haupt- und Schattendurchgang, auch am Steg); 900 m = bleibt über die ganze Insel sichtbar
+  fels: 900 };
+/**
+ * 4.9.6e-Fix2: Schattenweite in Metern (Abstand Kamera → nächster Rand der Kachel). Felsen (6 000 Dreiecke je Stück) und kleine Ausstattung werfen
+ * nur in der Nähe Schatten – weiter weg fällt ihr Schatten unter einen Bildpunkt der Schattenkarte, kostete aber jede Kaskade erneut.
+ */
+const SHADE: Partial<Record<HarborAsset, number>> = { fels: 70, fass: 45, kiste: 45, karren: 55, poller: 45, getreidesaecke: 45, treibholz: 55, wurzel: 60, hocker: 30, tisch: 35, anker: 55, kanone: 60,
+  kokospalme: 110, dschungelbaum: 130, frangipani: 110, farn: 45, efeu: 120 };
+
+/**
+ * 4.9.6e-Fix2: Arten ohne Wasserspiegelung (Ebene `NO_MIRROR_LAYER`): Bodendecker und Einrichtung in Innenräumen – im Spiegelbild des Meeres
+ * nie zu sehen, kosteten am Steg aber rund 0,5 Mio. Dreiecke im zweiten Durchgang der Planar-Spiegelung.
+ */
+const NO_MIRROR = new Set<HarborAsset>(['farn', 'efeu', 'krug', 'hocker', 'tisch', 'tresen', 'kerzen', 'kelch', 'kronleuchter', 'wandregal', 'tafel', 'steinkamin', 'werkbank', 'waffenstaender', 'engel', 'lesepult', 'kirchenbank', 'eisentruhe', 'prunktruhe', 'amboss', 'esse', 'buecherregal', 'holzschrank', 'brotkorb', 'backwaren', 'wandfesseln']);
+
+/**
+ * 4.9.6e-Fix2: Arten mit Fern-Stufe (Eckpunkt-Bündelung, `clusterLod`): eigene, kleinere Kacheln und ab `range` Metern (Kamera → Kachelrand)
+ * das vereinfachte Netz mit demselben Material. Felsen: 6 000 → rund 700 Dreiecke je Stück.
+ */
+const LOD: Partial<Record<HarborAsset, { tile: number; range: number; grid: number }>> = { fels: { tile: 32, range: 34, grid: 10 } };
+/** 4.9.6e-Fix2: kleinere Kacheln für dichte Kleinpflanzen (Farne: 4 700 Dreiecke je Stück, vorher bis ~170 m sichtbar) */
+const TILE: Partial<Record<HarborAsset, number>> = { farn: 32 };
+
+export interface PropMesh { mesh: InstancedMesh; near: number; shade: number; lo?: InstancedMesh; lodRange?: number }
 
 /** Instanz-Netze je Art und Kachel (alle Modelle teilen ein Programm: gleiche Karten-Belegung, immer instanziert) */
-export function buildProps(parent: Group, models: Map<HarborAsset, ModelPart[]>, places: readonly PropPlace[], tile = 80): { mesh: InstancedMesh; near: number }[] {
+export function buildProps(parent: Group, models: Map<HarborAsset, ModelPart[]>, places: readonly PropPlace[], tile = 80): PropMesh[] {
   const bins = new Map<string, PropPlace[]>();
   for (const p of places) {
-    const near = NEAR[p.kind] ?? 0, key = near ? `${p.kind}|${Math.floor(p.x / tile)}|${Math.floor(p.z / tile)}` : p.kind;
+    const near = NEAR[p.kind] ?? 0, t = LOD[p.kind]?.tile ?? TILE[p.kind] ?? tile, key = near ? `${p.kind}|${Math.floor(p.x / t)}|${Math.floor(p.z / t)}` : p.kind;
     (bins.get(key) ?? bins.set(key, []).get(key)!).push(p);
   }
-  const out: { mesh: InstancedMesh; near: number }[] = [];
+  const out: PropMesh[] = [];
+  const loGeo = new Map<ModelPart, ReturnType<typeof clusterLod>>();
+  const make = (geo: ModelPart['geo'], part: ModelPart, kind: HarborAsset, key: string, list: PropPlace[]) => {
+    const im = new InstancedMesh(geo, part.mat, list.length);
+    list.forEach((p, i) => {
+      _q.setFromEuler(_e.set(p.pitch ?? 0, p.yaw, p.roll ?? 0));
+      _m.compose(_p.set(p.x, p.y, p.z), _q, _s.set(p.s, p.sy ?? p.s, p.s));
+      im.setMatrixAt(i, _m);
+    });
+    im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere();
+    im.castShadow = kind !== 'krug';
+    im.receiveShadow = true;
+    im.userData.noOutline = true;
+    im.matrixAutoUpdate = false;
+    if (NO_MIRROR.has(kind)) im.layers.set(NO_MIRROR_LAYER);
+    im.name = `anker:${key}`;
+    parent.add(im);
+    return im;
+  };
   for (const [key, list] of bins) {
     const kind = key.split('|')[0] as HarborAsset;
+    const lod = NEAR[kind] ? LOD[kind] : undefined;
     for (const part of models.get(kind) ?? []) {
-      const im = new InstancedMesh(part.geo, part.mat, list.length);
-      list.forEach((p, i) => {
-        _q.setFromEuler(_e.set(p.pitch ?? 0, p.yaw, p.roll ?? 0));
-        _m.compose(_p.set(p.x, p.y, p.z), _q, _s.set(p.s, p.sy ?? p.s, p.s));
-        im.setMatrixAt(i, _m);
-      });
-      im.instanceMatrix.needsUpdate = true;
-      im.computeBoundingSphere();
-      im.castShadow = kind !== 'krug';
-      im.receiveShadow = true;
-      im.userData.noOutline = true;
-      im.matrixAutoUpdate = false;
-      im.name = `anker:${key}`;
-      parent.add(im);
-      out.push({ mesh: im, near: NEAR[kind] ?? 0 });
+      const im = make(part.geo, part, kind, key, list);
+      const e: PropMesh = { mesh: im, near: NEAR[kind] ?? 0, shade: im.castShadow && NEAR[kind] ? SHADE[kind] ?? 0 : 0 };
+      if (lod) {
+        let g = loGeo.get(part);
+        if (!g) { g = clusterLod(part.geo, lod.grid); loGeo.set(part, g); }
+        e.lo = make(g, part, kind, key + '|fern', list);
+        e.lo.visible = false;
+        e.lodRange = lod.range;
+      }
+      out.push(e);
     }
   }
   return out;

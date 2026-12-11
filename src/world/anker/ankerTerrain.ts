@@ -70,15 +70,30 @@ const EDGE_SPAN = 60;
  * 4.9.6e-Fix – Bewuchs-Wert eines Rasterpunkts mit ausgefranstem Rand (Rauschen ≈ 3,4 m und 1,2 m); über 0 liegt die Wiesendecke.
  * Eine Quelle für das Geländenetz (Kontur und `aSkHv`) und die Bepflanzung (`ankerGreenAt`)
  */
-export function vegEdge(v: number, gx: number, gz: number): number {
-  return v < 60 ? v - 127.5 : v - 127.5 + 40 * (fbm(gx / 3.4, gz / 3.4, 71) - 0.5) + 18 * (fbm(gx / 1.2, gz / 1.2, 72) - 0.5);
+export function vegEdge(v: number, gx: number, gz: number, cob = -128): number {
+  const base = v < 60 ? v - 127.5 : v - 127.5 + 40 * (fbm(gx / 3.4, gz / 3.4, 71) - 0.5) + 18 * (fbm(gx / 1.2, gz / 1.2, 72) - 0.5);
+  const w = groveK(gx, gz);
+  if (w <= 0 || v < 18) return base;
+  // 4.9.6e-Fix2: im Palmenhain zerfasert der Wiesenrand kräftig (≈ ± 1 – 1,7 m in 1 – 6 m großen Zungen, Sandlöcher in der Wiese, Grasinseln im
+  // Sand) – vorher war das Rauschen nur ± 0,2 m und der Rand lag als gerade Kante im Sand; nie auf Pflaster
+  if (cob > 0) return Math.min(base, -30);
+  const taper = Math.min(1, (v - 18) / 52);
+  // `fbm` liefert −1 … 1; +48 lässt die Wiese im Hain in Zungen und Inseln in den Sand wachsen
+  return base + w * taper * (48 + 115 * fbm(gx / 5.5, gz / 5.5, 73) + 62 * fbm(gx / 2.1, gz / 2.1, 74));
+}
+
+/** 4.9.6e-Fix2: Gewicht des Palmenhains (1 im Kern, weich auslaufend bis zum Rand; Inselkoordinaten) */
+export const GROVE = { x: -84, z: -122, r0: 30, r1: 44 } as const;
+export function groveK(x: number, z: number): number {
+  const d = Math.hypot(x - GROVE.x, z - GROVE.z);
+  return d >= GROVE.r1 ? 0 : d <= GROVE.r0 ? 1 : (GROVE.r1 - d) / (GROVE.r1 - GROVE.r0);
 }
 
 /** Wiesen-Wert (bilinear über `vegEdge`) an einer Stelle in Inselkoordinaten: > 0 auf der Wiese, Werte ≈ Abstand × 60 je Meter */
 export function ankerGreenAt(f: AnkerFine, lx: number, lz: number): number {
   const fx = Math.min(Math.max(lx - f.x0, 0), f.nx - 1.001), fz = Math.min(Math.max(lz - f.z0, 0), f.nz - 1.001);
   const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, k = j * f.nx + i, gx = f.x0 + i, gz = f.z0 + j;
-  const a = vegEdge(f.veg[k], gx, gz), b = vegEdge(f.veg[k + 1], gx + 1, gz), c = vegEdge(f.veg[k + f.nx], gx, gz + 1), d = vegEdge(f.veg[k + f.nx + 1], gx + 1, gz + 1);
+  const a = vegEdge(f.veg[k], gx, gz, f.cob[k]), b = vegEdge(f.veg[k + 1], gx + 1, gz, f.cob[k + 1]), c = vegEdge(f.veg[k + f.nx], gx, gz + 1, f.cob[k + f.nx]), d = vegEdge(f.veg[k + f.nx + 1], gx + 1, gz + 1, f.cob[k + f.nx + 1]);
   return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
 }
 
@@ -103,6 +118,17 @@ export function groundTintAt(f: AnkerFine, i: number, j: number): [number, numbe
   // volle Oliv-Saum lag darum als schmale dunkle Linie direkt am Rand
   const gm = gk * gk * (3 - 2 * gk) * 0.2;
   GT[0] = sr + (0.5 - sr) * gm; GT[1] = sg + (0.53 - sg) * gm; GT[2] = sb + (0.3 - sb) * gm;
+  // 4.9.6e-Fix2: Palmenhain – Sand, Erde und Gras gemischt: fleckige Humus-Erde (≈ 2,5 m und 0,9 m große Flecken) im Saum der Wiese, nach außen
+  // ausdünnend; ein Hauch Oliv auf der Erde, wo Gras durchkommt. Nur Eckpunktfarben des Grundnetzes (kein neues Programm), nie auf Pflaster
+  const w = y > 0.9 && f.cob[k] <= 0 ? groveK(gx, gz) : 0;
+  if (w > 0) {
+    const near = Math.max(0, Math.min(1, (f.veg[k] - 10) / 110));
+    const spot = fbm(gx / 2.6, gz / 2.6, 75) * 0.65 + fbm(gx / 0.9, gz / 0.9, 76) * 0.35;
+    // `fbm` liefert −1 … 1: etwa die Hälfte der Fläche nahe der Wiese wird Erde, weit draußen nur noch einzelne Flecken
+    const e = w * Math.max(0, Math.min(1, (spot - 0.12 + near * 0.22) / 0.2)) * (0.3 + 0.45 * near);
+    const ol = e * Math.max(0, Math.min(1, (fbm(gx / 1.4, gz / 1.4, 77) + 0.05) / 0.3)) * 0.5;
+    GT[0] += (0.56 - GT[0]) * e - 0.05 * ol; GT[1] += (0.46 - GT[1]) * e + 0.04 * ol; GT[2] += (0.32 - GT[2]) * e - 0.03 * ol;
+  }
   return GT;
 }
 
@@ -230,7 +256,7 @@ export function* ankerTerrainSteps(f: AnkerFine, m: AnkerTerrainMats): Generator
   for (let j = 0; j < nz; j++) {
     for (let i = 0; i < nx; i++) {
       const k = j * nx + i;
-      vegN[k] = vegEdge(f.veg[k], x0 + i, z0 + j);
+      vegN[k] = vegEdge(f.veg[k], x0 + i, z0 + j, f.cob[k]);
     }
     if ((j & 63) === 63) yield;
   }

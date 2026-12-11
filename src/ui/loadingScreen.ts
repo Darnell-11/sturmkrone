@@ -27,6 +27,7 @@ export class LoadingScreen {
   private tipT = 0;
   private tipI = Math.floor(Math.random() * TIPS.length);
   private last = performance.now();
+  private ending = false;
 
   constructor(parent: HTMLElement = document.body) {
     // Die Seite (index.html) bringt den Ladebildschirm schon mit, damit er sofort erscheint und nicht erst nach dem schweren Aufbau
@@ -87,7 +88,7 @@ export class LoadingScreen {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     // weich nachlaufen, nie rückwärts
-    this.shown += (this.target - this.shown) * Math.min(1, dt * 8);
+    this.shown += (this.target - this.shown) * Math.min(1, dt * (this.ending ? 24 : 8));
     if (this.target - this.shown < 0.002) this.shown = this.target;
     this.bar.style.transform = `scaleX(${this.shown.toFixed(4)})`;
     const v = Math.floor(this.shown * 100);
@@ -102,14 +103,18 @@ export class LoadingScreen {
     this.raf = requestAnimationFrame(this.tick);
   };
 
-  /** Auf 100 % laufen lassen, dann sanft ausblenden und entfernen */
+  /**
+   * Auf 100 % laufen lassen, dann sanft ausblenden und entfernen.
+   * 4.9.6e-Fix2: der Balken läuft am Ende dreimal so schnell aus (höchstens 0,35 s statt 0,9 s), und das Ausblenden (0,4 s) läuft schon ÜBER
+   * dem Hauptmenü – die Schicht ist ab `done` klickdurchlässig (`pointer-events: none`), das Menü ist also sofort bedienbar.
+   */
   async finish() {
     this.set(1, 'Leinen los!');
+    this.ending = true;
     const t0 = performance.now();
-    while (this.shown < 0.999 && performance.now() - t0 < 900) await new Promise((r) => setTimeout(r, 30));
+    while (this.shown < 0.999 && performance.now() - t0 < 350) await new Promise((r) => setTimeout(r, 16));
+    this.shown = 1;
     this.el.classList.add('done');
-    await new Promise((r) => setTimeout(r, 420));
-    cancelAnimationFrame(this.raf);
-    this.el.remove();
+    setTimeout(() => { cancelAnimationFrame(this.raf); this.el.remove(); }, 420);
   }
 }

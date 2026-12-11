@@ -471,13 +471,24 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   };
   // Module nur in der Nähe zeichnen (Fenster, Balkone, Portale sind aus der Ferne kleiner als ein Bildpunkt)
   const modC = mods.map((m) => ({ m, x: def.x + m.boundingSphere!.center.x, z: def.z + m.boundingSphere!.center.z, r: m.boundingSphere!.radius }));
-  const propC = propMeshes.filter((q) => q.near > 0).map((q) => ({ m: q.mesh, near: q.near, x: def.x + q.mesh.boundingSphere!.center.x, z: def.z + q.mesh.boundingSphere!.center.z, r: q.mesh.boundingSphere!.radius }));
+  const propC = propMeshes.filter((q) => q.near > 0).map((q) => ({ m: q.mesh, near: q.near, shade: q.shade, lo: q.lo ?? null, lodR: q.lodRange ?? 0, x: def.x + q.mesh.boundingSphere!.center.x, z: def.z + q.mesh.boundingSphere!.center.z, r: q.mesh.boundingSphere!.radius }));
   let tick = 0;
   town.update = (_dt, clock, _night, cx, cz) => {
     boats(clock, host.seaHeight);
     if (tick++ % 12) return;
     for (let k = 0; k < modC.length; k++) { const q = modC[k], dx = q.x - cx, dz = q.z - cz, lim = MODULE_RANGE + q.r; q.m.visible = dx * dx + dz * dz < lim * lim; }
-    for (let k = 0; k < propC.length; k++) { const q = propC[k], dx = q.x - cx, dz = q.z - cz, lim = q.near + q.r; q.m.visible = dx * dx + dz * dz < lim * lim; }
+    for (let k = 0; k < propC.length; k++) {
+      const q = propC[k], dx = q.x - cx, dz = q.z - cz, d2 = dx * dx + dz * dz, lim = q.near + q.r;
+      const vis = d2 < lim * lim;
+      // 4.9.6e-Fix2: Schatten nur in der Nähe (Felsen, Fässer, Kisten …), ändert kein Programm
+      const cast = !q.shade || d2 < (q.shade + q.r) * (q.shade + q.r);
+      if (q.lo) {
+        // Fern-Stufe: nah das volle Netz, sonst das vereinfachte (gleiches Material)
+        const nearK = d2 < (q.lodR + q.r) * (q.lodR + q.r);
+        q.m.visible = vis && nearK; q.lo.visible = vis && !nearK; q.lo.castShadow = cast;
+      } else q.m.visible = vis;
+      if (q.shade) q.m.castShadow = cast;
+    }
   };
   town.ready = true;
 }

@@ -347,6 +347,9 @@ function landFoe(c: { kind: string; ref: unknown }): Enemy | null {
   return e && e.alive ? e : null;
 }
 
+/** Fix 2: Hindernisse mit beiden halben Seiten darunter (m) zählen nicht für die Kamera (Pfeiler, Säulen, Türpfosten, Balken) */
+const CAM_THIN = 0.38;
+
 export class SeaWorld {
   readonly scene = new Scene();
   /** Silhouetten der Inseln auf HORIZON_LOD */
@@ -5375,7 +5378,7 @@ export class SeaWorld {
     const ld = input.lookDelta();
     const la = input.lookAxis();
     this.footYaw -= ld.x * 0.006 + la.x * 2.4 * dt;
-    this.footPitch = MathUtils.clamp(this.footPitch + ld.y * 0.004 + la.y * 1.5 * dt, 0, FOOT_CAM.pitchMax);
+    this.footPitch = MathUtils.clamp(this.footPitch + ld.y * 0.004 + la.y * 1.5 * dt, FOOT_CAM.pitchLow, FOOT_CAM.pitchMax);
     // 4.9.6c: Mausrad-Zoom nur in der Spanne, die der Kino-Abstand (2,1 … 4,6 m) zulässt – keine toten Rad-Schritte
     this.footDist = MathUtils.clamp(this.footDist + input.zoomDelta() * 0.5, FOOT_DIST_REF * FOOT_CAM.zoomMin, FOOT_DIST_REF * FOOT_CAM.zoomMax);
     const c = this.combat;
@@ -7118,6 +7121,8 @@ export class SeaWorld {
         // Fässer, Kisten, Geländer, Büsche – alles mit `low`) ebenso wenig: die Kamera fährt darüber hinweg, statt an die Figur heranzurücken
         // Kurze Wandstücke zwischen Fenstern und Säulen kennen ihre Oberkante (`camTop`) und zählen trotz kleinem Radius
         if (b.low !== undefined || (b.r < 0.9 && b.camTop === undefined)) continue;
+        // Fix 2: Pfeiler, Säulen, Türpfosten und Balken (beide Seiten unter `CAM_THIN`) verdecken kurz, schieben die Kamera aber nie heran
+        if (b.hw !== undefined && b.hd !== undefined && b.hw < CAM_THIN && b.hd < CAM_THIN) continue;
         const dx = b.x - cx, dz = b.z - cz, br = b.camR ?? b.r;
         if (dx * dx + dz * dz < (r + br) * (r + br)) bl.push(b);
       }
@@ -7180,8 +7185,10 @@ export class SeaWorld {
       const base = t > -Infinity ? t : 0;
       // Dachüberstände und Traufen ragen über den Grundriss hinaus: ab 2,2 m Höhe ein Rand von 0,8 m (4.9.6e-Fix: nicht in Innenräumen –
       // dort zog der Rand jede Wand 0,8 m in den Raum und die Kamera an die Figur)
-      const m = y > base + 2.2 && !this.camRoom ? 0.8 : 0.15;
-      const br = b.camR ?? b.r;
+      // Fix 2: der Rand gilt nur in Traufhöhe (oberste 1,5 m) – vorher machte er jede Hauswand ab 2,2 m einen Meter dick, und die steil
+      // angehobene Kamera fand an einer hohen Wand (Taverne) keinen Platz
+      const br = b.camR ?? b.r, topY = b.camTop ?? b.top ?? base + (br < 3 ? 4.5 : 9);
+      const m = y > base + 2.2 && y > topY - 1.5 && !this.camRoom ? 0.8 : 0.15;
       if (dx * dx + dz * dz > (br + m) * (br + m)) continue;
       let inside = true;
       if (b.hw !== undefined && b.hd !== undefined) {
@@ -7191,7 +7198,7 @@ export class SeaWorld {
       if (!inside) continue;
       // Höhe aus der Größe: Hütten und Mauern ~4,5 m, große Bauten ~9 m. 4.9.6e-Fix: bekannte Oberkante (`top`: Dach, Brüstung, Boden eines
       // begehbaren Baus wie der Kathedrale) geht vor – die Kathedrale galt sonst bis 9 m als fester Klotz und die Kamera steckte in der Figur
-      if (y < (b.camTop ?? b.top ?? base + (br < 3 ? 4.5 : 9))) return true;
+      if (y < topY) return true;
     }
     for (const s of this.camShips) {
       const lz = this.hullLocal(s, x, z);

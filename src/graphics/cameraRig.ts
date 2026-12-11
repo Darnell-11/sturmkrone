@@ -102,6 +102,10 @@ const SWING_BELOW = 2.0;
 /** steilster Blick von oben (Bogenmaß) */
 const MAX_PITCH = 1.35;
 
+/** Fix 2: letzter Ausweg bei voller Mindestlänge – Drehungen um die Senkrechte (rad) und Anhebungen (rad), bevor der Arm kürzer wird */
+const ESC_YAW = [0, 0.5, -0.5, 1, -1] as const;
+const ESC_RAISE = [0, 0.35, 0.7, 1.05, 1.4] as const;
+
 const _dir = new Vector3();
 /** eigene Richtung der Abtastung (`probe` darf die Richtung von `solve` nicht überschreiben) */
 const _pdir = new Vector3();
@@ -265,6 +269,17 @@ export class SpringArm {
     if (this.opts.escape === 'up') {
       for (let k = 0; k < 8 && world.solid(out.x, out.y, out.z); k++) out.y += 0.5;
       return;
+    }
+    // Fix 2: zuerst bei voller Mindestlänge ausweichen – steiler über die Figur, dann zur Seite (Rücken an einer hohen Wand: die Kamera
+    // schaut von schräg oben, statt bis an den Kopf zu rücken); gilt nur mit freier Sicht vom Anker
+    const Lm = Math.max(L, this.opts.hardMin);
+    _p.copy(anchor).addScaledVector(_dir, Lm);
+    for (let i = 0; i < ESC_YAW.length; i++) {
+      const base = swungPoint(anchor, _p, ESC_YAW[i], _s);
+      for (let j = 0; j < ESC_RAISE.length; j++) {
+        const q = ESC_RAISE[j] > 0 ? raisedPoint(anchor, base, ESC_RAISE[j], _r) : base;
+        if (!world.solid(q.x, q.y, q.z) && this.probe(anchor, q, world) >= Lm - 0.05) { out.copy(q); return; }
+      }
     }
     // am Arm entlang zur Figur hin bis zum ersten freien Punkt (`_dir` ist hier die Einheitsrichtung des Arms)
     for (let d = L - 0.25; d > 0.2; d -= 0.25) {

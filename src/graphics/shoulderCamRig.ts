@@ -32,8 +32,9 @@ export interface CamStageSpec {
 
 export const CAM_STAGES: Readonly<Record<CamStage, CamStageSpec>> = Object.freeze({
   // 4.9.6e-Fix (Black-Flag-Kamera): 4,5 / 4,6 m hinter der Figur, Drehpunkt 1,30 m, flacher, leicht heroischer Winkel (Blickpunkt ≈ 1,5 m)
-  explore: Object.freeze({ label: 'Erkundung / Deck', dist: 4.5, fov: 58, height: 1.3, side: 0.5, pitchMin: 0, yawOffset: 0, blend: 0.45 }),
-  melee: Object.freeze({ label: 'Nahkampf', dist: 4.6, fov: 60, height: 1.32, side: 0.4, pitchMin: 0.01, yawOffset: 0, blend: 0.3 }),
+  // Fix 2: Kino-Kamera – Linse unter Schulterhöhe (≈ 1,15 m), Blick ≈ 6° nach oben, Figur links der Bildmitte (Über-die-Schulter-Versatz)
+  explore: Object.freeze({ label: 'Erkundung / Deck', dist: 4.3, fov: 58, height: 1.2, side: 0.62, pitchMin: -0.3, yawOffset: 0, blend: 0.45 }),
+  melee: Object.freeze({ label: 'Nahkampf', dist: 4.6, fov: 60, height: 1.24, side: 0.45, pitchMin: 0, yawOffset: 0, blend: 0.3 }),
   deckBattle: Object.freeze({ label: 'Deckgefecht (diagonal überhöht)', dist: 4.4, fov: 60, height: 2.0, side: 0.75, pitchMin: 0.3, yawOffset: 0.5, blend: 0.5 }),
   helm: Object.freeze({ label: 'Steuerrad-Kommando (erhöhtes Achterdeck)', dist: 0.3, fov: 62, height: 2.2, side: 0, pitchMin: 0.3, yawOffset: 0, blend: 0.35 }),
 });
@@ -46,7 +47,9 @@ export const CAM_STAGES: Readonly<Record<CamStage, CamStageSpec>> = Object.freez
  * Kamera kurz um `stepDip` × Tempo-Anteil (m) und federt kritisch gedämpft (`stepHz`) zurück – Lage UND Blickpunkt gemeinsam, also keine Nickbewegung.
  */
 export const FOOT_CAM = {
-  minDist: 2.5, maxDist: 5.8, pitch: 0.01, pitchMax: 1.0, lookY: 1.5,
+  minDist: 2.5, maxDist: 5.8, pitch: -0.012, pitchMax: 1.0, lookY: 1.64,
+  /** Fix 2: tiefster Winkel mit der Maus (rad, negativ = Linse unter dem Drehpunkt, Blick nach oben) */
+  pitchLow: -0.25,
   zoomMin: 0.66, zoomMax: 1.42,
   stepDip: 0.016, stepHz: 2.6,
 } as const;
@@ -71,7 +74,8 @@ export const CAM_FEEL = {
    * etwas träger (`followSprint`) – die Figur zieht leicht vor, ohne Schaukeln (keine Feder, nur Glättung).
    */
   // 4.9.6e-Fix: Sprint 6,0 – 6,4 m/s (Laufen 3,8 – 4,1): Kick +5° ab 4,4 m/s voll bei 6,0; weichere Nachführung (Black-Flag-Feder)
-  sprintFov: 5, sprintFrom: 4.4, sprintFull: 6.0, dashFov: 7, dashDecay: 5.5, fovCap: 8, follow: 6.5, followSprint: 5,
+  // Fix 2: deutlicher Sprint-Kick (+6,5°) und weicheres Kino-Damping
+  sprintFov: 6.5, sprintFrom: 4.4, sprintFull: 6.0, dashFov: 7, dashDecay: 5.5, fovCap: 8, follow: 4.8, followSprint: 3.8,
 } as const;
 
 /** Was die Welt je Bild meldet */

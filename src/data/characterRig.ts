@@ -564,9 +564,18 @@ export const ROT_BUDGET = {
 export const GAIT_LEAN = Object.freeze({
   from: 2.3, blend: 1.0,
   jog: 3.95, jogDeg: 8,
-  sprint: 6.2, sprintDeg: 16,
-  /** größte Korrektur nach vorn / hinten (rad) */
-  maxUp: 0.12, maxBack: 0.09,
+  sprint: 6.2, sprintDeg: 17.5,
+  /**
+   * größte Korrektur nach vorn / hinten (rad). Fix 2: Der Sprint-Clip läuft mit ≈ 35 – 40° Vorlage – die frühere Grenze von 0,09 rad (5°)
+   * ließ ihn praktisch unverändert. Jetzt reicht sie für ≈ 29° Aufrichten.
+   */
+  maxUp: 0.12, maxBack: 0.5,
+  /** Verstärkung: die Drehung sitzt über der Hüfte, die Linie Hüfte → Hals dreht darum weniger mit als die Summe der Wirbel */
+  gain: 1.15,
+  /** Hals beim Laufen zurück (rad bei vollem Gewicht): der Kopf schaut nach vorn */
+  neckBack: 0.1,
+  /** Verteilung auf Wirbelsäule, Brust, oberen Brustkorb (Summe 1, gleichmäßige Biegung statt Knick) */
+  split: [0.5, 0.3, 0.2] as const,
   /** Mittelung der Clip-Neigung (1/s) und Nachführen der Korrektur (1/s) */
   follow: 2.5, rate: 4,
 });

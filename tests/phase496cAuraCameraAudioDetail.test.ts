@@ -192,22 +192,23 @@ describe('4.9.6c Kino-Schulterkamera', () => {
     }
     // Blick leicht zum Horizont: flacher Grundwinkel der Fußkamera
     expect(FOOT_CAM.pitch).toBeLessThanOrEqual(0.12);
-    // 4.9.6e-Fix: Blickpunkt auf 1,45 – 1,55 m, Linse knapp darunter (leichte, heroische Untersicht von 1 – 4°)
+    // Fix 2: Blickpunkt auf 1,55 – 1,65 m, Linse unter Schulterhöhe (1,05 – 1,3 m): spürbare, heroische Untersicht von 3,5 – 8°
     for (const st of ['explore', 'melee'] as const) {
       const S = CAM_STAGES[st], eye = S.height + Math.sin(Math.max(FOOT_CAM.pitch, S.pitchMin)) * S.dist;
       const look = FOOT_CAM.lookY + (S.height - 1.3) * 0.6;
-      expect(look, st).toBeGreaterThanOrEqual(1.45);
-      expect(look, st).toBeLessThanOrEqual(1.55);
-      expect(eye, st).toBeGreaterThanOrEqual(1.25);
+      expect(look, st).toBeGreaterThanOrEqual(1.55);
+      expect(look, st).toBeLessThanOrEqual(1.65);
+      expect(eye, st).toBeGreaterThanOrEqual(1.05);
+      expect(eye, st).toBeLessThanOrEqual(1.3);
       expect(eye, st).toBeLessThan(look);
       const up = Math.atan2(look - eye, S.dist);
-      expect(up, st).toBeGreaterThan(0.015);
-      expect(up, st).toBeLessThan(0.07);
+      expect(up, st).toBeGreaterThan(0.06);
+      expect(up, st).toBeLessThan(0.14);
     }
     expect(CAM_FEEL.sprintFrom).toBeLessThan(T.sprint);
     expect(CAM_FEEL.sprintFull).toBeLessThanOrEqual(6.0);
     expect(CAM_FEEL.sprintFov).toBeGreaterThanOrEqual(4);
-    expect(CAM_FEEL.sprintFov).toBeLessThanOrEqual(6);
+    expect(CAM_FEEL.sprintFov).toBeLessThanOrEqual(7);
   });
 
   it('Schritt-Impuls: ganz leise Absenkung (≤ 2,4 cm), kritisch gedämpft zurück, nie am Steuerrad', () => {

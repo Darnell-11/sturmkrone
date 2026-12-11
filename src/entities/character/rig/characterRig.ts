@@ -222,6 +222,8 @@ export class CharacterRig {
   /** gemittelte Neigung Hüfte → Hals des Clips (rad; NaN = neu messen) und die laufende Korrektur über Wirbelsäule und Brust (rad) */
   private leanClip = NaN;
   leanCorr = 0;
+  /** Clip-Vorlage (rad, nur Prüfungen) */
+  get leanOfClip() { return this.leanClip; }
   /**
    * 4.6I: Kino-Pose der Ultimate-Regie (`graphics/ultimateCinematics.ts`, Akt 1): Einblendung k (0 … 1), Kauern (m), Vorlage (rad, + vorn),
    * Blick nach oben (rad), Drehung der Brust (rad, + links). Liegt über Clip und Leben, eigene Grenzen (nicht im Budget des Alltags).
@@ -553,7 +555,7 @@ export class CharacterRig {
       _v3.setFromMatrixPosition(ln.matrixWorld).sub(_v2.setFromMatrixPosition(lh.matrixWorld)).applyQuaternion(_qi.copy(_q2).invert());
       const L = Math.atan2(_v3.z, _v3.y);
       this.leanClip = Number.isFinite(this.leanClip) ? this.leanClip + (L - this.leanClip) * Math.min(1, dt * GAIT_LEAN.follow) : L;
-      const d = this.leanTarget - this.leanClip;
+      const d = (this.leanTarget - this.leanClip) * GAIT_LEAN.gain;
       leanWant = (d > GAIT_LEAN.maxUp ? GAIT_LEAN.maxUp : d < -GAIT_LEAN.maxBack ? -GAIT_LEAN.maxBack : d) * this.leanW;
     } else this.leanClip = NaN;
     this.leanCorr += (leanWant - this.leanCorr) * Math.min(1, dt * GAIT_LEAN.rate);
@@ -692,17 +694,21 @@ export class CharacterRig {
       uc.position.addScaledVector(_v, o.chestLift * unit);
       // 4.6G: jede Summe aus Atem, Blick, Haltung und Vorlage hat ihr Budget (ROT_BUDGET) – sonst verdrehte Korkenzieher-Posen
       this.rot(ui, AX_X, this.budget(o.chestPitch + (o.chestFwd - this.chestOut) * 0.4 + o.lookPitch * -sh.upperChest, ROT_BUDGET.upperChestPitch));
+      // Fix 2: Lauf-Vorlage außerhalb des Alltags-Budgets (eigene Grenze `GAIT_LEAN.maxBack/maxUp`)
+      if (this.leanCorr !== 0) this.rot(ui, AX_X, this.leanCorr * GAIT_LEAN.split[2]);
       this.rot(ui, AX_Y, this.budget(o.lookYaw * sh.upperChest, ROT_BUDGET.upperChestYaw));
     }
     // Wirbelsäule und Brust: Blickanteil, Gegenbewegung zur Hüfte, Vorlage (Bereitschaft, Landung)
     const fp = this.figure;
     const contra = this.contraK * fp.contra * this.contraSide * fp.contraCounter;
     this.rot(I.spine, AX_Z, this.budget(o.counterRoll * 0.6 * fp.sway - contra * 0.6, ROT_BUDGET.spineRoll));
-    this.rot(I.spine, AX_X, this.budget((o.chestFwd - this.chestOut) * 0.35 + o.landLean * 0.6 - o.lookPitch * sh.spine + (this.extraPitch + this.leanCorr) * 0.55, ROT_BUDGET.spinePitch));
+    this.rot(I.spine, AX_X, this.budget((o.chestFwd - this.chestOut) * 0.35 + o.landLean * 0.6 - o.lookPitch * sh.spine + this.extraPitch * 0.55, ROT_BUDGET.spinePitch));
+    if (this.leanCorr !== 0) this.rot(I.spine, AX_X, this.leanCorr * GAIT_LEAN.split[0]);
     this.rot(I.spine, AX_Y, this.budget(o.lookYaw * sh.spine, ROT_BUDGET.spineYaw));
     this.rot(I.chest, AX_Z, this.budget(o.counterRoll * 0.4 * fp.sway - contra * 0.4, ROT_BUDGET.chestRoll));
     if (this.walkK > 0.01 && fp.walkCounter) this.rot(I.chest, AX_Y, -this.walkK * fp.walkCounter * this.swing);
-    this.rot(I.chest, AX_X, this.budget((o.chestFwd - this.chestOut) * 0.25 + o.landLean * 0.4 - o.lookPitch * sh.chest + (this.extraPitch + this.leanCorr) * 0.45, ROT_BUDGET.chestPitch));
+    this.rot(I.chest, AX_X, this.budget((o.chestFwd - this.chestOut) * 0.25 + o.landLean * 0.4 - o.lookPitch * sh.chest + this.extraPitch * 0.45, ROT_BUDGET.chestPitch));
+    if (this.leanCorr !== 0) this.rot(I.chest, AX_X, this.leanCorr * GAIT_LEAN.split[1]);
     this.rot(I.chest, AX_Y, this.budget(o.lookYaw * sh.chest, ROT_BUDGET.chestYaw));
     // Block C2.5: Kontrapost – offener Brustkorb und kleine Drehung zum Standbein (der Hals dreht zur Hälfte zurück, der Blick bleibt vorn)
     const cK = this.contraK;
@@ -721,9 +727,12 @@ export class CharacterRig {
       _qb.copy(this.restQ[I.neck]);
       if (ct > 0) _qb.slerp(nk.quaternion, ct);
       nk.quaternion.copy(_qb).multiply(_q.copy(Hr).multiply(_q3).multiply(_qi.copy(Hr).invert()));
-      hd.quaternion.copy(Hr).multiply(_q2.copy(IDQ).slerp(_qd, 1 - sn));
+      // Fix 2: eigener Hilfswert – `_q2` trägt die Drehung des Halters bis zur Beinführung (`legs`), hier überschrieben verdrehte sie die Füße
+      hd.quaternion.copy(Hr).multiply(_q.copy(IDQ).slerp(_qd, 1 - sn));
       this.rot(I.neck, AX_Y, this.budget(o.lookYaw * sh.neck, ROT_BUDGET.neckYaw));
       this.rot(I.neck, AX_X, this.budget(-o.lookPitch * sh.neck, ROT_BUDGET.neckPitch));
+      // Fix 2: beim Laufen Kinn hoch – der Blick geht nach vorn statt zu Boden
+      if (this.leanW > 0) this.rot(I.neck, AX_X, -this.leanW * GAIT_LEAN.neckBack);
     }
     // Gesten im Gespräch: Nicken
     const g = this.gesture(dt, o.idleK);

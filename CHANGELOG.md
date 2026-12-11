@@ -1,5 +1,44 @@
 # Was ist neu
 
+## 4.9.6e – Fix + Fix 2: Ankerglück saniert, aufrechte Laufhaltung, Kino-Kamera, Fern-Felsen (11.12.2026)
+
+**Was du siehst**
+- **Gelände:**
+  - Stützmauern mit Steinschürze um die Patios.
+  - Treppenwangen reichen bis in den Grund und haben eine Endkappe.
+  - Der Kai ist frei, mit Bordstein. Am Steg-Anschluss ist keine Fuge mehr.
+  - Unter den Arkaden läuft ein Sockelband.
+- **Wasser:** Die Bojen haben keine bunten Lichter mehr. Unter Stegen ist kein Wasser mehr zu sehen.
+- **Laufhaltung:**
+  - Beim Joggen läuft die Figur aufrechter, mit rund 7,5° Neigung.
+  - Beim Sprint lehnt sie sich mit rund 15° kräftig nach vorn.
+- **Kamera:**
+  - Die Kamera ist tiefer und heldenhafter und schaut über die Schulter.
+  - Sie ist weich gedämpft, und beim Sprint öffnet sich das Sichtfeld spürbar.
+  - Sie kommt der Figur nie näher als 1,05 m, auch nicht auf der Tavernen-Terrasse, in der Höhle und in engen Gassen.
+  - Dünne Teile wie Wimpel, Seile und Pfosten schieben sie nicht mehr weg.
+- **Palmenhain:**
+  - Die Wiese franst mit Erdflecken in den Sand aus.
+  - An den Palmenfüßen stehen gebogene Grasbüschel und Farne.
+  - Auf Pflaster und Kai wächst kein Gras.
+- **Kathedrale:** Neue Marmor- und Gewebe-Oberflächen.
+
+**Was sich für dich ändert**
+- Gangarten: Gehen 1,7 m/s, Joggen 3,95 m/s, Sprint 6,2 m/s. Die Füße gleiten nicht.
+- Alle Bereiche der Insel sind vom Steg aus erreichbar. Es gibt keine unsichtbaren Wände mehr.
+- Am Steg wird nur noch etwa halb so viel gezeichnet, rund 7 Mio. Dreiecke weniger. Der Ladebildschirm endet ohne Wartepause, der Start bis zum Menü dauert rund 5,4 s.
+- Spielstand, Steuerung, Editor und Klang bleiben unverändert. Es gibt keine neuen Shader und keine Downloads vor dem Menü.
+
+**Technik (für Entwickler)**
+- **Fern-Stufe:** `clusterLod` (`world/anker/meshLod.ts`) bündelt Eckpunkte zu einer Fern-Stufe mit gleichem Material, also ohne neues Programm.
+- **Steuerung in `ankerProps.ts`:**
+  - `LOD`: Kachelgröße und Wechselabstand je Art (Felsen 32 m / 34 m).
+  - `TILE`: eigene Kacheln für dichte Kleinpflanzen.
+  - `SHADE`: Schattenwurf nur in der Nähe. Umgeschaltet wird in der Prop-Schleife von `ankerTown.ts`; `castShadow` erzeugt kein Programm.
+  - `NO_MIRROR`: Diese Arten fehlen in der Planar-Spiegelung.
+- **Laufhaltung:** Die Neigung kommt aus `GAIT_LEAN` (`data/characterRig.ts`) als Laufzeit-Korrektur an Spine/Spine1. Die Mocap-Dateien bleiben unverändert.
+- **Messen:** Bildzeiten nur messen, wenn keine andere Anwendung die Grafikkarte belegt. Dazu den Leistungszähler `GPU Engine … engtype_3D` mit `Get-Counter` prüfen. Immer A/B gegen den letzten Build messen.
+
 ## 4.9.6e – Teil 1e: Black-Flag-Anleger am Hauptsteg, Tavernen-Seitenfenster, Nachtlicht (10.12.2026)
 
 **Was du siehst**

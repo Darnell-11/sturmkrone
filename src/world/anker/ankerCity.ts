@@ -552,7 +552,8 @@ function building(c: CityCtx, l: LotL): void {
     const yaw = Math.atan2(nx, nz);
     // Sockel (Bruchstein, 10 cm vor der Wand, bis 0,55 m über den Boden)
     B.tint(stone, 0.9);
-    band(B, 'stein', a, q, nx, nz, yMin - 1.8, y0 + (arc ? 0 : 0.55), 0.1);
+    // 4.9.6e-Fix2: unter einer Arkade so tief wie der Arkadenboden vorsteht (0,12 m) – sonst schwebt man am Bordstein 12 cm über dem Pflaster
+    band(B, 'stein', a, q, nx, nz, yMin - 1.8, y0 + (arc ? 0 : 0.55), arc ? 0.12 : 0.1);
     // Erdgeschoss: bei Arkaden 2,4 m zurückgesetzt
     const rec = arc ? Math.min(2.4, l.d * 0.3) : 0;
     const ga: P = rec ? [a[0] - nx * rec, a[1] - nz * rec] : a, gq: P = rec ? [q[0] - nx * rec, q[1] - nz * rec] : q;
@@ -606,7 +607,14 @@ function building(c: CityCtx, l: LotL): void {
     }
     B.tint(tintOf(st.ground));
     wall(c, st.ground, ga, gq, nx, nz, y0, y0 + st.h0, opens, rnd);
-    wallBlocker(sink, ga, gq, nx, nz, y1);
+    // 4.9.6e-Fix2: die Seitenwand neben einer Straßen-Arkade ist im Arkadenbereich nur so dick wie die sichtbare Wand – dahinter liegt der
+    // begehbare Arkadengang (der volle 0,8-m-Block stand dort als unsichtbare Wand am Ende der Arkade)
+    const recS = side && st.arcS && ns > 1 ? Math.min(2.4, l.d * 0.3) : 0;
+    if (recS > 0 && L > recS + 0.3) {
+      const atA = i === ns - 1, cut = mix(a, q, atA ? recS / L : 1 - recS / L);
+      wallBlocker(sink, a, cut, nx, nz, y1, atA ? 0.22 : 0.8);
+      wallBlocker(sink, cut, q, nx, nz, y1, atA ? 0.8 : 0.22);
+    } else wallBlocker(sink, ga, gq, nx, nz, y1);
     if (arc) {
       // Arkade: Joche an der Bauflucht, Decke dahinter, Pfeiler als kleine Hindernisse
       const na = Math.max(1, Math.round(L / ARC.W)), aw = L / na;
@@ -614,7 +622,13 @@ function building(c: CityCtx, l: LotL): void {
         const m = mix(a, q, (k + 0.5) / na);
         mod.put('arkade', m[0], y0, m[1], yaw, aw / ARC.W, st.h0 / ARC.H, 1, wood, st.ground === 'putz' ? col : stone);
       }
-      for (let k = 0; k <= na; k++) { const m = mix(a, q, k / na); sink.blockers.push({ x: sink.ox + m[0] - nx * 0.28, z: sink.oz + m[1] - nz * 0.28, r: 0.36 }); }
+      // 4.9.6e-Fix2: Endpfeiler benachbarter Arkaden stehen auf derselben Stelle – nur einmal eintragen
+      for (let k = 0; k <= na; k++) {
+        const m = mix(a, q, k / na), bx = sink.ox + m[0] - nx * 0.28, bz = sink.oz + m[1] - nz * 0.28, nb = sink.blockers.length;
+        let dup = false;
+        if (k === 0 || k === na) for (let j = Math.max(0, nb - 400); j < nb && !dup; j++) { const o = sink.blockers[j]; dup = o.r === 0.36 && o.hw === undefined && Math.abs(o.x - bx) < 0.05 && Math.abs(o.z - bz) < 0.05; }
+        if (!dup) sink.blockers.push({ x: bx, z: bz, r: 0.36 });
+      }
       // Boden der Arkade (Terrakotta-Platten) auf Hausniveau: Laufhöhe und Netz gleich
       // 4.9.6e-1b: bis über die Sockel-Schwelle (10 cm vor der Bauflucht), sonst steht man zwischen den Pfeilern in der Schwelle
       addAnkerFloor([[a[0] + nx * 0.12, a[1] + nz * 0.12], [q[0] + nx * 0.12, q[1] + nz * 0.12], [gq[0], gq[1]], [ga[0], ga[1]]], y0);
