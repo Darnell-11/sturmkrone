@@ -16,7 +16,7 @@ export const GAIT_SPRINT: GaitLevel = 2;
 
 /** Zustand (JSON-tauglich) */
 export interface GaitControlState {
-  /** Grundgangart: 0 Gehen (Standard), 1 Joggen */
+  /** Grundgangart: 0 Gehen, 1 Joggen (4.9.6e-Fix: Standard der Spielfigur, `newGaitControl(1)`) */
   base: 0 | 1;
   /** Gangart-Taste gerade gedrückt, seit `downAt` (ms) */
   held: boolean;

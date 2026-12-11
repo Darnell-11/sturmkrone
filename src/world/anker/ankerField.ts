@@ -106,6 +106,11 @@ export interface AnkerFine {
   dirt: Uint8Array;
   /** Abstand zur Küste × 4 (Land positiv) */
   sd: Int8Array;
+  /**
+   * 4.9.6e-Fix: Zellen (Index der Ecke links unten) quer über einer Stützmauer-Linie – das Geländenetz lässt sie aus, Fundamentstreifen und
+   * Decksteine der Mauer decken sie (ein 1-m-Feld kann keine senkrechte Stufe tragen: das schräge Dreieck lag sonst vor der Mauer)
+   */
+  skip: Uint8Array;
 }
 
 let fine: AnkerFine | null = null;
@@ -122,7 +127,8 @@ export function setAnkerFine(buf: ArrayBuffer): AnkerFine {
   const veg = new Uint8Array(buf, o, n); o += n;
   const dirt = new Uint8Array(buf, o, n); o += n;
   const sd = new Int8Array(buf, o, n);
-  fine = { nx, nz, x0: head[3], z0: head[4], h, cob, veg, dirt, sd };
+  fine = { nx, nz, x0: head[3], z0: head[4], h, cob, veg, dirt, sd, skip: new Uint8Array(n) };
+  settled = false;
   return fine;
 }
 
@@ -175,14 +181,59 @@ export function fineMask(f: AnkerFine, m: ArrayLike<number>, lx: number, lz: num
 }
 
 /** Zusätzliche ebene Böden (Innenräume, Podeste): Vieleck in Inselkoordinaten auf fester Höhe; gewinnen über das Feld */
-export interface AnkerFloor { poly: readonly (readonly [number, number])[]; y: number; x0: number; x1: number; z0: number; z1: number }
+export interface AnkerFloor {
+  poly: readonly (readonly [number, number])[]; y: number; x0: number; x1: number; z0: number; z1: number;
+  /** 4.9.6e-Fix: senkt das Gelände ringsum (Standard); Fundamentstreifen und Decksteine der Stützmauern nicht (sie decken das Feld selbst) */
+  sink: boolean;
+  /** Teil einer Stützmauer (Fundamentstreifen, Decksteine): die Prüfung zählt ihre Außenkanten wie Gelände */
+  wall: boolean;
+}
 const floors: AnkerFloor[] = [];
-export function addAnkerFloor(poly: readonly (readonly [number, number])[], y: number) {
+/** 4.9.6e-Fix: Raster der Böden (8 m) – mit den Stützmauern sind es über tausend, jede Laufhöhe prüfte sonst alle */
+const FLOOR_CELL = 8;
+const floorGrid = new Map<number, AnkerFloor[]>();
+let floorGridN = -1;
+const fkey = (i: number, j: number) => (i + 512) * 1024 + (j + 512);
+function floorsNear(lx: number, lz: number): AnkerFloor[] | undefined {
+  if (floorGridN !== floors.length) {
+    floorGrid.clear();
+    for (const F of floors) {
+      for (let j = Math.floor(F.z0 / FLOOR_CELL); j <= Math.floor(F.z1 / FLOOR_CELL); j++) for (let i = Math.floor(F.x0 / FLOOR_CELL); i <= Math.floor(F.x1 / FLOOR_CELL); i++) {
+        const k = fkey(i, j);
+        let a = floorGrid.get(k);
+        if (!a) floorGrid.set(k, (a = []));
+        a.push(F);
+      }
+    }
+    floorGridN = floors.length;
+  }
+  return floorGrid.get(fkey(Math.floor(lx / FLOOR_CELL), Math.floor(lz / FLOOR_CELL)));
+}
+export function addAnkerFloor(poly: readonly (readonly [number, number])[], y: number, opt?: { sink?: boolean; wall?: boolean }) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const [x, z] of poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  floors.push({ poly, y, x0, x1, z0, z1 });
+  floors.push({ poly, y, x0, x1, z0, z1, sink: opt?.sink ?? true, wall: opt?.wall ?? false });
 }
-export function clearAnkerFloors() { floors.length = 0; }
+/** 4.9.6e-Fix: Böden, unter denen das Gelände abgesenkt wird (ohne Mauerstreifen) – für die Grubenmauern */
+export function ankerSinkFloors(): readonly AnkerFloor[] { return floors.filter((F) => F.sink && !F.wall); }
+export function clearAnkerFloors() { floors.length = 0; floorGridN = -1; settled = false; }
+/**
+ * 4.9.6e-Fix: ab hier (nach dem letzten Absenken, vor Bewuchs und Geländenetz) folgt die Laufhöhe auf Böden und Treppen auch dem sichtbaren
+ * Gelände, wo es höher liegt – am Rand eines Bodens ohne Stützmauer (Gassen-Durchgang, Podest am Hang) steigt das 1-m-Feld schräg über den
+ * Belag, die Figur sank dort bis 0,45 m ein. Vorher bleibt es aus: während des Baus liegt das Gelände unter den Böden noch nicht abgesenkt
+ */
+let settled = false;
+export function settleAnkerGround() { settled = true; }
+/** Boden an einer Stelle (höchster), null = Gelände oder Treppe */
+export function ankerFloorAt(lx: number, lz: number): AnkerFloor | null {
+  const near = floorsNear(lx, lz);
+  if (!near) return null;
+  let best: AnkerFloor | null = null;
+  for (let k = 0; k < near.length; k++) { const F = near[k]; if ((!best || F.y > best.y) && lx >= F.x0 && lx <= F.x1 && lz >= F.z0 && lz <= F.z1 && inPoly(F.poly, lx, lz)) best = F; }
+  return best;
+}
+/** Eine Zelle des Felds für das Geländenetz auslassen (Stützmauer-Linie) */
+export function skipAnkerCell(i: number, j: number) { const f = fine; if (f && i >= 0 && j >= 0 && i < f.nx - 1 && j < f.nz - 1) f.skip[j * f.nx + i] = 1; }
 
 function inPoly(P: readonly (readonly [number, number])[], x: number, z: number): boolean {
   let c = false;
@@ -209,25 +260,35 @@ function polyDist(P: readonly (readonly [number, number])[], x: number, z: numbe
 const SINK_REACH = 1.42;
 /** Gelände liegt mindestens so tief unter einem Boden (Pflaster-Schicht `COB_LIFT` eingerechnet) */
 const SINK_DEPTH = 0.1;
+/**
+ * 4.9.6e-Fix: außerhalb eines Bodens oder einer Treppe wird höchstens so viel abgesenkt (m). Vorher kappte das Absenken jeden Eckpunkt bis
+ * 1,42 m um die Fläche auf Bodenhöhe – am Hang entstanden Gruben bis 3,9 m Tiefe mit senkrechten Pflasterwänden (die „Mulden“ neben der
+ * Domtreppe und an den Türpodesten). Größere Stufen nehmen jetzt Stützmauern auf (`floorWallSteps`), deren Decksteine die Zellen decken.
+ */
+const SINK_SOFT = 0.4;
 
 /**
  * Gelände unter Böden (Arkaden, Patios, Innenräume, Podeste) und Treppen absenken – nach dem Bau der Stadt, VOR dem Geländenetz. Ein Höhenfeld
  * kennt keine Bauten: auf dem Hang ragte das Pflaster sonst durch die Platten einer Arkade oder über die oberen Stufen einer Treppe, und die Figur
  * lief „im“ Boden. Geändert wird das Feld selbst – Laufhöhe und Netz bleiben eins. Mehrfach aufrufbar (senkt nur, was noch zu hoch liegt).
  */
-export function sinkAnkerGround(): number {
+export function sinkAnkerGround(covered: (lx: number, lz: number) => boolean = () => false): number {
   const f = fine;
   if (!f) return 0;
   let n = 0;
   const cap = (i: number, j: number, y: number) => { const k = j * f.nx + i, c = Math.floor(y * 100); if (f.h[k] > c) { f.h[k] = c; n++; } };
+  // außen nur kleine Anpassungen – oder wo ein Bau den Punkt ohnehin verdeckt
+  const capOut = (i: number, j: number, y: number) => { const k = j * f.nx + i; if (f.h[k] * 0.01 - y <= SINK_SOFT || covered(f.x0 + i, f.z0 + j)) cap(i, j, y); };
   const R = SINK_REACH;
   for (const F of floors) {
+    if (!F.sink) continue;
     const i0 = Math.max(0, Math.ceil(F.x0 - R - f.x0)), i1 = Math.min(f.nx - 1, Math.floor(F.x1 + R - f.x0));
     const j0 = Math.max(0, Math.ceil(F.z0 - R - f.z0)), j1 = Math.min(f.nz - 1, Math.floor(F.z1 + R - f.z0));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       // nur wo das Gelände (samt Pflaster-Schicht) den Boden wirklich überragt – Terrassenränder und ebene Höfe bleiben unberührt
       if (f.h[j * f.nx + i] * 0.01 + COB_LIFT <= F.y + 0.005) continue;
-      if (polyDist(F.poly, f.x0 + i, f.z0 + j) <= R) cap(i, j, F.y - SINK_DEPTH);
+      const d = polyDist(F.poly, f.x0 + i, f.z0 + j);
+      if (d <= 0) cap(i, j, F.y - SINK_DEPTH); else if (d <= R) capOut(i, j, F.y - SINK_DEPTH);
     }
   }
   for (const s of ANKER_STAIRS) {
@@ -239,10 +300,19 @@ export function sinkAnkerGround(): number {
       if (l < -R || l > s.len + R || o > w) continue;
       // unter den Stufen knapp unter der Rampe, daneben und an den Enden höchstens auf Rampenhöhe (die Tritte liegen nie darunter)
       const inside = l > 0 && l < s.len && o <= s.hw + 0.05;
-      cap(i, j, s.ay + (s.by - s.ay) * clamp(l / s.len, 0, 1) - (inside ? SINK_DEPTH : 0));
+      const yr = s.ay + (s.by - s.ay) * clamp(l / s.len, 0, 1);
+      if (inside) cap(i, j, yr - SINK_DEPTH); else capOut(i, j, yr);
     }
   }
   return n;
+}
+
+/** 4.9.6e-Fix: Oberkante des sichtbaren Geländenetzes (Grund, darüber die Pflaster-Schicht); −∞, wo das Netz die Zelle auslässt (Stützmauer) */
+function terrainTop(f: AnkerFine, lx: number, lz: number): number {
+  const fx = lx - f.x0, fz = lz - f.z0;
+  if (fx < 0 || fz < 0 || fx >= f.nx - 1 || fz >= f.nz - 1 || f.skip[Math.floor(fz) * f.nx + Math.floor(fx)]) return -Infinity;
+  const y = fineGround(f, lx, lz);
+  return fineMask(f, f.cob, lx, lz) > 0 ? y + COB_LIFT : y;
 }
 
 /** Laufhöhe und Geländehöhe der Insel (Inselkoordinaten; −∞ = offene See) – `WalkIsland.field` */
@@ -250,11 +320,11 @@ export function ankerHeight(lx: number, lz: number): number {
   const f = fine;
   if (!f) { const y = coarseAt(lx, lz); return y < SEA_FLOOR ? -Infinity : y; }
   // der höchste Boden gewinnt (Altarstufen über dem Kirchenboden, Stöße der Wehrgang-Platten)
-  let fy = -Infinity;
-  for (let k = 0; k < floors.length; k++) { const F = floors[k]; if (F.y > fy && lx >= F.x0 && lx <= F.x1 && lz >= F.z0 && lz <= F.z1 && inPoly(F.poly, lx, lz)) fy = F.y; }
-  if (fy > -Infinity) return fy;
+  const F = ankerFloorAt(lx, lz);
   const st = stairHeight(lx, lz);
-  if (st === st) return st;
+  // 4.9.6e-Fix: liegt eine Treppe über einem Boden (Fußstufen auf einem Fundamentstreifen oder Podest), gilt der höhere Tritt
+  if (F) return settled ? Math.max(F.y, st === st ? st : -Infinity, terrainTop(f, lx, lz)) : F.y;
+  if (st === st) return settled ? Math.max(st, terrainTop(f, lx, lz)) : st;
   const y = fineGround(f, lx, lz);
   if (y < SEA_FLOOR) return -Infinity;
   return fineMask(f, f.cob, lx, lz) > 0 ? y + COB_LIFT : y;

@@ -3,7 +3,7 @@
 // Alles Bruchstein (Poly-Haven-Satz) mit tiefem Fuß: nichts schwebt am Hang.
 import { ANKER_GATE, ANKER_LANES, ANKER_SPOTS, ANKER_TERRACES, ANKER_WALL, segDist, type P2 } from '../../data/ankerIsland';
 import type { Blocker, Deck } from '../islandGround';
-import { addAnkerFloor } from './ankerField';
+import { ANKER_STAIRS, addAnkerFloor, ankerFine, ankerFloorAt, ankerSinkFloors, fineGround, fineMask, skipAnkerCell, stairHeight, type AnkerFine } from './ankerField';
 import { type Batch, type RGB, type V3 } from './ankerGeo';
 import type { AnkerLayout, AnkerSink } from './ankerTown';
 
@@ -62,72 +62,415 @@ export function archSlab(B: Batch, mat: string, x: number, y: number, z: number,
   q(T.P(-hw, Hh, hd), T.P(hw, Hh, hd), T.P(hw, Hh, -hd), T.P(-hw, Hh, -hd), [0, 1, 0]);
 }
 
-/** Abstand zur nächsten Gasse/Treppe (ohne Pfad), abzüglich ihrer halben Breite */
-function laneGap(x: number, z: number): number {
-  let m = Infinity;
+/** 4.9.6e-Fix: Stützmauern – ab dieser Stufe (m), Breite von Fundamentstreifen und Decksteinen je Seite (m; deckt jede Zelle des 1-m-Felds quer
+ * über der Mauerlinie), Brüstung ab dieser Höhe (m), ihre Dicke (m), Länge der Mauerabschnitte (m) */
+export const RETAIN = { min: 0.28, band: 1.45, parapet: 0.9, parTh: 0.42, seg: 2 } as const;
+
+/** Kreuzt hier eine Gasse oder Treppe die Kante (Durchgang statt Mauer)? Gassen, die an der Kante entlang laufen, zählen nicht */
+function laneCrossing(x: number, z: number, ex: number, ez: number): boolean {
   for (const L of ANKER_LANES) {
     if (L.trail) continue;
-    for (let i = 1; i < L.pts.length; i++) m = Math.min(m, segDist(x, z, L.pts[i - 1][0], L.pts[i - 1][1], L.pts[i][0], L.pts[i][1]) - L.hw);
+    for (let i = 1; i < L.pts.length; i++) {
+      const [ax, az] = L.pts[i - 1], [bx, bz] = L.pts[i];
+      if (segDist(x, z, ax, az, bx, bz) - L.hw > 0.3) continue;
+      const lx = bx - ax, lz = bz - az, l = Math.hypot(lx, lz) || 1;
+      if (Math.abs((lx * ex + lz * ez) / l) < 0.75) return true;
+    }
+  }
+  return false;
+}
+
+/** Höchster Feldpunkt auf einer Seite (side · n > 0) der Mauerlinie p0 → p1 bis `reach` m (−∞ = keiner) */
+function sideMax(f: AnkerFine, p0: P, p1: P, nx: number, nz: number, side: number, reach: number, lowest = false): number {
+  const ex = p1[0] - p0[0], ez = p1[1] - p0[1], L = Math.hypot(ex, ez) || 1;
+  const i0 = Math.max(0, Math.floor(Math.min(p0[0], p1[0]) - reach - f.x0)), i1 = Math.min(f.nx - 1, Math.ceil(Math.max(p0[0], p1[0]) + reach - f.x0));
+  const j0 = Math.max(0, Math.floor(Math.min(p0[1], p1[1]) - reach - f.z0)), j1 = Math.min(f.nz - 1, Math.ceil(Math.max(p0[1], p1[1]) + reach - f.z0));
+  let m = lowest ? Infinity : -Infinity;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const dx = f.x0 + i - p0[0], dz = f.z0 + j - p0[1], s = (dx * nx + dz * nz) * side, t = (dx * ex + dz * ez) / L;
+    if (s <= 0.02 || s > reach || t < -0.3 || t > L + 0.3) continue;
+    const y = f.h[j * f.nx + i] * 0.01;
+    if (lowest ? y < m : y > m) m = y;
   }
   return m;
 }
 
+/** Zellen quer über der Mauerlinie (Ecken auf beiden Seiten) aus dem Geländenetz nehmen */
+function skipAcross(f: AnkerFine, p0: P, p1: P, nx: number, nz: number) {
+  const ex = p1[0] - p0[0], ez = p1[1] - p0[1], L = Math.hypot(ex, ez) || 1, R = 1.5;
+  const i0 = Math.max(0, Math.floor(Math.min(p0[0], p1[0]) - R - f.x0)), i1 = Math.min(f.nx - 2, Math.ceil(Math.max(p0[0], p1[0]) + R - f.x0));
+  const j0 = Math.max(0, Math.floor(Math.min(p0[1], p1[1]) - R - f.z0)), j1 = Math.min(f.nz - 2, Math.ceil(Math.max(p0[1], p1[1]) + R - f.z0));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    let lo = Infinity, hi = -Infinity;
+    for (const [a, b] of CORNERS) { const s = (f.x0 + i + a - p0[0]) * nx + (f.z0 + j + b - p0[1]) * nz; if (s < lo) lo = s; if (s > hi) hi = s; }
+    if (!(lo < 0 && hi > 0)) continue;
+    const t = ((f.x0 + i + 0.5 - p0[0]) * ex + (f.z0 + j + 0.5 - p0[1]) * ez) / L;
+    if (t < -0.05 || t > L + 0.05) continue;
+    skipAnkerCell(i, j);
+  }
+}
+const CORNERS: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [0, 1], [1, 1]];
+
 /**
- * Kaimauer und Stützmauern: an jeder Terrassenkante, hinter der das Gelände mehr als 0,7 m tiefer liegt, steht eine Bruchsteinmauer vor der
- * Böschung (Kai: 1 m, sonst 0,5 m), oben mit Deckplatten bündig zur Terrasse (dort gilt die Terrassenhöhe auch als Laufhöhe) und – außer am Kai –
- * mit einer niedrigen Brüstung. Gassen und Treppen bleiben offen.
+ * Stützmauern an den Terrassenkanten (4.9.6e-Fix, ersetzt die Mauern nur an tieferem Vorland): an JEDER Kante mit mehr als 28 cm Stufe – egal
+ * ob die Terrasse höher liegt oder der Hang dahinter – steht eine massive Bruchsteinmauer genau auf der Kante. Auf der tiefen Seite liegt ein
+ * Fundamentstreifen, auf der hohen Seite liegen Decksteine (je 1,45 m): beide decken die Zellen des 1-m-Felds quer über der Mauerlinie, die das
+ * Geländenetz auslässt – kein schräges Dreieck vor der Mauer, keine Mulde dahinter, die Stufe ist senkrecht. Ab 0,9 m eine Brüstung (nicht am
+ * Kai). Gassen und Treppen, die die Kante kreuzen, bleiben offen; Häuser an der Kante decken die Stufe selbst.
  */
 export function* edgeWallSteps(B: Batch, sink: AnkerSink, Hh: H, lots: AnkerLayout['lots'], inLot: (x: number, z: number) => boolean): Generator<void, void> {
   void lots;
+  const f = ankerFine();
+  if (!f) return;
   for (const T of ANKER_TERRACES) {
-    const poly = T.poly, n = poly.length, kai = T.id === 'kai';
-    let ar = 0;
-    for (let i = 0; i < n; i++) { const a = poly[i], b = poly[(i + 1) % n]; ar += a[0] * b[1] - b[0] * a[1]; }
-    const sg = ar > 0 ? 1 : -1, off = kai ? 1.0 : 0.5, par = kai ? 0 : 0.9;
-    const nrm = (i: number): [number, number] => { const a = poly[i], b = poly[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [(dz / l) * sg, (-dx / l) * sg]; };
-    const miter = (i: number): [number, number] => {
-      const n1 = nrm((i + n - 1) % n), n2 = nrm(i), k = 1 + n1[0] * n2[0] + n1[1] * n2[1];
-      const s = Math.max(-2.2, Math.min(2.2, 1 / Math.max(0.25, k)));
-      return [poly[i][0] + (n1[0] + n2[0]) * s * off, poly[i][1] + (n1[1] + n2[1]) * s * off];
-    };
-    for (let i = 0; i < n; i++) {
-      const a = poly[i], b = poly[(i + 1) % n], ao = miter(i), bo = miter((i + 1) % n), [nx, nz] = nrm(i);
-      const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ns = Math.max(1, Math.round(L / 2));
-      const yT = (x: number, z: number) => T.y + (T.gx ?? 0) * x + (T.gz ?? 0) * z;
-      let prev = false;
-      for (let k = 0; k < ns; k++) {
-        const t0 = k / ns, t1 = (k + 1) / ns, p0 = lerp2(a, b, t0), p1 = lerp2(a, b, t1), o0 = lerp2(ao, bo, t0), o1 = lerp2(ao, bo, t1);
-        const mx = (p0[0] + p1[0]) / 2, mz = (p0[1] + p1[1]) / 2, y = yT(mx, mz);
-        const out = Math.min(gh(Hh, mx + nx * (off + 0.9), mz + nz * (off + 0.9)), gh(Hh, mx + nx * (off + 2.2), mz + nz * (off + 2.2)));
-        const need = y - out > 0.7 && laneGap(mx + nx * 0.5, mz + nz * 0.5) > 0.5 && !inLot(mx + nx * (off + 0.3), mz + nz * (off + 0.3));
-        if (need) {
-          const yB = Math.min(out, gh(Hh, mx + nx * off, mz + nz * off)) - (kai ? 0.6 : 1.6), yTop = y + par;
-          B.tint(kai ? STONE_D : STONE);
-          B.quad('stein', [o0[0], yB, o0[1]], [o1[0], yB, o1[1]], [o1[0], yTop, o1[1]], [o0[0], yTop, o0[1]], nx, 0, nz);
-          if (!prev) B.quad('stein', [p0[0], yB, p0[1]], [o0[0], yB, o0[1]], [o0[0], yTop, o0[1]], [p0[0], yTop, p0[1]], -(b[0] - a[0]) / L, 0, -(b[1] - a[1]) / L);
-          const pin = par ? 0.42 : 0;
-          const i0: [number, number] = [o0[0] - nx * pin, o0[1] - nz * pin], i1: [number, number] = [o1[0] - nx * pin, o1[1] - nz * pin];
-          // Deckplatten bündig zur Terrasse (Laufhöhe = Terrassenhöhe)
-          B.tint(COPING);
-          B.quad('koralle', [p0[0], y + 0.045, p0[1]], [p1[0], y + 0.045, p1[1]], [i1[0], y + 0.045, i1[1]], [i0[0], y + 0.045, i0[1]], 0, 1, 0);
-          addAnkerFloor([p0, p1, i1, i0], y + 0.04);
-          if (par) {
-            B.tint(STONE);
-            B.quad('stein', [i0[0], y, i0[1]], [i1[0], y, i1[1]], [i1[0], yTop, i1[1]], [i0[0], yTop, i0[1]], -nx, 0, -nz);
-            B.tint(COPING);
-            B.quad('koralle', [i0[0] - nx * 0.05, yTop, i0[1] - nz * 0.05], [i1[0] - nx * 0.05, yTop, i1[1] - nz * 0.05], [o1[0] + nx * 0.05, yTop, o1[1] + nz * 0.05], [o0[0] + nx * 0.05, yTop, o0[1] + nz * 0.05], 0, 1, 0);
-            const dx = p1[0] - p0[0], dz = p1[1] - p0[1], l = Math.hypot(dx, dz);
-            sink.blockers.push({ x: sink.ox + (i0[0] + o1[0]) / 2, z: sink.oz + (i0[1] + o1[1]) / 2, r: Math.hypot(l, 0.42) / 2, hw: l / 2 + 0.05, hd: 0.21, yaw: Math.atan2(-dz, dx), top: yTop });
-          }
-        } else if (prev) {
-          const yB = gh(Hh, p0[0] + nx * off, p0[1] + nz * off) - 1.6;
-          B.tint(STONE);
-          B.quad('stein', [p0[0], yB, p0[1]], [o0[0], yB, o0[1]], [o0[0], y + par, o0[1]], [p0[0], y + par, p0[1]], (b[0] - a[0]) / L, 0, (b[1] - a[1]) / L);
-        }
-        prev = need;
+    const open = (mx: number, mz: number, ex: number, ez: number, nx: number, nz: number) => laneCrossing(mx, mz, ex, ez) || inLot(mx + nx * 0.8, mz + nz * 0.8) || inLot(mx - nx * 0.8, mz - nz * 0.8);
+    yield* retainRing(B, sink, Hh, f, { poly: T.poly, yIn: (x, z) => T.y + (T.gx ?? 0) * x + (T.gz ?? 0) * z, kai: T.id === 'kai', open });
+  }
+}
+
+/** Grundriss aller Laufdecks (Inselkoordinaten, mit 0,6 m Zugabe an den Enden und 0,3 m an den Seiten): `true` = auf oder direkt an einem Deck */
+function deckFootprint(sink: AnkerSink): (x: number, z: number) => boolean {
+  const decks = sink.decks.map((d) => ({ x: d.x - sink.ox, z: d.z - sink.oz, s: Math.sin(d.yaw), c: Math.cos(d.yaw), hl: d.hl + 0.6, hw: d.hw + 0.3 }));
+  return (x, z) => decks.some((d) => { const dx = x - d.x, dz = z - d.z; return Math.abs(dx * d.s + dz * d.c) <= d.hl && Math.abs(dx * d.c - dz * d.s) <= d.hw; });
+}
+
+/** Ein Ring von Stützmauern um eine Fläche (Terrasse, Boden, Treppe) */
+interface RetainRing {
+  poly: readonly P[];
+  /** Höhe der Innenfläche an einer Stelle */
+  yIn: (x: number, z: number) => number;
+  /** Kaimauer: dunkler, ohne Brüstung */
+  kai?: boolean;
+  /**
+   * Innen liegt ein gebauter Belag (Boden, Treppe), kein Gelände: innen weder Decksteine noch Fundamentstreifen, die Höhe innen ist `yIn`.
+   * `pit`: nur Kanten, an denen das Gelände außen höher liegt (Grube um einen Boden)
+   */
+  built?: 'floor' | 'stair';
+  /** Durchgang an dieser Kante (Gasse, Haus, Nachbarboden): keine Mauer */
+  open: (mx: number, mz: number, ex: number, ez: number, nx: number, nz: number) => boolean;
+}
+
+/** Ein Mauerabschnitt p0 → p1 (n zeigt nach außen, `up` = innen höher); `first`/`last` = offene Enden mit Stirnseite */
+interface RetainPiece { p0: P; p1: P; ex: number; ez: number; nx: number; nz: number; up: boolean; yHi: number; yLo: number; par: boolean; first: boolean; last: boolean; kai?: boolean; built?: 'floor' | 'stair'; yIn?: (x: number, z: number) => number; plain?: boolean }
+
+function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): void {
+  const RB = RETAIN.band, { p0, p1, ex, ez, nx, nz, up, yHi, yLo, par, first, last, built } = S, kai = !!S.kai;
+  const hs = up ? -1 : 1, hx = nx * hs, hz = nz * hs;
+  // Abschnitte überlappen an Ecken leicht (sonst Keile ohne Deckung)
+  const q0: P = [p0[0] - ex * (first ? 0.5 : 0), p0[1] - ez * (first ? 0.5 : 0)], q1: P = [p1[0] + ex * (last ? 0.5 : 0), p1[1] + ez * (last ? 0.5 : 0)];
+  // 4.9.6e-Fix: liegt vor der Mauer Wasser (tiefster Feldpunkt im Fundamentstreifen unter −0,3 m: Kaimauer), liegt der Streifen unter
+  // Wasser (knapp darüber schwebte er als grauer Streifen); vor Strand bleibt er auf dem Sand
+  const sea = yLo < 0.3 && sideMax(f, p0, p1, nx, nz, -hs, RB + 0.15, true) < -0.3;
+  // Decksteine 7,5 cm über der Kante: das Pflaster (+4 cm) und die Wiesendecke (+3 cm) deckten das Band sonst zellweise zu (Sägezahn)
+  const yC = yHi + 0.075, yA = sea ? Math.min(yLo + 0.05, -0.45) : yLo + 0.05, yF = Math.min(yLo, yA) - 0.8, yTop = par ? yHi + RETAIN.parapet : yC;
+  // über tieferem Gelände folgt die Mauerkrone einer Treppe ihrer Neigung (sonst stünde sie halb über, halb unter den Stufen)
+  const slope = built === 'stair' && up && !!S.yIn, t0 = slope ? S.yIn!(q0[0], q0[1]) + 0.045 : yTop, t1 = slope ? S.yIn!(q1[0], q1[1]) + 0.045 : yTop;
+  const H0: P = [q0[0] + hx * RB, q0[1] + hz * RB], H1: P = [q1[0] + hx * RB, q1[1] + hz * RB];
+  const L0: P = [q0[0] - hx * RB, q0[1] - hz * RB], L1: P = [q1[0] - hx * RB, q1[1] - hz * RB];
+  // innen ein Belag: die tiefe bzw. hohe Seite innen deckt er selbst
+  const apron = !built || up, coping = !built || !up;
+  // Mauerfront zur tiefen Seite
+  B.tint(kai ? STONE_D : STONE);
+  B.quad('stein', [q0[0], yF, q0[1]], [q1[0], yF, q1[1]], [q1[0], t1, q1[1]], [q0[0], t0, q0[1]], -hx, 0, -hz);
+  // Fundamentstreifen (tiefe Seite) und Decksteine (hohe Seite)
+  if (apron) {
+    // auf Pflaster liegt der Streifen als Pflaster (gleiche Weltkoordinaten-UV wie das Gelände) – helle Steinbänder lasen sich als lose Platten
+    const am: P = [(L0[0] + L1[0] + q0[0] + q1[0]) / 4, (L0[1] + L1[1] + q0[1] + q1[1]) / 4];
+    if (fineMask(f, f.cob, am[0], am[1]) > 0) { B.tint([1, 1, 1]); B.quad('pflaster', [L0[0], yA, L0[1]], [q0[0], yA, q0[1]], [q1[0], yA, q1[1]], [L1[0], yA, L1[1]], 0, 1, 0, [L0[0] / 3, L0[1] / 3, q0[0] / 3, q0[1] / 3, q1[0] / 3, q1[1] / 3, L1[0] / 3, L1[1] / 3]); B.tint(STONE_D); }
+    else { B.tint(STONE_D); B.quad('stein', [L0[0], yA, L0[1]], [q0[0], yA, q0[1]], [q1[0], yA, q1[1]], [L1[0], yA, L1[1]], 0, 1, 0); }
+    if (yA > 0.5) addAnkerFloor([L0, q0, q1, L1], yA, { sink: false, wall: true });
+    // Außenkante bis in den Grund: am fallenden Hang schwebt der Streifen sonst
+    B.quad('stein', [L0[0], yA - 1.1, L0[1]], [L1[0], yA - 1.1, L1[1]], [L1[0], yA, L1[1]], [L0[0], yA, L0[1]], -hx, 0, -hz);
+  }
+  const pin = par ? RETAIN.parTh : 0;
+  const I0: P = [q0[0] + hx * pin, q0[1] + hz * pin], I1: P = [q1[0] + hx * pin, q1[1] + hz * pin];
+  if (coping) {
+    // Hang-Mauern ohne helle Decksteine: am unregelmäßigen Hang lasen sich die Bänder als verstreute Fliesen
+    if (S.plain) { B.tint(STONE_D); B.quad('stein', [I0[0], yC, I0[1]], [I1[0], yC, I1[1]], [H1[0], yC, H1[1]], [H0[0], yC, H0[1]], 0, 1, 0); }
+    else { B.tint(COPING); B.quad('koralle', [I0[0], yC, I0[1]], [I1[0], yC, I1[1]], [H1[0], yC, H1[1]], [H0[0], yC, H0[1]], 0, 1, 0); }
+    addAnkerFloor([I0, I1, H1, H0], yC, { sink: false, wall: true });
+    B.tint(STONE);
+    B.quad('stein', [H0[0], yC - 1.1, H0[1]], [H1[0], yC - 1.1, H1[1]], [H1[0], yC, H1[1]], [H0[0], yC, H0[1]], hx, 0, hz);
+  }
+  if (par) {
+    B.tint(STONE);
+    B.quad('stein', [I0[0], yHi, I0[1]], [I1[0], yHi, I1[1]], [I1[0], yTop, I1[1]], [I0[0], yTop, I0[1]], hx, 0, hz);
+    B.tint(COPING);
+    B.quad('koralle', [q0[0] - hx * 0.05, yTop, q0[1] - hz * 0.05], [q1[0] - hx * 0.05, yTop, q1[1] - hz * 0.05], [I1[0] + hx * 0.02, yTop, I1[1] + hz * 0.02], [I0[0] + hx * 0.02, yTop, I0[1] + hz * 0.02], 0, 1, 0);
+    const l = Math.hypot(q1[0] - q0[0], q1[1] - q0[1]);
+    sink.blockers.push({ x: sink.ox + (q0[0] + I1[0]) / 2, z: sink.oz + (q0[1] + I1[1]) / 2, r: Math.hypot(l, pin) / 2, hw: l / 2 + 0.05, hd: pin / 2, yaw: Math.atan2(-(q1[1] - q0[1]), q1[0] - q0[0]), top: yTop });
+  }
+  // Stirnseiten an offenen Enden (Gassen, Häuser, flache Kanten)
+  B.tint(STONE);
+  // (zum Meer hin liegt der Fundamentstreifen unter Wasser: die Stirn deckt nur die Mauer, sonst ragt eine Platte ins Wasser)
+  const e0: P = apron && !sea ? L0 : q0, e1: P = apron && !sea ? L1 : q1, f0: P = coping ? H0 : q0, f1: P = coping ? H1 : q1;
+  if (first) B.quad('stein', [e0[0], yF, e0[1]], [f0[0], yF, f0[1]], [f0[0], t0, f0[1]], [e0[0], t0, e0[1]], -ex, 0, -ez);
+  if (last) B.quad('stein', [f1[0], yF, f1[1]], [e1[0], yF, e1[1]], [e1[0], t1, e1[1]], [f1[0], t1, f1[1]], ex, 0, ez);
+  skipAcross(f, p0, p1, nx, nz);
+  // 4.9.6e-Fix: zum Meer hin endet das Gelände an der Mauer – Feldpunkte im Fundamentstreifen unter den Streifen senken (sonst ragten
+  // schräge Geländedreiecke vor der Kaimauer aus dem Wasser, und die Laufhöhe lief dort schräg ins Meer)
+  if (sea) clampSide(f, q0, q1, ex, ez, -hx, -hz, RB + 0.6, yA - 0.1);
+  (sink.edges ??= []).push([p0[0], p0[1], p1[0], p1[1]]);
+}
+
+/** Feldpunkte auf einer Seite einer Kante zur Rampe heben: Höhe ≥ yTop − k · Abstand (Dünen statt Mauerstücken am Strand) */
+function rampSide(f: AnkerFine, a: P, b: P, ex: number, ez: number, sx: number, sz: number, w: number, yTop: number, k: number): void {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const xs = [a[0], b[0], a[0] + sx * w, b[0] + sx * w], zs = [a[1], b[1], a[1] + sz * w, b[1] + sz * w];
+  const i0 = Math.max(0, Math.floor(Math.min(...xs) - f.x0) - 1), i1 = Math.min(f.nx - 1, Math.ceil(Math.max(...xs) - f.x0) + 1);
+  const j0 = Math.max(0, Math.floor(Math.min(...zs) - f.z0) - 1), j1 = Math.min(f.nz - 1, Math.ceil(Math.max(...zs) - f.z0) + 1);
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const dx = f.x0 + i - a[0], dz = f.z0 + j - a[1], u = dx * ex + dz * ez, s = dx * sx + dz * sz;
+    if (s < -0.6 || s > w) continue;
+    // an den Enden weich auslaufen (kein Keil quer zum Strand)
+    const end = u < 0 ? -u : u > L ? u - L : 0;
+    if (end > 1.5) continue;
+    const y = Math.round((yTop - k * Math.max(0, s) - end * 0.5) * 100), q = j * f.nx + i;
+    if (f.h[q] < y) f.h[q] = y;
+  }
+}
+
+/** Feldpunkte auf einer Seite einer Mauerlinie (Richtung (sx, sz), Breite w) auf höchstens yMax senken */
+function clampSide(f: AnkerFine, a: P, b: P, ex: number, ez: number, sx: number, sz: number, w: number, yMax: number): void {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]), lim = Math.round(yMax * 100);
+  const xs = [a[0], b[0], a[0] + sx * w, b[0] + sx * w], zs = [a[1], b[1], a[1] + sz * w, b[1] + sz * w];
+  const i0 = Math.max(0, Math.floor(Math.min(...xs) - f.x0)), i1 = Math.min(f.nx - 1, Math.ceil(Math.max(...xs) - f.x0));
+  const j0 = Math.max(0, Math.floor(Math.min(...zs) - f.z0)), j1 = Math.min(f.nz - 1, Math.ceil(Math.max(...zs) - f.z0));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const dx = f.x0 + i - a[0], dz = f.z0 + j - a[1], u = dx * ex + dz * ez, s = dx * sx + dz * sz;
+    if (u < -0.3 || u > L + 0.3 || s < 0.05 || s > w) continue;
+    const k = j * f.nx + i;
+    if (f.h[k] > lim) f.h[k] = lim;
+  }
+}
+
+function* retainRing(B: Batch, sink: AnkerSink, Hh: H, f: AnkerFine, R: RetainRing): Generator<void, void> {
+  const RB = RETAIN.band, poly = R.poly, n = poly.length, kai = !!R.kai, built = R.built;
+  let ar = 0;
+  for (let i = 0; i < n; i++) { const a = poly[i], b = poly[(i + 1) % n]; ar += a[0] * b[1] - b[0] * a[1]; }
+  const sg = ar > 0 ? 1 : -1;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < 0.2) continue;
+    const ex = (b[0] - a[0]) / L, ez = (b[1] - a[1]) / L, nx = ez * sg, nz = -ex * sg;
+    const ns = Math.max(1, Math.round(L / RETAIN.seg));
+    // Abschnitte: Stufe (+ = Innenfläche höher), Höhen beider Seiten aus den Feldpunkten
+    const segs: (RetainPiece | null)[] = [];
+    for (let k = 0; k < ns; k++) {
+      const p0 = lerp2(a, b, k / ns), p1 = lerp2(a, b, (k + 1) / ns), mx = (p0[0] + p1[0]) / 2, mz = (p0[1] + p1[1]) / 2;
+      const yIn = R.yIn(mx, mz), out = gh(Hh, mx + nx * 1.9, mz + nz * 1.9);
+      const d = yIn - out;
+      const want = Math.abs(d) > RETAIN.min;
+      if (!want || R.open(mx, mz, ex, ez, nx, nz)) { segs.push(null); continue; }
+      const up = d > 0, hs = up ? -1 : 1;
+      let yHi: number, yLo: number;
+      if (built) {
+        // innen der Belag selbst, außen das höchste Gelände im Streifen
+        const side = sideMax(f, p0, p1, nx, nz, 1, RB + 0.15);
+        if (up) { yHi = yIn; yLo = side > -Infinity ? side : out; } else { yHi = Math.max(side, out); yLo = yIn; }
+      } else {
+        const hiF = sideMax(f, p0, p1, nx, nz, hs, RB + 0.15), loF = sideMax(f, p0, p1, nx, nz, -hs, RB + 0.15);
+        yHi = Math.max(hiF, up ? yIn : out); yLo = loF > -Infinity ? loF : up ? out : yIn;
       }
-      yield;
+      // Brüstung auf der hohen Seite – nie auf einem Belag (sie verengte die Treppe)
+      segs.push({ p0, p1, ex, ez, nx, nz, up, yHi, yLo, par: !kai && !(built === 'stair' && up) && yHi - yLo > RETAIN.parapet, first: false, last: false, kai, built, yIn: R.yIn });
     }
+    for (let k = 0; k < segs.length; k++) {
+      const S = segs[k];
+      if (!S) continue;
+      S.first = k === 0 || !segs[k - 1]; S.last = k === segs.length - 1 || !segs[k + 1];
+      retainPiece(B, sink, f, S);
+    }
+    yield;
+  }
+}
+
+/** Steilste zulässige Feldkante in der Stadt (m je Meter); darüber setzt `fieldStepSteps` eine Stützmauer */
+export const FIELD_STEP = 0.45;
+
+/**
+ * 4.9.6e-Fix: Abschluss-Durchlauf über das fertige Feld (nach dem Absenken, vor dem Geländenetz): jede verbliebene Kante zwischen zwei
+ * Feldpunkten mit mehr als `FIELD_STEP` Höhenunterschied – Ränder der Hallenböden, Kappen der Stadt-Grundfläche, Hangkanten am Stadtrand –
+ * bekommt eine Stützmauer. Die Linie entsteht wie bei Marching Squares durch die Mitten der steilen Zellkanten, gerade Stücke werden
+ * zusammengefasst. Zellen unter Bauten, Böden und Treppen bleiben aus (die decken sich selbst).
+ */
+/** Douglas-Peucker: Linienzug mit höchstens `tol` Abweichung vereinfachen (geschlossene Züge über den fernsten Punkt geteilt) */
+function simplifyLine(line: P[], tol: number): P[] {
+  if (line.length < 3) return line.slice();
+  const keep = new Uint8Array(line.length);
+  keep[0] = keep[line.length - 1] = 1;
+  const stack: [number, number][] = [[0, line.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    if (b - a < 2) continue;
+    const A = line[a], Bp = line[b], ex = Bp[0] - A[0], ez = Bp[1] - A[1], L = Math.hypot(ex, ez);
+    let best = -1, bi = -1;
+    for (let q = a + 1; q < b; q++) {
+      const d = L < 1e-6 ? Math.hypot(line[q][0] - A[0], line[q][1] - A[1]) : Math.abs((line[q][0] - A[0]) * ez - (line[q][1] - A[1]) * ex) / L;
+      if (d > best) { best = d; bi = q; }
+    }
+    if (best > tol) { keep[bi] = 1; stack.push([a, bi], [bi, b]); }
+  }
+  return line.filter((_, q) => keep[q]);
+}
+
+export function* fieldStepSteps(B: Batch, sink: AnkerSink, inTown: (x: number, z: number) => boolean, covered: (x: number, z: number) => boolean): Generator<void, void> {
+  const f = ankerFine();
+  if (!f) return;
+  const { nx, x0, z0, h } = f, lim = FIELD_STEP * 100;
+  // eine Kante ist eine Stufe, wenn der Höhensprung in DIESER Zelle liegt – gleichmäßig steile Hänge (davor und dahinter ebenso steil) bleiben Hang
+  const cliff = (a: number, b: number): boolean => {
+    const d = h[b] - h[a];
+    if (Math.abs(d) <= lim) return false;
+    const st = b - a, pa = a - st, pb = b + st;
+    if (pa < 0 || pb >= h.length) return true;
+    return !(Math.abs(h[a] - h[pa]) > lim * 0.6 && Math.abs(h[pb] - h[b]) > lim * 0.6);
+  };
+  // 4.9.6e-Fix: auch Laufdecks (Rampen, Brücken) decken ihre Kante selbst – sonst stand am oberen Ende der Bastions-Rampe eine Stufenmauer
+  // mit Brüstung quer über dem Aufgang (die Bastion war nicht mehr erreichbar)
+  const onDeck = deckFootprint(sink);
+  const coverAt = (x: number, z: number) => covered(x, z) || !!ankerFloorAt(x, z) || stairHeight(x, z) === stairHeight(x, z) || onDeck(x, z);
+  // Mitten der steilen Kanten: Schlüssel je Kante (waagrecht: 2k, senkrecht: 2k + 1)
+  const i0 = Math.max(0, Math.floor(-130 - x0)), i1 = Math.min(f.nx - 2, Math.ceil(125 - x0)), j0 = Math.max(0, Math.floor(-190 - z0)), j1 = Math.min(f.nz - 2, Math.ceil(80 - z0));
+  const segs: [number, number, number, number][] = [];
+  for (let j = j0; j <= j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      const k = j * nx + i;
+      if (f.skip[k]) continue;
+      const cx = x0 + i + 0.5, cz = z0 + j + 0.5;
+      if (!inTown(cx, cz)) continue;
+      const c = [k, k + 1, k + 1 + nx, k + nx], X = [x0 + i, x0 + i + 1, x0 + i + 1, x0 + i], Z = [z0 + j, z0 + j, z0 + j + 1, z0 + j + 1];
+      let cov = false;
+      for (let e = 0; e < 4 && !cov; e++) cov = coverAt(X[e], Z[e]);
+      if (cov) continue;
+      const mids: [number, number][] = [];
+      for (let e = 0; e < 4; e++) { const a = c[e], b = c[(e + 1) & 3]; if (cliff(a, b)) mids.push([(X[e] + X[(e + 1) & 3]) / 2, (Z[e] + Z[(e + 1) & 3]) / 2]); }
+      if (mids.length === 2) segs.push([mids[0][0], mids[0][1], mids[1][0], mids[1][1]]);
+      else if (mids.length === 4) { segs.push([mids[0][0], mids[0][1], mids[1][0], mids[1][1]]); segs.push([mids[2][0], mids[2][1], mids[3][0], mids[3][1]]); }
+      else if (mids.length === 3) segs.push([mids[0][0], mids[0][1], mids[2][0], mids[2][1]]);
+    }
+    if ((j & 31) === 0) yield;
+  }
+  // zu Linien verketten (Endpunkte liegen auf Kantenmitten: exakt gleich)
+  const key = (x: number, z: number) => Math.round(x * 2) * 100003 + Math.round(z * 2);
+  const at = new Map<number, number[]>();
+  segs.forEach((s, n) => { for (const [x, z] of [[s[0], s[1]], [s[2], s[3]]]) { const q = key(x, z); const a = at.get(q); if (a) a.push(n); else at.set(q, [n]); } });
+  const used = new Uint8Array(segs.length);
+  const chains: P[][] = [];
+  for (let s0 = 0; s0 < segs.length; s0++) {
+    if (used[s0]) continue;
+    used[s0] = 1;
+    const line: P[] = [[segs[s0][0], segs[s0][1]], [segs[s0][2], segs[s0][3]]];
+    for (const dir of [1, 0]) {
+      for (;;) {
+        const end = dir ? line[line.length - 1] : line[0];
+        const nb = (at.get(key(end[0], end[1])) ?? []).find((m) => !used[m]);
+        if (nb === undefined) break;
+        used[nb] = 1;
+        const s = segs[nb], far: P = key(s[0], s[1]) === key(end[0], end[1]) ? [s[2], s[3]] : [s[0], s[1]];
+        if (dir) line.push(far); else line.unshift(far);
+      }
+    }
+    chains.push(line);
+  }
+  // gerade Stücke zusammenfassen und als Mauern bauen
+  let built = 0;
+  for (const line of chains) {
+    // kurze Stücke (einzelne steile Zellen) bleiben Hang – als Mauer wären es Stümpfe
+    let len = 0;
+    for (let q = 1; q < line.length; q++) len += Math.hypot(line[q][0] - line[q - 1][0], line[q][1] - line[q - 1][1]);
+    if (len < 1.5) continue;
+    // die Kantenmitten des 1-m-Rasters bilden an schrägen Kanten eine Säge – zur Linie glätten (Abweichung ≤ 0,65 m, innerhalb der
+    // 1,45-m-Bänder von Fundament und Decksteinen) und danach wieder in Stücke ≤ RETAIN.seg teilen (Höhen je Stück)
+    const simple = simplifyLine(line, 0.65), pts: P[] = [simple[0]];
+    for (let q = 1; q < simple.length; q++) {
+      const a = simple[q - 1], b = simple[q], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / RETAIN.seg));
+      for (let t = 1; t <= n; t++) pts.push([a[0] + ((b[0] - a[0]) * t) / n, a[1] + ((b[1] - a[1]) * t) / n]);
+    }
+    // erst alle Stücke der Linie am unveränderten Feld beurteilen, dann Dünen anheben, dann Mauern bauen (eine Düne hob sonst die tiefe
+    // Seite des Nachbarstücks an, und dort blieb ein kurzer Mauerstumpf im Sand)
+    const ramps: (() => void)[] = [], walls: RetainPiece[] = [];
+    for (let q = 1; q < pts.length; q++) {
+      const p0 = pts[q - 1], p1 = pts[q], L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      if (L < 0.2) continue;
+      const ex = (p1[0] - p0[0]) / L, ez = (p1[1] - p0[1]) / L, nx = ez, nz = -ex, mx = (p0[0] + p1[0]) / 2, mz = (p0[1] + p1[1]) / 2;
+      const yA = fineGround(f, mx + nx * 0.6, mz + nz * 0.6), yB = fineGround(f, mx - nx * 0.6, mz - nz * 0.6);
+      if (!(Math.abs(yA - yB) > RETAIN.min)) continue;
+      // `n` zeigt nach außen, innen (−n) liegt hier die hohe Seite, wenn up
+      const up = yB > yA, hs = up ? -1 : 1;
+      const yHi = sideMax(f, p0, p1, nx, nz, hs, RETAIN.band + 0.15), yLo = sideMax(f, p0, p1, nx, nz, -hs, RETAIN.band + 0.15);
+      if (!(yHi > -Infinity && yLo > -Infinity) || yHi - yLo < RETAIN.min) continue;
+      // zum Strand hin (tiefe Seite Sand knapp über dem Wasser, hohe Seite ungepflastert): kein Mauerstück mitten im Sand, sondern eine
+      // Düne – das Feld auf der tiefen Seite steigt bis an die Kante an (höchstens 42 % Neigung)
+      if (yLo < 0.6 && sideMax(f, p0, p1, nx, nz, -hs, RETAIN.band + 0.15, true) >= -0.3 && fineMask(f, f.cob, mx - nx * hs * 1.2, mz - nz * hs * 1.2) <= 0) {
+        ramps.push(() => rampSide(f, p0, p1, ex, ez, -nx * hs, -nz * hs, (yHi - yLo) / 0.42 + 0.5, yHi, 0.42));
+        continue;
+      }
+      walls.push({ p0, p1, ex, ez, nx, nz, up, yHi, yLo, par: yHi - yLo > RETAIN.parapet && yLo > 0.3, first: q === 1, last: q === pts.length - 1, plain: true, kai: yLo <= 0.3 });
+    }
+    for (const r of ramps) r();
+    for (const w of walls) {
+      retainPiece(B, sink, f, w);
+      if (++built % 40 === 0) yield;
+    }
+  }
+}
+
+/**
+ * 4.9.6e-Fix: Stützmauern um Böden und Treppen, die in den Hang geschnitten sind – statt der Gruben, die das Absenken des Geländes riss. Die
+ * Mauer steht genau an der Kante des Belags, außen liegen Decksteine (ab 0,9 m mit Brüstung); Treppen über tieferem Gelände bekommen eine
+ * Mauerfront mit Fundamentstreifen. Häuser, Nachbarböden und kreuzende Gassen bleiben offen. Läuft VOR `sinkAnkerGround`.
+ */
+export function* floorWallSteps(B: Batch, sink: AnkerSink, Hh: H, inLot: (x: number, z: number) => boolean, inHall: (x: number, z: number) => boolean): Generator<void, void> {
+  const f = ankerFine();
+  if (!f) return;
+  // 4.9.6e-Fix: wo ein Laufdeck (Rampe, Brücke) an den Boden anschließt, bleibt die Kante offen (die Bastion hatte eine Brüstung quer über dem Rampenkopf)
+  const onDeck = deckFootprint(sink);
+  for (const F of ankerSinkFloors()) {
+    let cx = 0, cz = 0, ar = 0;
+    for (let i = 0; i < F.poly.length; i++) { const a = F.poly[i], b = F.poly[(i + 1) % F.poly.length]; ar += a[0] * b[1] - b[0] * a[1]; cx += a[0]; cz += a[1]; }
+    cx /= F.poly.length; cz /= F.poly.length;
+    if (Math.abs(ar) / 2 < 1.2 || inHall(cx, cz)) continue;
+    const open = (mx: number, mz: number, ex: number, ez: number, nx: number, nz: number) => {
+      const ox = mx + nx * 0.8, oz = mz + nz * 0.8;
+      if (inLot(ox, oz) || inHall(ox, oz) || laneCrossing(mx, mz, ex, ez) || onDeck(ox, oz)) return true;
+      if (stairHeight(ox, oz) === stairHeight(ox, oz)) return true;
+      const N = ankerFloorAt(ox, oz);
+      return !!N && N !== F;
+    };
+    yield* retainRing(B, sink, Hh, f, { poly: F.poly, yIn: () => F.y, built: 'floor', open });
+  }
+  for (const s of ANKER_STAIRS) {
+    const ux = (s.bx - s.ax) / s.len, uz = (s.bz - s.az) / s.len, px = -uz, pz = ux, w = s.hw + 0.06;
+    const poly: P[] = [[s.ax + px * w, s.az + pz * w], [s.bx + px * w, s.bz + pz * w], [s.bx - px * w, s.bz - pz * w], [s.ax - px * w, s.az - pz * w]];
+    const yIn = (x: number, z: number) => s.ay + (s.by - s.ay) * Math.max(0, Math.min(1, ((x - s.ax) * ux + (z - s.az) * uz) / s.len));
+    // nur die Wangen (Längsseiten); die Enden schließen an Gasse oder Podest an
+    const open = (mx: number, mz: number, ex: number, ez: number, nx: number, nz: number) => {
+      if (Math.abs(ex * ux + ez * uz) < 0.7) return true;
+      const ox = mx + nx * 0.8, oz = mz + nz * 0.8;
+      return inLot(ox, oz) || inHall(ox, oz) || !!ankerFloorAt(ox, oz) || stairHeight(ox, oz) === stairHeight(ox, oz);
+    };
+    yield* retainRing(B, sink, Hh, f, { poly, yIn, built: 'stair', open });
+  }
+}
+
+/**
+ * 4.9.6e-Fix: Stützmauern an den freien Rändern der Patios (Terrakotta-Böden aus `propSteps`, die erst nach `floorWallSteps` entstehen).
+ * Offen bleiben Ränder an Häusern, Gassen, Treppen, Laufdecks und anderen Böden – wie bei `floorWallSteps`.
+ */
+export function* patioWallSteps(B: Batch, sink: AnkerSink, Hh: H, patios: readonly { poly: readonly (readonly [number, number])[]; y: number }[], inLot: (x: number, z: number) => boolean): Generator<void, void> {
+  const f = ankerFine();
+  if (!f) return;
+  const onDeck = deckFootprint(sink);
+  for (const P of patios) {
+    const open = (mx: number, mz: number, ex: number, ez: number, nx: number, nz: number) => {
+      const ox = mx + nx * 0.8, oz = mz + nz * 0.8;
+      if (inLot(ox, oz) || laneCrossing(mx, mz, ex, ez) || onDeck(ox, oz)) return true;
+      if (stairHeight(ox, oz) === stairHeight(ox, oz)) return true;
+      const N = ankerFloorAt(ox, oz);
+      return !!N && N.poly !== P.poly;
+    };
+    yield* retainRing(B, sink, Hh, f, { poly: P.poly as P[], yIn: () => P.y, built: 'floor', open });
   }
 }
 
@@ -204,11 +547,23 @@ function wallStair(B: Batch, sink: AnkerSink, Hh: H, fx: number, fz: number, tx:
   for (let k = 0; k < n; k++) {
     const t0 = k / n, t1 = (k + 1) / n, y = y0 + ((yTop - y0) * (k + 1)) / n;
     const A = (t: number, o: number, yy: number): V3 => [fx + dx * t + px * o, yy, fz + dz * t + pz * o];
+    const A2 = (t: number, o: number): [number, number] => [fx + dx * t + px * o, fz + dz * t + pz * o];
     B.quad('koralle', A(t0, -w / 2, y), A(t1, -w / 2, y), A(t1, w / 2, y), A(t0, w / 2, y), 0, 1, 0);
     // Laufhöhe = Tritt (das Deck darunter ist nur die Rampe: ohne die Tritt-Böden sanken die Füße bis 0,19 m in jede Stufe)
     addAnkerFloor([A(t0, -w / 2, y), A(t1, -w / 2, y), A(t1, w / 2, y), A(t0, w / 2, y)].map((q) => [q[0], q[2]] as [number, number]), y);
     B.quad('stein', A(t0, -w / 2, y0 - 1.5), A(t0, w / 2, y0 - 1.5), A(t0, w / 2, y), A(t0, -w / 2, y), -ux, 0, -uz);
-    for (const s of [-1, 1]) B.quad('stein', A(t0, (s * w) / 2, y0 - 1.5), A(t1, (s * w) / 2, y0 - 1.5), A(t1, (s * w) / 2, y), A(t0, (s * w) / 2, y), px * s, 0, pz * s);
+    // 4.9.6e-Fix: die Wangen reichen bis unter das tiefste Gelände neben der Stufe – oben am Wehrgang lag es bis 5 m tiefer als der Treppenfuß
+    // (unter dem Podest klaffte eine offene Lücke)
+    for (const s of [-1, 1]) {
+      const yb = Math.min(y0 - 1.5, gh(Hh, ...A2(t0, (s * w) / 2 + s * 0.4), 0) - 0.6, gh(Hh, ...A2(t1, (s * w) / 2 + s * 0.4), 0) - 0.6);
+      B.quad('stein', A(t0, (s * w) / 2, yb), A(t1, (s * w) / 2, yb), A(t1, (s * w) / 2, y), A(t0, (s * w) / 2, y), px * s, 0, pz * s);
+    }
+  }
+  // 4.9.6e-Fix: Stirnwand am oberen Ende (der Aufgang endet seitlich am Wehrgang; vorn sah man unter das Podest)
+  {
+    const ex = tx + ux * 0.4, ez = tz + uz * 0.4, yb = Math.min(y0 - 1.5, Math.min(gh(Hh, ex - px * w * 0.5, ez - pz * w * 0.5, 0), gh(Hh, ex + px * w * 0.5, ez + pz * w * 0.5, 0)) - 0.6);
+    const E = (o: number, yy: number): V3 => [tx + px * o, yy, tz + pz * o];
+    B.quad('stein', E(w / 2, yb), E(-w / 2, yb), E(-w / 2, yTop), E(w / 2, yTop), ux, 0, uz);
   }
   sink.decks.push({ x: sink.ox + (fx + tx) / 2, z: sink.oz + (fz + tz) / 2, hw: w / 2, hl: L / 2, yaw: Math.atan2(ux, uz), y0, y1: yTop, r2: (L / 2 + w) ** 2 });
 }

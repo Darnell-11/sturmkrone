@@ -8,7 +8,7 @@
 import { addAnkerFloor } from './ankerField';
 import type { RGB, V3 } from './ankerGeo';
 import { HARBOR_DIMS } from '../harbor496d';
-import { CORAL, RUNNER, RUNNER_D, TILE, gableRoof, thickWall, type H, type HeroOut, type Loc, type Open, type WallOpts } from './ankerHeroes';
+import { CORAL, TILE, gableRoof, thickWall, type H, type HeroOut, type Loc, type Open, type WallOpts } from './ankerHeroes';
 
 type P2 = readonly [number, number];
 
@@ -406,7 +406,8 @@ export function cathedral(L: Loc, G: Loc, Hh: H, out: HeroOut): void {
   addAnkerFloor(apsePoly, L.y + F);
   L.block(0, (-15.6 + ZC + 0.6) / 2, 2 * (AX + 0.75), ZC + 0.6 + 15.6, { top: F });
   L.block(0, (ZC + ZK) / 2, 2 * (NX + 0.85), ZK - ZC, { top: F });
-  { const p = L.W(0, ZK); L.sink.blockers.push({ x: L.sink.ox + p[0], z: L.sink.oz + p[1], r: podR, top: L.y + F }); }
+  // 4.9.6e-Fix: Zehneck – Kreis bis zur Mitte der Seitenflächen (der Umkreis stand an jeder Seite 0,35 m als unsichtbare Wand vor dem Sockel)
+  { const p = L.W(0, ZK); L.sink.blockers.push({ x: L.sink.ox + p[0], z: L.sink.oz + p[1], r: podR * Math.cos(Math.PI / 10) + 0.08, top: L.y + F }); }
 
   // ----- Wände -----
   const Wn: WallOpts = { th: NX - NI, out: 'koralle', tOut: STONE_O, inn: 'kathSI', tInn: COOL, glass: G, rx: 0, rz: -2 };
@@ -529,32 +530,75 @@ export function cathedral(L: Loc, G: Loc, Hh: H, out: HeroOut): void {
   stairway(L, G, Hh, out);
   interior(L, G, out);
   // Kamera: Decken (Seitenschiffe, Gewölbe, Kuppel)
-  L.sink.ceilings.push({ poly: L.rect(-AX, ZT, -NX, ZC), y0: L.y + F + AC, y1: L.y + F + 11 });
-  L.sink.ceilings.push({ poly: L.rect(NX, ZT, AX, ZC), y0: L.y + F + AC, y1: L.y + F + 11 });
-  L.sink.ceilings.push({ poly: L.rect(-NX - 0.5, ZF - 0.5, NX + 0.5, ZX), y0: L.y + F + 16.6, y1: L.y + F + 22 });
-  L.sink.ceilings.push({ poly: L.rect(-NX, ZX, NX, ZK + NX), y0: L.y + F + 24.5, y1: L.y + F + 36 });
+  L.sink.ceilings.push({ poly: L.rect(-AX, ZT, -NX, ZC), y0: L.y + F + AC, y1: L.y + F + 11, room: true });
+  L.sink.ceilings.push({ poly: L.rect(NX, ZT, AX, ZC), y0: L.y + F + AC, y1: L.y + F + 11, room: true });
+  L.sink.ceilings.push({ poly: L.rect(-NX - 0.5, ZF - 0.5, NX + 0.5, ZX), y0: L.y + F + 16.6, y1: L.y + F + 22, room: true });
+  L.sink.ceilings.push({ poly: L.rect(-NX, ZX, NX, ZK + NX), y0: L.y + F + 24.5, y1: L.y + F + 36, room: true });
   void ZP; void HS;
 }
 
 // ---------- Innenraum ----------
 
+/**
+ * 4.9.6e-Fix – geknüpfter Läufer nach dem Vorbild des Orientteppichs der Taverne (lokal, Mitte cx, Länge z0 … z1, halbe Breite a, Unterkante y):
+ * dunkle Kante mit Rauten-Fries, rotes Feld, zwei Goldborten, Medaillons in Abständen mit Zwischenrauten, Eck-Rauten, Fransen, Seitenkanten.
+ * Material `kathTeppichI`: Flor-Satz `gewebe` (Knoten, Abrash-Bänder, Fasern) als echte Oberfläche, die Farben kommen aus den Eckpunkten
+ */
+function runner(L: Loc, cx: number, z0: number, z1: number, a: number, y: number): void {
+  const B = L.B, M = 'kathTeppichI', b = (z1 - z0) / 2, cz = (z0 + z1) / 2, len = z1 - z0;
+  const R = (x0: number, za: number, x1: number, zb: number, yy: number, c: RGB) => { B.tint(c); L.quad(M, [cx + x0, yy, cz + za], [cx + x1, yy, cz + za], [cx + x1, yy, cz + zb], [cx + x0, yy, cz + zb], [0, 1, 0]); };
+  const D = (x: number, z: number, rx: number, rz: number, yy: number, c: RGB) => { B.tint(c); L.quad(M, [cx + x, yy, cz + z - rz], [cx + x + rx, yy, cz + z], [cx + x, yy, cz + z + rz], [cx + x - rx, yy, cz + z], [0, 1, 0]); };
+  const frame = (x: number, z: number, w: number, yy: number, c: RGB) => { R(-x, -z, x, -z + w, yy, c); R(-x, z - w, x, z, yy, c); R(-x, -z + w, -x + w, z - w, yy, c); R(x - w, -z + w, x, z - w, yy, c); };
+  const DARK: RGB = [0.15, 0.03, 0.035], FIELD: RGB = [0.5, 0.05, 0.045], GOLD: RGB = [0.74, 0.52, 0.16], NAVY: RGB = [0.05, 0.09, 0.24], CREAM: RGB = [0.82, 0.72, 0.52];
+  const y1 = y + 0.004, y2 = y + 0.008, y3 = y + 0.012, y4 = y + 0.016;
+  R(-a, -b, a, b, y, DARK);
+  // Seitenkanten des Flors (der Läufer liegt 2 cm über den Platten)
+  B.tint(DARK);
+  for (const s of [-1, 1]) L.quad(M, [cx + s * a, y - 0.012, cz - b], [cx + s * a, y - 0.012, cz + b], [cx + s * a, y, cz + b], [cx + s * a, y, cz - b], [s, 0, 0]);
+  for (const s of [-1, 1]) L.quad(M, [cx - a, y - 0.012, cz + s * b], [cx + a, y - 0.012, cz + s * b], [cx + a, y, cz + s * b], [cx - a, y, cz + s * b], [0, 0, s]);
+  R(-a + 0.15, -b + 0.15, a - 0.15, b - 0.15, y1, FIELD);
+  frame(a - 0.11, b - 0.11, 0.035, y2, GOLD);
+  frame(a - 0.2, b - 0.2, 0.022, y2, GOLD);
+  for (let z = -b + 0.22; z <= b - 0.21; z += 0.19) for (const s of [-1, 1]) D(s * (a - 0.055), z, 0.03, 0.045, y2, CREAM);
+  const nm = Math.max(1, Math.round(len / 2.6)), st = len / nm;
+  for (let k = 0; k < nm; k++) {
+    const z = -b + st * (k + 0.5);
+    D(0, z, a * 0.62, a * 0.95, y2, GOLD);
+    D(0, z, a * 0.5, a * 0.78, y3, NAVY);
+    D(0, z, a * 0.3, a * 0.48, y4, FIELD);
+    D(0, z, a * 0.12, a * 0.2, y4 + 0.004, GOLD);
+    if (k < nm - 1) {
+      D(0, z + st / 2, 0.09, 0.14, y2, CREAM);
+      for (const s of [-1, 1]) { D(s * a * 0.4, z + st / 2, 0.07, 0.1, y2, NAVY); D(s * a * 0.4, z + st / 2, 0.03, 0.045, y3, GOLD); }
+    }
+  }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) { D(sx * (a - 0.34), sz * (b - 0.4), 0.11, 0.15, y2, NAVY); D(sx * (a - 0.34), sz * (b - 0.4), 0.05, 0.07, y3, GOLD); }
+  // Fransen an den Stirnseiten
+  for (const s of [-1, 1]) for (let x = -a + 0.03; x < a - 0.02; x += 0.05) R(x, s > 0 ? b : -b - 0.08, x + 0.022, s > 0 ? b + 0.08 : -b, y - 0.002, CREAM);
+}
+
 function interior(L: Loc, G: Loc, out: HeroOut): void {
   const { F, NX, NI, AX, AI, ZFI, ZT, ZP, ZC, ZX, ZK, KC, HS, HE, AC } = KATH, B = L.B;
-  // ----- Boden: dunkler, leicht polierter Marmor im Schachmuster, Bänder, roter Läufer -----
-  const tile = 1.225;
+  // ----- Boden: polierter Marmor im Schachmuster (2K-Satz `marmor`: Maserung, Kratzer, matte Laufspuren), roter Läufer -----
+  // 4.9.6e-Fix: jede Platte mit echter Fuge (6 mm, Mörtelbett 3 mm tiefer) und 12-mm-Fase rundum – die Kanten fangen das Licht wie poliert
+  const tile = 1.225, gap = 0.006, bev = 0.012, yT = F + 0.012, yE = F + 0.0095;
   const floorRect = (x0: number, x1: number, z0: number, z1: number) => {
+    B.tint([0.15, 0.145, 0.135]);
+    L.quad('marmorI', [x0, F + 0.008, z0], [x1, F + 0.008, z0], [x1, F + 0.008, z1], [x0, F + 0.008, z1], [0, 1, 0]);
     for (let x = x0; x < x1 - 0.01; x += tile) for (let z = z0; z < z1 - 0.01; z += tile) {
       const xa = Math.min(x + tile, x1), za = Math.min(z + tile, z1), i = Math.round((x - x0) / tile), j = Math.round((z - z0) / tile), k = (((i * 7 + j * 13) % 5) - 2) * 0.025;
       B.tint((i + j) % 2 ? [0.075 + k * 0.5, 0.07 + k * 0.5, 0.072 + k * 0.5] : [0.33 + k, 0.31 + k, 0.28 + k]);
-      L.quad('marmorI', [x, F + 0.012, z], [xa, F + 0.012, z], [xa, F + 0.012, za], [x, F + 0.012, za], [0, 1, 0]);
+      const a = x + gap / 2, b = xa - gap / 2, c = z + gap / 2, d = za - gap / 2;
+      L.quad('marmorI', [a + bev, yT, c + bev], [b - bev, yT, c + bev], [b - bev, yT, d - bev], [a + bev, yT, d - bev], [0, 1, 0]);
+      L.quad('marmorI', [a, yE, c], [b, yE, c], [b - bev, yT, c + bev], [a + bev, yT, c + bev], [0, 1, 0]);
+      L.quad('marmorI', [b - bev, yT, d - bev], [b, yE, d], [a, yE, d], [a + bev, yT, d - bev], [0, 1, 0]);
+      L.quad('marmorI', [a, yE, c], [a + bev, yT, c + bev], [a + bev, yT, d - bev], [a, yE, d], [0, 1, 0]);
+      L.quad('marmorI', [b - bev, yT, c + bev], [b, yE, c], [b, yE, d], [b - bev, yT, d - bev], [0, 1, 0]);
     }
   };
   floorRect(-NI, NI, ZFI, 8.4);
   for (const s of [-1, 1]) floorRect(s < 0 ? -AI : NI, s < 0 ? -NI : AI, ZT, ZC);
-  B.tint(RUNNER);
-  L.box('kathPI', 0, F, (ZFI + 0.3 + 8.4) / 2, 1.5, 0.02, 8.4 - ZFI - 0.3, 0, 1);
-  B.tint(RUNNER_D);
-  for (const s of [-1, 1]) L.box('kathPI', s * 0.7, F, (ZFI + 0.3 + 8.4) / 2, 0.08, 0.025, 8.4 - ZFI - 0.3, 0, 1);
+  runner(L, 0, ZFI + 0.3, 8.4, 0.75, F + 0.016);
   L.floor(-AI, ZFI, AI, ZC, F);
   L.floor(-NI, ZC, NI, 8.4, F);
   // Altarstufen (drei Tritte) in der Vierung, oben in die Apsis (halbes Zehneck innen)
@@ -569,8 +613,7 @@ function interior(L: Loc, G: Loc, out: HeroOut): void {
   B.tint([0.52, 0.49, 0.45]);
   for (let k = 0; k < 5; k++) L.tri('marmorI', [0, F + 0.54, ZK], [apIn[k][0], F + 0.54, apIn[k][1]], [apIn[k + 1][0], F + 0.54, apIn[k + 1][1]], [0, 1, 0]);
   addAnkerFloor(apIn.map(([x, z]) => L.W(x, z)), L.y + F + 0.54);
-  B.tint(RUNNER);
-  L.box('kathPI', 0, F + 0.54, (9.2 + 11.9) / 2, 1.5, 0.02, 11.9 - 9.2, 0, 1);
+  runner(L, 0, 9.2, 11.9, 0.75, F + 0.544);
   // ----- Pilaster, Kapitelle, Gebälk am Mittelschiff -----
   for (const s of [-1, 1]) {
     const x = s * (NI - 0.14);

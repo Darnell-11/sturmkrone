@@ -70,5 +70,21 @@
   "uv": false,
   "src": "polyhaven.com/a/terracotta_floor_tiles",
   "license": "CC0"
+ },
+ "marmor": {
+  "size": 3,
+  "gain": 1.463,
+  "rough": 0.201,
+  "uv": false,
+  "src": "tools/world/genSurfaces.mjs (prozedural)",
+  "license": "eigen"
+ },
+ "gewebe": {
+  "size": 0.45,
+  "gain": 1.665,
+  "rough": 0.931,
+  "uv": false,
+  "src": "tools/world/genSurfaces.mjs (prozedural)",
+  "license": "eigen"
  }
 }

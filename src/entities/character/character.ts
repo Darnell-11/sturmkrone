@@ -89,7 +89,7 @@ import { registerCulled, unregisterCulled } from '../../render/matrixSkip';
 import { CharacterRig } from './rig/characterRig';
 import { chainSkin } from './rig/clothRig';
 import type { CharacterSockets } from './rig/characterSockets';
-import { SHEATH, SHEATH_LEN, sheathPose, type BuildId, type ExpressionId, type HandPoseId, type PresenceDef, type StanceId } from '../../data/characterRig';
+import { SHEATH, SHEATH_LEN, gaitLeanTarget, sheathPose, type BuildId, type ExpressionId, type HandPoseId, type PresenceDef, type StanceId } from '../../data/characterRig';
 import { rigProfile } from './rig/rigProfile';
 
 
@@ -127,6 +127,8 @@ const LOCO_CLIPS = new Set(['Walking_A', 'Walking_B', 'Walking_C', 'Running_A'])
 /** Natürliche Geschwindigkeit der Geh-Clips in m/s (aus Fußkontakten gemessen: Schrittweite × 2 / Dauer) */
 /** Beckenhöhe im Gehen (Mittel der Clips), Dämpfung der Auf-und-ab-Bewegung, Anhebung in m */
 const GAIT_ELBOW = 0.5, GAIT_UPRIGHT = -0.1;
+/** 4.9.6e-Fix: Arbeitsobjekt für das Ziel der Lauf-Vorlage (keine Speicheranforderung je Bild) */
+const LEAN_OUT = { rad: 0, w: 0 };
 const GAIT_HIP = 0.848, GAIT_DAMP = 0.35, GAIT_LIFT = 0.03, GAIT_ANKLE = 0.08, GAIT_FOOT = 0.42;
 export const WALK_NATURAL: Record<string, number> = { Walking_A: 1.5, Walking_B: 1.63, Walking_C: 0.82 };
 const SLOT_SURFACE: Record<string, Surface> = { skin: 'skin', hair: 'hair', top: 'cloth', bottom: 'cloth', shoes: 'leather', iris: 'eye' };
@@ -1767,6 +1769,9 @@ export class Character {
       { const f = this.heroDress.inf; rx.bulk = Math.max(0, f[0]) + 0.5 * Math.max(0, f[5]) + 0.4 * Math.max(0, f[2]); }
       // Gang: Oberkörper etwas aufrechter als im Clip (vorher als eigene Neigung, jetzt im Rig)
       rx.extraPitch = this.gaitPitch;
+      // 4.9.6e-Fix: Lauf-Vorlage (Joggen 8°, Sprint 16°) über Wirbelsäule und Brust – nur in den Lauf-Clips
+      gaitLeanTarget(this.mcCur === '03_jog' || this.mcCur === '04_sprint' ? this.locoMps : 0, LEAN_OUT);
+      rx.leanTarget = LEAN_OUT.rad; rx.leanW = LEAN_OUT.w;
       rx.apply(dt);
       this.eyeGlow(rx.glow);
       // 4.9.5b: Lidschlag (aus dem Mimik-Mischpult) und ruhige Blicksprünge der gemalten Hero-Augen

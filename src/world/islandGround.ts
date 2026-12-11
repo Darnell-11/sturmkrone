@@ -133,6 +133,11 @@ export interface Blocker {
   low?: number;
   /** 4.9.6e: Oberkante für die Kamera (Welt): Bauten der Großinsel kennen ihre Traufe, statt 4,5/9 m zu schätzen */
   camTop?: number;
+  /**
+   * 4.9.6e-Fix: Radius für die Kamera (m), wenn der sichtbare Körper breiter ist als der Kollider der Füße (Felsblöcke: die Füße stoßen am
+   * Fuß des Blocks an, der Fels selbst wölbt sich weiter heraus – die Kamera stand sonst im Fels)
+   */
+  camR?: number;
 }
 
 /**

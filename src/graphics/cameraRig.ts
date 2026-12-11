@@ -70,9 +70,14 @@ export interface SpringArmOptions {
    * um bis zu diesen Winkel über die Figur, statt bis an den Kopf heranzurücken. 0 = aus.
    */
   raise: number;
+  /**
+   * 4.9.6e-Fix: seitliches Ausweichen (Bogenmaß, Drehung um die Figur): bleibt der Arm auch angehoben zu kurz (Säule, Türkante, Fels hinter
+   * der Figur), schwenkt er bis zu diesem Winkel zur freieren Seite, statt unter den Mindestabstand heranzurücken. 0/fehlt = aus.
+   */
+  swing?: number;
 }
 
-export const FOOT_ARM: SpringArmOptions = { clearance: 0.45, minLength: 1.1, hardMin: 0.45, samples: 18, easeOut: 3.2, pullIn: 30, jumpIn: 0.6, escape: 'in', raise: 0.85 };
+export const FOOT_ARM: SpringArmOptions = { clearance: 0.45, minLength: 1.1, hardMin: 1.1, samples: 18, easeOut: 3.2, pullIn: 30, jumpIn: 0.6, escape: 'in', raise: 0.85, swing: 0.95 };
 export const SEA_ARM: SpringArmOptions = { clearance: 1.2, minLength: 8, hardMin: 8, samples: 24, easeOut: 1.8, pullIn: 22, jumpIn: 0.6, escape: 'up', raise: 0.5 };
 export const YARD_ARM: SpringArmOptions = { clearance: 1.0, minLength: 4, hardMin: 4, samples: 20, easeOut: 2.6, pullIn: 26, jumpIn: 0.6, escape: 'up', raise: 0 };
 /**
@@ -90,6 +95,10 @@ export const CINE_ARM: SpringArmOptions = { clearance: 0.35, minLength: 0.5, har
 
 /** Stufen des Ausweichens nach oben (Anteil von `raise`), die der Arm je Bild prüft */
 const RAISE_LEVELS = [0, 0.5, 1] as const;
+/** Stufen des seitlichen Ausweichens (Anteil von `swing`, Vorzeichen = Seite) */
+const SWING_LEVELS = [0, 0.5, 1] as const;
+/** seitliches Ausweichen erst, wenn der Arm auch angehoben kürzer bliebe (m) */
+const SWING_BELOW = 2.0;
 /** steilster Blick von oben (Bogenmaß) */
 const MAX_PITCH = 1.35;
 
@@ -98,6 +107,15 @@ const _dir = new Vector3();
 const _pdir = new Vector3();
 const _p = new Vector3();
 const _r = new Vector3();
+const _s = new Vector3();
+const _c = new Vector3();
+
+/** Wunschposition um die Figur gedreht (Bogenmaß um die senkrechte Achse durch den Anker), gleiche Länge. Schreibt in `out`. */
+export function swungPoint(anchor: Vector3, desired: Vector3, yaw: number, out: Vector3): Vector3 {
+  if (!(Math.abs(yaw) > 1e-5)) return out.copy(desired);
+  const dx = desired.x - anchor.x, dz = desired.z - anchor.z, c = Math.cos(yaw), s = Math.sin(yaw);
+  return out.set(anchor.x + dx * c - dz * s, desired.y, anchor.z + dx * s + dz * c);
+}
 
 /**
  * Wunschposition um `ang` (Bogenmaß) steiler über den Anker gedreht, gleiche Armlänge (Blick von oben höchstens `MAX_PITCH`; was schon
@@ -126,13 +144,15 @@ export class SpringArm {
   readonly len = new DampedValue(-1);
   /** Ausweichen nach oben (0 … 1 von `raise`) */
   readonly lift = new DampedValue(0);
+  /** seitliches Ausweichen (−1 … 1 von `swing`) */
+  readonly swing = new DampedValue(0);
   /** zuletzt erlaubte Länge (für Prüfungen und Anzeige) */
   allowed = 0;
   /** war die Sichtlinie in diesem Bild verdeckt? */
   hit = false;
   constructor(public opts: SpringArmOptions) {}
 
-  reset() { this.len.set(-1); this.lift.set(0); }
+  reset() { this.len.set(-1); this.lift.set(0); this.swing.set(0); }
 
   /** Längste freie Armlänge entlang der Sichtlinie (ohne Glättung) */
   probe(anchor: Vector3, desired: Vector3, world: CameraWorld): number {
@@ -174,24 +194,49 @@ export class SpringArm {
     if (!(want > 1e-4)) { out.copy(desired); return 0; }
     // Ausweichen nach oben: die niedrigste Stufe, deren Sichtlinie lang genug frei ist (sonst die freieste), weich anfahren –
     // schnell hinauf (Wand im Rücken), langsam wieder herab
-    let free0 = -1, hit0 = false, target = 0;
-    if (o.raise > 0) {
+    let free0 = -1, hit0 = false, target = 0, swingT = 0;
+    const sw = o.swing ?? 0;
+    if (o.raise > 0 || sw > 0) {
       const need = Math.min(want, Math.max(o.minLength * 2.5, want * 0.55));
-      let best = -1;
+      let best = -1, done = false;
+      // 1) gerade hinter der Figur: die niedrigste Hebestufe mit genug freier Sicht
       for (let i = 0; i < RAISE_LEVELS.length; i++) {
         const lv = RAISE_LEVELS[i];
+        if (lv > 0 && !(o.raise > 0)) break;
         const f = this.probe(anchor, lv > 0 ? raisedPoint(anchor, desired, lv * o.raise, _r) : desired, world);
         if (i === 0) { free0 = f; hit0 = this.hit; }
-        if (f >= need) { target = lv; break; }
+        if (f >= need) { target = lv; done = true; break; }
         if (f > best + 0.5) { best = f; target = lv; }
       }
+      // 2) 4.9.6e-Fix: seitlich nur, wo es auch angehoben eng bleibt (Säule, Türkante, Raumecke) – hinter einer langen Wand bliebe die
+      // Kamera sonst schräg stehen. Die Seite, auf die schon geschwenkt ist, zuerst (kein Hin- und Herspringen); Schwenken nur bei deutlich
+      // mehr Platz
+      const swung0 = Math.abs(this.swing.value) > 0.05;
+      if (!done && sw > 0 && best < SWING_BELOW + (swung0 ? 0.6 : 0)) {
+        const first = this.swing.value < 0 ? -1 : 1;
+        search: for (let a = 1; a < SWING_LEVELS.length * 2 - 1; a++) {
+          const k = SWING_LEVELS[(a + 1) >> 1] * (a & 1 ? first : -first);
+          const base = swungPoint(anchor, desired, k * sw, _s);
+          for (let i = 0; i < RAISE_LEVELS.length; i++) {
+            const lv = RAISE_LEVELS[i];
+            if (lv > 0 && !(o.raise > 0)) break;
+            const f = this.probe(anchor, lv > 0 ? raisedPoint(anchor, base, lv * o.raise, _r) : base, world);
+            if (f >= need) { target = lv; swingT = k; break search; }
+            if (f > best + 0.9) { best = f; target = lv; swingT = k; }
+          }
+        }
+      }
     }
-    if (snap || this.len.value < 0) this.lift.set(target);
-    else this.lift.step(target, target > this.lift.value ? 7 : 2.2, dt);
-    const lifted = o.raise > 0 && this.lift.value > 1e-3;
-    const goal = lifted ? raisedPoint(anchor, desired, this.lift.value * o.raise, _r) : desired;
+    if (snap || this.len.value < 0) { this.lift.set(target); this.swing.set(swingT); }
+    else {
+      this.lift.step(target, target > this.lift.value ? 7 : 2.2, dt);
+      this.swing.step(swingT, Math.abs(swingT) > Math.abs(this.swing.value) ? 5 : 1.6, dt);
+    }
+    const lifted = o.raise > 0 && this.lift.value > 1e-3, swung = sw > 0 && Math.abs(this.swing.value) > 1e-3;
+    const base = swung ? swungPoint(anchor, desired, this.swing.value * sw, _c) : desired;
+    const goal = lifted ? raisedPoint(anchor, base, this.lift.value * o.raise, _r) : base;
     let free: number;
-    if (!lifted && free0 >= 0) { free = free0; this.hit = hit0; }
+    if (!lifted && !swung && free0 >= 0) { free = free0; this.hit = hit0; }
     else free = this.probe(anchor, goal, world);
     _dir.subVectors(goal, anchor);
     // Untergrenze: `minLength`, außer das Hindernis liegt noch näher (dann bis `hardMin` heran statt in die Wand)
@@ -237,7 +282,7 @@ export class SpringArm {
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Ab diesem Abstand (m) zwischen Kamera und Kopf blendet die Figur aus; beim kürzesten Arm (`FOOT_ARM.hardMin`) ist sie ganz weg */
-export const NEAR_FADE = { start: 0.7, end: 0.45 } as const;
+export const NEAR_FADE = { start: 0.85, end: 0.55 } as const;
 
 /**
  * Wie stark die Spielfigur ausgeblendet wird (0 = sichtbar, 1 = ganz weg), wenn die Kamera an einer engen Wand näher als 0,70 m an sie heranrückt:

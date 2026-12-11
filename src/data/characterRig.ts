@@ -555,6 +555,32 @@ export const ROT_BUDGET = {
   neckYaw: 0.38, neckPitch: 0.24, headYaw: 0.55, headPitch: 0.36,
 } as const;
 
+/**
+ * 4.9.6e-Fix: Lauf-Vorlage des Oberkörpers (Hüfte → Hals gegen die Senkrechte, + = nach vorn). Früher kippte das Rig die ganze Figur um die
+ * Füße (`bankPitch`, mit Beschleunigungs-Ruck): die Beine standen schräg, die Vorlage schwankte beim Anlaufen. Jetzt misst das Rig die
+ * Neigung des Clips, mittelt sie über den Schrittzyklus und gleicht nur die Differenz zum Ziel über Wirbelsäule und Brust (Spine/Spine1) aus –
+ * Joggen 8° (Band 6 – 10°), Sprint 16° (Band 14 – 18°), Gehen bleibt beim Clip. Ab `from` m/s blendet die Korrektur über `blend` m/s ein.
+ */
+export const GAIT_LEAN = Object.freeze({
+  from: 2.3, blend: 1.0,
+  jog: 3.95, jogDeg: 8,
+  sprint: 6.2, sprintDeg: 16,
+  /** größte Korrektur nach vorn / hinten (rad) */
+  maxUp: 0.12, maxBack: 0.09,
+  /** Mittelung der Clip-Neigung (1/s) und Nachführen der Korrektur (1/s) */
+  follow: 2.5, rate: 4,
+});
+
+/** Ziel der Lauf-Vorlage (rad) und Gewicht 0 … 1 für ein Lauftempo (m/s); schreibt in `out` (keine Speicheranforderung je Bild) */
+export function gaitLeanTarget(mps: number, out: { rad: number; w: number }): { rad: number; w: number } {
+  const G = GAIT_LEAN, s = Number.isFinite(mps) ? mps : 0;
+  const w = (s - G.from) / G.blend;
+  out.w = w <= 0 ? 0 : w >= 1 ? 1 : w;
+  const t = (s - G.jog) / (G.sprint - G.jog), k = t <= 0 ? 0 : t >= 1 ? 1 : t;
+  out.rad = ((G.jogDeg + (G.sprintDeg - G.jogDeg) * k) * Math.PI) / 180;
+  return out;
+}
+
 /** Waffen, die auf dem Rücken (Socket `backWeapon`) stecken können; Länge der Klinge samt Griff (m) */
 export type SheathKind = 'saebel' | 'langklinge' | 'zweihaender' | 'kurzklinge' | 'entermesser' | 'dolch';
 export const SHEATH_LEN: Record<SheathKind, number> = { saebel: 0.78, langklinge: 1.0, zweihaender: 1.3, kurzklinge: 0.6, entermesser: 0.9, dolch: 0.45 };

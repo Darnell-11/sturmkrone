@@ -6,7 +6,7 @@
 // an der Inselmitte (Inselkoordinaten = Koordinaten des Generators `data/ankerIsland.ts`).
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, OctahedronGeometry, Vector2, Vector3, type Material, type Object3D, type Texture } from 'three';
 import type { IslandDef } from '../../data/regions';
-import { ANKER_LANES, ANKER_PIER_1E, ANKER_REEF, ANKER_SPOTS, hauptFrame, type Lot } from '../../data/ankerIsland';
+import { ANKER_CAPE_PAVE, ANKER_LANES, ANKER_PIER_1E, ANKER_PIRATE_ZONE, ANKER_REEF, ANKER_SPOTS, ANKER_TERRACES, ANKER_TOWN_BASE, hauptFrame, pointInPoly, type Lot } from '../../data/ankerIsland';
 import { harborMaterial, setRealSurfaces, toon } from '../../render/toon';
 import { lampFx } from '../../render/lampMaterials';
 import { rockForgeKind } from '../../graphics/pbrMaterialForge';
@@ -14,10 +14,10 @@ import type { Blocker, Deck, WalkIsland } from '../islandGround';
 import type { Roof } from '../roofFields';
 import type { GlowPlaced } from '../../render/glow';
 import { HARBOR, type HarborAssets } from '../harbor496d';
-import { ankerHeight, clearAnkerFloors, fineGround, setAnkerFine, sinkAnkerGround, type AnkerFine } from './ankerField';
+import { ankerFloorAt, ankerHeight, clearAnkerFloors, fineGround, fineMask, setAnkerFine, settleAnkerGround, sinkAnkerGround, stairHeight, type AnkerFine } from './ankerField';
 import { Batch, splitByColor, Modules, seededOf } from './ankerGeo';
 import { ankerCitySteps, cityMats, cityModules, type CityCtx } from './ankerCity';
-import { edgeWallSteps, fortSteps } from './ankerFort';
+import { edgeWallSteps, fieldStepSteps, floorWallSteps, fortSteps } from './ankerFort';
 import { heroSteps } from './ankerHeroes';
 import { inCathedral } from './ankerCathedral';
 import { buildProps, floraSteps, propSteps, type PropsCtx } from './ankerProps';
@@ -54,18 +54,26 @@ export interface AnkerTown {
   ready: boolean;
   /** Kamera: Punkt (Inselkoordinaten) in einer Decke über Arkade oder Innenraum? */
   solid: ((lx: number, y: number, lz: number) => boolean) | null;
+  /** 4.9.6e-Fix: steht ein Punkt (Inselkoordinaten, Fußhöhe) in einem Innenraum (Decke mit `room` darüber)? – Innenraum-Profil der Kamera */
+  room?: (lx: number, y: number, lz: number) => boolean;
   /** je Bild: Wind, Flackern, Möwen */
   update: ((dt: number, clock: number, night: number, camX: number, camZ: number) => void) | null;
   /** Zahlen des Aufbaus (Prüfung) */
   stats: Record<string, number>;
   /** 4.9.6e-1c: Haustüren der Stadt (Prüfung) */
   doors?: AnkerDoor[];
+  /** 4.9.6e-Fix: Linien der Stützmauern (Inselkoordinaten) für die Gelände-Prüfung */
+  edges?: [number, number, number, number][];
+  /** 4.9.6e-Fix: Herkunft der Laufhöhe an einer Stelle (Prüfung): Bauboden, Mauerstreifen, Treppe oder Gelände */
+  probe?: (lx: number, lz: number) => 'floor' | 'deck' | 'wall' | 'stair' | 'field';
   def: IslandDef;
 }
 
 /** Was der Aufbau nach dem Menü von der Welt braucht */
 export interface AnkerHost {
   walk: WalkIsland;
+  /** 4.9.6e-Fix: Maske des Inselkerns an das Meer (keine Wasserfläche unter festem Land) */
+  landMask?: (data: Uint8Array, w: number, h: number, x0: number, z0: number) => void;
   warm: ((o: Object3D) => Promise<void>) | null;
   upload: ((t: Texture) => void) | null;
   /** Bewuchs-Kacheln der Welt (Wind, Sichtweite) */
@@ -89,7 +97,8 @@ export interface AnkerSink {
   lights: Mesh[];
   smoke: Vector3[];
   /** Decken (Inselkoordinaten): zwischen y0 und y1 fest für die Kamera */
-  ceilings: { poly: [number, number][]; y0: number; y1: number }[];
+  /** Decken über Arkaden und Innenräumen (Kamera); `room` = Innenraum mit eigener Kamera (Kathedrale, Taverne, Schmiede, Schmugglerhöhle) */
+  ceilings: { poly: [number, number][]; y0: number; y1: number; room?: boolean; cut?: [number, number][][] }[];
   /** Inselmitte (Welt) */
   ox: number; oz: number;
   /** 4.9.6e-1c: Haustüren (Inselkoordinaten, Schwelle, Außen-Normale, Stufen) für die Prüfung „keine schwebende Tür“ */
@@ -99,6 +108,8 @@ export interface AnkerSink {
   /** 4.9.6e-1e: Sonnensegel mit festen Ecken (je vier Punkte x, y, z im Umlauf) und Wimpelketten zwischen zwei Punkten (x, y, z) */
   sails?: [number, number, number][][];
   pennants?: [[number, number, number], [number, number, number]][];
+  /** 4.9.6e-Fix: Linien der Stützmauern (Inselkoordinaten ax, az, bx, bz) – senkrechte Stufen, für die Gelände-Prüfung */
+  edges?: [number, number, number, number][];
 }
 
 /** Tür mit Zugang: Wangentreppen (`side` ±1) laufen an der Fassade entlang, `run` = Länge vom Podest-Mittelpunkt bis zum Treppenfuß */
@@ -116,6 +127,8 @@ export const ANKER_COLORS = {
 export const HARBOR_GROUND = {
   cobble: { env: 0.45, ground: 1, wetRough: 0.2 },
   soft: { env: 0.48 },
+  /** 4.9.6e-Fix: Wiesendecke als Tropenboden (Gras, Erde, Moos in Flecken, ausgefranster weicher Rand in Sand; `ground` < 0 schaltet den Zweig) */
+  jungle: { env: 0.48, ground: -1 },
   stone: { env: 0.45, grime: 0.5 },
   plank: { env: 0.5 },
   inside: { env: 0.2, peel: 0, grime: 0.25 },
@@ -205,8 +218,13 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   const cobble = harborMaterial(a.cobble, HARBOR_GROUND.cobble);
   cobble.polygonOffset = true; cobble.polygonOffsetFactor = -2; cobble.polygonOffsetUnits = -4;
   setRealSurfaces(a.surfaces);
+  // 4.9.6e-Fix: die Wiesendecke läuft am Rand bis 1,5 mm an den Grund heran – fester Tiefenversatz gegen Flimmern (Zustand, kein neues Programm);
+  // nur `units`, kein neigungsabhängiger `factor`: der schob die Decke bei flachem Blick zentimeterweit nach vorn, und die Umgebungsverdeckung
+  // zeichnete die Stufe als dunkle Linie
+  const grassDeck = harborMaterial(grassMat(), HARBOR_GROUND.jungle);
+  grassDeck.polygonOffset = true; grassDeck.polygonOffsetFactor = 0; grassDeck.polygonOffsetUnits = -4;
   const mats: AnkerTerrainMats = {
-    sand: harborMaterial(sandMat(), HARBOR_GROUND.soft), grass: harborMaterial(grassMat(), HARBOR_GROUND.soft), cobble, cobSize: 3,
+    sand: harborMaterial(sandMat(), HARBOR_GROUND.soft), grass: grassDeck, cobble, cobSize: 3,
     stone: harborMaterial(toon({ color: ANKER_COLORS.stone, detail: 'stone' }), HARBOR_GROUND.stone),
   };
   // Platzpflaster (radial um den Löwenbrunnen, Treppen-Podeste): eigene Kopie mit stärkerem Versatz über dem Geländepflaster
@@ -224,7 +242,10 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   const kl = layout.lots.find((l) => l.kind === 'kathedrale'), kc = kl ? Math.cos((kl.yaw * Math.PI) / 180) : 1, ks = kl ? Math.sin((kl.yaw * Math.PI) / 180) : 0;
   const inKath = (x: number, z: number) => !!kl && inCathedral((x - kl.x) * kc - (z - kl.z) * ks, (x - kl.x) * ks + (z - kl.z) * kc);
   const inLot = (x: number, z: number) => { if (inKath(x, z)) return true; for (const l of layout.lots) if (Math.abs(x - l.x) < l.w + l.d && Math.abs(z - l.z) < l.w + l.d && inPoly(l.poly, x, z)) return true; return false; };
-  await runSteps(edgeWallSteps(ctx.b, sink, ankerHeight, layout.lots, inLot));
+  // 4.9.6e-Fix: Stützmauern auch vor gewöhnlichen Häusern (sonst blieb vor der Fassade ein schräger Pflasterkeil); nur die begehbaren Hallen bleiben frei
+  const halls = layout.lots.filter((l) => l.kind === 'taverne' || l.kind === 'schmiede');
+  const inHall = (x: number, z: number) => { if (inKath(x, z)) return true; for (const l of halls) if (Math.abs(x - l.x) < l.w + l.d && Math.abs(z - l.z) < l.w + l.d && inPoly(l.poly, x, z)) return true; return false; };
+  await runSteps(edgeWallSteps(ctx.b, sink, ankerHeight, layout.lots, inHall));
   const fort = await runSteps(fortSteps(ctx.b, sink, ankerHeight, layout));
   // Taverne, Schmiede, Kathedrale (begehbar); Leuchtflächen und Lichtstrahlen in eigenen Netzen
   const glass = new Batch(0);
@@ -235,12 +256,30 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   kath.ground = null;
   // Ausstattung: Stege, Markt, Kai, Bastion, Lagune, Felsen, Höhle; Bewuchs
   // Arkaden, Innenräume und Wehrgänge stehen: Gelände darunter absenken (die Patios folgen in `propSteps`)
-  sinkAnkerGround();
+  // 4.9.6e-Fix: Stützmauern um in den Hang geschnittene Böden und Treppen, danach nur noch darunter absenken (außen deckt ein Bau oder die Mauer)
+  await runSteps(floorWallSteps(ctx.b, sink, ankerHeight, inLot, inHall));
+  sinkAnkerGround(inLot);
+  // 4.9.6e-Fix: was danach im Stadtgebiet noch steiler als 45 % ist, bekommt eine Stützmauer (Ränder der Hallenböden, Kappen, Stadtrand)
+  // (dazu jede gepflasterte Kante außerhalb, etwa der Ostkai am Kap-Steg: dort lief das Pflaster sonst schräg ins Meer)
+  const inTownZone = (x: number, z: number) => !pointInPoly(ANKER_CAPE_PAVE, x, z) && (pointInPoly(ANKER_TOWN_BASE, x, z) || pointInPoly(ANKER_PIRATE_ZONE, x, z) || ANKER_TERRACES.some((t) => pointInPoly(t.poly, x, z)) || fineMask(fine, fine.cob, x, z) > 0);
+  await runSteps(fieldStepSteps(ctx.b, sink, inTownZone, inLot));
   const pc: PropsCtx = { B: ctx.b, G: glass, sink, H: ankerHeight, layout, rnd: seededOf('ankerglueck:props'), inLot, cannons: fort.cannons, anchor: fort.anchor, lanterns: fort.lanterns, bastion: fort.bastion, places: hero.props };
   const props = await runSteps(propSteps(pc));
+  // 4.9.6e-Fix: alle Böden stehen und sind abgesenkt – ab jetzt folgt die Laufhöhe auch dem sichtbaren Gelände über Bodenrändern
+  settleAnkerGround();
   ctx.b.ground = null;
   const veg = new Scatter();
   await runSteps(floraSteps(veg, { ...pc, rnd: seededOf('ankerglueck:flora') }));
+  // 4.9.6e-Fix: Inselkern für das Meer – Land, das mit allen Nachbarn im Umkreis von 2 m über 0,8 m liegt (Küstensaum, Lagune und Strand bleiben Wasser)
+  if (host.landMask) {
+    const { nx, nz, h } = fine, m = new Uint8Array(nx * nz), lim = 80;
+    for (let j = 2; j < nz - 2; j++) for (let i = 2; i < nx - 2; i++) {
+      let ok = true;
+      for (let dj = -2; dj <= 2 && ok; dj++) for (let di = -2; di <= 2 && ok; di++) ok = h[(j + dj) * nx + i + di] > lim;
+      if (ok) m[j * nx + i] = 255;
+    }
+    host.landMask(m, nx, nz, def.x + fine.x0 - 0.5, def.z + fine.z0 - 0.5);
+  }
   // Geländenetz erst jetzt: es zeigt das abgesenkte Feld (Laufhöhe und Netz bleiben eins)
   root.add(await runSteps(ankerTerrainSteps(fine, mats)));
   const cloth = buildCloth(root, ctx.b, sink, ankerHeight, seededOf('ankerglueck:tuch'));
@@ -251,6 +290,11 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
     ...cm, putzI: warmOf(cm.putz, 0.15, 0.095, 0.045), steinI: warmOf(cm.stein, 0.07, 0.045, 0.02), holzI: warmOf(cm.holz, 0.08, 0.05, 0.022),
     terrakottaI: warmOf(cm.terrakotta, 0.07, 0.042, 0.02), koralleI: warmOf(cm.koralle, 0.07, 0.045, 0.022), planke: harborMaterial(a.plank, HARBOR_GROUND.plank), pflaster: cobbleR,
   };
+  // 4.9.6e-Fix: Sand-Rand der Bohlen im Piratenviertel – derselbe Grund-Sand wie das Geländenetz (gleiche Projektion, gleiches Programm), 1 cm
+  // über dem Grund und unter den Bohlen (ohne Tiefenversatz, der deckte bei flachem Blick die Bohlen zu); die Farben am Rand übernimmt `groundTintAt`
+  {
+    all.sandRand = harborMaterial(sandMat(), HARBOR_GROUND.soft);
+  }
   // 4.9.6e-1d (Tavernen-Fix): die Schankstube hat eigene Kopien – OHNE das Tages-Eigenleuchten der übrigen Innenräume (×2,4 legte eine
   // flache Beige-Schicht über Boden, Teppich und Wände): gedämpfter Ocker-Putz, dunkles Holz mit mehr Himmelslicht an den Kanten,
   // dunkle geölte Dielen aus der Steg-Oberfläche (Fugen, Normalen ×1,5), Teppich-Tuch. Licht tragen Kamin, Kronleuchter und Tresenlampe
@@ -267,7 +311,7 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
     dl.roughness *= 0.82;
     all.tavDieleI = dl;
   }
-  const built = ctx.b.build(root, all, { cast: (m) => m !== 'glas' && !m.endsWith('I') });
+  const built = ctx.b.build(root, all, { cast: (m) => m !== 'glas' && m !== 'sandRand' && !m.endsWith('I') });
   // 4.9.6e-1d: Decken werfen jetzt Schatten (kein Sonnenkeil auf den Dielen) – bei Tag trägt warmes Streulicht von Fenstern und Tür
   // den Raum (Eigenleuchten ×2,4, nachts ×1: dann übernehmen Kamin, Kerzen und Laternen); ein Wert je Material, nichts Neues je Bild
   const innerMats = new Set(['putzI', 'steinI', 'holzI', 'terrakottaI', 'koralleI'].map((k) => all[k] as Material & { emissiveIntensity: number }));
@@ -288,7 +332,10 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
     ...all,
     kathSI: tune(harborMaterial(cm.koralle as never, { env: 0.2, grime: 0.35 }), { emi: [0.018, 0.02, 0.026] }),
     kathPI: tune(harborMaterial(cm.putz as never, { env: 0.17, peel: 0, grime: 0.15 }), { emi: [0.02, 0.021, 0.026] }),
-    marmorI: tune(harborMaterial(cm.tuch as never, { env: 0.32 }), { rough: 0.3, emi: [0.01, 0.01, 0.012] }),
+    // 4.9.6e-Fix: polierter Marmor als echte Oberfläche (2K-Satz `marmor`: Maserung, Kratzer, matte Laufspuren; eigenes Grundmaterial, denn Kopien
+    // teilen die Uniforms ihres Grundmaterials – über `cm.tuch` bekämen Gold, Patina und Markisen sonst Marmor), Läufer mit Flor-Satz `gewebe`
+    marmorI: tune(harborMaterial(toon({ color: '#ffffff', vertexColors: true, roughness: 0.92, realKind: 'marmor' }), { env: 0.34 }), { rough: 0.24, emi: [0.01, 0.01, 0.012] }),
+    kathTeppichI: tune(harborMaterial(toon({ color: '#ffffff', vertexColors: true, roughness: 0.92, realKind: 'gewebe' }), { env: 0.24, peel: 0, grime: 0 }), { emi: [0.014, 0.007, 0.005] }),
     holzKI: tune(harborMaterial(cm.holz as never, { env: 0.18, grime: 0.2 }), { emi: [0.012, 0.007, 0.004] }),
     goldI: tune(harborMaterial(cm.tuch as never, { env: 1 }), { rough: 0.3, metal: 0.95, emi: [0.05, 0.032, 0.008] }),
     gold: tune(harborMaterial(cm.tuch as never, { env: 1 }), { rough: 0.4, metal: 0.9 }),
@@ -386,6 +433,8 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   const mods = ctx.mod.build(root, cityModules(cm));
   town.stats = { ...ctx.mod.count, module: mods.length, props: hero.props.length, propNetze: propMeshes.length, bewuchs: veg.count };
   town.doors = sink.doors;
+  town.edges = sink.edges ?? [];
+  town.probe = (lx, lz) => { const F = ankerFloorAt(lx, lz); if (F) return F.wall ? 'wall' : F.sink ? 'floor' : 'deck'; const st = stairHeight(lx, lz); return st === st ? 'stair' : 'field'; };
   for (const t of a.textures) host.upload?.(t);
   town.group.add(root);
   host.addVeg(veg.build(town.group));
@@ -403,8 +452,21 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   host.addGlows(sink.glows);
   // Kamera: Decken über Arkaden und Innenräumen
   const ceil = sink.ceilings;
+  // 4.9.6e-Fix: Rahmen je Decke vorab (seit die Häuser ihren Grundriss als Kamera-Körper melden, sind es gut 200 Flächen je Abfrage)
+  const cbox = new Float32Array(ceil.length * 4);
+  ceil.forEach((c, k) => { let a = Infinity, b = -Infinity, d = Infinity, e = -Infinity; for (const p of c.poly) { a = Math.min(a, p[0]); b = Math.max(b, p[0]); d = Math.min(d, p[1]); e = Math.max(e, p[1]); } cbox.set([a, b, d, e], k * 4); });
   town.solid = (lx, y, lz) => {
-    for (let k = 0; k < ceil.length; k++) { const c = ceil[k]; if (y > c.y0 && y < c.y1 && inPoly(c.poly, lx, lz)) return true; }
+    for (let k = 0; k < ceil.length; k++) {
+      const c = ceil[k], o = k * 4;
+      if (!(y > c.y0 && y < c.y1) || lx < cbox[o] || lx > cbox[o + 1] || lz < cbox[o + 2] || lz > cbox[o + 3] || !inPoly(c.poly, lx, lz)) continue;
+      if (c.cut && c.cut.some((q) => inPoly(q, lx, lz))) continue;
+      return true;
+    }
+    return false;
+  };
+  const rooms = ceil.filter((c) => c.room);
+  town.room = (lx, y, lz) => {
+    for (let k = 0; k < rooms.length; k++) { const c = rooms[k]; if (c.y0 > y + 1.2 && c.y0 < y + 30 && inPoly(c.poly, lx, lz)) return true; }
     return false;
   };
   // Module nur in der Nähe zeichnen (Fenster, Balkone, Portale sind aus der Ferne kleiner als ein Bildpunkt)

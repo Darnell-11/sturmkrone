@@ -1954,6 +1954,34 @@ const HARBOR_COLOR_GLSL = /* glsl */ `
     float skHa = skHvF(vec3(vSkObj.xz * 0.09, 1.7)), skHb = skHvN(vec3(vSkObj.xz * 0.55, 4.2));
     diffuseColor.rgb *= mix(vec3(0.72, 0.7, 0.68), vec3(1.14, 1.08, 0.98), skHa) * (0.86 + 0.28 * skHb) * mix(1.0, 1.0, uSkHv.z);
     skHvWet = max(skHvWet, smoothstep(0.32, 0.62, vSkHv * (0.55 + 0.9 * skHvF(vec3(vSkObj.xz * 0.35, 9.0)))) * uSkHv.z);
+    // 4.9.6e-Fix: dezente Erd- und Moosflecken auf großen Pflasterflächen (großes Inselraum-Rauschen, höchstens ein Drittel der Farbe)
+    float skPe = smoothstep(0.58, 0.82, skHvF(vec3(vSkObj.xz * 0.075, 13.0)));
+    float skPm = smoothstep(0.6, 0.84, skHvF(vec3(vSkObj.xz * 0.13 + 3.7, 15.0))) * (1.0 - skPe);
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.9, 0.79, 0.64), skPe * 0.42 * uSkHv.z);
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.86, 0.56), skPm * 0.38 * uSkHv.z);
+  } else if (uSkHv.z < 0.0) {
+    // 4.9.6e-Fix – Tropenboden auf der Wiesendecke: Gras, Erde, Moos und trockene Halme in Flecken (Inselraum-Rauschen in drei Größen, Faktoren
+    // auf das Wiesen-Grün); zum Rand der Decke (vSkHv: 0 an der Kante, 1 ab ~4 m innen) läuft er über ausgefranstes Rauschen weich in sandige Erde
+    vec2 skTp = vSkObj.xz;
+    float skTa = skHvF(vec3(skTp * 0.085, 31.0)), skTb = skHvF(vec3(skTp * 0.29, 33.0)), skTc = skHvN(vec3(skTp * 1.9, 35.0));
+    float skTf = clamp(length(fwidth(skTp)) * 1.2, 0.0, 1.0);
+    float skTe = smoothstep(0.54, 0.78, skTa + 0.3 * (skTb - 0.5));
+    float skTm = smoothstep(0.52, 0.76, skTb) * (1.0 - skTe);
+    float skTy = smoothstep(0.6, 0.82, skHvF(vec3(skTp * 0.045, 37.0)));
+    vec3 skTk = mix(vec3(1.0), vec3(1.45, 1.06, 1.15), skTy * 0.75);
+    skTk = mix(skTk, vec3(0.56, 0.7, 0.62), skTm * 0.7);
+    skTk = mix(skTk, vec3(1.2, 0.6, 1.25), skTe * 0.6);
+    // Grasbüschel-Flecken (~1,3 m): dunkleres sattes Grün neben hellerem Gelbgrün, darunter feines Korn
+    float skTg = skHvN(vec3(skTp * 0.75, 41.0));
+    skTk *= mix(vec3(0.8, 0.9, 0.78), vec3(1.14, 1.08, 0.96), mix(skTg, 0.5, skTf * 0.6));
+    skTk *= 0.8 + 0.4 * mix(skTc, 0.5, skTf);
+    float skTd = vSkHv + 0.42 * (skHvF(vec3(skTp * 0.55, 39.0)) - 0.5) + 0.18 * (skTc - 0.5) * (1.0 - skTf);
+    // Erde und Sand am Rand als feste Farbtöne (Faktoren auf die Grundfarbe diffuse), nur die Helligkeit folgt der Textur – Faktoren auf das
+    // Texel färbten grünarme Texel rosa
+    float skTl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(dot(diffuse, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+    vec3 skTs = mix(vec3(1.25, 0.62, 1.3), vec3(5.1, 2.68, 4.9), 1.0 - smoothstep(0.0, 0.35, skTd)) * diffuse * skTl;
+    diffuseColor.rgb = mix(diffuseColor.rgb * skTk, skTs, -uSkHv.z * (1.0 - smoothstep(0.06, 0.6, skTd)));
+    skRoughK *= mix(1.0, 1.06, skTe);
   }
   if (uSkHv2.x != 1.0) diffuseColor.rgb = max(mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, uSkHv2.x), 0.0);
 `;
@@ -2693,7 +2721,7 @@ export function forEachToon(fn: (m: ToonMaterial) => void) {
 // Material-Objekt: kein neues Programm, kein Neuübersetzen. Die Sätze lädt der Hafen nach dem Hauptmenü (`world/harbor496d.ts`).
 // ---------------------------------------------------------------------------------------------------------------------------------------
 
-export type RealKind = 'stein' | 'putz' | 'ziegel' | 'schiefer' | 'balken' | 'koralle' | 'terrakotta';
+export type RealKind = 'stein' | 'putz' | 'ziegel' | 'schiefer' | 'balken' | 'koralle' | 'terrakotta' | 'marmor' | 'gewebe';
 /** Ein Satz: Farbe (sRGB, Mittel ≈ 1/gain), Karte R = 1, G = Rauheit, B = Höhe (ohne Alpha); Kantenlänge in Metern, Rauheits-Mittel, Relieftiefe (m) */
 export interface RealSurface { color: Texture; ormh: Texture; size: number; gain: number; rough: number; depth: number }
 

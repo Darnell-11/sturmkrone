@@ -481,40 +481,99 @@ export const ANKER_CAPE_PAVE: P2 = [[86, -104], [100, -102], [104, -120], [108, 
 /** Piratenviertel (4.9.6e-1c erweitert bis an den Galgenplatz und die Quergasse): Trampelerde, Bohlen, Unkraut */
 export const ANKER_PIRATE_ZONE: P2 = [[-118, -106], [-58, -104], [-54, -92], [-60, -78], [-56, -66], [-60, -44], [-84, -40], [-104, -48], [-118, -58]];
 
-/** Laufhöhe der Grundfläche: vom Kai nach Norden und Osten ansteigend, ab der Hangstraße steiler zur Oberstadt */
+/** Hangneigung der Grundfläche: vom Kai nach Norden und Osten ansteigend, ab der Hangstraße steiler zur Oberstadt (ohne Rauschen: das alte
+ * fbm-Rauschen von ±0,25 m machte Plätze und Gassen wellig – 4.9.6e-Fix) */
+function townSlope(x: number, z: number): number {
+  return 1.8 + 0.04 * Math.max(0, z + 88) + 0.02 * Math.max(0, x + 10) + 0.1 * Math.max(0, z + 40);
+}
+
+/** Nächster Punkt auf dem Rand eines Vielecks (x, z) und sein Abstand */
+function polyNearest(P: P2, x: number, z: number, out: [number, number, number]): [number, number, number] {
+  out[2] = Infinity;
+  for (let i = 0; i < P.length; i++) {
+    const [ax, az] = P[i === 0 ? P.length - 1 : i - 1], [bx, bz] = P[i];
+    const ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1, t = clamp01(((x - ax) * ex + (z - az) * ez) / l2);
+    const px = ax + ex * t, pz = az + ez * t, d = Math.hypot(x - px, z - pz);
+    if (d < out[2]) { out[0] = px; out[1] = pz; out[2] = d; }
+  }
+  return out;
+}
+const NEAR: [number, number, number] = [0, 0, 0];
+
+/**
+ * Ausgleich der Grundfläche (4.9.6e-Fix): Plätze und Gassen lagen bis zu 1,5 m unter dem ansteigenden Hang ringsum (Markt, Piraten-, Ost- und
+ * Sonnenplatz als „Krater“ ohne Mauer). Die Grundfläche folgt jetzt der Hangneigung plus einem weichen Ausgleich (inverse Abstandsgewichtung) zu
+ * den Höhen der nahen Plätze, Gassen und Treppen: am Rand eines Platzes liegt sie auf seiner Höhe, weit weg auf der alten Neigung. Große
+ * Unterschiede (ab gut 2 m, etwa der Domplatz über der Unterstadt) bleiben Stützmauern.
+ */
+const BASE_FAR = 14;
+const BASE_W0 = 1 / Math.pow(BASE_FAR + 1, 3);
+const BASE_CAP: readonly [number, number] = [1.6, 2.4];
 function townBase(x: number, z: number): number {
-  return 1.8 + 0.04 * Math.max(0, z + 88) + 0.02 * Math.max(0, x + 10) + 0.1 * Math.max(0, z + 40) + 0.25 * fbm(x / 18, z / 18, 31);
+  const b = townSlope(x, z);
+  let sw = BASE_W0, sr = 0;
+  for (const t of ANKER_TERRACES) {
+    const n = polyNearest(t.poly, x, z, NEAR);
+    if (n[2] > 40) continue;
+    const r = t.y + (t.gx ?? 0) * n[0] + (t.gz ?? 0) * n[1] - townSlope(n[0], n[1]);
+    const w = (1 - sstep(BASE_CAP[0], BASE_CAP[1], Math.abs(r))) / Math.pow(n[2] + 1, 3);
+    sw += w; sr += w * r;
+  }
+  for (const L of ANKER_LANES) {
+    if (L.trail) continue;
+    let bd = Infinity, br = 0;
+    for (let i = 1; i < L.pts.length; i++) {
+      const [ax, az, ay] = L.pts[i - 1], [bx, bz, by] = L.pts[i];
+      const ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1, t = clamp01(((x - ax) * ex + (z - az) * ez) / l2);
+      const px = ax + ex * t, pz = az + ez * t, d = Math.max(0, Math.hypot(x - px, z - pz) - L.hw);
+      if (d < bd) { bd = d; br = ay + (by - ay) * t - townSlope(px, pz); }
+    }
+    if (bd > 40) continue;
+    const w = (1 - sstep(BASE_CAP[0], BASE_CAP[1], Math.abs(br))) / Math.pow(bd + 1, 3);
+    sw += w; sr += w * br;
+  }
+  return b + sr / sw;
 }
 
 /** Ebene Schulter neben der Fahrbahn einer Gasse bis an die Fassaden (m) und Breite des steilen Übergangs dahinter (m) */
 export const LANE_SHOULDER = 2.4;
 export const LANE_EDGE = 0.8;
+/** 4.9.6e-Fix: begehbares Stadtland (Stadtfläche, Piratenviertel) liegt mindestens so hoch über dem Meer; nur Strand und Lagune laufen ins Wasser */
+export const TOWN_MIN_Y = 1.22;
 
 /** Stadt über das natürliche Gelände legen: Grundfläche, Terrassen setzen ihre Höhe, Gassen und Treppen folgen ihrer Linie, Pfade blenden weich */
-export function ankerTown(x: number, z: number, y: number): number {
-  if (pointInPoly(ANKER_TOWN_BASE, x, z)) {
+export function ankerTown(x: number, z: number, y: number, sd = 99): number {
+  const inTown = pointInPoly(ANKER_TOWN_BASE, x, z);
+  if (inTown) {
     const w = sstep(0, 12, polyDist(ANKER_TOWN_BASE, x, z));
     y += (Math.max(y, townBase(x, z)) - y) * w;
   }
+  // 4.9.6e-Fix: Stadtland und Piratenviertel nie unter `TOWN_MIN_Y` (die Sandstraße lag am Lagunenrand unter dem Wellenkamm); zur Küste hin eine
+  // kurze Sandböschung (Küstenabstand 1 – 4 m)
+  if (inTown || pointInPoly(ANKER_PIRATE_ZONE, x, z)) { const k = sstep(1, 4, sd); y = Math.max(y, TOWN_MIN_Y * k + y * (1 - k)); }
   let onTerrace = false;
   for (const t of ANKER_TERRACES) if (pointInPoly(t.poly, x, z)) { y = t.y + (t.gx ?? 0) * x + (t.gz ?? 0) * z; onTerrace = true; }
   // Gassen: der Querschnitt ist eben bis an die Fassaden (Schulter `LANE_SHOULDER` neben der Fahrbahn), dahinter ein kurzer, steiler Übergang –
-  // Höhenunterschiede nehmen Sockel, Bordsteine und Stufen auf, nie eine Halfpipe, die an den Hauswänden hochläuft (4.9.6e-1b)
+  // Höhenunterschiede nehmen Sockel, Bordsteine und Stufen auf, nie eine Halfpipe, die an den Hauswänden hochläuft (4.9.6e-1b).
+  // 4.9.6e-Fix: an Kreuzungen gewinnt nicht mehr die erste Gasse der Liste (harte Kante quer über die Kreuzung), sondern alle Gassen mit Einfluss
+  // mischen sich nach ihrer Nähe zur Mittellinie
+  let K = 0, sw = 0, sy = 0;
   for (const L of ANKER_LANES) {
     const flat = L.trail || L.stairs || onTerrace ? L.hw : L.hw + LANE_SHOULDER;
     const soft = L.trail ? 3 : L.stairs || onTerrace ? 0 : LANE_EDGE;
+    let bk = 0, bd = Infinity, by0 = 0;
     for (let i = 1; i < L.pts.length; i++) {
       const [ax, az, ay] = L.pts[i - 1], [bx, bz, by] = L.pts[i];
       const ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez;
       const t = clamp01(((x - ax) * ex + (z - az) * ez) / l2);
       const d = Math.hypot(x - (ax + ex * t), z - (az + ez * t));
-      if (d <= flat + soft) {
-        const k = d <= flat ? 1 : 1 - sstep(flat, flat + soft, d);
-        y += (ay + (by - ay) * t - y) * k;
-        break;
-      }
+      if (d <= flat + soft && d < bd) { bd = d; bk = d <= flat ? 1 : 1 - sstep(flat, flat + soft, d); by0 = ay + (by - ay) * t; }
     }
+    if (bk <= 0) continue;
+    const w = bk / ((bd + 0.5) * (bd + 0.5));
+    sw += w; sy += w * by0; if (bk > K) K = bk;
   }
+  if (K > 0) y += (sy / sw - y) * K;
   return y;
 }
 
@@ -870,7 +929,7 @@ export function ankerField(): AnkerField {
     const k = j * nx + i, x = x0 + i * cell, z = z0 + j * cell;
     const s = land[k] ? dIn[k] - 0.5 : -(dOut[k] - 0.5);
     sd[k] = s;
-    h[k] = ankerTown(x, z, ankerNatural(x, z, s));
+    h[k] = ankerTown(x, z, ankerNatural(x, z, s), s);
   }
   fieldCache = { x0, z0, cell, nx, nz, h, sd };
   return fieldCache;

@@ -5,7 +5,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { HERO_SKELETON } from '../src/data/heroSkeleton';
 import {
-  ANIME_TIMING, MOCAP_CLIP_TRUE, MOCAP_FILE, MOCAP_IDS, MOCAP_LOCO, MOCAP_SFX, MOCAP_TUNING, MOCAP_WINDOW, animeRate, animeWarp, mcName, mocapAttackOf,
+  ANIME_TIMING, MOCAP_CLIP_TRUE, MOCAP_FILE, MOCAP_IDS, MOCAP_LOCO, MOCAP_LOCO_SCALE, MOCAP_SFX, MOCAP_TUNING, MOCAP_WINDOW, animeRate, animeWarp, mcName, mocapAttackOf,
   mocapCombatIdle, mocapHitstop, mocapLocoFor, mocapLocoScale, mocapMarks, mocapNaturalSpeed, mocapStepsBetween, mocapSwingSfx, stepVariation,
 } from '../src/data/mocap496b';
 import { MOCAP_BUNDLE_BYTES, MOCAP_MARKS } from '../src/data/mocap496bMarks';
@@ -76,13 +76,13 @@ describe('4.9.6b Lauf-Stufen und Schritte', () => {
     expect(mocapLocoFor(1.4, null)).toBe('02_walk');
     expect(mocapLocoFor(3.2, null)).toBe('03_jog');
     expect(mocapLocoFor(6.2, null)).toBe('04_sprint');
-    expect(mocapLocoFor(2.4, '03_jog')).toBe('03_jog');
+    expect(mocapLocoFor(2.8, '03_jog')).toBe('03_jog');
     expect(mocapLocoFor(2.0, '02_walk')).toBe('02_walk');
-    expect(mocapLocoFor(4.7, '04_sprint')).toBe('04_sprint');
-    // 4.9.6e Drei-Stufen-Tempo: Stufen-Grenzen zwischen den Gangarten (Gehen ≈ 1,65, Joggen ≈ 3,1, Sprint ≈ 5,3 m/s)
-    expect(mocapLocoFor(4.3, '04_sprint')).toBe('04_sprint');
-    expect(mocapLocoFor(3.3, '04_sprint')).toBe('03_jog');
-    expect(mocapLocoFor(2.6, '02_walk')).toBe('03_jog');
+    expect(mocapLocoFor(5.0, '04_sprint')).toBe('04_sprint');
+    // 4.9.6e-Fix: Stufen-Grenzen zwischen den Gangarten (Gehen 1,7, Joggen 3,95, Sprint 6,2 m/s)
+    expect(mocapLocoFor(4.9, '04_sprint')).toBe('04_sprint');
+    expect(mocapLocoFor(4.3, '04_sprint')).toBe('03_jog');
+    expect(mocapLocoFor(3.0, '02_walk')).toBe('03_jog');
     expect(mocapLocoFor(2.2, '02_walk')).toBe('02_walk');
     expect(mocapLocoFor(1.9, '03_jog')).toBe('02_walk');
     // mit den Gangarten der Figur liegen die Grenzen zwischen ihnen (die weibliche Figur joggt mit ≈ 2,2 m/s)
@@ -95,8 +95,8 @@ describe('4.9.6b Lauf-Stufen und Schritte', () => {
     expect(mocapLocoFor(1.8, null)).toBe('02_walk');
     for (const v of [0.3, 2, 9]) {
       const k = mocapLocoScale('03_jog', v, false);
-      // 4.9.6e: Joggen und Sprint spielen bis 1,14× (`MOCAP_LOCO_SCALE`), nie schneller
-      expect(k).toBeGreaterThanOrEqual(MOCAP_TUNING.minScale); expect(k).toBeLessThanOrEqual(1.14);
+      // 4.9.6e-Fix: Joggen spielt höchstens bis zu seiner Grenze (`MOCAP_LOCO_SCALE`), nie schneller
+      expect(k).toBeGreaterThanOrEqual(MOCAP_TUNING.minScale); expect(k).toBeLessThanOrEqual(MOCAP_LOCO_SCALE['03_jog']![1]);
     }
     // bei natürlichem Tempo spielt der Clip mit 1× (keine rutschenden Füße)
     expect(mocapLocoScale('02_walk', mocapNaturalSpeed('02_walk', false), false)).toBeCloseTo(1, 6);

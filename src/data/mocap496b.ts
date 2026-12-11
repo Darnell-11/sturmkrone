@@ -55,7 +55,8 @@ export const MOCAP_TUNING = Object.freeze({
    * Lauf-Stufen mit Hysterese (m/s), wenn die Gangarten der Figur nicht bekannt sind (sonst liegen die Grenzen zwischen ihren Gangarten,
    * `mocapLocoFor(…, gait)`). 4.9.6c Teil 2: Gehen ≈ 1,66, entspanntes Joggen ≈ 2,38, Sprint ≈ 5,05 m/s
    */
-  jogFrom: 2.45, jogBack: 2.3, sprintFrom: 4.2, sprintBack: 3.98,
+  // 4.9.6e-Fix: Mitten zwischen den neuen Gangarten (1,7 / 3,95 / 6,2 m/s)
+  jogFrom: 2.95, jogBack: 2.7, sprintFrom: 5.1, sprintBack: 4.85,
   /**
    * Äußere Grenzen des Abspieltempos der Lauf-Clips (je Clip enger: `MOCAP_LOCO_SCALE`) – die Beine strampeln nie im Zeitraffer; das Tempo
    * der Figur ist dafür auf die natürliche Schrittlänge kalibriert (`mocapGait`), schnellere Bewegung kommt über Dash und Kampf-Schub
@@ -85,10 +86,14 @@ export function mocapMarks(id: MocapId, female: boolean): MocapMarks & { dur: nu
  * Tempo 1,53 m/s) erreicht so die verlangten 1,65 m/s – Tempo und Abspieltempo bleiben gekoppelt, die Füße rutschen nicht, nur die
  * Schrittfolge wird um bis zu 8 % schneller
  */
+// 4.9.6e-Fix: die verlangten Gangarten (Gehen 1,7, Joggen 3,8 – 4,1, Sprint 6,0 – 6,4 m/s) liegen über der natürlichen Schrittlänge der drei
+// Clips (Gehen 1,53 / 1,40, Joggen 2,77 / 2,56, Sprint 4,65 / 4,27 m/s, Mann / Frau). Ohne Fußgleiten geht das nur über eine schnellere
+// Schrittfolge: Abspieltempo = Tempo ÷ natürliches Tempo, die Grenzen reichen für beide Grundfiguren (die Frau braucht die höheren Werte).
+// Die 28 Mocap-Dateien bleiben unverändert.
 export const MOCAP_LOCO_SCALE: Readonly<Partial<Record<MocapId, readonly [number, number]>>> = Object.freeze({
-  '02_walk': [0.92, 1.08] as const,
-  '03_jog': [0.95, 1.14] as const,
-  '04_sprint': [1.0, 1.14] as const,
+  '02_walk': [0.92, 1.22] as const,
+  '03_jog': [0.95, 1.56] as const,
+  '04_sprint': [1.0, 1.46] as const,
 });
 const scaleOf = (id: MocapId): readonly [number, number] => MOCAP_LOCO_SCALE[id] ?? [MOCAP_TUNING.minScale, MOCAP_TUNING.maxScale];
 
@@ -106,11 +111,12 @@ export function mocapNaturalSpeed(id: MocapId, female: boolean, scale = 1): numb
  * spielt. Der neue Jogging-Clip (Mixamo „Jogging“) hat eine natürliche Schrittlänge für ≈ 2,3 m/s: das Band ist mit sauberen Füßen nicht
  * erreichbar, darum joggt die Figur mit dem schnellsten erlaubten Abspieltempo (1,03 → ≈ 2,38 m/s).
  */
+// 4.9.6e-Fix: Gehen 1,7, Joggen 3,95 (Band 3,8 – 4,1), Sprint 6,2 m/s (Band 6,0 – 6,4) – gemessen im Live-Build mit echten Tasten
 export const MOCAP_GAIT = Object.freeze({
   k: 1,
-  walk: [1.65, 1.8] as const,
-  jog: [3.1, 3.4] as const,
-  sprint: [5.3, 5.6] as const,
+  walk: [1.7, 1.75] as const,
+  jog: [3.95, 4.05] as const,
+  sprint: [6.2, 6.35] as const,
 });
 
 export interface MocapGait { walk: number; jog: number; sprint: number }

@@ -1574,7 +1574,9 @@ export class ActionCombatEngine {
     // neuer Wechsel (anderes Zieltempo oder größere Lücke als zu Beginn): Bezug neu setzen – so bleibt jede Änderung linear mit fester Dauer
     if (Math.abs(tgt - f.rampTgt) > 0.05 || Math.abs(tgt - cur) > f.rampRef + 0.05) { f.rampTgt = tgt; f.rampRef = Math.abs(tgt - cur); }
     const slow = tgt < cur || cos < 0;
-    const dur = !slow ? T.accelT : tgt < 0.3 ? T.brakeT : T.gaitDownT;
+    // 4.9.6e-Fix: aus dem Stand in den Sprint (6,2 m/s) etwas länger als in das Joggen – gleichmäßiger Anlauf ohne Ruck
+    const up = f.rampRef > f.gaitJog ? Math.min(T.accelMax, Math.sqrt(f.rampRef / f.gaitJog)) : 1;
+    const dur = !slow ? T.accelT * up : tgt < 0.3 ? T.brakeT : T.gaitDownT;
     // in Kurven und Kehrtwenden zählt das ganze Zieltempo (sonst lenkte die Figur nach einer kleinen Tempo-Änderung träge)
     const a = (Math.max(f.rampRef, 1 - cos > 0.02 ? tgt : 0, 1) / dur) * turnK;
     const step = a * dt;

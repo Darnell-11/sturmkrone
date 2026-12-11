@@ -12,6 +12,8 @@ import { ANKER_STAIRS, COB_LIFT, type AnkerFine } from './ankerField';
 const TILE = 64;
 /** Wasserlinie: tiefer als das zeichnet der Grund nicht (cm) */
 const SEA_CUT = -260;
+/** 4.9.6e-Fix: Unterkante des Felsrumpfs (m) */
+const HULL_FLOOR = -24;
 
 function finish(pos: number[], nor: number[] | null, idx: number[], extra?: { col?: number[]; uv?: number[] }): BufferGeometry {
   const g = new BufferGeometry();
@@ -61,10 +63,54 @@ export function ankerCoarseTerrain(sand: Material, grass: Material): Group {
 }
 
 /** Marching-Squares-Sammler einer Kachel: Eckpunkte des Rasters und Schnittpunkte auf Rasterkanten je einmal */
+/** 4.9.6e-Fix: so viele Feld-Einheiten innen ist die Wiesendecke „voll“ (aSkHv = 1); darunter läuft der Tropenboden in Sand aus */
+const EDGE_SPAN = 60;
+
+/**
+ * 4.9.6e-Fix – Bewuchs-Wert eines Rasterpunkts mit ausgefranstem Rand (Rauschen ≈ 3,4 m und 1,2 m); über 0 liegt die Wiesendecke.
+ * Eine Quelle für das Geländenetz (Kontur und `aSkHv`) und die Bepflanzung (`ankerGreenAt`)
+ */
+export function vegEdge(v: number, gx: number, gz: number): number {
+  return v < 60 ? v - 127.5 : v - 127.5 + 40 * (fbm(gx / 3.4, gz / 3.4, 71) - 0.5) + 18 * (fbm(gx / 1.2, gz / 1.2, 72) - 0.5);
+}
+
+/** Wiesen-Wert (bilinear über `vegEdge`) an einer Stelle in Inselkoordinaten: > 0 auf der Wiese, Werte ≈ Abstand × 60 je Meter */
+export function ankerGreenAt(f: AnkerFine, lx: number, lz: number): number {
+  const fx = Math.min(Math.max(lx - f.x0, 0), f.nx - 1.001), fz = Math.min(Math.max(lz - f.z0, 0), f.nz - 1.001);
+  const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, k = j * f.nx + i, gx = f.x0 + i, gz = f.z0 + j;
+  const a = vegEdge(f.veg[k], gx, gz), b = vegEdge(f.veg[k + 1], gx + 1, gz), c = vegEdge(f.veg[k + f.nx], gx, gz + 1), d = vegEdge(f.veg[k + f.nx + 1], gx + 1, gz + 1);
+  return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+}
+
+const GT: [number, number, number] = [0, 0, 0];
+/**
+ * 4.9.6e-Fix – Eckpunktfarbe des Grundnetzes an Rasterpunkt (i, j): nasser Ufersaum, Trampelerde, Schutt an Böschungen, oliv begrünter Saum vor
+ * der Wiese. Eine Quelle für das Netz und für Auflagen aus demselben Material (Sand-Rand der Bohlen); das Ergebnis ist ein geteiltes Feld
+ */
+export function groundTintAt(f: AnkerFine, i: number, j: number): [number, number, number] {
+  const k = j * f.nx + i, gx = f.x0 + i, gz = f.z0 + j, y = f.h[k] * 0.01;
+  const wet = 1 - 0.3 * Math.max(0, 1 - Math.abs(y - 0.12) / 0.55) - (y < -0.4 ? 0.16 : 0);
+  let dk = f.dirt[k] / 255;
+  // 4.9.6e-1c: Piratenviertel – fleckige, dunkle Trampelerde statt glattem Sand
+  if (y > 1.25 && pointInPoly(ANKER_PIRATE_ZONE, gx, gz)) dk = Math.max(dk, Math.min(1, 0.45 + 0.75 * fbm(gx / 4.8, gz / 4.8, 98) * (0.7 + 0.3 * fbm(gx / 1.3, gz / 1.3, 99))));
+  // Böschungen in der Stadt (zu steil für Pflaster): dunkler Schutt statt hellem Sand
+  const tk = f.cob[k] > -45 ? 0.56 : 1;
+  // 4.9.6e-1b: weicher Übergang Gras → Sand – vor dem Rand der Wiese (Feld 80 … 128) wird der Sand erdig-oliv und dunkler, mit Rauschen
+  // ausgefranst; die harte Kante der Wiesendecke liegt so auf einem schon begrünten Saum statt auf hellem Sand
+  const gk = Math.max(0, Math.min(1, (f.veg[k] - 80 + 26 * (fbm(gx / 4.3, gz / 4.3, 97) - 0.5)) / 48)) * (y > 0.6 ? 1 : 0);
+  const sr = wet * (1 - 0.3 * dk) * tk, sg = wet * (1 - 0.42 * dk) * tk * 0.97, sb = wet * (1 - 0.56 * dk) * tk * 0.9;
+  // 4.9.6e-Fix: nur noch ein Hauch (0,2 statt 0,62) – die Wiesendecke läuft selbst weich in Sand aus; das Feld ist an der Kante steil, der
+  // volle Oliv-Saum lag darum als schmale dunkle Linie direkt am Rand
+  const gm = gk * gk * (3 - 2 * gk) * 0.2;
+  GT[0] = sr + (0.5 - sr) * gm; GT[1] = sg + (0.53 - sg) * gm; GT[2] = sb + (0.3 - sb) * gm;
+  return GT;
+}
+
 class Layer {
   pos: number[] = []; nor: number[] = []; uv: number[] = []; col: number[] = []; hv: number[] = []; idx: number[] = [];
   private ids = new Map<number, number>();
-  constructor(private f: AnkerFine, private nrm: Float32Array, private lift: number, private uvK: number) {}
+  /** 4.9.6e-Fix: `edge` = Feld der Schicht je Rasterpunkt (0 an der Kante): ergibt `aSkHv` = Abstand zur Kante (0 … 1 ab `EDGE_SPAN` Einheiten innen) */
+  constructor(private f: AnkerFine, private nrm: Float32Array, private lift: number, private uvK: number, private edge: Float32Array | null = null) {}
   /** Rasterpunkt */
   corner(i: number, j: number): number {
     const key = (j * this.f.nx + i) * 4;
@@ -82,11 +128,15 @@ class Layer {
   private put(i0: number, j0: number, i1: number, j1: number, t: number): number {
     const f = this.f, a = j0 * f.nx + i0, b = j1 * f.nx + i1, n = this.nrm;
     const x = f.x0 + i0 + (i1 - i0) * t, z = f.z0 + j0 + (j1 - j0) * t;
-    this.pos.push(x, (f.h[a] + (f.h[b] - f.h[a]) * t) * 0.01 + this.lift, z);
+    // 4.9.6e-Fix: die Wiesendecke läuft zum Rand hin auf 1,5 mm über dem Grund aus – jede Stufe zeichnet die Umgebungsverdeckung als dunkle Linie
+    let lift = this.lift;
+    if (this.edge) { const e = Math.max(0, Math.min(1, (this.edge[a] + (this.edge[b] - this.edge[a]) * t) / (EDGE_SPAN * 0.5))); lift *= 0.05 + 0.95 * e * e * (3 - 2 * e); }
+    this.pos.push(x, (f.h[a] + (f.h[b] - f.h[a]) * t) * 0.01 + lift, z);
     let nx = n[a * 3] + (n[b * 3] - n[a * 3]) * t, ny = n[a * 3 + 1] + (n[b * 3 + 1] - n[a * 3 + 1]) * t, nz = n[a * 3 + 2] + (n[b * 3 + 2] - n[a * 3 + 2]) * t;
     const l = Math.hypot(nx, ny, nz) || 1;
     nx /= l; ny /= l; nz /= l;
     this.nor.push(nx, ny, nz);
+    if (this.edge) { const e = this.edge[a] + (this.edge[b] - this.edge[a]) * t; this.hv.push(Math.max(0, Math.min(1, e / EDGE_SPAN))); }
     if (this.uvK) {
       this.uv.push(x * this.uvK, z * this.uvK);
       // Pflaster: großflächige Helligkeits- und Farbschwankung (alte, geflickte, ausgetretene Flächen) – bricht die Kachel-Wiederholung
@@ -106,7 +156,7 @@ class Layer {
   get empty() { return this.idx.length === 0; }
   geo(): BufferGeometry {
     const g = finish(this.pos, this.nor, this.idx, this.uvK ? { uv: this.uv, col: this.col } : undefined);
-    if (this.uvK) g.setAttribute('aSkHv', new BufferAttribute(new Float32Array(this.hv), 1));
+    if (this.uvK || this.edge) g.setAttribute('aSkHv', new BufferAttribute(new Float32Array(this.hv), 1));
     return g;
   }
 }
@@ -174,6 +224,16 @@ export function* ankerTerrainSteps(f: AnkerFine, m: AnkerTerrainMats): Generator
     }
     if ((j & 63) === 63) yield;
   }
+  // 4.9.6e-Fix: Rand der Wiesendecke unregelmäßig ausgefranst – das Bewuchs-Feld bekommt Rauschen in zwei Größen (≈ 3,4 m und 1,2 m), bevor die
+  // Kontur geschnitten wird; dieselben Werte tragen als `aSkHv` den Abstand zur Kante in den Tropenboden-Shader (weicher Übergang in Sand)
+  const vegN = new Float32Array(n);
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) {
+      const k = j * nx + i;
+      vegN[k] = vegEdge(f.veg[k], x0 + i, z0 + j);
+    }
+    if ((j & 63) === 63) yield;
+  }
   const vid = new Int32Array((TILE + 1) * (TILE + 1));
   for (let tj = 0; tj < nz - 1; tj += TILE) for (let ti = 0; ti < nx - 1; ti += TILE) {
     const i1 = Math.min(nx - 1, ti + TILE), j1 = Math.min(nz - 1, tj + TILE);
@@ -186,28 +246,20 @@ export function* ankerTerrainSteps(f: AnkerFine, m: AnkerTerrainMats): Generator
       const k = j * nx + i, y = h[k] * 0.01;
       pos.push(x0 + i, y, z0 + j);
       nor.push(nrm[k * 3], nrm[k * 3 + 1], nrm[k * 3 + 2]);
-      // nasser Ufersaum (dunkler, satter Sand knapp über und unter der Wasserlinie), festgetretene Erde im Piratenviertel und auf dem Pfad
-      const wet = 1 - 0.3 * Math.max(0, 1 - Math.abs(y - 0.12) / 0.55) - (y < -0.4 ? 0.16 : 0);
-      let dk = f.dirt[k] / 255;
-      // 4.9.6e-1c: Piratenviertel – fleckige, dunkle Trampelerde statt glattem Sand
-      if (y > 1.25 && pointInPoly(ANKER_PIRATE_ZONE, x0 + i, z0 + j)) dk = Math.max(dk, Math.min(1, 0.45 + 0.75 * fbm((x0 + i) / 4.8, (z0 + j) / 4.8, 98) * (0.7 + 0.3 * fbm((x0 + i) / 1.3, (z0 + j) / 1.3, 99))));
-      // Böschungen in der Stadt (zu steil für Pflaster): dunkler Schutt statt hellem Sand
-      const tk = f.cob[k] > -45 ? 0.56 : 1;
-      // 4.9.6e-1b: weicher Übergang Gras → Sand – vor dem Rand der Wiese (Feld 80 … 128) wird der Sand erdig-oliv und dunkler, mit Rauschen
-      // ausgefranst; die harte Kante der Wiesendecke liegt so auf einem schon begrünten Saum statt auf hellem Sand
-      const gk = Math.max(0, Math.min(1, (f.veg[k] - 80 + 26 * (fbm((x0 + i) / 4.3, (z0 + j) / 4.3, 97) - 0.5)) / 48)) * (y > 0.6 ? 1 : 0);
-      const sr = wet * (1 - 0.3 * dk) * tk, sg = wet * (1 - 0.42 * dk) * tk * 0.97, sb = wet * (1 - 0.56 * dk) * tk * 0.9;
-      const gm = gk * gk * (3 - 2 * gk) * 0.62;
-      col.push(sr + (0.5 - sr) * gm, sg + (0.53 - sg) * gm, sb + (0.3 - sb) * gm);
+      // nasser Ufersaum, festgetretene Erde, Schutt, begrünter Saum (`groundTintAt`)
+      const t = groundTintAt(f, i, j);
+      col.push(t[0], t[1], t[2]);
       return (vid[q] = pos.length / 3 - 1);
     };
-    const grass = new Layer(f, nrm, 0.03, 0), cob = new Layer(f, nrm, COB_LIFT, 1 / m.cobSize);
+    const grass = new Layer(f, nrm, 0.03, 0, vegN), cob = new Layer(f, nrm, COB_LIFT, 1 / m.cobSize);
     for (let j = tj; j < j1; j++) for (let i = ti; i < i1; i++) {
       const k = j * nx + i;
       if (Math.max(h[k], h[k + 1], h[k + nx], h[k + nx + 1]) <= SEA_CUT) continue;
+      // 4.9.6e-Fix: Zellen quer über einer Stützmauer decken Fundamentstreifen und Decksteine (`edgeWallSteps`)
+      if (f.skip[k]) continue;
       const a = v(i, j), b = v(i + 1, j), c = v(i, j + 1), d = v(i + 1, j + 1);
       idx.push(a, c, b, b, c, d);
-      cell(grass, i, j, f.veg[k] - 127.5, f.veg[k + 1] - 127.5, f.veg[k + nx] - 127.5, f.veg[k + nx + 1] - 127.5);
+      cell(grass, i, j, vegN[k], vegN[k + 1], vegN[k + nx], vegN[k + nx + 1]);
       cell(cob, i, j, f.cob[k] + 0.5, f.cob[k + 1] + 0.5, f.cob[k + nx] + 0.5, f.cob[k + nx + 1] + 0.5);
     }
     const tag = `${ti / TILE}:${tj / TILE}`;
@@ -215,6 +267,35 @@ export function* ankerTerrainSteps(f: AnkerFine, m: AnkerTerrainMats): Generator
     if (!grass.empty) g.add(terrainMesh(grass.geo(), m.grass, `anker:gruen:${tag}`, false));
     if (!cob.empty) g.add(terrainMesh(cob.geo(), m.cobble, `anker:pflaster:${tag}`, false));
     yield;
+  }
+  // ---- 4.9.6e-Fix: geschlossener Felsrumpf unter Wasser – am Rand des Netzes (Zellen unter SEA_CUT und Rand des Felds) fällt eine dunkle
+  // Felswand bis HULL_FLOOR; vorher endete das Gelände offen in 2,6 m Tiefe, und schräg durchs Wasser sah man unter die Insel ----
+  {
+    const pos: number[] = [], nor: number[] = [], col: number[] = [], idx: number[] = [];
+    const used = (i: number, j: number): boolean => {
+      if (i < 0 || j < 0 || i >= nx - 1 || j >= nz - 1) return false;
+      const k = j * nx + i;
+      return Math.max(h[k], h[k + 1], h[k + nx], h[k + nx + 1]) > SEA_CUT;
+    };
+    const wall = (ia: number, ja: number, ib: number, jb: number, ox: number, oz: number) => {
+      const ya = h[ja * nx + ia] * 0.01, yb = h[jb * nx + ib] * 0.01, b = pos.length / 3;
+      pos.push(x0 + ia, ya, z0 + ja, x0 + ib, yb, z0 + jb, x0 + ib, HULL_FLOOR, z0 + jb, x0 + ia, HULL_FLOOR, z0 + ja);
+      for (let q = 0; q < 4; q++) { nor.push(ox, 0, oz); col.push(0.34, 0.31, 0.27); }
+      // Außenseite zeigt in (ox, oz): Umlaufsinn so wählen, dass die Vorderseite nach außen zeigt
+      const ex = ib - ia, ez = jb - ja, cr = ez * ox - ex * oz;
+      if (cr > 0) idx.push(b, b + 1, b + 2, b, b + 2, b + 3); else idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+    };
+    for (let j = 0; j < nz - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        if (!used(i, j)) continue;
+        if (!used(i, j - 1)) wall(i, j, i + 1, j, 0, -1);
+        if (!used(i, j + 1)) wall(i, j + 1, i + 1, j + 1, 0, 1);
+        if (!used(i - 1, j)) wall(i, j, i, j + 1, -1, 0);
+        if (!used(i + 1, j)) wall(i + 1, j, i + 1, j + 1, 1, 0);
+      }
+      if ((j & 63) === 63) yield;
+    }
+    if (idx.length) g.add(terrainMesh(finish(pos, nor, idx, { col }), m.sand, 'anker:rumpf', false));
   }
   // ---- Treppen: echte Stufen (Tritt und Stirn) über der Rampe des Felds, dieselben Höhen wie `stairHeight` ----
   {

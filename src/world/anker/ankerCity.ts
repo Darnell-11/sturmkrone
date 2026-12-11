@@ -541,6 +541,8 @@ function building(c: CityCtx, l: LotL): void {
   const tintOf = (mat: string) => (mat === 'putz' ? col : stone);
 
   // ---- Wände je Kante ----
+  // 4.9.6e-Fix: Arkaden-Flächen (aus dem Kamera-Körper des Hauses ausgespart)
+  const cuts: [number, number][][] = [];
   for (let i = 0; i < n; i++) {
     const a = poly[i], q = poly[(i + 1) % n], [nx, nz] = outN(a, q, sg), L = len(a, q);
     if (L < 0.4) continue;
@@ -630,6 +632,7 @@ function building(c: CityCtx, l: LotL): void {
         }
       }
       sink.ceilings.push({ poly: [[a[0], a[1]], [q[0], q[1]], [gq[0], gq[1]], [ga[0], ga[1]]], y0: y0 + st.h0 - 0.3, y1 });
+      cuts.push([[a[0], a[1]], [q[0], q[1]], [gq[0], gq[1]], [ga[0], ga[1]]]);
     }
     // Obergeschosse
     for (let f = 1; f < nf; f++) {
@@ -685,12 +688,10 @@ function building(c: CityCtx, l: LotL): void {
       B.quad('koralle', [a[0] + nx * 0.06, y1 + 0.95, a[1] + nz * 0.06], [q[0] + nx * 0.06, y1 + 0.95, q[1] + nz * 0.06], [pq[0] - nx * 0.06, y1 + 0.95, pq[1] - nz * 0.06], [pa[0] - nx * 0.06, y1 + 0.95, pa[1] - nz * 0.06], 0, 1, 0);
     }
   }
-  // Kamera-Sperre im Inneren
-  {
-    const ux = (S[ns - 1][0] - S[0][0]), uz = (S[ns - 1][1] - S[0][1]), yaw = Math.atan2(-uz, ux);
-    const bl: Blocker & { camTop?: number } = { x: sink.ox + l.x, z: sink.oz + l.z, r: Math.hypot(l.w - 1.4, l.d - 1.4) / 2, hw: Math.max(0.5, l.w / 2 - 0.9), hd: Math.max(0.5, l.d / 2 - 0.9), yaw, camTop: y1 + 1.5 };
-    sink.blockers.push(bl);
-  }
+  // Kamera-Sperre im Inneren – 4.9.6e-Fix: der genaue Grundriss ohne Arkaden statt eines Kastens um die Bauplatz-Mitte (der Kasten ragte bei
+  // Arkaden und schiefen Bauplätzen bis zu 6 m über die Wand hinaus in Gassen und Laubengänge: unsichtbare Wand für Figur und Kamera).
+  // Nur die Kamera fragt ihn; die Figur stößt an den Wänden an (`wallBlocker` je Kante)
+  sink.ceilings.push({ poly: poly.map((p) => [p[0], p[1]] as [number, number]), y0: yMin - 3, y1: y1 + 1.5, cut: cuts.length ? cuts : undefined });
 
   // ---- Dach ----
   if (flat) {
@@ -794,11 +795,8 @@ function hut(c: CityCtx, l: LotL): void {
     B.box('holz', a[0], yMin - 0.3, a[1], 0.3, y1 - yMin + 0.3, 0.3, yaw, 1 | 2);
     wallBlocker(sink, a, q, nx, nz, y1);
   }
-  {
-    const ux = S[ns - 1][0] - S[0][0], uz = S[ns - 1][1] - S[0][1];
-    const bl: Blocker & { camTop?: number } = { x: sink.ox + l.x, z: sink.oz + l.z, r: Math.hypot(l.w - 1.4, l.d - 1.4) / 2, hw: Math.max(0.5, l.w / 2 - 0.9), hd: Math.max(0.5, l.d / 2 - 0.9), yaw: Math.atan2(-uz, ux), camTop: y1 + 1.5 };
-    sink.blockers.push(bl);
-  }
+  // Kamera-Sperre im Inneren: genauer Grundriss (4.9.6e-Fix, siehe `building`)
+  sink.ceilings.push({ poly: poly.map((p) => [p[0], p[1]] as [number, number]), y0: yMin - 3, y1: y1 + 1.5 });
   // Schindeldach mit weitem Überstand
   const ov = 0.9, tan = 0.62;
   let half = 0;

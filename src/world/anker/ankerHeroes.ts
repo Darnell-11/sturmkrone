@@ -318,7 +318,7 @@ function tavern(L: Loc, G: Loc, Hh: H, out: HeroOut, wallTint: RGB): void {
   B.tint([0.17, 0.11, 0.075]);
   for (const bx of [-5.2, -1.75, 1.75, 5.2]) L.box('tavHolzI', bx, Hw - 1.45, z1 - th - 0.55, 0.14, 0.14, 1.0, 0, 0, 0.78);
   gableRoof(L, -hw, hw, zV - 0.2, hd, Hw + 0.12, 2.7, 0.6, true, TILE, null, 'putz', wallTint);
-  L.sink.ceilings.push({ poly: L.rect(-hw, zV, hw, hd), y0: L.y + Hw - 0.08, y1: L.y + Hw + 3.6 });
+  L.sink.ceilings.push({ poly: L.rect(-hw, zV, hw, hd), y0: L.y + Hw - 0.08, y1: L.y + Hw + 3.6, room: true });
   // Veranda: Pfosten, Geländer, Pultdach
   const zP = -hd + 0.22, yV = 3.36;
   for (const px of [-7.15, -2.5, 2.5, 7.15]) { B.tint(WOOD_D); L.box('holz', px, 0.05, zP, 0.24, yV - 0.05, 0.24); L.round(px, zP, 0.22); }
@@ -628,7 +628,7 @@ function smithy(L: Loc, G: Loc, Hh: H, out: HeroOut): void {
     L.box('holz', gx, yE + 1.1, 0, 0.16, 0.18, 2 * hd * 0.52);
     for (const t of [-1, 1]) L.box('holz', gx, yE, t * hd * 0.5, 0.16, 1.25, 0.18);
   }
-  L.sink.ceilings.push({ poly: L.rect(-hw - 0.8, -hd - 0.8, hw + 0.8, hd + 0.8), y0: L.y + yE - 0.1, y1: L.y + yE + 3.4 });
+  L.sink.ceilings.push({ poly: L.rect(-hw - 0.8, -hd - 0.8, hw + 0.8, hd + 0.8), y0: L.y + yE - 0.1, y1: L.y + yE + 3.4, room: true });
   // Esse mit Werkbank an der Rückwand, gemauerter Schlot dahinter, Amboss davor
   const ex = 3.0, ez = hd - 1.75;
   L.prop(out.props, 'esse', ex, 0.05, ez, Math.PI, 1.08);

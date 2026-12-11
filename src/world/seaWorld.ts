@@ -10,7 +10,6 @@ import { navForIsland, releaseNavForIsland } from '../ai/navGrid';
 import {
   Color,
   Fog,
-  ConeGeometry,
   CylinderGeometry,
   Group,
   MathUtils,
@@ -29,7 +28,7 @@ import {
   type Intersection,
   type Line,
 } from 'three';
-import { CAM_STAGES, FOOT_CAM, ShoulderCamRig, camStageOf } from '../graphics/shoulderCamRig';
+import { CAM_STAGES, FOOT_CAM, INTERIOR_CAM, ShoulderCamRig, camStageOf } from '../graphics/shoulderCamRig';
 /** 4.93A-Fix: Bezug des Spieler-Zooms zu Fuß (bisheriger Standardabstand, m) – die 4-Stufen-Kamera skaliert ihren Abstand damit */
 const FOOT_DIST_REF = 6.5;
 import { SeaSpray } from './seaSpray';
@@ -83,7 +82,7 @@ let mmoHolderN = 0;
 const mmoHolder = (c: object): string => { let k = mmoHolders.get(c); if (!k) { k = `mmo:${mmoHolderN++}`; mmoHolders.set(c, k); } return k; };
 import { Npc } from '../entities/npc';
 import { PlayerFoot } from '../entities/player/playerFoot';
-import { addOutlines, addOutlinesSteps } from '../render/outline';
+import { addOutlinesSteps } from '../render/outline';
 import { toon, toonShared } from '../render/toon';
 import { GearAura } from '../graphics/gearAura';
 import { disposeObject, markShared } from '../render/dispose';
@@ -545,6 +544,10 @@ export class SeaWorld {
   /** 4.93A-Fix: 4-Stufen-Kamera (Erkundung, Nahkampf, Deckgefecht, Steuerrad-Kommando) */
   readonly camRig = new ShoulderCamRig();
   private camRigYaw = 0;
+  /** 4.9.6e-Fix: Anteil des Innenraum-Profils der Fußkamera (0 draußen … 1 in Kathedrale, Taverne, Schmiede, Schmugglerhöhle) */
+  private readonly roomK = new DampedValue(0);
+  /** steht die Fußkamera gerade im Innenraum-Profil? (`camSolid`: ohne Traufen-Rand) */
+  private camRoom = false;
   /** Steuerrad-Kommando: Übergang auf das erhöhte Achterdeck (0 … 1, 0,35 s) */
   private helmCamK = 0;
   private readonly armFoot = new SpringArm(FOOT_ARM);
@@ -676,7 +679,6 @@ export class SeaWorld {
   islandDefs: IslandDef[] = [];
   town: AnkerTown | null = null;
   life: SeaLife | null = null;
-  private buoys: { g: Group; x: number; z: number; lamp: Mesh }[] = [];
   /** Die Inseln der Hauptkarte (Daten dauerhaft, Darstellung gestreamt); entdeckte Inseln (IDs) setzt das Spiel */
   private slots: IslandSlot[] = [];
   discovered = new Set<string>();
@@ -887,13 +889,12 @@ export class SeaWorld {
   }
 
   /**
-   * Startumgebung aufbauen (Ladebildschirm): Wasser und Brandung aus den Küstenformen, Bojen, dann holt der WorldStreamer alle Inseln im
+   * Startumgebung aufbauen (Ladebildschirm): Wasser und Brandung aus den Küstenformen, dann holt der WorldStreamer alle Inseln im
    * ACTIVE-Radius um den Heimatplatz (Ankerglück samt Stadt) auf ACTIVE_HIGH – erst hier entstehen Netze, und nur für diese Inseln.
    */
   *buildSteps(): Generator<number, void> {
     this.env.setIslands(this.islands);
     yield 0.3;
-    this.buildBuoys();
     // Silhouetten: Shader werden mit dem Rest vorübersetzt (`settleStreaming` räumt die Probestücke wieder ab)
     this.horizon.warmUp();
     yield 0.4;
@@ -1320,32 +1321,6 @@ export class SeaWorld {
     disposeObject(vis.group);
     if (vis.label) { markShared(vis.label.geometry); disposeObject(vis.label); }
     releaseNavForIsland(slot.walk);
-  }
-
-  private buildBuoys() {
-    const rnd = seeded(77);
-    const body = toon(0xf3e6c8);
-    const bandMat = toon(0xa8322a);
-    for (let i = 0; i < 14; i++) {
-      const g = new Group();
-      let x = (rnd() - 0.5) * 500;
-      let z = (rnd() - 0.5) * 500;
-      if (this.ground.islandAt(x, z, 20)) { x += 120; z -= 80; }
-      const m = new Mesh(new ConeGeometry(0.9, 2.2, 10), body);
-      m.position.y = 0.6;
-      const band = new Mesh(new CylinderGeometry(0.62, 0.72, 0.4, 10), bandMat);
-      band.position.y = 0.7;
-      m.castShadow = true;
-      const col = i % 2 ? new Color(4, 0.5, 0.4) : new Color(0.5, 4, 0.8);
-      const lamp = new Mesh(new SphereGeometry(0.3, 10, 8), new MeshBasicMaterial({ color: col }));
-      lamp.position.y = 1.9;
-      lamp.userData.noOutline = true;
-      g.add(m, band, lamp);
-      addOutlines(g);
-      this.scene.add(g);
-      this.buoys.push({ g, x, z, lamp });
-      glowHub.add(makeEmitter('lamp', 0, 0, 0, { obj: lamp, size: 0.55, glint: true, color: i % 2 ? new Color(3.4, 0.5, 0.4) : new Color(0.5, 3.4, 0.8) }));
-    }
   }
 
   /** Spielfigur und Bewohner erzeugen, sobald die Figuren-Daten geladen sind */
@@ -5400,7 +5375,7 @@ export class SeaWorld {
     const ld = input.lookDelta();
     const la = input.lookAxis();
     this.footYaw -= ld.x * 0.006 + la.x * 2.4 * dt;
-    this.footPitch = MathUtils.clamp(this.footPitch + ld.y * 0.004 + la.y * 1.5 * dt, 0.05, FOOT_CAM.pitchMax);
+    this.footPitch = MathUtils.clamp(this.footPitch + ld.y * 0.004 + la.y * 1.5 * dt, 0, FOOT_CAM.pitchMax);
     // 4.9.6c: Mausrad-Zoom nur in der Spanne, die der Kino-Abstand (2,1 … 4,6 m) zulässt – keine toten Rad-Schritte
     this.footDist = MathUtils.clamp(this.footDist + input.zoomDelta() * 0.5, FOOT_DIST_REF * FOOT_CAM.zoomMin, FOOT_DIST_REF * FOOT_CAM.zoomMax);
     const c = this.combat;
@@ -6059,6 +6034,7 @@ export class SeaWorld {
         seaHeight: (x, z) => this.env.heightAt(x, z),
         addGlows: (list) => { if (slot.vis) this.addGlows(list, slot.spec.x, slot.spec.z, slot.vis); },
         refreshSea: () => this.env.setIslands(this.islands),
+        landMask: (data, w, h, x0, z0) => this.env.ocean.setLandMask(data, w, h, x0, z0),
       });
       this.ground.reindex();
     } catch (e) {
@@ -7138,10 +7114,12 @@ export class SeaWorld {
     bl.length = 0;
     for (const isl of this.camIslands) {
       for (const b of isl.blockers) {
-        // Kleinkram (Kisten, Fässer) verdeckt nichts; Häuser, Mauern, Türme schon
-        if (b.r < 0.9) continue;
-        const dx = b.x - cx, dz = b.z - cz;
-        if (dx * dx + dz * dz < (r + b.r) * (r + b.r)) bl.push(b);
+        // Kleinkram (Kisten, Fässer) verdeckt nichts; Häuser, Mauern, Türme schon. 4.9.6e-Fix: niedrige Hindernisse (Bänke, Tische, Hocker,
+        // Fässer, Kisten, Geländer, Büsche – alles mit `low`) ebenso wenig: die Kamera fährt darüber hinweg, statt an die Figur heranzurücken
+        // Kurze Wandstücke zwischen Fenstern und Säulen kennen ihre Oberkante (`camTop`) und zählen trotz kleinem Radius
+        if (b.low !== undefined || (b.r < 0.9 && b.camTop === undefined)) continue;
+        const dx = b.x - cx, dz = b.z - cz, br = b.camR ?? b.r;
+        if (dx * dx + dz * dz < (r + br) * (r + br)) bl.push(b);
       }
     }
     const sh = this.camShips;
@@ -7200,17 +7178,20 @@ export class SeaWorld {
     for (const b of this.camBlockers) {
       const dx = x - b.x, dz = z - b.z;
       const base = t > -Infinity ? t : 0;
-      // Dachüberstände und Traufen ragen über den Grundriss hinaus: ab 2,2 m Höhe ein Rand von 0,8 m
-      const m = y > base + 2.2 ? 0.8 : 0.15;
-      if (dx * dx + dz * dz > (b.r + m) * (b.r + m)) continue;
+      // Dachüberstände und Traufen ragen über den Grundriss hinaus: ab 2,2 m Höhe ein Rand von 0,8 m (4.9.6e-Fix: nicht in Innenräumen –
+      // dort zog der Rand jede Wand 0,8 m in den Raum und die Kamera an die Figur)
+      const m = y > base + 2.2 && !this.camRoom ? 0.8 : 0.15;
+      const br = b.camR ?? b.r;
+      if (dx * dx + dz * dz > (br + m) * (br + m)) continue;
       let inside = true;
       if (b.hw !== undefined && b.hd !== undefined) {
         const yaw = b.yaw ?? 0, c = Math.cos(yaw), s = Math.sin(yaw);
         inside = Math.abs(dx * c - dz * s) <= b.hw + m && Math.abs(dx * s + dz * c) <= b.hd + m;
       }
       if (!inside) continue;
-      // Höhe aus der Größe: Hütten und Mauern ~4,5 m, große Bauten ~9 m
-      if (y < (b.camTop ?? base + (b.r < 3 ? 4.5 : 9))) return true;
+      // Höhe aus der Größe: Hütten und Mauern ~4,5 m, große Bauten ~9 m. 4.9.6e-Fix: bekannte Oberkante (`top`: Dach, Brüstung, Boden eines
+      // begehbaren Baus wie der Kathedrale) geht vor – die Kathedrale galt sonst bis 9 m als fester Klotz und die Kamera steckte in der Figur
+      if (y < (b.camTop ?? b.top ?? base + (br < 3 ? 4.5 : 9))) return true;
     }
     for (const s of this.camShips) {
       const lz = this.hullLocal(s, x, z);
@@ -7487,11 +7468,6 @@ export class SeaWorld {
       this.seaSpray.color.copy((this.scene.fog as Fog).color).lerp(SPRAY_WHITE, 0.72).multiplyScalar(0.78 + 0.3 * env.weather.p.light);
       this.seaSpray.update(frameDt);
     }
-    for (const b of this.buoys) {
-      b.g.position.set(b.x, env.heightAt(b.x, b.z) - 0.3, b.z);
-      b.g.rotation.z = Math.sin(env.clock * 1.3 + b.x) * 0.15;
-      b.lamp.visible = night > 0.3 || Math.sin(env.clock * 3 + b.z) > 0;
-    }
     for (const l of this.lamps) l.scale.setScalar(0.6 + night * 0.7);
     setSiteNight(night);
     if (this.town) {
@@ -7536,7 +7512,11 @@ export class SeaWorld {
       // 4.9.6c: Schritt-Impuls – jeder Fußaufsatz der Spielfigur gibt der Kamera einen kurzen, gedämpften Stoß nach unten
       const stc = this.player.stepCount;
       if (stc !== this.camStepSeen) { this.camStepSeen = stc; if (!p.airborne) rig.step(this.player.stepSpeed); }
-      rig.update(frameDt, MathUtils.clamp((p.speed - 3.8) / 1.2, 0, 1), p.dodging, turn, p.speed);
+      rig.update(frameDt, MathUtils.clamp((p.speed - 4.2) / 1.8, 0, 1), p.dodging, turn, p.speed);
+      // 4.9.6e-Fix: Innenraum-Profil (2,7 m) unter den Decken von Kathedrale, Taverne, Schmiede und Schmugglerhöhle, weich überblendet
+      const tw = this.town, inRoom = !!tw?.room && tw.room(px - tw.def.x, py, pz - tw.def.z);
+      const roomK = this.roomK.step(inRoom ? 1 : 0, INTERIOR_CAM.rate * 2.5, frameDt);
+      this.camRoom = roomK > 0.5;
       const fPitch0 = inCab ? Math.max(this.footPitch, 0.95) : Math.max(rig.pitchMin * (1 - sky), this.footPitch + (0.1 - this.footPitch) * sky);
       const fPitch = kf ? fPitch0 + (0.06 - fPitch0) * Math.min(1, kf.lowK) * 0.7 : fPitch0;
       const cp = Math.cos(fPitch);
@@ -7544,13 +7524,14 @@ export class SeaWorld {
       const ld = Math.hypot(this.lockDX, this.lockDZ);
       const lk = this.lockK * (ld > 0.01 ? 1 : 0);
       // 4.9.6c: Abstand hart 2,1 … 4,6 m (Zoom, Zielerfassung und Treffer-Stoß eingeschlossen) – nie die Ameisen-Perspektive
-      const dist = Math.min(rig.distFor(this.footDist / FOOT_DIST_REF, lk * MathUtils.clamp((ld - 5) * 0.3, 0, 3.5)), inCab ? 4.8 : 99);
+      const distOut = Math.min(rig.distFor(this.footDist / FOOT_DIST_REF, lk * MathUtils.clamp((ld - 5) * 0.3, 0, 3.5)), inCab ? 4.8 : 99);
+      const dist = distOut + (Math.min(distOut, INTERIOR_CAM.dist * MathUtils.clamp(this.footDist / FOOT_DIST_REF, FOOT_CAM.zoomMin, 1.15)) - distOut) * roomK;
       const shift = ld > 0.01 ? (lk * Math.min(3.2, ld * 0.28)) / ld : 0;
       // Fokus-Puls (Parade, Finisher): kurz näher heran
       const distF = dist * this.focusPulse.distK * (kf ? 1 - 0.16 * Math.min(1, kf.lowK) : 1);
       // Schulter rechts (in der Kajüte und beim Blick zum Himmel mittig), Seitwinkel im Deckgefecht
-      const sideK = inCab ? 0 : rig.side * (1 - sky), camYaw = this.footYaw + (inCab ? 0 : rig.yawOffset);
-      const rx = -Math.cos(this.footYaw) * sideK, rz = Math.sin(this.footYaw) * sideK, hgt = inCab ? 1.4 : rig.height;
+      const sideK = inCab ? 0 : (rig.side + (INTERIOR_CAM.side - rig.side) * roomK) * (1 - sky), camYaw = this.footYaw + (inCab ? 0 : rig.yawOffset);
+      const rx = -Math.cos(this.footYaw) * sideK, rz = Math.sin(this.footYaw) * sideK, hgt = inCab ? 1.4 : rig.height + (INTERIOR_CAM.height - rig.height) * roomK;
       this.tmp.set(px - Math.sin(camYaw) * distF * cp + rx, py + hgt + Math.sin(fPitch) * distF, pz - Math.cos(camYaw) * distF * cp + rz);
       // Wunschposition weich nachführen, dann Spring-Arm vom Kopf der Figur: Fels, Hänge, Bauten, Brücken (darüber und darunter), Stege und Rümpfe
       if (!this.footWantInit) { this.footWant.copy(this.tmp); this.footWantInit = true; }
@@ -7566,7 +7547,7 @@ export class SeaWorld {
         if (dl > 0.5) { const w = kf.whipK * Math.min(3.2, dl * 0.35) / dl; wx = dx * w; wz = dz * w; }
       }
       // 4.9.6c: Blickpunkt auf Brust-/Schulterhöhe (leicht zum Horizont statt steil herab), mit dem Schritt-Impuls verschoben (keine Nickbewegung)
-      cam.lookAt(px + this.lockDX * shift + Math.sin(this.footYaw) * sky * 4 + wx + rx, py + (inCab ? 1.3 : FOOT_CAM.lookY) + (hgt - 1.42) * 0.6 + sky * 3.2 + rig.bobY, pz + this.lockDZ * shift + Math.cos(this.footYaw) * sky * 4 + wz + rz);
+      cam.lookAt(px + this.lockDX * shift + Math.sin(this.footYaw) * sky * 4 + wx + rx, py + (inCab ? 1.3 : FOOT_CAM.lookY) + (hgt - 1.3) * 0.6 + sky * 3.2 + rig.bobY, pz + this.lockDZ * shift + Math.cos(this.footYaw) * sky * 4 + wz + rz);
       // Sprint-Roll (Nahkampf, Erkundung): die Kamera neigt sich in Sprint, Kurve und Ausweichrolle
       if (Math.abs(rig.roll) > 1e-4 && !inCab) cam.rotateZ(rig.roll);
       this.focus.set(px, py + 1, pz);

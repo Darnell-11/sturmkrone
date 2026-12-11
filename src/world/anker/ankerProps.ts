@@ -6,10 +6,11 @@ import { Euler, InstancedMesh, Matrix4, Quaternion, Vector3, type Group } from '
 import { ANKER_MARKET_1B, ANKER_PIER_1E, ANKER_PIRATE_ZONE, ANKER_TERRACES, ANKER_WALL, ANKER_LANES, ANKER_PIERS, hauptFrame, ANKER_QUAY, ANKER_SPOTS, ANKER_STALLS, ANKER_TOWN_BASE, pointInPoly, polyDist, segDist } from '../../data/ankerIsland';
 import { HARBOR, HARBOR_DIMS, type HarborAsset, type ModelPart } from '../harbor496d';
 import type { Blocker } from '../islandGround';
-import { coastFloraProto, coastGrassProto, type Scatter } from '../vegetation';
-import { addAnkerFloor, sinkAnkerGround } from './ankerField';
+import { coastFloraProto, pebbleProto, tropicGrassProto, type Scatter } from '../vegetation';
+import { addAnkerFloor, ankerFine, ankerFloorAt, fineGround, fineMask, sinkAnkerGround, stairHeight } from './ankerField';
+import { ankerGreenAt, groundTintAt } from './ankerTerrain';
 import { seededOf, type Batch, type RGB, type V3 } from './ankerGeo';
-import { xform, type BastionFrame } from './ankerFort';
+import { patioWallSteps, xform, type BastionFrame } from './ankerFort';
 import { DOOR, modelLots } from './ankerCity';
 import type { PropPlace } from './ankerHeroes';
 import type { AnkerLayout, AnkerSink } from './ankerTown';
@@ -55,6 +56,27 @@ function lanternAt(c: PropsCtx, x: number, y: number, z: number, post: boolean):
   c.sink.glows.push({ kind: 'lamp', x, y: y + 0.22, z, ground: gh(c.H, x, z), size: 0.34 });
 }
 
+/**
+ * 4.9.6e-Fix – nackter Boden für Bewuchs: kein Pflaster (Feld `cob` ≥ 0,5 m außerhalb der Kante), keine Treppe, kein Podest, Innenboden oder
+ * Mauerstreifen, keine Stützmauer-Zelle, kein Bauplatz, nicht auf der Kaimauer – geprüft an der Stelle und m Meter ringsum. Gras, Farne,
+ * Kiesel, Wurzeln und Bäume fragen alle hier (vorher wuchsen spitze Farn-Fächer und Strandgras mitten aus Pflaster, Stufen und Kai)
+ */
+function soil(c: PropsCtx, x: number, z: number, m = 0.4): boolean {
+  if (c.inLot(x, z) || polyDist(ANKER_QUAY, x, z, false) < 2 + m) return false;
+  const f = ankerFine();
+  if (!f) return true;
+  for (let q = 0; q < 5; q++) {
+    const px = x + (q === 1 ? m : q === 2 ? -m : 0), pz = z + (q === 3 ? m : q === 4 ? -m : 0);
+    if (fineMask(f, f.cob, px, pz) > -5 || Number.isFinite(stairHeight(px, pz)) || ankerFloorAt(px, pz)) return false;
+  }
+  const i = Math.floor(x - f.x0), j = Math.floor(z - f.z0);
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+    const ii = i + di, jj = j + dj;
+    if (ii >= 0 && jj >= 0 && ii < f.nx && jj < f.nz && f.skip[jj * f.nx + ii]) return false;
+  }
+  return true;
+}
+
 function put(c: PropsCtx, kind: HarborAsset, x: number, y: number, z: number, yaw: number, s = 1, o: { sy?: number; pitch?: number; roll?: number } = {}): void {
   c.places.push({ kind, x, y, z, yaw, s, ...o });
 }
@@ -62,6 +84,11 @@ function round(c: PropsCtx, x: number, z: number, r: number, low?: number): void
   const b: Blocker = { x: c.sink.ox + x, z: c.sink.oz + z, r };
   if (low !== undefined) b.low = low;
   c.sink.blockers.push(b);
+}
+/** Kasten mit Versatz im eigenen Rahmen: u entlang der Breite (hw-Achse), v entlang der Tiefe (hd-Achse), gleiche Drehung wie `boxB` */
+function boxAt(c: PropsCtx, x: number, z: number, yaw: number, u: number, v: number, w: number, d: number, low?: number): void {
+  const co = Math.cos(yaw), si = Math.sin(yaw);
+  boxB(c, x + u * co + v * si, z - u * si + v * co, w, d, yaw, low);
 }
 function boxB(c: PropsCtx, x: number, z: number, w: number, d: number, yaw: number, low?: number): void {
   const b: Blocker = { x: c.sink.ox + x, z: c.sink.oz + z, r: Math.hypot(w, d) / 2, hw: w / 2, hd: d / 2, yaw };
@@ -283,7 +310,8 @@ function streetLife(c: PropsCtx): void {
           B.tint([0.62, 0.34, 0.22]);
           B.column('terrakotta', x, y, z, 0.3, 0.38, 0.55, 10, true);
           put(c, 'farn', x, y + 0.5, z, r() * 6.28, 0.6 * (FLORA_1B.fernH / HARBOR_DIMS.farn[2]));
-          round(c, x, z, 0.4, 0.62);
+          // 4.9.6e-Fix: Kübel mit Farn fest wie der Kübel mit Baum (sonst steht die Figur halb im Beet)
+          round(c, x, z, 0.4);
         } else {
           // Sackstapel
           const y = gh(Hh, x, z);
@@ -346,7 +374,8 @@ function dress1d(c: PropsCtx, out: PropsOut): void {
       B.tint([0.62, 0.34, 0.22], 0.9 + r() * 0.2);
       B.column('terrakotta', x, y, z, 0.26, 0.33, 0.5, 10, true);
       put(c, 'farn', x, y + 0.45, z, r() * 6.28, 0.5 * (FLORA_1B.fernH / HARBOR_DIMS.farn[2]));
-      round(c, x, z, 0.36, 0.55);
+      // 4.9.6e-Fix: fest (nicht überspringbar) – neben dem höheren Türpodest lag die Kübelkante nur 0,34 m über dem Fuß, die Figur stieg „hinein“
+      round(c, x, z, 0.36);
       ao(x, y, z, 0.48, 0.48);
     } else if (q === 1) {
       put(c, 'kiste', x, y, z, yaw + (r() - 0.5) * 0.4, 0.55);
@@ -436,7 +465,7 @@ function dress1d(c: PropsCtx, out: PropsOut): void {
   // ---- Abflussgitter und flache Pfützen (dunkles, glattes Wasser) an Markt, Kai und Kap ----
   const puddle = (x: number, z: number, rr: number) => {
     const N = 9, ph = r() * 6.28, rad = Array.from({ length: N }, (_, k) => rr * (0.7 + 0.3 * Math.sin(k * 2.1 + ph) + r() * 0.15));
-    const P = (k: number): V3 => { const a = (k / N) * Math.PI * 2, px = x + Math.cos(a) * rad[k % N], pz = z + Math.sin(a) * rad[k % N]; return [px, gh(Hh, px, pz) + 0.02, pz]; };
+    const P = (k: number): V3 => { const a = (k / N) * Math.PI * 2, px = x + Math.cos(a) * rad[k % N], pz = z + Math.sin(a) * rad[k % N]; return [px, gh(Hh, px, pz) + 0.022, pz]; };
     B.tint([0.36, 0.42, 0.46]);
     const m: V3 = [x, gh(Hh, x, z) + 0.02, z];
     for (let k = 0; k < N; k++) B.tri('glas', m, P(k + 1), P(k), 0, 1, 0);
@@ -513,6 +542,29 @@ function cluster(c: PropsCtx, x: number, z: number, n: number): void {
   }
 }
 
+/**
+ * 4.9.6e-Fix: Widerlager an der Stegwurzel – ein Bruchsteinblock vom Seegrund bis unter die Bohlen und Stufen vom Kai auf die Steghöhe. Vorher
+ * lag der Steg 31 cm über dem Kaipflaster und dazwischen klaffte ein Luftspalt.
+ */
+function pierRoot(c: PropsCtx, ax: number, az: number, ux: number, uz: number, hw: number, y: number): void {
+  const B = c.B, yaw = Math.atan2(-uz, ux), px = -uz, pz = ux;
+  const P = (u: number, o: number): [number, number] => [ax + ux * u + px * o, az + uz * u + pz * o];
+  const yk = gh(c.H, ax - ux * 2.6, az - uz * 2.6), d = y - yk, w = 2 * hw + 0.3;
+  const block = (u0: number, u1: number, top: number, bot: number, walk: boolean) => {
+    const m = P((u0 + u1) / 2, 0);
+    B.box('stein', m[0], bot, m[1], u1 - u0, top - bot, w, yaw);
+    if (walk) addAnkerFloor([P(u0, -w / 2), P(u1, -w / 2), P(u1, w / 2), P(u0, w / 2)], top);
+  };
+  B.tint(STONE);
+  // Widerlager: vom Grund bis unter die Bohlen (Unterkante der Zangen y − 0,26)
+  block(-0.2, 2.2, y - 0.27, -3, false);
+  if (d > 0.08 && d < 1.2) {
+    // Stufen je höchstens 18 cm auf 0,45 m Auftritt; die letzte liegt bündig mit den Bohlen
+    const n = Math.max(1, Math.ceil(d / 0.18));
+    for (let k = 0; k < n; k++) block(-0.45 * (n - k), -0.45 * (n - k - 1), yk + (d * (k + 1)) / n, yk - 0.4, true);
+  }
+}
+
 /** Stege (Bohlen mit Textur, Zangen, Pfähle), Poller und Ladung am Hauptsteg; die letzten 14 m bleiben für die Gangway frei */
 function piers(c: PropsCtx, out: PropsOut): void {
   const B = c.B;
@@ -541,6 +593,7 @@ function piers(c: PropsCtx, out: PropsOut): void {
     }
     // 4.9.6e-1e: die alten zehn Poller zogen je eine Zufallszahl – weiter ziehen, damit alles danach (Markt, Kai, Lagune) unverändert bleibt
     if (p.id === 'haupt') { for (let k = 0; k < 10; k++) c.rnd(); pierWorks(c, out); }
+    pierRoot(c, p.ax, p.az, ux, uz, hw, y);
   }
 }
 
@@ -811,6 +864,8 @@ function pierWorks(c: PropsCtx, out: PropsOut): void {
     const [x, z] = F.at(u + 0.75, s * (F.hw - 0.45));
     B.tint([0.6, 0.51, 0.36]);
     for (let k = 0; k < 4; k++) B.column('holz', x, y + k * 0.055, z, 0.3 - k * 0.025, 0.3 - k * 0.025, 0.05, 10, true);
+    // 4.9.6e-Fix: die Taurolle (22 cm) trägt einen eigenen Kollider wie der Poller – sonst stand die Figur mitten in den Ringen
+    pierBlock(u + 0.75, s * (F.hw - 0.45), 0.3, 0.9);
   }
   const cargo: [number, number, HarborAsset, number, number][] = [
     [32.6, 1, 'getreidesaecke', 0.7, 0.1], [34.6, 1, 'fass', 0.95, 0], [35.5, 1, 'fass', 0.9, 0], [37.6, 1, 'kiste', 0.92, 0.1], [38.5, 1, 'kiste', 0.85, 0.4],
@@ -886,7 +941,9 @@ function crane(c: PropsCtx): void {
   cluster(c, x - 4, z + 3.5, 4);
   put(c, 'anker', x + 4.4, y + 0.1, z - 1.5, 0.6, 1.15, { pitch: -0.42 });
   put(c, 'kiste', x + 4.6, y, z - 0.6, 0.6, 1.1);
-  boxB(c, x + 4.5, z - 1.0, 2.6, 1.6, 0.6, 1.2);
+  // 4.9.6e-Fix: zwei Kästen nach der sichtbaren Grundfläche (Ankerstock quer, Kiste dahinter) statt eines Kastens, der seitlich 1 m ins Leere ragte
+  boxAt(c, x + 4.5, z - 1.0, 0.6, 0.1, -0.75, 2.6, 0.6, 1.2);
+  boxAt(c, x + 4.5, z - 1.0, 0.6, -0.1, 0.25, 1.4, 1.4, 1.2);
 }
 
 /** Schmugglerhöhle: überlappende Felsbögen über dem Pfad (Seitenfelsen + Deckfelsen), innen Laterne, Kisten und Fässer */
@@ -906,7 +963,7 @@ function cave(c: PropsCtx): void {
     for (const s of [-1, 1]) {
       const sc = 2.0 + r() * 0.35, off = 2.05 + 1.45 * sc, sx = x + nx * s * off, sz = z + nz * s * off;
       put(c, 'fels', sx, Math.min(g, gh(c.H, sx, sz)) - 1.3, sz, r() * 6.28, sc, { sy: sc * (1.05 + r() * 0.25) });
-      c.sink.blockers.push({ x: c.sink.ox + sx, z: c.sink.oz + sz, r: 1.3 * sc, camTop: g + 6 });
+      c.sink.blockers.push({ x: c.sink.ox + sx, z: c.sink.oz + sz, r: 1.3 * sc, camTop: g + 6, camR: 1.6 * sc });
     }
     const st = 2.75 + r() * 0.3;
     put(c, 'fels', x + nx * (r() - 0.5) * 0.8, g + 3.55, z + nz * (r() - 0.5) * 0.8, r() * 6.28, st, { sy: st * 0.52, roll: (r() - 0.5) * 0.2 });
@@ -914,7 +971,7 @@ function cave(c: PropsCtx): void {
     for (const s of [-1, 1]) {
       const sc = 2.2 + r() * 0.6, off = 7.4 + r() * 1.4, sx = x + nx * s * off + (tx / tl) * 1.6, sz = z + nz * s * off + (tz / tl) * 1.6;
       put(c, 'fels', sx, Math.min(g, gh(c.H, sx, sz)) - 1.6, sz, r() * 6.28, sc, { sy: sc * (0.8 + r() * 0.3) });
-      c.sink.blockers.push({ x: c.sink.ox + sx, z: c.sink.oz + sz, r: 1.25 * sc });
+      c.sink.blockers.push({ x: c.sink.ox + sx, z: c.sink.oz + sz, r: 1.25 * sc, camR: 1.55 * sc });
       const s2 = 2.3 + r() * 0.4;
       put(c, 'fels', x + nx * s * 3.4 + (tx / tl) * 1.6, g + 4.6, z + nz * s * 3.4 + (tz / tl) * 1.6, r() * 6.28, s2, { sy: s2 * 0.6, roll: s * 0.35 });
     }
@@ -923,7 +980,7 @@ function cave(c: PropsCtx): void {
       const sc = 1.8 + r() * 0.4, sx = x + nx * s * 4.5, sz = z + nz * s * 4.5;
       put(c, 'fels', sx, g + 2.9, sz, r() * 6.28, sc, { sy: sc * 0.75, roll: s * 0.5, pitch: (r() - 0.5) * 0.3 });
     }
-    c.sink.ceilings.push({ poly: [[x - 4.5, z - 4.5], [x + 4.5, z - 4.5], [x + 4.5, z + 4.5], [x - 4.5, z + 4.5]], y0: g + 3.5, y1: g + 9 });
+    c.sink.ceilings.push({ poly: [[x - 4.5, z - 4.5], [x + 4.5, z - 4.5], [x + 4.5, z + 4.5], [x - 4.5, z + 4.5]], y0: g + 3.5, y1: g + 9, room: true });
     if (i === Math.floor(pts.length / 2)) {
       // Schmugglerlager in der Mitte (4.9.6e-1b): Bohlen am Boden, Eisentruhe und Prunktruhe, Rumfässer, Feuerstelle mit Glut, Kerzen
       const ux = tx / tl, uz = tz / tl, yawT = Math.atan2(ux, uz);
@@ -962,6 +1019,23 @@ function cave(c: PropsCtx): void {
   }
 }
 
+/**
+ * 4.9.6e-Fix: ein Hangfels darf weder auf Pflaster, Böden oder Treppen liegen noch in einer Stützmauer stecken (Prüfung über die ganze
+ * Breite des Felsens: Mitte und vier Punkte im Abstand s)
+ */
+function rockClear(c: PropsCtx, x: number, z: number, s: number): boolean {
+  const f = ankerFine();
+  for (const [dx, dz] of [[0, 0], [s, 0], [-s, 0], [0, s], [0, -s]]) {
+    const px = x + dx, pz = z + dz;
+    if (f && fineMask(f, f.cob, px, pz) > 0) return false;
+    if (ankerFloorAt(px, pz)) return false;
+    const st = stairHeight(px, pz);
+    if (st === st) return false;
+  }
+  for (const [ax, az, bx, bz] of c.sink.edges ?? []) if (segDist(x, z, ax, az, bx, bz) < s + 0.8) return false;
+  return true;
+}
+
 /** Eingebettete Felsen an Steilhängen (> 35°) von Grat, Nordklippe und Kap – nichts gedehnt, alles gefasst */
 function* cliffRocks(c: PropsCtx): Generator<void, void> {
   const r = c.rnd;
@@ -977,7 +1051,7 @@ function* cliffRocks(c: PropsCtx): Generator<void, void> {
       const s = 0.8 + r() * 1.25, sy = s * (0.7 + r() * 0.55), yaw = r() * 6.28, pitch = (r() - 0.5) * 0.3, roll = (r() - 0.5) * 0.3;
       n++;
       // 4.9.6e-1e: nicht auf den Steg-Plattformen und am Bogen (gleiche Zufallsfolge wie vorher, die übrige Stadt bleibt, wie sie war)
-      if (inPierWorks(px, pz)) continue;
+      if (inPierWorks(px, pz) || !rockClear(c, px, pz, s)) continue;
       put(c, 'fels', px, y - 3.0 * sy * 0.38, pz, yaw, s, { sy, pitch, roll });
       if (s > 1.1) c.sink.blockers.push({ x: c.sink.ox + px, z: c.sink.oz + pz, r: 1.15 * s });
     }
@@ -1089,7 +1163,10 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
   {
     const [x, z] = ANKER_MARKET_1B.galgen, y = gh(Hh, x, z), yaw = Math.atan2(-63 - x, -55 - z), [w, d] = HARBOR_DIMS.galgen;
     put(c, 'galgen', x, y - 0.03, z, yaw, 1);
-    boxB(c, x, z, w * 0.8, d * 0.8, yaw);
+    // 4.9.6e-Fix: das Podest endet vorn 0,7 m vor dem alten Kasten, dort steht nur die Treppe (links) – zwei Kästen nach der sichtbaren Grundfläche
+    const hw = w * 0.4, hd = d * 0.4, front = 1.25;
+    boxAt(c, x, z, yaw, 0, (front - hd) / 2, hw * 2, front + hd);
+    boxAt(c, x, z, yaw, (-hw - 0.75) / 2, (front + hd) / 2, hw - 0.75, hd - front);
     const [ex, ez] = ANKER_MARKET_1B.feuer, ey = gh(Hh, ex, ez);
     put(c, 'feuerstelle', ex, ey, ez, 0.4, 1.0);
     round(c, ex, ez, 0.85, 0.4);
@@ -1123,7 +1200,10 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
   if (c.anchor) {
     const [x, y, z, yaw] = c.anchor;
     put(c, 'anker', x, y + 0.25, z, yaw, 1.6, { pitch: -1.32 });
-    boxB(c, x, z, 3.4, 4.2, yaw, 0.8);
+    // 4.9.6e-Fix: drei Teil-Kollider nach dem gemessenen Grundriss (Stock, Schaft, Arme; lokal z −3,5 … 0) statt eines 3,4 × 4,2-m-Kastens
+    // um den Drehpunkt – der lag 2 m neben dem liegenden Anker (unsichtbare Wand auf der Bastion)
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    for (const [lz, w, d] of [[-3.25, 2.6, 0.6], [-2.0, 0.6, 3.0], [-1.1, 3.5, 1.5]] as const) boxB(c, x + lz * sy, z + lz * cy, w, d, yaw, 0.8);
     for (let k = 0; k < 3; k++) { const px = x + 5 + k * 1.0, pz = z + 1.5 - (k % 2) * 0.9; put(c, 'fass', px, y, pz, k, 0.95); round(c, px, pz, 0.42, 1.0); }
   }
   if (c.bastion) bastionDress(c, c.bastion);
@@ -1152,6 +1232,7 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
   yield;
   yield* cliffRocks(c);
   // ---- Patios: Terrakotta-Boden, Pflanzkübel, Bank ----
+  const patios: { poly: readonly (readonly [number, number])[]; y: number }[] = [];
   for (const p of c.layout.patios) {
     let cx = 0, cz = 0;
     for (const [x, z] of p.poly) { cx += x; cz += z; }
@@ -1160,6 +1241,19 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
     B.tint([0.56, 0.44, 0.38]);
     for (let i = 0; i < p.poly.length; i++) { const a = p.poly[i], b = p.poly[(i + 1) % p.poly.length]; B.tri('terrakotta', [cx, y, cz], [a[0], y, a[1]], [b[0], y, b[1]], 0, 1, 0); }
     addAnkerFloor(p.poly, y);
+    patios.push({ poly: p.poly, y });
+    // 4.9.6e-Fix: Steinsockel rund um die Platte bis unter das Gelände – zwischen Platte und Hauswand (dort keine Stützmauer) sah man sonst darunter
+    B.tint([0.5, 0.46, 0.4]);
+    for (let i = 0; i < p.poly.length; i++) {
+      const a = p.poly[i], b = p.poly[(i + 1) % p.poly.length], ex = b[0] - a[0], ez = b[1] - a[1], L = Math.hypot(ex, ez) || 1;
+      let nx = ez / L, nz = -ex / L;
+      if (((a[0] + b[0]) / 2 - cx) * nx + ((a[1] + b[1]) / 2 - cz) * nz < 0) { nx = -nx; nz = -nz; }
+      let lo = y;
+      for (const t of [0, 0.5, 1]) for (const d of [0, 0.45]) lo = Math.min(lo, gh(Hh, a[0] + ex * t + nx * d, a[1] + ez * t + nz * d));
+      if (lo > y - 0.08) continue;
+      const yb = lo - 0.6;
+      B.quad('stein', [a[0], yb, a[1]], [b[0], yb, b[1]], [b[0], y, b[1]], [a[0], y, a[1]], nx, 0, nz);
+    }
     B.tint(CORAL);
     B.column('koralle', cx, y, cz, 1.05, 0.95, 0.55, 8, false);
     B.tint([0.3, 0.24, 0.18]);
@@ -1167,6 +1261,9 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
     round(c, cx, cz, 1.15);
     put(c, 'fass', cx + 2.2, y, cz + 0.4, 1, 0.8);
   }
+  // 4.9.6e-Fix: freie Patio-Ränder über abfallendem Gelände bekommen eine Stützmauer (am Hof an der Freitreppe schwebte die Platte
+  // bis 0,6 m über dem Pflaster); Ränder an Häusern bleiben offen
+  yield* patioWallSteps(B, c.sink, Hh, patios, c.inLot);
   // alle Böden stehen fest: Gelände darunter absenken (vor Kanten-Dressing und Geländenetz)
   sinkAnkerGround();
   yield;
@@ -1223,6 +1320,51 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
   return out;
 }
 
+/**
+ * 4.9.6e-Fix – feiner Sand-Rand unter einer Bohlengruppe im Piratenviertel: unregelmäßiges Vieleck (16 Ecken, Rauschen im Radius) um die Mitte
+ * (x, z) mit den Achsen a (längs) und b (quer), Halbmaße ha × hb; Material `sandRand` = Grund-Sand (eigene Kopie). Innen heller, feiner
+ * Sand, am Rand exakt Farbe und Normale des Grundnetzes (`groundTintAt`, bilinear) – der Rand verschwindet in der Trampelerde; 1 cm über dem
+ * Grund innen, außen bündig (3 mm), die Bohlen 2,2 cm
+ */
+function sandRim(c: PropsCtx, x: number, z: number, ax: number, az: number, bx: number, bz: number, ha: number, hb: number): void {
+  const f = ankerFine();
+  if (!f) return;
+  const r = c.rnd, N = 16, ring: V3[] = [], cols: RGB[] = [], nors: V3[] = [];
+  const tintAt = (lx: number, lz: number): RGB => {
+    const fx = Math.min(Math.max(lx - f.x0, 0), f.nx - 1.001), fz = Math.min(Math.max(lz - f.z0, 0), f.nz - 1.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+    const out = [0, 0, 0];
+    for (const [di, dj, w] of [[0, 0, (1 - tx) * (1 - tz)], [1, 0, tx * (1 - tz)], [0, 1, (1 - tx) * tz], [1, 1, tx * tz]] as const) { const t = groundTintAt(f, i + di, j + dj); out[0] += t[0] * w; out[1] += t[1] * w; out[2] += t[2] * w; }
+    return out as unknown as RGB;
+  };
+  const normalAt = (lx: number, lz: number): V3 => {
+    const dx = fineGround(f, lx + 0.5, lz) - fineGround(f, lx - 0.5, lz), dz = fineGround(f, lx, lz + 0.5) - fineGround(f, lx, lz - 0.5), l = Math.hypot(dx, 1, dz);
+    return [-dx / l, 1 / l, -dz / l];
+  };
+  const ph = r() * 6.28;
+  for (let k = 0; k < N; k++) {
+    const t = (k / N) * Math.PI * 2, ca = Math.cos(t), sa = Math.sin(t);
+    // Superellipse (eckiger als eine Ellipse: deckt die Bohlenenden), Radius ±12 % aus zwei Wellen
+    const e = 0.55, cx = Math.sign(ca) * Math.pow(Math.abs(ca), e), cz = Math.sign(sa) * Math.pow(Math.abs(sa), e);
+    const w = 1 + 0.08 * Math.sin(3 * t + ph) + 0.05 * Math.sin(7 * t + ph * 2.3) + (r() - 0.5) * 0.06;
+    const px = x + (ax * cx * ha + bx * cz * hb) * w, pz = z + (az * cx * ha + bz * cz * hb) * w;
+    ring.push([px, gh(c.H, px, pz) + 0.003, pz]); cols.push(tintAt(px, pz)); nors.push(normalAt(px, pz));
+  }
+  // innerer Ring (60 %): etwas hellerer, feiner Sand; Mitte noch etwas heller – dezent, der Außenrand liegt bündig (3 mm) auf dem Grund und hat
+  // exakt dessen Farbe, so entsteht weder eine Stufe (dunkle Linie aus der Umgebungsverdeckung) noch ein heller Hof
+  const inner: V3[] = [], icol: RGB[] = [], inor: V3[] = [];
+  for (let k = 0; k < N; k++) {
+    const q = ring[k], px = x + (q[0] - x) * 0.6, pz = z + (q[2] - z) * 0.6, base = tintAt(px, pz), m = 0.3;
+    inner.push([px, gh(c.H, px, pz) + 0.012, pz]); icol.push([base[0] + (0.96 - base[0]) * m, base[1] + (0.9 - base[1]) * m, base[2] + (0.78 - base[2]) * m]); inor.push(normalAt(px, pz));
+  }
+  const mid: V3 = [x, gh(c.H, x, z) + 0.013, z], mb = tintAt(x, z), mcol: RGB = [mb[0] + (0.98 - mb[0]) * 0.36, mb[1] + (0.93 - mb[1]) * 0.36, mb[2] + (0.8 - mb[2]) * 0.36], mn = normalAt(x, z);
+  for (let k = 0; k < N; k++) {
+    const k2 = (k + 1) % N;
+    c.B.triC('sandRand', ring[k], ring[k2], inner[k2], cols[k], cols[k2], icol[k2], nors[k], nors[k2], inor[k2]);
+    c.B.triC('sandRand', ring[k], inner[k2], inner[k], cols[k], icol[k2], icol[k], nors[k], inor[k2], inor[k]);
+    c.B.triC('sandRand', inner[k], inner[k2], mid, icol[k], icol[k2], mcol, inor[k], inor[k2], mn);
+  }
+}
+
 /** Palmenhain an der Lagune, Küstenpalmen, Dschungel auf dem Grat, Farne an Mauerkanten und in den Patios */
 export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
   const Hh = c.H, r = c.rnd;
@@ -1232,21 +1374,58 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
   // 4.9.6e-1b: Palmen und Laubbäume sind die Meshy-Modelle 09 (Kokospalme) und 07 (Dschungelbaum) als Instanzen – Neigung, Drehung,
   // Größe streuen, Passatwind über `aWind`; nur die Bananenstauden bleiben prozedural
   const palmH = FLORA_1B.palmH / HARBOR_DIMS.kokospalme[2], treeH = FLORA_1B.treeH / HARBOR_DIMS.dschungelbaum[2];
-  const tree = (flora: 'palme' | 'laubbaum' | 'banane', x: number, z: number, s: number) => {
+  // 4.9.6e-Fix: Bodenbewuchs – weich gebogene Tropengras-Büschel (3 Varianten), Farne 04 (Meshy), Kiesel; alles nur auf nacktem Boden (`soil`)
+  const tropen = [tropicGrassProto(0), tropicGrassProto(1), tropicGrassProto(2)], kiesel = [pebbleProto(0), pebbleProto(1)];
+  const tuft = (x: number, z: number, s: number, m = 0.3): boolean => {
+    if (!soil(c, x, z, m)) return false;
+    veg.add(tropen[Math.floor(r() * 3)], x, gh(Hh, x, z) - 0.02, z, r() * 6.28, s, s * (0.85 + r() * 0.3), (r() - 0.5) * 0.08, (r() - 0.5) * 0.08, 0.88 + r() * 0.24);
+    return true;
+  };
+  const pebbles = (x: number, z: number, s: number): boolean => {
+    if (!soil(c, x, z, 0.3)) return false;
+    veg.add(kiesel[r() < 0.5 ? 0 : 1], x, gh(Hh, x, z) - 0.015, z, r() * 6.28, s, s, 0, 0, 0.85 + r() * 0.3);
+    return true;
+  };
+  const fernS = FLORA_1B.fernH / HARBOR_DIMS.farn[2];
+  const farnM = (x: number, z: number, s: number): boolean => {
+    if (!soil(c, x, z, 0.5)) return false;
+    put(c, 'farn', x, gh(Hh, x, z) - 0.05, z, r() * 6.28, s * fernS, { sy: s * fernS * (0.85 + r() * 0.3) });
+    return true;
+  };
+  // ersetzt die Fächer-Farne aus Kegeln (spitze Dreiecke): Büschel, dazwischen Farne 04 und Kiesel
+  const farn = (x: number, z: number, s: number): boolean => {
+    const q = r();
+    if (q < 0.2) return farnM(x, z, 0.5 + s * 0.3);
+    if (q < 0.3) return pebbles(x, z, 0.8 + r() * 0.5);
+    return tuft(x, z, 0.6 + s * 0.3);
+  };
+  const tree = (flora: 'palme' | 'laubbaum' | 'banane', x: number, z: number, s: number): boolean => {
+    if (!soil(c, x, z, flora === 'banane' ? 0.5 : 0.9)) return false;
     const y = gh(Hh, x, z);
-    if (flora === 'palme') put(c, 'kokospalme', x, y - 0.12, z, r() * 6.28, s * palmH, { sy: s * palmH * (0.92 + r() * 0.2), pitch: (r() - 0.5) * 0.24, roll: (r() - 0.5) * 0.24 });
-    else if (flora === 'laubbaum') put(c, 'dschungelbaum', x, y - 0.2, z, r() * 6.28, s * treeH, { sy: s * treeH * (0.9 + r() * 0.2), pitch: (r() - 0.5) * 0.06, roll: (r() - 0.5) * 0.06 });
+    if (flora === 'palme') {
+      // 4.9.6e-Fix: senkrecht (±1°) und tief eingegraben – Modell 09 knickt zwischen 0,25 und 0,85 m um ~40° zur Seite ab (der „Elefantenfuß“),
+      // darüber verjüngt er sich noch bis 1,2 m: 1,2 m × Höhenmaß unter den tiefsten Bodenpunkt im Umkreis von 0,9 m; ringsum Gras-Büschel, oft ein kleiner
+      // Farn 04, manchmal eine Wurzel
+      let lo = y;
+      for (let a = 0; a < 8; a++) lo = Math.min(lo, gh(Hh, x + Math.cos(a * 0.785) * 0.9, z + Math.sin(a * 0.785) * 0.9));
+      const sy = s * palmH * (0.92 + r() * 0.2);
+      put(c, 'kokospalme', x, lo - 1.2 * sy, z, r() * 6.28, s * palmH, { sy, pitch: (r() - 0.5) * 0.035, roll: (r() - 0.5) * 0.035 });
+      const nt = 2 + Math.floor(r() * 2);
+      for (let k = 0; k < nt; k++) { const a = r() * 6.28, d = 0.55 + r() * 0.5; tuft(x + Math.cos(a) * d, z + Math.sin(a) * d, 0.75 + r() * 0.35, 0.2); }
+      if (r() < 0.55) { const a = r() * 6.28; farnM(x + Math.cos(a) * 0.95, z + Math.sin(a) * 0.95, 0.5 + r() * 0.25); }
+      if (r() < 0.22) { const a = r() * 6.28, ws = 0.2 + r() * 0.1, wx = x + Math.cos(a) * 0.7, wz = z + Math.sin(a) * 0.7; if (soil(c, wx, wz, 0.4)) put(c, 'wurzel', wx, gh(Hh, wx, wz) - 0.12 * ws * HARBOR_DIMS.wurzel[2], wz, a, ws, { sy: ws * 0.7 }); }
+    } else if (flora === 'laubbaum') put(c, 'dschungelbaum', x, y - 0.2, z, r() * 6.28, s * treeH, { sy: s * treeH * (0.9 + r() * 0.2), pitch: (r() - 0.5) * 0.06, roll: (r() - 0.5) * 0.06 });
     else veg.add(coastFloraProto(flora, Math.floor(r() * 6)), x, y - 0.15, z, r() * 6.28, s, s * (0.9 + r() * 0.25), 0, (r() - 0.5) * 0.1, 0.92 + r() * 0.16);
     taken.push([x, z, flora === 'banane' ? 0.8 : 1.3]);
     if (flora !== 'banane') c.sink.blockers.push({ x: c.sink.ox + x, z: c.sink.oz + z, r: 0.42 });
+    return true;
   };
   // dichter Palmenhain an der Lagune und auf dem West-Arm
   let n = 0;
   for (let k = 0; k < 2600 && n < FLORA_1B.grove; k++) {
     const x = -156 + r() * 62, z = -160 + r() * 150, y = gh(Hh, x, z, -9);
     if (y < 0.95 || y > 4.2 || slopeAt(Hh, x, z) > 0.4 || inTown(x, z) || wayGap(x, z) < 1.2 || !free(x, z, 1.7)) continue;
-    tree('palme', x, z, 0.95 + r() * 0.5);
-    n++;
+    if (tree('palme', x, z, 0.95 + r() * 0.5)) n++;
   }
   yield;
   // Küstenpalmen rund um die Insel
@@ -1254,8 +1433,7 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
   for (let k = 0; k < 3000 && n < FLORA_1B.coast; k++) {
     const x = -210 + r() * 360, z = -196 + r() * 300, y = gh(Hh, x, z, -9);
     if (y < 1.0 || y > 3.4 || slopeAt(Hh, x, z) > 0.35 || inTown(x, z) || wayGap(x, z) < 1.2 || c.inLot(x, z) || !free(x, z, 2.6)) continue;
-    tree('palme', x, z, 0.9 + r() * 0.45);
-    n++;
+    if (tree('palme', x, z, 0.9 + r() * 0.45)) n++;
   }
   yield;
   // Dschungel auf Grat und Hängen (außerhalb der Stadt): Laubbäume, Palmen, Bananenstauden
@@ -1265,23 +1443,36 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
     if (y < 3.2 || slopeAt(Hh, x, z) > 0.62 || inTown(x, z) || wayGap(x, z) < 1.4 || c.inLot(x, z) || !free(x, z, 2.2)) continue;
     // auf dem Grat (über 9 m) mehr Dschungelbäume
     const q = r(), tk = y > 9 ? 0.42 : 0.2;
-    tree(q < tk ? 'laubbaum' : q < 0.8 ? 'palme' : 'banane', x, z, 0.85 + r() * 0.45);
+    if (!tree(q < tk ? 'laubbaum' : q < 0.8 ? 'palme' : 'banane', x, z, 0.85 + r() * 0.45)) continue;
     n++;
     if ((n & 31) === 0) yield;
   }
   yield;
-  // Farne: Dschungelboden, Pfadränder, Mauerkanten der Stadt
-  const farn = (x: number, z: number, s: number) => veg.add(coastFloraProto('farn', Math.floor(r() * 2)), x, gh(Hh, x, z) - 0.04, z, r() * 6.28, s, s, 0, 0, 0.85 + r() * 0.25);
+  // Bodenbewuchs: Dschungelboden und Pfadränder (Büschel, Farne 04, Kiesel)
   n = 0;
-  for (let k = 0; k < 5000 && n < 230; k++) {
+  for (let k = 0; k < 6000 && n < 300; k++) {
     const x = -205 + r() * 350, z = -120 + r() * 225, y = gh(Hh, x, z, -9);
     if (y < 2.2 || slopeAt(Hh, x, z) > 0.75 || inTown(x, z) || wayGap(x, z) < 0.3 || c.inLot(x, z)) continue;
-    farn(x, z, 0.8 + r() * 0.9);
-    n++;
+    if (farn(x, z, 0.8 + r() * 0.9)) n++;
   }
   yield;
-  // Farne 04 (Meshy) an Mauerkanten der Häuser: gruppiert (2 – 3 je Stelle), nie mitten in der Gasse; prozedurale nur als Füllung dazwischen
-  const farnM = (x: number, z: number, s: number) => put(c, 'farn', x, gh(Hh, x, z) - 0.05, z, r() * 6.28, s * (FLORA_1B.fernH / HARBOR_DIMS.farn[2]), { sy: s * (FLORA_1B.fernH / HARBOR_DIMS.farn[2]) * (0.85 + r() * 0.3) });
+  // 4.9.6e-Fix: Natur-Übergänge – am ausgefransten Rand der Wiese (`ankerGreenAt`, ± 0,6 m) Büschel in Gruppen, Kiesel und Farne auf der Wiesenseite
+  {
+    const f = ankerFine();
+    let ne = 0;
+    for (let k = 0; f && k < 9000 && ne < 240; k++) {
+      const x = -210 + r() * 360, z = -196 + r() * 300, y = gh(Hh, x, z, -9), g = ankerGreenAt(f, x, z);
+      if (y < 0.9 || g < -40 || g > 30 || slopeAt(Hh, x, z) > 0.55 || wayGap(x, z) < 0.3) continue;
+      const q = r();
+      let ok = false;
+      if (q < 0.62) { for (let t = 0; t < 2 + Math.floor(r() * 3); t++) ok = tuft(x + (r() - 0.5) * 1.3, z + (r() - 0.5) * 1.3, 0.6 + r() * 0.45) || ok; }
+      else if (q < 0.82) ok = pebbles(x, z, 0.8 + r() * 0.6);
+      else if (g > 0) ok = farnM(x, z, 0.55 + r() * 0.35);
+      if (ok) ne++;
+    }
+  }
+  yield;
+  // Farne 04 (Meshy) an Mauerkanten der Häuser: gruppiert (2 – 3 je Stelle), nie mitten in der Gasse und nie auf Pflaster (`soil`); Büschel dazwischen
   let nm = 0;
   for (const l of c.layout.lots) {
     const P = l.poly, m = P.length;
@@ -1293,9 +1484,8 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
       const x = a[0] + ex * t + nx * 0.36, z = a[1] + ez * t + nz * 0.36;
       if (c.inLot(x, z) || wayGap(x, z) < -1.2) continue;
       if (nm < FLORA_1B.wallFerns && r() < 0.42 && wayGap(x, z) > -0.4) {
-        farnM(x, z, 0.75 + r() * 0.4);
+        if (farnM(x, z, 0.75 + r() * 0.4)) nm++;
         if (r() < 0.6) farnM(x + (ex / el) * 0.8, z + (ez / el) * 0.8, 0.55 + r() * 0.3);
-        nm++;
       } else farn(x, z, 0.55 + r() * 0.5);
     }
   }
@@ -1309,24 +1499,27 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
         for (let u = 1 + r() * 1.5; u < len - 1; u += 2.0 + r() * 1.6) {
           const x = a[0] + ux * u + nx * (r() - 0.5) * 0.8, z = a[1] + uz * u + nz * (r() - 0.5) * 0.8;
           if (!pointInPoly(zone, x, z) || c.inLot(x, z) || r() < 0.12 || gh(Hh, x, z) < 1.3) continue;
-          // 5 – 7 Bohlen quer zum Weg, leicht verdreht, mit Fugen; Höhe folgt dem Gelände je Ecke (+3 cm)
+          // 5 – 7 Bohlen quer zum Weg, leicht verdreht, mit Fugen; Höhe folgt dem Gelände je Ecke (+2 cm: bündig im Sand-Rand)
           const nb = 5 + Math.floor(r() * 3), tw = 0.24, yaw0 = (r() - 0.5) * 0.25, cy = Math.cos(yaw0), sy = Math.sin(yaw0);
           const ax = ux * cy - nx * sy, az = uz * cy - nz * sy, bx = nx * cy + ux * sy, bz = nz * cy + uz * sy, half = Math.min(L.hw - 0.2, 1.1 + r() * 0.4);
+          let placed = 0;
           for (let k = 0; k < nb; k++) {
             if (r() < 0.12) continue;
             const o = (k - (nb - 1) / 2) * (tw + 0.035), sh = (r() - 0.5) * 0.25, ln = half + (r() - 0.5) * 0.3;
-            const P = (along: number, across: number): V3 => { const px = x + ax * along + bx * across, pz = z + az * along + bz * across; return [px, gh(Hh, px, pz) + 0.03, pz]; };
+            const P = (along: number, across: number): V3 => { const px = x + ax * along + bx * across, pz = z + az * along + bz * across; return [px, gh(Hh, px, pz) + 0.02, pz]; };
             B.tint([0.33 + r() * 0.08, 0.27 + r() * 0.05, 0.2 + r() * 0.03]);
             const p0 = P(o - tw / 2, -ln + sh), p1 = P(o + tw / 2, -ln + sh), p2 = P(o + tw / 2, ln + sh), p3 = P(o - tw / 2, ln + sh);
             const u0 = r() * 2;
             // nur wo das Gelände unter der Bohle eben genug ist (die Bohle ist gerade, der Boden darunter nicht): 3 cm Abstand + ≤ 2,5 cm Bogen < 6 cm
             let bend = 0;
             for (const t of [0.25, 0.5, 0.75]) { const q = P(o, (-ln + sh) * (1 - t) + (ln + sh) * t), lin = (p0[1] + p1[1]) / 2 * (1 - t) + (p2[1] + p3[1]) / 2 * t; bend = Math.max(bend, Math.abs(q[1] - lin)); }
-            if (bend > 0.025) continue;
+            if (bend > 0.018) continue;
+            placed++;
             // UV wie die Stegbohlen: die Maserung läuft in der Textur waagrecht (u = Länge, 4 m), je Bohle ein Streifen von 1/13 in v
             const v0 = ((k * 5 + nb) % 13) / 13 + 0.004, v1 = v0 + 0.07, u1 = u0 + (2 * ln) / 4;
             B.quad('planke', p0, p1, p2, p3, 0, 1, 0, [u0, v0, u0, v1, u1, v1, u1, v0]);
           }
+          if (placed) sandRim(c, x, z, ax, az, bx, bz, (nb * (tw + 0.035)) / 2 + 0.16, half + 0.32);
         }
       }
     }
@@ -1334,9 +1527,8 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
     let nw = 0;
     for (let k = 0; k < 1400 && nw < 110; k++) {
       const x = -118 + r() * 64, z = -106 + r() * 66;
-      if (!pointInPoly(zone, x, z) || c.inLot(x, z) || wayGap(x, z) < -0.6 || wayGap(x, z) > 3) continue;
-      if (r() < 0.35) farnM(x, z, 0.45 + r() * 0.35); else farn(x, z, 0.4 + r() * 0.45);
-      nw++;
+      if (!pointInPoly(zone, x, z) || c.inLot(x, z) || wayGap(x, z) < 0.25 || wayGap(x, z) > 3) continue;
+      if (r() < 0.35 ? farnM(x, z, 0.45 + r() * 0.35) : farn(x, z, 0.4 + r() * 0.45)) nw++;
     }
   }
   // 4.9.6e-1c: Höhlenmund – Felsbrocken, Geröll und Farne brechen den glatten Grashang auf
@@ -1438,7 +1630,7 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
       const a = r() * 6.28, d = 9 + r() * 13, x = cx + Math.cos(a) * d, z = hz + Math.sin(a) * d * 0.85, y = gh(Hh, x, z, -9);
       if (y < 0.9 || slopeAt(Hh, x, z) > 0.7 || wayGap(x, z) < 0.6 || c.inLot(x, z)) continue;
       const q = r();
-      if (q < 0.5 && nf < FLORA_1B.caveFerns) { farnM(x, z, 0.8 + r() * 0.55); nf++; }
+      if (q < 0.5 && nf < FLORA_1B.caveFerns) { if (farnM(x, z, 0.8 + r() * 0.55)) nf++; }
       else if (q < 0.85 && nb < 34) { veg.add(nb & 1 ? bushQ : bushP, x, y - 0.08, z, r() * 6.28, 0.7 + r() * 0.5, 0.65 + r() * 0.4, 0, 0, 0.9 + r() * 0.2); nb++; }
       else if (nr < 16 && free(x, z, 1.2)) {
         const sc = 0.45 + r() * 0.55;
@@ -1450,14 +1642,14 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
     }
   }
   yield;
-  // Strandgras an Dünen und Lagunenufer
-  const gp = [coastGrassProto(0), coastGrassProto(1)];
+  // Dünen und Lagunenufer: lockere Gruppen weicher Tropengras-Büschel (ersetzt das steife Strandgras mit Schilf-Spitzen)
   n = 0;
-  for (let k = 0; k < 5000 && n < 260; k++) {
-    const x = -210 + r() * 360, z = -196 + r() * 300, y = gh(Hh, x, z, -9), g = gp[n & 1];
-    if (!g || y < 0.9 || y > 3.0 || slopeAt(Hh, x, z) > 0.4 || inTown(x, z) || wayGap(x, z) < 0.4 || c.inLot(x, z)) continue;
-    veg.add(g, x, y - 0.03, z, r() * 6.28, 0.8 + r() * 0.7);
-    n++;
+  for (let k = 0; k < 5000 && n < 170; k++) {
+    const x = -210 + r() * 360, z = -196 + r() * 300, y = gh(Hh, x, z, -9);
+    if (y < 0.9 || y > 3.0 || slopeAt(Hh, x, z) > 0.4 || inTown(x, z) || wayGap(x, z) < 0.4 || c.inLot(x, z)) continue;
+    let ok = false;
+    for (let t = 0; t < 1 + Math.floor(r() * 3); t++) ok = tuft(x + (r() - 0.5) * 1.1, z + (r() - 0.5) * 1.1, 0.55 + r() * 0.4) || ok;
+    if (ok) n++;
   }
 }
 

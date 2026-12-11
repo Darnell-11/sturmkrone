@@ -108,6 +108,18 @@ export class Batch {
     if (flip) B.idx.push(i0, i0 + 2, i0 + 1); else B.idx.push(i0, i0 + 1, i0 + 2);
   }
   /**
+   * 4.9.6e-Fix – Dreieck mit eigener Farbe und Normale je Eckpunkt, Vorderseite nach oben: Auflagen auf dem Gelände (Sand-Rand der Bohlen),
+   * die am Rand in Farbe und Schattierung des Grunds übergehen
+   */
+  triC(mat: string, a: V3, b: V3, c: V3, ca: RGB, cb: RGB, cc: RGB, na: V3, nb: V3, nc: V3): void {
+    const B = this.buf(mat, a[0], a[2]);
+    const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+    const i0 = B.pos.length / 3;
+    B.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    for (const [q, col] of [[na, ca], [nb, cb], [nc, cc]] as const) { B.nor.push(q[0], q[1], q[2]); B.col.push(col[0], col[1], col[2]); B.uv.push(0, 0); B.hv.push(0); }
+    if (up < 0) B.idx.push(i0, i0 + 2, i0 + 1); else B.idx.push(i0, i0 + 1, i0 + 2);
+  }
+  /**
    * Quader: (x, y, z) = Mitte der Grundfläche, Maße sx × sy × sz, Drehung um y (wie `rotation.y`), dazu Neigung um die lokale x-Achse (`pitch`).
    * `skip`: Bitmaske weggelassener Seiten (1 unten, 2 oben, 4 −x, 8 +x, 16 −z, 32 +z).
    */

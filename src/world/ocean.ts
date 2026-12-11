@@ -5,6 +5,7 @@ import {
   DataTexture,
   LinearFilter,
   Mesh,
+  NearestFilter,
   MeshToonMaterial,
   RedFormat,
   Vector3,
@@ -38,6 +39,8 @@ const LIT_SHOULDER = RENDER_LOOK.litShoulder.shoulder.toFixed(2);
 const G = 9.81;
 // deckt die ganze Meeresscheibe (seit 4.5C 15 930 m Radius: rund 8 m je Texel; Inseln liegen alle innerhalb von 15 500 m)
 const SHORE_SIZE = WORLD_RADIUS * 2.04;
+/** 4.9.6e-Fix: leere Landmaske (1 × 1, kein Land) – der Sampler braucht immer eine Textur */
+const LAND_NONE = (() => { const t = new DataTexture(new Uint8Array([0]), 1, 1, RedFormat); t.needsUpdate = true; return t; })();
 // Auflösung wächst mit der Welt: eine Zelle bleibt rund 5,5 m groß (sonst würden Brandung und Flachwasser grob); seit 4.3B 4096 × 4096 (ein Byte je Zelle)
 const SHORE_RES = 4096;
 const MAX_WAKE = PIPELINE.wake;
@@ -286,6 +289,9 @@ export class Ocean {
     uCamPos: { value: new Vector3() },
     uOrigin: { value: new Vector3() },
     uShore: { value: null as DataTexture | null },
+    /** 4.9.6e-Fix: Maske des Inselkerns (1 = festes Land weit über dem Wasser, dort wird keine Wasserfläche gezeichnet) und ihr Rahmen (x0, z0, 1/Breite, 1/Tiefe) */
+    uLandMask: { value: LAND_NONE as DataTexture },
+    uLandBox: { value: new Vector4(0, 0, 0, 0) },
     uShoreSize: { value: SHORE_SIZE },
     uWorldR: { value: WORLD_RADIUS },
     uDeep: { value: new Color(0x0b6a96) },
@@ -403,6 +409,8 @@ export class Ocean {
           uniform sampler2D uShore;
           uniform float uShoreSize;
           uniform float uWorldR;
+          uniform sampler2D uLandMask;
+          uniform vec4 uLandBox;
           uniform vec3 uDeep, uMid, uSand, uShallow, uFoam, uZenith, uHorizon, uSunDir, uSunCol, uLagoon, uAbyss;
           uniform float uSpecK, uWindDir, uWindK, uDetail, uWaterAlpha, uRain, uWaterK, uSss;
           uniform float uQualityTier, uCausticsStrength, uEnvOn, uUsePlanarReflection;
@@ -457,6 +465,11 @@ export class Ocean {
           vec3 skD = skGerstner(vSkW.xz, skNf, skCrestF);
           float skRad = length(vSkW.xz);
           if (skRad > uWorldR) discard;
+          // 4.9.6e-Fix: unter dem Inselkern keine Wasserfläche (durch Lücken im Gelände sah man sonst blaue Dreiecke)
+          if (uLandBox.z > 0.0) {
+            vec2 skLq = (vSkW.xz - uLandBox.xy) * uLandBox.zw;
+            if (skLq.x > 0.0 && skLq.y > 0.0 && skLq.x < 1.0 && skLq.y < 1.0 && texture2D(uLandMask, skLq).r > 0.5) discard;
+          }
           float camD = distance(vSkW.xz, cameraPosition.xz);
           // Mikro-Wellen: feines, wanderndes Kräuseln bricht die glatte Fläche auf (Licht, Spiegelung, Glitzern)
           if (uDetail > 0.0) {
@@ -873,6 +886,17 @@ ${SEA_COLOR_GLSL}
       this.mesh.geometry.dispose();
       this.mesh.geometry = buildGrid(segs);
     }
+  }
+
+  /** 4.9.6e-Fix: Maske des Inselkerns setzen (Zeilen = z, Spalten = x; Welt-Ursprung der ersten Zelle, Zellgröße 1 m) */
+  setLandMask(data: Uint8Array, w: number, h: number, x0: number, z0: number): void {
+    const tex = new DataTexture(data, w, h, RedFormat);
+    tex.magFilter = tex.minFilter = NearestFilter;
+    tex.needsUpdate = true;
+    const old = this.uniforms.uLandMask.value;
+    if (old !== LAND_NONE) old.dispose();
+    this.uniforms.uLandMask.value = tex;
+    this.uniforms.uLandBox.value.set(x0, z0, 1 / w, 1 / h);
   }
 
   /** Abstandsfeld zu den Inseln für Flachwasser und Brandung */

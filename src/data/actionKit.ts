@@ -58,10 +58,14 @@ export const ACTION_TUNING = {
    * Umschalt tippen = Joggen, halten = Sprint; die Spielfigur setzt die Werte je Grundfigur über `setGait`)
    */
   walk: 1.7,
-  run: 3.1,
-  sprint: 5.3,
-  /** 4.9.6c Körpergewicht: so lange (s) dauert das Anlaufen bis zum Zieltempo bzw. das Abbremsen bis zum Stand */
+  run: 3.95,
+  sprint: 6.2,
+  /**
+   * 4.9.6c Körpergewicht: so lange (s) dauert das Anlaufen bis zum Zieltempo bzw. das Abbremsen bis zum Stand. 4.9.6e-Fix: größere Sprünge
+   * im Tempo (Stand → Sprint) dauern länger (× Wurzel aus Tempo-Sprung ÷ Jogg-Tempo, `accelMax`): weiches Anlaufen statt 20 m/s²
+   */
   accelT: 0.3,
+  accelMax: 1.4,
   brakeT: 0.28,
   /** 4.9.6c Teil 2: Zurückfallen in eine langsamere Gangart (Sprint losgelassen, Joggen → Gehen) in dieser Zeit (s) */
   gaitDownT: 0.25,

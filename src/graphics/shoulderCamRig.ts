@@ -31,8 +31,9 @@ export interface CamStageSpec {
 }
 
 export const CAM_STAGES: Readonly<Record<CamStage, CamStageSpec>> = Object.freeze({
-  explore: Object.freeze({ label: 'Erkundung / Deck', dist: 3.2, fov: 58, height: 1.32, side: 0.52, pitchMin: 0.05, yawOffset: 0, blend: 0.45 }),
-  melee: Object.freeze({ label: 'Nahkampf', dist: 3.4, fov: 60, height: 1.34, side: 0.36, pitchMin: 0.08, yawOffset: 0, blend: 0.3 }),
+  // 4.9.6e-Fix (Black-Flag-Kamera): 4,5 / 4,6 m hinter der Figur, Drehpunkt 1,30 m, flacher, leicht heroischer Winkel (Blickpunkt ≈ 1,5 m)
+  explore: Object.freeze({ label: 'Erkundung / Deck', dist: 4.5, fov: 58, height: 1.3, side: 0.5, pitchMin: 0, yawOffset: 0, blend: 0.45 }),
+  melee: Object.freeze({ label: 'Nahkampf', dist: 4.6, fov: 60, height: 1.32, side: 0.4, pitchMin: 0.01, yawOffset: 0, blend: 0.3 }),
   deckBattle: Object.freeze({ label: 'Deckgefecht (diagonal überhöht)', dist: 4.4, fov: 60, height: 2.0, side: 0.75, pitchMin: 0.3, yawOffset: 0.5, blend: 0.5 }),
   helm: Object.freeze({ label: 'Steuerrad-Kommando (erhöhtes Achterdeck)', dist: 0.3, fov: 62, height: 2.2, side: 0, pitchMin: 0.3, yawOffset: 0, blend: 0.35 }),
 });
@@ -45,10 +46,16 @@ export const CAM_STAGES: Readonly<Record<CamStage, CamStageSpec>> = Object.freez
  * Kamera kurz um `stepDip` × Tempo-Anteil (m) und federt kritisch gedämpft (`stepHz`) zurück – Lage UND Blickpunkt gemeinsam, also keine Nickbewegung.
  */
 export const FOOT_CAM = {
-  minDist: 2.1, maxDist: 4.6, pitch: 0.09, pitchMax: 1.0, lookY: 1.42,
+  minDist: 2.5, maxDist: 5.8, pitch: 0.01, pitchMax: 1.0, lookY: 1.5,
   zoomMin: 0.66, zoomMax: 1.42,
   stepDip: 0.016, stepHz: 2.6,
 } as const;
+
+/**
+ * 4.9.6e-Fix: Innenraum-Profil (Kathedrale, Taverne, Schmiede, Schmugglerhöhle; die Welt meldet den Innenraum über die Decken der Stadt):
+ * 2,7 m Abstand, kleinerer Schulterversatz, Übergang mit `rate` 1/s in beide Richtungen
+ */
+export const INTERIOR_CAM = { dist: 2.7, side: 0.32, height: 1.34, rate: 2.2 } as const;
 
 /** Sichtfeld-Zuschlag im Hochformat (Grad) – schmale Bildschirme brauchen mehr Rundumsicht */
 export const PORTRAIT_FOV = 12;
@@ -63,7 +70,8 @@ export const CAM_FEEL = {
    * (1/s); alles zusammen höchstens `fovCap` (Kamera-Engine: nie mehr als +8°). Trägheit: die Wunschlage folgt mit `follow` 1/s, im Sprint
    * etwas träger (`followSprint`) – die Figur zieht leicht vor, ohne Schaukeln (keine Feder, nur Glättung).
    */
-  sprintFov: 4, sprintFrom: 4.1, sprintFull: 5.2, dashFov: 7, dashDecay: 5.5, fovCap: 8, follow: 10, followSprint: 7.5,
+  // 4.9.6e-Fix: Sprint 6,0 – 6,4 m/s (Laufen 3,8 – 4,1): Kick +5° ab 4,4 m/s voll bei 6,0; weichere Nachführung (Black-Flag-Feder)
+  sprintFov: 5, sprintFrom: 4.4, sprintFull: 6.0, dashFov: 7, dashDecay: 5.5, fovCap: 8, follow: 6.5, followSprint: 5,
 } as const;
 
 /** Was die Welt je Bild meldet */

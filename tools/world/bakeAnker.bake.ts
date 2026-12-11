@@ -76,6 +76,8 @@ test('Ankerglück backen', () => {
     pv = Math.min(pv, -sPir, s - 0.6);
     // kein gedehntes Pflaster an Stützkanten und Böschungen: steile Zellen bleiben Fels bzw. bekommen Stützmauern
     pv = Math.min(pv, (1.0 - slopeAt(i, j)) * 2.5);
+    // 4.9.6e-Fix: Pflaster nur auf Stadtland über dem Wellenkamm (Kai-Fuß, Uferkanten und Strand bleiben Stein bzw. Sand)
+    pv = Math.min(pv, (y - 1.15) * 10);
     cob[k] = clamp(Math.round(pv * 10), -127, 127);
     // festgetretene Erde: Piratenviertel und der Schmugglerpfad
     const dk = Math.max(sstep(-1.5, 1.5, sPir), sstep(-1.6, 0.2, trail));

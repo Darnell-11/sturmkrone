@@ -704,6 +704,77 @@ export function coastGrassProto(v: number): Proto | null {
     { surf: 'plant', near: 170, cast: false, outline: false, soft: true, wind: 0.16 });
 }
 
+/**
+ * 4.9.6e-Fix – ein weich gebogener, spitz zulaufender Halm (beidseitig, fünf Glieder): Neigung wächst zur Spitze hin (überhängend), die
+ * Breite fällt nach `1 − t^1,4`; die Eckpunktfarbe (Kanal R) trägt den Verlauf dunkler Fuß → helle Spitze als Umgebungsverdeckung
+ */
+function curvedBlade(rnd: () => number, len: number, width: number): BufferGeometry {
+  const seg = 5, a = rnd() * Math.PI * 2, r0 = rnd() * 0.11, dx = Math.cos(a), dz = Math.sin(a);
+  // weich nach außen fallende Halme (Fontänen-Wuchs): flach angesetzt, zur Spitze stärker gebogen
+  const th0 = 0.22 + rnd() * 0.4, th1 = th0 + 0.75 + rnd() * 1.0, tw = (rnd() - 0.5) * 0.9;
+  const pts: [number, number, number, number, number, number][] = [];
+  let x = dx * r0, y = 0, z = dz * r0;
+  for (let k = 0; k <= seg; k++) {
+    const t = k / seg, w = width * Math.max(0, 1 - Math.pow(t, 2.2)) * 0.5;
+    // Seitenrichtung waagrecht quer zum Halm, leicht verdreht (der Halm zeigt nicht immer die Fläche zur Mitte)
+    const s = Math.sin(tw * t), c = Math.cos(tw * t), sx = -dz * c + dx * s, sz = dx * c + dz * s;
+    pts.push([x - sx * w, y, z - sz * w, x + sx * w, y, z + sz * w]);
+    const th = th0 + (th1 - th0) * t * t, ds = len / seg;
+    x += dx * Math.sin(th) * ds; y += Math.cos(th) * ds; z += dz * Math.sin(th) * ds;
+  }
+  const pos: number[] = [], ao: number[] = [];
+  const v = (p: number[], o: number, t: number) => { pos.push(p[o], p[o + 1], p[o + 2]); const k = 0.5 + 0.5 * t; ao.push(k, k, k); };
+  for (let k = 0; k < seg; k++) {
+    const A = pts[k], B = pts[k + 1], ta = k / seg, tb = (k + 1) / seg;
+    // Vorder- und Rückseite (das Bewuchs-Material zeichnet einseitig)
+    v(A, 0, ta); v(B, 0, tb); v(A, 3, ta);
+    v(A, 0, ta); v(A, 3, ta); v(B, 0, tb);
+    if (k < seg - 1) { v(A, 3, ta); v(B, 0, tb); v(B, 3, tb); v(A, 3, ta); v(B, 3, tb); v(B, 0, tb); }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('color', new BufferAttribute(new Float32Array(ao), 3));
+  return g;
+}
+
+/**
+ * 4.9.6e-Fix – weiches Tropengras (drei Varianten): 16 – 26 gebogene Halme in Grün, Oliv, Gelbgrün und trockenen Tönen. Ersetzt am Hafen
+ * das steife Strandgras und die spitzen Fächer-Farne (Fiedern aus Kegeln); gleiches Bewuchs-Programm wie alle Pflanzen
+ */
+export function tropicGrassProto(v: number): Proto {
+  const k = ((v % 3) + 3) % 3;
+  return cachedProto(`hafen:tropengras:${k}`, (rnd) => {
+    const g = new Group();
+    const cols = ['#5B8634', '#6F953C', '#87A146', '#4A7630', '#A3A158', '#678A38', '#B49C5C'];
+    const n = 20 + k * 4 + Math.floor(rnd() * 6);
+    for (let b = 0; b < n; b++) {
+      const len = (0.24 + rnd() * 0.36) * (k === 2 ? 1.2 : 1), wid = 0.026 + rnd() * 0.022;
+      g.add(new Mesh(curvedBlade(rnd, len, wid), flat(cols[Math.floor(rnd() * cols.length)])));
+    }
+    windify(g, 0.11, 0.75);
+    return g;
+  }, { surf: 'plant', near: 140, cast: false, outline: false, soft: true });
+}
+
+/** 4.9.6e-Fix – Bodenkiesel (zwei Varianten): 5 – 9 flache, gedrehte Steine in Grau, Ocker und Braun, halb im Boden */
+export function pebbleProto(v: number): Proto {
+  const k = ((v % 2) + 2) % 2;
+  return cachedProto(`hafen:kiesel:${k}`, (rnd) => {
+    const g = new Group();
+    const cols = ['#8A847A', '#9C9384', '#7A6E60', '#A89A80', '#6E6A64'];
+    const n = 5 + Math.floor(rnd() * 5);
+    for (let i = 0; i < n; i++) {
+      const r = 0.035 + rnd() * (i === 0 ? 0.09 : 0.055), m = new Mesh(new DodecahedronGeometry(r, 0), flat(cols[Math.floor(rnd() * cols.length)]));
+      const a = rnd() * Math.PI * 2, d = rnd() * 0.32;
+      m.position.set(Math.cos(a) * d, r * 0.15, Math.sin(a) * d);
+      m.scale.set(1, 0.45 + rnd() * 0.3, 0.75 + rnd() * 0.4);
+      m.rotation.set((rnd() - 0.5) * 0.4, rnd() * 6.28, (rnd() - 0.5) * 0.4);
+      g.add(m);
+    }
+    return g;
+  }, { near: 70, cast: false, outline: false });
+}
+
 // ---------- Belegung und Verteilung ----------
 
 /** Belegte Flächen in einem Raster: schnelle Antwort auf „ist hier frei?“, auch bei tausenden Pflanzen */

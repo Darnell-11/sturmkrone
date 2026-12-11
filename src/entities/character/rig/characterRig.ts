@@ -11,7 +11,7 @@
 import { Euler, Object3D, Quaternion, Vector3, type SkinnedMesh } from 'three';
 import { SABRE_TUNING, strikeCurve, strikeStep, type SabreMotion } from '../../../data/sabreForms';
 import { FREE_HAND, type FingerTune } from '../../../data/heroHandTuned';
-import { ARM_RELAX, BUILDS, COMBAT_STANCE, FENCE_POSE, FIGURE_POSE, HOLD_POSE, type CombatStance, LEG_CAPS, HAND_BLEND, HAND_POSES, LIFE, RIG_BONES, ROT_BUDGET, type BuildId, type ExpressionId, type FigurePose, type HandPoseId, type RigBone, type StanceId } from '../../../data/characterRig';
+import { ARM_RELAX, BUILDS, COMBAT_STANCE, FENCE_POSE, FIGURE_POSE, GAIT_LEAN, HOLD_POSE, type CombatStance, LEG_CAPS, HAND_BLEND, HAND_POSES, LIFE, RIG_BONES, ROT_BUDGET, type BuildId, type ExpressionId, type FigurePose, type HandPoseId, type RigBone, type StanceId } from '../../../data/characterRig';
 import { BodyLife, type LifeInput } from './bodyLife';
 import { MOCAP_TUNING } from '../../../data/mocap496b';
 import { FaceMixer, morphMap, NCH } from './faceRig';
@@ -216,6 +216,12 @@ export class CharacterRig {
   budgetHits = 0;
   /** Zusätzliche Vorlage des Oberkörpers (rad, + = nach vorn), z. B. aufrechter Gang */
   extraPitch = 0;
+  /** 4.9.6e-Fix: Lauf-Vorlage – Ziel (rad, + vorn) und Gewicht 0 … 1, setzt die Figur je Bild (`gaitLeanTarget`) */
+  leanTarget = 0;
+  leanW = 0;
+  /** gemittelte Neigung Hüfte → Hals des Clips (rad; NaN = neu messen) und die laufende Korrektur über Wirbelsäule und Brust (rad) */
+  private leanClip = NaN;
+  leanCorr = 0;
   /**
    * 4.6I: Kino-Pose der Ultimate-Regie (`graphics/ultimateCinematics.ts`, Akt 1): Einblendung k (0 … 1), Kauern (m), Vorlage (rad, + vorn),
    * Blick nach oben (rad), Drehung der Brust (rad, + links). Liegt über Clip und Leben, eigene Grenzen (nicht im Budget des Alltags).
@@ -539,6 +545,18 @@ export class CharacterRig {
     const head = this.b[I.head];
     holder.matrixWorld.decompose(_v5, _q2, _s);
     const hs = _s.x;
+    // 4.9.6e-Fix: Lauf-Vorlage gemessen statt geschätzt – Neigung Hüfte → Hals im frischen Clip-Stand (Figurenraum, + vorn), über den
+    // Schrittzyklus gemittelt (das Wippen des Clips bleibt); Wirbelsäule und Brust tragen nur die Differenz zum Ziel, die Beine bleiben senkrecht
+    let leanWant = 0;
+    const lh = this.b[I.hips], ln = this.b[I.neck];
+    if (near && mid && this.grounded && this.leanW > 0 && lh && ln) {
+      _v3.setFromMatrixPosition(ln.matrixWorld).sub(_v2.setFromMatrixPosition(lh.matrixWorld)).applyQuaternion(_qi.copy(_q2).invert());
+      const L = Math.atan2(_v3.z, _v3.y);
+      this.leanClip = Number.isFinite(this.leanClip) ? this.leanClip + (L - this.leanClip) * Math.min(1, dt * GAIT_LEAN.follow) : L;
+      const d = this.leanTarget - this.leanClip;
+      leanWant = (d > GAIT_LEAN.maxUp ? GAIT_LEAN.maxUp : d < -GAIT_LEAN.maxBack ? -GAIT_LEAN.maxBack : d) * this.leanW;
+    } else this.leanClip = NaN;
+    this.leanCorr += (leanWant - this.leanCorr) * Math.min(1, dt * GAIT_LEAN.rate);
     if (this.lookOn && head && near) {
       _v3.copy(this.look).sub(_v2.setFromMatrixPosition(head.matrixWorld));
       _v3.applyQuaternion(_qi.copy(_q2).invert());
@@ -561,10 +579,10 @@ export class CharacterRig {
       o.armL *= mk; o.armR *= mk; o.shoulders *= mk; o.guard *= mk; o.chin *= mk;
     }
     if (o.saccade && Math.random() < 0.6) this.face.blink.trigger();
-    // Kurvenneigen und Sprint-Vorlage: die ganze Figur kippt um die Füße (wirkt ab dem nächsten Durchlauf)
-    // 4.6G: Kurvenneigen begrenzt (bis 17° wirkte die Figur wie umgeweht)
-    const pk = this.ctK > 0 ? 1 - this.ctK * (1 - MOCAP_TUNING.rigKeep) : 1;
-    if (near) rig.rotation.set(cap(o.bankPitch, ROT_BUDGET.bankPitch) * (this.grounded ? 1 : 0.3) * pk, 0, -cap(o.bankRoll, ROT_BUDGET.bankRoll));
+    // Kurvenneigen: die ganze Figur kippt um die Füße (wirkt ab dem nächsten Durchlauf); 4.6G: begrenzt (bis 17° wirkte sie wie umgeweht).
+    // 4.9.6e-Fix: keine Vorlage mehr über das Kippen der ganzen Figur (Beine schräg, Ruck beim Anlaufen) – die Lauf-Vorlage sitzt in
+    // Wirbelsäule und Brust (`leanCorr`)
+    if (near) rig.rotation.set(0, 0, -cap(o.bankRoll, ROT_BUDGET.bankRoll));
     else rig.rotation.set(0, 0, 0);
     // Füße für die Beinführung merken (Clip-Stand nach der Gang-Dämpfung)
     const feetOn = full && this.grounded && inp.speed < 4.5;
@@ -680,11 +698,11 @@ export class CharacterRig {
     const fp = this.figure;
     const contra = this.contraK * fp.contra * this.contraSide * fp.contraCounter;
     this.rot(I.spine, AX_Z, this.budget(o.counterRoll * 0.6 * fp.sway - contra * 0.6, ROT_BUDGET.spineRoll));
-    this.rot(I.spine, AX_X, this.budget((o.chestFwd - this.chestOut) * 0.35 + o.landLean * 0.6 - o.lookPitch * sh.spine + this.extraPitch * 0.55, ROT_BUDGET.spinePitch));
+    this.rot(I.spine, AX_X, this.budget((o.chestFwd - this.chestOut) * 0.35 + o.landLean * 0.6 - o.lookPitch * sh.spine + (this.extraPitch + this.leanCorr) * 0.55, ROT_BUDGET.spinePitch));
     this.rot(I.spine, AX_Y, this.budget(o.lookYaw * sh.spine, ROT_BUDGET.spineYaw));
     this.rot(I.chest, AX_Z, this.budget(o.counterRoll * 0.4 * fp.sway - contra * 0.4, ROT_BUDGET.chestRoll));
     if (this.walkK > 0.01 && fp.walkCounter) this.rot(I.chest, AX_Y, -this.walkK * fp.walkCounter * this.swing);
-    this.rot(I.chest, AX_X, this.budget((o.chestFwd - this.chestOut) * 0.25 + o.landLean * 0.4 - o.lookPitch * sh.chest + this.extraPitch * 0.45, ROT_BUDGET.chestPitch));
+    this.rot(I.chest, AX_X, this.budget((o.chestFwd - this.chestOut) * 0.25 + o.landLean * 0.4 - o.lookPitch * sh.chest + (this.extraPitch + this.leanCorr) * 0.45, ROT_BUDGET.chestPitch));
     this.rot(I.chest, AX_Y, this.budget(o.lookYaw * sh.chest, ROT_BUDGET.chestYaw));
     // Block C2.5: Kontrapost – offener Brustkorb und kleine Drehung zum Standbein (der Hals dreht zur Hälfte zurück, der Blick bleibt vorn)
     const cK = this.contraK;

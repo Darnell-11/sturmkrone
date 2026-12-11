@@ -69,7 +69,7 @@ export const HARBOR = {
   /** Pflaster wie `COBBLE_ROUGH` in town.ts (0,84) */
   cobbleRough: 0.84,
   /** Relieftiefe (m) der Projektions-Sätze an Bauten (4.9.6e-1b: Bruchstein, Putz, Holz × 1,5 – tiefere Fugen und Maserung im Streiflicht) */
-  depth: { stein: 0.045, putz: 0.006, ziegel: 0.03, schiefer: 0.014, balken: 0.009, koralle: 0.018, terrakotta: 0.01 } as Record<RealKind, number>,
+  depth: { stein: 0.045, putz: 0.006, ziegel: 0.03, schiefer: 0.014, balken: 0.009, koralle: 0.018, terrakotta: 0.01, marmor: 0.0012, gewebe: 0.0035 } as Record<RealKind, number>,
   /** 4.9.6e-1b: Normalen-Stärke von Steg-Bohlen und Pflaster (vorher 1 / 1,1) und der Meshy-Modelle aus Holz/Stein/Putz */
   plankNormal: 1.45, cobbleNormal: 1.55, modelNormal: 1.4,
 } as const;
@@ -114,6 +114,18 @@ export const HARBOR_MODEL_LOOK: Partial<Record<HarborAsset, HarborLook>> = {
 /** 4.9.6e-1e: Grundfarbe einzelner Modelle anheben (nur die Materialfarbe, kein neues Programm) – die Schankfront liegt im Gegenlicht der Fenster */
 export const HARBOR_MODEL_GAIN: Partial<Record<HarborAsset, number>> = { tresen: 1.45 };
 
+/**
+ * 4.9.6e-Fix – „Elefantenfuß“ der Kokospalme (09): die Meshy-Textur ist am Stammfuß fast schwarz gebacken (Bildhelligkeit 26 – 64 statt ~112 für
+ * v > 0,87 in der Stamm-Insel u < 0,16). Dort die Texturkoordinaten an v = 0,865 spiegeln: der Fuß trägt dieselbe helle Borke wie der Stamm
+ * darüber, stetig und ohne Dehnung (gemessen mit `qa_tmp/496e_fix/palm_tex.js`)
+ */
+function mirrorTrunkFoot(geo: BufferGeometry): void {
+  const uv = geo.attributes.uv, pos = geo.attributes.position;
+  if (!uv) return;
+  for (let i = 0; i < uv.count; i++) if (pos.getY(i) < 1.6 && uv.getX(i) < 0.16 && uv.getY(i) > 0.865) uv.setY(i, 1.73 - uv.getY(i));
+  uv.needsUpdate = true;
+}
+
 /** Modell als Teile (Geometrie in Modellraum, Material als Welt-Material über `toon`) */
 async function model(id: HarborAsset): Promise<ModelPart[]> {
   const g = await preload.loader.loadAsync(`${BASE}${id}.glb`);
@@ -123,6 +135,7 @@ async function model(id: HarborAsset): Promise<ModelPart[]> {
     const m = o as Mesh;
     if (!m.isMesh) return;
     const geo = m.geometry.clone().applyMatrix4(m.matrixWorld);
+    if (id === 'kokospalme') mirrorTrunkFoot(geo);
     const src = m.material as MeshStandardMaterial;
     const base = toon({
       color: '#ffffff', map: src.map, normalMap: src.normalMap, normalScale: Math.abs(src.normalScale?.x ?? 1) * HARBOR.modelNormal, normalFlipY: (src.normalScale?.y ?? 1) < 0,
@@ -153,7 +166,7 @@ export function loadHarbor496d(lite: boolean): Promise<HarborAssets> {
     const sfx = lite ? '_1k' : '';
     const [models, surf, uvTex] = await Promise.all([
       Promise.all(HARBOR_ASSETS.map(async (id) => [id, await model(id)] as const)),
-      Promise.all((['stein', 'putz', 'ziegel', 'schiefer', 'balken', 'koralle', 'terrakotta'] as RealKind[]).map(async (k) => [k, await tex(`${k}_c`, true), await tex(`${k}_m`, false)] as const)),
+      Promise.all((['stein', 'putz', 'ziegel', 'schiefer', 'balken', 'koralle', 'terrakotta', 'marmor', 'gewebe'] as RealKind[]).map(async (k) => [k, await tex(`${k}_c`, true), await tex(`${k}_m`, false)] as const)),
       Promise.all([tex(`planken_c${sfx}`, true), tex(`planken_n${sfx}`, false), tex('planken_m', false), tex(`pflaster_c${sfx}`, true), tex(`pflaster_n${sfx}`, false), tex('pflaster_m', false)]),
     ]);
     const surfaces: Partial<Record<RealKind, RealSurface>> = {};

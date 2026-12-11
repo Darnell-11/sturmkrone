@@ -206,7 +206,8 @@ export class PlayerFoot implements PlayerTarget {
   gearResist = 0;
   dodgeChance = 0;
   /** 4.9.6c Teil 2: Gangart über Umschalt (Grundgangart Gehen/Joggen bleibt nach dem Anhalten, gehalten Sprint) */
-  readonly gaitCtl = newGaitControl();
+  // 4.9.6e-Fix: W joggt (3,95 m/s), Umschalt halten = Sprint, Umschalt tippen = Gehen ↔ Joggen
+  readonly gaitCtl = newGaitControl(1);
   speedMult = 1;
   invuln = false;
   parryBonus = 0;
