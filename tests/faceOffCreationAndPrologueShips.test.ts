@@ -2,19 +2,16 @@
 //  - die sieben Admirals-Flaggschiffe zeigen mit Bug und Galionsfigur frontal auf „Die Schwarze Krone“ (Gewitterfront, Szene 2; Schlachtreihe
 //    und Sieben-Farben-Strahl, Szenen 4 – 6), der Strahl wird von den vorderen Decks aus gebündelt;
 //  - butterweiche Regie-Kamera (Verläufe ohne Knick, gedämpfte Blickrichtung, stetiger Sichtfeld-Stoß, weiche Wasser-Untergrenze);
-//  - Einstieg VS-Face-Off (Marine gesperrt / Piraten spielbar) → Aussehens-Editor ohne Klassen- und Waffenwahl → Klassen-, Formen- &
-//    Ultimate-Showcase → „Abenteuer starten“.
+//  - Einstieg Seitenwahl (4.9.7a statt VS-Face-Off; Marine gesperrt / Piraten spielbar) → Aussehens-Editor ohne Klassen- und Waffenwahl →
+//    Klassen-, Formen- & Ultimate-Showcase → „Abenteuer starten“.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CatmullRomCurve3, Vector3 } from 'three';
-import { ADMIRALS, FLEET, SCHWARZBART, SHOTS } from '../src/data/prologue';
+import { ADMIRALS, FLEET, SHOTS } from '../src/data/prologue';
 import { bowDeck, bowError, crownBearing, fleetFacing, frameToWorld, headingToward, type StageFrame } from '../src/world/prologueGeo';
 import { CINE_DAMP, CineDamp, SHOT_ARC_DIVISIONS, easeSlope, punchOffset, shotEase, smoothDamp, smoothMax } from '../src/graphics/cineSmooth';
 import { SHIP_CLASSES } from '../src/data/ships';
-import {
-  ADMIRAL_FIGURES, BACK_SCALE, CREATION_STEPS, CreationFlow, FACE_OFF_CAM, FACE_OFF_SIDES, MARINE_LOCK_TEXT, PIRATE_CAPTAINS, PIRATE_FIGURES,
-  RECRUITS, RECRUIT_SCALE, creationOfSpec, faceOffBuildOrder, pickSide,
-} from '../src/data/creationFlow';
+import { CREATION_STEPS, CreationFlow, FACTION_SIDES, MARINE_LOCK_TEXT, creationOfSpec, pickSide } from '../src/data/creationFlow';
 import { ROMAN, SHOWCASE_GROUPS, SHOWCASE_SLOW, SHOWCASE_ULT_MAX, SPEC_STRENGTHS, previewLength, previewScript, showcaseOf, showcaseSlow } from '../src/data/classShowcase';
 import { SPECS, SPEC_IDS, ULT_NODE, classBase, classOfCreation, classSpec, type RoleTag } from '../src/data/classes';
 import { ULTIMATE_CINEMATICS, cineTotal } from '../src/graphics/ultimateCinematics';
@@ -219,12 +216,12 @@ describe('4.7D.1 · butterweiche Regie-Kamera', () => {
   });
 });
 
-describe('4.7D.1 · Stufe A: VS-Face-Off Marine gegen Piraten', () => {
+describe('4.9.7a · Stufe A: Seitenwahl Marine gegen Piraten (ersetzt den VS-Face-Off)', () => {
   it('die Marine ist gesperrt (Info-Meldung, startet nichts), die Piraten sind spielbar', () => {
-    expect(FACE_OFF_SIDES.marine.locked).toBe(true);
-    expect(FACE_OFF_SIDES.marine.lockText).toBe('Marine-Pfad — Kommt in einem späteren Story-Update');
-    expect(MARINE_LOCK_TEXT).toBe(FACE_OFF_SIDES.marine.lockText);
-    expect(FACE_OFF_SIDES.pirat.locked).toBe(false);
+    expect(FACTION_SIDES.marine.locked).toBe(true);
+    expect(FACTION_SIDES.marine.lockText).toBe('Marine-Pfad — Kommt in einem späteren Story-Update');
+    expect(MARINE_LOCK_TEXT).toBe(FACTION_SIDES.marine.lockText);
+    expect(FACTION_SIDES.pirat.locked).toBe(false);
     const m = pickSide('marine');
     expect(m.ok).toBe(false);
     expect(m.faction).toBeNull();
@@ -232,60 +229,51 @@ describe('4.7D.1 · Stufe A: VS-Face-Off Marine gegen Piraten', () => {
     expect(pickSide('pirat')).toEqual({ ok: true, faction: 'pirat', message: '' });
   });
 
-  it('Aufstellung: Rekruten kompakt im Vordergrund, sieben Admirals-Silhouetten links, Schwarzbart + sechs Kapitäne rechts', () => {
-    expect(RECRUIT_SCALE).toBeLessThan(1);
-    expect(RECRUITS.marine.x).toBeLessThan(0);
-    expect(RECRUITS.pirat.x).toBeGreaterThan(0);
-    expect(ADMIRAL_FIGURES).toHaveLength(7);
-    expect(ADMIRAL_FIGURES.map((f) => f.color)).toEqual(ADMIRALS.map((a) => a.color));
-    for (const f of ADMIRAL_FIGURES) { expect(f.x).toBeLessThan(0); expect(f.z).toBeLessThan(RECRUITS.marine.z - 3); expect(f.back).toBe(true); expect(f.scale).toBeGreaterThan(RECRUIT_SCALE); }
-    expect(PIRATE_FIGURES).toHaveLength(7);
-    expect(PIRATE_CAPTAINS[0].name).toBe(SCHWARZBART.name);
-    for (const f of PIRATE_FIGURES) { expect(f.x).toBeGreaterThan(0); expect(f.z).toBeLessThan(RECRUITS.pirat.z - 3); expect(f.back).toBe(true); }
-    // Schwarzbart überragt alle
-    expect(PIRATE_FIGURES[0].scale).toBe(Math.max(...PIRATE_FIGURES.map((f) => f.scale), ...ADMIRAL_FIGURES.map((f) => f.scale)));
-    expect(BACK_SCALE).toBeGreaterThan(RECRUIT_SCALE);
-    const ids = faceOffBuildOrder().map((f) => f.id);
-    expect(new Set(ids).size).toBe(16);
-    expect(ids.slice(0, 2)).toEqual([RECRUITS.marine.id, RECRUITS.pirat.id]);
-    // eigene Namen, deutsch, keine Doppelungen
-    const names = [...ADMIRAL_FIGURES, ...PIRATE_FIGURES].map((f) => f.name);
-    expect(new Set(names).size).toBe(14);
-    for (const n of names) expect(n).toMatch(/^(Admiral|Admiralin|Großadmiral|Kapitän|Kapitänin) /);
-    expect(FACE_OFF_CAM.zoomDur).toBeLessThan(1.2);
-  });
-
-  it('die Bühne erbt das Studio des Editors (gleiche Lichter → keine neuen Shader-Programme) und hat keinen Szenen-Nebel', () => {
-    // 4.91: die Klassen-Vorschau (Stufe C) läuft nicht mehr auf einer Bühne, sondern in der echten Welt (`SeaWorld.startArena`)
-    for (const f of ['world/faceOffStage.ts']) {
-      const s = src(f);
-      expect(s).toMatch(/extends EditorStage/);
-      expect(s).not.toMatch(/scene\.fog|new Fog|PointLight\(|DirectionalLight\(|ShaderMaterial/);
+  it('Info-Karten: Philosophie, Stärken und Start-Vorteile je Seite (deutsch, knapp), Licht Mond gegen Fackel', () => {
+    for (const d of Object.values(FACTION_SIDES)) {
+      expect(d.philosophy.length).toBeGreaterThan(30);
+      expect(d.philosophy.length).toBeLessThan(140);
+      expect(d.strengths.length).toBeGreaterThanOrEqual(3);
+      expect(d.startPerks.length).toBeGreaterThanOrEqual(3);
+      for (const t of [...d.strengths, ...d.startPerks]) expect(t.length).toBeLessThan(60);
     }
-    // Silhouetten über die Effekt-Kopien (gleiches Programm), nicht über eigene Materialien
-    expect(src('world/faceOffStage.ts')).toMatch(/setTint\(/);
+    expect(FACTION_SIDES.marine.light).toBe('mond');
+    expect(FACTION_SIDES.pirat.light).toBe('fackel');
   });
 
-  it('Oberfläche: Riss, VS-Emblem, Schloss mit Hinweis, Zoom mit Speedlines; volle Schichten lassen Zeiger durch', () => {
-    const ui = src('ui/faceOffScreen.ts');
-    expect(ui).toMatch(/fo-rift/);
-    expect(ui).toMatch(/>VS</);
-    expect(ui).toMatch(/fo-lock/);
-    expect(ui).toMatch(/fo-speed/);
-    const css = src('ui/css/creation.css');
-    for (const cls of ['faceoff', 'showcase', 'creation-flash']) expect(css).toMatch(new RegExp(`\\.${cls} \\{[^}]*pointer-events: none !important`));
+  it('reines DOM/SVG ohne 3D-Bühne: Wappen, Flaggen, Funken; Darüberfahren rückt eine Seite ins Licht; Schwarzblende statt Weißblitz', () => {
+    const ui = src('ui/factionSelect.ts');
+    expect(ui).toMatch(/sd-crest/);
+    expect(ui).toMatch(/sd-flag/);
+    expect(ui).toMatch(/new AaaMotes/);
+    expect(ui).toMatch(/focus-marine/);
+    expect(ui).toMatch(/aaa-fade/);
+    expect(ui).not.toMatch(/three|WebGL|Scene/);
+    const css = src('ui/css/aaa.css');
+    expect(css).toMatch(/\.aaa-side\.focus-pirat \.sd-half\.marine/);
+    expect(css).toMatch(/\.aaa-side\.focus-marine \.sd-half\.pirat/);
+    expect(src('ui/css/creation.css')).toMatch(/\.showcase \{[^}]*pointer-events: none !important/);
     expect(src('main.ts')).toMatch(/import '\.\/ui\/css\/creation\.css';/);
+  });
+
+  it('der Face-Off ist vollständig entfernt (Dateien, Daten, Stile, Weißblende)', () => {
+    const exists = (f: string) => { try { src(f); return true; } catch { return false; } };
+    expect(exists('world/faceOffStage.ts')).toBe(false);
+    expect(exists('ui/faceOffScreen.ts')).toBe(false);
+    expect(src('data/creationFlow.ts')).not.toMatch(/ADMIRAL_FIGURES|PIRATE_FIGURES|RECRUITS|FACE_OFF_CAM|faceOffBuildOrder|'faceoff'/);
+    expect(src('ui/css/creation.css')).not.toMatch(/\.faceoff|\.fo-|creation-flash/);
+    expect(src('core/game.ts')).not.toMatch(/FaceOff|faceOff|flashOut|creation-flash/);
   });
 });
 
-describe('4.7D.1 · Ablauf: Face-Off → Aussehen (ohne Waffen) → Klassen-Showcase → Prolog', () => {
+describe('4.7D.1 · Ablauf: Seitenwahl → Aussehen (ohne Waffen) → Klassen-Showcase → Prolog', () => {
   it('Zustandsmaschine: nur die Piraten führen weiter, zurück führt Schritt für Schritt, Start liefert Klasse und Klinge', () => {
-    expect(CREATION_STEPS).toEqual(['faceoff', 'aussehen', 'klasse']);
+    expect(CREATION_STEPS).toEqual(['seite', 'aussehen', 'klasse']);
     const f = new CreationFlow();
-    expect(f.step).toBe('faceoff');
+    expect(f.step).toBe('seite');
     expect(f.toClasses()).toBe(false);
     expect(f.pick('marine').ok).toBe(false);
-    expect(f.step).toBe('faceoff');
+    expect(f.step).toBe('seite');
     expect(f.state.lockedClicks).toBe(1);
     expect(f.pick('pirat').ok).toBe(true);
     expect(f.step).toBe('aussehen');
@@ -301,11 +289,11 @@ describe('4.7D.1 · Ablauf: Face-Off → Aussehen (ohne Waffen) → Klassen-Show
     const r = f.start();
     expect(r).toMatchObject({ faction: 'pirat', style: 'effekt', base: 'faji', spec: 'eis' });
     expect(f.step).toBe('start');
-    // zurück bis zum Face-Off
+    // zurück bis zur Seitenwahl
     const g = new CreationFlow();
     g.pick('pirat');
     expect(g.back()).toBe(true);
-    expect(g.step).toBe('faceoff');
+    expect(g.step).toBe('seite');
     expect(g.state.faction).toBeNull();
     expect(g.back()).toBe(false);
   });
@@ -332,12 +320,13 @@ describe('4.7D.1 · Ablauf: Face-Off → Aussehen (ohne Waffen) → Klassen-Show
     for (const k of ["'Statur'", "'Geschlecht'", "'Augenfarbe'", "'Frisur'", "'Bart'", "'Kopfbedeckung'", "'Oberteil'", "'Umhang'"]) expect(ed).toContain(k);
   });
 
-  it('Game: „Neues Spiel“ öffnet den Face-Off; Editor → Showcase; „Abenteuer starten“ beginnt das Spiel (und damit den Prolog)', () => {
-    expect(src('ui/menus.ts')).toMatch(/new: \(id\) => g\.openCreation\(\+id\)/);
+  it('Game: „Neues Spiel“ öffnet die Seitenwahl; Editor → Showcase; „Abenteuer starten“ beginnt das Spiel (und damit den Prolog)', () => {
+    expect(src('ui/menus.ts')).toMatch(/new: \(\) => \(free \? g\.openCreation\(free\.slot\) : g\.openCharacterSelect\(\)\)/);
     const game = src('core/game.ts');
     expect(game).toMatch(/if \(isNew && this\.creation\) \{ this\.stage = null; this\.openShowcase\(newSlot!, r\); return; \}/);
     expect(game).toMatch(/onStart: \(spec\) => \{[\s\S]{0,700}void this\.newGame\(slot, out\)/);
-    expect(game).toMatch(/st\.zoomTo\(side\)/);
+    expect(game).toMatch(/this\.sideSelect = new FactionSelect\(/);
+    expect(game).toMatch(/chosen: \(\) => \{[\s\S]{0,120}this\.openEditor\(this\.creationSlot, null\)/);
   });
 });
 

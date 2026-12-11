@@ -86,6 +86,8 @@ export interface AnkerHost {
   addGlows: (list: GlowPlaced[]) => void;
   /** Meer neu vermessen (Küstenabstand) */
   refreshSea: () => void;
+  /** 4.9.7a: Baufortschritt 0 … 1 für den Welt-Ladebildschirm (echte Bauabschnitte, nicht geschätzt) */
+  progress?: (k: number) => void;
 }
 
 /** Sammler des Aufbaus: Hindernisse, Laufdecks, Dachfelder und Lichter landen erst am Ende in der Welt */
@@ -212,6 +214,8 @@ export async function loadAnkerData(): Promise<{ fine: AnkerFine; layout: AnkerL
 export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHost): Promise<void> {
   clearAnkerFloors();
   const { fine, layout } = await loadAnkerData();
+  const prog = host.progress ?? (() => {});
+  prog(0.05);
   const def = town.def;
   const sink: AnkerSink = { blockers: [], decks: [], roofs: [], glows: [], lights: [], smoke: [], ceilings: [], ox: def.x, oz: def.z, doors: [], flags: [] };
   // 4.9.6e-1c: Natursteinpflaster mit Farbspiel und nassen Flecken (aSkHv), mattes Himmelslicht
@@ -238,6 +242,7 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   // 4.9.6e-1b: Mauerfuß-Verschattung gegen das (noch nicht abgesenkte) feine Gelände
   ctx.b.ground = (x, z) => fineGround(fine, x, z);
   await runSteps(ankerCitySteps(ctx));
+  prog(0.3);
   // 4.9.6e-1d: die Kathedrale ist größer als ihr Bauplatz (Freitreppe, Seitenschiffe, Apsis) – auch dort keine Ausstattung
   const kl = layout.lots.find((l) => l.kind === 'kathedrale'), kc = kl ? Math.cos((kl.yaw * Math.PI) / 180) : 1, ks = kl ? Math.sin((kl.yaw * Math.PI) / 180) : 0;
   const inKath = (x: number, z: number) => !!kl && inCathedral((x - kl.x) * kc - (z - kl.z) * ks, (x - kl.x) * ks + (z - kl.z) * kc);
@@ -247,6 +252,7 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   const inHall = (x: number, z: number) => { if (inKath(x, z)) return true; for (const l of halls) if (Math.abs(x - l.x) < l.w + l.d && Math.abs(z - l.z) < l.w + l.d && inPoly(l.poly, x, z)) return true; return false; };
   await runSteps(edgeWallSteps(ctx.b, sink, ankerHeight, layout.lots, inHall));
   const fort = await runSteps(fortSteps(ctx.b, sink, ankerHeight, layout));
+  prog(0.38);
   // Taverne, Schmiede, Kathedrale (begehbar); Leuchtflächen und Lichtstrahlen in eigenen Netzen
   const glass = new Batch(0);
   // 4.9.6e-1d: die Kathedrale sammelt ihre Flächen in einem eigenen Batch ohne Kacheln (ein Netz je Material für den ganzen Bau)
@@ -254,6 +260,7 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   kath.ground = ctx.b.ground;
   const hero = await runSteps(heroSteps(ctx.b, glass, sink, ankerHeight, layout, kath));
   kath.ground = null;
+  prog(0.5);
   // Ausstattung: Stege, Markt, Kai, Bastion, Lagune, Felsen, Höhle; Bewuchs
   // Arkaden, Innenräume und Wehrgänge stehen: Gelände darunter absenken (die Patios folgen in `propSteps`)
   // 4.9.6e-Fix: Stützmauern um in den Hang geschnittene Böden und Treppen, danach nur noch darunter absenken (außen deckt ein Bau oder die Mauer)
@@ -263,13 +270,16 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   // (dazu jede gepflasterte Kante außerhalb, etwa der Ostkai am Kap-Steg: dort lief das Pflaster sonst schräg ins Meer)
   const inTownZone = (x: number, z: number) => !pointInPoly(ANKER_CAPE_PAVE, x, z) && (pointInPoly(ANKER_TOWN_BASE, x, z) || pointInPoly(ANKER_PIRATE_ZONE, x, z) || ANKER_TERRACES.some((t) => pointInPoly(t.poly, x, z)) || fineMask(fine, fine.cob, x, z) > 0);
   await runSteps(fieldStepSteps(ctx.b, sink, inTownZone, inLot));
+  prog(0.6);
   const pc: PropsCtx = { B: ctx.b, G: glass, sink, H: ankerHeight, layout, rnd: seededOf('ankerglueck:props'), inLot, cannons: fort.cannons, anchor: fort.anchor, lanterns: fort.lanterns, bastion: fort.bastion, places: hero.props };
   const props = await runSteps(propSteps(pc));
+  prog(0.7);
   // 4.9.6e-Fix: alle Böden stehen und sind abgesenkt – ab jetzt folgt die Laufhöhe auch dem sichtbaren Gelände über Bodenrändern
   settleAnkerGround();
   ctx.b.ground = null;
   const veg = new Scatter();
   await runSteps(floraSteps(veg, { ...pc, rnd: seededOf('ankerglueck:flora') }));
+  prog(0.78);
   // 4.9.6e-Fix: Inselkern für das Meer – Land, das mit allen Nachbarn im Umkreis von 2 m über 0,8 m liegt (Küstensaum, Lagune und Strand bleiben Wasser)
   if (host.landMask) {
     const { nx, nz, h } = fine, m = new Uint8Array(nx * nz), lim = 80;
@@ -282,6 +292,7 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   }
   // Geländenetz erst jetzt: es zeigt das abgesenkte Feld (Laufhöhe und Netz bleiben eins)
   root.add(await runSteps(ankerTerrainSteps(fine, mats)));
+  prog(0.86);
   const cloth = buildCloth(root, ctx.b, sink, ankerHeight, seededOf('ankerglueck:tuch'));
   // Innenräume: dieselben Oberflächen mit warmem Grundlicht (Laternen- und Kerzenschein; Uniform, kein neues Programm)
   // Innenräume: warmer Grundton, fast kein Himmelslicht (4.9.6e-1c: 0,2 – Kamin, Kerzen und Laternen tragen den Raum auch mittags)
@@ -439,7 +450,9 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   town.group.add(root);
   host.addVeg(veg.build(town.group));
   town.group.updateMatrixWorld(true);
+  prog(0.9);
   if (host.warm) await host.warm(root);
+  prog(0.98);
   // Tausch: grobe Silhouette weg, Daten in die Welt
   if (town.coarse) { town.coarse.visible = false; town.coarse.traverse((o) => { const m = o as Mesh; if (m.isMesh) m.geometry.dispose(); }); town.coarse.removeFromParent(); town.coarse = null; }
   host.walk.blockers.push(...sink.blockers);
@@ -491,4 +504,5 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
     }
   };
   town.ready = true;
+  prog(1);
 }

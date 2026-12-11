@@ -1,4 +1,4 @@
-// Block C2 – zentrales UI-Theme „Schiefer & Messing“: Werte, Zeichen und HTML-Bausteine. Die Regeln stehen in ui/css/theme.css und gelten nur
+// Block C2 – zentrales UI-Theme der Bausteine (seit 4.9.7a im AAA-Design „Obsidian & Altgold“, Palette `AAA_THEME`): Werte, Zeichen und HTML-Bausteine. Die Regeln stehen in ui/css/theme.css und gelten nur
 // unter der Klasse `THEME_CLASS` – der Charakter-Editor nutzt sie vollständig, Hauptmenü und HUD bekommen sie später 1:1 (Klasse an ihre
 // Wurzel hängen, Bausteine unten verwenden). Rein (Zeichenketten; ohne DOM-Zugriff), darum in Tests prüfbar.
 
@@ -8,12 +8,18 @@ export const THEME_CLASS = 'skt';
 /** Werte des Themes – dieselben Zahlen wie die `--skt-*`-Eigenschaften in theme.css (Test gleicht ab) */
 export const UI_THEME = {
   color: {
-    'slate-950': '#0a0d11', 'slate-900': '#10141a', 'slate-800': '#171c24', 'slate-700': '#212833', leather: '#1b1511',
-    'gold-100': '#f4e3b0', 'gold-300': '#d9b566', 'gold-500': '#a9853f', 'gold-700': '#5f4b24', amber: '#e8a440',
-    ink: '#ece5d2', 'ink-dim': '#b5ab92', 'ink-faint': '#7f7868', 'ink-dark': '#1d1508', danger: '#d2553d',
+    'slate-950': '#0b0e12', 'slate-900': '#11151b', 'slate-800': '#1a1f26', 'slate-700': '#232a33', leather: '#14181e',
+    'gold-100': '#e2c48a', 'gold-300': '#c29b57', 'gold-500': '#8c6d38', 'gold-700': '#4a3a1e', amber: '#c29b57',
+    ink: '#eae3d2', 'ink-dim': '#98a0aa', 'ink-faint': '#69717b', 'ink-dark': '#14110b', danger: '#c0634b',
   },
   /** Ecken, Glas-Weichzeichnung (px), Dauer der Übergänge (s) */
-  radius: 3, radiusLg: 5, blur: 9, transition: 0.14,
+  radius: 1, radiusLg: 2, blur: 12, transition: 0.18,
+} as const;
+
+/** 4.9.7a: Palette des AAA-Designsystems – dieselben Werte wie die `--aaa-*`-Eigenschaften in ui/css/aaa.css (Test gleicht ab) */
+export const AAA_THEME = {
+  obsidian: '#0b0e12', glass: 'rgba(11, 14, 18, 0.84)', iron: '#1a1f26', gold: '#c29b57', 'gold-dim': '#8c6d38', 'gold-hi': '#e2c48a',
+  ink: '#eae3d2', 'ink-2': '#98a0aa', 'ink-3': '#69717b', danger: '#c0634b',
 } as const;
 
 /** Rahmen-Maße und Bühnen-Versatz stehen im schlanken Modul `editorLooks.ts` (das Spiel braucht sie vor dem Laden des Editors) */

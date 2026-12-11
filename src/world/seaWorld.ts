@@ -107,7 +107,7 @@ import { SITES } from '../data/settlements';
 import { buildSiteSteps } from './settlement';
 import { setSiteNight } from './architecture';
 import { cachedProto, floraProto, Scatter, type Biome, type VegChunk } from './vegetation';
-import { loadHarbor496d } from './harbor496d';
+import { harborLoad, loadHarbor496d } from './harbor496d';
 import { ankerBuild, ankerShell, type AnkerTown } from './anker/ankerTown';
 import { Object3D, type BufferGeometry, type Material, type Texture } from 'three';
 
@@ -5995,17 +5995,28 @@ export class SeaWorld {
     return assetPool.get('forge:terrain2k', () => forgeUpgrade(), { scope: 'terrain', pin: true, bytes: () => TERRAIN_2K_BYTES * TERRAIN_2K_KINDS.length });
   }
 
+  /**
+   * 4.9.7a: nur die Kino-Effekt-Netze (5 kleine Dateien) – für Klassenvorschau und Klassenwahl auf Abruf; nichts davon lädt mehr im Hintergrund
+   * des Hauptmenüs (Menü und Editor bleiben ruckelfrei)
+   */
+  streamVfx(): Promise<void> {
+    this.vfxP ??= loadVfxMeshes().then(() => { this.cataclysmFx.adoptMeshes(); }, (e) => { console.warn('Effekt-Netze nicht geladen', e); });
+    return this.vfxP;
+  }
+  private vfxP: Promise<void> | null = null;
+
+  /** Kino-Effekt-Netze und Raid-Boss-Modelle – 4.9.7a: erst im Welt-Ladebildschirm (`Game.awaitWarm`), nie mehr hinter dem Hauptmenü */
   streamDeferred(): Promise<void> {
     if (this.deferred) return this.deferred;
     this.deferred = Promise.all([
-      loadVfxMeshes().then(() => { this.cataclysmFx.adoptMeshes(); }),
+      this.streamVfx(),
       streamGearModels(BOSS_MODELS, 'raid'),
     ]).then(() => {}, (e) => { console.warn('Nachladen nach dem Hauptmenü unvollständig', e); });
     return this.deferred;
   }
 
-  /** 4.9.6d: Hafen-Umbau von Ankerglück (Modelle, echte Oberflächen) – erst nach dem Hauptmenü UND nach der zweiten Vorwärm-Stufe, die `Game`
-   *  als Tor übergibt (kein Byte vor dem Menü, kein Wettlauf mit dem Vorwärmen); ohne Dateien bleibt die alte Ausstattung */
+  /** 4.9.6d: Hafen-Umbau von Ankerglück (Modelle, echte Oberflächen); 4.9.7a: erst nach `gate` UND nur auf ausdrücklichen Wunsch des
+   *  Welt-Ladebildschirms (kein Byte vor „Welt betreten“); ohne Dateien bleibt die alte Ausstattung */
   streamHarborAfter(gate: Promise<unknown>): Promise<void> {
     this.harborP ??= gate.then(() => this.streamHarbor(), () => this.streamHarbor());
     return this.harborP;
@@ -6016,19 +6027,35 @@ export class SeaWorld {
     return this.harborP ?? this.streamHarborAfter(Promise.resolve());
   }
 
+  /**
+   * 4.9.7a: Fortschritt des Hafen-Umbaus 0 … 1 für den Welt-Ladebildschirm: 55 % Dateien (gezählt in `harborLoad`), 45 % Bauabschnitte der
+   * Großinsel (`ankerBuild` meldet sie); 1, sobald alles steht (oder es nichts zu bauen gibt)
+   */
+  get harborProgress(): number {
+    if (this.harborDone && this.harborBuilt) return 1;
+    if (!this.harborP) return 0;
+    const files = harborLoad.total ? Math.min(1, harborLoad.done / harborLoad.total) : 1;
+    return files * 0.55 + this.harborBuildK * 0.45;
+  }
+  /** wurde der Hafen-Umbau schon angestoßen? (Prüfungen: vor „Welt betreten“ immer false) */
+  get harborRequested(): boolean { return !!this.harborP; }
+
   private harborP: Promise<void> | null = null;
   private harborDone = false;
+  private harborBuilt = false;
+  private harborBuildK = 0;
   private async streamHarbor(): Promise<void> {
     const town = this.town;
-    if (!town || this.harborDone) return;
+    if (!town || this.harborDone) { this.harborBuilt = true; return; }
     try {
       const lite = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
       const a = await loadHarbor496d(lite);
       if (this.harborDone) return;
       this.harborDone = true;
       const slot = this.slots.find((q) => q.spec.def.kind === 'town');
-      if (!slot) return;
+      if (!slot) { this.harborBuilt = true; return; }
       await ankerBuild(town, a, {
+        progress: (k) => { this.harborBuildK = k; },
         walk: slot.walk,
         warm: this.warmAsyncHook ?? this.warmIsland,
         upload: this.texHook ? (t) => { this.texHook!.upload(t); } : null,
@@ -6043,6 +6070,7 @@ export class SeaWorld {
     } catch (e) {
       console.warn('Ankerglück (4.9.6e): Stadt nicht geladen – es bleibt die grobe Insel', e);
     }
+    this.harborBuilt = true;
   }
 
   startRaid(def: IslandDef, ctx: RaidPartyContext, opts: { level: number; playerId: string; firstClear: boolean; conquestsBefore?: number; owned?: () => LootOwned }): boolean {

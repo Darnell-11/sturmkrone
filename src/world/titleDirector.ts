@@ -179,13 +179,13 @@ export function lensShift(yaw: number, pitch: number, ndcX: number, ndcY: number
   return { yaw: yaw + Math.atan(ndcX * tanH), pitch: pitch - Math.atan(ndcY * tanV) };
 }
 
-/** Wohin im Bild das Schiff gehört: im Querformat in den freien Teil links vom Menü, im Hochformat in die obere Hälfte über dem Menü */
+/** Wohin im Bild das Schiff gehört: im Querformat (seit 4.9.7a) in den freien Teil rechts der linken Navigation, im Hochformat in die obere Hälfte über dem Menü */
 export function layoutShift(w: number, h: number): { ndcX: number; ndcY: number; wide: boolean } {
   const wide = w > h * 1.15 && w >= 640;
   if (!wide) return { ndcX: 0, ndcY: 0.2, wide };
-  // Menüspalte (höchstens 27 rem, 40 % der Breite) plus Rand rechts; das Schiff steht in der Mitte des Restes, etwas näher zur Bildmitte
+  // Navigationsspalte (höchstens 27 rem, 40 % der Breite) plus Rand links; das Schiff steht in der Mitte des Restes, etwas näher zur Bildmitte
   const menu = Math.min(432, w * 0.4) + Math.max(w * 0.03, 24);
-  return { ndcX: -(menu / w) * 0.85, ndcY: -0.04, wide };
+  return { ndcX: (menu / w) * 0.85, ndcY: -0.04, wide };
 }
 
 /** Abstandsfaktor für das Bildformat: Hochformat (schmal) steht weiter weg, damit das Schiff hineinpasst */

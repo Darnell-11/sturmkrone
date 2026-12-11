@@ -119,11 +119,11 @@ describe('Titelbild: Bildaufbau', () => {
     expect(Math.tan(0 - a.pitch) / tanV).toBeCloseTo(0.3, 10);
   });
 
-  it('Querformat schiebt das Schiff links vom Menü, Hochformat über das Menü', () => {
+  it('Querformat schiebt das Schiff rechts neben die linke Navigation (4.9.7a), Hochformat über das Menü', () => {
     const wide = layoutShift(1280, 720);
     expect(wide.wide).toBe(true);
-    expect(wide.ndcX).toBeLessThan(-0.2);
-    expect(wide.ndcX).toBeGreaterThan(-0.6);
+    expect(wide.ndcX).toBeGreaterThan(0.2);
+    expect(wide.ndcX).toBeLessThan(0.6);
     const tall = layoutShift(390, 844);
     expect(tall.wide).toBe(false);
     expect(tall.ndcX).toBe(0);
@@ -227,7 +227,7 @@ describe('Titelbild: Ablauf', () => {
     const p = new Vector3(ship.x, 9, ship.z).project(cam);
     const lay = layoutShift(1280, 720);
     expect(Math.abs(p.x - lay.ndcX)).toBeLessThan(0.3);
-    expect(p.x).toBeLessThan(0);
+    expect(p.x).toBeGreaterThan(0);
     // das Schiff liegt hinter der Kamera nicht: z im Bildraum < 1
     expect(p.z).toBeLessThan(1);
   });

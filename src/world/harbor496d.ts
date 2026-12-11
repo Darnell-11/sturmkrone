@@ -159,15 +159,23 @@ async function model(id: HarborAsset): Promise<ModelPart[]> {
   return parts;
 }
 
+/**
+ * 4.9.7a: Ladefortschritt des Hafen-Pakets (Dateien fertig / alle) für den Welt-Ladebildschirm – gezählt, wenn eine Datei wirklich geladen
+ * und entpackt ist (kein geschätzter Balken)
+ */
+export const harborLoad = { done: 0, total: 1 + HARBOR_ASSETS.length + 9 * 2 + 6 };
+const counted = <T>(p: Promise<T>): Promise<T> => p.then((v) => { harborLoad.done++; return v; });
+
 /** Alles des Hafen-Umbaus laden (einmal, gehalten: Ankerglück ist angeheftet). `lite`: Steg und Pflaster in 1K */
 export function loadHarbor496d(lite: boolean): Promise<HarborAssets> {
   return assetPool.get('harbor496d', async () => {
-    const sets = await (await fetch(`${BASE}tex/sets.json`)).json() as Record<string, SetInfo>;
+    harborLoad.done = 0;
+    const sets = await counted((await fetch(`${BASE}tex/sets.json`)).json() as Promise<Record<string, SetInfo>>);
     const sfx = lite ? '_1k' : '';
     const [models, surf, uvTex] = await Promise.all([
-      Promise.all(HARBOR_ASSETS.map(async (id) => [id, await model(id)] as const)),
-      Promise.all((['stein', 'putz', 'ziegel', 'schiefer', 'balken', 'koralle', 'terrakotta', 'marmor', 'gewebe'] as RealKind[]).map(async (k) => [k, await tex(`${k}_c`, true), await tex(`${k}_m`, false)] as const)),
-      Promise.all([tex(`planken_c${sfx}`, true), tex(`planken_n${sfx}`, false), tex('planken_m', false), tex(`pflaster_c${sfx}`, true), tex(`pflaster_n${sfx}`, false), tex('pflaster_m', false)]),
+      Promise.all(HARBOR_ASSETS.map(async (id) => [id, await counted(model(id))] as const)),
+      Promise.all((['stein', 'putz', 'ziegel', 'schiefer', 'balken', 'koralle', 'terrakotta', 'marmor', 'gewebe'] as RealKind[]).map(async (k) => [k, await counted(tex(`${k}_c`, true)), await counted(tex(`${k}_m`, false))] as const)),
+      Promise.all([tex(`planken_c${sfx}`, true), tex(`planken_n${sfx}`, false), tex('planken_m', false), tex(`pflaster_c${sfx}`, true), tex(`pflaster_n${sfx}`, false), tex('pflaster_m', false)].map(counted)),
     ]);
     const surfaces: Partial<Record<RealKind, RealSurface>> = {};
     const textures: Texture[] = [...uvTex];

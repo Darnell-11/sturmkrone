@@ -53,6 +53,11 @@ import { SkyProbe } from '../render/ibl';
 import { enterStudio, holdStudio, leaveStudio } from '../render/studioLook';
 import { preload } from './preload';
 import { LoadingScreen } from '../ui/loadingScreen';
+import { WorldLoadingScreen } from '../ui/worldLoadingScreen';
+import { WORLD_LOAD_STEPS } from '../data/worldLore';
+
+/** 4.9.7a: Abschnitte des Welt-Ladebildschirms */
+type WorldLoadStep = keyof typeof WORLD_LOAD_STEPS;
 import { runSteps, tick } from './yield';
 import { toonShared } from '../render/toon';
 import type { Enemy } from '../entities/enemy';
@@ -64,10 +69,14 @@ import { classCompareRows, evoCompareRows, evoPlan, withTier, type CompareRow, t
 import type { YardView } from '../world/seaWorld';
 import { FAME_THRESHOLDS } from '../data/ranks';
 import { SkillStage } from '../world/skillStage';
-import { FaceOffStage } from '../world/faceOffStage';
+import { CryptStage } from '../world/cryptStage';
 import { showcaseOf } from '../data/classShowcase';
 import { arenaLabel, type ArenaPhase } from '../data/showcaseArena';
-import { FaceOffScreen } from '../ui/faceOffScreen';
+import { FactionSelect } from '../ui/factionSelect';
+import { CharacterSelect, type CharSlotView } from '../ui/characterSelect';
+import { downloadText, formatDate, formatPlayTime, pickFile } from '../ui/dom';
+import { INTRO_TRAILER_CONFIG, introAutoplay } from '../data/introTrailer';
+import { introSeen, introTestMode } from '../ui/introTrailer';
 import { ClassShowcase } from '../ui/classShowcase';
 import { CreationFlow, previewCreation } from '../data/creationFlow';
 import { detectWebGpu, AutoQuality, benchmarkGpu, detectTier, gatherDeviceInfo, needsBench, type DeviceInfo, type Detected } from '../render/quality';
@@ -270,9 +279,12 @@ export class Game {
   private autosaveTimer = 0;
   private saveFailedShown = false;
   private stage: EditorStage | null = null;
-  /** 4.7D.1: dreistufiger Einstieg (Face-Off → Aussehen → Klassen-Showcase) und seine Oberflächen */
+  /** 4.7D.1 / 4.9.7a: dreistufiger Einstieg (Seitenwahl → Aussehen → Klassen-Showcase) und seine Oberflächen */
   private creation: CreationFlow | null = null;
-  private faceOff: FaceOffScreen | null = null;
+  private sideSelect: FactionSelect | null = null;
+  /** 4.9.7a: Charakterwahl in der Krypta (eigene 3D-Bühne, nie Hafen-Dateien) */
+  private crypt: CryptStage | null = null;
+  private charSelect: CharacterSelect | null = null;
   private showcase: ClassShowcase | null = null;
   private creationSlot = 0;
   /** 4.6G: Studio-Bühne gerade sichtbar (Meldungen ausgeblendet) */
@@ -735,6 +747,9 @@ export class Game {
     // 4.93-Audio: erst jetzt darf die Audio-Bank Dateien laden (Manifest in Leerlaufzeit); die häufigsten Klänge entschlüsselt sie, sobald die
     // zweite Vorwärm-Stufe durch ist – vor dem Hauptmenü kein einziger Audio-Download
     audio.bank.arm();
+    // 4.9.7a: Cinematic-Trailer beim allerersten Start (Merker im Browser) bzw. zur Prüfung mit ?testIntro=1 – solange keine Datei
+    // freigegeben ist (`INTRO_TRAILER_CONFIG.enabled`), passiert nichts (kein Video-Element, keine Anfrage)
+    if (introAutoplay(INTRO_TRAILER_CONFIG, introSeen(), introTestMode())) this.menus.showTrailer(true);
     // Zweite Vorwärm-Stufe im Hintergrund (4.4B): Gegner, Rüstungssets, Schiffsklassen und Effekte übersetzt die Grafikkarte, während das
     // Menü schon bedienbar ist (früher stand dafür der Ladebildschirm rund 4 s länger). Ein Spielstart wartet darauf (`awaitWarm`).
     // 4.9.5: Figuren-Dateien (Animationen, Waffen, Körper, Starter-Kleidung) erst jetzt; die Vorwärm-Stufe braucht sie (angezogene Figuren)
@@ -746,10 +761,9 @@ export class Game {
     void this.warmExtras?.then(() => armHeroWeapons());
     // 4.94A: prozedurale 2K-Geländekarten (nur „Kino Ultra“) erst nach Hauptmenü UND Vorwärmen – im Hintergrund, 0 Bytes Download
     void this.warmExtras?.then(() => this.world.armTerrain2k());
-    // 4.93A-Fix: Kino-Effekt-Netze und Raid-Boss-Modelle streamt der AssetStreamingPool erst jetzt (nicht mehr vor dem Hauptmenü)
-    void this.world.streamDeferred();
-    // 4.9.6d: Hafen-Umbau von Ankerglück (Modelle + echte Oberflächen) erst nach der zweiten Vorwärm-Stufe
-    void this.world.streamHarborAfter(this.warmExtras ?? Promise.resolve());
+    // 4.9.7a: Kino-Effekt-Netze, Raid-Boss-Modelle und der Hafen-Umbau von Ankerglück (47 MB) laden NICHT mehr hinter dem Hauptmenü – erst
+    // der Welt-Ladebildschirm nach „Welt betreten“ bzw. „Segel setzen“ (`enterWorld` → `awaitWarm`): Menü, Seitenwahl, Charakterwahl und Editor
+    // bleiben frei von Hafen-Bytes und ruckelfrei
   }
 
   /** 4.9.5: Körper, Kleidung, Animationen und Waffen sind da – wartende Figuren anziehen und ihre Waffen gegen die Modelle tauschen */
@@ -760,19 +774,21 @@ export class Game {
   /** Läuft die zweite Vorwärm-Stufe noch? (null = fertig) */
   private warmExtras: Promise<void> | null = null;
 
-  /** Vor dem Spielstart: auf die zweite Vorwärm-Stufe warten (meist längst fertig, wenn jemand Spielstand und Figur gewählt hat) */
-  private async awaitWarm() {
+  /**
+   * Vor dem Spielstart (hinter dem Welt-Ladebildschirm): zweite Vorwärm-Stufe, dann Kino-Effekte und Raid-Bosse, dann der Hafen-Umbau von
+   * Ankerglück (4.9.7a: erst hier, nie im Hauptmenü). `step` meldet den laufenden Abschnitt an den Ladebildschirm.
+   */
+  private async awaitWarm(step: (s: WorldLoadStep) => void = () => {}) {
     const p = this.warmExtras;
+    step('warm');
     if (p) {
-      let done = false;
-      void p.then(() => { done = true; });
-      await new Promise((r) => setTimeout(r, 0));
-      if (!done) this.hud.toast('Gegner und Effekte werden vorbereitet …', 2.5);
       await p;
-      await this.world.streamDeferred();
-      await this.world.harborReady();
       this.warmExtras = null;
     }
+    step('deferred');
+    await this.world.streamDeferred();
+    step('harbor');
+    await this.world.harborReady();
     // 4.9.6c-2: erst beim Spielstart tragen die Weltfiguren echtes PBR (Menü und Editor bleiben ohne PBR-Figuren-Programme). Beim neuen Spiel
     // sind die Programme schon im Klassen-Showcase übersetzt (`prewarmHeroPbr`); beim Weiterspielen wartet das Spiel nie darauf: die Figuren
     // tragen bis dahin den Toon-Look und ziehen sich um, sobald das Übersetzen im Hintergrund fertig ist (kalt rund 3 s je Programm)
@@ -897,6 +913,8 @@ export class Game {
       if (inStudio) enterStudio(this.renderer.gl);
       else { leaveStudio(this.skyProbe.enabled); this.skyProbe.refresh(); }
     }
+    // 4.9.7a: die Seitenwahl ist reines DOM/SVG und deckt das ganze Bild – darunter wird nichts gezeichnet
+    if (this.sideSelect) { this.compass.setVisible(false); return; }
     if (this.state.is('editor') && this.stage) {
       holdStudio(this.renderer.gl);
       // Kompassleiste gehört zum Spiel: im Editor und in den Fenstern (Inventar, Fähigkeiten) nicht darüber zeigen
@@ -904,8 +922,6 @@ export class Game {
       // Studio: neutrale Farbstimmung, nicht die der letzten Tageszeit
       this.renderer.setMood(0, 0);
       this.renderer.setExposure(1);
-      this.stepCreation(frameDt);
-      if (!this.stage) return;
       this.stage.update(frameDt);
       // ein laufendes Impact-Bild nie im Editor stehen lassen (der Filter liegt auf dem Canvas) – außer den Impact-Frames der
       // Ultimate-Vorschau im Klassen-Showcase (4.7D.1)
@@ -5761,8 +5777,8 @@ export class Game {
       },
       onCancel: () => {
         close();
-        if (isNew && this.creation) { this.creation.back(); this.stage = null; this.openFaceOff(); return; }
-        if (isNew) { this.state.set('menu'); this.menus.showSlots(); }
+        if (isNew && this.creation) { this.creation.back(); this.stage = null; this.openSideSelect(); return; }
+        if (isNew) this.backToRoster();
         else { this.state.set('pause'); this.menus.showPause(); }
       },
       // Block C2: „Zurück zum Menü“ – die Erschaffung endet ganz (Hauptmenü), im Spiel geht es ins Pausenmenü (Änderungen verworfen)
@@ -5771,7 +5787,7 @@ export class Game {
         if (!isNew) { this.state.set('pause'); this.menus.showPause(); return; }
         if (this.creation) { this.leaveCreationViews(); this.creation = null; this.stage = null; this.useWorldView(); this.renderer.resize(); }
         this.state.set('menu');
-        this.menus.showSlots();
+        this.menus.showMain();
       },
     });
     // Block C2: Editor-Modul erst jetzt laden (beim ersten Öffnen wenige Millisekunden, die Bühne steht schon); wurde die Ansicht
@@ -5785,67 +5801,197 @@ export class Game {
     else loadEditorModule().then(mount, (e: unknown) => { console.warn('Editor konnte nicht geladen werden', e); this.hud.toast('Editor konnte nicht geladen werden'); });
   }
 
-  // ---------- 4.7D.1: Einstieg bei „Neues Spiel“ (Face-Off → Aussehen → Klassen-Showcase → Prolog) ----------
+  // ---------- 4.7D.1 / 4.9.7a: Einstieg bei „Neues Spiel“ (Seitenwahl → Aussehen → Klassen-Showcase → Prolog) ----------
 
-  /** „Neues Spiel“: Stufe A, der VS-Face-Off Marine gegen Piraten */
+  /** „Neues Spiel“: Stufe A, die Seitenwahl Marine gegen Piraten */
   openCreation(slot: number) {
     if (!this.assets) { this.hud.toast('Figuren werden noch geladen …'); return; }
     this.leaveCreationViews();
+    this.closeCharacterSelect();
     this.creation = new CreationFlow();
     this.creationSlot = slot;
-    // Block C2: das Editor-Modul lädt während des Face-Offs (erst jetzt, nie vor dem Hauptmenü)
+    // Block C2: das Editor-Modul lädt während der Seitenwahl (erst jetzt, nie vor dem Hauptmenü)
     void loadEditorModule().catch(() => {});
     this.menus.hide();
-    this.openFaceOff();
+    this.openSideSelect();
   }
 
-  private openFaceOff() {
-    const st = new FaceOffStage();
-    this.stage = st;
-    st.attachVfx(this.world.lendVfx(st.scene, st.camera));
-    st.build(this.assets!);
-    this.renderer.setView(st.scene, st.camera);
-    this.renderer.setEffectSources(null, st.focus);
+  /** 4.9.7a: Seitenwahl (DOM/SVG, ersetzt den VS-Face-Off); nach der Schwarzblende folgt der Aussehens-Editor */
+  private openSideSelect() {
+    this.sideSelect?.dispose();
+    this.useWorldView();
     this.state.set('editor');
-    this.faceOff = new FaceOffScreen(this.uiRoot, {
-      onPick: (side) => {
-        const r = this.creation?.pick(side) ?? { ok: false, message: '' };
-        if (r.ok) { st.zoomTo(side); audio.play('cineDrop', 0.8); }
+    this.sideSelect = new FactionSelect(this.uiRoot, {
+      pick: (side) => {
+        const r = this.creation?.pick(side) ?? { ok: false, faction: null, message: '' };
         return { ok: r.ok, message: r.message };
       },
-      onHover: (side) => { st.hover = side; },
-      onBack: () => {
-        this.leaveCreationViews();
+      chosen: () => {
+        this.sideSelect?.dispose(); this.sideSelect = null;
+        this.openEditor(this.creationSlot, null);
+      },
+      back: () => {
+        this.sideSelect?.dispose(); this.sideSelect = null;
         this.creation = null;
-        this.useWorldView();
-        this.renderer.resize();
-        this.state.set('menu');
-        this.menus.showSlots();
+        this.backToRoster();
       },
     });
   }
 
-  /** Je Bild im Einstieg: Meldungen des Face-Offs, Weißblende und Übergang in den Aussehens-Editor nach dem Zoom */
-  private stepCreation(frameDt: number) {
-    const st = this.stage;
-    if (!this.faceOff || !(st instanceof FaceOffStage)) return;
-    this.faceOff.update(frameDt);
-    if (st.built >= st.total && st.ready) this.faceOff.reveal();
-    const k = st.zoomK;
-    this.faceOff.flash(k <= 0.62 ? 0 : Math.min(1, (k - 0.62) / 0.38));
-    if (!st.zoomDone) return;
-    const slot = this.creationSlot;
-    this.leaveCreationViews();
-    this.flashOut();
-    this.openEditor(slot, null);
+  /** zurück aus dem Einstieg: in die Charakterwahl, sonst (noch kein Charakter) ins Hauptmenü */
+  private backToRoster() {
+    this.useWorldView();
+    this.renderer.resize();
+    if (this.saves.list().some((x) => x.data || x.error)) { this.openCharacterSelect(); return; }
+    this.state.set('menu');
+    this.menus.showMain();
   }
 
-  /** kurze Weißblende, die über dem nächsten Schritt ausklingt */
-  private flashOut() {
-    const f = document.createElement('div');
-    f.className = 'creation-flash';
-    this.uiRoot.appendChild(f);
-    setTimeout(() => f.remove(), 700);
+  // ---------- 4.9.7a: Charakterwahl in der Kathedralen-Krypta ----------
+
+  /** vor dem Spiel (Hauptmenü, Seitenwahl, Charakterwahl, Editor eines neuen Charakters): Menükarten im AAA-Design */
+  get preGame(): boolean { return !this.save; }
+
+  /** Spielstände als Zeilen der Charakterwahl */
+  private charSlotViews(): CharSlotView[] {
+    const none = { name: '', level: 0, faction: '', cls: '', gear: '', rank: '', playTime: '', saved: '' };
+    return this.saves.list().map((x): CharSlotView => {
+      const d = x.data;
+      if (!d) return x.error ? { ...none, slot: x.slot, kind: 'bad', error: x.error } : { ...none, slot: x.slot, kind: 'free' };
+      const p = d.player, c = this.classSave(d);
+      const base = c ? classBase(c) : 'schwert';
+      const line = WEAPON_LINES[base === 'faji' ? 'effekt' : base];
+      const weapon = line.names[Math.min(line.names.length - 1, weaponEq(d.gear))] ?? '';
+      const armor = ARMOR[armorEq(d.gear)]?.n ?? '';
+      return {
+        slot: x.slot, kind: 'char', name: p.name, level: p.level, faction: FACTION_LABELS[p.faction], cls: c ? classTitle(c) : 'Ohne Klasse',
+        gear: [weapon, armor].filter(Boolean).join(' · '), rank: rankName(p.faction, p.fame), playTime: formatPlayTime(d.meta.playTime),
+        saved: formatDate(d.meta.updated), error: x.error,
+      };
+    });
+  }
+
+  /**
+   * „Charaktere“: die Krypta mit der Liste der Spielstände. Die Figur des gewählten Platzes steht live in 3D (mit Ausrüstung und Waffe der
+   * Klasse); „Welt betreten“ startet den Welt-Ladebildschirm. `sel` = anzuwählender Platz (sonst der zuletzt gespielte).
+   */
+  openCharacterSelect(sel?: number) {
+    if (!this.assets) { this.hud.toast('Figuren werden noch geladen …'); return; }
+    this.leaveCreationViews();
+    this.sideSelect?.dispose(); this.sideSelect = null;
+    this.creation = null;
+    this.menus.hide();
+    const st = this.crypt ??= new CryptStage();
+    st.setPose('hafen');
+    this.stage = st;
+    this.renderer.setView(st.scene, st.camera);
+    this.renderer.setEffectSources(null, st.focus);
+    this.state.set('editor');
+    const views = this.charSlotViews();
+    const chars = views.filter((v) => v.kind === 'char');
+    const lastSlot = this.saves.list().filter((x) => x.data).sort((p, q) => (q.data!.meta.updated ?? 0) - (p.data!.meta.updated ?? 0))[0]?.slot;
+    const pick = sel ?? lastSlot ?? (views.find((v) => v.kind === 'free') ?? views[0]).slot;
+    const legacy = this.saves.findLegacy();
+    const free = views.some((v) => v.kind === 'free');
+    const note = !free
+      ? { text: 'Alle drei Plätze sind belegt. Für einen neuen Charakter zuerst einen Spielstand löschen (vorher exportieren, wenn du ihn behalten willst).' }
+      : legacy ? { text: `Ein Spielstand aus Sturmkrone 1.0 wurde gefunden: ${legacy.player.name}, Stufe ${legacy.player.level}.`, action: 'In freien Platz übernehmen' } : null;
+    const reopen = (slot?: number) => { this.menus.hide(); this.openCharacterSelect(slot); };
+    const covered = (on: boolean) => { if (this.charSelect) this.charSelect.hidden = on; };
+    this.charSelect ??= new CharacterSelect(this.uiRoot, {
+      select: (slot) => this.showCryptSlot(slot),
+      enter: (slot) => { if (this.saves.load(slot).data) void this.continueGame(slot); },
+      create: (slot) => this.openCreation(slot),
+      back: () => {
+        this.closeCharacterSelect();
+        this.useWorldView();
+        this.renderer.resize();
+        this.state.set('menu');
+        this.menus.showMain();
+      },
+      exportSlot: (slot) => {
+        const d = this.saves.load(slot).data;
+        if (!d) return;
+        const date = new Date().toISOString().slice(0, 10);
+        const safe = d.player.name.replace(/[^\wäöüÄÖÜß-]+/g, '_');
+        downloadText(`sturmkrone-${safe}-${date}.json`, this.saves.exportJson(d));
+        this.hud.toast('Spielstand exportiert.');
+      },
+      deleteSlot: (slot) => {
+        const info = this.saves.load(slot);
+        if (!info.data && !info.error) return;
+        covered(true);
+        this.menus.confirm(
+          `${info.data ? `„${info.data.player.name}“ in Platz ${slot}` : `Platz ${slot}`} wirklich löschen? Das lässt sich nicht rückgängig machen. Tipp: Vorher exportieren.`,
+          'Löschen',
+          () => { this.saves.delete(slot); reopen(slot); },
+          () => reopen(slot),
+        );
+      },
+      importFile: async () => {
+        const text = await pickFile('.json,application/json');
+        if (text === null) return;
+        const r = this.saves.importJson(text);
+        covered(true);
+        if (!r.ok) { this.menus.message('Import fehlgeschlagen', r.error, () => reopen()); return; }
+        this.menus.showImportTarget(r.data);
+      },
+      legacy: () => {
+        const lg = this.saves.findLegacy();
+        const fr = this.saves.list().find((x) => !x.data && !x.error);
+        if (!lg || !fr) return;
+        this.saves.save(fr.slot, lg);
+        this.hud.toast(`1.0-Spielstand in Platz ${fr.slot} übernommen.`);
+        reopen(fr.slot);
+      },
+      rotate: (dx, dy) => this.crypt?.rotate(dx, dy),
+      zoom: (d) => this.crypt?.zoomBy(d),
+    });
+    this.charSelect.hidden = false;
+    this.charSelect.setSlots(views, chars.length || views.some((v) => v.slot === pick) ? pick : views[0].slot, note);
+  }
+
+  /** Figur des Platzes in der Krypta zeigen (freier/unlesbarer Platz: leere Krypta); erfüllt, wenn die Figur steht */
+  private async showCryptSlot(slot: number) {
+    const st = this.crypt;
+    if (!st || !this.assets) return;
+    const d = this.saves.load(slot).data;
+    if (!d) { st.showFigure(false); return; }
+    const act = this.classAction(d);
+    const inst = d.progress.instance ?? legacyInstance();
+    const look = isPrivate(inst) ? linenLook(this.displayLook(d)) : this.displayLook(d);
+    st.armBare = false;
+    st.show(this.assets, look, visualStyleOf(act), act);
+    st.showFigure(true);
+    st.preset('ganz');
+    // Kleidung, Haar und Waffe ziehen sich im nächsten Bild an
+    await new Promise((r) => setTimeout(r, 120));
+  }
+
+  /** Charakterwahl schließen: Oberfläche weg, Krypta ganz freigeben (Figur, Netze, Karten) */
+  private closeCharacterSelect() {
+    this.charSelect?.dispose(); this.charSelect = null;
+    const st = this.crypt;
+    if (!st) return;
+    if (this.stage === st) this.stage = null;
+    st.dispose();
+    this.crypt = null;
+  }
+
+  /**
+   * 4.9.7a: Welt betreten – alles vor dem Spiel abbauen, solange der Welt-Ladebildschirm deckt: Krypta (Figur, Netze, Karten, Schattenkarte),
+   * Charakterwahl, Seitenwahl, Einstiegs-Bühnen und Menükarten; danach zeichnet wieder die Welt.
+   */
+  private leavePreGame() {
+    this.sideSelect?.dispose(); this.sideSelect = null;
+    // ein noch offener Aussehens-Editor (Prüfpfade, Doppelklick) – samt geliehener Effekt-Pools
+    if (this.editor) { this.editor.dispose(); this.editor = null; this.stage?.setAura(null); this.stage?.attachVfx(null); this.stage?.releaseKit(); }
+    this.closeCharacterSelect();
+    this.leaveCreationViews();
+    this.menus.hide();
+    this.stage = null;
+    this.useWorldView();
+    this.renderer.resize();
   }
 
   /**
@@ -5920,7 +6066,7 @@ export class Game {
     // 4.93A-Fix: die Vorschau zeigt die Kino-Effekte – sind ihre Netze noch unterwegs (AssetStreamingPool), kurz warten und dann öffnen
     if (!vfxMeshesReady()) {
       this.hud.toast('Effekte werden geladen …', 1.5);
-      void this.world.streamDeferred().then(() => { if (this.state.is('menu') && !this.save && !this.creation && !this.showcase) this.openClassPreview(); });
+      void this.world.streamVfx().then(() => { if (this.state.is('menu') && !this.save && !this.creation && !this.showcase) this.openClassPreview(); });
       return;
     }
     this.leaveCreationViews();
@@ -5949,10 +6095,8 @@ export class Game {
    * `title` = die Welt kehrt zum Titelbild zurück (Zurück zum Aussehen), sonst beginnt gleich das Spiel.
    */
   private leaveCreationViews(title = false) {
-    this.faceOff?.dispose(); this.faceOff = null;
+    this.sideSelect?.dispose(); this.sideSelect = null;
     this.showcase?.dispose(); this.showcase = null;
-    const st = this.stage;
-    if (st instanceof FaceOffStage) { st.attachVfx(null); st.dispose(); this.stage = null; }
     if (this.arenaOn) { this.arenaOn = false; this.input.arenaLook = false; this.world.onArenaPart = null; this.world.endArena(title); }
     this.world.lendVfx(null, null);
     this.impactOverlay.apply('none', 0, 0, '#fff', 0);
@@ -5960,11 +6104,10 @@ export class Game {
 
   /** Prüfungen: Lage des Einstiegs */
   get creationView() {
-    const st = this.stage, A = this.world.arena;
+    const A = this.world.arena;
     return {
       step: this.creation?.step ?? null,
-      faceOff: !!this.faceOff, showcase: !!this.showcase,
-      figures: st instanceof FaceOffStage ? st.built : 0,
+      side: !!this.sideSelect, chars: !!this.charSelect, crypt: !!this.crypt, showcase: !!this.showcase,
       preview: this.arenaOn ? { sea: A.sea, part: A.part ? { ...A.part } : null, act: A.act, targets: A.targets.filter((t) => !!t).length, stats: { ...A.stats } } : null,
     };
   }
@@ -5991,8 +6134,14 @@ export class Game {
 
   // ---------- Spielablauf ----------
 
+  /** Neues Spiel (nach Seitenwahl, Aussehen und Klasse): Welt-Ladebildschirm, dann der Gewitter-Prolog */
   async newGame(slot: number, r: EditorResult) {
-    await this.awaitWarm();
+    await this.enterWorld('new', r.name, null, (step) => this.startNewGame(slot, r, step));
+  }
+
+  private async startNewGame(slot: number, r: EditorResult, step: (s: WorldLoadStep) => void) {
+    await this.awaitWarm(step);
+    step('world');
     const data = createSave(r.name, r.faction, GAME_VERSION);
     data.player.style = r.style;
     data.player.blade = r.blade;
@@ -6010,12 +6159,115 @@ export class Game {
     this.persist();
   }
 
+  /** Spielstand fortsetzen („Welt betreten“ in der Charakterwahl, „Weiter“ im Hauptmenü): Welt-Ladebildschirm, dann die fertige Welt */
   async continueGame(slot: number) {
-    await this.awaitWarm();
     const info = this.saves.load(slot);
-    if (!info.data) return;
-    this.enterPlay(slot, info.data);
-    if (info.error) this.hud.toast(info.error, 4);
+    const data = info.data;
+    if (!data) return;
+    await this.enterWorld('continue', data.player.name, data.world.boat, async (step) => {
+      await this.awaitWarm(step);
+      step('world');
+      this.enterPlay(slot, data);
+      if (info.error) this.hud.toast(info.error, 4);
+    });
+  }
+
+  /** 4.9.7a: läuft gerade der Welt-Ladebildschirm (Prüfungen, doppelte Klicks) */
+  get worldLoadingOn(): boolean { return !!this.worldLoading; }
+  private worldLoading: WorldLoadingScreen | null = null;
+  /** Prolog meldet „Ladescreen fertig“ (k < 0): der Welt-Ladebildschirm darf ausblenden */
+  private prologueLoaded: (() => void) | null = null;
+
+  /**
+   * 4.9.7a – Ladebildschirm Stufe 2: deckt ab, baut die Pre-Game-Ansichten ab (Charakterwahl, Bühnen, Menüs), lädt alles für die Welt (zweite
+   * Vorwärm-Stufe, Kino-Effekte, Hafen-Umbau 47 MB, Figuren, Spielstand), übersetzt die Programme am Spawn und wartet, bis Inseln, Schatten und
+   * Bildzeit ruhig sind – erst dann blendet er weich auf den Steg (bzw. den Prolog) aus. Fortschritt: gewichtete echte Abschnitte.
+   */
+  private async enterWorld(kind: 'new' | 'continue', name: string | null, boat: { x: number; z: number } | null, body: (step: (s: WorldLoadStep) => void) => Promise<void>) {
+    if (this.worldLoading) return;
+    const wl = new WorldLoadingScreen(this.uiRoot, {
+      kicker: kind === 'new' ? 'Ein neues Abenteuer beginnt' : `Willkommen zurück${name ? `, ${name}` : ''}`,
+      destination: kind === 'new' ? 'Ankerglück' : this.placeName(boat),
+    });
+    this.worldLoading = wl;
+    const ph = { step: 'warm' as WorldLoadStep, t: performance.now(), k: 0 };
+    const step = (s: WorldLoadStep) => { ph.step = s; ph.t = performance.now(); ph.k = 0; };
+    const poll = window.setInterval(() => wl.set(this.worldLoadK(ph), WORLD_LOAD_STEPS[ph.step]), 90);
+    let prologue = false;
+    try {
+      await wl.show();
+      // hinter der deckenden Blende: Charakterwahl, Einstieg und Menüs abbauen (die Welt-Ansicht übernimmt)
+      this.leavePreGame();
+      await body(step);
+      prologue = kind === 'new' && this.world.prologueRunning;
+      if (prologue) {
+        step('shaders');
+        // der Prolog bereitet seine Bühne selbst vor (Ladescreen der Regie): erst wenn er fertig ist, blendet der Welt-Ladebildschirm aus
+        await new Promise<void>((r) => { this.prologueLoaded = r; window.setTimeout(r, 90000); });
+        this.prologueLoaded = null;
+      } else {
+        step('shaders');
+        await this.settleWorld((k) => { ph.k = k; });
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      window.clearInterval(poll);
+    }
+    step('ready');
+    await wl.finish(WORLD_LOAD_STEPS.ready);
+    this.worldLoading = null;
+  }
+
+  /** gewichteter Fortschritt der Abschnitte (echte Arbeit; innerhalb von Abschnitten ohne eigene Messung läuft er nur asymptotisch weiter) */
+  private worldLoadK(ph: { step: WorldLoadStep; t: number; k: number }): number {
+    const dt = (performance.now() - ph.t) / 1000, creep = (span: number, tau: number) => span * (1 - Math.exp(-dt / tau));
+    switch (ph.step) {
+      case 'warm': return creep(0.12, 2.5);
+      case 'deferred': return 0.12 + creep(0.08, 1.5);
+      case 'harbor': return 0.2 + 0.56 * this.world.harborProgress;
+      case 'world': return 0.78 + creep(0.03, 0.6);
+      case 'shaders': return 0.81 + 0.18 * (this.prologueLoadK >= 0 ? this.prologueLoadK : ph.k);
+      default: return 1;
+    }
+  }
+  private prologueLoadK = -1;
+
+  /** Ort des Spielstands für den Ladebildschirm: Ankerglück, die nächste Insel (bis 1,2 km von der Küste) oder die offene See */
+  private placeName(boat: { x: number; z: number } | null): string {
+    if (!boat) return 'Ankerglück';
+    let best: { name: string } | null = null, bd = 1200;
+    for (const d of this.world.islandDefs) {
+      const dd = Math.hypot(d.x - boat.x, d.z - boat.z) - d.r;
+      if (dd < bd) { bd = dd; best = d; }
+    }
+    return best ? best.name : 'Die offene See';
+  }
+
+  /**
+   * Nach `enterPlay` hinter dem Ladebildschirm: Programme der Spawn-Szene parallel übersetzen, dann warten, bis keine Insel mehr baut, die
+   * Schatten stehen und 24 Bilder in Folge ruhig waren (höchstens 9 s) – das erste sichtbare Bild ruckelt nicht und nichts ploppt auf.
+   */
+  private async settleWorld(report: (k: number) => void) {
+    report(0.05);
+    try { await this.renderer.precompile(this.world.scene, this.world.camera); } catch { /* übersetzt beim ersten Bild */ }
+    report(0.4);
+    const t0 = performance.now();
+    let calm = 0, last = performance.now();
+    await new Promise<void>((done) => {
+      const step = () => {
+        const now = performance.now(), dt = now - last;
+        last = now;
+        const building = this.world.streamer.counts().building;
+        const ok = building === 0 && this.world.shadowsReady && dt < 34;
+        calm = ok ? calm + 1 : 0;
+        report(Math.min(0.99, 0.4 + 0.6 * Math.min(1, calm / 24) * (building === 0 ? 1 : 0.5)));
+        if (calm >= 24 || now - t0 > 9000) { done(); return; }
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+    report(1);
   }
 
   private enterPlay(slot: number, data: SaveData) {
@@ -6124,7 +6376,8 @@ export class Game {
     // die Schaluppe des Spielstands baut der Ladescreen vor (Erwachen am Strand ohne Ruckler)
     this.world.homeShipSpec = { tier: s.ship.tier, look: s.ship.look };
     this.world.startPrologue(this.displayLook(), {
-      loading: (k) => ui.loading(k),
+      // 4.9.7a: solange der Welt-Ladebildschirm deckt, trägt er auch die Vorbereitung des Prologs (k < 0 = fertig → er blendet aus)
+      loading: (k) => { ui.loading(k); this.prologueLoadK = k; if (k < 0) this.prologueLoaded?.(); },
       line: (l) => ui.line(l),
       banner: (t, sub) => ui.banner(t, sub),
       goal: (t) => ui.goal(t),

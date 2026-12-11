@@ -4,7 +4,7 @@ import { classScreenHtml, newClassUi, type ClassUiState } from './classScreen';
 import type { SpecId } from '../data/classes';
 import { ACTION_GROUPS, ACTION_IDS, ACTION_LABELS, DEFAULT_KEYS, FIXED_CODES, type ActionId } from '../data/actions';
 import { QUALITY_IDS, QUALITY_TIERS, type QualityTier } from '../data/qualityTiers';
-import { FACTION_LABELS, RANKS, rankName } from '../data/ranks';
+import { FACTION_LABELS, RANKS } from '../data/ranks';
 import type { Game } from '../core/game';
 import type { SaveData } from '../core/save/types';
 import type { Settings, SettingsTab } from '../core/settings';
@@ -18,9 +18,13 @@ import { FLEET_ORDERS, activeCount, type FleetOrder } from '../data/playerFleet'
 import { parsePick, pickId, samePick, type YardInfo, type YardPick } from '../data/yardPreview';
 import type { YardView } from '../world/seaWorld';
 import { EVO_UPKEEP_MAX } from '../data/balanceConfig';
-import { downloadText, esc, formatDate, formatPlayTime, pickFile } from './dom';
+import { esc } from './dom';
 import { gaugeHtml, goldLine, sliderHtml, tierBadge, toggleHtml } from './components';
-import { crestSvg } from './logoSvg';
+import { aaaEmblemSvg } from './aaaEmblem';
+import { AaaMotes } from './aaaAtmos';
+import { IntroTrailer, trailerAvailable } from './introTrailer';
+import { trailerLength } from '../data/introTrailer';
+import { CREDIT_SECTIONS, CREDITS_INTRO } from '../data/credits';
 import { glyphSvg } from './itemArt';
 import { CATALOG_CATS, catalog, figureheadGlyph, filterCatalog, flagGlyph, type CatalogCat, type CatalogEntry, type GlyphKind } from '../data/catalog';
 import { QUEST_BY_ID, TOWN_NPCS, type QuestDef, type ShopKind, type TownNpcDef } from '../data/quests';
@@ -86,7 +90,8 @@ export interface EncounterView {
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
 /** Alle Menübildschirme: Titel, Spielstände, Neues Spiel, Einstellungen, Pause. */
-const GPU_HINT = `<p class="warn">Dein Browser benutzt gerade <b>nicht deine Grafikkarte</b> – darum läuft das Spiel nur auf der niedrigsten Stufe. So schaltest du sie ein: <b>Chrome/Edge:</b> Einstellungen → System → „Grafikbeschleunigung verwenden, wenn verfügbar“ einschalten. <b>Firefox:</b> Einstellungen → Allgemein → Leistung → „Hardwarebeschleunigung verwenden, wenn verfügbar“. Danach den Browser ganz schließen und neu öffnen.</p>`;
+const GPU_HINT_TEXT = `Dein Browser benutzt gerade <b>nicht deine Grafikkarte</b> – darum läuft das Spiel nur auf der niedrigsten Stufe. So schaltest du sie ein: <b>Chrome/Edge:</b> Einstellungen → System → „Grafikbeschleunigung verwenden, wenn verfügbar“ einschalten. <b>Firefox:</b> Einstellungen → Allgemein → Leistung → „Hardwarebeschleunigung verwenden, wenn verfügbar“. Danach den Browser ganz schließen und neu öffnen.`;
+const GPU_HINT = `<p class="warn">${GPU_HINT_TEXT}</p>`;
 
 export class Menus {
   private screen: HTMLElement;
@@ -103,6 +108,11 @@ export class Menus {
   private capturing = false;
   /** Wappen, Name und Menü des Titels steigen nur beim ersten Zeigen auf (nicht bei jedem Zurück aus den Einstellungen) */
   private titleSeen = false;
+  /** 4.9.7a: Staub über dem Hauptmenü (2D, entsteht mit dem Menü, endet mit dem nächsten `open`) */
+  private mainMotes: AaaMotes | null = null;
+  /** 4.9.7a: laufender Trailer (Vollbild-Hülle) */
+  private trailer: IntroTrailer | null = null;
+  private hoverAt = 0;
   /** Zustand des Kompendiums (Reiter, Seltenheit, Suche, gewählter Eintrag) */
   private cmp: { cat: CatalogCat | 'all' | 'raid'; rarity: Rarity | 'all'; q: string; sel: string | null } = { cat: 'all', rarity: 'all', q: '', sel: null };
 
@@ -223,14 +233,19 @@ export class Menus {
     this.card.scrollTop = cy;
   }
 
-  private open(html: string, handlers: Record<string, Handler>, back: (() => void) | null, opts: { wide?: boolean; clear?: boolean; title?: boolean; cls?: string; yard?: boolean } = {}) {
+  private open(html: string, handlers: Record<string, Handler>, back: (() => void) | null, opts: { wide?: boolean; clear?: boolean; title?: boolean; cls?: string; yard?: boolean; aaa?: boolean } = {}) {
     if (!opts.yard) this.leaveYard();
+    this.mainMotes?.dispose();
+    this.mainMotes = null;
     this.yardOpen = !!opts.yard;
     this.screen.classList.toggle('yard', !!opts.yard);
     this.card.innerHTML = html;
-    this.card.className = `card${opts.wide ? ' wide' : ''}${opts.cls ? ` ${opts.cls}` : ''}`;
+    // 4.9.7a: vor dem Spiel (kein Spielstand geladen) und für ausdrücklich gewünschte Karten das AAA-Design (`aaa.css`)
+    const aaa = opts.aaa ?? this.game.preGame;
+    this.card.className = `card${opts.wide ? ' wide' : ''}${opts.cls ? ` ${opts.cls}` : ''}${aaa && !opts.title ? ' aaa' : ''}`;
     this.screen.classList.toggle('clear', !!opts.clear);
     this.screen.classList.toggle('title', !!opts.title);
+    this.screen.classList.toggle('aaa-screen', !!opts.title);
     this.handlers = handlers;
     this.back = back;
     this.screen.hidden = false;
@@ -261,43 +276,64 @@ export class Menus {
 
   // ---------- Titel ----------
 
+  /**
+   * 4.9.7a – Hauptmenü im AAA-Design: Logo oben links, senkrechte Navigation an einer feinen Goldlinie (Weiter/Spielen, Charaktere,
+   * Einstellungen, Cinematic-Trailer, Mitwirkende), rechts die ruhige Echtzeit-Szene (dunkle See bei Mondlicht, Titel-Regie) unter Vignette,
+   * Nebel und Staub. „Weiter“ betritt die Welt mit dem zuletzt gespielten Charakter (Welt-Ladebildschirm), „Charaktere“ öffnet die Krypta.
+   */
   showMain(note = '') {
     const g = this.game;
     const dl = appDownload();
     const intro = !this.titleSeen;
     this.titleSeen = true;
+    const slots = g.saves.list();
+    const used = slots.filter((s) => s.data).length;
+    const last = slots.filter((s) => s.data).sort((x, y) => (y.data!.meta.updated ?? 0) - (x.data!.meta.updated ?? 0))[0];
+    const free = slots.find((s) => !s.data && !s.error);
+    const first = last?.data
+      ? `<button class="aaa-nav-item first" data-a="continue" data-id="${last.slot}" data-focus><span class="lead">Weiter</span><small>${esc(last.data.player.name)} · Stufe ${last.data.player.level} · ${esc(FACTION_LABELS[last.data.player.faction])}</small></button>`
+      : `<button class="aaa-nav-item first" data-a="new" data-focus><span class="lead">Spielen</span><small>Einen neuen Charakter erschaffen</small></button>`;
     this.open(
-      `<div class="title-card${intro ? ' title-intro' : ''}">
-        <div class="title-brand">
-          <div class="title-crest">${crestSvg({ badge: '3.0' })}</div>
-          <h1 class="title-word">Sturmkrone</h1>
-          <p class="title-tag">Ein Piratenabenteuer auf hoher See</p>
-        </div>
-        <div class="title-menu panel">
-          ${g.persistent ? '' : '<p class="warn">Dein Browser erlaubt kein dauerhaftes Speichern (z. B. privater Modus). Spielstände gehen beim Schließen verloren – nutze „Exportieren“.</p>'}
-          ${g.detected.software ? GPU_HINT : ''}
-          ${this.onlineHtml()}
-          <div class="title-play-row">
-            <button class="primary" data-a="play" data-focus>Spielen</button>
-            <button class="secondary title-preview" data-a="preview" title="Alle 15 Klassen mit Formen, Geistes-Faji und Ultimates an Land und auf See ansehen – ohne Spielstand">⚔ Klassenvorschau</button>
+      `<div class="aaa-main${intro ? ' intro' : ''}">
+        <div class="aaa-main-shade" aria-hidden="true"></div><div class="aaa-main-fog" aria-hidden="true"></div>
+        <header class="aaa-brand">${aaaEmblemSvg('mm')}<div><h1 class="aaa-wordmark">Sturmkrone</h1><p class="aaa-tagline">Ein Piratenabenteuer auf hoher See</p></div></header>
+        <nav class="aaa-nav" aria-label="Hauptmenü">
+          ${first}
+          <button class="aaa-nav-item" data-a="chars"><span class="lead">Charaktere</span><small>${used} von ${slots.length} Plätzen belegt</small></button>
+          <button class="aaa-nav-item" data-a="settings"><span class="lead">Einstellungen</span><small>Grafik, Steuerung, Klang, Anzeige</small></button>
+          <button class="aaa-nav-item" data-a="trailer"><span class="lead">Cinematic-Trailer</span><small>${trailerAvailable() ? `${trailerLength()} · Vollbild` : 'Folgt in Kürze'}</small></button>
+          <button class="aaa-nav-item" data-a="credits"><span class="lead">Mitwirkende</span><small>Werke, Schriften, Klang</small></button>
+          <div class="aaa-nav-sep" aria-hidden="true"></div>
+          <div class="aaa-nav-minor">
+            <button class="aaa-link" data-a="preview" title="Alle 15 Klassen mit Formen, Geistes-Faji und Ultimates an Land und auf See ansehen – ohne Spielstand">Klassenvorschau</button>
+            <button class="aaa-link" data-a="compendium">Item-Kompendium</button>
           </div>
-          <button class="secondary" data-a="compendium">Item-Kompendium</button>
-          <button class="secondary" data-a="settings">Einstellungen</button>
-          <div class="row share-row">
-            ${installWay() === 'done' ? '' : '<button class="secondary" data-a="install">📲 Als App installieren</button>'}
-            <button class="secondary" data-a="share">🔗 Spiel teilen</button>
-            ${dl ? `<button class="secondary" data-a="download">${esc(dl.label)}</button>` : ''}
+        </nav>
+        <footer class="aaa-foot">
+          <div class="aaa-foot-l">
+            ${g.persistent ? '' : '<p class="aaa-note warn">Dein Browser erlaubt kein dauerhaftes Speichern (z. B. privater Modus). Spielstände gehen beim Schließen verloren – nutze „Exportieren“ in der Charakterwahl.</p>'}
+            ${g.detected.software ? `<p class="aaa-note warn">${GPU_HINT_TEXT}</p>` : ''}
+            ${note ? `<p class="aaa-note">${esc(note)}</p>` : ''}
+            ${this.onlineHtml()}
+            <div class="aaa-row">
+              ${installWay() === 'done' ? '' : '<button class="aaa-link" data-a="install">Als App installieren</button>'}
+              <button class="aaa-link" data-a="share">Spiel teilen</button>
+              ${dl ? `<button class="aaa-link" data-a="download">${esc(dl.label.replace(/^\S*\s/, ''))}</button>` : ''}
+            </div>
           </div>
-          ${note ? `<p class="note">${esc(note)}</p>` : ''}
-          <p class="ver">Version ${esc(__APP_VERSION__)} · ${esc(__BUILD_DATE__)}</p>
-        </div>
+          <p class="aaa-ver">Version ${esc(__APP_VERSION__)} · ${esc(__BUILD_DATE__)}</p>
+        </footer>
       </div>`,
       {
-        play: () => this.showSlots(),
+        continue: (id) => g.continueGame(+id),
+        new: () => (free ? g.openCreation(free.slot) : g.openCharacterSelect()),
+        chars: () => g.openCharacterSelect(),
         // 4.92: die Klassen- und Ultimate-Bühne direkt vom Startbildschirm (kein Spielstand, keine Klassenwahl)
         preview: () => g.openClassPreview(),
         compendium: () => this.showCompendium(() => this.showMain()),
         settings: () => this.showSettings(() => this.showMain()),
+        trailer: () => this.showTrailer(),
+        credits: () => this.showCredits(() => this.showMain()),
         install: async () => {
           const way = installWay();
           if (way === 'prompt') { const ok = await promptInstall(); this.showMain(ok ? 'Installiert! Sturmkrone liegt jetzt auf deinem Startbildschirm.' : ''); }
@@ -316,6 +352,47 @@ export class Menus {
       },
       null,
       { clear: true, title: true },
+    );
+    const root = this.card.querySelector<HTMLElement>('.aaa-main');
+    if (root) {
+      this.mainMotes = new AaaMotes(root, { count: 42, rgb: [206, 196, 172], rise: 5, size: 1.5, band: [0.25, 1] });
+      // leiser, feiner Klick beim Darüberfahren (gedrosselt)
+      root.addEventListener('pointerover', (e) => {
+        const it = (e.target as HTMLElement).closest('.aaa-nav-item, .aaa-link');
+        if (!it || (e as PointerEvent).pointerType === 'touch' || it.contains((e as PointerEvent).relatedTarget as Node | null)) return;
+        const now = performance.now();
+        if (now - this.hoverAt < 70) return;
+        this.hoverAt = now;
+        audio.play('ui', 0.28);
+      });
+    }
+  }
+
+  /** 4.9.7a: Cinematic-Trailer (Vollbild-Hülle) – ohne freigeschaltete Datei nur ein Hinweis, kein Video, keine Anfrage */
+  showTrailer(auto = false) {
+    if (this.trailer?.open) return;
+    if (!trailerAvailable()) {
+      if (!auto) this.message('Cinematic-Trailer', 'Der Kino-Trailer der Sturmkrone (2:42) erscheint mit einem späteren Update. Er startet dann beim ersten Spielstart und jederzeit hier im Hauptmenü.', () => this.showMain());
+      return;
+    }
+    const back = document.activeElement as HTMLElement | null;
+    this.trailer = new IntroTrailer(this.screen.parentElement ?? document.body, () => {
+      this.trailer = null;
+      back?.focus?.({ preventScroll: true });
+    });
+  }
+
+  /** 4.9.7a: Mitwirkende (Kurzfassung von CREDITS.md, ohne persönliche Daten) */
+  showCredits(back: () => void) {
+    const sec = CREDIT_SECTIONS.map((c) => `<h3>${esc(c.title)}</h3><ul class="cr-list">${c.lines.map((l) => `<li><b>${esc(l.what)}</b><span>${esc(l.who)}</span></li>`).join('')}</ul>`).join('');
+    this.open(
+      `<p class="aaa-kicker">Sturmkrone</p><h2 class="fell">Mitwirkende</h2>
+      <p class="cr-intro">${esc(CREDITS_INTRO)}</p>
+      <div class="cr-scroll">${sec}</div>
+      <button class="primary" data-a="back" data-focus>Zurück</button>`,
+      { back },
+      back,
+      { wide: true, cls: 'aaa-credits', aaa: true },
     );
   }
 
@@ -341,80 +418,13 @@ export class Menus {
 
   // ---------- Spielstände ----------
 
+  /** 4.9.7a: die Spielstände leben in der Charakterwahl der Krypta (3D) – alter Einstieg leitet dorthin um */
   showSlots() {
-    const g = this.game;
-    const slots = g.saves.list();
-    const legacy = g.saves.findLegacy();
-    const hasEmpty = slots.some((s) => !s.data && !s.error);
-    const html = slots.map((s) => {
-      if (s.data) {
-        const p = s.data.player;
-        return `<div class="slot">
-          <div class="slot-head"><b>${esc(p.name)}</b><span>Platz ${s.slot}</span></div>
-          <div class="meta">${FACTION_LABELS[p.faction]} · ${esc(rankName(p.faction, p.fame))} · Stufe ${p.level}<br>
-          Spielzeit ${formatPlayTime(s.data.meta.playTime)} · gespeichert ${formatDate(s.data.meta.updated)}</div>
-          ${s.error ? `<p class="warn">${esc(s.error)}</p>` : ''}
-          <button class="primary" data-a="continue" data-id="${s.slot}">Weiterspielen</button>
-          <div class="row"><button class="mini" data-a="export" data-id="${s.slot}">Exportieren</button><button class="mini red" data-a="delete" data-id="${s.slot}">Löschen</button></div>
-        </div>`;
-      }
-      if (s.error) {
-        return `<div class="slot"><div class="slot-head"><b>Unlesbarer Spielstand</b><span>Platz ${s.slot}</span></div>
-          <p class="warn">${esc(s.error)}</p>
-          <div class="row"><button class="mini red" data-a="delete" data-id="${s.slot}">Platz leeren</button></div></div>`;
-      }
-      return `<div class="slot"><div class="slot-head"><b>Freier Platz</b><span>Platz ${s.slot}</span></div>
-        <button class="primary" data-a="new" data-id="${s.slot}">Neues Spiel</button></div>`;
-    }).join('');
-
-    this.open(
-      `<h2 class="fell">Spielstände</h2>
-      ${!hasEmpty ? `<p class="note"><b>Alle drei Plätze sind belegt.</b> Für einen neuen Charakter zuerst bei einem Spielstand auf <b>Löschen</b> tippen
-        (vorher <b>Exportieren</b>, wenn du ihn behalten willst). Danach erscheint dort „Neues Spiel“.</p>` : ''}
-      ${legacy && hasEmpty ?`<p class="note">Ein Spielstand aus Sturmkrone 1.0 wurde gefunden: <b>${esc(legacy.player.name)}</b>, Stufe ${legacy.player.level}.
-        <button class="mini brass" data-a="legacy">In freien Platz übernehmen</button></p>` : ''}
-      ${html}
-      <button class="secondary" data-a="import">Spielstand-Datei importieren</button>
-      <button class="secondary" data-a="back">Zurück</button>`,
-      {
-        continue: (id) => g.continueGame(+id),
-        // 4.7D.1: dreistufiger Einstieg (VS-Face-Off → Aussehen → Klassen-Showcase)
-        new: (id) => g.openCreation(+id),
-        export: (id) => {
-          const d = g.saves.load(+id).data;
-          if (!d) return;
-          const date = new Date().toISOString().slice(0, 10);
-          const safe = d.player.name.replace(/[^\wäöüÄÖÜß-]+/g, '_');
-          downloadText(`sturmkrone-${safe}-${date}.json`, g.saves.exportJson(d));
-          g.hud.toast('Spielstand exportiert.');
-        },
-        delete: (id) => this.confirm(
-          `Platz ${id} wirklich löschen? Das lässt sich nicht rückgängig machen. Tipp: Vorher exportieren.`,
-          'Löschen',
-          () => { g.saves.delete(+id); this.showSlots(); },
-          () => this.showSlots(),
-        ),
-        legacy: () => {
-          const free = g.saves.list().find((s) => !s.data && !s.error);
-          if (!legacy || !free) return;
-          g.saves.save(free.slot, legacy);
-          g.hud.toast(`1.0-Spielstand in Platz ${free.slot} übernommen.`);
-          this.showSlots();
-        },
-        import: async () => {
-          const text = await pickFile('.json,application/json');
-          if (text === null) return;
-          const r = g.saves.importJson(text);
-          if (!r.ok) { this.message('Import fehlgeschlagen', r.error, () => this.showSlots()); return; }
-          this.showImportTarget(r.data);
-        },
-        back: () => this.showMain(),
-      },
-      () => this.showMain(),
-    );
+    this.game.openCharacterSelect();
   }
 
-  private showImportTarget(data: SaveData) {
+  /** Ziel-Platz einer importierten Spielstand-Datei wählen (aus der Charakterwahl) */
+  showImportTarget(data: SaveData) {
     const g = this.game;
     const slots = g.saves.list();
     this.open(
@@ -1677,7 +1687,7 @@ export class Menus {
       <button class="primary" data-a="back">Fertig</button>`,
       handlers,
       back,
-      { wide: true },
+      { wide: true, cls: 'aaa-settings', aaa: true },
     );
   }
 

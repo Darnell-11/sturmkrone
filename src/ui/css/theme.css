@@ -1,51 +1,51 @@
 /* ==========================================================================
-   Sturmkrone UI-Theme „Schiefer & Messing“ (Block C2)
-   Dunkles, halbtransparentes Schiefer-/Leder-Glas, feine gealterte Messinglinien, Serif-Überschriften, gut lesbare UI-Schrift,
-   warme Gold-/Bernstein-Aktivzustände. Alle Regeln gelten NUR unter der Klasse `.skt` – Hauptmenü und HUD bleiben unberührt, bis
-   sie die Klasse bekommen. Werte stehen einmal hier als `--skt-*` (gleiche Zahlen wie UI_THEME in ui/uiTheme.ts, ein Test gleicht ab).
+   Sturmkrone UI-Theme der Bausteine `.skt` (Block C2) – seit 4.9.7a auf das AAA-Designsystem „Obsidian & Altgold“ (`aaa.css`) gestellt:
+   dunkles Obsidian-Glas, feine Haarlinien in gealtertem Messing, Pergament-Elfenbein, Schiefergrau; keine Holz-/Ledertöne, kein Glühen.
+   Alle Regeln gelten NUR unter der Klasse `.skt` (Charakter-Editor). Werte stehen einmal hier als `--skt-*` (gleiche Zahlen wie UI_THEME
+   in ui/uiTheme.ts, tests/aaaPreGame497a.test.ts gleicht ab) und zeigen auf die `--aaa-*`-Palette.
    Bausteine: .skt-panel, .skt-h, .skt-kicker, .skt-rule, .skt-tab, .skt-seg, .skt-chip, .skt-card, .skt-sw, .skt-slider, .skt-btn,
    .skt-icon, .skt-input, .skt-note, .skt-sec, .skt-scroll, .skt-banner.
    ========================================================================== */
 
 .skt {
-  /* Flächen */
-  --skt-slate-950: #0a0d11;
-  --skt-slate-900: #10141a;
-  --skt-slate-800: #171c24;
-  --skt-slate-700: #212833;
-  --skt-leather: #1b1511;
-  --skt-glass: rgba(13, 16, 21, 0.74);
-  --skt-glass-strong: rgba(11, 13, 17, 0.9);
-  --skt-glass-soft: rgba(18, 22, 28, 0.52);
-  /* Messing und Bernstein */
-  --skt-gold-100: #f4e3b0;
-  --skt-gold-300: #d9b566;
-  --skt-gold-500: #a9853f;
-  --skt-gold-700: #5f4b24;
-  --skt-amber: #e8a440;
-  --skt-amber-soft: rgba(232, 164, 64, 0.16);
-  --skt-amber-glow: rgba(232, 164, 64, 0.38);
+  /* Flächen (Obsidian, geschwärztes Eisen) */
+  --skt-slate-950: #0b0e12;
+  --skt-slate-900: #11151b;
+  --skt-slate-800: #1a1f26;
+  --skt-slate-700: #232a33;
+  --skt-leather: #14181e;
+  --skt-glass: rgba(11, 14, 18, 0.84);
+  --skt-glass-strong: rgba(11, 14, 18, 0.93);
+  --skt-glass-soft: rgba(11, 14, 18, 0.6);
+  /* gealtertes Messing / Altgold (Aktivzustände matt, ohne Bernstein-Glühen) */
+  --skt-gold-100: #e2c48a;
+  --skt-gold-300: #c29b57;
+  --skt-gold-500: #8c6d38;
+  --skt-gold-700: #4a3a1e;
+  --skt-amber: #c29b57;
+  --skt-amber-soft: rgba(194, 155, 87, 0.13);
+  --skt-amber-glow: rgba(194, 155, 87, 0.26);
   /* Linien */
-  --skt-line: rgba(217, 181, 102, 0.42);
-  --skt-line-soft: rgba(217, 181, 102, 0.17);
-  --skt-hair: rgba(236, 228, 208, 0.07);
+  --skt-line: rgba(194, 155, 87, 0.5);
+  --skt-line-soft: rgba(194, 155, 87, 0.2);
+  --skt-hair: rgba(234, 227, 210, 0.07);
   /* Schrift */
-  --skt-ink: #ece5d2;
-  --skt-ink-dim: #b5ab92;
-  --skt-ink-faint: #7f7868;
-  --skt-ink-dark: #1d1508;
-  --skt-danger: #d2553d;
-  --skt-font-display: var(--font-serif, 'IM Fell English SC', Georgia, serif);
-  --skt-font-ui: var(--font-text, 'Alegreya Sans', system-ui, sans-serif);
-  --skt-font-num: var(--font-num, 'Barlow Semi Condensed', system-ui, sans-serif);
-  /* Maße */
-  --skt-r: 3px;
-  --skt-r-lg: 5px;
+  --skt-ink: #eae3d2;
+  --skt-ink-dim: #98a0aa;
+  --skt-ink-faint: #69717b;
+  --skt-ink-dark: #14110b;
+  --skt-danger: #c0634b;
+  --skt-font-display: var(--aaa-font-title, 'IM Fell English SC', Georgia, serif);
+  --skt-font-ui: var(--aaa-font-text, 'Alegreya Sans', system-ui, sans-serif);
+  --skt-font-num: var(--aaa-font-ui, 'Barlow Semi Condensed', system-ui, sans-serif);
+  /* Maße: fast eckig, Haarlinien statt Rundungen */
+  --skt-r: 1px;
+  --skt-r-lg: 2px;
   --skt-gap: 0.5rem;
-  --skt-blur: 9px;
-  --skt-t: 0.14s;
-  --skt-shadow: 0 18px 44px rgba(0, 0, 0, 0.5), 0 2px 0 rgba(0, 0, 0, 0.35);
-  --skt-focus: 0 0 0 2px var(--skt-slate-950), 0 0 0 4px var(--skt-gold-300);
+  --skt-blur: 12px;
+  --skt-t: 0.18s;
+  --skt-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 2px 0 rgba(0, 0, 0, 0.35);
+  --skt-focus: 0 0 0 1px var(--skt-slate-950), 0 0 0 2px var(--skt-gold-300);
 
   color: var(--skt-ink);
   font-family: var(--skt-font-ui);
@@ -60,18 +60,15 @@
 
 /* ---------- Flächen ---------- */
 
-/* Glas-Tafel: Schiefer mit warmem Lederton, Messing-Haarlinie und gealterte Eckwinkel */
+/* Glas-Tafel: Obsidian-Glas, Altgold-Haarlinie und feine Eckwinkel (4.9.7a: ohne Lederton) */
 .skt-panel {
   position: relative;
-  background:
-    linear-gradient(180deg, rgba(255, 236, 190, 0.035), transparent 22%),
-    linear-gradient(160deg, rgba(27, 21, 17, 0.5), transparent 55%),
-    var(--skt-glass);
+  background: var(--skt-glass);
   border: 1px solid var(--skt-line-soft);
   border-radius: var(--skt-r-lg);
   box-shadow: var(--skt-shadow), inset 0 0 0 1px var(--skt-hair);
-  -webkit-backdrop-filter: blur(var(--skt-blur)) saturate(1.08);
-  backdrop-filter: blur(var(--skt-blur)) saturate(1.08);
+  -webkit-backdrop-filter: blur(var(--skt-blur));
+  backdrop-filter: blur(var(--skt-blur));
 }
 .skt-panel::before, .skt-panel::after {
   content: '';
@@ -126,7 +123,7 @@ html[data-fx='lite'] .skt-panel, html[data-fx='lite'] .skt-seg, html[data-fx='li
 .skt-tab svg { width: 1.45rem; height: 1.45rem; }
 .skt-tab::after { content: ''; position: absolute; left: 14%; right: 14%; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--skt-amber), transparent); opacity: 0; transform: scaleX(0.4); transition: opacity var(--skt-t), transform var(--skt-t); }
 @media (hover: hover) { .skt .skt-tab:hover { color: var(--skt-ink); background: linear-gradient(180deg, transparent, var(--skt-hair)); } }
-.skt .skt-tab[aria-pressed='true'], .skt .skt-tab[aria-selected='true'] { color: var(--skt-gold-100); background: linear-gradient(180deg, transparent 30%, var(--skt-amber-soft)); text-shadow: 0 0 14px var(--skt-amber-glow); }
+.skt .skt-tab[aria-pressed='true'], .skt .skt-tab[aria-selected='true'] { color: var(--skt-gold-100); background: linear-gradient(180deg, transparent 30%, var(--skt-amber-soft)); }
 .skt-tab[aria-pressed='true']::after, .skt-tab[aria-selected='true']::after { opacity: 1; transform: none; }
 
 /* ---------- Schaltgruppe (Kamera, Pose, Licht) ---------- */
@@ -134,7 +131,7 @@ html[data-fx='lite'] .skt-panel, html[data-fx='lite'] .skt-seg, html[data-fx='li
 .skt .skt-seg > button { min-height: 2.1rem; padding: 0.3rem 0.72rem; font: 600 0.82rem/1.1 var(--skt-font-ui); letter-spacing: 0.02em; color: var(--skt-ink-dim); white-space: nowrap; transition: color var(--skt-t), background var(--skt-t); }
 .skt .skt-seg > button + button { border-left: 1px solid var(--skt-hair); }
 @media (hover: hover) { .skt .skt-seg > button:hover { color: var(--skt-ink); background: var(--skt-hair); } }
-.skt .skt-seg > button[aria-pressed='true'] { color: var(--skt-ink-dark); background: linear-gradient(180deg, #f0cf85, var(--skt-gold-300) 45%, #b98c3a); text-shadow: 0 1px 0 rgba(255, 240, 200, 0.45); font-weight: 700; }
+.skt .skt-seg > button[aria-pressed='true'] { color: var(--skt-ink-dark); background: var(--skt-gold-300); font-weight: 700; }
 .skt .skt-seg > button:active { filter: brightness(0.92); }
 .skt .skt-seg > button svg { width: 1.05rem; height: 1.05rem; vertical-align: -0.18em; }
 
@@ -151,7 +148,7 @@ html[data-fx='lite'] .skt-panel, html[data-fx='lite'] .skt-seg, html[data-fx='li
   transition: color var(--skt-t), border-color var(--skt-t), background var(--skt-t), box-shadow var(--skt-t);
 }
 @media (hover: hover) { .skt .skt-chip:hover { color: var(--skt-ink); border-color: var(--skt-line); } }
-.skt .skt-chip[aria-pressed='true'] { color: var(--skt-gold-100); border-color: var(--skt-amber); background: var(--skt-amber-soft); box-shadow: inset 0 -2px 0 var(--skt-amber), 0 0 12px rgba(232, 164, 64, 0.14); }
+.skt .skt-chip[aria-pressed='true'] { color: var(--skt-gold-100); border-color: var(--skt-amber); background: var(--skt-amber-soft); box-shadow: inset 0 -1px 0 var(--skt-amber); }
 .skt-chips.tight .skt-chip { min-height: 1.8rem; padding: 0.22rem 0.56rem; font-size: 0.8rem; }
 
 .skt-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.2rem, 1fr)); gap: 0.45rem; }
@@ -166,16 +163,16 @@ html[data-fx='lite'] .skt-panel, html[data-fx='lite'] .skt-seg, html[data-fx='li
   padding: 0.55rem 0.65rem 0.6rem;
   border: 1px solid var(--skt-line-soft);
   border-radius: var(--skt-r);
-  background: linear-gradient(180deg, rgba(255, 236, 190, 0.04), rgba(255, 236, 190, 0.012));
+  background: rgba(26, 31, 38, 0.5);
   text-align: left;
   transition: border-color var(--skt-t), background var(--skt-t), box-shadow var(--skt-t), transform var(--skt-t);
 }
 .skt-card b { font: 400 0.98rem/1.15 var(--skt-font-display); letter-spacing: 0.04em; color: var(--skt-ink); overflow-wrap: anywhere; }
 .skt-card small { font-size: 0.74rem; line-height: 1.25; color: var(--skt-ink-faint); }
 @media (hover: hover) { .skt .skt-card:hover { border-color: var(--skt-line); transform: translateY(-1px); } }
-.skt .skt-card[aria-pressed='true'] { border-color: var(--skt-amber); background: linear-gradient(180deg, rgba(232, 164, 64, 0.2), rgba(232, 164, 64, 0.06)); box-shadow: 0 0 16px rgba(232, 164, 64, 0.16), inset 0 0 0 1px rgba(244, 227, 176, 0.12); }
+.skt .skt-card[aria-pressed='true'] { border-color: var(--skt-gold-300); background: linear-gradient(180deg, rgba(194, 155, 87, 0.16), rgba(194, 155, 87, 0.04)); box-shadow: inset 0 0 0 1px rgba(226, 196, 138, 0.1); }
 .skt-card[aria-pressed='true'] b { color: var(--skt-gold-100); }
-.skt-card[aria-pressed='true']::after { content: ''; position: absolute; right: 0.45rem; top: 0.5rem; width: 6px; height: 6px; background: var(--skt-amber); transform: rotate(45deg); box-shadow: 0 0 8px var(--skt-amber-glow); }
+.skt-card[aria-pressed='true']::after { content: ''; position: absolute; right: 0.45rem; top: 0.5rem; width: 6px; height: 6px; background: var(--skt-amber); transform: rotate(45deg); }
 
 /* ---------- Farbfelder ---------- */
 .skt-sws { display: flex; flex-wrap: wrap; gap: 0.42rem; }
@@ -189,7 +186,7 @@ html[data-fx='lite'] .skt-panel, html[data-fx='lite'] .skt-seg, html[data-fx='li
   transition: transform var(--skt-t), box-shadow var(--skt-t);
 }
 @media (hover: hover) { .skt .skt-sw:hover { transform: scale(1.08); } }
-.skt .skt-sw[aria-pressed='true'] { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55), 0 0 0 2px var(--skt-slate-950), 0 0 0 3.5px var(--skt-amber), 0 0 12px var(--skt-amber-glow); }
+.skt .skt-sw[aria-pressed='true'] { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55), 0 0 0 2px var(--skt-slate-950), 0 0 0 3px var(--skt-amber); }
 .skt .skt-sw.link { background: repeating-linear-gradient(135deg, var(--skt-slate-700) 0 5px, var(--skt-slate-800) 5px 10px); color: var(--skt-gold-100); font: 700 0.7rem var(--skt-font-ui); }
 .skt .skt-sw.link { display: inline-grid; place-items: center; }
 .skt-sw.link svg { width: 1rem; height: 1rem; }
@@ -211,9 +208,9 @@ html[data-fx='lite'] .skt-panel, html[data-fx='lite'] .skt-seg, html[data-fx='li
 .skt-slider input[type='range']::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--skt-amber); }
 .skt-slider input[type='range'].mid::-moz-range-progress { background: transparent; }
 /* Marke: Messing-Raute */
-.skt-slider input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 13px; height: 13px; margin-top: -4.5px; border: 1px solid var(--skt-ink-dark); border-radius: 2px; background: linear-gradient(135deg, var(--skt-gold-100), var(--skt-gold-300) 55%, var(--skt-gold-500)); transform: rotate(45deg); box-shadow: 0 0 0 1px rgba(244, 227, 176, 0.25), 0 2px 5px rgba(0, 0, 0, 0.6); transition: box-shadow var(--skt-t); }
-.skt-slider input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 1px solid var(--skt-ink-dark); border-radius: 2px; background: linear-gradient(135deg, var(--skt-gold-100), var(--skt-gold-300) 55%, var(--skt-gold-500)); transform: rotate(45deg); box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6); }
-.skt-slider input[type='range']:hover::-webkit-slider-thumb, .skt-slider input[type='range']:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 1px rgba(244, 227, 176, 0.5), 0 0 10px var(--skt-amber-glow), 0 2px 5px rgba(0, 0, 0, 0.6); }
+.skt-slider input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 13px; height: 13px; margin-top: -4.5px; border: 1px solid var(--skt-ink-dark); border-radius: 0; background: var(--skt-gold-300); transform: rotate(45deg); box-shadow: 0 0 0 1px rgba(226, 196, 138, 0.25), 0 2px 5px rgba(0, 0, 0, 0.6); transition: box-shadow var(--skt-t); }
+.skt-slider input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 1px solid var(--skt-ink-dark); border-radius: 0; background: var(--skt-gold-300); transform: rotate(45deg); box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6); }
+.skt-slider input[type='range']:hover::-webkit-slider-thumb, .skt-slider input[type='range']:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 1px var(--skt-gold-100), 0 2px 5px rgba(0, 0, 0, 0.6); }
 .skt-slider input[type='range']:focus-visible { box-shadow: none; }
 
 /* ---------- Knöpfe ---------- */
@@ -237,34 +234,34 @@ html[data-fx='lite'] .skt-panel, html[data-fx='lite'] .skt-seg, html[data-fx='li
 @media (hover: hover) { .skt .skt-btn:hover { border-color: var(--skt-line); color: var(--skt-gold-100); background: var(--skt-glass-strong); } }
 .skt .skt-btn:active { transform: translateY(1px); }
 .skt .skt-btn.quiet { border-color: transparent; background: transparent; color: var(--skt-ink-dim); }
-/* Hauptknopf: polierte Messingplatte mit Serif-Gravur */
+/* Hauptknopf: mattes, gealtertes Gold wie `.aaa-btn.gold` (4.9.7a: keine polierte Messingplatte, kein Glühen) */
 .skt .skt-btn.primary {
   min-height: 3rem;
   padding: 0.55rem 1.5rem;
-  border: 1px solid #6f5116;
-  background: linear-gradient(180deg, #f6dc98 0%, #dcb85f 26%, #b78a35 58%, #a6792a 62%, #cfa650 100%);
+  border: 1px solid #d8b878;
+  background: linear-gradient(180deg, #c9a462 0%, #b18a4b 100%);
   color: var(--skt-ink-dark);
-  font: 400 1.14rem/1.05 var(--skt-font-display);
-  letter-spacing: 0.09em;
-  text-shadow: 0 1px 0 rgba(255, 240, 200, 0.55);
-  box-shadow: inset 0 1px 0 rgba(255, 246, 214, 0.7), inset 0 -2px 0 rgba(70, 44, 8, 0.4), 0 6px 18px rgba(0, 0, 0, 0.5), 0 0 22px rgba(232, 164, 64, 0.22);
+  font: 700 0.92rem/1.05 var(--skt-font-num);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  box-shadow: inset 0 0 0 1px rgba(20, 17, 11, 0.55), 0 10px 28px rgba(0, 0, 0, 0.45);
 }
-.skt-btn.primary small { display: block; font: 700 0.6rem/1.1 var(--skt-font-ui); letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.78; text-shadow: none; }
+.skt-btn.primary small { display: block; font: 600 0.6rem/1.1 var(--skt-font-num); letter-spacing: 0.16em; text-transform: uppercase; opacity: 0.72; }
 .skt-btn.primary .tx { display: grid; gap: 0.12rem; text-align: left; }
-@media (hover: hover) { .skt .skt-btn.primary:hover { filter: brightness(1.07); color: var(--skt-ink-dark); background: linear-gradient(180deg, #f6dc98 0%, #dcb85f 26%, #b78a35 58%, #a6792a 62%, #cfa650 100%); box-shadow: inset 0 1px 0 rgba(255, 246, 214, 0.7), inset 0 -2px 0 rgba(70, 44, 8, 0.4), 0 6px 18px rgba(0, 0, 0, 0.5), 0 0 30px rgba(232, 164, 64, 0.4); } }
+@media (hover: hover) { .skt .skt-btn.primary:hover { color: #0b0905; border-color: #ecd29b; background: linear-gradient(180deg, #d4b06c 0%, #bb9453 100%); box-shadow: inset 0 0 0 1px rgba(20, 17, 11, 0.55), 0 10px 28px rgba(0, 0, 0, 0.45); } }
 .skt .skt-btn.primary:active { filter: brightness(0.94); }
 
 .skt .skt-icon { display: inline-grid; place-items: center; width: 2.1rem; height: 2.1rem; border: 1px solid var(--skt-line-soft); border-radius: var(--skt-r); background: var(--skt-glass); color: var(--skt-ink-dim); transition: color var(--skt-t), border-color var(--skt-t), background var(--skt-t); }
 .skt-icon svg { width: 1.1rem; height: 1.1rem; }
 @media (hover: hover) { .skt .skt-icon:hover { color: var(--skt-gold-100); border-color: var(--skt-line); } }
-.skt .skt-icon:active, .skt .skt-icon[aria-pressed='true'] { color: var(--skt-ink-dark); background: linear-gradient(180deg, #f0cf85, var(--skt-gold-300) 45%, #b98c3a); border-color: #6f5116; }
+.skt .skt-icon:active, .skt .skt-icon[aria-pressed='true'] { color: var(--skt-ink-dark); background: var(--skt-gold-300); border-color: var(--skt-gold-100); }
 
 /* ---------- Eingabefeld ---------- */
 .skt .skt-input { width: 100%; min-height: 2.5rem; padding: 0.4rem 0.7rem; border: 1px solid var(--skt-line-soft); border-bottom-color: var(--skt-line); border-radius: var(--skt-r); background: rgba(0, 0, 0, 0.32); color: var(--skt-gold-100); font: 400 1.16rem var(--skt-font-display); letter-spacing: 0.05em; -webkit-user-select: text; user-select: text; }
-.skt .skt-input:focus-visible { border-color: var(--skt-amber); box-shadow: 0 0 0 1px var(--skt-amber), 0 0 16px rgba(232, 164, 64, 0.18); }
+.skt .skt-input:focus-visible { border-color: var(--skt-amber); box-shadow: 0 0 0 1px var(--skt-amber); }
 
 /* ---------- Hinweisband ---------- */
-.skt-banner { display: flex; align-items: center; gap: 0.7rem; padding: 0.4rem 0.5rem 0.4rem 0.9rem; border: 1px solid var(--skt-amber); border-radius: var(--skt-r); background: var(--skt-glass-strong); -webkit-backdrop-filter: blur(var(--skt-blur)); backdrop-filter: blur(var(--skt-blur)); font-size: 0.88rem; box-shadow: 0 0 18px rgba(232, 164, 64, 0.2); }
+.skt-banner { display: flex; align-items: center; gap: 0.7rem; padding: 0.4rem 0.5rem 0.4rem 0.9rem; border: 1px solid var(--skt-amber); border-radius: var(--skt-r); background: var(--skt-glass-strong); -webkit-backdrop-filter: blur(var(--skt-blur)); backdrop-filter: blur(var(--skt-blur)); font-size: 0.88rem; box-shadow: var(--skt-shadow); }
 .skt-banner b { color: var(--skt-gold-100); }
 .skt-banner[hidden] { display: none; }
 

@@ -142,10 +142,9 @@ describe('Online-Badge des Startbildschirms', () => {
     expect(down.tip.replace('⁠', '')).toContain('?server=lokal');
   });
 
-  it('das Hauptmenü zeigt das Badge über „Spielen“ und führt es live nach', () => {
+  it('das Hauptmenü zeigt das Badge (4.9.7a: in der Fußzeile des AAA-Hauptmenüs) und führt es live nach', () => {
     const menus = readFileSync('src/ui/menus.ts', 'utf8');
-    // 4.92: „Spielen“ steht mit der „Klassenvorschau“ in einer Reihe direkt unter dem Badge
-    expect(menus).toMatch(/\$\{this\.onlineHtml\(\)\}\s*\n\s*<div class="title-play-row">\s*\n\s*<button class="primary" data-a="play"/);
+    expect(menus).toMatch(/<footer class="aaa-foot">[\s\S]{0,900}\$\{this\.onlineHtml\(\)\}/);
     expect(menus).toMatch(/online\.subscribe\(\(\) => this\.paintOnline\(\)\)/);
     const css = readFileSync('src/ui/css/screens.css', 'utf8');
     // der Hinweis liegt über dem Badge und fängt keine Klicks (verdeckt keine Knöpfe)

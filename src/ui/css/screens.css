@@ -14,9 +14,8 @@
 }
 .screen.clear { background: linear-gradient(180deg, rgba(10, 5, 3, 0.1), rgba(10, 5, 3, 0.55)); }
 
-/* ---------- Titelbild: Wappen und Menü, das Meer bleibt sichtbar ---------- */
-/* kein seitliches Rollen: der Lichthof des Wappens (::before, wächst beim Leuchten) reicht über den Rand hinaus */
-.screen.title { align-items: stretch; overflow-x: hidden; background: linear-gradient(180deg, rgba(8, 4, 2, 0.5) 0%, rgba(8, 4, 2, 0) 26%, rgba(8, 4, 2, 0) 46%, rgba(8, 4, 2, 0.82) 100%); }
+/* ---------- Titelbild (4.9.7a: Aufbau und Aussehen des Hauptmenüs in aaa.css, `.aaa-screen` / `.aaa-main`) ---------- */
+.screen.title { align-items: stretch; overflow-x: hidden; background: none; }
 .screen.title .card { max-width: none; width: 100%; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
 .screen.title .card::after { display: none; }
 /*
@@ -24,49 +23,6 @@
  * `!important`, weil `#ui > *` sonst alle Zeigerereignisse einschaltet (die unsichtbare Blende schluckte dann jeden Tipp und Klick im Spiel).
  */
 .title-fade { position: fixed; inset: 0; z-index: var(--z-fade); background: #000; opacity: 0; pointer-events: none !important; }
-/*
- * Alle Maße des Titels sind em: die Schriftgröße folgt der Fensterhöhe (der Inhalt ist rund 41 em hoch, in der niedrigen Fassung rund 23 em),
- * darum passen Wappen, Name und Menü auf jedem Bildschirm ohne Rollen. `dvh` zuerst als `vh` für ältere Browser angegeben.
- */
-.title-card {
-  font-size: clamp(10px, calc((100vh - 2.8rem) / 43.5), min(18px, 5vw));
-  font-size: clamp(10px, calc((100dvh - 2.8rem) / 43.5), min(18px, 5vw));
-  display: flex; flex-direction: column; justify-content: space-between; gap: 1em; min-height: 100%; max-width: 28em; margin: 0 auto; text-align: center;
-}
-.title-brand { position: relative; display: grid; justify-items: center; gap: 0.15em; padding-top: 0.2em; }
-.title-crest { position: relative; width: min(11em, 30vmin); }
-.title-crest .crest { width: 100%; height: auto; display: block; filter: drop-shadow(0 0.5em 0.9em rgba(0, 0, 0, 0.55)); }
-.title-crest::before { content: ''; position: absolute; inset: -18%; z-index: -1; background: radial-gradient(circle, rgba(232, 199, 119, 0.22), transparent 62%); animation: crest-glow 6s ease-in-out infinite alternate; }
-.title-card .title-word {
-  margin: 0; padding: 0 0.1em; border: 0;
-  font: 400 min(4em, 12vw)/1 var(--font-serif); letter-spacing: 0.08em;
-  /* oben ein Lichtstreif, der ab und zu über die Buchstaben gleitet, darunter das Messing */
-  background:
-    linear-gradient(105deg, transparent 38%, rgba(255, 248, 222, 0.8) 50%, transparent 62%) -160% 0 / 55% 100% no-repeat,
-    linear-gradient(180deg, var(--brass-glint) 0%, #e8c777 38%, #b88a2e 56%, #f0d58a 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  filter: drop-shadow(0 0.05em 0 rgba(0, 0, 0, 0.6)) drop-shadow(0 0 0.3em rgba(0, 0, 0, 0.5));
-  animation: title-gleam 9s 2.6s ease-in-out infinite;
-}
-.title-tag { margin: 0; font: 400 1.05em var(--font-serif); letter-spacing: 0.14em; color: #eadcb8; text-shadow: 0 2px 0 #000, 0 0 14px rgba(0, 0, 0, 0.8); }
-.title-menu { display: grid; gap: 0; padding: 1em 1.1em 0.9em; text-align: left; }
-.title-menu .primary, .title-menu .secondary { min-height: 3.1em; margin-top: 0.6em; padding: 0.8em 1.1em; font-size: 1em; }
-.title-menu .primary:first-of-type, .title-menu .secondary:first-of-type { margin-top: 0; }
-.title-menu .row { margin-top: 0.6em; gap: 0.5em; }
-/* 4.92: „Spielen“ und „Klassenvorschau“ nebeneinander (die Vorschau in Messing, damit sie neben dem Hauptknopf auffällt) */
-.title-menu .title-play-row { display: flex; gap: 0.5em; align-items: stretch; margin-bottom: 0.6em; }
-.title-menu .title-play-row .primary, .title-menu .title-play-row .secondary { margin-top: 0; }
-.title-menu .title-play-row .primary { flex: 1.15 1 0; min-width: 0; }
-.title-menu .title-play-row .title-preview { flex: 1 1 0; min-width: 0; white-space: nowrap; padding-left: 0.6em; padding-right: 0.6em;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--brass-300) 34%, #1a1208), color-mix(in srgb, var(--brass-600) 30%, #0d0904)); border-color: var(--brass-400); color: var(--brass-100); }
-.title-menu .title-play-row .title-preview:hover, .title-menu .title-play-row .title-preview:focus-visible { border-color: var(--brass-200); color: #fff; }
-/* schmale Handys: beide Knöpfe gleich breit, „Klassenvorschau“ etwas kleiner, damit der Text im Knopf bleibt */
-@media (max-width: 460px) {
-  .title-menu .title-play-row .primary { flex-grow: 1; }
-  .title-menu .title-play-row .title-preview { font-size: 0.84em; padding-left: 0.35em; padding-right: 0.35em; letter-spacing: 0; }
-}
-.title-menu .note, .title-menu .warn { margin-top: 0.6em; margin-bottom: 0; font-size: 0.9em; }
-.title-menu .ver { margin: 0.75em 0 0; text-align: center; font-size: 0.8em; }
 /*
  * 4.8.1 – Live-Status über „Spielen“: grüner Puls = Server online, blau-goldener Punkt = Lokal-Shard, gelb = verbinde, rot = nicht erreichbar.
  * Der Hinweis erscheint beim Darüberfahren oder Antippen (Fokus) ÜBER dem Badge, damit er keine Knöpfe verdeckt.
@@ -106,38 +62,6 @@
 @keyframes online-blink { to { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .online-badge .online-dot::after, .online-badge[data-tone='wait'] .online-dot { animation: none; } }
 @media (max-height: 560px) { .online-badge { margin-bottom: 0.4em; padding-top: 0.25em; padding-bottom: 0.25em; } }
-.share-row .secondary { flex: 1 1 40%; margin-top: 0; padding: 0.6em 0.5em; font-size: 0.86em; min-height: 2.75em; }
-/* Breite Bildschirme (auch Handys im Querformat): Menü rechts, das Schiff steht links im freien Teil */
-@media (min-width: 640px) and (min-aspect-ratio: 23 / 20) {
-  .screen.title { background: linear-gradient(90deg, rgba(8, 4, 2, 0) 38%, rgba(8, 4, 2, 0.4) 66%, rgba(8, 4, 2, 0.84) 100%); padding-right: max(3vw, 24px); }
-  .title-card { margin: 0 0 0 auto; width: min(27em, 40vw); justify-content: center; gap: 1.6em; }
-}
-/* niedrige Bildschirme: kompakter (ohne Untertitel und Version), damit das ganze Menü ohne Rollen passt */
-@media (max-height: 560px) {
-  .title-card {
-    font-size: clamp(10px, calc((100vh - 2rem) / 25), 17px);
-    font-size: clamp(10px, calc((100dvh - 2rem) / 25), 17px);
-    gap: 0.7em;
-  }
-  .title-crest { width: min(5.6em, 30vmin); }
-  .title-card .title-word { font-size: 2.3em; }
-  .title-tag, .title-menu .ver { display: none; }
-  .title-menu { padding: 0.7em 0.8em; }
-  .title-menu .primary, .title-menu .secondary { min-height: 2.7em; padding: 0.5em 0.8em; margin-top: 0.4em; font-size: 1em; }
-  .title-menu .row { margin-top: 0.4em; }
-  .title-menu .title-play-row { margin-bottom: 0.4em; }
-  .title-menu .share-row { flex-wrap: nowrap; gap: 0.3em; }
-  .title-menu .share-row .secondary { flex: 1 1 0; min-height: 2.5em; padding: 0.3em 0.2em; font-size: 0.78em; line-height: 1.1; }
-}
-/* Einblendung beim ersten Zeigen: Wappen und Name steigen auf, danach das Menü (nur einmal je Start, nicht bei jedem Zurück aus den Einstellungen) */
-.title-intro .title-brand { animation: title-rise 1.3s 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-.title-intro .title-menu { animation: title-rise 1.1s 1s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-@keyframes title-rise { from { opacity: 0; transform: translateY(0.9em); } to { opacity: 1; transform: none; } }
-@keyframes title-gleam { 0%, 62% { background-position: -160% 0, 0 0; } 84%, 100% { background-position: 260% 0, 0 0; } }
-@keyframes crest-glow { from { opacity: 0.55; transform: scale(0.96); } to { opacity: 1; transform: scale(1.07); } }
-@media (prefers-reduced-motion: reduce) {
-  .title-intro .title-brand, .title-intro .title-menu, .title-card .title-word, .title-crest::before { animation: none; }
-}
 
 /* ---------- Einstellungen ---------- */
 .set-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
@@ -507,24 +431,6 @@
 .sk-syn li { padding: 6px 0; border-top: 1px solid var(--hairline); opacity: 0.6; }
 .sk-syn li.on { opacity: 1; }
 .sk-syn li.on b { color: var(--ok); }
-
-/* ---------- Ladebildschirm ---------- */
-.loading { position: fixed; inset: 0; z-index: var(--z-loading); display: grid; place-items: center; text-align: center; color: var(--ink); background: radial-gradient(ellipse at 50% 38%, #2b170d 0%, #170c07 58%, #0a0504 100%); transition: opacity 0.4s ease; }
-.loading.done { opacity: 0; pointer-events: none; }
-.loading .ld-card { width: min(24rem, 84vw); padding: 0 16px; }
-.loading .ld-crest { width: 6.5rem; margin: 0 auto 0.4rem; }
-.loading .ld-crest .crest { width: 100%; height: auto; display: block; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.6)); }
-.loading .ld-title { font: 400 2.4rem var(--font-serif); letter-spacing: 0.08em; background: linear-gradient(180deg, var(--brass-glint), #e8c777 40%, #b88a2e 58%, #f0d58a); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 2px 0 #000); }
-.loading .ld-phase { margin-top: 6px; min-height: 1.4em; color: var(--ink-dim); }
-.loading .bar { width: 100%; height: 12px; margin: 16px auto 0; border: 1px solid var(--brass-500); border-radius: 3px; background: #0a0504; box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.8), 0 0 0 2px var(--wood-edge); overflow: hidden; }
-/* Fortschritt über transform (weich, ohne Layout); die Breite bleibt fest */
-.loading .bar i { display: block; height: 100%; width: 100%; transform-origin: left center; transform: scaleX(0); background: linear-gradient(180deg, #f8e09a, #c9a041 55%, var(--brass-deep)); }
-.loading .ld-pct { margin-top: 8px; font: 700 1rem var(--font-num); letter-spacing: 0.08em; color: var(--brass-200); }
-/* Solange noch nichts gemessen ist: ein wandernder Streifen (läuft auf dem Grafikchip, auch wenn der Browser rechnet) */
-.loading.waiting .bar i { width: 34%; animation: ld-wait 1.3s ease-in-out infinite; }
-.loading.waiting .ld-pct { visibility: hidden; }
-@keyframes ld-wait { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
-.loading .ld-tip { min-height: 2.7em; margin-top: 22px; font-size: 0.88rem; line-height: 1.35; color: var(--ink-faint); }
 
 /* 4.6B: Kampfkünste & Auren (Menus.showMartialArts) */
 .ma-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15.5em, 1fr)); gap: 0.6em; margin: 0.6em 0; }

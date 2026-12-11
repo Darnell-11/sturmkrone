@@ -1,9 +1,10 @@
 /**
- * Ladebildschirm: Titel, aktuelle Phase, Fortschrittsbalken mit Prozent und wechselnde Tipps.
+ * Ladebildschirm, Stufe 1 (Boot → Hauptmenü): Emblem, Titel, aktuelle Phase, feiner Gold-Fortschritt mit Prozent und wechselnde Tipps.
  * Der Balken läuft weich auf den echten Fortschritt zu (kein Springen) und wird über transform gezeichnet.
- * Er verschwindet erst, wenn alles geladen UND alle Shader vorbereitet sind.
+ * Er verschwindet erst, wenn alles geladen UND alle Shader vorbereitet sind. 4.9.7a: AAA-Designsystem (`aaa.css`); geladen werden hier nur
+ * Engine, Oberfläche, Menü-Szene und die leichte Charakterwahl – die Welt lädt Stufe 2 (`worldLoadingScreen.ts`) nach „Welt betreten“.
  */
-import { crestSvg } from './logoSvg';
+import { aaaEmblemSvg } from './aaaEmblem';
 
 const TIPS = [
   'Halte den schweren Angriff gedrückt – aufgeladen trifft er mit voller Wucht.',
@@ -42,8 +43,9 @@ export class LoadingScreen {
       this.el.setAttribute('aria-valuemax', '100');
       this.el.innerHTML = `
       <div class="ld-card">
-        <div class="ld-crest">${crestSvg({ flat: true })}</div>
-        <div class="fell ld-title">Sturmkrone</div>
+        <div class="ld-crest">${aaaEmblemSvg('ld')}</div>
+        <div class="ld-title">Sturmkrone</div>
+        <div class="ld-rule"></div>
         <div class="ld-phase">Die Crew macht sich bereit …</div>
         <div class="bar"><i></i></div>
         <div class="ld-pct">0 %</div>
@@ -55,7 +57,7 @@ export class LoadingScreen {
     this.pct = this.el.querySelector('.ld-pct')!;
     this.phase = this.el.querySelector('.ld-phase')!;
     this.tip = this.el.querySelector('.ld-tip')!;
-    this.tip.textContent = `Tipp: ${TIPS[this.tipI]}`;
+    this.tip.textContent = TIPS[this.tipI];
     this.raf = requestAnimationFrame(this.tick);
   }
 
@@ -98,7 +100,7 @@ export class LoadingScreen {
     if (this.tipT > 4.5) {
       this.tipT = 0;
       this.tipI = (this.tipI + 1) % TIPS.length;
-      this.tip.textContent = `Tipp: ${TIPS[this.tipI]}`;
+      this.tip.textContent = TIPS[this.tipI];
     }
     this.raf = requestAnimationFrame(this.tick);
   };
@@ -109,7 +111,7 @@ export class LoadingScreen {
    * dem Hauptmenü – die Schicht ist ab `done` klickdurchlässig (`pointer-events: none`), das Menü ist also sofort bedienbar.
    */
   async finish() {
-    this.set(1, 'Leinen los!');
+    this.set(1, 'Bereit');
     this.ending = true;
     const t0 = performance.now();
     while (this.shown < 0.999 && performance.now() - t0 < 350) await new Promise((r) => setTimeout(r, 16));

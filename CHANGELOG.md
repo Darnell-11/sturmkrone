@@ -1,5 +1,39 @@
 # Was ist neu
 
+## 4.9.7a – AAA-Oberfläche vor dem Spiel: Hauptmenü, Seitenwahl, Krypta-Charakterwahl, zweistufiges Laden (11.12.2026)
+
+**Was du siehst**
+- **Neues Designsystem:** Obsidian-Schwarz, Rauchglas, feine Altgold-Linien, Elfenbein-Schrift. Überschriften in Kapitälchen-Serifen, Werte und Knöpfe in klarer Groteskschrift, ein goldener Schimmer bei Mauszeiger und Fokus. Keine Holzrahmen und keine Spielzeug-Verläufe mehr.
+- **Hauptmenü:**
+  - Links stehen Weiter/Spielen, Charaktere, Einstellungen, Cinematic-Trailer und Mitwirkende, das Logo oben links.
+  - Dahinter fährt das Prachtschiff ruhig durchs Bild, jetzt rechts neben dem Menü.
+  - Die Einstellungen öffnen als dunkles Fenster mit umbrechenden Reitern.
+- **Seitenwahl:** Das Anime-Face-Off ist ersetzt durch eine düstere, geteilte Szene mit Hell-Dunkel-Licht:
+  - links die Marine, rechts die Piraten, je mit Wappen, Flagge und Infokarte;
+  - der Mauszeiger rückt eine Seite ins Licht;
+  - der Marine-Pfad bleibt bis zu einem späteren Story-Update gesperrt.
+- **Krypta von Ankerglück:** Die Charakterwahl ist ein 3D-Gewölbe:
+  - Spitzbogenfenster mit Maßwerk und Mondlicht-Kegel, Kerzenlicht, Staub und ein glänzender Boden;
+  - die Figur steht mit ihrer Ausrüstung im Raum und lässt sich mit der Maus drehen;
+  - links die Liste mit „Neuer Charakter“, rechts die Infokarte mit „Welt betreten“.
+- **Laden in zwei Stufen:**
+  - Bis zum Hauptmenü lädt das Spiel nur Engine, Oberfläche, Menü-Szene und die leichte Krypta, keine Hafen-Dateien.
+  - Erst „Welt betreten“ öffnet den Welt-Lader: echter Fortschritt, wechselnde Sagen aus der Welt und eine weiche Blende, sobald Ankerglück samt Shadern bereit ist.
+- **Aussehens-Editor:** Er trägt den neuen Look. Figur, Licht, Kamera und die 28 Mocap-Clips sind unverändert.
+
+**Was sich für dich ändert**
+- Der Start bis zum Hauptmenü dauert rund 5,0 s.
+- Der Cinematic-Trailer ist vorbereitet, aber noch ohne Film: Der Menüpunkt zeigt „Folgt in Kürze“, und es gibt keine Anfrage nach einer fehlenden Datei.
+- Spielstände, Steuerung und Spielwelt bleiben unverändert.
+
+**Technik (für Entwickler)**
+- **Designsystem:** Tokens `AAA_THEME` (`ui/uiTheme.ts`), CSS in `ui/css/aaa.css`; die `--skt`-Tokens des Editors in `theme.css`. SVG-Verläufe auf Linien nur mit `gradientUnits="userSpaceOnUse"` (mit Bounding-Box-Einheiten verschwinden genau senkrechte oder waagrechte Linien).
+- **Laden:** `Game.start()` streamt nichts mehr vor; `enterWorld` lädt den Hafen, wärmt vor (`awaitWarm`) und ruft `leavePreGame` (Seitenwahl, Editor, Krypta und Effekt-Pools werden abgebaut). Welt-Lader `ui/worldLoadingScreen.ts`, Sagen `data/worldLore.ts`.
+- **Krypta:** `world/cryptStage.ts` erbt die Lichter der `EditorStage` (keine neuen Programme), Oberfläche `ui/characterSelect.ts`.
+- **Seitenwahl:** `ui/factionSelect.ts`, Wappen in `ui/aaaEmblem.ts`. Entfernt: `world/faceOffStage.ts`, `ui/faceOffScreen.ts`.
+- **Trailer:** `INTRO_TRAILER_CONFIG` (`data/introTrailer.ts`, `enabled: false`), Hülle `ui/introTrailer.ts` mit `preload="none"`, ESC/Leertaste, Letterbox (`object-fit: contain`). Prüfmodus `?testIntro=1` spielt ein Testbild ohne Datei und setzt das Gesehen-Merkmal nicht.
+- **Titelbild:** `layoutShift` setzt das Schiff rechts neben die linke Navigation.
+
 ## 4.9.6e – Fix + Fix 2: Ankerglück saniert, aufrechte Laufhaltung, Kino-Kamera, Fern-Felsen (11.12.2026)
 
 **Was du siehst**

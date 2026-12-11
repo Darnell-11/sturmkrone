@@ -39,13 +39,12 @@ const src = (p: string) => readFileSync(`src/${p}`, 'utf8');
 // ---------------------------------------------------------------------------------------------------------------
 
 describe('Startbildschirm: Knopf „Klassenvorschau“', () => {
-  it('steht neben „Spielen“ (eine Reihe unter dem Online-Badge) und öffnet die Bühne über Game.openClassPreview', () => {
+  it('steht im AAA-Hauptmenü unter der Navigation (4.9.7a) und öffnet die Bühne über Game.openClassPreview', () => {
     const menus = src('ui/menus.ts');
-    expect(menus).toMatch(/<div class="title-play-row">\s*\n\s*<button class="primary" data-a="play" data-focus>Spielen<\/button>\s*\n\s*<button class="secondary title-preview" data-a="preview"[^>]*>⚔ Klassenvorschau<\/button>/);
+    expect(menus).toMatch(/<div class="aaa-nav-minor">\s*\n\s*<button class="aaa-link" data-a="preview"[^>]*>Klassenvorschau<\/button>/);
     expect(menus).toContain('preview: () => g.openClassPreview(),');
-    const css = src('ui/css/screens.css');
-    expect(css).toMatch(/\.title-menu \.title-play-row \{ display: flex;/);
-    expect(css).toMatch(/\.title-play-row \.title-preview \{ flex: 1 1 0; min-width: 0; white-space: nowrap;/);
+    // die Vorschau lädt nur die Effekt-Netze nach (nie Hafen-Dateien)
+    expect(src('core/game.ts')).toMatch(/void this\.world\.streamVfx\(\)\.then\(\(\) => \{ if \(this\.state\.is\('menu'\)/);
   });
 
   it('der Ablauf der Vorschau legt nie eine Klasse fest und beginnt kein Spiel; „Zurück“ beendet ihn (Hauptmenü)', () => {

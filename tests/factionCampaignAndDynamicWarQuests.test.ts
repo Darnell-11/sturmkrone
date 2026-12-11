@@ -701,14 +701,14 @@ describe('Fünf Hauptkampagnen (Stufe 3 → 60+) mit offenem Horizont', () => {
   });
 });
 
-describe('Cache der Nachbearbeitung über Bühnenwechsel (VS-Face-Off → Editor → Showcase → Spielwelt)', () => {
+describe('Cache der Nachbearbeitung über Bühnenwechsel (Krypta → Editor → Showcase → Spielwelt)', () => {
   it('eine Pipeline je Grafikstufe: Bühnenwechsel hängen nur um, erst ein Stufenwechsel baut neu', () => {
     const cache = new PostChainCache<{ id: number; scene: string }>();
     let made = 0, freed = 0;
     const spec: PostChainSpec = { enabled: true, tier: 'max', budget: 0, mobile: false, samples: 4 };
     let scene = '';
     const use = (sp: PostChainSpec, sc: string) => { scene = sc; return cache.use(sp, () => ({ id: ++made, scene }), (v) => { v.scene = scene; }, () => { freed++; }); };
-    const first = use(spec, 'faceoff');
+    const first = use(spec, 'krypta');
     for (const sc of ['editor', 'showcase', 'welt', 'editor', 'welt']) expect(use(spec, sc)).toBe(first);
     expect(cache.builds).toBe(1);
     expect(cache.retargets).toBe(5);
