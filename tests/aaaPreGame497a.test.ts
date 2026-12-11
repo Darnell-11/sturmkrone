@@ -49,8 +49,9 @@ describe('4.9.7a · Designsystem: eine Quelle der Farben', () => {
       expect(grads.length, f).toBeGreaterThan(0);
       for (const g of grads) expect(g, f).toMatch(/gradientUnits="userSpaceOnUse"/);
     }
+    // 4.9.7a-Boot: der Boot-Lader zeigt das Key Art statt eines Linien-Wappens – in index.html steht kein Verlauf mit Hüllbox-Koordinaten
     const boot = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-    expect(boot).toMatch(/<linearGradient id="boot-g" gradientUnits="userSpaceOnUse"/);
+    expect(boot).not.toMatch(/gradientUnits="objectBoundingBox"/);
   });
 
   it('die Stylesheets des Vor-Spiels sind syntaktisch sauber (kein verirrtes Zeichen vor einem Selektor, Klammern ausgeglichen)', () => {

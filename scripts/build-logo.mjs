@@ -1,11 +1,10 @@
-// Erzeugt aus dem Sturmkrone-Wappen (src/ui/logoSvg.ts) das App-Symbol `public/favicon.svg`; 4.9.7a: der Boot-Ladebildschirm in index.html trägt
-// das Linien-Emblem des AAA-Designsystems (src/ui/aaaEmblem.ts); 4.9.7a-Polish: das große Kompassrosen-Wappen `aaaCrestSvg`.
+// Erzeugt aus dem Sturmkrone-Wappen (src/ui/logoSvg.ts) das App-Symbol `public/favicon.svg`.
+// 4.9.7a-Boot: der Boot-Ladebildschirm zeigt das offizielle Key Art (`public/sturmkrone_boot.webp`); das Skript schreibt kein Wappen mehr in index.html.
 // Aufruf: `node scripts/build-logo.mjs` (danach `npm run icons` für die PNG-Symbole der App).
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { crestSvg } from '../src/ui/logoSvg.ts';
-import { aaaCrestSvg } from '../src/ui/aaaEmblem.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const inner = (svg) => svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
@@ -21,10 +20,4 @@ const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 `;
 writeFileSync(join(root, 'public', 'favicon.svg'), icon);
 
-// Ladebildschirm: das Emblem steht fest in index.html, damit es vor allen Skripten da ist
-const html = readFileSync(join(root, 'index.html'), 'utf8');
-const crest = aaaCrestSvg('boot');
-const marked = /(<!-- wappen:start -->)[\s\S]*?(<!-- wappen:end -->)/;
-if (!marked.test(html)) throw new Error('Marken <!-- wappen:start --> … <!-- wappen:end --> fehlen in index.html');
-writeFileSync(join(root, 'index.html'), html.replace(marked, `$1\n      <div class="ld-crest">${crest.replace(/\n\s*/g, '')}</div>\n      $2`));
-console.log('favicon.svg und index.html (Wappen) geschrieben');
+console.log('favicon.svg geschrieben');

@@ -4,39 +4,21 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  WL_BOX, WL_H, WL_HORIZON, WL_MOON, WL_SHIP, WL_W, citySvg, cloudSvg, glitterSvg, moonSvg, shipSvg, swellSvg, worldLoaderStage,
+  WL_BOX, WL_H, WL_HORIZON, WL_MOON, WL_SHIP, WL_W, citySvg, cloudSvg, glitterSvg, moonSvg, shipSvg, worldLoaderStage,
 } from '../src/ui/worldLoaderArt';
-import { aaaCrestSvg } from '../src/ui/aaaEmblem';
 
 const src = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
 const root = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 /** Abschnitt einer CSS-Datei zwischen zwei Kommentar-Überschriften */
 const section = (css: string, from: string, to: string) => css.slice(css.indexOf(from), css.indexOf(to));
 
-describe('4.9.7a-Polish · Boot-Lader', () => {
-  it('großes Wappen mit Kompassrose, Verlauf in Nutzer-Koordinaten, im index.html eingesetzt', () => {
-    const svg = aaaCrestSvg('boot');
-    expect(svg).toMatch(/class="aaa-emblem aaa-crest"/);
-    expect(svg).toMatch(/<linearGradient id="boot-g" gradientUnits="userSpaceOnUse"/);
-    expect(svg).not.toMatch(/gradientUnits="objectBoundingBox"/);
-    const html = root('index.html');
-    expect(html).toMatch(/<div class="ld-crest">/);
-    expect(html).toContain(svg.slice(0, 200));
-    // Leiste mit Filigran-Enden in beiden Ladestufen
-    expect(html).toMatch(/<div class="aaa-meter ld-meter"><div class="bar aaa-progress"><i><\/i><\/div><\/div>/);
-    expect(src('ui/loadingScreen.ts')).toMatch(/aaa-meter ld-meter/);
+describe('4.9.7a-Polish · Leiste mit Filigran-Enden', () => {
+  // 4.9.7a-Boot: das Wappen des Boot-Laders ist durch das Key Art ersetzt; seit dem Boot-Finish trägt der Boot-Lader eine eigene geschmiedete
+  // Leiste (`.ld-bar`, tests/aaaBootKeyArt497a.test.ts) – der Welt-Lader behält die Altgold-Leiste mit Endkerben unverändert
+  it('der Welt-Lader trägt weiter die Altgold-Leiste mit Endkerben, der Boot-Lader die geschmiedete Leiste', () => {
     expect(src('ui/worldLoadingScreen.ts')).toMatch(/<div class="aaa-meter wl-meter"><div class="aaa-progress"><i><\/i><\/div><\/div>/);
-  });
-
-  it('Rauch und Lichtschimmer bewegen sich nur über transform/opacity (läuft weiter, während Shader übersetzt werden)', () => {
-    const css = src('ui/css/aaa.css');
-    const boot = section(css, '/* ---------- Stufe 1', '/* ---------- Stufe 2');
-    expect(boot.length).toBeGreaterThan(400);
-    for (const k of ['ld-breathe', 'ld-turn']) {
-      const kf = css.match(new RegExp(`@keyframes ${k} \\{([\\s\\S]*?)\\}\\s*\\}`));
-      expect(kf, k).toBeTruthy();
-      expect(kf![1]).not.toMatch(/filter|width|height|left|top|background/);
-    }
+    expect(root('index.html')).toMatch(/<div class="ld-bar" aria-hidden="true">/);
+    expect(root('index.html')).not.toMatch(/aaa-meter ld-meter/);
   });
 });
 

@@ -1,5 +1,44 @@
 # Was ist neu
 
+## 4.9.7a-Boot – Key-Art-Ladescreen im Kino-Format mit geschmiedetem Ladebalken (11.12.2026)
+
+**Was du siehst**
+- **Boot-Lader (Stufe 1):** Das offizielle Key Art ist die Bühne: die Sturmkrone mit Drachenwappen im dunklen Meer, darüber der Lichtdurchbruch.
+  - Den Namen trägt die Krone selbst (eingemeißelt), darum gibt es kein Wappen und keine Text-Überschrift mehr.
+  - Das Bild fährt gleich ab dem ersten Moment spürbar auf die Krone zu (1,00 → 1,055 in 8,5 s, weich auslaufend).
+  - Über dem Lichtdurchbruch atmet ein goldener Schein, fünf Lichtkegel pulsieren und fächern sanft gegeneinander.
+  - Etwa alle 3,6 s gleitet ein weicher, schräger Goldschimmer über die Kristallspitzen und den eingemeißelten Schriftzug. Er hat keine Kanten: eine elliptische Maske lässt ihn an allen vier Seiten seines Bereichs auf 0 auslaufen (ein Rechteck schnitt ihn vorher mit bis zu 6,6 Stufen Sprung ab und zeigte sich als grauer Kasten).
+  - Glut in zwei Ebenen: feine Gold- und Glutfunken steigen in geschwungenen Bahnen aus dem Licht und rund um die Krone, vorn treiben 18 große, weiche Bokeh-Glutflecken schräg durchs Bild.
+  - An beiden dunklen Flanken ziehen je zwei Nebelschichten gegeneinander, auf den Wellen wabert ein Lichtreflex.
+  - Alle 3–4 s flackert tief in den Wolken links oder rechts hinter der Krone ein kurzes, kühles Wetterleuchten auf (höchstens 16 %).
+- **Ladebalken:** geschmiedete Altgold-Leiste auf einer dunklen Obsidian-Bühne im Wasser.
+  - Doppelrahmen in Altgold, spitze End-Ornamente, eine kleine Kompass-Raute als Mitte.
+  - Die Füllung glüht von Gold zu Glut, an der Fortschrittskante sitzt ein heller, pulsierender Funken-Kopf, ein feiner Schimmer läuft über die gefüllte Strecke.
+  - Darüber „Sturmkrone wird geladen …“ in Kapitälchen, darunter Status und Prozent; am Handy einzeilig.
+- **Formate:**
+  - Bis 16:9 füllt das Bild den Schirm.
+  - Breiter (21:9, 32:9) steht es in voller Höhe mittig und läuft an den Seiten weich ins Schwarz aus.
+  - Im Hochformat steht es als Breitbild über der Statuszeile. Die Krone ist immer ganz zu sehen.
+
+**Technik**
+- `public/sturmkrone_boot.webp`: 1920 × 1080, 243 KB, wird im Kopf von `index.html` mit hoher Priorität vorgeladen und steht nach etwa 0,4 s. Keine weitere Bilddatei: der Goldglanz hat zwei Masken, das Key Art selbst (Helligkeit, `mask-mode: luminance`) und eine weiche Ellipse (Deckkraft, `radial-gradient(ellipse closest-side …)` mit Hann-Abfall bis genau 0 an den Seiten), verrechnet mit `mask-composite: intersect`. Der Streifen ist ein cos²-Fenster in Altgold (255, 212, 128) mit Enden `rgba(255, 212, 128, 0)` (nie Schwarz-Transparent), Mischung `screen`. Fehlt eine der beiden Masken-Funktionen im Browser, bleibt der Glanz aus.
+- Leiste aus CSS und kleinem Inline-SVG (`.ld-bar`, eigene Klassen; die Leiste des Welt-Laders `.aaa-meter`/`.aaa-progress` ist unverändert). Füllung und Funken-Kopf gleiten mit derselben Verschiebung (`translateX`), der Schimmer ist an der Füllung beschnitten.
+- Licht, Nebel, Glanz und Wetterleuchten sind reines CSS (nur transform/opacity), die Glut ist eine 2D-Fläche (`src/ui/bootEmbers.ts`: 112 Funken + 18 Bokeh bei 1920 × 1080, kleinere Bühnen anteilig weniger, nie mehr). Kein WebGL, keine neuen Shader.
+- Nach dem Ausblenden ins Hauptmenü entfernt `LoadingScreen.finish` den Knoten und beendet die Glut. Danach läuft nichts mehr (0 Animationen, 0 Zeichnungen, 0 Knoten).
+- Die Grundregeln `.loading` teilt sich der Boot-Lader mit dem Vorwärm-Ladescreen des Prologs. Sie bleiben unverändert, alles Neue hängt an `#boot-loading`.
+- Unverändert: Welt-Lader, Hauptmenü, Seitenwahl, Krypta, Editor, Prolog-Lader und alle Hafen-Dateien.
+- Messwerte:
+
+  | Messung | Wert |
+  |---|---|
+  | Warmstart | 5,1–5,3 s (A/B im Wechsel gegen den Stand davor gleich; am frühen Tag 4,7–4,9 s) |
+  | Shader Menü / Editor / Krypta / Hafen | 87 / 96 / 98 / 109–110 |
+  | Hafen-Bytes vor dem Spielstart | 0 |
+  | Bewegung ohne Kamerafahrt (1,5 s) | 3,1–5,9 % der Pixel statt 0,4–0,6 % |
+  | Kanten-Sprung des Goldglanzes (Diff-Check, 8 Phasen) | 0,000 Stufen, vorher bis 6,6 |
+  | Fehler | 0 |
+  | Tests | 1833 grün |
+
 ## 4.9.7a-Polish – Wappen-Lader, Panorama beim Weltladen, mehr Luft im Menü, nähere Krypta (11.12.2026)
 
 **Was du siehst**
