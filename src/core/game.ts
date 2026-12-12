@@ -1370,7 +1370,8 @@ export class Game {
   orderTroops(c: CommandState) {
     if (!this.state.is('play') || this.world.mode !== 'foot') return;
     this.world.orderTroops(c);
-    audio.play('bell', 0.35);
+    // 4.9.8a-Fix: Truppenbefehl mit kurzem Signalhorn statt Glocke (kein „Ding“ im Kampf)
+    audio.play('horn', 0.3);
   }
 
   /** Kann das Schiff Truppen tragen und darf der Spieler sie anheuern? */

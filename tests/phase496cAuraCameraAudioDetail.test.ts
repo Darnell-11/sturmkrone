@@ -258,7 +258,9 @@ describe('4.9.6c Audio für GitHub Pages', () => {
     // 4.9.8a: die Hafen-Schleife ist ein Bett des Insel-Klangbilds (Start mit Wiederholung, nur in der Welt)
     const sc = readFileSync('src/audio/islandSoundscape.ts', 'utf8');
     expect(sc).toMatch(/this\.bed\('harbor', MOCAP_SFX\.ambience/);
-    expect(sc).toMatch(/b\.v = bank\.start\(id, \{/);
+    // 4.9.8a-Fix: die Schleife startet erst mit entschlüsseltem Puffer (kein stummer Erst-Auslöser), sonst lädt sie und versucht es erneut
+    expect(sc).toMatch(/b\.v = startLoaded\(id, \{/);
+    expect(sc).toMatch(/if \(!bank\.ready\(id\)\) \{ void bank\.load\(id\); return null; \}/);
     // Vorladen nach „Welt betreten“ (Hafen-Schleife, Schritte, Dash, Hiebe, Treffer) – im Hauptmenü nur die Oberflächen-Klicks
     for (const id of [MOCAP_SFX.ambience, MOCAP_SFX.step.holz, MOCAP_SFX.step.stein, MOCAP_SFX.step.sand, MOCAP_SFX.dash, MOCAP_SFX.hitHeavy]) expect(MOCAP_SFX_PRELOAD).toContain(id);
     expect(readFileSync('src/core/game.ts', 'utf8')).toMatch(/prefetch\(\[\.\.\.BANK_PRELOAD, \.\.\.MOCAP_SFX_PRELOAD\]\)/);

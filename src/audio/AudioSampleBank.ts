@@ -58,6 +58,12 @@ export const BANK = Object.freeze({
   roomHz: 800, roomTrim: 0.2, roomTau: 0.13,
   /** 4.9.8a Pause/Tab: Welt-Schleifen und Raumklang klickfrei aus (τ) bzw. wieder an; Tab-Wechsel: Gesamtpegel in 60 ms aus, dann anhalten */
   pauseTau: 0.08, resumeTau: 0.15, hideMs: 60,
+  /**
+   * 4.9.8a-Fix: Summen-Begrenzer statt Kompressor (vorher −14 dB, 4 : 1 – er drückte Kanonen und Donner auf den Pegel der Flächen). Die
+   * Staffelung steckt in den Dateien (Flächen ≈ −23, Oberfläche ≈ −20, Welt ≈ −17, Nahkampf ≈ −13, Kanone/Blitz/Donner ≈ −9 LUFS); der Begrenzer
+   * fängt nur noch Übersteuerung ab: Schwelle −2 dBFS, hart, 20 : 1, schneller Anstieg
+   */
+  limiter: Object.freeze({ threshold: -2, knee: 0, ratio: 20, attack: 0.001, release: 0.12 }),
 });
 
 /**
@@ -75,6 +81,9 @@ export const RETIRED_SOUNDS: Readonly<Record<string, string | null>> = Object.fr
   'step.wood': 'p496.step_wood', 'step.sand': 'p496.step_sand', 'step.stone': 'p496.step_stone',
   // die Böe war eine Einmal-Aufnahme – nie auf eine Schleife umleiten
   'amb.gust': null,
+  // 4.9.8a-Fix: das pfeifende Sturm-Bett weicht dem tiefen Wind-Grundbett; glockige Kampf-Nachhalle („Ding-Dong“) weichen Wucht und Licht-Impuls
+  // (der glockige Säbel-Nachhall `sabre_ult_slash_burst` bleibt Teil des Kit-Vertrags, wird aber weder geladen noch gespielt – `classSounds`)
+  'w.wind_storm': 'w.wind_deep', 'ult.ring': 'k.cutin', 'magic.lightrune': 'k.cast_light',
 });
 
 /** Nachfolger einer Klang-Kennung (sie selbst, wenn sie nicht abgelöst ist; null = stillgelegt, z. B. jede Sprachaufnahme) */
@@ -87,16 +96,28 @@ export function resolveSound(id: string): string | null {
 /** 4.9.8a: Mindestabstand (ms) zwischen zwei Starts desselben Klangs (Treffer-Salven, Möwen, Glocke) */
 export const SOUND_COOLDOWN_MS: Readonly<Record<string, number>> = Object.freeze({
   'k.hit': 35, 'k.parry': 60, 's.woodhit': 45, 's.splash': 60, 's.cannon': 40, 'z.gull': 700, 'z.creak': 400, 'z.bell': 2500, 'z.anvil': 180,
-  'w.strike': 250, 'w.thunder': 400, 'u.hover': 70, 'u.coins': 60,
+  'w.strike': 250, 'w.thunder': 400, 'u.hover': 70, 'u.coins': 60, 's.landhit': 45, 'w.gust': 4000, 'k.cutin': 120,
 });
 
 /**
- * Effekte, die nach „Welt betreten“ (in Leerlaufzeit) entschlüsselt werden: die häufigsten Klänge jeder Szene. 4.9.8a: im Hauptmenü lädt nur
- * `MENU_PRELOAD` (Oberflächen-Klicks) – kein Insel-, Wetter- oder Kampfklang vor dem Spielstart.
+ * Stilles Vorwärmen direkt nach „Welt betreten“ (nacheinander im Hintergrund, keine Stimme): 4.9.8a-Fix – JEDER Welt-Klang, den Insel-Klangbild,
+ * Wetter, Kampf (ohne Klassen-Kits: die lädt `enterClass`), See und Oberfläche im Spiel auslösen, damit kein erster Auslöser stumm bleibt
+ * (vorher fehlten Donner, Kanonen-Einschläge und Hiebe beim ersten Mal). Reihenfolge = Dringlichkeit (Schritte und Betten zuerst).
+ * Im Hauptmenü lädt nur `MENU_PRELOAD` (Oberflächen-Klicks) – kein Insel-, Wetter- oder Kampfklang vor dem Spielstart (0 Bytes).
  */
 export const BANK_PRELOAD: readonly string[] = Object.freeze([
-  'u.click', 'u.back', 'p496.step_wood', 'p496.step_sand', 'p496.step_stone', 'k.swing_light', 'k.hit', 'k.parry', 'fist.impact', 'fist.bone',
-  's.cannon', 's.woodhit', 's.splash', 'z.surf', 'z.gull', 'w.wind_storm', 's.creak',
+  'u.click', 'u.back', 'p496.step_wood', 'p496.step_sand', 'p496.step_stone',
+  // Betten des Insel-Klangbilds und des Schiffs
+  'z.surf', 's.sea', 'w.wind_deep', 's.creak', 's.bow', 's.sailwind', 'w.rain_soft', 'w.rain_heavy', 'z.day', 'z.night', 'amb.hull',
+  // Wetter und Punktquellen der Insel
+  'w.thunder', 'w.strike', 'w.gust', 'z.gull', 'z.creak', 'z.fountain', 'z.anvil', 'z.fire', 'z.tavern', 'z.cathedral', 'z.bell', 'ship.rope',
+  // Nahkampf, Faji und Kino-Schichten (alle Klassen)
+  'k.swing_light', 'k.swing_heavy', 'k.hit', 'k.parry', 'k.hurt', 'k.roll', 'k.musket', 'k.reload', 'k.cast_light', 'k.cutin',
+  'fist.impact', 'fist.bone', 'fist.finisher', 'fist.shockwave', 'ult.subpunch', 'ult.beat1', 'ult.beat2', 'ult.beat3', 'magic.element',
+  // See: Kanonen, Einschläge auf Holz, Wasser und Land, Schiff
+  's.cannon', 's.woodhit', 's.splash', 's.landhit', 's.whistle', 's.sink', 's.sail', 's.anchor', 's.foghorn', 's.roar', 'ship.grapple',
+  // Oberfläche im Spiel
+  'u.hover', 'u.coins', 'u.chest', 'u.dig', 'u.drink', 'u.map', 'u.equip_leather', 'u.equip_metal', 'u.quest_accept', 'u.quest_done', 'u.levelup',
 ]);
 
 /** 4.9.8a: das Einzige, was das Hauptmenü lädt – kleine Oberflächen-Klicks (die Menümusik lädt der MusicDirector) */
@@ -401,7 +422,9 @@ export class AudioSampleBank {
     this.master = G();
     this.dip = G();
     this.comp = c.createDynamicsCompressor();
-    this.comp.threshold.value = -14; this.comp.ratio.value = 4; this.comp.attack.value = 0.003; this.comp.release.value = 0.2;
+    const L = BANK.limiter;
+    this.comp.threshold.value = L.threshold; this.comp.knee.value = L.knee; this.comp.ratio.value = L.ratio;
+    this.comp.attack.value = L.attack; this.comp.release.value = L.release;
     this.master.connect(this.dip); this.dip.connect(this.comp); this.comp.connect(c.destination);
     // Musik + Umgebung laufen durch die Sidechain; Umgebung und Außen-Effekte durch den Unterdeck-Tiefpass
     this.side = G(); this.side.connect(this.master);

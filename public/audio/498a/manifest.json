@@ -1,13 +1,13 @@
 {
  "version": 1,
- "patch": "4.9.8a",
+ "patch": "4.9.8a-fix",
  "codec": "mp3",
  "source": "ElevenLabs (eleven_text_to_sound_v3)",
- "bytes": 1581145,
+ "bytes": 2031205,
  "sounds": {
   "w.strike": {
    "bus": "sfx",
-   "gainDb": -2,
+   "gainDb": 0,
    "profile": "naval",
    "loop": false,
    "group": "wetter",
@@ -22,8 +22,8 @@
    ]
   },
   "w.thunder": {
-   "bus": "ambience",
-   "gainDb": -2,
+   "bus": "sfx",
+   "gainDb": 0,
    "profile": "naval",
    "loop": false,
    "group": "wetter",
@@ -41,7 +41,7 @@
   },
   "w.rain_soft": {
    "bus": "ambience",
-   "gainDb": -6,
+   "gainDb": 0,
    "profile": "foot",
    "loop": true,
    "group": "wetter",
@@ -57,7 +57,7 @@
   },
   "w.rain_heavy": {
    "bus": "ambience",
-   "gainDb": -4,
+   "gainDb": 0,
    "profile": "foot",
    "loop": true,
    "group": "wetter",
@@ -71,20 +71,36 @@
     5.75
    ]
   },
-  "w.wind_storm": {
+  "w.wind_deep": {
    "bus": "ambience",
-   "gainDb": -5,
+   "gainDb": 0,
    "profile": "foot",
    "loop": true,
    "group": "wetter",
-   "desc": "Sturmwind pfeifend (Schleife)",
+   "desc": "Wind-Grundbett tief und breit, ohne Pfeifen (Schleife)",
    "loopStart": 0.25,
-   "loopEnd": 5.5,
+   "loopEnd": 7.5,
    "files": [
-    "498a/w_wind_storm.mp3"
+    "498a/w_wind_deep.mp3"
    ],
    "dur": [
-    5.75
+    7.75
+   ]
+  },
+  "w.gust": {
+   "bus": "ambience",
+   "gainDb": 0,
+   "profile": "foot",
+   "loop": false,
+   "group": "wetter",
+   "desc": "weiche Böe (selten, tief, ohne Pfeifen)",
+   "files": [
+    "498a/w_gust_1.mp3",
+    "498a/w_gust_2.mp3"
+   ],
+   "dur": [
+    2.813,
+    2.769
    ]
   },
   "s.cannon": {
@@ -93,16 +109,16 @@
    "profile": "naval",
    "loop": false,
    "group": "see",
-   "desc": "Kanonenschuss mit Wasserhall",
+   "desc": "Kanonenschuss brachial und tief (4.9.8a-Fix)",
    "files": [
     "498a/s_cannon_1.mp3",
     "498a/s_cannon_2.mp3",
     "498a/s_cannon_3.mp3"
    ],
    "dur": [
-    2.0,
-    2.0,
-    1.883
+    2.452,
+    2.48,
+    2.48
    ]
   },
   "s.woodhit": {
@@ -123,7 +139,7 @@
   },
   "s.splash": {
    "bus": "sfx",
-   "gainDb": -2,
+   "gainDb": 0,
    "profile": "naval",
    "loop": false,
    "group": "see",
@@ -137,9 +153,73 @@
     1.2
    ]
   },
+  "s.landhit": {
+   "bus": "sfx",
+   "gainDb": 0,
+   "profile": "naval",
+   "loop": false,
+   "group": "see",
+   "desc": "Kugel schlägt an Land ein (Fels, Erde, Mauer)",
+   "files": [
+    "498a/s_landhit_1.mp3",
+    "498a/s_landhit_2.mp3"
+   ],
+   "dur": [
+    1.391,
+    1.237
+   ]
+  },
+  "s.bow": {
+   "bus": "ambience",
+   "gainDb": 0,
+   "profile": "foot",
+   "loop": true,
+   "group": "see",
+   "desc": "Bugwelle am Holzrumpf (Schleife, nach Fahrt)",
+   "loopStart": 0.25,
+   "loopEnd": 6.5,
+   "files": [
+    "498a/s_bow.mp3"
+   ],
+   "dur": [
+    6.75
+   ]
+  },
+  "s.sailwind": {
+   "bus": "ambience",
+   "gainDb": 0,
+   "profile": "foot",
+   "loop": true,
+   "group": "see",
+   "desc": "Wind atmet in den Segeln, Takelage (Schleife)",
+   "loopStart": 0.25,
+   "loopEnd": 5.5,
+   "files": [
+    "498a/s_sailwind.mp3"
+   ],
+   "dur": [
+    5.75
+   ]
+  },
+  "s.sea": {
+   "bus": "ambience",
+   "gainDb": 0,
+   "profile": "foot",
+   "loop": true,
+   "group": "see",
+   "desc": "offenes Meer fern der Küste (Schleife)",
+   "loopStart": 0.25,
+   "loopEnd": 5.5,
+   "files": [
+    "498a/s_sea.mp3"
+   ],
+   "dur": [
+    5.75
+   ]
+  },
   "s.creak": {
    "bus": "ambience",
-   "gainDb": -8,
+   "gainDb": 0,
    "profile": "foot",
    "loop": true,
    "group": "see",
@@ -155,7 +235,7 @@
   },
   "s.sail": {
    "bus": "sfx",
-   "gainDb": -4,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "see",
@@ -169,7 +249,7 @@
   },
   "s.anchor": {
    "bus": "sfx",
-   "gainDb": -3,
+   "gainDb": 0,
    "profile": "naval",
    "loop": false,
    "group": "see",
@@ -183,7 +263,7 @@
   },
   "s.whistle": {
    "bus": "sfx",
-   "gainDb": -6,
+   "gainDb": 0,
    "profile": "naval",
    "loop": false,
    "group": "see",
@@ -197,7 +277,7 @@
   },
   "s.sink": {
    "bus": "sfx",
-   "gainDb": -2,
+   "gainDb": 0,
    "profile": "naval",
    "loop": false,
    "group": "see",
@@ -211,7 +291,7 @@
   },
   "s.foghorn": {
    "bus": "sfx",
-   "gainDb": -2,
+   "gainDb": 0,
    "profile": "naval",
    "loop": false,
    "group": "see",
@@ -225,7 +305,7 @@
   },
   "s.roar": {
    "bus": "sfx",
-   "gainDb": -2,
+   "gainDb": 0,
    "profile": "naval",
    "loop": false,
    "group": "see",
@@ -239,7 +319,7 @@
   },
   "k.swing_light": {
    "bus": "sfx",
-   "gainDb": -6,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "kampf",
@@ -257,7 +337,7 @@
   },
   "k.swing_heavy": {
    "bus": "sfx",
-   "gainDb": -5,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "kampf",
@@ -275,7 +355,7 @@
   },
   "k.parry": {
    "bus": "sfx",
-   "gainDb": -4,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "kampf",
@@ -293,7 +373,7 @@
   },
   "k.hit": {
    "bus": "sfx",
-   "gainDb": -5,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "kampf",
@@ -311,7 +391,7 @@
   },
   "k.musket": {
    "bus": "sfx",
-   "gainDb": -3,
+   "gainDb": 0,
    "profile": "naval",
    "loop": false,
    "group": "kampf",
@@ -327,7 +407,7 @@
   },
   "k.reload": {
    "bus": "sfx",
-   "gainDb": -8,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "kampf",
@@ -341,7 +421,7 @@
   },
   "k.roll": {
    "bus": "sfx",
-   "gainDb": -8,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "kampf",
@@ -355,7 +435,7 @@
   },
   "k.hurt": {
    "bus": "sfx",
-   "gainDb": -5,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "kampf",
@@ -369,9 +449,39 @@
     0.48
    ]
   },
+  "k.cast_light": {
+   "bus": "sfx",
+   "gainDb": 0,
+   "profile": "foot",
+   "loop": false,
+   "group": "kampf",
+   "desc": "Lichtkunst (Priester, Licht-Faji) ohne Glocke",
+   "files": [
+    "498a/k_cast_light_1.mp3",
+    "498a/k_cast_light_2.mp3"
+   ],
+   "dur": [
+    0.996,
+    1.2
+   ]
+  },
+  "k.cutin": {
+   "bus": "sfx",
+   "gainDb": 0,
+   "profile": "foot",
+   "loop": false,
+   "group": "kampf",
+   "desc": "Ultimate-Einblendung: Wucht ohne Klingeln",
+   "files": [
+    "498a/k_cutin.mp3"
+   ],
+   "dur": [
+    0.973
+   ]
+  },
   "z.surf": {
    "bus": "ambience",
-   "gainDb": -2,
+   "gainDb": 0,
    "profile": "foot",
    "loop": true,
    "group": "zonen",
@@ -387,7 +497,7 @@
   },
   "z.fire": {
    "bus": "ambience",
-   "gainDb": -2,
+   "gainDb": 0,
    "profile": "foot",
    "loop": true,
    "group": "zonen",
@@ -403,7 +513,7 @@
   },
   "z.creak": {
    "bus": "ambience",
-   "gainDb": -6,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "zonen",
@@ -421,7 +531,7 @@
   },
   "z.gull": {
    "bus": "ambience",
-   "gainDb": -6,
+   "gainDb": 0,
    "profile": "naval",
    "loop": false,
    "group": "zonen",
@@ -439,7 +549,7 @@
   },
   "z.fountain": {
    "bus": "ambience",
-   "gainDb": -4,
+   "gainDb": 0,
    "profile": "foot",
    "loop": true,
    "group": "zonen",
@@ -455,7 +565,7 @@
   },
   "z.anvil": {
    "bus": "ambience",
-   "gainDb": -8,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "zonen",
@@ -471,7 +581,7 @@
   },
   "z.tavern": {
    "bus": "ambience",
-   "gainDb": -4,
+   "gainDb": 0,
    "profile": "foot",
    "loop": true,
    "group": "zonen",
@@ -487,7 +597,7 @@
   },
   "z.cathedral": {
    "bus": "ambience",
-   "gainDb": -4,
+   "gainDb": 0,
    "profile": "foot",
    "loop": true,
    "group": "zonen",
@@ -503,11 +613,11 @@
   },
   "z.night": {
    "bus": "ambience",
-   "gainDb": -5,
+   "gainDb": 0,
    "profile": "foot",
    "loop": true,
    "group": "zonen",
-   "desc": "Nacht im Inselinneren: Grillen und Wind (Schleife)",
+   "desc": "Nacht im Inselinneren: ruhig, rauscharm (4.9.8a-Fix)",
    "loopStart": 0.25,
    "loopEnd": 5.5,
    "files": [
@@ -519,7 +629,7 @@
   },
   "z.day": {
    "bus": "ambience",
-   "gainDb": -5,
+   "gainDb": 0,
    "profile": "foot",
    "loop": true,
    "group": "zonen",
@@ -535,7 +645,7 @@
   },
   "z.bell": {
    "bus": "ambience",
-   "gainDb": -8,
+   "gainDb": 0,
    "profile": "naval",
    "loop": false,
    "group": "zonen",
@@ -549,7 +659,7 @@
   },
   "u.chest": {
    "bus": "sfx",
-   "gainDb": -4,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "welt",
@@ -558,12 +668,12 @@
     "498a/u_chest.mp3"
    ],
    "dur": [
-    1.298
+    1.0
    ]
   },
   "u.coins": {
    "bus": "sfx",
-   "gainDb": -6,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "welt",
@@ -573,13 +683,13 @@
     "498a/u_coins_2.mp3"
    ],
    "dur": [
-    0.567,
-    0.6
+    0.451,
+    0.633
    ]
   },
   "u.equip_leather": {
    "bus": "ui",
-   "gainDb": -6,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "welt",
@@ -588,12 +698,12 @@
     "498a/u_equip_leather.mp3"
    ],
    "dur": [
-    0.539
+    0.599
    ]
   },
   "u.equip_metal": {
    "bus": "ui",
-   "gainDb": -6,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "welt",
@@ -602,12 +712,12 @@
     "498a/u_equip_metal.mp3"
    ],
    "dur": [
-    0.541
+    0.347
    ]
   },
   "u.quest_accept": {
    "bus": "ui",
-   "gainDb": -4,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "welt",
@@ -616,12 +726,12 @@
     "498a/u_quest_accept.mp3"
    ],
    "dur": [
-    1.48
+    1.54
    ]
   },
   "u.quest_done": {
    "bus": "ui",
-   "gainDb": -4,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "welt",
@@ -630,12 +740,12 @@
     "498a/u_quest_done.mp3"
    ],
    "dur": [
-    2.48
+    2.144
    ]
   },
   "u.drink": {
    "bus": "sfx",
-   "gainDb": -6,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "welt",
@@ -644,12 +754,12 @@
     "498a/u_drink.mp3"
    ],
    "dur": [
-    0.91
+    0.892
    ]
   },
   "u.dig": {
    "bus": "sfx",
-   "gainDb": -6,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "welt",
@@ -658,12 +768,12 @@
     "498a/u_dig.mp3"
    ],
    "dur": [
-    1.0
+    1.06
    ]
   },
   "u.click": {
    "bus": "ui",
-   "gainDb": -10,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "welt",
@@ -672,12 +782,12 @@
     "498a/u_click.mp3"
    ],
    "dur": [
-    0.48
+    0.173
    ]
   },
   "u.hover": {
    "bus": "ui",
-   "gainDb": -16,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "welt",
@@ -686,12 +796,12 @@
     "498a/u_hover.mp3"
    ],
    "dur": [
-    0.48
+    0.166
    ]
   },
   "u.back": {
    "bus": "ui",
-   "gainDb": -10,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "welt",
@@ -700,12 +810,12 @@
     "498a/u_back.mp3"
    ],
    "dur": [
-    0.479
+    0.194
    ]
   },
   "u.map": {
    "bus": "ui",
-   "gainDb": -6,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "welt",
@@ -714,12 +824,12 @@
     "498a/u_map.mp3"
    ],
    "dur": [
-    0.777
+    0.83
    ]
   },
   "u.levelup": {
    "bus": "ui",
-   "gainDb": -3,
+   "gainDb": 0,
    "profile": "foot",
    "loop": false,
    "group": "welt",
@@ -728,7 +838,7 @@
     "498a/u_levelup.mp3"
    ],
    "dur": [
-    1.839
+    1.876
    ]
   }
  }

@@ -227,7 +227,9 @@ describe('Staubsauger-Ursachen beseitigt', () => {
     const au = src('audio/audio.ts');
     expect(au).not.toMatch(/loopNoise|amb\.gust|amb\.wind|GUST/);
     expect(au).toMatch(/if \(this\.worldOn\) \{\s*this\.scape\.update/);
-    expect(src('audio/islandSoundscape.ts')).toMatch(/'w\.wind_storm'/);
+    // 4.9.8a-Fix: tiefes, pfeiffreies Wind-Grundbett statt des pfeifenden Sturm-Betts
+    expect(src('audio/islandSoundscape.ts')).toMatch(/'w\.wind_deep'/);
+    expect(src('audio/islandSoundscape.ts')).not.toMatch(/'w\.wind_storm'/);
     const game = src('core/game.ts');
     expect(game).not.toMatch(/HARBOR_AMB|setAmbience\(\{ waves: 0\.45/);
   });

@@ -33,7 +33,9 @@ export type Sfx =
   // 4.9: eigene Signaturen je Klasse und Element, pfeifende Kanonenkugel und krachendes Holz beim Einschlag
   | 'fistQuake' | 'bladeHiss' | 'fireHiss' | 'whipCrack' | 'choirBell' | 'ballWhistle' | 'woodImpact'
   // 4.9.8a: neue Auslöser (Muskete, Nachladen, Anker, Karte, Ausrüsten, Auftrag erfüllt, Zeiger über Knöpfen)
-  | 'musket' | 'reload' | 'anchor' | 'map' | 'equip' | 'equipMetal' | 'questDone' | 'hover';
+  | 'musket' | 'reload' | 'anchor' | 'map' | 'equip' | 'equipMetal' | 'questDone' | 'hover'
+  // 4.9.8a-Fix: Kanonenkugel schlägt an Land, in Fels oder Mauer ein (Erde, Stein, Splitter – kein Wasser)
+  | 'landhit';
 
 /** Die Klänge des Anime-Kampfes (4.6C) – Prüfungen spielen jeden einmal ab */
 export const ANIME_SFX: readonly Sfx[] = [
@@ -167,18 +169,21 @@ export const SFX_CUES: Readonly<Record<Exclude<Sfx, 'step' | 'swing'>, SfxCue>> 
   whipCrack: { id: 'magic.element', rate: 1.08 },
   voidRumble: { id: 'magic.element', rate: 0.8 },
   ghostVolley: { id: 'magic.element', rate: 0.78 },
-  sunChoir: { id: 'magic.lightrune' },
-  moonChime: { id: 'magic.lightrune', rate: 0.84 },
-  choirBell: { id: 'magic.lightrune' },
+  // 4.9.8a-Fix: Lichtkunst ohne Glocke (vorher der Lichtrunen-Glockenschlag – „Ding-Dong“ bei jedem Heilen und Segnen)
+  sunChoir: { id: 'k.cast_light' },
+  moonChime: { id: 'k.cast_light', rate: 0.86 },
+  choirBell: { id: 'k.cast_light', rate: 0.93 },
   // Ultimates (4.93-Schichten, geschützt)
   cineDrop: { id: 'ult.beat1' },
-  impactCrack: { id: 'ult.subpunch', also: 'ult.ring', alsoGain: 0.7 },
-  cutin: { id: 'ult.ring' },
+  // 4.9.8a-Fix: Wucht statt Glocke – der Klingen-Nachhall (`ult.ring`, zwei Tonhöhen = „Ding-Dong“) klang bei jeder Einblendung und jedem Einschlag
+  impactCrack: { id: 'ult.subpunch', also: 'k.cutin', alsoGain: 0.6 },
+  cutin: { id: 'k.cutin' },
   // Seekampf und Schiff (4.9.8a; Enterhaken und Taue aus 4.93)
   boom: { id: 's.cannon' },
   broadside: { id: 's.cannon', times: [0, 0.12, 0.27] },
   woodImpact: { id: 's.woodhit' },
   splash: { id: 's.splash' },
+  landhit: { id: 's.landhit' },
   sink: { id: 's.sink' },
   ballWhistle: { id: 's.whistle' },
   foghorn: { id: 's.foghorn' },
@@ -222,8 +227,14 @@ export const SWING_CUES: Readonly<Record<WeaponSound, SfxCue>> = Object.freeze({
   dolch: { id: 'k.swing_light', rate: 1.12, gain: 0.85 },
   faust: { id: 'k.swing_light', rate: 0.74, gain: 0.8 },
   faji: { id: 'magic.element', gain: 0.55 },
-  licht: { id: 'magic.lightrune', gain: 0.6 },
+  licht: { id: 'k.cast_light', gain: 0.5, rate: 1.08 },
 });
+
+/**
+ * 4.9.8a-Fix: glockenartige Aufnahmen (gemessen: Tonanteil ≥ 0,9 und Nachklingen ≥ 1 s) – keine Fähigkeit, keine Ultimate-Einblendung und kein
+ * Einschlag spielt sie (Test). Die Hafenglocke (`z.bell`) läutet nur bei Ereignissen der Welt (Alarm, Rat, Aufträge), nie im Kampf.
+ */
+export const BELL_SOUNDS: readonly string[] = Object.freeze(['ult.ring', 'magic.lightrune', 'sabre_ult_slash_burst', 'z.bell']);
 
 /** Waffen-Klang je Action-Stil der Klassen (Säbel, Doppelklingen = Dolch-Schnitte, Langklinge, Zweihänder, Fäuste, Faji, Priester) */
 export function weaponForStyle(style: string): WeaponSound {
@@ -241,11 +252,11 @@ export function weaponForStyle(style: string): WeaponSound {
 /** Klänge einer Klasse (werden beim Klassenwechsel im eigenen Speicher-Bereich vorgeladen, die der alten Klasse freigegeben) */
 export function classSounds(style: string): string[] {
   const w = weaponForStyle(style);
-  const ult = ['ult.beat1', 'ult.beat2', 'ult.beat3', 'ult.subpunch', 'ult.ring'];
+  const ult = ['ult.beat1', 'ult.beat2', 'ult.beat3', 'ult.subpunch', 'k.cutin'];
   if (w === 'faust') return ['fist.impact', 'fist.bone', 'fist.finisher', 'fist.shockwave', 'k.swing_light', ...ult, style === 'erdspalter' ? 'ult.erdspalter' : 'ult.himmelssturz'];
   if (w === 'faji' || w === 'licht') return [SWING_CUES[w].id, 'magic.element', ...ult];
   // 4.93B-1: das Säbel-Kit (zwölf Klänge und die Musik-Untermalung des Ultimates) lädt nur, wenn die Klasse Säbel ist; 4.9.8a: ohne Sprachzeilen
-  if (style === 'saebel') return [SWING_CUES[w].id, 'k.hit', 'k.parry', 'ult.subpunch', 'ult.ring', ...SABRE_SOUNDS, SABRE_MUSIC];
+  if (style === 'saebel') return [SWING_CUES[w].id, 'k.hit', 'k.parry', 'ult.subpunch', 'k.cutin', ...SABRE_SOUNDS.filter((id) => !BELL_SOUNDS.includes(id)), SABRE_MUSIC];
   return [SWING_CUES[w].id, 'k.hit', 'k.parry', ...ult];
 }
 
@@ -261,9 +272,9 @@ export const SABRE_FORM_SFX: readonly { start: string; hit: string }[] = Object.
   { start: 'sabre_combo_1', hit: 'sabre_combo_6' },
   { start: 'sabre_tornado_spin', hit: 'sabre_combo_6' },
   { start: 'sabre_draw', hit: 'sabre_combo_2' },
-  { start: 'sabre_dash_whoosh', hit: 'sabre_ult_slash_burst' },
+  { start: 'sabre_dash_whoosh', hit: 'sabre_combo_6' },
   { start: 'sabre_combo_4', hit: 'sabre_combo_6' },
-  { start: 'sabre_combo_3', hit: 'sabre_ult_slash_burst' },
+  { start: 'sabre_combo_3', hit: 'sabre_combo_6' },
 ]);
 
 /** Schritt-Klang je Untergrund: die eigenen 4.9.6b-Aufnahmen (Holzsteg, Inselsand, Pflaster) */
@@ -285,7 +296,7 @@ const CAT_OF: Partial<Record<Sfx, keyof typeof SPATIAL_CAT>> = {
   step: 'near', swing: 'combat', hit: 'combat', punch: 'combat', heavy: 'combat', clang: 'combat', parry: 'combat', crit: 'combat',
   roll: 'combat', whoosh: 'combat', crack: 'combat', hurt: 'combat', clash: 'combat', chase: 'combat', bladeWave: 'combat', sheathClick: 'combat',
   eruption: 'mid', impactCrack: 'loud', thunderClap: 'loud', quakeRumble: 'loud', voidRumble: 'loud', tidalRoar: 'loud', ghostVolley: 'loud', iceShatter: 'loud',
-  boom: 'loud', broadside: 'loud', sink: 'loud', splash: 'loud', roar: 'loud', thunder: 'loud', horn: 'loud', foghorn: 'loud', bell: 'loud',
+  boom: 'loud', broadside: 'loud', sink: 'loud', splash: 'loud', landhit: 'loud', roar: 'loud', thunder: 'loud', horn: 'loud', foghorn: 'loud', bell: 'loud',
   fistQuake: 'loud', whipCrack: 'loud', woodImpact: 'loud', bladeHiss: 'combat', fireHiss: 'mid', choirBell: 'mid', ballWhistle: 'mid',
   musket: 'loud', reload: 'combat', anchor: 'loud', sail: 'combat',
 };
@@ -533,8 +544,10 @@ class AudioEngine {
   setWorldPaused(on: boolean) { bank.setWorldPaused(on); }
 
   /**
-   * Blitz bei (x, z): Donner aus der Richtung des Einschlags mit der Laufzeit des Schalls (343 m/s, höchstens 6 s), fern leiser und dumpfer;
-   * bis 300 m dazu das Krachen des Einschlags.
+   * Blitz bei (x, z): 4.9.8a-Fix – Donner auf dem Effekt-Bus (vorher Umgebungs-Bus: im Bett versunken und mitgeduckt) aus der Richtung des
+   * Einschlags mit der Laufzeit des Schalls (343 m/s, höchstens 6 s): nah als Krachen des Einschlags (bis 300 m, eigene Laufzeit über `at`)
+   * plus Donnerschlag, fern als dumpfes, tiefer gestimmtes Grollen (Tiefpass 12 kHz → 900 Hz bis 3,2 km). Ist der Donner noch nicht
+   * entschlüsselt, erklingt er nachgeholt statt gar nicht.
    */
   lightning(x: number, z: number) {
     if (!this.worldOn) return;
@@ -544,10 +557,16 @@ class AudioEngine {
     const c = this.ctx!, t = c.currentTime;
     const k = 1 - d / THUNDER.hearFar;
     const delay = Math.min(THUNDER.maxDelay, d / THUNDER.sound);
-    const v = bank.startCounted('w.thunder', { vol: 0.35 + 0.65 * k * k, pos: { x, y: 150, z }, when: t + delay, filter: true, prio: 2, organic: true });
-    // ferner Donner grollt dumpf: Tiefpass von 12 kHz (nah) bis 900 Hz (3 km)
-    v?.setCutoff(900 + 11000 * k * k, 0.01);
-    if (d < THUNDER.strikeNear) bank.play('w.strike', { at: { x, y: 20, z }, profile: 'naval', prio: 2 });
+    const near = d < THUNDER.strikeNear;
+    const o: PlayOpts = {
+      vol: 0.4 + 0.6 * k * k, pos: { x, y: near ? 60 : 150, z }, when: t + delay, filter: true, prio: near ? 3 : 2, organic: true, rate: near ? 1 : 0.86 + 0.14 * k,
+    };
+    if (bank.ready('w.thunder')) bank.startCounted('w.thunder', o)?.setCutoff(900 + 11000 * k * k, 0.01);
+    else bank.playWhenReady('w.thunder', o, 1500);
+    if (near) {
+      const so: PlayOpts = { at: { x, y: 20, z }, profile: 'naval', prio: 3 };
+      if (!bank.ready('w.strike') || !bank.play('w.strike', so)) bank.playWhenReady('w.strike', so, 600);
+    }
     this.director?.duck(0.7, 0.8 + delay);
   }
 
@@ -557,6 +576,8 @@ class AudioEngine {
     this.hullT -= dt;
     if (this.hullT > 0) return;
     this.hullT = 0.5;
+    // 4.9.8a-Fix: erst mit entschlüsseltem Puffer starten (sonst zählte der Versuch während des Weltladens als stummer Erst-Auslöser)
+    if (!bank.ready('amb.hull')) { void bank.load('amb.hull'); return; }
     this.hull = bank.start('amb.hull', { vol: 1, organic: false, inside: true });
   }
 
@@ -777,7 +798,9 @@ class AudioEngine {
         put('sabre_dash_whoosh', t0 + SABRE_ULT.vanish, 1);
         for (let i = 0; i < SABRE_ULT.cuts.length; i++) put(i % 2 ? 'sabre_combo_5' : 'sabre_combo_1', t0 + SABRE_ULT.cuts[i], 0.85, 1 + i * 0.04);
         put('sabre_sheath_click', t0 + SABRE_ULT.click, 1);
-        put('sabre_ult_slash_burst', t0 + SABRE_ULT.click + 0.01, 1);
+        // 4.9.8a-Fix: die aufbrechenden Wunden als Wucht ohne Klingeln (vorher `sabre_ult_slash_burst`, ein glockiger 1,4-s-Nachhall)
+        put('k.cutin', t0 + SABRE_ULT.click + 0.01, 1);
+        put('sabre_combo_6', t0 + SABRE_ULT.click + 0.04, 0.8);
         this.ultClickAt = t0 + SABRE_ULT.click;
       }
     } else if (whole && tl.style === 'saebel') {
@@ -797,14 +820,14 @@ class AudioEngine {
 
   /**
    * Einschlag einer Regie-Aktion. Ultimates – Sidechain über die Manga-Tusche-Frames (200 – 250 ms, Musik und Umgebung −22 dB in 15 ms), dann
-   * Sub-Bass-Punch, metallisches Klingen-Nachhallen und die Signatur (Tektonik-Riss, Meteor-Einschlag, Schockwelle); entfernte Einschläge
+   * Sub-Bass-Punch, Wucht-Schicht (4.9.8a-Fix: ohne Glocke) und die Signatur (Tektonik-Riss, Meteor-Einschlag, Schockwelle); entfernte Einschläge
    * kommen mit der Laufzeit des Schalls und grollen dumpf (Luft-Tiefpass, 650 m). Rückgabe −1 (4.9.8a: keine DSP-Stimme mehr).
    */
   kinoImpact(id: DirectorActionId, _voice: number, at: SoundPos | undefined, _sea: boolean, vol = 1): number {
     const tl = DIRECTOR_TIMELINES[id];
     const ult = tl?.kind === 'ultimate';
     if (bank.silent) {
-      if (ult) { bank.sidechain(0, tl.impactMs); bank.play('ult.subpunch'); bank.play('ult.ring'); } else bank.play('fist.impact');
+      if (ult) { bank.sidechain(0, tl.impactMs); bank.play('ult.subpunch'); bank.play('k.cutin'); } else bank.play('fist.impact');
       return -1;
     }
     if (!this.running || !tl || !this.kinoPlace(at, vol, ult ? 'naval' : 'foot')) return -1;
@@ -812,7 +835,8 @@ class AudioEngine {
     if (ult) {
       if (this.kinoOwn(at) || this.kinoGain > 0.3) bank.sidechain(this.ctx!.currentTime, Math.max(200, Math.min(360, tl.impactMs || 220)));
       bank.play('ult.subpunch', { at: pos, profile: 'naval', vol: 1, prio: 3 });
-      bank.play('ult.ring', { at: pos, profile: 'naval', vol: 0.85, prio: 3 });
+      // 4.9.8a-Fix: Wucht-Schicht statt Klingen-Nachhall (die Glocke `ult.ring` war das „Ding-Dong“ jedes Ultimates)
+      bank.play('k.cutin', { at: pos, profile: 'naval', vol: 0.85, prio: 3 });
       const sig = ULT_SIGNATURE[id];
       if (sig) bank.play(sig, { at: pos, profile: 'naval', vol: 0.95, prio: 3 });
     } else if (tl.kind === 'auto') {
@@ -840,7 +864,7 @@ class AudioEngine {
 
   /** Faji-Klang je Element: Elementar-Entladung bzw. Lichtrunen-Impuls aus der Bank, je Element gestimmt */
   power(el: Element, vol = 1, at?: SoundPos) {
-    const id = el === 'licht' ? 'magic.lightrune' : 'magic.element';
+    const id = el === 'licht' ? 'k.cast_light' : 'magic.element';
     if (bank.silent) { bank.play(id); return; }
     if (!this.ok('pow', 0.08)) return;
     bank.play(id, { vol: vol * 0.95, at: at ?? null, profile: 'naval', range: 0.4, rate: ELEMENT_RATE[el] ?? 1, prio: 1 });

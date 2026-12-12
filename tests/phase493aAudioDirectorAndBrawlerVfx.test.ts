@@ -107,8 +107,9 @@ describe('Kino-Klang (4.9.8a: nur Aufnahmen, keine DSP-Synthese)', () => {
     expect(existsSync('src/audio/kinoDsp.ts')).toBe(false);
     const au = src('audio/audio.ts');
     expect(au).not.toMatch(/kinoDsp|KinoDsp|createWaveShaper|createDynamicsCompressor/);
-    // Ultimates spielen ihre drei Takte, Sub-Bass-Punch und Klingen-Nachhall als Samples der Bank
-    for (const id of ['ult.beat1', 'ult.beat2', 'ult.beat3', 'ult.subpunch', 'ult.ring']) expect(au).toContain(`'${id}'`);
+    // Ultimates spielen ihre drei Takte, Sub-Bass-Punch und (4.9.8a-Fix) die Wucht-Schicht statt des glockigen Klingen-Nachhalls als Samples der Bank
+    for (const id of ['ult.beat1', 'ult.beat2', 'ult.beat3', 'ult.subpunch', 'k.cutin']) expect(au).toContain(`'${id}'`);
+    expect(au).not.toMatch(/bank\.play\('ult\.ring'/);
     const tl = DIRECTOR_TIMELINES['sturmfaust.u'];
     expect(KINO_SPEC.silenceMs).toBe(45);
     expect(KINO_SPEC.subDrop).toEqual([90, 22]);

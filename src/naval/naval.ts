@@ -76,6 +76,10 @@ const SWIVEL_TRACER = new Color(3.4, 2.2, 0.6);
 const SWIVEL_AIM_T = 0.4;
 /** Geisterfeuer der Spektral-Breitseite */
 const SPECTRAL_COL = new Color(0.6, 3.2, 2.4);
+/** 4.9.8a-Fix: Einschlag an Land – Erdbrocken, Steinfunken, Staub (statt Wassersäule) */
+const DIRT_COL = new Color(0.42, 0.32, 0.22);
+const STONE_SPARK = new Color(2.4, 1.5, 0.6);
+const PIER_WOOD = '#7a5a3a';
 const SWIVEL_HOLD_T = 2.4;
 
 /** Ort eines Ultimate-Einschlags in Festungen (wiederverwendet) */
@@ -2559,6 +2563,8 @@ export class NavalSystem {
       // Raid: Kugeln der eigenen Flotte gegen Seetor, Mauern und Batterien
       // 4.9: Darstellungs-Kugeln treffen nur Wasser (Wassersäule) – nie Bauwerke, Bosse oder Ziele
       if (b.fake) {
+        // 4.9.8a-Fix: auch Darstellungs-Kugeln schlagen an Land als Erde/Stein ein, nie als Wasser
+        if (b.life > 0 && this.landImpact(p)) b.life = 0;
         if (b.life > 0 && p.y < this.env.heightAt(p.x, p.z)) {
           b.life = 0;
           audio.play('splash', 0.8, p);
@@ -2584,6 +2590,9 @@ export class NavalSystem {
         this.overlay.number(p.clone().setY(p.y + 1.5), Math.round(b.dmg), 'hit');
         this.hooks.hitstop(0.03);
       }
+      // 4.9.8a-Fix: Boden, Fels, Dach oder Steg über dem Wasser zuerst – dort gibt es keine Wassersäule (vorher prüfte die Kugel nur die
+      // Meereshöhe und ließ mitten auf Ankerglück Fontänen aufsteigen)
+      if (b.life > 0 && this.landImpact(p)) b.life = 0;
       if (b.life > 0 && p.y < this.env.heightAt(p.x, p.z)) {
         b.life = 0;
         audio.play('splash', 0.9, p);
@@ -2595,6 +2604,38 @@ export class NavalSystem {
       if (b.life <= 0) b.mesh.removeFromParent();
     }
     keepIf(this.balls, (b) => b.life > 0);
+  }
+
+  /** Einschläge an Land seit dem Start (Prüfungen: Kanonen auf Ankerglück lösen nur diese aus, keine Wassersäule) */
+  readonly landHits = { land: 0, pier: 0 };
+
+  /**
+   * 4.9.8a-Fix: Kugel trifft Gelände, Dach oder Steg über der Wasserlinie? Dann Erd-/Stein- bzw. Holz-Einschlag (Klang `landhit`/`woodImpact`,
+   * Erdbrocken, Funken, Staub) und true. Unter Wasser liegender Grund zählt nicht (dort schlägt sie ins Wasser).
+   */
+  private landImpact(p: Vector3): boolean {
+    const gh = this.ground.height(p.x, p.z, p.y);
+    if (!(gh > -1e6) || p.y > gh + 0.1) return false;
+    if (gh < this.env.heightAt(p.x, p.z) - 0.05) return false;
+    const y = gh + 0.15;
+    const near = this.player ? Math.hypot(p.x - this.player.x, p.z - this.player.z) < FAR_FX : true;
+    if (!this.ground.islandAt(p.x, p.z)) {
+      // Steg: Bohlen splittern
+      this.landHits.pier++;
+      audio.play('woodImpact', 0.9, p);
+      if (near) this.debris?.splinters(p.x, y, p.z, 0, 1, 10, PIER_WOOD);
+      this.smoke?.puff(p.x, y + 0.6, p.z, { n: 1, size: 1, grow: 3, life: 1.4, tone: 0.7, vy: 2, spread: 0.4, rise: 0.4, alpha: 0.4, wind: 0.6 });
+      return true;
+    }
+    this.landHits.land++;
+    audio.play('landhit', 1, p);
+    if (near) {
+      // Erdbrocken nach oben, Steinfunken, dann eine Staubwolke in Bodenfarbe
+      this.sparks.emit(16, p.x, y, p.z, { speed: 5, up: 7, life: 1, color: DIRT_COL, gravity: 16, spread: 0.6 });
+      this.sparks.emit(6, p.x, y, p.z, { speed: 7, up: 3, life: 0.35, color: STONE_SPARK, gravity: 8, spread: 0.3 });
+    }
+    this.smoke?.puff(p.x, y + 0.8, p.z, { n: near ? 3 : 1, size: 1.6, grow: 6, life: 2.6, tone: 0.62, vy: 2.5, spread: 1, rise: 0.2, drag: 2, alpha: 0.6, wind: 0.6 });
+    return true;
   }
 
   private hitShip(s: Ship, b: Ball, local: Vector3, sailHit: boolean) {

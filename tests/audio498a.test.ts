@@ -88,9 +88,9 @@ describe('Klangdateien 4.9.8a (ElevenLabs)', () => {
     clips: Record<string, { sid: string; loop: boolean; channels: number; kbps: number; bytes: number; dur: number; leadMs: number; truePeak: number }>;
   };
 
-  it('68 Clips, alle Dateien da, zusammen ≤ 2,5 MB; Vorlauf < 15 ms, True Peak ≤ −1 dBTP; Schleifen 6 s mit Überblendung', () => {
+  it('78 Clips (4.9.8a-Fix: +10), alle Dateien da, zusammen ≤ 2,5 MB; Vorlauf < 15 ms, True Peak ≤ −1 dBTP; Schleifen 6 s mit Überblendung', () => {
     const clips = Object.entries(rep.clips);
-    expect(clips).toHaveLength(68);
+    expect(clips).toHaveLength(78);
     expect(rep.missing).toEqual([]);
     expect(rep.total).toBeLessThanOrEqual(2.5 * 1024 * 1024);
     let bytes = 0;
@@ -100,9 +100,10 @@ describe('Klangdateien 4.9.8a (ElevenLabs)', () => {
       bytes += statSync(f).size;
       expect(c.leadMs, name).toBeLessThan(15);
       expect(c.truePeak, name).toBeLessThanOrEqual(-1);
-      // Bitraten: Raumquellen mono 80 kbps, Flächen stereo 96 – 112 kbps, Oberfläche 64 kbps
-      if (c.channels === 1) expect([64, 80], name).toContain(c.kbps);
+      // Bitraten: Raumquellen mono 80 kbps (4.9.8a-Fix: harte Einschläge 96), Flächen stereo 96 – 112 kbps, Kanonen 128, Oberfläche 64 kbps
+      if (c.channels === 1) expect([64, 80, 96], name).toContain(c.kbps);
       else expect(c.kbps, name).toBeGreaterThanOrEqual(96);
+      if (c.sid === 's.cannon') expect(c.kbps, name).toBe(128);
       if (c.loop) expect(c.dur, name).toBeGreaterThanOrEqual(5.5);
     }
     expect(bytes).toBe(rep.total);
@@ -117,7 +118,11 @@ describe('Klangdateien 4.9.8a (ElevenLabs)', () => {
       expect(['music', 'ambience', 'sfx', 'voice', 'ui']).toContain(s.bus);
     }
     for (const id of ['s.cannon', 'w.thunder', 'k.hit', 'k.parry', 'z.gull', 'z.creak', 'u.coins']) expect(m498.sounds[id].files.length, id).toBeGreaterThanOrEqual(2);
-    for (const id of ['z.surf', 'z.fountain', 'z.fire', 'z.tavern', 'z.cathedral', 'z.day', 'z.night', 'w.rain_soft', 'w.rain_heavy', 'w.wind_storm', 's.creak']) expect(m498.sounds[id].loop, id).toBe(true);
+    for (const id of ['z.surf', 'z.fountain', 'z.fire', 'z.tavern', 'z.cathedral', 'z.day', 'z.night', 'w.rain_soft', 'w.rain_heavy', 'w.wind_deep', 's.creak', 's.sea', 's.bow', 's.sailwind']) expect(m498.sounds[id].loop, id).toBe(true);
+    // 4.9.8a-Fix: das pfeifende Sturm-Bett ist weg; Böen sind Einzelklänge, Kanonen stereo
+    expect(m498.sounds['w.wind_storm']).toBeUndefined();
+    expect(m498.sounds['w.gust'].loop).toBe(false);
+    expect(m498.sounds['s.cannon'].files).toHaveLength(3);
   });
 
   it('Mitwirkende nennen ElevenLabs', () => {
@@ -383,7 +388,7 @@ describe('Keine Sprachaufnahmen, keine Synthese, keine alten Dateien', () => {
       for (const r of man.rooms) if (r.bed) used.add(r.bed);
       used.add(man.day.sound); used.add(man.night.sound);
     }
-    for (const id of ['z.surf', 'w.wind_storm', 'w.rain_soft', 'w.rain_heavy', 's.creak', 'w.thunder', 'w.strike', 'amb.hull']) used.add(id);
+    for (const id of ['z.surf', 'w.wind_deep', 'w.gust', 's.sea', 's.bow', 's.sailwind', 'w.rain_soft', 'w.rain_heavy', 's.creak', 'w.thunder', 'w.strike', 'amb.hull']) used.add(id);
     for (const id0 of used) {
       expect(id0.startsWith('voice.'), id0).toBe(false);
       const id = resolveSound(id0);

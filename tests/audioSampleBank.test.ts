@@ -160,13 +160,17 @@ describe('Silent-Mock (Headless ohne Audio-Hardware): Verdrahtung ohne Klang', (
     audio.kinoImpact('kosmos.u', -1, undefined, false, 1);
     expect(n('ult.beat1')).toBe(1);
     expect(n('ult.subpunch')).toBe(1);
-    expect(n('ult.ring')).toBe(1);
+    // 4.9.8a-Fix: Wucht-Schicht statt Klingen-Glocke (kein „Ding-Dong“ beim Ultimate)
+    expect(n('k.cutin')).toBe(1);
+    expect(n('ult.ring')).toBe(0);
     expect(bank.stats.ducks - ducks).toBe(2);
     expect(bank.stats.silences - sil).toBe(1);
     audio.power('feuer', 1);
     audio.power('licht', 1);
     expect(n('magic.element')).toBe(1);
-    expect(n('magic.lightrune')).toBe(1);
+    // 4.9.8a-Fix: der Licht-Impuls ersetzt den Lichtrunen-Glockenschlag
+    expect(n('k.cast_light')).toBe(1);
+    expect(n('magic.lightrune')).toBe(0);
   });
 });
 

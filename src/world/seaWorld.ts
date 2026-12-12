@@ -3644,7 +3644,7 @@ export class SeaWorld {
 
   /**
    * 4.9.8a: Ort der Spielfigur für das Insel-Klangbild (`audio.setPlace`): an Land = zu Fuß und nicht an Deck; Insel = nächste innerhalb
-   * r + 80 m (Ursprung wie die Stadt-Daten); Innenraum über die Raum-Abfrage der Stadt; Uhrzeit. Schreibt in `out` (nichts Neues je Bild).
+   * r + 160 m (Ursprung wie die Stadt-Daten); Innenraum über die Raum-Abfrage der Stadt; Uhrzeit. Schreibt in `out` (nichts Neues je Bild).
    */
   soundPlace(out: SoundPlace): SoundPlace {
     const f = this.mode === 'foot' ? this.foot : null;
@@ -3656,7 +3656,8 @@ export class SeaWorld {
       const e = Math.hypot(d.x - x, d.z - z) - d.r;
       if (e < bd) { bd = e; best = d; }
     }
-    if (best && bd < 80) {
+    // 4.9.8a-Fix: auch vom Wasser aus bis r + 160 m (die Küsten-Brandung hängt am echten Abstand zur Wasserlinie, nicht am Kreis)
+    if (best && bd < 160) {
       const isl = this.soundIsland;
       isl.id = best.id; isl.x = best.x; isl.z = best.z; isl.r = best.r;
       out.island = isl;
@@ -7825,6 +7826,8 @@ export class SeaWorld {
     this.glow.update(frameDt, cam, this.glowNight, env.weather.p.rain);
     // Lebendiges Meer: Schaumlinien der Strömungen, Horizont-Signale, Wolken- und Nebelwände (nicht im Titelbild und im Raid)
     this.seaEvents?.render(frameDt, cam, pal.sunVis * (1 - env.weather.p.grey * 0.6), !inMenu && !this.raid);
+    // 4.9.8a-Fix: unter Decken (Kathedrale, Taverne, Schmiede, Höhle, Kapitänskajüte) fällt kein Regen – Anteil = geglättete Innenraum-Kamera
+    env.weather.indoor = this.mode === 'foot' && !inMenu ? (this.deckGround?.inCabin ? 1 : this.roomK.value) : 0;
     env.render(cam, this.focus);
   }
 

@@ -37,6 +37,10 @@ const RAIN_LAYERS = [
 ] as const;
 
 const WHITE = new Color(1, 1, 1);
+/** 4.9.8a-Fix Blitze: Lebensdauer mit Nachblitzen (s), Anteil im Bild und halber Bogen um die Blickrichtung */
+export const BOLT_LIFE = 0.62;
+export const BOLT_IN_VIEW = 0.75;
+export const BOLT_VIEW_HALF = (40 * Math.PI) / 180;
 
 interface RainLayer { mesh: Mesh; geo: InstancedBufferGeometry; mat: ShaderMaterial; share: number; alpha: number }
 
@@ -70,6 +74,21 @@ export class Weather {
   cellsDrive = false;
   /** Wird bei jedem Blitz aufgerufen (Donner kommt in Meilenstein 8) */
   onLightning: (pos: Vector3) => void = () => {};
+  /**
+   * 4.9.8a-Fix: Innenraum-Anteil 0 … 1 (geglättet, setzt die Seewelt je Bild aus der Innenraum-Kamera): unter Kathedrale, Taverne, Schmiede,
+   * Höhle und Kajüte fällt kein Regen – ab 0,98 sind die Tropfen ganz aus, dazwischen blenden Menge und Deckkraft weich
+   */
+  indoor = 0;
+  /** Zahl der gezeichneten Regentropfen im letzten Bild (Prüfungen: 0 in Innenräumen) */
+  dropsDrawn = 0;
+  /** Blitze seit dem Start (Prüfungen) */
+  bolts = 0;
+  /**
+   * 4.9.8a-Fix: Blickrichtung der Kamera (Wasserebene, gesetzt in `render`): drei von vier Blitzen schlagen in einem Bogen von ±40° vor der
+   * Kamera ein – vorher fiel jeder Blitz in eine zufällige Richtung, vier von fünf außerhalb des Bilds
+   */
+  private viewX = 0;
+  private viewZ = 1;
 
   private changeTimer = 240;
   private boltTimer = 5;
@@ -84,6 +103,8 @@ export class Weather {
   private maxDrops = 3000;
   private bolt: Mesh;
   private boltLife = 0;
+  /** Nachblitze: die Entladung flackert 2 – 3 Mal nach (Zeiten in s ab dem Einschlag) */
+  private reStrobe = [0, 0, 0];
 
   constructor(scene: Scene) {
     this.p = { ...this.paramsOf('klar') };
@@ -198,8 +219,13 @@ export class Weather {
     }
     this.flash = Math.max(0, this.flash - dt * 4);
     if (this.boltLife > 0) {
+      const age = BOLT_LIFE - this.boltLife;
       this.boltLife -= dt;
-      (this.bolt.material as MeshBasicMaterial).opacity = this.boltLife > 0.12 ? (Math.random() < 0.3 ? 0.4 : 1) : this.boltLife / 0.12;
+      // Hauptschlag, dann 2 – 3 Nachblitze (Kanal brennt neu) und ein weiches Verglimmen
+      let op = this.boltLife < 0.14 ? Math.max(0, this.boltLife / 0.14) : 0.55;
+      if (age < 0.08) op = 1;
+      for (const t of this.reStrobe) if (t > 0 && age >= t && age < t + 0.06) { op = 1; this.flash = Math.max(this.flash, 0.75); }
+      (this.bolt.material as MeshBasicMaterial).opacity = op;
       if (this.boltLife <= 0) this.bolt.visible = false;
     }
   }
@@ -212,9 +238,10 @@ export class Weather {
     return 'klar';
   }
 
-  /** Blitz in sicherer Entfernung vom Spieler */
+  /** Blitz in sicherer Entfernung vom Spieler – meist im Bild (±40° um die Blickrichtung), sonst irgendwo rundum */
   private strike(focus: Vector3) {
-    const a = Math.random() * Math.PI * 2;
+    const view = Math.atan2(this.viewZ, this.viewX);
+    const a = Math.random() < BOLT_IN_VIEW ? view + (Math.random() * 2 - 1) * BOLT_VIEW_HALF : Math.random() * Math.PI * 2;
     const d = 160 + Math.random() * 380;
     this.strikeAt(focus, focus.x + Math.cos(a) * d, focus.z + Math.sin(a) * d);
   }
@@ -230,22 +257,42 @@ export class Weather {
       p.y = Math.max(0, p.y);
       pts.push(p);
     }
-    // Band aus Dreiecken, quer zur Blickrichtung zum Spieler
+    // 4.9.8a-Fix: zwei Seitenäste vom oberen Drittel (sichtbarer Blitz statt einer dünnen Linie)
+    const branches: Vector3[][] = [];
+    for (let b = 0; b < 2; b++) {
+      const from = pts[Math.min(pts.length - 2, 2 + Math.floor(Math.random() * Math.max(1, pts.length / 3)))];
+      const ang = Math.random() * Math.PI * 2, br: Vector3[] = [from.clone()];
+      let q = from.clone();
+      for (let i = 0; i < 4 + Math.floor(Math.random() * 3); i++) {
+        q = q.clone().add(new Vector3(Math.cos(ang) * (8 + Math.random() * 10), -10 - Math.random() * 10, Math.sin(ang) * (8 + Math.random() * 10)));
+        br.push(q);
+      }
+      branches.push(br);
+    }
+    // Band aus Dreiecken, quer zur Blickrichtung zum Spieler (Hauptkanal 2,4 → 0,9 m halbe Breite, Äste schmaler)
     const side = new Vector3(-(base.z - focus.z), 0, base.x - focus.x).normalize();
     const pos: number[] = [];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const w0 = 1.6 * (1 - i / pts.length) + 0.4;
-      const w1 = 1.6 * (1 - (i + 1) / pts.length) + 0.4;
-      const a0 = pts[i].clone().addScaledVector(side, -w0), b0 = pts[i].clone().addScaledVector(side, w0);
-      const a1 = pts[i + 1].clone().addScaledVector(side, -w1), b1 = pts[i + 1].clone().addScaledVector(side, w1);
-      pos.push(...a0.toArray(), ...b0.toArray(), ...a1.toArray(), ...b0.toArray(), ...b1.toArray(), ...a1.toArray());
-    }
+    const band = (P: Vector3[], wTop: number, wEnd: number) => {
+      for (let i = 0; i < P.length - 1; i++) {
+        const w0 = wTop * (1 - i / P.length) + wEnd;
+        const w1 = wTop * (1 - (i + 1) / P.length) + wEnd;
+        const a0 = P[i].clone().addScaledVector(side, -w0), b0 = P[i].clone().addScaledVector(side, w0);
+        const a1 = P[i + 1].clone().addScaledVector(side, -w1), b1 = P[i + 1].clone().addScaledVector(side, w1);
+        pos.push(...a0.toArray(), ...b0.toArray(), ...a1.toArray(), ...b0.toArray(), ...b1.toArray(), ...a1.toArray());
+      }
+    };
+    band(pts, 2.4, 0.9);
+    for (const br of branches) band(br, 0.9, 0.3);
     this.bolt.geometry.dispose();
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
     this.bolt.geometry = g;
     this.bolt.visible = true;
-    this.boltLife = 0.32;
+    this.boltLife = BOLT_LIFE;
+    this.reStrobe[0] = 0.13 + Math.random() * 0.05;
+    this.reStrobe[1] = 0.26 + Math.random() * 0.08;
+    this.reStrobe[2] = Math.random() < 0.5 ? 0.42 + Math.random() * 0.06 : 0;
+    this.bolts++;
     this.flash = 1;
     // 4.9.8a: Donner aus der Richtung des Einschlags mit der Laufzeit des Schalls (343 m/s), nah dazu das Krachen; im Menü still
     audio.lightning(x, z);
@@ -254,7 +301,12 @@ export class Weather {
 
   /** Darstellung (jeder Frame); `look` = Licht und Nebel der Umgebung (ohne: neutrales Bläulichweiß) */
   render(time: number, camera: Camera, look?: RainLook) {
-    const rainK = MathUtils.clamp(this.p.rain, 0, 1);
+    // Blickrichtung für die Blitz-Wahl (ohne neue Objekte: Spalte 2 der Kameramatrix zeigt nach hinten)
+    const me = camera.matrixWorld.elements, vx = -me[8], vz = -me[10], vl = Math.hypot(vx, vz);
+    if (vl > 1e-3) { this.viewX = vx / vl; this.viewZ = vz / vl; }
+    // 4.9.8a-Fix: drinnen kein Regen (Menge und Deckkraft blenden mit dem Innenraum-Anteil, ab 0,98 ganz aus)
+    const inK = MathUtils.clamp(this.indoor, 0, 1);
+    const rainK = MathUtils.clamp(this.p.rain, 0, 1) * (inK >= 0.98 ? 0 : 1 - inK);
     const total = Math.round(this.maxDrops * rainK);
     const visible = total > 10;
     const dt = this.lastT < 0 ? 0 : MathUtils.clamp(time - this.lastT, 0, 0.1);
@@ -271,10 +323,12 @@ export class Weather {
       this.drift.x += windX * dt; this.drift.z += windZ * dt;
       // Zähler bleiben unbegrenzt (eine Stunde Dauerregen sind ~10^5 m, Float32 löst dort noch auf 1 cm auf); ein Rücksetzen würde den Regen springen lassen
     }
+    let drawn = 0;
     for (const L of this.layers) {
       L.mesh.visible = visible;
       if (!visible) continue;
       L.geo.instanceCount = Math.min(MAX_DROPS, Math.round(total * L.share));
+      drawn += L.geo.instanceCount;
       const u = L.mat.uniforms;
       u.uFall.value = this.fall;
       u.uTime.value = time;
@@ -285,5 +339,6 @@ export class Weather {
       u.uColor.value.copy(this.tint);
       if (look) { u.uSunDir.value.copy(look.sunDir); u.uSunK.value = look.sunK; }
     }
+    this.dropsDrawn = drawn;
   }
 }

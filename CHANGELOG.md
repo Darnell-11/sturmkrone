@@ -1,5 +1,102 @@
 # Was ist neu
 
+## 4.9.8a-Fix – Brandung nur an der Küste, Hochsee-Klang, Gewitter, tiefer Wind, keine Glocken (12.12.2026)
+
+**Was du hörst und siehst**
+- **Brandung nur dort, wo Wasser auf Land trifft:** Am Kai und am Strand rauscht sie voll (bis 18 m), dann wird sie leiser und dumpfer. Ab 65 m ist sie ganz still, landeinwärts genauso wie draußen auf dem Wasser. Mitten auf Ankerglück hörst du keine Brandung mehr.
+- **Auf See klingt es nach Segeln:**
+  - eine Bugwelle, die mit der Fahrt lauter und heller rauscht,
+  - der Wind in den Segeln,
+  - knarrende Planken und Takelage,
+  - das offene Meer.
+- **Tiefer Wind statt Pfeifen:** ein breites, ruhiges Wind-Grundbett. Dazu kommen bei Wind nur selten weiche Böen, mit 12 – 30 s Pause und jedes Mal anders in Höhe und Stärke.
+- **Gewitter, das man sieht und hört:**
+  - Die Blitze fallen meist ins Blickfeld. Sie sind breiter, verästelt und blitzen zwei- bis dreimal nach.
+  - Der Donner kommt aus ihrer Richtung, so viel später, wie der Schall braucht. Nah kracht er, fern grollt er tief.
+  - Der Donner ist jetzt ein echter Effekt und versinkt nicht mehr in der Atmosphäre.
+- **Kanonen auf die Insel:** Einschläge an Land werfen Erde, Steinfunken und Staub auf, auf Stegen splittert Holz. Wasserfontänen gibt es nur noch im Wasser.
+- **Kein Regen in Gebäuden:** In Taverne, Kathedrale, Schmiede und Kajüte fällt kein Tropfen.
+- **Keine Glocken mehr bei Fähigkeiten:** Das „Ding-Dong“ bei Ultimate-Einblendungen, Einschlägen, Licht- und Priester-Künsten und dem Säbel-Ultimate ist durch kurze, geerdete Wucht- und Licht-Impulse ersetzt. Auch der Truppenbefehl klingt jetzt nach Signalhorn statt Glocke.
+- **Klare Rangfolge im Mix:**
+  - Kanonen (drei neue, tiefe Schüsse in Stereo), Donner und Einschläge stehen rund 13 LU über der Atmosphäre.
+  - Nahkampf, Schritte und Oberfläche liegen gestaffelt darunter.
+  - Der Abschluss-Begrenzer fängt nur noch Übersteuerung ab und glättet keine Treffer mehr.
+  - Jeder Menü-Klick endet in völliger Stille.
+- **Kein stummer erster Klang mehr:** Direkt nach „Welt betreten“ lädt das Spiel still alle Welt-Klänge vor. Der erste Donner, die erste Kanone und der erste Hieb sind sofort zu hören.
+- **Ruhigere Nacht:** ein neues, rauschfreies Nacht-Bett.
+
+**Ursachen**
+1. **Brandung auf der ganzen Insel:**
+   - Das Hafen-Bett (eine Aufnahme mit Wellen) spielte bis 320 m vom Hafen, also über ganz Ankerglück.
+   - Kanonenkugeln prüften nur die Wasserhöhe; jede Kugel, die unter Meereshöhe fiel, löste eine Wasserfontäne aus, auch auf Land.
+   - Regen wurde um die Kamera gezeichnet, ohne Gebäude zu kennen.
+2. **Strand-Brandung auf offener See:** Das Meer-Bett auf See war die Strand-Aufnahme `z.surf`. Die Bugwelle war angelegt, wurde aber nie benutzt.
+3. **Gewitter ohne Blitz und Donner:**
+   - Blitze fielen in eine zufällige Richtung (nur rund jeder fünfte war im Bild) und waren dünn und kurz (0,32 s).
+   - Donner und Einschlag waren nicht vorgeladen, deshalb blieb der erste stumm.
+   - Der Donner lag auf dem Umgebungs-Bus auf Bett-Pegel: verdeckt und mitgeduckt.
+4. **Pfeifender Wind:** Für Sturm und Segelwind lief dieselbe pfeifende Sturm-Schleife.
+5. **Ausklang, Pegel und erster Klang:**
+   - Die UI-Rohdateien endeten mit Rauschen.
+   - Kanonen waren Mono mit 80 kbit/s bei −12 LUFS.
+   - Ein −14-dB-Kompressor (4:1) bügelte Treffer flach.
+   - Alle Gruppen lagen innerhalb von etwa 10 LU.
+   - Welt-Klänge luden erst beim ersten Gebrauch.
+6. **„Ding-Dong“:**
+   - `ult.ring` (zwei Tonhöhen, gemessen: Tonanteil 1,0, Nachklingen 3,3 s) lief bei jeder Ultimate-Einblendung, jedem Kino-Einschlag und als Schicht des Treffer-Knalls.
+   - Der Lichtrunen-Glockenschlag (0,99 / 2,0 s) lief bei Licht und Priester, der glockige Säbel-Nachhall (0,94 / 1,4 s) beim Säbel-Ultimate.
+
+**Technik**
+- **Klänge:** 10 neue und 7 neu erzeugte Clips (ElevenLabs, 1 162 Credits, frei 4 463). Dazu kommt die Neu-Mischung aller 78 Clips (1 984 KB). Erzeugt mit `scripts/audio/elevenlabs_498a_fix.py`, gemischt mit `build_498a_audio.py`:
+  - Pegel stecken in den Dateien, alle `gainDb` sind 0.
+  - Schwere Treffer laufen über `squeeze`/`limit`.
+  - UI-Klicks bekommen `clean_tail`.
+  - Neu: `w.wind_deep`, `w.gust`, `s.sea`, `s.bow`, `s.sailwind`, `s.landhit`, `k.cast_light`, `k.cutin`, dazu neue `s.cannon`, `z.night`, `u.click`, `u.hover`.
+  - `RETIRED_SOUNDS` leitet `w.wind_storm`, `ult.ring` und `magic.lightrune` um.
+- **`islandSoundscape.ts`:**
+  - Die Küstenblende gilt jetzt auch vom Wasser aus, die Brandung ist nur noch eine Raumquelle an der Wasserlinie.
+  - Neue Betten `sea`/`bow`/`sail`/`wind`, Böen über `SOUNDSCAPE.gust*`.
+  - Schleifen starten nur mit entschlüsseltem Puffer.
+  - `SeaWorld.soundPlace` meldet die Insel bis r + 160 m.
+- **Begrenzer und Vorwärmen:** `BANK.limiter` ersetzt den Kompressor, `BANK_PRELOAD` umfasst alle Welt-Klänge.
+- **`audio.ts`:**
+  - `lightning` auf dem Effekt-Bus.
+  - Neuer Auslöser `landhit`.
+  - `BELL_SOUNDS` ist aus allen Kampf-Auslösern und Klassen-Klängen entfernt.
+- **`weather.ts`:** `indoor`, `dropsDrawn`, Blitze im Blickfeld (`BOLT_IN_VIEW` 75 %, ±40°), `BOLT_LIFE` 0,62 s mit Nachblitzen.
+- **`naval.ts`:** `landImpact` (Erde/Stein bzw. Holz) vor der Wasserprüfung, auch für Mitspieler-Salven.
+- **Prüfung im Build** (1440 × 900 bzw. 1280 × 800, Klang live):
+  - Brandung und Hafen-Bett:
+    - im Inselinneren 79 – 89 m von der Küste: 0, Brandungs-Stimme aus;
+    - auf dem Wasser 93 – 196 m vor Ankerglück: 0;
+    - auf offener See: 0.
+  - Hochsee bei Fahrt 0 / 4 / 13 m/s:
+    - Bugwelle 0,01 / 0,32 / 0,92;
+    - Tiefpass 1,4 / 2,8 / 13,4 kHz;
+    - Segelwind 0,15 / 0,25 / 0,49.
+  - Kanonen: 6 Breitseiten auf Ankerglück ergaben 3 Erd-Einschläge und 0 Fontänen an Land. Ein Steg-Treffer splittert Holz.
+  - Regen: Taverne und Kathedrale 0 Tropfen, draußen 14 768.
+  - Gewitter: 12 Blitze in 45 s, 7 von 8 mitgeschriebenen im Blickfeld. Jeder Donner kommt auf dem Effekt-Bus aus der Richtung des Blitzes, mit Laufzeit gleich Entfernung ÷ 343 m/s (0,49 – 1,56 s, Abweichung ≤ 0,02 s).
+  - Alle 14 UI-Dateien enden nach dem Browser-Decoder in exakter Stille (−∞ dB).
+  - Kanonen: Spitze −1,2 bis −2,3 dBFS, lauteste 0,4 s −11,1 bis −12,1 dB RMS. Betten: Spitze −7,6 bis −10,4 dBFS, 0,4 s −20,3 bis −23,9 dB RMS. Lautheit: −9,0 LUFS-M gegen −22,0 bis −24,4 LUFS, Abstand ≥ 12 LU.
+  - 72 Auslöser nach dem Vorwärmen: 0 stumm, 0 Glocken. Nach „Welt betreten“ gibt es keinen stummen Auslöser mehr.
+  - Warmstart 4,61 | 4,67 | 5,48 s.
+  - Programme 88 / 99 / 110.
+  - Hafen-RAM 653 MB, Hafen-Dateien 48,2 MB.
+  - Bis zum Hauptmenü nur 3 Menü-Klicks (6,9 KB), 0 Welt-Bytes. Nach „Welt betreten“ 135 Klang-Dateien mit 3,8 MB, davon 63 MB entschlüsselt im Bereich `audio:world`.
+  - Bildzeiten, abwechselnd mit dem Live-Stand gemessen (Fix | Live, ms):
+
+    | Ort | Fix | Live |
+    |---|---|---|
+    | Markt | 6,6 | 6,8 |
+    | Kai | 7,1 | 7,1 |
+    | Steg | 7,6 | 7,6 |
+    | Steg-Bar | 7,4 | 7,5 – 10,4 |
+    | Taverne | 5,4 | 5,1 |
+    | Kathedrale | 5,4 | 5,6 |
+
+  - 0 Fehler, 0 HTTP ≥ 400; 655 / 655 geschützte Dateien bit-gleich; 1 894 Tests in 96 Dateien grün, `tsc` ohne Fehler.
+
 ## 4.9.8a – Echter 3D-Klang und das Klangbild von Ankerglück (12.12.2026)
 
 **Was du hörst**

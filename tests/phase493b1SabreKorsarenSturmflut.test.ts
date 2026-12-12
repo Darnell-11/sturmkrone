@@ -20,7 +20,7 @@ import { ULTIMATE_CINEMATICS, UltimateCinematics, awayYaw, makeAnchors, reachTar
 import { ULTIMATES } from '../src/data/cataclysms';
 import { cleanAct } from '../src/net/mmoProtocol';
 import { BANK_PRELOAD, resolveSound } from '../src/audio/AudioSampleBank';
-import { classSounds } from '../src/audio/audio';
+import { BELL_SOUNDS, classSounds } from '../src/audio/audio';
 import { GLB_MODELS, SABRE_KIT_MODELS, START_MODELS } from '../src/entities/character/gear/glbGear';
 import { CORE_VFX_FILES, VFX_MESH_FILES } from '../src/graphics/vfxMeshes';
 
@@ -393,7 +393,9 @@ describe('Klang-Vertrag und Kit auf Abruf', () => {
     expect(vite).toContain("'**/models/vfx/vfx_sabre_flurry_arcs.glb'");
     // nur die Klasse Säbel lädt die Klänge ihres Kits
     const sabre = classSounds('saebel');
-    for (const id of SABRE_SOUNDS) expect(sabre).toContain(id);
+    // 4.9.8a-Fix: der glockige Nachhall des Ultimates (`sabre_ult_slash_burst`) lädt nicht mehr – das Ultimate klingt mit Wucht statt Glocke
+    for (const id of SABRE_SOUNDS) expect(sabre.includes(id), id).toBe(!BELL_SOUNDS.includes(id));
+    expect(sabre).not.toContain('sabre_ult_slash_burst');
     expect(sabre).not.toContain(`voice.${SABRE_VOICE}`);
     for (const st of ['sturmfaust', 'zweihaender', 'feuer']) for (const id of classSounds(st)) expect(/sabre_|sturmflut/.test(id), `${st}: ${id}`).toBe(false);
   });
