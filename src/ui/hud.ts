@@ -106,6 +106,8 @@ export class Hud {
   onFaji: () => void = () => {};
   onPause: () => void = () => {};
   onMap: () => void = () => {};
+  /** 4.9.7b: Knopf „Optionen“ oben rechts */
+  onOptions: () => void = () => {};
   onContext: (down: boolean) => void = () => {};
   /** Befehl an Offiziere und Trupps (Knöpfe der Befehlstafel, auch am Handy) */
   onCommand: (c: CommandState) => void = () => {};
@@ -154,11 +156,13 @@ export class Hud {
       <div class="hud-tc"></div>
       <div class="hud-tr">
         <div class="hud-btns">
-          <button class="icon-btn hud-faji" aria-label="Faji-Baum"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.4L21 9l-5.2 4.3L17.6 20 12 16.3 6.4 20l1.8-6.7L3 9l6.8-.6z"/></svg><b class="badge" hidden>0</b></button>
-          <button class="icon-btn hud-pause" aria-label="Pause"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
+          <button class="icon-btn hud-map" aria-label="Weltkarte (M)" title="Weltkarte · M"><svg viewBox="0 0 24 24"><path d="M3 6.2 8.6 4l6.8 2.4L21 4.2v13.6L15.4 20l-6.8-2.4L3 19.8zM8.6 5.8v10.3l6.8 2.4V8.2z"/></svg></button>
+          <button class="icon-btn hud-faji" aria-label="Klassenbaum (N)" title="Klassenbaum · N"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.4L21 9l-5.2 4.3L17.6 20 12 16.3 6.4 20l1.8-6.7L3 9l6.8-.6z"/></svg><b class="badge" hidden>0</b></button>
+          <button class="icon-btn hud-opts" aria-label="Optionen" title="Optionen"><svg viewBox="0 0 24 24"><path d="M10.6 2h2.8l.5 2.6 1.9.8 2.2-1.5 2 2-1.5 2.2.8 1.9 2.7.5v2.8l-2.7.5-.8 1.9 1.5 2.2-2 2-2.2-1.5-1.9.8-.5 2.8h-2.8l-.5-2.8-1.9-.8-2.2 1.5-2-2 1.5-2.2-.8-1.9L2 13.4v-2.8l2.6-.5.8-1.9-1.5-2.2 2-2 2.2 1.5 1.9-.8zM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/></svg></button>
+          <button class="icon-btn hud-pause" aria-label="Pause (Esc)" title="Pause · Esc"><svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.6" height="14"/><rect x="13.9" y="5" width="3.6" height="14"/></svg></button>
         </div>
-        <button class="hud-mini" aria-label="Karte und Logbuch"><canvas></canvas></button>
-        <div class="hud-quest panel" hidden><div class="q-arrow">➤</div><div class="q-body"><b class="q-title"></b><span class="q-step"></span><i class="q-bar" hidden><s></s></i><em class="q-hint">L · Auftragsbuch</em></div></div>
+        <button class="hud-mini" aria-label="Weltkarte öffnen"><canvas></canvas><i class="mini-north" aria-hidden="true">N</i></button>
+        <div class="hud-quest" hidden><i class="q-mark" aria-hidden="true"></i><div class="q-body"><b class="q-title"></b><span class="q-step"></span><i class="q-bar" hidden><s></s></i><em class="q-hint">L · Auftragsbuch</em></div><div class="q-nav"><i class="q-arrow" aria-hidden="true"></i><b class="q-dist"></b></div></div>
       </div>
       <div class="hud-ml"></div>
       <div class="hud-bl"></div>
@@ -199,6 +203,8 @@ export class Hud {
     this.q('.hud-pause').addEventListener('click', () => this.onPause());
     this.q('.hud-faji').addEventListener('click', () => this.onFaji());
     this.q('.hud-mini').addEventListener('click', () => this.onMap());
+    this.q('.hud-map').addEventListener('click', () => this.onMap());
+    this.q('.hud-opts').addEventListener('click', () => this.onOptions());
     // Erklärung zu Segel-% und Crew-%: am PC beim Überfahren, am Handy per Antippen
     this.shipEl.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') this.shipTip.hidden = false; });
     this.shipEl.addEventListener('pointerleave', () => { this.shipTip.hidden = true; });
@@ -490,20 +496,22 @@ export class Hud {
   setQuest(q: { title: string; step: string; angle: number | null; dist: number | null; frac?: number | null; main?: boolean } | null) {
     this.questEl.hidden = !q;
     if (!q) { this.questKey = ''; return; }
-    const step = q.dist !== null && q.dist > 25 ? `${q.step} · ${fmtDist(q.dist)}` : q.step;
+    const step = q.step;
+    const dist = q.dist !== null && q.dist > 25 ? fmtDist(q.dist) : '';
     const bar = this.q('.q-bar', this.questEl);
     const frac = q.frac ?? null;
     if (bar.hidden !== (frac === null)) bar.hidden = frac === null;
     if (frac !== null) (bar.firstElementChild as HTMLElement).style.transform = `scaleX(${frac.toFixed(2)})`;
     this.questEl.classList.toggle('main', !!q.main);
-    const key = q.title + step;
+    const key = q.title + step + dist;
     if (key !== this.questKey) {
       this.questKey = key;
       this.q('.q-title', this.questEl).textContent = q.title;
       this.q('.q-step', this.questEl).textContent = step;
+      this.q('.q-dist', this.questEl).textContent = dist;
     }
     this.put(this.arrowEl, 'visibility', q.angle === null ? 'hidden' : 'visible');
-    if (q.angle !== null) this.put(this.arrowEl, 'transform', `rotate(${(q.angle - Math.PI / 2).toFixed(2)}rad)`);
+    if (q.angle !== null) this.put(this.arrowEl, "transform", `rotate(${q.angle.toFixed(2)}rad)`);
   }
 
   setEnv(text: string) { this.text(this.envEl, text); }
@@ -530,7 +538,6 @@ export class Hud {
    * über `Game.after`), und was gerade sichtbar ist, verschwindet sofort.
    */
   private quiet = false;
-  get isQuiet() { return this.quiet; }
   setQuiet(on: boolean) {
     this.quiet = on;
     if (!on) return;

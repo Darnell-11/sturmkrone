@@ -91,12 +91,6 @@ export function chartAround(defs: readonly ChartDef[], known: Set<string>, zones
   return out.length;
 }
 
-/** Liegt der Punkt in einer kartierten Zone (für die Karte: aufgehellte Fläche)? */
-export function zoneCovers(zones: readonly ChartZone[], x: number, z: number): boolean {
-  for (let i = 0; i < zones.length; i++) if (Math.hypot(x - zones[i].x, z - zones[i].z) <= zones[i].r) return true;
-  return false;
-}
-
 /** Zustand für den Spielstand (Kennungen sortiert, damit gleiche Karten gleiche Spielstände ergeben) */
 export function chartToSave(known: ReadonlySet<string>, zones: readonly ChartZone[]): ChartState {
   return { islands: [...known].sort(), zones: zones.map((z) => ({ ...z })) };

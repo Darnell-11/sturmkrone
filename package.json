@@ -1,7 +1,7 @@
 {
   "name": "sturmkrone",
   "private": true,
-  "version": "4.9.7a",
+  "version": "4.9.7b",
   "description": "Sturmkrone 3.0 – Piratenabenteuer für Browser auf Handy und PC",
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "test": "vitest run",
-    "icons": "pwa-assets-generator",
+    "icons": "py scripts/build-icons.py",
     "mmo-server": "node server/mmoRelayServer.mjs"
   },
   "dependencies": {

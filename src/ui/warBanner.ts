@@ -68,7 +68,7 @@ export class WarBanner {
     const you = v.side
       ? `<div class="wb-you">Du kämpfst für die ${v.side === 'angreifer' ? 'Angreifer' : 'Verteidiger'} (${esc(v.side === 'angreifer' ? v.a.name : v.b.name)})${v.kp > 0 ? ` · ${v.kp} Kriegspunkte` : ''}</div>`
       : v.canJoin
-        ? `<div class="wb-join"><button class="mini brass" data-side="angreifer">Für ${esc(v.a.name)} kämpfen</button><button class="mini brass" data-side="verteidiger">Für ${esc(v.b.name)} kämpfen</button></div>`
+        ? `<div class="wb-join"><button class="mini gilt" data-side="angreifer">Für ${esc(v.a.name)} kämpfen</button><button class="mini gilt" data-side="verteidiger">Für ${esc(v.b.name)} kämpfen</button></div>`
         : '';
     const html = `<div class="wb-head"><b>${v.kind === 'belagerung' ? '⚑' : '⚔'} ${esc(v.title)}</b><span class="wb-clock">${esc(v.clock)}</span></div>
       <div class="wb-sides">${side(v.a, 'a')}<em class="wb-vs">gegen</em>${side(v.b, 'b')}</div>

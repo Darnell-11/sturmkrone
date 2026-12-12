@@ -100,12 +100,12 @@ export class InventoryScreen {
     const bar = this.h.bar();
     let actions = '';
     if (it.cat === 'cons' && it.cid) {
-      actions = `<button class="mini brass" data-a="use" data-v="${it.cid}">Benutzen</button>
+      actions = `<button class="mini gilt" data-a="use" data-v="${it.cid}">Benutzen</button>
         <span class="small soft">In die Leiste:</span>${[0, 1, 2, 3].map((i) => `<button class="mini" data-a="bar" data-v="${i}|${it.cid}" aria-label="Platz ${i + 1}">${i + 1}</button>`).join('')}`;
     } else if (it.equipped) {
       actions = it.cat !== 'armor' && it.cat !== 'weapon' ? `<button class="mini" data-a="unequip" data-v="${it.cat}">Ablegen</button>` : '<span class="small soft">Angelegt ✓</span>';
     } else {
-      actions = `<button class="mini brass" data-a="equip" data-v="${esc(it.key)}">Ausrüsten</button>`;
+      actions = `<button class="mini gilt" data-a="equip" data-v="${esc(it.key)}">Ausrüsten</button>`;
     }
     return `<div class="inv-detail" style="--c:${it.color}"><div class="inv-dhead"><span class="ic">${it.icon}</span><div><b>${esc(it.name)}</b><span class="small soft">${it.cat === 'cons' ? 'Verbrauchsgut' : SLOT_LABEL[it.cat]}${it.count !== undefined ? ` · ${it.count} Stück` : ''}</span></div></div>
       <p class="small">${esc(it.desc)}</p>${it.stat ? `<p class="small inv-stat">${esc(it.stat)}</p>` : ''}

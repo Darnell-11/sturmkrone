@@ -156,7 +156,7 @@ function choiceHtml(v: ClassView, ui: ClassUiState): string {
       <div class="cls-card-h"><span class="cls-crest">${esc(s.crest)}</span><b>${esc(s.label)}</b>${roleBadge(s.role)}</div>
       <p class="small">${esc(s.desc)}</p>
       <p class="small soft">Form I: ${esc(st.skills[0].label)} · Ultimate: ${esc(st.ultimate?.label ?? '')}</p>
-      ${v.canChoose ? `<button class="mini ${on ? 'primary' : 'brass'}" data-a="pick" data-id="${id}">${on ? 'Für immer festlegen' : 'Wählen'}</button>` : ''}</div>`;
+      ${v.canChoose ? `<button class="mini ${on ? 'primary' : 'gilt'}" data-a="pick" data-id="${id}">${on ? 'Für immer festlegen' : 'Wählen'}</button>` : ''}</div>`;
   }).join('');
   return `${head}<div class="cls-cards">${cards}</div>`;
 }
@@ -173,7 +173,7 @@ function geistHtml(v: ClassView): string {
           <div class="cls-pips">${Array.from({ length: GEIST_MAX }, (_, k) => `<span class="${k < r ? 'on' : ''}"></span>`).join('')}</div>
           <p class="small">${esc(g.desc(Math.max(1, r)))}</p>
           <p class="small soft">Rang ${r}/${GEIST_MAX} · Abklingzeit ${g.cd(Math.max(1, r))} s${r < GEIST_MAX ? ` → ${g.cd(r + 1)} s` : ''}</p>
-          ${r < GEIST_MAX ? `<button class="mini brass" data-a="geist" data-id="${i}" title="${esc(`Rang ${r + 1}: ${g.desc(r + 1)}`)}"${v.free > 0 ? '' : ' disabled'}>Rang ${r + 1} lernen (1 Punkt)</button>` : '<span class="small ok">Höchster Rang</span>'}
+          ${r < GEIST_MAX ? `<button class="mini gilt" data-a="geist" data-id="${i}" title="${esc(`Rang ${r + 1}: ${g.desc(r + 1)}`)}"${v.free > 0 ? '' : ' disabled'}>Rang ${r + 1} lernen (1 Punkt)</button>` : '<span class="small ok">Höchster Rang</span>'}
         </div></div>`;
     }).join('')}</div>`;
 }

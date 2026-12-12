@@ -1,4 +1,4 @@
-// Zeichner der Weltkarte (Taste M, Phase 4.3D): Meer, Sektoren und Gefahrenringe, Entdeckungs-Nebel, Inseln in drei Stufen (voll, schemenhafter Umriss, unsichtbar),
+// Zeichner der Weltkarte (Taste M, Phase 4.3D; 4.9.7b: Inseln, Farben und Spielerpfeil aus `ui/seaChart.ts`, derselben Zeichenlogik wie die Minikarte): Meer, Sektoren und Gefahrenringe, Entdeckungs-Nebel, Inseln in drei Stufen (voll, schemenhafter Umriss, unsichtbar),
 // Strömungen, Ereignisse, Konvois, Markt-Abzeichen und überlappungsfreie Namen. Ohne neue Objekte je Bild: die Umrechnung liest Modulvariablen
 // (kein Abschluss je Bild), Rechtecke der Beschriftung liegen im `LabelPlacer`, Abzeichen-Texte werden einmal gebaut und gemerkt.
 import type { IslandDef } from '../data/regions';
@@ -6,9 +6,11 @@ import { BORDERS, FACTIONS, SECTORS } from '../data/factions';
 import { PLAYABLE_RADIUS, WORLD_RADIUS } from '../data/world';
 import { KAISER_SITES, RINGS } from '../data/worldRings';
 import { GOOD_BY_ID, profileOf, type GoodId } from '../data/economy';
-import { drawPoi, outline, ownerRing, type MapTopo, type ShapeLike, type WorldMapData, type WorldView } from './minimap';
-import { LABEL_ZOOM, LabelPlacer, MarkClusters, TextWidths, WAR_CLUSTER_PX, WAR_LABEL_ZOOM, fitScale, labelShown, type LabelRank } from './mapView';
+import { drawPoi, type MapTopo, type ShapeLike, type WorldMapData, type WorldView } from './minimap';
+import { ANKER_ID, CHART, chartIsland, chartPlayer, chartUnknown, outline } from './seaChart';
+import { LABEL_ZOOM, LabelPlacer, MarkClusters, TextWidths, WAR_CLUSTER_PX, WAR_LABEL_ZOOM, labelShown, type LabelRank } from './mapView';
 import { isTravelPort } from '../world/fastTravel';
+import { DISCOVERY } from '../world/mapDiscovery';
 import { PARTY_COLORS } from '../data/partyMarks';
 
 /** Ebenen der Karte, einzeln ein- und ausblendbar */
@@ -121,27 +123,21 @@ let bgGrad: CanvasGradient | null = null;
 
 const RING_TINT = ['rgba(120,200,150,0.07)', 'rgba(230,200,110,0.07)', 'rgba(230,140,80,0.09)', 'rgba(200,70,70,0.11)', 'rgba(150,100,220,0.12)'] as const;
 const RING_EDGE = ['rgba(150,220,170,0.5)', 'rgba(240,215,130,0.5)', 'rgba(240,160,100,0.55)', 'rgba(225,100,100,0.6)', 'rgba(200,160,255,0.65)'] as const;
-const STORM_SEA = 'rgba(70,80,120,0.28)';
+const STORM_SEA = 'rgba(40,48,72,0.34)';
 const RING_LABEL = RINGS.map((r) => `Ring ${r.ring} · ${r.name}`);
 
 function drawOutlineIsland(ctx: CanvasRenderingContext2D, i: IslandDef, shape: ShapeLike | undefined) {
-  // Seekarten-Umriss eines Pergament-Blatts: gut erkennbare Küste mit Schraffur-Saum, keine Farben, keine Ringe, keine Namen
-  ctx.fillStyle = i.mega ? 'rgba(226,206,160,0.3)' : 'rgba(226,206,160,0.22)';
-  outline(ctx, mx, my, S, i, shape, 1); ctx.fill();
-  ctx.strokeStyle = 'rgba(244,228,186,0.85)'; ctx.lineWidth = i.mega ? 1.8 : 1.3;
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(244,228,186,0.28)'; ctx.lineWidth = 1; ctx.setLineDash([2, 4]);
-  outline(ctx, mx, my, S, i, shape, 1.22); ctx.stroke(); ctx.setLineDash([]);
+  chartUnknown(ctx, mx, my, S, i, shape);
 }
 
-const RIFT_COLOR: Record<MapTopo['rifts'][number]['kind'], string> = { kanal: '#3E86B4', sund: '#2E6F95', kluft: '#3A3530', lava: '#FF6A2A' };
+const RIFT_COLOR: Record<MapTopo['rifts'][number]['kind'], string> = { kanal: '#1f4d6b', sund: '#173d57', kluft: '#0a0d10', lava: '#d9582a' };
 
 /** Plastische Topografie bekannter Inseln: Höhenlinien der Hügel, Spalten (Kanal, Lava, Kluft, Meeresarm) mit Brücken, Stege und Hafenbuchten */
 function drawTopo(ctx: CanvasRenderingContext2D, i: IslandDef, t: MapTopo) {
   const cx = mx(i.x), cy = my(i.z);
   // Höhenlinien: je Hügel bis zu vier Ringe, höhere Hügel mehr Linien (erst ab genug Maßstab sinnvoll)
   if (S > 0.03) {
-    ctx.strokeStyle = 'rgba(110,80,44,0.42)'; ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(194,155,87,0.2)'; ctx.lineWidth = 1;
     for (let k = 0; k < t.hills.length; k++) {
       const h = t.hills[k], hx = cx - h.x * S, hy = cy - h.z * S;
       const lines = Math.min(4, 1 + Math.floor(h.r * h.h / 9));
@@ -156,11 +152,11 @@ function drawTopo(ctx: CanvasRenderingContext2D, i: IslandDef, t: MapTopo) {
     ctx.beginPath();
     for (let n = 0; n < r.pts.length; n++) { const x = cx - r.pts[n][0] * S, y = cy - r.pts[n][1] * S; if (n === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
     // dunkler Rand (Böschung), darauf die Spalte selbst: auch bei kleinem Maßstab gut lesbar
-    ctx.strokeStyle = 'rgba(40,26,16,0.7)'; ctx.lineWidth = rw + 2; ctx.stroke();
+    ctx.strokeStyle = 'rgba(5,7,10,0.8)'; ctx.lineWidth = rw + 2; ctx.stroke();
     ctx.strokeStyle = RIFT_COLOR[r.kind]; ctx.lineWidth = rw; ctx.stroke();
     if (r.kind === 'lava') { ctx.strokeStyle = 'rgba(255,200,120,0.75)'; ctx.lineWidth = Math.max(0.8, r.w * S * 0.35); ctx.stroke(); }
     ctx.lineCap = 'butt';
-    ctx.strokeStyle = '#F1E4C4'; ctx.lineWidth = Math.max(2, 4.6 * S);
+    ctx.strokeStyle = CHART.goldHi; ctx.lineWidth = Math.max(2, 4.6 * S);
     for (let n = 0; n < r.cross.length; n++) {
       // Brücke: kurzer heller Balken quer über die Spalte
       const [bx, bz] = r.cross[n];
@@ -172,22 +168,15 @@ function drawTopo(ctx: CanvasRenderingContext2D, i: IslandDef, t: MapTopo) {
     }
   }
   // Stege: Hafenbuchten mit Anlegern
-  if (S > 0.02) {
-    ctx.strokeStyle = '#A27A4A'; ctx.lineWidth = Math.max(1.4, 3 * S);
+  if (S > 0.02 && i.id !== ANKER_ID) {
+    ctx.strokeStyle = 'rgba(226,214,184,0.7)'; ctx.lineWidth = Math.max(1.4, 3 * S);
     for (let k = 0; k < t.piers.length; k++) { const p = t.piers[k]; ctx.beginPath(); ctx.moveTo(mx(p.ax), my(p.az)); ctx.lineTo(mx(p.bx), my(p.bz)); ctx.stroke(); }
   }
 }
 
 function drawKnownIsland(ctx: CanvasRenderingContext2D, i: IslandDef, shape: ShapeLike | undefined) {
-  ctx.fillStyle = 'rgba(94,180,196,0.35)';
-  outline(ctx, mx, my, S, i, shape, 1.28); ctx.fill();
-  ctx.fillStyle = '#F1D9A0';
-  outline(ctx, mx, my, S, i, shape, 1); ctx.fill();
-  ctx.fillStyle = KIND_FILL[i.kind] ?? '#6DBB4C';
-  outline(ctx, mx, my, S, i, shape, 0.7); ctx.fill();
-  ownerRing(ctx, mx, my, S, i);
+  chartIsland(ctx, mx, my, S, i, shape);
 }
-const KIND_FILL: Record<string, string> = { town: '#E3B04B', camp: '#C0503A', boss: '#8A2A3A', quiet: '#5E9450', treasure: '#5E9450', lighthouse: '#E8E2D4', ruin: '#8A8A98', harbor: '#E3B04B', marinefort: '#D8E4F4', citadel: '#8A2A3A' };
 
 /** Kriegs-Beschriftung (4.5B): unter dem Zeichen, sonst darüber */
 function label2(ctx: CanvasRenderingContext2D, text: string, x: number, yBelow: number, yAbove: number, fill: string): boolean {
@@ -195,7 +184,7 @@ function label2(ctx: CanvasRenderingContext2D, text: string, x: number, yBelow: 
 }
 
 /** Beschriftung setzen, wenn kein anderes Rechteck im Weg liegt; liefert true, wenn gezeichnet */
-function label(ctx: CanvasRenderingContext2D, font: string, text: string, x: number, y: number, fill: string, stroke = 'rgba(8,16,28,0.85)'): boolean {
+function label(ctx: CanvasRenderingContext2D, font: string, text: string, x: number, y: number, fill: string, stroke: string = CHART.ink): boolean {
   ctx.font = font;
   const w = widths.get(ctx, font, text);
   if (!placer.tryPlace(x - w / 2, y - 12, x + w / 2, y + 3)) return false;
@@ -211,13 +200,15 @@ function drawFog(ctx: CanvasRenderingContext2D, fog: HTMLCanvasElement, dpr: num
   f.setTransform(dpr, 0, 0, dpr, 0, 0);
   f.globalCompositeOperation = 'source-over';
   f.clearRect(0, 0, W, H);
-  f.fillStyle = 'rgba(10,20,30,0.55)';
+  f.fillStyle = CHART.fog;
   f.fillRect(0, 0, W, H);
   f.globalCompositeOperation = 'destination-out';
   f.fillStyle = '#000';
   f.beginPath();
   // Ring 1 und Ankerglück sind von Anfang an kartiert
-  f.moveTo(mx(0) - 2400 * S, my(0)); f.arc(mx(0), my(0), 2400 * S, 0, Math.PI * 2);
+  // 4.9.7b: gleicher Radius wie die Regel (`DISCOVERY.startRadius`), vorher stand hier eine eigene Zahl
+  const sr = DISCOVERY.startRadius * S;
+  f.moveTo(mx(0) - sr, my(0)); f.arc(mx(0), my(0), sr, 0, Math.PI * 2);
   const zs = d.chartZones;
   if (zs) for (let k = 0; k < zs.length; k++) { const z = zs[k]; f.moveTo(mx(z.x) - z.r * S, my(z.z)); f.arc(mx(z.x), my(z.z), z.r * S, 0, Math.PI * 2); }
   // jede entdeckte Insel lichtet ihre Umgebung, das eigene Schiff die Wasser unter sich
@@ -244,7 +235,7 @@ function megaLabel(ctx: CanvasRenderingContext2D, i: IslandDef, known: boolean):
   const hw = widths.get(ctx, FONT_MEGA, i.name) / 2;
   const lx = Math.min(W - hw - 8, Math.max(hw + 8, sx));
   const rr = Math.max(10, i.r * S * (known ? 1.3 : 1.15));
-  const fill = known ? '#FFF3C8' : '#F4E2B8';
+  const fill = known ? CHART.goldHi : CHART.labelDim;
   if (label(ctx, FONT_MEGA, i.name, lx, sy - rr - 7, fill) || label(ctx, FONT_MEGA, i.name, lx, sy + rr + 17, fill)) return;
   // 4.5D: über und unter der Insel belegt (Kaiser-Krone, Festungs-Symbol)? Dann rechts oder links daneben
   if (sx + rr + 8 + hw * 2 < W - 8 && label(ctx, FONT_MEGA, i.name, sx + rr + 8 + hw, sy + 5, fill)) return;
@@ -261,7 +252,7 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
   if (key !== bgKey || !bgGrad) {
     bgKey = key;
     bgGrad = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) / 2);
-    bgGrad.addColorStop(0, '#1F4A66'); bgGrad.addColorStop(1, '#0A1A28');
+    bgGrad.addColorStop(0, CHART.seaMid); bgGrad.addColorStop(1, CHART.seaEdge);
   }
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, w, h);
@@ -271,7 +262,7 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
   if (ch) for (let k = 0; k + 3 < ch.length; k += 4) placer.tryPlace(ch[k], ch[k + 1], ch[k + 2], ch[k + 3], 0);
 
   // Gitternetz alle 500 m (ab genug Zoom)
-  ctx.strokeStyle = 'rgba(232,214,170,0.07)'; ctx.lineWidth = 1;
+  ctx.strokeStyle = CHART.grid; ctx.lineWidth = 1;
   const step = 500;
   const x0 = CX - (w / 2) / S, x1 = CX + (w / 2) / S, z0 = CZ - (h / 2) / S, z1 = CZ + (h / 2) / S;
   if (step * S > 14) {
@@ -281,7 +272,7 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
   // Sturmsee hinter dem spielbaren Meer, Weltrand
   ctx.fillStyle = STORM_SEA;
   ctx.beginPath(); ctx.arc(mx(0), my(0), WORLD_RADIUS * S, 0, Math.PI * 2); ctx.arc(mx(0), my(0), PLAYABLE_RADIUS * S, 0, Math.PI * 2, true); ctx.fill();
-  ctx.strokeStyle = 'rgba(232,214,170,0.6)'; ctx.setLineDash([8, 6]); ctx.lineWidth = 2;
+  ctx.strokeStyle = CHART.edge; ctx.setLineDash([8, 6]); ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.arc(mx(0), my(0), WORLD_RADIUS * S, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
   // 4.7E: Offener Horizont – jenseits der Sturmmauer die Unbekannten Äußeren Meere (nach Kapitel VII der Hauptkampagne)
   if (d.horizon) {
@@ -353,7 +344,7 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
       if (found && keep) placer.tryPlace(px - hw, py - fs * 0.8, px + hw, py + fs * 0.25, 0);
       ctx.globalAlpha = found ? (keep ? 1 : 0.6) : 0.4;
       ctx.font = font; ctx.textAlign = 'center';
-      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(8,16,28,0.7)'; ctx.strokeText(name, px, py); ctx.fillStyle = f.color; ctx.fillText(name, px, py);
+      ctx.lineWidth = 4; ctx.strokeStyle = CHART.ink; ctx.strokeText(name, px, py); ctx.fillStyle = f.color; ctx.fillText(name, px, py);
       ctx.globalAlpha = 1;
     }
   }
@@ -362,7 +353,7 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
   if (st.fog) drawFog(ctx, st.fog, dpr, d);
   const zs = d.chartZones;
   if (zs && zs.length) {
-    ctx.strokeStyle = 'rgba(244,226,184,0.3)'; ctx.lineWidth = 1.2; ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = 'rgba(194,155,87,0.28)'; ctx.lineWidth = 1.2; ctx.setLineDash([6, 6]);
     for (let k = 0; k < zs.length; k++) { ctx.beginPath(); ctx.arc(mx(zs[k].x), my(zs[k].z), zs[k].r * S, 0, Math.PI * 2); ctx.stroke(); }
     ctx.setLineDash([]);
   }
@@ -380,7 +371,7 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
       const tp = d.topo?.(i.id);
       if (tp) drawTopo(ctx, i, tp);
       // Mega-Inseln: goldener Saum als Haupt-Orientierungspunkt; Kaiser-Zitadellen doppelt (Gold und Violett)
-      if (i.mega) { ctx.strokeStyle = 'rgba(227,176,75,0.85)'; ctx.lineWidth = 2; outline(ctx, mx, my, S, i, shape, 1.32); ctx.stroke(); }
+      if (i.mega) { ctx.strokeStyle = 'rgba(194,155,87,0.8)'; ctx.lineWidth = 1.4; outline(ctx, mx, my, S, i, shape, 1.32); ctx.stroke(); }
       if (i.kaiser) { ctx.strokeStyle = 'rgba(205,170,255,0.8)'; ctx.lineWidth = 1.4; outline(ctx, mx, my, S, i, shape, 1.5); ctx.stroke(); }
     } else {
       drawOutlineIsland(ctx, i, shape);
@@ -389,7 +380,7 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
       if (tp) for (let n = 0; n < tp.rifts.length; n++) {
         const r = tp.rifts[n];
         if (r.kind !== 'sund') continue;
-        ctx.strokeStyle = '#173A52'; ctx.lineWidth = Math.max(2.4, r.w * S * 1.4); ctx.lineCap = 'round';
+        ctx.strokeStyle = CHART.seaMid; ctx.lineWidth = Math.max(2.4, r.w * S * 1.4); ctx.lineCap = 'round';
         ctx.beginPath();
         for (let q = 0; q < r.pts.length; q++) { const x = sx - r.pts[q][0] * S, y = sy - r.pts[q][1] * S; if (q === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
         ctx.stroke(); ctx.lineCap = 'butt';
@@ -397,12 +388,12 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
     }
     // Kaiser-Zitadellen zeigen ihre Ringmauern schon als Umriss (auch unentdeckt): zwei Kreise um die Mitte
     if (i.kaiser && i.r * S > 5) {
-      ctx.strokeStyle = d.known(i.id) ? 'rgba(60,40,24,0.75)' : 'rgba(244,228,186,0.55)'; ctx.lineWidth = Math.max(1, 6 * S);
+      ctx.strokeStyle = d.known(i.id) ? 'rgba(194,155,87,0.55)' : CHART.unknown; ctx.lineWidth = Math.max(1, 6 * S);
       ctx.beginPath(); ctx.arc(sx, sy, i.r * 0.5 * S, 0, Math.PI * 2); ctx.stroke();
       ctx.beginPath(); ctx.arc(sx, sy, i.r * 0.25 * S, 0, Math.PI * 2); ctx.stroke();
     }
     if (sel === i.id) {
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = CHART.goldHi; ctx.lineWidth = 1.6; ctx.setLineDash([5, 4]);
       ctx.beginPath(); ctx.arc(sx, sy, Math.max(10, i.r * S * 1.5), 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     }
   }
@@ -446,11 +437,11 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
     const x = mx(o.x), y = my(o.z), rr = Math.max(13, o.r * S * 1.5), t = performance.now() / 1000;
     ctx.save();
     ctx.lineWidth = 3;
-    ctx.strokeStyle = o.endgame ? `rgba(255,${Math.round(80 + 60 * Math.sin(t * 6))},50,0.95)` : 'rgba(227,176,75,0.95)';
+    ctx.strokeStyle = o.endgame ? `rgba(255,${Math.round(80 + 60 * Math.sin(t * 6))},50,0.95)` : 'rgba(194,155,87,0.95)';
     ctx.setLineDash(o.endgame ? [5, 4] : []);
     ctx.beginPath(); ctx.arc(x, y, rr, 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.strokeStyle = '#1b1410'; ctx.fillStyle = '#E3B04B'; ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#07090c'; ctx.fillStyle = CHART.gold; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(x - 2, y - rr - 16); ctx.lineTo(x - 2, y - rr + 2); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(x - 2, y - rr - 16); ctx.lineTo(x + 12, y - rr - 11); ctx.lineTo(x - 2, y - rr - 6); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
@@ -636,7 +627,7 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
         if (cnt > 1) {
           ctx.font = FONT_BADGE; ctx.textAlign = 'left';
           const t = countText(cnt);
-          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8,16,28,0.9)'; ctx.strokeText(t, x + 11, y + 15); ctx.fillStyle = '#FFE3A0'; ctx.fillText(t, x + 11, y + 15);
+          ctx.lineWidth = 3; ctx.strokeStyle = CHART.ink; ctx.strokeText(t, x + 11, y + 15); ctx.fillStyle = CHART.goldHi; ctx.fillText(t, x + 11, y + 15);
           x1 = x + 13 + widths.get(ctx, FONT_BADGE, t);
         }
         placer.tryPlace(x - 13, y - 13, x1, y + 17, 0);
@@ -666,7 +657,7 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
     const r = RINGS[k], rOut = (k === RINGS.length - 1 ? PLAYABLE_RADIUS : r.to) * S;
     label(ctx, FONT_BADGE, RING_LABEL[k], mx(0), my(0) + rOut - 8, RING_EDGE[k]);
   }
-  if (occ) for (let k = 0; k < occ.length; k++) { const o = occ[k]; label(ctx, FONT_EVENT, o.endgame ? `⚠ ${o.text}` : o.text, mx(o.x), my(o.z) + Math.max(13, o.r * S * 1.5) + 15, o.endgame ? '#FF8A6A' : '#FFE3A0'); }
+  if (occ) for (let k = 0; k < occ.length; k++) { const o = occ[k]; label(ctx, FONT_EVENT, o.endgame ? `⚠ ${o.text}` : o.text, mx(o.x), my(o.z) + Math.max(13, o.r * S * 1.5) + 15, o.endgame ? '#FF8A6A' : CHART.goldHi); }
   if (L.currents && cur && zoom >= LABEL_ZOOM) for (let c = 0; c < cur.length; c++) { const pts = cur[c].pts; if (pts.length >= 4) { const mid = Math.floor(pts.length / 4); label(ctx, FONT_BADGE, cur[c].name, mx(pts[mid * 2]), my(pts[mid * 2 + 1]) - 9, '#BFEFFF'); } }
   if (L.events && cells && zoom >= LABEL_ZOOM) for (let k = 0; k < cells.length; k++) { const c = cells[k]; if (c.r * S > 14) label(ctx, FONT_BADGE, c.label, mx(c.x), my(c.z) + 4, 'rgba(235,240,248,0.95)'); }
   for (let k = 0; k < isl.length; k++) {
@@ -674,7 +665,7 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
     if (i.mega) continue;
     if (!d.known(i.id)) {
       // Wahrzeichen tragen ihren Namen auch ungekartet (Festungen; Mega-Inseln stehen schon); sonst bleibt der Umriss stumm
-      if ((i.kind === 'marinefort' || i.kind === 'citadel') && labelShown(labelRank(i), zoom)) label(ctx, FONT_BIG, i.name, mx(i.x), my(i.z) - Math.max(14, i.r * S * 1.9) - 14, '#FFF3C8');
+      if ((i.kind === 'marinefort' || i.kind === 'citadel') && labelShown(labelRank(i), zoom)) label(ctx, FONT_BIG, i.name, mx(i.x), my(i.z) - Math.max(14, i.r * S * 1.9) - 14, CHART.label);
       continue;
     }
     const rank = labelRank(i);
@@ -685,7 +676,7 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
     if (i.skerry && REEF_TAIL.test(i.name)) continue;
     const font = rank === 3 ? FONT_BIG : FONT_NAME;
     // über der Insel; ist dort besetzt (Spieler, Ereignis, Nachbar), darunter
-    if (!label(ctx, font, i.name, sx, sy - i.r * S * 1.3 - 6 - (i.kind === 'marinefort' || i.kind === 'citadel' ? 24 : 0), '#FFF3C8')) label(ctx, font, i.name, sx, sy + i.r * S * 1.3 + 16, '#FFF3C8');
+    if (!label(ctx, font, i.name, sx, sy - i.r * S * 1.3 - 6 - (i.kind === 'marinefort' || i.kind === 'citadel' ? 24 : 0), CHART.label)) label(ctx, font, i.name, sx, sy + i.r * S * 1.3 + 16, CHART.label);
   }
   if (L.trade && zoom >= LABEL_ZOOM) for (let k = 0; k < isl.length; k++) {
     const i = isl[k];
@@ -693,22 +684,18 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
     const sx = mx(i.x), sy = my(i.z);
     if (sx < -80 || sx > w + 80 || sy < -60 || sy > h + 60) continue;
     const t = badgeOf(i);
-    if (t) label(ctx, FONT_BADGE, t, sx, sy + i.r * S * 1.3 + 15, profileOf(i).blackMarket ? '#E7B0FF' : '#C9F2B4');
+    if (t) label(ctx, FONT_BADGE, t, sx, sy + i.r * S * 1.3 + 15, profileOf(i).blackMarket ? '#C9A8E8' : '#A9CFA0');
   }
 
-  // Spieler als Pfeil mit weißem Ring
+  // Spieler: Pfeil der Seekarte mit feinem Altgold-Ring
   ctx.save();
   ctx.translate(px, py);
-  ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(226,196,138,0.75)'; ctx.lineWidth = 1.4;
   ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 2); ctx.stroke();
   ctx.rotate(-m.player.heading);
-  ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = '#1b1410'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(7, 8); ctx.lineTo(0, 4); ctx.lineTo(-7, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+  chartPlayer(ctx, 1.35);
   ctx.restore();
 }
 
 /** Für Tests und Prüfskripte: die gesetzten Beschriftungsrechtecke des letzten Bildes */
 export const lastLabels = (): { count: number; at: (i: number, out: number[]) => number[] } => ({ count: placer.n, at: (i, out) => placer.at(i, out) });
-
-/** Faktor zwischen Pixeln je Meter und Zoom der Gesamtansicht (für Anzeigen) */
-export const zoomFactor = (scale: number, w: number, h: number): number => scale / fitScale(w, h);

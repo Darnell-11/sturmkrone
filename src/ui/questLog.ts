@@ -129,7 +129,7 @@ export class QuestLog {
         return `<li class="${state}"><i>${state === 'ok' ? '✓' : state === 'now' ? '➤' : '○'}</i>${esc(i === cur && prog ? stepText(s, prog.count) : s.text)}</li>`;
       }).join('')}</ul>
       <p class="ql-reward"><b>Belohnung:</b> ${rw.gold} Gold · ${rw.xp} EP${rw.fame ? ` · ${rw.fame} Ruhm` : ''}${rw.sp ? ` · ${rw.sp} Talentpunkt${rw.sp > 1 ? 'e' : ''}` : ''}</p>
-      ${!done && prog ? `<button class="mini ${tracked ? 'brass' : ''}" data-a="track" data-v="${q.id}">${tracked ? 'Wird verfolgt ✓' : 'Verfolgen'}</button>` : ''}`;
+      ${!done && prog ? `<button class="mini ${tracked ? 'gilt' : ''}" data-a="track" data-v="${q.id}">${tracked ? 'Wird verfolgt ✓' : 'Verfolgen'}</button>` : ''}`;
   }
 
   /** Kopf der Hauptkampagne (Team und Bilanz) bzw. Hinweis auf den Rat der Gesandten */
@@ -163,7 +163,7 @@ export class QuestLog {
       <ul class="ql-steps"><li class="${w.status === 'aktiv' ? 'now' : w.status === 'erfolg' ? 'ok' : 'todo'}"><i>${w.status === 'aktiv' ? '➤' : w.status === 'erfolg' ? '✓' : '✕'}</i>${esc(w.line)}${w.where ? ` · ${esc(w.where)}` : ''}</li>
         <li class="${w.contrib >= w.need ? 'ok' : 'now'}"><i>${w.contrib >= w.need ? '✓' : '○'}</i>Dein Beitrag: ${w.contrib} (Lohn ab ${w.need}) · ${w.members} ${w.members === 1 ? 'Kapitän' : 'Kapitäne'} im Einsatz</li></ul>
       <p class="ql-reward"><b>Belohnung:</b> ${esc(w.reward)}</p>
-      ${w.status === 'aktiv' ? `<button class="mini ${w.tracked ? 'brass' : ''}" data-a="trackwar" data-v="${esc(w.id)}">${w.tracked ? 'Wird verfolgt ✓' : 'Verfolgen'}</button>` : ''}`;
+      ${w.status === 'aktiv' ? `<button class="mini ${w.tracked ? 'gilt' : ''}" data-a="trackwar" data-v="${esc(w.id)}">${w.tracked ? 'Wird verfolgt ✓' : 'Verfolgen'}</button>` : ''}`;
   }
 
   render() {

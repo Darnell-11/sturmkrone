@@ -58,7 +58,7 @@ export class ClassShowcase {
         <div class="sc-window"></div>
         ${o.landHint ? `<p class="sc-hint">${esc(o.landHint)}</p>` : ''}
         <div class="sc-part" aria-live="polite"><b></b><ol class="sc-acts">${CINE_ACTS.map((a, i) => `<li data-act="${i}" title="${esc(ACT_LABEL[a])}">Akt ${i + 1} · ${ACT_SHORT[i]}</li>`).join('')}</ol></div>
-        <div class="sc-play"><button class="mini sc-sea" data-a="sea" aria-pressed="false" title="Vorschau an Land (Übungsplatz) oder auf See (am Steuer gegen ein Zielschiff)">Vorschau: An Land</button><button class="mini" data-a="attack" title="Standardangriff: an Land die Kampf-Kombo, auf See eine Breitseite">⚔ Standardangriff</button><span class="sc-forms-bar" role="group" aria-label="Formen I bis X">${ROMAN.map((r, i) => `<button class="mini sc-fb" data-form="${i + 1}" data-roman="${r}" title="Form ${r} abspielen">${r}</button>`).join('')}</span><span class="sc-geist-bar" role="group" aria-label="Geistes-Faji">${[1, 2, 3, 4].map((g) => `<button class="mini sc-gb" data-geist="${g}" title="Geistes-Faji ${g} abspielen">G${g}</button>`).join('')}</span><button class="mini brass" data-a="ult" title="Level-60-Ultimate in drei Akten">✪ Ultimate</button><button class="mini sc-legend" data-a="legend" title="Legendäres Ultimate der Stufe 101 (${LEGEND_LABEL}) – für jede Klasse">${esc(LEGEND_BUTTON)}</button></div>
+        <div class="sc-play"><button class="mini sc-sea" data-a="sea" aria-pressed="false" title="Vorschau an Land (Übungsplatz) oder auf See (am Steuer gegen ein Zielschiff)">Vorschau: An Land</button><button class="mini" data-a="attack" title="Standardangriff: an Land die Kampf-Kombo, auf See eine Breitseite">⚔ Standardangriff</button><span class="sc-forms-bar" role="group" aria-label="Formen I bis X">${ROMAN.map((r, i) => `<button class="mini sc-fb" data-form="${i + 1}" data-roman="${r}" title="Form ${r} abspielen">${r}</button>`).join('')}</span><span class="sc-geist-bar" role="group" aria-label="Geistes-Faji">${[1, 2, 3, 4].map((g) => `<button class="mini sc-gb" data-geist="${g}" title="Geistes-Faji ${g} abspielen">G${g}</button>`).join('')}</span><button class="mini gilt" data-a="ult" title="Level-60-Ultimate in drei Akten">✪ Ultimate</button><button class="mini sc-legend" data-a="legend" title="Legendäres Ultimate der Stufe 101 (${LEGEND_LABEL}) – für jede Klasse">${esc(LEGEND_BUTTON)}</button></div>
       </section>
       <aside class="sc-info card"><div class="sc-body"></div>
         <div class="sc-foot"><button class="primary sc-start" data-a="${o.preview ? 'menu' : 'start'}">${o.preview ? '◀ Zurück zum Hauptmenü' : 'Abenteuer starten ▶'}</button></div>
@@ -162,7 +162,7 @@ export class ClassShowcase {
       <div class="sc-ult" style="--uc:${e.ultimate.color};--ua:${e.ultimate.accent}">
         <b>✪ ${esc(e.ultimate.label)}</b>
         <ol>${kinoUlt ? kinoUlt.beats.map((b, i) => `<li><em>${esc(PHASE_LABEL[DIRECTOR_PHASES[i]])}</em> ${esc(b)}</li>`).join('') : e.ultimate.beats.map((b, i) => `<li><em>${esc(ACT_LABEL[CINE_ACTS[i]])}</em> ${esc(b)}</li>`).join('')}</ol>
-        <button class="mini brass" data-a="ult">▶ Vorschau abspielen</button>
+        <button class="mini gilt" data-a="ult">▶ Vorschau abspielen</button>
       </div>
       <h3>Legendäres Ultimate <small class="soft">(Stufe 101, für jede Klasse)</small></h3>
       <div class="sc-ult sc-legend-card" style="--uc:#FFE6B0;--ua:#B07DFF">

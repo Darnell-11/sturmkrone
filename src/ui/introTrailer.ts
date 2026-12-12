@@ -5,6 +5,7 @@
 
 import { INTRO_SEEN_KEY, INTRO_TEST_PARAM, INTRO_TRAILER_CONFIG } from '../data/introTrailer';
 import { browserStore } from '../core/storage';
+import { aaaEmblem } from './aaaEmblem';
 
 const store = browserStore().store;
 
@@ -46,6 +47,7 @@ export class IntroTrailer {
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-label', 'Cinematic-Trailer');
     el.innerHTML = `<div class="tr-start">
+        ${aaaEmblem('tr-emblem')}
         <p class="aaa-kicker">Sturmkrone</p>
         <h2 class="aaa-h">Cinematic-Trailer</h2>
         <button class="tr-play" type="button" data-tr="play" aria-label="Trailer abspielen">${PLAY_SVG}</button>

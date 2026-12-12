@@ -63,16 +63,15 @@ export class HelmDial {
   private draw(deg: number, rel: number, pips: number) {
     const g = this.ctx;
     g.clearRect(0, 0, S, S);
-    // Messingring
+    // 4.9.7b: schlanker Ring aus gealtertem Messing auf Obsidian (statt dickem Messing-Bonbon)
+    g.beginPath(); g.arc(CX, CX, 57, 0, TAU); g.fillStyle = 'rgba(8,10,13,0.88)'; g.fill();
     const ring = g.createLinearGradient(8, 8, S - 8, S - 8);
-    ring.addColorStop(0, '#fff3c6'); ring.addColorStop(0.2, '#e8c777'); ring.addColorStop(0.42, '#b88a2e'); ring.addColorStop(0.58, '#f0d58a'); ring.addColorStop(0.8, '#8c6620'); ring.addColorStop(1, '#4e350e');
-    g.beginPath(); g.arc(CX, CX, 57, 0, TAU); g.fillStyle = ring; g.fill();
-    g.lineWidth = 1.2; g.strokeStyle = '#2a1a07'; g.stroke();
-    g.beginPath(); g.arc(CX, CX, 49.5, 0, TAU); g.fillStyle = '#20130a'; g.fill();
-    g.lineWidth = 1; g.strokeStyle = 'rgba(255,240,190,0.5)'; g.stroke();
+    ring.addColorStop(0, '#e2c48a'); ring.addColorStop(0.45, '#8f7140'); ring.addColorStop(0.7, '#c29b57'); ring.addColorStop(1, '#5c4a2c');
+    g.beginPath(); g.arc(CX, CX, 55.5, 0, TAU); g.lineWidth = 2; g.strokeStyle = ring; g.stroke();
+    g.beginPath(); g.arc(CX, CX, 49.5, 0, TAU); g.lineWidth = 1; g.strokeStyle = 'rgba(194,155,87,0.35)'; g.stroke();
     // Glas der Rose
     const face = g.createRadialGradient(CX - 8, CX - 14, 4, CX, CX, 47);
-    face.addColorStop(0, '#2b3f50'); face.addColorStop(0.65, '#142029'); face.addColorStop(1, '#0a0f14');
+    face.addColorStop(0, '#1b2a37'); face.addColorStop(0.65, '#0d161f'); face.addColorStop(1, '#070b10');
     g.beginPath(); g.arc(CX, CX, 47, 0, TAU); g.fillStyle = face; g.fill();
 
     // Rose: dreht sich so, dass der Kurs oben liegt
@@ -86,7 +85,7 @@ export class HelmDial {
       const len = long ? 36 : 24, w = long ? 5.2 : 3.4;
       g.save(); g.rotate(a);
       g.beginPath(); g.moveTo(0, -len); g.lineTo(w, 0); g.lineTo(0, 4); g.lineTo(-w, 0); g.closePath();
-      g.fillStyle = i === 0 ? '#c4452f' : long ? 'rgba(232,199,119,0.5)' : 'rgba(232,199,119,0.25)';
+      g.fillStyle = i === 0 ? '#e2c48a' : long ? 'rgba(194,155,87,0.45)' : 'rgba(194,155,87,0.2)';
       g.fill();
       g.restore();
     }
@@ -96,7 +95,7 @@ export class HelmDial {
       const long = i % 18 === 0, mid = i % 6 === 0;
       const r1 = 46, r0 = long ? 38.5 : mid ? 41 : 43.5;
       g.beginPath(); g.moveTo(Math.sin(a) * r0, -Math.cos(a) * r0); g.lineTo(Math.sin(a) * r1, -Math.cos(a) * r1);
-      g.strokeStyle = long ? '#f4e2ab' : 'rgba(244,226,171,0.62)'; g.lineWidth = long ? 1.8 : 1; g.stroke();
+      g.strokeStyle = long ? '#eae3d2' : 'rgba(234,227,210,0.5)'; g.lineWidth = long ? 1.8 : 1; g.stroke();
     }
     g.font = "700 11px 'Barlow Semi Condensed', 'Alegreya Sans', sans-serif";
     g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -105,7 +104,7 @@ export class HelmDial {
     for (const [t, d] of letters) {
       const a = (d * Math.PI) / 180;
       g.save(); g.translate(Math.sin(a) * 30, -Math.cos(a) * 30); g.rotate(a);
-      g.fillStyle = t === 'N' ? '#ff8a6e' : '#f4e2ab';
+      g.fillStyle = t === 'N' ? '#e2c48a' : '#eae3d2';
       g.fillText(t, 0, 0);
       g.restore();
     }
@@ -119,30 +118,30 @@ export class HelmDial {
     g.beginPath();
     g.moveTo(0, -37); g.lineTo(7.2, -20); g.lineTo(2.6, -20); g.lineTo(2.6, 14); g.lineTo(6.2, 24); g.lineTo(0, 19); g.lineTo(-6.2, 24); g.lineTo(-2.6, 14); g.lineTo(-2.6, -20); g.lineTo(-7.2, -20); g.closePath();
     const needle = g.createLinearGradient(-7, 0, 7, 0);
-    needle.addColorStop(0, '#9ccfd8'); needle.addColorStop(0.5, '#f6f1dc'); needle.addColorStop(1, '#6fb0bd');
+    needle.addColorStop(0, '#c9d3dc'); needle.addColorStop(0.5, '#f4eedc'); needle.addColorStop(1, '#9aa6b2');
     g.fillStyle = needle; g.fill();
     g.shadowColor = 'transparent';
-    g.lineWidth = 1.3; g.strokeStyle = '#10222a'; g.lineJoin = 'round'; g.stroke();
+    g.lineWidth = 1.3; g.strokeStyle = '#07090c'; g.lineJoin = 'round'; g.stroke();
     g.restore();
     // Nabe
     const hub = g.createRadialGradient(CX - 1.5, CX - 2, 0.5, CX, CX, 5);
-    hub.addColorStop(0, '#fff7d8'); hub.addColorStop(0.55, '#d7ae52'); hub.addColorStop(1, '#6c4b14');
-    g.beginPath(); g.arc(CX, CX, 4.4, 0, TAU); g.fillStyle = hub; g.fill(); g.lineWidth = 1; g.strokeStyle = '#2a1a07'; g.stroke();
+    hub.addColorStop(0, '#f4eedc'); hub.addColorStop(0.55, '#c29b57'); hub.addColorStop(1, '#5c4a2c');
+    g.beginPath(); g.arc(CX, CX, 4.4, 0, TAU); g.fillStyle = hub; g.fill(); g.lineWidth = 1; g.strokeStyle = '#07090c'; g.stroke();
 
     // Kurs-Marke oben (fest) und Zahl
     g.beginPath(); g.moveTo(CX - 6, 3.5); g.lineTo(CX + 6, 3.5); g.lineTo(CX, 14); g.closePath();
-    g.fillStyle = '#c4452f'; g.fill(); g.lineWidth = 1.3; g.strokeStyle = '#2a0c06'; g.stroke();
+    g.fillStyle = '#c29b57'; g.fill(); g.lineWidth = 1.3; g.strokeStyle = '#07090c'; g.stroke();
     const dirs = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
     const card = dirs[Math.round(deg / 45) % 8];
     g.font = "700 15px 'Barlow Semi Condensed', 'Alegreya Sans', sans-serif";
     g.textBaseline = 'alphabetic';
-    g.lineWidth = 3; g.strokeStyle = 'rgba(8,5,3,0.85)'; g.fillStyle = '#fff1c0';
+    g.lineWidth = 3; g.strokeStyle = 'rgba(5,7,10,0.85)'; g.fillStyle = '#f4eedc';
     const txt = `${String(Math.round(deg) % 360).padStart(3, '0')}° ${card}`;
     g.strokeText(txt, CX, CX + 28); g.fillText(txt, CX, CX + 28);
     // Windstärke: fünf Punkte
     for (let i = 0; i < 5; i++) {
       g.beginPath(); g.arc(CX - 12 + i * 6, CX + 35, 1.9, 0, TAU);
-      g.fillStyle = i < pips ? '#7fd0e0' : 'rgba(255,255,255,0.18)'; g.fill();
+      g.fillStyle = i < pips ? '#c29b57' : 'rgba(234,227,210,0.16)'; g.fill();
     }
   }
 }

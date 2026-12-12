@@ -6,13 +6,13 @@
 
 .tal-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6em 1.2em; margin: 0.2em 0 0.5em; }
 .tal-level { display: grid; gap: 0.2em; min-width: 12em; }
-.tal-level b { font-family: var(--font-serif); font-size: 1.15em; color: var(--brass-100); }
+.tal-level b { font-family: var(--font-serif); font-size: 1.15em; color: var(--gold-100); }
 .tal-level .cosmic, .tal-chip.cosmic { color: #d9c2ff; }
 .tal-chips { display: flex; flex-wrap: wrap; gap: 0.35em; }
 .tal-chip { padding: 0.2em 0.55em; border-radius: var(--r-sm); background: rgba(0, 0, 0, 0.35); border: 1px solid var(--glass-edge-soft); font-size: 0.85em; color: var(--ink-dim); }
-.tal-chip b { color: var(--brass-100); font-family: var(--font-num); }
+.tal-chip b { color: var(--gold-100); font-family: var(--font-num); }
 .tal-chip.big { border-color: var(--glass-edge); color: var(--ink); }
-.tal-note { margin: 0.2em 0 0.4em; padding: 0.35em 0.6em; border-radius: var(--r-sm); background: rgba(0, 0, 0, 0.35); border-left: 3px solid var(--brass-300); font-size: 0.9em; }
+.tal-note { margin: 0.2em 0 0.4em; padding: 0.35em 0.6em; border-radius: var(--r-sm); background: rgba(0, 0, 0, 0.35); border-left: 3px solid var(--gold-300); font-size: 0.9em; }
 .tal-tabs { margin-bottom: 0.5em; }
 
 .tal-grid { display: grid; grid-template-columns: 13.5em minmax(0, 1fr) 17em; gap: 0.7em; align-items: start; }
@@ -28,26 +28,26 @@
 .tal-tree-btn .ic { text-align: center; }
 .tal-tree-btn .pt { font-family: var(--font-num); color: var(--ink-faint); font-size: 0.9em; }
 .tal-tree-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--c) 22%, rgba(0, 0, 0, 0.4)); box-shadow: 0 0 0 1px var(--c) inset; }
-.tal-tree-btn.bound .pt { color: var(--brass-100); }
+.tal-tree-btn.bound .pt { color: var(--gold-100); }
 .tal-tree-btn.secret { border-left-color: #b07dff; color: #d9c2ff; }
 
 /* Baum */
 .tal-tree { display: grid; gap: 0.45em; min-width: 0; }
-.tal-tree-head h3 { margin: 0; font-family: var(--font-serif); color: color-mix(in srgb, var(--c) 70%, var(--brass-50)); }
+.tal-tree-head h3 { margin: 0; font-family: var(--font-serif); color: color-mix(in srgb, var(--c) 70%, var(--gold-50)); }
 .tal-tree-head h3 small { font-size: 0.65em; color: var(--ink-dim); margin-left: 0.3em; }
 .tal-tree-head p { margin: 0.15em 0; }
-.tal-badge { font-size: 0.6em; padding: 0.1em 0.45em; border-radius: var(--r-xs); background: var(--brass-600); color: var(--brass-50); vertical-align: middle; }
+.tal-badge { font-size: 0.6em; padding: 0.1em 0.45em; border-radius: var(--r-xs); background: var(--gold-600); color: var(--gold-50); vertical-align: middle; }
 .tal-tier { padding: 0.35em 0.45em; border-radius: var(--r-md); background: rgba(0, 0, 0, 0.28); border: 1px solid var(--hairline); }
 .tal-tier.closed { opacity: 0.55; }
 .tal-tier-h { display: flex; justify-content: space-between; gap: 0.6em; font-size: 0.8em; margin-bottom: 0.3em; color: var(--ink-dim); }
-.tal-tier-h b { color: var(--brass-200); font-weight: 600; }
+.tal-tier-h b { color: var(--gold-200); font-weight: 600; }
 .tal-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5em, 1fr)); gap: 0.3em; }
 .tal-row.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 640px) { .tal-row.five { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .tal-paths { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4em; }
 @media (max-width: 760px) { .tal-paths { grid-template-columns: 1fr; } }
 .tal-path { padding: 0.3em; border-radius: var(--r-sm); border: 1px dashed var(--glass-edge-soft); }
-.tal-path.chosen { border-style: solid; border-color: var(--brass-300); }
+.tal-path.chosen { border-style: solid; border-color: var(--gold-300); }
 .tal-path.gone { opacity: 0.45; }
 .tal-path-h { display: grid; gap: 0.05em; margin-bottom: 0.3em; font-size: 0.82em; }
 .tal-path-h small { color: var(--ink-faint); }
@@ -57,26 +57,26 @@
 
 /* Knoten */
 .tal-node { display: grid; grid-template-columns: 1.5em minmax(0, 1fr) auto; align-items: center; gap: 0.3em; padding: 0.3em 0.4em; min-height: 2.5em; text-align: left; font-size: 0.82em;
-  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); background: rgba(10, 6, 4, 0.55); }
+  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); background: rgba(9, 12, 16, 0.55); }
 .tal-node .ic { text-align: center; font-size: 1.1em; }
 .tal-node .nm { line-height: 1.15; overflow-wrap: anywhere; hyphens: auto; }
 .tal-row.five .tal-node { font-size: 0.74em; grid-template-columns: 1.2em minmax(0, 1fr) auto; gap: 0.2em; padding: 0.3em; }
 .tal-node .rk { font-family: var(--font-num); color: var(--ink-faint); }
 .tal-node.open { border-color: color-mix(in srgb, var(--c) 70%, transparent); }
-.tal-node.on { background: color-mix(in srgb, var(--c) 16%, rgba(10, 6, 4, 0.6)); }
-.tal-node.full { background: color-mix(in srgb, var(--c) 30%, rgba(10, 6, 4, 0.55)); border-color: var(--c); }
-.tal-node.full .rk, .tal-node.on .rk { color: var(--brass-100); }
+.tal-node.on { background: color-mix(in srgb, var(--c) 16%, rgba(9, 12, 16, 0.6)); }
+.tal-node.full { background: color-mix(in srgb, var(--c) 30%, rgba(9, 12, 16, 0.55)); border-color: var(--c); }
+.tal-node.full .rk, .tal-node.on .rk { color: var(--gold-100); }
 .tal-node.lock { opacity: 0.6; }
 .tal-node.off { opacity: 0.35; }
-.tal-node.eq { box-shadow: 0 0 0 1px var(--brass-200) inset; }
-.tal-node[aria-pressed="true"] { outline: 2px solid var(--brass-200); outline-offset: 1px; }
+.tal-node.eq { box-shadow: 0 0 0 1px var(--gold-200) inset; }
+.tal-node[aria-pressed="true"] { outline: 2px solid var(--gold-200); outline-offset: 1px; }
 
 /* Details */
 .tal-info { padding: 0.5em 0.65em; border-radius: var(--r-md); background: var(--glass-strong); border: 1px solid var(--glass-edge-soft); position: sticky; top: 0; }
-.tal-info h3 { margin: 0 0 0.1em; font-family: var(--font-serif); color: color-mix(in srgb, var(--c) 70%, var(--brass-50)); }
+.tal-info h3 { margin: 0 0 0.1em; font-family: var(--font-serif); color: color-mix(in srgb, var(--c) 70%, var(--gold-50)); }
 .tal-info p { margin: 0.3em 0; }
 .tal-fx { margin: 0.35em 0; padding: 0.3em 0.5em; border-radius: var(--r-sm); background: rgba(0, 0, 0, 0.32); font-size: 0.88em; }
-.tal-fx.next { border-left: 2px solid var(--brass-300); }
+.tal-fx.next { border-left: 2px solid var(--gold-300); }
 .tal-fx ul { margin: 0.2em 0 0; padding-left: 1.1em; }
 .tal-act { display: grid; gap: 0.3em; margin: 0.4em 0; }
 .tal-info .warn { color: var(--warn); }
@@ -93,7 +93,7 @@
 .tal-seals li.done { color: var(--ok); }
 
 /* Aufstieg */
-.tal-asc { padding: 0.6em 0.8em; border-radius: var(--r-md); border: 1px solid #6a4aa8; background: radial-gradient(ellipse at top, rgba(120, 80, 200, 0.28), rgba(8, 5, 14, 0.82)); }
+.tal-asc { padding: 0.6em 0.8em; border-radius: var(--r-md); border: 1px solid #6a4aa8; background: radial-gradient(ellipse at top, rgba(120, 80, 200, 0.28), rgba(8, 9, 16, 0.82)); }
 .tal-asc h3 { margin: 0 0 0.3em; font-family: var(--font-serif); color: #e6d6ff; }
 .tal-req { list-style: none; padding: 0; margin: 0.4em 0; display: grid; gap: 0.2em; }
 .tal-req li.ok { color: var(--ok); }
@@ -111,10 +111,10 @@
 @media (max-width: 1100px) { .tal3-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width: 640px) { .tal3-top { grid-template-columns: minmax(0, 1fr); gap: 0.35em; } .tal3-title small { display: none; } }
 button.tal-chip { cursor: pointer; font: inherit; font-size: 0.85em; }
-button.tal-chip[aria-pressed="true"] { border-color: var(--brass-300); color: var(--brass-100); }
+button.tal-chip[aria-pressed="true"] { border-color: var(--gold-300); color: var(--gold-100); }
 
 /* Fortschritt der geheimen Aufstiegs-Prüfung: fünf Kaiser-Inseln */
-.tal3-asc { display: grid; gap: 0.2em; padding: 0.35em 0.6em; border-radius: var(--r-md); border: 1px solid #6a4aa8; background: radial-gradient(ellipse at top, rgba(120, 80, 200, 0.3), rgba(8, 5, 14, 0.85)); color: #e6d6ff; cursor: pointer; }
+.tal3-asc { display: grid; gap: 0.2em; padding: 0.35em 0.6em; border-radius: var(--r-md); border: 1px solid #6a4aa8; background: radial-gradient(ellipse at top, rgba(120, 80, 200, 0.3), rgba(8, 9, 16, 0.85)); color: #e6d6ff; cursor: pointer; }
 .tal3-asc span { font-family: var(--font-serif); font-size: 0.9em; }
 .tal3-asc small { font-size: 0.75em; color: #cbb6f0; }
 .tal3-segs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.25em; }
@@ -126,7 +126,7 @@ button.tal-chip[aria-pressed="true"] { border-color: var(--brass-300); color: va
 /* Reiter */
 .tal3-tabs { display: flex; gap: 0.3em; margin: 0.2em 0 0.55em; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
 .tal3-tab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.35em; padding: 0.45em 0.8em; border-radius: var(--r-md) var(--r-md) 0 0; border: 1px solid var(--glass-edge-soft); border-bottom-width: 2px; background: rgba(0, 0, 0, 0.32); color: var(--ink-dim); font: 600 0.92em/1.1 var(--font-text); cursor: pointer; }
-.tal3-tab[aria-selected="true"] { color: var(--brass-50); border-color: var(--brass-300); background: linear-gradient(180deg, rgba(215, 174, 82, 0.22), rgba(0, 0, 0, 0.35)); }
+.tal3-tab[aria-selected="true"] { color: var(--gold-50); border-color: var(--gold-300); background: linear-gradient(180deg, rgba(194, 155, 87, 0.22), rgba(0, 0, 0, 0.35)); }
 .tal3-tab .sm { display: none; }
 /* Handy: alle fünf Reiter nebeneinander (gleich breit, Zeichen über dem Kurznamen), Tippfläche mindestens 44 px hoch */
 @media (max-width: 640px) {
@@ -170,20 +170,20 @@ button.tal-chip[aria-pressed="true"] { border-color: var(--brass-300); color: va
 .tal3-forms p { margin: 0; }
 .tal3-pips { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.25em; }
 .tal3-pip { display: grid; place-items: center; height: 1.6em; border-radius: 0.35em; font: 800 0.75em/1 var(--font-num); color: var(--ink-faint); background: rgba(0, 0, 0, 0.4); border: 1px solid var(--hairline); }
-.tal3-pip.on { color: #120a05; background: linear-gradient(180deg, color-mix(in srgb, var(--c) 85%, #fff), var(--c)); border-color: var(--c); }
-.tal3-pip.now { box-shadow: 0 0 0 2px var(--brass-100); }
+.tal3-pip.on { color: #0e1216; background: linear-gradient(180deg, color-mix(in srgb, var(--c) 85%, #fff), var(--c)); border-color: var(--c); }
+.tal3-pip.now { box-shadow: 0 0 0 2px var(--gold-100); }
 .tal3-forms .ma-sk.off { opacity: 0.45; }
 
 /* Details und Vorschau-Karte */
 .tal3-info { display: grid; gap: 0.5em; max-height: min(70vh, 44em); overflow-y: auto; overscroll-behavior: contain; }
 @media (max-width: 1100px) { .tal3-info { position: static; max-height: none; overflow: visible; } }
-.tal3-preview { padding: 0.5em 0.6em; border-radius: var(--r-md); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--c) 26%, transparent), rgba(8, 5, 3, 0.85)); }
-.tal3-preview b { display: block; font-family: var(--font-serif); color: color-mix(in srgb, var(--c) 60%, var(--brass-50)); }
+.tal3-preview { padding: 0.5em 0.6em; border-radius: var(--r-md); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--c) 26%, transparent), rgba(6, 8, 11, 0.85)); }
+.tal3-preview b { display: block; font-family: var(--font-serif); color: color-mix(in srgb, var(--c) 60%, var(--gold-50)); }
 .tal3-preview p { margin: 0.2em 0; }
 .tal3-pv-h { font-size: 0.72em; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 0.15em; }
 .tal3-evo { list-style: none; margin: 0.25em 0; padding: 0; display: grid; gap: 0.15em; }
 .tal3-evo li { display: flex; justify-content: space-between; align-items: center; gap: 0.4em; font-size: 0.86em; color: var(--ink-dim); }
-.tal3-evo li.done { color: var(--brass-100); }
+.tal3-evo li.done { color: var(--gold-100); }
 .tal3-link { padding: 0.15em 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted color-mix(in srgb, var(--c) 60%, transparent); }
 .tal3-slots { flex-wrap: wrap; gap: 0.3em; }
 .tal3-node h3 { margin-top: 0.1em; }

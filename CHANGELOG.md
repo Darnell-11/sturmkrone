@@ -1,5 +1,22 @@
 # Was ist neu
 
+## 4.9.7b – AAA-HUD, neues Emblem, ein einziges Kartensystem (12.12.2026)
+
+**Was du siehst**
+- **HUD im Stil „Obsidian & Altgold“:** Statustafel oben links (Obsidian 0,80, Altgold-Haarlinie mit Eckkerben, schlanke Balken in Blutrot, Seegrün und Blau-Violett, Name, Stufe, Gold, Uhrzeit/Wetter, Klasse), Horizont-Kompass oben mittig mit weichem Seitenauslauf, dunkle Minikarte im Messing-Ring mit feiner Nordspitze, drei Obsidian-Knöpfe (Karte, Optionen, Pause), Auftrag mit Altgold-Raute und Entfernung, Fähigkeitsleiste mit schlanken Obsidian-Plätzen, Ziffern-Plaketten und klaren Abklingkegeln.
+- **Alle Fenster im selben Stil:** Seekarte (M), Auftragsbuch (L), Inventar, Klassenbaum, Pause (ESC), Einstellungen, Zielrahmen, Tooltips, Meldungen, Chat, `[E]`-Hinweise, NPC-Dialog. Kein Holz, kein Pergament, kein Messing-Knopf mehr im Spiel.
+- **Neues Emblem** (Leviathan-Krone) im Browser-Tab, im Hauptmenü neben der Wortmarke, im Pause-Menü und auf dem Trailer-Startschirm.
+- **Eine Karte:** Pausenmenü → „Seekarte“ öffnet dieselbe Karte wie die Taste M (die zweite Karte mit den Reitern Bernsteinsee / Ganze Welt / Logbuch ist gelöscht). Minikarte und Seekarte zeichnen mit demselben Maler.
+- **Ultra-Wide:** 16:10, 16:9 und 21:9 nutzen die ganze Breite, ab 32:9 bleibt das HUD in einer mittigen Sicherheitszone von 2 300 px.
+- **Behoben:** Die Schiffs-Erklärung (Segel-/Crew-%) öffnet sich wieder beim Überfahren und Antippen; der Chat auf See sitzt über dem Steuerkompass statt unter der Fähigkeitsleiste; im Pausenmenü füllt der letzte Knopf die Zeile.
+
+**Technik**
+- Ein Kartenmaler `src/ui/seaChart.ts` (Palette `CHART`, `chartIsland`, `chartPlayer`, Ankerglück-Plan); `Game.chartIslands()` liefert Minikarte und Seekarte dieselbe Liste; Umrechnungen nur noch in `mapView.ts`, Nebel über `DISCOVERY.startRadius`.
+- Gelöscht: `ui/talentScreen.ts`, `ui/skillTree.ts`, `ui/skillIcons.ts`, `ui/logoSvg.ts`, `scripts/build-logo.mjs`, `pwa-assets.config.ts`; `Menus.showMap`, `drawMap`-Modi, `KIND_COLOR`/`KIND_FILL`, doppelte `WorldView`, `zoomFactor`, `zoneCovers`, `mapSafeArea`, acht alte Talent-Methoden in `game.ts`, `Hud.isQuiet`, `aaaEmblemSvg`; CSS `.worldmap`, `.steps`, `.parchment`, Holz-/Pergament-/Seil-/Messing-Tokens; `.mini.brass` heißt `.mini.gilt`. Die Staub-Schleife des Hauptmenüs endet beim Verlassen.
+- Icons: `npm run icons` (= `py scripts/build-icons.py`) schreibt nur neue Dateien (`sturmkrone_emblem.webp` 24,2 KB, `favicon_sturmkrone.png`, `apple_touch_sturmkrone.png`, `pwa_sturmkrone_192/512.png`, `maskable_sturmkrone_512.png`); keine alte Datei in `public/` überschrieben.
+- Wächter-Test `tests/aaaHudAudit.test.ts` (12 Prüfungen: keine Holz-Klassen/-Tokens, gelöschte Dateien bleiben weg, ein Kartenmaler, Emblem überall, Sicherheitszone, kein Weichzeichner im HUD, Tooltip und Chat-Lage).
+- Messwerte (Build, A/B im Wechsel gegen 05d1233, unter fremder GPU-Last): Warmstart Median 5,66 / 5,99 s (alt 6,05 / 6,12 s), Programme 87 / 98 / 109 (gleich), Inventar-Bühne 113 (gleich), Hafen-RAM 654 MB, Hafen-Dateien 48,2 MB, 0 Bytes vor „Welt betreten“, Bildzeit im Mittel 0,2 ms schneller als alt, 0 Fehler, 0 HTTP ≥ 400, 1 845 Tests.
+
 ## 4.9.7a-Boot – Key-Art-Ladescreen im Kino-Format mit geschmiedetem Ladebalken (11.12.2026)
 
 **Was du siehst**

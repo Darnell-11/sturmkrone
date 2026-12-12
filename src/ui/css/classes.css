@@ -8,14 +8,14 @@
   color: color-mix(in srgb, var(--cc) 14%, transparent); pointer-events: none; font-family: var(--font-serif); }
 .cls-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6em 1em; margin: 0.2em 0 0.5em; }
 .cls-title { display: grid; gap: 0.15em; min-width: 12em; }
-.cls-title b { font-family: var(--font-serif); font-size: 1.15em; color: color-mix(in srgb, var(--cc) 70%, var(--brass-50)); }
+.cls-title b { font-family: var(--font-serif); font-size: 1.15em; color: color-mix(in srgb, var(--cc) 70%, var(--gold-50)); }
 .cls-title small { color: var(--ink-dim); }
 .cls-crest { display: inline-grid; place-items: center; width: 1.8em; height: 1.8em; border-radius: 50%; font-size: 1em;
-  background: radial-gradient(circle at 40% 35%, color-mix(in srgb, var(--cc) 45%, #1a1208), #0a0604 75%);
+  background: radial-gradient(circle at 40% 35%, color-mix(in srgb, var(--cc) 45%, #151a20), #090c10 75%);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--cc) 60%, transparent), 0 0 0.8em color-mix(in srgb, var(--cc) 35%, transparent); }
 .cls-crest.big { width: 2.6em; height: 2.6em; font-size: 1.4em; }
 .cls-role { justify-self: start; display: inline-block; margin-left: 0.35em; padding: 0.05em 0.45em; border-radius: var(--r-xs); font-size: 0.72em; font-weight: 600; letter-spacing: 0.02em;
-  color: #120c06; background: color-mix(in srgb, var(--cc, #e8cb7c) 75%, #fff2cc); vertical-align: middle; white-space: nowrap; }
+  color: #0e1216; background: color-mix(in srgb, var(--cc, #e8cb7c) 75%, #fff2cc); vertical-align: middle; white-space: nowrap; }
 
 /* ---------- 4.7C: festes Fenster – Kopf und Fuß stehen, nur der Inhalt rollt (nichts wird unten abgeschnitten) ---------- */
 .card.classtree { max-width: min(78rem, 100%); width: 100%; display: flex; flex-direction: column; padding-bottom: 14px;
@@ -47,8 +47,8 @@
 
 /* Energie-Leitlinien: gesperrt dunkel, frei pulsierend in Klassenfarbe */
 .ce { stroke-width: 2.4; stroke-linecap: round; }
-.ce.off { stroke: #2c2620; stroke-dasharray: 2 6; }
-.ce.next { stroke: color-mix(in srgb, var(--brass-200) 60%, #2c2620); stroke-dasharray: 6 6; animation: ceFlow 1.2s linear infinite; }
+.ce.off { stroke: #1d232a; stroke-dasharray: 2 6; }
+.ce.next { stroke: color-mix(in srgb, var(--gold-200) 60%, #1d232a); stroke-dasharray: 6 6; animation: ceFlow 1.2s linear infinite; }
 .ce.on { stroke: color-mix(in srgb, var(--cc) 85%, #fff); stroke-width: 2.8; stroke-dasharray: 14 6; animation: ceFlow 2.4s linear infinite; }
 .ce-glow line { stroke: var(--cc); stroke-width: 9; stroke-linecap: round; opacity: 0.22; }
 @keyframes ceFlow { to { stroke-dashoffset: -40; } }
@@ -57,35 +57,35 @@
 .cn { cursor: pointer; outline: none; }
 .cn text { font-family: var(--font-num, sans-serif); text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #000; stroke-width: 3px; }
 .cn-rank { font-size: 10px; font-weight: 700; fill: var(--ink-faint); }
-.cn.on .cn-rank { fill: var(--brass-100); }
-.cn-num { font-size: 13px; font-weight: 800; letter-spacing: 0.08em; fill: var(--brass-100); }
+.cn.on .cn-rank { fill: var(--gold-100); }
+.cn-num { font-size: 13px; font-weight: 800; letter-spacing: 0.08em; fill: var(--gold-100); }
 .cn.off .cn-num { fill: var(--ink-faint); }
-.cn-sock { fill: #18120c; stroke: #5b4a33; stroke-width: 2; }
-.cn.on .cn-sock { fill: #24180c; stroke: url(#ctA-gold); stroke-width: 2.6; }
-.cn.next .cn-sock { stroke: var(--brass-200); animation: cnPulse 1.4s ease-in-out infinite; }
+.cn-sock { fill: #13171c; stroke: #3a4048; stroke-width: 2; }
+.cn.on .cn-sock { fill: #1a1f26; stroke: url(#ctA-gold); stroke-width: 2.6; }
+.cn.next .cn-sock { stroke: var(--gold-200); animation: cnPulse 1.4s ease-in-out infinite; }
 .cn-gem { stroke: rgba(0, 0, 0, 0.6); stroke-width: 1; }
-.cn-ic { fill: #8a7c66; stroke: #8a7c66; }
+.cn-ic { fill: #6b727b; stroke: #6b727b; }
 .cn.on .cn-ic { fill: #fffaf0; stroke: #fffaf0; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9)); }
 .cn.form .cn-glow { fill: none; stroke: transparent; stroke-width: 3; }
 .cn.form.on .cn-glow { stroke: var(--cc); filter: drop-shadow(0 0 6px var(--cc)); }
-.cn.form.next .cn-glow { stroke: var(--brass-200); animation: cnPulse 1.4s ease-in-out infinite; }
-.cn.form.off .cn-frame { fill: #3a3126; }
+.cn.form.next .cn-glow { stroke: var(--gold-200); animation: cnPulse 1.4s ease-in-out infinite; }
+.cn.form.off .cn-frame { fill: #252b32; }
 .cn-frame { stroke: #000; stroke-width: 1.2; }
 .em-motif { stroke-width: 0; }
 .em-motif [fill="none"], .em-motif path[stroke-width] { fill: none; }
 .em-motif .em-hi { fill: #fff6da; }
-.em-badge circle { fill: #0b0806; stroke: var(--brass-300); stroke-width: 1.2; }
+.em-badge circle { fill: #090c10; stroke: var(--gold-300); stroke-width: 1.2; }
 .em-pat { fill: #fff6da; stroke: #fff6da; }
-.cn.off .em-badge circle { stroke: #5b4a33; }
-.cn.off .em-pat { fill: #8a7c66; stroke: #8a7c66; }
+.cn.off .em-badge circle { stroke: #3a4048; }
+.cn.off .em-pat { fill: #6b727b; stroke: #6b727b; }
 .cn-aura { fill: none; stroke: color-mix(in srgb, var(--cc) 70%, transparent); stroke-width: 2.5; stroke-dasharray: 10 8; transform-origin: center; transform-box: fill-box; animation: cnSpin 9s linear infinite; }
 .cn-aura2 { fill: none; stroke: color-mix(in srgb, var(--ca) 55%, transparent); stroke-width: 1.5; stroke-dasharray: 3 9; transform-origin: center; transform-box: fill-box; animation: cnSpin 14s linear infinite reverse; }
-.cn.ult.off .cn-aura, .cn.ult.off .cn-aura2 { stroke: #3a3126; animation-duration: 30s; }
+.cn.ult.off .cn-aura, .cn.ult.off .cn-aura2 { stroke: #252b32; animation-duration: 30s; }
 .cn.ult.on .cn-crest { filter: drop-shadow(0 0 10px var(--cc)); }
 .cn-crest, .cn-crown { stroke: #000; stroke-width: 1.4; }
-.cn.ult.off .cn-crest, .cn.ult.off .cn-crown { fill: #3a3126; }
+.cn.ult.off .cn-crest, .cn.ult.off .cn-crown { fill: #252b32; }
 .cn.sel .cn-sock, .cn.sel .cn-frame, .cn.sel .cn-crest { stroke: #fff6da; stroke-width: 3; }
-.cn:hover .cn-sock, .cn:hover .cn-frame { stroke: var(--brass-100); }
+.cn:hover .cn-sock, .cn:hover .cn-frame { stroke: var(--gold-100); }
 @keyframes cnPulse { 50% { stroke-opacity: 0.35; } }
 @keyframes cnSpin { to { transform: rotate(360deg); } }
 
@@ -111,14 +111,14 @@
 /* Seite: Detail und Lernen */
 .cls-side { display: grid; gap: 0.6em; }
 .cls-detail { padding: 0.7em; border-radius: var(--r-md); background: rgba(0, 0, 0, 0.36); border: 1px solid color-mix(in srgb, var(--cc) 40%, var(--hairline)); }
-.cls-detail h4 { margin: 0.4em 0 0.2em; font-family: var(--font-serif); color: color-mix(in srgb, var(--cc) 75%, var(--brass-50)); }
+.cls-detail h4 { margin: 0.4em 0 0.2em; font-family: var(--font-serif); color: color-mix(in srgb, var(--cc) 75%, var(--gold-50)); }
 .cls-detail p { margin: 0.25em 0; }
 .cls-actions { display: grid; gap: 0.35em; }
 .ok { color: #9be89b; }
 
 /* Emblem mit animierter Vorschau (nur CSS, keine neuen Shader): Ringe, Schnitte, Wellen je Muster */
 .cls-emblem { position: relative; width: 6.5em; height: 6.5em; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
-  background: radial-gradient(circle, color-mix(in srgb, var(--cc) 35%, #120a05) 0%, #080503 70%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--cc) 35%, #0e1216) 0%, #06080b 70%);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--cc) 70%, transparent), 0 0 1.4em color-mix(in srgb, var(--cc) 35%, transparent); }
 .cls-emblem i { font-style: normal; font-size: 2.6em; z-index: 1; color: #fff4da; text-shadow: 0 0 0.4em var(--cc); animation: clsBreath 2.2s ease-in-out infinite; }
 .cls-emblem s { position: absolute; inset: 20%; border-radius: 50%; border: 2px solid var(--cc); opacity: 0; animation: clsRing 1.8s ease-out infinite; }
@@ -159,7 +159,7 @@
 .cls-gcard { display: grid; grid-template-columns: 3.4em minmax(0, 1fr); gap: 0.55em; padding: 0.6em; border-radius: var(--r-md);
   background: linear-gradient(135deg, color-mix(in srgb, var(--ga) 70%, #000), rgba(0, 0, 0, 0.45)); border: 1px solid color-mix(in srgb, var(--gc) 45%, transparent); }
 .cls-gicon { width: 3.4em; height: 3.4em; border-radius: 50%; display: grid; place-items: center; font-size: 1.2em;
-  background: radial-gradient(circle, color-mix(in srgb, var(--gc) 50%, #000), #050302 75%); box-shadow: 0 0 0 2px var(--gc), 0 0 1em color-mix(in srgb, var(--gc) 40%, transparent); }
+  background: radial-gradient(circle, color-mix(in srgb, var(--gc) 50%, #000), #05070a 75%); box-shadow: 0 0 0 2px var(--gc), 0 0 1em color-mix(in srgb, var(--gc) 40%, transparent); }
 .cls-gicon i { font-style: normal; }
 .cls-gicon[data-g="koenig"] { box-shadow: 0 0 0 2px var(--gc), 0 0 0 5px #120404, 0 0 1.4em #ffd27a; }
 .cls-gbody p { margin: 0.2em 0; }

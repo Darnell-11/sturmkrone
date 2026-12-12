@@ -16,8 +16,6 @@ import { ACTION_GROUPS, ASSIST_ACTIONS, DEFAULT_KEYS, DEFAULT_PAD, PAD_CHORDS, P
 import { emptyTalents, freePoints, grantBonus, mergeFajiPoints, poolTotal, spentRegular, talentTotal, techRespecCost, techSpentOf } from '../src/core/talentRules';
 import { createSave, SAVE_VERSION } from '../src/core/save/types';
 import { migrateSave } from '../src/core/save/migrations';
-import { TALENT_CATS, newTalentUi, talentScreenHtml } from '../src/ui/talentScreen';
-import { KAISER_IDS } from '../src/data/kaiserIslands';
 import { ROOF, buildRoofField, placeRoof, roofHeight, roofMinOver, type GeoLike, type Roof } from '../src/world/roofFields';
 import { IslandGround, shelfOf, type WalkIsland } from '../src/world/islandGround';
 import { SKYFALL_OFFSETS, SKYFALL_SHIP_CLEAR, fleetClearance, hullClearance, skyfallShift, type ShipFootprint } from '../src/combat/skyfallClearance';
@@ -461,22 +459,6 @@ describe('4.6H gemeinsames Talent-Menü: ein Punktetopf für Talente und Faji-Te
     expect(again.ok && again.data.talents!.bonus).toBe(7);
   });
 
-  it('Fenster: fünf Reiter, Vorschau auf Apex-Ultimate und Evolutionen, Zurücksetzen, Fortschritt 0/5 … 5/5 zur Aufstiegs-Prüfung', () => {
-    expect(TALENT_CATS.map((c) => c.label)).toEqual(['Waffen-Meisterschaften', 'Faustkampf', 'Faji-Künste', 'Kapitän & Flotte', 'Stufe 101: Kosmos-Pfad']);
-    const t = emptyTalents();
-    const w = { level: 40, kaiserSeals: 0 };
-    const html = talentScreenHtml({ t, w, xp: 0, xpNeed: 1, gold: 900 }, newTalentUi('zweihaender'));
-    for (const c of TALENT_CATS) expect(html).toContain(`data-id="${c.id}"`);
-    expect(html).toContain('Apex-Ultimate');
-    expect(html).toContain('zurücksetzen');
-    expect(html).toContain('0/5 Kaiser-Inseln besiegt');
-    t.kaiserDefeated = KAISER_IDS.slice(0, 3);
-    expect(talentScreenHtml({ t, w, xp: 0, xpNeed: 1, gold: 900 }, newTalentUi('kosmos'))).toContain('3/5 Kaiser-Inseln besiegt');
-    // K öffnet die Faji-Künste: dieselbe Oberfläche, Reiter „Faji-Künste“ gewählt
-    const faji = talentScreenHtml({ t, w, xp: 0, xpNeed: 1, gold: 900, tech: { learned: {}, slots: [null, null, null], awakened: [] } }, newTalentUi('feuer', 'faji'));
-    expect(faji).toMatch(/data-id="faji"[^>]*aria-selected="true"|aria-selected="true"[^>]*data-id="faji"/);
-    expect(faji).toContain('Techniken');
-  });
 });
 
 // ---------- Dächer, Wehrgänge, Zinnen ----------

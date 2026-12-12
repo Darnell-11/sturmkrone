@@ -43,12 +43,15 @@ describe('4.9.7a · Designsystem: eine Quelle der Farben', () => {
   });
 
   it('Linien-Wappen: Strich-Verläufe in Nutzer-Koordinaten (sonst verschwinden exakt senkrechte/waagrechte Linien – Hüllbox 0 breit)', () => {
-    for (const f of ['ui/factionSelect.ts', 'ui/aaaEmblem.ts']) {
+    for (const f of ['ui/factionSelect.ts']) {
       const code = src(f);
       const grads = code.match(/<linearGradient [^>]*>/g) ?? [];
       expect(grads.length, f).toBeGreaterThan(0);
       for (const g of grads) expect(g, f).toMatch(/gradientUnits="userSpaceOnUse"/);
     }
+    // 4.9.7b: das Emblem ist das Bild der Leviathan-Krone (kein Linien-Wappen mehr) – keine Verläufe mit Hüllbox-Koordinaten
+    expect(src('ui/aaaEmblem.ts')).not.toMatch(/gradientUnits="objectBoundingBox"/);
+    expect(src('ui/aaaEmblem.ts')).toContain('sturmkrone_emblem.webp');
     // 4.9.7a-Boot: der Boot-Lader zeigt das Key Art statt eines Linien-Wappens – in index.html steht kein Verlauf mit Hüllbox-Koordinaten
     const boot = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
     expect(boot).not.toMatch(/gradientUnits="objectBoundingBox"/);

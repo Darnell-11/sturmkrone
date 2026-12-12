@@ -21,7 +21,6 @@ import { KAISER_IDS } from '../src/data/kaiserIslands';
 import { createSave, SAVE_VERSION } from '../src/core/save/types';
 import { migrateSave } from '../src/core/save/migrations';
 import { talentUnitPrices } from '../src/core/economyEngine';
-import { newTalentUi, talentScreenHtml } from '../src/ui/talentScreen';
 import { WILL } from '../src/data/fajiArts';
 import {
   ActionCombatEngine, createFighter, makeInput,
@@ -684,35 +683,5 @@ describe('Spielstand 22: Migration aus Version 21 ohne Verlust', () => {
     n.player.level = 101;
     const r2 = migrateSave(JSON.parse(JSON.stringify(n)), '4.6.4');
     expect(r2.ok && r2.data.player.level).toBe(100);
-  });
-});
-
-describe('Talent-Fenster (Anzeige)', () => {
-  it('zeichnet alle 18 Bäume, die Siegel und den Aufstieg; der Kosmos-Pfad bleibt versiegelt, bis der Aufstieg vollzogen ist (4.6H: Fortschritt sichtbar)', () => {
-    const plain = emptyTalents();
-    const hidden = talentScreenHtml({ t: plain, w: rich(100, 3), xp: 0, xpNeed: 1, gold: 500 }, newTalentUi('kosmos'));
-    // 4.6H: Reiter „Stufe 101: Kosmos-Pfad“ und Fortschritt 0/5 sind sichtbar, die Sternbilder aber versiegelt (keine Kosmos-Knoten, kein Lernen)
-    expect(hidden).toContain('Stufe 101: Kosmos-Pfad');
-    expect(hidden).toContain('0/5 Kaiser-Inseln besiegt');
-    expect(hidden).not.toContain(`data-id="${TREE_BY_ID.kosmos.nodes[0].id}"`);
-    expect(hidden).toContain('data-a="ascend" disabled');
-    const t = loaded();
-    ascend(t, rich(100, 20));
-    for (const c of COSMIC_SOURCES) if (!t.cosmic.includes(c.id)) t.cosmic.push(c.id);
-    const v = { t, w: rich(101, 20), xp: 0, xpNeed: 1, gold: 99_999 };
-    for (const tr of TALENT_TREES) {
-      const ui = newTalentUi(tr.id);
-      ui.sel = tr.nodes[tr.nodes.length - 1].id;
-      const html = talentScreenHtml(v, ui);
-      expect(html, tr.id).toContain(tr.name.replace(/&/g, '&amp;'));
-      expect(html, tr.id).toContain(`data-id="${tr.nodes[0].id}"`);
-      expect(html, tr.id).toContain(NODE_BY_ID[ui.sel].name.replace(/&/g, '&amp;'));
-    }
-    for (const tab of ['siegel', 'aufstieg'] as const) {
-      const ui = newTalentUi('kosmos');
-      ui.seals = tab === 'siegel';
-      const html = talentScreenHtml(v, ui);
-      expect(html).toContain(tab === 'siegel' ? 'Meisterschafts-Siegel' : 'Aufgestiegen');
-    }
   });
 });

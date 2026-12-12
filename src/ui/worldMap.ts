@@ -75,7 +75,7 @@ export class WorldMapScreen {
           <button class="icon-btn" data-a="zoomin" aria-label="Hineinzoomen">＋</button>
           <button class="icon-btn" data-a="zoomout" aria-label="Herauszoomen">－</button>
           <span class="wmap-zoom small" aria-live="off">1,0×</span>
-          <button class="mini brass" data-a="me" aria-label="Auf Schiff zentrieren" title="Auf Schiff zentrieren">⌖ <span class="wmap-long">Auf Schiff zentrieren</span><span class="wmap-short">Schiff</span></button>
+          <button class="mini gilt" data-a="me" aria-label="Auf Schiff zentrieren" title="Auf Schiff zentrieren">⌖ <span class="wmap-long">Auf Schiff zentrieren</span><span class="wmap-short">Schiff</span></button>
           <button class="mini" data-a="all">Alles</button>
           <button class="mini" data-a="log">Logbuch</button>
         </div>
@@ -275,7 +275,7 @@ export class WorldMapScreen {
     if (!q) return '';
     const cost = `${q.gold} Gold · ${q.provisions} Proviant`;
     const why = q.reasons.length ? `<ul class="wmap-why small">${q.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : '';
-    return `<div class="wmap-travel"><button class="mini brass${q.ok ? '' : ' off'}" data-a="travel" data-id="${i.id}" aria-disabled="${!q.ok}" title="${esc(q.ok ? `Seekarten-Reise nach ${i.name}: ${cost}, ${fmtDist(q.dist)}` : q.reasons.join(' '))}">⚓ Seekarten-Reise · ${cost}</button>${why}</div>`;
+    return `<div class="wmap-travel"><button class="mini gilt${q.ok ? '' : ' off'}" data-a="travel" data-id="${i.id}" aria-disabled="${!q.ok}" title="${esc(q.ok ? `Seekarten-Reise nach ${i.name}: ${cost}, ${fmtDist(q.dist)}` : q.reasons.join(' '))}">⚓ Seekarten-Reise · ${cost}</button>${why}</div>`;
   }
 
   private showInfo() {

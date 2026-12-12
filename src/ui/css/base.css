@@ -10,7 +10,7 @@ html { height: 100%; font-size: calc(clamp(16px, 9px + 0.45vmin, 20px) * var(--t
 body {
   height: 100%;
   margin: 0;
-  background: var(--mahogany-950);
+  background: var(--obsidian);
   color: var(--ink);
   font-family: var(--font-text);
   overflow: hidden;
@@ -26,7 +26,7 @@ body {
 
 button { font: inherit; color: inherit; cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
-  outline: 2px solid var(--brass-200);
+  outline: 1px solid var(--gold-300);
   outline-offset: 2px;
 }
 
@@ -36,72 +36,50 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .num { font-family: var(--font-num); font-weight: 600; letter-spacing: 0.01em; }
 .soft { color: var(--ink-dim); }
 .small { font-size: 0.85rem; }
-.err { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; z-index: var(--z-error); background: var(--mahogany-950); color: var(--ink); font-size: 1.1rem; line-height: 1.5; }
+.err { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; z-index: var(--z-error); background: var(--obsidian); color: var(--ink); font-size: 1.1rem; line-height: 1.5; }
 
-/* Dünne, messingfarbene Rollbalken */
-* { scrollbar-width: thin; scrollbar-color: var(--brass-500) transparent; }
+/* Dünne Rollbalken in gedämpftem Altgold */
+* { scrollbar-width: thin; scrollbar-color: var(--gold-500) transparent; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: var(--brass-500); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb { background: var(--gold-500); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
 
-/* ---------- Knöpfe ---------- */
-
-/* Hauptknopf: gebürstete Messingplakette mit Gravur */
+/* ---------- Knöpfe (Obsidian & Altgold, 4.9.7b) ---------- */
+/* Hauptknopf: Obsidian mit Altgold-Haarlinie und goldener Schrift; Zweitknopf: Eisen mit feiner Kante */
 .primary, .secondary, .danger {
   position: relative;
   width: 100%;
   min-height: 50px;
   margin-top: 10px;
   padding: 13px 18px;
-  border-radius: var(--r-sm);
-  font-weight: 700;
-  font-size: 1.04rem;
-  letter-spacing: 0.03em;
-  transition: filter var(--t-fast), transform var(--t-fast), background var(--t-med), border-color var(--t-med);
+  border-radius: 0;
+  font: 600 1rem/1.2 var(--font-num);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  transition: filter var(--t-fast), transform var(--t-fast), background var(--t-med), border-color var(--t-med), color var(--t-med);
 }
 .primary {
-  border: 1px solid var(--brass-600);
-  background: var(--brass-plate);
-  color: var(--ink-engrave);
-  text-shadow: 0 1px 0 rgba(255, 238, 190, 0.55);
-  box-shadow: var(--bevel-brass);
-  overflow: hidden;
-}
-/* Lichtreflex, der beim Überfahren über die Plakette streicht */
-.primary::after {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 -60%;
-  width: 40%;
-  background: linear-gradient(100deg, transparent, rgba(255, 250, 225, 0.55), transparent);
-  transform: skewX(-18deg);
-  pointer-events: none;
-  opacity: 0;
-}
-@media (hover: hover) {
-  .primary:hover { background: var(--brass-plate-hover); }
-  .primary:hover::after { opacity: 1; animation: sheen 0.75s ease-out; }
-}
-.primary:active { transform: translateY(1px); filter: brightness(0.94); box-shadow: inset 0 2px 4px rgba(60, 38, 8, 0.5), 0 1px 0 rgba(0, 0, 0, 0.4); }
-@keyframes sheen { from { left: -60%; } to { left: 130%; } }
-
-/* Zweitknopf: dunkles Holz mit feiner Messingkante */
-.secondary {
   border: 1px solid var(--glass-edge);
-  background: var(--wood-panel);
-  color: var(--ink);
-  box-shadow: inset 0 1px 0 rgba(255, 226, 150, 0.08), 0 3px 8px rgba(0, 0, 0, 0.35);
+  background: var(--plate);
+  color: var(--gold-200);
+  box-shadow: var(--shadow-1);
 }
-@media (hover: hover) { .secondary:hover { border-color: var(--brass-300); background: linear-gradient(180deg, #3b2012, #26140b); } }
+@media (hover: hover) { .primary:hover { background: var(--plate-hover); border-color: var(--gold-300); color: var(--gold-100); } }
+.primary:active { transform: translateY(1px); filter: brightness(0.94); }
+.secondary {
+  border: 1px solid var(--glass-edge-soft);
+  background: rgba(23, 27, 33, 0.82);
+  color: var(--ink);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
+}
+@media (hover: hover) { .secondary:hover { border-color: var(--glass-edge); background: rgba(35, 42, 51, 0.88); color: var(--gold-100); } }
 .secondary:active { transform: translateY(1px); }
-
 .danger {
-  border: 1px solid #7d2a1d;
-  background: linear-gradient(180deg, #4b1a12, #2f100b);
-  color: #f6b8a8;
-  box-shadow: inset 0 1px 0 rgba(255, 180, 150, 0.1), 0 3px 8px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(192, 99, 75, 0.55);
+  background: linear-gradient(180deg, rgba(60, 20, 17, 0.9), rgba(32, 11, 9, 0.92));
+  color: #f0b4a4;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
 }
 @media (hover: hover) { .danger:hover { border-color: var(--danger-hi); color: #ffd3c6; } }
-
 .card button:disabled, .screen button:disabled { opacity: 0.4; cursor: not-allowed; filter: grayscale(0.7); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .row > button { flex: 1 1 0; min-width: 0; }
@@ -110,32 +88,31 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .mini {
   min-height: 42px;
   padding: 9px 13px;
-  border: 1px solid var(--glass-edge);
-  border-radius: var(--r-sm);
-  background: var(--iron-plate);
-  font-weight: 700;
-  font-size: 0.9rem;
-  letter-spacing: 0.02em;
-  transition: border-color var(--t-med), background var(--t-med);
+  border: 1px solid var(--glass-edge-soft);
+  border-radius: 0;
+  background: var(--plate);
+  font: 600 0.9rem var(--font-num);
+  letter-spacing: 0.06em;
+  transition: border-color var(--t-med), background var(--t-med), color var(--t-med);
 }
-@media (hover: hover) { .mini:hover { border-color: var(--brass-300); } }
-.mini.brass { background: var(--brass-plate); color: var(--ink-engrave); border-color: var(--brass-600); text-shadow: 0 1px 0 rgba(255, 238, 190, 0.5); box-shadow: var(--bevel-brass); }
-.mini.red { color: #f0a090; border-color: rgba(196, 69, 47, 0.55); }
+@media (hover: hover) { .mini:hover { border-color: var(--glass-edge); color: var(--gold-100); } }
+.mini.gilt { background: var(--plate-gold); color: var(--ink-on-gold); border-color: var(--gold-300); }
+.mini.red { color: #e6a08e; border-color: rgba(192, 99, 75, 0.55); }
 
-/* Runder Messingknopf mit Symbol */
+/* Runder Knopf mit Symbol: Obsidian im feinen Altgold-Ring */
 .icon-btn {
   position: relative;
   width: 46px; height: 46px;
   display: grid; place-items: center;
   padding: 0;
   border-radius: 50%;
-  border: 1px solid var(--brass-500);
-  background: radial-gradient(circle at 35% 28%, #3a2414, #170d07 70%);
-  box-shadow: inset 0 1px 0 rgba(255, 226, 150, 0.2), 0 0 0 2px rgba(0, 0, 0, 0.35), 0 4px 10px rgba(0, 0, 0, 0.5);
-  color: var(--brass-100);
+  border: 1px solid var(--glass-edge);
+  background: radial-gradient(circle at 50% 35%, rgba(35, 42, 51, 0.92), rgba(11, 14, 18, 0.9) 70%);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 4px 10px rgba(0, 0, 0, 0.45);
+  color: var(--gold-200);
   transition: border-color var(--t-med), color var(--t-med);
 }
-@media (hover: hover) { .icon-btn:hover { border-color: var(--brass-200); color: var(--brass-50); } }
+@media (hover: hover) { .icon-btn:hover { border-color: var(--gold-200); color: var(--gold-50); } }
 .icon-btn svg { width: 20px; height: 20px; fill: currentColor; }
 .icon-btn .badge {
   position: absolute; top: -5px; right: -5px;
@@ -144,9 +121,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   border-radius: 10px;
   background: var(--danger); color: #fff;
   font: 700 0.75rem/1 var(--font-num);
-  box-shadow: 0 0 0 2px var(--mahogany-900);
+  box-shadow: 0 0 0 2px var(--obsidian);
 }
-
 /* Reiter und Auswahl-Chips */
 .tabs { display: flex; gap: 4px; margin: 0 0 14px; overflow-x: auto; padding-bottom: 2px; border-bottom: 1px solid var(--glass-edge-soft); }
 .tabs button, .chips button {
@@ -154,23 +130,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   min-height: 40px;
   padding: 8px 14px;
   border: 1px solid var(--glass-edge-soft);
-  border-radius: var(--r-sm);
-  background: rgba(255, 226, 150, 0.03);
-  font-weight: 700;
-  font-size: 0.92rem;
-  letter-spacing: 0.02em;
+  border-radius: 0;
+  background: rgba(26, 31, 38, 0.55);
+  font: 600 0.88rem var(--font-num);
+  letter-spacing: 0.08em;
   color: var(--ink-dim);
   transition: color var(--t-med), border-color var(--t-med), background var(--t-med);
 }
-.tabs button { border-bottom: 0; border-radius: var(--r-sm) var(--r-sm) 0 0; }
+.tabs button { border-bottom: 0; }
 @media (hover: hover) { .tabs button:hover, .chips button:hover { color: var(--ink); border-color: var(--glass-edge); } }
 .tabs button[aria-pressed='true'], .chips button[aria-pressed='true'] {
-  color: var(--ink-engrave);
-  background: var(--brass-plate);
-  border-color: var(--brass-600);
-  text-shadow: 0 1px 0 rgba(255, 238, 190, 0.5);
+  color: var(--ink-on-gold);
+  background: var(--gold-300);
+  border-color: var(--gold-300);
 }
-.tabs button[style*='--c'][aria-pressed='true'] { background: var(--c); border-color: var(--c); color: #1b1410; }
+.tabs button[style*='--c'][aria-pressed='true'] { background: var(--c); border-color: var(--c); color: var(--ink-on-gold); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* Beschriftete Auswahl */
@@ -182,7 +156,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--brass-300);
+  color: var(--gold-300);
 }
 
 /* Eingabefeld */
@@ -198,19 +172,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.45);
 }
 
-/* Tastenkappe */
+/* Tastenkappe: knappe Plakette in Eisen mit Altgold-Haarlinie */
 kbd {
   display: inline-block;
   min-width: 1.5em;
-  padding: 1px 6px 2px;
-  border: 1px solid var(--brass-500);
-  border-bottom-width: 3px;
-  border-radius: var(--r-sm);
-  background: linear-gradient(180deg, #2c1b0f, #170d07);
-  color: var(--brass-100);
-  font: 700 0.8rem/1.25 var(--font-num);
+  padding: 1px 5px 1px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--iron-700), var(--iron-900));
+  color: var(--gold-100);
+  font: 700 0.78rem/1.25 var(--font-num);
+  letter-spacing: 0.04em;
   text-align: center;
   white-space: nowrap;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
 }
 
 /* ---------- Regler (Lautstärke, Skalierung) ---------- */
@@ -223,7 +198,7 @@ kbd {
   font-weight: 700;
   font-size: 0.95rem;
 }
-.slider output { text-align: right; font: 600 1rem var(--font-num); color: var(--brass-200); }
+.slider output { text-align: right; font: 600 1rem var(--font-num); color: var(--gold-200); }
 .slider input[type='range'] {
   -webkit-appearance: none; appearance: none;
   width: 100%; height: 22px;
@@ -231,27 +206,27 @@ kbd {
   touch-action: pan-x;
 }
 .slider input[type='range']::-webkit-slider-runnable-track {
-  height: 6px; border-radius: 3px;
-  background: linear-gradient(90deg, var(--brass-400) var(--fill, 50%), #0d0805 var(--fill, 50%));
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(215, 174, 82, 0.25);
+  height: 4px; border-radius: 0;
+  background: linear-gradient(90deg, var(--gold-300) var(--fill, 50%), var(--iron-950) var(--fill, 50%));
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7), 0 0 0 1px var(--glass-edge-soft);
 }
 .slider input[type='range']::-moz-range-track {
-  height: 6px; border-radius: 3px;
-  background: linear-gradient(90deg, var(--brass-400) var(--fill, 50%), #0d0805 var(--fill, 50%));
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(215, 174, 82, 0.25);
+  height: 4px; border-radius: 0;
+  background: linear-gradient(90deg, var(--gold-300) var(--fill, 50%), var(--iron-950) var(--fill, 50%));
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7), 0 0 0 1px var(--glass-edge-soft);
 }
 .slider input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none;
-  width: 20px; height: 20px; margin-top: -7px; border-radius: 50%;
-  border: 1px solid var(--brass-600);
-  background: radial-gradient(circle at 35% 30%, var(--brass-glint), var(--brass-300) 45%, var(--brass-deep));
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6);
+  width: 16px; height: 16px; margin-top: -6px; border-radius: 50%;
+  border: 1px solid var(--gold-200);
+  background: var(--obsidian);
+  box-shadow: inset 0 0 0 3px var(--gold-300), 0 2px 5px rgba(0, 0, 0, 0.6);
 }
 .slider input[type='range']::-moz-range-thumb {
   width: 18px; height: 18px; border-radius: 50%;
-  border: 1px solid var(--brass-600);
-  background: radial-gradient(circle at 35% 30%, var(--brass-glint), var(--brass-300) 45%, var(--brass-deep));
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6);
+  border: 1px solid var(--gold-200);
+  background: var(--obsidian);
+  box-shadow: inset 0 0 0 3px var(--gold-300), 0 2px 5px rgba(0, 0, 0, 0.6);
 }
 
 /* ---------- Farbfelder ---------- */
@@ -263,7 +238,7 @@ kbd {
   border: 2px solid rgba(0, 0, 0, 0.55);
   box-shadow: 0 0 0 1px var(--glass-edge), inset 0 2px 3px rgba(255, 255, 255, 0.25);
 }
-.sw[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--mahogany-900), 0 0 0 4px var(--brass-200); }
+.sw[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--iron-950), 0 0 0 4px var(--gold-200); }
 .sw.pick { position: relative; display: inline-block; overflow: hidden; cursor: pointer; }
 .sw.pick input { position: absolute; inset: -6px; opacity: 0; width: 44px; height: 44px; cursor: pointer; }
 

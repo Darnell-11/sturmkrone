@@ -19,23 +19,24 @@ export default defineConfig({
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'apple-touch-icon-180x180.png', 'sturmkrone_boot.webp'],
+      includeAssets: ['favicon_sturmkrone.png', 'apple_touch_sturmkrone.png', 'sturmkrone_boot.webp', 'sturmkrone_emblem.webp'],
       manifest: {
         name: 'Sturmkrone',
         short_name: 'Sturmkrone',
         description: 'Anime-Piratenabenteuer auf hoher See – zu Fuß und mit dem eigenen Schiff.',
         lang: 'de',
-        theme_color: '#190D08',
-        background_color: '#190D08',
+        theme_color: '#0B0E12',
+        background_color: '#0B0E12',
         display: 'fullscreen',
         orientation: 'any',
         start_url: base,
         scope: base,
         icons: [
-          { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
-          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          // 4.9.7b: Leviathan-Krone aus dem Key Art (qa-Skript make_icons.py); die alten Wappen-Symbole bleiben unangetastet liegen
+          { src: 'favicon_sturmkrone.png', sizes: '64x64', type: 'image/png' },
+          { src: 'pwa_sturmkrone_192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'pwa_sturmkrone_512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'maskable_sturmkrone_512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

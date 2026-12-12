@@ -67,7 +67,7 @@ export class PrologueOverlay {
       <div class="pro-banner"><b></b><span></span></div>
       <div class="pro-sub"><b></b><span class="pro-text"></span></div>
       <div class="pro-goal"></div>
-      <div class="pro-coach" hidden><p class="pro-coach-k">Schiffstafel</p><h3></h3><p class="pro-coach-t"></p><div class="pro-coach-row"><span class="pro-dots"></span><button class="mini brass" data-a="next">Weiter</button></div></div>
+      <div class="pro-coach" hidden><p class="pro-coach-k">Schiffstafel</p><h3></h3><p class="pro-coach-t"></p><div class="pro-coach-row"><span class="pro-dots"></span><button class="mini gilt" data-a="next">Weiter</button></div></div>
       <div class="pro-load" hidden>
         <div class="pro-load-sky"></div>
         <svg class="pro-compass" viewBox="-60 -60 120 120" aria-hidden="true">
@@ -91,7 +91,7 @@ export class PrologueOverlay {
         <button class="pro-skip-btn" data-a="skip">Prolog überspringen</button>
         <div class="pro-skip-ask" hidden>
           <p>Überspringen?</p>
-          <button class="mini brass" data-a="only">Nur den Prolog</button>
+          <button class="mini gilt" data-a="only">Nur den Prolog</button>
           <button class="mini" data-a="all">Prolog und Einführung</button>
           <button class="mini" data-a="cancel">Weiter ansehen</button>
         </div>

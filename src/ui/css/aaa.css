@@ -443,7 +443,13 @@ html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdr
   animation: aaa-drift 42s ease-in-out infinite alternate; }
 .aaa-main .aaa-motes { position: fixed; z-index: -1; }
 .aaa-brand { display: flex; align-items: center; gap: 1.05rem; }
-.aaa-brand .aaa-emblem { width: 4.1rem; height: auto; flex: none; filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 14px rgba(194, 155, 87, 0.18)); }
+.aaa-brand .aaa-emblem { width: 4.1rem; height: auto; flex: none; border-radius: 50%; filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 14px rgba(194, 155, 87, 0.18)); }
+/* 4.9.7b: neues Emblem (Leviathan-Krone) im Pausenmenü und auf dem Trailer-Startbild */
+.pause-brand { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 0.4rem; }
+.pause-brand .aaa-emblem { width: 3.4rem; height: auto; flex: none; border-radius: 50%; filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.6)); }
+.pause-brand .aaa-kicker { margin: 0 0 0.1rem; }
+.pause-brand h2 { margin: 0; border: 0; padding: 0; }
+.aaa-trailer .tr-emblem { width: clamp(4.5rem, 9vw, 6.5rem); height: auto; border-radius: 50%; filter: drop-shadow(0 4px 16px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 22px rgba(194, 155, 87, 0.2)); }
 .aaa-wordmark { margin: 0; font: 400 2.35rem/1 var(--aaa-font-title); letter-spacing: 0.3em; color: #efe7d4; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.75), 0 0 28px rgba(194, 155, 87, 0.16); }
 .aaa-tagline { margin: 0.42rem 0 0; font: 600 0.66rem/1 var(--aaa-font-ui); letter-spacing: 0.42em; text-transform: uppercase; color: var(--aaa-gold); }
 .aaa-nav { position: relative; align-self: center; display: grid; gap: 0.15rem; width: min(25rem, 100%); padding: 0.6rem 0 0.6rem 1.7rem; }
@@ -507,7 +513,7 @@ html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdr
 
 /* ---------- Menükarten im AAA-Design (Einstellungen, Kompendium, Rückfragen, Mitwirkende) ---------- */
 
-.screen:has(> .card.aaa) { background: radial-gradient(120% 100% at 50% 40%, rgba(6, 8, 11, 0.55), rgba(3, 4, 6, 0.86)); }
+.screen:has(> .card.aaa):not(.clear, .yard) { background: radial-gradient(120% 100% at 50% 40%, rgba(6, 8, 11, 0.55), rgba(3, 4, 6, 0.86)); }
 .card.aaa {
   position: relative; border: 1px solid var(--aaa-line-soft); border-radius: 0;
   background: var(--aaa-glass); -webkit-backdrop-filter: blur(var(--aaa-blur)); backdrop-filter: blur(var(--aaa-blur));

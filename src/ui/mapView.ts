@@ -30,7 +30,6 @@ export function setMapSafeArea(top: number, bottom: number): void {
   safeTop = Number.isFinite(top) ? Math.max(0, top) : 0;
   safeBottom = Number.isFinite(bottom) ? Math.max(0, bottom) : 0;
 }
-export const mapSafeArea = (): { top: number; bottom: number } => ({ top: safeTop, bottom: safeBottom });
 
 /** Pixel je Meter bei 1× (die ganze Welt samt 10 % Rand passt in die kürzere Seite des freien Bands) */
 export const fitScale = (w: number, h: number): number => Math.max(80, Math.min(w, h - safeTop - safeBottom)) / 2 / MAP_EXTENT;

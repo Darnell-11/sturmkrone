@@ -149,7 +149,7 @@ import { UPGRADE_RECIPE, WEAPON_RECIPE, craftCheck, paySeals, payRecipe, payWeap
 import type { PersonalLoot } from '../raid/raidLoot';
 import { mintEntityId, type EntityId } from '../sim/entityId';
 import { PerfWatchdog } from '../render/watchdog';
-import { drawMap, mapPalette, type MapMarkers, type MapOpts, type Poi, type WorldMapData } from '../ui/minimap';
+import { drawMiniMap, mapPalette, type MapMarkers, type MapOpts, type Poi, type WorldMapData } from '../ui/minimap';
 import { Compass, type CompassPoi } from '../ui/compass';
 import { WorldMapScreen } from '../ui/worldMap';
 import { CREW_BY_ID } from '../data/crew';
@@ -194,12 +194,11 @@ import { QUESTS, QUEST_BY_ID, retireQuests } from '../data/quests';
 import { hostileLegends, LEGEND_BY_ID, rankRows } from '../data/legends';
 import { clamp01 } from './mathUtil';
 import {
-  applyXp, ascend, captainFx, chooseUltimate, claimMilestone, defenseFx, emptyTalents, equipEvo, formFloor, freePoints, grantBonus, kaiserWinAscended, learn, respec, respecCost,
-  poolTotal, syncKaiser, techRespecCost, techSpentOf, xpNeedAt, type RespecScope, type TalentSave, type TalentWorld,
+  applyXp, ascend, captainFx, claimMilestone, defenseFx, emptyTalents, formFloor, freePoints, grantBonus, kaiserWinAscended,
+  poolTotal, syncKaiser, techRespecCost, techSpentOf, xpNeedAt, type TalentSave, type TalentWorld,
 } from './talentRules';
-import type { TalentCat, TalentView } from '../ui/talentScreen';
 import { buildTalentCombat, talentKey } from '../combat/talentCombat';
-import { MILESTONE_BY_ID, NODE_BY_ID, TALENT, COSMIC_SOURCES, isCombatTree, type TalentTreeId } from '../data/talentTrees';
+import { MILESTONE_BY_ID, TALENT, COSMIC_SOURCES } from '../data/talentTrees';
 import type { TradeTalent } from './economyEngine';
 
 export const GAME_VERSION = __APP_VERSION__;
@@ -662,6 +661,7 @@ export class Game {
     this.hud.onFleetOrder = (o) => this.setFleetOrder(o);
     this.hud.onPause = () => this.pause();
     this.hud.onFaji = () => this.openSkills();
+    this.hud.onOptions = () => { if (this.state.is('play')) { this.pause(); this.menus.showSettings(() => this.menus.showPause()); } };
     this.hud.onCommand = (c) => this.orderTroops(c);
     this.hud.onContext = (down) => this.input.setVirtual('interact', down);
     this.applySettings();
@@ -2865,13 +2865,30 @@ export class Game {
     };
   }
 
+  private chartList: IslandDef[] = [];
+  private readonly knownIsland = (id: string): boolean => this.world.discovered.has(id);
+  private chartKey = '';
+  /**
+   * 4.9.7b: EINE Inselliste für beide Karten (Minikarte und Weltkarte): Geheim-Inseln fehlen, bis sie entdeckt sind, normale Inseln erscheinen bis
+   * dahin als Umriss, Inseln mit neuem Herrn (4.5A) tragen seine Farbe. Neu gebaut nur, wenn sich Entdeckung oder Besitz ändern.
+   */
+  chartIslands(): IslandDef[] {
+    const w = this.world;
+    let key = `${w.discovered.size}|${w.chartZones?.length ?? 0}`;
+    for (const i of w.islandDefs) if (w.ownerShifted(i)) key += `|${i.id}:${w.ownerFaction(i)}`;
+    if (key === this.chartKey) return this.chartList;
+    this.chartKey = key;
+    this.chartList = w.islandDefs.filter((i) => chartLevel(i, w.discovered) !== 'hidden').map((i) => (w.ownerShifted(i) ? { ...i, factionId: w.ownerFaction(i) } : i));
+    return this.chartList;
+  }
+
   /** Daten der Weltkarte */
   private worldMapData(): WorldMapData {
     return {
       // unkartierte Geheim-Inseln (4.3B) erscheinen erst, wenn sie entdeckt sind
       // Geheim-Inseln (4.3B) fehlen auf der Karte, bis sie entdeckt sind; normale Inseln erscheinen bis dahin als schemenhafte Umrisse
       // Inseln mit neuem Herrn (4.5A) tragen auf der Karte seine Farbe und seinen Namen
-      islands: this.world.islandDefs.filter((i) => chartLevel(i, this.world.discovered) !== 'hidden').map((i) => (this.world.ownerShifted(i) ? { ...i, factionId: this.world.ownerFaction(i) } : i)),
+      islands: this.chartIslands(),
       regions: REGIONS,
       known: (id) => this.world.discovered.has(id),
       islandMarks: this.questIslandMarks(),
@@ -3036,7 +3053,7 @@ export class Game {
     this.worldMap = new WorldMapScreen(this.uiRoot, {
       data: () => data,
       close,
-      logbook: () => { this.worldMap?.dispose(); this.worldMap = null; this.menus.showMap('logbuch', () => this.resume()); },
+      logbook: () => { this.worldMap?.dispose(); this.worldMap = null; this.resume(); this.openQuestLog(); },
       travelQuote: (id) => this.fastTravelQuote(id),
       kaiserInfo: (id) => (isKaiserId(id) ? this.world.kaiserInfo(id) : null),
       travel: (id) => {
@@ -3666,7 +3683,7 @@ export class Game {
     if (this.mapT <= 0) {
       this.mapT = 0.1;
       const c = this.hud.miniCanvas();
-      if (c) drawMap(c.ctx, c.size, this.world.islandDefs.filter((i) => this.world.discovered.has(i.id)), this.mapMarkers(), 'mini', this.mapOpts);
+      if (c) drawMiniMap(c.ctx, c.size, this.chartIslands(), this.knownIsland, this.mapMarkers(), this.mapOpts);
     }
   }
 
@@ -5284,23 +5301,6 @@ export class Game {
     this.overlay.showBanner(`${st.label}: ${FORM_NAMES[after - 1]}`, after >= 7 ? `Meisterform! Ultimate frei: ${st.ultimate?.label ?? ''} (im Sturm-Erwachen)` : sk ? `Neue Technik: ${sk.label}` : 'Die Techniken werden stärker.');
   }
 
-  /** Daten für das Menü „Kampfkünste & Auren“ */
-  fajiView(): { arts: { id: FajiArtId; label: string; title: string; desc: string; color: string; accent: string; form: number; frac: number; mastery: number; next: number; equipped: boolean; ult: string; skills: { label: string; formMin: number; icon: string }[] }[]; aura: AuraId; equipped: FajiArtId | null } | null {
-    const f = this.fajiSave();
-    if (!f) return null;
-    const arts = FAJI_ART_IDS.map((id) => {
-      const st = ACTION_STYLES[id];
-      const m = f.mastery[id] ?? 0;
-      const form = this.artForm(id, f);
-      return {
-        id, label: st.label, title: st.title, desc: st.desc, color: st.color, accent: st.accent, form, frac: formProgress(m), mastery: m,
-        next: form >= 7 ? 0 : FORM_THRESHOLDS[form], equipped: f.equipped === id, ult: st.ultimate?.label ?? '',
-        skills: st.skills.map((k) => ({ label: k.label, formMin: k.formMin, icon: k.icon })),
-      };
-    });
-    return { arts, aura: f.aura, equipped: f.equipped };
-  }
-
   /** Faji-Kunst ausrüsten (null = keine): sie kommt in den Q-Wechsel; trägt man gerade die alte, wechselt die Figur mit */
   equipFaji(id: FajiArtId | null) {
     const f = this.fajiSave();
@@ -5612,87 +5612,13 @@ export class Game {
   }
 
   /** Talent- und Kampfkunst-Fenster öffnen (Tasten N und K, 4.6H vereint): das Spiel ruht, wie im Pausenmenü; `cat` = Kategorie beim Öffnen */
-  openTalents(cat?: TalentCat) {
+  openTalents(cat?: 'faji') {
     if (!this.save || !this.state.is('play')) return;
     this.state.set('pause');
     this.persist();
     this.menus.showTalents(() => this.resume(), undefined, cat);
   }
 
-  /** Baum, mit dem das Talent-Fenster öffnet: der des laufenden Stils (Faji-Wirken: der erste Waffenbaum) */
-  talentStartTree(): TalentTreeId {
-    const st = this.save ? this.currentAction(this.save) : 'zweihaender';
-    return isCombatTree(st) ? st : 'zweihaender';
-  }
-
-  /** Daten für das Talent- und Kampfkunst-Fenster (4.6H: mit Faji-Techniken, Formen der Künste und Aura) */
-  talentView(): TalentView | null {
-    const s = this.save;
-    if (!s) return null;
-    const fv = this.fajiView();
-    return {
-      t: this.talentSave(), w: this.talentWorld(), xp: s.player.xp, xpNeed: xpNeedAt(s.player.level), gold: s.player.gold,
-      tech: { learned: s.skills.learned, slots: s.skills.slots, awakened: s.skills.awakened },
-      arts: fv?.arts.map((a) => ({ id: a.id, form: a.form, frac: a.frac, mastery: a.mastery, next: a.next, equipped: a.equipped })),
-      aura: fv?.aura,
-      weapon: this.currentAction(s),
-    };
-  }
-
-  /** Einen Rang lernen; Rückgabe: Meldung (Fehler oder Erfolg) */
-  talentLearn(id: string): string | null {
-    const r = learn(this.talentSave(), this.talentWorld(), id);
-    if (!r.ok) return r.reason;
-    this.talentsChanged(r.seals);
-    audio.play('level', 0.7);
-    const n = NODE_BY_ID[id];
-    return `${n?.name ?? 'Talent'}: Rang ${this.talentSave().nodes[id]}/${n?.max ?? 1}${r.seals ? ` · ${r.seals} Kaiser-Siegel gebunden` : ''}`;
-  }
-
-  /** Ultimate-Evolution aus- oder abrüsten */
-  talentEquipEvo(id: string): string | null {
-    const t = this.talentSave();
-    const on = !(t.evo[NODE_BY_ID[id]?.tree ?? ''] ?? []).includes(id);
-    const m = equipEvo(t, id, on);
-    if (m) return m;
-    this.talentsChanged();
-    return on ? 'Evolution ausgerüstet.' : 'Evolution abgelegt.';
-  }
-
-  /** Ultimate des Sturm-Erwachens: Stil oder Himmelssturz */
-  talentChooseUlt(u: 'stil' | 'kosmos'): string | null {
-    const m = chooseUltimate(this.talentSave(), u);
-    if (m) return m;
-    this.talentsChanged();
-    return u === 'kosmos' ? 'Himmelssturz ausgerüstet: dein Ultimate im Sturm-Erwachen.' : 'Wieder das Ultimate des Stils.';
-  }
-
-  /** Zurücksetzen (Gold und Kaiser-Siegel zahlen); Rückgabe: Fehlermeldung oder null */
-  talentRespec(scope: RespecScope): string | null {
-    const s = this.save;
-    if (!s) return 'Kein Spielstand.';
-    const t = this.talentSave();
-    const c = respecCost(t, s.player.level, scope);
-    if (c.points <= 0) return 'Hier ist nichts zurückzusetzen.';
-    if (s.player.gold < c.gold) return `Dafür fehlen ${fmtInt(c.gold - s.player.gold)} Gold.`;
-    const u = (s.progress.unlocks ??= emptyUnlocks());
-    if ((u.kaiserSeals ?? 0) < c.seals) return `${c.seals} Kaiser-Siegel nötig.`;
-    s.player.gold -= c.gold;
-    u.kaiserSeals = Math.max(0, (u.kaiserSeals ?? 0) - c.seals);
-    respec(t, scope);
-    this.talentsChanged();
-    audio.play('coin');
-    return null;
-  }
-
-  /** Nach einer Änderung im Talent-Fenster: Werte übernehmen, Kaiser-Siegel abziehen, speichern */
-  talentsChanged(sealsUsed = 0) {
-    const s = this.save;
-    if (!s) return;
-    if (sealsUsed > 0) { const u = (s.progress.unlocks ??= emptyUnlocks()); u.kaiserSeals = Math.max(0, (u.kaiserSeals ?? 0) - sealsUsed); }
-    this.applyPower();
-    this.persist();
-  }
 
   // ---------- Charakter-Editor ----------
 

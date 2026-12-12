@@ -14,7 +14,7 @@
 .sc-step { font: 800 0.68rem var(--font-text); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); text-shadow: 0 1px 2px #000; }
 
 .sc-list { margin: 0; max-width: none; padding: 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-.sc-group h3 { margin: 0 0 6px; font: 400 1.05rem var(--font-serif); color: var(--brass-200); display: flex; gap: 6px; align-items: center; }
+.sc-group h3 { margin: 0 0 6px; font: 400 1.05rem var(--font-serif); color: var(--gold-200); display: flex; gap: 6px; align-items: center; }
 .sc-group h3 .ic { width: 1.4em; text-align: center; }
 .sc-specs { display: flex; flex-direction: column; gap: 5px; }
 .sc-spec { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 6px 8px; text-align: left; border-radius: 10px; border: 1px solid var(--glass-edge-soft); background: rgba(0, 0, 0, 0.25); color: var(--ink); font: inherit; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
@@ -42,7 +42,7 @@
 .sc-acts li { font: 800 0.62rem var(--font-text); letter-spacing: 0.1em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); color: var(--ink-dim); border: 1px solid transparent; }
 .sc-acts li.on { color: #fff; border-color: var(--ca); background: color-mix(in srgb, var(--cc) 45%, #000); }
 .sc-play { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 16px); }
-.sc-play .mini:not(.brass) { background: var(--glass-strong); }
+.sc-play .mini:not(.gilt) { background: var(--glass-strong); }
 /* 4.91: Knöpfe für Form I – X und Geistes-Faji 1 – 4 direkt im Vorschaufenster */
 .sc-forms-bar, .sc-geist-bar { display: inline-flex; gap: 3px; padding: 3px; border-radius: 10px; background: rgba(0, 0, 0, 0.45); border: 1px solid color-mix(in srgb, var(--cc) 40%, transparent); }
 .sc-play .sc-fb, .sc-play .sc-gb { min-width: 2.1em; padding: 5px 6px; font: 800 0.74rem var(--font-text); letter-spacing: 0.02em; }
@@ -65,7 +65,7 @@
 .sc-crest { width: 2.6rem; height: 2.6rem; flex: none; display: grid; place-items: center; font-size: 1.3rem; border-radius: 50%; background: radial-gradient(circle, var(--cc), var(--ca)); box-shadow: 0 0 16px color-mix(in srgb, var(--cc) 60%, transparent); }
 .sc-role { margin: 8px 0 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.85rem; color: var(--ink-dim); }
 .sc-desc { margin: 4px 0 8px; font-size: 0.92rem; }
-.sc-info h3 { margin: 12px 0 6px; font: 400 1.02rem var(--font-serif); color: var(--brass-200); }
+.sc-info h3 { margin: 12px 0 6px; font: 400 1.02rem var(--font-serif); color: var(--gold-200); }
 .sc-strengths { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: 3px; font-size: 0.88rem; }
 .sc-strengths li::marker { content: '✦  '; color: var(--cc); }
 .sc-forms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }

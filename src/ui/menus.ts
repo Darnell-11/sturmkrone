@@ -20,7 +20,7 @@ import type { YardView } from '../world/seaWorld';
 import { EVO_UPKEEP_MAX } from '../data/balanceConfig';
 import { esc } from './dom';
 import { gaugeHtml, goldLine, sliderHtml, tierBadge, toggleHtml } from './components';
-import { aaaEmblemSvg } from './aaaEmblem';
+import { aaaEmblem } from './aaaEmblem';
 import { AaaMotes } from './aaaAtmos';
 import { IntroTrailer, trailerAvailable } from './introTrailer';
 import { trailerLength } from '../data/introTrailer';
@@ -62,8 +62,6 @@ import { BOSS_PIECES, bossSetId } from '../raid/raidLoot';
 import { SHARD_NAME, WEAPON_RECIPE, UPGRADE_RECIPE, sealsOf } from '../data/crafting';
 import { itemCount } from '../core/inventory';
 import type { IslandDef } from '../data/regions';
-import { stepText } from '../story/questSystem';
-import { drawMap } from './minimap';
 import { appDownload, gameUrl, installHelp, installWay, promptInstall, shareGame } from '../core/install';
 import { onlineBadge } from '../net/onlineStatus';
 import { audio } from '../audio/audio';
@@ -174,6 +172,9 @@ export class Menus {
 
   hide() {
     this.leaveYard();
+    // 4.9.7b: Staub-Schleife des Hauptmenüs beenden (lief sonst im Spiel als leere requestAnimationFrame-Schleife weiter)
+    this.mainMotes?.dispose();
+    this.mainMotes = null;
     this.screen.hidden = true;
     document.documentElement.classList.remove('menu-open');
     this.back = null;
@@ -233,16 +234,15 @@ export class Menus {
     this.card.scrollTop = cy;
   }
 
-  private open(html: string, handlers: Record<string, Handler>, back: (() => void) | null, opts: { wide?: boolean; clear?: boolean; title?: boolean; cls?: string; yard?: boolean; aaa?: boolean } = {}) {
+  private open(html: string, handlers: Record<string, Handler>, back: (() => void) | null, opts: { wide?: boolean; clear?: boolean; title?: boolean; cls?: string; yard?: boolean } = {}) {
     if (!opts.yard) this.leaveYard();
     this.mainMotes?.dispose();
     this.mainMotes = null;
     this.yardOpen = !!opts.yard;
     this.screen.classList.toggle('yard', !!opts.yard);
     this.card.innerHTML = html;
-    // 4.9.7a: vor dem Spiel (kein Spielstand geladen) und für ausdrücklich gewünschte Karten das AAA-Design (`aaa.css`)
-    const aaa = opts.aaa ?? this.game.preGame;
-    this.card.className = `card${opts.wide ? ' wide' : ''}${opts.cls ? ` ${opts.cls}` : ''}${aaa && !opts.title ? ' aaa' : ''}`;
+    // 4.9.7b: jede Menükarte trägt das AAA-Design (`aaa.css`, Obsidian & Altgold) – vor dem Spiel wie im Spiel; Titelbildschirme gestalten sich selbst
+    this.card.className = `card${opts.wide ? ' wide' : ''}${opts.cls ? ` ${opts.cls}` : ''}${opts.title ? '' : ' aaa'}`;
     this.screen.classList.toggle('clear', !!opts.clear);
     this.screen.classList.toggle('title', !!opts.title);
     this.screen.classList.toggle('aaa-screen', !!opts.title);
@@ -296,7 +296,7 @@ export class Menus {
     this.open(
       `<div class="aaa-main${intro ? ' intro' : ''}">
         <div class="aaa-main-shade" aria-hidden="true"></div><div class="aaa-main-fog" aria-hidden="true"></div>
-        <header class="aaa-brand">${aaaEmblemSvg('mm')}<div><h1 class="aaa-wordmark">Sturmkrone</h1><p class="aaa-tagline">Ein Piratenabenteuer auf hoher See</p></div></header>
+        <header class="aaa-brand">${aaaEmblem()}<div><h1 class="aaa-wordmark">Sturmkrone</h1><p class="aaa-tagline">Ein Piratenabenteuer auf hoher See</p></div></header>
         <nav class="aaa-nav" aria-label="Hauptmenü">
           ${first}
           <button class="aaa-nav-item" data-a="chars"><span class="lead">Charaktere</span><small>${used} von ${slots.length} Plätzen belegt</small></button>
@@ -392,7 +392,7 @@ export class Menus {
       <button class="primary" data-a="back" data-focus>Zurück</button>`,
       { back },
       back,
-      { wide: true, cls: 'aaa-credits', aaa: true },
+      { wide: true, cls: 'aaa-credits' },
     );
   }
 
@@ -451,10 +451,10 @@ export class Menus {
   showPause() {
     const g = this.game;
     this.open(
-      `<h2 class="fell">Pause</h2>
+      `<header class="pause-brand">${aaaEmblem('pause')}<div><p class="aaa-kicker">Sturmkrone</p><h2 class="fell">Pause</h2></div></header>
       <button class="primary" data-a="resume" data-focus>Weiterspielen</button>
       <div class="menu-grid">
-        <button class="secondary" data-a="map">Karte &amp; Logbuch</button>
+        <button class="secondary" data-a="map">Seekarte</button>
         <button class="secondary" data-a="quests">Auftragsbuch</button>
         <button class="secondary" data-a="inv">Inventar &amp; Ausrüstung</button>
         <button class="secondary" data-a="compendium">Item-Kompendium</button>
@@ -472,7 +472,7 @@ export class Menus {
       {
         resume: () => g.resume(),
         look: () => g.openEditor(null),
-        map: () => this.showMap('logbuch', () => this.showPause()),
+        map: () => { g.resume(); g.openWorldMap(); },
         quests: () => { g.resume(); g.openQuestLog(); },
         inv: () => { g.resume(); g.openInventory(); },
         compendium: () => this.showCompendium(() => this.showPause()),
@@ -545,7 +545,7 @@ export class Menus {
       <h3>Deine Flotte</h3>
       <p class="small">Flaggschiff und <b>${b.own}</b> eigene${b.own === 1 ? 's' : ''} Begleitschiff${b.own === 1 ? '' : 'e'}${m ? ` · <b>${m}</b> Söldner-Eskorte${m === 1 ? '' : 'n'} (${cost} Gold)` : ''}. Höchstens ${b.max} Begleitschiffe.</p>
       <div class="row">
-        <button class="mini brass" data-a="merc" ${room - m <= 0 || g.playerGold < cost + b.price ? 'disabled' : ''}>Söldner-Eskorte anheuern (+${b.price} Gold)</button>
+        <button class="mini gilt" data-a="merc" ${room - m <= 0 || g.playerGold < cost + b.price ? 'disabled' : ''}>Söldner-Eskorte anheuern (+${b.price} Gold)</button>
         <button class="mini" data-a="unmerc" ${m <= 0 ? 'disabled' : ''}>Eine abbestellen</button>
       </div>
       <p class="small soft">Wer einen Kampf verliert, zieht sich zurück: das Flaggschiff kehrt zum Ausgangsort zurück, die Festung bleibt bestehen. Der erste Sieg zahlt voll${b.firstClear ? '' : ' (du hast diese Festung schon einmal erobert: die Wiederholung zahlt die Hälfte)'}.</p>
@@ -591,7 +591,7 @@ export class Menus {
       ${msg ? `<p class="note">${esc(msg)}</p>` : ''}
       ${offers.map((q) => `<div class="slot${q.main ? ' main' : ''}"><div class="slot-head"><b>${esc(q.title)}</b><span>${q.main ? 'Hauptgeschichte' : 'Auftrag'}</span></div>
         <p class="dlg-line small">„${esc(qs.introOf(q))}“</p><p class="small soft">Belohnung: ${reward(q)}</p>
-        <button class="mini brass" data-a="accept" data-id="${q.id}">Annehmen</button></div>`).join('')}
+        <button class="mini gilt" data-a="accept" data-id="${q.id}">Annehmen</button></div>`).join('')}
       ${running.map((q) => { const st = qs.step(q!.id); return st ? `<p class="small soft">Laufend: <b>${esc(q!.title)}</b> – ${esc(st.text)}</p>` : ''; }).join('')}
       ${npc.shop ? `<button class="secondary" data-a="shop">${shopBtn[npc.shop]}</button>` : ''}
       ${npc.shop === 'tavern' ? `<button class="secondary" data-a="hire">Crew anheuern</button>
@@ -621,7 +621,7 @@ export class Menus {
         <div class="slot-head"><b>${esc(c.label)}</b><span>${c.price !== undefined ? `${fmtInt(c.price)} Gold` : esc(c.tag ?? '')}</span></div>
         ${c.sub ? `<div class="meta">${esc(c.sub)}</div>` : ''}
         ${c.disabled ? `<div class="meta soft">${esc(c.disabled)}</div>` : ''}
-        <button class="mini ${c.kind === 'danger' ? 'red' : 'brass'}" data-a="pick" data-id="${esc(c.id)}" ${c.disabled ? 'disabled' : ''}>${esc(c.button ?? 'Wählen')}</button></div>`).join('');
+        <button class="mini ${c.kind === 'danger' ? 'red' : 'gilt'}" data-a="pick" data-id="${esc(c.id)}" ${c.disabled ? 'disabled' : ''}>${esc(c.button ?? 'Wählen')}</button></div>`).join('');
     this.open(
       `<p class="kicker">${esc(e.kicker)}</p><h2 class="fell">${esc(e.title)}</h2>
       <p class="dlg-line">${esc(e.text)}</p>
@@ -640,7 +640,7 @@ export class Menus {
     const rows = v.choices.map((c) => `<div class="slot crew encounter-choice" style="--c:${c.color}">
         <div class="slot-head"><b>${esc(c.label)}</b><span>${esc(c.tag ?? '')}</span></div>
         <div class="meta">${esc(c.sub)}</div>
-        <button class="mini brass" data-a="pick" data-id="${esc(c.id)}">${esc(c.button)}</button></div>`).join('');
+        <button class="mini gilt" data-a="pick" data-id="${esc(c.id)}">${esc(c.button)}</button></div>`).join('');
     this.open(
       `<p class="kicker">${esc(v.kicker)}</p><h2 class="fell">${esc(v.title)}</h2>
       <p class="dlg-line">${esc(v.text)}</p>
@@ -663,7 +663,7 @@ export class Menus {
         <div class="meta">${esc(c.pitch)}</div>
         ${c.strengths ? `<div class="meta council-strengths">${esc(c.strengths)}</div>` : ''}
         ${c.situation ? `<div class="meta soft">Lage: ${esc(c.situation)}</div>` : ''}
-        ${c.locked ? `<div class="meta council-lock"><b>Versiegelt:</b> ${esc(c.lockText)}</div>` : `<button class="mini brass" data-a="pick" data-id="${esc(c.id)}">${esc(c.name)} die Treue schwören …</button>`}
+        ${c.locked ? `<div class="meta council-lock"><b>Versiegelt:</b> ${esc(c.lockText)}</div>` : `<button class="mini gilt" data-a="pick" data-id="${esc(c.id)}">${esc(c.name)} die Treue schwören …</button>`}
       </div>`).join('');
     this.open(
       `<p class="kicker">Ratssaal von Ankerglück</p><h2 class="fell">Der Rat der Gesandten</h2>
@@ -787,7 +787,7 @@ export class Menus {
       <div class="slot-head"><b style="color:${r.color}">${esc(r.name)}</b><span>${esc(r.tier)} (${r.standing > 0 ? '+' : ''}${r.standing})</span></div>
       ${bar(r.standing)}
       <div class="meta">Ehre ${r.honor} · ${esc(r.title)}${r.discount > 0 ? ` · Hafenrabatt ${Math.round(r.discount * 100)} %` : ''}${r.id === 'marine' && v.service ? ' · <b>Dienststatus</b>: Marine-Schiffe helfen dir, Weißwacht ist dein Stützpunkt' : ''}${r.bounty > 0 ? ` · <b class="warn">Kopfgeld ${fmtInt(r.bounty)} Gold</b>` : ''}</div>
-      ${r.bounty > 0 ? `<button class="mini brass" data-a="pay" data-id="${r.id}" ${g.inHarbor && v.gold >= r.bounty ? '' : 'disabled'}>Kopfgeld bezahlen (${fmtInt(r.bounty)} Gold)${g.inHarbor ? '' : ' – nur im Hafen'}</button>` : ''}
+      ${r.bounty > 0 ? `<button class="mini gilt" data-a="pay" data-id="${r.id}" ${g.inHarbor && v.gold >= r.bounty ? '' : 'disabled'}>Kopfgeld bezahlen (${fmtInt(r.bounty)} Gold)${g.inHarbor ? '' : ' – nur im Hafen'}</button>` : ''}
     </div>`).join('');
     this.open(
       `<h2 class="fell">Ruf &amp; Ehre</h2>
@@ -831,7 +831,7 @@ export class Menus {
     const offers = v.offers.map((o) => `<div class="slot rep war-order" style="--c:${o.clientColor}">
       <div class="slot-head"><b>${esc(o.title)}</b><span>${fmtDist(o.dist)}</span></div>
       <div class="meta">Auftraggeber: <b style="color:${o.clientColor}">${esc(o.clientName)}</b>${o.opponent ? ` · gegen ${esc(o.opponentName)}` : ''}<br>${esc(o.text)}<br>Lohn: ${lohn(o.reward, o.clientName)}</div>
-      <button class="mini brass" data-a="wacc" data-id="${esc(o.offerId)}" ${o.blocked ? 'disabled' : ''}>Annehmen</button>${o.blocked ? ` <span class="small soft">${esc(o.blocked)}</span>` : ''}
+      <button class="mini gilt" data-a="wacc" data-id="${esc(o.offerId)}" ${o.blocked ? 'disabled' : ''}>Annehmen</button>${o.blocked ? ` <span class="small soft">${esc(o.blocked)}</span>` : ''}
     </div>`).join('');
     const merit = v.merit.length ? `<p class="small">Deine Kriegspunkte: ${v.merit.map((m) => `<b style="color:${m.color}">${esc(m.name)} ${fmtInt(m.kp)}</b>`).join(' · ')}</p>` : '';
     return `<h3>Kriegsaufträge</h3>
@@ -881,7 +881,7 @@ export class Menus {
       ${free.length ? free.map((c) => `<div class="slot crew" style="--c:${c.col}"><div class="slot-head"><b>${esc(c.name)}</b><span>${fmtInt(c.price)} Gold</span></div>
         <div class="meta"><b>${esc(c.job)}</b> · ${CREW_ROLE_LABEL[c.role]}${rank < c.rank ? ` · ab Rang „${RANKS[s.player.faction][c.rank]}“` : ''}<br>${esc(c.perk)}${c.skill ? `<br><i>${esc(c.skill.n)}:</i> ${esc(c.skill.d)}` : ''}</div>
         <p class="dlg-line small">„${esc(c.quote)}“</p>
-        <button class="mini brass" data-a="hire" data-id="${c.id}" ${rank < c.rank ? 'disabled' : ''}>Anheuern</button></div>`).join('') : '<p>Alle sechzehn sind schon an Bord. Was für eine Crew!</p>'}
+        <button class="mini gilt" data-a="hire" data-id="${c.id}" ${rank < c.rank ? 'disabled' : ''}>Anheuern</button></div>`).join('') : '<p>Alle sechzehn sind schon an Bord. Was für eine Crew!</p>'}
       <button class="primary" data-a="back">Zurück</button>`,
       { hire: (id) => this.keep(() => { this.showHire(back, g.hireCrew(id)); }), back },
       back,
@@ -919,7 +919,7 @@ export class Menus {
         const off = !st.rankOk || room <= 0;
         return `<div class="slot crew" style="--c:${d.cloth}"><div class="slot-head"><b>${esc(d.label)}</b><span>${price} Gold je Kopf</span></div>
           <div class="meta">${esc(d.desc)}<br>An Bord: <b>${n}</b> · Lebenspunkte ${d.hp} · Schaden ${String(d.dmg).replace('.', ',')} je Kopf · ${d.ranged ? 'Fernkampf' : 'Nahkampf'}</div>
-          <div class="row"><button class="mini brass" data-a="troop" data-id="${t}|10" ${off || g.playerGold < price ? 'disabled' : ''}>+10 (${price * Math.min(10, Math.max(1, room))} Gold)</button>
+          <div class="row"><button class="mini gilt" data-a="troop" data-id="${t}|10" ${off || g.playerGold < price ? 'disabled' : ''}>+10 (${price * Math.min(10, Math.max(1, room))} Gold)</button>
           <button class="mini" data-a="troop" data-id="${t}|all" ${off || fill <= 0 ? 'disabled' : ''}>Auffüllen${room > 0 ? ` (${fill} Mann, ${fill * price} Gold)` : ''}</button></div></div>`;
       }).join('')}`}
       <button class="primary" data-a="back">Zurück</button>`,
@@ -951,7 +951,7 @@ export class Menus {
         return `<div class="slot crew" style="--c:${c.col}"><div class="slot-head"><b>${esc(c.name)}</b><span>${esc(c.job)}</span></div>
           <div class="meta">${CREW_ROLE_LABEL[c.role]} · ${esc(c.perk)}${c.skill ? `<br><i>${esc(c.skill.n)}:</i> ${esc(c.skill.d)}` : ''}</div>
           <div class="loy"><span>Treue</span>${gaugeHtml(loy / 100, { color: loy >= 100 ? '#FFD166' : c.col })}<b>${loy >= 100 ? 'Treu' : loy}</b></div>
-          <div class="row">${c.cat ? '' : `<button class="mini${inParty ? ' brass' : ''}" data-a="party" data-id="${id}" aria-pressed="${inParty}">${reserve ? 'In Reserve (Schiff zu klein)' : inParty ? 'Im Landtrupp ✓' : 'In den Landtrupp'}</button>`}
+          <div class="row">${c.cat ? '' : `<button class="mini${inParty ? ' gilt' : ''}" data-a="party" data-id="${id}" aria-pressed="${inParty}">${reserve ? 'In Reserve (Schiff zu klein)' : inParty ? 'Im Landtrupp ✓' : 'In den Landtrupp'}</button>`}
           <button class="mini" data-a="talk" data-id="${id}">Sprechen${offer ? ' <b class="pip">!</b>' : turnIn ? ' <b class="pip ok">?</b>' : ''}</button></div></div>`;
       }).join('') : '<p>Noch niemand an Bord. In der Taverne von Ankerglück suchen Seeleute Arbeit.</p>'}
       <button class="primary" data-a="back">Zurück</button>`,
@@ -980,7 +980,7 @@ export class Menus {
       ${done.map((q) => `<div class="dlg-done"><b>Erledigt: ${esc(q.title)}</b><p class="dlg-line">„${esc(q.outro)}“</p><p class="small"><b>Belohnung:</b> ${reward(q)}</p></div>`).join('')}
       ${done.length ? '' : `<p class="dlg-line">„${esc(line)}“</p>`}
       ${msg ? `<p class="note">${esc(msg)}</p>` : ''}
-      ${offer ? `<div class="slot main"><div class="slot-head"><b>${esc(offer.title)}</b><span>Persönlich</span></div><p class="dlg-line small">„${esc(qs.introOf(offer))}“</p><p class="small soft">Belohnung: ${reward(offer)}</p><button class="mini brass" data-a="accept" data-id="${offer.id}">Versprechen</button></div>` : ''}
+      ${offer ? `<div class="slot main"><div class="slot-head"><b>${esc(offer.title)}</b><span>Persönlich</span></div><p class="dlg-line small">„${esc(qs.introOf(offer))}“</p><p class="small soft">Belohnung: ${reward(offer)}</p><button class="mini gilt" data-a="accept" data-id="${offer.id}">Versprechen</button></div>` : ''}
       ${running ? `<p class="small soft">Laufend: <b>${esc(QUEST_BY_ID[running.id].title)}</b> – ${esc(qs.step(running.id)?.text ?? '')}</p>` : ''}
       <button class="primary" data-a="back" data-focus>Zurück</button>`,
       { accept: (qid) => { g.acceptQuest(qid); this.showCrewTalk(id, back, 'Versprochen! Das Ziel siehst du oben rechts.'); }, back },
@@ -998,7 +998,7 @@ export class Menus {
       `<h2 class="fell">Talismane &amp; Erfolge</h2>
       <h3>Talismane (${s.gear.trinkets.length}/${TRINKETS.length})</h3>
       <p class="soft small">Ein Talisman kann angelegt sein. Legenden, Bosse, Ruinen, Geisterschiffe und Schätze lassen welche fallen.</p>
-      ${s.gear.trinkets.length ? s.gear.trinkets.map((id) => { const t = TRINKET_BY_ID[id]; if (!t) return ''; const r = RARITY[t.rarity]; const on = s.gear.trinket === id; return `<div class="slot crew" style="--c:${r.col}"><div class="slot-head"><b>${r.mark} ${esc(t.n)}${on ? ' ✓' : ''}</b><span style="color:${r.col}">${r.n}</span></div><div class="meta">${esc(t.d)}</div>${on ? '' : `<button class="mini brass" data-a="eq" data-id="${id}">Anlegen</button>`}</div>`; }).join('') : '<p class="soft">Noch keine gefunden.</p>'}
+      ${s.gear.trinkets.length ? s.gear.trinkets.map((id) => { const t = TRINKET_BY_ID[id]; if (!t) return ''; const r = RARITY[t.rarity]; const on = s.gear.trinket === id; return `<div class="slot crew" style="--c:${r.col}"><div class="slot-head"><b>${r.mark} ${esc(t.n)}${on ? ' ✓' : ''}</b><span style="color:${r.col}">${r.n}</span></div><div class="meta">${esc(t.d)}</div>${on ? '' : `<button class="mini gilt" data-a="eq" data-id="${id}">Anlegen</button>`}</div>`; }).join('') : '<p class="soft">Noch keine gefunden.</p>'}
       <h3>Erfolge (${got}/${ACHIEVEMENTS.length})</h3>
       <div class="ach">${ACHIEVEMENTS.map((a) => { const ok = !!s.progress.flags[`ach_${a.id}`]; const p = a.prog ? a.prog(s) : ok ? 1 : 0; return `<div class="ach-i${ok ? ' ok' : ''}"><b>${ok ? '🏆' : '🔒'} ${esc(a.n)}</b><span>${esc(a.d)}</span>${ok ? '' : gaugeHtml(p)}</div>`; }).join('')}</div>
       <button class="primary" data-a="back" data-focus>Zurück</button>`,
@@ -1038,7 +1038,7 @@ export class Menus {
       case 'shrine': this.showShrine(back); break;
       case 'shipyard': this.showShipyard('', back); break;
       case 'tavern': this.showDialog(npc, [], this.game.rest()); break;
-      case 'harbor': this.showMap('karte', back); break;
+      case 'harbor': this.hide(); this.game.resume(); this.game.openWorldMap(); break;
     }
   }
 
@@ -1055,14 +1055,14 @@ export class Menus {
       const gate = owned ? '' : g.gateText(tier as 1 | 2 | 3 | 4 | 5, needRank);
       return `<div class="slot"><div class="slot-head"><b>${esc(n)}${worn ? ' ✓' : ''}</b><span>${owned ? (worn ? 'Angelegt' : 'Überholt') : tier >= 5 ? 'schmiedbar' : tier >= 4 ? 'nur Beute' : `${fmtInt(price)} Gold`}</span></div>
       <div class="meta">${tierBadge(tier, { rank: RANKS[s.player.faction][Math.max(needRank, TIER_DEFS[tier as 1 | 2 | 3 | 4 | 5].rankMin)] })} ${stat}${gate ? ` · <span class="gate">${esc(gate)}</span>` : ''}</div>
-      ${owned || tier >= 4 ? '' : `<button class="mini brass" data-a="${a}" data-id="${i}" ${gate ? 'disabled' : ''}>Kaufen</button>`}</div>`;
+      ${owned || tier >= 4 ? '' : `<button class="mini gilt" data-a="${a}" data-id="${i}" ${gate ? 'disabled' : ''}>Kaufen</button>`}</div>`;
     };
     const wl = WEAPON_LINES[s.player.style];
     const wv = g.craftWeaponView();
     const wIdx = WEAPONS.length - 1;
     const weaponForge = wv ? `<div class="slot"><div class="slot-head"><b>${esc(wl.names[wIdx] ?? WEAPONS[wIdx].n)}</b><span>${s.gear.weapon >= wIdx ? 'Angelegt' : 'Relikt'}</span></div>
       <div class="meta">${tierBadge(5)} ${wl.stat(WEAPONS[wIdx], wIdx)}<br>Schmiedekosten: ${WEAPON_RECIPE.seals} Boss-Siegel (beliebige Macht) · ${WEAPON_RECIPE.shards} ${SHARD_NAME} · ${fmtInt(WEAPON_RECIPE.gold)} Gold · Rang „${esc(RANKS[s.player.faction][WEAPON_RECIPE.rank])}“${wv.reason && s.gear.weapon < wIdx ? ` · <span class="gate">${esc(wv.reason)}</span>` : ''}</div>
-      ${s.gear.weapon >= wIdx ? '' : `<button class="mini brass" data-a="forgew" ${wv.reason ? 'disabled' : ''}>Schmieden</button>`}</div>` : '';
+      ${s.gear.weapon >= wIdx ? '' : `<button class="mini gilt" data-a="forgew" ${wv.reason ? 'disabled' : ''}>Schmieden</button>`}</div>` : '';
     const purse = g.sealPurse();
     const forgeRows = (Object.keys(FACTIONS) as FactionId[]).map((f) => {
       const set = SETS.find((x) => x.id === bossSetId(f));
@@ -1073,7 +1073,7 @@ export class Menus {
         const d = EQUIP_BY_ID[id];
         if (!v || !d) return '';
         const r = v.recipe;
-        return `<div class="slot-head"><span>${esc(CAT_LABEL[c])}: ${esc(d.n)} <small class="soft">${r.seals} Siegel · ${r.shards} Splitter · ${fmtInt(r.gold)} Gold · Ehre ${r.honor}${v.reason && !v.owned ? ` · <span class="gate">${esc(v.reason)}</span>` : ''}</small></span>${v.owned ? '<span>besitzt du</span>' : `<button class="mini brass" data-a="forge" data-id="${id}" ${v.reason ? 'disabled' : ''}>Schmieden</button>`}</div>`;
+        return `<div class="slot-head"><span>${esc(CAT_LABEL[c])}: ${esc(d.n)} <small class="soft">${r.seals} Siegel · ${r.shards} Splitter · ${fmtInt(r.gold)} Gold · Ehre ${r.honor}${v.reason && !v.owned ? ` · <span class="gate">${esc(v.reason)}</span>` : ''}</small></span>${v.owned ? '<span>besitzt du</span>' : `<button class="mini gilt" data-a="forge" data-id="${id}" ${v.reason ? 'disabled' : ''}>Schmieden</button>`}</div>`;
       }).join('');
       return `<div class="slot"><div class="slot-head"><b>${esc(set.n)}</b><span>${sealsOf(purse, f)} Siegel · ${esc(FACTIONS[f].name)}</span></div>${rows}</div>`;
     }).join('');
@@ -1109,7 +1109,7 @@ export class Menus {
       const emb = r.embargo;
       return `<div class="slot kontor-row${r.war ? ' war' : ''}"><div class="slot-head"><b>${d.icon} ${esc(d.n)}${ROLE[r.role] ? ` <small class="role ${r.role}">${ROLE[r.role]}</small>` : ''}${r.war ? ' <small class="role war">Kriegsware</small>' : ''}${emb ? ' <small class="role war">Embargo</small>' : ''}</b><span>${TREND[r.trend]}</span></div>
         <div class="meta">Vorrat <b>${fmtInt(r.stock)}</b> · Kauf <b>${fmtInt(r.buy)}</b> · Verkauf <b>${fmtInt(r.sell)}</b> Gold · Platz je Stück ${String(d.vol).replace('.', ',')}${r.have ? ` · <b>An Bord ${r.have}</b> (Ø ${fmtInt(Math.round(r.avgCost))}, ${profit >= 0 ? 'Gewinn' : 'Verlust'} ${fmtInt(Math.abs(profit))})` : ''}</div>
-        <div class="row"><button class="mini brass" data-a="buy" data-id="${d.id}|1" ${emb || full || r.stock < 1 ? 'disabled' : ''}>+1</button><button class="mini brass" data-a="buy" data-id="${d.id}|10" ${emb || full || r.stock < 1 ? 'disabled' : ''}>+10</button><button class="mini brass" data-a="buy" data-id="${d.id}|9999" ${emb || full || r.stock < 1 ? 'disabled' : ''}>Max</button>
+        <div class="row"><button class="mini gilt" data-a="buy" data-id="${d.id}|1" ${emb || full || r.stock < 1 ? 'disabled' : ''}>+1</button><button class="mini gilt" data-a="buy" data-id="${d.id}|10" ${emb || full || r.stock < 1 ? 'disabled' : ''}>+10</button><button class="mini gilt" data-a="buy" data-id="${d.id}|9999" ${emb || full || r.stock < 1 ? 'disabled' : ''}>Max</button>
         <button class="mini" data-a="sell" data-id="${d.id}|1" ${emb || r.have < 1 ? 'disabled' : ''}>−1</button><button class="mini" data-a="sell" data-id="${d.id}|10" ${emb || r.have < 1 ? 'disabled' : ''}>−10</button><button class="mini" data-a="sell" data-id="${d.id}|9999" ${emb || r.have < 1 ? 'disabled' : ''}>Alles</button></div></div>`;
     }).join('');
     // Preisübersicht: die fünf zuletzt besuchten anderen Häfen, je Ware Kaufpreis / Verkaufserlös beim letzten Besuch
@@ -1155,24 +1155,24 @@ export class Menus {
       `${this.shopHead('Markt', msg)}
       <div class="slot"><div class="slot-head"><b>${PROVIANT.n}</b><span>${PROVIANT.price} Gold</span></div>
         <div class="meta">Heilt ${Math.round(PROVIANT.heal * 100)} % deiner Lebenspunkte. Du trägst ${s.gear.potions} von ${PROVIANT.max}.</div>
-        <div class="row"><button class="mini brass" data-a="buy" data-id="1" ${s.gear.potions >= PROVIANT.max ? 'disabled' : ''}>1 kaufen</button><button class="mini brass" data-a="buy" data-id="${PROVIANT.max}" ${s.gear.potions >= PROVIANT.max ? 'disabled' : ''}>Auffüllen</button></div></div>
+        <div class="row"><button class="mini gilt" data-a="buy" data-id="1" ${s.gear.potions >= PROVIANT.max ? 'disabled' : ''}>1 kaufen</button><button class="mini gilt" data-a="buy" data-id="${PROVIANT.max}" ${s.gear.potions >= PROVIANT.max ? 'disabled' : ''}>Auffüllen</button></div></div>
       <p class="small soft">Essen: Taste <kbd>${esc(g.input.keyLabel(g.input.getKeyBindings().potion?.[0] ?? 'KeyH'))}</kbd> oder der grüne Knopf am Handy. Alle Güter landen in der Schnellleiste (Tasten 1–4, Inventar: <kbd>${esc(g.input.keyLabel(g.input.getKeyBindings().inventory?.[0] ?? 'KeyI'))}</kbd>).</p>
       <h3>Tränke, Stärkungen und Schiffsbedarf</h3>
       ${CONSUMABLES.filter((c) => c.id !== 'proviant').map((c) => { const n = itemCount(s.gear, c.id); const cap = g.bagMax(c); return `<div class="slot"><div class="slot-head"><b>${c.icon} ${esc(c.n)}</b><span>${g.priceAt(c.price)} Gold</span></div>
         <div class="meta">${tierBadge(c.tier)} ${esc(c.d)} Du trägst ${n} von ${cap}.${g.gateText(c.tier) ? ` <span class="gate">${esc(g.gateText(c.tier))}</span>` : ''}</div>
-        <div class="row"><button class="mini brass" data-a="item" data-id="${c.id}" ${n >= cap || g.gateText(c.tier) ? 'disabled' : ''}>Kaufen</button></div></div>`; }).join('')}
+        <div class="row"><button class="mini gilt" data-a="item" data-id="${c.id}" ${n >= cap || g.gateText(c.tier) ? 'disabled' : ''}>Kaufen</button></div></div>`; }).join('')}
       <h3>Ausrüster: Rüstungssets</h3>
       <p class="small soft">Stufe 1 und 2 kauft jeder mit dem nötigen Rang, Stufe 3 (Offiziers-Grad) nur mit Ansehen „Freundlich“ bei der Hafenmacht. Stufe 4 gibt es nur als Beute, Stufe 5 nur beim Schmied. Jedes Stück ist im Editor färbbar.</p>
       ${SETS.filter((set) => !set.raid && tierOfSet(set) <= 3).map((set) => `<div class="slot"><div class="slot-head"><b style="color:${RARITY[set.rarity].col}">${RARITY[set.rarity].mark} ${esc(set.n)}</b><span>${tierBadge(tierOfSet(set))} ab Stufe ${set.level}</span></div><div class="meta">${esc(set.d)}${g.gateText(tierOfSet(set)) ? ` <span class="gate">${esc(g.gateText(tierOfSet(set)))}</span>` : ''}</div>
-        ${(Object.keys(set.pieces) as GearCat[]).map((c) => { const d = EQUIP_BY_ID[`${set.id}_${c}`]; const own = s.gear.loot?.includes(d.id); return `<div class="slot-head"><span>${esc(CAT_LABEL[catOf(d)])}: ${esc(d.n)} <small class="soft">${esc(d.d ?? '')}</small></span>${own ? '<span>gekauft</span>' : `<button class="mini brass" data-a="loot" data-id="${d.id}" ${s.player.level < (d.level ?? 1) || g.gateText(d.tier ?? 1) ? 'disabled' : ''}>${d.price} Gold</button>`}</div>`; }).join('')}</div>`).join('')}
+        ${(Object.keys(set.pieces) as GearCat[]).map((c) => { const d = EQUIP_BY_ID[`${set.id}_${c}`]; const own = s.gear.loot?.includes(d.id); return `<div class="slot-head"><span>${esc(CAT_LABEL[catOf(d)])}: ${esc(d.n)} <small class="soft">${esc(d.d ?? '')}</small></span>${own ? '<span>gekauft</span>' : `<button class="mini gilt" data-a="loot" data-id="${d.id}" ${s.player.level < (d.level ?? 1) || g.gateText(d.tier ?? 1) ? 'disabled' : ''}>${d.price} Gold</button>`}</div>`; }).join('')}</div>`).join('')}
       <h3>Kopfbedeckungen</h3>
       ${HEADS.map((h) => { const own = s.gear.heads?.includes(h.id); return `<div class="slot"><div class="slot-head"><b>🎩 ${esc(h.n)}</b><span>${own ? 'gekauft' : `${h.price} Gold`}</span></div>
         <div class="meta">${tierBadge(h.tier)} ${esc(h.d)}${g.gateText(h.tier, h.rank) && !own ? ` · <span class="gate">${esc(g.gateText(h.tier, h.rank))}</span>` : ''}</div>
-        ${own ? '' : `<div class="row"><button class="mini brass" data-a="head" data-id="${h.id}" ${g.gateText(h.tier, h.rank) ? 'disabled' : ''}>Kaufen und aufsetzen</button></div>`}</div>`; }).join('')}
+        ${own ? '' : `<div class="row"><button class="mini gilt" data-a="head" data-id="${h.id}" ${g.gateText(h.tier, h.rank) ? 'disabled' : ''}>Kaufen und aufsetzen</button></div>`}</div>`; }).join('')}
       <h3>Schienen, Stiefel und Schilde</h3>
       ${GEAR.map((d) => { const own = s.gear.owned?.includes(d.id); return `<div class="slot"><div class="slot-head"><b>${d.icon} ${esc(d.n)}</b><span>${own ? 'gekauft' : `${d.price} Gold`}</span></div>
         <div class="meta">${tierBadge(d.tier)} ${SLOT_LABEL[d.slot]} · ${esc(d.d)}${g.gateText(d.tier, d.rank) && !own ? ` · <span class="gate">${esc(g.gateText(d.tier, d.rank))}</span>` : ''}</div>
-        ${own ? '' : `<div class="row"><button class="mini brass" data-a="piece" data-id="${d.id}" ${g.gateText(d.tier, d.rank) ? 'disabled' : ''}>Kaufen und anlegen</button></div>`}</div>`; }).join('')}
+        ${own ? '' : `<div class="row"><button class="mini gilt" data-a="piece" data-id="${d.id}" ${g.gateText(d.tier, d.rank) ? 'disabled' : ''}>Kaufen und anlegen</button></div>`}</div>`; }).join('')}
       <button class="primary" data-a="back">Zurück</button>`,
       { buy: (id) => re(g.buyPotions(+id)), item: (id) => re(g.buyItem(id)), head: (id) => re(g.buyHead(id)), piece: (id) => re(g.buyPiece(id)), loot: (id) => re(g.buyLoot(id)), back },
       back,
@@ -1190,52 +1190,12 @@ export class Menus {
       <p class="dlg-line">„Gib dem Schrein Gold, und er gibt dir einen Funken Faji zurück. Je öfter du kommst, desto mehr verlangt er.“</p>
       <div class="slot"><div class="slot-head"><b>Talentpunkt</b><span>${fmtInt(price)} Gold</span></div>
         <div class="meta">Bisher gekauft: ${s.gear.shrine} · Freie Talentpunkte: ${this.game.freeTalentPoints()}</div>
-        <button class="mini brass" data-a="buy">Opfern</button></div>
+        <button class="mini gilt" data-a="buy">Opfern</button></div>
       <button class="secondary" data-a="tree">Talente &amp; Kampfkünste öffnen</button>
       <button class="primary" data-a="back">Zurück</button>`,
       { buy: () => this.showShrine(back, g.buyShrine()), tree: () => this.showTalents(() => this.showShrine(back), undefined, 'faji'), back },
       back,
     );
-  }
-
-  // ---------- Karte und Logbuch ----------
-
-  showMap(tab: 'karte' | 'welt' | 'logbuch' = 'karte', back: () => void = () => this.game.resume()) {
-    const g = this.game;
-    const s = g.saveData;
-    const qs = g.questSys;
-    if (!s || !qs) return;
-    const st = s.progress.stats;
-    const tracked = qs.tracked();
-    const active = s.progress.quests.map((p) => ({ q: QUEST_BY_ID[p.id], p })).filter((x) => x.q);
-    const done = s.progress.done.map((id) => QUEST_BY_ID[id]).filter(Boolean);
-    const body = tab !== 'logbuch'
-      ? `<canvas class="worldmap"></canvas>
-        <p class="small soft">★ Ziel · ✕ Schatz · rote Punkte: Feindschiffe · gestrichelt: Weltrand</p>`
-      : `<h3>Laufende Aufträge</h3>
-        ${active.length ? active.map(({ q, p }) => { const step = q.steps[p.step]; return `<div class="slot${q.main ? ' main' : ''}"><div class="slot-head"><b>${esc(q.title)}</b><span>${tracked?.q.id === q.id ? 'Verfolgt' : q.main ? 'Hauptgeschichte' : ''}</span></div>
-          <ol class="steps">${q.steps.map((x, i) => `<li class="${i < p.step ? 'ok' : i === p.step ? 'now' : ''}">${esc(i === p.step && step ? stepText(step, p.count) : x.text)}</li>`).join('')}</ol></div>`; }).join('') : '<p class="soft">Keine – sprich mit den Leuten in Ankerglück.</p>'}
-        ${s.progress.maps.length ? `<h3>Schatzkarten</h3><p>${s.progress.maps.map((id) => esc(g.world.islandDefs.find((i) => i.id === id)?.name ?? id)).join(', ')}</p>` : ''}
-        <h3>Erledigt</h3>${done.length ? `<p class="small">${done.map((q) => esc(q!.title)).join(' · ')}</p>` : '<p class="soft small">Noch nichts.</p>'}
-        <h3>Taten</h3><p class="small">Besiegte Gegner ${st.kills} · Versenkte Schiffe ${st.sunk} · Geenterte Schiffe ${st.boarded} · Gehobene Schätze ${st.treasures} · Gerettete ${st.rescued}</p>`;
-    this.open(
-      `<h2 class="fell">${tab === 'logbuch' ? 'Logbuch' : tab === 'welt' ? 'Weltkarte' : 'Bernsteinsee'}</h2>
-      <div class="tabs"><button data-a="tab" data-id="karte" aria-pressed="${tab === 'karte'}">Bernsteinsee</button><button data-a="tab" data-id="welt" aria-pressed="${tab === 'welt'}">Ganze Welt</button><button data-a="tab" data-id="logbuch" aria-pressed="${tab === 'logbuch'}">Logbuch</button></div>
-      ${body}
-      <button class="primary" data-a="back" data-focus>Zurück</button>`,
-      { tab: (id) => this.showMap(id as 'karte' | 'welt' | 'logbuch', back), back },
-      back,
-      { wide: true },
-    );
-    const cv = this.card.querySelector<HTMLCanvasElement>('.worldmap');
-    if (cv) {
-      const size = Math.max(200, Math.min((cv.parentElement?.clientWidth ?? 560) - 44, innerHeight - 250));
-      cv.style.height = `${size}px`;
-      cv.style.width = `${size}px`;
-      cv.width = cv.height = Math.round(size * Math.min(2, devicePixelRatio));
-      const ctx = cv.getContext('2d');
-      if (ctx) drawMap(ctx, size, g.world.islandDefs.filter((i) => g.world.discovered.has(i.id)), g.mapMarkers(), tab === 'welt' ? 'world' : 'region', g.mapOpts);
-    }
   }
 
   // ---------- Werft ----------
@@ -1268,7 +1228,7 @@ export class Menus {
         <div class="meta">Rumpf ${c.hp} · ${c.can} Kanonen je Seite · Tempo ${c.spd} · Crew ${c.crew} · Offiziere ${officerSlots(i)}${troopCapacity(i) > 0 ? ` · Truppen ${troopCapacity(i)}` : ''}${locked && !owned ? ` · ab Rang „${RANKS[g.saveData?.player.faction ?? 'pirat'][c.rank]}“` : ''}</div>
         ${!owned && trade.refund > 0 ? `<div class="meta">Inzahlungnahme: +${fmtInt(trade.refund)} Gold für die Ausbauten deiner ${SHIP_CLASSES[st.tier].n} (50 % des Goldwerts; sie wird dafür auf Stufe I zurückgebaut). Das neue Schiff beginnt auf Stufe I.</div>` : !owned ? '<div class="meta">Ein neues Schiff beginnt auf Stufe I in allen Zweigen.</div>' : ''}
         ${picked ? this.yardInfoHtml(g.classPreviewInfo(i)) : ''}
-        <div class="row">${st.tier === i ? '' : `<button class="mini" data-a="pv" data-id="${pid}" data-pv="${pid}" aria-pressed="${picked}">${picked ? 'Vorschau aus' : 'Ansehen'}</button><button class="mini${owned ? '' : ' brass'}" data-a="cls" data-id="${i}" ${locked && !owned ? 'disabled' : ''}>${owned ? 'Wechseln' : 'Kaufen'}</button>`}</div></div>`;
+        <div class="row">${st.tier === i ? '' : `<button class="mini" data-a="pv" data-id="${pid}" data-pv="${pid}" aria-pressed="${picked}">${picked ? 'Vorschau aus' : 'Ansehen'}</button><button class="mini${owned ? '' : ' gilt'}" data-a="cls" data-id="${i}" ${locked && !owned ? 'disabled' : ''}>${owned ? 'Wechseln' : 'Kaufen'}</button>`}</div></div>`;
     }).join('');
     const camBtn = (id: YardView, label: string) => `<button data-a="cam" data-id="${id}" aria-pressed="${g.yardView === id}">${label}</button>`;
     // „Vorschau zurücksetzen“ steht immer bereit (auch ohne Maus und per Gamepad fokussierbar): die Werft zeigt wieder das echte Schiff
@@ -1289,13 +1249,13 @@ export class Menus {
       <p class="small soft">Auf See stellen Material und Crew höchstens 75 % von Rumpf und Segeln her. Die volle Reparatur gibt es nur hier; sie kostet mehr, je größer das Schiff und je schwerer der Schaden.</p>
       <h3>Munitionsmeister</h3>
       <p class="small soft">Spezialmunition gilt dauerhaft für dein Schiff, sobald sie freigeschaltet ist (Kugeln hat jedes Schiff).</p>
-      ${AMMO_IDS.filter((id) => id !== 'kugel').map((id) => { const v = g.ammoView(id); const a = AMMO[id]; return `<div class="slot"><div class="slot-head"><b style="color:${a.color}">${esc(a.n)}</b><span>${v.owned ? 'freigeschaltet' : `${fmtInt(v.price)} Gold`}</span></div><div class="meta">${tierBadge(v.tier)} ${esc(a.d)}${v.gate && !v.owned ? ` · <span class="gate">${esc(v.gate)}</span>` : ''}</div>${v.owned ? '' : `<button class="mini brass" data-a="ammo" data-id="${id}" ${v.gate ? 'disabled' : ''}>Freischalten</button>`}</div>`; }).join('')}
+      ${AMMO_IDS.filter((id) => id !== 'kugel').map((id) => { const v = g.ammoView(id); const a = AMMO[id]; return `<div class="slot"><div class="slot-head"><b style="color:${a.color}">${esc(a.n)}</b><span>${v.owned ? 'freigeschaltet' : `${fmtInt(v.price)} Gold`}</span></div><div class="meta">${tierBadge(v.tier)} ${esc(a.d)}${v.gate && !v.owned ? ` · <span class="gate">${esc(v.gate)}</span>` : ''}</div>${v.owned ? '' : `<button class="mini gilt" data-a="ammo" data-id="${id}" ${v.gate ? 'disabled' : ''}>Freischalten</button>`}</div>`; }).join('')}
       <h3>Ausbauten</h3>
       <p class="small soft">Jedes Schiff hat drei Zweige mit je fünf Stufen. Neu gekaufte Schiffe beginnen auf Stufe 1 (schwach: 75 % Rumpf, 78 % Tempo, nur halb bestückte Stückpforten); Stufe 3 sind die Grundwerte der Klasse, ab Stufe 4 gibt es Rammsporn (Rumpf) und Deck-Drehbassen (Kanonen). Stufe 3 – 5 verlangen Handelsware aus deinem Frachtraum. Gesamtstufe <b>${evoTotal}</b> · Schiffs-Unterhalt +${evoUpkeep} %.</p>
       ${EVO_BRANCHES.map((br) => { const v = g.evoView(br); const L = BRANCH_LABEL[br]; const mat = v.material;
         const picked = sel?.kind === 'evo' && sel.branch === br ? sel.tier : 0;
         const tiers = [1, 2, 3, 4, 5].map((t) => { const id = pickId({ kind: 'evo', branch: br, tier: t }); return `<button class="tier" data-a="pv" data-id="${id}" data-pv="${id}" data-state="${t <= v.tier ? 'own' : t === v.next ? 'next' : 'far'}" aria-pressed="${picked === t}" aria-label="${L.n}: Stufe ${ROMAN[t - 1]} ansehen">${ROMAN[t - 1]}</button>`; }).join('');
-        const upBtn = v.next ? `<button class="mini brass" data-a="up" data-id="${br}" ${v.gate ? 'disabled' : ''}>Auf Stufe ${ROMAN[v.next - 1]} ausbauen (${fmtInt(v.cost)} Gold${v.next >= EVO_MAX ? ` · ${UPGRADE_RECIPE.seals} Siegel · ${UPGRADE_RECIPE.shards} ${esc(SHARD_NAME)}` : ''})</button>` : '';
+        const upBtn = v.next ? `<button class="mini gilt" data-a="up" data-id="${br}" ${v.gate ? 'disabled' : ''}>Auf Stufe ${ROMAN[v.next - 1]} ausbauen (${fmtInt(v.cost)} Gold${v.next >= EVO_MAX ? ` · ${UPGRADE_RECIPE.seals} Siegel · ${UPGRADE_RECIPE.shards} ${esc(SHARD_NAME)}` : ''})</button>` : '';
         const detail = picked
           ? `${this.yardInfoHtml(g.evoPreviewInfo(br, picked))}${picked === v.next ? upBtn : picked > v.next ? '<div class="meta">Baue zuerst die Stufen davor aus (die Gesamtkosten stehen oben).</div>' : picked <= v.tier && picked !== v.tier ? '<div class="meta">Diese Stufe hast du schon überschritten; ein Rückbau ist nicht möglich.</div>' : upBtn}`
           : (v.next ? `${mat ? `<div class="meta${mat.have < mat.n ? ' gate' : ''}">Material: ${mat.n} × ${esc(mat.name)} aus dem Frachtraum (du hast ${mat.have})</div>` : ''}${v.gate ? `<div class="meta gate">${esc(v.gate)}</div>` : ''}${upBtn}` : '');
@@ -1370,8 +1330,8 @@ export class Menus {
       const main = r.status === 'active'
         ? `<button class="mini" data-a="dock" data-id="${r.id}">Einmotten</button>`
         : r.status === 'docked'
-          ? `<button class="mini brass" data-a="activate" data-id="${r.id}" ${v.free ? '' : 'disabled'}>Aktivieren (+${fmtInt(up)} Gold/Tag)</button>`
-          : `<button class="mini brass" data-a="assign" data-id="${r.shipClass}" ${v.free ? '' : 'disabled'}>Einsetzen (+${fmtInt(up)} Gold/Tag)</button>`;
+          ? `<button class="mini gilt" data-a="activate" data-id="${r.id}" ${v.free ? '' : 'disabled'}>Aktivieren (+${fmtInt(up)} Gold/Tag)</button>`
+          : `<button class="mini gilt" data-a="assign" data-id="${r.shipClass}" ${v.free ? '' : 'disabled'}>Einsetzen (+${fmtInt(up)} Gold/Tag)</button>`;
       const note = r.status === 'active' ? '' : `<div class="meta${v.free ? '' : ' gate'}">${v.free ? `Dein Sold steigt dann von ${fmtInt(Math.round(v.totalDaily))} auf <b>${fmtInt(Math.round(v.totalDaily + r.upkeep.daily))}</b> Gold am Tag.` : v.slots <= 0 ? 'Noch kein Platz: Begleitschiffe gibt es ab dem ersten freigeschalteten Platz.' : 'Alle Plätze sind belegt: motte erst ein Schiff ein.'}</div>`;
       // Direkter Ausbau: Rumpf, Segel und Kanonen jedes Begleitschiffs (Stufe 1 – 5) mit Tor, Material und Sold, ohne es zum Flaggschiff zu machen
       const evoRows = r.evoRows.map((er) => {
@@ -1381,7 +1341,7 @@ export class Menus {
         const sold = er.soldAfter > 0.5 ? ` · Sold +${fmtInt(Math.round(er.soldAfter))}/Tag` : '';
         const poor = v.gold < er.cost;
         const lock = er.gate || (poor ? `Dafür fehlen ${fmtInt(er.cost - v.gold)} Gold.` : '');
-        return `<div class="fleet-evo-row"><span>${name} → ${ROMAN[er.next - 1]}</span><button class="mini brass" data-a="fevo" data-id="${r.id}|${er.branch}" ${lock ? 'disabled' : ''} title="${esc(er.after)}">Ausbauen · ${fmtInt(er.cost)} Gold${mat}${sold}</button>${lock ? `<div class="meta gate">${esc(lock)}</div>` : `<div class="meta">${esc(er.after)}</div>`}</div>`;
+        return `<div class="fleet-evo-row"><span>${name} → ${ROMAN[er.next - 1]}</span><button class="mini gilt" data-a="fevo" data-id="${r.id}|${er.branch}" ${lock ? 'disabled' : ''} title="${esc(er.after)}">Ausbauen · ${fmtInt(er.cost)} Gold${mat}${sold}</button>${lock ? `<div class="meta gate">${esc(lock)}</div>` : `<div class="meta">${esc(er.after)}</div>`}</div>`;
       }).join('');
       return `<div class="slot fleet-ship ${r.status}"><div class="slot-head"><b>${esc(r.name)}${r.status === 'active' ? ' ⚓' : ''}</b><span>${status}</span></div>
         <div class="meta">${evoLine(r.evo)} · Gesamtstufe ${r.evoTotal}</div>
@@ -1496,11 +1456,6 @@ export class Menus {
 
   // ---------- Talente & Kampfkünste (4.6H: vereint, Tasten N und K) ----------
 
-  /**
-   * Das vereinte 3.0-Fenster (`ui/talentScreen.ts`): fünf Kategorien (Waffen-Meisterschaften, Faustkampf, Faji-Künste mit Formstufen und Aura,
-   * Kapitän & Flotte, Stufe 101: Kosmos-Pfad), die F1–F3-Techniken der alten Faji-Zweige, ein gemeinsamer Punktetopf, Vorschau-Karte der
-   * Apex-Ultimates und Evolutionen, Zurücksetzen und der Fortschritt der geheimen Aufstiegs-Prüfung. `cat` öffnet eine Kategorie (Taste K: Faji).
-   */
   /**
    * 4.7B: Talent-Fenster (Tasten N und K) = der eigene 60-Knoten-Klassenbaum und die Geistes-Faji; alle anderen Klassen, Klingen, Faust-Pfade
    * und Elemente sind verborgen. `cat` 'faji' (Taste K, Schrein) öffnet den Reiter „Geistes-Faji“.
@@ -1687,7 +1642,7 @@ export class Menus {
       <button class="primary" data-a="back">Fertig</button>`,
       handlers,
       back,
-      { wide: true, cls: 'aaa-settings', aaa: true },
+      { wide: true, cls: 'aaa-settings' },
     );
   }
 
@@ -1735,7 +1690,7 @@ export class Menus {
       </div>
       <div class="cmp-body">
         <div class="cmp-list">${this.cmpRows(list, sel?.id ?? null, save)}</div>
-        <aside class="cmp-card parchment" style="--rc:${sel ? RARITY[sel.rarity].col : 'var(--rar-gewoehnlich)'}">${this.cmpCard(sel, save)}</aside>
+        <aside class="cmp-card panel" style="--rc:${sel ? RARITY[sel.rarity].col : 'var(--rar-gewoehnlich)'}">${this.cmpCard(sel, save)}</aside>
       </div>
       <button class="primary" data-a="back">Zurück</button>`,
       {
