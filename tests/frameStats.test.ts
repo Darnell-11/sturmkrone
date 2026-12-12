@@ -71,3 +71,17 @@ describe('Dynamische Auflösung', () => {
     expect(d.scale).toBeLessThan(1);
   });
 });
+
+describe('4.9.8a-Hotfix: Untergrenze der dynamischen Auflösung relativ zur Stufe', () => {
+  it('auf Pixelverhältnis 1,25 (WQHD, 125 %) nie unter 85 % der Kantenlänge, bei 1,0 nie unter 0,85, bei 0,8 nie unter 0,75', () => {
+    for (const [base, floor] of [[1.25, 0.85], [2, 0.85], [1, 0.85], [0.8, 0.75 / 0.8]] as const) {
+      const d = new DynamicResolution();
+      d.reset(base);
+      // kleinster erlaubter Faktor (privat) und ein langer Lauf mit 20 fps: der Faktor bleibt darüber
+      expect((d as unknown as { min: number }).min).toBeCloseTo(floor, 9);
+      for (let i = 0; i < 60 * 400; i++) d.sample(1 / 20);
+      expect(d.scale).toBeGreaterThanOrEqual(floor - 1e-9);
+    }
+    expect(DynamicResolution.REL_FLOOR).toBe(0.85);
+  });
+});

@@ -67,7 +67,8 @@ export function cityMats(peel?: RealSurface): CityMats {
     // 4.9.6e-1c: Markisen-Tuch, Blumen und Blätter (Farbe aus der Geometrie bzw. Instanz; gleiches Programm wie die übrigen Module)
     tuch: harborMaterial(toon({ color: '#ffffff', vertexColors: true, roughness: 0.92 }), { env: 0.5 }),
     glas: toon({ color: '#18222B', metalness: 0.2, roughness: 0.25 }),
-    licht: new MeshBasicMaterial({ color: new Color(2.6, 1.8, 0.7) }),
+    // 4.9.8a-Hotfix: erleuchtete Fenster in warmem Bernstein (vorher 1/0,69/0,27 über der Bloom-Schwelle: blass gelb-weiße Scheiben)
+    licht: new MeshBasicMaterial({ color: new Color(2.3, 1.05, 0.3) }),
   };
 }
 
@@ -297,12 +298,71 @@ export function wall(c: CityCtx, mat: string, a: P, b: P, nx: number, nz: number
   full(u, L, yA, yB);
 }
 
-/** Vorspringendes Band (Gesims, Sockelkante) entlang a → b: Stirn, Ober- und Unterseite */
-export function band(B: Batch, mat: string, a: P, b: P, nx: number, nz: number, yA: number, yB: number, out: number): void {
-  const p = (q: P, y: number, o: number): V3 => [q[0] + nx * o, y, q[1] + nz * o];
-  B.quad(mat, p(a, yA, out), p(b, yA, out), p(b, yB, out), p(a, yB, out), nx, 0, nz);
-  B.quad(mat, p(a, yB, 0), p(b, yB, 0), p(b, yB, out), p(a, yB, out), 0, 1, 0);
-  B.quad(mat, p(a, yA, 0), p(b, yA, 0), p(b, yA, out), p(a, yA, out), 0, -1, 0);
+/** 4.9.8a-Hotfix: Anschluss eines Bands an seinen Enden (Gehrung an Außenecken, Fase bei spitzen Ecken) */
+export interface BandJoin {
+  /** Außenkante am Anfang um s0 entlang der Kante verschoben (negativ = über den Anfang hinaus), am Ende um s1 (positiv = über das Ende hinaus) */
+  s0?: number; s1?: number;
+  /** Ende stößt an ein Nachbarband gleicher Höhe (keine Stirnfläche nötig) */
+  join0?: boolean; join1?: boolean;
+  /** spitze Ecke: Fase vom eigenen Außenpunkt am Ende bis zu diesem Außenpunkt des Nachbarbands */
+  bevel?: P | null;
+}
+
+/**
+ * Vorspringendes Band (Gesims, Sockelkante) entlang a → b: Stirn, Ober- und Unterseite. 4.9.8a-Hotfix: an Außenecken auf Gehrung
+ * (`cornerJoin`: beide Bänder enden an derselben Linie von der Hausecke zum gemeinsamen Außenpunkt), an freien Enden mit Stirnfläche –
+ * vorher endeten die Bänder rechtwinklig an der Hausecke, und an jeder Außenecke klaffte ein senkrechter Spalt von 10 – 16 cm
+ */
+export function band(B: Batch, mat: string, a: P, b: P, nx: number, nz: number, yA: number, yB: number, out: number, j?: BandJoin): void {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ex = (b[0] - a[0]) / L, ez = (b[1] - a[1]) / L;
+  const s0 = j?.s0 ?? 0, s1 = j?.s1 ?? 0;
+  const A0: P = [a[0] + ex * s0 + nx * out, a[1] + ez * s0 + nz * out], A1: P = [b[0] + ex * s1 + nx * out, b[1] + ez * s1 + nz * out];
+  const v = (q: P, y: number): V3 => [q[0], y, q[1]];
+  B.quad(mat, v(A0, yA), v(A1, yA), v(A1, yB), v(A0, yB), nx, 0, nz);
+  B.quad(mat, v(a, yB), v(b, yB), v(A1, yB), v(A0, yB), 0, 1, 0);
+  B.quad(mat, v(a, yA), v(b, yA), v(A1, yA), v(A0, yA), 0, -1, 0);
+  if (!j?.join0) B.quad(mat, v(a, yA), v(A0, yA), v(A0, yB), v(a, yB), -ex, 0, -ez);
+  if (!j?.join1) B.quad(mat, v(A1, yA), v(b, yA), v(b, yB), v(A1, yB), ex, 0, ez);
+  const P2 = j?.bevel;
+  if (P2) {
+    const fx = A1[0] + P2[0] - 2 * b[0], fz = A1[1] + P2[1] - 2 * b[1];
+    B.quad(mat, v(A1, yA), v(P2, yA), v(P2, yB), v(A1, yB), fx, 0, fz);
+    B.tri(mat, v(b, yB), v(A1, yB), v(P2, yB), 0, 1, 0);
+    B.tri(mat, v(b, yA), v(A1, yA), v(P2, yA), 0, -1, 0);
+  }
+}
+
+/**
+ * 4.9.8a-Hotfix: Gehrung zweier Bänder an der Ecke q zwischen Kante A (Richtung e, Außennormale n, Vorsprung oa) und der folgenden Kante B
+ * (Außennormale m, Vorsprung ob). `tA` verlängert A über q hinaus, `tB` B rückwärts über q hinaus, bis sich beide Stirnflächen im
+ * gemeinsamen Außenpunkt treffen. Spitze Ecken (Gehrung länger als 2,5 × Vorsprung) enden früher und schließen mit einer Fase (`bevel`).
+ * `null` an Innenecken und fast geraden Stößen (dort überlappen die Bänder bzw. stoßen bündig)
+ */
+export function cornerJoin(ex: number, ez: number, nx: number, nz: number, mx: number, mz: number, oa: number, ob: number): { tA: number; tB: number; bevel: boolean } | null {
+  const em = ex * mx + ez * mz;
+  if (em < 0.05) return null;
+  const nm = nx * mx + nz * mz, lim = 2.5 * Math.max(oa, ob);
+  let tA = (ob - oa * nm) / em, tB = (oa - ob * nm) / em;
+  const bevel = tA > lim || tB > lim;
+  if (bevel) { tA = Math.min(tA, lim); tB = Math.min(tB, lim); }
+  return { tA, tB, bevel };
+}
+
+/** 4.9.8a-Hotfix: Anschlüsse eines Bands an Kante i eines Rings (Nachbarkanten über `has`, Vorsprung je Kante über `outOf`) */
+export function ringJoin(E: readonly { a: P; q: P; ex: number; ez: number; nx: number; nz: number; L: number }[], i: number, outOf: (k: number) => number, has: (k: number) => boolean, same: (k: number) => boolean = () => true): BandJoin {
+  const n = E.length, h = (i + n - 1) % n, k = (i + 1) % n, A = E[i], o = outOf(i), J: BandJoin = {};
+  if (E[h].L >= 0.4 && has(h)) {
+    const H = E[h], c = cornerJoin(H.ex, H.ez, H.nx, H.nz, A.nx, A.nz, outOf(h), o);
+    if (c) { J.s0 = -c.tB; J.join0 = same(h); }
+  }
+  if (E[k].L >= 0.4 && has(k)) {
+    const K = E[k], c = cornerJoin(A.ex, A.ez, A.nx, A.nz, K.nx, K.nz, o, outOf(k));
+    if (c) {
+      J.s1 = c.tA; J.join1 = same(k);
+      if (c.bevel) J.bevel = [A.q[0] - K.ex * c.tB + K.nx * outOf(k), A.q[1] - K.ez * c.tB + K.nz * outOf(k)];
+    }
+  }
+  return J;
 }
 
 /** Kollider einer Wand (0,8 m dick, innen an der Linie) in Weltkoordinaten */
@@ -381,6 +441,8 @@ export function doorStairs(c: CityCtx, x: number, z: number, nx: number, nz: num
     }
     if (dry) return done;
     const wd = width + 0.3, stone: RGB = STAIR_STONE;
+    // 4.9.8a-Hotfix: Grundriss (Podest, Stufen, Wangen) für den Abstand der Stützmauern
+    { const e = DOOR.landing + n * DOOR.tread, w2 = wd / 2 + 0.26; (sink.stairFeet ??= []).push({ poly: [at(-0.12, -w2), at(-0.12, w2), at(e, w2), at(e, -w2)], kind: 'tuer', rail: n >= 3 }); }
     const box = (o0: number, o1: number, top: number, w: number, u = 0, mat = 'stein') => {
       const [cx, cz] = at((o0 + o1) / 2, u), bot = Math.min(gAt(o0), gAt(o1)) - 0.4;
       B.box(mat, cx, bot, cz, w, top - bot, o1 - o0, yaw);
@@ -464,6 +526,11 @@ function sideStairs(c: CityCtx, x: number, z: number, nx: number, nz: number, si
   if (!best) return null;
   const { sd, tops } = best, n = tops.length;
   if (dry) return { n, r: 0, sd, run: wd / 2 + n * T };
+  // 4.9.8a-Hotfix: Grundriss (Podest, Lauf, Außenwange mit Geländer) für den Abstand der Stützmauern
+  {
+    const ua = -sd * (wd / 2 + 0.22), ub = sd * (wd / 2 + n * T), u0 = Math.min(ua, ub), u1 = Math.max(ua, ub);
+    (sink.stairFeet ??= []).push({ poly: [at(-0.12, u0), at(-0.12, u1), at(D + 0.3, u1), at(D + 0.3, u0)], kind: 'seite', rail: n >= 3 });
+  }
   const box = (u0: number, u1: number, o0: number, o1: number, top: number) => {
     const [cx, cz] = at((o0 + o1) / 2, (u0 + u1) / 2), bot = Math.min(gU(u0), gU(u1), top) - 0.4;
     B.box('stein', cx, bot, cz, Math.abs(u1 - u0), top - bot, o1 - o0, yaw);
@@ -541,19 +608,26 @@ function building(c: CityCtx, l: LotL): void {
   const tintOf = (mat: string) => (mat === 'putz' ? col : stone);
 
   // ---- Wände je Kante ----
+  // 4.9.8a-Hotfix: Art jeder Kante vorab (Nachbarkante für die Eckverlängerung von Sockel und Gesimsen)
+  const edgeOf = (i: number) => {
+    const a = poly[i], q = poly[(i + 1) % n], [nx, nz] = outN(a, q, sg), L = len(a, q);
+    const street = i < ns - 1, court = i >= ns && i < n - 1, side = !street && !court;
+    const open = side ? free(a, q, nx, nz) : true;
+    return { a, q, nx, nz, L, ex: (q[0] - a[0]) / (L || 1), ez: (q[1] - a[1]) / (L || 1), street, court, side, open, arc: !!((street && st.arcS) || (court && st.arcC)), cornice: !side || open };
+  };
+  const E = Array.from({ length: n }, (_, i) => edgeOf(i));
+  const plOut = (j: number) => (E[j].arc ? 0.12 : 0.1), cornice = (j: number) => E[j].cornice;
   // 4.9.6e-Fix: Arkaden-Flächen (aus dem Kamera-Körper des Hauses ausgespart)
   const cuts: [number, number][][] = [];
   for (let i = 0; i < n; i++) {
-    const a = poly[i], q = poly[(i + 1) % n], [nx, nz] = outN(a, q, sg), L = len(a, q);
+    const { a, q, nx, nz, L, street, court, side, open } = E[i];
     if (L < 0.4) continue;
-    const street = i < ns - 1, court = i >= ns && i < n - 1, side = !street && !court;
-    const open = side ? free(a, q, nx, nz) : true;
     const arc = (street && st.arcS) || (court && st.arcC);
     const yaw = Math.atan2(nx, nz);
     // Sockel (Bruchstein, 10 cm vor der Wand, bis 0,55 m über den Boden)
     B.tint(stone, 0.9);
     // 4.9.6e-Fix2: unter einer Arkade so tief wie der Arkadenboden vorsteht (0,12 m) – sonst schwebt man am Bordstein 12 cm über dem Pflaster
-    band(B, 'stein', a, q, nx, nz, yMin - 1.8, y0 + (arc ? 0 : 0.55), arc ? 0.12 : 0.1);
+    band(B, 'stein', a, q, nx, nz, yMin - 1.8, y0 + (arc ? 0 : 0.55), arc ? 0.12 : 0.1, ringJoin(E, i, plOut, () => true, (k) => E[k].arc === E[i].arc));
     // Erdgeschoss: bei Arkaden 2,4 m zurückgesetzt
     const rec = arc ? Math.min(2.4, l.d * 0.3) : 0;
     const ga: P = rec ? [a[0] - nx * rec, a[1] - nz * rec] : a, gq: P = rec ? [q[0] - nx * rec, q[1] - nz * rec] : q;
@@ -671,10 +745,13 @@ function building(c: CityCtx, l: LotL): void {
       B.tint(tintOf(st.wall));
       wall(c, st.wall, a, q, nx, nz, yf, yf + st.hf, ops, rnd);
       // 4.9.6e-1c: kräftigere Geschossgesimse (Platte + Wulst darunter)
-      if (!side || open) { B.tint(frame); band(B, 'koralle', a, q, nx, nz, yf - 0.06, yf + 0.1, 0.15); B.tint(frame, 0.88); band(B, 'koralle', a, q, nx, nz, yf - 0.16, yf - 0.06, 0.08); }
+      if (!side || open) {
+        B.tint(frame); band(B, 'koralle', a, q, nx, nz, yf - 0.06, yf + 0.1, 0.15, ringJoin(E, i, () => 0.15, cornice));
+        B.tint(frame, 0.88); band(B, 'koralle', a, q, nx, nz, yf - 0.16, yf - 0.06, 0.08, ringJoin(E, i, () => 0.08, cornice));
+      }
     }
     // Traufgesims
-    if (!side || open) { B.tint(frame); band(B, 'koralle', a, q, nx, nz, y1 - 0.22, y1, flat ? 0.16 : 0.1); }
+    if (!side || open) { B.tint(frame); band(B, 'koralle', a, q, nx, nz, y1 - 0.22, y1, flat ? 0.16 : 0.1, ringJoin(E, i, () => (flat ? 0.16 : 0.1), cornice)); }
     // 4.9.6e-1c: sichtbare Sparrenköpfe unter der tiefen Traufe (Gasse und Hof)
     if (!flat && (street || court)) for (let u = 0.32; u < L - 0.2; u += 0.62) {
       mod.put('sparren', a[0] + ((q[0] - a[0]) * u) / L, y1, a[1] + ((q[1] - a[1]) * u) / L, yaw, 1, 1, 1, rgb('#6A4C34', 1.7), frame);
@@ -770,12 +847,14 @@ function hut(c: CityCtx, l: LotL): void {
   y0 += 0.35;
   const nf = Math.max(1, l.floors), h0 = 3.3, hf = 2.9, y1 = y0 + h0 + (nf - 1) * hf;
   const col = HUETTEN[Math.floor(rnd() * HUETTEN.length)], wood = HOLZ_FARBEN[Math.floor(rnd() * HOLZ_FARBEN.length)], dark: RGB = [col[0] * 0.6, col[1] * 0.58, col[2] * 0.55];
+  const HE = Array.from({ length: n }, (_, i) => { const a = poly[i], q = poly[(i + 1) % n], [nx, nz] = outN(a, q, sg), L = len(a, q); return { a, q, nx, nz, L, ex: (q[0] - a[0]) / (L || 1), ez: (q[1] - a[1]) / (L || 1) }; });
   for (let i = 0; i < n; i++) {
     const a = poly[i], q = poly[(i + 1) % n], [nx, nz] = outN(a, q, sg), L = len(a, q), yaw = Math.atan2(nx, nz);
     if (L < 0.4) continue;
     const street = i < ns - 1;
     B.tint([0.86, 0.84, 0.8]);
-    band(B, 'stein', a, q, nx, nz, yMin - 1.8, y0, 0.14);
+    // 4.9.8a-Hotfix: an Außenecken auf Gehrung (siehe `cornerJoin`)
+    band(B, 'stein', a, q, nx, nz, yMin - 1.8, y0, 0.14, ringJoin(HE, i, () => 0.14, () => true));
     const nb = Math.max(1, Math.round(L / 3.2)), bw = L / nb, ops: Opening[] = [];
     for (let k = 0; k < nb; k++) {
       const u = (k + 0.5) * bw, px = a[0] + ((q[0] - a[0]) * u) / L, pz = a[1] + ((q[1] - a[1]) * u) / L;
@@ -802,7 +881,7 @@ function hut(c: CityCtx, l: LotL): void {
       wall(c, 'holz', a, q, nx, nz, yf, yf + hf, o2, rnd);
       // Balkenlage zwischen den Geschossen
       B.tint(dark);
-      band(B, 'holz', a, q, nx, nz, yf - 0.12, yf + 0.1, 0.1);
+      band(B, 'holz', a, q, nx, nz, yf - 0.12, yf + 0.1, 0.1, ringJoin(HE, i, () => 0.1, () => true));
     }
     // Eckpfosten
     B.tint(dark);

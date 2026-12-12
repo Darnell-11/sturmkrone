@@ -1,5 +1,73 @@
 # Was ist neu
 
+## 4.9.8a-Hotfix – sauberes Bild, bündige Mauern, Laternennacht, Orkan wie im Piratenfilm (13.12.2026)
+
+**Was du siehst**
+- **Sauberes Bild bei Tag:**
+  - Nach einem Regen trocknet „Klar“ wirklich: Nässe und Pfützen gehen auf 0 %, es glitzert kein feuchter Schimmer mehr auf Mänteln und Pflaster.
+  - Die Bildauflösung fällt bei Last höchstens um 15 % statt bis auf die Hälfte (kein Körnen mehr beim Drehen).
+  - Schatten flimmern nicht.
+  - Die Handlaterne der Bewohner überstrahlt den Mantel nicht mehr.
+  - Das Pflaster rund um den Löwenbrunnen ist wieder Kopfstein, keine „Holzbohlen“ mehr.
+- **Bündige Geometrie in Ankerglück:**
+  - Stützmauern enden sauber vor Haustreppen und Häusern. Keine Mauer steht mehr in einer Treppe oder einem Haus, keine losen Mauerscheiben, keine schrägen Pflasterrampen.
+  - Sockel und Gesimse treffen sich an jeder Hausecke auf Gehrung.
+- **Nacht wie im Film:**
+  - Laternen leuchten bernsteinfarben (≈ 2 800 K, Feuer 2 600 K) in Lichtinseln von 10 – 14 m mit weichem Hof.
+  - Fenster glühen warm, das Umgebungslicht ist tiefblau, der Mond silbern.
+  - Das Laternenlicht wird an Wänden nicht mehr abgewürgt.
+  - Der Brunnen leuchtet nachts und im Orkan nicht mehr weiß heraus.
+- **Orkan** (der Sturm bleibt, wie er war):
+  - In der Stadt: dichterer und schrägerer Regen, der im Laternen- und Blitzlicht aufleuchtet; nach gut 10 s klatschnass, mehr und größere Spiegelpfützen; Gischtschleier ziehen weich durch die Gassen und laufen über dem Boden aus; hellere, breitere Blitze mit Nachblitzen.
+  - Auf See: höhere und steilere Monsterwellen mit Schaumkämmen, stärkeres Stampfen und Rollen (bis ≈ 20° statt ≈ 11°), mehr Gischt über das Deck.
+
+**Ursachen (vorher → nachher)**
+1. **Körnung:**
+   - Die dynamische Auflösung durfte bis auf 0,75 ÷ Pixelverhältnis fallen, auf „Hoch“ (1,5) also auf die halbe Kantenlänge. Jetzt höchstens −15 % (`REL_FLOOR` 0,85). Auf „Hoch“ gilt das Pixelverhältnis bis 2,0 (vorher 1,5).
+2. **Weiße Säume und Glitzern bei Klar:**
+   - Die Nässe zerfiel nach dem Regen nur über die Sonne und blieb nachts und bei Wolken stehen. Mäntel und Steine glänzten dann wie nass.
+   - Jetzt trocknet „Klar“ aktiv (`WET_CLEAR_DRY`), ein Sofortwechsel setzt alles auf null (`resetWetness`).
+   - Gemessen: Orkan 10 s → Nässe 1,0 / Pfützen 0,37; danach Klar → 0 / 0.
+3. **Schatten-Unruhe:**
+   - Die Politur prüfte Schatten-Reichweiten mit der Hüllform jedes Netzes. Dadurch fielen 8 600 – 9 300 Schatten-Instanzen an, und Säume kippten an den Grenzen.
+   - Zurück auf die eine Hüllkugel mit Hysterese: ≈ 2 965 Instanzen, 0 Flackern in allen vier Prüfmodi.
+4. **Ausgebrannter Mantel:**
+   - Die Handlaterne hatte Abfall 1,85 bei 24 m Reichweite. Pixel über 235 am Mantel: 0,45 % → 0,05 %. Licht 0,55 m vor der Laterne: 11,8 → 4,0.
+5. **„Holzbohlen“ um den Brunnen** (seit 4.9.6e-1c):
+   - Die Textur lief innen und außen mit Winkel × Radius. Die Steine scherten um bis zu 4,4 Kacheln zu langen Strichen, bei 0°/360° gab es eine Naht.
+   - Jetzt hat jeder Ring eine feste Zahl ganzer Kacheln.
+6. **Lose Mauern und Rampen:**
+   - Die Politur neigte Mauerbänder zwischen ihren Enden, und Mauerlinien liefen durch Treppen und Häuser.
+   - Jetzt gilt wieder eine Höhe je Abschnitt. Dazu kommen Freiraum-Regeln (`retainClear`) mit bündigem Ende an Treppen und Häusern sowie eine automatische Bauprüfung (8 Tests).
+   - Prüfung nachher: 0 Mauern in Treppen, 0 in Häusern, 0 lose Stücke, 0 Löcher.
+7. **Abgewürgtes Laternenlicht:**
+   - Die Politur dämpfte Licht auf 10 %, sobald Lampe und Blickpunkt „in verschiedenen Räumen“ lagen. Draußen traf das ganze Gassen.
+   - Der Wand-Vergleich ist weg; Reichweite 24/32 m → 14/18 m bei Abfall 1,2.
+8. **Milchiges Rechteck im Orkan:**
+   - Die Bodenspiegelung spiegelte die dichten Gischtschleier vor Hauswänden und schnitt sie am Bildrand und an der Hauskante hart ab.
+   - Die Schleier sind in den Gassen jetzt halb so dicht (`ORKAN.veilAlpha`) und blenden über dem Boden weich aus (vorher harte Bodenkante).
+
+**Technik**
+- **Licht:**
+  - `LAMP_KELVIN` mit sRGB-Farben, `LAMP_LOOK` (Abfall 1,2, 14/18 m, ohne `leak`/`sameSpace`).
+  - Lampen-Pool mit 6 Lichtern auf „Hoch“.
+  - Höfe in `render/glow.ts`: `LAMP_COL`/`WINDOW_COL` in Bernstein, weichere Hof-Kurve.
+  - Mondnacht in `TIME_KEYS`: Mond 0xc8d2ea, Himmelslicht 0x4466c0.
+- **Regen:**
+  - `ORKAN_RAIN` (Tropfen 0,9, Schräge 1,8) und `MAX_DROPS` 16 000.
+  - Laternenschein im Regen über `RAIN_LAMP` (4 nächste Lichter als Uniforms `uRainLamp`, gleicher Programm-Schlüssel).
+- **Orkan:**
+  - `ORKAN` erweitert (`wet` 1,0, `puddle` 0,4, `deckSpray` 12, `veil` 9, `veilAlpha` 0,5, `flash` 0,6, `heave` 0,35), Wellen 3,5 → 4,3, Blitze 15 → 18.
+  - `ORKAN_SEA` steilt die drei größten Wellenzüge auf (GLSL und `gerstnerCPU` gleich) und setzt Schaumkämme.
+  - Gischt-Teilchen mit Bodenhöhe `aFloor` (Ausblenden über dem Boden, gleiches Programm).
+- **Geometrie:** `RETAIN` ohne Neigung, `retainClear`/`clipPiece`, `stairFeet` je Haustreppe, Gehrungen über `band`/`cornerJoin`/`ringJoin`, Bauprüfung `tests/ankerClearance.test.ts`.
+- **Messwerte** (2048 × 1152 bzw. 1440 × 900, gleiche Bedingungen, vorher → nachher):
+  - Warmstart 5,49 → 5,38 s; Programme Menü/Gruft/Hafen 88/99/110 (unverändert, 0 neue); Hafen-Dateien vor dem Start 0 B, Hafen 48,2 MB, Halde 653 MB.
+  - Bildzeiten (live → Hotfix, zwei Läufe): Markt 9,85 → 10,1/9,74 ms, Kai 11,53 → 11,06/11,25, Steg 12,14 → 11,57/12,53, Orkan Markt 12,29 → 12,46/12,19, Orkan Kai 13,84 → 14,73/14,87, Orkan Steg 14,29 → 15,51/14,77.
+  - Der Rechner misst derzeit rund 30 % langsamer als bei der Politur (Orkan Kai damals 10,45 ms); auch der Live-Stand liegt im Orkan am Kai und Steg über 13,5 ms. Der dichtere, laternenhelle Orkan-Regen kostet dort ≈ 0,5 – 1 ms; bei Klar und Sturm bleibt alles gleich.
+  - Hohe See im Orkan ≈ 4,5 ms.
+  - 0 Konsolenfehler, 0 HTTP-Fehler, 655/655 geschützte Dateien bit-gleich, 1 938 Tests grün.
+
 ## 4.9.8a-Polish – dichte Ecken und Wege, ruhige Schatten, Orkan, Nachtlicht, Bass-Punch (12.12.2026)
 
 **Was du siehst und hörst**

@@ -25,7 +25,7 @@ import {
   Vector3,
   type Object3D,
 } from 'three';
-import type { Sphere, Texture } from 'three';
+import type { Texture } from 'three';
 import {
   BloomEffect,
   DepthOfFieldEffect,
@@ -441,7 +441,7 @@ export class GameRenderer {
    * Unbeleuchtete Leucht-Materialien (Laternen, Effekte) werfen nie Schatten.
    */
   private shadowLod(m: Mesh, cam: Vector3, range: number) {
-    const ud = m.userData as { skCast?: boolean; skR?: number; faceDetail?: boolean; skC?: [number, number, number]; skBR?: number; skOwn?: boolean };
+    const ud = m.userData as { skCast?: boolean; skR?: number; faceDetail?: boolean; skOwn?: boolean };
     // 4.93A-Fix: Gesichts-Kleinteile (Augen, Brauen, Wimpern, Mund) ferner Figuren ausblenden – auf über 24 m nur wenige Pixel, aber je
     // Teil ein Zeichenaufruf (gemessen: 10 Teile × 11 Figuren in der Weitwinkel-Einstellung des Himmelssturzes). Lage über den Elternknoten:
     // ein verborgenes Netz führt seine eigene Weltmatrix nicht nach (matrixSkip).
@@ -457,18 +457,11 @@ export class GameRenderer {
       if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
       const e = m.matrixWorld.elements;
       const sc = Math.sqrt(Math.max(e[0] * e[0] + e[1] * e[1] + e[2] * e[2], e[4] * e[4] + e[5] * e[5] + e[6] * e[6], e[8] * e[8] + e[9] * e[9] + e[10] * e[10]));
-      // 4.9.8a-Polish: Instanz-Netze (Palmen, Bäume, Felsen einer Bewuchs-Kachel) zählen mit der Hüllkugel ALLER Instanzen – vorher galt
-      // die Kugel EINER Form um den Ursprung des Netzes (Inselmitte): der Schatten aller Bäume einer Kachel sprang an einer Grenze um die
-      // Inselmitte gemeinsam an und aus, auf dem schaukelnden Schiff im Takt der Wellen
+      // 4.9.8a-Hotfix: wieder die Kugel EINER Form um den Ursprung des Netzes (Stand vor 4.9.8a-Polish). Die Polish-Fassung nahm bei
+      // Instanz-Netzen die Hüllkugel ALLER Instanzen (64 – 81 m Radius): in Ankerglück warfen damit alle Quader, Sparren, Fensterrahmen
+      // und Balkone der Stadt überall Schatten (gemessen 8 600 – 9 300 statt 2 965 Schatten-Instanzen, in jeder Kaskade). Das Flackern an
+      // der Grenze, das sie beheben sollte, verhindert die Hysterese unten (`shadowBand`)
       ud.skR = (m.geometry.boundingSphere?.radius ?? 0) * sc;
-      const im = m as unknown as { isInstancedMesh?: boolean; boundingSphere: Sphere | null; computeBoundingSphere(): void };
-      if (im.isInstancedMesh) {
-        if (!im.boundingSphere) im.computeBoundingSphere();
-        const bs = im.boundingSphere;
-        // Mitte der Kachel im Netzraum (die Weltlage rechnet jeder Aufruf neu: ein verborgenes Netz führt seine Matrix nicht nach) und ihr Radius
-        ud.skC = bs ? [bs.center.x, bs.center.y, bs.center.z] : [0, 0, 0];
-        ud.skBR = (bs?.radius ?? 0) * sc;
-      }
     }
     // 4.94A: Kleinteile (Hüllkugel unter MIRROR_MIN_R: Kisten, Fässer, Geländer, Geschütze, Laub) fehlen im halb aufgelösten Planar-Spiegelbild
     // des Meeres – dort wären sie wenige Bildpunkte groß, kosteten aber je Teil einen Zeichenaufruf (gemessen: der Spiegel-Durchgang
@@ -478,16 +471,10 @@ export class GameRenderer {
     // verschiedenen Reichweiten ließen ihren Schatten im Takt der beiden Prüfungen an- und ausgehen
     if (ud.skOwn) return;
     if (!ud.skCast) { if (m.castShadow) m.castShadow = false; return; }
-    let r = ud.skR ?? 0;
+    const r = ud.skR ?? 0;
     if (r >= 1.6 || range <= 0) { if (!m.castShadow) m.castShadow = true; return; }
-    const e = m.matrixWorld.elements, C = ud.skC;
-    // Instanz-Kachel: Abstand zur Kachelmitte, Reichweite um den Kachelradius erweitert
-    let wx = e[12], wy = e[13], wz = e[14];
-    if (C) {
-      r = ud.skBR ?? r;
-      wx += e[0] * C[0] + e[4] * C[1] + e[8] * C[2]; wy += e[1] * C[0] + e[5] * C[1] + e[9] * C[2]; wz += e[2] * C[0] + e[6] * C[1] + e[10] * C[2];
-    }
-    const dx = wx - cam.x, dy = wy - cam.y, dz = wz - cam.z, d2 = dx * dx + dy * dy + dz * dz;
+    const e = m.matrixWorld.elements;
+    const dx = e[12] - cam.x, dy = e[13] - cam.y, dz = e[14] - cam.z, d2 = dx * dx + dy * dy + dz * dz;
     // 4.9.8a-Polish: Hysterese – an erst innerhalb der Reichweite, aus erst 15 % + 3 m dahinter (ohne Band flackerte der Schatten, sobald
     // die Kamera an der Grenze pendelte: Kamerafeder zu Fuß, Wellengang auf See)
     const near = shadowBand(d2, range + r, m.castShadow);

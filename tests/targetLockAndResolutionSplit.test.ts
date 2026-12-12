@@ -472,7 +472,8 @@ describe('Monitor-Auflösung unabhängig von den Grafikstufen', () => {
       expect('maxPixels' in c).toBe(false);
     }
     expect(QUALITY_TIERS.ultra.dprCap).toBe(2);
-    expect(QUALITY_TIERS.high.dprCap).toBe(1.5);
+    // 4.9.8a-Hotfix: am PC volle Pixeldichte (min(DPR, 2)) auch auf Hoch
+    expect(QUALITY_TIERS.high.dprCap).toBe(2);
     expect(mobileDprCap(4)).toBe(1.25);
     expect(mobileDprCap(8)).toBe(1.5);
     expect(mobileDprCap(null)).toBe(1.5);

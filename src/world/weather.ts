@@ -8,15 +8,18 @@ import {
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   PlaneGeometry,
+  PointLight,
   MathUtils,
   Mesh,
   MeshBasicMaterial,
   ShaderMaterial,
   Vector3,
+  Vector4,
   type Camera,
   type Scene,
 } from 'three';
 import { nofogMaterial, withNormal } from '../render/fxUber';
+import { resetWetness } from '../render/wetness';
 import { NOFOG_PART } from '../render/fxShaderParts';
 import { WEATHER, WEATHER_IDS, type WeatherDef, type WeatherId } from '../data/world';
 
@@ -26,9 +29,15 @@ const PARAM_KEYS: (keyof Params)[] = ['clouds', 'cloudDark', 'visibility', 'grey
  * 4.9.8a-Polish: Orkan – Regen-Menge ×(1 + `drops`) und Schräge ×(1 + `slant`) bei voller Orkan-Stärke (`p.fury`); die Menge bleibt unter
  * `MAX_DROPS` und dem Budget der Grafikstufe ×(1 + `drops`)
  */
-export const ORKAN_RAIN = { drops: 0.65, slant: 1.4 } as const;
+export const ORKAN_RAIN = { drops: 0.9, slant: 1.8 } as const;
+/**
+ * 4.9.8a-Hotfix: Regen im Laternenlicht – die vier hellsten echten Lichter (LampPool) hellen Tropfen im Umkreis `r` (m) auf (Bernstein-Schleier
+ * um jede Laterne, wie Regen im Scheinwerfer); `gain` = Aufhellung bei voller Lampe. Nur Uniforms im vorhandenen Regen-Teil, kein neues Programm.
+ */
+export const RAIN_LAMP = { n: 4, r: 7, gain: 1.6 } as const;
 
-const MAX_DROPS = 12000;
+// 4.9.8a-Hotfix: 12 000 → 16 000 (die ferne Schicht stieß im Orkan an die Grenze; Startwerte sind ein fester Puffer, kostet 190 KB)
+const MAX_DROPS = 16000;
 
 /**
  * Regen in drei Tiefenschichten (alle aus denselben Samen, je Schicht anders verschoben): nah (wenige, dicke, lange Striche mit viel Glanz),
@@ -89,6 +98,10 @@ export class Weather {
   dropsDrawn = 0;
   /** 4.9.8a-Polish: Helligkeit des letzten Bilds 0 … 1 (aus `RainLook.lit`; die Regenspritzer folgen ihr) */
   lit = 1;
+  /** 4.9.8a-Hotfix: echte Lichter, deren Schein die Tropfen aufhellt (setzt die Seewelt: die Lichter des LampPools) */
+  lamps: readonly PointLight[] = [];
+  private readonly lampU = Array.from({ length: RAIN_LAMP.n }, () => new Vector4(0, -9999, 0, 0));
+  private readonly lampCol = new Color();
   /** Blitze seit dem Start (Prüfungen) */
   bolts = 0;
   /**
@@ -146,6 +159,8 @@ export class Weather {
         uFade: { value: new Vector3(L.fade[0], L.fade[1], 0) },
         uSunDir: { value: new Vector3(0, 1, 0) },
         uSunK: { value: 0 },
+        uRainLamp: { value: this.lampU },
+        uRainLampCol: { value: this.lampCol },
       }, {
         transparent: true,
         // der Streifen dreht sich zur Kamera, seine Wicklung hängt aber von der Fallrichtung ab: beide Seiten zeichnen
@@ -178,7 +193,22 @@ export class Weather {
   setWeather(id: WeatherId, instant = false) {
     this.target = id;
     this.changeTimer = 180 + Math.random() * 240;
-    if (instant) Object.assign(this.p, this.goalOf());
+    if (instant) {
+      Object.assign(this.p, this.goalOf());
+      // 4.9.8a-Hotfix: ein harter Wechsel auf klares Wetter nimmt auch Nässe und Pfützen mit
+      if (this.isClear()) resetWetness();
+    }
+  }
+
+  /**
+   * 4.9.8a-Hotfix: Zielwetter „Klar“ ohne Regen (keine Regenzelle, kein Sturmrand, keine gehaltenen Regenwerte) – dann ist die Welt trocken
+   * (`updateWetness(…, clear)`), auch nach einem Orkan
+   */
+  isClear(): boolean {
+    if (this.target !== 'klar' || this.edgeStorm > 0.02) return false;
+    if (this.held && (this.held.rain ?? 0) > 0.02) return false;
+    const c = this.held ? null : this.cell;
+    return !(c && c.k > 0.02 && (c.params.rain ?? 0) > 0.02);
   }
 
   /** Eigene Werte, die über dem Wetter-Typ stehen (Titelbild: Abendhimmel, Sturmfront ohne zufällige Blitze); `null` gibt das Wetter wieder frei */
@@ -291,8 +321,10 @@ export class Weather {
         pos.push(...a0.toArray(), ...b0.toArray(), ...a1.toArray(), ...b0.toArray(), ...b1.toArray(), ...a1.toArray());
       }
     };
-    band(pts, 2.4, 0.9);
-    for (const br of branches) band(br, 0.9, 0.3);
+    // 4.9.8a-Hotfix: im Orkan dickere Kanäle
+    const fk = 1 + 0.45 * MathUtils.clamp(this.p.fury, 0, 1);
+    band(pts, 2.4 * fk, 0.9 * fk);
+    for (const br of branches) band(br, 0.9 * fk, 0.3 * fk);
     this.bolt.geometry.dispose();
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
@@ -301,7 +333,8 @@ export class Weather {
     this.boltLife = BOLT_LIFE;
     this.reStrobe[0] = 0.13 + Math.random() * 0.05;
     this.reStrobe[1] = 0.26 + Math.random() * 0.08;
-    this.reStrobe[2] = Math.random() < 0.5 ? 0.42 + Math.random() * 0.06 : 0;
+    // 4.9.8a-Hotfix: im Orkan flackert jede Entladung dreimal nach (sonst jede zweite)
+    this.reStrobe[2] = Math.random() < 0.5 + 0.5 * MathUtils.clamp(this.p.fury, 0, 1) ? 0.42 + Math.random() * 0.06 : 0;
     this.bolts++;
     this.flash = 1;
     // 4.9.8a: Donner aus der Richtung des Einschlags mit der Laufzeit des Schalls (343 m/s), nah dazu das Krachen; im Menü still
@@ -330,7 +363,7 @@ export class Weather {
     const flash = this.flash;
     if (look) this.tint.copy(look.horizon).lerp(WHITE, 0.45 + 0.2 * lit).multiplyScalar(0.28 + 0.72 * lit);
     else this.tint.setRGB(0.75, 0.82, 0.95);
-    this.tint.addScalar(flash * 0.55);
+    this.tint.addScalar(flash * (0.55 + 0.35 * MathUtils.clamp(this.p.fury, 0, 1)));
     const slant = 1 + ORKAN_RAIN.slant * fury;
     const windX = 10 * this.p.wind * slant, windZ = 4 * this.p.wind * slant;
     if (visible) {
@@ -350,10 +383,32 @@ export class Weather {
       u.uDrift.value.copy(this.drift);
       u.uCenter.value.copy(camera.position);
       u.uWind.value.set(windX, 0, windZ);
-      u.uAlpha.value = L.alpha * (0.75 + 0.35 * rainK) * (1 + flash * 0.8);
+      u.uAlpha.value = L.alpha * (0.75 + 0.35 * rainK) * (1 + flash * (0.8 + 0.7 * fury));
       u.uColor.value.copy(this.tint);
       if (look) { u.uSunDir.value.copy(look.sunDir); u.uSunK.value = look.sunK; }
     }
     this.dropsDrawn = drawn;
+    if (visible) this.feedLamps(fury);
+  }
+
+  /**
+   * 4.9.8a-Hotfix: die vier hellsten Lichter (Lage, Stärke 0 … 1 × Orkan-Stärke) und ihre mittlere Farbe in die Regen-Uniforms (nichts Neues
+   * je Bild). Nur im Orkan: Regen und Sturm sehen aus wie bisher (`fury` 0 setzt alle Stärken auf 0).
+   */
+  private feedLamps(fury: number) {
+    const U = this.lampU, src = this.lamps;
+    let n = 0, cr = 0, cg = 0, cb = 0, cw = 0;
+    for (let i = 0; i < src.length; i++) {
+      const l = src[i], k = Math.min(1, l.intensity / 2) * fury;
+      if (k < 0.03) continue;
+      // die schwächste belegte Stelle ersetzen, solange alle vier voll sind
+      let j = n < U.length ? n++ : -1;
+      if (j < 0) { let m = 0; for (let q = 1; q < U.length; q++) if (U[q].w < U[m].w) m = q; if (U[m].w >= k) continue; j = m; }
+      U[j].set(l.position.x, l.position.y, l.position.z, k);
+      cr += l.color.r * k; cg += l.color.g * k; cb += l.color.b * k; cw += k;
+    }
+    for (let j = n; j < U.length; j++) U[j].set(0, -9999, 0, 0);
+    if (cw > 0) this.lampCol.setRGB(cr / cw, cg / cw, cb / cw).multiplyScalar(RAIN_LAMP.gain);
+    else this.lampCol.setRGB(0, 0, 0);
   }
 }

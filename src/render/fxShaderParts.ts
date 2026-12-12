@@ -247,7 +247,9 @@ const FLOW: ShaderPart = {
         float ends = smoothstep(0.0, 0.06, vU) * (1.0 - smoothstep(0.92, 1.0, vU));
         float a = clamp(s * pow(max(side, 1e-4), 0.8) * ends * 0.55 * mix(0.3, 1.0, uDay), 0.0, 1.0);
         if (a < 0.02) discard;
-        gl_FragColor = vec4(vec3(0.7, 0.88, 1.0) * (0.8 + 0.5 * s), a);
+        // 4.9.8a-Hotfix: das Wasser leuchtet nicht selbst – höchstens 1,0 am Tag (vorher bis 1,3: über der Bloom-Schwelle, weiß-blauer Schein),
+        // nachts mit dem Tageslicht auf ein Zehntel (vorher volle Helligkeit bei 43 % Deckkraft: der Brunnen strahlte über den Markt)
+        gl_FragColor = vec4(vec3(0.62, 0.78, 0.9) * (0.72 + 0.28 * s) * mix(0.1, 1.0, uDay), a);
       }`,
 };
 
@@ -276,7 +278,7 @@ const DROPS: ShaderPart = {
         float d = length(gl_PointCoord - 0.5);
         float a = smoothstep(0.5, 0.1, d) * vA * 0.9 * mix(0.3, 1.0, uDay);
         if (a < 0.02) discard;
-        gl_FragColor = vec4(vec3(0.85, 0.95, 1.0) * 1.3, a);
+        gl_FragColor = vec4(vec3(0.82, 0.9, 0.95) * mix(0.1, 1.0, uDay), a);
       }`,
 };
 
@@ -295,10 +297,12 @@ const RAIN: ShaderPart = {
           uniform vec3 uShift;
           uniform vec3 uFade;
           uniform vec3 uSunDir;
+          uniform vec4 uRainLamp[4];
           varying vec2 vUv;
           varying float vNear;
           varying float vVar;
           varying float vGlint;
+          varying float vLamp;
           void main() {
             vec3 s = fract(aSeed3 + uShift);
             float sp = 0.85 + s.y * 0.3;
@@ -324,6 +328,14 @@ const RAIN: ShaderPart = {
             // Gegenlicht: Tropfen vor der Sonne oder dem Mond leuchten auf
             vec3 view = normalize(p - cameraPosition);
             vGlint = uSunK * smoothstep(0.35, 0.97, dot(view, uSunDir));
+            // 4.9.8a-Hotfix: Tropfen im Schein der nächsten Laternen leuchten bernsteinfarben auf (weich bis 7 m)
+            vLamp = 0.0;
+            for (int i = 0; i < 4; i++) {
+              vec3 dl = p - uRainLamp[i].xyz;
+              float fl = max(0.0, 1.0 - dot(dl, dl) / 49.0);
+              vLamp += uRainLamp[i].w * fl * fl;
+            }
+            vLamp = min(vLamp, 1.5);
             float len = uLen * (0.75 + s.z * 0.5);
             vec3 q = p - dir * (position.y + 0.5) * len + side * position.x * w;
             vUv = uv;
@@ -332,19 +344,21 @@ const RAIN: ShaderPart = {
   frag: /* glsl */ `
           uniform float uAlpha;
           uniform vec3 uColor;
+          uniform vec3 uRainLampCol;
           varying vec2 vUv;
           varying float vNear;
           varying float vVar;
           varying float vGlint;
+          varying float vLamp;
           void main() {
             // Kopf hell, Schweif läuft aus; heller Kern mit weichem Rand (kein harter Strich)
             float along = vUv.y;
             float across = clamp(1.0 - abs(vUv.x - 0.5) * 2.0, 0.0, 1.0);
             float core = across * sqrt(across);
             float body = (1.0 - smoothstep(0.1, 1.0, along)) * smoothstep(0.0, 0.1, along);
-            float a = uAlpha * (0.45 + 0.55 * vVar) * core * body * vNear * (1.0 + 1.1 * vGlint);
+            float a = uAlpha * (0.45 + 0.55 * vVar) * core * body * vNear * (1.0 + 1.1 * vGlint + 1.4 * vLamp);
             if (a < 0.01) discard;
-            vec3 col = uColor * (0.8 + 0.4 * vVar) + vec3(0.9, 0.95, 1.0) * vGlint * 0.35;
+            vec3 col = uColor * (0.8 + 0.4 * vVar) + vec3(0.9, 0.95, 1.0) * vGlint * 0.35 + uRainLampCol * vLamp;
             gl_FragColor = vec4(col, min(a, 0.9));
             #include <colorspace_fragment>
           }`,

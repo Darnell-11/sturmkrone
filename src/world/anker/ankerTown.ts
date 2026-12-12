@@ -113,7 +113,16 @@ export interface AnkerSink {
   pennants?: [[number, number, number], [number, number, number]][];
   /** 4.9.6e-Fix: Linien der Stützmauern (Inselkoordinaten ax, az, bx, bz) – senkrechte Stufen, für die Gelände-Prüfung */
   edges?: [number, number, number, number][];
+  /** 4.9.8a-Hotfix: Grundrisse der Stützmauern (Bänder, Mauer, Brüstung; Inselkoordinaten) für die Bau-Prüfung `ankerAudit` */
+  retains?: RetainFoot[];
+  /** 4.9.8a-Hotfix: Grundrisse der Haustreppen (Podest, Stufen, Wangen, Geländer) – Stützmauern halten Abstand */
+  stairFeet?: StairFoot[];
 }
+
+/** 4.9.8a-Hotfix: Grundriss eines Stützmauer-Stücks (Umriss aller Teile), Höhen, offene Enden */
+export interface RetainFoot { poly: (readonly [number, number])[]; line: (readonly [number, number])[]; top: number; low: number; first: boolean; last: boolean; len: number; src: string }
+/** 4.9.8a-Hotfix: Grundriss einer Treppe (Haustür oder Gasse) samt Wangen und Geländer */
+export interface StairFoot { poly: [number, number][]; kind: 'tuer' | 'seite' | 'gasse'; rail: boolean }
 
 /** Tür mit Zugang: Wangentreppen (`side` ±1) laufen an der Fassade entlang, `run` = Länge vom Podest-Mittelpunkt bis zum Treppenfuß */
 export interface AnkerDoor { x: number; z: number; y: number; nx: number; nz: number; steps: number; rise: number; kind: string; side?: number; run?: number }

@@ -851,14 +851,10 @@ export class SeaWorld {
     };
 
     this.fauna = new IslandFauna(this.scene);
+    // 4.9.8a-Hotfix: ohne Raum-Drossel (siehe `LAMP_LOOK`): die sechs nächsten Laternen, Feuer und Fenster bekommen echtes Licht
     this.lampPool = new LampPool(this.scene, 6);
-    // 4.9.8a-Polish: Lampen in einem Raum der Stadt (Kathedrale, Taverne, Schmiede) scheinen nicht durch die Mauern nach draußen und
-    // umgekehrt – drinnen/draußen über dieselben Raumdecken wie Innenraum-Kamera und Regen (Licht 2 m tiefer geprüft: Hängelampen unter der Decke)
-    this.lampPool.sameSpace = (l, f) => {
-      const tw = this.town;
-      if (!tw?.room) return true;
-      return tw.room(l.x - tw.def.x, l.y - 2, l.z - tw.def.z) === tw.room(f.x - tw.def.x, f.y - 0.5, f.z - tw.def.z);
-    };
+    // 4.9.8a-Hotfix: im Orkan leuchtet der Regen im Schein dieser Lichter auf
+    this.env.weather.lamps = this.lampPool.lights;
     // feste Lichter des eigenen Schiffs (Laternen, Kajüte): die Lichtzahl der Szene ändert sich nie mehr mit dem Schiff (4.4B)
     this.shipLights = new ShipLightRig(this.scene);
     glowHub.clear();
@@ -5213,7 +5209,8 @@ export class SeaWorld {
     this.updateAir(dt);
     {
       const pp = this.playerPos;
-      updateFountains(dt, clamp01(0.18 + 0.82 * this.env.palette.sunVis), this.env.palette.horizon, this.env.palette.zenith);
+      // 4.9.8a-Hotfix: im Orkan halb so hell (der Platz liegt im Sturmdunkel, das Wasser leuchtete sonst weiß heraus); Sturm unverändert
+      updateFountains(dt, clamp01(0.18 + 0.82 * this.env.palette.sunVis) * (1 - 0.5 * this.env.weather.p.fury), this.env.palette.horizon, this.env.palette.zenith);
       // Leuchtturm: nur abends und nachts oder bei schlechter Sicht (Nebel, Regen, Sturm); klarer Tag = aus
       const wp = this.env.weather.p, bad = Math.max(wp.grey * 1.25, wp.rain * 1.2, wp.lightning);
       updateBeams(dt, clamp01((0.75 - this.env.palette.sunVis) * 2.2), clamp01((bad - 0.3) / 0.35));
@@ -5273,7 +5270,7 @@ export class SeaWorld {
     // Sturmstärke: Wellenhöhe ab Regenwetter (1,7) bis Sturm (2,7)
     const storm = clamp01((env.weather.p.waves - 1.8) / 0.9);
     // Sichtbarkeit der Sonne wie am Himmel (dichte Wolken verdecken sie): sonst glühen Segel und Flaggen im Unwetter, als schiene sie dahinter
-    return { heightAt: (x, z) => env.heightAt(x, z), windDir: env.windDir, windStrength: env.weather.p.wind, storm, time: env.clock, sunDir: env.palette.sunDir, sunVis: env.palette.sunVis * (1 - env.weather.p.grey * 0.9) };
+    return { heightAt: (x, z) => env.heightAt(x, z), windDir: env.windDir, windStrength: env.weather.p.wind, storm, fury: env.weather.p.fury, time: env.clock, sunDir: env.palette.sunDir, sunVis: env.palette.sunVis * (1 - env.weather.p.grey * 0.9) };
   }
 
   /** Sturm-Zone am Weltrand setzen: Stärke 0 … 1 und Richtung nach innen; zieht Wetter und Wind mit (überblendet langsam, wie jede Wetteränderung) */
@@ -7545,7 +7542,7 @@ export class SeaWorld {
             if (!Number.isFinite(gy)) continue;
             if (tw?.room && tw.room(px - tw.def.x, gy, pz - tw.def.z)) continue;
             const sp = 6 + 4 * Math.random();
-            this.seaSpray.emit(px, gy + 0.6 + Math.random() * 1.8, pz, wdx * sp, wdz * sp, 0.3 + 0.3 * fury);
+            this.seaSpray.emit(px, gy + 0.6 + Math.random() * 1.8, pz, wdx * sp, wdz * sp, 0.3 + 0.3 * fury, gy, ORKAN.veilAlpha);
           }
         }
       }

@@ -1112,11 +1112,15 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
     };
     void ring;
     // Achteck-Ringe (passen lückenlos an die Achteck-Kanten der Stufen): je Kante m Stücke, UV polar
+    // 4.9.8a-Hotfix: u läuft je Ring mit EINER Zahl Kacheln rundherum (Mittelradius, auf ganze Kacheln gerundet). Vorher war u = Winkel × r –
+    // innen und außen um bis zu 4,4 Kacheln gegeneinander verschoben: das Pflaster scherte zu langen Strichen („Holzbohlen“) und hatte bei
+    // 0°/360° eine Naht.
     const octRing = (r0: number, r1: number, yOf: (x: number, z: number) => number, m: number) => {
+      const n = Math.max(4, Math.round((Math.PI * (r0 + r1)) / 2.2)), U = (a: number) => (a / (Math.PI * 2)) * n;
       for (let k = 0; k < 8; k++) for (let s = 0; s < m; s++) {
         const t0 = s / m, t1 = (s + 1) / m, a0 = ((k + 0.5 + t0) / 8) * Math.PI * 2, a1 = ((k + 0.5 + t1) / 8) * Math.PI * 2;
         const L = (rr: number, t: number): V3 => { const p = oct(rr, k), q = oct(rr, k + 1), x = p[0] + (q[0] - p[0]) * t, z = p[1] + (q[1] - p[1]) * t; return [x, yOf(x, z), z]; };
-        const uv = [a0 * r0 / 2.2, r0 / 2.2, a1 * r0 / 2.2, r0 / 2.2, a1 * r1 / 2.2, r1 / 2.2, a0 * r1 / 2.2, r1 / 2.2];
+        const uv = [U(a0), r0 / 2.2, U(a1), r0 / 2.2, U(a1), r1 / 2.2, U(a0), r1 / 2.2];
         B.tint([0.8 + (((k * m + s) * 7) % 5) * 0.02, 0.77 + (((k * m + s) * 3) % 5) * 0.015, 0.72], 1);
         B.quad('pflaster', L(r0, t0), L(r0, t1), L(r1, t1), L(r1, t0), 0, 1, 0, uv);
       }

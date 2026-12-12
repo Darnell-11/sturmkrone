@@ -25,7 +25,8 @@ describe('4.94A Drei Grafikstufen, eine Shader-Fassung', () => {
     expect(QUALITY_TIERS.mobile.label).toBe('Mobil Querformat');
     // Pixel-Deckel
     expect(QUALITY_TIERS.ultra.dprCap).toBe(2);
-    expect(QUALITY_TIERS.high.dprCap).toBe(1.5);
+    // 4.9.8a-Hotfix: am PC volle Pixeldichte (min(DPR, 2)) auch auf Hoch
+    expect(QUALITY_TIERS.high.dprCap).toBe(2);
     expect(mobileDprCap(3)).toBe(1.25);
     expect(mobileDprCap(12)).toBe(1.5);
     // Schattenkarten 2048 / 1024 / 512

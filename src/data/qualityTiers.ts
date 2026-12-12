@@ -196,8 +196,10 @@ export const QUALITY_TIERS: Record<QualityTier, QualityConfig> = {
   },
   high: {
     label: 'Hoch',
-    description: 'Für Standard-PCs. Pixelverhältnis bis 1,5, HDR-Himmelsspiegelung auf dem Wasser, Schattenkarten 1024 px, Kontaktschatten, Bildschirm-Spiegelungen, ausgewogene Sonnenstrahlen und Teilchendichte.',
-    dprCap: 1.5,
+    description: 'Für Standard-PCs. Pixelverhältnis bis 2,0, HDR-Himmelsspiegelung auf dem Wasser, Schattenkarten 1024 px, Kontaktschatten, Bildschirm-Spiegelungen, ausgewogene Sonnenstrahlen und Teilchendichte.',
+    // 4.9.8a-Hotfix: am PC volle Pixeldichte des Bildschirms (min(DPR, 2)) wie Kino Ultra – vorher 1,5 (auf 4K-Bildschirmen mit 200 %
+    // Skalierung hochgezogen und weich)
+    dprCap: 2,
     shadows: { enabled: true, mapSize: 1024, soft: true, cascades: PIPELINE.cascades, far: 220, smallRange: 45, stride: 1 },
     post: { ...POST_ALL, depthOfField: true, ambientOcclusion: { scale: 0.5, radius: 1.1, intensity: 0.85 }, ssr: { scale: 0.5 } },
     planar: 0,
@@ -205,7 +207,8 @@ export const QUALITY_TIERS: Record<QualityTier, QualityConfig> = {
     viewDistance: 800,
     hazeRange: 3300,
     figureDistance: 112,
-    lamps: 5,
+    // 4.9.8a-Hotfix: alle sechs Lichter des Pools (kostet im Shader nichts: die Lichtzahl ist auf jeder Stufe gleich)
+    lamps: 6,
     lampShadow: true,
     particles: 1,
     detail: 1,

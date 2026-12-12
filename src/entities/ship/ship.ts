@@ -1,4 +1,5 @@
 import { BUOY, bowPlunge, bowWaterline, buoyancy4, type BuoyancyOut } from '../../naval/buoyancy';
+import { ORKAN } from '../../data/world';
 import { updateClothFlag } from '../../render/flagCloth';
 import { CircleGeometry, Color, Euler, MathUtils, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D, type Points, type Scene, type Sprite } from 'three';
 import { registerWarm } from '../../render/shaderPool';
@@ -36,6 +37,8 @@ export interface SeaEnv {
   windStrength: number;
   /** Sturmstärke 0 … 1 (Wellenhöhe über dem Regenwetter): reißt gesetztes Tuch ein */
   storm?: number;
+  /** 4.9.8a-Hotfix: Orkan-Stärke 0 … 1 – Stampfen und Rollen schwerer (`ORKAN.heave`) */
+  fury?: number;
   time: number;
   /** Sonnenrichtung (zeigt zur Sonne) und Sichtbarkeit 0 … 1: Licht scheint durch die Segel */
   sunDir?: { x: number; y: number; z: number };
@@ -651,8 +654,10 @@ export class Ship {
     const sm = this.sm;
     // Eintauchen bei hoher Fahrt: steht die anlaufende Welle über der Bug-Wasserlinie, sticht der Bug hinein und nickt tiefer
     this.bowPlunge = this.sinking > 0 || !sm.init ? 0 : bowPlunge(hBow, bowWaterline(sm.y, sm.p, L), this.speed) * calmK;
-    const tgtP = (buoy.pitch - lift * 0.02 + this.bowPlunge * BUOY.plungePitch) * calmK;
-    const tgtR = buoy.roll * calmK;
+    // 4.9.8a-Hotfix: im Orkan legt sich das Schiff tiefer in die Hänge (zusätzlich zu den höheren Wellen)
+    const heavy = 1 + ORKAN.heave * (env.fury ?? 0);
+    const tgtP = (buoy.pitch * heavy - lift * 0.02 + this.bowPlunge * BUOY.plungePitch) * calmK;
+    const tgtR = buoy.roll * heavy * calmK;
     if (!sm.init) { sm.y = tgtY; sm.p = tgtP; sm.r = tgtR; sm.vy = sm.vp = sm.vr = 0; sm.init = true; }
     // Federn: je größer das Schiff, desto träger (Eigenfrequenz 2,6 → 1,2 rad/s), leicht unterdämpft für weiches Nachschwingen
     {

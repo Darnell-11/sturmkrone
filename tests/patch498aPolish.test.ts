@@ -11,7 +11,6 @@ import { LAMP_CULL, LampShadowCull, nearSphere, partitionNear } from '../src/ren
 import { installShaderPool } from '../src/render/shaderPool';
 import { LAMP_LOOK, LAMP_SHADOW, LampPool, lampShared } from '../src/render/lamps';
 import { LOD_BAND, shadowBand, showLimit } from '../src/render/lodBand';
-import { STAIR_LANDING } from '../src/world/anker/ankerField';
 import { RETAIN, retainMiter } from '../src/world/anker/ankerFort';
 import { CSM_DIR_STEP, NIGHT_ENV_CUT, NIGHT_FILL_CUT } from '../src/world/environment';
 import { ORKAN_RAIN, Weather, type RainLook } from '../src/world/weather';
@@ -145,10 +144,10 @@ describe('Ruhige Schatten', () => {
     expect(showLimit(40, false)).toBe(40);
   });
 
-  it('Instanz-Kacheln messen den Abstand zur Kachelmitte mit dem Radius aller Instanzen', () => {
+  it('4.9.8a-Hotfix: Kleinteile zählen wieder mit der Kugel EINER Form (keine ganze Stadt als Schattenwerfer), mit Hysterese', () => {
     const r = read('src/render/renderer.ts');
-    expect(r).toMatch(/ud\.skC = /);
-    expect(r).toMatch(/ud\.skBR = /);
+    expect(r).not.toMatch(/ud\.skC = /);
+    expect(r).not.toMatch(/ud\.skBR = /);
     expect(r).toMatch(/shadowBand\(d2, range \+ r, m\.castShadow\)/);
   });
 
@@ -262,10 +261,10 @@ describe('Nacht, Lampen, Regen-Tropfen', () => {
     for (const k of [NIGHT_FILL_CUT, NIGHT_ENV_CUT]) { expect(k).toBeGreaterThanOrEqual(0.15); expect(k).toBeLessThanOrEqual(0.25); }
   });
 
-  it('Lampen: weicher Abfall, warmes Licht, kaum Durchschein durch Wände', () => {
-    expect(LAMP_LOOK.decay).toBeGreaterThan(1.5);
-    expect(LAMP_LOOK.decay).toBeLessThan(2.1);
-    expect(LAMP_LOOK.leak).toBeLessThanOrEqual(0.15);
+  it('Lampen (seit 4.9.8a-Hotfix): flacher Abfall, Feuer reicht weiter als Laternen, keine Raum-Drossel mehr', () => {
+    expect(LAMP_LOOK.decay).toBeGreaterThanOrEqual(1);
+    expect(LAMP_LOOK.decay).toBeLessThan(1.5);
+    expect('leak' in LAMP_LOOK).toBe(false);
     expect(LAMP_LOOK.fireDist).toBeGreaterThan(LAMP_LOOK.lampDist);
   });
 
@@ -277,35 +276,32 @@ describe('Nacht, Lampen, Regen-Tropfen', () => {
   });
 });
 
-describe('Ankerglück-Nähte', () => {
-  it('Treppen haben Absätze am Fuß und am Kopf und seitliche Wangen', () => {
-    expect(STAIR_LANDING.len).toBeGreaterThanOrEqual(0.6);
-    expect(STAIR_LANDING.side).toBeGreaterThan(0.1);
+describe('Ankerglück-Nähte (seit 4.9.8a-Hotfix: ebene Stützmauern, keine Antrittsplatten)', () => {
+  it('Treppen ohne Antrittsplatten und Tritt-Überstand: die Tritte reichen genau bis an die Wangenmauer', () => {
+    const t = read('src/world/anker/ankerTerrain.ts'), fd = read('src/world/anker/ankerField.ts');
+    expect(t).toMatch(/const wt = s\.hw \+ 0\.06;/);
+    expect(t).not.toMatch(/STAIR_LANDING/);
+    expect(fd).not.toMatch(/STAIR_LANDING|stairLanding/);
   });
 
-  it('Knicke und Ecken der Stützmauern sind gehrt: beide Bänder teilen die Kante, keine Lücke und keine Überlappung', () => {
+  it('die Stadtmauer bleibt gehrt: beide Bänder teilen die Kante, keine Lücke und keine Überlappung', () => {
     const RB = RETAIN.band;
     for (const deg of [2, 5, 15, 45, 90, 110]) {
       const a = 0, b = (deg * Math.PI) / 180;
-      // Richtung zur hohen Seite der beiden Stücke (Einheitsvektoren)
       const ha: [number, number] = [Math.cos(a), Math.sin(a)], hb: [number, number] = [Math.cos(b), Math.sin(b)];
       const m = retainMiter(ha[0], ha[1], hb[0], hb[1])!;
       expect(m, `${deg}°`).not.toBeNull();
-      // der Gehrungspunkt liegt auf beiden Bandrändern (Abstand RB von beiden Mauerlinien)
       expect(m[0] * RB * ha[0] + m[1] * RB * ha[1]).toBeCloseTo(RB, 6);
       expect(m[0] * RB * hb[0] + m[1] * RB * hb[1]).toBeCloseTo(RB, 6);
     }
-    // Kehren bleiben offene Enden
     expect(retainMiter(1, 0, -1, 0.05)).toBeNull();
-    const f = read('src/world/anker/ankerFort.ts');
-    expect(f).toMatch(/a\.m1 = b\.m0 = m/);
   });
 
-  it('Stützmauern laufen durch (Höhen je Ende) und entfallen auf ebenem Pflaster', () => {
-    expect(RETAIN.flat).toBeGreaterThan(0.05);
+  it('Stützmauern liegen eben (eine Höhe je Stück) und enden bündig an Treppen und Häusern', () => {
     const f = read('src/world/anker/ankerFort.ts');
-    expect(f).toMatch(/interface RetainEnd/);
-    expect(f).toMatch(/S\.c0 = /);
-    expect(f).toMatch(/S\.c1 = /);
+    expect(f).not.toMatch(/interface RetainEnd|retainJoin|bandFloor|endReach/);
+    expect(f).not.toMatch(/S\.c0 = |S\.c1 = /);
+    expect(f).toMatch(/function clipPiece/);
+    expect(f).toMatch(/const x0 = first && !S\.cut0 \? 0\.5 : 0/);
   });
 });

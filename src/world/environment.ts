@@ -276,7 +276,8 @@ export class Environment {
     this.weather.update(dt, focus);
     // Nässe und Pfützen folgen dem Regen (trocknen in der Sonne schneller)
     // 4.9.8a-Polish: im Orkan werden Straßen und Dächer schneller ganz nass
-    updateWetness(dt, this.weather.p.rain * (1 + ORKAN.wet * this.weather.p.fury), this.palette.sunVis * (1 - this.weather.p.grey * 0.6));
+    // 4.9.8a-Hotfix: bei klarem Zielwetter trocknet alles in gut zwei Sekunden (Klar = 0 % Nässe)
+    updateWetness(dt, this.weather.p.rain * (1 + ORKAN.wet * this.weather.p.fury), this.palette.sunVis * (1 - this.weather.p.grey * 0.6), this.weather.isClear(), 1 + ORKAN.puddle * this.weather.p.fury);
     this.windDir += Math.sin(this.clock * 0.004) * dt * 0.01 * (1 + this.weather.p.wind * 3);
     // Sturmsee am Weltrand: der Wind dreht nach innen und trägt Schiffe zurück ins Spielgebiet (Gegenwind nach außen, Rückenwind nach innen)
     if (this.edgeWind > 0.001) {
@@ -299,7 +300,8 @@ export class Environment {
   render(camera: PerspectiveCamera, focus: Vector3) {
     const pal = samplePalette(this.time, this.palette);
     const w = this.weather.p;
-    const flash = this.weather.flash;
+    // 4.9.8a-Hotfix: im Orkan reißen Blitze Himmel, Gassen und Regen heller auf
+    const flash = this.weather.flash * (1 + ORKAN.flash * this.weather.p.fury);
 
     // Wetter graut Himmel und Nebel ein
     const greyK = w.grey;

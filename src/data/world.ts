@@ -88,10 +88,12 @@ export interface TimeKey {
  * Karibik: sattes Azurblau im Zenit, warmes Türkis-Gold am Horizont, goldenes Sonnenlicht (#fff3d1), lichtblaues Himmelslicht und
  * ein warmer Sand-Türkis-Rückstrahl vom Boden. Das Meer geht von leuchtendem Türkis (flach) über Azur in Saphirblau (tief).
  * Abend und Nacht bleiben Abend und Nacht, aber der Abend ist golden-orange statt grau-violett.
+ * 4.9.8a-Hotfix (Mondnacht): kühles, tiefblaues Himmelslicht (#4466c0, Blau/Grün 3,9 statt 2,9; gleiche Helligkeit nach dem Nacht-Schnitt) und
+ * silbriges Mondlicht (#c8d2ea, weniger lila, Stärke so gesenkt, dass die Helligkeit bleibt) – Gegenpol zu den bernsteinfarbenen Laternen.
  */
 export const TIME_KEYS: TimeKey[] = [
-  { h: 0, name: 'Mondnacht', zenith: 0x040d2c, horizon: 0x1c3158, light: 0xa9b9e4, lightI: 0.9, ambientSky: 0x5a72b8, ambientGround: 0x0e1a30, ambientI: 0.78, seaDeep: 0x062648, seaMid: 0x0b3a64, seaShallow: 0x1a7090, cloudLit: 0x6474a8, cloudShade: 0x1c2542, rim: 0xb4c6ff, stars: 1 },
-  { h: 4.6, name: 'Mondnacht', zenith: 0x060f2e, horizon: 0x22385e, light: 0xa9b9e4, lightI: 0.85, ambientSky: 0x5a72b8, ambientGround: 0x0e1a30, ambientI: 0.75, seaDeep: 0x07284a, seaMid: 0x0c3c68, seaShallow: 0x1b7292, cloudLit: 0x6474a8, cloudShade: 0x1c2542, rim: 0xb4c6ff, stars: 1 },
+  { h: 0, name: 'Mondnacht', zenith: 0x040d2c, horizon: 0x1c3158, light: 0xc8d2ea, lightI: 0.68, ambientSky: 0x4466c0, ambientGround: 0x0a1428, ambientI: 0.94, seaDeep: 0x062648, seaMid: 0x0b3a64, seaShallow: 0x1a7090, cloudLit: 0x6474a8, cloudShade: 0x1c2542, rim: 0xb4c6ff, stars: 1 },
+  { h: 4.6, name: 'Mondnacht', zenith: 0x060f2e, horizon: 0x22385e, light: 0xc8d2ea, lightI: 0.64, ambientSky: 0x4466c0, ambientGround: 0x0a1428, ambientI: 0.9, seaDeep: 0x07284a, seaMid: 0x0c3c68, seaShallow: 0x1b7292, cloudLit: 0x6474a8, cloudShade: 0x1c2542, rim: 0xb4c6ff, stars: 1 },
   // Morgengrauen (4.4C): blaue Stunde vor Sonnenaufgang – kühles Lavendel am Horizont, die Sterne verblassen
   { h: 5.5, name: 'Morgengrauen', zenith: 0x152a64, horizon: 0x8694bc, light: 0xb2c0e8, lightI: 0.95, ambientSky: 0x7888c2, ambientGround: 0x242a40, ambientI: 0.74, seaDeep: 0x0a2e5c, seaMid: 0x154c7e, seaShallow: 0x287e98, cloudLit: 0xa4a4cc, cloudShade: 0x2e365e, rim: 0xc0c8ff, stars: 0.35 },
   { h: 6.2, name: 'Morgenrot', zenith: 0x3f7fcb, horizon: 0xffc08a, light: 0xffd2a0, lightI: 1.8, ambientSky: 0xb7cde8, ambientGround: 0x8a7a62, ambientI: 0.8, seaDeep: 0x0a4f82, seaMid: 0x1a8fb8, seaShallow: 0x3cc9b4, cloudLit: 0xffd9bf, cloudShade: 0x8d90b8, rim: 0xffd0a0, stars: 0.1 },
@@ -104,7 +106,7 @@ export const TIME_KEYS: TimeKey[] = [
   { h: 17.3, name: 'Goldene Stunde', zenith: 0x2668be, horizon: 0xf4c898, light: 0xffc47a, lightI: 2.35, ambientSky: 0xa6b8d8, ambientGround: 0x8a7458, ambientI: 0.96, seaDeep: 0x0e5a90, seaMid: 0x1e88b0, seaShallow: 0x44c4ae, cloudLit: 0xffe0aa, cloudShade: 0x9a8aa8, rim: 0xffc68c, stars: 0 },
   { h: 18.4, name: 'Abendrot', zenith: 0x2f63b4, horizon: 0xff9a48, light: 0xff9a52, lightI: 2.2, ambientSky: 0xe0b0a8, ambientGround: 0x6a5248, ambientI: 0.85, seaDeep: 0x14487c, seaMid: 0x2a7ea2, seaShallow: 0x4fb4a2, cloudLit: 0xffb070, cloudShade: 0x8a5a80, rim: 0xffa862, stars: 0.06 },
   { h: 19.8, name: 'Dämmerung', zenith: 0x1a2f7a, horizon: 0xc06888, light: 0xd890b8, lightI: 1.1, ambientSky: 0x8c76a8, ambientGround: 0x201c30, ambientI: 0.7, seaDeep: 0x0c2a52, seaMid: 0x1a5a7c, seaShallow: 0x2a7088, cloudLit: 0xb87aa4, cloudShade: 0x34305c, rim: 0xd0a8ff, stars: 0.6 },
-  { h: 21.2, name: 'Mondnacht', zenith: 0x040d2c, horizon: 0x1c3158, light: 0xa9b9e4, lightI: 0.9, ambientSky: 0x5a72b8, ambientGround: 0x0e1a30, ambientI: 0.78, seaDeep: 0x062648, seaMid: 0x0b3a64, seaShallow: 0x1a7090, cloudLit: 0x6474a8, cloudShade: 0x1c2542, rim: 0xb4c6ff, stars: 1 },
+  { h: 21.2, name: 'Mondnacht', zenith: 0x040d2c, horizon: 0x1c3158, light: 0xc8d2ea, lightI: 0.68, ambientSky: 0x4466c0, ambientGround: 0x0a1428, ambientI: 0.94, seaDeep: 0x062648, seaMid: 0x0b3a64, seaShallow: 0x1a7090, cloudLit: 0x6474a8, cloudShade: 0x1c2542, rim: 0xb4c6ff, stars: 1 },
 ];
 
 export const WEATHER_IDS = ['klar', 'bewoelkt', 'nebel', 'regen', 'sturm', 'orkan'] as const;
@@ -146,7 +148,8 @@ export const WEATHER: Record<WeatherId, WeatherDef> = {
   regen: { label: 'Regen', clouds: 1, cloudDark: 0.6, visibility: 0.52, grey: 0.6, rain: 0.65, waves: 1.7, wind: 0.7, lightning: 0.6, light: 0.52, weight: 1.6, fury: 0 },
   sturm: { label: 'Sturm', clouds: 1, cloudDark: 0.88, visibility: 0.4, grey: 0.8, rain: 1, waves: 2.7, wind: 1, lightning: 8, light: 0.36, weight: 0.8, fury: 0 },
   // 4.9.8a-Polish: Orkan über dem Sturm – selten (Gewicht 0,12 ≈ 0,8 % der Wechsel), fast schwarzer Himmel, Gischtwand, Monsterwellen
-  orkan: { label: 'Orkan', clouds: 1, cloudDark: 0.97, visibility: 0.27, grey: 0.9, rain: 1, waves: 3.5, wind: 1, lightning: 15, light: 0.26, weight: 0.12, fury: 1 },
+  // 4.9.8a-Hotfix: Monsterwellen 3,5 → 4,3 (Stampfen und Rollen folgen den Hängen), Blitze 15 → 18 je Minute
+  orkan: { label: 'Orkan', clouds: 1, cloudDark: 0.97, visibility: 0.27, grey: 0.9, rain: 1, waves: 4.3, wind: 1, lightning: 18, light: 0.26, weight: 0.12, fury: 1 },
 };
 
 /**
@@ -154,5 +157,9 @@ export const WEATHER: Record<WeatherId, WeatherDef> = {
  * `wet` = schnellere Nässe, `plantWind` = Biegung von Palmen, Bäumen und Wimpeln, `airWind` = Wind für Rauch, Treibgut und Tuchflaggen (m/s),
  * `deckSpray` = Gischt über das Deck (Ausstöße je s bei voller Fahrt), `veil` = Gischtschleier durch die Gassen (je s), `veilR` = Abstand
  * der Schleier zur Figur (m)
+ * 4.9.8a-Hotfix (Orkan wie in einem Piratenfilm): `wet` 0,6 → 1,0 (in gut 10 s klatschnass), `puddle` = Pfützen-Anteil über 100 % (mehr und
+ * größere Pfützen), `deckSpray` 7 → 12, `veil` 5 → 9, `flash` = Blitzhelligkeit ×(1 + flash) für Himmel, Licht und Regen, `heave` = Stampfen
+ * und Rollen der Schiffe ×(1 + heave) zusätzlich zu den höheren Wellen, `veilAlpha` = Deckkraft der Gischtschleier in den Gassen (halb so dicht
+ * wie auf See: vor Hauswänden spiegelte die nasse Straße sie sonst als milchige Fläche mit den harten Umrissen der Wand)
  */
-export const ORKAN = { wet: 0.6, plantWind: 0.6, airWind: 3.5, deckSpray: 7, veil: 5, veilR: [6, 22] } as const;
+export const ORKAN = { wet: 1.0, puddle: 0.4, plantWind: 0.6, airWind: 3.5, deckSpray: 12, veil: 9, veilR: [6, 22], veilAlpha: 0.5, flash: 0.6, heave: 0.35 } as const;

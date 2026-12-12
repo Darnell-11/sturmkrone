@@ -162,26 +162,6 @@ export function stairHeight(lx: number, lz: number): number {
   return NaN;
 }
 
-/** 4.9.8a-Polish: Länge der Antrittsplatten vor und hinter jedem Treppenlauf (m) und ihr Überstand über die Wangen (m) */
-export const STAIR_LANDING = { len: 0.9, side: 0.16 } as const;
-
-/**
- * 4.9.8a-Polish: Höhe der Antrittsplatte vor dem Fuß bzw. hinter dem Kopf eines Treppenlaufs (NaN abseits). Die Platten schließen die Zellen,
- * die das Geländenetz an den Treppenwangen auslässt, und den Keil am Knick zweier Läufe – dort fiel die Laufhöhe vorher bis 3 m ins Gelände
- */
-export function stairLanding(lx: number, lz: number): number {
-  let best = NaN;
-  for (let k = 0; k < ANKER_STAIRS.length; k++) {
-    const s = ANKER_STAIRS[k];
-    const ex = (s.bx - s.ax) / s.len, ez = (s.bz - s.az) / s.len, px = lx - s.ax, pz = lz - s.az;
-    const l = px * ex + pz * ez;
-    if (Math.abs(px * -ez + pz * ex) > s.hw + STAIR_LANDING.side) continue;
-    const y = l < 0 && l >= -STAIR_LANDING.len ? s.ay : l > s.len && l <= s.len + STAIR_LANDING.len ? s.by : NaN;
-    if (y === y && !(best >= y)) best = y;
-  }
-  return best;
-}
-
 /** Geländehöhe des feinen Felds (Dreiecke wie im Netz: Diagonale von (i+1, j) nach (i, j+1)), ohne Treppen und Pflaster */
 export function fineGround(f: AnkerFine, lx: number, lz: number): number {
   const fx = lx - f.x0, fz = lz - f.z0;
@@ -354,8 +334,6 @@ export function ankerHeight(lx: number, lz: number): number {
   // 4.9.6e-Fix: liegt eine Treppe über einem Boden (Fußstufen auf einem Fundamentstreifen oder Podest), gilt der höhere Tritt
   if (F) { const fy = floorY(F, lx, lz); return settled ? Math.max(fy, st === st ? st : -Infinity, terrainTop(f, lx, lz)) : fy; }
   if (st === st) return settled ? Math.max(st, terrainTop(f, lx, lz)) : st;
-  // 4.9.8a-Polish: Antrittsplatten an den Treppenenden tragen (erst nach dem Absenken – vorher gilt das Feld wie bisher)
-  if (settled) { const ld = stairLanding(lx, lz); if (ld === ld) return Math.max(ld - 0.03, terrainTop(f, lx, lz)); }
   const y = fineGround(f, lx, lz);
   if (y < SEA_FLOOR) return -Infinity;
   return fineMask(f, f.cob, lx, lz) > 0 ? y + COB_LIFT : y;

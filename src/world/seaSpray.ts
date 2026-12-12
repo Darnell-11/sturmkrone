@@ -21,14 +21,18 @@ import { markShared } from '../render/dispose';
  * angelegt – im Spiel entsteht nichts Neues. Licht und Farbe setzt `SeaWorld` je Bild (Horizont, Sonne).
  */
 const MAX = 240;
+/** Bodenhöhe für Gischt auf See: weit unter jeder Welle (kein Ausblenden) */
+const SEA_FLOOR = -1e4;
 
 const VERT_PARS = /* glsl */ `
   attribute vec4 aP;    // Mitte (xyz) und Größe (m)
   attribute vec4 aV;    // Flugrichtung (xyz, m/s) und Deckkraft
   attribute float aSeed;
+  attribute float aFloor; // Bodenhöhe unter dem Schleier (Welt-y; auf See weit darunter)
   varying vec2 vSprUv;
   varying float vSprA;
   varying float vSprSeed;
+  varying float vSprH;
 `;
 const VERT_MAIN = /* glsl */ `
   vSprUv = uv;
@@ -41,13 +45,17 @@ const VERT_MAIN = /* glsl */ `
   vec2 dir = sp > 1e-3 ? vv / sp : vec2(1.0, 0.0);
   vec2 perp = vec2(-dir.y, dir.x);
   float stretch = 1.0 + min(sp * 0.16, 2.2);
-  mvPosition.xy += dir * position.x * aP.w * stretch + perp * position.y * aP.w * 0.62;
+  vec2 off = dir * position.x * aP.w * stretch + perp * position.y * aP.w * 0.62;
+  mvPosition.xy += off;
+  // 4.9.8a-Hotfix: Höhe dieser Ecke über dem Boden in Weltkoordinaten (Bildebenen-Versatz zurück in die Welt: Zeilen der Kameradrehung)
+  vSprH = aP.y + viewMatrix[1][0] * off.x + viewMatrix[1][1] * off.y - aFloor;
   gl_Position = projectionMatrix * mvPosition;
 `;
 const FRAG_PARS = /* glsl */ `
   varying vec2 vSprUv;
   varying float vSprA;
   varying float vSprSeed;
+  varying float vSprH;
   float sprH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   float sprN(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(sprH(i), sprH(i + vec2(1.0, 0.0)), f.x), mix(sprH(i + vec2(0.0, 1.0)), sprH(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -60,7 +68,8 @@ const FRAG_ALPHA = /* glsl */ `
     float body = 1.0 - smoothstep(0.25, 1.0, r);
     vec2 np = vSprUv * vec2(3.2, 2.2) + vSprSeed * 17.0;
     float n = sprN(np) * 0.55 + sprN(np * 2.3 + 4.1) * 0.3 + sprN(np * 5.1 + 9.7) * 0.15;
-    float a = body * smoothstep(0.28, 0.72, n + body * 0.25) * vSprA;
+    // 4.9.8a-Hotfix: über dem Boden weich auslaufen (Gischtschleier in den Gassen schnitten sonst mit harter Kante in das Pflaster)
+    float a = body * smoothstep(0.28, 0.72, n + body * 0.25) * vSprA * smoothstep(0.0, 0.9, vSprH);
     if (a < 0.01) discard;
     diffuseColor.a *= a;
   }
@@ -78,6 +87,8 @@ export class SeaSpray {
   private readonly life = new Float32Array(MAX);
   private readonly size0 = new Float32Array(MAX);
   private readonly alpha0 = new Float32Array(MAX);
+  private readonly floorY = new Float32Array(MAX).fill(SEA_FLOOR);
+  private readonly aFloor: InstancedBufferAttribute;
   private next = 0;
   /** Anteil der Grafikstufe (Teilchenfaktor) */
   scale = 1;
@@ -97,6 +108,8 @@ export class SeaSpray {
     geo.setAttribute('aP', this.aP);
     geo.setAttribute('aV', this.aV);
     geo.setAttribute('aSeed', new InstancedBufferAttribute(seed, 1));
+    this.aFloor = new InstancedBufferAttribute(this.floorY, 1).setUsage(DynamicDrawUsage);
+    geo.setAttribute('aFloor', this.aFloor);
     geo.instanceCount = MAX;
     const mat = new MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: NormalBlending, fog: true });
     this.color = mat.color;
@@ -118,9 +131,14 @@ export class SeaSpray {
     scene.add(this.mesh);
   }
 
-  /** Eine Gischtfahne von einem Wellenkamm (x, y, z) mit Windgeschwindigkeit (wx, wz) */
-  emit(x: number, y: number, z: number, wx: number, wz: number, rough: number) {
+  /**
+   * Eine Gischtfahne von einem Wellenkamm (x, y, z) mit Windgeschwindigkeit (wx, wz); `floor` = Boden darunter (an Land: weiches Auslaufen),
+   * `alphaK` = Deckkraft-Faktor (Schleier in den Gassen sind dünner: vor Hauswänden spiegelt sie sonst die nasse Straße als milchige Fläche
+   * mit den harten Umrissen der Wand)
+   */
+  emit(x: number, y: number, z: number, wx: number, wz: number, rough: number, floor = SEA_FLOOR, alphaK = 1) {
     const i = this.next;
+    if (this.floorY[i] !== floor) { this.floorY[i] = floor; this.aFloor.needsUpdate = true; }
     this.next = (this.next + 1) % MAX;
     const r = Math.random();
     this.p[i * 4] = x; this.p[i * 4 + 1] = y; this.p[i * 4 + 2] = z;
@@ -128,7 +146,7 @@ export class SeaSpray {
     this.age[i] = 0;
     this.life[i] = 1.6 + 1.4 * Math.random();
     this.size0[i] = 1.6 + 2.6 * rough * (0.6 + 0.4 * Math.random());
-    this.alpha0[i] = 0.5 + 0.35 * rough;
+    this.alpha0[i] = (0.5 + 0.35 * rough) * alphaK;
   }
 
   /** Je Bild: fliegen lassen, wachsen, ausdünnen */

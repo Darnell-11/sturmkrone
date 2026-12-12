@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, LatheGeometry, Mesh, MeshBasicMaterial, Object3D, PointLight, SphereGeometry, TorusGeometry, Vector2, Vector3, type Scene } from 'three';
+import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, LatheGeometry, Mesh, MeshBasicMaterial, Object3D, PointLight, SRGBColorSpace, SphereGeometry, TorusGeometry, Vector2, Vector3, type Scene } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { markShared } from './dispose';
 import { lampFx } from './lampMaterials';
@@ -186,15 +186,21 @@ mat.onBeforeCompile = (shader) => {
       }`);
 };
 mat.customProgramCacheKey = () => 'sk-lamp2';
-// 4.9.8a-Polish: Laternen und Feuer in EINER warmen Familie (Laterne vorher gelblicher, Feuer rötlicher: an einer Gasse wechselte der Ton
-// von Licht zu Licht)
-const WARM = new Color(1.0, 0.58, 0.26);
-const FIRE_L = new Color(1.0, 0.52, 0.22);
 /**
- * 4.9.8a-Polish: Lichtabfall – steiler als vorher (1,5): Lichtinseln mit Hof statt einer flach ausgewaschenen Steinfläche; dafür reicht die
- * Fensterung weiter, die Kante am Ende der Reichweite läuft weich aus. Stärken nah etwas höher, damit die Inseln lesbar bleiben.
+ * 4.9.8a-Hotfix: Laternen in Bernstein (Kerzen-/Öllicht 2 800 K, sRGB 255/173/94), Feuer etwas tiefer (2 600 K) – eine warme Familie.
+ * Die Polish-Fassung (lineares 1,0/0,58/0,26 ≈ 3 400 K) wirkte neben dem Mondblau gelblich-weiß.
  */
-export const LAMP_LOOK = { decay: 1.85, lampDist: 24, fireDist: 32, lamp: 3.9, fire: 5.9, leak: 0.1 } as const;
+export const LAMP_KELVIN = { lamp: 2800, fire: 2600 } as const;
+const WARM = new Color().setRGB(1.0, 173 / 255, 94 / 255, SRGBColorSpace);
+const FIRE_L = new Color().setRGB(1.0, 165 / 255, 79 / 255, SRGBColorSpace);
+/**
+ * 4.9.8a-Hotfix: Lichtabfall wie eine offene Flamme hinter Glas – flach (`decay` 1,2) mit weicher Kante am Ende der Reichweite (Laterne 14 m,
+ * Feuer 18 m) und niedriger Grundstärke. Die Polish-Fassung (`decay` 1,85, Stärke 3,9, 24 m) brannte nah alles aus: am Mantel eines
+ * Laternenträgers (0,55 m) 11,8 statt jetzt 4,0, auf 3 m bleibt die Lichtinsel gleich hell (0,51 → 0,52), auf 6 m reicht sie weiter (0,14 → 0,21).
+ * Die Drossel „anderer Raum = 10 %“ (`leak`/`sameSpace`) ist entfernt: sie würgte Laternen an Fassaden, Arkaden und Marktständen ab, deren
+ * Raum-Umriss 0,8 m über die Mauer hinausreicht.
+ */
+export const LAMP_LOOK = { decay: 1.2, lampDist: 14, fireDist: 18, lamp: 1.95, fire: 2.9 } as const;
 /** 4.9.8a-Polish: Würfel-Schattenkarte des Schattenlichts – stehendes Licht nimmt jedes `every`-te Bild auf, Bewegung über `still` (m) sofort */
 export const LAMP_SHADOW = { every: 2, still: 0.05 } as const;
 
@@ -295,11 +301,6 @@ export class LampPool {
     if (!on) l0.shadow.autoUpdate = !l0.shadow.map;
   }
   private shadowOn = false;
-  /**
-   * 4.9.8a-Polish: liegen Licht und Blickpunkt im selben Raum (beide drinnen unter derselben Art Decke oder beide draußen)? Setzt die Seewelt
-   * (Raumdecken der Stadt); ohne Angabe gilt alles als ein Raum.
-   */
-  sameSpace: ((light: Vector3, focus: Vector3) => boolean) | null = null;
   /** 4.9.6e-1d: Träger, für den die eingefrorene Würfel-Schattenkarte am Tag gilt */
   private stillFor: Object3D | null = null;
   /** Besteht die Schattenkarte des ersten Lichts? (siehe `Environment.shadowsReady`) */
@@ -379,10 +380,7 @@ export class LampPool {
       // Lichter (Kamin 9,2) in 15 × 11 m zu einer ausgebrannten Stube; draußen gilt weiter die volle Nachtstärke
       const dk = tg.userData.dayK as number | undefined;
       const lvl = dk && inDayRoom(tg, focus) ? (fire ? 0.22 + 0.45 * night : dk + (1 - dk) * 0.3 * night) : (fire ? Math.max(night, 0.22) : night) * (roomFocus ? 1 - 0.5 * night : 1);
-      // 4.9.8a-Polish: liegt Träger und Blickpunkt nicht im selben Raum (drinnen/draußen), scheint das Licht nur noch als Hauch – ohne
-      // Würfel-Schatten (nur Licht 0 hat einen) leuchteten die Lampen der Kathedrale, Taverne und Schmiede durch die Mauern auf die Gasse
-      const apart = this.sameSpace && !this.sameSpace(l.position, focus) ? LAMP_LOOK.leak : 1;
-      const want = (fire ? LAMP_LOOK.fire : LAMP_LOOK.lamp) * lvl * k * fl2 * apart;
+      const want = (fire ? LAMP_LOOK.fire : LAMP_LOOK.lamp) * lvl * k * fl2;
       l.color.copy(fire ? FIRE_L : WARM);
       l.distance = fire ? LAMP_LOOK.fireDist : LAMP_LOOK.lampDist;
       l.intensity += (want - l.intensity) * Math.min(1, dt * 10);

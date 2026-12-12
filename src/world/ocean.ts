@@ -66,6 +66,12 @@ const WAVE_CONST: WaveConst[] = WAVES.map((w, i) => {
   return { k, c, dx: Math.cos(a), dz: Math.sin(a), amp: w.amp, h: w.steep / (k * 5), len: w.length, gk, gw: gk * c * 0.5, gp: i * 2.1, ga: GROUP_AMP[i] ?? 0 };
 });
 
+/**
+ * 4.9.8a-Hotfix: Monsterwellen im Orkan – ab Wellenstärke `from` (über Sturm 2,7) bis `from + span` (Orkan 4,3) werden die `big` langen Wellen
+ * um `steep` steiler (Kämme spitzer, Täler breiter) und die Schaumschwelle sinkt um `foam`. CPU (Schiffe) und GPU rechnen dieselben Zahlen.
+ */
+export const ORKAN_SEA = { from: 3.0, span: 1.3, steep: 0.7, big: 3, foam: 0.07 } as const;
+
 const f = (n: number) => n.toFixed(6);
 
 /** GLSL-Funktion mit fest eingesetzten Wellen – identisch mit der CPU-Version unten. */
@@ -79,11 +85,13 @@ export const GERSTNER_GLSL = /* glsl */ `
     crest = 0.0;
     float dist = length(p - uCamPos.xz);
     float hs = min(uWaveScale, 1.0);
-    ${WAVE_CONST.map((w) => `{
+    // 4.9.8a-Hotfix: im Orkan (Wellen über 3,0) werden die drei langen Wellen bis 1,7 × steiler (Sturm 2,7 bleibt wie bisher)
+    float hsB = hs + ${f(ORKAN_SEA.steep)} * clamp((uWaveScale - ${f(ORKAN_SEA.from)}) / ${f(ORKAN_SEA.span)}, 0.0, 1.0);
+    ${WAVE_CONST.map((w, i) => `{
       float fd = 1.0 - smoothstep(${f(w.len * 7)}, ${f(w.len * 16)}, dist);
       ${w.ga > 0 ? `float gE = 1.0 + ${f(w.ga)} * sin(${f(w.gk)} * (${f(w.dx)} * p.x + ${f(w.dz)} * p.y) - ${f(w.gw)} * uTime + ${f(w.gp)});` : 'float gE = 1.0;'}
       float A = ${f(w.amp)} * uWaveScale * fd * gE;
-      float H = ${f(w.h)} * hs * fd * (0.5 + 0.5 * gE);
+      float H = ${f(w.h)} * ${i < ORKAN_SEA.big ? 'hsB' : 'hs'} * fd * (0.5 + 0.5 * gE);
       float ph = ${f(w.k)} * (${f(w.dx)} * p.x + ${f(w.dz)} * p.y - ${f(w.c)} * uTime);
       float cf = cos(ph); float sf = sin(ph);
       disp += vec3(${f(w.dx)} * H * cf, A * sf, ${f(w.dz)} * H * cf);
@@ -233,12 +241,14 @@ export function trenchCPU(x: number, z: number, t: { ax: number; az: number; bx:
 
 function gerstnerCPU(x: number, z: number, t: number, scale: number, out: { x: number; y: number; z: number }) {
   const hs = Math.min(scale, 1);
+  const hsB = hs + ORKAN_SEA.steep * Math.min(1, Math.max(0, (scale - ORKAN_SEA.from) / ORKAN_SEA.span));
   out.x = 0; out.y = 0; out.z = 0;
-  for (const w of WAVE_CONST) {
+  for (let i = 0; i < WAVE_CONST.length; i++) {
+    const w = WAVE_CONST[i];
     const gE = w.ga > 0 ? 1 + w.ga * Math.sin(w.gk * (w.dx * x + w.dz * z) - w.gw * t + w.gp) : 1;
     const ph = w.k * (w.dx * x + w.dz * z - w.c * t);
     const cf = Math.cos(ph);
-    const hk = w.h * hs * (0.5 + 0.5 * gE);
+    const hk = w.h * (i < ORKAN_SEA.big ? hsB : hs) * (0.5 + 0.5 * gE);
     out.x += w.dx * hk * cf;
     out.z += w.dz * hk * cf;
     out.y += w.amp * scale * gE * Math.sin(ph);
@@ -622,7 +632,8 @@ ${SEA_COLOR_GLSL}
           }
           // Gischt auf Wellenkämmen, aufgebrochen durch Rauschen
           float nz = skNoise(vSkW.xz * 0.35 + skOsc(0.17, 0.13)) * 0.6 + skNoise(vSkW.xz * 1.3 - skOsc(0.2, 0.23)) * 0.4;
-          float crestT = 0.57 - 0.06 * clamp(uWaveScale - 1.0, 0.0, 2.0) - 0.04 * uWindK - 0.06;
+          // 4.9.8a-Hotfix: im Orkan brechen mehr Kämme zu Schaumkronen (erst über Sturm-Wellen 3,0)
+          float crestT = 0.57 - 0.06 * clamp(uWaveScale - 1.0, 0.0, 2.0) - 0.04 * uWindK - 0.06 - ${f(ORKAN_SEA.foam)} * clamp((uWaveScale - ${f(ORKAN_SEA.from)}) / ${f(ORKAN_SEA.span)}, 0.0, 1.0);
           // Wellengruppen: Kämme türmen sich in langen Böen auf und fallen wieder zusammen (Schaumneigung schwankt mit)
           float grp = skNoise(mat2(0.8, -0.6, 0.6, 0.8) * vSkW.xz * 0.011 + vec2(uTime * 0.035, -uTime * 0.02)) * 0.65 + skNoise(mat2(0.28, 0.96, -0.96, 0.28) * vSkW.xz * 0.03 - uTime * 0.05) * 0.35;
           crestT -= (grp - 0.5) * 0.22;

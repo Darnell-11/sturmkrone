@@ -74,9 +74,11 @@ export interface GlowEmitter {
 }
 
 const FIRE_COL = new Color(3.4, 1.35, 0.32);
-const LAMP_COL = new Color(3.2, 1.9, 0.75);
+// 4.9.8a-Hotfix: Laternen und Fenster in Bernstein wie ihr echtes Licht (`LAMP_KELVIN`, ≈ 2 800 K; vorher 1/0,59/0,23 bzw. 1/0,65/0,25 –
+// gelblich-weiß neben dem Mondblau)
+const LAMP_COL = new Color(3.2, 1.42, 0.4);
 const TORCH_COL = new Color(3.0, 1.2, 0.3);
-const WINDOW_COL = new Color(2.4, 1.55, 0.6);
+const WINDOW_COL = new Color(2.4, 1.15, 0.33);
 let seedCounter = 1;
 
 /** Emitter anlegen (noch nicht angemeldet) */
@@ -143,8 +145,9 @@ const haloFrag = /* glsl */ `${COMMON_FRAG}
   void main() {
     float d = length(vUv - 0.5) * 2.0;
     if (d > 1.0) discard;
-    // heller Kern, weicher Hof, ganz außen ein Hauch Streuung (Dunst in der Luft)
-    float g = exp(-d * d * 9.0) * 0.85 + exp(-d * d * 2.4) * 0.26 + exp(-d * 3.4) * 0.09;
+    // weicher Kern, breiter Hof, ganz außen ein Hauch Streuung (Dunst in der Luft); 4.9.8a-Hotfix: Kern 0,85 → 0,5 und breiter (vorher
+    // ein harter heller Punkt mit dünnem Saum), der Hof trägt mehr
+    float g = exp(-d * d * 6.0) * 0.5 + exp(-d * d * 2.0) * 0.34 + exp(-d * 3.0) * 0.11;
     g *= 1.0 - smoothstep(0.82, 1.0, d);
     // Farbe auf Höchstwert 1 normieren, damit der Hof orange bleibt und nicht im Bloom zu Weiß ausbrennt
     vec3 hc = vCol / max(max(vCol.r, vCol.g), vCol.b) * 1.45;
@@ -437,7 +440,7 @@ export class GlowSystem {
         const cy = e.kind === 'lamp' || e.kind === 'window' ? 0 : e.size * 0.5;
         // der Hof wächst mit der Entfernung (aus der Ferne bleibt eine Lampe als Lichtpunkt sichtbar), tagsüber klein und flach
         const far = 1 + Math.min(2.4, d * 0.012);
-        const r = e.size * (e.kind === 'lamp' ? 1.7 : e.kind === 'window' ? 1.5 : 2.1) * far * (0.85 + 0.15 * fl) * (1 + 0.7 * mist);
+        const r = e.size * (e.kind === 'lamp' ? 2.0 : e.kind === 'window' ? 1.6 : 2.1) * far * (0.85 + 0.15 * fl) * (1 + 0.7 * mist);
         const nearK = 0.2 + 0.8 * smoothstep(0.8, 7, d);                          // ganz nah gehört das Bild der Flamme und dem Modell, nicht dem Hof
         const inten = k * lit * fl * nearK * (0.1 + 0.55 * sky) * (e.kind === 'fire' ? 0.5 : e.kind === 'torch' ? 0.6 : e.kind === 'window' ? 0.5 : 0.85) * (1 + 0.55 * mist);
         put(H, e.x, e.y + cy, e.z, r, r, inten, e.seed, e.color);
