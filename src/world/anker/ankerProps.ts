@@ -8,6 +8,7 @@ import { HARBOR, HARBOR_DIMS, type HarborAsset, type ModelPart } from '../harbor
 import type { Blocker } from '../islandGround';
 import { coastFloraProto, pebbleProto, tropicGrassProto, type Scatter } from '../vegetation';
 import { NO_MIRROR_LAYER } from '../../render/planarReflection';
+import { lampShadowCull } from '../../render/lampShadowCull';
 import { clusterLod } from './meshLod';
 import { addAnkerFloor, ankerFine, ankerFloorAt, fineGround, fineMask, sinkAnkerGround, stairHeight } from './ankerField';
 import { ankerGreenAt, GROVE, groundTintAt, groveK } from './ankerTerrain';
@@ -1748,6 +1749,8 @@ export function buildProps(parent: Group, models: Map<HarborAsset, ModelPart[]>,
     if (NO_MIRROR.has(kind)) im.layers.set(NO_MIRROR_LAYER);
     im.name = `anker:${key}`;
     parent.add(im);
+    // 4.9.8a-Polish: im Würfel-Schatten der Laterne nur die nahen Instanzen (`render/lampShadowCull.ts`)
+    if (im.castShadow) lampShadowCull.register(im);
     return im;
   };
   for (const [key, list] of bins) {

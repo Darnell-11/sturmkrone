@@ -25,6 +25,7 @@ import { buildBoats, buildCloth } from './ankerLife';
 import { buildLionFountainWater } from '../fountain';
 import { Scatter, type VegChunk } from '../vegetation';
 import { ankerCoarseTerrain, ankerTerrainSteps, type AnkerTerrainMats } from './ankerTerrain';
+import { shadowBand, showLimit } from '../../render/lodBand';
 
 const BASE = `${import.meta.env.BASE_URL}assets/world/harbor_496d/anker/`;
 
@@ -485,20 +486,25 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   // Module nur in der Nähe zeichnen (Fenster, Balkone, Portale sind aus der Ferne kleiner als ein Bildpunkt)
   const modC = mods.map((m) => ({ m, x: def.x + m.boundingSphere!.center.x, z: def.z + m.boundingSphere!.center.z, r: m.boundingSphere!.radius }));
   const propC = propMeshes.filter((q) => q.near > 0).map((q) => ({ m: q.mesh, near: q.near, shade: q.shade, lo: q.lo ?? null, lodR: q.lodRange ?? 0, x: def.x + q.mesh.boundingSphere!.center.x, z: def.z + q.mesh.boundingSphere!.center.z, r: q.mesh.boundingSphere!.radius }));
+  // 4.9.8a-Polish: der Schattenwurf dieser Netze gehört allein der Stadt (Reichweite je Art). Vorher schaltete ihn `Renderer.shadowLod` mit
+  // seiner eigenen Reichweite alle 0,25 s zurück – Kisten, Fässer, Karren und Treibholz blinkten im Hafen etwa alle 8 Bilder
+  // (nur Arten mit eigener Schattenweite; ohne sie bleibt `shadowLod` für Nah- und Fern-Netz zuständig)
+  for (const q of propC) if (q.shade) { q.m.userData.skOwn = true; if (q.lo) q.lo.userData.skOwn = true; }
   let tick = 0;
   town.update = (_dt, clock, _night, cx, cz) => {
     boats(clock, host.seaHeight);
     if (tick++ % 12) return;
     for (let k = 0; k < modC.length; k++) { const q = modC[k], dx = q.x - cx, dz = q.z - cz, lim = MODULE_RANGE + q.r; q.m.visible = dx * dx + dz * dz < lim * lim; }
     for (let k = 0; k < propC.length; k++) {
-      const q = propC[k], dx = q.x - cx, dz = q.z - cz, d2 = dx * dx + dz * dz, lim = q.near + q.r;
-      const vis = d2 < lim * lim;
-      // 4.9.6e-Fix2: Schatten nur in der Nähe (Felsen, Fässer, Kisten …), ändert kein Programm
-      const cast = !q.shade || d2 < (q.shade + q.r) * (q.shade + q.r);
+      const q = propC[k], dx = q.x - cx, dz = q.z - cz, d2 = dx * dx + dz * dz, on = q.near + q.r;
+      const lim = showLimit(on, q.m.visible || !!q.lo?.visible), vis = d2 < lim * lim;
+      // 4.9.6e-Fix2: Schatten nur in der Nähe (Felsen, Fässer, Kisten …), ändert kein Programm; 4.9.8a-Polish: mit Hysterese (`lodBand.ts`)
+      // – an der Grenze blinkte der Schatten im Takt der Kamera
+      const cast = !q.shade || shadowBand(d2, q.shade + q.r, (q.lo ?? q.m).castShadow);
       if (q.lo) {
         // Fern-Stufe: nah das volle Netz, sonst das vereinfachte (gleiches Material)
         const nearK = d2 < (q.lodR + q.r) * (q.lodR + q.r);
-        q.m.visible = vis && nearK; q.lo.visible = vis && !nearK; q.lo.castShadow = cast;
+        q.m.visible = vis && nearK; q.lo.visible = vis && !nearK; if (q.shade) q.lo.castShadow = cast;
       } else q.m.visible = vis;
       if (q.shade) q.m.castShadow = cast;
     }

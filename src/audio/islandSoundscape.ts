@@ -20,7 +20,14 @@ import { MOCAP_SFX } from '../data/mocap496b';
 import { COAST_FADE, ISLAND_AUDIO, coastCutoff, coastGain, coastNearest, roomAt, type CoastHit, type IslandEmitter, type IslandSoundManifest } from '../data/islandAudio';
 
 /** Umgebungs-Stärken des Spiels (je 0 … 1; wie `Ambience` in audio.ts): `bow` = Fahrt des eigenen Schiffs, `sailwind` = Wind in den Segeln */
-export interface AmbLevels { waves: number; wind: number; rain: number; gulls: number; creak: number; harbor?: number; sailwind: number; bow: number; deep?: number }
+export interface AmbLevels { waves: number; wind: number; rain: number; gulls: number; creak: number; harbor?: number; sailwind: number; bow: number; deep?: number;
+  /** 4.9.8a-Polish: Orkan-Stärke 0 … 1 */
+  storm?: number }
+/**
+ * 4.9.8a-Polish: Orkan auf den vorhandenen Schichten (keine neue Aufnahme): Zuschlag auf Pegel und Tiefpass-Öffnung je Schicht bei voller
+ * Orkan-Stärke; Böen kommen in `gustK` der Pause. Die Stärke folgt dem Wetter (12 s Überblendung): kein Klick beim Abflauen.
+ */
+export const ORKAN_AUDIO = { wind: 0.3, sea: 0.28, rain: 0.22, sail: 0.25, bow: 0.3, bowHz: 1.35, gustK: 0.4 } as const;
 
 /** Ort der Spielfigur (setzt das Spiel je Bild über `audio.setPlace`) */
 export interface SoundPlace {
@@ -103,6 +110,8 @@ export class IslandSoundscape {
   private coastIsl = '';
   private seaGullT = 3;
   private gustT = 8;
+  /** 4.9.8a-Polish: Orkan-Stärke des letzten Bilds */
+  private ork = 0;
   private readonly hit: CoastHit = { inland: false, d: 999, x: 0, z: 0 };
   private readonly o: PlayOpts = {};
   private readonly pos = { x: 0, y: 0, z: 0 };
@@ -164,15 +173,17 @@ export class IslandSoundscape {
     const coastLevel = a.waves * cg;
     // auf dem Wasser: offenes Meer ohne Strand (nahe der Küste gedämpft, dort übernimmt die Brandung)
     const water = 1 - this.landK;
-    const seaGain = a.waves * water * (1 - SOUNDSCAPE.seaNearCoast * cg);
+    const ork = clamp01(a.storm ?? 0), O = ORKAN_AUDIO;
+    this.ork = ork;
+    const seaGain = a.waves * water * (1 - SOUNDSCAPE.seaNearCoast * cg) * (1 + O.sea * ork);
     // Hochsee an Bord: Bugwelle nach Fahrt (Pegel und Helligkeit), Wind in den Segeln
-    const bow = water * clamp01(a.bow) ** 0.9 * (0.7 + 0.3 * Math.min(1, a.waves));
-    const bowHz = SOUNDSCAPE.bowHz[0] * Math.pow(SOUNDSCAPE.bowHz[1] / SOUNDSCAPE.bowHz[0], clamp01(a.bow));
-    const sail = water * clamp01(a.sailwind);
+    const bow = water * clamp01(a.bow) ** 0.9 * (0.7 + 0.3 * Math.min(1, a.waves)) * (1 + O.bow * ork);
+    const bowHz = SOUNDSCAPE.bowHz[0] * Math.pow(SOUNDSCAPE.bowHz[1] / SOUNDSCAPE.bowHz[0], clamp01(a.bow)) * (1 + (O.bowHz - 1) * ork);
+    const sail = water * clamp01(a.sailwind) * (1 + O.sail * ork);
     // Hafen-Bett (Aufnahme mit Wellen am Kai): an dieselbe Küstenblende gebunden – landeinwärts ab 65 m und auf offener See still
     const harbor = (a.harbor ?? 0) * cg;
-    // Wind-Grundbett: tief und breit ab mittlerem Wind, am Weltrand das Tosen der Sturmsee
-    const wind = Math.max(smooth(0.3, 1, a.wind), a.deep ?? 0);
+    // Wind-Grundbett: tief und breit ab mittlerem Wind, am Weltrand das Tosen der Sturmsee; im Orkan heulend lauter
+    const wind = Math.max(smooth(0.3, 1, a.wind), a.deep ?? 0) * (1 + O.wind * ork);
     const pr = this.probe;
     pr.inland = inland; pr.dist = this.sd; pr.gain = cg; pr.cutoff = cut; pr.seaGain = seaGain; pr.landK = this.landK;
     pr.surf = coastLevel; pr.harbor = harbor; pr.bow = bow; pr.bowHz = bowHz; pr.sail = sail; pr.wind = wind;
@@ -185,7 +196,7 @@ export class IslandSoundscape {
     this.gusts(dt, Math.max(wind, a.sailwind * 0.8), place, paused);
     const heavy = smooth(0.45, 0.85, a.rain);
     this.bed('rainSoft', 'w.rain_soft', a.rain * (1 - heavy), tau * 2);
-    this.bed('rainHeavy', 'w.rain_heavy', a.rain * heavy, tau * 2);
+    this.bed('rainHeavy', 'w.rain_heavy', a.rain * heavy * (1 + O.rain * ork), tau * 2);
     this.bed('creak', 's.creak', a.creak * 0.85, tau);
     this.bed('harbor', MOCAP_SFX.ambience, harbor, fast ? tau : 0.8);
     const day = place.hour >= 6 && place.hour < 20;
@@ -227,7 +238,8 @@ export class IslandSoundscape {
     this.gustT -= dt;
     if (this.gustT > 0) return;
     const S = SOUNDSCAPE, rnd = (r: readonly [number, number]) => r[0] + Math.random() * (r[1] - r[0]);
-    this.gustT = rnd(S.gustEvery);
+    // 4.9.8a-Polish: im Orkan kommen die Böen deutlich öfter (Pause × 0,4)
+    this.gustT = rnd(S.gustEvery) * (1 - (1 - ORKAN_AUDIO.gustK) * this.ork);
     if (paused) return;
     const ang = Math.random() * Math.PI * 2, d = rnd(S.gustDist);
     const vol = rnd(S.gustVol) * (0.5 + 0.5 * Math.min(1, level));

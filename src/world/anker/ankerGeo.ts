@@ -5,6 +5,7 @@
 // Oberflächen (`skRealTex`) projizieren im Objektraum der Stadtgruppe und laufen so nahtlos von Haus zu Haus.
 // `Modules` sammelt die Lagen der instanzierten Fassaden-Module (Fenster, Balkon, Arkade, Portal, Schornstein) je Kachel.
 import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Group, type Material } from 'three';
+import { lampShadowCull } from '../../render/lampShadowCull';
 
 export type V3 = readonly [number, number, number];
 export type RGB = readonly [number, number, number];
@@ -269,6 +270,8 @@ export class Modules {
         im.matrixAutoUpdate = false;
         im.name = `${name}:${key}`;
         parent.add(im);
+        // 4.9.8a-Polish: im Würfel-Schatten der Laterne nur die nahen Module (`render/lampShadowCull.ts`)
+        if (im.castShadow) lampShadowCull.register(im);
         out.push(im);
       }
     }

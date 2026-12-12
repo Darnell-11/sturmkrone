@@ -21,7 +21,12 @@ import { NOFOG_PART } from '../render/fxShaderParts';
 import { WEATHER, WEATHER_IDS, type WeatherDef, type WeatherId } from '../data/world';
 
 type Params = Omit<WeatherDef, 'label' | 'weight'>;
-const PARAM_KEYS: (keyof Params)[] = ['clouds', 'cloudDark', 'visibility', 'grey', 'rain', 'waves', 'wind', 'lightning', 'light'];
+const PARAM_KEYS: (keyof Params)[] = ['clouds', 'cloudDark', 'visibility', 'grey', 'rain', 'waves', 'wind', 'lightning', 'light', 'fury'];
+/**
+ * 4.9.8a-Polish: Orkan – Regen-Menge ×(1 + `drops`) und Schräge ×(1 + `slant`) bei voller Orkan-Stärke (`p.fury`); die Menge bleibt unter
+ * `MAX_DROPS` und dem Budget der Grafikstufe ×(1 + `drops`)
+ */
+export const ORKAN_RAIN = { drops: 0.65, slant: 1.4 } as const;
 
 const MAX_DROPS = 12000;
 
@@ -31,7 +36,8 @@ const MAX_DROPS = 12000;
  * `share` = Anteil an `maxDrops`, `len`/`width` in Metern, `alpha` Grunddeckkraft, `fade` = Entfernung (m), ab der die Tropfen vor der Linse einblenden.
  */
 const RAIN_LAYERS = [
-  { box: [24, 20, 24], share: 0.34, len: 1.35, width: 0.022, alpha: 0.62, fade: [2.6, 6.5], shift: [0.31, 0.57, 0.83] },
+  // 4.9.8a-Polish: die nahe Schicht feiner und durchsichtiger (vorher 2,2 cm breit bei 0,62 Deckkraft: lasen sich als weiße Stäbe vor der Linse)
+  { box: [24, 20, 24], share: 0.34, len: 1.2, width: 0.016, alpha: 0.5, fade: [2.6, 6.5], shift: [0.31, 0.57, 0.83] },
   { box: [70, 40, 70], share: 0.8, len: 1.15, width: 0.014, alpha: 0.48, fade: [2.6, 6.5], shift: [0, 0, 0] },
   { box: [200, 70, 200], share: 1.7, len: 3.6, width: 0.017, alpha: 0.27, fade: [8, 20], shift: [0.67, 0.13, 0.29] },
 ] as const;
@@ -81,6 +87,8 @@ export class Weather {
   indoor = 0;
   /** Zahl der gezeichneten Regentropfen im letzten Bild (Prüfungen: 0 in Innenräumen) */
   dropsDrawn = 0;
+  /** 4.9.8a-Polish: Helligkeit des letzten Bilds 0 … 1 (aus `RainLook.lit`; die Regenspritzer folgen ihr) */
+  lit = 1;
   /** Blitze seit dem Start (Prüfungen) */
   bolts = 0;
   /**
@@ -175,7 +183,9 @@ export class Weather {
 
   /** Eigene Werte, die über dem Wetter-Typ stehen (Titelbild: Abendhimmel, Sturmfront ohne zufällige Blitze); `null` gibt das Wetter wieder frei */
   hold(values: Partial<Params> | null, instant = false) {
-    this.held = values ? { ...values } : null;
+    // 4.9.8a-Polish: gehaltene Werte (Titelbild, Prolog) sind nie Orkan, auch wenn der Wetter-Typ darunter noch Orkan ist (Menü nach einem
+    // Orkan: Gischt, Wellen und Klang blendeten sonst mit)
+    this.held = values ? { fury: 0, ...values } : null;
     if (instant) Object.assign(this.p, this.goalOf());
   }
 
@@ -295,7 +305,7 @@ export class Weather {
     this.bolts++;
     this.flash = 1;
     // 4.9.8a: Donner aus der Richtung des Einschlags mit der Laufzeit des Schalls (343 m/s), nah dazu das Krachen; im Menü still
-    audio.lightning(x, z);
+    audio.lightning(x, z, MathUtils.clamp(this.p.fury, 0, 1));
     this.onLightning(base);
   }
 
@@ -307,17 +317,22 @@ export class Weather {
     // 4.9.8a-Fix: drinnen kein Regen (Menge und Deckkraft blenden mit dem Innenraum-Anteil, ab 0,98 ganz aus)
     const inK = MathUtils.clamp(this.indoor, 0, 1);
     const rainK = MathUtils.clamp(this.p.rain, 0, 1) * (inK >= 0.98 ? 0 : 1 - inK);
-    const total = Math.round(this.maxDrops * rainK);
+    const fury = MathUtils.clamp(this.p.fury, 0, 1);
+    // (der Orkan-Zuschlag endet, wo die ferne Schicht ihr Maximum erreicht; ohne Orkan bleibt die Menge wie bisher)
+    const budget = fury > 0 ? Math.max(this.maxDrops, Math.min(MAX_DROPS / 1.7, this.maxDrops * (1 + ORKAN_RAIN.drops * fury))) : this.maxDrops;
+    const total = Math.round(budget * rainK);
     const visible = total > 10;
     const dt = this.lastT < 0 ? 0 : MathUtils.clamp(time - this.lastT, 0, 0.1);
     this.lastT = time;
     // Farbe: Horizont (Nebel) mit Licht gemischt, nachts dunkel statt grellweiß, Blitze hellen auf
     const lit = look ? look.lit : 1;
+    this.lit = lit;
     const flash = this.flash;
     if (look) this.tint.copy(look.horizon).lerp(WHITE, 0.45 + 0.2 * lit).multiplyScalar(0.28 + 0.72 * lit);
     else this.tint.setRGB(0.75, 0.82, 0.95);
     this.tint.addScalar(flash * 0.55);
-    const windX = 10 * this.p.wind, windZ = 4 * this.p.wind;
+    const slant = 1 + ORKAN_RAIN.slant * fury;
+    const windX = 10 * this.p.wind * slant, windZ = 4 * this.p.wind * slant;
     if (visible) {
       this.fall += dt;
       this.drift.x += windX * dt; this.drift.z += windZ * dt;

@@ -1,5 +1,5 @@
 import { Color, DirectionalLight, Fog, HemisphereLight, Vector3, type PerspectiveCamera, type Scene } from 'three';
-import { DAY_MINUTES, WEATHER_IDS, type WeatherId } from '../data/world';
+import { DAY_MINUTES, ORKAN, WEATHER_IDS, type WeatherId } from '../data/world';
 import { CAMERA_PLANES, PIPELINE, RENDER_LOOK, type QualityConfig } from '../data/qualityTiers';
 import { OCEAN_TINT } from '../data/oceanLook';
 import { atmosphereAt, createAtmoState, type Rgb3 } from './regionAtmosphere';
@@ -31,6 +31,11 @@ const BOUNCE = new Color('#c9d6a8');
 export interface EnvState { time: number; weather: WeatherId }
 
 const GREY = new Color(0x8a96a4);
+/** 4.9.8a-Polish: Stufe der Sonnenrichtung für die Schattenkarten (Radiant, 0,2°) */
+export const CSM_DIR_STEP = 0.0035;
+/** 4.9.8a-Polish: Nacht-Fülllicht: Himmelslicht −20 %, Himmels-Spiegelung −15 % (bei vollem Mondlicht, Dämmerung anteilig) */
+export const NIGHT_FILL_CUT = 0.2;
+export const NIGHT_ENV_CUT = 0.15;
 
 /** Himmel, Licht, Meer, Tageszeit, Wetter und Weltrand in einem. */
 export class Environment {
@@ -107,6 +112,8 @@ export class Environment {
   csmCinematic = false;
   private csmWant: { cascades: number; mapSize: number; far: number; soft: boolean } | null = null;
   private csmCam = { cam: null as PerspectiveCamera | null, fov: 0, aspect: 0, near: 0, far: 0 };
+  /** 4.9.8a-Polish: gestufte Sonnenrichtung der Schattenkarten (siehe `updateCsm`) */
+  private csmDir = new Vector3();
 
   constructor(private scene: Scene) {
     scene.fog = new Fog(0xbfe8ff, 100, 520);
@@ -223,7 +230,10 @@ export class Environment {
         l.shadow.radius = this.csmWant!.soft ? 1.4 + i * 1.3 : 1;
       });
     }
-    csm.lightDirection.copy(lightDir).negate();
+    // 4.9.8a-Polish: Sonnenrichtung für die Schattenkarten in Stufen von 0,2° – jede kleinste Drehung des Lichts dreht das Texelraster der
+    // Kaskaden mit; dünne Palmwedel und Äste fielen dabei Bild für Bild zwischen zwei Texeln hin und her (Schatten blinkten)
+    if (this.csmDir.lengthSq() === 0 || this.csmDir.angleTo(lightDir) > CSM_DIR_STEP) this.csmDir.copy(lightDir);
+    csm.lightDirection.copy(this.csmDir).negate();
     for (const l of csm.lights) { l.color.copy(this.sun.color); l.intensity = this.sun.intensity; }
     camera.updateMatrixWorld();
     csm.update();
@@ -265,7 +275,8 @@ export class Environment {
     this.focus.copy(focus);
     this.weather.update(dt, focus);
     // Nässe und Pfützen folgen dem Regen (trocknen in der Sonne schneller)
-    updateWetness(dt, this.weather.p.rain, this.palette.sunVis * (1 - this.weather.p.grey * 0.6));
+    // 4.9.8a-Polish: im Orkan werden Straßen und Dächer schneller ganz nass
+    updateWetness(dt, this.weather.p.rain * (1 + ORKAN.wet * this.weather.p.fury), this.palette.sunVis * (1 - this.weather.p.grey * 0.6));
     this.windDir += Math.sin(this.clock * 0.004) * dt * 0.01 * (1 + this.weather.p.wind * 3);
     // Sturmsee am Weltrand: der Wind dreht nach innen und trägt Schiffe zurück ins Spielgebiet (Gegenwind nach außen, Rückenwind nach innen)
     if (this.edgeWind > 0.001) {
@@ -390,7 +401,10 @@ export class Environment {
     this.hemi.groundColor.copy(pal.ambientGround).lerp(BOUNCE, 0.34 * light);
     // Lavaglut färbt das Licht von unten (Kurogane-Schlund, Glutring)
     if (at.glowK > 0) this.hemi.groundColor.lerp(this.tmpTint.setRGB(at.glow[0], at.glow[1], at.glow[2]), at.glowK * 0.3);
-    this.hemi.intensity = pal.ambientI * (0.3 + 0.7 * light) + flash * 1.5;
+    // 4.9.8a-Polish: nachts weniger Himmels-Fülllicht (−20 %, außerhalb der Prolog-Regie): Laternen und Feuer zeichnen wieder Lichtinseln,
+    // statt dass der Mond jede Mauer gleichmäßig aufhellt; Belichtung und Mondkante bleiben, die Gassen sind weiter lesbar
+    const nightFill = 1 - NIGHT_FILL_CUT * (1 - pal.sunVis) * (1 - gr.k);
+    this.hemi.intensity = pal.ambientI * (0.3 + 0.7 * light) * nightFill + flash * 1.5;
     if (gr.k > 0) {
       this.sun.color.lerp(gr.light, gr.k);
       this.sun.intensity *= 1 + (gr.lightK - 1) * gr.k;
@@ -411,7 +425,8 @@ export class Environment {
     // Wind für Pflanzen: Zeit, Richtung (wohin er weht) und Stärke nach Wetter
     windShared.uSkTime.value = this.clock;
     windShared.uSkWindDir.value.set(Math.sin(this.windDir), Math.cos(this.windDir));
-    windShared.uSkWindK.value = 0.3 + w.wind * 1.1;
+    // 4.9.8a-Polish: im Orkan biegen sich Palmen, Bäume und Wimpel deutlich stärker
+    windShared.uSkWindK.value = 0.3 + w.wind * 1.1 + w.fury * ORKAN.plantWind;
     // Atmosphäre: Dunst nimmt in Sonnenrichtung die Lichtfarbe auf (nachts und bei Sturm kaum)
     fogShared.skFogSunDir.value.copy(pal.lightDir).normalize();
     fogShared.skFogSunCol.value.copy(pal.light).multiplyScalar(0.9 + 0.3 * pal.sunVis);
@@ -433,7 +448,7 @@ export class Environment {
     // Spiegelungen: Ersatz-Himmelsverlauf (ohne Umgebungskarte) und Stärke nach Helligkeit
     toonShared.envLow.value.copy(horizon).multiplyScalar(0.8);
     toonShared.envHigh.value.copy(zenith);
-    envShared.intensity.value = 0.55 + 0.45 * light;
+    envShared.intensity.value = (0.55 + 0.45 * light) * (1 - NIGHT_ENV_CUT * (1 - pal.sunVis) * (1 - gr.k));
 
     toonShared.rimColor.value.copy(pal.rim);
     // 4.94A – Fighter-Licht (nur Uniforms): warme Kante Sonne → Mond, kühle Ozean-Gegenkante, Terminator, Lichtnetze, Sonnenstrahlen

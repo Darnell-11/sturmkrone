@@ -162,6 +162,26 @@ export function stairHeight(lx: number, lz: number): number {
   return NaN;
 }
 
+/** 4.9.8a-Polish: Länge der Antrittsplatten vor und hinter jedem Treppenlauf (m) und ihr Überstand über die Wangen (m) */
+export const STAIR_LANDING = { len: 0.9, side: 0.16 } as const;
+
+/**
+ * 4.9.8a-Polish: Höhe der Antrittsplatte vor dem Fuß bzw. hinter dem Kopf eines Treppenlaufs (NaN abseits). Die Platten schließen die Zellen,
+ * die das Geländenetz an den Treppenwangen auslässt, und den Keil am Knick zweier Läufe – dort fiel die Laufhöhe vorher bis 3 m ins Gelände
+ */
+export function stairLanding(lx: number, lz: number): number {
+  let best = NaN;
+  for (let k = 0; k < ANKER_STAIRS.length; k++) {
+    const s = ANKER_STAIRS[k];
+    const ex = (s.bx - s.ax) / s.len, ez = (s.bz - s.az) / s.len, px = lx - s.ax, pz = lz - s.az;
+    const l = px * ex + pz * ez;
+    if (Math.abs(px * -ez + pz * ex) > s.hw + STAIR_LANDING.side) continue;
+    const y = l < 0 && l >= -STAIR_LANDING.len ? s.ay : l > s.len && l <= s.len + STAIR_LANDING.len ? s.by : NaN;
+    if (y === y && !(best >= y)) best = y;
+  }
+  return best;
+}
+
 /** Geländehöhe des feinen Felds (Dreiecke wie im Netz: Diagonale von (i+1, j) nach (i, j+1)), ohne Treppen und Pflaster */
 export function fineGround(f: AnkerFine, lx: number, lz: number): number {
   const fx = lx - f.x0, fz = lz - f.z0;
@@ -187,7 +207,11 @@ export interface AnkerFloor {
   sink: boolean;
   /** Teil einer Stützmauer (Fundamentstreifen, Decksteine): die Prüfung zählt ihre Außenkanten wie Gelände */
   wall: boolean;
+  /** 4.9.8a-Polish: geneigter Boden – Höhe = y + gx · x + gz · z (Mauerbänder folgen dem Hang ohne Stufen); 0 = eben */
+  gx: number; gz: number;
 }
+/** Höhe eines Bodens an einer Stelle (eben oder geneigt) */
+export function floorY(F: AnkerFloor, lx: number, lz: number): number { return F.y + F.gx * lx + F.gz * lz; }
 const floors: AnkerFloor[] = [];
 /** 4.9.6e-Fix: Raster der Böden (8 m) – mit den Stützmauern sind es über tausend, jede Laufhöhe prüfte sonst alle */
 const FLOOR_CELL = 8;
@@ -209,10 +233,10 @@ function floorsNear(lx: number, lz: number): AnkerFloor[] | undefined {
   }
   return floorGrid.get(fkey(Math.floor(lx / FLOOR_CELL), Math.floor(lz / FLOOR_CELL)));
 }
-export function addAnkerFloor(poly: readonly (readonly [number, number])[], y: number, opt?: { sink?: boolean; wall?: boolean }) {
+export function addAnkerFloor(poly: readonly (readonly [number, number])[], y: number, opt?: { sink?: boolean; wall?: boolean; gx?: number; gz?: number }) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const [x, z] of poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  floors.push({ poly, y, x0, x1, z0, z1, sink: opt?.sink ?? true, wall: opt?.wall ?? false });
+  floors.push({ poly, y, x0, x1, z0, z1, sink: opt?.sink ?? true, wall: opt?.wall ?? false, gx: opt?.gx ?? 0, gz: opt?.gz ?? 0 });
 }
 /** 4.9.6e-Fix: Böden, unter denen das Gelände abgesenkt wird (ohne Mauerstreifen) – für die Grubenmauern */
 export function ankerSinkFloors(): readonly AnkerFloor[] { return floors.filter((F) => F.sink && !F.wall); }
@@ -228,8 +252,13 @@ export function settleAnkerGround() { settled = true; }
 export function ankerFloorAt(lx: number, lz: number): AnkerFloor | null {
   const near = floorsNear(lx, lz);
   if (!near) return null;
-  let best: AnkerFloor | null = null;
-  for (let k = 0; k < near.length; k++) { const F = near[k]; if ((!best || F.y > best.y) && lx >= F.x0 && lx <= F.x1 && lz >= F.z0 && lz <= F.z1 && inPoly(F.poly, lx, lz)) best = F; }
+  let best: AnkerFloor | null = null, by = -Infinity;
+  for (let k = 0; k < near.length; k++) {
+    const F = near[k];
+    if (!(lx >= F.x0 && lx <= F.x1 && lz >= F.z0 && lz <= F.z1)) continue;
+    const y = floorY(F, lx, lz);
+    if ((!best || y > by) && inPoly(F.poly, lx, lz)) { best = F; by = y; }
+  }
   return best;
 }
 /** Eine Zelle des Felds für das Geländenetz auslassen (Stützmauer-Linie) */
@@ -323,8 +352,10 @@ export function ankerHeight(lx: number, lz: number): number {
   const F = ankerFloorAt(lx, lz);
   const st = stairHeight(lx, lz);
   // 4.9.6e-Fix: liegt eine Treppe über einem Boden (Fußstufen auf einem Fundamentstreifen oder Podest), gilt der höhere Tritt
-  if (F) return settled ? Math.max(F.y, st === st ? st : -Infinity, terrainTop(f, lx, lz)) : F.y;
+  if (F) { const fy = floorY(F, lx, lz); return settled ? Math.max(fy, st === st ? st : -Infinity, terrainTop(f, lx, lz)) : fy; }
   if (st === st) return settled ? Math.max(st, terrainTop(f, lx, lz)) : st;
+  // 4.9.8a-Polish: Antrittsplatten an den Treppenenden tragen (erst nach dem Absenken – vorher gilt das Feld wie bisher)
+  if (settled) { const ld = stairLanding(lx, lz); if (ld === ld) return Math.max(ld - 0.03, terrainTop(f, lx, lz)); }
   const y = fineGround(f, lx, lz);
   if (y < SEA_FLOOR) return -Infinity;
   return fineMask(f, f.cob, lx, lz) > 0 ? y + COB_LIFT : y;

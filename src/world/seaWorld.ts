@@ -38,7 +38,8 @@ import type { Input } from '../core/input/input';
 import type { StyleId } from '../data/animations';
 import { randomLook, sanitizeLook, type CharacterLook, type NpcRole } from '../data/characterParts';
 import { CAMERA_PLANES, type QualityConfig } from '../data/qualityTiers';
-import { HOME_SPAWN, WORLD_SCALE } from '../data/world';
+import { HOME_SPAWN, ORKAN, WORLD_SCALE } from '../data/world';
+import { showLimit } from '../render/lodBand';
 import { WATER_RESCUE, pierLandEnd, rescueKind } from '../data/waterWalk';
 import { FLAGSHIP, GRADES, TUTORIAL } from '../data/prologue';
 import { PrologueLive, type PrologueHost, type PrologueUi } from './prologueLive';
@@ -65,6 +66,7 @@ import { MEGA_BY_ID, clearDistrict, commanderRoam, commanderShouldAppear, distri
 import { FAST_TRAVEL, findBerth } from './fastTravel';
 import type { CharacterAssets } from '../entities/character/assets';
 import { LampPool, lampShared } from '../render/lamps';
+import { lampShadowCull } from '../render/lampShadowCull';
 import { installMatrixSkip } from '../render/matrixSkip';
 import { GlowSystem, glowHub, makeEmitter, type GlowEmitter, type GlowPlaced } from '../render/glow';
 import { assetPool } from '../core/assetStreamingPool';
@@ -219,7 +221,9 @@ const FORGE_SPARK = new Color(3.2, 1.7, 0.5);
 const FORGE_GLOW = new Color(3.4, 1.2, 0.3);
 const ASSAULT_FIRE = new Color(3, 1.1, 0.3);
 const ASSAULT_SMOKE = new Color(0.16, 0.14, 0.14);
-const SPLASH_COL = new Color(0.78, 0.84, 0.9);
+const SPLASH_COL = new Color(0.7, 0.76, 0.82);
+/** 4.9.8a-Polish: Spritzerfarbe nach Licht (je Takt neu gesetzt) */
+const _splash = new Color();
 const WHEEL_L = new Vector3();
 const WHEEL_R = new Vector3();
 const EMBER_COL = new Color(3.2, 1.3, 0.3);
@@ -848,6 +852,13 @@ export class SeaWorld {
 
     this.fauna = new IslandFauna(this.scene);
     this.lampPool = new LampPool(this.scene, 6);
+    // 4.9.8a-Polish: Lampen in einem Raum der Stadt (Kathedrale, Taverne, Schmiede) scheinen nicht durch die Mauern nach draußen und
+    // umgekehrt – drinnen/draußen über dieselben Raumdecken wie Innenraum-Kamera und Regen (Licht 2 m tiefer geprüft: Hängelampen unter der Decke)
+    this.lampPool.sameSpace = (l, f) => {
+      const tw = this.town;
+      if (!tw?.room) return true;
+      return tw.room(l.x - tw.def.x, l.y - 2, l.z - tw.def.z) === tw.room(f.x - tw.def.x, f.y - 0.5, f.z - tw.def.z);
+    };
     // feste Lichter des eigenen Schiffs (Laternen, Kajüte): die Lichtzahl der Szene ändert sich nie mehr mit dem Schiff (4.4B)
     this.shipLights = new ShipLightRig(this.scene);
     glowHub.clear();
@@ -937,7 +948,7 @@ export class SeaWorld {
 
   /** Wind als Vektor (m/s) für Rauch und Treibgut */
   private windVec() {
-    const k = 1.5 + this.env.weather.p.wind * 7;
+    const k = 1.5 + this.env.weather.p.wind * 7 + this.env.weather.p.fury * ORKAN.airWind;
     return { x: Math.sin(this.env.windDir) * k, z: Math.cos(this.env.windDir) * k };
   }
 
@@ -964,28 +975,38 @@ export class SeaWorld {
   }
 
   private splashAcc = 0;
+  /** 4.9.8a-Polish: Zahl der ausgestoßenen Regenspritzer seit dem Start (Prüfungen: drinnen bleibt sie stehen) */
+  rainSplashN = 0;
   /** Regentropfen spritzen rund um die Spielfigur auf Boden, Deck und Wasser auf */
   private rainSplashes(dt: number) {
-    const rain = this.env.weather.p.rain;
-    if (rain < 0.2) { this.splashAcc = 0; return; }
+    const W = this.env.weather, rain = W.p.rain;
+    // 4.9.8a-Polish: drinnen keine Spritzer – dieselbe Innenraum-Erkennung wie die Tropfen (`Weather.indoor`: Kathedrale, Taverne, Schmiede,
+    // Kajüte); vorher spritzte es im Kirchenschiff weiter, obwohl dort kein Tropfen mehr fiel
+    if (rain < 0.2 || W.indoor >= 0.5) { this.splashAcc = 0; return; }
     this.splashAcc += dt * (rain - 0.1) * 70;
     if (this.splashAcc < 1) return;
     const pp = this.playerPos;
-    const g = this.groundProxy;
+    const g = this.groundProxy, tw = this.town;
+    // feine, halb durchsichtige Tröpfchen: Farbe folgt dem Licht (nachts keine hellen Kugeln), klein und flach
+    const lit = 0.32 + 0.68 * W.lit;
+    _splash.copy(SPLASH_COL).multiplyScalar(lit);
     while (this.splashAcc >= 1) {
       this.splashAcc -= 1;
       const a = Math.random() * Math.PI * 2, r = 1.5 + Math.sqrt(Math.random()) * 13;
       const x = pp.x + Math.sin(a) * r, z = pp.z + Math.cos(a) * r;
       const gy = g.height(x, z), wy = this.env.heightAt(x, z);
       const y = Number.isFinite(gy) ? Math.max(gy, wy) : wy;
+      // unter einem Dach (Kirchenschiff, Taverne, Schmiede: dieselben Raumdecken wie die Innenraum-Kamera) spritzt nichts
+      if (tw?.room && tw.room(x - tw.def.x, y, z - tw.def.z)) continue;
       // Aufprall: auf Wasser ein Ring (und nur ein feiner Spritzer), auf festem Grund (Deck, Sand, Steg) ein kleiner Spritzkranz mit Streuung
       const water = !Number.isFinite(gy) || gy <= wy + 0.02;
       if (water) {
-        this.spray.emit(1, x, y + 0.04, z, { speed: 0.6, up: 1.4, life: 0.24, color: SPLASH_COL, gravity: 14, spread: 0.03, size: 0.22 });
+        this.spray.emit(1, x, y + 0.03, z, { speed: 0.45, up: 0.9, life: 0.2, color: _splash, gravity: 14, spread: 0.02, size: 0.12 });
       } else {
-        const big = Math.random() < 0.25;
-        this.spray.emit(big ? 3 : 2, x, y + 0.04, z, { speed: big ? 1.3 : 0.9, up: big ? 2.4 : 1.8, life: big ? 0.36 : 0.28, color: SPLASH_COL, gravity: 14, spread: big ? 0.08 : 0.04, size: big ? 0.36 : 0.3 });
+        const big = Math.random() < 0.2;
+        this.spray.emit(big ? 2 : 1, x, y + 0.03, z, { speed: big ? 0.9 : 0.6, up: big ? 1.5 : 1.1, life: big ? 0.26 : 0.2, color: _splash, gravity: 16, spread: big ? 0.05 : 0.03, size: big ? 0.17 : 0.13 });
       }
+      this.rainSplashN++;
     }
   }
 
@@ -3282,7 +3303,8 @@ export class SeaWorld {
     for (const i of this.islandGroups) i.g.visible = Math.hypot(i.x - cp.x, i.z - cp.z) < vd + i.r * 1.2;
     // Gras, Blumen und Büsche nur in der Nähe zeichnen (Kacheln mit eigener Sichtweite)
     for (const c of this.vegChunks) {
-      const dx = c.x - cp.x, dz = c.z - cp.z, lim = c.max * this.vegLod + c.r;
+      // 4.9.8a-Polish: Hysterese (ausblenden erst 8 % + 4 m hinter der Sichtweite) – an der Grenze blinkten Büsche samt Schatten im Wellentakt
+      const dx = c.x - cp.x, dz = c.z - cp.z, on = c.max * this.vegLod + c.r, lim = showLimit(on, c.mesh.visible);
       c.mesh.visible = dx * dx + dz * dz < lim * lim;
     }
     const home = BERNSTEINSEE.islands[0];
@@ -3960,7 +3982,7 @@ export class SeaWorld {
     const foes = !!nav?.enemies.some((e) => !e.companion && !e.helper && e.ship.alive && e.ship.sinking <= 0 && !e.ship.disabled && e.state === 'engage' && e.role !== 'haendler');
     const inCombat = this.threat >= 0.05 || this.bossNear || foes || this.battleMarks.some((m) => Math.hypot(m.x - this.x, m.z - this.z) < 900);
     const cell = this.seaEvents?.playerCell;
-    const inStorm = regionAt(this.x, this.z).id === 'sturm' || this.edgeK > 0.001 || this.env.getState().weather === 'sturm' || (!!cell?.cell && cell.cell.kind === 'gewitter' && cell.k > 0.05);
+    const inStorm = regionAt(this.x, this.z).id === 'sturm' || this.edgeK > 0.001 || this.env.getState().weather === 'sturm' || this.env.getState().weather === 'orkan' || (!!cell?.cell && cell.cell.kind === 'gewitter' && cell.k > 0.05);
     const hunted = !!nav?.enemies.some((e) => e.hunter && e.ship.alive && e.ship.sinking <= 0) || (nav?.pendingHunters ?? 0) > 0;
     return { sailing, inCombat, inStorm, hunted };
   }
@@ -7495,14 +7517,48 @@ export class SeaWorld {
         this.seaSpray.emit(bx, wy + 0.8, bz, f.x * s.speed * 0.5 + Math.sin(this.env.windDir) * 3, f.z * s.speed * 0.5 + Math.cos(this.env.windDir) * 3, 0.5 + 0.5 * k);
       }
     }
+    // 4.9.8a-Polish: Orkan – Gischt fegt von der Luvseite über das eigene Deck (auch vor Anker) und Gischtschleier ziehen an Land durch die
+    // Gassen; beides mit den weichen Schleiern der Sturm-Gischt (gepoolt, kein neues Material), drinnen nichts
+    {
+      const fury = env.weather.p.fury;
+      if (fury > 0.05 && !this.raid) {
+        const wdx = Math.sin(env.windDir), wdz = Math.cos(env.windDir);
+        if (this.mode === 'sail' || this.ownDeck) {
+          let n = fury * ORKAN.deckSpray * frameDt * this.seaSpray.scale * (0.6 + 0.4 * Math.min(1, Math.abs(s.speed) / 10));
+          const Wd = s.cls.W;
+          while (n > 0 && Math.random() < n) {
+            n -= 1;
+            const along = (Math.random() - 0.5) * L * 0.8;
+            const px = x + f.x * along - wdx * Wd * 0.6, pz = z + f.z * along - wdz * Wd * 0.6;
+            const sp = 7 + 5 * Math.random();
+            this.seaSpray.emit(px, env.heightAt(px, pz) + 1.6 + Math.random() * 1.6, pz, wdx * sp, wdz * sp, 0.55 + 0.45 * fury);
+          }
+        } else if (this.mode === 'foot' && env.weather.indoor < 0.5) {
+          let n = fury * ORKAN.veil * frameDt * this.seaSpray.scale;
+          const pp = this.playerPos, g = this.groundProxy, tw = this.town;
+          while (n > 0 && Math.random() < n) {
+            n -= 1;
+            // Schleier entstehen luvwärts der Figur (vor ihr oder seitlich) und ziehen mit dem Wind an ihr vorbei
+            const a = Math.atan2(-wdx, -wdz) + (Math.random() - 0.5) * 2.2, r = ORKAN.veilR[0] + Math.random() * (ORKAN.veilR[1] - ORKAN.veilR[0]);
+            const px = pp.x + Math.sin(a) * r, pz = pp.z + Math.cos(a) * r;
+            const gy = g.height(px, pz);
+            if (!Number.isFinite(gy)) continue;
+            if (tw?.room && tw.room(px - tw.def.x, gy, pz - tw.def.z)) continue;
+            const sp = 6 + 4 * Math.random();
+            this.seaSpray.emit(px, gy + 0.6 + Math.random() * 1.8, pz, wdx * sp, wdz * sp, 0.3 + 0.3 * fury);
+          }
+        }
+      }
+    }
     // Gischtfahnen (4.4B): bei Wind und Seegang reißt der Wind Gischt von den hohen Kämmen rund um das Schiff (nur echte Kämme: die Wasserhöhe
     // am Ort muss nahe am Wellenberg liegen) und trägt sie als weiche Schleier in Windrichtung davon
     {
       const wp = env.weather.p;
       const rough = clamp01((wp.waves - 1.05) / 1.3) * (0.45 + 0.55 * wp.wind);
       if (rough > 0.02 && !this.raid) {
-        let n = rough * 46 * frameDt * this.seaSpray.scale;
-        const wk = 4 + 10 * wp.wind;
+        // 4.9.8a-Polish: im Orkan reißt der Wind mehr und schneller Gischt von den Kämmen
+        let n = rough * 46 * frameDt * this.seaSpray.scale * (1 + 1.2 * wp.fury);
+        const wk = 4 + 10 * wp.wind + 6 * wp.fury;
         const wdx = Math.sin(env.windDir) * wk, wdz = Math.cos(env.windDir) * wk;
         while (n > 0 && Math.random() < n) {
           n -= 1;
@@ -7807,6 +7863,8 @@ export class SeaWorld {
       for (const ch of Character.lamped) if (ch.lamp && ch.holder.visible) list.push(ch.lamp);
       for (const c of this.fireCarriers) list.push(c);
       this.lampPool.update(frameDt, cam.position.distanceTo(this.focus) < 60 ? this.focus : cam.position, list);
+      // 4.9.8a-Polish: Würfel-Schatten der Laterne nur aus nahen Instanzen der Stadt (statt ganzer Kacheln: am Kai 6,1 Mio. Dreiecke je Bild)
+      lampShadowCull.update(this.lampPool.lights[0] ?? null);
     }
     // Dach der Kajüte nur ausgeblendet, solange jemand drinnen steht (nach Sprüngen, Landgang oder Schiffswechsel wieder sichtbar)
     if (!this.deckGround?.inCabin) { const roof = this.ship.model.cabinRoof; if (roof && !roof.visible) roof.visible = true; }

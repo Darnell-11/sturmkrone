@@ -107,7 +107,7 @@ export const TIME_KEYS: TimeKey[] = [
   { h: 21.2, name: 'Mondnacht', zenith: 0x040d2c, horizon: 0x1c3158, light: 0xa9b9e4, lightI: 0.9, ambientSky: 0x5a72b8, ambientGround: 0x0e1a30, ambientI: 0.78, seaDeep: 0x062648, seaMid: 0x0b3a64, seaShallow: 0x1a7090, cloudLit: 0x6474a8, cloudShade: 0x1c2542, rim: 0xb4c6ff, stars: 1 },
 ];
 
-export const WEATHER_IDS = ['klar', 'bewoelkt', 'nebel', 'regen', 'sturm'] as const;
+export const WEATHER_IDS = ['klar', 'bewoelkt', 'nebel', 'regen', 'sturm', 'orkan'] as const;
 export type WeatherId = (typeof WEATHER_IDS)[number];
 
 export interface WeatherDef {
@@ -131,13 +131,28 @@ export interface WeatherDef {
   light: number;
   /** Relative Häufigkeit beim zufälligen Wetterwechsel */
   weight: number;
+  /**
+   * 4.9.8a-Polish: Orkan-Stärke 0 … 1 über dem Sturm – dichterer, stärker schräger Regen, Gischtschleier an Deck und durch die Gassen,
+   * kräftigere Böen in Palmen und Flaggen, nassere Straßen, schwererer Donner, lautere Wind-, Meer- und Bugwellen-Schichten
+   */
+  fury: number;
 }
 
 export const WEATHER: Record<WeatherId, WeatherDef> = {
   // Karibik: meist sonnig mit Passat-Schäfchenwolken und sanften Wellen; Regen, Nebel und Sturm bleiben, kommen aber seltener
-  klar: { label: 'Klar', clouds: 0.5, cloudDark: 0, visibility: 1, grey: 0, rain: 0, waves: 0.9, wind: 0.4, lightning: 0, light: 1, weight: 8 },
-  bewoelkt: { label: 'Bewölkt', clouds: 0.9, cloudDark: 0.3, visibility: 0.84, grey: 0.3, rain: 0, waves: 1.25, wind: 0.55, lightning: 0, light: 0.76, weight: 3 },
-  nebel: { label: 'Nebel', clouds: 0.6, cloudDark: 0.2, visibility: 0.22, grey: 0.75, rain: 0, waves: 0.7, wind: 0.1, lightning: 0, light: 0.66, weight: 1 },
-  regen: { label: 'Regen', clouds: 1, cloudDark: 0.6, visibility: 0.52, grey: 0.6, rain: 0.65, waves: 1.7, wind: 0.7, lightning: 0.6, light: 0.52, weight: 1.6 },
-  sturm: { label: 'Sturm', clouds: 1, cloudDark: 0.88, visibility: 0.4, grey: 0.8, rain: 1, waves: 2.7, wind: 1, lightning: 8, light: 0.36, weight: 0.8 },
+  klar: { label: 'Klar', clouds: 0.5, cloudDark: 0, visibility: 1, grey: 0, rain: 0, waves: 0.9, wind: 0.4, lightning: 0, light: 1, weight: 8, fury: 0 },
+  bewoelkt: { label: 'Bewölkt', clouds: 0.9, cloudDark: 0.3, visibility: 0.84, grey: 0.3, rain: 0, waves: 1.25, wind: 0.55, lightning: 0, light: 0.76, weight: 3, fury: 0 },
+  nebel: { label: 'Nebel', clouds: 0.6, cloudDark: 0.2, visibility: 0.22, grey: 0.75, rain: 0, waves: 0.7, wind: 0.1, lightning: 0, light: 0.66, weight: 1, fury: 0 },
+  regen: { label: 'Regen', clouds: 1, cloudDark: 0.6, visibility: 0.52, grey: 0.6, rain: 0.65, waves: 1.7, wind: 0.7, lightning: 0.6, light: 0.52, weight: 1.6, fury: 0 },
+  sturm: { label: 'Sturm', clouds: 1, cloudDark: 0.88, visibility: 0.4, grey: 0.8, rain: 1, waves: 2.7, wind: 1, lightning: 8, light: 0.36, weight: 0.8, fury: 0 },
+  // 4.9.8a-Polish: Orkan über dem Sturm – selten (Gewicht 0,12 ≈ 0,8 % der Wechsel), fast schwarzer Himmel, Gischtwand, Monsterwellen
+  orkan: { label: 'Orkan', clouds: 1, cloudDark: 0.97, visibility: 0.27, grey: 0.9, rain: 1, waves: 3.5, wind: 1, lightning: 15, light: 0.26, weight: 0.12, fury: 1 },
 };
+
+/**
+ * 4.9.8a-Polish: Orkan an Land und auf See (Zuschläge bei voller Orkan-Stärke `fury`, alles nur Uniforms und vorhandene Teilchen):
+ * `wet` = schnellere Nässe, `plantWind` = Biegung von Palmen, Bäumen und Wimpeln, `airWind` = Wind für Rauch, Treibgut und Tuchflaggen (m/s),
+ * `deckSpray` = Gischt über das Deck (Ausstöße je s bei voller Fahrt), `veil` = Gischtschleier durch die Gassen (je s), `veilR` = Abstand
+ * der Schleier zur Figur (m)
+ */
+export const ORKAN = { wet: 0.6, plantWind: 0.6, airWind: 3.5, deckSpray: 7, veil: 5, veilR: [6, 22] } as const;

@@ -560,10 +560,13 @@ describe('Web-Audio: Donner, Kanonen, Holz, pfeifende Kugeln, Klassen- und Eleme
     expect(src).toMatch(/thunder: \{ id: 'w\.thunder' \}/);
     expect(src).toMatch(/boom: \{ id: 's\.cannon' \}/);
     expect(src).toMatch(/broadside: \{ id: 's\.cannon', times: \[0, 0\.12, 0\.27\] \}/);
-    const lt = src.slice(src.indexOf('  lightning(x: number, z: number)'), src.indexOf('  lightning(x: number, z: number)') + 1200);
+    // 4.9.8a-Polish: dritter Parameter = Orkan-Stärke (schwererer Donner)
+    const at = src.indexOf('  lightning(x: number, z: number');
+    expect(at).toBeGreaterThan(0);
+    const lt = src.slice(at, at + 1600);
     expect(lt).toMatch(/d \/ THUNDER\.sound/);
     expect(lt).toMatch(/'w\.strike'/);
-    expect(readFileSync('src/world/weather.ts', 'utf8')).toMatch(/audio\.lightning\(x, z\)/);
+    expect(readFileSync('src/world/weather.ts', 'utf8')).toMatch(/audio\.lightning\(x, z(, [^)]*\))?\)/);
   });
 });
 

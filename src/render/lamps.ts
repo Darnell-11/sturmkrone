@@ -186,8 +186,17 @@ mat.onBeforeCompile = (shader) => {
       }`);
 };
 mat.customProgramCacheKey = () => 'sk-lamp2';
-const WARM = new Color(1.0, 0.62, 0.28);
-const FIRE_L = new Color(1.0, 0.5, 0.2);
+// 4.9.8a-Polish: Laternen und Feuer in EINER warmen Familie (Laterne vorher gelblicher, Feuer rötlicher: an einer Gasse wechselte der Ton
+// von Licht zu Licht)
+const WARM = new Color(1.0, 0.58, 0.26);
+const FIRE_L = new Color(1.0, 0.52, 0.22);
+/**
+ * 4.9.8a-Polish: Lichtabfall – steiler als vorher (1,5): Lichtinseln mit Hof statt einer flach ausgewaschenen Steinfläche; dafür reicht die
+ * Fensterung weiter, die Kante am Ende der Reichweite läuft weich aus. Stärken nah etwas höher, damit die Inseln lesbar bleiben.
+ */
+export const LAMP_LOOK = { decay: 1.85, lampDist: 24, fireDist: 32, lamp: 3.9, fire: 5.9, leak: 0.1 } as const;
+/** 4.9.8a-Polish: Würfel-Schattenkarte des Schattenlichts – stehendes Licht nimmt jedes `every`-te Bild auf, Bewegung über `still` (m) sofort */
+export const LAMP_SHADOW = { every: 2, still: 0.05 } as const;
 
 export const lampShared = {
   /** Abend und Nacht 0 … 1 (steuert Glühen und Licht) */
@@ -242,7 +251,7 @@ export class LampPool {
 
   constructor(scene: Scene, readonly max = 6) {
     for (let i = 0; i < max; i++) {
-      const l = new PointLight(WARM, 0, 16, 1.5);
+      const l = new PointLight(WARM, 0, 16, LAMP_LOOK.decay);
       l.castShadow = false;
       l.shadow.mapSize.set(512, 512);
       l.shadow.camera.near = 0.3;
@@ -286,6 +295,11 @@ export class LampPool {
     if (!on) l0.shadow.autoUpdate = !l0.shadow.map;
   }
   private shadowOn = false;
+  /**
+   * 4.9.8a-Polish: liegen Licht und Blickpunkt im selben Raum (beide drinnen unter derselben Art Decke oder beide draußen)? Setzt die Seewelt
+   * (Raumdecken der Stadt); ohne Angabe gilt alles als ein Raum.
+   */
+  sameSpace: ((light: Vector3, focus: Vector3) => boolean) | null = null;
   /** 4.9.6e-1d: Träger, für den die eingefrorene Würfel-Schattenkarte am Tag gilt */
   private stillFor: Object3D | null = null;
   /** Besteht die Schattenkarte des ersten Lichts? (siehe `Environment.shadowsReady`) */
@@ -365,22 +379,35 @@ export class LampPool {
       // Lichter (Kamin 9,2) in 15 × 11 m zu einer ausgebrannten Stube; draußen gilt weiter die volle Nachtstärke
       const dk = tg.userData.dayK as number | undefined;
       const lvl = dk && inDayRoom(tg, focus) ? (fire ? 0.22 + 0.45 * night : dk + (1 - dk) * 0.3 * night) : (fire ? Math.max(night, 0.22) : night) * (roomFocus ? 1 - 0.5 * night : 1);
-      const want = (fire ? 5.2 : 3.4) * lvl * k * fl2;
+      // 4.9.8a-Polish: liegt Träger und Blickpunkt nicht im selben Raum (drinnen/draußen), scheint das Licht nur noch als Hauch – ohne
+      // Würfel-Schatten (nur Licht 0 hat einen) leuchteten die Lampen der Kathedrale, Taverne und Schmiede durch die Mauern auf die Gasse
+      const apart = this.sameSpace && !this.sameSpace(l.position, focus) ? LAMP_LOOK.leak : 1;
+      const want = (fire ? LAMP_LOOK.fire : LAMP_LOOK.lamp) * lvl * k * fl2 * apart;
       l.color.copy(fire ? FIRE_L : WARM);
-      l.distance = fire ? 28 : 20;
+      l.distance = fire ? LAMP_LOOK.fireDist : LAMP_LOOK.lampDist;
       l.intensity += (want - l.intensity) * Math.min(1, dt * 10);
     }
-    // Schattenkarte nur rechnen, solange das Licht leuchtet
-    if (this.shadowOn) this.lights[0].shadow.autoUpdate = (this.lights[0].intensity > 0.25 && !fade0) || !this.lights[0].shadow.map;
     // 4.9.6e-1d: feste Innenraum-Lampe am Tag (Taverne): Würfel-Schattenkarte nur einmal je Träger aufnehmen, dann einfrieren (sechs Pässe je
-    // Bild kosteten in der Schankstube ~3 ms); nachts und bei allen übrigen Trägern bleibt es beim Rechnen je Bild
-    const t0 = this.target[0];
+    // Bild kosteten in der Schankstube ~3 ms)
+    const t0 = this.target[0], l0 = this.lights[0];
     if (this.shadowOn && t0 && night < 0.3 && inDayRoom(t0, focus)) {
-      const l0 = this.lights[0];
-      if (this.stillFor !== t0 && l0.intensity > 0.25) { this.stillFor = t0; l0.shadow.needsUpdate = true; }
+      if (this.stillFor !== t0 && l0.intensity > 0.25) { this.stillFor = t0; l0.shadow.needsUpdate = true; this.mapAt.copy(l0.position); }
       if (l0.shadow.map) l0.shadow.autoUpdate = false;
+    } else if (this.shadowOn) {
+      this.stillFor = null;
+      // Schattenkarte nur rechnen, solange das Licht leuchtet. 4.9.8a-Polish: steht das Licht (weniger als `LAMP_SHADOW.still` seit der letzten
+      // Aufnahme), nimmt es die Karte nur jedes `LAMP_SHADOW.every`-te Bild auf – sechs Würfelseiten kosteten nachts und im Orkan (dunkler
+      // Himmel = Laternen brennen am Tag) 2 bis 3 ms je Bild; ein Sprung des Lichts (neuer Träger) nimmt sofort auf
+      const want = (l0.intensity > 0.25 && !fade0) || !l0.shadow.map;
+      l0.shadow.autoUpdate = false;
+      if (want && (!l0.shadow.map || this.mapAt.distanceToSquared(l0.position) > LAMP_SHADOW.still ** 2 || ++this.shadowTick >= LAMP_SHADOW.every)) {
+        l0.shadow.needsUpdate = true; this.shadowTick = 0; this.mapAt.copy(l0.position);
+      }
     } else this.stillFor = null;
   }
+  /** 4.9.8a-Polish: Ort des Schattenlichts bei der letzten Aufnahme seiner Würfel-Schattenkarte, Bilder seither */
+  private mapAt = new Vector3(Infinity, 0, 0);
+  private shadowTick = 0;
 
   /** Licht an die Laterne setzen, etwas von der Figur weg nach außen (sonst blendet es Haut und Kleidung des Trägers aus) */
   private place(l: PointLight, o: Object3D) {

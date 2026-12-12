@@ -1,5 +1,81 @@
 # Was ist neu
 
+## 4.9.8a-Polish – dichte Ecken und Wege, ruhige Schatten, Orkan, Nachtlicht, Bass-Punch (12.12.2026)
+
+**Was du siehst und hörst**
+- **Ankerglück ohne Spalten:**
+  - Pfeiler- und Mauerecken der Kathedrale sind innen und außen geschlossen.
+  - Der Steinbalken quer durch das Portal ist weg; die Schwelle liegt bündig.
+  - Stützmauern und Stadtmauer laufen an jedem Knick ohne Spalt und ohne Treppchen im Band weiter.
+  - Treppen schließen oben und unten bündig an Weg und Platz an.
+  - Straßen und Plätze haben keine Löcher, keine Zickzack-Kanten und kein Flimmern übereinanderliegender Flächen mehr.
+- **Ruhige Schatten:** Palmen, Bäume, Felsen, Fässer und Kisten werfen ihre Schatten stetig, zu Fuß wie vom schaukelnden Schiff. Sie springen nicht mehr an und aus, und die Sonne zittert nicht mehr in kleinen Sprüngen.
+- **Regen:**
+  - In der Kathedrale (und jedem anderen Innenraum) fällt kein Tropfen, und es spritzt nichts.
+  - Draußen sind die Tropfen feiner und durchscheinender, und die Spritzer am Boden sind kleiner und folgen dem Licht (nachts dunkel statt weiß).
+- **Nachtlicht:**
+  - Himmelslicht und Himmels-Spiegelung sind nachts um 20 bzw. 15 % schwächer; die Stadt bleibt lesbar.
+  - Laternen und Feuer leuchten in einer warmen Farbfamilie und fallen weicher in Lichtinseln ab.
+  - Kein Laternenlicht scheint mehr durch Wände: drinnen und draußen trennen sich, es bleibt nur ein Hauch.
+- **Neues Wetter „Orkan“** über dem Sturm (der Sturm bleibt wie er war):
+  - selten im Wetterlauf (etwa jeder 120. Wechsel), im Test-Menü wählbar;
+  - fast schwarzer Himmel, dichter und schräger Regen, Nebel- und Gischtwand, deutlich mehr Blitze und schwererer Donner;
+  - an Land: nassere Straßen und Dächer, Palmen und Flaggen biegen sich stärker, Gischtschleier ziehen durch die Gassen;
+  - auf See: höhere Wellen mit Schaumkämmen, mehr Stampfen und Rollen, Gischt über das Deck;
+  - Klang: dieselben Aufnahmen, lauter und heller gefiltert, häufigere Böen, tieferer Donner;
+  - das Abflauen blendet über 12 s weich aus, ohne Klick; Titelbild und Prolog sind nie Orkan.
+- **Bass-Punch:** Kanonen, schwere Treffer, Großschwert-Treffer, Kampfkünste und Ultimates haben mehr Druck im Bereich 55 – 110 Hz. Leichte Hiebe, Schritte, Wetter und Oberfläche bleiben unberührt, und der Begrenzer schneidet nicht.
+
+**Ursachen**
+1. **Schatten-Flimmern:**
+   - Zwei Schalter mit verschiedenen Reichweiten (`Renderer.shadowLod` und das Requisiten-Raster der Stadt) schalteten die Schatten der Stadt-Requisiten abwechselnd an und aus.
+   - Die Schatten ganzer Bewuchs-Kacheln wurden an einer Grenze um die Inselmitte gemeinsam an- und ausgeschaltet, auf See im Takt der Wellen.
+   - Es gab keine Hysterese an den Schaltgrenzen.
+   - Die Sonnenrichtung rückte in sehr kleinen Schritten nach (299 Kaskaden-Sprünge in 300 Bildern).
+2. **Spalten und Löcher:**
+   - Mauerabschnitte rechneten ihre Enden unabhängig, darum hatten Knicke Spalten und Stufen.
+   - Bandböden waren je Abschnitt eben statt dem Hang zu folgen.
+   - Treppenenden hatten keine Antrittsplatten.
+   - Der Kathedralen-Sockel lief als 0,6 m hoher Balken ohne Kollision durch das Portal.
+3. **Regen drinnen:** Die Spritzer am Boden kannten keine Innenräume (die Tropfen schon seit 4.9.8a-Fix).
+4. **Licht durch Wände:** Punktlichter kennen keine Wände; eine Laterne draußen erhellte den Innenraum mit voller Stärke.
+5. **Orkan über dem Budget (während der Entwicklung):** Im dunklen Orkan-Himmel leuchten die Laternen auch am Tag. Der Würfel-Schatten der nächsten Laterne zeichnete dann jedes Bild sechs Seiten mit ganzen Stadt-Kacheln: am Kai 6,1 Mio. Dreiecke und 531 Zeichenaufrufe je Bild.
+
+**Technik**
+- **Schatten:**
+  - Die Stadt ist alleiniger Schalter ihrer Requisiten (`userData.skOwn`, `Renderer.shadowLod` lässt sie aus).
+  - Instanz-Kacheln zählen mit der Hüllkugel aller Instanzen (`skC`/`skBR`).
+  - Hysterese über `render/lodBand.ts` (`LOD_BAND`, `shadowBand`, `showLimit`: aus erst bei Reichweite × 1,15 + 3 m).
+  - Sonnenrichtung in Schritten von `CSM_DIR_STEP` (0,0035 rad).
+- **Laternen-Würfelschatten** (`render/lampShadowCull.ts`, neu):
+  - Statische Instanz-Netze der Stadt melden sich an (`lampShadowCull.register`, aus `ankerProps`/`ankerGeo`).
+  - Bewegt sich die Lampe mehr als 0,3 m, werden die nahen Instanzen nach vorn sortiert (Matrix, Farbe, Lage). Im Schattendurchgang dieser Lampe zeichnet das Netz nur sie (`count`), und die Würfelseiten prüfen nur ihre Hüllkugel (`intersectsFrustum`; leere Kacheln fallen ganz weg).
+  - Die Schattenregel des Shader-Pools (Instanzfarbe aus dem Schattendurchgang) bleibt vorgeschaltet; ohne sie entstanden zwei neue Schattenprogramme.
+  - Eine stehende Lampe nimmt ihre Karte nur jedes zweite Bild auf, Bewegung über 5 cm sofort (`LAMP_SHADOW`).
+  - Ergebnis am Kai im Orkan: 176 statt 531 Zeichenaufrufe, Würfelschatten 0,9 statt 2,5 – 3 ms, bildgleich (0 Pixel Unterschied an 4 Orten).
+- **Geometrie:**
+  - `ankerFort`: Gehrungen und gemeinsame Endhöhen (`retainMiter`, `retainJoin`), geneigte Bandböden je Dreieck (`bandFloor`), Schürzen-Regel; Stadtmauer `wallRun` mit Gehrungen, Keilböden und geschlossenem Deck-Ende.
+  - `ankerField`: Antrittsplatten `STAIR_LANDING` (0,9 m, 0,16 m Überstand).
+  - `ankerCathedral`: Sockel nur links und rechts des Portals, Abdeckung der Querwand.
+  - `ankerHeroes`: Mauerkappen; `ankerTerrain`: Sicherungsplatten und Treppenlippen.
+- **Regen:** nahe Tropfenschicht 1,6 statt 2,2 cm breit bei 0,5 statt 0,62 Deckkraft; Spritzer kleiner, nach Licht gefärbt, drinnen keine (`Weather.indoor`, Zähler `rainSplashN`).
+- **Nacht:** `NIGHT_FILL_CUT` 0,2 und `NIGHT_ENV_CUT` 0,15 (`world/environment.ts`). `LAMP_LOOK`: Abfall 1,85, eine warme Farbe, `leak` 0,1. `LampPool.sameSpace` vergleicht drinnen und draußen über dieselben Raumdecken wie Kamera und Regen.
+- **Orkan:**
+  - Wetter `orkan` mit `fury` 1 (Gewicht 0,12) in `data/world.ts`; Zuschläge `ORKAN` (Nässe, Pflanzen- und Luftwind, Deck-Gischt, Schleier).
+  - Regen `ORKAN_RAIN` (Menge +65 %, Schräge +140 %).
+  - Klang `ORKAN_AUDIO` in `islandSoundscape.ts`, Donner `THUNDER.orkanVol`/`orkanPitch`.
+  - `Weather.hold` setzt `fury` 0.
+- **Bass-Punch:** eine gemeinsame Kette in `AudioSampleBank` (`BANK.punch`: Tiefen-Kuhschwanz 90 Hz +3,5 dB, Band 55 – 110 Hz durch eine tanh-Sättigung `punchCurve`, 30 % beigemischt, −1,5 dB Ausgleich) für `PUNCH_SOUNDS`, nichts je Stimme, nicht drinnen oder unter Deck. 0 ElevenLabs-Credits.
+- **Prüfung im Build** (1440 × 900, Port 8799, abwechselnd gegen 4.9.8a-Fix):
+  - Warmstart 4,44 s (alt 4,43), Hafen vor dem Start 0 B, Hafen 86 Dateien / 48,2 MB, JS-Halde 653 MB.
+  - Programme Menü 87/88, Krypta 99, Hafen 110: dieselbe Liste wie vorher, 0 neue.
+  - Bildzeit klar (ms, alt → neu): Markt 6,90 → 6,51, Kai 6,91 → 7,36, Steg 7,08 → 7,40, Kathedrale 5,18 → 5,29. Sturm: Kai 8,67 → 8,39. Orkan: Markt 7,90, Kai 10,45, Steg 10,60, Kathedrale 5,70.
+  - Schatten-Umschaltungen in 300 Bildern (zu Fuß gehen / stehen / Schiff segelnd / treibend): 604 / 468 / 162 / 83 → 0 / 0 / 0 / 0; Sonnenrichtung 299 → 8.
+  - Kathedrale in Sturm und Orkan: 0 Tropfen, 0 Spritzer (4 Stellen × 180 Bilder); draußen 12 184 Tropfen, 162 Spritzer.
+  - Loch-Scan der Straßen und Plätze (0,25 m, 823 065 Punkte): 82 → 12 Punkte, 0 Lochflächen.
+  - 0 Konsolenfehler, 0 Antworten ≥ 400, 655/655 geschützte Dateien bit-gleich, 1 918 Tests, `tsc` grün.
+- **Prüfskripte** `qa_tmp/498a_polish/`: `setup.js`, `bench_polish.js` (Start, Programme, Speicher, Bildzeit klar/Sturm/Orkan), `flick3.js` (Schatten-Umschaltungen), `flicker.js` (Nur-Schatten-Flimmern), `orkanprof.js` (Zeichenaufrufe je Schattendurchgang), `split.js` (Logik/Zeichnen getrennt), `cullsame.js` (Würfelschatten bildgleich), `progdump.js` (Programmliste mit Nutzern), `gpulog.ps1` (GPU-Last je Prozess), Bogen `check.jpg`.
+
 ## 4.9.8a-Fix – Brandung nur an der Küste, Hochsee-Klang, Gewitter, tiefer Wind, keine Glocken (12.12.2026)
 
 **Was du hörst und siehst**

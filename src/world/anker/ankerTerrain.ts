@@ -7,13 +7,15 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, type Material } from 'three';
 import { ANKER_BAKED } from '../../data/ankerBaked';
 import { ANKER_PIRATE_ZONE, ANKER_SPOTS, fbm, pointInPoly } from '../../data/ankerIsland';
-import { ANKER_STAIRS, COB_LIFT, type AnkerFine } from './ankerField';
+import { ANKER_STAIRS, COB_LIFT, STAIR_LANDING, type AnkerFine } from './ankerField';
 
 const TILE = 64;
 /** Wasserlinie: tiefer als das zeichnet der Grund nicht (cm) */
 const SEA_CUT = -260;
 /** 4.9.6e-Fix: Unterkante des Felsrumpfs (m) */
 const HULL_FLOOR = -24;
+/** Ecken einer Feldzelle in der Reihenfolge a (i, j), b (i+1, j), c (i, j+1), d (i+1, j+1) */
+const CELL_CORNERS: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [0, 1], [1, 1]];
 
 function finish(pos: number[], nor: number[] | null, idx: number[], extra?: { col?: number[]; uv?: number[] }): BufferGeometry {
   const g = new BufferGeometry();
@@ -282,7 +284,15 @@ export function* ankerTerrainSteps(f: AnkerFine, m: AnkerTerrainMats): Generator
       const k = j * nx + i;
       if (Math.max(h[k], h[k + 1], h[k + nx], h[k + nx + 1]) <= SEA_CUT) continue;
       // 4.9.6e-Fix: Zellen quer über einer Stützmauer decken Fundamentstreifen und Decksteine (`edgeWallSteps`)
-      if (f.skip[k]) continue;
+      if (f.skip[k]) {
+        // 4.9.8a-Polish: Sicherheitsnetz – die Zelle bleibt als ebene Platte 3 cm unter ihrem tiefsten Eckpunkt liegen. Sie ragt nie vor eine
+        // Mauer (tiefer als beide Seiten), schließt aber jeden Rest, den Streifen, Decksteine oder Treppen nicht decken: vorher sah man dort
+        // durch das Gelände bis auf den türkisen Meeresgrund (Treppenenden, Knick der Korsarenstiege, Kaikanten)
+        const y = Math.min(h[k], h[k + 1], h[k + nx], h[k + nx + 1]) * 0.01 - 0.03, b = pos.length / 3, t = groundTintAt(f, i, j);
+        for (const [di, dj] of CELL_CORNERS) { pos.push(x0 + i + di, y, z0 + j + dj); nor.push(0, 1, 0); col.push(t[0], t[1], t[2]); }
+        idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+        continue;
+      }
       const a = v(i, j), b = v(i + 1, j), c = v(i, j + 1), d = v(i + 1, j + 1);
       idx.push(a, c, b, b, c, d);
       cell(grass, i, j, vegN[k], vegN[k + 1], vegN[k + nx], vegN[k + nx + 1]);
@@ -329,15 +339,41 @@ export function* ankerTerrainSteps(f: AnkerFine, m: AnkerTerrainMats): Generator
     const quad = (p: number[][]) => { const b = pos.length / 3; for (const q of p) pos.push(q[0], q[1], q[2]); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); };
     for (const s of ANKER_STAIRS) {
       const ux = (s.bx - s.ax) / s.len, uz = (s.bz - s.az) / s.len, px = -uz, pz = ux, w = s.hw + 0.05, dl = s.len / s.n, dy = (s.by - s.ay) / s.n;
+      // 4.9.8a-Polish: Tritte 16 cm über die Wangen hinaus – sie greifen über die Stützmauer an der Treppe (Mauerlinie hw + 6 cm); vorher blieb
+      // zwischen Trittkante und Mauer ein 1-cm-Spalt, durch den man bis auf den Meeresgrund sah. Kante und Unterseite des Überstands sind zu.
+      const wt = s.hw + STAIR_LANDING.side, lip = 0.07;
+      const A = (l: number, o: number, yy: number) => [s.ax + ux * l + px * o, yy, s.az + uz * l + pz * o];
       for (let k = 0; k < s.n; k++) {
         const y = s.ay + dy * (k + 1), l0 = k * dl, l1 = l0 + dl + (k === s.n - 1 ? 0 : 0.02);
-        const A = (l: number, o: number, yy: number) => [s.ax + ux * l + px * o, yy, s.az + uz * l + pz * o];
         // Tritt (oben) und Stirn (zum Tal)
-        quad([A(l0, w, y), A(l1, w, y), A(l1, -w, y), A(l0, -w, y)]);
+        quad([A(l0, wt, y), A(l1, wt, y), A(l1, -wt, y), A(l0, -wt, y)]);
         quad([A(l0, w, y - dy - 0.25), A(l0, w, y), A(l0, -w, y), A(l0, -w, y - dy - 0.25)]);
         // Wangen: seitlich bis unter die Rampe geschlossen
         quad([A(l0, w, y - dy - 1.6), A(l1, w, y - dy - 1.6), A(l1, w, y), A(l0, w, y)]);
         quad([A(l1, -w, y - dy - 1.6), A(l0, -w, y - dy - 1.6), A(l0, -w, y), A(l1, -w, y)]);
+        // Überstand: Außenkante, Unterseite und Stirn je Seite
+        for (const sd of [1, -1]) {
+          const o0 = sd * w, o1 = sd * wt;
+          if (sd > 0) quad([A(l0, o1, y - lip), A(l1, o1, y - lip), A(l1, o1, y), A(l0, o1, y)]);
+          else quad([A(l1, o1, y - lip), A(l0, o1, y - lip), A(l0, o1, y), A(l1, o1, y)]);
+          if (sd > 0) quad([A(l0, o0, y - lip), A(l1, o0, y - lip), A(l1, o1, y - lip), A(l0, o1, y - lip)]);
+          else quad([A(l1, o0, y - lip), A(l0, o0, y - lip), A(l0, o1, y - lip), A(l1, o1, y - lip)]);
+          if (sd > 0) quad([A(l0, o0, y - lip), A(l0, o1, y - lip), A(l0, o1, y), A(l0, o0, y)]);
+          else quad([A(l0, o1, y - lip), A(l0, o0, y - lip), A(l0, o0, y), A(l0, o1, y)]);
+        }
+      }
+      // Antrittsplatten vor dem Fuß und hinter dem Kopf (3 cm unter der Gasse, die das Pflaster sonst überdeckt; am Knick zweier Läufe
+      // schließen sie den Keil an der Außenseite), mit Stirnkante zur Treppe hin geschlossen
+      const LL = STAIR_LANDING.len;
+      for (const [la, lb, yy] of [[-LL, 0, s.ay - 0.03], [s.len, s.len + LL, s.by - 0.03]] as const) {
+        quad([A(la, wt, yy), A(lb, wt, yy), A(lb, -wt, yy), A(la, -wt, yy)]);
+        for (const sd of [1, -1]) {
+          if (sd > 0) quad([A(la, wt, yy - 0.6), A(lb, wt, yy - 0.6), A(lb, wt, yy), A(la, wt, yy)]);
+          else quad([A(lb, -wt, yy - 0.6), A(la, -wt, yy - 0.6), A(la, -wt, yy), A(lb, -wt, yy)]);
+        }
+        // Stirn zur Gasse (vor dem Fuß talwärts, hinter dem Kopf bergwärts)
+        if (la < 0) quad([A(la, wt, yy - 0.6), A(la, wt, yy), A(la, -wt, yy), A(la, -wt, yy - 0.6)]);
+        else quad([A(lb, -wt, yy - 0.6), A(lb, -wt, yy), A(lb, wt, yy), A(lb, wt, yy - 0.6)]);
       }
     }
     const geo = new BufferGeometry();

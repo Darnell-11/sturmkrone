@@ -1183,6 +1183,8 @@ export class Game {
         sailwind: sailing && !calmDock ? Math.min(1, wp.wind) * (0.3 + 0.7 * speed01) : 0,
         bow: calmDock ? 0 : speed01,
         creak: sailing ? Math.min(1, (calmDock ? 0.25 : 0.12) + 0.45 * Math.min(1, wp.waves / 2.7) + 0.4 * speed01) : w.onDeck ? 0.25 : 0,
+        // 4.9.8a-Polish: Orkan (dieselben Schichten, lauter und heller)
+        storm: wp.fury,
       });
       audio.setMusicContext(this.musicContext(w, pos, dTown, threat));
       // 4.9.8a: Ort der Figur für das Insel-Klangbild (Küste, Punktquellen, Innenräume, Tag/Nacht)
@@ -2723,7 +2725,7 @@ export class Game {
     this.world.healPlayer();
     const env = this.world.env;
     env.time = 7;
-    if (env.weather.target === 'sturm') env.weather.setWeather('klar', true);
+    if (env.weather.target === 'sturm' || env.weather.target === 'orkan') env.weather.setWeather('klar', true);
     this.persist();
     return 'Du schläfst tief und fest. Ein neuer Morgen bricht an – Leben voll aufgefüllt.';
   }

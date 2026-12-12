@@ -215,7 +215,9 @@ function facade(L: Loc, G: Loc, out: HeroOut): void {
   const { F, NX, ZF, ZFI, HE } = KATH, B = L.B, zf = ZF;
   // Sockel, Geschoss-Gesims, Kranzgesims
   B.tint(STONE_D, 1.1);
-  L.box('koralle', 0, F, zf - 0.15, 2 * NX, 0.6, 0.3, 0, 1);
+  // 4.9.8a-Polish: Sockel nur links und rechts des Portals (er lief als 0,6 m hoher Steinbalken ohne Kollision quer durch den Torbogen)
+  const PH = 1.8;
+  for (const s of [-1, 1]) L.box('koralle', (s * (PH + NX)) / 2, F, zf - 0.15, NX - PH, 0.6, 0.3, 0, 1);
   B.tint(STONE_O, 1.12);
   L.box('koralle', 0, F + 7.4, zf - 0.3, 2 * NX, 0.45, 0.6);
   L.box('koralle', 0, F + HE - 0.1, zf - 0.35, 2 * NX + 0.5, 0.55, 0.9);
@@ -428,7 +430,8 @@ export function cathedral(L: Loc, G: Loc, Hh: H, out: HeroOut): void {
     const ax = s * AX;
     thickWall(L, ax, ZT, ax, ZC, F, F + HA, [2.85, 8.45].map((u, k) => ({ u0: u - 0.8, u1: u + 0.8, v0: F + 2.3, v1: F + 6.5, arch: true, pane: PANES.slice((k + 2) % 4, ((k + 2) % 4) + 3) })), { ...Wn, th: AX - AI, bare: true, rz: -4 });
     for (const u of [2.85, 8.45]) windowModel(L, out, 'gotikfenster', s * (AI - 0.12), ZT + u, F + 2.2, 4.4, -s, 0);
-    thickWall(L, x, ZC, ax, ZC, F, F + HA, [], { ...Wn, th: 0.8, rx: s * 8, rz: -4 });
+    // 4.9.8a-Polish: die Stirnfläche am Arkadenpfeiler liegt im Innenraum (durch den letzten Arkadenbogen sichtbar): kühler Innenstein
+    thickWall(L, x, ZC, ax, ZC, F, F + HA, [], { ...Wn, th: 0.8, rx: s * 8, rz: -4, cap: 'kathSI', tCap: COOL });
     B.tint(COOL);
     L.quad('kathSI', [x, F, ZT + 0.02], [ax - s * 0.8, F, ZT + 0.02], [ax - s * 0.8, F + AC, ZT + 0.02], [x, F + AC, ZT + 0.02], [0, 0, 1]);
   }

@@ -61,7 +61,9 @@ const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
  * Umgebungsschichten (je 0 … 1): Meer, Wind, Regen, Stadt, Möwen, Tiefe; auf See dazu Wind in den Segeln, Bugwelle und knarzendes Schiffsholz.
  * 4.9.8a: gespielt vom Insel-Klangbild (Aufnahmen), `town` übernehmen die Punktquellen der Insel.
  */
-interface Ambience { waves: number; wind: number; rain: number; town: number; gulls: number; deep: number; sailwind: number; bow: number; creak: number; harbor?: number }
+interface Ambience { waves: number; wind: number; rain: number; town: number; gulls: number; deep: number; sailwind: number; bow: number; creak: number; harbor?: number;
+  /** 4.9.8a-Polish: Orkan-Stärke 0 … 1 (lautere, hellere Wind-, Meer-, Regen- und Bugwellen-Schichten, häufigere Böen) */
+  storm?: number }
 
 /** Effekte, die die Musik kurz absenken (Pegel, Haltezeit in s) */
 const DUCK: Partial<Record<Sfx, [number, number]>> = {
@@ -308,7 +310,7 @@ export type Surface = 'sand' | 'holz' | 'stein';
 export interface Volumes { master: number; music: number; sfx: number; ambient: number; voice: number }
 
 /** Blitz und Donner: Schallgeschwindigkeit (m/s), längste Verzögerung (s), Krachen des Einschlags bis (m), Donner hörbar bis (m) */
-export const THUNDER = Object.freeze({ sound: 343, maxDelay: 6, strikeNear: 300, hearFar: 3200 });
+export const THUNDER = Object.freeze({ sound: 343, maxDelay: 6, strikeNear: 300, hearFar: 3200, orkanVol: 0.22, orkanPitch: 0.1 });
 
 class AudioEngine {
   /** Patch 4.93-Audio: Kontext und Busse gehören der zentralen Audio-Bank (kein zweiter Kontext, kein zweiter Mischer) */
@@ -549,7 +551,7 @@ class AudioEngine {
    * plus Donnerschlag, fern als dumpfes, tiefer gestimmtes Grollen (Tiefpass 12 kHz → 900 Hz bis 3,2 km). Ist der Donner noch nicht
    * entschlüsselt, erklingt er nachgeholt statt gar nicht.
    */
-  lightning(x: number, z: number) {
+  lightning(x: number, z: number, heavy = 0) {
     if (!this.worldOn) return;
     const d = bank.distanceTo({ x, z });
     if (bank.silent) { bank.play('w.thunder'); if (d < THUNDER.strikeNear) bank.play('w.strike'); return; }
@@ -558,10 +560,13 @@ class AudioEngine {
     const k = 1 - d / THUNDER.hearFar;
     const delay = Math.min(THUNDER.maxDelay, d / THUNDER.sound);
     const near = d < THUNDER.strikeNear;
+    // 4.9.8a-Polish: Orkan (`heavy` 0 … 1) – schwererer Donner: lauter, tiefer gestimmt, im Fernen weniger gedämpft (dieselbe Aufnahme)
+    const h = Math.min(1, Math.max(0, heavy));
     const o: PlayOpts = {
-      vol: 0.4 + 0.6 * k * k, pos: { x, y: near ? 60 : 150, z }, when: t + delay, filter: true, prio: near ? 3 : 2, organic: true, rate: near ? 1 : 0.86 + 0.14 * k,
+      vol: (0.4 + 0.6 * k * k) * (1 + THUNDER.orkanVol * h), pos: { x, y: near ? 60 : 150, z }, when: t + delay, filter: true, prio: near ? 3 : 2, organic: true,
+      rate: (near ? 1 : 0.86 + 0.14 * k) * (1 - THUNDER.orkanPitch * h),
     };
-    if (bank.ready('w.thunder')) bank.startCounted('w.thunder', o)?.setCutoff(900 + 11000 * k * k, 0.01);
+    if (bank.ready('w.thunder')) bank.startCounted('w.thunder', o)?.setCutoff(900 + 1400 * h + 11000 * k * k, 0.01);
     else bank.playWhenReady('w.thunder', o, 1500);
     if (near) {
       const so: PlayOpts = { at: { x, y: 20, z }, profile: 'naval', prio: 3 };
@@ -618,7 +623,10 @@ class AudioEngine {
     if (dk && vol > 0.05) this.director?.duck(dk[0], dk[1]);
     // Sieg-Fanfare (Legende, Kaiser, Aufstieg, offener Horizont) = Sieg-Thema; Beute-Fanfaren nicht
     if (name === 'victory') this.celebrate();
+    // 4.9.8a-Polish: Treffer des Großschwerts bekommen den Bass-Punch (die übrigen Klingen-Treffer nicht)
+    this.po.punch = name === 'hit' && (weapon ?? this.weapon) === 'grossschwert' ? true : undefined;
     if (vol > 0.001) this.playSample(name, cue, vol, at);
+    this.po.punch = undefined;
   }
 
   /** Sample-Zuordnung eines Effekts (Schritte nach Untergrund, Hiebe nach Waffe) */

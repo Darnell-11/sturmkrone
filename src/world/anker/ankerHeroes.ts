@@ -113,7 +113,11 @@ export function wallFace(L: Loc, mat: string, ax: number, az: number, bx: number
   }
 }
 
-export interface WallOpts { th: number; out: string; tOut: RGB; inn: string; tInn: RGB; /** Bezugspunkt innen (lokal) */ rx?: number; rz?: number; block?: boolean; glass?: Loc; foot?: number; /** 4.9.6e-1d: Buntglas ohne Steinpfosten und Bleiruten (das Fenster-Modell davor trägt das Maßwerk) */ bare?: boolean }
+export interface WallOpts {
+  th: number; out: string; tOut: RGB; inn: string; tInn: RGB; /** Bezugspunkt innen (lokal) */ rx?: number; rz?: number; block?: boolean; glass?: Loc; foot?: number; /** 4.9.6e-1d: Buntglas ohne Steinpfosten und Bleiruten (das Fenster-Modell davor trägt das Maßwerk) */ bare?: boolean;
+  /** 4.9.8a-Polish: Material und Ton der Stirnflächen an den Wandenden (Standard: Außenmaterial wie die Laibungen) */
+  cap?: string; tCap?: RGB;
+}
 
 /** Wand mit Dicke: Außen- und Innenfläche, Laibungen, Scheiben (Buntglas) und Hindernisse zwischen den Türen */
 export function thickWall(L: Loc, ax: number, az: number, bx: number, bz: number, y0: number, y1: number, opens: readonly Open[], o: WallOpts): void {
@@ -126,6 +130,12 @@ export function thickWall(L: Loc, ax: number, az: number, bx: number, bz: number
   B.tint(o.tInn);
   wallFace(L, o.inn, ax + ix, az + iz, bx + ix, bz + iz, y0, y1, -nx, -nz, opens);
   const pt = (u: number, v: number, k: number): V3 => [ax + ux * u + ix * k, v, az + uz * u + iz * k];
+  // 4.9.8a-Polish: Stirnflächen an beiden Enden. Ohne sie ist die Wand ein offener Hohlkörper: an T-Stößen (Arkade an Querwand)
+  // und offenen Enden blickte man in den Wandkörper und durch die einseitigen Flächen hindurch auf die Straße.
+  B.tint(o.tCap ?? o.tOut, o.tCap ? 1 : 0.86);
+  const capMat = o.cap ?? o.out, yc0 = y0 - (o.foot ?? 0);
+  L.quad(capMat, pt(0, yc0, 0), pt(0, yc0, 1), pt(0, y1, 1), pt(0, y1, 0), [-ux, 0, -uz]);
+  L.quad(capMat, pt(len, yc0, 1), pt(len, yc0, 0), pt(len, y1, 0), pt(len, y1, 1), [ux, 0, uz]);
   for (const q of opens) {
     const R = (q.u1 - q.u0) / 2, top = q.arch ? q.v1 - R : q.v1;
     B.tint(o.tOut, 0.86);

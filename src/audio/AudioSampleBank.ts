@@ -64,7 +64,30 @@ export const BANK = Object.freeze({
    * fängt nur noch Übersteuerung ab: Schwelle −2 dBFS, hart, 20 : 1, schneller Anstieg
    */
   limiter: Object.freeze({ threshold: -2, knee: 0, ratio: 20, attack: 0.001, release: 0.12 }),
+  /**
+   * 4.9.8a-Polish Bass-Punch der schweren Kampfklänge (`PUNCH_SOUNDS`): Tiefen-Kuhschwanz `shelfHz`/`shelfDb` auf dem trockenen Weg, dazu
+   * parallel das Band `bandHz` (55 – 110 Hz) weich gesättigt (tanh, `drive`) mit Anteil `wet` – die Obertöne tragen den Wumms auch auf
+   * kleinen Lautsprechern. `trimDb` hält die Spitzen unter dem Begrenzer (gemessen im OfflineAudioContext)
+   */
+  punch: Object.freeze({ shelfHz: 90, shelfDb: 3.5, bandHz: Object.freeze([55, 110]) as readonly [number, number], drive: 2.4, wet: 0.3, trimDb: -1.5 }),
 });
+
+/**
+ * 4.9.8a-Polish: Klänge mit Bass-Punch (nach `resolveSound`): Kanonen, schwere Treffer, Großschwert, Kampfkünste und Ultimates. Leichte Hiebe,
+ * Schritte, Oberfläche, Wetter und Umgebung bleiben unberührt; `PlayOpts.punch` erzwingt oder verbietet ihn je Aufruf
+ */
+export const PUNCH_SOUNDS: ReadonlySet<string> = new Set([
+  's.cannon', 's.landhit', 'fist.bone', 'fist.finisher', 'fist.shockwave', 'k.swing_heavy', 'magic.element',
+  'ult.beat1', 'ult.beat2', 'ult.beat3', 'ult.subpunch', 'ult.erdspalter', 'ult.himmelssturz',
+  'p496.sfx_hit_heavy', 'p496.sfx_sword_heavy', 'sabre_ult_slash_burst', 'sabre_tornado_spin',
+]);
+
+/** 4.9.8a-Polish: weiche Sättigungskurve des Bass-Punchs (tanh, auf ±1 normiert, punktsymmetrisch: y(0) = 0, monoton) */
+export function punchCurve(drive: number, n = 1025): Float32Array<ArrayBuffer> {
+  const c = new Float32Array(n), k = Math.tanh(drive);
+  for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(drive * x) / k; }
+  return c;
+}
 
 /**
  * 4.9.8a: abgelöste 4.93-Kennungen → ihr Nachfolger aus `public/audio/498a/` (null = stillgelegt). Die alten Dateien bleiben auf der Platte,
@@ -261,6 +284,8 @@ export interface PlayOpts {
   filter?: boolean;
   /** 4.9.8a: Quelle steht in einem Innenraum (Taverne, Kathedrale): am Außen-Filter vorbei, gedämpft wird über den eigenen Tiefpass */
   room?: boolean;
+  /** 4.9.8a-Polish: Bass-Punch erzwingen (true, z. B. Treffer des Großschwerts) oder verbieten (false); Standard `PUNCH_SOUNDS` */
+  punch?: boolean;
 }
 
 /** laufende Stimme (Schleifen: Pegel nachführen, stoppen) */
@@ -356,6 +381,8 @@ export class AudioSampleBank {
   interiorBed: GainNode | null = null;
   /** 4.9.8a: Quellen in Innenräumen (Kaminfeuer, Schankraum, Kathedrale) – am Außen-Filter vorbei, gedämpft über ihren eigenen Tiefpass */
   roomAmb: GainNode | null = null;
+  /** 4.9.8a-Polish: Eingang der Bass-Punch-Kette (endet im Effekt-Bus, vor dem Unterdeck-Filter) */
+  punchIn: GainNode | null = null;
   /** 4.9.8a: Welt-Schleifen bzw. Welt-Effekte (Pause und Tab: klickfrei aus; Musik und Oberfläche bleiben) */
   private wAmb: GainNode | null = null;
   private wSfx: GainNode | null = null;
@@ -444,10 +471,31 @@ export class AudioSampleBank {
     voice.connect(this.master);
     ui.connect(this.master);
     this.bus = { music, ambience, sfx, voice, ui };
+    this.punchIn = this.buildPunch(c, sfx);
     // Hörer des PannerNode-Raumklangs: ohne Entfernungs-Physik (die rechnet die Bank), nur die Richtung
     const ls = c.listener as AudioListener | undefined;
     if (ls?.upX) { ls.upX.value = 0; ls.upY.value = 1; ls.upZ.value = 0; }
     this.applyMix();
+  }
+
+  /**
+   * 4.9.8a-Polish: gemeinsame Bass-Punch-Kette (ein Satz Knoten für alle schweren Klänge, nichts je Stimme): trocken über den Tiefen-
+   * Kuhschwanz, parallel das Band 55 – 110 Hz weich gesättigt, beides mit `trimDb` in den Effekt-Bus. Ohne Filter/Waveshaper (Attrappen) null
+   */
+  private buildPunch(c: AudioContext, out: AudioNode): GainNode | null {
+    if (typeof c.createBiquadFilter !== 'function' || typeof c.createWaveShaper !== 'function') return null;
+    const P = BANK.punch;
+    const inp = c.createGain(), trim = c.createGain();
+    trim.gain.value = dbToGain(P.trimDb);
+    const shelf = c.createBiquadFilter(); shelf.type = 'lowshelf'; shelf.frequency.value = P.shelfHz; shelf.gain.value = P.shelfDb;
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = P.bandHz[0]; hp.Q.value = 0.7;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = P.bandHz[1]; lp.Q.value = 0.7;
+    const sat = c.createWaveShaper(); sat.curve = punchCurve(P.drive); sat.oversample = '2x';
+    const wet = c.createGain(); wet.gain.value = P.wet;
+    inp.connect(shelf); shelf.connect(trim);
+    inp.connect(hp); hp.connect(lp); lp.connect(sat); sat.connect(wet); wet.connect(trim);
+    trim.connect(out);
+    return inp;
   }
 
   get running(): boolean { return !!this.ctx && this.ctx.state === 'running'; }
@@ -976,7 +1024,10 @@ export class AudioSampleBank {
       const dl = c.createDelay(BANK.delayMax + 0.1); dl.delayTime.value = delay;
       tail.connect(dl); tail = dl; nodes.push(dl);
     }
-    tail.connect(o.room && this.roomAmb ? this.roomAmb : this.busIn(o.bus ?? snd.bus, !!o.inside));
+    // 4.9.8a-Polish: schwere Kampfklänge über die Bass-Punch-Kette (nicht im Schiffsinneren und nicht in Innenräumen)
+    const bus = o.bus ?? snd.bus;
+    const punch = bus === 'sfx' && !o.inside && !o.room && this.punchIn && (o.punch ?? PUNCH_SOUNDS.has(id));
+    tail.connect(o.room && this.roomAmb ? this.roomAmb : punch ? this.punchIn! : this.busIn(bus, !!o.inside));
     src.start(when, loopAt);
     const end = snd.loop ? Infinity : when + delay + buf.duration / rate + 0.05;
     const lv: LiveVoice = { id, src, srcs: [src], amp: gain, nodes, start: when + delay, end, level, loop: snd.loop, d3, prio, bus: o.bus ?? snd.bus };
