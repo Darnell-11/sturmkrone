@@ -82,7 +82,8 @@ describe('4.9.7b · Logo und Sicherheitszone', () => {
     expect(head[20] & 0x10).toBe(0x10);
     const menus = read('src/ui/menus.ts');
     expect(menus).toMatch(/pause-brand">\$\{aaaCrown\('pause', 'Sturmkrone'\)\}/);
-    expect(menus).toMatch(/aaa-brand"><h1 class="sr-only">Sturmkrone<\/h1>\$\{aaaCrown\(\)\}/);
+    // Hauptmenü seit 4.9.7b-Lockup: das breite Titel-Lockup statt der Solo-Krone (Name nur für Screenreader)
+    expect(menus).toMatch(/aaa-brand"><h1 class="sr-only">Sturmkrone<\/h1>\$\{aaaLockup\(\)\}<p class="aaa-tagline">Ein Piratenabenteuer auf hoher See<\/p>/);
     expect(read('src/ui/introTrailer.ts')).toMatch(/aaaCrown\('tr-crown', 'Sturmkrone'\)/);
   });
 
@@ -96,13 +97,68 @@ describe('4.9.7b · Logo und Sicherheitszone', () => {
     expect(crown).toMatch(/max-height: var\(--cmax, 23vh\)/);
     expect(crown).toMatch(/filter: drop-shadow\(.*\) drop-shadow\(/); // Tiefenschatten + goldenes Rücklicht
     expect(crown).not.toMatch(/border-radius|border:|background|box-shadow/); // keine Fassung
-    // Hauptmenü: clamp(175 px, 19 vw, 245 px), höchstens 23 vh
-    expect(aaa).toMatch(/\.aaa-brand \{ --cw: min\(clamp\(175px, 19vw, 245px\), 23\.4vh\);/);
+    // Hauptmenü (4.9.7b-Lockup): clamp(280 px, 26 vw, 420 px), höchstens 22 vh, links auf der Goldachse
+    expect(aaa).toMatch(/\.aaa-brand \{ --lw: min\(clamp\(280px, 26vw, 420px\), calc\(22vh \* 960 \/ 515\)\);[^}]*justify-self: start;/);
     // Name nur für Screenreader: keine sichtbare Wortmarke mehr
     expect(aaa).not.toMatch(/\.aaa-wordmark/);
     expect(aaa).toMatch(/\.sr-only \{ position: absolute !important;/);
     // Unterzeile bleibt (eigene Größe, schlägt `.card p` aus panels.css)
-    expect(aaa).toMatch(/\.aaa-brand \.aaa-tagline \{[^}]*font: 600 0\.7rem/);
+    expect(aaa).toMatch(/\.aaa-brand \.aaa-tagline \{[^}]*font: 600 clamp\(/);
+  });
+
+  it('Titel-Lockup im Hauptmenü (4.9.7b-Lockup): ≤ 75 KB mit Alpha, maskierter Glanz, Kronenlicht, sechs Funken, nur transform/opacity, reduzierte Bewegung', () => {
+    const file = join(ROOT, 'public/sturmkrone_lockup.webp');
+    expect(statSync(file).size).toBeLessThanOrEqual(75 * 1024);
+    const head = readFileSync(file).subarray(0, 32);
+    expect(head.subarray(8, 16).toString('ascii')).toBe('WEBPVP8X');
+    expect(head[20] & 0x10).toBe(0x10);
+    for (const raw of ['sturmkrone_lockup_raw.png', 'sturmkrone_lockup_raw.png.png']) expect(existsSync(join(ROOT, 'public', raw)), raw).toBe(false);
+    expect(read('vite.config.ts')).toContain("'sturmkrone_lockup.webp'");
+    const ts = read('src/ui/aaaCrown.ts');
+    expect(ts).toMatch(/LOCKUP_FILE = 'sturmkrone_lockup\.webp'/);
+    expect(ts).toMatch(/--lk-src: url\('\$\{src\}'\)/); // Maske = das Logo selbst, mit Basis-Adresse
+    expect(ts).toMatch(/LOCKUP_SPARKS = 6/);
+    // Pause und Trailer behalten die Krone
+    expect(read('src/ui/menus.ts')).toMatch(/pause-brand">\$\{aaaCrown\('pause', 'Sturmkrone'\)\}/);
+    const aaa = read('src/ui/css/aaa.css').replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = (sel: string) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(aaa)?.[1] ?? '';
+    const img = rule('.aaa-lockup');
+    expect(img).toMatch(/object-fit: contain/);
+    expect(img).toMatch(/max-height: 22vh/);
+    expect(img).toMatch(/filter: drop-shadow\(.*\) drop-shadow\(/);
+    const sheen = rule('.lk-sheen');
+    expect(sheen).toMatch(/-webkit-mask-image: var\(--lk-src\); mask-image: var\(--lk-src\)/);
+    expect(sheen).toMatch(/mask-size: contain/);
+    expect(sheen).toMatch(/mask-repeat: no-repeat/);
+    expect(sheen).toMatch(/mix-blend-mode: screen/);
+    expect(rule('.lk-sheen::before')).toMatch(/rgba\(255, 218, 138, 0\) 0%.*rgba\(255, 218, 138, 0\) 100%/);
+    expect(rule('.lk-glow')).toMatch(/radial-gradient\(closest-side, rgba\(255, 198, 102, [^)]*\).*rgba\(255, 198, 102, 0\) 100%\)/);
+    // Zyklen: Glanz 6,2 s (Lauf 1,4 s = 22,6 %), Atem 5,5 s, Einzug 0,85 s
+    expect(aaa).toMatch(/animation: lk-sweep 6\.2s/);
+    expect(aaa).toMatch(/22\.6%, 100% \{ transform: translate3d/);
+    expect(aaa).toMatch(/animation: lk-breathe 5\.5s/);
+    expect(aaa).toMatch(/animation: lk-settle 0\.85s ease-out both/);
+    expect(aaa).toMatch(/@keyframes lk-settle \{ from \{ transform: scale\(1\.02\); \}/);
+    // nie `transparent` in den Logo-Verläufen, nur transform und opacity in den Logo-Keyframes
+    for (const sel of ['.lk-glow', '.lk-sheen::before', '.lk-sheen::after', '.lk-sparks b']) expect(rule(sel), sel).not.toMatch(/transparent/);
+    for (const name of ['lk-settle', 'lk-breathe', 'lk-sweep', 'lk-glint', 'lk-spark']) {
+      const body = new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n?\\}\\n`).exec(aaa)?.[1] ?? '';
+      expect(body, name).not.toBe('');
+      const props = [...body.matchAll(/([a-z-]+):/g)].map((m) => m[1]).filter((p) => p !== 'animation-timing-function');
+      for (const p of props) expect(['transform', 'opacity'], `${name}: ${p}`).toContain(p);
+    }
+    expect(aaa).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^}]*\.aaa-brand \.lk \*/);
+    expect(aaa).toMatch(/\.lk-sheen, \.lk-sparks \{ display: none; \}/);
+    // Handy quer: nie schmaler als 195 px; Pause bei niedriger Höhe mit Luft zum Rand
+    expect(aaa).toMatch(/--lw: max\(195px,/);
+    expect(aaa).toMatch(/@media \(max-height: 760px\) \{\n  \.screen:has\(> \.card\.aaa > \.pause-brand\) \{ padding-block: 36px; \}/);
+  });
+
+  it('HUD: Sold-Rückstand in klarem Karmesin mit dunklem Textschatten (lesbar vor hellem Boden)', () => {
+    const tok = read('src/ui/css/tokens.css');
+    expect(tok).toMatch(/--hud-alarm: #e65050;/);
+    expect(tok).toMatch(/--hud-alarm-hi: #ff6464;/);
+    expect(read('src/ui/css/hud.css')).toMatch(/\.cap-upkeep\[data-level='2'\] span, \.cap-upkeep\[data-level='2'\] b \{ color: var\(--hud-alarm\); text-shadow: 0 1px 3px rgba\(4, 6, 8, 0\.95\); \}/);
   });
 
   it('HUD: mittige Sicherheitszone 2 200 – 2 400 px, schlanke Tafeln ohne Weichzeichner', () => {
@@ -225,7 +281,8 @@ describe('4.9.7b-Polish · zentrale AAA-Oberflächen (surface.css)', () => {
     expect(aaa).toMatch(/\.aaa-gilt::after, \.aaa-head::after \{/);
     expect(aaa).toMatch(/\.aaa-gilt::before, \.aaa-head::before \{/);
     expect(aaa).toMatch(/\.crown-rule::before \{[^}]*mask: var\(--compass\)/);
-    expect(read('src/ui/menus.ts').match(/<i class="crown-rule" aria-hidden="true"><\/i>/g)).toHaveLength(2);
+    // seit 4.9.7b-Lockup trägt nur noch die Pause die `.crown-rule` (das Lockup hat seine eigene Kompass-Zierleiste)
+    expect(read('src/ui/menus.ts').match(/<i class="crown-rule" aria-hidden="true"><\/i>/g)).toHaveLength(1);
   });
 
   it('der Editor (Charakter-Editor, 3D-Fenster) bleibt unberührt: die Oberflächen greifen nur an den genannten Klassen, nicht an .editor-panel allgemein', () => {

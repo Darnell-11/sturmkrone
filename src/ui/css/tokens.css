@@ -37,6 +37,9 @@
   --ink-faint: #6f7780;
   --danger: #c4452f;
   --danger-hi: #e8624a;
+  /* HUD-Warnzeile im Schleier (Sold-Rückstand): klares Karmesin, vor hellem Pflaster und Holz lesbar (4.9.7b-Lockup) */
+  --hud-alarm: #e65050;
+  --hud-alarm-hi: #ff6464;
   --ok: #86b46d;
   --warn: #e2a63f;
   --sea: #5aa7b8;
@@ -147,4 +150,6 @@
   --danger: #e07a1f;
   --danger-hi: #f29a3c;
   --ok: #6fb3e8;
+  --hud-alarm: #f08a3a;
+  --hud-alarm-hi: #ffa457;
 }

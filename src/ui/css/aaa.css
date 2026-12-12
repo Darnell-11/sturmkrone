@@ -477,17 +477,76 @@ html[data-fx='lite'] .aaa-panel { background: rgba(11, 14, 18, 0.95); }
   -webkit-mask: var(--compass) center / contain no-repeat; mask: var(--compass) center / contain no-repeat;
 }
 
-/* Hauptmenü: die Krone als Titel-Logo oben links (kein Kreis, kein Kasten), darunter Goldlinie mit Kompass-Raute und die Unterzeile.
-   Der Name „Sturmkrone“ steht auf der Krone selbst; die Überschrift bleibt nur für Screenreader (`.sr-only`). Breite = clamp(175 px, 19 vw, 245 px),
-   nie höher als 23 vh, damit Menüpunkte und Fußleiste auch bei 1280 × 720 ohne Rollen sitzen. */
-.aaa-brand { --cw: min(clamp(175px, 19vw, 245px), 23.4vh); position: relative; isolation: isolate; display: grid; justify-items: center; justify-self: start; width: max-content; max-width: 100%; }
-.aaa-brand::before { /* warmes Rücklicht hinter der Krone */
-  content: ''; position: absolute; left: 50%; top: calc(var(--cw) * 0.5); z-index: -1; width: calc(var(--cw) * 2.4); aspect-ratio: 1; transform: translate(-50%, -50%);
-  border-radius: 50%; pointer-events: none;
-  background: radial-gradient(circle closest-side, rgba(226, 196, 138, 0.3), rgba(194, 155, 87, 0.11) 46%, transparent 72%);
-  animation: aaa-aura 7s ease-in-out infinite alternate;
+/* ---------- Titel-Lockup im Hauptmenü (4.9.7b-Lockup) ----------
+   Das breite Lockup (`ui/aaaCrown.ts` `aaaLockup`) steht linksbündig auf der Goldlinie der Navigation (gleiche Spalte, gleiche linke Kante).
+   Breite = clamp(280 px, 26 vw, 420 px), nie höher als 22 vh: `--lw` rechnet die Höhengrenze in die Breite um, damit `object-fit: contain` keine
+   leeren Ränder lässt und die Glanz-Maske deckungsgleich auf dem Bild liegt. Der Name steht nur als `h1.sr-only` (Screenreader, Tests).
+   Effekte, alle ohne Skript und nur mit `transform`/`opacity` animiert (keine Kasten-Kanten: jeder Verlauf läuft gegen dieselbe Farbe mit Alpha 0):
+   - `.lk-sheen`: Glanz-Ebene, maskiert mit dem Logo selbst (`mask-image: var(--lk-src)`), darin ein schräger Goldstreifen, `mix-blend-mode: screen`;
+     1,4 s Lauf von S bis E, 4,8 s Ruhe (Zyklus 6,2 s); daneben ein leises Schimmern an den Kristallspitzen (::after, 5,5 s).
+   - `.lk-glow`: rein radiales Altgold-Licht hinter Mittelspitze und Drachen-Medaillon, Atemzyklus 5,5 s.
+   - `.lk-sparks b`: sechs weiche Goldfunken, die langsam aus der Krone steigen und verblassen.
+   - `.lk`: setzt sich beim Öffnen des Menüs einmal ruhig (scale 1,02 → 1, 0,85 s), der erste Glanz läuft dabei mit.
+   Im Spiel ist das Menü ausgeblendet (`hidden`): ausgeblendete Elemente haben keine laufenden CSS-Animationen, das nächste Menü ersetzt den Baustein
+   (geprüft im Hafen: 0 Logo-Animationen); `prefers-reduced-motion` schaltet alles still. */
+.aaa-brand { --lw: min(clamp(280px, 26vw, 420px), calc(22vh * 960 / 515)); position: relative; isolation: isolate; display: grid; justify-items: center; justify-self: start; width: var(--lw); max-width: 100%; }
+.aaa-brand .lk { position: relative; width: 100%; aspect-ratio: 960 / 515; transform-origin: 0% 50%; animation: lk-settle 0.85s ease-out both; }
+.aaa-lockup {
+  display: block; width: 100%; height: auto; max-height: 22vh; aspect-ratio: 960 / 515; object-fit: contain; object-position: left center;
+  -webkit-user-select: none; user-select: none; pointer-events: none;
+  filter: drop-shadow(0 0.6rem 0.9rem rgba(0, 0, 0, 0.7)) drop-shadow(0 0.18rem 0.32rem rgba(30, 16, 6, 0.6)) drop-shadow(0 0 1.4rem rgba(214, 162, 84, 0.2));
 }
-.aaa-brand .crown-rule { margin: 0.7rem 0 0.75rem; }
+.lk-glow {
+  position: absolute; left: 50%; top: 36%; z-index: -1; width: 44%; height: 84%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255, 198, 102, 0.42), rgba(255, 198, 102, 0.17) 50%, rgba(255, 198, 102, 0.05) 78%, rgba(255, 198, 102, 0) 100%);
+  transform: translate(-50%, -50%) scale(0.94); opacity: 0.62; animation: lk-breathe 5.5s ease-in-out infinite;
+}
+.lk-sheen {
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none; mix-blend-mode: screen;
+  -webkit-mask-image: var(--lk-src); mask-image: var(--lk-src);
+  -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: left center; mask-position: left center;
+}
+.lk-sheen::before { /* der wandernde Goldstreifen */
+  content: ''; position: absolute; top: -12%; bottom: -12%; left: 0; width: 30%;
+  background: linear-gradient(90deg, rgba(255, 218, 138, 0) 0%, rgba(255, 218, 138, 0.1) 28%, rgba(255, 228, 168, 0.56) 50%, rgba(255, 218, 138, 0.1) 72%, rgba(255, 218, 138, 0) 100%);
+  transform: translate3d(-130%, 0, 0) skewX(-16deg); animation: lk-sweep 6.2s 0.5s infinite both;
+}
+.lk-sheen::after { /* leises Schimmern an den Kristallspitzen */
+  content: ''; position: absolute; inset: 0; opacity: 0.18;
+  background:
+    radial-gradient(3% 7% at 50% 5%, rgba(255, 236, 196, 0.75), rgba(255, 236, 196, 0)),
+    radial-gradient(2.4% 6% at 31.5% 17%, rgba(226, 244, 255, 0.6), rgba(226, 244, 255, 0)),
+    radial-gradient(2.4% 6% at 68.5% 17%, rgba(226, 244, 255, 0.6), rgba(226, 244, 255, 0)),
+    radial-gradient(2% 5% at 22% 27%, rgba(226, 244, 255, 0.5), rgba(226, 244, 255, 0)),
+    radial-gradient(2% 5% at 78% 26%, rgba(226, 244, 255, 0.5), rgba(226, 244, 255, 0));
+  animation: lk-glint 5.5s -2.75s ease-in-out infinite;
+}
+.lk-sparks { position: absolute; inset: 0; pointer-events: none; }
+.lk-sparks b {
+  position: absolute; left: var(--x); top: var(--y); width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle closest-side, rgba(255, 242, 206, 0.95), rgba(255, 198, 102, 0.5) 45%, rgba(255, 198, 102, 0) 100%);
+  animation: lk-spark var(--d) var(--t) ease-out infinite;
+}
+.lk-sparks b:nth-child(1) { --x: 50%; --y: 9%; --d: 9.5s; --t: 0.8s; --dx: -5px; }
+.lk-sparks b:nth-child(2) { --x: 33%; --y: 19%; --d: 11s; --t: 2.6s; --dx: 7px; }
+.lk-sparks b:nth-child(3) { --x: 67%; --y: 19%; --d: 10.2s; --t: 4.4s; --dx: -7px; }
+.lk-sparks b:nth-child(4) { --x: 44%; --y: 31%; --d: 12s; --t: 6.1s; --dx: 4px; }
+.lk-sparks b:nth-child(5) { --x: 57%; --y: 30%; --d: 9s; --t: 7.7s; --dx: -3px; }
+.lk-sparks b:nth-child(6) { --x: 50%; --y: 47%; --d: 11.6s; --t: 3.5s; --dx: 6px; }
+@keyframes lk-settle { from { transform: scale(1.02); } to { transform: none; } }
+@keyframes lk-breathe { 0%, 100% { opacity: 0.62; transform: translate(-50%, -50%) scale(0.94); } 50% { opacity: 1; transform: translate(-50%, -50%) scale(1.04); } }
+@keyframes lk-sweep {
+  0% { transform: translate3d(-130%, 0, 0) skewX(-16deg); animation-timing-function: cubic-bezier(0.42, 0, 0.32, 1); }
+  22.6%, 100% { transform: translate3d(360%, 0, 0) skewX(-16deg); }
+}
+@keyframes lk-glint { 0%, 100% { opacity: 0.14; } 50% { opacity: 0.55; } }
+@keyframes lk-spark {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.6); }
+  14% { opacity: 0.85; }
+  62% { opacity: 0.38; }
+  100% { opacity: 0; transform: translate3d(var(--dx), -46px, 0) scale(1); }
+}
 /* Pause: die Krone thront frei und mittig über der Goldlinie, dezenter goldener Schein */
 .pause-brand { --cw: min(clamp(150px, 12vw, 175px), 20vh); position: relative; isolation: isolate; display: grid; justify-items: center; gap: 0; text-align: center; margin: 0 0 1.6rem; }
 .pause-brand::before {
@@ -526,7 +585,8 @@ html[data-fx='lite'] .aaa-panel { background: rgba(11, 14, 18, 0.95); }
 @keyframes aaa-aura { from { opacity: 0.72; transform: translate(-50%, -50%) scale(0.96); } to { opacity: 1; transform: translate(-50%, -50%) scale(1.05); } }
 @keyframes tr-rays { to { transform: rotate(360deg); } }
 @keyframes tr-breathe { 0%, 100% { opacity: 0.62; } 50% { opacity: 1; } }
-.aaa-brand .aaa-tagline { margin: 0; text-align: center; text-indent: 0.34em; font: 600 0.7rem/1.2 var(--aaa-font-ui); letter-spacing: 0.34em; text-transform: uppercase; color: var(--aaa-gold); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
+/* Unterzeile in Kapitälchen, mittig unter der Kompass-Zierleiste des Lockups; Größe folgt der Logobreite, damit sie nie breiter als das Logo wird */
+.aaa-brand .aaa-tagline { margin: 0.3rem 0 0; white-space: nowrap; text-align: center; text-indent: 0.26em; font: 600 clamp(0.68rem, calc(var(--lw) * 0.046), 0.98rem)/1.2 var(--aaa-font-ui); font-variant-caps: all-small-caps; letter-spacing: 0.26em; text-transform: none; color: var(--aaa-gold); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
 .aaa-nav { position: relative; align-self: center; display: grid; gap: 0.15rem; width: min(25rem, 100%); padding: 0.6rem 0 0.6rem 1.7rem; }
 .aaa-nav::before { /* die feine Goldlinie */
   content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 1px;
@@ -576,29 +636,40 @@ html[data-fx='lite'] .aaa-panel { background: rgba(11, 14, 18, 0.95); }
 .aaa-main.intro .aaa-nav-item:nth-child(5) { animation-delay: 1s; }
 .aaa-main.intro .aaa-foot { animation: aaa-in 1.2s 1.2s ease both; }
 @keyframes aaa-text-sheen { from { background-position: -80% 0; } to { background-position: 120% 0; } }
-/* niedrige Bildschirme (bis 800 px Höhe, z. B. 1280 × 720): Krone, Abstände und Menüzeilen rücken enger, damit Menü und Fußleiste ohne Rollen sitzen */
+/* niedrige Bildschirme (bis 800 px Höhe, z. B. 1280 × 720): Lockup (über 22 vh), Abstände und Menüzeilen rücken enger, damit Menü und Fußleiste ohne Rollen sitzen */
 @media (max-height: 800px) {
   .aaa-main { padding-top: max(1.6rem, env(safe-area-inset-top, 0px)); }
-  .aaa-brand { --cw: min(clamp(175px, 19vw, 245px), 22.4vh); }
-  .aaa-brand .aaa-crown { --cmax: 22vh; }
-  .aaa-brand .crown-rule { margin: 0.42rem 0 0.5rem; }
   .aaa-nav-item { padding-block: 0.5rem; }
   .aaa-nav-item.first { padding-bottom: 0.6rem; }
   .pause-brand { --cw: min(clamp(110px, 12vw, 175px), 15vh); margin-bottom: 0.5rem; }
   .pause-brand .aaa-crown { --cmax: 15vh; }
   .pause-brand .crown-rule { margin: 0.25rem 0 0.3rem; }
 }
+/* Pause-Menü auf niedrigen Bildschirmen (bis 760 px Höhe, z. B. 1280 × 720): weniger Innenabstand und engere Knöpfe, damit oben und unten
+   36 px Luft zum Bildrand bleiben, ohne zu rollen (4.9.7b-Lockup) */
+@media (max-height: 760px) {
+  .screen:has(> .card.aaa > .pause-brand) { padding-block: 36px; }
+  .card.aaa:has(> .pause-brand) { padding: 0.95rem 1.6rem 0.9rem; }
+  .card.aaa:has(> .pause-brand) > .primary { padding-block: 0.62rem; }
+  .card.aaa:has(> .pause-brand) .menu-grid { gap: 6px; margin-top: 7px; }
+  .card.aaa:has(> .pause-brand) .menu-grid .secondary, .card.aaa:has(> .pause-brand) > .row .secondary { min-height: 38px; padding: 6px 12px; }
+  .card.aaa:has(> .pause-brand) > .row { margin-top: 6px; }
+}
 @media (max-width: 720px), (max-height: 560px) {
   .aaa-main { padding: max(1.2rem, env(safe-area-inset-top, 0px)) 1.2rem max(1rem, env(safe-area-inset-bottom, 0px)) 1.4rem; }
   .aaa-nav-item { font-size: 1.18rem; padding: 0.5rem 0.3rem 0.5rem 0; }
   .aaa-nav-item.first { font-size: 1.45rem; padding-bottom: 0.6rem; }
-  .aaa-brand { --cw: min(clamp(140px, 42vw, 190px), 19vh); }
-  .aaa-brand .aaa-tagline { font-size: 0.64rem; letter-spacing: 0.26em; text-indent: 0.26em; }
+  .aaa-brand { --lw: min(clamp(240px, 74vw, 340px), calc(22vh * 960 / 515)); }
+  .aaa-brand .aaa-tagline { letter-spacing: 0.24em; text-indent: 0.24em; }
   .pause-brand { --cw: min(clamp(120px, 34vw, 150px), 18vh); }
   .pause-brand .aaa-crown { --cmax: 18vh; }
   .aaa-main-shade { background: linear-gradient(90deg, rgba(5, 7, 10, 0.92), rgba(5, 7, 10, 0.5) 70%, rgba(5, 7, 10, 0.3)), linear-gradient(0deg, rgba(5, 7, 10, 0.8), transparent 40%); }
 }
-@media (prefers-reduced-motion: reduce) { .aaa-main.intro *, .aaa-main-fog, .aaa-brand::before, .aaa-trailer .tr-start::before, .aaa-trailer .tr-cta { animation: none !important; } .aaa-trailer .tr-cta { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .aaa-main.intro *, .aaa-main-fog, .aaa-brand .lk, .aaa-brand .lk *, .aaa-brand .lk *::before, .aaa-brand .lk *::after, .aaa-trailer .tr-start::before, .aaa-trailer .tr-cta { animation: none !important; }
+  .aaa-trailer .tr-cta { opacity: 1; }
+  .lk-sheen, .lk-sparks { display: none; }
+}
 
 /* ---------- Menükarten im AAA-Design (Einstellungen, Kompendium, Rückfragen, Mitwirkende) ---------- */
 
@@ -665,7 +736,10 @@ html[data-fx='lite'] .aaa-panel { background: rgba(11, 14, 18, 0.95); }
 .aaa-trailer .tr-play:focus-visible { outline: none; box-shadow: var(--aaa-focus); }
 /* flache Bildschirme (Handy quer): kleinere Krone, nur das Nötigste darunter */
 @media (max-height: 560px) {
-  .aaa-brand .crown-rule, .aaa-tagline { display: none; }
+  .aaa-tagline { display: none; }
+  /* Handy quer (z. B. 844 × 390): das Lockup bleibt lesbar, nie schmaler als 195 px */
+  .aaa-brand { --lw: max(195px, min(clamp(195px, 26vw, 420px), calc(24vh * 960 / 515))); }
+  .aaa-lockup { max-height: none; }
   .aaa-trailer .tr-start { --cw: min(clamp(8rem, 26vw, 23.75rem), 32vh); gap: 0.45rem; }
   .aaa-trailer .tr-crown { --cmax: 32vh; }
   .aaa-trailer .tr-play { width: 3.4rem; height: 3.4rem; }

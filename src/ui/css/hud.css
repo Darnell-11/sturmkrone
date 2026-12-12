@@ -175,7 +175,9 @@ html.touch .cap-fps { align-self: flex-start; }
 .cap-upkeep { display: flex; flex-wrap: wrap; gap: 0.2em 0.9em; margin-top: 0.3em; font: 600 0.74em var(--font-num); color: var(--ink-dim); text-shadow: 0 1px 2px #000, 0 0 7px rgba(0, 0, 0, 0.75); }
 .cap-upkeep b { color: var(--ink); font-weight: 700; }
 .cap-upkeep[data-level='1'] b { color: var(--gold-300); }
-.cap-upkeep[data-level='2'] span, .cap-upkeep[data-level='2'] b { color: var(--danger, #d65a4a); }
+/* Rückstand: klares Karmesin mit feinem dunklen Schatten (vorher dunkles --danger, das vor hellem Pflaster und Holz absoff) */
+.cap-upkeep[data-level='2'] span, .cap-upkeep[data-level='2'] b { color: var(--hud-alarm); text-shadow: 0 1px 3px rgba(4, 6, 8, 0.95); }
+.cap-upkeep[data-level='2'] b { color: var(--hud-alarm-hi); }
 
 /* ---------- Schiffstafel (nur auf See): dieselbe geschmiedete Sprache, links eine Altgold-Reling-Linie; Kurs, Wind und Fahrt in einer Zeile ---------- */
 /* 4.9.7b: die Tafel nimmt den Zeiger an (sonst kam weder Überfahren noch Antippen an und die Erklärung blieb immer verborgen) */

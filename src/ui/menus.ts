@@ -20,7 +20,7 @@ import type { YardView } from '../world/seaWorld';
 import { EVO_UPKEEP_MAX } from '../data/balanceConfig';
 import { esc } from './dom';
 import { gaugeHtml, goldLine, sliderHtml, tierBadge, toggleHtml } from './components';
-import { aaaCrown } from './aaaCrown';
+import { aaaCrown, aaaLockup } from './aaaCrown';
 import { AaaMotes } from './aaaAtmos';
 import { IntroTrailer, trailerAvailable } from './introTrailer';
 import { trailerLength } from '../data/introTrailer';
@@ -299,7 +299,7 @@ export class Menus {
     this.open(
       `<div class="aaa-main${intro ? ' intro' : ''}">
         <div class="aaa-main-shade" aria-hidden="true"></div><div class="aaa-main-fog" aria-hidden="true"></div>
-        <header class="aaa-brand"><h1 class="sr-only">Sturmkrone</h1>${aaaCrown()}<i class="crown-rule" aria-hidden="true"></i><p class="aaa-tagline">Ein Piratenabenteuer auf hoher See</p></header>
+        <header class="aaa-brand"><h1 class="sr-only">Sturmkrone</h1>${aaaLockup()}<p class="aaa-tagline">Ein Piratenabenteuer auf hoher See</p></header>
         <nav class="aaa-nav" aria-label="Hauptmenü">
           ${first}
           <button class="aaa-nav-item" data-a="chars"><span class="lead">Charaktere</span><small>${used} von ${slots.length} Plätzen belegt</small></button>

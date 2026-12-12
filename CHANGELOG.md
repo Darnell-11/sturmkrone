@@ -1,5 +1,19 @@
 # Was ist neu
 
+## 4.9.7b-Lockup – Titel-Lockup im Hauptmenü, Glanz, Kronenlicht, Funken (12.12.2026)
+
+**Was du siehst**
+- **Neues Titel-Logo im Hauptmenü:** das breite Sturmkrone-Lockup (Kristallkrone, Drachen-Medaillon, Schriftzug STURMKRONE und Kompass-Zierleiste) steht links bündig auf der goldenen Linie des Menüs (280 – 420 px breit, nie höher als 22 % der Bildhöhe), mit warmem Tiefenschatten vor dem Abendhimmel; darunter in Kapitälchen „Ein Piratenabenteuer auf hoher See“. Pause, Trailer-Startbild, Lader und Symbole behalten die freigestellte Krone.
+- **Lebendiges Logo, ruhig und erhaben:** ein schmaler, schräger Goldglanz wandert alle 6,2 s in 1,4 s von S bis E über Schriftzug und Krone – nur auf dem Logo selbst, nie im Himmel; hinter Mittelspitze und Drachenkopf atmet ein weiches Altgold-Licht (5,5 s), die Kristallspitzen schimmern leise, sechs winzige Goldfunken steigen langsam aus der Krone. Beim Öffnen setzt sich das Logo einmal sanft (1,02 → 1,00). Wer „Bewegung reduzieren“ eingestellt hat, sieht das Logo still; im Spiel läuft keine dieser Animationen weiter.
+- **Sold-Rückstand im HUD** (Zeile unter Gold und Klasse) in klarem Karmesin mit dunklem Schatten – auch vor hellem Pflaster und Holz lesbar (im Farbenblind-Modus orange).
+- **Pause-Menü bei 1280 × 720** mit engeren Knöpfen und weniger Innenrand: oben und unten bleiben 71 px Luft, nichts rollt.
+- **Handy quer:** das Lockup bleibt mindestens 195 px breit.
+
+**Technik**
+- `public/sturmkrone_lockup.webp` (960 × 515, 67,2 KB, Alpha) aus der Rohdatei mit Alpha-Kanal über `py scripts/build-icons.py --lockup …` (Entsäumen wie bei der Krone, danach werden halbdurchsichtige Randpixel nach Verkleinern und Weichzeichnen erneut gedeckelt: 0 fast weiße Pixel mit Alpha < 200, Ecken Alpha 0); die Rohdatei liegt nicht mehr in `public/`. `ui/aaaCrown.ts` `aaaLockup()`; CSS in `aaa.css` (Abschnitt „Titel-Lockup“: `.aaa-lockup`, `.lk-glow`, `.lk-sheen` mit `mask-image: var(--lk-src)` + `mix-blend-mode: screen`, `.lk-sparks`), alle Logo-Keyframes nur `transform`/`opacity`. Pause: Block `@media (max-height: 760px)`. HUD: `--hud-alarm`/`--hud-alarm-hi` in `tokens.css`.
+- Prüfung (Build, Chromium): Lockup-Kante x = 57,6 px = Goldachse der Navigation (1440 × 900 und 1280 × 720), kein Rollen bei 1440 × 900, 1280 × 720 und 390 × 844 (das Querformat 844 × 390 rollt wie bisher, weil die Menüpunkte nicht in 390 px Höhe passen); Glanz-Differenz Phase A 10 448 / Phase B 4 461 geänderte Pixel, 0 außerhalb der Logo-Silhouette; im Hafen 0 Logo-Animationen; 0 neue Shader (Programme 87 / 98 / 110), 0 Bytes Hafen vor dem Start, Hafen-RAM 658 MB, 0 Fehler, 0 HTTP ≥ 400, 655 / 655 geschützte Dateien bit-gleich.
+- Messwerte Zeit (GPU frei): **Warmstart 4,58 | 4,55 | 4,54 s** (dazu 5,53 – 5,62 s in einer zweiten Reihe), Bildzeiten Markt 6,6, Kai 7,1 – 7,3, Steg 7,2 – 7,5, Steg-Bar 7,0 – 7,4, Taverne 5,1 – 5,4, Kathedrale 5,3 – 5,5 ms (alle ≤ 13,5 ms), Hafen-RAM 651 MB, Programme 87 / 98 / 109. Unter fremder GPU-Last (ein Spiel lief nebenher, 100 %) lagen beide Fassungen im Wechsel bei rund 6 s (neu 6,03 – 6,07 s, vorher 6,16 – 6,58 s): das Lockup kostet keine Startzeit.
+
 ## 4.9.7b-Logo – die freigestellte Sturmkrone statt Medaillon, weiche HUD-Kante (12.12.2026)
 
 **Was du siehst**
