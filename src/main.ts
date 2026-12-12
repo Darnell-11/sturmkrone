@@ -24,6 +24,7 @@ import './ui/css/social.css';
 import './ui/css/theme.css';
 import './ui/css/editor.css';
 import './ui/css/aaa.css';
+import './ui/css/surface.css';
 import { Game } from './core/game';
 import { WebGLUnavailableError } from './render/renderer';
 import { loadArchModels, loadEnvModels } from './world/envModels';

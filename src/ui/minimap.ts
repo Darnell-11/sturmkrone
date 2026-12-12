@@ -340,13 +340,41 @@ export function drawMiniMap(ctx: CanvasRenderingContext2D, size: number, islands
   ctx.rotate(-(m.player.heading - rot));
   chartPlayer(ctx);
   ctx.restore();
-  // Himmelsrichtungen am Rand drehen mit der Karte (Osten liegt in dieser Welt bei −x)
-  ctx.font = "600 9px 'Barlow Semi Condensed', sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const [t, ang, col] of [['N', 0, CHART.goldHi], ['O', Math.PI / 2, CHART.labelDim], ['S', Math.PI, CHART.labelDim], ['W', -Math.PI / 2, CHART.labelDim]] as const) {
-    const rr = size / 2 - 9;
-    ctx.fillStyle = col;
-    ctx.fillText(t, size / 2 + Math.sin(rot + ang) * rr, size / 2 - Math.cos(rot + ang) * rr);
+  // Rand (4.9.7b-Polish): dunkler Ring mit feiner Gradskala, die mit der Karte dreht (Osten liegt in dieser Welt bei −x), Himmelsrichtungen
+  // und eine spitze Nordnadel in Altgold. Der geschmiedete Messingring selbst liegt als SVG um den Knopf (`Hud`, `.mini-bezel`) und dreht nicht mit.
+  const R = size / 2;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(R, R, R - 1, 0, Math.PI * 2); ctx.arc(R, R, R - 8, 0, Math.PI * 2, true);
+  ctx.fillStyle = 'rgba(4, 7, 11, 0.7)'; ctx.fill('evenodd');
+  ctx.beginPath(); ctx.arc(R, R, R - 8, 0, Math.PI * 2); ctx.lineWidth = 0.8; ctx.strokeStyle = 'rgba(194, 155, 87, 0.55)'; ctx.stroke();
+  // Teilstriche: alle 5° fein, alle 10° mittel, alle 30° lang (Kompasswinkel im Uhrzeigersinn von Norden, Karte um `rot` gedreht)
+  for (const [step, len, col, w] of [[5, 2.2, 'rgba(226, 196, 138, 0.34)', 0.6], [10, 3.6, 'rgba(226, 196, 138, 0.62)', 0.8], [30, 5.4, 'rgba(240, 217, 164, 0.9)', 1]] as const) {
+    ctx.beginPath();
+    for (let d = 0; d < 360; d += step) {
+      if (step === 5 && d % 10 === 0) continue;
+      if (step === 10 && d % 30 === 0) continue;
+      const a = rot + (d * Math.PI) / 180, sa = Math.sin(a), ca = Math.cos(a);
+      ctx.moveTo(R + sa * (R - 1.8), R - ca * (R - 1.8)); ctx.lineTo(R + sa * (R - 1.8 - len), R - ca * (R - 1.8 - len));
+    }
+    ctx.lineWidth = w; ctx.strokeStyle = col; ctx.stroke();
   }
+  ctx.font = "600 9px 'Barlow Semi Condensed', sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 2.2; ctx.strokeStyle = 'rgba(4, 7, 11, 0.85)'; ctx.lineJoin = 'round';
+  for (const [t, ang] of [['O', Math.PI / 2], ['S', Math.PI], ['W', -Math.PI / 2]] as const) {
+    const lx = R + Math.sin(rot + ang) * (R - 15), ly = R - Math.cos(rot + ang) * (R - 15);
+    ctx.fillStyle = CHART.labelDim; ctx.strokeText(t, lx, ly); ctx.fillText(t, lx, ly);
+  }
+  // Nordnadel: Spitze am Rand, links dunklere Facette; dahinter ein kleines N
+  ctx.translate(R, R); ctx.rotate(rot);
+  ctx.beginPath(); ctx.moveTo(0, -(R - 1.2)); ctx.lineTo(3.5, -(R - 8.6)); ctx.lineTo(0, -(R - 11.6)); ctx.lineTo(-3.5, -(R - 8.6)); ctx.closePath();
+  ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(4, 7, 11, 0.92)'; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, -(R - 1.2)); ctx.lineTo(3.5, -(R - 8.6)); ctx.lineTo(0, -(R - 11.6)); ctx.closePath(); ctx.fillStyle = '#f3deae'; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0, -(R - 1.2)); ctx.lineTo(-3.5, -(R - 8.6)); ctx.lineTo(0, -(R - 11.6)); ctx.closePath(); ctx.fillStyle = '#a5814a'; ctx.fill();
+  ctx.font = "700 9.5px 'Barlow Semi Condensed', sans-serif"; ctx.lineWidth = 2.4;
+  ctx.save(); ctx.translate(0, -(R - 18.4)); ctx.rotate(-rot);
+  ctx.fillStyle = CHART.goldHi; ctx.strokeText('N', 0, 0); ctx.fillText('N', 0, 0);
+  ctx.restore();
+  ctx.restore();
   ctx.textBaseline = 'alphabetic';
 }
 

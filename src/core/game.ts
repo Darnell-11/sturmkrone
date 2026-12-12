@@ -94,7 +94,6 @@ function loadEditorModule(): Promise<EditorModule> {
   return (editorLoading ??= import('../ui/editor').then((m) => (editorModule = m)));
 }
 import { Hud, type SeaView } from '../ui/hud';
-import { HelmDial } from '../ui/helmDial';
 import { SectorBanner } from '../ui/sectorBanner';
 import { EdgeWarning } from '../ui/edgeWarning';
 import { Menus } from '../ui/menus';
@@ -315,7 +314,6 @@ export class Game {
   private compass!: Compass;
   /** 4.6J: Ziel-Fenster (Target Frame) unter dem Kompass */
   private targetFrame!: TargetFrame;
-  private helm!: HelmDial;
   /** 4.8A: MMO-Schicht – Client, Transport (lokaler Shard oder Server) und ihre Anzeigen */
   private mmo: MmoClient | null = null;
   private mmoTransport: MmoTransport | null = null;
@@ -473,7 +471,6 @@ export class Game {
     this.markers = new NpcMarkers(uiRoot);
     this.partyPlates = new PartyPlates(uiRoot);
     this.raidPanel = new RaidPanel(zone.ml);
-    this.helm = new HelmDial(zone.bl);
     // 4.8A: Gruppenfenster (links), Einladung und Kriegsausbruch (oben Mitte), Chat (unten links), Rechtsklick-Menü und Betrachten
     this.partyUi = new PartyFrames(zone.ml);
     this.partyUi.onPick = (id) => { this.targetPlayer(id); };
@@ -1013,10 +1010,8 @@ export class Game {
         const sh = this.world.ship;
         const sailing = this.world.mode === 'sail';
         this.hud.setSea(sailing ? this.seaView(sh) : null);
-        // Steuerkompass (Kurs und Wind) und Sektor-Einblendung beim Überqueren einer Grenze
+        // Sektor-Einblendung beim Überqueren einer Grenze (Kurs, Wind und Fahrt stehen seit 4.9.7b-Polish in der Schiffstafel: `seaView`)
         const where = sectorLabel(this.world.playerPos.x, this.world.playerPos.z);
-        this.helm.setVisible(sailing);
-        if (sailing) this.helm.update({ heading: sh.heading, windRel: this.world.env.windDir - sh.heading, wind: this.world.env.weather.p.wind, sector: where });
         this.sectorBanner.update(sailing && !this.world.raid ? where : null);
         this.edgeWarning.update(sailing && !this.world.raid ? this.world.edgeWarning : null);
         {
@@ -3076,6 +3071,8 @@ export class Game {
       reloadL: sh.reloadL / this.world.reloadTime, reloadR: sh.reloadR / this.world.reloadTime, fire: sh.fire > 0,
       repair: sh.sim.repair ? 1 - sh.sim.repair.left / sh.sim.repair.total : null,
       sailors: pools.matrosen ?? { n: 0, max: 0 }, troops, tip: shipTooltip(sh.sim),
+      // Kurs, Wind (Richtung relativ zum Bug, Stärke) und Fahrt: ersetzen den früheren runden Steuerkompass unten links
+      nav: { heading: sh.heading, windRel: this.world.env.windDir - sh.heading, wind: this.world.env.weather.p.wind, speed: sh.speed },
       ...this.seaFlowView(sh),
     };
   }
@@ -6667,8 +6664,9 @@ export class Game {
   private mmoTabId(): string { return mmoTabId(); }
 
   /**
-   * 4.8A: Chat und Gruppenfenster nach Bedienart legen – zu Fuß am Fuß der linken Mitte (über der Kampfleiste), auf See neben dem Steuerkompass
-   * (die Schiffstafel nimmt dort die linke Spalte ein) und das Gruppenfenster kompakt; am Handy bleibt der Chat ein Knopf in der linken Mitte.
+   * 4.8A: Chat und Gruppenfenster nach Bedienart legen – zu Fuß am Fuß der linken Mitte (über der Kampfleiste), auf See am PC ruhig unten links
+   * (seit 4.9.7b-Polish ohne Steuerkompass; die Schiffstafel nimmt die linke Spalte oben ein) und das Gruppenfenster kompakt; am Handy bleibt
+   * der Chat ein Knopf in der linken Mitte.
    */
   private dockSocial(m: SeaMode) {
     const sea = m === 'sail' && !document.documentElement.classList.contains('touch');

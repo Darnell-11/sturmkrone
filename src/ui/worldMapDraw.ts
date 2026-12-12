@@ -242,6 +242,55 @@ function megaLabel(ctx: CanvasRenderingContext2D, i: IslandDef, known: boolean):
   if (sx - rr - 8 - hw * 2 > 8) label(ctx, FONT_MEGA, i.name, sx - rr - 8 - hw, sy + 5, fill);
 }
 
+// ---------- Kartenschmuck (4.9.7b-Polish): Rumbenlinien und Kompassrose wie auf der Seekarte eines Kapitäns ----------
+
+const TAU = Math.PI * 2;
+const RHUMB_HUBS = 16, RHUMB_LINES = 16;
+
+/** Rumbenlinien einer Portolankarte: 16 Knotenpunkte auf einem Ring, von jedem 16 feine Linien (ein Pfad, ein Strich), auf die Welt zugeschnitten */
+function drawRhumbs(ctx: CanvasRenderingContext2D) {
+  const hubR = PLAYABLE_RADIUS * 0.46, len = PLAYABLE_RADIUS * 1.9;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(mx(0), my(0), WORLD_RADIUS * S, 0, TAU); ctx.clip();
+  ctx.beginPath();
+  for (let h = 0; h < RHUMB_HUBS; h++) {
+    const ha = (h / RHUMB_HUBS) * TAU, hx = Math.sin(ha) * hubR, hz = Math.cos(ha) * hubR;
+    for (let l = 0; l < RHUMB_LINES; l++) {
+      const la = (l / RHUMB_LINES) * TAU;
+      ctx.moveTo(mx(hx), my(hz)); ctx.lineTo(mx(hx + Math.sin(la) * len), my(hz + Math.cos(la) * len));
+    }
+  }
+  ctx.strokeStyle = 'rgba(194,155,87,0.085)'; ctx.lineWidth = 0.7; ctx.stroke();
+  ctx.restore();
+}
+
+/** Kompassrose: Doppelring mit 32 Teilstrichen, Strahlenstern (vier lange, vier kurze Spitzen, je zur Hälfte hell und dunkel) und Nordzeichen */
+function drawRose(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
+  ctx.save(); ctx.translate(cx, cy);
+  ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(194,155,87,0.55)';
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = 'rgba(194,155,87,0.3)';
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.84, 0, TAU); ctx.stroke();
+  ctx.beginPath();
+  for (let k = 0; k < 32; k++) {
+    const a = (k / 32) * TAU, sn = Math.sin(a), cs = -Math.cos(a), r0 = r * (k % 4 === 0 ? 0.84 : k % 2 === 0 ? 0.9 : 0.94);
+    ctx.moveTo(sn * r0, cs * r0); ctx.lineTo(sn * r, cs * r);
+  }
+  ctx.strokeStyle = 'rgba(194,155,87,0.5)'; ctx.stroke();
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * TAU, long = k % 2 === 0, tip = r * (long ? 0.8 : 0.5), w = r * (long ? 0.12 : 0.085);
+    const sx = Math.sin(a), sy = -Math.cos(a), px = -sy, py = sx;
+    ctx.beginPath(); ctx.moveTo(sx * tip, sy * tip); ctx.lineTo(px * w, py * w); ctx.lineTo(0, 0); ctx.closePath();
+    ctx.fillStyle = 'rgba(226,196,138,0.66)'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(sx * tip, sy * tip); ctx.lineTo(-px * w, -py * w); ctx.lineTo(0, 0); ctx.closePath();
+    ctx.fillStyle = 'rgba(104,80,38,0.7)'; ctx.fill();
+  }
+  ctx.fillStyle = '#e2c48a'; ctx.beginPath(); ctx.arc(0, 0, r * 0.05, 0, TAU); ctx.fill();
+  ctx.font = `400 ${Math.round(r * 0.34)}px 'IM Fell English SC', Georgia, serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  ctx.lineWidth = 3; ctx.strokeStyle = CHART.ink; ctx.strokeText('N', 0, -r - 3); ctx.fillStyle = CHART.goldHi; ctx.fillText('N', 0, -r - 3);
+  ctx.restore();
+}
+
 /** Vollbild-Weltkarte */
 export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number, dpr: number, v: WorldView, d: WorldMapData, st: MapDrawState) {
   W = w; H = h; CX = v.cx; CZ = v.cz; S = v.scale;
@@ -260,6 +309,9 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
   // Bedienelemente (Leisten, Legenden, Knöpfe) halten ihre Fläche frei: Namen darunter wären verdeckt
   const ch = st.chrome;
   if (ch) for (let k = 0; k + 3 < ch.length; k += 4) placer.tryPlace(ch[k], ch[k + 1], ch[k + 2], ch[k + 3], 0);
+  // Kompassrose unten rechts (nur auf großen Flächen): ihre Fläche bleibt frei von Namen
+  const roseR = Math.max(36, Math.min(70, Math.min(w, h) * 0.075)), roseX = w - 40 - roseR, roseY = h - 52 - roseR, rose = w >= 760 && h >= 560;
+  if (rose) placer.tryPlace(roseX - roseR - 8, roseY - roseR - 26, roseX + roseR + 8, roseY + roseR + 8, 0);
 
   // Gitternetz alle 500 m (ab genug Zoom)
   ctx.strokeStyle = CHART.grid; ctx.lineWidth = 1;
@@ -325,6 +377,8 @@ export function drawWorldMap(ctx: CanvasRenderingContext2D, w: number, h: number
     ctx.beginPath(); ctx.arc(mx(r.x), my(r.z), r.r * S, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = r.color + '55'; ctx.lineWidth = 1.2; ctx.stroke();
   }
+  drawRhumbs(ctx);
+  if (rose) drawRose(ctx, roseX, roseY, roseR);
   if (L.sectors) {
     // Namen der Mächte im Kuchenstück: an der ersten freien Stelle neben der Mittellinie (nicht über Mega-Inseln, Festungen und Bedienelementen, 4.3.6).
     // In der Gesamtansicht halten sie ihren Platz frei; nah herangezoomt sind sie nur noch Wasserzeichen, über die kleinere Namen laufen dürfen

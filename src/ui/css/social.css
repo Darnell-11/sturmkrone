@@ -4,13 +4,13 @@
    ========================================================================== */
 
 /* ---------- Chat ----------
-   Am Fuß der linken Mittelzone (`ml`): über Steuerkompass und Kampfleiste, unter dem Gruppenfenster. Die Spalte kann schmal sein (breite
+   Am Fuß der linken Mittelzone (`ml`): über der Kampfleiste, unter dem Gruppenfenster. Die Spalte kann schmal sein (breite
    Kampfleiste in der Mitte) – der Chat behält seine Breite und schrumpft nur in der Höhe (Verlauf scrollt). */
 .hud-chat { margin-top: auto; flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; position: relative; width: min(26em, 40vw); font-size: 0.8em; pointer-events: none; }
 .hud-chat .chat-box { min-height: 0; }
-/* auf See (PC): über dem Steuerkompass am unteren Rand (4.9.7b: daneben lief er unter die Fähigkeitsleiste oder wurde auf ein Wort je Zeile gequetscht) */
+/* auf See (PC): ruhig am unteren Rand der linken Spalte (seit 4.9.7b-Polish ohne Steuerkompass; die Kurs-, Wind- und Fahrtanzeige steht in der Schiffstafel oben) */
 .hud-bl.with-chat { flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 0.5em; }
-.hud-bl.with-chat .hud-chat { order: -1; margin-top: 0; width: min(24em, 30vw); flex: 0 1 auto; }
+.hud-bl.with-chat .hud-chat { order: -1; margin-top: 0; width: min(24em, 30vw, max(13em, calc(50vw - 39.5em - 16px))); flex: 0 1 auto; } /* endet vor dem Flügel der Fähigkeitsleiste (4.9.7b-Polish) */
 /* linke Mitte: Inhalt nie über die obere Kante schieben (Gruppenfenster oben, Chat unten) */
 .hud-ml { justify-content: safe center; }
 .hud-ml .hud-party { margin-bottom: auto; }
@@ -31,7 +31,7 @@
 .hud-chat .chat-in { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; padding: 0.2em 0; }
 .hud-chat .chat-send { flex: none; border: 0; background: none; color: var(--gold-200); padding: 0 0.2em; }
 
-/* Handy: eingeklappt als kleiner Knopf, ausgeklappt als Fenster über dem Steuerkompass (nie über den Touch-Knöpfen) */
+/* Handy: eingeklappt als kleiner Knopf, ausgeklappt als Fenster am Fuß der linken Spalte (nie über den Touch-Knöpfen) */
 html.touch .hud-chat { width: auto; font-size: 0.82em; align-self: flex-start; }
 html.touch .hud-chat .chat-pill { display: inline-flex; align-items: center; gap: 0.35em; pointer-events: auto; padding: 0.3em 0.7em; border-radius: 999px; border: 1px solid var(--glass-edge); background: rgba(11, 14, 18, 0.62); color: var(--ink); font: 700 0.9em var(--font-text); }
 html.touch .hud-chat .chat-unread { min-width: 1.4em; padding: 0 0.35em; border-radius: 999px; background: var(--danger); color: #fff; font: 700 0.8em var(--font-num); text-align: center; }

@@ -49,16 +49,16 @@ describe('4.9.7a · Designsystem: eine Quelle der Farben', () => {
       expect(grads.length, f).toBeGreaterThan(0);
       for (const g of grads) expect(g, f).toMatch(/gradientUnits="userSpaceOnUse"/);
     }
-    // 4.9.7b: das Emblem ist das Bild der Leviathan-Krone (kein Linien-Wappen mehr) – keine Verläufe mit Hüllbox-Koordinaten
-    expect(src('ui/aaaEmblem.ts')).not.toMatch(/gradientUnits="objectBoundingBox"/);
-    expect(src('ui/aaaEmblem.ts')).toContain('sturmkrone_emblem.webp');
+    // 4.9.7b-Logo: das Logo ist die freigestellte Krone als Bild (kein Linien-Wappen, kein Medaillon) – keine Verläufe mit Hüllbox-Koordinaten
+    expect(src('ui/aaaCrown.ts')).not.toMatch(/gradientUnits="objectBoundingBox"/);
+    expect(src('ui/aaaCrown.ts')).toContain('sturmkrone_crown.webp');
     // 4.9.7a-Boot: der Boot-Lader zeigt das Key Art statt eines Linien-Wappens – in index.html steht kein Verlauf mit Hüllbox-Koordinaten
     const boot = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
     expect(boot).not.toMatch(/gradientUnits="objectBoundingBox"/);
   });
 
   it('die Stylesheets des Vor-Spiels sind syntaktisch sauber (kein verirrtes Zeichen vor einem Selektor, Klammern ausgeglichen)', () => {
-    for (const f of ['aaa', 'theme', 'screens', 'creation', 'editor']) {
+    for (const f of ['aaa', 'surface', 'theme', 'screens', 'creation', 'editor']) {
       const css = src(`ui/css/${f}.css`).replace(/\/\*[\s\S]*?\*\//g, '');
       expect(css, `${f}.css: Klammern`).toSatisfy((t: string) => (t.match(/\{/g) ?? []).length === (t.match(/\}/g) ?? []).length);
       expect(css, `${f}.css: Zeichen vor Selektor`).not.toMatch(/^\s*["'`][.#a-z]/m);

@@ -15,7 +15,7 @@ export interface TouchButtonDef {
 // 4.91: volle Klassen-Leiste am Steuer – fünf Plätze im Bogen über den Kanonen; der Seiten-Knopf wechselt auf ihnen zwischen Formen
 // 1 – 5, Formen 6 – 10 (`TOUCH_SEA_PAGE2`) und den vier Geistes-Faji (`TOUCH_SEA_PAGE3`, `helmGeist1–4`), daneben der Ultimate-Knopf. Die
 // alten Faji-Techniken F1 – F3 lernt man seit 4.7B nicht mehr (zu Fuß gab es für sie schon keinen Knopf). Die Gruppe bleibt unter der
-// Kontextplakette („Ruder verlassen“, Hochformat ab 264 px) und rechts vom Steuerkompass; kein Knopf überlappt (tests/phase491…).
+// Kontextplakette („Ruder verlassen“, Hochformat ab 264 px) und rechts vom Chat-Knopf unten links; kein Knopf überlappt (tests/phase491…).
 export const TOUCH_SEA: TouchButtonDef[] = [
   { action: 'attack', label: 'Feuer', size: 88, right: 18, bottom: 26, color: 'seal' },
   { action: 'fireLeft', label: 'Links', size: 62, right: 118, bottom: 22, color: 'seal' },

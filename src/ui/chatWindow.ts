@@ -1,7 +1,7 @@
-// Phase 4.8A – Mehrkanal-Chat unten links (am Fuß der linken Mittelzone, über Steuerkompass und Kampfleiste): kompakt und halbtransparent, Farbe je Kanal (Sagen weiß, Gruppe hellblau, Flüstern magenta, Welt
+// Phase 4.8A – Mehrkanal-Chat unten links (am Fuß der linken Mittelzone, über der Kampfleiste; auf See am unteren Rand der linken Spalte): kompakt und halbtransparent, Farbe je Kanal (Sagen weiß, Gruppe hellblau, Flüstern magenta, Welt
 // gold), klickbare Namen (Linksklick: Flüstern, Rechtsklick oder langer Druck: Spielermenü). Eingabe öffnet sich mit Eingabe-Taste (wenn
 // keine Handlung ansteht), „/“ (mit Befehl) oder Taste R (Antwort auf ein frisches Flüstern); Esc schließt. Am Handy eingeklappt als kleiner
-// Knopf mit Zähler für ungelesene Zeilen – ausgeklappt liegt das Fenster über dem Steuerkompass, nie über den Touch-Knöpfen.
+// Knopf mit Zähler für ungelesene Zeilen – ausgeklappt liegt das Fenster am Fuß der linken Spalte, nie über den Touch-Knöpfen.
 // Texte der Mitspieler landen nur als `textContent` im DOM (kein HTML aus dem Netz).
 import { CHAT_DEF, linePrefix, type ChatLine } from '../social/chat';
 
@@ -198,7 +198,7 @@ export class ChatWindow {
 
   setVisible(on: boolean) { this.el.hidden = !on; if (!on) this.close(); }
 
-  /** In eine andere HUD-Zone umhängen (zu Fuß: Fuß der linken Mitte; auf See neben dem Steuerkompass) */
+  /** In eine andere HUD-Zone umhängen (zu Fuß: Fuß der linken Mitte; auf See am Fuß der linken Spalte) */
   dock(zone: HTMLElement) {
     if (this.el.parentElement === zone) return;
     this.el.parentElement?.classList.remove('with-chat');

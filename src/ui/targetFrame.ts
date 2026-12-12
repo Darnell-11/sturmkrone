@@ -25,7 +25,7 @@ export class TargetFrame {
 
   constructor(parent: HTMLElement) {
     const el = document.createElement('div');
-    el.className = 'hud-target';
+    el.className = 'hud-target aaa-surface aaa-slim';
     el.hidden = true;
     el.setAttribute('role', 'status');
     el.innerHTML = '<i class="tf-crest"></i><div class="tf-main"><div class="tf-top"><b class="tf-name"></b><span class="tf-lvl"></span><em class="tf-rel"></em></div>'

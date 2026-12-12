@@ -1,6 +1,6 @@
 import { esc } from './dom';
 import { fmtDist, fmtInt, fmtPct } from '../core/format';
-import { clamp01 } from '../core/mathUtil';
+import { clamp01, wrapAngle } from '../core/mathUtil';
 import { COMMANDS, type CommandState } from '../data/troops';
 import { FLEET_ORDERS, type FleetOrder } from '../data/playerFleet';
 import { AMMO, AMMO_IDS, type AmmoId } from '../data/ships';
@@ -15,7 +15,7 @@ export interface HudRegions {
   tr: HTMLElement;
   /** links Mitte: Belagerungstafel */
   ml: HTMLElement;
-  /** unten links: Steuerkompass */
+  /** unten links: Chat (seit 4.9.7b-Polish ohne Steuerkompass – Kurs, Wind und Fahrt stehen in der Schiffstafel) */
   bl: HTMLElement;
   /** unten Mitte: Kontextplakette, Befehle, Leisten */
   bc: HTMLElement;
@@ -43,6 +43,11 @@ export interface SeaView {
   sailors: { n: number; max: number };
   troops: { n: number; max: number } | null;
   tip: string;
+  /**
+   * Kurs, Wind und Fahrt (seit 4.9.7b-Polish in der Schiffstafel, ersetzen den runden Steuerkompass): `heading` = Weltwinkel des Schiffs, `windRel` = Windrichtung
+   * relativ zum Bug (die Pfeilspitze zeigt, wohin der Wind weht), `wind` = Stärke 0 … 1, `speed` = Fahrt in m/s
+   */
+  nav: { heading: number; windRel: number; wind: number; speed: number };
   /**
    * Meeresströmung (Phase 4.3C): Name, Bonus auf die Fahrt (0 … 0,35, nur in Strömungsrichtung) und Richtung der Strömung relativ zum Bug (rad, 0 = mit
    * dem Schiff); null = keine Strömung
@@ -72,6 +77,12 @@ const CTX_KINDS: [RegExp, string][] = [
 const ctxKind = (label: string) => CTX_KINDS.find(([re]) => re.test(label))?.[1] ?? 'plain';
 
 const COIN = '<i class="coin" aria-hidden="true"></i>';
+/** Wappen-Medaillon der Kapitänstafel: die Krone steht als Maske in hud.css (`.crest-ico`), Stufe und Rahmen sind reines CSS */
+const CREST = '<i class="crest-ico"></i>';
+/** Lünette der Minikarte: geschmiedeter Messing-/Eisenring mit Nieten und fester Kursmarke oben (reines SVG, nichts davon dreht sich) */
+const BEZEL = '<svg class="mini-bezel" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><defs><linearGradient id="hudBzG" x1="0.1" y1="0.04" x2="0.9" y2="0.96"><stop offset="0" stop-color="#f1dba8"/><stop offset=".3" stop-color="#b38d4f"/><stop offset=".55" stop-color="#5a4527"/><stop offset=".78" stop-color="#c7a160"/><stop offset="1" stop-color="#6f562c"/></linearGradient></defs><circle class="bz-o" cx="50" cy="50" r="49.3"/><circle class="bz-ring" cx="50" cy="50" r="46" stroke="url(#hudBzG)"/><circle class="bz-hl" cx="50" cy="50" r="48.2"/><circle class="bz-in" cx="50" cy="50" r="43.4"/><circle class="bz-hair" cx="50" cy="50" r="42.9"/><path class="bz-lub" d="M46.2 6.8 53.8 6.8 50 14.4Z"/><circle class="bz-rivet" cx="50" cy="4" r="1.15"/><circle class="bz-rivet" cx="96" cy="50" r="1.15"/><circle class="bz-rivet" cx="82.5" cy="17.5" r="1.15"/><circle class="bz-rivet" cx="82.5" cy="82.5" r="1.15"/></svg>';
+const CARDINALS = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
+const KNOTS_PER_MS = 1.944;
 
 export class Hud {
   readonly root: HTMLElement;
@@ -93,6 +104,8 @@ export class Hud {
   private hullVal!: HTMLElement; private sailVal!: HTMLElement; private crewVal!: HTMLElement; private repVal!: HTMLElement;
   private shipCrew!: HTMLElement; private shipFire!: HTMLElement; private shipTip!: HTMLElement;
   private shipFlow!: HTMLElement; private shipCell!: HTMLElement;
+  private navEl!: HTMLElement; private navDeg!: HTMLElement; private navCard!: HTMLElement; private navArrow!: HTMLElement; private navPips!: HTMLElement; private navSpd!: HTMLElement;
+  private lvEl!: HTMLElement;
   private gunL!: HTMLElement; private gunR!: HTMLElement; private ammoEl!: HTMLElement;
   // Rechts oben
   private mini!: HTMLCanvasElement; private questEl!: HTMLElement; private arrowEl!: HTMLElement; private badge!: HTMLElement;
@@ -122,26 +135,33 @@ export class Hud {
     this.root.hidden = true;
     this.root.innerHTML = `
       <div class="hud-tl">
-        <section class="hud-cap panel" aria-label="Kapitän">
-          <header class="cap-head"><b class="cap-name"></b><span class="cap-sub"></span><i class="cap-team" hidden></i></header>
-          <div class="cap-gauges">
-            <div class="gauge hp" title="Leben"><i class="lag"></i><i class="fill"></i><em class="gv"></em></div>
-            <div class="gauge st" title="Ausdauer" hidden><i class="lag"></i><i class="fill"></i></div>
-            <div class="gauge fj" title="Faji"><i class="fill"></i><em class="gv"></em></div>
-            <div class="gauge xp thin" title="Erfahrung"><i class="fill"></i></div>
+        <section class="hud-cap" aria-label="Kapitän">
+          <div class="cap-crest">${CREST}<b class="cap-lv" title="Stufe"></b></div>
+          <div class="cap-main">
+            <header class="cap-head"><b class="cap-name"></b><span class="cap-sub"></span><i class="cap-team" hidden></i></header>
+            <div class="cap-gauges">
+              <div class="gauge fbar hp" title="Leben"><span class="trk"><i class="lag"></i><i class="fill"></i></span><em class="gv"></em></div>
+              <div class="gauge fbar st" title="Ausdauer" hidden><span class="trk"><i class="lag"></i><i class="fill"></i></span></div>
+              <div class="gauge fbar fj" title="Faji"><span class="trk"><i class="fill"></i></span><em class="gv"></em></div>
+              <div class="gauge xp thin" title="Erfahrung"><i class="fill"></i></div>
+            </div>
+            <div class="cap-row"><span class="cap-gold" title="Gold">${COIN}<b></b></span><span class="cap-prov" title="Proviant"></span><span class="cap-env"></span></div>
+            <div class="cap-weapons" title="Deine Klasse und Rolle (fest seit der Erschaffung) · Klassenbaum: Taste N"><span class="w0 on"></span><span class="w1"></span></div>
+            <div class="cap-crew" hidden></div>
+            <div class="cap-upkeep" hidden></div>
           </div>
-          <div class="cap-row"><span class="cap-gold" title="Gold">${COIN}<b></b></span><span class="cap-prov" title="Proviant"></span><span class="cap-env"></span></div>
-          <div class="cap-weapons" title="Deine Klasse und Rolle (fest seit der Erschaffung) · Klassenbaum: Taste N"><span class="w0 on"></span><span class="w1"></span></div>
-          <div class="cap-crew" hidden></div>
-          <div class="cap-upkeep" hidden></div>
-          <div class="cap-fps" hidden></div>
         </section>
-        <section class="hud-ship panel" aria-label="Schiff" hidden>
+        <section class="hud-ship" aria-label="Schiff" hidden>
           <header class="ship-head"><b class="ship-name"></b><span class="ship-sail"></span></header>
-          <div class="gline"><span>Rumpf</span><div class="gauge hull"><i class="fill"></i></div><b class="num"></b></div>
-          <div class="gline"><span>Segel</span><div class="gauge sail"><i class="fill"></i></div><b class="num"></b></div>
-          <div class="gline"><span>Crew</span><div class="gauge crew"><i class="fill"></i></div><b class="num"></b></div>
-          <div class="gline rep" hidden><span>Flicken</span><div class="gauge rep"><i class="fill"></i></div><b class="num"></b></div>
+          <div class="gline"><span>Rumpf</span><div class="gauge fbar hull"><span class="trk"><i class="fill"></i></span></div><b class="num"></b></div>
+          <div class="gline"><span>Segel</span><div class="gauge fbar sail"><span class="trk"><i class="fill"></i></span></div><b class="num"></b></div>
+          <div class="gline"><span>Crew</span><div class="gauge fbar crew"><span class="trk"><i class="fill"></i></span></div><b class="num"></b></div>
+          <div class="gline rep" hidden><span>Flicken</span><div class="gauge fbar rep"><span class="trk"><i class="fill"></i></span></div><b class="num"></b></div>
+          <div class="ship-nav" hidden role="group" aria-label="Kurs, Wind und Fahrt">
+            <span class="nav-hdg" title="Kurs"><b class="nav-deg">000°</b><em class="nav-card">N</em></span>
+            <span class="nav-wind" title="Wind: der Pfeil zeigt, wohin er weht (oben = Fahrtrichtung), die Punkte seine Stärke"><svg class="nav-arrow" viewBox="0 0 12 16" aria-hidden="true" focusable="false"><path d="M6 .5 11.4 9H7.6v6.5H4.4V9H.6z"/></svg><span class="nav-pips" aria-hidden="true"><s></s><s></s><s></s><s></s><s></s></span></span>
+            <span class="nav-spd" title="Fahrt in Knoten"><b>0</b><em>kn</em></span>
+          </div>
           <div class="ship-crew"></div>
           <div class="ship-flow" hidden><i class="flow-arrow">➤</i><span class="flow-name"></span><b class="flow-boost"></b></div>
           <div class="ship-cell" hidden></div>
@@ -150,18 +170,20 @@ export class Hud {
             <div class="guns-row"><div class="gun l"><span>Backbord</span><div class="gauge"><i class="fill"></i></div></div><div class="gun r"><span>Steuerbord</span><div class="gauge"><i class="fill"></i></div></div></div>
             <div class="ammo" role="group" aria-label="Munition">${AMMO_IDS.map((id) => `<button type="button" data-ammo="${id}" style="--c:${AMMO[id].color}" title="${esc(AMMO[id].d)}"><i></i>${esc(AMMO[id].n)}</button>`).join('')}</div>
           </div>
-          <div class="hud-tip" hidden></div>
+          <div class="hud-tip aaa-surface aaa-slim orn" hidden></div>
         </section>
       </div>
       <div class="hud-tc"></div>
       <div class="hud-tr">
-        <div class="hud-btns">
-          <button class="icon-btn hud-map" aria-label="Weltkarte (M)" title="Weltkarte · M"><svg viewBox="0 0 24 24"><path d="M3 6.2 8.6 4l6.8 2.4L21 4.2v13.6L15.4 20l-6.8-2.4L3 19.8zM8.6 5.8v10.3l6.8 2.4V8.2z"/></svg></button>
-          <button class="icon-btn hud-faji" aria-label="Klassenbaum (N)" title="Klassenbaum · N"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.4L21 9l-5.2 4.3L17.6 20 12 16.3 6.4 20l1.8-6.7L3 9l6.8-.6z"/></svg><b class="badge" hidden>0</b></button>
-          <button class="icon-btn hud-opts" aria-label="Optionen" title="Optionen"><svg viewBox="0 0 24 24"><path d="M10.6 2h2.8l.5 2.6 1.9.8 2.2-1.5 2 2-1.5 2.2.8 1.9 2.7.5v2.8l-2.7.5-.8 1.9 1.5 2.2-2 2-2.2-1.5-1.9.8-.5 2.8h-2.8l-.5-2.8-1.9-.8-2.2 1.5-2-2 1.5-2.2-.8-1.9L2 13.4v-2.8l2.6-.5.8-1.9-1.5-2.2 2-2 2.2 1.5 1.9-.8zM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/></svg></button>
-          <button class="icon-btn hud-pause" aria-label="Pause (Esc)" title="Pause · Esc"><svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.6" height="14"/><rect x="13.9" y="5" width="3.6" height="14"/></svg></button>
+        <div class="hud-mapbox">
+          <div class="hud-btns">
+            <button class="icon-btn hud-map" aria-label="Weltkarte (M)" title="Weltkarte · M"><svg viewBox="0 0 24 24"><path d="M3 6.2 8.6 4l6.8 2.4L21 4.2v13.6L15.4 20l-6.8-2.4L3 19.8zM8.6 5.8v10.3l6.8 2.4V8.2z"/></svg></button>
+            <button class="icon-btn hud-faji" aria-label="Klassenbaum (N)" title="Klassenbaum · N"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.4L21 9l-5.2 4.3L17.6 20 12 16.3 6.4 20l1.8-6.7L3 9l6.8-.6z"/></svg><b class="badge" hidden>0</b></button>
+            <button class="icon-btn hud-opts" aria-label="Optionen" title="Optionen"><svg viewBox="0 0 24 24"><path d="M10.6 2h2.8l.5 2.6 1.9.8 2.2-1.5 2 2-1.5 2.2.8 1.9 2.7.5v2.8l-2.7.5-.8 1.9 1.5 2.2-2 2-2.2-1.5-1.9.8-.5 2.8h-2.8l-.5-2.8-1.9-.8-2.2 1.5-2-2 1.5-2.2-.8-1.9L2 13.4v-2.8l2.6-.5.8-1.9-1.5-2.2 2-2 2.2 1.5 1.9-.8zM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/></svg></button>
+            <button class="icon-btn hud-pause" aria-label="Pause (Esc)" title="Pause · Esc"><svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.6" height="14"/><rect x="13.9" y="5" width="3.6" height="14"/></svg></button>
+          </div>
+          <button class="hud-mini" aria-label="Weltkarte öffnen">${BEZEL}<canvas></canvas></button>
         </div>
-        <button class="hud-mini" aria-label="Weltkarte öffnen"><canvas></canvas><i class="mini-north" aria-hidden="true">N</i></button>
         <div class="hud-quest" hidden><i class="q-mark" aria-hidden="true"></i><div class="q-body"><b class="q-title"></b><span class="q-step"></span><i class="q-bar" hidden><s></s></i><em class="q-hint">L · Auftragsbuch</em></div><div class="q-nav"><i class="q-arrow" aria-hidden="true"></i><b class="q-dist"></b></div></div>
       </div>
       <div class="hud-ml"></div>
@@ -173,7 +195,7 @@ export class Hud {
         <div class="itembar panel" hidden></div>
         <div class="skillbar" hidden></div>
       </div>
-      <div class="hud-br"></div>`;
+      <div class="hud-br"><div class="cap-fps" hidden></div></div>`;
     parent.appendChild(this.root);
     this.regions = {
       tl: this.q('.hud-tl'), tc: this.q('.hud-tc'), tr: this.q('.hud-tr'), ml: this.q('.hud-ml'),
@@ -195,6 +217,8 @@ export class Hud {
     this.repBar = this.q('.fill', rep); this.repVal = this.q('b', rep);
     this.shipCrew = this.q('.ship-crew'); this.shipFire = this.q('.ship-fire'); this.shipTip = this.q('.hud-tip');
     this.shipFlow = this.q('.ship-flow'); this.shipCell = this.q('.ship-cell');
+    this.navEl = this.q('.ship-nav'); this.navDeg = this.q('.nav-deg'); this.navCard = this.q('.nav-card'); this.navArrow = this.q('.nav-arrow'); this.navPips = this.q('.nav-pips'); this.navSpd = this.q('.nav-spd b');
+    this.lvEl = this.q('.cap-lv');
     this.gunL = this.q('.gun.l'); this.gunR = this.q('.gun.r'); this.ammoEl = this.q('.ammo');
 
     this.mini = this.q('.hud-mini canvas'); this.questEl = this.q('.hud-quest'); this.arrowEl = this.q('.q-arrow'); this.badge = this.q('.badge');
@@ -230,7 +254,7 @@ export class Hud {
     // Meldungen stehen in einer eigenen Spalte, auch sichtbar, wenn das HUD selbst verborgen ist (z. B. Fehler im Menü)
     const notice = document.createElement('div');
     notice.className = 'hud-notice';
-    notice.innerHTML = '<div class="hud-hint" hidden></div><div class="hud-toast" role="status" aria-live="polite"></div>';
+    notice.innerHTML = '<div class="hud-hint" hidden></div><div class="hud-toast aaa-surface aaa-slim" role="status" aria-live="polite"></div>';
     parent.appendChild(notice);
     this.hintEl = this.q('.hud-hint', notice);
     this.toastEl = this.q('.hud-toast', notice);
@@ -273,7 +297,10 @@ export class Hud {
 
   setPlayer(name: string, sub: string) {
     this.nameEl.textContent = name;
-    this.subEl.textContent = sub;
+    // Die Stufe steht im Wappen-Medaillon; der Untertitel behält Macht und Rang (und das Kronen-Zeichen)
+    const m = /\s*·\s*Stufe\s+(\d+)/.exec(sub);
+    this.lvEl.textContent = m ? m[1] : '';
+    this.subEl.textContent = m ? sub.replace(m[0], '') : sub;
   }
 
   /** 4.7E: Plakette des Teams (einmalig geschworen) unter dem Namen; null = noch kein Team */
@@ -351,7 +378,7 @@ export class Hud {
     for (const [bar, val, f, low] of [[this.hullBar, this.hullVal, v.hull, v.hull < 0.25], [this.sailBar, this.sailVal, v.sail, v.sail < 0.3], [this.crewBar, this.crewVal, v.crew, v.crew < 0.3]] as const) {
       this.bar(bar, f);
       this.text(val, fmtPct(f));
-      bar.parentElement!.classList.toggle('low', low);
+      bar.closest('.gauge')!.classList.toggle('low', low);
     }
     const rep = this.repBar.closest<HTMLElement>('.gline')!;
     const repairing = v.repair !== null;
@@ -363,6 +390,16 @@ export class Hud {
       this.shipCrew.innerHTML = `<span>Seeleute <b>${Math.round(v.sailors.n)}/${v.sailors.max}</b></span>${v.troops ? `<span>Truppen <b>${fmtInt(v.troops.n)}/${fmtInt(v.troops.max)}</b></span>` : ''}`;
     }
     if (this.shipFire.hidden === v.fire) this.shipFire.hidden = !v.fire;
+    // Kurs (Grad und Himmelsrichtung), Wind (Pfeil relativ zum Bug, fünf Stärke-Punkte) und Fahrt in Knoten: ersetzen den früheren Steuerkompass.
+    // Osten liegt in dieser Welt bei −x: der Kompasswinkel ist der negative Weltwinkel.
+    if (this.navEl.hidden) this.navEl.hidden = false;
+    const deg = (((-v.nav.heading * 180) / Math.PI) % 360 + 360) % 360;
+    this.text(this.navDeg, `${String(Math.round(deg) % 360).padStart(3, '0')}°`);
+    this.text(this.navCard, CARDINALS[Math.round(deg / 45) % 8]);
+    this.put(this.navArrow, 'transform', `rotate(${(-wrapAngle(v.nav.windRel)).toFixed(2)}rad)`);
+    const pips = String(Math.max(0, Math.min(5, Math.round(v.nav.wind * 5))));
+    if (this.navPips.dataset.n !== pips) this.navPips.dataset.n = pips;
+    this.text(this.navSpd, String(Math.round(Math.abs(v.nav.speed) * KNOTS_PER_MS)));
     // Strömungs-Anzeige: Pfeil zeigt die Fließrichtung relativ zum Bug (oben = mit dem Schiff), Bonus leuchtet, solange er wirkt
     const fl = v.flow ?? null;
     if (this.shipFlow.hidden !== !fl) this.shipFlow.hidden = !fl;

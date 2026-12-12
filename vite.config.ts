@@ -19,7 +19,7 @@ export default defineConfig({
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon_sturmkrone.png', 'apple_touch_sturmkrone.png', 'sturmkrone_boot.webp', 'sturmkrone_emblem.webp'],
+      includeAssets: ['favicon_sturmkrone.png', 'apple_touch_sturmkrone.png', 'sturmkrone_boot.webp', 'sturmkrone_crown.webp'],
       manifest: {
         name: 'Sturmkrone',
         short_name: 'Sturmkrone',

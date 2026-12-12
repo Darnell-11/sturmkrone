@@ -99,6 +99,21 @@
   /* Ultra-Wide: das HUD bleibt in einer mittigen Sicherheitszone (21:9 an den Rändern, 32:9 mittig) */
   --hud-safe-max: 2300px;
 
+  /* ---------- Geschmiedetes Metall (4.9.7b-Polish): Rahmen, Plaketten, Glut ---------- */
+  --forge-rim: linear-gradient(135deg, #f0d9a4 0%, #b38d4f 24%, #5a4527 50%, #c9a362 74%, #7d6030 100%);
+  --forge-rim-soft: linear-gradient(135deg, rgba(240, 217, 164, 0.9), rgba(165, 129, 74, 0.75) 40%, rgba(90, 69, 39, 0.8) 62%, rgba(201, 163, 98, 0.85));
+  --forge-steel: linear-gradient(180deg, #232b34, #12171d 55%, #090b0e);
+  --forge-line: linear-gradient(90deg, rgba(194, 155, 87, 0.6), rgba(194, 155, 87, 0.05) 88%, transparent);
+  --ember: #f08a3c;
+  --fade-dark: rgba(5, 7, 10, 0.68);
+  /* eine Krone als Maske (Wappen-Medaillon, Kronen-Siegel der Fenster) – reine Vektorform, kein Bild */
+  --crown: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 28'%3E%3Cpath d='M3 22 1.6 7.5 9.4 13.4 16 2.6 22.6 13.4 30.4 7.5 29 22Z'/%3E%3Crect x='3.2' y='24' width='25.6' height='3' rx='.6'/%3E%3Ccircle cx='1.6' cy='6.2' r='1.8'/%3E%3Ccircle cx='16' cy='1.9' r='1.8'/%3E%3Ccircle cx='30.4' cy='6.2' r='1.8'/%3E%3C/svg%3E");
+  /* spitze Flügel links (am Rand der Fähigkeitsleiste; rechts gespiegelt) */
+  --wing: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 40'%3E%3Cpath d='M60 10 4 1 60 15ZM60 14 16 7 60 19ZM60 18 0 20 60 22ZM60 21 16 33 60 26ZM60 25 4 39 60 30Z'/%3E%3C/svg%3E");
+  /* feine Raute (Trennlinien, Kompass-Mitte) als Maske */
+  --rhomb: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0 16 8 8 16 0 8Z'/%3E%3C/svg%3E");
+  --compass: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 4.2 19.8 12 12 19.8 4.2 12Z' fill-opacity='.5'/%3E%3Cpath d='M12 0 14.2 9.8 24 12 14.2 14.2 12 24 9.8 14.2 0 12 9.8 9.8Z'/%3E%3C/svg%3E");
+
   /* ---------- Schatten ---------- */
   --shadow-1: 0 1px 0 rgba(234, 227, 210, 0.04) inset, 0 6px 18px rgba(0, 0, 0, 0.42);
   --shadow-2: 0 1px 0 rgba(234, 227, 210, 0.04) inset, 0 24px 60px rgba(0, 0, 0, 0.55);

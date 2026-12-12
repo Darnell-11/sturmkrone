@@ -186,8 +186,8 @@ export class QuestLog {
       const sel = this.sel ? QUEST_BY_ID[this.sel] : undefined;
       detail = this.detail(sel, !!sel && sel.id === tr);
     }
-    this.root.innerHTML = `<div class="ql-panel card">
-      <div class="editor-head"><h2 class="fell">Auftragsbuch</h2><button class="icon-btn" data-a="close" aria-label="Schließen">✕</button></div>
+    this.root.innerHTML = `<div class="ql-panel card aaa-surface orn">
+      <div class="editor-head aaa-head"><h2 class="fell">Auftragsbuch</h2><button class="icon-btn" data-a="close" aria-label="Schließen">✕</button></div>
       ${this.campaignHead()}
       <div class="tabs"><button data-a="tab" data-v="laufend" aria-pressed="${this.tab === 'laufend'}">Laufend <small>${p.quests.length}</small></button>
         <button data-a="tab" data-v="krieg" aria-pressed="${this.tab === 'krieg'}">Krieg <small>${activeWars}</small></button>

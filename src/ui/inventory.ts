@@ -133,8 +133,8 @@ export class InventoryScreen {
     };
     this.root.innerHTML = `
       <div class="editor-stage"><div class="sk-hint soft small">Deine Figur</div></div>
-      <div class="editor-panel card inv-panel">
-        <div class="editor-head"><h2 class="fell">Inventar</h2><div class="sk-sp">Gold <b>${this.h.gold().toLocaleString('de-DE')}</b></div><button class="icon-btn" data-a="close" aria-label="Schließen">✕</button></div>
+      <div class="editor-panel card inv-panel aaa-surface orn dock-r">
+        <div class="editor-head aaa-head"><h2 class="fell">Inventar</h2><div class="sk-sp">Gold <b>${this.h.gold().toLocaleString('de-DE')}</b></div><button class="icon-btn" data-a="close" aria-label="Schließen">✕</button></div>
         <div class="editor-body">
           <div class="inv-equip">${(['head', 'shoulder', 'chest', 'cloak', 'armor', 'weapon', 'mainhand', 'hands', 'legs', 'feet', 'offhand', 'trinket'] as SlotId[]).map(slot).join('')}</div>
           <ul class="inv-stats">${STAT_ROWS.map(statRow).join('')}</ul>

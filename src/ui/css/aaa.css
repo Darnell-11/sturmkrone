@@ -38,7 +38,6 @@
   --aaa-font-ui: 'Barlow Semi Condensed', 'Alegreya Sans', system-ui, sans-serif;
   --aaa-font-text: 'Alegreya Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   /* Maße und Bewegung */
-  --aaa-blur: 12px;
   --aaa-notch: 7px;
   --aaa-t: 0.18s;
   --aaa-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -50,25 +49,23 @@
 
 .aaa-panel {
   position: relative;
-  background: var(--aaa-glass);
-  -webkit-backdrop-filter: blur(var(--aaa-blur)); backdrop-filter: blur(var(--aaa-blur));
+  background: linear-gradient(180deg, rgba(20, 25, 31, 0.93), rgba(11, 14, 18, 0.94) 55%, rgba(9, 12, 16, 0.95));
   border: 1px solid var(--aaa-line-soft);
   box-shadow: var(--aaa-shadow), inset 0 1px 0 rgba(234, 227, 210, 0.04);
   color: var(--aaa-ink);
 }
 /* Eckkerben: vier kurze Winkel in Altgold über der Haarlinie */
-.aaa-panel::before, .aaa-panel::after, .card.aaa::before, .card.aaa::after {
+.aaa-panel::before, .aaa-panel::after {
   content: ''; position: absolute; inset: auto; pointer-events: none; opacity: 1; background: none; border: 0; border-radius: 0;
   width: var(--aaa-notch); height: var(--aaa-notch); border-color: var(--aaa-gold);
 }
-.aaa-panel::before, .card.aaa::before { left: -1px; top: -1px; border-left: 1px solid; border-top: 1px solid; }
-.aaa-panel::after, .card.aaa::after { right: -1px; bottom: -1px; border-right: 1px solid; border-bottom: 1px solid; }
-.card.aaa h2::after { display: none; }
+.aaa-panel::before { left: -1px; top: -1px; border-left: 1px solid; border-top: 1px solid; }
+.aaa-panel::after { right: -1px; bottom: -1px; border-right: 1px solid; border-bottom: 1px solid; }
 .aaa-notch4 { position: absolute; inset: -1px; pointer-events: none; }
 .aaa-notch4::before, .aaa-notch4::after { content: ''; position: absolute; width: var(--aaa-notch); height: var(--aaa-notch); border-color: var(--aaa-gold); }
 .aaa-notch4::before { right: 0; top: 0; border-right: 1px solid; border-top: 1px solid; }
 .aaa-notch4::after { left: 0; bottom: 0; border-left: 1px solid; border-bottom: 1px solid; }
-html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(11, 14, 18, 0.95); }
+html[data-fx='lite'] .aaa-panel { background: rgba(11, 14, 18, 0.95); }
 
 .aaa-h { margin: 0; font: 400 1.6rem/1.1 var(--aaa-font-title); letter-spacing: 0.08em; color: var(--aaa-ink); }
 .aaa-kicker { margin: 0; font: 600 0.72rem/1.2 var(--aaa-font-ui); letter-spacing: 0.32em; text-transform: uppercase; color: var(--aaa-gold); }
@@ -429,7 +426,7 @@ html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdr
 .aaa-main {
   position: relative; min-height: 100vh; min-height: 100dvh; display: grid;
   grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto;
-  padding: max(4.2rem, env(safe-area-inset-top, 0px)) max(3.2rem, env(safe-area-inset-right, 0px)) max(1.6rem, env(safe-area-inset-bottom, 0px)) max(3.6rem, env(safe-area-inset-left, 0px));
+  padding: max(2.4rem, env(safe-area-inset-top, 0px)) max(3.2rem, env(safe-area-inset-right, 0px)) max(1.6rem, env(safe-area-inset-bottom, 0px)) max(3.6rem, env(safe-area-inset-left, 0px));
   color: var(--aaa-ink);
 }
 /* Bildwirkung über der Echtzeit-Szene: links dunkel (Lesbarkeit der Navigation), Vignette, Nebel, Staub */
@@ -442,16 +439,94 @@ html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdr
   background: radial-gradient(45% 55% at 35% 70%, rgba(150, 165, 185, 0.12), transparent 70%), radial-gradient(40% 50% at 78% 62%, rgba(150, 165, 185, 0.08), transparent 70%);
   animation: aaa-drift 42s ease-in-out infinite alternate; }
 .aaa-main .aaa-motes { position: fixed; z-index: -1; }
-.aaa-brand { display: flex; align-items: center; gap: 1.05rem; }
-.aaa-brand .aaa-emblem { width: 4.1rem; height: auto; flex: none; border-radius: 50%; filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 14px rgba(194, 155, 87, 0.18)); }
-/* 4.9.7b: neues Emblem (Leviathan-Krone) im Pausenmenü und auf dem Trailer-Startbild */
-.pause-brand { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 0.4rem; }
-.pause-brand .aaa-emblem { width: 3.4rem; height: auto; flex: none; border-radius: 50%; filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.6)); }
-.pause-brand .aaa-kicker { margin: 0 0 0.1rem; }
+/* ---------- Logo (4.9.7b-Logo): die freigestellte Krone, ohne Kreis und Kasten ----------
+   `ui/aaaCrown.ts` liefert ein transparentes WebP; hier stehen nur Größe (`--cw` des Ortes), Tiefenschatten und warmes Rücklicht (`drop-shadow`, kein
+   Weichzeichner-Layer) sowie die Goldlinie mit Kompass-Raute (`.crown-rule`). Reiner CSS-Aufwand, keine Bilder dazu, kein Shader. */
+.sr-only { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.aaa-crown {
+  display: block; flex: none; width: var(--cw, 12rem); height: auto; max-height: var(--cmax, 23vh); aspect-ratio: 640 / 629; object-fit: contain;
+  -webkit-user-select: none; user-select: none; pointer-events: none;
+  filter: drop-shadow(0 0.5rem 0.9rem rgba(0, 0, 0, 0.74)) drop-shadow(0 0 1.5rem rgba(194, 155, 87, 0.3));
+}
+.crown-rule { position: relative; display: block; width: 100%; height: 1rem; pointer-events: none; }
+.crown-rule::before { /* Kompass-Raute in der Mitte */
+  content: ''; position: absolute; left: 50%; top: 50%; width: 1rem; height: 1rem; transform: translate(-50%, -50%);
+  background: linear-gradient(135deg, #f6e4b0, #b88f4a 52%, #6b4f22);
+  -webkit-mask: var(--compass) center / contain no-repeat; mask: var(--compass) center / contain no-repeat;
+}
+.crown-rule::after { /* zwei Haarlinien mit Lücke und Lichtschein */
+  content: ''; position: absolute; inset: 0;
+  background:
+    radial-gradient(closest-side, rgba(226, 196, 138, 0.32), transparent 100%) center / 3.2rem 100% no-repeat,
+    linear-gradient(90deg, transparent, rgba(194, 155, 87, 0.9) 72%, rgba(238, 224, 192, 0.95)) left center / calc(50% - 0.95rem) 1px no-repeat,
+    linear-gradient(270deg, transparent, rgba(194, 155, 87, 0.9) 72%, rgba(238, 224, 192, 0.95)) right center / calc(50% - 0.95rem) 1px no-repeat;
+}
+
+/* Goldlinie mit Kompass-Raute: Kopfzeilen von Pause und Overlays (::after = Linien mit Lücke und Lichtschein, ::before = Raute) */
+.aaa-gilt, .aaa-head { position: relative; }
+.aaa-gilt::after, .aaa-head::after {
+  content: ''; position: absolute; left: 3%; right: 3%; bottom: -1.2rem; height: 2.4rem; pointer-events: none;
+  background:
+    radial-gradient(closest-side, rgba(226, 196, 138, 0.32), transparent 100%) center / 3.2rem 100% no-repeat,
+    linear-gradient(90deg, transparent, rgba(194, 155, 87, 0.9) 72%, rgba(238, 224, 192, 0.95)) left center / calc(50% - 0.95rem) 1px no-repeat,
+    linear-gradient(270deg, transparent, rgba(194, 155, 87, 0.9) 72%, rgba(238, 224, 192, 0.95)) right center / calc(50% - 0.95rem) 1px no-repeat;
+}
+.aaa-gilt::before, .aaa-head::before {
+  content: ''; position: absolute; left: 50%; bottom: -0.5rem; width: 1rem; height: 1rem; transform: translateX(-50%); pointer-events: none;
+  background: linear-gradient(135deg, #f6e4b0, #b88f4a 52%, #6b4f22);
+  -webkit-mask: var(--compass) center / contain no-repeat; mask: var(--compass) center / contain no-repeat;
+}
+
+/* Hauptmenü: die Krone als Titel-Logo oben links (kein Kreis, kein Kasten), darunter Goldlinie mit Kompass-Raute und die Unterzeile.
+   Der Name „Sturmkrone“ steht auf der Krone selbst; die Überschrift bleibt nur für Screenreader (`.sr-only`). Breite = clamp(175 px, 19 vw, 245 px),
+   nie höher als 23 vh, damit Menüpunkte und Fußleiste auch bei 1280 × 720 ohne Rollen sitzen. */
+.aaa-brand { --cw: min(clamp(175px, 19vw, 245px), 23.4vh); position: relative; isolation: isolate; display: grid; justify-items: center; justify-self: start; width: max-content; max-width: 100%; }
+.aaa-brand::before { /* warmes Rücklicht hinter der Krone */
+  content: ''; position: absolute; left: 50%; top: calc(var(--cw) * 0.5); z-index: -1; width: calc(var(--cw) * 2.4); aspect-ratio: 1; transform: translate(-50%, -50%);
+  border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle closest-side, rgba(226, 196, 138, 0.3), rgba(194, 155, 87, 0.11) 46%, transparent 72%);
+  animation: aaa-aura 7s ease-in-out infinite alternate;
+}
+.aaa-brand .crown-rule { margin: 0.7rem 0 0.75rem; }
+/* Pause: die Krone thront frei und mittig über der Goldlinie, dezenter goldener Schein */
+.pause-brand { --cw: min(clamp(150px, 12vw, 175px), 20vh); position: relative; isolation: isolate; display: grid; justify-items: center; gap: 0; text-align: center; margin: 0 0 1.6rem; }
+.pause-brand::before {
+  content: ''; position: absolute; left: 50%; top: calc(var(--cw) * 0.5); z-index: -1; width: calc(var(--cw) * 2.2); aspect-ratio: 1; transform: translate(-50%, -50%);
+  border-radius: 50%; pointer-events: none; background: radial-gradient(circle closest-side, rgba(226, 196, 138, 0.2), rgba(194, 155, 87, 0.07) 48%, transparent 72%);
+}
+.pause-brand .aaa-crown { --cmax: 20vh; }
+.pause-brand .crown-rule { width: min(15rem, 86%); margin: 0.5rem 0 0.7rem; }
 .pause-brand h2 { margin: 0; border: 0; padding: 0; }
-.aaa-trailer .tr-emblem { width: clamp(4.5rem, 9vw, 6.5rem); height: auto; border-radius: 50%; filter: drop-shadow(0 4px 16px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 22px rgba(194, 155, 87, 0.2)); }
-.aaa-wordmark { margin: 0; font: 400 2.35rem/1 var(--aaa-font-title); letter-spacing: 0.3em; color: #efe7d4; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.75), 0 0 28px rgba(194, 155, 87, 0.16); }
-.aaa-tagline { margin: 0.42rem 0 0; font: 600 0.66rem/1 var(--aaa-font-ui); letter-spacing: 0.42em; text-transform: uppercase; color: var(--aaa-gold); }
+.pause-brand h2.aaa-gilt::before, .pause-brand h2.aaa-gilt::after { display: none; } /* die `.crown-rule` über dem Titel ist die einzige Linie */
+/* Trailer-Startbild: die Krone als filmisches Zentrum, warmer Altgold-Lichtschein dahinter, feine Strahlen, darunter „Klicken zum Starten“ */
+.aaa-trailer .tr-start { --cw: min(clamp(11.5rem, 26vw, 23.75rem), 40vh); isolation: isolate; gap: 1rem; padding-top: 0.4rem; }
+.aaa-trailer .tr-crown { --cmax: 40vh; margin-bottom: 0.3rem; filter: drop-shadow(0 0.8rem 1.4rem rgba(0, 0, 0, 0.8)) drop-shadow(0 0 2.4rem rgba(194, 155, 87, 0.42)); }
+.aaa-trailer .tr-start::before { /* feine Strahlen */
+  content: ''; position: absolute; left: 50%; top: calc(0.4rem + var(--cw) * 0.5); z-index: -1; width: calc(var(--cw) * 3.1); aspect-ratio: 1; margin: calc(var(--cw) * -1.55) 0 0 calc(var(--cw) * -1.55);
+  border-radius: 50%; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(236, 210, 150, 0.3) 0 0.4deg, transparent 0.4deg 5deg);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 0 30%, #000 44%, rgba(0, 0, 0, 0.4) 62%, transparent 100%);
+  mask: radial-gradient(circle closest-side, transparent 0 30%, #000 44%, rgba(0, 0, 0, 0.4) 62%, transparent 100%);
+  animation: tr-rays 150s linear infinite;
+}
+.aaa-trailer .tr-start::after { /* weicher, warmer Lichtschein hinter der Krone */
+  content: ''; position: absolute; left: 50%; top: calc(0.4rem + var(--cw) * 0.5); z-index: -1; width: calc(var(--cw) * 2.1); aspect-ratio: 1; transform: translate(-50%, -50%);
+  border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle closest-side, rgba(236, 196, 120, 0.34), rgba(194, 155, 87, 0.12) 46%, transparent 72%);
+  animation: aaa-aura 7s ease-in-out infinite alternate;
+}
+.aaa-trailer .tr-cta {
+  position: relative; margin: 0.15rem 0 0; padding: 0 2.6rem; cursor: pointer; font: 600 0.76rem/1 var(--aaa-font-ui); letter-spacing: 0.5em; text-indent: 0.5em; text-transform: uppercase; color: var(--aaa-gold-hi);
+  background: linear-gradient(180deg, #f6e4b0, #c29b57 90%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  animation: tr-breathe 3.8s ease-in-out infinite;
+}
+.aaa-trailer .tr-cta::before, .aaa-trailer .tr-cta::after { content: ''; position: absolute; top: 50%; width: 1.7rem; height: 1px; -webkit-text-fill-color: initial; }
+.aaa-trailer .tr-cta::before { left: 0; background: linear-gradient(90deg, transparent, rgba(194, 155, 87, 0.85)); }
+.aaa-trailer .tr-cta::after { right: 0; background: linear-gradient(270deg, transparent, rgba(194, 155, 87, 0.85)); }
+@keyframes aaa-aura { from { opacity: 0.72; transform: translate(-50%, -50%) scale(0.96); } to { opacity: 1; transform: translate(-50%, -50%) scale(1.05); } }
+@keyframes tr-rays { to { transform: rotate(360deg); } }
+@keyframes tr-breathe { 0%, 100% { opacity: 0.62; } 50% { opacity: 1; } }
+.aaa-brand .aaa-tagline { margin: 0; text-align: center; text-indent: 0.34em; font: 600 0.7rem/1.2 var(--aaa-font-ui); letter-spacing: 0.34em; text-transform: uppercase; color: var(--aaa-gold); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
 .aaa-nav { position: relative; align-self: center; display: grid; gap: 0.15rem; width: min(25rem, 100%); padding: 0.6rem 0 0.6rem 1.7rem; }
 .aaa-nav::before { /* die feine Goldlinie */
   content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 1px;
@@ -501,25 +576,34 @@ html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdr
 .aaa-main.intro .aaa-nav-item:nth-child(5) { animation-delay: 1s; }
 .aaa-main.intro .aaa-foot { animation: aaa-in 1.2s 1.2s ease both; }
 @keyframes aaa-text-sheen { from { background-position: -80% 0; } to { background-position: 120% 0; } }
+/* niedrige Bildschirme (bis 800 px Höhe, z. B. 1280 × 720): Krone, Abstände und Menüzeilen rücken enger, damit Menü und Fußleiste ohne Rollen sitzen */
+@media (max-height: 800px) {
+  .aaa-main { padding-top: max(1.6rem, env(safe-area-inset-top, 0px)); }
+  .aaa-brand { --cw: min(clamp(175px, 19vw, 245px), 22.4vh); }
+  .aaa-brand .aaa-crown { --cmax: 22vh; }
+  .aaa-brand .crown-rule { margin: 0.42rem 0 0.5rem; }
+  .aaa-nav-item { padding-block: 0.5rem; }
+  .aaa-nav-item.first { padding-bottom: 0.6rem; }
+  .pause-brand { --cw: min(clamp(110px, 12vw, 175px), 15vh); margin-bottom: 0.5rem; }
+  .pause-brand .aaa-crown { --cmax: 15vh; }
+  .pause-brand .crown-rule { margin: 0.25rem 0 0.3rem; }
+}
 @media (max-width: 720px), (max-height: 560px) {
   .aaa-main { padding: max(1.2rem, env(safe-area-inset-top, 0px)) 1.2rem max(1rem, env(safe-area-inset-bottom, 0px)) 1.4rem; }
   .aaa-nav-item { font-size: 1.18rem; padding: 0.5rem 0.3rem 0.5rem 0; }
   .aaa-nav-item.first { font-size: 1.45rem; padding-bottom: 0.6rem; }
-  .aaa-wordmark { font-size: 1.5rem; }
-  .aaa-brand .aaa-emblem { width: 2.6rem; }
+  .aaa-brand { --cw: min(clamp(140px, 42vw, 190px), 19vh); }
+  .aaa-brand .aaa-tagline { font-size: 0.64rem; letter-spacing: 0.26em; text-indent: 0.26em; }
+  .pause-brand { --cw: min(clamp(120px, 34vw, 150px), 18vh); }
+  .pause-brand .aaa-crown { --cmax: 18vh; }
   .aaa-main-shade { background: linear-gradient(90deg, rgba(5, 7, 10, 0.92), rgba(5, 7, 10, 0.5) 70%, rgba(5, 7, 10, 0.3)), linear-gradient(0deg, rgba(5, 7, 10, 0.8), transparent 40%); }
 }
-@media (prefers-reduced-motion: reduce) { .aaa-main.intro *, .aaa-main-fog { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .aaa-main.intro *, .aaa-main-fog, .aaa-brand::before, .aaa-trailer .tr-start::before, .aaa-trailer .tr-cta { animation: none !important; } .aaa-trailer .tr-cta { opacity: 1; } }
 
 /* ---------- Menükarten im AAA-Design (Einstellungen, Kompendium, Rückfragen, Mitwirkende) ---------- */
 
 .screen:has(> .card.aaa):not(.clear, .yard) { background: radial-gradient(120% 100% at 50% 40%, rgba(6, 8, 11, 0.55), rgba(3, 4, 6, 0.86)); }
-.card.aaa {
-  position: relative; border: 1px solid var(--aaa-line-soft); border-radius: 0;
-  background: var(--aaa-glass); -webkit-backdrop-filter: blur(var(--aaa-blur)); backdrop-filter: blur(var(--aaa-blur));
-  box-shadow: var(--aaa-shadow); color: var(--aaa-ink); font-family: var(--aaa-font-text);
-  padding: 1.6rem 1.8rem 1.4rem;
-}
+.card.aaa { color: var(--aaa-ink); font-family: var(--aaa-font-text); padding: 1.6rem 1.8rem 1.4rem; } /* Fläche, Rahmen, Schatten und Ornamente: .aaa-surface.orn (surface.css, Menus.open) */
 /* Einstellungen: breit genug für alle fünf Reiter in einer Zeile (kein Querrollen), Abstand zum Bildrand oben und unten */
 .card.aaa.aaa-settings { max-width: 52rem; } /* Außenabstand bleibt `auto` (sonst streckt die Flex-Zeile die Karte auf Fensterhöhe und der Inhalt ragt hinaus) */
 .screen:has(> .card.aaa-settings) { padding-block: 2rem; }
@@ -579,6 +663,15 @@ html[data-fx='lite'] .aaa-panel, html[data-fx='lite'] .card.aaa { -webkit-backdr
 .aaa-trailer .tr-play svg { width: 1.7rem; height: 1.7rem; margin-left: 0.25rem; }
 @media (hover: hover) { .aaa-trailer .tr-play:hover { transform: scale(1.05); border-color: var(--aaa-gold-hi); } }
 .aaa-trailer .tr-play:focus-visible { outline: none; box-shadow: var(--aaa-focus); }
+/* flache Bildschirme (Handy quer): kleinere Krone, nur das Nötigste darunter */
+@media (max-height: 560px) {
+  .aaa-brand .crown-rule, .aaa-tagline { display: none; }
+  .aaa-trailer .tr-start { --cw: min(clamp(8rem, 26vw, 23.75rem), 32vh); gap: 0.45rem; }
+  .aaa-trailer .tr-crown { --cmax: 32vh; }
+  .aaa-trailer .tr-play { width: 3.4rem; height: 3.4rem; }
+  .aaa-trailer .tr-start .aaa-h { font-size: 1.15rem; }
+  .aaa-trailer .tr-start .aaa-sub { display: none; }
+}
 .aaa-trailer .tr-skip { position: absolute; right: max(1.6rem, env(safe-area-inset-right, 0px)); bottom: max(1.4rem, env(safe-area-inset-bottom, 0px)); z-index: 2; }
 .aaa-trailer .tr-skip kbd { font: 600 0.62rem/1 var(--aaa-font-ui); padding: 0.18rem 0.35rem; border: 1px solid var(--aaa-line-soft); color: var(--aaa-ink-2); }
 .aaa-trailer .tr-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(194, 155, 87, 0.12); pointer-events: none !important; }

@@ -202,12 +202,7 @@
 
 /* ---------- Weltkarte (Taste M): dunkle Seekarte mit feinem Altgold-Rahmen (4.9.7b) ---------- */
 .wmap { position: fixed; inset: 0; z-index: var(--z-overlay); background: #050b12; touch-action: none; user-select: none; }
-.wmap::after { content: ''; position: absolute; inset: 10px; pointer-events: none; border: 1px solid rgba(194, 155, 87, 0.42); box-shadow: 0 0 0 10px rgba(5, 7, 10, 0.55), inset 0 0 140px rgba(0, 0, 0, 0.65); }
-.wmap::before { content: ''; position: absolute; inset: 10px; z-index: 1; pointer-events: none; background:
-  linear-gradient(var(--gold-300), var(--gold-300)) top left / 14px 1px no-repeat, linear-gradient(var(--gold-300), var(--gold-300)) top left / 1px 14px no-repeat,
-  linear-gradient(var(--gold-300), var(--gold-300)) top right / 14px 1px no-repeat, linear-gradient(var(--gold-300), var(--gold-300)) top right / 1px 14px no-repeat,
-  linear-gradient(var(--gold-300), var(--gold-300)) bottom left / 14px 1px no-repeat, linear-gradient(var(--gold-300), var(--gold-300)) bottom left / 1px 14px no-repeat,
-  linear-gradient(var(--gold-300), var(--gold-300)) bottom right / 14px 1px no-repeat, linear-gradient(var(--gold-300), var(--gold-300)) bottom right / 1px 14px no-repeat; }
+/* Rahmen, Passepartout und Eckornamente der Seekarte: .wmap::before/::after in surface.css (4.9.7b-Polish) */
 .wmap-cv { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .wmap-cv:active { cursor: grabbing; }
 /* Kopfleiste in zwei Zeilen (4.5D): Titel, Meere, Werkzeuge und Schließen; darunter Ebenen und Mächte – die Weltscheibe gewinnt so gut ein Drittel an Größe */

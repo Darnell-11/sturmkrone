@@ -82,12 +82,12 @@ export class WorldMapScreen {
         <button class="icon-btn wmap-close" data-a="close" aria-label="Schließen">✕</button>
         <div class="wmap-row2">
           <div class="wmap-layers" role="group" aria-label="Ebenen">${MAP_LAYERS.map((l) => `<button class="mini wmap-layer" data-a="layer" data-v="${l.id}" aria-pressed="${this.layers[l.id]}" title="${esc(l.hint)}">${esc(l.label)}</button>`).join('')}</div>
-          <div class="wmap-legend small wmap-powers">${(['england', 'deutschland', 'kurogane', 'niederlande', 'frankreich'] as const).map((id) => `<span><i class="lg" style="background:${FACTIONS[id].color}"></i>${FACTIONS[id].name}</span>`).join('')}<span><i class="lg" style="background:#F4F7FC;border:2px solid #16306A"></i>Marine</span><span>◌ Kolonie</span></div>
+          <div class="wmap-legend small wmap-powers aaa-surface aaa-slim">${(['england', 'deutschland', 'kurogane', 'niederlande', 'frankreich'] as const).map((id) => `<span><i class="lg" style="background:${FACTIONS[id].color}"></i>${FACTIONS[id].name}</span>`).join('')}<span><i class="lg" style="background:#F4F7FC;border:2px solid #16306A"></i>Marine</span><span>◌ Kolonie</span></div>
         </div>
       </div>
-      <div class="wmap-legend small wmap-symbols"><span><i class="lg me"></i>Du</span><span><i class="lg q">!</i>Auftrag</span><span><i class="lg t">?</i>Abgabe</span><span><i class="lg b">☠</i>Boss</span><span><i class="lg e"></i>Feind</span><span><i class="lg s">★</i>Ziel</span><span><i class="lg x">✕</i>Schatz</span><span><i class="lg w">⚔</i>Seeschlacht</span><span><i class="lg w">⚑</i>Belagerung</span><span><i class="lg k">♛</i>Kaiser</span></div>
+      <div class="wmap-legend small wmap-symbols aaa-surface aaa-slim"><span><i class="lg me"></i>Du</span><span><i class="lg q">!</i>Auftrag</span><span><i class="lg t">?</i>Abgabe</span><span><i class="lg b">☠</i>Boss</span><span><i class="lg e"></i>Feind</span><span><i class="lg s">★</i>Ziel</span><span><i class="lg x">✕</i>Schatz</span><span><i class="lg w">⚔</i>Seeschlacht</span><span><i class="lg w">⚑</i>Belagerung</span><span><i class="lg k">♛</i>Kaiser</span></div>
       <div class="wmap-occ" aria-live="polite" hidden></div>
-      <div class="wmap-info panel" hidden></div>
+      <div class="wmap-info panel aaa-surface orn" hidden></div>
       <p class="wmap-hint small soft">Ziehen: Karte bewegen · Mausrad oder Zwei-Finger-Geste: zoomen · Hafen anklicken: Seekarten-Reise · M oder Esc: schließen</p>`;
     parent.appendChild(this.root);
     this.cv = this.root.querySelector('.wmap-cv')!;

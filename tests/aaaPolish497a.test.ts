@@ -105,9 +105,9 @@ describe('4.9.7a-Polish · Welt-Lader als Panorama', () => {
 describe('4.9.7a-Polish · Abstände, Lesbarkeit, Krypta', () => {
   const css = src('ui/css/aaa.css');
 
-  it('Hauptmenü: mehr Luft über „STURMKRONE“ (+32 px) und eine präsentere Wortmarke', () => {
-    expect(css).toMatch(/\.aaa-main \{[^}]*padding: max\(4\.2rem, env\(safe-area-inset-top/);
-    expect(css).toMatch(/\.aaa-wordmark \{ margin: 0; font: 400 2\.35rem/);
+  it('Hauptmenü: die Krone trägt den Titel (keine sichtbare Wortmarke mehr), darüber nur der knappe Rand', () => {
+    expect(css).toMatch(/\.aaa-main \{[^}]*padding: max\(2\.4rem, env\(safe-area-inset-top/); // 4.9.7b-Logo: 4,2 → 2,4 rem (die Wortmarken-Zeile entfällt)
+    expect(css).not.toMatch(/\.aaa-wordmark/);
     // schmale Bildschirme behalten den knappen Abstand
     expect(css).toMatch(/@media \(max-width: 720px\), \(max-height: 560px\) \{\s*\.aaa-main \{ padding: max\(1\.2rem/);
   });

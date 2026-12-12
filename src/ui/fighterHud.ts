@@ -6,6 +6,13 @@ import { ACTION_STYLES, type ActionStyleId } from '../data/actionStyles';
 import { FORM_NAMES, WILL_AURAS, type AuraId } from '../data/fajiArts';
 import { GEIST } from '../data/classes';
 
+/** Namensschild einer Kampfkunst: Text setzen und die Länge als `--nl` melden, damit lange Namen (CSS) kleiner gesetzt werden statt abgeschnitten zu werden */
+function setName(el: Element, text: string) {
+  const nm = el.querySelector<HTMLElement>('.nm')!;
+  nm.textContent = text;
+  nm.style.setProperty('--nl', String(Math.max(6, text.length)));
+}
+
 /** Was das HUD je Bild bekommt (SeaWorld.fighterView) */
 export interface FighterView {
   style: ActionStyleId;
@@ -240,7 +247,7 @@ export class FighterHud {
         const el = this.slots[i];
         el.title = `${k.label} – ${k.desc} (Abklingzeit ${k.cd} s)`;
         el.querySelector('.ic')!.textContent = k.icon;
-        el.querySelector('.nm')!.textContent = k.short;
+        setName(el, k.short);
       });
       this.lastFrac.fill('');
     }

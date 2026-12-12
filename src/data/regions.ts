@@ -310,7 +310,7 @@ export function seaLevelAt(x: number, z: number): number {
   return Math.max((reg.level ?? 1) + out, Math.hypot(x, z) >= RINGS[2].from ? outerSeaLevel(Math.hypot(x, z)) : 0);
 }
 
-/** Wo man gerade segelt, für Kompass, Steuerkompass und die Sektor-Einblendung */
+/** Wo man gerade segelt, für den Kompass und die Sektor-Einblendung */
 export interface SectorLabel { key: string; name: string; color: string; epithet: string }
 
 /** Sektor unter einem Punkt: Macht des Kuchenstücks, „Grenze · Marine“ an den Grenzlinien, in der Bernsteinsee neutral */

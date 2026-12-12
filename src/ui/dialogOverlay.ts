@@ -29,7 +29,7 @@ export class DialogOverlay {
       <div class="dlgx-shade"></div>
       <div class="dlgx-box" role="dialog" aria-live="polite">
         <div class="dlgx-face"></div>
-        <div class="dlgx-main">
+        <div class="dlgx-main aaa-surface orn">
           <div class="dlgx-name"><b></b><span></span></div>
           <p class="dlgx-text"></p>
           <p class="dlgx-note" hidden></p>

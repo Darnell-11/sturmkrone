@@ -240,7 +240,7 @@ describe('Kräfte am Steuer: bis 650 m, an die Zielerfassung gekoppelt, Ultimate
       expect(t, b.action).toBeLessThanOrEqual(320);
       // unter der Kontextplakette (Hochformat: ab 264 px über dem Rand, mittig) – höher nur am rechten Rand
       if (r > 104) expect(t, `${b.action} unter der Plakette`).toBeLessThanOrEqual(258);
-      // rechts vom Steuerkompass unten links (bis 130 px vom linken Rand eines 390 px breiten Handys, 87 – 199 px hoch)
+      // rechts vom Chat-Knopf unten links (bis 130 px vom linken Rand eines 390 px breiten Handys, 87 – 199 px hoch)
       if (r > 258) expect(t, `${b.action} neben dem Kompass`).toBeLessThanOrEqual(84);
     }
     // Seite 2: Formen 6 – 10, Seite 3: Geistes-Faji – auf denselben Plätzen

@@ -20,7 +20,7 @@ import type { YardView } from '../world/seaWorld';
 import { EVO_UPKEEP_MAX } from '../data/balanceConfig';
 import { esc } from './dom';
 import { gaugeHtml, goldLine, sliderHtml, tierBadge, toggleHtml } from './components';
-import { aaaEmblem } from './aaaEmblem';
+import { aaaCrown } from './aaaCrown';
 import { AaaMotes } from './aaaAtmos';
 import { IntroTrailer, trailerAvailable } from './introTrailer';
 import { trailerLength } from '../data/introTrailer';
@@ -242,7 +242,10 @@ export class Menus {
     this.screen.classList.toggle('yard', !!opts.yard);
     this.card.innerHTML = html;
     // 4.9.7b: jede Menükarte trägt das AAA-Design (`aaa.css`, Obsidian & Altgold) – vor dem Spiel wie im Spiel; Titelbildschirme gestalten sich selbst
-    this.card.className = `card${opts.wide ? ' wide' : ''}${opts.cls ? ` ${opts.cls}` : ''}${opts.title ? '' : ' aaa'}`;
+    this.card.className = `card${opts.wide ? ' wide' : ''}${opts.cls ? ` ${opts.cls}` : ''}${opts.title ? '' : ' aaa aaa-surface orn'}`;
+    // 4.9.7b-Polish: Königskopf – der erste Titel der Karte steht über der Goldlinie mit Kompass-Raute (Titel in einer Kopfzeile: die Zeile trägt die Linie)
+    const h2 = opts.title ? null : this.card.querySelector<HTMLElement>('h2.fell');
+    if (h2) (h2.parentElement?.matches('.set-head, .cmp-top') ? h2.parentElement : h2).classList.add('aaa-gilt');
     this.screen.classList.toggle('clear', !!opts.clear);
     this.screen.classList.toggle('title', !!opts.title);
     this.screen.classList.toggle('aaa-screen', !!opts.title);
@@ -296,7 +299,7 @@ export class Menus {
     this.open(
       `<div class="aaa-main${intro ? ' intro' : ''}">
         <div class="aaa-main-shade" aria-hidden="true"></div><div class="aaa-main-fog" aria-hidden="true"></div>
-        <header class="aaa-brand">${aaaEmblem()}<div><h1 class="aaa-wordmark">Sturmkrone</h1><p class="aaa-tagline">Ein Piratenabenteuer auf hoher See</p></div></header>
+        <header class="aaa-brand"><h1 class="sr-only">Sturmkrone</h1>${aaaCrown()}<i class="crown-rule" aria-hidden="true"></i><p class="aaa-tagline">Ein Piratenabenteuer auf hoher See</p></header>
         <nav class="aaa-nav" aria-label="Hauptmenü">
           ${first}
           <button class="aaa-nav-item" data-a="chars"><span class="lead">Charaktere</span><small>${used} von ${slots.length} Plätzen belegt</small></button>
@@ -451,7 +454,7 @@ export class Menus {
   showPause() {
     const g = this.game;
     this.open(
-      `<header class="pause-brand">${aaaEmblem('pause')}<div><p class="aaa-kicker">Sturmkrone</p><h2 class="fell">Pause</h2></div></header>
+      `<header class="pause-brand">${aaaCrown('pause', 'Sturmkrone')}<i class="crown-rule" aria-hidden="true"></i><h2 class="fell">Pause</h2></header>
       <button class="primary" data-a="resume" data-focus>Weiterspielen</button>
       <div class="menu-grid">
         <button class="secondary" data-a="map">Seekarte</button>
