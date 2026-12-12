@@ -1,4 +1,4 @@
-// Phase 4.93A – Klang-Rezepte der Kino-Endgame-Regie (rein: nur Zahlen; die Stimmen erzeugt `audio/kinoDsp.ts`).
+// Phase 4.93A – Kennzahlen der Kino-Endgame-Regie je Aktion (rein: nur Zahlen). 4.9.8a: die Kino-DSP ist entfernt – `audio.ts` liest hier nur noch Musik-Ducking und Stille vor dem Einschlag.
 // Jede Regie-Aktion (`DirectorActionId`) hat EIN Rezept aus vier Schichten plus der Stille vor dem Sturm:
 //   Schicht 1 – Auflade-Sog (Phase 1):     gefiltertes Rosa-/Braun-Rauschen, Bandpass steigt 120 Hz → 2 400 Hz, dazu ein tiefer Puls-Sub (42 – 75 Hz)
 //   Schicht 2 – Bewegungs-Transient (Ph. 2): peitschender Luft-/Blitz-Riss (Weißrausch-Stoß mit schneller Tonhöhen-Hüllkurve) und Doppler-Schwung,

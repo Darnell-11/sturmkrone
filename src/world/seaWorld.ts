@@ -1,5 +1,6 @@
 import { ANKER_DUMMIES, ANKER_NPC } from '../data/ankerIsland';
 import { audio } from '../audio/audio';
+import type { SoundPlace } from '../audio/islandSoundscape';
 import { CrewAboard, type CrossingPlan, type LandingPlan } from './crewAboard';
 import type { CommandState, TroopRoster } from '../data/troops';
 import { rosterTotal } from '../data/troops';
@@ -333,7 +334,8 @@ function visibleIn(o: Object3D, root: Object3D): boolean {
 const CINE_TMP = new Vector3();
 /** 4.93B-1: Klänge des Säbel-Kits (zwölf Effekte und die Sprachzeile des Ultimates) */
 /** 4.93B-1-Overhaul: alle Klänge, die 13 Sprachzeilen und die Musik-Untermalung des Säbel-Kits */
-const SABRE_KIT_AUDIO: readonly string[] = [...SABRE_KIT.sounds, SABRE_KIT.music, ...SABRE_KIT.voices.map((v) => `voice.${v}`)];
+/** 4.9.8a: ohne Sprachzeilen (Sprachaufnahmen sind stillgelegt) */
+const SABRE_KIT_AUDIO: readonly string[] = [...SABRE_KIT.sounds, SABRE_KIT.music];
 /** 4.93B-1: Landeabstände hinter dem Ziel (m), der Reihe nach versucht */
 const SABRE_LAND_STEPS = [SABRE_ULT.landBehind, 7.75, 7, 6.25, 5.5, 4.75, 4, 3.25, 2.5] as const;
 const CINE_TMP2 = new Vector3();
@@ -3639,6 +3641,32 @@ export class SeaWorld {
     if (this.mode === 'foot' && this.foot) return { x: this.foot.x, z: this.foot.z, heading: this.foot.yaw };
     return { x: this.x, z: this.z, heading: this.heading };
   }
+
+  /**
+   * 4.9.8a: Ort der Spielfigur für das Insel-Klangbild (`audio.setPlace`): an Land = zu Fuß und nicht an Deck; Insel = nächste innerhalb
+   * r + 80 m (Ursprung wie die Stadt-Daten); Innenraum über die Raum-Abfrage der Stadt; Uhrzeit. Schreibt in `out` (nichts Neues je Bild).
+   */
+  soundPlace(out: SoundPlace): SoundPlace {
+    const f = this.mode === 'foot' ? this.foot : null;
+    const x = f ? f.x : this.x, z = f ? f.z : this.z, y = f ? f.y : 3;
+    out.x = x; out.y = y; out.z = z;
+    out.onLand = !!f && !this.deckGround;
+    let best: IslandDef | null = null, bd = Infinity;
+    for (const d of this.islandDefs) {
+      const e = Math.hypot(d.x - x, d.z - z) - d.r;
+      if (e < bd) { bd = e; best = d; }
+    }
+    if (best && bd < 80) {
+      const isl = this.soundIsland;
+      isl.id = best.id; isl.x = best.x; isl.z = best.z; isl.r = best.r;
+      out.island = isl;
+    } else out.island = null;
+    const tw = this.town;
+    out.inRoom = out.onLand && !!tw?.room && tw.room(x - tw.def.x, y, z - tw.def.z);
+    out.hour = this.env.time;
+    return out;
+  }
+  private readonly soundIsland = { id: '', x: 0, z: 0, r: 0 };
 
   /** Blickrichtung der Kamera auf der Wasserebene (Bogenmaß wie heading) */
   get cameraYaw() {

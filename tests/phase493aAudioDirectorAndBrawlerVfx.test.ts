@@ -9,7 +9,6 @@ import {
 import { AnimeImpactRig, IMPACT_FLIP } from '../src/graphics/animeImpactRig';
 import { CORE_VFX_FILES, VFX_MESH_FILES } from '../src/graphics/vfxMeshes';
 import { bearingTo, canImpact, cannonStationFor, combatModeOf, deflectsOffHull, modeDamage, stationSide } from '../src/combat/combatModes';
-import { KINO, KINO_MASTER_CHAIN, KinoDsp, saturationCurve } from '../src/audio/kinoDsp';
 import { KINO_CUES, KINO_SPEC } from '../src/audio/kinoCues';
 import { ACTION_STYLES } from '../src/data/actionStyles';
 import { SKYFALL_COLOSSUS, SKYFALL_TIMES } from '../src/data/cataclysms';
@@ -103,51 +102,14 @@ describe('Kampfmodi: Steuerrad gegen Schiffe, zu Fuß gegen Fußgegner', () => {
   });
 });
 
-/** Attrappe eines AudioContext: zählt die Knoten */
-function fakeCtx() {
-  const made: string[] = [];
-  const param = () => ({ value: 0, setValueAtTime() { return this; }, linearRampToValueAtTime() { return this; }, exponentialRampToValueAtTime() { return this; }, setTargetAtTime() { return this; }, cancelScheduledValues() { return this; } });
-  const node = (kind: string) => {
-    made.push(kind);
-    return { connect() { return this; }, disconnect() {}, gain: param(), pan: param(), frequency: param(), Q: param(), detune: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), curve: null, oversample: 'none', buffer: null, loop: false, normalize: false, type: '', start() {}, stop() {}, playbackRate: param() };
-  };
-  const ctx = {
-    currentTime: 0, sampleRate: 8000,
-    createGain: () => node('GainNode'), createWaveShaper: () => node('WaveShaperNode'), createDynamicsCompressor: () => node('DynamicsCompressorNode'),
-    createStereoPanner: () => node('StereoPannerNode'), createConvolver: () => node('ConvolverNode'), createBiquadFilter: () => node('BiquadFilterNode'),
-    createOscillator: () => node('OscillatorNode'), createBufferSource: () => node('AudioBufferSourceNode'),
-    createBuffer: (ch: number, len: number) => { const d = Array.from({ length: ch }, () => new Float32Array(len)); return { getChannelData: (i: number) => d[i], length: len, numberOfChannels: ch }; },
-  };
-  return { ctx: ctx as unknown as AudioContext, made };
-}
-
-describe('Kino-DSP', () => {
-  it('Master-Kette WaveShaper → Kompressor → Panorama → Hall; Knoten nur beim Aufbau; Stille vor dem Einschlag', () => {
-    expect(KINO_MASTER_CHAIN).toEqual(['WaveShaperNode', 'DynamicsCompressorNode', 'StereoPannerNode', 'ConvolverNode']);
-    const curve = saturationCurve(256);
-    expect(curve[255]).toBeLessThan(1.01);
-    expect(Math.abs(curve[0])).toBeGreaterThan(0.5);
-    const { ctx, made } = fakeCtx();
-    const dsp = new KinoDsp();
-    dsp.init(ctx, { connect() {} } as unknown as AudioNode, KINO.voices);
-    expect(dsp.ready).toBe(true);
-    for (const k of KINO_MASTER_CHAIN) expect(made, k).toContain(k);
-    const n = made.length;
-    // 4.93B-1-Overhaul: keine dauerhaft laufende Rauschquelle mehr (früher drei Puffer mit loop = true) – beim Aufbau KEINE Pufferquelle
-    expect(made.slice(0, n).filter((k) => k === 'AudioBufferSourceNode')).toHaveLength(0);
-    // der Säbel-Pfad (rein tonal) legt beim Abspielen keinen einzigen Knoten an
-    const ts = DIRECTOR_TIMELINES['saebel.u'];
-    const vs = dsp.charge(KINO_CUES['saebel.u'], { t1: ts.t1, t2: ts.t2, total: ts.total, silenceMs: ts.silenceMs }, 0.3, 0, 1);
-    dsp.impact(KINO_CUES['saebel.u'], vs, 0.3, 0, 1);
-    expect(made.length).toBe(n);
-    expect(dsp.noiseSources).toBe(0);
-    // Rausch-Rezepte (Faustkämpfer) bekommen ihr Rauschen nur als zeitbegrenzte Einmal-Quellen (keine Filter, Pegel oder Schleifen je Aufruf)
+describe('Kino-Klang (4.9.8a: nur Aufnahmen, keine DSP-Synthese)', () => {
+  it('die Kino-DSP ist entfernt; die Kennzahlen (Ducking, Stille vor dem Einschlag) bleiben als reine Daten', () => {
+    expect(existsSync('src/audio/kinoDsp.ts')).toBe(false);
+    const au = src('audio/audio.ts');
+    expect(au).not.toMatch(/kinoDsp|KinoDsp|createWaveShaper|createDynamicsCompressor/);
+    // Ultimates spielen ihre drei Takte, Sub-Bass-Punch und Klingen-Nachhall als Samples der Bank
+    for (const id of ['ult.beat1', 'ult.beat2', 'ult.beat3', 'ult.subpunch', 'ult.ring']) expect(au).toContain(`'${id}'`);
     const tl = DIRECTOR_TIMELINES['sturmfaust.u'];
-    const v = dsp.charge(KINO_CUES['sturmfaust.u'], { t1: tl.t1, t2: tl.t2, total: tl.total, silenceMs: tl.silenceMs }, 0.3, 0, 1);
-    dsp.impact(KINO_CUES['sturmfaust.u'], v, 0.3, 0, 1);
-    expect(made.length).toBeGreaterThan(n);
-    expect(made.slice(n).every((k) => k === 'AudioBufferSourceNode')).toBe(true);
-    expect(dsp.noiseSources).toBe(made.length - n);
     expect(KINO_SPEC.silenceMs).toBe(45);
     expect(KINO_SPEC.subDrop).toEqual([90, 22]);
     expect(KINO_CUES['kosmos.u'].subTo).toBe(22);

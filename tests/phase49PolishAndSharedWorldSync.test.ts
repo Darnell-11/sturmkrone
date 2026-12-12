@@ -554,15 +554,16 @@ describe('Web-Audio: Donner, Kanonen, Holz, pfeifende Kugeln, Klassen- und Eleme
     expect(formVoiceLayer(10)).toBe('quakeRumble');
   });
 
-  it('Donner mit Sub-Bass 28 – 65 Hz, Knistern und mehrstufigem Hall; Kanone mit Pulverdruck und Rumpf-Resonanz', () => {
+  it('4.9.8a: Donner und Kanonen sind echte Aufnahmen (ElevenLabs) – Donner mit Laufzeit des Schalls aus der Richtung des Blitzes, nah dazu das Krachen', () => {
     const src = readFileSync('src/audio/audio.ts', 'utf8');
-    const th = src.slice(src.indexOf('  private thunderVoice('), src.indexOf('  private thunderVoice(') + 1400);
-    expect(th).toMatch(/this\.tone\(65, t, 2\.8, 'sine'[^)]*, 28,/);
-    expect(th).toMatch(/'highpass'/);
-    expect(th).toMatch(/stages: \[number, number, number, number\]\[\] = \[\[0, [^\]]+\], \[0\.35, [^\]]+\], \[0\.9, [^\]]+\], \[1\.7, /);
-    const cannon = src.slice(src.indexOf('  private cannon('), src.indexOf('  private cannon(') + 900);
-    expect(cannon).toMatch(/220 \* k, 'bandpass'/);
-    expect(cannon).toMatch(/this\.tone\(70 \* k/);
+    expect(src).not.toMatch(/thunderVoice|private cannon\(|this\.tone\(/);
+    expect(src).toMatch(/thunder: \{ id: 'w\.thunder' \}/);
+    expect(src).toMatch(/boom: \{ id: 's\.cannon' \}/);
+    expect(src).toMatch(/broadside: \{ id: 's\.cannon', times: \[0, 0\.12, 0\.27\] \}/);
+    const lt = src.slice(src.indexOf('  lightning(x: number, z: number)'), src.indexOf('  lightning(x: number, z: number)') + 1200);
+    expect(lt).toMatch(/d \/ THUNDER\.sound/);
+    expect(lt).toMatch(/'w\.strike'/);
+    expect(readFileSync('src/world/weather.ts', 'utf8')).toMatch(/audio\.lightning\(x, z\)/);
   });
 });
 

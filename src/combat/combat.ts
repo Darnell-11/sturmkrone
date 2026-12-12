@@ -606,6 +606,8 @@ export class CombatSystem implements EnemyWorld {
   enemyStrike(e: Enemy, atk: EnemyAttack) {
     // Hieb des Gegners ist dort zu hören, wo er steht
     if (!atk.projectile) audio.play('swing', 0.75, { x: e.x, y: e.y + 1.2, z: e.z });
+    // 4.9.8a: Schützen feuern hörbar (Muskete bzw. Faji-Geschoss), dort, wo sie stehen
+    else audio.play(atk.clip.startsWith('Ranged_2H') ? 'musket' : 'fireHiss', atk.clip.startsWith('Ranged_2H') ? 0.9 : 0.5, { x: e.x, y: e.y + 1.3, z: e.z });
     if (atk.mech) this.mechStrike(e, atk.mech);
     if (atk.aoe || atk.zones || atk.mech?.kind === 'summon') return; // Schaden kommt über den Warnkreis bzw. die Warnfläche
     if (atk.projectile && e.shared?.owner && e.shared.peer && this.onPeerStrike) {

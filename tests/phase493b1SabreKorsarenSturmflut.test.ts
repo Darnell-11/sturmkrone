@@ -19,7 +19,7 @@ import {
 import { ULTIMATE_CINEMATICS, UltimateCinematics, awayYaw, makeAnchors, reachTarget, type CineCam } from '../src/graphics/ultimateCinematics';
 import { ULTIMATES } from '../src/data/cataclysms';
 import { cleanAct } from '../src/net/mmoProtocol';
-import { BANK_PRELOAD, SYNTH_FALLBACKS } from '../src/audio/AudioSampleBank';
+import { BANK_PRELOAD, resolveSound } from '../src/audio/AudioSampleBank';
 import { classSounds } from '../src/audio/audio';
 import { GLB_MODELS, SABRE_KIT_MODELS, START_MODELS } from '../src/entities/character/gear/glbGear';
 import { CORE_VFX_FILES, VFX_MESH_FILES } from '../src/graphics/vfxMeshes';
@@ -348,7 +348,7 @@ describe('Übertragung an Mitspieler', () => {
 });
 
 describe('Klang-Vertrag und Kit auf Abruf', () => {
-  it('zwölf Effekte und die Sprachzeile im Manifest, gemastert auf −14 LUFS mit höchstens 0,05 ms Vorlauf; Rückfall-Synthese für alle zwölf', () => {
+  it('zwölf Effekte und die Sprachzeile im Manifest, gemastert auf −14 LUFS mit höchstens 0,05 ms Vorlauf; 4.9.8a: keine Rückfall-Synthese, Sprache stillgelegt', () => {
     expect(SABRE_SOUNDS).toHaveLength(12);
     const man = JSON.parse(readFileSync('public/audio/audio-manifest.json', 'utf8')) as { sounds: Record<string, { files: string[]; bus: string }> };
     const verify = JSON.parse(readFileSync('scripts/audio/audio-verify.json', 'utf8')) as { files: { file: string; lufs: number; leadMs: number; ok: boolean }[] };
@@ -366,7 +366,9 @@ describe('Klang-Vertrag und Kit auf Abruf', () => {
       }
     }
     expect(man.sounds[`voice.${SABRE_VOICE}`].bus).toBe('voice');
-    for (const id of SABRE_SOUNDS) expect(SYNTH_FALLBACKS[id], id).toBeTruthy();
+    // 4.9.8a: die Datei bleibt (geschützt), wird aber nie mehr gespielt; die Effekte sind echte Aufnahmen ohne Synthese-Rückfall
+    expect(resolveSound(`voice.${SABRE_VOICE}`)).toBeNull();
+    for (const id of SABRE_SOUNDS) expect(resolveSound(id)).toBe(id);
     const lines = JSON.parse(readFileSync('src/data/voiceLines.json', 'utf8')) as { lines?: { id: string; text: string }[] } | { id: string; text: string }[];
     const list = Array.isArray(lines) ? lines : (lines.lines ?? []);
     expect(list.find((l) => l.id === SABRE_VOICE)?.text).toBe('Sturmflut der Hundert Schnitte!');
@@ -392,7 +394,7 @@ describe('Klang-Vertrag und Kit auf Abruf', () => {
     // nur die Klasse Säbel lädt die Klänge ihres Kits
     const sabre = classSounds('saebel');
     for (const id of SABRE_SOUNDS) expect(sabre).toContain(id);
-    expect(sabre).toContain(`voice.${SABRE_VOICE}`);
+    expect(sabre).not.toContain(`voice.${SABRE_VOICE}`);
     for (const st of ['sturmfaust', 'zweihaender', 'feuer']) for (const id of classSounds(st)) expect(/sabre_|sturmflut/.test(id), `${st}: ${id}`).toBe(false);
   });
 

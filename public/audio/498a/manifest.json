@@ -1,0 +1,735 @@
+{
+ "version": 1,
+ "patch": "4.9.8a",
+ "codec": "mp3",
+ "source": "ElevenLabs (eleven_text_to_sound_v3)",
+ "bytes": 1581145,
+ "sounds": {
+  "w.strike": {
+   "bus": "sfx",
+   "gainDb": -2,
+   "profile": "naval",
+   "loop": false,
+   "group": "wetter",
+   "desc": "Blitzeinschlag nah mit Druckwelle",
+   "files": [
+    "498a/w_strike_1.mp3",
+    "498a/w_strike_2.mp3"
+   ],
+   "dur": [
+    1.792,
+    1.959
+   ]
+  },
+  "w.thunder": {
+   "bus": "ambience",
+   "gainDb": -2,
+   "profile": "naval",
+   "loop": false,
+   "group": "wetter",
+   "desc": "Donnergrollen fern",
+   "files": [
+    "498a/w_thunder_1.mp3",
+    "498a/w_thunder_2.mp3",
+    "498a/w_thunder_3.mp3"
+   ],
+   "dur": [
+    4.816,
+    4.67,
+    4.814
+   ]
+  },
+  "w.rain_soft": {
+   "bus": "ambience",
+   "gainDb": -6,
+   "profile": "foot",
+   "loop": true,
+   "group": "wetter",
+   "desc": "Regen weich (Schleife)",
+   "loopStart": 0.25,
+   "loopEnd": 5.5,
+   "files": [
+    "498a/w_rain_soft.mp3"
+   ],
+   "dur": [
+    5.75
+   ]
+  },
+  "w.rain_heavy": {
+   "bus": "ambience",
+   "gainDb": -4,
+   "profile": "foot",
+   "loop": true,
+   "group": "wetter",
+   "desc": "Regen dicht (Schleife)",
+   "loopStart": 0.25,
+   "loopEnd": 5.5,
+   "files": [
+    "498a/w_rain_heavy.mp3"
+   ],
+   "dur": [
+    5.75
+   ]
+  },
+  "w.wind_storm": {
+   "bus": "ambience",
+   "gainDb": -5,
+   "profile": "foot",
+   "loop": true,
+   "group": "wetter",
+   "desc": "Sturmwind pfeifend (Schleife)",
+   "loopStart": 0.25,
+   "loopEnd": 5.5,
+   "files": [
+    "498a/w_wind_storm.mp3"
+   ],
+   "dur": [
+    5.75
+   ]
+  },
+  "s.cannon": {
+   "bus": "sfx",
+   "gainDb": 0,
+   "profile": "naval",
+   "loop": false,
+   "group": "see",
+   "desc": "Kanonenschuss mit Wasserhall",
+   "files": [
+    "498a/s_cannon_1.mp3",
+    "498a/s_cannon_2.mp3",
+    "498a/s_cannon_3.mp3"
+   ],
+   "dur": [
+    2.0,
+    2.0,
+    1.883
+   ]
+  },
+  "s.woodhit": {
+   "bus": "sfx",
+   "gainDb": 0,
+   "profile": "naval",
+   "loop": false,
+   "group": "see",
+   "desc": "Kugel schlägt in Schiffsholz",
+   "files": [
+    "498a/s_woodhit_1.mp3",
+    "498a/s_woodhit_2.mp3"
+   ],
+   "dur": [
+    0.943,
+    1.2
+   ]
+  },
+  "s.splash": {
+   "bus": "sfx",
+   "gainDb": -2,
+   "profile": "naval",
+   "loop": false,
+   "group": "see",
+   "desc": "Kugel schlägt ins Wasser",
+   "files": [
+    "498a/s_splash_1.mp3",
+    "498a/s_splash_2.mp3"
+   ],
+   "dur": [
+    1.2,
+    1.2
+   ]
+  },
+  "s.creak": {
+   "bus": "ambience",
+   "gainDb": -8,
+   "profile": "foot",
+   "loop": true,
+   "group": "see",
+   "desc": "Rumpf und Takelage knarren (Schleife)",
+   "loopStart": 0.25,
+   "loopEnd": 5.5,
+   "files": [
+    "498a/s_creak.mp3"
+   ],
+   "dur": [
+    5.75
+   ]
+  },
+  "s.sail": {
+   "bus": "sfx",
+   "gainDb": -4,
+   "profile": "foot",
+   "loop": false,
+   "group": "see",
+   "desc": "Segel setzen, Wind fängt sich",
+   "files": [
+    "498a/s_sail.mp3"
+   ],
+   "dur": [
+    1.116
+   ]
+  },
+  "s.anchor": {
+   "bus": "sfx",
+   "gainDb": -3,
+   "profile": "naval",
+   "loop": false,
+   "group": "see",
+   "desc": "Ankerkette und Platsch",
+   "files": [
+    "498a/s_anchor.mp3"
+   ],
+   "dur": [
+    2.205
+   ]
+  },
+  "s.whistle": {
+   "bus": "sfx",
+   "gainDb": -6,
+   "profile": "naval",
+   "loop": false,
+   "group": "see",
+   "desc": "pfeifende Kanonenkugel",
+   "files": [
+    "498a/s_whistle.mp3"
+   ],
+   "dur": [
+    0.886
+   ]
+  },
+  "s.sink": {
+   "bus": "sfx",
+   "gainDb": -2,
+   "profile": "naval",
+   "loop": false,
+   "group": "see",
+   "desc": "Schiff sinkt",
+   "files": [
+    "498a/s_sink.mp3"
+   ],
+   "dur": [
+    2.925
+   ]
+  },
+  "s.foghorn": {
+   "bus": "sfx",
+   "gainDb": -2,
+   "profile": "naval",
+   "loop": false,
+   "group": "see",
+   "desc": "Nebelhorn (Weltboss)",
+   "files": [
+    "498a/s_foghorn.mp3"
+   ],
+   "dur": [
+    2.977
+   ]
+  },
+  "s.roar": {
+   "bus": "sfx",
+   "gainDb": -2,
+   "profile": "naval",
+   "loop": false,
+   "group": "see",
+   "desc": "Seeungeheuer brüllt",
+   "files": [
+    "498a/s_roar.mp3"
+   ],
+   "dur": [
+    2.269
+   ]
+  },
+  "k.swing_light": {
+   "bus": "sfx",
+   "gainDb": -6,
+   "profile": "foot",
+   "loop": false,
+   "group": "kampf",
+   "desc": "leichter Hieb (Varianten zur Aufnahme 4.9.6b)",
+   "files": [
+    "496b/sfx_sword_light.mp3",
+    "498a/k_swing_light_1.mp3",
+    "498a/k_swing_light_2.mp3"
+   ],
+   "dur": [
+    0.708,
+    0.48,
+    0.338
+   ]
+  },
+  "k.swing_heavy": {
+   "bus": "sfx",
+   "gainDb": -5,
+   "profile": "foot",
+   "loop": false,
+   "group": "kampf",
+   "desc": "schwerer Hieb (Varianten zur Aufnahme 4.9.6b)",
+   "files": [
+    "496b/sfx_sword_heavy.mp3",
+    "498a/k_swing_heavy_1.mp3",
+    "498a/k_swing_heavy_2.mp3"
+   ],
+   "dur": [
+    1.304,
+    0.59,
+    0.521
+   ]
+  },
+  "k.parry": {
+   "bus": "sfx",
+   "gainDb": -4,
+   "profile": "foot",
+   "loop": false,
+   "group": "kampf",
+   "desc": "Parade Metall auf Metall",
+   "files": [
+    "498a/k_parry_1.mp3",
+    "498a/k_parry_2.mp3",
+    "498a/k_parry_3.mp3"
+   ],
+   "dur": [
+    0.591,
+    0.68,
+    0.68
+   ]
+  },
+  "k.hit": {
+   "bus": "sfx",
+   "gainDb": -5,
+   "profile": "foot",
+   "loop": false,
+   "group": "kampf",
+   "desc": "Treffer am Körper",
+   "files": [
+    "498a/k_hit_1.mp3",
+    "498a/k_hit_2.mp3",
+    "498a/k_hit_3.mp3"
+   ],
+   "dur": [
+    0.48,
+    0.48,
+    0.48
+   ]
+  },
+  "k.musket": {
+   "bus": "sfx",
+   "gainDb": -3,
+   "profile": "naval",
+   "loop": false,
+   "group": "kampf",
+   "desc": "Musketenschuss",
+   "files": [
+    "498a/k_musket_1.mp3",
+    "498a/k_musket_2.mp3"
+   ],
+   "dur": [
+    1.172,
+    1.2
+   ]
+  },
+  "k.reload": {
+   "bus": "sfx",
+   "gainDb": -8,
+   "profile": "foot",
+   "loop": false,
+   "group": "kampf",
+   "desc": "Muskete nachladen",
+   "files": [
+    "498a/k_reload.mp3"
+   ],
+   "dur": [
+    1.127
+   ]
+  },
+  "k.roll": {
+   "bus": "sfx",
+   "gainDb": -8,
+   "profile": "foot",
+   "loop": false,
+   "group": "kampf",
+   "desc": "Ausweichrolle",
+   "files": [
+    "498a/k_roll.mp3"
+   ],
+   "dur": [
+    0.298
+   ]
+  },
+  "k.hurt": {
+   "bus": "sfx",
+   "gainDb": -5,
+   "profile": "foot",
+   "loop": false,
+   "group": "kampf",
+   "desc": "Spielfigur getroffen (ohne Stimme)",
+   "files": [
+    "498a/k_hurt_1.mp3",
+    "498a/k_hurt_2.mp3"
+   ],
+   "dur": [
+    0.48,
+    0.48
+   ]
+  },
+  "z.surf": {
+   "bus": "ambience",
+   "gainDb": -2,
+   "profile": "foot",
+   "loop": true,
+   "group": "zonen",
+   "desc": "Meeresbrandung an der Küste (Schleife)",
+   "loopStart": 0.25,
+   "loopEnd": 5.5,
+   "files": [
+    "498a/z_surf.mp3"
+   ],
+   "dur": [
+    5.75
+   ]
+  },
+  "z.fire": {
+   "bus": "ambience",
+   "gainDb": -2,
+   "profile": "foot",
+   "loop": true,
+   "group": "zonen",
+   "desc": "Kaminfeuer (Schleife, Punktquelle)",
+   "loopStart": 0.25,
+   "loopEnd": 5.5,
+   "files": [
+    "498a/z_fire.mp3"
+   ],
+   "dur": [
+    5.75
+   ]
+  },
+  "z.creak": {
+   "bus": "ambience",
+   "gainDb": -6,
+   "profile": "foot",
+   "loop": false,
+   "group": "zonen",
+   "desc": "Steg- und Tau-Knarzen",
+   "files": [
+    "498a/z_creak_1.mp3",
+    "498a/z_creak_2.mp3",
+    "498a/z_creak_3.mp3"
+   ],
+   "dur": [
+    1.121,
+    1.09,
+    0.745
+   ]
+  },
+  "z.gull": {
+   "bus": "ambience",
+   "gainDb": -6,
+   "profile": "naval",
+   "loop": false,
+   "group": "zonen",
+   "desc": "Möwenruf",
+   "files": [
+    "498a/z_gull_1.mp3",
+    "498a/z_gull_2.mp3",
+    "498a/z_gull_3.mp3"
+   ],
+   "dur": [
+    1.2,
+    1.004,
+    1.2
+   ]
+  },
+  "z.fountain": {
+   "bus": "ambience",
+   "gainDb": -4,
+   "profile": "foot",
+   "loop": true,
+   "group": "zonen",
+   "desc": "Brunnen (Schleife, Punktquelle)",
+   "loopStart": 0.25,
+   "loopEnd": 5.5,
+   "files": [
+    "498a/z_fountain.mp3"
+   ],
+   "dur": [
+    5.75
+   ]
+  },
+  "z.anvil": {
+   "bus": "ambience",
+   "gainDb": -8,
+   "profile": "foot",
+   "loop": false,
+   "group": "zonen",
+   "desc": "Hammer auf Amboss",
+   "files": [
+    "498a/z_anvil_1.mp3",
+    "498a/z_anvil_2.mp3"
+   ],
+   "dur": [
+    0.926,
+    1.0
+   ]
+  },
+  "z.tavern": {
+   "bus": "ambience",
+   "gainDb": -4,
+   "profile": "foot",
+   "loop": true,
+   "group": "zonen",
+   "desc": "Schankraum ohne Stimmen (Schleife)",
+   "loopStart": 0.25,
+   "loopEnd": 5.5,
+   "files": [
+    "498a/z_tavern.mp3"
+   ],
+   "dur": [
+    5.75
+   ]
+  },
+  "z.cathedral": {
+   "bus": "ambience",
+   "gainDb": -4,
+   "profile": "foot",
+   "loop": true,
+   "group": "zonen",
+   "desc": "Kathedrale und Krypta: Steinraum mit kühlem Wind (Schleife)",
+   "loopStart": 0.25,
+   "loopEnd": 5.5,
+   "files": [
+    "498a/z_cathedral.mp3"
+   ],
+   "dur": [
+    5.75
+   ]
+  },
+  "z.night": {
+   "bus": "ambience",
+   "gainDb": -5,
+   "profile": "foot",
+   "loop": true,
+   "group": "zonen",
+   "desc": "Nacht im Inselinneren: Grillen und Wind (Schleife)",
+   "loopStart": 0.25,
+   "loopEnd": 5.5,
+   "files": [
+    "498a/z_night.mp3"
+   ],
+   "dur": [
+    5.75
+   ]
+  },
+  "z.day": {
+   "bus": "ambience",
+   "gainDb": -5,
+   "profile": "foot",
+   "loop": true,
+   "group": "zonen",
+   "desc": "Tag im Inselinneren: Wind und Vögel (Schleife)",
+   "loopStart": 0.25,
+   "loopEnd": 5.5,
+   "files": [
+    "498a/z_day.mp3"
+   ],
+   "dur": [
+    5.75
+   ]
+  },
+  "z.bell": {
+   "bus": "ambience",
+   "gainDb": -8,
+   "profile": "naval",
+   "loop": false,
+   "group": "zonen",
+   "desc": "Hafenglocke",
+   "files": [
+    "498a/z_bell.mp3"
+   ],
+   "dur": [
+    2.48
+   ]
+  },
+  "u.chest": {
+   "bus": "sfx",
+   "gainDb": -4,
+   "profile": "foot",
+   "loop": false,
+   "group": "welt",
+   "desc": "Schatztruhe öffnen",
+   "files": [
+    "498a/u_chest.mp3"
+   ],
+   "dur": [
+    1.298
+   ]
+  },
+  "u.coins": {
+   "bus": "sfx",
+   "gainDb": -6,
+   "profile": "foot",
+   "loop": false,
+   "group": "welt",
+   "desc": "Münzen und Beute",
+   "files": [
+    "498a/u_coins_1.mp3",
+    "498a/u_coins_2.mp3"
+   ],
+   "dur": [
+    0.567,
+    0.6
+   ]
+  },
+  "u.equip_leather": {
+   "bus": "ui",
+   "gainDb": -6,
+   "profile": "foot",
+   "loop": false,
+   "group": "welt",
+   "desc": "Ausrüstung anlegen (Leder)",
+   "files": [
+    "498a/u_equip_leather.mp3"
+   ],
+   "dur": [
+    0.539
+   ]
+  },
+  "u.equip_metal": {
+   "bus": "ui",
+   "gainDb": -6,
+   "profile": "foot",
+   "loop": false,
+   "group": "welt",
+   "desc": "Ausrüstung anlegen (Metall)",
+   "files": [
+    "498a/u_equip_metal.mp3"
+   ],
+   "dur": [
+    0.541
+   ]
+  },
+  "u.quest_accept": {
+   "bus": "ui",
+   "gainDb": -4,
+   "profile": "foot",
+   "loop": false,
+   "group": "welt",
+   "desc": "Auftrag angenommen (tiefer Gong)",
+   "files": [
+    "498a/u_quest_accept.mp3"
+   ],
+   "dur": [
+    1.48
+   ]
+  },
+  "u.quest_done": {
+   "bus": "ui",
+   "gainDb": -4,
+   "profile": "foot",
+   "loop": false,
+   "group": "welt",
+   "desc": "Auftrag erledigt (Glocke und Siegel)",
+   "files": [
+    "498a/u_quest_done.mp3"
+   ],
+   "dur": [
+    2.48
+   ]
+  },
+  "u.drink": {
+   "bus": "sfx",
+   "gainDb": -6,
+   "profile": "foot",
+   "loop": false,
+   "group": "welt",
+   "desc": "Trank oder Rum trinken",
+   "files": [
+    "498a/u_drink.mp3"
+   ],
+   "dur": [
+    0.91
+   ]
+  },
+  "u.dig": {
+   "bus": "sfx",
+   "gainDb": -6,
+   "profile": "foot",
+   "loop": false,
+   "group": "welt",
+   "desc": "Graben (Schatzsuche)",
+   "files": [
+    "498a/u_dig.mp3"
+   ],
+   "dur": [
+    1.0
+   ]
+  },
+  "u.click": {
+   "bus": "ui",
+   "gainDb": -10,
+   "profile": "foot",
+   "loop": false,
+   "group": "welt",
+   "desc": "Oberfläche: Klick",
+   "files": [
+    "498a/u_click.mp3"
+   ],
+   "dur": [
+    0.48
+   ]
+  },
+  "u.hover": {
+   "bus": "ui",
+   "gainDb": -16,
+   "profile": "foot",
+   "loop": false,
+   "group": "welt",
+   "desc": "Oberfläche: Hover",
+   "files": [
+    "498a/u_hover.mp3"
+   ],
+   "dur": [
+    0.48
+   ]
+  },
+  "u.back": {
+   "bus": "ui",
+   "gainDb": -10,
+   "profile": "foot",
+   "loop": false,
+   "group": "welt",
+   "desc": "Oberfläche: Zurück",
+   "files": [
+    "498a/u_back.mp3"
+   ],
+   "dur": [
+    0.479
+   ]
+  },
+  "u.map": {
+   "bus": "ui",
+   "gainDb": -6,
+   "profile": "foot",
+   "loop": false,
+   "group": "welt",
+   "desc": "Seekarte aus Pergament öffnen",
+   "files": [
+    "498a/u_map.mp3"
+   ],
+   "dur": [
+    0.777
+   ]
+  },
+  "u.levelup": {
+   "bus": "ui",
+   "gainDb": -3,
+   "profile": "foot",
+   "loop": false,
+   "group": "welt",
+   "desc": "Stufenaufstieg (Gong mit Glanz)",
+   "files": [
+    "498a/u_levelup.mp3"
+   ],
+   "dur": [
+    1.839
+   ]
+  }
+ }
+}

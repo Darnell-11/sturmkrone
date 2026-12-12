@@ -12,10 +12,9 @@ import {
   SABRE_COMBO, SABRE_CRY, SABRE_KIT, SABRE_MOTION, SABRE_MUSIC, SABRE_SOUNDS, SABRE_TUNING, SABRE_VOICES, SAEBEL_FORMS, SAEBEL_LIGHT, sabreFormCry, sabreMotionOf,
   strikeCurve, strikeStep,
 } from '../src/data/sabreForms';
-import { AudioSampleBank, BANK, BLADE_TONE, SYNTH_FALLBACKS, stealIndex } from '../src/audio/AudioSampleBank';
+import { AudioSampleBank, BANK, stealIndex, type AudioManifest } from '../src/audio/AudioSampleBank';
 import { KINO_CUES } from '../src/audio/kinoCues';
-import { KINO_BLADE } from '../src/audio/kinoDsp';
-import { GUST, classSounds } from '../src/audio/audio';
+import { classSounds } from '../src/audio/audio';
 import { TRAIL_DEFAULT, TRAIL_SABRE } from '../src/render/weaponTrail';
 
 const src = (p: string) => readFileSync(`src/${p}`, 'utf8');
@@ -50,6 +49,15 @@ function liveBank() {
   (b as unknown as { buildGraph(c: AudioContext): void }).buildGraph(ctx);
   made.length = 0;
   return { b, made, ctx };
+}
+
+/** 4.9.8a: Bank mit einem Ein-Klang-Manifest und einem fertigen Puffer (Attrappe) – die Bank spielt nur noch Aufnahmen */
+function bankWith(id: string) {
+  const r = liveBank();
+  r.b.useManifest({ version: 1, sounds: { [id]: { bus: 'sfx', gainDb: 0, profile: 'foot', loop: false, files: ['x.ogg'] } } } as unknown as AudioManifest);
+  const buf = { duration: 0.5, length: 22050, numberOfChannels: 1 } as unknown as AudioBuffer;
+  (r.b as unknown as { peekFile(f: string): AudioBuffer | null }).peekFile = () => buf;
+  return r;
 }
 
 describe('5,2-s-Storyboard „Sturmflut der Hundert Schnitte“', () => {
@@ -173,24 +181,15 @@ describe('5,2-s-Storyboard „Sturmflut der Hundert Schnitte“', () => {
 });
 
 describe('Staubsauger-Ursachen beseitigt', () => {
-  it('rauschfreie Klingen-Rückfälle: nur Oszillatoren, Luftschneide 3 400 → 360 Hz in 85 ms (Hochpass 340 Hz), Sing 2 450 / 4 200 / 6 900 Hz, 85-Hz-Punch', () => {
-    expect(BLADE_TONE.whipFrom).toBe(3400); expect(BLADE_TONE.whipTo).toBe(360); expect(BLADE_TONE.whipMs).toBe(85); expect(BLADE_TONE.whipHp).toBe(340);
-    expect(BLADE_TONE.sing).toEqual([2450, 4200, 6900]);
-    expect(BLADE_TONE.singAttackMs).toBe(14);
-    expect(BLADE_TONE.punchHz).toBe(85);
-    for (const id of SABRE_SOUNDS) {
-      const r = SYNTH_FALLBACKS[id];
-      expect(r, id).toBeTruthy();
-      for (const l of r.layers) expect(['whip', 'sing', 'punch', 'clink'], id).toContain(l.k);
-    }
-    expect(SYNTH_FALLBACKS.sabre_combo_1.layers[0]).toMatchObject({ k: 'whip', f0: 3400, f1: 360, dur: 0.085 });
-    // die Synthese legt keine einzige Pufferquelle an (kein Rauschen, keine Schleife)
+  it('4.9.8a: keine Synthese-Rückfälle – fehlt ein Sample, schweigt der Klang einmal und lädt nach (kein Oszillator, kein Rauschen)', () => {
+    const bs = src('audio/AudioSampleBank.ts');
+    expect(bs).not.toMatch(/createOscillator|SYNTH_FALLBACKS|BLADE_TONE|noiseBuf|pierceTone|playOrSynth/);
     const { b, made } = liveBank();
-    for (const id of SABRE_SOUNDS) b.synth(id, { vol: 1 });
-    expect(made.filter((m) => m.kind === 'AudioBufferSourceNode')).toHaveLength(0);
-    expect(made.some((m) => m.loop)).toBe(false);
-    expect(made.filter((m) => m.kind === 'OscillatorNode').length).toBeGreaterThan(20);
-    expect(src('audio/AudioSampleBank.ts')).not.toMatch(/noiseBuf|createBufferSource\(\);\s*src\.buffer = this\.noise/);
+    b.useManifest({ version: 1, sounds: { sabre_combo_1: { bus: 'sfx', gainDb: 0, profile: 'foot', loop: false, files: ['x.ogg'] } } } as unknown as AudioManifest);
+    (b as unknown as { load(): Promise<boolean> }).load = () => Promise.resolve(false);
+    for (const id of SABRE_SOUNDS) b.play(id, { vol: 1 });
+    expect(b.stats.fallback).toBe(1);
+    expect(made).toHaveLength(0);
   });
 
   it('Polyphonie-Schutz: höchstens zwei gleiche Einmal-Klänge zugleich, der älteste weicht mit 35 ms Ausblendung', () => {
@@ -201,20 +200,19 @@ describe('Staubsauger-Ursachen beseitigt', () => {
     expect(stealIndex([0, 0.1], [0.15, 1], 0.2)).toBe(-1);
     // geplante Klänge zählen erst ab ihrem Start: vier zukünftige Schnitte stehlen sich nicht gegenseitig
     expect(stealIndex([2, 3], [2.5, 3.5], 1)).toBe(-1);
-    const { b, made } = liveBank();
-    for (let i = 0; i < 5; i++) b.synth('sabre_combo_1', { vol: 1 });
+    const { b, made } = bankWith('sabre_combo_1');
+    for (let i = 0; i < 5; i++) b.play('sabre_combo_1', { vol: 1 });
     expect(b.stats.stealFades).toBe(3);
     expect(b.sounding('sabre_combo_1')).toBeLessThanOrEqual(2);
     expect(b.sounding('sabre_combo_1', 1.04)).toBe(2);
     expect(b.stats.peakSame).toBeLessThanOrEqual(2);
     // die gestohlenen Stimmen stoppen 35 ms nach dem Start der neuen
-    const stops = made.filter((m) => m.kind === 'OscillatorNode' && m.stopAt > 0 && m.stopAt < 1.1).map((m) => m.stopAt);
+    const stops = made.filter((m) => m.kind === 'AudioBufferSourceNode' && m.stopAt > 0 && m.stopAt < 1.1).map((m) => m.stopAt);
     expect(stops.length).toBeGreaterThan(0);
     for (const s of stops) expect(s).toBeCloseTo(1 + 0.035 + 0.002, 3);
   });
 
   it('Kino-Klangschicht: Klingen-Rezepte rein tonal (kein Rausch-Sog, keine Rausch-Peitsche, kein Gischt-Rauschen)', () => {
-    expect(KINO_BLADE.whipFrom).toBe(3400); expect(KINO_BLADE.whipTo).toBe(360); expect(KINO_BLADE.sing).toEqual([2450, 4200, 6900]);
     for (const [id, c] of Object.entries(KINO_CUES)) {
       if (!id.startsWith('saebel.')) { expect(c.tonal, id).toBeFalsy(); continue; }
       expect(c.tonal, id).toBe(true);
@@ -225,14 +223,13 @@ describe('Staubsauger-Ursachen beseitigt', () => {
     }
   });
 
-  it('Wind ohne Schleife: einzelne Böen nur bei echtem Wind, im Menü und in der Klassenvorschau still', () => {
-    expect(GUST.from).toBeGreaterThan(0.2);
+  it('4.9.8a: Wind als Aufnahme (Sturmwind-Schleife des Insel-Klangbilds), nie als Rausch-Synthese; im Menü und in der Vorschau kein Umgebungsklang', () => {
     const au = src('audio/audio.ts');
-    expect(au).not.toMatch(/bank\.start\('amb\.wind'/);
-    expect(au).not.toMatch(/loopNoise\('bandpass', 700/);
-    expect(au).toMatch(/bank\.play\('amb\.gust'/);
+    expect(au).not.toMatch(/loopNoise|amb\.gust|amb\.wind|GUST/);
+    expect(au).toMatch(/if \(this\.worldOn\) \{\s*this\.scape\.update/);
+    expect(src('audio/islandSoundscape.ts')).toMatch(/'w\.wind_storm'/);
     const game = src('core/game.ts');
-    expect(game).toMatch(/setAmbience\(\{ waves: 0\.45, wind: 0,/);
+    expect(game).not.toMatch(/HARBOR_AMB|setAmbience\(\{ waves: 0\.45/);
   });
 
   it('Sprachaufnahmen: der Kokoro-Lader schreibt die Weight-Norm-Schlüssel um und prüft streng; der Build bricht bei Nicht-Sprache ab', () => {
@@ -259,9 +256,9 @@ describe('Deutsche Anime-Synchro und Musik-Untermalung', () => {
     expect(text(SABRE_CRY.counter)).toBe('Zu langsam!');
     expect(text(SABRE_CRY.ult)).toBe('Sturmflut der Hundert Schnitte!');
     for (const id of SABRE_VOICES) expect(lines.find((l) => l.id === id)?.speaker, id).toBe('held');
-    // die Klasse und die Vorschau laden alle Rufe und die Musik
+    // 4.9.8a: Sprachaufnahmen sind stillgelegt – die Klasse lädt keine Rufe mehr (die Texte bleiben für Untertitel), nur Klänge und Musik
     const cs = classSounds('saebel');
-    for (const id of SABRE_VOICES) expect(cs).toContain(`voice.${id}`);
+    for (const id of SABRE_VOICES) expect(cs).not.toContain(`voice.${id}`);
     expect(cs).toContain(SABRE_MUSIC);
     expect(SABRE_KIT.voices).toBe(SABRE_VOICES);
     expect(src('world/seaWorld.ts')).toMatch(/if \(scope === 'preview:saebel'\) void audio\.bank\.prefetchNow\(SABRE_KIT_AUDIO, scope\)/);
@@ -287,13 +284,12 @@ describe('Deutsche Anime-Synchro und Musik-Untermalung', () => {
     const au = src('audio/audio.ts');
     // Musik-Untermalung und Rufe laufen über `startCounted` (gezählt wie `play`, eine Stelle für die Zähler)
     expect(au).toMatch(/bank\.startCounted\(SABRE_MUSIC, mo\)/);
-    expect(au).toMatch(/this\.cryVoice = bank\.startCounted\(sid, o\);/);
+    // 4.9.8a: keine Sprachaufnahme (Rufe nur als Text) und kein synthetischer Stahl-Ton in der Stille
+    expect(au).not.toMatch(/cryVoice|pierceTone|voice\./);
     expect(au).not.toMatch(/bank\.stats\.byId\[/);
-    expect(au).toMatch(/bank\.pierceTone\(at3/);
-    expect(au).toMatch(/'sabre_draw', \{ at: pos, profile, when: t0 \+ SABRE_ULT\.drawClick/);
+    expect(au).toMatch(/put\('sabre_draw', t0 \+ SABRE_ULT\.drawClick/);
     expect(au).toMatch(/SABRE_ULT\.cuts\.length/);
-    expect(au).toMatch(/'sabre_sheath_click', \{ at: pos, profile, when: t0 \+ SABRE_ULT\.click/);
-    expect(au).toMatch(/this\.heroCry\(sabreFormCry\(tl\.slot\)/);
+    expect(au).toMatch(/put\('sabre_sheath_click', t0 \+ SABRE_ULT\.click/);
     expect(src('world/seaWorld.ts')).toMatch(/audio\.heroCry\(SABRE_CRY\.counter/);
     expect(src('world/seaWorld.ts')).toMatch(/audio\.heroCry\(SABRE_CRY\.finisher/);
   });

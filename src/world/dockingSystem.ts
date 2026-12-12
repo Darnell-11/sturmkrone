@@ -11,6 +11,7 @@ import {
 import { DockingFx, styleFor } from './dockingFx';
 import { WATERLINE, coastK, type CompositeGround, type DeckGround, type IslandGround, type Pier, type WalkIsland } from './islandGround';
 import { clamp01, wrapAngle } from '../core/mathUtil';
+import { audio } from '../audio/audio';
 
 /** Was der Ablauf von der Welt braucht */
 export interface DockHost {
@@ -181,6 +182,8 @@ export class DockingSystem {
     this.berth = b;
     this.gz = b.gz ?? deckGate(s.model, s.cls.L);
     s.moored = { shipId: s.entityId, pierId: b.pierId, side: b.side, u: b.u, dir: b.dir, phase: 'gliding' };
+    // 4.9.8a: Ankerkette rasselt am Liegeplatz
+    audio.play('anchor', 0.9, { x: s.x, y: 2, z: s.z });
     s.throttle = 0;
     s.calmTo = 1;
     this.host.composite.setDecks(this.host.ownDeck(), this.target?.deck);

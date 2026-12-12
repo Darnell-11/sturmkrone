@@ -81,8 +81,6 @@ export class Weather {
   private readonly drift = new Vector3();
   private lastT = -1;
   private readonly tint = new Color();
-  /** Sekunden bis zum Donner nach einem Blitz (< 0: keiner geplant) */
-  private thunderT = -1;
   private maxDrops = 3000;
   private bolt: Mesh;
   private boltLife = 0;
@@ -182,7 +180,6 @@ export class Weather {
 
   /** Logik (feste Schritte) */
   update(dt: number, focus: Vector3) {
-    if (this.thunderT >= 0 && (this.thunderT -= dt) < 0) audio.play('thunder', 0.6 + Math.random() * 0.4);
     const goal = this.goalOf();
     const k = Math.min(1, dt / 12); // ca. 12 s bis zum größten Teil des Übergangs
     for (const key of PARAM_KEYS) this.p[key] += (goal[key] - this.p[key]) * k;
@@ -250,8 +247,8 @@ export class Weather {
     this.bolt.visible = true;
     this.boltLife = 0.32;
     this.flash = 1;
-    // Donner kommt nach dem Blitz – in Spielzeit (in der Pause kein Donner)
-    this.thunderT = 0.3 + Math.random() * 1.5;
+    // 4.9.8a: Donner aus der Richtung des Einschlags mit der Laufzeit des Schalls (343 m/s), nah dazu das Krachen; im Menü still
+    audio.lightning(x, z);
     this.onLightning(base);
   }
 

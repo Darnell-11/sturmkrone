@@ -43,22 +43,74 @@ export const BANK = Object.freeze({
   deckHz: 950, openHz: 20000, deckQ: 0.6, deckTau: 0.22, deckOutdoorTrim: 0.72,
   /** Sidechain: Tiefe (dB), Anstieg (ms), Rückkehr (ms); Totenstille am Apex (ms) */
   duckDb: -22, duckAttackMs: 15, duckReleaseMs: 320, apexSilenceMs: 55,
-  /** organische Variation */
-  pitchMin: 0.94, pitchMax: 1.06, gainVarDb: 0.8,
+  /** organische Variation: Tonhöhe ±6 %, Pegel ±0,5 dB (≈ ±6 %) */
+  pitchMin: 0.94, pitchMax: 1.06, gainVarDb: 0.5,
   /**
    * Stimmen: gleichzeitig insgesamt bzw. je Klang. 4.93B-1-Overhaul (Polyphonie-Schutz): höchstens ZWEI gleiche Einmal-Klänge zugleich – eine
    * dritte Instanz übernimmt die älteste mit einer 35-ms-Ausblendung (Voice-Stealing), damit schnelle Kombo-Serien nie zu Rauschen verschmelzen
    */
   maxVoices: 40, maxPerSound: 2, stealFadeMs: 35,
+  /** 4.9.8a: höchstens 20 räumliche Quellen (PannerNode) zugleich – Vorrang über `PlayOpts.prio`, sonst weicht die älteste leisere */
+  max3d: 20,
   /** unter diesem Pegel (linear) wird ein räumlicher Klang gar nicht erst gestartet */
   cull: 0.003,
+  /** 4.9.8a Innenräume (Taverne, Kathedrale): Außenklang auf 800 Hz und −14 dB, Übergang ≈ 0,4 s (τ 0,13 s) */
+  roomHz: 800, roomTrim: 0.2, roomTau: 0.13,
+  /** 4.9.8a Pause/Tab: Welt-Schleifen und Raumklang klickfrei aus (τ) bzw. wieder an; Tab-Wechsel: Gesamtpegel in 60 ms aus, dann anhalten */
+  pauseTau: 0.08, resumeTau: 0.15, hideMs: 60,
 });
 
-/** Effekte, die nach dem Hauptmenü sofort (in Leerlaufzeit) entschlüsselt werden: die häufigsten Klänge jeder Szene */
+/**
+ * 4.9.8a: abgelöste 4.93-Kennungen → ihr Nachfolger aus `public/audio/498a/` (null = stillgelegt). Die alten Dateien bleiben auf der Platte,
+ * werden aber nie mehr geladen: `has`/`load`/`ready`/`start` fragen nur noch den Nachfolger. Alle Sprachaufnahmen (`voice.*`) sind stillgelegt –
+ * Dialoge laufen rein über Text.
+ */
+export const RETIRED_SOUNDS: Readonly<Record<string, string | null>> = Object.freeze({
+  'ship.cannon': 's.cannon', 'ship.broadside': 's.cannon', 'ship.splinter': 's.woodhit', 'sea.spray': 's.splash',
+  'blade.hit': 'k.hit', 'blade.parry': 'k.parry', 'blade.saber': 'k.swing_light', 'blade.dagger': 'k.swing_light', 'blade.longsword': 'k.swing_light',
+  'blade.greatsword': 'k.swing_heavy',
+  'ui.click': 'u.click', 'ui.back': 'u.back', 'ui.quest': 'u.quest_accept', 'ui.levelup': 'u.levelup',
+  'amb.waves': 'z.surf', 'amb.gull': 'z.gull', 'amb.creak': 'z.creak',
+  // die 4.93-Schritte sind seit 4.9.6b durch die eigenen Aufnahmen je Untergrund abgelöst
+  'step.wood': 'p496.step_wood', 'step.sand': 'p496.step_sand', 'step.stone': 'p496.step_stone',
+  // die Böe war eine Einmal-Aufnahme – nie auf eine Schleife umleiten
+  'amb.gust': null,
+});
+
+/** Nachfolger einer Klang-Kennung (sie selbst, wenn sie nicht abgelöst ist; null = stillgelegt, z. B. jede Sprachaufnahme) */
+export function resolveSound(id: string): string | null {
+  if (id.startsWith('voice.')) return null;
+  const r = RETIRED_SOUNDS[id];
+  return r === undefined ? id : r;
+}
+
+/** 4.9.8a: Mindestabstand (ms) zwischen zwei Starts desselben Klangs (Treffer-Salven, Möwen, Glocke) */
+export const SOUND_COOLDOWN_MS: Readonly<Record<string, number>> = Object.freeze({
+  'k.hit': 35, 'k.parry': 60, 's.woodhit': 45, 's.splash': 60, 's.cannon': 40, 'z.gull': 700, 'z.creak': 400, 'z.bell': 2500, 'z.anvil': 180,
+  'w.strike': 250, 'w.thunder': 400, 'u.hover': 70, 'u.coins': 60,
+});
+
+/**
+ * Effekte, die nach „Welt betreten“ (in Leerlaufzeit) entschlüsselt werden: die häufigsten Klänge jeder Szene. 4.9.8a: im Hauptmenü lädt nur
+ * `MENU_PRELOAD` (Oberflächen-Klicks) – kein Insel-, Wetter- oder Kampfklang vor dem Spielstart.
+ */
 export const BANK_PRELOAD: readonly string[] = Object.freeze([
-  'ui.click', 'ui.back', 'step.wood', 'step.sand', 'step.stone', 'blade.saber', 'blade.hit', 'blade.parry', 'fist.impact', 'fist.bone',
-  'ship.cannon', 'ship.broadside', 'ship.splinter', 'sea.spray', 'amb.gust', 'amb.waves', 'amb.gull',
+  'u.click', 'u.back', 'p496.step_wood', 'p496.step_sand', 'p496.step_stone', 'k.swing_light', 'k.hit', 'k.parry', 'fist.impact', 'fist.bone',
+  's.cannon', 's.woodhit', 's.splash', 'z.surf', 'z.gull', 'w.wind_storm', 's.creak',
 ]);
+
+/** 4.9.8a: das Einzige, was das Hauptmenü lädt – kleine Oberflächen-Klicks (die Menümusik lädt der MusicDirector) */
+export const MENU_PRELOAD: readonly string[] = Object.freeze(['u.click', 'u.hover', 'u.back']);
+
+/**
+ * 4.9.8a: Speicher-Bereiche der Klänge im AssetStreamingPool. Oberfläche (`ui`, bleibt) und Welt (`world`, fällt bei der Rückkehr ins
+ * Hauptmenü über `stopWorld`) – beide verdrängt der Pool nie: liegt der Pool über seinem Budget (Hafen-Texturen, Musik), warf er vorher jeden
+ * frisch entschlüsselten Klang im Bereich 'lru' sofort wieder hinaus, und jeder Schritt, jede Brandung lud ihre Datei neu.
+ */
+export const AUDIO_SCOPE = Object.freeze({ ui: 'audio:ui', world: 'audio:world' });
+
+/** Bereich eines Klangs, wenn der Aufrufer keinen nennt: Oberflächen-Klicks (`u.*`) bleiben, alles andere gehört der Welt */
+export function scopeOfSound(id: string): string { return id.startsWith('u.') ? AUDIO_SCOPE.ui : AUDIO_SCOPE.world; }
 
 // ------------------------------------------------------------------------------------------------ Manifest
 export interface BankSound {
@@ -119,7 +171,12 @@ export function deckCutoffHz(k: number): number {
   return BANK.openHz * Math.pow(BANK.deckHz / BANK.openHz, clamp01(k));
 }
 
-/** organische Variation: Tonhöhe 0,94 – 1,06 und Mikro-Pegel ±0,8 dB aus zwei Zufallszahlen (0 … 1); schreibt in `out` (keine Speicheranforderung) */
+/** 4.9.8a: Grenzfrequenz des Innenraum-Tiefpasses für den Anteil k (0 = draußen, 1 = ganz drinnen: 800 Hz) */
+export function roomCutoffHz(k: number): number {
+  return BANK.openHz * Math.pow(BANK.roomHz / BANK.openHz, clamp01(k));
+}
+
+/** organische Variation: Tonhöhe 0,94 – 1,06 und Mikro-Pegel ±0,5 dB aus zwei Zufallszahlen (0 … 1); schreibt in `out` (keine Speicheranforderung) */
 export function organicVariation(r1: number, r2: number, out: { rate: number; gain: number }): { rate: number; gain: number } {
   out.rate = BANK.pitchMin + (BANK.pitchMax - BANK.pitchMin) * clamp01(r1);
   out.gain = dbToGain((clamp01(r2) * 2 - 1) * BANK.gainVarDb);
@@ -168,23 +225,55 @@ export interface PlayOpts {
   bus?: BusId;
   /** Panorama ohne Raum (−1 … 1) */
   pan?: number;
-  /** Speicher-Bereich beim Nachladen (Standard 'lru') */
+  /** Speicher-Bereich beim Nachladen (Standard `scopeOfSound`: Oberfläche bzw. Welt) */
   scope?: string;
+  /** 4.9.8a: Vorrang unter den höchstens 20 Raumklängen (0 Umgebung … 3 eigene/entscheidende Klänge; Standard 1) */
+  prio?: number;
+  /** 4.9.8a: eigener Mindestabstand (ms) zum letzten Start desselben Klangs (sonst `SOUND_COOLDOWN_MS`) */
+  cooldownMs?: number;
+  /**
+   * 4.9.8a: Ort einer selbst geführten Quelle (Insel-Klangbild): nur Richtung über den PannerNode, Pegel und Filter führt der Aufrufer
+   * (`BankVoice.setPos`/`setGain`/`setCutoff`) – ohne die Entfernungs-Physik von `at`
+   */
+  pos?: SoundPos | null;
+  /** 4.9.8a: eigener Tiefpass, den der Aufrufer nachführt (`BankVoice.setCutoff`; Innenräume, Küste) */
+  filter?: boolean;
+  /** 4.9.8a: Quelle steht in einem Innenraum (Taverne, Kathedrale): am Außen-Filter vorbei, gedämpft wird über den eigenen Tiefpass */
+  room?: boolean;
 }
 
 /** laufende Stimme (Schleifen: Pegel nachführen, stoppen) */
-export interface BankVoice { id: string; src: AudioBufferSourceNode; gain: GainNode; end: number; stop(at?: number): void; setGain(v: number, tau?: number): void }
+export interface BankVoice {
+  id: string; src: AudioBufferSourceNode; gain: GainNode; end: number; stop(at?: number): void; setGain(v: number, tau?: number): void;
+  /** 4.9.8a: Ort einer Panner-Quelle nachführen (glatt) und Grenzfrequenz des eigenen Tiefpasses (`PlayOpts.filter`) */
+  setPos(x: number, y: number, z: number, tau?: number): void;
+  setCutoff(hz: number, tau?: number): void;
+  /** 4.9.8a: in `fade` s klickfrei ausblenden und dann stoppen */
+  fadeStop(fade?: number): void;
+}
 
 /**
  * laufende (oder geplante) Stimme: Beginn und Ende im Klang-Takt, Pegel-Knoten für die Ausblendung beim Voice-Stealing, alle Quellen (Samples:
  * eine, Synthese: mehrere Oszillatoren)
  */
-interface LiveVoice { id: string; src: AudioScheduledSourceNode; srcs: AudioScheduledSourceNode[]; amp: GainNode; nodes: AudioNode[]; start: number; end: number; level: number; loop: boolean; fading?: boolean }
+interface LiveVoice {
+  id: string; src: AudioScheduledSourceNode; srcs: AudioScheduledSourceNode[]; amp: GainNode; nodes: AudioNode[]; start: number; end: number; level: number; loop: boolean;
+  fading?: boolean;
+  /** 4.9.8a: Raumklang über PannerNode (zählt gegen `BANK.max3d`) und sein Vorrang */
+  d3?: boolean; prio?: number;
+  /** 4.9.8a: Ziel-Bus (die Rückkehr ins Hauptmenü beendet nur Welt-Busse) */
+  bus?: BusId;
+}
 
 export interface BankStats {
   plays: number; played: number; fallback: number; culled: number; stolen: number; loads: number; decoded: number; failed: number;
-  /** 4.93B-1: gespielte synthetische Rückfälle (`SYNTH_FALLBACKS`) */
+  /** 4.93B-1: gespielte synthetische Rückfälle – 4.9.8a: es gibt keine mehr, der Zähler muss 0 bleiben */
   synth: number;
+  /**
+   * 4.9.8a: abgewiesene Sprachaufnahmen (VO ist stillgelegt), umgeleitete alte Kennungen, wegen Mindestabstand ausgelassene Klänge, wegen der
+   * 20-Raumklang-Grenze ausgelassene Klänge, höchste Zahl gleichzeitiger Raumklänge
+   */
+  voBlocked: number; redirected: number; cooled: number; capped3d: number; peak3d: number;
   /** 4.93B-1-Overhaul: Übernahmen gleicher Klänge mit 35-ms-Ausblendung, höchste Zahl gleicher Klänge zugleich, nachgeholte Klänge (Vorschau) */
   stealFades: number; peakSame: number; deferred: number;
   voices: number; peakVoices: number; ducks: number; silences: number; interiorChanges: number; mode: 'aus' | 'live' | 'stumm';
@@ -194,81 +283,18 @@ export interface BankStats {
 type BufEntry = AudioBuffer;
 
 
-// ------------------------------------------------------------------------------------------------ 4.93B-1 synthetische Rückfälle
+// ------------------------------------------------------------------------------------------------ 4.9.8a Raumklang
 /**
- * 4.93B-1-Overhaul – Klingen-Klang ohne Rauschen: die Eckwerte der kristallklaren Stahl- und Luftschneiden-Transienten (Samples UND Web-Audio-
- * Rückfälle). Der alte Rückfall war gefiltertes Rauschen mit Frequenzfahrt – in schnellen Kombo-Serien klang das wie ein Staubsauger.
- *  - Klingen-Sing-Impuls: inharmonische FM-Teiltöne 2 450 / 4 200 / 6 900 Hz, 14 ms Anstieg, sauber exponentieller Ausklang
- *  - Peitschen-Luftschneide: Tonhöhen-Fahrt 3 400 → 360 Hz in 85 ms, Hochpass ab 340 Hz, 0 % Rauschen
- *  - trockener Treffer: 85-Hz-Sub-Bass-Punch plus kurzes Stahl-Klirren
- *  - Körper jedes Klangs 65 – 150 ms
+ * 4.9.8a: es gibt keine synthetischen Rückfälle mehr (die Web-Audio-Synthese der Klingen-Klänge ist mit 4.9.8a entfernt). Fehlt ein Sample
+ * noch (lädt nach), fällt der Klang dieses eine Mal aus – nie wird ein Klang aus Oszillatoren oder Rauschen nachgebaut.
  */
-export const BLADE_TONE = Object.freeze({
-  sing: Object.freeze([2450, 4200, 6900]) as readonly number[],
-  singAttackMs: 14,
-  /** Modulator-Verhältnis der FM (inharmonisch) und Abfall des FM-Index (s): heller Anschlag, danach reiner Klang */
-  fmRatio: 1.414, fmTau: 0.022,
-  whipFrom: 3400, whipTo: 360, whipMs: 85, whipHp: 340,
-  punchHz: 85,
-  clink: Object.freeze([3100, 5200, 7400]) as readonly number[],
-  bodyMs: Object.freeze([65, 150]) as readonly number[],
-});
-
-/** Baustein eines rauschfreien Klingen-Klangs (nur Oszillatoren) */
-export type SynthLayerKind = 'whip' | 'sing' | 'punch' | 'clink';
-export interface SynthLayer {
-  k: SynthLayerKind;
-  /** Beginn (s ab Klangbeginn), Pegel (linear) */
-  at: number; gain: number;
-  /** whip: Tonhöhe von → bis (Hz) in `dur` s; punch: von → bis (Hz) mit Abklingen `dur`; sing/clink: Ausklingzeit `dur` (s) */
-  f0: number; f1: number; dur: number;
-  /** sing/clink: Teiltöne (Hz); sing: FM-Index am Anschlag */
-  parts?: readonly number[]; fm?: number;
+/** Ort eines PannerNode setzen (geglättet; alte Browser über `setPosition`) */
+function setPannerPos(p: PannerNode, x: number, y: number, z: number, t: number, tau: number) {
+  if (p.positionX) {
+    if (tau > 0) { p.positionX.setTargetAtTime(x, t, tau); p.positionY.setTargetAtTime(y, t, tau); p.positionZ.setTargetAtTime(z, t, tau); }
+    else { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; }
+  } else if (typeof p.setPosition === 'function') p.setPosition(x, y, z);
 }
-/** Rezept einer Web-Audio-Synthese – Rückfall eines Klingen-Klangs, solange sein Sample nicht entschlüsselt ist (Safari ohne Ogg, Headless) */
-export interface SynthRecipe { dur: number; gain: number; layers: readonly SynthLayer[] }
-
-const T = BLADE_TONE;
-const L = (k: SynthLayerKind, at: number, gain: number, f0: number, f1: number, dur: number, parts?: readonly number[], fm?: number): SynthLayer =>
-  Object.freeze({ k, at, gain, f0, f1, dur, parts, fm });
-/** Peitschen-Luftschneide (Standard 3 400 → 360 Hz in 85 ms) */
-const whip = (at = 0, g = 1, f0: number = T.whipFrom, f1: number = T.whipTo, ms: number = T.whipMs) => L('whip', at, g, f0, f1, ms / 1000);
-/** Klingen-Sing-Impuls (Standard 2 450 / 4 200 / 6 900 Hz), Ausklingzeit `tau` s */
-const sing = (at = 0, g = 0.7, tau = 0.09, parts: readonly number[] = T.sing, fm = 1.8) => L('sing', at, g, parts[0], parts[parts.length - 1], tau, parts, fm);
-/** Sub-Bass-Punch (85 Hz → f1) */
-const punch = (at = 0, g = 0.9, f1 = 48, tau = 0.08) => L('punch', at, g, T.punchHz, f1, tau);
-/** kurzes Stahl-Klirren */
-const clink = (at = 0, g = 0.5, tau = 0.018, parts: readonly number[] = T.clink) => L('clink', at, g, parts[0], parts[parts.length - 1], tau, parts);
-const SR = (dur: number, gain: number, ...layers: SynthLayer[]): SynthRecipe => Object.freeze({ dur, gain, layers: Object.freeze(layers) });
-const PARRY_RING: readonly number[] = Object.freeze([960, 1354, 2650, 3053, 5184]);
-const WOUND_RING: readonly number[] = Object.freeze([610, 897, 1275, 1562, 2068]);
-/** Rückfälle aller Säbel-Kennungen (Vertrag: `SABRE_SFX` in data/sabreForms.ts, Rezepte der Samples in scripts/audio/sfx_recipes.py) */
-export const SYNTH_FALLBACKS: Readonly<Record<string, SynthRecipe>> = Object.freeze({
-  // Stufe 1 – Aufwärts-Enterhieb: Luftschneide, dann der singende Stahl
-  sabre_combo_1: SR(0.32, 0.5, whip(0, 1), sing(0.03, 0.62, 0.08)),
-  // Stufe 2 – Rippen-Finte: höher und kürzer, Klirren beim Aufprall
-  sabre_combo_2: SR(0.3, 0.5, whip(0, 1, 3600, 420, 78), clink(0.05, 0.5), sing(0.05, 0.5, 0.07, [2600, 4450, 7200])),
-  // Stufe 3 – Korsaren-Pirouette: zwei Schneiden im Kreis
-  sabre_combo_3: SR(0.42, 0.48, whip(0, 0.9, 3200, 340, 95), whip(0.13, 1, 3500, 380, 85), sing(0.17, 0.55, 0.09)),
-  // Stufe 4 – Deck-Feger: tiefer, mit Sub-Punch
-  sabre_combo_4: SR(0.36, 0.5, whip(0, 1, 2800, 300, 100), punch(0.06, 0.7, 50, 0.07), sing(0.07, 0.4, 0.07, [2200, 3800, 6200])),
-  // Stufe 5 – Zwillings-Kreuzschnitt: zwei Schnitte in 100 ms
-  sabre_combo_5: SR(0.36, 0.5, whip(0, 1, 3400, 360, 75), sing(0.03, 0.5, 0.06), whip(0.1, 1, 3700, 400, 75), sing(0.13, 0.55, 0.08, [2650, 4500, 7300])),
-  // Stufe 6 – Sturm-Ausfallstoß: Schneide, satter 85-Hz-Punch, Klirren, langer Stahl-Gesang
-  sabre_combo_6: SR(0.5, 0.58, whip(0, 1), punch(0.085, 1, 45, 0.11), clink(0.085, 0.6), sing(0.09, 0.7, 0.16)),
-  // Ziehen: die Klinge gleitet hörbar aufwärts aus der Scheide, dann singt sie
-  sabre_draw: SR(0.4, 0.42, whip(0, 0.7, 900, 3200, 110), sing(0.1, 0.65, 0.18)),
-  // Klick der Scheide: zwei glasklare Stahl-Klicks und ein kurzer Holz-Anschlag
-  sabre_sheath_click: SR(0.2, 0.55, clink(0, 0.9, 0.012), clink(0.018, 0.6, 0.01, [2650, 4300, 6100]), punch(0, 0.35, 300, 0.02)),
-  // Parade: Stahl auf Stahl – Klirren, lange inharmonische Resonanz, Sub-Stoß
-  sabre_parry_clang: SR(0.9, 0.55, clink(0, 0.9, 0.02), sing(0, 0.8, 0.32, PARRY_RING, 2.6), punch(0, 0.6, 55, 0.06)),
-  // Sturmschritt / Finte: lange Schneide mit Doppler-Nachzug
-  sabre_dash_whoosh: SR(0.32, 0.5, whip(0, 1, 3400, 360, 140), whip(0.05, 0.6, 2600, 300, 120)),
-  // Klingen-Tornado: acht Schneiden, immer schneller und einen Hauch höher
-  sabre_tornado_spin: SR(0.95, 0.45, ...[0, 0.13, 0.25, 0.36, 0.46, 0.55, 0.63, 0.7].map((at, i) => whip(at, 0.85, 3000 * (1 + i * 0.03), 340, 60))),
-  // die sieben Wunden: sieben Sing-Impulse in 84 ms, Sub-Punch, langer Stahl-Nachklang
-  sabre_ult_slash_burst: SR(1.3, 0.62, ...[0, 1, 2, 3, 4, 5, 6].map((i) => sing(i * 0.012, 0.55 - i * 0.03, 0.06, [2450 + i * 90, 4200 + i * 120, 6900])), punch(0, 1, 40, 0.24), sing(0.02, 0.5, 0.55, WOUND_RING, 1.2)),
-});
 
 /** Stimmen-Begrenzung (rein, getestet): Startzeiten der gleichen Klänge, die zur Zeit `when` noch klingen – welche weicht (Index, −1 = keine)? */
 export function stealIndex(starts: readonly number[], ends: readonly number[], when: number, max: number = BANK.maxPerSound): number {
@@ -288,13 +314,9 @@ export class AudioSampleBank {
   silent = false;
   readonly stats: BankStats = {
     plays: 0, played: 0, fallback: 0, culled: 0, stolen: 0, loads: 0, decoded: 0, failed: 0, synth: 0, stealFades: 0, peakSame: 0, deferred: 0,
+    voBlocked: 0, redirected: 0, cooled: 0, capped3d: 0, peak3d: 0,
     voices: 0, peakVoices: 0, ducks: 0, silences: 0, interiorChanges: 0, mode: 'aus', lastId: '', byId: {},
   };
-  /**
-   * 4.93B-1-Overhaul: Durchstich am Totenstille-Senker vorbei (direkt in den Kompressor) – der einzelne hohe Stahl-/Herzschlag-Ton, der in den
-   * 140 ms Totenstille des Ultimates als einziger Klang bleibt
-   */
-  pierce: GainNode | null = null;
   /** Busse (nach `ensureContext`): Eingänge der Gruppen */
   bus: Record<BusId, GainNode> | null = null;
   /** Effekte im Schiffsinneren (am Unterdeck-Filter vorbei) */
@@ -311,6 +333,17 @@ export class AudioSampleBank {
   private outdoorSfx: GainNode | null = null;
   /** Bett des Schiffsinneren (Rumpf-Grollen, Planken): Pegel = Innenanteil */
   interiorBed: GainNode | null = null;
+  /** 4.9.8a: Quellen in Innenräumen (Kaminfeuer, Schankraum, Kathedrale) – am Außen-Filter vorbei, gedämpft über ihren eigenen Tiefpass */
+  roomAmb: GainNode | null = null;
+  /** 4.9.8a: Welt-Schleifen bzw. Welt-Effekte (Pause und Tab: klickfrei aus; Musik und Oberfläche bleiben) */
+  private wAmb: GainNode | null = null;
+  private wSfx: GainNode | null = null;
+  private worldPaused = false;
+  private roomK = 0;
+  /** laufende Tab-Pause (neuere Wechsel machen ältere ungültig) */
+  private hideSeq = 0;
+  /** Startzeit je Klang (Mindestabstand `SOUND_COOLDOWN_MS`) */
+  private lastStart: Record<string, number> = {};
   manifest: AudioManifest | null = null;
   private manifestP: Promise<AudioManifest | null> | null = null;
   private armed = false;
@@ -377,14 +410,20 @@ export class AudioSampleBank {
     const lp = () => { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = BANK.openHz; f.Q.value = BANK.deckQ; return f; };
     this.deckAmb = lp(); this.deckSfx = lp();
     this.outdoorAmb = G(); this.outdoorSfx = G();
-    ambience.connect(this.deckAmb); this.deckAmb.connect(this.outdoorAmb); this.outdoorAmb.connect(this.side);
-    sfx.connect(this.deckSfx); this.deckSfx.connect(this.outdoorSfx); this.outdoorSfx.connect(this.master);
-    this.sfxInside = G(); this.sfxInside.connect(this.master);
-    this.interiorBed = G(); this.interiorBed.gain.value = 0; this.interiorBed.connect(this.master);
+    // 4.9.8a: Welt-Schleifen (Umgebung, Innenräume, Schiffsinneres) und Welt-Effekte hängen an je einem Pausen-Knoten
+    this.wAmb = G(); this.wAmb.connect(this.side);
+    this.wSfx = G(); this.wSfx.connect(this.master);
+    ambience.connect(this.deckAmb); this.deckAmb.connect(this.outdoorAmb); this.outdoorAmb.connect(this.wAmb);
+    sfx.connect(this.deckSfx); this.deckSfx.connect(this.outdoorSfx); this.outdoorSfx.connect(this.wSfx);
+    this.sfxInside = G(); this.sfxInside.connect(this.wSfx);
+    this.interiorBed = G(); this.interiorBed.gain.value = 0; this.interiorBed.connect(this.wAmb);
+    this.roomAmb = G(); this.roomAmb.connect(this.wAmb);
     voice.connect(this.master);
     ui.connect(this.master);
-    this.pierce = G(); this.pierce.connect(this.comp);
     this.bus = { music, ambience, sfx, voice, ui };
+    // Hörer des PannerNode-Raumklangs: ohne Entfernungs-Physik (die rechnet die Bank), nur die Richtung
+    const ls = c.listener as AudioListener | undefined;
+    if (ls?.upX) { ls.upX.value = 0; ls.upY.value = 1; ls.upZ.value = 0; }
     this.applyMix();
   }
 
@@ -406,12 +445,37 @@ export class AudioSampleBank {
     for (const ev of ['pointerdown', 'keydown', 'touchend']) addEventListener(ev, go, { capture: true, passive: true });
   }
 
-  /** Klang anhalten bzw. fortsetzen (versteckter Tab, Fokus) */
+  /**
+   * Klang anhalten bzw. fortsetzen (versteckter Tab, Fokus). 4.9.8a: klickfrei – erst den Gesamtpegel in 60 ms ausblenden, dann anhalten;
+   * beim Zurückkehren fortsetzen und weich einblenden.
+   */
   suspend(on: boolean) {
     const c = this.ctx;
-    if (!c || c.state === 'closed') return;
-    (on ? c.suspend() : c.resume()).catch(() => {});
+    if (!c || c.state === 'closed' || !this.master) return;
+    const seq = ++this.hideSeq, t = c.currentTime;
+    if (on) {
+      this.master.gain.cancelScheduledValues(t);
+      this.master.gain.setTargetAtTime(0, t, BANK.hideMs / 3000);
+      setTimeout(() => { if (seq === this.hideSeq && c.state === 'running') c.suspend().catch(() => {}); }, BANK.hideMs + 20);
+    } else {
+      c.resume().then(() => { if (seq === this.hideSeq) this.applyMix(); }).catch(() => {});
+    }
   }
+
+  /**
+   * 4.9.8a: Pause (ESC, Menüs über dem Spiel): Welt-Schleifen und Raumklang klickfrei ausblenden (τ 80 ms), danach wieder einblenden – Musik und
+   * Oberflächen-Klicks bleiben.
+   */
+  setWorldPaused(on: boolean) {
+    if (on === this.worldPaused) return;
+    this.worldPaused = on;
+    const c = this.ctx;
+    if (!c || !this.wAmb || !this.wSfx) return;
+    const t = c.currentTime, v = on ? 0 : 1, tau = on ? BANK.pauseTau : BANK.resumeTau;
+    for (const n of [this.wAmb, this.wSfx]) { n.gain.cancelScheduledValues(t); n.gain.setTargetAtTime(v, t, tau); }
+  }
+
+  get pausedWorld(): boolean { return this.worldPaused; }
 
   // ---------------------------------------------------------------------------------- Mischpult
   /** Regler aus den Einstellungen (0 … 1) und Stumm-Schalter */
@@ -431,22 +495,36 @@ export class AudioSampleBank {
     b.sfx.gain.setTargetAtTime(m.sfx, t, 0.05);
     this.sfxInside!.gain.setTargetAtTime(m.sfx, t, 0.05);
     this.interiorBed!.gain.setTargetAtTime(this.interiorK * m.ambient, t, BANK.deckTau);
+    this.roomAmb?.gain.setTargetAtTime(m.ambient, t, 0.05);
     b.voice.gain.setTargetAtTime(m.voice, t, 0.05);
     b.ui.gain.setTargetAtTime(m.sfx, t, 0.05);
-    this.pierce?.gain.setTargetAtTime(this.muted ? 0 : m.master * m.sfx, t, 0.03);
   }
 
   /** Lautstärke eines Busses (0 … 1) für Prüfungen und Anzeigen */
   level(k: keyof AudioSampleBank['mix']): number { return this.mix[k]; }
 
   // ---------------------------------------------------------------------------------- Hörer
-  /** Ohren (Spielfigur: Abstände) und Kamera (Richtung) – je Bild */
-  setListener(earX: number, earY: number, earZ: number, camX: number, camZ: number, fwdX: number, fwdZ: number) {
+  /**
+   * Ohren (Spielfigur: Abstände) und Kamera (Richtung) – je Bild. 4.9.8a: der Hörer des PannerNode-Raumklangs folgt der Kamera (Ort und
+   * waagrechte Blickrichtung, geglättet über `setTargetAtTime`; alte Browser über `setPosition`/`setOrientation`).
+   */
+  setListener(earX: number, earY: number, earZ: number, camX: number, camZ: number, fwdX: number, fwdZ: number, camY = earY) {
     this.ex = earX; this.ey = earY; this.ez = earZ;
-    this.cx = camX; this.cz = camZ;
+    this.cx = camX; this.cz = camZ; this.cy = camY;
     const l = Math.hypot(fwdX, fwdZ);
     if (l > 1e-4) { this.fx = fwdX / l; this.fz = fwdZ / l; }
+    const c = this.ctx, ls = c?.listener as AudioListener | undefined;
+    if (!c || !ls || this.silent) return;
+    const t = c.currentTime, tau = 0.03;
+    if (ls.positionX) {
+      ls.positionX.setTargetAtTime(camX, t, tau); ls.positionY.setTargetAtTime(camY, t, tau); ls.positionZ.setTargetAtTime(camZ, t, tau);
+      ls.forwardX.setTargetAtTime(this.fx, t, tau); ls.forwardY.setTargetAtTime(0, t, tau); ls.forwardZ.setTargetAtTime(this.fz, t, tau);
+    } else if (typeof ls.setPosition === 'function') {
+      ls.setPosition(camX, camY, camZ);
+      ls.setOrientation(this.fx, 0, this.fz, 0, 1, 0);
+    }
   }
+  private cy = 0;
 
   /** Abstand eines Punkts zu den Ohren (m) */
   distanceTo(at: SoundPos): number { return Math.hypot(at.x - this.ex, (at.y ?? this.ey - 1.2) - this.ey, at.z - this.ez); }
@@ -458,20 +536,40 @@ export class AudioSampleBank {
     if (Math.abs(v - this.interiorK) < 0.005) return;
     if ((v > 0.5) !== (this.interiorK > 0.5)) this.stats.interiorChanges++;
     this.interiorK = v;
+    this.applyOutdoor(BANK.deckTau);
+    const c = this.ctx;
+    if (c && this.interiorBed) this.interiorBed.gain.setTargetAtTime(v * this.mix.ambient, c.currentTime, BANK.deckTau);
+  }
+
+  /**
+   * 4.9.8a: Innenraum an Land (0 = draußen … 1 = in Taverne/Kathedrale): der Außenklang (Brandung, Wind, Möwen, ferne Effekte) fällt auf
+   * 800 Hz und −14 dB in ≈ 0,4 s (τ 0,13 s), beim Hinausgehen genauso zurück. Mit dem Unterdeck-Filter verrechnet (der stärkere gilt).
+   */
+  setRoom(k: number) {
+    const v = clamp01(k);
+    if (Math.abs(v - this.roomK) < 0.005) return;
+    this.roomK = v;
+    this.applyOutdoor(BANK.roomTau);
+  }
+
+  get room(): number { return this.roomK; }
+
+  /** Außen-Filter und -Pegel aus Unterdeck und Innenraum (der dumpfere Wert gilt) */
+  private applyOutdoor(tau: number) {
     const c = this.ctx;
     if (!c || !this.deckAmb) return;
-    const t = c.currentTime, f = deckCutoffHz(v);
-    this.deckAmb.frequency.setTargetAtTime(f, t, BANK.deckTau);
-    this.deckSfx!.frequency.setTargetAtTime(f, t, BANK.deckTau);
-    const trim = 1 - (1 - BANK.deckOutdoorTrim) * v;
-    this.outdoorAmb!.gain.setTargetAtTime(trim, t, BANK.deckTau);
-    this.outdoorSfx!.gain.setTargetAtTime(trim, t, BANK.deckTau);
-    this.interiorBed!.gain.setTargetAtTime(v * this.mix.ambient, t, BANK.deckTau);
+    const t = c.currentTime;
+    const f = Math.min(deckCutoffHz(this.interiorK), roomCutoffHz(this.roomK));
+    const trim = Math.min(1 - (1 - BANK.deckOutdoorTrim) * this.interiorK, 1 - (1 - BANK.roomTrim) * this.roomK);
+    this.deckAmb.frequency.setTargetAtTime(f, t, tau);
+    this.deckSfx!.frequency.setTargetAtTime(f, t, tau);
+    this.outdoorAmb!.gain.setTargetAtTime(trim, t, tau);
+    this.outdoorSfx!.gain.setTargetAtTime(trim, t, tau);
   }
 
   get interior(): number { return this.interiorK; }
-  /** aktuelle Grenzfrequenz des Unterdeck-Filters (Prüfungen) */
-  get deckCutoff(): number { return this.deckAmb ? this.deckAmb.frequency.value : deckCutoffHz(this.interiorK); }
+  /** aktuelle Grenzfrequenz des Unterdeck-/Innenraum-Filters (Prüfungen) */
+  get deckCutoff(): number { return this.deckAmb ? this.deckAmb.frequency.value : Math.min(deckCutoffHz(this.interiorK), roomCutoffHz(this.roomK)); }
 
   // ---------------------------------------------------------------------------------- Sidechain und Totenstille
   /** geplante Fenster (Beginn, Ende des Haltens; Klang-Takt) – mehrere Senken eines Ultimates (Apex, Manga-Tusche) überschreiben sich nie */
@@ -569,13 +667,15 @@ export class AudioSampleBank {
     if (this.manifest) return Promise.resolve(this.manifest);
     if (!this.armed || typeof fetch !== 'function') return Promise.resolve(null);
     if (!this.manifestP) {
-      this.manifestP = fetch(this.url('audio-manifest.json'))
-        .then((r) => (r.ok ? r.json() as Promise<AudioManifest> : null))
-        // 4.9.6b: Ergänzungs-Manifest der eigenen Aufnahmen (public/audio/496b/manifest.json, MP3) dazunehmen – fehlt es, bleibt alles wie bisher
-        .then((m) => (m && m.sounds ? fetch(this.url('496b/manifest.json')).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((x: { sounds?: Record<string, BankSound> } | null) => {
+      // 4.9.6b/4.9.8a: Ergänzungs-Manifeste der eigenen Aufnahmen (MP3) dazunehmen – fehlt eins, bleibt alles wie bisher
+      const extra = (m: AudioManifest, file: string) => fetch(this.url(file)).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+        .then((x: { sounds?: Record<string, BankSound> } | null) => {
           if (x?.sounds) for (const [k, v] of Object.entries(x.sounds)) if (!m.sounds[k]) m.sounds[k] = v;
           return m;
-        }) : null))
+        });
+      this.manifestP = fetch(this.url('audio-manifest.json'))
+        .then((r) => (r.ok ? r.json() as Promise<AudioManifest> : null))
+        .then((m) => (m && m.sounds ? Promise.all([extra(m, '496b/manifest.json'), extra(m, '498a/manifest.json')]).then(() => m) : null))
         .then((m) => { this.manifest = m && m.sounds ? m : null; return this.manifest; })
         .catch(() => { this.manifestP = null; return null; });
     }
@@ -585,12 +685,13 @@ export class AudioSampleBank {
   /** Manifest direkt setzen (Prüfungen, Tests) */
   useManifest(m: AudioManifest) { this.manifest = m; this.armed = true; }
 
-  has(id: string): boolean { return !!this.manifest?.sounds[id]; }
+  /** gibt es den Klang (bzw. seinen 4.9.8a-Nachfolger)? Stillgelegte Kennungen (Sprachaufnahmen, Böe) nie */
+  has(id: string): boolean { const r = resolveSound(id); return !!r && !!this.manifest?.sounds[r]; }
 
   private key(file: string) { return `audio:${file}`; }
 
   /** Datei laden und entschlüsseln (über den AssetStreamingPool; gleichzeitige Anfragen teilen sich ein Laden) */
-  loadFile(file: string, scope = 'lru'): Promise<AudioBuffer | null> {
+  loadFile(file: string, scope: string = AUDIO_SCOPE.world): Promise<AudioBuffer | null> {
     const c = this.ctx;
     if (!c || !this.armed || this.silent) return Promise.resolve(null);
     const k = this.key(file);
@@ -610,20 +711,23 @@ export class AudioSampleBank {
   /** entschlüsselter Puffer einer Datei (null = noch nicht da) */
   peekFile(file: string): AudioBuffer | null { return assetPool.peek<BufEntry>(this.key(file)); }
 
-  /** alle Varianten eines Klangs laden */
-  load(id: string, scope = 'lru'): Promise<boolean> {
+  /** alle Varianten eines Klangs laden (ohne Bereich: `scopeOfSound`) */
+  load(id: string, scope?: string): Promise<boolean> {
+    const rid = resolveSound(id);
+    if (!rid) return Promise.resolve(false);
+    const sc = scope ?? scopeOfSound(rid);
     return this.ensureManifest().then((m) => {
-      const s = m?.sounds[id];
+      const s = m?.sounds[rid];
       if (!s) return false;
-      return Promise.all(s.files.map((f) => this.loadFile(f, scope))).then((all) => all.every((b) => !!b));
+      return Promise.all(s.files.map((f) => this.loadFile(f, sc))).then((all) => all.every((b) => !!b));
     });
   }
 
   /**
    * mehrere Klänge in Leerlaufzeit vorladen (nacheinander, damit das Entschlüsseln das Bild nicht stört); vor der ersten Nutzeraktion vorgemerkt.
-   * Standard-Bereich 'lru': unter Speicherdruck darf der Pool sie verdrängen (sie laden beim nächsten Abspielen nach).
+   * Ohne Bereich je Klang `scopeOfSound` (Oberfläche bzw. Welt).
    */
-  prefetch(ids: readonly string[], scope = 'lru'): Promise<void> {
+  prefetch(ids: readonly string[], scope?: string): Promise<void> {
     if (!this.armed || this.silent) return Promise.resolve();
     if (!this.ctx) { this.pending.push({ ids, scope }); return this.ensureManifest().then(() => undefined); }
     let p: Promise<unknown> = this.ensureManifest();
@@ -631,7 +735,7 @@ export class AudioSampleBank {
     return p.then(() => undefined);
   }
 
-  private pending: { ids: readonly string[]; scope: string; now?: boolean }[] = [];
+  private pending: { ids: readonly string[]; scope?: string; now?: boolean }[] = [];
   private flushPending() {
     if (!this.armed || !this.pending.length) return;
     const list = this.pending;
@@ -643,7 +747,7 @@ export class AudioSampleBank {
    * 4.93B-1-Overhaul (Klassenvorschau-Synchro): Klänge SOFORT und parallel laden (bis zu 6 zugleich) statt nacheinander in Leerlaufzeit – die
    * Vorschau spielt Stimmen und Klingen-Klänge vom ersten Knopfdruck an. Vor der ersten Nutzeraktion vorgemerkt.
    */
-  prefetchNow(ids: readonly string[], scope = 'lru'): Promise<void> {
+  prefetchNow(ids: readonly string[], scope?: string): Promise<void> {
     if (!this.armed || this.silent) return Promise.resolve();
     if (!this.ctx) { this.pending.push({ ids, scope, now: true }); return this.ensureManifest().then(() => undefined); }
     return this.ensureManifest().then(() => {
@@ -655,7 +759,8 @@ export class AudioSampleBank {
 
   /** Sind alle Varianten eines Klangs entschlüsselt? */
   ready(id: string): boolean {
-    const s = this.manifest?.sounds[id];
+    const rid = resolveSound(id);
+    const s = rid ? this.manifest?.sounds[rid] : undefined;
     return !!s && s.files.every((f) => !!this.peekFile(f));
   }
 
@@ -663,15 +768,14 @@ export class AudioSampleBank {
    * Klang spielen, sobald er entschlüsselt ist (Stimmen, Vorschau): ist er schon da, sofort; sonst lädt er und erklingt nachgeholt, wenn das
    * höchstens `maxWaitMs` dauert (ein später Ruf ist besser als keiner – aber nie Sekunden zu spät). Rückgabe: true = gespielt oder geplant.
    */
-  playWhenReady(id: string, o: PlayOpts = {}, maxWaitMs = 650): boolean {
-    this.stats.plays++;
-    this.stats.lastId = id;
-    this.stats.byId[id] = (this.stats.byId[id] ?? 0) + 1;
+  playWhenReady(id0: string, o: PlayOpts = {}, maxWaitMs = 650): boolean {
+    const id = this.count(id0);
+    if (!id) return true;
     if (this.silent) return true;
     if (this.start(id, o)) return true;
     if (this.handled || !this.ctx) return this.handled;
     const c = this.ctx, asked = c.currentTime, copy: PlayOpts = { ...o, at: o.at ? { x: o.at.x, y: o.at.y, z: o.at.z } : o.at };
-    void this.load(id, o.scope ?? 'lru').then((ok) => {
+    void this.load(id, o.scope).then((ok) => {
       const late = c.currentTime - asked;
       if (!ok || late * 1000 > maxWaitMs) return;
       if (copy.when !== undefined) copy.when = Math.max(c.currentTime, copy.when);
@@ -708,6 +812,11 @@ export class AudioSampleBank {
     return b;
   }
 
+  /** Lage des gemeinsamen Pools (Prüfungen): Budget, belegte Bytes, Bytes je Bereich, Verdrängungen */
+  poolReport(): { budget: number; bytes: number; byScope: Record<string, number>; evictions: number } {
+    return { budget: assetPool.budgetBytes, bytes: assetPool.stats.bytes, byScope: assetPool.bytesByScope(), evictions: assetPool.stats.evictions };
+  }
+
   // ---------------------------------------------------------------------------------- Musik (MusicDirector)
   /** Eintrag eines Musikstücks im Manifest (Pegel, Schleife) */
   musicInfo(trackId: string): BankMusic | null { return this.manifest?.music[trackId] ?? null; }
@@ -737,19 +846,34 @@ export class AudioSampleBank {
    * 4.93B-1-Overhaul: wie `start` (Rückgabe = laufende Stimme mit Stopp: Rufe, Musik-Untermalung), zählt aber wie `play` – eine Stelle für
    * die Zähler (`stats.plays`, `byId`), die Prüfungen und Tests lesen
    */
-  startCounted(id: string, o: PlayOpts = {}): BankVoice | null {
+  startCounted(id0: string, o: PlayOpts = {}): BankVoice | null {
+    const id = this.count(id0);
+    if (!id) { this.handled = true; return null; }
+    return this.silent ? null : this.start(id, o);
+  }
+
+  /**
+   * Zähler eines Abspiel-Wunsches (eine Stelle für `stats.plays`/`byId`, die Prüfungen und Tests lesen). 4.9.8a: gezählt wird unter dem
+   * Nachfolger; stillgelegte Kennungen (jede Sprachaufnahme) zählen nur als abgewiesen. Rückgabe: Kennung zum Spielen bzw. null.
+   */
+  private count(id0: string): string | null {
+    const id = resolveSound(id0);
+    if (!id) { if (id0.startsWith('voice.')) this.stats.voBlocked++; return null; }
+    if (id !== id0) this.stats.redirected++;
     this.stats.plays++;
     this.stats.lastId = id;
     this.stats.byId[id] = (this.stats.byId[id] ?? 0) + 1;
-    return this.silent ? null : this.start(id, o);
+    return id;
   }
 
   /** zuletzt bewusst weggelassen (zu weit/zu viele Stimmen) statt „noch nicht geladen“ */
   private handled = false;
 
   /** wie `play`, gibt aber die laufende Stimme zurück (Schleifen, Stimmen mit Stopp) */
-  start(id: string, o: PlayOpts = {}): BankVoice | null {
+  start(id0: string, o: PlayOpts = {}): BankVoice | null {
     this.handled = false;
+    const id = resolveSound(id0);
+    if (!id) { this.handled = true; return null; }
     const c = this.ctx;
     const snd = this.manifest?.sounds[id];
     if (!c || !this.bus || !snd || c.state === 'closed') return null;
@@ -759,15 +883,20 @@ export class AudioSampleBank {
     if (v < 0) v = pickVariant(n, this.lastVariant[id] ?? -1, Math.random());
     const buf = this.peekFile(snd.files[v]);
     if (!buf) {
-      // noch nicht entschlüsselt: im Hintergrund laden, jetzt der Rückfall des Aufrufers
-      void this.load(id, o.scope ?? 'lru');
+      // noch nicht entschlüsselt: im Hintergrund laden; 4.9.8a: es gibt keinen synthetischen Rückfall mehr – der Klang fällt dieses Mal aus
+      void this.load(id, o.scope);
       this.stats.fallback++;
       return null;
     }
-    this.lastVariant[id] = v;
+    const t = c.currentTime;
+    // 4.9.8a Mindestabstand je Klang (Treffer-Salven, Möwen, Glocke): zu dicht hintereinander = bewusst weggelassen
+    const cool = (o.cooldownMs ?? SOUND_COOLDOWN_MS[id] ?? 0) / 1000;
+    const when0 = Math.max(t, o.when ?? t);
+    if (cool > 0 && !snd.loop && when0 - (this.lastStart[id] ?? -1e9) < cool) { this.stats.cooled++; this.handled = true; return null; }
     const profile = o.profile ?? snd.profile ?? 'foot';
     let level = dbToGain(snd.gainDb) * (o.vol ?? 1);
     let pan = o.pan ?? 0, cutoff = 0, delay = 0;
+    const where = o.at ?? o.pos ?? null;
     if (o.at) {
       const d = this.distanceTo(o.at);
       const g = distanceGain(d, profile, o.range ?? 1);
@@ -777,14 +906,20 @@ export class AudioSampleBank {
       if (d > BANK.nearRef[profile] * 2) cutoff = airCutoffHz(d, profile, o.range ?? 1);
       delay = travelDelay(d, profile);
     }
+    // 4.9.8a: echte Raumrichtung über einen PannerNode (Mono-Quelle, Hörer = Kamera); ohne Panner (alte Browser, Prüf-Attrappen) wie bisher
+    // über den StereoPanner. Höchstens `max3d` Raumklänge zugleich: es weicht die älteste Einmal-Stimme mit gleichem oder kleinerem Vorrang
+    const d3 = !!where && typeof c.createPanner === 'function';
+    const prio = o.prio ?? 1;
+    this.reap(t);
+    const when = when0;
+    if (d3 && !this.admit3d(prio, when)) { this.stats.capped3d++; this.handled = true; return null; }
+    this.lastVariant[id] = v;
+    if (!snd.loop) this.lastStart[id] = when;
     const organic = o.organic ?? (snd.bus === 'sfx' && !snd.loop);
     let rate = o.rate ?? 1;
     if (organic) { organicVariation(Math.random(), Math.random(), this.ov); rate *= this.ov.rate; level *= this.ov.gain; }
     // Stimmen begrenzen (4.93B-1-Overhaul): je Einmal-Klang höchstens ZWEI zugleich – die älteste weicht zum Startzeitpunkt der neuen mit einer
     // 35-ms-Ausblendung (auch für geplante Klänge: es zählt, was zu diesem Zeitpunkt klingt); insgesamt `maxVoices`
-    const t = c.currentTime;
-    this.reap(t);
-    const when = Math.max(t, o.when ?? t);
     if (!snd.loop) this.admit(id, when);
     if (this.live.length >= BANK.maxVoices) this.steal(null, when);
     const src = c.createBufferSource();
@@ -798,11 +933,19 @@ export class AudioSampleBank {
     src.connect(gain);
     const nodes: AudioNode[] = [src, gain];
     let tail: AudioNode = gain;
-    if (cutoff > 0 && cutoff < 17000) {
-      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = cutoff; lp.Q.value = 0.5;
+    let lp: BiquadFilterNode | null = null;
+    if ((cutoff > 0 && cutoff < 17000) || o.filter) {
+      lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = cutoff > 0 ? cutoff : BANK.openHz; lp.Q.value = 0.5;
       tail.connect(lp); tail = lp; nodes.push(lp);
     }
-    if (pan !== 0) {
+    let panner: PannerNode | null = null;
+    if (d3 && where) {
+      // Richtung ohne Entfernungs-Physik des Browsers (die rechnet die Bank selbst: Pegel, Luft-Tiefpass, Laufzeit)
+      panner = c.createPanner();
+      panner.panningModel = 'equalpower'; panner.distanceModel = 'linear'; panner.rolloffFactor = 0; panner.refDistance = 1; panner.maxDistance = 10000;
+      setPannerPos(panner, where.x, where.y ?? this.cy, where.z, 0, 0);
+      tail.connect(panner); tail = panner; nodes.push(panner);
+    } else if (pan !== 0) {
       const p = c.createStereoPanner(); p.pan.value = pan;
       tail.connect(p); tail = p; nodes.push(p);
     }
@@ -810,21 +953,70 @@ export class AudioSampleBank {
       const dl = c.createDelay(BANK.delayMax + 0.1); dl.delayTime.value = delay;
       tail.connect(dl); tail = dl; nodes.push(dl);
     }
-    tail.connect(this.busIn(o.bus ?? snd.bus, !!o.inside));
+    tail.connect(o.room && this.roomAmb ? this.roomAmb : this.busIn(o.bus ?? snd.bus, !!o.inside));
     src.start(when, loopAt);
     const end = snd.loop ? Infinity : when + delay + buf.duration / rate + 0.05;
-    const lv: LiveVoice = { id, src, srcs: [src], amp: gain, nodes, start: when + delay, end, level, loop: snd.loop };
+    const lv: LiveVoice = { id, src, srcs: [src], amp: gain, nodes, start: when + delay, end, level, loop: snd.loop, d3, prio, bus: o.bus ?? snd.bus };
     this.live.push(lv);
     src.onended = () => this.drop(lv);
     this.stats.played++;
     this.stats.voices = this.live.length;
     if (this.live.length > this.stats.peakVoices) this.stats.peakVoices = this.live.length;
-    const self = this;
+    if (d3) { const k = this.count3d(); if (k > this.stats.peak3d) this.stats.peak3d = k; }
+    const self = this, base = dbToGain(snd.gainDb);
     return {
       id, src, gain, end,
       stop(at?: number) { try { src.stop(at ?? c.currentTime); } catch { /* schon gestoppt */ } if (at === undefined) self.drop(lv); },
-      setGain(val: number, tau = 0.3) { gain.gain.setTargetAtTime(Math.max(0, val) * dbToGain(snd.gainDb), c.currentTime, tau); },
+      setGain(val: number, tau = 0.3) { gain.gain.setTargetAtTime(Math.max(0, val) * base, c.currentTime, tau); },
+      setPos(x: number, y: number, z: number, tau = 0.08) { if (panner) setPannerPos(panner, x, y, z, c.currentTime, tau); },
+      setCutoff(hz: number, tau = 0.1) { if (lp) lp.frequency.setTargetAtTime(Math.max(60, Math.min(BANK.openHz, hz)), c.currentTime, tau); },
+      fadeStop(fade = 0.25) {
+        const t1 = c.currentTime;
+        try { gain.gain.cancelScheduledValues(t1); gain.gain.setTargetAtTime(0, t1, fade / 4); src.stop(t1 + fade + 0.02); } catch { /* weg */ }
+        lv.end = t1 + fade; lv.loop = false; lv.fading = true;
+      },
     };
+  }
+
+  /** laufende Raumklänge (PannerNode) */
+  private count3d(): number { let k = 0; for (const lv of this.live) if (lv.d3 && !lv.fading) k++; return k; }
+
+  /**
+   * 4.9.8a: Platz unter den höchstens `max3d` Raumklängen. Voll: die älteste Einmal-Stimme mit gleichem oder kleinerem Vorrang blendet in
+   * 35 ms aus (Schleifen weichen nie); gibt es keine, fällt der neue Klang weg.
+   */
+  private admit3d(prio: number, when: number): boolean {
+    if (this.count3d() < BANK.max3d) return true;
+    let pick: LiveVoice | null = null;
+    for (const lv of this.live) {
+      if (!lv.d3 || lv.loop || lv.fading || (lv.prio ?? 1) > prio) continue;
+      if (!pick || (lv.prio ?? 1) < (pick.prio ?? 1) || ((lv.prio ?? 1) === (pick.prio ?? 1) && lv.start < pick.start)) pick = lv;
+    }
+    if (!pick) return false;
+    this.fadeOut(pick, when);
+    return true;
+  }
+
+  /**
+   * 4.9.8a: alle Welt-Klänge sofort klickfrei beenden (Rückkehr ins Hauptmenü): Schleifen und Einmal-Klänge der Busse Umgebung und Effekte,
+   * Musik und Oberfläche bleiben. Rückgabe: Zahl der beendeten Stimmen.
+   */
+  stopWorld(): number {
+    const c = this.ctx;
+    let n = 0;
+    for (const lv of [...this.live]) {
+      if (lv.bus === 'music' || lv.bus === 'ui') continue;
+      n++;
+      if (c) { try { lv.amp.gain.cancelScheduledValues(c.currentTime); lv.amp.gain.setTargetAtTime(0, c.currentTime, 0.02); } catch { /* weg */ } }
+      for (const s of lv.srcs) { try { s.stop(c ? c.currentTime + 0.1 : 0); } catch { /* weg */ } }
+      this.drop(lv);
+    }
+    this.lastStart = {};
+    this.setRoom(0);
+    this.setWorldPaused(false);
+    // die entschlüsselten Welt-Klänge freigeben (gehören sie zugleich einer Klasse oder der Musik, bleiben sie)
+    this.releaseScope(AUDIO_SCOPE.world);
+    return n;
   }
 
   private drop(lv: LiveVoice) {
@@ -903,144 +1095,6 @@ export class AudioSampleBank {
 
   /** laufende Stimmen (Prüfungen) */
   get liveVoices(): number { return this.live.length; }
-
-  // ---------------------------------------------------------------------------------- 4.93B-1 Synthese-Rückfall (rauschfrei)
-  /**
-   * Klang mit synthetischem Rückfall: zuerst das Sample der Bank; ist es noch nicht entschlüsselt (oder spielt der Browser kein Ogg), die
-   * Web-Audio-Synthese seines Rezepts (`SYNTH_FALLBACKS`) mit derselben Raumklang-Physik. Rückgabe: true = erklungen bzw. bewusst weggelassen.
-   */
-  playOrSynth(id: string, o?: PlayOpts): boolean {
-    if (this.play(id, o)) return true;
-    return this.synth(id, o);
-  }
-
-  /**
-   * Nur die Synthese eines Rezepts (Prüfungen, Safari). 4.93B-1-Overhaul: ausschließlich Oszillatoren – Peitschen-Luftschneide (Tonhöhen-Fahrt
-   * durch einen Hochpass), FM-Klingen-Sing-Impuls, 85-Hz-Sub-Punch und Stahl-Klirren; kein Rauschpuffer, keine Schleife. Alle Knoten je Aufruf
-   * (nie je Bild), nach dem Ausklingen getrennt; dieselbe Stimmen-Begrenzung wie die Samples (höchstens zwei gleiche, 35-ms-Übernahme).
-   */
-  synth(id: string, o: PlayOpts = {}): boolean {
-    const r = SYNTH_FALLBACKS[id];
-    if (!r) return false;
-    this.stats.synth++;
-    if (this.silent) return true;
-    const c = this.ctx;
-    if (!c || !this.bus || c.state === 'closed') return false;
-    let level = r.gain * (o.vol ?? 1), pan = o.pan ?? 0, cutoff = 0, delay = 0;
-    const profile = o.profile ?? 'foot';
-    if (o.at) {
-      const d = this.distanceTo(o.at);
-      level *= distanceGain(d, profile, o.range ?? 1);
-      if (level < BANK.cull) { this.stats.culled++; return true; }
-      pan = panFor(o.at.x - this.cx, o.at.z - this.cz, this.fx, this.fz);
-      if (d > BANK.nearRef[profile] * 2) cutoff = airCutoffHz(d, profile, o.range ?? 1);
-      delay = travelDelay(d, profile);
-    }
-    const now = c.currentTime;
-    this.reap(now);
-    const t = Math.max(now, o.when ?? now) + delay, rate = o.rate ?? 1, dur = r.dur / Math.max(0.3, rate);
-    this.admit(id, t);
-    if (this.live.length >= BANK.maxVoices) this.steal(null, t);
-    const out = c.createGain(); out.gain.value = 0;
-    const nodes: AudioNode[] = [out];
-    let tail: AudioNode = out;
-    if (cutoff > 0 && cutoff < 17000) { const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = cutoff; tail.connect(lp); tail = lp; nodes.push(lp); }
-    if (pan !== 0) { const p = c.createStereoPanner(); p.pan.value = pan; tail.connect(p); tail = p; nodes.push(p); }
-    tail.connect(this.busIn(o.bus ?? 'sfx', !!o.inside));
-    const srcs: AudioScheduledSourceNode[] = [];
-    let lastSrc: AudioScheduledSourceNode | null = null, lastStop = 0;
-    const osc = (type: OscillatorType, f: number): OscillatorNode => { const n = c.createOscillator(); n.type = type; n.frequency.value = f; srcs.push(n); nodes.push(n); return n; };
-    const run = (n: AudioScheduledSourceNode, from: number, to: number) => { n.start(from); n.stop(to); if (to > lastStop) { lastStop = to; lastSrc = n; } };
-    const amp = (): GainNode => { const g = c.createGain(); g.gain.value = 0; nodes.push(g); return g; };
-    for (const ly of r.layers) {
-      const t0 = t + ly.at / Math.max(0.3, rate), g = ly.gain;
-      switch (ly.k) {
-        case 'whip': {
-          // Peitschen-Luftschneide: Dreieck mit exponentieller Tonhöhen-Fahrt, 2 ms Anschlag, Ausklang bis zum Ende der Fahrt, Hochpass 340 Hz
-          const len = ly.dur / Math.max(0.3, rate);
-          const o1 = osc('triangle', ly.f0 * rate), o2 = osc('sine', ly.f0 * rate * 2), e = amp(), e2 = amp();
-          const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = BLADE_TONE.whipHp; hp.Q.value = 0.7; nodes.push(hp);
-          for (const o of [o1, o2]) { const m = o === o1 ? 1 : 2; o.frequency.setValueAtTime(ly.f0 * rate * m, t0); o.frequency.exponentialRampToValueAtTime(Math.max(40, ly.f1 * rate * m), t0 + len); }
-          e.gain.setValueAtTime(0, t0); e.gain.linearRampToValueAtTime(g, t0 + 0.002); e.gain.setTargetAtTime(0, t0 + len * 0.45, len * 0.22);
-          e2.gain.setValueAtTime(0, t0); e2.gain.linearRampToValueAtTime(g * 0.28, t0 + 0.002); e2.gain.setTargetAtTime(0, t0 + len * 0.2, len * 0.15);
-          o1.connect(e); o2.connect(e2); e.connect(hp); e2.connect(hp); hp.connect(out);
-          run(o1, t0, t0 + len * 1.6 + 0.02); run(o2, t0, t0 + len * 1.6 + 0.02);
-          break;
-        }
-        case 'sing': {
-          // Klingen-Sing-Impuls: inharmonische FM-Teiltöne, 14 ms Anstieg, heller Anschlag (FM-Index fällt in 22 ms), sauber exponentieller Ausklang
-          const parts = ly.parts ?? BLADE_TONE.sing, att = BLADE_TONE.singAttackMs / 1000;
-          for (let i = 0; i < parts.length; i++) {
-            const f = parts[i] * rate, tau = ly.dur * (1 - i * 0.22);
-            const car = osc('sine', f), mod = osc('sine', f * BLADE_TONE.fmRatio), dev = amp(), e = amp();
-            dev.gain.setValueAtTime(f * (ly.fm ?? 1.8), t0); dev.gain.setTargetAtTime(0, t0 + 0.002, BLADE_TONE.fmTau);
-            mod.connect(dev); dev.connect(car.frequency);
-            const gi = g / (1 + i * 0.7);
-            e.gain.setValueAtTime(0, t0); e.gain.linearRampToValueAtTime(gi, t0 + att); e.gain.setTargetAtTime(0, t0 + att, Math.max(0.004, tau));
-            car.connect(e); e.connect(out);
-            const stop = t0 + att + tau * 7 + 0.02;
-            run(car, t0, stop); run(mod, t0, stop);
-          }
-          break;
-        }
-        case 'punch': {
-          // trockener Treffer: Sinus 85 Hz → f1, 2 ms Anschlag
-          const o1 = osc('sine', ly.f0 * rate), e = amp(), len = ly.dur;
-          o1.frequency.setValueAtTime(ly.f0 * rate, t0); o1.frequency.exponentialRampToValueAtTime(Math.max(25, ly.f1 * rate), t0 + len);
-          e.gain.setValueAtTime(0, t0); e.gain.linearRampToValueAtTime(g, t0 + 0.002); e.gain.setTargetAtTime(0, t0 + 0.004, len * 0.5);
-          o1.connect(e); e.connect(out); run(o1, t0, t0 + len * 3.5 + 0.02);
-          break;
-        }
-        case 'clink': {
-          // kurzes Stahl-Klirren: hohe Teiltöne, 1 ms Anschlag, rasch verklungen
-          const parts = ly.parts ?? BLADE_TONE.clink;
-          for (let i = 0; i < parts.length; i++) {
-            const o1 = osc('sine', parts[i] * rate), e = amp(), tau = ly.dur * (1 - i * 0.2);
-            e.gain.setValueAtTime(0, t0); e.gain.linearRampToValueAtTime(g / (1 + i * 0.5), t0 + 0.001); e.gain.setTargetAtTime(0, t0 + 0.0015, Math.max(0.003, tau));
-            o1.connect(e); e.connect(out); run(o1, t0, t0 + tau * 7 + 0.02);
-          }
-          break;
-        }
-        default: break;
-      }
-    }
-    out.gain.setValueAtTime(level, t);
-    if (!srcs.length) return false;
-    const end = t + dur + 0.05;
-    const lv: LiveVoice = { id, src: srcs[0], srcs, amp: out, nodes, start: t, end, level, loop: false };
-    this.live.push(lv);
-    // abbauen, sobald der am längsten klingende Oszillator endet
-    (lastSrc ?? srcs[srcs.length - 1]).onended = () => this.drop(lv);
-    this.stats.voices = this.live.length;
-    if (this.live.length > this.stats.peakVoices) this.stats.peakVoices = this.live.length;
-    return true;
-  }
-
-  /**
-   * 4.93B-1-Overhaul: der einzelne hohe Stahl-Ton (mit leisem Herzschlag darunter) in der 140-ms-Totenstille des Ultimates – am Senker vorbei
-   * (`pierce`), damit er als einziger Klang hörbar bleibt. Nur Oszillatoren.
-   */
-  pierceTone(when: number, vol = 1): boolean {
-    this.stats.byId['pierce.steel'] = (this.stats.byId['pierce.steel'] ?? 0) + 1;
-    const c = this.ctx;
-    if (this.silent || !c || !this.pierce) return this.silent;
-    const t = Math.max(c.currentTime, when);
-    const out = c.createGain(); out.gain.value = 0.32 * vol; out.connect(this.pierce);
-    const nodes: AudioNode[] = [out];
-    const tone = (f: number, g: number, tau: number, at: number) => {
-      const o = c.createOscillator(), e = c.createGain(); o.type = 'sine'; o.frequency.value = f;
-      e.gain.setValueAtTime(0, t + at); e.gain.linearRampToValueAtTime(g, t + at + 0.004); e.gain.setTargetAtTime(0, t + at + 0.006, tau);
-      o.connect(e); e.connect(out); o.start(t + at); o.stop(t + at + tau * 7 + 0.02); nodes.push(o, e);
-    };
-    tone(4200, 0.55, 0.11, 0); tone(6900, 0.22, 0.06, 0); tone(2450, 0.3, 0.14, 0);
-    // Herzschlag: tiefer, weicher Doppelschlag
-    const hb = c.createOscillator(), he = c.createGain(); hb.type = 'sine';
-    hb.frequency.setValueAtTime(62, t); hb.frequency.exponentialRampToValueAtTime(38, t + 0.12);
-    he.gain.setValueAtTime(0, t); he.gain.linearRampToValueAtTime(0.5, t + 0.008); he.gain.setTargetAtTime(0, t + 0.01, 0.035);
-    hb.connect(he); he.connect(out); hb.start(t); hb.stop(t + 0.3); nodes.push(hb, he);
-    setTimeout(() => { for (const n of nodes) { try { n.disconnect(); } catch { /* weg */ } } }, Math.max(50, (t - c.currentTime + 1.2) * 1000));
-    return true;
-  }
 }
 
 /** die eine Audio-Bank des Spiels */

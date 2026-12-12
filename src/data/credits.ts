@@ -44,10 +44,10 @@ export const CREDIT_SECTIONS: readonly CreditSection[] = [
     lines: [{ what: 'Hafen-Fotomaterial (Planken, Pflaster, Mauern, Dächer)', who: 'Poly Haven · CC0' }],
   },
   {
-    title: 'Klang und Stimmen',
+    title: 'Klang',
     lines: [
-      { what: 'Musik und Soundeffekte', who: 'prozedural für Sturmkrone erzeugt' },
-      { what: 'Deutsche Stimmen', who: 'Kokoro-82M (hexgrad), Stimmen „Martin“ und „Victoria“ (kikiri-tts) · Apache-2.0' },
+      { what: 'Soundeffekte, Schritte, Meer, Wetter und Insel-Atmosphäre', who: 'erzeugt mit ElevenLabs (Sound Effects) für Sturmkrone' },
+      { what: 'Musik sowie Ultimate-, Faust- und Säbel-Klangschichten', who: 'prozedural für Sturmkrone erzeugt' },
     ],
   },
   {

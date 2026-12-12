@@ -289,8 +289,10 @@ describe('4.9.6b Klänge', () => {
     expect(bank).toMatch(/496b\/manifest\.json/);
     expect(bank).toMatch(/src\.loopStart = loopAt/);
     const au = readFileSync('src/audio/audio.ts', 'utf8');
-    expect(au).toMatch(/MOCAP_SFX\.step\[this\.surface\]/);
-    expect(au).toMatch(/MOCAP_SFX\.ambience/);
+    // 4.9.8a: Schritte über STEP_CUES (= die eigenen Aufnahmen je Untergrund), die Hafen-Schleife spielt das Insel-Klangbild
+    expect(au).toMatch(/STEP_CUES\[this\.surface\]/);
+    expect(au).toMatch(/holz: MOCAP_SFX\.step\.holz, sand: MOCAP_SFX\.step\.sand, stein: MOCAP_SFX\.step\.stein/);
+    expect(readFileSync('src/audio/islandSoundscape.ts', 'utf8')).toMatch(/MOCAP_SFX\.ambience/);
   });
 });
 

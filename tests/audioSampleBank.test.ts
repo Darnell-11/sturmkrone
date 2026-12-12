@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   AudioSampleBank, BANK, BANK_PRELOAD, RANGE_M, VOICE_LINES, airCutoffHz, bank, dbToGain, deckCutoffHz, distanceGain, organicVariation,
-  panFor, pickVariant, sidechainTimes, travelDelay, type AudioManifest,
+  panFor, pickVariant, resolveSound, sidechainTimes, travelDelay, type AudioManifest,
 } from '../src/audio/AudioSampleBank';
 import { SFX_CUES, STEP_CUES, SWING_CUES, audio, classSounds, weaponForStyle } from '../src/audio/audio';
 import { CHARGE_BEATS, CHARGE_END, DIRECTOR_TIMELINES, MANGA, mangaMs } from '../src/graphics/endgameDirector';
@@ -16,6 +16,12 @@ const AUDIO = join(ROOT, 'public', 'audio');
 const MANIFEST = join(AUDIO, 'audio-manifest.json');
 const haveManifest = existsSync(MANIFEST);
 const manifest = (): AudioManifest => JSON.parse(readFileSync(MANIFEST, 'utf8')) as AudioManifest;
+/** 4.9.8a: was die Bank im Spiel kennt – Haupt-Manifest plus die Ergänzungen 496b (eigene Aufnahmen) und 498a (ElevenLabs) */
+const merged = (): AudioManifest['sounds'] => {
+  const all = { ...manifest().sounds };
+  for (const extra of ['496b', '498a']) Object.assign(all, (JSON.parse(readFileSync(join(AUDIO, extra, 'manifest.json'), 'utf8')) as AudioManifest).sounds);
+  return all;
+};
 
 describe('Entfernungs-Physik (MMO-Raumklang)', () => {
   it('Reichweiten: Fußkampf 90 m, Breitseiten und Ultimates 650 m; quadratische Dämpfung bis 0 am Rand', () => {
@@ -110,9 +116,14 @@ describe('Silent-Mock (Headless ohne Audio-Hardware): Verdrahtung ohne Klang', (
     expect(b.silent).toBe(true);
     expect(b.stats.mode).toBe('stumm');
     expect(b.play('blade.saber')).toBe(true);
+    // 4.9.8a: Sprachaufnahmen sind stillgelegt – nie gespielt, nur gezählt
+    expect(b.play('voice.cry_sturmflut')).toBe(true);
+    expect(b.stats.voBlocked).toBe(1);
     expect(() => { b.sidechain(0, 55); b.deadSilence(0, 55); b.setInterior(1); b.setMix({ master: 1, music: 1, sfx: 1, ambient: 1, voice: 1 }, true); }).not.toThrow();
     expect(b.stats.plays).toBe(1);
-    expect(b.stats.byId['blade.saber']).toBe(1);
+    // 4.9.8a: gezählt unter dem Nachfolger (die alte 4.93-Klinge spielt die ElevenLabs-Aufnahme)
+    expect(b.stats.byId['k.swing_light']).toBe(1);
+    expect(b.stats.byId['blade.saber']).toBeUndefined();
     expect(b.stats.ducks).toBe(1);
     expect(b.stats.silences).toBe(1);
     expect(b.interior).toBe(1);
@@ -130,14 +141,19 @@ describe('Silent-Mock (Headless ohne Audio-Hardware): Verdrahtung ohne Klang', (
     audio.play('swing', 1, { x: 1, z: 1 });
     audio.play('swing', 1, { x: 1, z: 1 }, 'dolch');
     audio.surface = 'holz';
+    // 4.9.8a: Schritte erst nach „Welt betreten“
     audio.play('step');
+    expect(n('p496.step_wood')).toBe(0);
+    audio.enterWorld();
+    audio.play('step');
+    audio.stopWorld();
     audio.play('boom', 1, { x: 300, z: 0 });
     audio.play('broadside', 1, { x: 300, z: 0 });
-    expect(n('blade.greatsword')).toBe(1);
-    expect(n('blade.dagger')).toBe(1);
-    expect(n('step.wood')).toBe(1);
-    expect(n('ship.cannon')).toBe(1);
-    expect(n('ship.broadside')).toBe(1);
+    expect(n('k.swing_heavy')).toBe(1);
+    expect(n('k.swing_light')).toBe(1);
+    expect(n('p496.step_wood')).toBe(1);
+    // Kanone und Breitseite: dieselbe Aufnahme (die Breitseite staffelt sie mit Klang dreimal)
+    expect(n('s.cannon')).toBe(2);
     const ducks = bank.stats.ducks, sil = bank.stats.silences;
     const tl = DIRECTOR_TIMELINES['kosmos.u'];
     audio.kinoBegin('kosmos.u', { t1: tl.t1, t2: tl.t2, total: tl.total, silenceMs: tl.silenceMs, apexMs: tl.apexSilenceMs }, undefined, false, 1, false);
@@ -179,7 +195,14 @@ describe('Vertrag Spiel ↔ Manifest (scripts/audio/build_audio_bank.py)', () =>
     for (const st of ['saebel', 'doppel', 'langklinge', 'zweihaender', 'sturmfaust', 'erdspalter', 'feuer', 'priester']) for (const id of classSounds(st)) used.add(id);
     for (const id of ['ult.beat1', 'ult.beat2', 'ult.beat3', 'ult.subpunch', 'ult.ring', 'ult.erdspalter', 'ult.himmelssturz', 'fist.shockwave', 'fist.finisher',
       'ship.mastbreak', 'ship.nail', 'ship.bucket', 'ship.grapple', 'ship.rope', 'amb.gust', 'amb.waves', 'amb.gull', 'amb.hull', 'amb.creak', 'magic.element', 'magic.lightrune']) used.add(id);
-    for (const id of used) expect(m.sounds[id], id).toBeTruthy();
+    // 4.9.8a: jede Kennung (über ihren Nachfolger) steht im zusammengeführten Manifest, die Datei liegt da
+    const all = merged();
+    for (const id0 of used) {
+      const id = resolveSound(id0);
+      if (!id) continue;
+      expect(all[id], id0).toBeTruthy();
+      for (const f of all[id].files) expect(existsSync(join(AUDIO, f)), f).toBe(true);
+    }
     for (const [id, s] of Object.entries(m.sounds)) {
       expect(s.files.length, id).toBeGreaterThan(0);
       expect(['music', 'ambience', 'sfx', 'voice', 'ui']).toContain(s.bus);

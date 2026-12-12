@@ -1,4 +1,4 @@
-// Phase 4.9 – Klang je Klasse, Form und Element (rein: nur die Zuordnung; die Stimmen selbst erzeugt `AudioEngine` prozedural).
+// Phase 4.9 – Klang je Klasse, Form und Element (rein: nur die Zuordnung). 4.9.8a: jede Stimme ist eine Aufnahme der Audio-Bank (`SFX_CUES` in `audio.ts`), keine Synthese.
 // Jede der 15 Spezialisierungen hat eine eigene Signatur für ihre Formen (Faust: dumpfe Druckwelle, Klingen: scharfes Zischen, Faji: Element),
 // ab Form 6 klingt dieselbe Signatur schwerer (eine zweite, tiefere Schicht über `formVoiceLayer`).
 import type { Sfx } from './audio';

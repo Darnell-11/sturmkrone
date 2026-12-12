@@ -269,6 +269,7 @@ describe('Klingen-Clash', () => {
 
 /** Web Audio ohne Klangkarte: jede Knoten-Art als Attrappe, die jede Methode und jeden Parameter annimmt */
 let nodes = 0;
+let oscillators = 0;
 function fakeParam(): Record<string, unknown> {
   const p: Record<string, unknown> = { value: 0 };
   for (const k of ['setValueAtTime', 'linearRampToValueAtTime', 'exponentialRampToValueAtTime', 'setTargetAtTime', 'cancelScheduledValues', 'cancelAndHoldAtTime', 'setValueCurveAtTime']) p[k] = () => p;
@@ -289,7 +290,7 @@ class FakeAudioContext {
   createDynamicsCompressor() { return fakeNode(); }
   createDelay() { return fakeNode(); }
   createBiquadFilter() { return fakeNode(); }
-  createOscillator() { return fakeNode(); }
+  createOscillator() { oscillators++; return fakeNode(); }
   createBufferSource() { return fakeNode(); }
   createStereoPanner() { return fakeNode(); }
   createPanner() { return fakeNode(); }
@@ -316,19 +317,22 @@ describe('Prozeduraler Anime-Klang (Web Audio)', () => {
     for (const n of ANIME_SFX) expect(() => audio.play(n, 1, { x: 3, y: 0, z: 4 })).not.toThrow();
   });
 
-  it('mit Web Audio erzeugt jeder Klang seine Knoten (Zeitlupen-Bassfall, Impact-Riss, Schwertscheide, Zyklon, Grollen, Elemente, Clash)', async () => {
+  it('mit Web Audio: jeder Anime-Klang ist eine Aufnahme der Audio-Bank – kein Oszillator, kein Fehler, auch räumlich (4.9.8a)', async () => {
     g.window = { AudioContext: FakeAudioContext };
-    const { audio, ANIME_SFX } = await import('../src/audio/audio');
+    const { audio, ANIME_SFX, SFX_CUES } = await import('../src/audio/audio');
     audio.unlock();
     expect(audio.running).toBe(true);
+    expect(nodes).toBeGreaterThan(0);
     expect(ANIME_SFX.length).toBeGreaterThanOrEqual(19);
+    const osc0 = oscillators;
     for (const n of ANIME_SFX) {
-      const before = nodes;
+      expect(SFX_CUES[n as keyof typeof SFX_CUES]?.id, n).toBeTruthy();
       expect(() => audio.play(n, 1)).not.toThrow();
-      expect(nodes - before, n).toBeGreaterThan(0);
       // räumlich (Panner) ebenso
       expect(() => audio.play(n, 0.8, { x: 6, y: 1, z: -4 })).not.toThrow();
     }
+    // 4.9.8a: kein Effekt wird mehr synthetisiert (fehlt eine Aufnahme, schweigt der Klang einmal und lädt nach)
+    expect(oscillators - osc0).toBe(0);
   });
 });
 

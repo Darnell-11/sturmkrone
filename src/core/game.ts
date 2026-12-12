@@ -120,7 +120,8 @@ import { SettingsStore } from './settings';
 import { StateMachine } from './state';
 import { browserStore } from './storage';
 import { audio, classSounds, weaponForStyle, type Mood } from '../audio/audio';
-import { BANK_PRELOAD } from '../audio/AudioSampleBank';
+import { NO_PLACE, type SoundPlace } from '../audio/islandSoundscape';
+import { BANK_PRELOAD, MENU_PRELOAD } from '../audio/AudioSampleBank';
 import { MOCAP_SFX_PRELOAD } from '../data/mocap496b';
 import { EDGE_WALL } from '../data/world';
 import { QuestSystem, stepText } from '../story/questSystem';
@@ -237,7 +238,6 @@ const NO_PARTY_VIEWS: readonly PartyMarkView[] = [];
 
 
 /** 4.9.6b: Pegel der Hafen-Atmosphäre (Anteil): im Spiel am Hafen, im Hauptmenü und im Editor gedämpft */
-const HARBOR_AMB = Object.freeze({ play: 1, menu: 0.3, editor: 0.22 });
 export class Game {
   readonly state = new StateMachine();
   /** 4.93-Audio: die Klang-Engine mit ihrer zentralen Audio-Bank (`audio.bank`) – für Prüfungen und die Konsole */
@@ -680,6 +680,12 @@ export class Game {
       else armPlayerHeroWeapon();
     });
 
+    // 4.9.8a: Zeiger über Knöpfen der Menüs (nur Maus): leiser Hover-Klick, einmal je Knopf (die Bank drosselt zusätzlich)
+    this.uiRoot.addEventListener('pointerover', (e) => {
+      if (e.pointerType !== 'mouse' || this.state.is('play')) return;
+      const b = (e.target as Element | null)?.closest?.('button, [data-a]') ?? null;
+      if (b !== this.hoverEl) { this.hoverEl = b; if (b) audio.play('hover', 0.7); }
+    });
     document.addEventListener('visibilitychange', () => {
       audio.setFocused(!document.hidden);
       if (document.hidden) {
@@ -752,8 +758,8 @@ export class Game {
     // 4.9.5: Figuren-Dateien (Animationen, Waffen, Körper, Starter-Kleidung) erst jetzt; die Vorwärm-Stufe braucht sie (angezogene Figuren)
     const chars = this.assets ? this.assets.load().catch((e) => { console.error(e); this.hud.toast('Figuren konnten nicht geladen werden – prüfe die Verbindung.', 5); }) : Promise.resolve();
     this.warmExtras = chars.then(() => this.world.warmupExtras(this.renderer.gl, () => this.renderer.precompile(this.world.scene, this.world.camera))).catch((e) => { console.error(e); });
-    // 4.9.6c: die eigenen Aufnahmen (Hafen-Schleife, Schritte, Dash, Hiebe) gleich mit – das Ergänzungs-Manifest kommt mit dem Haupt-Manifest
-    void this.warmExtras?.then(() => audio.bank.prefetch([...BANK_PRELOAD, ...MOCAP_SFX_PRELOAD]));
+    // 4.9.8a: im Hauptmenü nur die Oberflächen-Klicks – Insel-, Wetter- und Kampfklang erst nach „Welt betreten“ (`worldAudio`)
+    void this.warmExtras?.then(() => audio.bank.prefetch(MENU_PRELOAD));
     // 4.9.5b, Block B: Meshy-Waffen der Figuren (Spielfigur, Editor, Mitspieler) laden erst ab hier auf Abruf
     void this.warmExtras?.then(() => armHeroWeapons());
     // 4.94A: prozedurale 2K-Geländekarten (nur „Kino Ultra“) erst nach Hauptmenü UND Vorwärmen – im Hintergrund, 0 Bytes Download
@@ -1109,6 +1115,20 @@ export class Game {
 
   // ---------- Klang ----------
 
+  /** 4.9.8a: Arbeitsobjekt für den Klang-Ort (je Bild wiederverwendet) */
+  private readonly place: SoundPlace = { ...NO_PLACE };
+  /** 4.9.8a: ESC-Pause (Welt-Klang abgesenkt) – endet, sobald wieder gespielt wird */
+  private audioPaused = false;
+  /** 4.9.8a: Knopf unter dem Mauszeiger (Hover-Klick nur beim Wechsel) */
+  private hoverEl: Element | null = null;
+
+  /** 4.9.8a: Welt-Klang einschalten (einmal je Welt): Insel-Klangbild an, häufigste Aufnahmen vorladen */
+  private worldAudio() {
+    if (audio.inWorld) return;
+    audio.enterWorld();
+    audio.bank.prefetch([...BANK_PRELOAD, ...MOCAP_SFX_PRELOAD]);
+  }
+
   private updateAudio(dt: number) {
     const w = this.world;
     const pos = w.playerPos;
@@ -1120,7 +1140,10 @@ export class Game {
     audio.setListener3D(cp.x, cp.y, cp.z, this.listenDir.x, this.listenDir.y, this.listenDir.z);
     audio.setEars(pos.x, ly, pos.z);
     audio.setLite(this.renderer.mobile || this.renderer.tier === 'mobile');
+    if (this.state.is('play')) this.audioPaused = false;
+    audio.setWorldPaused(this.audioPaused);
     if (this.state.is('play', 'pause')) {
+      this.worldAudio();
       const env = w.env;
       const town = w.islandDefs.find((i) => i.kind === 'town');
       const dTown = town ? Math.hypot(town.x - pos.x, town.z - pos.z) : 9999;
@@ -1154,7 +1177,7 @@ export class Game {
         waves: w.mode === 'foot' ? 0.55 : 0.95, wind: 0.15 + wp.wind * 0.85, rain: wp.rain,
         town: Math.max(0, 1 - dTown / 170),
         // 4.9.6b: Hafen-Atmosphäre (eigene Aufnahme) nah am Hafen voll, auf See ausgeblendet
-        harbor: HARBOR_AMB.play * clamp01(1 - (dTown - 60) / 260),
+        harbor: clamp01(1 - (dTown - 60) / 260),
         gulls: night || wp.rain > 0.3 ? 0.05 : 0.08 + 0.55 * coastal,
         deep: clamp01((edge - (EDGE_WALL - 450)) / 400),
         sailwind: sailing && !calmDock ? Math.min(1, wp.wind) * (0.3 + 0.7 * speed01) : 0,
@@ -1162,14 +1185,12 @@ export class Game {
         creak: sailing ? Math.min(1, (calmDock ? 0.25 : 0.12) + 0.45 * Math.min(1, wp.waves / 2.7) + 0.4 * speed01) : w.onDeck ? 0.25 : 0,
       });
       audio.setMusicContext(this.musicContext(w, pos, dTown, threat));
+      // 4.9.8a: Ort der Figur für das Insel-Klangbild (Küste, Punktquellen, Innenräume, Tag/Nacht)
+      audio.setPlace(w.soundPlace(this.place));
     } else if (this.state.is('menu', 'boot')) {
+      // 4.9.8a: Hauptmenü und Vorschau ohne Insel-, Wetter- oder Kampfklang (nur Menümusik und Oberflächen-Klicks)
       audio.setMood('menu');
       audio.setMusicContext(IDLE_MUSIC);
-      // 4.93B-1-Overhaul: Menü und Klassenvorschau ohne Windrauschen (früher lief hier die Wind-Schleife dauerhaft), leise Dünung
-      audio.setAmbience({ waves: 0.45, wind: 0, rain: 0, town: 0, gulls: 0.4, deep: 0, sailwind: 0, bow: 0, creak: 0, harbor: HARBOR_AMB.menu });
-    } else if (this.state.is('editor')) {
-      // 4.9.6b: im Charakter-Editor bleibt der Hafen nur leise im Hintergrund
-      audio.setAmbience({ harbor: HARBOR_AMB.editor });
     }
     audio.update(dt);
   }
@@ -1771,7 +1792,7 @@ export class Game {
     if (q.id === 'k7') { s.progress.flags.krone = true; this.after(() => this.ending(), 3500); }
     // 4.7E: letztes Kapitel der Hauptkampagne – kein Abspann, sondern der offene Horizont
     if (q.campaign === 7) this.after(() => this.openHorizon(), 3600);
-    audio.play('quest');
+    audio.play('questDone');
     this.overlay.showBanner(q.main ? 'Kapitel abgeschlossen!' : 'Auftrag erfüllt!', q.title);
     this.grantXp(q.reward.xp, q.reward.fame);
   }
@@ -1975,7 +1996,8 @@ export class Game {
         else if (kind === 'trinket') g.trinket = id;
         else if (kind === 'gear' && GEAR_BY_ID[id]) { g.worn![GEAR_BY_ID[id].slot] = id; if (GEAR_BY_ID[id].slot !== 'offhand') g.outfit![GEAR_BY_ID[id].slot as GearCat] = null; }
         else return;
-        audio.play('switch');
+        // 4.9.8a: Ausrüsten klingt nach dem Stück – Waffen, Rüstung und Helme metallisch, sonst Leder und Stoff
+        audio.play(kind === 'weapon' || kind === 'armor' || kind === 'head' ? 'equipMetal' : 'equip');
         apply();
       },
       unequip: (slot: SlotId) => {
@@ -3039,6 +3061,7 @@ export class Game {
     if (!this.save || !this.state.is('play') || this.worldMap) return;
     this.state.set('pause');
     this.menus.hide();
+    audio.play('map');
     const data = this.worldMapData();
     const close = () => {
       this.worldMap?.dispose();
@@ -5662,7 +5685,7 @@ export class Game {
       return {
         owned: () => [...g.loot!],
         worn: () => ({ ...g.outfit }),
-        equip: (cat, id) => { wearLoot(g, id, cat); this.applyPower(); this.persist(); },
+        equip: (cat, id) => { wearLoot(g, id, cat); audio.play('equip'); this.applyPower(); this.persist(); },
         dyes: () => g.dyes!,
         dye: (id, c) => this.dyeLoot(id, c),
       };
@@ -6121,6 +6144,8 @@ export class Game {
       await wl.show();
       // hinter der deckenden Blende: Charakterwahl, Einstieg und Menüs abbauen (die Welt-Ansicht übernimmt)
       this.leavePreGame();
+      // 4.9.8a: ab hier Welt-Klang (Insel, Wetter, Kampf) – die häufigsten Aufnahmen laden hinter dem Welt-Ladebildschirm
+      this.worldAudio();
       await body(step);
       prologue = kind === 'new' && this.world.prologueRunning;
       if (prologue) {
@@ -6643,6 +6668,8 @@ export class Game {
 
   pause() {
     if (!this.state.is('play')) return;
+    // 4.9.8a: Welt-Schleifen und Raumklang klickfrei abgesenkt (Musik und Oberfläche bleiben)
+    this.audioPaused = true;
     this.state.set('pause');
     this.persist();
     this.menus.showPause();
@@ -7368,6 +7395,9 @@ export class Game {
   }
 
   quitToMenu() {
+    // 4.9.8a: alle Schleifen, Punktquellen und Zähler der Welt beenden (Musik und Oberflächen-Klicks bleiben)
+    audio.stopWorld();
+    this.audioPaused = false;
     this.stopMmo();
     this.world.abortPrologue();
     this.tutorial = null;

@@ -244,7 +244,9 @@ describe('4.9.6c Audio für GitHub Pages', () => {
   it('alle Klangdateien und Manifeste über import.meta.env.BASE_URL, nie über /audio an der Wurzel', () => {
     expect(bankSrc).toMatch(/env\?\.BASE_URL \?\? '\/'/);
     expect(bankSrc).toMatch(/return `\$\{base\}audio\/\$\{file\}`/);
-    expect(bankSrc).toMatch(/this\.url\('496b\/manifest\.json'\)/);
+    // 4.9.8a: Ergänzungs-Manifeste 496b und 498a über dieselbe Adresse (this.url)
+    expect(bankSrc).toMatch(/fetch\(this\.url\(file\)\)/);
+    expect(bankSrc).toMatch(/extra\(m, '496b\/manifest\.json'\), extra\(m, '498a\/manifest\.json'\)/);
     for (const f of ['src/audio/AudioSampleBank.ts', 'src/audio/audio.ts', 'src/audio/musicDirector.ts', 'src/core/game.ts']) {
       expect(readFileSync(f, 'utf8'), f).not.toMatch(/['"`]\/audio\//);
     }
@@ -253,10 +255,11 @@ describe('4.9.6c Audio für GitHub Pages', () => {
   it('Freigabe beim ersten Zeigen oder Tastendruck; die Hafen-Schleife startet mit Wiederholung', () => {
     expect(bankSrc).toMatch(/for \(const ev of \['pointerdown', 'keydown', 'touchend'\]\)/);
     expect(bankSrc).toMatch(/c\.resume\(\)/);
-    const au = readFileSync('src/audio/audio.ts', 'utf8');
-    expect(au).toMatch(/this\.bedT = this\.beds\.waves && this\.beds\.hull && \(this\.beds\.harbor \|\| !\(\(a\.harbor \?\? 0\) > 0\.01\)\) \? 1\.5 : 0\.4/);
-    expect(au).toMatch(/bank\.start\(MOCAP_SFX\.ambience/);
-    // Vorladen direkt nach dem Vorwärmen (Hafen-Schleife, Schritte, Dash, Hiebe, Treffer)
+    // 4.9.8a: die Hafen-Schleife ist ein Bett des Insel-Klangbilds (Start mit Wiederholung, nur in der Welt)
+    const sc = readFileSync('src/audio/islandSoundscape.ts', 'utf8');
+    expect(sc).toMatch(/this\.bed\('harbor', MOCAP_SFX\.ambience/);
+    expect(sc).toMatch(/b\.v = bank\.start\(id, \{/);
+    // Vorladen nach „Welt betreten“ (Hafen-Schleife, Schritte, Dash, Hiebe, Treffer) – im Hauptmenü nur die Oberflächen-Klicks
     for (const id of [MOCAP_SFX.ambience, MOCAP_SFX.step.holz, MOCAP_SFX.step.stein, MOCAP_SFX.step.sand, MOCAP_SFX.dash, MOCAP_SFX.hitHeavy]) expect(MOCAP_SFX_PRELOAD).toContain(id);
     expect(readFileSync('src/core/game.ts', 'utf8')).toMatch(/prefetch\(\[\.\.\.BANK_PRELOAD, \.\.\.MOCAP_SFX_PRELOAD\]\)/);
   });
