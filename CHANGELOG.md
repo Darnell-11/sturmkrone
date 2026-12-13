@@ -1,5 +1,30 @@
 # Was ist neu
 
+## 4.9.8a-Wall-Fix – Stadtmauer am Stadtrand, ebene Plätze, Hof und Schmiedeplatz aufgeräumt (13.12.2026)
+
+**Was du siehst**
+- **Stadtmauer am Stadtrand:**
+  - West- und Nordkante von Ankerglück und die Kante hinter der Kathedrale tragen jetzt eine Brüstung im Stil der hohen Hafen-Außenmauer: 1,1 m hoch, 0,5 m stark, mit Zinnen, durchgehend und mit geschlossenen Ecken (57 Stücke, 120 m).
+  - Die Brüstung ist vollständig begehbar-sicher: Blocker bis über die Zinnen, nichts lässt sich durchlaufen.
+  - Herkunft: Die Suche durch die ganze Git-Historie ergab, dass die hohe Mauer (`ANKER_WALL`) seit dem ersten Ankerglück-Commit **13f1617** (4.9.6e Teil 1) nur an der Ostseite stand und dort unverändert ist. An West, Nord und hinter der Kathedrale gab es nie mehr als die 0,9-m-Terrassenbrüstung. Sie ist jetzt im Stil der Hafenmauer ausgebaut.
+- **Platz am Markt-Torbogen neben der Taverne:** Die Pflaster-Pyramiden, quer stehenden Mauerstummel und Mauerblöcke am Tavernensockel sind weg; der Platz ist eben (größter Sprung je Zelle 0,6 m statt 1,57 m).
+- **Ganz Ankerglück:** schmale Pflastergrate und Sockel-Zelte an Hauswänden sind bündig gesenkt. Kein isolierter Mauerstummel steht mehr in einer Gasse, und jede sichtbare Brüstung hat eine Kollision.
+- **Hof bei x 39 / z 150,6:** Der Pflasterblock zwischen Hofplatte und Haus o6_6 ist weg; der Boden liegt bündig mit der Platte.
+- **Schmiedeplatz:** Das flache Sonnensegel über der neuen Schmiede ist entfernt; alle anderen Segel bleiben.
+- Unverändert: alle 64 Treppen, Schmiede im Orkan innen trocken mit Amboss-Klang, Land-Wellen 0,000 m, Orkan rund um die Uhr, keine Bug-Gischtflecken, ruhige Schatten, Nachtlicht, Klang und Bass.
+
+**Ursachen (vorher → nachher)**
+1. **Pyramiden und Stummel am Taverneplatz:** Schmale Gelände-Grate (1 – 2 Feldpunkte) und Bauplatz-Randpunkte über dem Gelände davor kippten als Pflaster-Zelte aus dem Sockel; die Hangkanten-Prüfung (`fieldStepSteps`) setzte auf jeden Grat ein kurzes Mauerstück. Jetzt senkt `flattenAnkerRidges` (`ankerField.ts`) solche Punkte vor dem Mauerbau bündig: zwei Läufe aus festen Ständen (kein Abrutschen), nie in Treppennähe (`stairKeep`), nie unter 1 m und höchstens 1,6 m (`RIDGE`).
+2. **Pflasterblock im Hof:** Die Hofplatte liegt auf der Höhe ihrer Mitte; das Modell-Haus o6_6 füllt seinen Bauplatz nicht ganz, und der freie Rest lag 1,4 m höher als Pflasterblock vor der Fassade. Jetzt senkt `sinkPatioRim` den Bauplatz am Hof auf Plattenhöhe (1,5 m, bei Modell-Häusern 7 m).
+3. **Stadtmauer:** Terrassenringe am Stadtrand (kein Pflaster 3 m und 5 m davor, mindestens 1,5 m Höhe) bekommen die Stadtmauer-Brüstung (`RAMPART` in `ankerFort.ts`).
+4. **Sonnensegel:** Segel Nr. 2 stand mitten über dem Schmiede-Vorplatz; `overSmithy` (`ankerLife.ts`) lässt es aus, ohne die Zufallsfolge der übrigen Segel zu ändern.
+
+**Prüfung**
+- Neuer Test `tests/patch498aWallFix.test.ts` (8 Fälle): Stadtmauer, Taverneplatz, Stummel, Grat-Senken ohne Treppen, durchlaufbare Mauerteile, Hof, Segel.
+- Magenta-Lochtest: 0 im Raster aus 260 Ansichten und an 19 von 20 Stellen. An der 20. Stelle zählt er 17 Pixel; das ist Himmel zwischen fernen Zinnen genau auf der Horizontlinie, kein Loch.
+- Warmstart 4,5 s; 87 / 98 / 109 Programme (0 neue Shader); RAM 655 MB; Hafen 0 B vor dem Start und 48,2 MB danach; 655/655 geschützte Dateien bit-gleich; 1977 Tests grün.
+- Bildzeit im Orkan: Am Kai 14,0 ms und am Steg 14,2 ms, also über dem Ziel von 13,5 ms. Gemessen unter Fremdlast (Chrome mit 29 % Grafikkarte); der alte Build braucht unter derselben Last direkt danach 14,6 und 15,0 ms.
+
 ## 4.9.8a-Rescue – geschlossener Baugrund, Mauern zurück, neue Schmiede, Gischt vor der Linse (13.12.2026)
 
 **Was du siehst**

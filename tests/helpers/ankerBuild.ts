@@ -3,7 +3,7 @@
 // Treppenmauern → Absenken → Hangmauern → Ausstattung → Laufhöhe festsetzen.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ankerHeight, clearAnkerFloors, fineMask, setAnkerFine, settleAnkerGround, sinkAnkerGround } from '../../src/world/anker/ankerField';
+import { ankerHeight, clearAnkerFloors, fineMask, flattenAnkerRidges, setAnkerFine, settleAnkerGround, sinkAnkerGround, stairKeep } from '../../src/world/anker/ankerField';
 import { Batch, Modules, seededOf } from '../../src/world/anker/ankerGeo';
 import { ankerCitySteps } from '../../src/world/anker/ankerCity';
 import { dropFloatingAprons, edgeWallSteps, fieldStepSteps, floorWallSteps, fortSteps } from '../../src/world/anker/ankerFort';
@@ -31,6 +31,10 @@ export interface AnkerBuilt {
   heroProps: { kind: string; x: number; y: number; z: number; yaw: number; s: number }[];
   /** 4.9.8a-Rescue: Zahl der entfernten schwebenden Fundamentstreifen (`dropFloatingAprons`) */
   aprons: number;
+  /** 4.9.8a-Wall-Fix: Zahl der abgesenkten Grat-Punkte (`flattenAnkerRidges`) */
+  ridges: number;
+  /** 4.9.8a-Wall-Fix: gesenkte Feldpunkte (x, z, vorher cm, nachher cm) */
+  ridgeLog: number[];
 }
 
 export function buildAnkerOffline(): AnkerBuilt {
@@ -51,14 +55,16 @@ export function buildAnkerOffline(): AnkerBuilt {
   runGen(edgeWallSteps(B, sink, ankerHeight, layout.lots, inHall));
   const fort = runGen(fortSteps(B, sink, ankerHeight, layout));
   const hero = runGen(heroSteps(B, new Batch(0), sink, ankerHeight, layout, new Batch(0)));
+  const inTownZone = (x: number, z: number) => !pointInPoly(ANKER_CAPE_PAVE, x, z) && (pointInPoly(ANKER_TOWN_BASE, x, z) || pointInPoly(ANKER_PIRATE_ZONE, x, z) || ANKER_TERRACES.some((t) => pointInPoly(t.poly, x, z)) || fineMask(fine, fine.cob, x, z) > 0);
+  const ridgeLog: number[] = [];
+  const ridges = flattenAnkerRidges(inTownZone, inLot, ((k) => (x: number, z: number) => k(x, z) || inKath(x, z))(stairKeep(sink.stairFeet ?? [])), ridgeLog);
   runGen(floorWallSteps(B, sink, ankerHeight, inLot, inHall));
   sinkAnkerGround(inLot);
-  const inTownZone = (x: number, z: number) => !pointInPoly(ANKER_CAPE_PAVE, x, z) && (pointInPoly(ANKER_TOWN_BASE, x, z) || pointInPoly(ANKER_PIRATE_ZONE, x, z) || ANKER_TERRACES.some((t) => pointInPoly(t.poly, x, z)) || fineMask(fine, fine.cob, x, z) > 0);
   runGen(fieldStepSteps(B, sink, inTownZone, inLot));
   const nb = sink.blockers.length;
   runGen(propSteps({ B, G: new Batch(0), sink, H: ankerHeight, layout, rnd: seededOf('ankerglueck:props'), inLot, cannons: fort.cannons, anchor: fort.anchor, lanterns: fort.lanterns, bastion: fort.bastion, places: hero.props } as any));
   const propBlockers = sink.blockers.slice(nb);
   settleAnkerGround();
   const aprons = dropFloatingAprons(B, sink);
-  return { fine, sink, B, lots, layout, inLot, inTownZone, propBlockers, heroProps: hero.props, aprons };
+  return { fine, sink, B, lots, layout, inLot, inTownZone, propBlockers, heroProps: hero.props, aprons, ridges, ridgeLog };
 }

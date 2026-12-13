@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { BufferGeometry, Group, Mesh, MeshBasicMaterial } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ankerTerrainSteps } from '../src/world/anker/ankerTerrain';
-import { ANKER_STAIRS, stairHeight } from '../src/world/anker/ankerField';
+import { ANKER_STAIRS, ankerHeight, stairHeight } from '../src/world/anker/ankerField';
+import { FIELD_STEP } from '../src/world/anker/ankerFort';
 import { auditWatertight, BAUGRUND, drawnCell, pushClosedCell, type MeshLists } from '../src/world/islandBaugrund';
 import { pointInPoly } from '../src/data/ankerIsland';
 import type { RetainFoot, StairFoot } from '../src/world/anker/ankerTown';
@@ -97,7 +98,21 @@ describe('Stützmauern zurück (4.9.8a-Rescue)', () => {
     const plinth = [sW(-sm.w / 2, -sm.d / 2), sW(sm.w / 2, -sm.d / 2), sW(sm.w / 2, sm.d / 2), sW(-sm.w / 2, sm.d / 2)];
     const oldFront = [sW(-6.4, -sm.d / 2), sW(6.4, -sm.d / 2), sW(6.4, -sm.d / 2 - 2.2), sW(-6.4, -sm.d / 2 - 2.2)];
     const atPlinth = (x: number, z: number) => pointInPoly(oldFront, x, z) || plinth.some((p, i) => segD(x, z, p, plinth[(i + 1) % 4]) < 0.5);
-    let lost = 0, total = 0;
+    // 4.9.8a-Wall-Fix: schmale Geländegrate sind gesenkt (`flattenAnkerRidges`). Wo eine alte Mauer nur einen solchen Grat fasste (die
+    // Stummel vor der Taverne), läuft die Gasse jetzt ohne Stufe durch: quer zur alten Linie nirgends steiler als `FIELD_STEP` (dieselbe Grenze,
+    // ab der `fieldStepSteps` eine Mauer setzt) = keine Mauer nötig. Punkte in einem Bauplatz zählen nicht (dort deckt der Hausssockel die Kante).
+    const OFF = [-1.2, -0.6, 0.6, 1.2];
+    const evenNow = (x: number, z: number, ex: number, ez: number) => {
+      const ys = OFF.map((o) => { const px = x - ez * o, pz = z + ex * o; return A.inLot(px, pz) ? NaN : ankerHeight(px, pz); });
+      let pairs = 0;
+      for (let i = 1; i < 4; i++) {
+        if (Number.isNaN(ys[i]) || Number.isNaN(ys[i - 1])) continue;
+        pairs++;
+        if (Math.abs(ys[i] - ys[i - 1]) / (OFF[i] - OFF[i - 1]) > FIELD_STEP) return false;
+      }
+      return pairs > 0;
+    };
+    let lost = 0, total = 0, even = 0;
     const where: string[] = [];
     for (const [ax, az, bx, bz] of BASE.walls) {
       const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 0.25));
@@ -106,6 +121,7 @@ describe('Stützmauern zurück (4.9.8a-Rescue)', () => {
         total += seg;
         if (lines.some((l) => segD(x, z, l[0], l[1]) < 0.35)) continue;
         if (inFoot(x, z) || lane(x, z) || deepLot(x, z) || atPlinth(x, z)) continue;
+        if (evenNow(x, z, (bx - ax) / L, (bz - az) / L)) { even += seg; continue; }
         lost += seg;
         if (where.length < 12) where.push(`(${x.toFixed(1)}, ${(z + 160).toFixed(1)})`);
       }
@@ -113,6 +129,8 @@ describe('Stützmauern zurück (4.9.8a-Rescue)', () => {
     expect(total).toBeGreaterThan(1100);
     // Rest: Kehren unter 35 cm zwischen zwei Treppen und Stummel unter 1 m ohne Treppe (Gelände bleibt Hang)
     expect(lost, where.join(' ')).toBeLessThan(4);
+    // eben gewordene Stellen bleiben die Ausnahme (Taverne und einzelne Grat-Stummel), nie ganze Mauerzüge
+    expect(even).toBeLessThan(30);
   });
 
   it('kein Mauerstück (Linie, Brüstung) reicht in den Grundriss einer Haustreppe; endet eine Mauer vor einer Treppe, dann an der Wange', () => {

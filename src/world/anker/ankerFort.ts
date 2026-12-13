@@ -125,7 +125,9 @@ export function* edgeWallSteps(B: Batch, sink: AnkerSink, Hh: H, lots: AnkerLayo
   const clear = retainClear(sink, (x, z) => inLot(x, z) || lots.some((l) => Math.abs(x - l.x) < l.w + l.d && Math.abs(z - l.z) < l.w + l.d && pointInPoly(l.poly, x, z)));
   for (const T of ANKER_TERRACES) {
     const open = (mx: number, mz: number, ex: number, ez: number, nx: number, nz: number) => laneCrossing(mx, mz, ex, ez) || inLot(mx + nx * 0.8, mz + nz * 0.8) || inLot(mx - nx * 0.8, mz - nz * 0.8);
-    yield* retainRing(B, sink, Hh, f, { poly: T.poly, yIn: (x, z) => T.y + (T.gx ?? 0) * x + (T.gz ?? 0) * z, kai: T.id === 'kai', open, clear });
+    // 4.9.8a-Wall-Fix: Stadtrand = außen kein Pflaster (Wiese, Fels, Hang)
+    const rampart = (mx: number, mz: number, nx: number, nz: number) => fineMask(f, f.cob, mx + nx * RAMPART.out, mz + nz * RAMPART.out) <= 0 && fineMask(f, f.cob, mx + nx * (RAMPART.out + 2), mz + nz * (RAMPART.out + 2)) <= 0;
+    yield* retainRing(B, sink, Hh, f, { poly: T.poly, yIn: (x, z) => T.y + (T.gx ?? 0) * x + (T.gz ?? 0) * z, kai: T.id === 'kai', open, clear, rampart });
   }
 }
 
@@ -152,6 +154,8 @@ interface RetainRing {
   open: (mx: number, mz: number, ex: number, ez: number, nx: number, nz: number, d: number) => boolean;
   /** 4.9.8a-Hotfix: Freiräume (Treppen, Häuser), an denen die Mauer bündig endet */
   clear?: RetainClear;
+  /** 4.9.8a-Wall-Fix: Stadtrand – diese Kante bekommt die Brüstung der Stadtmauer (Höhe, Stärke, Zinnen), siehe `RAMPART` */
+  rampart?: (mx: number, mz: number, nx: number, nz: number) => boolean;
 }
 
 /** Ein Mauerabschnitt p0 → p1 (n zeigt nach außen, `up` = innen höher); `first`/`last` = offene Enden mit Stirnseite */
@@ -165,6 +169,8 @@ interface RetainPiece {
    * Haustreppe werden nur die Bänder schmaler (sie enden an der Wange) – die Mauer selbst bleibt stehen.
    */
   bLo?: number; bHi?: number;
+  /** 4.9.8a-Wall-Fix: Stadtrand – Brüstung der Stadtmauer (`WALL.par`, `WALL.parTh`) mit Zinnen */
+  ramp?: boolean;
   /** 4.9.8a-Rescue: die Brüstung endet am Anfang/Ende, die Mauer läuft ohne Brüstung weiter bis an die Treppenwange (Stirn der Brüstung) */
   parEnd0?: boolean; parEnd1?: boolean;
   /** 4.9.8a-Rescue: Überstand an einem geschnittenen Ende bis an die Treppenwange (< 0,5 m; fehlt = bündig am Ende) */
@@ -447,7 +453,9 @@ function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): v
   const sea = yLo < 0.3 && sideMax(f, p0, p1, nx, nz, -hs, RB + 0.15, true) < -0.3;
   // Decksteine 7,5 cm über der Kante: das Pflaster (+4 cm) und die Wiesendecke (+3 cm) deckten das Band sonst zellweise zu (Sägezahn).
   // 4.9.8a-Hotfix: wieder EINE Höhe je Abschnitt – Bänder liegen eben (die Politur neigte sie zwischen den Enden: schräge Pflasterrampen)
-  const yC = yHi + 0.075, yA = sea ? Math.min(yLo + 0.05, -0.45) : yLo + 0.05, yF = Math.min(yLo, yA) - 0.8, yTop = par ? yHi + RETAIN.parapet : yC;
+  // 4.9.8a-Wall-Fix: am Stadtrand die Brüstung der Stadtmauer (1,1 m, 0,5 m stark, Zinnen) statt der kniehohen Terrassenbrüstung
+  const ramp = !!S.ramp && !!par, pH = ramp ? WALL.par : RETAIN.parapet, pT = ramp ? WALL.parTh : RETAIN.parTh;
+  const yC = yHi + 0.075, yA = sea ? Math.min(yLo + 0.05, -0.45) : yLo + 0.05, yF = Math.min(yLo, yA) - 0.8, yTop = par ? yHi + pH : yC;
   // über tieferem Gelände folgt die Mauerkrone einer Treppe ihrer Neigung (sonst stünde sie halb über, halb unter den Stufen)
   const slope = built === 'stair' && up && !!S.yIn, t0 = slope ? S.yIn!(q0[0], q0[1]) + 0.045 : yTop, t1 = slope ? S.yIn!(q1[0], q1[1]) + 0.045 : yTop;
   const H0: P = [q0[0] + hx * bH, q0[1] + hz * bH], H1: P = [q1[0] + hx * bH, q1[1] + hz * bH];
@@ -477,7 +485,7 @@ function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): v
     bandStep(B, q1, -hx, -hz, S.nLo1, bL, yA, ex, ez);
   }
   const sA1 = B.snap();
-  const pin = par ? RETAIN.parTh : 0;
+  const pin = par ? pT : 0;
   const I0: P = [q0[0] + hx * pin, q0[1] + hz * pin], I1: P = [q1[0] + hx * pin, q1[1] + hz * pin];
   if (coping) {
     // Hang-Mauern ohne helle Decksteine: am unregelmäßigen Hang lasen sich die Bänder als verstreute Fliesen
@@ -495,7 +503,16 @@ function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): v
     B.tint(COPING);
     B.quad('koralle', [q0[0] - hx * 0.05, yTop, q0[1] - hz * 0.05], [q1[0] - hx * 0.05, yTop, q1[1] - hz * 0.05], [I1[0] + hx * 0.02, yTop, I1[1] + hz * 0.02], [I0[0] + hx * 0.02, yTop, I0[1] + hz * 0.02], 0, 1, 0);
     const l = Math.hypot(q1[0] - q0[0], q1[1] - q0[1]);
-    sink.blockers.push({ x: sink.ox + (q0[0] + I1[0]) / 2, z: sink.oz + (q0[1] + I1[1]) / 2, r: Math.hypot(l, pin) / 2, hw: l / 2 + 0.05, hd: pin / 2, yaw: Math.atan2(-(q1[1] - q0[1]), q1[0] - q0[0]), top: yTop });
+    sink.blockers.push({ x: sink.ox + (q0[0] + I1[0]) / 2, z: sink.oz + (q0[1] + I1[1]) / 2, r: Math.hypot(l, pin) / 2, hw: l / 2 + 0.05, hd: pin / 2, yaw: Math.atan2(-(q1[1] - q0[1]), q1[0] - q0[0]), top: yTop + (ramp ? RAMPART.merlonH : 0) });
+    // Zinnen wie auf dem Wehrgang der Stadtmauer (`wallRun`): 1,15 m breit, 0,75 m hoch, Raster ≈ 2,3 m
+    if (ramp) {
+      B.tint(STONE);
+      const nm = l < 1.2 ? 0 : Math.max(1, Math.round(l / RAMPART.pitch)), yaw = Math.atan2(-(q1[1] - q0[1]), q1[0] - q0[0]);
+      for (let k = 0; k < nm; k++) {
+        const t = (k + 0.5) / nm;
+        B.box('stein', q0[0] + (q1[0] - q0[0]) * t + hx * pT / 2, yTop, q0[1] + (q1[1] - q0[1]) * t + hz * pT / 2, RAMPART.merlonW, RAMPART.merlonH, pT, yaw, 1);
+      }
+    }
     // 4.9.8a-Rescue: Brüstung endet vor einer Treppe, die Mauer läuft darunter weiter – Stirn der Brüstung über den Decksteinen
     B.tint(STONE);
     if (S.parEnd0) B.quad('stein', [q0[0], yC, q0[1]], [I0[0], yC, I0[1]], [I0[0], yTop, I0[1]], [q0[0], yTop, q0[1]], -ex, 0, -ez);
@@ -518,7 +535,7 @@ function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): v
   // 4.9.8a-Hotfix: Grundriss für die Bau-Prüfung (`tests/ankerClearance.test.ts`)
   {
     const o0 = apron && !sea ? L0 : q0, o1 = apron && !sea ? L1 : q1, n0 = coping ? H0 : par ? I0 : q0, n1 = coping ? H1 : par ? I1 : q1;
-    const foot: RetainFoot = { poly: [o0, o1, n1, n0], line: [q0, q1], top: Math.max(t0, t1, yC), low: yA, first, last, len: Math.hypot(q1[0] - q0[0], q1[1] - q0[1]), src: built ?? (S.plain ? 'feld' : 'terrasse'), cap: yC, apron, coping, par: !!par, sea, cut: !!(S.cut0 || S.cut1) };
+    const foot: RetainFoot = { poly: [o0, o1, n1, n0], line: [q0, q1], top: Math.max(t0, t1, yC), low: yA, first, last, len: Math.hypot(q1[0] - q0[0], q1[1] - q0[1]), src: built ?? (S.plain ? 'feld' : 'terrasse'), cap: yC, apron, coping, par: !!par, sea, cut: !!(S.cut0 || S.cut1), ramp };
     (sink.retains ??= []).push(foot);
     if (apron && !sea && apronFloor) APRON_PARTS.set(foot, { sA0, sA1, sE0, sE1, floor: apronFloor, band: [L0, q0, q1, L1], q: [q0, q1], f: [f0, f1], yF, yA, t: [t0, t1], n: [-hx, -hz], e: [ex, ez], first, last });
   }
@@ -644,7 +661,8 @@ function* retainRing(B: Batch, sink: AnkerSink, Hh: H, f: AnkerFine, R: RetainRi
         yHi = Math.max(hiF, up ? yIn : out); yLo = loF > -Infinity ? loF : up ? out : yIn;
       }
       // Brüstung auf der hohen Seite – nie auf einem Belag (sie verengte die Treppe)
-      segs.push({ p0, p1, ex, ez, nx, nz, up, yHi, yLo, par: !kai && !(built === 'stair' && up) && yHi - yLo > RETAIN.parapet, first: false, last: false, kai, built, yIn: R.yIn });
+      const par = !kai && !(built === 'stair' && up) && yHi - yLo > RETAIN.parapet;
+      segs.push({ p0, p1, ex, ez, nx, nz, up, yHi, yLo, par, ramp: par && up && yHi - yLo >= RAMPART.drop && !!R.rampart?.(mx, mz, nx, nz), first: false, last: false, kai, built, yIn: R.yIn });
     }
     for (let k = 0; k < segs.length; k++) {
       const S = segs[k];
@@ -655,6 +673,14 @@ function* retainRing(B: Batch, sink: AnkerSink, Hh: H, f: AnkerFine, R: RetainRi
     yield;
   }
 }
+
+/**
+ * 4.9.8a-Wall-Fix: Stadtrand. Die hohe Stadtmauer mit Wehrgang (`ANKER_WALL`, 189 m) stand seit dem ersten Ankerglück-Stand (13f1617) nur an
+ * der Ostseite; West-, Nord- und Kathedralen-Kante der Oberstadt trugen immer nur die 0,9-m-Brüstung der Terrassenmauern. Dort, wo eine
+ * Terrasse nach außen (kein Pflaster `out` m vor der Kante) mindestens `drop` m abfällt, bekommt die Mauer die Brüstung der Stadtmauer:
+ * `WALL.par` hoch, `WALL.parTh` stark, Zinnen `merlonW` × `merlonH` im Raster `pitch`.
+ */
+export const RAMPART = { drop: 1.5, out: 3, merlonW: 1.15, merlonH: 0.75, pitch: 2.3 } as const;
 
 /** Steilste zulässige Feldkante in der Stadt (m je Meter); darüber setzt `fieldStepSteps` eine Stützmauer */
 export const FIELD_STEP = 0.45;

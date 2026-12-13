@@ -14,7 +14,7 @@ import type { Blocker, Deck, WalkIsland } from '../islandGround';
 import type { Roof } from '../roofFields';
 import type { GlowPlaced } from '../../render/glow';
 import { HARBOR, type HarborAssets } from '../harbor496d';
-import { ankerFloorAt, ankerHeight, clearAnkerFloors, fineGround, fineMask, landCalmMask, setAnkerFine, settleAnkerGround, sinkAnkerGround, stairHeight, type AnkerFine } from './ankerField';
+import { ankerFloorAt, ankerHeight, clearAnkerFloors, fineGround, fineMask, flattenAnkerRidges, landCalmMask, setAnkerFine, settleAnkerGround, sinkAnkerGround, stairHeight, stairKeep, type AnkerFine } from './ankerField';
 import { Batch, splitByColor, Modules, seededOf } from './ankerGeo';
 import { ankerCitySteps, cityMats, cityModules, type CityCtx } from './ankerCity';
 import { dropFloatingAprons, edgeWallSteps, fieldStepSteps, floorWallSteps, fortSteps } from './ankerFort';
@@ -120,7 +120,7 @@ export interface AnkerSink {
 }
 
 /** 4.9.8a-Hotfix: Grundriss eines Stützmauer-Stücks (Umriss aller Teile), Höhen, offene Enden */
-export interface RetainFoot { poly: (readonly [number, number])[]; line: (readonly [number, number])[]; top: number; low: number; first: boolean; last: boolean; len: number; src: string; cap?: number; apron?: boolean; coping?: boolean; par?: boolean; sea?: boolean; cut?: boolean }
+export interface RetainFoot { poly: (readonly [number, number])[]; line: (readonly [number, number])[]; top: number; low: number; first: boolean; last: boolean; len: number; src: string; cap?: number; apron?: boolean; coping?: boolean; par?: boolean; sea?: boolean; cut?: boolean; ramp?: boolean }
 /** 4.9.8a-Hotfix: Grundriss einer Treppe (Haustür oder Gasse) samt Wangen und Geländer */
 export interface StairFoot { poly: [number, number][]; kind: 'tuer' | 'seite' | 'gasse'; rail: boolean }
 
@@ -274,11 +274,14 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   // Ausstattung: Stege, Markt, Kai, Bastion, Lagune, Felsen, Höhle; Bewuchs
   // Arkaden, Innenräume und Wehrgänge stehen: Gelände darunter absenken (die Patios folgen in `propSteps`)
   // 4.9.6e-Fix: Stützmauern um in den Hang geschnittene Böden und Treppen, danach nur noch darunter absenken (außen deckt ein Bau oder die Mauer)
-  await runSteps(floorWallSteps(ctx.b, sink, ankerHeight, inLot, inHall));
-  sinkAnkerGround(inLot);
   // 4.9.6e-Fix: was danach im Stadtgebiet noch steiler als 45 % ist, bekommt eine Stützmauer (Ränder der Hallenböden, Kappen, Stadtrand)
   // (dazu jede gepflasterte Kante außerhalb, etwa der Ostkai am Kap-Steg: dort lief das Pflaster sonst schräg ins Meer)
   const inTownZone = (x: number, z: number) => !pointInPoly(ANKER_CAPE_PAVE, x, z) && (pointInPoly(ANKER_TOWN_BASE, x, z) || pointInPoly(ANKER_PIRATE_ZONE, x, z) || ANKER_TERRACES.some((t) => pointInPoly(t.poly, x, z)) || fineMask(fine, fine.cob, x, z) > 0);
+  // 4.9.8a-Wall-Fix: schmale Grate und Sockel-Randpunkte bündig senken, bevor Böden und Hangkanten ihre Mauern bekommen
+  const keepStairs = stairKeep(sink.stairFeet ?? []);
+  flattenAnkerRidges(inTownZone, inLot, (x, z) => keepStairs(x, z) || inKath(x, z));
+  await runSteps(floorWallSteps(ctx.b, sink, ankerHeight, inLot, inHall));
+  sinkAnkerGround(inLot);
   await runSteps(fieldStepSteps(ctx.b, sink, inTownZone, inLot));
   prog(0.6);
   const pc: PropsCtx = { B: ctx.b, G: glass, sink, H: ankerHeight, layout, rnd: seededOf('ankerglueck:props'), inLot, cannons: fort.cannons, anchor: fort.anchor, lanterns: fort.lanterns, bastion: fort.bastion, places: hero.props };

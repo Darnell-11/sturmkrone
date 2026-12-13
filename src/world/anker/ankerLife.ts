@@ -1,7 +1,7 @@
 // Ankerglück 4.9.6e: Leben der Hafenstadt – Sonnensegel und Wimpelketten im Passat (ein Netz, Wind im Shader) und die Fischerboote
 // rund um die Insel (Instanz-Netze je Modell: Bahnen um die Insel, zwei Boote vor Anker; Wellenwiegen aus der Seehöhe).
 import { BufferAttribute, BufferGeometry, DoubleSide, Euler, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Group } from 'three';
-import { ANKER_BOATS, ANKER_LANES, ANKER_PENNANTS, ANKER_SPOTS, segDist } from '../../data/ankerIsland';
+import { ANKER_BOATS, ANKER_LANES, ANKER_PENNANTS, ANKER_SINGLE_LOTS, ANKER_SPOTS, segDist } from '../../data/ankerIsland';
 import { waveMaterial } from '../../render/flags';
 import { toon } from '../../render/toon';
 import type { HarborAsset, ModelPart } from '../harbor496d';
@@ -33,6 +33,14 @@ class Cloth {
   }
 }
 
+/** 4.9.8a-Wall-Fix: Punkt auf dem Platz vor der Schmiede (Halle samt 5 m Vorplatz, Lagerahmen der Halle) */
+export function overSmithy(x: number, z: number): boolean {
+  const l = ANKER_SINGLE_LOTS.find((q) => q.id === 'schmiede');
+  if (!l) return false;
+  const a = (l.yaw * Math.PI) / 180, dx = x - l.x, dz = z - l.z, lx = dx * Math.cos(a) - dz * Math.sin(a), lz = dx * Math.sin(a) + dz * Math.cos(a);
+  return Math.abs(lx) <= l.w / 2 && lz >= -l.d / 2 - 5 && lz <= l.d / 2;
+}
+
 /** nächste Gasse: Richtung und halbe Breite */
 function laneAt(x: number, z: number): { ux: number; uz: number; hw: number } {
   let best = Infinity, ux = 1, uz = 0, hw = 2;
@@ -53,6 +61,9 @@ export function buildCloth(parent: Group, B: Batch, sink: AnkerSink, Hh: H, rnd:
   ANKER_SPOTS.sails.forEach(([x, z], si) => {
     const { ux, uz, hw } = laneAt(x, z), px = -uz, pz = ux;
     const half = hw + 0.7, len = 2.1 + rnd() * 0.7, y0 = Hh(x, z) + 4.9 + rnd() * 0.6, tilt = (rnd() - 0.5) * 0.5;
+    // 4.9.8a-Wall-Fix: kein Segel über dem Schmiedeplatz (es hing flach unter der Traufe der offenen Halle); die Zufallszahlen sind schon
+    // gezogen, alle übrigen Segel bleiben unverändert
+    if (overSmithy(x, z)) return;
     const c = CLOTH[si % CLOTH.length], nu = 6, nv = 5, base = C.pos.length / 3;
     for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
       const s = i / nu, t = j / nv, a = (s - 0.5) * 2 * half, b = (t - 0.5) * 2 * len;

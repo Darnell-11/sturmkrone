@@ -10,7 +10,7 @@ import { coastFloraProto, pebbleProto, tropicGrassProto, type Scatter } from '..
 import { NO_MIRROR_LAYER } from '../../render/planarReflection';
 import { lampShadowCull } from '../../render/lampShadowCull';
 import { clusterLod } from './meshLod';
-import { addAnkerFloor, ankerFine, ankerFloorAt, fineGround, fineMask, sinkAnkerGround, stairHeight } from './ankerField';
+import { addAnkerFloor, ankerFine, ankerFloorAt, fineGround, fineMask, sinkAnkerGround, sinkPatioRim, stairHeight, stairKeep } from './ankerField';
 import { ankerGreenAt, GROVE, groundTintAt, groveK } from './ankerTerrain';
 import { seededOf, type Batch, type RGB, type V3 } from './ankerGeo';
 import { patioWallSteps, xform, type BastionFrame } from './ankerFort';
@@ -1267,6 +1267,10 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
   yield* cliffRocks(c);
   // ---- Patios: Terrakotta-Boden, Pflanzkübel, Bank ----
   const patios: { poly: readonly (readonly [number, number])[]; y: number }[] = [];
+  // 4.9.8a-Wall-Fix: Bauplätze mit Modell-Haus (Sockelkasten kleiner als der Platz) und Treppen-Umfeld für `sinkPatioRim`
+  const swap = modelLots(c.layout.lots), openLots = c.layout.lots.filter((l) => swap.has(l.id));
+  const inOpen = (x: number, z: number) => openLots.some((l) => pointInPoly(l.poly, x, z));
+  const keepStairs = stairKeep(c.sink.stairFeet ?? []);
   for (const p of c.layout.patios) {
     let cx = 0, cz = 0;
     for (const [x, z] of p.poly) { cx += x; cz += z; }
@@ -1275,6 +1279,7 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
     B.tint([0.56, 0.44, 0.38]);
     for (let i = 0; i < p.poly.length; i++) { const a = p.poly[i], b = p.poly[(i + 1) % p.poly.length]; B.tri('terrakotta', [cx, y, cz], [a[0], y, a[1]], [b[0], y, b[1]], 0, 1, 0); }
     addAnkerFloor(p.poly, y);
+    sinkPatioRim(p.poly, y, c.inLot, inOpen, keepStairs);
     patios.push({ poly: p.poly, y });
     // 4.9.6e-Fix: Steinsockel rund um die Platte bis unter das Gelände – zwischen Platte und Hauswand (dort keine Stützmauer) sah man sonst darunter
     B.tint([0.5, 0.46, 0.4]);

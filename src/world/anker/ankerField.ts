@@ -359,6 +359,103 @@ export function sinkAnkerGround(covered: (lx: number, lz: number) => boolean = (
   return n;
 }
 
+/**
+ * 4.9.8a-Wall-Fix: schmale Geländegrate in der gepflasterten Stadt. Das gebackene Feld trägt an einigen Bauplätzen einen 1 – 2 m breiten Grat
+ * (Taverne: 3,4 m zwischen Hausboden 3,0 m und Platz 1,9 m). Schräg zum Raster riss `fieldStepSteps` daraus eine Säge kurzer Hangmauern
+ * mit Lücken, und in den Lücken standen steile Pflaster-Pyramiden. Ein Punkt, dessen beide Gegenüber (Abstand 1 oder 2 m, gerade oder
+ * diagonal) um mehr als `rise` tiefer liegen, ist Grat: er sinkt auf die tiefere Seite – liegt eine Seite im Bauplatz, auf die andere
+ * (der Hausboden deckt die Stufe selbst). Nur senken, nie heben; Treppen und Türtreppen (`keep`) bleiben unberührt.
+ */
+/** Treppen-Umfeld für `flattenAnkerRidges`: Gassentreppen samt `KEEP_STAIR` Rand (dort stehen ihre Wangen- und Hangmauern), Haus- und Hallentreppen (`feet`) samt `KEEP_FOOT` */
+const KEEP_STAIR = 3.5, KEEP_FOOT = 2;
+export function stairKeep(feet: readonly { poly: readonly (readonly [number, number])[] }[]): (x: number, z: number) => boolean {
+  const F = feet.map((s) => { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (const [x, z] of s.poly) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, z); d = Math.max(d, z); } return { poly: s.poly, a: a - KEEP_FOOT, b: b + KEEP_FOOT, c: c - KEEP_FOOT, d: d + KEEP_FOOT }; });
+  return (x, z) => {
+    for (const s of ANKER_STAIRS) {
+      const ux = (s.bx - s.ax) / s.len, uz = (s.bz - s.az) / s.len, px = x - s.ax, pz = z - s.az, l = px * ux + pz * uz;
+      if (l > -KEEP_STAIR && l < s.len + KEEP_STAIR && Math.abs(pz * ux - px * uz) < s.hw + KEEP_STAIR) return true;
+    }
+    for (const q of F) if (x >= q.a && x <= q.b && z >= q.c && z <= q.d && polyDist(q.poly, x, z) <= KEEP_FOOT) return true;
+    return false;
+  };
+}
+export const RIDGE = { rise: 0.3, reach: 2, floor: 1.0, maxDrop: 1.6, passes: 2 } as const;
+export function flattenAnkerRidges(inTown: (x: number, z: number) => boolean, inLot: (x: number, z: number) => boolean, keep: (x: number, z: number) => boolean, log?: number[]): number {
+  const f = fine;
+  if (!f) return 0;
+  const { nx, nz, x0, z0, h, cob } = f, lim = RIDGE.rise * 100;
+  // Nachbarn je Lauf aus dem Stand VOR dem Lauf (kein Abrutschen innerhalb eines Laufs). Zwei Läufe: erst sinkt ein Grat vor einem Haus,
+  // im zweiten der Bauplatz-Rand dahinter auf die nun ebene Gasse. `maxDrop` gilt gegen den Ausgangsstand.
+  const orig = h.slice();
+  const dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
+  const nb = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  const nearLot = (x: number, z: number) => { for (let d = -2; d <= 2; d++) if (inLot(x + d, z) || inLot(x, z + d)) return true; return false; };
+  let n = 0;
+  for (let pass = 0; pass < RIDGE.passes; pass++) {
+    const h0 = pass ? h.slice() : orig;
+    for (let j = RIDGE.reach; j < nz - RIDGE.reach; j++) for (let i = RIDGE.reach; i < nx - RIDGE.reach; i++) {
+      const k = j * nx + i, x = x0 + i, z = z0 + j, y0 = h0[k];
+      const lot = inLot(x, z);
+      if (!inTown(x, z) || keep(x, z)) continue;
+      let best = Infinity;
+      if (lot) {
+        // Randpunkt unter einem Haussockel: liegt ein Nachbar außerhalb des Bauplatzes mehr als `LOT_EDGE_CM` tiefer, kippte die Zelle
+        // als Pflaster-Pyramide aus der Sockelwand (Taverne: 1,4 m; kleine Zelte bis 0,4 m am Sockelfuß). Der Punkt sinkt auf den höchsten
+        // tieferen Nachbarn draußen – der Bruchsteinsockel reicht 1,8 m unter das tiefste Gelände ringsum (Hallen 2,4 m) und deckt die Stufe.
+        let steep = false, y = -Infinity;
+        for (const [di, dj] of nb) {
+          if (inLot(x + di, z + dj)) continue;
+          const q = h0[k + dj * nx + di];
+          if (y0 - q > LOT_EDGE_CM) steep = true;
+          if (q < y0) y = Math.max(y, q);
+        }
+        if (steep) best = y;
+      } else if (cob[k] > 0 || nearLot(x, z)) {
+        for (const [di, dj] of dirs) for (let d = 1; d <= RIDGE.reach; d++) {
+          const a = k - (dj * nx + di) * d, b = k + (dj * nx + di) * d;
+          if (!(y0 - h0[a] > lim && y0 - h0[b] > lim)) continue;
+          const la = inLot(x - di * d, z - dj * d), lb = inLot(x + di * d, z + dj * d);
+          // liegt eine Seite im Bauplatz, zählt nur die Gassenseite (der Bauplatz-Rand sinkt auf sie)
+          const y = la && !lb ? h0[b] : lb && !la ? h0[a] : Math.max(h0[a], h0[b]);
+          if (y < best) best = y;
+        }
+      }
+      // nie ans Wasser (Küstengrate bleiben) und nie tiefer als `maxDrop` unter den Ausgangsstand (echte Stufen behalten ihre Mauer)
+      if (best >= RIDGE.floor * 100 && best < h[k] && orig[k] - best <= RIDGE.maxDrop * 100) { log?.push(x, z, orig[k], best); h[k] = best; n++; }
+    }
+  }
+  return n;
+}
+/**
+ * 4.9.8a-Wall-Fix: Rand eines Patios zum Haus. Die Platte liegt auf der Höhe ihrer Mitte; zur Hauswand stieg das Gelände unter dem Bauplatz
+ * (Hof o6: 1,2 m) und kippte die Zellen zwischen Platte und Sockel als Pflasterblock über die Platte. Feldpunkte im Bauplatz bis `PATIO_RIM.lot`
+ * vor der Platte sinken auf die Plattenhöhe – der Bruchsteinsockel reicht 1,8 m unter das tiefste Gelände ringsum und deckt sie. Steht auf dem
+ * Bauplatz ein Modell-Haus (`open`: sein Sockelkasten füllt den Platz nicht), lag der freie Rest als Pflasterblock zwischen Hof und Fassade
+ * (Welt x 39 / z 150,6, Haus o6_6): dort bis `PATIO_RIM.open`. Treppen-Umfeld (`keep`) bleibt unberührt.
+ */
+export const PATIO_RIM = { lot: 1.5, open: 7 } as const;
+export function sinkPatioRim(poly: readonly (readonly [number, number])[], y: number, inLot: (x: number, z: number) => boolean,
+  open: (x: number, z: number) => boolean = () => false, keep: (x: number, z: number) => boolean = () => false): number {
+  const f = fine;
+  if (!f) return 0;
+  const reach = PATIO_RIM.open;
+  let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+  for (const [x, z] of poly) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, z); d = Math.max(d, z); }
+  const i0 = Math.max(0, Math.ceil(a - reach - f.x0)), i1 = Math.min(f.nx - 1, Math.floor(b + reach - f.x0));
+  const j0 = Math.max(0, Math.ceil(c - reach - f.z0)), j1 = Math.min(f.nz - 1, Math.floor(d + reach - f.z0));
+  const lim = Math.floor((y - 0.05) * 100);
+  let n = 0;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const x = f.x0 + i, z = f.z0 + j, k = j * f.nx + i;
+    if (f.h[k] <= lim || !inLot(x, z) || keep(x, z)) continue;
+    const dd = polyDist(poly, x, z);
+    if (dd > 0 && dd <= (open(x, z) ? PATIO_RIM.open : PATIO_RIM.lot)) { f.h[k] = lim; n++; }
+  }
+  return n;
+}
+/** Höhe (cm), ab der ein Bauplatz-Randpunkt über dem Gelände draußen als Zelt aus dem Sockel kippt */
+const LOT_EDGE_CM = 12;
+
 /** 4.9.6e-Fix: Oberkante des sichtbaren Geländenetzes (Grund, darüber die Pflaster-Schicht); −∞, wo das Netz die Zelle auslässt (Stützmauer) */
 function terrainTop(f: AnkerFine, lx: number, lz: number): number {
   const fx = lx - f.x0, fz = lz - f.z0;
