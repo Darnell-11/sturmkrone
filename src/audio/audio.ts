@@ -310,7 +310,7 @@ export type Surface = 'sand' | 'holz' | 'stein';
 export interface Volumes { master: number; music: number; sfx: number; ambient: number; voice: number }
 
 /** Blitz und Donner: Schallgeschwindigkeit (m/s), längste Verzögerung (s), Krachen des Einschlags bis (m), Donner hörbar bis (m) */
-export const THUNDER = Object.freeze({ sound: 343, maxDelay: 6, strikeNear: 300, hearFar: 3200, orkanVol: 0.22, orkanPitch: 0.1 });
+export const THUNDER = Object.freeze({ sound: 343, maxDelay: 6, strikeNear: 300, hearFar: 3200, orkanVol: 0.32, orkanPitch: 0.1 });
 
 class AudioEngine {
   /** Patch 4.93-Audio: Kontext und Busse gehören der zentralen Audio-Bank (kein zweiter Kontext, kein zweiter Mischer) */

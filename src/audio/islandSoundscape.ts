@@ -27,7 +27,8 @@ export interface AmbLevels { waves: number; wind: number; rain: number; gulls: n
  * 4.9.8a-Polish: Orkan auf den vorhandenen Schichten (keine neue Aufnahme): Zuschlag auf Pegel und Tiefpass-Öffnung je Schicht bei voller
  * Orkan-Stärke; Böen kommen in `gustK` der Pause. Die Stärke folgt dem Wetter (12 s Überblendung): kein Klick beim Abflauen.
  */
-export const ORKAN_AUDIO = { wind: 0.3, sea: 0.28, rain: 0.22, sail: 0.25, bow: 0.3, bowHz: 1.35, gustK: 0.4 } as const;
+// 4.9.8a-Final: voller – Sturmwind 0,3 → 0,45, See 0,28 → 0,36, schwerer Regen 0,22 → 0,4, dazu Knarzen von Rumpf und Takelage `creak` (an Bord)
+export const ORKAN_AUDIO = { wind: 0.45, sea: 0.36, rain: 0.4, sail: 0.25, bow: 0.3, bowHz: 1.35, gustK: 0.4, creak: 0.6 } as const;
 
 /** Ort der Spielfigur (setzt das Spiel je Bild über `audio.setPlace`) */
 export interface SoundPlace {
@@ -197,7 +198,7 @@ export class IslandSoundscape {
     const heavy = smooth(0.45, 0.85, a.rain);
     this.bed('rainSoft', 'w.rain_soft', a.rain * (1 - heavy), tau * 2);
     this.bed('rainHeavy', 'w.rain_heavy', a.rain * heavy * (1 + O.rain * ork), tau * 2);
-    this.bed('creak', 's.creak', a.creak * 0.85, tau);
+    this.bed('creak', 's.creak', a.creak * 0.85 * (1 + O.creak * ork), tau);
     this.bed('harbor', MOCAP_SFX.ambience, harbor, fast ? tau : 0.8);
     const day = place.hour >= 6 && place.hour < 20;
     const inK = man ? this.landK * smooth(COAST_FADE.full, man.inlandFrom, this.sd) : 0;

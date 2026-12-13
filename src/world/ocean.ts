@@ -5,9 +5,9 @@ import {
   DataTexture,
   LinearFilter,
   Mesh,
-  NearestFilter,
   MeshToonMaterial,
   RedFormat,
+  RGFormat,
   Vector3,
   Vector4,
   type Texture,
@@ -392,6 +392,8 @@ export class Ocean {
           uniform vec3 uOrigin;
           uniform sampler2D uShore;
           uniform float uShoreSize;
+          uniform sampler2D uLandMask;
+          uniform vec4 uLandBox;
           varying vec3 vSkW;
           varying float vCrest;
           ${GERSTNER_GLSL}
@@ -404,7 +406,14 @@ export class Ocean {
         .replace('#include <begin_vertex>', `
           // Im Flachwasser vor der Küste werden die Wellen flacher (sonst stechen Kämme durch den Strand)
           float skShoreD = texture2D(uShore, skP / uShoreSize + 0.5).r * 255.0;
-          vec3 transformed = position + skDisp * (0.2 + 0.8 * smoothstep(2.0, 40.0, skShoreD));
+          // 4.9.8a-Final: über und dicht vor festem Land (Ankerglück: Straßen, Plätze, Kaimauern) keine Wellen – Kanal G der Landmaske
+          // (1 = Land, fällt über LAND_SEAL.ramp m ins Becken ab); gleiche Rechnung auf der CPU in \`Ocean.landCalm\`
+          float skCalm = 1.0;
+          if (uLandBox.z > 0.0) {
+            vec2 skLv = (skP - uLandBox.xy) * uLandBox.zw;
+            if (skLv.x > 0.0 && skLv.y > 0.0 && skLv.x < 1.0 && skLv.y < 1.0) skCalm = 1.0 - texture2D(uLandMask, skLv).g;
+          }
+          vec3 transformed = position + skDisp * (0.2 + 0.8 * smoothstep(2.0, 40.0, skShoreD)) * skCalm;
           transformed.y += skDispH(skP);
           vCrest = skCrest;
           vSkW = transformed + uOrigin;`)
@@ -900,10 +909,14 @@ ${SEA_COLOR_GLSL}
   }
 
   /** 4.9.6e-Fix: Maske des Inselkerns setzen (Zeilen = z, Spalten = x; Welt-Ursprung der ersten Zelle, Zellgröße 1 m) */
-  setLandMask(data: Uint8Array, w: number, h: number, x0: number, z0: number): void {
-    const tex = new DataTexture(data, w, h, RedFormat);
-    tex.magFilter = tex.minFilter = NearestFilter;
+  setLandMask(data: Uint8Array, w: number, h: number, x0: number, z0: number, calm?: Uint8Array): void {
+    // 4.9.8a-Final: zweiter Kanal = Wellen-Dämpfung über Land und davor (R bleibt der Inselkern zum Verwerfen)
+    const rg = new Uint8Array(w * h * 2);
+    for (let i = 0; i < w * h; i++) { rg[i * 2] = data[i]; rg[i * 2 + 1] = calm ? calm[i] : data[i]; }
+    const tex = new DataTexture(rg, w, h, RGFormat);
+    tex.magFilter = tex.minFilter = LinearFilter;
     tex.needsUpdate = true;
+    this.calm = { d: calm ?? data, w, h, x0, z0 };
     const old = this.uniforms.uLandMask.value;
     if (old !== LAND_NONE) old.dispose();
     this.uniforms.uLandMask.value = tex;
@@ -977,6 +990,18 @@ ${SEA_COLOR_GLSL}
     }
   }
 
+  private calm: { d: Uint8Array; w: number; h: number; x0: number; z0: number } | null = null;
+  /** 4.9.8a-Final: Wellenfaktor 0 … 1 an einer Weltposition (0 über festem Land, steigt vor Kai und Strand auf 1) – wie im Shader (bilinear) */
+  landCalm(x: number, z: number): number {
+    const c = this.calm;
+    if (!c) return 1;
+    const fx = x - c.x0 - 0.5, fz = z - c.z0 - 0.5, i = Math.floor(fx), j = Math.floor(fz);
+    if (i < 0 || j < 0 || i >= c.w - 1 || j >= c.h - 1) return 1;
+    const u = fx - i, v = fz - j, d = c.d, w = c.w;
+    const g = (d[j * w + i] * (1 - u) + d[j * w + i + 1] * u) * (1 - v) + (d[(j + 1) * w + i] * (1 - u) + d[(j + 1) * w + i + 1] * u) * v;
+    return 1 - g / 255;
+  }
+
   /** Wasserhöhe an einer Weltposition (für Schiffe, Bojen, Treibgut) */
   heightAt(x: number, z: number, t = this.uniforms.uTime.value, scale = this.uniforms.uWaveScale.value): number {
     // Gerstner verschiebt Punkte seitlich – Ausgangspunkt iterativ zurückrechnen
@@ -988,7 +1013,9 @@ ${SEA_COLOR_GLSL}
       pz -= pz + o.z - z;
     }
     gerstnerCPU(px, pz, t, scale, o);
-    return this.trench.depth > 0 ? o.y + trenchCPU(x, z, this.trench) : o.y;
+    // 4.9.8a-Final: über Land und dicht davor gedämpft wie im Shader (den Flachwasser-Faktor des Shaders rechnet die CPU wie bisher nicht mit)
+    const y = this.calm ? o.y * this.landCalm(x, z) : o.y;
+    return this.trench.depth > 0 ? y + trenchCPU(x, z, this.trench) : y;
   }
 
   /** Jeden Frame: Gitter zur Kamera mitführen */

@@ -1,5 +1,5 @@
 import { Color, DirectionalLight, Fog, HemisphereLight, Vector3, type PerspectiveCamera, type Scene } from 'three';
-import { DAY_MINUTES, ORKAN, WEATHER_IDS, type WeatherId } from '../data/world';
+import { DAY_MINUTES, ORKAN, ORKAN_SKY, WEATHER_IDS, type WeatherId } from '../data/world';
 import { CAMERA_PLANES, PIPELINE, RENDER_LOOK, type QualityConfig } from '../data/qualityTiers';
 import { OCEAN_TINT } from '../data/oceanLook';
 import { atmosphereAt, createAtmoState, type Rgb3 } from './regionAtmosphere';
@@ -300,6 +300,10 @@ export class Environment {
   render(camera: PerspectiveCamera, focus: Vector3) {
     const pal = samplePalette(this.time, this.palette);
     const w = this.weather.p;
+    // 4.9.8a-Final: im Orkan ist jede Uhrzeit gleich düster – das Bild rechnet mit Tageslicht-Sicht (keine Nacht-Aufhellung der Figuren und
+    // Mauern, die um 18:30 und 0:00 heller wirkte als mittags); Sonne, Mond, Sterne und Abendrot schaltet der Orkan weiter unten ganz ab
+    const fk = Math.min(1, Math.max(0, w.fury)), sunVis0 = pal.sunVis;
+    if (fk > 0) { pal.sunVis += (1 - pal.sunVis) * fk; pal.moonVis *= 1 - fk; pal.stars *= 1 - fk; }
     // 4.9.8a-Hotfix: im Orkan reißen Blitze Himmel, Gassen und Regen heller auf
     const flash = this.weather.flash * (1 + ORKAN.flash * this.weather.p.fury);
 
@@ -327,6 +331,8 @@ export class Environment {
 
     const gr = this.grade;
     if (gr.k > 0) { horizon.lerp(gr.horizon, gr.k); zenith.lerp(gr.zenith, gr.k); }
+    // 4.9.8a-Final: Orkan rund um die Uhr – pechschwarzer Sturmhimmel statt Abendrot, Tagblau oder Mondnacht (Farben aus ORKAN_SKY)
+    if (fk > 0) { horizon.lerp(this.tmpTint.setHex(ORKAN_SKY.horizon), fk); zenith.lerp(this.tmpTint.setHex(ORKAN_SKY.zenith), fk); }
     const su = this.sky.skyU;
     su.uZenith.value.copy(zenith);
     su.uHorizon.value.copy(horizon);
@@ -346,6 +352,12 @@ export class Environment {
       su.uSunVis.value *= hide; su.uMoonVis.value *= hide; su.uStars.value *= hide; su.uGlow.value.multiplyScalar(hide);
       this.discVis = hide;
     }
+    if (fk > 0) {
+      // Orkan: Sonnenscheibe, Sonnenglanz, Mond und Sterne ganz aus
+      const off = 1 - fk;
+      su.uSunVis.value *= off; su.uMoonVis.value *= off; su.uStars.value *= off; su.uGlow.value.multiplyScalar(off);
+      this.discVis *= off;
+    }
     su.uGrey.value = greyK;
 
     const cu = this.sky.cloudU;
@@ -361,6 +373,14 @@ export class Environment {
     // Ascheschein von unten: nachts und in der Dämmerung kräftiger, am hellen Tag nur ein warmer Hauch
     cu.uAshGlow.value.setRGB(at.glow[0], at.glow[1], at.glow[2]).multiplyScalar(at.glowK * (0.3 + 0.7 * (1 - pal.sunVis)) * (0.6 + 0.4 * gloom));
     cu.uWind.value.set(2 + 10 * w.wind, 1 + 3 * w.wind);
+    if (fk > 0) {
+      // Orkan: fast schwarze, schnell ziehende Sturmwolken ohne helle Ränder, kein Ascheschein
+      cu.uLit.value.lerp(this.tmpTint.setHex(ORKAN_SKY.cloudLit), fk);
+      cu.uShade.value.lerp(this.tmpTint.setHex(ORKAN_SKY.cloudShade), fk);
+      cu.uDark.value += (ORKAN_SKY.cloudDark - cu.uDark.value) * fk;
+      cu.uAshGlow.value.multiplyScalar(1 - fk);
+      cu.uWind.value.multiplyScalar(1 + ORKAN_SKY.cloudWind * fk);
+    }
     // Wolkendecke: 1 Rauscheinheit ≈ 3,3 km; sie zieht mit dem Wind (etwas schneller als die gemalten Wolken) und bleibt über dem Meer stehen
     su.uCloudOff.value.set((camera.position.x + cu.uWind.value.x * this.clock * 1.6) / 3270, (camera.position.z + cu.uWind.value.y * this.clock * 1.6) / 3270);
     // Rauch wird wie die Wolken beleuchtet (Abendrot, Nacht, Sturm), Blitze hellen ihn auf
@@ -386,6 +406,12 @@ export class Environment {
         fog.color.lerp(gr.fog, gr.k);
         if (gr.fogFar > 0) fog.far += (gr.fogFar - fog.far) * gr.k;
         if (gr.fogShape >= 0) fog.near += (gr.fogShape - fog.near) * gr.k;
+      }
+      if (fk > 0) {
+        // Orkan: dichter, dunkler Nebel in der Farbe des Sturmhimmels, Sicht stark verkürzt (zu jeder Uhrzeit gleich)
+        fog.color.lerp(this.tmpTint.setHex(ORKAN_SKY.horizon), fk);
+        fog.far += (Math.min(fog.far, ORKAN_SKY.fogFar + camD * 0.9) - fog.far) * fk;
+        fog.near += (ORKAN_SKY.fogShape - fog.near) * fk;
       }
       // echter Nebel: Himmel eingrauen, gemalte Wolken verblassen
       const sh = fog.near;
@@ -413,6 +439,16 @@ export class Environment {
       this.hemi.color.lerp(gr.amb, gr.k);
       this.hemi.intensity *= 1 + (gr.ambK - 1) * gr.k;
       this.exposureK *= 1 + (gr.exposure - 1) * gr.k;
+    }
+    if (fk > 0) {
+      // Orkan: trübes Minimum an Sonnen- und Himmelslicht zu jeder Uhrzeit (nachts nur um `dayK` dunkler); nur Blitze reißen es auf
+      const day = 1 - ORKAN_SKY.dayK * (1 - sunVis0), fl = flash;
+      this.sun.color.lerp(this.tmpTint.setHex(ORKAN_SKY.sun), fk);
+      this.sun.intensity += (ORKAN_SKY.sunI * day + fl * 2.6 - this.sun.intensity) * fk;
+      this.hemi.color.lerp(this.tmpTint.setHex(ORKAN_SKY.hemiSky), fk);
+      this.hemi.groundColor.lerp(this.tmpTint.setHex(ORKAN_SKY.hemiGround), fk);
+      this.hemi.intensity += (ORKAN_SKY.hemiI * day + fl * 1.8 - this.hemi.intensity) * fk;
+      this.exposureK += (ORKAN_SKY.exposure - this.exposureK) * fk;
     }
     this.sun.position.copy(focus).addScaledVector(pal.lightDir, 200);
     this.sun.target.position.copy(focus);
@@ -451,6 +487,12 @@ export class Environment {
     toonShared.envLow.value.copy(horizon).multiplyScalar(0.8);
     toonShared.envHigh.value.copy(zenith);
     envShared.intensity.value = (0.55 + 0.45 * light) * (1 - NIGHT_ENV_CUT * (1 - pal.sunVis) * (1 - gr.k));
+    if (fk > 0) {
+      // Orkan: dunkle Umgebungsspiegelung – Meer, Dächer und Pflaster glänzen dunkel-metallisch statt himmelblau
+      toonShared.envLow.value.lerp(this.tmpTint.setHex(ORKAN_SKY.envLow), fk);
+      toonShared.envHigh.value.lerp(this.tmpTint.setHex(ORKAN_SKY.envHigh), fk);
+      envShared.intensity.value *= 1 - (1 - ORKAN_SKY.env) * fk + flash * 0.4 * fk;
+    }
 
     toonShared.rimColor.value.copy(pal.rim);
     // 4.94A – Fighter-Licht (nur Uniforms): warme Kante Sonne → Mond, kühle Ozean-Gegenkante, Terminator, Lichtnetze, Sonnenstrahlen
@@ -464,7 +506,7 @@ export class Environment {
       toonShared.rimIntensity.value = this.fx.rim;
       toonShared.terminator.value.setRGB(F.terminator[0], F.terminator[1], F.terminator[2]).multiplyScalar(F.terminatorK * (0.4 + 0.6 * pal.sunVis));
       toonShared.caustics.value = this.fx.caustics * pal.sunVis * (1 - greyK) * (0.35 + 0.65 * light);
-      godRayShared.uGodRayAlpha.value = godRayStrength(pal.sunVis, greyK, this.phases.goldeneStunde + this.phases.morgengrauen * 0.6, w.clouds);
+      godRayShared.uGodRayAlpha.value = godRayStrength(pal.sunVis, greyK, this.phases.goldeneStunde + this.phases.morgengrauen * 0.6, w.clouds) * (1 - fk);
     }
     // Schattenfarbe: tags kühles Blau, im Abendrot Violett, nachts tiefes Blau
     {
@@ -527,11 +569,17 @@ export class Environment {
       ou.uDeep.value.lerp(gr.sea, sk); ou.uMid.value.lerp(gr.sea, sk * 0.8); ou.uShallow.value.lerp(gr.sea, sk * 0.6);
       ou.uLagoon.value.lerp(gr.sea, sk * 0.6); ou.uAbyss.value.lerp(gr.sea, sk);
     }
+    if (fk > 0) {
+      // 4.9.8a-Final: Orkan – dunkle, schiefergraue Monsterwellen zu jeder Uhrzeit (nur Farben, die Gischt bleibt hell)
+      const sea = this.tmpTint.setHex(ORKAN_SKY.sea), k = ORKAN_SKY.seaK * fk;
+      ou.uDeep.value.lerp(sea, k); ou.uMid.value.lerp(sea, k * 0.9); ou.uShallow.value.lerp(sea, k * 0.75);
+      ou.uLagoon.value.lerp(sea, k * 0.75); ou.uAbyss.value.lerp(sea, k);
+    }
     ou.uZenith.value.copy(zenith);
     ou.uHorizon.value.copy(horizon);
     ou.uSunDir.value.copy(pal.sunVis > 0.1 ? pal.sunDir : pal.moonDir);
     ou.uSunCol.value.copy(pal.light);
-    ou.uSpecK.value = Math.max(pal.sunVis, pal.moonVis * 0.9) * (1 - greyK);
+    ou.uSpecK.value = Math.max(pal.sunVis, pal.moonVis * 0.9) * (1 - greyK) * (1 - fk);
     ou.uWindDir.value = this.windDir;
     ou.uWindK.value = w.wind;
     ou.uRain.value = w.rain;

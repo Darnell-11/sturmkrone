@@ -80,10 +80,35 @@ function soil(c: PropsCtx, x: number, z: number, m = 0.4): boolean {
   return true;
 }
 
+/**
+ * 4.9.8a-Final: Gassen- und Treppenkern bleibt frei. Ein Stück (Fass, Kiste, Poller, Bank …) darf höchstens `edge` m in eine Gasse ragen,
+ * in eine Gassentreppe gar nicht (`stair`). Gilt für das Modell (`put`) und seinen Blocker (`round`/`boxB`) gleich: was an einer Stelle
+ * verworfen ist, verwirft auch den zweiten Teil an derselben Stelle (sonst unsichtbare Blocker oder begehbare Kisten).
+ */
+export const LANE_CORE = { edge: 0.9, stair: 0.05, put: 0.55, same: 0.7 } as const;
+const vetoed: [number, number][] = [];
+/** Anzahl der verworfenen Stücke im letzten Aufbau (Prüfung) */
+export const laneVeto = { count: 0 };
+export function inLaneCore(x: number, z: number, r: number): boolean {
+  for (const L of ANKER_LANES) {
+    const keep = L.stairs ? LANE_CORE.stair : LANE_CORE.edge;
+    for (let i = 1; i < L.pts.length; i++) if (segDist(x, z, L.pts[i - 1][0], L.pts[i - 1][1], L.pts[i][0], L.pts[i][1]) - r < L.hw - keep) return true;
+  }
+  return false;
+}
+function veto(x: number, z: number, r: number): boolean {
+  for (const [vx, vz] of vetoed) if (Math.hypot(vx - x, vz - z) < LANE_CORE.same) return true;
+  if (!inLaneCore(x, z, r)) return false;
+  vetoed.push([x, z]);
+  laneVeto.count++;
+  return true;
+}
 function put(c: PropsCtx, kind: HarborAsset, x: number, y: number, z: number, yaw: number, s = 1, o: { sy?: number; pitch?: number; roll?: number } = {}): void {
+  if (veto(x, z, LANE_CORE.put * s)) return;
   c.places.push({ kind, x, y, z, yaw, s, ...o });
 }
 function round(c: PropsCtx, x: number, z: number, r: number, low?: number): void {
+  if (veto(x, z, r)) return;
   const b: Blocker = { x: c.sink.ox + x, z: c.sink.oz + z, r };
   if (low !== undefined) b.low = low;
   c.sink.blockers.push(b);
@@ -94,6 +119,7 @@ function boxAt(c: PropsCtx, x: number, z: number, yaw: number, u: number, v: num
   boxB(c, x + u * co + v * si, z - u * si + v * co, w, d, yaw, low);
 }
 function boxB(c: PropsCtx, x: number, z: number, w: number, d: number, yaw: number, low?: number): void {
+  if (veto(x, z, Math.min(w, d) / 2)) return;
   const b: Blocker = { x: c.sink.ox + x, z: c.sink.oz + z, r: Math.hypot(w, d) / 2, hw: w / 2, hd: d / 2, yaw };
   if (low !== undefined) b.low = low;
   c.sink.blockers.push(b);
@@ -1070,6 +1096,7 @@ function* cliffRocks(c: PropsCtx): Generator<void, void> {
 /** Markt, Kai, Bastion, Lagune, Wrack, Patios, Laternen und Schilder */
 export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
   const B = c.B, Hh = c.H, r = c.rnd;
+  vetoed.length = 0; laneVeto.count = 0;
   const out: PropsOut = { pierBlockers: [], fountain: [0, 0, 0], crystal: [0, 0, 0], ao: [] };
   piers(c, out);
   yield;

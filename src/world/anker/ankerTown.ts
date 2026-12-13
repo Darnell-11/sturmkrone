@@ -14,10 +14,10 @@ import type { Blocker, Deck, WalkIsland } from '../islandGround';
 import type { Roof } from '../roofFields';
 import type { GlowPlaced } from '../../render/glow';
 import { HARBOR, type HarborAssets } from '../harbor496d';
-import { ankerFloorAt, ankerHeight, clearAnkerFloors, fineGround, fineMask, setAnkerFine, settleAnkerGround, sinkAnkerGround, stairHeight, type AnkerFine } from './ankerField';
+import { ankerFloorAt, ankerHeight, clearAnkerFloors, fineGround, fineMask, landCalmMask, setAnkerFine, settleAnkerGround, sinkAnkerGround, stairHeight, type AnkerFine } from './ankerField';
 import { Batch, splitByColor, Modules, seededOf } from './ankerGeo';
 import { ankerCitySteps, cityMats, cityModules, type CityCtx } from './ankerCity';
-import { edgeWallSteps, fieldStepSteps, floorWallSteps, fortSteps } from './ankerFort';
+import { edgeWallSteps, fieldStepSteps, floorWallSteps, fortSteps, pruneRetains } from './ankerFort';
 import { heroSteps } from './ankerHeroes';
 import { inCathedral } from './ankerCathedral';
 import { buildProps, floraSteps, propSteps, type PropsCtx } from './ankerProps';
@@ -74,7 +74,7 @@ export interface AnkerTown {
 export interface AnkerHost {
   walk: WalkIsland;
   /** 4.9.6e-Fix: Maske des Inselkerns an das Meer (keine Wasserfläche unter festem Land) */
-  landMask?: (data: Uint8Array, w: number, h: number, x0: number, z0: number) => void;
+  landMask?: (data: Uint8Array, w: number, h: number, x0: number, z0: number, calm?: Uint8Array) => void;
   warm: ((o: Object3D) => Promise<void>) | null;
   upload: ((t: Texture) => void) | null;
   /** Bewuchs-Kacheln der Welt (Wind, Sichtweite) */
@@ -120,7 +120,7 @@ export interface AnkerSink {
 }
 
 /** 4.9.8a-Hotfix: Grundriss eines Stützmauer-Stücks (Umriss aller Teile), Höhen, offene Enden */
-export interface RetainFoot { poly: (readonly [number, number])[]; line: (readonly [number, number])[]; top: number; low: number; first: boolean; last: boolean; len: number; src: string }
+export interface RetainFoot { poly: (readonly [number, number])[]; line: (readonly [number, number])[]; top: number; low: number; first: boolean; last: boolean; len: number; src: string; cap?: number; apron?: boolean; coping?: boolean; par?: boolean; sea?: boolean }
 /** 4.9.8a-Hotfix: Grundriss einer Treppe (Haustür oder Gasse) samt Wangen und Geländer */
 export interface StairFoot { poly: [number, number][]; kind: 'tuer' | 'seite' | 'gasse'; rail: boolean }
 
@@ -286,6 +286,8 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   prog(0.7);
   // 4.9.6e-Fix: alle Böden stehen und sind abgesenkt – ab jetzt folgt die Laufhöhe auch dem sichtbaren Gelände über Bodenrändern
   settleAnkerGround();
+  // 4.9.8a-Final: Stützmauer-Stücke gegen das fertige Gelände prüfen (lose Platten, schwebende Streifen) – Treppen bleiben unberührt
+  pruneRetains(ctx.b, sink);
   ctx.b.ground = null;
   const veg = new Scatter();
   await runSteps(floraSteps(veg, { ...pc, rnd: seededOf('ankerglueck:flora') }));
@@ -298,7 +300,7 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
       for (let dj = -2; dj <= 2 && ok; dj++) for (let di = -2; di <= 2 && ok; di++) ok = h[(j + dj) * nx + i + di] > lim;
       if (ok) m[j * nx + i] = 255;
     }
-    host.landMask(m, nx, nz, def.x + fine.x0 - 0.5, def.z + fine.z0 - 0.5);
+    host.landMask(m, nx, nz, def.x + fine.x0 - 0.5, def.z + fine.z0 - 0.5, landCalmMask(fine));
   }
   // Geländenetz erst jetzt: es zeigt das abgesenkte Feld (Laufhöhe und Netz bleiben eins)
   root.add(await runSteps(ankerTerrainSteps(fine, mats)));
@@ -521,3 +523,4 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   town.ready = true;
   prog(1);
 }
+

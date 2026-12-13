@@ -3,9 +3,9 @@
 // Alles Bruchstein (Poly-Haven-Satz) mit tiefem Fuß: nichts schwebt am Hang.
 import { ANKER_GATE, ANKER_LANES, ANKER_SPOTS, ANKER_TERRACES, ANKER_WALL, pointInPoly, segDist, type P2 } from '../../data/ankerIsland';
 import type { Blocker, Deck } from '../islandGround';
-import { ANKER_STAIRS, addAnkerFloor, ankerFine, ankerFloorAt, ankerSinkFloors, fineGround, fineMask, skipAnkerCell, stairHeight, type AnkerFine } from './ankerField';
+import { ANKER_STAIRS, addAnkerFloor, ankerFine, ankerHeight, dropAnkerFloors, type AnkerFloor, ankerFloorAt, ankerSinkFloors, fineGround, fineMask, skipAnkerCell, stairHeight, type AnkerFine } from './ankerField';
 import { type Batch, type RGB, type V3 } from './ankerGeo';
-import type { AnkerLayout, AnkerSink } from './ankerTown';
+import type { AnkerLayout, AnkerSink, RetainFoot } from './ankerTown';
 
 type P = readonly [number, number];
 type H = (x: number, z: number) => number;
@@ -300,6 +300,71 @@ function clipPiece(S: RetainPiece, C: RetainClear | undefined): RetainPiece[] {
   return out;
 }
 
+interface RetainParts { s0: Map<string, number>; s1: Map<string, number>; sA0: Map<string, number> | null; sA1: Map<string, number> | null; own: AnkerFloor[]; apronFloor: AnkerFloor | null; parBlock: object | null; hs: [number, number]; q: [P, P] }
+const RETAIN_PARTS = new WeakMap<RetainFoot, RetainParts>();
+/** 4.9.8a-Final: Grenzen für `pruneRetains` (m): Mindest-Stufe im fertigen Gelände, Höhe eines schwebenden Fundamentstreifens */
+export const RETAIN_PRUNE = { step: 0.25, front: 0.2, float: 0.3, probe: 0.35 } as const;
+
+/**
+ * 4.9.8a-Final: nach dem Absenken und `settleAnkerGround` – jedes Stützmauer-Stück gegen das FERTIGE Gelände prüfen. Stücke ohne echte Stufe
+ * (beide Seiten gleich hoch, Front unter 20 cm) lagen als lose Platten im Pflaster und gehen ganz weg (Netz, Böden, Brüstungs-Blocker);
+ * Fundamentstreifen über fallendem Gelände (Platte in der Luft) gehen allein weg, die Front reicht ohnehin bis unter den Grund.
+ * Treppen werden nie angefasst. Liefert die Zahl entfernter Stücke und Streifen.
+ */
+export function pruneRetains(B: Batch, sink: AnkerSink): { pieces: number; aprons: number } {
+  // jede Entfernung ändert die Laufhöhe der Nachbarn (ihre Streifen sind Böden): bis zu drei Durchgänge
+  const sum = { pieces: 0, aprons: 0 };
+  for (let pass = 0; pass < 3; pass++) {
+    const r = pruneOnce(B, sink);
+    sum.pieces += r.pieces; sum.aprons += r.aprons;
+    if (!r.pieces && !r.aprons) break;
+  }
+  return sum;
+}
+function pruneOnce(B: Batch, sink: AnkerSink): { pieces: number; aprons: number } {
+  const R = sink.retains;
+  if (!R?.length) return { pieces: 0, aprons: 0 };
+  const P = RETAIN_PRUNE, drop = new Set<AnkerFloor>(), dropB = new Set<object>(), keep: RetainFoot[] = [];
+  const at = (x: number, z: number) => { const h = ankerHeight(x, z); return Number.isFinite(h) ? h : NaN; };
+  const avg = (v: number[]) => { const ok = v.filter((x) => Number.isFinite(x)); return ok.length ? ok.reduce((a, b) => a + b, 0) / ok.length : NaN; };
+  let pieces = 0, aprons = 0;
+  // erst alle Urteile (die eigenen Streifen zählen zur Laufhöhe – darum außerhalb der Bänder messen), dann entfernen
+  const verdict: [RetainFoot, RetainParts, number][] = [];
+  for (const r of R) {
+    const parts = RETAIN_PARTS.get(r);
+    if (!parts || r.sea) { verdict.push([r, parts!, 0]); continue; }
+    const [o0, o1, n1, n0] = r.poly, [hx, hz] = parts.hs, k = P.probe;
+    const hi = [at(n0[0] + hx * k, n0[1] + hz * k), at(n1[0] + hx * k, n1[1] + hz * k), at((n0[0] + n1[0]) / 2 + hx * k, (n0[1] + n1[1]) / 2 + hz * k)];
+    const lo = [at(o0[0] - hx * k, o0[1] - hz * k), at(o1[0] - hx * k, o1[1] - hz * k), at((o0[0] + o1[0]) / 2 - hx * k, (o0[1] + o1[1]) / 2 - hz * k)];
+    const mh = avg(hi), ml = avg(lo), cap = r.cap ?? r.top;
+    let v = 0;
+    if (r.src !== 'stair' && (cap - r.low < P.front || (Number.isFinite(mh) && Number.isFinite(ml) && mh - ml < P.step))) v = 2;
+    else if (r.apron && parts.sA0 && parts.sA1 && Number.isFinite(Math.min(...lo.filter(Number.isFinite))) && r.low - Math.min(...lo.filter(Number.isFinite)) > P.float) v = 1;
+    verdict.push([r, parts, v]);
+  }
+  for (const [r, parts, v] of verdict) {
+    if (v === 2) {
+      B.collapse(parts.s0, parts.s1);
+      for (const F of parts.own) drop.add(F);
+      if (parts.parBlock) dropB.add(parts.parBlock);
+      pieces++;
+      continue;
+    }
+    if (v === 1) {
+      B.collapse(parts.sA0!, parts.sA1!);
+      if (parts.apronFloor) drop.add(parts.apronFloor);
+      r.apron = false;
+      r.poly = [parts.q[0], parts.q[1], r.poly[2], r.poly[3]];
+      aprons++;
+    }
+    keep.push(r);
+  }
+  sink.retains = keep;
+  if (dropB.size) { let w = 0; for (const b of sink.blockers) if (!dropB.has(b)) sink.blockers[w++] = b; sink.blockers.length = w; }
+  dropAnkerFloors(drop);
+  return { pieces, aprons };
+}
+
 function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): void {
   const RB = RETAIN.band, { p0, p1, ex, ez, nx, nz, up, yHi, yLo, par, first, last, built } = S, kai = !!S.kai;
   const hs = up ? -1 : 1, hx = nx * hs, hz = nz * hs;
@@ -318,20 +383,26 @@ function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): v
   const L0: P = [q0[0] - hx * RB, q0[1] - hz * RB], L1: P = [q1[0] - hx * RB, q1[1] - hz * RB];
   // innen ein Belag: die tiefe bzw. hohe Seite innen deckt er selbst
   const apron = !built || up, coping = !built || !up;
+  // 4.9.8a-Final: Stände des Netzes und eigene Böden merken – `pruneRetains` entfernt nach dem Absenken sinnlose Stücke oder schwebende Streifen
+  const s0 = B.snap(), own: AnkerFloor[] = [];
+  let sA0: Map<string, number> | null = null, sA1: Map<string, number> | null = null, apronFloor: AnkerFloor | null = null, parBlock: object | null = null;
   // Mauerfront zur tiefen Seite
   B.tint(kai ? STONE_D : STONE);
   B.quad('stein', [q0[0], yF, q0[1]], [q1[0], yF, q1[1]], [q1[0], t1, q1[1]], [q0[0], t0, q0[1]], -hx, 0, -hz);
   // Fundamentstreifen (tiefe Seite) und Decksteine (hohe Seite)
   if (apron) {
+    sA0 = B.snap();
     // auf Pflaster liegt der Streifen als Pflaster (gleiche Weltkoordinaten-UV wie das Gelände) – helle Steinbänder lasen sich als lose Platten
     const am: P = [(L0[0] + L1[0] + q0[0] + q1[0]) / 4, (L0[1] + L1[1] + q0[1] + q1[1]) / 4];
     if (fineMask(f, f.cob, am[0], am[1]) > 0) { B.tint([1, 1, 1]); B.quad('pflaster', [L0[0], yA, L0[1]], [q0[0], yA, q0[1]], [q1[0], yA, q1[1]], [L1[0], yA, L1[1]], 0, 1, 0, [L0[0] / 3, L0[1] / 3, q0[0] / 3, q0[1] / 3, q1[0] / 3, q1[1] / 3, L1[0] / 3, L1[1] / 3]); B.tint(STONE_D); }
     else { B.tint(STONE_D); B.quad('stein', [L0[0], yA, L0[1]], [q0[0], yA, q0[1]], [q1[0], yA, q1[1]], [L1[0], yA, L1[1]], 0, 1, 0); }
     // jeder sichtbare Streifen ist ebener Boden; unter Wasser nur ein schmaler Saum vor der Front (dort hing die Kaihöhe sonst in der Luft)
-    if (!sea) addAnkerFloor([L0, q0, q1, L1], yA, { sink: false, wall: true });
-    else addAnkerFloor([[q0[0] - hx * 0.15, q0[1] - hz * 0.15], q0, q1, [q1[0] - hx * 0.15, q1[1] - hz * 0.15]], yA, { sink: false, wall: true });
+    if (!sea) apronFloor = addAnkerFloor([L0, q0, q1, L1], yA, { sink: false, wall: true });
+    else apronFloor = addAnkerFloor([[q0[0] - hx * 0.15, q0[1] - hz * 0.15], q0, q1, [q1[0] - hx * 0.15, q1[1] - hz * 0.15]], yA, { sink: false, wall: true });
+    own.push(apronFloor);
     // Außenkante bis in den Grund: am fallenden Hang schwebt der Streifen sonst
     B.quad('stein', [L0[0], yA - 1.1, L0[1]], [L1[0], yA - 1.1, L1[1]], [L1[0], yA, L1[1]], [L0[0], yA, L0[1]], -hx, 0, -hz);
+    sA1 = B.snap();
   }
   const pin = par ? RETAIN.parTh : 0;
   const I0: P = [q0[0] + hx * pin, q0[1] + hz * pin], I1: P = [q1[0] + hx * pin, q1[1] + hz * pin];
@@ -339,7 +410,7 @@ function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): v
     // Hang-Mauern ohne helle Decksteine: am unregelmäßigen Hang lasen sich die Bänder als verstreute Fliesen
     if (S.plain) { B.tint(STONE_D); B.quad('stein', [I0[0], yC, I0[1]], [I1[0], yC, I1[1]], [H1[0], yC, H1[1]], [H0[0], yC, H0[1]], 0, 1, 0); }
     else { B.tint(COPING); B.quad('koralle', [I0[0], yC, I0[1]], [I1[0], yC, I1[1]], [H1[0], yC, H1[1]], [H0[0], yC, H0[1]], 0, 1, 0); }
-    addAnkerFloor([I0, I1, H1, H0], yC, { sink: false, wall: true });
+    own.push(addAnkerFloor([I0, I1, H1, H0], yC, { sink: false, wall: true }));
     B.tint(STONE);
     B.quad('stein', [H0[0], yC - 1.1, H0[1]], [H1[0], yC - 1.1, H1[1]], [H1[0], yC, H1[1]], [H0[0], yC, H0[1]], hx, 0, hz);
   }
@@ -349,7 +420,7 @@ function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): v
     B.tint(COPING);
     B.quad('koralle', [q0[0] - hx * 0.05, yTop, q0[1] - hz * 0.05], [q1[0] - hx * 0.05, yTop, q1[1] - hz * 0.05], [I1[0] + hx * 0.02, yTop, I1[1] + hz * 0.02], [I0[0] + hx * 0.02, yTop, I0[1] + hz * 0.02], 0, 1, 0);
     const l = Math.hypot(q1[0] - q0[0], q1[1] - q0[1]);
-    sink.blockers.push({ x: sink.ox + (q0[0] + I1[0]) / 2, z: sink.oz + (q0[1] + I1[1]) / 2, r: Math.hypot(l, pin) / 2, hw: l / 2 + 0.05, hd: pin / 2, yaw: Math.atan2(-(q1[1] - q0[1]), q1[0] - q0[0]), top: yTop });
+    sink.blockers.push(parBlock = { x: sink.ox + (q0[0] + I1[0]) / 2, z: sink.oz + (q0[1] + I1[1]) / 2, r: Math.hypot(l, pin) / 2, hw: l / 2 + 0.05, hd: pin / 2, yaw: Math.atan2(-(q1[1] - q0[1]), q1[0] - q0[0]), top: yTop });
   }
   // Stirnseiten an offenen Enden (Gassen, Häuser, flache Kanten, Treppen)
   B.tint(STONE);
@@ -366,7 +437,9 @@ function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): v
   // 4.9.8a-Hotfix: Grundriss für die Bau-Prüfung (`tests/ankerClearance.test.ts`)
   {
     const o0 = apron && !sea ? L0 : q0, o1 = apron && !sea ? L1 : q1, n0 = coping ? H0 : par ? I0 : q0, n1 = coping ? H1 : par ? I1 : q1;
-    (sink.retains ??= []).push({ poly: [o0, o1, n1, n0], line: [q0, q1], top: Math.max(t0, t1, yC), low: yA, first, last, len: Math.hypot(q1[0] - q0[0], q1[1] - q0[1]), src: built ?? (S.plain ? 'feld' : 'terrasse') });
+    const foot: RetainFoot = { poly: [o0, o1, n1, n0], line: [q0, q1], top: Math.max(t0, t1, yC), low: yA, first, last, len: Math.hypot(q1[0] - q0[0], q1[1] - q0[1]), src: built ?? (S.plain ? 'feld' : 'terrasse'), cap: yC, apron, coping, par: !!par, sea };
+    (sink.retains ??= []).push(foot);
+    RETAIN_PARTS.set(foot, { s0, s1: B.snap(), sA0, sA1, own, apronFloor, parBlock, hs: [hx, hz], q: [q0, q1] });
   }
   (sink.edges ??= []).push([p0[0], p0[1], p1[0], p1[1]]);
 }

@@ -45,6 +45,17 @@ export class Batch {
   hvAt: ((x: number, z: number) => number) | null = null;
   /** `tile` 0 = alles in ein Netz je Material */
   constructor(private tile = 0) {}
+  /** 4.9.8a-Final: Stand aller Puffer (Eckpunktzahl je Schlüssel) – mit `collapse` lassen sich die dazwischen gebauten Flächen später entfernen */
+  snap(): Map<string, number> { const m = new Map<string, number>(); for (const [k, b] of this.bufs) m.set(k, b.pos.length / 3); return m; }
+  /** 4.9.8a-Final: alle Eckpunkte zwischen zwei Ständen auf einen Punkt legen (Dreiecke ohne Fläche: unsichtbar, die Indizes bleiben gültig) */
+  collapse(from: Map<string, number>, to: Map<string, number>): void {
+    for (const [k, n1] of to) {
+      const b = this.bufs.get(k), n0 = from.get(k) ?? 0;
+      if (!b || n1 <= n0) continue;
+      const x = b.pos[n0 * 3], y = b.pos[n0 * 3 + 1] - 50, z = b.pos[n0 * 3 + 2];
+      for (let i = n0; i < n1; i++) { b.pos[i * 3] = x; b.pos[i * 3 + 1] = y; b.pos[i * 3 + 2] = z; }
+    }
+  }
   tint(c: RGB, k = 1): this { this.r = c[0] * k; this.g = c[1] * k; this.b = c[2] * k; return this; }
   private buf(mat: string, x: number, z: number): Buf {
     const key = this.tile ? `${mat}|${Math.floor(x / this.tile)}:${Math.floor(z / this.tile)}` : mat;

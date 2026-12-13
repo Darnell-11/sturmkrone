@@ -1,5 +1,36 @@
 # Was ist neu
 
+## 4.9.8a-Final – Treppen frei, festes Land, Orkan als 24-Stunden-Apokalypse (13.12.2026)
+
+**Was du siehst**
+- **Treppen und Gassen in Ankerglück:**
+  - Alle Treppen sind wieder da und unverändert: 57 Haustreppen und 7 Gassentreppen, genauso viele wie vor der Politur (5cdcef8). Keine Treppe wurde gelöscht, gekürzt oder verschoben.
+  - Was in Treppenläufen und Gassen im Weg stand, ist weg: 23 Requisiten (Kisten, Fässer, Karren …) in den Gassenkernen und lose Mauerplatten bzw. schwebende Mauerstreifen. Hausecken bleiben geschlossen.
+  - Der Weg Steg → Unterstadt → Gassen → Markt → Oberstadt ist durchgehend begehbar.
+- **Festes Land bleibt fest:**
+  - Auf Straßen, Plätzen, Kaimauern und dem Strand über der Ruhelinie heben Wellen die Figur nicht mehr an, machen sie nicht nass und lassen sie nicht schwimmen – auch im Orkan.
+  - Unter der Stadt sind die Wellen auf 0 versiegelt, im Bild wie in der Kollision. Hafenbecken und Küste behalten ihre vollen Wellen.
+- **Anlegen im Orkan unmöglich:**
+  - Am Liegeplatz steht „Anlegen – Orkan!“, beim Versuch erscheint „Anlegen im Orkan unmöglich – die See ist zu wild!“. Ablegen bleibt erlaubt.
+- **Orkan rund um die Uhr** (der Sturm bleibt, wie er war):
+  - Zu jeder Uhrzeit: keine Sonnenscheibe, kein Blendlicht, kein Abendrot, kein Mond, keine Sterne. Wolken pechschwarz (#05080d – #101720), auch mittags düster, nur Blitze hellen auf; dichter dunkler Nebel, abgedunkelte Umgebungsspiegelung.
+  - An Land wie gehabt: extrem schräger Regen (nicht ausgedünnt), nasse Straßen, wehende Pflanzen, trockene Innenräume.
+  - Auf See: dunklere Monsterwellen, schwereres Ruder, Böen und Druck der Wellenkämme (fair: Gegenlenken hält jeden Kurs, nichts dreht endlos), leichtes Kamerazittern bei Wellenschlägen und nahen Blitzen. Die Schiffslaternen färben die Gischt neben dem Rumpf nicht mehr orange.
+  - Klang (ohne neue Aufnahmen): vollerer Wind, Regen, Donner und knarzende Planken; Kampf- und Bass-Mischung unverändert.
+  - Zurück zu Klar, Sturm, Nacht oder ins Hauptmenü setzt alles sauber zurück.
+
+**Ursachen (vorher → nachher)**
+1. **Hindernisse in Gassen:** Requisiten wurden ohne Blick auf die Gassenkerne gestreut, und Stützmauer-Stücke blieben auch dort stehen, wo das fertige Gelände sie überflüssig machte (lose Platten, schwebende Streifen). Jetzt sperrt `laneVeto` die Gassenkerne (`LANE_CORE`), `pruneRetains` prüft jedes Stützmauer-Stück gegen das fertige Gelände und lässt Treppen und Seemauern unberührt.
+2. **Wellen auf Land:** Das Meer lief unter der Stadt weiter, und die Spielfigur las die Wellenhöhe auch über festem Boden. Jetzt dämpft eine zweite Maske (Kanal G, `landCalmMask`, 5 m Rampe) die Verschiebung im Shader und auf der CPU gleich, und `playerWaterY` liefert über festem Boden kein Wasser.
+3. **Orkan-Licht:** Der Orkan erbte Sonne, Mond, Sterne und Abendrot der Tageszeit. Jetzt schaltet `fury` sie ab und rechnet mit einer eigenen Palette (`ORKAN_SKY`); Nacht ist nur 25 % dunkler als Mittag.
+4. **Orangebraune Wellen:** Die Schiffslaternen leuchten in Dunkelheit mit voller Stärke (≈ 30) auf die Schaumkämme; im Orkan jetzt × 0,4 (`ORKAN_SKY.shipLamp`).
+
+**Gemessen** (Build, 1440 × 900)
+- 14 Landpunkte × 12 s Orkan: Wellenanteil 0,000 m, 0 Bilder nass, 0 Bilder schwimmend.
+- Steuern 60 s im Orkan: ohne Ruder bis 42° Abdrift mit Richtungswechsel, mit Gegenlenken höchstens 6,8°.
+- Warmstart 4,55 – 4,59 s, Programme 87/98/109 (keine neuen), Hafen 48,2 MB, Speicher 654 MB, 0 Konsolenfehler, 0 HTTP ≥ 400.
+- 1953 Tests grün, 655/655 geschützte Dateien bit-gleich.
+
 ## 4.9.8a-Hotfix – sauberes Bild, bündige Mauern, Laternennacht, Orkan wie im Piratenfilm (13.12.2026)
 
 **Was du siehst**

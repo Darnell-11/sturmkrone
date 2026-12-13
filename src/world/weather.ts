@@ -80,6 +80,9 @@ export class Weather {
   auto = true;
   /** Blitzhelligkeit 0 … 1, klingt schnell ab */
   flash = 0;
+  /** 4.9.8a-Final: Ort des letzten Blitzeinschlags (Zähler `bolts`) */
+  boltX = 0;
+  boltZ = 0;
   /**
    * Lokale Wetterzelle am Spieler (Phase 4.3C, world/weatherCells.ts): Stärke 0 … 1 und die Werte ihres Kerns (Gewitterfront, Nebelbank, Flaute).
    * Sie gilt über dem Wetter-Typ und überblendet wie jede Wetteränderung in rund zwölf Sekunden.
@@ -288,6 +291,8 @@ export class Weather {
 
   /** Blitz an einem bestimmten Ort (das Titelbild lässt ihn vor der Kamera einschlagen); `focus` bestimmt nur, wie das Band zum Betrachter steht */
   strikeAt(focus: Vector3, x: number, z: number) {
+    // 4.9.8a-Final: letzter Einschlag (die Seewelt lässt die Kamera bei nahen Blitzen im Orkan kurz zittern)
+    this.boltX = x; this.boltZ = z;
     const base = new Vector3(x, 0, z);
     const pts: Vector3[] = [];
     let p = base.clone().setY(230);

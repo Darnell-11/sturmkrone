@@ -1,5 +1,5 @@
 import { BUOY, bowPlunge, bowWaterline, buoyancy4, type BuoyancyOut } from '../../naval/buoyancy';
-import { ORKAN } from '../../data/world';
+import { ORKAN, ORKAN_HELM, ORKAN_SKY } from '../../data/world';
 import { updateClothFlag } from '../../render/flagCloth';
 import { CircleGeometry, Color, Euler, MathUtils, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D, type Points, type Scene, type Sprite } from 'three';
 import { registerWarm } from '../../render/shaderPool';
@@ -24,7 +24,7 @@ import {
 } from '../../naval/shipSim';
 import { clamp01 } from '../../core/mathUtil';
 import { audio } from '../../audio/audio';
-import { stepMotion, windSpeedK, type Motion, type MotionParams } from '../../naval/shipMotion';
+import { maxYawRate, stepMotion, windSpeedK, type Motion, type MotionParams } from '../../naval/shipMotion';
 import { beginShipSplit, cancelShipSplit, updateShipSplit, type ShipCut, type ShipSplit } from './shipSplit';
 
 /** Arbeitsobjekte für `stepMotion` (nichts je Bild neu anlegen) */
@@ -345,10 +345,13 @@ export class Ship {
     const mo = _motion, mp = _motionP;
     mo.x = this.x; mo.z = this.z; mo.heading = this.heading; mo.speed = this.speed; mo.course = this.course;
     mo.turnInput = this.turnInput; mo.yawRate = this.yawRate; mo.courseOk = this.courseOk;
-    mp.L = this.cls.L; mp.turnMult = this.turnMult; mp.turnK = this.evoS.turnK; mp.perfTurn = perf.turn; mp.perfAccel = perf.accel; mp.accelK = this.evoS.accelK;
+    // 4.9.8a-Final: im Orkan ist das Ruder schwerer (nur das eigene Schiff, `orkanHelm` setzt die Seewelt)
+    const ok = this.orkanHelm;
+    mp.L = this.cls.L; mp.turnMult = this.turnMult * (1 - ORKAN_HELM.rudder * ok); mp.turnK = this.evoS.turnK; mp.perfTurn = perf.turn; mp.perfAccel = perf.accel; mp.accelK = this.evoS.accelK;
     stepMotion(mo, turn, target, mp, dt);
     this.x = mo.x; this.z = mo.z; this.heading = mo.heading; this.speed = mo.speed; this.course = mo.course;
     this.turnInput = mo.turnInput; this.yawRate = mo.yawRate; this.courseOk = mo.courseOk;
+    if (ok > 0) this.orkanPush(dt, ok, env);
     if (this.shoveX || this.shoveZ) {
       this.x += this.shoveX * dt; this.z += this.shoveZ * dt;
       const k = Math.exp(-RAM.shoveDecay * dt);
@@ -367,6 +370,29 @@ export class Ship {
       this.fire -= dt; if (!this.unsinkable) this.hull -= dt * this.maxHull * 0.012;
       if (enterPhaseCheck(this.sim, this.canDisable, this.disabled)) this.enterPhase();
     }
+  }
+
+  /** 4.9.8a-Final: Orkan-Stärke 0 … 1 am Steuer des eigenen Schiffs (0 = keine Orkan-Kräfte; KI-Schiffe bleiben bei 0) */
+  orkanHelm = 0;
+
+  /**
+   * 4.9.8a-Final: Böen und Wellenkämme drücken das Schiff vom Kurs – Gier-Stoß (zwei langsame Sinus-Züge, gemittelt 0), seitlicher Böendruck
+   * und der Hang der Welle (bergab, gedeckelt). Alles stetig und ohne Zufall, damit die Gegenbewegung am Ruder lesbar bleibt.
+   */
+  private orkanPush(dt: number, k: number, env: SeaEnv) {
+    const t = env.time, H = ORKAN_HELM;
+    const g = 0.6 * Math.sin(t * 0.17 + 0.7) + 0.4 * Math.sin(t * 0.53 + 2.1);
+    const yawMax = maxYawRate(this.cls.L, this.turnMult * (1 - H.rudder * k), this.evoS.turnK, 1, Math.abs(this.speed));
+    this.heading += H.yawK * yawMax * k * g * dt;
+    const lg = 0.55 * Math.sin(t * 0.29 + 1.9) + 0.45 * Math.sin(t * 0.83);
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    this.x += fz * H.lat * k * lg * dt; this.z -= fx * H.lat * k * lg * dt;
+    const e = 2, sx = (env.heightAt(this.x + e, this.z) - env.heightAt(this.x - e, this.z)) / (2 * e);
+    const sz = (env.heightAt(this.x, this.z + e) - env.heightAt(this.x, this.z - e)) / (2 * e);
+    let px = -sx * H.crest * k, pz = -sz * H.crest * k;
+    const m = Math.hypot(px, pz);
+    if (m > H.crestMax) { px *= H.crestMax / m; pz *= H.crestMax / m; }
+    this.x += px * dt; this.z += pz * dt;
   }
 
   /**
@@ -722,7 +748,7 @@ export class Ship {
     for (let i = 0; i < this.model.lights.length; i++) {
       const l = this.model.lights[i];
       const nightK = clamp01((night - 0.15) / 0.6);
-      l.intensity = nightK * (28 + 7 * Math.sin(env.time * 7.3 + i * 2.1) * Math.sin(env.time * 3.1 + i)) * (this.cls.L / 20);
+      l.intensity = nightK * (28 + 7 * Math.sin(env.time * 7.3 + i * 2.1) * Math.sin(env.time * 3.1 + i)) * (this.cls.L / 20) * (1 - ORKAN_SKY.shipLamp * (env.fury ?? 0));
     }
     // Flagge: weht im Vertex-Shader (render/flags.ts), hier nichts zu tun
     for (const l of this.model.lanterns) l.scale.setScalar(0.7 + night * 0.8);

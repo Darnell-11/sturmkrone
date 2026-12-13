@@ -162,4 +162,37 @@ export const WEATHER: Record<WeatherId, WeatherDef> = {
  * und Rollen der Schiffe ×(1 + heave) zusätzlich zu den höheren Wellen, `veilAlpha` = Deckkraft der Gischtschleier in den Gassen (halb so dicht
  * wie auf See: vor Hauswänden spiegelte die nasse Straße sie sonst als milchige Fläche mit den harten Umrissen der Wand)
  */
-export const ORKAN = { wet: 1.0, puddle: 0.4, plantWind: 0.6, airWind: 3.5, deckSpray: 12, veil: 9, veilR: [6, 22], veilAlpha: 0.5, flash: 0.6, heave: 0.35 } as const;
+export const ORKAN = { wet: 1.0, puddle: 0.4, plantWind: 0.6, airWind: 3.5, deckSpray: 12, veil: 9, veilR: [6, 22], veilAlpha: 0.5, flash: 0.6, heave: 0.35, dockLock: 0.5 } as const;
+/**
+ * 4.9.8a-Final: Orkan als Apokalypse rund um die Uhr – bei voller Orkan-Stärke (`fury`) ersetzen diese Werte Himmel, Licht, Nebel und
+ * Umgebungsspiegelung zu JEDER Uhrzeit (Sonne, Mond, Sterne, Abendrot aus; pechschwarze, schnell ziehende Sturmwolken; trübes Minimum an
+ * Sonnen- und Himmelslicht, das nur Blitze aufreißen). Nur Uniforms, keine neuen Shader. `sunI`/`hemiI` = Lichtstärken, `dayK` = Anteil, um
+ * den die Nacht dunkler ist, `fogFar` = Sichtweite (m), `env` = Faktor der Umgebungsspiegelung, `cloudWind` = schnellere Wolken (×1 + Wert),
+ * `sea`/`seaK` = Schieferton der See und sein Anteil
+ */
+export const ORKAN_SKY = {
+  zenith: 0x05080d, horizon: 0x101720, cloudLit: 0x141c28, cloudShade: 0x05080d, cloudDark: 1,
+  sun: 0x7c8aa2, sunI: 0.34, hemiSky: 0x3c4a5e, hemiGround: 0x0e1318, hemiI: 0.9, dayK: 0.25,
+  fogFar: 260, fogShape: 1, env: 0.4, envLow: 0x0a0f16, envHigh: 0x162030, cloudWind: 1.8, exposure: 1.16, sea: 0x0c161d, seaK: 0.6,
+  /** Schiffslaternen im Orkan gedämpft (×(1 − shipLamp)): sonst färben sie die Gischt der Kämme neben dem Rumpf großflächig orangebraun */
+  shipLamp: 0.6,
+} as const;
+/**
+ * 4.9.8a-Final: Orkan am Steuer (nur das eigene Schiff, nur in Fahrt): `rudder` = schwereres Ruder (Drehrate ×(1 − rudder)), `yawK` =
+ * Gier-Stöße aus Böen und Kämmen als Anteil der eigenen (schon schwereren) Drehrate des Schiffs (weicher Verlauf aus einem langsamen Zug mit
+ * ~37 s und einem schnellen mit ~12 s Periode: ohne Ruder treibt der Bug bis gut 20° ab, die Richtung wechselt immer wieder), `lat` = seitlicher
+ * Druck der Böen (m/s), `crest` = Druck der Wellenhänge (m/s je Einheit Steigung, höchstens `crestMax`). Fair: `yawK` bleibt unter einem
+ * Drittel – Gegenlenken hält jeden Kurs bei jeder Schiffsklasse, nichts dreht endlos.
+ */
+export const ORKAN_HELM = { rudder: 0.3, yawK: 0.3, lat: 1.3, crest: 2.2, crestMax: 1.6 } as const;
+
+/**
+ * 4.9.8a-Final: dezente Kamera-Stöße im Orkan – Bugschlag, wenn das Wasser am Bug schneller als `slamV` m/s steigt (Stärke `slam`, frühestens
+ * alle `gap` s), Blitz näher als `boltR` m an der Kamera (Zittern bis `bolt`, nimmt mit dem Abstand ab)
+ */
+export const ORKAN_CAM = { slamV: 2.4, slam: 0.32, gap: 1.6, boltR: 320, bolt: 0.3 } as const;
+
+/** 4.9.8a-Final: Meldung, wenn im Orkan (`fury` über `ORKAN.dockLock`) angelegt werden soll – Ablegen bleibt immer erlaubt */
+export const ORKAN_DOCK_MSG = 'Anlegen im Orkan unmöglich – die See ist zu wild!';
+/** 4.9.8a-Final: Anlegen gesperrt? (nur Orkan; Ablegen fragt das nie) */
+export const orkanDockBlocked = (fury: number): boolean => fury > ORKAN.dockLock;

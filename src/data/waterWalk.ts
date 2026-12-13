@@ -124,3 +124,11 @@ export function waterRange(speed: number, max = 100): { walk: number; swim: numb
   }
   return { walk, swim, cycles };
 }
+
+/** 4.9.8a-Final: Grund über dieser Höhe (m, Ruhelinie des Meeres = 0) gilt als fest – Gelände, Terrassen, Straßen, Kai, Stege, Decks */
+export const LAND_SOLID_Y = 0;
+/**
+ * 4.9.8a-Final: Wasserhöhe, die für die Spielfigur zählt – auf festem Grund keine (NaN: kein Anheben, kein Auftrieb, kein Schwimmen, auch wenn
+ * die Orkan-Welle höher steht), sonst die Welle (`wave`). Davor galt die Hochsee-Welle auch über dem Kai und hob die Figur an.
+ */
+export const playerWaterY = (ground: number, wave: number): number => (Number.isFinite(ground) && ground > LAND_SOLID_Y ? Number.NaN : wave);

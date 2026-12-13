@@ -38,9 +38,9 @@ import type { Input } from '../core/input/input';
 import type { StyleId } from '../data/animations';
 import { randomLook, sanitizeLook, type CharacterLook, type NpcRole } from '../data/characterParts';
 import { CAMERA_PLANES, type QualityConfig } from '../data/qualityTiers';
-import { HOME_SPAWN, ORKAN, WORLD_SCALE } from '../data/world';
+import { HOME_SPAWN, ORKAN, ORKAN_CAM, ORKAN_DOCK_MSG, orkanDockBlocked, WORLD_SCALE } from '../data/world';
 import { showLimit } from '../render/lodBand';
-import { WATER_RESCUE, pierLandEnd, rescueKind } from '../data/waterWalk';
+import { WATER_RESCUE, pierLandEnd, playerWaterY, rescueKind } from '../data/waterWalk';
 import { FLAGSHIP, GRADES, TUTORIAL } from '../data/prologue';
 import { PrologueLive, type PrologueHost, type PrologueUi } from './prologueLive';
 import type { WorldGates } from '../story/tutorialInstance';
@@ -3638,6 +3638,37 @@ export class SeaWorld {
   }
 
   /** 4.6J: angewähltes Feind-Ziel an Land (Kennung für die Zielhilfe der Kampfkünste) oder '' */
+  /**
+   * 4.9.8a-Final: steht hier fester Grund über der Ruhelinie des Meeres (Gelände, Terrasse, Straße, Kaimauer, Steg, Deck)? Dann hebt keine
+   * Welle die Figur an, und es gibt weder Auftrieb noch Schwimmen (der Hochsee-Gang galt vorher auch über dem Kai)
+   */
+  private bowY = Number.NaN;
+  private slamCd = 0;
+  private boltSeen = 0;
+  /** 4.9.8a-Final: Bugschlag und nahe Blitze lassen die Kamera im Orkan kurz zittern (über `hitShake`, der Regler „Kamerawackeln“ gilt) */
+  private orkanCam(dt: number, fury: number): void {
+    const W = this.env.weather, C = ORKAN_CAM;
+    this.slamCd -= dt;
+    if (W.bolts !== this.boltSeen) {
+      this.boltSeen = W.bolts;
+      const d = Math.hypot(W.boltX - this.camera.position.x, W.boltZ - this.camera.position.z);
+      if (fury > 0.05 && d < C.boltR) this.hitShake.shake(C.bolt * fury * (1 - d / C.boltR));
+    }
+    if (this.mode !== 'sail' || this.raid || fury <= 0.05 || !(dt > 0)) { this.bowY = Number.NaN; return; }
+    const s = this.ship, fx = Math.sin(s.heading), fz = Math.cos(s.heading), L = s.cls.L * 0.42;
+    const y = this.env.heightAt(s.x + fx * L, s.z + fz * L);
+    const v = this.bowY === this.bowY ? (y - this.bowY) / dt : 0;
+    this.bowY = y;
+    if (v > C.slamV && this.slamCd <= 0) { this.slamCd = C.gap; this.hitShake.impulse(-fx, -0.5, -fz, C.slam * fury); }
+  }
+
+  /** 4.9.8a-Final: Anlegesperre im Orkan */
+  dockLocked(): boolean { return orkanDockBlocked(this.env.weather.p.fury); }
+
+  solidUnder(x: number, z: number, y: number): boolean {
+    return playerWaterY(this.groundProxy.height(x, z, y), 0) !== 0;
+  }
+
   private softTargetId(): string {
     const T = this._targets;
     return T && T.active && T.sel.domain === 'land' && T.sel.relation === 'hostile' ? T.sel.id : '';
@@ -5301,11 +5332,13 @@ export class SeaWorld {
     if (!locked && ((before < 0.95 && th >= 0.95) || (before > 0.05 && th <= 0.05))) { this.onMessage(th > 0.5 ? 'Volle Fahrt!' : 'Anker geworfen'); audio.play('sail'); }
     this.sailCd -= dt;
     this.faji?.tick(dt);
-    if (locked) s.settle();
+    if (locked) { s.orkanHelm = 0; s.settle(); }
     else {
       // Meeresströmungen (bis +35 % in Strömungsrichtung) und Flauten wirken auf die Fahrt (Phase 4.3C)
       const flow = this.seaEvents && !this.raid ? this.seaEvents.flowK(s.x, s.z, s.heading) : 1;
       this.lastFlow = flow;
+      // 4.9.8a-Final: Orkan-Kräfte am Steuer (nicht im Raid, Prolog oder Titelbild)
+      s.orkanHelm = this.raid || this.prologue ? 0 : this.env.weather.p.fury;
       s.steer(dt, mv.x, this.seaEnv, this.shipSpeedMult * flow);
       // Bugwellen-Boost: in der Strömung schäumt das Wasser am Bug stärker
       const boost = flow - 1;
@@ -5447,7 +5480,8 @@ export class SeaWorld {
       // X am Gamepad springt und handelt: steht eine Handlung an (Kontextplakette), gewinnt die Handlung
       f.jumpBlocked = !!this.contextLabel;
       // 4.7C: Wasseroberfläche unter der Figur (Wasserlauf); im Prolog trägt das Meer nicht (Schwarzbarts Flaggschiff setzt die Figur selbst)
-      f.waterY = this.prologue ? Number.NaN : this.env.heightAt(f.x, f.z);
+      // 4.9.8a-Final: auf festem Grund (Gelände, Terrassen, Straßen, Kai, Stege, Decks über der Ruhelinie) hat die Welle keinen Einfluss
+      f.waterY = this.prologue ? Number.NaN : playerWaterY(this.groundProxy.height(f.x, f.z, f.y), this.env.heightAt(f.x, f.z));
       f.update(dt, input, this.footYaw, this.groundProxy, lockYaw, lock?.entityId ?? '', this.softTargetId());
     }
     // Entern: Deck geräumt?
@@ -5518,6 +5552,12 @@ export class SeaWorld {
       }
       const berth = this.docking.findBerth();
       if (berth) {
+        // 4.9.8a-Final: im Orkan kein Anlegen (Ablegen bleibt erlaubt)
+        if (this.dockLocked()) {
+          this.contextLabel = 'Anlegen – Orkan!';
+          if (input.pressed('interact')) this.onMessage(ORKAN_DOCK_MSG);
+          return;
+        }
         this.contextLabel = 'Anlegen';
         if (input.pressed('interact')) this.docking.moor(berth);
         return;
@@ -6112,7 +6152,7 @@ export class SeaWorld {
         seaHeight: (x, z) => this.env.heightAt(x, z),
         addGlows: (list) => { if (slot.vis) this.addGlows(list, slot.spec.x, slot.spec.z, slot.vis); },
         refreshSea: () => this.env.setIslands(this.islands),
-        landMask: (data, w, h, x0, z0) => this.env.ocean.setLandMask(data, w, h, x0, z0),
+        landMask: (data, w, h, x0, z0, calm) => this.env.ocean.setLandMask(data, w, h, x0, z0, calm),
       });
       this.ground.reindex();
     } catch (e) {
@@ -7518,6 +7558,8 @@ export class SeaWorld {
     // Gassen; beides mit den weichen Schleiern der Sturm-Gischt (gepoolt, kein neues Material), drinnen nichts
     {
       const fury = env.weather.p.fury;
+      // 4.9.8a-Final: dezente Kamera-Stöße – Bugschlag in steiler See und nahe Blitze
+      this.orkanCam(frameDt, fury);
       if (fury > 0.05 && !this.raid) {
         const wdx = Math.sin(env.windDir), wdz = Math.cos(env.windDir);
         if (this.mode === 'sail' || this.ownDeck) {

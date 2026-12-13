@@ -8,12 +8,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { ANKER_STAIRS, ankerHeight, clearAnkerFloors, fineGround, fineMask, setAnkerFine, settleAnkerGround, sinkAnkerGround } from '../src/world/anker/ankerField';
 import { Batch, Modules, seededOf } from '../src/world/anker/ankerGeo';
 import { ankerCitySteps, cornerJoin, ringJoin } from '../src/world/anker/ankerCity';
-import { edgeWallSteps, fieldStepSteps, floorWallSteps, fortSteps } from '../src/world/anker/ankerFort';
+import { edgeWallSteps, fieldStepSteps, floorWallSteps, fortSteps, pruneRetains } from '../src/world/anker/ankerFort';
 import { heroSteps } from '../src/world/anker/ankerHeroes';
 import { inCathedral } from '../src/world/anker/ankerCathedral';
-import { propSteps } from '../src/world/anker/ankerProps';
+import { inLaneCore, laneVeto, propSteps } from '../src/world/anker/ankerProps';
 import type { RetainFoot, StairFoot } from '../src/world/anker/ankerTown';
-import { ANKER_CAPE_PAVE, ANKER_PIRATE_ZONE, ANKER_TERRACES, ANKER_TOWN_BASE, pointInPoly } from '../src/data/ankerIsland';
+import { ANKER_LANES, ANKER_CAPE_PAVE, ANKER_PIRATE_ZONE, ANKER_TERRACES, ANKER_TOWN_BASE, pointInPoly } from '../src/data/ankerIsland';
 
 const DIR = join(__dirname, '..', 'public', 'assets', 'world', 'harbor_496d', 'anker');
 type P = [number, number];
@@ -48,6 +48,9 @@ let doorFeet: StairFoot[] = [];
 let lots: Lot[] = [];
 let inTownZone: (x: number, z: number) => boolean = () => false;
 let fine: ReturnType<typeof setAnkerFine>;
+let SINK: any;
+let BATCH: Batch;
+let propBlockers: any[] = [];
 
 beforeAll(() => {
   const bin = readFileSync(join(DIR, 'terrain.bin'));
@@ -70,8 +73,12 @@ beforeAll(() => {
   sinkAnkerGround(inLot);
   inTownZone = (x, z) => !pointInPoly(ANKER_CAPE_PAVE, x, z) && (pointInPoly(ANKER_TOWN_BASE, x, z) || pointInPoly(ANKER_PIRATE_ZONE, x, z) || ANKER_TERRACES.some((t) => pointInPoly(t.poly, x, z)) || fineMask(fine, fine.cob, x, z) > 0);
   run(fieldStepSteps(B, sink, inTownZone, inLot));
+  const nb = sink.blockers.length;
   run(propSteps({ B, G: new Batch(0), sink, H: ankerHeight, layout, rnd: seededOf('ankerglueck:props'), inLot, cannons: fort.cannons, anchor: fort.anchor, lanterns: fort.lanterns, bastion: fort.bastion, places: hero.props } as any));
+  propBlockers = sink.blockers.slice(nb);
   settleAnkerGround();
+  pruneRetains(B, sink);
+  SINK = sink; BATCH = B;
   R = sink.retains ?? [];
   doorFeet = sink.stairFeet ?? [];
 });
@@ -172,5 +179,72 @@ describe('Ankerglück-Bauprüfung (4.9.8a-Hotfix)', () => {
     const c = readFileSync(join(__dirname, '..', 'src', 'world', 'anker', 'ankerCity.ts'), 'utf8');
     expect((c.match(/band\(B, '(stein|koralle|holz)', a, q, nx, nz,[^;]*ringJoin\(/g) ?? []).length).toBe(6);
     expect(c).not.toMatch(/band\(B, '(stein|koralle|holz)', a, q, nx, nz, [^;]*, (0\.\d+|arc \? 0\.12 : 0\.1|flat \? 0\.16 : 0\.1)\);/);
+  });
+});
+
+// Patch 4.9.8a-Final – Treppen vollständig (Stand vor 4.9.8a-Polish), Wege frei, keine losen Platten
+const FIX = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'ankerStairs498.json'), 'utf8')) as { doors: [number, number, number, number, number, number, string][]; lanes: [string, number, number, number, number, number, number, number, number][] };
+/** liegt der Punkt im Grundriss eines Blockers (Kreis oder gedrehter Kasten, lokale Koordinaten)? */
+function inBlocker(b: any, x: number, z: number, pad = 0): boolean {
+  const bx = b.x - SINK.ox, bz = b.z - SINK.oz;
+  if (b.hw === undefined || b.hd === undefined) return Math.hypot(x - bx, z - bz) < b.r + pad;
+  const c = Math.cos(b.yaw ?? 0), s = Math.sin(b.yaw ?? 0), dx = x - bx, dz = z - bz;
+  const u = dx * c - dz * s, v = dx * s + dz * c;
+  return Math.abs(u) < b.hw + pad && Math.abs(v) < b.hd + pad;
+}
+
+describe('Ankerglück 4.9.8a-Final: Treppen, Wege, lose Platten', () => {
+  it('Treppen-Zahl, Lage und Ausrichtung gleich dem Stand vor 4.9.8a-Polish (5cdcef8): 57 Haustreppen mit 182 Stufen, 7 Gassentreppen', () => {
+    const now = (SINK.doors as any[]).filter((d) => d.steps > 0);
+    expect(now.length).toBe(FIX.doors.length);
+    expect(now.reduce((a, d) => a + d.steps, 0)).toBe(FIX.doors.reduce((a, d) => a + d[5], 0));
+    for (const [x, z, y, nx, nz, steps, kind] of FIX.doors) {
+      const d = now.find((q) => Math.abs(q.x - x) < 0.02 && Math.abs(q.z - z) < 0.02);
+      expect(d, `Haustreppe bei (${x}, ${z}) fehlt`).toBeTruthy();
+      expect([+d.y.toFixed(2), +d.nx.toFixed(3), +d.nz.toFixed(3), d.steps, d.kind]).toEqual([y, nx, nz, steps, kind]);
+    }
+    expect(ANKER_STAIRS.length).toBe(FIX.lanes.length);
+    for (const [id, ax, az, bx, bz, ay, by, hw, n] of FIX.lanes) {
+      const s = ANKER_STAIRS.find((q) => q.id === id && q.ax === ax && q.az === az)!;
+      expect(s, `Gassentreppe ${id} fehlt`).toBeTruthy();
+      expect([s.bx, s.bz, s.ay, s.by, s.hw, s.n]).toEqual([bx, bz, ay, by, hw, n]);
+    }
+  });
+
+  it('alle Gassen und Treppen (Pier → Unterstadt → Gassen → Markt → Oberstadt, Dom, Bastion) sind auf der Mittellinie frei und ohne Sprung begehbar', () => {
+    const bad: string[] = [];
+    const solid = (SINK.blockers as any[]).filter((b) => b.r < 8 && !(b.low !== undefined && b.low <= 0.45));
+    for (const L of ANKER_LANES) {
+      if (L.trail) continue;
+      let prev = NaN;
+      for (let i = 1; i < L.pts.length; i++) {
+        const a = L.pts[i - 1], b = L.pts[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.3));
+        for (let k = 0; k <= n; k++) {
+          const x = a[0] + ((b[0] - a[0]) * k) / n, z = a[1] + ((b[1] - a[1]) * k) / n, h = ankerHeight(x, z);
+          if (!Number.isFinite(h)) { bad.push(`${L.id} ohne Boden bei (${x.toFixed(1)}, ${z.toFixed(1)})`); continue; }
+          if (Number.isFinite(prev) && Math.abs(h - prev) > 0.5) bad.push(`${L.id} Sprung ${(h - prev).toFixed(2)} m bei (${x.toFixed(1)}, ${z.toFixed(1)})`);
+          prev = h;
+          // frei, wenn quer über die Gasse (innere 70 %) ein Durchgang von Schulterbreite (Figur 0,35 m + 0,1 m Luft) bleibt
+          const tx = -(b[1] - a[1]), tz = b[0] - a[0], tl = Math.hypot(tx, tz) || 1;
+          let free = false;
+          for (let o = -0.7 * L.hw; o <= 0.7 * L.hw + 1e-6 && !free; o += 0.1) {
+            const px = x + (tx / tl) * o, pz = z + (tz / tl) * o;
+            free = !solid.some((bl) => inBlocker(bl, px, pz, 0.45) && !(bl.top !== undefined && bl.top < h + 0.45));
+          }
+          if (!free) bad.push(`${L.id} versperrt bei (${x.toFixed(1)}, ${z.toFixed(1)})`);
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('keine Requisite (Kiste, Fass, Poller, Bank) im Kern einer Gasse oder auf einer Gassentreppe', () => {
+    const bad = propBlockers.filter((b) => b.r < 3 && inLaneCore(b.x - SINK.ox, b.z - SINK.oz, b.hw !== undefined ? Math.min(b.hw, b.hd) : b.r)).map((b) => [+(b.x - SINK.ox).toFixed(1), +(b.z - SINK.oz).toFixed(1), b.r]);
+    expect(bad).toEqual([]);
+    expect(laneVeto.count).toBeGreaterThan(0);
+  });
+
+  it('keine losen Platten mehr: ein zweiter Prüflauf gegen das fertige Gelände findet kein Stück ohne Stufe und keinen schwebenden Streifen', () => {
+    expect(pruneRetains(BATCH, SINK)).toEqual({ pieces: 0, aprons: 0 });
   });
 });

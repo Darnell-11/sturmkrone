@@ -216,7 +216,17 @@ function floorsNear(lx: number, lz: number): AnkerFloor[] | undefined {
 export function addAnkerFloor(poly: readonly (readonly [number, number])[], y: number, opt?: { sink?: boolean; wall?: boolean; gx?: number; gz?: number }) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const [x, z] of poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  floors.push({ poly, y, x0, x1, z0, z1, sink: opt?.sink ?? true, wall: opt?.wall ?? false, gx: opt?.gx ?? 0, gz: opt?.gz ?? 0 });
+  const F: AnkerFloor = { poly, y, x0, x1, z0, z1, sink: opt?.sink ?? true, wall: opt?.wall ?? false, gx: opt?.gx ?? 0, gz: opt?.gz ?? 0 };
+  floors.push(F);
+  return F;
+}
+/** 4.9.8a-Final: Böden entfernen (Mauerstreifen entfernter Stützmauer-Stücke) */
+export function dropAnkerFloors(drop: ReadonlySet<AnkerFloor>): void {
+  if (!drop.size) return;
+  let w = 0;
+  for (let r = 0; r < floors.length; r++) if (!drop.has(floors[r])) floors[w++] = floors[r];
+  floors.length = w;
+  floorGridN = -1;
 }
 /** 4.9.6e-Fix: Böden, unter denen das Gelände abgesenkt wird (ohne Mauerstreifen) – für die Grubenmauern */
 export function ankerSinkFloors(): readonly AnkerFloor[] { return floors.filter((F) => F.sink && !F.wall); }
@@ -337,4 +347,33 @@ export function ankerHeight(lx: number, lz: number): number {
   const y = fineGround(f, lx, lz);
   if (y < SEA_FLOOR) return -Infinity;
   return fineMask(f, f.cob, lx, lz) > 0 ? y + COB_LIFT : y;
+}
+
+/**
+ * 4.9.8a-Final: Wellen-Dämpfung für das Meer um Ankerglück (Kanal G der Landmaske): 255 über jedem Feldpunkt über `LAND_SEAL.land`
+ * (Straßen, Plätze, Kaimauern, Strand über der Ruhelinie), davor fällt sie über `LAND_SEAL.ramp` m linear auf 0 (volle See). Abstände per
+ * Chamfer-Transformation (zwei Durchläufe, 1 m / 1,41 m).
+ */
+export const LAND_SEAL = { land: 0.3, ramp: 5 } as const;
+export function landCalmMask(fine: { nx: number; nz: number; h: ArrayLike<number> }): Uint8Array {
+  const { nx, nz, h } = fine, n = nx * nz, D = new Float32Array(n), BIG = 1e6, lim = LAND_SEAL.land * 100;
+  for (let i = 0; i < n; i++) D[i] = h[i] > lim ? 0 : BIG;
+  const S = Math.SQRT2;
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i;
+    let d = D[k];
+    if (i > 0) d = Math.min(d, D[k - 1] + 1);
+    if (j > 0) { d = Math.min(d, D[k - nx] + 1); if (i > 0) d = Math.min(d, D[k - nx - 1] + S); if (i < nx - 1) d = Math.min(d, D[k - nx + 1] + S); }
+    D[k] = d;
+  }
+  for (let j = nz - 1; j >= 0; j--) for (let i = nx - 1; i >= 0; i--) {
+    const k = j * nx + i;
+    let d = D[k];
+    if (i < nx - 1) d = Math.min(d, D[k + 1] + 1);
+    if (j < nz - 1) { d = Math.min(d, D[k + nx] + 1); if (i < nx - 1) d = Math.min(d, D[k + nx + 1] + S); if (i > 0) d = Math.min(d, D[k + nx - 1] + S); }
+    D[k] = d;
+  }
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) out[i] = Math.round(255 * Math.max(0, 1 - D[i] / LAND_SEAL.ramp));
+  return out;
 }

@@ -66,7 +66,8 @@ describe('Orkan über dem Sturm', () => {
   it('Land, See und Klang: nur Zuschläge auf vorhandene Werte, in maßvollen Grenzen', () => {
     for (const v of [ORKAN.wet, ORKAN.plantWind]) { expect(v).toBeGreaterThan(0); expect(v).toBeLessThanOrEqual(1); }
     expect(ORKAN.veilR[0]).toBeLessThan(ORKAN.veilR[1]);
-    for (const k of ['wind', 'sea', 'rain', 'sail', 'bow'] as const) { expect(ORKAN_AUDIO[k]).toBeGreaterThan(0); expect(ORKAN_AUDIO[k]).toBeLessThanOrEqual(0.35); }
+    // 4.9.8a-Final: Orkan-Klang auf Wunsch voller (Wind 0,45, Regen 0,4) – Grenze 0,35 → 0,5
+    for (const k of ['wind', 'sea', 'rain', 'sail', 'bow'] as const) { expect(ORKAN_AUDIO[k]).toBeGreaterThan(0); expect(ORKAN_AUDIO[k]).toBeLessThanOrEqual(0.5); }
     expect(ORKAN_AUDIO.bowHz).toBeGreaterThan(1);
     expect(ORKAN_AUDIO.gustK).toBeGreaterThan(0);
     expect(ORKAN_AUDIO.gustK).toBeLessThan(1);
