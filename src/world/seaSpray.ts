@@ -24,6 +24,21 @@ const MAX = 240;
 /** Bodenhöhe für Gischt auf See: weit unter jeder Welle (kein Ausblenden) */
 const SEA_FLOOR = -1e4;
 
+/**
+ * 4.9.8a-Rescue: Gischt nah an der Kamera. Im Orkan fliegt die Bug-Gischt quer über das Deck und damit durch die Kamera – ein bis zu 8 m
+ * großer Schleier 2 m vor der Linse füllte das halbe Bild als weißer Fleck. Auf der CPU (kein Shader-Wechsel): unter `fade0` m Abstand
+ * unsichtbar, ab `fade1` m voll, dazwischen weich; die Größe höchstens `sizeK` × Abstand (der Schleier deckt nie mehr als einen schmalen
+ * Bildwinkel). Ferne Gischt und die Regendichte bleiben unverändert.
+ */
+export const SPRAY_NEAR = { fade0: 4, fade1: 10, sizeK: 0.3 } as const;
+/** Deckkraft-Faktor nach Abstand zur Kamera (0 … 1, weich) */
+export function sprayNearK(d: number): number {
+  const k = Math.min(1, Math.max(0, (d - SPRAY_NEAR.fade0) / (SPRAY_NEAR.fade1 - SPRAY_NEAR.fade0)));
+  return k * k * (3 - 2 * k);
+}
+/** Größte Schleiergröße (m) im Abstand d zur Kamera */
+export function sprayMaxSize(d: number): number { return d * SPRAY_NEAR.sizeK; }
+
 const VERT_PARS = /* glsl */ `
   attribute vec4 aP;    // Mitte (xyz) und Größe (m)
   attribute vec4 aV;    // Flugrichtung (xyz, m/s) und Deckkraft
@@ -149,8 +164,8 @@ export class SeaSpray {
     this.alpha0[i] = (0.5 + 0.35 * rough) * alphaK;
   }
 
-  /** Je Bild: fliegen lassen, wachsen, ausdünnen */
-  update(dt: number) {
+  /** Je Bild: fliegen lassen, wachsen, ausdünnen; `cam` = Kameraort (4.9.8a-Rescue: nahe Schleier blenden aus und bleiben klein) */
+  update(dt: number, cam?: { readonly x: number; readonly y: number; readonly z: number }) {
     const p = this.p, v = this.v;
     const drag = Math.exp(-dt * 0.6);
     for (let i = 0; i < MAX; i++) {
@@ -162,9 +177,16 @@ export class SeaSpray {
       v[i * 4 + 1] -= 2.4 * dt;
       v[i * 4] *= drag; v[i * 4 + 2] *= drag;
       p[i * 4] += v[i * 4] * dt; p[i * 4 + 1] += v[i * 4 + 1] * dt; p[i * 4 + 2] += v[i * 4 + 2] * dt;
-      p[i * 4 + 3] = this.size0[i] * (0.55 + 1.3 * t);
+      let size = this.size0[i] * (0.55 + 1.3 * t);
       // schnell sichtbar, langsam ausdünnend
-      v[i * 4 + 3] = this.alpha0[i] * Math.min(1, t * 7) * (1 - t) * (1 - t);
+      let alpha = this.alpha0[i] * Math.min(1, t * 7) * (1 - t) * (1 - t);
+      if (cam) {
+        const d = Math.hypot(p[i * 4] - cam.x, p[i * 4 + 1] - cam.y, p[i * 4 + 2] - cam.z);
+        alpha *= sprayNearK(d);
+        size = Math.min(size, sprayMaxSize(d));
+      }
+      p[i * 4 + 3] = size;
+      v[i * 4 + 3] = alpha;
     }
     this.aP.needsUpdate = true;
     this.aV.needsUpdate = true;

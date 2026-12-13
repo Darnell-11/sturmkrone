@@ -303,6 +303,7 @@ describe('Ankerglück-Nähte (seit 4.9.8a-Hotfix: ebene Stützmauern, keine Antr
     expect(f).not.toMatch(/interface RetainEnd|retainJoin|bandFloor|endReach/);
     expect(f).not.toMatch(/S\.c0 = |S\.c1 = /);
     expect(f).toMatch(/function clipPiece/);
-    expect(f).toMatch(/const x0 = first && !S\.cut0 \? 0\.5 : 0/);
+    // 4.9.8a-Rescue: offene Enden 0,5 m Überstand, geschnittene Enden bündig bzw. nur bis an die Wange (`ov0`, gemessen in `clipPiece`)
+    expect(f).toMatch(/const x0 = first \? \(S\.cut0 \? S\.ov0 \?\? 0 : 0\.5\) : 0/);
   });
 });

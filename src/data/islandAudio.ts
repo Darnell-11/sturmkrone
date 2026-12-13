@@ -6,7 +6,7 @@
  * `audio/islandSoundscape.ts` spielt sie ab; neue Insel = neuer Eintrag in `ISLAND_AUDIO` (Küste als Polygon in Inselkoordinaten).
  * Alle Klänge kommen aus `public/audio/498a/` (ElevenLabs) bzw. den geschützten 4.9.6b-Aufnahmen – nie aus Web-Audio-Synthese.
  */
-import { ANKER_NPC, ANKER_PIERS, ANKER_SINGLE_LOTS, ANKER_SPOTS, ankerCoastline, pointInPoly, type P2 } from './ankerIsland';
+import { ANKER_PIERS, ANKER_SINGLE_LOTS, ANKER_SPOTS, SMITHY_ANVIL, ankerCoastline, pointInPoly, type P2 } from './ankerIsland';
 
 /** Brandungs-Blende landeinwärts (m ab der Wasserlinie): bis `full` voll, bis `zero` auf 0, Tiefpass 18 kHz → 1,2 kHz */
 export const COAST_FADE = Object.freeze({ full: 18, zero: 65, hzNear: 18000, hzFar: 1200 });
@@ -80,6 +80,8 @@ function lotPoint(id: string, lx: number, lz: number): [number, number] {
   return [l.x + lx * c + lz * s, l.z - lx * s + lz * c];
 }
 const TAV = lot('taverne'), KATH = lot('kathedrale'), SCHMIEDE = lot('schmiede');
+/** 4.9.8a-Rescue: der Amboss der neuen Schmiede (dieselbe Quelle wie der Bau) */
+const ANVIL = lotPoint('schmiede', SMITHY_ANVIL.lx, SMITHY_ANVIL.lz);
 /** Kaminfeuer der Taverne: Steinkamin an der rechten Wand (lokal x ≈ 7,2, z = 2,2 – wie `tavern()` in ankerHeroes.ts) */
 const KAMIN = lotPoint('taverne', 7.2, 2.2);
 /** Glockenturm über dem Westportal der Kathedrale (vordere Schmalseite) */
@@ -95,8 +97,8 @@ export const ANKERGLUECK_AUDIO: IslandSoundManifest = {
   emitters: [
     // Markt: Löwenbrunnen (Schleife) – plätschert hörbar bis gut 30 m
     { id: 'brunnen', sound: 'z.fountain', x: ANKER_SPOTS.brunnen[0], z: ANKER_SPOTS.brunnen[1], dy: 0.8, r: 32, gain: 0.9, prio: 1 },
-    // Schmiede: Amboss-Schläge von Grete und Bodo (am Tag)
-    { id: 'amboss', sound: 'z.anvil', x: (ANKER_NPC.grete[0] + ANKER_NPC.bodo[0]) / 2, z: (ANKER_NPC.grete[1] + ANKER_NPC.bodo[1]) / 2, dy: 1, r: 48, gain: 0.75, every: [1.2, 3.4], time: 'tag', prio: 1 },
+    // Schmiede: Bodos Amboss-Schläge (am Tag); 4.9.8a-Rescue: genau am Amboss (`SMITHY_ANVIL`, Bahn 1 m über dem Boden = Amboss-Bahn)
+    { id: 'amboss', sound: 'z.anvil', x: ANVIL[0], z: ANVIL[1], dy: 1, r: 48, gain: 0.75, every: [1.2, 3.4], time: 'tag', prio: 1 },
     // Taverne: Kaminfeuer im Raum (3D) und der Schankraum, draußen gedämpft durch die Wände
     { id: 'kamin', sound: 'z.fire', x: KAMIN[0], z: KAMIN[1], dy: 0.6, r: 14, gain: 1, room: 'taverne', outside: 0.15, prio: 1 },
     { id: 'schankraum', sound: 'z.tavern', x: TAV.x, z: TAV.z, dy: 1.5, r: 26, gain: 0.85, room: 'taverne', outside: 0.32, prio: 1 },

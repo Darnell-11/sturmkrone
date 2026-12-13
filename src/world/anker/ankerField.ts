@@ -189,6 +189,12 @@ export interface AnkerFloor {
   wall: boolean;
   /** 4.9.8a-Polish: geneigter Boden – Höhe = y + gx · x + gz · z (Mauerbänder folgen dem Hang ohne Stufen); 0 = eben */
   gx: number; gz: number;
+  /**
+   * 4.9.8a-Rescue: Reichweite (m), in der das Absenken das Gelände außerhalb des Vielecks mitnimmt (Standard `SINK_REACH`). Die Steintreppe der
+   * Schmiede nutzt 0,35 m (nur unter den Wangen): mit voller Reichweite senkte jede tiefere Stufe das Gelände neben der Treppe um weitere
+   * 0,18 m (Kaskade von Stufe zu Stufe), die Hangmauer daneben verlor ihre Stufe und endete 39 cm vor der Wange
+   */
+  reach?: number;
 }
 /** Höhe eines Bodens an einer Stelle (eben oder geneigt) */
 export function floorY(F: AnkerFloor, lx: number, lz: number): number { return F.y + F.gx * lx + F.gz * lz; }
@@ -213,20 +219,34 @@ function floorsNear(lx: number, lz: number): AnkerFloor[] | undefined {
   }
   return floorGrid.get(fkey(Math.floor(lx / FLOOR_CELL), Math.floor(lz / FLOOR_CELL)));
 }
-export function addAnkerFloor(poly: readonly (readonly [number, number])[], y: number, opt?: { sink?: boolean; wall?: boolean; gx?: number; gz?: number }) {
+export function addAnkerFloor(poly: readonly (readonly [number, number])[], y: number, opt?: { sink?: boolean; wall?: boolean; gx?: number; gz?: number; reach?: number }) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const [x, z] of poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
   const F: AnkerFloor = { poly, y, x0, x1, z0, z1, sink: opt?.sink ?? true, wall: opt?.wall ?? false, gx: opt?.gx ?? 0, gz: opt?.gz ?? 0 };
+  if (opt?.reach !== undefined) F.reach = opt.reach;
   floors.push(F);
   return F;
 }
-/** 4.9.8a-Final: Böden entfernen (Mauerstreifen entfernter Stützmauer-Stücke) */
+/** 4.9.8a-Rescue: Böden wieder austragen (schwebende Fundamentstreifen, `dropFloatingAprons`) */
 export function dropAnkerFloors(drop: ReadonlySet<AnkerFloor>): void {
   if (!drop.size) return;
   let w = 0;
   for (let r = 0; r < floors.length; r++) if (!drop.has(floors[r])) floors[w++] = floors[r];
   floors.length = w;
   floorGridN = -1;
+}
+/** 4.9.8a-Rescue: höchster begehbare Boden (kein Mauerband) an einer Stelle, der tiefer als `below` liegt; NaN = keiner */
+export function ankerFloorBelow(lx: number, lz: number, below: number): number {
+  const near = floorsNear(lx, lz);
+  let by = NaN;
+  if (!near) return by;
+  for (let k = 0; k < near.length; k++) {
+    const F = near[k];
+    if (F.wall || !(lx >= F.x0 && lx <= F.x1 && lz >= F.z0 && lz <= F.z1)) continue;
+    const y = floorY(F, lx, lz);
+    if (y < below && !(y <= by) && inPoly(F.poly, lx, lz)) by = y;
+  }
+  return by;
 }
 /** 4.9.6e-Fix: Böden, unter denen das Gelände abgesenkt wird (ohne Mauerstreifen) – für die Grubenmauern */
 export function ankerSinkFloors(): readonly AnkerFloor[] { return floors.filter((F) => F.sink && !F.wall); }
@@ -285,6 +305,10 @@ const SINK_DEPTH = 0.1;
  * Domtreppe und an den Türpodesten). Größere Stufen nehmen jetzt Stützmauern auf (`floorWallSteps`), deren Decksteine die Zellen decken.
  */
 const SINK_SOFT = 0.4;
+/** 4.9.8a-Rescue: Tiefe der Außenkanten von Fundamentstreifen und Decksteinen der Stützmauern (m; vorher 1,1) */
+export const BAND_SKIRT = 1.25;
+/** 4.9.8a-Rescue: so tief darf das Gelände unter Mauer-Decksteinen neben einer Treppe sinken (5 cm über der Unterkante ihrer Außenkante) */
+const WALL_SKIRT = BAND_SKIRT - 0.05;
 
 /**
  * Gelände unter Böden (Arkaden, Patios, Innenräume, Podeste) und Treppen absenken – nach dem Bau der Stadt, VOR dem Geländenetz. Ein Höhenfeld
@@ -301,13 +325,14 @@ export function sinkAnkerGround(covered: (lx: number, lz: number) => boolean = (
   const R = SINK_REACH;
   for (const F of floors) {
     if (!F.sink) continue;
-    const i0 = Math.max(0, Math.ceil(F.x0 - R - f.x0)), i1 = Math.min(f.nx - 1, Math.floor(F.x1 + R - f.x0));
-    const j0 = Math.max(0, Math.ceil(F.z0 - R - f.z0)), j1 = Math.min(f.nz - 1, Math.floor(F.z1 + R - f.z0));
+    const r = F.reach ?? R;
+    const i0 = Math.max(0, Math.ceil(F.x0 - r - f.x0)), i1 = Math.min(f.nx - 1, Math.floor(F.x1 + r - f.x0));
+    const j0 = Math.max(0, Math.ceil(F.z0 - r - f.z0)), j1 = Math.min(f.nz - 1, Math.floor(F.z1 + r - f.z0));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       // nur wo das Gelände (samt Pflaster-Schicht) den Boden wirklich überragt – Terrassenränder und ebene Höfe bleiben unberührt
       if (f.h[j * f.nx + i] * 0.01 + COB_LIFT <= F.y + 0.005) continue;
       const d = polyDist(F.poly, f.x0 + i, f.z0 + j);
-      if (d <= 0) cap(i, j, F.y - SINK_DEPTH); else if (d <= R) capOut(i, j, F.y - SINK_DEPTH);
+      if (d <= 0) cap(i, j, F.y - SINK_DEPTH); else if (d <= r) capOut(i, j, F.y - SINK_DEPTH);
     }
   }
   for (const s of ANKER_STAIRS) {
@@ -320,7 +345,15 @@ export function sinkAnkerGround(covered: (lx: number, lz: number) => boolean = (
       // unter den Stufen knapp unter der Rampe, daneben und an den Enden höchstens auf Rampenhöhe (die Tritte liegen nie darunter)
       const inside = l > 0 && l < s.len && o <= s.hw + 0.05;
       const yr = s.ay + (s.by - s.ay) * clamp(l / s.len, 0, 1);
-      if (inside) cap(i, j, yr - SINK_DEPTH); else capOut(i, j, yr);
+      if (inside) { cap(i, j, yr - SINK_DEPTH); continue; }
+      // 4.9.8a-Rescue: der erste Punkt neben der Wange liegt unter den Decksteinen einer Mauer, die an der Treppe endet (Terrassenmauer quer
+      // zum Lauf): die Decksteine decken ihn, die Stirn der Mauer schließt zur Treppe – sein Dreieck kippte sonst bis 0,8 m über die Stufenkante
+      // (Pflaster-Buckel an der Gassentreppe beim grünen Haus). Höchstens `WALL_SKIRT` unter die Decksteine: so tief reicht ihre Außenkante.
+      if (l > 0 && l < s.len && o <= s.hw + 1.05) {
+        const W = ankerFloorAt(f.x0 + i, f.z0 + j);
+        if (W && W.wall && floorY(W, f.x0 + i, f.z0 + j) - yr > SINK_SOFT) { cap(i, j, Math.max(yr, floorY(W, f.x0 + i, f.z0 + j) - WALL_SKIRT)); continue; }
+      }
+      capOut(i, j, yr);
     }
   }
   return n;

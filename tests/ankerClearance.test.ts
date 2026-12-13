@@ -5,20 +5,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ANKER_STAIRS, ankerHeight, clearAnkerFloors, fineGround, fineMask, setAnkerFine, settleAnkerGround, sinkAnkerGround } from '../src/world/anker/ankerField';
-import { Batch, Modules, seededOf } from '../src/world/anker/ankerGeo';
-import { ankerCitySteps, cornerJoin, ringJoin } from '../src/world/anker/ankerCity';
-import { edgeWallSteps, fieldStepSteps, floorWallSteps, fortSteps, pruneRetains } from '../src/world/anker/ankerFort';
-import { heroSteps } from '../src/world/anker/ankerHeroes';
-import { inCathedral } from '../src/world/anker/ankerCathedral';
-import { inLaneCore, laneVeto, propSteps } from '../src/world/anker/ankerProps';
+import { ANKER_STAIRS, ankerHeight, fineGround, type setAnkerFine } from '../src/world/anker/ankerField';
+import { cornerJoin, ringJoin } from '../src/world/anker/ankerCity';
+import { inLaneCore, laneVeto } from '../src/world/anker/ankerProps';
 import type { RetainFoot, StairFoot } from '../src/world/anker/ankerTown';
-import { ANKER_LANES, ANKER_CAPE_PAVE, ANKER_PIRATE_ZONE, ANKER_TERRACES, ANKER_TOWN_BASE, pointInPoly } from '../src/data/ankerIsland';
+import { ANKER_LANES, pointInPoly } from '../src/data/ankerIsland';
+import { buildAnkerOffline } from './helpers/ankerBuild';
 
-const DIR = join(__dirname, '..', 'public', 'assets', 'world', 'harbor_496d', 'anker');
 type P = [number, number];
 type Lot = { id: string; kind: string; x: number; z: number; w: number; d: number; yaw: number; poly: P[] };
-const run = <T>(g: Generator<void, T>): T => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
 const inP = (poly: readonly (readonly [number, number])[], x: number, z: number) => pointInPoly(poly as P[], x, z);
 const segD = (x: number, z: number, a: readonly number[], b: readonly number[]) => {
   const ex = b[0] - a[0], ez = b[1] - a[1], l2 = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / l2));
@@ -49,38 +44,14 @@ let lots: Lot[] = [];
 let inTownZone: (x: number, z: number) => boolean = () => false;
 let fine: ReturnType<typeof setAnkerFine>;
 let SINK: any;
-let BATCH: Batch;
 let propBlockers: any[] = [];
 
 beforeAll(() => {
-  const bin = readFileSync(join(DIR, 'terrain.bin'));
-  fine = setAnkerFine(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength));
-  clearAnkerFloors();
-  const layout = JSON.parse(readFileSync(join(DIR, 'layout.json'), 'utf8'));
-  lots = layout.lots;
-  const sink: any = { blockers: [], decks: [], roofs: [], glows: [], lights: [], smoke: [], ceilings: [], ox: 0, oz: 160, doors: [], flags: [] };
-  const B = new Batch(96), lit = new Batch(96), mod = new Modules(96);
-  run(ankerCitySteps({ b: B, lit, mod, sink, H: ankerHeight, lots, models: [] } as any));
-  const kl = lots.find((l) => l.kind === 'kathedrale')!, kc = Math.cos((kl.yaw * Math.PI) / 180), ks = Math.sin((kl.yaw * Math.PI) / 180);
-  const inKath = (x: number, z: number) => inCathedral((x - kl.x) * kc - (z - kl.z) * ks, (x - kl.x) * ks + (z - kl.z) * kc);
-  const inLot = (x: number, z: number) => { if (inKath(x, z)) return true; for (const l of lots) if (Math.abs(x - l.x) < l.w + l.d && Math.abs(z - l.z) < l.w + l.d && inP(l.poly, x, z)) return true; return false; };
-  const halls = lots.filter((l) => l.kind === 'taverne' || l.kind === 'schmiede');
-  const inHall = (x: number, z: number) => { if (inKath(x, z)) return true; for (const l of halls) if (Math.abs(x - l.x) < l.w + l.d && Math.abs(z - l.z) < l.w + l.d && inP(l.poly, x, z)) return true; return false; };
-  run(edgeWallSteps(B, sink, ankerHeight, layout.lots, inHall));
-  const fort = run(fortSteps(B, sink, ankerHeight, layout));
-  const hero = run(heroSteps(B, new Batch(0), sink, ankerHeight, layout, new Batch(0)));
-  run(floorWallSteps(B, sink, ankerHeight, inLot, inHall));
-  sinkAnkerGround(inLot);
-  inTownZone = (x, z) => !pointInPoly(ANKER_CAPE_PAVE, x, z) && (pointInPoly(ANKER_TOWN_BASE, x, z) || pointInPoly(ANKER_PIRATE_ZONE, x, z) || ANKER_TERRACES.some((t) => pointInPoly(t.poly, x, z)) || fineMask(fine, fine.cob, x, z) > 0);
-  run(fieldStepSteps(B, sink, inTownZone, inLot));
-  const nb = sink.blockers.length;
-  run(propSteps({ B, G: new Batch(0), sink, H: ankerHeight, layout, rnd: seededOf('ankerglueck:props'), inLot, cannons: fort.cannons, anchor: fort.anchor, lanterns: fort.lanterns, bastion: fort.bastion, places: hero.props } as any));
-  propBlockers = sink.blockers.slice(nb);
-  settleAnkerGround();
-  pruneRetains(B, sink);
-  SINK = sink; BATCH = B;
-  R = sink.retains ?? [];
-  doorFeet = sink.stairFeet ?? [];
+  const A = buildAnkerOffline();
+  fine = A.fine; lots = A.lots; inTownZone = A.inTownZone; propBlockers = A.propBlockers;
+  SINK = A.sink;
+  R = A.sink.retains ?? [];
+  doorFeet = A.sink.stairFeet ?? [];
 });
 
 describe('Ankerglück-Bauprüfung (4.9.8a-Hotfix)', () => {
@@ -109,8 +80,8 @@ describe('Ankerglück-Bauprüfung (4.9.8a-Hotfix)', () => {
     expect(bad).toEqual([]);
   });
 
-  it('keine losen Mauerstücke unter 1 m mit zwei offenen Enden', () => {
-    const bad = R.filter((r) => r.first && r.last && r.len < 1).map((r) => `${r.src} ${r.len.toFixed(2)} m bei (${r.line[0][0].toFixed(1)}, ${(r.line[0][1] + 160).toFixed(1)})`);
+  it('keine losen Mauerstücke unter 1 m mit zwei offenen Enden (4.9.8a-Rescue: ein Ende bündig an einer Treppenwange ist kein offenes Ende)', () => {
+    const bad = R.filter((r) => r.first && r.last && !r.cut && r.len < 1).map((r) => `${r.src} ${r.len.toFixed(2)} m bei (${r.line[0][0].toFixed(1)}, ${(r.line[0][1] + 160).toFixed(1)})`);
     expect(bad).toEqual([]);
   });
 
@@ -193,7 +164,7 @@ function inBlocker(b: any, x: number, z: number, pad = 0): boolean {
   return Math.abs(u) < b.hw + pad && Math.abs(v) < b.hd + pad;
 }
 
-describe('Ankerglück 4.9.8a-Final: Treppen, Wege, lose Platten', () => {
+describe('Ankerglück 4.9.8a-Final: Treppen und Wege', () => {
   it('Treppen-Zahl, Lage und Ausrichtung gleich dem Stand vor 4.9.8a-Polish (5cdcef8): 57 Haustreppen mit 182 Stufen, 7 Gassentreppen', () => {
     const now = (SINK.doors as any[]).filter((d) => d.steps > 0);
     expect(now.length).toBe(FIX.doors.length);
@@ -242,9 +213,5 @@ describe('Ankerglück 4.9.8a-Final: Treppen, Wege, lose Platten', () => {
     const bad = propBlockers.filter((b) => b.r < 3 && inLaneCore(b.x - SINK.ox, b.z - SINK.oz, b.hw !== undefined ? Math.min(b.hw, b.hd) : b.r)).map((b) => [+(b.x - SINK.ox).toFixed(1), +(b.z - SINK.oz).toFixed(1), b.r]);
     expect(bad).toEqual([]);
     expect(laneVeto.count).toBeGreaterThan(0);
-  });
-
-  it('keine losen Platten mehr: ein zweiter Prüflauf gegen das fertige Gelände findet kein Stück ohne Stufe und keinen schwebenden Streifen', () => {
-    expect(pruneRetains(BATCH, SINK)).toEqual({ pieces: 0, aprons: 0 });
   });
 });

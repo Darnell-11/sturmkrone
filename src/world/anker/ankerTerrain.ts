@@ -8,14 +8,13 @@ import { BufferAttribute, BufferGeometry, Group, Mesh, type Material } from 'thr
 import { ANKER_BAKED } from '../../data/ankerBaked';
 import { ANKER_PIRATE_ZONE, ANKER_SPOTS, fbm, pointInPoly } from '../../data/ankerIsland';
 import { ANKER_STAIRS, COB_LIFT, type AnkerFine } from './ankerField';
+import { pushClosedCell, pushUnderbody, type MeshLists } from '../islandBaugrund';
 
 const TILE = 64;
 /** Wasserlinie: tiefer als das zeichnet der Grund nicht (cm) */
 const SEA_CUT = -260;
 /** 4.9.6e-Fix: Unterkante des Felsrumpfs (m) */
 const HULL_FLOOR = -24;
-/** Ecken einer Feldzelle in der Reihenfolge a (i, j), b (i+1, j), c (i, j+1), d (i+1, j+1) */
-const CELL_CORNERS: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [0, 1], [1, 1]];
 
 function finish(pos: number[], nor: number[] | null, idx: number[], extra?: { col?: number[]; uv?: number[] }): BufferGeometry {
   const g = new BufferGeometry();
@@ -267,7 +266,7 @@ export function* ankerTerrainSteps(f: AnkerFine, m: AnkerTerrainMats): Generator
     const i1 = Math.min(nx - 1, ti + TILE), j1 = Math.min(nz - 1, tj + TILE);
     // ---- Grund ----
     vid.fill(-1);
-    const pos: number[] = [], nor: number[] = [], col: number[] = [], idx: number[] = [];
+    const pos: number[] = [], nor: number[] = [], col: number[] = [], idx: number[] = [], lists: MeshLists = { pos, nor, col, idx };
     const v = (i: number, j: number): number => {
       const q = (j - tj) * (TILE + 1) + (i - ti);
       if (vid[q] >= 0) return vid[q];
@@ -285,12 +284,10 @@ export function* ankerTerrainSteps(f: AnkerFine, m: AnkerTerrainMats): Generator
       if (Math.max(h[k], h[k + 1], h[k + nx], h[k + nx + 1]) <= SEA_CUT) continue;
       // 4.9.6e-Fix: Zellen quer über einer Stützmauer decken Fundamentstreifen und Decksteine (`edgeWallSteps`)
       if (f.skip[k]) {
-        // 4.9.8a-Polish: Sicherheitsnetz – die Zelle bleibt als ebene Platte 3 cm unter ihrem tiefsten Eckpunkt liegen. Sie ragt nie vor eine
-        // Mauer (tiefer als beide Seiten), schließt aber jeden Rest, den Streifen, Decksteine oder Treppen nicht decken: vorher sah man dort
-        // durch das Gelände bis auf den türkisen Meeresgrund (Treppenenden, Knick der Korsarenstiege, Kaikanten)
-        const y = Math.min(h[k], h[k + 1], h[k + nx], h[k + nx + 1]) * 0.01 - 0.03, b = pos.length / 3, t = groundTintAt(f, i, j);
-        for (const [di, dj] of CELL_CORNERS) { pos.push(x0 + i + di, y, z0 + j + dj); nor.push(0, 1, 0); col.push(t[0], t[1], t[2]); }
-        idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+        // 4.9.8a-Polish: die Zelle bleibt als ebene Platte 3 cm unter ihrem tiefsten Eckpunkt liegen (ragt nie vor eine Mauer).
+        // 4.9.8a-Rescue: geschlossener Baugrund – dazu Schürzen an allen vier Kanten bis auf die Eckhöhen der Nachbarn; vorher blieb dort ein
+        // senkrechter Spalt, durch den man bis auf den türkisen Meeresgrund sah (`world/islandBaugrund.ts`)
+        pushClosedCell(f, i, j, SEA_CUT, groundTintAt(f, i, j), lists);
         continue;
       }
       const a = v(i, j), b = v(i + 1, j), c = v(i, j + 1), d = v(i + 1, j + 1);
@@ -332,6 +329,13 @@ export function* ankerTerrainSteps(f: AnkerFine, m: AnkerTerrainMats): Generator
       if ((j & 63) === 63) yield;
     }
     if (idx.length) g.add(terrainMesh(finish(pos, nor, idx, { col }), m.sand, 'anker:rumpf', false));
+  }
+  // ---- 4.9.8a-Rescue: dunkle Sicherheitsplatte 2,5 m unter dem festen Land (zweites Netz unter dem geschlossenen Baugrund; Prüfungen
+  // blenden sie aus, um zu zeigen, dass der Baugrund allein dicht ist) ----
+  {
+    const under: MeshLists = { pos: [], nor: [], col: [], idx: [] };
+    if (pushUnderbody(f, under)) g.add(terrainMesh(finish(under.pos, under.nor, under.idx, { col: under.col }), m.sand, 'anker:unterboden', false));
+    yield;
   }
   // ---- Treppen: echte Stufen (Tritt und Stirn) über der Rampe des Felds, dieselben Höhen wie `stairHeight` ----
   {

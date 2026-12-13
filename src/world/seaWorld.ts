@@ -7625,7 +7625,7 @@ export class SeaWorld {
         }
       }
       this.seaSpray.color.copy((this.scene.fog as Fog).color).lerp(SPRAY_WHITE, 0.72).multiplyScalar(0.78 + 0.3 * env.weather.p.light);
-      this.seaSpray.update(frameDt);
+      this.seaSpray.update(frameDt, this.camera.position);
     }
     for (const l of this.lamps) l.scale.setScalar(0.6 + night * 0.7);
     setSiteNight(night);

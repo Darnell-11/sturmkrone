@@ -3,7 +3,7 @@
 // Alles Bruchstein (Poly-Haven-Satz) mit tiefem Fuß: nichts schwebt am Hang.
 import { ANKER_GATE, ANKER_LANES, ANKER_SPOTS, ANKER_TERRACES, ANKER_WALL, pointInPoly, segDist, type P2 } from '../../data/ankerIsland';
 import type { Blocker, Deck } from '../islandGround';
-import { ANKER_STAIRS, addAnkerFloor, ankerFine, ankerHeight, dropAnkerFloors, type AnkerFloor, ankerFloorAt, ankerSinkFloors, fineGround, fineMask, skipAnkerCell, stairHeight, type AnkerFine } from './ankerField';
+import { ANKER_STAIRS, BAND_SKIRT, addAnkerFloor, ankerFine, ankerFloorAt, ankerFloorBelow, dropAnkerFloors, type AnkerFloor, ankerSinkFloors, fineGround, fineMask, skipAnkerCell, stairHeight, type AnkerFine } from './ankerField';
 import { type Batch, type RGB, type V3 } from './ankerGeo';
 import type { AnkerLayout, AnkerSink, RetainFoot } from './ankerTown';
 
@@ -148,7 +148,8 @@ interface RetainRing {
    */
   built?: 'floor' | 'stair';
   /** Durchgang an dieser Kante (Gasse, Haus, Nachbarboden): keine Mauer */
-  open: (mx: number, mz: number, ex: number, ez: number, nx: number, nz: number) => boolean;
+  /** `d` = Stufe innen − außen (m) an dieser Stelle */
+  open: (mx: number, mz: number, ex: number, ez: number, nx: number, nz: number, d: number) => boolean;
   /** 4.9.8a-Hotfix: Freiräume (Treppen, Häuser), an denen die Mauer bündig endet */
   clear?: RetainClear;
 }
@@ -159,6 +160,17 @@ interface RetainPiece {
   kai?: boolean; built?: 'floor' | 'stair'; yIn?: (x: number, z: number) => number; plain?: boolean;
   /** 4.9.8a-Hotfix: Ende an einem Freiraum (Treppe, Haus) – kein Überstand über das Ende hinaus, die Stirn schließt bündig */
   cut0?: boolean; cut1?: boolean;
+  /**
+   * 4.9.8a-Rescue: Breite von Fundamentstreifen (`bLo`, tiefe Seite) und Decksteinen (`bHi`, hohe Seite), Standard `RETAIN.band`. Vor einer
+   * Haustreppe werden nur die Bänder schmaler (sie enden an der Wange) – die Mauer selbst bleibt stehen.
+   */
+  bLo?: number; bHi?: number;
+  /** 4.9.8a-Rescue: die Brüstung endet am Anfang/Ende, die Mauer läuft ohne Brüstung weiter bis an die Treppenwange (Stirn der Brüstung) */
+  parEnd0?: boolean; parEnd1?: boolean;
+  /** 4.9.8a-Rescue: Überstand an einem geschnittenen Ende bis an die Treppenwange (< 0,5 m; fehlt = bündig am Ende) */
+  ov0?: number; ov1?: number;
+  /** 4.9.8a-Rescue: Bandbreite des Nachbarstücks am Anfang/Ende (schmaler: die Stirn des eigenen Bands ab dort schließen) */
+  nLo0?: number; nHi0?: number; nLo1?: number; nHi1?: number;
 }
 
 /**
@@ -174,21 +186,32 @@ export function retainMiter(ax: number, az: number, bx: number, bz: number): P |
 }
 
 /**
- * 4.9.8a-Hotfix: Freiraum-Regeln der Stützmauern. Haustreppen (Podest, Stufen, Wangen, Geländer: `sink.stairFeet`) sind ganz frei – weder Mauer
- * noch Band ragt hinein; Gassentreppen (`ANKER_STAIRS`) und Häuser frei von der Mauerlinie (ihre Bänder liegen unter den Stufen bzw. im Sockel).
- * Vorher liefen Terrassen- und Bodenmauern quer durch Treppen und Geländer und standen als Steinkästen vor Fassaden.
+ * 4.9.8a-Hotfix: Freiraum-Regeln der Stützmauern. Haustreppen (Podest, Stufen, Wangen, Geländer: `sink.stairFeet`), Gassentreppen
+ * (`ANKER_STAIRS`) und Häuser bleiben frei von der Mauerlinie. 4.9.8a-Rescue: nur noch die Mauer selbst (Front, Brüstung) endet an der Treppe –
+ * auf den Zentimeter an der Wange (`RETAIN_CUT`); Fundamentstreifen und Decksteine werden davor schmaler (`stair`). Vorher fiel jedes Mauerstück
+ * weg, dessen 1,45-m-Band eine Haustreppe berührte, und die Schnitte lagen im 0,5-m-Raster (Lücken bis 0,5 m neben der Wange).
  */
 export interface RetainClear {
-  /** Punkt in einer Haustreppe (mit Rand) */
-  door: (x: number, z: number) => boolean;
-  /** Punkt auf einer Gassentreppe oder in einem Haus (für die Mauerlinie) */
+  /** Punkt in einer Haustreppe; `m` = Rand außerhalb des Grundrisses (Standard 6 cm) */
+  door: (x: number, z: number, m?: number) => boolean;
+  /** Punkt auf einer Gassentreppe oder tief in einem Haus (für die Mauerlinie) */
   line: (x: number, z: number) => boolean;
+  /** 4.9.8a-Rescue: Punkt auf einer Gassentreppe (für die Mauerlinie; dort bleibt das Gelände als Rampe unter den Stufen) */
+  lane: (x: number, z: number) => boolean;
+  /** 4.9.8a-Rescue: Punkt in einer Haustreppe samt Wangen und Geländer (für die Bänder) */
+  stair: (x: number, z: number) => boolean;
   /**
    * Punkt der Mauerlinie (Richtung u) liegt schon auf einer gebauten Mauer, die mindestens so hoch (`top`) und so tief (`low`) reicht –
    * dieselbe Kante zweier Nachbarflächen bekam sonst zwei Mauern 0 – 14 cm auseinander (lose Scheibe neben der Mauer)
    */
   occ: (x: number, z: number, ux: number, uz: number, top: number, low: number) => boolean;
 }
+/**
+ * 4.9.8a-Rescue: Abstände an Treppen (m). `door`: die Mauerlinie endet 1 cm vor dem Grundriss der Haustreppe (= 3 cm vor der Wange);
+ * `lane`: Gassentreppen wie im Hotfix 5 cm innerhalb der Tritte (die Mauerstirn deckt die Fuge); `band`: Bänder bleiben 2 cm vor jeder Haustreppe; `min`: kürzester Mauerrest
+ * zwischen zwei Treppen; `fine`: Abtastung der Linie, danach Halbierung auf unter 1 cm
+ */
+export const RETAIN_CUT = { door: 0.01, lane: -0.05, band: 0.02, min: 0.35, fine: 0.05 } as const;
 export function retainClear(sink: AnkerSink, inLot: (x: number, z: number) => boolean, ownStair?: number): RetainClear {
   const feet = (sink.stairFeet ?? []).map((s) => {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -196,19 +219,23 @@ export function retainClear(sink: AnkerSink, inLot: (x: number, z: number) => bo
     return { poly: s.poly, x0: x0 - 0.06, x1: x1 + 0.06, z0: z0 - 0.06, z1: z1 + 0.06 };
   });
   const lane = ANKER_STAIRS.map((s, k) => ({ k, s, ux: (s.bx - s.ax) / s.len, uz: (s.bz - s.az) / s.len }));
+  const door = (x: number, z: number, m = 0.06) => {
+    for (const f of feet) if (x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 && polyDepth(f.poly, x, z) > -m) return true;
+    return false;
+  };
+  const inLane = (x: number, z: number, w: number, e: number) => {
+    for (const q of lane) {
+      if (q.k === ownStair) continue;
+      const px = x - q.s.ax, pz = z - q.s.az, l = px * q.ux + pz * q.uz, o = Math.abs(px * -q.uz + pz * q.ux);
+      if (l > e && l < q.s.len - e && o < q.s.hw + w) return true;
+    }
+    return false;
+  };
   return {
-    door: (x, z) => {
-      for (const f of feet) if (x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 && polyDepth(f.poly, x, z) > -0.06) return true;
-      return false;
-    },
-    line: (x, z) => {
-      for (const q of lane) {
-        if (q.k === ownStair) continue;
-        const px = x - q.s.ax, pz = z - q.s.az, l = px * q.ux + pz * q.uz, o = Math.abs(px * -q.uz + pz * q.ux);
-        if (l > 0.05 && l < q.s.len - 0.05 && o < q.s.hw - 0.05) return true;
-      }
-      return inLot(x, z) && inLotDeep(inLot, x, z);
-    },
+    door,
+    stair: (x, z) => door(x, z, RETAIN_CUT.band),
+    lane: (x, z) => inLane(x, z, RETAIN_CUT.lane, 0.05),
+    line: (x, z) => inLane(x, z, RETAIN_CUT.lane, 0.05) || (inLot(x, z) && inLotDeep(inLot, x, z)),
     occ: (x, z, ux, uz, top, low) => {
       const R = sink.retains;
       if (!R) return false;
@@ -241,135 +268,179 @@ function inLotDeep(inLot: (x: number, z: number) => boolean, x: number, z: numbe
   return inLot(x + r, z) && inLot(x - r, z) && inLot(x, z + r) && inLot(x, z - r);
 }
 
+/** 4.9.8a-Rescue: schmalstes Band vor einer Treppe, Raster der Bandbreite (m) */
+export const RETAIN_BAND = { min: 0.1, step: 0.05 } as const;
+/** 4.9.8a-Rescue: so weit (m) läuft ein offenes Mauerende bis an eine Haustreppe weiter */
+export const RETAIN_REACH = 0.6;
+
 /**
- * 4.9.8a-Hotfix: einen Mauerabschnitt gegen die Freiräume prüfen und bei Bedarf in 0,5-m-Stücke teilen. Ergebnis: freie Teilstücke (mit
- * `cut0/cut1` an den Schnittstellen) oder null, wenn das ganze Stück frei bleibt.
+ * Einen Mauerabschnitt gegen die Freiräume prüfen. 4.9.8a-Rescue: die Mauer selbst (Front, Brüstung) fehlt nur, wo ihre LINIE in einer Haus-
+ * oder Gassentreppe, tief in einem Haus oder auf einer schon gebauten, gleich hohen Mauer liegt; dort endet sie bündig mit Stirnseite an der
+ * Treppenwange (Schnitt auf unter 1 cm genau). Berührt eine Treppe nur das Band, werden Fundamentstreifen bzw. Decksteine dort schmaler
+ * (`bLo`/`bHi`) – vorher (Hotfix) fiel dann das ganze Mauerstück weg. Ergebnis: die Stücke (gleich breite Nachbarn zusammengefasst) und die
+ * Strecken ohne Mauer, deren Zellen trotzdem aus dem Geländenetz fallen (`skips`: der geschlossene Baugrund schließt die Stufe dort senkrecht).
  */
-function clipPiece(S: RetainPiece, C: RetainClear | undefined): RetainPiece[] {
-  if (!C) return S.first && S.last && Math.hypot(S.p1[0] - S.p0[0], S.p1[1] - S.p0[1]) < 1 ? [] : [S];
-  const RB = RETAIN.band, hs = S.up ? -1 : 1;
-  // belegt: ganz auf einer gebauten Mauer (nicht für verkehrte Stücke, Hochseite unter der Tiefseite: deren Streifen schließt die Terrassenecke)
-  const top = S.yHi + 0.075, low = S.yLo + 0.05, mayOcc = S.yHi > S.yLo;
-  const occ = (a: P, b: P, all: boolean): boolean => {
-    if (!mayOcc) return false;
-    const n = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.2));
-    for (let i = 0; i <= n; i++) {
-      const t = i / n, o = C.occ(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, S.ex, S.ez, top, low);
-      if (o !== all) return o;
-    }
-    return all;
-  };
-  const hit = (a: P, b: P): boolean => {
-    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(2, Math.ceil(L / 0.2));
-    for (let i = 0; i <= n; i++) {
-      const t = i / n, x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
-      if (C.line(x, z)) return true;
-      for (const o of [-RB, -RB / 2, 0, RB / 2, RB]) if (C.door(x + S.nx * hs * o, z + S.nz * hs * o)) return true;
-    }
+export function clipPiece(S: RetainPiece, C: RetainClear | undefined): { pieces: RetainPiece[]; skips: [P, P][] } {
+  const len = (a: P, b: P) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (!C) return { pieces: S.first && S.last && len(S.p0, S.p1) < 1 ? [] : [S], skips: [] };
+  const RB = RETAIN.band, hs = S.up ? -1 : 1, hx = S.nx * hs, hz = S.nz * hs, BD = RETAIN_BAND, CU = RETAIN_CUT;
+  // 4.9.8a-Rescue: ein offenes Ende bis `RETAIN_REACH` vor einer Haustreppe läuft bis in ihren Grundriss weiter – der Schnitt unten setzt die
+  // Stirn dann auf den Zentimeter an die Wange, und die Bänder davor werden schmaler. Der Überstand am Ende scheiterte dort an den
+  // 1,45-m-Bändern (sie berührten die Treppe schon, bevor die Mauerlinie sie erreichte): die Hangmauer neben der Schmiedetreppe endete 39 cm davor
+  if ((S.first && !S.cut0) || (S.last && !S.cut1)) {
+    const bodyIn = (x: number, z: number) => { for (const o of [0, 0.03, 0.06]) if (C.door(x + hx * o, z + hz * o, CU.door)) return true; return false; };
+    const gap = (o: P, sx: number, sz: number): number => { for (let d = 0.02; d <= RETAIN_REACH + 1e-9; d += 0.02) if (bodyIn(o[0] + sx * d, o[1] + sz * d)) return d; return 0; };
+    let p0 = S.p0, p1 = S.p1;
+    if (S.first && !S.cut0) { const d = gap(p0, -S.ex, -S.ez); if (d) p0 = [p0[0] - S.ex * (d + 0.03), p0[1] - S.ez * (d + 0.03)]; }
+    if (S.last && !S.cut1) { const d = gap(p1, S.ex, S.ez); if (d) p1 = [p1[0] + S.ex * (d + 0.03), p1[1] + S.ez * (d + 0.03)]; }
+    if (p0 !== S.p0 || p1 !== S.p1) S = { ...S, p0, p1 };
+  }
+  // Körper der Mauer zur hohen Seite: die Front mit Fuge (6 cm) entscheidet, wo die Mauer steht; die Brüstung (0,44 m) nur, ob sie auf diesem
+  // Stück mitläuft – sonst endete die ganze Mauer dort, wo erst die Brüstung eine schräg anstoßende Treppe berührt (bis 35 cm vor der Wange)
+  const body = 0.06, parBody = RETAIN.parTh + 0.02;
+  const parPt = (x: number, z: number): boolean => {
+    for (const o of [parBody * 0.25, parBody * 0.5, parBody * 0.75, parBody]) if (C.door(x + hx * o, z + hz * o, CU.door)) return true;
     return false;
   };
-  let out: RetainPiece[];
-  if (!hit(S.p0, S.p1) && !occ(S.p0, S.p1, false)) out = [S];
-  else {
-    const L = Math.hypot(S.p1[0] - S.p0[0], S.p1[1] - S.p0[1]), n = Math.max(1, Math.round(L / 0.5));
-    out = [];
-    let prevFree = false;
-    for (let k = 0; k < n; k++) {
-      const a = lerp2(S.p0, S.p1, k / n), b = lerp2(S.p0, S.p1, (k + 1) / n);
-      if (hit(a, b) || occ(a, b, true)) { if (prevFree) { const l = out[out.length - 1]; l.last = true; l.cut1 = true; } prevFree = false; continue; }
-      out.push({ ...S, p0: a, p1: b, first: k === 0 ? S.first : !prevFree, last: k === n - 1 ? S.last : false, cut0: k === 0 ? S.cut0 : !prevFree, cut1: k === n - 1 ? S.cut1 : false });
-      prevFree = true;
+  // belegt: auf einer gebauten Mauer (nicht für verkehrte Stücke, Hochseite unter der Tiefseite: deren Streifen schließt die Terrassenecke)
+  const top = S.yHi + 0.075, low = S.yLo + 0.05, mayOcc = S.yHi > S.yLo;
+  const L = len(S.p0, S.p1), at = (t: number): P => [S.p0[0] + (S.p1[0] - S.p0[0]) * t, S.p0[1] + (S.p1[1] - S.p0[1]) * t];
+  const along = (a: P, b: P, fn: (x: number, z: number) => boolean): boolean => {
+    const n = Math.max(2, Math.ceil(len(a, b) / 0.1));
+    for (let i = 0; i <= n; i++) { const t = i / n; if (fn(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) return true; }
+    return false;
+  };
+  // die Mauer selbst steht hier nicht (Linie oder Körper in einer Treppe, Linie tief im Haus)
+  const wallPt = (x: number, z: number): boolean => {
+    if (C.line(x, z)) return true;
+    for (const o of [0, body * 0.5, body]) if (C.door(x + hx * o, z + hz * o, CU.door)) return true;
+    return false;
+  };
+  const blockedAt = (t: number): boolean => { const [x, z] = at(t); return wallPt(x, z) || (mayOcc && C.occ(x, z, S.ex, S.ez, top, low)); };
+  // freie Breite des Bands auf einer Seite (+1 = hohe Seite): bis vor die erste Treppe (Abtastung ohne die Endpunkte: dort liegt die Wange)
+  const band = (a: P, b: P, side: number): number => {
+    const n = Math.max(2, Math.ceil(len(a, b) / 0.1));
+    for (let o = BD.min; o <= RB + 1e-6; o += BD.step) {
+      for (let i = 0; i <= n; i++) {
+        const t = 0.02 + (0.96 * i) / n, x = a[0] + (b[0] - a[0]) * t + hx * side * o, z = a[1] + (b[1] - a[1]) * t + hz * side * o;
+        if (C.stair(x, z)) return Math.max(BD.min, Math.round((o - BD.step) / BD.step) * BD.step);
+      }
     }
-    // Reste zwischen zwei Schnitten unter 1 m blieben als Steinkasten stehen: weglassen (die Treppe bzw. das Haus deckt die Stufe)
-    const keep: RetainPiece[] = [];
-    for (let i = 0; i < out.length; ) {
-      let j = i, len = 0;
-      for (;;) { len += Math.hypot(out[j].p1[0] - out[j].p0[0], out[j].p1[1] - out[j].p0[1]); if (out[j].last || j === out.length - 1) break; j++; }
-      if (!(len < 1 && (out[i].cut0 || out[j].cut1))) for (let k = i; k <= j; k++) keep.push(out[k]);
+    return RB;
+  };
+  // schneller Weg: keine Treppe im ganzen Bandbereich, kein Haus, keine Doppelmauer
+  const near = along(S.p0, S.p1, (x, z) => {
+    for (const o of [-RB, -RB / 2, 0, RB / 2, RB]) if (C.stair(x + hx * o, z + hz * o)) return true;
+    return wallPt(x, z) || (S.par && parPt(x, z));
+  }) || (mayOcc && along(S.p0, S.p1, (x, z) => C.occ(x, z, S.ex, S.ez, top, low)));
+  const skips: [P, P][] = [];
+  let out: RetainPiece[] = [];
+  const chains: [number, number][] = [];
+  if (!near) { out = [S]; chains.push([0, 0]); }
+  else {
+    // freie Strecken der Linie (Abtastung 5 cm, Ränder halbiert auf < 1 cm). Gesperrt: 1 = Gassentreppe (das Gelände bleibt dort als Rampe
+    // unter den Stufen, wie im Hotfix), 2 = Haustreppe, Haus oder Doppelmauer (die Zellen fallen aus dem Netz, der Baugrund schließt die Stufe)
+    const n = Math.max(2, Math.ceil(L / CU.fine)), blk = new Uint8Array(n + 1);
+    for (let i = 0; i <= n; i++) { const t = i / n, [x, z] = at(t); blk[i] = !blockedAt(t) ? 0 : C.lane(x, z) ? 1 : 2; }
+    const edge = (tf: number, tb: number): number => { for (let k = 0; k < 7; k++) { const m = (tf + tb) / 2; if (blockedAt(m)) tb = m; else tf = m; } return tf; };
+    for (let i = 0; i <= n; ) {
+      if (blk[i] !== 2) { i++; continue; }
+      let j = i;
+      while (j < n && blk[j + 1] === 2) j++;
+      skips.push([at(Math.max(0, (i - 1) / n)), at(Math.min(1, (j + 1) / n))]);
       i = j + 1;
     }
-    out = keep;
+    const free: [number, number, number, number][] = [];
+    for (let i = 0; i <= n; ) {
+      if (blk[i]) { i++; continue; }
+      let j = i;
+      while (j < n && !blk[j + 1]) j++;
+      free.push([i === 0 ? 0 : edge(i / n, (i - 1) / n), j === n ? 1 : edge(j / n, (j + 1) / n), i === 0 ? 0 : blk[i - 1], j === n ? 0 : blk[j + 1]]);
+      i = j + 1;
+    }
+    for (const [ta, tb, kA, kB] of free) {
+      const l = (tb - ta) * L, cutA = ta > 0, cutB = tb < 1;
+      // Reste zwischen zwei Treppen unter 35 cm: keine Mauer (neben einer Haustreppe fallen die Zellen aus dem Netz, der Baugrund schließt die Stufe)
+      if (l < CU.min) { if (kA === 2 || kB === 2) skips.push([at(ta), at(tb)]); continue; }
+      // Teilstrecken mit bzw. ohne Brüstung (Ränder ebenfalls auf < 1 cm halbiert); Brüstungsreste unter 30 cm entfallen
+      const parts: [number, number, boolean][] = [];
+      if (!S.par) parts.push([ta, tb, false]);
+      else {
+        const pAt = (t: number) => { const [x, z] = at(t); return parPt(x, z); };
+        const pEdge = (tf: number, tb2: number): number => { for (let k = 0; k < 7; k++) { const mm = (tf + tb2) / 2; if (pAt(mm)) tb2 = mm; else tf = mm; } return tf; };
+        const pn = Math.max(2, Math.ceil(l / CU.fine));
+        let t0 = ta, on = !pAt(ta);
+        for (let i = 1; i <= pn; i++) {
+          const t = ta + ((tb - ta) * i) / pn, now = !pAt(t);
+          if (now === on) continue;
+          const tPrev = ta + ((tb - ta) * (i - 1)) / pn, cut = on ? pEdge(tPrev, t) : pEdge(t, tPrev);
+          parts.push([t0, cut, on]); t0 = cut; on = now;
+        }
+        parts.push([t0, tb, on]);
+        for (const p of parts) if (p[2] && (p[1] - p[0]) * L < 0.3) p[2] = false;
+      }
+      const c0 = out.length;
+      let cur: RetainPiece | null = null, k = 0;
+      for (const [pa, pb, pr] of parts) {
+        const m = Math.max(1, Math.round(((pb - pa) * L) / 0.5));
+        for (let q = 0; q < m; q++, k++) {
+          const a = at(pa + ((pb - pa) * q) / m), b = at(pa + ((pb - pa) * (q + 1)) / m);
+          const lo = band(a, b, -1), hi = band(a, b, 1);
+          if (cur && cur.bLo === lo && cur.bHi === hi && cur.par === pr) { cur.p1 = b; continue; }
+          const prevP: RetainPiece | null = cur;
+          cur = { ...S, par: pr, p0: a, p1: b, bLo: lo, bHi: hi, first: k === 0 ? (cutA || S.first) : false, last: false, cut0: k === 0 ? (cutA || !!S.cut0) : false, cut1: false, parEnd0: false, parEnd1: false };
+          if (prevP) {
+            prevP.nLo1 = lo; prevP.nHi1 = hi; cur.nLo0 = prevP.bLo; cur.nHi0 = prevP.bHi;
+            // Brüstung endet mitten in der Mauer: Stirn der Brüstung
+            if (prevP.par && !pr) prevP.parEnd1 = true;
+            if (!prevP.par && pr) cur.parEnd0 = true;
+          }
+          out.push(cur);
+        }
+      }
+      cur!.last = cutB || S.last; cur!.cut1 = cutB || !!S.cut1;
+      chains.push([c0, out.length - 1]);
+    }
   }
-  // einzelne Stücke unter 1 m mit zwei offenen Enden (kurze Bodenkanten) stünden als Steinkasten frei: weglassen
-  out = out.filter((T) => !(T.first && T.last && Math.hypot(T.p1[0] - T.p0[0], T.p1[1] - T.p0[1]) < 1));
-  // Überstand an offenen Enden (0,5 m) nur, wo er frei bleibt – sonst endet die Mauer bündig
-  for (const T of out) {
-    if (T.first && !T.cut0 && hit([T.p0[0] - T.ex * 0.5, T.p0[1] - T.ez * 0.5], T.p0)) T.cut0 = true;
-    if (T.last && !T.cut1 && hit(T.p1, [T.p1[0] + T.ex * 0.5, T.p1[1] + T.ez * 0.5])) T.cut1 = true;
+  // einzelne Ketten unter 1 m mit zwei offenen Enden (kurze Bodenkanten ohne Treppe) stünden als Steinkasten frei: weglassen (Gelände bleibt Hang)
+  const keep: RetainPiece[] = [];
+  for (const [c0, c1] of chains) {
+    const A = out[c0], Z = out[c1];
+    let l = 0;
+    for (let k = c0; k <= c1; k++) l += len(out[k].p0, out[k].p1);
+    if (A.first && Z.last && !A.cut0 && !Z.cut1 && l < 1) continue;
+    for (let k = c0; k <= c1; k++) keep.push(out[k]);
   }
-  return out;
+  // Überstand an offenen Enden (0,5 m) nur, wo Mauer und Bänder frei bleiben – sonst endet die Mauer bündig
+  for (const T of keep) {
+    const lo = T.bLo ?? RB, hi = T.bHi ?? RB, free = (a: P, b: P) => !along(a, b, (x, z) => wallPt(x, z) || (T.par && parPt(x, z))) && band(a, b, -1) >= lo && band(a, b, 1) >= hi;
+    // 4.9.8a-Rescue: steht eine Treppe näher als 0,5 m vor dem Ende, reicht der Überstand bis an ihre Wange (vorher endete die Mauer am
+    // Rasterpunkt, bis 35 cm vor der Treppe)
+    const reach = (sx: number, sz: number, o: P): number => {
+      let ok = 0, bad = 0.5;
+      for (let k = 0; k < 7; k++) { const m = (ok + bad) / 2, e: P = [o[0] + sx * m, o[1] + sz * m]; if (sx * T.ex + sz * T.ez > 0 ? free(o, e) : free(e, o)) ok = m; else bad = m; }
+      return ok > 0.02 ? ok : 0;
+    };
+    if (T.first && !T.cut0 && !free([T.p0[0] - T.ex * 0.5, T.p0[1] - T.ez * 0.5], T.p0)) { T.cut0 = true; T.ov0 = reach(-T.ex, -T.ez, T.p0); }
+    if (T.last && !T.cut1 && !free(T.p1, [T.p1[0] + T.ex * 0.5, T.p1[1] + T.ez * 0.5])) { T.cut1 = true; T.ov1 = reach(T.ex, T.ez, T.p1); }
+  }
+  return { pieces: keep, skips };
 }
 
-interface RetainParts { s0: Map<string, number>; s1: Map<string, number>; sA0: Map<string, number> | null; sA1: Map<string, number> | null; own: AnkerFloor[]; apronFloor: AnkerFloor | null; parBlock: object | null; hs: [number, number]; q: [P, P] }
-const RETAIN_PARTS = new WeakMap<RetainFoot, RetainParts>();
-/** 4.9.8a-Final: Grenzen für `pruneRetains` (m): Mindest-Stufe im fertigen Gelände, Höhe eines schwebenden Fundamentstreifens */
-export const RETAIN_PRUNE = { step: 0.25, front: 0.2, float: 0.3, probe: 0.35 } as const;
-
-/**
- * 4.9.8a-Final: nach dem Absenken und `settleAnkerGround` – jedes Stützmauer-Stück gegen das FERTIGE Gelände prüfen. Stücke ohne echte Stufe
- * (beide Seiten gleich hoch, Front unter 20 cm) lagen als lose Platten im Pflaster und gehen ganz weg (Netz, Böden, Brüstungs-Blocker);
- * Fundamentstreifen über fallendem Gelände (Platte in der Luft) gehen allein weg, die Front reicht ohnehin bis unter den Grund.
- * Treppen werden nie angefasst. Liefert die Zahl entfernter Stücke und Streifen.
- */
-export function pruneRetains(B: Batch, sink: AnkerSink): { pieces: number; aprons: number } {
-  // jede Entfernung ändert die Laufhöhe der Nachbarn (ihre Streifen sind Böden): bis zu drei Durchgänge
-  const sum = { pieces: 0, aprons: 0 };
-  for (let pass = 0; pass < 3; pass++) {
-    const r = pruneOnce(B, sink);
-    sum.pieces += r.pieces; sum.aprons += r.aprons;
-    if (!r.pieces && !r.aprons) break;
-  }
-  return sum;
-}
-function pruneOnce(B: Batch, sink: AnkerSink): { pieces: number; aprons: number } {
-  const R = sink.retains;
-  if (!R?.length) return { pieces: 0, aprons: 0 };
-  const P = RETAIN_PRUNE, drop = new Set<AnkerFloor>(), dropB = new Set<object>(), keep: RetainFoot[] = [];
-  const at = (x: number, z: number) => { const h = ankerHeight(x, z); return Number.isFinite(h) ? h : NaN; };
-  const avg = (v: number[]) => { const ok = v.filter((x) => Number.isFinite(x)); return ok.length ? ok.reduce((a, b) => a + b, 0) / ok.length : NaN; };
-  let pieces = 0, aprons = 0;
-  // erst alle Urteile (die eigenen Streifen zählen zur Laufhöhe – darum außerhalb der Bänder messen), dann entfernen
-  const verdict: [RetainFoot, RetainParts, number][] = [];
-  for (const r of R) {
-    const parts = RETAIN_PARTS.get(r);
-    if (!parts || r.sea) { verdict.push([r, parts!, 0]); continue; }
-    const [o0, o1, n1, n0] = r.poly, [hx, hz] = parts.hs, k = P.probe;
-    const hi = [at(n0[0] + hx * k, n0[1] + hz * k), at(n1[0] + hx * k, n1[1] + hz * k), at((n0[0] + n1[0]) / 2 + hx * k, (n0[1] + n1[1]) / 2 + hz * k)];
-    const lo = [at(o0[0] - hx * k, o0[1] - hz * k), at(o1[0] - hx * k, o1[1] - hz * k), at((o0[0] + o1[0]) / 2 - hx * k, (o0[1] + o1[1]) / 2 - hz * k)];
-    const mh = avg(hi), ml = avg(lo), cap = r.cap ?? r.top;
-    let v = 0;
-    if (r.src !== 'stair' && (cap - r.low < P.front || (Number.isFinite(mh) && Number.isFinite(ml) && mh - ml < P.step))) v = 2;
-    else if (r.apron && parts.sA0 && parts.sA1 && Number.isFinite(Math.min(...lo.filter(Number.isFinite))) && r.low - Math.min(...lo.filter(Number.isFinite)) > P.float) v = 1;
-    verdict.push([r, parts, v]);
-  }
-  for (const [r, parts, v] of verdict) {
-    if (v === 2) {
-      B.collapse(parts.s0, parts.s1);
-      for (const F of parts.own) drop.add(F);
-      if (parts.parBlock) dropB.add(parts.parBlock);
-      pieces++;
-      continue;
-    }
-    if (v === 1) {
-      B.collapse(parts.sA0!, parts.sA1!);
-      if (parts.apronFloor) drop.add(parts.apronFloor);
-      r.apron = false;
-      r.poly = [parts.q[0], parts.q[1], r.poly[2], r.poly[3]];
-      aprons++;
-    }
-    keep.push(r);
-  }
-  sink.retains = keep;
-  if (dropB.size) { let w = 0; for (const b of sink.blockers) if (!dropB.has(b)) sink.blockers[w++] = b; sink.blockers.length = w; }
-  dropAnkerFloors(drop);
-  return { pieces, aprons };
+/** 4.9.8a-Rescue: einen Abschnitt prüfen und bauen – freie Stücke als Mauer, die Strecken ohne Mauer nur aus dem Geländenetz nehmen */
+function buildRetain(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece, C: RetainClear | undefined): void {
+  const { pieces, skips } = clipPiece(S, C);
+  for (const [a, b] of skips) skipAcross(f, a, b, S.nx, S.nz);
+  for (const T of pieces) retainPiece(B, sink, f, T);
 }
 
 function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): void {
   const RB = RETAIN.band, { p0, p1, ex, ez, nx, nz, up, yHi, yLo, par, first, last, built } = S, kai = !!S.kai;
+  // 4.9.8a-Rescue: Bandbreiten je Stück (vor Treppen schmaler)
+  const bL = S.bLo ?? RB, bH = S.bHi ?? RB;
   const hs = up ? -1 : 1, hx = nx * hs, hz = nz * hs;
   // Abschnitte überlappen an Ecken leicht (sonst Keile ohne Deckung); 4.9.8a-Hotfix: an Freiraum-Schnitten bündig (kein Überstand in die Treppe)
-  const x0 = first && !S.cut0 ? 0.5 : 0, x1 = last && !S.cut1 ? 0.5 : 0;
+  const x0 = first ? (S.cut0 ? S.ov0 ?? 0 : 0.5) : 0, x1 = last ? (S.cut1 ? S.ov1 ?? 0 : 0.5) : 0;
   const q0: P = [p0[0] - ex * x0, p0[1] - ez * x0], q1: P = [p1[0] + ex * x1, p1[1] + ez * x1];
   // 4.9.6e-Fix: liegt vor der Mauer Wasser (tiefster Feldpunkt im Fundamentstreifen unter −0,3 m: Kaimauer), liegt der Streifen unter
   // Wasser (knapp darüber schwebte er als grauer Streifen); vor Strand bleibt er auf dem Sand
@@ -379,19 +450,18 @@ function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): v
   const yC = yHi + 0.075, yA = sea ? Math.min(yLo + 0.05, -0.45) : yLo + 0.05, yF = Math.min(yLo, yA) - 0.8, yTop = par ? yHi + RETAIN.parapet : yC;
   // über tieferem Gelände folgt die Mauerkrone einer Treppe ihrer Neigung (sonst stünde sie halb über, halb unter den Stufen)
   const slope = built === 'stair' && up && !!S.yIn, t0 = slope ? S.yIn!(q0[0], q0[1]) + 0.045 : yTop, t1 = slope ? S.yIn!(q1[0], q1[1]) + 0.045 : yTop;
-  const H0: P = [q0[0] + hx * RB, q0[1] + hz * RB], H1: P = [q1[0] + hx * RB, q1[1] + hz * RB];
-  const L0: P = [q0[0] - hx * RB, q0[1] - hz * RB], L1: P = [q1[0] - hx * RB, q1[1] - hz * RB];
+  const H0: P = [q0[0] + hx * bH, q0[1] + hz * bH], H1: P = [q1[0] + hx * bH, q1[1] + hz * bH];
+  const L0: P = [q0[0] - hx * bL, q0[1] - hz * bL], L1: P = [q1[0] - hx * bL, q1[1] - hz * bL];
   // innen ein Belag: die tiefe bzw. hohe Seite innen deckt er selbst
   const apron = !built || up, coping = !built || !up;
-  // 4.9.8a-Final: Stände des Netzes und eigene Böden merken – `pruneRetains` entfernt nach dem Absenken sinnlose Stücke oder schwebende Streifen
-  const s0 = B.snap(), own: AnkerFloor[] = [];
-  let sA0: Map<string, number> | null = null, sA1: Map<string, number> | null = null, apronFloor: AnkerFloor | null = null, parBlock: object | null = null;
   // Mauerfront zur tiefen Seite
   B.tint(kai ? STONE_D : STONE);
   B.quad('stein', [q0[0], yF, q0[1]], [q1[0], yF, q1[1]], [q1[0], t1, q1[1]], [q0[0], t0, q0[1]], -hx, 0, -hz);
-  // Fundamentstreifen (tiefe Seite) und Decksteine (hohe Seite)
+  // Fundamentstreifen (tiefe Seite) und Decksteine (hohe Seite); 4.9.8a-Rescue: Stände merken – `dropFloatingAprons` nimmt Streifen weg,
+  // unter die später ein tieferer Boden kam (Patio-Platte)
+  const sA0 = B.snap();
+  let apronFloor: AnkerFloor | null = null;
   if (apron) {
-    sA0 = B.snap();
     // auf Pflaster liegt der Streifen als Pflaster (gleiche Weltkoordinaten-UV wie das Gelände) – helle Steinbänder lasen sich als lose Platten
     const am: P = [(L0[0] + L1[0] + q0[0] + q1[0]) / 4, (L0[1] + L1[1] + q0[1] + q1[1]) / 4];
     if (fineMask(f, f.cob, am[0], am[1]) > 0) { B.tint([1, 1, 1]); B.quad('pflaster', [L0[0], yA, L0[1]], [q0[0], yA, q0[1]], [q1[0], yA, q1[1]], [L1[0], yA, L1[1]], 0, 1, 0, [L0[0] / 3, L0[1] / 3, q0[0] / 3, q0[1] / 3, q1[0] / 3, q1[1] / 3, L1[0] / 3, L1[1] / 3]); B.tint(STONE_D); }
@@ -399,20 +469,25 @@ function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): v
     // jeder sichtbare Streifen ist ebener Boden; unter Wasser nur ein schmaler Saum vor der Front (dort hing die Kaihöhe sonst in der Luft)
     if (!sea) apronFloor = addAnkerFloor([L0, q0, q1, L1], yA, { sink: false, wall: true });
     else apronFloor = addAnkerFloor([[q0[0] - hx * 0.15, q0[1] - hz * 0.15], q0, q1, [q1[0] - hx * 0.15, q1[1] - hz * 0.15]], yA, { sink: false, wall: true });
-    own.push(apronFloor);
     // Außenkante bis in den Grund: am fallenden Hang schwebt der Streifen sonst
-    B.quad('stein', [L0[0], yA - 1.1, L0[1]], [L1[0], yA - 1.1, L1[1]], [L1[0], yA, L1[1]], [L0[0], yA, L0[1]], -hx, 0, -hz);
-    sA1 = B.snap();
+    B.quad('stein', [L0[0], yA - BAND_SKIRT, L0[1]], [L1[0], yA - BAND_SKIRT, L1[1]], [L1[0], yA, L1[1]], [L0[0], yA, L0[1]], -hx, 0, -hz);
+    // 4.9.8a-Rescue: wo das Nachbarstück einen schmaleren Streifen hat (vor einer Treppe), die Stufe im Streifen mit einer Stirn schließen
+    B.tint(STONE_D);
+    bandStep(B, q0, -hx, -hz, S.nLo0, bL, yA, -ex, -ez);
+    bandStep(B, q1, -hx, -hz, S.nLo1, bL, yA, ex, ez);
   }
+  const sA1 = B.snap();
   const pin = par ? RETAIN.parTh : 0;
   const I0: P = [q0[0] + hx * pin, q0[1] + hz * pin], I1: P = [q1[0] + hx * pin, q1[1] + hz * pin];
   if (coping) {
     // Hang-Mauern ohne helle Decksteine: am unregelmäßigen Hang lasen sich die Bänder als verstreute Fliesen
     if (S.plain) { B.tint(STONE_D); B.quad('stein', [I0[0], yC, I0[1]], [I1[0], yC, I1[1]], [H1[0], yC, H1[1]], [H0[0], yC, H0[1]], 0, 1, 0); }
     else { B.tint(COPING); B.quad('koralle', [I0[0], yC, I0[1]], [I1[0], yC, I1[1]], [H1[0], yC, H1[1]], [H0[0], yC, H0[1]], 0, 1, 0); }
-    own.push(addAnkerFloor([I0, I1, H1, H0], yC, { sink: false, wall: true }));
+    addAnkerFloor([I0, I1, H1, H0], yC, { sink: false, wall: true });
     B.tint(STONE);
-    B.quad('stein', [H0[0], yC - 1.1, H0[1]], [H1[0], yC - 1.1, H1[1]], [H1[0], yC, H1[1]], [H0[0], yC, H0[1]], hx, 0, hz);
+    B.quad('stein', [H0[0], yC - BAND_SKIRT, H0[1]], [H1[0], yC - BAND_SKIRT, H1[1]], [H1[0], yC, H1[1]], [H0[0], yC, H0[1]], hx, 0, hz);
+    bandStep(B, q0, hx, hz, S.nHi0, bH, yC, -ex, -ez);
+    bandStep(B, q1, hx, hz, S.nHi1, bH, yC, ex, ez);
   }
   if (par) {
     B.tint(STONE);
@@ -420,28 +495,92 @@ function retainPiece(B: Batch, sink: AnkerSink, f: AnkerFine, S: RetainPiece): v
     B.tint(COPING);
     B.quad('koralle', [q0[0] - hx * 0.05, yTop, q0[1] - hz * 0.05], [q1[0] - hx * 0.05, yTop, q1[1] - hz * 0.05], [I1[0] + hx * 0.02, yTop, I1[1] + hz * 0.02], [I0[0] + hx * 0.02, yTop, I0[1] + hz * 0.02], 0, 1, 0);
     const l = Math.hypot(q1[0] - q0[0], q1[1] - q0[1]);
-    sink.blockers.push(parBlock = { x: sink.ox + (q0[0] + I1[0]) / 2, z: sink.oz + (q0[1] + I1[1]) / 2, r: Math.hypot(l, pin) / 2, hw: l / 2 + 0.05, hd: pin / 2, yaw: Math.atan2(-(q1[1] - q0[1]), q1[0] - q0[0]), top: yTop });
+    sink.blockers.push({ x: sink.ox + (q0[0] + I1[0]) / 2, z: sink.oz + (q0[1] + I1[1]) / 2, r: Math.hypot(l, pin) / 2, hw: l / 2 + 0.05, hd: pin / 2, yaw: Math.atan2(-(q1[1] - q0[1]), q1[0] - q0[0]), top: yTop });
+    // 4.9.8a-Rescue: Brüstung endet vor einer Treppe, die Mauer läuft darunter weiter – Stirn der Brüstung über den Decksteinen
+    B.tint(STONE);
+    if (S.parEnd0) B.quad('stein', [q0[0], yC, q0[1]], [I0[0], yC, I0[1]], [I0[0], yTop, I0[1]], [q0[0], yTop, q0[1]], -ex, 0, -ez);
+    if (S.parEnd1) B.quad('stein', [q1[0], yC, q1[1]], [I1[0], yC, I1[1]], [I1[0], yTop, I1[1]], [q1[0], yTop, q1[1]], ex, 0, ez);
   }
   // Stirnseiten an offenen Enden (Gassen, Häuser, flache Kanten, Treppen)
   B.tint(STONE);
   // (zum Meer hin liegt der Fundamentstreifen unter Wasser: die Stirn deckt nur die Mauer, sonst ragt eine Platte ins Wasser)
   const e0: P = apron && !sea ? L0 : q0, e1: P = apron && !sea ? L1 : q1, f0: P = coping ? H0 : q0, f1: P = coping ? H1 : q1;
+  const sE0 = B.snap();
   if (first) B.quad('stein', [e0[0], yF, e0[1]], [f0[0], yF, f0[1]], [f0[0], t0, f0[1]], [e0[0], t0, e0[1]], -ex, 0, -ez);
   if (last) B.quad('stein', [f1[0], yF, f1[1]], [e1[0], yF, e1[1]], [e1[0], t1, e1[1]], [f1[0], t1, f1[1]], ex, 0, ez);
+  const sE1 = B.snap();
   skipAcross(f, p0, p1, nx, nz);
   // 4.9.6e-Fix: zum Meer hin endet das Gelände an der Mauer – Feldpunkte im Fundamentstreifen unter den Streifen senken (sonst ragten
   // schräge Geländedreiecke vor der Kaimauer aus dem Wasser, und die Laufhöhe lief dort schräg ins Meer)
   if (sea) clampSide(f, q0, q1, ex, ez, -hx, -hz, RB + 0.6, yA - 0.1);
   // 4.9.8a-Polish: auch ohne Meer bleibt das Feld unter dem Fundamentstreifen (graue Gelände-Zelte durch den Streifen am Ost-Kai)
-  else if (apron) clampSide(f, q0, q1, ex, ez, -hx, -hz, RB, yA - 0.05);
+  else if (apron) clampSide(f, q0, q1, ex, ez, -hx, -hz, bL, yA - 0.05);
   // 4.9.8a-Hotfix: Grundriss für die Bau-Prüfung (`tests/ankerClearance.test.ts`)
   {
     const o0 = apron && !sea ? L0 : q0, o1 = apron && !sea ? L1 : q1, n0 = coping ? H0 : par ? I0 : q0, n1 = coping ? H1 : par ? I1 : q1;
-    const foot: RetainFoot = { poly: [o0, o1, n1, n0], line: [q0, q1], top: Math.max(t0, t1, yC), low: yA, first, last, len: Math.hypot(q1[0] - q0[0], q1[1] - q0[1]), src: built ?? (S.plain ? 'feld' : 'terrasse'), cap: yC, apron, coping, par: !!par, sea };
+    const foot: RetainFoot = { poly: [o0, o1, n1, n0], line: [q0, q1], top: Math.max(t0, t1, yC), low: yA, first, last, len: Math.hypot(q1[0] - q0[0], q1[1] - q0[1]), src: built ?? (S.plain ? 'feld' : 'terrasse'), cap: yC, apron, coping, par: !!par, sea, cut: !!(S.cut0 || S.cut1) };
     (sink.retains ??= []).push(foot);
-    RETAIN_PARTS.set(foot, { s0, s1: B.snap(), sA0, sA1, own, apronFloor, parBlock, hs: [hx, hz], q: [q0, q1] });
+    if (apron && !sea && apronFloor) APRON_PARTS.set(foot, { sA0, sA1, sE0, sE1, floor: apronFloor, band: [L0, q0, q1, L1], q: [q0, q1], f: [f0, f1], yF, yA, t: [t0, t1], n: [-hx, -hz], e: [ex, ez], first, last });
   }
   (sink.edges ??= []).push([p0[0], p0[1], p1[0], p1[1]]);
+}
+
+/** 4.9.8a-Rescue: was `dropFloatingAprons` von einem Mauerstück mit Fundamentstreifen braucht */
+interface ApronParts {
+  sA0: Map<string, number>; sA1: Map<string, number>; sE0: Map<string, number>; sE1: Map<string, number>; floor: AnkerFloor;
+  band: [P, P, P, P]; q: [P, P]; f: [P, P]; yF: number; yA: number; t: [number, number]; n: [number, number]; e: [number, number]; first: boolean; last: boolean;
+}
+const APRON_PARTS = new WeakMap<RetainFoot, ApronParts>();
+/** 4.9.8a-Rescue: ab so viel (m) über einem tieferen Boden gilt ein Fundamentstreifen als schwebend; `share` = Anteil der Proben im Streifen */
+export const APRON_FLOAT = { lift: 0.3, share: 0.34, below: 0.3 } as const;
+/**
+ * 4.9.8a-Rescue: nach dem letzten Absenken (Patios in `propSteps`) – Fundamentstreifen, unter die später ein tieferer begehbarer Boden kam,
+ * lagen als Pflaster-Klotz bis 0,9 m über der Patio-Platte (Hof an der Gasse bei Welt x 2,5 / z 135). Nur der Streifen geht weg (Netz,
+ * Boden, Grundriss), die Mauer bleibt und reicht mit Front und Stirnseiten bis unter den tieferen Boden. Anders als `pruneRetains` (Final)
+ * entfernt das nie ein Mauerstück. Liefert die Zahl entfernter Streifen.
+ */
+export function dropFloatingAprons(B: Batch, sink: AnkerSink): number {
+  const R = sink.retains;
+  if (!R?.length) return 0;
+  const drop = new Set<AnkerFloor>();
+  for (const r of R) {
+    const A = APRON_PARTS.get(r);
+    if (!A || !r.apron) continue;
+    const [L0, q0, q1, L1] = A.band;
+    let n = 0, hit = 0, low = Infinity;
+    for (const u of [0.15, 0.5, 0.85]) for (const v of [0.3, 0.75]) {
+      const ax = q0[0] + (q1[0] - q0[0]) * u, az = q0[1] + (q1[1] - q0[1]) * u, bx = L0[0] + (L1[0] - L0[0]) * u, bz = L0[1] + (L1[1] - L0[1]) * u;
+      const y = ankerFloorBelow(ax + (bx - ax) * v, az + (bz - az) * v, A.yA - APRON_FLOAT.lift);
+      n++;
+      if (Number.isFinite(y)) { hit++; low = Math.min(low, y); }
+    }
+    if (hit < n * APRON_FLOAT.share) continue;
+    B.collapse(A.sA0, A.sA1);
+    drop.add(A.floor);
+    r.apron = false;
+    r.poly = [q0, q1, r.poly[2], r.poly[3]];
+    // Front und Stirnseiten bis unter den tieferen Boden
+    const yF = Math.min(A.yF, low - APRON_FLOAT.below), [nx, nz] = A.n, [ex, ez] = A.e, [f0, f1] = A.f, [t0, t1] = A.t;
+    B.tint(STONE);
+    if (yF < A.yF - 0.01) B.quad('stein', [q0[0], yF, q0[1]], [q1[0], yF, q1[1]], [q1[0], A.yF, q1[1]], [q0[0], A.yF, q0[1]], nx, 0, nz);
+    B.collapse(A.sE0, A.sE1);
+    if (A.first) B.quad('stein', [q0[0], yF, q0[1]], [f0[0], yF, f0[1]], [f0[0], t0, f0[1]], [q0[0], t0, q0[1]], -ex, 0, -ez);
+    if (A.last) B.quad('stein', [f1[0], yF, f1[1]], [q1[0], yF, q1[1]], [q1[0], t1, q1[1]], [f1[0], t1, f1[1]], ex, 0, ez);
+    r.low = Math.min(r.low, low);
+  }
+  dropAnkerFloors(drop);
+  return drop.size;
+}
+
+/**
+ * 4.9.8a-Rescue: Stirn einer Bandstufe – am Stoß zweier Stücke mit verschieden breitem Streifen bzw. Deckstein liegt das breitere Band über
+ * den Rand des schmaleren hinaus frei; die Stirn (Breite `nb` … `b`, `BAND_SKIRT` tief) schließt es zur Seite des schmaleren Stücks (Richtung o).
+ */
+function bandStep(B: Batch, q: P, sx: number, sz: number, nb: number | undefined, b: number, y: number, ox: number, oz: number): void {
+  if (nb === undefined || nb >= b - 1e-6) return;
+  const u: P = [q[0] + sx * nb, q[1] + sz * nb], v: P = [q[0] + sx * b, q[1] + sz * b];
+  // (`quad` richtet die Wicklung selbst nach der Normale aus)
+  B.quad('stein', [u[0], y - BAND_SKIRT, u[1]], [v[0], y - BAND_SKIRT, v[1]], [v[0], y, v[1]], [u[0], y, u[1]], ox, 0, oz);
 }
 
 /** Feldpunkte auf einer Seite einer Kante zur Rampe heben: Höhe ≥ yTop − k · Abstand (Dünen statt Mauerstücken am Strand) */
@@ -493,7 +632,7 @@ function* retainRing(B: Batch, sink: AnkerSink, Hh: H, f: AnkerFine, R: RetainRi
       const yIn = R.yIn(mx, mz), out = gh(Hh, mx + nx * 1.9, mz + nz * 1.9);
       const d = yIn - out;
       const want = Math.abs(d) > RETAIN.min;
-      if (!want || R.open(mx, mz, ex, ez, nx, nz)) { segs.push(null); continue; }
+      if (!want || R.open(mx, mz, ex, ez, nx, nz, d)) { segs.push(null); continue; }
       const up = d > 0, hs = up ? -1 : 1;
       let yHi: number, yLo: number;
       if (built) {
@@ -511,7 +650,7 @@ function* retainRing(B: Batch, sink: AnkerSink, Hh: H, f: AnkerFine, R: RetainRi
       const S = segs[k];
       if (!S) continue;
       S.first = k === 0 || !segs[k - 1]; S.last = k === segs.length - 1 || !segs[k + 1];
-      for (const T of clipPiece(S, R.clear)) retainPiece(B, sink, f, T);
+      buildRetain(B, sink, f, S, R.clear);
     }
     yield;
   }
@@ -651,7 +790,7 @@ export function* fieldStepSteps(B: Batch, sink: AnkerSink, inTown: (x: number, z
       w.last = !next || !same(w.p1, next.p0) || next.up !== w.up;
     }
     for (const w of walls) {
-      for (const T of clipPiece(w, clear)) retainPiece(B, sink, f, T);
+      buildRetain(B, sink, f, w, clear);
       if (++built % 40 === 0) yield;
     }
   }
@@ -662,6 +801,14 @@ export function* fieldStepSteps(B: Batch, sink: AnkerSink, inTown: (x: number, z
  * Mauer steht genau an der Kante des Belags, außen liegen Decksteine (ab 0,9 m mit Brüstung); Treppen über tieferem Gelände bekommen eine
  * Mauerfront mit Fundamentstreifen. Häuser, Nachbarböden und kreuzende Gassen bleiben offen. Läuft VOR `sinkAnkerGround`.
  */
+/**
+ * 4.9.8a-Rescue: Treppenwange neben einem Haus. Steht das Haus direkt an der Wange (`near`), bleibt sie offen. Steht es bis `far` entfernt,
+ * bleibt sie nur offen, solange das Gelände daneben höchstens `flush` über oder unter der Treppe liegt – dann senkt `sinkAnkerGround` den
+ * schmalen Streifen bündig auf die Stufen (Gasse A, Welt −3 | 125: eine Wangenmauer stand dort als Stufenplatten neben der Treppe).
+ * Bei größerem Sprung (Welt −39 | 136: bis 2,7 m) fasst eine Mauer den Streifen, sonst stand dort ein Pflasterbuckel über den Stufen.
+ * Die Werte sind Prüfwerte; nur Tests ändern sie.
+ */
+export const CHEEK_HOUSE = { near: 0.3, far: 0.8, flush: 0.8 };
 export function* floorWallSteps(B: Batch, sink: AnkerSink, Hh: H, inLot: (x: number, z: number) => boolean, inHall: (x: number, z: number) => boolean): Generator<void, void> {
   const f = ankerFine();
   if (!f) return;
@@ -689,10 +836,12 @@ export function* floorWallSteps(B: Batch, sink: AnkerSink, Hh: H, inLot: (x: num
     const poly: P[] = [[s.ax + px * w, s.az + pz * w], [s.bx + px * w, s.bz + pz * w], [s.bx - px * w, s.bz - pz * w], [s.ax - px * w, s.az - pz * w]];
     const yIn = (x: number, z: number) => s.ay + (s.by - s.ay) * Math.max(0, Math.min(1, ((x - s.ax) * ux + (z - s.az) * uz) / s.len));
     // nur die Wangen (Längsseiten); die Enden schließen an Gasse oder Podest an
-    const open = (mx: number, mz: number, ex: number, ez: number, nx: number, nz: number) => {
+    const open = (mx: number, mz: number, ex: number, ez: number, nx: number, nz: number, d: number) => {
       if (Math.abs(ex * ux + ez * uz) < 0.7) return true;
       const ox = mx + nx * 0.8, oz = mz + nz * 0.8;
-      return inLot(ox, oz) || inHall(ox, oz) || !!ankerFloorAt(ox, oz) || stairHeight(ox, oz) === stairHeight(ox, oz);
+      // 4.9.8a-Rescue: ein Haus schließt die Wange, wenn es direkt an ihr steht – oder bis 0,8 m entfernt bei kleinem Sprung (`CHEEK_HOUSE`)
+      const C = CHEEK_HOUSE, house = inLot(mx + nx * C.near, mz + nz * C.near) || (Math.abs(d) <= C.flush && inLot(mx + nx * C.far, mz + nz * C.far));
+      return house || inHall(ox, oz) || !!ankerFloorAt(ox, oz) || stairHeight(ox, oz) === stairHeight(ox, oz);
     };
     yield* retainRing(B, sink, Hh, f, { poly, yIn, built: 'stair', open, clear: retainClear(sink, inLot, si) });
   }

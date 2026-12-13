@@ -1,5 +1,50 @@
 # Was ist neu
 
+## 4.9.8a-Rescue – geschlossener Baugrund, Mauern zurück, neue Schmiede, Gischt vor der Linse (13.12.2026)
+
+**Was du siehst**
+- **Keine türkisen Löcher mehr in Ankerglück:**
+  - Unter Mauern, an Treppen und Hangkanten sieht man nirgends mehr bis auf den Meeresgrund.
+  - Geprüft mit abgeschalteter Sicherheitsplatte: 0 Loch-Pixel an den 9 gemeldeten Stellen und in 260 Rasteransichten über der Stadt; vorher 2 765 Loch-Pixel in 90 Ansichten.
+  - Unter dem Stadtkern liegt zusätzlich eine dunkle Felsplatte. Bleibt irgendwo eine Ritze, sieht man dunklen Fels statt Türkis.
+- **Die Stütz- und Hangmauern sind wieder da:**
+  - 544 Mauerstücke mit 1 131 m statt 511 Stücken mit rund 990 m, auch hinter und nördlich der Kathedrale.
+  - Wo vor der Politur (5cdcef8) eine Mauer stand, steht wieder eine. Ausnahmen sind nur Treppen, Häuser und der Sockel der neuen Schmiede.
+  - Keine Mauer läuft durch eine Treppe oder ein Geländer. Mauern enden an der Treppenwange; eine Brüstung endet vor der Treppe, die Mauer darunter läuft bis an die Wange.
+  - Zwischen Gassentreppe und nahem Haus steht nur dann eine Wangenmauer, wenn das Gelände daneben deutlich höher oder tiefer liegt (Treppe 1 am Hang: bis 2,7 m). Bei kleinem Sprung bleibt der schmale Streifen bündig mit den Stufen (Gasse A, ohne Stufenplatten).
+  - Alle 64 Treppen (57 Haus- und 7 Gassentreppen) liegen unverändert und sind glatt begehbar: kein Geländekeil mehr über den Stufen.
+- **Keine Gelände-Pyramiden** mehr zwischen Treppenblöcken und an Hauswänden, auch nicht am grünen Haus. Keine offenen Schlitze an Mauerknicken.
+- **Neue Schmiede** am alten Platz (x −28,3 / z 125,8):
+  - Bau: Bruchsteinsockel, gerade Steintreppe mit Wangen, Fachwerk-Ständer mit Kopfbändern, offener Dachstuhl, Ziegeldach mit Lüftungsfirst.
+  - Esse: aus Ziegeln, mit Schlot und glühendem Kohlebett (Licht aus dem vorhandenen Laternen-System).
+  - Ausstattung: Amboss auf Eichenstumpf, Wasserbottich, Waffenständer, Schleifstein, Blasebalg und Kohlehaufen.
+  - Begehbar; im Orkan innen ganz trocken (0 Tropfen, 0 Spritzer).
+  - Bodo steht am Amboss, und der 3D-Amboss-Klang kommt genau von dort.
+- **Gischt im Orkan:** Gischt nahe an der Kamera wird ausgeblendet und klein gehalten. Die großen weißen Flecken vor der Linse, etwa am Bug, sind weg; Gischt weiter weg sieht aus wie vorher.
+- Unverändert: Orkan rund um die Uhr (Regendichte, schweres Ruder, Anlegesperre), ruhige Schatten, klares Bild bei Klar, Nachtlicht, Klang und Bass.
+
+**Ursachen (vorher → nachher)**
+1. **Türkise Löcher:**
+   - Das Geländenetz ist ein einseitiges Höhenfeld. Zellen unter Mauern fallen heraus und lagen nur als Platte unter dem tiefsten Eckpunkt.
+   - Fehlte die Mauer (Final: `pruneRetains`), blieb an den Kanten ein senkrechter Spalt bis auf den Meeresgrund.
+   - Jetzt schließt jede ausgelassene Zelle ihre vier Kanten mit Schürzen bis auf die Eckhöhen der Nachbarn (`world/islandBaugrund.ts`, für jede Insel nutzbar).
+2. **Fehlende Mauern:**
+   - Hotfix und Final haben Mauern weggeschnitten, sobald ihr Band eine Haustreppe berührte, und lose Stücke gelöscht.
+   - Jetzt gilt wieder die Mauerlogik vor der Politur. Ein Freiraum-Schnitt (`clipPiece`) verschmälert nur noch Band und Deckstein vor einer Treppe, statt das Stück zu löschen.
+   - Offene Mauerenden laufen bis 0,6 m an eine Haustreppe heran (`RETAIN_REACH`).
+   - `pruneRetains` ist entfernt.
+3. **Geländekeile auf Gassentreppen:** Das Absenken unter Treppen ließ die Rasterpunkte direkt an der Wange stehen, wenn dort eine Mauerkrone lag – bis 1 m Gelände über den Stufen. Jetzt sinken auch diese Punkte bis unter die Mauerkrone.
+4. **Schwebende Fundamentstreifen:** Ein später gebauter, tieferer Hof lag unter dem Streifen einer Mauer. Jetzt nimmt `dropFloatingAprons` nur solche Streifen weg und zieht die Mauerfront bis unter den Hof. Mauerstücke bleiben alle stehen.
+5. **Gischt vor der Linse:** Die Bug-Gischt flog im Orkan durch die Kamera, ein bis 8 m großer Schleier füllte das halbe Bild. Jetzt blendet die Gischt unter 4 m Abstand aus (voll ab 10 m) und ist höchstens 0,3 × Abstand groß, auf der CPU ohne neuen Shader (`SPRAY_NEAR`).
+
+**Gemessen** (Build, 1440 × 900; gleichzeitig lief Path of Exile mit rund 40 % Grafikkarten-Last, darum alt und neu direkt nacheinander unter derselben Last)
+- Warmstart 5,64 – 5,78 s; der alte Build direkt danach 5,38 – 5,51 s. Im ersten Wechsel war es umgekehrt (neu 4,90 – 5,12 s, alt 5,53 – 5,64 s), der Unterschied liegt im Rauschen der Fremdlast.
+- Programme 87/99/110, wie der alte Build unter denselben Bedingungen, also keine neuen.
+- Hafen 0 B vor dem Start und 48,2 MB danach; Speicher 655 MB.
+- Bildzeit: Markt 7,5 ms, Kai 8,2 ms, Steg 8,4 ms. Im Orkan: Markt 11,6 ms, Kai 11,3 ms, Steg 11,9 ms (alter Build direkt danach 12,1 / 13,8 / 14,2 ms).
+- 14 Landpunkte × 12 s Orkan: Wellenanteil 0,000 m.
+- 1969 Tests grün, 655/655 geschützte Dateien bit-gleich, 0 Konsolenfehler, 0 HTTP ≥ 400.
+
 ## 4.9.8a-Final – Treppen frei, festes Land, Orkan als 24-Stunden-Apokalypse (13.12.2026)
 
 **Was du siehst**

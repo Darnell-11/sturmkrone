@@ -458,9 +458,23 @@ export const ANKER_STALLS: readonly (readonly [number, number, number])[] = [[-2
 export const ANKER_PENNANTS: readonly (readonly [number, number, number, number])[] = [
   [-30, -74, 1, -63], [-2, -78, -24, -55], [-73, -58, -55, -55], [-60, -46, -56, -62], [56, -55, 74, -48],
 ];
-/** Standorte der Bewohner (Inselkoordinaten x, z, Blickrichtung): Wirt zwischen Regal und Schanktisch der Taverne, Grete und Bodo am Amboss der Schmiede */
+/**
+ * 4.9.8a-Rescue: Amboss der Schmiede im Lot-Rahmen (lokal x/z wie `Loc` in `ankerHeroes.ts`: x entlang der Breite, vorn = −z zur Gasse).
+ * Der Bau (`smithy`), Bodo, Grete und der 3D-Amboss-Klang (`islandAudio.ts`) lesen ihn hier – nie wieder getrennte Zahlen.
+ */
+export const SMITHY_ANVIL = { lx: 1.9, lz: 1.15 } as const;
+/** Punkt und Blickrichtung (Welt, wie `rotation.y`) im Rahmen eines Einzel-Lots; (dx, dz) = lokale Blickrichtung */
+export function lotFrame(id: string, lx: number, lz: number, dx = 0, dz = -1): [number, number, number] {
+  const l = ANKER_SINGLE_LOTS.find((q) => q.id === id)!, a = (l.yaw * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  const r = (v: number) => Math.round(v * 1000) / 1000;
+  return [r(l.x + lx * c + lz * s), r(l.z - lx * s + lz * c), r(Math.atan2(dx * c + dz * s, -dx * s + dz * c))];
+}
+/**
+ * Standorte der Bewohner (Inselkoordinaten x, z, Blickrichtung): Wirt zwischen Regal und Schanktisch der Taverne; Bodo hinter dem Amboss
+ * (Esse im Rücken, Blick auf das Werkstück), Grete vorn in der Halle mit Blick zur Steintreppe und zur Gasse
+ */
 export const ANKER_NPC = {
-  ilse: [-1, -101, -2.85], wirt: [-40.68, -51.51, 0.927], grete: [-28.36, -34.48, -2.241], bodo: [-26.55, -35.81, -0.373], mara: [-21.8, -59.9, 2.52],
+  ilse: [-1, -101, -2.85], wirt: [-40.68, -51.51, 0.927], grete: lotFrame('schmiede', -1.0, -2.4, 0.45, -1), bodo: lotFrame('schmiede', SMITHY_ANVIL.lx, SMITHY_ANVIL.lz + 0.85, 0, -1), mara: [-21.8, -59.9, 2.52],
   ilyas: [-56.4, -11.2, 2.85], jasper: [47, -106, 3.1416], hinnerk: [-49, -106, -2.59], konrad: [-70, -52, 2.1], gerstenkorn: [11.2, -43.2, 2.83], ole: [-40, -100, 3.1416],
 } as const satisfies Record<string, readonly [number, number, number]>;
 /** Übungspuppen auf dem Piratenplatz */

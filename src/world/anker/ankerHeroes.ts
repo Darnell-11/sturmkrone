@@ -5,6 +5,7 @@ import { Vector3 } from 'three';
 import type { GlowKind, GlowPlaced } from '../../render/glow';
 import { HARBOR_DIMS, type HarborAsset } from '../harbor496d';
 import type { Blocker } from '../islandGround';
+import { SMITHY_ANVIL } from '../../data/ankerIsland';
 import { addAnkerFloor } from './ankerField';
 import type { Batch, RGB, V3 } from './ankerGeo';
 import type { AnkerLayout, AnkerSink } from './ankerTown';
@@ -61,8 +62,8 @@ export class Loc {
     if (low !== undefined) b.low = low;
     this.sink.blockers.push(b);
   }
-  floor(x0: number, z0: number, x1: number, z1: number, ly: number): void {
-    addAnkerFloor([this.W(x0, z0), this.W(x1, z0), this.W(x1, z1), this.W(x0, z1)], this.y + ly);
+  floor(x0: number, z0: number, x1: number, z1: number, ly: number, reach?: number): void {
+    addAnkerFloor([this.W(x0, z0), this.W(x1, z0), this.W(x1, z1), this.W(x0, z1)], this.y + ly, reach === undefined ? undefined : { reach });
   }
   /** Raum (lokal x0 … x1, z0 … z1) für Innenraum-Lampen am Tag: Mitte, Drehung, halbe Maße */
   room(x0: number, z0: number, x1: number, z1: number): NonNullable<GlowPlaced['room']> { const p = this.P((x0 + x1) / 2, 0, (z0 + z1) / 2); return [p[0], p[2], this.yaw, (x1 - x0) / 2, (z1 - z0) / 2]; }
@@ -584,53 +585,207 @@ function rug(L: Loc, cx: number, cz: number, a: number, b: number): void {
   for (const s of [-1, 1]) for (let z = -b + 0.04; z < b - 0.03; z += 0.06) R(s > 0 ? a : -a - 0.09, z, s > 0 ? a + 0.09 : -a, z + 0.025, 0.056, CREAM);
 }
 
+/**
+ * 4.9.8a-Rescue: Maße der Meister-Schmiede (lokal, vorn = −z zur Gasse). Halle 13 × 10 m auf einem Bruchstein-Sockel, drei Seiten mit
+ * halbhohen Mauern (außen bündig mit der Sockelkante, im Hang zugleich Stützmauer), vorn offen mit einer Steintreppe zur Gasse.
+ */
+export const SMITHY_HALL = {
+  hw: 6.5, hd: 5.0, yE: 5.0, rise: 2.6, over: 0.85,
+  /** Bruchsteinmauern hinten und seitlich (Höhe über dem Boden, Dicke) */
+  wallH: 1.15, wallTh: 0.55,
+  /**
+   * Steintreppe zur Gasse: Mitte (lokal x), Laufbreite, Auftritt, höchste Steigung, Wangenbreite. Die Gasse vor der Halle fällt nach
+   * rechts ab (links bodengleich, rechts bis 1,2 m tiefer): die Treppe steht im rechten Feld (0,7 – 0,9 m, Weg Gasse → Amboss → Esse)
+   */
+  stairX: 2.45, stairW: 2.6, tread: 0.34, step: 0.18, cheek: 0.26, landing: 0.75, sinkReach: 0.35,
+  /** gemauerte Esse an der Rückwand: Mitte x, Vorderkante z, Breite; Schlot (Vorderkante z) bis 1 m über den First */
+  forgeX: 3.1, forgeZ: 2.95, forgeW: 2.4, flueZ: 3.7,
+  /** Binder des offenen Dachstuhls (lokal x; der Schlot steht zwischen 2,0 und 4,3) */
+  trusses: [-4.15, -2.05, 0, 2.0, 4.3],
+} as const;
+
+/** Kreisscheibe (Deckfläche nach oben) */
+function disc(L: Loc, mat: string, cx: number, y: number, cz: number, r: number, n: number): void {
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+    L.tri(mat, [cx, y, cz], [cx + Math.cos(a0) * r, y, cz + Math.sin(a0) * r], [cx + Math.cos(a1) * r, y, cz + Math.sin(a1) * r], [0, 1, 0]);
+  }
+}
+
+/** Rad mit waagerechter Achse entlang lokal x (Mitte cx, cy, cz): Lauffläche und zwei Stirnflächen */
+function wheelX(L: Loc, mat: string, cx: number, cy: number, cz: number, r: number, t: number, n: number): void {
+  const p = (a: number, x: number): V3 => [x, cy + Math.sin(a) * r, cz + Math.cos(a) * r];
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2, am = (a0 + a1) / 2;
+    L.quad(mat, p(a0, cx - t / 2), p(a1, cx - t / 2), p(a1, cx + t / 2), p(a0, cx + t / 2), [0, Math.sin(am), Math.cos(am)]);
+    for (const sd of [-1, 1]) L.tri(mat, [cx + (sd * t) / 2, cy, cz], p(a0, cx + (sd * t) / 2), p(a1, cx + (sd * t) / 2), [sd, 0, 0]);
+  }
+}
+
+/**
+ * 4.9.8a-Rescue: die Meister-Schmiede, neu gebaut. Massiver Bruchstein-Sockel bis unter den tiefsten Grund rundum (Deckplatten-Gesims),
+ * saubere Steintreppe mit Wangen zur Gasse (Grundriss als Treppenfuß: Stützmauern enden an der Wange, ihre Stufen bekommen keinen
+ * Mauerring), schwere Eichenständer mit Kopfbändern, offener Dachstuhl (fünf Binder, Pfetten, Sparrenlage), Ziegeldach mit Lüftungsfirst,
+ * gemauerte Esse mit Glutbett (Feuer aus dem Laternen-Pool), Rauchfang und Schlot, Amboss auf dem Eichenstumpf, Löschtrog, Schleifstein,
+ * Blasebalg, Waffenständer, Kohlehaufen. Jedes Hindernis deckt genau ein sichtbares Teil; die Decke über der ganzen Halle hält Regen
+ * und Spritzer draußen (`town.room`).
+ */
 function smithy(L: Loc, G: Loc, Hh: H, out: HeroOut): void {
-  const B = L.B, hw = 6.5, hd = 5.0, yP = 3.1, yE = 5.0;
-  // Sockel und Boden aus Steinplatten
-  B.tint(STONE);
-  L.box('stein', 0, -2.4, 0, 2 * hw, 2.4, 2 * hd, 0, 1 | 2);
-  // 4.9.6e-1b: verrußter Steinboden – je Feld dunkler, je näher an Esse und Amboss (Ruß und Zunder), keine Deckschichten (kein Z-Fighting)
-  const nx = 10, nz = 8;
+  const B = L.B, S = SMITHY_HALL, { hw, hd, yE, rise } = S, yR = yE + rise, th = S.wallTh, wTop = 0.05 + S.wallH;
+  const BRICK: RGB = [0.5, 0.25, 0.18], IRON: RGB = [0.16, 0.16, 0.17], OAK: RGB = [0.44, 0.31, 0.2], STEP: RGB = [0.5, 0.47, 0.42];
+  const WATER: RGB = [0.05, 0.075, 0.085], FORGE: RGB = [1.5, 0.55, 0.14];
+  const gAt = (lx: number, lz: number) => { const w = L.W(lx, lz), g = Hh(w[0], w[1]); return Number.isFinite(g) ? g - L.y : NaN; };
+
+  // ---- Sockel: Bruchstein bis 0,5 m unter den tiefsten Grund rundum, Deckplatten-Gesims (8 cm vorstehend, 2 cm unter dem Boden) ----
+  let gMin = 0;
+  for (let t = -1; t <= 1.0001; t += 0.1) {
+    for (const [lx, lz] of [[t * (hw + 0.4), -hd - 0.4], [t * (hw + 0.4), hd + 0.4], [-hw - 0.4, t * (hd + 0.4)], [hw + 0.4, t * (hd + 0.4)]] as const) {
+      const g = gAt(lx, lz);
+      if (g === g) gMin = Math.min(gMin, g);
+    }
+  }
+  const bot = Math.min(-2.4, gMin - 0.5);
+  B.tint(STONE, 0.9);
+  L.box('stein', 0, bot, 0, 2 * hw, 0.05 - bot, 2 * hd, 0, 1 | 2);
+  B.tint(CORAL, 0.92);
+  L.box('koralle', 0, -0.13, 0, 2 * hw + 0.16, 0.16, 2 * hd + 0.16, 0, 1 | 2);
+  {
+    const X = hw + 0.08, Z = hd + 0.08, y = 0.03;
+    L.quad('koralle', [-X, y, -Z], [X, y, -Z], [hw, y, -hd], [-hw, y, -hd], [0, 1, 0]);
+    L.quad('koralle', [X, y, Z], [-X, y, Z], [-hw, y, hd], [hw, y, hd], [0, 1, 0]);
+    L.quad('koralle', [-X, y, Z], [-X, y, -Z], [-hw, y, -hd], [-hw, y, hd], [0, 1, 0]);
+    L.quad('koralle', [X, y, -Z], [X, y, Z], [hw, y, hd], [hw, y, -hd], [0, 1, 0]);
+  }
+  // verrußter Steinplatten-Boden: je Feld dunkler, je näher an Esse und Amboss (Ruß und Zunder), keine Deckschichten (kein Z-Fighting)
+  const A = SMITHY_ANVIL;
+  const nx = 13, nz = 10;
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
     const xa = -hw + (2 * hw * i) / nx, xb = -hw + (2 * hw * (i + 1)) / nx, za = -hd + (2 * hd * j) / nz, zb = -hd + (2 * hd * (j + 1)) / nz;
-    const mx = (xa + xb) / 2, mz = (za + zb) / 2, d = Math.min(Math.hypot(mx - 3.0, mz - 3.2), Math.hypot(mx - 1.1, mz - 0.9) + 0.8);
-    const k = 0.55 + 0.45 * Math.min(1, d / 6.5) - ((i * 7 + j * 3) % 5) * 0.02;
+    const mx = (xa + xb) / 2, mz = (za + zb) / 2, d = Math.max(0, Math.min(Math.hypot(mx - S.forgeX, mz - S.forgeZ - 0.6) - 0.8, Math.hypot(mx - A.lx, mz - A.lz) + 0.3));
+    const k = 0.55 + 0.45 * Math.min(1, d / 6) - ((i * 7 + j * 3) % 5) * 0.02;
     B.tint([0.4 * k, 0.37 * k, 0.33 * k]);
     L.quad('koralle', [xa, 0.05, za], [xb, 0.05, za], [xb, 0.05, zb], [xa, 0.05, zb], [0, 1, 0]);
   }
   L.floor(-hw, -hd, hw, hd, 0.05);
-  frontSteps(L, Hh, 0, -hd, 2 * hw - 1.2);
-  // Bruchstein-Pfeiler, darauf Fachwerk-Ständer und Rähm
-  const px = [-hw + 0.55, 0, hw - 0.55], pz = [-hd + 0.55, hd - 0.55];
-  for (const x of px) for (const z of pz) {
-    B.tint(STONE);
-    L.box('stein', x, 0.05, z, 0.95, yP, 0.95);
-    B.tint(CORAL);
-    L.box('koralle', x, yP + 0.05, z, 1.1, 0.16, 1.1);
+
+  // ---- Steintreppe zur Gasse (wie die Haustreppen der Stadt): ebenes Podest vor der Halle, dann Stufen dem Grund folgend bis unter ihn,
+  // Wangen mit begehbarer Oberkante, ab drei Stufen ein Holzgeländer. Vor der Halle bleibt der Grund erst eben und fällt dann steil zur Gasse ----
+  const sx = S.stairX, sw = S.stairW, ru = S.tread, cw = S.cheek, cu = sw / 2 + cw / 2, LD = S.landing;
+  const gMid = (o: number) => { let g = Infinity; for (const u of [-sw / 4, 0, sw / 4]) { const h = gAt(sx + u, -hd - o); if (h === h) g = Math.min(g, h); } return g === Infinity ? 0 : g; };
+  const gLow = (o: number) => { let g = Infinity; for (const u of [-cu - cw / 2, 0, cu + cw / 2]) { const h = gAt(sx + u, -hd - o); if (h === h) g = Math.min(g, h); } return g === Infinity ? -0.6 : g; };
+  const tops: number[] = [];
+  if (0.05 - Math.min(gMid(0.3), gMid(0.6), gMid(LD + 0.3)) > 0.22) {
+    let lv = 0.05;
+    for (let i = 0; i < 9; i++) {
+      const o0 = LD + i * ru, lo = Math.min(gMid(o0 + 0.04), gMid(o0 + ru * 0.5), gMid(o0 + ru + 0.25));
+      if (lv - lo <= S.step + 0.01) break;
+      lv = Math.max(lv - S.step, lo + 0.02);
+      tops.push(lv);
+    }
+  }
+  const n = tops.length, end = LD + n * ru;
+  if (n) {
+    const seg = (o0: number, o1: number, top: number, k: number) => {
+      const b = Math.min(gLow(o0), gLow(o1)) - 0.4;
+      B.tint(STEP, k);
+      L.box('stein', sx, b, -hd - (o0 + o1) / 2, sw, top - b, o1 - o0);
+      // Absenken nur unter der Treppe und ihren Wangen (`reach`): das Gelände daneben behält seine Stufe, die Hangmauer läuft bis an die Wange
+      L.floor(sx - sw / 2, -hd - o1, sx + sw / 2, -hd - o0, top, S.sinkReach);
+      B.tint(STEP, 0.86);
+      for (const sd of [-1, 1]) {
+        L.box('stein', sx + sd * cu, b, -hd - (o0 + o1) / 2, cw, top + 0.28 - b, o1 - o0);
+        L.floor(sx + sd * cu - cw / 2, -hd - o1, sx + sd * cu + cw / 2, -hd - o0, top + 0.28, S.sinkReach);
+      }
+    };
+    seg(0, LD, 0.05, 1.04);
+    for (let i = 0; i < n; i++) seg(LD + i * ru, LD + (i + 1) * ru, tops[i], 0.97 + (i % 2) * 0.05);
+    for (const sd of [-1, 1]) L.block(sx + sd * cu, -hd - end / 2, cw, end, { low: 0.62 });
+    if (n >= 3) {
+      B.tint(WOOD, 0.85);
+      const zHi = -hd - 0.3, zLo = -hd - end + 0.15, yHi = 0.05 + 0.28, yLo = tops[n - 1] + 0.28, dz = zHi - zLo, dy = yHi - yLo;
+      for (const sd of [-1, 1]) {
+        for (const [z, y] of [[zHi, yHi], [zLo, yLo]] as const) L.box('holz', sx + sd * cu, y, z, 0.08, 0.9, 0.08);
+        L.box('holz', sx + sd * cu, (yHi + yLo) / 2 + 0.87 - 0.035, (zHi + zLo) / 2, 0.07, 0.07, Math.hypot(dz, dy), 0, 0, -Math.atan2(dy, dz));
+      }
+    }
+    // Grundriss (Podest bis Treppenfuß, samt Wangen): Stützmauern enden an der Wange, Podest und Stufen bekommen keinen Mauerring
+    const w2 = cu + cw / 2 + 0.02;
+    (L.sink.stairFeet ??= []).push({ poly: L.rect(sx - w2, -hd - end - 0.05, sx + w2, -hd + 0.12), kind: 'tuer', rail: n >= 3 });
+  }
+
+  // ---- Bruchsteinmauern: hinten und an beiden Seiten bis an die vorderen Ständer, außen bündig mit dem Sockel, Decksteine ----
+  const fx = S.forgeX, cz0 = S.flueZ, wallZ = hd - th / 2, wallX = hw - th / 2, zF = -hd + 0.4;
+  // Decksteine stehen nur quer zur Mauer 3 cm über (an Ecken und am Schlot keine doppelten Deckflächen)
+  const wall = (cx: number, cz: number, w: number, d: number, alongX: boolean) => {
+    B.tint(STONE, 0.95);
+    L.box('stein', cx, 0.05, cz, w, S.wallH, d);
+    B.tint(CORAL, 0.9);
+    L.box('koralle', cx, wTop, cz, alongX ? w : w + 0.06, 0.1, alongX ? d + 0.06 : d);
+    L.block(cx, cz, w, d, { low: wTop + 0.1 });
+  };
+  wall((-hw + fx - 0.6) / 2, wallZ, fx - 0.6 + hw, th, true);
+  wall((fx + 0.6 + hw) / 2, wallZ, hw - fx - 0.6, th, true);
+  for (const sd of [-1, 1]) wall(sd * wallX, (zF + 0.3 + hd - th) / 2, th, hd - th - zF - 0.3, false);
+
+  // ---- schwere Eichenständer: vorn auf Steinsockeln, hinten auf der Mauer; Rähm ringsum, Kopfbänder ----
+  const PX = [-hw + 0.3, 0, hw - 0.3], PZ = [zF, wallZ], post = 0.42, yPl = yE - 0.42;
+  for (const x of PX) for (let k = 0; k < 2; k++) {
+    const z = PZ[k], y0 = k === 0 ? 0.83 : wTop + 0.1;
+    if (k === 0) {
+      B.tint(STONE, 0.95);
+      L.box('stein', x, 0.05, z, 0.6, 0.7, 0.6);
+      B.tint(CORAL, 0.9);
+      L.box('koralle', x, 0.75, z, 0.68, 0.08, 0.68);
+      L.block(x, z, 0.6, 0.6, { camTop: yE });
+    } else L.block(x, z, post, post, { camTop: yE });
     B.tint(WOOD_D);
-    L.box('holz', x, yP + 0.21, z, 0.3, yE - yP - 0.21, 0.3);
-    L.block(x, z, 0.95, 0.95, { camTop: yE });
+    L.box('holz', x, y0, z, post, yPl - y0, post);
   }
+  // Rähm entlang x, Querbalken entlang z einen Zentimeter höher und tiefer (keine deckungsgleichen Flächen an den Kreuzungen)
   B.tint(WOOD_D);
-  for (const z of pz) L.box('holz', 0, yE - 0.3, z, 2 * hw - 0.6, 0.3, 0.32);
-  for (const x of px) L.box('holz', x, yE - 0.3, 0, 0.3, 0.3, 2 * hd - 0.8);
-  // Kopfbänder (schräge Streben) an den Ständern
-  for (const x of px) for (const z of pz) for (const s of [-1, 1]) {
-    if (Math.abs(x + s * 0.9) > hw) continue;
-    L.box('holz', x + s * 0.62, yE - 1.25, z, 0.14, 1.3, 0.14, 0, 0, 0);
-    L.box('holz', x + s * 0.62, yE - 0.45, z, 1.1, 0.12, 0.14);
+  for (const z of PZ) L.box('holz', 0, yPl, z, 2 * hw + 0.2, 0.34, 0.4);
+  for (const x of [PX[0], PX[2]]) L.box('holz', x, yPl - 0.01, (PZ[0] + PZ[1]) / 2, 0.36, 0.36, PZ[1] - PZ[0] + 0.4);
+  const brace = (x: number, z: number, dx: number, dz: number) => {
+    const l1 = 0.95, y0 = yPl - l1, off = post / 2;
+    if (dx) L.box('holz', x + dx * off, y0, z, 0.15, l1 * Math.SQRT2, 0.15, Math.PI / 2, 0, (dx * Math.PI) / 4);
+    else L.box('holz', x, y0, z + dz * off, 0.15, l1 * Math.SQRT2, 0.15, 0, 0, (dz * Math.PI) / 4);
+  };
+  for (const x of PX) for (let k = 0; k < 2; k++) {
+    const z = PZ[k];
+    if (x > PX[0]) brace(x, z, -1, 0);
+    if (x < PX[2]) brace(x, z, 1, 0);
+    brace(x, z, 0, k === 0 ? 1 : -1);
   }
-  // halbhohe Bruchsteinmauern hinten und seitlich (vorn offen)
-  B.tint(STONE);
-  for (const [a, b] of [[px[0], px[1]], [px[1], px[2]]] as const) {
-    L.box('stein', (a + b) / 2, 0.05, pz[1], b - a - 0.95, 1.15, 0.5);
-    L.block((a + b) / 2, pz[1], b - a - 0.95, 0.5, { low: 1.2 });
+
+  // ---- offener Dachstuhl: fünf Binder (Zugbalken, Hängesäule, Bindersparren, Kehlbalken, Streben), Pfetten, Sparrenlage ----
+  // Unterkante der Dachschalung über lokal z; Balken unter der Schalung liegen mit der Oberkante an ihr
+  const yB = (z: number) => yE - 0.1 + rise * (1 - Math.abs(z) / hd);
+  const under = (x: number, za: number, zb: number, w: number, t: number) => {
+    const ya = yB(za) - t * 0.56, yb = yB(zb) - t * 0.56, len = Math.hypot(zb - za, yb - ya);
+    L.box('holz', x, ya, za, w, len, t, 0, 0, Math.atan2(zb - za, yb - ya));
+  };
+  const yKp = yR - 0.5, zC = hd * (1 - 1.67 / rise) - 0.05;
+  for (const x of S.trusses) {
+    B.tint(WOOD_D, 0.95);
+    if (x !== PX[0] && x !== PX[2]) L.box('holz', x, yPl - 0.01, (PZ[0] + PZ[1]) / 2, 0.26, 0.36, PZ[1] - PZ[0] + 0.4);
+    L.box('holz', x, yE - 0.08, 0, 0.24, yKp - (yE - 0.08), 0.24);
+    L.box('holz', x, yE + 1.32, 0, 0.16, 0.2, 2 * zC);
+    for (const s of [-1, 1]) {
+      under(x, s * (hd - 0.2), s * 0.12, 0.2, 0.24);
+      const za = s * 0.14, ya = yE - 0.08, zb = s * 2.4, yb = yB(zb) - 0.27, len = Math.hypot(zb - za, yb - ya);
+      L.box('holz', x, ya, za, 0.14, len, 0.16, 0, 0, Math.atan2(zb - za, yb - ya));
+    }
   }
-  for (const x of [px[0], px[2]]) { B.tint(STONE); L.box('stein', x, 0.05, 0.9, 0.5, 1.15, pz[1] - pz[0] - 0.95 - 1.8); L.block(x, 0.9, 0.5, pz[1] - pz[0] - 0.95 - 1.8, { low: 1.2 }); }
-  B.tint(CORAL);
-  for (const [a, b] of [[px[0], px[1]], [px[1], px[2]]] as const) L.box('koralle', (a + b) / 2, 1.2, pz[1], b - a - 0.9, 0.1, 0.62);
-  // Dach: offener Dachstuhl mit Ziegeln, Fachwerk-Giebel
-  gableRoof(L, -hw, hw, -hd, hd, yE, 2.6, 0.85, true, TILE, 'holz', 'putz', [0.8, 0.74, 0.6]);
+  B.tint(WOOD_D, 0.9);
+  L.box('holz', 0, yKp, 0, 2 * hw - 0.1, 0.26, 0.26);
+  for (const s of [-1, 1]) L.box('holz', 0, yB(2.3) - 0.16 - 0.2, s * 2.3, 2 * hw - 0.1, 0.2, 0.18);
+  B.tint(WOOD, 0.8);
+  for (let x = -hw + 0.4; x <= hw - 0.3; x += 0.78) {
+    if (S.trusses.some((t) => Math.abs(t - x) < 0.3)) continue;
+    for (const s of [-1, 1]) under(x, s * (s > 0 && Math.abs(x - fx) < 0.8 ? cz0 - 0.1 : hd - 0.05), s * 0.1, 0.1, 0.14);
+  }
+  // Dach: Ziegel, Schalung innen, verputzte Giebel mit Fachwerk
+  gableRoof(L, -hw, hw, -hd, hd, yE, rise, S.over, true, TILE, 'holz', 'putz', [0.8, 0.74, 0.6]);
   B.tint(WOOD_D);
   for (const s of [-1, 1]) {
     const gx = s * (hw - 0.02);
@@ -638,55 +793,157 @@ function smithy(L: Loc, G: Loc, Hh: H, out: HeroOut): void {
     L.box('holz', gx, yE + 1.1, 0, 0.16, 0.18, 2 * hd * 0.52);
     for (const t of [-1, 1]) L.box('holz', gx, yE, t * hd * 0.5, 0.16, 1.25, 0.18);
   }
+  // Lüftungsfirst: Dachreiter mit Lamellen über der Werkstatt (Pfosten, Schwelle, Lamellen, eigenes Ziegeldach, Stirnbretter)
+  {
+    const vx0 = -3.6, vx1 = 1.9, vz = 0.62, vy = yR + 0.5, yt = yR - (rise / hd) * vz;
+    B.tint(WOOD_D, 0.85);
+    for (const sd of [-1, 1]) {
+      const z = sd * vz;
+      for (const x of [vx0, (vx0 + vx1) / 2, vx1]) L.box('holz', x, yt - 0.06, z, 0.12, vy - yt + 0.06, 0.12);
+      L.box('holz', (vx0 + vx1) / 2, yt - 0.06, z, vx1 - vx0, 0.12, 0.12);
+      L.box('holz', (vx0 + vx1) / 2, vy - 0.1, z, vx1 - vx0, 0.1, 0.12);
+      for (let y = yt + 0.1; y < vy - 0.14; y += 0.11) L.box('holz', (vx0 + vx1) / 2, y, z, vx1 - vx0 - 0.12, 0.016, 0.14, 0, 0, sd * 0.6);
+    }
+    for (const xe of [vx0, vx1]) for (const sd of [-1, 1]) for (const nn of [-1, 1]) L.quad('holz', [xe, yt, sd * vz], [xe, yR + 0.12, 0], [xe, vy, 0], [xe, vy, sd * vz], [nn, 0, 0]);
+    gableRoof(L, vx0 - 0.12, vx1 + 0.12, -vz - 0.06, vz + 0.06, vy, 0.42, 0.24, true, TILE, null, 'holz', WOOD_D);
+  }
+  // die Decke deckt Halle, Dachüberstand und Treppe: drinnen kein Regen, keine Spritzer, Innenraum-Kamera
   L.sink.ceilings.push({ poly: L.rect(-hw - 0.8, -hd - 0.8, hw + 0.8, hd + 0.8), y0: L.y + yE - 0.1, y1: L.y + yE + 3.4, room: true });
-  // Esse mit Werkbank an der Rückwand, gemauerter Schlot dahinter, Amboss davor
-  const ex = 3.0, ez = hd - 1.75;
-  L.prop(out.props, 'esse', ex, 0.05, ez, Math.PI, 1.08);
-  L.block(ex, ez, 3.0, 1.5, { camTop: 2.8 });
-  B.tint(STONE);
-  L.box('stein', ex + 0.2, 0.05, hd - 0.6, 1.5, yE + 3.6, 1.1);
-  B.tint(CORAL);
-  L.box('koralle', ex + 0.2, yE + 3.65, hd - 0.6, 1.7, 0.2, 1.3);
-  L.smoke(ex + 0.2, yE + 4.1, hd - 0.6);
-  L.glow('fire', ex, 1.12, ez - 0.25, 0.5, 0.05, 3.6);
-  G.B.tint([1.5, 0.55, 0.14]);
-  G.box('licht', ex, 1.0, ez - 0.2, 0.7, 0.06, 0.42);
+
+  // ---- gemauerte Esse: Herd mit Deckplatten und Glutbett, Rauchfang aus vorkragenden Ziegellagen, Schlot durch das Dach ----
+  const fz0 = S.forgeZ, fzB = hd - th, fw = S.forgeW, fh = 0.9, ct = 0.1, yTop = yR + 1.0;
+  B.tint(BRICK);
+  L.box('stein', fx, 0.05, (fz0 + fzB) / 2, fw, fh - 0.05, fzB - fz0);
+  B.tint(CORAL, 0.75);
+  L.box('koralle', fx, fh, 3.07, fw + 0.12, ct, 0.36);
+  L.box('koralle', fx, fh, (3.75 + fzB) / 2, fw + 0.12, ct, fzB - 3.75);
+  for (const sd of [-1, 1]) L.box('koralle', fx + sd * 0.955, fh, 3.5, 0.61, ct, 0.5);
+  // Glutbett: glühende Kohle (Leuchtfläche über der Bloom-Schwelle), dunkle Brocken am Rand, glühende dazwischen
+  B.tint([0.07, 0.06, 0.055]);
+  L.box('steinI', fx, fh - 0.02, 3.5, 1.3, 0.04, 0.5);
+  G.B.tint(FORGE);
+  G.box('licht', fx, fh, 3.5, 1.0, 0.05, 0.36);
+  for (let k = 0; k < 16; k++) {
+    const a = k * 2.399, r = 0.32 + (k % 3) * 0.1, px = fx + Math.cos(a) * r * 1.12, pz = 3.5 + Math.sin(a) * r * 0.42, sz = 0.09 + (k % 4) * 0.025;
+    if (k % 3 === 1) { G.B.tint(FORGE); G.box('licht', px * 0.6 + fx * 0.4, fh + 0.02, pz, sz * 0.8, sz * 0.6, sz * 0.8, a); }
+    else { B.tint([0.08, 0.07, 0.065], 1 + (k % 2) * 0.3); L.box('steinI', px, fh + 0.02, pz, sz, sz * 0.7, sz, a); }
+  }
+  L.glow('fire', fx, 1.12, 3.5, 0.5, 0.05, 3.6);
+  // Rauchfang: Sturzbalken vorn auf zwei Eisenstangen, drei vorkragende Ziegellagen bis an den Schlot
   B.tint(WOOD_D);
-  L.box('holz', 1.1, 0.05, 0.9, 0.62, 0.5, 0.62, 0.4);
-  L.prop(out.props, 'amboss', 1.1, 0.55, 0.9, 0.4, 1);
-  L.round(1.1, 0.9, 0.55, 1.0);
-  // Abschreck-Fass, Kisten, Werkzeug-Bord
-  for (const [bx, bz, s] of [[-0.6, 3.3, 1.05], [-5.0, 3.5, 1.0], [-4.1, 3.7, 0.9]] as const) { L.prop(out.props, 'fass', bx, 0.05, bz, bx, s); L.round(bx, bz, 0.42 * s, 1.0); }
-  for (const [bx, bz, s, a] of [[-5.1, 2.3, 1.0, 0.2], [-5.0, 1.2, 0.85, 0.9], [5.3, -0.4, 0.9, 0.5]] as const) { L.prop(out.props, 'kiste', bx, 0.05, bz, a, s); L.block(bx, bz, 0.9 * s, 0.9 * s, { low: 0.9, lyaw: a }); }
-  // Werkbank (Modell 40) an der Rückwand unter dem Werkzeug-Bord, zwei Waffenständer (41) an den Seitenmauern, Abschreck-Wanne,
-  // Kohlehaufen neben der Esse, Zangen; der Weg Amboss → Esse bleibt frei
-  const [bw, bd, bh] = HARBOR_DIMS.werkbank;
-  L.prop(out.props, 'werkbank', -2.6, 0.05, pz[1] - 0.25 - bd / 2, Math.PI, 1);
-  L.block(-2.6, pz[1] - 0.25 - bd / 2, bw * 0.95, bd * 0.8, { low: 1.0 });
-  B.tint(WOOD);
-  L.box('holz', -2.6, bh + 0.45, pz[1] - 0.3, 3.2, 0.08, 0.34);
-  L.box('holz', -2.6, bh + 1.05, pz[1] - 0.3, 3.2, 0.08, 0.34);
-  B.tint([0.2, 0.2, 0.22]);
-  for (let k = 0; k < 5; k++) L.box('steinI', -3.9 + k * 0.62, bh + 0.53, pz[1] - 0.3, 0.1, 0.5, 0.06, 0.2 * k);
+  L.box('holz', fx, 1.95, 2.86, fw + 0.3, 0.24, 0.2);
+  B.tint(IRON);
+  for (const sd of [-1, 1]) L.box('steinI', fx + sd * (fw / 2 - 0.08), fh + ct, 2.9, 0.05, 1.95 - fh - ct, 0.05);
+  B.tint(BRICK, 0.55);
+  for (const [y0, y1, w, z0] of [[2.19, 2.55, fw + 0.1, 2.78], [2.55, 2.9, fw - 0.4, 3.0], [2.9, 3.25, fw - 0.9, 3.25]] as const) L.box('stein', fx, y0, (z0 + cz0) / 2, w, y1 - y0, cz0 - z0);
+  // Schlot: bündig mit der Sockelkante, durch das Dach bis 1 m über den First, Deckplatte und Kaminkopf
+  B.tint(BRICK, 0.92);
+  L.box('stein', fx, 0.05, (cz0 + hd) / 2, 1.2, yTop - 0.05, hd - cz0);
+  B.tint(CORAL, 0.8);
+  L.box('koralle', fx, yTop, (cz0 + hd) / 2, 1.45, 0.16, hd - cz0 + 0.25);
+  B.tint(BRICK, 0.6);
+  L.box('stein', fx, yTop + 0.16, (cz0 + hd) / 2, 0.55, 0.38, 0.55);
+  L.smoke(fx, yTop + 0.7, (cz0 + hd) / 2);
+  L.block(fx, (fz0 + fzB) / 2, fw, fzB - fz0, { camTop: fh + ct });
+  L.block(fx, (cz0 + hd) / 2, 1.2, hd - cz0, { camTop: yTop });
+
+  // ---- Blasebalg links der Esse: Bock, Bretter, Lederbalg, Düse in den Herd, Hebel ----
+  {
+    const bx0 = 0.4, bx1 = 1.55, bz = 3.5, bw = 0.62, yb0 = 0.56, yN = 0.6, yK = 1.0, bp = Math.atan2(yK - yN, bx1 - bx0), bl = Math.hypot(yK - yN, bx1 - bx0);
+    B.tint(WOOD_D);
+    for (const x of [bx0 + 0.15, bx1 - 0.15]) for (const sd of [-1, 1]) L.box('holz', x, 0.05, bz + sd * 0.25, 0.07, yb0 - 0.05, 0.07);
+    L.box('holz', (bx0 + bx1) / 2, yb0 - 0.05, bz, bx1 - bx0, 0.05, bw);
+    B.tint(WOOD, 0.9);
+    L.box('holz', (bx0 + bx1) / 2, (yN + yK) / 2, bz, bw, 0.04, bl, Math.PI / 2, 0, bp);
+    L.box('holz', bx0 - 0.22, yK + 0.06, bz, 0.05, 0.05, 0.5, Math.PI / 2, 0, bp);
+    B.tint([0.32, 0.19, 0.1]);
+    for (const sd of [-1, 1]) {
+      const z = bz + sd * (bw / 2 - 0.02);
+      L.quad('tuch', [bx0, yb0, z], [bx1, yb0, z], [bx1, yN, z], [bx0, yK, z], [0, 0, sd]);
+    }
+    L.quad('tuch', [bx0, yb0, bz - bw / 2 + 0.02], [bx0, yb0, bz + bw / 2 - 0.02], [bx0, yK, bz + bw / 2 - 0.02], [bx0, yK, bz - bw / 2 + 0.02], [-1, 0, 0]);
+    B.tint(IRON);
+    L.box('steinI', (bx1 + fx - fw / 2 + 0.08) / 2, yb0 + 0.01, bz, fx - fw / 2 + 0.08 - bx1, 0.08, 0.08);
+    L.block((bx0 + bx1) / 2, bz, bx1 - bx0 + 0.1, bw + 0.1, { low: 1.05 });
+  }
+
+  // ---- Amboss auf dem Eichenstumpf (Bodos Platz dahinter, die Esse im Rücken) ----
+  B.tint(OAK);
+  L.col('holz', A.lx, 0.05, A.lz, 0.38, 0.34, 0.5, 12);
+  B.tint(OAK, 1.35);
+  disc(L, 'holz', A.lx, 0.55, A.lz, 0.34, 12);
+  B.tint(IRON);
+  for (const y of [0.14, 0.44]) { const r = 0.38 - (0.04 * (y - 0.05)) / 0.5 + 0.012; L.col('steinI', A.lx, y, A.lz, r, r, 0.05, 12); }
+  L.prop(out.props, 'amboss', A.lx, 0.55, A.lz, 0, 1);
+  L.block(A.lx, A.lz, HARBOR_DIMS.amboss[0], 0.76, { low: 1.1 });
+
+  // ---- Löschtrog aus Stein neben dem Amboss: Wasser 6 cm unter der Kante, Zangen ----
+  {
+    const tx = 3.9, tz = 1.45, tw = 1.3, td = 0.62, rim = 0.08;
+    B.tint(CORAL, 0.82);
+    L.box('koralle', tx, 0.05, tz, tw, 0.51, td, 0, 2);
+    for (const sd of [-1, 1]) {
+      L.box('koralle', tx, 0.56, tz + sd * (td / 2 - rim / 2), tw, 0.1, rim);
+      L.box('koralle', tx + sd * (tw / 2 - rim / 2), 0.56, tz, rim, 0.1, td - 2 * rim);
+    }
+    B.tint(WATER);
+    L.quad('steinI', [tx - tw / 2 + rim, 0.6, tz - td / 2 + rim], [tx + tw / 2 - rim, 0.6, tz - td / 2 + rim], [tx + tw / 2 - rim, 0.6, tz + td / 2 - rim], [tx - tw / 2 + rim, 0.6, tz + td / 2 - rim], [0, 1, 0]);
+    B.tint(IRON);
+    for (const [dx, a] of [[-0.25, 0.2], [-0.08, -0.12]] as const) L.box('steinI', tx + dx, 0.05, tz - td / 2 - 0.3, 0.035, 0.9, 0.035, a, 0, 0.33);
+    L.block(tx, tz, tw, td, { low: 0.66 });
+  }
+
+  // ---- Schleifstein: Trog mit Wasser, zwei Lagerböcke, Sandsteinrad mit Kurbel ----
+  {
+    const gx = -4.55, gz = 1.7, gr = 0.4, gy = 0.85;
+    B.tint(WOOD_D);
+    L.box('holz', gx, 0.05, gz, 0.46, 0.5, 0.95, 0, 2);
+    B.tint(WATER);
+    L.quad('steinI', [gx - 0.22, 0.54, gz - 0.46], [gx + 0.22, 0.54, gz - 0.46], [gx + 0.22, 0.54, gz + 0.46], [gx - 0.22, 0.54, gz + 0.46], [0, 1, 0]);
+    B.tint(WOOD_D);
+    for (const sd of [-1, 1]) L.box('holz', gx + sd * 0.17, 0.55, gz, 0.07, gy + 0.06 - 0.55, 0.12);
+    B.tint(IRON);
+    L.box('steinI', gx, gy - 0.025, gz, 0.6, 0.05, 0.05);
+    L.box('steinI', gx + 0.31, gy - 0.26, gz, 0.04, 0.28, 0.04);
+    L.box('steinI', gx + 0.38, gy - 0.28, gz, 0.16, 0.04, 0.04);
+    B.tint([0.66, 0.6, 0.5]);
+    wheelX(L, 'koralle', gx, gy, gz, gr, 0.13, 18);
+    L.block(gx, gz, 0.75, 0.95, { low: 1.0 });
+  }
+
+  // ---- Waffenständer an beiden Seitenmauern, Werkbank mit Werkzeugwand auf der Rückmauer ----
   const [ww, wd] = HARBOR_DIMS.waffenstaender;
-  L.prop(out.props, 'waffenstaender', px[0] + 0.3 + wd / 2, 0.05, -1.3, Math.PI / 2, 1);
-  L.block(px[0] + 0.3 + wd / 2, -1.3, wd, ww * 0.95, { low: 1.4 });
-  L.prop(out.props, 'waffenstaender', px[2] - 0.3 - wd / 2, 0.05, 1.35, -Math.PI / 2, 1);
-  L.block(px[2] - 0.3 - wd / 2, 1.35, wd, ww * 0.95, { low: 1.4 });
-  // Abschreck-Wanne: Bohlenkasten, dunkles Wasser 6 cm unter der Kante
+  const rx = hw - th - 0.05 - wd / 2;
+  L.prop(out.props, 'waffenstaender', -rx, 0.05, -0.2, Math.PI / 2, 1);
+  L.block(-rx, -0.2, wd, ww * 0.95, { low: 1.4 });
+  L.prop(out.props, 'waffenstaender', rx, 0.05, 0.15, -Math.PI / 2, 1);
+  L.block(rx, 0.15, wd, ww * 0.95, { low: 1.4 });
+  const [bw, bd] = HARBOR_DIMS.werkbank;
+  const wbx = -2.6, wbz = hd - th - 0.04 - bd / 2;
+  L.prop(out.props, 'werkbank', wbx, 0.05, wbz, Math.PI, 1);
+  L.block(wbx, wbz, bw * 0.95, bd * 0.8, { low: 1.0 });
+  B.tint(WOOD);
+  for (const sd of [-1, 1]) L.box('holz', wbx + sd * 1.55, wTop + 0.1, wallZ, 0.12, yPl - wTop - 0.1, 0.12);
+  B.tint(WOOD, 0.85);
+  L.box('holz', wbx, wTop + 0.1, wallZ + 0.04, 3.0, 1.45, 0.05);
   B.tint(WOOD_D);
-  L.box('holz', -1.05, 0.05, 0.35, 1.5, 0.66, 0.72, 0.25);
-  B.tint([0.05, 0.07, 0.08]);
-  L.box('steinI', -1.05, 0.62, 0.35, 1.36, 0.02, 0.58, 0.25);
-  L.block(-1.05, 0.35, 1.5, 0.72, { low: 0.7, lyaw: 0.25 });
-  B.tint([0.24, 0.24, 0.26]);
-  for (const [dx, dz, a] of [[0.55, -0.42, 0.3], [0.7, -0.4, -0.2]] as const) L.box('steinI', -1.05 + dx, 0.05, 0.35 + dz, 0.04, 0.95, 0.04, a, 0, 0.32);
-  // Kohlehaufen: gestufte, unregelmäßige Brocken
+  L.box('holz', wbx, 2.05, wallZ - 0.11, 3.1, 0.05, 0.26);
+  B.tint(IRON);
+  for (let k = 0; k < 6; k++) L.box('steinI', wbx - 1.25 + k * 0.5, 1.42, wallZ - 0.01, 0.05, 0.5, 0.04);
+  for (let k = 0; k < 4; k++) L.box('steinI', wbx - 1.05 + k * 0.7, 2.1, wallZ - 0.11, 0.28, 0.1, 0.1, 0.15 * k);
+
+  // ---- Fässer, Kisten, Kohlehaufen neben der Esse ----
+  for (const [bx, bz, s] of [[-5.48, 3.8, 1.0], [-4.62, 3.95, 0.9]] as const) { L.prop(out.props, 'fass', bx, 0.05, bz, bx, s); L.round(bx, bz, 0.44 * s, 1.0 * s); }
+  for (const [bx, bz, s, a] of [[5.3, -3.1, 0.95, 0.25], [4.35, -3.5, 0.8, 0.9]] as const) { L.prop(out.props, 'kiste', bx, 0.05, bz, a, s); L.block(bx, bz, 0.94 * s, 0.94 * s, { low: 0.9 * s, lyaw: a }); }
   B.tint([0.09, 0.085, 0.08]);
-  for (let k = 0; k < 9; k++) { const a = k * 2.4, r = 0.15 + (k % 3) * 0.17; L.box('steinI', 1.0 + Math.cos(a) * r, 0.05, 3.75 + Math.sin(a) * r * 0.7, 0.34 - (k % 3) * 0.06, 0.3 - (k % 3) * 0.07, 0.3, a); }
-  L.round(1.0, 3.75, 0.55, 0.4);
-  lantern(L, G, -3.2, yE - 0.3, -0.6, 0.9);
-  lantern(L, G, 0, yE - 0.3, -hd + 0.55, 0.6);
+  for (let k = 0; k < 14; k++) {
+    const a = k * 2.4, r = 0.1 + (k % 4) * 0.12;
+    L.box('steinI', 4.95 + Math.cos(a) * r, 0.05 + (k % 4 === 0 ? 0.16 : 0), 3.55 + Math.sin(a) * r * 0.8, 0.34 - (k % 3) * 0.06, 0.3 - (k % 3) * 0.07, 0.3, a);
+  }
+  L.round(4.95, 3.55, 0.6, 0.45);
+  // Laternen an den Zugbalken (über dem Weg von der Treppe zur Esse)
+  lantern(L, G, 0, yPl, -1.4, 1.0);
+  lantern(L, G, S.trusses[1], yPl, 1.3, 1.0);
 }
 
 /** Die drei Bauten setzen; `G` sammelt Leuchtflächen und Lichtstrahlen (eigene Netze, werfen keinen Schatten) */

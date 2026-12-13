@@ -17,7 +17,7 @@ import { HARBOR, type HarborAssets } from '../harbor496d';
 import { ankerFloorAt, ankerHeight, clearAnkerFloors, fineGround, fineMask, landCalmMask, setAnkerFine, settleAnkerGround, sinkAnkerGround, stairHeight, type AnkerFine } from './ankerField';
 import { Batch, splitByColor, Modules, seededOf } from './ankerGeo';
 import { ankerCitySteps, cityMats, cityModules, type CityCtx } from './ankerCity';
-import { edgeWallSteps, fieldStepSteps, floorWallSteps, fortSteps, pruneRetains } from './ankerFort';
+import { dropFloatingAprons, edgeWallSteps, fieldStepSteps, floorWallSteps, fortSteps } from './ankerFort';
 import { heroSteps } from './ankerHeroes';
 import { inCathedral } from './ankerCathedral';
 import { buildProps, floraSteps, propSteps, type PropsCtx } from './ankerProps';
@@ -120,7 +120,7 @@ export interface AnkerSink {
 }
 
 /** 4.9.8a-Hotfix: Grundriss eines Stützmauer-Stücks (Umriss aller Teile), Höhen, offene Enden */
-export interface RetainFoot { poly: (readonly [number, number])[]; line: (readonly [number, number])[]; top: number; low: number; first: boolean; last: boolean; len: number; src: string; cap?: number; apron?: boolean; coping?: boolean; par?: boolean; sea?: boolean }
+export interface RetainFoot { poly: (readonly [number, number])[]; line: (readonly [number, number])[]; top: number; low: number; first: boolean; last: boolean; len: number; src: string; cap?: number; apron?: boolean; coping?: boolean; par?: boolean; sea?: boolean; cut?: boolean }
 /** 4.9.8a-Hotfix: Grundriss einer Treppe (Haustür oder Gasse) samt Wangen und Geländer */
 export interface StairFoot { poly: [number, number][]; kind: 'tuer' | 'seite' | 'gasse'; rail: boolean }
 
@@ -286,8 +286,10 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   prog(0.7);
   // 4.9.6e-Fix: alle Böden stehen und sind abgesenkt – ab jetzt folgt die Laufhöhe auch dem sichtbaren Gelände über Bodenrändern
   settleAnkerGround();
-  // 4.9.8a-Final: Stützmauer-Stücke gegen das fertige Gelände prüfen (lose Platten, schwebende Streifen) – Treppen bleiben unberührt
-  pruneRetains(ctx.b, sink);
+  // 4.9.8a-Rescue: die nachträgliche Prüfung der Mauerstücke (`pruneRetains`, Final) ist entfernt – sie nahm Mauern weg, ließ deren
+  // Zellen aber offen (türkise Löcher); geschlossen hält das Gelände jetzt der Baugrund (`ankerTerrainSteps`). Geblieben ist nur ihr
+  // harmloser Teil: Fundamentstreifen über einem später gebauten, tieferen Boden (Patio) gehen weg, die Mauer reicht bis unter den Boden
+  dropFloatingAprons(ctx.b, sink);
   ctx.b.ground = null;
   const veg = new Scatter();
   await runSteps(floraSteps(veg, { ...pc, rnd: seededOf('ankerglueck:flora') }));
