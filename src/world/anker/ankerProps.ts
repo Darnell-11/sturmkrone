@@ -3,7 +3,7 @@
 // die begehbare Schmugglerhöhle aus überlappenden Felsbögen, Patios, Laternen und Schilder an den Hauswänden, Palmenhain und Dschungel.
 // Modelle stehen als Instanz-Orte (`PropPlace`) – je Art und Kachel ein Instanz-Netz, alle im selben Programm.
 import { Euler, InstancedMesh, Matrix4, Quaternion, Vector3, type Group } from 'three';
-import { ANKER_MARKET_1B, ANKER_PIER_1E, ANKER_PIRATE_ZONE, ANKER_TERRACES, ANKER_WALL, ANKER_LANES, ANKER_PIERS, hauptFrame, ANKER_QUAY, ANKER_SPOTS, ANKER_STALLS, ANKER_TOWN_BASE, pointInPoly, polyDist, segDist } from '../../data/ankerIsland';
+import { ANKER_MARKET_1B, ANKER_PIER_1E, ANKER_PIRATE_ZONE, ANKER_TERRACES, ANKER_WALL, ANKER_LANES, ANKER_PIERS, hauptFrame, ANKER_QUAY, ANKER_SPOTS, ANKER_STALLS, ANKER_TOWN_BASE, pointInPoly, polyDist, rearWallGap, segDist } from '../../data/ankerIsland';
 import { HARBOR, HARBOR_DIMS, type HarborAsset, type ModelPart } from '../harbor496d';
 import type { Blocker } from '../islandGround';
 import { coastFloraProto, pebbleProto, tropicGrassProto, type Scatter } from '../vegetation';
@@ -1053,6 +1053,8 @@ function cave(c: PropsCtx): void {
  * Breite des Felsens: Mitte und vier Punkte im Abstand s)
  */
 function rockClear(c: PropsCtx, x: number, z: number, s: number): boolean {
+  // 4.9.8a-Wall-2: kein Fels in oder an der Nordmauer (gleiche Zufallsfolge: die Prüfung verwirft nur)
+  if (rearWallGap(x, z) < s + 1.2) return false;
   const f = ankerFine();
   for (const [dx, dz] of [[0, 0], [s, 0], [-s, 0], [0, s], [0, -s]]) {
     const px = x + dx, pz = z + dz;
@@ -1412,7 +1414,8 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
   const grovePalms: [number, number][] = [];
   const taken: [number, number, number][] = [];
   const free = (x: number, z: number, d: number) => { for (const t of taken) if (Math.hypot(t[0] - x, t[1] - z) < d + t[2]) return false; return true; };
-  const inTown = (x: number, z: number) => pointInPoly(ANKER_TOWN_BASE, x, z) || polyDist(ANKER_TOWN_BASE, x, z) < 2.5;
+  // 4.9.8a-Wall-2: auch nichts in oder dicht an der Nordmauer (Kronen der Palmen und Laubbäume reichen weit)
+  const inTown = (x: number, z: number) => pointInPoly(ANKER_TOWN_BASE, x, z) || polyDist(ANKER_TOWN_BASE, x, z) < 2.5 || rearWallGap(x, z) < 3.5;
   // 4.9.6e-1b: Palmen und Laubbäume sind die Meshy-Modelle 09 (Kokospalme) und 07 (Dschungelbaum) als Instanzen – Neigung, Drehung,
   // Größe streuen, Passatwind über `aWind`; nur die Bananenstauden bleiben prozedural
   const palmH = FLORA_1B.palmH / HARBOR_DIMS.kokospalme[2], treeH = FLORA_1B.treeH / HARBOR_DIMS.dschungelbaum[2];
@@ -1504,7 +1507,7 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
     let ne = 0;
     for (let k = 0; f && k < 9000 && ne < 240; k++) {
       const x = -210 + r() * 360, z = -196 + r() * 300, y = gh(Hh, x, z, -9), g = ankerGreenAt(f, x, z);
-      if (y < 0.9 || g < -40 || g > 30 || slopeAt(Hh, x, z) > 0.55 || wayGap(x, z) < 0.3) continue;
+      if (y < 0.9 || g < -40 || g > 30 || slopeAt(Hh, x, z) > 0.55 || wayGap(x, z) < 0.3 || rearWallGap(x, z) < 1.5) continue;
       const q = r();
       let ok = false;
       if (q < 0.62) { for (let t = 0; t < 2 + Math.floor(r() * 3); t++) ok = tuft(x + (r() - 0.5) * 1.3, z + (r() - 0.5) * 1.3, 0.6 + r() * 0.45) || ok; }

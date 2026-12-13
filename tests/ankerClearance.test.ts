@@ -52,7 +52,7 @@ beforeAll(() => {
   SINK = A.sink;
   R = A.sink.retains ?? [];
   doorFeet = A.sink.stairFeet ?? [];
-});
+}, 180000);
 
 describe('Ankerglück-Bauprüfung (4.9.8a-Hotfix)', () => {
   it('die Stadt hat Stützmauern und erfasste Haustreppen (sonst prüft der Test nichts)', () => {

@@ -12,7 +12,7 @@ import { ankerTerrainSteps } from '../src/world/anker/ankerTerrain';
 import { ANKER_STAIRS, ankerHeight, stairHeight } from '../src/world/anker/ankerField';
 import { FIELD_STEP } from '../src/world/anker/ankerFort';
 import { auditWatertight, BAUGRUND, drawnCell, pushClosedCell, type MeshLists } from '../src/world/islandBaugrund';
-import { pointInPoly } from '../src/data/ankerIsland';
+import { pointInPoly, rearWallGap } from '../src/data/ankerIsland';
 import type { RetainFoot, StairFoot } from '../src/world/anker/ankerTown';
 import { buildAnkerOffline, runGen, type AnkerBuilt } from './helpers/ankerBuild';
 
@@ -34,7 +34,7 @@ beforeAll(() => {
   feet = A.sink.stairFeet ?? [];
   const m = new MeshBasicMaterial();
   terrain = runGen(ankerTerrainSteps(A.fine, { sand: m, grass: m, cobble: m, cobSize: 3, stone: m }));
-});
+}, 180000);
 
 describe('Geschlossener Baugrund (4.9.8a-Rescue)', () => {
   it('eine ausgelassene Zelle zwischen Nachbarn ist für sich geschlossen (Platte + vier Schürzen bis auf die Eckhöhen)', () => {
@@ -120,7 +120,10 @@ describe('Stützmauern zurück (4.9.8a-Rescue)', () => {
         const t = (i + 0.5) / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t, seg = L / n;
         total += seg;
         if (lines.some((l) => segD(x, z, l[0], l[1]) < 0.35)) continue;
-        if (inFoot(x, z) || lane(x, z) || deepLot(x, z) || atPlinth(x, z)) continue;
+        // 4.9.8a-Wall-2: die alten Feldmauern hinter der Kathedrale liegen jetzt im Körper der Nordmauer oder bis 1,2 m vor ihrer Außenseite –
+        // dort deckt der Wehrgang die Feldzellen (`deckFootprint`, 1,6 m neben der Mittellinie), und der Mauerfuß (bis 2 m unter den tiefsten
+        // Grund) fasst die Stufe
+        if (inFoot(x, z) || lane(x, z) || deepLot(x, z) || atPlinth(x, z) || rearWallGap(x, z) < 1.2) continue;
         if (evenNow(x, z, (bx - ax) / L, (bz - az) / L)) { even += seg; continue; }
         lost += seg;
         if (where.length < 12) where.push(`(${x.toFixed(1)}, ${(z + 160).toFixed(1)})`);

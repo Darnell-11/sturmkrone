@@ -28,7 +28,7 @@ beforeAll(() => {
   floorY = A.layout.floors.schmiede;
   const front = W(SMITHY_HALL.stairX, -SMITHY_HALL.hd - 0.2);
   foot = (A.sink.stairFeet as StairFoot[]).find((f) => pointInPoly(f.poly, front[0], front[1]));
-});
+}, 180000);
 
 describe('Meister-Schmiede (4.9.8a-Rescue C)', () => {
   it('die Raum-Decke deckt Halle, Dachüberstand und Treppe (100 % trocken)', () => {

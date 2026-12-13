@@ -2,7 +2,7 @@
 // Altgold für Orte und Marken. Beide Karten holen Farben, Inselbild, Spielerpfeil und den Stadtplan von Ankerglück nur von hier.
 import type { IslandDef } from '../data/regions';
 import { FACTIONS } from '../data/factions';
-import { ANKER_LANES, ANKER_PIERS, ANKER_QUAY, ANKER_REEF, ANKER_TERRACES, ANKER_WALL, ankerLots, lotPoly, type P2 } from '../data/ankerIsland';
+import { ANKER_LANES, ANKER_PIERS, ANKER_QUAY, ANKER_REEF, ANKER_TERRACES, ANKER_WALL, ANKER_WALL_REAR, ankerLots, lotPoly, type P2 } from '../data/ankerIsland';
 import type { ShapeLike } from './minimap';
 
 /** Farben der Seekarte (Obsidian & Altgold; Werte wie `tokens.css`) */
@@ -158,7 +158,7 @@ function ankerPlan(): HTMLCanvasElement | null {
   g.strokeStyle = CHART.gold; g.lineWidth = 2;
   polyPath(g, ANKER_QUAY, false); g.stroke();
   // Stadt- und Bastionsmauer
-  for (const w of ANKER_WALL) {
+  for (const w of [...ANKER_WALL, ANKER_WALL_REAR]) {
     polyPath(g, w, false);
     g.strokeStyle = '#07090c'; g.lineWidth = 5; g.stroke();
     g.strokeStyle = 'rgba(194,155,87,0.8)'; g.lineWidth = 1.4; g.stroke();

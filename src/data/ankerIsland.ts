@@ -395,6 +395,21 @@ export const ANKER_WALL: readonly P2[] = [
   [[84, 26], [88.5, 4], [89.5, -24], [88, -48], [84.5, -66]],
   [[85.5, -74.5], [96, -82], [104, -100], [108, -124], [112, -148], [104, -160]],
 ];
+/**
+ * 4.9.8a-Wall-2: Nordmauer – der hohe Mauerzug hinten um Ankerglück (Wehrgang 5,4 m über dem Grund, Brüstung mit Zinnen wie die Ostmauer).
+ * Beginnt an der Schlupfpforte (Nordende der Ostmauer), quert die Senke hinter der Oststadt, steigt an der Ecke der Oberstadt-Ost auf die
+ * Terrassenkante und läuft 1,15 m vor den Kanten von Oberstadt-Ost, Kathedrale und Westviertel bis zur Südwest-Ecke über dem
+ * Piratenviertel. Auf den Kanten steht sie auf der Terrasse (Grundhöhe = Terrasse), ihre Außenseite reicht bis auf den Grund davor.
+ */
+export const ANKER_WALL_REAR: P2 = [
+  [82.9, 31.3], [70, 29.5], [56, 28.5], [42, 28.5], [22, 36.5], [4, 40.5], [-13.7, 31.1], [-39.9, 39.2], [-72.2, 35.1], [-96.7, 31.1], [-111.2, 8.2], [-107.1, -12.2],
+];
+/** Abstand eines Punkts zur Außenkante der Nordmauer (negativ = im Mauerkörper; halbe Mauerstärke 1,3 m) */
+export function rearWallGap(x: number, z: number): number {
+  let d = Infinity;
+  for (let i = 1; i < ANKER_WALL_REAR.length; i++) d = Math.min(d, segDist(x, z, ANKER_WALL_REAR[i - 1][0], ANKER_WALL_REAR[i - 1][1], ANKER_WALL_REAR[i][0], ANKER_WALL_REAR[i][1]));
+  return d - 1.3;
+}
 /** Stadttor über der Kaprampe (Mitte, Drehung in Grad) */
 export const ANKER_GATE = { x: 82.5, z: -71, yaw: -40 } as const;
 

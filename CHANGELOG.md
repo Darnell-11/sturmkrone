@@ -1,5 +1,36 @@
 # Was ist neu
 
+## 4.9.8a-Wall-2 – Nordmauer um Ankerglück (13.12.2026)
+
+**Was du siehst**
+- **Neue Nordmauer:** Hinten um Ankerglück läuft jetzt eine volle Stadtmauer im Stil der Hafen-Außenmauer. Sie beginnt an der Schlupfpforte im Nordosten, läuft über den Grat bis zur Südwest-Ecke und ist 234 m lang.
+  - volle Höhe, Wehrgang 5,4 m über dem Fuß, Zinnen, geschlossene Ecken;
+  - Eckturm im Südwesten, Laterne;
+  - zwei Mauertreppen auf den Wehrgang (Westviertel und Tal);
+  - auf der Seekarte eingezeichnet.
+- **Herkunft:** Eine hohe Mauer hinten um die Stadt gab es in keinem früheren Stand. Weder die Git-Historie noch die Karte zeigen eine; dort standen nur die Terrassen-Stützmauern und seit Wall-Fix die Brüstung. Die Mauer ist darum neu gebaut, nach dem Vorbild der Ostmauer.
+- **Umfeld angepasst:**
+  - Felsen, Bewuchs und Randbüschel halten Abstand zur Mauer.
+  - Unter der Mauer entfällt die doppelte Brüstung der Terrassenringe, damit keine Wand vor der Wand steht.
+  - Bauplätze, Gassen und Treppenfüße bleiben frei. Die Mauer kreuzt keine Gasse.
+- **Absturzsicherung an allen Mauertreppen:** Oben an jeder Mauertreppe steht eine Brüstung (1 m, mit Deckstein und Blocker). Das gilt auch für die alten Treppen der Ostmauer. Vorher fiel man bis zu 9 m tief, wenn man oben geradeaus weiterlief, statt seitlich auf den Wehrgang zu treten.
+- **Unverändert:**
+  - alle 64 Treppen;
+  - Schmiede im Orkan innen trocken, mit Amboss-Klang;
+  - Land-Wellen 0,000 m, Orkan rund um die Uhr, keine Bug-Gischtflecken;
+  - Schatten, Nachtlicht und Klang.
+
+**Prüfung**
+- Neuer Test `tests/patch498aWall2.test.ts` (6 Fälle): Verlauf, Wehrgang-Höhe mit Brüstungs-Blockern, Abstand zu Bauplätzen, Gassen und Treppenfüßen, keine doppelte Brüstung, zwei Treppen, Eckturm. Angepasst wurden `patch498aWallFix` (Brüstung nur außerhalb der Nordmauer) und `ankerWatertight`.
+- 1983/1983 Tests grün, `tsc` sauber.
+- **Unsichtbare Blocker:** Alle 1 559 Blocker wurden gegen die Geometrie geprüft. 322 haben keine eigene Mauer-Geometrie; sie wurden einzeln im Bild nachgesehen, und jeder steht auf etwas Sichtbarem (Haus, Mast, Fahnenfuß, Felsen, Körbe). Kein unsichtbarer Blocker gefunden.
+- **Treppen:** Auf keinem Trittpunkt der 59 Treppenläufe liegt ein Blocker.
+- **Laufprobe im Spiel:** 27 Wege mit 1 400 m, darunter alle Gassen, der Schmugglerpfad, beide neuen Treppen (auch geradeaus über den Kopf hinaus) und der ganze Wehrgang. Ergebnis: kein Sturz, 0 Konsolen- und HTTP-Fehler.
+  - Einziger Anhaltepunkt ist die Wange der Haustreppe am Gassenaufgang 1 (Welt −41,4 / 132,2). Sie ist sichtbar und alt, und der Weg daneben ist frei. Treppen bleiben unangetastet.
+- Magenta-Lochtest: 0 Loch-Pixel in 330 Ansichten über die ganze Stadt samt Nordmauer.
+- **Zahlen:** Warmstart 5,7 – 5,8 s, Programme 87 / 99 / 110 (0 neue Shader), RAM 656 MB, Hafen 0 B vor dem Start und 48,2 MB danach, 655/655 geschützte Dateien bit-gleich.
+- **Bildzeit:** Zeichenaufrufe und Dreiecke liegen an Markt, Kai, Steg und Kathedrale gleich auf mit c0939c8 (±1 %; Kathedrale +3 % Dreiecke). Die Bildzeit wurde unter Fremdlast gemessen (ein anderes Spiel mit 45 % Grafikkarte). Dabei liegen beide Builds im Orkan über 13,5 ms, abwechselnd mal der eine, mal der andere vorn (Markt-Orkan neu 14,6 ms, alt 15,7 ms).
+
 ## 4.9.8a-Wall-Fix – Stadtmauer am Stadtrand, ebene Plätze, Hof und Schmiedeplatz aufgeräumt (13.12.2026)
 
 **Was du siehst**

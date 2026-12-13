@@ -1,11 +1,11 @@
 // 4.9.8a-Wall-Fix: Stadtmauer am Stadtrand, keine Pflaster-Pyramiden und Mauerstummel in den Gassen, keine durchlaufbaren Mauerteile,
 // Patio-Rand o6 ohne Pflasterblock, kein Sonnensegel über dem Schmiedeplatz. Der Magenta-Lochtest läuft im Browser (qa_tmp/498a_rescue/cmp.js).
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ANKER_LANES, ANKER_SPOTS, segDist } from '../src/data/ankerIsland';
+import { ANKER_LANES, ANKER_SPOTS, rearWallGap, segDist } from '../src/data/ankerIsland';
 import { ANKER_STAIRS, PATIO_RIM, RIDGE, ankerFloorAt, ankerHeight, stairHeight, stairKeep } from '../src/world/anker/ankerField';
 import { modelLots } from '../src/world/anker/ankerCity';
 import { pointInPoly } from '../src/data/ankerIsland';
-import { RAMPART, RETAIN } from '../src/world/anker/ankerFort';
+import { RAMPART, REAR_WALL, RETAIN } from '../src/world/anker/ankerFort';
 import { overSmithy } from '../src/world/anker/ankerLife';
 import type { AnkerLayout, RetainFoot } from '../src/world/anker/ankerTown';
 import { buildAnkerOffline, type AnkerBuilt } from './helpers/ankerBuild';
@@ -30,12 +30,14 @@ function blocked(x: number, z: number, top: number): boolean {
 }
 
 describe('Stadtmauer am Stadtrand (4.9.8a-Wall-Fix)', () => {
-  it('West-, Nord- und Kathedralenkante tragen die Brüstung der Stadtmauer (über 100 m, mit Zinnen-Blockern)', () => {
+  // 4.9.8a-Wall-2: West-, Nord- und Kathedralenkante trägt jetzt die volle Nordmauer (`ANKER_WALL_REAR`, eigener Test) – die Brüstung der
+  // Stadtmauer bleibt an der Südkante des Westviertels über dem Piratenviertel
+  it('die Südkante des Westviertels trägt die Brüstung der Stadtmauer (über 20 m, mit Zinnen-Blockern), unter der Nordmauer keine', () => {
     const ramp = R.filter((r) => r.ramp);
     const len = ramp.reduce((s, r) => s + r.len, 0);
-    expect(len).toBeGreaterThan(100);
-    // hinter der Kathedrale (Nordkante der Terrassen kathedrale/oberstadt_o, Insel-z > 30)
-    expect(ramp.filter((r) => (r.line[0][1] + r.line[1][1]) / 2 > 30).reduce((s, r) => s + r.len, 0)).toBeGreaterThan(20);
+    expect(len).toBeGreaterThan(20);
+    expect(ramp.filter((r) => (r.line[0][1] + r.line[1][1]) / 2 < -11 && r.line[0][0] < -76).reduce((s, r) => s + r.len, 0)).toBeGreaterThan(16);
+    for (const r of ramp) expect(rearWallGap((r.line[0][0] + r.line[1][0]) / 2, (r.line[0][1] + r.line[1][1]) / 2)).toBeGreaterThanOrEqual(REAR_WALL.gap);
     // nur am Rand: keine Stadtmauer-Brüstung im Hafen- und Marktbereich (Insel-z < −20)
     expect(ramp.some((r) => (r.line[0][1] + r.line[1][1]) / 2 < -20)).toBe(false);
     for (const r of ramp) {

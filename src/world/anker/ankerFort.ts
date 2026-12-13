@@ -1,7 +1,7 @@
 // Ankerglück 4.9.6e: Mauerwerk der Großinsel – Kaimauer und Stützmauern an den Terrassenkanten, die 189-m-Stadtmauer mit Wehrgang (Laufdecks,
 // Zinnen, Aufgänge), Stadttor über der Kaprampe, Schlupfpforte, Wachturm, Kanonen-Bastion auf dem Festungs-Kap und die sechs Torbögen der Gassen.
 // Alles Bruchstein (Poly-Haven-Satz) mit tiefem Fuß: nichts schwebt am Hang.
-import { ANKER_GATE, ANKER_LANES, ANKER_SPOTS, ANKER_TERRACES, ANKER_WALL, pointInPoly, segDist, type P2 } from '../../data/ankerIsland';
+import { ANKER_GATE, ANKER_LANES, ANKER_SPOTS, ANKER_TERRACES, ANKER_WALL, ANKER_WALL_REAR, pointInPoly, polyDist, rearWallGap, segDist, type P2 } from '../../data/ankerIsland';
 import type { Blocker, Deck } from '../islandGround';
 import { ANKER_STAIRS, BAND_SKIRT, addAnkerFloor, ankerFine, ankerFloorAt, ankerFloorBelow, dropAnkerFloors, type AnkerFloor, ankerSinkFloors, fineGround, fineMask, skipAnkerCell, stairHeight, type AnkerFine } from './ankerField';
 import { type Batch, type RGB, type V3 } from './ankerGeo';
@@ -127,7 +127,7 @@ export function* edgeWallSteps(B: Batch, sink: AnkerSink, Hh: H, lots: AnkerLayo
     const open = (mx: number, mz: number, ex: number, ez: number, nx: number, nz: number) => laneCrossing(mx, mz, ex, ez) || inLot(mx + nx * 0.8, mz + nz * 0.8) || inLot(mx - nx * 0.8, mz - nz * 0.8);
     // 4.9.8a-Wall-Fix: Stadtrand = außen kein Pflaster (Wiese, Fels, Hang)
     const rampart = (mx: number, mz: number, nx: number, nz: number) => fineMask(f, f.cob, mx + nx * RAMPART.out, mz + nz * RAMPART.out) <= 0 && fineMask(f, f.cob, mx + nx * (RAMPART.out + 2), mz + nz * (RAMPART.out + 2)) <= 0;
-    yield* retainRing(B, sink, Hh, f, { poly: T.poly, yIn: (x, z) => T.y + (T.gx ?? 0) * x + (T.gz ?? 0) * z, kai: T.id === 'kai', open, clear, rampart });
+    yield* retainRing(B, sink, Hh, f, { poly: T.poly, yIn: (x, z) => T.y + (T.gx ?? 0) * x + (T.gz ?? 0) * z, kai: T.id === 'kai', open, clear, rampart, walled: (mx, mz) => rearWallGap(mx, mz) < REAR_WALL.gap });
   }
 }
 
@@ -156,6 +156,8 @@ interface RetainRing {
   clear?: RetainClear;
   /** 4.9.8a-Wall-Fix: Stadtrand – diese Kante bekommt die Brüstung der Stadtmauer (Höhe, Stärke, Zinnen), siehe `RAMPART` */
   rampart?: (mx: number, mz: number, nx: number, nz: number) => boolean;
+  /** 4.9.8a-Wall-2: unter der Nordmauer – keine Brüstung (die Mauer steht davor) */
+  walled?: (mx: number, mz: number) => boolean;
 }
 
 /** Ein Mauerabschnitt p0 → p1 (n zeigt nach außen, `up` = innen höher); `first`/`last` = offene Enden mit Stirnseite */
@@ -661,7 +663,7 @@ function* retainRing(B: Batch, sink: AnkerSink, Hh: H, f: AnkerFine, R: RetainRi
         yHi = Math.max(hiF, up ? yIn : out); yLo = loF > -Infinity ? loF : up ? out : yIn;
       }
       // Brüstung auf der hohen Seite – nie auf einem Belag (sie verengte die Treppe)
-      const par = !kai && !(built === 'stair' && up) && yHi - yLo > RETAIN.parapet;
+      const par = !kai && !(built === 'stair' && up) && yHi - yLo > RETAIN.parapet && !R.walled?.(mx, mz);
       segs.push({ p0, p1, ex, ez, nx, nz, up, yHi, yLo, par, ramp: par && up && yHi - yLo >= RAMPART.drop && !!R.rampart?.(mx, mz, nx, nz), first: false, last: false, kai, built, yIn: R.yIn });
     }
     for (let k = 0; k < segs.length; k++) {
@@ -681,6 +683,13 @@ function* retainRing(B: Batch, sink: AnkerSink, Hh: H, f: AnkerFine, R: RetainRi
  * `WALL.par` hoch, `WALL.parTh` stark, Zinnen `merlonW` × `merlonH` im Raster `pitch`.
  */
 export const RAMPART = { drop: 1.5, out: 3, merlonW: 1.15, merlonH: 0.75, pitch: 2.3 } as const;
+/**
+ * 4.9.8a-Wall-2: Nordmauer (`ANKER_WALL_REAR`). `reach` = Abstand zur Terrasse, bis zu dem ein Knoten auf der Terrasse steht; `slope` = größte
+ * Steigung des Wehrgangs (an der Schlupfpforte fällt der Grund 18 m); Mitte der Stadt (`cx`, `cz`) für innen/außen; `stairs` = Aufgänge als
+ * [Stück, von, bis] (Anteile des Stücks, `bis` = oben am Wehrgang): Westviertel und Senke; `tower` = Endturm, `towerOver` = Krone über dem Wehrgang.
+ * Unter der Mauer tragen die Stützmauern der Terrassenkanten keine eigene Brüstung (`walled`, `gap`).
+ */
+export const REAR_WALL = { reach: 2.6, slope: 0.5, cx: -20, cz: 0, stairs: [[10, 0.78, 0.25], [2, 0.9, 0.15]] as readonly (readonly [number, number, number])[], tower: 6, towerOver: 2.6, gap: 0.3 } as const;
 
 /** Steilste zulässige Feldkante in der Stadt (m je Meter); darüber setzt `fieldStepSteps` eine Stützmauer */
 export const FIELD_STEP = 0.45;
@@ -804,7 +813,7 @@ export function* fieldStepSteps(B: Batch, sink: AnkerSink, inTown: (x: number, z
         ramps.push(() => rampSide(f, p0, p1, ex, ez, -nx * hs, -nz * hs, (yHi - yLo) / 0.42 + 0.5, yHi, 0.42));
         continue;
       }
-      walls.push({ p0, p1, ex, ez, nx, nz, up, yHi, yLo, par: yHi - yLo > RETAIN.parapet && yLo > 0.3, first: q === 1, last: q === pts.length - 1, plain: true, kai: yLo <= 0.3 });
+      walls.push({ p0, p1, ex, ez, nx, nz, up, yHi, yLo, par: yHi - yLo > RETAIN.parapet && yLo > 0.3 && rearWallGap(mx, mz) >= REAR_WALL.gap, first: q === 1, last: q === pts.length - 1, plain: true, kai: yLo <= 0.3 });
     }
     for (const r of ramps) r();
     // 4.9.8a-Polish: offene Enden (Stirnseiten) auch an Lücken der Linie (Dünen, flache Stücke). 4.9.8a-Hotfix: ohne Gehrung und ohne
@@ -896,15 +905,23 @@ export function* patioWallSteps(B: Batch, sink: AnkerSink, Hh: H, patios: readon
 interface WallNode { x: number; z: number; yW: number; yG: number }
 
 /** Stadtmauer entlang einer Linie: Körper, Wehrgang (Laufdeck), Brüstung mit Zinnen; gibt die Knoten zurück (Aufgänge, Tor) */
-function wallRun(B: Batch, sink: AnkerSink, Hh: H, line: P2, cx: number, cz: number): WallNode[] {
-  const nodes: WallNode[] = [];
+interface WallOpts {
+  /** 4.9.8a-Wall-2: Grundhöhe der Knoten (Standard: Gelände unter der Mittellinie) – die Nordmauer steht auf den Terrassenkanten */
+  base?: (x: number, z: number) => number;
+  /** größte Steigung des Wehrgangs zwischen Knoten (Standard 0,3) */
+  slope?: number;
+  /** Glättungsläufe (Standard 3; die Nordmauer glättet vollständig, auch rückwärts von der Terrassenkante in die Senke) */
+  passes?: number;
+}
+function wallRun(B: Batch, sink: AnkerSink, Hh: H, line: P2, cx: number, cz: number, opts: WallOpts = {}): WallNode[] {
+  const nodes: WallNode[] = [], base = opts.base ?? ((x: number, z: number) => gh(Hh, x, z, 0)), slope = opts.slope ?? 0.3;
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1], b = line[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ns = Math.max(1, Math.round(L / 7));
-    for (let k = i === 1 ? 0 : 1; k <= ns; k++) { const p = lerp2(a, b, k / ns), g = gh(Hh, p[0], p[1], 0); nodes.push({ x: p[0], z: p[1], yG: g, yW: g + WALL.h }); }
+    for (let k = i === 1 ? 0 : 1; k <= ns; k++) { const p = lerp2(a, b, k / ns), g = base(p[0], p[1]); nodes.push({ x: p[0], z: p[1], yG: g, yW: g + WALL.h }); }
   }
   // Wehrgang glätten: höchstens 30 % Steigung zwischen Knoten
-  for (let pass = 0; pass < 3; pass++) for (let i = 0; i < nodes.length; i++) {
-    for (const j of [i - 1, i + 1]) if (nodes[j]) { const d = Math.hypot(nodes[j].x - nodes[i].x, nodes[j].z - nodes[i].z); nodes[i].yW = Math.max(nodes[i].yW, nodes[j].yW - d * 0.3); }
+  for (let pass = 0; pass < (opts.passes ?? 3); pass++) for (let i = 0; i < nodes.length; i++) {
+    for (const j of [i - 1, i + 1]) if (nodes[j]) { const d = Math.hypot(nodes[j].x - nodes[i].x, nodes[j].z - nodes[i].z); nodes[i].yW = Math.max(nodes[i].yW, nodes[j].yW - d * slope); }
   }
   const th = WALL.th / 2;
   // Knicke: 0,9 m vor und hinter jedem Knick läuft der Wehrgang eben – im Überlappungs-Keil zweier geneigter Platten wich die Laufhöhe sonst
@@ -1012,6 +1029,15 @@ function wallStair(B: Batch, sink: AnkerSink, Hh: H, fx: number, fz: number, tx:
     const E = (o: number, yy: number): V3 => [tx + px * o, yy, tz + pz * o];
     B.quad('stein', E(w / 2, yb), E(-w / 2, yb), E(-w / 2, yTop), E(w / 2, yTop), ux, 0, uz);
   }
+  // 4.9.8a-Wall-2: Brüstung über der Stirnwand – man tritt oben seitlich auf den Wehrgang; wer geradeaus weiterlief, stürzte bis 9 m tief
+  {
+    const yaw = Math.atan2(ux, uz), cx = tx - ux * 0.15, cz = tz - uz * 0.15;
+    B.tint(STONE);
+    B.box('stein', cx, yTop, cz, w, 1.0, 0.3, yaw, 1);
+    B.tint(COPING);
+    B.box('koralle', cx, yTop + 1.0, cz, w + 0.1, 0.08, 0.4, yaw, 1);
+    sink.blockers.push({ x: sink.ox + cx, z: sink.oz + cz, r: Math.hypot(w, 0.3) / 2, hw: w / 2, hd: 0.15, yaw, top: yTop + 1.08 });
+  }
   sink.decks.push({ x: sink.ox + (fx + tx) / 2, z: sink.oz + (fz + tz) / 2, hw: w / 2, hl: L / 2, yaw: Math.atan2(ux, uz), y0, y1: yTop, r2: (L / 2 + w) ** 2 });
 }
 
@@ -1090,6 +1116,42 @@ export function* fortSteps(B: Batch, sink: AnkerSink, Hh: H, layout: AnkerLayout
     const T = xform(px, y, pz, Math.atan2(ux, uz) + Math.PI / 2);
     for (const s of [-1, 1]) { const p = T.P(s * 2.05, 0, 0); sink.blockers.push({ x: sink.ox + p[0], z: sink.oz + p[2], r: 1.3, hw: 0.55, hd: 1.1, yaw: Math.atan2(ux, uz) + Math.PI / 2, camTop: y + 5 }); }
     lanterns.push([T.P(1.9, 0, 1.3)[0], y + 2.9, T.P(1.9, 0, 1.3)[2]]);
+  }
+  yield;
+  // ---- 4.9.8a-Wall-2: Nordmauer hinten um die Stadt (Schlupfpforte → Senke → Terrassenkanten → Südwest-Ecke), zwei Aufgänge, Endturm ----
+  {
+    const base = (x: number, z: number): number => {
+      let y = gh(Hh, x, z, 0);
+      for (const T of ANKER_TERRACES) if (pointInPoly(T.poly, x, z) || polyDist(T.poly, x, z) < REAR_WALL.reach) y = Math.max(y, T.y + (T.gx ?? 0) * x + (T.gz ?? 0) * z);
+      return y;
+    };
+    const rear = wallRun(B, sink, Hh, ANKER_WALL_REAR, REAR_WALL.cx, REAR_WALL.cz, { base, slope: REAR_WALL.slope, passes: 60 });
+    // Wehrgang-Höhe an einem Punkt der Linie (nächstes Knotenstück)
+    const yW = (x: number, z: number): number => {
+      let best = Infinity, y = rear[0].yW;
+      for (let i = 1; i < rear.length; i++) {
+        const a = rear[i - 1], b = rear[i], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / l2));
+        const d = Math.hypot(x - a.x - ex * t, z - a.z - ez * t);
+        if (d < best) { best = d; y = a.yW + (b.yW - a.yW) * t; }
+      }
+      return y;
+    };
+    for (const [i, t0, t1] of REAR_WALL.stairs) {
+      const a = ANKER_WALL_REAR[i], b = ANKER_WALL_REAR[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
+      let nx = dz / L, nz = -dx / L;
+      if (nx * (REAR_WALL.cx - a[0]) + nz * (REAR_WALL.cz - a[1]) < 0) { nx = -nx; nz = -nz; }
+      const off = WALL.th / 2 + 0.95, tx = a[0] + dx * t1, tz = a[1] + dz * t1;
+      wallStair(B, sink, Hh, a[0] + dx * t0 + nx * off, a[1] + dz * t0 + nz * off, tx + nx * off, tz + nz * off, yW(tx, tz));
+    }
+    // Endturm über der Südwest-Ecke (das offene Ende der Mauer über dem Piratenviertel)
+    {
+      const n = ANKER_WALL_REAR.length, e = ANKER_WALL_REAR[n - 1], p = ANKER_WALL_REAR[n - 2], L = Math.hypot(e[0] - p[0], e[1] - p[1]), ux = (e[0] - p[0]) / L, uz = (e[1] - p[1]) / L;
+      const w = REAR_WALL.tower, x = e[0] + ux * 1.2, z = e[1] + uz * 1.2;
+      let yG = -Infinity;
+      for (const [ox, oz] of [[0, 0], [w / 2, w / 2], [-w / 2, w / 2], [w / 2, -w / 2], [-w / 2, -w / 2]]) yG = Math.max(yG, gh(Hh, x + ox, z + oz, -1));
+      tower(B, sink, Hh, x, z, w, rear[rear.length - 1].yW + REAR_WALL.towerOver - yG, Math.atan2(-uz, ux));
+      lanterns.push([x - ux * (w / 2 + 0.4) + uz * 1.4, rear[rear.length - 1].yW - 2.2, z - uz * (w / 2 + 0.4) - ux * 1.4]);
+    }
   }
   yield;
   // ---- Wachturm und Bastion ----
