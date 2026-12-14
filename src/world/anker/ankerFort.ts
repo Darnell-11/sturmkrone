@@ -1177,7 +1177,8 @@ export function* fortSteps(B: Batch, sink: AnkerSink, Hh: H, layout: AnkerLayout
         B.tint(COPING);
         B.quad('koralle', [a[0], yP + 1.2, a[2]], [b[0], yP + 1.2, b[2]], [bi[0], yP + 1.2, bi[2]], [ai[0], yP + 1.2, ai[2]], 0, 1, 0);
         const L = Math.hypot(b[0] - a[0], b[2] - a[2]), mx = (a[0] + b[0]) / 2 - n[0] * 0.45, mz = (a[2] + b[2]) / 2 - n[2] * 0.45;
-        if (k !== 2) sink.blockers.push({ x: sink.ox + mx, z: sink.oz + mz, r: Math.hypot(L, 0.9) / 2, hw: L / 2, hd: 0.45, yaw: yaw + (k % 2 ? Math.PI / 2 : 0), top: yP + 1.2 });
+        // 4.9.8a-Wall-Fix: Blocker bis über die Zinnen (yP + 2,0) – wer per Kantengriff auf die Brüstung stieg, lief sonst durch die Zinnen
+        if (k !== 2) sink.blockers.push({ x: sink.ox + mx, z: sink.oz + mz, r: Math.hypot(L, 0.9) / 2, hw: L / 2, hd: 0.45, yaw: yaw + (k % 2 ? Math.PI / 2 : 0), top: yP + 2.0 });
         // Zinnen zwischen den Scharten und Kanonen an den drei Seeseiten
         if (k !== 2) {
           const nc = Math.max(2, Math.round(L / 5.5));

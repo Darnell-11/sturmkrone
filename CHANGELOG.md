@@ -1,5 +1,33 @@
 # Was ist neu
 
+## 4.9.8a-Wall-Fix (Abschluss) – Kollisions-Parität, weiche Gischt, Geometrie-Freeze (14.12.2026)
+
+Der zweite Durchgang des Wall-Fix-Auftrags. Historie, Stadtmauer, Platz an der Taverne, Hof o6 und Schmiede-Segel sind schon mit 4.9.8a-Wall-Fix (c0939c8) und 4.9.8a-Wall-2 (c9df090) live; hier kommen die übrigen Punkte dazu.
+
+**Was du siehst**
+- **Gischt aus der Seitenansicht:** Im Orkan wirkte die Gischt aus der seitlichen Schiffs-Kamera (~38 m) wie harte, fleckige weiße Kleckse ums Schiff. Jetzt ist sie weicher und dünner:
+  - Die Schleier laufen ohne harten Kern zum Rand aus.
+  - Das Rauschen dünnt die Schleier nur aus, statt ihren Umriss hart abzuschneiden.
+  - Große Schleier sind dünner, und quer übers Deck fliegende Fahnen sind kürzer gestreckt (höchstens 2,4-fach statt 3,2-fach).
+  - Gemessen mit gleicher Zufallsfolge ist die helle Schleierfläche um 59 % kleiner.
+  - Es gibt kein neues Shader-Programm, und der Orkan-Regen ist unverändert.
+- **Bastion am Hafen:** Der Blocker der Brüstung reicht jetzt bis über die Zinnen. Wer per Kantengriff auf die Brüstung stieg, lief vorher durch die Zinnen.
+
+**Für Entwickler**
+- **Neuer Test `tests/ankerColliderParity.test.ts`:** Er gleicht Kollision und Sichtbares 1 : 1 ab.
+  - Kein Blocker ohne sichtbare Geometrie: 1 563 Blocker, jeder gehört zu eigenen Dreiecken oder Bauteilen, einem Haus-Modell auf seinem Bauplatz oder einem Ausstattungs-Modell.
+  - Kein sichtbarer Kasten über 0,35 m im Körperband ohne Blocker oder Lauffläche obendrauf.
+  - Ausnahmen mit Begründung: Bretter an Hauswänden und der Unterbau unter Stegbohlen.
+- **Neuer Test `tests/seaSpraySoft.test.ts`:** prüft die neue Gischt (`SPRAY_SOFT`, `sprayThinK`).
+- **`CLAUDE.md`:** Ankerglück hat jetzt einen Geometrie-Freeze. Keine blinden globalen Mauer- oder Terrain-Skripte mehr über die Stadt, nur gezielte Änderungen mit belegter Ursache und den Prüfungen.
+
+**Prüfung**
+- 1 987/1 987 Tests grün, `tsc` sauber, 655/655 geschützte Dateien bit-gleich, 0 Konsolen- und HTTP-Fehler.
+- Warmstart 5,5 s, Programme 87/99/110, RAM 656 MB, Hafen 0 B vor dem Start und 48,2 MB danach.
+- **Bildzeit im Orkan, gezielt gemessen:** Kai 13,1 ms, Steg 12,1 ms. Mit und ohne Gischt ist die Bildzeit gleich.
+- **Bildzeit im Gesamtlauf:** Unter Fremdlast (Chrome mit etwa 33 % GPU) lag sie bei 14,8 / 15,9 ms, der alte Build bei 12,9 / 13,6 ms. Die Werte streuen von Lauf zu Lauf, und die Gischt kostet nachweislich nichts.
+- Prüfbogen: `qa_tmp/498a_wall_fix/check.jpg`.
+
 ## 4.9.8a-Wall-2 – Nordmauer um Ankerglück (13.12.2026)
 
 **Was du siehst**

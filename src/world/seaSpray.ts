@@ -39,6 +39,15 @@ export function sprayNearK(d: number): number {
 /** Größte Schleiergröße (m) im Abstand d zur Kamera */
 export function sprayMaxSize(d: number): number { return d * SPRAY_NEAR.sizeK; }
 
+/**
+ * 4.9.8a-Wall-Fix: aus der seitlichen Schiffs-Kamera (~38 m) wirkten große Schleier als harte, fleckige weiße Scheiben ums Schiff. Große
+ * Schleier sind dünner Nebel: ab `thin` m Größe sinkt die Deckkraft mit √(thin / Größe) (eine 7,8-m-Fahne hat ~58 %), kleine bleiben wie sie
+ * sind. Dazu läuft der Umriss im Shader ohne Plateau weich aus, und das Rauschen dünnt nur aus statt den Rand hart abzuschneiden.
+ */
+export const SPRAY_SOFT = { thin: 2.6 } as const;
+/** Deckkraft-Faktor nach Schleiergröße (0 … 1) */
+export function sprayThinK(size: number): number { return size <= SPRAY_SOFT.thin ? 1 : Math.sqrt(SPRAY_SOFT.thin / size); }
+
 const VERT_PARS = /* glsl */ `
   attribute vec4 aP;    // Mitte (xyz) und Größe (m)
   attribute vec4 aV;    // Flugrichtung (xyz, m/s) und Deckkraft
@@ -59,7 +68,8 @@ const VERT_MAIN = /* glsl */ `
   float sp = length(vv);
   vec2 dir = sp > 1e-3 ? vv / sp : vec2(1.0, 0.0);
   vec2 perp = vec2(-dir.y, dir.x);
-  float stretch = 1.0 + min(sp * 0.16, 2.2);
+  // 4.9.8a-Wall-Fix: höchstens 2,4-fach gestreckt (vorher 3,2: quer übers Deck fliegende Schleier wurden von der Seite zu langen weißen Strichen)
+  float stretch = 1.0 + min(sp * 0.16, 1.4);
   vec2 off = dir * position.x * aP.w * stretch + perp * position.y * aP.w * 0.62;
   mvPosition.xy += off;
   // 4.9.8a-Hotfix: Höhe dieser Ecke über dem Boden in Weltkoordinaten (Bildebenen-Versatz zurück in die Welt: Zeilen der Kameradrehung)
@@ -80,11 +90,14 @@ const FRAG_ALPHA = /* glsl */ `
     // weicher, zur Fahne gestreckter Fleck mit ausgefranstem Rand und Löchern (Gischt ist Nebel aus Tröpfchen, keine Fläche)
     vec2 q = vSprUv * 2.0 - 1.0;
     float r = length(q * vec2(1.0, 1.25));
-    float body = 1.0 - smoothstep(0.25, 1.0, r);
+    // 4.9.8a-Wall-Fix: ohne Plateau, quadratisch weich zum Rand (vorher volle Deckkraft bis r = 0,25: aus 38 m harte Scheiben)
+    float body = 1.0 - smoothstep(0.0, 1.0, r);
+    body *= body;
     vec2 np = vSprUv * vec2(3.2, 2.2) + vSprSeed * 17.0;
     float n = sprN(np) * 0.55 + sprN(np * 2.3 + 4.1) * 0.3 + sprN(np * 5.1 + 9.7) * 0.15;
+    // 4.9.8a-Wall-Fix: das Rauschen dünnt nur aus (Dichte 0,3 … 1) statt den Umriss als Schwelle hart zu schneiden
     // 4.9.8a-Hotfix: über dem Boden weich auslaufen (Gischtschleier in den Gassen schnitten sonst mit harter Kante in das Pflaster)
-    float a = body * smoothstep(0.28, 0.72, n + body * 0.25) * vSprA * smoothstep(0.0, 0.9, vSprH);
+    float a = body * mix(0.3, 1.0, smoothstep(0.2, 0.8, n)) * vSprA * smoothstep(0.0, 0.9, vSprH);
     if (a < 0.01) discard;
     diffuseColor.a *= a;
   }
@@ -180,11 +193,13 @@ export class SeaSpray {
       let size = this.size0[i] * (0.55 + 1.3 * t);
       // schnell sichtbar, langsam ausdünnend
       let alpha = this.alpha0[i] * Math.min(1, t * 7) * (1 - t) * (1 - t);
+      // 4.9.8a-Wall-Fix: große Schleier sind dünner (nach der Kamera-Deckelung unten noch einmal: dann zählt die gezeichnete Größe)
       if (cam) {
         const d = Math.hypot(p[i * 4] - cam.x, p[i * 4 + 1] - cam.y, p[i * 4 + 2] - cam.z);
         alpha *= sprayNearK(d);
         size = Math.min(size, sprayMaxSize(d));
       }
+      alpha *= sprayThinK(size);
       p[i * 4 + 3] = size;
       v[i * 4 + 3] = alpha;
     }
