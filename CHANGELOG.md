@@ -9,7 +9,7 @@ Der zweite Durchgang des Wall-Fix-Auftrags. Historie, Stadtmauer, Platz an der T
   - Die Schleier laufen ohne harten Kern zum Rand aus.
   - Das Rauschen dünnt die Schleier nur aus, statt ihren Umriss hart abzuschneiden.
   - Große Schleier sind dünner, und quer übers Deck fliegende Fahnen sind kürzer gestreckt (höchstens 2,4-fach statt 3,2-fach).
-  - Gemessen mit gleicher Zufallsfolge ist die helle Schleierfläche um 59 % kleiner.
+  - Gemessen mit gleicher Zufallsfolge ist die helle Schleierfläche um 63 % kleiner.
   - Es gibt kein neues Shader-Programm, und der Orkan-Regen ist unverändert.
 - **Bastion am Hafen:** Der Blocker der Brüstung reicht jetzt bis über die Zinnen. Wer per Kantengriff auf die Brüstung stieg, lief vorher durch die Zinnen.
 
