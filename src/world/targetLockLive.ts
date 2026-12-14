@@ -9,7 +9,7 @@ import {
 } from '../combat/targetLock';
 import { Enemy } from '../entities/enemy';
 import { Ally } from '../entities/ally';
-import { Npc } from '../entities/npc';
+import { TownFolk } from '../life/townFolk';
 import { TroopSquad } from '../entities/troops/squad';
 import type { EnemyShip } from '../naval/naval';
 import type { CombatSystem } from '../combat/combat';
@@ -29,7 +29,7 @@ export interface TargetHost {
   viewer(out: { x: number; y: number; z: number; yaw: number }): void;
   combat(): CombatSystem | null;
   naval(): NavalSystem | null;
-  npcs(): readonly Npc[];
+  npcs(): readonly TownFolk[];
   /** Macht der Insel an dieser Stelle ('' = keine) */
   powerAt(x: number, z: number): string;
   groundY(x: number, z: number, y: number): number;
@@ -241,7 +241,7 @@ export class TargetLockLive {
     c.alive = true; c.x = d.x; c.z = d.z; c.y = d.group.position.y; c.hp = 0; c.maxHp = 0; c.posture = -1; c.broken = false;
   }
 
-  private fillNpc(c: TargetCandidate | null, n: Npc) {
+  private fillNpc(c: TargetCandidate | null, n: TownFolk) {
     if (!c) return;
     const p = this.host.powerAt(n.x, n.z);
     const nat = p ? nationOf(p) : { name: 'Freie Hafenstadt', color: '#5BA9F2' };
@@ -255,7 +255,7 @@ export class TargetLockLive {
     this.refreshNpc(c, n);
   }
 
-  private refreshNpc(c: TargetCandidate, n: Npc) {
+  private refreshNpc(c: TargetCandidate, n: TownFolk) {
     c.alive = !!n.char.holder.parent; c.x = n.x; c.z = n.z; c.y = n.char.holder.position.y; c.hp = 0; c.maxHp = 0; c.posture = -1; c.broken = false;
   }
 
@@ -311,7 +311,7 @@ export class TargetLockLive {
     if (r instanceof Enemy) this.refreshEnemy(c, r);
     else if (r instanceof TroopSquad) this.refreshSquad(c, r);
     else if (r instanceof Ally) this.refreshOfficer(c, r);
-    else if (r instanceof Npc) this.refreshNpc(c, r);
+    else if (r instanceof TownFolk) this.refreshNpc(c, r);
     else if (c.kind === 'player') this.refreshPlayer(c);
     else if (c.kind === 'ship' && r) { const nav = this.host.naval(); if (nav && nav.enemies.includes(r as EnemyShip)) this.refreshShip(c, r as EnemyShip, nav); else c.alive = false; }
     else if (c.kind === 'npc' && r && this.host.combat()?.trainingDummies.includes(r as never)) c.alive = true;

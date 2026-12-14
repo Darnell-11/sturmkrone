@@ -19,7 +19,7 @@ const manifest = (): AudioManifest => JSON.parse(readFileSync(MANIFEST, 'utf8'))
 /** 4.9.8a: was die Bank im Spiel kennt – Haupt-Manifest plus die Ergänzungen 496b (eigene Aufnahmen) und 498a (ElevenLabs) */
 const merged = (): AudioManifest['sounds'] => {
   const all = { ...manifest().sounds };
-  for (const extra of ['496b', '498a']) Object.assign(all, (JSON.parse(readFileSync(join(AUDIO, extra, 'manifest.json'), 'utf8')) as AudioManifest).sounds);
+  for (const extra of ['496b', '498a', '498b']) Object.assign(all, (JSON.parse(readFileSync(join(AUDIO, extra, 'manifest.json'), 'utf8')) as AudioManifest).sounds);
   return all;
 };
 

@@ -49,6 +49,10 @@ export interface IslandEmitter {
   spread?: number;
   /** Vorrang unter den 20 Raumklängen (0 Umgebung … 3) */
   prio?: number;
+  /** 4.9.8b: Pegel folgt dem Inselleben (`lifeAudioLevels`: Markt, Hammer, Möwen, Taverne; weich überblendet) */
+  life?: 'market' | 'hammer' | 'gulls' | 'tavern';
+  /** 4.9.8b: Einzelklang nur auf Zuruf (`IslandSoundscape.syncHit`) – der Amboss schlägt im Takt der Animation des Schmieds */
+  sync?: boolean;
 }
 
 /** Innenraum: Mitte (Inselkoordinaten) und Radius zum Erkennen, welcher Raum der `town.room`-Treffer ist; Raumbett als Schleife */
@@ -98,18 +102,22 @@ export const ANKERGLUECK_AUDIO: IslandSoundManifest = {
     // Markt: Löwenbrunnen (Schleife) – plätschert hörbar bis gut 30 m
     { id: 'brunnen', sound: 'z.fountain', x: ANKER_SPOTS.brunnen[0], z: ANKER_SPOTS.brunnen[1], dy: 0.8, r: 32, gain: 0.9, prio: 1 },
     // Schmiede: Bodos Amboss-Schläge (am Tag); 4.9.8a-Rescue: genau am Amboss (`SMITHY_ANVIL`, Bahn 1 m über dem Boden = Amboss-Bahn)
-    { id: 'amboss', sound: 'z.anvil', x: ANVIL[0], z: ANVIL[1], dy: 1, r: 48, gain: 0.75, every: [1.2, 3.4], time: 'tag', prio: 1 },
+    // 4.9.8b: kein Zufallstakt mehr – jeder Schlag kommt aus der Hammer-Animation des Schmieds (`sync`), nur solange die Schmiede arbeitet
+    { id: 'amboss', sound: 'z.anvil', x: ANVIL[0], z: ANVIL[1], dy: 1, r: 48, gain: 0.75, every: [1.2, 3.4], sync: true, life: 'hammer', prio: 1 },
     // Taverne: Kaminfeuer im Raum (3D) und der Schankraum, draußen gedämpft durch die Wände
     { id: 'kamin', sound: 'z.fire', x: KAMIN[0], z: KAMIN[1], dy: 0.6, r: 14, gain: 1, room: 'taverne', outside: 0.15, prio: 1 },
     { id: 'schankraum', sound: 'z.tavern', x: TAV.x, z: TAV.z, dy: 1.5, r: 26, gain: 0.85, room: 'taverne', outside: 0.32, prio: 1 },
+    // 4.9.8b: Gemurmel der Gäste (abends, nachts und im Unwetter voll) und Marktgeschehen am Löwenbrunnen (Tag, im Orkan 0)
+    { id: 'gaeste', sound: 'z.tavern_voices', x: TAV.x, z: TAV.z, dy: 1.4, r: 24, gain: 0.8, room: 'taverne', outside: 0.25, life: 'tavern', prio: 1 },
+    { id: 'markt', sound: 'z.market', x: ANKER_SPOTS.brunnen[0], z: ANKER_SPOTS.brunnen[1], dy: 1.4, r: 44, gain: 0.85, life: 'market', prio: 1 },
     // Kathedrale: Glocke vom Turm (selten, weit hörbar)
     { id: 'glocke', sound: 'z.bell', x: GLOCKE[0], z: GLOCKE[1], dy: 22, r: 420, gain: 0.7, every: [70, 140], time: 'tag', prio: 2 },
     // Steg und Hafen: Holzknarren der Stege, Möwen über Kai und Stegen, Taue am Fischersteg
     { id: 'steg_knarren', sound: 'z.creak', x: mid(HAUPT, 0.45)[0], z: mid(HAUPT, 0.45)[1], dy: 0, r: 40, gain: 0.7, every: [2.5, 6], spread: 22, prio: 0 },
     { id: 'fischer_knarren', sound: 'z.creak', x: mid(FISCHER, 0.6)[0], z: mid(FISCHER, 0.6)[1], dy: 0, r: 30, gain: 0.6, every: [4, 9], spread: 8, prio: 0 },
     { id: 'kap_taue', sound: 'ship.rope', x: mid(KAP, 0.5)[0], z: mid(KAP, 0.5)[1], dy: 0.5, r: 28, gain: 0.55, every: [6, 13], spread: 6, prio: 0 },
-    { id: 'kai_moewen', sound: 'z.gull', x: 0, z: -112, dy: 14, r: 120, gain: 0.75, every: [4, 10], spread: 50, time: 'tag', prio: 0 },
-    { id: 'steg_moewen', sound: 'z.gull', x: mid(HAUPT, 0.8)[0], z: mid(HAUPT, 0.8)[1], dy: 10, r: 110, gain: 0.7, every: [5, 12], spread: 30, time: 'tag', prio: 0 },
+    { id: 'kai_moewen', sound: 'z.gull', x: 0, z: -112, dy: 14, r: 120, gain: 0.75, every: [4, 10], spread: 50, time: 'tag', life: 'gulls', prio: 0 },
+    { id: 'steg_moewen', sound: 'z.gull', x: mid(HAUPT, 0.8)[0], z: mid(HAUPT, 0.8)[1], dy: 10, r: 110, gain: 0.7, every: [5, 12], spread: 30, time: 'tag', life: 'gulls', prio: 0 },
   ],
   rooms: [
     // der Schankraum der Taverne ist die Punktquelle `schankraum` (drinnen klar, draußen gedämpft) – darum hier kein eigenes Bett

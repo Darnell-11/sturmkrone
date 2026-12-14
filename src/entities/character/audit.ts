@@ -16,7 +16,7 @@ export interface AuditLayer {
 }
 
 const CLIPS = [
-  'Idle_A', 'Walking_A', 'Running_A', 'Dodge_Forward', 'Hit_B', 'Death_A', 'Sit_Floor_Idle', 'Lie_Idle', 'Holding_B', 'Cheering',
+  'Idle_A', 'Walking_A', 'Running_A', 'Dodge_Forward', 'Hit_B', 'Death_A', 'Sit_Chair_Idle', 'Lie_Idle', 'Holding_B', 'Interact',
   'Melee_1H_Attack_Slice_Horizontal', 'Melee_2H_Attack_Chop', 'Melee_Unarmed_Attack_Kick', 'Melee_1H_Attack_Jump_Chop', 'Ranged_Magic_Raise',
 ];
 const FRAMES = 5;

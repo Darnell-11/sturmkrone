@@ -1,0 +1,41 @@
+{
+ "version": 1,
+ "patch": "4.9.8b",
+ "codec": "mp3",
+ "source": "lokal (Kokoro-82M + kikiri-german, Apache-2.0)",
+ "sounds": {
+  "z.market": {
+   "bus": "ambience",
+   "gainDb": 0,
+   "profile": "foot",
+   "loop": true,
+   "group": "zonen",
+   "desc": "Marktgeschehen: Stimmen, Feilschen, Rufe (Schleife, lokal erzeugt)",
+   "loopStart": 0.0,
+   "loopEnd": 24.0,
+   "files": [
+    "498b/z_market.mp3"
+   ],
+   "dur": [
+    24.0
+   ]
+  },
+  "z.tavern_voices": {
+   "bus": "ambience",
+   "gainDb": 0,
+   "profile": "foot",
+   "loop": true,
+   "group": "zonen",
+   "desc": "Gäste im Schankraum: Gemurmel und Zurufe (Schleife, lokal erzeugt)",
+   "loopStart": 0.0,
+   "loopEnd": 24.0,
+   "files": [
+    "498b/z_tavern_voices.mp3"
+   ],
+   "dur": [
+    24.0
+   ]
+  }
+ },
+ "bytes": 769968
+}

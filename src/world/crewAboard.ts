@@ -43,15 +43,15 @@ const DECK_TASKS: Record<string, Task[]> = {
   bruno: [T('interact', 'out', 2.5, 3.5, false), T('work', 'out', 6, 10), T('pickup', 'out', 2.5, 3.5, false), T('idle', 'out', 3, 6)],
   carp: [T('hammer', 'out', 7, 13), T('pickup', 'out', 2.5, 3.5, false), T('work', 'out', 5, 9)],
   schmied: [T('hammer', 'mast', 7, 13), T('work', 'mast', 5, 9), T('pickup', 'mast', 2.5, 3.5, false)],
-  look: [T('idleLong', 'out', 7, 12), T('wave', 'out', 2.5, 3.5, false), T('idle', 'out', 4, 8)],
+  look: [T('idleLong', 'out', 7, 12), T('interact', 'out', 2.5, 3.5, false), T('idle', 'out', 4, 8)],
   arzt: [T('work', 'mast', 6, 10), T('idle', 'free', 3, 6), T('interact', 'mast', 2.5, 3.5, false)],
-  musik: [T('cheer', 'free', 5, 9), T('wave', 'free', 2.5, 3.5, false), T('idle', 'free', 3, 6)],
+  musik: [T('idleLong', 'free', 5, 9), T('interact', 'free', 2.5, 3.5, false), T('idle', 'free', 3, 6)],
   helm: [T('idle', 'out', 4, 8), T('interact', 'out', 2.5, 3.5, false), T('idleLong', 'out', 5, 9)],
-  kiko: [T('work', 'out', 6, 10), T('pickup', 'out', 2.5, 3.5, false), T('sitFloor', 'out', 8, 14)],
-  ram: [T('pushups', 'free', 8, 14), T('idle', 'free', 3, 5), T('taunt', 'free', 2.5, 3.5, false)],
-  lehrer: [T('sitFloor', 'free', 12, 22), T('idleLong', 'out', 5, 9)],
+  kiko: [T('work', 'out', 6, 10), T('pickup', 'out', 2.5, 3.5, false), T('idleLong', 'out', 8, 14)],
+  ram: [T('work', 'free', 8, 14), T('idle', 'free', 3, 5), T('pickup', 'free', 2.5, 3.5, false)],
+  lehrer: [T('idleLong', 'free', 12, 22), T('interact', 'out', 2.5, 3.5, false), T('idle', 'out', 5, 9)],
   esra: [T('work', 'mast', 8, 14), T('pickup', 'mast', 2.5, 3.5, false), T('interact', 'mast', 2.5, 3.5, false)],
-  tomo: [T('sitFloor', 'out', 12, 22), T('idle', 'out', 4, 7), T('pickup', 'out', 2.5, 3.5, false)],
+  tomo: [T('work', 'out', 12, 22), T('idle', 'out', 4, 7), T('pickup', 'out', 2.5, 3.5, false)],
 };
 const DEFAULT_TASKS: Task[] = [T('work', 'out', 6, 10), T('pickup', 'out', 2.5, 3.5, false), T('interact', 'mast', 2.5, 3.5, false), T('idle', 'out', 3, 6)];
 

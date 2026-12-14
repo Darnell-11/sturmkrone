@@ -435,7 +435,7 @@ export const EYE_BLUR: readonly (readonly [number, number])[] = [[0, 9], [1.5, 7
 
 export type GmHouse = 'fachwerkhaus' | 'steinhaus' | 'gasthaus' | 'lagerhaus' | 'holzhuette' | 'kapelle' | 'leuchtturm' | 'kran' | 'marktstand';
 export type GmProp = 'laterne' | 'kisten' | 'faesser' | 'fass' | 'netz' | 'brunnen';
-export type GmClip = 'Fishing_Idle' | 'Working_A' | 'Hammering' | 'Walking_A' | 'Sit_Floor_Idle' | 'Waving' | 'Holding_B' | 'Idle_A' | 'Sawing';
+export type GmClip = 'Fishing_Idle' | 'Working_A' | 'Hammering' | 'Walking_A' | 'Holding_B' | 'Idle_A' | 'Sawing';
 
 export const GRUENMARKT = {
   name: 'Grünmarkt',
@@ -462,8 +462,8 @@ export const GRUENMARKT = {
   boats: [[-36, 14, 0.3], [-24, 22, -0.4], [-4, 18, 0.9], [8, 30, -0.2], [28, 16, 0.6], [40, 26, -0.7], [18, 44, 1.2]] as readonly (readonly [number, number, number])[],
   /** Bewohner: Clip, Lage, Blickrichtung (rad, 0 = zum Meer); `walk` = Strecke entlang x (m), die er auf und ab geht */
   folk: [
-    ['Fishing_Idle', 2.6, 22, 0], ['Fishing_Idle', -30.8, 18, 0.4], ['Sit_Floor_Idle', 34.8, 16, 0.2], ['Working_A', -16, -4.8, Math.PI],
-    ['Hammering', 6, -4.6, 2.6], ['Walking_A', -20, -1.4, Math.PI / 2, 26], ['Waving', 28, 2.4, 0.6], ['Holding_B', 20, -1.2, -Math.PI / 2, 18],
+    ['Fishing_Idle', 2.6, 22, 0], ['Fishing_Idle', -30.8, 18, 0.4], ['Idle_A', 34.8, 16, 0.2], ['Working_A', -16, -4.8, Math.PI],
+    ['Hammering', 6, -4.6, 2.6], ['Walking_A', -20, -1.4, Math.PI / 2, 26], ['Working_A', 28, 2.4, 0.6], ['Holding_B', 20, -1.2, -Math.PI / 2, 18],
     ['Idle_A', -38, -1.8, 0.4], ['Sawing', 40, -3.4, 2.2],
   ] as readonly (readonly [GmClip, number, number, number, number?])[],
   /** Dächer und Giebel, die in Szene 3 brennen (Index in `houses`), und welche einstürzen */

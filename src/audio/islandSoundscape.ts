@@ -28,6 +28,8 @@ export interface AmbLevels { waves: number; wind: number; rain: number; gulls: n
  * Orkan-Stärke; Böen kommen in `gustK` der Pause. Die Stärke folgt dem Wetter (12 s Überblendung): kein Klick beim Abflauen.
  */
 // 4.9.8a-Final: voller – Sturmwind 0,3 → 0,45, See 0,28 → 0,36, schwerer Regen 0,22 → 0,4, dazu Knarzen von Rumpf und Takelage `creak` (an Bord)
+/** 4.9.8b: Überblendzeit der Lebens-Pegel (s) – Markt, Hammer, Möwen und Gäste gleiten weich zwischen Tag, Nacht und Unwetter */
+export const LIFE_TAU = 4;
 export const ORKAN_AUDIO = { wind: 0.45, sea: 0.36, rain: 0.4, sail: 0.25, bow: 0.3, bowHz: 1.35, gustK: 0.4, creak: 0.6 } as const;
 
 /** Ort der Spielfigur (setzt das Spiel je Bild über `audio.setPlace`) */
@@ -114,6 +116,12 @@ export class IslandSoundscape {
   /** 4.9.8a-Polish: Orkan-Stärke des letzten Bilds */
   private ork = 0;
   private readonly hit: CoastHit = { inland: false, d: 999, x: 0, z: 0 };
+  /** 4.9.8b: Zielpegel des Insellebens (setzt das Spiel je Bild) und geglättete Pegel (weiche Überblendung, `LIFE_TAU`) */
+  readonly life = { market: 1, hammer: 1, gulls: 1, tavern: 0.4 };
+  private readonly lifeS = { market: 1, hammer: 1, gulls: 1, tavern: 0.4 };
+  private lastIsl: SoundPlace['island'] = null;
+  private lastPlace: SoundPlace = NO_PLACE;
+  private lastMan: IslandSoundManifest | null = null;
   private readonly o: PlayOpts = {};
   private readonly pos = { x: 0, y: 0, z: 0 };
   /** Zähler für Prüfungen: gestartete Einzelklänge der Punktquellen, Küsten-Suchen, Böen */
@@ -283,12 +291,17 @@ export class IslandSoundscape {
   }
 
   private emitters(dt: number, man: IslandSoundManifest, isl: NonNullable<SoundPlace['island']>, place: SoundPlace, lx: number, lz: number, roomId: string, day: boolean, paused: boolean) {
+    this.lastIsl = isl; this.lastPlace = place; this.lastMan = man; this.lastRoom = roomId; this.paused = paused;
+    const L = this.lifeS, k = Math.min(1, dt / LIFE_TAU);
+    L.market += (this.life.market - L.market) * k; L.hammer += (this.life.hammer - L.hammer) * k;
+    L.gulls += (this.life.gulls - L.gulls) * k; L.tavern += (this.life.tavern - L.tavern) * k;
     for (const e of man.emitters) {
+      if (e.sync) continue;
       const d = Math.hypot(lx - e.x, lz - e.z);
       const timeOk = !e.time || e.time === 'immer' || (e.time === 'tag') === day;
       const inside = !!e.room && e.room === roomId;
       const fall = clamp01(1 - d / e.r);
-      let g = e.gain * fall * fall * (e.room && !inside ? e.outside ?? 0.3 : 1);
+      let g = e.gain * fall * fall * (e.room && !inside ? e.outside ?? 0.3 : 1) * (e.life ? L[e.life] : 1);
       if (!timeOk) g = 0;
       if (!e.every) {
         // Schleife: innerhalb der Hörweite (plus Rand) laufen lassen, sonst ausblenden und freigeben
@@ -317,6 +330,27 @@ export class IslandSoundscape {
       }
       this.emitT.set(e.id, t);
     }
+  }
+
+  private lastRoom = '';
+  private paused = false;
+  /**
+   * 4.9.8b: Einzelklang einer `sync`-Punktquelle auf Zuruf (Amboss im Takt des Schmieds): die nächste solche Quelle der Insel innerhalb 6 m um
+   * (x, z) (Welt) klingt genau dort; Pegel wie bei den Zufallsklängen (Abstand, Raum, Lebens-Pegel). false = nichts gespielt.
+   */
+  syncHit(x: number, y: number, z: number): boolean {
+    const man = this.lastMan, isl = this.lastIsl;
+    if (!man || !isl || this.paused || !this.lastPlace.onLand) return false;
+    const lx = this.lastPlace.x - isl.x, lz = this.lastPlace.z - isl.z;
+    for (const e of man.emitters) {
+      if (!e.sync || Math.hypot(isl.x + e.x - x, isl.z + e.z - z) > 6) continue;
+      const fall = clamp01(1 - Math.hypot(lx - e.x, lz - e.z) / e.r);
+      const inside = !!e.room && e.room === this.lastRoom;
+      const g = e.gain * fall * fall * (e.room && !inside ? e.outside ?? 0.3 : 1) * (e.life ? this.lifeS[e.life] : 1);
+      if (g < 0.01) return false;
+      return this.oneShot(e.sound, x, y, z, g, e.prio ?? 0, 1);
+    }
+    return false;
   }
 
   private oneShot(id: string, x: number, y: number, z: number, vol: number, prio: number, rate: number): boolean {

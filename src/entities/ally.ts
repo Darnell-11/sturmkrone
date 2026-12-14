@@ -199,7 +199,7 @@ export class Ally implements AllyTarget {
     this.hurtT = 1;
   }
 
-  private play(a: 'idle' | 'walk' | 'run' | 'cheer') {
+  private play(a: 'idle' | 'walk' | 'run') {
     if (this.anim === a) return;
     this.anim = a;
     this.char.play(a, { fade: 0.25 });
@@ -334,7 +334,7 @@ export class Ally implements AllyTarget {
       }
       this.play(speed > 5 ? 'run' : 'walk');
       this.char.setLocoSpeed(speed / (this.def.big ?? 1));
-    } else if (this.anim !== 'attack' && this.anim !== 'hit' && this.anim !== 'spawn' && this.hurtT <= 0) this.play(cleared && foes.length === 0 && pd < 6 && this.lineT > 12 ? 'cheer' : 'idle');
+    } else if (this.anim !== 'attack' && this.anim !== 'hit' && this.anim !== 'spawn' && this.hurtT <= 0) this.play('idle');
     const h = w.ground.height(this.x, this.z, this.y);
     if (Number.isFinite(h)) this.y += (h - this.y) * Math.min(1, dt * 12);
     // 4.6F: Blick zum Gegner (sonst zur Spielfigur, wenn sie nah ist), Ausdruck, Bereitschaft, Füße auf dem Boden
@@ -345,7 +345,7 @@ export class Ally implements AllyTarget {
     else if (pd < 7) ch.lookAt(player.x, this.y + 1.5, player.z);
     else ch.lookAt(null);
     ch.setReady(foes.length ? 1 : 0);
-    const mood: ExpressionId = foes.length ? 'kampf' : this.anim === 'cheer' ? 'jubel' : 'hafen';
+    const mood: ExpressionId = foes.length ? 'kampf' : cleared ? 'jubel' : 'hafen';
     if (mood !== this.moodShown) { this.moodShown = mood; ch.setMood(mood); }
     this.sync();
     this.char.update(dt);

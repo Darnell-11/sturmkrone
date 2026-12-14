@@ -21,7 +21,8 @@ const json = <T>(p: string): T => JSON.parse(readFileSync(join(AUDIO, p), 'utf8'
 const main = json<AudioManifest>('audio-manifest.json');
 const m496 = json<AudioManifest>('496b/manifest.json');
 const m498 = json<AudioManifest & { bytes: number; source: string }>('498a/manifest.json');
-const ALL: AudioManifest['sounds'] = { ...main.sounds, ...m496.sounds, ...m498.sounds };
+const m498b = json<AudioManifest>('498b/manifest.json');
+const ALL: AudioManifest['sounds'] = { ...main.sounds, ...m496.sounds, ...m498.sounds, ...m498b.sounds };
 
 /** Ankerglück wie im Spiel (Mitte der Insel = Ursprung der Klangbild-Daten) */
 const ISL = { id: 'ankerglueck', x: 0, z: 160, r: 200 };
@@ -225,14 +226,16 @@ describe('Innenräume, Punktquellen, Stimmen-Deckel', () => {
     for (let i = 0; i < 100; i++) s.update(0.1, AMB, p, true, false);
     expect(s.stats.oneShots).toBe(0);
     settle(s, p, 10);
-    expect(s.stats.oneShots).toBeGreaterThan(0);
     expect(s.timers).toBeGreaterThan(0);
-    // nachts schweigt der Amboss
-    const n = s.stats.oneShots;
-    settle(s, { ...p, hour: 23 }, 2);
-    settle(s, { ...p, hour: 23 }, 10);
-    const night = s.stats.oneShots - n;
-    expect(night).toBeLessThan(4);
+    // 4.9.8b: der Amboss schlägt nicht mehr nach Zufallstakt, sondern genau im Takt der Hammer-Animation des Schmieds (`syncHit`)
+    const wx = ISL.x + anvil.x, wz = ISL.z + anvil.z, before = s.stats.oneShots;
+    expect(s.syncHit(wx, 2, wz)).toBe(true);
+    expect(s.stats.oneShots).toBe(before + 1);
+    expect(s.syncHit(wx + 30, 2, wz)).toBe(false);
+    // nachts schweigt die Schmiede (Lebens-Pegel Hammer 0, weich überblendet)
+    s.life.hammer = 0;
+    settle(s, { ...p, hour: 23 }, 30);
+    expect(s.syncHit(wx, 2, wz)).toBe(false);
   });
 
   it('höchstens 20 Raumklänge zugleich: es weicht die älteste Einmal-Stimme mit gleichem oder kleinerem Vorrang; kleiner Vorrang wird abgewiesen', () => {

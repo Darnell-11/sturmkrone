@@ -325,6 +325,10 @@ class AudioEngine {
   private throttle: Record<string, number> = {};
   /** 4.9.8a: Umgebung = Insel-Klangbild aus Aufnahmen; Stärken vom Spiel (`setAmbience`), Ort der Figur (`setPlace`) */
   readonly scape = new IslandSoundscape();
+  /** 4.9.8b: Amboss-Schlag im Takt der Animation des Schmieds (Ort = Amboss, Welt) */
+  anvilStrike(x: number, y: number, z: number): boolean { return this.scape.syncHit(x, y, z); }
+  /** 4.9.8b: Pegel des Insellebens (Markt, Hammer, Möwen, Taverne; 0 … 1) – das Klangbild blendet weich über */
+  setLife(l: { market: number; hammer: number; gulls: number; tavern: number }) { const o = this.scape.life; o.market = l.market; o.hammer = l.hammer; o.gulls = l.gulls; o.tavern = l.tavern; }
   private ambTarget: Ambience = { waves: 0.6, wind: 0.2, rain: 0, town: 0, gulls: 0.3, deep: 0, sailwind: 0, bow: 0, creak: 0 };
   private place: SoundPlace = { ...NO_PLACE };
   /** 4.9.8a: Welt betreten (Insel-, Wetter- und Kampfklang erlaubt); im Hauptmenü und davor nur Oberfläche und Menümusik */

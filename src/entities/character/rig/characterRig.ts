@@ -169,6 +169,9 @@ export class CharacterRig {
   private readonly lifeIn: LifeInput = { speed: 0, turn: 0, accel: 0, grounded: true, busy: false, hasLook: false, lookYaw: 0, lookPitch: 0, ready: 0 };
   private readonly look = new Vector3();
   private lookOn = false;
+  /** 4.9.8b: eigenes Blick-Profil (Stadtbewohner: Kopf und Hals tragen fast alles, Seitenwinkel hart begrenzt); null = Spielfigur-Standard */
+  private gaze: { share: { spine: number; chest: number; upperChest: number; neck: number; head: number }; yawMax: number } | null = null;
+  setGaze(p: { share: { spine: number; chest: number; upperChest: number; neck: number; head: number }; yawMax: number } | null) { this.gaze = p; }
   private readyK = 0;
   /** Bodenabtastung für die Füße (Welt): Höhe unter (x, z) bei einer Läuferhöhe y; null = flacher Boden */
   ground: ((x: number, z: number, y: number) => number) | null = null;
@@ -567,6 +570,8 @@ export class CharacterRig {
         inp.hasLook = true;
         inp.lookYaw = Math.atan2(_v3.x, _v3.z);
         inp.lookPitch = Math.atan2(_v3.y, h);
+        const gz = this.gaze;
+        if (gz) inp.lookYaw = inp.lookYaw > gz.yawMax ? gz.yawMax : inp.lookYaw < -gz.yawMax ? -gz.yawMax : inp.lookYaw;
       }
     }
     const o = this.life.update(dt, inp);
@@ -673,7 +678,7 @@ export class CharacterRig {
 
   /** Oberkörper, Kopf, Arme: Gelenk-Verteilung, Atem, Blick, Haltung, kleine Bewegungen, Gesten */
   private bodyLayers(dt: number, o: ReturnType<BodyLife['update']>) {
-    const S = LIFE.spread, sh = LIFE.look.share;
+    const S = LIFE.spread, sh = this.gaze ? this.gaze.share : LIFE.look.share;
     const b = this.b;
     // Brust → oberer Brustkorb: ein Teil der Clip-Biegung wandert eine Etage höher (keine Knickstelle unter den Schultern)
     const ch = b[I.chest], uc = b[I.upperChest];

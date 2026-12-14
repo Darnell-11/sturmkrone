@@ -645,7 +645,8 @@ export class Enemy {
     this.poise = this.def.poise;
     this.brokenT = 0;
     this.lastAtk = null;
-    this.char.play('cheer', { fade: 0.1, restart: true });
+    // 4.9.8b: kein Jubel-Clip mehr – der Boss taumelt kurz in die neue Phase
+    this.char.play('hitHeavy', { fade: 0.1, restart: true });
     w.bossPhase(this, this.phase);
   }
 
@@ -909,7 +910,7 @@ export class Enemy {
         this.mirrorShown = an;
         this.mirrorClipShown = this.mirrorClip;
         if ((an === 3 || an === 4) && this.mirrorClip && this.char.playClip(this.mirrorClip, { loop: false, fade: 0.08, restart: true })) { /* Angriffs-Clip des Besitzers */ }
-        else this.char.play(an === 1 ? 'walk' : an === 2 ? 'run' : an === 3 || an === 4 ? 'throw' : an === 5 ? 'hit' : an === 6 ? 'lie' : an === 7 ? 'cheer' : 'idle', { fade: 0.15, restart: an >= 3 });
+        else this.char.play(an === 1 ? 'walk' : an === 2 ? 'run' : an === 3 || an === 4 ? 'throw' : an === 5 ? 'hit' : an === 6 ? 'lie' : an === 7 ? 'hitHeavy' : 'idle', { fade: 0.15, restart: an >= 3 });
       }
       if (an === 1 || an === 2) this.char.setLocoSpeed((an === 2 ? 4 : 1.8) / Math.max(0.6, this.def.scale));
       this.state = an === 5 ? 'hit' : an === 6 ? 'down' : an === 7 ? 'transition' : an >= 3 ? 'attack' : an > 0 ? 'chase' : 'idle';

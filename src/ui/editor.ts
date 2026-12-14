@@ -183,7 +183,7 @@ export interface EditorOptions {
    * Holster liegt (null = die eigene Waffe der Figur)
    */
   onChange: (r: EditorResult, styleId: StyleId, tryOn: string[] | null, weapon?: WeaponPreview | null) => void;
-  onPreview: (kind: 'cheer' | 'attack' | 'wave' | 'roll' | 'heavy') => void;
+  onPreview: (kind: 'attack' | 'roll' | 'heavy') => void;
   /** Ziehen: dx dreht um die Figur, dy wandert auf dem Bogen nach oben/unten */
   onRotate: (dx: number, dy: number) => void;
   onZoom: (d: number) => void;
@@ -220,7 +220,7 @@ const CAM_SHORT: Record<string, string> = { gesicht: 'Gesicht', oberkoerper: 'Ob
 const POSE_SHORT: Record<StagePoseId, string> = { hafen: 'Stand', kampf: 'Kampfhaltung', erwachen: 'Erwachen' };
 const LIGHT_SHORT: Record<StageLightId, string> = { sonne: 'Abenddeck', tag: 'Tag', laterne: 'Laterne' };
 /** Gesten der Figur (Vorschau) */
-const GESTURES = new Set(['attack', 'heavy', 'roll', 'cheer', 'wave']);
+const GESTURES = new Set(['attack', 'heavy', 'roll']);
 /** Haut-Charakter, der beim Wechsel des Geschlechts bleibt – Wimpern, Lidstrich, Lippen und Brauenform folgen den Grundwerten des Geschlechts */
 const KEEP_PAINT: readonly PaintId[] = ['freckles', 'mark', 'markSide', 'scar', 'warpaint', 'paintCol', 'tattoo', 'weather', 'blind', 'browCut'];
 const SET_INFO: Record<string, string> = { leinen: 'Weißes Hemd, Hose mit roter Schärpe, Sandalen', kette: 'Kettenhemd, Kettenhose, Kettenstiefel', leder: 'Lederwams, Lederhose, Lederschuhe' };
@@ -286,7 +286,7 @@ export class CharacterEditor {
             ${grp('Kamera', `<div class="ed4-icons">${themeSegment('Kamera', 'p', 'cam', short(CAM_FOCUS, CAM_SHORT), this.cam)}<button class="skt-icon" data-z="-0.12" aria-label="Näher" title="Näher">${ICON.plus}</button><button class="skt-icon" data-z="0.12" aria-label="Weiter weg" title="Weiter weg">${ICON.minus}</button></div>`)}
             ${grp('Pose', themeSegment('Pose', 'p', 'pose', short(STAGE_POSES, POSE_SHORT), this.pose))}
             ${grp('Licht', themeSegment('Licht', 'p', 'light', short(STAGE_LIGHTS, LIGHT_SHORT), this.light))}
-            ${grp('Gesten', `<div class="skt-seg" role="group" aria-label="Gesten">${o.isNew ? '' : '<button class="mini" data-p="attack">Angriff</button><button class="mini" data-p="heavy">Schwer</button>'}<button data-p="roll">Rolle</button><button data-p="cheer">Jubeln</button><button data-p="wave">Winken</button></div>`)}
+            ${grp('Gesten', `<div class="skt-seg" role="group" aria-label="Gesten">${o.isNew ? '' : '<button class="mini" data-p="attack">Angriff</button><button class="mini" data-p="heavy">Schwer</button>'}<button data-p="roll">Rolle</button></div>`)}
           </div>
           <div class="ed4-actions">
             <button class="skt-btn" data-a="random" title="Würfelt ein neues Aussehen (das Geschlecht bleibt)">${ICON.dice}<span class="lbl">Zufalls-${o.initial.faction === 'marine' ? 'Rekrut' : 'Pirat'}</span></button>

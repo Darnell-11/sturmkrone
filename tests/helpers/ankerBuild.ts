@@ -35,6 +35,8 @@ export interface AnkerBuilt {
   ridges: number;
   /** 4.9.8a-Wall-Fix: gesenkte Feldpunkte (x, z, vorher cm, nachher cm) */
   ridgeLog: number[];
+  /** 4.9.8b: Hindernisse auf den Stegen (Welt, wie `IslandGround.pierBlockers`) */
+  pierBlockers: any[];
 }
 
 export function buildAnkerOffline(): AnkerBuilt {
@@ -62,9 +64,9 @@ export function buildAnkerOffline(): AnkerBuilt {
   sinkAnkerGround(inLot);
   runGen(fieldStepSteps(B, sink, inTownZone, inLot));
   const nb = sink.blockers.length;
-  runGen(propSteps({ B, G: new Batch(0), sink, H: ankerHeight, layout, rnd: seededOf('ankerglueck:props'), inLot, cannons: fort.cannons, anchor: fort.anchor, lanterns: fort.lanterns, bastion: fort.bastion, places: hero.props } as any));
+  const props: any = runGen(propSteps({ B, G: new Batch(0), sink, H: ankerHeight, layout, rnd: seededOf('ankerglueck:props'), inLot, cannons: fort.cannons, anchor: fort.anchor, lanterns: fort.lanterns, bastion: fort.bastion, places: hero.props } as any));
   const propBlockers = sink.blockers.slice(nb);
   settleAnkerGround();
   const aprons = dropFloatingAprons(B, sink);
-  return { fine, sink, B, lots, layout, inLot, inTownZone, propBlockers, heroProps: hero.props, aprons, ridges, ridgeLog };
+  return { fine, sink, B, lots, layout, inLot, inTownZone, propBlockers, heroProps: hero.props, aprons, ridges, ridgeLog, pierBlockers: props?.pierBlockers ?? [] };
 }

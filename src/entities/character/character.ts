@@ -1360,6 +1360,8 @@ export class Character {
   private legPhaseSrc: AnimationAction | null = null;
 
   get playing() { return this.currentName; }
+  /** 4.9.8b: laufende Clip-Aktion (Takt der Arbeitsanimation, z. B. Amboss-Schlag) */
+  get currentAction(): AnimationAction | null { return this.current; }
 
   /**
    * Clip für die Action-Kampf-Engine (4.6A): die Zeit setzt der Aufrufer jedes Logikbild selbst (`time`, `timeScale` 0), die Animation folgt
@@ -1807,6 +1809,8 @@ export class Character {
 
   /** Blickziel in Welt (null = geradeaus) */
   lookAt(x: number | null, y = 0, z = 0) { this.rigX?.lookAt(x, y, z); }
+  /** 4.9.8b: Blick-Profil (Anteile je Knochen, Seitenwinkel-Grenze); null = Standard der Spielfigur */
+  setGaze(p: Parameters<NonNullable<Character['rigX']>['setGaze']>[0]) { this.rigX?.setGaze(p); }
   setMood(id: ExpressionId, k = 1) { this.rigX?.setMood(id, k); }
   setReady(k: number) { this.rigX?.setReady(k); }
   /** 4.93B-1: Korsaren-Fechthaltung (0 … 1) und Sprint mit nachgezogener Klinge (0 … 1) – nur Säbel */

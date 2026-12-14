@@ -59,6 +59,9 @@ export class SeaLife {
   private dolphinT = 6;
   private dummy = new Object3D();
   private t = 0;
+  /** 4.9.8b: Wetter-Tor der Möwen (Anteil sichtbar, Höhenfaktor; Orkan 0, Sturm wenige und tief) – setzt die Seewelt aus `faunaState` */
+  readonly gate = { shown: 1, height: 1 };
+  private readonly gullVis = new Float32Array(GULLS).fill(1);
 
   constructor(private scene: Scene, islands: IslandDef[], private spray: ParticleSystem) {
     // Möwen: kleines Modell mit schlagenden Flügeln (Flügelschlag auf der Grafikkarte)
@@ -70,7 +73,9 @@ export class SeaLife {
     const townHome = islands.find((i) => i.kind === 'town');
     for (let i = 0; i < GULLS; i++) {
       // die ersten zehn kreisen über der Bucht der Hafenstadt (Hafenbecken südlich der Inselmitte)
-      const bay = i < 10 && townHome ? townHome : null;
+      // 4.9.8b: das Hafenbecken von Ankerglück gehört der Insel-Tierwelt (`life/islandWildlife.ts`), hier nur die übrigen Inseln
+      const bay = null as typeof townHome | null;
+      void townHome;
       const h = bay ? { x: bay.x - 10, z: bay.z - 128, r: 70 } : homes[i % homes.length];
       const a = Math.random() * Math.PI * 2, r = h.r * (0.6 + Math.random());
       this.gullData.push({
@@ -278,6 +283,8 @@ export class SeaLife {
         // gelegentlich Sturzflug auf einen Fisch, wenn sie über offenem Wasser sind
         if (hd > d.r * 0.7 && Math.random() < dt / 170 && d.y < d.h + 3) { d.mode = 'dive'; d.timer = 4; }
       }
+      // 4.9.8b: im Sturm flach über dem Wasser
+      if (d.mode !== 'sit') ty = wy + (ty - wy) * this.gate.height;
       // ---- Steuern, Bewegen ----
       const want = Math.atan2(tx - d.x, tz - d.z);
       const diff = ((want - d.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
@@ -305,7 +312,10 @@ export class SeaLife {
   private placeGull(i: number, d: Gull) {
     this.dummy.position.set(d.x, d.y, d.z);
     this.dummy.rotation.set(-d.pitch, d.yaw, d.roll, 'YXZ');
-    this.dummy.scale.setScalar(0.9 + d.tidy * 0.2);
+    // 4.9.8b: Wetter-Tor – überzählige Möwen schrumpfen weich weg (Orkan: keine), kommen ebenso zurück
+    const want = i < Math.round(GULLS * this.gate.shown) ? 1 : 0, v = this.gullVis;
+    v[i] += Math.max(-0.02, Math.min(0.02, want - v[i]));
+    this.dummy.scale.setScalar((0.9 + d.tidy * 0.2) * v[i]);
     this.dummy.updateMatrix();
     this.gulls.setMatrixAt(i, this.dummy.matrix);
   }

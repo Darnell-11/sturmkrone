@@ -83,7 +83,12 @@ const REMOTE_STYLES: readonly StyleId[] = ['faust', 'saebel', 'langklinge', 'zwe
 const mmoHolders = new WeakMap<object, string>();
 let mmoHolderN = 0;
 const mmoHolder = (c: object): string => { let k = mmoHolders.get(c); if (!k) { k = `mmo:${mmoHolderN++}`; mmoHolders.set(c, k); } return k; };
-import { Npc } from '../entities/npc';
+import { TownFolk } from '../life/townFolk';
+import { IslandLife } from '../life/islandLife';
+import { IslandWildlife } from '../life/islandWildlife';
+import { faunaState, type FaunaState } from '../life/lifeRules';
+import { weatherMode } from '../life/npcSchedule';
+import { LIFE_BLUEPRINTS } from '../data/lifeBlueprints';
 import { PlayerFoot } from '../entities/player/playerFoot';
 import { addOutlinesSteps } from '../render/outline';
 import { toon, toonShared } from '../render/toon';
@@ -200,7 +205,7 @@ import { SeaLife } from './life';
 import { warmupExtras, warmupHeroWorld, warmupShaders } from '../core/warmup';
 import { clamp01 } from '../core/mathUtil';
 import type { WebGLRenderer } from 'three';
-import { TOWN_NPCS, VILLAGE_NPCS, type TownNpcDef } from '../data/quests';
+import { VILLAGE_NPCS, type TownNpcDef } from '../data/quests';
 import { SKYFALL_ULTIMATE } from '../data/cataclysms';
 
 // Feste Partikelfarben (die Partikel kopieren die Farbe – so entsteht pro Bild kein neues Objekt)
@@ -436,7 +441,7 @@ export class SeaWorld {
   onHuntAmbush: (ev: WorldEvent, hunters: number) => void = () => {};
   private assets: CharacterAssets | null = null;
   /** Dorfbewohner der ruhigen Inseln, nur solange man dort an Land ist */
-  private visitors: Npc[] = [];
+  private visitors: TownFolk[] = [];
   private hullList: { x: number; z: number; h: number; L: number; W: number; speed: number; vis: number; trail?: boolean }[] = [];
   /** Faji-Kristall einer Ruine erweckt */
   onCrystal: (id: string) => void = () => {};
@@ -748,15 +753,23 @@ export class SeaWorld {
   }
   /** Spielfigur zu Fuß (Faji-Formen, Aura, Prüfungen) */
   get playerFoot(): PlayerFoot | null { return this.foot; }
-  private npcs: Npc[] = [];
+  /** 4.9.8b: alle Bewohner der Heimatinsel (Haupt- und Fill-Figuren aus dem Blueprint) plus Kapitäne der geteilten Welt */
+  private npcs: TownFolk[] = [];
+  /** 4.9.8b: Inselleben der Heimatinsel (Blueprint, Tagesablauf, Wetter) */
+  townLife: IslandLife | null = null;
+  /** 4.9.8b: Tierwelt der Heimatinsel */
+  wildlife: IslandWildlife | null = null;
+  private readonly faunaSt: FaunaState = { gullsFly: 1, gullsShown: 1, gullHeight: 1, fishDepth: 1, dogsShelter: false, catsShelter: false, crabs: true };
   /** Gesprächspartner zu Fuß (4.6F): spricht und gestikuliert, solange das Dialogfenster offen ist */
-  private talkNpc: Npc | null = null;
+  private talkNpc: TownFolk | null = null;
 
   /** Während des Gesprächs (Spiel pausiert): nur Partner und Spielfigur leben weiter – Atem, Blinzeln, Mund, Gesten, Blickkontakt */
   dialogTick(dt: number) {
     const n = this.talkNpc, p = this.player;
     if (!n || !p) return;
     const py = this.foot ? this.foot.y : p.holder.position.y;
+    // 4.9.8b: ruhig zur Spielfigur drehen (kein Sprung), Blick über das begrenzte Profil
+    n.faceToward(p.holder.position.x, p.holder.position.z, dt);
     n.char.lookAt(p.holder.position.x, py + 1.55, p.holder.position.z);
     p.lookAt(n.char.holder.position.x, n.char.holder.position.y + 1.55, n.char.holder.position.z);
     n.char.update(dt);
@@ -770,7 +783,7 @@ export class SeaWorld {
   endTalk() {
     const n = this.talkNpc;
     this.talkNpc = null;
-    if (n) { n.char.talk(0); n.char.lookAt(null); n.char.setMood(NPC_LIFE[n.role].face, 0.8); }
+    if (n) { n.addressed = false; n.char.talk(0); n.char.lookAt(null); n.char.setMood(NPC_LIFE[n.role].face, 0.8); }
     this.player?.lookAt(null);
   }
   private outlineNpcs = true;
@@ -1317,7 +1330,8 @@ export class SeaWorld {
     for (const g of vis.glows) this.addGlows(g.list, g.ox, g.oz, vis);
     if (vis.label) this.scene.add(vis.label);
     const f = vis.fauna;
-    if (f) this.fauna.addIsland(f.def, f.x, f.z, f.r, f.trees, f.bushes, f.style, f.edge);
+    // 4.9.8b: Inseln mit Inselleben-Blueprint haben ihre eigene, wettergesteuerte Tierwelt (`life/islandWildlife.ts`)
+    if (f && !LIFE_BLUEPRINTS[f.def.id]) this.fauna.addIsland(f.def, f.x, f.z, f.r, f.trees, f.bushes, f.style, f.edge);
     this.dressOwner(slot);
   }
 
@@ -1588,28 +1602,25 @@ export class SeaWorld {
     this.attachToHelm();
     yield 0.1;
 
-    if (!this.npcs.length) {
-      const rng = seeded(4242);
-      const home = this.ground.islands[0];
-      const roles: NpcRole[] = ['fischer', 'haendler', 'pirat', 'koch', 'buerger', 'pirat', 'buerger', 'buerger', 'fischer', 'haendler'];
-      const total = TOWN_NPCS.length + roles.length;
-      let made = 0;
-      // Ladenbesitzer und wichtige Bewohner an festen Plätzen
-      for (const d of TOWN_NPCS) {
-        const n = new Npc(assets, home, this.ground, d.role, rng, this.outlineNpcs);
-        n.pin(home.x + d.x, home.z + d.z, d.yaw);
-        n.townDef = d;
-        // 4.9.5: Waffenmeister Konrad trägt sein eigenes Gewand (Oberteil, Hose und Stiefel in einem Netz, heroWear.ts)
-        if (d.id === 'konrad') n.char.setLook({ ...n.char.look, gender: 'male', top: 'konrad', legs: 'keiner', feet: 'keiner', hands: 'keiner', hat: 'keiner' });
-        this.scene.add(n.char.holder);
-        this.npcs.push(n);
-        yield 0.1 + 0.85 * (++made / total);
-      }
-      for (const role of roles) {
-        const n = new Npc(assets, home, this.ground, role, rng, this.outlineNpcs);
-        this.scene.add(n.char.holder);
-        this.npcs.push(n);
-        yield 0.1 + 0.85 * (++made / total);
+    // 4.9.8b: Inselleben der Heimatinsel aus ihrem Blueprint (Haupt-Figuren je Mechanik, Fill-Bevölkerung mit Tagesablauf)
+    if (!this.townLife) {
+      const home = this.ground.islands[0], def = this.islandDefs[0], bp = def ? LIFE_BLUEPRINTS[def.id] : undefined;
+      if (bp && home) {
+        const life = new IslandLife(bp, home.x, home.z, {
+          assets, ground: this.ground, outline: this.outlineNpcs, add: (o) => this.scene.add(o),
+          // 4.9.5: Waffenmeister Konrad trägt sein eigenes Gewand (Oberteil, Hose und Stiefel in einem Netz, heroWear.ts)
+          dress: (id, look) => id === 'konrad' ? { ...look, gender: 'male', top: 'konrad', legs: 'keiner', feet: 'keiner', hands: 'keiner', hat: 'keiner' } : look,
+        });
+        for (const k of life.build(this.env.time, this.env.weather.target, this.env.weather.p.fury ?? 0)) yield 0.1 + 0.85 * k;
+        life.onStrike = (x, y, z) => this.strikeAnvil(x, y, z);
+        life.wireStrikes();
+        this.townLife = life;
+        for (const f of life.all) this.npcs.push(f);
+        // 4.9.8b: Tierwelt der Insel aus demselben Blueprint (Möwen, Fische, Hunde, Katzen, Krabben)
+        this.wildlife = new IslandWildlife(bp, home.x, home.z, life.nav, {
+          height: (x, z, y) => this.ground.height(x, z, y),
+          water: (x, z) => this.env.heightAt(x, z),
+        }, this.scene);
       }
     }
     if (!this.crew) this.crew = new CrewAboard(assets, true);
@@ -3268,14 +3279,17 @@ export class SeaWorld {
     const cp = this.camera.position;
     const lim = this.figureDist * this.figureDist;
     const set = (h: { position: Vector3; visible: boolean } | undefined) => { if (h) h.visible = (h.position.x - cp.x) ** 2 + (h.position.z - cp.z) ** 2 < lim; };
-    for (const n of this.npcs) set(n.char.holder);
+    this.townLife?.cull(cp, lim);
+    for (const n of this.npcs) if (!n.station && !n.townDef?.id.startsWith('mmo')) { /* Fill-Figuren: schon über townLife */ }
+    for (const n of this.visitors) set(n.char.holder);
+    for (const n of this.captains) set(n.char.holder);
     // 4.8A: Figuren-Budget – sichtbare MMO-Kapitäne ersetzen ebenso viele anonyme Stadtbewohner (die fernsten ohne Namen und ohne festen Platz):
     // die Stadt wird nicht voller, die Bildzeit bleibt wie vor der MMO-Schicht
     let swap = this.mmoLive?.stats.shown ?? 0;
     while (swap > 0) {
-      let far: Npc | null = null, fd = -1;
+      let far: TownFolk | null = null, fd = -1;
       for (const n of this.npcs) {
-        if (n.townDef || n.station || !n.char.holder.visible) continue;
+        if (n.townDef || n.station || n.hero || !n.char.holder.visible) continue;
         const d = (n.x - cp.x) ** 2 + (n.z - cp.z) ** 2;
         if (d > fd) { fd = d; far = n; }
       }
@@ -3595,8 +3609,8 @@ export class SeaWorld {
   }
 
   /** Bewohner und Besucher für die Ziel-Erfassung (eine wiederverwendete Liste) */
-  private readonly npcList: Npc[] = [];
-  private targetNpcs(): readonly Npc[] {
+  private readonly npcList: TownFolk[] = [];
+  private targetNpcs(): readonly TownFolk[] {
     const l = this.npcList;
     l.length = 0;
     for (const n of this.npcs) l.push(n);
@@ -3738,8 +3752,8 @@ export class SeaWorld {
   }
 
   /** Sprechende in der Nähe (Stadt und Dörfer), nächste zuerst */
-  talkables(x: number, z: number, maxDist: number): { npc: Npc; dist: number }[] {
-    const out: { npc: Npc; dist: number }[] = [];
+  talkables(x: number, z: number, maxDist: number): { npc: TownFolk; dist: number }[] {
+    const out: { npc: TownFolk; dist: number }[] = [];
     for (const n of this.npcs) if (n.townDef) { const d = Math.hypot(n.x - x, n.z - z); if (d < maxDist) out.push({ npc: n, dist: d }); }
     for (const n of this.visitors) if (n.townDef) { const d = Math.hypot(n.x - x, n.z - z); if (d < maxDist) out.push({ npc: n, dist: d }); }
     return out.sort((a, b) => a.dist - b.dist);
@@ -4206,23 +4220,31 @@ export class SeaWorld {
       home: () => w.homeIsland,
       playerDist: () => { const h = w.ground.islands[0], p = w.playerPos; return Math.hypot(p.x - h.x, p.z - h.z) - h.r; },
       addTownCaptain: (c) => {
-        if (!w.assets) return null;
-        const home = w.ground.islands[0];
+        if (!w.assets || !w.townLife) return null;
+        // 4.9.8b: Kapitäne der geteilten Welt stehen ruhig an einem Knoten des Wegenetzes (fest aus ihrer Kennung), ohne Gesten
         let hsh = 2166136261;
         for (let i = 0; i < c.id.length; i++) hsh = Math.imul(hsh ^ c.id.charCodeAt(i), 16777619);
-        const n = new Npc(w.assets, home, w.ground, 'pirat', seeded(hsh >>> 0), w.outlineNpcs);
-        n.townDef = { id: c.id, name: c.name, role: 'buerger', title: c.title, x: n.x - home.x, z: n.z - home.z, yaw: n.yaw, greet: c.greet };
+        const life = w.townLife, nav = life.nav, k = (hsh >>> 0) % nav.n;
+        const n = new TownFolk(w.assets, randomLook(seeded(hsh >>> 0), 'pirat'), w.ground, 'pirat', hsh >>> 0, w.outlineNpcs, 1.1, 'Walking_B', true);
+        const x = life.ox + nav.x[k], z = life.oz + nav.z[k], yaw = ((hsh >>> 8) % 628) / 100;
+        n.station = { x, z, yaw };
+        n.tgt.x = x; n.tgt.z = z; n.tgt.yaw = yaw; n.tgt.act = 'stand';
+        n.placeAt(x, z, yaw);
+        n.townDef = { id: c.id, name: c.name, role: 'buerger', title: c.title, x: x - life.ox, z: z - life.oz, yaw, greet: c.greet };
         w.scene.add(n.char.holder);
         w.npcs.push(n);
+        w.captains.push(n);
         w.warmHook?.(n.char.holder);
         return n;
       },
       removeTownCaptain: (h) => {
-        const n = h as Npc;
+        const n = h as TownFolk;
         const i = w.npcs.indexOf(n);
         if (i >= 0) w.npcs.splice(i, 1);
+        const j = w.captains.indexOf(n);
+        if (j >= 0) w.captains.splice(j, 1);
         if (w.talkNpc === n) w.talkNpc = null;
-        n.dispose(); n.char.holder.removeFromParent(); n.char.dispose();
+        n.dispose();
       },
       queueShip: (c, x, z, heading, look, pts, done) => w.naval?.queuePeer(x, z, heading, c.tier, look, c.name, pts, (e) => done(e)),
       shipLive: (sh) => !!w.naval?.enemies.includes(sh as EnemyShip) && (sh as EnemyShip).ship.alive,
@@ -5668,7 +5690,7 @@ export class SeaWorld {
       if (cr) {
         this.contextLabel = 'Faji-Kristall erwecken';
         if (input.pressed('interact')) {
-          this.player.play('cheer', { restart: true, loop: false, onDone: () => this.player?.play('idle') });
+          this.player.play('interact', { restart: true, loop: false, onDone: () => this.player?.play('idle') });
           this.fx?.shockwave(new Vector3(cr.x, f.y, cr.z), 8, '#C77DFF');
           this.sparks.emit(60, cr.x, cr.y, cr.z, { speed: 7, up: 6, life: 1.2, color: CRYSTAL_COL, spread: 0.5 });
           cr.mesh.removeFromParent();
@@ -5690,8 +5712,8 @@ export class SeaWorld {
       } else if (npc?.townDef) {
         this.contextLabel = `Sprechen: ${npc.townDef.name}`;
         if (input.pressed('interact') || input.pressed('talk')) {
-          npc.yaw = Math.atan2(f.x - npc.x, f.z - npc.z);
-          npc.char.play('talk', { restart: true, onDone: () => npc.char.play('idle') });
+          // 4.9.8b: die Person bleibt stehen und dreht sich ruhig zur Spielfigur (kein Sprung, keine Geste aus der Clip-Kiste)
+          npc.addressed = true;
           // 4.6F: Gesprächspartner spricht mit Mund und Händen, beide halten Blickkontakt
           this.talkNpc = npc;
           npc.char.setMood('gespraech');
@@ -5939,7 +5961,7 @@ export class SeaWorld {
     this.kaiserLive?.leaveIsland();
     this.events.cancel();
     this.foot?.stopEffects();
-    for (const n of this.visitors) { n.dispose(); n.char.holder.removeFromParent(); n.char.dispose(); }
+    for (const n of this.visitors) n.dispose();
     this.visitors = [];
     // Offiziere und Trupps gehen über die Gangway zurück (an der Küste ohne Steg verschwinden sie ohne Weg)
     this.endLandCombat(this.ship.moored?.phase === 'moored' ? this.crossIn() : null);
@@ -6524,19 +6546,23 @@ export class SeaWorld {
       const site = def.site ? SITES[def.site] : null;
       const v = this.villages.get(def.id);
       const home: WalkIsland = v ? { ...isl, x: v.x, z: v.z, r: v.r } : isl;
-      const folk: NpcRole[] = ['fischer', 'buerger', 'buerger', 'haendler', 'koch', 'fischer', 'buerger', 'haendler'];
-      // benannte Dorfbewohner: sprechen, geben Aufträge (E)
-      for (const d of VILLAGE_NPCS[def.id] ?? []) {
-        const n = new Npc(this.assets!, home, this.ground, d.role, Math.random, this.outlineNpcs);
-        n.townDef = d;
+      // 4.9.8b: Dorfleute stehen ruhig an freien Plätzen rund ums Dorf (fest aus der Inselkennung, kein Schlendern, keine Gesten)
+      const folk: NpcRole[] = ['fischer', 'buerger', 'buerger', 'haendler', 'buerger', 'fischer', 'buerger', 'haendler'];
+      const named = VILLAGE_NPCS[def.id] ?? [];
+      const nFolk = Math.max(1, (site ? site.villagers : 3) - named.length);
+      const people: { role: NpcRole; d: TownNpcDef | null }[] = [...named.map((d) => ({ role: d.role, d })), ...folk.slice(0, nFolk).map((role) => ({ role, d: null }))];
+      const rng = seeded(hashId(def.id) ^ 0x498b);
+      for (const p of people) {
+        const spot = this.villageSpot(home, rng);
+        if (!spot) continue;
+        const n = new TownFolk(this.assets!, randomLook(rng, p.role), this.ground, p.role, (rng() * 4294967296) >>> 0, this.outlineNpcs, 1.1, 'Walking_B', !!p.d);
+        n.townDef = p.d;
+        n.station = { x: spot[0], z: spot[1], yaw: spot[2] };
+        n.tgt.x = spot[0]; n.tgt.z = spot[1]; n.tgt.yaw = spot[2]; n.tgt.act = 'stand';
+        n.placeAt(spot[0], spot[1], spot[2]);
         this.scene.add(n.char.holder);
         this.visitors.push(n);
       }
-      folk.slice(0, Math.max(1, (site ? site.villagers : 3) - (VILLAGE_NPCS[def.id]?.length ?? 0))).forEach((role) => {
-        const n = new Npc(this.assets!, home, this.ground, role, Math.random, this.outlineNpcs);
-        this.scene.add(n.char.holder);
-        this.visitors.push(n);
-      });
       this.onMessage(`${where}: ${def.info}`);
       this.onVillage(def.id);
       return;
@@ -6759,7 +6785,7 @@ export class SeaWorld {
     }
     this.events.cancel();
     if (this.foot) { this.foot.stopEffects(); this.foot.onFoot = false; }
-    for (const n of this.visitors) { n.dispose(); n.char.holder.removeFromParent(); n.char.dispose(); }
+    for (const n of this.visitors) n.dispose();
     this.visitors = [];
     this.crew?.clearAllies();
     this.endLandCombat(null);
@@ -6804,15 +6830,51 @@ export class SeaWorld {
     this.leaveMega();
     this.kaiserLive?.leaveIsland();
     this.events.cancel();
-    for (const n of this.visitors) { n.dispose(); n.char.holder.removeFromParent(); n.char.dispose(); }
+    for (const n of this.visitors) n.dispose();
     this.visitors = [];
   }
 
+  private readonly noOthers = new Float32Array(5);
+  private readonly lifeLv = { market: 1, hammer: 1, gulls: 1, tavern: 0.4 };
   private updateNpcs(dt: number) {
-    const p = this.mode === 'foot' && this.foot ? this.npcTmp.set(this.foot.x, 0, this.foot.z) : null;
+    const p = this.mode === 'foot' && this.foot ? this.npcTmp.set(this.foot.x, this.foot.y, this.foot.z) : null;
+    const sp = p && this.foot ? this.foot.speed : 0;
     const cam = this.camera.position;
-    for (const n of this.npcs) n.update(dt, p, Math.hypot(cam.x - n.x, cam.z - n.z));
-    for (const n of this.visitors) n.update(dt, p, Math.hypot(cam.x - n.x, cam.z - n.z));
+    if (this.townLife) {
+      this.townLife.update(dt, this.env.time, this.env.weather.target, this.env.weather.p.fury ?? 0, p, sp, cam);
+      audio.setLife(this.townLife.audio(this.env.time, this.lifeLv));
+    }
+    this.wildlife?.update(dt, this.env.time, this.env.weather.target, this.env.weather.p.fury ?? 0, p, sp, this.ship ? this.ship : null, cam);
+    // Möwen der übrigen See folgen demselben Wetter-Tor (Orkan: keine, Sturm: wenige und tief)
+    if (this.life) {
+      const f = faunaState(this.env.time, weatherMode(this.env.weather.target, this.env.weather.p.fury ?? 0), this.faunaSt);
+      this.life.gate.shown = f.gullsShown; this.life.gate.height = f.gullHeight;
+    }
+    for (const n of this.captains) n.update(dt, p, sp, this.noOthers, 0, Math.hypot(cam.x - n.x, cam.z - n.z));
+    for (const n of this.visitors) n.update(dt, p, sp, this.noOthers, 0, Math.hypot(cam.x - n.x, cam.z - n.z));
+  }
+
+  /** 4.9.8b: Kapitäne der geteilten Welt in der Stadt (stehen ruhig, eigene Liste neben dem Inselleben) */
+  private readonly captains: TownFolk[] = [];
+
+  /** 4.9.8b: freier Stehplatz rund um ein Dorf (keine Hindernisse, nicht im Wasser), Blick zur Dorfmitte */
+  private villageSpot(home: WalkIsland, rng: () => number): [number, number, number] | null {
+    for (let i = 0; i < 30; i++) {
+      const a = rng() * Math.PI * 2, r = home.r * (0.15 + rng() * 0.45);
+      const x = home.x + Math.cos(a) * r, z = home.z + Math.sin(a) * r;
+      const y = this.ground.height(x, z);
+      if (!Number.isFinite(y) || y < 0.6) continue;
+      const c = this.ground.constrain(x, z, 0.6, y);
+      if (Math.hypot(c.x - x, c.z - z) > 0.01) continue;
+      if (this.visitors.some((v) => Math.hypot(v.x - x, v.z - z) < 2.2)) continue;
+      return [x, z, Math.atan2(home.x - x, home.z - z)];
+    }
+    return null;
+  }
+
+  /** 4.9.8b: Amboss-Schlag des Schmieds – Klang genau am Amboss, im Takt der Animation */
+  private strikeAnvil(x: number, y: number, z: number) {
+    audio.anvilStrike(x, y, z);
   }
 
   /**
@@ -7899,7 +7961,8 @@ export class SeaWorld {
     {
       const list = this.lampList;
       list.length = 0;
-      for (const ch of Character.lamped) if (ch.lamp && ch.holder.visible) list.push(ch.lamp);
+      // 4.9.8b: nur sichtbare Laternen (Stadtleute tragen ihre nur, wenn sie sie brauchen – Wachen bei Nacht)
+      for (const ch of Character.lamped) if (ch.lamp && ch.lamp.visible && ch.holder.visible) list.push(ch.lamp);
       for (const c of this.fireCarriers) list.push(c);
       this.lampPool.update(frameDt, cam.position.distanceTo(this.focus) < 60 ? this.focus : cam.position, list);
       // 4.9.8a-Polish: Würfel-Schatten der Laterne nur aus nahen Instanzen der Stadt (statt ganzer Kacheln: am Kai 6,1 Mio. Dreiecke je Bild)

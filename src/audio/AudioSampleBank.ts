@@ -134,6 +134,8 @@ export const BANK_PRELOAD: readonly string[] = Object.freeze([
   'z.surf', 's.sea', 'w.wind_deep', 's.creak', 's.bow', 's.sailwind', 'w.rain_soft', 'w.rain_heavy', 'z.day', 'z.night', 'amb.hull',
   // Wetter und Punktquellen der Insel
   'w.thunder', 'w.strike', 'w.gust', 'z.gull', 'z.creak', 'z.fountain', 'z.anvil', 'z.fire', 'z.tavern', 'z.cathedral', 'z.bell', 'ship.rope',
+  // 4.9.8b: Leben der Stadt (Markt, Gäste der Taverne)
+  'z.market', 'z.tavern_voices',
   // Nahkampf, Faji und Kino-Schichten (alle Klassen)
   'k.swing_light', 'k.swing_heavy', 'k.hit', 'k.parry', 'k.hurt', 'k.roll', 'k.musket', 'k.reload', 'k.cast_light', 'k.cutin',
   'fist.impact', 'fist.bone', 'fist.finisher', 'fist.shockwave', 'ult.subpunch', 'ult.beat1', 'ult.beat2', 'ult.beat3', 'magic.element',
@@ -746,7 +748,7 @@ export class AudioSampleBank {
         });
       this.manifestP = fetch(this.url('audio-manifest.json'))
         .then((r) => (r.ok ? r.json() as Promise<AudioManifest> : null))
-        .then((m) => (m && m.sounds ? Promise.all([extra(m, '496b/manifest.json'), extra(m, '498a/manifest.json')]).then(() => m) : null))
+        .then((m) => (m && m.sounds ? Promise.all([extra(m, '496b/manifest.json'), extra(m, '498a/manifest.json'), extra(m, '498b/manifest.json')]).then(() => m) : null))
         .then((m) => { this.manifest = m && m.sounds ? m : null; return this.manifest; })
         .catch(() => { this.manifestP = null; return null; });
     }

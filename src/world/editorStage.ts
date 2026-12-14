@@ -282,7 +282,7 @@ export class EditorStage {
   attachVfx(vfx: AnimeVfxForge | null) { this.vfx = vfx; }
 
   /** Vorschau-Animation, danach zurück in die Grundhaltung */
-  preview(kind: 'cheer' | 'attack' | 'wave' | 'roll' | 'heavy') {
+  preview(kind: 'attack' | 'roll' | 'heavy') {
     const c = this.char;
     if (!c) return;
     // Angriffe mit der Klinge in der Hand, danach zurück in die gewählte Haltung (Hafen: wieder auf den Rücken)

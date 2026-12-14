@@ -1,5 +1,89 @@
 # Was ist neu
 
+## 4.9.8b – Neues Stadtleben: Haupt-Figuren, Bevölkerung, Tierwelt (14.12.2026)
+
+Die alten Stadtbewohner von Ankerglück sind komplett ersetzt. Die Stadt lebt jetzt in zwei Schichten, die eine Tabelle steuert, und dazu kommt eine kleine Tierwelt. Gelände, Mauern, Treppen und Bauten sind unverändert (Geometrie-Freeze).
+
+**Was du siehst**
+- **Elf Haupt-Figuren an ihren Plätzen:** Jede Spielmechanik hat eine feste Person mit Station und Werkzeug:
+  - Hinnerk (Aufträge, Netz am Kai), Bodo (Schmiede, Amboss), Baldo (Taverne, Anheuern), Mara (Marktstand);
+  - Hafenmeisterin, Werft, Kapelle, Bürgermeister, Wache und weitere.
+  - Tagsüber arbeiten sie, nachts ruhen sie an ihrer Station. Im Orkan stehen sie trocken unter einem Dach an ihrem Arbeitsplatz, nie hinter verschlossenen Türen.
+  - Wer sie anspricht, dem wenden sie sich ruhig zu.
+  - Bodos Hammerschläge liegen genau auf dem Amboss-Klang.
+- **Bevölkerung ohne Marker:** 24 Leute in fünf Rollen:
+  - Hafenarbeiter;
+  - Kunden und Bürger, auch in Gesprächsrunden zu zweit oder dritt;
+  - Seeleute, tags an Kai und Bastion, abends und nachts in der Taverne;
+  - Wachen auf Streife über Kai, Markt, Torbögen, Nord- und Ostmauer und Bastion, nachts mit Laterne;
+  - Sturmflüchtlinge unter Vordächern.
+- **Tagesablauf:** Morgen 06–11, Mittag 11–18, Abend 18–01, Nacht 01–06.
+  - Der Ablauf ist fest aus Uhrzeit, Wetter und Insel bestimmt.
+  - Niemand springt oder taucht plötzlich auf.
+  - Im 24-Stunden-Orkan sind Markt und Kai leer, alle Bürger sind im Trockenen, und nur einige Wachen halten ihre Posten.
+- **Natürlicher gehen:**
+  - verschiedene Gangtempi;
+  - weiches Anlaufen, Anhalten und Drehen;
+  - im Sturm geduckt und zügig;
+  - Sitzen nur auf echten Möbeln;
+  - genaue Füße auch auf allen 64 Treppen.
+- **Blick:**
+  - Leute in 4,5 m schauen kurz zu dir: höchstens 50°, nur mit dem Kopf und etwas Oberkörper, 1,5 – 3 s lang.
+  - Wer beschäftigt ist, schaut nur flüchtig.
+  - Wer an jemandem vorbeisprintet, bekommt nur eine Schulterdrehung.
+- **Kein Schieben mehr:** Bewohner weichen vorausschauend aus. Eine stehende Spielfigur wird um 0 cm verschoben.
+- **Keine billigen Gesten:** Winken, Jubeln, Hüpfen, Arme-Hochreißen, Klatschen und Sitzen auf dem Boden sind überall entfernt (Stadt, Crew, Editor, Prolog).
+- **Tierwelt:**
+  - Möwen schlagen und gleiten, sitzen auf Pollern und Kanten und fliegen auf, wenn du dich auf 4 m näherst. Nachts ruhen sie, im Sturm fliegen sie wenige und tief, im Orkan gar nicht.
+  - Fischschwärme bleiben unter Wasser, stieben auseinander und sammeln sich wieder; im Sturm gehen sie tiefer.
+  - 3 Hunde und 4 Katzen drehen den Kopf, zucken mit dem Schwanz, traben vor Sprintern davon und suchen bei schlechtem Wetter Schutz.
+  - Krabben laufen seitwärts über nassen Sand und verschwinden im Orkan.
+  - Alle Tiere haben runde Körper.
+- **Klang:**
+  - tags Markt-Gemurmel, Hammer an der Schmiede und Möwen am Kai;
+  - ab 21 Uhr verstummen sie, und in der Taverne murmeln Gäste;
+  - im Orkan sind Markt und Möwen still.
+  - Das Gemurmel ist lokal erzeugt, ohne ElevenLabs-Credits.
+
+**Für Entwickler**
+- **Neue Engine `src/life/`:**
+  - `islandLife.ts` steuert Planung, Zuteilung, Ausblenden und Klang;
+  - `townFolk.ts` steuert die Figur (Gehen, Ausweichen, Sitzen, Blick, LOD);
+  - `npcSchedule.ts` hält den deterministischen Plan;
+  - `lifeRules.ts` hält Emote-Sperre, Blick, Abstand, Klangpegel und Tierzustände;
+  - `lifeNav.ts` ist das Wegenetz;
+  - `islandWildlife.ts` zeichnet alle Tiere als `InstancedMesh` mit dem Bewuchs-Material: 0 neue Programme, nichts Neues je Bild.
+- **Blueprint statt Code:** `IslandLifeBlueprint` (`life/islandLifeBlueprint.ts`) mit `heroNpcs`, `fillPopulation` (Rollen, Zonen, `patrolLoops`, `shelters`, `seatAnchors`), `wildlife` und `seed`.
+  - Ankerglück kommt nur über `data/ankerLifeBlueprint.ts` (+ `ankerLifeNav.ts`) ins Spiel.
+  - Ein zweites Preset ist `data/outpostLifeBlueprint.ts`, mit Test.
+  - Die Engine nennt keine Insel (Test).
+- **Entfernt:** Die alte Klasse `entities/npc.ts` ist gelöscht.
+- **Neue Tests:** `tests/islandLife.test.ts` (28 Fälle):
+  - Emote-Sperre im Quelltext;
+  - Mechaniken an Haupt-Figuren;
+  - Tagesabschnitte, Orkan, Blick, Ausweichen, Klang;
+  - Plätze auf festem Boden, Sitzhöhen, zusammenhängendes Wegenetz;
+  - Außenposten.
+- **Klang:** `scripts/audio/build_498b_walla.py` (Kokoro, lokal) schreibt `public/audio/498b/`.
+
+**Prüfung**
+- 2 015/2 015 Tests grün, `tsc` sauber.
+- 655/655 geschützte Dateien bit-gleich, Treppen 64 = 64.
+- 0 Konsolen- und HTTP-Fehler.
+- Programme 87/99/110.
+- Hafen 0 B vor dem Start und 48,2 MB danach, RAM 684 – 686 MB.
+- Warmstart 5,3 s. Unter Fremdlast (Path of Exile, GPU 46 %) neu 5,95 – 6,17 s gegen alt 5,87 – 6,13 s.
+- **Orkan-Bildzeit, nach 90 s Einschwingen, alt gegen neu unter gleicher Last:**
+
+  | Ort | neu | alt |
+  |---|---|---|
+  | Markt | 13,4 ms | 16,6 ms |
+  | Kai | 14,8 ms | 16,3 ms |
+  | Steg | 14,1 ms | 16,0 ms |
+
+- 0 cm Spieler-Verschiebung an 14 Punkten (klar und Orkan). Blick höchstens 43°.
+- Prüfbogen: `qa_tmp/498b_life/check.jpg`.
+
 ## 4.9.8a-Wall-Fix (Abschluss) – Kollisions-Parität, weiche Gischt, Geometrie-Freeze (14.12.2026)
 
 Der zweite Durchgang des Wall-Fix-Auftrags. Historie, Stadtmauer, Platz an der Taverne, Hof o6 und Schmiede-Segel sind schon mit 4.9.8a-Wall-Fix (c0939c8) und 4.9.8a-Wall-2 (c9df090) live; hier kommen die übrigen Punkte dazu.
