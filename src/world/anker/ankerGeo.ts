@@ -161,6 +161,28 @@ export class Batch {
       if (caps) this.tri(mat, [x, y + h, z], p(a0, r1, y + h), p(a1, r1, y + h), 0, 1, 0);
     }
   }
+  /**
+   * 4.9.8b-Polish – offene Oberseite eines Pflanzkübels (n-Eck, Mitte bei x/z): Randkrone (Ring von `rOut` bis `rOut − wall` auf `yTop`), innere
+   * Steinkante (Wand nach innen, `sink` + 1 cm tief) und die Erde `sink` unter der Randkrone. Ersetzt den geschlossenen Deckel, auf dem die Erde
+   * bündig (Z-Fighting) oder darüber lag. Der Mantel darunter bleibt `column(…, caps = false)`.
+   */
+  planterTop(rim: string, soil: string, x: number, yTop: number, z: number, rOut: number, n: number, wall: number, sink: number, rimC: RGB, soilC: RGB): void {
+    const rIn = rOut - wall, yS = yTop - sink;
+    const p = (a: number, r: number, yy: number): V3 => [x + Math.cos(a) * r, yy, z + Math.sin(a) * r];
+    const r0 = this.r, g0 = this.g, b0 = this.b;
+    this.tint(rimC);
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2, am = (a0 + a1) / 2;
+      this.quad(rim, p(a0, rOut, yTop), p(a1, rOut, yTop), p(a1, rIn, yTop), p(a0, rIn, yTop), 0, 1, 0);
+      this.quad(rim, p(a0, rIn, yTop), p(a1, rIn, yTop), p(a1, rIn, yS - 0.01), p(a0, rIn, yS - 0.01), -Math.cos(am), 0, -Math.sin(am));
+    }
+    this.tint(soilC);
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+      this.tri(soil, [x, yS, z], p(a0, rIn, yS), p(a1, rIn, yS), 0, 1, 0);
+    }
+    this.r = r0; this.g = g0; this.b = b0;
+  }
   /** fertige Geometrie eines Materials (nur ohne Kacheln sinnvoll) */
   geo(mat: string): BufferGeometry | null {
     const b = this.bufs.get(mat);

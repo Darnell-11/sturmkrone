@@ -1,5 +1,63 @@
 # Was ist neu
 
+## 4.9.8b-Polish – Laufhaltung, Zweihandwaffen, Bewohner, Kübel, Tiere, Orkan auf See (14.12.2026)
+
+Nach dem ersten Spielen von 4.9.8b fielen vier Dinge auf: schief gehende Bewohner, ein Hohlkreuz beim Joggen, flimmernde Pflanzkübel und ein Arm, der beim Zweihänder durch den Körper ging. Für jeden Fehler ist die Ursache gesucht und behoben. Das Gehen des Helden ist zu 100 % unverändert.
+
+**Held: Laufen**
+- **Stand:** Die Füße stehen fest (0,0 cm Gleiten in 5 s), die Hüfte trägt die Gewichtsverlagerung. Vorher verschob der Stand-Clip das Gewicht um ±8 cm und die Füße rutschten mit.
+- **Joggen:** Vorlage aus der Hüfte 9,3°, der Kopf schaut geradeaus (±2,6°), Arme und Beine im gleichen Takt (1,67 Hz), Ellbogen 80°.
+  - Ursache für das Hohlkreuz: Die Lende kippte nach vorn, der obere Rücken nach hinten. Eine feste Halsdrehung legte den Kopf zusätzlich in den Nacken. Jetzt werden beide Rumpfteile getrennt ausgeglichen, und der Hals ist frei.
+  - Der Clip lief vorher 1,56-mal so schnell (233 Schritte je Minute). Jetzt höchstens 1,2-mal, den Rest schafft ein längerer Schritt.
+- **Sprint:** Vorlage 13,9° (12,4 – 15,8°), Arme und Beine im gleichen Takt (2,0 Hz), 6,2 m/s.
+
+**Zweihandwaffen (alle Klassen)**
+- Die zweite Hand greift über eine echte 2-Knochen-IK an den Griff. Der Ellbogen weicht nach außen und unten aus.
+- Jede Armstellung wird in Achteln gegen den Rumpf geprüft. Steckt der Arm darin, sucht der Ellbogen auf seinem Kreis die freie Stellung.
+- **Ursache beim Langschwert:** Die Langklinge spielte die Einhand-Hiebe. Darin liegt der Griff hinter dem Körper, sodass der Arm nicht frei sein konnte. Jetzt nutzt jede Zweihandwaffe den Zweihand-Hieb.
+- **Messung** (je 204 Bilder einer ganzen Kette):
+  - Großschwert und Langschwert dringen 0 cm in den Rumpf ein.
+  - Die Nebenhand bleibt höchstens 2,2 bzw. 2,6 cm vom Griff entfernt, beim Ziehen aus dem Lauf höchstens 3,4 cm.
+- Die Laterne an der Hüfte rutscht beim Zweihänder nach hinten wie bei einer Waffe in der linken Hand. Vorher lag sie links vorn im Weg von Unterarm und Hand.
+
+**Bewohner**
+- **Gang:** Alle gehen mit dem Gang des Helden. Die alten Gänge saßen schief auf der Figur: Ausfallschritt, Oberschenkel durch die Hose.
+- **Tempo:** Der Schritt passt immer zum Tempo, auch beim Anlaufen und Bremsen. Das Grundtempo liegt bei 0,88 – 1,08, im Orkan eilen sie im Laufschritt.
+- **Haar und Bart:** natürliche Farben (Dunkelbraun, Grau, Schwarz, Rotbraun, Strohblond), der Bart folgt dem Haar. Kein grüner Bart mehr.
+- **Anzahl:** 40 Bewohner statt 24, mit den 11 Haupt-Figuren also 51. Mittags sind Markt und Kai belebt, jede Mauer hat eine Streife. Im Orkan bleiben Markt und Kai leer.
+
+**Oberflächen**
+- Haut wirkt nicht mehr wachsig: Rauheit 0,72 statt 0,61 und nur noch 40 % der Umgebungs-Spiegelung. Haut und Stoff tragen feine geteilte Detail-Texturen (Poren, Leinwandbindung).
+- Stoff ist matt (25 % Spiegelung), Leder halbmatt (50 %), Stahl mit Metalness 0,85.
+- Keine neuen Materialien und keine neuen Shader-Programme.
+
+**Pflanzkübel:** Die Erde liegt 5 cm unter dem Rand, mit innerer Steinkante. Vorher lag sie fast bündig auf dem Deckel und flimmerte (Z-Fighting). Sonst ist keine Geometrie geändert.
+
+**Tiere**
+- Hunde (3) traben mit diagonalen Beinpaaren.
+- Katzen (4) haben einen Schwanz aus drei Gliedern: in Ruhe eine S-Kurve, beim Traben ein Fragezeichen.
+- Außerdem 16 Möwen (im Orkan keine), 12 Krabben und 35 Fische (mindestens 1,1 m tief).
+
+**Orkan auf See**
+- Das Meer zwischen den Blitzen hebt sich nur leicht aus dem Schwarz (0,16). Ein Blitz reißt es auf das 4,2-Fache auf.
+- Laternen brennen im Orkan zu jeder Uhrzeit, eine als Buglaterne.
+- Himmel, Regen und Gischt sind unverändert.
+
+**Messwerte**
+
+| Messung | Ergebnis |
+|---|---|
+| Warmstart | 5,58 – 5,71 s (4.9.8b: 5,61 – 5,69 s) |
+| Programme | 87 / 99 / 110 |
+| Hafen | 0 B vor dem Spiel, 48,2 MB im Hafen |
+| RAM | 745 MB |
+| Orkan Markt / Kai / Steg | 10,1 / 11,0 / 10,9 ms (4.9.8b: 9,9 / 10,9 / 11,6 ms) |
+| Tests | 2034 / 2034 grün |
+| Geschützte Dateien | 655 / 655 bitgleich |
+| Fehler | 0 in der Konsole, 0 HTTP |
+
+Unter Fremdlast (ein anderes Spiel lief nebenher) lag die Orkan-Bildzeit bei 15 – 18 ms, damals blieb sie aber immer unter der von 4.9.8b. Weit entfernte Bewohner (über 22 m) haben keinen Fuß-Anker; ihre Füße gleiten 7 – 9 cm, das sind etwa 1,6 Pixel.
+
 ## 4.9.8b – Neues Stadtleben: Haupt-Figuren, Bevölkerung, Tierwelt (14.12.2026)
 
 Die alten Stadtbewohner von Ankerglück sind komplett ersetzt. Die Stadt lebt jetzt in zwei Schichten, die eine Tabelle steuert, und dazu kommt eine kleine Tierwelt. Gelände, Mauern, Treppen und Bauten sind unverändert (Geometrie-Freeze).

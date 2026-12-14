@@ -24,6 +24,8 @@ type H = (x: number, z: number) => number;
 export const FLORA_1B = { palmH: 8.6, treeH: 10.5, fernH: 1.05, frangiH: 3.6, ivyH: 3.2, grove: 46, coast: 34, jungle: 96, wallFerns: 70, facadeIvy: 16, caveFerns: 60 } as const;
 
 const WOOD: RGB = [0.46, 0.34, 0.24], WOOD_D: RGB = [0.28, 0.2, 0.14], STONE: RGB = [0.56, 0.52, 0.45], CORAL: RGB = [0.7, 0.66, 0.57], WARM: RGB = [1.25, 0.95, 0.55];
+/** 4.9.8b-Polish: Oberkante der Baum-Kübel über dem Boden (Brunnenplatz achteckig, Platz-Beete zehneckig, Patios achteckig über der Platte), innere Steinkante und Erde darunter (m) */
+export const PLANTER = { fountainTop: 0.62, bedTop: 0.48, patioTop: 0.55, wall: 0.07, sink: 0.05 } as const;
 
 export interface PropsCtx {
   B: Batch; G: Batch; sink: AnkerSink; H: H; layout: AnkerLayout; rnd: () => number;
@@ -1167,11 +1169,12 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
       const a = ((k + 0.5) / 8) * Math.PI * 2, x = fx + Math.cos(a) * (R1 + 2.4), z = fz + Math.sin(a) * (R1 + 2.4), y = gh(Hh, x, z);
       if (c.inLot(x, z)) continue;
       if (k % 2 === 0) {
+        // 4.9.8b-Polish: offene Oberseite – Erde 5 cm unter der Randkrone mit innerer Steinkante (vorher lag die Erde 2 cm über dem Deckel:
+        // Z-Fighting auf dem achteckigen Kübel); Mantel und Kollision unverändert
         B.tint(CORAL, 0.82);
-        B.column('koralle', x, y - 0.1, z, 0.62, 0.55, 0.72, 8, true);
-        B.tint([0.26, 0.2, 0.14]);
-        B.column('stein', x, y + 0.6, z, 0.5, 0.5, 0.04, 8, true);
-        put(c, 'frangipani', x, y + 0.62, z, k, (FLORA_1B.frangiH / HARBOR_DIMS.frangipani[2]) * 0.62);
+        B.column('koralle', x, y - 0.1, z, 0.62, 0.55, 0.72, 8, false);
+        B.planterTop('koralle', 'stein', x, y + PLANTER.fountainTop, z, 0.55, 8, PLANTER.wall, PLANTER.sink, [CORAL[0] * 0.82, CORAL[1] * 0.82, CORAL[2] * 0.82], [0.26, 0.2, 0.14]);
+        put(c, 'frangipani', x, y + PLANTER.fountainTop - PLANTER.sink, z, k, (FLORA_1B.frangiH / HARBOR_DIMS.frangipani[2]) * 0.62);
         round(c, x, z, 0.62, 0.75);
       } else {
         put(c, 'poller', x, y, z, a, 0.8);
@@ -1295,10 +1298,10 @@ export function* propSteps(c: PropsCtx): Generator<void, PropsOut> {
       const yb = lo - 0.6;
       B.quad('stein', [a[0], yb, a[1]], [b[0], yb, b[1]], [b[0], y, b[1]], [a[0], y, a[1]], nx, 0, nz);
     }
+    // 4.9.8b-Polish: Randkrone, innere Steinkante und Erde 5 cm darunter (vorher offener Mantel mit schmalerer Erdscheibe: Spalt am Rand)
     B.tint(CORAL);
-    B.column('koralle', cx, y, cz, 1.05, 0.95, 0.55, 8, false);
-    B.tint([0.3, 0.24, 0.18]);
-    B.column('koralle', cx, y + 0.5, cz, 0.85, 0.85, 0.02, 8, true);
+    B.column('koralle', cx, y, cz, 1.05, 0.95, PLANTER.patioTop, 8, false);
+    B.planterTop('koralle', 'koralle', cx, y + PLANTER.patioTop, cz, 0.95, 8, PLANTER.wall, PLANTER.sink, CORAL, [0.3, 0.24, 0.18]);
     round(c, cx, cz, 1.15);
     put(c, 'fass', cx + 2.2, y, cz + 0.4, 1, 0.8);
   }
@@ -1604,7 +1607,7 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
     let cx = 0, cz = 0;
     for (const [x, z] of p.poly) { cx += x; cz += z; }
     cx /= p.poly.length; cz /= p.poly.length;
-    put(c, 'frangipani', cx, gh(Hh, cx, cz) + 0.5, cz, r() * 6.28, (FLORA_1B.frangiH / HARBOR_DIMS.frangipani[2]) * (0.85 + r() * 0.25));
+    put(c, 'frangipani', cx, gh(Hh, cx, cz) + 0.05 + PLANTER.patioTop - PLANTER.sink, cz, r() * 6.28, (FLORA_1B.frangiH / HARBOR_DIMS.frangipani[2]) * (0.85 + r() * 0.25));
     for (let k = 0; k < 3; k++) farn(cx + Math.cos(k * 2.1) * 0.7, cz + Math.sin(k * 2.1) * 0.7, 0.7);
   }
   // Plätze: je zwei bis drei Frangipani in gemauerten Beeten an den Rändern (nie in Gassenmündungen, nie vor Türen)
@@ -1620,12 +1623,12 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
       if (c.inLot(x, z) || wayGap(x, z) < 1.6 || Math.hypot(x - ANKER_SPOTS.brunnen[0], z - ANKER_SPOTS.brunnen[1]) < 7 || !free(x, z, 2.5)) continue;
       if (ANKER_STALLS.some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 4.5) || Object.values(ANKER_MARKET_1B).some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 5)) continue;
       const y = gh(Hh, x, z);
+      // 4.9.8b-Polish: offene Oberseite, Erde 5 cm unter der Randkrone (vorher bündig auf dem Deckel: Z-Fighting)
       c.B.tint(CORAL);
-      c.B.column('koralle', x, y - 0.3, z, 1.05, 0.98, 0.78, 10, true);
-      c.B.tint([0.3, 0.24, 0.18]);
-      c.B.column('koralle', x, y + 0.46, z, 0.9, 0.9, 0.02, 10, true);
+      c.B.column('koralle', x, y - 0.3, z, 1.05, 0.98, 0.78, 10, false);
+      c.B.planterTop('koralle', 'koralle', x, y + PLANTER.bedTop, z, 0.98, 10, PLANTER.wall, PLANTER.sink, CORAL, [0.3, 0.24, 0.18]);
       round(c, x, z, 1.15); // Kübel mit Baum: fest (nicht überspringbar, sonst steht die Figur halb im Beet)
-      put(c, 'frangipani', x, y + 0.42, z, r() * 6.28, (FLORA_1B.frangiH / HARBOR_DIMS.frangipani[2]) * (0.8 + r() * 0.3));
+      put(c, 'frangipani', x, y + PLANTER.bedTop - PLANTER.sink, z, r() * 6.28, (FLORA_1B.frangiH / HARBOR_DIMS.frangipani[2]) * (0.8 + r() * 0.3));
       taken.push([x, z, 1.4]);
       put2++;
     }

@@ -575,6 +575,9 @@ export class Environment {
       ou.uDeep.value.lerp(sea, k); ou.uMid.value.lerp(sea, k * 0.9); ou.uShallow.value.lerp(sea, k * 0.75);
       ou.uLagoon.value.lerp(sea, k * 0.75); ou.uAbyss.value.lerp(sea, k);
     }
+    // 4.9.8b-Polish: Schaumkronen im Orkan tiefdunkel blaugrau und gegen das trübe Licht angehoben (sonst ist das Meer zwischen den Blitzen tot)
+    ou.uFoam.value.setRGB(1, 1, 1);
+    if (fk > 0) ou.uFoam.value.lerp(this.tmpTint.setHex(ORKAN_SKY.crest), fk).multiplyScalar((1 + (ORKAN_SKY.crestK - 1) * fk) * (1 + ORKAN_SKY.crestFlash * Math.min(1, flash) * fk));
     ou.uZenith.value.copy(zenith);
     ou.uHorizon.value.copy(horizon);
     ou.uSunDir.value.copy(pal.sunVis > 0.1 ? pal.sunDir : pal.moonDir);

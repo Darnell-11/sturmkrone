@@ -50,32 +50,33 @@ const PATROLS: PatrolLoop[] = [
 const SEATS: SeatAnchor[] = ANKER_SEATS.map(([x, z, y, yaw, kind, zn]) => ({ x, z, y, yaw, kind, zone: zn }));
 
 /**
- * Fill-Bevölkerung: fünf Rollen mit gedeckter Kleidung, eigenen Größen und Gangarten. Tagesablauf je Rolle: Zonen, Tätigkeit, Anteil draußen.
+ * Fill-Bevölkerung: fünf Rollen mit gedeckter Kleidung, eigenen Größen und Gangarten. 4.9.8b-Polish: 40 statt 24 (Kai 8, Markt 11, Seeleute 7,
+ * Wachen 7 = eine je Streife samt Nord- und Ostmauer, Bürger 7 in Gassen, Bänken und Kathedrale) – mit den 11 Haupt-Figuren 51 Bewohner. Tagesablauf je Rolle: Zonen, Tätigkeit, Anteil draußen.
  * Regen schickt die Stadt unter die Arkaden, Sturm in die Unterstände, der Orkan in Taverne, Kathedrale und Schmiede (Wachen halten Posten).
  */
 const ROLES: FillRoleDef[] = [
   {
-    role: 'dock', count: 5, npc: 'buerger', speed: [1.15, 1.45], scale: [0.98, 1.08], hardy: true,
+    role: 'dock', count: 8, npc: 'buerger', speed: [1.15, 1.45], scale: [0.98, 1.08], hardy: true,
     schedule: {
       morgen: { zones: ['kai_arbeit', 'kai_arbeit', 'steg_arbeit'], act: 'work', out: 0.95 },
-      mittag: { zones: ['steg_arbeit', 'kai_arbeit', 'kai_arbeit'], act: 'work', out: 0.9 },
+      mittag: { zones: ['steg_arbeit', 'kai_arbeit', 'kai_arbeit'], act: 'work', out: 0.95 },
       abend: { zones: ['taverne', 'stegbar'], act: 'sit', out: 0.5 },
       nacht: { zones: ['taverne'], act: 'sit', out: 0.08 },
     },
     rain: ['arkade_w', 'arkade_amt', 'arkade_o'], orkan: ['taverne', 'schmiede'],
   },
   {
-    role: 'kunde', count: 7, npc: 'buerger', speed: [0.95, 1.25], scale: [0.92, 1.04],
+    role: 'kunde', count: 11, npc: 'buerger', speed: [0.95, 1.25], scale: [0.92, 1.04],
     schedule: {
       morgen: { zones: ['markt_kunde', 'markt_runde', 'markt_kunde'], act: 'stand', out: 0.85 },
-      mittag: { zones: ['markt_runde', 'markt_kunde', 'gasse'], act: 'stand', out: 0.8 },
+      mittag: { zones: ['markt_runde', 'markt_kunde', 'markt_kunde', 'gasse'], act: 'stand', out: 0.94 },
       abend: { zones: ['gasse_runde', 'markt_runde'], act: 'stand', out: 0.35 },
       nacht: { zones: ['gasse'], act: 'stand', out: 0 },
     },
     rain: ['arkade_w', 'arkade_amt', 'veranda', 'arkade_o'], orkan: ['kathedrale', 'taverne'],
   },
   {
-    role: 'seemann', count: 4, npc: 'pirat', speed: [1.05, 1.35], scale: [0.96, 1.08],
+    role: 'seemann', count: 7, npc: 'pirat', speed: [1.05, 1.35], scale: [0.96, 1.08],
     schedule: {
       morgen: { zones: ['kai_seeleute', 'bastion', 'piratenplatz'], act: 'stand', out: 0.7 },
       mittag: { zones: ['kai_seeleute', 'piratenplatz', 'bastion', 'gasse_runde'], act: 'stand', out: 0.85 },
@@ -85,7 +86,7 @@ const ROLES: FillRoleDef[] = [
     rain: ['veranda', 'arkade_w', 'taverne'], orkan: ['taverne'],
   },
   {
-    role: 'wache', count: 5, npc: 'marine', speed: [1.0, 1.15], scale: [1.0, 1.07], hardy: true,
+    role: 'wache', count: 7, npc: 'marine', speed: [1.0, 1.15], scale: [1.0, 1.07], hardy: true,
     schedule: {
       morgen: { zones: [], act: 'patrol', out: 1 },
       mittag: { zones: [], act: 'patrol', out: 1 },
@@ -95,10 +96,10 @@ const ROLES: FillRoleDef[] = [
     rain: ['arkade_amt', 'arkade_w'], orkan: ['schmiede', 'arkade_amt'],
   },
   {
-    role: 'buerger', count: 3, npc: 'buerger', speed: [0.85, 1.15], scale: [0.9, 1.02],
+    role: 'buerger', count: 7, npc: 'buerger', speed: [0.85, 1.15], scale: [0.9, 1.02],
     schedule: {
       morgen: { zones: ['gasse', 'markt_runde'], act: 'stand', out: 0.7 },
-      mittag: { zones: ['bank'], act: 'sit', out: 0.7 },
+      mittag: { zones: ['bank', 'gasse_runde', 'veranda'], act: 'sit', out: 0.9 },
       abend: { zones: ['kathedrale', 'gasse_runde'], act: 'sit', out: 0.5 },
       nacht: { zones: ['gasse'], act: 'stand', out: 0 },
     },
@@ -125,8 +126,8 @@ export const ANKER_LIFE: IslandLifeBlueprint = {
       { x: 0, z: 34, r: 36, y: 22 }, { x: 96, z: -100, r: 22, y: 20 },
     ],
     fishZones: [
-      { x: -22, z: -120, r: 4.5, depth: 1.1 }, { x: 10, z: -124, r: 5, depth: 1.3 }, { x: -30, z: -115, r: 4, depth: 0.9 },
-      { x: 22, z: -116, r: 4.5, depth: 1.0 }, { x: -40, z: -124, r: 4.5, depth: 1.2 },
+      { x: -22, z: -120, r: 4.5, depth: 1.15 }, { x: 10, z: -124, r: 5, depth: 1.3 }, { x: -30, z: -115, r: 4, depth: 1.15 },
+      { x: 22, z: -116, r: 4.5, depth: 1.1 }, { x: -40, z: -124, r: 4.5, depth: 1.2 },
     ],
     dogZones: [
       { spots: [[-14, -99.2, 0.4], [4, -98.4, -2.2], [-24, -100, 1.8]], shelter: Z.arkade_amt[1] },

@@ -1017,7 +1017,9 @@ export class PlayerFoot implements PlayerTarget {
   private startClip(mv: ActionMove, chain: boolean) {
     // 4.9.6b: Hiebe mit Klinge und Magie als Mocap (Fäuste, Tritte, Drehungen, Regie-Formen und Ultimates bleiben bei ihren Clips)
     this.comboN = chain ? this.comboN + 1 : 0;
-    const id = this.char.mocapReady && !mv.ultimate && !isDirectorAction(mv.id) ? mocapAttackOf(mv.clip, this.comboN) : null;
+    // 4.9.8b-Polish: Zweihandwaffen (Großschwert, Langklinge) nie mit Einhand-Mocap – die linke Hand muss am Griff bleiben können
+    const vis = this.engine.style.visual;
+    const id = this.char.mocapReady && !mv.ultimate && !isDirectorAction(mv.id) ? mocapAttackOf(mv.clip, this.comboN, vis === 'zweihaender' || vis === 'langklinge') : null;
     const mk = id ? mocapMarks(id, this.char.female) : null;
     if (id && mk?.swing) {
       let h0 = 1, h1 = 0;

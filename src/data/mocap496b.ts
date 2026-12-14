@@ -90,11 +90,20 @@ export function mocapMarks(id: MocapId, female: boolean): MocapMarks & { dur: nu
 // Clips (Gehen 1,53 / 1,40, Joggen 2,77 / 2,56, Sprint 4,65 / 4,27 m/s, Mann / Frau). Ohne Fußgleiten geht das nur über eine schnellere
 // Schrittfolge: Abspieltempo = Tempo ÷ natürliches Tempo, die Grenzen reichen für beide Grundfiguren (die Frau braucht die höheren Werte).
 // Die 28 Mocap-Dateien bleiben unverändert.
+// 4.9.8b-Polish: Joggen höchstens 1,2× (vorher 1,56: 233 Schritte/min, Arme und Beine im Zeitraffer), Sprint 1,12× (vorher 1,46); das fehlende
+// Tempo kommt aus der Schrittweite (`MOCAP_STRIDE`). Gehen unverändert (Gold-Referenz).
 export const MOCAP_LOCO_SCALE: Readonly<Partial<Record<MocapId, readonly [number, number]>>> = Object.freeze({
   '02_walk': [0.92, 1.22] as const,
-  '03_jog': [0.95, 1.56] as const,
-  '04_sprint': [1.0, 1.46] as const,
+  '03_jog': [0.95, 1.2] as const,
+  '04_sprint': [1.0, 1.12] as const,
 });
+
+/**
+ * 4.9.8b-Polish: größte Streckung des Schritts je Lauf-Clip (Oberschenkel-Schwung um seine Mitte, im Rig `strideLayer`). Gehen 1 (unverändert).
+ * Männlich braucht Joggen ≈ 1,19 und Sprint ≈ 1,19, weiblich (kürzere Schrittlänge) ≈ 1,29 / 1,3.
+ */
+export const MOCAP_STRIDE: Readonly<Partial<Record<MocapId, number>>> = Object.freeze({ '03_jog': 1.32, '04_sprint': 1.32 });
+export const strideMax = (id: MocapId): number => MOCAP_STRIDE[id] ?? 1;
 const scaleOf = (id: MocapId): readonly [number, number] => MOCAP_LOCO_SCALE[id] ?? [MOCAP_TUNING.minScale, MOCAP_TUNING.maxScale];
 
 /** Natürliches Lauftempo eines Lauf-Clips (m/s im Weltmaß der Figur) */
@@ -129,7 +138,7 @@ export function mocapGait(female: boolean, scale = 1, out: MocapGait = { walk: 0
     const w = v < b[0] ? b[0] : v > b[1] ? b[1] : v;
     // die Füße rutschen nie: das Band gilt nur, solange der Clip dafür innerhalb seiner Abspiel-Grenzen läuft (die weibliche Figur geht mit
     // ihrer kürzeren Schrittlänge darum etwas langsamer)
-    const sc = scaleOf(id), lo = n * sc[0], hi = n * sc[1];
+    const sc = scaleOf(id), lo = n * sc[0], hi = n * sc[1] * strideMax(id);
     return w < lo ? lo : w > hi ? hi : w;
   };
   out.walk = band('02_walk', G.walk);
@@ -144,6 +153,14 @@ export function mocapLocoScale(id: MocapId, mps: number, female: boolean, scale 
   if (!(n > 0)) return 1;
   const k = mps / n, sc = scaleOf(id);
   return k < sc[0] ? sc[0] : k > sc[1] ? sc[1] : k;
+}
+
+/** 4.9.8b-Polish: Schrittweite (≥ 1) zu Tempo und Abspieltempo: was der Clip im erlaubten Takt nicht schafft, trägt der längere Schritt */
+export function mocapStride(id: MocapId, mps: number, female: boolean, scale = 1): number {
+  const n = mocapNaturalSpeed(id, female, scale), mx = strideMax(id);
+  if (!(n > 0) || mx <= 1) return 1;
+  const k = mps / (n * mocapLocoScale(id, mps, female, scale));
+  return k < 1 ? 1 : k > mx ? mx : k;
 }
 
 /**
@@ -192,10 +209,12 @@ export function mocapCombatIdle(twoHanded: boolean): MocapId {
 /**
  * Mocap-Clip für einen Angriffs-Clip der Kampf-Engine (null = bleibt KayKit, z. B. Fäuste, Tritte, Bogen, Ultimates):
  * Einhand-Hiebe wechseln zwischen 10 und 11 (Kombo), Zweihand und Sprung-Hieb → 12, Magie → 13.
+ * 4.9.8b-Polish: mit einer Zweihandwaffe (`twoHanded`, Langklinge) werden auch Einhand-Hiebe zu 12 – in 10/11 dreht der Oberkörper so weit, dass
+ * der Griff hinter dem Rumpf liegt (Linie Schulter → Griff 11 cm tief im Körper): die linke Hand konnte ihn nur durch den Bauch erreichen.
  */
-export function mocapAttackOf(clip: string, comboIdx: number): MocapId | null {
+export function mocapAttackOf(clip: string, comboIdx: number, twoHanded = false): MocapId | null {
   if (/^Melee_2H_Attack_(Chop|Slice|Stab)$|^Melee_1H_Attack_Jump_Chop$/.test(clip)) return '12_attack_2h_heavy';
-  if (/^Melee_(1H|Dualwield)_Attack_(Slice_Diagonal|Slice_Horizontal|Chop|Stab|Slice)$/.test(clip)) return comboIdx % 2 === 0 ? '10_attack_1h_a' : '11_attack_1h_b';
+  if (/^Melee_(1H|Dualwield)_Attack_(Slice_Diagonal|Slice_Horizontal|Chop|Stab|Slice)$/.test(clip)) return twoHanded ? '12_attack_2h_heavy' : comboIdx % 2 === 0 ? '10_attack_1h_a' : '11_attack_1h_b';
   if (/^Ranged_Magic_(Shoot|Spellcasting|Raise)$/.test(clip)) return '13_attack_magic';
   return null;
 }

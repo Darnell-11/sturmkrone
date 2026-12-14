@@ -10,7 +10,7 @@ import type { CharacterAssets } from '../entities/character/assets';
 import type { IslandGround } from '../world/islandGround';
 import type { HeroNpcDef, IslandLifeBlueprint, LifeAct, WeatherMode } from './islandLifeBlueprint';
 import { LifeNav } from './lifeNav';
-import { SPACE, lifeAudioLevels, type LifeAudioLevels } from './lifeRules';
+import { SPACE, lifeAudioLevels, npcHair, type LifeAudioLevels } from './lifeRules';
 import { hashN, heroPlan, planPopulation, rosterOf, SLOT_HOURS, weatherMode, dayPhase, type Assignment, type FillAgent, type HeroPlan } from './npcSchedule';
 import { TownFolk, WORK_CLIP } from './townFolk';
 
@@ -24,7 +24,6 @@ export interface IslandLifeHost {
 }
 
 /** Rolle des Blueprints → Rollen-Aussehen der Figur */
-const WALKS = ['Walking_A', 'Walking_B', 'Walking_C'] as const;
 /** gedeckte Arbeitskleidung (Fill-Figuren): Leinen, Erde, Schiefer, Moos – keine Bonbonfarben */
 const MUTED = ['#5E5446', '#6B5B45', '#4A4F55', '#55604A', '#6E5F50', '#3F4A52', '#705A44', '#5A5048'];
 
@@ -70,8 +69,9 @@ export class IslandLife {
       if (!def) continue;
       const seed = hashN(this.bp.seed, strHash(h.id), 13);
       let look = randomLook(lcg(seed), def.role);
+      look.hairColor = npcHair(seed);
       look = this.host.dress?.(h.id, look) ?? look;
-      const f = new TownFolk(this.host.assets, look, this.host.ground, def.role, seed, this.host.outline, 1.05 + (seed % 7) * 0.03, WALKS[seed % 3], true);
+      const f = new TownFolk(this.host.assets, look, this.host.ground, def.role, seed, this.host.outline, 1.05 + (seed % 7) * 0.03, true);
       f.townDef = def;
       f.station = { x: this.ox + h.work[0], z: this.oz + h.work[1], yaw: h.work[2] };
       this.heroes.push(f); this.all.push(f); this.heroDefs.push(h);
@@ -82,12 +82,13 @@ export class IslandLife {
       const npc = ag.def.npc as NpcRole;
       const look = randomLook(lcg(ag.lookSeed), npc);
       look.height = ag.scale;
+      look.hairColor = npcHair(ag.lookSeed);
       if (ag.def.role !== 'wache') {
         look.outfitColor = MUTED[ag.lookSeed % MUTED.length];
         look.coatColor = MUTED[(ag.lookSeed >>> 4) % MUTED.length];
         if (look.hat === 'kochmuetze' || look.hat === 'suedwester') look.hat = 'keiner';
       }
-      const f = new TownFolk(this.host.assets, look, this.host.ground, npc, ag.lookSeed, this.host.outline, ag.pace, WALKS[ag.lookSeed % 3], false);
+      const f = new TownFolk(this.host.assets, look, this.host.ground, npc, ag.lookSeed, this.host.outline, ag.pace, false);
       this.fill.push(f); this.all.push(f);
       this.host.add(f.char.holder);
       yield ++made / total;

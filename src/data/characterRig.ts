@@ -416,7 +416,14 @@ export const HOLD_POSE = {
    */
   staffWar: { down: 0.62, fwd: 0.36, out: 0.5, dir: [0.72, 0.66, 0.22] as const, pole: [0.85, -0.45, -0.3] as const },
   book: { down: 0.58, fwd: 0.52, out: -0.2, palm: [0.12, 1, -0.5] as const, pole: [0.45, -0.6, -0.1] as const },
-  two: { grip: 0.56 },
+  /**
+   * `grip` = Lage des zweiten Griffpunkts entlang der Klinge (Anteil bis zum Knauf). 4.9.8b-Polish: `reach` = höchstens dieser Anteil der
+   * linken Armlänge von der linken Schulter zum Griff – trägt ein Schwung-Clip die Klinge weiter weg (gemessen bis 1,8 Armlängen), führt die
+   * rechte Hand die Waffe so weit heran (Handlage bleibt), dass die linke den Griff hält. Die linke Hand greift im selben Bild zu, in dem
+   * die Waffe in der Hand erscheint (das Ziehen ist ein Schnitt; jedes Einblenden ließ die Hand 1 – 3 Bilder bis 34 cm neben dem Griff). `clear` = Mindestabstand des Griffs
+   * über die Rumpf-Kapsel hinaus (m): liegt er im Schwung näher, rückt die rechte Hand die Waffe hinaus, sonst steckte das linke Handgelenk im Bauch
+   */
+  two: { grip: 0.56, reach: 0.93, clear: 0.09 },
   /**
    * Block C2.5: Wachhaltung der Zweihänder (ruhiger Kampfstand und Hafen-Stand): die rechte Hand führt den Griff vor die Körpermitte, die
    * linke folgt am Griff darunter – beide Arme laufen VOR Brust und Bauch, Ellbogen nach außen unten (`pole` = [außen, auf, vor] je Seite
@@ -563,8 +570,9 @@ export const ROT_BUDGET = {
  */
 export const GAIT_LEAN = Object.freeze({
   from: 2.3, blend: 1.0,
-  jog: 3.95, jogDeg: 8,
-  sprint: 6.2, sprintDeg: 17.5,
+  // 4.9.8b-Polish: Joggen 8,5° (Band 7 – 10°), Sprint 14° (Band 12 – 16°)
+  jog: 3.95, jogDeg: 8.5,
+  sprint: 6.2, sprintDeg: 14,
   /**
    * größte Korrektur nach vorn / hinten (rad). Fix 2: Der Sprint-Clip läuft mit ≈ 35 – 40° Vorlage – die frühere Grenze von 0,09 rad (5°)
    * ließ ihn praktisch unverändert. Jetzt reicht sie für ≈ 29° Aufrichten.
@@ -572,13 +580,35 @@ export const GAIT_LEAN = Object.freeze({
   maxUp: 0.12, maxBack: 0.5,
   /** Verstärkung: die Drehung sitzt über der Hüfte, die Linie Hüfte → Hals dreht darum weniger mit als die Summe der Wirbel */
   gain: 1.15,
-  /** Hals beim Laufen zurück (rad bei vollem Gewicht): der Kopf schaut nach vorn */
-  neckBack: 0.1,
+  /**
+   * Hals beim Laufen zurück (rad bei vollem Gewicht). 4.9.8b-Polish: 0 – diese feste Drehung legte den Kopf im Joggen in den Nacken (Blick zum
+   * Himmel); den Blick hält jetzt `RUN_POSTURE` gemessen waagrecht
+   */
+  neckBack: 0,
   /** Verteilung auf Wirbelsäule, Brust, oberen Brustkorb (Summe 1, gleichmäßige Biegung statt Knick) */
   split: [0.5, 0.3, 0.2] as const,
   /** Mittelung der Clip-Neigung (1/s) und Nachführen der Korrektur (1/s) */
   follow: 2.5, rate: 4,
 });
+
+/**
+ * 4.9.8b-Polish: Laufhaltung über der Vorlage. Gemessen im Joggen: Becken 12°, Lende (Hüfte → Brust) 10°, oben (Brust → Hals) nur 6° und der
+ * Kopf 3 – 7° in den Nacken – das Hohlkreuz mit Blick zum Himmel. Der obere Rumpf folgt jetzt der Lende (eine gerade Linie ab der Hüfte,
+ * gemittelt über den Schrittzyklus), der Kopf wird je Bild gemessen waagrecht gehalten (`headDeg` = Neigung der Kopf-Z-Achse beim Blick
+ * geradeaus, gemessen im Stand −10,5°, Gehen −9,3°; dazu `headDown` Blick leicht nach unten). Anteile Hals/Kopf in `headSplit`.
+ */
+export const RUN_POSTURE = Object.freeze({
+  follow: 3, maxUpper: 0.2,
+  headDeg: -10, headDown: 0, maxHead: 0.35, headSplit: [0.4, 0.6] as const, headRate: 14,
+});
+
+/**
+ * 4.9.8b-Polish: Füße im ruhigen Stand fest. Der Stand-Clip verlagert das Gewicht um ±8 cm – die Hüfte war beim Übertragen im Platz gehalten,
+ * darum rutschten beide Füße gemeinsam seitlich (17 cm in 10 s). Jetzt bleiben die Füße an ihrem Platz (Halter-Raum), die Hüfte trägt die
+ * Verlagerung (Gegenbewegung), die Beine folgen über die Beinführung. Einblenden/Ausblenden (1/s), Höchsttempo der Figur (m/s). Einblenden
+ * schnell (≈ 0,3 s): während eines langsamen Einblendens (3/s) wanderten die Füße mit dem Clip noch bis 9 cm, bevor sie fest standen.
+ */
+export const FOOT_PIN = Object.freeze({ in: 10, out: 12, maxSpeed: 0.12 });
 
 /** Ziel der Lauf-Vorlage (rad) und Gewicht 0 … 1 für ein Lauftempo (m/s); schreibt in `out` (keine Speicheranforderung je Bild) */
 export function gaitLeanTarget(mps: number, out: { rad: number; w: number }): { rad: number; w: number } {

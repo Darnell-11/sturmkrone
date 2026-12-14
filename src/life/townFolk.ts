@@ -21,7 +21,13 @@ export const FOLK = {
   /** Anlaufen und Bremsen (m/s²), Drehtempo im Gehen und im Stand (rad/s), Ankunft (m) */
   accel: 1.5, decel: 2.2, turnWalk: 2.6, turnStand: 1.7, arrive: 0.28, waypoint: 0.7,
   /** Unwetter: zügiger (Faktor) und geduckt (Vorlage der Wirbelsäule, rad) */
-  brisk: 1.28, duck: 0.16,
+  brisk: 1.1, duck: 0.16,
+  /**
+   * 4.9.8b-Polish: Grundtempo der Bewohner (× natürliches Gehtempo des Clips) und eiliges Laufen im Orkan (× Jog-Tempo der Gangarten dieser
+   * Figur, `Character.gait`): erst über der Schwelle Gehen → Joggen läuft der Jog-Clip. Vorher × natürliches Jog-Tempo (2,7 m/s) – das lag
+   * unter der Schwelle (2,9 m/s), die Bewohner rannten mit dem Geh-Clip am Deckel (Takt 1,22) und die Füße glitten
+   */
+  tempo: [0.88, 1.08] as const, hurry: 0.86,
   /** Gesprächspartner dreht sich ruhig zur Spielfigur (rad/s) */
   turnTalk: 2.2,
   /** Schulter-Ausweichen bei Sprint: Drehung (rad) und Dauer (s) */
@@ -35,6 +41,10 @@ export const FOLK = {
   /** bis hierher (m zur Kamera) jedes Bild animiert */
   animNear: 8,
 } as const;
+
+/** 4.9.8b-Polish: Gang aller Bewohner = Gehen des Helden */
+const WALK_CLIP = 'mc:02_walk';
+const _gait = { walk: 0, jog: 0, sprint: 0 };
 
 /** Hamer-Schlag im Clip `Hammering` (Anteil der Cliplänge, an dem der Hammer auf den Amboss trifft) */
 export const HAMMER_HIT = 0.46;
@@ -101,6 +111,11 @@ export class TownFolk {
   private idleB = false;
   private duckK = 0;
   private brisk = false;
+  /** 4.9.8b-Polish: Orkan – eiliges Laufen (repariertes Jog) */
+  private hurry = false;
+  /** Grundtempo (× natürliches Gehtempo) und Startphase des Gangs (0 … 1) */
+  private tempo = 1;
+  private phase0 = 0;
   private hammerPrev = 0;
   private readonly avoid = { side: 0, slow: 1 };
   /** 4.9.8b: Gedränge-Auflösung: Zeit, in der die Figur durch andere Leute gehen darf, Zahl der Hänger in Folge, Bitte um neuen Weg */
@@ -113,11 +128,16 @@ export class TownFolk {
   indoor = false;
 
   constructor(assets: CharacterAssets, look: CharacterLook, private ground: IslandGround, readonly role: NpcRole, seed: number, outline: boolean,
-    readonly pace: number, readonly walkClip: 'Walking_A' | 'Walking_B' | 'Walking_C', readonly hero: boolean) {
+    readonly pace: number, readonly hero: boolean) {
     let s = (seed >>> 0) || 1;
     this.rnd = () => { s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5 | 0; return ((s >>> 0) % 100003) / 100003; };
     this.char = new Character(assets, look, outline);
-    this.char.walkVariant = walkClip;
+    // 4.9.8b-Polish: alle Bewohner gehen mit dem Gehen des Helden (Mocap 02_walk, nie KayKit-Gänge: schiefer Ausfallschritt, Oberschenkel durch
+    // die Hose), Takt exakt aus dem Tempo; Grundtempo 0,88 – 1,08 × natürliches Tempo, versetzte Startphase
+    this.char.walkVariant = WALK_CLIP;
+    this.char.locoExact = true;
+    this.tempo = FOLK.tempo[0] + (FOLK.tempo[1] - FOLK.tempo[0]) * Math.min(1, Math.max(0, (pace - 0.85) / 0.6));
+    this.phase0 = this.rnd();
     const life = NPC_LIFE[role];
     this.char.presence({ stance: life.stance, face: life.face, breath: life.breath });
     this.char.setGaze(GAZE);
@@ -156,6 +176,7 @@ export class TownFolk {
   /** Wetter für Gangart und Haltung (zügig und geduckt im Unwetter) */
   setWeather(w: WeatherMode) {
     this.brisk = w !== 'klar';
+    this.hurry = w === 'orkan';
   }
 
   /** Laterne an der Hüfte (Wachen bei Nacht; Lichthof und echtes Licht kommen aus dem vorhandenen Lampen-Pool) */
@@ -183,8 +204,10 @@ export class TownFolk {
   private startWalk() {
     this.mode = 'walk';
     this.clipNow = '';
-    this.char.play('walk', { fade: 0.45 });
-    this.clipNow = this.walkClip;
+    const a = this.char.play('walk', { fade: 0.45 });
+    // versetzte Startphase: nie zwei Bewohner im Gleichschritt
+    if (a && a.time < 1e-3) a.time = this.phase0 * a.getClip().duration;
+    this.clipNow = WALK_CLIP;
   }
 
   /** am Ziel: Tätigkeit beginnen (Stehen, Arbeiten, Gespräch, Sitzen, im Haus verschwinden) */
@@ -305,7 +328,8 @@ export class TownFolk {
       }
       return;
     }
-    const pace = this.pace * (this.brisk ? FOLK.brisk : 1);
+    // 4.9.8b-Polish: Tempo aus dem natürlichen Gang der Figur (Schritt passt immer); Regen zügiger im Gehen, Orkan im Jog
+    const pace = this.hurry ? this.char.gait(_gait).jog * FOLK.hurry : this.char.naturalSpeed('02_walk') * this.tempo * (this.brisk ? FOLK.brisk : 1);
     // Ausweichen: geplanter Seitenversatz relativ zur Gehrichtung
     const vx = Math.sin(this.yaw) * this.vel, vz = Math.cos(this.yaw) * this.vel;
     avoidStep(this.x, this.z, vx, vz, others, n, this.avoid);

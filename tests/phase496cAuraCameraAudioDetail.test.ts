@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ActionCombatEngine, createFighter, makeInput, type ActionWorld } from '../src/combat/actionCombatEngine';
 import { ACTION_TUNING as T } from '../src/data/actionStyles';
-import { MOCAP_GAIT, MOCAP_LOCO_SCALE, MOCAP_SFX, MOCAP_SFX_PRELOAD, mocapGait, mocapLocoFor, mocapLocoScale, mocapNaturalSpeed } from '../src/data/mocap496b';
+import { MOCAP_GAIT, MOCAP_LOCO_SCALE, MOCAP_SFX, MOCAP_SFX_PRELOAD, mocapGait, mocapLocoFor, mocapLocoScale, mocapNaturalSpeed, mocapStride, strideMax } from '../src/data/mocap496b';
 import { CAM_FEEL, CAM_STAGES, FOOT_CAM, ShoulderCamRig } from '../src/graphics/shoulderCamRig';
 import { HERO_DETAIL_GATE, HERO_WORLD_MARK, heroDaylight } from '../src/data/lightLook';
 import { HOLD_POSE } from '../src/data/characterRig';
@@ -39,9 +39,10 @@ describe('4.9.6c Aura und Gewicht: Gangarten und Abspieltempo', () => {
     expect(T.sprint).toBeGreaterThanOrEqual(6.0); expect(T.sprint).toBeLessThanOrEqual(6.4);
     expect(T.run).toBeGreaterThanOrEqual(3.8); expect(T.run).toBeLessThanOrEqual(4.1);
     expect(MOCAP_LOCO_SCALE['02_walk']).toEqual([0.92, 1.22]);
-    expect(MOCAP_LOCO_SCALE['03_jog']).toEqual([0.95, 1.56]);
-    expect(MOCAP_LOCO_SCALE['04_sprint']).toEqual([1.0, 1.46]);
-    for (const lim of Object.values(MOCAP_LOCO_SCALE)) expect(lim![1]).toBeLessThanOrEqual(1.56);
+    // 4.9.8b-Polish: Joggen und Sprint im natürlicheren Takt (höchstens 1,2 / 1,12), das übrige Tempo trägt der längere Schritt (`MOCAP_STRIDE`)
+    expect(MOCAP_LOCO_SCALE['03_jog']).toEqual([0.95, 1.2]);
+    expect(MOCAP_LOCO_SCALE['04_sprint']).toEqual([1.0, 1.12]);
+    for (const lim of Object.values(MOCAP_LOCO_SCALE)) expect(lim![1]).toBeLessThanOrEqual(1.22);
     expect(MOCAP_GAIT.walk).toEqual([1.7, 1.75]);
     expect(MOCAP_GAIT.jog).toEqual([3.95, 4.05]);
     expect(MOCAP_GAIT.sprint).toEqual([6.2, 6.35]);
@@ -50,13 +51,17 @@ describe('4.9.6c Aura und Gewicht: Gangarten und Abspieltempo', () => {
         const g = mocapGait(female, scale);
         const ids = [['02_walk', g.walk, MOCAP_GAIT.walk], ['03_jog', g.jog, MOCAP_GAIT.jog], ['04_sprint', g.sprint, MOCAP_GAIT.sprint]] as const;
         for (const [id, v, band] of ids) {
-          // Abspieltempo bei diesem Tempo: in den Grenzen des Clips, Füße rollen ab
-          const k = v / mocapNaturalSpeed(id, female, scale), lim = MOCAP_LOCO_SCALE[id]!;
-          expect(k, `${female ? 'w' : 'm'} ${scale} ${id}`).toBeGreaterThanOrEqual(lim[0] - 1e-9);
-          expect(k, `${female ? 'w' : 'm'} ${scale} ${id}`).toBeLessThanOrEqual(lim[1] + 1e-9);
-          expect(mocapLocoScale(id, v, female, scale)).toBeCloseTo(k, 9);
-          // im Band – außerhalb nur, wenn der Clip am Abspielrand läuft (Füße vor Zahl: kurze Schritte, sehr große Statur)
-          if (v < band[0] - 1e-9) expect(k).toBeCloseTo(lim[1], 9);
+          // Abspieltempo in den Grenzen des Clips; Takt × Schrittweite deckt das Tempo genau (Füße rollen ab, kein Gleiten)
+          const n = mocapNaturalSpeed(id, female, scale), lim = MOCAP_LOCO_SCALE[id]!;
+          const ts = mocapLocoScale(id, v, female, scale), st = mocapStride(id, v, female, scale);
+          expect(ts, `${female ? 'w' : 'm'} ${scale} ${id}`).toBeGreaterThanOrEqual(lim[0] - 1e-9);
+          expect(ts, `${female ? 'w' : 'm'} ${scale} ${id}`).toBeLessThanOrEqual(lim[1] + 1e-9);
+          expect(st).toBeLessThanOrEqual(strideMax(id) + 1e-9);
+          if (v >= n * lim[0]) expect(n * ts * st, `${id} Tempo`).toBeCloseTo(v, 6);
+          if (id === '02_walk') expect(st).toBe(1);
+          const k = v / n;
+          // im Band – außerhalb nur, wenn der Clip am Rand läuft (Füße vor Zahl: kurze Schritte, sehr große Statur)
+          if (v < band[0] - 1e-9) expect(k).toBeCloseTo(lim[1] * strideMax(id), 9);
           if (v > band[1] + 1e-9) expect(k).toBeCloseTo(lim[0], 9);
           // die Gangart wählt ihren eigenen Clip (Grenzen zwischen den Gangarten der Figur)
           expect(mocapLocoFor(v, id, g)).toBe(id);
@@ -80,7 +85,8 @@ describe('4.9.6c Aura und Gewicht: Gangarten und Abspieltempo', () => {
       expect(d.jog, female ? 'w' : 'm').toBeCloseTo(3.95, 6);
       expect(d.sprint, female ? 'w' : 'm').toBeCloseTo(6.2, 6);
       for (const [id, v] of [['02_walk', d.walk], ['03_jog', d.jog], ['04_sprint', d.sprint]] as const) {
-        expect(mocapLocoScale(id, v, female, 1)).toBeCloseTo(v / mocapNaturalSpeed(id, female, 1), 9);
+        // 4.9.8b-Polish: Takt × Schrittweite = Tempo ÷ natürliches Tempo
+        expect(mocapLocoScale(id, v, female, 1) * mocapStride(id, v, female, 1)).toBeCloseTo(v / mocapNaturalSpeed(id, female, 1), 9);
       }
     }
   });

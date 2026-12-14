@@ -12,14 +12,34 @@ import { dayPhase } from './npcSchedule';
  * Kein Winken, Jubeln, Hüpfen, Armereißen, Klatschen, kein Sitzen auf dem Boden.
  */
 export const NPC_CLIPS = [
-  'Idle_A', 'Idle_B', 'Walking_A', 'Walking_B', 'Walking_C', 'Running_A',
+  'Idle_A', 'Idle_B', 'mc:02_walk', 'mc:03_jog',
   'Interact', 'PickUp', 'Hammering', 'Working_A', 'Working_B', 'Working_C', 'Sawing', 'Holding_A', 'Holding_C',
   'Sit_Chair_Down', 'Sit_Chair_Idle', 'Sit_Chair_StandUp',
 ] as const;
 export type NpcClip = typeof NPC_CLIPS[number];
 /** Gesperrte Gesten (Billig-Emotes): Winken, Jubeln, Boden-Sitzen, Hüpfen, Arme hoch, Klatschen */
 export const FORBIDDEN_EMOTES = ['Waving', 'Cheering', 'Sit_Floor_Idle', 'Sit_Floor_Down', 'Sit_Floor_StandUp', 'Jump_Full_Short', 'Jump_Full_Long', 'Jump_Idle', 'Jump_Start', 'Jump_Land', 'Ranged_Magic_Raise', 'Skeletons_Taunt', 'Push_Ups', 'Sit_Ups'] as const;
+/**
+ * 4.9.8b-Polish: gesperrte Gangarten der Bewohner – die KayKit-Gänge sitzen schief auf der Hero-Figur (Ausfallschritt, Oberschenkel durch die
+ * Hose); Bewohner gehen nur mit dem Gehen des Helden (`mc:02_walk`) und laufen im Orkan mit dem reparierten Jog (`mc:03_jog`)
+ */
+export const FORBIDDEN_GAITS = ['Walking_A', 'Walking_B', 'Walking_C', 'Running_A', 'Running_B', 'Walking_Backwards'] as const;
 export function npcClipAllowed(name: string): name is NpcClip { return (NPC_CLIPS as readonly string[]).includes(name); }
+
+// ---------- Haar und Bart ----------
+
+/**
+ * 4.9.8b-Polish: natürliche Haar- und Bartfarben der Bewohner (Bart folgt dem Haar). Die hellen Töne der Editor-Palette (Sonnenblond, Platin,
+ * Blaugrau) kippten im Bart-Shader (Sättigung × 1,6) ins Gelbgrüne. Gewichtet: dunkelbraun, schwarz, grau, rotbraun, strohblond.
+ */
+export const NPC_HAIR = [
+  '#3A2618', '#3A2618', '#4E3222', '#4E3222', '#5A3A22', // dunkelbraun
+  '#1E1A18', '#1E1A18', // schwarz
+  '#6E6A66', '#8C8A88', // grau (Salz & Pfeffer, ergraut)
+  '#6E3A22', '#5E3020', // rotbraun
+  '#8A6A42', // strohblond (gedeckt)
+] as const;
+export function npcHair(seed: number): string { return NPC_HAIR[((seed >>> 7) ^ (seed >>> 19)) % NPC_HAIR.length]; }
 
 // ---------- Blick ----------
 
@@ -143,13 +163,17 @@ export function lifeAudioLevels(hour: number, weather: WeatherMode, out: LifeAud
 /** Zahlen der Tierwelt (Meter, Sekunden) */
 export const FAUNA = {
   /** Möwen: Zahl im Schwarm, Auffliegen bei Annäherung, Flugtempo */
-  gulls: 14, gullFlee: 4, gullSpeed: 7.5,
+  gulls: 16, gullFlee: 4, gullSpeed: 7.5,
   /** Fische je Schwarm, Fluchtradius vor Rumpf/Schwimmer, Mindesttiefe unter der Oberfläche */
-  fishPer: 7, fishFlee: 5.5, fishMinDepth: 0.35,
+  fishPer: 7, fishFlee: 5.5, fishMinDepth: 1.0,
   /** Krabben je Linie, Ausweichen vor der Spielfigur */
   crabsPer: 4, crabFlee: 2.2,
   /** Katzen weichen einem Sprint unter 3 m, Hunde drehen den Kopf unter 6 m */
   catFlee: 3, dogLook: 6,
+  /** 4.9.8b-Polish: Hunde-Trab (diagonale Beinpaare: vorn links + hinten rechts gleichphasig), Schritte je Meter, Beinschwung (rad) */
+  dogTrot: { stepsPerM: 1.6, swing: 0.5 },
+  /** 4.9.8b-Polish: Katzen-Schwanz aus drei Gliedern in S-Form (Grundbiegung je Glied, rad), langsame Welle */
+  catTail: { segs: 3, bend: [0.55, -0.7, 0.6] as const, wave: 0.25 },
 } as const;
 
 /** Verhalten der Tierwelt je Uhrzeit und Wetter (rein, getestet) */

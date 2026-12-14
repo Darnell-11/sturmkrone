@@ -174,8 +174,19 @@ export const ORKAN_SKY = {
   zenith: 0x05080d, horizon: 0x101720, cloudLit: 0x141c28, cloudShade: 0x05080d, cloudDark: 1,
   sun: 0x7c8aa2, sunI: 0.34, hemiSky: 0x3c4a5e, hemiGround: 0x0e1318, hemiI: 0.9, dayK: 0.25,
   fogFar: 260, fogShape: 1, env: 0.4, envLow: 0x0a0f16, envHigh: 0x162030, cloudWind: 1.8, exposure: 1.16, sea: 0x0c161d, seaK: 0.6,
-  /** Schiffslaternen im Orkan gedämpft (×(1 − shipLamp)): sonst färben sie die Gischt der Kämme neben dem Rumpf großflächig orangebraun */
-  shipLamp: 0.6,
+  /**
+   * Schiffslaternen im Orkan gedämpft (×(1 − shipLamp)): sonst färben sie die Gischt der Kämme neben dem Rumpf großflächig orangebraun.
+   * 4.9.8b-Polish: 0,6 → 0,35 und im Orkan zu jeder Uhrzeit an (`lampOn`), die Mastkorb-Laterne wandert als Buglaterne knapp vor den
+   * Steven (`bowZ` = Anteil der halben Länge, `bowY` = Höhe über Deck in m) und brennt `bowK`-fach: ein warmer, gedämpfter Schein auf den
+   * Kämmen vor dem Bug
+   */
+  shipLamp: 0.35, lampOn: 1, bowZ: 1.08, bowY: 1.2, bowK: 2.5,
+  /**
+   * 4.9.8b-Polish: Schaumkronen im Orkan in tiefdunklem Blaugrau (`crest`, ×`crestK` gegen das trübe Licht) – zwischen den Blitzen bleibt das
+   * Meer schwach strukturiert statt einer toten Fläche; nur die Uniform `uFoam`, kein neues Programm. `crestFlash` = Zuschlag im Blitz (×(1 +
+   * crestFlash · Blitz)): der Blitz reißt die Kämme weiter > 3× heller auf als das Restlicht dazwischen
+   */
+  crest: 0x93a3b5, crestK: 3.2, crestFlash: 2.2,
 } as const;
 /**
  * 4.9.8a-Final: Orkan am Steuer (nur das eigene Schiff, nur in Fahrt): `rudder` = schwereres Ruder (Drehrate ×(1 − rudder)), `yawK` =

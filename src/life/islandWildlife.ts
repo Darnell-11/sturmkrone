@@ -54,7 +54,32 @@ function boxes(parts: readonly Part[]): BufferGeometry {
   return markShared(m);
 }
 
-let GEO: { fish: BufferGeometry; dogBody: BufferGeometry; dogHead: BufferGeometry; catBody: BufferGeometry; catTail: BufferGeometry; crab: BufferGeometry } | null = null;
+let GEO: { fish: BufferGeometry; dogBody: BufferGeometry; dogLeg: BufferGeometry; dogHead: BufferGeometry; catBody: BufferGeometry; catTail: BufferGeometry; crab: BufferGeometry } | null = null;
+
+/** 4.9.8b-Polish: Hüftgelenke der vier Hundebeine im Körperraum (vorn links, vorn rechts, hinten links, hinten rechts) */
+export const DOG_HIPS: readonly (readonly [number, number, number])[] = [[0.085, 0.45, 0.22], [-0.085, 0.45, 0.22], [0.085, 0.45, -0.22], [-0.085, 0.45, -0.22]];
+/**
+ * 4.9.8b-Polish – Trab: diagonale Beinpaare schwingen gleich (vorn links + hinten rechts, vorn rechts + hinten links), die Paare gegenläufig.
+ * `phase` in rad (läuft mit der zurückgelegten Strecke), `k` 0 … 1 (Stand → Trab). Rein, getestet.
+ */
+export function dogLegAngles(phase: number, k: number, out: number[]): number[] {
+  const a = Math.sin(phase) * FAUNA.dogTrot.swing * k;
+  out[0] = a; out[3] = a; out[1] = -a; out[2] = -a;
+  return out;
+}
+/**
+ * 4.9.8b-Polish – Katzen-Schwanz aus drei Gliedern: in Ruhe eine liegende S-Kurve (Gierwinkel je Glied wechseln das Vorzeichen) mit langsamer
+ * Welle, beim Traben ein angehobenes Fragezeichen. `yaw`/`pitch` je Glied relativ zum Körper (rad). Rein, getestet.
+ */
+export function catTailPose(t: number, moving: boolean, phase: number, yaw: number[], pitch: number[]): void {
+  const T = FAUNA.catTail, w = Math.sin(t * 1.3 + phase) * T.wave, k = moving ? 0.35 : 1;
+  let acc = 0;
+  for (let i = 0; i < T.segs; i++) {
+    acc += T.bend[i] * k * (1 + (i === 0 ? w : -w * 0.6)) + (i === T.segs - 1 ? w * 0.8 : 0);
+    yaw[i] = acc;
+    pitch[i] = moving ? [0.55, 0.3, -0.35][i] : [-0.22, 0, 0.04][i];
+  }
+}
 function geos() {
   return GEO ??= {
     // Hering: schlank, silbern mit dunklem Rücken, Schwanzflosse
@@ -62,12 +87,13 @@ function geos() {
     // Hund: Rumpf mit Brust und hellem Bauch, vier Beine mit Pfoten, Rute; Kopf eigenes Netz (dreht zur Spielfigur), Drehpunkt am Hals
     dogBody: boxes([
       [0.27, 0.27, 0.66, 0, 0.5, -0.02, '#8a5a34'], [0.26, 0.3, 0.3, 0, 0.53, 0.2, '#8a5a34'], [0.2, 0.12, 0.46, 0, 0.42, 0.02, '#c9a47a'],
-      [0.09, 0.42, 0.1, 0.085, 0.23, 0.22, '#7a4e2c'], [0.09, 0.42, 0.1, -0.085, 0.23, 0.22, '#7a4e2c'],
-      [0.1, 0.44, 0.12, 0.085, 0.24, -0.22, '#7a4e2c'], [0.1, 0.44, 0.12, -0.085, 0.24, -0.22, '#7a4e2c'],
-      [0.08, 0.05, 0.11, 0.085, 0.025, 0.24, '#5e3c22'], [0.08, 0.05, 0.11, -0.085, 0.025, 0.24, '#5e3c22'],
-      [0.08, 0.05, 0.11, 0.085, 0.025, -0.2, '#5e3c22'], [0.08, 0.05, 0.11, -0.085, 0.025, -0.2, '#5e3c22'],
+      // Schulter- und Keulenansatz (die Beine selbst sind ein eigenes Netz: 4.9.8b-Polish, Trab)
+      [0.1, 0.14, 0.13, 0.085, 0.43, 0.22, '#7a4e2c'], [0.1, 0.14, 0.13, -0.085, 0.43, 0.22, '#7a4e2c'],
+      [0.11, 0.16, 0.15, 0.085, 0.44, -0.22, '#7a4e2c'], [0.11, 0.16, 0.15, -0.085, 0.44, -0.22, '#7a4e2c'],
       [0.06, 0.07, 0.3, 0, 0.64, -0.44, '#8a5a34'],
     ]),
+    // ein Bein mit Pfote, Drehpunkt an der Hüfte (oben), hängt nach unten
+    dogLeg: boxes([[0.09, 0.44, 0.105, 0, -0.22, 0, '#7a4e2c'], [0.08, 0.05, 0.11, 0, -0.42, 0.02, '#5e3c22']]),
     dogHead: boxes([
       [0.2, 0.19, 0.22, 0, 0.07, 0.1, '#8a5a34'], [0.11, 0.1, 0.17, 0, 0.02, 0.25, '#c9a47a'], [0.05, 0.04, 0.03, 0, 0.05, 0.335, '#1d1a18'],
       [0.07, 0.13, 0.04, 0.07, 0.19, 0.05, '#5e3c22', 'k'], [0.07, 0.13, 0.04, -0.07, 0.19, 0.05, '#5e3c22', 'k'],
@@ -81,7 +107,8 @@ function geos() {
       [0.05, 0.07, 0.03, 0.045, 0.3, 0.19, '#4f4a47', 'k'], [0.05, 0.07, 0.03, -0.045, 0.3, 0.19, '#4f4a47', 'k'],
       [0.02, 0.02, 0.01, 0.03, 0.225, 0.262, '#b8c23a'], [0.02, 0.02, 0.01, -0.03, 0.225, 0.262, '#b8c23a'],
     ]),
-    catTail: boxes([[0.04, 0.04, 0.32, 0, 0, -0.15, '#4f4a47']]),
+    // ein Schwanzglied (drei je Katze), Drehpunkt an der Wurzel, zeigt nach −z
+    catTail: boxes([[0.04, 0.04, 0.13, 0, 0, -0.055, '#4f4a47']]),
     // Krabbe: flacher Panzer, Scheren, Beine
     crab: boxes([
       [0.17, 0.06, 0.13, 0, 0.05, 0, '#a5482c'], [0.06, 0.045, 0.06, 0.1, 0.04, 0.08, '#b9573a'], [0.06, 0.045, 0.06, -0.1, 0.04, 0.08, '#b9573a'],
@@ -98,7 +125,8 @@ const turn = (cur: number, want: number, max: number) => { const d = wrap(want -
 interface Gull { mode: 0 | 1 | 2 | 3; up: number; zone: number; perch: number; x: number; y: number; z: number; yaw: number; roll: number; pitch: number; spd: number; ph: number; fl: number; vis: number; dir: number; t: number; seed: number }
 const G_FLY = 0, G_LAND = 1, G_SIT = 2, G_UP = 3;
 
-interface Walker { x: number; y: number; z: number; yaw: number; path: Float32Array; pi: number; pn: number; t: number; spot: number; head: number; home: number; seed: number; hop: number; perchY: number; flee: number }
+interface Walker { x: number; y: number; z: number; yaw: number; path: Float32Array; pi: number; pn: number; t: number; spot: number; head: number; home: number; seed: number; hop: number; perchY: number; flee: number; gait: number; trot: number }
+const _legs = [0, 0, 0, 0], _ty = [0, 0, 0], _tp = [0, 0, 0];
 
 /**
  * Die Tierwelt einer Insel. `ox`/`oz` = Inselmitte in der Welt (Blueprint-Koordinaten sind Inselkoordinaten).
@@ -117,6 +145,7 @@ export class IslandWildlife {
   private readonly dogs: Walker[] = [];
   private readonly cats: Walker[] = [];
   private readonly dogBody: InstancedMesh;
+  private readonly dogLeg: InstancedMesh;
   private readonly dogHead: InstancedMesh;
   private readonly catBody: InstancedMesh;
   private readonly catTail: InstancedMesh;
@@ -158,14 +187,15 @@ export class IslandWildlife {
       this.fishSt[i * 4 + 2] = (0.5 + ((s >>> 16) % 100) / 120) * (s & 1 ? 1 : -1); this.fishSt[i * 4 + 3] = ((s >>> 20) % 100) / 100;
     }
     // Hunde und Katzen
-    const walker = (x: number, z: number, yaw: number, home: number, seed: number, perchY = 0): Walker => ({ x, y: perchY, z, yaw, path: new Float32Array(160), pi: 0, pn: 0, t: 2 + (seed % 9), spot: 0, head: 0, home, seed, hop: 0, perchY, flee: 0 });
+    const walker = (x: number, z: number, yaw: number, home: number, seed: number, perchY = 0): Walker => ({ x, y: perchY, z, yaw, path: new Float32Array(160), pi: 0, pn: 0, t: 2 + (seed % 9), spot: 0, head: 0, home, seed, hop: 0, perchY, flee: 0, gait: (seed % 628) / 100, trot: 0 });
     const gy = (x: number, z: number) => { const h = host.height(x, z); return Number.isFinite(h) ? h : 1; };
     W.dogZones.forEach((dz, i) => { const s = dz.spots[0]; this.dogs.push(walker(ox + s[0], oz + s[1], s[2], i, hashN(bp.seed, 0xd06, i), gy(ox + s[0], oz + s[1]))); });
     W.catZones.forEach((cz, i) => { const s = cz.spots[0]; if (s) this.cats.push(walker(ox + s[0], oz + s[1], s[3], i, hashN(bp.seed, 0xca7, i), gy(ox + s[0], oz + s[1]))); });
     this.dogBody = inst(g.dogBody, this.dogs.length, true);
+    this.dogLeg = inst(g.dogLeg, this.dogs.length * 4, true);
     this.dogHead = inst(g.dogHead, this.dogs.length, true);
     this.catBody = inst(g.catBody, this.cats.length, true);
-    this.catTail = inst(g.catTail, this.cats.length, false);
+    this.catTail = inst(g.catTail, this.cats.length * FAUNA.catTail.segs, false);
     // Krabben: Lage auf der Linie (0 … 1), Tempo, Pause
     const nc = W.crabZones.length * FAUNA.crabsPer;
     this.crab = inst(g.crab, nc, false);
@@ -335,7 +365,11 @@ export class IslandWildlife {
       // neues Ziel: Platzwechsel ab und zu, Unterstand bei Regen
       if (d.pn === 0 && Math.hypot(tx - d.x, tz - d.z) > 0.6) this.route(d, tx, tz);
       else if (d.pn === 0 && !st.dogsShelter && d.t <= 0) { d.spot = (d.spot + 1 + (d.seed >>> (i + 3)) % 2) % zone.spots.length; d.t = 25 + (d.seed % 30); }
+      const x0 = d.x, z0 = d.z;
       const moving = this.walk(d, dt, 1.5, target[2]);
+      // Trab: Phase läuft mit der Strecke (kein Gleiten), Ein-/Ausblenden über `trot`
+      d.gait += Math.hypot(d.x - x0, d.z - z0) * FAUNA.dogTrot.stepsPerM * Math.PI;
+      d.trot += ((moving ? 1 : 0) - d.trot) * Math.min(1, dt * 6);
       // Kopf: zur Spielfigur, wenn sie nah ist (höchstens 60°), sonst schnuppern
       let hw = Math.sin(this.t * 0.5 + i) * 0.25;
       if (player) {
@@ -343,14 +377,22 @@ export class IslandWildlife {
         if (Math.hypot(dx, dz) < FAUNA.dogLook && Math.abs(rel) < 1.6) hw = Math.max(-1.05, Math.min(1.05, rel));
       }
       d.head += (hw - d.head) * Math.min(1, dt * 3);
-      const bob = moving ? Math.abs(Math.sin(this.t * 9 + i)) * 0.03 : Math.sin(this.t * 1.6 + i) * 0.006;
+      // Körper hebt sich zweimal je Schrittfolge (jedes diagonale Paar stößt ab), im Stand nur Atmen
+      const bob = Math.abs(Math.cos(d.gait)) * 0.025 * d.trot + Math.sin(this.t * 1.6 + i) * 0.006 * (1 - d.trot);
       D.position.set(d.x, d.y + bob, d.z); D.rotation.set(0, d.yaw, 0); D.scale.setScalar(1); D.updateMatrix(); this.dogBody.setMatrixAt(i, D.matrix);
       const sy = Math.sin(d.yaw), cy = Math.cos(d.yaw);
+      dogLegAngles(d.gait, d.trot, _legs);
+      for (let l = 0; l < 4; l++) {
+        const [hx, hy, hz] = DOG_HIPS[l];
+        D.position.set(d.x + hx * cy + hz * sy, d.y + bob + hy, d.z - hx * sy + hz * cy);
+        D.rotation.set(_legs[l], d.yaw, 0, 'YXZ'); D.updateMatrix(); this.dogLeg.setMatrixAt(i * 4 + l, D.matrix);
+      }
+      D.rotation.order = 'XYZ';
       D.position.set(d.x + sy * 0.33, d.y + 0.62 + bob, d.z + cy * 0.33); D.rotation.set(moving ? 0.1 : -0.05, d.yaw + d.head, 0); D.updateMatrix(); this.dogHead.setMatrixAt(i, D.matrix);
       this.counts.dogs++;
       if (st.dogsShelter && Math.hypot(tx - d.x, tz - d.z) < 0.8) this.counts.dogsSheltered++;
     });
-    this.dogBody.instanceMatrix.needsUpdate = true; this.dogHead.instanceMatrix.needsUpdate = true;
+    this.dogBody.instanceMatrix.needsUpdate = true; this.dogHead.instanceMatrix.needsUpdate = true; this.dogLeg.instanceMatrix.needsUpdate = true;
   }
 
   // ---------- Katzen ----------
@@ -377,10 +419,18 @@ export class IslandWildlife {
       c.hop += ((atPerch ? 1 : 0) - c.hop) * Math.min(1, dt * 5);
       const yy = gy + (spot[2] - gy) * c.hop * (atPerch ? 1 : 0) + Math.sin(Math.PI * c.hop) * 0.15 * (c.hop > 0.02 && c.hop < 0.98 ? 1 : 0);
       D.position.set(c.x, atPerch ? Math.max(gy, yy) : gy, c.z); D.rotation.set(0, c.yaw, 0); D.scale.setScalar(moving ? 1.04 : 1); D.updateMatrix(); this.catBody.setMatrixAt(i, D.matrix);
-      // Schwanz: zuckt (Ruhe) oder steht waagrecht (Traben)
-      const flick = moving ? 0 : Math.sin(this.t * 2.4 + i * 2) * 0.5 + (Math.sin(this.t * 7.1 + i) > 0.85 ? 0.4 : 0);
-      const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
-      D.position.set(c.x - sy * 0.17, D.position.y + 0.11, c.z - cy * 0.17); D.rotation.set(moving ? -0.3 : 0.25, c.yaw + flick, 0); D.scale.setScalar(1); D.updateMatrix(); this.catTail.setMatrixAt(i, D.matrix);
+      // 4.9.8b-Polish: Schwanz aus drei Gliedern – liegende S-Kurve mit Welle (Ruhe), angehobenes Fragezeichen (Traben); die Spitze zuckt
+      const flick = moving ? 0 : (Math.sin(this.t * 7.1 + i) > 0.85 ? 0.35 : 0);
+      catTailPose(this.t, moving, i * 2.1, _ty, _tp);
+      const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), L = 0.11, S = FAUNA.catTail.segs;
+      let px = c.x - sy * 0.17, py = D.position.y + 0.11, pz = c.z - cy * 0.17;
+      D.scale.setScalar(1);
+      for (let k = 0; k < S; k++) {
+        const ya = c.yaw + _ty[k] + (k === S - 1 ? flick : 0), pa = _tp[k];
+        D.position.set(px, py, pz); D.rotation.set(pa, ya, 0, 'YXZ'); D.updateMatrix(); this.catTail.setMatrixAt(i * S + k, D.matrix);
+        px -= L * Math.cos(pa) * Math.sin(ya); py += L * Math.sin(pa); pz -= L * Math.cos(pa) * Math.cos(ya);
+      }
+      D.rotation.order = 'XYZ';
       this.counts.cats++;
       if (sh && Math.hypot(tx - c.x, tz - c.z) < 0.8) this.counts.catsSheltered++;
     });

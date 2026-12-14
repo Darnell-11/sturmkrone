@@ -11,7 +11,7 @@
 import { Euler, Object3D, Quaternion, Vector3, type SkinnedMesh } from 'three';
 import { SABRE_TUNING, strikeCurve, strikeStep, type SabreMotion } from '../../../data/sabreForms';
 import { FREE_HAND, type FingerTune } from '../../../data/heroHandTuned';
-import { ARM_RELAX, BUILDS, COMBAT_STANCE, FENCE_POSE, FIGURE_POSE, GAIT_LEAN, HOLD_POSE, type CombatStance, LEG_CAPS, HAND_BLEND, HAND_POSES, LIFE, RIG_BONES, ROT_BUDGET, type BuildId, type ExpressionId, type FigurePose, type HandPoseId, type RigBone, type StanceId } from '../../../data/characterRig';
+import { ARM_RELAX, BUILDS, COMBAT_STANCE, FENCE_POSE, FIGURE_POSE, FOOT_PIN, GAIT_LEAN, HOLD_POSE, RUN_POSTURE, type CombatStance, LEG_CAPS, HAND_BLEND, HAND_POSES, LIFE, RIG_BONES, ROT_BUDGET, type BuildId, type ExpressionId, type FigurePose, type HandPoseId, type RigBone, type StanceId } from '../../../data/characterRig';
 import { BodyLife, type LifeInput } from './bodyLife';
 import { MOCAP_TUNING } from '../../../data/mocap496b';
 import { FaceMixer, morphMap, NCH } from './faceRig';
@@ -68,6 +68,8 @@ const _hA = new Vector3(), _hB = new Vector3(), _hC = new Vector3(), _hT = new V
 const _hx = new Vector3(), _hy = new Vector3(), _hz = new Vector3(), _hS = new Vector3();
 const _hq = new Quaternion(), _hq2 = new Quaternion(), _hsave = [new Quaternion(), new Quaternion(), new Quaternion()];
 const _gM = new Vector3(), _gT = new Vector3(), _gP = new Vector3(), _gD = new Vector3(), _gU = new Vector3(), _gV = new Vector3(), _gW = new Vector3();
+const _pG = new Vector3(), _pS = new Vector3(), _pT = new Vector3(), _pE = new Vector3(), _pR = new Vector3(), _pQ = new Quaternion(), _pQ2 = new Quaternion(), _pX = new Vector3(), _pSc = new Vector3(), _gO = new Vector3(), _gK = new Vector3();
+const _cA = new Vector3(), _cN = new Vector3(), _cU = new Vector3(), _cV = new Vector3(), _cP = new Vector3(), _cT = new Vector3();
 type GuardSet = { fight: GuardPose; rest: GuardPose };
 type GuardPose = { down: number; fwd: number; side: number; blade: readonly number[] };
 /** Block C2.5: Kampfpose zur gehaltenen Waffe (rechts bzw. links); Zweihänder und Säbel haben eigene Schichten */
@@ -86,6 +88,8 @@ const guardOf = (id: unknown): GuardSet | null => (id === 'w_grossschwert' || id
 /** Wert auf ±m begrenzen (4.6G: Budget der Zusatz-Drehungen) */
 const cap = (x: number, m: number) => (x > m ? m : x < -m ? -m : x);
 const IDQ = new Quaternion();
+/** 4.9.8b-Polish: Radius der Rumpf-Kapsel (m, Grundfigur) – Brustkorb der Hero-Figur ≈ 0,15 m halbe Breite, Arme laufen davor */
+const TORSO_R = 0.13;
 /** Halte-Art eines gehaltenen Teils: 1 Stab/Zepter (`carryLen`), 2 Buch (`carryFlat`), sonst 0 */
 const kindOf = (o: Object3D | undefined, v: boolean) => (!v || !o ? 0 : typeof o.userData.carryLen === 'number' ? 1 : o.userData.carryFlat ? 2 : 0);
 
@@ -227,6 +231,32 @@ export class CharacterRig {
   leanCorr = 0;
   /** Clip-Vorlage (rad, nur Prüfungen) */
   get leanOfClip() { return this.leanClip; }
+  /** 4.9.8b-Polish: gemittelte Lende (Hüfte → Brust) und oberer Rumpf (Brust → Hals) des Clips (rad) und die Begradigung oben (rad) */
+  private lumbarClip = NaN;
+  private upperClip = NaN;
+  upperCorr = 0;
+  /** 4.9.8b-Polish: Blick-Ausgleich des Kopfs im Laufen (rad, + = nach unten) */
+  headCorr = 0;
+  /**
+   * 4.9.8b-Polish: Schrittweite der Lauf-Clips (1 = Clip). Die Figur läuft schneller, als der Clip bei natürlichem Takt schreitet – statt den
+   * ganzen Clip zu beschleunigen (Arme und Beine im Zeitraffer, 233 Schritte/min im Joggen), streckt das Rig den Oberschenkel-Schwung um seine
+   * Mitte im Schrittzyklus (`strideMean`, je Clip gemessen). Setzt die Figur je Bild (`strideWant`), weich nachgeführt.
+   */
+  strideWant = 1;
+  private strideK = 1;
+  readonly strideMean: [Quaternion, Quaternion] = [new Quaternion(), new Quaternion()];
+  strideOn = false;
+  /** 4.9.8b-Polish: Füße im ruhigen Stand fest (0/1, setzt die Figur: ruhiger Stand-Clip); Anker im Halter-Raum */
+  pinWant = 0;
+  private pinW = 0;
+  private pinOn = false;
+  private readonly pinA = [new Vector3(), new Vector3()];
+  private readonly pinQ = [new Quaternion(), new Quaternion()];
+  private readonly pinHip = new Vector3();
+  /** Fußdrift im festen Stand (nur Prüfungen): Weite des Ausgleichs der Hüfte (m) */
+  get pinShare() { return this.pinW; }
+  /** 4.9.8b-Polish: Zweihand-Wache auch unter Mocap (eigene Ruhe-/Kampf-Mischung: 1 = tiefe Wache) */
+  private guardRest = 1;
   /**
    * 4.6I: Kino-Pose der Ultimate-Regie (`graphics/ultimateCinematics.ts`, Akt 1): Einblendung k (0 … 1), Kauern (m), Vorlage (rad, + vorn),
    * Blick nach oben (rad), Drehung der Brust (rad, + links). Liegt über Clip und Leben, eigene Grenzen (nicht im Budget des Alltags).
@@ -539,6 +569,9 @@ export class CharacterRig {
     if (CharacterRig.viewerOn) dist = _v4.setFromMatrixPosition(holder.matrixWorld).distanceTo(CharacterRig.viewer);
     const dk = CharacterRig.detail;
     const near = dist < LOD.life * dk, mid = dist < LOD.mid * dk, full = dist < LOD.full * dk;
+    // 4.9.8b-Polish: Schrittweite der Lauf-Clips zuerst – alle folgenden Schichten (Füße, Vorlage) sehen den gestreckten Schritt
+    this.strideK += (this.strideWant - this.strideK) * Math.min(1, dt * 6);
+    if (this.strideOn && mid && (this.strideK > 1.002 || this.strideK < 0.998)) this.strideLayer(this.strideK);
     // Clip-Stand der Körperknochen frisch (nur in der Nähe: Fuß-Anpassung, Schlüsselbein, Blick vom Kopf aus); weiter weg genügt das letzte Bild
     if (mid) this.refreshBody();
     const inp = this.lifeIn;
@@ -552,7 +585,7 @@ export class CharacterRig {
     const hs = _s.x;
     // 4.9.6e-Fix: Lauf-Vorlage gemessen statt geschätzt – Neigung Hüfte → Hals im frischen Clip-Stand (Figurenraum, + vorn), über den
     // Schrittzyklus gemittelt (das Wippen des Clips bleibt); Wirbelsäule und Brust tragen nur die Differenz zum Ziel, die Beine bleiben senkrecht
-    let leanWant = 0;
+    let leanWant = 0, upperWant = 0;
     const lh = this.b[I.hips], ln = this.b[I.neck];
     if (near && mid && this.grounded && this.leanW > 0 && lh && ln) {
       _v3.setFromMatrixPosition(ln.matrixWorld).sub(_v2.setFromMatrixPosition(lh.matrixWorld)).applyQuaternion(_qi.copy(_q2).invert());
@@ -560,8 +593,21 @@ export class CharacterRig {
       this.leanClip = Number.isFinite(this.leanClip) ? this.leanClip + (L - this.leanClip) * Math.min(1, dt * GAIT_LEAN.follow) : L;
       const d = (this.leanTarget - this.leanClip) * GAIT_LEAN.gain;
       leanWant = (d > GAIT_LEAN.maxUp ? GAIT_LEAN.maxUp : d < -GAIT_LEAN.maxBack ? -GAIT_LEAN.maxBack : d) * this.leanW;
-    } else this.leanClip = NaN;
+      // 4.9.8b-Polish: Hohlkreuz – Lende (Hüfte → Brust) und oberer Rumpf (Brust → Hals) getrennt gemittelt; der obere folgt der Lende
+      const lc = this.b[I.chest];
+      if (lc) {
+        _v4.setFromMatrixPosition(lc.matrixWorld);
+        _v.copy(_v4).sub(_v2).applyQuaternion(_qi);
+        _v4.sub(_v2.setFromMatrixPosition(ln.matrixWorld)).negate().applyQuaternion(_qi);
+        const lo = Math.atan2(_v.z, _v.y), hi = Math.atan2(_v4.z, _v4.y), kf = Math.min(1, dt * RUN_POSTURE.follow);
+        this.lumbarClip = Number.isFinite(this.lumbarClip) ? this.lumbarClip + (lo - this.lumbarClip) * kf : lo;
+        this.upperClip = Number.isFinite(this.upperClip) ? this.upperClip + (hi - this.upperClip) * kf : hi;
+        const u = this.lumbarClip - this.upperClip;
+        upperWant = (u > RUN_POSTURE.maxUpper ? RUN_POSTURE.maxUpper : u < -RUN_POSTURE.maxUpper ? -RUN_POSTURE.maxUpper : u) * this.leanW;
+      }
+    } else { this.leanClip = NaN; this.lumbarClip = NaN; this.upperClip = NaN; }
     this.leanCorr += (leanWant - this.leanCorr) * Math.min(1, dt * GAIT_LEAN.rate);
+    this.upperCorr += (upperWant - this.upperCorr) * Math.min(1, dt * GAIT_LEAN.rate);
     if (this.lookOn && head && near) {
       _v3.copy(this.look).sub(_v2.setFromMatrixPosition(head.matrixWorld));
       _v3.applyQuaternion(_qi.copy(_q2).invert());
@@ -599,6 +645,27 @@ export class CharacterRig {
       ft.matrixWorld.decompose(this.ankle[s], this.footQ[s], _s);
       this.knee[s].setFromMatrixPosition(kn.matrixWorld);
     }
+    // 4.9.8b-Polish: Füße im ruhigen Stand fest – Anker im Halter-Raum (beim Einblenden aus dem Clip-Stand), die Hüfte trägt die Verlagerung
+    const pinOk = feetOn && this.pinWant > 0.5 && inp.speed < FOOT_PIN.maxSpeed;
+    if (pinOk && !this.pinOn && this.pinW < 0.02) {
+      _qi.copy(_q2).invert();
+      for (let s = 0; s < 2; s++) { holder.worldToLocal(this.pinA[s].copy(this.ankle[s])); this.pinQ[s].copy(_qi).multiply(this.footQ[s]); }
+      this.pinOn = true;
+    }
+    this.pinW += ((pinOk && this.pinOn ? 1 : 0) - this.pinW) * Math.min(1, dt * (pinOk ? FOOT_PIN.in : FOOT_PIN.out));
+    if (!pinOk && this.pinW < 0.02) { this.pinOn = false; this.pinW = 0; }
+    this.pinHip.set(0, 0, 0);
+    if (feetOn && this.pinOn && this.pinW > 0.001) {
+      const w = this.pinW;
+      for (let s = 0; s < 2; s++) {
+        _v.copy(this.pinA[s]).applyMatrix4(holder.matrixWorld);
+        this.pinHip.x += (_v.x - this.ankle[s].x) * 0.5; this.pinHip.z += (_v.z - this.ankle[s].z) * 0.5;
+        this.ankle[s].lerp(_v, w);
+        _q.copy(_q2).multiply(this.pinQ[s]);
+        this.footQ[s].slerp(_q, w);
+      }
+      this.pinHip.multiplyScalar(w);
+    }
     let fresh = false;
     if (near) {
       this.figureStep(dt, inp.speed, holder);
@@ -625,6 +692,12 @@ export class CharacterRig {
         hips.position.x += (a[0] * o.hipX + a[3] * dy + a[6] * fw) * u;
         hips.position.y += (a[1] * o.hipX + a[4] * dy + a[7] * fw) * u;
         hips.position.z += (a[2] * o.hipX + a[5] * dy + a[8] * fw) * u;
+      }
+      // 4.9.8b-Polish: Gegenbewegung der Hüfte zu den festen Füßen (Welt → Raum des Hüft-Elternknotens, affin über zwei Punkte)
+      if (hips && hips.parent && this.pinHip.lengthSq() > 1e-10) {
+        hips.parent.worldToLocal(_v4.set(0, 0, 0));
+        hips.parent.worldToLocal(_v5.copy(this.pinHip));
+        hips.position.add(_v5.sub(_v4));
       }
       // 4.6G.2: Kontrapost und Hüftschwung (weiblich) über das Pendeln der Hüfte; die Fußführung danach hält die Füße am Boden
       const fp = this.figure;
@@ -709,11 +782,14 @@ export class CharacterRig {
     this.rot(I.spine, AX_Z, this.budget(o.counterRoll * 0.6 * fp.sway - contra * 0.6, ROT_BUDGET.spineRoll));
     this.rot(I.spine, AX_X, this.budget((o.chestFwd - this.chestOut) * 0.35 + o.landLean * 0.6 - o.lookPitch * sh.spine + this.extraPitch * 0.55, ROT_BUDGET.spinePitch));
     if (this.leanCorr !== 0) this.rot(I.spine, AX_X, this.leanCorr * GAIT_LEAN.split[0]);
+    // 4.9.8b-Polish: Hohlkreuz begradigen – die Lende gibt die Hälfte zurück, die Brust kippt um den ganzen Betrag vor (Summe der Vorlage bleibt)
+    if (this.upperCorr !== 0) this.rot(I.spine, AX_X, -this.upperCorr * 0.5);
     this.rot(I.spine, AX_Y, this.budget(o.lookYaw * sh.spine, ROT_BUDGET.spineYaw));
     this.rot(I.chest, AX_Z, this.budget(o.counterRoll * 0.4 * fp.sway - contra * 0.4, ROT_BUDGET.chestRoll));
     if (this.walkK > 0.01 && fp.walkCounter) this.rot(I.chest, AX_Y, -this.walkK * fp.walkCounter * this.swing);
     this.rot(I.chest, AX_X, this.budget((o.chestFwd - this.chestOut) * 0.25 + o.landLean * 0.4 - o.lookPitch * sh.chest + this.extraPitch * 0.45, ROT_BUDGET.chestPitch));
     if (this.leanCorr !== 0) this.rot(I.chest, AX_X, this.leanCorr * GAIT_LEAN.split[1]);
+    if (this.upperCorr !== 0) this.rot(I.chest, AX_X, this.upperCorr);
     this.rot(I.chest, AX_Y, this.budget(o.lookYaw * sh.chest, ROT_BUDGET.chestYaw));
     // Block C2.5: Kontrapost – offener Brustkorb und kleine Drehung zum Standbein (der Hals dreht zur Hälfte zurück, der Blick bleibt vorn)
     const cK = this.contraK;
@@ -743,6 +819,18 @@ export class CharacterRig {
     const g = this.gesture(dt, o.idleK);
     this.rot(I.head, AX_Y, this.budget(o.lookYaw * sh.head + o.headYaw, ROT_BUDGET.headYaw));
     this.rot(I.head, AX_X, this.budget(-o.lookPitch * sh.head + o.headPitch + (this.chin + o.chin + fp.chin) + g.nod, ROT_BUDGET.headPitch));
+    // 4.9.8b-Polish: im Laufen schaut der Kopf geradeaus (gemessen: Neigung der Kopf-Z-Achse nach allen Rumpf-Schichten), Hals und Kopf teilen
+    if (this.leanW > 0.01 && nk && hd) {
+      this.refreshBody();
+      const R = RUN_POSTURE;
+      _v.set(0, 0, 1).transformDirection(hd.matrixWorld);
+      const pitch = Math.asin(_v.y > 1 ? 1 : _v.y < -1 ? -1 : _v.y) * 57.29578;
+      const err = ((pitch - (R.headDeg - R.headDown)) * Math.PI) / 180;
+      const want = (err > R.maxHead ? R.maxHead : err < -R.maxHead ? -R.maxHead : err) * this.leanW;
+      this.headCorr += (want - this.headCorr) * Math.min(1, dt * R.headRate);
+      this.rot(I.neck, AX_X, this.headCorr * R.headSplit[0]);
+      this.rot(I.head, AX_X, this.headCorr * R.headSplit[1]);
+    } else this.headCorr *= 0.85;
     // 4.6G: entspannte Arme im Stand – Frontalebene der Figur (Weltachsen des Halters)
     const relaxOn = this.relaxClip && !this.busy && this.readyK < 0.5;
     this.relaxK += ((relaxOn ? this.mk : 0) - this.relaxK) * Math.min(1, dt * ARM_RELAX.speed);
@@ -847,7 +935,10 @@ export class CharacterRig {
     let fresh = false;
     // Block C2.5: Zweihänder – erst die rechte Hand in die Wache vor die Körpermitte, dann greift die linke darunter (beide Arme vor dem Torso)
     const gs = kl === 3 && vr ? guardOf(or!.userData.heroWeapon) : null;
-    this.guardW += ((gs && !this.busy && this.grounded ? this.mk : 0) - this.guardW) * Math.min(1, dt * HOLD_POSE.guard.speed);
+    // 4.9.8b-Polish: die Wache gilt auch unter Mocap ganz (vorher × `mk` = 0,15: die rechte Hand hing mit dem Griff an der rechten Hüfte, die linke
+    // griff quer durch den Bauch dorthin); Ruhe- oder Kampf-Wache nach der Bereitschaft
+    this.guardW += ((gs && !this.busy && this.grounded ? 1 : 0) - this.guardW) * Math.min(1, dt * HOLD_POSE.guard.speed);
+    this.guardRest += ((this.readyK > 0.5 ? 0 : 1) - this.guardRest) * Math.min(1, dt * 3);
     if (!gs) this.guardW = 0;
     if (gs && this.guardW > 0.01) {
       this.refreshBody();
@@ -905,7 +996,8 @@ export class CharacterRig {
         continue;
       }
       const want = kind === 3 ? 1 : calm ? 1 : 0;
-      this.holdW[s] += (want - this.holdW[s]) * sp;
+      if (kind === 3) this.holdW[s] = 1;
+      else this.holdW[s] += (want - this.holdW[s]) * sp;
       const w = this.holdW[s];
       const aimW = kind === 1 ? Math.max(w, HOLD_POSE.staff.busyAim) : w;
       if (aimW < 0.01) continue;
@@ -944,6 +1036,10 @@ export class CharacterRig {
       } else {
         // Zweihand: Griffpunkt unter der rechten Hand; die linke Waffenhalterung (nicht das Handgelenk) soll dort sitzen, entlang der Klinge
         const sw = or!;
+        // 4.9.8b-Polish: Griff außer Reichweite der linken Hand (Schwung-Clips) → die rechte Hand führt die Waffe heran; ohne Zug die rechte
+        // Armkette trotzdem frisch rechnen (der Griffpunkt kam sonst aus dem vorigen Bild)
+        if (this.pullGrip(sw, ua, L, w)) _hA.setFromMatrixPosition(ua.matrixWorld);
+        else this.b[I.upperArmR]?.updateMatrixWorld(true);
         sw.updateMatrixWorld(true);
         _hT.set(0, sw.userData.twoHand as number, 0).applyMatrix4(sw.matrixWorld);
         _hD.set(0, 1, 0).transformDirection(sw.matrixWorld);
@@ -955,14 +1051,34 @@ export class CharacterRig {
           _gP.copy(_hA).addScaledVector(_hx, out * pl[0] * L).addScaledVector(_hy, pl[1] * L).addScaledVector(_hz, pl[2] * L);
           _hP.lerp(_gP, gw);
         }
-        for (let it = 0; it < 2; it++) {
+        // 4.9.8b-Polish: Griffpunkt nie im Rumpf (Kapsel Hüfte → Hals) – liegt er darin (Klinge quer vor dem Bauch im Schwung), rückt das Ziel
+        // nach außen auf die Kapsel-Oberfläche; danach wandert der Ellbogen-Pol hinaus, bis Ellbogen und Unterarm außerhalb liegen
+        this.torsoAxis();
+        this.torsoOut(_hT, TORSO_R * this.torsoS);
+        let dep = 1;
+        for (let it = 0; it < 7; it++) {
           slot.updateMatrixWorld(true);
           _hS.setFromMatrixPosition(slot.matrixWorld).sub(_hC.setFromMatrixPosition(hn.matrixWorld));
           _hU.copy(_hT).sub(_hS);
+          _cT.copy(_hU);
           this.reach(ua, la, hn, _hU, _hP);
           this.turnHand(hn, slot, 0, 1, 0, _hD);
           if (this.guardW > 0.01) { _gU.copy(_hx).multiplyScalar(-1); this.rollPalm(hn, slot, _hD, _gU, this.guardW); }
+          if (it < 1) continue;
+          // Ober- und Unterarm in Achteln prüfen (Ellbogen, Mitte und Viertel reichten nicht: im Einhand-Hieb mit dem Langschwert lag das
+          // Viertel hinter dem Ellbogen 8 cm im Bauch, während Ellbogen und Mitte draußen waren); im Rumpf: Pol weiter hinaus, noch einmal lösen
+          la.updateMatrixWorld(true);
+          dep = this.armDepth(ua, la, hn);
+          if (dep <= 0) break;
+          // Pol radial von der Rumpfachse weg, in Richtung des tiefsten Armpunkts (der Ellbogen zieht den Arm dorthin hinaus; vorher +X der
+          // Figur – im Langschwert-Hieb dreht der Oberkörper so weit, dass +X quer durch den Rumpf zeigte: Ellbogen 10 cm tief im Bauch)
+          _gO.copy(_gK); this.torsoOut(_gO, 1e3);
+          _gO.sub(_gK);
+          if (_gO.lengthSq() > 1e-8) _gO.normalize(); else _gO.copy(_hx).multiplyScalar(out);
+          _hP.addScaledVector(_gO, 0.6 * L).addScaledVector(_hy, -0.25 * L);
         }
+        // noch im Rumpf (Oberkörper im Einhand-Hieb weit verdreht): den Ellbogen auf seinem Kreis um die Linie Schulter → Griff absuchen
+        if (dep > 0) this.elbowSweep(ua, la, hn, slot, L, dep);
         if (w < 0.999) {
           _hq.copy(ua.quaternion); ua.quaternion.copy(_hsave[0]).slerp(_hq, w);
           _hq.copy(la.quaternion); la.quaternion.copy(_hsave[1]).slerp(_hq, w);
@@ -1069,7 +1185,7 @@ export class CharacterRig {
     _hA.setFromMatrixPosition(ua.matrixWorld);
     _gM.setFromMatrixPosition(uaL.matrixWorld).add(_hA).multiplyScalar(0.5);
     const L = _hA.distanceTo(_hB.setFromMatrixPosition(la.matrixWorld)) + _hB.distanceTo(_hC.setFromMatrixPosition(hn.matrixWorld));
-    const r = Math.min(1, Math.max(0, this.relaxK)), f = gs.fight, q = gs.rest;
+    const r = this.mocapK > 0.5 ? this.guardRest : Math.min(1, Math.max(0, this.relaxK)), f = gs.fight, q = gs.rest;
     const mix = (a: number, c: number) => a + (c - a) * r;
     const fwd = mix(f.fwd, q.fwd) + this.bulk * G.bulkFwd + Math.max(0, -this.figure.armIn) * G.figureFwd;
     _gT.copy(_gM).addScaledVector(_hy, -mix(f.down, q.down) * L).addScaledVector(_hz, fwd * L).addScaledVector(_hx, mix(f.side, q.side) * L);
@@ -1105,6 +1221,50 @@ export class CharacterRig {
   }
 
   /** Zwei-Knochen-IK (Welt): Oberarm und Unterarm so drehen, dass das Handgelenk auf T liegt; der Ellbogen zeigt zur Seite des Punkts P */
+  /**
+   * 4.9.8b-Polish – Zweihand in jedem Zustand: liegt der zweite Griffpunkt weiter als `HOLD_POSE.two.reach` × linke Armlänge von der linken
+   * Schulter, rückt die rechte Hand (mit unveränderter Weltlage der Hand, also auch der Klinge) um den Überstand zur linken Schulter hin; der
+   * Ellbogen bleibt in seiner Ebene (Pol = alter Ellbogen). `w` = Gewicht der Halte-Schicht. true = Arm bewegt.
+   */
+  private pullGrip(wpn: Object3D, uaL: Object3D, lenL: number, w: number): boolean {
+    const ua = this.b[I.upperArmR], la = this.b[I.lowerArmR], hn = this.b[I.handR];
+    if (!ua || !la || !hn || !(w > 0.01)) return false;
+    // ganze rechte Armkette frisch (Arm-Knochen sind nach dem Mischer nicht unter den 18 aufgefrischten Körperknochen – sonst rechnet der Zug mit
+    // dem Griff des vorigen Bilds und schwingt bildweise hin und her)
+    ua.updateMatrixWorld(true);
+    _pG.set(0, wpn.userData.twoHand as number, 0).applyMatrix4(wpn.matrixWorld);
+    _pS.setFromMatrixPosition(uaL.matrixWorld);
+    const d = _pG.distanceTo(_pS), lim = HOLD_POSE.two.reach * lenL;
+    if (d > lim) _pX.copy(_pS).sub(_pG).multiplyScalar((d - lim) / d); else _pX.set(0, 0, 0);
+    // Griff mit einer Handbreite Abstand vor dem Rumpf (das linke Handgelenk liegt innen am Griff); außerhalb der Wache, die ihn selbst legt
+    const gk = 1 - this.guardW;
+    if (gk > 0.01) {
+      _pT.copy(_pG).add(_pX);
+      _pE.copy(_pT);
+      this.torsoAxis();
+      this.torsoOut(_pE, (TORSO_R + HOLD_POSE.two.clear) * this.torsoS);
+      _pX.addScaledVector(_pE.sub(_pT), gk);
+      // gestreckter linker Arm: die Linie Schulter → Griff streift den Bauch (vorderes Unterarm-Viertel) – Griff so weit hinaus, dass sie frei ist
+      // (an mehreren Stellen der Linie geprüft verschob es den Griff im Einhand-Hieb bis 13 cm aus der Reichweite: nur bei 80 %)
+      _pT.copy(_pG).add(_pX);
+      _pE.copy(_pS).lerp(_pT, 0.8);
+      _pR.copy(_pE);
+      this.torsoOut(_pE, TORSO_R * this.torsoS);
+      _pX.addScaledVector(_pE.sub(_pR), gk / 0.8);
+    }
+    if (!(_pX.lengthSq() > 1e-8)) return false;
+    _pX.multiplyScalar(w);
+    hn.matrixWorld.decompose(_pT, _pQ, _pSc);
+    _pT.add(_pX);
+    _pE.setFromMatrixPosition(la.matrixWorld).add(_pX);
+    this.reach(ua, la, hn, _pT, _pE);
+    hn.updateMatrixWorld(true);
+    if (hn.parent) { hn.parent.matrixWorld.decompose(_pSc, _pQ2, _pX); hn.quaternion.copy(_pQ2.invert().multiply(_pQ)); } else hn.quaternion.copy(_pQ);
+    hn.updateMatrixWorld(true);
+    uaL.updateMatrixWorld(true);
+    return true;
+  }
+
   private reach(ua: Object3D, la: Object3D, hn: Object3D, T: Vector3, P: Vector3) {
     _hA.setFromMatrixPosition(ua.matrixWorld);
     _hB.setFromMatrixPosition(la.matrixWorld);
@@ -1312,6 +1472,103 @@ export class CharacterRig {
       _q.copy(this.footQ[s]);
       if (this.footPitch[s] !== 0) { _v5.set(1, 0, 0).applyQuaternion(holderQ); _q.premultiply(_q3.setFromAxisAngle(_v5, -this.footPitch[s])); }
       if (ft.parent) { ft.parent.matrixWorld.decompose(_v5, _qi, _s); ft.quaternion.copy(_qi.invert().multiply(_q)); ft.updateMatrixWorld(true); }
+    }
+  }
+
+  /** 4.9.8b-Polish: Rumpf-Kapsel (Hüfte → Hals, Weltlage) für die Zweihand-Prüfung; `torsoS` = Maßstab der Figur */
+  private readonly tA = new Vector3();
+  private readonly tB = new Vector3();
+  private torsoS = 1;
+  private torsoAxis() {
+    const h = this.b[I.hips], n = this.b[I.neck];
+    if (!h || !n) return;
+    this.tA.setFromMatrixPosition(h.matrixWorld);
+    this.tB.setFromMatrixPosition(n.matrixWorld);
+    // Maßstab aus der Rumpflänge selbst (Grundfigur Hüfte → Hals ≈ 0,5 m): gilt für jede Statur, Größe und Boss-Skalierung
+    this.torsoS = this.tA.distanceTo(this.tB) / 0.5;
+  }
+  /** 4.9.8b-Polish: größte Eindringtiefe des Arms (Schulter → Ellbogen → Handgelenk, in Achteln) in die Rumpf-Kapsel; der tiefste Punkt steht in `_gK` */
+  private armDepth(ua: Object3D, la: Object3D, hn: Object3D): number {
+    _gO.setFromMatrixPosition(ua.matrixWorld); _gV.setFromMatrixPosition(la.matrixWorld); _gW.setFromMatrixPosition(hn.matrixWorld);
+    let worst = -1;
+    for (let k = 2; k <= 16; k++) {
+      if (k <= 8) _gT.copy(_gO).lerp(_gV, k / 8); else _gT.copy(_gV).lerp(_gW, (k - 8) / 8);
+      const d = this.torsoDepth(_gT);
+      if (d > worst) { worst = d; _gK.copy(_gT); }
+    }
+    return worst;
+  }
+  /**
+   * 4.9.8b-Polish: Ellbogen auf seinem Kreis um die Linie Schulter → Griffziel (`_cT`) in zwölf Stellungen lösen und die mit dem geringsten
+   * Eindringen nehmen (Hand und Griff bleiben, wo sie sind); ohne Besserung zurück auf den Pol `_hP`.
+   */
+  private elbowSweep(ua: Object3D, la: Object3D, hn: Object3D, slot: Object3D, L: number, dep: number) {
+    _cA.setFromMatrixPosition(ua.matrixWorld);
+    _cN.copy(_cT).sub(_cA);
+    const dl = _cN.length();
+    if (!(dl > 1e-5)) return;
+    _cN.multiplyScalar(1 / dl);
+    _cU.crossVectors(_cN, _hy);
+    if (_cU.lengthSq() < 1e-6) _cU.crossVectors(_cN, _hz);
+    _cU.normalize(); _cV.crossVectors(_cN, _cU);
+    let best = dep, bj = -1;
+    for (let j = 0; j < 12; j++) {
+      const a = (j / 12) * Math.PI * 2;
+      _cP.copy(_cA).addScaledVector(_cN, dl * 0.5).addScaledVector(_cU, Math.cos(a) * L).addScaledVector(_cV, Math.sin(a) * L);
+      this.reach(ua, la, hn, _cT, _cP);
+      ua.updateMatrixWorld(true);
+      const d = this.armDepth(ua, la, hn);
+      if (d < best - 1e-4) { best = d; bj = j; }
+    }
+    if (bj >= 0) { const a = (bj / 12) * Math.PI * 2; _cP.copy(_cA).addScaledVector(_cN, dl * 0.5).addScaledVector(_cU, Math.cos(a) * L).addScaledVector(_cV, Math.sin(a) * L); }
+    else _cP.copy(_hP);
+    // mit dem gewählten Pol wie in der Haupt-Schleife lösen: die Halterung (nicht das Handgelenk) auf den Griff, Hand ausrichten
+    for (let it = 0; it < 3; it++) {
+      slot.updateMatrixWorld(true);
+      _hS.setFromMatrixPosition(slot.matrixWorld).sub(_hC.setFromMatrixPosition(hn.matrixWorld));
+      _cT.copy(_hT).sub(_hS);
+      this.reach(ua, la, hn, _cT, _cP);
+      this.turnHand(hn, slot, 0, 1, 0, _hD);
+      if (this.guardW > 0.01) { _gU.copy(_hx).multiplyScalar(-1); this.rollPalm(hn, slot, _hD, _gU, this.guardW); }
+    }
+  }
+  /** Eindringtiefe eines Punkts in die Rumpf-Kapsel (m, ≤ 0 = draußen) */
+  private torsoDepth(p: Vector3): number {
+    _gM.copy(this.tB).sub(this.tA);
+    const l2 = _gM.lengthSq();
+    const t = l2 > 1e-9 ? Math.max(0, Math.min(1, _gM.dot(_gU.copy(p).sub(this.tA)) / l2)) : 0;
+    _gU.copy(this.tA).addScaledVector(_gM, t);
+    return TORSO_R * this.torsoS - p.distanceTo(_gU);
+  }
+  /** Punkt radial auf die Oberfläche der Rumpf-Kapsel schieben (r), wenn er darin liegt */
+  private torsoOut(p: Vector3, r: number) {
+    _gM.copy(this.tB).sub(this.tA);
+    const l2 = _gM.lengthSq();
+    const t = l2 > 1e-9 ? Math.max(0, Math.min(1, _gM.dot(_gU.copy(p).sub(this.tA)) / l2)) : 0;
+    _gU.copy(this.tA).addScaledVector(_gM, t);
+    _gV.copy(p).sub(_gU);
+    const d = _gV.length();
+    if (d >= r) return;
+    if (d < 1e-5) _gV.copy(_hz); else _gV.multiplyScalar(1 / d);
+    p.copy(_gU).addScaledVector(_gV, r);
+  }
+
+  /**
+   * 4.9.8b-Polish: Schritt strecken – Oberschenkel um seine Mitte im Schrittzyklus (`strideMean`) mit dem Faktor k weiter schwingen
+   * (Achse und Winkel der Abweichung, Winkel × k). Nur die Oberschenkel; die Beinführung danach hält die Füße am gestreckten Platz.
+   */
+  private strideLayer(k: number) {
+    for (let s = 0; s < 2; s++) {
+      const up = this.b[s ? I.upperLegR : I.upperLegL];
+      if (!up) continue;
+      const M = this.strideMean[s];
+      _qd.copy(M).invert().multiply(up.quaternion);
+      if (_qd.w < 0) { _qd.x = -_qd.x; _qd.y = -_qd.y; _qd.z = -_qd.z; _qd.w = -_qd.w; }
+      const w = _qd.w > 1 ? 1 : _qd.w, sh = Math.sqrt(1 - w * w);
+      if (sh < 1e-6) continue;
+      const half = Math.acos(w) * k, f = Math.sin(half) / sh;
+      _qd.set(_qd.x * f, _qd.y * f, _qd.z * f, Math.cos(half));
+      up.quaternion.copy(M).multiply(_qd);
     }
   }
 

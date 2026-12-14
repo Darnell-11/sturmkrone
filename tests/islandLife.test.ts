@@ -9,7 +9,7 @@ import { LIFE_BLUEPRINTS } from '../src/data/lifeBlueprints';
 import { TOWN_NPCS, QUESTS } from '../src/data/quests';
 import { ANKERGLUECK_AUDIO } from '../src/data/islandAudio';
 import type { IslandLifeBlueprint, WeatherMode } from '../src/life/islandLifeBlueprint';
-import { NPC_CLIPS, FORBIDDEN_EMOTES, npcClipAllowed, GAZE, gazeTorsoShare, GazeTracker, clampGaze, avoidStep, SPACE, lifeAudioLevels, faunaState, type FaunaState, type LifeAudioLevels } from '../src/life/lifeRules';
+import { NPC_CLIPS, FORBIDDEN_EMOTES, FORBIDDEN_GAITS, npcClipAllowed, GAZE, gazeTorsoShare, GazeTracker, clampGaze, avoidStep, SPACE, lifeAudioLevels, faunaState, type FaunaState, type LifeAudioLevels } from '../src/life/lifeRules';
 import { dayPhase, weatherMode, rosterOf, planPopulation, heroPlan, type Assignment } from '../src/life/npcSchedule';
 import { LifeNav } from '../src/life/lifeNav';
 import { LIFE_TAU } from '../src/audio/islandSoundscape';
@@ -44,9 +44,22 @@ describe('Altbestand und Emote-Verbot', () => {
 
   it('die Bewohner-Engine spielt nur erlaubte Clips (Quelltext-Prüfung)', () => {
     for (const f of ['life/townFolk.ts', 'life/islandLife.ts']) {
-      const clips = read(f).match(/'[A-Z][A-Za-z]+_[A-Za-z_]+'|'(?:Interact|PickUp|Hammering|Sawing)'/g) ?? [];
+      const clips = read(f).match(/'[A-Z][A-Za-z]+_[A-Za-z_]+'|'(?:Interact|PickUp|Hammering|Sawing)'|'mc:[0-9a-z_]+'/g) ?? [];
       for (const c of clips) expect(npcClipAllowed(c.slice(1, -1)), `${f}: ${c}`).toBe(true);
     }
+  });
+
+  it('4.9.8b-Polish: Bewohner gehen mit dem Gehen des Helden, keine KayKit-Gänge (schiefer Ausfallschritt) und Schrittabgleich ohne Gleiten', () => {
+    for (const g of FORBIDDEN_GAITS) expect(npcClipAllowed(g), g).toBe(false);
+    expect(npcClipAllowed('mc:02_walk')).toBe(true);
+    for (const f of ['life/townFolk.ts', 'life/islandLife.ts', 'world/seaWorld.ts']) {
+      const s = read(f);
+      for (const g of FORBIDDEN_GAITS) expect(s.includes(`'${g}'`), `${f}: ${g}`).toBe(false);
+    }
+    const tf = read('life/townFolk.ts');
+    expect(tf).toContain("const WALK_CLIP = 'mc:02_walk'");
+    expect(tf).toContain('locoExact = true');
+    expect(tf).toMatch(/tempo: \[0\.88, 1\.08\]/);
   });
 
   it('0 Emote-Rollen im Spiel: Jubeln, Winken, Boden-Sitzen, Liegestütze, Spott sind aus Rollen, Crew, Editor und Prolog entfernt', () => {
@@ -93,6 +106,20 @@ describe('Haupt-Figuren und Mechanik-Integrität', () => {
 });
 
 describe('Fill-Bevölkerung, Tagesablauf, Determinismus', () => {
+  it('4.9.8b-Polish: Ankerglück hat 40 Fill-Bewohner + 11 Haupt-Figuren = 51; mittags sind Markt und Kai belebt, jede Mauer hat eine Streife', () => {
+    const roster = rosterOf(ANKER_LIFE);
+    expect(roster.length).toBe(40);
+    expect(ANKER_LIFE.heroNpcs.length + roster.length).toBe(51);
+    const noon = plan(ANKER_LIFE, 13, 'klar');
+    const at = (ids: string[]) => noon.filter((a) => a.zone && ids.some((i) => a.zone!.startsWith(i))).length;
+    expect(at(['markt'])).toBeGreaterThanOrEqual(8);
+    expect(at(['kai', 'steg'])).toBeGreaterThanOrEqual(8);
+    const loops = new Set(noon.filter((a) => a.act === 'patrol').map((a) => ANKER_LIFE.fillPopulation.patrolLoops[a.loop].id));
+    for (const id of ['nordmauer', 'ostmauer', 'bastion', 'kai', 'markt']) expect(loops.has(id), id).toBe(true);
+    // Orkan: Markt und Kai leer (nur Posten der Wachen)
+    const ork = plan(ANKER_LIFE, 13, 'orkan');
+    expect(ork.filter((a) => a.zone && /^(markt|kai|steg)/.test(a.zone)).length).toBe(0);
+  });
   it.each(BPS)('%s: mindestens fünf Rollen, deterministisch aus (Stunde, Wetter, Startwert)', (_n, bp) => {
     expect(new Set(bp.fillPopulation.roles.map((r) => r.role)).size).toBeGreaterThanOrEqual(5);
     for (const w of WEATHERS) for (const h of [0, 3, 8, 13, 19, 23]) {

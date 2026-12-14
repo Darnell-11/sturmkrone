@@ -38,7 +38,7 @@ import { createLamp } from '../../render/lamps';
 /** Höhe der Hüftlaterne der Bausteinfigur über dem Becken-Knochen (die Anime-Figur hängt sie an den gemessenen Socket „hipLeft“) */
 const LAMP_HIP_Y = 0.04;
 import { glowHub, makeEmitter } from '../../render/glow';
-import { Euler, Quaternion, Vector3 as V3, Vector4, type Scene } from 'three';
+import { Euler, Quaternion, Vector3 as V3, Vector4, type AnimationClip, type Scene } from 'three';
 import type { ColorRepresentation, Material, Mesh, MeshToonMaterial } from 'three';
 import { disposeObject } from '../../render/dispose';
 import type { CharacterAssets } from './assets';
@@ -52,7 +52,7 @@ const EYE_CLOSE_CH = channelIndex('eyeClose');
 import type { AuditLayer } from './audit';
 import { maskEngine, type MaskLayer } from './bodyMask';
 import { legsOnly } from './mocap';
-import { MOCAP_ALIAS, MOCAP_CLIP_TRUE, MOCAP_LOCO, MOCAP_TUNING, isMc, mcId, mcName, mocapGait, mocapLocoFor, mocapLocoScale, mocapStepsBetween, type MocapGait, type MocapId } from '../../data/mocap496b';
+import { MOCAP_ALIAS, MOCAP_CLIP_TRUE, MOCAP_LOCO, MOCAP_TUNING, isMc, mcId, mcName, mocapGait, mocapLocoFor, mocapLocoScale, mocapNaturalSpeed, mocapStepsBetween, mocapStride, type MocapGait, type MocapId } from '../../data/mocap496b';
 /** 4.9.6c Teil 2: Gangarten der Figur für die Stufen-Grenzen der Lauf-Clips (je Aufruf neu beschrieben, nichts Neues je Bild) */
 const LOCO_GAIT: MocapGait = { walk: 0, jog: 0, sprint: 0 };
 
@@ -136,6 +136,36 @@ const SLOT_SURFACE: Record<string, Surface> = { skin: 'skin', hair: 'hair', top:
 const LASH_TONE = new Color('#1A1214');
 /** Clips ohne eigene Ganzkörper-Aktion: hier legt das Rig Atem, Blick und Gewicht voll darüber (4.6F) */
 const CALM_CLIP = /^(mc:0[1-4]_|mc:0[89]_|Idle_|Walking_|Running_|Melee_Unarmed_Idle|Melee_2H_Idle|Holding_|Sit_|Lie_Idle|Fishing_Idle|Melee_Blocking|Skeletons_Idle|Skeletons_Walking|Ranged_1H_Aiming)/;
+/** 4.9.8b-Polish: ruhige Stand- und Gesprächs-Clips mit festen Füßen (die Hüfte trägt die Gewichtsverlagerung) */
+const PIN_CLIP = /^(mc:01_idle_hero|mc:0[89]_combat_idle_\w+|Idle_[A-Z]|Melee_Unarmed_Idle|Melee_2H_Idle|Holding_A|Talking_\w+)$/;
+/** 4.9.8b-Polish: Mitte des Oberschenkel-Schwungs je Lauf-Clip (Mittel der Spur, für die Schritt-Streckung im Rig), einmal je Clip */
+const strideMeans = new WeakMap<AnimationClip, Float32Array | null>();
+function strideMeanOf(clip: AnimationClip, out: [Quaternion, Quaternion]): boolean {
+  let m = strideMeans.get(clip);
+  if (m === undefined) {
+    m = new Float32Array(8);
+    let ok = 0;
+    for (let s = 0; s < 2; s++) {
+      const tr = clip.tracks.find((t) => t.name.endsWith(`${s ? 'J_Bip_R_UpperLeg' : 'J_Bip_L_UpperLeg'}.quaternion`));
+      if (!tr) continue;
+      const v = tr.values, n = v.length / 4;
+      let x = 0, y = 0, z = 0, w = 0;
+      for (let i = 0; i < n; i++) {
+        const sg = v[i * 4] * v[0] + v[i * 4 + 1] * v[1] + v[i * 4 + 2] * v[2] + v[i * 4 + 3] * v[3] < 0 ? -1 : 1;
+        x += v[i * 4] * sg; y += v[i * 4 + 1] * sg; z += v[i * 4 + 2] * sg; w += v[i * 4 + 3] * sg;
+      }
+      const l = Math.hypot(x, y, z, w);
+      if (!(l > 1e-6)) continue;
+      m[s * 4] = x / l; m[s * 4 + 1] = y / l; m[s * 4 + 2] = z / l; m[s * 4 + 3] = w / l;
+      ok++;
+    }
+    if (ok < 2) m = null;
+    strideMeans.set(clip, m);
+  }
+  if (!m) return false;
+  out[0].set(m[0], m[1], m[2], m[3]); out[1].set(m[4], m[5], m[6], m[7]);
+  return true;
+}
 /** 4.6G: Clips, in denen die Arme entspannt hängen dürfen */
 const RELAX_CLIP = /^(Idle_[AB]$|Walking_[AB]$|Skeletons_Idle)/;
 /** Anteil der Kette an Mantelschößen und Rocksaum (der Rest folgt Hüfte und Beinen) */
@@ -1413,7 +1443,17 @@ export class Character {
         this.currentName = keep;
         if (b) act = b;
       }
-      act.timeScale = mocapLocoScale(this.mcCur ?? want, mps, this.female, this.holder.scale.y * this.rig.scale.y);
+      const id = this.mcCur ?? want, sc = this.holder.scale.y * this.rig.scale.y;
+      act.timeScale = mocapLocoScale(id, mps, this.female, sc);
+      // 4.9.8b-Polish: Bewohner gleichen den Schritt auch beim Anlaufen und Bremsen genau ab (Takt = Tempo ÷ natürliches Tempo, ohne untere
+      // Grenze des Helden – die Füße gleiten nie); die Spielfigur behält ihre Grenzen
+      if (this.locoExact && id === '02_walk') act.timeScale = Math.max(0.3, Math.min(1.22, mps / mocapNaturalSpeed(id, this.female, sc)));
+      // 4.9.8b-Polish: längerer Schritt statt Zeitraffer (Joggen/Sprint; Gehen bleibt 1)
+      const rx = this.rigX;
+      if (rx) {
+        rx.strideWant = mocapStride(id, mps, this.female, sc);
+        if (rx.strideWant > 1 && strideMeanOf(act.getClip(), rx.strideMean)) rx.strideOn = true;
+      }
       this.locoMps = mps;
       return;
     }
@@ -1421,6 +1461,11 @@ export class Character {
     if (this.currentName in WALK_NATURAL) a.timeScale = Math.max(0.4, Math.min(2.1, mps / WALK_NATURAL[this.currentName]));
     else if (this.currentName === 'Running_A') a.timeScale = Math.max(0.6, Math.min(1.7, mps / 5.9));
   }
+
+  /** 4.9.8b-Polish: Bewohner – Geh-Takt exakt aus dem Tempo (siehe `setLocoSpeed`) */
+  locoExact = false;
+  /** 4.9.8b-Polish: natürliches Tempo eines Mocap-Lauf-Clips dieser Figur (m/s, Grundfigur und Weltmaß) */
+  naturalSpeed(id: MocapId): number { return mocapNaturalSpeed(id, this.female, this.holder.scale.y * this.rig.scale.y); }
 
   /** 4.9.6c: Gangarten dieser Figur (m/s) aus der natürlichen Schrittlänge ihrer Mocap-Lauf-Clips (Grundfigur und Weltmaß) */
   gait(out: MocapGait): MocapGait { return mocapGait(this.female, this.holder.scale.y * this.rig.scale.y, out); }
@@ -1767,6 +1812,11 @@ export class Character {
       rx.mocapWant = this.mcCur ? 1 : 0;
       // 4.9.6c-3: Stand- und Lauf-Clips behalten Brustkorb, Hals und Schlüsselbeine des Clips (Kampf-Clips nicht)
       rx.clipTrueWant = this.mcCur && MOCAP_CLIP_TRUE.has(this.mcCur) ? 1 : 0;
+      // 4.9.8b-Polish: Schrittweite nur in Joggen und Sprint; Füße fest in ruhigen Stand- und Gesprächs-Clips (eingeblendet)
+      if (this.mcCur !== '03_jog' && this.mcCur !== '04_sprint') rx.strideWant = 1;
+      // (beim Wechsel zwischen zwei Stand-Clips bleiben sie fest: sonst lösten sie sich kurz und rasteten mitten in der Gewichtsverlagerung
+      // des neuen Clips bis 9 cm daneben wieder ein)
+      rx.pinWant = cur && PIN_CLIP.test(this.currentName) && (rx.pinWant > 0.5 || cur.getEffectiveWeight() > 0.97) ? 1 : 0;
       rx.coatOn = this.coatOn;
       { const f = this.heroDress.inf; rx.bulk = Math.max(0, f[0]) + 0.5 * Math.max(0, f[5]) + 0.4 * Math.max(0, f[2]); }
       // Gang: Oberkörper etwas aufrechter als im Clip (vorher als eigene Neigung, jetzt im Rig)
@@ -1963,7 +2013,9 @@ export class Character {
     if (node && this.lamp.parent !== node) node.add(this.lamp);
     // 3B-Abschluss: hält (oder trägt) die Hand derselben Seite eine Waffe, rückt die Laterne nach hinten und etwas hinaus – sonst schnitten
     // Laterne und Kette den Säbelkorb, das Handgelenk bzw. die Doppelklingen-Scheide; bei zwei Scheiden ganz nach hinten
-    const handBusy = left ? !!l : !!r;
+    // 4.9.8b-Polish: ein Zweihänder holt die linke Hand an den Griff vor die Brust – die Laterne links vorn lag im Weg von Unterarm und Hand
+    // (Bild 4): wie bei einer Waffe in der linken Hand nach hinten
+    const handBusy = left ? !!l || typeof r?.userData.twoHand === 'number' : !!r;
     const back = leftBusy && rightBusy ? LAMP_BACK.both : handBusy ? LAMP_BACK.hand : 0;
     // die Halterung schaut mit dem Rücken zum Körper: beim Seitenwechsel mitdrehen
     // Block B: ohne Waffe an der Seite hängt die Laterne 3,5 cm weiter außen (das Glas streifte sonst den Oberschenkel)

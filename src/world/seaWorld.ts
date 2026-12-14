@@ -4225,7 +4225,7 @@ export class SeaWorld {
         let hsh = 2166136261;
         for (let i = 0; i < c.id.length; i++) hsh = Math.imul(hsh ^ c.id.charCodeAt(i), 16777619);
         const life = w.townLife, nav = life.nav, k = (hsh >>> 0) % nav.n;
-        const n = new TownFolk(w.assets, randomLook(seeded(hsh >>> 0), 'pirat'), w.ground, 'pirat', hsh >>> 0, w.outlineNpcs, 1.1, 'Walking_B', true);
+        const n = new TownFolk(w.assets, randomLook(seeded(hsh >>> 0), 'pirat'), w.ground, 'pirat', hsh >>> 0, w.outlineNpcs, 1.1, true);
         const x = life.ox + nav.x[k], z = life.oz + nav.z[k], yaw = ((hsh >>> 8) % 628) / 100;
         n.station = { x, z, yaw };
         n.tgt.x = x; n.tgt.z = z; n.tgt.yaw = yaw; n.tgt.act = 'stand';
@@ -4737,7 +4737,7 @@ export class SeaWorld {
         let look: CharacterLook | null = null;
         for (let k = 0; k < 32 && !look; k++) { const l = randomLook(seeded(0x6d6d1 + i * 7919 + k * 104729), 'pirat'); if ((l.gender === 'female') === female) look = l; }
         const c = new Character(w.assets, look ?? randomLook(seeded(0x6d6d1 + i), 'pirat'), w.outlineNpcs);
-        c.walkVariant = 'Walking_B';
+        c.walkVariant = 'mc:02_walk'; // 4.9.8b-Polish: Gehen des Helden (KayKit-Gänge sitzen schief auf der Hero-Figur)
         // 4.93B-1: Säbel der Mitspieler – Glanz und Klang (gedämpft nach Entfernung) beim Ziehen und Einrasten
         c.onSabreSheath = (kind, x, y, z) => { w.cataclysm.kino.bladeGlint(x, y, z, kind === 'draw'); audio.sabre(kind === 'draw' ? SABRE_SFX.draw : SABRE_SFX.sheath, 0.7, { x, y, z }); };
         c.setGround((x, z, y) => w.groundProxy.height(x, z, y));
@@ -6555,7 +6555,7 @@ export class SeaWorld {
       for (const p of people) {
         const spot = this.villageSpot(home, rng);
         if (!spot) continue;
-        const n = new TownFolk(this.assets!, randomLook(rng, p.role), this.ground, p.role, (rng() * 4294967296) >>> 0, this.outlineNpcs, 1.1, 'Walking_B', !!p.d);
+        const n = new TownFolk(this.assets!, randomLook(rng, p.role), this.ground, p.role, (rng() * 4294967296) >>> 0, this.outlineNpcs, 1.1, !!p.d);
         n.townDef = p.d;
         n.station = { x: spot[0], z: spot[1], yaw: spot[2] };
         n.tgt.x = spot[0]; n.tgt.z = spot[1]; n.tgt.yaw = spot[2]; n.tgt.act = 'stand';

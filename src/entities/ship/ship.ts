@@ -745,10 +745,18 @@ export class Ship {
     const dm = this.model.deckMat as unknown as { color: Color };
     dm.color.copy(this.model.deckBase).multiplyScalar((1 - 0.4 * wet) * (1 - 0.75 * this.charK));
     // Laternen: warmes Punktlicht bei Dämmerung und Nacht, leicht flackernd
+    const fury = env.fury ?? 0;
     for (let i = 0; i < this.model.lights.length; i++) {
       const l = this.model.lights[i];
-      const nightK = clamp01((night - 0.15) / 0.6);
-      l.intensity = nightK * (28 + 7 * Math.sin(env.time * 7.3 + i * 2.1) * Math.sin(env.time * 3.1 + i)) * (this.cls.L / 20) * (1 - ORKAN_SKY.shipLamp * (env.fury ?? 0));
+      // 4.9.8b-Polish: im Orkan brennen die Laternen zu jeder Uhrzeit; die zweite (Mastkorb) hängt dann als Buglaterne vorn
+      const nightK = Math.max(clamp01((night - 0.15) / 0.6), ORKAN_SKY.lampOn * fury);
+      l.intensity = nightK * (28 + 7 * Math.sin(env.time * 7.3 + i * 2.1) * Math.sin(env.time * 3.1 + i)) * (this.cls.L / 20) * (1 - ORKAN_SKY.shipLamp * fury);
+      if (i === 1) {
+        const base = (l.userData.base ??= l.position.clone()) as Vector3;
+        const bk = clamp01(fury);
+        l.intensity *= 1 + (ORKAN_SKY.bowK - 1) * bk;
+        l.position.set(base.x, base.y + (this.model.deckY + ORKAN_SKY.bowY - base.y) * bk, base.z + (this.cls.L * 0.5 * ORKAN_SKY.bowZ - base.z) * bk);
+      }
     }
     // Flagge: weht im Vertex-Shader (render/flags.ts), hier nichts zu tun
     for (const l of this.model.lanterns) l.scale.setScalar(0.7 + night * 0.8);

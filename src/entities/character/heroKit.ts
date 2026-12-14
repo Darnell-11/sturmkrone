@@ -5,6 +5,7 @@
 //    der Bart ist das einzige Zusatzprogramm (Strähnen-Daten über `extendToon`).
 //  • Haut unter der Kleidung wird nicht gezeichnet: je Kleidungs-Kombination ein verdichtetes Körpernetz (nur sichtbare Punkte), geteilt von allen
 //    Figuren mit derselben Kombination (die Morph-Textur bleibt so klein und entsteht je Kombination nur einmal).
+import { surfaceDetail, type DetailKind } from './heroSurfaceDetail';
 import {
   AnimationClip, Bone, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, ImageBitmapLoader, Matrix4, NoColorSpace, Object3D, Quaternion,
   RepeatWrapping, SRGBColorSpace, Skeleton, SkinnedMesh, Texture, TextureLoader, Vector3,
@@ -786,8 +787,15 @@ const SKIN_REF = new Color(HERO_SKIN_REF);
 const HERO_PBR: Partial<Record<Surface, { r: number; m: number }>> = {
   // 4.9.5b: Haut-Karte gemessen (G-Kanal, Median 0,53, p10 0,48) – ×1,15 legt sie auf 0,55 – 0,65 (Brust und Schultern glänzten ölig)
   // Block C1: Stoff und Leder lesen jetzt die Metall-Karte (Kanal B, auf Stoff 0): Goldknöpfe, Tressen und Schnallen werden echtes Metall
-  skin: { r: 1.15, m: 0 }, cloth: { r: 1.6, m: 1 }, leather: { r: 1.2, m: 1 }, steel: { r: 0.8, m: 1 }, hair: { r: 1.2, m: 0 },
+  // 4.9.8b-Polish: Haut ×1,36 (Karte 0,53 → 0,72; „wachsig“ war 0,61 mit voller Umgebungs-Spiegelung), Stahl-Metall ×0,85 (0,75 – 0,88)
+  skin: { r: 1.36, m: 0 }, cloth: { r: 1.6, m: 1 }, leather: { r: 1.2, m: 1 }, steel: { r: 0.8, m: 0.85 }, hair: { r: 1.2, m: 0 },
 };
+/**
+ * 4.9.8b-Polish: Umgebungs-Spiegelung je Oberfläche (1 = voll; vorher überall voll – Haut und Stoff glänzten wie Wachs) und geteilte
+ * Detail-Texturen (Haut-Poren, Leinwandbindung) über `forgeTex` – nur Uniforms, kein neues Programm.
+ */
+const HERO_ENV: Partial<Record<Surface, number>> = { skin: 0.4, cloth: 0.25, leather: 0.5 };
+const HERO_DETAIL: Partial<Record<Surface, DetailKind>> = { skin: 'skin', cloth: 'cloth' };
 /**
  * 4.9.5b: Realismus statt Anime-Fighter (Black-Flag-Ziel): weiches Lambert ohne Cel-Stufen, kein Zusatzglanz auf Haut und Leder (`real`),
  * Kantenlicht nur noch ein Hauch (vorher 0,5: brannte Stirn, Schultern und helle Stoffe weiß aus).
@@ -835,6 +843,8 @@ function heroMat(color: Color, m: HeroMaps | { col: Texture | null; nrm: Texture
     // 4.9.6c-2: Weltfiguren mit echtem PBR (ORM-Karte auch als Verdeckung, glTF-Regel: Kanal R); Editor und Bühnen ohne beides
     ...(pbr ? { heroPbr: true, aoMap: m.orm } : {}),
     roughness: b ? b.r : p.r, metalness: p.m, rim: HERO_RIM, real: HERO_REAL, ...(hairC ? { hairC } : {}),
+    ...(HERO_ENV[surface] !== undefined ? { envK: HERO_ENV[surface] } : {}),
+    ...(HERO_DETAIL[surface] ? surfaceDetail(HERO_DETAIL[surface]!) : {}),
     ...(b ? { normalScale: b.normalScale, relief: b.relief, cavity: b.cavity, envK: b.envK, gloss: b.gloss } : {}),
     // die Haut mit Gesicht gehört einer Figur (eigene Uniforms, gleiches Programm)
     ...(face ? { face: face.u, unique: true } : {}),
