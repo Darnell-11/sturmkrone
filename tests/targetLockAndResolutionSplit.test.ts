@@ -531,6 +531,7 @@ describe('Ozean: kein Kachel-/Gitter-Muster in der Ferne', () => {
     expect(o).toMatch(/vec2 skWarp = /);
     expect(o).toMatch(/rq \/ 61\.7/);
     expect(o).toMatch(/float skHgtK = 1\.0 - smoothstep\(140\.0, 520\.0, camD\)/);
-    expect(o).toMatch(/sk-ocean33-/);
+    // 4.9.8c-1: Schlüssel sk-ocean34 (trockene Rümpfe), Programmzahl unverändert
+    expect(o).toMatch(/sk-ocean34-/);
   });
 });

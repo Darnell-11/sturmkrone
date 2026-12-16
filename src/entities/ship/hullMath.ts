@@ -1,0 +1,67 @@
+// 4.9.8c-1: Rumpf-Grundriss und Spantform als reine Rechnung (kein three.js). Vorher lagen die Formeln in `shipBuilder.ts` (Breite je Länge)
+// und `shipHull2.ts` (Spantform, Berghölzer); Lecks-Sockel (`data/shipSockets.ts`), Tiefgang-Vertrag (`data/berthPlan.ts`), die trockene
+// Rumpfmaske im Ozean (`world/dryHull.ts`) und der Rumpfbau rechnen jetzt mit derselben Quelle. Schiffskoordinaten: x Steuerbord,
+// y oben (0 = Wasserlinie, Deck bei D + Deckssprung), z nach vorn (Bug +L/2).
+import { clamp01, smoothstep } from '../../core/mathUtil';
+import { rakeAt, sheerAt } from './bowRig';
+
+export interface HullFns {
+  widthAt(t: number): number;
+  sheerAt(t: number, L: number): number;
+  rakeAt(t: number, L: number): number;
+}
+
+/** Grundrissform je Klasse (Bugschärfe, Völligkeit, Heckbreite) */
+export const HULL_VARIANTS: Record<string, { e: number; p: number; s: number }> = {
+  schaluppe: { e: 2.1, p: 0.62, s: 0.8 }, brigg: { e: 2.3, p: 0.6, s: 0.78 }, korvette: { e: 2.7, p: 0.58, s: 0.76 }, fregatte: { e: 2.9, p: 0.55, s: 0.74 },
+  galeone: { e: 2.0, p: 0.7, s: 0.84 }, linienschiff: { e: 2.4, p: 0.65, s: 0.8 }, leviathan: { e: 2.2, p: 0.72, s: 0.86 },
+};
+export const HULL_DEFAULT = { e: 2.3, p: 0.6, s: 0.78 };
+
+/** Grundriss einer Klasse, bei bauchigen Mächten (`fullness`, Galeonen der Handelsmacht) voller: vorher in `shipBuilder.ts` (gleiche Zahlen) */
+export function hullVariantFor(id: string, full = false): { e: number; p: number; s: number } {
+  const hv0 = HULL_VARIANTS[id] ?? HULL_DEFAULT;
+  return full ? { e: hv0.e * 0.86, p: Math.min(0.9, hv0.p * 1.16), s: Math.min(0.95, hv0.s + 0.07) } : hv0;
+}
+
+/** Breite des Rumpfs entlang der Länge (Anteil der halben Breite): t −1 Heck … +1 Bug, fein zulaufender Bug, breiter Heckspiegel */
+export function widthWith(hullVar: { e: number; p: number; s: number }, t: number): number {
+  // Durchgehend geschwungen wie ein echter Rumpf (vorher über 2/3 der Länge kastenförmig): größte Breite etwas hinter der Mitte
+  if (t >= 0) return Math.pow(Math.max(0, 1 - Math.pow(t, hullVar.e)), hullVar.p);
+  const u = -t;
+  return hullVar.s + (1 - hullVar.s) * Math.pow(Math.max(0, 1 - Math.pow(u, 3)), 0.5);
+}
+
+/** Grundriss einer Klasse (ohne Machts-Völligkeit: die gilt nur für die Optik der Galeonen einer Macht) */
+export function hullFnsOf(id: string): HullFns {
+  const hv = HULL_VARIANTS[id] ?? HULL_DEFAULT;
+  return { widthAt: (t: number) => widthWith(hv, t), sheerAt, rakeAt };
+}
+
+/** Wales: Bereich in Anteilen der Deckshöhe und Ausladung (Anteil der halben Breite) */
+export const WALES = [
+  { a: 0.215, b: 0.265, off: 0.013 },   // Kettenbergholz
+  { a: 0.5, b: 0.585, off: 0.024 },     // Hauptbergholz
+  { a: 0.8, b: 0.855, off: 0.02 },      // oberes Bergholz
+  { a: 0.965, b: 1.0, off: 0.03 },      // Schandeckel
+];
+
+/** Halbbreite des Rumpfs (Steuerbord, positiv) in Höhe y an der Schiffsposition z: dieselbe Spantform wie `hullGeometry2` */
+export function hullSideX(c: { L: number; W: number }, D: number, fn: HullFns, z: number, y: number): number {
+  const t = Math.max(-1, Math.min(1, z / (c.L / 2)));
+  const w = Math.max(0.04, fn.widthAt(t)) * c.W / 2;
+  const rise = fn.sheerAt(t, c.L);
+  const f = clamp01((y - (y > 0.5 ? rise : 0)) / D);
+  const base = f < 0.35 ? 1 - 0.02 * Math.pow((0.35 - f) / 0.35, 2) : 1 - 0.095 * Math.pow((f - 0.35) / 0.65, 1.5);
+  let off = 0;
+  for (const wl of WALES) if (f >= wl.a && f <= wl.b) off = wl.off;
+  const tuck = t < 0 ? 0.035 * smoothstep(0, -0.95, t) : 0;
+  const flare = t > 0 ? 0.11 * smoothstep(0.15, 0.95, t) : 0;
+  return (base + off) * (1 - tuck * f * f + flare * f) * w;
+}
+
+/** Tiefgang einer Klasse in Metern (Kiel unter der Wasserlinie; `hullGeometry2`: draft = D / (1,4 + Decks · 0,75) = 1,05 · hk, Kielprofil −1,05) */
+export function keelDraftOf(c: { L: number; decks: number }): number {
+  const hk = Math.pow(Math.max(1, c.L / 24), 0.6);
+  return 1.05 * hk;
+}

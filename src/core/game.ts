@@ -82,6 +82,7 @@ import { CreationFlow, previewCreation } from '../data/creationFlow';
 import { detectWebGpu, AutoQuality, benchmarkGpu, detectTier, gatherDeviceInfo, needsBench, type DeviceInfo, type Detected } from '../render/quality';
 import { GameRenderer } from '../render/renderer';
 import { setTexDetail } from '../render/texDetail';
+import { setFigureTexMax } from '../render/figureTex';
 import { forgePrewarm, forgeSizeForTier } from '../graphics/pbrMaterialForge';
 import type { CharacterEditor, EditorGearHost, EditorResult } from '../ui/editor';
 import { editorStageShift, heroFixedLook, styleIdOf, underwearLook } from '../ui/editorLooks';
@@ -415,6 +416,8 @@ export class Game {
     const startTier = QUALITY_TIERS[this.settings.data.quality ?? this.detected.tier];
     const caps = this.renderer.gl.capabilities;
     setTexDetail(startTier.textureScale, Math.min(startTier.anisotropy, caps.getMaxAnisotropy()), startTier.detail, startTier.textureBoost);
+    // 4.9.8c-1: Figuren-Karten auf Hoch/Mobil 1024², Ultra in voller Größe (vor dem ersten Laden einer Figur)
+    setFigureTexMax(startTier.figureTexMax);
     // PBR-Schmiede (4.4A): alle Sätze stehen vor dem Bau der Welt bereit (meist schon aus den Workern), geteilt und gegen Freigabe geschützt
     this.forgeMs = forgePrewarm(forgeSizeForTier(this.settings.data.quality ?? this.detected.tier), Math.min(startTier.anisotropy, caps.getMaxAnisotropy()));
     // Alle Modell-Texturen (Figuren, Blender-Bauten) laden mit derselben Filterung wie die gemalten
@@ -6860,6 +6863,9 @@ export class Game {
     prof.gearTier = Math.max(1, Math.min(5, WEAPONS[weaponEq(s.gear)]?.tier ?? 1));
     prof.shipTier = s.ship.tier;
     prof.shipName = SHIP_CLASSES[Math.max(0, Math.min(SHIP_CLASSES.length - 1, s.ship.tier))].n;
+    // 4.9.8c-1: Ausbaustufen des Flaggschiffs, damit Mitspieler das Schiff so sehen, wie es ist (bisher KI-Stufe 1)
+    const evo = s.ship.evo?.[String(s.ship.tier)];
+    if (evo) { prof.hullEvo = evo.hullTier; prof.sailEvo = evo.sailTier; prof.cannonEvo = evo.cannonTier; }
     prof.gender = p.look.gender === 'female' ? 'w' : 'm';
     let h = 2166136261;
     for (let i = 0; i < p.name.length; i++) h = Math.imul(h ^ p.name.charCodeAt(i), 16777619);

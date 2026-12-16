@@ -45,6 +45,8 @@ export function sprayMaxSize(d: number): number { return d * SPRAY_NEAR.sizeK; }
  * sind. Dazu läuft der Umriss im Shader ohne Plateau weich aus, und das Rauschen dünnt nur aus statt den Rand hart abzuschneiden.
  */
 export const SPRAY_SOFT = { thin: 2.6 } as const;
+/** Deckkraft-Faktor im geschlossenen Raum (`shelter` 0 … 1 → 1 … 0; ab 0,98 ganz aus) */
+export function sprayShelterK(shelter: number): number { return shelter >= 0.98 ? 0 : 1 - Math.min(1, Math.max(0, shelter)); }
 /** Deckkraft-Faktor nach Schleiergröße (0 … 1) */
 export function sprayThinK(size: number): number { return size <= SPRAY_SOFT.thin ? 1 : Math.sqrt(SPRAY_SOFT.thin / size); }
 
@@ -177,10 +179,15 @@ export class SeaSpray {
     this.alpha0[i] = (0.5 + 0.35 * rough) * alphaK;
   }
 
-  /** Je Bild: fliegen lassen, wachsen, ausdünnen; `cam` = Kameraort (4.9.8a-Rescue: nahe Schleier blenden aus und bleiben klein) */
-  update(dt: number, cam?: { readonly x: number; readonly y: number; readonly z: number }) {
+  /**
+   * Je Bild: fliegen lassen, wachsen, ausdünnen; `cam` = Kameraort (4.9.8a-Rescue: nahe Schleier blenden aus und bleiben klein);
+   * `shelter` = 0 … 1 geschlossener Raum um die Kamera (4.9.8c-1: im Unterdeck flogen die Deck-Schleier quer durch den Raum – dort keine Gischt,
+   * wie kein Regen). Nur die Deckkraft auf der CPU, kein Shader-Wechsel.
+   */
+  update(dt: number, cam?: { readonly x: number; readonly y: number; readonly z: number }, shelter = 0) {
     const p = this.p, v = this.v;
     const drag = Math.exp(-dt * 0.6);
+    const keep = sprayShelterK(shelter);
     for (let i = 0; i < MAX; i++) {
       const L = this.life[i];
       if (L <= 0) continue;
@@ -199,7 +206,7 @@ export class SeaSpray {
         alpha *= sprayNearK(d);
         size = Math.min(size, sprayMaxSize(d));
       }
-      alpha *= sprayThinK(size);
+      alpha *= sprayThinK(size) * keep;
       p[i * 4 + 3] = size;
       v[i * 4 + 3] = alpha;
     }

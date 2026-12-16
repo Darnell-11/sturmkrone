@@ -3,6 +3,7 @@ import { BRIDGE_CLEARANCE, BRIDGE_STEP, frameCoords, frameHeight, makeFrame, set
 import { clamp01 } from '../core/mathUtil';
 import { SpatialGrid } from './worldGrid';
 import { ROOF, roofHeight, roofWall, type Roof } from './roofFields';
+import { lowerHalfAt, type LowerDeck } from '../data/shipSockets';
 
 /** Ein Hügel: Mitte (Welt), Radius und Höhenfaktor (Kuppe = Halbkugel, in der Höhe gestaucht) */
 export interface Hill { x: number; z: number; r: number; h: number }
@@ -274,7 +275,18 @@ interface DeckWall {
   edge?: boolean;
   /** Wand über der Kajütentür: fest nur auf dem Achterdeck (oben), damit man dort nicht durch die Türlücke fällt */
   door?: boolean;
+  /** 4.9.8c-1: Luke zum Unterdeck – Treppenwangen (Hauptdeck und Unterdeck), Süll am Lukenende (nur Hauptdeck), ganze Luke für die Deck-Crew */
+  hatch?: 'cheek' | 'coaming' | 'back' | 'crew' | 'pillar';
 }
+
+/** 4.9.8c-1: Schiffsraum-Lage eines Läufers (x/z im Kursrahmen des Schiffs, y über dem Hauptdeck in Schiffskoordinaten) */
+export interface DeckLocal { lx: number; ly: number; lz: number }
+
+// 4.9.8c-1: Rechenplätze der Schiffsraum-Umrechnung (nichts Neues je Aufruf)
+const _dl = { lx: 0, lz: 0 };
+const _dw = { x: 0, y: 0, z: 0 };
+const _dl3: DeckLocal = { lx: 0, ly: 0, lz: 0 };
+const _fm = new Float64Array(16);
 
 /**
  * Deck eines Schiffs: Hauptdeck, Achterdeck (nur über die Treppen erreichbar) und die Treppenrampen. Höhe und Kollision folgen
@@ -293,10 +305,21 @@ export class DeckGround implements Ground {
   /** Zone der Spielfigur (Kamera, Kajütendach); gesetzt über `notePlayer` */
   private playerZone = 0;
 
-  constructor(private ship: { entityId?: string; x: number; z: number; heading: number; cls: { L: number }; model: { deckY: number; group: { position: { y: number }; matrixWorld: { elements: ArrayLike<number> }; updateMatrixWorld(force?: boolean): void }; halfWidth(z: number): number; quarter?: QuarterDeck; fore?: ForeDeck | null; blockers?: DeckWall[]; cabinRoof?: { visible: boolean } } }) {
+  constructor(private ship: { entityId?: string; x: number; z: number; heading: number; cls: { L: number }; deckMat?(): { elements: ArrayLike<number> }; seaReady?: boolean; model: { deckY: number; group: { position: { y: number }; matrixWorld: { elements: ArrayLike<number> }; updateMatrixWorld(force?: boolean): void; matrix?: { elements: ArrayLike<number> }; updateMatrix?(): void }; halfWidth(z: number): number; quarter?: QuarterDeck; fore?: ForeDeck | null; blockers?: DeckWall[]; cabinRoof?: { visible: boolean }; lower?: LowerDeck | null } }) {
     ship.model.group.updateMatrixWorld(true);
     // feste Aufbauten (Masten, Luke, Fässer, Möbel, Vorderkastell) sind Hindernisse
     for (const b of ship.model.blockers ?? []) this.walls.push(b);
+    // 4.9.8c-1: offene Luke mit Treppe ins Unterdeck – Wangen längs der Treppe, Süll am unteren Ende auf dem Hauptdeck, für die Deck-Crew die ganze Luke
+    const lo = ship.model.lower;
+    if (lo) {
+      const st = lo.stair, run = st.zTop - st.zBot, mz = (st.zTop + st.zBot) / 2;
+      for (const e of [-1, 1]) this.walls.push({ cx: st.x + e * (st.w / 2 + 0.04), cz: mz, hx: 0.06, hz: run / 2, hatch: 'cheek' });
+      this.walls.push({ cx: st.x, cz: st.zBot - 0.04, hx: st.w / 2 + 0.1, hz: 0.07, hatch: 'coaming' });
+      // Rückseite der Treppe im Unterdeck (unter dem oberen Ende): sonst stiege man dort von unten auf die Rampe
+      this.walls.push({ cx: st.x, cz: st.zTop + 0.04, hx: st.w / 2 + 0.1, hz: 0.07, hatch: 'back' });
+      this.walls.push({ cx: st.x, cz: mz, hx: st.w / 2 + 0.1, hz: run / 2 + 0.05, hatch: 'crew' });
+      for (const p of lo.pillars ?? []) this.walls.push({ cx: p.x, cz: p.z, hx: p.r, hz: p.r, hatch: 'pillar' });
+    }
     const q = ship.model.quarter;
     if (!q) return;
     const big = ship.cls.L;
@@ -340,40 +363,94 @@ export class DeckGround implements Ground {
     return { nx: -dz / l, nz: dx / l };
   }
 
+  /** Weltpunkt (x, z) → Schiffs-x/z auf Höhe des Hauptdecks (mit Nicken und Rollen; neues Objekt wie bisher) */
   private toLocal(x: number, z: number) {
-    const dx = x - this.ship.x, dz = z - this.ship.z;
-    const c = Math.cos(-this.ship.heading), s = Math.sin(-this.ship.heading);
-    return { lx: dx * c + dz * s, lz: -dx * s + dz * c };
+    const o = this.solveAt(x, z, this.ship.model.deckY, _dl);
+    return { lx: o.lx, lz: o.lz };
   }
 
-  private toWorld(lx: number, lz: number) {
-    const c = Math.cos(this.ship.heading), s = Math.sin(this.ship.heading);
-    return { x: this.ship.x + lx * c + lz * s, z: this.ship.z - lx * s + lz * c };
+  /** Schiffs-x/z auf Höhe `ly` (Schiffskoordinate, Standard Hauptdeck) → Welt-x/z */
+  private toWorld(lx: number, lz: number, ly = this.ship.model.deckY) {
+    const o = this.worldAt(lx, ly, lz, _dw);
+    return { x: o.x, z: o.z };
   }
 
-  /** Hauptdeckhöhe (Welt) an einer Schiffsposition, mit Nicken und Rollen */
-  private mainY(lx: number, lz: number): number {
-    const m = this.ship.model.group.matrixWorld.elements;
-    return m[1] * lx + m[5] * this.ship.model.deckY + m[9] * lz + m[13];
+  /**
+   * 4.9.8c-1: Lage des Rumpfs zum aktuellen LOGIKschritt (Seegang im festen 60-Hz-Takt, `Ship.deckMat`). Bis 4.9.8b las das Deck die Lage des
+   * zuletzt gezeichneten Bilds – im Orkan hob die Figur dadurch bei jeder Welle ab oder sank ein. Ohne Seegang (Werkzeuge): die Darstellung.
+   * Der Ort (x/z) kommt immer aus dem Schiff, die Drehung (Kurs, Nicken, Rollen) und der Hub aus der Matrix.
+   */
+  private mat(): ArrayLike<number> {
+    const s = this.ship;
+    if (s.deckMat && s.seaReady) return s.deckMat().elements;
+    // ohne Seegang (Werkzeuge, Prüfungen): wie bis 4.9.8b – Grundriss nur mit dem Kurs, Höhe aus der gezeichneten Lage
+    const g = s.model.group.matrixWorld.elements, c = Math.cos(s.heading), sn = Math.sin(s.heading);
+    _fm[0] = c; _fm[2] = -sn; _fm[8] = sn; _fm[10] = c; _fm[4] = 0; _fm[6] = 0;
+    _fm[1] = g[1]; _fm[5] = g[5]; _fm[9] = g[9]; _fm[13] = g[13];
+    return _fm;
+  }
+
+  /**
+   * 4.9.8c-1: Die Senkrechte durch (x, z) trifft die geneigte Schiffsebene in Schiffshöhe `ly` (absolut, 0 = Rumpfursprung) – Schiffs-x/z
+   * exakt mit Nicken und Rollen. Bis 4.9.8b rechnete das Deck x/z nur mit dem Kurs um: bei 0,3 rad Rollen lag die Figur dadurch ~1,1 m
+   * seitlich neben ihrer Deckstelle und steckte ~35 cm in den Planken (Deck 3,8 m über dem Drehpunkt · sin · tan).
+   */
+  private solveAt(x: number, z: number, ly: number, out: { lx: number; lz: number }) {
+    const m = this.mat();
+    const rx = x - this.ship.x - m[4] * ly, rz = z - this.ship.z - m[6] * ly;
+    const det = m[0] * m[10] - m[8] * m[2];
+    const k = Math.abs(det) > 1e-6 ? 1 / det : 1;
+    out.lx = (rx * m[10] - m[8] * rz) * k;
+    out.lz = (m[0] * rz - rx * m[2]) * k;
+    return out;
+  }
+
+  /** Schiffspunkt (lx, ly absolut, lz) → Welt (Logik) */
+  private worldAt(lx: number, ly: number, lz: number, out: { x: number; y: number; z: number }) {
+    const m = this.mat();
+    out.x = m[0] * lx + m[4] * ly + m[8] * lz + this.ship.x;
+    out.y = m[1] * lx + m[5] * ly + m[9] * lz + m[13];
+    out.z = m[2] * lx + m[6] * ly + m[10] * lz + this.ship.z;
+    return out;
+  }
+
+  /** Weltpunkt → Schiffsraum, exakt (die Drehung ist orthonormal: Kehrwert = Transponierte); ly relativ zum Hauptdeck */
+  private local3(x: number, y: number, z: number, out: DeckLocal): DeckLocal {
+    const m = this.mat();
+    const dx = x - this.ship.x, dy = y - m[13], dz = z - this.ship.z;
+    out.lx = m[0] * dx + m[1] * dy + m[2] * dz;
+    out.ly = m[4] * dx + m[5] * dy + m[6] * dz - this.ship.model.deckY;
+    out.lz = m[8] * dx + m[9] * dy + m[10] * dz;
+    return out;
   }
 
   /**
    * Zone eines Läufers aus seiner eigenen Höhe y (zustandslos): im Grundriss des Achterkastells steht er oben, wenn er über der halben
-   * Kastellhöhe ist, sonst in der Kajüte (bzw. ohne Kajüte oben); davor und daneben auf dem Hauptdeck. Ohne y: der Zustand der Deck-Crew.
+   * Kastellhöhe ist, sonst in der Kajüte (bzw. ohne Kajüte oben); davor und daneben auf dem Hauptdeck. Ohne Höhe: der Zustand der Deck-Crew.
+   * 4.9.8c-1: `dly` = Höhe des Läufers über dem Hauptdeck im Schiffsraum (`local3`), nicht mehr die Welthöhe.
    */
-  private zoneOf(lx: number, lz: number, y: number | undefined): number {
+  private zoneOf(_lx: number, lz: number, dly: number | undefined): number {
+    // 4.9.8c-1: Unterdeck – wer tiefer als die halbe Fallhöhe unter dem Hauptdeck steht, ist in Zone 3 (Treppe ist eine stetige Rampe: kein Springen)
+    const lo = this.ship.model.lower;
+    if (lo && dly !== undefined && lz >= lo.z0 - 0.3 && lz <= lo.z1 + 0.3 && dly < lo.drop * 0.5) return 3;
     const q = this.ship.model.quarter;
     if (!q) return 0;
-    if (y === undefined) return this.zone < 0 ? (lz <= q.z1 ? 1 : 0) : this.zone;
+    if (dly === undefined) return this.zone < 0 ? (lz <= q.z1 ? 1 : 0) : this.zone;
     if (lz > q.z1 + 0.04 || lz < q.z0 - 0.5) return 0;
     if (!q.cabin) return 1;
-    return y - this.mainY(lx, lz) > q.top * 0.5 ? 1 : 2;
+    return dly > q.top * 0.5 ? 1 : 2;
   }
 
   /** Spielfigur: Zone für Kamera und Kajütendach (einmal je Bild aus der Welt) */
   notePlayer(x: number, z: number, y: number) {
-    const { lx, lz } = this.toLocal(x, z);
-    const zn = this.zoneOf(lx, lz, y);
+    const { lx, lz, ly: d } = this.local3(x, y, z, _dl3);
+    let zn = this.zoneOf(lx, lz, d);
+    // 4.9.8c-1: Schwelle mit Spiel an der Treppe (Kamera-Raum und Klang wechseln nicht hin und her): hinab ab 60 %, hinauf ab 40 % der Fallhöhe
+    const lo = this.ship.model.lower;
+    if (lo && lz >= lo.z0 - 0.3 && lz <= lo.z1 + 0.3) {
+      if (this.playerZone === 3 && zn !== 3 && d < lo.drop * 0.4) zn = 3;
+      else if (this.playerZone !== 3 && zn === 3 && d > lo.drop * 0.6) zn = 0;
+    }
     if (zn !== this.playerZone) {
       this.playerZone = zn;
       const roof = this.ship.model.cabinRoof;
@@ -383,6 +460,13 @@ export class DeckGround implements Ground {
 
   /** Höhe über dem Hauptdeck an einer Schiffsposition: Achterdeck und Vordeck oben, Treppen als Rampe, sonst 0 */
   private level(lx: number, lz: number, zone = this.zone): number {
+    // 4.9.8c-1: Treppe in der Luke als stetige Rampe vom Hauptdeck (zTop) bis zum Unterdeck (zBot); im Unterdeck der Boden
+    const lo = this.ship.model.lower;
+    if (lo) {
+      const st = lo.stair;
+      if (Math.abs(lx - st.x) <= st.w / 2 + 0.08 && lz <= st.zTop && lz >= st.zBot) return lo.drop * (st.zTop - lz) / (st.zTop - st.zBot);
+      if (zone === 3) return lo.drop;
+    }
     const q = this.ship.model.quarter;
     const f = this.ship.model.fore;
     if (f) {
@@ -403,15 +487,45 @@ export class DeckGround implements Ground {
    * sonst schwebt man im Sturm über dem Deck oder steckt in den Planken, besonders auf den Treppen. Ohne Position: Höhe des Hauptdecks.
    */
   height(x?: number, z?: number, y?: number) {
-    const m = this.ship.model.group.matrixWorld.elements;
-    if (x === undefined || z === undefined) return m[5] * this.ship.model.deckY + m[13];
-    const { lx, lz } = this.toLocal(x, z);
-    const ly = this.ship.model.deckY + this.level(lx, lz, this.zoneOf(lx, lz, y));
-    return m[1] * lx + m[5] * ly + m[9] * lz + m[13];
+    const m = this.mat(), D = this.ship.model.deckY;
+    if (x === undefined || z === undefined) return m[5] * D + m[13];
+    // Zone aus der Lage des Läufers im Schiffsraum (mit Höhe exakt, sonst auf dem Hauptdeck)
+    let zone: number, l0: number;
+    if (y !== undefined) { const p = this.local3(x, y, z, _dl3); zone = this.zoneOf(p.lx, p.lz, p.ly); l0 = p.ly; }
+    else { const p = this.solveAt(x, z, D, _dl); zone = this.zoneOf(p.lx, p.lz, undefined); l0 = this.level(p.lx, p.lz, zone); }
+    const lev = this.surfaceLevel(x, z, zone, l0);
+    return m[1] * _dl.lx + m[5] * (D + lev) + m[9] * _dl.lz + m[13];
+  }
+
+  /**
+   * 4.9.8c-1: Höhe der begehbaren Fläche einer Zone (über dem Hauptdeck, Schiffsraum), die die Senkrechte durch (x, z) trifft; die Stelle steht
+   * danach in `_dl`. Gesucht ist l mit l = g(l) = level(Schnitt der Senkrechten mit der Schiffsebene auf Höhe l), beginnend auf Höhe des Läufers
+   * (`l0`: so findet er die Fläche, auf der er steht – unter der Lukentreppe den Boden, nicht die Rampe darüber). Ebene Flächen: zwei
+   * Auswertungen; Rampen (Treppen) sind darin affin – die Sekante trifft sie exakt. An Kanten (Lukenrand, Wange), wo keine Fläche passt: die höhere.
+   */
+  private surfaceLevel(x: number, z: number, zone: number, l0: number): number {
+    const D = this.ship.model.deckY;
+    const g = (l: number) => { const p = this.solveAt(x, z, D + l, _dl); return this.level(p.lx, p.lz, zone); };
+    const g0 = g(l0);
+    if (Math.abs(g0 - l0) < 1e-9) return l0;
+    const l1 = g0, g1 = g(l1);
+    if (Math.abs(g1 - l1) < 1e-9) return l1;
+    const b = (g1 - g0) / (l1 - l0);
+    if (Math.abs(1 - b) > 1e-6) {
+      const ls = (g0 - b * l0) / (1 - b), gs = g(ls);
+      if (Math.abs(gs - ls) < 1e-6) return ls;
+    }
+    const hi = Math.max(g0, g1);
+    g(hi);
+    return hi;
   }
 
   /** Ist die Spielfigur in der Kapitänskajüte? (Dach und Reling oben werden dann ausgeblendet, die Kamera rückt näher) */
   get inCabin() { return this.playerZone === 2; }
+  /** 4.9.8c-1: Ist die Spielfigur im Unterdeck (Zone 3)? */
+  get inLower() { return this.playerZone === 3; }
+  /** Zone der Spielfigur: 0 Hauptdeck, 1 Achterdeck, 2 Kajüte, 3 Unterdeck */
+  get zoneOfPlayer(): 0 | 1 | 2 | 3 { return this.playerZone as 0 | 1 | 2 | 3; }
 
   /** Zone wechseln: über die Treppe aufs Achterdeck, durch die Tür in die Kajüte, vorn wieder hinaus aufs Hauptdeck */
   private updateZone(lx: number, lz: number, q: QuarterDeck) {
@@ -424,7 +538,10 @@ export class DeckGround implements Ground {
   }
 
   /** Gilt die Wand gerade? Möbel nur in der Kajüte, Aufbauten des Achterdecks nicht darunter, die Wand über der Tür nur oben */
-  private active(w: DeckWall, zone: number): boolean {
+  private active(w: DeckWall, zone: number, crew = false): boolean {
+    // 4.9.8c-1: im Unterdeck gelten nur die Treppenwangen (Bordwand und Schotten begrenzt `constrain`)
+    if (w.hatch) return w.hatch === 'cheek' ? zone === 0 || zone === 3 : w.hatch === 'coaming' ? zone === 0 : w.hatch === 'back' || w.hatch === 'pillar' ? zone === 3 : crew;
+    if (zone === 3) return false;
     if (w.edge) return true;
     if (w.door) return zone === 1;
     if (w.cabin) return zone === 2;
@@ -448,14 +565,35 @@ export class DeckGround implements Ground {
   }
 
   constrain(x: number, z: number, radius = 0.35, y?: number, free = false) {
-    const { lx, lz } = this.toLocal(x, z);
     // 4.7C: die Spielfigur springt über die Reling – über Relingshöhe hält das Deck sie nicht mehr (draußen fällt sie ins Wasser)
     if (free && y !== undefined && y > this.height(x, z, y) + RAIL_HOP) return { x, z };
-    const L = this.ship.cls.L;
+    const L = this.ship.cls.L, D = this.ship.model.deckY;
     const q = this.ship.model.quarter;
-    // ohne Höhenangabe: Zustand der Deck-Crew fortschreiben; mit Höhenangabe: Zone allein aus der Höhe dieses Läufers
-    if (q?.cabin && y === undefined) this.updateZone(lx, lz, q);
-    const zone = this.zoneOf(lx, lz, y);
+    // 4.9.8c-1: Schiffsraum exakt – mit Höhe über die Kehrmatrix, ohne Höhe (Deck-Crew) auf der Fläche ihrer Zone; zurück auf derselben Höhe
+    let lx: number, lz: number, lyAbs: number, zone: number;
+    if (y !== undefined) {
+      const p = this.local3(x, y, z, _dl3);
+      lx = p.lx; lz = p.lz; lyAbs = D + p.ly;
+      zone = this.zoneOf(lx, lz, p.ly);
+    } else {
+      let p = this.solveAt(x, z, D, _dl);
+      // ohne Höhenangabe: Zustand der Deck-Crew fortschreiben
+      if (q?.cabin) this.updateZone(p.lx, p.lz, q);
+      zone = this.zoneOf(p.lx, p.lz, undefined);
+      lyAbs = D + this.level(p.lx, p.lz, zone);
+      p = this.solveAt(x, z, lyAbs, _dl);
+      lx = p.lx; lz = p.lz;
+    }
+    const crew = y === undefined;
+    // 4.9.8c-1: Unterdeck – zwischen den Schotten und innerhalb der Verkleidung, nur die Treppenwangen sind Hindernisse
+    const lo = this.ship.model.lower;
+    if (zone === 3 && lo) {
+      let pz = Math.max(lo.z0 + radius, Math.min(lo.z1 - radius, lz));
+      const hw3 = Math.max(0.3, lowerHalfAt(lo, pz) - radius);
+      let px = Math.max(-hw3, Math.min(hw3, lx));
+      for (let it = 0; it < 2; it++) for (const w of this.walls) { if (!this.active(w, 3)) continue; const o = this.pushWall(w, px, pz, radius); px = o.lx; pz = o.lz; }
+      return this.toWorld(px, pz, lyAbs);
+    }
     const cab = zone === 2 && !!q?.cabin;
     const zMin = cab ? q!.cabin!.zA + radius : q ? q.z0 + 0.35 + radius : -L / 2 + L * 0.28;
     // bis ganz nach vorn in die Bugspitze (dort wird das Deck schmal)
@@ -463,10 +601,10 @@ export class DeckGround implements Ground {
     const top = !!q && cz <= q.z1;
     const hw = Math.max(0.3, cab ? this.ship.model.halfWidth(cz) * 0.9 - 0.18 - radius : this.ship.model.halfWidth(cz) * (top ? 0.86 : 0.85) - radius);
     let px = Math.max(-hw, Math.min(hw, lx)), pz = cz;
-    for (let it = 0; it < 2; it++) for (const w of this.walls) { if (!this.active(w, zone)) continue; const o = this.pushWall(w, px, pz, radius); px = o.lx; pz = o.lz; }
+    for (let it = 0; it < 2; it++) for (const w of this.walls) { if (!this.active(w, zone, crew)) continue; const o = this.pushWall(w, px, pz, radius); px = o.lx; pz = o.lz; }
     // in der Kajüte nie hinter die Heckwand (auch nicht, wenn ein Möbelstück den Punkt herausschiebt)
     if (cab) pz = Math.max(pz, q!.cabin!.zA + radius);
-    return this.toWorld(px, pz);
+    return this.toWorld(px, pz, lyAbs);
   }
 
   /** Lokale Deckposition (z: Anteil der Länge) in Weltkoordinaten */
@@ -480,8 +618,9 @@ export class DeckGround implements Ground {
   onQuarter(x: number, z: number, y?: number) {
     const q = this.ship.model.quarter;
     if (!q) return false;
-    const { lx, lz } = this.toLocal(x, z);
-    return (y === undefined ? this.playerZone !== 2 : this.zoneOf(lx, lz, y) !== 2) && lz <= q.z1 && lz >= q.z0 - 0.5;
+    if (y === undefined) { const { lz } = this.toLocal(x, z); return this.playerZone !== 2 && lz <= q.z1 && lz >= q.z0 - 0.5; }
+    const p = this.local3(x, y, z, _dl3);
+    return this.zoneOf(p.lx, p.lz, p.ly) !== 2 && p.lz <= q.z1 && p.lz >= q.z0 - 0.5;
   }
 
   /** Abstand eines Weltpunkts zum Steuerplatz (Schiffskoordinate z, x = 0) in der Ebene */
@@ -504,10 +643,11 @@ export class DeckGround implements Ground {
   get shipId(): string { return this.ship.entityId ?? ''; }
 
   /** Liegt ein Weltpunkt im Rumpfgrundriss (Bordwand innen, Bug- und Hecklinie)? Entscheidet im Verbund, ob das Deck zuständig ist */
-  inHull(x: number, z: number): boolean {
-    const dx = x - this.ship.x, dz = z - this.ship.z;
-    const c = Math.cos(-this.ship.heading), s = Math.sin(-this.ship.heading);
-    const lx = dx * c + dz * s, lz = -dx * s + dz * c;
+  inHull(x: number, z: number, y?: number): boolean {
+    // 4.9.8c-1: mit Höhe im Schiffsraum des Läufers (geneigt: auf dem Achterdeck liegt der Grundriss bis ~0,75 m seitlich versetzt)
+    let lx: number, lz: number;
+    if (y !== undefined) { const p = this.local3(x, y, z, _dl3); lx = p.lx; lz = p.lz; }
+    else { const p = this.solveAt(x, z, this.ship.model.deckY, _dl); lx = p.lx; lz = p.lz; }
     const half = this.ship.cls.L / 2 * 0.97;
     return Math.abs(lz) <= half && Math.abs(lx) <= this.ship.model.halfWidth(lz);
   }
@@ -520,17 +660,82 @@ export class DeckGround implements Ground {
    * der Schiffsmatrix (Nicken und Rollen), die Brücke liegt also jederzeit bündig an der bewegten Bordwand.
    */
   anchorInto(lx: number, lz: number, dy: number, out: { x: number; y: number; z: number }) {
-    const h = this.ship.heading, c = Math.cos(h), s = Math.sin(h);
-    out.x = this.ship.x + lx * c + lz * s;
-    out.z = this.ship.z - lx * s + lz * c;
-    const m = this.ship.model.group.matrixWorld.elements;
-    const ly = this.ship.model.deckY + dy;
-    out.y = m[1] * lx + m[5] * ly + m[9] * lz + m[13];
-    return out;
+    return this.worldAt(lx, this.ship.model.deckY + dy, lz, out);
   }
 
   /** Punkt in Schiffskoordinaten in die Welt */
   world(lx: number, lz: number) { return this.toWorld(lx, lz); }
+
+  // ---------- 4.9.8c-1: Schiffsraum als einzige Wahrheit an Bord ----------
+
+  /** Zone eines Läufers mit Höhe y an (x, z): 0 Hauptdeck, 1 Achterdeck, 2 Kajüte, 3 Unterdeck */
+  zoneAt(x: number, z: number, y: number): number { const p = this.local3(x, y, z, _dl3); return this.zoneOf(p.lx, p.lz, p.ly); }
+
+  /** Weltpunkt (Logik) → Schiffsraum: x/z/y im Rumpfrahmen (mit Kurs, Nicken und Rollen), ly relativ zum Hauptdeck */
+  localOf(x: number, z: number, y: number, out: DeckLocal): DeckLocal { return this.local3(x, y, z, out); }
+
+  /** Schiffsraum → Weltpunkt (Logik), Gegenstück zu `localOf` */
+  worldOf(lx: number, ly: number, lz: number, out: { x: number; y: number; z: number }) {
+    return this.worldAt(lx, this.ship.model.deckY + ly, lz, out);
+  }
+
+  /** Höhe der begehbaren Fläche über dem Hauptdeck (Schiffskoordinaten) an (lx, lz) in einer Zone – Treppen als Rampe */
+  surfaceAt(lx: number, lz: number, zone: number): number { return this.level(lx, lz, zone); }
+
+  /** Hauptdeck-Höhe im Schiffsraum (Ursprung des Rumpfs = 0) */
+  get deckY(): number { return this.ship.model.deckY; }
+
+  /** Das Schiff dieses Decks (Vergleich über die Identität, etwa in der Kamera-Welt) */
+  get host(): object { return this.ship; }
+
+  /**
+   * Lage des Rumpfs im GEZEICHNETEN Bild (Darstellung: Seegang mit dem Anteil `alpha`, Untergang, Rückstoß). Die Schiffsgruppe hängt direkt an der
+   * Szene: ihre lokale Matrix ist die Weltmatrix (nur sie wird aufgefrischt, nicht die Hunderte Kinder).
+   */
+  drawnMatrix(): ArrayLike<number> {
+    const g = this.ship.model.group;
+    if (g.updateMatrix && g.matrix) { g.updateMatrix(); return g.matrix.elements; }
+    return g.matrixWorld.elements;
+  }
+
+  /** Schiffsraum (ly über dem Hauptdeck) → Welt mit einer Rumpfmatrix `m` (z. B. `drawnMatrix()`): die Figur steht exakt auf den gezeichneten Planken */
+  pointWith(m: ArrayLike<number>, lx: number, ly: number, lz: number, out: { x: number; y: number; z: number }) {
+    const Y = this.ship.model.deckY + ly;
+    out.x = m[0] * lx + m[4] * Y + m[8] * lz + m[12];
+    out.y = m[1] * lx + m[5] * Y + m[9] * lz + m[13];
+    out.z = m[2] * lx + m[6] * Y + m[10] * lz + m[14];
+    return out;
+  }
+
+  /** Welt → Schiffsraum mit einer Rumpfmatrix `m` (Gegenstück zu `pointWith`; Drehung orthonormal) */
+  localWith(m: ArrayLike<number>, x: number, y: number, z: number, out: DeckLocal): DeckLocal {
+    const dx = x - m[12], dy = y - m[13], dz = z - m[14];
+    out.lx = m[0] * dx + m[1] * dy + m[2] * dz;
+    out.ly = m[4] * dx + m[5] * dy + m[6] * dz - this.ship.model.deckY;
+    out.lz = m[8] * dx + m[9] * dy + m[10] * dz;
+    return out;
+  }
+
+  /**
+   * Raum der Kamera in der Kajüte (Zone 2) und im Unterdeck (Zone 3), Schiffskoordinaten relativ zum Hauptdeck: Längsgrenzen, halbe Breite an z,
+   * Boden und Decke (Kajüte ohne Decke: das Dach ist ausgeblendet). null = kein Innenraum.
+   */
+  roomOf(zone: number, lz: number, out: { z0: number; z1: number; half: number; floor: number; ceil: number }): typeof out | null {
+    const lo = this.ship.model.lower, q = this.ship.model.quarter;
+    if (zone === 3 && lo) {
+      out.z0 = lo.z0 + 0.15; out.z1 = lo.z1 - 0.15;
+      out.half = Math.max(0.3, lowerHalfAt(lo, Math.max(lo.z0, Math.min(lo.z1, lz))) + 0.15);
+      out.floor = lo.drop + 0.25; out.ceil = lo.ceil - 0.15;
+      return out;
+    }
+    if (zone === 2 && q?.cabin) {
+      out.z0 = q.cabin.zA + 0.2; out.z1 = q.cabin.zB - 0.1;
+      out.half = Math.max(0.3, this.ship.model.halfWidth(Math.max(q.cabin.zA, Math.min(q.cabin.zB, lz))) * 0.9 - 0.35);
+      out.floor = 0.25; out.ceil = Infinity;
+      return out;
+    }
+    return null;
+  }
 }
 
 /** Umkreis einer Insel im Raster: so weit reicht ihr Gelände höchstens (`islandHeight` gibt darüber −∞ zurück) */
@@ -1095,13 +1300,13 @@ export class CompositeGround implements Ground {
     return best;
   }
 
-  private deckAt(x: number, z: number): DeckGround | null {
-    for (const d of this.decks) if (d.inHull(x, z)) return d;
+  private deckAt(x: number, z: number, y?: number): DeckGround | null {
+    for (const d of this.decks) if (d.inHull(x, z, y)) return d;
     return null;
   }
 
-  /** Deck, in dessen Rumpfgrundriss ein Punkt liegt (null auf Insel, Steg und Brücke) */
-  deckAtPoint(x: number, z: number): DeckGround | null { return this.decks.length ? this.deckAt(x, z) : null; }
+  /** Deck, in dessen Rumpfgrundriss ein Punkt liegt (null auf Insel, Steg und Brücke); mit Höhe im Schiffsraum des Läufers */
+  deckAtPoint(x: number, z: number, y?: number): DeckGround | null { return this.decks.length ? this.deckAt(x, z, y) : null; }
 
   /** Steht ein Läufer mit Höhe y auf einer begehbaren Brücke? */
   onBridge(x: number, z: number, y: number): boolean { return this.bridges.length > 0 && this.pickBridge(x, z, y) !== null; }
@@ -1111,7 +1316,7 @@ export class CompositeGround implements Ground {
       const b = this.pickBridge(x, z, y);
       if (b) return this.bridgeH(b, _sl.s, x, z);
     }
-    const d = this.decks.length ? this.deckAt(x, z) : null;
+    const d = this.decks.length ? this.deckAt(x, z, y) : null;
     return d ? d.height(x, z, y) : this.island.height(x, z, y);
   }
 
@@ -1143,7 +1348,7 @@ export class CompositeGround implements Ground {
         }
       }
     }
-    const d = this.decks.length ? this.deckAt(x, z) : null;
+    const d = this.decks.length ? this.deckAt(x, z, y) : null;
     return d ? d.constrain(x, z, radius, y, free) : this.island.constrain(x, z, radius, y, free);
   }
 }

@@ -112,7 +112,8 @@ export function playerRelation(stance: PartyStance, sameParty: boolean): 'friend
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Grenzen der relativen Deck-Lage (m): quer, Höhe über dem Hauptdeck, längs */
-export const RIDE_BOUNDS = { x: 9, yMin: -2, yMax: 10, z: 32 } as const;
+/** 4.9.8c-1: yMin −3,5 – das Unterdeck liegt 2,25 m unter dem Hauptdeck (Zone 3, `ShipLocalRide`) */
+export const RIDE_BOUNDS = { x: 9, yMin: -3.5, yMax: 10, z: 32 } as const;
 
 export interface ShipPose { x: number; z: number; heading: number }
 

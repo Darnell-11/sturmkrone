@@ -38,8 +38,8 @@ export function updateFountains(dt: number, day = 1, horizon?: Color, zenith?: C
   }
 }
 
-/** Wasser-Look je Becken: Tiefe, Flachwasser (linear), Anteil des gespiegelten Himmels am Rand */
-interface PoolLook { deep: Color; shallow: Color; refl: number }
+/** Wasser-Look je Becken: Tiefe, Flachwasser (linear), Anteil des gespiegelten Himmels am Rand, Stärke des Lichtmusters (Brunnen 1) */
+interface PoolLook { deep: Color; shallow: Color; refl: number; caust?: number }
 /** alter Marmorbrunnen: helles Türkis */
 const MARBLE_POOL: PoolLook = { deep: new Color(0.04, 0.27, 0.35), shallow: new Color(0.16, 0.62, 0.68), refl: 0.6 };
 /** Löwenbrunnen: dunkles Steinbecken-Grün, stärkerer Spiegel (Bronze-Patina und Platz sind hell, das Wasser soll sich davon absetzen) */
@@ -57,11 +57,27 @@ function poolMaterial(src: [number, number, number][], r: number, hole: number, 
     uDeep: { value: look.deep },
     uShallow: { value: look.shallow },
     uRefl: { value: look.refl },
+    uCaust: { value: look.caust ?? 1 },
     uSrc: { value: Array.from({ length: 8 }, (_, i) => new Vector3(...(src[i] ?? [0, 0, 0]))) },
     uSrcN: { value: src.length },
     uR: { value: r },
     uHole: { value: hole },
   }, {});
+}
+
+/** 4.9.8c-1: Bilge im Prüfrumpf – trübes Brackwasser, derselbe Wasser-Shader wie die Brunnenbecken (kein neues Programm), ohne Randschaum */
+const BILGE_POOL: PoolLook = { deep: new Color(0.03, 0.045, 0.035), shallow: new Color(0.1, 0.12, 0.08), refl: 0.5, caust: 0.12 };
+/** Licht der Bilge: Helligkeit (wie `uDay`, 0,18 … 1) und Widerschein der laternenbeleuchteten Planken */
+export const BILGE_LIGHT = { day: 0.42, reflect: new Color(0.3, 0.17, 0.08) } as const;
+/**
+ * Im Laderaum gibt es weder Sonne noch Himmel: eigene, feste Helligkeit (Laternenlicht, Tag und Nacht gleich) und ein warmer Holz-Widerschein
+ * statt des Himmels; das Lichtmuster der Brunnen (Sonnen-Kaustik, im Dunkeln ein Punktraster) fast aus.
+ */
+export function bilgeMaterial(): ShaderMaterial {
+  const m = poolMaterial([], 999, 0, BILGE_POOL);
+  m.uniforms.uDay = { value: BILGE_LIGHT.day };
+  m.uniforms.uSkyRef = { value: BILGE_LIGHT.reflect.clone() };
+  return m;
 }
 
 function poolMesh(y: number, r: number, hole: number, src: [number, number, number][], geo0?: BufferGeometry, look = MARBLE_POOL): Mesh {

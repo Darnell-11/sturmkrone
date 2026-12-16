@@ -1,5 +1,47 @@
 # Was ist neu
 
+## 4.9.8c-1 – Schiffs-Fundament: trockener Rumpf, Unterdeck, Seegang, Werkzeuge (16.12.2026)
+
+Das Fundament für die neuen Schiffe. Im normalen Spiel ändert sich wenig, aber alles, was die Gold-Master-Fregatte in Etappe 2 braucht, steht und ist geprüft. Alle sieben Schiffsklassen behalten ihre Kennungen (Schaluppe 18 m bis Leviathan 74 m), kein Spielstand bricht. 0 Meshy- und 0 ElevenLabs-Credits, 0 neue Shader-Programme, alle 655 geschützten Dateien unverändert.
+
+**Trockener Rumpf**
+- Das Meer wird innerhalb eines Rumpfs nicht mehr gezeichnet: kein Wasser mehr im Unterdeck, in der Kajüte oder zwischen den Planken, auch nicht im Orkan bei starkem Rollen. Außen am Rumpf sieht das Meer aus wie vorher.
+- In der Mitte des Schiffs endet die Maske knapp unter dem Hauptdeck, unter den Kastellen reicht sie bis zum Kastelldeck.
+
+**Unterdeck und Bilge (Prüfrumpf)**
+- Über `?testrumpf` in der Adresse bekommt die Fregatte ein begehbares Unterdeck: Treppe mittschiffs, Raumschale, Balken, Stützen, Leck-Markierungen und eine Bilge, deren Wasser mit dem Rollen schwappt (0 / 45 / 85 % über eine kleine Prüftafel).
+- Im Unterdeck regnet es nicht und es fliegt keine Gischt durch den Raum.
+
+**Seegang mit 60 Hz**
+- Schiff und Spielfigur teilen sich einen Seegang mit festem 60-Hz-Takt. An Deck läuft die Figur schiffsfest mit: auf dem Hauptdeck, die Treppe hinunter, im Unterdeck und in der Kajüte, auch bei mehr als 0,3 rad Rollen, ohne zu rutschen (0 cm Abweichung).
+
+**Liegeplätze**
+- Schiffe bis 46 m legen am Steg an. Linienschiff (58 m) und Leviathan (74 m) ankern auf der Reede vor dem Hafen, weil ihr Kiel tiefer geht als das Wasser am Steg.
+
+**Grafikkarten und Figuren**
+- Die automatische Grafikstufe richtet sich jetzt nach dem echten Grafikspeicher. 8-GB-Karten wie die RTX 5060 starten auf „Hoch“, erst Karten ab 12 GB (z. B. RTX 5070 Ti) auf „Kino Ultra“.
+- Auf „Hoch“ und „Mobil“ laden die Figuren-Texturen mit 1 024², Kino Ultra behält 2 048². Im Hafen auf Hoch braucht das Spiel damit 5,25 GB Grafikspeicher statt 6,9 GB.
+
+**Werkzeuge (nur für die Entwicklung, nichts davon im Spiel)**
+- Blender-Modelle entstehen ohne Oberfläche über `tools/blender/headless.py`. `tools/ships/optimize_glb.mjs` macht daraus in einem Schritt kleine Spiel-Dateien (Draco-Geometrie, WebP-Texturen in 4K/2K/1K). Ein Probe-Rumpf schrumpft so von 9,1 MB auf 0,74 MB und lädt in three.js ohne Fehler.
+- Vier freie CC0-Grundtexturen (geteerter Rumpf, Deck-Planken, Eisen/Messing, Segeltuch/Tau) liegen in `tools/blender/textures/ship_pbr/` und sind in `CREDITS.md` eingetragen. Sie kommen nicht ins Spiel-Bündel.
+
+**Technik**
+- Trockener Rumpf: `world/dryHull.ts` (`dryHullSpec`, `packDryHull`, GLSL `DRY_GLSL`), Meer-Schlüssel `sk-ocean34`, bis zu 4 Rümpfe (`MAX_DRY`). Die Maske liegt 24 cm hinter der Raumschale (`DRY_INSET`); in der Taille (zwischen Achter- und Vorkastell) endet sie bei `D − DRY_DECK`.
+- Unterdeck: Maße in `data/shipSockets.ts` (`lowerDeckLayout`, `holeSockets` mit 6 – 24 Leck-Sockeln je Klasse, `STAIR_RUN`, `HULL_WALL`), Aufbau in `entities/ship/testHull.ts` (`hatchSpot`, `LINER_TOP`, `SEAM_TUCK` = 4 cm Überlappung an allen Fugen der Raumschale), Bilge über `bilgeMaterial()` (`fountain.ts`, `BILGE_POOL`, `BILGE_LIGHT`, Kaustik über `uCaust`). Regen und Gischt blenden über `SeaWorld.lowDeckK` aus (`sprayShelterK`).
+- Seegang: `naval/seaState.ts` (`stepSeaBody`, `seaBuoyancy`), Läufer-Mitnahme in `seaWorld.ts` (Zone 0 Hauptdeck, 2 Kajüte, 3 Unterdeck).
+- Liegeplätze: `data/berthPlan.ts` (`berthModeOf`, `reedeSpot`), angebunden in `dockingSystem.ts`.
+- Grafik: `data/gpuVram.ts` (`gpuVram`, `ULTRA_MIN_GB` 12) in `render/quality.ts`; Figuren-Deckel `render/figureTex.ts` (`figureTexMax` je Stufe).
+- Fundament für Etappe 2: `core/shipClassPool.ts` (LRU je Klasse, Deckel Ultra 350 / Hoch 120 MB), Netz-Typen `ShipLocalRide`, `ShipDamageNet` (24-Bit-Lecks, Bilge, höchstens 4 Hz) und `ShipEvoNet` in `net/mmoProtocol.ts`.
+
+**Prüfung** (Build, Port 8799, frisches Profil)
+- Warmstart 4,25 / 4,22 / 4,28 s. Programme 87 / 99 / 110, höchstens 112. Wie schon im Stand davor erreicht die Fregatte im Hafen-Orkan 113 Programme; der Prüfrumpf fügt keins hinzu.
+- Speicher: Heap im Menü 518 MB, im Hafen 481 MB. Grafikspeicher im Hafen nach 60 s: Hoch 5 250 MB, Ultra 7 634 MB. Vor dem Start 0 B geladen, im Hafen 48,2 MB.
+- Orkan auf Markt / Kai / Steg (nach 90 s): 7,9 / 8,6 / 8,7 ms; mit Prüfrumpf im Unterdeck 5,7 ms.
+- Unterdeck im Orkan: in 540 Bildern höchstens 1 Pixel Meeresfarbe, 0 Pixel Gischt.
+- Rückfälle: Land-Wellen 0, Stand-Drift 0,0 cm, Zweihand 0 Rumpf-Treffer, 51 Bewohner, See-Pause ab 400 m.
+- 2 096 Tests grün, `tsc` ohne Fehler, 0 Konsolen- und HTTP-Fehler, 655 / 655 geschützte Dateien bit-gleich.
+
 ## 4.9.8b-MemOpt – Speicher, Grafikspeicher und Altlasten (15.12.2026)
 
 Ein reiner Aufräum-Patch: Das Spiel sieht gleich aus und spielt sich gleich, braucht aber deutlich weniger Speicher. Keine neuen Klänge, keine neuen Shader-Programme, alle 655 geschützten Dateien unverändert.

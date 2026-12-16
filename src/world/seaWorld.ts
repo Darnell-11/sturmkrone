@@ -170,7 +170,9 @@ import type { ShipEvolution } from '../data/shipEvolution';
 import { AMMO, AMMO_IDS, DEFAULT_SHIP_LOOK, FLAGS, factionShipLook, SEA_SPEED, SHIP_CLASSES, TITLE_SHIP, type AmmoId, type FlagId, type ShipLook } from '../data/ships';
 import { TitleDirector } from './titleDirector';
 import { NavalSystem, type BattleMark, type BattleResult, type EnemyShip } from '../naval/naval';
-import { CompositeGround, DeckGround, type Ground, type Pier } from './islandGround';
+import { CompositeGround, DeckGround, type DeckLocal, type Ground, type Pier } from './islandGround';
+import { MAX_DRY, dryHullSpec, type DryHullSpec } from './dryHull';
+import { updateTestHull } from '../entities/ship/testHull';
 import { DockingSystem } from './dockingSystem';
 import type { BoardingPhase } from './docking';
 import { hasArch } from './envModels';
@@ -194,6 +196,7 @@ import { islandLabel, islandTerrainSteps, OUTPOST_PIER, outpost, plant, ROCK_TYP
 import type { Sprite } from 'three';
 import type { TexUpload } from '../naval/naval';
 import { ABYSS_LAIR, SeaBoss } from '../naval/seaBoss';
+import { SEA } from '../naval/seaState';
 import { WorldEventsLive } from './worldEventsLive';
 import { TreasureHuntView, MAX_SITES, type HuntSiteView } from './treasureHunt';
 import { HUNT } from '../data/seaEvents';
@@ -561,6 +564,8 @@ export class SeaWorld {
   private camRigYaw = 0;
   /** 4.9.6e-Fix: Anteil des Innenraum-Profils der Fußkamera (0 draußen … 1 in Kathedrale, Taverne, Schmiede, Schmugglerhöhle) */
   private readonly roomK = new DampedValue(0);
+  /** 4.9.8c-1: Anteil „Spielfigur im Unterdeck“ (kein Regen unter Deck) */
+  private readonly lowDeckK = new DampedValue(0);
   /** steht die Fußkamera gerade im Innenraum-Profil? (`camSolid`: ohne Traufen-Rand) */
   private camRoom = false;
   /** Steuerrad-Kommando: Übergang auf das erhöhte Achterdeck (0 … 1, 0,35 s) */
@@ -580,6 +585,28 @@ export class SeaWorld {
   private readonly camWant = new Vector3();
   private readonly footWant = new Vector3();
   private footWantInit = false;
+  /**
+   * 4.9.8c-1: Spielfigur im Schiffsraum. An Bord ist die Lage (lx, ly, lz, Zone) des Decks die einzige Wahrheit: die Logik setzt den Fuß exakt auf
+   * die Fläche, die Darstellung rechnet die Figur mit der GEZEICHNETEN Rumpfmatrix in die Welt (0,0 cm Abheben/Einsinken auch im Orkan).
+   * Wechsel Welt ↔ Schiffsraum erst nach drei gleichen Schritten (`flip`), der Sprung der Darstellung klingt über `riderOff` ab.
+   */
+  private readonly rider = { on: false, deck: null as DeckGround | null, zone: 0, grounded: false, fresh: true, flip: 0, lx: 0, ly: 0, lz: 0, px: 0, py: 0, pz: 0 };
+  private readonly riderL: DeckLocal = { lx: 0, ly: 0, lz: 0 };
+  /** 4.9.8c-1: Abfrageliste der Stege für den Reede-Hafen (keine Zuweisung je Bild) */
+  private readonly reedePiers: Pier[] = [];
+  /** Zone der Spielfigur an Deck (0 Hauptdeck, 1 Achterdeck, 2 Kajüte, 3 Unterdeck; −1 = nicht im Schiffsraum) – Prüfrumpf-Anzeige und Tests */
+  get riderZone(): number { return this.rider.on ? this.rider.zone : -1; }
+  private readonly riderW = { x: 0, y: 0, z: 0 };
+  private readonly riderOff = new Vector3();
+  private riderDrawn = false;
+  /** Rumpfmatrix des vorigen Bilds (Kamera fährt die Bewegung des Decks starr mit) und das Deck, zu dem sie gehört */
+  private readonly riderPrevM = new Float64Array(16);
+  private riderPrevDeck: DeckGround | null = null;
+  private readonly riderRoom = { z0: 0, z1: 0, half: 0, floor: 0, ceil: 0 };
+  /** Raum der Kamera im Unterdeck: Deck, dessen Unterdeck die Kamera betreten darf (sonst ist alles unter dem Hauptdeck fest) */
+  private camLowerDeck: DeckGround | null = null;
+  private readonly camLowL: DeckLocal = { lx: 0, ly: 0, lz: 0 };
+  private readonly camLowRoom = { z0: 0, z1: 0, half: 0, floor: 0, ceil: 0 };
   // Umgebung der Kamera, je Bild gesammelt (keine neuen Felder je Bild)
   private camIslands: WalkIsland[] = [];
   private camPiers: Pier[] = [];
@@ -4819,12 +4846,19 @@ export class SeaWorld {
   mmoPose(out: PlayerState): PlayerState {
     const foot = this.mode === 'foot' && !!this.foot;
     out.ride = '';
+    // 4.9.8c-1: Lage im Schiffsraum (Kurs relativ zum Rumpf, Deckszone) – für Mitfahrt und künftige Mehrdeck-Schiffe
+    const rd = this.rider, rship = foot && rd.on && rd.deck ? (rd.deck.host as { heading: number }) : null;
+    out.ryaw = rship ? wrapAngle(this.foot!.yaw - rship.heading) : 0;
+    out.rzone = rship ? (rd.zone as 0 | 1 | 2 | 3) : 0;
     if (this.rideE && foot) {
       const e = this.rideE, f = this.foot!;
       out.x = f.x; out.y = f.y; out.z = f.z; out.yaw = f.yaw; out.dom = 'sea'; out.spd = 0;
       out.ride = e.peer?.mmo ?? '';
-      worldToRide(e.ship, f.x, f.z, this.rideTmp);
-      out.rx = this.rideTmp.x; out.rz = this.rideTmp.z; out.ry = Math.max(-1.5, f.y - (e.ship.model.group.position.y + e.ship.model.deckY));
+      if (rd.on && rd.deck && rd.deck.host === e.ship) { out.rx = rd.lx; out.ry = Math.max(-3.5, rd.ly); out.rz = rd.lz; }
+      else {
+        worldToRide(e.ship, f.x, f.z, this.rideTmp);
+        out.rx = this.rideTmp.x; out.rz = this.rideTmp.z; out.ry = Math.max(-1.5, f.y - (e.ship.model.group.position.y + e.ship.model.deckY));
+      }
     } else if (foot && (this.landed || !this.ownDeck)) {
       const f = this.foot!;
       out.x = f.x; out.y = f.y; out.z = f.z; out.yaw = f.yaw; out.dom = 'land'; out.spd = f.speed;
@@ -5161,6 +5195,8 @@ export class SeaWorld {
 
   update(dt: number, input: Input) {
     this.env.update(dt, this.focus);
+    // 4.9.8c-1: Seegang aller aktiven Schiffe im festen 60-Hz-Takt (vor Fuß und Steuer: das Deck kennt so schon die Lage dieses Schritts)
+    this.stepSeaShips(dt);
 
     // Vorläufig: das eigene Schiff geht nicht unter, solange die Spielfigur nicht am Steuer steht
     this.ship.unsinkable = this.mode !== 'sail';
@@ -5319,6 +5355,31 @@ export class SeaWorld {
     if (this.ship.hull <= 0 && this.ship.sinking === 0) this.ship.sinking = 0.01;
   }
 
+  /** 4.9.8c-1: wiederverwendete Umgebung für den Seegang-Schritt (Höhe und Orkan; nichts Neues je Schritt) */
+  private readonly seaStepEnv: SeaEnv = { heightAt: (x, z) => this.env.heightAt(x, z), windDir: 0, windStrength: 0, time: 0, fury: 0 };
+
+  /**
+   * 4.9.8c-1: deterministischer Seegang (Hub, Stampfen, Rollen) für das eigene Schiff, das Werft-Schiff und alle Schiffe der Seewelt –
+   * nah mit 9 Auftriebspunkten, jenseits von `SEA.farDist` mit 5. Die Darstellung interpoliert zwischen den Schritten (`Ship.render`).
+   */
+  private stepSeaShips(dt: number) {
+    const e = this.seaStepEnv;
+    e.fury = this.env.weather.p.fury;
+    e.time = this.env.clock;
+    this.ship.seaStep(dt, e, true);
+    this.yardShip?.seaStep(dt, e, true);
+    const en = this.naval?.enemies;
+    if (!en) return;
+    const foot = this.mode === 'foot' && this.foot;
+    const px = foot ? this.foot!.x : this.x, pz = foot ? this.foot!.z : this.z;
+    const far2 = SEA.farDist * SEA.farDist;
+    for (let i = 0; i < en.length; i++) {
+      const sh = en[i].ship;
+      const dx = sh.x - px, dz = sh.z - pz;
+      sh.seaStep(dt, e, dx * dx + dz * dz < far2);
+    }
+  }
+
   get seaEnv(): SeaEnv {
     const env = this.env;
     // Sturmstärke: Wellenhöhe ab Regenwetter (1,7) bis Sturm (2,7)
@@ -5350,7 +5411,10 @@ export class SeaWorld {
       if (input.down('down')) th = Math.max(0, th - dt * 0.8);
     } else if (Math.hypot(mv.x, mv.y) > 0.2) th = MathUtils.clamp(0.5 + mv.y * 0.65, 0, 1);
     // Festgemacht oder beim Entern herangezogen: Fahrt gesperrt (das Schiff bewegt der Ablauf in `docking`)
-    const locked = !!s.moored || !!this.docking.session;
+    // 4.9.8c-1: Reede – beim Hinausgleiten gesperrt; vor Anker lichtet Gas geben den Anker
+    const reede = this.docking.reede;
+    if (reede?.phase === 'anchored' && th > 0.08 && th > before) { this.docking.weighReede(); th = Math.max(th, 0.1); }
+    const locked = !!s.moored || !!this.docking.session || !!this.docking.reede;
     s.throttle = locked ? 0 : th;
     if (!locked && ((before < 0.95 && th >= 0.95) || (before > 0.05 && th <= 0.05))) { this.onMessage(th > 0.5 ? 'Volle Fahrt!' : 'Anker geworfen'); audio.play('sail'); }
     this.sailCd -= dt;
@@ -5502,11 +5566,14 @@ export class SeaWorld {
     } else {
       // X am Gamepad springt und handelt: steht eine Handlung an (Kontextplakette), gewinnt die Handlung
       f.jumpBlocked = !!this.contextLabel;
+      // 4.9.8c-1: am Boden eines Decks fährt die Figur mit der Planke mit (Hub, Rollen, Stampfen) – sonst rutscht sie beim Rollen übers Deck
+      this.carryDeck();
       // 4.7C: Wasseroberfläche unter der Figur (Wasserlauf); im Prolog trägt das Meer nicht (Schwarzbarts Flaggschiff setzt die Figur selbst)
       // 4.9.8a-Final: auf festem Grund (Gelände, Terrassen, Straßen, Kai, Stege, Decks über der Ruhelinie) hat die Welle keinen Einfluss
       f.waterY = this.prologue ? Number.NaN : playerWaterY(this.groundProxy.height(f.x, f.z, f.y), this.env.heightAt(f.x, f.z));
       f.update(dt, input, this.footYaw, this.groundProxy, lockYaw, lock?.entityId ?? '', this.softTargetId());
     }
+    this.stepRider(this.docking.isClimbing);
     // Entern: Deck geräumt?
     this.updateBoardVictory(dt);
     // 4.6J: Faji-Fähigkeiten zielen auf die feste Erfassung, sonst auf das angewählte Feind-Ziel in Reichweite
@@ -5528,6 +5595,97 @@ export class SeaWorld {
     // Boot liegt vor Anker und schaukelt nur
     this.speed = 0;
   }
+
+  /**
+   * 4.9.8c-1: Spielfigur im Schiffsraum fortschreiben (nach dem Fuß-Schritt). Am Boden eines Decks sitzt der Fuß danach EXAKT auf der Fläche der
+   * Zone (die Engine folgt dem Boden sonst mit Verzögerung: im Orkan bis ~11 cm), und die Lage (lx, ly, lz) dieses und des vorigen Schritts steht
+   * für die Darstellung bereit. Klettern, Fallen ins Wasser oder ein anderes Deck beenden den Schiffsraum.
+   */
+  private stepRider(climbing: boolean) {
+    const f = this.foot, r = this.rider, L = this.riderL;
+    if (!f) { r.on = false; return; }
+    const dg = climbing ? null : this.composite.deckAtPoint(f.x, f.z, f.y);
+    let want = false;
+    if (dg) { dg.localOf(f.x, f.z, f.y, L); want = L.ly > -3.6 && L.ly < 7; }
+    // Schwelle mit Spiel: erst nach drei gleichen Schritten wechseln (ein anderes Deck und Klettern sofort)
+    if (want && r.on && dg !== r.deck) { r.on = false; r.flip = 0; }
+    if (climbing) { r.on = false; r.flip = 0; }
+    else if (want !== r.on) {
+      if (++r.flip >= 3 || (want && r.deck !== dg)) {
+        r.flip = 0;
+        r.on = want;
+        if (want) { r.deck = dg; r.fresh = true; }
+      }
+    } else r.flip = 0;
+    if (!r.on || !r.deck) return;
+    const d = r.deck;
+    r.grounded = f.fighter.grounded;
+    if (r.grounded && dg === d) {
+      const h = d.height(f.x, f.z, f.y);
+      if (Math.abs(h - f.y) < 0.6) f.y = h;
+    }
+    d.localOf(f.x, f.z, f.y, L);
+    r.zone = d.zoneAt(f.x, f.z, f.y);
+    // am Boden gilt die Fläche der Zone im Schiffsraum (die senkrechte Suche in der Welt trifft an Kanten wie dem Treppenkopf im Rollen ~1 mm daneben)
+    if (r.grounded && dg === d) { const sl = d.surfaceAt(L.lx, L.lz, r.zone); if (Math.abs(sl - L.ly) < 0.05) L.ly = sl; }
+    if (r.fresh) { r.px = L.lx; r.py = L.ly; r.pz = L.lz; r.fresh = false; }
+    else { r.px = r.lx; r.py = r.ly; r.pz = r.lz; }
+    r.lx = L.lx; r.ly = L.ly; r.lz = L.lz;
+  }
+
+  /**
+   * 4.9.8c-1: Fuß an seiner Stelle im Schiffsraum halten. Die Lage des letzten Schritts (lx, ly, lz) gilt unter der NEUEN Rumpfmatrix (nach
+   * `stepSeaShips`): so bewegt nur das eigene Laufen die Figur über die Planken (0,0 cm Rutschen in der Ruhe). In der Luft, beim Klettern und bei
+   * großen Sprüngen (Teleport) nicht.
+   */
+  private carryDeck() {
+    const f = this.foot, r = this.rider;
+    if (!f || !r.on || !r.deck || !r.grounded || !f.fighter.grounded) return;
+    const w = r.deck.worldOf(r.lx, r.ly, r.lz, this.riderW);
+    const dx = w.x - f.x, dz = w.z - f.z;
+    if (!Number.isFinite(dx + dz + w.y) || dx * dx + dz * dz > 4) return;
+    f.carry(dx, dz, false);
+    f.y = w.y;
+  }
+
+  /**
+   * 4.9.8c-1: trockene Rümpfe für den Ozean – das eigene Schiff (und der Prüfrumpf) zuerst, dann die der Kamera nächsten Schiffe bis 160 m.
+   * Sinkende und zerteilte Schiffe laufen voll (keine Maske). Die Matrix ist die GEZEICHNETE Lage dieses Bilds (`group.matrix`; die Gruppen
+   * hängen direkt an der Szene). Nichts Neues je Bild.
+   */
+  private feedDryHulls() {
+    const out = this.dryOut, cand = this.dryCand, cam = this.camera.position;
+    cand.length = 0;
+    let n = 0;
+    const ok = (sh: Ship) => sh.alive && sh.sinking <= 0 && !sh.split && sh.model.group.visible;
+    const put = (sh: Ship) => {
+      if (n >= MAX_DRY) return;
+      let spec = this.drySpecs.get(sh);
+      const full = !!(sh.look.power && FACTIONS[sh.look.power].ship.fullness);
+      // offenes Hauptdeck zwischen den Kastellen (dort endet die Maske an der Deck-Oberfläche)
+      const md = sh.model, hl = sh.cls.L / 2, wz0 = md.quarter ? md.quarter.z1 : -hl, wz1 = md.fore ? md.fore.z0 : hl;
+      if (!spec || spec.D !== md.deckY || spec.full !== full || spec.hl !== hl || spec.wz0 !== wz0 || spec.wz1 !== wz1) { spec = dryHullSpec(sh.cls, md.deckY, full, { z0: wz0, z1: wz1 }); this.drySpecs.set(sh, spec); }
+      const g = sh.model.group;
+      g.updateMatrix();
+      out[n].m = g.matrix.elements; out[n].spec = spec; n++;
+    };
+    if (ok(this.ship)) put(this.ship);
+    for (const e of this.naval?.enemies ?? []) {
+      const sh = e.ship;
+      if (sh === this.ship || !ok(sh)) continue;
+      const d = Math.hypot(sh.x - cam.x, sh.z - cam.z) - sh.cls.L * 0.5;
+      if (d < 160) cand.push(sh);
+    }
+    if (cand.length > 1) cand.sort((p, q) => Math.hypot(p.x - cam.x, p.z - cam.z) - Math.hypot(q.x - cam.x, q.z - cam.z));
+    for (let i = 0; i < cand.length && n < MAX_DRY; i++) put(cand[i]);
+    this.dryN = n;
+    this.env.ocean.setDryHulls(out, n);
+  }
+  private readonly dryOut = Array.from({ length: MAX_DRY }, () => ({ m: [] as ArrayLike<number>, spec: null as unknown as DryHullSpec }));
+  private readonly dryCand: Ship[] = [];
+  private readonly drySpecs = new WeakMap<Ship, DryHullSpec>();
+  /** Zahl der Rümpfe mit Trocken-Maske im letzten Bild (Prüfung) */
+  dryN = 0;
 
   /** Zonen-Ereignisse: nur zu Fuß auf einer Insel ohne Lager (kein Boss, keine Ruine), lebendig und ab Stufe 2 */
   private updateEvents(dt: number) {
@@ -5571,6 +5729,33 @@ export class SeaWorld {
       if (this.docking.ladderId) {
         this.contextLabel = 'Anker lichten';
         if (input.pressed('interact')) { this.docking.raiseLadder(); this.onMessage('Anker gelichtet – die Leiter ist eingeholt.'); }
+        return;
+      }
+      // 4.9.8c-1: vor Anker auf der Reede – der Hafen des Stegs bleibt erreichbar (wie vom Liegeplatz)
+      const rd = this.docking.reede;
+      if (rd) {
+        if (rd.phase !== 'anchored') return;
+        const pier = this.ground.getNearbyPiers(ship.x, ship.z, 500, this.reedePiers).find((p) => p.id === rd.pierId);
+        const isl = pier ? this.ground.islandAt(pier.ax, pier.az, 30) : null;
+        const def = isl ? this.islandDefs[this.ground.islands.indexOf(isl)] : null;
+        if (def && (def.kind === 'town' || def.kind === 'harbor') && !def.kaiser) {
+          this.contextLabel = 'Hafen';
+          if (input.pressed('interact')) this.onHarbor(def);
+        } else {
+          this.contextLabel = 'Ruder verlassen';
+          if (input.pressed('interact')) this.goDeck();
+        }
+        return;
+      }
+      const reedeAt = this.docking.reedeNear();
+      if (reedeAt) {
+        if (this.dockLocked()) {
+          this.contextLabel = 'Ankern – Orkan!';
+          if (input.pressed('interact')) this.onMessage(ORKAN_DOCK_MSG);
+          return;
+        }
+        this.contextLabel = 'Auf Reede ankern';
+        if (input.pressed('interact')) this.docking.anchorReede(reedeAt);
         return;
       }
       const berth = this.docking.findBerth();
@@ -6799,7 +6984,7 @@ export class SeaWorld {
   private updateWhere(_dt: number) {
     const f = this.foot;
     if (this.mode !== 'foot' || !f) return;
-    this.deckGround = this.composite.deckAtPoint(f.x, f.z);
+    this.deckGround = this.composite.deckAtPoint(f.x, f.z, f.y);
     if (this.docking.isClimbing || this.cinematic > 0 || this.downT > 0 || this.boarding) return;
     const onOwn = !!this.ownDG && this.deckGround === this.ownDG;
     if (this.ownDeck && !onOwn && !this.composite.onBridge(f.x, f.z, f.y)) {
@@ -7392,7 +7577,13 @@ export class SeaWorld {
       // begehbaren Baus wie der Kathedrale) geht vor – die Kathedrale galt sonst bis 9 m als fester Klotz und die Kamera steckte in der Figur
       if (y < topY) return true;
     }
+    const low = this.camLowerDeck;
     for (const s of this.camShips) {
+      // 4.9.8c-1: steht die Figur im Unterdeck, ist dessen Raum frei (die Kamera bleibt über `roomOf` darin); alles andere unter Deck bleibt fest
+      if (low && low.host === s) {
+        const L = low.localWith(this.riderPrevM, x, y, z, this.camLowL), room = low.roomOf(3, L.lz, this.camLowRoom);
+        if (room && L.lz >= room.z0 && L.lz <= room.z1 && Math.abs(L.lx) <= room.half && L.ly >= room.floor - 0.3 && L.ly <= room.ceil) continue;
+      }
       const lz = this.hullLocal(s, x, z);
       if (lz === null) continue;
       const deck = s.model.group.position.y + s.model.deckY;
@@ -7549,6 +7740,8 @@ export class SeaWorld {
     const wy = env.heightAt(x, z);
     const f = this.fwd(h);
     s.render(alpha, sea, night, frameDt);
+    // 4.9.8c-1 Prüfrumpf: Bilge-Stand und Schwappen gegen die gezeichnete Lage
+    if (s.model.testHull) updateTestHull(s.model.testHull, s.bilgeLevel / 100, s.model.group.rotation.z, s.model.group.rotation.x, frameDt);
     this.shipLights.follow(s.model, s.model.group.visible && !this.raid);
     if (this.yardShip) {
       // Vorschau-Schiff folgt dem eigenen (gleicher Ort, gleiche See)
@@ -7584,6 +7777,7 @@ export class SeaWorld {
       near.sort((p, q) => Math.hypot(p.hullFx.x - x, p.hullFx.z - z) - Math.hypot(q.hullFx.x - x, q.hullFx.z - z));
       for (let i = 0; i < near.length && hulls.length < 6; i++) add(near[i]);
       this.env.ocean.setHulls(hulls);
+      this.feedDryHulls();
     }
     const L = s.cls.L;
     // Gischt wird dort geschleudert, wo der Rumpf das Wasser verdrängt: von den Bugflanken seitlich weg, am Heck feiner Wirbel
@@ -7701,7 +7895,8 @@ export class SeaWorld {
         }
       }
       this.seaSpray.color.copy((this.scene.fog as Fog).color).lerp(SPRAY_WHITE, 0.72).multiplyScalar(0.78 + 0.3 * env.weather.p.light);
-      this.seaSpray.update(frameDt, this.camera.position);
+      // 4.9.8c-1: im Unterdeck keine Gischt (die Deck-Schleier fliegen unter der Planke quer durch den Raum)
+      this.seaSpray.update(frameDt, this.camera.position, this.lowDeckK.value);
     }
     for (const l of this.lamps) l.scale.setScalar(0.6 + night * 0.7);
     setSiteNight(night);
@@ -7719,10 +7914,32 @@ export class SeaWorld {
       // Segel aus der Draufsicht wieder undurchsichtig machen (zu Fuß an Land oder im Menü sieht man sonst durch sie hindurch)
       if (this.sailFaded && !this.ownDeck) this.setSailFade(this.ship, false);
       const p = this.foot;
-      const px = MathUtils.lerp(p.prev.x, p.x, alpha);
-      const pz = MathUtils.lerp(p.prev.z, p.z, alpha);
-      const py = MathUtils.lerp(p.prev.y, p.y, alpha);
+      let px = MathUtils.lerp(p.prev.x, p.x, alpha);
+      let pz = MathUtils.lerp(p.prev.z, p.z, alpha);
+      let py = MathUtils.lerp(p.prev.y, p.y, alpha);
       const pyaw = p.prev.yaw + (MathUtils.euclideanModulo(p.yaw - p.prev.yaw + Math.PI, Math.PI * 2) - Math.PI) * alpha;
+      // 4.9.8c-1: an Bord im Schiffsraum zeichnen – Lage zwischen den Schritten im Schiffsraum überblenden und mit der gezeichneten Rumpfmatrix in die
+      // Welt rechnen; am Boden genau auf die Fläche der Zone (Treppen eingeschlossen). Wechsel zur Welt-Überblendung ohne Sprung (`riderOff`).
+      const rd = this.rider, rdg = rd.on ? rd.deck : null;
+      const drawM = rdg ? rdg.drawnMatrix() : null;
+      if (rdg && drawM) {
+        const lx = MathUtils.lerp(rd.px, rd.lx, alpha), lz = MathUtils.lerp(rd.pz, rd.lz, alpha);
+        const ly = rd.grounded ? rdg.surfaceAt(lx, lz, rd.zone) : MathUtils.lerp(rd.py, rd.ly, alpha);
+        const w = rdg.pointWith(drawM, lx, ly, lz, this.riderW);
+        if (!this.riderDrawn) this.riderOff.set(px - w.x, py - w.y, pz - w.z).add(this.riderOff);
+        px = w.x; py = w.y; pz = w.z;
+        this.riderDrawn = true;
+      } else if (this.riderDrawn) {
+        // zurück in die Welt: den letzten Schiffsraum-Ort als Versatz mitnehmen
+        const last = this.player.holder.position;
+        this.riderOff.set(last.x - this.sabreDiveX - px, last.y - this.cineLiftY - this.sabreDiveY - py, last.z - this.sabreDiveZ - pz);
+        this.riderDrawn = false;
+      }
+      if (this.riderOff.lengthSq() > 1e-10) {
+        if (this.riderOff.lengthSq() > 4) this.riderOff.set(0, 0, 0);
+        px += this.riderOff.x; py += this.riderOff.y; pz += this.riderOff.z;
+        this.riderOff.multiplyScalar(Math.exp(-12 * frameDt));
+      }
       this.player.holder.position.set(px + this.sabreDiveX, py + this.cineLiftY + this.sabreDiveY, pz + this.sabreDiveZ);
       this.player.holder.rotation.set(0, pyaw, 0);
       // In der Kapitänskajüte: steilere, nähere Kamera über der Figur (das Dach ist ausgeblendet), Kajütenlicht an.
@@ -7770,11 +7987,31 @@ export class SeaWorld {
       this.tmp.set(px - Math.sin(camYaw) * distF * cp + rx, py + hgt + Math.sin(fPitch) * distF, pz - Math.cos(camYaw) * distF * cp + rz);
       // Wunschposition weich nachführen, dann Spring-Arm vom Kopf der Figur: Fels, Hänge, Bauten, Brücken (darüber und darunter), Stege und Rümpfe
       if (!this.footWantInit) { this.footWant.copy(this.tmp); this.footWantInit = true; }
-      else this.footWant.lerp(this.tmp, smoothK(rig.followRate, frameDt));
+      else {
+        // 4.9.8c-1: Kamera im Schiffsraum – sie fährt die Bewegung des Decks unter der Figur starr mit (seitlich voll, Hub zu 80 %: Horizont-
+        // Beruhigung) und glättet nur das eigene Laufen; der Blick bleibt waagerecht (kein Mitrollen)
+        if (rdg && drawM && this.riderPrevDeck === rdg) {
+          const pm = this.riderPrevM, L = rdg.localWith(drawM, px, py, pz, this.riderL), a = rdg.pointWith(pm, L.lx, L.ly, L.lz, this.riderW);
+          this.footWant.x += px - a.x; this.footWant.y += (py - a.y) * 0.8; this.footWant.z += pz - a.z;
+        }
+        this.footWant.lerp(this.tmp, smoothK(rig.followRate, frameDt));
+      }
+      if (rdg && drawM) { for (let i = 0; i < 16; i++) this.riderPrevM[i] = drawM[i]; this.riderPrevDeck = rdg; } else this.riderPrevDeck = null;
+      this.camLowerDeck = rdg && rd.zone === 3 ? rdg : null;
       this.camAnchor.set(px + rx * 0.5, py + Math.min(hgt, 1.6), pz + rz * 0.5);
       this.gatherCam(px, pz, distF + 6);
       this.armFoot.solve(this.camAnchor, this.footWant, this.camWorld, frameDt, cam.position);
       cam.position.y += rig.bobY;
+      // 4.9.8c-1: Kajüte und Unterdeck – die Kamera bleibt im Raum (Bordwände, Schotten, Decke im Schiffsraum der gezeichneten Lage)
+      if (rdg && drawM && (rd.zone === 2 || rd.zone === 3)) {
+        const L = rdg.localWith(drawM, cam.position.x, cam.position.y, cam.position.z, this.riderL);
+        const room = rdg.roomOf(rd.zone, L.lz, this.riderRoom);
+        if (room) {
+          const lz = MathUtils.clamp(L.lz, room.z0, room.z1), hw = rdg.roomOf(rd.zone, lz, this.riderRoom)!.half;
+          const w = rdg.pointWith(drawM, MathUtils.clamp(L.lx, -hw, hw), MathUtils.clamp(L.ly, room.floor, room.ceil), lz, this.riderW);
+          cam.position.set(w.x, w.y, w.z);
+        }
+      }
       // Peitschen-Schwenk (Phase 2): der Blick schnellt der Flugbahn hinterher
       let wx = 0, wz = 0;
       if (kf && kf.whipK > 0.001) {
@@ -8001,7 +8238,9 @@ export class SeaWorld {
     // Lebendiges Meer: Schaumlinien der Strömungen, Horizont-Signale, Wolken- und Nebelwände (nicht im Titelbild und im Raid)
     this.seaEvents?.render(frameDt, cam, pal.sunVis * (1 - env.weather.p.grey * 0.6), !inMenu && !this.raid);
     // 4.9.8a-Fix: unter Decken (Kathedrale, Taverne, Schmiede, Höhle, Kapitänskajüte) fällt kein Regen – Anteil = geglättete Innenraum-Kamera
-    env.weather.indoor = this.mode === 'foot' && !inMenu ? (this.deckGround?.inCabin ? 1 : this.roomK.value) : 0;
+    // 4.9.8c-1: ebenso im Unterdeck (Zone 3 des Prüfrumpfs; geglättet wie die Innenraum-Kamera)
+    const lowK = this.lowDeckK.step(this.mode === 'foot' && this.rider.on && this.rider.zone === 3 ? 1 : 0, INTERIOR_CAM.rate * 2.5, frameDt);
+    env.weather.indoor = this.mode === 'foot' && !inMenu ? (this.deckGround?.inCabin ? 1 : Math.max(this.roomK.value, lowK)) : 0;
     env.render(cam, this.focus);
   }
 

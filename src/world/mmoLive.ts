@@ -9,6 +9,7 @@
 // 4.8B: Pool-Figuren tragen das echte Aussehen ihres Kapitäns (`PlayerProfile.app`: Geschlecht, Statur, Frisur, Farben, Hut, Kleidung,
 // Mantel, sichtbare Ausrüstung, Klassen-Waffe) – umgekleidet höchstens eine Figur je `APPLY_GAP` Sekunden, damit kein Bild stockt; zu Fuß
 // sind Kapitäne verfeindeter Nationen außerhalb der Schutzzonen treffbar (`RemoteTarget.harm`).
+import { clampEvo, type ShipEvolution } from '../data/shipEvolution';
 import { Vector3, type AnimationAction, type Object3D, type Scene } from 'three';
 import type { Character } from '../entities/character/character';
 import type { Ship } from '../entities/ship/ship';
@@ -205,7 +206,7 @@ export class MmoLive {
           if (this.ships.get(id) !== s) { nav.removeEventShip(e); return; }
           s.e = e;
           this.stats.built++;
-        }, id);
+        }, id, peerEvo(r.profile));
         continue;
       }
       const e = slot.e;
@@ -439,4 +440,9 @@ export class MmoLive {
     this.rigs.length = 0;
     this.targets.length = 0;
   }
+}
+
+/** 4.9.8c-1: Ausbaustufen des Mitspieler-Schiffs aus seinem Steckbrief (ältere Clients ohne Felder: Stufe 1 wie bisher) */
+function peerEvo(p: { hullEvo?: number; sailEvo?: number; cannonEvo?: number }): ShipEvolution {
+  return { hullTier: clampEvo(p.hullEvo, 1), sailTier: clampEvo(p.sailEvo, 1), cannonTier: clampEvo(p.cannonEvo, 1) };
 }

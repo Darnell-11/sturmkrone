@@ -169,6 +169,7 @@ const POOL: ShaderPart = {
       uniform vec3 uShallow;
       uniform vec3 uSkyRef;
       uniform float uRefl;
+      uniform float uCaust;
       varying vec2 vP;
       varying vec3 vW;
       float skRipple(vec2 p) {
@@ -200,7 +201,7 @@ const POOL: ShaderPart = {
         vec3 col = mix(uDeep, uShallow, smoothstep(0.1, 1.0, t) * 0.8 + 0.1);
         // Lichtmuster (Brechung auf dem Beckenboden)
         float c1 = sin(vP.x * 9.0 + h0 * 6.0 + uTime * 1.1) * sin(vP.y * 8.0 - h0 * 5.0 - uTime * 0.9);
-        col += vec3(0.05, 0.12, 0.12) * smoothstep(0.35, 0.95, c1);
+        col += vec3(0.05, 0.12, 0.12) * smoothstep(0.35, 0.95, c1) * uCaust;
         // Himmel im Wasser
         col = mix(col, uSkyRef, fres * uRefl);
         // Glanzlicht der Sonne

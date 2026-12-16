@@ -58,6 +58,8 @@ export const MMO = {
   entRespawn: 300, entRespawnBoss: 900, entRespawnMin: 20, entRespawnMax: 3600, foeShow: 160,
   /** 4.9: Kampf-Aktionen (Darstellung bei den Mitspielern) – höchstens so viele je Sekunde und Absender */
   actPerSec: 12,
+  /** 4.9.8c-1: Schadenspaket eines Schiffs (Lecks + Bilge) höchstens 4 Hz, Lecks als 24-Bit-Maske */
+  damageHz: 4, breachBits: 24,
 } as const;
 
 export type MmoDomain = 'land' | 'sea';
@@ -82,6 +84,8 @@ export interface PlayerProfile {
   gearTier: number;
   shipTier: number;
   shipName: string;
+  /** 4.9.8c-1: Ausbaustufen des Flaggschiffs 1 … 5 (Rumpf, Segel, Kanonen); Mitspieler bauen das Schiff damit statt mit einer KI-Stufe */
+  hullEvo: number; sailEvo: number; cannonEvo: number;
   gender: 'm' | 'w';
   /** Startwert der Figur (Platz im Figuren-Pool) */
   look: number;
@@ -173,6 +177,8 @@ export interface PlayerState {
   hp: number; mhp: number; will: number; mwill: number;
   /** fährt an Bord des Schiffs dieses Spielers mit ('' = nein); Lage relativ zum Deck */
   ride: string; rx: number; ry: number; rz: number;
+  /** 4.9.8c-1: Blickrichtung relativ zum Schiff und Deck-Zone (0 Hauptdeck, 1 Achterdeck/Steuerstand, 2 Kajüte, 3 Unterdeck), siehe `ShipLocalRide` */
+  ryaw: number; rzone: DeckZone;
   /** im Gefecht (verlängert die Schutzfrist bei Kriegsausbruch) */
   combat: boolean;
   /** Ort für das Gruppenfenster („Ankerglück“, „Bernsteinsee“) */
@@ -182,6 +188,57 @@ export interface PlayerState {
    * selben Bereich weiter, übergibt sie nur an sie und schreibt nur ihnen Abschüsse gut.
    */
   sc: string;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 4.9.8c-1: Schiffsraum, Ausbaustufen, Schadenspaket (rein; der Relay-Server lädt diese Datei mit – nur abstreifbares TypeScript)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Deck-Zonen im Schiffsraum: 0 Hauptdeck, 1 Achterdeck/Steuerstand, 2 Kapitänskajüte, 3 Unterdeck (über Luke und Treppe vom Hauptdeck) */
+export type DeckZone = 0 | 1 | 2 | 3;
+export const DECK_ZONES: readonly DeckZone[] = [0, 1, 2, 3];
+
+/**
+ * Lage an Bord als einzige Wahrheit: Schiffs-Koordinaten (x Steuerbord, y über dem Hauptdeck, z nach vorn, m), Blickrichtung relativ zum
+ * Kurs und Zone. Welt = Schiffsmatrix × diese Lage; über das Netz in `PlayerState.rx/ry/rz/ryaw/rzone`.
+ */
+export interface ShipLocalRide { lx: number; ly: number; lz: number; localYaw: number; deckZone: DeckZone }
+
+/** Grenzen der Schiffs-Lage (m): größtes Schiff 74 × 19 m, Unterdeck bis 3,5 m unter dem Hauptdeck, Masttopp bis 40 m */
+export const SHIP_LOCAL_BOUNDS = { x: 10, yMin: -3.5, yMax: 40, z: 40 } as const;
+
+export function cleanShipLocal(raw: unknown): ShipLocalRide | null {
+  if (!isRec(raw)) return null;
+  const f = [raw.lx, raw.ly, raw.lz, raw.localYaw].every((v) => typeof v === 'number' && Number.isFinite(v));
+  if (!f) return null;
+  const B = SHIP_LOCAL_BOUNDS;
+  return {
+    lx: num(raw.lx, 0, -B.x, B.x), ly: num(raw.ly, 0, B.yMin, B.yMax), lz: num(raw.lz, 0, -B.z, B.z),
+    localYaw: num(raw.localYaw, 0, -100, 100), deckZone: deckZone(raw.deckZone),
+  };
+}
+
+/** Ausbaustufen eines Schiffs über das Netz */
+export interface ShipEvoNet { hullEvo: number; sailEvo: number; cannonEvo: number }
+
+/**
+ * Schadenspaket eines Schiffs (höchstens `MMO.damageHz`): offene Lecks als Bitmaske über die festen Sockel der Klasse
+ * (`data/shipSockets.ts`, Bit i = Sockel i, 24 Bit) und Wasserstand der Bilge 0 … 100 %.
+ */
+export interface ShipDamageNet { ship: string; breachMask: number; bilgeLevel: number }
+
+export function cleanShipDamage(raw: unknown): ShipDamageNet | null {
+  if (!isRec(raw)) return null;
+  const ship = cleanId(raw.ship);
+  if (!ship) return null;
+  const m = typeof raw.breachMask === 'number' && Number.isFinite(raw.breachMask) ? Math.trunc(raw.breachMask) : 0;
+  return { ship, breachMask: (m >>> 0) & ((1 << MMO.breachBits) - 1), bilgeLevel: Math.round(num(raw.bilgeLevel, 0, 0, 100)) };
+}
+
+/** Darf jetzt ein neues Schadenspaket gehen? (Sekunden seit dem letzten, gleiche Werte werden nie wiederholt) */
+export function damagePacketDue(sinceLast: number, prev: ShipDamageNet | null, next: ShipDamageNet): boolean {
+  if (prev && prev.breachMask === next.breachMask && prev.bilgeLevel === next.bilgeLevel) return false;
+  return sinceLast >= 1 / MMO.damageHz - 1e-6;
 }
 
 /** Eintrag eines Schnappschusses: Zustand plus Kennung und Version des Steckbriefs */
@@ -382,17 +439,17 @@ export const shareRadius = (dom: MmoDomain): number => (dom === 'sea' ? MMO.shar
 // ---------------------------------------------------------------------------------------------------------------
 
 export function newPlayerState(): PlayerState {
-  return { x: 0, y: 0, z: 0, yaw: 0, dom: 'land', spd: 0, hdg: 0, hull: 0, mhull: 0, hp: 1, mhp: 1, will: 0, mwill: 100, ride: '', rx: 0, ry: 0, rz: 0, combat: false, zone: '', sc: '' };
+  return { x: 0, y: 0, z: 0, yaw: 0, dom: 'land', spd: 0, hdg: 0, hull: 0, mhull: 0, hp: 1, mhp: 1, will: 0, mwill: 100, ride: '', rx: 0, ry: 0, rz: 0, ryaw: 0, rzone: 0, combat: false, zone: '', sc: '' };
 }
 
 export function newProfile(id = ''): PlayerProfile {
-  return { id, name: 'Kapitän', level: 1, base: '', spec: '', role: '', classLabel: '', team: '', gearTier: 1, shipTier: 0, shipName: '', gender: 'm', look: 0, bot: false, app: null };
+  return { id, name: 'Kapitän', level: 1, base: '', spec: '', role: '', classLabel: '', team: '', gearTier: 1, shipTier: 0, shipName: '', hullEvo: 1, sailEvo: 1, cannonEvo: 1, gender: 'm', look: 0, bot: false, app: null };
 }
 
 export function copyState(src: PlayerState, dst: PlayerState): PlayerState {
   dst.x = src.x; dst.y = src.y; dst.z = src.z; dst.yaw = src.yaw; dst.dom = src.dom; dst.spd = src.spd;
   dst.hdg = src.hdg; dst.hull = src.hull; dst.mhull = src.mhull; dst.hp = src.hp; dst.mhp = src.mhp; dst.will = src.will; dst.mwill = src.mwill;
-  dst.ride = src.ride; dst.rx = src.rx; dst.ry = src.ry; dst.rz = src.rz; dst.combat = src.combat; dst.zone = src.zone; dst.sc = src.sc ?? '';
+  dst.ride = src.ride; dst.rx = src.rx; dst.ry = src.ry; dst.rz = src.rz; dst.ryaw = src.ryaw ?? 0; dst.rzone = src.rzone ?? 0; dst.combat = src.combat; dst.zone = src.zone; dst.sc = src.sc ?? '';
   return dst;
 }
 
@@ -403,6 +460,8 @@ export function copyState(src: PlayerState, dst: PlayerState): PlayerState {
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => !!v && typeof v === 'object' && !Array.isArray(v);
 const num = (v: unknown, d: number, lo: number, hi: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+const evoNum = (v: unknown): number => Math.round(num(v, 1, 1, 5));
+const deckZone = (v: unknown): DeckZone => (v === 1 || v === 2 || v === 3 ? v : 0);
 const str = (v: unknown, max: number, d = ''): string => (typeof v === 'string' ? v.slice(0, max) : d);
 const bool = (v: unknown): boolean => v === true;
 const W = 40000;
@@ -432,6 +491,7 @@ export function cleanProfile(raw: unknown): PlayerProfile | null {
     gearTier: Math.round(num(raw.gearTier, 1, 1, 6)),
     shipTier: Math.round(num(raw.shipTier, 0, 0, 6)),
     shipName: cleanText(raw.shipName, 32),
+    hullEvo: evoNum(raw.hullEvo), sailEvo: evoNum(raw.sailEvo), cannonEvo: evoNum(raw.cannonEvo),
     gender: raw.gender === 'w' ? 'w' : 'm',
     look: Math.round(num(raw.look, 0, 0, 2 ** 31)),
     bot: bool(raw.bot),
@@ -504,6 +564,7 @@ export function cleanState(raw: unknown, out: PlayerState = newPlayerState()): P
   out.hdg = num(raw.hdg, 0, -100, 100); out.hull = num(raw.hull, 0, 0, 1e6); out.mhull = num(raw.mhull, 0, 0, 1e6);
   out.mhp = num(raw.mhp, 1, 1, 1e7); out.hp = num(raw.hp, out.mhp, 0, out.mhp); out.mwill = num(raw.mwill, 100, 1, 1000); out.will = num(raw.will, 0, 0, out.mwill);
   out.ride = cleanId(raw.ride); out.rx = num(raw.rx, 0, -40, 40); out.ry = num(raw.ry, 0, -10, 20); out.rz = num(raw.rz, 0, -40, 40);
+  out.ryaw = num(raw.ryaw, 0, -100, 100); out.rzone = deckZone(raw.rzone);
   out.combat = bool(raw.combat); out.zone = cleanText(raw.zone, 40); out.sc = cleanId(raw.sc);
   return out;
 }

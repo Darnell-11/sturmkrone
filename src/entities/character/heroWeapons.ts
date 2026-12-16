@@ -17,6 +17,7 @@ import type { StyleId } from '../../data/animations';
 import { preload } from '../../core/preload';
 import { markShared } from '../../render/dispose';
 import { toon } from '../../render/toon';
+import { capImage } from '../../render/figureTex';
 import { heroAnisotropy } from './heroFace';
 import { HOLD_POSE } from '../../data/characterRig';
 import { weaponTune } from '../../data/heroHandTuned';
@@ -126,7 +127,7 @@ const bitmaps = new ImageBitmapLoader().setOptions({ premultiplyAlpha: 'none', c
 
 /** Karte als ImageBitmap; nach dem Hochladen auf die Grafikkarte gibt `close` die CPU-Kopie frei (kein Aufstauen beim Durchklicken) */
 function loadTex(url: string, srgb: boolean): Promise<Texture> {
-  return bitmaps.loadAsync(url).then((bmp) => {
+  return bitmaps.loadAsync(url).then((bmp) => capImage(bmp)).then((bmp) => {
     const t = new Texture(bmp as unknown as HTMLImageElement);
     t.flipY = false;
     t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;

@@ -55,6 +55,9 @@ import { neutralEvolution, type ShipEvolution } from '../../data/shipEvolution';
 import { lowerOpenIndices, pickSwivelZ, shipVisual, tierHullColor } from '../../data/shipVisuals';
 import { addBelt, addBoardedPort, addGunRing, addIronwork, addPatches, addPortLid, addRam, addRustBarrel, addSwivels, type EvoCtx, type SwivelMount } from './shipEvoParts';
 import { deckGates } from '../../world/docking';
+import { holeSockets, lowerDeckFloorOf, lowerDeckLayout, STAIR_RUN, type LowerDeck } from '../../data/shipSockets';
+import { bilgeMaterial } from '../../world/fountain';
+import { buildTestInterior, hatchSpot, lowerPillars, TEST_HULL, type TestHullView } from './testHull';
 
 /** Anfang des Vorderkastells als Anteil der halben Länge (t = 2·z / L) */
 const FORE_T0 = 0.46;
@@ -110,22 +113,14 @@ export interface ShipModel {
   swivels: SwivelMount[];
   /** Sichtbarer Ausbauzustand, aus dem das Modell gebaut wurde (`visualKey` aus data/shipVisuals.ts) */
   evoKey: string;
+  /** 4.9.8c-1: begehbares Unterdeck mit Treppe (nur der Prüfrumpf `?testrumpf`), sonst fehlt es */
+  lower?: LowerDeck | null;
+  /** 4.9.8c-1: Laufzeit-Teil des Prüfrumpfs (Bilge) */
+  testHull?: TestHullView | null;
 }
 
-/** Breite des Rumpfs entlang der Länge: vorn spitz, hinten breit */
-/** Grundrissform je Klasse (Bugschärfe, Völligkeit, Heckbreite); gesetzt zu Beginn von buildShip (läuft ohne Unterbrechung) */
-const HULL_VARIANTS: Record<string, { e: number; p: number; s: number }> = {
-  schaluppe: { e: 2.1, p: 0.62, s: 0.8 }, brigg: { e: 2.3, p: 0.6, s: 0.78 }, korvette: { e: 2.7, p: 0.58, s: 0.76 }, fregatte: { e: 2.9, p: 0.55, s: 0.74 },
-  galeone: { e: 2.0, p: 0.7, s: 0.84 }, linienschiff: { e: 2.4, p: 0.65, s: 0.8 }, leviathan: { e: 2.2, p: 0.72, s: 0.86 },
-};
-const HULL_DEFAULT = { e: 2.3, p: 0.6, s: 0.78 };
-function widthWith(hullVar: { e: number; p: number; s: number }, t: number): number {
-  // t: −1 Heck … +1 Bug. Durchgehend geschwungen wie ein echter Rumpf (vorher über 2/3 der Länge kastenförmig):
-  // fein zulaufender Bug, größte Breite etwas hinter der Mitte, breiter Heckspiegel
-  if (t >= 0) return Math.pow(Math.max(0, 1 - Math.pow(t, hullVar.e)), hullVar.p);
-  const u = -t;
-  return hullVar.s + (1 - hullVar.s) * Math.pow(Math.max(0, 1 - Math.pow(u, 3)), 0.5);
-}
+// Grundriss je Klasse (`HULL_VARIANTS`, `widthWith`): seit 4.9.8c-1 rein in entities/ship/hullMath.ts
+import { hullVariantFor, widthWith } from './hullMath';
 
 // Deckssprung und Vorsprung des Stevens: seit 4.9 in entities/ship/bowRig.ts (rein, die Bug-Prüfung rechnet mit denselben Formeln)
 import { BOW_STAY_SAG, bowRig, bowRigInput, rakeAt, sheerAt } from './bowRig';
@@ -387,10 +382,9 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // Der Bau läuft rein aus (Klasse, Aussehen, Ausbaustufen): alle Anbauten kommen aus dem deterministischen Plan (data/shipVisuals.ts)
   const vis = shipVisual(c, evo);
   // je Schiff eigene Grundrissform (die Funktion lebt in den Hüllen von halfWidth und Kollision weiter)
-  const hv0 = HULL_VARIANTS[c.id] ?? HULL_DEFAULT;
-  // Niederländische Galleonen sind bauchig: vollerer Bug und breiteres Heck (Rumpfform der Macht, data/factions.ts `fullness`)
+  // Niederländische Galleonen sind bauchig: vollerer Bug und breiteres Heck (Rumpfform der Macht, data/factions.ts `fullness`; Zahlen in hullMath)
   const fullK = look.power ? FACTIONS[look.power].ship.fullness : 0;
-  const hv = fullK ? { e: hv0.e * 0.86, p: Math.min(0.9, hv0.p * 1.16), s: Math.min(0.95, hv0.s + 0.07) } : hv0;
+  const hv = hullVariantFor(c.id, !!fullK);
   const widthAt = (t: number) => widthWith(hv, t);
   const group = new Group();
   // Bordwandhöhe wächst mit der Schiffsgröße (große Schiffe ragen hoch aus dem Wasser)
@@ -426,6 +420,10 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // beidseitig: auch die Innenseite der Bordwand (vom Deck aus) und der Heckspiegel von hinten bleiben sichtbar
   // Rumpf-Stufe: Holzton (1 ausgeblichen … 5 Ebenholz, die gewählte Farbe bleibt Grundton) und Rauheit des Holzes
   const hullLook: ShipLook = { ...look, hull: tierHullColor(look.hull, evo.hullTier) };
+  // 4.9.8c-1: Zwei-Deck-Prüfrumpf nur mit `?testrumpf` und nur am Spielerschiff ab zwei Decks
+  const testHullOn = TEST_HULL.on && hero && c.decks >= 2;
+  let lowerDeck: LowerDeck | null = null;
+  let testView: TestHullView | null = null;
   // Planken aus der PBR-Schmiede (4.4A): Albedo, Normalkarte und ORM je Güte (1–2 verwittert, 3 geölt, 4–5 seidenmatt); gleiche UV-Kachel wie zuvor (4 m × 1,8 m,
   // acht Gänge). Die Rauheit der Stufe skaliert die Karte, die Rumpffarbe kommt weiter aus den Eckpunktfarben.
   const hullForge = forgeSet(hullForgeKind(evo.hullTier));
@@ -1643,10 +1641,31 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       if (c.masts.some((m) => Math.abs(m * c.L - z) < hs * 1.1 + ringR + 0.3)) continue;
       if (Math.abs(z - hMid) < hBest) { hBest = Math.abs(z - hMid); hz = z; }
     }
-    put(group, box(hs * 2.2, 0.16, hs * 2.2), darkWood, 0, D + 0.08, hz);
-    // die Gitterluke liegt flach im Deck (16 cm): man geht darüber, sie nimmt keine Kampffläche
-    for (let i = -3; i <= 3; i++) put(group, box(0.05, 0.06, hs * 2), iron, i * hs * 0.3, D + 0.19, hz);
-    for (let i = -3; i <= 3; i++) put(group, box(hs * 2, 0.06, 0.05), iron, 0, D + 0.17, hz + i * hs * 0.3);
+    // 4.9.8c-1 Prüfrumpf: offene Luke mit Treppe ins Unterdeck statt der Gitterluke (Mitte frei von Masten, Treppenlauf = Fallhöhe · STAIR_RUN)
+    if (testHullOn) {
+      const run = (D - lowerDeckFloorOf(c)) * STAIR_RUN;
+      const tz = hatchSpot(c.masts, c.L, run, castleZ1, castleEnd, foreStart, hMid, ringR);
+      if (tz !== null) {
+        const lo = lowerDeckLayout(c, 0, tz + run / 2);
+        lo.pillars = lowerPillars(c.masts, c.L, lo, 0.3);
+        lowerDeck = lo;
+        // Loch im Deck über der Treppe (Form-Loch: ShapeGeometry dreht die Umlaufrichtung selbst)
+        const st = lo.stair, hw = st.w / 2 + 0.04;
+        const hole = new Path();
+        hole.moveTo(st.x - hw, st.zBot - 0.04); hole.lineTo(st.x + hw, st.zBot - 0.04); hole.lineTo(st.x + hw, st.zTop); hole.lineTo(st.x - hw, st.zTop); hole.closePath();
+        deckShape.holes.push(hole);
+        deck.geometry.dispose();
+        deck.geometry = new ShapeGeometry(deckShape).rotateX(Math.PI / 2);
+        // Fässer, Kisten und Geschütze bleiben von der Luke weg
+        soft(st.x, (st.zTop + st.zBot) / 2, hw + 0.35, run / 2 + 0.45);
+      }
+    }
+    if (!lowerDeck) {
+      put(group, box(hs * 2.2, 0.16, hs * 2.2), darkWood, 0, D + 0.08, hz);
+      // die Gitterluke liegt flach im Deck (16 cm): man geht darüber, sie nimmt keine Kampffläche
+      for (let i = -3; i <= 3; i++) put(group, box(0.05, 0.06, hs * 2), iron, i * hs * 0.3, D + 0.19, hz);
+      for (let i = -3; i <= 3; i++) put(group, box(hs * 2, 0.06, 0.05), iron, 0, D + 0.17, hz + i * hs * 0.3);
+    }
     // Ankerwinde vorn
     const wz = Math.min(foreStart - 0.5, c.L * 0.3);
     put(group, cyl(0.28 * kk, 0.34 * kk, 0.7 * kk, 10), wood, 0, D + 0.35 * kk, wz);
@@ -1901,8 +1920,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       }
     }
 
-    // Beiboot auf Böcken über der Luke (wo zwischen den Masten Platz ist)
-    if (c.L >= 30) {
+    // Beiboot auf Böcken über der Luke (wo zwischen den Masten Platz ist); der Prüfrumpf hat dort die offene Treppe
+    if (c.L >= 30 && !lowerDeck) {
       const castleEnd = castleZ1 + stairLen + 0.8, foreStart = fore ? fore.z0 - fore.stairLen - 0.9 : c.L * 0.34;
       const len = Math.min(5.2, c.L * 0.1 + 0.5), mid = (castleEnd + foreStart) / 2 - c.L * 0.02;
       let bz: number | null = null, best = 1e9;
@@ -2004,7 +2023,16 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   }
   for (const m of mastParts) if (D + m.h * 0.79 >= D + castleH - 0.01 && m.z > castleZ0 - 0.3 && m.z < castleZ1 + 0.1) topGroup.add(m.up);
   blockers.push(...cabinBlockers);
+  // 4.9.8c-1 Prüfrumpf: Innenraum, Treppe, Leck-Marken und Bilge (schon zusammengefasst, eigene Gruppe, nicht weiter verschmolzen)
+  let interior: Group | null = null;
+  if (lowerDeck) {
+    const built = buildTestInterior(lowerDeck, D, holeSockets(c), { floor: wood, liner: wood, beam: darkWood, stair: darkWood, mark0: toon('#D8402C'), mark1: toon('#E8A030'), bilge: bilgeMaterial() });
+    interior = built.group;
+    testView = built.view;
+    group.add(interior);
+  }
   const keepSet = new Set<Mesh>([...sails, ...lanterns, ...windows, ...keepExtra, flag, deck]);
+  interior?.traverse((o) => { if ((o as Mesh).isMesh) keepSet.add(o as Mesh); });
   wheel.traverse((o) => { if ((o as Mesh).isMesh) keepSet.add(o as Mesh); });
   // jeder obere Mastteil wird für sich verschmolzen (wenige Zeichenaufrufe) und bleibt als Gruppe beweglich
   for (const m of mastParts) yield* mergeStaticSteps(m.up, keepSet);
@@ -2061,7 +2089,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   });
   yield;
   yield* addOutlinesSteps(group);
-  return { group, hull, sails, muzzlesL, muzzlesR, lanterns, windows, flag, flags: clothFlags, deckY: D, helm, wheel, quarter: { z0: castleZ0, z1: castleZ1, top: topY, stairX, stairW, stairLen, flare, doorHalf: doorWC / 2, cabin: { zA, zB } }, cabinRoof: topGroup, cabinLight, fore, masts: mastParts.map((m) => ({ up: m.up, z: m.z, pivotY: m.pivotY })), rigging, blockers, halfWidth, deckMat, deckBase, lights, railParts, swivels, evoKey: vis.key };
+  return { group, hull, sails, muzzlesL, muzzlesR, lanterns, windows, flag, flags: clothFlags, deckY: D, helm, wheel, quarter: { z0: castleZ0, z1: castleZ1, top: topY, stairX, stairW, stairLen, flare, doorHalf: doorWC / 2, cabin: { zA, zB } }, cabinRoof: topGroup, cabinLight, fore, masts: mastParts.map((m) => ({ up: m.up, z: m.z, pivotY: m.pivotY })), rigging, blockers, halfWidth, deckMat, deckBase, lights, railParts, swivels, evoKey: vis.key, lower: lowerDeck, testHull: testView };
 }
 
 /** Feste Teile pro Material zu einem Mesh zusammenfassen (weniger Zeichenaufrufe); gibt alle 24 Teile und nach jedem Material ab */

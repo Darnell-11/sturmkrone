@@ -106,6 +106,11 @@ export interface QualityConfig {
    * (Basis 256 × textureScale × textureBoost). Große Basen (Deck 1024 px) bleiben bei Basis × textureScale.
    */
   textureBoost: number;
+  /**
+   * 4.9.8c-1: größte Kantenlänge der Figuren-Karten (Haut, Kleidung, Waffen) in Pixeln, 0 = Originalgröße. Hoch und Mobil verkleinern die
+   * 2048²-Karten beim Laden auf 1024² (`render/figureTex.ts`, −1,6 GB Grafikspeicher im Hafen), Kino Ultra behält die volle Größe.
+   */
+  figureTexMax: number;
   /** Spiegelungen (IBL): Sekunden zwischen zwei Aufnahmen des Himmels (HDR-Umgebungskarte, PMREM) */
   ibl: number;
   /** Stufen-Uniforms der geteilten Programme */
@@ -191,6 +196,7 @@ export const QUALITY_TIERS: Record<QualityTier, QualityConfig> = {
     textureScale: 1,
     anisotropy: 4,
     textureBoost: 1,
+    figureTexMax: 1024,
     ibl: 20,
     fx: { tier: 0, rim: 0.85, caustics: 0.7, godRays: 0.6, waterK: 0.5, sss: 0.7, wakeN: 14, hulls: 3, cloudOctaves: 4 },
   },
@@ -215,6 +221,7 @@ export const QUALITY_TIERS: Record<QualityTier, QualityConfig> = {
     textureScale: 2,
     anisotropy: 8,
     textureBoost: 1,
+    figureTexMax: 1024,
     ibl: 8,
     fx: { tier: 1, rim: 1, caustics: 1, godRays: 0.8, waterK: 1, sss: 1, wakeN: 24, hulls: 6, cloudOctaves: 5 },
   },
@@ -236,6 +243,7 @@ export const QUALITY_TIERS: Record<QualityTier, QualityConfig> = {
     textureScale: 4,
     anisotropy: 16,
     textureBoost: 2,
+    figureTexMax: 0,
     ibl: 4,
     fx: { tier: 2, rim: 1.15, caustics: 1.25, godRays: 1, waterK: 1, sss: 1.15, wakeN: PIPELINE.wake, hulls: 6, cloudOctaves: 6 },
   },

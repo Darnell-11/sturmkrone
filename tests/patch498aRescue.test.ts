@@ -30,7 +30,7 @@ describe('Gischt nah an der Kamera (4.9.8a-Rescue D)', () => {
     const s = src('world/seaSpray.ts');
     expect(s).toMatch(/customProgramCacheKey = \(\) => 'sk-seaspray1'/);
     expect(s).not.toMatch(/uCam|cameraPosition/);
-    expect(src('world/seaWorld.ts')).toMatch(/this\.seaSpray\.update\(frameDt, this\.camera\.position\)/);
+    expect(src('world/seaWorld.ts')).toMatch(/this\.seaSpray\.update\(frameDt, this\.camera\.position[,)]/);
   });
 });
 

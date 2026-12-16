@@ -19,6 +19,7 @@ import { preload } from '../../core/preload';
 import { smoothstep } from '../../core/mathUtil';
 import { markShared } from '../../render/dispose';
 import { extendToon, toon, type Surface } from '../../render/toon';
+import { capImage, capSceneTextures, closeAfterUpload, figureTex, loadFigureBitmap } from '../../render/figureTex';
 import { applyFaceFields, heroAnisotropy, HeroFace, loadFaceTex, type FaceExtra } from './heroFace';
 import { boneCorrections, retargetClip, slotTurn, type RetargetCtx } from './vroid';
 
@@ -589,7 +590,9 @@ function loadBody(sex: Gender): Promise<HeroBody> {
   let p = bodies.get(sex);
   if (!p) {
     // 4.9.5b: das Gesichts-Grundbild kommt mit dem Körper (eine Figur ist erst mit beidem fertig)
-    p = Promise.all([preload.loadGltf(`${BASE}body_${sex}.glb`), loadFaceTex(sex)]).then(([g]) => {
+    p = Promise.all([preload.loadGltf(`${BASE}body_${sex}.glb`), loadFaceTex(sex)]).then(async ([g]) => {
+      // 4.9.8c-1: auf Hoch/Mobil Haut-Karten 2048² → 1024² vor dem Hochladen (Ultra unverändert)
+      await capSceneTextures(g.scene);
       const raw = partsOf(g.scene);
       // 4.9.5b: weiche Gesichtsfelder statt der Datei-Ziele (Körper = Bezugsraum)
       for (const r of raw) applyFaceFields(r.geo, sex);
@@ -624,7 +627,14 @@ function loadBody(sex: Gender): Promise<HeroBody> {
 function loadMaps(stem: string): Promise<HeroMaps | null> {
   let p = maps.get(stem);
   if (!p) {
-    const one = (k: string, srgb: boolean) => texLoader.loadAsync(`${BASE}wear/${stem}_${k}.webp`).then((t) => {
+    // 4.9.8c-1: Hoch/Mobil laden als verkleinertes ImageBitmap (1024²), Ultra unverändert über den TextureLoader (Bildelement, 2048²)
+    const one = (k: string, srgb: boolean) => (figureTex.maxSide ? loadFigureBitmap(`${BASE}wear/${stem}_${k}.webp`, srgb).then((bmp) => {
+      const t = new Texture(bmp as unknown as HTMLImageElement);
+      t.premultiplyAlpha = false;
+      t.needsUpdate = true;
+      closeAfterUpload(t);
+      return t;
+    }) : texLoader.loadAsync(`${BASE}wear/${stem}_${k}.webp`)).then((t) => {
       t.flipY = false;
       t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
       t.wrapS = t.wrapT = RepeatWrapping;
@@ -644,6 +654,7 @@ function loadMaps(stem: string): Promise<HeroMaps | null> {
 function loadBeardTex(): Promise<Texture | null> {
   beardTex ??= new ImageBitmapLoader().setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: 'none' } as ImageBitmapOptions)
     .loadAsync(`${BASE}wear/beard_tex.webp`)
+    .then((bmp) => capImage(bmp))
     .then((bmp) => {
       const t = new Texture(bmp as unknown as HTMLImageElement);
       t.flipY = false;

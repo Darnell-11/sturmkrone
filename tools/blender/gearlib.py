@@ -25,7 +25,11 @@ def mat(role):
     return m
 
 def body():
-    return bpy.data.objects['Body']
+    ob = bpy.data.objects.get('Body')
+    if ob is None:
+        raise SystemExit('Grundfigur "Body" fehlt: die VRoid-Figur ist seit 4.9.8b-MemOpt gelöscht. '
+                         'Für Ausrüstung aus der Körperhaut SK_BODY=<pfad.glb> setzen (headless.py lädt sie dann).')
+    return ob
 
 def clear_gear():
     if bpy.context.mode != 'OBJECT': bpy.ops.object.mode_set(mode='OBJECT')

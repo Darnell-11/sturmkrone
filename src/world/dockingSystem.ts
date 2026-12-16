@@ -12,6 +12,7 @@ import { DockingFx, styleFor } from './dockingFx';
 import { WATERLINE, coastK, type CompositeGround, type DeckGround, type IslandGround, type Pier, type WalkIsland } from './islandGround';
 import { clamp01, wrapAngle } from '../core/mathUtil';
 import { audio } from '../audio/audio';
+import { berthModeOf, reedeSpot, type PierSeg } from '../data/berthPlan';
 
 /** Was der Ablauf von der Welt braucht */
 export interface DockHost {
@@ -66,6 +67,10 @@ export class DockingSystem {
   private berth: Berth | null = null;
   /** Gefundene Liegeplätze je Steg, Seite, Richtung und Klasse (die Suche prüft viele Lagen gegen die Küsten – nicht jedes Bild) */
   private berthCache = new Map<string, Berth | null>();
+  /** 4.9.8c-1: Ankerplätze auf der Reede je Steg, Seite und Klasse (Linienschiff, Leviathan) */
+  private reedeCache = new Map<string, { x: number; z: number; heading: number } | null>();
+  /** 4.9.8c-1: Reede-Anker des Spielerschiffs: gleitet hinaus (`gliding`) und liegt dann vor Anker (`anchored`), Steg zum Hafen über `pierId` */
+  reede: { pierId: string; x: number; z: number; heading: number; phase: 'gliding' | 'anchored' } | null = null;
   /** Geöffnete Reling-Teile (an Gangway, Leitern und Planken ausgeblendet; beim Einholen wieder sichtbar) */
   private opened: { visible: boolean }[] = [];
   /** Letzte Planung der Enterbrücken (für Prüfungen) */
@@ -136,11 +141,13 @@ export class DockingSystem {
    * vorn) so, dass die Landestelle noch auf den Bohlen ist und der Rumpf frei im Wasser liegt – sonst gibt es dort keinen Liegeplatz.
    */
   /** Gefundene Liegeplätze vergessen (nach einem Wechsel der Stege, etwa beim Betreten und Verlassen eines Raids) */
-  clearBerthCache() { this.berthCache.clear(); }
+  clearBerthCache() { this.berthCache.clear(); this.reedeCache.clear(); }
 
   findBerth(): Berth | null {
     const s = this.ship;
     if (s.moored || this.session) return null;
+    // 4.9.8c-1 Liegeplatz-Vertrag: Linienschiff und Leviathan liegen nie am Steg (Kiel tiefer als die flachste Stelle), sie ankern auf der Reede
+    if (berthModeOf(s.cls) === 'reede') return null;
     for (const p of this.pierLines()) {
       const raw = pickBerth(p, { x: s.x, z: s.z, heading: s.heading, speed: s.speed, L: s.cls.L, W: s.cls.W });
       if (!raw) continue;
@@ -150,6 +157,46 @@ export class DockingSystem {
       if (b) return b;
     }
     return null;
+  }
+
+  /**
+   * 4.9.8c-1: Reede in Reichweite? Gleiche Annäherung wie beim Anlegen (`pickBerth`), aber für Schiffe, die nicht an den Steg dürfen: der Platz liegt
+   * draußen vor der Spitze, mindestens `FLEET_ANCHOR_CLEAR` frei von Stegen und Küste.
+   */
+  reedeNear(): { pierId: string; x: number; z: number; heading: number } | null {
+    const s = this.ship;
+    if (s.moored || this.session || this.reede || berthModeOf(s.cls) !== 'reede') return null;
+    for (const p of this.pierLines()) {
+      const raw = pickBerth(p, { x: s.x, z: s.z, heading: s.heading, speed: s.speed, L: s.cls.L, W: s.cls.W });
+      if (!raw) continue;
+      const key = `${p.id}|${raw.side}|${s.cls.id}`;
+      let spot = this.reedeCache.get(key);
+      if (spot === undefined) {
+        const g = this.host.ground;
+        const piers = g.getNearbyPiers(p.bx, p.bz, 400) as unknown as PierSeg[];
+        spot = reedeSpot(p, raw.side, s.cls.L, (x, z) => shoreGap(g, x, z).gap, piers);
+        this.reedeCache.set(key, spot);
+      }
+      if (spot) return { pierId: p.id, ...spot };
+    }
+    return null;
+  }
+
+  /** Auf der Reede ankern: das Schiff gleitet gedämpft auf den Ankerplatz */
+  anchorReede(r: { pierId: string; x: number; z: number; heading: number }) {
+    this.reede = { ...r, phase: 'gliding' };
+    this.ship.throttle = 0;
+    this.ship.calmTo = 1;
+    this.host.say(`Zu tief für den Steg: die ${this.ship.cls.n} geht auf der Reede vor Anker (45 m frei von Steg und Küste).`);
+  }
+
+  /** Anker lichten (Fahrt aufnehmen) */
+  weighReede() {
+    if (!this.reede) return;
+    this.reede = null;
+    this.ship.calmTo = 0;
+    audio.play('anchor', 0.7, { x: this.ship.x, y: 2, z: this.ship.z });
+    this.host.say('Anker gelichtet.');
   }
 
   /** Liegeplatz suchen: Zugang und Schiffsmitte `u` so, dass die Landestelle auf dem Steg liegt und der Rumpf nicht an Land ragt */
@@ -598,6 +645,23 @@ export class DockingSystem {
   update(dt: number) {
     const s = this.ship;
     const d = s.moored;
+    const r = this.reede;
+    if (r) {
+      s.furl(dt);
+      s.speed = 0;
+      if (r.phase === 'gliding') {
+        // wie beim Anlegen, aber über die längere Strecke (bis 4 m/s, gedämpft am Ziel)
+        const dx = r.x - s.x, dz = r.z - s.z, dist = Math.hypot(dx, dz), dh = wrapAngle(r.heading - s.heading);
+        const step = Math.min(dist, Math.min(4, 0.3 + dist * 0.5) * dt);
+        const hs = Math.max(-0.25 * dt, Math.min(0.25 * dt, dh * Math.min(1, dt * 1.2)));
+        if (dist < 0.05 && Math.abs(dh) < 0.004) {
+          this.moveShip(s, r.x, r.z, r.heading);
+          r.phase = 'anchored';
+          audio.play('anchor', 0.9, { x: s.x, y: 2, z: s.z });
+          this.host.say('Vor Anker auf der Reede. Gas geben lichtet den Anker.');
+        } else this.moveShip(s, dist > 1e-4 ? s.x + (dx / dist) * step : s.x, dist > 1e-4 ? s.z + (dz / dist) * step : s.z, s.heading + (Math.abs(dh) < 0.004 ? dh : hs));
+      }
+    }
     if (d) {
       s.furl(dt);
       if (d.phase === 'gliding') {
@@ -722,6 +786,8 @@ export class DockingSystem {
   /** Harter Abbau (Spiel zurücksetzen, Schiff gesunken, Weltwechsel) */
   reset() {
     this.pull = null;
+    this.reede = null;
+    this.reedeCache.clear();
     this.climbing = null;
     this.closeRail();
     this.removeLines();

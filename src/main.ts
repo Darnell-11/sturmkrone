@@ -37,6 +37,7 @@ import { forgeSizeForTier, forgeStart } from './graphics/pbrMaterialForge';
 import { SETTINGS_KEY } from './core/settings';
 import { morphDataStats } from './render/morphMemory';
 import { heroCutStats } from './entities/character/heroKit';
+import { readTestHullFlag, TEST_HULL } from './entities/ship/testHull';
 
 /**
  * Größe der PBR-Sätze schon vor dem Spiel schätzen (die Grafikstufe erkennt erst `Game`): gespeicherte Stufe, sonst Desktop mit vielen Kernen → Ultra.
@@ -75,7 +76,17 @@ try {
   await Promise.all([loadEnvModels(), loadArchModels(), loadWorldProps(), loadFigureheads(), forgeStart(forgeGuess())]).catch((e) => console.warn('Welt-Modelle konnten nicht vorab geladen werden', e));
   // Der Browser soll den Ladebildschirm einmal zeichnen, bevor der Aufbau beginnt
   await tick();
+  // 4.9.8c-1: Zwei-Deck-Prüfrumpf nur über die Adresse (`?testrumpf`), vor dem ersten Schiffsbau gesetzt
+  TEST_HULL.on = readTestHullFlag(location.search);
   const game = new Game(document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, true);
+  if (TEST_HULL.on) {
+    void import('./ui/testHullPanel').then((m) => m.mountTestHullPanel({
+      ship: () => game.world.ship,
+      toFregatte: () => { const sv = game.saveData; if (sv) game.world.setShip(3, sv.ship.look, game.world.ship.ammo, 1, sv.player.faction); },
+      zone: () => game.world.riderZone,
+      active: () => game.state.is('play'),
+    }));
+  }
   // Startfehler (z. B. Netz weg beim Laden der Figuren) freundlich anzeigen statt unbehandelt in der Konsole
   game.start(loading).catch((e) => { console.error(e); fail('Beim Start ist ein Fehler aufgetreten. Bitte lade die Seite neu.'); });
   // Neue Version aktiv (Service Worker hat gewechselt): im Menü sofort neu laden, mitten im Spiel nicht (der nächste Start nimmt sie)

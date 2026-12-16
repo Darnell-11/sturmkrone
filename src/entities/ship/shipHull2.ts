@@ -12,21 +12,11 @@ import { clamp01 } from '../../core/mathUtil';
  *  - Farbbänder: Kupferboden mit Grünspan an der Wasserlinie, Rumpffarbe, Schmuckband zwischen den Geschützreihen, dunkle Berghölzer
  *  - Planken-UV (waagerecht), damit die helle Plankentextur Fugen und Maserung zeigt
  */
-export interface HullFns {
-  widthAt(t: number): number;
-  sheerAt(t: number, L: number): number;
-  rakeAt(t: number, L: number): number;
-}
+// Grundriss, Berghölzer und Spantform-Rechnung: seit 4.9.8c-1 rein in hullMath.ts (eine Quelle für Rumpf, Sockel, Tiefgang und Rumpfmaske)
+import { hullSideX, WALES, type HullFns } from './hullMath';
+export { hullSideX, type HullFns };
 
 interface P { x: number; f: number; below: boolean }
-
-/** Wales: Bereich in Anteilen der Deckshöhe und Ausladung (Anteil der halben Breite) */
-const WALES = [
-  { a: 0.215, b: 0.265, off: 0.013 },   // Kettenbergholz
-  { a: 0.5, b: 0.585, off: 0.024 },     // Hauptbergholz
-  { a: 0.8, b: 0.855, off: 0.02 },      // oberes Bergholz
-  { a: 0.965, b: 1.0, off: 0.03 },      // Schandeckel
-];
 
 function profile(): P[] {
   const pts: P[] = [];
@@ -45,20 +35,6 @@ function profile(): P[] {
   return [...port, ...pts];
 }
 
-
-/** Halbbreite des Rumpfs (Steuerbord, positiv) in Höhe y an der Schiffsposition z: dieselbe Spantform wie `hullGeometry2`, damit Stückpforten, Geschütze und Anbauten bündig an der Bordwand sitzen */
-export function hullSideX(c: ShipClass, D: number, fn: HullFns, z: number, y: number): number {
-  const t = Math.max(-1, Math.min(1, z / (c.L / 2)));
-  const w = Math.max(0.04, fn.widthAt(t)) * c.W / 2;
-  const rise = fn.sheerAt(t, c.L);
-  const f = clamp01((y - (y > 0.5 ? rise : 0)) / D);
-  const base = f < 0.35 ? 1 - 0.02 * Math.pow((0.35 - f) / 0.35, 2) : 1 - 0.095 * Math.pow((f - 0.35) / 0.65, 1.5);
-  let off = 0;
-  for (const wl of WALES) if (f >= wl.a && f <= wl.b) off = wl.off;
-  const tuck = t < 0 ? 0.035 * smoothstep(0, -0.95, t) : 0;
-  const flare = t > 0 ? 0.11 * smoothstep(0.15, 0.95, t) : 0;
-  return (base + off) * (1 - tuck * f * f + flare * f) * w;
-}
 
 export function hullGeometry2(c: ShipClass, D: number, look: ShipLook, fn: HullFns): BufferGeometry {
   const sections = Math.round(30 + c.L * 0.35);

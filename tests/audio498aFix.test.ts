@@ -176,7 +176,7 @@ describe('Kein Regen in Innenräumen', () => {
     w.render(1.2, cam);
     expect(w.dropsDrawn).toBe(0);
     expect(scene.children.filter((c) => c.visible && c.renderOrder === 6)).toHaveLength(0);
-    expect(read('src/world/seaWorld.ts')).toMatch(/env\.weather\.indoor = this\.mode === 'foot' && !inMenu \? \(this\.deckGround\?\.inCabin \? 1 : this\.roomK\.value\) : 0;/);
+    expect(read('src/world/seaWorld.ts')).toMatch(/env\.weather\.indoor = this\.mode === 'foot' && !inMenu \? \(this\.deckGround\?\.inCabin \? 1 : Math\.max\(this\.roomK\.value, lowK\)\) : 0;/);
   });
 });
 

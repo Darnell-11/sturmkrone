@@ -4,6 +4,7 @@ import {
   Color,
   DataTexture,
   LinearFilter,
+  Matrix4,
   Mesh,
   MeshToonMaterial,
   RedFormat,
@@ -23,6 +24,7 @@ import { forgeSet } from '../graphics/pbrMaterialForge';
 import { fogUniforms } from '../render/atmosphere';
 import { ensureCsm } from '../render/csm';
 import { markShared } from '../render/dispose';
+import { DRY_GLSL, MAX_DRY, packDryHull, type DryHullSpec } from './dryHull';
 /** Weiche Lichtrampe fürs Wasser: keine harten Hell-Dunkel-Bänder auf den Wellen */
 const SOFT_RAMP = (() => {
   const n = 32;
@@ -239,7 +241,8 @@ export function trenchCPU(x: number, z: number, t: { ax: number; az: number; bx:
   return t.depth * endK * (0.22 * wall - k);
 }
 
-function gerstnerCPU(x: number, z: number, t: number, scale: number, out: { x: number; y: number; z: number }) {
+/** CPU-Zwilling von `skGerstner` (Verschiebung des Gitterpunkts x/z, Höhe y); seit 4.9.8c-1 exportiert für die Seegang-Prüfung */
+export function gerstnerCPU(x: number, z: number, t: number, scale: number, out: { x: number; y: number; z: number }) {
   const hs = Math.min(scale, 1);
   const hsB = hs + ORKAN_SEA.steep * Math.min(1, Math.max(0, (scale - ORKAN_SEA.from) / ORKAN_SEA.span));
   out.x = 0; out.y = 0; out.z = 0;
@@ -351,6 +354,9 @@ export class Ocean {
     /** Ozean-Teilung (4.6B): Strecke a (x, z) → b (z, w) und Halbbreite, Tiefe, weicher Rand (Tiefe 0 = aus) */
     uTrench: { value: new Vector4() },
     uTrenchD: { value: new Vector4() },
+    /** 4.9.8c-1: trockene Rümpfe – inverse Rumpfmatrix (Maße in der vierten Zeile) und Grundriss (e, p, s, an); siehe `world/dryHull.ts` */
+    uDry: { value: Array.from({ length: MAX_DRY }, () => new Matrix4()) },
+    uDryS: { value: Array.from({ length: MAX_DRY }, () => new Vector4()) },
   };
   /** Zustand der Ozean-Teilung (CPU-Zwilling der Uniforms) */
   readonly trench = { ax: 0, az: 0, bx: 0, bz: 0, hw: 0, depth: 0, soft: 6 };
@@ -438,6 +444,7 @@ export class Ocean {
           uniform sampler2D uPlanar;
           uniform mat4 uPlanarVP;
           ${hullGlsl(wakeN)}
+          ${DRY_GLSL}
           varying vec3 vSkW;
           varying float vCrest;
           #include <cube_uv_reflection_fragment>
@@ -489,6 +496,8 @@ export class Ocean {
             vec2 skLq = (vSkW.xz - uLandBox.xy) * uLandBox.zw;
             if (skLq.x > 0.0 && skLq.y > 0.0 && skLq.x < 1.0 && skLq.y < 1.0 && texture2D(uLandMask, skLq).r > 0.5) discard;
           }
+          // 4.9.8c-1: im Inneren trockener Rümpfe kein Wasser (Schiffsraum über die inverse Rumpfmatrix, Maske innerhalb der Bordwand)
+          if (skDry(vSkW)) discard;
           float camD = distance(vSkW.xz, cameraPosition.xz);
           // Mikro-Wellen: feines, wanderndes Kräuseln bricht die glatte Fläche auf (Licht, Spiegelung, Glitzern)
           if (uDetail > 0.0) {
@@ -881,7 +890,7 @@ ${SEA_COLOR_GLSL}
           // die das Bild danach wieder undurchsichtig machen – sonst wäre das Wasser auf manchen Handys durchsichtig)
           gl_FragColor.a = uWaterAlpha;`);
     };
-    mat.customProgramCacheKey = () => `sk-ocean33-${wakeN}`;
+    mat.customProgramCacheKey = () => `sk-ocean34-${wakeN}`;
     // Kaskaden-Schatten: auch ein neu gebautes Wassermaterial zählt alle Kaskaden als ein Licht
     ensureCsm(mat);
     return mat;
@@ -989,6 +998,21 @@ ${SEA_COLOR_GLSL}
       if (s) { a[i].set(s.x, s.z, s.h, s.trail ? 1 : 0); d[i].set(s.L, s.W, s.speed, s.vis); } else d[i].set(0, 0, 0, 0);
     }
   }
+
+  /**
+   * 4.9.8c-1: trockene Rümpfe (höchstens `MAX_DRY`, die ersten zählen): je Eintrag die GEZEICHNETE Rumpfmatrix (Welt, spaltenweise) und die Maße.
+   * Nichts Neues je Bild: die Uniform-Felder werden überschrieben.
+   */
+  setDryHulls(list: readonly { m: ArrayLike<number>; spec: DryHullSpec }[], n = list.length) {
+    const M = this.uniforms.uDry.value, S = this.uniforms.uDryS.value, sc = this.dryScratch;
+    for (let i = 0; i < MAX_DRY; i++) {
+      if (i < n && list[i]) {
+        packDryHull(list[i].m, list[i].spec, M[i].elements, sc);
+        S[i].set(sc[0], sc[1], sc[2], sc[3]);
+      } else S[i].set(0, 0, 0, 0);
+    }
+  }
+  private readonly dryScratch = [0, 0, 0, 0];
 
   private calm: { d: Uint8Array; w: number; h: number; x0: number; z0: number } | null = null;
   /** 4.9.8a-Final: Wellenfaktor 0 … 1 an einer Weltposition (0 über festem Land, steigt vor Kai und Strand auf 1) – wie im Shader (bilinear) */

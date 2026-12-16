@@ -908,10 +908,10 @@ export class NavalSystem {
    * 4.7A: Schiff eines anderen Kapitäns (geteilte Welt) über die Warteschlange bauen – Bild für Bild wie jedes neue Schiff (kein Ruckeln).
    * `pts` = Wegpunkte seiner Runde (x, z, x, z, …).
    */
-  queuePeer(x: number, z: number, heading: number, tier: number, look: ShipLook, name: string, pts: number[], done?: (e: EnemyShip) => void, mmo?: string) {
+  queuePeer(x: number, z: number, heading: number, tier: number, look: ShipLook, name: string, pts: number[], done?: (e: EnemyShip) => void, mmo?: string, evo?: ShipEvolution) {
     const self = this;
     function* steps(): Generator<SpawnYield, EnemyShip | null> {
-      const ship = yield* Ship.buildSteps(self.scene, Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier)), look, 'pirat', 0, false, aiEvolution('patrouille', 1));
+      const ship = yield* Ship.buildSteps(self.scene, Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier)), look, 'pirat', 0, false, evo ?? aiEvolution('patrouille', 1));
       yield* self.uploadSteps(ship);
       ship.x = x; ship.z = z; ship.heading = heading;
       ship.prev = { x, z, heading };

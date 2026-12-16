@@ -1,3 +1,4 @@
+import { gpuVram, vramAllowsUltra } from '../data/gpuVram';
 import { lowerTier, type QualityTier } from '../data/qualityTiers';
 import { FrameWindow } from './frameStats';
 
@@ -36,9 +37,9 @@ const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render|microsoft 
 const WEAK_MOBILE = /mali-(4\d\d|t\d+)|adreno[^\d]*[2-5]\d\d|powervr|sgx|videocore|mali-g(31|51|52|57)\b/i;
 const STRONG_MOBILE = /adreno[^\d]*(7[4-9]\d|8\d\d)|immortalis|mali-g7[1-9]\d|xclipse/i;
 const WEAK_DESKTOP = /intel.*(hd graphics|uhd graphics( [56]\d\d)?\b)|gma|radeon\(tm\) r[2-5]/i;
-// sehr starke Grafikkarten: Ultra
-const ULTRA_DESKTOP = /rtx\s*(3090|4070\s*ti|4080|4090|50[6-9]0)|rx\s*(79\d\d|9070)|apple m\d+ (max|ultra)/i;
-const STRONG_DESKTOP = /rtx\s*[2-9]0[6-9]0|rx\s*[6-9][7-9]\d\d|apple m\d+ (pro|max|ultra)|radeon pro w/i;
+// 4.9.8c-1: „Kino Ultra“ nur nach echtem Grafikspeicher (≥ 12 GB) und Leistung – Tabelle in data/gpuVram.ts.
+// Die alte Namensliste hob jede RTX 50x0 (auch die 8-GB-RTX 5060) auf Ultra; nie wieder Stufen nur nach der Modellnummer.
+const STRONG_DESKTOP = /rtx\s*[2-9]0[5-9]0|rx\s*[6-9][6-9]\d\d|apple m\d+ (pro|max|ultra)|radeon pro w|arc/i;
 
 /** Macht aus "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x9A49) Direct3D11 …)" ein lesbares "Intel Iris Xe Graphics". */
 export function prettyGpu(raw: string): string {
@@ -69,7 +70,7 @@ export function tierFromBench(ms: number, mobile: boolean): QualityTier {
 
 const BENCH_WORD: Record<QualityTier, string> = { ultra: 'sehr stark', high: 'gut', mobile: 'schwach' };
 
-export interface Detected { tier: QualityTier; reason: string; software?: boolean; measured?: boolean }
+export interface Detected { tier: QualityTier; reason: string; software?: boolean; measured?: boolean; /** Grafikspeicher laut Tabelle (data/gpuVram.ts) */ vramGb?: number }
 
 /**
  * Wählt beim ersten Start eine passende Grafikstufe. Ist der Name der Grafikkarte verborgen oder unbekannt,
@@ -82,7 +83,7 @@ export function detectTier(info: DeviceInfo, bench: number | null = null): Detec
   // Erkennung über den Leistungstest, wenn der Name nichts taugt oder in keiner Liste steht
   const listed = info.mobile
     ? WEAK_MOBILE.test(info.gpu) || STRONG_MOBILE.test(info.gpu)
-    : ULTRA_DESKTOP.test(info.gpu) || STRONG_DESKTOP.test(info.gpu) || WEAK_DESKTOP.test(info.gpu);
+    : gpuVram(info.gpu) !== null || STRONG_DESKTOP.test(info.gpu) || WEAK_DESKTOP.test(info.gpu);
   if (bench !== null && (gpuMasked(info.gpu) || !listed)) {
     // eine Messung über 60 ms je Durchgang heißt: Software-Grafik, auch wenn der Name etwas anderes sagt
     if (bench > 60) return { tier: 'mobile', reason: 'Keine Grafikkarte in Benutzung – im Browser ist die Hardwarebeschleunigung aus', software: true };
@@ -92,16 +93,17 @@ export function detectTier(info: DeviceInfo, bench: number | null = null): Detec
   }
 
   let tier: QualityTier;
+  const vram = info.mobile ? null : gpuVram(info.gpu);
   if (info.mobile) {
     // jedes Handy und Tablet: „Mobil Querformat“ (Pixel-Deckel, kompakte Schatten, sparsamer Speicher)
     tier = 'mobile';
   } else {
-    if (ULTRA_DESKTOP.test(info.gpu)) tier = 'ultra';
-    else if (WEAK_DESKTOP.test(info.gpu)) tier = 'mobile';
+    if (vramAllowsUltra(vram)) tier = 'ultra';
+    else if (!vram && WEAK_DESKTOP.test(info.gpu)) tier = 'mobile';
     else tier = 'high';
   }
   if (info.cores !== null && info.cores <= 2) tier = lowerTier(tier) ?? tier;
-  return { tier, reason: `${info.mobile ? 'Handy/Tablet' : 'PC'} mit ${gpu}` };
+  return { tier, reason: `${info.mobile ? 'Handy/Tablet' : 'PC'} mit ${gpu}${vram ? ` (${vram.gb} GB)` : ''}`, vramGb: vram?.gb };
 }
 
 /** Braucht diese Erkennung den Leistungstest? (Name verborgen, unbekannt oder nicht in den Listen) */
@@ -110,7 +112,7 @@ export function needsBench(info: DeviceInfo): boolean {
   if (gpuMasked(info.gpu)) return true;
   return info.mobile
     ? !(WEAK_MOBILE.test(info.gpu) || STRONG_MOBILE.test(info.gpu))
-    : !(ULTRA_DESKTOP.test(info.gpu) || STRONG_DESKTOP.test(info.gpu) || WEAK_DESKTOP.test(info.gpu));
+    : !(gpuVram(info.gpu) !== null || STRONG_DESKTOP.test(info.gpu) || WEAK_DESKTOP.test(info.gpu));
 }
 
 /**

@@ -234,7 +234,8 @@ describe('4.94A Schiffs-Auftrieb an vier Punkten', () => {
     // Bug schon unten (positives Stampfen): die Wasserlinie liegt tiefer, die Welle steht höher darüber
     expect(bowWaterline(0, 0.1, 30)).toBeLessThan(line);
     const s = src('src/entities/ship/ship.ts');
-    expect(s).toContain('buoyancy4(hBow, hStern, hPort, hStar, L, W, this.buoy)');
+    // 4.9.8c-1: neun Auftriebspunkte im festen 60-Hz-Takt statt vier je Bild (`naval/seaState.ts`); `buoyancy4` bleibt als reine Rechnung
+    expect(s).toContain('seaBuoyancy(_seaH, n, L, W, this.buoy)');
     expect(src('src/world/seaWorld.ts')).toContain('s.bowPlunge > 0.22');
   });
 });

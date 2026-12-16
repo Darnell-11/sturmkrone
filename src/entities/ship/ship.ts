@@ -1,7 +1,8 @@
-import { BUOY, bowPlunge, bowWaterline, buoyancy4, type BuoyancyOut } from '../../naval/buoyancy';
+import { BUOY, bowPlunge, bowWaterline } from '../../naval/buoyancy';
+import { lerpSeaPose, newSeaBody, newSeaPose, resetSeaBody, SEA, seaBuoyancy, seaPoints, stepSeaBody, type Buoy9 } from '../../naval/seaState';
 import { ORKAN, ORKAN_HELM, ORKAN_SKY } from '../../data/world';
 import { updateClothFlag } from '../../render/flagCloth';
-import { CircleGeometry, Color, Euler, MathUtils, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D, type Points, type Scene, type Sprite } from 'three';
+import { CircleGeometry, Color, Euler, MathUtils, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Vector3, type Material, type Object3D, type Points, type Scene, type Sprite } from 'three';
 import { registerWarm } from '../../render/shaderPool';
 import { cloneToon } from '../../render/toon';
 import { RAM, hullArmorOf, mitigation, penTierOf } from '../../data/balanceConfig';
@@ -56,6 +57,14 @@ registerWarm(new Mesh(new CircleGeometry(0.3, 7), HOLE_MAT));
 /** Ein Schiff mit Fahrphysik, Schadenszonen und sichtbaren Schäden. */
 /** Lage eines geschlagenen Lochs (Schiffsraum), wiederverwendet */
 const _hole = new Vector3();
+/** 4.9.8c-1: Auftriebspunkte (x, z je Punkt) und Wasserhöhen des Seegang-Schritts, geteilt von allen Schiffen */
+const _seaPts = new Float64Array(18);
+const _seaH = new Float64Array(9);
+const _seaPose = newSeaPose();
+const _seaEu = new Euler();
+const _seaPos = new Vector3();
+const _seaOne = new Vector3(1, 1, 1);
+const _seaQuat = new Quaternion();
 
 export class Ship {
   /** Kennung dieses Schiffs (Schadens-, Reparatur- und Crew-Absichten sprechen es darüber an) */
@@ -186,10 +195,25 @@ export class Ship {
   hullFx = { x: 0, z: 0, h: 0, speed: 0 };
   private ripple = 0;
   /** Gedämpfte Lage auf dem Wasser (Höhe, Neigung, Rollen) mit Geschwindigkeit: das Schiff folgt den Wellen mit Masse, statt jeder Welle sofort */
-  private sm = { y: 0, p: 0, r: 0, vy: 0, vp: 0, vr: 0, init: false };
-  private buoy: BuoyancyOut = { heave: 0, pitch: 0, roll: 0 };
+  /**
+   * 4.9.8c-1: Seegang im festen 60-Hz-Takt (`naval/seaState.ts`): Hub, Stampfen, Rollen und Kurvenneigung der letzten beiden Logikschritte.
+   * Die Welt ruft `seaStep` je Logikschritt für jedes aktive Schiff; Schiffe ohne Logik (Titelbild, Werft-Vorschau, Bühnen) treiben sich in
+   * `render` selbst im selben festen Takt an.
+   */
+  readonly sea = newSeaBody();
+  private buoy: Buoy9 = { heave: 0, pitch: 0, roll: 0 };
+  /** Lage des Rumpfs zum aktuellen Logikschritt (Seegang + zuletzt gezeichnete Untergangs-/Rückstoß-Zugaben): Grundlage der Decks in der Logik */
+  readonly logicM = new Matrix4();
+  /** Zugaben der Darstellung (Untergang, Rückstoß) des zuletzt gezeichneten Bilds: Höhe, Stampfen, Rollen */
+  private vis = { dy: 0, dp: 0, dr: 0 };
+  /** Restzeit (s), in der die Logik den Seegang führt; darunter treibt `render` ihn selbst */
+  private seaLoop = 0;
+  private seaAcc = 0;
   /** 4.94A: Eintauchen des Bugs 0 … 1 (hohe Fahrt gegen die Welle) – die Welt schleudert daraus Gischt über das Vorschiff */
   bowPlunge = 0;
+  /** 4.9.8c-1: offene Lecks (Bit i = Sockel i aus `holeSockets`, 24 Bit) und Wasserstand der Bilge 0 … 100 % – Inhalt des Schadenspakets */
+  breachMask = 0;
+  bilgeLevel = 0;
 
   /** 4.7D: vorab gebautes Schiffsmodell (Schlüssel aus Klasse, Aussehen, Spielerschiff, Ausbaustufen) – der nächste passende Umbau nimmt es */
   private static spare: { key: string; model: ShipModel } | null = null;
@@ -418,7 +442,7 @@ export class Ship {
     this.course = heading; this.courseOk = true;
     this.yawRate = 0; this.turnInput = 0;
     this.prev.x = x; this.prev.z = z; this.prev.heading = heading;
-    this.sm.init = false;
+    resetSeaBody(this.sea);
   }
 
   /** Segel einholen (Festmachen): das gesetzte Tuch fährt auf null, auch wenn das Schiff nicht gesteuert wird */
@@ -639,22 +663,86 @@ export class Ship {
   /** Mindestbesatzung (z. B. nach dem Untergang): hebt die Crew auf diesen Anteil, wenn sie darunter liegt */
   ensureCrew(f: number) { if (this.crew < f) this.crew = f; }
 
+  /**
+   * 4.9.8c-1: ein fester Logikschritt des Seegangs – die Welt ruft ihn je Logikschritt für jedes aktive Schiff (eigenes, Mitfahrt, Gegner,
+   * Flotte). `near` = höchstens `SEA.farDist` vom Spieler: neun Auftriebspunkte, sonst fünf.
+   */
+  seaStep(dt: number, env: SeaEnv, near = true) {
+    this.seaLoop = 0.25;
+    this.seaAcc = 0;
+    this.stepSea(dt, env, near);
+  }
+
+  /** Wurde der Seegang schon einmal gerechnet (Logik oder Darstellung)? */
+  get seaReady(): boolean { return this.sea.init; }
+
+  /**
+   * Lage des Rumpfs zum Logikschritt (Seegang + Zugaben) für Deck, Brücken und Läufer an Bord. Setzt die Matrix neu zusammen, wenn sich das
+   * Schiff seit dem Seegang-Schritt bewegt oder gedreht hat (die KI fährt nach dem Seegang): Ort und Kurs sind immer die aktuellen.
+   */
+  deckMat(): Matrix4 {
+    if (this.x !== this.lmX || this.z !== this.lmZ || this.heading !== this.lmH) this.composeLogic();
+    return this.logicM;
+  }
+  private lmX = Number.NaN;
+  private lmZ = Number.NaN;
+  private lmH = Number.NaN;
+
+  private composeLogic() {
+    const c = this.sea.cur, v = this.vis;
+    _seaEu.set(c.p + v.dp, this.heading, c.r + c.lean + v.dr, 'YXZ');
+    _seaQuat.setFromEuler(_seaEu);
+    _seaPos.set(this.x, c.y + v.dy, this.z);
+    this.logicM.compose(_seaPos, _seaQuat, _seaOne);
+    this.lmX = this.x; this.lmZ = this.z; this.lmH = this.heading;
+  }
+
+  private stepSea(dt: number, env: SeaEnv, near: boolean) {
+    const L = this.cls.L, W = this.cls.W, n = near ? 9 : 5;
+    const x = this.x, z = this.z, h = this.heading;
+    seaPoints(x, z, h, L, W, n, _seaPts);
+    for (let i = 0; i < n; i++) _seaH[i] = env.heightAt(_seaPts[i * 2], _seaPts[i * 2 + 1]);
+    const buoy = seaBuoyancy(_seaH, n, L, W, this.buoy);
+    const b = this.sea;
+    // Festgemacht oder herangezogen: Seegang klingt ab (Höhe zur ruhigen Wasserlinie, Neigung und Rollen gegen null)
+    this.calm += (this.calmTo - this.calm) * Math.min(1, dt * 1.4);
+    const calmK = 1 - 0.88 * this.calm;
+    const tgtY = -BUOY.draft + buoy.heave * (1 - 0.85 * this.calm);
+    // Bug hebt sich mit Fahrt (Gleiten), das Heck sackt leicht ein
+    const lift = Math.min(1, this.speed / 14);
+    // Eintauchen bei hoher Fahrt: steht die anlaufende Welle über der Bug-Wasserlinie, sticht der Bug hinein und nickt tiefer (Punkt 1 = Bug)
+    this.bowPlunge = this.sinking > 0 || !b.init ? 0 : bowPlunge(_seaH[1], bowWaterline(b.cur.y, b.cur.p, L), this.speed) * calmK;
+    // 4.9.8a-Hotfix: im Orkan legt sich das Schiff tiefer in die Hänge (zusätzlich zu den höheren Wellen)
+    const heavy = 1 + ORKAN.heave * (env.fury ?? 0);
+    const tgtP = (buoy.pitch * heavy - lift * 0.02 + this.bowPlunge * BUOY.plungePitch) * calmK;
+    const tgtR = buoy.roll * heavy * calmK;
+    // Kurvenneigung: das Schiff legt sich beim Drehen nach außen
+    const lean = -(this.yawRate * 0.22 + this.turnInput * 0.05) * Math.min(1, this.speed / 10);
+    stepSeaBody(b, tgtY, tgtP, tgtR, lean, L, dt);
+    // Lage zum Logikschritt (Grundlage der Decks): Seegang plus die zuletzt gezeichneten Zugaben (Untergang, Rückstoß)
+    this.composeLogic();
+  }
+
   /** Darstellung: auf Wellen setzen, Segel blähen, Flagge flattern, sinken */
   render(alpha: number, env: SeaEnv, night: number, frameDt: number) {
     const x = MathUtils.lerp(this.prev.x, this.x, alpha);
     const z = MathUtils.lerp(this.prev.z, this.z, alpha);
     const h = this.prev.heading + (this.heading - this.prev.heading) * alpha;
-    const L = this.cls.L, W = this.cls.W;
     this.stepFall(frameDt);
     const fx = Math.sin(h), fz = Math.cos(h);
     this.hullFx.x = x; this.hullFx.z = z; this.hullFx.h = h;
     this.hullFx.speed = this.sinking > 0 ? 0 : clamp01((this.speed - 0.5) / 9);
-    // 4.94A – Auftrieb an vier Punkten des Rumpfs (Bug, Heck, Backbord, Steuerbord): dieselbe Gerstner-Dünung wie das Meer (naval/buoyancy.ts)
-    const hBow = env.heightAt(x + fx * L * BUOY.bow, z + fz * L * BUOY.bow);
-    const hStern = env.heightAt(x - fx * L * BUOY.bow, z - fz * L * BUOY.bow);
-    const hPort = env.heightAt(x + fz * W * BUOY.side, z - fx * W * BUOY.side);
-    const hStar = env.heightAt(x - fz * W * BUOY.side, z + fx * W * BUOY.side);
-    const buoy = buoyancy4(hBow, hStern, hPort, hStar, L, W, this.buoy);
+    // 4.9.8c-1: Seegang aus dem festen 60-Hz-Takt (`seaStep`); ohne Logik (Titelbild, Werft-Vorschau, Bühnen) im selben Takt selbst antreiben
+    let sa = alpha;
+    this.seaLoop -= frameDt;
+    if (this.seaLoop <= 0) {
+      this.seaAcc = Math.min(this.seaAcc + frameDt, SEA.step * 8);
+      let n = 0;
+      while (this.seaAcc >= SEA.step && n < 8) { this.stepSea(SEA.step, env, true); this.seaAcc -= SEA.step; n++; }
+      if (!this.sea.init) this.stepSea(SEA.step, env, true);
+      sa = this.seaAcc / SEA.step;
+    }
+    const pose = lerpSeaPose(this.sea, sa, _seaPose);
     const g = this.model.group;
     if (this.sinking > 0) {
       if (this.sinking <= 0.02 && this.sinkPitch === 0) {
@@ -670,35 +758,13 @@ export class Ship {
     // erst langsam vollaufen, dann immer schneller wegsacken
     const depth = sink * 0.35 + sink * sink * 0.16;
     const tilt = Math.min(1, sink / 5.5);
-    const m = clamp01((L - 15) / 59);
-    // Festgemacht oder herangezogen: Seegang klingt ab (Höhe zur ruhigen Wasserlinie, Neigung und Rollen gegen null)
-    this.calm += (this.calmTo - this.calm) * Math.min(1, frameDt * 1.4);
-    const calmK = 1 - 0.88 * this.calm;
-    const tgtY = -BUOY.draft + buoy.heave * (1 - 0.85 * this.calm);
-    // Bug hebt sich mit Fahrt (Gleiten), das Heck sackt leicht ein
-    const lift = Math.min(1, this.speed / 14);
-    const sm = this.sm;
-    // Eintauchen bei hoher Fahrt: steht die anlaufende Welle über der Bug-Wasserlinie, sticht der Bug hinein und nickt tiefer
-    this.bowPlunge = this.sinking > 0 || !sm.init ? 0 : bowPlunge(hBow, bowWaterline(sm.y, sm.p, L), this.speed) * calmK;
-    // 4.9.8a-Hotfix: im Orkan legt sich das Schiff tiefer in die Hänge (zusätzlich zu den höheren Wellen)
-    const heavy = 1 + ORKAN.heave * (env.fury ?? 0);
-    const tgtP = (buoy.pitch * heavy - lift * 0.02 + this.bowPlunge * BUOY.plungePitch) * calmK;
-    const tgtR = buoy.roll * heavy * calmK;
-    if (!sm.init) { sm.y = tgtY; sm.p = tgtP; sm.r = tgtR; sm.vy = sm.vp = sm.vr = 0; sm.init = true; }
-    // Federn: je größer das Schiff, desto träger (Eigenfrequenz 2,6 → 1,2 rad/s), leicht unterdämpft für weiches Nachschwingen
-    {
-      const dt = Math.min(frameDt, 1 / 30);
-      const w0 = 2.6 - 1.4 * m, c = 2 * 0.8 * w0, k = w0 * w0;
-      sm.vy += (k * (tgtY - sm.y) - c * sm.vy) * dt; sm.y += sm.vy * dt;
-      sm.vp += (k * (tgtP - sm.p) - c * sm.vp) * dt; sm.p += sm.vp * dt;
-      sm.vr += (k * (tgtR - sm.r) - c * sm.vr) * dt; sm.r += sm.vr * dt;
-      if (Math.abs(tgtY - sm.y) > 4) { sm.y = tgtY; sm.vy = 0; }
-    }
-    g.position.set(x, sm.y - depth, z);
     this.recoilT += frameDt;
     const recoil = this.recoilA * Math.exp(-2.4 * this.recoilT) * Math.cos(this.recoilT * 6.5);
-    const pitch = sm.p + this.sinkPitch * tilt * tilt;
-    const roll = sm.r - (this.yawRate * 0.22 + this.turnInput * 0.05) * Math.min(1, this.speed / 10) + this.sinkRoll * tilt - recoil;
+    const vis = this.vis;
+    vis.dy = -depth; vis.dp = this.sinkPitch * tilt * tilt; vis.dr = this.sinkRoll * tilt - recoil;
+    g.position.set(x, pose.y + vis.dy, z);
+    const pitch = pose.p + vis.dp;
+    const roll = pose.r + pose.lean + vis.dr;
     g.rotation.set(pitch, h, roll, 'YXZ');
     if (this.split) updateShipSplit(this.split, frameDt);
     // Steuerrad dreht mit dem Ruder: voller Ausschlag etwa 140°, mit leichtem Nachlauf wie beim echten Rad
