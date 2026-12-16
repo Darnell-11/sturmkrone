@@ -19,63 +19,6 @@
   }
  },
  "sounds": {
-  "amb.creak": {
-   "bus": "ambience",
-   "gainDb": -15,
-   "profile": "foot",
-   "loop": false,
-   "desc": "knarrende Planken",
-   "files": [
-    "sfx/amb_creak_1.ogg",
-    "sfx/amb_creak_2.ogg",
-    "sfx/amb_creak_3.ogg",
-    "sfx/amb_creak_4.ogg"
-   ],
-   "dur": [
-    1.147,
-    1.342,
-    1.505,
-    1.67
-   ]
-  },
-  "amb.gull": {
-   "bus": "ambience",
-   "gainDb": -17,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Möwen",
-   "files": [
-    "sfx/amb_gull_1.ogg",
-    "sfx/amb_gull_2.ogg",
-    "sfx/amb_gull_3.ogg",
-    "sfx/amb_gull_4.ogg"
-   ],
-   "dur": [
-    1.237,
-    1.524,
-    1.872,
-    1.279
-   ]
-  },
-  "amb.gust": {
-   "bus": "ambience",
-   "gainDb": -17,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Windböe (einzeln, keine Schleife)",
-   "files": [
-    "sfx/amb_gust_1.ogg",
-    "sfx/amb_gust_2.ogg",
-    "sfx/amb_gust_3.ogg",
-    "sfx/amb_gust_4.ogg"
-   ],
-   "dur": [
-    2.574,
-    3.017,
-    3.47,
-    3.895
-   ]
-  },
   "amb.hull": {
    "bus": "ambience",
    "gainDb": -10,
@@ -87,127 +30,6 @@
    ],
    "dur": [
     12.0
-   ]
-  },
-  "amb.waves": {
-   "bus": "ambience",
-   "gainDb": -13,
-   "profile": "foot",
-   "loop": true,
-   "desc": "Wellen (Schleife)",
-   "files": [
-    "sfx/amb_waves_1.ogg"
-   ],
-   "dur": [
-    14.0
-   ]
-  },
-  "blade.dagger": {
-   "bus": "sfx",
-   "gainDb": -16,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Dolch-Schnitt",
-   "files": [
-    "sfx/blade_dagger_1.ogg",
-    "sfx/blade_dagger_2.ogg",
-    "sfx/blade_dagger_3.ogg",
-    "sfx/blade_dagger_4.ogg"
-   ],
-   "dur": [
-    0.6,
-    0.6,
-    0.6,
-    0.6
-   ]
-  },
-  "blade.greatsword": {
-   "bus": "sfx",
-   "gainDb": -11,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Großschwert-Koloss-Hieb",
-   "files": [
-    "sfx/blade_greatsword_1.ogg",
-    "sfx/blade_greatsword_2.ogg",
-    "sfx/blade_greatsword_3.ogg"
-   ],
-   "dur": [
-    0.6,
-    0.6,
-    0.6
-   ]
-  },
-  "blade.hit": {
-   "bus": "sfx",
-   "gainDb": -11,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Klingen-Treffer (85-Hz-Punch + Klirren)",
-   "files": [
-    "sfx/blade_hit_1.ogg",
-    "sfx/blade_hit_2.ogg",
-    "sfx/blade_hit_3.ogg",
-    "sfx/blade_hit_4.ogg"
-   ],
-   "dur": [
-    0.6,
-    0.6,
-    0.6,
-    0.6
-   ]
-  },
-  "blade.longsword": {
-   "bus": "sfx",
-   "gainDb": -13,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Langschwert-Luftklinge",
-   "files": [
-    "sfx/blade_longsword_1.ogg",
-    "sfx/blade_longsword_2.ogg",
-    "sfx/blade_longsword_3.ogg"
-   ],
-   "dur": [
-    0.6,
-    0.6,
-    0.6
-   ]
-  },
-  "blade.parry": {
-   "bus": "sfx",
-   "gainDb": -11,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Stahl-Parade",
-   "files": [
-    "sfx/blade_parry_1.ogg",
-    "sfx/blade_parry_2.ogg",
-    "sfx/blade_parry_3.ogg"
-   ],
-   "dur": [
-    1.0,
-    1.0,
-    1.0
-   ]
-  },
-  "blade.saber": {
-   "bus": "sfx",
-   "gainDb": -14,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Säbel-Hieb (Luftschneide + Stahl-Gesang)",
-   "files": [
-    "sfx/blade_saber_1.ogg",
-    "sfx/blade_saber_2.ogg",
-    "sfx/blade_saber_3.ogg",
-    "sfx/blade_saber_4.ogg"
-   ],
-   "dur": [
-    0.6,
-    0.6,
-    0.6,
-    0.6
    ]
   },
   "fist.bone": {
@@ -291,21 +113,6 @@
     1.349,
     1.35,
     1.395
-   ]
-  },
-  "magic.lightrune": {
-   "bus": "sfx",
-   "gainDb": -12,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Lichtrunen-Impuls",
-   "files": [
-    "sfx/magic_lightrune_1.ogg",
-    "sfx/magic_lightrune_2.ogg"
-   ],
-   "dur": [
-    2.95,
-    2.899
    ]
   },
   "sabre_combo_1": {
@@ -501,38 +308,6 @@
     1.6
    ]
   },
-  "sea.spray": {
-   "bus": "sfx",
-   "gainDb": -10,
-   "profile": "naval",
-   "loop": false,
-   "desc": "Gischt-Fontäne",
-   "files": [
-    "sfx/sea_spray_1.ogg",
-    "sfx/sea_spray_2.ogg",
-    "sfx/sea_spray_3.ogg"
-   ],
-   "dur": [
-    1.759,
-    1.766,
-    1.74
-   ]
-  },
-  "ship.broadside": {
-   "bus": "sfx",
-   "gainDb": -3,
-   "profile": "naval",
-   "loop": false,
-   "desc": "Breitseite",
-   "files": [
-    "sfx/ship_broadside_1.ogg",
-    "sfx/ship_broadside_2.ogg"
-   ],
-   "dur": [
-    8.28,
-    8.28
-   ]
-  },
   "ship.bucket": {
    "bus": "sfx",
    "gainDb": -14,
@@ -548,25 +323,6 @@
     1.76,
     1.735,
     1.731
-   ]
-  },
-  "ship.cannon": {
-   "bus": "sfx",
-   "gainDb": -5,
-   "profile": "naval",
-   "loop": false,
-   "desc": "Schiffs-Kanone",
-   "files": [
-    "sfx/ship_cannon_1.ogg",
-    "sfx/ship_cannon_2.ogg",
-    "sfx/ship_cannon_3.ogg",
-    "sfx/ship_cannon_4.ogg"
-   ],
-   "dur": [
-    3.266,
-    3.187,
-    2.857,
-    2.674
    ]
   },
   "ship.grapple": {
@@ -629,134 +385,6 @@
    "dur": [
     1.974,
     2.016
-   ]
-  },
-  "ship.splinter": {
-   "bus": "sfx",
-   "gainDb": -8,
-   "profile": "naval",
-   "loop": false,
-   "desc": "splitterndes Eichenholz",
-   "files": [
-    "sfx/ship_splinter_1.ogg",
-    "sfx/ship_splinter_2.ogg",
-    "sfx/ship_splinter_3.ogg"
-   ],
-   "dur": [
-    1.944,
-    1.874,
-    1.892
-   ]
-  },
-  "step.sand": {
-   "bus": "sfx",
-   "gainDb": -18,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Schritt im Inselsand",
-   "files": [
-    "sfx/step_sand_1.ogg",
-    "sfx/step_sand_2.ogg",
-    "sfx/step_sand_3.ogg",
-    "sfx/step_sand_4.ogg"
-   ],
-   "dur": [
-    0.6,
-    0.6,
-    0.6,
-    0.6
-   ]
-  },
-  "step.stone": {
-   "bus": "sfx",
-   "gainDb": -18,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Schritt auf Pflaster",
-   "files": [
-    "sfx/step_stone_1.ogg",
-    "sfx/step_stone_2.ogg",
-    "sfx/step_stone_3.ogg",
-    "sfx/step_stone_4.ogg"
-   ],
-   "dur": [
-    0.6,
-    0.93,
-    0.6,
-    0.6
-   ]
-  },
-  "step.wood": {
-   "bus": "sfx",
-   "gainDb": -17,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Schritt auf nassem Holzdeck",
-   "files": [
-    "sfx/step_wood_1.ogg",
-    "sfx/step_wood_2.ogg",
-    "sfx/step_wood_3.ogg",
-    "sfx/step_wood_4.ogg"
-   ],
-   "dur": [
-    0.6,
-    0.6,
-    0.6,
-    0.6
-   ]
-  },
-  "ui.back": {
-   "bus": "ui",
-   "gainDb": -20,
-   "profile": "foot",
-   "loop": false,
-   "desc": "UI zurück",
-   "files": [
-    "sfx/ui_back_1.ogg"
-   ],
-   "dur": [
-    0.6
-   ]
-  },
-  "ui.click": {
-   "bus": "ui",
-   "gainDb": -20,
-   "profile": "foot",
-   "loop": false,
-   "desc": "UI-Klick",
-   "files": [
-    "sfx/ui_click_1.ogg",
-    "sfx/ui_click_2.ogg"
-   ],
-   "dur": [
-    0.6,
-    0.6
-   ]
-  },
-  "ui.levelup": {
-   "bus": "ui",
-   "gainDb": -10,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Level-Up-Fanfare",
-   "files": [
-    "sfx/ui_levelup_1.ogg"
-   ],
-   "dur": [
-    3.2
-   ]
-  },
-  "ui.quest": {
-   "bus": "ui",
-   "gainDb": -11,
-   "profile": "foot",
-   "loop": false,
-   "desc": "Quest-Fanfare",
-   "files": [
-    "sfx/ui_quest_1.ogg"
-   ],
-   "dur": [
-    2.6
    ]
   },
   "ult.beat1": {
@@ -822,21 +450,6 @@
    ],
    "dur": [
     6.439
-   ]
-  },
-  "ult.ring": {
-   "bus": "sfx",
-   "gainDb": -9,
-   "profile": "naval",
-   "loop": false,
-   "desc": "metallisches Klingen-Nachhallen",
-   "files": [
-    "sfx/ult_ring_1.ogg",
-    "sfx/ult_ring_2.ogg"
-   ],
-   "dur": [
-    4.968,
-    5.304
    ]
   },
   "ult.subpunch": {

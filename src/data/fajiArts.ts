@@ -6,7 +6,7 @@
 // wächst mit jedem Treffer der Kunst (im Sturm-Erwachen doppelt) und steht im Spielstand (`player.faji`).
 import {
   ACTION_TUNING, ROUND, awakenWave, move, shot, skill, ticks,
-  type ActionHit, type ActionSkill, type ActionStyleDef, type ActionStyleId, type HitIn, type HitStatus, type MoveIn, type ProjectileKind,
+  type ActionHit, type ActionSkill, type ActionStyleDef, type HitIn, type HitStatus, type MoveIn, type ProjectileKind,
 } from './actionKit';
 import { ULTIMATES } from './cataclysms';
 import { elementBranch, elementExtras, elementLight, type ComboElement } from './elementCombos';
@@ -283,11 +283,7 @@ export const KING_WAVE: ActionHit = {
   grow: false, status: 'fear', statusDur: 2, chain: 0, chainRange: 6, vortex: 0, delayTo: 0, vfx: 'koenig',
 };
 
-/** Ist die Technik bei dieser Form schon frei? (Waffenstile: immer) */
-export const skillUnlocked = (sk: { formMin: number }, form: number): boolean => form >= sk.formMin;
 
-/** Stil-Kennung als Faji-Kunst (oder null) */
-export const fajiArtOf = (id: ActionStyleId): FajiArtId | null => (isFajiArt(id) ? id : null);
 
 // ---------- Spielstand ----------
 

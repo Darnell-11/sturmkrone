@@ -29,16 +29,6 @@ export interface Passives {
 export type SeaKind = 'salvo' | 'freeze' | 'strike' | 'wind' | 'wave' | 'repair' | 'ceasefire' | 'reload' | 'cleave' | 'meteor' | 'still'
   | 'shock' | 'brace' | 'barrage' | 'quake' | 'pull' | 'poison' | 'rain';
 
-/** Kurzbeschreibung der Seewirkung (Skillbaum) */
-export const SEA_TEXT: Record<SeaKind, string> = {
-  salvo: 'Salve aus Brandkugeln aufs nächste Schiff', freeze: 'friert das nächste Schiff ein', strike: 'Blitz schlägt ins nächste Schiff',
-  wind: 'Rückenwind, drückt Schiffe weg', wave: 'Flutwelle trifft alle Schiffe in der Nähe', repair: 'repariert dein Schiff',
-  ceasefire: 'Feindschiffe stellen das Feuer ein', reload: 'Kanonen laden doppelt so schnell', cleave: 'fliegender Hieb durch alle Schiffe in einer Linie',
-  meteor: 'Meteore stürzen auf alle Schiffe in der Nähe', still: 'alle Schiffe in der Nähe erstarren',
-  shock: 'Druckwelle trifft und stößt alle nahen Schiffe weg', brace: 'dein Schiff nimmt kaum Schaden', barrage: 'Hagel aus Druckschlägen aufs nächste Schiff',
-  quake: 'Felsen brechen unter dem Schiff aus dem Meer und halten es fest', pull: 'Strudel zieht Schiffe zusammen und zerrt an ihnen',
-  poison: 'Giftwolke legt die feindliche Crew lahm', rain: 'Einschläge auf allen Schiffen in der Nähe',
-};
 
 export interface ActiveDef {
   cost: number;

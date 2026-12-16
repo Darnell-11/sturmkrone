@@ -928,6 +928,55 @@ interface CulledBody { geo: (BufferGeometry | null)[]; users: number }
 const culled = new Map<string, CulledBody>();
 const CULL_KEEP = 10;
 
+/**
+ * 4.9.8b-MemOpt – gleiche Zuschnitte teilen: verschiedene Kleidungs-Kombinationen (Schlüssel `cullKey`) verdecken oft genau dieselben
+ * Haut-Dreiecke. Vorher bekam jede Kombination ihre eigene Kopie samt eigener Morph-Textur (gemessen im Hafen: ein Zuschnitt mit 9 349
+ * Eckpunkten fünfmal, einer mit 8 423 viermal – 24,5 MB Grafikspeicher und dieselbe Menge im JS-Heap). Jetzt gibt es je Quelle und
+ * Dreiecks-Maske genau eine Geometrie; die Maske wird bei jedem Treffer vollständig verglichen (kein Hash-Risiko), freigegeben wird mit dem
+ * letzten Nutzer (`releaseCut`).
+ */
+interface SharedCut { geo: BufferGeometry; keep: Uint8Array; refs: number }
+const cuts = new Map<BufferGeometry, SharedCut[]>();
+const cutOf = new WeakMap<BufferGeometry, SharedCut>();
+
+function sameMask(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function sharedCompact(src: BufferGeometry, keep: Uint8Array): BufferGeometry | null {
+  let list = cuts.get(src);
+  if (!list) cuts.set(src, (list = []));
+  for (const c of list) if (sameMask(c.keep, keep)) { c.refs++; return c.geo; }
+  const geo = compact(src, keep);
+  if (!geo) return null;
+  const c: SharedCut = { geo, keep, refs: 1 };
+  list.push(c);
+  cutOf.set(geo, c);
+  return geo;
+}
+
+function releaseCut(geo: BufferGeometry) {
+  const c = cutOf.get(geo);
+  if (c && --c.refs > 0) return;
+  if (c) for (const [src, list] of cuts) {
+    const i = list.indexOf(c);
+    if (i < 0) continue;
+    list.splice(i, 1);
+    if (!list.length) cuts.delete(src);
+    break;
+  }
+  geo.dispose();
+}
+
+/** Für Prüfungen: geteilte Zuschnitte (Geometrien) und ihre Nutzer */
+export function heroCutStats(): { cuts: number; refs: number } {
+  let n = 0, refs = 0;
+  for (const list of cuts.values()) for (const c of list) { n++; refs += c.refs; }
+  return { cuts: n, refs };
+}
+
 function compact(src: BufferGeometry, keepTri: Uint8Array): BufferGeometry | null {
   const idx = src.index!;
   const nt = idx.count / 3;
@@ -986,7 +1035,7 @@ function culledBody(body: HeroBody, k: string, covers: Uint32Array[], hide: Set<
         keep[t] = a && b && c ? 0 : 1;
         if (!keep[t]) all = false;
       }
-      return all ? p.geo : compact(p.geo, keep);
+      return all ? p.geo : sharedCompact(p.geo, keep);
     }),
   };
   culled.set(k, e);
@@ -1737,7 +1786,7 @@ function releaseCulled(k: string) {
     if (c.users > 0) continue;
     culled.delete(key);
     const body = bodyDone.get(key.startsWith('female|') ? 'female' : 'male');
-    for (const g of c.geo) if (g && !body?.parts.some((p) => p.geo === g)) g.dispose();
+    for (const g of c.geo) if (g && !body?.parts.some((p) => p.geo === g)) releaseCut(g);
   }
 }
 
@@ -1782,7 +1831,6 @@ let dressSeed = 0;
 let worldPbr = false;
 let forcePbr = false;
 export function setHeroWorldPbr(on: boolean) { worldPbr = on; }
-export function heroWorldPbr(): boolean { return worldPbr; }
 /** Figuren, die in `fn` entstehen, tragen PBR unabhängig vom Welt-Schalter (Vorwärmen der Programme im Hintergrund) */
 export function withHeroPbr<T>(fn: () => T): T {
   const prev = forcePbr;

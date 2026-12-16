@@ -5,8 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   AudioSampleBank, BANK, BANK_PRELOAD, RANGE_M, VOICE_LINES, airCutoffHz, bank, dbToGain, deckCutoffHz, distanceGain, organicVariation,
-  panFor, pickVariant, resolveSound, sidechainTimes, travelDelay, type AudioManifest,
-} from '../src/audio/AudioSampleBank';
+  panFor, pickVariant, resolveSound, sidechainTimes, travelDelay, type AudioManifest, RETIRED_SOUNDS } from '../src/audio/AudioSampleBank';
 import { SFX_CUES, STEP_CUES, SWING_CUES, audio, classSounds, weaponForStyle } from '../src/audio/audio';
 import { CHARGE_BEATS, CHARGE_END, DIRECTOR_TIMELINES, MANGA, mangaMs } from '../src/graphics/endgameDirector';
 import voiceData from '../src/data/voiceLines.json';
@@ -217,16 +216,15 @@ describe('Vertrag Spiel ↔ Manifest (scripts/audio/build_audio_bank.py)', () =>
         expect(readFileSync(p).subarray(0, 4).toString('latin1')).toBe('OggS');
       }
     }
-    // Schleifen: Wellen und Rumpf-Grollen – 4.93B-1-Overhaul: der Wind ist KEINE Schleife mehr (Dauer-Rauschen, „Staubsauger“), nur einzelne Böen
-    for (const id of ['amb.waves', 'amb.hull']) expect(m.sounds[id].loop, id).toBe(true);
+    // Schleifen: Rumpf-Grollen – 4.93B-1-Overhaul: der Wind ist KEINE Schleife mehr (Dauer-Rauschen, „Staubsauger“), nur einzelne Böen
+    expect(m.sounds['amb.hull'].loop, 'amb.hull').toBe(true);
     expect(m.sounds['amb.wind'], 'amb.wind').toBeUndefined();
-    expect(m.sounds['amb.gust'].loop).toBe(false);
     // keine Schleife auf Kampf-, Klingen- oder Wind-Klängen
     for (const [id, s] of Object.entries(m.sounds)) if (/^(blade|sabre|fist|ult|amb\.gust|sea)/.test(id)) expect(s.loop, id).toBe(false);
-    // Basis-Slots Phase 1 (Klingen & Magie) und die Nahkampf-, See- und Crew-Klänge mit Varianten (organische Variation)
-    for (const id of ['blade.saber', 'blade.parry', 'blade.longsword', 'blade.greatsword', 'blade.dagger', 'magic.element', 'magic.lightrune', 'fist.impact', 'ship.cannon', 'ship.nail', 'step.wood', 'step.sand']) {
-      expect(m.sounds[id].files.length, id).toBeGreaterThanOrEqual(2);
-    }
+    // Nahkampf-, See- und Crew-Klänge mit Varianten (organische Variation)
+    for (const id of ['magic.element', 'fist.impact', 'ship.nail']) expect(m.sounds[id].files.length, id).toBeGreaterThanOrEqual(2);
+    // 4.9.8b-MemOpt: abgelöste 4.93-Kennungen (RETIRED_SOUNDS) stehen nicht mehr im Manifest, ihre 67 Dateien sind gelöscht
+    for (const id of Object.keys(RETIRED_SOUNDS)) expect(m.sounds[id], id).toBeUndefined();
   });
 
   it.runIf(haveManifest)('jede Sprachaufnahme aus voiceLines.json ist erzeugt (Held m/w, Crew m/w, Konrad) – Texte aus einer Quelle', () => {

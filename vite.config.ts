@@ -47,7 +47,9 @@ export default defineConfig({
         // 4.9.5: Figuren (Hero-Körper und -Kleidung, KayKit-Animationen) und Ausrüstungsmodelle lädt das Spiel erst nach dem Hauptmenü – nie im
         // Vorab-Paket (sonst lüde der Service Worker gut 60 MB parallel zum Start); sie landen beim ersten Laden im Laufzeit-Cache `sturmkrone-figures`
         // 4.9.6d: Hafen-Modelle und -Texturen von Ankerglück (rund 20 MB) laden nach dem Hauptmenü (`world/harbor496d.ts`), nie im Vorab-Paket
-        globIgnores: ['**/libs/basis/**', '**/audio/**', '**/models/gear/**', '**/models/vfx/vfx_sabre_flurry_arcs.glb', '**/assets/characters/**', '**/assets/world/harbor_496d/**'],
+        // 4.9.8b-MemOpt: die Kopien von Draco und Basis, die three.js über `new URL(…, import.meta.url)` ins Bündel zieht, braucht das Vorab-Paket
+        // nicht (Draco läuft über libs/draco, Basis nur bei einer KTX2-Datei)
+        globIgnores: ['**/assets/draco_*', '**/assets/basis_transcoder-*', '**/audio/**', '**/models/gear/**', '**/models/vfx/vfx_sabre_flurry_arcs.glb', '**/assets/characters/**', '**/assets/world/harbor_496d/**'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         // Klangdateien (Musik, Effekte, Stimmen: rund 30 MB Ogg) gehören nicht ins Offline-Paket, werden aber beim ersten Hören zwischengespeichert;
         // ohne Datei spielt die prozedurale Synthese. Das Manifest wird bei jedem Start im Hintergrund aufgefrischt.

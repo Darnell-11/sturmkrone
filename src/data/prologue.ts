@@ -418,7 +418,6 @@ export const SHOTS: Readonly<Record<string, ShotDef>> = {
 
 /** Einstellungen, die die Welt selbst führt (Strahl-Ritt, Admirals-Schnitte, Fall ins Wasser, Sinken, Ego-Sicht am Strand) */
 export const DYNAMIC_SHOTS = ['s5_spalt', 's5_ritt', 's5_bruch', 's5_fall', 's6_admiral', 's6_sinken', 's7_pov', 's7_auf'] as const;
-export type DynamicShot = (typeof DYNAMIC_SHOTS)[number];
 
 /** Strahl-Ritt (Szene 5): Kopf des Strahls in m/s, Abstand der Kamera hinter dem Kopf und darüber */
 export const BEAM_RIDE = { speed: 210, behind: 11, above: 2.2, start: -14, through: 1.8, half: 18, depth: 38, open: 0.75 } as const;

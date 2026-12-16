@@ -49,7 +49,7 @@ export class IslandLife {
   /** Innenraum-Zonen des Bauplans */
   private readonly indoorZones = new Set<string>();
   /** Zähler (Prüfungen): Neuplanungen, Wege, Amboss-Schläge */
-  readonly stats = { replans: 0, paths: 0, strikes: 0, repaths: 0 };
+  readonly stats = { replans: 0, paths: 0, strikes: 0, repaths: 0, ticks: 0 };
   /** Amboss-Schlag des Schmieds (Welt) – der Klang hängt daran */
   onStrike: ((x: number, y: number, z: number) => void) | null = null;
 
@@ -204,7 +204,18 @@ export class IslandLife {
         const k = n * 5; o[k] = g.x; o[k + 1] = g.z; o[k + 2] = g.vx; o[k + 3] = g.vz; o[k + 4] = SPACE.npc; n++;
       }
       f.update(dt, player, pSpeed, o, n, Math.hypot(cam.x - f.x, cam.z - f.z));
+      this.stats.ticks++;
     }
+  }
+
+  /**
+   * 4.9.8b-MemOpt: nach einer Pause (Spieler auf hoher See, `SeaWorld.updateNpcs`) nahtlos weiter – jede Figur steht sofort dort, wo sie zur
+   * jetzigen Weltzeit und beim jetzigen Wetter nach ihrem Tagesablauf sein soll (dieselbe Planung wie beim Laden, deterministisch).
+   */
+  resume(hour: number, weatherId: string, fury: number) {
+    this.weather = weatherMode(weatherId, fury);
+    this.key = '';
+    this.replan(hour, true);
   }
 
   /**

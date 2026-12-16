@@ -47,16 +47,6 @@ const RAD = Math.PI / 180;
 /** Häuser, an deren Wänden Gras und bemooste Steine wachsen */
 const HOUSES = new Set(['holzhuette', 'steinhaus', 'gasthaus', 'scheune', 'stelzenhuette']);
 
-/**
- * Baut ein handgestaltetes Land aus seinen Daten: Siedlungen mit Kollisions-Gitter, Wege, Stege, Felder
- * und danach den Bewuchs des Bioms um alles herum.
- */
-export function buildSite(o: SiteOpts): SiteBuild {
-  const it = buildSiteSteps(o);
-  let r = it.next();
-  while (!r.done) r = it.next();
-  return r.value;
-}
 
 /** Dasselbe in Teilschritten (Streaming, Phase 4.3A): gibt nach jedem Bauwerk, jedem Weg und vor dem Bewuchs ab; das Ergebnis ist dasselbe */
 export function* buildSiteSteps(o: SiteOpts): Generator<void, SiteBuild> {

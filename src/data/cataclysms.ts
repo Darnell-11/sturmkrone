@@ -7,7 +7,7 @@
 // (Klinge fällt in Akt 2, nicht danach), Treffer und Ende des Angriffs rücken mit – die Figur ist direkt nach der Sequenz wieder frei.
 // Endboss-Schutz: ein Ultimate zählt gegen Endbosse wie EIN Treffer (Summe gedeckelt, `ultimateBossCap`), bricht aber sofort die Haltung.
 import { ROUND, move, ticks, type ActionMove, type ActionStyleId, type HitIn, type UltimateSpec } from './actionKit';
-import { KAISER_BOSS_HIT_CAP, RAID_BOSS_HIT_CAP, ULTIMATE_BOSS_CAP, type DangerTier } from './balanceConfig';
+import { RAID_BOSS_HIT_CAP, ULTIMATE_BOSS_CAP, type DangerTier } from './balanceConfig';
 import { SABRE_ULT, sabreGameAfterCharge, sabreGameAfterStrike } from '../graphics/endgameDirector';
 
 /**
@@ -258,8 +258,6 @@ export function ultimateBossCap(def: { boss?: boolean; raid?: string; hitCap?: n
   return null;
 }
 
-/** Kaiser-Deckel (für Anzeige und Prüfungen) */
-export const ULT_KAISER_CAP = KAISER_BOSS_HIT_CAP;
 
 /**
  * Buchführung des Endboss-Deckels: je Wirken (`cast`, Nummer des Angriffs) und Gegner höchstens `cap × maxHp` Schaden, egal wie viele Treffer

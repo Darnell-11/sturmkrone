@@ -7,13 +7,9 @@ import {
   Matrix4,
   MathUtils,
   Color,
-  DoubleSide,
-  FrontSide,
   SkinnedMesh,
   Vector3,
   type AnimationAction,
-  BufferAttribute,
-  BufferGeometry,
   Sphere,
   Object3D,
   type Skeleton,
@@ -21,11 +17,9 @@ import {
 
 /** 4.93A-Fix: kleinere Gesichtsteile (Radius der Hüllkugel in m) werfen keinen Schatten */
 export const FACE_SHADOW_MIN_R = 0.18;
-import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { ROLES, type AnimRole, type ClipRef } from '../../data/animations';
 import { genderOf, type CharacterLook } from '../../data/characterParts';
-import { addOutlines } from '../../render/outline';
-import { CHARACTER_INK, cloneToon, extendToon, toon, toonChar, toonFx, type Surface, type ToonFxUniforms } from '../../render/toon';
+import { CHARACTER_INK, cloneToon, toonChar, toonFx, type ToonFxUniforms } from '../../render/toon';
 import { SABRE_TUNING, type SabreMotion } from '../../data/sabreForms';
 import { remakeWeapon, scabbardFor, weaponsFor, type WeaponLook, type WeaponRemake } from './weapons';
 import { heroScabbardFor, heroScabbardOf, heroWeaponReady, onHeroWeaponLoaded, type HeroWeaponId } from './heroWeapons';
@@ -38,11 +32,11 @@ import { createLamp } from '../../render/lamps';
 /** Höhe der Hüftlaterne der Bausteinfigur über dem Becken-Knochen (die Anime-Figur hängt sie an den gemessenen Socket „hipLeft“) */
 const LAMP_HIP_Y = 0.04;
 import { glowHub, makeEmitter } from '../../render/glow';
-import { Euler, Quaternion, Vector3 as V3, Vector4, type AnimationClip, type Scene } from 'three';
+import { Euler, Quaternion, Vector3 as V3, type AnimationClip, type Scene } from 'three';
 import type { ColorRepresentation, Material, Mesh, MeshToonMaterial } from 'three';
 import { disposeObject } from '../../render/dispose';
 import type { CharacterAssets } from './assets';
-import { GARMENT_LEVEL, garmentKey, VROID_BONES, VroidBase, type GarmentKind, type GarmentSetData } from './vroid';
+import { VROID_BONES, HAND_ALIAS } from './vroid';
 import { dressHero, heroBaseFor, heroDressKey, HeroDress, heroMissing, heroPbrStale, setHeroShape, setHeroWorldPbr, undressHero, type HeroBase } from './heroKit';
 import { heroItem, heroOutfit } from '../../data/heroWear';
 import { channelIndex } from './rig/faceRig';
@@ -50,44 +44,16 @@ import { channelIndex } from './rig/faceRig';
 /** 4.9.5b: Kanal des Lidschlags im Mimik-Mischpult (die Hero-Augen sind gemalt und schließen im Shader) */
 const EYE_CLOSE_CH = channelIndex('eyeClose');
 import type { AuditLayer } from './audit';
-import { maskEngine, type MaskLayer } from './bodyMask';
 import { legsOnly } from './mocap';
 import { MOCAP_ALIAS, MOCAP_CLIP_TRUE, MOCAP_LOCO, MOCAP_TUNING, isMc, mcId, mcName, mocapGait, mocapLocoFor, mocapLocoScale, mocapNaturalSpeed, mocapStepsBetween, mocapStride, type MocapGait, type MocapId } from '../../data/mocap496b';
 /** 4.9.6c Teil 2: Gangarten der Figur für die Stufen-Grenzen der Lauf-Clips (je Aufruf neu beschrieben, nichts Neues je Bild) */
 const LOCO_GAIT: MocapGait = { walk: 0, jog: 0, sprint: 0 };
 
-/** Umhang: weht beim Laufen nach hinten, flattert leicht in Wellen; oben am Nacken bleibt er fest (Gewicht capeK) */
-const CAPE_GLSL = /* glsl */ `
-  {
-    float ck = capeK;
-    transformed.z -= (uCape.x + sin(uCape.w * 1.7 + transformed.y * 5.0) * uCape.z) * ck;
-    transformed.x += (uCape.y + sin(uCape.w * 2.3 + transformed.y * 6.0 + transformed.x * 9.0) * uCape.z * 0.5) * ck;
-    transformed.y += uCape.x * ck * ck * 0.3;
-  }`;
 
-/**
- * Mantelschöße und Kilt (4.4B): mehrstufige Windwelle – Schwung nach hinten mit dem Lauftempo, darüber zwei Wellen verschiedener Länge, die
- * vom Saum nach oben laufen, und ein leichtes seitliches Flattern. Oben an der Hüfte bleibt der Stoff fest (Gewicht tailK).
- */
-const TAIL_GLSL = /* glsl */ `
-  {
-    float tk = tailK;
-    float w1 = sin(uCape.w * 2.1 - transformed.y * 9.0 + transformed.x * 3.0);
-    float w2 = sin(uCape.w * 3.7 - transformed.y * 17.0 + transformed.x * 11.0) * 0.45;
-    transformed.z -= (uCape.x * 0.8 + (w1 + w2) * uCape.z * 1.1) * tk;
-    transformed.x += sin(uCape.w * 2.9 + transformed.y * 7.0) * uCape.z * 0.45 * tk;
-    transformed.y += uCape.x * 0.12 * tk * tk;
-  }`;
 import { SocketRig } from './sockets';
-import { loadoutFromLook, resolveLoadout, type Finish, type Loadout, type ResolvedLoadout } from '../../data/equipment';
-import { attachHeadgear, buildBuckle, buildButton, buildEpaulette, buildKnot, buildPauldron, CAPPED, CAP_RIM_DEFAULT, hairSqueezeFor, PATCH_RX, PATCH_RY } from './animeHats';
-import { isSeatedHat, skirtFromRings, type HatSeat } from './hatFit';
-import { BELT_KINDS, HELM_KINDS, HELM_SKIRTS, SHOULDERS, buildBeltExtras } from './gear/rigid';
-import { finishMat } from './gear/kit';
-import { buildHeld, buildSkinned, glbHatSeat, glbModel } from './gear/glbGear';
+import { type Loadout, type ResolvedLoadout } from '../../data/equipment';
 import { registerCulled, unregisterCulled } from '../../render/matrixSkip';
 import { CharacterRig } from './rig/characterRig';
-import { chainSkin } from './rig/clothRig';
 import type { CharacterSockets } from './rig/characterSockets';
 import { SHEATH, SHEATH_LEN, gaitLeanTarget, sheathPose, type BuildId, type ExpressionId, type HandPoseId, type PresenceDef, type StanceId } from '../../data/characterRig';
 import { rigProfile } from './rig/rigProfile';
@@ -96,8 +62,6 @@ import { rigProfile } from './rig/rigProfile';
 /** 4.6G.2: das Geschlecht wählt die Grundfigur (fehlt es: männlich, alte Stände mit langer Grundfrisur bleiben weiblich – genderOf) */
 function isFemale(l: CharacterLook) { return genderOf(l) === 'female'; }
 
-/** Weltmaßstab: Skelett ist 2,2 Einheiten hoch → Figur ca. 1,75 m */
-export const CHARACTER_SCALE = 0.8;
 
 /**
  * Halbmesser der Hüllkugel einer Figur um ihre Hüfte (m): kein Körperteil ist in irgendeiner Pose weiter entfernt.
@@ -131,9 +95,6 @@ const GAIT_ELBOW = 0.5, GAIT_UPRIGHT = -0.1;
 const LEAN_OUT = { rad: 0, w: 0 };
 const GAIT_HIP = 0.848, GAIT_DAMP = 0.35, GAIT_LIFT = 0.03, GAIT_ANKLE = 0.08, GAIT_FOOT = 0.42;
 export const WALK_NATURAL: Record<string, number> = { Walking_A: 1.5, Walking_B: 1.63, Walking_C: 0.82 };
-const SLOT_SURFACE: Record<string, Surface> = { skin: 'skin', hair: 'hair', top: 'cloth', bottom: 'cloth', shoes: 'leather', iris: 'eye' };
-/** 4.6G.2: Ton der Wimpern und des Lidstrichs (fast schwarz, mit einem Hauch der Haarfarbe) */
-const LASH_TONE = new Color('#1A1214');
 /** Clips ohne eigene Ganzkörper-Aktion: hier legt das Rig Atem, Blick und Gewicht voll darüber (4.6F) */
 const CALM_CLIP = /^(mc:0[1-4]_|mc:0[89]_|Idle_|Walking_|Running_|Melee_Unarmed_Idle|Melee_2H_Idle|Holding_|Sit_|Lie_Idle|Fishing_Idle|Melee_Blocking|Skeletons_Idle|Skeletons_Walking|Ranged_1H_Aiming)/;
 /** 4.9.8b-Polish: ruhige Stand- und Gesprächs-Clips mit festen Füßen (die Hüfte trägt die Gewichtsverlagerung) */
@@ -168,8 +129,6 @@ function strideMeanOf(clip: AnimationClip, out: [Quaternion, Quaternion]): boole
 }
 /** 4.6G: Clips, in denen die Arme entspannt hängen dürfen */
 const RELAX_CLIP = /^(Idle_[AB]$|Walking_[AB]$|Skeletons_Idle)/;
-/** Anteil der Kette an Mantelschößen und Rocksaum (der Rest folgt Hüfte und Beinen) */
-const CHAIN_SHARE = { mantelLang: 0.82, kilt: 0.6, cape: 0.9 } as const;
 
 export class Character {
   /** In die Welt setzen und bewegen */
@@ -253,8 +212,6 @@ export class Character {
   readonly bones: Record<string, Bone> = {};
   mixer!: AnimationMixer;
   look!: CharacterLook;
-  /** Anime-Grundfigur (VRoid) oder null für die Bausteinfigur */
-  private vroid: VroidBase | null = null;
   /** Organisches Rig (4.6F): Anatomie, Leben, Gesicht, Hände, Stoff- und Haarphysik, Sockets */
   rigX: CharacterRig | null = null;
   /** Alle lebenden Figuren (Druckwellen auf Stoff und Haar) */
@@ -270,8 +227,6 @@ export class Character {
   auraSpecs: ResolvedLoadout['aura'] = [];
   /** Kopfschmuck (4.6G: jedes Teil an seinem Socket: Hut, Brille, Augenklappe, Ohrring, Bart, Narbe) */
   private headgear: Object3D[] = [];
-  /** Aus dem Körper erzeugte Kleidung (Hose, Stiefel, Mantel) */
-  private garments: SkinnedMesh[] = [];
   private actions = new Map<string, AnimationAction>();
   private current: AnimationAction | null = null;
   private currentName = '';
@@ -287,9 +242,9 @@ export class Character {
    * `studio`: Figur einer Bühne (Aussehens-Editor, Face-Off, Vorwärm-Figuren des Editors) – behält den Studio-Look des Toon-Pfads; alle
    * anderen Figuren zeichnen in der Spielwelt mit echtem PBR (4.9.6c-2, `setWorldPbr`)
    */
-  constructor(private assets: CharacterAssets, look: CharacterLook, private outline = true, faceHi = false, studio = false) {
-    // Figuren zeichnen ihre Ränder mit Himmelslicht (Fresnel) statt mit Tusche
-    this.outline = outline && CHARACTER_INK;
+  constructor(private assets: CharacterAssets, look: CharacterLook, _outline = true, faceHi = false, studio = false) {
+    // Figuren zeichnen ihre Ränder mit Himmelslicht (Fresnel) statt mit Tusche (`_outline` gilt seit 4.9.8b-MemOpt nicht mehr: nur der alte
+    // VRoid-Pfad setzte Konturen)
     if (faceHi) this.heroDress.face.setRes(1024);
     this.heroDress.world = !studio;
     // 4.9.5: nur noch Hero-Figuren (Skelett sofort, Körper und Kleidung nach dem Hauptmenü) – keine VRoid- und keine Bausteinfiguren mehr
@@ -312,7 +267,6 @@ export class Character {
     held.l?.removeFromParent(); held.r?.removeFromParent();
     if (old) { this.mixer?.stopAllAction(); this.mixer?.uncacheRoot(old); this.undress(); disposeRig(old); }
     this.rigX?.sockets.clear();
-    this.vroid = null;
     this.hero = hb;
     this.actions.clear();
     this.current = null;
@@ -323,7 +277,7 @@ export class Character {
     const byName = new Map<string, Bone>();
     this.rig.traverse((o) => { if ((o as Bone).isBone) byName.set(o.name, o as Bone); });
     this.heroBones = byName;
-    for (const [ours, theirs] of Object.entries({ ...VROID_BONES, ...VroidBase.HAND_ALIAS })) {
+    for (const [ours, theirs] of Object.entries({ ...VROID_BONES, ...HAND_ALIAS })) {
       const b = byName.get(theirs);
       if (b) this.bones[ours] = b;
     }
@@ -450,70 +404,6 @@ export class Character {
 
   // ---------- Anime-Figur (VRoid) ----------
 
-  private initVroid(vb: VroidBase, look: CharacterLook) {
-    const old = this.rig;
-    const held = { l: this.bones.handslotl?.children[0] ?? null, r: this.bones.handslotr?.children[0] ?? null };
-    // gehaltene Waffen wandern zur neuen Figur – vorher abnehmen, damit sie nicht mit der alten freigegeben werden
-    held.l?.removeFromParent(); held.r?.removeFromParent();
-    if (old) { this.mixer?.stopAllAction(); this.mixer?.uncacheRoot(old); this.undress(); disposeRig(old); }
-    this.vroid = vb;
-    this.actions.clear();
-    this.current = null;
-    this.currentName = '';
-    this.rig = cloneSkinned(vb.template);
-    for (const k of Object.keys(this.bones)) delete this.bones[k];
-    for (const [ours, theirs] of Object.entries({ ...VROID_BONES, ...VroidBase.HAND_ALIAS })) {
-      const b = this.rig.getObjectByName(theirs);
-      if (b) this.bones[ours] = b as Bone;
-    }
-    for (const s of ['l', 'r'] as const) {
-      const slot = new Bone();
-      slot.name = `handslot${s}`;
-      slot.position.copy(vb.slot[s].pos);
-      slot.quaternion.copy(vb.slot[s].quat);
-      slot.scale.setScalar(vb.slot[s].scale);
-      this.bones[`hand${s}`]?.add(slot);
-      this.bones[slot.name] = slot;
-      if (held[s]) slot.add(held[s]!);
-    }
-    this.sockets = new SocketRig(this.rig, 'vroid', (n) => vb.restQuat(n));
-    // Gesichtsteile mit Morph-Zielen (Lider, Wimpern, Iris, Brauen, Mund): alle teilen sich ein Gewichtsfeld im Rig
-    const faces: SkinnedMesh[] = [];
-    this.rig.traverse((o) => {
-      const m = o as SkinnedMesh;
-      if (!m.isSkinnedMesh) return;
-      m.castShadow = true;
-      // 4.93A-Fix: Schatten-Diät der Gesichtsteile – Augen, Iris, Glanz, Brauen, Wimpern, Mund liegen in der Kopf-Silhouette; ihr Schatten ist
-      // unsichtbar, kostete aber je Teil und Kaskade einen Zeichenaufruf (gemessen: 10 Gesichtsteile ≈ 25 % aller Tiefen-Zeichenaufrufe im
-      // Ultimate-Aufbau). Es werfen nur die großen, deckenden Gesichtsflächen (Haut).
-      if (/Face/i.test(m.name)) {
-        if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
-        const mt = m.material as { transparent?: boolean } | undefined;
-        if (mt?.transparent || (m.geometry.boundingSphere?.radius ?? 0) < FACE_SHADOW_MIN_R) { m.castShadow = false; m.userData.faceDetail = true; }
-      }
-      // Anime-Gesichter bleiben schattenfrei (sonst legt sich ein dunkler Haarschatten über die Augen)
-      m.receiveShadow = !/Face/i.test(m.name);
-      m.frustumCulled = true;
-      if (m.morphTargetInfluences?.length) faces.push(m);
-    });
-    this.holder.add(this.rig);
-    this.rigX = new CharacterRig({ holder: this.holder, rig: this.rig }, { seed: this.seed, cloth: vb.cloth, measures: vb.socketMeasures(), face: faces });
-    Character.all.add(this);
-    for (const s of ['l', 'r'] as const) this.rigX.setHand(s, held[s] ? (held[s]!.userData.handPose as HandPoseId | undefined) ?? 'griff' : 'offen', true);
-    this.mixer = new AnimationMixer(this.rig);
-    this.mixer.addEventListener('finished', (e) => {
-      if (e.action === this.current && this.doneCb) {
-        const cb = this.doneCb;
-        this.doneCb = null;
-        cb();
-      }
-    });
-    this.look = look;
-    this.applyVroidLook(look);
-    if (this.outline) this.rig.traverse((o) => { const m = o as SkinnedMesh; if (m.isSkinnedMesh && !(m.material as { transparent?: boolean }).transparent) addOutlines(m, 0.7); });
-    this.mountLamp();
-  }
-
   /** 4.9.5b: Hüft-Laterne zeigen oder ausblenden (nur Darstellung; der Editor zeigt die Figur in Unterwäsche ohne Laterne) */
   showLamp(on: boolean) {
     this.lampOff = !on;
@@ -526,7 +416,7 @@ export class Character {
     this.lamp = null;
     glowHub.removeOwner(this);
     // Anime-Figur: an der linken Hüfte (Socket „hipLeft“ aus dem neuen Rig, gemessen an Gürtel und Mantel); Bausteinfigur: alter Hüft-Socket
-    const anime = !!(this.vroid || this.hero);
+    const anime = !!this.hero;
     const node = anime ? this.rigX?.sockets.get('hipLeft') ?? null : this.sockets.node('legs');
     if (!node) { Character.lamped.delete(this); return; }
     this.sockets.normalize();
@@ -539,38 +429,6 @@ export class Character {
     // Lichthof an der Laterne (das Glas hängt etwa 0,25 m unter dem Aufhängepunkt)
     glowHub.add(makeEmitter('lamp', 0, 0, 0, { obj: (lamp.userData.glowAnchor as Object3D | undefined) ?? lamp, oy: lamp.userData.glowAnchor ? 0 : -0.35, size: 0.26, owner: this }));
     Character.lamped.add(this);
-  }
-
-  /** Farben der Anime-Figur aus dem Look (Haut, Haare, Kleidung, Augen) */
-  private applyVroidLook(look: CharacterLook) {
-    const vb = this.vroid!;
-    const skinBase = new Color('#F6DCC6');
-    const skin = new Color(look.skin);
-    const skinTint = new Color(Math.min(1.08, skin.r / skinBase.r), Math.min(1.08, skin.g / skinBase.g), Math.min(1.08, skin.b / skinBase.b));
-    const colorFor: Record<string, Color> = {
-      skin: skinTint, hair: new Color(look.hairColor), brow: new Color(look.hairColor).multiplyScalar(0.8), top: new Color(look.outfitColor),
-      bottom: new Color(look.pantsColor), shoes: new Color(look.shoesColor), iris: new Color(look.eyeColor), fixed: new Color(0xffffff),
-      lash: new Color(look.hairColor).multiplyScalar(0.3).lerp(LASH_TONE, 0.7),
-    };
-    this.irises = [];
-    this.glowShown = 0;
-    { const rp = rigProfile(look); this.rigX?.setTraits(rp.eyes, rp.brows, rp.mouth); }
-    // 4.6G.2: Haltung und Gang des Geschlechts
-    this.rigX?.setFigure(isFemale(look) ? 'female' : 'male');
-    this.rig.traverse((o) => {
-      const m = o as SkinnedMesh;
-      const i = m.userData.vroidPart as number | undefined;
-      if (!m.isSkinnedMesh || i === undefined) return;
-      const p = vb.parts[i];
-      if (p.slot === 'iris') this.irises.push(m);
-      const mat = toon({ color: colorFor[p.slot], map: p.gray ?? p.map, side: p.doubleSided ? DoubleSide : FrontSide, transparent: p.transparent, spec: p.slot === 'hair' ? 0.7 : 0, rim: p.slot === 'lash' ? 0 : p.slot === 'fixed' ? 0.4 : 1, surface: SLOT_SURFACE[p.slot] ?? 'plain', eyeUv: p.slot === 'iris' ? vb.irisUv() : undefined, hairC: p.slot === 'hair' ? vb.hairCenter() : undefined });
-      mat.alphaTest = p.alphaTest || (p.transparent ? 0 : 0.5);
-      // durchscheinende Gesichtsteile (Wimpern, Augenglanz) liegen übereinander: ohne Tiefenschreiben verdecken sie
-      // sich nicht gegenseitig je nach Zeichenreihenfolge (wie MToon „Transparent“ ohne ZWrite)
-      mat.depthWrite = !p.transparent;
-      m.material = mat;
-    });
-    this.equipVroid(vb, look, this.custom ?? loadoutFromLook(look));
   }
 
   /**
@@ -593,15 +451,10 @@ export class Character {
   sockets!: SocketRig;
   /** Was die Figur gerade trägt */
   loadout: Loadout | null = null;
-  /** Von außen gesetzte Ausrüstung (statt der aus dem Aussehen abgeleiteten) */
-  private custom: Loadout | null = null;
-  /** Netze mit eigener Dreiecksliste (verdeckte Dreiecke entfernt): Punktdaten bleiben die der Vorlage */
-  private masked: { mesh: SkinnedMesh; geo: BufferGeometry; src: BufferGeometry; index: BufferAttribute | null }[] = [];
-  private garmentIndex: BufferAttribute | null = null;
 
   /** Ausrüstung direkt setzen, ohne das Aussehen zu ändern; null = wieder aus dem Aussehen ableiten */
-  equip(loadout: Loadout | null) {
-    this.custom = loadout;
+  equip(_loadout: Loadout | null) {
+    // 4.9.8b-MemOpt: Hero-Figuren leiten die Kleidung immer aus dem Aussehen ab (die eigene Ausrüstung las nur der entfernte VRoid-Pfad)
     this.setLook(this.look);
   }
 
@@ -611,516 +464,8 @@ export class Character {
     for (const p of this.headgear) disposeObject(p);
     this.headgear = [];
     for (const a of this.sockets?.takeAnchors() ?? []) disposeObject(a);
-    const engine = this.vroid ? maskEngine(this.vroid) : null;
-    // gemeinsame Dreiecksliste der Kleidung nur einmal zurückgeben (mehrere Netze können sie teilen)
-    const freed = !!engine?.release(this.garmentIndex);
-    for (const g of this.garments) releaseGarment(g, g.userData.ownIndex ? true : freed);
     for (const k of ['r', 'l'] as const) { const h = this.heldSkin[k]; if (h?.parent) h.parent.remove(h); }
     this.heldSkin = { r: null, l: null };
-    this.garments = [];
-    this.capeU = [];
-    this.garmentIndex = null;
-    for (const k of this.masked) { k.mesh.geometry = k.src; releaseShared(k.geo, !!engine?.release(k.index)); }
-    this.masked = [];
-    this.worn = [];
-    this.wornPart = null;
-  }
-
-  /** Netz bekommt eine eigene Dreiecksliste (und unter Hüten eine eigene, geteilte Lage); alle übrigen Punktdaten teilt es mit der Vorlage */
-  private mask(m: SkinnedMesh, src: BufferGeometry, index: BufferAttribute | null, fromEngine: boolean, position: BufferAttribute | null = null, morphs = false) {
-    const geo = new BufferGeometry();
-    for (const k in src.attributes) geo.setAttribute(k, src.attributes[k]);
-    if (position) geo.setAttribute('position', position);
-    // 4.6G.3: Teile mit Gesichts-Morphs (Wimpern blinzeln mit) behalten ihre Morph-Ziele – sonst fiele das Netz auf ein anderes Programm
-    if (morphs) { geo.morphAttributes = src.morphAttributes; geo.morphTargetsRelative = src.morphTargetsRelative; }
-    geo.setIndex(index);
-    geo.boundingSphere = src.boundingSphere;
-    m.geometry = geo;
-    this.masked.push({ mesh: m, geo, src, index: fromEngine ? index : null });
-  }
-
-  /**
-   * Ausrüstung anlegen (data/equipment.ts): Hüllen aus dem Körper (Hose, Hemd, Mantel …), starre Teile auf Haut-Ankern,
-   * Kopfbedeckung. Was unter deckender Kleidung liegt, wird nicht gezeichnet (bodyMask.ts).
-   */
-  private equipVroid(vb: VroidBase, look: CharacterLook, loadout: Loadout) {
-    this.undress();
-    this.loadout = loadout;
-    const R = resolveLoadout(loadout);
-    // 4.6G: Aura-Teilchen der Endgame-Ausrüstung (graphics/gearAura.ts liest sie je Bild)
-    this.auraSpecs = R.aura;
-    const engine = maskEngine(vb);
-    // deckende Schichten: erzeugte Stücke und die sichtbare Kleidung der Grundfigur
-    const layers: MaskLayer[] = [];
-    for (const s of R.shells) {
-      const cover = vb.garmentCover(s.kind, R.ctx);
-      if (cover) layers.push({ key: garmentKey(s.kind, R.ctx), level: GARMENT_LEVEL[s.kind], cover });
-    }
-    for (const g of R.glb) {
-      const cover = g.maskAs ? vb.garmentCover(g.maskAs, R.ctx) : null;
-      if (g.maskAs && cover && glbModel(g.model)) layers.push({ key: `glb.${g.model}.${g.maskAs}`, level: GARMENT_LEVEL[g.maskAs], cover });
-    }
-    // 4.6H: die Frisur „Mehrlagig“ entsteht im Spiel um den Schädel (layeredHair.ts) und ersetzt das Haar der Grundfigur
-    const hairCut = R.hairCut ? (isFemale(look) ? 'female' : 'male') : null;
-    const hideHair = R.glb.some((g) => g.hidesHair && glbModel(g.model)) || !!hairCut;
-    if (R.base.top) layers.push({ key: 'grund.top', level: 1, cover: vb.baseCover('top') });
-    if (R.base.shoes) layers.push({ key: 'grund.shoes', level: 1, cover: vb.baseCover('shoes') });
-    // Hüte aus Modellen bekommen dieselbe Haar-Ausblendung wie Helme
-    const glbHat = R.glb.some((g) => g.trimsHair && glbModel(g.model));
-    const hatModel = R.glb.find((g) => g.trimsHair && glbModel(g.model)) ?? null;
-    // 4.6G.3: Standard-Hüte sitzen am Schädel; das Haar über dem Band wird in die Krone gedrückt, nichts abgeschnitten (keine kahle Stirn).
-    // 4.6H: dieselbe Passform (0,8 cm höher, Kranz 3,5 % weiter) für die Ausrüstungshelme – Bausatz-Helme am Sitz „helm“, Helme und der Dreispitz
-    // der Sets aus Modellen am Sitz, eingepasst in die innerste Fläche des Modells
-    const helmKind = HELM_KINDS.includes(R.hat);
-    const box = vb.skullBox();
-    const body0 = vb.bodySkin(this.rig);
-    let seated: HatSeat | null = null, seatKey = '';
-    if (hatModel && box && body0) {
-      const base = vb.hatSeat(hatModel.model === 'dreispitz' ? 'dreispitz' : 'helm');
-      if (base) { seated = glbHatSeat(vb, glbModel(hatModel.model)!, body0, box, base); seatKey = `glb:${hatModel.model}`; }
-    } else if (helmKind) {
-      // Bausatz-Helme: Sitz „helm“, dazu die Schürze aus den Maßen des Helms (Nackenlamellen, Nackenschutz, Kapuze)
-      const s0 = vb.hatSeat('helm'), sk = HELM_SKIRTS[R.hat];
-      seated = s0 && sk ? { ...s0, skirt: skirtFromRings(s0, sk) } : s0;
-      seatKey = seated ? `helm:${R.hat}` : '';
-    }
-    else if (isSeatedHat(R.hat)) { seated = vb.hatSeat(R.hat); seatKey = R.hat; }
-    const cap = seated ? undefined : glbHat ? { sink: 0.13, margin: 0.012 } : CAPPED[R.hat];
-    // Hüte ohne Kappe (Dreispitz, Marinemütze) ohne Schädelmessung: Haar nur stauchen, nichts abschneiden
-    const hatFit = cap || seated ? null : hairSqueezeFor(R.hat);
-    // 4.6G.3: unter der Augenklappe Wimpern und Lidstrich ausblenden (sie stehen bis 2 cm vor dem Auge)
-    const an0 = look.eyepatch ? vb.anchors() : null;
-    this.rig.traverse((o) => {
-      const m = o as SkinnedMesh;
-      const i = m.userData.vroidPart as number | undefined;
-      if (!m.isSkinnedMesh || i === undefined) return;
-      const p = vb.parts[i], src = vb.partGeo[i];
-      // 4.6G.2: weitere Netze eines Teils (Morph-Gruppen, z. B. das Ohr der Gesichtshaut) haben eigene Punktdaten – nie mit der Vorlage maskieren
-      const own = m.geometry === src;
-      // Hose bzw. Rock der Grundfigur bleibt aus: an gebeugten Knien stach dort die Haut durch – die erzeugte Hose bewegt sich genau mit
-      if (p.slot === 'bottom') { m.visible = false; return; }
-      // Frisur aus einem Modell ersetzt das Haar der Grundfigur
-      if (p.slot === 'hair') { m.visible = !hideHair; if (hideHair) return; }
-      if (p.slot === 'top') m.visible = R.base.top;
-      if (p.slot === 'shoes') m.visible = R.base.shoes;
-      if (!src.index || !own) return;
-      let index: BufferAttribute | null = null;
-      if (p.slot === 'hair' && seated) {
-        const pos = vb.hairUnderSeat(i, seated, seatKey);
-        if (pos) this.mask(m, src, src.index, false, pos);
-        return;
-      }
-      if (p.slot === 'lash' && an0?.pupilR) {
-        const li = vb.lashUnderPatch(i, an0.pupilR, PATCH_RX * 1.08, PATCH_RY * 1.12);
-        if (li) this.mask(m, src, li, false, null, true);
-        return;
-      }
-      if (p.slot === 'skin' && /^Body/.test(p.name)) index = engine.indexFor({ key: 'haut', index: src.index, src: src.index.array, level: 0 }, layers);
-      // Das Hemd der Grundfigur bleibt ganz: Schärpe und Halstuch liegen stellenweise unter seinem losen Saum bzw. Kragen –
-      // dort ein Loch ins Hemd zu schneiden sähe falsch aus. Nur der Schuh verschwindet unter dem Stiefelschaft.
-      else if (p.slot === 'shoes' && m.visible) {
-        const bs = vb.baseSrc(i);
-        if (bs) index = engine.indexFor({ key: `grund${i}`, index: src.index, src: bs, level: 1 }, layers);
-      } else if (p.slot === 'hair' && (hatFit || (cap && (HELM_KINDS.includes(R.hat) || glbHat)))) {
-        // 4.6G.2: unter aufgesetzten Hüten (Dreispitz, Marinemütze), Helmen und Kronen wird das Haar nach innen und unten gestaucht (eigene
-        // Lage); Helme und Kronen schneiden zusätzlich ab, was ganz darüber liegt. Kappen aus der Frisurform (Kopftuch, Mütze …) umschließen
-        // das Haar schon – dort bleibt es beim Abschneiden (sonst läge die Kopfhaut zwischen Kappe und gestauchtem Haar frei).
-        const h = cap ? vb.hairUnderHat(i, cap.sink, -0.012, true) : vb.hairUnderHat(i, hatFit!.sink, hatFit!.rim, false);
-        if (h.index || h.position) { this.mask(m, src, h.index ?? src.index, false, h.position); return; }
-      } else if (p.slot === 'hair' && cap) index = vb.hairUnderCap(i, cap.sink, CAP_RIM_DEFAULT);
-      if (index && index !== src.index) this.mask(m, src, index, p.slot !== 'hair');
-    });
-    const body = vb.bodySkin(this.rig);
-    const set = vb.garmentSet(R.shells.map((s) => s.kind), R.ctx);
-    if (body?.parent && set) {
-      this.worn = R.shells.map((s) => s.kind);
-      this.wornPart = set.attributes.part as BufferAttribute;
-      const sd = set.userData as GarmentSetData;
-      const index = engine.indexFor({ key: sd.key, index: set.index!, src: sd.src, level: sd.level }, layers);
-      this.garmentIndex = index !== set.index ? index : null;
-      this.addShells(body, set, index, R.shells);
-    }
-    if (body?.parent && R.cape) this.addCape(vb, body, R.cape, R.ctx.coat === 'lang' || this.worn.includes('kilt'));
-    // 4.6G: echter Schultermantel – leere Ärmel hängen an eigenen Federketten
-    const sleeves = !!(body?.parent && R.cape?.drape && vb.cloth?.sleeves);
-    if (sleeves) this.addSleeves(vb, body!, R.cape!);
-    // Federketten (4.6F): was die Figur trägt, schwingt; Schalenden und Schärpenbänder als eigene Bänder
-    const rx = this.rigX;
-    if (rx) {
-      rx.setWorn('tails', this.worn.includes('mantelLang') || this.worn.includes('kilt'));
-      rx.setWorn('cape', !!R.cape && !!body?.parent);
-      rx.setWorn('sleeves', sleeves);
-      // 4.6H: die Rückensträhnen der Frisur „Mehrlagig“ (Frau) hängen an eigenen Federketten (`mane`)
-      rx.setWorn('hair', !hideHair);
-      rx.setWorn('mane', hairCut === 'female');
-      const scarf = R.shells.find((s) => s.kind === 'schal');
-      const knot = R.rigid.find((r) => r.build === 'knoten');
-      const belt = R.shells.find((s) => s.kind === 'guertel');
-      rx.setWorn('scarf', !!scarf && !!body?.parent);
-      rx.setWorn('sash', !!knot && !!body?.parent);
-      if (body?.parent && scarf) this.addRibbon(vb, body, 'scarf', scarf.color, scarf.spec.finish);
-      if (body?.parent && knot) this.addRibbon(vb, body, 'sash', knot.color ?? belt?.color ?? '#A8322A', belt?.spec.finish ?? 'stoff');
-    }
-    // Modelle aus Blender: Stiefel, Hose, Gehrock (am Körper) und Hut, Frisur (an einem Knochen)
-    if (body?.parent) for (const g of R.glb) {
-      const model = glbModel(g.model);
-      if (!model) continue;
-      // Frisur unter einem Hut aus einem Modell: Haare über dem Hutrand (Höhe 1,668 der männlichen Vorlage) weglassen
-      const headFit = g.mode === 'bone' ? { box: vb.skullBox(), seat: g.hidesHair && seated ? seated : null, seatKey, relax: !!g.trimsHair } : null;
-      for (const m of buildSkinned(vb, model, g.mode, g.bone, body, g.look, g.hidesHair && glbHat && !seated ? 1.668 : undefined, headFit)) {
-        m.userData.parts = [];
-        // fürs Prüfwerkzeug (audit.ts): Name und Ebene des Modells; Hüte und Frisuren (an einem Knochen) liegen ganz außen
-        m.userData.glbModel = g.model;
-        // Hosen liegen über dem Hemd (Hemd in die Hose gesteckt)
-        m.userData.glbLevel = g.maskAs === 'hose' ? 3 : g.maskAs ? GARMENT_LEVEL[g.maskAs] : g.mode === 'bone' ? 9 : 2;
-        m.name = `glb:${g.model}/${m.userData.glbRole}`;
-        body.parent.add(m);
-        this.garments.push(m);
-      }
-    }
-    // 4.6H: Frisur „Mehrlagig“ – im selben Material wie die Grundfrisur (gleiche Instanz, gleiches Programm), unter Hut und Helm in die Krone gedrückt
-    if (body?.parent && hairCut) {
-      const geoSrc = vb.layeredHair(hairCut, seated, seated ? seatKey : '');
-      let hairMat: Material | null = null;
-      this.rig.traverse((o) => { const m = o as SkinnedMesh; if (!hairMat && m.isSkinnedMesh && vb.parts[m.userData.vroidPart as number]?.slot === 'hair') hairMat = m.material as Material; });
-      if (geoSrc && hairMat) {
-        const geo = new BufferGeometry();
-        for (const name of Object.keys(geoSrc.attributes)) geo.setAttribute(name, geoSrc.attributes[name]);
-        geo.setIndex(geoSrc.index);
-        geo.boundingSphere = geoSrc.boundingSphere;
-        const m = new SkinnedMesh(geo, hairMat);
-        m.bind(body.skeleton, body.bindMatrix);
-        m.castShadow = true;
-        m.receiveShadow = true;
-        m.userData.parts = [];
-        m.userData.glbModel = 'frisur_mehrlagig';
-        m.userData.glbLevel = 9;
-        m.userData.ownIndex = false;
-        m.userData.layeredHair = hairCut;
-        m.name = `frisur:mehrlagig/${hairCut}`;
-        body.parent.add(m);
-        this.garments.push(m);
-      }
-    }
-    // Waffen aus Modellen: ersetzen den Säbel (rechts) und füllen die freie Linke mit dem Dolch (siehe hold)
-    this.heldSkin = { r: null, l: null };
-    for (const h of R.held) {
-      const model = glbModel(h.model);
-      if (model) this.heldSkin[h.hand] = buildHeld(model, h.look);
-    }
-    // starre Kleinteile auf Haut-Ankern: sie bewegen sich mit dem Stoff unter ihnen
-    if (body) for (const r of R.rigid) {
-      if (SHOULDERS[r.build]) {
-        // Schulterpanzer aus dem Bausatz: Rahmen x nach außen, y oben, z vorn (die Brust-Knochen schauen nach −Z)
-        const over = (['mantelLang', 'mantelKurz', 'jacke', 'uniform', 'weste', 'tunika', 'ringel', 'hemd'] as GarmentKind[]).find((k) => this.worn.includes(k)) ?? null;
-        for (const s of vb.shoulderAnchors(R.ctx, over) ?? []) {
-          const piece = SHOULDERS[r.build](r.color, r.color2);
-          const wrap = new Group();
-          wrap.position.copy(s.pos);
-          wrap.scale.set(s.pos.x < 0 ? -1 : 1, 1, -1);
-          wrap.add(piece);
-          this.sockets.skinAnchor(body.skeleton, s.pin, 'J_Bip_C_Chest')?.add(wrap);
-        }
-      } else if (BELT_KINDS.includes(r.build)) {
-        const b = vb.beltAnchors(R.ctx);
-        if (!b) continue;
-        const wrap = new Group();
-        wrap.rotation.y = Math.PI;
-        wrap.add(buildBeltExtras(r.build, r.color, r.color2));
-        this.sockets.skinAnchor(body.skeleton, b.bucklePin, 'J_Bip_C_Hips')?.add(wrap);
-      } else if (r.build === 'knoepfe') {
-        // 4.6G: Knopfleiste auf dem äußersten Oberteil (Mantel > Rock/Jacke > Weste), jeder Knopf auf dem Stoff darunter verankert
-        const over = (['mantelLang', 'mantelKurz', 'uniform', 'jacke', 'weste'] as GarmentKind[]).find((k) => this.worn.includes(k)) ?? null;
-        if (!over) continue;
-        for (const s of vb.buttonAnchors(R.ctx, over) ?? []) this.sockets.skinAnchor(body.skeleton, s.pin, 'J_Bip_C_Chest')?.add(buildButton(s.pos, r.color));
-      } else if (r.build === 'schulterstuecke' || r.build === 'schulterplatten') {
-        // gemessen am äußersten Stück über der Schulter
-        const over = (['mantelLang', 'mantelKurz', 'jacke', 'uniform', 'weste', 'tunika', 'ringel', 'hemd'] as GarmentKind[]).find((k) => this.worn.includes(k)) ?? null;
-        for (const s of vb.shoulderAnchors(R.ctx, over) ?? []) {
-          this.sockets.skinAnchor(body.skeleton, s.pin, 'J_Bip_C_Chest')?.add(r.build === 'schulterstuecke' ? buildEpaulette(s.pos, this.outline) : buildPauldron(s.pos, r.color, this.outline));
-        }
-      } else {
-        const b = vb.beltAnchors(R.ctx);
-        if (!b) continue;
-        const knot = r.build === 'knoten';
-        this.sockets.skinAnchor(body.skeleton, knot ? b.knotPin : b.bucklePin, 'J_Bip_C_Hips')?.add(knot ? buildKnot(r.color, b.knot, this.outline) : buildBuckle(b.buckle, this.outline));
-      }
-    }
-    // Kopf: Hut, Schmuck, Bart und Narbe (gemessene Anker statt geschätzter Abstände)
-    const head = this.sockets.bone('head');
-    // Brille aus der Ausrüstung (4.6G: eigene Kategorie, auch zusammen mit einem Hut)
-    const hatLook: CharacterLook = { ...look, hat: R.hat, hatColor: R.hatColor ?? loadout.colors.hat, hatAccent: R.hatAccent ?? undefined, glasses: R.glasses?.kind ?? 'keine' };
-    const eyewear = hatLook.glasses !== 'keine' || look.eyepatch;
-    const face = {
-      beard: look.beard !== 'keiner' && !isFemale(look) ? vb.beard(look.beard) : null, scar: look.scar ? vb.scarPlacement() : null, cap: (sink: number, margin: number) => vb.capShell(sink, margin),
-      field: eyewear ? vb.faceField() : null,
-      // 4.6G.3: vorderste Gesichtsfläche vor den Augen (Brillen-Ebene) und Sitz der Standard-Hüte am Schädel
-      front: (x: number, y: number, R: number, solid: boolean) => vb.eyeFront(x, y, R, solid),
-      hatSeat: seated,
-    };
-    if (head) this.headgear = attachHeadgear(head, this.rig.getObjectByName('J_Adj_L_FaceEye') ?? null, this.rig.getObjectByName('J_Adj_R_FaceEye') ?? null, hatLook, this.outline, vb.hairFit, vb.anchors(), face, this.rigX?.sockets ?? null);
-    const h = Math.min(1.1, Math.max(0.9, look.height));
-    const base = vb.template.scale.x;
-    // Statur über die Glieder (4.6F) statt die ganze Figur in die Breite zu ziehen (das machte auch den Kopf breiter)
-    this.rig.scale.set(base * h, base * h, base * h);
-    this.rigX?.setBuild(this.buildOverride ?? rigProfile(look).build);
-    this.sockets.normalize();
-    this.fitCull();
-    this.stylize(this.holder);
-  }
-
-  /**
-   * Hüllen als Netze je Oberfläche (Stoff, Leder, Stahl, Gold …): jede Gruppe bekommt ihr eigenes Material, alle teilen Lage,
-   * Gewichte und Randabstand. Farben, Borten und Muster sind Attribute je Punkt und Figur.
-   */
-  private addShells(body: SkinnedMesh, set: BufferGeometry, index: BufferAttribute, shells: ResolvedLoadout['shells']) {
-    const part = set.attributes.part as BufferAttribute;
-    const n = part.count;
-    const fin = shells.map((s) => s.spec.finish);
-    const trimmed = shells.map((s) => !!(s.spec.trim || s.spec.pattern));
-    const anyTrim = trimmed.some(Boolean);
-    const col = new Float32Array(n * 3);
-    const trimC = anyTrim ? new Float32Array(n * 3) : null, patC = anyTrim ? new Float32Array(n * 3) : null, gset = anyTrim ? new Float32Array(n * 4) : null;
-    const cols = shells.map((s) => new Color(s.color));
-    const tcols = shells.map((s) => new Color(s.spec.trim ?? s.spec.patColor));
-    const pcols = shells.map((s) => new Color(s.spec.patColor));
-    for (let i = 0; i < n; i++) {
-      const k = part.getX(i);
-      cols[k].toArray(col, i * 3);
-      if (anyTrim) {
-        tcols[k].toArray(trimC!, i * 3); pcols[k].toArray(patC!, i * 3);
-        const sp = shells[k].spec;
-        gset![i * 4] = sp.pattern; gset![i * 4 + 1] = sp.patSize; gset![i * 4 + 2] = sp.trimW; gset![i * 4 + 3] = sp.trimStyle;
-      }
-    }
-    const own: BufferAttribute[] = [new BufferAttribute(col, 3)];
-    if (anyTrim) own.push(new BufferAttribute(trimC!, 3), new BufferAttribute(patC!, 3), new BufferAttribute(gset!, 4));
-    // Dreiecke je Oberfläche sortieren (nur nötig, wenn mehrere vorkommen)
-    const kinds = [...new Set(fin)];
-    const lists = new Map<string, number[]>();
-    if (kinds.length > 1) {
-      const idx = index;
-      for (let t = 0; t < idx.count; t += 3) {
-        const f = fin[part.getX(idx.getX(t))];
-        const l = lists.get(f);
-        if (l) l.push(idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)); else lists.set(f, [idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)]);
-      }
-    }
-    const scale = Math.max(1e-4, body.getWorldScale(new V3()).y);
-    for (const f of kinds) {
-      const ids = shells.map((_, i) => i).filter((i) => fin[i] === f);
-      const needTrim = ids.some((i) => trimmed[i]);
-      const hasRingel = ids.some((i) => shells[i].kind === 'ringel');
-      const geo = new BufferGeometry();
-      for (const name of ['position', 'normal', 'skinIndex', 'skinWeight'] as const) geo.setAttribute(name, set.attributes[name]);
-      geo.setAttribute('color', own[0]);
-      if (needTrim) {
-        geo.setAttribute('rimD', set.attributes.rimD);
-        geo.setAttribute('trimC', own[1]); geo.setAttribute('patC', own[2]); geo.setAttribute('gset', own[3]);
-      }
-      // Streifen des Ringelhemds zeichnet der Shader (Höhe im Körpermodell; 3,5 cm in Weltmaß)
-      if (set.attributes.stripe && hasRingel) geo.setAttribute('stripe', set.attributes.stripe);
-      // Mantelschöße und Kilt (4.4B): Gewicht je Punkt von der Hüfte (0) bis zum Knie (1) – sie wehen im Shader mit Lauf und Wind
-      const tails = ids.some((i) => shells[i].kind === 'mantelLang' || shells[i].kind === 'kilt') ? this.tailWeights(body, set, part, shells, ids) : null;
-      if (tails) geo.setAttribute('tailK', tails);
-      // Mantelschöße und Rocksaum hängen an den Federketten (4.6F): Gewichte einmal je Kleidungs-Satz, geteilt
-      const cs = this.chainSkinOf(set, part, shells);
-      if (cs) { geo.setAttribute('skinIndex', cs.skinIndex); geo.setAttribute('skinWeight', cs.skinWeight); }
-      let own_ = false;
-      if (kinds.length > 1) {
-        const l = lists.get(f)!;
-        geo.setIndex(new BufferAttribute(set.attributes.position.count > 65535 ? Uint32Array.from(l) : Uint16Array.from(l), 1));
-        own_ = true;
-      } else geo.setIndex(index);
-      geo.boundingSphere = set.boundingSphere;
-      const mat = finishMat(f as Finish, '#ffffff', { vertexColors: true, rim: 0.8, trim: needTrim, ringel: hasRingel ? 0.035 / scale : 0, unique: !!tails });
-      if (tails) this.flutter(mat, 'tailK', TAIL_GLSL, '-tail');
-      // kleine Tiefenverschiebung: am Saumrand liegt die untere Schicht noch darunter – ihre letzten Millimeter stechen nicht durch
-      mat.polygonOffset = true; mat.polygonOffsetFactor = -1; mat.polygonOffsetUnits = -2;
-      const m = new SkinnedMesh(geo, mat);
-      m.bind(body.skeleton, body.bindMatrix);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      m.userData.ownIndex = own_;
-      m.userData.parts = ids;
-      body.parent!.add(m);
-      // wehende Schöße: keine Tusche-Hülle (sie folgte dem Wind nicht)
-      if (this.outline && !tails) addOutlines(m, 0.7);
-      this.garments.push(m);
-    }
-  }
-
-  /** Ketten-Gewichte eines Kleidungs-Satzes (nur wenn er Mantelschöße oder einen Rock enthält); geteilt über den Satz */
-  private chainSkinOf(set: BufferGeometry, part: BufferAttribute, shells: ResolvedLoadout['shells']) {
-    const lay = this.vroid?.cloth;
-    if (!lay) return null;
-    const kinds = shells.map((s) => s.kind);
-    if (!kinds.includes('mantelLang') && !kinds.includes('kilt')) return null;
-    const ud = set.userData as GarmentSetData & { chainSkin?: ReturnType<typeof chainSkin>; chainKey?: string };
-    const key = kinds.join(',');
-    if (ud.chainKey !== key) {
-      ud.chainSkin = chainSkin(lay, 'tails', set, (i) => { const k = kinds[part.getX(i)]; return k === 'mantelLang' ? CHAIN_SHARE.mantelLang : k === 'kilt' ? CHAIN_SHARE.kilt : 0; });
-      ud.chainKey = key;
-    }
-    return ud.chainSkin ?? null;
-  }
-
-  /** Schalenden bzw. Schärpenbänder: Bänder an den Federketten, Farbe und Oberfläche der Figur */
-  private addRibbon(vb: VroidBase, body: SkinnedMesh, kind: 'scarf' | 'sash', color: string, finish: Finish) {
-    const rg = vb.cloth?.ribbons[kind];
-    if (!rg) return;
-    const src = rg.geo;
-    const geo = new BufferGeometry();
-    for (const name of ['position', 'normal', 'skinIndex', 'skinWeight'] as const) geo.setAttribute(name, src.attributes[name]);
-    geo.setIndex(src.index);
-    geo.boundingSphere = src.boundingSphere;
-    const n = src.attributes.position.count, col = new Float32Array(n * 3), c = new Color(color);
-    for (let i = 0; i < n; i++) c.toArray(col, i * 3);
-    geo.setAttribute('color', new BufferAttribute(col, 3));
-    const mat = finishMat(finish, '#ffffff', { vertexColors: true, rim: 0.8 });
-    const m = new SkinnedMesh(geo, mat);
-    m.bind(body.skeleton, body.bindMatrix);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    m.userData.ownIndex = false;
-    m.userData.parts = [];
-    m.name = `band:${kind}`;
-    body.parent!.add(m);
-    this.garments.push(m);
-  }
-
-  /** Gewicht der Mantelschöße je Punkt (nur Teile der Arten mantelLang/kilt): 0 an der Hüfte, 1 ab dem Knie, im Raum des Körpermodells */
-  private tailWeights(body: SkinnedMesh, set: BufferGeometry, part: BufferAttribute, shells: ResolvedLoadout['shells'], ids: number[]): BufferAttribute | null {
-    const bones = body.skeleton.bones;
-    const bindY = (re: RegExp) => {
-      const i = bones.findIndex((b) => re.test(b.name));
-      if (i < 0) return null;
-      return new Matrix4().copy(body.skeleton.boneInverses[i]).invert().elements[13];
-    };
-    const hipsY = bindY(/J_Bip_C_Hips$/), kneeY = bindY(/J_Bip_L_LowerLeg$/);
-    if (hipsY === null || kneeY === null || hipsY - kneeY < 0.05) return null;
-    const pos = set.attributes.position as BufferAttribute;
-    const n = pos.count;
-    const out = new Float32Array(n);
-    const want = new Set(ids.filter((i) => shells[i].kind === 'mantelLang' || shells[i].kind === 'kilt'));
-    let any = false;
-    for (let i = 0; i < n; i++) {
-      if (!want.has(part.getX(i))) continue;
-      const t = Math.min(1, Math.max(0, (hipsY - 0.04 - pos.getY(i)) / (hipsY - 0.04 - kneeY)));
-      out[i] = t * t * (3 - 2 * t);
-      if (out[i] > 0) any = true;
-    }
-    return any ? new BufferAttribute(out, 1) : null;
-  }
-
-  /** Wind und Schwung für Umhang und Mantelschöße: eigener Wert je Figur (`uCape`, siehe updateCape), Code nach dem Skinning */
-  private flutter(mat: Material, attr: string, glsl: string, key: string) {
-    const U = { value: new Vector4(0, 0, 0.006, 0) };
-    extendToon(mat, key, (sh) => {
-      sh.uniforms.uCape = U;
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', `#include <common>\nattribute float ${attr};\nuniform vec4 uCape;`)
-        .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + glsl);
-    });
-    this.capeU.push(U);
-  }
-
-  /**
-   * 4.6G: leere Ärmel des Schultermantels – Röhren an den Ketten `sleeves` (Form und Gewichte von der Grundfigur, geteilt), Farbe, Oberfläche
-   * und Borte am Aufschlag wie der Mantel; die Innenkappe am Aufschlag ist dunkel (leerer Ärmel). Gleiches Programm wie die übrige Kleidung.
-   */
-  private addSleeves(vb: VroidBase, body: SkinnedMesh, c: NonNullable<ResolvedLoadout['cape']>) {
-    const sg = vb.cloth?.sleeves;
-    if (!sg) return;
-    const src = sg.geo, n = src.attributes.position.count;
-    const geo = new BufferGeometry();
-    // Lage, Gewichte und Saum-Abstand sind geteilt (releaseGarment nimmt sie vor dem Freigeben ab)
-    for (const name of ['position', 'normal', 'skinIndex', 'skinWeight', 'rimD'] as const) geo.setAttribute(name, src.attributes[name]);
-    geo.setIndex(src.index);
-    geo.boundingSphere = src.boundingSphere;
-    const col = new Float32Array(n * 3), trimC = new Float32Array(n * 3), patC = new Float32Array(n * 3), gset = new Float32Array(n * 4);
-    const base = new Color(c.color), dark = base.clone().multiplyScalar(0.22), tc = new Color(c.spec.trim ?? c.spec.patColor), pc = new Color(c.spec.patColor);
-    for (let i = 0; i < n; i++) {
-      (i >= sg.capFrom ? dark : base).toArray(col, i * 3); tc.toArray(trimC, i * 3); pc.toArray(patC, i * 3);
-      // Muster nur auf dem Stoff, Borte am Aufschlag (rimD = Abstand zum Aufschlag)
-      gset[i * 4] = i >= sg.capFrom ? 0 : c.spec.pattern; gset[i * 4 + 1] = c.spec.patSize; gset[i * 4 + 2] = c.spec.trimW; gset[i * 4 + 3] = c.spec.trimStyle;
-    }
-    geo.setAttribute('color', new BufferAttribute(col, 3));
-    geo.setAttribute('trimC', new BufferAttribute(trimC, 3));
-    geo.setAttribute('patC', new BufferAttribute(patC, 3));
-    geo.setAttribute('gset', new BufferAttribute(gset, 4));
-    const mat = finishMat(c.spec.finish, '#ffffff', { vertexColors: true, rim: 0.8, trim: true });
-    const m = new SkinnedMesh(geo, mat);
-    m.bind(body.skeleton, body.bindMatrix);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    m.userData.ownIndex = false;
-    m.userData.parts = [];
-    m.userData.socket = 'shouldersCoat';
-    m.name = 'band:sleeves';
-    body.parent!.add(m);
-    this.garments.push(m);
-  }
-
-  /** Umhang als eigenes Netz am Skelett (Form und Gewichte kommen von der Grundfigur, Farbe und Borte von der Figur) */
-  private addCape(vb: VroidBase, body: SkinnedMesh, c: NonNullable<ResolvedLoadout['cape']>, overCoat = false) {
-    const g0 = vb.cape(c.len, overCoat, !!c.drape, c.cut ?? 'glatt');
-    if (!g0) return;
-    const n = g0.attributes.position.count;
-    const geo = new BufferGeometry();
-    for (const name of ['position', 'normal', 'skinIndex', 'skinWeight', 'rimD', 'capeK'] as const) geo.setAttribute(name, g0.attributes[name]);
-    // Umhang an den Federketten (4.6F): Gewichte einmal je Umhang-Form, geteilt
-    const lay = vb.cloth;
-    if (lay) {
-      const ud = g0.userData as { chainSkin?: ReturnType<typeof chainSkin> };
-      if (ud.chainSkin === undefined) ud.chainSkin = chainSkin(lay, 'cape', g0, () => CHAIN_SHARE.cape);
-      if (ud.chainSkin) { geo.setAttribute('skinIndex', ud.chainSkin.skinIndex); geo.setAttribute('skinWeight', ud.chainSkin.skinWeight); }
-    }
-    geo.setIndex(g0.index);
-    geo.boundingSphere = g0.boundingSphere;
-    const col = new Float32Array(n * 3), trimC = new Float32Array(n * 3), patC = new Float32Array(n * 3), gset = new Float32Array(n * 4);
-    const base = new Color(c.color), tc = new Color(c.spec.trim ?? c.spec.patColor), pc = new Color(c.spec.patColor);
-    for (let i = 0; i < n; i++) {
-      base.toArray(col, i * 3); tc.toArray(trimC, i * 3); pc.toArray(patC, i * 3);
-      gset[i * 4] = c.spec.pattern; gset[i * 4 + 1] = c.spec.patSize; gset[i * 4 + 2] = c.spec.trimW; gset[i * 4 + 3] = c.spec.trimStyle;
-    }
-    geo.setAttribute('color', new BufferAttribute(col, 3));
-    geo.setAttribute('trimC', new BufferAttribute(trimC, 3));
-    geo.setAttribute('patC', new BufferAttribute(patC, 3));
-    geo.setAttribute('gset', new BufferAttribute(gset, 4));
-    // eigenes Material je Umhang: Wehen und Schwingen laufen über Werte, die diese Figur setzt (siehe update); der Zusatz überlebt die
-    // Effekt-Kopien (extendToon), sonst hörte der Umhang nach dem ersten Treffer auf zu wehen
-    const mat = finishMat(c.spec.finish, '#ffffff', { vertexColors: true, rim: 0.8, trim: true, unique: true }) as MeshToonMaterial;
-    this.flutter(mat, 'capeK', CAPE_GLSL, '-cape');
-    const m = new SkinnedMesh(geo, mat);
-    m.bind(body.skeleton, body.bindMatrix);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    m.userData.ownIndex = false;
-    m.userData.parts = [];
-    body.parent!.add(m);
-    this.garments.push(m);
-  }
-
-  /** Umhang-Schwingung: gemessen an der Bewegung der Hüfte (m/s), geglättet */
-  private capeU: { value: Vector4 }[] = [];
-  private capeT = 0;
-  private capeFlow = 0;
-  private capeLast = new Vector3();
-  private capeHas = false;
-  private updateCape(dt: number) {
-    if (!this.capeU.length || dt <= 0) return;
-    this.capeT += dt;
-    const hp = this.bones.hips.getWorldPosition(tmpA);
-    const sp = this.capeHas ? Math.min(8, Math.hypot(hp.x - this.capeLast.x, hp.z - this.capeLast.z) / dt) : 0;
-    this.capeLast.copy(hp);
-    this.capeHas = true;
-    this.capeFlow += (Math.min(1, sp / 4) - this.capeFlow) * Math.min(1, dt * 5);
-    const f = this.capeFlow;
-    // Schwung und Wind kommen seit 4.6F aus den Federketten; der Shader legt nur noch feine Wellen im Stoff darüber
-    const chained = !!this.vroid?.cloth;
-    if (chained) for (const u of this.capeU) u.value.set(0, 0, 0.003 + f * 0.007, this.capeT * (1.3 + f * 3));
-    else for (const u of this.capeU) u.value.set(0.015 + f * 0.17, Math.sin(this.capeT * 1.1) * 0.01 * (1 - f * 0.5), 0.005 + f * 0.022, this.capeT * (1.3 + f * 3));
   }
 
   /** Hüllkugel aller Netze der Figur: folgt der Hüfte (siehe CULL_RADIUS) */
@@ -1160,33 +505,11 @@ export class Character {
     if (this.cullOn) this.cull.center.copy(this.bones.hips.position).applyMatrix4(this.cullM);
   }
 
-  private worn: GarmentKind[] = [];
-  /** Mantel, Jacke oder Uniformrock über den Armen (entspannte Arme halten etwas Abstand) */
-  private get coatOn() { return this.worn.includes('mantelLang') || this.worn.includes('mantelKurz') || this.worn.includes('jacke') || this.worn.includes('uniform'); }
-  private wornPart: BufferAttribute | null = null;
 
   /** Für das Prüfwerkzeug (audit.ts): alle gezeichneten Schichten von innen nach außen */
   auditLayers(): AuditLayer[] {
     // Frisuren mit freigegebenen CPU-Kopien (heroKit `freeAfterUpload`) haben keine lesbaren Eckpunkte mehr
-    if (this.hero) return this.heroDress.meshes.filter((m) => !m.geometry.userData.cpuFree).map((m, i) => ({ name: `hero${i}`, level: i === 0 ? 0 : 1, mesh: m }));
-    const vb = this.vroid;
-    if (!vb) return [];
-    const out: AuditLayer[] = [];
-    this.rig.traverse((o) => {
-      const m = o as SkinnedMesh;
-      const i = m.userData.vroidPart as number | undefined;
-      if (!m.isSkinnedMesh || i === undefined || !m.visible) return;
-      const p = vb.parts[i];
-      if (p.slot === 'skin' && /^Body/.test(p.name)) out.push({ name: 'haut', level: 0, mesh: m });
-      else if (p.slot === 'top') out.push({ name: 'grundhemd', level: 1, mesh: m });
-      else if (p.slot === 'shoes') out.push({ name: 'grundschuhe', level: 1, mesh: m });
-    });
-    if (this.wornPart) for (const g of this.garments) for (const id of (g.userData.parts as number[]) ?? []) out.push({ name: this.worn[id], level: GARMENT_LEVEL[this.worn[id]], mesh: g, part: { attr: this.wornPart, id } });
-    // Modelle aus Blender: je Rolle eine Schicht
-    for (const g of this.garments) if (g.userData.glbModel) out.push({ name: g.name, level: g.userData.glbLevel as number, mesh: g });
-    // Reihenfolge innen → außen
-    out.sort((a, b) => a.level - b.level);
-    return out;
+    return this.heroDress.meshes.filter((m) => !m.geometry.userData.cpuFree).map((m, i) => ({ name: `hero${i}`, level: i === 0 ? 0 : 1, mesh: m }));
   }
 
   /** Aussehen ändern (baut die Figur neu) */
@@ -1201,11 +524,6 @@ export class Character {
       if (hb !== this.hero) { this.initHero(hb, look); this.play('idle', { fade: 0.01 }); }
       else this.applyHeroLook(look);
       return;
-    }
-    if (this.assets.vroid) {
-      const vb = isFemale(look) ? this.assets.vroid.female : this.assets.vroid.male;
-      if (vb !== this.vroid) { this.initVroid(vb, look); this.play('idle', { fade: 0.01 }); }
-      else this.applyVroidLook(look);
     }
   }
 
@@ -1225,7 +543,7 @@ export class Character {
     name = this.resolveClip(name);
     let a = this.actions.get(name);
     if (!a) {
-      const clip = isMc(name) ? this.hero?.mocap?.get(name) ?? null : this.hero ? this.hero.clip(name) : this.vroid ? this.vroid.clip(name) : this.assets.clips.get(name);
+      const clip = isMc(name) ? this.hero?.mocap?.get(name) ?? null : this.hero ? this.hero.clip(name) : this.assets.clips.get(name);
       if (!clip) return null;
       a = this.mixer.clipAction(clip);
       this.actions.set(name, a);
@@ -1817,7 +1135,8 @@ export class Character {
       // (beim Wechsel zwischen zwei Stand-Clips bleiben sie fest: sonst lösten sie sich kurz und rasteten mitten in der Gewichtsverlagerung
       // des neuen Clips bis 9 cm daneben wieder ein)
       rx.pinWant = cur && PIN_CLIP.test(this.currentName) && (rx.pinWant > 0.5 || cur.getEffectiveWeight() > 0.97) ? 1 : 0;
-      rx.coatOn = this.coatOn;
+      // 4.9.8b-MemOpt: Hero-Kleidung meldet keinen Mantel über den Armen (das tat nur der entfernte VRoid-Pfad)
+      rx.coatOn = false;
       { const f = this.heroDress.inf; rx.bulk = Math.max(0, f[0]) + 0.5 * Math.max(0, f[5]) + 0.4 * Math.max(0, f[2]); }
       // Gang: Oberkörper etwas aufrechter als im Clip (vorher als eigene Neigung, jetzt im Rig)
       rx.extraPitch = this.gaitPitch;
@@ -1831,7 +1150,6 @@ export class Character {
     }
     this.syncCull();
     this.stepSabreAnim(dt);
-    this.updateCape(dt);
     if (this.lamp) {
       // die Laterne pendelt leicht, beim Gehen stärker
       const lt = performance.now() * 0.001 + this.lampPhase;
@@ -1974,8 +1292,8 @@ export class Character {
     const o = this.sockets.node(side === 'r' ? 'mainHand' : 'offHand')?.children[0] ?? null;
     const id = (o?.userData.hipScab as HeroWeaponId | undefined) ?? null;
     let sc = this.hipScab[side];
-    if (sc && (sc.userData.heroScab !== id || !(this.vroid || this.hero))) { sc.removeFromParent(); disposeObject(sc); sc = this.hipScab[side] = null; }
-    if (!id || !(this.vroid || this.hero)) return;
+    if (sc && (sc.userData.heroScab !== id || !this.hero)) { sc.removeFromParent(); disposeObject(sc); sc = this.hipScab[side] = null; }
+    if (!id || !this.hero) return;
     if (!sc) {
       sc = heroScabbardOf(id);
       if (!sc) return;
@@ -2003,7 +1321,7 @@ export class Character {
 
   /** Hüft-Laterne auf die freie Hüfte: links, solange dort weder Schild, Säbel- noch Klingenscheide hängt (sonst rechts, bei zwei Scheiden hinten) */
   private placeLamp() {
-    if (!this.lamp || !(this.vroid || this.hero)) return;
+    if (!this.lamp || !this.hero) return;
     const l = this.sockets.node('offHand')?.children[0] ?? this.sheath?.items.find((it) => it.side === 'l')?.obj ?? null;
     const r = this.sockets.node('mainHand')?.children[0] ?? this.sheath?.items.find((it) => it.side === 'r')?.obj ?? null;
     const leftBusy = !!l?.userData.wide || !!this.scabbard || !!this.hipScab.r;
@@ -2057,7 +1375,7 @@ export class Character {
   private fitScabbard() {
     // 4.9.5b: Platzhalter des Meshy-Säbels (Kit lädt noch): keine Scheide, schon gar nicht die alte Rollen-Scheide
     const want = !!this.sockets.node('mainHand')?.children[0]?.userData.heroWant;
-    if (!this.sabre || want || !(this.vroid || this.hero)) {
+    if (!this.sabre || want || !this.hero) {
       if (this.scabbard) { this.scabbard.removeFromParent(); disposeObject(this.scabbard); this.scabbard = null; }
       return;
     }
@@ -2360,9 +1678,7 @@ export class Character {
 
   /** Abstand der Rückenwaffe zum Rücken: äußerste getragene Schicht am Oberkörper */
   private sheathClear() {
-    let c = SHEATH.clear.haut;
-    for (const k of this.worn) c = Math.max(c, SHEATH.clear[k === 'kuerass' ? 'ruestung' : k] ?? 0);
-    return c;
+    return SHEATH.clear.haut;
   }
 
   /** Figur entfernen und alles freigeben, was nur ihr gehört (Kleidung, Hut, Waffen, Skelett-Daten) */
@@ -2468,24 +1784,7 @@ const _tuneE = new Euler();
 /** wiederverwendete Rechenobjekte der Scheiden-Regie (keine Speicheranforderung je Bild) */
 const _sab = { P: new V3(), PA: new V3(), PB: new V3(), SA: new V3(), SB: new V3(), Q: new Quaternion(), QA: new Quaternion(), QB: new Quaternion(), M: new Matrix4(), MI: new Matrix4(), C: new Color() };
 
-/**
- * Geometrie freigeben, die ihre Punktdaten mit der Grundfigur teilt: nur was der Figur allein gehört.
- * Die geteilten Puffer werden vorher abgehängt (dispose() gäbe sonst deren Grafikspeicher frei); die Dreiecksliste
- * bleibt nur dran, wenn sie verworfen ist und mit freigegeben werden soll.
- */
-function releaseShared(g: BufferGeometry, freeIndex: boolean, own: string[] = []) {
-  for (const name of Object.keys(g.attributes)) if (!own.includes(name)) g.deleteAttribute(name);
-  if (!freeIndex) g.setIndex(null);
-  g.dispose();
-}
 
-/** Kleidung teilt Lage, Gewichte und Dreiecksliste: nur die eigenen Farben freigeben */
-function releaseGarment(m: SkinnedMesh, freeIndex: boolean) {
-  const g = m.geometry;
-  for (const name of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight', 'stripe', 'rimD', 'capeK']) g.deleteAttribute(name);
-  if (!freeIndex) g.setIndex(null);
-  disposeObject(m);
-}
 
 /** Figur samt Skelett-Texturen (eine je Klon) freigeben; geteilte Netze der Grundfigur bleiben */
 function disposeRig(root: Object3D) {

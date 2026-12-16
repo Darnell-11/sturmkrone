@@ -85,6 +85,7 @@ let mmoHolderN = 0;
 const mmoHolder = (c: object): string => { let k = mmoHolders.get(c); if (!k) { k = `mmo:${mmoHolderN++}`; mmoHolders.set(c, k); } return k; };
 import { TownFolk } from '../life/townFolk';
 import { IslandLife } from '../life/islandLife';
+import { lifePauseNext } from '../life/lifeRules';
 import { IslandWildlife } from '../life/islandWildlife';
 import { faunaState, type FaunaState } from '../life/lifeRules';
 import { weatherMode } from '../life/npcSchedule';
@@ -135,7 +136,7 @@ import { UltimateCinematics, kickDirection, makeAnchors, makeCam, reachTarget, t
 import { sightGridHit, sightGridOf } from '../graphics/sightGrid';
 import { CataclysmFx } from '../combat/cataclysmFx';
 import { loadVfxMeshes, vfxMeshesReady } from '../graphics/vfxMeshes';
-import { BOSS_MODELS, streamGearModels } from '../entities/character/gear/glbGear';
+import { streamGearModels } from '../entities/character/gear/glbGear';
 import { AnimeVfxForge, bu } from '../graphics/animeVfxForge';
 import { CataclysmDirector } from './cataclysmDirector';
 import { createFighter, type FighterState } from '../combat/actionCombatEngine';
@@ -6115,13 +6116,10 @@ export class SeaWorld {
   }
   private vfxP: Promise<void> | null = null;
 
-  /** Kino-Effekt-Netze und Raid-Boss-Modelle – 4.9.7a: erst im Welt-Ladebildschirm (`Game.awaitWarm`), nie mehr hinter dem Hauptmenü */
+  /** Kino-Effekt-Netze – 4.9.7a: erst im Welt-Ladebildschirm (`Game.awaitWarm`); Boss-Modelle seit 4.9.8b-MemOpt nur auf Abruf (`ON_DEMAND_MODELS`) */
   streamDeferred(): Promise<void> {
     if (this.deferred) return this.deferred;
-    this.deferred = Promise.all([
-      this.streamVfx(),
-      streamGearModels(BOSS_MODELS, 'raid'),
-    ]).then(() => {}, (e) => { console.warn('Nachladen nach dem Hauptmenü unvollständig', e); });
+    this.deferred = this.streamVfx().then(() => {}, (e) => { console.warn('Nachladen nach dem Hauptmenü unvollständig', e); });
     return this.deferred;
   }
 
@@ -6835,16 +6833,32 @@ export class SeaWorld {
   }
 
   private readonly noOthers = new Float32Array(5);
+  /** 4.9.8b-MemOpt: Pause des Insellebens auf hoher See (Zustand und Zähler für Prüfungen) */
+  readonly lifePause = { paused: false, shore: 0, resumes: 0 };
   private readonly lifeLv = { market: 1, hammer: 1, gulls: 1, tavern: 0.4 };
   private updateNpcs(dt: number) {
     const p = this.mode === 'foot' && this.foot ? this.npcTmp.set(this.foot.x, this.foot.y, this.foot.z) : null;
     const sp = p && this.foot ? this.foot.speed : 0;
     const cam = this.camera.position;
-    if (this.townLife) {
+    // 4.9.8b-MemOpt: weiter als 400 m vor der Küste von Ankerglück ruhen Bewohner und Tiere (Animation, Wege, KI); ab 380 m geht es nahtlos
+    // nach der jetzigen Weltzeit weiter (`IslandLife.resume`). Die Insel bleibt angeheftet: kein Neuladen bei der Rückkehr.
+    const home = this.townLife ? this.ground.islands[0] : null;
+    if (home) {
+      const shore = Math.hypot(this.x - home.x, this.z - home.z) - home.r;
+      const was = this.lifePause.paused;
+      this.lifePause.shore = shore;
+      this.lifePause.paused = lifePauseNext(was, shore);
+      if (was && !this.lifePause.paused) {
+        this.lifePause.resumes++;
+        this.townLife!.resume(this.env.time, this.env.weather.target, this.env.weather.p.fury ?? 0);
+      }
+    }
+    const paused = this.lifePause.paused;
+    if (this.townLife && !paused) {
       this.townLife.update(dt, this.env.time, this.env.weather.target, this.env.weather.p.fury ?? 0, p, sp, cam);
       audio.setLife(this.townLife.audio(this.env.time, this.lifeLv));
     }
-    this.wildlife?.update(dt, this.env.time, this.env.weather.target, this.env.weather.p.fury ?? 0, p, sp, this.ship ? this.ship : null, cam);
+    if (!paused) this.wildlife?.update(dt, this.env.time, this.env.weather.target, this.env.weather.p.fury ?? 0, p, sp, this.ship ? this.ship : null, cam);
     // Möwen der übrigen See folgen demselben Wetter-Tor (Orkan: keine, Sturm: wenige und tief)
     if (this.life) {
       const f = faunaState(this.env.time, weatherMode(this.env.weather.target, this.env.weather.p.fury ?? 0), this.faunaSt);

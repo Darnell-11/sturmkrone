@@ -155,8 +155,6 @@ export function forgeUpgrade(kinds: readonly ForgeKind[] = TERRAIN_2K_KINDS, siz
   });
 }
 
-/** Ist ein Satz schon gebaut? (ohne ihn zu bauen) */
-export const forgeReady = (kind: ForgeKind): boolean => cache.has(kind);
 
 /**
  * Alle Sätze EINMAL beim Start bereitstellen (vor dem Aufbau der Welt): was die Worker schon gerechnet haben (`forgeStart`), wird nur übernommen,
@@ -203,8 +201,6 @@ export function forgeStart(size: number): Promise<number> {
   });
 }
 
-/** Größe, mit der neue Sätze gebaut werden */
-export const forgeSize = (): number => defaultSize;
 
 // ---------- 4.7D: Oberflächen der „Schwarzen Krone“ (Kapitän Schwarzbarts Flaggschiff) ----------
 

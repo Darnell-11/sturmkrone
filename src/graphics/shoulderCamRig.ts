@@ -10,7 +10,6 @@
 // Rollen) und für die Seekamera (Achterdeck-Versatz und Sichtfeld am Steuerrad).
 
 export type CamStage = 'explore' | 'melee' | 'deckBattle' | 'helm';
-export const CAM_STAGE_IDS: readonly CamStage[] = ['explore', 'melee', 'deckBattle', 'helm'];
 
 export interface CamStageSpec {
   label: string;

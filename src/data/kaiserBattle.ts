@@ -8,7 +8,7 @@
 //             greift mit Auren an. Kein Treffer nimmt ihm mehr als `KAISER.bossHitCap` seiner Lebenspunkte (Anti-One-Shot, data/balanceConfig.ts).
 //             Nach dem Sieg ruht die Zitadelle 45 Minuten Spielzeit (im Spielstand gesichert), dann stehen Flotte, Bastionen und Garde wieder.
 import { KAISER_BOSS_HIT_CAP } from './balanceConfig';
-import { KAISER_IDS, KAISER_LEVEL, KAISER_SPEC_BY_ID, isKaiserId, type KaiserId } from './kaiserIslands';
+import { KAISER_LEVEL, KAISER_SPEC_BY_ID, isKaiserId, type KaiserId } from './kaiserIslands';
 import type { GoodId } from './economy';
 import type { PowerId } from './factions';
 import { EA, type EnemyDef } from './combat';
@@ -281,5 +281,3 @@ export function rollKaiserLoot(id: KaiserId, first: boolean, rnd: () => number):
   };
 }
 
-/** Alle Kaiser in fester Reihenfolge (Karte, Tests) */
-export const KAISER_ORDER = KAISER_IDS;

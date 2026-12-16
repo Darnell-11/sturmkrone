@@ -17,8 +17,6 @@ export type WorldEventKind =
   // Phase 4.5C: interaktive Begegnungen zu Wasser und an Land
   | 'schiffbruch' | 'schmuggler' | 'schatzjagd' | 'nachschub';
 export const WORLD_EVENT_KINDS: readonly WorldEventKind[] = ['schatzgaleone', 'blockade', 'treibgut', 'weltboss', 'schiffbruch', 'schmuggler', 'schatzjagd', 'nachschub'];
-/** Die vier interaktiven Begegnungen der Phase 4.5C (Entscheidung des Spielers, eigene Belohnungen) */
-export const ENCOUNTER_KINDS: readonly WorldEventKind[] = ['schiffbruch', 'schmuggler', 'schatzjagd', 'nachschub'];
 
 /**
  * Signal am Horizont, an dem man ein Ereignis von weitem erkennt. Seit 4.5C: rote Notruf-Fackeln (Schiffbrüchige), violett-goldene Leuchtraketen

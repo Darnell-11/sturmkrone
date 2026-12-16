@@ -2,7 +2,7 @@
 // Garderobe. Rein (ohne three.js, ohne DOM) – der Editor baut daraus nur noch HTML.
 import type { ActionStyleId } from './actionKit';
 import type { StyleId } from './animations';
-import type { CharacterLook, Gender } from './characterParts';
+import type { CharacterLook } from './characterParts';
 import { HERO_SLIDERS, decodeShape, encodeShape } from './heroWear';
 
 /**
@@ -95,5 +95,3 @@ export const WARDROBE_SUBS: readonly { id: WardrobeSub; label: string }[] = [
   { id: 'stiefel', label: 'Stiefel' }, { id: 'umhaenge', label: 'Umhänge' }, { id: 'zubehoer', label: 'Zubehör' },
 ];
 
-/** Geschlecht eines Aussehens (ohne Abhängigkeit auf genderOf: hier zählt nur das Feld) */
-export const sexOf = (look: Pick<CharacterLook, 'gender'>): Gender => (look.gender === 'female' ? 'female' : 'male');

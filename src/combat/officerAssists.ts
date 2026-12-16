@@ -11,7 +11,6 @@
 import type { CrewRole } from '../data/crew';
 
 export type AssistId = 'sperrfeuer' | 'orkan' | 'sturmhorn';
-export const ASSIST_IDS: readonly AssistId[] = ['sperrfeuer', 'orkan', 'sturmhorn'];
 
 /** Stärkung der eigenen Trupps (Sturmhorn): Dauer, Schaden, erlittener Schaden, Tempo, Heilung (Anteil) */
 export interface RallySpec { dur: number; dmg: number; taken: number; speed: number; heal: number }

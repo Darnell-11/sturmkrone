@@ -9,7 +9,7 @@ import {
 } from '../data/actionStyles';
 import { ACTION_STYLE_IDS, H0, type HitStatus } from '../data/actionKit';
 import { SKYFALL_ULTIMATE } from '../data/cataclysms';
-import { NODE_BY_ID, TREE_BY_ID, isCombatTree, type FxKey, type MutStep, type TalentTreeId } from '../data/talentTrees';
+import { TREE_BY_ID, isCombatTree, type FxKey, type MutStep, type TalentTreeId } from '../data/talentTrees';
 import { TALENT_CAP, softCap } from '../data/balanceConfig';
 import { capFx, formFloor, fxSums, type FxSums, type TalentSave } from '../core/talentRules';
 import type { FajiArtId } from '../data/fajiArts';
@@ -316,17 +316,3 @@ export function buildTalentCombat(t: TalentSave, fajiArt: FajiArtId | null, cls:
   return { key: `${talentKey(t, fajiArt)}|${cls?.key ?? '-'}`, styles, moves, reach, params, cosmic, useCosmic: !!cosmic && t.ult === 'kosmos' };
 }
 
-/** Kurzbeschreibung der Mutation einer Technik (Anzeige): welche Bausteine wirken */
-export function mutationText(nodeId: string): string {
-  const n = NODE_BY_ID[nodeId];
-  if (!n?.mut) return '';
-  const name: Record<MutStep['kind'], (v: number) => string> = {
-    waves: (v) => (v >= 2 ? 'Dreifach-Welle' : 'Doppelwelle'), air: () => 'auch in der Luft', airExec: (v) => `Luft-Hinrichtung +${Math.round(v * 100)} %`,
-    chase: () => 'Auto-Verfolgung', reach: (v) => `Reichweite +${Math.round(v * 100)} %`, cd: (v) => `Abklingzeit −${Math.round(v * 100)} %`,
-    launch: () => 'schleudert hoch', vortex: () => 'Sog', chain: (v) => `Kettenblitz +${v}`, proj: (v) => `+${v} Geschoss${v > 1 ? 'e' : ''}`,
-    pierce: () => 'durchbohrend', status: () => 'Element-Zustand', dmg: (v) => `Schaden +${Math.round(v * 100)} %`,
-  };
-  const a = n.mut.add.map((s) => name[s.kind](s.v)).join(', ');
-  const b = n.mut.perRank.map((s) => name[s.kind](s.v)).join(', ');
-  return b ? `${a}; je weiterem Rang ${b}` : a;
-}

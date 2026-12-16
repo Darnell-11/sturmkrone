@@ -121,8 +121,6 @@ export function aiMayRam(a: { aiState?: string; hullTier: number; disabled: bool
   return a.aiState === 'RAM_CHARGE' && a.hullTier >= RAM_MIN_TIER && !a.disabled && !b.disabled;
 }
 
-/** Tempo nach dem Stoß: der Rammer verliert viel Fahrt, das Ziel etwas */
-export const ramSlow = (ram: boolean) => ({ rammer: RAM.rammerSlow, target: RAM.targetSlow, ram });
 
 // ---------- Deck-Drehbassen ----------
 

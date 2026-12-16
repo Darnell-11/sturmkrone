@@ -97,7 +97,6 @@ export type ConvoyNotice =
 // ---------- Hilfen ----------
 
 const freighterOf = (c: ConvoyState): SeaShipRec | undefined => c.ships.find((s) => s.role === 'frachter');
-export const convoyFreighter = freighterOf;
 
 /** Stufe eines Konvois aus der Gefahr der Strecke (erste Gegnerstufe des Bandes + 1) */
 export const convoyLevel = (t: DangerTier): number => DANGER[t].levelMin + 1;

@@ -196,7 +196,6 @@ export function loadFaceTex(sex: Gender): Promise<Texture | null> {
   }
   return p;
 }
-export function faceTexReady(sex: Gender): Texture | null | undefined { return faceDone.get(sex); }
 
 /** 4.9.5b: anisotrope Filterung der Hero-Karten (Höchstwert der Grafikkarte, vom Spiel gesetzt) */
 let heroAniso = 8;

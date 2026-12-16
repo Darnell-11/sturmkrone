@@ -350,7 +350,9 @@ describe('Blender-Effekt-Netze und Figuren-Schatten', () => {
   it('kleine und durchscheinende Gesichtsteile werfen keinen Schatten (Schwelle 0,18 m)', () => {
     const src = readFileSync(new URL('../src/entities/character/character.ts', import.meta.url), 'utf-8');
     expect(src).toContain('export const FACE_SHADOW_MIN_R = 0.18;');
-    expect(src).toContain('< FACE_SHADOW_MIN_R) { m.castShadow = false; m.userData.faceDetail = true; }');
+    // 4.9.8b-MemOpt: die Regel galt den einzelnen Gesichtsnetzen der VRoid-Figur (Pfad entfernt); Hero-Figuren malen Augen, Brauen und Mund
+    // auf die Gesichtshaut (heroFace) und haben keine eigenen Gesichtsnetze mehr
+    expect(src).not.toContain('initVroid');
     // entfernte Figuren zeichnen diese Teile gar nicht (Renderer.shadowLod)
     expect(readFileSync(new URL('../src/render/renderer.ts', import.meta.url), 'utf-8')).toContain('export const FACE_DETAIL_RANGE = 24;');
     void Vector3;

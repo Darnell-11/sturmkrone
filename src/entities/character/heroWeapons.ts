@@ -62,8 +62,6 @@ export function heroStyleOf(id: HeroWeaponId): StyleId {
   }
 }
 
-/** Marken einer Waffe im Raum der Handhalterung (m): Lichtschweif, Klinge, Scheidenmündung, Stichblatt, Knauf, Länge */
-export interface HeroBladeMarks { trailBase: [number, number, number]; trailTip: [number, number, number]; mouth: [number, number, number]; bladeLen: number; guardY: number; pommelY: number }
 interface HeroMarks { kind?: 'blade' | 'staff' | 'prop'; trailBase?: [number, number, number]; trailTip?: [number, number, number]; mouth?: [number, number, number]; bladeLen?: number; guardY?: number; pommelY?: number; len?: number; topY?: number; bottomY?: number; size?: [number, number, number] }
 
 interface HeroKit { id: HeroWeaponId; roles: Map<string, BufferGeometry>; scabbard: BufferGeometry | null; col: Texture; nrm: Texture; orm: Texture; marks: HeroMarks; texSize: number }
@@ -76,9 +74,6 @@ const TEX_SIZE: Partial<Record<HeroWeaponId, number>> = { w_saebel: 2048, w_lang
 
 /** Ist die Waffe geladen? */
 export const heroWeaponReady = (id: HeroWeaponId): boolean => kits.has(id);
-/** Ist der Meshy-Säbel geladen? (sonst hält die Figur einen leeren Platzhalter, bis das Säbel-Kit da ist) */
-export const heroSabreReady = (): boolean => kits.has('w_saebel');
-export const heroSabreMarks = (): HeroBladeMarks | null => (kits.get('w_saebel')?.marks as HeroBladeMarks | undefined) ?? null;
 
 /**
  * Lage der Waffe in der Hand (Raum der Handhalterung: +Y quer aus der Faust, Bügel/Knöchel −X; Grad, Meter). Klingen und Stäbe liegen schon im
@@ -258,10 +253,6 @@ export function heroPlaceholder(id: HeroWeaponId, look: { blade: string; glow?: 
   return g;
 }
 
-/** Säbel der Spielfigur (null, solange die Dateien nicht geladen sind): Klinge mit Rolle `steel` (Klingen-Leuchten), Gefäß, Schweif-Marken */
-export function heroSabreFor(look: { blade: string; glow?: boolean }): Group | null {
-  return heroWeaponFor('w_saebel', look, 'r');
-}
 
 /** Meshy-Waffe für eine Hand (null, solange sie nicht geladen ist) */
 export function heroWeaponFor(id: HeroWeaponId, look: { blade: string; glow?: boolean }, side: 'r' | 'l'): Group | null {

@@ -1,7 +1,7 @@
 // Wandernde Wetterzellen (Phase 4.3C): Gewitterfronten, Nebelbänke und Flauten ziehen langsam über die Sektoren und ersetzen das einheitliche
 // Globalwetter. Rein, deterministisch, JSON-tauglich (Zustand steht in `WorldEventState.cells`); die Darstellung (Wolkentürme, Nebelwände) baut
 // world/worldEventView.ts, die Wirkung auf Himmel, Seegang, Wind und Sicht mischt `Weather.cell` ein (world/weather.ts).
-import { WEATHER_CELL_DEFS, WEATHER_CELLS, type CellParams, type WeatherCellKind } from '../data/seaEvents';
+import { WEATHER_CELL_DEFS, WEATHER_CELLS, type WeatherCellKind } from '../data/seaEvents';
 import { smoothstep } from '../core/mathUtil';
 
 export interface WeatherCell {
@@ -43,8 +43,6 @@ export function strongestCell(cells: readonly WeatherCell[], x: number, z: numbe
   return out;
 }
 
-/** Wetterwerte einer Zellenart (Kern) */
-export const cellParams = (kind: WeatherCellKind): CellParams => WEATHER_CELL_DEFS[kind].params;
 
 /** Faktor auf die Fahrt an (x, z): Flauten bremsen (im Kern auf `speedK`), Gewitter kaum */
 export function cellSpeedK(s: CellSample): number {

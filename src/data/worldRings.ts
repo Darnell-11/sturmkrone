@@ -1,12 +1,11 @@
 // Die fünf konzentrischen Meeres-Ringe der offenen Welt (Phase 4.3B, seit 4.5C fünf statt vier). Reine Daten und Rechnung (ohne three.js, JSON-tauglich).
 // Die fünf Kuchenstücke der Mächte (data/factions.ts, je 72°) laufen quer durch alle Ringe; die Ringe bestimmen Gefahr und Charakter des Meeres,
 // die Kuchenstücke den Besitz. Die Gefahrenstufen selbst (Meter je Stufe, Gegnerwerte) stehen in data/balanceConfig.ts.
-import { DANGER, DANGER_BANDS_M, dangerOfDistance, type DangerTier } from './balanceConfig';
+import { DANGER, dangerOfDistance, type DangerTier } from './balanceConfig';
 import { PLAYABLE_RADIUS } from './world';
 import { SECTORS, type PowerId } from './factions';
 
 export type RingId = 1 | 2 | 3 | 4 | 5;
-export const RING_IDS: readonly RingId[] = [1, 2, 3, 4, 5];
 
 export interface RingDef {
   ring: RingId;
@@ -65,8 +64,6 @@ export function outerSeaLevel(dist: number): number {
   return Math.max(lv, DANGER[tier].levelMin);
 }
 
-/** Meter, an denen eine Gefahrenstufe beginnt (für Karten und Tests) */
-export const dangerFrom = (t: DangerTier): number => DANGER_BANDS_M[t][0];
 
 // ---------- Ring 5: Bauplätze der Kaiser-Zitadellen (Phase 4.5D) ----------
 
@@ -89,8 +86,3 @@ export const KAISER_SITES: readonly KaiserSiteDef[] = SECTORS.map((s) => {
   };
 });
 
-/** Liegt ein Punkt (mit Radius) im Sperrgebiet eines Kaiser-Bauplatzes? */
-export function inKaiserSite(x: number, z: number, r = 0): boolean {
-  for (const k of KAISER_SITES) if (Math.hypot(x - k.x, z - k.z) < k.clear + r) return true;
-  return false;
-}

@@ -27,12 +27,11 @@ import { createSave } from '../src/core/save/types';
 
 const ROOT = resolve(__dirname, '..', 'public', 'assets', 'characters');
 
-/** JSON-Block einer .glb-Datei */
+/** JSON-Block einer .glb-Datei – 4.9.8b-MemOpt: die VRoid-Modelle sind gelöscht, ihr Skelett und die Morph-Namen liegen als Auszug in tests/fixtures */
 function glbJson(file: string): { nodes: { name?: string; translation?: number[]; rotation?: number[]; scale?: number[]; children?: number[] }[]; scenes: { nodes: number[] }[]; meshes?: { name?: string; primitives: { extras?: { targetNames?: string[] } }[] }[] } {
-  const buf = readFileSync(file);
-  const len = buf.readUInt32LE(12);
-  return JSON.parse(buf.subarray(20, 20 + len).toString('utf8'));
+  return JSON.parse(readFileSync(file, 'utf8'));
 }
+const vroidFixture = (f: string) => resolve(__dirname, 'fixtures', `vroid_${f}.json`);
 
 /** Skelett der Anime-Grundfigur aus den Knoten der Datei (ohne Netze – die Lage steht im JSON-Block), aufbereitet wie in VroidBase */
 function vroidTemplate(file: string, height: number) {
@@ -92,7 +91,7 @@ describe('Sockets am bewegten Skelett (4.6F)', () => {
   let clips: AnimationClip[] = [];
   let ctx: RetargetCtx;
   beforeAll(async () => {
-    template = vroidTemplate(resolve(ROOT, 'vroid', 'base_male.glb'), 1.74);
+    template = vroidTemplate(vroidFixture('base_male'), 1.74);
     const kk = await kaykit();
     const corr = boneCorrections(kk.rig, template);
     const hipH = template.getObjectByName('J_Bip_C_Hips')!.getWorldPosition(new Vector3()).y;
@@ -228,7 +227,7 @@ describe('Sockets am bewegten Skelett (4.6F)', () => {
 describe('Gesicht: Blinzeln und Mimik (4.6F)', () => {
   it('Morph-Ziele beider Grundfiguren tragen Namen: alle Mimik-Kanäle werden gefunden (vorher fand die Figur kein Blinzeln)', () => {
     for (const f of ['base_male', 'base_female']) {
-      const j = glbJson(resolve(ROOT, 'vroid', `${f}.glb`));
+      const j = glbJson(vroidFixture(f));
       const face = j.meshes!.find((m) => /Face/.test(m.name ?? ''))!;
       // am Netz stehen nur Nummern, an den Primitiven die echten Namen
       const names = face.primitives[0].extras!.targetNames!;

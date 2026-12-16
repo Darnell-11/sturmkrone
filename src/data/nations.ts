@@ -9,11 +9,7 @@ import { PROFILES, type GoodId } from './economy';
 export const RESOURCE_IDS = ['gold', 'kanonenstahl', 'hartholz', 'segeltuch', 'proviant', 'medizin', 'rekruten'] as const;
 export type ResourceId = (typeof RESOURCE_IDS)[number];
 export type ResourceBag = Record<ResourceId, number>;
-export const RESOURCE_COUNT = RESOURCE_IDS.length;
 
-export const RESOURCE_LABEL: Record<ResourceId, string> = {
-  gold: 'Gold', kanonenstahl: 'Kanonenstahl', hartholz: 'Hartholz', segeltuch: 'Segeltuch', proviant: 'Proviant', medizin: 'Medizin', rekruten: 'Rekruten',
-};
 
 /** Kriegsrohstoffe (ohne Gold): Knappheit treibt die Zielwahl der KI */
 export const WAR_RESOURCES: readonly ResourceId[] = ['kanonenstahl', 'hartholz', 'segeltuch', 'proviant', 'medizin', 'rekruten'];
@@ -128,9 +124,6 @@ export const TRANSPORT_SUPPLY = { proviant: 70, medizin: 18 } as const;
 // ---------- Diplomatie ----------
 
 export type DiplomacyState = 'allianz' | 'handelspakt' | 'neutral' | 'rivalitaet' | 'krieg';
-export const DIPLOMACY_LABEL: Record<DiplomacyState, string> = {
-  allianz: 'Allianz', handelspakt: 'Handelspakt', neutral: 'Neutral', rivalitaet: 'Rivalität', krieg: 'Offener Krieg',
-};
 
 /** Lehre der KI: Gewichte der Nutzen-Bewertung und Grundhaltung */
 export interface NationDoctrine {

@@ -26,7 +26,6 @@ export const TALENT_TREE_IDS: readonly TalentTreeId[] = [...COMBAT_TREES, ...CAP
 export type TreeKind = 'waffe' | 'faji' | 'kapitaen' | 'kosmos';
 
 export const isCombatTree = (id: string): id is CombatTreeId => (COMBAT_TREES as readonly string[]).includes(id);
-export const isTalentTree = (id: unknown): id is TalentTreeId => typeof id === 'string' && (TALENT_TREE_IDS as readonly string[]).includes(id);
 
 // ---------- Wirkungen ----------
 

@@ -139,7 +139,6 @@ export const cargoUsed = (eco: EconomyState): number => GOODS.reduce((a, g) => a
 /** Frachtraum der Klasse mit Talent-Bonus (Handelsimperium) */
 export const cargoCapOf = (tier: number, cargoBonus = 0): number => Math.round(cargoCap(tier) * (1 + Math.max(0, cargoBonus)));
 export const cargoFree = (eco: EconomyState, tier: number, cargoBonus = 0): number => Math.max(0, cargoCapOf(tier, cargoBonus) - cargoUsed(eco));
-export const cargoCount = (eco: EconomyState, g: GoodId): number => eco.cargo[g]?.n ?? 0;
 /** Kriegsware im Laderaum: Einheiten und Wert zu Grundpreisen */
 export function warCargo(eco: EconomyState): { units: number; value: number } {
   let units = 0, value = 0;

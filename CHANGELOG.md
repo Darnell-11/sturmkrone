@@ -1,5 +1,37 @@
 # Was ist neu
 
+## 4.9.8b-MemOpt – Speicher, Grafikspeicher und Altlasten (15.12.2026)
+
+Ein reiner Aufräum-Patch: Das Spiel sieht gleich aus und spielt sich gleich, braucht aber deutlich weniger Speicher. Keine neuen Klänge, keine neuen Shader-Programme, alle 655 geschützten Dateien unverändert.
+
+**Gemessen im Hafen (gleiche Methodik, alter und neuer Stand abwechselnd)**
+- JS-Speicher im Hafen sofort: 482 MB statt 745 MB.
+- Grafikspeicher des GPU-Prozesses: 7 318 MB statt 9 954 MB (−2 636 MB).
+- Texturen nach 60 s im Hafen: 5 113 MB statt 7 150 MB (−2 037 MB).
+- Warmstart 4,3 – 5,2 s (vorher 5,7 s). Programme 87 / 99 / 110, über zwei Zyklen höchstens 112.
+- Orkan auf Markt, Kai und Steg (nach 90 s): 8,0 / 8,9 / 8,8 ms.
+
+**Flaggen und Segel**
+- Tuchflaggen auf der höchsten Stufe höchstens 2 048 × 1 280 statt 4 096 × 2 560: 320 MB statt 1 280 MB.
+- Segel höchstens 1 024 × 768: 356 MB statt 1 424 MB. Wappen, Saum und Nähte sehen gleich aus.
+
+**Figuren**
+- Die Rohdaten der Gesichts- und Körper-Morphs bleiben nach dem Hochladen nicht mehr doppelt im Speicher (rund 245 MB weniger im Hafen). Mimik, Animationen und Morphs sind unverändert.
+- Figuren mit gleicher Kleidung teilen sich ihre zugeschnittenen Körper (24 Zuschnitte für 33 Figuren). Alle 51 Bewohner, Hero-Gang, feste Füße im Stand (0,0 cm) und der Zweihand-Griff (0 Rumpf-Treffer) sind geprüft.
+
+**Leben auf See pausiert**
+- Mehr als 400 m von Ankerglück ruhen Bewohner und Tiere ganz. Ab 380 m laufen sie nach der Weltzeit nahtlos weiter, als wäre nichts gewesen. Ankerglück bleibt dabei immer geladen.
+
+**Laden**
+- Vor dem Spielstart werden 0 Byte Spieldaten geladen. Ausrüstungs- und Boss-Modelle (0,73 MB) kommen erst, wenn sie gebraucht werden.
+- Das Vorab-Paket für den Offline-Start ist 2,0 MB kleiner (keine doppelten Draco- und Basis-Dateien mehr).
+
+**Altlasten entfernt**
+- Der alte VRoid-Figurenpfad samt Modellen (6 MB), `builder.ts`, die Basis-Bibliothek und 67 nicht mehr genutzte Klänge sind gelöscht. Die 56 Sprachaufnahmen bleiben.
+- Rund 6 200 Zeilen toter Code und Exporte sind entfernt.
+
+**Hafen:** Die Hafen-Dateien sind unverändert 48,2 MB (45,98 MiB) und liegen im Hafen-Budget von höchstens 52 MB. Die Hafen-Texturen bleiben bewusst unverändert.
+
 ## 4.9.8b-Polish – Laufhaltung, Zweihandwaffen, Bewohner, Kübel, Tiere, Orkan auf See (14.12.2026)
 
 Nach dem ersten Spielen von 4.9.8b fielen vier Dinge auf: schief gehende Bewohner, ein Hohlkreuz beim Joggen, flimmernde Pflanzkübel und ein Arm, der beim Zweihänder durch den Körper ging. Für jeden Fehler ist die Ursache gesucht und behoben. Das Gehen des Helden ist zu 100 % unverändert.

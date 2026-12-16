@@ -56,7 +56,6 @@ export function poolMaterial<T extends Material>(key: string, make: () => T): T 
   shaderPoolStats.pooled++;
   return m;
 }
-export const pooledMaterialCount = (): number => POOL.size;
 
 const WARM: Object3D[] = [];
 /** Objekt für die Vorwärm-Stufe vormerken (seine Programme werden vor dem ersten Auftritt übersetzt) */
@@ -98,7 +97,3 @@ export function installShaderPool() {
   };
 }
 
-/** Programme im Renderer (null = unbekannt) */
-export function programCount(r: { info: { programs: readonly unknown[] | null } }): number {
-  return r.info.programs ? r.info.programs.length : 0;
-}

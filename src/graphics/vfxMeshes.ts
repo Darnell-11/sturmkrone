@@ -33,8 +33,6 @@ export type VfxMeshPart =
   /** 4.93B-1: die sieben Schnittbögen (leuchtend) und der zentrale Druckwellen-Kern */
   | 'flurryArcs' | 'flurryCore';
 
-/** Zahl der Vorhut-Brocken des Himmelssturzes */
-export const SHARD_COUNT = 5;
 export const SHARD_ROCKS: readonly VfxMeshPart[] = ['shardRock0', 'shardRock1', 'shardRock2', 'shardRock3', 'shardRock4'];
 export const SHARD_TAILS: readonly VfxMeshPart[] = ['shardPlasma0', 'shardPlasma1', 'shardPlasma2', 'shardPlasma3', 'shardPlasma4'];
 
@@ -50,7 +48,6 @@ export const VFX_MESH_NODES: Readonly<Record<string, VfxMeshPart>> = {
   meteor_shard_0_plasma: 'shardPlasma0', meteor_shard_1_plasma: 'shardPlasma1', meteor_shard_2_plasma: 'shardPlasma2', meteor_shard_3_plasma: 'shardPlasma3', meteor_shard_4_plasma: 'shardPlasma4',
   sabre_flurry_arcs: 'flurryArcs', sabre_flurry_core: 'flurryCore',
 };
-export const VFX_MESH_PARTS: readonly VfxMeshPart[] = Object.values(VFX_MESH_NODES);
 
 /** Welche Datei welche Teile liefert (Prüfungen, Anzeige) */
 export const VFX_FILE_PARTS: Readonly<Record<VfxMeshFile, readonly VfxMeshPart[]>> = {
@@ -116,7 +113,6 @@ function emptyGeo(): BufferGeometry {
 
 /** Geometrie eines Teils für den Pool (geteilt; vor dem Laden die leere Grundform) */
 export function vfxMeshGeometry(part: VfxMeshPart): BufferGeometry { return GEOS.get(part) ?? emptyGeo(); }
-export const hasVfxMesh = (part: VfxMeshPart): boolean => GEOS.has(part);
 /** Die allgemein geladenen Netze sind da (das Säbel-Kit zählt nicht: es lädt nur auf Abruf) */
 export const vfxMeshesReady = (): boolean => CORE_PARTS.every((p) => GEOS.has(p));
 

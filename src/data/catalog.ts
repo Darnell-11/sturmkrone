@@ -10,8 +10,8 @@ import { AMMO, AMMO_IDS, FLAGS, FLAG_DESC, SHIP_CLASSES, SHIP_UPGRADES, SHIP_UPG
 import { BRANCH_LABEL, evoEffectText, evoMaterial, evolutionOf, tierOf, type EvoBranch } from './shipEvolution';
 import { GOOD_BY_ID } from './economy';
 import { ARMOR, CONSUMABLES, GEAR, HEADS, WEAPONS, WEAPON_LINES, type GearSlot } from './items';
-import { TIER_DEFS, craftCost, tierOfRank, type Tier } from './balanceConfig';
-import { SHARD_NAME, WEAPON_RECIPE, UPGRADE_RECIPE, recipeOf } from './crafting';
+import { TIER_DEFS, tierOfRank, type Tier } from './balanceConfig';
+import { SHARD_NAME, WEAPON_RECIPE, recipeOf } from './crafting';
 import { CAT_LABEL, type GearCat } from './equipment';
 import { bonusRows, GEAR_CATALOG, GEAR_SET_BY_ID } from './gear';
 import { TRINKETS } from './trinkets';
@@ -282,9 +282,6 @@ function withTier(e: CatalogEntry): CatalogEntry {
   return { ...e, tier, rankReq: rank(rankIdx), repReq, source, recipe, stats: recipe ? [...stats, { label: 'Rezept', value: recipe }] : stats, origin: tier >= 4 && (kind === 'weapon' || kind === 'armor') ? `${d.sourceText}.${recipe ? ' Schmiede von Ankerglück.' : ''}` : tier >= 4 && kind !== 'sail' && kind !== 'ornament' && !e.raid ? `${e.origin} ${d.sourceText}.` : e.origin };
 }
 
-/** Rezept-Kosten eines Platzes (für Tests und Anzeige) */
-export const bossCraftCost = craftCost;
-export const UPGRADE_TEXT = `Stufe 3: Ansehen „Freundlich“; Stufe 4: Rang ${RANKS.pirat[UPGRADE_RECIPE.rank4]} und Ansehen „Verbündet“; Stufe 5: ${UPGRADE_RECIPE.seals} Boss-Siegel und ${UPGRADE_RECIPE.shards} ${SHARD_NAME}`;
 
 let cache: CatalogEntry[] | null = null;
 /** Alle Einträge (einmal gebaut) */

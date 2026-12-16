@@ -2,7 +2,6 @@ import type { AnimationClip, Object3D, SkinnedMesh } from 'three';
 import { preload } from '../../core/preload';
 import { Vector3 } from 'three';
 import { ANIM_FILES } from '../../data/animations';
-import type { VroidBase } from './vroid';
 import { START_MODELS, loadGearModels } from './gear/glbGear';
 import { heroBases, heroPrefetch, type HeroBase } from './heroKit';
 import { loadMocap } from './mocap';
@@ -19,8 +18,6 @@ const BASE = `${import.meta.env.BASE_URL}assets/characters/kaykit/`;
  * Figuren werden danach angezogen (`Character.heroArrived`).
  */
 export class CharacterAssets {
-  /** Bis 4.9.4: VRoid-Grundfiguren – seit 4.9.5 nie mehr geladen (bleibt für ältere Prüfwerkzeuge null) */
-  vroid: { male: VroidBase; female: VroidBase } | null = null;
   /** Hero-Grundfiguren (sofort da) */
   readonly hero: Record<Gender, HeroBase> = heroBases();
   /** KayKit-Skelett (Quelle der Animationen), erst nach `load()` */

@@ -698,11 +698,6 @@ export function coastFloraProto(flora: FloraId, k: number): Proto {
   const fromEnv = env && hasEnv(`${env.name}_${v + 1}`) ? envProto(id, `${env.name}_${v + 1}`, envColors(HAFEN_PAL, flora, v), { ...spec, wind: env.wind * 0.8 }) : null;
   return fromEnv ?? cachedProto(id, (rnd) => MAKERS[flora](HAFEN_PAL, rnd, v), spec);
 }
-/** Strandgras der Hafenküste (Blender `strandgras_1/2`) in Ocker und Oliv */
-export function coastGrassProto(v: number): Proto | null {
-  return envProto(`hafen:strandgras:${v % 2}`, `strandgras_${(v % 2) + 1}`, (role) => (role === 'fruit' ? '#CDBE8A' : role === 'leaf2' ? '#9A9058' : '#83854C'),
-    { surf: 'plant', near: 170, cast: false, outline: false, soft: true, wind: 0.16 });
-}
 
 /**
  * 4.9.6e-Fix – ein weich gebogener, spitz zulaufender Halm (beidseitig, fünf Glieder): Neigung wächst zur Spitze hin (überhängend), die
@@ -846,13 +841,6 @@ export interface ScatterSiteOpts {
   seed: number;
 }
 
-/** Verteilt den Bewuchs eines Landes nach seinen Schichten (data/settlements.ts) */
-export function scatterSite(o: ScatterSiteOpts): { trees: Spot[]; bushes: Spot[] } {
-  const it = scatterSiteSteps(o);
-  let r = it.next();
-  while (!r.done) r = it.next();
-  return r.value;
-}
 
 /** Dasselbe in Teilschritten (Streaming, Phase 4.3A): gibt je 160 Versuche ab; gleiche Zufallsfolge, gleiches Ergebnis */
 export function* scatterSiteSteps(o: ScatterSiteOpts): Generator<void, { trees: Spot[]; bushes: Spot[] }> {

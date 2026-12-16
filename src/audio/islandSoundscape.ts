@@ -17,7 +17,7 @@
  */
 import { bank, type BankVoice, type PlayOpts } from './AudioSampleBank';
 import { MOCAP_SFX } from '../data/mocap496b';
-import { COAST_FADE, ISLAND_AUDIO, coastCutoff, coastGain, coastNearest, roomAt, type CoastHit, type IslandEmitter, type IslandSoundManifest } from '../data/islandAudio';
+import { COAST_FADE, ISLAND_AUDIO, coastCutoff, coastGain, coastNearest, roomAt, type CoastHit, type IslandSoundManifest } from '../data/islandAudio';
 
 /** Umgebungs-Stärken des Spiels (je 0 … 1; wie `Ambience` in audio.ts): `bow` = Fahrt des eigenen Schiffs, `sailwind` = Wind in den Segeln */
 export interface AmbLevels { waves: number; wind: number; rain: number; gulls: number; creak: number; harbor?: number; sailwind: number; bow: number; deep?: number;
@@ -382,5 +382,3 @@ export class IslandSoundscape {
   }
 }
 
-/** Hilfe für Prüfungen: Punktquellen eines Klangbilds als Liste (Kennung, Klang, Ort) */
-export function emittersOf(id: string): readonly IslandEmitter[] { return ISLAND_AUDIO[id]?.emitters ?? []; }

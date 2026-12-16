@@ -123,8 +123,6 @@ export const SHIP_UPGRADES: Record<ShipUpgradeId, { n: string; effect: string; p
   sail: { n: 'Leichte Segel', effect: 'Tempo', perLevel: 0.05, icon: '⛵' },
 };
 export const SHIP_UPGRADE_IDS = Object.keys(SHIP_UPGRADES) as ShipUpgradeId[];
-/** „+12 % Kanonenschaden“ */
-export const upgradeEffectText = (id: ShipUpgradeId): string => `+${Math.round(SHIP_UPGRADES[id].perLevel * 100)} % ${SHIP_UPGRADES[id].effect}`;
 
 /** Fahrstufen: Anteil der Segel */
 export const SAIL_LEVELS = [

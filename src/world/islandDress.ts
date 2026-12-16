@@ -109,13 +109,6 @@ const biomeOf = (st: IslandStyle): Biome | null =>
  */
 export type Dressed = { trees: Spot[]; bushes: Spot[]; fires: Spot[]; glows: GlowPlaced[]; patrols: { x: number; z: number }[][] };
 
-/** Ausstattung einer Insel in einem Zug (die Welt baut sie beim Laden so, siehe `dressIslandSteps`) */
-export function dressIsland(o: DressOpts): Dressed {
-  const it = dressIslandSteps(o);
-  let r = it.next();
-  while (!r.done) r = it.next();
-  return r.value;
-}
 
 /**
  * Dieselbe Ausstattung in Teilschritten (Streaming, Phase 4.3A): der Iterator gibt zwischen den Abschnitten (Bauten je Inselart, Bäume, Büsche,

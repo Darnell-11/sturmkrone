@@ -6,8 +6,6 @@
  * Höhen in Metern über dem Meer. Das Spiel rechnet das Feld nicht selbst: `tools/world/bakeAnker.bake.ts` backt es vorab (Datei nach dem Hauptmenü).
  */
 
-/** Radius der Insel um ihre Mitte (Raster, Streaming, Kollisions-Vorprüfung); die Küste selbst kommt aus der Tabelle */
-export const ANKER_R = 200;
 
 // ---------- Rauschen (eigener Hash, kein Math.random) ----------
 
@@ -895,16 +893,7 @@ export function ankerLots(): Lot[] {
   return out;
 }
 
-/** Prüfhilfe: alle Kandidaten der Blöcke mit dem Grund, warum sie entfallen ('' = gebaut) */
-export function ankerLotDebug(): { lot: Lot; why: string }[] {
-  ankerLots();
-  return debugCache;
-}
 
-/** Patios: Hofseite geschlossener Blöcke (Gehrungs-Ecken der Randbebauung) */
-export function ankerPatios(): { id: string; name: string; poly: [number, number][] }[] {
-  return ANKER_BLOCKS.filter((b) => b.patio).map((b) => ({ id: b.id, name: b.patio as string, poly: stripGeo(b).inner }));
-}
 
 // ---------- Höhenfeld ----------
 

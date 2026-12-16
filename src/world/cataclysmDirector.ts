@@ -150,11 +150,6 @@ export const CATACLYSM_DUR: Record<CataclysmKind, number> = {
   glacier: 1.8, floodDragon: 1.6, vacuumStorm: 1.9, thunderJudgment: 2.0, sunDance: 1.8, bloodMoon: 1.6, skyfall: 3.3, himmelsgericht: 1.8,
 };
 
-/**
- * 4.93A: Ultimates der Kino-Endgame-Regie (eigene Zeitachsen in `kinoFx.ts`, kein alter Standard-Effekt, kein Einzelton); 4.93B-1: dazu
- * `sevenSeas` = „Sturmflut der Hundert Schnitte“ des Säbels
- */
-export const KINO_KINDS: readonly CataclysmKind[] = ['fistStorm', 'oceanSplit', 'skyfall', 'sevenSeas'];
 export const isKinoKind = (k: CataclysmKind): boolean => k === 'fistStorm' || k === 'oceanSplit' || k === 'skyfall' || k === 'sevenSeas';
 
 /** Signatur-Klang je Ultimate beim Einschlag (die neun ausgebauten setzen ihre eigenen Klänge in der Zeitachse) */

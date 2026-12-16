@@ -62,8 +62,6 @@ function soldierGeometry(typ: TroopType, pal?: TroopPalette): BufferGeometry {
   return geo;
 }
 
-/** Zahl der Netze im Pool (Prüfungen) */
-export const soldierPoolSize = (): number => geoCache.size;
 
 let sharedMat: MeshToonMaterial | null = null;
 function troopMat(): MeshToonMaterial {

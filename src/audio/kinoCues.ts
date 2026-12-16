@@ -172,17 +172,5 @@ export const KINO_CUES: Readonly<Record<DirectorActionId, KinoCue>> = Object.fre
   'kosmos.u': Object.freeze({ ...base('kosmos', 1), silenceMs: 50, staccato: 5, subTo: 22, subGain: 1, crack: 'thunder' as const, crackGain: 0.8, echoes: 4, after: 'rumble' as const, afterGain: 0.56, afterDur: 1.5, rumbleHz: 48, duck: 0.25 }),
 });
 
-/** Rezept einer Regie-Aktion */
-export const kinoCue = (id: DirectorActionId): KinoCue => KINO_CUES[id];
 
-/** Krachen je Oberfläche: über dem Meer wird Steinbruch zur Wasserfontäne, an Land Wasser zu Stein */
-export function crackFor(cue: KinoCue, sea: boolean): CrackKind {
-  if (cue.crack === 'stone' && sea) return 'water';
-  if (cue.crack === 'water' && !sea) return 'stone';
-  return cue.crack;
-}
 
-/** Nachbeben je Oberfläche: der Groll wird über dem Meer zu prasselnden Wassermassen */
-export function afterFor(cue: KinoCue, sea: boolean): AfterKind {
-  return cue.after === 'rumble' && sea ? 'water' : cue.after;
-}

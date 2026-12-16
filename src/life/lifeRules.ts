@@ -199,3 +199,15 @@ export function faunaState(hour: number, weather: WeatherMode, out: FaunaState):
   out.crabs = weather !== 'orkan' && weather !== 'sturm';
   return out;
 }
+
+/**
+ * 4.9.8b-MemOpt: Pause des Insellebens auf hoher See. Abstand = Entfernung zur Küste der Heimatinsel (Mitte minus Radius) in Metern; weiter als
+ * `out` ruhen Bewohner und Tiere, ab `back` laufen sie weiter (Spanne gegen Flattern an der Grenze).
+ */
+export const LIFE_PAUSE = { out: 400, back: 380 } as const;
+
+/** Nächster Pausen-Zustand (rein): bleibt in der Spanne zwischen `back` und `out` beim alten Wert */
+export function lifePauseNext(paused: boolean, shore: number): boolean {
+  if (!paused) return shore > LIFE_PAUSE.out;
+  return shore > LIFE_PAUSE.back;
+}

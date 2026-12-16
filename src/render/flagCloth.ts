@@ -5,7 +5,7 @@ import {
 import type { FactionId } from '../data/factions';
 import { markShared } from './dispose';
 import { paintFactionFlag } from './heraldry';
-import { detailCanvas, texDetail } from './texDetail';
+import { detailCanvas, FLAG_MAX_SIDE, texDetail } from './texDetail';
 import { wrapAngle } from '../core/mathUtil';
 
 /**
@@ -252,7 +252,7 @@ interface ClothTextures { map: CanvasTexture; bump: CanvasTexture }
 const texCache = new Map<string, ClothTextures>();
 
 function weaveBump(art: HTMLCanvasElement): HTMLCanvasElement {
-  const { c, g } = detailCanvas(TEX_W, TEX_H);
+  const { c, g } = detailCanvas(TEX_W, TEX_H, FLAG_MAX_SIDE);
   g.fillStyle = '#808080'; g.fillRect(0, 0, TEX_W, TEX_H);
   // Leinwandbindung: feine Fäden in beide Richtungen, abwechselnd über und unter
   const cell = 5;
@@ -283,7 +283,7 @@ export function clothTextures(spec: FlagSpec): ClothTextures {
   const key = `${spec.flag}|${spec.color}|${spec.power ?? ''}|${spec.crestId ?? ''}`;
   let t = texCache.get(key);
   if (t) return t;
-  const { c, g } = detailCanvas(TEX_W, TEX_H);
+  const { c, g } = detailCanvas(TEX_W, TEX_H, FLAG_MAX_SIDE);
   paintFlagArt(g, TEX_W, TEX_H, spec);
   const map = new CanvasTexture(c);
   map.colorSpace = SRGBColorSpace; map.anisotropy = texDetail.aniso; map.generateMipmaps = true; map.minFilter = LinearMipmapLinearFilter;

@@ -1,4 +1,5 @@
 import { renderPixelRatio, type ResolutionMode } from './resolution';
+import { installMorphDataRelease } from './morphMemory';
 import {
   ACESFilmicToneMapping,
   AdditiveBlending,
@@ -143,6 +144,8 @@ export class GameRenderer {
       throw new WebGLUnavailableError();
     }
     installShaderLogFilter();
+    // 4.9.8b-MemOpt: Morph-Texturen geben ihre CPU-Kopie nach dem Hochladen ab (−264 MB JS-Heap im Hafen)
+    installMorphDataRelease();
     // 4.93A-Fix: gemeinsamer Shader-Pool (ein Durchgang für durchscheinende doppelseitige Materialien, Schatten ohne Instanzfarben)
     installShaderPool();
     // Im veröffentlichten Spiel keine Shader-Prüfung beim ersten Gebrauch eines Programms (getProgramInfoLog wartet auf den Treiber: beim Tausch einer

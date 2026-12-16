@@ -24,8 +24,6 @@ export type VfxTexKey = 'slashArc' | 'flameBrush' | 'lightningJagged' | 'waterFo
 export const VFX_TEX_KEYS: readonly VfxTexKey[] = ['slashArc', 'flameBrush', 'lightningJagged', 'waterFoam', 'runeCrack', 'emberSpark'];
 export const VFX_TEX_SIZE = 256;
 
-/** Zellen des Funken-Atlas (`emberSpark`, 2 × 2): Rauten-Funke/Stern, Glut, Eiskristall, Wassertropfen */
-export type SparkCell = 0 | 1 | 2 | 3;
 
 const LAT = 64;
 function lattice(seed: number): Float32Array {

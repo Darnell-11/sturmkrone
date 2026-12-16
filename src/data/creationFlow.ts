@@ -15,11 +15,6 @@ import type { Faction, FightStyle } from '../core/save/types';
 
 export type CreationStep = 'seite' | 'aussehen' | 'klasse' | 'start';
 export const CREATION_STEPS: readonly CreationStep[] = ['seite', 'aussehen', 'klasse'];
-export const CREATION_STEP_LABEL: Readonly<Record<Exclude<CreationStep, 'start'>, string>> = {
-  seite: 'Wähle deine Seite',
-  aussehen: 'Dein Aussehen',
-  klasse: 'Klasse, Formen & Ultimate',
-};
 
 export type FactionSide = 'marine' | 'pirat';
 

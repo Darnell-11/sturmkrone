@@ -5,7 +5,7 @@
 // kosmische Punkte (höchstens 15) zählen. Alle Prüfungen liefern deutsche Texte für die Oberfläche; die Wirkung auf den Kampf rechnet
 // `combat/talentCombat.ts`, die Obergrenzen stehen in `data/balanceConfig.ts` (`TALENT_CAP`).
 import {
-  COMBAT_TREES, CONSTELLATIONS, COSMIC_SOURCE_IDS, FX_INFO, MILESTONES, MILESTONE_BY_ID, NODE_BY_ID, TALENT, TREE_BY_ID, isCombatTree, isTalentTree, rankCost,
+  COMBAT_TREES, COSMIC_SOURCE_IDS, FX_INFO, MILESTONES, MILESTONE_BY_ID, NODE_BY_ID, TALENT, TREE_BY_ID, isCombatTree, rankCost,
   type CombatTreeId, type FxKey, type TalentNodeDef, type TalentTreeId,
 } from '../data/talentTrees';
 import { KAISER_IDS } from '../data/kaiserIslands';
@@ -483,20 +483,6 @@ export function defenseFx(t: TalentSave): { hp: number; armor: number } {
   return { hp: capFx('hp', s.hp), armor: capFx('armor', s.armor) };
 }
 
-/** Text einer Wirkung (für die Anzeige): „+6 % Schaden“, „−9 % Abklingzeit der Techniken“, „+0,6 s Fenster des Sturm-Schritts“ */
-export function fxText(key: FxKey, v: number): string {
-  const info = FX_INFO[key];
-  if (info.unit === 'flag') return info.label;
-  const sign = info.sign < 0 ? '−' : '+';
-  const num = (x: number, d: number) => x.toFixed(d).replace(/\.?0+$/, '').replace('.', ',');
-  if (key === 'formStep') return `Formstufe ${1 + Math.floor(v)}`;
-  // Schadensfaktoren eigener Treffer (Schockwelle, Entladung): Anteil am Grundschaden statt Zuschlag
-  if (key === 'heavyWave' || key === 'stormBurst') return `${info.label.replace(/ \(Schaden\)$/, '')}: ${num(v * 100, 1)} % Grundschaden`;
-  if (info.unit === '%') return `${sign}${num(v * 100, 1)} % ${info.label}`;
-  if (info.unit === 's') return `${sign}${num(v, 2)} s ${info.label}`;
-  if (info.unit === 'm') return `${sign}${num(v, 2)} m ${info.label}`;
-  return `${sign}${num(v, 2)} ${info.label}`;
-}
 
 // ---------- Säubern (Laden, Migration) ----------
 
@@ -571,10 +557,4 @@ export function cleanTalents(raw: unknown, ctx: TalentCleanContext): TalentSave 
   return t;
 }
 
-/** Talent-Baum-Kennung prüfen (Oberfläche, Eingaben) */
-export const talentTreeOk = (id: unknown): id is TalentTreeId => isTalentTree(id);
 
-/** Sternbilder mit ihren gelernten Sternen (Anzeige) */
-export function constellationState(t: TalentSave): { id: string; name: string; lit: number }[] {
-  return CONSTELLATIONS.map((c) => ({ id: c.id, name: c.name, lit: TREE_BY_ID.kosmos.nodes.filter((n) => n.constellation === c.id && (t.nodes[n.id] ?? 0) > 0).length }));
-}

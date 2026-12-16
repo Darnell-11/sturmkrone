@@ -1,7 +1,7 @@
 // Zugang zu Ausrüstung: Kauf-Tore (Rang, Ansehen, nicht käuflich) und das Boss-Siegel-Schmieden der Stufe 5. Reine Daten und Regeln ohne
 // three.js und ohne Spielzustand: das Spiel (`Game`) und die Oberfläche fragen DIESELBEN Funktionen, damit niemand über eine Lücke zwischen
 // Anzeige und Logik an Endgame-Ausrüstung kommt.
-import { BOSS_DROP_CHANCE, TIER_DEFS, craftCost, tierOfRank, type Tier } from './balanceConfig';
+import { BOSS_DROP_CHANCE, TIER_DEFS, craftCost, type Tier } from './balanceConfig';
 import type { FactionId } from './factions';
 
 export const SHARD_NAME = 'Relikt-Splitter';
@@ -112,5 +112,3 @@ export function paySeals(purse: SealPurse, seals: number, shards: number): void 
   purse.shards -= shards;
 }
 
-/** Rang → Stufe (für die Anzeige „Rang X nötig“) */
-export const tierOfPlayerRank = tierOfRank;

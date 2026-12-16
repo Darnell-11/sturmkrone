@@ -197,7 +197,6 @@ export const FLEET_DMG_K = 0.7;
 /** Plätze rund um das Flaggschiff: Backbord-Flanke, Steuerbord-Flanke, Nachhut (in dieser Reihenfolge besetzt) */
 export type FormationSlot = 'port' | 'starboard' | 'rear';
 export const FORMATION_SLOTS: readonly FormationSlot[] = ['port', 'starboard', 'rear'];
-export const FORMATION_LABEL: Record<FormationSlot, string> = { port: 'Backbord-Flanke', starboard: 'Steuerbord-Flanke', rear: 'Nachhut' };
 export const formationSlotOf = (index: number): FormationSlot => FORMATION_SLOTS[clamp(Math.floor(index), 0, FORMATION_SLOTS.length - 1)];
 
 export interface Hull2 { L: number; W: number }

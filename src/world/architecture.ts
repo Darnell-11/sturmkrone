@@ -776,7 +776,6 @@ function feuer(): Built {
  * 6 m vor der Tür) lag das alles mitten auf der Straße. Im engen Hof sind Weg, Zaun und Hofpfahl kurz, die Straße hat eigene Laternen.
  */
 let yardCompact = false;
-export function setYardCompact(on: boolean) { yardCompact = on; }
 
 /** Bauten mit Grundfläche, die auf Hängen auf Türhöhe stehen und einen Sockel bekommen */
 export const SETTLES = new Set<StructureType>(['holzhuette', 'steinhaus', 'gasthaus', 'scheune', 'fachwerkhaus', 'kolonialhaus', 'lagerhaus', 'kapelle']);

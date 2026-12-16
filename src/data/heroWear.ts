@@ -16,8 +16,6 @@ export const HERO_KEYS = [
 export const HERO_FILE_KEYS = 18;
 export type HeroKey = (typeof HERO_KEYS)[number];
 
-/** Grundhöhen der Hero-Körper (m, Sohle bis Scheitel) */
-export const HERO_HEIGHT: Record<Gender, number> = { male: 1.76, female: 1.6 };
 
 /**
  * Schieberegler des Editors. `keys` = Morph-Ziele je Richtung (negativ, positiv); ein Ziel ohne Gegenstück bleibt bei negativen Werten 0.
@@ -50,11 +48,6 @@ export const HERO_SLIDERS: readonly HeroSlider[] = [
   { id: 'gesichtsform', label: 'Gesichtsform', group: 'gesicht', neg: null, pos: 'faceShape', sym: true, lo: 'rund', hi: 'lang' },
   { id: 'augenabstand', label: 'Augenabstand', group: 'gesicht', neg: null, pos: 'eyeSpacing', sym: true, lo: 'eng', hi: 'weit' },
 ];
-/** Anzeige-Reihenfolge der Regler im Editor (Kennungen) */
-export const HERO_SLIDER_ORDER = [
-  'gewicht', 'statur', 'taille', 'oberweite', 'huefte',
-  'gesichtsform', 'kiefer', 'kinn', 'wangen', 'augen', 'augenwinkel', 'augenabstand', 'brauen', 'brauenwinkel', 'nase', 'nasenruecken', 'lippen', 'mund', 'ohren',
-] as const;
 
 /** Stufen eines Schiebereglers im Spielstand/Netz: ein Zeichen je Regler, 0 … 34 (17 = Mitte) */
 const CODE = '0123456789abcdefghijklmnopqrstuvwxy';

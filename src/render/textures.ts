@@ -1,5 +1,5 @@
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace, type BufferAttribute, type BufferGeometry, type Material, type Mesh } from 'three';
-import { detailCanvas, texDetail } from './texDetail';
+import { detailCanvas, SAIL_MAX_SIDE, texDetail } from './texDetail';
 import { markShared, onForget } from './dispose';
 import type { SailHeraldry } from './heraldry';
 
@@ -59,7 +59,7 @@ export interface SailLook { wear?: number; border?: { double: boolean; accent?: 
 
 export function sailTexture(color: string, emblem: HTMLCanvasElement | null, seed: number, tattered = false, heraldry: SailHeraldry | null = null, look: SailLook = {}): CanvasTexture {
   const W = 512, H = 384;
-  const { c, g } = detailCanvas(W, H);
+  const { c, g } = detailCanvas(W, H, SAIL_MAX_SIDE);
   const r = rng(seed);
   g.fillStyle = color;
   g.fillRect(0, 0, W, H);

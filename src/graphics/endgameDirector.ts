@@ -26,13 +26,11 @@ import type { VfxMeshFile } from './vfxMeshes';
 // ---------------------------------------------------------------------------------------------------------------
 
 export type BrawlerStyleId = 'sturmfaust' | 'erdspalter';
-export const BRAWLER_STYLES: readonly BrawlerStyleId[] = ['sturmfaust', 'erdspalter'];
 /**
  * 4.93B-1: Klassen der Kino-Endgame-Regie – beide Faustkämpfer-Pfade und der Schwertkämpfer · Säbel („Korsaren-Sturmflut“, Kombo-DPS).
  * Eine Regie für alle: der Säbel läuft über dieselben Zeitachsen, Phasen, Posen, Kanäle und Empfänger wie die Faustkämpfer.
  */
 export type KinoStyleId = BrawlerStyleId | 'saebel';
-export const KINO_STYLES: readonly KinoStyleId[] = ['sturmfaust', 'erdspalter', 'saebel'];
 export type FormSlot = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
 /** Kennung einer Kino-Aktion = Kennung ihres Angriffs in der Engine (`ActionMove.id`) */
@@ -135,7 +133,6 @@ export const DIRECTOR_POSES: Readonly<Record<DirectorPoseId, DirectorPose>> = {
 
 /** Vorlagen (ms ab Start): Ende von Aufbau, Entladung, Einschlag und Gesamtdauer */
 export const FORM_TEMPLATE_MS = { build: 180, release: 320, impact: 380, total: 900 } as const;
-export const ULT_TEMPLATE_MS = { build: 950, release: 1450, impact: 1545, total: 3400 } as const;
 
 export const DIRECTOR = {
   /** Hit-Stop im Impact-Frame: Zeitmaß der Spielzeit (Zeitlupe 0,04×) */
@@ -544,7 +541,6 @@ const ULTS: readonly DirectorTimeline[] = [
 export const DIRECTOR_TIMELINES: Readonly<Record<DirectorActionId, DirectorTimeline>> = Object.freeze(
   Object.fromEntries([...STURM_FORMS, ...ERD_FORMS, ...SABRE_FORMS, ...AUTOS, ...ULTS].map((t) => [t.id, t])) as Record<DirectorActionId, DirectorTimeline>,
 );
-export const DIRECTOR_ACTION_IDS: readonly DirectorActionId[] = Object.freeze(Object.keys(DIRECTOR_TIMELINES) as DirectorActionId[]);
 
 /** Gehört dieser Angriff (Kennung der Engine) der Kino-Endgame-Regie? */
 export function isDirectorAction(moveId: string | null | undefined): moveId is DirectorActionId {

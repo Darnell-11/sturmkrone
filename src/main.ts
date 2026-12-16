@@ -35,6 +35,8 @@ import { preload } from './core/preload';
 import { tick } from './core/yield';
 import { forgeSizeForTier, forgeStart } from './graphics/pbrMaterialForge';
 import { SETTINGS_KEY } from './core/settings';
+import { morphDataStats } from './render/morphMemory';
+import { heroCutStats } from './entities/character/heroKit';
 
 /**
  * Größe der PBR-Sätze schon vor dem Spiel schätzen (die Grafikstufe erkennt erst `Game`): gespeicherte Stufe, sonst Desktop mit vielen Kernen → Ultra.
@@ -96,6 +98,8 @@ try {
   window.addEventListener('unhandledrejection', (e) => report(String((e.reason && (e.reason.message ?? e.reason)) || 'unbekannt')));
   // Zum Ausprobieren in der Browser-Konsole
   (window as any).sturmkrone = game;
+  // 4.9.8b-MemOpt: freigegebene Morph-Rohdaten und geteilte Körper-Zuschnitte (Prüfung im Build)
+  (window as any).__skMem = { morphDataStats, heroCutStats };
   // Nur in der Entwicklung: Bild an einen lokalen Empfänger schicken (für automatische Sichtprüfungen)
   if (import.meta.env.DEV) {
     // Prüfwerkzeug für Figuren (Durchstiche, Schichtabstände, Hüllkugeln): await __audit.run()

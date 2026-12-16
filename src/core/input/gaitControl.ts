@@ -58,5 +58,3 @@ export function gaitLevel(s: GaitControlState, t: number, combo: number, moving:
   return s.sprinted || long ? GAIT_SPRINT : s.base;
 }
 
-/** Name der Gangart für Anzeige und Prüfung */
-export const GAIT_LABEL: Readonly<Record<GaitLevel, string>> = { 0: 'Gehen', 1: 'Joggen', 2: 'Sprint' };

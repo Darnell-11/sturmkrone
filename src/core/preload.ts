@@ -11,7 +11,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
  * - Alle glTF-Modelle laden über denselben GLTFLoader mit:
  *   - DRACOLoader (Geometrie-Kompression; Decoder liegt lokal unter libs/draco, offline verfügbar)
  *   - KTX2Loader (Basis Universal; Texturen bleiben auf der Grafikkarte komprimiert – weniger Grafikspeicher.
- *     Der Transcoder unter libs/basis wird erst geladen, wenn ein Modell wirklich KTX2 enthält)
+ *     Der Transcoder (Vite-Bündel, assets/basis_transcoder-*) wird erst geladen, wenn ein Modell wirklich KTX2 enthält)
  *   - Kein Meshopt: Meshopt braucht WebAssembly (siehe unten); die KayKit-Animationen sind deshalb unkomprimiert (scripts/decode-meshopt.mjs)
  *   Hinweis: Den früheren BasisTextureLoader gibt es in three.js nicht mehr – KTX2Loader ist sein Nachfolger.
  * - Audio: Musik und Klänge werden im Spiel erzeugt (Web Audio), es gibt keine Audiodateien zu laden.
@@ -130,7 +130,8 @@ export class Preloader {
     this.draco = makeDraco(this.manager);
     // WebAssembly-Decoder ist Standard (setDecoderConfig ist seit three r186 veraltet und warnt)
     this.ktx2 = new KTX2Loader(this.manager);
-    this.ktx2.setTranscoderPath(`${BASE}libs/basis/`);
+    // 4.9.8b-MemOpt: kein eigener Pfad mehr – der Transcoder kommt aus dem Bündel (assets/basis_transcoder-*, lädt erst bei einer KTX2-Datei);
+    // die doppelte Kopie unter libs/basis ist gelöscht
     this.ktx2.detectSupport(renderer);
     this.gltf = new GLTFLoader(this.manager);
     this.gltf.setDRACOLoader(this.draco);

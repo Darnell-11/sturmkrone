@@ -25,7 +25,6 @@ export const MODE_TARGETS: Readonly<Record<CombatMode, readonly ImpactTarget[]>>
 /** Reichweite aller Kräfte am Steuerrad (m) */
 export const HELM_RANGE = 650;
 
-export const MODE_LABEL: Readonly<Record<CombatMode, string>> = { helm: 'Am Steuerrad (Seeschlacht)', foot: 'Zu Fuß (Boden & Deck)' };
 
 /** Darf eine Aktion dieses Modus dieses Ziel treffen? */
 export function canImpact(mode: CombatMode, target: ImpactTarget): boolean {
@@ -73,14 +72,9 @@ export class CombatModeGate {
   deflect(): boolean { const d = deflectsOffHull(this.mode); if (d) this.stats.deflected++; return d; }
 }
 
-/** Standard-Angriff (Linksklick) je Modus */
-export type AutoAttack = 'cannons' | 'classCombo';
-export function autoAttackOf(mode: CombatMode): AutoAttack { return mode === 'helm' ? 'cannons' : 'classCombo'; }
 
 /** Geschütz-Stellung der Schiffs-Kanonen: Breitseite Backbord, Breitseite Steuerbord, Bugjagd (Jagdgeschütze im Bug) */
 export type CannonStation = 'backbord' | 'steuerbord' | 'bugjagd';
-export const CANNON_STATIONS: readonly CannonStation[] = ['backbord', 'steuerbord', 'bugjagd'];
-export const CANNON_LABEL: Readonly<Record<CannonStation, string>> = { backbord: 'Breitseite Backbord', steuerbord: 'Breitseite Steuerbord', bugjagd: 'Bugjagd' };
 /** halber Öffnungswinkel der Bugjagd (rad): liegt das Ziel so nah am Bug, feuern die Jagdgeschütze */
 export const BOW_CHASE_CONE = 0.42;
 

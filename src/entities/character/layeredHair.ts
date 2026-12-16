@@ -511,38 +511,3 @@ function orient(P: number[], I: number[], t0: number, t1: number, outward: (cx: 
   if (total && agree < total / 2) for (let t = t0; t < t1; t += 3) { const k = I[t + 1]; I[t + 1] = I[t + 2]; I[t + 2] = k; }
 }
 
-/**
- * Deckende Streifen einer Haartextur: Spalten, in denen ein langer Lauf voll deckender Texel liegt (Alpha ≥ 0,94), und die dunkelste deckende
- * Stelle (Kappe). `img` = Bilddaten (RGBA). Ohne brauchbare Streifen die Bildmitte.
- */
-export function hairAtlas(img: { width: number; height: number; data: ArrayLike<number> } | null): HairAtlas {
-  if (!img || img.width < 8 || img.height < 8) return DEFAULT_ATLAS;
-  const W = img.width, H = img.height, a = img.data;
-  const strips: { u: number; v0: number; v1: number; len: number }[] = [];
-  const cols = 48;
-  for (let c = 0; c < cols; c++) {
-    const x = Math.min(W - 1, Math.round(((c + 0.5) / cols) * W));
-    let best = 0, bestS = 0, run = 0, start = 0;
-    for (let y = 0; y < H; y++) {
-      const ok = a[(y * W + x) * 4 + 3] >= 240;
-      if (ok) { if (!run) start = y; run++; if (run > best) { best = run; bestS = start; } } else run = 0;
-    }
-    if (best / H > 0.08) strips.push({ u: (x + 0.5) / W, v0: (bestS + best * 0.1) / H, v1: (bestS + best * 0.9) / H, len: best });
-  }
-  strips.sort((p, q) => q.len - p.len);
-  const top = strips.slice(0, 16).map((s) => ({ u: s.u, v0: s.v0, v1: Math.min(s.v1, s.v0 + 0.35) }));
-  // dunkelste deckende Zelle (Kappe)
-  let dark = DEFAULT_ATLAS.dark, dl = Infinity;
-  const G = 24;
-  for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
-    let sum = 0, n = 0, opaque = true;
-    for (let k = 0; k < 9 && opaque; k++) {
-      const x = Math.min(W - 1, Math.floor(((gx + 0.2 + (k % 3) * 0.3) / G) * W)), y = Math.min(H - 1, Math.floor(((gy + 0.2 + Math.floor(k / 3) * 0.3) / G) * H));
-      const o = (y * W + x) * 4;
-      if (a[o + 3] < 245) opaque = false;
-      sum += a[o] + a[o + 1] + a[o + 2]; n++;
-    }
-    if (opaque && n && sum / n < dl) { dl = sum / n; dark = { u: (gx + 0.5) / G, v: (gy + 0.5) / G }; }
-  }
-  return { strips: top.length ? top : DEFAULT_ATLAS.strips, dark };
-}

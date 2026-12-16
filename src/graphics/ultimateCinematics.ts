@@ -639,8 +639,6 @@ export function cineTiming(def: UltimateCinematic, spec: Pick<UltimateSpec, 'str
 
 /** Gesamtdauer der drei Akte (s) */
 export const cineTotal = (def: UltimateCinematic) => def.dur[0] + def.dur[1] + def.dur[2];
-/** 4.93A: Läuft in Akt 2 gerade die zweite Einstellung (nach dem Schnitt)? */
-export const cineAfterCut = (def: UltimateCinematic | null, act: number, u: number): boolean => !!def?.kino?.cut && act === 1 && u >= def.kino.cut.at;
 /** 4.93B-1-Overhaul: läuft in Akt 2 gerade ein Mikro-Hit-Stop (t = echte s seit Beginn von Akt 2)? */
 export function cineInStop(def: UltimateCinematic | null, t: number): boolean {
   const k = def?.kino;

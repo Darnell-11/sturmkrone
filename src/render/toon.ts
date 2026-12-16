@@ -2764,12 +2764,6 @@ export function setRealSurfaces(sets: Partial<Record<RealKind, RealSurface>>) {
     if (rs) applyReal(m, rs);
   });
 }
-/** Prüfen (Entwicklung): Zahl der Welt-Materialien je echter Oberfläche */
-export function realSurfaceStats(): Record<string, number> {
-  const n: Record<string, number> = {};
-  forEachToon((m) => { const k = m.userData.skReal as string | undefined; if (k && realSets.has(k as RealKind)) n[k] = (n[k] ?? 0) + 1; });
-  return n;
-}
 
 /** 4.9.6e-1c – Werte des Hafen-Feinschliffs (alle optional, neutral = aus) */
 export interface HarborLook {

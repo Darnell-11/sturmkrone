@@ -37,11 +37,6 @@ export function noMirror<T extends Object3D>(o: T): T {
   return o;
 }
 
-/** Objekt samt allen Kindern aus dem Spiegelbild nehmen (Ebenen vererben sich in three.js nicht) */
-export function noMirrorTree<T extends Object3D>(root: T): T {
-  root.traverse((o) => { if (!(o as unknown as { isLight?: boolean }).isLight) o.layers.set(NO_MIRROR_LAYER); });
-  return root;
-}
 
 const clearPrev = new Color();
 const BIAS = new Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);

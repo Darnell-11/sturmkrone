@@ -149,91 +149,15 @@ export function buildHeadgear(look: CharacterLook, r: number, outline: boolean, 
   return g;
 }
 
-/**
- * Starre Kleinteile der Kleidung. Jedes wird im Raum eines Knochens gebaut (Hüfte bzw. Brust) und hängt an einem
- * Haut-Anker (sockets.ts), der sich mit dem Stoff darunter bewegt – so sitzt es in jeder Pose auf Band bzw. Schulter.
- */
-function finish(g: Group, outline: boolean) {
-  g.traverse((o) => { (o as Mesh).castShadow = true; });
-  if (outline) addOutlines(g, 0.7);
-  return g;
-}
 
-/** Knoten der Schärpe mit herabhängendem Ende (Hüftraum) */
-export function buildKnot(color: string, pos: Vector3, outline: boolean): Group {
-  const g = new Group();
-  const acc = toon(color);
-  const knot = new Mesh(new SphereGeometry(0.022, 8, 6), acc);
-  knot.position.copy(pos);
-  const tail = new Mesh(new BoxGeometry(0.03, 0.12, 0.008), acc);
-  tail.position.copy(pos).add(new Vector3(0, -0.07, 0));
-  tail.lookAt(pos.clone().multiplyScalar(2).setY(tail.position.y));
-  tail.rotateZ(0.12);
-  g.add(knot, tail);
-  return finish(g, outline);
-}
 
-/** Schnalle des Koppels (Hüftraum) */
-export function buildBuckle(pos: Vector3, outline: boolean): Group {
-  const g = new Group();
-  const buckle = new Mesh(new BoxGeometry(0.05, 0.034, 0.01), toon({ color: '#E3B04B', spec: 0.9 }));
-  buckle.position.copy(pos);
-  buckle.lookAt(pos.clone().multiplyScalar(2).setY(pos.y));
-  g.add(buckle);
-  return finish(g, outline);
-}
 
-/** Eine gewölbte Schulterplatte aus Stahl (Brustraum), sitzt außen über dem Schultergelenk */
-export function buildPauldron(sp: Vector3, color: string, outline: boolean): Group {
-  const g = new Group();
-  const steel = toon({ color, spec: 1, side: DoubleSide });
-  const s = sp.x < 0 ? -1 : 1;
-  const dome = new Mesh(new SphereGeometry(0.058, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), steel);
-  dome.scale.set(1, 0.6, 1.15);
-  dome.position.set(sp.x + s * 0.022, sp.y - 0.012, sp.z);
-  dome.rotation.z = -s * 0.55;
-  const rim = new Mesh(new TorusGeometry(0.058, 0.005, 5, 20), toon({ color: '#E3B04B', spec: 0.9 }));
-  rim.rotation.x = Math.PI / 2;
-  rim.scale.set(1, 1.15, 1);
-  dome.add(rim);
-  g.add(dome);
-  return finish(g, outline);
-}
 
 /** 4.6G: ein Knopf (Brustraum, das Gesicht des Knochens schaut nach −Z): gewölbte Metallscheibe mit Rand, gemeinsame Geometrie */
 const BUTTON_GEO = new SphereGeometry(0.0075, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
 const BUTTON_RIM = new TorusGeometry(0.0072, 0.0014, 4, 14);
 markShared(BUTTON_GEO); markShared(BUTTON_RIM);
-export function buildButton(pos: Vector3, color: string): Group {
-  const g = new Group();
-  const metal = toon({ color, spec: 1 });
-  const dome = new Mesh(BUTTON_GEO, metal);
-  dome.rotation.x = -Math.PI / 2;
-  dome.scale.set(1, 0.45, 1);
-  const rim = new Mesh(BUTTON_RIM, metal);
-  g.add(dome, rim);
-  g.position.copy(pos);
-  g.traverse((o) => { (o as Mesh).castShadow = false; });
-  return g;
-}
 
-/** Ein goldenes Schulterstück mit Fransen (Brustraum) */
-export function buildEpaulette(sp: Vector3, outline: boolean): Group {
-  const g = new Group();
-  const gold = toon({ color: '#E3B04B', spec: 0.9 });
-  const s = sp.x < 0 ? -1 : 1;
-  const plate = new Mesh(new CylinderGeometry(0.042, 0.042, 0.008, 16), gold);
-  plate.position.copy(sp);
-  plate.rotation.z = -s * 0.2;
-  g.add(plate);
-  for (let k = 0; k < 5; k++) {
-    const fr = new Mesh(new CylinderGeometry(0.003, 0.003, 0.026, 4), gold);
-    const a = (k / 4 - 0.5) * 1.6;
-    fr.position.set(sp.x + s * 0.04, sp.y - 0.014, sp.z + Math.sin(a) * 0.03);
-    g.add(fr);
-  }
-  return finish(g, outline);
-}
 
 /** Kopfschmuck an einen Kopfknochen hängen: Mitte, Blickrichtung und Größe aus den Augenknochen */
 /**
@@ -266,8 +190,6 @@ const HAT_SEAT: Partial<Record<string, { open: number; base: number; sink: numbe
   suedwester: { open: 1.12, base: 0.38, sink: 0.065 }, helm: { open: 1.18, base: 0.24, sink: 0.065 },
 };
 
-/** Rand über dem Sitz, den Kappen im Haar stehen lassen (m, wie CAP_RIM in vroid.ts) */
-export const CAP_RIM_DEFAULT = 0.035;
 
 /** 4.6G.2: Hüte ohne Kappe (auf das Haar gesetzt): Sitztiefe fürs Stauchen der Frisur darunter; null = kein Hut */
 export function hairSqueezeFor(hat: string): { sink: number; rim: number } | null {

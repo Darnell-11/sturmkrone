@@ -6,7 +6,7 @@
 import { CylinderGeometry, Group, type BufferGeometry, type Material } from 'three';
 import type { CapShell } from '../vroid';
 import type { Finish } from '../../../data/equipment';
-import { Bag, ball, box, cone, cyl, dome, finishMat, gem, glowMat, plate, ring, rng, shade, smoothOutline, tube, xf } from './kit';
+import { Bag, ball, cone, cyl, dome, finishMat, gem, glowMat, plate, ring, rng, shade, smoothOutline, tube, xf } from './kit';
 import type { SkirtRings } from '../hatFit';
 
 /** Eine Schulterseite: Hauptfarbe und Zierfarbe */
@@ -249,32 +249,6 @@ function wingBlade(len: number, w: number, d: number): BufferGeometry {
 
 // ---------- Gürtel ----------
 
-/** Rahmen: Hüftsocket (Meter, +Z vorn, +X links). Taschen, Beutel, Scheiden sitzen starr an der Hüfte. */
-export function buildBeltExtras(kind: string, c: string, c2: string): Group {
-  const bag = new Bag();
-  const leather = finishMat('leder', c), dark = finishMat('leder', shade(c, -0.3)), brass = finishMat('gold', c2);
-  switch (kind) {
-    case 'guertel_taschen':
-      for (const s of [-1, 1]) {
-        bag.add(box(0.07, 0.07, 0.04), leather, { p: [s * 0.17, -0.045, 0.045], r: [0, s * -0.3, s * 0.08] });
-        bag.add(box(0.072, 0.03, 0.044), dark, { p: [s * 0.17, -0.014, 0.047], r: [0, s * -0.3, s * 0.08] });
-        bag.add(ball(0.007, 6), brass, { p: [s * 0.172, -0.026, 0.07] });
-      }
-      bag.add(box(0.095, 0.045, 0.035), leather, { p: [0, -0.01, -0.13] });
-      bag.add(box(0.098, 0.016, 0.038), dark, { p: [0, 0.008, -0.13] });
-      break;
-    case 'guertel_ketten':
-      for (let i = 0; i < 4; i++) bag.add(ring(0.045 + i * 0.002, 0.0035, 18, PI * 0.9), brass, { p: [0.06, -0.01 - i * 0.012, 0.14 - i * 0.012], r: [PI * 0.5, 0.5, 0.5] });
-      bag.add(ball(0.014, 8), brass, { p: [0.19, -0.02, 0.02] });
-      break;
-    case 'guertel_schwerttasche':
-      bag.add(cyl(0.018, 0.012, 0.15, 8), dark, { p: [-0.18, -0.09, 0.02], r: [0, 0, 0.5] });
-      bag.add(cyl(0.02, 0.02, 0.02, 8), brass, { p: [-0.172, -0.012, 0.02], r: [0, 0, 0.5] });
-      break;
-  }
-  return bag.build();
-}
-export const BELT_KINDS = ['guertel_taschen', 'guertel_ketten', 'guertel_schwerttasche'];
 
 // ---------- Helme ----------
 // Rahmen: Kopfraum der Figur. y nach oben, das Gesicht schaut nach −Z, hinten ist +Z. sh = um die Frisur gemessene Kappe.

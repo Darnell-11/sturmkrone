@@ -378,10 +378,11 @@ describe('Keine Sprachaufnahmen, keine Synthese, keine alten Dateien', () => {
   });
 
   it('0 Ladungen alter oder stillgelegter Dateien: nichts, was das Spiel spielen kann, führt auf eine abgelöste 4.93-Datei oder eine Sprachaufnahme', () => {
+    // 4.9.8b-MemOpt: die abgelösten 4.93-Kennungen sind samt ihren 67 Dateien aus Manifest und Platte entfernt; die 56 Sprachaufnahmen bleiben
+    for (const id of Object.keys(RETIRED_SOUNDS)) expect(main.sounds[id], id).toBeUndefined();
     const retiredFiles = new Set<string>();
-    for (const id of Object.keys(RETIRED_SOUNDS)) for (const f of main.sounds[id]?.files ?? []) retiredFiles.add(f);
     for (const [id, s] of Object.entries(main.sounds)) if (id.startsWith('voice.')) for (const f of s.files) retiredFiles.add(f);
-    expect(retiredFiles.size).toBeGreaterThan(56);
+    expect(retiredFiles.size).toBe(56);
     const used = new Set<string>([...BANK_PRELOAD, ...MENU_PRELOAD, ...MOCAP_SFX_PRELOAD, ...Object.values(STEP_CUES), ...SABRE_SOUNDS, SABRE_MUSIC]);
     for (const c of Object.values(SFX_CUES)) { used.add(c.id); if (c.also) used.add(c.also); }
     for (const c of Object.values(SWING_CUES)) used.add(c.id);
@@ -402,7 +403,7 @@ describe('Keine Sprachaufnahmen, keine Synthese, keine alten Dateien', () => {
     // das Säbel-Kit lädt keine Sprachzeilen mehr
     expect(read('src/world/seaWorld.ts')).not.toMatch(/SABRE_KIT\.voices\.map/);
     expect(SABRE_KIT.voices.length).toBeGreaterThan(0);
-    // die alten Dateien bleiben unangetastet auf der Platte (geschützt)
+    // die Sprachaufnahmen bleiben unangetastet auf der Platte (geschützt)
     for (const f of retiredFiles) expect(existsSync(join(AUDIO, f)), f).toBe(true);
   });
 });

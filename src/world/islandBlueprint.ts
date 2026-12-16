@@ -16,7 +16,7 @@ import { ANKER_PIERS } from '../data/ankerIsland';
 import { ankerCoast, ankerHeight, ankerShore } from './anker/ankerField';
 import { coastK, coastMax, fitHills, ISLAND_BOUND_K, makeIslandShape, shelfOf, WATERLINE, type Hill, type Pier, type WalkIsland } from './islandGround';
 import { hashId, seeded } from './waves';
-import { chunkCoord, chunkKey, CHUNK_SIZE } from './worldGrid';
+import { chunkCoord, chunkKey } from './worldGrid';
 import type { IslandShape } from './ocean';
 
 /** Steg der kleinen Außenposten-Häfen (ohne Siedlung): von 5 m vor bis 60 m hinter der Küste, quer zum Weltmittelpunkt */
@@ -213,5 +213,3 @@ export function shapeOf(bp: IslandBlueprint): IslandShape {
   return { x: bp.x, z: bp.z, r: bp.waterR, coast: bp.coast, base: bp.r * wl, ...(bp.kind === 'town' ? { shore: ankerShore } : null) };
 }
 
-/** Kantenlänge einer Rasterzelle (für Anzeigen) */
-export const BLUEPRINT_CHUNK = CHUNK_SIZE;

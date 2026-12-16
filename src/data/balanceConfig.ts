@@ -30,8 +30,6 @@ export function mitigation(armor: number, attackerTier: number): number {
   return a / (a + k);
 }
 
-/** Elementarer Widerstand (aus der Rüstung) gegen einen Angreifer dieser Stufe */
-export const resistOf = (armor: number) => armor * RESIST_RATIO;
 
 /** Der Schaden, der nach Rüstung (oder Widerstand) und Prozent-Minderung übrig bleibt, als Faktor 0 … 1 */
 export function damageFactor(rating: number, attackerTier: number, pctReduce = 0): number {
@@ -118,8 +116,6 @@ export type SlotKey = 'head' | 'shoulder' | 'chest' | 'cloak' | 'hands' | 'legs'
 const SLOT_WEIGHT: Record<SlotKey, number> = { chest: 1, legs: 0.75, head: 0.65, shoulder: 0.55, feet: 0.45, hands: 0.4, cloak: 0.3, mainhand: 0.7, offhand: 0.4 };
 const SLOT_SUM = Object.values(SLOT_WEIGHT).reduce((a, b) => a + b, 0);
 export const slotShare = (slot: SlotKey): number => SLOT_WEIGHT[slot] / SLOT_SUM;
-/** Gewicht des Platzes (Preisanteil, Chest = 1) */
-export const slotWeight = (slot: SlotKey): number => SLOT_WEIGHT[slot];
 
 export interface SlotBudget { hp: number; armor: number; price: number }
 /** Power-Budget eines Stücks: Lebenspunkte, Rüstungswert und Preis folgen allein aus Stufe und Platz */
@@ -178,8 +174,6 @@ export function dangerOfDistance(dist: number, worldRadius: number = PLAYABLE_RA
   return 5;
 }
 
-/** Wie stark ein Spieler dieses Rangs in einer Zone dieser Gefahr ist: −2 … +2 (0 = passend); für Warnungen und Richtwerte */
-export const rankFit = (rank: number, zone: DangerTier): number => tierOfRank(rank) - zone;
 
 // ---------- Beute und Siegel ----------
 

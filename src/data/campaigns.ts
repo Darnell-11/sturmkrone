@@ -109,7 +109,6 @@ export const OPEN_HORIZON = {
 
 /** Stufen-Schranken der sieben Kapitel (Stufe 3 nach der Einführung bis 60+) */
 export const CHAPTER_LEVELS: readonly number[] = [3, 10, 20, 30, 40, 52, 60];
-export const CAMPAIGN_CHAPTERS = 7;
 export const chapterId = (team: string, n: number): string => `c_${team}_${n}`;
 
 /** Sieben Kapitel einer Kampagne als Aufträge (Texte mit den Namen des Teams, seiner Kommandanten und des Rivalen) */
