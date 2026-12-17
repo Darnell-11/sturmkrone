@@ -2638,7 +2638,8 @@ export class SeaWorld {
     if (st === 'bugjagd') {
       if (this.cdBow > 0) return null;
       this.cdBow = 1.2 * s.reloadScale;
-      nav.bowShot(s, nav.canDmg, s.ammo);
+      // 4.9.8c-4: Gold-Master-Schiffe tragen erst ab Kanonen-Stufe 3 Buggeschütze auf der Back
+      if (!nav.bowShot(s, nav.canDmg, s.ammo)) { this.onMessage('Keine Buggeschütze – Jagdstücke gibt es ab Kanonen-Stufe 3 (Werft)'); return null; }
       this.kinoStats.bow++;
     } else {
       const side = stationSide(st);
@@ -8117,8 +8118,15 @@ export class SeaWorld {
       s.model.group.updateMatrixWorld(true);
       const wheel = s.model.wheel;
       wheel.updateMatrixWorld(true);
-      wheel.localToWorld(WHEEL_L.set(0.3, 0.5, -0.07));
-      wheel.localToWorld(WHEEL_R.set(-0.3, 0.5, -0.07));
+      // 4.9.8c-4: das Gold-Master-Rad nennt seine Griffe selbst (Gruppe um π gedreht, Felge bei ±50°)
+      const gp = wheel.userData.grip as { l: number[]; r: number[] } | undefined;
+      if (gp) {
+        wheel.localToWorld(WHEEL_L.set(gp.l[0], gp.l[1], gp.l[2]));
+        wheel.localToWorld(WHEEL_R.set(gp.r[0], gp.r[1], gp.r[2]));
+      } else {
+        wheel.localToWorld(WHEEL_L.set(0.3, 0.5, -0.07));
+        wheel.localToWorld(WHEEL_R.set(-0.3, 0.5, -0.07));
+      }
       this.player.reach('l', WHEEL_L);
       this.player.reach('r', WHEEL_R);
       // 4.6F: der Blick geht in Fahrtrichtung voraus
@@ -8327,7 +8335,16 @@ export class SeaWorld {
         // Lichter bleibt fest, kein neues Programm); erst wenn es dort erloschen ist, kehrt es an seinen Platz in der Kajüte zurück
         const lo = this.ship.model.lower, low = !!lo && !inCab && this.rider.on && this.rider.zone === 3;
         const home = (cabLight.userData.home ??= cabLight.position.clone()) as Vector3;
-        if (lo && low) {
+        const lows = cabLight.userData.lowSpots as Vector3[] | undefined;
+        if (lo && low && lows?.length) {
+          // 4.9.8c-4 Gold-Master: das Licht sitzt in der nächsten echten Hänge-Laterne unter den Balken (Wechsel erst 1,5 m näher, weich)
+          let best = (cabLight.userData.lowIdx as number | undefined) ?? 0, bd = Math.abs(lows[best].z - this.rider.lz) - 1.5;
+          for (let i = 0; i < lows.length; i++) { const d = Math.abs(lows[i].z - this.rider.lz); if (d < bd) { bd = d; best = i; } }
+          cabLight.userData.lowIdx = best;
+          const t = lows[best];
+          if (cabLight.position.y > this.ship.model.deckY) cabLight.position.copy(t);
+          else cabLight.position.lerp(t, Math.min(1, frameDt * LOW_DECK_LAMP.follow));
+        } else if (lo && low) {
           const D = this.ship.model.deckY, ty = D + lo.ceil - LOW_DECK_LAMP.below, tz = MathUtils.clamp(this.rider.lz, lo.z0 + LOW_DECK_LAMP.aft, lo.z1 - LOW_DECK_LAMP.fore);
           if (cabLight.position.y > D) cabLight.position.set(0, ty, tz);
           else cabLight.position.set(0, ty, cabLight.position.z + (tz - cabLight.position.z) * Math.min(1, frameDt * LOW_DECK_LAMP.follow));

@@ -74,7 +74,7 @@ describe('Stufen, Flickbretter, Widerstand', () => {
     expect(d.hit(3, 1)).toBe('widen'); expect(d.levels[3]).toBe(3);
     expect(d.hit(3, 1)).toBe('max'); expect(d.levels[3]).toBe(3);
     const hand: PlankHand = { planks: 5 };
-    let r = d.repairTick(3, 2.3, hand);
+    let r = d.repairTick(3, 4.5, hand);
     expect(r.state).toBe('working');
     r = d.repairTick(3, 0.2, hand);
     expect(r.state).toBe('done');
@@ -97,8 +97,8 @@ describe('Stufen, Flickbretter, Widerstand', () => {
     expect(b.stress[0]).toBeLessThanOrEqual(a.stress[0]);
   });
 
-  it('Flicken: 1,2 / 1,8 / 2,4 s, Planken 1 / 1 / 2; ohne Planken bleibt das Leck offen', () => {
-    expect(H.repairS.slice(1)).toEqual([1.2, 1.8, 2.4]);
+  it('Flicken: 2,4 / 3,5 / 4,6 s (4.9.8c-4), Planken 1 / 1 / 2; ohne Planken bleibt das Leck offen', () => {
+    expect(H.repairS.slice(1)).toEqual([2.4, 3.5, 4.6]);
     for (const lv of [1, 2, 3]) {
       const d = new HullDamage(6);
       for (let k = 0; k < lv; k++) d.hit(1, 1);
@@ -117,14 +117,14 @@ describe('Stufen, Flickbretter, Widerstand', () => {
 });
 
 describe('Bilge: Solo-Timing, Pumpe, Eimer, Hafen, Tiefgang', () => {
-  it('ein Riss (Stufe 1): 3 – 4 min bis voll; 3 – 4 gemischte Gefechtslecks: 75 – 95 s', () => {
+  it('ein Riss (Stufe 1): 3 – 4 min bis voll; 3 – 4 gemischte Gefechtslecks: 85 – 105 s (4.9.8c-4, allein reagieren)', () => {
     const one = timeToFull([1]);
     expect(one).toBeGreaterThan(180);
     expect(one).toBeLessThan(240);
     for (const mix of [[1, 2, 3], [1, 2, 2, 3], [1, 1, 2, 3], [2, 2, 3]]) {
       const t = timeToFull(mix);
-      expect(t, mix.join('/')).toBeGreaterThan(75);
-      expect(t, mix.join('/')).toBeLessThan(95);
+      expect(t, mix.join('/')).toBeGreaterThan(85);
+      expect(t, mix.join('/')).toBeLessThan(105);
     }
   });
 
@@ -254,7 +254,7 @@ describe('Netz: Schadenspaket ≤ 4 Hz, Rundreise zweier Instanzen bitgleich', (
     expect(B.hullDamage.levels[6]).toBe(2);
     expect(B.hullDamage.bilge).toBeGreaterThan(0);
     const hand = { planks: 5 };
-    run(2, (dt) => API.applyRepairTick(A, 6, dt, hand));
+    run(3.6, (dt) => API.applyRepairTick(A, 6, dt, hand));
     run(1); same();
     expect(B.hullDamage.isPatched(6)).toBe(true);
     run(2, (dt) => API.applyPumpTick(A, dt));

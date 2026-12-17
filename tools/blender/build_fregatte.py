@@ -6,12 +6,13 @@
 #   SK_RENDER=1 Kontrollbilder rendern (Cycles), SK_VIEWS=bug,heck,breitseite,deck,kajuete,unterdeck (Teilmenge)
 #   SK_PASS     Kennung im Dateinamen (Durchgang), SK_SAMPLES (96), SK_RES (1920x1080), SK_PREVIEW_DIR (qa_tmp/498c2_blender_preview)
 #   SK_SAVE=1   .blend neben die Bilder legen
+#   SK_MOUNTS_ONLY=1  nur die Befestigungspunkte schreiben (src/data/gm/<klasse>_mounts.json) und beenden (4.9.8c-4)
 # Teile: gmlib.py (Netzbau), gmship_hull.py (Rumpf), gmship_decks.py (Decks, Kajüte, Heck, Unterdeck), gmship_fit.py (Beschläge, Takelage-Vorschau).
 import os, sys, math, json, time
 import bpy
 
 T0 = time.time()
-for _n in ('gmlib.py', 'gmship_hull.py', 'gmship_decks.py', 'gmship_fit.py', 'gmship_damage.py', 'gmship_export.py'):
+for _n in ('gmlib.py', 'gmship_hull.py', 'gmship_decks.py', 'gmship_fit.py', 'gmship_damage.py', 'gmship_export.py', 'gmship_evo.py'):
     exec(compile(open(os.path.join(HERE, _n), encoding='utf-8').read(), _n, 'exec'))
 
 LAYOUT = os.environ.get('SK_LAYOUT') or os.path.join(HERE, 'fregatte_layout.json')
@@ -21,6 +22,12 @@ PASS = os.environ.get('SK_PASS', '1')
 
 def log(*a):
     print('[gm %5.1fs]' % (time.time() - T0), *a, flush=True)
+
+MOUNTS_JSON = os.path.join(GM_ROOT, 'src', 'data', 'gm', '%s_mounts.json' % LY['id'])
+if os.environ.get('SK_MOUNTS_ONLY') == '1':
+    _m = write_mounts(MOUNTS_JSON)
+    log(json.dumps(_m)[:1600])
+    sys.exit(0)
 
 # ---------------------------------------------------------------- Selbsttest Umlaufsinn
 def _selftest():
@@ -222,6 +229,17 @@ lower = MB('unterdeck')
 build_lower_deck(lower); T(lower, 'build_lower_deck')
 build_crate(lower); T(lower, 'build_crate')
 
+# 4.9.8c-4: Halter (Heck-Sockel, Bug-Pfosten, Steuer-Podest, Kajüten-Haken, Flaggenstock-Schuh) und Ausbau-Teile der Rumpf-Stufen
+mounts = MB('halter')
+build_mounts(mounts); T(mounts, 'build_mounts')
+EVO = {}
+for _name, _fn in (('evo_patch', build_evo_patch), ('evo_knees', build_evo_knees), ('evo_frames', build_evo_frames),
+                   ('evo_armor', build_evo_armor), ('evo_gold', build_evo_gold)):
+    _mb = MB(_name); _fn(_mb)
+    if _name != 'evo_knees': _mb.mirror_x(0)
+    EVO[_name] = _mb
+    log('  %-12s %6d Dreiecke' % (_name, _mb.tris()))
+
 log('Beschläge')
 fit = MB('beschlaege')
 iron = MB('eisen')
@@ -236,7 +254,7 @@ steps.mirror_x(0)
 
 # Dach der Kajüte (Achterdeck über den Kajütenwänden) als eigener Teil: das Spiel blendet ihn beim Betreten aus
 roof = MB('dach')
-for _mb in (decks, fit, iron):
+for _mb in (decks, fit, iron, mounts):
     roof.extend(mb_take(_mb, roof_pred, 'dach_teil'))
 log('  Dach (über der Kajüte): %d Dreiecke' % roof.tris())
 
@@ -250,6 +268,9 @@ ob_fit = finish(fit, C_SHIP)
 ob_iron = finish(iron, C_SHIP)
 ob_steps = finish(steps, C_SHIP)
 ob_roof = finish(roof, C_SHIP)
+ob_mounts = finish(mounts, C_SHIP)
+ob_evo = {k: finish(v, C_FIT) for k, v in EVO.items()}
+for k, o in ob_evo.items(): o.name = k
 ob_glass = glass.build(C_SHIP, MAT)
 log('  %-14s %6d Dreiecke' % ('glas', glass.tris()))
 
@@ -277,7 +298,7 @@ node_obj(tool_h, 'werkzeug_hammer', V(0, 40, 0), 0.0, C_FIT)
 node_obj(tool_e, 'werkzeug_eimer', V(1.5, 40, 0), 0.0, C_FIT)
 log('  Pumpe/Kiste/Werkzeug: Schwengel %d, Hammer %d, Eimer %d Dreiecke' % (lev_mb.tris(), tool_h.tris(), tool_e.tris()))
 
-vis_tris = sum(m.tris() for m in (hull, upper, keel, decks, stern, lower, fit, iron, steps, glass, roof)) + sum(n[1].tris() for n in nodes) * 2
+vis_tris = sum(m.tris() for m in (hull, upper, keel, decks, stern, lower, fit, iron, steps, glass, roof, mounts)) + sum(n[1].tris() for n in nodes) * 2
 log('Sichtmodell gesamt: %d Dreiecke (Ziel 55–75k inkl. Innenraum)' % vis_tris)
 
 # ---------------------------------------------------------------- Vorschau: Takelage, Props, Licht, Wasser
@@ -543,8 +564,10 @@ def do_export():
     E = export_materials()
     _cycles_bake_setup(int(os.environ.get('SK_BAKE_SAMPLES', '48')))
     t = time.time()
-    for ob in (ob_hull, ob_upper, ob_keel, ob_decks, ob_stern, ob_fit, ob_iron, ob_steps, ob_roof):
+    for ob in (ob_hull, ob_upper, ob_keel, ob_decks, ob_stern, ob_fit, ob_iron, ob_steps, ob_roof, ob_mounts):
         bake_object(ob, inside_test=cabin_inside)
+    for ob in ob_evo.values():
+        bake_object(ob)
     bake_object(ob_lower, inside_all=True)
     for o in list(C_FIT.objects):
         if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug')): bake_object(o)
@@ -554,9 +577,15 @@ def do_export():
     col = col_mb = build_collision()
     col = col_mb.build(None, None); col.name = 'kollision'
     col.data.materials.clear()
-    body = join([ob_hull, ob_upper, ob_keel, ob_decks, ob_stern, ob_fit, ob_iron, ob_steps], 'body')
+    body = join([ob_hull, ob_upper, ob_keel, ob_decks, ob_stern, ob_fit, ob_iron, ob_steps, ob_mounts], 'body')
     ob_roof.name = 'dach'; ob_lower.name = 'unterdeck'; ob_glass.name = 'glas'
-    objs = [body, ob_roof, ob_lower, ob_glass, far, col] + props + [o for o in C_FIT.objects if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug'))]
+    # 4.9.8c-4: Befestigungspunkte schreiben und gegen die fertige Geometrie prüfen (≤ 1,5 cm)
+    m = write_mounts(MOUNTS_JSON)
+    res, bad = audit_mounts([body, ob_roof, ob_lower], m)
+    audit_dir = os.path.join(GM_ROOT, 'qa_tmp', '498c4_evo_meshy'); os.makedirs(audit_dir, exist_ok=True)
+    with open(os.path.join(audit_dir, 'mount_audit.json'), 'w', encoding='utf-8') as f:
+        json.dump({'points': [[k, None if v is None else round(v * 1000, 2)] for k, v in res], 'bad': [k for k, _ in bad]}, f, indent=1)
+    objs = [body, ob_roof, ob_lower, ob_glass, far, col] + props + list(ob_evo.values()) + [o for o in C_FIT.objects if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug'))]
     for o in objs: remap_materials(o, E)
     for o in objs:
         for a in list(o.data.color_attributes):

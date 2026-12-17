@@ -36,6 +36,7 @@ import type { HoleSocket } from '../../data/shipSockets';
 import { BreachView, gmTrimUv, proceduralHullUv } from './breachView';
 import { hullFnsOf, hullSideX } from './hullMath';
 import { deckHeightOf } from './bowRig';
+import { gunRecoilAt, stepHangSwing, GUN_RECOIL } from './gmFitout';
 
 /** Arbeitsobjekte für `stepMotion` (nichts je Bild neu anlegen) */
 const _motion: Motion = { x: 0, z: 0, heading: 0, speed: 0, course: 0, turnInput: 0, yawRate: 0, courseOk: true };
@@ -215,6 +216,10 @@ export class Ship {
   /** Rückstoß der Breitseite: Stärke und Zeit seit dem Schuss */
   private recoilA = 0;
   private recoilT = 9;
+  /** 4.9.8c-4: mindestens ein Geschütz der Ausstattung läuft noch zurück / wieder aus */
+  private gunsMoving = false;
+  /** 4.9.8c-4: Index des Lichtpunkts, an dem das zweite Schiffslicht steht (nächste Deck-/Mast-Laterne zur Kamera) */
+  private deckLampIdx = -1;
   /** Wie das Schiff untergeht: Bug oder Heck voran, zur Seite kippend */
   private sinkPitch = 0;
   private sinkRoll = 0;
@@ -733,6 +738,20 @@ export class Ship {
     }
   }
 
+  /**
+   * 4.9.8c-4: Rückstoß des `i`-ten offenen Geschützes einer Seite (1 = Backbord +x, −1 = Steuerbord, 0 = Bug), von achtern gezählt –
+   * dieselbe Reihenfolge wie die Mündungslisten. Ohne Ausstattung (prozedurale Schiffe) geschieht nichts.
+   */
+  gunFired(side: number, i: number) {
+    const f = this.model.gmFit;
+    if (!f) return;
+    let k = 0;
+    for (const g of f.guns) {
+      if (side === 0 ? g.ax !== 'z' : g.ax !== 'x' || g.dir !== side) continue;
+      if (k++ === i) { g.t = 1e-4; this.gunsMoving = true; return; }
+    }
+  }
+
   /** Rückstoß einer Breitseite (Vorzeichen = feuernde Seite) */
   kick(a: number) {
     this.recoilA = a;
@@ -920,6 +939,23 @@ export class Ship {
     // Steuerrad dreht mit dem Ruder: voller Ausschlag etwa 140°, mit leichtem Nachlauf wie beim echten Rad
     this.wheelA += (this.turnInput * 2.4 - this.wheelA) * Math.min(1, frameDt * 7);
     this.model.wheel.rotation.z = this.wheelA;
+    // 4.9.8c-4 Ausstattung: Geschütze laufen nach dem Schuss zurück und wieder aus, Hänge-Laternen pendeln gegen Stampfen und Krängen
+    const fit = this.model.gmFit;
+    if (fit) {
+      if (this.gunsMoving) {
+        let any = false;
+        const end = GUN_RECOIL.back + GUN_RECOIL.home;
+        for (const gn of fit.guns) {
+          if (gn.t <= 0) continue;
+          gn.t += frameDt;
+          if (gn.t >= end) gn.t = 0; else any = true;
+          const v = gn.base - gn.dir * gunRecoilAt(gn.t);
+          if (gn.ax === 'x') gn.obj.position.x = v; else gn.obj.position.z = v;
+        }
+        this.gunsMoving = any;
+      }
+      if (fit.swing.length && !this.gmFar) stepHangSwing(fit, frameDt, pitch, roll);
+    }
     // Segel: Fahrstufe und Wind
     // Segel wachsen stufenlos mit dem Gashebel (springen nicht mehr zwischen drei Größen)
     // (gesetztes Tuch folgt dem Gashebel so schnell, wie die Crew arbeitet; zerfetztes Tuch hängt kürzer)
@@ -967,6 +1003,19 @@ export class Ship {
       // 4.9.8b-Polish: im Orkan brennen die Laternen zu jeder Uhrzeit; die zweite (Mastkorb) hängt dann als Buglaterne vorn
       const nightK = Math.max(clamp01((night - 0.15) / 0.6), ORKAN_SKY.lampOn * fury);
       l.intensity = nightK * (28 + 7 * Math.sin(env.time * 7.3 + i * 2.1) * Math.sin(env.time * 3.1 + i)) * (this.cls.L / 20) * (1 - ORKAN_SKY.shipLamp * fury);
+      const spots = i === 1 ? (l.userData.spots as Vector3[] | undefined) : undefined;
+      if (spots?.length && !Number.isNaN(Ship.viewX)) {
+        // 4.9.8c-4: das zweite Licht steht in der Deck- oder Mast-Laterne, die der Kamera am nächsten ist (Wechsel erst 2 m näher, weich gleitend)
+        const dx = Ship.viewX - this.x, dz = Ship.viewZ - this.z, ch = Math.cos(h), sh = Math.sin(h);
+        const lx = dx * ch - dz * sh, lz = dx * sh + dz * ch;
+        let best = this.deckLampIdx < 0 ? 0 : this.deckLampIdx;
+        let bd = Math.hypot(spots[best].x - lx, spots[best].z - lz) - 2;
+        for (let j = 0; j < spots.length; j++) { const d = Math.hypot(spots[j].x - lx, spots[j].z - lz); if (d < bd) { bd = d; best = j; } }
+        const first = this.deckLampIdx < 0;
+        this.deckLampIdx = best;
+        const base = (l.userData.base ??= spots[best].clone()) as Vector3;
+        if (first) base.copy(spots[best]); else base.lerp(spots[best], Math.min(1, frameDt * 3));
+      }
       if (i === 1) {
         const base = (l.userData.base ??= l.position.clone()) as Vector3;
         const bk = clamp01(fury);
@@ -975,7 +1024,7 @@ export class Ship {
       }
     }
     // Flagge: weht im Vertex-Shader (render/flags.ts), hier nichts zu tun
-    for (const l of this.model.lanterns) l.scale.setScalar(0.7 + night * 0.8);
+    for (const l of this.model.lanterns) l.scale.setScalar(((l.userData.flameR as number | undefined) ?? 1) * (0.7 + night * 0.8));
     // Flamme tagsüber gedämpft (sonst brennt sie in der Mittagssonne weiß aus und blüht im Bloom), nachts voll
     CABIN_WINDOW.color.setRGB(0.8, 0.95, 1.2).multiplyScalar(1 - 0.94 * Math.min(1, night * 1.5));
     GLOW_LAMP.color.setRGB(4, 2.4, 0.9).multiplyScalar(0.28 + 0.72 * Math.min(1, night * 1.6));

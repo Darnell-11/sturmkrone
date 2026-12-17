@@ -4,7 +4,8 @@
 import { Group, type Material, Mesh, type Object3D } from 'three';
 import type { ShipLook } from '../../data/ships';
 import { cloneToon } from '../../render/toon';
-import { paintKey, paintedGeometry, zoneTints, type GoldMasterAsset } from './goldMasterModel';
+import { evoNodeLook, evoNodeOn } from '../../data/shipEvoLook';
+import { GM_ZONE, paintKey, paintedGeometry, zoneTints, type GoldMasterAsset } from './goldMasterModel';
 
 /** Ab dieser Entfernung (m, Kamera → Schiffsmitte) zeigt das Schiff den Fern-Rumpf; zurück unter `GM_LOD.near` */
 export const GM_LOD = { far: 140, near: 132 } as const;
@@ -51,10 +52,25 @@ export function placeGoldMaster(a: GoldMasterAsset, look: ShipLook, hullTier: nu
   const key = paintKey(look, hullTier), tints = zoneTints(look, hullTier);
   const deckMat = cloneToon(a.mats.gm_deck);
   const keep: Mesh[] = [];
+  // 4.9.8c-4: Ausbau-Teile (`evo_*`) nur auf ihren Stufen, mit eigenen Zonenfarben (eigener Anstrich-Schlüssel je Knoten und Stufe)
+  const nodePaint = new Map<string, { key: string; tints: Float32Array; metal: boolean }>();
+  const paintOf = (name: string) => {
+    if (!name.startsWith('evo_')) return null;
+    let p = nodePaint.get(name);
+    if (!p) {
+      const lk = evoNodeLook(name, hullTier);
+      const t = tints.slice();
+      for (const [zn, rgb] of Object.entries(lk.zones)) if (rgb) t.set(rgb, GM_ZONE[zn as keyof typeof GM_ZONE] * 3);
+      p = { key: `${key}|${name}`, tints: t, metal: !!lk.metal };
+      nodePaint.set(name, p);
+    }
+    return p;
+  };
   const mk = (name: string, part: { geo: import('three').BufferGeometry; role: string }) => {
     const plain = part.role.startsWith('pa_');
-    const mat = part.role === 'gm_deck' ? deckMat : a.mats[part.role] ?? a.mats.gm_wood;
-    const m = new Mesh(paintedGeometry(a, part.geo, key, tints, plain), mat);
+    const np = paintOf(name);
+    const mat = part.role === 'gm_deck' ? deckMat : np?.metal && part.role === 'gm_wood' ? a.mats.gm_gold : a.mats[part.role] ?? a.mats.gm_wood;
+    const m = new Mesh(paintedGeometry(a, part.geo, np ? np.key : key, np ? np.tints : tints, plain), mat);
     m.name = `gm_${name}_${part.role}`;
     m.userData.gm = name;
     keep.push(m);
@@ -67,6 +83,7 @@ export function placeGoldMaster(a: GoldMasterAsset, look: ShipLook, hullTier: nu
   let pumpLever: Group | null = null;
   const tools = new Map<string, Mesh[]>();
   for (const n of a.nodes.values()) {
+    if (!evoNodeOn(n.name, hullTier)) continue;
     // 4.9.8c-3: Werkzeug für die Hand – Vorlagen (Ursprung im Griff), die Spielfigur hängt Kopien an ihre Hand
     const tool = /^werkzeug_(\w+)$/.exec(n.name);
     if (tool) {

@@ -93,7 +93,13 @@ const SEA_FOAM = new Color(0.9, 0.95, 1);
 const REACH_BREACH = 1.35;
 const REACH_PUMP = 1.25;
 const REACH_CRATE = 1.4;
-const HAMMER_BEAT = 0.42;
+/**
+ * 4.9.8c-4 Hammertakt: Schläge je Flick-Stufe (2,4 / 3,5 / 4,6 s → je rund 0,6 s); der Klang fällt auf jeden Anteil k/N des Fortschritts,
+ * der letzte genau aufs Fertig. Die Arbeitsanimation läuft über den Fortschritt (`syncHammer`), Schlag und Klang treffen also zusammen.
+ */
+export const HAMMER_BEATS: readonly number[] = [0, 4, 6, 8];
+/** Schlag im Clip `Hammering` (2,67 s): tiefster Punkt der rechten Hand bei 10 % und 60 % der Cliplänge – zwei Schläge je Durchlauf (gemessen 4.9.8c-4) */
+export const HAMMER_CLIP = { name: 'Hammering', at: 0.1, per: 2 };
 const BUCKET_KEEP = 4;
 /** Mitte des Eimers unter dem Bügel (m, Modellraum) */
 const BUCKET_MID = -0.37;
@@ -240,7 +246,8 @@ export class DamageControlLive {
   private readonly jets: JetMesh;
   private readonly scupper: JetMesh;
   private taskT = 0;
-  private beatT = 0;
+  private beatN = 0;
+  private taskLv = 1;
   private bucketT = 0;
   private dumped = false;
   /** 4.9.8c-3: Guss über die Reling (sonst durch die Gräting ins Unterdeck) */
@@ -342,8 +349,10 @@ export class DamageControlLive {
       if (!down || !d.levels[this.taskSock]) { this.finishRepair(false); return null; }
       const r = API.applyRepairTick(s, this.taskSock, dt, this.hand);
       this.progress = r.progress;
-      this.beatT += dt;
-      if (this.beatT >= HAMMER_BEAT && r.state === 'working') { this.beatT -= HAMMER_BEAT; this.nail(s); }
+      const nb = HAMMER_BEATS[this.taskLv] || 4;
+      const beat = Math.floor(r.progress * nb + 1e-6);
+      if (r.state === 'working' && beat > this.beatN) { this.beatN = beat; this.nail(s); }
+      if (r.state === 'working') this.syncHammer(f, r.progress * nb);
       if (r.state === 'done') {
         this.nail(s);
         this.stats.repaired++;
@@ -578,7 +587,7 @@ export class DamageControlLive {
   }
 
   private startRepair(s: Ship, f: PlayerFoot, sock: number) {
-    this.task = 'repair'; this.taskSock = sock; this.beatT = HAMMER_BEAT * 0.6; this.progress = 0;
+    this.task = 'repair'; this.taskSock = sock; this.beatN = 0; this.taskLv = Math.max(1, s.hullDamage.levels[sock] || 1); this.progress = 0;
     this.bucket = 0;
     const k = s.damageSockets[sock];
     this.faceLocal(s, f, k.inner[0], k.inner[2]);
@@ -592,6 +601,16 @@ export class DamageControlLive {
     this.task = 'none'; this.taskSock = -1; this.progress = 0;
     this.dropTools();
     if (f) f.work = null;
+  }
+
+  /** Arbeitsanimation am Fortschritt führen: bei ganzzahligem `b` steht der Hammer im Schlag (Clip-Zeit statt freier Wiedergabe) */
+  private syncHammer(f: PlayerFoot, b: number) {
+    const a = f.workAction;
+    if (!a || a.getClip().name !== HAMMER_CLIP.name) return;
+    const dur = a.getClip().duration;
+    const u = HAMMER_CLIP.at + b / HAMMER_CLIP.per;
+    a.timeScale = 0;
+    a.time = (u - Math.floor(u)) * dur;
   }
 
   private nail(s: Ship) {

@@ -20,8 +20,10 @@ import { hasGoldMaster } from '../../data/shipGoldMaster';
 import type { QualityTier } from '../../data/qualityTiers';
 import type { ShipLook } from '../../data/ships';
 import { tierHullColor } from '../../data/shipVisuals';
+import { GM_STAGE_ZONES } from '../../data/shipEvoLook';
 import { markShared } from '../../render/dispose';
-import { toon } from '../../render/toon';
+import { harborMaterial, toon } from '../../render/toon';
+import { disposeShipProps, loadShipProps, type ShipPropSet } from './shipProps';
 
 /** Anstrich-Zonen (gleiche Reihenfolge wie `Z_*` in tools/blender/gmship_hull.py) */
 export const GM_ZONE = {
@@ -32,15 +34,26 @@ export const GM_ZONE = {
 const BAKE_GAIN = 1.25;
 
 /**
- * Grundfarbe je Zone (linear, Faktor auf die Trim-Albedo) – dieselben Zahlen wie die abgenommene Blender-Vorschau (`TINT` in build_fregatte.py).
+ * Grundfarbe je Zone (linear, Faktor auf die Trim-Albedo) – Ausgang waren die Zahlen der abgenommenen Blender-Vorschau (`TINT` in build_fregatte.py);
+ * seit 4.9.8c-4 sind Lack (9) satter und Holz, Deck, Baluster je Stufe (`GM_STAGE_ZONES`) warm statt grau gebleicht.
  * Rumpf (hull/upper) und Fries (blue) folgen dem Aussehen des Schiffs (`zoneTints`).
  */
 const TINT: readonly (readonly [number, number, number])[] = [
   [1.0, 0.92, 0.8], [0.55, 0.42, 0.32], [0.14, 0.13, 0.12], [2.25, 1.42, 0.42],
   [0.42, 0.31, 0.23], [3.2, 2.4, 0.9], [2.0, 1.1, 0.7], [0.45, 0.45, 0.47],
-  [1.55, 0.38, 0.27], [1.05, 0.68, 0.45], [1.0, 0.92, 0.75], [2.4, 2.4, 2.4],
+  [1.55, 0.38, 0.27], [1.0, 0.6, 0.36], [1.0, 0.92, 0.75], [2.4, 2.4, 2.4],
   [2.9, 2.65, 2.1], [0.22, 0.19, 0.17], [0.5, 0.85, 2.2], [1.35, 1.3, 1.22],
 ];
+/**
+ * 4.9.8c-4 Farbtiefe am Holz (Ursache „flach und kalkig“, gemessen am Gold-Master im Hafen): die Schiffsmaterialien bekamen das volle
+ * Himmelslicht (Faktor 1; die Hafenflächen 0,35 – 0,5 gegen denselben Kalkschleier) und die Welt-Entsättigung 0,74, die Planken eine
+ * grau gebleichte Tönung, und Rauheit 1 ließ keinen Glanz. Holz und Deck: Himmelslicht 0,5, Sättigung ×1,28 (≈ 0,95 gesamt), seidig-matt
+ * (0,8 / 0,85; die Rauheitskarte verteilt darunter). Metall bleibt unverändert (sein Himmelslicht hängt an der Metallizität). Gleiches Programm.
+ * Nachts: kein richtungsloser Laternen-Hof (`lampFill` 0 statt 0,3) – sonst leuchteten Heck- und Deck-Laterne (Stärke 40 – 60, 1 – 6 m) durch
+ * die Planken und färbten den Heckspiegel von außen grell orange; Holz bekommt Laternenlicht nur noch von der zugewandten Seite.
+ */
+export const GM_LOOK = { env: 0.5, sat: 1.28, woodRough: 0.8, deckRough: 0.85, lampFill: 0 } as const;
+
 /** Rumpffarbe, für die die Blender-Vorschau abgestimmt ist (Piraten-Standard) */
 const HULL_REF = '#8A5A2B';
 
@@ -63,9 +76,21 @@ export function zoneTints(look: ShipLook, hullTier: number): Float32Array {
   const hull = new Color(tierHullColor(look.hull, hullTier)), ref = new Color(HULL_REF);
   out.set(paintTint(TINT[GM_ZONE.hull], hull, ref, 0.45, 0.8), GM_ZONE.hull * 3);
   out.set(paintTint(TINT[GM_ZONE.upper], hull, ref, 0.45, 0.8), GM_ZONE.upper * 3);
-  // Fries: Farbe des Zierstreifens mit der Helligkeit des Vorschau-Blaus
+  // 4.9.8c-4: Zonen je Rumpf-Stufe (Messing/Gold, Ockerband, Eisen, Kupfer der Wasserlinie, Teer, Schwarz)
+  const z = GM_STAGE_ZONES[Math.max(1, Math.min(5, Math.round(hullTier))) - 1];
+  out.set(z.gold, GM_ZONE.gold * 3);
+  out.set(z.ochre, GM_ZONE.ochre * 3);
+  out.set(z.iron, GM_ZONE.iron * 3);
+  out.set(z.copper, GM_ZONE.copper * 3);
+  out.set(z.tar, GM_ZONE.tar * 3);
+  out.set(z.black, GM_ZONE.black * 3);
+  out.set(z.wood, GM_ZONE.wood * 3);
+  out.set(z.deck, GM_ZONE.deck * 3);
+  out.set(z.cream, GM_ZONE.cream * 3);
+  // Fries: Farbe des Zierstreifens mit der Helligkeit des Vorschau-Blaus (Stufe 1 – 2 ausgeblichen bzw. gedeckt)
   const st = new Color(look.stripe);
-  out.set(paintTint(TINT[GM_ZONE.blue], st, st, 0.85, 0), GM_ZONE.blue * 3);
+  const fr = paintTint(TINT[GM_ZONE.blue], st, st, z.frieze.desat, 0);
+  out.set([fr[0] * z.frieze.k, fr[1] * z.frieze.k, fr[2] * z.frieze.k], GM_ZONE.blue * 3);
   return out;
 }
 
@@ -88,6 +113,8 @@ export interface GoldMasterAsset {
   /** Farb-Varianten je Anstrich-Schlüssel */
   variants: Map<string, Map<BufferGeometry, BufferGeometry>>;
   textures: Texture[];
+  /** 4.9.8c-4: Hero-Props (Laternen, Kanonen je Stufe, Steuerrad, Kompass, Glocke, Kajüte, Heckwappen) – laden und gehen mit dem Modell */
+  props: ShipPropSet | null;
   bytes: number;
   loadMs: number;
 }
@@ -149,6 +176,7 @@ export function goldMasterRelease(klasse: string) { shipPool().release(klasse); 
 async function loadAsset(klasse: string, tier: QualityTier): Promise<GoldMasterAsset> {
   const t0 = performance.now();
   const file = `${BASE}${klasse}/${klasse}_${tier === 'ultra' ? 'ultra' : 'high'}.glb`;
+  const propsP = loadShipProps(tier).catch((e: unknown) => { console.warn('Schiffs-Props nicht geladen:', e); return null; });
   const gltf = await preload.loader.loadAsync(file);
   const nodes = new Map<string, GmNode>();
   const texOf = new Map<string, GmTextures>();
@@ -198,18 +226,19 @@ async function loadAsset(klasse: string, tier: QualityTier): Promise<GoldMasterA
     color: 0xffffff, vertexColors: true, map: t.albedo, side: DoubleSide, normalMap: t.normal, normalScale: 1, normalFlipY: true,
     roughnessMap: t.orm, aoMap: t.orm, aoMapIntensity: 0.85, unique: true,
   });
+  const deep = (m: Material) => harborMaterial(m, { env: GM_LOOK.env, sat: GM_LOOK.sat, lampFill: GM_LOOK.lampFill });
   const mats: Record<string, Material> = {
-    gm_wood: toon({ ...hullOpts(trim), roughness: 1 }),
+    gm_wood: deep(toon({ ...hullOpts(trim), roughness: GM_LOOK.woodRough })),
     gm_iron: toon({ ...hullOpts(trim), roughness: 0.85, metalness: 0.7 }),
     gm_gold: toon({ ...hullOpts(trim), roughness: 0.62, metalness: 1 }),
-    gm_deck: toon({
+    gm_deck: deep(toon({
       color: 0xffffff, vertexColors: true, side: DoubleSide, map: trim.albedo, unique: true, puddles: 0.3, deck: 1,
-      normalMap: trim.normal, normalScale: 1, normalFlipY: true, aoMap: trim.orm, aoMapIntensity: 1, roughnessMap: trim.orm, roughness: 1.05,
-    }),
+      normalMap: trim.normal, normalScale: 1, normalFlipY: true, aoMap: trim.orm, aoMapIntensity: 1, roughnessMap: trim.orm, roughness: GM_LOOK.deckRough,
+    })),
   };
   for (const role of ['pa_anker', 'pa_truhe']) {
     const t = texOf.get(role);
-    if (t) mats[role] = toon({ ...hullOpts(t), roughness: 1, metalness: role === 'pa_anker' ? 0.8 : 0.15 });
+    if (t) mats[role] = role === 'pa_anker' ? toon({ ...hullOpts(t), roughness: 1, metalness: 0.8 }) : deep(toon({ ...hullOpts(t), roughness: GM_LOOK.woodRough, metalness: 0.15 }));
   }
   for (const m of Object.values(mats)) markShared(m);
   const panes = glassPanes(nodes.get('glas'));
@@ -220,8 +249,10 @@ async function loadAsset(klasse: string, tier: QualityTier): Promise<GoldMasterA
     const img = t.image as { width?: number; height?: number } | undefined;
     bytes += (img?.width ?? 1024) * (img?.height ?? 1024) * 4 * 1.34;
   }
+  const props = await propsP;
+  if (props) bytes += props.bytes;
   const a: GoldMasterAsset = {
-    klasse, tier, file, nodes, mats, panes, shade, variants: new Map(), textures: [...textures], bytes: Math.round(bytes), loadMs: Math.round(performance.now() - t0),
+    klasse, tier, file, nodes, mats, panes, shade, variants: new Map(), textures: [...textures], props, bytes: Math.round(bytes), loadMs: Math.round(performance.now() - t0),
   };
   return a;
 }
@@ -278,7 +309,7 @@ function glassPanes(node: GmNode | undefined): GmPane[] {
 
 /** Anstrich-Schlüssel eines Aussehens (Varianten werden geteilt) */
 export function paintKey(look: ShipLook, hullTier: number): string {
-  return `${tierHullColor(look.hull, hullTier)}|${look.stripe}`;
+  return `${hullTier}|${tierHullColor(look.hull, hullTier)}|${look.stripe}`;
 }
 
 /**
@@ -315,6 +346,7 @@ function disposeAsset(a: GoldMasterAsset) {
   for (const p of a.panes) p.geo.dispose();
   for (const m of Object.values(a.mats)) m.dispose();
   for (const t of a.textures) t.dispose();
+  if (a.props) disposeShipProps(a.props);
   a.nodes.clear();
   a.shade.clear();
 }

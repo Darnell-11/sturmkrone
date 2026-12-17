@@ -36,7 +36,7 @@ import type { FigureheadId, FlagId, ShipClass, ShipLook } from '../../data/ships
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addOutlinesSteps } from '../../render/outline';
 import { lanternGlass } from '../../render/lampMaterials';
-import { cachedSailTexture, plankTexture, sailTexture } from '../../render/textures';
+import { cachedSailTexture, plankTexture, sailTexture, type SailLook } from '../../render/textures';
 import { sharedGeo } from '../../render/geoCache';
 import { disposeGeometry, markShared } from '../../render/dispose';
 import { toon } from '../../render/toon';
@@ -44,7 +44,7 @@ import { FLAGSHIP_FINISH, forgeSet, hullForgeKind } from '../../graphics/pbrMate
 import { toonPbr } from '../../render/pbrMaps';
 import { deckTexture } from '../../render/shipTextures';
 import { makeSailUniforms, sailMaterial } from '../../render/flags';
-import { clothGeometry, clothMaterial, clothTextures, makeClothUniforms, type ClothFlag, type FlagSpec } from '../../render/flagCloth';
+import { clothGeometry, clothMaterial, clothTextures, makeClothUniforms, pennantTextures, type ClothFlag, type FlagSpec } from '../../render/flagCloth';
 import { FIGUREHEAD_DEFS, FIGUREHEAD_SEAT, figureheadBounds, figureheadModel, figureheadScale } from '../../data/figureheads';
 import { buildFigurehead } from './figureheads';
 import { factionFlagTexture, sailHeraldry } from '../../render/heraldry';
@@ -54,6 +54,7 @@ import { archParts, hasArch } from '../../world/envModels';
 import { hasProp, placeMatrix, PropBatch, propRoles, type PropId } from '../../world/worldProps';
 import { neutralEvolution, type ShipEvolution } from '../../data/shipEvolution';
 import { lowerOpenIndices, pickSwivelZ, shipVisual, tierHullColor } from '../../data/shipVisuals';
+import { yardPlan } from './rigClearance';
 import { addBelt, addBoardedPort, addGunRing, addIronwork, addPatches, addPortLid, addRam, addRustBarrel, addSwivels, type EvoCtx, type SwivelMount } from './shipEvoParts';
 import { deckGates } from '../../world/docking';
 import { holeSockets, lowerDeckFloorOf, lowerDeckLayout, STAIR_RUN, type LowerDeck } from '../../data/shipSockets';
@@ -62,6 +63,8 @@ import { buildBilgeOnly, buildTestInterior, hatchSpot, lowerPillars, TEST_HULL, 
 import { gmBulwarkInner, gmOuterTop, gmRailY, gmUpperX, goldMasterLayout, hasGoldMaster } from '../../data/shipGoldMaster';
 import { peekGoldMaster } from './goldMasterModel';
 import { GM_LID_OPEN, GM_LOD, lidKey, placeGoldMaster } from './goldMasterShip';
+import { fitCabinProps, fitGoldMaster, gmMounts, type GmFitout } from './gmFitout';
+import { gmOpenPorts } from '../../data/shipEvoLook';
 
 /** Anfang des Vorderkastells als Anteil der halben Länge (t = 2·z / L) */
 const FORE_T0 = 0.46;
@@ -129,6 +132,10 @@ export interface ShipModel {
     /** 4.9.8c-3: Materialien für Lecks und Flickbretter (Holz = Rumpf, Eisen), Pumpenschwengel, Werkzeug-Vorlagen */
     wood: Material; iron: Material; pumpLever: Group | null; tools: Map<string, Mesh[]>;
   } | null;
+  /** 4.9.8c-4 Gold-Master-Ausstattung (Meshy-Props an den Blender-Haltern): Laternen, Geschütze je Kanonen-Stufe, Steuerrad, Lichtpunkte */
+  gmFit?: GmFitout | null;
+  /** 4.9.8c-4: Mündungen der Buggeschütze (leer = keine; ohne Feld = alter Bugschuss am Steven) */
+  bowMuzzles?: Vector3[];
 }
 
 // Grundriss je Klasse (`HULL_VARIANTS`, `widthWith`): seit 4.9.8c-1 rein in entities/ship/hullMath.ts
@@ -448,6 +455,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const gmAsset = hasGoldMaster(c.id) ? peekGoldMaster(c.id) : null;
   const GL = gmAsset ? goldMasterLayout(c) : null;
   const gmp = gmAsset && GL ? placeGoldMaster(gmAsset, look, evo.hullTier, group, GLOW_WINDOW) : null;
+  // 4.9.8c-4: Ausstattung aus den Meshy-Props, sobald Modell, Props und Halter-Daten da sind (sonst die bisherigen Formen)
+  const gmFitOk = !!(GL && gmp && gmAsset?.props && gmMounts(c.id));
   const hull = gmp ? gmp.hull : new Mesh(hullGeometry2(c, D, hullLook, { widthAt, sheerAt, rakeAt }), hullMat);
   if (!gmp) group.add(hull);
 
@@ -467,7 +476,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     deckBase.setRGB(1, 1, 1);
     // Gold-Master: feste Hindernisse an Deck (Masten, Nagelbank, Spill, Geschütze) und das Unterdeck aus dem Layout; die Säulen des Unterdecks
     // stehen dort, wo der geneigte Mast in halber Raumhöhe durchgeht
-    for (const b of GL.blockers) block(b.cx, b.cz, b.hx, b.hz);
+    for (const b of GL.blockers) if (!(gmFitOk && b.id.startsWith('gun'))) block(b.cx, b.cz, b.hx, b.hz);
     const lo = GL.lower, yMid = D + (lo.drop + lo.ceil) / 2;
     lowerDeck = {
       ...lo, half: lo.half.slice(), stair: { ...lo.stair }, grating: { ...lo.grating },
@@ -484,6 +493,11 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   }
   const wood = toon({ color: '#7A5030', map: planksTex });
   const darkWood = toon('#4A2E1A');
+  const gfit: GmFitout | null = gmFitOk && GL && gmAsset?.props ? fitGoldMaster({
+    klasse: c.id, props: gmAsset.props, GL, c, D, hullTier: evo.hullTier, cannonTier: evo.cannonTier, hero, lanternsOn: look.lanterns, group,
+    woodMat: darkWood, ironMat: IRON(), flameMat: GLOW_LAMP, lightDist: 60 * Math.min(1.6, 0.7 + sc * 0.4),
+  }) : null;
+  if (gfit) for (const b of gfit.blockers) block(b.cx, b.cz, b.hx, b.hz);
   const gold = toon({ color: '#E3B04B', spec: 0.9, forge: 'messing' });
   // Anbauten der Rumpf-Stufe (Flickbretter, Eisenbänder, Panzergürtel, Rammsporn): sitzen über `hullSideX` bündig auf der Bordwand, ohne Blocker und Reling zu berühren
   const evoCtx: EvoCtx = {
@@ -1017,8 +1031,10 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   yield;
   // Steuerrad
   const helm = new Vector3(0, D + castleH + 0.14, castleMid + sternLen * 0.15);
-  const wheel = new Group();
-  if (look.regal === 'krone' && hasProp('steuerrad_krone')) {
+  const wheel = gfit?.wheel ?? new Group();
+  if (gfit?.wheel) {
+    // 4.9.8c-4 Gold-Master: Steuerrad aus dem Meshy-Prop (Ständer und Rad getrennt, die Gruppe sitzt in der Nabe), Podest im Modell
+  } else if (look.regal === 'krone' && hasProp('steuerrad_krone')) {
     // 4.7D: verziertes Kronen-Steuerrad der Schwarzen Krone (schwarzer Lack, Eisen, Blattgold, Amethyst in der Krone der Nabe)
     for (const [role, geo] of propRoles('steuerrad_krone')) {
       const wm = new Mesh(geo, finishMat(role === 'ebony' || role === 'iron' || role === 'gold' || role === 'gem' ? role : 'ebony'));
@@ -1051,11 +1067,14 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   }
   // Gold-Master: das Rad steht auf dem 5 cm hohen Steuerpodest des Modells
   const podium = GL ? 0.05 : 0;
-  wheel.position.set(0, helm.y + 0.88 + podium, helm.z + 0.5);
-  wheel.scale.setScalar(0.85);
-  const stand = new Mesh(new BoxGeometry(0.15, 1, 0.15), darkWood);
-  stand.position.set(0, helm.y + 0.44 + podium, helm.z + 0.55);
-  group.add(wheel, stand);
+  if (gfit?.wheel) group.add(wheel);
+  else {
+    wheel.position.set(0, helm.y + 0.88 + podium, helm.z + 0.5);
+    wheel.scale.setScalar(0.85);
+    const stand = new Mesh(new BoxGeometry(0.15, 1, 0.15), darkWood);
+    stand.position.set(0, helm.y + 0.44 + podium, helm.z + 0.55);
+    group.add(wheel, stand);
+  }
 
   yield;
   // Masten, Rahen, Segel
@@ -1078,11 +1097,18 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const sv = vis.sail;
   const shroudKs = Array.from({ length: sv.shrouds }, (_, i) => i - (sv.shrouds - 1) / 2);
   const accent = look.power ? FACTIONS[look.power].palette.accent : look.flagColor;
-  const sailLook = { wear: sv.wear, border: sv.border ? { double: sv.border.double, accent } : null };
+  // 4.9.8c-4 Gold-Master: fünf Tuch-Stufen in 1024 × 768 – 1 ausgefranst, geflickt, fleckig; 2 grobes Leinen mit Nähten, Liektau, Reffbändern;
+  // 3 Streifen der Macht; 4 schweres Tuch mit Wappen und Goldborte; 5 dunkles Tuch, Goldstickerei, doppelte Goldborte (dazu Goldwimpel an allen Toppen)
+  const gmS = GL ? sv.tier : 0;
+  const sailLook: SailLook = gmS
+    ? { hd: true, wear: [1, 0.35, 0.2, 0.08, 0][gmS - 1], border: sv.border ? { double: sv.border.double, accent } : null, coarse: gmS === 2, stripes: gmS === 3 || gmS === 4 ? accent : null, heavy: gmS >= 4, embroidery: gmS === 5 }
+    : { wear: sv.wear, border: sv.border ? { double: sv.border.double, accent } : null };
+  const sailColor = gmS === 5 ? '#2D2824' : look.sail;
+  const sailTatter = gmS ? gmS === 1 : sv.tattered;
   // geteilte Segeltexturen: gleiches Aussehen, gleicher Zufallswert = gleiches Bild (render/textures.ts `cachedSailTexture`)
-  const sailBase = `${look.sail}|${look.power ?? '-'}|${look.flag}:${look.flagColor}|${JSON.stringify(sailLook)}`;
+  const sailBase = `${sailColor}|${look.power ?? '-'}|${look.flag}:${look.flagColor}|${JSON.stringify(sailLook)}`;
   const sailTex = (withEmblem: boolean, seed: number, tattered: boolean) => cachedSailTexture(`${sailBase}|${withEmblem ? 1 : 0}|${seed}|${tattered ? 1 : 0}`,
-    () => sailTexture(look.sail, withEmblem ? emblem : null, seed, tattered, heraldry ? { pattern: heraldry.pattern, emblem: withEmblem ? heraldry.emblem : () => {} } : null, sailLook));
+    () => sailTexture(sailColor, withEmblem ? emblem : null, seed, tattered, heraldry ? { pattern: heraldry.pattern, emblem: withEmblem ? heraldry.emblem : () => {} } : null, sailLook));
   c.masts.forEach((mz, mi) => {
     const z = mz * c.L;
     const h = c.mh * (mi === 0 && c.masts.length > 1 ? 0.92 : mi === c.masts.length - 1 && c.masts.length > 2 ? 0.8 : 1);
@@ -1129,17 +1155,18 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; put(mH, cyl(0.02, 0.02, 0.55, 4), wood, Math.cos(a) * 0.5 * ns, top + 0.27, Math.sin(a) * 0.5 * ns + z); }
       put(mH, new SphereGeometry(0.11 * Math.min(sc, 2.4), 8, 6), gold, 0, D + h + ext + 0.12, z);
     }
-    const yards = c.L > 16 ? 3 : 2;
-    for (let k = 0; k < yards; k++) {
-      const y = D + h * (0.3 + k * 0.24);
-      const w = c.W * (1.15 - k * 0.22);
+    // Rahen und Rahsegel aus dem reinen Plan (`yardPlan`, auch vom Freiraum-Test über Achterdeck und Treppen gerechnet)
+    const plan = yardPlan(c.L, c.W, D, h, sv.dimK);
+    const yards = plan.length;
+    for (const yp0 of plan) {
+      const { k, y, w } = yp0;
       const yard = new Mesh(new CylinderGeometry(0.06 * Math.min(sc, 3), 0.06 * Math.min(sc, 3), w, 6), darkWood);
       yard.rotation.z = Math.PI / 2;
-      yard.position.set(0, y + h * 0.2, z);
+      yard.position.set(0, yp0.yardY, z);
       mH.add(yard);
       // Segel-Stufe: Stufe 1 trägt nur ~72 % der Fläche (0,85 in Breite und Höhe), höhere Stufen straffere, weniger gebauchte Tücher
-      const sw = w * 0.95 * sv.dimK;
-      const sh = h * 0.235 * sv.dimK;
+      const sw = yp0.sw;
+      const sh = yp0.sh;
       const sg = new PlaneGeometry(sw, sh, 26, 16);
       const sp = sg.attributes.position;
       for (let i = 0; i < sp.count; i++) {
@@ -1148,15 +1175,15 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         sp.setZ(i, Math.cos((x / sw) * Math.PI) * 1.05 * sc * sv.billow * (1 - Math.abs(yy) / sh * 0.35) * (1.1 - (yy / sh + 0.5) * 0.3));
       }
       sg.computeVertexNormals();
-      const withEmblem = mi === mainMast && k === (yards > 2 ? 1 : 0);
+      const withEmblem = mi === mainMast && k === (yards > 2 ? 1 : 0) && (!gmS || gmS >= 4);
       const sailU = makeSailUniforms(sw, sh, (y + h * 0.1) * 0.7);
-      const sailMat = sailMaterial(toon({ color: 0xffffff, side: DoubleSide, map: sailTex(withEmblem, sailSeed++, sv.tattered), unique: true, micro: 'cloth', forge: 'segeltuch', roughness: 0.92, normalMap: forgeSet('segeltuch').normal, normalScale: 0.55 }), sailU);
+      const sailMat = sailMaterial(toon({ color: 0xffffff, side: DoubleSide, map: sailTex(withEmblem, sailSeed++, sailTatter), unique: true, micro: 'cloth', forge: 'segeltuch', roughness: 0.92, normalMap: forgeSet('segeltuch').normal, normalScale: 0.55 }), sailU);
       sailMat.alphaTest = 0.5; // ausgefranste Ränder und Risse
       const sail = new Mesh(sg, sailMat);
       sail.userData.sailU = sailU;
       sail.userData.sw = sw;
       sail.userData.sh = sh;
-      sail.position.set(0, y + h * 0.1, z + 0.15);
+      sail.position.set(0, yp0.sailY, z + 0.15);
       sail.userData.noOutline = true;
       sail.userData.base = sail.position.y;
       mH.add(sail);
@@ -1248,7 +1275,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   bowsprit.position.set(0, spr.mid.y, spr.mid.z);
   group.add(bowsprit);
   // Besansegel am Heck (Segel-Stufe 4 – 5): Gaffelsegel mit Baum und Gaffel hinter dem achtersten Mast, über dem Achterdeck (Kopfhöhe frei)
-  if (sv.spanker && mastParts.length) {
+  // 4.9.8c-4 Gold-Master: kein Gaffelsegel (Baum und Tuch hingen 2,6 m über Achterdeck, Treppen und Steuer: Kamera und Kopf darin)
+  if (sv.spanker && mastParts.length && !GL) {
     const mp = mastParts[mastParts.length - 1];
     const span = Math.max(2.2, Math.min(13, c.L * 0.2));
     const yb = D + Math.max(mp.h * 0.2, castleH + 2.7), yp = yb + Math.max(2.4, mp.h * 0.5);
@@ -1326,7 +1354,16 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const gunScale = cs1 * (cv.barrel === 'bronzelang' ? 1.15 : cv.barrel === 'schwarz' ? 1.22 : 1);
   // Gold-Master: Geschütze auf dem Hauptdeck hinter den Stückpforten des Modells (Räder auf dem Deck, Mündung bündig in der Pforte); offene
   // Pforten klappen ihren Deckel nach außen hoch, alle übrigen bleiben geschlossen. Mündungen (Feuer und Rauch) je Geschütz-Index vor der Bordwand.
-  if (GL && gmp) {
+  if (GL && gmp && gfit) {
+    // 4.9.8c-4: offene Pforten nach der Kanonen-Stufe (1 / 3 / 5 / 7 / 8 je Seite, `gmOpenPorts`), Geschütze und Mündungen aus der Ausstattung
+    const openGm = new Set(gmOpenPorts(evo.cannonTier));
+    for (const q of GL.ports) for (const s of [-1, 1]) {
+      const lid = gmp.lids.get(lidKey(s, q.i));
+      if (lid) lid.rotation.z = openGm.has(q.i) ? s * GM_LID_OPEN : 0;
+    }
+    muzzlesL.push(...gfit.muzzlesL);
+    muzzlesR.push(...gfit.muzzlesR);
+  } else if (GL && gmp) {
     const gs = cv.barrel === 'bronzelang' ? 1.06 : cv.barrel === 'schwarz' ? 1.08 : 1;
     const mL: (Vector3 | null)[] = Array.from({ length: c.can }, () => null), mR = mL.slice();
     for (const q of GL.ports) {
@@ -1413,7 +1450,11 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const lights: LightAnchor[] = [];
   const lampMat = GLOW_LAMP;
   const lampIron = IRON();
-  if (look.lanterns) {
+  if (gfit) {
+    // 4.9.8c-4: alle alten Laternen ersetzt (Heck-Sockel, Wand-Halter, Mast-Laternen, Hänge-Laternen der Ausstattung)
+    lanterns.push(...gfit.flames);
+    lights.push(...gfit.lights);
+  } else if (look.lanterns) {
     const mainI = Math.min(mastTops.length - 1, c.masts.length > 1 ? 1 : 0);
     const mainTop = mastTops[mainI];
     // Gold-Master: Laternen an den Armen und Haken des Modells (Laterne 0,2 m unter dem Punkt, Maßstab 0,9 wie in Blender), im Unterdeck an den Balken
@@ -1466,6 +1507,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // Alle Teile werden mit ihren Rollenfarben und der Ambient-Occlusion zu EINEM Netz zusammengefasst (ein Zeichenaufruf, keine Kontur).
   const cabinBlockers: Blocker[] = [];
   let cabinLight: LightAnchor | null = null;
+  const cabinProps: { table: { x: number; z: number } | null; shelves: { x: number; z: number; side: number }[] } = { table: null, shelves: [] };
   {
     const ROLE_HEX: Record<string, string> = { wood: '#8A5A30', darkwood: '#4A2E1A', brass: '#D9B24C', iron: '#3A3C40', paper: '#E8DCB8', cloth: '#7A1F1A', bedding: '#DCD4BC', leather: '#4A2E1C', book1: '#7A1A1A', book2: '#245234', book3: '#5A3A20', book4: '#28407A', globe: '#3A7390', rug: '#7A1F1A', rugtrim: '#C9A24E', velvet: '#6A1424', paint1: '#2F6A86', paint2: '#D6A868', steel: '#C4CAD2', glass: '#8FB8C6' };
     const geos: BufferGeometry[] = [];
@@ -1615,14 +1657,17 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
           furn('kajuete_stuhl', 0, tz + (1.6 * ts + 0.32 * cs), Math.PI, cs, 0.26 * cs, 0.25 * cs);
         } else {
           const kt = Math.min(1.2, sc);
-          furn('kajuete_kartentisch', 0.25 * wAt(zm), zm + 0.2, 0, kt, 0.68 * kt, 0.47 * kt);
+          // 4.9.8c-4 Gold-Master: Kartentisch aus dem Meshy-Prop (Seekarte, Zirkel, Instrumente) am selben Platz
+          if (gfit && gmAsset?.props) cabinProps.table = { x: 0.25 * wAt(zm), z: zm + 0.2 };
+          else furn('kajuete_kartentisch', 0.25 * wAt(zm), zm + 0.2, 0, kt, 0.68 * kt, 0.47 * kt);
           furn('kajuete_stuhl', 0.25 * wAt(zm) - 0.3 * kt, zm + 0.2 + 0.72 * kt, Math.PI, kt * 0.95, 0.24 * kt, 0.23 * kt);
           furn('kajuete_stuhl', 0.25 * wAt(zm) + 0.3 * kt, zm + 0.2 - 0.72 * kt, 0, kt * 0.95, 0.24 * kt, 0.23 * kt);
         }
         const sr = sc * 0.9, as = sc * 0.9;
         const zr1 = zA + 0.2 * R + 0.3;
         // Backbordwand: Regale, Anrichte mit Spiegel, Himmelbett vorn
-        furn('kajuete_regal', -(wAt(zr1) - 0.19 * sr - 0.02), zr1, Math.PI / 2, sr, 0.19 * sr, 0.5 * sr);
+        if (gfit) cabinProps.shelves.push({ x: -(wAt(zr1) - 0.02), z: zr1, side: -1 });
+        else furn('kajuete_regal', -(wAt(zr1) - 0.19 * sr - 0.02), zr1, Math.PI / 2, sr, 0.19 * sr, 0.5 * sr);
         if (R >= 9) furn('kajuete_regal', -(wAt(zr1 + 1.02 * sr) - 0.19 * sr - 0.02), zr1 + 1.02 * sr, Math.PI / 2, sr, 0.19 * sr, 0.5 * sr);
         const za2 = zm + 0.1 + (R >= 9 ? 0.1 * R : 0.05 * R);
         furn('kajuete_anrichte', -(wAt(za2) - 0.28 * as - 0.02), za2, Math.PI / 2, as, 0.28 * as, 0.85 * as);
@@ -1630,7 +1675,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         furn('kajuete_himmelbett', -(wAt(bz) - 0.75 * bb - 0.04), bz, 0, bb, 0.75 * bb, 1.05 * bb);
         // Steuerbordwand: Globus, Regal, Waffenwand, Anrichte, Truhen mit Gemälde, Ofen vorn
         furn('kajuete_globus', wAt(zA + 1.7) - 0.5, zA + 1.7, 0, Math.min(1.25, sc), 0.3 * sc, 0.3 * sc);
-        furn('kajuete_regal', wAt(zr1) - 0.19 * sr - 0.02, zr1, -Math.PI / 2, sr, 0.19 * sr, 0.5 * sr);
+        if (gfit) cabinProps.shelves.push({ x: wAt(zr1) - 0.02, z: zr1, side: 1 });
+        else furn('kajuete_regal', wAt(zr1) - 0.19 * sr - 0.02, zr1, -Math.PI / 2, sr, 0.19 * sr, 0.5 * sr);
         const zw = zr1 + 1.3 * sr + 0.2;
         furn('kajuete_waffenwand', wAt(zw) - 0.03, zw, -Math.PI / 2, sc, 0, 0, 1.05 * sc);
         const zan = zm + 0.1 + (R >= 9 ? 0.1 * R : 0.05 * R);
@@ -1697,7 +1743,9 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       }
       }
       // Hängelampe an der Decke; die Flamme ist ein leuchtender Kern (Lichthof und Spiegelung kommen aus render/glow.ts)
-      if (palatial) {
+      if (gfit) {
+        // 4.9.8c-4 Gold-Master: Licht der Kajüte = Hänge-Laterne am Wandhaken (Ausstattung), kein Kronleuchter mehr
+      } else if (palatial) {
         const sc2 = Math.min(1.5, Math.max(1, castleH / 3.3));
         const spots = R >= 12 ? [zA + 0.28 * R, zA + 0.72 * R] : [zm + 0.2];
         const cs3 = Math.min(1.6, sc2 * (0.85 + R / 40));
@@ -1737,7 +1785,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
           addGeo(new BoxGeometry(ww, 0.03, 0.03).translate(wx, wy - hh * 0.1, zA + 0.055), FR);
         }
       }
-      if (hero) {
+      if (gfit) cabinLight = gfit.cabinLight;
+      else if (hero) {
         cabinLight = new LightAnchor(0xffc27a, 12 + R * 0.8, 1.6);
         cabinLight.position.set(0, D + castleH - 0.65, zm);
         group.add(cabinLight);
@@ -1763,6 +1812,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         keepExtra.push(ff);
       }
     }
+    if (gfit && gmAsset?.props) cabinBlockers.push(...fitCabinProps(gfit, gmAsset.props, group, D, cabinProps.table, cabinProps.shelves));
   }
 
   yield;
@@ -1951,7 +2001,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         put(group, new SphereGeometry(0.22, 10, 8), lampGlass, 0, qy + 1.0, bz);
         put(group, cyl(0.24, 0.3, 0.1, 10), iron, 0, qy + 0.88, bz);
       }
-      block(0, bz, 0.4, 0.4);
+      if (!gfit) block(0, bz, 0.4, 0.4);
       const sz = castleZ0 + 1.3;
       put(group, box(1.9, 0.4, 1.1), darkWood, 0, qy + 0.2, sz);
       // 4.9.8c-2: Glaspyramide achsparallel auf dem Kasten (vorher erst gestaucht, dann gedreht: schiefe Raute), Ecken bei ±0,87 / ±0,48 m
@@ -1970,6 +2020,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       const ey = GL ? GL.points.ensign[1] - 0.1 : qy;
       const stk = Math.min(1.5, sc * 0.5 + 0.4);
       put(group, cyl(0.04, 0.05, 3.4 * stk, 6), wood, px, ey + 1.7 * stk, pz);
+      if (GL) block(px, pz, 0.12, 0.12);
       put(group, new SphereGeometry(0.1, 10, 8), gold, px, ey + 3.45 * stk, pz);
       for (const yy of [2.55, 3.4]) put(group, torus(0.07, 0.014, 8), gold, px, ey + yy * stk, pz, Math.PI / 2, 0, 0);
       const em = Math.min(1.8, sc * 0.55);
@@ -2156,6 +2207,27 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   flag.rotation.y = Math.PI / 2; // +x des Tuchs zeigt nach achtern (−z)
   addCloth(flag, flagU, flagMat);
   mUpTop.add(flag);
+  // 4.9.8c-4 Gold-Master Segel-Stufe 5: lange Goldwimpel an allen drei Masttoppen (am Flaggenmast unter dem Flaggentuch), wehen wie die Flagge
+  if (gmS === 5) {
+    const pTex = pennantTextures(accent);
+    const pL = 3.6 * fk, pH = 0.34 * fk;
+    mastParts.forEach((mp, mi) => {
+      const top = D + mp.h + mp.ext;
+      const py = mi === topIdx ? top - pH / 2 - 0.12 : top + pH / 2 + 0.08;
+      if (mi !== topIdx) {
+        put(mp.hold, new SphereGeometry(0.07 * fk, 10, 8), gold, 0, top + pH + 0.16, mp.z);
+        put(mp.hold, cyl(0.02 * fk, 0.026 * fk, pH + 0.2, 6), darkWood, 0, top + pH / 2 + 0.06, mp.z);
+      }
+      const pu = makeClothUniforms(pL, pH);
+      const pm = clothMaterial(pTex, pu);
+      const pen = new Mesh(clothGeometry({ len: pL, height: pH, taper: 0.88, swallow: 0.32 }), pm);
+      pen.position.set(0, py, mp.z - 0.04 * fk);
+      pen.rotation.y = Math.PI / 2;
+      pen.userData.pennant = true;
+      addCloth(pen, pu, pm);
+      mp.hold.add(pen);
+    });
+  }
 
   // Galionsfigur: skulpturiertes Modell (data/figureheads.ts, Blender) mit verziertem Sockel; Maßstab nach Länge und Breite der Klasse. Die Figur steht
   // über dem Bugspriet (das Bugspriet tritt tiefer aus dem Vorsteven); ein vergoldeter Kragen fasst das Bugspriet am Austritt ein.
@@ -2224,6 +2296,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const keepSet = new Set<Mesh>([...sails, ...lanterns, ...windows, ...keepExtra, flag, deck, ...(gmp ? gmp.keep : [])]);
   interior?.traverse((o) => { if ((o as Mesh).isMesh) keepSet.add(o as Mesh); });
   wheel.traverse((o) => { if ((o as Mesh).isMesh) keepSet.add(o as Mesh); });
+  // 4.9.8c-4: Prop-Kopien teilen Geometrie mit ihren Vorlagen – nie verschmelzen (das gäbe die Vorlage frei)
+  if (gfit) for (const r of gfit.roots) r.traverse((o) => { if ((o as Mesh).isMesh) keepSet.add(o as Mesh); });
   // jeder obere Mastteil wird für sich verschmolzen (wenige Zeichenaufrufe) und bleibt als Gruppe beweglich
   for (const m of mastParts) yield* mergeStaticSteps(m.up, keepSet);
   // Deck-Drehbassen (Kanonen-Stufe ≥ 4) auf der Reling zwischen Achterdeck und Vorderkastell: die Halter stehen auf der Reling-Oberkante (über Fässern und
@@ -2282,7 +2356,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   if (gmp) for (const m of [...gmp.interior, ...gmp.far]) m.castShadow = false;
   yield;
   yield* addOutlinesSteps(group);
-  return { group, hull, sails, muzzlesL, muzzlesR, lanterns, windows, flag, flags: clothFlags, deckY: D, helm, wheel, quarter: GL ? { ...GL.quarter, stairX: GL.quarter.stairX.slice(), cabin: { ...GL.quarter.cabin } } : { z0: castleZ0, z1: castleZ1, top: topY, stairX, stairW, stairLen, flare, doorHalf: doorWC / 2, cabin: { zA, zB } }, cabinRoof: topGroup, cabinLight, fore, masts: mastParts.map((m) => ({ up: m.up, z: m.z, pivotY: m.pivotY, pivotZ: m.pivotZ })), rigging, blockers, halfWidth, deckMat, deckBase, lights, railParts, swivels, evoKey: vis.key, lower: lowerDeck, testHull: testView, entry: GL ? { ...GL.entry } : null, gm: gmp ? { near: gmp.near, far: gmp.far, lodNear: GM_LOD.near, lodFar: GM_LOD.far, wood: gmp.hull.material as Material, iron: gmp.iron, pumpLever: gmp.pumpLever, tools: gmp.tools } : null };
+  return { group, hull, sails, muzzlesL, muzzlesR, lanterns, windows, flag, flags: clothFlags, deckY: D, helm, wheel, quarter: GL ? { ...GL.quarter, stairX: GL.quarter.stairX.slice(), cabin: { ...GL.quarter.cabin } } : { z0: castleZ0, z1: castleZ1, top: topY, stairX, stairW, stairLen, flare, doorHalf: doorWC / 2, cabin: { zA, zB } }, cabinRoof: topGroup, cabinLight, fore, masts: mastParts.map((m) => ({ up: m.up, z: m.z, pivotY: m.pivotY, pivotZ: m.pivotZ })), rigging, blockers, halfWidth, deckMat, deckBase, lights, railParts, swivels, evoKey: vis.key, lower: lowerDeck, testHull: testView, entry: GL ? { ...GL.entry } : null, gm: gmp ? { near: gfit ? [...gmp.near, ...gfit.roots, ...(gfit.wheel ? [gfit.wheel] : [])] : gmp.near, far: gmp.far, lodNear: GM_LOD.near, lodFar: GM_LOD.far, wood: gmp.hull.material as Material, iron: gmp.iron, pumpLever: gmp.pumpLever, tools: gmp.tools } : null, gmFit: gfit, bowMuzzles: gfit ? gfit.bowMuzzles : undefined };
 }
 
 /** Feste Teile pro Material zu einem Mesh zusammenfassen (weniger Zeichenaufrufe); gibt alle 24 Teile und nach jedem Material ab */

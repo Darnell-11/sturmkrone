@@ -39,7 +39,8 @@ const COL = {
   hole: [0.016, 0.013, 0.012], rim: [0.07, 0.05, 0.04], fresh: [1.32, 1.02, 0.66], freshTip: [1.6, 1.28, 0.86],
   oak: [1.08, 0.86, 0.6], oakDark: [0.78, 0.6, 0.42], nail: [0.16, 0.16, 0.17],
   // außen: frische Eiche gegen den Außenrumpf (Zone `Z_HULL` 0,55/0,42/0,32) – sichtbar heller, aber nicht weiß im Laternen- und Mondlicht
-  oakOut: [0.8, 0.6, 0.4], oakOutDark: [0.56, 0.41, 0.28],
+  // 4.9.8c-4: dunkler (vorher 0,8/0,6/0,4 – leuchtete im Laternen- und Mondlicht wie frisches Weißholz vor dem geteerten Rumpf)
+  oakOut: [0.6, 0.45, 0.3], oakOutDark: [0.41, 0.3, 0.2],
 } as const;
 
 /** einfache, deterministische Zahl 0 … 1 aus Sockel und Index */

@@ -38,6 +38,7 @@ import { SETTINGS_KEY } from './core/settings';
 import { morphDataStats } from './render/morphMemory';
 import { heroCutStats } from './entities/character/heroKit';
 import { readTestHullFlag, TEST_HULL } from './entities/ship/testHull';
+import { EVO_QA, readEvoParam } from './data/shipEvoLook';
 
 /**
  * Größe der PBR-Sätze schon vor dem Spiel schätzen (die Grafikstufe erkennt erst `Game`): gespeicherte Stufe, sonst Desktop mit vielen Kernen → Ultra.
@@ -78,6 +79,8 @@ try {
   await tick();
   // 4.9.8c-1: Zwei-Deck-Prüfrumpf nur über die Adresse (`?testrumpf`), vor dem ersten Schiffsbau gesetzt
   TEST_HULL.on = readTestHullFlag(location.search);
+  // 4.9.8c-4: Ausbaustufen des eigenen Schiffs für Prüfungen (`?evo=1..5` oder `?evo=1,3,5`)
+  EVO_QA.evo = readEvoParam(location.search);
   const game = new Game(document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, true);
   if (TEST_HULL.on) {
     void import('./ui/testHullPanel').then((m) => m.mountTestHullPanel({

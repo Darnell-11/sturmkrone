@@ -3,7 +3,8 @@
 // Regeln (Vorbereitung für die Blender-Schiffe ab Etappe 2; der Hafenstart lädt nichts davon, 0 B zusätzlich):
 //  - höchstens `SHIP_POOL.maxClasses` (3) Klassen gleichzeitig geladen; die vierte verdrängt die am längsten unbenutzte Klasse (LRU) und
 //    entsorgt sie vollständig (`dispose`: Geometrien, Materialien, Texturen);
-//  - je Klasse ein Speicher-Deckel nach Grafikstufe (Kino Ultra 350 MB mit 4K-Spielerschiff, Hoch 120 MB, Mobil 60 MB): ein Modell darüber
+//  - je Klasse ein Speicher-Deckel nach Grafikstufe (Kino Ultra 420 MB mit 4K-Spielerschiff, Hoch 120 MB, Mobil 110 MB; 4.9.8c-4: dazu die 14
+//    Hero-Props der Ausstattung, Ultra rund 105 MB, Hoch/Mobil rund 46 MB): ein Modell darüber
 //    wird nicht behalten, sondern sofort entsorgt und abgelehnt (`ShipBudgetError`) – der Aufrufer fällt auf den prozeduralen Rumpf zurück;
 //  - Klassen, die gerade sichtbar sind, hält `hold`/`release` (nie verdrängen, solange ein Schiff dieser Klasse in der Szene steht).
 // Rein (ohne three.js): die Entsorgung übergibt der Aufrufer.
@@ -13,7 +14,7 @@ import type { QualityTier } from '../data/qualityTiers';
 export const SHIP_POOL = {
   maxClasses: 3,
   /** Speicher-Deckel je Klasse in MB (Grafik- plus Arbeitsspeicher des Modells) */
-  capMb: { ultra: 350, high: 120, mobile: 60 } as Record<QualityTier, number>,
+  capMb: { ultra: 420, high: 120, mobile: 110 } as Record<QualityTier, number>,
 } as const;
 
 export const shipPoolKey = (klasse: string) => `ship:${klasse}`;

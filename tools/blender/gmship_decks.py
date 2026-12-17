@@ -426,21 +426,10 @@ def build_stern(mb, glass, lamp_pts):
     for x in (-2.6, -1.3, 0.0, 1.3, 2.6):
         z = gal_z(x, yb)
         tube(mb, [V(x, yb - 0.12, z - 0.5), V(x, yb - 0.45, z - 0.25), V(x, yb - 0.7, z - 0.02)], 0.07, 6, 'gold', Z_GOLD, 'carve', r_fn=lambda u: 0.08 - 0.04 * u)
-    # Kartusche für das Wappen + Laternenträger + Flaggenstock-Fuß
-    cr = V(*PT['crest'])
-    lathe(mb, [(0.48, -0.06), (0.56, 0.0), (0.56, 0.08), (0.48, 0.12), (0.44, 0.06), (0.44, 0.0)], 18, M_axis(cr + V(0, 0, 0.12), (0, 0, -1)), 'gold', Z_GOLD, 'carve')
-    for sd in (-1, 1):
-        tube(mb, [cr + V(sd * 0.55, -0.15, 0.2), cr + V(sd * 1.0, 0.05, 0.22), cr + V(sd * 1.35, -0.1, 0.24), cr + V(sd * 1.6, 0.12, 0.25)], 0.05, 6, 'gold', Z_GOLD, 'carve', r_fn=lambda u: 0.07 - 0.04 * u)
+    # 4.9.8c-4: Wappen-Kartusche, Laternenträger und Flaggenstock-Fuß entfernt (Stufe-5-Wappen, Heck-Laternen und Flaggenstock-Schuh
+    # setzt gmship_evo.build_mounts / das Spiel); die Lampenpunkte bleiben für die Vorschau-Lichter
     for lp in PT['sternLamps']:
-        p = V(*lp)
-        base = V(p.x, yT + 0.1, gal_z(p.x, yT) + 0.08)
-        top = p + V(0, -0.33, 0)
-        beam(mb, base, V(base.x, top.y - 0.05, base.z), 0.07, 0.07, 'iron', Z_IRON, 'iron', up=(0, 0, 1))
-        tube(mb, [V(base.x, top.y - 0.5, base.z), V(base.x, top.y - 0.2, (base.z + top.z) / 2 + 0.05), top + V(0, -0.02, 0)], 0.03, 5, 'iron', Z_IRON, 'iron')
-        lathe(mb, [(0.0, -0.03), (0.13, -0.02), (0.13, 0.02), (0.0, 0.03)], 10, M_at(top), 'iron', Z_IRON, 'iron')
-        lamp_pts.append(p)
-    en = V(*PT['ensign'])
-    lathe(mb, [(0.0, 0.0), (0.09, 0.0), (0.07, 0.12), (0.06, 0.3), (0.0, 0.3)], 8, M_at(en + V(0, -0.1, 0)), 'iron', Z_IRON, 'iron')
+        lamp_pts.append(V(*lp))
     # Spiegel innen (unter der Galerie) und Fensterbank
     zi = -HL + 0.26
     xw = cab_x(-18.9)
@@ -548,10 +537,7 @@ def build_lower_deck(mb):
         for k in range(3):
             y = yF + 0.3 + k * 0.6
             box(mb, V(0.0, y, zz + dz * 1.6), 0.4, 0.035, 0.012, 'iron', Z_IRON, 'iron', grain=0)
-    # Lampenhaken an den Balken
-    for lp in LY['points']['lowerLamps']:
-        p = V(*lp)
-        tube(mb, [V(p.x, yB, p.z), V(p.x, p.y + 0.35, p.z)], 0.012, 4, 'iron', Z_IRON, 'iron')
+    # 4.9.8c-4: Lampenhaken entfernt (die Hängelaternen hängen mit ihrer Öse direkt am Balken)
 
 # ---------------------------------------------------------------- Seitengalerien (Quarter Galleries) und Spiegel-Füllungen
 QG = dict(za=-18.55, zb=-15.0, full=-15.75, yb=4.6, yt=7.0, w=0.62, wy=(5.22, 6.24), win=(-17.98, -17.09, -16.2), ww=0.27)

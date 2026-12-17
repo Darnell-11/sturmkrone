@@ -1,3 +1,4 @@
+import { EVO_QA } from '../data/shipEvoLook';
 import { ANKER_NPC } from '../data/ankerIsland';
 import { DamageHud } from '../ui/damageHud';
 import { HULL_DAMAGE } from '../data/hullDamage';
@@ -1300,7 +1301,8 @@ export class Game {
     if (wdef) this.world.setWeaponLook({ blade: wdef.col, glow: !!wdef.glow });
     this.world.setOffhand(wornGear(gear).find((d) => d.slot === 'offhand')?.shield ?? null);
     const has = (id: string) => this.save!.crew.hired.includes(id);
-    const evo = evolutionOf(this.save.ship, this.save.ship.tier);
+    // 4.9.8c-4: Prüf-Schalter `?evo=` überdeckt die Stufen dieser Sitzung (nie gespeichert)
+    const evo = EVO_QA.evo ?? evolutionOf(this.save.ship, this.save.ship.tier);
     const evoS = evoStats(evo);
     const up = { can: 0 };
     void up;

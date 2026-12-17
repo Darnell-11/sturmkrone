@@ -107,8 +107,8 @@ describe('Schiffs-Pool ship:<klasse> (LRU, höchstens 3 Klassen, Deckel je Stufe
     dispose: (v: { name: string }) => { log.push(v.name); },
   });
 
-  it('Deckel: Ultra 350 MB, Hoch 120 MB je Klasse', () => {
-    expect(SHIP_POOL.capMb.ultra).toBe(350);
+  it('Deckel: Ultra 420 MB, Hoch 120 MB, Mobil 110 MB je Klasse (4.9.8c-4 mit Hero-Props)', () => {
+    expect(SHIP_POOL.capMb.ultra).toBe(420);
     expect(SHIP_POOL.capMb.high).toBe(120);
     expect(SHIP_POOL.maxClasses).toBe(3);
   });

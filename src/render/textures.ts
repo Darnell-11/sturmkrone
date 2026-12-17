@@ -55,16 +55,76 @@ export function plankTexture(): CanvasTexture {
 
 /** Segeltuch: Bahnen mit Nähten, zwei Reffbänder mit Reffbändseln, Liektau-Rand, Ösen, Flecken, Wetterspuren – optional mit Wappen */
 /** Zustand des Segeltuchs nach Ausbaustufe: Abnutzung 0 … 1 (Flicken, Fransen) und Bordüre (Gold, ab Stufe 5 doppelt mit `accent`) */
-export interface SailLook { wear?: number; border?: { double: boolean; accent?: string } | null }
+export interface SailLook {
+  wear?: number; border?: { double: boolean; accent?: string } | null;
+  /** 4.9.8c-4 Gold-Master-Stufen: feste 1024 × 768 px, grobes Leinen (2), Streifen in der Farbe der Macht (3 – 4), schweres Tuch (4), Goldstickerei (5) */
+  hd?: boolean; coarse?: boolean; stripes?: string | null; heavy?: boolean; embroidery?: boolean;
+}
+
+/** Goldstickerei (Stufe 5): Rankenborte innen am Rand, Rosetten in den Ecken, Strahlenkranz um die Mitte */
+function embroider(g: CanvasRenderingContext2D, W: number, H: number) {
+  const gold = 'rgba(222,176,72,0.92)', deep = 'rgba(120,82,20,0.7)';
+  const vine = (x0: number, y0: number, x1: number, y1: number, n: number) => {
+    const dx = (x1 - x0) / n, dy = (y1 - y0) / n, len = Math.hypot(dx, dy), nx = -dy / len, ny = dx / len;
+    for (const [col, lw, off] of [[deep, 3.2, 0.8], [gold, 1.8, 0]] as const) {
+      g.strokeStyle = col; g.lineWidth = lw;
+      g.beginPath();
+      for (let i = 0; i <= n * 8; i++) {
+        const t = i / 8, w = Math.sin(t * Math.PI) * 6;
+        const x = x0 + dx * t + nx * w + off, y = y0 + dy * t + ny * w + off;
+        if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      }
+      g.stroke();
+      for (let i = 0; i < n; i++) {
+        const t = i + 0.5, sgn = i & 1 ? 1 : -1;
+        const cx = x0 + dx * t + nx * sgn * 9 + off, cy = y0 + dy * t + ny * sgn * 9 + off;
+        g.beginPath(); g.arc(cx, cy, 4.2, 0, Math.PI * 1.6); g.stroke();
+        g.beginPath(); g.ellipse(cx + nx * sgn * 5, cy + ny * sgn * 5, 3.4, 1.6, Math.atan2(dy, dx), 0, Math.PI * 2); g.stroke();
+      }
+    }
+  };
+  const m = 46;
+  vine(m, m, W - m, m, 14); vine(m, H - m, W - m, H - m, 14);
+  vine(m, m, m, H - m, 10); vine(W - m, m, W - m, H - m, 10);
+  for (const [cx, cy] of [[m, m], [W - m, m], [m, H - m], [W - m, H - m]]) {
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      g.fillStyle = k & 1 ? deep : gold;
+      g.beginPath(); g.ellipse(cx + Math.cos(a) * 7, cy + Math.sin(a) * 7, 6, 2.4, a, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = gold; g.beginPath(); g.arc(cx, cy, 3.6, 0, Math.PI * 2); g.fill();
+  }
+  // Strahlenkranz um die Mitte (liegt unter dem Wappen, ragt darüber hinaus)
+  g.strokeStyle = gold; g.lineWidth = 2;
+  for (let k = 0; k < 36; k++) {
+    const a = (k / 36) * Math.PI * 2, r0 = 112, r1 = k & 1 ? 126 : 138;
+    g.beginPath(); g.moveTo(W / 2 + Math.cos(a) * r0, H * 0.55 + Math.sin(a) * r0); g.lineTo(W / 2 + Math.cos(a) * r1, H * 0.55 + Math.sin(a) * r1); g.stroke();
+  }
+  g.lineWidth = 3; g.beginPath(); g.arc(W / 2, H * 0.55, 106, 0, Math.PI * 2); g.stroke();
+}
 
 export function sailTexture(color: string, emblem: HTMLCanvasElement | null, seed: number, tattered = false, heraldry: SailHeraldry | null = null, look: SailLook = {}): CanvasTexture {
   const W = 512, H = 384;
-  const { c, g } = detailCanvas(W, H, SAIL_MAX_SIDE);
+  let c: HTMLCanvasElement, g: CanvasRenderingContext2D;
+  if (look.hd) {
+    // 4.9.8c-4: Gold-Master-Segel immer in 1024 × 768 (gleich auf Hoch und Ultra)
+    c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2;
+    g = c.getContext('2d')!; g.scale(2, 2);
+  } else ({ c, g } = detailCanvas(W, H, SAIL_MAX_SIDE));
   const r = rng(seed);
   g.fillStyle = color;
   g.fillRect(0, 0, W, H);
   // Fraktions-Muster (Kreuz, Streifen, Lilien …): kommt unter Gewebe, Nähte und Schatten, damit es wie Tuch wirkt
   heraldry?.pattern?.(g, W, H);
+  // 4.9.8c-4 Stufe 3 – 4: breite Mittelbahn und zwei schmale Begleitstreifen in der Farbe der Macht bzw. Flagge (ohne eigenes Machtmuster)
+  if (look.stripes && !heraldry?.pattern) {
+    g.fillStyle = look.stripes;
+    g.globalAlpha = 0.82;
+    g.fillRect(W * 0.43, 0, W * 0.14, H);
+    g.fillRect(W * 0.355, 0, W * 0.025, H);
+    g.fillRect(W * 0.62, 0, W * 0.025, H);
+    g.globalAlpha = 1;
+  }
   // Bahnen: jede etwas anders getönt, mit feinem Gewebe
   const panels = 8, pw = W / panels;
   for (let i = 0; i < panels; i++) {
@@ -72,12 +132,18 @@ export function sailTexture(color: string, emblem: HTMLCanvasElement | null, see
     g.fillStyle = t < 0.5 ? `rgba(255,248,230,${0.03 + r() * 0.07})` : `rgba(70,50,30,${0.02 + r() * 0.05})`;
     g.fillRect(i * pw, 0, pw, H);
   }
-  g.globalAlpha = 0.07;
+  // Gewebe: grobes Leinen (Stufe 2) und schweres Tuch (Stufe 4) mit dichteren, kräftigeren Fäden
+  const wv = look.coarse ? 0.13 : look.heavy ? 0.11 : 0.07, step = look.coarse ? 2.5 : look.heavy ? 2 : 3;
+  g.globalAlpha = wv;
   g.strokeStyle = '#000';
-  g.lineWidth = 1;
-  for (let y = 0; y < H; y += 3) { g.beginPath(); g.moveTo(0, y + 0.5); g.lineTo(W, y + 0.5); g.stroke(); }
+  g.lineWidth = look.coarse ? 1.3 : 1;
+  for (let y = 0; y < H; y += step) { g.beginPath(); g.moveTo(0, y + 0.5); g.lineTo(W, y + 0.5); g.stroke(); }
   g.strokeStyle = '#fff';
-  for (let x = 0; x < W; x += 4) { g.beginPath(); g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, H); g.stroke(); }
+  for (let x = 0; x < W; x += step + 1) { g.beginPath(); g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, H); g.stroke(); }
+  if (look.coarse) {
+    // Garn-Noppen des groben Leinens
+    for (let k = 0; k < 260; k++) { g.fillStyle = r() < 0.5 ? '#000' : '#fff'; g.fillRect(r() * W, r() * H, 6 + r() * 22, 1); }
+  }
   g.globalAlpha = 1;
   // Licht von oben, Schmutz und Salz zum Saum, Bauchschatten in der Mitte nach unten
   const grad = g.createLinearGradient(0, 0, 0, H);
@@ -144,6 +210,7 @@ export function sailTexture(color: string, emblem: HTMLCanvasElement | null, see
     g.strokeRect(x + 3, y + 3, w - 6, h - 6);
     g.setLineDash([]);
   }
+  if (look.embroidery) embroider(g, W, H);
   // Wappen in der Mitte: das der Macht (großes Medaillon) oder die Flagge des Spielerschiffs
   if (heraldry) {
     heraldry.emblem(g, W, H);

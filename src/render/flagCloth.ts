@@ -279,6 +279,36 @@ function weaveBump(art: HTMLCanvasElement): HTMLCanvasElement {
   return c;
 }
 
+/**
+ * 4.9.8c-4: langer Goldwimpel (Stufe 5, alle drei Masttoppe): Goldtuch mit Glanzbahn, dunkler Saumlinie und einem Mittelstreifen in `accent`.
+ * Geteilt je Farbe, gleiche Material-Art wie die Flaggen (kein neues Programm); Leinwand höchstens 1024 px breit.
+ */
+export function pennantTextures(accent: string): ClothTextures {
+  const key = `wimpel|${accent}`;
+  let t = texCache.get(key);
+  if (t) return t;
+  const { c, g } = detailCanvas(TEX_W, TEX_H, 1024);
+  const gr = g.createLinearGradient(0, 0, 0, TEX_H);
+  gr.addColorStop(0, '#8A6418'); gr.addColorStop(0.22, '#E9C25A'); gr.addColorStop(0.42, '#FBE7A4'); gr.addColorStop(0.62, '#D9A93F'); gr.addColorStop(1, '#7A5512');
+  g.fillStyle = gr; g.fillRect(0, 0, TEX_W, TEX_H);
+  g.fillStyle = accent; g.fillRect(0, TEX_H * 0.44, TEX_W, TEX_H * 0.12);
+  g.fillStyle = 'rgba(60,40,8,0.75)';
+  for (const y of [TEX_H * 0.06, TEX_H * 0.9]) g.fillRect(0, y, TEX_W, TEX_H * 0.04);
+  // gestickte Rauten entlang des Mittelstreifens
+  g.fillStyle = '#FBE7A4';
+  for (let x = 60; x < TEX_W; x += 120) {
+    g.beginPath(); g.moveTo(x, TEX_H * 0.5 - 26); g.lineTo(x + 18, TEX_H * 0.5); g.lineTo(x, TEX_H * 0.5 + 26); g.lineTo(x - 18, TEX_H * 0.5); g.closePath(); g.fill();
+  }
+  const map = new CanvasTexture(c);
+  map.colorSpace = SRGBColorSpace; map.anisotropy = texDetail.aniso; map.generateMipmaps = true; map.minFilter = LinearMipmapLinearFilter;
+  const bump = new CanvasTexture(weaveBump(c));
+  bump.anisotropy = texDetail.aniso; bump.wrapS = bump.wrapT = RepeatWrapping;
+  map.userData.staticCanvas = true; bump.userData.staticCanvas = true;
+  t = { map: markShared(map), bump: markShared(bump) };
+  texCache.set(key, t);
+  return t;
+}
+
 export function clothTextures(spec: FlagSpec): ClothTextures {
   const key = `${spec.flag}|${spec.color}|${spec.power ?? ''}|${spec.crestId ?? ''}`;
   let t = texCache.get(key);

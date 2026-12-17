@@ -278,6 +278,8 @@ export class PlayerFoot implements PlayerTarget {
    * oder Eimer), keine Bewegung und keine Kampfeingabe. Die Seewelt setzt und löscht es (`DamageControlLive`).
    */
   work: AnimRole | null = null;
+  /** 4.9.8c-4: laufende Clip-Aktion der Figur (Takt der Arbeitsanimation, z. B. Hammerschlag beim Flicken) */
+  get workAction() { return this.char.currentAction; }
   /** 4.9.8c-3: Werkzeug in der Hand (voller Eimer): Waffen weggesteckt, keine Kampfeingabe, Gehen erlaubt */
   toolHeld = false;
   private workShown: AnimRole | null = null;

@@ -1,5 +1,54 @@
 # Was ist neu
 
+## 4.9.8c-4 – Farben, Besan, Laternen, sichtbare Schiffs-Evolution (17.12.2026, Menü-Version 4.9.8c)
+
+Die Gold-Master-Fregatte bekommt satte Farben, ein freies Achterdeck, echte Laternen und eine sichtbare Ausbau-Stufe 1 bis 5 für Rumpf, Segel und Kanonen. Behoben sind die vier gemeldeten Fehler: flache, kalkige Außenfarben, Besansegel und Baum durch Treppen, Achterdeck und Steuer, zu schnelles Flicken im Unterdeck und schwebende Heck-Laternen mit Ketten ins Leere samt verzerrtem Medaillon am Heckspiegel. 255 Meshy-Credits (nur Monats-Credits), 0 ElevenLabs-Credits, 0 neue Shader-Programme, alle 655 geschützten Dateien unverändert.
+
+**Farben**
+- Holz und Deck bekommen nur noch halbes Himmelslicht (wie die Hafenflächen), Sättigung ×1,28 und einen seidigen Glanz. Vorher lag ein grauer Kalkschleier über dem ganzen Schiff.
+- Jede Stufe hat eigene Farbzonen für Holz, Deck und Zierleisten: Stufe 1 helles, verwittertes Kiefernholz bis Stufe 5 „Black Flag“ mit fast schwarzem Rumpf und Gold.
+- Nachts leuchtet der Heckspiegel nicht mehr grell orange. Der richtungslose Lichthof der Laternen ging durch die Planken; Holz und Deck bekommen Laternenlicht jetzt nur noch von der zugewandten Seite.
+
+**Besan und Achterdeck**
+- Das Gaffelsegel samt Baum über dem Achterdeck ist weg. Alle übrigen Rahen und Segel prüft ein 3D-Test gegen Treppen, Achterdeck und Steuer: 0 Überschneidungen, mindestens 3,0 m Luft über jeder begehbaren Fläche.
+
+**Flicken und Wasser**
+- Flicken dauert jetzt 2,4 / 3,5 / 4,6 s (Stufe 1 / 2 / 3, vorher 1,2 / 1,8 / 2,4 s). Der Hammer schlägt im Takt: jeder Nagel sitzt auf einem Schlag des Clips.
+- Wer allein ist, hat bei drei bis vier gemischten Lecks 85 bis 105 Sekunden, bis das Schiff voll ist.
+- Flickbretter außen sind dunkler und passen zum Rumpf.
+
+**Laternen und Licht**
+- Drei Heck-Laternen auf Sockeln, symmetrisch, die mittlere höher, ohne Ketten. Darunter sitzt ein goldenes Wappen statt des verzerrten Medaillons.
+- Acht Wand- und Mastlaternen an Türen, Treppen und Masten, fünf Hängelaternen (vier im Unterdeck, eine in der Kajüte). Die Öse sitzt genau an der Balkenunterkante, die Laternen pendeln mit dem Seegang.
+- Warmes Flackern um 2 400 K, Glas und Lichthof. Es gibt weiter nur die drei festen Schiffslichter, die je nach Kamera zur nächsten Laterne wechseln.
+
+**Sichtbare Evolution (Stufe 1 bis 5)**
+- Rumpf: Stufe 1 trägt alte, ausgebleichte Flickbretter mit rostigen Klammern. Ab Stufe 3 kommen Pfortenrahmen und Knie dazu (3 dunkles Holz, 4 Messing, 5 Gold), ab Stufe 4 Eisenplatten, auf Stufe 5 Goldzier und das Heckwappen.
+- Segel: wie bisher je Stufe (bis Stufe 3 abgenutzt und geflickt, ab 4 Borte und Bramsegel). Jede Rah prüft jetzt `yardPlan` gegen das Achterdeck.
+- Kanonen: eigenes Modell je Stufe (t1 Rost, t2 Eisen, t3 Karronade, t4 Bronze, t5 Königsgold). Offene Pforten je Seite 1 / 3 / 5 / 7 / 8, Bug-Kanonen 0 / 0 / 1 / 2 / 2. Geschlossene Pforten tragen Deckel, die Salve verteilt sich auf die offenen Rohre. Die Kanonen laufen beim Schuss zurück.
+- Ausstattung aus 14 Meshy-Modellen: 3 Laternen, 5 Kanonen, Steuerrad, Kompasshaus, Schiffsglocke, Kartentisch, Bücherregal, Heckwappen.
+- Die Stufe kommt wie bisher aus Werft und Spielstand (`ship.evo`) und geht über das bestehende Aussehen-Paket (`EntLookNet.evo`) an Mitspieler. Beim Umbau gibt `dispose()` alles Alte frei.
+
+**Technik**
+- Farbe: `GM_LOOK` in `entities/ship/goldMasterModel.ts` über `harborMaterial` (Himmelslicht, Sättigung, `lampFill` 0). Der Laternenhof ist jetzt je Material einstellbar (`HarborLook.lampFill`, gleiches Programm), Stufen-Farben `GM_STAGE_ZONES` in `data/shipEvoLook.ts`.
+- Besan: `entities/ship/rigClearance.ts` (`RIG_CLEAR`, `quarterZones`, `rigClearance`, `yardPlan`), genutzt von `shipBuilder.ts`.
+- Ausstattung: `entities/ship/gmFitout.ts` (Laternen, Kanonen, Steuer, Glocke, Lichtanker, Pendel `stepHangSwing`, Rückstoß `GUN_RECOIL`), Befestigungspunkte `data/gm/fregatte_mounts.json`, Modelle `entities/ship/shipProps.ts` (laden mit dem Schiffsmodell, beim Warmstart und am Hafen 0 B).
+- Werkzeuge: `tools/blender/build_meshy_props.py` normiert die Meshy-Modelle, `tools/ships/build_props.mjs` packt sie nach `public/assets/ships/props/`. `optimize_glb.mjs` hat neu `--keep-materials` (Rollen-Namen bleiben) und `--orm-res`.
+- Pool-Deckel je Klasse: Kino Ultra 420 MB, Hoch 120 MB, Mobil 110 MB.
+- Prüf-Schalter `?evo=1 … 5` (oder `?evo=r,s,k`) setzt die Stufen nur für die Sitzung, nie im Spielstand.
+
+**Prüfung** (Build, Port 8799, frisches Profil, Service Worker blockiert, keine Fremdlast auf der Grafikkarte; Prüfblatt `qa_tmp/498c4_evo_meshy/check.jpg`)
+- Grafikspeicher im Hafen mit Fregatte nach 60 s: Hoch 5 452 MB, Kino Ultra 8 224 MB (Altstand 7 981 MB).
+- Transfer vor dem Start 0 B, im Hafen 48 215 331 B. Die Fregatte lädt erst beim Wechsel (ultra 10,94 MB plus 14 Props 4,09 MB).
+- Programme Ultra 87 / 99 / 110 (Menü / Krypta / Hafen), mit Fregatte nach 60 s 112 wie der Altstand. Mit `?evo=5` steht die Start-Schaluppe auf Segelstufe 5 und bringt ihr altes Gaffelsegel mit (+1, seit 4.2.1, im Spiel genauso).
+- Hafen-Orkan 114 bis 115 Programme je Lauf, Altstand 114 im selben Zeitfenster, keine neuen Programme.
+- Orkan auf Markt, Kai und Steg (Ultra, drei Läufe): 10,6 bis 11,3 / 11,2 bis 13,5 / 11,0 bis 12,0 ms, Altstand 10,7 / 11,4 / 11,1 ms. Der Rechner war an diesem Tag gleichmäßig langsamer als bei Etappe 3, ohne Fremdlast.
+- Orkan an Bord (Ultra): Hauptdeck 12,4 ms, Kajüte 6,3 bis 7,9 ms, Unterdeck 13,1 ms (Altstand 12,4 / 7,0 / 14,3 ms). Ein Lauf lag bei 15,1 / 15,5 ms. Das Schiff selbst kostet rund 0,5 ms.
+- Heap nach 60 s (Ultra) 546 bis 576 MB, Altstand 556 MB. Die V8-Halde selbst sind nur rund 95 MB, der Rest sind Puffer und Leinwände.
+- Warmstart Ultra 5,11 bis 5,29 s (Altstand 5,10 s), Hoch 3,58 s.
+- Flicken im Spiel gemessen: 2,43 / 3,53 / 4,62 s mit 4 / 6 / 8 Nägeln, jeder auf einem Hammerschlag.
+- 2 134 Tests grün, `tsc` ohne Fehler, 0 Konsolen- und 0 HTTP-Fehler, 655 / 655 geschützte Dateien bit-gleich.
+
 ## 4.9.8c-3 – Schadenssystem: Lecks, Flicken, Bilge, Untergang (17.12.2026, Menü-Version 4.9.8c)
 
 Treffer reißen jetzt echte Löcher in den Rumpf. Wasser läuft ins Unterdeck, und man flickt, pumpt und schöpft mit einer einzigen Taste. Wer zu lange wartet, geht unter. Vorlage ist die 38-m-Fregatte, die Regeln gelten für alle sieben Klassen. 0 Meshy- und 0 ElevenLabs-Credits, 0 neue Shader-Programme, alle 655 geschützten Dateien unverändert.

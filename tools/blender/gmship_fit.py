@@ -129,18 +129,8 @@ def build_deck_fittings(mb, iron):
             for dz in (-0.55, 0.55):
                 c = V(sd * (bw_main(p['z'] + dz) - 0.015), D + 0.42, p['z'] + dz)
                 lathe(iron, [(0.055, -0.012), (0.065, 0.0), (0.055, 0.012)], 8, M_axis(c, (sd, 0, 0)), 'iron', Z_IRON, 'iron', caps=(False, False))
-    # Glockengalgen auf der Achterdeck-Brüstung, Kompasshaus, Steuerstand
-    bl = V(*PT['bell'])
-    for sd in (-1, 1):
-        lathe(mb, [(0.06, 0.0), (0.07, 0.06), (0.05, 0.15), (0.045, 1.55), (0.06, 1.62), (0.05, 1.66)], 8, M_at(V(sd * 0.36, QTOPY, bl.z)), 'wood', Z_VARNISH, 'plain')
-    arch = [V(math.cos(a) * 0.36, QTOPY + 1.62 + math.sin(a) * 0.26, bl.z) for a in [k / 10 * math.pi for k in range(11)]]
-    tube(mb, arch, 0.05, 6, 'gold', Z_GOLD, 'carve')
-    lathe(mb, [(0.0, -0.32), (0.17, -0.31), (0.15, -0.2), (0.11, -0.06), (0.06, 0.0), (0.0, 0.02)], 14, M_at(V(0, QTOPY + 1.62, bl.z)), 'gold', Z_GOLD, 'carve', caps=(False, False))
-    bn = V(*PT['binnacle'])
-    box(mb, bn + V(0, 0.45, 0), 0.26, 0.45, 0.23, 'wood', Z_VARNISH, 'panel', grain=1)
-    lathe(mb, [(0.0, 0.9), (0.2, 0.9), (0.22, 1.0), (0.17, 1.12), (0.0, 1.2)], 12, M_at(bn), 'gold', Z_GOLD, 'carve')
-    hm = V(*PT['helm'])
-    box(mb, hm + V(0, 0.025, 0), 1.05, 0.025, 0.55, 'wood', Z_VARNISH, 'plain', grain=0)
+    # 4.9.8c-4: Glockengalgen, Kompasshaus und Podest entfernt (Glocke, Kompasshaus und Steuerstand kommen aus dem Prop-Pool, das Podest
+    # baut gmship_evo.build_mounts passend zum Steuerstand)
 
 def build_lids_and_gates(nodes, holes, cols, B, Hs):
     """Pfortendeckel (Scharnier oben, eigene Knoten lidL_i/lidR_i, Ursprung im Scharnier) und Fallreep-Pforten (gate_L/gate_R)"""

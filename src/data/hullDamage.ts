@@ -9,8 +9,8 @@
 
 export const HULL_DAMAGE = {
   /** Zufluss je offenem Leck nach Stufe (Prozent der Bilge je Sekunde, ruhige See, Schiff ohne Tiefgang-Zuschlag) */
-  inflow: [0, 0.45, 0.62, 0.8] as readonly number[],
-  /** mehrere Lecks: Summe ÷ √n (Wasser drückt gegen dasselbe Volumen – 3 – 4 gemischte Lecks ≈ 75 – 95 s bis kritisch) */
+  inflow: [0, 0.45, 0.55, 0.66] as readonly number[],
+  /** mehrere Lecks: Summe ÷ √n (Wasser drückt gegen dasselbe Volumen – 4.9.8c-4: 3 – 4 gemischte Lecks ≈ 88 – 102 s bis voll, allein zu reagieren) */
   stackRoot: 0.5,
   /** Seegang: Zuschlag bei vollem Orkan (Wetter `fury` 0 … 1) */
   seaK: 0.3,
@@ -18,8 +18,8 @@ export const HULL_DAMAGE = {
   dipK: 0.8,
   /** Tiefgang: der Zufluss wächst mit dem Wasserstand (bei 100 % um diesen Anteil) */
   draftK: 0.06,
-  /** Flicken: Dauer je Stufe (s) und Planken je Stufe */
-  repairS: [0, 1.2, 1.8, 2.4] as readonly number[],
+  /** Flicken: Dauer je Stufe (s, Taste halten; 4.9.8c-4 statt 1,2 / 1,8 / 2,4 – ein Durchbruch braucht spürbar Zeit) und Planken je Stufe */
+  repairS: [0, 2.4, 3.5, 4.6] as readonly number[],
   plankCost: [0, 1, 1, 2] as readonly number[],
   /** Planken: Vorrat des Schiffs (Kiste), Hand des Spielers */
   planksStart: 24,

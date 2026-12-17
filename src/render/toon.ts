@@ -2779,8 +2779,14 @@ export interface HarborLook {
   sat?: number;
   /** Rauheit nasser Flecken */
   wetRough?: number;
+  /**
+   * 4.9.8c-4: eigener Laternen-Hof (sonst der Welt-Wert `worldLight.lampFill`, 0,3). Der Hof ist richtungslos und geht durch Wände; an den
+   * starken Schiffslichtern (Heck-Laterne, Deck-Laterne, je 40 – 60) ließ er den Heckspiegel von innen grell orange leuchten. 0 = nur
+   * echtes Licht nach Einfallswinkel.
+   */
+  lampFill?: number;
 }
-interface HarborU { uSkHv: { value: Vector4 }; uSkHv2: { value: Vector4 }; uSkHvTex: { value: Texture | null } }
+interface HarborU { uSkHv: { value: Vector4 }; uSkHv2: { value: Vector4 }; uSkHvTex: { value: Texture | null }; uSkLampFill?: { value: number } }
 /**
  * Eigene Kopie eines Welt-Materials mit eigenen Feinschliff-Werten (gleicher Programm-Schlüssel, kein neues Programm): das Grundmaterial aus dem
  * Toon-Cache (geteilt mit Menü, Inseln, Editor-Bühnen) bleibt unberührt. Wieder aufrufbar auf einer Kopie (neue Werte überschreiben).
@@ -2792,6 +2798,7 @@ export function harborMaterial<T extends Material>(src: T, look: HarborLook): T 
     uSkHv2: { value: new Vector4(look.sat ?? 1, look.peelGain ?? 1, 1 / Math.max(0.1, look.peelSize ?? 1), look.wetRough ?? 0.2) },
     uSkHvTex: { value: look.peelTex ?? null },
   };
+  if (look.lampFill != null) hv.uSkLampFill = { value: look.lampFill };
   const base = c.onBeforeCompile;
   c.onBeforeCompile = (sh, r) => {
     base.call(c, sh, r);

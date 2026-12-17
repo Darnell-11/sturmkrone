@@ -44,6 +44,7 @@ import type { SeaShipRole } from '../world/tradeConvoys';
 import type { WorldBossId } from '../data/seaEvents';
 import type { ShipEvolution } from '../data/shipEvolution';
 import { portIndices, aiEvolution, evoStats } from '../data/shipEvolution';
+import { gmSalvoK } from '../data/shipEvoLook';
 import { aiMayRam, hasSwivels, ramContact, ramDamage, ramImpulse, swivelCooldown, swivelDamage, swivelTarget, type Kin } from './ramming';
 import { RAM, SWIVEL } from '../data/balanceConfig';
 import { REP, hasService, isHostile, isPeaceful, judgeBattle, newStats, type BattleStats } from '../data/reputation';
@@ -637,8 +638,12 @@ export class NavalSystem {
   /** Breitseite: alle Kanonen einer Seite; mit Ziel wird Vorhalt berechnet */
   broadside(ship: Ship, side: number, range: number, dmg: number, ammo: AmmoId, target: Ship | null = null) {
     const all = side > 0 ? ship.model.muzzlesL : ship.model.muzzlesR;
-    // Stückpforten: Kanonen-Stufe 1 bestückt nur die Hälfte, Stufe 2 drei Viertel, ab Stufe 3 alle
-    const muzzles = portIndices(all.length, ship.portsOf(all.length)).map((i) => all[i]);
+    // Stückpforten: Kanonen-Stufe 1 bestückt nur die Hälfte, Stufe 2 drei Viertel, ab Stufe 3 alle.
+    // 4.9.8c-4 Gold-Master: die Listen enthalten nur die offenen, bestückten Pforten der Stufe (1 / 3 / 5 / 7 / 8); die Kugeln teilen sich den
+    // Schaden der bisherigen Salve (`gmSalvoK`), die Gesamtwirkung je Stufe bleibt wie in der Balance
+    const gm = !!ship.model.gmFit;
+    const muzzles = gm ? all : portIndices(all.length, ship.portsOf(all.length)).map((i) => all[i]);
+    if (gm) dmg *= gmSalvoK(ship.portsOf(ship.cls.can), muzzles.length);
     audio.play('broadside', ship === this.player ? 1 : 0.8, { x: ship.x, z: ship.z });
     const left = new Vector3(Math.cos(ship.heading), 0, -Math.sin(ship.heading)).multiplyScalar(side);
     const speed = BALL_SPEED * AMMO[ammo].speed;
@@ -667,7 +672,7 @@ export class NavalSystem {
       const t = r / speed;
       const vel = dir.multiplyScalar(speed).add(new Vector3(Math.sin(ship.heading) * ship.speed * 0.5 * carry, 0.5 * G * t - (w.y - 0.6) / t, Math.cos(ship.heading) * ship.speed * 0.5 * carry));
       // gestaffelt in Spielzeit (setTimeout lief in der Pause weiter und feuerte auch nach dem Untergang)
-      this.later((i * 40) / 1000, () => { if (ship.alive) this.spawnBall(w, vel, ship, dmg, ammo); });
+      this.later((i * 40) / 1000, () => { if (ship.alive) { this.spawnBall(w, vel, ship, dmg, ammo); ship.gunFired(side, i); } });
     });
     // 4.9: Übertragung an die Mitspieler (Ziel: angewähltes Schiff bzw. Punkt in Schussweite querab)
     if (this.hooks.volley && n > 0) {
@@ -697,7 +702,8 @@ export class NavalSystem {
       dir.normalize().applyAxisAngle(new Vector3(0, 1, 0), (Math.random() - 0.5) * 0.03);
       const t = r / BALL_SPEED;
       const vel = dir.multiplyScalar(BALL_SPEED).add(new Vector3(0, 0.5 * G * t - (w.y - 0.6) / t, 0));
-      this.later((i * 40) / 1000, () => { if (ship.alive) this.spawnBall(w, vel, ship, 0, 'kugel', true); });
+      const gi = Math.floor((i * all.length) / count);
+      this.later((i * 40) / 1000, () => { if (ship.alive) { this.spawnBall(w, vel, ship, 0, 'kugel', true); ship.gunFired(side, gi); } });
     }
   }
 
@@ -705,7 +711,18 @@ export class NavalSystem {
   remoteBow(ship: Ship, tx: number, tz: number) {
     const yaw = Math.atan2(tx - ship.x, tz - ship.z);
     const f = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    const bm = ship.model.bowMuzzles;
+    if (bm && !bm.length) return;
     audio.play('boom', 0.9, { x: ship.x, z: ship.z });
+    if (bm) {
+      // 4.9.8c-4: aus den Mündungen der Buggeschütze auf der Back
+      ship.model.group.updateWorldMatrix(true, false);
+      bm.forEach((m, i) => {
+        const w = m.clone().applyMatrix4(ship.model.group.matrixWorld);
+        this.later((i * 60) / 1000, () => { if (ship.alive) { this.spawnBall(w, f.clone().multiplyScalar(BALL_SPEED + ship.speed).setY(6), ship, 0, 'kugel', true); ship.gunFired(0, i); } });
+      });
+      return;
+    }
     const from = new Vector3(ship.x, ship.model.deckY + 0.6, ship.z).addScaledVector(f, ship.cls.L / 2);
     this.spawnBall(from, f.multiplyScalar(BALL_SPEED + ship.speed).setY(6), ship, 0, 'kugel', true);
   }
@@ -814,8 +831,13 @@ export class NavalSystem {
     });
   }
 
-  /** Bugkanone nach vorn */
-  bowShot(ship: Ship, dmg: number, ammo: AmmoId) {
+  /**
+   * Bugkanone nach vorn. 4.9.8c-4: Gold-Master-Schiffe feuern aus ihren Buggeschützen (Kanonen-Stufe 1 – 2: keine, 3: eins, ab 4: zwei;
+   * der Schaden von 0,8 × `dmg` verteilt sich auf sie). Rückgabe: ob geschossen wurde.
+   */
+  bowShot(ship: Ship, dmg: number, ammo: AmmoId): boolean {
+    const bm = ship.model.bowMuzzles;
+    if (bm && !bm.length) return false;
     let yaw = ship.heading;
     // 4.6J: angewähltes Ziel im Bugkegel (±26°, bis 260 m): die Bugkanone richtet sich mit Vorhalt darauf aus
     const at = ship === this.player ? this.aimTarget : null;
@@ -828,10 +850,21 @@ export class NavalSystem {
     }
     const f = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
     audio.play('boom', 1, { x: ship.x, z: ship.z });
-    const from = new Vector3(ship.x, ship.model.deckY + 0.6, ship.z).addScaledVector(f, ship.cls.L / 2);
-    this.spawnBall(from, f.multiplyScalar(BALL_SPEED + ship.speed).setY(6), ship, dmg * 0.8, ammo);
+    if (bm) {
+      ship.model.group.updateWorldMatrix(true, false);
+      const each = (dmg * 0.8) / bm.length;
+      bm.forEach((m, i) => {
+        const w = m.clone().applyMatrix4(ship.model.group.matrixWorld);
+        const vel = f.clone().multiplyScalar(BALL_SPEED + ship.speed).setY(6);
+        this.later((i * 60) / 1000, () => { if (ship.alive) { this.spawnBall(w, vel, ship, each, ammo); ship.gunFired(0, i); } });
+      });
+    } else {
+      const from = new Vector3(ship.x, ship.model.deckY + 0.6, ship.z).addScaledVector(f, ship.cls.L / 2);
+      this.spawnBall(from, f.multiplyScalar(BALL_SPEED + ship.speed).setY(6), ship, dmg * 0.8, ammo);
+    }
     // 4.9: Übertragung an die Mitspieler (Ziel: 180 m voraus in Schussrichtung)
     this.hooks.volley?.(ship, 0, 1, ship.x + Math.sin(yaw) * 180, ship.z + Math.cos(yaw) * 180, true);
+    return true;
   }
 
   private spawnBall(pos: Vector3, vel: Vector3, owner: Ship | null, dmg: number, ammo: AmmoId, fake = false) {

@@ -335,7 +335,8 @@ export function goldMasterLayout(c: ShipClass): GoldMasterLayout | null {
     capstan: [0, r3(D), p.capstanZ],
     sternLamps: [[0, r3(yT + 0.85), r3(gmGalleryZ(c, 0, yT) - 0.3)], ...[-1, 1].map((sd) => [r3(sd * 2.45), r3(yT + 0.7), r3(gmGalleryZ(c, (sd * 2.45) / xsT, yT) - 0.3)] as V3)],
     crest: [0, r3(qTop + 0.62), r3(gmGalleryZ(c, 0, qTop + 0.62) - 0.27)],
-    ensign: [0, r3(yT + 0.09), r3(gmGalleryZ(c, 0, yT) + 0.18)],
+    // 4.9.8c-4: Flaggenstock-Schuh auf dem Achterdeck, 0,3 m vor der Innenkante der Heckreling (die Kappe trägt die mittlere Heck-Laterne)
+    ensign: [0, r3(qTop), r3(gmGalleryZ(c, 0, yT) + 0.645)],
     bowLamp: [0, r3(D + topF + 1.4), r3(bowZ - 1.9)],
     catheads: [-1, 1].map((s) => [r3(s * (hw(c.L * 0.36) * 0.98 + 0.75)), r3(D + topF + 0.55), r3(c.L * 0.36)] as V3),
     anchor: [r3(hw(c.L * 0.36) * 0.98 + 1.0), r3(D + topF - 0.9), r3(c.L * 0.36)],
