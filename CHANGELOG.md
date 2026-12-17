@@ -36,7 +36,7 @@ Die 38-m-Fregatte ist das erste Schiff mit einem neuen Modell aus Blender, gebau
 **Prüfung** (Build, Port 8799, frisches Profil, keine Fremdlast auf der Grafikkarte)
 - Grafikspeicher im Hafen mit Fregatte am Steg nach 60 s: Hoch 5 090 MB (Pool 58,2 MB), Kino Ultra 7 802 MB (Pool 283,3 MB).
 - Heap beim Hafenstart 481 MB (Ultra) bzw. 491 MB (Hoch). Nach 60 s mit Fregatte 519 MB (Hoch) bzw. 543 – 560 MB (Ultra); der alte Stand liegt im selben Ablauf bei 547 MB.
-- Transfer vor dem Start 0 B, Hafen 48 215 331 B; Fregatte auf Abruf: `fregatte_high.glb` 3 571 368 B, `fregatte_ultra.glb` 10 729 324 B.
+- Transfer vor dem Start 0 B, Hafen 48 215 331 B; Fregatte auf Abruf: `fregatte_high.glb` 3 571 068 B, `fregatte_ultra.glb` 10 729 024 B (Dateigrößen; übertragen je rund 300 B mehr mit HTTP-Kopf).
 - Warmstart 4,47 s (Hoch) / 5,42 s (Ultra). Programme 87 / 99 / 110, Fregatte im Hafen-Orkan 113 wie im alten Stand.
 - Orkan auf Markt / Kai / Steg: 7,54 / 8,31 / 8,21 ms; mit Fregatte am Steg 6,96 / 9,45 / 7,45 ms. Auf der Fregatte (Hauptdeck / Kajüte / Unterdeck): 7,67 / 5,08 / 8,65 ms auf Ultra, 6,86 / 5,05 / 6,87 ms auf Hoch.
 - Dreiecke: Sichtmodell 74 306, Fernstufe 25 977, Kollision 532.
