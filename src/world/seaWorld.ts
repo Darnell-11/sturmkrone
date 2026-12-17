@@ -198,6 +198,8 @@ import { SmokeSystem } from './smoke';
 import { setElementPool, setElementSmoke } from '../faji/elementFx';
 import { distToSegment, wrapAngle } from '../core/mathUtil';
 import { DebrisSystem } from './debris';
+import { DamageControlLive, type DamageLiveHost } from './damageControlLive';
+import type { ShipDamageNet } from '../net/mmoProtocol';
 import { islandLabel, islandTerrainSteps, OUTPOST_PIER, outpost, plant, ROCK_TYPES, rockFormation, styleKit, volcano, type StyleKit } from './islandStyle';
 import type { Sprite } from 'three';
 import type { TexUpload } from '../naval/naval';
@@ -388,6 +390,12 @@ function camStairHit(lx: number, ly: number, lz: number, sx: number, w: number, 
   return dx > w / 2 - 0.16 && ly < line + 1.1;
 }
 
+/** 4.9.8c-3: Untergang des eigenen Schiffs: Figur löst sich nach `release` s ins Wasser, Rettung nach `end` s */
+const OWN_SINK = { release: 1.2, end: 6.5 } as const;
+/** 4.9.8c-3: Hafenschutz um Ankerglück (Inselmitte, Umkreis in m) */
+const ANKER_CENTER = { x: 0, z: 160, guard: 550 } as const;
+const _groundHit = new Vector3();
+
 export class SeaWorld {
   readonly scene = new Scene();
   /** Silhouetten der Inseln auf HORIZON_LOD */
@@ -427,6 +435,16 @@ export class SeaWorld {
   mode: SeaMode = 'sail';
   /** Text der Kontextaktion (z. B. „An Land gehen“) oder null */
   contextLabel: string | null = null;
+  /** 4.9.8c-3: Taste der Kontext-Plakette – `talk` (E) für die Arbeit an Lecks, Pumpe, Plankenkiste und Eimer, sonst `interact` */
+  contextKey: 'interact' | 'talk' = 'interact';
+  /** 4.9.8c-3: Schadenskontrolle des eigenen Schiffs (Strahlen, Arbeit an Bord, Pumpe, Hafenschutz, Mitspieler-Paket) */
+  readonly damageLive: DamageControlLive;
+  /** 4.9.8c-3: sinkende Schiffe dieses Bilds (Strudel; nichts Neues je Bild) */
+  private readonly sinkList: Ship[] = [];
+  /** 4.9.8c-3: Untergang des eigenen Schiffs – Figur schon ins Wasser gelöst */
+  private sinkReleased = false;
+  /** 4.9.8c-3: Prüfschalter `?schaden` (kein Hafenschutz in Ankerglück, Prüf-Helfer `__schaden`) */
+  readonly damageQa = typeof location !== 'undefined' && /[?&]schaden(?:[=&]|$)/.test(location.search);
 
   onMessage: (text: string) => void = () => {};
   onModeChange: (mode: SeaMode) => void = () => {};
@@ -945,8 +963,25 @@ export class SeaWorld {
     this.smoke = new SmokeSystem(this.scene);
     setElementSmoke(this.smoke);
     this.debris = new DebrisSystem(this.scene);
+    this.damageLive = new DamageControlLive(this.damageHost());
+    if (this.damageQa) this.installDamageQa();
+    // 4.9.8c-3: Treibgut bleibt außerhalb des eigenen Rumpfs (unter Deck), außer das Schiff sinkt gerade selbst
+    this.debris.hull = (x, y, z, out) => {
+      const s = this.ship;
+      if (!s?.model || s.sinking > 0) return false;
+      const dx = x - s.x, dz = z - s.z, hw = s.cls.W * 0.5 + 0.35, hl = s.cls.L * 0.5 + 0.3;
+      if (dx * dx + dz * dz > hl * hl + hw * hw) return false;
+      if (y > s.model.group.position.y + s.model.deckY) return false;
+      const sh = Math.sin(s.heading), ch = Math.cos(s.heading);
+      const lz = dx * sh + dz * ch, lx = dx * ch - dz * sh;
+      if (Math.abs(lz) > hl || Math.abs(lx) > hw) return false;
+      const nx = lx < 0 ? -hw : hw;
+      out.x = s.x + nx * ch + lz * sh; out.z = s.z - nx * sh + lz * ch;
+      return true;
+    };
     this.debris.onSplash = (x, z, big) => {
-      this.spray.emit(big ? 14 : 5, x, this.env.heightAt(x, z) + 0.1, z, { speed: big ? 2.5 : 1.5, up: big ? 5 : 3, life: 0.8, color: FOAM_COL, spread: 0.3 });
+      // 4.9.8c-3: viele kleine Tropfen statt großer Teilchen (die wirkten auf dem Meer als weiße Kugeln um jedes Wrack)
+      this.spray.emit(big ? 18 : 7, x, this.env.heightAt(x, z) + 0.1, z, { speed: big ? 2.5 : 1.5, up: big ? 4.6 : 2.8, life: 0.7, color: FOAM_COL, spread: 0.4, size: big ? 0.42 : 0.34 });
     };
     this.cataclysmFx = new CataclysmFx(this.scene);
     // 4.93A-Fix: Element-Einschläge (Faji, Seekräfte) zeichnen über die Instanz-Netze dieses Pools
@@ -5236,6 +5271,10 @@ export class SeaWorld {
 
     // Vorläufig: das eigene Schiff geht nicht unter, solange die Spielfigur nicht am Steuer steht
     this.ship.unsinkable = this.mode !== 'sail';
+    // 4.9.8c-3: … aber Treffer schlagen weiter Lecks (die Bilge ist zu Fuß die Gefahr); Bilge-Umwelt, Hafenschutz, Ächzen, Mitspieler-Paket
+    this.ship.leakWhileSafe = !this.prologue;
+    this.damageLive.step(dt);
+    if (this.damageLive.wantsSink() && !this.prologue) this.floodSink();
     if (this.cinematic > 0) this.cinematic -= dt;
     else {
       // 4.7A: führt der Prolog Regie, stehen Figur und Kamera still (auf dem Deck läuft man frei); fliegt die Figur über Bord, setzt er sie selbst
@@ -5373,8 +5412,15 @@ export class SeaWorld {
     }
     // Eigenes Schiff gesunken: Crew flickt es notdürftig am Start
     // 4.7D: nicht im Prolog – dort teilt der Sieben-Farben-Strahl die Schwarze Krone, und ihre Hälften versinken (die Regie baut ab)
-    if (this.ship.sinking > 4 && !this.prologue) {
+    // 4.9.8c-3: dramatischer Untergang (6,5 s): nach 1,2 s löst sich die Figur ins Wasser, am Ende Rettung nach Ankerglück
+    if (this.ship.sinking >= OWN_SINK.release && !this.sinkReleased && !this.prologue && !this.raid) this.releaseFromSinking();
+    if (this.ship.sinking > (this.raid ? 4 : OWN_SINK.end) && !this.prologue) {
       this.ship.sinking = 0;
+      this.sinkReleased = false;
+      this.damageLive.cancel();
+      this.ship.resetDamage();
+      this.waterRescue = null;
+      this.overlay?.spray(false);
       this.ship.repair(0.5);
       this.ship.ensureCrew(0.6);
       if (this.raid && !this.raid.over) {
@@ -5479,8 +5525,11 @@ export class SeaWorld {
     // Nicht auf Inseln auffahren
     const o = locked ? { hit: false, x: s.x, z: s.z } : this.ground.pushShip(s.x, s.z, s.heading, s.cls.L, s.cls.W);
     if (o.hit) {
+      // 4.9.8c-3: Berührungspunkt im Schiffsraum (gegen die Schubrichtung, auf der Rumpf-Ellipse): Grundberührung schlägt dort ein Leck
+      const gx = s.x - o.x, gz = s.z - o.z, gl = Math.hypot(gx, gz) || 1, ch = Math.cos(s.heading), sh = Math.sin(s.heading);
+      _groundHit.set(((gx * ch - gz * sh) / gl) * s.cls.W * 0.5, 0.9, ((gx * sh + gz * ch) / gl) * s.cls.L * 0.5);
       s.x = o.x; s.z = o.z;
-      if (s.speed > 6) { this.shake = Math.max(this.shake, 0.5); this.onMessage('Auf Grund gelaufen!'); s.damage(s.speed * 1.5, 'kugel', null); }
+      if (s.speed > 6) { this.shake = Math.max(this.shake, 0.5); this.onMessage('Auf Grund gelaufen!'); s.damage(s.speed * 1.5, 'kugel', _groundHit); }
       s.speed *= 0.4;
     }
     if (!locked) this.collidePiers(s);
@@ -5775,6 +5824,9 @@ export class SeaWorld {
 
   private updateContext(input: Input) {
     this.contextLabel = null;
+    this.contextKey = 'interact';
+    // 4.9.8c-3: Schadenskontrolle zuerst (bricht laufende Arbeit selbst ab, sobald die Figur nicht mehr an Deck steht)
+    const dmgLabel = this.damageLive.context(input);
     if (!this.player || !this.foot || this.prologue) return;
     const ship = this.ship;
     if (this.mode === 'sail') {
@@ -5892,6 +5944,7 @@ export class SeaWorld {
       return;
     }
     if (this.ownDeck) {
+      if (dmgLabel) { this.contextLabel = dmgLabel; this.contextKey = 'talk'; return; }
       const hand = this.crew?.deckHandNear(f.x, f.z, 1.9) ?? null;
       const dg = this.deckGround;
       const onOwn = !!dg && dg === this.ownDG;
@@ -6077,6 +6130,157 @@ export class SeaWorld {
   private ownDeckGround(): DeckGround {
     if (!this.ownDG) { this.ownDG = new DeckGround(this.ship); this.composite.setDecks(this.ownDG, this.preyDG); }
     return this.ownDG;
+  }
+
+  /** 4.9.8c-3: Anschluss der Schadenskontrolle (nur Rückrufe; die Schicht hält keinen Welt-Zustand fest) */
+  private damageHost(): DamageLiveHost {
+    return {
+      ship: () => this.ship,
+      foot: () => this.foot,
+      player: () => this.player,
+      onOwnDeck: () => this.mode === 'foot' && this.ownDeck && !!this.ownDG && this.deckGround === this.ownDG && !this.fishing && !this.docking.isClimbing
+        && this.downT <= 0 && !this.prologue && this.cinematic <= 0,
+      aboard: () => !this.prologue && (this.mode === 'sail' || (this.mode === 'foot' && this.ownDeck)) && this.ship.sinking <= 0,
+      railDistance: (x, z) => (this.ownDG ? this.ownDG.railDistance(x, z) : 99),
+      camera: () => this.camera.position,
+      heightAt: (x, z) => this.env.heightAt(x, z),
+      fury: () => this.env.weather.p.fury,
+      frozen: () => this.damageFrozen(),
+      docked: () => !!this.ship.moored,
+      spray: this.spray,
+      dust: this.dust,
+      sparks: this.sparks,
+      debris: this.debris,
+      kick: (dx, dz, k) => this.hitShake.impulse(dx, 0, dz, k),
+      shake: (k) => { this.shake = Math.max(this.shake, k); },
+      message: (t) => this.onMessage(t),
+      netSend: (d) => this.mmoLive?.client?.shipDamage(d),
+    };
+  }
+
+  /**
+   * 4.9.8c-3: Prüf-Helfer für `?schaden` (versteckt): `__schaden.hit(stufe, sockel?)` schlägt ein Leck der Stufe 1 – 3 (mit Splittern, Klang,
+   * Kamera-Stoß), `patch(sockel?)` flickt sofort (Brett bleibt), `bilge(prozent)`, `bucket()` = voller Eimer in der Hand, `stand(ort)` stellt die Figur
+   * an die Pumpe, die Kiste, ein Leck oder ins Unterdeck, `sink()` = vollgelaufen, `state()` liest den Zustand.
+   */
+  private installDamageQa() {
+    const w = this;
+    const v = new Vector3();
+    const sockOf = (i: number) => {
+      const s = w.ship, d = s.hullDamage;
+      if (i >= 0) return i;
+      let best = -1;
+      for (let k = 0; k < d.n; k++) if (!d.levels[k] && !d.isPatched(k) && (best < 0 || s.damageSockets[k].row < s.damageSockets[best].row)) best = k;
+      return best;
+    };
+    (window as unknown as { __schaden: unknown }).__schaden = {
+      hit(stage = 1, i = -1) {
+        const s = w.ship, d = s.hullDamage, k = sockOf(i);
+        if (k < 0) return -1;
+        const sk = s.damageSockets[k];
+        for (let n = 0; n < 4 && d.levels[k] < Math.max(1, Math.min(3, stage)); n++) s.breach(v.set(sk.x, sk.y, sk.z), 1);
+        return k;
+      },
+      patch(i = -1) {
+        const d = w.ship.hullDamage;
+        for (let k = 0; k < d.n; k++) if ((i < 0 || k === i) && d.levels[k]) { d.planks = Math.max(d.planks, 2); d.repairTick(k, 9, null); }
+        return d.scarCount();
+      },
+      bilge(pct: number) { w.ship.hullDamage.bilge = Math.max(0, Math.min(100, pct)); return w.ship.hullDamage.bilge; },
+      bucket() { w.damageLive.bucket = 2; return true; },
+      sink() { w.ship.hullDamage.bilge = 100; return w.damageLive.wantsSink(); },
+      reset() { w.damageLive.cancel(); w.ship.resetDamage(); w.damageLive.hand.planks = 0; },
+      stand(where: 'pump' | 'crate' | 'lower' | 'breach' | 'grate', i = -1) {
+        const s = w.ship, f = w.foot, pts = s.damagePoints;
+        if (!f) return false;
+        if (w.mode === 'sail') w.goDeck();
+        let lx = 0, ly = s.model.deckY, lz = 0, look = 0;
+        if (where === 'pump') { lx = pts.pump.x; ly = pts.pump.y; lz = pts.pump.z; look = Math.atan2(pts.pump.pivot[0] - lx, pts.pump.pivot[2] - lz); }
+        else if (where === 'crate') { lx = pts.planks.x; ly = pts.planks.y; lz = pts.planks.z; look = Math.atan2(pts.planks.base[0] - lx, pts.planks.base[2] - lz); }
+        else if (where === 'lower') { ly = pts.breach.floorY; lz = -4; }
+        else if (where === 'grate') { lz = 4.7; }
+        else {
+          const k = i >= 0 ? i : s.hullDamage.levels.findIndex((q) => q > 0);
+          const sk = s.damageSockets[Math.max(0, k)];
+          const nx = sk.in[0], nz = sk.in[2], l = Math.hypot(nx, nz) || 1;
+          lx = sk.inner[0] + (nx / l) * 0.6; lz = sk.inner[2] + (nz / l) * 0.6; ly = pts.breach.floorY;
+          look = Math.atan2(sk.inner[0] - lx, sk.inner[2] - lz);
+        }
+        s.model.group.updateWorldMatrix(true, false);
+        v.set(lx, ly, lz).applyMatrix4(s.model.group.matrixWorld);
+        f.place(v.x, v.z, s.heading + look, w.groundProxy);
+        f.y = v.y; f.prev.y = v.y;
+        w.footYaw = s.heading + look;
+        return true;
+      },
+      state() {
+        const s = w.ship, d = s.hullDamage, L = w.damageLive;
+        return { levels: Array.from(d.levels.subarray(0, d.n)), patched: d.patched, bilge: d.bilge, inflow: d.lastInflow, planks: d.planks, hand: L.hand.planks,
+          task: L.task, progress: L.progress, bucket: L.bucket, frozen: s.damageEnv.frozen, sinking: s.sinking, label: w.contextLabel, key: w.contextKey,
+          stats: { ...L.stats }, mode: w.mode, ownDeck: w.ownDeck, landed: w.landed };
+      },
+    };
+  }
+
+  /** 4.9.8c-3: Schadenspaket eines Mitspielers – Lecks, Flickbretter und Bilge seines Schiffs (Kopie: kein eigener Zufluss, keine Obergrenze) */
+  applyPeerDamage(from: string, d: ShipDamageNet) {
+    const e = this.mmoLive?.shipOf(from);
+    if (!e) return;
+    e.ship.damageEnv.frozen = true;
+    e.ship.damageEnv.cap = 100;
+    e.ship.hullDamage.applyNet(d);
+    this.damageLive.stats.applied++;
+  }
+
+  /**
+   * 4.9.8c-3: Hafenschutz – kein Zufluss und kein Untergang am Ankerglück-Steg (Umkreis 550 m), festgemacht oder vor Anker an jedem Steg, im
+   * Entern und im Prolog. `?schaden` hebt den Schutz in Ankerglück auf (Prüfung).
+   */
+  private damageFrozen(): boolean {
+    if (this.prologue) return true;
+    const s = this.ship;
+    if (s.moored || this.docking.ladderId || this.docking.session || (this.boarding && !this.boardWon)) return true;
+    if (this.damageQa) return false;
+    return Math.hypot(s.x - ANKER_CENTER.x, s.z - ANKER_CENTER.z) < ANKER_CENTER.guard;
+  }
+
+  /** 4.9.8c-3: vollgelaufen – das Schiff geht unter (Bilge 100 %), auch wenn der Rumpf noch hält */
+  private floodSink() {
+    const s = this.ship;
+    if (s.sinking > 0) return;
+    s.sinking = 0.01;
+    audio.play('sink', 1, s);
+    this.debris.wreck(s.x, s.z, s.cls.L * 0.5, s.cls.W, s.heading, s.look.hull);
+    this.shake = Math.max(this.shake, 0.7);
+    this.onMessage('Das Schiff ist vollgelaufen – es sinkt!');
+  }
+
+  /**
+   * 4.9.8c-3: Untergang des eigenen Schiffs – die Figur löst sich sauber aus dem Schiffsraum ins freie Wasser (am Steuer erst an Deck): auf der Seite,
+   * die oben bleibt, 4 m vor der Bordwand; Deck-Bindung, Brücken-Halt, Angel, Eimer und Hammer enden. Am Ende rettet `teleportHome` nach Ankerglück.
+   */
+  private releaseFromSinking() {
+    this.sinkReleased = true;
+    const f = this.foot, s = this.ship;
+    this.damageLive.cancel();
+    if (!f || !this.player || this.docking.session || this.boarding) return;
+    if (this.mode === 'sail') this.goDeck();
+    else if (!this.ownDeck) return;
+    const side = s.sinkHighSide || 1, ch = Math.cos(s.heading), sh = Math.sin(s.heading);
+    // Lage längs des Rumpfs behalten (im vorderen oder hinteren Drittel springt man dort über Bord)
+    const lz = Math.max(-s.cls.L * 0.3, Math.min(s.cls.L * 0.3, (f.x - s.x) * sh + (f.z - s.z) * ch));
+    const lx = side * (s.cls.W * 0.5 + 4);
+    const wx = s.x + lx * ch + lz * sh, wz = s.z - lx * sh + lz * ch;
+    this.ownDeck = false; this.landed = true; this.footIsland = null; this.deckGround = null; this.fishing = null;
+    this.rider.on = false; this.rider.deck = null; this.rider.flip = 0; this.rider.fresh = true;
+    this.bridgeHold.b = null;
+    f.place(wx, wz, Math.atan2(wx - s.x, wz - s.z), this.groundProxy);
+    this.footYaw = f.yaw;
+    this.setSailFade(s, false);
+    const y = this.env.heightAt(wx, wz);
+    this.spray.emit(24, wx, y + 0.2, wz, { speed: 2.6, up: 4.5, life: 1, color: FOAM_COL, spread: 0.6 });
+    audio.play('splash', 1, { x: wx, z: wz });
+    this.onMessage('Über Bord! Schwimm weg vom sinkenden Schiff.');
   }
 
   private goDeck() {
@@ -7066,7 +7270,7 @@ export class SeaWorld {
       if (this.ship.moored || this.docking.ladderId) { if (Number.isFinite(this.ground.height(f.x, f.z))) this.arriveAshore(); }
       // 4.7C: über die Reling ins Meer gesprungen (auf See, ohne Gangway): das Schiff ist verlassen, zurück geht es übers Deck
       else if (f.onWater) { this.ownDeck = false; this.landed = true; this.footIsland = null; this.setSailFade(this.ship, false); }
-    } else if (this.landed && onOwn) this.returnedToShip();
+    } else if (this.landed && onOwn && this.ship.sinking <= 0) this.returnedToShip();
     // 4.7C: zu Fuß übers Wasser an einer (anderen) Insel angekommen – dort beginnt das Leben der Insel wie nach einer Landung
     if (this.landed && !this.deckGround && !f.onWater && !this.raid && f.fighter.grounded) {
       const isl = this.ground.islandAt(f.x, f.z, 0);
@@ -7923,6 +8127,15 @@ export class SeaWorld {
     for (const e of this.naval?.enemies ?? []) e.ship.render(alpha, sea, night, frameDt);
     // Gangway, Planken, Leitern und Taue folgen der bewegten Bordwand (Matrizen der Schiffe sind jetzt aktuell)
     this.docking.frame(frameDt);
+    // 4.9.8c-3: Leck-Strahlen, Werkzeug in der Hand, Lenzpumpe und Wasserrauschen; Strudel und Blasen über sinkenden Schiffen
+    if (!inMenu) {
+      this.damageLive.render(frameDt);
+      const sl = this.sinkList;
+      sl.length = 0;
+      if (s.sinking > 0) sl.push(s);
+      for (const e of this.naval?.enemies ?? []) if (e.ship.sinking > 0) sl.push(e.ship);
+      if (sl.length) this.damageLive.sinkVortex(sl, frameDt);
+    }
     // Das Wasser zeichnet Rumpfschaum und Bugwelle: eigenes Schiff zuerst, dann die nächsten (höchstens sechs, nur in Sichtweite)
     {
       const hulls = this.hullList;

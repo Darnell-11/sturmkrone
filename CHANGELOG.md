@@ -1,5 +1,55 @@
 # Was ist neu
 
+## 4.9.8c-3 – Schadenssystem: Lecks, Flicken, Bilge, Untergang (17.12.2026, Menü-Version 4.9.8c)
+
+Treffer reißen jetzt echte Löcher in den Rumpf. Wasser läuft ins Unterdeck, und man flickt, pumpt und schöpft mit einer einzigen Taste. Wer zu lange wartet, geht unter. Vorlage ist die 38-m-Fregatte, die Regeln gelten für alle sieben Klassen. 0 Meshy- und 0 ElevenLabs-Credits, 0 neue Shader-Programme, alle 655 geschützten Dateien unverändert.
+
+**Löcher und Einschläge**
+- Jeder Treffer landet auf der nächsten von festen Leckstellen (Fregatte 16, andere Klassen 6 bis 24). Ein Folgetreffer an derselben Stelle macht das Loch größer oder reißt ein Flickbrett wieder ab.
+- Drei Stufen, innen und außen sichtbar: 1 = Riss mit zischendem Strahl, 2 = splittrig gerahmtes Loch mit Bogenstrahl, 3 = großer Durchbruch mit schäumendem Schwall.
+- Beim Einschlag fliegen Splitter und Staub, die Kamera ruckt und es kracht tief im Holz. Jedes Leck rauscht hörbar an seiner Stelle.
+
+**Eine Taste: [E]**
+- Die Plankenkiste im Unterdeck hält 24 Planken. E tippen nimmt Planken in die Hand (höchstens 5). Nachschub gibt es in der Werft von Ankerglück oder aus Treibgut auf See.
+- E halten am Leck flickt es: 1,2 s für Stufe 1, 1,8 s für Stufe 2, 2,4 s für Stufe 3, mit einem Fortschrittsring. Man arbeitet mit dem Hammer, die Waffe ist dabei weggesteckt.
+- Die Flickbretter aus Eiche bleiben innen und außen sichtbar, bis die Werft sie ersetzt.
+- Lenzpumpe an Deck: E halten pumpt etwa 7 % je Sekunde. Der Schwengel wippt, die Pumpe klingt, und aus dem Speigatt schießt Wasser.
+- Eimer: im Unterdeck schöpfen, an der Reling oder an der Gräting ausgießen, je Guss −10 %.
+
+**Bilge und Untergang**
+- Der Wasserstand im Schiff läuft von 0 bis 100 % und steigt im 60-Hz-Takt. Im Unterdeck ist auch bei 85 % kein Meer zu sehen, nur das eigene Bilgewasser.
+- Allein gilt: ein Riss braucht etwa 3 bis 4 Minuten, bis das Schiff voll ist, drei bis vier gemischte Lecks 75 bis 95 Sekunden.
+- Das Schiff liegt bis zu 1,1 m tiefer (bei 90 %), lenkt und fährt träge, ab 60 % ächzt das Holz.
+- Bei 100 % geht es dramatisch unter. Man schwimmt los, wird nach Ankerglück gerettet und bekommt das Schiff heil zurück.
+- Im Hafen von Ankerglück läuft kein Wasser nach. Liegt ein Schiff am Steg, lenzt die Hafenmannschaft (85 → 0 % in rund 6 s), damit der Kiel über dem Hafenboden bleibt. Die Lecks selbst schließt nur die Werft oder der Hammer.
+- Kapitäns-Tafel links im HUD, sobald ein Leck offen ist oder die Bilge über 5 % steht: Lecks, Bilge, Zufluss, Planken in Kiste und Hand.
+
+**Am Steuer und gegen Feinde**
+- Steht ein Treffer sicher, leuchtet am Steuer ein kräftiger bernsteingoldener Bogen auf der echten Kugelbahn zum Ziel. Ohne Ziel bleibt es beim blassen Bogen bis zur Schussweite.
+- Feindschiffe bekommen Löcher an ihren eigenen Stellen, laufen bis 90 % voll, liegen tiefer und sinken mit Brand, Rauch und kippenden Masten.
+- Mitspieler sehen Lecks, Flickbretter und Bilge über ein kleines Datenpaket mit 4 Hz.
+
+**Technik**
+- Zahlen: `data/hullDamage.ts` (`HULL_DAMAGE`: Zufluss je Stufe, `stackRoot`, Seegang, Eintauchen, Flick-Zeiten, Planken, Pumpe, Eimer, `dockPumps`, Tiefgang, `groanAt`, `enemyBilgeCap`; `floodDraftOf`, `floodSpeedK`, `floodTurnK`, `hullDamageResistance`).
+- Regeln rein und ohne three.js: `naval/hullDamage.ts` (`HullDamage`: Stufen, Flickbretter, Bilge-Schritt, `socketForHit`, Netz-Abbild) und `naval/damageControl.ts` (`ShipDamageControlAPI` für Spieler, KI-Crew und Mitspieler; `damagePointsOf` = Pumpe, Kiste, Gräting, Speigatt).
+- Darstellung: `entities/ship/breachView.ts` (Löcher als Netze auf der Außenhaut und der Raumschale, Flickbretter `PATCH`), Seewelt-Schicht `world/damageControlLive.ts` (Aufgaben, Werkzeuge in der Hand, Strahlen, Klang), Tafel `ui/damageHud.ts`. Die Wasserstrahlen nutzen das Programm des Brunnens (`fountain.ts`: `seaJetMaterial`, `leakJetMaterial`), Splitter laufen über den `hull`-Haken von `world/debris.ts`.
+- Zielbogen in `NavalSystem.aimArc` (`ARC_HALF_W` 0,42 m, Gold 1,0 / 0,58 / 0,12). Der Eimer gießt von der Lippe (`BUCKET_RIM`/`BUCKET_LIP`).
+- Modell: Pumpe mit Schwengel, Kiste, Hammer und Eimer aus `tools/blender/gmship_damage.py` im Gold-Master-Satz.
+- Hafenschutz `SeaWorld.damageFrozen` (Ankerglück, Prolog, am Steg, beim Entern). Prüfhilfe `?schaden` mit `window.__schaden` (`hit`, `patch`, `bilge`, `bucket`, `sink`, `reset`, `stand`).
+
+**Prüfung** (Build, Port 8799, frisches Profil, Service Worker blockiert, keine Fremdlast auf der Grafikkarte)
+- Grafikspeicher im Hafen mit Fregatte nach 60 s: Hoch 5 381 MB, Kino Ultra 8 117 MB.
+- Heap beim Hafenstart: Hoch 501 MB, Ultra 482 MB. Nach 60 s: Hoch 507 bis 526 MB, Ultra 544 MB.
+- Transfer vor dem Start 0 B, im Hafen 48 215 331 B. Die Fregatte lädt auf Abruf (high 3,60 MB, ultra 10,76 MB).
+- Warmstart: Hoch 3,1 bis 3,2 s, Ultra 4,19 s.
+- Programme: 87 / 99 / 110 (Ultra). Lecks, Strahlen, Bilge, Bogen und Splitter bringen 0 neue Programme.
+- Im Hafen-Orkan zählt das Spiel je Lauf 113 bis 115 Programme. Der Wächter ordnet die Schwankung Schatten-Varianten alter Hafen-Objekte zu, wie schon in Etappe 2.
+- Orkan auf Markt, Kai und Steg (Ultra): 6,83 / 6,75 / 6,68 ms.
+- Orkan an Bord (Ultra): Hauptdeck 7,59 ms, Kajüte 4,27 ms, Unterdeck 9,03 ms.
+- Unterdeck im Orkan mit vier Lecks und steigender Bilge: Hoch 5,2 bis 6,4 ms, Ultra 5,96 ms.
+- Rückfälle: Treppen 64 = 64, Land-Wellen 0, Stand-Drift 0,0 cm, Zweihand 0 cm, 51 Bewohner, See-Pause, 0 px Meer im Unterdeck.
+- 2 118 Tests grün, `tsc` ohne Fehler, 0 Konsolen- und 0 HTTP-Fehler, 655 / 655 geschützte Dateien bit-gleich.
+
 ## 4.9.8c-2 – Gold-Master-Fregatte (17.12.2026, Menü-Version 4.9.8c)
 
 Die 38-m-Fregatte ist das erste Schiff mit einem neuen Modell aus Blender, gebaut nach einem gemeinsamen Bauplan mit dem Spiel. Sie liegt längsseits am Hauptsteg von Ankerglück und ist vom Steg bis ins Unterdeck begehbar. Die Menü-Version steht jetzt auf 4.9.8c. 0 Meshy- und 0 ElevenLabs-Credits, 0 neue Shader-Programme, alle 655 geschützten Dateien unverändert.

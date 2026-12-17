@@ -313,6 +313,14 @@ export class Hud {
   }
 
   /** Kontextplakette (z. B. „An Land gehen“). key = Tastenname für die Tastenkappe */
+  /** 4.9.8c-3: Fortschritt einer gehaltenen Arbeit (0 … 1) als Ring um die Taste der Plakette; null = ohne Ring */
+  setContextProgress(p: number | null) {
+    const on = p !== null;
+    if (this.ctxProg !== on) { this.ctxProg = on; this.ctxEl.classList.toggle('prog', on); }
+    if (on) this.put(this.ctxEl, '--ctx-p', Math.max(0, Math.min(1, p)).toFixed(3));
+  }
+  private ctxProg = false;
+
   setContext(label: string | null, key: string | null) {
     const text = label ? `${esc(label)}${key ? ` <kbd>${esc(key)}</kbd>` : ''}` : '';
     if (this.ctxText === text) return;

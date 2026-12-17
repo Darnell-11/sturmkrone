@@ -11,7 +11,7 @@ import os, sys, math, json, time
 import bpy
 
 T0 = time.time()
-for _n in ('gmlib.py', 'gmship_hull.py', 'gmship_decks.py', 'gmship_fit.py', 'gmship_export.py'):
+for _n in ('gmlib.py', 'gmship_hull.py', 'gmship_decks.py', 'gmship_fit.py', 'gmship_damage.py', 'gmship_export.py'):
     exec(compile(open(os.path.join(HERE, _n), encoding='utf-8').read(), _n, 'exec'))
 
 LAYOUT = os.environ.get('SK_LAYOUT') or os.path.join(HERE, 'fregatte_layout.json')
@@ -220,6 +220,7 @@ qg.mirror_x(0); qgl.mirror_x(0)
 stern.extend(qg); glass.extend(qgl)
 lower = MB('unterdeck')
 build_lower_deck(lower); T(lower, 'build_lower_deck')
+build_crate(lower); T(lower, 'build_crate')
 
 log('Beschläge')
 fit = MB('beschlaege')
@@ -227,6 +228,8 @@ iron = MB('eisen')
 build_bow(fit); T(fit, 'build_bow')
 build_deck_fittings(fit, iron); T(fit, 'build_deck_fittings')
 iron.mirror_x(0)
+# 4.9.8c-3: Lenzpumpe (nur Steuerbord, nach dem Spiegeln)
+build_pump(fit, iron); T(fit, 'build_pump')
 nodes = []
 lids, steps = build_lids_and_gates(nodes, holes, ucols, Bb, Hs)
 steps.mirror_x(0)
@@ -265,6 +268,14 @@ for (name, mb, hinge), info in zip([n for n in nodes if n[0].startswith('lid')],
 for name, mb, org in [n for n in nodes if n[0].startswith('gate')]:
     node_obj(mb, 'gate_R', org, 0.0, C_FIT)
     node_obj(mirrored(mb, 'gate_L'), 'gate_L', V(-org.x, org.y, org.z), 0.0, C_FIT)
+
+# 4.9.8c-3: Pumpenschwengel (Ursprung im Drehpunkt) und Werkzeug für die Hand (zum Backen 40 m über dem Deck, das Spiel setzt es in die Hand)
+lev_mb, lev_org = build_pump_lever()
+node_obj(lev_mb, 'pumpe_hebel', lev_org, 0.0, C_FIT)
+tool_h, tool_e = build_tools()
+node_obj(tool_h, 'werkzeug_hammer', V(0, 40, 0), 0.0, C_FIT)
+node_obj(tool_e, 'werkzeug_eimer', V(1.5, 40, 0), 0.0, C_FIT)
+log('  Pumpe/Kiste/Werkzeug: Schwengel %d, Hammer %d, Eimer %d Dreiecke' % (lev_mb.tris(), tool_h.tris(), tool_e.tris()))
 
 vis_tris = sum(m.tris() for m in (hull, upper, keel, decks, stern, lower, fit, iron, steps, glass, roof)) + sum(n[1].tris() for n in nodes) * 2
 log('Sichtmodell gesamt: %d Dreiecke (Ziel 55–75k inkl. Innenraum)' % vis_tris)
@@ -536,7 +547,7 @@ def do_export():
         bake_object(ob, inside_test=cabin_inside)
     bake_object(ob_lower, inside_all=True)
     for o in list(C_FIT.objects):
-        if o.name.startswith(('lid', 'gate')): bake_object(o)
+        if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug')): bake_object(o)
     write_color(ob_glass, lambda i: Z_CREAM, lambda p: False, None)
     log('  Bake fertig %.1fs' % (time.time() - t))
     far = build_far([hull, upper, keel, stern, decks, fit, iron, steps, roof])
@@ -545,7 +556,7 @@ def do_export():
     col.data.materials.clear()
     body = join([ob_hull, ob_upper, ob_keel, ob_decks, ob_stern, ob_fit, ob_iron, ob_steps], 'body')
     ob_roof.name = 'dach'; ob_lower.name = 'unterdeck'; ob_glass.name = 'glas'
-    objs = [body, ob_roof, ob_lower, ob_glass, far, col] + props + [o for o in C_FIT.objects if o.name.startswith(('lid', 'gate'))]
+    objs = [body, ob_roof, ob_lower, ob_glass, far, col] + props + [o for o in C_FIT.objects if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug'))]
     for o in objs: remap_materials(o, E)
     for o in objs:
         for a in list(o.data.color_attributes):

@@ -5,7 +5,7 @@
 import {
   MMO, MMO_PROTOCOL, copyState, newPlayerState, newProfile,
   type ActNet, type ClientIntent, type EntKillNet, type EntNet, type EntSpawnNet, type EntStateNet, type FoeHitNet, type InspectInfo, type LootItemNet, type PartyView, type RollChoice, type RollView,
-  type PlayerProfile, type PlayerState, type ServerMsg, type ShareKind, type VitalEntry,
+  type PlayerProfile, type PlayerState, type ServerMsg, type ShareKind, type VitalEntry, type ShipDamageNet,
 } from './mmoProtocol';
 import type { MmoTransport } from './mmoTransport';
 import { SnapshotBuffer, newInterpOut, type InterpOut } from './snapshotBuffer';
@@ -69,6 +69,8 @@ export interface MmoClientHooks {
   onEntDenied?(key: string, wait: number): void;
   onEntHit?(id: string, from: string, dmg: number, ammo: string, zone: 'hull' | 'sail', pen: number, foe: FoeHitNet | null): void;
   onEntKill?(kill: EntKillNet): void;
+  /** 4.9.8c-3: Schadenspaket eines Mitspieler-Schiffs */
+  onShipDamage?(from: string, d: ShipDamageNet): void;
   onEntOwn?(e: EntNet): void;
   onEntGone?(id: string): void;
   /** 4.9: ein geteilter Gegner trifft das eigene Schiff */
@@ -247,6 +249,7 @@ export class MmoClient {
       }
       case 'ehitme': this.hooks.onEntHitMe?.(m.id, m.name, m.dmg, m.pen); break;
       case 'act': this.stats.acts++; this.hooks.onAct?.(m.from, m.a); break;
+      case 'sdmg': this.hooks.onShipDamage?.(m.from, m.d); break;
       case 'notice': this.system(m.text); this.hooks.onNotice?.(m.text, m.tone); break;
       case 'pong': break;
       case 'online': this.onlineCount = m.n; break;
@@ -468,6 +471,8 @@ export class MmoClient {
   entPlayerHit(id: string, to: string, dmg: number, pen: number) { if (this.online && dmg > 0) this.transport.send({ k: 'ephit', id, to, dmg, pen }); }
   /** Kampf-Aktion zur Darstellung bei den Mitspielern */
   act(a: ActNet) { if (this.online) this.transport.send({ k: 'act', a }); }
+  /** 4.9.8c-3: Schadenspaket des eigenen Schiffs (Lecks, Flickbretter, Bilge, Planken; höchstens 4 Hz, siehe `damagePacketDue`) */
+  shipDamage(d: ShipDamageNet) { if (this.online) this.transport.send({ k: 'sdmg', d }); }
 
   inParty(id: string): boolean { return !!this.party?.members.some((m) => m.id === id); }
   /** Uhr des Clients (s) – Grundlage der Würfel-Fristen */

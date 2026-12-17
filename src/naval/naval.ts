@@ -1,5 +1,9 @@
 import { audio } from '../audio/audio';
+import { HULL_DAMAGE } from '../data/hullDamage';
 import {
+  BufferAttribute,
+  BufferGeometry,
+  DynamicDrawUsage,
   IcosahedronGeometry,
   BoxGeometry,
   Color,
@@ -62,6 +66,9 @@ import { pickHelmTarget } from '../data/seaArts';
 
 const G = 9.8;
 const BALL_SPEED = 46;
+/** 4.9.8c-3: Zielbogen – Abschnitte und halbe Breite des Bands (m) */
+const ARC_SEG = 32;
+const ARC_HALF_W = 0.42;
 
 /** Ab dieser Entfernung zum Spieler (Meter) bekommen Schüsse und Treffer der KI untereinander nur den kleinen Rauchfleck */
 const FAR_FX = 240;
@@ -386,6 +393,30 @@ export class NavalSystem {
     m.renderOrder = 4;
     return m;
   });
+  /**
+   * 4.9.8c-3: Zielbogen am Steuer – die echte Wurfbahn der aktiven Breitseite je Seite (Mündung → Aufschlag, gleiche Ballistik wie `broadside`)
+   * als waagrechtes, halbdurchsichtiges Band. Warmes Gold, wenn die Salve ein feindliches Schiff sicher trifft, sonst ein blasser Bogen bis zur
+   * Reichweite. Material = Kopie der Zielfächer (gleiches Programm, eigene Werte); Netz vorab angelegt, je Bild nur die Lage.
+   */
+  private readonly arcs = [0, 1].map(() => {
+    const geo = new BufferGeometry();
+    const pos = new BufferAttribute(new Float32Array((ARC_SEG + 1) * 2 * 3), 3);
+    pos.setUsage(DynamicDrawUsage);
+    geo.setAttribute('position', pos);
+    const idx: number[] = [];
+    for (let k = 0; k < ARC_SEG; k++) { const a = k * 2, b = a + 1, c = a + 2, d = a + 3; idx.push(a, c, b, b, c, d); }
+    geo.setIndex(idx);
+    const mat = this.fanMats[0].clone();
+    const m = new Mesh(geo, mat);
+    m.name = 'zielbogen';
+    m.renderOrder = 4;
+    m.frustumCulled = false;
+    m.visible = false;
+    this.fanGroup.add(m);
+    return m;
+  });
+  /** 4.9.8c-3: Zähler für Prüfungen (Bögen gezeigt, davon gold) */
+  readonly arcStats = { shown: 0, gold: 0 };
   private aimT = 0;
   /** Steht ein Ziel im Schussfeld einer Breitseite (Zielkreis sichtbar)? Die Segelkamera hebt sich dann etwas (cameraRig.navalFrame) */
   aiming = false;
@@ -485,6 +516,7 @@ export class NavalSystem {
     this.aimT += dt;
     this.fanGroup.visible = show && !!p;
     for (const r of this.rings) r.visible = false;
+    for (const a of this.arcs) a.visible = false;
     if (!show || !p) return;
     if (Math.abs(range - this.fanRange) > 0.5) {
       this.fanRange = range;
@@ -529,7 +561,55 @@ export class NavalSystem {
         m.uniforms.uColor.value.setHex(0xfff2dc);
         m.uniforms.uOpacity.value = near ? 0.05 : 0;
       }
+      if (near || t) this.aimArc(p, i, side, range, t, ready);
     });
+  }
+
+  /** 4.9.8c-3: Band des Zielbogens einer Seite nachführen (Raum der Fächergruppe: Ursprung Schiffsmitte auf 1,15 m, gedreht mit dem Kurs) */
+  private aimArc(p: Ship, i: number, side: number, range: number, t: Ship | null, ready: boolean) {
+    const arc = this.arcs[i];
+    const mz = side > 0 ? p.model.muzzlesL : p.model.muzzlesR;
+    if (!mz.length) return;
+    const mu = mz[mz.length >> 1];
+    const ammo = AMMO[p.ammo];
+    const ch = Math.cos(p.heading), sh = Math.sin(p.heading);
+    const x0 = mu.x, y0 = mu.y, z0 = mu.z;
+    let x1: number, z1: number;
+    if (t) {
+      const dx = t.x - p.x, dz = t.z - p.z;
+      x1 = dx * ch - dz * sh; z1 = dx * sh + dz * ch;
+    } else { x1 = x0 + side * range * ammo.range; z1 = z0; }
+    const ddx = x1 - x0, ddz = z1 - z0, D = Math.hypot(ddx, ddz);
+    if (D < 4) return;
+    const ux = ddx / D, uz = ddz / D, hw = ARC_HALF_W * (t ? 1.45 : 1);
+    const speed = BALL_SPEED * ammo.speed, T = D / speed;
+    // gleiche Bahn wie die Kugeln: Abschuss in Mündungshöhe, Aufschlag auf 0,6 m (Wasserlinie des Ziels)
+    const vy = 0.5 * G * T - (y0 - 0.6) / T;
+    const P = (arc.geometry.getAttribute('position') as BufferAttribute).array as Float32Array;
+    for (let k = 0; k <= ARC_SEG; k++) {
+      const f = k / ARC_SEG, tau = T * f;
+      const x = x0 + ddx * f, z = z0 + ddz * f, y = y0 + vy * tau - 0.5 * G * tau * tau - 1.15;
+      const o = k * 6;
+      P[o] = x - uz * hw; P[o + 1] = y; P[o + 2] = z + ux * hw;
+      P[o + 3] = x + uz * hw; P[o + 4] = y; P[o + 5] = z - ux * hw;
+    }
+    const pos = arc.geometry.getAttribute('position') as BufferAttribute;
+    pos.needsUpdate = true;
+    const mat = arc.material as ShaderMaterial;
+    const r0 = Math.hypot(x0, z0), r1 = Math.hypot(x1, z1);
+    mat.uniforms.uIn.value = Math.min(r0, r1 - 1);
+    mat.uniforms.uOut.value = Math.max(r1, r0 + 1) * 1.01;
+    if (t) {
+      // kräftiges Bernstein-Gold (blassere Töne mischen sich über blauem Meer zu Beige)
+      mat.uniforms.uColor.value.setRGB(1.0, 0.58, 0.12);
+      mat.uniforms.uOpacity.value = ready ? 2.2 + Math.sin(this.aimT * 5) * 0.2 : 0.8;
+      this.arcStats.gold++;
+    } else {
+      mat.uniforms.uColor.value.setHex(0xfff2dc);
+      mat.uniforms.uOpacity.value = ready ? 0.5 : 0.22;
+    }
+    arc.visible = true;
+    this.arcStats.shown++;
   }
 
   /** Lebensbalken über beschädigten Feindschiffen (wie in 1.0) */
@@ -2753,6 +2833,9 @@ export class NavalSystem {
       if (p && Math.hypot(p.x - c.x, p.z - c.z) < p.cls.W + 6) {
         c.t = -1;
         this.hooks.loot(c.gold, c.shard);
+        // 4.9.8c-3: Treibgut bringt Planken für die Plankenkiste (höchstens bis zum vollen Bestand)
+        const pl = p.hullDamage.addPlanks(HULL_DAMAGE.flotsamPlanks);
+        if (pl > 0) this.overlay.number(new Vector3(c.x, 4.2, c.z), `+${pl} Planken`, 'info');
         if (c.shard) audio.play('shard');
         this.overlay.number(new Vector3(c.x, 3, c.z), c.shard ? 'Faji-Splitter!' : `+${c.gold} Gold`, c.shard ? 'info' : 'gold');
       }

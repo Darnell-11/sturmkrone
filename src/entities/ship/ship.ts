@@ -2,8 +2,7 @@ import { BUOY, bowPlunge, bowWaterline } from '../../naval/buoyancy';
 import { lerpSeaPose, newSeaBody, newSeaPose, resetSeaBody, SEA, seaBuoyancy, seaPoints, stepSeaBody, type Buoy9 } from '../../naval/seaState';
 import { ORKAN, ORKAN_HELM, ORKAN_SKY } from '../../data/world';
 import { updateClothFlag } from '../../render/flagCloth';
-import { CircleGeometry, Color, Euler, MathUtils, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Vector3, type Material, type Object3D, type Points, type Scene, type Sprite } from 'three';
-import { registerWarm } from '../../render/shaderPool';
+import { Color, Euler, MathUtils, Matrix4, Quaternion, Vector3, type Material, type Mesh, type Object3D, type Points, type Scene, type Sprite } from 'three';
 import { cloneToon } from '../../render/toon';
 import { RAM, hullArmorOf, mitigation, penTierOf } from '../../data/balanceConfig';
 import { RAM_AMMO } from '../../naval/ramming';
@@ -15,7 +14,7 @@ import { buildShip, buildShipSteps, CABIN_WINDOW, GLOW_LAMP, type ShipModel } fr
 import { goldMasterHold, goldMasterRelease, peekGoldMaster } from './goldMasterModel';
 import { hasGoldMaster } from '../../data/shipGoldMaster';
 import { glowHub, makeEmitter } from '../../render/glow';
-import { disposeObject, markShared } from '../../render/dispose';
+import { disposeObject } from '../../render/dispose';
 import { wetShared } from '../../render/wetness';
 import type { SailUniforms } from '../../render/flags';
 import { mintEntityId, type EntityId } from '../../sim/entityId';
@@ -29,6 +28,14 @@ import { clamp01 } from '../../core/mathUtil';
 import { audio } from '../../audio/audio';
 import { maxYawRate, stepMotion, windSpeedK, type Motion, type MotionParams } from '../../naval/shipMotion';
 import { beginShipSplit, cancelShipSplit, updateShipSplit, type ShipCut, type ShipSplit } from './shipSplit';
+import { HullDamage, socketForHit, type BilgeEnv, type BreachHit } from '../../naval/hullDamage';
+import { damagePointsOf, type DamagePoints } from '../../naval/damageControl';
+import { damageSocketsOf, gmCeilingX } from '../../data/shipGoldMaster';
+import { HULL_DAMAGE, floodDraftOf, floodSpeedK, floodTurnK, hullDamageResistance } from '../../data/hullDamage';
+import type { HoleSocket } from '../../data/shipSockets';
+import { BreachView, gmTrimUv, proceduralHullUv } from './breachView';
+import { hullFnsOf, hullSideX } from './hullMath';
+import { deckHeightOf } from './bowRig';
 
 /** Arbeitsobjekte für `stepMotion` (nichts je Bild neu anlegen) */
 const _motion: Motion = { x: 0, z: 0, heading: 0, speed: 0, course: 0, turnInput: 0, yawRate: 0, courseOk: true };
@@ -52,13 +59,13 @@ const _sc = new Color();
 const _eu = new Euler();
 const _pv = new Vector3();
 
-const HOLE_MAT = markShared(new MeshBasicMaterial({ color: 0x1b1410, side: 2 }));
-// 4.93A-Fix: das Programm der Schusslöcher entsteht in der Vorwärm-Stufe (früher beim ersten Treffer eines Ultimates auf See)
-registerWarm(new Mesh(new CircleGeometry(0.3, 7), HOLE_MAT));
-
 /** Ein Schiff mit Fahrphysik, Schadenszonen und sichtbaren Schäden. */
-/** Lage eines geschlagenen Lochs (Schiffsraum), wiederverwendet */
+/** Treffpunkt im Schiffsraum (Ultimates ohne Lage), wiederverwendet */
 const _hole = new Vector3();
+/** Umweltwerte der Bilge (wiederverwendet; `dip` je Schiff) */
+const _bilgeEnv: BilgeEnv = { sea: 0, dip: null, frozen: false, pump: 0, cap: 100 };
+/** Wasserhöhe an einem Sockel (Weltlage über `logicM`) */
+const _sw = new Vector3();
 /** 4.9.8c-1: Auftriebspunkte (x, z je Punkt) und Wasserhöhen des Seegang-Schritts, geteilt von allen Schiffen */
 const _seaPts = new Float64Array(18);
 const _seaH = new Float64Array(9);
@@ -145,6 +152,7 @@ export class Ship {
     this.evoS = evoStats(this.evo);
     this.penTier = penTierOf(this.cls.rank, this.evo.cannonTier);
     this.applyEvoSail();
+    this.hullDamage.resist = hullDamageResistance(this.evo.hullTier);
   }
   /** Segel-HP-Höchstwert aus Klasse und Segel-Stufe; der Anteil bleibt erhalten */
   private applyEvoSail() {
@@ -161,6 +169,11 @@ export class Ship {
   moraleK = 1;
   /** Vorläufig: das eigene Schiff nimmt keinen Schaden, solange die Spielfigur nicht am Steuer steht (Landgang, Raids, Entern) */
   unsinkable = false;
+  /**
+   * 4.9.8c-3: auch unverwundbar (`unsinkable`, z. B. eigenes Schiff, solange die Spielfigur zu Fuß ist) schlagen Treffer Lecks: der Rumpf verliert
+   * nichts, aber Wasser dringt ein – die Bilge ist dann die Gefahr (die Seewelt setzt es für das eigene Schiff).
+   */
+  leakWhileSafe = false;
   disabled = false;
   /** Sekunden in der Enterphase (für das Ausbrennen nach langer Zeit ohne Spieler) */
   disabledFor = 0;
@@ -176,7 +189,22 @@ export class Ship {
   /** Wellenberuhigung 0 … 1 (Anlegen, Heranziehen beim Entern): Nicken, Rollen und Auf und Ab klingen ab; `calmTo` ist das Ziel */
   calm = 0;
   calmTo = 0;
-  private holes = 0;
+  /**
+   * 4.9.8c-3: Schadensmodell (Lecks je Sockel, Stufen, Flickbretter, Bilge, Planken; naval/hullDamage.ts), feste Sockel und Arbeitspunkte der Klasse,
+   * Ansicht der Lecks. Umwelt der Bilge setzt die Welt: `damageEnv` (Hafenschutz, Pumpe, Obergrenze; KI-Schiffe 90 %).
+   */
+  readonly hullDamage = new HullDamage(24);
+  damageSockets: readonly HoleSocket[] = [];
+  damagePoints!: DamagePoints;
+  readonly damageEnv = { frozen: false, pump: 0, cap: HULL_DAMAGE.enemyBilgeCap as number, sea: 0 };
+  breachView: BreachView | null = null;
+  /** Eintauchen je Sockel 0 … 1 (Welle über dem Leck), gerechnet im Seegang-Schritt für nahe Schiffe */
+  private dip = new Float32Array(24);
+  /** Krängung durch einseitige Lecks (−1 … 1, Vorzeichen = Seite) */
+  private floodSide = 0;
+  private floodSeen = -1;
+  /** Treffer an einem Sockel (Welt: Splitter, Staub, Stoß, Knacken) */
+  onBreach: ((socket: number, hit: BreachHit, power: number) => void) | null = null;
   private turnInput = 0;
   /** Drehgeschwindigkeit (rad/s) mit Trägheit und Fahrtrichtung, die dem Bug hinterherhinkt (Abdrift in Kurven) */
   private yawRate = 0;
@@ -190,6 +218,8 @@ export class Ship {
   /** Wie das Schiff untergeht: Bug oder Heck voran, zur Seite kippend */
   private sinkPitch = 0;
   private sinkRoll = 0;
+  /** 4.9.8c-3: Seite, die beim Untergang oben bleibt (+1 = links/+x, −1 = rechts); 0 = noch nicht festgelegt */
+  get sinkHighSide(): number { return Math.sign(this.sinkRoll); }
 
   /** Gischt auf dem Deck 0 … 1 (steigt bei schneller Fahrt in rauer See) */
   private spray = 0;
@@ -213,9 +243,10 @@ export class Ship {
   private seaAcc = 0;
   /** 4.94A: Eintauchen des Bugs 0 … 1 (hohe Fahrt gegen die Welle) – die Welt schleudert daraus Gischt über das Vorschiff */
   bowPlunge = 0;
-  /** 4.9.8c-1: offene Lecks (Bit i = Sockel i aus `holeSockets`, 24 Bit) und Wasserstand der Bilge 0 … 100 % – Inhalt des Schadenspakets */
-  breachMask = 0;
-  bilgeLevel = 0;
+  /** 4.9.8c-1: offene Lecks (Bit i = Sockel i, 24 Bit) und Wasserstand der Bilge 0 … 100 % – seit 4.9.8c-3 aus `hullDamage` */
+  get breachMask(): number { return this.hullDamage.breachMask; }
+  get bilgeLevel(): number { return this.hullDamage.bilge; }
+  set bilgeLevel(v: number) { this.hullDamage.bilge = Math.max(0, Math.min(100, v)); this.hullDamage.version++; }
 
   /** 4.7D: vorab gebautes Schiffsmodell (Schlüssel aus Klasse, Aussehen, Spielerschiff, Ausbaustufen) – der nächste passende Umbau nimmt es */
   private static spare: { key: string; model: ShipModel } | null = null;
@@ -254,6 +285,26 @@ export class Ship {
     scene.add(this.model.group);
     this.glowLights();
     this.holdGm();
+    this.initDamage();
+  }
+
+  /** 4.9.8c-3: Sockel, Arbeitspunkte und Lecks der Klasse (nach jedem Klassen- oder Modellwechsel; der Schaden bleibt, solange die Klasse bleibt) */
+  private initDamage() {
+    const sockets = damageSocketsOf(this.cls);
+    if (sockets.length !== this.damageSockets.length || this.hullDamage.n !== sockets.length) {
+      this.hullDamage.setSlots(sockets.length);
+    }
+    this.damageSockets = sockets;
+    this.damagePoints = damagePointsOf(this.cls);
+    this.hullDamage.resist = hullDamageResistance(this.evo.hullTier);
+    this.breachView?.dispose();
+    const c = this.cls, D = deckHeightOf(c), fn = hullFnsOf(c.id), gm = this.model.gm;
+    const outer = (z: number, y: number) => hullSideX(c, D, fn, z, y);
+    const wood = gm ? gm.wood : (this.model.hull?.material as Material | undefined);
+    if (!wood) { this.breachView = null; return; }
+    this.breachView = new BreachView(sockets, { wood, iron: gm ? gm.iron : wood, gm: !!gm, uv: gm ? gmTrimUv : proceduralHullUv }, outer, gm ? (z, y) => gmCeilingX(c, z, y) : null);
+    this.model.group.add(this.breachView.group);
+    this.floodSeen = -1;
   }
 
   /** 4.9.8c-2: Klasse, deren Gold-Master-Modell dieses Schiff im Pool festhält (nie verdrängen, solange es in der Szene steht) */
@@ -354,7 +405,7 @@ export class Ship {
     this.scene.add(this.model.group);
     this.glowLights();
     this.holdGm();
-    this.holes = 0;
+    this.initDamage();
     this.updateSailDamage();
   }
 
@@ -373,6 +424,7 @@ export class Ship {
     this.sinkRoll = 0;
     this.fire = 0;
     this.hull = this.maxHull;
+    this.resetDamage();
   }
 
   /** Steuerung: throttle −1 … 1 ändert Fahrstufe nicht, turn −1 … 1 */
@@ -402,7 +454,9 @@ export class Ship {
     const windK = windSpeedK(this.heading, env.windDir, env.windStrength, this.evoS.upwindK, this.throttle !== null);
     // Fläche des gesetzten Tuchs mal Leistung des Segelzustands (100 % = volle Fahrt, unter 30 % stark verlangsamt, 0 % treibt)
     const sailK = sim.sailSet * perf.speed;
-    let target = this.cls.spd * SEA_SPEED * this.evoS.speedK * sailK * windK * speedMult * (this.boost > 0 ? 1.7 : 1);
+    // 4.9.8c-3: volllaufendes Schiff wird träge (Fahrt und Ruder, `floodSpeedK`/`floodTurnK`)
+    const flood = this.hullDamage.bilge;
+    let target = this.cls.spd * SEA_SPEED * this.evoS.speedK * sailK * windK * speedMult * floodSpeedK(flood) * (this.boost > 0 ? 1.7 : 1);
     if (this.speedCap !== null) target = Math.min(target, this.speedCap);
     // Bewegung (naval/shipMotion.ts, eine Quelle für Spieler, KI und Tests): schwere Schiffe sind träger beim Beschleunigen, Bremsen und Wenden;
     // das Ruder baut Drehgeschwindigkeit nur langsam auf, Kurven kosten Fahrt, die Fahrtrichtung folgt dem Bug mit Verzögerung
@@ -411,7 +465,7 @@ export class Ship {
     mo.turnInput = this.turnInput; mo.yawRate = this.yawRate; mo.courseOk = this.courseOk;
     // 4.9.8a-Final: im Orkan ist das Ruder schwerer (nur das eigene Schiff, `orkanHelm` setzt die Seewelt)
     const ok = this.orkanHelm;
-    mp.L = this.cls.L; mp.turnMult = this.turnMult * (1 - ORKAN_HELM.rudder * ok); mp.turnK = this.evoS.turnK; mp.perfTurn = perf.turn; mp.perfAccel = perf.accel; mp.accelK = this.evoS.accelK;
+    mp.L = this.cls.L; mp.turnMult = this.turnMult * (1 - ORKAN_HELM.rudder * ok) * floodTurnK(flood); mp.turnK = this.evoS.turnK; mp.perfTurn = perf.turn; mp.perfAccel = perf.accel; mp.accelK = this.evoS.accelK;
     stepMotion(mo, turn, target, mp, dt);
     this.x = mo.x; this.z = mo.z; this.heading = mo.heading; this.speed = mo.speed; this.course = mo.course;
     this.turnInput = mo.turnInput; this.yawRate = mo.yawRate; this.courseOk = mo.courseOk;
@@ -499,7 +553,11 @@ export class Ship {
   netHit: ((base: number, ammo: AmmoId, zone: 'hull' | 'sail', pen: number) => void) | null = null;
 
   damage(base: number, ammo: AmmoId, hitLocal: Vector3 | null, zone: 'hull' | 'sail' = 'hull', pen = 1): number {
-    if (!this.alive || this.unsinkable) return 0;
+    if (!this.alive) return 0;
+    if (this.unsinkable) {
+      if (this.leakWhileSafe && hitLocal && zone === 'hull' && base > 0 && AMMO[ammo].hull >= 0.5 && this.sinking <= 0) this.breach(hitLocal, HULL_DAMAGE.power.kugel);
+      return 0;
+    }
     if (this.netHit) {
       if (base <= 0 || this.sinking > 0) return 0;
       this.netHit(base, ammo, zone, pen);
@@ -508,7 +566,11 @@ export class Ship {
     }
     // Enterphase: ein weiterer Treffer ist der Gnadenstoß (bei Schiffen, die nie untergehen, wirkungslos: nur Entern)
     // (die ersten 2 s zählen nicht: Kugeln derselben Breitseite, die noch fliegen, sind kein neuer Treffer)
-    if (this.disabled) return this.disabledFor < 2 ? 0 : finishingBlow(this.sim, this.noKill) ? base : 0;
+    // 4.9.8c-3: Kugeln reißen auch am Wrack noch sichtbare Lecks (die Bilge ruht in der Enterphase, das Wrack bleibt enterbar)
+    if (this.disabled) {
+      if (hitLocal && zone === 'hull' && base > 0 && AMMO[ammo].hull >= 0.5 && this.sinking <= 0) this.breach(hitLocal, HULL_DAMAGE.power.kugel);
+      return this.disabledFor < 2 ? 0 : finishingBlow(this.sim, this.noKill) ? base : 0;
+    }
     if (this.shield > 0) base *= 1 - this.shieldK;
     if (this.hitCap > 0 && base > this.hitCap) base = this.hitCap;
     // Rumpf-Panzerung: der Durchschlag des Angreifers (Klasse, Kanonen-Ausbau) entscheidet; das Tuch hat keine Panzerung (Segel zerschießen lohnt)
@@ -517,7 +579,7 @@ export class Ship {
     const r = applyDamage(this.sim, base, a, zone);
     const hullDmg = r.hull;
     if (a.fire > 0 && Math.random() < 0.6) this.fire = Math.max(this.fire, 8);
-    if (hitLocal && this.holes < 24 && a.hull >= 0.5) this.addHole(hitLocal);
+    if (hitLocal && a.hull >= 0.5 && zone === 'hull') this.breach(hitLocal, base > 60 ? HULL_DAMAGE.power.schwer : HULL_DAMAGE.power.kugel);
     this.updateSailDamage();
     if (enterPhaseCheck(this.sim, this.canDisable, this.disabled)) this.enterPhase();
     return hullDmg;
@@ -528,13 +590,17 @@ export class Ship {
    * (`Infinity` = panzerbrechend, `null` = ohne Panzerung, für den Eigenschaden). Kampfunfähige und unverwundbare Schiffe nehmen keinen Rammschaden.
    */
   ramHit(base: number, armorPen: number | null, hitLocal: Vector3 | null): number {
-    if (!this.alive || this.unsinkable || this.disabled) return 0;
+    if (!this.alive || this.disabled) return 0;
+    if (this.unsinkable) {
+      if (this.leakWhileSafe && hitLocal && base > 0 && this.sinking <= 0) this.breach(hitLocal, armorPen === null ? HULL_DAMAGE.power.grund : HULL_DAMAGE.power.ramm);
+      return 0;
+    }
     if (this.netHit) { if (base > 0 && this.sinking <= 0) this.netHit(base, 'kugel', 'hull', armorPen === null ? 0 : Number.isFinite(armorPen) ? armorPen : 12); return Math.round(base * 0.8); }
     if (this.shield > 0) base *= 1 - this.shieldK;
     if (this.hitCap > 0 && base > this.hitCap) base = this.hitCap;
     if (armorPen !== null) base *= 1 - mitigation(this.hullArmor, armorPen);
     const r = applyDamage(this.sim, base, RAM_AMMO, 'hull');
-    if (hitLocal && this.holes < 24) this.addHole(hitLocal);
+    if (hitLocal) this.breach(hitLocal, armorPen === null ? HULL_DAMAGE.power.grund : HULL_DAMAGE.power.ramm);
     this.updateSailDamage();
     if (enterPhaseCheck(this.sim, this.canDisable, this.disabled)) this.enterPhase();
     return r.hull;
@@ -587,12 +653,36 @@ export class Ship {
     if (glow > 0 && m.emissive) m.emissive.setRGB(0.9 * glow, 0.28 * glow, 0.05 * glow);
   }
 
-  /** Löcher in den Rumpf schlagen (Sturmfaust, Blutmond: durchlöchert, 4.6C); höchstens 24 je Schiff wie bei Kanonentreffern */
+  /** Löcher in den Rumpf schlagen (Sturmfaust, Blutmond: durchlöchert, 4.6C) – seit 4.9.8c-3 auf den festen Sockeln mit Kataklysmus-Wucht */
   punchHoles(n: number) {
-    for (let i = 0; i < n && this.holes < 24; i++) {
+    for (let i = 0; i < n; i++) {
       _hole.set((Math.random() < 0.5 ? -1 : 1) * this.cls.W * 0.5, this.model.deckY * (0.3 + Math.random() * 0.4), (Math.random() - 0.5) * this.cls.L * 0.8);
-      this.addHole(_hole);
+      this.breach(_hole, HULL_DAMAGE.power.kataklysmus);
     }
+  }
+
+  /**
+   * 4.9.8c-3: Treffer am Rumpf (Schiffsraum) → nächster Sockel der Seite; ein Folgetreffer steigert die Stufe, ein Treffer auf ein Flickbrett reißt
+   * es ab. Liefert den Sockel (−1 = keiner in Reichweite). Kopien geteilter Gegner (MMO) nehmen keine Lecks an (der Besitzer meldet sie).
+   */
+  breach(local: Vector3, power: number): number {
+    if (this.disposed || this.netHit) return -1;
+    const i = socketForHit(this.damageSockets, local.x, local.y, local.z);
+    if (i < 0) return -1;
+    const r = this.hullDamage.hit(i, power);
+    if (r !== 'max') this.onBreach?.(i, r, power);
+    return i;
+  }
+
+  /** 4.9.8c-3: Werft in Ankerglück oder Rettung nach dem Untergang: alle Lecks, Flickbretter, Wasser; Planken wieder voll */
+  resetDamage() { this.hullDamage.reset(); this.dip.fill(0); }
+
+  /** Bilge je Logikschritt: Zufluss aus den offenen Lecks (Seegang, Eintauchen, Tiefgang), Pumpe, Obergrenze, Hafenschutz */
+  private stepDamage(dt: number, fury: number) {
+    const d = this.hullDamage, e = _bilgeEnv, de = this.damageEnv;
+    if (!d.levels.some((v) => v > 0) && d.bilge <= 0 && de.pump <= 0) return;
+    e.sea = Math.max(fury, de.sea); e.dip = this.dip; e.frozen = de.frozen || this.disabled; e.pump = de.pump; e.cap = de.cap;
+    d.step(dt, e);
   }
 
   /** Der Rumpf hat nichts mehr: Segel in Fetzen, ein bis zwei Masten knicken um, das Schiff brennt (Rauch und Flammen zeichnet die Seewelt) */
@@ -630,17 +720,6 @@ export class Ship {
       up.position.copy(_pv).sub(_pv.clone().applyEuler(_eu));
     }
     if (this.fall >= 1) this.crashed = true;
-  }
-
-  private addHole(p: Vector3) {
-    this.holes++;
-    const side = p.x >= 0 ? 1 : -1;
-    const z = MathUtils.clamp(p.z, -this.cls.L * 0.42, this.cls.L * 0.42);
-    const hole = new Mesh(new CircleGeometry(0.25 + Math.random() * 0.25, 7), HOLE_MAT);
-    hole.position.set(side * (this.model.halfWidth(z) + 0.03), this.model.deckY * (0.25 + Math.random() * 0.5), z);
-    hole.rotation.y = side * Math.PI / 2;
-    hole.userData.noOutline = true;
-    this.model.group.add(hole);
   }
 
   /** Segelschäden an die Darstellung geben: Risse und Ruß im Tuch (Shader `uDmg`) und dunkleres Tuch */
@@ -711,6 +790,7 @@ export class Ship {
     this.seaLoop = 0.25;
     this.seaAcc = 0;
     this.stepSea(dt, env, near);
+    this.stepDamage(dt, env.fury ?? 0);
   }
 
   /** Wurde der Seegang schon einmal gerechnet (Logik oder Darstellung)? */
@@ -747,7 +827,10 @@ export class Ship {
     // Festgemacht oder herangezogen: Seegang klingt ab (Höhe zur ruhigen Wasserlinie, Neigung und Rollen gegen null)
     this.calm += (this.calmTo - this.calm) * Math.min(1, dt * 1.4);
     const calmK = 1 - 0.88 * this.calm;
-    const tgtY = -BUOY.draft + buoy.heave * (1 - 0.85 * this.calm);
+    // 4.9.8c-3: Wasser im Schiff – tieferer Tiefgang (bis +1,1 m bei 90 %) und Krängung zur Seite der offenen Lecks
+    const bilge = this.hullDamage.bilge;
+    if (this.floodSeen !== this.hullDamage.version) this.floodLean();
+    const tgtY = -BUOY.draft - floodDraftOf(bilge) + buoy.heave * (1 - 0.85 * this.calm);
     // Bug hebt sich mit Fahrt (Gleiten), das Heck sackt leicht ein
     const lift = Math.min(1, this.speed / 14);
     // Eintauchen bei hoher Fahrt: steht die anlaufende Welle über der Bug-Wasserlinie, sticht der Bug hinein und nickt tiefer (Punkt 1 = Bug)
@@ -755,12 +838,35 @@ export class Ship {
     // 4.9.8a-Hotfix: im Orkan legt sich das Schiff tiefer in die Hänge (zusätzlich zu den höheren Wellen)
     const heavy = 1 + ORKAN.heave * (env.fury ?? 0);
     const tgtP = (buoy.pitch * heavy - lift * 0.02 + this.bowPlunge * BUOY.plungePitch) * calmK;
-    const tgtR = buoy.roll * heavy * calmK;
+    const tgtR = buoy.roll * heavy * calmK - this.floodSide * HULL_DAMAGE.floodList * Math.min(1, bilge / 90);
     // Kurvenneigung: das Schiff legt sich beim Drehen nach außen
     const lean = -(this.yawRate * 0.22 + this.turnInput * 0.05) * Math.min(1, this.speed / 10);
     stepSeaBody(b, tgtY, tgtP, tgtR, lean, L, dt);
     // Lage zum Logikschritt (Grundlage der Decks): Seegang plus die zuletzt gezeichneten Zugaben (Untergang, Rückstoß)
     this.composeLogic();
+    // Eintauchen der offenen Lecks (nur nahe Schiffe): Welle über dem Sockel → mehr Zufluss, kräftigerer Strahl
+    if (near && this.hullDamage.openCount() > 0) {
+      const d = this.hullDamage, socks = this.damageSockets;
+      for (let i = 0; i < d.n; i++) {
+        if (!d.levels[i]) { this.dip[i] = 0; continue; }
+        const k = socks[i];
+        _sw.set(k.x, k.y, k.z).applyMatrix4(this.logicM);
+        const over = env.heightAt(_sw.x, _sw.z) - _sw.y;
+        this.dip[i] = clamp01((over + 0.25) / 0.6);
+      }
+    }
+  }
+
+  /** Eintauchen des Lecks am Sockel i (0 … 1: Welle über der Bordwand), für Strahlen und Klang */
+  dipOf(i: number): number { return this.dip[i] ?? 0; }
+
+  /** Krängung zur Seite mit mehr offenen Lecks (Summe der Stufen je Seite) */
+  private floodLean() {
+    const d = this.hullDamage;
+    let l = 0, all = 0;
+    for (let i = 0; i < d.n; i++) { const v = d.levels[i]; if (!v) continue; all += v; l += v * Math.sign(this.damageSockets[i].x); }
+    this.floodSide = all ? l / all : 0;
+    this.floodSeen = d.version;
   }
 
   /** Darstellung: auf Wellen setzen, Segel blähen, Flagge flattern, sinken */
@@ -770,6 +876,7 @@ export class Ship {
     const h = this.prev.heading + (this.heading - this.prev.heading) * alpha;
     this.stepGmLod(x, z);
     this.stepFall(frameDt);
+    this.breachView?.sync(this.hullDamage);
     const fx = Math.sin(h), fz = Math.cos(h);
     this.hullFx.x = x; this.hullFx.z = z; this.hullFx.h = h;
     this.hullFx.speed = this.sinking > 0 ? 0 : clamp01((this.speed - 0.5) / 9);
@@ -790,6 +897,8 @@ export class Ship {
         // jedes Wrack geht anders unter: mal sticht der Bug in die Tiefe, mal ragt er in den Himmel
         this.sinkPitch = (Math.random() < 0.5 ? -1 : 1) * (0.45 + Math.random() * 0.4);
         this.sinkRoll = (Math.random() < 0.5 ? -1 : 1) * (0.2 + Math.random() * 0.35);
+        // 4.9.8c-3: vollgelaufen legt es sich schwer auf die Seite der Lecks (gleiche Richtung wie die Krängung im Seegang)
+        if (this.hullDamage.bilge > 40 && Math.abs(this.floodSide) > 0.05) this.sinkRoll = -Math.sign(this.floodSide) * (0.5 + Math.random() * 0.3);
       }
       this.sinking += frameDt;
       // zerteilte Schiffe kippen über ihre Hälften, nicht als Ganzes

@@ -29,6 +29,7 @@ import {
   Vector3,
   Object3D,
   Box3,
+  type Material,
 } from 'three';
 import { LightAnchor } from '../../render/shipLights';
 import type { FigureheadId, FlagId, ShipClass, ShipLook } from '../../data/ships';
@@ -123,7 +124,11 @@ export interface ShipModel {
   /** 4.9.8c-2 Gold-Master: feste Fallreep-Pforte (einziger Zugang an Deck) */
   entry?: { z: number; half: number } | null;
   /** 4.9.8c-2 Gold-Master: Nah- und Fern-Stufe des Modells (Umschalten mit Abstand: weg ab `lodFar`, zurück unter `lodNear`) */
-  gm?: { near: Object3D[]; far: Mesh[]; lodNear: number; lodFar: number } | null;
+  gm?: {
+    near: Object3D[]; far: Mesh[]; lodNear: number; lodFar: number;
+    /** 4.9.8c-3: Materialien für Lecks und Flickbretter (Holz = Rumpf, Eisen), Pumpenschwengel, Werkzeug-Vorlagen */
+    wood: Material; iron: Material; pumpLever: Group | null; tools: Map<string, Mesh[]>;
+  } | null;
 }
 
 // Grundriss je Klasse (`HULL_VARIANTS`, `widthWith`): seit 4.9.8c-1 rein in entities/ship/hullMath.ts
@@ -2277,7 +2282,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   if (gmp) for (const m of [...gmp.interior, ...gmp.far]) m.castShadow = false;
   yield;
   yield* addOutlinesSteps(group);
-  return { group, hull, sails, muzzlesL, muzzlesR, lanterns, windows, flag, flags: clothFlags, deckY: D, helm, wheel, quarter: GL ? { ...GL.quarter, stairX: GL.quarter.stairX.slice(), cabin: { ...GL.quarter.cabin } } : { z0: castleZ0, z1: castleZ1, top: topY, stairX, stairW, stairLen, flare, doorHalf: doorWC / 2, cabin: { zA, zB } }, cabinRoof: topGroup, cabinLight, fore, masts: mastParts.map((m) => ({ up: m.up, z: m.z, pivotY: m.pivotY, pivotZ: m.pivotZ })), rigging, blockers, halfWidth, deckMat, deckBase, lights, railParts, swivels, evoKey: vis.key, lower: lowerDeck, testHull: testView, entry: GL ? { ...GL.entry } : null, gm: gmp ? { near: gmp.near, far: gmp.far, lodNear: GM_LOD.near, lodFar: GM_LOD.far } : null };
+  return { group, hull, sails, muzzlesL, muzzlesR, lanterns, windows, flag, flags: clothFlags, deckY: D, helm, wheel, quarter: GL ? { ...GL.quarter, stairX: GL.quarter.stairX.slice(), cabin: { ...GL.quarter.cabin } } : { z0: castleZ0, z1: castleZ1, top: topY, stairX, stairW, stairLen, flare, doorHalf: doorWC / 2, cabin: { zA, zB } }, cabinRoof: topGroup, cabinLight, fore, masts: mastParts.map((m) => ({ up: m.up, z: m.z, pivotY: m.pivotY, pivotZ: m.pivotZ })), rigging, blockers, halfWidth, deckMat, deckBase, lights, railParts, swivels, evoKey: vis.key, lower: lowerDeck, testHull: testView, entry: GL ? { ...GL.entry } : null, gm: gmp ? { near: gmp.near, far: gmp.far, lodNear: GM_LOD.near, lodFar: GM_LOD.far, wood: gmp.hull.material as Material, iron: gmp.iron, pumpLever: gmp.pumpLever, tools: gmp.tools } : null };
 }
 
 /** Feste Teile pro Material zu einem Mesh zusammenfassen (weniger Zeichenaufrufe); gibt alle 24 Teile und nach jedem Material ab */

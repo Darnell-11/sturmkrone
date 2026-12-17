@@ -4,7 +4,7 @@
 // (Leben, Ausdauer, Lage, Werte der Fähigkeiten), damit Welt, Faji und HUD nichts davon merken.
 import { Vector3, type AnimationAction } from 'three';
 import type { Input } from '../../core/input/input';
-import type { StyleId } from '../../data/animations';
+import type { AnimRole, StyleId } from '../../data/animations';
 import { PLAYER_BASE } from '../../data/combat';
 import type { CombatSystem, PlayerHitResult, PlayerTarget } from '../../combat/combat';
 import type { CombatFx } from '../../combat/fx';
@@ -273,6 +273,14 @@ export class PlayerFoot implements PlayerTarget {
   private engaged = false;
   /** 4.6G: Sekunden ohne Kampf (danach steckt die Figur die Klinge auf den Rücken) */
   private calmT = 0;
+  /**
+   * 4.9.8c-3: Schiffsarbeit (Flicken, Pumpen, Schöpfen, Planken holen): Clip der Arbeit, Waffen und Fäuste weggesteckt (Hand frei für Hammer
+   * oder Eimer), keine Bewegung und keine Kampfeingabe. Die Seewelt setzt und löscht es (`DamageControlLive`).
+   */
+  work: AnimRole | null = null;
+  /** 4.9.8c-3: Werkzeug in der Hand (voller Eimer): Waffen weggesteckt, keine Kampfeingabe, Gehen erlaubt */
+  toolHeld = false;
+  private workShown: AnimRole | null = null;
   /** 4.93B-1: Fechthaltung und Sprint-Haltung des Säbels (geglättet 0 … 1) */
   private fenceK = 0;
   private fenceRun = 0;
@@ -632,6 +640,14 @@ export class PlayerFoot implements PlayerTarget {
     inp.awaken = input.pressed('awaken');
     inp.aura = input.pressed('aura');
     // 4.7C: schwimmend kein Kampf und kein Dash, langsamer; ein Sprung aus dem Wasser kostet Ausdauer (zum Hinaufklettern an Steg und Bordwand)
+    if (this.toolHeld && !this.work) {
+      inp.light = inp.heavy = inp.dash = inp.awaken = inp.aura = inp.blockHeld = inp.blockPressed = false;
+      inp.skill = 0; inp.geist = 0;
+    }
+    if (this.work) {
+      inp.mag = 0; inp.light = inp.heavy = inp.dash = inp.jump = inp.awaken = inp.aura = inp.blockHeld = inp.blockPressed = false;
+      inp.skill = 0; inp.geist = 0;
+    }
     if (this.water.swimming) {
       inp.light = inp.heavy = inp.dash = inp.awaken = false;
       inp.skill = 0; inp.geist = 0;
@@ -1144,6 +1160,12 @@ export class PlayerFoot implements PlayerTarget {
       return;
     }
     if (f.phase !== 'ground') return;
+    // 4.9.8c-3: Schiffsarbeit – eigener Clip, solange sie läuft; danach wählt die Fortbewegung neu
+    if (this.work) {
+      if (this.workShown !== this.work) { this.workShown = this.work; this.anim = 'work'; this.char.play(this.work, { fade: 0.18, restart: true }); }
+      return;
+    }
+    if (this.workShown) { this.workShown = null; this.anim = ''; }
     if (this.anim === 'land' && this.landT > 0 && this.realSpeed < 1.5) return;
     if (this.anim === 'parry' && this.char.progress < 0.85) return;
     // Laufen: Schwellen mit Hysterese, damit Gehen/Rennen/Stehen an der Grenze nicht flackern
@@ -1196,7 +1218,11 @@ export class PlayerFoot implements PlayerTarget {
     // 4.93B-1 Säbel: Ruhe zählt ab der letzten eigenen Kampfaktion (Angriff, Form, Block, Ausweichen, Treffer) – nach 3,5 s steckt der Kapitän
     // den Säbel mit Wirbel und Klick in die Hüftscheide; jede Kampfaktion zieht ihn sofort wieder (Glanz, Ziehen-Klang)
     const sabre = isSabreStyle(f.style) && ch.hasScabbard;
-    if (sabre) {
+    if (sabre && (this.work || this.toolHeld)) {
+      // Säbel steckt in der Hüftscheide, die Hand bleibt frei für das Werkzeug
+      if (!this.inUltimate) ch.sheatheSabre(true);
+      this.calmT = SABRE_TUNING.sheathAfter + 0.1;
+    } else if (sabre) {
       // das Ultimate führt die Scheide selbst (Ziehen in Takt 1, Rückstecken mit Klick im Finisher – danach bleibt der Säbel stecken)
       const act = (f.phase === 'move' && f.moveKind !== 'ultimate') || f.phase === 'block' || f.phase === 'dash' || f.phase === 'hurt' || f.phase === 'cast';
       if (act || f.phase === 'down') this.calmT = 0; else this.calmT += dt;
@@ -1207,6 +1233,8 @@ export class PlayerFoot implements PlayerTarget {
       this.fenceK += ((drawn && fight && f.phase === 'ground' && !run ? 1 : 0) - this.fenceK) * Math.min(1, dt * 6);
       this.fenceRun += ((drawn && run ? 1 : 0) - this.fenceRun) * Math.min(1, dt * 5);
       ch.setFence(this.fenceK, this.fenceRun);
+    } else if (this.work || this.toolHeld) {
+      ch.sheathe(true, 0.3, true);
     } else {
       if (fight || f.awakenT > 0 || this.inUltimate || f.phase === 'down') this.calmT = 0; else this.calmT += dt;
       ch.sheathe(this.calmT > SHEATH.calmAfter);

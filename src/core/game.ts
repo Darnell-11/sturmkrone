@@ -1,4 +1,6 @@
 import { ANKER_NPC } from '../data/ankerIsland';
+import { DamageHud } from '../ui/damageHud';
+import { HULL_DAMAGE } from '../data/hullDamage';
 import { armHeroWeapons, armPlayerHeroWeapon } from '../entities/character/heroWeapons';
 import { TargetFrame } from '../ui/targetFrame';
 import { MmoClient, type PartyWarn, type PendingInvite } from '../net/mmoClient';
@@ -250,6 +252,8 @@ export class Game {
   readonly world: SeaWorld;
   readonly input: Input;
   readonly hud: Hud;
+  /** 4.9.8c-3: Kapitänstafel der Schadenskontrolle (Lecks, Bilge, Planken) */
+  private readonly damageHud: DamageHud;
   readonly touch: TouchControls;
   readonly menus: Menus;
   readonly loop: GameLoop;
@@ -445,6 +449,7 @@ export class Game {
 
     this.input = new Input(canvas);
     this.hud = new Hud(uiRoot);
+    this.damageHud = new DamageHud(this.hud.regions.tl);
     this.touch = new TouchControls(uiRoot, this.input);
     this.touch.setLayout(SEA_TOUCH);
     this.titleFade = document.createElement('div');
@@ -1008,6 +1013,7 @@ export class Game {
     this.updateCompass();
     // 4.6J: Ziel-Fenster (nur im Spiel; während der Kino-Regie blendet das HUD ohnehin aus)
     this.targetFrame.update(this.state.is('play') ? this.world.targets.view : null);
+    if (!this.state.is('play')) this.damageHud.update(null, false, frameDt);
     if (this.state.is('play')) {
       const s = this.settings.data;
       if (this.save) {
@@ -1054,9 +1060,16 @@ export class Game {
       const cell = this.world.seaEvents?.playerCell;
       const wLabel = cell?.cell && cell.k > 0.35 ? WEATHER_CELL_DEFS[cell.cell.kind].label : WEATHER[env.weather.target].label;
       this.hud.setEnv(`${formatClock(env.time)} · ${env.timeName} · ${wLabel}`);
-      const key = this.input.lastDevice === 'keyboard' ? this.input.keyLabel(this.input.getKeyBindings().interact[0] ?? 'KeyR')
+      // 4.9.8c-3: Arbeit an Lecks, Pumpe, Kiste und Eimer zeigt die Taste „Sprechen“ (E); Gamepad und Handy nutzen die Aktions-Taste
+      const kb = this.input.getKeyBindings();
+      const kCode = (this.world.contextKey === 'talk' ? kb.talk[0] : undefined) ?? kb.interact[0] ?? 'KeyR';
+      const key = this.input.lastDevice === 'keyboard' ? this.input.keyLabel(kCode)
         : this.input.lastDevice === 'gamepad' ? 'X' : null;
       this.hud.setContext(this.world.contextLabel, key);
+      // 4.9.8c-3: Fortschrittsring der gehaltenen Arbeit und Kapitänstafel der Schadenskontrolle
+      const dl = this.world.damageLive;
+      this.hud.setContextProgress(this.world.contextKey === 'talk' && dl.task !== 'none' ? dl.progress : null);
+      this.damageHud.update(dl.hudView(this.damageHud.scratch), !this.world.prologueRunning, frameDt);
       this.updateQuestHud(frameDt);
       {
         // Befehlsmodus der Schnellleiste: welche Plätze gerade ein Truppenbefehl belegt (gleiche Taste), sonst null
@@ -3837,7 +3850,32 @@ export class Game {
   /** Werft-Reparatur (100 %): wächst mit der Schiffsgröße (Länge · Breite) und dem Schadensgrad, dazu der Hafen-Tarif */
   repairCost() {
     const sh = this.world.ship, c = SHIP_CLASSES[this.save?.ship.tier ?? 0];
-    return yardRepairCost({ L: c.L, W: c.W, hullMax: sh.maxHull, hullFrac: sh.hull / sh.maxHull, sailMax: sh.sim.sail.max, sailFrac: sh.sim.sail.hp / Math.max(1, sh.sim.sail.max), tariff: this.yardK() });
+    return yardRepairCost({ L: c.L, W: c.W, hullMax: sh.maxHull, hullFrac: sh.hull / sh.maxHull, sailMax: sh.sim.sail.max, sailFrac: sh.sim.sail.hp / Math.max(1, sh.sim.sail.max), tariff: this.yardK() })
+      + this.leakRepairCost();
+  }
+
+  /** 4.9.8c-3: Werft in Ankerglück? (nur dort verschwinden die Flickbretter und füllt sich die Plankenkiste) */
+  private yardIsHome(): boolean { return this.harborDef?.id === 'ankerglueck'; }
+
+  /** 4.9.8c-3: Werftpreis für offene Lecks, Bilge und – in Ankerglück – Flickbretter und Planken */
+  leakRepairCost(): number {
+    const d = this.world.ship.hullDamage, home = this.yardIsHome();
+    let gold = 0;
+    for (let i = 0; i < d.n; i++) {
+      if (d.levels[i]) gold += HULL_DAMAGE.plankCost[d.levels[i]] * HULL_DAMAGE.yardLeak;
+      else if (home && d.isPatched(i)) gold += HULL_DAMAGE.yardScar;
+    }
+    if (home) gold += Math.max(0, HULL_DAMAGE.planksMax - d.planks) * HULL_DAMAGE.yardPlank;
+    if (d.bilge >= 0.5) gold += HULL_DAMAGE.yardPump;
+    return gold > 0 ? Math.ceil(gold * this.yardK()) : 0;
+  }
+
+  /** 4.9.8c-3: Zeile der Werft zu Lecks, Flickbrettern, Bilge und Planken ('' ohne Schaden) */
+  leakLine(): string {
+    const d = this.world.ship.hullDamage, open = d.openCount(), scars = d.scarCount();
+    if (!open && !scars && d.bilge < 0.5 && d.planks >= HULL_DAMAGE.planksMax) return '';
+    const parts = [`Lecks ${open}`, `Flickbretter ${scars}`, `Bilge ${Math.round(d.bilge)} %`, `Planken ${Math.round(d.planks)}/${HULL_DAMAGE.planksMax}`];
+    return parts.join(' · ') + (scars && !this.yardIsHome() ? ' (Flickbretter ersetzt nur die Werft in Ankerglück)' : '');
   }
 
   /** Preis, die fehlende Besatzung aufzufüllen */
@@ -5085,8 +5123,11 @@ export class Game {
     if (s.player.gold < cost) return `Reparatur kostet ${cost} Gold.`;
     s.player.gold -= cost;
     this.world.ship.repair(1);
+    // 4.9.8c-3: Ankerglück erneuert die Planken der Bordwand (Narben weg, Kiste voll); anderswo werden nur die Lecks geflickt und gelenzt
+    const home = this.yardIsHome();
+    if (home) this.world.ship.resetDamage(); else this.world.ship.hullDamage.yardPatch();
     this.persist();
-    return 'Repariert!';
+    return home ? 'Repariert – neue Planken statt Flickbrettern, die Plankenkiste ist voll.' : 'Repariert!';
   }
 
   /** Testwerkzeug: Gold geben (Welt-Werkstatt, unbegrenzt oft); liefert den neuen Stand */
@@ -6757,6 +6798,8 @@ export class Game {
       onEntGone: (id) => this.world.sharedEnts?.gone(id),
       onEntHitMe: (id, name, dmg, pen) => this.world.sharedEnts?.hitMe(id, name, dmg, pen),
       onAct: (from, a) => this.world.sharedEnts?.remoteAct(from, a),
+      // 4.9.8c-3: Lecks, Flickbretter und Bilge der Mitspieler-Schiffe (≤ 4 Hz)
+      onShipDamage: (from, d) => this.world.applyPeerDamage(from, d),
     });
     this.mmo = mmo;
     mmo.start();

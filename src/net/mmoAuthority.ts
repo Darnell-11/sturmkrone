@@ -16,7 +16,7 @@
 import {
   MMO, aoiRadius, copyState, newPlayerState, sayRadius, shareRadius,
   type ActNet, type ChatChannel, type ChatMessage, type ClientIntent, type EntNet, type EntSpawnNet, type FoeHitNet, type LootItemNet, type RollChoice, type PartyEvent, type PartyView, type PlayerProfile,
-  type PlayerState, type ServerMsg, type ShareKind, type SnapEntry, type VitalEntry,
+  type PlayerState, type ServerMsg, type ShareKind, type ShipDamageNet, type SnapEntry, type VitalEntry,
 } from './mmoProtocol';
 import { SharedEntityRegistry, type EntPeer, type SharedEnt } from './worldEntitySync';
 import { alliedStance, groupAllowed, partyConflicts, pvpBlock, rideValid, type PartyStance } from './partyRules';
@@ -71,6 +71,8 @@ interface Peer {
   readonly ents: { k: 'ents'; t: number; list: EntNet[] };
   readonly entPool: EntNet[];
   readonly actT: number[];
+  /** 4.9.8c-3: Zeit des letzten Schadenspakets (−∞ am Anfang) */
+  dmgT: number;
 }
 
 const dist = (a: PlayerState, b: PlayerState) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -135,7 +137,7 @@ export class MmoAuthority {
     const p: Peer = {
       id: profile.id, profile: { ...profile }, pv: 1, state: copyState(state, newPlayerState()), joined: t, seen: t, party: null, reserve: '',
       known: new Map(), snap: { k: 'snap', t: 0, seq: 0, list: [] }, pool: [], chatT: [], rideOk: '', bot: profile.bot, hitNoteT: -99,
-      ents: { k: 'ents', t: 0, list: [] }, entPool: [], actT: [],
+      ents: { k: 'ents', t: 0, list: [] }, entPool: [], actT: [], dmgT: -1e9,
     };
     p.state.ride = '';
     this.peers.set(p.id, p);
@@ -198,6 +200,7 @@ export class MmoAuthority {
       case 'erelease': this.entities.release(p.id, i.id, t); break;
       case 'ephit': this.entPlayerHit(p, i.id, i.to, i.dmg, i.pen); break;
       case 'act': this.act(p, i.a, t); break;
+      case 'sdmg': this.shipDamage(p, i.d, t); break;
       case 'ping': if (!p.bot) this.out(p.id, { k: 'pong', t: i.t, st: t }); break;
       case 'bye': this.leave(p.id, t); break;
       // nur für den Relay-Server (Startbildschirm-Wächter, Diplomatie-Bericht): hier nichts zu tun
@@ -796,6 +799,22 @@ export class MmoAuthority {
   }
 
   /** Kampf-Aktion zur Darstellung an alle in der Nähe (nicht an den Absender); höchstens `actPerSec` je Sekunde und Absender */
+  /** 4.9.8c-3: Schaden des eigenen Schiffs an die Kapitäne in Sichtweite (See-Interessenbereich, gleiche Instanz), höchstens `MMO.damageHz` */
+  private shipDamage(p: Peer, d: ShipDamageNet, t: number) {
+    if (t - p.dmgT < 1 / MMO.damageHz - 0.02) return;
+    p.dmgT = t;
+    // nur das eigene Schiff (Kennung des Kapitäns)
+    if (d.ship !== p.id) return;
+    const msg: ServerMsg = { k: 'sdmg', from: p.id, d };
+    const sc = p.state.sc ?? '';
+    for (const o of this.list) {
+      if (o === p || o.bot) continue;
+      if ((o.state.sc ?? '') !== sc) continue;
+      if (Math.hypot(o.state.x - p.state.x, o.state.z - p.state.z) > MMO.aoiSea) continue;
+      this.out(o.id, msg);
+    }
+  }
+
   private act(p: Peer, a: ActNet, t: number) {
     const w = p.actT;
     while (w.length && t - w[0] > 1) w.shift();

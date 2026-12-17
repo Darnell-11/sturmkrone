@@ -319,6 +319,7 @@ export class DeckGround implements Ground {
       this.walls.push({ cx: st.x, cz: st.zTop + 0.04, hx: st.w / 2 + 0.1, hz: 0.07, hatch: 'back' });
       this.walls.push({ cx: st.x, cz: mz, hx: st.w / 2 + 0.1, hz: run / 2 + 0.05, hatch: 'crew' });
       for (const p of lo.pillars ?? []) this.walls.push({ cx: p.x, cz: p.z, hx: p.r, hz: p.r, hatch: 'pillar' });
+      for (const b of lo.boxes ?? []) this.walls.push({ cx: b.cx, cz: b.cz, hx: b.hx, hz: b.hz, hatch: 'pillar' });
     }
     const q = ship.model.quarter;
     if (!q) return;

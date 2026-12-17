@@ -223,21 +223,41 @@ export interface ShipEvoNet { hullEvo: number; sailEvo: number; cannonEvo: numbe
 
 /**
  * Schadenspaket eines Schiffs (höchstens `MMO.damageHz`): offene Lecks als Bitmaske über die festen Sockel der Klasse
- * (`data/shipSockets.ts`, Bit i = Sockel i, 24 Bit) und Wasserstand der Bilge 0 … 100 %.
+ * (`data/shipSockets.ts`, Bit i = Sockel i, 24 Bit) und Wasserstand der Bilge 0 … 100 %. 4.9.8c-3: dazu die Stufe je Sockel
+ * (`breachLevels` = Σ Stufe_i · 4^i, 48 Bit arithmetisch), die Flickbretter (`patchedMask`, 24 Bit) und der Plankenvorrat; `breachMask`
+ * folgt immer aus den Stufen (ältere Pakete ohne Stufen: Stufe 1 je offenem Bit). Bilge auf 0,1 % gerundet.
  */
-export interface ShipDamageNet { ship: string; breachMask: number; bilgeLevel: number }
+export interface ShipDamageNet { ship: string; breachMask: number; bilgeLevel: number; breachLevels: number; patchedMask: number; planksRemaining: number }
+
+/** 4^24: Obergrenze (exklusiv) von `breachLevels` */
+const LEVELS_TOP = 281474976710656;
 
 export function cleanShipDamage(raw: unknown): ShipDamageNet | null {
   if (!isRec(raw)) return null;
   const ship = cleanId(raw.ship);
   if (!ship) return null;
-  const m = typeof raw.breachMask === 'number' && Number.isFinite(raw.breachMask) ? Math.trunc(raw.breachMask) : 0;
-  return { ship, breachMask: (m >>> 0) & ((1 << MMO.breachBits) - 1), bilgeLevel: Math.round(num(raw.bilgeLevel, 0, 0, 100)) };
+  const bitsAll = (1 << MMO.breachBits) - 1;
+  const m = typeof raw.breachMask === 'number' && Number.isFinite(raw.breachMask) ? (Math.trunc(raw.breachMask) >>> 0) & bitsAll : 0;
+  let levels = typeof raw.breachLevels === 'number' && Number.isFinite(raw.breachLevels) ? Math.trunc(raw.breachLevels) : -1;
+  if (levels < 0 || levels >= LEVELS_TOP) {
+    // altes Paket: jedes offene Bit = Stufe 1
+    levels = 0;
+    for (let i = MMO.breachBits - 1; i >= 0; i--) levels = levels * 4 + ((m >>> i) & 1);
+  }
+  // Maske immer aus den Stufen
+  let mask = 0, v = levels;
+  for (let i = 0; i < MMO.breachBits; i++) { if (v % 4) mask |= 1 << i; v = Math.floor(v / 4); }
+  const pm = typeof raw.patchedMask === 'number' && Number.isFinite(raw.patchedMask) ? (Math.trunc(raw.patchedMask) >>> 0) & bitsAll : 0;
+  return {
+    ship, breachMask: mask >>> 0, bilgeLevel: Math.round(num(raw.bilgeLevel, 0, 0, 100) * 10) / 10, breachLevels: levels,
+    patchedMask: (pm & ~mask) >>> 0, planksRemaining: Math.round(num(raw.planksRemaining, 24, 0, 99)),
+  };
 }
 
 /** Darf jetzt ein neues Schadenspaket gehen? (Sekunden seit dem letzten, gleiche Werte werden nie wiederholt) */
 export function damagePacketDue(sinceLast: number, prev: ShipDamageNet | null, next: ShipDamageNet): boolean {
-  if (prev && prev.breachMask === next.breachMask && prev.bilgeLevel === next.bilgeLevel) return false;
+  if (prev && prev.breachLevels === next.breachLevels && prev.patchedMask === next.patchedMask && prev.bilgeLevel === next.bilgeLevel
+    && prev.planksRemaining === next.planksRemaining) return false;
   return sinceLast >= 1 / MMO.damageHz - 1e-6;
 }
 
@@ -372,7 +392,9 @@ export type ClientIntent =
   /** 4.9: ein eigener geteilter Gegner trifft das Schiff eines Mitspielers */
   | { k: 'ephit'; id: string; to: string; dmg: number; pen: number }
   /** 4.9: Kampf-Aktion zur Darstellung bei den Mitspielern */
-  | { k: 'act'; a: ActNet };
+  | { k: 'act'; a: ActNet }
+  /** 4.9.8c-3: Schaden des eigenen Schiffs (höchstens `MMO.damageHz`) */
+  | { k: 'sdmg'; d: ShipDamageNet };
 
 /** Haltung zweier Nationen nach der Welt-KI eines Clients */
 export interface DiploPair { a: string; b: string; s: DiplomacyState }
@@ -421,7 +443,8 @@ export type ServerMsg =
   /** 4.9: ein geteilter Gegner trifft dein Schiff */
   | { k: 'ehitme'; id: string; name: string; dmg: number; pen: number }
   /** 4.9: Kampf-Aktion eines Mitspielers (bzw. seines Gegners) zur Darstellung */
-  | { k: 'act'; from: string; a: ActNet };
+  | { k: 'act'; from: string; a: ActNet }
+  | { k: 'sdmg'; from: string; d: ShipDamageNet };
 
 // ---------------------------------------------------------------------------------------------------------------
 // Interessenbereich und Reichweiten
@@ -723,6 +746,7 @@ export function cleanIntent(raw: unknown): ClientIntent | null {
     case 'erelease': { const id = cleanId(raw.id); return id ? { k: 'erelease', id } : null; }
     case 'ephit': { const id = cleanId(raw.id), to = cleanId(raw.to); return id && to ? { k: 'ephit', id, to, dmg: num(raw.dmg, 0, 0, 1e5), pen: num(raw.pen, 1, 0, 12) } : null; }
     case 'act': { const a = cleanAct(raw.a); return a ? { k: 'act', a } : null; }
+    case 'sdmg': { const d = cleanShipDamage(raw.d); return d ? { k: 'sdmg', d } : null; }
     default: return null;
   }
 }
@@ -847,6 +871,7 @@ export function cleanServerMsg(raw: unknown): ServerMsg | null {
     case 'egone': { const id = cleanId(raw.id); return id ? { k: 'egone', id } : null; }
     case 'ehitme': { const id = cleanId(raw.id); return id ? { k: 'ehitme', id, name: cleanText(raw.name, 48), dmg: num(raw.dmg, 0, 0, 1e5), pen: num(raw.pen, 1, 0, 12) } : null; }
     case 'act': { const a = cleanAct(raw.a); return a ? { k: 'act', from: cleanId(raw.from), a } : null; }
+    case 'sdmg': { const d = cleanShipDamage(raw.d); return d ? { k: 'sdmg', from: cleanId(raw.from), d } : null; }
     default: return null;
   }
 }

@@ -76,10 +76,13 @@ describe('MMO-Typen: Schiffsraum, Ausbaustufen, Schadenspaket', () => {
 
   it('Schadenspaket: 24-Bit-Maske, Bilge 0 … 100 %, höchstens 4 Hz und nie doppelt', () => {
     expect(MMO.damageHz).toBeLessThanOrEqual(4);
-    expect(cleanShipDamage({ ship: 's1', breachMask: 2 ** 30 + 5, bilgeLevel: 140 })).toEqual({ ship: 's1', breachMask: 5, bilgeLevel: 100 });
-    expect(cleanShipDamage({ ship: 's1', breachMask: -1, bilgeLevel: -3 })).toEqual({ ship: 's1', breachMask: (1 << 24) - 1, bilgeLevel: 0 });
+    // 4.9.8c-3: ältere Pakete (nur Maske) gelten als Stufe 1 je offenem Bit; Stufen, Flickbretter und Planken kommen dazu
+    const lv5 = 1 + 1 * 16; // Bits 0 und 2 → Stufe 1
+    expect(cleanShipDamage({ ship: 's1', breachMask: 2 ** 30 + 5, bilgeLevel: 140 })).toEqual({ ship: 's1', breachMask: 5, bilgeLevel: 100, breachLevels: lv5, patchedMask: 0, planksRemaining: 24 });
+    const all = cleanShipDamage({ ship: 's1', breachMask: -1, bilgeLevel: -3 })!;
+    expect([all.breachMask, all.bilgeLevel]).toEqual([(1 << 24) - 1, 0]);
     expect(cleanShipDamage({ breachMask: 1 })).toBeNull();
-    const a = { ship: 's', breachMask: 1, bilgeLevel: 10 }, b = { ship: 's', breachMask: 3, bilgeLevel: 10 };
+    const a = cleanShipDamage({ ship: 's', breachMask: 1, bilgeLevel: 10 })!, b = cleanShipDamage({ ship: 's', breachMask: 3, bilgeLevel: 10 })!;
     expect(damagePacketDue(0.1, a, b)).toBe(false);
     expect(damagePacketDue(0.25, a, b)).toBe(true);
     expect(damagePacketDue(5, a, { ...a })).toBe(false);

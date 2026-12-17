@@ -104,6 +104,25 @@ function flowMaterial(): ShaderMaterial {
   return flowMat;
 }
 
+/** 4.9.8c-3: Wasser, das über Bord läuft (Speigatt der Lenzpumpe): dasselbe Fließwasser wie an den Brunnen (gleiches Programm, gleiche Tageshelligkeit) */
+export function seaJetMaterial(): ShaderMaterial { return flowMaterial(); }
+
+let leakMat: ShaderMaterial | null = null;
+/**
+ * 4.9.8c-3: Leck-Strahlen im Unterdeck – dasselbe Fließwasser-Programm, aber mit fester Helligkeit wie die Bilge (Laternenlicht, Tag und
+ * Nacht gleich gut lesbar); kein neues Programm (eigene Uniform-Werte am selben Shader).
+ */
+export function leakJetMaterial(): ShaderMaterial {
+  if (leakMat) return leakMat;
+  leakMat = markShared(nofogMaterial(NOFOG_PART.flow, { uTime: T.uTime, uDay: { value: BILGE_LIGHT.day + 0.36 } }, {
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+  }));
+  return leakMat;
+}
+
 /** Röhre (6 Seiten) entlang einer Kurve, u läuft 0 … 1 entlang der Strömung */
 function tubeAlong(pts: Vector3[], radii: number[], seed: number, into: { pos: number[]; nor: number[]; u: number[]; sd: number[]; idx: number[] }) {
   const seg = 6, base = into.pos.length / 3;

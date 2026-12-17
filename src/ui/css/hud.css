@@ -49,7 +49,7 @@
   /* schmale Handys: die Tafeln links und der Auftrag rechts teilen sich nur 2 × halbe Breite; unter ~420 px schrumpft das HUD mit der Breite mit */
   .hud, .hud-notice { font-size: calc(min(1rem, 3.8vw) * var(--hud-scale)); }
   /* die Tafeln bleiben in ihrer Spalte (sonst ragt die Schiffstafel unter den Auftrag und die Minikarte) */
-  .hud .hud-cap, .hud .hud-ship, .hud .hud-quest { min-width: 0; max-width: 100%; }
+  .hud .hud-cap, .hud .hud-ship, .hud .hud-quest, .hud .hud-dmg { min-width: 0; max-width: 100%; }
   .hud { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
   .hud-tl { grid-area: 1 / 1; }
   .hud-tr { grid-area: 1 / 2; }
@@ -1014,3 +1014,38 @@ html.touch .hud-target { width: min(20em, 72vw); }
 @keyframes radio-in { from { transform: translateY(-6px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes radio-pulse { 50% { opacity: 0.45; } }
 html.touch .hud-radio { font-size: 0.72em; }
+
+/* ---------- 4.9.8c-3: Schadenskontrolle – kompakte Kapitänstafel (Lecks, Bilge, Planken) unter der Schiffstafel ---------- */
+.hud-dmg { position: relative; isolation: isolate; min-width: 13em; max-width: min(17em, 58vw); padding: 0.4em 0.5em 0.45em 1em; pointer-events: none; }
+.hud-dmg::before {
+  content: ''; position: absolute; z-index: -1; inset: -0.6em -6em -4em -2.4em; pointer-events: none;
+  background: radial-gradient(ellipse 92% 95% at 8% 5%, rgba(5, 7, 10, 0.8) 0%, rgba(5, 7, 10, 0.62) 42%, rgba(5, 7, 10, 0.24) 74%, rgba(5, 7, 10, 0) 100%);
+}
+.hud-dmg::after { content: ''; position: absolute; left: 0.28em; top: 0.35em; bottom: 0.4em; width: 1px; pointer-events: none; background: linear-gradient(180deg, rgba(226, 196, 138, 0), var(--c-dmg, var(--gold-300)) 16%, var(--gold-500) 84%, rgba(226, 196, 138, 0)); }
+.hud-dmg .dmg-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6em; margin-bottom: 0.25em; padding-bottom: 0.25em; background: var(--forge-line) left bottom / 100% 1px no-repeat; }
+.hud-dmg .dmg-head b { font: 400 1em/1.1 var(--font-serif); letter-spacing: 0.12em; color: var(--ink); text-shadow: 0 1px 2px #000; }
+.hud-dmg .dmg-state { font: 700 0.62em var(--font-num); letter-spacing: 0.18em; text-transform: uppercase; color: var(--sea); white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.hud-dmg .dmg-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15em 0.9em; font-size: 0.8em; }
+.hud-dmg .dmg-row > span { white-space: nowrap; }
+.hud-dmg .dmg-row b { margin-right: 0.25em; font: 600 1.1em var(--font-num); color: var(--ink); text-shadow: 0 1px 2px #000; }
+.hud-dmg .dmg-row em { font: 600 0.78em var(--font-num); font-style: normal; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); text-shadow: 0 1px 2px #000; }
+.hud-dmg .dmg-leaks i { display: inline-block; width: 0.5em; height: 0.5em; margin-right: 0.4em; background: var(--danger-hi); transform: rotate(45deg); box-shadow: 0 0 0.4em color-mix(in srgb, var(--danger-hi) 60%, transparent); }
+.hud-dmg .dmg-hand { margin-left: auto; font: 600 0.74em var(--font-num); letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold-200); white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.hud-dmg .gline { grid-template-columns: 3.1em 1fr 3em 0.8em; gap: 0.5em; margin: 0.3em 0 0; font-size: 0.78em; }
+.hud-dmg .gline > span { font: 600 0.82em var(--font-num); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-dim); text-shadow: 0 1px 2px #000; }
+.hud-dmg .gline > b { min-width: 0; font-size: 1.05em; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.hud-dmg .gauge.bilge .fill { background: linear-gradient(180deg, #8fc2d3, #3f7d93 46%, #1d4757); transform: scaleX(0); }
+.hud-dmg .dmg-trend { font-style: normal; }
+.hud-dmg .dmg-trend[data-dir='up']::before { content: '▲'; font-size: 0.8em; color: var(--danger-hi); }
+.hud-dmg[data-level='warn'] .gauge.bilge .fill { background: linear-gradient(180deg, #ecd197, #c29b57 52%, #8c6d38); }
+.hud-dmg[data-level='crit'] { --c-dmg: var(--danger-hi); }
+.hud-dmg[data-level='crit'] .gauge.bilge .fill { background: linear-gradient(180deg, #e8795f, #c4452f 50%, #7d261b); animation: gauge-low 0.9s ease-in-out infinite; }
+.hud-dmg[data-level='crit'] .dmg-state { color: var(--danger-hi); }
+.hud-dmg[data-level='safe'] .dmg-state { color: var(--gold-200); }
+/* Fortschrittsring an der Kontext-Plakette (Flicken, Pumpen, Schöpfen, Ausgießen): die Taste füllt sich im Kreis */
+.hud-ctx.prog kbd {
+  border-radius: 50%; color: var(--ink);
+  background: conic-gradient(var(--kc) calc(var(--ctx-p, 0) * 1turn), color-mix(in srgb, var(--kc) 22%, #05070a) 0);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--kc) 40%, transparent);
+}
+@media (prefers-reduced-motion: reduce) { .hud-dmg[data-level='crit'] .gauge.bilge .fill { animation: none; } }

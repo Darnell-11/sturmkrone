@@ -9,8 +9,8 @@
  * erfüllen die Grenzen von `DeckGround` (Bordwand-Innenseite ≥ 0,85 / 0,86 der Rumpfbreite, Kajüte 0,9 · Breite − 0,16).
  */
 import { deckHeightOf, mastHeightOf, rakeAt, sheerAt } from '../entities/ship/bowRig';
-import { hullFnsOf, hullSideX, keelDraftOf, widthWith, HULL_VARIANTS } from '../entities/ship/hullMath';
-import { HULL_WALL, STAIR_RUN, holeSockets, type LowerDeck } from './shipSockets';
+import { hullFnsOf, hullSideX, keelDraftOf, widthWith, HULL_VARIANTS, WALES } from '../entities/ship/hullMath';
+import { HULL_WALL, SOCKET_COUNTS, STAIR_RUN, holeSockets, type HoleSocket, type LowerDeck, type SocketPlan } from './shipSockets';
 import type { ShipClass } from './ships';
 
 /** Klassen mit Gold-Master-Modell (Etappe 2: nur die Fregatte; Etappe 5 trägt die übrigen nach) */
@@ -43,6 +43,11 @@ export interface GoldMasterParams {
   rakeDeg: readonly number[];
   /** Jungfern je Mast: Mitte der Rüste relativ zum Mast, Abstand der Jungfern */
   deadeyes: readonly { c: number; step: number }[];
+  /**
+   * 4.9.8c-3 Schadenskontrolle: Lenzpumpe auf dem Hauptdeck (Mitte des Pumpenstocks, Schwengel zeigt nach achtern), Plankenkiste im Unterdeck
+   * (Feld zwischen zwei Spanten ohne Leck-Sockel, Bordseite +1 = Steuerbord / −1 = Backbord). Die Sockel liegen in den übrigen Feldern.
+   */
+  damage: { pumpX: number; pumpZ: number; crateZ: number; crateSide: 1 | -1 };
 }
 
 export const GOLD_MASTER: Readonly<Record<string, GoldMasterParams>> = {
@@ -63,6 +68,7 @@ export const GOLD_MASTER: Readonly<Record<string, GoldMasterParams>> = {
     frameStep: 2.4, frameOff: 1.2,
     rakeDeg: [4, 4.5, 5],
     deadeyes: [{ c: -0.3, step: 0.62 }, { c: -0.35, step: 0.62 }, { c: -0.3, step: 0.55 }],
+    damage: { pumpX: 1.7, pumpZ: 0, crateZ: -7.2, crateSide: -1 },
   },
 };
 
@@ -96,8 +102,16 @@ export interface GoldMasterLayout {
   };
   bow: { z: number; top: number };
   stern: { z: number; bulge: number; transomZ: number };
-  /** Sockel (Lecks): Mitte auf der Außenhaut, Reihe */
-  sockets: { i: number; x: number; y: number; z: number; row: number }[];
+  /** Sockel (Lecks): Mitte auf der Außenhaut, Reihe; 4.9.8c-3 mit Innenseite (Wegerung) */
+  sockets: { i: number; x: number; y: number; z: number; row: number; inner: V3 }[];
+  /**
+   * 4.9.8c-3 Schadenskontrolle (Schiffsraum): Lenzpumpe (Fuß des Stocks auf dem Deck, Drehpunkt des Schwengels, Stand des Pumpenden am Griff,
+   * Speigatt an der Außenhaut, aus dem der Strahl ins Meer läuft) und Plankenkiste (Mitte des Bodens, Größe, Stand davor).
+   */
+  damage: {
+    pump: { base: V3; pivot: V3; stand: V3; scupper: V3; leverLen: number };
+    crate: { base: V3; hx: number; hz: number; h: number; stand: V3 };
+  };
 }
 
 function r3(v: number): number { return Math.round(v * 1000) / 1000; }
@@ -190,6 +204,38 @@ function gmZones(c: ShipClass): { qTop: number; qz1: number; fTop: number; fz0: 
   return { qTop: castleH + 0.14, qz1: castleZ0 + c.L * 0.22, fTop: 0.9 + c.decks * 0.2 + 0.12, fz0: 0.46 * c.L / 2 };
 }
 
+/** 4.9.8c-3: Höhen der zwei Sockel-Reihen in den Gängen zwischen den Berghölzern (Kettenbergholz → Hauptbergholz → oberes Bergholz) */
+export function gmSocketRows(c: Pick<ShipClass, 'L' | 'decks'>): [number, number] {
+  const D = deckHeightOf(c);
+  return [r3(((WALES[0].b + WALES[1].a) / 2) * D), r3(((WALES[1].b + WALES[2].a) / 2) * D)];
+}
+
+/**
+ * 4.9.8c-3: Sockel-Plan eines Gold-Master-Rumpfs. Felder = Mitten zwischen zwei Spanten im Unterdeck; das Feld der Plankenkiste bleibt frei,
+ * aus den übrigen werden je Bordseite `n / 2` gleichmäßig gewählt (Reihen abwechselnd). Null ohne Gold-Master.
+ */
+export function gmSocketPlan(c: ShipClass): SocketPlan | null {
+  const p = GOLD_MASTER[c.id];
+  if (!p || !GOLD_MASTER_IDS.includes(c.id)) return null;
+  const z0 = -c.L * 0.36, z1 = c.L * 0.3;
+  const frames: number[] = [];
+  for (let z = Math.ceil((z0 - p.frameOff) / p.frameStep) * p.frameStep + p.frameOff; z <= z1 + 1e-6; z += p.frameStep) frames.push(r3(z));
+  const bays: number[] = [];
+  for (let i = 0; i + 1 < frames.length; i++) {
+    const m = r3((frames[i] + frames[i + 1]) / 2);
+    if (Math.abs(m - p.damage.crateZ) > 0.3) bays.push(m);
+  }
+  const per = Math.max(1, Math.floor((SOCKET_COUNTS[c.id] ?? 16) / 2));
+  const zs: number[] = [];
+  for (let k = 0; k < per; k++) zs.push(bays[per === 1 ? 0 : Math.round((k * (bays.length - 1)) / (per - 1))]);
+  return { zs, ys: gmSocketRows(c), innerX: (z: number, y: number) => gmCeilingX(c, z, y) };
+}
+
+/** 4.9.8c-3: Lecks-Sockel einer Klasse – Gold-Master nach Spanten-Plan, sonst die gleichmäßige Verteilung (`holeSockets`) */
+export function damageSocketsOf(c: ShipClass): HoleSocket[] {
+  return holeSockets(c, gmSocketPlan(c));
+}
+
 /** Bauplan einer Klasse (null = kein Gold-Master) */
 export function goldMasterLayout(c: ShipClass): GoldMasterLayout | null {
   const p = GOLD_MASTER[c.id];
@@ -231,11 +277,7 @@ export function goldMasterLayout(c: ShipClass): GoldMasterLayout | null {
     };
   });
   const pillars = masts.filter((m) => m.z > z0 + 0.3 && m.z < z1 - 0.3).map((m) => ({ x: 0, z: m.z, r: 0.3 }));
-  const lower: GoldMasterLayout['lower'] = {
-    drop: r3(drop), ceil: p.lowerCeil, z0, z1, half,
-    stair: { x: p.hatchX, w: p.hatchW, zTop: p.hatchZTop, zBot: r3(p.hatchZTop - run) },
-    pillars, floorY: p.lowerFloorY, grating: { ...p.grating },
-  };
+
   // ---- Stückpforten ----
   const portY = D + p.port.sill + p.port.h / 2;
   const ports: GmPort[] = p.ports.map((q, i) => ({ i, z: q.z, gun: q.gun, y: r3(portY), x: r3(gmOuterTop(c, q.z)) }));
@@ -258,6 +300,26 @@ export function goldMasterLayout(c: ShipClass): GoldMasterLayout | null {
     const inner = gmBulwarkInner(c, q.z);
     for (const s of [-1, 1]) blockers.push({ id: `gun${q.gun}${s > 0 ? 'L' : 'R'}`, cx: r3(s * (inner - 0.78)), cz: q.z, hx: 0.78, hz: 0.45 });
   }
+  // 4.9.8c-3: Lenzpumpe (Stock, Gabel und Schwengel nach achtern) – der Griff bleibt frei, dort steht der Pumpende
+  const dm = p.damage, leverLen = 1.45;
+  blockers.push({ id: 'pump', cx: dm.pumpX, cz: dm.pumpZ, hx: 0.3, hz: 0.3 });
+  const scupperX = gmOuterTop(c, dm.pumpZ);
+  const crateHx = 0.36, crateHz = 0.62;
+  const crateX = r3(dm.crateSide * (gmCeilingX(c, dm.crateZ, p.lowerFloorY + 0.3) - 0.06 - crateHx));
+  const damage: GoldMasterLayout['damage'] = {
+    pump: {
+      base: [dm.pumpX, r3(D), dm.pumpZ], pivot: [dm.pumpX, r3(D + 1.08), dm.pumpZ], stand: [dm.pumpX, r3(D), r3(dm.pumpZ - leverLen - 0.35)],
+      scupper: [r3(scupperX + 0.04), r3(D + 0.06), dm.pumpZ], leverLen,
+    },
+    crate: { base: [crateX, p.lowerFloorY, dm.crateZ], hx: crateHx, hz: crateHz, h: 0.55, stand: [r3(crateX - dm.crateSide * (crateHx + 0.55)), p.lowerFloorY, dm.crateZ] },
+  };
+  // ---- Unterdeck (nach der Kiste: sie ist dort ein Hindernis, samt der zwei an der Wegerung lehnenden Planken) ----
+  const lower: GoldMasterLayout['lower'] = {
+    drop: r3(drop), ceil: p.lowerCeil, z0, z1, half,
+    stair: { x: p.hatchX, w: p.hatchW, zTop: p.hatchZTop, zBot: r3(p.hatchZTop - run) },
+    pillars, boxes: [{ cx: r3(crateX + dm.crateSide * 0.03), cz: dm.crateZ, hx: r3(crateHx + 0.07), hz: r3(crateHz + 0.4) }],
+    floorY: p.lowerFloorY, grating: { ...p.grating },
+  };
   // ---- Befestigungspunkte ----
   const castleMid = (castleZ0 + castleZ1) / 2;
   const qTop = D + top;
@@ -281,10 +343,10 @@ export function goldMasterLayout(c: ShipClass): GoldMasterLayout | null {
     cabinLamps: [[0, r3(D + castleH - 0.75), r3(castleMid + 0.2)]],
     lowerLamps: frames.filter((_, i) => i % 2 === 1).map((z) => [0, r3(D + p.lowerCeil - 0.5), r3(z + p.frameStep / 2)] as V3),
   };
-  const sockets = holeSockets(c).map((s) => ({ i: s.i, x: s.x, y: s.y, z: s.z, row: s.row }));
+  const sockets = damageSocketsOf(c).map((s) => ({ i: s.i, x: s.x, y: s.y, z: s.z, row: s.row, inner: s.inner }));
   return {
     id: c.id, L: c.L, W: c.W, D: r3(D), hk: r3(hk), draft: r3(keelDraftOf(c)), deckY: r3(D), castleH: r3(castleH), foreH: r3(fh),
     quarter, fore, lower, ports, port: { ...p.port }, entry: { ...p.entry }, masts, frames, beams, blockers, points,
-    bow: { z: r3(bowZ), top: r3(bowTop) }, stern: { z: r3(sternZ), bulge: r3(bulge), transomZ: r3(-c.L / 2) }, sockets,
+    bow: { z: r3(bowZ), top: r3(bowTop) }, stern: { z: r3(sternZ), bulge: r3(bulge), transomZ: r3(-c.L / 2) }, sockets, damage,
   };
 }

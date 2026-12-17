@@ -35,6 +35,12 @@ export class DebrisSystem {
   scale = 1;
   /** Kleiner Spritzer, wenn ein Stück ins Wasser fällt */
   onSplash: (x: number, z: number, big: boolean) => void = () => {};
+  /**
+   * 4.9.8c-3: Rumpf des eigenen Schiffs – Stücke unter Deck innerhalb des Rumpfs schiebt der Haken nach außen (schreibt `out`, liefert true).
+   * Sonst trieben Treffer-Splitter auf Meereshöhe mitten im Unterdeck des Gold-Masters (dunkle Striche über dem Boden).
+   */
+  hull: ((x: number, y: number, z: number, out: { x: number; z: number }) => boolean) | null = null;
+  private out = { x: 0, z: 0 };
 
   constructor(scene: Scene) {
     this.planks = new InstancedMesh(new BoxGeometry(1, 1, 1), toon('#FFFFFF'), MAX_PLANKS);
@@ -127,6 +133,7 @@ export class DebrisSystem {
         const tilt = Math.sin(p.bob * 1.7) * 0.12;
         this.e.set((p.kind === 1 ? Math.PI / 2 : 0) + tilt, p.ry, Math.cos(p.bob * 1.3) * 0.1);
       }
+      if (this.hull && this.hull(p.x, p.y, p.z, this.out)) { p.x = this.out.x; p.z = this.out.z; p.vx *= -0.3; p.vz *= -0.3; }
       if (!p.floating) this.e.set(p.rx, p.ry, p.rz);
       this.q.setFromEuler(this.e);
       this.p.set(p.x, p.y, p.z);

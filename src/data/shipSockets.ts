@@ -34,6 +34,18 @@ export interface HoleSocket {
   frame: number;
   /** Reihe: 0 an der Wasserlinie (flutet), 1 in Höhe des Unterdecks */
   row: 0 | 1;
+  /** 4.9.8c-3: Lage auf der Innenseite (Wegerung bzw. Bordwand innen) – dort sitzen Loch, Flickbretter und Wasserstrahl im Unterdeck */
+  inner: [number, number, number];
+}
+
+/**
+ * 4.9.8c-3: fester Sockel-Plan eines Gold-Master-Rumpfs (`data/shipGoldMaster.ts` `gmSocketPlan`): Mitten der Felder zwischen zwei Spanten
+ * (`zs`, je Bordseite eins), zwei Reihen (`ys`, in den Gängen zwischen den Berghölzern) und die Innenkante der Wegerung (`innerX`).
+ */
+export interface SocketPlan {
+  zs: readonly number[];
+  ys: readonly [number, number];
+  innerX(z: number, y: number): number;
 }
 
 export const FRAME_SPACING = 1.2;
@@ -63,6 +75,8 @@ export interface LowerDeck {
   stair: { x: number; w: number; zTop: number; zBot: number };
   /** Mastsäulen im Unterdeck (Hindernisse nur dort) */
   pillars?: { x: number; z: number; r: number }[];
+  /** 4.9.8c-3: weitere feste Dinge im Unterdeck (Plankenkiste), Achsenkästen im Schiffsraum, Hindernisse nur dort */
+  boxes?: { cx: number; cz: number; hx: number; hz: number }[];
 }
 
 /** Halbe Breite des Unterdecks an der Schiffsposition z (linear zwischen den Abtastwerten, 0 außerhalb) */
@@ -100,21 +114,24 @@ export function lowerDeckLayout(c: Pick<ShipClass, 'id' | 'L' | 'W' | 'decks'>, 
   return { drop: round(drop), ceil: -0.12, z0, z1, half, stair: { x: round(sx), w: 1.0, zTop: round(zTop), zBot: round(zTop - run) } };
 }
 
-/** Sockel einer Klasse; immer dieselben Zahlen (Tests vergleichen bitgenau, Mitspieler rechnen dieselben Lagen) */
-export function holeSockets(c: ShipClass): HoleSocket[] {
+/**
+ * Sockel einer Klasse; immer dieselben Zahlen (Tests vergleichen bitgenau, Mitspieler rechnen dieselben Lagen). 4.9.8c-3: mit `plan`
+ * (Gold-Master) liegen die Sockel in den Feldern zwischen den Spanten des Unterdecks, sonst gleichmäßig über 76 % der Länge.
+ */
+export function holeSockets(c: ShipClass, plan: SocketPlan | null = null): HoleSocket[] {
   const n = SOCKET_COUNTS[c.id] ?? 0;
   const D = deckHeightOf(c);
   const fn = hullFnsOf(c.id);
   const floor = lowerDeckFloorOf(c);
-  const rows = [0.32, Math.min(D * 0.62, floor + 0.7)] as const;
+  const rows = plan ? plan.ys : [0.32, Math.min(D * 0.62, floor + 0.7)] as const;
   const perSide = n / 2;
   const out: HoleSocket[] = [];
   for (let k = 0; k < perSide; k++) {
     // gleichmäßig über 76 % der Länge, die Reihen versetzt (Wasserlinie / Unterdeck)
     const u = perSide === 1 ? 0 : k / (perSide - 1);
-    const zRaw = (u * 2 - 1) * c.L * 0.38;
+    const zRaw = plan ? plan.zs[Math.min(plan.zs.length - 1, k)] : (u * 2 - 1) * c.L * 0.38;
     const frame = Math.round(zRaw / FRAME_SPACING);
-    const z = frame * FRAME_SPACING + FRAME_SPACING * 0.5;
+    const z = plan ? zRaw : frame * FRAME_SPACING + FRAME_SPACING * 0.5;
     const row: 0 | 1 = (k % 2) as 0 | 1;
     const y = rows[row];
     for (const s of [1, -1] as const) {
@@ -126,9 +143,12 @@ export function holeSockets(c: ShipClass): HoleSocket[] {
       const nx = s, ny = -fy, nz = -fz;
       const len = Math.hypot(nx, ny, nz) || 1;
       const o: [number, number, number] = [round(nx / len), round(ny / len), round(nz / len)];
+      // Innenseite: Wegerung des Gold-Master-Unterdecks bzw. die Bordwand innen (Stärke `HULL_WALL` entlang der Normalen)
+      const ix = plan ? s * plan.innerX(z, y) : s * x - o[0] * HULL_WALL;
+      const inner: [number, number, number] = plan ? [round(ix), round(y), round(z)] : [round(ix), round(y - o[1] * HULL_WALL), round(z - o[2] * HULL_WALL)];
       out.push({
         i: out.length, x: round(s * x), y: round(y), z: round(z), out: o, in: [-o[0], -o[1], -o[2]] as [number, number, number],
-        side: s > 0 ? 'steuerbord' : 'backbord', frame, row,
+        side: s > 0 ? 'steuerbord' : 'backbord', frame, row, inner,
       });
     }
   }
