@@ -24,7 +24,7 @@ import { forgeSet } from '../graphics/pbrMaterialForge';
 import { fogUniforms } from '../render/atmosphere';
 import { ensureCsm } from '../render/csm';
 import { markShared } from '../render/dispose';
-import { DRY_GLSL, MAX_DRY, packDryHull, type DryHullSpec } from './dryHull';
+import { DRY_EDGE_ON, DRY_GLSL, MAX_DRY, packDryHull, type DryHullSpec } from './dryHull';
 /** Weiche Lichtrampe fürs Wasser: keine harten Hell-Dunkel-Bänder auf den Wellen */
 const SOFT_RAMP = (() => {
   const n = 32;
@@ -357,6 +357,8 @@ export class Ocean {
     /** 4.9.8c-1: trockene Rümpfe – inverse Rumpfmatrix (Maße in der vierten Zeile) und Grundriss (e, p, s, an); siehe `world/dryHull.ts` */
     uDry: { value: Array.from({ length: MAX_DRY }, () => new Matrix4()) },
     uDryS: { value: Array.from({ length: MAX_DRY }, () => new Vector4()) },
+    /** 4.9.8c-2: 1 = Kamera steht im trockenen Inneren eines Rumpfs (Unterdeck): Maske prüft auch den kameranahen Rand jedes Pixels */
+    uDryNear: { value: 0 },
   };
   /** Zustand der Ozean-Teilung (CPU-Zwilling der Uniforms) */
   readonly trench = { ax: 0, az: 0, bx: 0, bz: 0, hw: 0, depth: 0, soft: 6 };
@@ -401,6 +403,8 @@ export class Ocean {
           uniform sampler2D uLandMask;
           uniform vec4 uLandBox;
           varying vec3 vSkW;
+          // 4.9.8c-2: Weltlage für die Trocken-Maske mit Schwerpunkt-Interpolation (bei Kantenglättung liegt sie im abgedeckten Teil des Pixels)
+          centroid varying vec3 vSkWc;
           varying float vCrest;
           ${GERSTNER_GLSL}
           ${hullGlsl(wakeN)}`)
@@ -422,7 +426,8 @@ export class Ocean {
           vec3 transformed = position + skDisp * (0.2 + 0.8 * smoothstep(2.0, 40.0, skShoreD)) * skCalm;
           transformed.y += skDispH(skP);
           vCrest = skCrest;
-          vSkW = transformed + uOrigin;`)
+          vSkW = transformed + uOrigin;
+          vSkWc = vSkW;`)
         // Das Meer reicht bis zum Horizont: Punkte jenseits der Kamera-Fernebene werden knapp davor gelegt statt abgeschnitten
         .replace('#include <project_vertex>', `#include <project_vertex>
           gl_Position.z = min(gl_Position.z, gl_Position.w * 0.999999);`);
@@ -434,6 +439,7 @@ export class Ocean {
           uniform sampler2D uShore;
           uniform float uShoreSize;
           uniform float uWorldR;
+          uniform float uDryNear;
           uniform sampler2D uLandMask;
           uniform vec4 uLandBox;
           uniform vec3 uDeep, uMid, uSand, uShallow, uFoam, uZenith, uHorizon, uSunDir, uSunCol, uLagoon, uAbyss;
@@ -446,6 +452,7 @@ export class Ocean {
           ${hullGlsl(wakeN)}
           ${DRY_GLSL}
           varying vec3 vSkW;
+          centroid varying vec3 vSkWc;
           varying float vCrest;
           #include <cube_uv_reflection_fragment>
           vec2 skOsc(float a, float b) { return vec2(sin(uTime * a), cos(uTime * b)) * 2.0; }
@@ -487,6 +494,9 @@ export class Ocean {
           }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           // Wellen-Normale und Kamm pro Pixel: keine Keile und Kanten vom groben Gitter
+          // 4.9.8c-2: Pixel-Ausdehnung der Wasserfläche (vor jedem Verwerfen: Ableitungen nur in gleichförmigem Ablauf)
+          vec3 skDx = dFdx(vSkW), skDy = dFdy(vSkW);
+          vec3 skFw = abs(skDx) + abs(skDy);
           vec3 skNf; float skCrestF;
           vec3 skD = skGerstner(vSkW.xz, skNf, skCrestF);
           float skRad = length(vSkW.xz);
@@ -497,7 +507,16 @@ export class Ocean {
             if (skLq.x > 0.0 && skLq.y > 0.0 && skLq.x < 1.0 && skLq.y < 1.0 && texture2D(uLandMask, skLq).r > 0.5) discard;
           }
           // 4.9.8c-1: im Inneren trockener Rümpfe kein Wasser (Schiffsraum über die inverse Rumpfmatrix, Maske innerhalb der Bordwand)
-          if (skDry(vSkW)) discard;
+          // 4.9.8c-2: geprüft wird an der Schwerpunkt-Lage – bei Kantenglättung rechnet die GPU ein teilweise abgedecktes Pixel sonst an der
+          // Pixelmitte, die außerhalb des Dreiecks (hinter der Bordwand, außerhalb der Maske) liegen kann, und schreibt die Farbe in die eine Probe,
+          // die an der Wegerung vorbei auf das Wasser im Raum sieht
+          if (skDry(vSkWc)) discard;
+          // Kamera im Rumpf (Unterdeck, Kajüte): der ganze Pixel-Fußabdruck darf den trockenen Raum nicht berühren (bei streifendem Blick reicht ein
+          // Pixel über Meter – eine Probe sieht Wasser im Raum, die Schwerpunkt-Lage liegt jenseits der Bordwand), dazu der kameranahe Rand
+          if (uDryNear > 0.5 && (skDryFoot(vSkWc, skDx, skDy) || skDry(vSkWc + normalize(cameraPosition - vSkWc) * min(length(skFw), 0.6)))) discard;
+          // ebenso Dreiecke, deren Ebene dicht an der Kamera vorbeiläuft (Kamera auf Wasserhöhe: streng von der Kante gesehen, Tiefe und Lage der
+          // hauchdünnen Splitter sind ungenau – einzelne Proben landeten sonst vor der Wegerung); Normale der Dreiecksebene aus den Ableitungen
+          if (uDryNear > 0.5) { vec3 skNe = cross(skDx, skDy); if (abs(dot(skNe, cameraPosition - vSkW)) < ${DRY_EDGE_ON.toFixed(3)} * length(skNe)) discard; }
           float camD = distance(vSkW.xz, cameraPosition.xz);
           // Mikro-Wellen: feines, wanderndes Kräuseln bricht die glatte Fläche auf (Licht, Spiegelung, Glitzern)
           if (uDetail > 0.0) {
@@ -1003,7 +1022,8 @@ ${SEA_COLOR_GLSL}
    * 4.9.8c-1: trockene Rümpfe (höchstens `MAX_DRY`, die ersten zählen): je Eintrag die GEZEICHNETE Rumpfmatrix (Welt, spaltenweise) und die Maße.
    * Nichts Neues je Bild: die Uniform-Felder werden überschrieben.
    */
-  setDryHulls(list: readonly { m: ArrayLike<number>; spec: DryHullSpec }[], n = list.length) {
+  setDryHulls(list: readonly { m: ArrayLike<number>; spec: DryHullSpec }[], n = list.length, camInside = false) {
+    this.uniforms.uDryNear.value = camInside ? 1 : 0;
     const M = this.uniforms.uDry.value, S = this.uniforms.uDryS.value, sc = this.dryScratch;
     for (let i = 0; i < MAX_DRY; i++) {
       if (i < n && list[i]) {
@@ -1013,6 +1033,8 @@ ${SEA_COLOR_GLSL}
     }
   }
   private readonly dryScratch = [0, 0, 0, 0];
+  /** 4.9.8c-2: nur das Innen-Merkmal (Kamera im trockenen Rumpf) nachführen, die Rümpfe bleiben */
+  setDryNear(camInside: boolean) { this.uniforms.uDryNear.value = camInside ? 1 : 0; }
 
   private calm: { d: Uint8Array; w: number; h: number; x0: number; z0: number } | null = null;
   /** 4.9.8a-Final: Wellenfaktor 0 … 1 an einer Weltposition (0 über festem Land, steigt vor Kai und Strand auf 1) – wie im Shader (bilinear) */

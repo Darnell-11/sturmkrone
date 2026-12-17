@@ -1,5 +1,49 @@
 # Was ist neu
 
+## 4.9.8c-2 – Gold-Master-Fregatte (17.12.2026, Menü-Version 4.9.8c)
+
+Die 38-m-Fregatte ist das erste Schiff mit einem neuen Modell aus Blender, gebaut nach einem gemeinsamen Bauplan mit dem Spiel. Sie liegt längsseits am Hauptsteg von Ankerglück und ist vom Steg bis ins Unterdeck begehbar. Die Menü-Version steht jetzt auf 4.9.8c. 0 Meshy- und 0 ElevenLabs-Credits, 0 neue Shader-Programme, alle 655 geschützten Dateien unverändert.
+
+**Außen**
+- Rumpf mit eingezogenen Bordwänden (Tumblehome), Ockerband mit Fries, blauen Oberwerken, Berghölzern und 16 Stückpforten mit aufklappenden Deckeln.
+- Bug mit Drachen-Galionsfigur und geschwungenem Beakhead, Kranbalken mit Anker.
+- Drei nach hinten geneigte Masten mit Mastkörben, Wanten und Jungfern, sauber gesetzte Segel und Flaggen.
+- Heck mit Spiegelfeldern, zwei verglasten Heckgalerien und Quartergalerien an beiden Seiten. Nachts leuchtet die Kajüte warm durch die Fenster.
+
+**Begehbar**
+- Hauptdeck: Eichenplanken, Gräting, Niedergang, 35 cm dickes Schanzkleid, Mastkragen, Gangspill, Nagelbänke, Kanonen.
+- Achterdeck: Steuerrad, Kompasshaus, Glockengalgen und Blick über das ganze Schiff. Das Oberlicht ist jetzt dunkles Rauchglas mit Messinggraten, die Truhen haben Messingbänder und ein Schloss.
+- Prunkkajüte: Täfelung, Kartentisch, Schatztruhe, warme Laternen, Meerblick durch die Heckfenster. In der Kajüte fliegt keine Gischt mehr durch den Raum.
+- Unterdeck: Spanten und Kniebalken, Tageslicht durch die Gräting, Treppe, Bilge. Eine warme Laterne leuchtet unter den Deckbalken dort, wo man gerade steht.
+- Der Weg Steg → Gangway → Hauptdeck → Achterdeck → Kajüte → Treppe → Unterdeck geht ohne Ruck und ohne Rutschen. Auf der Gangway fährt man mit der Planke mit, auch im Orkan.
+
+**Am Steg**
+- Die Fregatte liegt ganz längsseits am Hauptsteg. Ihr Kiel bleibt überall mindestens 0,67 m über dem sichtbaren Hafenboden (im Orkan mindestens 0,84 m); Bordwand und Achterkastell ragen weit über den Steg.
+- Der Liegeplatz prüft den Kiel gegen genau den Boden, den das Meer zeichnet. Alle anderen Schiffe legen an wie bisher.
+
+**Laden**
+- Das Modell lädt erst, wenn es gebraucht wird: das eigene Schiff dieser Klasse oder eine fremde Fregatte näher als 350 m. Vor dem Spielstart werden weiter 0 Byte geladen, der Hafenstart bleibt bei 48,2 MB.
+- Auf „Hoch“ lädt der 2K-Satz (3,57 MB), auf „Kino Ultra“ der 4K-Satz (10,7 MB). Ab 140 m zeigt das Spiel eine leichtere Fernstufe.
+
+**Technik**
+- Bauplan: `data/shipGoldMaster.ts` (`GOLD_MASTER_IDS`, `GOLD_MASTER`, `goldMasterLayout`) ist die eine Quelle für Blender und Spiel; `node tools/ships/export_gm_layout.mjs` schreibt ihn samt Spanten nach `tools/blender/fregatte_layout.json`. Modell: `tools/blender/build_fregatte.py` mit `gmlib.py`, `gmship_hull.py`, `gmship_decks.py`, `gmship_fit.py`, `gmship_export.py`; Trim-Sheet `make_trim_sheet.py` → `tools/blender/textures/gm_trim/` (aus den CC0-Sätzen in `ship_pbr`), danach `optimize_glb.mjs` → `public/assets/ships/fregatte/fregatte_{high,ultra}.glb`.
+- Laden und Aufbau: `entities/ship/goldMasterModel.ts` (`requestGoldMaster`, Pool `ship:<klasse>`, Stufe über `setGoldMasterTier`, bleibt bis zum Neustart), `goldMasterShip.ts` (`placeGoldMaster`, `GM_LOD` 140 / 132 m, Pfortendeckel); `Ship.gmStale` → `SeaWorld.stepGoldMaster` tauscht das eigene Schiff nur am Steuer oder bei leerem Deck, fremde eins je Takt (`GM_FOREIGN_NEAR` 350 m). Service Worker: `assets/ships/` nie im Vorab-Paket, Laufzeit-Cache `sturmkrone-ships`.
+- Liegeplatz: `GM_KEEL`, `gmKeelDepth`, `gmKeelAir` (`data/berthPlan.ts`) gegen `visibleSeaDepth` (`data/oceanLook.ts`, CPU-Zwilling des Meeres-Shaders: `seaHash`, `seaNoise`, `seaBankAt`) über `DockingHost.floorDepth`.
+- Gangway: `CompositeGround.bridgeUnder` und `SeaWorld.carryBridge` – auf der Brücke gilt die Brücke, nicht der Schiffsraum.
+- Trockener Rumpf: Fußabdruck-Prüfung `skDryFoot` (`DRY_FOOT_K`) und Schwerpunkt-Lage, sobald die Kamera im Rumpf steht (Kantenglättung bei streifendem Blick); Bilge folgt dem Grundriss des Gold-Master-Unterdecks.
+- Unterdeck-Laterne: der Kajütenlicht-Anker wandert in Zone 3 mit (`LOW_DECK_LAMP`); die Zahl der Lichter bleibt fest.
+
+**Prüfung** (Build, Port 8799, frisches Profil, keine Fremdlast auf der Grafikkarte)
+- Grafikspeicher im Hafen mit Fregatte am Steg nach 60 s: Hoch 5 090 MB (Pool 58,2 MB), Kino Ultra 7 802 MB (Pool 283,3 MB).
+- Heap beim Hafenstart 481 MB (Ultra) bzw. 491 MB (Hoch). Nach 60 s mit Fregatte 519 MB (Hoch) bzw. 543 – 560 MB (Ultra); der alte Stand liegt im selben Ablauf bei 547 MB.
+- Transfer vor dem Start 0 B, Hafen 48 215 331 B; Fregatte auf Abruf: `fregatte_high.glb` 3 571 368 B, `fregatte_ultra.glb` 10 729 324 B.
+- Warmstart 4,47 s (Hoch) / 5,42 s (Ultra). Programme 87 / 99 / 110, Fregatte im Hafen-Orkan 113 wie im alten Stand.
+- Orkan auf Markt / Kai / Steg: 7,54 / 8,31 / 8,21 ms; mit Fregatte am Steg 6,96 / 9,45 / 7,45 ms. Auf der Fregatte (Hauptdeck / Kajüte / Unterdeck): 7,67 / 5,08 / 8,65 ms auf Ultra, 6,86 / 5,05 / 6,87 ms auf Hoch.
+- Dreiecke: Sichtmodell 74 306, Fernstufe 25 977, Kollision 532.
+- Schiffsfest an Deck 0,0 cm, Gangway im Orkan höchstens 5 cm Hub. Unterdeck im Orkan ohne Meer, Gischt und Regen; Bilge bei 45 %.
+- Rückfälle: Treppen 64 = 64, Land-Wellen 0, Stand-Drift 0,0 cm, Zweihand 0 Rumpf-Treffer, 51 Bewohner, See-Pause ab 400 m.
+- 2 101 Tests grün, `tsc` ohne Fehler, 0 Konsolen- und HTTP-Fehler, 655 / 655 geschützte Dateien bit-gleich.
+
 ## 4.9.8c-1 – Schiffs-Fundament: trockener Rumpf, Unterdeck, Seegang, Werkzeuge (16.12.2026)
 
 Das Fundament für die neuen Schiffe. Im normalen Spiel ändert sich wenig, aber alles, was die Gold-Master-Fregatte in Etappe 2 braucht, steht und ist geprüft. Alle sieben Schiffsklassen behalten ihre Kennungen (Schaluppe 18 m bis Leviathan 74 m), kein Spielstand bricht. 0 Meshy- und 0 ElevenLabs-Credits, 0 neue Shader-Programme, alle 655 geschützten Dateien unverändert.

@@ -10,7 +10,7 @@ import { hullGeometry2 } from '../src/entities/ship/shipHull2';
 import { rakeAt, sheerAt } from '../src/entities/ship/bowRig';
 import type { ShipLook } from '../src/data/ships';
 import { HULL_WALL, lowerDeckLayout, lowerHalfAt } from '../src/data/shipSockets';
-import { BILGE_FULL, DRY_DECK, DRY_GLSL, DRY_INSET, DRY_WAIST_Q, MAX_DRY, SLOSH, bilgeLevelY, dryHalfAt, dryHullSpec, dryInside, dryWaistCode, packDryHull, stepSlosh, toHullSpace } from '../src/world/dryHull';
+import { BILGE_FULL, DRY_DECK, DRY_EDGE_ON, DRY_FOOT_K, DRY_GLSL, DRY_INSET, DRY_WAIST_Q, MAX_DRY, SLOSH, bilgeLevelY, dryHalfAt, dryHullSpec, dryInside, dryWaistCode, packDryHull, stepSlosh, toHullSpace } from '../src/world/dryHull';
 
 describe('4.9.8c-1 trockener Rumpf', () => {
   it('Maske endet für alle 7 Klassen (auch bauchige Galeonen) mindestens eine Wanddicke hinter der echten Außenhaut – 0 Lücken außen', () => {
@@ -100,7 +100,16 @@ describe('4.9.8c-1 trockener Rumpf', () => {
     expect(DRY_GLSL).toContain('if (l.y > top) continue;');
     expect(DRY_GLSL).toContain(`D - ${DRY_DECK} : D + rise`);
     const o = readFileSync('src/world/ocean.ts', 'utf8');
-    expect(o).toContain('if (skDry(vSkW)) discard;');
+    // 4.9.8c-2: Schwerpunkt-Lage (Kantenglättung) und mit der Kamera im Rumpf der ganze Pixel-Fußabdruck
+    expect(o).toContain('centroid varying vec3 vSkWc;');
+    expect(o).toContain('if (skDry(vSkWc)) discard;');
+    expect(o).toContain('skDryFoot(vSkWc, skDx, skDy)');
+    // Kamera auf Wasserhöhe: Dreiecke in Kanten-Sicht (Ebene < DRY_EDGE_ON an der Kamera vorbei) nur bei Kamera im Rumpf verworfen
+    expect(o).toMatch(/if \(uDryNear > 0\.5\) \{ vec3 skNe = cross\(skDx, skDy\); if \(abs\(dot\(skNe, cameraPosition - vSkW\)\) < \$\{DRY_EDGE_ON\.toFixed\(3\)\} \* length\(skNe\)\) discard; \}/);
+    expect(DRY_EDGE_ON).toBeGreaterThan(0.02); expect(DRY_EDGE_ON).toBeLessThanOrEqual(0.08);
+    expect(DRY_GLSL.match(/bool skDry\(vec3 w\)/g)?.length).toBe(1);
+    expect(DRY_GLSL.match(/bool skDryFoot\(vec3 w, vec3 dx, vec3 dy\)/g)?.length).toBe(1);
+    expect(DRY_GLSL).toContain(`* ${DRY_FOOT_K.grow} + ${DRY_FOOT_K.pad};`);
     expect(o).toMatch(/sk-ocean34-\$\{wakeN\}/);
     expect(o).not.toMatch(/sk-ocean33/);
   });

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { MeshBasicMaterial, type Mesh } from 'three';
+import { MeshBasicMaterial, Vector3, type Mesh } from 'three';
 import { SHIP_CLASSES } from '../src/data/ships';
 import { deckHeightOf } from '../src/entities/ship/bowRig';
 import { holeSockets, lowerDeckFloorOf, lowerDeckLayout, STAIR_RUN } from '../src/data/shipSockets';
-import { buildTestInterior, DOOR_CLEAR, hatchSpot, LINER_TOP, lowerPillars, readTestHullFlag, SEAM_TUCK, stairSpot, updateTestHull } from '../src/entities/ship/testHull';
+import { BILGE_HEAD, bilgeSurfaceAt, buildTestInterior, DOOR_CLEAR, hatchSpot, LINER_TOP, lowerPillars, readTestHullFlag, SEAM_TUCK, stairSpot, updateTestHull } from '../src/entities/ship/testHull';
 import { readFileSync } from 'node:fs';
 import { bilgeLevelY } from '../src/world/dryHull';
 
@@ -98,7 +98,14 @@ describe('4.9.8c-1 Prüfrumpf', () => {
       // höchster Punkt der geneigten Fläche bleibt unter der Decke
       const ly = bilgeLevelY(lo.drop, lo.ceil, lvl);
       const top = ly + Math.tan(Math.abs(view.bilge.rotation.z)) * view.halfW + Math.tan(Math.abs(view.bilge.rotation.x)) * view.halfL;
-      expect(top).toBeLessThanOrEqual(lo.ceil - 0.05 + 0.5);
+      expect(top).toBeLessThanOrEqual(lo.ceil - BILGE_HEAD + 1e-6);
+      // Spiegel-Höhe aus der Ebene = gezeichnete Eckpunkte der Fläche
+      view.bilge.updateMatrix();
+      const bp = view.bilge.geometry.getAttribute('position'), pv = new Vector3();
+      for (let k = 0; k < bp.count; k += 7) {
+        pv.fromBufferAttribute(bp, k).applyMatrix4(view.bilge.matrix);
+        expect(bilgeSurfaceAt(view, pv.x, pv.z)! + D).toBeCloseTo(pv.y, 5);
+      }
       expect(ly + Math.tan(Math.abs(view.bilge.rotation.z)) * view.halfW).toBeLessThanOrEqual(lo.ceil - 0.05 + 1e-6);
     }
     for (let i = 0; i < 200; i++) updateTestHull(view, 0, 0, 0, 1 / 60);

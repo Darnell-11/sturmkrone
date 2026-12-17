@@ -188,6 +188,9 @@ export class SeaSpray {
     const p = this.p, v = this.v;
     const drag = Math.exp(-dt * 0.6);
     const keep = sprayShelterK(shelter);
+    // 4.9.8c-2: ganz geschützt (Unterdeck, Kajüte) zeichnet die Gischt gar nicht – unsichtbare Schleier mit Deckkraft 0 veränderten über die
+    // Bildnachbearbeitung noch einzelne Pixel (Sichtbarkeit wechseln kostet kein Programm)
+    this.mesh.visible = keep > 0;
     for (let i = 0; i < MAX; i++) {
       const L = this.life[i];
       if (L <= 0) continue;

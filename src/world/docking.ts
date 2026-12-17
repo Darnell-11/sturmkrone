@@ -350,6 +350,8 @@ export interface DeckModelLike {
   blockers: { cx: number; cz: number; hx: number; hz: number }[];
   quarter?: { z1: number; stairLen: number } | null;
   fore?: { z0: number; stairLen: number } | null;
+  /** Gold-Master (4.9.8c-2): feste Fallreep-Pforte im Schanzkleid (Schiffs-z, halbe Breite); der einzige Zugang an Deck */
+  entry?: { z: number; half: number } | null;
 }
 
 /** Hauptdeck-Arbeitsbereich (Schiffs-z): hinter dem Achterdeck-Aufgang bis vor das Vorderkastell – derselbe Bereich wie in `CrewAboard` */
@@ -375,6 +377,7 @@ export function deckWalkHalf(m: DeckModelLike, lz: number, r = 0.35): number { r
  * nächst der Mitte des Arbeitsbereichs. Gilt für beide Seiten gleich, damit Crew und Truppen ihn unabhängig von der Seite freihalten.
  */
 export function deckGate(m: DeckModelLike, L: number): number {
+  if (m.entry) return m.entry.z;
   const { lo, hi } = mainDeckRange(m, L);
   const mid = (lo + hi) / 2;
   const ok = (z: number) => {
@@ -396,6 +399,7 @@ export function deckGate(m: DeckModelLike, L: number): number {
  * die Gangway weiter achtern oder vorn an, damit die Landestelle noch auf den Bohlen liegt.
  */
 export function deckGates(m: DeckModelLike, L: number): { mid: number; aft: number; fore: number } {
+  if (m.entry) return { mid: m.entry.z, aft: m.entry.z, fore: m.entry.z };
   const { lo, hi } = mainDeckRange(m, L);
   const ok = (z: number) => {
     const w = deckWalkHalf(m, z);

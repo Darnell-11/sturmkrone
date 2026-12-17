@@ -12,6 +12,8 @@ import { activePorts, evoStats, neutralEvolution, type EvoStats, type ShipEvolut
 import { AMMO, SEA_SPEED, SHIP_CLASSES, type AmmoId, type ShipClass, type ShipLook } from '../../data/ships';
 import { troopCapacity } from '../../data/crewTiers';
 import { buildShip, buildShipSteps, CABIN_WINDOW, GLOW_LAMP, type ShipModel } from './shipBuilder';
+import { goldMasterHold, goldMasterRelease, peekGoldMaster } from './goldMasterModel';
+import { hasGoldMaster } from '../../data/shipGoldMaster';
 import { glowHub, makeEmitter } from '../../render/glow';
 import { disposeObject, markShared } from '../../render/dispose';
 import { wetShared } from '../../render/wetness';
@@ -217,7 +219,10 @@ export class Ship {
 
   /** 4.7D: vorab gebautes Schiffsmodell (Schlüssel aus Klasse, Aussehen, Spielerschiff, Ausbaustufen) – der nächste passende Umbau nimmt es */
   private static spare: { key: string; model: ShipModel } | null = null;
-  static modelKey(clsId: string, look: ShipLook, hero: boolean, evo: ShipEvolution): string { return `${clsId}|${hero ? 1 : 0}|${JSON.stringify(look)}|${JSON.stringify(evo)}`; }
+  /** 4.9.8c-2: Kamera-Lage für die Fern-Stufe der Gold-Master-Schiffe (setzt `SeaWorld.render` je Bild; NaN = immer nah) */
+  static viewX = NaN;
+  static viewZ = NaN;
+  static modelKey(clsId: string, look: ShipLook, hero: boolean, evo: ShipEvolution): string { return `${clsId}|${peekGoldMaster(clsId) ? "gm" : ""}|${hero ? 1 : 0}|${JSON.stringify(look)}|${JSON.stringify(evo)}`; }
   /** Modell für einen späteren Umbau bereitlegen (ein älteres wird freigegeben) */
   static keepSpare(key: string, model: ShipModel) { if (Ship.spare && Ship.spare.model !== model) disposeObject(Ship.spare.model.group); Ship.spare = { key, model }; }
   /** Bereitgelegtes Modell verwerfen */
@@ -248,6 +253,39 @@ export class Ship {
     this.model = model ?? buildShip(this.cls, look, hero, this.evo);
     scene.add(this.model.group);
     this.glowLights();
+    this.holdGm();
+  }
+
+  /** 4.9.8c-2: Klasse, deren Gold-Master-Modell dieses Schiff im Pool festhält (nie verdrängen, solange es in der Szene steht) */
+  private gmHeld: string | null = null;
+  /** Fern-Stufe des Gold-Master-Modells gerade aktiv? */
+  private gmFar = false;
+  private holdGm() {
+    if (!this.model.gm || this.gmHeld) return;
+    this.gmHeld = this.cls.id;
+    this.gmFar = false;
+    goldMasterHold(this.gmHeld);
+  }
+  private releaseGm() {
+    if (!this.gmHeld) return;
+    goldMasterRelease(this.gmHeld);
+    this.gmHeld = null;
+  }
+  /** Prozeduraler Rumpf einer Gold-Master-Klasse, deren Modell inzwischen geladen ist (dann baut `SeaWorld` das Schiff neu) */
+  get gmStale(): boolean { return !this.disposed && !this.model.gm && hasGoldMaster(this.cls.id) && peekGoldMaster(this.cls.id) !== null; }
+  /** Trägt das Schiff das Gold-Master-Modell? */
+  get goldMaster(): boolean { return !!this.model.gm; }
+
+  /** Nah-/Fern-Stufe nach dem Abstand zur Kamera (mit Rückfall-Spanne; nie während die Werft-Vorschau das Modell verbirgt) */
+  private stepGmLod(x: number, z: number) {
+    const gm = this.model.gm;
+    if (!gm || this.previewHidden || Number.isNaN(Ship.viewX)) return;
+    const dx = x - Ship.viewX, dz = z - Ship.viewZ, d2 = dx * dx + dz * dz;
+    const far = this.gmFar ? d2 > gm.lodNear * gm.lodNear : d2 > gm.lodFar * gm.lodFar;
+    if (far === this.gmFar) return;
+    this.gmFar = far;
+    for (const o of gm.near) o.visible = !far;
+    for (const m of gm.far) m.visible = far;
   }
 
   /** Laternen des Schiffs als Lichtquellen anmelden (bewegen sich mit dem Schiff) */
@@ -307,6 +345,7 @@ export class Ship {
   rebuildShipMesh() {
     glowHub.removeOwner(this);
     disposeObject(this.model.group);
+    this.releaseGm();
     // 4.7D: ein vorab gebautes Modell (Prolog-Ladescreen: die Schaluppe für den Strand von Ankerglück) ersetzt den Bau – kein Ruckler
     const key = Ship.modelKey(this.cls.id, this.look, this.hero, this.evo);
     const spare = Ship.spare;
@@ -314,6 +353,7 @@ export class Ship {
     else this.model = buildShip(this.cls, this.look, this.hero, this.evo);
     this.scene.add(this.model.group);
     this.glowLights();
+    this.holdGm();
     this.holes = 0;
     this.updateSailDamage();
   }
@@ -522,7 +562,7 @@ export class Ship {
     this.blown = true;
     audio.mastBreak({ x: this.x, z: this.z });
     const idx = masts.map((_, i) => i).sort(() => Math.random() - 0.5).slice(0, Math.min(masts.length, n));
-    this.fallPlan = idx.map((i, k) => ({ up: masts[i].up, py: masts[i].pivotY, pz: masts[i].z, roll: (k % 2 ? -1 : 1) * (Math.random() < 0.5 ? -1 : 1) * (1.1 + Math.random() * 0.5), pitch: (Math.random() - 0.5) * 0.9 }));
+    this.fallPlan = idx.map((i, k) => ({ up: masts[i].up, py: masts[i].pivotY, pz: masts[i].pivotZ ?? masts[i].z, roll: (k % 2 ? -1 : 1) * (Math.random() < 0.5 ? -1 : 1) * (1.1 + Math.random() * 0.5), pitch: (Math.random() - 0.5) * 0.9 }));
     this.model.rigging.visible = false;
     this.fall = 0;
     this.sim.sail.hp = 0;
@@ -571,7 +611,7 @@ export class Ship {
     const idx = masts.map((_, i) => i).sort(() => Math.random() - 0.5).slice(0, masts.length > 1 && (this.cls.L >= 30 || Math.random() < 0.5) ? 2 : 1);
     this.fallPlan = idx.map((i, k) => {
       const m = masts[i];
-      return { up: m.up, py: m.pivotY, pz: m.z, roll: (k % 2 ? -1 : 1) * (Math.random() < 0.5 ? -1 : 1) * (1.0 + Math.random() * 0.45), pitch: (Math.random() - 0.5) * 0.6 };
+      return { up: m.up, py: m.pivotY, pz: m.pivotZ ?? m.z, roll: (k % 2 ? -1 : 1) * (Math.random() < 0.5 ? -1 : 1) * (1.0 + Math.random() * 0.45), pitch: (Math.random() - 0.5) * 0.6 };
     });
     if (this.fallPlan.length) { this.model.rigging.visible = false; audio.mastBreak({ x: this.x, z: this.z }); }
     this.fall = 0;
@@ -728,6 +768,7 @@ export class Ship {
     const x = MathUtils.lerp(this.prev.x, this.x, alpha);
     const z = MathUtils.lerp(this.prev.z, this.z, alpha);
     const h = this.prev.heading + (this.heading - this.prev.heading) * alpha;
+    this.stepGmLod(x, z);
     this.stepFall(frameDt);
     const fx = Math.sin(h), fz = Math.cos(h);
     this.hullFx.x = x; this.hullFx.z = z; this.hullFx.h = h;
@@ -862,5 +903,5 @@ export class Ship {
   }
 
   /** Schiff aus der Szene nehmen und seinen Grafikspeicher freigeben */
-  dispose() { this.disposed = true; if (this.split && !this.split.ready) cancelShipSplit(this.split); glowHub.removeOwner(this); disposeObject(this.model.group); }
+  dispose() { this.disposed = true; if (this.split && !this.split.ready) cancelShipSplit(this.split); glowHub.removeOwner(this); disposeObject(this.model.group); this.releaseGm(); }
 }

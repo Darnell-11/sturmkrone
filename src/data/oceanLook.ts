@@ -40,6 +40,33 @@ export function seaDepthAt(sd: number, bank = 0): number {
   return Math.max(0.1 + sd * 0.042 + smoothstepGl(52, 235, sd) * 24 - bank * (1.1 + sd * 0.028), 0.08);
 }
 
+const fract = (v: number) => v - Math.floor(v);
+/** 4.9.8c-2: CPU-Zwilling von `skHash` im Meeres-Shader (Hash ohne Sinus, Dave Hoskins) */
+export function seaHash(x: number, y: number): number {
+  let a = fract(x * 0.1031), b = fract(y * 0.1031), c = a;
+  const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);
+  a += d; b += d; c += d;
+  return fract((a + b) * c);
+}
+/** 4.9.8c-2: CPU-Zwilling von `skNoise` (Wertrauschen mit Hermite-Glättung) */
+export function seaNoise(x: number, y: number): number {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  let fx = x - ix, fy = y - iy;
+  fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+  const m1 = seaHash(ix, iy) * (1 - fx) + seaHash(ix + 1, iy) * fx, m2 = seaHash(ix, iy + 1) * (1 - fx) + seaHash(ix + 1, iy + 1) * fx;
+  return m1 * (1 - fy) + m2 * fy;
+}
+/** 4.9.8c-2: Sandbank-Anteil `skBank` an einer Weltstelle (x, z) mit Küstenabstand `sd` – wie im Meeres-Shader */
+export function seaBankAt(x: number, z: number, sd: number): number {
+  const sb = seaNoise(x * 0.021 + 5.3, z * 0.021 + 5.3) * 0.62 + seaNoise(x * 0.057 - 2.1, z * 0.057 - 2.1) * 0.38;
+  return smoothstepGl(0.52, 0.74, sb) * smoothstepGl(10, 45, sd) * (1 - smoothstepGl(60, 215, sd));
+}
+/**
+ * 4.9.8c-2: sichtbare Wassertiefe (m) an einer Weltstelle – genau der Hafenboden, den der Meeres-Shader zeichnet (`skZ`: Küstenabstand, Böschung,
+ * Sandbänke). Grundlage der Kiel-Prüfung am Liegeplatz (`data/berthPlan.ts`).
+ */
+export function visibleSeaDepth(x: number, z: number, sd: number): number { return seaDepthAt(sd, seaBankAt(x, z, sd)); }
+
 /** Gewichte der fünf Wasserfarben (Summe 1) für Tiefe und Küstenabstand, wie im Shader gemischt */
 export interface SeaWeights { lagoon: number; shallow: number; mid: number; deep: number; abyss: number }
 

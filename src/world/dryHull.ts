@@ -173,30 +173,28 @@ export function packDryHull(m: ArrayLike<number>, s: DryHullSpec, outM: Float32A
 const f = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : String(n));
 
 /**
- * GLSL der Maske (nur Fragment-Shader). `uDry[i]` = inverse Rumpfmatrix mit Maßen in der vierten Zeile, `uDryS[i]` = (e, p, s, an). Die Zahlen
- * stehen hier als Konstanten (fester Programmtext für alle Stufen). Der Ozean ruft `skDry(vSkW)` direkt nach der Land-Maske.
+ * 4.9.8c-2: Kamera im Rumpf auf Höhe des Meeresspiegels: Wasser-Dreiecke, deren Ebene näher als so viele Meter an der Kamera vorbeiläuft, sieht
+ * man streng von der Kante. Für solche hauchdünnen Splitter rechnet die GPU Tiefe und Lage ungenau (eine Probe lag vor der Wegerung, ihre Lage
+ * 16 m entfernt hinter dem Heck, außerhalb der Maske); sie tragen sichtbar nichts bei und werden verworfen
  */
-export const DRY_GLSL = /* glsl */ `
-  uniform mat4 uDry[${MAX_DRY}];
-  uniform vec4 uDryS[${MAX_DRY}];
-  float skDryW(vec4 sp, float t) {
-    if (t >= 0.0) return pow(max(0.0, 1.0 - pow(max(t, 0.0), sp.x)), sp.y);
-    float u = -t;
-    return sp.z + (1.0 - sp.z) * sqrt(max(0.0, 1.0 - u * u * u));
-  }
-  float skDryRise(float hl, float t) {
-    float k = min(1.6, hl * 2.0 / 15.0) * 0.55;
-    return (t > 0.0 ? pow(max(t, 0.0), 2.4) * 1.75 : t * t * 0.95) * k;
-  }
-  float skDryBase(float f) { return f < 0.35 ? 1.0 - 0.02 * pow((0.35 - f) / 0.35, 2.0) : 1.0 - 0.095 * pow(max(f - 0.35, 0.0) / 0.65, 1.5); }
-  bool skDry(vec3 w) {
+export const DRY_EDGE_ON = 0.05;
+
+/** 4.9.8c-2: Fußabdruck-Prüfung (`skDryFoot`): Ausdehnung ×grow + pad (m), breiteste Höhe des Rumpfs als Anteil von D */
+export const DRY_FOOT_K = { grow: 1.5, pad: 0.1, wideY: 0.35 } as const;
+
+/**
+ * 4.9.8c-2: Schleife der Maske über alle Rümpfe als Vorlage – `skDry` prüft einen Punkt, `skDryFoot` den ganzen Pixel-Fußabdruck (gleiche Rechnung,
+ * nur die Lage im Schiffsraum wird vorher auf den innersten Punkt des Fußabdrucks geschoben)
+ */
+const dryLoop = (sig: string, foot: string) => /* glsl */ `
+  bool ${sig} {
     for (int i = 0; i < ${MAX_DRY}; i++) {
       vec4 sp = uDryS[i];
       if (sp.w < 0.5) continue;
       mat4 M = uDry[i];
       float hl = M[0].w, hw = M[1].w, D = M[2].w, hk = M[3].w;
       vec3 l = vec3(dot(vec3(M[0].x, M[1].x, M[2].x), w), dot(vec3(M[0].y, M[1].y, M[2].y), w), dot(vec3(M[0].z, M[1].z, M[2].z), w)) + M[3].xyz;
-      float t = l.z / hl;
+${foot}      float t = l.z / hl;
       if (t < ${f(DRY_COUNTER.from)}) {
         float hK = clamp((l.y - skDryRise(hl, max(-1.0, t)) + hk) / (D + hk), 0.0, 1.0);
         float amp = 2.0 * hl * ${f(DRY_COUNTER.depth)} * pow(1.0 - hK, 1.5);
@@ -236,6 +234,39 @@ export const DRY_GLSL = /* glsl */ `
     return false;
   }
 `;
+
+/**
+ * 4.9.8c-2: Fußabdruck eines Pixels auf der Wasserfläche (`dx`, `dy` = Bildschirm-Ableitungen der Weltlage). Bei Kantenglättung färbt die GPU
+ * jede abgedeckte Probe mit der Farbe EINER Lage je Pixel; bei streifendem Blick reicht ein Pixel über Meter – eine Probe sieht das Wasser im Raum,
+ * die Lage liegt jenseits der Bordwand. Achsenparallele Hülle des Fußabdrucks im Schiffsraum (Ausdehnung ×1,5 + 10 cm Reserve), daraus der Punkt,
+ * der am weitesten innen liegt: nah an der Mittschiffslinie, auf der breitesten Höhe (0,35 · D über dem Sprung), nah an Mittschiffs
+ */
+const DRY_FOOT = /* glsl */ `      vec3 skR0 = vec3(M[0].x, M[1].x, M[2].x), skR1 = vec3(M[0].y, M[1].y, M[2].y), skR2 = vec3(M[0].z, M[1].z, M[2].z);
+      vec3 skE = (abs(vec3(dot(skR0, dx), dot(skR1, dx), dot(skR2, dx))) + abs(vec3(dot(skR0, dy), dot(skR1, dy), dot(skR2, dy)))) * ${f(DRY_FOOT_K.grow)} + ${f(DRY_FOOT_K.pad)};
+      l.z = clamp(0.0, l.z - skE.z, l.z + skE.z);
+      l.y = clamp(${f(DRY_FOOT_K.wideY)} * D + skDryRise(hl, l.z / hl), l.y - skE.y, l.y + skE.y);
+      l.x = sign(l.x) * max(0.0, abs(l.x) - skE.x);
+`;
+
+/**
+ * GLSL der Maske (nur Fragment-Shader). `uDry[i]` = inverse Rumpfmatrix mit Maßen in der vierten Zeile, `uDryS[i]` = (e, p, s, an). Die Zahlen
+ * stehen hier als Konstanten (fester Programmtext für alle Stufen). Der Ozean ruft `skDry(vSkWc)` direkt nach der Land-Maske, mit der Kamera im
+ * Rumpf zusätzlich `skDryFoot` (Pixel-Fußabdruck).
+ */
+export const DRY_GLSL = /* glsl */ `
+  uniform mat4 uDry[${MAX_DRY}];
+  uniform vec4 uDryS[${MAX_DRY}];
+  float skDryW(vec4 sp, float t) {
+    if (t >= 0.0) return pow(max(0.0, 1.0 - pow(max(t, 0.0), sp.x)), sp.y);
+    float u = -t;
+    return sp.z + (1.0 - sp.z) * sqrt(max(0.0, 1.0 - u * u * u));
+  }
+  float skDryRise(float hl, float t) {
+    float k = min(1.6, hl * 2.0 / 15.0) * 0.55;
+    return (t > 0.0 ? pow(max(t, 0.0), 2.4) * 1.75 : t * t * 0.95) * k;
+  }
+  float skDryBase(float f) { return f < 0.35 ? 1.0 - 0.02 * pow((0.35 - f) / 0.35, 2.0) : 1.0 - 0.095 * pow(max(f - 0.35, 0.0) / 0.65, 1.5); }
+${dryLoop('skDry(vec3 w)', '')}${dryLoop('skDryFoot(vec3 w, vec3 dx, vec3 dy)', DRY_FOOT)}`;
 
 /** Bilge: Wasserstand über dem Unterdeck-Boden bei 100 % (m) */
 export const BILGE_FULL = 1.6;

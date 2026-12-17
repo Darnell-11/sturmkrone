@@ -37,8 +37,14 @@ export function disposeMaterial(m: Material | Material[] | null | undefined) {
 }
 
 export function disposeGeometry(g: BufferGeometry | null | undefined) {
-  if (g && !shared.has(g)) g.dispose();
+  if (!g || shared.has(g)) return;
+  // 4.9.8c-2: Teilstück einer geteilten Geometrie (Zerlegung eines Gold-Master-Schiffs): nur der eigene Index gehört ihm
+  if (g.userData.attrsShared) releaseIndexOnly(g);
+  else g.dispose();
 }
+
+/** Gehört die Geometrie (oder ihre Eckpunkt-Puffer) mehreren Nutzern? */
+export function sharesAttributes(g: BufferGeometry): boolean { return shared.has(g) || !!g.userData.attrsShared; }
 
 /**
  * Nur den Index-Puffer einer Geometrie freigeben, deren Eckpunkt-Attribute andere Geometrien weiter nutzen (Schiffs-Zerlegung, 4.6J):

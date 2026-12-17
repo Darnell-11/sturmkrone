@@ -305,7 +305,7 @@ export class DeckGround implements Ground {
   /** Zone der Spielfigur (Kamera, Kajütendach); gesetzt über `notePlayer` */
   private playerZone = 0;
 
-  constructor(private ship: { entityId?: string; x: number; z: number; heading: number; cls: { L: number }; deckMat?(): { elements: ArrayLike<number> }; seaReady?: boolean; model: { deckY: number; group: { position: { y: number }; matrixWorld: { elements: ArrayLike<number> }; updateMatrixWorld(force?: boolean): void; matrix?: { elements: ArrayLike<number> }; updateMatrix?(): void }; halfWidth(z: number): number; quarter?: QuarterDeck; fore?: ForeDeck | null; blockers?: DeckWall[]; cabinRoof?: { visible: boolean }; lower?: LowerDeck | null } }) {
+  constructor(private ship: { entityId?: string; x: number; z: number; heading: number; cls: { L: number }; deckMat?(): { elements: ArrayLike<number> }; seaReady?: boolean; model: { deckY: number; group: { position: { y: number }; matrixWorld: { elements: ArrayLike<number> }; updateMatrixWorld(force?: boolean): void; matrix?: { elements: ArrayLike<number> }; updateMatrix?(): void }; halfWidth(z: number): number; quarter?: QuarterDeck; fore?: ForeDeck | null; blockers?: DeckWall[]; cabinRoof?: { visible: boolean }; lower?: LowerDeck | null; gm?: object | null } }) {
     ship.model.group.updateMatrixWorld(true);
     // feste Aufbauten (Masten, Luke, Fässer, Möbel, Vorderkastell) sind Hindernisse
     for (const b of ship.model.blockers ?? []) this.walls.push(b);
@@ -720,16 +720,22 @@ export class DeckGround implements Ground {
    * Raum der Kamera in der Kajüte (Zone 2) und im Unterdeck (Zone 3), Schiffskoordinaten relativ zum Hauptdeck: Längsgrenzen, halbe Breite an z,
    * Boden und Decke (Kajüte ohne Decke: das Dach ist ausgeblendet). null = kein Innenraum.
    */
+  /** Unterdeck des Schiffs unter diesem Boden (Treppe, Boden, Decke) oder null */
+  get lowerDeck(): LowerDeck | null { return this.ship.model.lower ?? null; }
+
   roomOf(zone: number, lz: number, out: { z0: number; z1: number; half: number; floor: number; ceil: number }): typeof out | null {
     const lo = this.ship.model.lower, q = this.ship.model.quarter;
     if (zone === 3 && lo) {
       out.z0 = lo.z0 + 0.15; out.z1 = lo.z1 - 0.15;
-      out.half = Math.max(0.3, lowerHalfAt(lo, Math.max(lo.z0, Math.min(lo.z1, lz))) + 0.15);
+      // 4.9.8c-2: im Gold-Master-Rumpf ist `half` die Innenkante der Wegerung, die Spanten ragen 13 cm weiter herein – die Kamera bleibt 26 cm
+      // davor (Nahebene 0,1 m); der Prüfrumpf hält seine alte Zugabe
+      out.half = Math.max(0.3, lowerHalfAt(lo, Math.max(lo.z0, Math.min(lo.z1, lz))) + (this.ship.model.gm ? -0.26 : 0.15));
       out.floor = lo.drop + 0.25; out.ceil = lo.ceil - 0.15;
       return out;
     }
     if (zone === 2 && q?.cabin) {
-      out.z0 = q.cabin.zA + 0.2; out.z1 = q.cabin.zB - 0.1;
+      // 4.9.8c-2: 18 cm vor der Stirnwand (die Ecken der Nahebene reichen 14,5 cm weit; mit 10 cm schnitten sie die Wand an)
+      out.z0 = q.cabin.zA + 0.2; out.z1 = q.cabin.zB - 0.18;
       out.half = Math.max(0.3, this.ship.model.halfWidth(Math.max(q.cabin.zA, Math.min(q.cabin.zB, lz))) * 0.9 - 0.35);
       out.floor = 0.25; out.ceil = Infinity;
       return out;
@@ -1310,6 +1316,13 @@ export class CompositeGround implements Ground {
 
   /** Steht ein Läufer mit Höhe y auf einer begehbaren Brücke? */
   onBridge(x: number, z: number, y: number): boolean { return this.bridges.length > 0 && this.pickBridge(x, z, y) !== null; }
+  /** 4.9.8c-2: Brücke unter einem Läufer mit Höhe y, Längs- (s) und Querlage (l) in `out`; null ohne Brücke */
+  bridgeUnder(x: number, z: number, y: number, out: { s: number; l: number }): BridgeRt | null {
+    if (!this.bridges.length) return null;
+    const b = this.pickBridge(x, z, y);
+    if (b) { out.s = _sl.s; out.l = _sl.l; }
+    return b;
+  }
 
   height(x: number, z: number, y?: number): number {
     if (y !== undefined && this.bridges.length) {

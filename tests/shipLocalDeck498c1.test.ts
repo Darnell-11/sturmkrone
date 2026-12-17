@@ -169,7 +169,8 @@ describe('4.9.8c-1 Schiffsraum an Bord', () => {
     expect(src).toMatch(/lowDeckK\.step\(this\.mode === 'foot' && this\.rider\.on && this\.rider\.zone === 3/);
     expect(src).toMatch(/Math\.max\(this\.roomK\.value, lowK\)/);
     // … und keine Gischt: die Orkan-Deckschleier fliegen unter der Planke quer durch den Raum
-    expect(src).toMatch(/this\.seaSpray\.update\(frameDt, this\.camera\.position, this\.lowDeckK\.value\)/);
+    // (4.9.8c-2: ebenso in der Kajüte – die Fenster der Heckgalerie liegen im Gischtschleier)
+    expect(src).toMatch(/this\.seaSpray\.update\(frameDt, this\.camera\.position, this\.mode === 'foot' && this\.deckGround\?\.inCabin \? 1 : this\.lowDeckK\.value\)/);
     expect(sprayShelterK(0)).toBe(1);
     expect(sprayShelterK(0.5)).toBeCloseTo(0.5, 9);
     expect(sprayShelterK(0.98)).toBe(0);

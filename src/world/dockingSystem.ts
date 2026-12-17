@@ -12,7 +12,7 @@ import { DockingFx, styleFor } from './dockingFx';
 import { WATERLINE, coastK, type CompositeGround, type DeckGround, type IslandGround, type Pier, type WalkIsland } from './islandGround';
 import { clamp01, wrapAngle } from '../core/mathUtil';
 import { audio } from '../audio/audio';
-import { berthModeOf, reedeSpot, type PierSeg } from '../data/berthPlan';
+import { GM_KEEL, berthModeOf, gmKeelAir, reedeSpot, type PierSeg } from '../data/berthPlan';
 
 /** Was der Ablauf von der Welt braucht */
 export interface DockHost {
@@ -29,6 +29,8 @@ export interface DockHost {
   onBoard(phase: BoardingPhase): void;
   /** Die Rümpfe stoßen beim Heranziehen aneinander (Ruck, Ton) */
   bump?(x: number, y: number, z: number): void;
+  /** 4.9.8c-2: sichtbare Wassertiefe (m) – der Hafenboden, den das Meer zeichnet (`visibleSeaDepth`) */
+  floorDepth?(x: number, z: number): number;
 }
 
 const _pt = { x: 0, y: 0, z: 0 };
@@ -98,6 +100,8 @@ export class DockingSystem {
   /** Liegt das eigene Schiff fest am Steg (Gangway ausgefahren oder im Ausfahren)? */
   get moored(): boolean { return this.dock?.phase === 'moored'; }
   get busy(): boolean { return !!this.dock || !!this.session || !!this.ladderBridge || !!this.climbing; }
+  /** Entern oder Klettern läuft (4.9.8c-2: dann wird kein Schiffsmodell getauscht) */
+  get busyBoarding(): boolean { return !!this.session || !!this.ladderBridge || !!this.climbing; }
   get isClimbing(): boolean { return !!this.climbing; }
   get targetShip(): Ship | null { return this.target?.ship ?? null; }
   get targetDeck(): DeckGround | null { return this.target?.deck ?? null; }
@@ -151,7 +155,7 @@ export class DockingSystem {
     for (const p of this.pierLines()) {
       const raw = pickBerth(p, { x: s.x, z: s.z, heading: s.heading, speed: s.speed, L: s.cls.L, W: s.cls.W });
       if (!raw) continue;
-      const key = `${p.id}|${raw.side}|${raw.dir}|${s.cls.id}`;
+      const key = `${p.id}|${raw.side}|${raw.dir}|${s.cls.id}|${s.model.entry ? 'gm' : ''}`;
       let b = this.berthCache.get(key);
       if (b === undefined) { b = this.searchBerth(p, raw.side, raw.dir); this.berthCache.set(key, b); }
       if (b) return b;
@@ -203,6 +207,8 @@ export class DockingSystem {
   private searchBerth(p: PierLine, side: 1 | -1, dir: 1 | -1): Berth | null {
     const s = this.ship, len = pierAxes(p).len, L = s.cls.L;
     const g = deckGates(s.model, L);
+    // 4.9.8c-2 Gold-Master: Rumpf ganz längsseits (Bugende an der Stegspitze), aber nur mit `GM_KEEL.air` sichtbarem Wasser unter dem flachen Kiel
+    const depth = s.model.entry && this.host.floorDepth ? this.host.floorDepth : null;
     let best: Berth | null = null, bestCost = Infinity;
     // erst mit viel Platz zum Ablegen (Rumpf mindestens 30 m vom Strand), dann knapper; Gangway-Landestelle möglichst weit vorn am Steg
     for (const margin of [30, 20, 12, 0.4]) {
@@ -210,10 +216,11 @@ export class DockingSystem {
       for (let u = -L / 2; u <= len + L / 2; u += 1.5) {
         const top = u + dir * gz;
         if (top < 2 || top > len - 2) continue;
-        const cost = Math.abs(top - (len - 4)) + 0.15 * Math.abs(u - (len - 4));
+        const cost = depth ? Math.abs(u - (len - L / 2)) : Math.abs(top - (len - 4)) + 0.15 * Math.abs(u - (len - 4));
         if (cost >= bestCost) continue;
         const pose = berthPose(p, side, u, dir, s.cls.W);
         const b: Berth = { pierId: p.id, side, u, dir, x: pose.x, z: pose.z, heading: pose.heading, gz };
+        if (depth && gmKeelAir(pose, s.cls, depth) < GM_KEEL.air) continue;
         if (!this.clear(b, margin)) continue;
         best = b; bestCost = cost;
       }

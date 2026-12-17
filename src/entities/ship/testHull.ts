@@ -214,6 +214,39 @@ export function buildTestInterior(lo: LowerDeck, D: number, sockets: HoleSocket[
 }
 
 /**
+ * 4.9.8c-2 Gold-Master: nur die Bilge über dem Grundriss des Unterdecks (Boden, Verkleidung, Balken, Treppe und Säulen gehören zum Modell);
+ * gleiche Laufzeit-Daten wie der Prüfrumpf, damit `updateTestHull` sie unverändert führt.
+ */
+export function buildBilgeOnly(lo: LowerDeck, D: number, bilgeMat: Material): { group: Group; view: TestHullView } {
+  const group = new Group();
+  group.name = 'bilge';
+  const zc = (lo.z0 + lo.z1) / 2;
+  const bilge = new Mesh(flat(outline(lo, 0, zc)), bilgeMat);
+  bilge.userData.noOutline = true;
+  bilge.castShadow = false; bilge.receiveShadow = false;
+  bilge.position.set(0, D + lo.drop, zc);
+  bilge.visible = false;
+  bilge.name = 'bilge';
+  group.add(bilge);
+  const halfW = Math.max(...lo.half), halfL = (lo.z1 - lo.z0) / 2;
+  return { group, view: { lower: lo, D, bilge, bz: zc, halfW, halfL, slosh: { ar: 0, vr: 0, ap: 0, vp: 0 }, shown: 0 } };
+}
+
+/** 4.9.8c-2: Abstand des höchsten Bilge-Punkts zur Unterdeck-Decke (m) */
+export const BILGE_HEAD = 0.4;
+
+/**
+ * 4.9.8c-2: Höhe des Bilge-Spiegels über dem Hauptdeck an (lx, lz) im Schiffsraum, null ohne sichtbares Wasser. Ebene durch die Mitte mit der Normalen
+ * Rx · Rz · (0, 1, 0) = (−sin z, cos z · cos x, cos z · sin x) der Drehung XYZ.
+ */
+export function bilgeSurfaceAt(v: TestHullView, lx: number, lz: number): number | null {
+  const b = v.bilge;
+  if (!b.visible) return null;
+  const ax = b.rotation.x, az = b.rotation.z, nx = -Math.sin(az), ny = Math.cos(az) * Math.cos(ax), nz = Math.cos(az) * Math.sin(ax);
+  return b.position.y - v.D - (nx * lx + nz * (lz - v.bz)) / ny;
+}
+
+/**
  * Bilge je Bild: Stand (0 … 1) folgt dem Ziel in ~1 s, Schwappen über `stepSlosh` gegen Rollen/Stampfen der gezeichneten Lage. Die Neigung
  * bleibt so klein, dass der Spiegel nie durch die Decke ins Hauptdeck sticht (darunter verdeckt der Boden ihn von selbst).
  */
@@ -226,9 +259,16 @@ export function updateTestHull(v: TestHullView, level: number, roll: number, pit
   b.visible = v.shown > 0.004;
   if (!b.visible) return;
   const ly = bilgeLevelY(v.lower.drop, v.lower.ceil, v.shown);
-  const room = Math.max(0, v.lower.ceil - 0.05 - ly);
+  // 4.9.8c-2: höchster Punkt bis 40 cm unter der Decke – die Kamera (Raumdecke 15 cm darunter) bleibt immer 25 cm über dem Spiegel
+  // (im Orkan stampfte die Fregatte 8,5°, das Wasser lief achtern bis unter die Decke und die Kamera stand darin)
+  const room = Math.max(0, v.lower.ceil - BILGE_HEAD - ly);
   const aw = Math.atan(room / Math.max(0.5, v.halfW)), al = Math.atan(room / Math.max(0.5, v.halfL));
   b.position.y = v.D + ly;
-  b.rotation.set(Math.max(-al, Math.min(al, v.slosh.ap)), 0, Math.max(-aw, Math.min(aw, v.slosh.ar)));
+  let ax = Math.max(-al, Math.min(al, v.slosh.ap)), az = Math.max(-aw, Math.min(aw, v.slosh.ar));
+  // 4.9.8c-2: an den Ecken addieren sich Längs- und Querneigung (Orkan im Gold-Master-Unterdeck: bis 38 cm durch die Decke) – zusammen höchstens
+  // der Raum bis zur Decke (Hebel der Tangenten ≥ Hebel der Drehung XYZ, also sicher)
+  const rise = v.halfL * Math.abs(Math.tan(ax)) + v.halfW * Math.abs(Math.tan(az));
+  if (rise > room) { const k = room / rise; ax = Math.atan(Math.tan(ax) * k); az = Math.atan(Math.tan(az) * k); }
+  b.rotation.set(ax, 0, az);
 }
 

@@ -49,7 +49,8 @@ export default defineConfig({
         // 4.9.6d: Hafen-Modelle und -Texturen von Ankerglück (rund 20 MB) laden nach dem Hauptmenü (`world/harbor496d.ts`), nie im Vorab-Paket
         // 4.9.8b-MemOpt: die Kopien von Draco und Basis, die three.js über `new URL(…, import.meta.url)` ins Bündel zieht, braucht das Vorab-Paket
         // nicht (Draco läuft über libs/draco, Basis nur bei einer KTX2-Datei)
-        globIgnores: ['**/assets/draco_*', '**/assets/basis_transcoder-*', '**/audio/**', '**/models/gear/**', '**/models/vfx/vfx_sabre_flurry_arcs.glb', '**/assets/characters/**', '**/assets/world/harbor_496d/**'],
+        // 4.9.8c-2: Gold-Master-Schiffe (`assets/ships/`, 3,6 / 10,7 MB je Klasse) laden auf Abruf über den Pool `ship:<klasse>`
+        globIgnores: ['**/assets/draco_*', '**/assets/basis_transcoder-*', '**/audio/**', '**/models/gear/**', '**/models/vfx/vfx_sabre_flurry_arcs.glb', '**/assets/characters/**', '**/assets/world/harbor_496d/**', '**/assets/ships/**'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         // Klangdateien (Musik, Effekte, Stimmen: rund 30 MB Ogg) gehören nicht ins Offline-Paket, werden aber beim ersten Hören zwischengespeichert;
         // ohne Datei spielt die prozedurale Synthese. Das Manifest wird bei jedem Start im Hintergrund aufgefrischt.
@@ -76,6 +77,12 @@ export default defineConfig({
           urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/assets/world/harbor_496d/'),
           handler: 'CacheFirst',
           options: { cacheName: 'sturmkrone-harbor', expiration: { maxEntries: 64 }, cacheableResponse: { statuses: [200] } },
+        }, {
+          // 4.9.8c-2: Gold-Master-Schiffe laden erst auf Abruf (eigenes Schiff der Klasse oder eins in der Nähe) – nie im Vorab-Paket,
+          // beim ersten Laden zwischengespeichert
+          urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/assets/ships/'),
+          handler: 'CacheFirst',
+          options: { cacheName: 'sturmkrone-ships', expiration: { maxEntries: 16 }, cacheableResponse: { statuses: [200] } },
         }],
       },
     }),

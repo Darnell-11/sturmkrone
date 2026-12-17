@@ -2,12 +2,14 @@
 //   dedup → weld → prune → Draco-Geometrie → verlustarme WebP-Texturen (Zielauflösung 4K / 2K / 1K, nur verkleinern).
 // Aufruf:
 //   node tools/ships/optimize_glb.mjs <eingabe.glb> <ausgabe.glb> [--res 4k|2k|1k|<px>] [--quality 90] [--normal-quality 96]
-//        [--keep-attributes] [--no-draco] [--no-weld] [--json]
+//        [--aux-res 1k] [--keep-attributes] [--keep-materials] [--no-draco] [--no-weld] [--json]
+// --keep-materials: gleiche Materialien NICHT zusammenlegen (die Namen tragen Rollen, z. B. gm_wood / gm_deck / gm_gold)
+// --aux-res: eigene Zielauflösung für Normal-, ORM- und Verdeckungskarten (Standard = --res); die Farbkarte folgt --res.
 // Nur Werkzeug (devDependencies: @gltf-transform/*, draco3dgltf, sharp) – nichts davon landet im Spiel-Bündel.
 // Normalkarten bekommen eine höhere Qualität (Feinstruktur), alle anderen Karten --quality. Gibt eine Bilanz aus
 // (Bytes, Dreiecke, Texturen vorher/nachher); mit --json als eine JSON-Zeile (für Prüfskripte).
 import { statSync } from 'node:fs';
-import { NodeIO } from '@gltf-transform/core';
+import { NodeIO, PropertyType } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, draco, prune, textureCompress, weld } from '@gltf-transform/functions';
 import draco3d from 'draco3dgltf';
@@ -16,14 +18,16 @@ import sharp from 'sharp';
 const RES = { '4k': 4096, '2k': 2048, '1k': 1024, '512': 512 };
 
 export function parseArgs(argv) {
-  const o = { input: '', output: '', res: 2048, quality: 90, normalQuality: 96, keepAttributes: false, draco: true, weld: true, json: false };
+  const o = { input: '', output: '', res: 2048, auxRes: 0, quality: 90, normalQuality: 96, keepAttributes: false, keepMaterials: false, draco: true, weld: true, json: false };
   const pos = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--res') { const v = String(argv[++i] ?? '').toLowerCase(); o.res = RES[v] ?? Number(v); }
+    else if (a === '--aux-res') { const v = String(argv[++i] ?? '').toLowerCase(); o.auxRes = RES[v] ?? Number(v); }
     else if (a === '--quality') o.quality = Number(argv[++i]);
     else if (a === '--normal-quality') o.normalQuality = Number(argv[++i]);
     else if (a === '--keep-attributes') o.keepAttributes = true;
+    else if (a === '--keep-materials') o.keepMaterials = true;
     else if (a === '--no-draco') o.draco = false;
     else if (a === '--no-weld') o.weld = false;
     else if (a === '--json') o.json = true;
@@ -32,6 +36,8 @@ export function parseArgs(argv) {
   [o.input, o.output] = pos;
   if (!o.input || !o.output) throw new Error('Aufruf: node tools/ships/optimize_glb.mjs <eingabe.glb> <ausgabe.glb> [--res 4k|2k|1k]');
   if (!(o.res >= 64 && o.res <= 8192)) throw new Error('--res muss 4k, 2k, 1k oder eine Pixelzahl 64 … 8192 sein');
+  if (!o.auxRes) o.auxRes = o.res;
+  if (!(o.auxRes >= 4 && o.auxRes <= 8192)) throw new Error('--aux-res muss 4k, 2k, 1k oder eine Pixelzahl sein');
   if (!(o.quality > 0 && o.quality <= 100) || !(o.normalQuality > 0 && o.normalQuality <= 100)) throw new Error('--quality 1 … 100');
   return o;
 }
@@ -61,15 +67,17 @@ export async function optimizeGlb(opts) {
   const before = statSync(opts.input).size;
   const doc = await io.read(opts.input);
   const s0 = stats(doc);
-  const steps = [dedup()];
+  const steps = [opts.keepMaterials ? dedup({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.MESH, PropertyType.TEXTURE] }) : dedup()];
   if (opts.weld) steps.push(weld());
   steps.push(prune({ keepAttributes: opts.keepAttributes }));
   await doc.transform(...steps);
   const resize = [opts.res, opts.res];
-  // Normalkarten getrennt und feiner (Fugen und Maserung sollen nicht verwaschen)
+  const aux = [opts.auxRes ?? opts.res, opts.auxRes ?? opts.res];
+  // Normalkarten getrennt und feiner (Fugen und Maserung sollen nicht verwaschen); ORM/Verdeckung mit der Hilfs-Auflösung
   await doc.transform(
-    textureCompress({ encoder: sharp, targetFormat: 'webp', resize, quality: opts.normalQuality, slots: /^normalTexture$/ }),
-    textureCompress({ encoder: sharp, targetFormat: 'webp', resize, quality: opts.quality, slots: /^(?!normalTexture$).*$/ }),
+    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: aux, quality: opts.normalQuality, slots: /^normalTexture$/ }),
+    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: aux, quality: opts.quality, slots: /^(metallicRoughnessTexture|occlusionTexture)$/ }),
+    textureCompress({ encoder: sharp, targetFormat: 'webp', resize, quality: opts.quality, slots: /^(?!normalTexture$|metallicRoughnessTexture$|occlusionTexture$).*$/ }),
   );
   if (opts.draco) await doc.transform(draco({ method: 'edgebreaker', quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 12, quantizeColor: 8 }));
   await io.write(opts.output, doc);

@@ -23,6 +23,34 @@ export const BERTH = {
   reach: 260,
 } as const;
 
+/**
+ * 4.9.8c-2 Gold-Master am Steg: der Kielbalken ragt `bar` unter die Rumpflinie (`keelDraftOf`), mit Hacke und Vorfuß reicht er über `flat` · L/2
+ * (gemessen am Modell: −1,643 m von z −17,3 bis +16, danach laufen die Steven hoch). Geprüft wird die volle Kieltiefe auf der Mittellinie und
+ * `side` · W seitlich davon (die Bilge liegt flacher – sicher abgeschätzt). Liegeplätze werden längs des Stegs gesucht (Rumpf ganz längsseits, Bug an
+ * der Spitze), aber nur dort, wo überall `air` m sichtbares Wasser bleiben – das schließt den Hafen-Seegang am Liegeplatz ein (gemessen 0,4 m
+ * Eintauchen bei klarem Wetter).
+ */
+export const GM_KEEL = { bar: 0.26, flat: 0.95, side: 0.2, air: 1.0, step: 2 } as const;
+
+/** Tiefster Punkt des Gold-Master-Kiels unter der Wasserlinie (m) */
+export function gmKeelDepth(c: { L: number; decks: number }): number { return keelDraftOf(c) + GM_KEEL.bar; }
+
+/**
+ * Kleinste Luft (m) zwischen flachem Kiel und sichtbarem Hafenboden für eine Lage (Mitte, Kurs; Bug = (sin h, cos h)). `depthAt(x, z)` = sichtbare
+ * Wassertiefe (`visibleSeaDepth`). Negativ = der Kiel stäke im Grund.
+ */
+export function gmKeelAir(pose: { x: number; z: number; heading: number }, c: { L: number; W: number; decks: number }, depthAt: (x: number, z: number) => number): number {
+  const fx = Math.sin(pose.heading), fz = Math.cos(pose.heading), half = (c.L / 2) * GM_KEEL.flat, keel = gmKeelDepth(c), lat = c.W * GM_KEEL.side;
+  // gleichmäßig von Ende zu Ende (beide Enden immer dabei, Bug und Heck gleich behandelt), Mittellinie und beide Seiten
+  const n = Math.max(1, Math.ceil((2 * half) / GM_KEEL.step));
+  let air = Infinity;
+  for (let i = 0; i <= n; i++) {
+    const lz = -half + (2 * half * i) / n;
+    for (const k of [0, -1, 1]) air = Math.min(air, depthAt(pose.x + fx * lz + fz * k * lat, pose.z + fz * lz - fx * k * lat) - keel);
+  }
+  return air;
+}
+
 export type BerthMode = 'steg' | 'reede';
 
 /** Am Steg oder auf der Reede? (Länge UND Kiel gegen die flachste sichtbare Tiefe am Liegeplatz) */

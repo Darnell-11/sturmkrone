@@ -14,7 +14,7 @@
 //   Grafikkarte, und beide Hälften luden sie im nächsten Bild neu hoch.
 import { Box3, BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Vector3, type Object3D, type ShaderMaterial } from 'three';
 import { addOutlines } from '../../render/outline';
-import { releaseIndexOnly } from '../../render/dispose';
+import { releaseIndexOnly, sharesAttributes } from '../../render/dispose';
 import type { ShipCut } from '../../data/actionKit';
 
 export type { ShipCut };
@@ -139,6 +139,8 @@ function makeHalf(g: BufferGeometry, src: Uint32Array, n: number, big: boolean):
   const arr = big ? new Uint32Array(n) : new Uint16Array(n);
   arr.set(src.subarray(0, n));
   h.setIndex(new BufferAttribute(arr, 1));
+  // geteilte Eckpunkt-Puffer (Gold-Master): beim Abbau nur den eigenen Index freigeben
+  if (sharesAttributes(g)) h.userData.attrsShared = true;
   h.boundingBox = null;
   if (!g.boundingSphere) g.computeBoundingSphere();
   h.boundingSphere = g.boundingSphere!.clone();

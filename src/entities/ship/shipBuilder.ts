@@ -57,7 +57,10 @@ import { addBelt, addBoardedPort, addGunRing, addIronwork, addPatches, addPortLi
 import { deckGates } from '../../world/docking';
 import { holeSockets, lowerDeckFloorOf, lowerDeckLayout, STAIR_RUN, type LowerDeck } from '../../data/shipSockets';
 import { bilgeMaterial } from '../../world/fountain';
-import { buildTestInterior, hatchSpot, lowerPillars, TEST_HULL, type TestHullView } from './testHull';
+import { buildBilgeOnly, buildTestInterior, hatchSpot, lowerPillars, TEST_HULL, type TestHullView } from './testHull';
+import { gmBulwarkInner, gmOuterTop, gmRailY, gmUpperX, goldMasterLayout, hasGoldMaster } from '../../data/shipGoldMaster';
+import { peekGoldMaster } from './goldMasterModel';
+import { GM_LID_OPEN, GM_LOD, lidKey, placeGoldMaster } from './goldMasterShip';
 
 /** Anfang des Vorderkastells als Anteil der halben Länge (t = 2·z / L) */
 const FORE_T0 = 0.46;
@@ -93,7 +96,7 @@ export interface ShipModel {
   /** Vorderkastell (begehbares Vordeck bis zum Bug, Treppen an der Rückwand), null = keins */
   fore: { z0: number; z1: number; top: number; stairX: number[]; stairW: number; stairLen: number } | null;
   /** Obere Mastteile samt Rahen, Korb und Segeln je Mast (eigene Gruppe, Ursprung 0): knicken in der Enterphase an der Höhe `pivotY` um */
-  masts: { up: Group; z: number; pivotY: number }[];
+  masts: { up: Group; z: number; pivotY: number; pivotZ?: number }[];
   /** Takelage (Linien), fällt mit geknickten Masten weg */
   rigging: LineSegments;
   /** Rumpf (Verkohlen durch Ultimates, 4.6D: bekommt dann eine eigene Materialkopie) */
@@ -117,6 +120,10 @@ export interface ShipModel {
   lower?: LowerDeck | null;
   /** 4.9.8c-1: Laufzeit-Teil des Prüfrumpfs (Bilge) */
   testHull?: TestHullView | null;
+  /** 4.9.8c-2 Gold-Master: feste Fallreep-Pforte (einziger Zugang an Deck) */
+  entry?: { z: number; half: number } | null;
+  /** 4.9.8c-2 Gold-Master: Nah- und Fern-Stufe des Modells (Umschalten mit Abstand: weg ab `lodFar`, zurück unter `lodNear`) */
+  gm?: { near: Object3D[]; far: Mesh[]; lodNear: number; lodFar: number } | null;
 }
 
 // Grundriss je Klasse (`HULL_VARIANTS`, `widthWith`): seit 4.9.8c-1 rein in entities/ship/hullMath.ts
@@ -217,6 +224,8 @@ function figurehead(id: FigureheadId, scale: number): Group {
 
 // ---------- Bausteine für Details (geteilte Netze, werden zu je einem Netz pro Material verschmolzen) ----------
 const _up = new Vector3(0, 1, 0), _dir = new Vector3(), _q = new Quaternion();
+/** 4.9.8c-2: Grate der Oberlicht-Pyramide (Ausrichtung beim Bau, keine Speicheranforderung je Grat) */
+const _ribZ = new Vector3(0, 0, 1), _ribDir = new Vector3();
 // Metalle aus der PBR-Schmiede (4.4A): gehämmerter Kanonenstahl für Eisen und Bronze, gebürstetes Messing für Gold
 const IRON = () => toon({ color: '#4A3326', spec: 0.9, metalness: 0.85, roughness: 0.78, forge: 'kanonenstahl' });
 /** 4.7D: veredelte Oberflächen der Schwarzen Krone (Rezepte aus graphics/pbrMaterialForge.ts) */
@@ -421,15 +430,21 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // Rumpf-Stufe: Holzton (1 ausgeblichen … 5 Ebenholz, die gewählte Farbe bleibt Grundton) und Rauheit des Holzes
   const hullLook: ShipLook = { ...look, hull: tierHullColor(look.hull, evo.hullTier) };
   // 4.9.8c-1: Zwei-Deck-Prüfrumpf nur mit `?testrumpf` und nur am Spielerschiff ab zwei Decks
-  const testHullOn = TEST_HULL.on && hero && c.decks >= 2;
+  const testHullOn = TEST_HULL.on && hero && c.decks >= 2 && !hasGoldMaster(c.id);
   let lowerDeck: LowerDeck | null = null;
   let testView: TestHullView | null = null;
   // Planken aus der PBR-Schmiede (4.4A): Albedo, Normalkarte und ORM je Güte (1–2 verwittert, 3 geölt, 4–5 seidenmatt); gleiche UV-Kachel wie zuvor (4 m × 1,8 m,
   // acht Gänge). Die Rauheit der Stufe skaliert die Karte, die Rumpffarbe kommt weiter aus den Eckpunktfarben.
   const hullForge = forgeSet(hullForgeKind(evo.hullTier));
   const hullMat = toon({ color: 0xffffff, vertexColors: true, map: hullForge.albedo, side: DoubleSide, roughness: Math.min(1.6, vis.hull.roughness / hullForge.recipe.rough), normalMap: hullForge.normal, normalScale: 1, roughnessMap: hullForge.orm, aoMap: hullForge.orm, aoMapIntensity: 0.85 });
-  const hull = new Mesh(hullGeometry2(c, D, hullLook, { widthAt, sheerAt, rakeAt }), hullMat);
-  group.add(hull);
+  // 4.9.8c-2: Gold-Master-Rumpf aus Blender (Schiffs-Pool `ship:<klasse>`, goldMasterModel.ts): ersetzt Rumpf, Decks, Kastelle, Reling, Galerien, Bug,
+  // Beschläge und Unterdeck vollständig; Masten, Segel, Takelage, Kanonen, Laternen, Flaggen und Möbel stehen an den Punkten seines Layouts.
+  // Solange das Modell nicht geladen ist (Warmstart, Hafen, Ablehnung über dem Speicher-Deckel), entsteht der prozedurale Rumpf wie bisher.
+  const gmAsset = hasGoldMaster(c.id) ? peekGoldMaster(c.id) : null;
+  const GL = gmAsset ? goldMasterLayout(c) : null;
+  const gmp = gmAsset && GL ? placeGoldMaster(gmAsset, look, evo.hullTier, group, GLOW_WINDOW) : null;
+  const hull = gmp ? gmp.hull : new Mesh(hullGeometry2(c, D, hullLook, { widthAt, sheerAt, rakeAt }), hullMat);
+  if (!gmp) group.add(hull);
 
   // Deck
   const deckShape = new Shape();
@@ -443,11 +458,25 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // Deckplanken: warmes, verwittertes Eichenholz mit dunklen Teerfugen (Textur trägt die Farbe, das Material färbt nur leicht und dunkelt bei
   // Nässe ab). Relief und Rauheit schwach (Normalkarte aus der Textur), damit nichts glitzert; Rauheit 0,68 bis 0,85. Pfützen nur sehr zurückhaltend.
   const deckBase = new Color('#F2E4CE');
-  const deckMat = toon({ color: deckBase, side: DoubleSide, map: deckTex, unique: true, puddles: 0.3, deck: 1, ...deckKit.pbr });
-  const deck = new Mesh(deckGeo, deckMat);
-  deck.position.y = D - 0.05;
-  deck.userData.noOutline = true;
-  group.add(deck);
+  if (gmp && GL) {
+    deckBase.setRGB(1, 1, 1);
+    // Gold-Master: feste Hindernisse an Deck (Masten, Nagelbank, Spill, Geschütze) und das Unterdeck aus dem Layout; die Säulen des Unterdecks
+    // stehen dort, wo der geneigte Mast in halber Raumhöhe durchgeht
+    for (const b of GL.blockers) block(b.cx, b.cz, b.hx, b.hz);
+    const lo = GL.lower, yMid = D + (lo.drop + lo.ceil) / 2;
+    lowerDeck = {
+      ...lo, half: lo.half.slice(), stair: { ...lo.stair }, grating: { ...lo.grating },
+      pillars: (lo.pillars ?? []).map((q) => { const m = GL.masts.find((mm) => Math.abs(mm.z - q.z) < 1e-3); return { x: q.x, z: q.z + (D - yMid) * Math.sin(m?.rake ?? 0), r: 0.36 }; }),
+    } as LowerDeck;
+  }
+  const deckMat = gmp ? gmp.deckMat : toon({ color: deckBase, side: DoubleSide, map: deckTex, unique: true, puddles: 0.3, deck: 1, ...deckKit.pbr });
+  const deck = gmp ? gmp.deckMesh : new Mesh(deckGeo, deckMat);
+  if (gmp) deckGeo.dispose();
+  else {
+    deck.position.y = D - 0.05;
+    deck.userData.noOutline = true;
+    group.add(deck);
+  }
   const wood = toon({ color: '#7A5030', map: planksTex });
   const darkWood = toon('#4A2E1A');
   const gold = toon({ color: '#E3B04B', spec: 0.9, forge: 'messing' });
@@ -458,14 +487,17 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     sheer: (z) => sheerAt(z / (c.L / 2), c.L),
     mats: { iron: IRON(), copper: COPPER(), gold, darkWood, wood },
   };
-  if (vis.hull.patches) addPatches(evoCtx);
-  if (vis.hull.bands) addIronwork(evoCtx);
-  else if (vis.hull.reinforced) addIronwork(evoCtx);
-  addBelt(evoCtx);
-  addRam(evoCtx);
+  // Gold-Master: Beschläge, Gürtel und Bug sind Teil des Modells (Anbauten des prozeduralen Rumpfs säßen neben der Bordwand)
+  if (!gmp) {
+    if (vis.hull.patches) addPatches(evoCtx);
+    if (vis.hull.bands) addIronwork(evoCtx);
+    else if (vis.hull.reinforced) addIronwork(evoCtx);
+    addBelt(evoCtx);
+    addRam(evoCtx);
+  }
   // Reling: Handlauf, Zwischenholm, Pfosten, Docken (gedrechselte Stäbe) und Handlauf-Kappen; Heckreling und Bugreling schließen sie ringsum
-  const railParts: ShipModel['railParts'] = [];
-  {
+  const railParts: ShipModel['railParts'] = gmp ? gmp.gates.map((q) => ({ m: q.m, x: q.x, z: q.z })) : [];
+  if (!gmp) {
     const RN = 18;
     const railMat = darkWood;
     const rpFull: { x: number; y: number; z: number }[] = [];
@@ -551,7 +583,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const xOut = (z: number) => halfWidth(z) * 0.9;
   const xIn = (z: number) => Math.max(0.3, halfWidth(z) * 0.9 - wallT);
   const zA = castleZ0 + wallT, zB = castleZ1 - wallT;
-  {
+  if (!gmp) {
     const ring = new Shape();
     let started = false;
     const to = (x: number, z: number) => { if (started) ring.lineTo(x, -z); else { ring.moveTo(x, -z); started = true; } };
@@ -571,11 +603,13 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     // Sturz über der Tür
     put(group, box(doorWC + 0.04, castleH - doorHC, wallT + 0.02), wood, 0, D + doorHC + (castleH - doorHC) / 2, castleZ1 - wallT / 2);
   }
-  const castleTop = new Mesh(new ExtrudeGeometry(cs, { depth: 0.14, bevelEnabled: false }).rotateX(-Math.PI / 2), toon({ color: deckBase, map: deckTex, unique: true, puddles: 0.3, deck: 1, ...deckKit.pbr }));
-  castleTop.position.y = D + castleH;
-  castleTop.scale.set(1.06, 1, 1.02);
-  group.add(castleTop);
-  keepExtra.push(castleTop);
+  const castleTop = gmp ? null : new Mesh(new ExtrudeGeometry(cs, { depth: 0.14, bevelEnabled: false }).rotateX(-Math.PI / 2), toon({ color: deckBase, map: deckTex, unique: true, puddles: 0.3, deck: 1, ...deckKit.pbr }));
+  if (castleTop) {
+    castleTop.position.y = D + castleH;
+    castleTop.scale.set(1.06, 1, 1.02);
+    group.add(castleTop);
+    keepExtra.push(castleTop);
+  }
   // Zierleiste etwas größer in allen Richtungen: gleiche Flächen wie der Kastell-Körper flackerten (Tiefenkonflikt)
   const ts = new Shape();
   for (let i = 0; i <= CN; i++) { const z = castleZ0 - 0.07 + (i / CN) * (sternLen + 0.14); const x = halfWidth(z) * 0.9 * 1.035 + 0.04; if (i === 0) ts.moveTo(x, -z); else ts.lineTo(x, -z); }
@@ -589,23 +623,25 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     for (const p of rearArc(0, 0.995)) hole.lineTo(p.x, -p.z);
     ts.holes.push(hole);
   }
-  const trim = new Mesh(new ExtrudeGeometry(ts, { depth: 0.12, bevelEnabled: false }).rotateX(-Math.PI / 2), gold);
-  trim.position.y = D + castleH * 0.86;
-  group.add(trim);
+  if (!gmp) {
+    const trim = new Mesh(new ExtrudeGeometry(ts, { depth: 0.12, bevelEnabled: false }).rotateX(-Math.PI / 2), gold);
+    trim.position.y = D + castleH * 0.86;
+    group.add(trim);
+  }
   yield;
   // ---- Treppe(n) zum Achterdeck, Kapitänskajüte und Reling rund um das Achterdeck ----
   const topY = castleH + 0.14;
   const xfront = halfWidth(castleZ1) * 0.9 * 1.04;
-  const stairW = Math.min(2.4, 0.9 + c.W * 0.075);
+  const stairW = GL ? GL.quarter.stairW : Math.min(2.4, 0.9 + c.W * 0.075);
   const stairLen = topY / 0.58;
   // Das größte Schiff bekommt eine Doppeltreppe (beidseits der Kajütentür), alle anderen eine Treppe an Steuerbord
   // Das größte Schiff: Doppeltreppe wie ein Prunkaufgang – oben liegen die Läufe beidseits der Kajütentür, unten schwingen sie in
   // einer Trompetenkurve nach außen und enden in runden Antrittsstufen mit Schnecken
   const doorW = Math.min(1.7, 0.95 + c.W * 0.035);
   const grand = c.L >= 70;
-  const stairX = grand ? [-1, 1].map((sd) => sd * (doorW / 2 + 0.95 + stairW / 2)) : [-(xfront - stairW / 2 - 0.35)];
+  const stairX = GL ? GL.quarter.stairX.slice() : grand ? [-1, 1].map((sd) => sd * (doorW / 2 + 0.95 + stairW / 2)) : [-(xfront - stairW / 2 - 0.35)];
   const doorLamps: number[][] = [];
-  const flare = grand ? Math.max(0, Math.min(3.6, halfWidth(castleZ1 + stairLen) * 0.8 - (doorW / 2 + 0.95 + stairW / 2) - stairW / 2 - 0.2)) : 0;
+  const flare = GL ? 0 : grand ? Math.max(0, Math.min(3.6, halfWidth(castleZ1 + stairLen) * 0.8 - (doorW / 2 + 0.95 + stairW / 2) - stairW / 2 - 0.2)) : 0;
   /** Mittellinie einer Treppe an Position t (0 unten … 1 oben): sanft nach außen ausschwingend */
   const stairXc = (xs: number, t: number) => xs + Math.sign(xs) * flare * (1 - t) * (1 - t);
   /** Querrichtung (Einheitsvektor in x/z, senkrecht zur Lauflinie) bei t */
@@ -613,7 +649,12 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     const dx = -2 * Math.sign(xs) * flare * (1 - t), dz = -stairLen, l = Math.hypot(dx, dz);
     return { nx: -dz / l, nz: dx / l, yaw: Math.atan2(dx, dz) };
   };
-  {
+  // Gold-Master: Treppen, Tür und Reling des Achterdecks sind Teil des Modells; nur die Wandlaternen neben der Tür setzt der Bau
+  if (GL) {
+    const dh = Math.min(2.3, castleH * 0.8), zd = castleZ1 + 0.03;
+    doorLamps.push([-(GL.quarter.doorHalf + 0.45), D + dh * 0.78, zd + 0.25], [GL.quarter.doorHalf + 0.45, D + dh * 0.78, zd + 0.25]);
+  }
+  if (!GL) {
     const treadMat = toon({ color: '#A67C4E', roughness: 0.85 });
     const riserMat = toon({ color: '#5E3A22', roughness: 0.9 });
     const zBot = castleZ1 + stairLen;
@@ -694,7 +735,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     transomWin = tw;
     doorLamps.push([-(dw / 2 + 0.45), D + dh * 0.78, zd + 0.25], [dw / 2 + 0.45, D + dh * 0.78, zd + 0.25]);
   }
-  {
+  if (!GL) {
     const ry = D + topY;
     const x0 = (z: number) => halfWidth(z) * 0.9 * 1.04;
     const zs = [castleZ0 + 0.1, (castleZ0 + castleZ1) / 2, castleZ1 - 0.1];
@@ -821,12 +862,25 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     }
     return { ww, hh, n, span, centers, arch };
   }
-  const gal = buildSternGallery();
+  // Gold-Master: Heckgalerie samt Fenstern ist Teil des Modells; die Hecklaternen hängen an seinen Punkten (Anzahl nach Rumpf-Stufe)
+  const gal = GL ? null : buildSternGallery();
+  // Gold-Master: die beiden seitlichen Hecklaternen hängen immer (siehe Laternen), die mittlere ab Rumpf-Stufe mit Hecklaternen; alle an den Armen des Modells
+  if (GL && vis.hull.sternLamps > 0) { const p = GL.points.sternLamps[0]; sternLampSpots.push([p[0], p[1] - 0.2, p[2], 0.9]); }
   yield;
   // Vorderkastell (ab Brigg): begehbares Vordeck bis in die Bugspitze. Zwei Treppen beidseits der Doppeltür an der Rückwand führen hinauf;
   // oben Plankendeck, Reling rundum, Goldleisten, Buggeschütze (ab Korvette), Poller und Tauwerk
   let fore: { z0: number; z1: number; top: number; stairX: number[]; stairW: number; stairLen: number } | null = null;
-  if (c.L > 20) {
+  if (GL) {
+    // Gold-Master-Back: Treppen, Schott und Reling sind Teil des Modells; hier nur die festen Grenzen beim Laufen (Wangen, Schott mit Lücken, Beting)
+    const F = GL.fore, zb = F.z0 - F.stairLen;
+    for (const xs of F.stairX) for (const e of [-1, 1]) block(xs + e * (F.stairW / 2 + 0.04), zb + F.stairLen / 2, 0.06, F.stairLen / 2);
+    const gaps = F.stairX.map((xs) => [xs - F.stairW / 2, xs + F.stairW / 2]).sort((p2, q2) => p2[0] - q2[0]);
+    let cur = -c.L;
+    for (const g2 of gaps) { if (g2[0] > cur) block((cur + g2[0]) / 2, F.z0, (g2[0] - cur) / 2, 0.07); cur = g2[1]; }
+    if (c.L > cur) block((cur + c.L) / 2, F.z0, (c.L - cur) / 2, 0.07);
+    block(0, 16.6, 0.8, 0.2);
+    fore = { z0: F.z0, z1: F.z1, top: F.top, stairX: F.stairX.slice(), stairW: F.stairW, stairLen: F.stairLen };
+  } else if (c.L > 20) {
     const f0 = FORE_T0 * c.L / 2;
     const fh = 0.9 + c.decks * 0.2;
     const topF = fh + 0.12;
@@ -990,10 +1044,12 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     const mg = mergeGeometries(parts, false);
     if (mg) { const wm = new Mesh(mg, wood); wm.userData.wheelMesh = true; wheel.add(wm); }
   }
-  wheel.position.set(0, helm.y + 0.88, helm.z + 0.5);
+  // Gold-Master: das Rad steht auf dem 5 cm hohen Steuerpodest des Modells
+  const podium = GL ? 0.05 : 0;
+  wheel.position.set(0, helm.y + 0.88 + podium, helm.z + 0.5);
   wheel.scale.setScalar(0.85);
   const stand = new Mesh(new BoxGeometry(0.15, 1, 0.15), darkWood);
-  stand.position.set(0, helm.y + 0.44, helm.z + 0.55);
+  stand.position.set(0, helm.y + 0.44 + podium, helm.z + 0.55);
   group.add(wheel, stand);
 
   yield;
@@ -1013,7 +1069,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   let sailSeed = 1;
   const rig: number[] = [];
   const mastTops: { z: number; h: number }[] = [];
-  const mastParts: { up: Group; z: number; pivotY: number; h: number; ext: number }[] = [];
+  const mastParts: { up: Group; hold: Group; z: number; pivotY: number; pivotZ: number; h: number; ext: number; rake: number }[] = [];
   const sv = vis.sail;
   const shroudKs = Array.from({ length: sv.shrouds }, (_, i) => i - (sv.shrouds - 1) / 2);
   const accent = look.power ? FACTIONS[look.power].palette.accent : look.flagColor;
@@ -1027,30 +1083,46 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     const h = c.mh * (mi === 0 && c.masts.length > 1 ? 0.92 : mi === c.masts.length - 1 && c.masts.length > 2 ? 0.8 : 1);
     // Untermast und schlankere Stenge darüber (statt eines dicken Pfahls)
     const ms = Math.min(sc, 3.2);
-    const lower = new Mesh(new CylinderGeometry(0.13 * ms, 0.19 * ms, h * 0.64, 10), darkWood);
-    lower.position.set(0, D + h * 0.32, z);
-    const upper = new Mesh(new CylinderGeometry(0.06 * ms, 0.1 * ms, h * 0.42, 8), darkWood);
+    // Gold-Master: Masten mit Fall (4 – 5° nach achtern, Drehpunkt in Deckshöhe über der Fischung), Untermast bis auf den Boden des Unterdecks,
+    // Stärke passend zu den Mastkragen des Modells (innen 0,33 m)
+    const gmM = GL ? GL.masts[mi] : null;
+    const th = gmM ? gmM.rake : 0, cT = Math.cos(th), sT = Math.sin(th);
+    const rkY = (y: number) => D + (y - D) * cT, rkZ = (y: number) => z - (y - D) * sT;
+    const lowY0 = gmM ? gmM.footY : D, lowY1 = D + h * 0.64;
+    const lower = new Mesh(gmM ? new CylinderGeometry(0.23, 0.31, lowY1 - lowY0, 14) : new CylinderGeometry(0.13 * ms, 0.19 * ms, h * 0.64, 10), darkWood);
+    lower.position.set(0, rkY((lowY0 + lowY1) / 2), rkZ((lowY0 + lowY1) / 2));
+    lower.rotation.x = -th;
+    const upper = new Mesh(gmM ? new CylinderGeometry(0.1, 0.17, h * 0.42, 10) : new CylinderGeometry(0.06 * ms, 0.1 * ms, h * 0.42, 8), darkWood);
     upper.position.set(0, D + h * 0.79, z);
     // der obere Teil mit Rahen, Korb und Segeln ist eine eigene Gruppe: in der Enterphase knickt er ab
     const mUp = new Group();
     group.add(mUp);
+    // Gold-Master: alles am oberen Mastteil hängt in einer Fall-Gruppe (Drehung um (0, D, z)); der Mastbruch dreht weiter `mUp` um den geneigten Drehpunkt
+    const mH = gmM ? new Group() : mUp;
+    if (gmM) {
+      mH.rotation.x = -th;
+      mH.position.set(0, D - (D * cT + z * sT), z - (-D * sT + z * cT));
+      mUp.add(mH);
+      // Mars (Plattform) über dem Untermast, Fuß der Stengewanten
+      put(group, box(2.7, 0.1, 1.9), darkWood, 0, rkY(D + h * 0.505), rkZ(D + h * 0.505), -th, 0, 0);
+    }
     // Stufe 4 – 5: Mast um eine Bramstenge verlängert (trägt das Topp-/Bramsegel)
     const ext = sv.topgallants ? h * 0.2 : 0;
-    mastParts.push({ up: mUp, z, pivotY: D + h * 0.64, h, ext });
-    if (ext) put(mUp, cyl(0.04 * ms, 0.065 * ms, ext + 0.3, 6), darkWood, 0, D + h + ext / 2 - 0.05, z);
+    mastParts.push({ up: mUp, hold: mH, z, pivotY: rkY(D + h * 0.64), pivotZ: rkZ(D + h * 0.64), h, ext, rake: th });
+    if (ext) put(mH, cyl(0.04 * ms, 0.065 * ms, ext + 0.3, 6), darkWood, 0, D + h + ext / 2 - 0.05, z);
     group.add(lower);
-    mUp.add(upper);
+    mH.add(upper);
     if (c.L < 24) block(0, z, 0.19 * ms + 0.1, 0.19 * ms + 0.1);
     const nest = new Mesh(new CylinderGeometry(0.45 * Math.min(sc, 3), 0.35 * Math.min(sc, 3), 0.4, 10), wood);
     nest.position.set(0, D + h * 0.78, z);
-    mUp.add(nest);
+    mH.add(nest);
     // Mastkorb: Reling aus Ring, Pfosten und Handlauf, goldene Kugel an der Mastspitze (große Schiffe)
     if (c.L >= 24) {
       const ns = Math.min(sc, 3), top = D + h * 0.78 + 0.2;
-      put(mUp, torus(0.5 * ns, 0.025, 14), darkWood, 0, top + 0.5, z, Math.PI / 2, 0, 0);
-      put(mUp, torus(0.5 * ns, 0.02, 14), darkWood, 0, top + 0.22, z, Math.PI / 2, 0, 0);
-      for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; put(mUp, cyl(0.02, 0.02, 0.55, 4), wood, Math.cos(a) * 0.5 * ns, top + 0.27, Math.sin(a) * 0.5 * ns + z); }
-      put(mUp, new SphereGeometry(0.11 * Math.min(sc, 2.4), 8, 6), gold, 0, D + h + ext + 0.12, z);
+      put(mH, torus(0.5 * ns, 0.025, 14), darkWood, 0, top + 0.5, z, Math.PI / 2, 0, 0);
+      put(mH, torus(0.5 * ns, 0.02, 14), darkWood, 0, top + 0.22, z, Math.PI / 2, 0, 0);
+      for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; put(mH, cyl(0.02, 0.02, 0.55, 4), wood, Math.cos(a) * 0.5 * ns, top + 0.27, Math.sin(a) * 0.5 * ns + z); }
+      put(mH, new SphereGeometry(0.11 * Math.min(sc, 2.4), 8, 6), gold, 0, D + h + ext + 0.12, z);
     }
     const yards = c.L > 16 ? 3 : 2;
     for (let k = 0; k < yards; k++) {
@@ -1059,7 +1131,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       const yard = new Mesh(new CylinderGeometry(0.06 * Math.min(sc, 3), 0.06 * Math.min(sc, 3), w, 6), darkWood);
       yard.rotation.z = Math.PI / 2;
       yard.position.set(0, y + h * 0.2, z);
-      mUp.add(yard);
+      mH.add(yard);
       // Segel-Stufe: Stufe 1 trägt nur ~72 % der Fläche (0,85 in Breite und Höhe), höhere Stufen straffere, weniger gebauchte Tücher
       const sw = w * 0.95 * sv.dimK;
       const sh = h * 0.235 * sv.dimK;
@@ -1082,10 +1154,14 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       sail.position.set(0, y + h * 0.1, z + 0.15);
       sail.userData.noOutline = true;
       sail.userData.base = sail.position.y;
-      mUp.add(sail);
+      mH.add(sail);
       sails.push(sail);
-      // Takelage: Rah-Enden zur Bordwand
-      if (sv.yardLifts) for (const s of [-1, 1]) rig.push(s * w / 2, y + h * 0.2, z, s * halfWidth(z) * 0.95, D + 0.8, z - 1.5);
+      // Takelage: Rah-Enden zur Bordwand (Gold-Master: auf die Reling des Modells)
+      if (sv.yardLifts) for (const s of [-1, 1]) {
+        const yy = y + h * 0.2;
+        if (gmM) { const zb = z - 1.5; rig.push(s * w / 2, rkY(yy), rkZ(yy), s * (gmBulwarkInner(c, zb) + 0.06), gmRailY(c, zb) - 0.02, zb); }
+        else rig.push(s * w / 2, yy, z, s * halfWidth(z) * 0.95, D + 0.8, z - 1.5);
+      }
     }
     // Topp-/Bramsegel über den Hauptrahen (Segel-Stufe 4 – 5): eine eigene Rah mit schmalem Segel an der verlängerten Stenge
     if (ext) {
@@ -1093,7 +1169,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       const yardT = new Mesh(new CylinderGeometry(0.045 * Math.min(sc, 3), 0.045 * Math.min(sc, 3), tw, 6), darkWood);
       yardT.rotation.z = Math.PI / 2;
       yardT.position.set(0, ty, z);
-      mUp.add(yardT);
+      mH.add(yardT);
       const tg = new PlaneGeometry(tw * 0.95, tsh, 20, 10);
       const tp = tg.attributes.position;
       for (let i = 0; i < tp.count; i++) { const x = tp.getX(i), yy = tp.getY(i); tp.setZ(i, Math.cos((x / (tw * 0.95)) * Math.PI) * 0.8 * sc * sv.billow * (1 - Math.abs(yy) / tsh * 0.3)); }
@@ -1108,13 +1184,26 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       top.position.set(0, ty - tsh / 2 + 0.04, z + 0.3);
       top.userData.noOutline = true;
       top.userData.base = top.position.y;
-      mUp.add(top);
+      mH.add(top);
       sails.push(top);
-      if (sv.yardLifts) for (const s of [-1, 1]) rig.push(0, D + h + ext * 0.95, z, s * tw / 2, ty, z);
+      if (sv.yardLifts) for (const s of [-1, 1]) { const y0 = D + h + ext * 0.95; rig.push(0, rkY(y0), rkZ(y0), s * tw / 2, rkY(ty), rkZ(ty)); }
     }
     mastTops.push({ z, h });
-    // Wanten vom Mast zur Bordwand, dazu Webleinen (Sprossen) zwischen den Wanten zum Aufentern
-    for (const s of [-1, 1]) {
+    // Gold-Master: Wanten von den oberen Jungfern der Rüsten zum Mars (Webleinen zwischen der vordersten und achtersten Want), Stengewanten vom Mars zum Topp
+    if (gmM) {
+      const yT = D + h * 0.5, yS = D + h * 0.95;
+      for (const s of [-1, 1]) {
+        const ends = gmM.deadeyes.map((zd) => [s * gmM.chanX, gmM.chanY + 1.09, zd]);
+        const tops = gmM.deadeyes.map((zd) => [s * 0.62, rkY(yT), rkZ(yT) + (zd - z) * 0.12]);
+        for (let i = 0; i < ends.length; i++) rig.push(ends[i][0], ends[i][1], ends[i][2], tops[i][0], tops[i][1], tops[i][2]);
+        const a0 = ends[0], a1 = tops[0], b0 = ends[ends.length - 1], b1 = tops[tops.length - 1];
+        if (sv.ratlineStep > 0) for (let t = 0.05; t < 0.93; t += sv.ratlineStep * 0.55) {
+          const l = (p: number[], q: number[], i: number) => p[i] + (q[i] - p[i]) * t;
+          rig.push(l(a0, a1, 0), l(a0, a1, 1), l(a0, a1, 2), l(b0, b1, 0), l(b0, b1, 1), l(b0, b1, 2));
+        }
+        for (const dz of [-0.55, 0.55]) rig.push(s * 1.3, rkY(yT + 0.06), rkZ(yT + 0.06) + dz, s * 0.12, rkY(yS), rkZ(yS));
+      }
+    } else for (const s of [-1, 1]) {
       for (const k of shroudKs) rig.push(0, D + h * 0.95, z, s * halfWidth(z + k) * 0.95, D + 0.8, z + k * 1.2);
       const bx = s * halfWidth(z) * 0.95;
       if (sv.ratlineStep > 0) for (let t = 0.12; t < 0.62; t += sv.ratlineStep) {
@@ -1123,7 +1212,10 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       }
     }
     // Rah-Hängetaue vom Mastkopf zu den Rahnocken
-    if (sv.yardLifts) for (let k = 0; k < yards; k++) for (const s of [-1, 1]) rig.push(0, D + h * 0.88, z, s * c.W * (1.15 - k * 0.22) / 2, D + h * (0.3 + k * 0.24) + h * 0.2, z);
+    if (sv.yardLifts) for (let k = 0; k < yards; k++) for (const s of [-1, 1]) {
+      const y1 = D + h * (0.3 + k * 0.24) + h * 0.2;
+      rig.push(0, rkY(D + h * 0.88), rkZ(D + h * 0.88), s * c.W * (1.15 - k * 0.22) / 2, rkY(y1), rkZ(y1));
+    }
   });
   // 4.9: Bugspriet und Vorstag aus der reinen Rechnung `bowRig` (entities/ship/bowRig.ts). Vorsegel (Klüver, Stagsegel) gibt es nicht mehr –
   // sie hingen frei vor dem Fockmast und schnitten Bugspriet und Galionsfigur. Die Figur entsteht schon hier (der Vorstag läuft über ihre
@@ -1155,9 +1247,12 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     const mp = mastParts[mastParts.length - 1];
     const span = Math.max(2.2, Math.min(13, c.L * 0.2));
     const yb = D + Math.max(mp.h * 0.2, castleH + 2.7), yp = yb + Math.max(2.4, mp.h * 0.5);
-    const z0 = mp.z - 0.35, z1 = mp.z - span, zg = mp.z - span * 0.62;
+    // Gold-Master: das Vorliek folgt dem geneigten Besanmast (Mast bei Höhe y liegt um (y − D)·sin(Fall) weiter achtern)
+    const mzAt = (y: number) => mp.z - (y - D) * Math.sin(mp.rake);
+    const z0 = mzAt(yb) - 0.35, z1 = mzAt(yb) - span, zg = mzAt(yb) - span * 0.62;
+    const yTop = yp * 0.995 - 0.05 * yb, z0t = mzAt(yTop) - 0.35;
     const shp = new Shape();
-    shp.moveTo(z0, yb); shp.lineTo(z1, yb); shp.lineTo(zg, yp); shp.lineTo(z0, yp * 0.995 - 0.05 * yb); shp.closePath();
+    shp.moveTo(z0, yb); shp.lineTo(z1, yb); shp.lineTo(zg, yp); shp.lineTo(z0t, yTop); shp.closePath();
     const sg2 = new ShapeGeometry(shp);
     const su = sg2.attributes.uv, spp = sg2.attributes.position;
     for (let i = 0; i < su.count; i++) su.setXY(i, (spp.getX(i) - z1) / (z0 - z1), (spp.getY(i) - yb) / (yp - yb));
@@ -1174,10 +1269,12 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     boom.rotation.x = Math.PI / 2;
     boom.position.set(0, yb, (z0 + z1) / 2);
     group.add(boom);
-    const gl = Math.hypot(z0 - zg, yp - yb);
+    // Gold-Master: Gaffel vom Mast (Klau) zur Piek am Kopf des Segels; sonst wie bisher
+    const ga = GL ? { y: yTop, z: z0t } : { y: yb, z: z0 };
+    const gl = Math.hypot(ga.z - zg, yp - ga.y);
     const gaff = new Mesh(new CylinderGeometry(0.04 * Math.min(sc, 2.4), 0.05 * Math.min(sc, 2.4), gl, 6), darkWood);
-    gaff.position.set(0, (yb + yp) / 2, (z0 + zg) / 2);
-    gaff.rotation.x = Math.atan2(zg - z0, yp - yb);
+    gaff.position.set(0, (ga.y + yp) / 2, (ga.z + zg) / 2);
+    gaff.rotation.x = Math.atan2(zg - ga.z, yp - ga.y);
     group.add(gaff);
   }
   const rigging = new LineSegments(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(rig, 3)), new LineBasicMaterial({ color: '#2A1E14' }));
@@ -1185,16 +1282,24 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // Dicke Taue: Stage zwischen den Masten, Stag zum Bugspriet, Pardunen zum Heck – hängen leicht durch
   const rp = Math.min(0.05 * Math.max(1, sc * 0.8), 0.09);
   const va = new Vector3(), vb = new Vector3();
+  // Punkt auf der Mastachse in Höhe D + f·h (Gold-Master: mit Fall)
+  const onMast = (v: Vector3, i: number, f: number) => {
+    const m = mastParts[i], u = m.h * f;
+    return v.set(0, D + u * Math.cos(m.rake), m.z - u * Math.sin(m.rake));
+  };
   for (let i = 0; i < mastTops.length - 1; i++) {
-    const a = mastTops[i], b = mastTops[i + 1];
-    rope(group, va.set(0, D + a.h * 0.94, a.z), vb.set(0, D + b.h * 0.58, b.z), rp, 0.35 + sc * 0.1);
-    rope(group, va.set(0, D + a.h * 0.62, a.z), vb.set(0, D + b.h * 0.34, b.z), rp * 0.8, 0.25 + sc * 0.08);
+    rope(group, onMast(va, i, 0.94), onMast(vb, i + 1, 0.58), rp, 0.35 + sc * 0.1);
+    rope(group, onMast(va, i, 0.62), onMast(vb, i + 1, 0.34), rp * 0.8, 0.25 + sc * 0.08);
   }
   if (mastTops.length) {
-    // Vorstag vom Fockmast-Topp zur Bugspriet-Nock, straff, über der Galionsfigur
-    rope(group, va.set(0, bow.stay.a.y, bow.stay.a.z), vb.set(0, bow.stay.b.y, bow.stay.b.z), rp * 1.2, BOW_STAY_SAG(sc), 8);
-    const b2 = mastTops[mastTops.length - 1];
-    for (const s of [-1, 1]) rope(group, va.set(0, D + b2.h * 0.9, b2.z), vb.set(s * c.W * 0.36, D + castleH + 0.2, -c.L / 2 + 0.8), rp, 0.3 + sc * 0.08);
+    // Vorstag vom Fockmast-Topp zur Bugspriet-Nock, straff, über der Galionsfigur (Gold-Master: Topp mit Fall)
+    const r0 = mastParts[0]?.rake ?? 0, ua = bow.stay.a.y - D;
+    rope(group, va.set(0, D + ua * Math.cos(r0), bow.stay.a.z - ua * Math.sin(r0)), vb.set(0, bow.stay.b.y, bow.stay.b.z), rp * 1.2, BOW_STAY_SAG(sc), 8);
+    const li = mastTops.length - 1;
+    // Pardunen zum Heck (Gold-Master: auf die Heckreling des Modells)
+    const zP = -c.L / 2 + 0.8, yP = GL ? gmRailY(c, zP) + 0.05 : D + castleH + 0.2;
+    const xP = GL ? gmUpperX(c, zP, yP) - 0.12 : c.W * 0.36;
+    for (const s of [-1, 1]) rope(group, onMast(va, li, 0.9), vb.set(s * xP, yP, zP), rp, 0.3 + sc * 0.08);
   }
 
   yield;
@@ -1214,7 +1319,34 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const cv = vis.cannon;
   const openPorts = new Set(cv.open);
   const gunScale = cs1 * (cv.barrel === 'bronzelang' ? 1.15 : cv.barrel === 'schwarz' ? 1.22 : 1);
-  for (let i = 0; i < c.can; i++) {
+  // Gold-Master: Geschütze auf dem Hauptdeck hinter den Stückpforten des Modells (Räder auf dem Deck, Mündung bündig in der Pforte); offene
+  // Pforten klappen ihren Deckel nach außen hoch, alle übrigen bleiben geschlossen. Mündungen (Feuer und Rauch) je Geschütz-Index vor der Bordwand.
+  if (GL && gmp) {
+    const gs = cv.barrel === 'bronzelang' ? 1.06 : cv.barrel === 'schwarz' ? 1.08 : 1;
+    const mL: (Vector3 | null)[] = Array.from({ length: c.can }, () => null), mR = mL.slice();
+    for (const q of GL.ports) {
+      for (const s of [-1, 1]) {
+        const lid = gmp.lids.get(lidKey(s, q.i));
+        const open = q.gun >= 0 && q.gun < c.can && openPorts.has(q.gun);
+        if (lid) lid.rotation.z = open ? s * GM_LID_OPEN : 0;
+        if (q.gun < 0 || q.gun >= c.can) continue;
+        (s > 0 ? mL : mR)[q.gun] = new Vector3(s * (q.x + 0.3), q.y, q.z);
+        if (!open) continue;
+        const gx = s * (gmBulwarkInner(c, q.z) - 0.05 - 0.7 * gs);
+        if (hasProp('kanone')) batch.add('kanone', placeMatrix(gx, D + 0.556 * gs, q.z, s * Math.PI / 2, gs));
+        else {
+          put(group, cyl(0.16, 0.2, 1.1, 10), copper, gx + s * 0.1, q.y, q.z, 0, 0, Math.PI / 2);
+          put(group, box(0.6, 0.3, 0.55), darkWood, gx, D + 0.15, q.z);
+        }
+      }
+    }
+    for (let i = 0; i < c.can; i++) {
+      const fz = c.can === 1 ? 0 : ((i / (c.can - 1)) - 0.5) * c.L * 0.55;
+      muzzlesL.push(mL[i] ?? new Vector3(gmOuterTop(c, fz) + 0.3, D + 0.58, fz));
+      muzzlesR.push(mR[i] ?? new Vector3(-gmOuterTop(c, fz) - 0.3, D + 0.58, fz));
+    }
+  }
+  for (let i = 0; i < (GL ? 0 : c.can); i++) {
     const z = c.can === 1 ? 0 : ((i / (c.can - 1)) - 0.5) * c.L * 0.55;
     for (const s of [-1, 1]) {
       const cy = D - 0.7;
@@ -1241,8 +1373,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     }
   }
 
-  // zweite (und dritte) Reihe Stückpforten bei mehrdeckigen Schiffen
-  if (c.decks >= 2) {
+  // zweite (und dritte) Reihe Stückpforten bei mehrdeckigen Schiffen (der Gold-Master trägt nur die Reihe des Hauptdecks)
+  if (c.decks >= 2 && !GL) {
     const portMat = toon('#1E1410'), lidMat = toon(look.stripe);
     const lowerOpen = new Set(lowerOpenIndices(c, cv.lowerOpenK));
     for (let row = 1; row < c.decks; row++) {
@@ -1277,15 +1409,24 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const lampMat = GLOW_LAMP;
   const lampIron = IRON();
   if (look.lanterns) {
-    const mainTop = mastTops[Math.min(mastTops.length - 1, c.masts.length > 1 ? 1 : 0)];
-    const spots: number[][] = [[c.W * 0.35, D + castleH + 0.6, -c.L / 2 + 0.6], [-c.W * 0.35, D + castleH + 0.6, -c.L / 2 + 0.6], [0, Math.max(bowTop + 0.7, D + (fore ? fore.top : 0) + 0.8), bowZ - 1.4]];
+    const mainI = Math.min(mastTops.length - 1, c.masts.length > 1 ? 1 : 0);
+    const mainTop = mastTops[mainI];
+    // Gold-Master: Laternen an den Armen und Haken des Modells (Laterne 0,2 m unter dem Punkt, Maßstab 0,9 wie in Blender), im Unterdeck an den Balken
+    const hang = (p: readonly number[]) => [p[0], p[1] - 0.2, p[2], 0.9];
+    const spots: number[][] = GL
+      ? [hang(GL.points.sternLamps[1]), hang(GL.points.sternLamps[2]), hang(GL.points.bowLamp)]
+      : [[c.W * 0.35, D + castleH + 0.6, -c.L / 2 + 0.6], [-c.W * 0.35, D + castleH + 0.6, -c.L / 2 + 0.6], [0, Math.max(bowTop + 0.7, D + (fore ? fore.top : 0) + 0.8), bowZ - 1.4]];
     for (const sl of sternLampSpots) spots.push(sl);
-    if (mainTop) spots.push([0, D + mainTop.h * 0.78 + 0.75, mainTop.z + 0.9]);
+    if (GL) for (const lp of GL.points.lowerLamps) spots.push(hang(lp));
+    if (mainTop) {
+      const mp = mastParts[mainI], u = mainTop.h * 0.78 + 0.75;
+      spots.push([0, D + u * Math.cos(mp.rake), mainTop.z - u * Math.sin(mp.rake) + 0.9]);
+    }
     for (const dl of doorLamps) spots.push(dl);
     // Lichtquellen: Heck (mittig) und Mastkorb
     const lightSpots = new Set<number[]>([spots[0], spots[spots.length - 1]]);
     for (const p of spots) {
-      const ls = Math.min(1.5, sc);
+      const ls = p[3] ?? Math.min(1.5, sc);
       const l = new Mesh(new SphereGeometry(hasProp('laterne') ? 0.045 * ls : 0.22 * ls, 10, 8), lampMat);
       l.position.set(p[0], p[1], p[2]);
       l.userData.noOutline = true;
@@ -1365,7 +1506,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       const k = Math.min(1.12, Math.max(0.7, R / 7.5));
       const wAt = (z: number) => xIn(z);
       const palatial = R >= 8 && hasArch('kajuete_himmelbett') && hasArch('kajuete_tafel');
-      {
+      // Gold-Master: Raumschale (Vertäfelung, Pilaster, Gesims), Fensterbank vor der Heckgalerie und eine Truhe (Pool-Modell) gehören zum Modell
+      if (!GL) {
         // ---- Raumschale: Parkett, Sockel, Wandvertäfelung mit Füllungen, Zierleiste, Pilaster und Kranzleiste ----
         const upperHex = R >= 12 ? '#F2E2B8' : R >= 8 ? '#E0CB9A' : '#B8905F';
         const hW = Math.min(1.15, castleH * 0.36), top = castleH - 0.17;
@@ -1457,7 +1599,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         furn('kajuete_stuhl', 0, dz + 0.425 * ds + 0.5 * ds * 0.9, Math.PI, ds * 0.95, 0.28 * ds, 0.26 * ds);
         const bs = sc * 0.95;
         const nb = Math.max(0, Math.floor((wAt(zA + 0.3) - 0.85 * ds - 0.15) / (1.4 * bs)));
-        for (const sdn of [-1, 1]) for (let i = 0; i < nb; i++) furn('kajuete_fensterbank', sdn * (0.85 * ds + 0.12 + 0.7 * bs + i * 1.4 * bs), zA + 0.21 * bs + 0.035, 0, bs, 0.7 * bs, 0.21 * bs);
+        if (!GL) for (const sdn of [-1, 1]) for (let i = 0; i < nb; i++) furn('kajuete_fensterbank', sdn * (0.85 * ds + 0.12 + 0.7 * bs + i * 1.4 * bs), zA + 0.21 * bs + 0.035, 0, bs, 0.7 * bs, 0.21 * bs);
         // lange Tafel in der Raummitte (ab 9 m), sonst Kartentisch
         const tz = zm + 0.2;
         if (R >= 9) {
@@ -1489,7 +1631,11 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         const zan = zm + 0.1 + (R >= 9 ? 0.1 * R : 0.05 * R);
         furn('kajuete_anrichte', wAt(zan) - 0.28 * as - 0.02, zan, -Math.PI / 2, as, 0.28 * as, 0.85 * as);
         furn('kajuete_ofen', wAt(zB - 0.8) - 0.42 * sc, zB - 0.8, 0, sc * 0.95, 0.34 * sc, 0.34 * sc);
-        for (let i = 0; i < 2; i++) { const tzz = zB - 1.9 - i * 1.0 * sc; furn('kajuete_truhe', wAt(tzz) - 0.31, tzz, -Math.PI / 2, 0.95 * sc, 0.3 * sc, 0.48 * sc); }
+        for (let i = 0; i < 2; i++) {
+          const tzz = zB - 1.9 - i * 1.0 * sc;
+          if (GL && i === 1) cabinBlockers.push({ cx: wAt(tzz) - 0.31, cz: tzz, hx: 0.3 * sc, hz: 0.48 * sc, cabin: true });
+          else furn('kajuete_truhe', wAt(tzz) - 0.31, tzz, -Math.PI / 2, 0.95 * sc, 0.3 * sc, 0.48 * sc);
+        }
         const zg = zB - 1.9 - 0.5 * sc;
         furn('kajuete_gemaelde', wAt(zg) - 0.03, zg, -Math.PI / 2, sc * 0.95, 0, 0, 1.25 * sc);
         // Vorderwand: Gemälde neben der Tür
@@ -1568,8 +1714,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         group.add(flame);
         lanterns.push(flame);
       }
-      // Heckfenster von innen: Himmelslicht am Tag, nachts dunkel, mit Rahmen
-      {
+      // Heckfenster von innen: Himmelslicht am Tag, nachts dunkel, mit Rahmen (Gold-Master: echtes Glas des Modells, von innen durchsichtig)
+      if (gal) {
         const { ww, hh, n, span, centers, arch } = gal;
         const FR = '#D9B24C';
         for (const rcn of centers) for (let i = 0; i < n; i++) {
@@ -1623,7 +1769,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     const castleEnd = castleZ1 + stairLen + 0.8;
     const foreStart = fore ? fore.z0 - fore.stairLen - 0.9 : c.L * 0.34;
     // Masten (Nagelbank-Ring) sind feste Hindernisse; dazu das Belegungsraster für den Hauptgang vom Treppenfuß hinten zum Treppenfuß vorn
-    if (c.L >= 24) for (const m of c.masts) { const rr0 = 0.19 * Math.min(sc, 3.2) + 0.1; block(0, m * c.L, rr0 + 0.04, rr0 + 0.04); }
+    if (c.L >= 24 && !GL) for (const m of c.masts) { const rr0 = 0.19 * Math.min(sc, 3.2) + 0.1; block(0, m * c.L, rr0 + 0.04, rr0 + 0.04); }
     if (fore) {
       const za = castleZ1 + stairLen + 0.6, zb2 = fore.z0 - fore.stairLen - 0.6;
       const xa = stairXc(stairX[0], 0);
@@ -1666,13 +1812,15 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       for (let i = -3; i <= 3; i++) put(group, box(0.05, 0.06, hs * 2), iron, i * hs * 0.3, D + 0.19, hz);
       for (let i = -3; i <= 3; i++) put(group, box(hs * 2, 0.06, 0.05), iron, 0, D + 0.17, hz + i * hs * 0.3);
     }
-    // Ankerwinde vorn
+    // Ankerwinde vorn (Gold-Master: Gangspill des Modells)
     const wz = Math.min(foreStart - 0.5, c.L * 0.3);
-    put(group, cyl(0.28 * kk, 0.34 * kk, 0.7 * kk, 10), wood, 0, D + 0.35 * kk, wz);
-    block(0, wz, 0.4 * kk, 0.4 * kk);
-    for (let i = 0; i < 4; i++) put(group, box(1.5 * kk, 0.07, 0.07), darkWood, 0, D + 0.62 * kk, wz).rotation.y = (i / 4) * Math.PI;
+    if (!GL) {
+      put(group, cyl(0.28 * kk, 0.34 * kk, 0.7 * kk, 10), wood, 0, D + 0.35 * kk, wz);
+      block(0, wz, 0.4 * kk, 0.4 * kk);
+      for (let i = 0; i < 4; i++) put(group, box(1.5 * kk, 0.07, 0.07), darkWood, 0, D + 0.62 * kk, wz).rotation.y = (i / 4) * Math.PI;
+    }
     // Deckkanonen an den Bordwänden (Blender-Modell auf Lafette): ab der Korvette, höchstens vier je Seite; nur wo der Weg frei bleibt
-    if (hasProp('kanone') && c.L >= 30) {
+    if (hasProp('kanone') && c.L >= 30 && !GL) {
       const nGun = c.L < 46 ? 2 : 3;
       const gs = Math.min(1.1, 0.75 + sc * 0.1);
       const gLo = castleEnd + 1.2, gHi = Math.max(gLo + 1, foreStart - 1.6);
@@ -1700,8 +1848,10 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       const z = zLo + (i + 0.5) / props * (zHi - zLo) + (rnd() - 0.5) * 0.6;
       if (c.masts.some((m) => Math.abs(m * c.L - z) < 1.4)) continue;
       const sd = i % 2 ? 1 : -1;
+      // Gold-Master: nicht vor der Fallreep-Pforte und nicht vor Stückpforten (die Fässer stehen an der Innenseite des Schanzkleids)
+      if (GL && (Math.abs(z - GL.entry.z) < GL.entry.half + 0.9 || GL.ports.some((q) => Math.abs(q.z - z) < 0.75))) continue;
       // dicht an der Bordwand (im Randstreifen außerhalb der begehbaren Fläche): Dekor, kein Hindernis
-      const x = sd * (halfWidth(z) * 0.95 - 0.3 * kk);
+      const x = sd * (GL ? gmBulwarkInner(c, z) - 0.34 * kk - 0.04 : halfWidth(z) * 0.95 - 0.3 * kk);
       if (!canAdd(x, z, 0.5 * kk, 0.75 * kk)) continue;
       if (rnd() < 0.55) {
         const br = 0.3 * kk, bh = 0.74 * kk;
@@ -1730,7 +1880,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         }
       }
     }
-    // Ankerkette (Glieder) und Anker an der Steuerbord-Bugseite, aufgerollte Kette am Deck
+    // Ankerkette (Glieder) und Anker an der Steuerbord-Bugseite, aufgerollte Kette am Deck (Gold-Master: Anker am Kranbalken des Modells)
+    if (!GL) {
     const az = c.L * 0.36;
     const ax = -(hullSideX(c, D, { widthAt, sheerAt, rakeAt }, az, D * 0.85) + 0.07 + 0.12);
     const links = 10;
@@ -1751,15 +1902,18 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     }
     const cz = Math.min(c.L * 0.3, foreStart - 0.5);
     for (let i = 0; i < 4; i++) put(group, torus((0.3 - i * 0.04) * kk, 0.05 * kk, 8), iron, halfWidth(cz) * 0.55, D + 0.04 + i * 0.07, cz, Math.PI / 2, 0, 0);
+    }
   }
 
   yield;
   // ---- Ausstattung großer Schiffe: Achterdeck, Masten, Geschütze, Beiboot, Heckgalerie ----
   if (c.L >= 24) {
     const iron = IRON(), cu = COPPER(), rp2 = ROPE();
-    const chestMat = toon({ color: '#6A4426', roughness: 0.85 });
+    // 4.9.8c-2: Truhen mit Plankenmaserung (gleiches Programm wie das Holz der Aufbauten; einfarbig wirkten sie neben dem Gold-Master wie Platzhalter)
+    const chestMat = toon({ color: '#8A5A34', map: planksTex });
     const lampGlass = GLOW_LAMPGLASS;
-    const skyGlass = toon({ color: '#7FB6CC', roughness: 0.2 });
+    // 4.9.8c-2: Oberlicht als dunkles, mattes Rauchglas (das helle Blau und jeder Spiegelglanz lasen sich aus der flachen Steuerrad-Kamera als helle Platte)
+    const skyGlass = toon({ color: '#18282B', roughness: 0.8 });
     const qy = D + topY; // Oberfläche des Achterdecks
     const xr = (z: number) => halfWidth(z) * 0.9 * 1.04 - 0.3; // nutzbare halbe Breite auf dem Achterdeck
     const coil = (x: number, y: number, z: number, r = 0.26) => { for (let i = 0; i < 3; i++) put(group, torus(r - i * 0.015, 0.045, 10), rp2, x, y + 0.05 + i * 0.07, z, Math.PI / 2, 0, 0); };
@@ -1784,41 +1938,62 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
 
     // Achterdeck: Kompasshaus (Nachthaus) vor dem Steuerrad, Oberlicht, Heckflagge, Truhen, Schiffsglocke, Drehgeschütze
     if (c.L >= 30) {
-      const bz = helm.z + 1.35;
-      put(group, box(0.56, 0.8, 0.56), darkWood, 0, qy + 0.4, bz);
-      put(group, box(0.66, 0.08, 0.66), gold, 0, qy + 0.82, bz);
-      put(group, new SphereGeometry(0.22, 10, 8), lampGlass, 0, qy + 1.0, bz);
-      put(group, cyl(0.24, 0.3, 0.1, 10), iron, 0, qy + 0.88, bz);
+      // Gold-Master: Kompasshaus steht im Modell (Hindernis an seinem Punkt)
+      const bz = GL ? GL.points.binnacle[2] : helm.z + 1.35;
+      if (!GL) {
+        put(group, box(0.56, 0.8, 0.56), darkWood, 0, qy + 0.4, bz);
+        put(group, box(0.66, 0.08, 0.66), gold, 0, qy + 0.82, bz);
+        put(group, new SphereGeometry(0.22, 10, 8), lampGlass, 0, qy + 1.0, bz);
+        put(group, cyl(0.24, 0.3, 0.1, 10), iron, 0, qy + 0.88, bz);
+      }
       block(0, bz, 0.4, 0.4);
       const sz = castleZ0 + 1.3;
       put(group, box(1.9, 0.4, 1.1), darkWood, 0, qy + 0.2, sz);
-      put(group, new ConeGeometry(0.85, 0.5, 4), skyGlass, 0, qy + 0.65, sz, 0, Math.PI / 4, 0).scale.set(1.1, 1, 0.62);
+      // 4.9.8c-2: Glaspyramide achsparallel auf dem Kasten (vorher erst gestaucht, dann gedreht: schiefe Raute), Ecken bei ±0,87 / ±0,48 m
+      put(group, new ConeGeometry(0.85, 0.5, 4).rotateY(Math.PI / 4), skyGlass, 0, qy + 0.65, sz).scale.set(1.45, 1, 0.8);
       for (const e of [-1, 1]) put(group, box(0.06, 0.06, 1.1), gold, e * 0.95, qy + 0.42, sz);
+      // Messinggrate an den vier Kanten (Ecke → Spitze 0,5 m darüber)
+      for (const ex of [-1, 1]) for (const ez of [-1, 1]) {
+        const dx = -ex * 0.871, dy = 0.5, dz = -ez * 0.481, len = Math.hypot(dx, dy, dz);
+        const rib = put(group, box(0.035, 0.035, len), gold, ex * 0.4355, qy + 0.65, sz + ez * 0.2405);
+        rib.quaternion.setFromUnitVectors(_ribZ, _ribDir.set(dx / len, dy / len, dz / len));
+      }
       block(0, sz, 1.0, 0.6);
-      // Heckflagge: Fahnenstock mit goldener Kugel und Wappentuch (Schwalbenschwanz), weht mit Wind und Fahrt
-      const px = 0, pz = castleZ0 + 0.4;
+      // Heckflagge: Fahnenstock mit goldener Kugel und Wappentuch (Schwalbenschwanz), weht mit Wind und Fahrt (Gold-Master: im Flaggenstock-Schuh
+      // auf der Heckreling)
+      const px = 0, pz = GL ? GL.points.ensign[2] : castleZ0 + 0.4;
+      const ey = GL ? GL.points.ensign[1] - 0.1 : qy;
       const stk = Math.min(1.5, sc * 0.5 + 0.4);
-      put(group, cyl(0.04, 0.05, 3.4 * stk, 6), wood, px, qy + 1.7 * stk, pz);
-      put(group, new SphereGeometry(0.1, 10, 8), gold, px, qy + 3.45 * stk, pz);
-      for (const yy of [2.55, 3.4]) put(group, torus(0.07, 0.014, 8), gold, px, qy + yy * stk, pz, Math.PI / 2, 0, 0);
+      put(group, cyl(0.04, 0.05, 3.4 * stk, 6), wood, px, ey + 1.7 * stk, pz);
+      put(group, new SphereGeometry(0.1, 10, 8), gold, px, ey + 3.45 * stk, pz);
+      for (const yy of [2.55, 3.4]) put(group, torus(0.07, 0.014, 8), gold, px, ey + yy * stk, pz, Math.PI / 2, 0, 0);
       const em = Math.min(1.8, sc * 0.55);
       const ensU = makeClothUniforms(1.5 * em, 0.95 * em);
       const ensMat = clothMaterial(clothTex, ensU);
       const ens = new Mesh(clothGeometry({ len: 1.5 * em, height: 0.95 * em, taper: 0.08, swallow: 0.2 }), ensMat);
       // das Tuch ist um 90 Grad gedreht: seine +x-Richtung zeigt nach achtern (−z), und die Mastkante liegt am Stock
       ens.rotation.y = Math.PI / 2;
-      ens.position.set(px, qy + 3.0 * stk, pz - 0.03 * em);
+      ens.position.set(px, ey + 3.0 * stk, pz - 0.03 * em);
       addCloth(ens, ensU, ensMat);
       group.add(ens);
       keepExtra.push(ens);
       // Truhen an den Seiten (gewölbter Deckel, Eisenbänder)
       for (const sd of [-1, 1]) {
         const cz2 = castleZ0 + sternLen * 0.55, cx2 = sd * xr(cz2) * 0.82;
-        put(group, box(0.95, 0.5, 0.55), chestMat, cx2, qy + 0.25, cz2, 0, sd * 0.12, 0);
-        put(group, cyl(0.28, 0.28, 0.95, 10), chestMat, cx2, qy + 0.5, cz2, 0, 0, Math.PI / 2).rotation.y = sd * 0.12;
-        for (const e of [-0.3, 0.3]) put(group, box(0.06, 0.62, 0.6), iron, cx2 + e, qy + 0.28, cz2);
+        const cr = sd * 0.12, cc = Math.cos(cr), cs = Math.sin(cr);
+        put(group, box(0.95, 0.5, 0.55), chestMat, cx2, qy + 0.25, cz2, 0, cr, 0);
+        put(group, cyl(0.28, 0.28, 0.95, 10), chestMat, cx2, qy + 0.5, cz2, 0, cr, Math.PI / 2);
+        // 4.9.8c-2: Messingbänder um Kasten und Deckel, Schloss und Eckbeschläge, mit der Truhe gedreht (vorher dunkles Eisen, gerade, im Holz versunken)
+        for (const e of [-0.3, 0.3]) {
+          const bx = cx2 + e * cc, bz = cz2 - e * cs;
+          put(group, box(0.06, 0.5, 0.58), gold, bx, qy + 0.25, bz, 0, cr, 0);
+          put(group, cyl(0.295, 0.295, 0.06, 10), gold, bx, qy + 0.5, bz, 0, cr, Math.PI / 2);
+        }
+        for (const e of [-0.46, 0.46]) put(group, box(0.05, 0.5, 0.58), gold, cx2 + e * cc, qy + 0.25, cz2 - e * cs, 0, cr, 0);
+        put(group, box(0.16, 0.2, 0.03), gold, cx2 - 0.29 * cs, qy + 0.42, cz2 - 0.29 * cc, 0, cr, 0);
         block(cx2, cz2, 0.55, 0.4);
-        // Drehgeschütz am Heckgeländer
+        // Drehgeschütz am Heckgeländer (Gold-Master: dort hängen die Hecklaternen)
+        if (GL) continue;
         const gz = castleZ0 + 0.55, gx = sd * xr(gz) * 0.72;
         put(group, cyl(0.07, 0.09, 0.55, 6), darkWood, gx, qy + 0.28, gz);
         put(group, cyl(0.09, 0.12, 0.9, 8), cu, gx, qy + 0.68, gz - 0.3, -Math.PI / 2, 0, 0);
@@ -1873,7 +2048,9 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         coil(xr(castleZ0 + 2.2) * 0.35, qy, castleZ0 + 2.1, 0.3);
       }
       // Schiffsglocke vorn am Achterdeck: Querbalken auf zwei Pfosten, Messingglocke
-      {
+      // Gold-Master: die Glocke steht auf der Brüstung über der Kajütentür (die Brüstung hält schon Abstand; ein Hindernis hier sperrte
+      // vom Hauptdeck aus die Tür)
+      if (!GL) {
         const bzz = castleZ1 - 0.6;
         for (const e of [-1, 1]) put(group, box(0.08, 0.9, 0.08), darkWood, brandX + e * 0.34, qy + 0.45, bzz);
         put(group, box(0.8, 0.07, 0.08), darkWood, brandX, qy + 0.9, bzz);
@@ -1883,8 +2060,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       }
     }
 
-    // Masten: Nagelbank mit Tauen (Ring aus Rahmen, Nägeln und Tauwerk) und Wantenspanner an der Bordwand
-    for (const m of mastTops) {
+    // Masten: Nagelbank mit Tauen (Ring aus Rahmen, Nägeln und Tauwerk) und Wantenspanner an der Bordwand (Gold-Master: Nagelbank und Rüsten im Modell)
+    for (const m of GL ? [] : mastTops) {
       const ms2 = Math.min(sc, 3.2), rr = 0.19 * ms2 + 0.55;
       const mb = fore && m.z > fore.z0 ? D + fore.top : D; // auf dem Vordeck steht die Nagelbank auf dessen Plankendeck
       put(group, torus(rr, 0.045, 18), darkWood, 0, mb + 0.85, m.z, Math.PI / 2, 0, 0);
@@ -1904,8 +2081,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       }
     }
 
-    // Deckgeschütze auf Fregatten und größer: Karronaden hinter der Reling, mit Rädern und Brooktau
-    if (c.decks >= 2) {
+    // Deckgeschütze auf Fregatten und größer: Karronaden hinter der Reling, mit Rädern und Brooktau (Gold-Master: Geschütze an den Stückpforten)
+    if (c.decks >= 2 && !GL) {
       const per = Math.min(4, Math.max(2, Math.floor(c.can * 0.3)));
       for (let i = 0; i < per; i++) {
         const gz0 = castleZ1 + stairLen + 1.4, gz1 = Math.max(gz0 + 4, (fore ? fore.z0 - fore.stairLen : c.L * 0.3) - 1.4);
@@ -1960,7 +2137,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const fk = Math.min(2, sc);
   const fL = 2.1 * fk, fH = 1.25 * fk;
   const flagY = mastTopY + fH / 2 + 0.2 * fk;
-  const mUpTop = mastParts[topIdx]?.up ?? group;
+  const mUpTop = mastParts[topIdx]?.hold ?? group;
   const staffTop = flagY + fH / 2 + 0.42 * fk;
   put(mUpTop, cyl(0.026 * fk, 0.034 * fk, staffTop - mastTopY + 0.3, 6), darkWood, 0, (staffTop + mastTopY - 0.3) / 2, topZ);
   put(mUpTop, new SphereGeometry(0.085 * fk, 12, 10), gold, 0, staffTop + 0.05 * fk, topZ);
@@ -1984,8 +2161,9 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     const ck = c.L * 0.044;
     put(group, torus(0.2 * sd * 0.8, 0.034 * sd, 10), gold, 0, spr.heel.y + Math.sin(spr.tilt) * ck, spr.heel.z + Math.cos(spr.tilt) * ck, Math.PI / 2 - spr.tilt, 0, 0);
   }
-  // Galion – Backenhölzer aus Gold zur Figur, dazwischen ein Grätingdeck, und seitlich die Katköpfe für den Anker
-  if (c.L >= 24) {
+  // Galion – Backenhölzer aus Gold zur Figur, dazwischen ein Grätingdeck, und seitlich die Katköpfe für den Anker (Gold-Master: Galion,
+  // Regeling und Kranbalken samt Anker gehören zum Modell)
+  if (c.L >= 24 && !GL) {
     const bk = Math.min(1.7, c.L / 26);
     const gz = bowZ, gy = bowTop;
     const hwB = halfWidth(gz - 1.4 * bk) * 0.6;
@@ -2013,7 +2191,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // es wird als Gruppe ausgeblendet, solange jemand in der Kajüte steht (Blick von oben in den Raum)
   const topGroup = new Group();
   group.add(topGroup);
-  topGroup.add(castleTop); // sitzt bei z = 0 (die Form steckt in der Geometrie), die Suche unten fände es nicht
+  if (castleTop) topGroup.add(castleTop); // sitzt bei z = 0 (die Form steckt in der Geometrie), die Suche unten fände es nicht
+  if (gmp) for (const m of gmp.roof) topGroup.add(m);
   for (const o of [...group.children]) {
     if (o === topGroup) continue;
     // Lichter bleiben außerhalb des Dachs: verschwindet ein Licht beim Ausblenden, ändert sich die Lichtzahl und three.js übersetzt
@@ -2025,13 +2204,19 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   blockers.push(...cabinBlockers);
   // 4.9.8c-1 Prüfrumpf: Innenraum, Treppe, Leck-Marken und Bilge (schon zusammengefasst, eigene Gruppe, nicht weiter verschmolzen)
   let interior: Group | null = null;
-  if (lowerDeck) {
+  if (lowerDeck && GL) {
+    // Gold-Master: Innenraum aus dem Modell, hier nur die Bilge
+    const built = buildBilgeOnly(lowerDeck, D, bilgeMaterial());
+    interior = built.group;
+    testView = built.view;
+    group.add(interior);
+  } else if (lowerDeck) {
     const built = buildTestInterior(lowerDeck, D, holeSockets(c), { floor: wood, liner: wood, beam: darkWood, stair: darkWood, mark0: toon('#D8402C'), mark1: toon('#E8A030'), bilge: bilgeMaterial() });
     interior = built.group;
     testView = built.view;
     group.add(interior);
   }
-  const keepSet = new Set<Mesh>([...sails, ...lanterns, ...windows, ...keepExtra, flag, deck]);
+  const keepSet = new Set<Mesh>([...sails, ...lanterns, ...windows, ...keepExtra, flag, deck, ...(gmp ? gmp.keep : [])]);
   interior?.traverse((o) => { if ((o as Mesh).isMesh) keepSet.add(o as Mesh); });
   wheel.traverse((o) => { if ((o as Mesh).isMesh) keepSet.add(o as Mesh); });
   // jeder obere Mastteil wird für sich verschmolzen (wenige Zeichenaufrufe) und bleibt als Gruppe beweglich
@@ -2040,7 +2225,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // Kisten, außerhalb der begehbaren Fläche); frei bleiben die drei Zugänge der Gangway (Stegbreite + Halterfuß = 1,25 m) und die Stellen neben festen Deck-Kanonen
   let swivels: SwivelMount[] = [];
   if (vis.cannon.swivels > 0) {
-    const dm = { halfWidth, blockers, quarter: { z1: castleZ1, stairLen }, fore: fore ? { z0: fore.z0, stairLen: fore.stairLen } : null };
+    const dm = { halfWidth, blockers, quarter: { z1: castleZ1, stairLen }, fore: fore ? { z0: fore.z0, stairLen: fore.stairLen } : null, entry: GL ? GL.entry : null };
     const gates = deckGates(dm, c.L);
     const avoid = [gates.mid, gates.aft, gates.fore];
     const lo = castleZ1 + 0.8, hi = (fore ? fore.z0 : c.L * 0.4) - 0.8;
@@ -2052,7 +2237,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         const rx = sd * edge(z / (c.L / 2)).x;
         return !blockers.some((b) => Math.abs(b.cz - z) < b.hz + 0.55 && Math.abs(b.cx - rx) < b.hx + 1.6);
       });
-      for (const z of zs) spots.push({ side: sd, x: sd * edge(z / (c.L / 2)).x * 0.985, y: D + sheerAt(z / (c.L / 2), c.L) + 0.96, z });
+      // Gold-Master: Halter mitten auf dem Schandeckel des Modells
+      for (const z of zs) spots.push(GL ? { side: sd, x: sd * (gmBulwarkInner(c, z) + gmOuterTop(c, z)) / 2, y: gmRailY(c, z), z } : { side: sd, x: sd * edge(z / (c.L / 2)).x * 0.985, y: D + sheerAt(z / (c.L / 2), c.L) + 0.96, z });
     }
     swivels = addSwivels(evoCtx, spots);
   }
@@ -2087,9 +2273,11 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   group.traverse((o) => {
     if ((o as Mesh).isMesh && !o.userData.noOutline) { o.castShadow = true; o.receiveShadow = true; }
   });
+  // Gold-Master: Innenräume (Kajüte, Unterdeck) werfen keine Schatten (sie liegen ganz im Rumpf); die Fern-Stufe ebenso wenig
+  if (gmp) for (const m of [...gmp.interior, ...gmp.far]) m.castShadow = false;
   yield;
   yield* addOutlinesSteps(group);
-  return { group, hull, sails, muzzlesL, muzzlesR, lanterns, windows, flag, flags: clothFlags, deckY: D, helm, wheel, quarter: { z0: castleZ0, z1: castleZ1, top: topY, stairX, stairW, stairLen, flare, doorHalf: doorWC / 2, cabin: { zA, zB } }, cabinRoof: topGroup, cabinLight, fore, masts: mastParts.map((m) => ({ up: m.up, z: m.z, pivotY: m.pivotY })), rigging, blockers, halfWidth, deckMat, deckBase, lights, railParts, swivels, evoKey: vis.key, lower: lowerDeck, testHull: testView };
+  return { group, hull, sails, muzzlesL, muzzlesR, lanterns, windows, flag, flags: clothFlags, deckY: D, helm, wheel, quarter: GL ? { ...GL.quarter, stairX: GL.quarter.stairX.slice(), cabin: { ...GL.quarter.cabin } } : { z0: castleZ0, z1: castleZ1, top: topY, stairX, stairW, stairLen, flare, doorHalf: doorWC / 2, cabin: { zA, zB } }, cabinRoof: topGroup, cabinLight, fore, masts: mastParts.map((m) => ({ up: m.up, z: m.z, pivotY: m.pivotY, pivotZ: m.pivotZ })), rigging, blockers, halfWidth, deckMat, deckBase, lights, railParts, swivels, evoKey: vis.key, lower: lowerDeck, testHull: testView, entry: GL ? { ...GL.entry } : null, gm: gmp ? { near: gmp.near, far: gmp.far, lodNear: GM_LOD.near, lodFar: GM_LOD.far } : null };
 }
 
 /** Feste Teile pro Material zu einem Mesh zusammenfassen (weniger Zeichenaufrufe); gibt alle 24 Teile und nach jedem Material ab */

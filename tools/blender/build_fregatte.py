@@ -1,0 +1,571 @@
+# 4.9.8c-2: Gold-Master-Fregatte (38 m) – Bau in Blender 5.3, Kontrollbilder, Export.
+# Aufruf (headless):
+#   blender --background --factory-startup --python tools/blender/headless.py -- build_fregatte.py
+# Umgebung:
+#   SK_LAYOUT   Bauplan-JSON (Standard tools/blender/fregatte_layout.json, aus tools/ships/export_gm_layout.mjs)
+#   SK_RENDER=1 Kontrollbilder rendern (Cycles), SK_VIEWS=bug,heck,breitseite,deck,kajuete,unterdeck (Teilmenge)
+#   SK_PASS     Kennung im Dateinamen (Durchgang), SK_SAMPLES (96), SK_RES (1920x1080), SK_PREVIEW_DIR (qa_tmp/498c2_blender_preview)
+#   SK_SAVE=1   .blend neben die Bilder legen
+# Teile: gmlib.py (Netzbau), gmship_hull.py (Rumpf), gmship_decks.py (Decks, Kajüte, Heck, Unterdeck), gmship_fit.py (Beschläge, Takelage-Vorschau).
+import os, sys, math, json, time
+import bpy
+
+T0 = time.time()
+for _n in ('gmlib.py', 'gmship_hull.py', 'gmship_decks.py', 'gmship_fit.py', 'gmship_export.py'):
+    exec(compile(open(os.path.join(HERE, _n), encoding='utf-8').read(), _n, 'exec'))
+
+LAYOUT = os.environ.get('SK_LAYOUT') or os.path.join(HERE, 'fregatte_layout.json')
+gm_init(LAYOUT)
+PREVIEW = os.environ.get('SK_PREVIEW_DIR') or os.path.join(GM_ROOT, 'qa_tmp', '498c2_blender_preview')
+PASS = os.environ.get('SK_PASS', '1')
+
+def log(*a):
+    print('[gm %5.1fs]' % (time.time() - T0), *a, flush=True)
+
+# ---------------------------------------------------------------- Selbsttest Umlaufsinn
+def _selftest():
+    out = []
+    for build in (lambda m: beam(m, V(0, 0, 0), V(0.3, 0.2, 1), 0.2, 0.3),
+                  lambda m: box(m, V(1, 2, 3), 0.2, 0.3, 0.4),
+                  lambda m: tube(m, [V(0, 0, 0), V(0, 0.5, 0.2), V(0, 1, 0)], 0.1, 8, caps=True),
+                  lambda m: lathe(m, [(0.0, 0.0), (0.2, 0.0), (0.2, 1.0), (0.0, 1.0)], 10, M_at(V(0, 0, 0)))):
+        m = MB('t'); build(m); out.append(round(m.volume(), 5))
+    log('Selbsttest Volumen (alle > 0):', out)
+    if min(out) <= 0: raise SystemExit('Umlaufsinn falsch: ' + str(out))
+_selftest()
+
+# ---------------------------------------------------------------- Materialien (Vorschau = Cycles; Export nutzt dieselben Kanäle)
+def _cs(name):
+    items = [i.identifier for i in bpy.types.ColorManagedInputColorspaceSettings.bl_rna.properties['name'].enum_items]
+    for want in ([name] + (['Non-Color', 'Generic Data', 'Raw', 'Linear'] if name != 'sRGB' else ['sRGB', 'sRGB 2.2'])):
+        if want in items: return want
+    return items[0]
+
+def _img(fn, cs):
+    im = bpy.data.images.load(os.path.join(GM_TRIM, fn), check_existing=True)
+    im.colorspace_settings.name = _cs(cs)
+    return im
+
+ALB = _img('gm_trim_albedo.png', 'sRGB'); ORM = _img('gm_trim_orm.png', 'Non-Color'); NRM = _img('gm_trim_normal.png', 'Non-Color')
+
+def _bsdf(m):
+    m.use_nodes = True
+    return next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+
+def _inp(node, *names):
+    for n in names:
+        if n in node.inputs: return node.inputs[n]
+    raise KeyError(names)
+
+def trim_material(name, metal=None, rough=None, rough_k=1.0, nstr=1.0):
+    m = bpy.data.materials.new('gm_' + name)
+    b = _bsdf(m); nt = m.node_tree; N = nt.nodes; Lk = nt.links
+    ta = N.new('ShaderNodeTexImage'); ta.image = ALB
+    to = N.new('ShaderNodeTexImage'); to.image = ORM
+    tn = N.new('ShaderNodeTexImage'); tn.image = NRM
+    at = N.new('ShaderNodeAttribute'); at.attribute_name = 'pc'
+    mul = N.new('ShaderNodeVectorMath'); mul.operation = 'MULTIPLY'
+    Lk.new(ta.outputs['Color'], mul.inputs[0]); Lk.new(at.outputs['Color'], mul.inputs[1])
+    Lk.new(mul.outputs[0], _inp(b, 'Base Color'))
+    sep = N.new('ShaderNodeSeparateColor'); Lk.new(to.outputs['Color'], sep.inputs[0])
+    if rough is None:
+        rm = N.new('ShaderNodeMath'); rm.operation = 'MULTIPLY'; rm.inputs[1].default_value = rough_k; rm.use_clamp = True
+        Lk.new(sep.outputs[1], rm.inputs[0]); Lk.new(rm.outputs[0], _inp(b, 'Roughness'))
+    else:
+        _inp(b, 'Roughness').default_value = rough
+    if metal is None: Lk.new(sep.outputs[2], _inp(b, 'Metallic'))
+    else: _inp(b, 'Metallic').default_value = metal
+    nm = N.new('ShaderNodeNormalMap'); nm.inputs['Strength'].default_value = nstr
+    Lk.new(tn.outputs['Color'], nm.inputs['Color']); Lk.new(nm.outputs['Normal'], _inp(b, 'Normal'))
+    return m
+
+MAT = {
+    'wood': trim_material('wood', metal=0.0, rough_k=1.0),
+    'deck': trim_material('deck', metal=0.0, rough_k=1.05),
+    'iron': trim_material('iron', rough_k=0.9),
+    'gold': trim_material('gold', metal=1.0, rough=0.34, nstr=0.6),
+}
+
+def plain_material(name, base, rough=0.6, metal=0.0, emit=None, emit_k=0.0):
+    m = bpy.data.materials.new('gm_' + name); b = _bsdf(m)
+    _inp(b, 'Base Color').default_value = (*base, 1); _inp(b, 'Roughness').default_value = rough; _inp(b, 'Metallic').default_value = metal
+    if emit:
+        _inp(b, 'Emission Color', 'Emission').default_value = (*emit, 1); _inp(b, 'Emission Strength').default_value = emit_k
+    return m
+
+def glass_material():
+    m = bpy.data.materials.new('gm_glass'); m.use_nodes = True; nt = m.node_tree; N = nt.nodes; Lk = nt.links
+    for n in list(N):
+        if n.type != 'OUTPUT_MATERIAL': N.remove(n)
+    out = next(n for n in N if n.type == 'OUTPUT_MATERIAL')
+    tr = N.new('ShaderNodeBsdfTransparent'); tr.inputs[0].default_value = (0.78, 0.86, 0.84, 1)
+    gl = N.new('ShaderNodeBsdfGlossy'); gl.inputs['Roughness'].default_value = 0.04
+    fr = N.new('ShaderNodeFresnel'); fr.inputs['IOR'].default_value = 1.5
+    mx = N.new('ShaderNodeMixShader')
+    Lk.new(fr.outputs[0], mx.inputs[0]); Lk.new(tr.outputs[0], mx.inputs[1]); Lk.new(gl.outputs[0], mx.inputs[2])
+    Lk.new(mx.outputs[0], out.inputs['Surface'])
+    return m
+
+def sail_material():
+    m = bpy.data.materials.new('gm_sail'); m.use_nodes = True; nt = m.node_tree; N = nt.nodes; Lk = nt.links
+    b = next(n for n in N if n.type == 'BSDF_PRINCIPLED'); out = next(n for n in N if n.type == 'OUTPUT_MATERIAL')
+    _inp(b, 'Base Color').default_value = (0.78, 0.71, 0.56, 1); _inp(b, 'Roughness').default_value = 0.9
+    tl = N.new('ShaderNodeBsdfTranslucent'); tl.inputs[0].default_value = (0.7, 0.6, 0.42, 1)
+    mx = N.new('ShaderNodeMixShader'); mx.inputs[0].default_value = 0.28
+    Lk.new(b.outputs[0], mx.inputs[1]); Lk.new(tl.outputs[0], mx.inputs[2]); Lk.new(mx.outputs[0], out.inputs['Surface'])
+    return m
+
+MAT['glass'] = glass_material()
+MAT['sail'] = sail_material()
+
+# ---------------------------------------------------------------- Anstrich-Zonen (Vorschau-Farbe = Zone × Verwitterung)
+TINT = {
+    Z_WOOD: (1.0, 0.92, 0.8), Z_HULL: (0.55, 0.42, 0.32), Z_BLACK: (0.14, 0.13, 0.12), Z_OCHRE: (2.25, 1.42, 0.42),
+    Z_UPPER: (0.42, 0.31, 0.23), Z_GOLD: (3.2, 2.4, 0.9), Z_COPPER: (2.0, 1.1, 0.7), Z_IRON: (0.45, 0.45, 0.47),
+    Z_RED: (1.55, 0.38, 0.27), Z_VARNISH: (1.05, 0.68, 0.45), Z_ROPE: (1.0, 0.92, 0.75), Z_TEX: (2.4, 2.4, 2.4),
+    Z_CREAM: (2.9, 2.65, 2.1), Z_TAR: (0.22, 0.19, 0.17), Z_BLUE: (0.5, 0.85, 2.2), Z_DECK: (1.35, 1.3, 1.22),
+}
+OUTSIDE = (Z_HULL, Z_COPPER, Z_OCHRE, Z_BLACK, Z_UPPER, Z_TAR)
+
+def weather(zone, x, y, z, inside):
+    """einfache Verwitterung für die Vorschau: Wasserlinie (Teer/Algen), Bleiche oben, dunkles Innenholz"""
+    r = g = b = 1.0
+    if not inside and zone in OUTSIDE and y < 0.9:
+        k = smooth(0.9, -0.1, y)
+        r, g, b = lerp(1, 0.55, k), lerp(1, 0.6, k), lerp(1, 0.5, k)
+        if zone == Z_COPPER:
+            v = smooth(0.25, -0.6, y)
+            r, g, b = r * lerp(1, 0.55, v), g * lerp(1, 1.2, v), b * lerp(1, 1.25, v)
+    if inside and y < D - 0.05 and zone in (Z_WOOD, Z_DECK):
+        r, g, b = 0.72, 0.68, 0.62
+    return r, g, b
+
+def paint(ob, mb, inside=False):
+    me = ob.data
+    ca = me.color_attributes.new('pc', 'FLOAT_COLOR', 'CORNER')
+    vals = []
+    for idx, _u, _m, zone in mb.F:
+        t = TINT[zone]
+        for vi in idx:
+            x, y, z = mb.Vs[vi]
+            w = weather(zone, x, y, z, inside)
+            vals.extend((t[0] * w[0], t[1] * w[1], t[2] * w[2], 1.0))
+    ca.data.foreach_set('color', vals)
+
+# ---------------------------------------------------------------- Sammlungen
+SC = bpy.context.scene
+def coll(name):
+    c = bpy.data.collections.new(name); SC.collection.children.link(c); return c
+C_SHIP = coll('fregatte'); C_FIT = coll('fregatte_fit'); C_RIG = coll('vorschau_takelage'); C_PROPS = coll('vorschau_props'); C_ENV = coll('vorschau_umgebung')
+
+def finish(mb, c, inside=False, weld=None):
+    if weld: mb.weld(weld)
+    ob = mb.build(c, MAT)
+    paint(ob, mb, inside)
+    log('  %-14s %6d Dreiecke' % (mb.name, mb.tris()))
+    return ob
+
+def mirrored(mb, name):
+    m = MB(name); m.Vs = [(-x, y, z) for x, y, z in mb.Vs]
+    m.F = [(tuple(i[::-1]), tuple(u[::-1]), mt, zn) for i, u, mt, zn in mb.F]
+    return m
+
+# ---------------------------------------------------------------- Bau
+_TR = {}
+def T(mb, label):
+    n = mb.tris(); prev = _TR.get(id(mb), 0); _TR[id(mb)] = n
+    if os.environ.get('SK_TRIS'): log('    %-24s %6d' % (label, n - prev))
+
+log('Rumpf')
+hull = MB('rumpf')
+cols = build_hull_skin(hull); T(hull, 'build_hull_skin')
+build_transom_low(hull, cols[0]); T(hull, 'build_transom_low')
+log('  T-Stöße Rumpf:', hull.fix_t(0))
+hull.mirror_x(0)
+upper = MB('schanzkleid')
+ucols = upper_columns()
+holes = holes_list()
+Bb, Hs, u_at = build_upper(upper, ucols, holes); T(upper, 'build_upper')
+log('  T-Stöße Schanzkleid:', upper.fix_t(0))
+gate = [ho for ho in holes if ho.kind == 'gate'][0]
+GAPS = [(gate.ta, gate.tb)]
+moulding(upper, ucols, Bb, Hs, lambda t, b, h: b.y + h - CAP_H, Z_GOLD, r=0.026, gaps=GAPS); T(upper, 'moulding13')
+moulding(upper, ucols, Bb, Hs, lambda t, b, h: b.y + HO_BAND, Z_BLACK, r=0.022, mat='wood', gaps=GAPS); T(upper, 'moulding14')
+moulding(upper, ucols, Bb, Hs, lambda t, b, h: QTOPY + 0.02 if t * HL < QZ1 - 0.2 else None, Z_GOLD, r=0.03, gaps=GAPS); T(upper, 'moulding15')
+moulding(upper, ucols, Bb, Hs, lambda t, b, h: FTOPY + 0.02 if t * HL > FZ0 + 0.2 else None, Z_GOLD, r=0.03, gaps=GAPS); T(upper, 'moulding16')
+deadeyes = build_channels(upper, ucols, Bb, Hs); T(upper, 'build_channels')
+upper.mirror_x(0)
+keel = MB('kiel')
+build_keel_stem(keel); T(keel, 'build_keel_stem')
+build_rudder(keel); T(keel, 'build_rudder')
+
+log('Decks')
+decks = MB('decks')
+build_main_deck(decks); T(decks, 'build_main_deck')
+build_quarterdeck(decks); T(decks, 'build_quarterdeck')
+build_forecastle(decks); T(decks, 'build_forecastle')
+build_stairs(decks); T(decks, 'build_stairs')
+build_breast_rails(decks); T(decks, 'build_breast_rails')
+build_hatch_and_grating(decks); T(decks, 'build_hatch_and_grating')
+build_cabin_front(decks); T(decks, 'build_cabin_front')
+build_cabin_panelling(decks); T(decks, 'build_cabin_panelling')
+glass = MB('glas')
+lamp_pts = []
+stern = MB('heck')
+build_stern(stern, glass, lamp_pts); T(stern, 'build_stern')
+build_transom_panels(stern); T(stern, 'build_transom_panels')
+qg, qgl = MB('qg'), MB('qgl')
+build_quarter_gallery(qg, qgl); T(qg, 'build_quarter_gallery')
+qg.mirror_x(0); qgl.mirror_x(0)
+stern.extend(qg); glass.extend(qgl)
+lower = MB('unterdeck')
+build_lower_deck(lower); T(lower, 'build_lower_deck')
+
+log('Beschläge')
+fit = MB('beschlaege')
+iron = MB('eisen')
+build_bow(fit); T(fit, 'build_bow')
+build_deck_fittings(fit, iron); T(fit, 'build_deck_fittings')
+iron.mirror_x(0)
+nodes = []
+lids, steps = build_lids_and_gates(nodes, holes, ucols, Bb, Hs)
+steps.mirror_x(0)
+
+# Dach der Kajüte (Achterdeck über den Kajütenwänden) als eigener Teil: das Spiel blendet ihn beim Betreten aus
+roof = MB('dach')
+for _mb in (decks, fit, iron):
+    roof.extend(mb_take(_mb, roof_pred, 'dach_teil'))
+log('  Dach (über der Kajüte): %d Dreiecke' % roof.tris())
+
+ob_hull = finish(hull, C_SHIP, weld=1e-5)
+ob_upper = finish(upper, C_SHIP)
+ob_keel = finish(keel, C_SHIP)
+ob_decks = finish(decks, C_SHIP)
+ob_stern = finish(stern, C_SHIP)
+ob_lower = finish(lower, C_SHIP, inside=True)
+ob_fit = finish(fit, C_SHIP)
+ob_iron = finish(iron, C_SHIP)
+ob_steps = finish(steps, C_SHIP)
+ob_roof = finish(roof, C_SHIP)
+ob_glass = glass.build(C_SHIP, MAT)
+log('  %-14s %6d Dreiecke' % ('glas', glass.tris()))
+
+# Pfortendeckel und Fallreep-Pforten als eigene Knoten (Ursprung im Scharnier)
+OPEN_ANGLE = math.radians(96)
+def node_obj(mb, name, origin, rot_z, c):
+    ob = mb.build(c, MAT); paint(ob, mb); ob.name = name
+    ob.location = (origin.x, -origin.z, origin.y); ob.rotation_euler = (0, -rot_z, 0)
+    return ob
+lid_objs = []
+for (name, mb, hinge), info in zip([n for n in nodes if n[0].startswith('lid')], lids):
+    port = LY['ports'][info['i']]
+    open_ = port.get('gun', -1) >= 0
+    lid_objs.append(node_obj(mb, 'lidR_%d' % info['i'], hinge, OPEN_ANGLE if open_ else 0.0, C_FIT))
+    lid_objs.append(node_obj(mirrored(mb, 'lidL_%d' % info['i']), 'lidL_%d' % info['i'], V(-hinge.x, hinge.y, hinge.z), 0.0, C_FIT))
+for name, mb, org in [n for n in nodes if n[0].startswith('gate')]:
+    node_obj(mb, 'gate_R', org, 0.0, C_FIT)
+    node_obj(mirrored(mb, 'gate_L'), 'gate_L', V(-org.x, org.y, org.z), 0.0, C_FIT)
+
+vis_tris = sum(m.tris() for m in (hull, upper, keel, decks, stern, lower, fit, iron, steps, glass, roof)) + sum(n[1].tris() for n in nodes) * 2
+log('Sichtmodell gesamt: %d Dreiecke (Ziel 55–75k inkl. Innenraum)' % vis_tris)
+
+# ---------------------------------------------------------------- Vorschau: Takelage, Props, Licht, Wasser
+rig = MB('takelage'); sails = MB('segel')
+build_rig_preview(rig, sails, deadeyes)
+finish(rig, C_RIG); sails.build(C_RIG, MAT)
+
+ROLE_HEX = {'wood': '#8A5A30', 'darkwood': '#4A2E1A', 'brass': '#D9B24C', 'iron': '#3A3C40', 'paper': '#E8DCB8', 'cloth': '#7A1F1A',
+            'bedding': '#DCD4BC', 'leather': '#4A2E1C', 'book1': '#7A1A1A', 'book2': '#245234', 'book3': '#5A3A20', 'book4': '#28407A',
+            'globe': '#3A7390', 'rug': '#7A1F1A', 'rugtrim': '#C9A24E', 'velvet': '#6A1424', 'paint1': '#2F6A86', 'paint2': '#D6A868',
+            'steel': '#C4CAD2', 'glass': '#8FB8C6', 'bronze': '#8C6A3A', 'dark': '#2A2622', 'ember': '#FF7A2A', 'gold': '#D9B24C'}
+def _lin(hexs):
+    c = [int(hexs[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c)
+
+PROTO = {}
+def proto(path, key, target=None):
+    """GLB laden, zu einem Objekt verschmelzen (ohne Szene), Rollen-Farben setzen; target = (Achse, Länge) skaliert auf Maß"""
+    if key in PROTO: return PROTO[key]
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    new = [o for o in bpy.data.objects if o not in before]
+    meshes = [o for o in new if o.type == 'MESH']
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in meshes: o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM')
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    if len(meshes) > 1: bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active
+    for o in new:
+        if o != ob and o.name in bpy.data.objects: bpy.data.objects.remove(o, do_unlink=True)
+    for c in list(ob.users_collection): c.objects.unlink(ob)
+    for slot in ob.material_slots:
+        m = slot.material
+        if not m or not m.use_nodes: continue
+        if any(n.type == 'TEX_IMAGE' for n in m.node_tree.nodes): continue
+        role = m.name.split('.')[0]
+        if role in ROLE_HEX:
+            b = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+            if b:
+                _inp(b, 'Base Color').default_value = (*_lin(ROLE_HEX[role]), 1)
+                if role in ('brass', 'gold', 'bronze', 'steel'): _inp(b, 'Metallic').default_value = 1.0; _inp(b, 'Roughness').default_value = 0.35
+                if role == 'ember': _inp(b, 'Emission Color', 'Emission').default_value = (1, 0.45, 0.15, 1); _inp(b, 'Emission Strength').default_value = 8
+    PROTO[key] = ob
+    return ob
+
+def place(key, path, x, y, z, yaw=0.0, s=1.0, c=None, rot=None):
+    p = proto(path, key)
+    ob = bpy.data.objects.new(key, p.data)
+    ob.location = (x, -z, y)
+    ob.rotation_euler = rot if rot is not None else (0, 0, yaw)
+    ob.scale = (s, s, s)
+    (c or C_PROPS).objects.link(ob)
+    return ob
+
+def bbox_of(ob):
+    vs = [v.co for v in ob.data.vertices]
+    lo = Vector((min(v.x for v in vs), min(v.y for v in vs), min(v.z for v in vs)))
+    hi = Vector((max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
+    return lo, hi
+
+SHIPS = os.path.join(GM_ROOT, 'public', 'models', 'ships'); WORLD = os.path.join(GM_ROOT, 'public', 'models', 'world')
+POOL = os.path.join(GM_ROOT, 'qa_tmp', 'meshy_pool')
+def kj(n): return os.path.join(SHIPS, 'kajuete_%s.glb' % n)
+
+def furnish_cabin():
+    """Prunkkajüte wie shipBuilder.ts (palatial, R < 9 m): Teppich, Schreibtisch, Fensterbänke, Kartentisch, Regale, Anrichten, Bett, Globus, Ofen, Truhen, Gemälde, Leuchter"""
+    zA, zB = CAB_A, CAB_B; R = zB - zA; zm = (zA + zB) / 2; wAt = cab_x; sc = 1.0
+    castleH = QTOPY - 0.1 - D
+    def furn(n, x, z, yaw, s, y=0.0): return place(n, kj(n), x, D + y, z, yaw, s)
+    furn('teppich', 0, zm + 0.1, 0, min(2.1, (2 * wAt(zm) - 1.6) / 2.6, R * 0.62 / 1.9))
+    ds = min(1.3 * sc, (2 * wAt(zA + 0.6) - 2.0) / 1.7); dz = zA + 0.43 * ds + 0.05
+    furn('schreibtisch', 0, dz, 0, ds); furn('stuhl', 0, dz + 0.425 * ds + 0.5 * ds * 0.9, math.pi, ds * 0.95)
+    bs = sc * 0.95; nb = max(0, int((wAt(zA + 0.3) - 0.85 * ds - 0.15) / (1.4 * bs)))
+    for sdn in (-1, 1):
+        for i in range(nb): furn('fensterbank', sdn * (0.85 * ds + 0.12 + 0.7 * bs + i * 1.4 * bs), zA + 0.21 * bs + 0.035, 0, bs)
+    kt = 1.0
+    furn('kartentisch', 0.25 * wAt(zm), zm + 0.2, 0, kt)
+    furn('stuhl', 0.25 * wAt(zm) - 0.3 * kt, zm + 0.2 + 0.72 * kt, math.pi, kt * 0.95)
+    furn('stuhl', 0.25 * wAt(zm) + 0.3 * kt, zm + 0.2 - 0.72 * kt, 0, kt * 0.95)
+    sr = asz = sc * 0.9; zr1 = zA + 0.2 * R + 0.3
+    furn('regal', -(wAt(zr1) - 0.19 * sr - 0.02), zr1, math.pi / 2, sr)
+    za2 = zm + 0.1 + 0.05 * R
+    furn('anrichte', -(wAt(za2) - 0.28 * asz - 0.02), za2, math.pi / 2, asz)
+    bb = sc * 0.95; bz = zB - 0.45 - 1.05 * bb
+    furn('himmelbett', -(wAt(bz) - 0.75 * bb - 0.04), bz, 0, bb)
+    furn('globus', wAt(zA + 1.7) - 0.5, zA + 1.7, 0, min(1.25, sc))
+    furn('regal', wAt(zr1) - 0.19 * sr - 0.02, zr1, -math.pi / 2, sr)
+    zw = zr1 + 1.3 * sr + 0.2
+    furn('waffenwand', wAt(zw) - 0.03, zw, -math.pi / 2, sc, 1.05 * sc)
+    furn('anrichte', wAt(za2) - 0.28 * asz - 0.02, za2, -math.pi / 2, asz)
+    furn('ofen', wAt(zB - 0.8) - 0.42 * sc, zB - 0.8, 0, sc * 0.95)
+    furn('truhe', wAt(zB - 1.9) - 0.31, zB - 1.9, -math.pi / 2, 0.95 * sc)
+    zg = zB - 1.9 - 0.5 * sc
+    furn('gemaelde', wAt(zg) - 0.03, zg, -math.pi / 2, sc * 0.95, 1.25 * sc)
+    fx = wAt(zB) * 0.5 + LY['quarter']['doorHalf'] / 2
+    furn('gemaelde', fx, zB - 0.03, math.pi, sc * 0.95, 1.3 * sc)
+    cs3 = min(1.6, sc * (0.85 + R / 40))
+    furn('kronleuchter', 0, zm + 0.2, 0, cs3, castleH)
+    # Truhe aus dem Pool (Meshy, vergoldet) statt der zweiten Holztruhe
+    ch = proto(os.path.join(POOL, 'Meshy_AI_Gilded_Treasure_Chest_20261015_texture.glb'), 'truhe_pool')
+    lo, hi = bbox_of(ch); size = hi - lo; k = 0.95 / max(size.x, size.y)
+    tz = zB - 2.9
+    o = place('truhe_pool', '', wAt(tz) - 0.35, D - lo.z * k, tz, -math.pi / 2, k)
+    o.location.x -= (lo.x + hi.x) / 2 * k * 0; o.location.y -= 0
+
+def place_props():
+    try:
+        furnish_cabin()
+    except Exception as e:
+        log('Kajüte: Möbel fehlgeschlagen:', e)
+    # Steuerrad: dünnste Achse = Radachse → längs zum Schiff
+    # Steuerrad wie im Spiel (shipBuilder: Nabe 0,88 m über dem Standpunkt, 0,5 m voraus, Maßstab 0,85; Achse längs = Modell-Lage)
+    hm = V(*PT['helm'])
+    place('steuerrad', os.path.join(SHIPS, 'steuerrad.glb'), 0, hm.y + 0.88, hm.z + 0.5, 0, 0.85)
+    # Galionsfigur wie im Spiel (FIGUREHEAD_SEAT z +0,15 / y −0,1, Maßstab figureheadScale: Sturmdrache 2,03)
+    fh = V(*PT['figurehead'])
+    try:
+        place('galion', os.path.join(GM_ROOT, 'public', 'models', 'figureheads', 'storm_dragon.glb'), 0, fh.y - 0.1, fh.z + 0.15, 0, min(2.2, 0.8 * L / 15))
+    except Exception as e:
+        log('Galionsfigur fehlt:', e)
+    # Kanonen an den offenen Pforten (Mündung bei +Z des Modells, 0,7 m vor dem Ursprung)
+    for p in LY['ports']:
+        if p.get('gun', -1) < 0: continue
+        for sd in (1, -1):
+            xm = sd * (bw_main(p['z']) - 0.05)
+            place('kanone', os.path.join(WORLD, 'kanone.glb'), xm - sd * 0.7, D + 0.57, p['z'], sd * math.pi / 2, 1.0)
+    # Laternen an den Lampenpunkten
+    for lp in PT['lowerLamps'] + PT['sternLamps'] + [PT['bowLamp']]:
+        place('laterne', os.path.join(WORLD, 'laterne.glb'), lp[0], lp[1] - 0.2, lp[2], 0, 0.9)
+    # Ladung im Unterdeck
+    rnd = random.Random(7)
+    lo_y = LY['lower']['floorY']
+    for z, sd in ((-11.5, 1), (-11.0, -1), (-8.2, 1), (6.8, -1), (7.6, 1), (9.4, -1), (10.3, 1)):
+        x = sd * (ceil_x(z, lo_y + 0.4) - 0.55)
+        place('fass', os.path.join(WORLD, 'fass.glb'), x, lo_y, z, rnd.random() * 6.28, 0.9)
+    for z, sd in ((-12.6, -1), (-12.4, 1), (8.4, -1), (-7.2, -1)):
+        x = sd * (ceil_x(z, lo_y + 0.4) - 0.6)
+        place('kiste', os.path.join(WORLD, 'kiste.glb'), x, lo_y, z, rnd.random() * 0.4, 0.85)
+    # Fässer und Kisten an Deck (Kuhl, an der Bordwand zwischen den Pforten)
+    for z, sd in ((0.4, 1), (0.9, 1), (-6.2, -1), (7.6, -1)):
+        place('fass', os.path.join(WORLD, 'fass.glb'), sd * (bw_main(z) - 0.5), D, z, rnd.random() * 6.28, 0.85)
+    # Anker aus dem Pool am Kranbalken (Steuerbord): längste Achse senkrecht, 2,6 m
+    a = proto(os.path.join(POOL, 'Meshy_AI_massive_anchor_boss_3d_20261028_texture.glb'), 'anker_pool')
+    lo, hi = bbox_of(a); sz = hi - lo; k = 2.6 / max(sz)
+    longest = max(range(3), key=lambda i: sz[i])
+    rot = (0, 0, 0) if longest == 2 else ((0, math.pi / 2, 0) if longest == 0 else (math.pi / 2, 0, 0))
+    ap = V(*PT['anchor'])
+    o = place('anker_pool', '', ap.x + 0.25, ap.y - 0.2, ap.z, rot=rot, s=k)
+    c = (lo + hi) / 2 * k
+    o.location = (ap.x + 0.25 - c.x * 0, -ap.z, ap.y - 0.2)
+
+def build_env():
+    # Wasser
+    me = bpy.data.meshes.new('meer'); S = 1500
+    me.from_pydata([(-S, -S, 0), (S, -S, 0), (S, S, 0), (-S, S, 0)], [], [(0, 1, 2, 3)])
+    ob = bpy.data.objects.new('meer', me); C_ENV.objects.link(ob)
+    m = bpy.data.materials.new('gm_meer'); b = _bsdf(m); nt = m.node_tree; N = nt.nodes; Lk = nt.links
+    _inp(b, 'Base Color').default_value = (0.006, 0.03, 0.035, 1); _inp(b, 'Roughness').default_value = 0.06
+    _inp(b, 'IOR').default_value = 1.33
+    tc = N.new('ShaderNodeTexCoord'); wv = N.new('ShaderNodeTexWave'); wv.inputs['Scale'].default_value = 0.035
+    wv.inputs['Distortion'].default_value = 6; wv.inputs['Detail'].default_value = 6
+    nz = N.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 0.6
+    ad = N.new('ShaderNodeMath'); ad.operation = 'ADD'
+    Lk.new(tc.outputs['Object'], wv.inputs['Vector']); Lk.new(tc.outputs['Object'], nz.inputs['Vector'])
+    Lk.new(wv.outputs['Fac'], ad.inputs[0]); Lk.new(nz.outputs['Fac'], ad.inputs[1])
+    bm = N.new('ShaderNodeBump'); bm.inputs['Strength'].default_value = 0.22; bm.inputs['Distance'].default_value = 0.4
+    Lk.new(ad.outputs[0], bm.inputs['Height']); Lk.new(bm.outputs['Normal'], _inp(b, 'Normal'))
+    me.materials.append(m)
+    # Himmel + Sonne
+    w = bpy.data.worlds.new('gm_welt'); SC.world = w; w.use_nodes = True
+    N = w.node_tree.nodes; Lk = w.node_tree.links
+    bg = next(n for n in N if n.type == 'BACKGROUND')
+    sky = N.new('ShaderNodeTexSky')
+    types = [i.identifier for i in sky.bl_rna.properties['sky_type'].enum_items]
+    for want in ('MULTIPLE_SCATTERING', 'NISHITA', 'SINGLE_SCATTERING', 'HOSEK_WILKIE', 'PREETHAM'):
+        if want in types: sky.sky_type = want; break
+    if hasattr(sky, 'sun_disc'): sky.sun_disc = False
+    Lk.new(sky.outputs['Color'], bg.inputs['Color']); bg.inputs['Strength'].default_value = 0.22
+    sun = bpy.data.lights.new('sonne', 'SUN'); sun.energy = 4.2; sun.angle = math.radians(0.6); sun.color = (1.0, 0.93, 0.82)
+    so = bpy.data.objects.new('sonne', sun); C_ENV.objects.link(so)
+    log('Himmel:', sky.sky_type)
+    return sky, so
+
+def lights():
+    warm = (1.0, 0.62, 0.32)
+    def pl(name, p, wts, r=0.08):
+        l = bpy.data.lights.new(name, 'POINT'); l.energy = wts; l.color = warm; l.shadow_soft_size = r
+        o = bpy.data.objects.new(name, l); o.location = (p[0], -p[2], p[1]); C_ENV.objects.link(o)
+    for i, p in enumerate(PT['cabinLamps']): pl('kajuete_%d' % i, (p[0], p[1] - 0.5, p[2]), 140, 0.15)
+    pl('kajuete_heck', (0, D + 1.9, CAB_A + 1.3), 45, 0.2)
+    for i, p in enumerate(PT['lowerLamps']): pl('unterdeck_%d' % i, (p[0], p[1] - 0.22, p[2]), 150, 0.06)
+    for i, z in enumerate((-10.5, -3.5, 3.5, 9.5)): pl('unterdeck_fill_%d' % i, (0, LY['lower']['floorY'] + 2.2, z), 40, 1.2)
+    for i, p in enumerate(PT['sternLamps']): pl('heck_%d' % i, (p[0], p[1] - 0.2, p[2]), 25, 0.06)
+
+# ---------------------------------------------------------------- Kontrollbilder
+VIEWS = {
+    'bug':        dict(cam=(19, 8.5, 41), look=(0, 6.5, 3), lens=40, sun=(1.0, 0.55, 0.45), exp=0.0),
+    'heck':       dict(cam=(17, 10, -40), look=(0, 6.5, -9), lens=40, sun=(0.95, 0.5, -0.75), exp=0.0),
+    'breitseite': dict(cam=(58, 6.5, 1), look=(0, 11, 1), lens=32, sun=(0.75, 0.5, 0.45), exp=0.0),
+    'deck':       dict(cam=(9, 24, -31), look=(0, 4.5, 3), lens=30, sun=(0.55, 0.75, -0.35), exp=0.0),
+    'kajuete':    dict(cam=(-2.3, D + 1.62, CAB_B - 0.55), look=(0.9, D + 1.25, CAB_A - 1.0), lens=17, sun=(0.35, 0.32, -1.0), exp=0.9),
+    'unterdeck':  dict(cam=(2.3, LY['lower']['floorY'] + 1.6, 10.2), look=(-0.4, LY['lower']['floorY'] + 1.25, -6), lens=17, sun=(0.25, 1.0, 0.35), exp=2.5),
+}
+
+def setup_render():
+    try:
+        SC.render.engine = 'CYCLES'
+    except TypeError as e:
+        log('Engine:', e)
+    prefs = bpy.context.preferences.addons['cycles'].preferences
+    dev = 'CPU'
+    for dt in ('OPTIX', 'CUDA'):
+        try:
+            prefs.compute_device_type = dt; prefs.get_devices()
+            if any(d.type == dt for d in prefs.devices):
+                for d in prefs.devices: d.use = d.type == dt
+                dev = dt; break
+        except Exception:
+            pass
+    SC.cycles.device = 'GPU' if dev != 'CPU' else 'CPU'
+    SC.cycles.samples = int(os.environ.get('SK_SAMPLES', '96'))
+    SC.cycles.use_denoising = True
+    SC.cycles.max_bounces = 8
+    rx, ry = (int(v) for v in os.environ.get('SK_RES', '1920x1080').split('x'))
+    SC.render.resolution_x, SC.render.resolution_y, SC.render.resolution_percentage = rx, ry, 100
+    fmts = [i.identifier for i in bpy.types.ImageFormatSettings.bl_rna.properties['file_format'].enum_items]
+    SC.render.image_settings.file_format = 'JPEG' if 'JPEG' in fmts else 'PNG'
+    if SC.render.image_settings.file_format == 'JPEG': SC.render.image_settings.quality = 92
+    log('Render:', SC.render.engine, dev, SC.cycles.samples, 'Proben', rx, 'x', ry)
+
+def render_views(sky, sun_ob):
+    os.makedirs(PREVIEW, exist_ok=True)
+    want = [v for v in os.environ.get('SK_VIEWS', ','.join(VIEWS)).split(',') if v in VIEWS]
+    cd = bpy.data.cameras.new('kamera'); cam = bpy.data.objects.new('kamera', cd); C_ENV.objects.link(cam); SC.camera = cam
+    cd.clip_start = 0.05; cd.clip_end = 4000
+    base_exp = SC.view_settings.exposure
+    for name in want:
+        v = VIEWS[name]
+        P = Vector((v['cam'][0], -v['cam'][2], v['cam'][1])); Lk = Vector((v['look'][0], -v['look'][2], v['look'][1]))
+        cam.location = P; cam.rotation_euler = (Lk - P).to_track_quat('-Z', 'Y').to_euler(); cd.lens = v['lens']
+        s = Vector(v['sun']).normalized(); sb = Vector((s.x, -s.z, s.y))
+        sun_ob.rotation_euler = (-sb).to_track_quat('-Z', 'Y').to_euler()
+        if hasattr(sky, 'sun_elevation'): sky.sun_elevation = math.asin(max(0.02, s.y))
+        if hasattr(sky, 'sun_rotation'): sky.sun_rotation = math.atan2(sb.x, sb.y) % (2 * math.pi)
+        SC.view_settings.exposure = base_exp + v['exp']
+        fn = os.path.join(PREVIEW, '%s_p%s.%s' % (name, PASS, 'jpg' if SC.render.image_settings.file_format == 'JPEG' else 'png'))
+        SC.render.filepath = fn
+        t = time.time()
+        bpy.ops.render.render(write_still=True)
+        log('Bild', name, '%.1fs' % (time.time() - t), fn)
+    SC.view_settings.exposure = base_exp
+
+def do_export():
+    out_dir = os.environ.get('SK_EXPORT_DIR') or os.path.join(GM_ROOT, 'qa_tmp', '498c2_fregatte')
+    os.makedirs(out_dir, exist_ok=True)
+    log('Export')
+    # Pfortendeckel geschlossen (das Spiel öffnet je Kanonen-Stufe)
+    for o in list(C_FIT.objects):
+        if o.name.startswith('lid'): o.rotation_euler = (0, 0, 0)
+    props = place_pool_props(C_FIT)
+    E = export_materials()
+    _cycles_bake_setup(int(os.environ.get('SK_BAKE_SAMPLES', '48')))
+    t = time.time()
+    for ob in (ob_hull, ob_upper, ob_keel, ob_decks, ob_stern, ob_fit, ob_iron, ob_steps, ob_roof):
+        bake_object(ob, inside_test=cabin_inside)
+    bake_object(ob_lower, inside_all=True)
+    for o in list(C_FIT.objects):
+        if o.name.startswith(('lid', 'gate')): bake_object(o)
+    write_color(ob_glass, lambda i: Z_CREAM, lambda p: False, None)
+    log('  Bake fertig %.1fs' % (time.time() - t))
+    far = build_far([hull, upper, keel, stern, decks, fit, iron, steps, roof])
+    col = col_mb = build_collision()
+    col = col_mb.build(None, None); col.name = 'kollision'
+    col.data.materials.clear()
+    body = join([ob_hull, ob_upper, ob_keel, ob_decks, ob_stern, ob_fit, ob_iron, ob_steps], 'body')
+    ob_roof.name = 'dach'; ob_lower.name = 'unterdeck'; ob_glass.name = 'glas'
+    objs = [body, ob_roof, ob_lower, ob_glass, far, col] + props + [o for o in C_FIT.objects if o.name.startswith(('lid', 'gate'))]
+    for o in objs: remap_materials(o, E)
+    for o in objs:
+        for a in list(o.data.color_attributes):
+            if a.name != 'gm': o.data.color_attributes.remove(a)
+    tri = lambda o: sum(len(p.vertices) - 2 for p in o.data.polygons)
+    log('  Teile: ' + ', '.join('%s %d' % (o.name, tri(o)) for o in objs if not o.name.startswith(('lid', 'gate'))))
+    vis = sum(tri(o) for o in objs if o.name not in ('fern', 'kollision'))
+    log('  Sichtmodell inkl. Deckel und Requisiten: %d Dreiecke' % vis)
+    gltf_export(os.path.join(out_dir, 'fregatte_raw.glb'), objs)
+
+if os.environ.get('SK_EXPORT') == '1':
+    do_export()
+
+if os.environ.get('SK_RENDER') == '1':
+    place_props()
+    sky, sun_ob = build_env()
+    lights()
+    setup_render()
+    if os.environ.get('SK_SAVE') == '1':
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(PREVIEW, 'fregatte_p%s.blend' % PASS))
+    render_views(sky, sun_ob)
+
+log('fertig')
