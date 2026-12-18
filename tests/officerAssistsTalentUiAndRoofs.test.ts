@@ -1,6 +1,6 @@
 // Phase 4.6H: neue Frisur „Mehrlagig“ (Mann und Frau), entspannter Hutsitz samt Ausrüstungshelmen, gemeinsames Talent-Menü für N und K
 // (ein Punktetopf, Übernahme der alten Faji-Punkte), begehbare Dächer und Zinnen, Himmelssturz mit Abstand zum Deck.
-// 4.9.8d: die Offiziers-Kombo-Assists sind mit dem Crew-System entfernt (ihre Prüfungen samt `combat/officerAssists.ts` gelöscht).
+// 4.9.8c-7: die Offiziers-Kombo-Assists sind mit dem Crew-System entfernt (ihre Prüfungen samt `combat/officerAssists.ts` gelöscht).
 import { Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHAIN_LAYOUT, CLOTH } from '../src/data/characterRig';

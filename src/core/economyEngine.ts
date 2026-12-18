@@ -262,7 +262,7 @@ export interface UpkeepInput {
   k?: number;
 }
 /**
- * 4.9.8d: Unterhalt des Spielers ohne Crew – nur die Wartung des eigenen Schiffs (Klasse, Ausbau) und der aktiven Flotte. Seeleute, Truppen und
+ * 4.9.8c-7: Unterhalt des Spielers ohne Crew – nur die Wartung des eigenen Schiffs (Klasse, Ausbau) und der aktiven Flotte. Seeleute, Truppen und
  * Offiziere zahlen nichts mehr; `crew`/`crewPools` eines alten Spielstands gehen nicht ein.
  */
 export function playerUpkeepInput(tier: number, evoTier: number, fleet: UpkeepInput['fleet'], k = 1): UpkeepInput {

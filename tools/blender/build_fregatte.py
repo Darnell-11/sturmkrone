@@ -647,7 +647,7 @@ def do_export():
         if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug')): bake_object(o)
     write_color(ob_glass, lambda i: Z_CREAM, lambda p: False, None)
     log('  Bake fertig %.1fs' % (time.time() - t))
-    far = build_far([hull, upper, keel, stern, decks, fit, iron, steps, roof, VOLUTE_MB], target={18: 10000, 24: 14000, 30: 20000, 38: 26000, 46: 34000, 58: 43000}.get(int(L), 48000))
+    far = build_far([hull, upper, keel, stern, decks, fit, iron, steps, roof, VOLUTE_MB], target={18: 10000, 24: 14000, 30: 20000, 38: 26000, 46: 34000, 58: 43000}.get(int(L), 36000))  # 4.9.8c-7: Leviathan 48 k → 36 k (vier Masten, Hoch-Deckel 120 MB; aus der Ferne ohne sichtbaren Unterschied)
     col = col_mb = build_collision()
     col = col_mb.build(None, None); col.name = 'kollision'
     col.data.materials.clear()

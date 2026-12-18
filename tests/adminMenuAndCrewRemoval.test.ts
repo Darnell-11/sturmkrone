@@ -1,4 +1,4 @@
-// 4.9.8d: Crew entfernt, Admin-Menü „Schiffe & Kosmetik (Admin)“.
+// 4.9.8c-7: Crew entfernt, Admin-Menü „Schiffe & Kosmetik (Admin)“.
 // Reine Regeln der Admin-Freischaltungen (getrennt vom Verdienten), Ausbaustufen-Schnellwahl, erzwungenes Wetter (24-h-Orkan landet nie im
 // Spielstand) und Quelltext-Prüfungen, dass vom alten Crew-System nichts mehr übrig ist.
 import { describe, expect, it } from 'vitest';
@@ -81,25 +81,25 @@ describe('Admin-Kosmetik: getrennt vom Verdienten', () => {
   });
 
   it('Spielstand: Admin-Gaben laden getrennt; die gewählte Admin-Figur bleibt beim Laden gewählt, ohne Admin-Feld wird sie abgelegt', () => {
-    const s = createSave('Ada', 'pirat', '4.9.8d') as unknown as Record<string, any>;
+    const s = createSave('Ada', 'pirat', '4.9.8c-7') as unknown as Record<string, any>;
     s.ship.cosmetics = { figs: ['storm_lion'], gold: [], fx: [] };
     s.progress.adminCosmetics = adminGrantAll();
     s.ship.look = { ...s.ship.look, fig: 'crowned_reaper', figGold: true, fx: 'storm_lightning' };
-    const r = migrateSave(JSON.parse(JSON.stringify(s)), '4.9.8d');
+    const r = migrateSave(JSON.parse(JSON.stringify(s)), '4.9.8c-7');
     if (!r.ok) throw new Error(r.error);
     expect(r.data.ship.cosmetics).toEqual({ figs: ['storm_lion'], gold: [], fx: [] });
     expect(r.data.progress.adminCosmetics).toEqual(adminGrantAll());
     expect(r.data.ship.look).toMatchObject({ fig: 'crowned_reaper', figGold: true, fx: 'storm_lightning' });
     // nach dem Zurücksetzen (Feld fehlt) ist nur noch das Verdiente gültig
     delete s.progress.adminCosmetics;
-    const r2 = migrateSave(JSON.parse(JSON.stringify(s)), '4.9.8d');
+    const r2 = migrateSave(JSON.parse(JSON.stringify(s)), '4.9.8c-7');
     if (!r2.ok) throw new Error(r2.error);
     expect(r2.data.progress.adminCosmetics).toBeUndefined();
     expect(r2.data.ship.look.fig).toBeUndefined();
     expect(r2.data.ship.look.fx).toBeUndefined();
     // ein leeres Admin-Feld wird beim Laden entfernt
     s.progress.adminCosmetics = { figs: [], gold: [], fx: [] };
-    const r3 = migrateSave(JSON.parse(JSON.stringify(s)), '4.9.8d');
+    const r3 = migrateSave(JSON.parse(JSON.stringify(s)), '4.9.8c-7');
     if (!r3.ok) throw new Error(r3.error);
     expect('adminCosmetics' in r3.data.progress).toBe(false);
   });
@@ -233,7 +233,7 @@ describe('Kein Rest der alten Crew', () => {
   });
 
   it('der Spielstand behält die Form `crew` (alte Stände laden), neue Spiele tragen sie leer', () => {
-    const s = createSave('Neu', 'pirat', '4.9.8d');
+    const s = createSave('Neu', 'pirat', '4.9.8c-7');
     expect(s.crew.hired).toEqual([]);
     expect(Array.isArray(s.crew.party)).toBe(true);
     expect(s.crew.loyalty).toEqual({});

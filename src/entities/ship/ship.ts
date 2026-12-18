@@ -443,7 +443,7 @@ export class Ship {
   get crew() { return crewFrac(this.sim.crew); }
   set crew(v: number) { setCrewFrac(this.sim.crew, clamp01(v)); }
   /**
-   * 4.9.8d: Arbeitskraft der Besatzung für Nachladen, Segel setzen und Reparatur. Das Spielerschiff (`hero`) segelt seit dem Entfernen der Crew immer
+   * 4.9.8c-7: Arbeitskraft der Besatzung für Nachladen, Segel setzen und Reparatur. Das Spielerschiff (`hero`) segelt seit dem Entfernen der Crew immer
    * mit voller Grundbesatzung (1 = Solo-Grundwert), nur die Moral (`moraleK`) wirkt; KI-Schiffe hängen weiter an ihrer Besatzung.
    */
   get crewWork() { return this.hero ? 1 : this.crew; }

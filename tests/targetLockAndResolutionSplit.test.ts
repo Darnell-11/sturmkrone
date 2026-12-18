@@ -295,7 +295,7 @@ describe('Zielhilfe auf das angewählte Ziel', () => {
     expect(naval).toMatch(/const at = this\.aimTarget;[\s\S]{0,220}broadsideSide\(/);
     expect(naval).toMatch(/bowShot[\s\S]{0,500}this\.aimTarget/);
     const sea = readFileSync('src/world/seaWorld.ts', 'utf8');
-    // 4.9.8d: die Offiziers-Assists (nahmen das angewählte Ziel als Mitte) sind mit der Crew entfernt
+    // 4.9.8c-7: die Offiziers-Assists (nahmen das angewählte Ziel als Mitte) sind mit der Crew entfernt
     expect(sea).not.toMatch(/officerAssist|assistHit/);
   });
 

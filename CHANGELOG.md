@@ -1,5 +1,65 @@
 # Was ist neu
 
+## 4.9.8c-7 – AAA-Flotte: neuer Bug, dreistufige Masten, Leviathan mit vier Masten, Black-Flag-Kamera, Crew entfernt, Admin-Menü (18.12.2026, Menü-Version 4.9.8c)
+
+Der große Qualitäts-Durchgang über alle sieben Schiffsklassen, gebaut an der Wurzel in Blender. Verbraucht wurden 0 Meshy-Credits (Stand 1 311 wie vorher) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert. Spielstand 28.
+
+**Bug: der Bugspriet steigt aus der Back**
+- Der Fehler aus dem Bild ist an der Wurzel behoben: der Bugspriet kam tief unter der Back aus der Bordwand, am Vorsteven saß eine Zickzack-Kerbe.
+- Jetzt steht sein Fuß oben auf der Back, er steigt mit 25° (Vorgabe 23 – 28°) über den Vorsteven hinaus.
+- Dazu Wuling, Eselshaupt, Klüverbaum, Stampfstock, Stage und Wasserstage – Blender und Spiel lesen dieselben Zahlen (`bowRig.ts`).
+- Am Vorsteven: Schegg, Galionsregeling, Knie, Gräting. Kranbalken, Anker und Bug-Geschütze sitzen frei, ohne zu schweben oder zu schneiden.
+- Galionsfiguren (auch Mythic-Gold) wachsen mit Galionsbrettern und Konsole in den Vorsteven hinein und sind wuchtiger, auf dem Leviathan bis 9,5 m.
+- Geprüft an allen 49 Paaren aus Klasse und Figur: mindestens 15 cm zum Bugspriet, der tiefste Punkt mindestens 0,75 m über der Wasserlinie, 0 Überschneidungen.
+
+**Dreistufige Masten, Leviathan mit vier Masten**
+- Jeder Mast hat drei Stufen: Untermast mit Wulingen, Backen und Längssalingen, dann der Mars mit Gräting, Geländer und Juffern, dann Stenge und Bramstenge über Eselshaupt und Quersalingen.
+- Auf Stufe 5 trägt der Flaggenknopf eine Goldkrone.
+- Konische Rahen mit Fußpferden und Blöcken, Wanten mit Webeleinen. Die Segel hängen unter ihren Rahen, kein Stag sticht durch das Tuch.
+- Der Leviathan hat jetzt vier Masten: Fock, Groß (der höchste), Kreuz und Besan, mit Segelsätzen und Goldwimpeln.
+- Kein Mast steht auf Treppen, vor der Kajütentür oder am Steuerrad; die Steuer-Kamera ist auf allen sieben Klassen frei.
+
+**Rumpf und Deck**
+- Die Schaluppe hat eine bequeme Treppe (0,85 m breit, 41°) statt zwei schmalen; die Brustwehr schließt die zweite Lücke.
+- Jede Klasse hat ihre eigene Silhouette.
+- Kugelgestelle und Brooktaue an jedem Geschütz, als Instanzen und ohne neues Programm.
+- Ein automatischer Test hält alle Deck-Props bündig: Spalt höchstens 1 cm, nichts schwebt, nichts schneidet. Zusätzlich in Blender angesehen.
+- Stufe 5/5/5 deutlich prunkvoller: Goldfriese, vergoldete Galionsregeling, Pfortenrahmen, Galerie, Heckbalustrade mit Wappen, Gangspill mit Goldbändern, Goldkronen auf den Toppen, Gold an Fensterrahmen und Innenleisten.
+
+**Black-Flag-Kamera**
+- WASD folgt nur dem waagrechten Kamerawinkel; Zoom, Kollision und Ausweichen des Arms ändern die Laufrichtung nie.
+- Draußen 3,1 m Abstand mit 0,3 m Schulter. Innen 2,0 m, im Unterdeck und jetzt auch in der Kapitänskajüte.
+- Auf Treppen gleitet der Drehpunkt weich mit, ohne zu rutschen (0 cm).
+- Kollision nur gegen Bauteile: heran sofort, zurück weich in 0,25 – 0,30 s.
+- Unter 0,7 m wird die Figur halbdurchsichtig.
+- Behoben in der Abschlussprüfung: unter den hohen Achterkastellen von Linienschiff und Leviathan klappte die Kajüten-Kamera auf 0,3 m über den Kopf zusammen. Jetzt steht sie auf allen sieben Klassen 1,96 m vom Kopf, ohne Nahblende.
+
+**Crew entfernt, Admin-Menü**
+- Das Crew-System ist vollständig ausgebaut: Offiziere, eigene Trupps, Anheuern, Crew-Sold, Befehle und die Crew-Zeile im HUD gibt es nicht mehr.
+- Die Spielfigur kämpft solo. Alte Spielstände laden weiter (27 → 28), das Schadens-System der Schiffe bleibt.
+- Neu im Pausenmenü: „Schiffe & Kosmetik (Admin)“.
+  - Galionsfiguren, Gold-Fassungen und Effekte freischalten.
+  - Klasse 1 – 7 wählen, Ausbaustufen als Schnellwahl oder je Zweig.
+  - Figur, Gold und Effekt wählen.
+  - Tag, Nacht, 24-h-Orkan und Schadens-Test.
+  - Die Admin-Freischaltungen zurücksetzen.
+- Klasse und Stufen gelten nur für die Sitzung; gespeichert bleibt das eigene Schiff, Admin-Freischaltungen stehen getrennt vom Verdienten.
+
+**Messungen (ein Kino-Ultra-Lauf, frisches Profil, 1440 × 900)**
+- Programme Menü 87, Krypta 98, Hafen 109 (Altstand 87 / 99 / 110), im Orkan 113 – 115 wie im Altstand.
+- Warmstart 4,37 s, Hafen-Transfer 46,0 MB, VRAM 8 339 MB.
+- Schiffs-Pool je Klasse, Leviathan 5/5/5: Ultra 21,5 + Kit 322,2 = 343,7 MB (≤ 350), Hoch 119,7 MB (≤ 120).
+- Orkan: Steg 12,3 ms, an Bord des Leviathan 5/5/5 mit Gold-Sturmlöwe und Höllenfeuer 6,1 ms (≤ 13,5, Regen voll).
+- 0 Konsolen- und HTTP-Fehler. tsc sauber, 2 260 von 2 260 Tests grün.
+- Nach dem Kajüten-Fix wurde der neue Build einmal kurz auf derselben Browser-Sitzung nachgeprüft: Kajüte und Steuer auf allen sieben Klassen, die Bilder 3, 4 und 9, Hafen weiter 109 Programme, 0 Fehler.
+
+**Ehrlich offen**
+- Ohne Crew dauern Raid-Endbosse solo etwa 2,1-mal so lang; ein Ausgleich ist der nächste Schritt.
+- Die Talent-Wirkungen „Entern“ und „Truppenpreis“ greifen ohne Crew ins Leere.
+- Im Admin-Menü kann eine Klasse doppelt erscheinen, wenn sie auch als Flottenschiff geführt wird.
+- Auf Stufe 5 fehlen noch ein Goldring um das Heckwappen und Kuppeln auf den Seitengalerien.
+- Der Test `targetLockAndResolutionSplit` ist zeitabhängig und schlägt unter Last gelegentlich fehl.
+
 ## 4.9.8c-6b – Galionsfiguren mächtiger und in strahlendem Gold, Mitspieler zeigen Figur und Flammen (18.12.2026, Menü-Version 4.9.8c)
 
 Zwei Nachbesserungen an der Endgame-Kosmetik, ohne einen einzigen Meshy- oder ElevenLabs-Credit. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert.

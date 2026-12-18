@@ -15,7 +15,7 @@ import mountsLinienschiff from '../../data/gm/linienschiff_mounts.json';
 import mountsLeviathan from '../../data/gm/leviathan_mounts.json';
 import { LANTERN_LIGHT } from '../../data/lightLook';
 import { gmBowGuns, gmOpenPorts } from '../../data/shipEvoLook';
-import { GOLD_MASTER, gmBulwarkInner, gmOuterTop, gmRailY, type GoldMasterLayout } from '../../data/shipGoldMaster';
+import { gmBulwarkInner, gmOuterTop, gmRailY, type GoldMasterLayout } from '../../data/shipGoldMaster';
 import type { ShipClass } from '../../data/ships';
 import { markShared } from '../../render/dispose';
 import { LightAnchor } from '../../render/shipLights';
@@ -178,7 +178,9 @@ function sharedBall(r: number): BufferGeometry {
  * 4.9.8c-7: Kugelgestell (Schiffsraum, Seite `s`): Brett an der Innenseite des Schanzkleids (0,5 cm Luft), Kugeln halb in den Mulden.
  * Reine Lage für Bau und Prüfung (`tests/patch498c7Props.test.ts`).
  */
-export const SHOT_RACK = { len: 0.84, depth: 0.17, h: 0.09, gap: 0.005, balls: 5, ballR: 0.068, sink: 0.4, fromGun: 0.43 } as const;
+export const SHOT_RACK = { len: 0.84, depth: 0.17, h: 0.09, gap: 0.005, waterway: 0.145, balls: 5, ballR: 0.068, sink: 0.4, fromGun: 0.43 } as const;
+/** Ringbolzen der Stückpforten aus Blender (`gmship_fit.py`): ± 0,55 m neben der Pforten-Mitte, 0,42 m über Deck, 1,5 cm vor dem Schanzkleid */
+export const RING_BOLT = { dz: 0.55, y: 0.42, inset: 0.015 } as const;
 export interface ShotRack { cx: number; cz: number; hx: number; hz: number; y: number; side: 1 | -1; scale: number; /** z der Pforte, zu der es gehört */ port: number }
 /**
  * Kugelgestelle der offenen Breitseit-Pforten an Deck (zwischen Achterdeck-Schott und Vorderkastell): je Geschütz eines, achtern oder vorn,
@@ -191,9 +193,11 @@ export function shotRackPlan(c: ShipClass, GL: GoldMasterLayout, klasse: string,
   const portZs = GL.ports.filter((p) => open.has(p.i)).map((p) => p.z);
   const out: ShotRack[] = [];
   const busy = (s: number, z0: number, z1: number) => {
-    if (Q.stairX.some((x) => Math.sign(x) === s) && z1 > Q.z1 - 0.1 && z0 < Q.z1 + Q.stairLen + 0.3) return true;
+    // Treppen nur, wenn sie an dieser Bordwand anliegen (Leviathan: Treppen mittschiffs, Gestelle davor frei)
+    const nearWall = (x: number, w: number, z: number) => Math.sign(x) === s && Math.abs(x) + w / 2 > gmBulwarkInner(c, z) - 0.6;
+    if (Q.stairX.some((x) => nearWall(x, Q.stairW, Q.z1 + Q.stairLen / 2)) && z1 > Q.z1 - 0.1 && z0 < Q.z1 + Q.stairLen + 0.3) return true;
     if (z0 < Q.z1 + 0.15) return true;
-    if (fore && z1 > fore.z0 - fore.stairLen - 0.3) return true;
+    if (fore && (z1 > fore.z0 - 0.15 || (fore.stairX.some((x) => nearWall(x, fore.stairW, fore.z0 - fore.stairLen / 2)) && z1 > fore.z0 - fore.stairLen - 0.3))) return true;
     if (z0 < GL.entry.z + GL.entry.half + 0.3 && z1 > GL.entry.z - GL.entry.half - 0.3) return true;
     if (portZs.some((pz) => z0 < pz + 0.43 && z1 > pz - 0.43)) return true;
     if (out.some((r) => r.side === s && z0 < r.cz + r.hz + 0.1 && z1 > r.cz - r.hz - 0.1)) return true;
@@ -207,7 +211,8 @@ export function shotRackPlan(c: ShipClass, GL: GoldMasterLayout, klasse: string,
       for (const dir of [-1, 1]) {
         const zc = q.z + dir * (0.43 + hz);
         if (busy(s, zc - hz, zc + hz)) continue;
-        const xin = Math.min(gmBulwarkInner(c, zc - hz), gmBulwarkInner(c, zc), gmBulwarkInner(c, zc + hz)) - R.gap;
+        // vor dem Wassergang (Rautenleiste aus Blender: reicht 14,5 cm vor die Innenseite des Schanzkleids)
+        const xin = Math.min(gmBulwarkInner(c, zc - hz), gmBulwarkInner(c, zc), gmBulwarkInner(c, zc + hz)) - R.waterway - R.gap;
         out.push({ cx: s * (xin - hx), cz: zc, hx, hz, y: D, side: s, scale: k, port: q.z });
         break;
       }
@@ -450,7 +455,6 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
     const stairOutOf = (s: number) => Math.max(-Infinity, ...Q.stairX.filter((x) => Math.sign(x) === s).map((x) => Math.abs(x) + Q.stairW / 2));
     const stairZ0 = Q.z1 - 0.2, stairZ1 = Q.z1 + Q.stairLen + 0.2;
     // 4.9.8c-7: Kugelgestelle nach dem Plan (`shotRackPlan`), Brooktau um den Verschluss jedes Breitseit-Geschützes an Deck
-    const P = GOLD_MASTER[inp.klasse];
     const rackPlan = shotRackPlan(inp.c, GL, inp.klasse, open);
     const gunDress = (s: 1 | -1, z: number, cx: number, inner: number, lift: number) => {
       const R = SHOT_RACK;
@@ -469,24 +473,18 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
         F.racks.push(rk);
       }
       if (!inp.ropeMat) return;
-      // Brooktau: Ringbolzen 0,8 cm vor dem Schanzkleid neben der Pforte → schräg zur Lafettenwange → um den Traubenkopf → zurück
-      const yR = D + lift + axisY * 0.8, yC = D + lift + axisY, xr = inner - 0.008, xc = cx - len / 2 - 0.05 * gs, side = P.port.w / 2 + 0.12;
-      const sag = 0.07 * gs, wy = (xr + xc) / 2;
+      // Brooktau: durch die Ringbolzen des Modells (± 0,55 m, 0,42 m über Deck) → durchhängend zur Lafettenwange → um den Traubenkopf → zurück
+      const yR = D + RING_BOLT.y, yC = D + lift + axisY, xr = inner - RING_BOLT.inset, xc = cx - len / 2 - 0.05 * gs, side = RING_BOLT.dz;
+      const sag = 0.06 * gs, wy = (xr + xc) / 2;
       const pts: [number, number, number][] = [
-        [xr, yR, z - side], [wy + 0.08, yR - sag, z - 0.36 * gs], [xc + 0.12 * gs, yC - 0.02, z - 0.2 * gs], [xc, yC, z],
-        [xc + 0.12 * gs, yC - 0.02, z + 0.2 * gs], [wy + 0.08, yR - sag, z + 0.36 * gs], [xr, yR, z + side],
+        [xr, yR, z - side], [wy + 0.06, Math.min(yR, yC) - sag, z - 0.38 * gs], [xc + 0.12 * gs, yC - 0.02, z - 0.2 * gs], [xc, yC, z],
+        [xc + 0.12 * gs, yC - 0.02, z + 0.2 * gs], [wy + 0.06, Math.min(yR, yC) - sag, z + 0.38 * gs], [xr, yR, z + side],
       ];
       const r = 0.022 * Math.max(0.8, gs);
       const curve = new CatmullRomCurve3(pts.map(([x, y, zz]) => new Vector3(s * x, y, zz)), false, 'centripetal');
       const rope = new Mesh(new TubeGeometry(curve, 28, r, 5, false), inp.ropeMat);
       group.add(rope); F.extra.push(rope);
       F.ropes.push({ pts: pts.map(([x, y, zz]) => [s * x, y, zz]), r });
-      for (const e of [-1, 1]) {
-        const ring = new Mesh(sharedTorus(0.035, 0.009), inp.ironMat);
-        ring.position.set(s * (inner - 0.012), yR, z + e * side);
-        ring.rotation.y = Math.PI / 2;
-        group.add(ring); F.extra.push(ring);
-      }
     };
     for (const q of GL.ports) {
       if (!open.has(q.i)) continue;
@@ -528,7 +526,7 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
           // nur Lafette und Verschluss nehmen Platz an Deck (mit Geschützbett auch dessen Rückstoß-Ende)
           const rear = rearX;
           F.blockers.push({ cx: s * (rear + (inner - rear) / 2), cz: q.z, hx: Math.max(0.2, (inner - rear) / 2), hz: 0.38 });
-          if (q.z > Q.z1 + 0.3) gunDress(s as 1 | -1, q.z, cx, inner, lift);
+          if (q.z >= Q.z1) gunDress(s as 1 | -1, q.z, cx, inner, lift);
         }
         F.stats.guns++;
       }

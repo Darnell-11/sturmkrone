@@ -1,7 +1,7 @@
 // Schiffs-Simulation ohne three.js: Segel-HP, Besatzung, Reparatur und die Wirkung auf Fahrt, Nachladen und Rumpf.
 // Alles hier ist serialisierbarer Zustand (`ShipSimState`, nur Zahlen/Zeichenketten, Kennung = `shipId`) plus reine Funktionen.
 // Das Schiff (`entities/ship/ship.ts`) hält einen solchen Zustand und stellt ihn dar; Absichten (`SailRepairIntent`) laufen durch
-// `startRepair`, egal ob sie lokal oder später von einem Server kommen. 4.9.8d: die Crew der Spielfigur ist entfernt – das Spielerschiff segelt mit
+// `startRepair`, egal ob sie lokal oder später von einem Server kommen. 4.9.8c-7: die Crew der Spielfigur ist entfernt – das Spielerschiff segelt mit
 // voller Grundbesatzung (`Ship.crewWork` = 1, nur die Moral wirkt); die Besatzungs-Pools gelten weiter für KI-Schiffe (Kartätschen, Entern).
 import type { AmmoDef } from '../data/ships';
 import type { EntityId } from '../sim/entityId';
@@ -361,7 +361,7 @@ export function stepRepair(s: ShipSimState, dt: number): { intent: SailRepairInt
 
 // ---------- Anzeige ----------
 
-/** Erklärung für das Schiffs-HUD: was Segel-% gerade bewirkt (4.9.8d: ohne Crew-Zeile – das Spielerschiff segelt mit voller Grundbesatzung) */
+/** Erklärung für das Schiffs-HUD: was Segel-% gerade bewirkt (4.9.8c-7: ohne Crew-Zeile – das Spielerschiff segelt mit voller Grundbesatzung) */
 export function shipTooltip(s: ShipSimState): string {
   const sf = sailFrac(s);
   const sp = sailPerformance(sf);

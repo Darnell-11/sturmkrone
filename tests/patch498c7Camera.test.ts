@@ -96,7 +96,19 @@ describe('4.9.8c-7 Kamera · entkoppeltes Laufen', () => {
     const half = cameraNearFade(0.5);
     expect(half).toBeGreaterThan(0.3);
     expect(half).toBeLessThan(0.7);
-    // Unterdeck zählt als Innenraum
-    expect(world).toMatch(/\|\| \(!!rdg && rd\.zone === 3\)/);
+    // Unterdeck und Kapitänskajüte zählen als Innenraum
+    expect(world).toMatch(/\|\| \(!!rdg && rd\.zone === 3\) \|\| inCab;/);
+  });
+
+  it('Kajüte: ihr Raum ist für die Kamera frei, auch unter hohen Achterkastellen (Linienschiff, Leviathan)', () => {
+    // vorher war das ganze Kastell fest – mit 5,45 m Kastellhöhe klappte die Kamera auf 0,3 m über die Figur zusammen
+    expect(world).toMatch(/cabFree = !!room && lz >= room\.z0 && lz <= room\.z1 && Math\.abs\(lx\) <= room\.half/);
+    expect(world).toMatch(/if \(q && !cabFree && lz >= q\.z0 - 0\.3/);
+    expect(world).toMatch(/if \(q && !cabFree && s\.model\.gm/);
+    // innen 2,0 m bei steilem Blick (≥ 0,95 rad) über dem ausgeblendeten Dach: Linse ~2 m vom Kopf, keine Nahblende
+    const pitch = 0.95, d = INTERIOR_CAM.dist, toHead = Math.hypot(d * Math.cos(pitch), 1.4 + d * Math.sin(pitch) - 1.45);
+    expect(toHead).toBeGreaterThanOrEqual(1.8);
+    expect(toHead).toBeLessThanOrEqual(2.1);
+    expect(cameraNearFade(toHead)).toBe(0);
   });
 });

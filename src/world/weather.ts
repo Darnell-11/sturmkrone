@@ -116,7 +116,7 @@ export class Weather {
 
   private changeTimer = 240;
   /**
-   * 4.9.8d: erzwungenes Wetter des Admin-Menüs („24-h-Orkan“): Restzeit in Sekunden Spielzeit und das Wetter, das danach (oder beim Speichern)
+   * 4.9.8c-7: erzwungenes Wetter des Admin-Menüs („24-h-Orkan“): Restzeit in Sekunden Spielzeit und das Wetter, das danach (oder beim Speichern)
    * gilt. Solange es läuft, merkt sich `setWeather` den Wunsch nur vor (Regionen, Rasten), Wetterzellen wirken nicht.
    */
   private forcedLeft = 0;
@@ -211,7 +211,7 @@ export class Weather {
   }
 
   /**
-   * 4.9.8d: Wetter für `seconds` Sekunden Spielzeit erzwingen (Admin-Menü: „24-h-Orkan“); `seconds` ≤ 0 beendet es sofort. Danach gilt wieder das
+   * 4.9.8c-7: Wetter für `seconds` Sekunden Spielzeit erzwingen (Admin-Menü: „24-h-Orkan“); `seconds` ≤ 0 beendet es sofort. Danach gilt wieder das
    * Wetter, das vorher eingestellt war oder während der Zeit gewünscht wurde.
    */
   force(id: WeatherId, seconds: number, instant = false) {

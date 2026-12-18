@@ -72,7 +72,7 @@ describe('Crew-% → Mechanik', () => {
     expect(1 - down.sailSet).toBeGreaterThan(fast.sailSet);
   });
 
-  it('Gruppen der Besatzung (KI-Schiffe): Verluste und Anteil (4.9.8d: Anheuern gibt es nicht mehr)', () => {
+  it('Gruppen der Besatzung (KI-Schiffe): Verluste und Anteil (4.9.8c-7: Anheuern gibt es nicht mehr)', () => {
     const s = mk();
     expect(crewFrac(s.crew)).toBe(1);
     const heads = crewHeads(s.crew);
@@ -83,7 +83,7 @@ describe('Crew-% → Mechanik', () => {
     expect(crewFrac(s.crew)).toBeCloseTo(0.25, 5);
   });
 
-  it('4.9.8d: volle Arbeitskraft (Solo-Kapitän) = neutrale Werte – Nachladen ×1, volle Segel- und Reparaturrate', () => {
+  it('4.9.8c-7: volle Arbeitskraft (Solo-Kapitän) = neutrale Werte – Nachladen ×1, volle Segel- und Reparaturrate', () => {
     const e = crewEffects(1);
     expect(e.reloadMult).toBe(1);
     expect(e.repairTime).toBe(1);
@@ -194,7 +194,7 @@ describe('Zustand ist serialisierbar', () => {
     expect(copy.crew.shipId).toBe('ship-test');
   });
 
-  it('Tooltip nennt Segel-% und ihre Wirkung (4.9.8d: keine Crew-Zeile mehr)', () => {
+  it('Tooltip nennt Segel-% und ihre Wirkung (4.9.8c-7: keine Crew-Zeile mehr)', () => {
     const s = mk();
     s.sail.hp = s.sail.max * 0.2;
     setCrewFrac(s.crew, 0.5);

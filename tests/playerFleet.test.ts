@@ -703,7 +703,7 @@ describe('Flottenbefehle: Tasten und Gamepad-Kombination', () => {
   it('keine Kombination kollidiert mit der Haltetaste', () => {
     for (const b of Object.values(PAD_CHORDS) as number[]) expect(b).not.toBe(PAD_CHORD_MOD);
     // drei Flottenbefehle (See) und zwei Kombinationen zu Fuß (Sturm-Erwachen, Aura): alle verschieden
-    // 4.7B: vier Geistes-Faji-Kräfte (R3 + RT / L3 / B / X) – A bleibt Angriff; 4.9.8d: die drei Offiziers-Assists (R3 + LB / RB / LT) sind entfernt
+    // 4.7B: vier Geistes-Faji-Kräfte (R3 + RT / L3 / B / X) – A bleibt Angriff; 4.9.8c-7: die drei Offiziers-Assists (R3 + LB / RB / LT) sind entfernt
     expect(new Set(Object.values(PAD_CHORDS)).size).toBe(9);
     expect(Object.keys(PAD_CHORDS).some((k) => k.startsWith('assist'))).toBe(false);
   });

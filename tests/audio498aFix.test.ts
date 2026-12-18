@@ -214,7 +214,7 @@ describe('Keine Glocken auf Kampf-Fähigkeiten (Bug 6)', () => {
     // im Quelltext spielt niemand mehr die Glocken direkt
     const au = read('src/audio/audio.ts');
     expect(au).not.toMatch(/(play|put)\('(ult\.ring|magic\.lightrune|sabre_ult_slash_burst)'/);
-    // 4.9.8d: die Truppenbefehle (Horn beim Befehl) sind mit der Crew entfernt
+    // 4.9.8c-7: die Truppenbefehle (Horn beim Befehl) sind mit der Crew entfernt
     expect(read('src/core/game.ts')).not.toMatch(/orderTroops/);
   });
 });

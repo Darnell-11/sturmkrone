@@ -210,7 +210,7 @@ describe('4.9.7b-Polish · Steuerkompass restlos entfernt, Werte in der Schiffst
     const hud = read('src/ui/hud.ts');
     for (const m of ['setPlayer(', 'setSea(', 'setFps(', 'setSkillBar(', 'miniCanvas(', 'setItemBar(']) expect(hud, m).toContain(m);
     for (const sel of ['.cap-name', '.cap-sub', '.cap-gold', '.cap-prov', '.cap-env', '.cap-weapons', '.cap-upkeep', '.cap-fps', '.hud-mini', '.hud-quest']) expect(hud, sel).toContain(sel.slice(1));
-    // 4.9.8d: Crew entfernt – keine Befehlstafel, keine Crew-Zeile mehr
+    // 4.9.8c-7: Crew entfernt – keine Befehlstafel, keine Crew-Zeile mehr
     for (const gone of ['setCrewLine(', 'cap-crew']) expect(hud, gone).not.toContain(gone);
   });
 });

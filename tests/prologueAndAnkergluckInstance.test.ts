@@ -537,7 +537,7 @@ describe('4.7A Private Instanz „Ankerglück“ und Übergang in die geteilte W
     for (const id of Object.values(TUTORIAL_NPC_IDS)) expect(TOWN_NPCS.some((n) => n.id === id), id).toBe(true);
     expect(QUEST_BY_ID.t1.noOffer).toBe(true);
     expect(QUEST_BY_ID.t5.reward.gold).toBe(TUTORIAL.thanksGold);
-    // 4.9.8d: keine Crew mehr – die Einführung kennt kein Anheuern
+    // 4.9.8c-7: keine Crew mehr – die Einführung kennt kein Anheuern
     expect(TUTORIAL_ACTS as readonly string[]).not.toContain('hire');
   });
 });
@@ -684,7 +684,7 @@ describe('4.7A/4.7D Einführung: vollständige Auftragskette Stufe 1 → 3', () 
     expect(f.current()?.step).toMatchObject({ act: 'talent' });
     h.spentV = 1; tick(f);
     expect(h.qs.isDone('t3')).toBe(true);
-    // 4. Hafenmeisterin: Schaluppe, Steuer (Lehrtafel), Spähboot – 4.9.8d: ohne Anheuern einer Crew
+    // 4. Hafenmeisterin: Schaluppe, Steuer (Lehrtafel), Spähboot – 4.9.8c-7: ohne Anheuern einer Crew
     expect(f.current()?.id).toBe('t4');
     expect(h.shipGranted).toBe(false);
     h.talk('ilse');

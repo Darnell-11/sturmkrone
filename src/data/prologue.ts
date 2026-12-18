@@ -520,7 +520,7 @@ export type TutorialQuestId = (typeof TUTORIAL_QUESTS)[number];
 /** Handlungen, die ein Einführungs-Schritt verlangt (QuestStep `act`, QuestEvent `act`) */
 export type TutorialAct =
   | 'forge' | 'combo' | 'dash' | 'target' | 'level2' | 'talent' | 'ship' | 'helm' | 'scout' | 'crystal' | 'faji' | 'art' | 'raid';
-/** 4.9.8d: ohne 'hire' – das Anheuern der ersten Crew ist mit der Crew entfallen (alte Stände rückt die Migration 27 → 28 nach) */
+/** 4.9.8c-7: ohne 'hire' – das Anheuern der ersten Crew ist mit der Crew entfallen (alte Stände rückt die Migration 27 → 28 nach) */
 export const TUTORIAL_ACTS: readonly TutorialAct[] = ['forge', 'combo', 'dash', 'target', 'level2', 'talent', 'ship', 'helm', 'scout', 'crystal', 'faji', 'art', 'raid'];
 
 /** Zahlen der Einführung */

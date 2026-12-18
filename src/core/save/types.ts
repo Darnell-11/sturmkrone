@@ -57,7 +57,7 @@ export interface ProgressState {
    */
   allegiance?: AllegianceSave;
   /**
-   * 4.9.8d (seit Version 28): Endgame-Kosmetik, die das Admin-Menü „Schiffe & Kosmetik (Admin)“ freigeschaltet hat – getrennt vom Verdienten
+   * 4.9.8c-7 (seit Version 28): Endgame-Kosmetik, die das Admin-Menü „Schiffe & Kosmetik (Admin)“ freigeschaltet hat – getrennt vom Verdienten
    * (`ship.cosmetics`), damit „Admin-Freischaltungen zurücksetzen“ genau diese Gaben entfernt (data/adminCosmetics.ts). Fehlt = keine.
    */
   adminCosmetics?: ShipCosmeticsSave;
@@ -97,7 +97,7 @@ export interface ShipState {
   ammo: AmmoId;
   /** Rumpfzustand 0 … 1 */
   hull: number;
-  /** Segelzustand (Segel-HP) und Crew-% 0 … 1; fehlt in älteren Spielständen (dann 1). 4.9.8d: die Crew ist entfernt – `crew`/`crewPools` werden nur noch mitgeführt */
+  /** Segelzustand (Segel-HP) und Crew-% 0 … 1; fehlt in älteren Spielständen (dann 1). 4.9.8c-7: die Crew ist entfernt – `crew`/`crewPools` werden nur noch mitgeführt */
   sail?: number;
   crew?: number;
   /**
@@ -116,7 +116,7 @@ export interface ShipState {
 }
 
 /**
- * Crew aus Ständen bis 4.9.8c (2.9.88 bis 4.9.8c). 4.9.8d hat die Crew entfernt: das Feld bleibt nur, damit alte Spielstände unverändert laden –
+ * Crew aus Ständen bis 4.9.8c (2.9.88 bis 4.9.8c). 4.9.8c-7 hat die Crew entfernt: das Feld bleibt nur, damit alte Spielstände unverändert laden –
  * das Spiel liest und schreibt es nicht mehr (neue Spiele tragen die leere Form).
  */
 export interface CrewState {

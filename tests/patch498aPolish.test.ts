@@ -77,7 +77,7 @@ describe('Orkan über dem Sturm', () => {
     const game = read('src/core/game.ts'), sea = read('src/world/seaWorld.ts');
     expect(game).toMatch(/target === 'sturm' \|\| env\.weather\.target === 'orkan'/);
     expect(game).toMatch(/storm: wp\.fury/);
-    // 4.9.8d: das laufende Wetter (`weather.target`), nicht der Speicherwert – ein Admin-Orkan zählt mit, wird aber nie gespeichert
+    // 4.9.8c-7: das laufende Wetter (`weather.target`), nicht der Speicherwert – ein Admin-Orkan zählt mit, wird aber nie gespeichert
     expect(sea).toMatch(/weather\.target === 'sturm' \|\| this\.env\.weather\.target === 'orkan'/);
   });
 });

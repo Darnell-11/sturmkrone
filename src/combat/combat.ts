@@ -214,7 +214,7 @@ class Dummy {
 /** Nahkampf, Fernkampf, Trefferlogik und Gegner – alles auf der aktuellen Insel. */
 export class CombatSystem implements EnemyWorld {
   enemies: Enemy[] = [];
-  /** Verbündete an deiner Seite (eigene Trupps in Raid und Krieg; Gegner greifen auch sie an). 4.9.8d: ohne Crew-Offiziere */
+  /** Verbündete an deiner Seite (eigene Trupps in Raid und Krieg; Gegner greifen auch sie an). 4.9.8c-7: ohne Crew-Offiziere */
   allies: AllyTarget[] = [];
   private targets = new Map<Enemy, { t: AllyTarget | null; until: number }>();
   lock: Enemy | null = null;

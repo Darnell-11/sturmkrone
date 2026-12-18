@@ -62,7 +62,7 @@ export const MIGRATIONS: Record<number, Migration> = {
   // Meilenstein 7: Crew, Legenden, Schiffsausbauten (aus 1.0 übernehmen)
   6: (d) => {
     const L = d.legacy10 ?? {};
-    // 4.9.8d: die Crew ist entfernt – die Kennungen werden nur noch mitgeführt (ohne Prüfung gegen eine Crew-Tabelle, ohne Trupp)
+    // 4.9.8c-7: die Crew ist entfernt – die Kennungen werden nur noch mitgeführt (ohne Prüfung gegen eine Crew-Tabelle, ohne Trupp)
     const hired = Array.isArray(L.crew) ? L.crew.filter((c: unknown): c is string => typeof c === 'string' && c.length > 0 && c.length <= 24) : [];
     const legends = isRecord(L.legends) ? Object.keys(L.legends).filter((k) => L.legends[k]) : [];
     const ship = { ...(d.ship ?? {}), up: { can: countOr(L.up?.can, 0, 5), hull: countOr(L.up?.hull, 0, 5), sail: countOr(L.up?.sail, 0, 5) } };
@@ -218,7 +218,7 @@ export const MIGRATIONS: Record<number, Migration> = {
     return { ...d, version: 27, world };
   },
   27: (d) => {
-    // 4.9.8d: die Crew ist entfernt. Der Einführungs-Schritt „Heuere deine erste kleine Crew an“ (t4, Schritt 1) entfällt – ein laufender t4-Auftrag
+    // 4.9.8c-7: die Crew ist entfernt. Der Einführungs-Schritt „Heuere deine erste kleine Crew an“ (t4, Schritt 1) entfällt – ein laufender t4-Auftrag
     // rückt nach (wer beim Anheuern stand, steht jetzt am Steuer-Schritt; die Schaluppe gibt `TutorialFlow` dort, falls sie noch fehlt). `crew` bleibt
     // unverändert im Stand liegen, das Spiel liest es nicht mehr.
     const progress = isRecord(d.progress) ? { ...d.progress } : {};
@@ -314,7 +314,7 @@ export function migrateSave(raw: unknown, gameVersion: string): MigrationResult 
   const fw = filled.world.factionWar as unknown;
   filled.world.factionWar = fw && typeof fw === 'object' && (fw as { v?: unknown }).v === 1 ? (fw as SaveData['world']['factionWar']) : null;
   // 4.9.8c-6: Endgame-Kosmetik säubern (fehlt = nichts besessen); was das Aussehen trägt, ohne es zu besitzen, wird abgelegt.
-  // 4.9.8d: Admin-Freischaltungen stehen getrennt (`progress.adminCosmetics`) und zählen beim Aussehen mit
+  // 4.9.8c-7: Admin-Freischaltungen stehen getrennt (`progress.adminCosmetics`) und zählen beim Aussehen mit
   const adminCos = cleanAdminCosmetics(filled.progress.adminCosmetics);
   if (adminCos) filled.progress.adminCosmetics = adminCos; else delete filled.progress.adminCosmetics;
   filled.ship.cosmetics = cleanCosmetics(filled.ship.cosmetics);

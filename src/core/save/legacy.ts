@@ -50,7 +50,7 @@ function legacyShip(raw: Record<string, any>, up: (v: unknown) => number) {
 
 export function convertLegacy10(raw: Record<string, any>, gameVersion: string, now = Date.now()): SaveData {
   const up = (v: unknown) => Math.max(0, Math.min(5, Math.floor(finiteOr(v, 0))));
-  // 4.9.8d: die Crew ist entfernt – Kennungen aus 1.0 werden nur noch mitgeführt
+  // 4.9.8c-7: die Crew ist entfernt – Kennungen aus 1.0 werden nur noch mitgeführt
   const hired: string[] = Array.isArray(raw.crew) ? raw.crew.filter((c: unknown): c is string => typeof c === 'string' && c.length > 0 && c.length <= 24) : [];
   const style: FightStyle = ['faust', 'schwert', 'effekt'].includes(raw.style) ? raw.style : 'schwert';
   const look = lookFromLegacy(raw.look, raw.faction as Faction, style);

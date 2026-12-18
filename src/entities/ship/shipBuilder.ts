@@ -249,6 +249,12 @@ const finishMat = (k: keyof typeof FLAGSHIP_FINISH) => { const f = FLAGSHIP_FINI
 const COPPER = () => toon({ color: '#B8683A', spec: 1, metalness: 1, roughness: 0.38, forge: 'kanonenstahl' });
 const ROPE = () => toon({ color: '#3D2F20', roughness: 0.95 });
 /**
+ * 4.9.8c-7: Fässer und Kisten an Deck der Gold-Master bündig vor dem Wassergang (Blender `build_main_deck`: Rautenleiste r 7,5 cm, 7 cm vor dem
+ * Schanzkleid → reicht 14,5 cm nach innen) mit 0,5 cm Luft; Maße der Welt-Modelle (fass.glb Radius 0,369, kiste.glb halbe Breite 0,53,
+ * Deckel 0,91, Fuß −0,02, je Einheit des Maßstabs)
+ */
+export const PROP_FIT = { waterway: 0.145, gap: 0.005, fassR: 0.369, kisteR: 0.53, kisteTop: 0.91, kisteFoot: -0.02 } as const;
+/**
  * Leuchtflächen (Fenster, Laternenflamme, Glas): ein Material für alle Schiffe. Gehörte jedes Schiff sein eigenes, gab three.js
  * das Shader-Programm beim Abbau des alten Schiffs frei, und das nächste Schiff übersetzte es neu (rund 100 ms Ruckler beim
  * Schiffswechsel und bei jeder neuen Begegnung). Die Farbe ist für alle Schiffe gleich, nur die Helligkeit folgt der Tageszeit (ship.ts).
@@ -2092,22 +2098,31 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
           put(group, cyl(br * 1.06, br * 1.06, 0.05, 10), barrelMat, bx, D + bh / 2, bz);
           for (const hy of [0.18, 0.5, 0.82]) put(group, cyl(br * 1.08, br * 1.08, 0.05, 10), iron, bx, D + bh * hy, bz);
         };
-        barrelAt(x, z);
-        soft(x, z, br * 1.05, br * 1.05);
-        if (rnd() < 0.4 && canAdd(x, z + br * 2.1, br * 1.05, br * 1.05)) { const bz = z + br * 2.1; barrelAt(x, bz); soft(x, bz, br * 1.05, br * 1.05); }
+        // 4.9.8c-7 Gold-Master: Fass bündig vor dem Wassergang (Leiste bis 14,5 cm vor dem Schanzkleid, 0,5 cm Luft), Doppel-Fass ohne Überschneidung
+        const fx = GL ? sd * (gmBulwarkInner(c, z) - PROP_FIT.waterway - PROP_FIT.gap - PROP_FIT.fassR * kk * 0.9) : x;
+        const step = GL ? 2 * PROP_FIT.fassR * kk * 0.9 + 0.02 : br * 2.1;
+        barrelAt(fx, z);
+        soft(fx, z, br * 1.05, br * 1.05);
+        if (rnd() < 0.4 && canAdd(fx, z + step, br * 1.05, br * 1.05)) { const bz = z + step; barrelAt(fx, bz); soft(fx, bz, br * 1.05, br * 1.05); }
       } else {
         const cw = (0.5 + rnd() * 0.2) * kk;
-        const yaw = rnd() * 0.5;
-        if (hasProp('kiste')) batch.add('kiste', placeMatrix(x, D, z, yaw, cw));
+        const yawR = rnd() * 0.5;
+        // Gold-Master: Kiste fast längs zur Bordwand (±4°), Kante bündig vor dem Wassergang; die obere Kiste liegt auf dem Deckel der unteren
+        const yaw = GL ? (yawR - 0.25) * 0.3 : yawR;
+        const ext = PROP_FIT.kisteR * cw * (Math.abs(Math.cos(yaw)) + Math.abs(Math.sin(yaw)));
+        const kx = GL ? sd * (gmBulwarkInner(c, z) - PROP_FIT.waterway - PROP_FIT.gap - ext) : x;
+        if (hasProp('kiste')) batch.add('kiste', placeMatrix(kx, D, z, yaw, cw));
         else {
-          put(group, box(cw, cw * 0.85, cw), crateMat, x, D + cw * 0.425, z, 0, yaw, 0);
-          put(group, box(cw * 1.02, 0.05, cw * 1.02), iron, x, D + cw * 0.2, z);
+          put(group, box(cw, cw * 0.85, cw), crateMat, kx, D + cw * 0.425, z, 0, yaw, 0);
+          put(group, box(cw * 1.02, 0.05, cw * 1.02), iron, kx, D + cw * 0.2, z);
         }
-        soft(x, z, cw * 0.62, cw * 0.62);
+        soft(kx, z, cw * 0.62, cw * 0.62);
         if (rnd() < 0.35) {
           const y2 = rnd();
-          if (hasProp('kiste')) batch.add('kiste', placeMatrix(x, D + cw * 0.85, z, y2, cw * 0.7));
-          else put(group, box(cw * 0.7, cw * 0.6, cw * 0.7), crateMat, x, D + cw * 0.85 + cw * 0.3, z, 0, y2, 0);
+          const top = GL ? D + cw * PROP_FIT.kisteTop - PROP_FIT.kisteFoot * cw * 0.7 : D + cw * 0.85;
+          const y2g = GL ? yaw + (y2 - 0.5) * 0.4 : y2;
+          if (hasProp('kiste')) batch.add('kiste', placeMatrix(kx, top, z, y2g, cw * 0.7));
+          else put(group, box(cw * 0.7, cw * 0.6, cw * 0.7), crateMat, kx, top + cw * 0.3, z, 0, y2g, 0);
         }
       }
     }

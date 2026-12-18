@@ -1270,7 +1270,7 @@ export class Game {
     const wdef = WEAPONS[weaponEq(gear)];
     if (wdef) this.world.setWeaponLook({ blade: wdef.col, glow: !!wdef.glow });
     this.world.setOffhand(wornGear(gear).find((d) => d.slot === 'offhand')?.shield ?? null);
-    // 4.9.8c-4: Prüf-Schalter `?evo=` überdeckt die Stufen dieser Sitzung (nie gespeichert); 4.9.8d: davor das Admin-Menü (ebenso nie gespeichert)
+    // 4.9.8c-4: Prüf-Schalter `?evo=` überdeckt die Stufen dieser Sitzung (nie gespeichert); 4.9.8c-7: davor das Admin-Menü (ebenso nie gespeichert)
     const evo = this.adminEvo ?? EVO_QA.evo ?? evolutionOf(this.save.ship, this.save.ship.tier);
     const evoS = evoStats(evo);
     const up = { can: 0 };
@@ -1286,7 +1286,7 @@ export class Game {
     this.world.setPlayerPower(st.hp * (1 + softCap(tdef.hp + (ccls ? classBuffs(ccls).hp : 0), TALENT_CAP.hp)), st.atk);
     this.world.bastionK = 1 + cap.bastion;
     this.world.setGearDefense(st);
-    // 4.9.8d: ohne Crew wirken nur Talisman und Talente (Grundwerte = Solo-Kapitän)
+    // 4.9.8c-7: ohne Crew wirken nur Talisman und Talente (Grundwerte = Solo-Kapitän)
     this.world.shipSpeedMult = (1 + (tb.speed ?? 0)) * (1 + cap.sail);
     this.world.ship.turnMult = 1 + cap.turn;
     this.world.rangeMult = 1 + cap.range;
@@ -3186,7 +3186,7 @@ export class Game {
     close();
   }
 
-  /** Antwort an die Schiffbrüchigen: eskortieren oder Wrack-Koordinaten (4.9.8d: das Anheuern als Crew gibt es nicht mehr) */
+  /** Antwort an die Schiffbrüchigen: eskortieren oder Wrack-Koordinaten (4.9.8c-7: das Anheuern als Crew gibt es nicht mehr) */
   private rescueChoice(ev: WorldEvent, choice: RescueChoice) {
     const live = this.world.seaEvents, s = this.save;
     if (!live || !s) return;
@@ -3648,7 +3648,7 @@ export class Game {
   }
 
   /**
-   * 4.9.8c-6: Werft-Reiter „Deko & Galionsfigur“ – Besitz, Auswahl und ob das Schiff als Gold-Master steht (nur dort sichtbar). 4.9.8d: Besitz =
+   * 4.9.8c-6: Werft-Reiter „Deko & Galionsfigur“ – Besitz, Auswahl und ob das Schiff als Gold-Master steht (nur dort sichtbar). 4.9.8c-7: Besitz =
    * Verdientes ∪ Admin-Freischaltungen (`progress.adminCosmetics`); `admin` = Zahl der Stücke, die allein das Admin-Menü freigeschaltet hat.
    */
   cosmeticsView(): { own: ShipCosmeticsSave; fig: FigureheadCosmeticId | null; gold: boolean; fx: ShipEffectId | null; gm: boolean; shipName: string; admin: number } | null {
@@ -3694,7 +3694,7 @@ export class Game {
     return look.fig ? `${FIGUREHEADS[look.fig as FigureheadCosmeticId].name} angebracht.` : 'Galionsfigur abgenommen.';
   }
 
-  // ---------- Admin-Menü „Schiffe & Kosmetik (Admin)“ (4.9.8d) ----------
+  // ---------- Admin-Menü „Schiffe & Kosmetik (Admin)“ (4.9.8c-7) ----------
 
   /** Ausbaustufen des Admin-Menüs für diese Sitzung (gilt vor `?evo=`, nie gespeichert); null = die eigenen Stufen der Klasse */
   private adminEvo: ShipEvolution | null = null;
@@ -4070,7 +4070,7 @@ export class Game {
     return (s.progress.economy ??= emptyEconomy(s.meta.playTime));
   }
 
-  /** Wer wird bezahlt: Wartung des eigenen Schiffs (Klasse, Ausbau) und der aktiven Flotte – 4.9.8d: ohne Crew kein Sold für Seeleute, Truppen, Offiziere */
+  /** Wer wird bezahlt: Wartung des eigenen Schiffs (Klasse, Ausbau) und der aktiven Flotte – 4.9.8c-7: ohne Crew kein Sold für Seeleute, Truppen, Offiziere */
   upkeepInput() {
     const s = this.save!;
     return playerUpkeepInput(s.ship.tier, shipEvolutionTier(evolutionOf(s.ship, s.ship.tier)), fleetUpkeepList(this.fleet()), 1 - this.capFx().upkeep);
@@ -6299,7 +6299,7 @@ export class Game {
     this.syncFajiForm(data);
     this.world.playerFoot?.setAura(data.player.faji.aura as AuraId);
     this.world.setSkills(data.skills, p.level);
-    // 4.9.8d: ohne Crew-System – ein alter Stand behält `crew`/`crewPools` im Spielstand, sie wirken nicht mehr
+    // 4.9.8c-7: ohne Crew-System – ein alter Stand behält `crew`/`crewPools` im Spielstand, sie wirken nicht mehr
     this.world.setShip(data.ship.tier, data.ship.look, data.ship.ammo, data.ship.hull, p.faction, data.ship.sail ?? 1);
     this.quests = new QuestSystem(data.progress, p.faction, {
       completed: (q) => this.onQuestDone(q),

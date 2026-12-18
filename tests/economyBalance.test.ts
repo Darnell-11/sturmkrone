@@ -35,7 +35,7 @@ const BUILDS: Record<'T1' | 'T2' | 'T3' | 'T4' | 'T5', Build> = {
 };
 
 /**
- * 4.9.8d: die Crew ist entfernt – die Spielfigur hat keinen Crew-Angriffsbonus und keine Offiziere mehr an ihrer Seite. Die Boss-Kalibrierung
+ * 4.9.8c-7: die Crew ist entfernt – die Spielfigur hat keinen Crew-Angriffsbonus und keine Offiziere mehr an ihrer Seite. Die Boss-Kalibrierung
  * unten bleibt bewusst auf ihrem alten Bezug (Entwurf mit +10 % Angriff und `officers` Mitkämpfern über `FIGHT_MODEL.allyPerOfficer`), damit der
  * Test weiter jede Änderung an Boss-Daten gegen dieselbe Messlatte prüft. Solo dauern die Raid-Endbosse damit etwa 2,1-mal so lange
  * (siehe `solo`-Test unten) – eine Neukalibrierung für Solo-Kapitäne ist offen.
@@ -164,7 +164,7 @@ describe('Raid-Endbosse und Hauptmänner', () => {
     for (const bk of ['T1', 'T3', 'T5'] as const) expect(stats(BUILDS[bk]).hp * PLAYER_HIT_CAP).toBeLessThan(stats(BUILDS[bk]).hp);
   });
 
-  it('4.9.8d · Solo ohne Crew: kein Angriffsbonus, keine Mitkämpfer – ein Raid-Endboss dauert rund 2,1-mal so lange wie im Kalibrierungsbezug (offen)', () => {
+  it('4.9.8c-7 · Solo ohne Crew: kein Angriffsbonus, keine Mitkämpfer – ein Raid-Endboss dauert rund 2,1-mal so lange wie im Kalibrierungsbezug (offen)', () => {
     for (const x of bosses) for (const bk of ['T4', 'T5'] as const) {
       const b = BUILDS[bk], ref = calib(b), solo = stats(b);
       expect(solo.atk).toBeCloseTo(ref.atk / CALIB_ALLY_ATK, 9);

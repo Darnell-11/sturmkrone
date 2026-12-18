@@ -498,7 +498,7 @@ export class Menus {
     );
   }
 
-  // ---------- Admin: Schiffe & Kosmetik (4.9.8d) ----------
+  // ---------- Admin: Schiffe & Kosmetik (4.9.8c-7) ----------
 
   /**
    * „Schiffe & Kosmetik (Admin)“ aus dem Pausenmenü: alles freischalten bzw. die Admin-Gaben zurücksetzen (getrennt vom Verdienten gespeichert),

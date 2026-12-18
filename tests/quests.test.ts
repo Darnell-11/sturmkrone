@@ -10,7 +10,7 @@ const islands = new Set(REGIONS.flatMap((r) => r.islands.map((i) => i.id)));
 
 describe('Aufträge', () => {
   it('verweisen nur auf vorhandene Inseln und Bewohner', () => {
-    // 4.9.8d: Crew-Aufträge sind ausgetragen (`RETIRED_CREW_QUESTS`), Gesprächspartner sind nur noch Bewohner
+    // 4.9.8c-7: Crew-Aufträge sind ausgetragen (`RETIRED_CREW_QUESTS`), Gesprächspartner sind nur noch Bewohner
     const npcs = new Set([...TOWN_NPCS.map((n) => n.id), ...Object.keys(VILLAGE_NPC_BY_ID)]);
     // 4.7E: Auftraggeber der Hauptkampagnen sind die Kommandanten der Teams (Gespräch-Schritte zeigen weiter nur auf echte Bewohner)
     const givers = new Set([...npcs, ...Object.keys(COMMANDER_BY_ID)]);

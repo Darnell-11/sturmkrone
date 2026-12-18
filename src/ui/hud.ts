@@ -305,7 +305,7 @@ export class Hud {
   }
 
   /**
-   * Unterhalts-Zeile in der Kapitänstafel: „Unterhalt 63/Tag“ (Schiff und Flotte, seit 4.9.8d ohne Crew-Sold); `level` 1 = Zahltag naht und das Gold
+   * Unterhalts-Zeile in der Kapitänstafel: „Unterhalt 63/Tag“ (Schiff und Flotte, seit 4.9.8c-7 ohne Crew-Sold); `level` 1 = Zahltag naht und das Gold
    * reicht nicht (Vorwarnung), 2 = Rückstand oder schlechte Moral (rot). null blendet die Zeile aus.
    */
   setUpkeep(info: { text: string; level: 0 | 1 | 2; note: string } | null) {

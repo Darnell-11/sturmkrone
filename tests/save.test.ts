@@ -182,7 +182,7 @@ describe('Spielstände', () => {
     expect(r.data.gear.head).toBe('kopftuch');
   });
 
-  describe('4.9.8d: Crew entfernt – alte Stände mit Crew laden, die Crew-Felder bleiben liegen und wirken nicht mehr', () => {
+  describe('4.9.8c-7: Crew entfernt – alte Stände mit Crew laden, die Crew-Felder bleiben liegen und wirken nicht mehr', () => {
     /** Stand aus 4.9.8c (Version 27) mit voller Crew: Offiziere, Trupp, Treue, Massentruppen, Pools */
     const crewSave = (): Record<string, any> => {
       const old = createSave('Hanne', 'pirat', V) as Record<string, any>;

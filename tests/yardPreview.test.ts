@@ -134,7 +134,7 @@ describe('Werft-Vorschau: Vorher → Nachher', () => {
     }
   });
 
-  it('Klassenwechsel: größere Klasse bringt mehr Rumpf und Kanonen (4.9.8d: keine Crew-Zeile mehr); Tempo und Rumpf berücksichtigen die Stufen', () => {
+  it('Klassenwechsel: größere Klasse bringt mehr Rumpf und Kanonen (4.9.8c-7: keine Crew-Zeile mehr); Tempo und Rumpf berücksichtigen die Stufen', () => {
     const rows = Object.fromEntries(classCompareRows(0, starterEvolution(), 4, newShipEvolution()).map((r) => [r.label, r]));
     expect(rows['Kanonen je Seite'].better).toBe(1);
     expect(rows['Crew']).toBeUndefined();

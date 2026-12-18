@@ -736,7 +736,7 @@ describe('Cache der Nachbearbeitung über Bühnenwechsel (Krypta → Editor → 
 });
 
 describe('Spielstand 27: Migration ohne Verlust', () => {
-  it('hebt Version 25 über 26 (Treue) auf 27 (Live-Kriegs-Quests); alles andere bleibt (4.9.8d: weiter auf 28)', () => {
+  it('hebt Version 25 über 26 (Treue) auf 27 (Live-Kriegs-Quests); alles andere bleibt (4.9.8c-7: weiter auf 28)', () => {
     expect(SAVE_VERSION).toBeGreaterThanOrEqual(27);
     const base = createSave('Lotte', 'pirat', '4.7.5', 0);
     const old: Record<string, any> = JSON.parse(JSON.stringify(base));

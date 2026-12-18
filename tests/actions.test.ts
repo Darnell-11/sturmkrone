@@ -15,7 +15,7 @@ describe('Tastenbelegung', () => {
 
   it('Tasten teilen sich nur Aktionen, die nie gleichzeitig gelten (See und zu Fuß; Kampfkünste und Schnellleiste 1–4 nach festem Vorrang)', () => {
     // 4.6A: zu Fuß gehören 1–4 den Formen (die Güter dort ruhen, Game.update), an Bord den Gütern. 4.9: auch am Steuer liegen 1 – 5 auf den Formen;
-    // Flottenbefehle (auf See) liegen allein auf 6/7/Z (4.9.8d: die Truppenbefehle der Crew sind entfernt); Geistes-Faji Q/G zu Fuß,
+    // Flottenbefehle (auf See) liegen allein auf 6/7/Z (4.9.8c-7: die Truppenbefehle der Crew sind entfernt); Geistes-Faji Q/G zu Fuß,
     // Breitseite/Flicken auf See; R: Handlung vor Lebensstrom
     const allowed = new Set(['fireLeft|geist1', 'fireRight|talk', 'art1|item1', 'art2|item2', 'art3|item3', 'art4|item4', 'geist2|interact', 'geist4|repair']);
     const seen = new Map<string, string>();
@@ -35,7 +35,7 @@ describe('Tastenbelegung', () => {
     }
   });
 
-  it('4.7B: zehn Formen auf 1 – 5 und Umschalt + 1 – 5, Geistes-Faji auf Q/R/T/G; 4.9.8d: keine Offiziers-Assists und Truppenbefehle mehr', () => {
+  it('4.7B: zehn Formen auf 1 – 5 und Umschalt + 1 – 5, Geistes-Faji auf Q/R/T/G; 4.9.8c-7: keine Offiziers-Assists und Truppenbefehle mehr', () => {
     expect(ART_ACTIONS.map((a) => DEFAULT_KEYS[a][0])).toEqual(['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Shift+Digit1', 'Shift+Digit2', 'Shift+Digit3', 'Shift+Digit4', 'Shift+Digit5']);
     expect(GEIST_ACTIONS.map((a) => DEFAULT_KEYS[a][0])).toEqual(['KeyQ', 'KeyR', 'KeyT', 'KeyG']);
     for (const gone of ['assist1', 'assist2', 'assist3', 'cmdSturm', 'cmdFollow', 'cmdHold']) expect((ACTION_IDS as readonly string[]).includes(gone), gone).toBe(false);

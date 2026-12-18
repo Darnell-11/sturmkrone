@@ -59,7 +59,7 @@ export interface QuestDef {
 
 /**
  * Entfallene Aufträge – laufende Einträge alter Spielstände gelten als erledigt: 4.9 die alte Schaluppen-Startquest „Kapitel 0: Leinen los“,
- * 4.9.8d die persönlichen Aufträge der entfernten Crew (Auftraggeber waren die Crewmitglieder).
+ * 4.9.8c-7 die persönlichen Aufträge der entfernten Crew (Auftraggeber waren die Crewmitglieder).
  */
 export const RETIRED_CREW_QUESTS: readonly string[] = [
   'c_cat', 'c_cook', 'c_nav', 'c_gun', 'c_carp', 'c_look', 'c_arzt', 'c_musik', 'c_helm', 'c_kiko', 'c_schmied', 'c_ram', 'c_lehrer', 'c_esra', 'c_bruno', 'c_tomo',

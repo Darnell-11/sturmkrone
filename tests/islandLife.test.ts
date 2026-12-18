@@ -62,7 +62,7 @@ describe('Altbestand und Emote-Verbot', () => {
     expect(tf).toMatch(/tempo: \[0\.88, 1\.08\]/);
   });
 
-  it('0 Emote-Rollen im Spiel: Jubeln, Winken, Boden-Sitzen, Liegestütze, Spott sind aus Rollen, Editor und Prolog entfernt (die Crew gibt es seit 4.9.8d nicht mehr)', () => {
+  it('0 Emote-Rollen im Spiel: Jubeln, Winken, Boden-Sitzen, Liegestütze, Spott sind aus Rollen, Editor und Prolog entfernt (die Crew gibt es seit 4.9.8c-7 nicht mehr)', () => {
     const anim = read('data/animations.ts');
     for (const r of ['cheer:', 'wave:', 'sitFloor:', 'pushups:', 'taunt:']) expect(anim).not.toContain(r);
     for (const f of ['data/prologue.ts', 'ui/editor.ts', 'entities/enemy.ts', 'world/seaWorld.ts', 'life/islandWildlife.ts']) {

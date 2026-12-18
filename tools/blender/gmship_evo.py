@@ -266,8 +266,11 @@ def shell_panel(mb, za, zb, ya, yb, off, th, mat, zone, strip, nz=3, ny=2, wales
     return outer
 
 
-def rivet(mb, p, n, r=0.022, h=0.012, zone=None, mat='iron'):
-    lathe(mb, [(0.0, 0.0), (r, 0.0), (r * 0.8, h * 0.6), (0.0, h)], 6, M_axis(p, n), mat, Z_IRON if zone is None else zone, 'iron')
+def rivet(mb, p, n, r=0.022, h=0.012, zone=None, mat='iron', base=True):
+    """Nietkopf; base=False ohne Bodenscheibe für Nieten, deren Fuß in der Platte steckt (4.9.8c-7: spart ein Viertel je Niet, Leviathan-Deckel)"""
+    prof = [(0.0, 0.0), (r, 0.0), (r * 0.8, h * 0.6), (0.0, h)] if base else [(r, 0.0), (r * 0.8, h * 0.6), (0.0, h)]
+    # ohne Deckel: mit base=True schließt der Spitzpunkt (r = 0) unten, mit base=False steckt der offene Fuß in der Platte (die Scheibe sähe niemand)
+    lathe(mb, prof, 6, M_axis(p, n), mat, Z_IRON if zone is None else zone, 'iron', caps=(False, False))
 
 
 def socket_cuts(margin_z=0.98, margin_y=0.47):
@@ -318,7 +321,7 @@ def build_evo_armor(mb):
                 shell_panel(mb, a, b, ya, yb, 0.004, 0.02, 'iron', Z_IRON, 'iron', nz=3, ny=2)
                 for zz, yy in ((a + 0.07, ya + 0.06), (b - 0.07, ya + 0.06), (a + 0.07, yb - 0.06), (b - 0.07, yb - 0.06)):
                     p, nrm = hull_surf(zz, yy)
-                    rivet(mb, p + nrm * 0.022, nrm)
+                    rivet(mb, p + nrm * 0.022, nrm, base=False)
                 n_pl += 1
     # Schanzkleid: Band über der Deckskante bis unter die Pfortenschwelle (Fallreep-Pforte und Rüsten frei)
     e = LY['entry']
@@ -565,8 +568,11 @@ def build_evo_gold_center(mb):
         for x in seg: gold_finial(mb, V(x, FTOPY + 0.9 + 0.03, FZ0 + 0.07), 0.055)
     cp = V(*PT['capstan']) if PT.get('capstan') else None
     if cp is not None:
-        lathe(mb, [(0.575, 0.915), (0.582, 0.95), (0.582, 1.02), (0.575, 1.055)], 16, M_at(cp), 'gold', Z_GOLD, 'plain', caps=(False, False))
-        lathe(mb, [(0.566, 0.018), (0.572, 0.04), (0.566, 0.062)], 16, M_at(cp), 'gold', Z_GOLD, 'plain', caps=(False, False))
+        # zwei Bänder ober- und unterhalb der eisernen Pallen-Bolzen (r 0,565 – 0,585, y 0,945 – 1,015): ein Band darüber würde sie schneiden
+        for y0, y1 in ((0.902, 0.936), (1.024, 1.058)):
+            lathe(mb, [(0.568, y0), (0.574, y0 + 0.008), (0.574, y1 - 0.008), (0.568, y1)], 16, M_at(cp), 'gold', Z_GOLD, 'plain', caps=(False, False))
+        # Fußring 6 mm über dem Wulst des Sockels (Profil (0,5|0) → (0,55|0,04) → (0,5|0,12)), anliegend statt schwebend
+        lathe(mb, [(0.531, 0.02), (0.557, 0.04), (0.537, 0.07)], 16, M_at(cp), 'gold', Z_GOLD, 'plain', caps=(False, False))
         lathe(mb, [(0.13, 1.128), (0.11, 1.16), (0.06, 1.185), (0.0, 1.19)], 12, M_at(cp), 'gold', Z_GOLD, 'carve', caps=(False, False))
     _vr = 0.108 * clamp(BSP()['knee']['reach'] / 2.2, 0.75, 1.4)
     tube(VOLUTE_GOLD_MB if VOLUTE_GOLD_MB is not None else mb, volute_path(), _vr, 8, 'gold', Z_GOLD, 'carve', r_fn=lambda u: _vr * (1 - 0.6 * u))

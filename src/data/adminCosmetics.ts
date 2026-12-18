@@ -1,4 +1,4 @@
-// 4.9.8d – Admin-Menü „Schiffe & Kosmetik (Admin)“ (Pausenmenü): reine Regeln ohne three.js und DOM.
+// 4.9.8c-7 – Admin-Menü „Schiffe & Kosmetik (Admin)“ (Pausenmenü): reine Regeln ohne three.js und DOM.
 //
 // Kosmetik: Was das Admin-Menü freischaltet, steht GETRENNT vom Verdienten im Spielstand (`progress.adminCosmetics`, Form wie `ship.cosmetics`).
 // Besitz für Werft und Auswahl = Vereinigung beider (`effectiveCosmetics`); Beute und Meilensteine rechnen nur mit dem Verdienten (`ship.cosmetics`),

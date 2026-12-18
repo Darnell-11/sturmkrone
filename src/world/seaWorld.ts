@@ -341,7 +341,7 @@ const RIG_RAY = new Raycaster();
 const SIDES2: readonly number[] = [-1, 1];
 const RIG_HITS: Intersection[] = [];
 const RIG_DIR = new Vector3();
-/** 4.9.8d: Trefferpunkt des Schadens-Tests im Admin-Menü (Schiffsraum) */
+/** 4.9.8c-7: Trefferpunkt des Schadens-Tests im Admin-Menü (Schiffsraum) */
 const LEAK_AT = new Vector3();
 RIG_RAY.params.Line = { threshold: 0.06 };
 const RIG_ORIGIN = new Vector3();
@@ -3516,7 +3516,7 @@ export class SeaWorld {
     this.ship.ammo = ammo;
     this.ship.hull = Math.max(1, this.ship.maxHull * Math.max(0.05, Math.min(1, hullFrac)));
     if (sailFrac !== undefined) this.ship.sail = sailFrac;
-    // 4.9.8d: das Spielerschiff segelt ohne eigene Crew-Verwaltung (Arbeitskraft fest, siehe `Ship.crewWork`)
+    // 4.9.8c-7: das Spielerschiff segelt ohne eigene Crew-Verwaltung (Arbeitskraft fest, siehe `Ship.crewWork`)
     this.ship.crew = 1;
     this.ship.x = this.x; this.ship.z = this.z; this.ship.heading = this.heading;
     this.ship.prev = { x: this.x, z: this.z, heading: this.heading };
@@ -6111,7 +6111,7 @@ export class SeaWorld {
   }
 
   /**
-   * 4.9.8d Admin-Menü „Schadens-Test (Lecks)“: `n` Lecks der Stufe 2 an den tiefsten freien Sockeln des eigenen Rumpfs – derselbe Weg wie ein
+   * 4.9.8c-7 Admin-Menü „Schadens-Test (Lecks)“: `n` Lecks der Stufe 2 an den tiefsten freien Sockeln des eigenen Rumpfs – derselbe Weg wie ein
    * Kugeltreffer (`Ship.breach`, Funken, Klang, Wasser über den Schadens-Ablauf). Der Hafenschutz bleibt: am Steg dringt kein Wasser ein.
    * Rückgabe: Zahl der neuen Lecks und ob gerade Hafenschutz gilt.
    */
@@ -7880,10 +7880,17 @@ export class SeaWorld {
         if (fd) for (const sx of fd.stairX) if (camStairHit(lx, rel, lz, sx, fd.stairW, fd.z0 - fd.stairLen, 0, fd.z0, fd.top)) return true;
       } else if (rel < -0.05 && rel > -s.model.deckY - 4) return true;
       const q = s.model.quarter;
+      // 4.9.8c-7: steht die Figur in der Kajüte (Dach ausgeblendet), ist deren Raum frei – vorher zählte das ganze Achterkastell als fest, und
+      // bei hohen Kastellen (Linienschiff 4,7 m, Leviathan 5,5 m) lag die Wunschlage darin: die Kamera klappte auf 0,3 m über die Figur zusammen
+      let cabFree = false;
+      if (mine && this.camDeckZone === 2 && q?.cabin && rel > 0) {
+        const room = own.roomOf(2, lz, this.camLowRoom);
+        cabFree = !!room && lz >= room.z0 && lz <= room.z1 && Math.abs(lx) <= room.half;
+      }
       // Achterdeck; auf dem eigenen Schiff mit 16 cm Abstand darüber (Ecken der Nahebene), außer in der Kajüte (Dach ausgeblendet)
-      if (q && lz >= q.z0 - 0.3 && lz <= q.z1 && rel < q.top + (mine && this.camDeckZone !== 2 ? 0.16 : 0) && rel > 0) return true;
+      if (q && !cabFree && lz >= q.z0 - 0.3 && lz <= q.z1 && rel < q.top + (mine && this.camDeckZone !== 2 ? 0.16 : 0) && rel > 0) return true;
       // 4.9.8c-2: Brustwehr an der Vorderkante des Achterdecks (Gold-Master): die Kamera strich sonst 2 mm am Handlauf entlang
-      if (q && s.model.gm && lz >= q.z1 - 0.3 && lz <= q.z1 + 0.15 && rel >= q.top - 0.05 && rel < q.top + 1.15) return true;
+      if (q && !cabFree && s.model.gm && lz >= q.z1 - 0.3 && lz <= q.z1 + 0.15 && rel >= q.top - 0.05 && rel < q.top + 1.15) return true;
       // Masten (4.7A): die Fußkamera rückt an ihnen vorbei heran, statt in ihnen zu stecken (Lauf über das Deck des Flaggschiffs)
       if (rel > 0 && s.model.masts.length) {
         const mr = Math.max(0.35, s.cls.W * 0.045) + 0.3;
@@ -8359,7 +8366,8 @@ export class SeaWorld {
       rig.update(frameDt, MathUtils.clamp((p.speed - 4.2) / 1.8, 0, 1), p.dodging, turn, p.speed);
       // 4.9.6e-Fix: Innenraum-Profil (2,7 m) unter den Decken von Kathedrale, Taverne, Schmiede und Schmugglerhöhle, weich überblendet
       // 4.9.8c-7: auch das Unterdeck eines Schiffs ist ein Innenraum (Kamera 2,0 m statt 3,1 m)
-      const tw = this.town, inRoom = (!!tw?.room && tw.room(px - tw.def.x, py, pz - tw.def.z)) || (!!rdg && rd.zone === 3);
+      // 4.9.8c-7: die Kapitänskajüte ebenso (2,0 m statt 3,1 m, steil über der Figur bei ausgeblendetem Dach)
+      const tw = this.town, inRoom = (!!tw?.room && tw.room(px - tw.def.x, py, pz - tw.def.z)) || (!!rdg && rd.zone === 3) || inCab;
       const roomK = this.roomK.step(inRoom ? 1 : 0, INTERIOR_CAM.rate * 2.5, frameDt);
       this.camRoom = roomK > 0.5;
       const fPitch0 = inCab ? Math.max(this.footPitch, 0.95) : Math.max(rig.pitchMin * (1 - sky), this.footPitch + (0.1 - this.footPitch) * sky);

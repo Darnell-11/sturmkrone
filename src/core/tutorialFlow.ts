@@ -153,7 +153,7 @@ export class TutorialFlow {
         else if (h.spent() === this.baseSpent) h.openTree?.();
         break;
       case 'helm':
-        // Ilse übergibt die Schaluppe (4.9.8d: ohne Anheuern einer Crew – gleich danach ans Steuer); ein geladener Stand bekommt sie hier ebenso
+        // Ilse übergibt die Schaluppe (4.9.8c-7: ohne Anheuern einer Crew – gleich danach ans Steuer); ein geladener Stand bekommt sie hier ebenso
         if (!h.flag(TUT_FLAGS.ship)) { h.setFlag(TUT_FLAGS.ship); h.grantShip(); }
         break;
       case 'faji':

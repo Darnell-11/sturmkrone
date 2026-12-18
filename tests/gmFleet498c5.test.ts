@@ -418,7 +418,8 @@ describe('Flotte 4.9.8c-5 – Dateien, Kit und Speicher-Deckel', () => {
 
   it('Gold-Master-Schiffe tragen keine Standard-Galionsfigur (Sockel frei für Beute-Figuren, Etappe 7)', () => {
     const src = readFileSync('src/entities/ship/shipBuilder.ts', 'utf8');
-    expect(src).toContain('const fhId = GL ? null : figureheadModel(look.figurehead);');
+    // 4.9.8c-7: auch im Gold-Master-Ersatzbau (Modell noch nicht geladen) keine Standard-Figur, sonst ragt sie aus dem neuen Vorsteven
+    expect(src).toContain('const fhId = GL || hasGoldMaster(c.id) ? null : figureheadModel(look.figurehead);');
   });
 });
 

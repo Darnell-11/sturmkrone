@@ -20,7 +20,7 @@ const A = (id: string, n: string, d: string, gold: number, fame: number, value: 
   ({ id, n, d, gold, fame, check: (s) => value(s) >= goal, prog: (s) => Math.min(1, value(s) / goal) });
 
 /**
- * 4.9.8d: entfallene Erfolge der entfernten Crew (Anheuern, Treue). Schon vergebene Merker `ach_<id>` bleiben im Spielstand liegen, werden aber
+ * 4.9.8c-7: entfallene Erfolge der entfernten Crew (Anheuern, Treue). Schon vergebene Merker `ach_<id>` bleiben im Spielstand liegen, werden aber
  * weder geprüft noch angezeigt oder gezählt.
  */
 export const RETIRED_ACHIEVEMENTS: readonly string[] = ['c1', 'c8', 'c16', 'loyal'];
