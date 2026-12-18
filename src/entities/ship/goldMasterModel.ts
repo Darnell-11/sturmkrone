@@ -24,9 +24,9 @@ import type { QualityTier } from '../../data/qualityTiers';
 import type { ShipLook } from '../../data/ships';
 import { tierHullColor } from '../../data/shipVisuals';
 import { GM_STAGE_ZONES } from '../../data/shipEvoLook';
-import { markShared } from '../../render/dispose';
+import { markShared, releaseOwned } from '../../render/dispose';
 import { harborMaterial, toon } from '../../render/toon';
-import { disposeShipProps, loadShipProps, type ShipPropSet } from './shipProps';
+import { disposeShipProps, ensureProps, loadShipProps, propBytes, propsReady, sweepProps, type ShipPropSet } from './shipProps';
 
 /** Anstrich-Zonen (gleiche Reihenfolge wie `Z_*` in tools/blender/gmship_hull.py) */
 export const GM_ZONE = {
@@ -122,7 +122,10 @@ export interface GoldMasterAsset {
   /** Farb-Varianten je Anstrich-Schlüssel */
   variants: Map<string, Map<BufferGeometry, BufferGeometry>>;
   textures: Texture[];
-  /** 4.9.8c-4: Hero-Props (Laternen, Kanonen je Stufe, Steuerrad, Kompass, Glocke, Kajüte, Heckwappen) – seit 4.9.8c-5 aus dem Kit */
+  /**
+   * 4.9.8c-4: Hero-Props (Laternen, Kanonen je Stufe, Steuerrad, Kompass, Glocke, Kajüte, Heckwappen) – seit 4.9.8c-5 aus dem Kit, seit
+   * 4.9.8c-6 nur die Grundausstattung fest, alles Weitere auf Abruf (`ensureGmProps`, Zähler je Schiffsmodell)
+   */
   props: ShipPropSet | null;
   /** eigene Bytes der Klasse (Geometrie, Farb-Spuren); der Kit zählt getrennt (`kitBytes`) */
   bytes: number;
@@ -131,7 +134,12 @@ export interface GoldMasterAsset {
 }
 
 /** 4.9.8c-5: gemeinsamer Satz einer Grafikstufe (Trim-Atlas, Materialien, Pool-Prop-Texturen, Hero-Props) */
-export interface GmKit { tier: 'ultra' | 'high'; mats: Record<string, Material>; textures: Texture[]; props: ShipPropSet | null; bytes: number }
+export interface GmKit {
+  tier: 'ultra' | 'high'; mats: Record<string, Material>; textures: Texture[]; props: ShipPropSet | null;
+  /** Trim-Atlas und Pool-Prop-Texturen (fest) und Gesamtgröße samt der gerade geladenen Props (wächst und schrumpft, 4.9.8c-6) */
+  trimBytes: number;
+  bytes: number;
+}
 
 const BASE = `${import.meta.env.BASE_URL}assets/ships/`;
 
@@ -142,10 +150,12 @@ const loaded = new Map<string, GoldMasterAsset>();
 const pending = new Set<string>();
 const failed = new Set<string>();
 /** Prüfwerte (Konsole: `goldMasterStats`) */
-export const goldMasterStats = { requests: 0, loads: 0, rejected: 0, failed: 0, lastMs: 0, bytes: 0, kitBytes: 0, kitLoads: 0, variants: 0 };
+export const goldMasterStats = { requests: 0, loads: 0, rejected: 0, failed: 0, lastMs: 0, bytes: 0, kitBytes: 0, fremdBytes: 0, kitLoads: 0, variants: 0 };
 const kitRefs = new Map<string, number>();
 const kitTier = (t: QualityTier): 'ultra' | 'high' => (t === 'ultra' ? 'ultra' : 'high');
 export const gmKitKey = (t: QualityTier) => `ship:kit:${kitTier(t)}`;
+/** 4.9.8c-6: Pool-Eintrag der Fremd-Fassungen (Hoch-Modelle fremder Schiffe unter Kino Ultra, `fremdKey`): getrennt vom Kit des eigenen Schiffs */
+export const gmFremdKey = (t: QualityTier) => `ship:fremd:${kitTier(t)}`;
 /** Geladene Klassen und Kit-Zähler (Prüfungen: LRU-Stresstest) */
 export function goldMasterPoolInfo(): { classes: string[]; kits: Record<string, number> } {
   return { classes: pool ? pool.loaded() : [], kits: Object.fromEntries(kitRefs) };
@@ -194,6 +204,42 @@ export function requestGoldMaster(klasse: string): void {
 /** Ein Schiff dieser Klasse steht mit dem Modell in der Szene (nie verdrängen) bzw. ist abgebaut */
 export function goldMasterHold(klasse: string) { shipPool().hold(klasse); }
 export function goldMasterRelease(klasse: string) { shipPool().release(klasse); }
+
+/**
+ * 4.9.8c-6: Speicher-Deckel eines Schiffs dieser Klasse und sein fester Anteil in Bytes: eigene Geometrie und Trim-Texturen des Kits (die Props
+ * rechnet `planCosmetics` aus der Tabelle dazu); null = Modell nicht geladen. Grundlage des Budget-Wächters der Kosmetik.
+ */
+export function gmBudget(klasse: string): { cap: number; classBytes: number; trimBytes: number } | null {
+  const a = loaded.get(klasse);
+  if (!a) return null;
+  return { cap: shipPool().capBytes, classBytes: a.bytes, trimBytes: Math.max(0, a.kitBytes - (a.props ? a.props.bytes : 0)) };
+}
+
+/** Props eines Schiffs nachladen (Kanonen der Stufe, Möbel, Galionsfigur, Effekt-Träger); true, wenn danach alle da sind */
+export function ensureGmProps(klasse: string, ids: readonly string[], forceHigh: readonly string[] = []): Promise<boolean> {
+  const a = loaded.get(klasse);
+  if (!a?.props) return Promise.resolve(false);
+  const set = a.props;
+  const hi = ids.filter((id) => forceHigh.includes(id)), lo = ids.filter((id) => !forceHigh.includes(id));
+  return Promise.all([ensureProps(set, lo), ensureProps(set, hi, true)]).then(([x, y]) => x && y);
+}
+
+/** Sind diese Props geladen? (synchron, für `buildShipSteps`) */
+export function gmPropsReady(klasse: string, ids: readonly string[]): boolean { return propsReady(loaded.get(klasse)?.props, ids); }
+/** Bytes geladener Props (Budget-Rechnung) */
+export function gmPropBytes(klasse: string, ids: readonly string[]): number { return propBytes(loaded.get(klasse)?.props, ids); }
+
+/** Ungenutzte, lange nicht angeforderte Props aller geladenen Sätze entsorgen (vorgeladen, dann doch nicht gebraucht); Zahl der entsorgten */
+export function gmSweepProps(now: number, idleMs = 4000): number {
+  const seen = new Set<ShipPropSet>();
+  let n = 0;
+  for (const a of loaded.values()) {
+    if (!a.props || seen.has(a.props)) continue;
+    seen.add(a.props);
+    n += sweepProps(a.props, now, idleMs);
+  }
+  return n;
+}
 
 // ---------------------------------------------------------------- Laden
 
@@ -329,15 +375,32 @@ async function loadKit(tier: 'ultra' | 'high'): Promise<GmKit> {
     bytes += (img?.width ?? 1024) * (img?.height ?? 1024) * 4 * 1.34;
   }
   const props = await propsP;
-  if (props) bytes += props.bytes;
+  const trimBytes = Math.round(bytes);
   goldMasterStats.kitLoads++;
-  return { tier, mats, textures: [...textures], props, bytes: Math.round(bytes) };
+  const kit: GmKit = { tier, mats, textures: [...textures], props, trimBytes, bytes: trimBytes + (props ? props.bytes : 0) };
+  // 4.9.8c-6: Props auf Abruf ändern die Größe des Kits – im Pool, an den geladenen Klassen und in den Prüfwerten nachführen
+  if (props) props.onChange = () => syncKitBytes(kit);
+  // Fremd-Fassungen zählen in einem eigenen, festgehaltenen Pool-Eintrag (Größe führt `syncKitBytes` nach)
+  if (props) void assetPool.get(gmFremdKey(tier), () => Promise.resolve(true), { scope: 'ship:fremd', pin: true, bytes: () => props.fremdBytes });
+  return kit;
+}
+
+/** Größe des Kits nach dem Laden oder Entsorgen eines Props nachführen (Pool, Klassen derselben Stufe, Prüfwerte) */
+function syncKitBytes(kit: GmKit) {
+  kit.bytes = kit.trimBytes + (kit.props ? kit.props.bytes : 0);
+  assetPool.resize(`ship:kit:${kit.tier}`, kit.bytes);
+  for (const a of loaded.values()) if (a.props === kit.props) a.kitBytes = kit.bytes;
+  goldMasterStats.kitBytes = kit.bytes;
+  const fb = kit.props ? kit.props.fremdBytes : 0;
+  assetPool.resize(gmFremdKey(kit.tier), fb);
+  goldMasterStats.fremdBytes = fb;
 }
 
 function disposeKit(k: GmKit) {
-  for (const m of Object.values(k.mats)) m.dispose();
-  for (const t of k.textures) t.dispose();
+  // 4.9.8c-6: zentraler Safe-Dispose (Materialien und Texturen des Kits; die Props geben ihre eigenen Sätze frei)
+  releaseOwned({ mats: Object.values(k.mats), textures: k.textures });
   if (k.props) disposeShipProps(k.props);
+  assetPool.resize(gmFremdKey(k.tier), 0);
 }
 
 /**

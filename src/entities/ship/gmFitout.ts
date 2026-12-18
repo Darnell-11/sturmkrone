@@ -19,7 +19,7 @@ import { gmBulwarkInner, gmOuterTop, gmRailY, type GoldMasterLayout } from '../.
 import type { ShipClass } from '../../data/ships';
 import { markShared } from '../../render/dispose';
 import { LightAnchor } from '../../render/shipLights';
-import { CANNON_PROP, propClone, propNode, type ShipPropId, type ShipPropSet } from './shipProps';
+import { CANNON_PROP, fremdKey, holdOne, propClone, propNode, type PropHold, type ShipPropSet } from './shipProps';
 
 type V3 = [number, number, number];
 export interface GmMounts {
@@ -36,6 +36,8 @@ export interface GmMounts {
   bowPost: { p: V3; half: number };
   cabinHookWall: V3;
   quarterRail: number;
+  /** 4.9.8c-6: Galionsknie – Vorderkante (y, z) von der Wasserlinie zum Kopf, halbe Breite, Voluten-Schnecke (y, z, r), alter Galions-Punkt */
+  figurehead?: { edge: [number, number][]; half: number; volute: V3; point: V3 };
 }
 
 // 4.9.8c-5: Halter aller sieben Klassen (je Klasse von tools/blender/build_fleet.py geschrieben und gegen die Geometrie geprüft)
@@ -53,6 +55,14 @@ export const MAST_LAMPS: readonly { mast: number; face: 1 | -1; id: string }[] =
 const MAST_LAMP_Y = 2.25;
 /** Größte Pendel-Auslenkung der Hänge-Laternen (rad): die Öse bleibt am Balken, der Körper kommt ihm nie näher */
 export const HANG_SWING_MAX = (12 * Math.PI) / 180;
+/** 4.9.8c-6: gemessene Geschütz-Maße (Extras der Modelle) – gelten, solange das Modell der Stufe noch lädt */
+const CANNON_DIMS: Record<string, { length: number; muzzle: V3; axisY: number }> = {
+  cannon_t1_rusty: { length: 1.1991, muzzle: [0, 0.58, 0.5996], axisY: 0.58 },
+  cannon_t2_iron: { length: 1.322, muzzle: [0, 0.58, 0.661], axisY: 0.58 },
+  cannon_t3_carronade: { length: 1.5626, muzzle: [0, 0.58, 0.7813], axisY: 0.58 },
+  cannon_t4_bronze: { length: 1.4972, muzzle: [0, 0.58, 0.7486], axisY: 0.58 },
+  cannon_t5_royal_gold: { length: 1.6753, muzzle: [0, 0.58, 0.8376], axisY: 0.58 },
+};
 /** Rückstoß der Geschütze: Weg (m) und Dauer des Vorholens (s) */
 export const GUN_RECOIL = { dist: 0.38, back: 0.09, home: 1.1 } as const;
 
@@ -91,10 +101,54 @@ export interface GmFitout {
   blockers: { cx: number; cz: number; hx: number; hz: number; cabin?: boolean }[];
   /** Zählwerte für Prüfungen */
   stats: { lamps: number; guns: number; bowGuns: number; tris: number };
+  /**
+   * 4.9.8c-6: Props auf Abruf. `hold` = Satz und gehaltene Modelle dieses Schiffsmodells (auch `group.userData.propHold`: `disposeObject` gibt sie
+   * frei); `pending` = Teile, deren Modell beim Bau noch lud – Platz, Hindernisse und Mündungen stehen schon, das Netz hängt `attachLate` nach
+   * (`Ship.pumpLateProps`), ohne das Schiff neu zu bauen.
+   */
+  props: ShipPropSet;
+  hold: PropHold;
+  pending: PendingProp[];
+  /** Kopien außerhalb der Nah/Fern-Stufen (Galionsfigur): nie verschmelzen, bleiben auch in der Fern-Stufe sichtbar */
+  free: Object3D[];
+  /** 4.9.8c-6: Schlüssel eines Props für dieses Schiff (fremde Schiffe unter Kino Ultra: Hoch-Fassung `<id>~h`, siehe `fremdKey`) */
+  key: (id: string) => string;
+}
+
+/** Teil, das auf sein Modell wartet: `attach` stellt die Kopie auf (gleicher Ablauf wie beim Bau) */
+export interface PendingProp { id: string; attach: (o: Group) => void }
+
+/**
+ * Kopie aufstellen oder vormerken: das Modell wird sofort gehalten (auch während es lädt – so räumt `sweepProps` nichts ab, worauf ein Schiff
+ * wartet); liegt es schon im Satz, wird es aufgestellt, sonst wartet `attach` in `pending` (das Laden fordert der Schiffsbauer an).
+ */
+export function cloneOrLater(F: { props: ShipPropSet; hold: PropHold; pending: PendingProp[]; key?: (id: string) => string }, id: string, attach: (o: Group) => void): boolean {
+  if (F.key) id = F.key(id);
+  holdOne(F.hold, id);
+  const o = propClone(F.props, id);
+  if (!o) { F.pending.push({ id, attach }); return false; }
+  attach(o);
+  return true;
+}
+
+/** Wartende Teile aufstellen, deren Modell inzwischen geladen ist; gibt die neu aufgestellten Kopien zurück (leer = nichts zu tun) */
+export function attachLate(F: { props: ShipPropSet; hold: PropHold; pending: PendingProp[] }, out: Group[] = []): Group[] {
+  for (let i = 0; i < F.pending.length; i++) {
+    const p = F.pending[i];
+    if (!F.props.tpl.has(p.id)) continue;
+    const o = propClone(F.props, p.id);
+    if (!o) continue;
+    F.pending.splice(i--, 1);
+    p.attach(o);
+    out.push(o);
+  }
+  return out;
 }
 
 const UP = new Vector3(0, 1, 0);
 const flameGeo = markShared(new SphereGeometry(1, 10, 8));
+/** Flammenkern aller Laternen (geteilt): auch für die Kerzen des Palast-Kronleuchters */
+export const lampFlameGeo = flameGeo;
 // 4.9.8c-5: Mastbacken, Eisenbänder, Jagdbetten und Bänder teilen ihre Geometrie über alle Schiffe (Schlüssel = Maße auf den Millimeter)
 const geoCache = new Map<string, BufferGeometry>();
 const mm = (v: number) => Math.round(v * 1000);
@@ -135,6 +189,8 @@ export interface GmFitInput {
   hullTier: number;
   cannonTier: number;
   hero: boolean;
+  /** 4.9.8c-6: Schiff des Spielers (eigenes Schiff, Werft-Vorschau): volle Fassung der Props; fremde Schiffe unter Kino Ultra: Hoch-Fassung */
+  own: boolean;
   lanternsOn: boolean;
   group: Group;
   woodMat: Material;
@@ -166,7 +222,7 @@ export function syncLampFlame(l: GmLamp) {
 }
 
 /** Laterne an einem Halter aufstellen; Flamme als Glow-Kern am Flammenpunkt des Modells */
-function lamp(F: GmFitout, inp: GmFitInput, id: ShipPropId, kind: GmLamp['kind'], name: string, p: readonly number[], yaw: number, zone: number, flameR: number, glow: number): GmLamp | null {
+function lamp(F: GmFitout, inp: GmFitInput, id: string, kind: GmLamp['kind'], name: string, p: readonly number[], yaw: number, zone: number, flameR: number, glow: number): GmLamp | null {
   const o = propClone(inp.props, id);
   if (!o) return null;
   place(o, p, yaw);
@@ -198,7 +254,11 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
   const F: GmFitout = {
     lamps: [], flames: [], lights: [], cabinLight: null, deckSpots: [], lowSpots: [], cabinSpot: null, swing: [], guns: [], extra: [], roots: [],
     muzzlesL: [], muzzlesR: [], bowMuzzles: [], wheel: null, blockers: [], stats: { lamps: 0, guns: 0, bowGuns: 0, tris: 0 },
+    props: inp.props, hold: { set: inp.props, ids: [] }, pending: [], free: [],
+    key: (id: string) => fremdKey(id, inp.own, inp.props.tier),
   };
+  // gehaltene Props reisen mit der Gruppe: `disposeObject` gibt sie frei (Haken in shipProps.ts)
+  group.userData.propHold = F.hold;
   // ---------- Laternen ----------
   if (inp.lanternsOn) {
     // Heck: drei Sockel-Laternen (Sockel-Unterseite bündig auf der Platte), die mittlere etwas höher
@@ -317,17 +377,13 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
       F.blockers.push({ cx: M.bell.origin[0], cz: M.bell.origin[2] + dir * 0.42, hx: 0.24, hz: 0.42 });
     }
     // Heckwappen (nur Rumpf-Stufe 5) mittig auf dem Spiegel
-    if (inp.hullTier >= 5) {
-      const cr = propClone(props, 'prop_stern_gold_crest_t5');
-      if (cr) {
-        own(F, group, place(cr, M.crest.origin, M.crest.yaw, M.crest.scale));
-      }
-    }
+    if (inp.hullTier >= 5) cloneOrLater(F, 'prop_stern_gold_crest_t5', (cr) => { own(F, group, place(cr, M.crest.origin, M.crest.yaw, M.crest.scale)); });
   }
   // ---------- Geschütze ----------
   {
     const id = CANNON_PROP[Math.max(1, Math.min(5, Math.round(inp.cannonTier))) - 1];
-    const info = props.info.get(id);
+    // 4.9.8c-6: Maße aus dem Modell, solange es noch lädt aus der Tabelle der gemessenen Werte (Mündungen und Hindernisse stehen sofort)
+    const info = props.info.get(F.key(id)) ?? CANNON_DIMS[id];
     // 4.9.8c-5: Geschütz-Maßstab je Klasse (Schaluppe 0,75 … Leviathan 1,2): Länge, Mündung und Achshöhe wachsen mit
     const gs = GL.style.gunScale;
     const len = (info?.length ?? 1.4) * gs, tip = (info?.muzzle?.[2] ?? (info?.length ?? 1.4) / 2) * gs, axisY = (info?.axisY ?? 0.58) * gs;
@@ -340,8 +396,6 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
       // unter der Back (geschlossener Raum) steht das Geschütz nur für die Mündung in der Pforte: kein Hindernis
       const underFore = q.z > GL.fore.z0;
       for (const s of [1, -1]) {
-        const g = propClone(props, id);
-        if (!g) continue;
         const outer = gmOuterTop(inp.c, q.z);
         // Mündung bündig in der Pforte (4 cm hinter der Außenhaut); neben den Achterdeck-Treppen rückt das Geschütz nach außen
         // (Verschluss 6 cm frei von der Treppenwange, das Rohr ragt dann etwas aus der Pforte)
@@ -364,11 +418,13 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
             F.extra.push(strap);
           }
         }
-        g.position.set(s * cx, D + lift, q.z);
-        g.rotation.set(0, s * Math.PI / 2, 0);
-        g.scale.setScalar(gs);
-        own(F, group, g);
-        F.guns.push({ obj: g, ax: 'x', dir: s, base: s * cx, t: 0, i: q.i });
+        cloneOrLater(F, id, (g) => {
+          g.position.set(s * cx, D + lift, q.z);
+          g.rotation.set(0, s * Math.PI / 2, 0);
+          g.scale.setScalar(gs);
+          own(F, group, g);
+          F.guns.push({ obj: g, ax: 'x', dir: s, base: s * cx, t: 0, i: q.i });
+        });
         (s > 0 ? F.muzzlesL : F.muzzlesR).push(new Vector3(s * (outer + 0.3), D + lift + axisY, q.z));
         if (!underFore) {
           // nur Lafette und Verschluss nehmen Platz an Deck (mit Geschützbett auch dessen Rückstoß-Ende)
@@ -385,8 +441,6 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
     const bx = GL.style.bowGunX;
     const xs = nb === 1 ? [bx] : nb === 2 ? [-bx, bx] : [];
     for (const x of xs) {
-      const g = propClone(props, id);
-      if (!g) continue;
       // Wand vor dem Geschütz: dort, wo die Bugreling innen die Linie |x| + halbe Lafette erreicht
       let zw = GL.fore.z0 + 2;
       while (zw < GL.fore.z1 && gmBulwarkInner(inp.c, zw) > Math.abs(x) + 0.37 * gs) zw += 0.05;
@@ -403,11 +457,13 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
         group.add(strap);
         F.extra.push(strap);
       }
-      g.position.set(x, fy + bedH, bz);
-      g.rotation.set(0, 0, 0);
-      g.scale.setScalar(gs);
-      own(F, group, g);
-      F.guns.push({ obj: g, ax: 'z', dir: 1, base: bz, t: 0, i: -1 });
+      cloneOrLater(F, id, (g) => {
+        g.position.set(x, fy + bedH, bz);
+        g.rotation.set(0, 0, 0);
+        g.scale.setScalar(gs);
+        own(F, group, g);
+        F.guns.push({ obj: g, ax: 'z', dir: 1, base: bz, t: 0, i: -1 });
+      });
       F.bowMuzzles.push(new Vector3(x, fy + bedH + axisY, tipZ + 0.3));
       F.blockers.push({ cx: x, cz: bz - len * 0.04, hx: 0.4 * gs, hz: len * 0.47 });
       F.stats.bowGuns++;
@@ -421,21 +477,22 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
 }
 
 /** Kajüten-Möbel aus Meshy (Kartentisch, Bücherregal) an die Stellen der alten Blender-Möbel; zählt in die Ausstattung `F` */
-export function fitCabinProps(F: GmFitout, props: ShipPropSet, group: Group, D: number, table: { x: number; z: number } | null, shelves: { x: number; z: number; side: number }[]) {
+export function fitCabinProps(F: GmFitout, group: Group, D: number, table: { x: number; z: number } | null, shelves: { x: number; z: number; side: number }[]) {
   const out: { cx: number; cz: number; hx: number; hz: number; cabin: boolean }[] = [];
   if (table) {
-    const t = propClone(props, 'prop_captain_chart_table');
-    if (t) { own(F, group, place(t, [table.x, D, table.z], 0)); out.push({ cx: table.x, cz: table.z, hx: 0.8, hz: 0.52, cabin: true }); }
+    cloneOrLater(F, 'prop_captain_chart_table', (t) => { own(F, group, place(t, [table.x, D, table.z], 0)); });
+    out.push({ cx: table.x, cz: table.z, hx: 0.8, hz: 0.52, cabin: true });
   }
   for (const s of shelves) {
-    const b = propClone(props, 'prop_captain_bookshelf');
-    if (!b) continue;
     // Rückwand (z = 0) an der Bordwand, Fächer zum Raum: Backbord (x < 0) schaut nach +x
-    own(F, group, place(b, [s.x, D, s.z], s.side < 0 ? Math.PI / 2 : -Math.PI / 2));
+    cloneOrLater(F, 'prop_captain_bookshelf', (b) => { own(F, group, place(b, [s.x, D, s.z], s.side < 0 ? Math.PI / 2 : -Math.PI / 2)); });
     out.push({ cx: s.x - s.side * 0.27, cz: s.z, hx: 0.27, hz: 0.55, cabin: true });
   }
   return out;
 }
+
+/** Freie Aufstellung einer Kopie (Kosmetik, Palast-Möbel): ohne Kontur, gezählt; `place` setzt Lage und Drehung */
+export function ownProp(F: GmFitout, group: Object3D, o: Object3D) { return own(F, group, o); }
 
 /** Rückstoß-Weg (m) eines Geschützes `t` s nach dem Schuss: schnell zurück, dann gleichmäßig wieder ausgerannt */
 export function gunRecoilAt(t: number): number {

@@ -12,6 +12,13 @@ import { fmtDist, fmtInt } from '../core/format';
 import { EDGE_WALL, WEATHER, WEATHER_IDS, type WeatherId } from '../data/world';
 import { formatClock } from '../world/timeOfDay';
 import { FIGUREHEAD_DEFS, FIGUREHEAD_MODELS, STORY_FIGUREHEADS, figureheadModel } from '../data/figureheads';
+import { FIGUREHEADS, FIGUREHEAD_IDS, SHIP_EFFECTS, SHIP_EFFECT_IDS, type FigureheadCosmeticId, type ShipEffectId } from '../data/shipCosmetics';
+
+/** 4.9.8c-6: Bildzeichen der Endgame-Galionsfiguren im Werft-Reiter „Deko & Galionsfigur“ */
+const COSMETIC_GLYPH: Record<FigureheadCosmeticId, GlyphKind> = {
+  storm_lion: 'fig_griffin', bone_kraken: 'fig_skull', iron_valkyrie: 'fig_valkyrie', ghost_siren: 'fig_valkyrie',
+  leviathan_skull: 'fig_skull', obsidian_phoenix: 'fig_griffin', crowned_reaper: 'fig_skull',
+};
 import { FLAGS, FLAG_DESC, HULL_COLORS, SAIL_COLORS, SHIP_CLASSES, STRIPE_COLORS, type ShipLook } from '../data/ships';
 import { BRANCH_LABEL, EVO_BRANCHES, EVO_MAX, evoEffectText, shipEvolutionTier, tierOf, type EvoBranch, type ShipEvolution } from '../data/shipEvolution';
 import { FLEET_ORDERS, activeCount, type FleetOrder } from '../data/playerFleet';
@@ -1282,7 +1289,7 @@ export class Menus {
         cam: (id) => { g.setYardView(id as YardView); rerender(); },
         pv: (id) => { const p = parsePick(id); this.yardSel = samePick(this.yardSel, p) ? null : p; window.clearTimeout(this.yardTimer); g.previewEvo(this.yardSel); rerender(); },
         pvreset: () => { this.yardSel = null; window.clearTimeout(this.yardTimer); g.previewEvo(null); this.nextFocus = '[data-a="pvreset"]'; rerender(); },
-        tab: (id) => { if (id === 'fleet') this.showFleet('', back); },
+        tab: (id) => this.yardTab(id, back),
         repair: () => rerender(g.shipyardRepair()),
         sailors: () => rerender(g.refillCrew()),
         troops: () => this.showTroops(() => this.showShipyard('', back)),
@@ -1305,10 +1312,80 @@ export class Menus {
   // ---------- Flotte (Begleitschiffe) ----------
 
   /** Reiter oben in Werft und Flotte: wechselt zwischen beiden Ansichten (gleiches Fenster, das Schiff bleibt im Bild) */
-  private yardTabs(active: 'yard' | 'fleet'): string {
+  private yardTabs(active: 'yard' | 'fleet' | 'deco'): string {
     const f = this.game.saveData?.fleet;
     const n = f ? activeCount(f) : 0;
-    return `<div class="tabs yard-tabs" role="group" aria-label="Werft und Flotte"><button data-a="tab" data-id="yard" aria-pressed="${active === 'yard'}">Werft</button><button data-a="tab" data-id="fleet" aria-pressed="${active === 'fleet'}">Flotte${n ? ` <b class="pip ok">${n}</b>` : ''}</button></div>`;
+    // 4.9.8c-6: dritter Reiter „Deko & Galionsfigur“ (Endgame-Kosmetik)
+    return `<div class="tabs yard-tabs" role="group" aria-label="Werft, Flotte und Deko"><button data-a="tab" data-id="yard" aria-pressed="${active === 'yard'}">Werft</button><button data-a="tab" data-id="fleet" aria-pressed="${active === 'fleet'}">Flotte${n ? ` <b class="pip ok">${n}</b>` : ''}</button><button data-a="tab" data-id="deco" aria-pressed="${active === 'deco'}">Deko &amp; Galionsfigur</button></div>`;
+  }
+
+  /** Reiterwechsel in der Werft (Werft, Flotte, Deko): die Deko öffnet mit der Bug-Kamera (die Galionsfigur im Bild) */
+  private yardTab(id: string, back: () => void) {
+    if (id === 'yard') this.showShipyard('', back);
+    else if (id === 'fleet') this.showFleet('', back);
+    else if (id === 'deco') { this.game.setYardView('figure'); this.showCosmetics('', back); }
+  }
+
+  /**
+   * 4.9.8c-6: Werft-Reiter „Deko & Galionsfigur“ – sieben Galionsfiguren (Basis und Mythic-Gold) und fünf Schiffs-Effekte ausrüsten; gesperrte
+   * Stücke nennen ihre Beutequelle. Live-Kamera am Bug; ein Wechsel baut das Schiff neu (die alte Kosmetik gibt ihren Grafikspeicher sofort frei).
+   */
+  showCosmetics(msg = '', back: () => void = () => this.showPause()) {
+    const g = this.game;
+    const v = g.cosmeticsView();
+    if (!v) return;
+    const rerender = (m = '') => this.keep(() => { this.showCosmetics(m, back); });
+    this.yardSel = null;
+    const hex = (c: readonly number[]) => { const m = Math.max(c[0], c[1], c[2], 1e-3); return '#' + c.map((x) => Math.round(Math.min(1, x / m) * 255).toString(16).padStart(2, '0')).join(''); };
+    const card = (a: string, id: string, glyph: string, name: string, tag: string, col: string, on: boolean, locked: string, desc: string) =>
+      `<button class="pick-card${locked ? ' locked' : ''}" data-a="${a}" data-id="${id}" aria-pressed="${on}" ${locked ? 'aria-disabled="true"' : ''} style="--rc:${col}" title="${esc(desc)}">${glyph}<b>${esc(name)}</b><small>${esc(tag)}</small>${locked ? `<span class="src">Beute von: ${esc(locked)}</span>` : ''}</button>`;
+    const figs = [
+      card('fig', 'keine', glyphSvg('figurehead', '#6a6458'), 'Keine', 'Bugvolute', RARITY.gewoehnlich.col, !v.fig, '', 'Ohne Galionsfigur: die geschnitzte Volute bleibt am Bug'),
+      ...FIGUREHEAD_IDS.map((id) => {
+        const d = FIGUREHEADS[id], own = v.own.figs.includes(id), gold = v.own.gold.includes(id);
+        const glyph = glyphSvg(COSMETIC_GLYPH[id], gold && v.fig === id && v.gold ? '#E3B04B' : '#a89a80', d.eye);
+        return card('fig', id, glyph, d.name, own ? (gold ? 'Basis · Mythic-Gold' : 'Basis') : 'Gesperrt', own ? (gold ? RARITY.legendaer.col : RARITY.episch.col) : RARITY.gewoehnlich.col, v.fig === id, own ? '' : d.source, d.desc);
+      }),
+    ].join('');
+    const goldOwned = !!v.fig && v.own.gold.includes(v.fig);
+    const finish = v.fig ? `<div class="opt"><span class="label">Fassung</span><div class="chips" role="group" aria-label="Fassung"><button data-a="gold" data-id="0" aria-pressed="${!v.gold}">Basis</button><button data-a="gold" data-id="1" aria-pressed="${v.gold}" ${goldOwned ? '' : 'disabled'}>Zweiton-Mythic-Gold</button></div>${goldOwned ? '' : '<p class="small soft">Die Gold-Fassung fällt bei harten Bossen (Leviathan, Raid- und Weltbosse, Kaiser) für eine Figur, die du schon besitzt.</p>'}</div>` : '';
+    const fxCards = [
+      card('fx', 'aus', glyphSvg('focus', '#6a6458'), 'Aus', 'Kein Effekt', RARITY.gewoehnlich.col, !v.fx, '', 'Ohne Schiffs-Effekt'),
+      ...SHIP_EFFECT_IDS.map((id) => {
+        const d = SHIP_EFFECTS[id], own = v.own.fx.includes(id);
+        return card('fx', id, glyphSvg('focus', hex(d.color), hex(d.core)), d.name, own ? 'Besessen' : 'Gesperrt', own ? RARITY.legendaer.col : RARITY.gewoehnlich.col, v.fx === id, own ? '' : d.source, d.desc);
+      }),
+    ].join('');
+    const camBtn = (id: YardView, label: string) => `<button data-a="cam" data-id="${id}" aria-pressed="${g.yardView === id}">${label}</button>`;
+    const cams = `<div class="yard-bar"><div class="yard-cams chips" role="group" aria-label="Kamera">${camBtn('figure', 'Galionsfigur')}${camBtn('all', 'Gesamtansicht')}${camBtn('sail', 'Masten &amp; Blitze')}${camBtn('gun', 'Achterdeck &amp; Becken')}</div></div>`;
+    const count = v.own.figs.length + v.own.gold.length + v.own.fx.length;
+    this.open(
+      `<h2 class="fell">Werft</h2>
+      ${this.yardTabs('deco')}
+      ${goldLine(g.playerGold, msg)}
+      ${cams}
+      <p class="small soft">Endgame-Kosmetik deiner ${esc(v.shipName)}: ${count} von ${FIGUREHEAD_IDS.length * 2 + SHIP_EFFECT_IDS.length} Stücken erbeutet. Galionsfiguren sitzen bündig am Bug, die Effekte brennen in Kohlenbecken an Bug und Heck, wehen mit Fahrtwind und verlöschen beim Untergang.</p>
+      ${v.gm ? '' : '<p class="small gate">Sichtbar am fertig gebauten Gold-Master-Schiff – das Modell lädt noch oder diese Klasse steht noch im alten Bau.</p>'}
+      <h3>Galionsfigur</h3>
+      <div class="pick-grid deco-grid">${figs}</div>
+      ${finish}
+      <h3>Schiffs-Effekt</h3>
+      <div class="pick-grid deco-grid">${fxCards}</div>
+      <p class="small soft">Im Grafikspeicher liegt immer nur die ausgerüstete Figur und der aktive Effekt; ein Wechsel baut das Schiff neu und gibt die alte Kosmetik sofort frei.</p>
+      <button class="primary" data-a="back">Fertig</button>`,
+      {
+        fig: (id, el) => { if (el.getAttribute('aria-disabled') === 'true') { rerender(`Noch gesperrt – Beute von ${FIGUREHEADS[id as FigureheadCosmeticId]?.source ?? ''}.`); return; } rerender(g.equipCosmetic('fig', id === 'keine' ? null : id)); },
+        gold: (id) => { if ((id === '1') !== v.gold) rerender(g.equipCosmetic('gold', null)); },
+        fx: (id, el) => { if (el.getAttribute('aria-disabled') === 'true') { rerender(`Noch gesperrt – Beute von ${SHIP_EFFECTS[id as ShipEffectId]?.source ?? ''}.`); return; } rerender(g.equipCosmetic('fx', id === 'aus' ? null : id)); },
+        cam: (id) => { g.setYardView(id as YardView); rerender(); },
+        tab: (id) => this.yardTab(id, back),
+        back,
+      },
+      back,
+      { wide: true, yard: true, cls: 'deco' },
+    );
+    g.beginYard();
+    g.previewEvo(null);
   }
 
   /**
@@ -1377,7 +1454,7 @@ export class Menus {
         fevo: (id) => { const [ship, branch] = id.split('|'); rerender(g.fleetEvoUpgrade(ship, branch as EvoBranch)); },
         flag: (id) => rerender(g.shipyardSelect(+id)),
         order: (id) => { g.setFleetOrder(id as FleetOrder, false); rerender(); },
-        tab: (id) => { if (id === 'yard') this.showShipyard('', back); },
+        tab: (id) => this.yardTab(id, back),
         back,
       },
       back,

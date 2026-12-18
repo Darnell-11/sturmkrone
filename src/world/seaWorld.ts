@@ -110,7 +110,7 @@ import { factionRole } from './factionMats';
 import { HORDE_DMG, hordePalette } from '../raid/horde';
 import { baseFov } from '../render/lens';
 import type { IslandShape } from './ocean';
-import { ParticleSystem } from './particles';
+import { ParticleSystem, type EmitOpts } from './particles';
 import { hashId, seeded } from './waves';
 import { dressIslandSteps, plantFactionBanners } from './islandDress';
 import { SITES } from '../data/settlements';
@@ -162,7 +162,7 @@ import type { MapTopo } from '../ui/minimap';
 import { FajiController } from '../faji/fajiController';
 import type { SkillState } from '../core/save/types';
 import { Ship, type SeaEnv } from '../entities/ship/ship';
-import { requestGoldMaster, setGoldMasterTier } from '../entities/ship/goldMasterModel';
+import { gmSweepProps, requestGoldMaster, setGoldMasterTier } from '../entities/ship/goldMasterModel';
 import { hasGoldMaster } from '../data/shipGoldMaster';
 
 /** 4.9.8c-2: fremde Gold-Master-Schiffe laden das Modell erst in diesem Abstand zum eigenen Schiff (m) */
@@ -174,6 +174,7 @@ import { TARGET, aimYaw } from '../combat/targetLock';
 import { visualKey } from '../data/shipVisuals';
 import type { ShipEvolution } from '../data/shipEvolution';
 import { AMMO, AMMO_IDS, DEFAULT_SHIP_LOOK, FLAGS, factionShipLook, SEA_SPEED, SHIP_CLASSES, TITLE_SHIP, type AmmoId, type FlagId, type ShipLook } from '../data/ships';
+import { COSMETIC_QA } from '../data/shipCosmetics';
 import { TitleDirector } from './titleDirector';
 import { NavalSystem, type BattleMark, type BattleResult, type EnemyShip } from '../naval/naval';
 import { CompositeGround, DeckGround, type BridgeRt, type DeckLocal, type Ground, type Pier } from './islandGround';
@@ -197,7 +198,8 @@ import { flattenTerrainFootprint, type RaidWorld } from '../raid/raidWorld';
 import type { RaidPartyContext } from '../raid/raidTypes';
 import type { LootOwned } from '../raid/raidLoot';
 import { MARINE_SERVICE_STANDING } from '../raid/raidRules';
-import { SmokeSystem } from './smoke';
+import { SmokeSystem, type PuffOpts } from './smoke';
+import { setShipFxHost } from '../entities/ship/shipEffects';
 import { setElementPool, setElementSmoke } from '../faji/elementFx';
 import { distToSegment, wrapAngle } from '../core/mathUtil';
 import { DebrisSystem } from './debris';
@@ -331,7 +333,8 @@ export interface SeaState { boat: { x: number; z: number; heading: number } | nu
 const HIT_STOP = 0.035;
 
 /** Kamerablick der Werft: Gesamtansicht, Bug und Rammsporn, Segel und Takelage, Breitseite und Kanonen */
-export type YardView = 'all' | 'bow' | 'sail' | 'gun';
+/** 4.9.8c-6: `figure` = Nahansicht der Galionsfigur für den Reiter „Deko & Galionsfigur“ (sonnige Bugseite) */
+export type YardView = 'all' | 'bow' | 'sail' | 'gun' | 'figure';
 
 /** Grundton der Gischtfahnen (mit dem Horizont gemischt) */
 const SPRAY_WHITE = new Color(1, 1, 1);
@@ -398,6 +401,8 @@ const OWN_SINK = { release: 1.2, end: 6.5 } as const;
 /** 4.9.8c-3: Hafenschutz um Ankerglück (Inselmitte, Umkreis in m) */
 const ANKER_CENTER = { x: 0, z: 160, guard: 550 } as const;
 const _groundHit = new Vector3();
+/** 4.9.8c-6: Lage der Galionsfigur für die Werft-Kamera (je Bild wiederverwendet) */
+const _yardFig = new Vector3();
 
 export class SeaWorld {
   readonly scene = new Scene();
@@ -978,6 +983,7 @@ export class SeaWorld {
     this.fauna.sparks = this.sparks;
     this.smoke = new SmokeSystem(this.scene);
     setElementSmoke(this.smoke);
+    this.installShipFxHost();
     this.debris = new DebrisSystem(this.scene);
     this.damageLive = new DamageControlLive(this.damageHost());
     if (this.damageQa) this.installDamageQa();
@@ -1065,6 +1071,49 @@ export class SeaWorld {
     const en = this.naval?.enemies;
     if (en) for (let i = 0; i < en.length; i++) { const e = en[i]; if (e.fleetId || e.companion) st.addInterest(e.ship.x, e.ship.z); }
     st.update();
+  }
+
+  /**
+   * 4.9.8c-6: Teilchen der Schiffs-Effekte über die vorhandenen Systeme (Funken additiv, Nebel/Rauch/Dampf als weiche Wolken): kein neues
+   * Programm, keine Objekte je Aufruf (Optionen einmal angelegt)
+   */
+  private installShipFxHost() {
+    const sp: EmitOpts = { speed: 0.35, up: 1, life: 2, color: new Color(), gravity: -1.1, spread: 0.5, size: 0.55, vx: 0, vz: 0 };
+    const tone = new Color(), ink = new Color(), white = new Color(1, 1, 1);
+    const mist: PuffOpts = { n: 1, size: 1.5, grow: 4.6, life: 3.4, tone, vx: 0, vy: -0.05, vz: 0, spread: 0.5, rise: -0.04, drag: 1.1, alpha: 0.3, glow: 0, wind: 0.85, jitter: 0.9 };
+    const smoke: PuffOpts = { n: 1, size: 0.8, grow: 3.4, life: 3.6, tone: 0.06, vx: 0, vy: 1.4, vz: 0, spread: 0.35, rise: 1.3, drag: 1.2, alpha: 0.58, glow: 0.18, wind: 0.85, jitter: 0.25 };
+    const steam: PuffOpts = { n: 10, size: 1.5, grow: 5, life: 2.6, tone: 0.94, vx: 0, vy: 3.6, vz: 0, spread: 1.7, rise: 1.9, drag: 1.6, alpha: 0.72, glow: 0, wind: 0.7, jitter: 0.5 };
+    const world = this;
+    setShipFxHost({
+      spark(x, y, z, vx, vy, vz, life, col, n) {
+        sp.up = vy; sp.life = life; sp.color = col; sp.vx = vx; sp.vz = vz;
+        world.sparks.emit(n, x, y, z, sp);
+      },
+      puff(kind, x, y, z, vx, vz, n, col) {
+        const o = kind === 'mist' ? mist : kind === 'smoke' ? smoke : steam;
+        if (kind === 'mist') { const m = Math.max(col.r, col.g, col.b) || 1; tone.setRGB(col.r / m, col.g / m, col.b / m).multiplyScalar(0.42).addScalar(0.08); }
+        else if (kind === 'smoke') o.glow = 0.18 * Math.min(1, col.r / 3);
+        o.n = n; o.vx = vx; o.vz = vz;
+        world.smoke.puff(x, y, z, o);
+      },
+      arc(pts, n, width, life, col, full) {
+        const fx = world.cataclysmFx, b = fx.brush, kc = 0.75 + 0.85 * (1 - Math.min(1, world.glowNight * 1.5)); // bei Tag heller (sonst geht der Kern im hellen Himmel unter)
+        const m = Math.max(col.r, col.g, col.b) || 1;                       // dunkler Mantel aus dem Farbton (HDR-Farbe erst normieren)
+        ink.setRGB(0.02 + (col.r / m) * 0.07, 0.015 + (col.g / m) * 0.045, 0.03 + (col.b / m) * 0.09);
+        for (let i = 0; i + 1 < n; i++) {
+          const o = i * 3, ax = pts[o], ay = pts[o + 1], az = pts[o + 2];
+          const dx = pts[o + 3] - ax, dy = pts[o + 4] - ay, dz = pts[o + 5] - az;
+          const len = Math.hypot(dx, dy, dz);
+          if (len < 1e-3) continue;
+          const yaw = Math.atan2(dx, dz), pitch = Math.acos(Math.max(-1, Math.min(1, dy / len)));
+          if (full) { b.reset().at(ax, ay, az).rot(yaw, pitch, 0).size(width * 2.4, len * 1.04, width * 2.4).span(life * 1.1).col(ink, 1).fade(0.01, 0.5); fx.emit('jagInk'); }
+          b.reset().at(ax, ay, az).rot(yaw, pitch, 0).size(width, len * 1.04, width).span(life).col(col, kc).fade(0.01, 0.55); b.flicker = 0.4; fx.emit('jag');
+          if (full && i % 3 === 0) { b.reset().at(ax, ay, az).rot(yaw, pitch, 0).size(width * 0.35, len * 1.02, width * 0.35).span(life * 0.85).col(white, 2).fade(0.01, 0.6); b.flicker = 0.4; fx.emit('jag'); }
+        }
+      },
+      get windX() { return world.smoke.wind.x; },
+      get windZ() { return world.smoke.wind.z; },
+    });
   }
 
   /** Wind als Vektor (m/s) für Rauch und Treibgut */
@@ -3526,6 +3575,9 @@ export class SeaWorld {
     this.ownDG = null;
     const onBoard = this.player && this.player.holder.parent === this.ship.model.group;
     if (onBoard) this.scene.add(this.player!.holder);
+    // 4.9.8c-6: Prüf-Schalter der Kosmetik gilt nur für das Modell dieser Sitzung (der Spielstand behält seine Auswahl)
+    const qa = COSMETIC_QA.look;
+    if (qa) look = { ...look, fig: qa.fig, figGold: qa.figGold, fx: qa.fx };
     this.ship.rebuild(tier, look, this.hullBonus);
     (this.ship as any).faction = faction;
     this.ship.ammo = ammo;
@@ -8099,7 +8151,7 @@ export class SeaWorld {
   private yardHid: Ship | null = null;
   private yardKey = '';
   private yardViewId: YardView = 'all';
-  private yardPose = { th: 0.95, e: 0.2, r: 28, tx: 0, ty: 3, tz: 0, sx: 0, sy: 0, init: false };
+  private yardPose = { th: 0.95, e: 0.2, r: 28, tx: 0, ty: 3, tz: 0, sx: 0, sy: 0, init: false, side: 1 };
 
   get yardView(): YardView { return this.yardViewId; }
   /** Ein Vorschau-Schiff steht gerade an der Stelle des eigenen? */
@@ -8132,7 +8184,8 @@ export class SeaWorld {
     // 4.9.8c-2: Werft-Vorschau einer Gold-Master-Klasse lädt das Modell (bis dahin der alte Rumpf, danach tauscht `render`)
     const pc = SHIP_CLASSES[Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier))];
     if (hasGoldMaster(pc.id)) requestGoldMaster(pc.id);
-    const ps = new Ship(this.scene, tier, { ...l }, this.playerFaction, 0, false, evo);
+    // 4.9.8c-6: eigenes Schiff (`own`): zeigt die ausgerüstete Kosmetik und holt die volle Fassung der Props wie das Original
+    const ps = new Ship(this.scene, tier, { ...l }, this.playerFaction, 0, false, evo, undefined, true);
     this.yardShip = ps;
     this.yardKey = key;
     if (this.yardHid !== s) { this.yardHid?.setPreviewHidden(false); s.setPreviewHidden(true); this.yardHid = s; }
@@ -8151,6 +8204,21 @@ export class SeaWorld {
       case 'bow': th = 0.7; e = 0.15; r = 0.36 * L + 6; ty = 2.4 + 0.05 * L; tz = 0.42 * L; break;
       case 'sail': th = 1.25; e = 0.1; r = 0.5 * L + 0.95 * mh; ty = 0.5 * mh; break;
       case 'gun': th = 1.5; e = 0.05; r = 0.52 * L + 6; ty = 1.2 + 0.1 * L; break;
+      case 'figure': {
+        // 4.9.8c-6: nah an die Galionsfigur (bzw. die Bugspitze ohne Figur), schräg von vorn auf der Sonnenseite (mit Hysterese, kein Hin- und Herspringen)
+        const sh0 = this.yardShip ?? this.ship, fig = sh0.model.cosmetic?.fig;
+        e = 0.1; r = 3.4 + 0.05 * L; tz = 0.47 * L; ty = 1.4 + 0.03 * L;
+        if (fig) {
+          fig.getWorldPosition(_yardFig);
+          const dx = _yardFig.x - x, dz = _yardFig.z - z, c0 = Math.cos(h), s0 = Math.sin(h);
+          tz = dx * s0 + dz * c0; ty = _yardFig.y - wy + 0.2;
+        }
+        const ld = this.env.palette.lightDir, p0 = this.yardPose;
+        const lit = (sg: number) => Math.sin(h + 0.8 * sg) * ld.x + Math.cos(h + 0.8 * sg) * ld.z;
+        if (lit(-p0.side) > lit(p0.side) + 0.25) p0.side = -p0.side;
+        th = 0.8 * p0.side;
+        break;
+      }
     }
     const portrait = innerHeight > innerWidth;
     r *= portrait ? 1.85 : 1.3;
@@ -8193,6 +8261,8 @@ export class SeaWorld {
     this.gmTick = 0.5;
     const own = this.ship;
     if (hasGoldMaster(own.cls.id)) requestGoldMaster(own.cls.id);
+    // 4.9.8c-6: vorgeladene, nie aufgestellte Props (Werft-Vorschau abgebrochen, Gegner vor dem Umbau versenkt) nach 4 s ohne Anforderung entsorgen
+    gmSweepProps(performance.now());
     const enemies = this.naval?.enemies ?? [];
     for (const e of enemies) {
       const sh = e.ship;

@@ -1,4 +1,4 @@
-import type { BufferGeometry, InstancedMesh, Material, Mesh, Object3D, Texture } from 'three';
+import { Object3D, type BufferGeometry, type InstancedMesh, type Material, type Mesh, type Texture } from 'three';
 
 /**
  * Speicherverwaltung: Grafikspeicher (Geometrien, Materialien, Texturen) wird beim Entfernen eines Objekts
@@ -19,11 +19,55 @@ export function markShared<T extends object>(r: T): T {
  * `map` nur, wenn eine da ist): nach dem Freigeben lädt der nächste Schatten-Durchgang die Textur über den veralteten Uniform neu hoch,
  * und niemand gibt sie je wieder frei (gemessen: eine 1024²-Textur je Reede-Wechsel). Nach jedem Schatten-Zeichnen den Uniform leeren.
  */
-export function clearShadowMapAfterDraw(o: Object3D) { o.onAfterShadow = clearDepthMap; }
-const clearDepthMap: Object3D['onAfterShadow'] = (renderer, _o, _c, _sc, _g, depthMaterial) => {
+export function clearShadowMapAfterDraw(o: Object3D) { o.onAfterShadow = scrubShadowMap; }
+export const scrubShadowMap: Object3D['onAfterShadow'] = (renderer, _o, _c, _sc, _g, depthMaterial) => {
+  // nur die eingebauten Tiefen-Materialien: bei einem ShaderMaterial wäre der Uniform die eigene Einstellung des Materials
+  const d = depthMaterial as { isMeshDepthMaterial?: boolean; isMeshDistanceMaterial?: boolean } | null;
+  if (!renderer || !d || !(d.isMeshDepthMaterial || d.isMeshDistanceMaterial)) return;
   const u = (renderer.properties.get(depthMaterial) as { uniforms?: { map?: { value: unknown } } }).uniforms;
   if (u?.map) u.map.value = null;
 };
+
+/**
+ * 4.9.8c-6 Leck-Sweep: der Schutz gilt zentral für JEDEN Schattenwerfer, auch für künftige Modelle auf Abruf (Waffen-Kits, Ausrüstung,
+ * Raid-Bosse, Schiffs-Kit, Galionsfiguren, Beiboot), ohne dass ein Lader daran denken muss: der Prototyp aller Objekte leert nach dem
+ * Schatten-Zeichnen den Karten-Uniform des Tiefen-Materials. Eigene Haken (Instanz-Pools in `installShaderPool`, Lampen-Kachelung) rufen
+ * ihn weiter auf. Kosten: ein WeakMap-Zugriff je Schatten-Zeichenaufruf. Einmal beim Anlegen des Renderers.
+ */
+export function installShadowMapScrub() {
+  const p = Object3D.prototype as Object3D;
+  if (p.onAfterShadow !== scrubShadowMap) p.onAfterShadow = scrubShadowMap;
+}
+
+/** Eigene GPU-Ressourcen eines Modells auf Abruf (Vorlage aus dem AssetStreamingPool) */
+export interface OwnedGpu {
+  geos?: Iterable<BufferGeometry | null | undefined>;
+  mats?: Iterable<Material | null | undefined>;
+  textures?: Iterable<Texture | null | undefined>;
+}
+
+/** Zähler des zentralen Safe-Dispose (Prüfungen: 20-Wechsel-Leaktest) */
+export const releaseStats = { sets: 0, geos: 0, mats: 0, textures: 0 };
+
+/**
+ * 4.9.8c-6: zentraler Safe-Dispose für Modelle auf Abruf (`dispose` im AssetStreamingPool: Schiffs-Props und Galionsfiguren, Schiffs-Kit,
+ * Beiboot, Meshy-Waffen, Ausrüstungsmodelle). Die Listen sind Eigentum des Satzes: alles darin wird freigegeben, AUCH was `markShared`
+ * trägt – die Markierung schützt Vorlagen nur vor `disposeObject` ihrer Kopien (Schiffs-Umbau), nicht vor dem Besitzer (gemessen: mit
+ * Überspringen blieben je Galionsfigur-Wechsel 3 Netze und 3 Karten im Grafikspeicher). Materialien geben ihre Texturen nicht mit frei
+ * (die stehen in `textures`, falls sie dem Satz gehören). Listen (Arrays, Maps, Sets) werden danach geleert, ein zweiter Aufruf gibt nichts
+ * doppelt frei.
+ * Gegenstück beim Zeichnen: `installShadowMapScrub` (kein Schatten-Uniform hält eine freigegebene Textur fest).
+ */
+export function releaseOwned(r: OwnedGpu) {
+  releaseStats.sets++;
+  if (r.geos) for (const g of r.geos) if (g) { g.dispose(); releaseStats.geos++; }
+  if (r.mats) for (const m of r.mats) if (m) { m.dispose(); releaseStats.mats++; }
+  if (r.textures) for (const t of r.textures) if (t) { t.dispose(); releaseStats.textures++; }
+  for (const l of [r.geos, r.mats, r.textures] as unknown[]) {
+    if (Array.isArray(l)) l.length = 0;
+    else if (l instanceof Map || l instanceof Set) l.clear();
+  }
+}
 
 /** Registrierungen (z. B. Kontur-Liste) melden sich hier, damit entfernte Objekte nicht festgehalten werden. */
 export function onForget(fn: (o: Object3D) => void) {

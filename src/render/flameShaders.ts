@@ -62,9 +62,11 @@ export const FLAME_VERT = /* glsl */ `
   attribute vec3 iPos;
   attribute vec4 iSize;   // x Breite (m), y Höhe (m), z Helligkeit, w Zufallsphase
   attribute vec3 iCol;
+  attribute vec3 iFx;     // 4.9.8c-6: x, z = Zusatzwind dieser Quelle (m/s, etwa der Fahrtwind eines Schiffs), y = Umfärbung 0 … 1
   attribute float aLayer;
   uniform float uTime;
   uniform vec3 uWind;      // x, z = Wind (m/s), y = Böigkeit 0 … 1
+  varying float vRecol;
   varying vec3 vN;
   varying vec3 vV;
   varying vec3 vLocal;
@@ -89,17 +91,18 @@ export const FLAME_VERT = /* glsl */ `
     lp.z += (n2 - 0.5) * amp * 1.5;
     lp.y *= 1.0 + 0.16 * (n1 - 0.5) + 0.05 * sin(t * 11.0 + seed * 5.0);
     // Wind: Spitze lehnt sich zur Seite (quadratisch zur Höhe), in Böen zittert sie; starke Böen drücken die Flamme flacher
-    float ws = length(uWind.xz);
+    vec2 wv = uWind.xz + iFx.xz;
+    float ws = length(wv);
     float lean = min(ws * 0.075, 0.95);
     float gust = 1.0 + uWind.y * 0.9 * (nVal(vec3(t * 1.7 + seed, seed * 3.0, 1.0)) - 0.3);
     float bend = lp.y * lp.y * lean * gust;
-    vec2 wd = ws > 0.01 ? uWind.xz / ws : vec2(0.0);
+    vec2 wd = ws > 0.01 ? wv / ws : vec2(0.0);
     lp.y *= 1.0 - lean * 0.22 * lp.y;
     vec3 wp = iPos + vec3(lp.x * iSize.x * 2.0 + wd.x * bend * iSize.y, lp.y * iSize.y, lp.z * iSize.x * 2.0 + wd.y * bend * iSize.y);
     vLocal = vec3(lp.x, h, lp.z);
     vN = normalize(normal);
     vV = cameraPosition - wp;
-    vCol = iCol; vI = iSize.z; vLayer = layer; vSeed = seed;
+    vCol = iCol; vI = iSize.z; vLayer = layer; vSeed = seed; vRecol = iFx.y;
     gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
   }`;
 
@@ -113,6 +116,7 @@ export const FLAME_FRAG = /* glsl */ `
   varying float vI;
   varying float vLayer;
   varying float vSeed;
+  varying float vRecol;
   ${NOISE_GLSL}
   // Schwarzkörper-Rampe: 0 = tiefrot, 0,35 = Orange, 0,65 = Gelb, 1 = Gelbweiß
   vec3 blackbody(float T) {
@@ -139,6 +143,8 @@ export const FLAME_FRAG = /* glsl */ `
     // Quellfarbe (Fackel, Feuerschale, Laterne) tönt leicht mit
     vec3 tint = vCol / max(max(vCol.r, vCol.g), vCol.b);
     col *= mix(vec3(1.0), tint, 0.4);
+    // 4.9.8c-6: Umfärbung (Geister-, Blutmond-Feuer): Helligkeit der Rampe behalten, Farbton der Quelle
+    col = mix(col, dot(col, vec3(0.3, 0.55, 0.15)) * tint * 1.7, vRecol);
     float a = fres * tip * (vLayer < 0.5 ? 0.72 : (vLayer < 1.5 ? 0.78 : 0.8));
     a *= 0.75 + 0.5 * nz;
     a *= clamp(vI, 0.0, 1.0);
@@ -172,12 +178,15 @@ export const EMBER_VERT = /* glsl */ `
   attribute vec3 iPos;
   attribute vec4 iSize;   // x Feuergröße (m), y Menge/Helligkeit, z Zufallsphase, w –
   attribute vec3 iCol;
+  attribute vec3 iFx;
   attribute float aK;
   uniform float uTime;
   uniform vec3 uWind;
   varying vec2 vUv;
   varying float vA;
   varying float vHeat;
+  varying float vRecol;
+  varying vec3 vCol;
   float h1(float n) { return fract(sin(n * 127.1 + 311.7) * 43758.5453); }
   void main() {
     float k = aK + iSize.z * 31.0;
@@ -193,7 +202,7 @@ export const EMBER_VERT = /* glsl */ `
     float tw = uTime * (1.6 + r1 * 2.4) + k * 6.3;
     p.x += sin(tw) * 0.28 * ph * s + sin(tw * 2.3 + 1.7) * 0.1 * ph * s;
     p.z += cos(tw * 0.9 + 2.0) * 0.28 * ph * s + cos(tw * 2.1) * 0.1 * ph * s;
-    p.xz += uWind.xz * ph * ph * life * 0.45;
+    p.xz += (uWind.xz + iFx.xz) * ph * ph * life * 0.45;
     // Anteil sichtbarer Funken: nur ein Teil glimmt gleichzeitig (Menge in iSize.y), der Rest bleibt unsichtbar
     float on = step(r2 * 0.999, iSize.y);
     float fadeIn = smoothstep(0.0, 0.06, ph);
@@ -201,6 +210,7 @@ export const EMBER_VERT = /* glsl */ `
     float tw2 = 0.65 + 0.35 * sin(uTime * (14.0 + r3 * 12.0) + k * 3.0);
     vA = on * fadeIn * fadeOut * tw2;
     vHeat = 1.0 - ph;
+    vRecol = iFx.y; vCol = iCol;
     vUv = uv;
     vec4 mv = viewMatrix * vec4(iPos + p, 1.0);
     float sz = (0.02 + 0.022 * r3) * (0.7 + 0.5 * s);
@@ -212,6 +222,8 @@ export const EMBER_FRAG = /* glsl */ `
   varying vec2 vUv;
   varying float vA;
   varying float vHeat;
+  varying float vRecol;
+  varying vec3 vCol;
   void main() {
     float d = length(vUv - 0.5) * 2.0;
     if (d > 1.0 || vA < 0.01) discard;
@@ -219,6 +231,7 @@ export const EMBER_FRAG = /* glsl */ `
     // heiß = gelbweiß, kühl = Orange → Rot
     vec3 col = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.72, 0.28), vHeat);
     col = mix(col, vec3(1.0, 0.95, 0.75), pow(vHeat, 3.0) * g);
+    col = mix(col, dot(col, vec3(0.3, 0.55, 0.15)) * vCol / max(max(vCol.r, vCol.g), max(vCol.b, 0.001)) * 1.6, vRecol);
     gl_FragColor = vec4(col * (1.8 + 1.6 * vHeat) * g * vA, g * vA);
   }`;
 
@@ -244,6 +257,7 @@ export function smokeGeometry(): BufferGeometry {
 export const SMOKE_VERT = /* glsl */ `
   attribute vec3 iPos;
   attribute vec4 iSize;   // x Feuergröße (m), y Deckkraft, z Zufallsphase, w Rauchmenge
+  attribute vec3 iFx;
   attribute float aK;
   uniform float uTime;
   uniform vec3 uWind;
@@ -263,7 +277,7 @@ export const SMOKE_VERT = /* glsl */ `
     p.y += ph * (2.2 + 1.6 * r1) * s * 1.6;
     p.x += sin(uTime * 0.7 + k * 5.1) * 0.35 * ph * s;
     p.z += cos(uTime * 0.6 + k * 3.7) * 0.35 * ph * s;
-    p.xz += uWind.xz * ph * life * 0.55;
+    p.xz += (uWind.xz + iFx.xz) * ph * life * 0.55;
     float size = s * (0.5 + ph * 2.2);
     vA = iSize.y * iSize.w * smoothstep(0.0, 0.12, ph) * pow(max(1.0 - ph, 0.0), 1.4);
     vAge = ph; vSeed = k;

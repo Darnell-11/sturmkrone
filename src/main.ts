@@ -39,6 +39,7 @@ import { morphDataStats } from './render/morphMemory';
 import { heroCutStats } from './entities/character/heroKit';
 import { readTestHullFlag, TEST_HULL } from './entities/ship/testHull';
 import { EVO_QA, readEvoParam, readShipParam, SHIP_QA } from './data/shipEvoLook';
+import { COSMETIC_QA, cosmeticQuery } from './data/shipCosmetics';
 import { SHIP_CLASSES } from './data/ships';
 
 /**
@@ -83,6 +84,8 @@ try {
   // 4.9.8c-4: Ausbaustufen des eigenen Schiffs für Prüfungen (`?evo=1..5` oder `?evo=1,3,5`)
   EVO_QA.evo = readEvoParam(location.search);
   SHIP_QA.cls = readShipParam(location.search, SHIP_CLASSES.map((c) => c.id));
+  // 4.9.8c-6: Galionsfigur und Schiffs-Effekt für Prüfungen (`?figurehead=<id>&gold=0|1&effect=<id>`, `none` = nichts)
+  COSMETIC_QA.look = cosmeticQuery(location.search);
   const game = new Game(document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, true);
   if (TEST_HULL.on) {
     void import('./ui/testHullPanel').then((m) => m.mountTestHullPanel({

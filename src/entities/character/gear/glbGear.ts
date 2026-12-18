@@ -12,7 +12,7 @@ import { BufferAttribute, BufferGeometry, Mesh, SkinnedMesh, Vector3, type Mater
 import type { SkullBox } from '../vroid';
 import { HAT_RELAX,  } from '../hatFit';
 import { preload } from '../../../core/preload';
-import { markShared } from '../../../render/dispose';
+import { markShared, releaseOwned } from '../../../render/dispose';
 
 
 /** Ein geladenes Modell: je Rolle eine Geometrie (Lage, Normale, UV) */
@@ -96,7 +96,7 @@ export async function streamGearModels(names: readonly string[], scope: string, 
   await Promise.all(names.map((name) => (pin && models.has(name) ? Promise.resolve() : assetPool.get(`gear:${name}`, () => loadOneGear(name), {
     scope, pin,
     bytes: (m) => { let b = 0; for (const geo of m.roles.values()) b += geometryBytes(geo as never); return b; },
-    dispose: pin ? undefined : (m) => { if (models.get(name) === m) models.delete(name); for (const geo of m.roles.values()) geo.dispose(); },
+    dispose: pin ? undefined : (m) => { if (models.get(name) === m) models.delete(name); releaseOwned({ geos: [...m.roles.values()] }); },
   }).then(() => {}, (e) => { console.warn(`Ausrüstungsmodell ${name} nicht geladen`, e); }))));
 }
 

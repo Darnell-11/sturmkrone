@@ -7,6 +7,7 @@ import { DEFAULT_SHIP_LOOK, type AmmoId, type ShipLook } from '../../data/ships'
 import { START_MARINE_STANDING, type FactionId } from '../../data/factions';
 import { emptyEconomy, type EconomyState } from '../../data/economy';
 import { neutralEvolution, starterEvolution, type ShipEvolution } from '../../data/shipEvolution';
+import { emptyCosmetics, type ShipCosmeticsSave } from '../../data/shipCosmetics';
 import { newInstance, type InstanceSave } from '../../story/tutorialInstance';
 import { emptyUnlocks, type ConquestRecord, type Unlocks } from '../../raid/occupation';
 import { emptyReputation, type FactionReputationState } from '../../data/reputation';
@@ -105,6 +106,8 @@ export interface ShipState {
    * (data/shipEvolution.ts). Fehlt ein Eintrag, gilt ein neues Schiff (1/1/1).
    */
   evo: Record<string, ShipEvolution>;
+  /** 4.9.8c-6: besessene Endgame-Kosmetik (Galionsfiguren, Gold-Fassungen, Schiffs-Effekte); fehlt in älteren Ständen (= nichts) */
+  cosmetics?: ShipCosmeticsSave;
 }
 
 export interface CrewState {
@@ -266,5 +269,5 @@ export function defaultShip(faction: Faction, tier = 0): ShipState {
   // Das Startschiff beginnt auf Stufe 2/2/2; mitgelieferte höhere Klassen (alte Spielstände, Werkstatt) auf den neutralen Grundwerten (Stufe 3)
   const evo: Record<string, ShipEvolution> = {};
   for (const c of owned) evo[String(c)] = tier === 0 ? starterEvolution() : neutralEvolution();
-  return { tier, owned, look: DEFAULT_SHIP_LOOK(faction), ammo: 'kugel', hull: 1, evo };
+  return { tier, owned, look: DEFAULT_SHIP_LOOK(faction), ammo: 'kugel', hull: 1, evo, cosmetics: emptyCosmetics() };
 }

@@ -113,6 +113,8 @@ export function remoteShipLook(p: PlayerProfile): ShipLook {
   look.sail = SAIL_COLORS[(k * 5) % SAIL_COLORS.length];
   look.flagColor = ['#1E1A20', '#7A1F1A', '#14284A', '#2F4A3A'][k % 4];
   if (p.team) look.power = p.team as FactionId;
+  // 4.9.8c-6: die Endgame-Kosmetik des Mitspielers steht im Steckbrief (`profileCosmetics`), sein Schiff zeigt sie hier aber nicht: im Speicher
+  // liegt nur die ausgerüstete Galionsfigur des eigenen Schiffs samt ihren Effekt-Trägern (fremde Schiffe bauen ohne Kosmetik, `Ship.own`)
   return look;
 }
 

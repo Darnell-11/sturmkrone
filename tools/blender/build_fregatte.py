@@ -239,6 +239,9 @@ build_crate(lower); T(lower, 'build_crate')
 mounts = MB('halter')
 build_mounts(mounts); T(mounts, 'build_mounts')
 EVO = {}
+# 4.9.8c-6: Voluten-Schnecken (dunkel am Galionsknie, Gold auf Stufe 5) als eigene Knoten – das Spiel blendet sie mit Galionsfigur aus
+VOLUTE_GOLD_MB = MB('evo_gold_volute')
+VOLUTE_MB = MB('volute')
 for _name, _fn in (('evo_patch', build_evo_patch), ('evo_knees', build_evo_knees), ('evo_frames', build_evo_frames),
                    ('evo_armor', build_evo_armor), ('evo_gold', build_evo_gold)):
     _mb = MB(_name); _fn(_mb)
@@ -246,6 +249,7 @@ for _name, _fn in (('evo_patch', build_evo_patch), ('evo_knees', build_evo_knees
     if _name == 'evo_gold': build_evo_gold_center(_mb)
     EVO[_name] = _mb
     log('  %-12s %6d Dreiecke' % (_name, _mb.tris()))
+EVO['evo_gold_volute'] = VOLUTE_GOLD_MB
 
 log('Beschläge')
 fit = MB('beschlaege')
@@ -281,10 +285,11 @@ ob_iron = finish(iron, C_SHIP)
 ob_steps = finish(steps, C_SHIP)
 ob_roof = finish(roof, C_SHIP)
 ob_mounts = finish(mounts, C_SHIP)
+ob_volute = finish(VOLUTE_MB, C_SHIP)
 ob_evo = {k: finish(v, C_FIT) for k, v in EVO.items()}
 for k, o in ob_evo.items(): o.name = k
 # 4.9.8c-5: Vorschau einer Rumpf-Stufe (SK_EVO=1 … 5, Standard 3): nur die Ausbau-Teile dieser Stufe sind im Bild
-_EVO_RANGE = {'evo_patch': (1, 1), 'evo_knees': (3, 5), 'evo_frames': (3, 5), 'evo_armor': (4, 5), 'evo_gold': (5, 5)}
+_EVO_RANGE = {'evo_patch': (1, 1), 'evo_knees': (3, 5), 'evo_frames': (3, 5), 'evo_armor': (4, 5), 'evo_gold': (5, 5), 'evo_gold_volute': (5, 5)}
 _stage = int(os.environ.get('SK_EVO', '3'))
 for k, o in (ob_evo.items() if os.environ.get("SK_EXPORT") != "1" else ()):
     o.hide_render = not (_EVO_RANGE[k][0] <= _stage <= _EVO_RANGE[k][1])
@@ -608,7 +613,7 @@ def do_export():
     E = export_materials()
     _cycles_bake_setup(int(os.environ.get('SK_BAKE_SAMPLES', '48')))
     t = time.time()
-    for ob in (ob_hull, ob_upper, ob_keel, ob_decks, ob_stern, ob_fit, ob_iron, ob_steps, ob_roof, ob_mounts):
+    for ob in (ob_hull, ob_upper, ob_keel, ob_decks, ob_stern, ob_fit, ob_iron, ob_steps, ob_roof, ob_mounts, ob_volute):
         bake_object(ob, inside_test=cabin_inside)
     for ob in ob_evo.values():
         bake_object(ob)
@@ -617,19 +622,19 @@ def do_export():
         if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug')): bake_object(o)
     write_color(ob_glass, lambda i: Z_CREAM, lambda p: False, None)
     log('  Bake fertig %.1fs' % (time.time() - t))
-    far = build_far([hull, upper, keel, stern, decks, fit, iron, steps, roof], target={18: 10000, 24: 14000, 30: 20000, 38: 26000, 46: 34000, 58: 43000}.get(int(L), 48000))
+    far = build_far([hull, upper, keel, stern, decks, fit, iron, steps, roof, VOLUTE_MB], target={18: 10000, 24: 14000, 30: 20000, 38: 26000, 46: 34000, 58: 43000}.get(int(L), 48000))
     col = col_mb = build_collision()
     col = col_mb.build(None, None); col.name = 'kollision'
     col.data.materials.clear()
     body = join([ob_hull, ob_upper, ob_keel, ob_decks, ob_stern, ob_fit, ob_iron, ob_steps, ob_mounts], 'body')
-    ob_roof.name = 'dach'; ob_lower.name = 'unterdeck'; ob_glass.name = 'glas'
+    ob_roof.name = 'dach'; ob_lower.name = 'unterdeck'; ob_glass.name = 'glas'; ob_volute.name = 'volute'
     # 4.9.8c-4: Befestigungspunkte schreiben und gegen die fertige Geometrie prüfen (≤ 1,5 cm)
     m = write_mounts(MOUNTS_JSON)
     res, bad = audit_mounts([body, ob_roof, ob_lower], m)
     audit_dir = out_dir
     with open(os.path.join(audit_dir, 'mount_audit.json'), 'w', encoding='utf-8') as f:
         json.dump({'points': [[k, None if v is None else round(v * 1000, 2)] for k, v in res], 'bad': [k for k, _ in bad]}, f, indent=1)
-    objs = [body, ob_roof, ob_lower, ob_glass, far, col] + props + list(ob_evo.values()) + [o for o in C_FIT.objects if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug'))]
+    objs = [body, ob_roof, ob_lower, ob_glass, far, col, ob_volute] + props + list(ob_evo.values()) + [o for o in C_FIT.objects if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug'))]
     for o in objs: remap_materials(o, E)
     for o in objs:
         for a in list(o.data.color_attributes):

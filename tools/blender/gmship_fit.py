@@ -35,6 +35,9 @@ def head_rail_path(sd, k):
     n = 8 + int(round(4 * DET))                     # 4.9.8c-5: Fregatte 12 Abschnitte wie bisher, Schaluppe 8
     return [a * (1 - u) ** 3 + b * 3 * u * (1 - u) ** 2 + c * 3 * u * u * (1 - u) + d * u ** 3 for u in (j / n for j in range(n + 1))]
 
+# 4.9.8c-6: eigener Bauteil für die Voluten-Schnecke (Knoten `volute`; das Spiel blendet ihn aus, sobald eine Galionsfigur am Sockel sitzt)
+VOLUTE_MB = None
+
 def build_bow(mb):
     """Galionsknie mit Schegg, Voluten-Schnecke am Kopf (dunkel; Gold auf Stufe 5 in evo_gold), Galionsregeling, Gräting, Kranbalken,
     Klüsen, Beting. 4.9.8c-5: ohne Galionsfigur – der Socket (PT['figurehead']) bleibt für erbeutete Figuren frei"""
@@ -65,9 +68,10 @@ def build_bow(mb):
     tube(mb, [V(-0.12, y, z1 - 0.03) for y, z0, z1 in knee_pts], 0.03, 5, 'wood', Z_BLACK, 'plain')
     # Voluten-Schnecke am Kopf (dunkel) mit seitlichen Wangen
     vp = volute_path()
-    tube(mb, vp, 0.1, 8, 'wood', Z_BLACK, 'carve', r_fn=lambda u: 0.1 - 0.06 * u)
+    vmb = VOLUTE_MB if VOLUTE_MB is not None else mb
+    tube(vmb, vp, 0.1, 8, 'wood', Z_BLACK, 'carve', r_fn=lambda u: 0.1 - 0.06 * u)
     for sd in (1, -1):
-        tube(mb, [p + V(sd * 0.085, 0, 0) for p in vp[:20]], 0.035, 5, 'wood', Z_BLACK, 'plain', r_fn=lambda u: 0.035 - 0.015 * u)
+        tube(vmb, [p + V(sd * 0.085, 0, 0) for p in vp[:20]], 0.035, 5, 'wood', Z_BLACK, 'plain', r_fn=lambda u: 0.035 - 0.015 * u)
     # Galionsregeling: je Seite zwei geschwungene Leisten vom Bug zur Figur
     for sd in (1, -1):
         for k in range(2):

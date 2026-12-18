@@ -506,7 +506,7 @@ describe('Beiboot der Reede (4.9.8c-5)', () => {
 
   it('die Farbtextur bleibt nach dem Freigeben nicht im Schatten-Uniform stehen (Leck: eine 1024²-Textur je Reede-Wechsel)', () => {
     // three.js leert den `map`-Uniform des gemeinsamen Tiefenmaterials nie: der nächste Schatten-Durchgang lud die freigegebene Textur neu hoch
-    const tex = { isTexture: true }, depth = {}, uniforms = { map: { value: tex as unknown } };
+    const tex = { isTexture: true }, depth = { isMeshDepthMaterial: true }, uniforms = { map: { value: tex as unknown } };
     const renderer = { properties: { get: (m: object) => (m === depth ? { uniforms } : {}) } };
     const mesh = {} as { onAfterShadow?: (...a: unknown[]) => void };
     clearShadowMapAfterDraw(mesh as never);

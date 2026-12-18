@@ -1,3 +1,4 @@
+import { cleanCosmetics } from '../../data/shipCosmetics';
 import { cleanMegaSave } from '../../data/megaIslands';
 import { cleanKaiserSave } from '../../data/kaiserBattle';
 import { CREW_BY_ID, defaultParty } from '../../data/crew';
@@ -301,6 +302,8 @@ export function migrateSave(raw: unknown, gameVersion: string): MigrationResult 
   // Ökosystem der Mächte (4.5A): nur die Form prüfen; den Inhalt säubert das Spiel beim Laden mit Register und Inseldaten (`cleanFactionWar`)
   const fw = filled.world.factionWar as unknown;
   filled.world.factionWar = fw && typeof fw === 'object' && (fw as { v?: unknown }).v === 1 ? (fw as SaveData['world']['factionWar']) : null;
+  // 4.9.8c-6: Endgame-Kosmetik säubern (fehlt = nichts besessen); was das Aussehen trägt, ohne es zu besitzen, wird abgelegt
+  filled.ship.cosmetics = cleanCosmetics(filled.ship.cosmetics, filled.ship.look);
   filled.fleet = cleanFleet(filled.fleet, { owned: filled.ship.owned ?? [], flagship: filled.ship.tier, evo: filled.ship.evo ?? {}, look: filled.ship.look, slots: fleetSlots(rankIndex(filled.player.fame)) });
   // Talente (4.6E): säubern, Siegel und Kaiser-Stand ergänzen; Stufe 101 nur mit vollzogenem Aufstieg, sonst höchstens 100
   const lvl = Math.max(1, Math.min(TALENT.ascendedLevel, Math.floor(Number.isFinite(filled.player.level) ? filled.player.level : 1)));

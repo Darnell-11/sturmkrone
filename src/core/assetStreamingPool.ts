@@ -93,6 +93,16 @@ export class AssetStreamingPool {
   /** Bereiche eines Eintrags (Prüfungen) */
   scopesOf(key: string): string[] { const e = this.entries.get(key); return e ? [...e.scopes] : []; }
 
+  /** 4.9.8c-6: Größe eines geladenen Eintrags nachführen (der Schiffs-Kit wächst und schrumpft mit seinen Props auf Abruf) */
+  resize(key: string, bytes: number) {
+    const e = this.entries.get(key);
+    if (!e || !e.ready) return;
+    const b = Math.max(0, Math.round(bytes));
+    this.stats.bytes += b - e.bytes;
+    e.bytes = b;
+    if (this.stats.bytes > this.stats.peakBytes) this.stats.peakBytes = this.stats.bytes;
+  }
+
   /** Eintrag festhalten bzw. lösen */
   pin(key: string, on = true) { const e = this.entries.get(key); if (e) e.pinned = on; if (!on) this.trim(); }
 

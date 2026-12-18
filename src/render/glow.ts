@@ -71,7 +71,30 @@ export interface GlowEmitter {
   day: number;
   /** Ein- und Ausschalten (0 … 1) für Quellen, die nur zeitweise brennen */
   on: number;
+  /**
+   * 4.9.8c-6: Zusatzwind dieser Quelle (m/s, Weltachsen), etwa der Fahrtwind eines Schiffs (= −Fahrt): Flammen lehnen sich, Funken und
+   * Rauch ziehen mit dem scheinbaren Wind. Wird vom Besitzer je Bild im selben Objekt nachgeführt (kein neues Objekt je Bild).
+   */
+  drift?: { x: number; z: number } | null;
+  /** 4.9.8c-6: Umfärbung der Flamme und Funken zur Quellfarbe 0 … 1 (Geister-, Blutmond-Feuer; 0 = Schwarzkörper wie bisher) */
+  recolor?: number;
+  /** 4.9.8c-6: Anteile der Schichten (Standard 1): Flammenzungen, Funken, Rauch, Lichthof */
+  flameK?: number;
+  emberK?: number;
+  smokeK?: number;
+  haloK?: number;
 }
+
+/**
+ * 4.9.8c-6: Zeichnen auf eigene Rechnung in die Schichten des GlowSystems (Lichtbögen als Perlenketten aus Lichthöfen): `write` wird je Bild
+ * VOR den Emittern gerufen, `api` schreibt nur, solange Platz ist (gibt false zurück, wenn die Schicht voll ist). Nichts Neues je Bild.
+ */
+export interface GlowApi {
+  readonly quality: number;
+  halo(x: number, y: number, z: number, r: number, inten: number, seed: number, col: Color): boolean;
+  flame(x: number, y: number, z: number, w: number, h: number, inten: number, seed: number, col: Color): boolean;
+}
+export interface GlowWriter { write(api: GlowApi, cam: PerspectiveCamera, t: number): void }
 
 const FIRE_COL = new Color(3.4, 1.35, 0.32);
 // 4.9.8a-Hotfix: Laternen und Fenster in Bernstein wie ihr echtes Licht (`LAMP_KELVIN`, ≈ 2 800 K; vorher 1/0,59/0,23 bzw. 1/0,65/0,25 –
@@ -101,12 +124,16 @@ export function makeEmitter(kind: GlowKind, x: number, y: number, z: number, o: 
 /** Gemeinsame Anmeldestelle: jedes Bauteil meldet seine Lichter hier an, das GlowSystem der Welt zeichnet sie */
 class GlowHub {
   readonly list: GlowEmitter[] = [];
+  /** 4.9.8c-6: eigene Zeichner (Lichtbögen der Schiffs-Effekte) */
+  readonly writers: GlowWriter[] = [];
+  addWriter(w: GlowWriter) { if (!this.writers.includes(w)) this.writers.push(w); }
+  removeWriter(w: GlowWriter) { const i = this.writers.indexOf(w); if (i >= 0) this.writers.splice(i, 1); }
   add(e: GlowEmitter): GlowEmitter { this.list.push(e); return e; }
   remove(e: GlowEmitter) { const i = this.list.indexOf(e); if (i >= 0) { this.list[i] = this.list[this.list.length - 1]; this.list.pop(); } }
   removeOwner(owner: unknown) {
     for (let i = this.list.length - 1; i >= 0; i--) if (this.list[i].owner === owner) { this.list[i] = this.list[this.list.length - 1]; this.list.pop(); }
   }
-  clear() { this.list.length = 0; }
+  clear() { this.list.length = 0; this.writers.length = 0; }
 }
 export const glowHub = new GlowHub();
 
@@ -200,7 +227,7 @@ const glintFrag = /* glsl */ `${COMMON_FRAG}
     gl_FragColor = vec4(hc * g * vI, g * vI);
   }`;
 
-const MAX_FLAME = 140, MAX_HALO = 260, MAX_POOL = 110, MAX_GLINT = 48, MAX_EMBER = 36, MAX_SMOKE = 26, MAX_CONE = 64;
+const MAX_FLAME = 140, MAX_HALO = 400, MAX_POOL = 110, MAX_GLINT = 48, MAX_EMBER = 36, MAX_SMOKE = 26, MAX_CONE = 64;
 /** Sichtweiten in Metern: ab dort ist die Quelle ausgeblendet (innerhalb der letzten 30 % blendet sie weich aus) */
 const RANGE = { flame: 190, lampFlame: 26, ember: 50, emberTorch: 20, smoke: 100, smokeTorch: 26, cone: 75, haloFire: 520, haloLamp: 340, haloTorch: 300, haloWindow: 150, pool: 70, glint: 170, heat: 32 };
 
@@ -220,6 +247,8 @@ interface Layer {
   pos: InstancedBufferAttribute;
   size: InstancedBufferAttribute;
   col: InstancedBufferAttribute;
+  /** 4.9.8c-6: Zusatzwind x/z und Umfärbung (`iFx`) */
+  fx: InstancedBufferAttribute;
   n: number;
   max: number;
 }
@@ -251,7 +280,8 @@ function makeLayer(scene: Scene, max: number, part: number, uniforms: Record<str
   const pos = new InstancedBufferAttribute(new Float32Array(max * 3), 3); pos.setUsage(DynamicDrawUsage);
   const size = new InstancedBufferAttribute(new Float32Array(max * 4), 4); size.setUsage(DynamicDrawUsage);
   const col = new InstancedBufferAttribute(new Float32Array(max * 3), 3); col.setUsage(DynamicDrawUsage);
-  geo.setAttribute('iPos', pos); geo.setAttribute('iSize', size);
+  const fx = new InstancedBufferAttribute(new Float32Array(max * 3), 3); fx.setUsage(DynamicDrawUsage);
+  geo.setAttribute('iPos', pos); geo.setAttribute('iSize', size); geo.setAttribute('iFx', fx);
   if (opt.col !== false) geo.setAttribute('iCol', col);
   geo.instanceCount = 0;
   if (!geo.getAttribute('normal')) {
@@ -271,7 +301,7 @@ function makeLayer(scene: Scene, max: number, part: number, uniforms: Record<str
   mesh.renderOrder = opt.order;
   mesh.userData.noOutline = true;
   scene.add(mesh);
-  return { mesh, geo, pos, size, col, n: 0, max };
+  return { mesh, geo, pos, size, col, fx, n: 0, max };
 }
 
 /** 4.94A – Maße der Sonnenstrahlen: Rasterzelle (m), Reichweite in Zellen, Anteil der Zellen mit Wolkenlücke, Austrittshöhe, Breite, Sichtgrenzen */
@@ -291,11 +321,14 @@ const visibleUp = (o: Object3D | null) => { while (o) { if (!o.visible) return f
 const _p = new Vector3();
 
 /** Schreibt eine Instanz (Ort, vier Größenwerte, Farbe) in eine Schicht */
+/** 4.9.8c-6: Zusatzwind und Umfärbung der Quelle, die gerade geschrieben wird (vor jeder Quelle gesetzt) */
+let fxX = 0, fxY = 0, fxZ = 0;
 function put(l: Layer, x: number, y: number, z: number, a: number, b: number, c: number, d: number, col: Color) {
   const o = l.n++;
   l.pos.array[o * 3] = x; l.pos.array[o * 3 + 1] = y; l.pos.array[o * 3 + 2] = z;
   const s = l.size.array; s[o * 4] = a; s[o * 4 + 1] = b; s[o * 4 + 2] = c; s[o * 4 + 3] = d;
   const k = l.col.array; k[o * 3] = col.r; k[o * 3 + 1] = col.g; k[o * 3 + 2] = col.b;
+  const f = l.fx.array; f[o * 3] = fxX; f[o * 3 + 1] = fxY; f[o * 3 + 2] = fxZ;
 }
 
 /**
@@ -332,6 +365,8 @@ export class GlowSystem {
   mist = 0;
   /** Hitzeflimmern über den nächsten Feuern (nur Stufen mit HeatEffect) */
   heat = false;
+  /** 4.9.8c-6: Schreib-Zugang für `glowHub.writers` (einmal angelegt) */
+  private api: GlowApi;
 
   constructor(scene: Scene) {
     const uni = { uTime: this.time, uWind: this.wind3, uShaftDir: this.shaftDir };
@@ -343,6 +378,13 @@ export class GlowSystem {
     this.halo = makeLayer(scene, MAX_HALO, GLOW_PART.halo, { uTime: this.time }, { order: 9 });
     this.flame = makeLayer(scene, MAX_FLAME, GLOW_PART.flame, uni, { geo: flameGeometry(), order: 10 });
     this.ember = makeLayer(scene, MAX_EMBER, GLOW_PART.ember, uni, { geo: emberGeometry(), order: 11 });
+    const H = this.halo, L = this.flame;
+    const self = this;
+    this.api = {
+      get quality() { return self.quality; },
+      halo(x, y, z, r, inten, seed, col) { if (H.n >= H.max) return false; fxX = fxY = fxZ = 0; put(H, x, y, z, r, r, inten, seed, col); return true; },
+      flame(x, y, z, w, h, inten, seed, col) { if (L.n >= L.max) return false; fxX = fxY = fxZ = 0; put(L, x, y, z, w, h, inten, seed, col); return true; },
+    };
   }
 
   update(dt: number, cam: PerspectiveCamera, night: number, rain: number) {
@@ -364,6 +406,9 @@ export class GlowSystem {
     const lampOn = smoothstep(0.04, 0.55, night);
     const wetK = 1 - 0.18 * rain;
     const mist = this.mist;
+    // 4.9.8c-6: eigene Zeichner zuerst (nur nahe Schiffe schreiben, sie haben Vorrang vor fernen Laternen)
+    const wr = glowHub.writers;
+    for (let i = 0; i < wr.length; i++) wr[i].write(this.api, cam, t);
     // Kandidaten: Abstand² je Emitter, danach die Nächsten je Schicht
     const n = Math.min(list.length, this.d2.length);
     for (let i = 0; i < n; i++) {
@@ -383,6 +428,8 @@ export class GlowSystem {
       if (!e) continue;
       if (e.on <= 0.01) continue;
       const d = Math.sqrt(this.d2[i]);
+      fxX = e.drift ? e.drift.x : 0; fxZ = e.drift ? e.drift.z : 0; fxY = e.recolor ?? 0;
+      const flameK = e.flameK ?? 1, emberK = e.emberK ?? 1, smokeK = e.smokeK ?? 1, haloK = e.haloK ?? 1;
       if (e.obj && d < 520 && !visibleUp(e.obj)) continue;
       const calm = e.kind === 'window' ? 0.15 : e.kind === 'lamp' ? 0.3 : 1;
       const fl = (flickerOf(t, e.seed) - 1) * calm + 1;
@@ -394,29 +441,30 @@ export class GlowSystem {
       if (lite && d > 90 && e.kind !== 'fire') continue;
       if (e.kind !== 'lamp' && e.kind !== 'window' && d < RANGE.flame) {
         const k = 1 - smoothstep(RANGE.flame * 0.7, RANGE.flame, d);
+        const tongK = flameK > 0 ? 1 : 0;
         const tongues = lite ? 1 : e.kind === 'fire' ? (d < 70 ? 4 : d < 130 ? 2 : 1) : (d < 60 ? 2 : 1);
         const h0 = e.size * (0.9 + 0.2 * fl) * (0.8 + 0.2 * Math.min(1, e.on));
         const toCamX = cp.x - e.x, toCamZ = cp.z - e.z, tl = Math.hypot(toCamX, toCamZ) || 1;
         const rx = -toCamZ / tl, rz = toCamX / tl;                          // quer zur Blickrichtung
-        for (let q2 = 0; q2 < tongues && L.n < L.max; q2++) {
+        for (let q2 = 0; q2 < tongues * tongK && L.n < L.max; q2++) {
           const main = q2 === 0;
           const off = main ? 0 : (q2 % 2 ? 1 : -1) * e.size * (0.2 + 0.07 * q2);
           const hh = h0 * (main ? 1 : 0.55 + 0.12 * Math.sin(t * 7 + e.seed + q2 * 2.4) + 0.1 * q2);
-          put(L, e.x + rx * off, e.y + (main ? 0 : 0.03), e.z + rz * off, hh * (main ? 0.44 : 0.34), hh * (main ? 1.12 : 1), k * lit * (main ? 1 : 0.85), e.seed + q2 * 5.7, e.color);
+          put(L, e.x + rx * off, e.y + (main ? 0 : 0.03), e.z + rz * off, hh * (main ? 0.44 : 0.34) * flameK, hh * (main ? 1.12 : 1) * flameK, k * lit * (main ? 1 : 0.85), e.seed + q2 * 5.7, e.color);
         }
         // Funken und Rauch aus derselben Quelle
         const er = e.kind === 'fire' ? RANGE.ember : RANGE.emberTorch;
-        if (!lite && E.n < E.max && d < er) {
+        if (!lite && emberK > 0 && E.n < E.max && d < er) {
           const kk = 1 - smoothstep(er * 0.6, er, d);
-          put(E, e.x, e.y, e.z, e.size, Math.min(1, lit * kk * (e.kind === 'fire' ? 0.8 : 0.3)), e.seed, 0, e.color);
+          put(E, e.x, e.y, e.z, e.size, Math.min(1, lit * kk * (e.kind === 'fire' ? 0.8 : 0.3) * emberK), e.seed, 0, e.color);
         }
         const sr = e.kind === 'fire' ? RANGE.smoke : RANGE.smokeTorch;
-        if (!lite && S.n < S.max && d < sr) {
+        if (!lite && smokeK > 0 && S.n < S.max && d < sr) {
           const kk = 1 - smoothstep(sr * 0.6, sr, d);
-          put(S, e.x, e.y, e.z, e.size * (e.kind === 'fire' ? 0.75 : 0.45), 0.85, e.seed, kk * (e.kind === 'fire' ? 1 : 0.4) * Math.min(1, lit), e.color);
+          put(S, e.x, e.y, e.z, e.size * (e.kind === 'fire' ? 0.75 : 0.45), 0.85, e.seed, kk * (e.kind === 'fire' ? 1 : 0.4) * Math.min(1, lit) * smokeK, e.color);
         }
         // Hitzeflimmern über den nächsten drei Feuern
-        if (!lite && this.heat && heatN < this.heatSlots.length && d < RANGE.heat) {
+        if (!lite && tongK && this.heat && heatN < this.heatSlots.length && d < RANGE.heat) {
           const kk = 1 - smoothstep(RANGE.heat * 0.5, RANGE.heat, d);
           this.setHeat(heatN++, e.x, e.y + e.size * 0.9, e.z, e.size * 1.6, (e.kind === 'fire' ? 0.3 : 0.14) * kk * Math.min(1, lit));
         }
@@ -435,7 +483,7 @@ export class GlowSystem {
       }
       // Lichthof; im Dunst wächst er und wird heller
       const hr = e.kind === 'fire' ? RANGE.haloFire : e.kind === 'torch' ? RANGE.haloTorch : e.kind === 'window' ? RANGE.haloWindow : RANGE.haloLamp;
-      if (H.n < H.max && d < hr) {
+      if (haloK > 0 && H.n < H.max && d < hr) {
         const k = 1 - smoothstep(hr * 0.7, hr, d);
         const cy = e.kind === 'lamp' || e.kind === 'window' ? 0 : e.size * 0.5;
         // der Hof wächst mit der Entfernung (aus der Ferne bleibt eine Lampe als Lichtpunkt sichtbar), tagsüber klein und flach
@@ -443,7 +491,7 @@ export class GlowSystem {
         const r = e.size * (e.kind === 'lamp' ? 2.0 : e.kind === 'window' ? 1.6 : 2.1) * far * (0.85 + 0.15 * fl) * (1 + 0.7 * mist);
         const nearK = 0.2 + 0.8 * smoothstep(0.8, 7, d);                          // ganz nah gehört das Bild der Flamme und dem Modell, nicht dem Hof
         const inten = k * lit * fl * nearK * (0.1 + 0.55 * sky) * (e.kind === 'fire' ? 0.5 : e.kind === 'torch' ? 0.6 : e.kind === 'window' ? 0.5 : 0.85) * (1 + 0.55 * mist);
-        put(H, e.x, e.y + cy, e.z, r, r, inten, e.seed, e.color);
+        put(H, e.x, e.y + cy, e.z, r, r, inten * haloK, e.seed, e.color);
       }
       // Wasserspiegelung: Lichtstreifen von der Lampe zum Betrachter (Schiffe, Bojen, Stege), nur nachts
       if (!lite && e.glint && G.n < G.max && d < RANGE.glint && d > 3) {
@@ -467,11 +515,13 @@ export class GlowSystem {
       }
     }
     for (let i = heatN; i < this.heatSlots.length; i++) this.setHeat(i, 0, 0, 0, 0, 0);
+    fxX = fxY = fxZ = 0;
     this.emitShafts(cam);
     for (const l of layers) {
       l.geo.instanceCount = l.n;
       l.pos.needsUpdate = l.size.needsUpdate = true;
       l.col.needsUpdate = true;
+      l.fx.needsUpdate = true;
     }
   }
 

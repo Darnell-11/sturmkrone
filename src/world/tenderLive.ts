@@ -3,7 +3,7 @@
 import { BufferAttribute, type BufferGeometry, DoubleSide, Group, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type Scene, type Texture } from 'three';
 import { assetPool } from '../core/assetStreamingPool';
 import { preload } from '../core/preload';
-import { clearShadowMapAfterDraw, disposeObject, markShared } from '../render/dispose';
+import { clearShadowMapAfterDraw, disposeObject, markShared, releaseOwned } from '../render/dispose';
 import { toon } from '../render/toon';
 import { TENDER } from './tenderBoat';
 
@@ -54,12 +54,8 @@ async function loadTender(): Promise<TenderAsset> {
   return a;
 }
 
-function disposeTender(a: TenderAsset) {
-  for (const g of a.geos) g.dispose();
-  for (const m of a.mats) m.dispose();
-  for (const t of a.textures) t.dispose();
-  a.geos.length = 0; a.mats.length = 0; a.textures.length = 0;
-}
+/** 4.9.8c-6: über den zentralen Safe-Dispose (leert die Listen) */
+function disposeTender(a: TenderAsset) { releaseOwned(a); }
 
 /** Lage eines Boots für einen Schritt (Weltpunkt der Mitte und Kurs; null = ausgeblendet) */
 export interface TenderPose { x: number; z: number; yaw: number }

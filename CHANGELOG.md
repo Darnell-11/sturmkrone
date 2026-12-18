@@ -1,5 +1,61 @@
 # Was ist neu
 
+## 4.9.8c-6 – Endgame-Schiffe: sieben Galionsfiguren, Mythic-Gold, Flammen- und Blitz-Effekte, Palast-Kajüten (18.12.2026, Menü-Version 4.9.8c)
+
+Das Ende der Flotten-Etappen: Wer die harten Gegner der Welt besiegt, schmückt sein Schiff mit einer von sieben geschnitzten Galionsfiguren, auf Wunsch in Zweiton-Mythic-Gold, und mit einem von fünf Effekten, die auf Wind, Fahrt, Orkan und Untergang reagieren. Die großen Schiffe bekommen eine Palast-Kajüte. Verbraucht wurden 343 Meshy-Credits (nur Monats-Credits, Deckel 650) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert.
+
+**Sieben Galionsfiguren**
+- Sturmlöwe, Knochenkrake, Eiserne Walküre, Geistersirene, Leviathan-Schädel, Obsidian-Phönix und Gekrönter Tod, je mit Basis- und Gold-Fassung.
+- Die Gold-Fassung ist eine Neutexturierung auf demselben Netz: helles Blattgold auf den Höhen, dunkles Altgold in den Tiefen.
+- Jede Figur sitzt auf allen sieben Klassen bündig am Galionsknie. Sie berührt weder Knie noch Goldleisten, bleibt unter dem Bugspriet und über der Wasserlinie. Den Sitz rechnet `tools/ships/figurehead_seats.mjs` vorab.
+
+**Fünf Schiffs-Effekte**
+- Höllenfeuer, Geisterfeuer, Sturmkrone-Blitze, Königsglut und Blutmond-Abgrund.
+- Kohlenbecken am Bug und Heck und ein Trophäenhalter tragen die Effekte, dazu leuchten die Augen der Galionsfigur.
+- Die Flammen sind echte Körper aus dem Licht-System. Sie legen sich bei Fahrt und im Orkan in den scheinbaren Wind.
+- Die Blitze laufen zwischen Mastspitzen, Bugspriet, Trophäenhalter und Figur und sind im Orkan entfesselt.
+- Beim Untergang verlischt echtes Feuer mit einem Dampfstoß, das Geisterfeuer glüht unter Wasser weiter.
+- Die Klänge (Geisterchor, Knistern der Bögen, Zischen, Grollen, Glitzern) werden im Spiel berechnet: keine Datei, kein ElevenLabs.
+
+**Woher die Stücke kommen**
+- Kaper-Bosse, Schatztruhen, Geisterflotten, Orkan-Bosse, der Tiefsee-Leviathan, Raid-Endbosse, Weltbosse und Kaiser lassen sie fallen. Je Ereignis gibt es höchstens ein Stück, und nichts fällt zweimal.
+- Kaiser geben sicher die Königsglut, danach Gold-Fassungen schon besessener Figuren.
+- Meilensteine: Der erste Kaisersieg bringt die Sturmkrone-Blitze, drei besiegte Kaiser den Gekrönten Tod. Das gilt auch rückwirkend.
+
+**Palast-Kajüten**
+- Galeone, Linienschiff und Leviathan bekommen Kriegstisch, Thron, Kronleuchter, Trophäenständer und Globus, die Fregatte Thron und Trophäenständer.
+- Die Möbel stehen immer in der Hoch-Fassung. Laufwege und Kopffreiheit bleiben frei.
+
+**Werft**
+- Neuer Reiter „Deko & Galionsfigur“ mit Live-Kamera am Bug: Figur, Fassung und Effekt erscheinen sofort am echten Schiff.
+- Gesperrte Stücke zeigen, wo sie zu finden sind.
+
+**Spielstand und Netz**
+- Besitz in `ship.cosmetics`, Auswahl im Aussehen des Schiffs. Alte Stände laden ohne Verlust (nichts besessen).
+- Der Steckbrief für Mitspieler trägt Figur, Fassung und Effekt.
+
+**Speicher: immer nur ein Satz**
+- Im Speicher liegt immer nur die ausgerüstete Figur mit ihren Effekt-Trägern. Beim Wechseln wird der alte Satz sofort freigegeben.
+- Ein Test mit 20 Wechseln lässt nur den ausgerüsteten Satz zurück, nichts bleibt verwaist.
+- Die Kosmetik zeigt nur das eigene Schiff (und die Werft-Vorschau). Fremde Schiffe, auch die von Mitspielern, fahren ohne. So bleibt der Schiffs-Pool auf Kino Ultra bei 341 MB (Deckel 350) und auf Hoch bei 106 MB (Deckel 120).
+- Auf Kino Ultra laden fremde Schiffe ihre Kanonen in der Hoch-Fassung, getrennt vom eigenen Satz.
+- Der Schutz aus 4.9.8c-5 gegen das Wieder-Hochladen freigegebener Texturen über den Schatten-Durchgang sitzt jetzt zentral im Renderer. Er gilt damit auch für Kopien und künftige Modelle.
+- Eine Freigabe gibt alles frei, was das Modell selbst besitzt.
+
+**Gemessen** (Port 8799, frisches Profil, Service Worker blockiert)
+- VRAM Hoch 5 616 MB, Kino Ultra 8 411 MB. Heap Hoch 523 MB. Kino Ultra 553 bis 576 MB, so viel wie der Altstand im selben Lauf (570 MB). Hafen 48,2 MB. Warmstart Hoch 3,2 s, Ultra 5,2 s.
+- Programme wie im Altstand.
+- Orkan mit Linienschiff Stufe 5, Gold-Löwe, Höllenfeuer, Palast und 4 Lecks: Markt, Kai und Steg 10,4 / 11,1 / 11,8 ms, an Bord höchstens 12,7 ms. Die Effekte kosten 0,01 ms.
+- 2 203 Tests grün.
+
+**Technik**
+- Daten rein in `data/shipCosmetics.ts` (Figuren, Effekte, Beute `rollCosmetic`, Meilensteine, `cleanCosmetics`).
+- Budget-Planer `entities/ship/cosmeticFit.ts` (`planCosmetics`, `fitCosmetics`, `NO_COSMETICS`).
+- Effekte in `entities/ship/shipEffects.ts`, Klänge in `audio/shipFxSounds.ts`.
+- Sitz der Figur in `entities/ship/figureheadSeat.ts`.
+- Werkzeuge: `tools/blender/build_meshy_cosmetics.py` → `node tools/ships/build_cosmetics.mjs` → `public/assets/ships/cosmetics/`. Dazu `figurehead_seats.mjs`, `cosmetic_mounts.mjs` und `prop_bytes.mjs`.
+- Prüf-Schalter `?figurehead=<id>&gold=0|1&effect=<id>` (nur für die Sitzung).
+
 ## 4.9.8c-5 – Die ganze Flotte: Gold-Master-Audit, Stufe-5-Prunk, sieben Klassen, Reede mit Beiboot (18.12.2026, Menü-Version 4.9.8c)
 
 Alle sieben Schiffsklassen kommen jetzt aus demselben Blender-Bauplan wie die Fregatte: begehbar bis ins Unterdeck, trocken im Orkan, mit Kanonen-Stufen, Lecks, Pumpen und Laternen. Vorher wurde die Fregatte noch einmal gründlich geprüft, damit kein Fehler in die anderen Schiffe wandert, und Stufe 5 trägt sichtbar mehr Gold. Linienschiff und Leviathan ankern auf der Reede, ein Beiboot setzt über. 0 Meshy- und 0 ElevenLabs-Credits, 0 neue Shader-Programme, alle 655 geschützten Dateien unverändert.

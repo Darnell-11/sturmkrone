@@ -15,7 +15,7 @@ import { Color, DoubleSide, Euler, Group, ImageBitmapLoader, LinearFilter, Linea
 import type { ActionStyleId } from '../../data/actionStyles';
 import type { StyleId } from '../../data/animations';
 import { preload } from '../../core/preload';
-import { markShared } from '../../render/dispose';
+import { markShared, releaseOwned } from '../../render/dispose';
 import { toon } from '../../render/toon';
 import { capImage } from '../../render/figureTex';
 import { heroAnisotropy } from './heroFace';
@@ -175,9 +175,8 @@ export async function streamHeroWeapon(id: HeroWeaponId, scope: string): Promise
     bytes: (k) => [...k.roles.values()].reduce((s, g) => s + geometryBytes(g as never), 0) + (k.scabbard ? geometryBytes(k.scabbard as never) : 0) + 3 * k.texSize * k.texSize * 4 * 1.34,
     dispose: (k) => {
       if (kits.get(k.id) === k) kits.delete(k.id);
-      for (const g of k.roles.values()) g.dispose();
-      k.scabbard?.dispose();
-      for (const t of [k.col, k.nrm, k.orm]) t.dispose();
+      // 4.9.8c-6: zentraler Safe-Dispose (Rollen-Netze, Scheide, Karten)
+      releaseOwned({ geos: [...k.roles.values(), k.scabbard], textures: [k.col, k.nrm, k.orm] });
     },
   }).then(() => { if (!had && kits.has(id)) for (const cb of loaded) cb(); }, (e) => { console.warn(`Meshy-Waffe ${id} nicht geladen`, e); });
 }

@@ -180,6 +180,11 @@ def gm_mounts():
     bp = bow_post()
     out['bowPost'] = {'p': [0, round(FTOPY, 4), round(bp.z, 4)], 'half': POST['w'] / 2 + 0.05}
     out['cabinHookWall'] = list(hk['wall'])
+    # 4.9.8c-6: Galionsfigur-Sockel – Vorderkante des Galionsknies (y, z) von der Wasserlinie bis zum Kopf, halbe Kniebreite,
+    # Voluten-Schnecke (Mitte y, z, Radius; wird mit Figur ausgeblendet) und der alte Galions-Punkt
+    _kp = bow_knee_pts(); _y, _z0, _z1 = _kp[-1]
+    out['figurehead'] = {'edge': [[round(y, 4), round(z1, 4)] for y, z0, z1 in _kp], 'half': 0.11,
+                         'volute': [round(_y + 0.36 * 0.55, 4), round(_z1 - 0.02, 4), 0.36], 'point': [round(v, 4) for v in PT['figurehead']]}
     out['quarterRail'] = round(rail_y(t_of(PT['helm'][2])) - QTOPY, 4)
     return out
 
@@ -538,9 +543,12 @@ def build_evo_gold(mb):
         scroll(V(p.x, y, p.z), V(1, H.g('tum', zc), 0), 0.24)
 
 
+# 4.9.8c-6: goldene Schnecke als eigener Knoten `evo_gold_volute` (Stufe 5; mit Galionsfigur ausgeblendet wie die dunkle)
+VOLUTE_GOLD_MB = None
+
 def build_evo_gold_center(mb):
     """Stufe 5, Mittellinie (nach dem Spiegeln anfügen): goldene Voluten-Schnecke um die dunkle"""
-    tube(mb, volute_path(), 0.108, 8, 'gold', Z_GOLD, 'carve', r_fn=lambda u: 0.108 - 0.064 * u)
+    tube(VOLUTE_GOLD_MB if VOLUTE_GOLD_MB is not None else mb, volute_path(), 0.108, 8, 'gold', Z_GOLD, 'carve', r_fn=lambda u: 0.108 - 0.064 * u)
     sp = lower_gallery_spec(LOW_COL) if LOW_COL else None
     if sp:
         ya, yb2, cxs, xl = sp

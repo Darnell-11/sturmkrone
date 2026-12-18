@@ -2,7 +2,7 @@ import { BUOY, bowPlunge, bowWaterline } from '../../naval/buoyancy';
 import { lerpSeaPose, newSeaBody, newSeaPose, resetSeaBody, SEA, seaBuoyancy, seaPoints, stepSeaBody, type Buoy9 } from '../../naval/seaState';
 import { ORKAN, ORKAN_HELM, ORKAN_SKY } from '../../data/world';
 import { updateClothFlag } from '../../render/flagCloth';
-import { Color, Euler, MathUtils, Matrix4, Quaternion, Vector3, type Material, type Mesh, type Object3D, type Points, type Scene, type Sprite } from 'three';
+import { Color, Euler, MathUtils, Matrix4, Quaternion, Vector3, type Group, type Material, type Mesh, type Object3D, type Points, type Scene, type Sprite } from 'three';
 import { cloneToon } from '../../render/toon';
 import { RAM, hullArmorOf, mitigation, penTierOf } from '../../data/balanceConfig';
 import { RAM_AMMO } from '../../naval/ramming';
@@ -11,9 +11,12 @@ import { activePorts, evoStats, neutralEvolution, type EvoStats, type ShipEvolut
 import { AMMO, SEA_SPEED, SHIP_CLASSES, type AmmoId, type ShipClass, type ShipLook } from '../../data/ships';
 import { troopCapacity } from '../../data/crewTiers';
 import { buildShip, buildShipSteps, CABIN_WINDOW, GLOW_LAMP, type ShipModel } from './shipBuilder';
-import { goldMasterHold, goldMasterRelease, peekGoldMaster } from './goldMasterModel';
+import { ensureGmProps, goldMasterHold, goldMasterRelease, gmPropsReady, peekGoldMaster } from './goldMasterModel';
+import { gmCoreNeeds, NO_COSMETICS, planCosmetics } from './cosmeticFit';
+import { fremdKey } from './shipProps';
 import { hasGoldMaster } from '../../data/shipGoldMaster';
 import { glowHub, makeEmitter } from '../../render/glow';
+import { ShipFxRig, type ShipFxState } from './shipEffects';
 import { disposeObject } from '../../render/dispose';
 import { wetShared } from '../../render/wetness';
 import type { SailUniforms } from '../../render/flags';
@@ -36,11 +39,14 @@ import type { HoleSocket } from '../../data/shipSockets';
 import { BreachView, gmTrimUv, proceduralHullUv } from './breachView';
 import { hullFnsOf, hullSideX } from './hullMath';
 import { deckHeightOf } from './bowRig';
-import { gunRecoilAt, stepHangSwing, GUN_RECOIL } from './gmFitout';
+import { attachLate, gunRecoilAt, stepHangSwing, GUN_RECOIL } from './gmFitout';
 
 /** Arbeitsobjekte für `stepMotion` (nichts je Bild neu anlegen) */
 const _motion: Motion = { x: 0, z: 0, heading: 0, speed: 0, course: 0, turnInput: 0, yawRate: 0, courseOk: true };
 const _motionP: MotionParams = { L: 0, turnMult: 1, turnK: 1, perfTurn: 1, perfAccel: 1, accelK: 1 };
+
+/** 4.9.8c-6: Zustand für den Effekt-Rig (ein Objekt für alle Schiffe, je Bild neu gefüllt) */
+const _fxSt: ShipFxState = { heading: 0, speed: 0, sinkT: 0, storm: 0, dt: 0, visible: true, camX: NaN, camZ: NaN };
 
 export interface SeaEnv {
   heightAt(x: number, z: number): number;
@@ -75,6 +81,9 @@ const _seaEu = new Euler();
 const _seaPos = new Vector3();
 const _seaOne = new Vector3(1, 1, 1);
 const _seaQuat = new Quaternion();
+
+/** 4.9.8c-6: so lange (ms) wartet der Umbau auf das Gold-Master-Modell höchstens auf Kanonen und Möbel, danach kommen sie nach */
+const GM_CORE_WAIT = 3000;
 
 export class Ship {
   /** Kennung dieses Schiffs (Schadens-, Reparatur- und Crew-Absichten sprechen es darüber an) */
@@ -275,21 +284,29 @@ export class Ship {
    * Schiff in Teilschritten bauen (Phase 4.3C): das Modell entsteht über mehrere Bilder (`buildShipSteps`), das Schiff samt Szene erst im letzten Schritt.
    * So kosten Ereignis-Schiffe auf See keinen Ruckler von 50 bis 100 ms.
    */
-  static *buildSteps(scene: Scene, tier: number, look: ShipLook, faction: 'pirat' | 'marine', hullBonus = 0, hero = false, evo?: ShipEvolution): Generator<void, Ship> {
+  static *buildSteps(scene: Scene, tier: number, look: ShipLook, faction: 'pirat' | 'marine', hullBonus = 0, hero = false, evo?: ShipEvolution, own = hero): Generator<void, Ship> {
     const cls = SHIP_CLASSES[Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier))];
-    const model = yield* buildShipSteps(cls, look, hero, evo ? { ...evo } : neutralEvolution());
-    return new Ship(scene, tier, look, faction, hullBonus, hero, evo, model);
+    const model = yield* buildShipSteps(cls, look, hero, evo ? { ...evo } : neutralEvolution(), own);
+    return new Ship(scene, tier, look, faction, hullBonus, hero, evo, model, own);
   }
 
-  constructor(private scene: Scene, tier: number, public look: ShipLook, readonly faction: 'pirat' | 'marine', hullBonus = 0, private hero = false, evo?: ShipEvolution, model?: ShipModel) {
+  /**
+   * 4.9.8c-6: Schiff des Spielers (eigenes Schiff, Werft-Vorschau): nur diese zeigen Endgame-Kosmetik und holen unter Kino Ultra die volle
+   * Fassung ihrer Props; fremde Schiffe (KI, Mitspieler, Begleiter) bekommen die Hoch-Fassung unter eigenem Schlüssel (`fremdKey`).
+   */
+  private readonly own: boolean;
+
+  constructor(private scene: Scene, tier: number, public look: ShipLook, readonly faction: 'pirat' | 'marine', hullBonus = 0, private hero = false, evo?: ShipEvolution, model?: ShipModel, own?: boolean) {
+    this.own = own ?? hero;
     this.cls = SHIP_CLASSES[Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier))];
     if (evo) { this.evo = { ...evo }; this.evoS = evoStats(this.evo); }
     this.penTier = penTierOf(this.cls.rank, this.evo.cannonTier);
     this.entityId = mintEntityId('ship');
     this.sim = createShipSim(this.entityId, this.cls.hp + hullBonus, this.cls.hp, this.cls.crew, hero ? troopCapacity(tier) : 0);
     this.applyEvoSail();
-    this.model = model ?? buildShip(this.cls, look, hero, this.evo);
+    this.model = model ?? buildShip(this.cls, look, hero, this.evo, this.own);
     scene.add(this.model.group);
+    this.armFx();
     this.glowLights();
     this.holdGm();
     this.initDamage();
@@ -329,8 +346,54 @@ export class Ship {
     goldMasterRelease(this.gmHeld);
     this.gmHeld = null;
   }
-  /** Prozeduraler Rumpf einer Gold-Master-Klasse, deren Modell inzwischen geladen ist (dann baut `SeaWorld` das Schiff neu) */
-  get gmStale(): boolean { return !this.disposed && !this.model.gm && hasGoldMaster(this.cls.id) && peekGoldMaster(this.cls.id) !== null; }
+  /**
+   * Prozeduraler Rumpf einer Gold-Master-Klasse, deren Modell inzwischen geladen ist (dann baut `SeaWorld` das Schiff neu). 4.9.8c-6: erst, wenn
+   * auch die Kern-Ausstattung (Kanonen der Stufe, Wappen, Kajütenmöbel) da ist – höchstens `GM_CORE_WAIT` ms lang, danach hängt das Schiff die
+   * fehlenden Teile nach (`pumpLateProps`).
+   */
+  get gmStale(): boolean {
+    if (this.disposed || this.model.gm || !hasGoldMaster(this.cls.id) || peekGoldMaster(this.cls.id) === null) return false;
+    if (gmPropsReady(this.cls.id, this.coreKeys())) return true;
+    const now = performance.now();
+    if (this.gmSeenAt < 0) { this.gmSeenAt = now; this.wantGmProps(); }
+    return now - this.gmSeenAt > GM_CORE_WAIT;
+  }
+  /** erster Blick auf das geladene Modell (ms), solange die Kern-Ausstattung noch lädt */
+  private gmSeenAt = -1;
+  /**
+   * 4.9.8c-6: Ausstattung dieses Schiffs vorab anfordern (Kern, ausgerüstete Galionsfigur, Effekt-Träger, Palast-Möbel), damit der Umbau auf das
+   * Gold-Master-Modell bzw. ein Wechsel in der Werft mit allem auf einmal erscheint. Nur, wenn das Modell der Klasse geladen ist.
+   */
+  wantGmProps(look: ShipLook = this.look) {
+    const a = peekGoldMaster(this.cls.id);
+    if (!a?.props) return;
+    const core = this.coreKeys();
+    const plan = planCosmetics(this.cls.id, this.own ? look : NO_COSMETICS, this.hero, core, a.props);
+    void ensureGmProps(this.cls.id, [...core, ...(plan.figProp ? [plan.figProp] : []), ...plan.carriers, ...plan.palace], plan.forceHigh);
+  }
+  /** Sind Kern-Ausstattung und Kosmetik dieses Aussehens geladen? (Werft: Umbau erst dann, sonst stünde das Schiff kurz ohne Figur da) */
+  gmPropsReadyFor(look: ShipLook = this.look): boolean {
+    const a = peekGoldMaster(this.cls.id);
+    if (!a?.props) return true;
+    const core = this.coreKeys();
+    const plan = planCosmetics(this.cls.id, this.own ? look : NO_COSMETICS, this.hero, core, a.props);
+    return gmPropsReady(this.cls.id, [...core, ...(plan.figProp ? [plan.figProp] : []), ...plan.carriers, ...plan.palace]);
+  }
+  /** Teile, deren Modell nach dem Bau eintraf, aufstellen (je gezeichnetem Bild; ohne Wartende kostet es nichts) */
+  private lateOut: Group[] = [];
+  private pumpLateProps() {
+    const F = this.model.gmFit;
+    if (!F || !F.pending.length) return;
+    this.lateOut.length = 0;
+    attachLate(F, this.lateOut);
+    if (!this.lateOut.length) return;
+    const gm = this.model.gm;
+    for (const o of this.lateOut) {
+      // Deck-Ausstattung folgt der Nah-/Fern-Stufe, die Galionsfigur (`F.free`) bleibt immer stehen
+      if (gm && F.roots.includes(o)) { gm.near.push(o); o.visible = !this.gmFar; }
+      if (this.previewHidden) o.traverse((c) => { const m = c as Mesh; if (m.isMesh) { this.hiddenParts.push([c, c.visible]); c.visible = false; } });
+    }
+  }
   /** Trägt das Schiff das Gold-Master-Modell? */
   get goldMaster(): boolean { return !!this.model.gm; }
   /** 4.9.8c-5: zeigt das Gold-Master-Modell gerade seine Fern-Stufe (ab `GM_LOD.far` von der Kamera; ohne Innenraum) */
@@ -344,8 +407,18 @@ export class Ship {
     const far = this.gmFar ? d2 > gm.lodNear * gm.lodNear : d2 > gm.lodFar * gm.lodFar;
     if (far === this.gmFar) return;
     this.gmFar = far;
-    for (const o of gm.near) o.visible = !far;
+    // 4.9.8c-6: von der Galionsfigur verdeckte Teile (Bug-Volute) bleiben aus
+    for (const o of gm.near) o.visible = !far && !o.userData.cosHidden;
     for (const m of gm.far) m.visible = far;
+  }
+
+  /** 4.9.8c-6: Schiffs-Effekt des Aussehens (Flammen, Augen, Lichtbögen, Klang); lebt mit dem Modell */
+  fxRig: ShipFxRig | null = null;
+  private armFx() {
+    this.fxRig?.dispose();
+    this.fxRig = null;
+    const cos = this.model.cosmetic, id = cos?.plan.fx;
+    if (cos && id) { this.fxRig = new ShipFxRig(this, cos, this.model.lights, id); this.fxRig.arm(); }
   }
 
   /** Laternen des Schiffs als Lichtquellen anmelden (bewegen sich mit dem Schiff) */
@@ -353,6 +426,7 @@ export class Ship {
     for (const l of this.model.lanterns) glowHub.add(makeEmitter('lamp', 0, 0, 0, { obj: l, size: (l.userData.glowSize as number | undefined) ?? 0.62 * Math.min(1.5, this.cls.L / 28 + 0.55), owner: this, glint: !l.userData.glowSize }));
     // Fenster (Heckgalerie, Stückpforten) leuchten nachts: Hof an der Fläche, sichtbar nur, wenn das Schiff sie anzeigt
     for (const w of this.model.windows) if (!w.userData.noHalo) glowHub.add(makeEmitter('window', 0, 0, 0, { obj: w, size: 0.5, owner: this }));
+    this.fxRig?.tintLamps();
   }
 
   get hull() { return this.sim.hull; }
@@ -371,6 +445,11 @@ export class Ship {
   /** Ruderausschlag −1 … 1 (für Steuerrad und Haltung des Steuermanns) */
   get steerAmount() { return this.turnInput; }
   get alive() { return this.hull > 0; }
+  /** Kern-Ausstattung dieses Schiffs als Schlüssel im Prop-Satz (fremde Schiffe unter Kino Ultra: Hoch-Fassung) */
+  private coreKeys(): string[] {
+    const tier = peekGoldMaster(this.cls.id)?.props?.tier ?? 'high';
+    return gmCoreNeeds(this.cls.id, this.evo).map((id) => fremdKey(id, this.own, tier));
+  }
   get length() { return this.cls.L; }
   get pos() { return new Vector3(this.x, 0, this.z); }
 
@@ -404,14 +483,17 @@ export class Ship {
    */
   rebuildShipMesh() {
     glowHub.removeOwner(this);
+    this.fxRig?.dispose();
+    this.fxRig = null;
     disposeObject(this.model.group);
     this.releaseGm();
     // 4.7D: ein vorab gebautes Modell (Prolog-Ladescreen: die Schaluppe für den Strand von Ankerglück) ersetzt den Bau – kein Ruckler
     const key = Ship.modelKey(this.cls.id, this.look, this.hero, this.evo);
     const spare = Ship.spare;
     if (spare && spare.key === key) { this.model = spare.model; Ship.spare = null; }
-    else this.model = buildShip(this.cls, this.look, this.hero, this.evo);
+    else this.model = buildShip(this.cls, this.look, this.hero, this.evo, this.own);
     this.scene.add(this.model.group);
+    this.armFx();
     this.glowLights();
     this.holdGm();
     this.initDamage();
@@ -897,6 +979,7 @@ export class Ship {
     const x = MathUtils.lerp(this.prev.x, this.x, alpha);
     const z = MathUtils.lerp(this.prev.z, this.z, alpha);
     const h = this.prev.heading + (this.heading - this.prev.heading) * alpha;
+    this.pumpLateProps();
     this.stepGmLod(x, z);
     this.stepFall(frameDt);
     this.breachView?.sync(this.hullDamage);
@@ -1028,6 +1111,13 @@ export class Ship {
         l.position.set(base.x, base.y + (this.model.deckY + ORKAN_SKY.bowY - base.y) * bk, base.z + (this.cls.L * 0.5 * ORKAN_SKY.bowZ - base.z) * bk);
       }
     }
+    // 4.9.8c-6: Schiffs-Effekt – Fahrtwind, Verlöschen beim Untergang, Lichtbögen, Klang
+    if (this.fxRig) {
+      const st = _fxSt;
+      st.heading = h; st.speed = this.speed; st.sinkT = this.sinking; st.storm = Math.max(fury, (env.storm ?? 0) * 0.6); st.dt = frameDt;
+      st.visible = !this.previewHidden && g.visible; st.camX = Ship.viewX; st.camZ = Ship.viewZ;
+      this.fxRig.update(st);
+    }
     // Flagge: weht im Vertex-Shader (render/flags.ts), hier nichts zu tun
     for (const l of this.model.lanterns) l.scale.setScalar(((l.userData.flameR as number | undefined) ?? 1) * (0.7 + night * 0.8));
     // Flamme tagsüber gedämpft (sonst brennt sie in der Mittagssonne weiß aus und blüht im Bloom), nachts voll
@@ -1058,13 +1148,15 @@ export class Ship {
         if (m.isMesh || (o as Points).isPoints || (o as Sprite).isSprite) { this.hiddenParts.push([o, o.visible]); o.visible = false; }
       });
       glowHub.removeOwner(this);
+      this.fxRig?.disarm();
     } else {
-      for (const [o, v] of this.hiddenParts) o.visible = v;
+      for (const [o, v] of this.hiddenParts) o.visible = v && !o.userData.cosHidden;
       this.hiddenParts = [];
+      this.fxRig?.arm();
       this.glowLights();
     }
   }
 
   /** Schiff aus der Szene nehmen und seinen Grafikspeicher freigeben */
-  dispose() { this.disposed = true; if (this.split && !this.split.ready) cancelShipSplit(this.split); glowHub.removeOwner(this); disposeObject(this.model.group); this.releaseGm(); }
+  dispose() { this.disposed = true; if (this.split && !this.split.ready) cancelShipSplit(this.split); this.fxRig?.dispose(); this.fxRig = null; glowHub.removeOwner(this); disposeObject(this.model.group); this.releaseGm(); }
 }

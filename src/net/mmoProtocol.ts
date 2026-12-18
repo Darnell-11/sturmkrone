@@ -93,6 +93,13 @@ export interface PlayerProfile {
   bot: boolean;
   /** 4.8B: echtes Aussehen der Figur (null = Figur aus dem Pool, z. B. Kapitäne des lokalen Shards) */
   app: AppearanceNet | null;
+  /**
+   * 4.9.8c-6: Endgame-Kosmetik des Flaggschiffs – Galionsfigur ('' = keine), Mythic-Gold-Fassung und Schiffs-Effekt ('' = keiner). Das Protokoll
+   * prüft nur die Form; welche Kennungen es gibt, entscheidet der Empfänger (`profileCosmetics` in data/shipCosmetics.ts).
+   */
+  figureheadId: string;
+  figureheadGold: boolean;
+  shipEffectId: string;
 }
 
 /**
@@ -466,7 +473,7 @@ export function newPlayerState(): PlayerState {
 }
 
 export function newProfile(id = ''): PlayerProfile {
-  return { id, name: 'Kapitän', level: 1, base: '', spec: '', role: '', classLabel: '', team: '', gearTier: 1, shipTier: 0, shipName: '', hullEvo: 1, sailEvo: 1, cannonEvo: 1, gender: 'm', look: 0, bot: false, app: null };
+  return { id, name: 'Kapitän', level: 1, base: '', spec: '', role: '', classLabel: '', team: '', gearTier: 1, shipTier: 0, shipName: '', hullEvo: 1, sailEvo: 1, cannonEvo: 1, gender: 'm', look: 0, bot: false, app: null, figureheadId: '', figureheadGold: false, shipEffectId: '' };
 }
 
 export function copyState(src: PlayerState, dst: PlayerState): PlayerState {
@@ -519,7 +526,15 @@ export function cleanProfile(raw: unknown): PlayerProfile | null {
     look: Math.round(num(raw.look, 0, 0, 2 ** 31)),
     bot: bool(raw.bot),
     app: cleanAppearance(raw.app),
+    figureheadId: cosId(raw.figureheadId),
+    figureheadGold: cosId(raw.figureheadId) !== '' && raw.figureheadGold === true,
+    shipEffectId: cosId(raw.shipEffectId),
   };
+}
+
+/** 4.9.8c-6: Kennung einer Kosmetik (Kleinbuchstaben und Unterstrich), sonst '' */
+function cosId(v: unknown): string {
+  return typeof v === 'string' && /^[a-z_]{1,32}$/.test(v) ? v : '';
 }
 
 const ENUM_RE = /^[a-z0-9_]{1,40}$/;

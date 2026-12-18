@@ -55,7 +55,7 @@ import { DynamicResolution } from './dynamicResolution';
 import { installShaderLogFilter } from './shaderLog';
 import { clamp01 } from '../core/mathUtil';
 import { PostChainCache } from './postChainCache';
-import { markShared } from './dispose';
+import { installShadowMapScrub, markShared } from './dispose';
 import { installShaderPool, singlePass, singlePassTree } from './shaderPool';
 import { shadowBand } from './lodBand';
 /** 4.93A-Fix: Gesichts-Kleinteile von Figuren weiter als so viele Meter von der Kamera werden nicht gezeichnet */
@@ -148,6 +148,8 @@ export class GameRenderer {
     installMorphDataRelease();
     // 4.93A-Fix: gemeinsamer Shader-Pool (ein Durchgang für durchscheinende doppelseitige Materialien, Schatten ohne Instanzfarben)
     installShaderPool();
+    // 4.9.8c-6 Leck-Sweep: kein Schattenwerfer hält eine freigegebene Farbtextur im Uniform des Tiefen-Materials fest
+    installShadowMapScrub();
     // Im veröffentlichten Spiel keine Shader-Prüfung beim ersten Gebrauch eines Programms (getProgramInfoLog wartet auf den Treiber: beim Tausch einer
     // frisch gestreamten Insel bis 13 ms am Stück). In der Entwicklung bleibt sie an.
     this.gl.debug.checkShaderErrors = !!import.meta.env?.DEV;

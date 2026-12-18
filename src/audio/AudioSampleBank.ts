@@ -768,6 +768,8 @@ export class AudioSampleBank {
     const c = this.ctx;
     if (!c || !this.armed || this.silent) return Promise.resolve(null);
     const k = this.key(file);
+    // 4.9.8c-6: prozedurale Klänge haben keine Datei – nie laden (sonst ein 404 je Versuch), nur angelegte Puffer gelten
+    if (file.startsWith('proc:')) return Promise.resolve(this.peekFile(file));
     const failed = this.failedAt.get(k);
     if (failed !== undefined && performance.now() - failed < 30000) return Promise.resolve(null);
     return assetPool.get<BufEntry>(k, async () => {
@@ -827,6 +829,25 @@ export class AudioSampleBank {
       let i = 0;
       const lane = (): Promise<void> => (i < ids.length ? this.load(ids[i++], scope).then(lane, lane) : Promise.resolve());
       return Promise.all([lane(), lane(), lane(), lane(), lane(), lane()]).then(() => undefined);
+    });
+  }
+
+  /**
+   * 4.9.8c-6: prozeduraler Klang (im Spiel aus Rauschen und Schwingungen berechnet: keine Datei, kein Laden, kein ElevenLabs). Legt einen
+   * Manifest-Eintrag mit der „Datei“ `proc:<id>` an und den Puffer angeheftet in den Pool (Bereich `audio:proc`); danach läuft er wie jeder
+   * andere Klang über `start`/`play` (Raum, Pause, Stimmen-Grenzen, Rückkehr ins Menü). Ohne Klang-Takt (vor der ersten Nutzeraktion,
+   * stumm) false – der Aufrufer versucht es später wieder.
+   */
+  registerProcedural(id: string, meta: { bus: BusId; gainDb: number; profile: RangeProfile; loop: boolean }, make: (ctx: BaseAudioContext) => AudioBuffer): Promise<boolean> {
+    if (!this.ctx || this.silent || !this.armed) return Promise.resolve(false);
+    return this.ensureManifest().then((m) => {
+      const c = this.ctx;
+      if (!m || !c) return false;
+      const file = `proc:${id}`;
+      const snd: BankSound = m.sounds[id] ?? (m.sounds[id] = { bus: meta.bus, gainDb: meta.gainDb, profile: meta.profile, loop: meta.loop, files: [file], dur: [0] });
+      if (this.peekFile(file)) return true;
+      return assetPool.get<BufEntry>(this.key(file), () => Promise.resolve(make(c)), { scope: 'audio:proc', pin: true, bytes: (b) => b.length * b.numberOfChannels * 4 })
+        .then((b) => { snd.dur = [b.duration]; return true; }, () => false);
     });
   }
 

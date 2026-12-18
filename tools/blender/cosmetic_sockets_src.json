@@ -1,0 +1,10 @@
+{
+ "_doc": "4.9.8c-6: Effekt-Sockets der Galionsfiguren aus den Rasteransichten (Spiel-Koordinaten der normierten Fregatten-Figur, x links der Figur, y oben). z löst resolve_cosmetic_sockets.py per Strahl von vorn (Oberfläche + 1,5 cm); 'tip' = höchster Punkt nahe (x, y) ohne Strahl.",
+ "storm_lion":       {"eyeL": [0.11, 1.22],  "eyeR": [-0.11, 1.22], "maw": [0.0, 0.92]},
+ "bone_kraken":      {"eyeL": [0.10, 0.55],  "eyeR": [-0.10, 0.55], "maw": [0.0, 0.28]},
+ "iron_valkyrie":    {"eyeL": [-0.05, 1.37], "eyeR": [-0.11, 1.37], "maw": [-0.79, 2.10], "tip": "maw"},
+ "ghost_siren":      {"eyeL": [-0.035, 1.12], "eyeR": [-0.105, 1.12], "maw": [-0.07, 1.04]},
+ "leviathan_skull":  {"eyeL": [0.21, 0.75],  "eyeR": [-0.25, 0.75], "maw": [0.0, 0.26]},
+ "obsidian_phoenix": {"eyeL": [0.04, 0.90],  "eyeR": [-0.10, 0.90], "maw": [-0.03, 0.85]},
+ "crowned_reaper":   {"eyeL": [-0.17, 0.83], "eyeR": [-0.25, 0.83], "maw": [-0.21, 0.73]}
+}

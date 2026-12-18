@@ -67,6 +67,7 @@ import type { Enemy } from '../entities/enemy';
 import { CombatOverlay } from '../ui/combatOverlay';
 import { BRANCHES, branchPoints, learnBlock, SK, type Branch } from '../data/skills';
 import { AMMO, SAIL_LEVELS, SHIP_CLASSES, type AmmoId, type ShipLook } from '../data/ships';
+import { FIGUREHEADS, SHIP_EFFECTS, cosmeticKey, emptyCosmetics, grantCosmetic, grantName, isFigureheadId, isShipEffectId, milestoneCosmetics, rollCosmetic, type CosmeticGrant, type CosmeticSource, type FigureheadCosmeticId, type ShipCosmeticsSave, type ShipEffectId } from '../data/shipCosmetics';
 import { BRANCH_FIELD, EVO_BRANCHES, EVO_MAX, applyShipPurchase, evoCost, evoEffectText, evoMaterial, evoStats, evoValue, evolutionOf, newShipEvolution, shipEvolutionTier, tierOf, tradeInRefund, type EvoBranch, type ShipEvolution } from '../data/shipEvolution';
 import { classCompareRows, evoCompareRows, evoPlan, withTier, type CompareRow, type YardInfo, type YardPick } from '../data/yardPreview';
 import type { YardView } from '../world/seaWorld';
@@ -336,7 +337,7 @@ export class Game {
   /** 4.8.1: Live-Zähler für den Startbildschirm (Server- oder Lokal-Shard), läuft die ganze Seite über */
   readonly online = new OnlineStatus(serverChoice(), mmoTabId());
   /** zuletzt gemeldeter Steckbrief (Vergleich ohne neue Zeichenketten) */
-  private readonly mmoKey = { level: -1, team: '', spec: '', ship: -1, gear: -1, name: '', look: -1 };
+  private readonly mmoKey = { level: -1, team: '', spec: '', ship: -1, gear: -1, name: '', look: -1, cos: '' };
   /** 4.8B: Beutewürfel-Fenster und laufende Nummer eigener Funde (Kennung je Würfel-Sitzung) */
   private lootUi!: LootRollWindow;
   private lootSeq = 0;
@@ -1697,6 +1698,7 @@ export class Game {
       this.grantXp(200 + l.lvl * 30, Math.round(l.ruhm * 0.1));
       this.overlay.showBanner(`Revanche gewonnen!`, `${l.n} gibt sich geschlagen · +${g} Gold`);
       this.dropTrinket('selten', 0.2);
+      this.cosmeticDrop('privateerBoss', 3600);
     } else {
       s.legends.push(id);
       s.progress.flags[`beat_${id}`] = s.meta.playTime;
@@ -1705,6 +1707,7 @@ export class Game {
       s.player.gold += g;
       this.grantTalentBonus(1);
       this.dropTrinket('episch', 0.1);
+      this.cosmeticDrop('privateerBoss', 4200);
       this.after(() => this.overlay.showCutin('Legende besiegt!', '#FFD166'), 400);
       this.overlay.showBanner(`${l.n} ist besiegt!`, `+${g.toLocaleString('de-DE')} Gold und ein Talentpunkt – du steigst in der Rangliste auf`);
       this.grantXp(300 + l.lvl * 40, Math.round(l.ruhm * 0.5));
@@ -2198,6 +2201,8 @@ export class Game {
       this.grantXp(r.xp, r.fame);
       s.progress.flags[`raidwon_${info.defId}`] = true;
       this.milestone(`raid_${info.defId}`);
+      // 4.9.8c-6: Raid-Endboss – Galionsfigur, Effekt oder Gold-Fassung (persönlicher Wurf)
+      this.cosmeticDrop('raidBoss', 5200);
       // Marine-Hauptquartier erobert: die Marine ist dein erbitterter Feind
       if (info.factionId === 'marine') s.progress.standing.marine = -100;
       // Persönliche Beute dieses Spielers (jeder Teilnehmer hat seinen eigenen Wurf) und die Besatzung der Insel
@@ -2379,6 +2384,9 @@ export class Game {
     }
     // 4.6G: je besiegtem Kaiser ein Stück der Kaiser-Regalia
     this.grantEndgame(6000);
+    // 4.9.8c-6: Kaiser-Kosmetik (Königsglut bzw. eine Gold-Fassung) und Meilensteine (erster Kaiser: Blitze, drei: Gekrönter Tod)
+    this.cosmeticDrop('kaiser', 9000);
+    this.grantMilestoneCosmetics(11800);
     // 4.8B: Gruppen-Bonus (zusätzliche Würfel-Beute, mehr Kapitäne = höhere Chance auf Episch/Legendär)
     this.groupBonusLoot(k.boss.name);
     audio.play('victory');
@@ -3268,6 +3276,7 @@ export class Game {
           this.grantXp(400 + ev.level * 30, 40 + ev.level);
           this.overlay.showBanner('Schatz-Galeone aufgebracht!', `+${fmtInt(gold)} Gold · ${shards} Relikt-Splitter · ${got}`);
           audio.play('treasure');
+          this.cosmeticDrop('treasure', 3400);
           if (this.playerRank >= 5) this.dropWarlord(0.35, 'Schatz-Galeone');
         } else if (ev.kind === 'blockade') {
           const gold = Math.round(800 * ev.dangerTier * this.goldMult(true));
@@ -3296,6 +3305,9 @@ export class Game {
           this.groupBonusLoot(bd.name);
           s.progress.flags[`weltboss_${ev.bossId}`] = true;
           this.milestone(`weltboss_${ev.bossId}`);
+          // 4.9.8c-6: Kosmetik der Quelle (Geister-Linienschiff, Orkan-Flaggschiff, Leviathan); sonst Chance auf eine Gold-Fassung
+          const cosSrc: CosmeticSource = ev.bossId === 'klabautermann' ? 'ghostFleet' : ev.bossId === 'leviathan' ? 'leviathan' : 'stormBoss';
+          if (!this.cosmeticDrop(cosSrc, 4600)) this.cosmeticDrop('worldBoss', 4600);
           audio.play('win');
           this.after(() => this.overlay.showCutin(`${bd.name} besiegt!`, '#9FE8FF'), 300);
           this.overlay.showBanner(`${bd.name} besiegt!`, `+${fmtInt(gold)} Gold · ${loot.seals.n} Boss-Siegel (${FACTIONS[loot.seals.power].name}) · ${loot.shards} Relikt-Splitter · Stufe-4-Beute${n.firstKill ? ' · Erster Sieg!' : ''}`);
@@ -3490,6 +3502,7 @@ export class Game {
         this.overlay.showBanner('Schatz geborgen!', `${ev.islandName}: +${fmtInt(gold)} Gold · ${shards} Relikt-Splitter`);
         // Ausrüstung: Seltenheit nach der Gefahr der Insel (nie über dem eigenen Rang, das regelt die Beute selbst)
         if (Math.random() < HUNT.gearChance) this.dropGear(ev.dangerTier >= 4 ? 'episch' : ev.dangerTier >= 2 ? 'selten' : 'gewoehnlich');
+        this.cosmeticDrop('treasure', 3400);
         this.questEvent({ type: 'treasure', island: ev.islandId ?? '' });
         break;
       }
@@ -3834,6 +3847,48 @@ export class Game {
     s.ship.look = look;
     this.world.setShip(s.ship.tier, look, s.ship.ammo, this.world.ship.hull / this.world.ship.maxHull, s.player.faction);
     this.persist();
+  }
+
+  /** 4.9.8c-6: Werft-Reiter „Deko & Galionsfigur“ – Besitz, Auswahl und ob das Schiff als Gold-Master steht (nur dort sichtbar) */
+  cosmeticsView(): { own: ShipCosmeticsSave; fig: FigureheadCosmeticId | null; gold: boolean; fx: ShipEffectId | null; gm: boolean; shipName: string } | null {
+    const s = this.save;
+    if (!s) return null;
+    const own = (s.ship.cosmetics ??= emptyCosmetics());
+    const l = s.ship.look;
+    const fig = isFigureheadId(l.fig) && own.figs.includes(l.fig) ? l.fig : null;
+    const fx = isShipEffectId(l.fx) && own.fx.includes(l.fx) ? l.fx : null;
+    return { own, fig, gold: !!fig && l.figGold === true && own.gold.includes(fig), fx, gm: this.world.ship.goldMaster, shipName: SHIP_CLASSES[s.ship.tier]?.n ?? '' };
+  }
+
+  /**
+   * 4.9.8c-6: Endgame-Kosmetik ausrüsten (`fig` = Galionsfigur oder null, `gold` = Gold-Fassung umschalten, `fx` = Effekt oder null). Nur Besessenes;
+   * das Schiff wird neu gebaut (die alte Figur und die alten Effekt-Träger geben ihren Grafikspeicher dabei sofort frei). Rückgabe: Meldung.
+   */
+  equipCosmetic(kind: 'fig' | 'gold' | 'fx', id: string | null): string {
+    const v = this.cosmeticsView();
+    const s = this.save;
+    if (!v || !s) return '';
+    const look: ShipLook = { ...s.ship.look };
+    if (kind === 'fig') {
+      if (id === null) { delete look.fig; delete look.figGold; }
+      else if (isFigureheadId(id) && v.own.figs.includes(id)) {
+        look.fig = id;
+        // die Gold-Fassung bleibt gewählt, wenn die neue Figur auch eine besitzt
+        if (v.gold && v.own.gold.includes(id)) look.figGold = true; else delete look.figGold;
+      } else return 'Diese Galionsfigur besitzt du noch nicht.';
+    } else if (kind === 'gold') {
+      if (!v.fig || !v.own.gold.includes(v.fig)) return 'Für diese Figur hast du keine Mythic-Gold-Fassung.';
+      if (v.gold) delete look.figGold; else look.figGold = true;
+    } else {
+      if (id === null) delete look.fx;
+      else if (isShipEffectId(id) && v.own.fx.includes(id)) look.fx = id;
+      else return 'Diesen Schiffs-Effekt besitzt du noch nicht.';
+    }
+    if (cosmeticKey(look) === cosmeticKey(s.ship.look)) return '';
+    this.shipyardLook(look);
+    if (kind === 'fx') return id ? `${SHIP_EFFECTS[id as ShipEffectId].name} entzündet.` : 'Schiffs-Effekt gelöscht.';
+    if (kind === 'gold') return look.figGold ? 'Mythic-Gold-Fassung angebracht.' : 'Basis-Fassung angebracht.';
+    return look.fig ? `${FIGUREHEADS[look.fig as FigureheadCosmeticId].name} angebracht.` : 'Galionsfigur abgenommen.';
   }
 
   /** Erbeutete Fraktions-Segel und Verzierungen (Raid-Beute, dauerhaft): Segelmuster, Wappen und Flagge der Macht bzw. Galionsfigur und Zierstreifen */
@@ -5660,6 +5715,42 @@ export class Game {
     return fresh;
   }
 
+  /**
+   * 4.9.8c-6: Endgame-Kosmetik aus einer Beutequelle (persönlicher Wurf, höchstens ein Stück je Ereignis, nie doppelt) – Meldung nach `delay` ms.
+   * Gibt den Gewinn zurück (null = nichts).
+   */
+  cosmeticDrop(src: CosmeticSource, delay = 3400, rnd: () => number = Math.random): CosmeticGrant | null {
+    const s = this.save;
+    if (!s) return null;
+    const own = (s.ship.cosmetics ??= emptyCosmetics());
+    const g = rollCosmetic(src, own, rnd(), rnd());
+    if (!g || !grantCosmetic(own, g)) return null;
+    this.announceCosmetic(g, delay);
+    this.persist();
+    return g;
+  }
+
+  /** 4.9.8c-6: Meilenstein-Kosmetik aus den Kaisersiegen (erster Sieg: Blitze, drei: Gekrönter Tod), auch rückwirkend beim Laden (`delay` 0 = still) */
+  grantMilestoneCosmetics(delay = 0): CosmeticGrant[] {
+    const s = this.save;
+    if (!s) return [];
+    const own = (s.ship.cosmetics ??= emptyCosmetics());
+    const fresh = milestoneCosmetics(this.talentSave().kaiserDefeated.length, own);
+    for (const g of fresh) grantCosmetic(own, g);
+    if (fresh.length && delay > 0) {
+      fresh.forEach((g, i) => this.announceCosmetic(g, delay + i * 2800));
+      this.persist();
+    }
+    return fresh;
+  }
+
+  private announceCosmetic(g: CosmeticGrant, delay: number) {
+    this.after(() => {
+      audio.play('treasure');
+      this.overlay.showBanner('Endgame-Kosmetik!', `${grantName(g)} · Werft → „Deko & Galionsfigur“`);
+    }, delay);
+  }
+
   performAscension(): string | null {
     const s = this.save;
     if (!s) return 'Kein Spielstand.';
@@ -6298,6 +6389,8 @@ export class Game {
     ensureGear(data.gear);
     // 4.6G: Endgame-Stücke, die der Stand schon verdient hat (Kaisersiege, Stufe 80+, Aufstieg), still in den Beutel
     this.grantEndgame(0);
+    // 4.9.8c-6: Meilenstein-Kosmetik rückwirkend (Stände mit Kaisersiegen aus der Zeit vor 4.9.8c-6)
+    this.grantMilestoneCosmetics(0);
     this.buffs = [];
     this.itemCd.clear();
     if (this.assets) this.world.setCharacters(this.assets, this.displayLook(data), this.activeStyle(data), this.overlay);
@@ -6866,9 +6959,11 @@ export class Game {
     const team = this.teamId() ?? '', spec = (c && classSpec(c)) ?? '', gear = WEAPONS[weaponEq(sv.gear)]?.tier ?? 1;
     // 4.8B: auch Aussehen, Ausrüstung und Klassen-Waffe (jede Änderung an der Spielfigur zählt `lookVersion` hoch)
     const lookV = this.world.lookVersion;
-    if (k.level !== sv.player.level || k.team !== team || k.spec !== spec || k.ship !== sv.ship.tier || k.gear !== gear || k.name !== sv.player.name || k.look !== lookV) {
+    // 4.9.8c-6: auch die Endgame-Kosmetik des Flaggschiffs (Galionsfigur, Gold-Fassung, Effekt)
+    const cos = cosmeticKey(sv.ship.look);
+    if (k.level !== sv.player.level || k.team !== team || k.spec !== spec || k.ship !== sv.ship.tier || k.gear !== gear || k.name !== sv.player.name || k.look !== lookV || k.cos !== cos) {
       const first = k.level < 0;
-      k.level = sv.player.level; k.team = team; k.spec = spec; k.ship = sv.ship.tier; k.gear = gear; k.name = sv.player.name; k.look = lookV;
+      k.level = sv.player.level; k.team = team; k.spec = spec; k.ship = sv.ship.tier; k.gear = gear; k.name = sv.player.name; k.look = lookV; k.cos = cos;
       if (!first) this.mmo.pushProfile();
     }
     this.refreshPartyUi();
@@ -6924,6 +7019,11 @@ export class Game {
     for (let i = 0; i < p.name.length; i++) h = Math.imul(h ^ p.name.charCodeAt(i), 16777619);
     prof.look = (h >>> 0) % 100000;
     prof.app = this.mmoAppearance();
+    // 4.9.8c-6: Endgame-Kosmetik des Flaggschiffs (der Spielstand führt nur Besessenes, `cleanCosmetics`)
+    const cl = s.ship.look;
+    prof.figureheadId = cl.fig ?? '';
+    prof.figureheadGold = !!cl.fig && cl.figGold === true;
+    prof.shipEffectId = cl.fx ?? '';
     return prof;
   }
 

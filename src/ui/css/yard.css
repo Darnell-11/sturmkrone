@@ -116,3 +116,7 @@
 .fleet-evo-row .meta { grid-column: 1 / -1; margin: 0; }
 .fleet-evo-row .mini { justify-self: start; text-align: left; white-space: normal; }
 @media (max-width: 560px) { .fleet-evo-row { grid-template-columns: 1fr; } }
+
+/* 4.9.8c-6: Reiter „Deko & Galionsfigur“ – gesperrte Stücke gedämpft und gestrichelt, die Beutequelle steht darunter */
+.deco-grid .pick-card.locked { opacity: 0.62; border-style: dashed; cursor: help; }
+.deco-grid .pick-card .src { font: 600 0.68rem/1.25 var(--font-text); color: var(--ink-dim); }

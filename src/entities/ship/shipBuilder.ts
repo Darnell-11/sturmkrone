@@ -46,6 +46,7 @@ import { deckTexture } from '../../render/shipTextures';
 import { makeSailUniforms, sailMaterial } from '../../render/flags';
 import { clothGeometry, clothMaterial, clothTextures, makeClothUniforms, pennantTextures, type ClothFlag, type FlagSpec } from '../../render/flagCloth';
 import { FIGUREHEAD_DEFS, FIGUREHEAD_SEAT, figureheadBounds, figureheadModel, figureheadScale } from '../../data/figureheads';
+import { CHANDELIER, chandelierHook, fitCosmetics, fitPalace, gmCoreNeeds, NO_COSMETICS, PALACE, RACK_HALF, rackBay, type PalaceSpot, type ShipCosmetic } from './cosmeticFit';
 import { buildFigurehead } from './figureheads';
 import { factionFlagTexture, sailHeraldry } from '../../render/heraldry';
 import { FACTIONS } from '../../data/factions';
@@ -134,6 +135,8 @@ export interface ShipModel {
   } | null;
   /** 4.9.8c-4 Gold-Master-Ausstattung (Meshy-Props an den Blender-Haltern): Laternen, Geschütze je Kanonen-Stufe, Steuerrad, Lichtpunkte */
   gmFit?: GmFitout | null;
+  /** 4.9.8c-6: Galionsfigur, Effekt-Träger und Speicherplan (nur Gold-Master mit Ausstattung) */
+  cosmetic?: ShipCosmetic | null;
   /** 4.9.8c-4: Mündungen der Buggeschütze (leer = keine; ohne Feld = alter Bugschuss am Steven) */
   bowMuzzles?: Vector3[];
 }
@@ -254,6 +257,11 @@ export const GLOW_WINDOW = markShared(new MeshBasicMaterial({ color: new Color(2
 export const CABIN_WINDOW = markShared(new MeshBasicMaterial({ color: new Color(0.8, 0.95, 1.2) }));
 export const GLOW_LAMP = markShared(new MeshBasicMaterial({ color: new Color(4, 2.4, 0.9) }));
 const GLOW_LAMPGLASS = markShared(new MeshBasicMaterial({ color: new Color(1.5, 0.95, 0.42) }));
+/** 4.9.8c-6: dunkler Teppich der Palast-Kajüte (Rollenfarben des vorhandenen Kajüten-Teppichs, gleiches Material) */
+const PALACE_RUG = { rug: '#2A1824', rugtrim: '#9C7A36' } as const;
+/** Höhe des Kajüten-Teppichs beim Maßstab 1 (Kriegstisch steht darauf) */
+const RUG_H = 0.02205;
+
 const PROP_GOLD = () => toon({ color: '#E3B04B', spec: 1, metalness: 1, roughness: 0.4, forge: 'messing' });
 
 function box(w: number, h: number, d: number): BufferGeometry {
@@ -370,8 +378,8 @@ class Occ {
 }
 
 /** Baut ein Schiff einer Klasse im eigenen Look. Bug zeigt nach +Z. */
-export function buildShip(c: ShipClass, look: ShipLook, hero = false, evo: ShipEvolution = neutralEvolution()): ShipModel {
-  const it = buildShipSteps(c, look, hero, evo);
+export function buildShip(c: ShipClass, look: ShipLook, hero = false, evo: ShipEvolution = neutralEvolution(), own = hero): ShipModel {
+  const it = buildShipSteps(c, look, hero, evo, own);
   for (;;) { const r = it.next(); if (r.done) return r.value; }
 }
 
@@ -399,7 +407,7 @@ export function shipDeckKit() {
   return deckKitCache;
 }
 
-export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo: ShipEvolution = neutralEvolution()): Generator<void, ShipModel> {
+export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo: ShipEvolution = neutralEvolution(), own = hero): Generator<void, ShipModel> {
   // Der Bau läuft rein aus (Klasse, Aussehen, Ausbaustufen): alle Anbauten kommen aus dem deterministischen Plan (data/shipVisuals.ts)
   const vis = shipVisual(c, evo);
   // je Schiff eigene Grundrissform (die Funktion lebt in den Hüllen von halfWidth und Kollision weiter)
@@ -498,9 +506,14 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const lidBase = Math.min(...lidYs.filter((y) => Number.isFinite(y)));
   const portLift = (i: number) => { const y = lidYs[i]; return y !== undefined && Number.isFinite(y) ? Math.max(0, Math.round((y - lidBase) * 1000) / 1000) : 0; };
   const gfit: GmFitout | null = gmFitOk && GL && gmAsset?.props ? fitGoldMaster({
-    klasse: c.id, props: gmAsset.props, GL, c, D, hullTier: evo.hullTier, cannonTier: evo.cannonTier, hero, lanternsOn: look.lanterns, group,
+    klasse: c.id, props: gmAsset.props, GL, c, D, hullTier: evo.hullTier, cannonTier: evo.cannonTier, hero, own, lanternsOn: look.lanterns, group,
     woodMat: darkWood, ironMat: IRON(), flameMat: GLOW_LAMP, lightDist: 60 * Math.min(1.6, 0.7 + sc * 0.4), portLift,
   }) : null;
+  // 4.9.8c-6: Kern-Ausstattung (Kanonen der Stufe, Wappen, Kajütenmöbel) und Endgame-Kosmetik auf Abruf; fehlende Modelle hängt das Schiff
+  // nach (`Ship.pumpLateProps`), Platz, Hindernisse und Mündungen stehen sofort
+  const gmCore = gfit ? gmCoreNeeds(c.id, evo).map(gfit.key) : [];
+  // Endgame-Kosmetik nur am Schiff des Spielers (Vorgabe: im Speicher liegt nur die ausgerüstete Galionsfigur samt ihren Effekt-Trägern)
+  const cosmetic: ShipCosmetic | null = gfit && gmp ? fitCosmetics(gfit, c.id, own ? look : NO_COSMETICS, hero, gmCore, group, gmp.near) : null;
   if (gfit) for (const b of gfit.blockers) block(b.cx, b.cz, b.hx, b.hz);
   const gold = toon({ color: '#E3B04B', spec: 0.9, forge: 'messing' });
   // Anbauten der Rumpf-Stufe (Flickbretter, Eisenbänder, Panzergürtel, Rammsporn): sitzen über `hullSideX` bündig auf der Bordwand, ohne Blocker und Reling zu berühren
@@ -1280,6 +1293,11 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   bowsprit.rotation.x = Math.PI / 2 - spr.tilt;
   bowsprit.position.set(0, spr.mid.y, spr.mid.z);
   group.add(bowsprit);
+  // 4.9.8c-6: Endpunkte der Lichtbögen (Sturmkrone-Blitze) – Mast-Topps in der Fall-Gruppe (fallen beim Mastbruch mit), Bugspriet-Spitze
+  if (cosmetic?.plan.fx) {
+    for (const mp of mastParts) { const tp = new Object3D(); tp.name = 'fx_tip'; tp.position.set(0, D + mp.h + mp.ext + 0.35, mp.z); mp.hold.add(tp); cosmetic.tips.push(tp); }
+    const st = new Object3D(); st.name = 'fx_tip'; st.userData.keep = true; st.position.set(0, spr.tip.y, spr.tip.z); group.add(st); cosmetic.tips.push(st);
+  }
   // Besansegel am Heck (Segel-Stufe 4 – 5): Gaffelsegel mit Baum und Gaffel hinter dem achtersten Mast, über dem Achterdeck (Kopfhöhe frei)
   // 4.9.8c-4 Gold-Master: kein Gaffelsegel (Baum und Tuch hingen 2,6 m über Achterdeck, Treppen und Steuer: Kamera und Kopf darin)
   if (sv.spanker && mastParts.length && !GL) {
@@ -1513,13 +1531,15 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // Alle Teile werden mit ihren Rollenfarben und der Ambient-Occlusion zu EINEM Netz zusammengefasst (ein Zeichenaufruf, keine Kontur).
   const cabinBlockers: Blocker[] = [];
   let cabinLight: LightAnchor | null = null;
-  const cabinProps: { table: { x: number; z: number } | null; shelves: { x: number; z: number; side: number }[] } = { table: null, shelves: [] };
+  const cabinProps: { table: { x: number; z: number } | null; shelves: { x: number; z: number; side: number }[]; palace: PalaceSpot[] } = { table: null, shelves: [], palace: [] };
+  // 4.9.8c-6: Palast-Möbel des eigenen Schiffs (Speicherplan steht schon fest): sie ersetzen Tafel, Anrichte, Waffenwand und Globus an ihrem Platz
+  const palSet = new Set<string>(gfit && cosmetic ? cosmetic.plan.palace : []);
   {
     const ROLE_HEX: Record<string, string> = { wood: '#8A5A30', darkwood: '#4A2E1A', brass: '#D9B24C', iron: '#3A3C40', paper: '#E8DCB8', cloth: '#7A1F1A', bedding: '#DCD4BC', leather: '#4A2E1C', book1: '#7A1A1A', book2: '#245234', book3: '#5A3A20', book4: '#28407A', globe: '#3A7390', rug: '#7A1F1A', rugtrim: '#C9A24E', velvet: '#6A1424', paint1: '#2F6A86', paint2: '#D6A868', steel: '#C4CAD2', glass: '#8FB8C6' };
     const geos: BufferGeometry[] = [];
     const m4 = new Matrix4(), qf = new Quaternion(), ef = new Euler(), pv = new Vector3(), sv = new Vector3(), rc = new Color();
     const flameGeos: BufferGeometry[] = [];
-    const furn = (name: string, x: number, z: number, yaw: number, s: number, hx = 0, hz = 0, y = 0) => {
+    const furn = (name: string, x: number, z: number, yaw: number, s: number, hx = 0, hz = 0, y = 0, tint?: Readonly<Record<string, string>>) => {
       const parts = archParts(name);
       if (!parts) return;
       m4.compose(pv.set(x, D + y, z), qf.setFromEuler(ef.set(0, yaw, 0)), sv.set(s, s, s));
@@ -1534,7 +1554,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         }
         const g = p.geo.clone().applyMatrix4(m4);
         const n = g.attributes.position.count, ao = g.attributes.color;
-        rc.set(ROLE_HEX[p.role] ?? '#8A5A30');
+        rc.set(tint?.[p.role] ?? ROLE_HEX[p.role] ?? '#8A5A30');
         const col = new Float32Array(n * 3);
         for (let i = 0; i < n; i++) { const k = ao ? ao.getX(i) : 1; col[i * 3] = rc.r * k; col[i * 3 + 1] = rc.g * k; col[i * 3 + 2] = rc.b * k; }
         g.deleteAttribute('color'); g.deleteAttribute('uv');
@@ -1645,7 +1665,16 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         // Anrichten mit Spiegel, Bücherregale, Waffenwände, Gemälde, Kajütenofen, Truhen und Kronleuchter ----
         const sc = Math.min(1.5, Math.max(1, castleH / 3.3));
         const grandR = R >= 12;
-        furn('kajuete_teppich', 0, zm + 0.1, 0, Math.min(2.1, (2 * wAt(zm) - 1.6) / 2.6, (R * 0.62) / 1.9));
+        // Palast: Maßstab der Möbel (Kajütenhöhe, höchstens 1,3), dunkler Teppich unter dem Kriegstisch (gleiches Material, andere Eckpunktfarben)
+        const pS = Math.min(1.3, sc);
+        const warRoom = palSet.has(PALACE.table);
+        // große Palast-Säle (R ≥ 12): Kriegstisch einen Balken weiter achtern, davor die lange Tafel mit Stühlen auf eigenem Teppich
+        const grandWar = grandR && warRoom && R >= 9;
+        const tz = zm + 0.2 - (grandWar ? 1.2 : 0);
+        const rugS = Math.min(2.1, (2 * wAt(tz) - 1.6) / 2.6, (R * 0.62) / 1.9);
+        furn('kajuete_teppich', 0, tz - 0.1, 0, rugS, 0, 0, 0, warRoom ? PALACE_RUG : undefined);
+        // Palast-Möbel stehen 2 mm über ihrer Fläche (Boden bzw. Teppich) und hängen 3 mm unter dem Balken: berühren, nie schneiden
+        const LIFT = 0.002;
         const ds = Math.min(1.3 * sc, (2 * wAt(zA + 0.6) - 2.0) / 1.7);
         const dz = zA + 0.43 * ds + 0.05;
         furn('kajuete_schreibtisch', 0, dz, 0, ds, 0.85 * ds, 0.43 * ds);
@@ -1654,8 +1683,29 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         const nb = Math.max(0, Math.floor((wAt(zA + 0.3) - 0.85 * ds - 0.15) / (1.4 * bs)));
         if (!GL) for (const sdn of [-1, 1]) for (let i = 0; i < nb; i++) furn('kajuete_fensterbank', sdn * (0.85 * ds + 0.12 + 0.7 * bs + i * 1.4 * bs), zA + 0.21 * bs + 0.035, 0, bs, 0.7 * bs, 0.21 * bs);
         // lange Tafel in der Raummitte (ab 9 m), sonst Kartentisch
-        const tz = zm + 0.2;
-        if (R >= 9) {
+        if (R >= 9 && warRoom) {
+          // Kriegstisch längs unter dem Kronleuchter (Mittelgang zu den Heckfenstern bleibt frei: Tischplatte 0,95 m, Aufbauten bis 1,3 m)
+          cabinProps.palace.push({ id: PALACE.table, x: 0, y: D + rugS * RUG_H + LIFT, z: tz, yaw: Math.PI / 2, s: pS, block: { cx: 0, cz: tz, hx: 0.68 * pS, hz: 1.05 * pS } });
+          const hook = palSet.has(PALACE.chandelier) ? chandelierHook(c.id, tz) : null;
+          if (hook) {
+            const cs = Math.min(CHANDELIER.sMax, Math.max(CHANDELIER.sMin, (hook.y - D - CHANDELIER.headroom) / CHANDELIER.height));
+            cabinProps.palace.push({ id: PALACE.chandelier, x: 0, y: hook.y - 0.003, z: hook.z, yaw: 0, s: cs });
+          }
+          if (grandWar) {
+            // Tafel: Platte ±1,62 × ts, Stühle an den Enden 0,32 × cs weiter, 0,7 m Gang zum Kriegstisch, 1,6 m frei vor der Tür
+            const front = tz + 1.05 * pS + 0.7, room = zB - 1.6 - front;
+            const ts = Math.min(1.25, (room / 2 - 0.1 - 0.016) / 1.924);
+            if (ts >= 0.75) {
+              const cs = ts * 0.95 + 0.05, half = 1.62 * ts + 0.32 * cs + 0.1, zt = front + half;
+              const r2 = Math.min(2.1, (2 * (half - 0.1) + 0.3) / 2.6), yT = r2 * RUG_H + 0.002;
+              furn('kajuete_teppich', 0, zt, Math.PI / 2, r2);
+              furn('kajuete_tafel', 0, zt, 0, ts, 0.56 * ts, 1.62 * ts, yT);
+              for (const sdn of [-1, 1]) for (const dzz of [-1.1, 0, 1.1]) furn('kajuete_stuhl', sdn * (0.55 * ts + 0.28 * cs), zt + dzz * ts, sdn > 0 ? -Math.PI / 2 : Math.PI / 2, cs, 0.25 * cs, 0.25 * cs, yT);
+              furn('kajuete_stuhl', 0, zt - (1.6 * ts + 0.32 * cs), 0, cs, 0.26 * cs, 0.25 * cs, yT);
+              furn('kajuete_stuhl', 0, zt + (1.6 * ts + 0.32 * cs), Math.PI, cs, 0.26 * cs, 0.25 * cs, yT);
+            }
+          }
+        } else if (R >= 9) {
           const ts = Math.min(1.25, 0.55 + (R - 8) * 0.15), cs = ts * 0.95 + 0.05;
           furn('kajuete_tafel', 0, tz, 0, ts, 0.56 * ts, 1.62 * ts);
           for (const sdn of [-1, 1]) for (const dzz of [-1.1, 0, 1.1]) furn('kajuete_stuhl', sdn * (0.55 * ts + 0.28 * cs), tz + dzz * ts, sdn > 0 ? -Math.PI / 2 : Math.PI / 2, cs, 0.25 * cs, 0.25 * cs);
@@ -1670,22 +1720,41 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
           furn('kajuete_stuhl', 0.25 * wAt(zm) + 0.3 * kt, zm + 0.2 - 0.72 * kt, 0, kt * 0.95, 0.24 * kt, 0.23 * kt);
         }
         const sr = sc * 0.9, as = sc * 0.9;
-        const zr1 = zA + 0.2 * R + 0.3;
+        const zr1 = zA + 0.2 * R + 0.3, zw = zr1 + 1.3 * sr + 0.2, zan = zm + 0.1 + (R >= 9 ? 0.1 * R : 0.05 * R);
         // Backbordwand: Regale, Anrichte mit Spiegel, Himmelbett vorn
         if (gfit) cabinProps.shelves.push({ x: -(wAt(zr1) - 0.02), z: zr1, side: -1 });
         else furn('kajuete_regal', -(wAt(zr1) - 0.19 * sr - 0.02), zr1, Math.PI / 2, sr, 0.19 * sr, 0.5 * sr);
         if (R >= 9) furn('kajuete_regal', -(wAt(zr1 + 1.02 * sr) - 0.19 * sr - 0.02), zr1 + 1.02 * sr, Math.PI / 2, sr, 0.19 * sr, 0.5 * sr);
         const za2 = zm + 0.1 + (R >= 9 ? 0.1 * R : 0.05 * R);
-        furn('kajuete_anrichte', -(wAt(za2) - 0.28 * as - 0.02), za2, Math.PI / 2, as, 0.28 * as, 0.85 * as);
+        if (palSet.has(PALACE.throne)) {
+          // Thronstuhl an der Backbordwand statt der Anrichte, Blick über den Raum (nie auf der Mittellinie vor den Heckfenstern)
+          // große Kajüten: hinter der zweiten Waffenwand (Backbord, zw + 2,2; Breite ±0,6 × sc) bleiben
+          const thz = grandR ? Math.max(za2, zw + 2.2 + 0.62 * sc + 0.1 + 0.39 * pS) : za2;
+          const tx = -(wAt(thz) - 0.39 * pS - 0.08);
+          cabinProps.palace.push({ id: PALACE.throne, x: tx, y: D + LIFT, z: thz, yaw: Math.PI / 2, s: pS, block: { cx: tx, cz: thz, hx: 0.38 * pS, hz: 0.37 * pS } });
+        } else furn('kajuete_anrichte', -(wAt(za2) - 0.28 * as - 0.02), za2, Math.PI / 2, as, 0.28 * as, 0.85 * as);
         const bb = sc * 0.95, bz = zB - 0.45 - 1.05 * bb;
         furn('kajuete_himmelbett', -(wAt(bz) - 0.75 * bb - 0.04), bz, 0, bb, 0.75 * bb, 1.05 * bb);
         // Steuerbordwand: Globus, Regal, Waffenwand, Anrichte, Truhen mit Gemälde, Ofen vorn
-        furn('kajuete_globus', wAt(zA + 1.7) - 0.5, zA + 1.7, 0, Math.min(1.25, sc), 0.3 * sc, 0.3 * sc);
+        if (palSet.has(PALACE.globe)) {
+          // Globus in der Heck-Ecke zwischen Heckwand und Bücherregal (Regal-Tiefe 0,54 m ab zr1)
+          const gz = (zA + 0.2 + zr1 - 0.54) / 2, gx = wAt(gz) - 0.44 * pS - 0.14;
+          cabinProps.palace.push({ id: PALACE.globe, x: gx, y: D + LIFT, z: gz, yaw: -Math.PI / 4, s: pS, block: { cx: gx, cz: gz, hx: 0.42 * pS, hz: 0.42 * pS } });
+        } else furn('kajuete_globus', wAt(zA + 1.7) - 0.5, zA + 1.7, 0, Math.min(1.25, sc), 0.3 * sc, 0.3 * sc);
         if (gfit) cabinProps.shelves.push({ x: wAt(zr1) - 0.02, z: zr1, side: 1 });
         else furn('kajuete_regal', wAt(zr1) - 0.19 * sr - 0.02, zr1, -Math.PI / 2, sr, 0.19 * sr, 0.5 * sr);
-        const zw = zr1 + 1.3 * sr + 0.2;
-        furn('kajuete_waffenwand', wAt(zw) - 0.03, zw, -Math.PI / 2, sc, 0, 0, 1.05 * sc);
-        const zan = zm + 0.1 + (R >= 9 ? 0.1 * R : 0.05 * R);
+        if (palSet.has(PALACE.rack)) {
+          // Waffenständer an der Steuerbordwand, eingepasst in ein Wandfeld des Gold-Master-Modells: zwischen zwei Pilastern
+          // (alle 1,2 m ab zB − 0,45, Kapitell ±0,15), zwischen Bücherregal (zr1 ± 0,55) und Anrichte, über der Stuhlleiste
+          // (D + 1,03 ± 0,035) und entlang der Wandsehne gedreht (Rückplatte z = 0 an der Wand, Breite ±0,457, Höhe ±0,75)
+          const rk = rackBay(zB, zr1 + 0.6, zan - 0.85 * as - 0.05, zw);
+          if (rk) {
+            const rs = Math.min(pS, rk.len / (2 * RACK_HALF));
+            const z0 = rk.z - RACK_HALF * rs, z1 = rk.z + RACK_HALF * rs, x0 = wAt(z0), x1 = wAt(z1);
+            const rx = (x0 + x1) / 2 - 0.012, ry = D + 1.08 + 0.75 * rs;
+            cabinProps.palace.push({ id: PALACE.rack, x: rx, y: ry, z: rk.z, yaw: -Math.PI / 2 + Math.atan2(x1 - x0, z1 - z0), s: rs, block: { cx: rx - 0.115 * rs, cz: rk.z, hx: 0.13 * rs, hz: 0.46 * rs } });
+          }
+        } else furn('kajuete_waffenwand', wAt(zw) - 0.03, zw, -Math.PI / 2, sc, 0, 0, 1.05 * sc);
         furn('kajuete_anrichte', wAt(zan) - 0.28 * as - 0.02, zan, -Math.PI / 2, as, 0.28 * as, 0.85 * as);
         furn('kajuete_ofen', wAt(zB - 0.8) - 0.42 * sc, zB - 0.8, 0, sc * 0.95, 0.34 * sc, 0.34 * sc);
         for (let i = 0; i < 2; i++) {
@@ -1818,7 +1887,12 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         keepExtra.push(ff);
       }
     }
-    if (gfit && gmAsset?.props) cabinBlockers.push(...fitCabinProps(gfit, gmAsset.props, group, D, cabinProps.table, cabinProps.shelves));
+    if (gfit) cabinBlockers.push(...fitCabinProps(gfit, group, D, cabinProps.table, cabinProps.shelves));
+    if (gfit && cabinProps.palace.length) {
+      const pal = fitPalace(gfit, group, cabinProps.palace, GLOW_LAMP);
+      cabinBlockers.push(...pal.blockers);
+      lanterns.push(...pal.glows);
+    }
   }
 
   yield;
@@ -2303,7 +2377,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   interior?.traverse((o) => { if ((o as Mesh).isMesh) keepSet.add(o as Mesh); });
   wheel.traverse((o) => { if ((o as Mesh).isMesh) keepSet.add(o as Mesh); });
   // 4.9.8c-4: Prop-Kopien teilen Geometrie mit ihren Vorlagen – nie verschmelzen (das gäbe die Vorlage frei)
-  if (gfit) for (const r of gfit.roots) r.traverse((o) => { if ((o as Mesh).isMesh) keepSet.add(o as Mesh); });
+  if (gfit) for (const r of [...gfit.roots, ...gfit.free]) r.traverse((o) => { if ((o as Mesh).isMesh) keepSet.add(o as Mesh); });
   // jeder obere Mastteil wird für sich verschmolzen (wenige Zeichenaufrufe) und bleibt als Gruppe beweglich
   for (const m of mastParts) yield* mergeStaticSteps(m.up, keepSet);
   // Deck-Drehbassen (Kanonen-Stufe ≥ 4) auf der Reling zwischen Achterdeck und Vorderkastell: die Halter stehen auf der Reling-Oberkante (über Fässern und
@@ -2362,7 +2436,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   if (gmp) for (const m of [...gmp.interior, ...gmp.far]) m.castShadow = false;
   yield;
   yield* addOutlinesSteps(group);
-  return { group, hull, sails, muzzlesL, muzzlesR, lanterns, windows, flag, flags: clothFlags, deckY: D, helm, wheel, quarter: GL ? { ...GL.quarter, stairX: GL.quarter.stairX.slice(), cabin: { ...GL.quarter.cabin } } : { z0: castleZ0, z1: castleZ1, top: topY, stairX, stairW, stairLen, flare, doorHalf: doorWC / 2, cabin: { zA, zB } }, cabinRoof: topGroup, cabinLight, fore, masts: mastParts.map((m) => ({ up: m.up, z: m.z, pivotY: m.pivotY, pivotZ: m.pivotZ })), rigging, blockers, halfWidth, deckMat, deckBase, lights, railParts, swivels, evoKey: vis.key, lower: lowerDeck, testHull: testView, entry: GL ? { ...GL.entry } : null, gm: gmp ? { near: gfit ? [...gmp.near, ...gfit.roots, ...(gfit.wheel ? [gfit.wheel] : [])] : gmp.near, far: gmp.far, lodNear: GM_LOD.near, lodFar: GM_LOD.far, wood: gmp.hull.material as Material, iron: gmp.iron, pumpLever: gmp.pumpLever, pumpLevers: gmp.pumpLevers, tools: gmp.tools } : null, gmFit: gfit, bowMuzzles: gfit ? gfit.bowMuzzles : undefined };
+  return { group, hull, sails, muzzlesL, muzzlesR, lanterns, windows, flag, flags: clothFlags, deckY: D, helm, wheel, quarter: GL ? { ...GL.quarter, stairX: GL.quarter.stairX.slice(), cabin: { ...GL.quarter.cabin } } : { z0: castleZ0, z1: castleZ1, top: topY, stairX, stairW, stairLen, flare, doorHalf: doorWC / 2, cabin: { zA, zB } }, cabinRoof: topGroup, cabinLight, fore, masts: mastParts.map((m) => ({ up: m.up, z: m.z, pivotY: m.pivotY, pivotZ: m.pivotZ })), rigging, blockers, halfWidth, deckMat, deckBase, lights, railParts, swivels, evoKey: vis.key, lower: lowerDeck, testHull: testView, entry: GL ? { ...GL.entry } : null, gm: gmp ? { near: gfit ? [...gmp.near, ...gfit.roots, ...(gfit.wheel ? [gfit.wheel] : [])] : gmp.near, far: gmp.far, lodNear: GM_LOD.near, lodFar: GM_LOD.far, wood: gmp.hull.material as Material, iron: gmp.iron, pumpLever: gmp.pumpLever, pumpLevers: gmp.pumpLevers, tools: gmp.tools } : null, gmFit: gfit, bowMuzzles: gfit ? gfit.bowMuzzles : undefined, cosmetic };
 }
 
 /** Feste Teile pro Material zu einem Mesh zusammenfassen (weniger Zeichenaufrufe); gibt alle 24 Teile und nach jedem Material ab */
@@ -2396,6 +2470,6 @@ function* mergeStaticSteps(group: Group, keep: Set<Mesh>, skip: Group[] = []): G
     group.add(new Mesh(merged, b.mat));
     yield;
   }
-  // Leere Gruppen (Steuerrad, Galionsfigur) aufräumen
-  for (const c of [...group.children]) if (!(c as Mesh).isMesh && !(c as PointLight).isLight && !(c as LightAnchor).isLightAnchor && c.children.length === 0 && !(c as LineSegments).isLineSegments) c.removeFromParent();
+  // Leere Gruppen (Steuerrad, Galionsfigur) aufräumen; 4.9.8c-6: Effekt-Anker (`userData.keep`) bleiben
+  for (const c of [...group.children]) if (!(c as Mesh).isMesh && !(c as PointLight).isLight && !(c as LightAnchor).isLightAnchor && c.children.length === 0 && !(c as LineSegments).isLineSegments && !c.userData.keep) c.removeFromParent();
 }

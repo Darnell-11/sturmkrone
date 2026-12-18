@@ -15,7 +15,7 @@
 //     vorhandene Materialien gleicher Art (ein Material je Schlüssel) bzw. über `registerWarm` an die Vorwärm-Stufe.
 // Rein bis auf three.js-Typen; keine Speicheranforderung je Bild.
 import { DoubleSide, InstancedMesh, Material, type InstancedBufferAttribute, type MeshDepthMaterial, type Object3D } from 'three';
-import { markShared } from './dispose';
+import { markShared, scrubShadowMap } from './dispose';
 
 /**
  * Höchstzahl der Shader-Programme (Start, Vorschau, Kampf). 4.9.5b: 167 (Nutzer-Vorgabe) – gemessen über den ganzen Einstieg
@@ -89,7 +89,9 @@ export function installShaderPool() {
     this.instanceColor = null;
     shaderPoolStats.shadowStrips++;
   };
-  ip.onAfterShadow = function (this: InstancedMesh & ShadowStrip) {
+  ip.onAfterShadow = function (this: InstancedMesh & ShadowStrip, r, o, cam, sc, g, depth, gr) {
+    // 4.9.8c-6: auch Instanz-Netze leeren den Karten-Uniform des Tiefen-Materials (zentraler Schutz, siehe `installShadowMapScrub`)
+    scrubShadowMap.call(this, r, o, cam, sc, g, depth, gr);
     const c = this.__skCol;
     if (!c) return;
     this.instanceColor = c;

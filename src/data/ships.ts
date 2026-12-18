@@ -87,6 +87,13 @@ export interface ShipLook {
    * und Goldbeschläge (PBR-Oberflächen aus `graphics/pbrMaterialForge.ts`, `FLAGSHIP_FINISH`). Nie in der Werft wählbar.
    */
   regal?: 'krone';
+  /**
+   * 4.9.8c-6: Endgame-Kosmetik (data/shipCosmetics.ts) – Galionsfigur (`fig`, Gold-Fassung `figGold`) und Schiffs-Effekt (`fx`). Nur an
+   * Gold-Master-Schiffen sichtbar; fehlt = keine. Besitz prüft `cleanCosmetics` beim Laden.
+   */
+  fig?: string;
+  figGold?: boolean;
+  fx?: string;
 }
 
 export const DEFAULT_SHIP_LOOK = (faction: 'pirat' | 'marine'): ShipLook => faction === 'pirat'
