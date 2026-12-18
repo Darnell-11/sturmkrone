@@ -10,7 +10,7 @@
 // - **Auswahl:** `cycleTarget` (Tab / Umschalt+Tab / rechter Stick / Ziel-Knopf) und `pickTarget` (Mausklick / Antippen) arbeiten auf einer
 //   vorab angelegten Liste von `TargetCandidate`s, die die Welt füllt (world/targetLockLive.ts).
 // - **Ziel-Fenster:** `frameView` baut aus einem Kandidaten die Anzeige (Name, „Stufe X“, Macht mit Wappenfarbe, Kategorie, Leben, Haltung).
-// - **Zielhilfe:** `aimYaw` und `broadsideSide` richten Kampfkünste, Offiziers-Assists und Breitseiten auf das Ziel aus, wenn es in Reichweite ist.
+// - **Zielhilfe:** `aimYaw` und `broadsideSide` richten Kampfkünste und Breitseiten auf das Ziel aus, wenn es in Reichweite ist.
 
 /** Was ein Ziel ist (bestimmt Ring-Größe, Kategorie und welche Zielhilfe greift) */
 export type TargetKind = 'fighter' | 'elite' | 'boss' | 'ship' | 'officer' | 'troop' | 'npc' | 'player';

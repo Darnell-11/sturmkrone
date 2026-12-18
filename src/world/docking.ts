@@ -354,7 +354,7 @@ export interface DeckModelLike {
   entry?: { z: number; half: number } | null;
 }
 
-/** Hauptdeck-Arbeitsbereich (Schiffs-z): hinter dem Achterdeck-Aufgang bis vor das Vorderkastell – derselbe Bereich wie in `CrewAboard` */
+/** Hauptdeck-Arbeitsbereich (Schiffs-z): hinter dem Achterdeck-Aufgang bis vor das Vorderkastell */
 export function mainDeckRange(m: DeckModelLike, L: number): { lo: number; hi: number } {
   return { lo: m.quarter ? m.quarter.z1 + m.quarter.stairLen + 1.0 : -L / 2 + L * 0.28, hi: m.fore ? m.fore.z0 - m.fore.stairLen - 1.0 : L * 0.4 };
 }

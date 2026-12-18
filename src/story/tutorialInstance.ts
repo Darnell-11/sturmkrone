@@ -101,7 +101,7 @@ export const beyondLeash = (x: number, z: number, cx: number, cz: number): boole
 export const isTutorialQuest = (id: string): boolean => (TUTORIAL_QUESTS as readonly string[]).includes(id);
 
 /**
- * Endstand der Einführung, den „Überspringen“ und alte Stände brauchen: Stufe, erste Waffe, Schaluppe, Start-Crew. Liefert nur Zahlen –
- * das Spiel wendet sie an (Erfahrung, Ausrüstung, Schiff, Crew).
+ * Endstand der Einführung, den „Überspringen“ und alte Stände brauchen: Stufe, erste Waffe, Schaluppe, Dankesgold. Liefert nur Zahlen –
+ * das Spiel wendet sie an (Erfahrung, Ausrüstung, Schiff, Gold).
  */
-export const TUTORIAL_END = { level: TUTORIAL.level3, crew: TUTORIAL.starterCrew, gold: TUTORIAL.thanksGold } as const;
+export const TUTORIAL_END = { level: TUTORIAL.level3, gold: TUTORIAL.thanksGold } as const;

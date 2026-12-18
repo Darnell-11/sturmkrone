@@ -4,7 +4,12 @@ import { SaveManager } from '../src/core/save/saveManager';
 import { migrateSave, MIGRATIONS } from '../src/core/save/migrations';
 import { createSave, SAVE_VERSION } from '../src/core/save/types';
 import { LEGACY_KEY } from '../src/core/save/legacy';
-import { activeParty, ensureCrewState, savedPools } from '../src/core/crewRoster';
+import { playerUpkeepInput, upkeepOf } from '../src/core/economyEngine';
+import { UPKEEP } from '../src/data/economy';
+import { evolutionOf, shipEvolutionTier } from '../src/data/shipEvolution';
+import { emptyFleet, fleetUpkeepList } from '../src/data/playerFleet';
+import { QUESTS } from '../src/data/quests';
+import { QuestSystem } from '../src/story/questSystem';
 
 const V = '2.0.0-test';
 
@@ -177,64 +182,78 @@ describe('Spielstände', () => {
     expect(r.data.gear.head).toBe('kopftuch');
   });
 
-  describe('Zwei-Stufen-Crew (abwärtskompatibel, optionale Felder)', () => {
-    it('ein alter Stand ohne troops/officerSlots/crewPools lädt ohne Fehler und ohne Versionssprung', () => {
-      const old = createSave('Fynn', 'pirat', V) as Record<string, any>;
-      delete old.crew.troops; delete old.crew.officerSlots; delete old.ship.crewPools;
-      old.ship.crew = 0.6; old.crew = { hired: ['cook', 'nav'], party: ['cook', 'nav'], loyalty: { cook: 10 } };
-      const r = migrateSave(old, V);
+  describe('4.9.8d: Crew entfernt – alte Stände mit Crew laden, die Crew-Felder bleiben liegen und wirken nicht mehr', () => {
+    /** Stand aus 4.9.8c (Version 27) mit voller Crew: Offiziere, Trupp, Treue, Massentruppen, Pools */
+    const crewSave = (): Record<string, any> => {
+      const old = createSave('Hanne', 'pirat', V) as Record<string, any>;
+      old.version = 27;
+      old.ship.tier = 6; old.ship.owned = [0, 3, 6];
+      old.ship.crew = 0.8; old.ship.crewPools = { matrosen: 0.8, truppen: 0.5 };
+      old.crew = { hired: ['nav', 'cook', 'gun', 'look', 'bruno', 'cat'], party: ['nav', 'gun', 'look', 'bruno'], loyalty: { nav: 100, cook: 40 }, troops: { schwert: 40, musketier: 25 }, officerSlots: 5 };
+      old.player.gold = 777;
+      return old;
+    };
+
+    it('migrateSave: lädt ohne Fehler auf die aktuelle Version, die Crew-Felder bleiben unverändert erhalten', () => {
+      const old = crewSave();
+      const r = migrateSave(JSON.parse(JSON.stringify(old)), V);
       if (!r.ok) throw new Error(r.error);
+      expect(r.migratedFrom).toBe(27);
       expect(r.data.version).toBe(SAVE_VERSION);
-      expect(r.data.crew.party).toEqual(['cook', 'nav']);
-      expect(r.data.crew.troops).toBeUndefined();
-      // Helfer füllen auf, ohne etwas zu löschen
-      const roster = ensureCrewState(r.data.crew, 6);
-      expect(roster).toEqual({});
-      expect(r.data.crew.troops).toEqual({});
-      expect(r.data.crew.officerSlots).toBe(5);
-      expect(r.data.crew.party).toEqual(['cook', 'nav']);
-      // Seeleute-Anteil kommt aus dem alten Feld `crew`, Truppen sind leer
-      expect(savedPools(r.data.ship, roster, 6)).toEqual({ matrosen: 0.6, truppen: 0 });
+      expect(SAVE_VERSION).toBe(28);
+      expect(r.data.crew).toEqual(old.crew);
+      expect(r.data.ship.crew).toBe(0.8);
+      expect(r.data.ship.crewPools).toEqual({ matrosen: 0.8, truppen: 0.5 });
+      expect(r.data.player.gold).toBe(777);
+      // ein zweites Laden ändert nichts mehr
+      const again = migrateSave(JSON.parse(JSON.stringify(r.data)), V);
+      if (!again.ok) throw new Error(again.error);
+      expect(again.migratedFrom).toBeNull();
+      expect(again.data.crew).toEqual(old.crew);
     });
 
-    it('neue Felder überleben Speichern und Laden', () => {
-      const m = new SaveManager(new MemoryStore(), V);
-      const s = createSave('Ada', 'marine', V);
-      s.ship.tier = 6;
-      s.crew.troops = { schwert: 40, musketier: 25 };
-      s.crew.officerSlots = 5;
-      s.ship.crewPools = { matrosen: 0.75, truppen: 0.65 };
-      expect(m.save(1, s)).toBe(true);
-      const d = m.load(1).data!;
-      expect(d.crew.troops).toEqual({ schwert: 40, musketier: 25 });
-      expect(d.crew.officerSlots).toBe(5);
-      expect(d.ship.crewPools).toEqual({ matrosen: 0.75, truppen: 0.65 });
-      expect(savedPools(d.ship, ensureCrewState(d.crew, 6), 6)).toEqual({ matrosen: 0.75, truppen: 0.65 });
+    it('Unterhalt (der Spielweg, der die Crew früher bezahlte): nur Schiff und Flotte – Offiziere, Seeleute und Truppen kosten nichts', () => {
+      const r = migrateSave(crewSave(), V);
+      if (!r.ok) throw new Error(r.error);
+      const d = r.data;
+      const evoTier = shipEvolutionTier(evolutionOf(d.ship, d.ship.tier));
+      const input = playerUpkeepInput(d.ship.tier, evoTier, fleetUpkeepList(d.fleet ?? emptyFleet()));
+      expect(input.seamen).toBe(0);
+      expect(input.troops).toBe(0);
+      expect(input.officers).toBe(0);
+      const u = upkeepOf(input);
+      expect(u.seamen + u.troops + u.officers).toBe(0);
+      expect(u.daily).toBeCloseTo(u.hull + u.fleet, 9);
+      // derselbe Unterhalt wie ein Stand ohne jede Crew
+      const bare = crewSave();
+      bare.crew = { hired: [], party: [], loyalty: {} };
+      delete bare.ship.crewPools;
+      const rb = migrateSave(bare, V);
+      if (!rb.ok) throw new Error(rb.error);
+      const ub = upkeepOf(playerUpkeepInput(rb.data.ship.tier, shipEvolutionTier(evolutionOf(rb.data.ship, rb.data.ship.tier)), fleetUpkeepList(rb.data.fleet ?? emptyFleet())));
+      expect(u.daily).toBeCloseTo(ub.daily, 9);
+      expect(u.hull).toBeCloseTo(UPKEEP.hull[6], 9);
     });
 
-    it('Unsinn im Bestand wird bereinigt, auf Schiffen ohne Truppenplätze ruht er (nichts geht verloren)', () => {
-      const s = createSave('Ole', 'pirat', V);
-      s.crew.troops = { schwert: 30, quatsch: 99, musketier: -5 } as Record<string, number>;
-      expect(ensureCrewState(s.crew, 2)).toEqual({});           // Korvette-Klasse: keine Truppenplätze
-      expect(s.crew.troops).toEqual({ schwert: 30 });            // …aber der Bestand bleibt erhalten
-      expect(ensureCrewState(s.crew, 6)).toEqual({ schwert: 30 });
-      s.crew.troops = { schwert: 400 };
-      expect(ensureCrewState(s.crew, 6)).toEqual({ schwert: 100 }); // auf die Kapazität gekappt
-    });
-
-    it('Reserve-Offiziere bleiben beim Wechsel auf ein kleineres Schiff erhalten', () => {
-      const party = ['a', 'b', 'c', 'd', 'e'];
-      expect(activeParty(party, 6)).toEqual(party);
-      expect(activeParty(party, 0)).toEqual(['a', 'b']);
-      expect(party).toHaveLength(5);
-    });
-
-    it('kaputte Pool-Werte fallen auf den alten Wert zurück', () => {
-      const s = createSave('Kai', 'pirat', V);
-      s.ship.crew = 0.4; s.ship.crewPools = { matrosen: Number.NaN, truppen: 3 };
-      expect(savedPools(s.ship, {}, 6).matrosen).toBe(0.4);
-      s.ship.crewPools = { matrosen: 7 };
-      expect(savedPools(s.ship, {}, 6).matrosen).toBe(1);
+    it('Einführung: wer beim alten Schritt „Crew anheuern“ (t4) speicherte, steht nach dem Laden am Steuer-Schritt; spätere Schritte rücken nach', () => {
+      const at = (step: number) => {
+        const old = crewSave();
+        old.progress.quests = [{ id: 't4', step, count: 0 }];
+        const r = migrateSave(old, V);
+        if (!r.ok) throw new Error(r.error);
+        const qs = new QuestSystem(r.data.progress, 'pirat', { completed: () => {}, advanced: () => {} });
+        return { q: r.data.progress.quests[0], step: qs.step('t4') };
+      };
+      const t4 = QUESTS.find((q) => q.id === 't4')!;
+      expect(t4.steps.map((s) => (s.type === 'act' ? `act:${s.act}` : s.type))).toEqual(['talk', 'act:helm', 'sink']);
+      // alt: 0 Ilse, 1 Anheuern, 2 Steuer, 3 Spähboot
+      expect(at(0).step).toMatchObject({ type: 'talk', npc: 'ilse' });
+      expect(at(1).q.step).toBe(1);
+      expect(at(1).step).toMatchObject({ type: 'act', act: 'helm' });
+      expect(at(2).q.step).toBe(1);
+      expect(at(2).step).toMatchObject({ type: 'act', act: 'helm' });
+      expect(at(3).q.step).toBe(2);
+      expect(at(3).step).toMatchObject({ type: 'sink' });
     });
   });
 });

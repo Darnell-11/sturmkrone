@@ -295,8 +295,8 @@ describe('Zielhilfe auf das angewählte Ziel', () => {
     expect(naval).toMatch(/const at = this\.aimTarget;[\s\S]{0,220}broadsideSide\(/);
     expect(naval).toMatch(/bowShot[\s\S]{0,500}this\.aimTarget/);
     const sea = readFileSync('src/world/seaWorld.ts', 'utf8');
-    // Offiziers-Assists nehmen das angewählte Feind-Ziel als Mitte
-    expect(sea).toMatch(/lock: \(\) => \{[\s\S]{0,400}t\.sel\.relation === 'hostile'/);
+    // 4.9.8d: die Offiziers-Assists (nahmen das angewählte Ziel als Mitte) sind mit der Crew entfernt
+    expect(sea).not.toMatch(/officerAssist|assistHit/);
   });
 
   it('Tasten: Tab = nächstes Ziel, Umschalt+Tab = voriges, rechter Stick-Klick am Gamepad, Ziel-Knopf am Handy (zu Fuß und auf See)', () => {

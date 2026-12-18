@@ -1,5 +1,3 @@
-import type { CommandState } from './troops';
-
 // Alle Spielaktionen. Das Spiel fragt nur Aktionen ab, nie konkrete Tasten.
 export const ACTION_IDS = [
   'up', 'down', 'left', 'right',
@@ -14,8 +12,6 @@ export const ACTION_IDS = [
   'awaken', 'aura',
   'potion', 'map', 'skills', 'talents', 'quests', 'talk', 'inventory',
   'item1', 'item2', 'item3', 'item4',
-  'cmdSturm', 'cmdFollow', 'cmdHold',
-  'assist1', 'assist2', 'assist3',
   'repair',
   'fleetHold', 'fleetAttack', 'fleetRally',
   'pause',
@@ -75,12 +71,6 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   item2: 'Schnellleiste 2',
   item3: 'Schnellleiste 3',
   item4: 'Schnellleiste 4',
-  cmdSturm: 'Befehl: Sturmangriff',
-  cmdFollow: 'Befehl: Folgen',
-  cmdHold: 'Befehl: Position halten',
-  assist1: 'Offizier: Sperrfeuer-Salve',
-  assist2: 'Offizier: Orkan-Schildstoß',
-  assist3: 'Offizier: Sturmhorn-Sammeln',
   repair: 'Segel flicken (See)',
   fleetHold: 'Flotte: Formation halten',
   fleetAttack: 'Flotte: Feuer frei / Angreifen',
@@ -151,16 +141,8 @@ export const DEFAULT_KEYS: Record<ActionId, string[]> = {
   item2: ['Digit2'],
   item3: ['Digit3'],
   item4: ['Digit4'],
-  // Truppenbefehle zu Fuß auf 6, 7 und Z (4.7B: 1 – 5 gehören zu Fuß den Formen); auf See liegen auf 6/7 die Flottenbefehle
-  cmdSturm: ['Digit6'],
-  cmdFollow: ['Digit7'],
-  cmdHold: ['KeyZ'],
-  // 4.6H: Kombo-Assists der Offiziere an Land auf 8, 9, 0 (frei: 1–4 Kampfkünste, 5–7 Truppen- bzw. Flottenbefehle)
-  assist1: ['Digit8'],
-  assist2: ['Digit9'],
-  assist3: ['Digit0'],
   repair: ['KeyG'],
-  // Flottenbefehle auf See auf denselben Tasten wie die Truppenbefehle zu Fuß: 6, 7, Z (4.9: 1 – 5 gehören auch am Steuer den Formen)
+  // Flottenbefehle auf See: 6, 7, Z (4.9: 1 – 5 gehören auch am Steuer den Formen)
   fleetHold: ['Digit6'],
   fleetAttack: ['Digit7'],
   fleetRally: ['KeyZ'],
@@ -227,13 +209,6 @@ export const DEFAULT_PAD: Record<ActionId, number[]> = {
   item2: [],
   item3: [],
   item4: [],
-  cmdSturm: [],
-  cmdFollow: [],
-  cmdHold: [],
-  // 4.6H: Offiziers-Assists nur als Kombination (siehe PAD_CHORDS)
-  assist1: [],
-  assist2: [],
-  assist3: [],
   repair: [],
   fleetHold: [],
   fleetAttack: [],
@@ -245,10 +220,10 @@ export const DEFAULT_PAD: Record<ActionId, number[]> = {
  * Gamepad-Kombinationen für die Flottenbefehle: Haltetaste R3 (Stick-Druck rechts, Standard-Layout 11) plus Steuerkreuz. Alle Tasten des Controllers sind
  * schon belegt; auf See tut R3 allein nichts, und solange R3 gehalten wird, steuert das Kreuz nicht (die Kombination gehört dem Befehl).
  * Links = Formation halten, oben = Feuer frei, rechts = Sammeln. Zu Fuß (4.6B): R3 + ▼ = Sturm-Erwachen / Ultimate, R3 + Y = Aura wechseln
- * (R3 allein erfasst zu Fuß weiter ein Ziel). 4.6H: R3 + LB / RB / LT = Offiziers-Assists (Sperrfeuer, Orkan-Schildstoß, Sturmhorn); A, B, X bleiben frei.
+ * (R3 allein erfasst zu Fuß weiter ein Ziel). Geistes-Faji: R3 + RT / L3 / B / X.
  */
 export const PAD_CHORD_MOD = 11;
-export const PAD_CHORDS: Partial<Record<ActionId, number>> = { fleetHold: 14, fleetAttack: 12, fleetRally: 15, awaken: 13, aura: 3, assist1: 4, assist2: 5, assist3: 6, geist1: 7, geist2: 10, geist3: 1, geist4: 2 };
+export const PAD_CHORDS: Partial<Record<ActionId, number>> = { fleetHold: 14, fleetAttack: 12, fleetRally: 15, awaken: 13, aura: 3, geist1: 7, geist2: 10, geist3: 1, geist4: 2 };
 const CHORD_BUTTONS = Object.values(PAD_CHORDS) as number[];
 /** Gehört die Taste zu einer Kombination (und wird bei gehaltener Haltetaste nicht als einzelne Taste gewertet)? */
 export const isChordButton = (i: number): boolean => CHORD_BUTTONS.includes(i);
@@ -264,15 +239,12 @@ export function padActionDown(a: ActionId, buttons: ArrayLike<boolean | undefine
 }
 
 /** Anzeige der Kombination am Gamepad, z. B. „R3 + ◀“ */
-export const PAD_CHORD_LABEL: Partial<Record<ActionId, string>> = { fleetHold: 'R3 + ◀', fleetAttack: 'R3 + ▲', fleetRally: 'R3 + ▶', awaken: 'R3 + ▼', aura: 'R3 + Y', assist1: 'R3 + LB', assist2: 'R3 + RB', assist3: 'R3 + LT', geist1: 'R3 + RT', geist2: 'R3 + L3', geist3: 'R3 + B', geist4: 'R3 + X' };
-
-/** 4.6H: Kombo-Assists der Offiziere (Tasten zu Fuß; Reihenfolge wie `OFFICER_ASSISTS`) */
-export const ASSIST_ACTIONS: readonly ActionId[] = ['assist1', 'assist2', 'assist3'];
+export const PAD_CHORD_LABEL: Partial<Record<ActionId, string>> = { fleetHold: 'R3 + ◀', fleetAttack: 'R3 + ▲', fleetRally: 'R3 + ▶', awaken: 'R3 + ▼', aura: 'R3 + Y', geist1: 'R3 + RT', geist2: 'R3 + L3', geist3: 'R3 + B', geist4: 'R3 + X' };
 
 /** Aktionen, die im Menü nicht umbelegt werden dürfen (Escape bleibt immer Pause/Zurück). */
 export const FIXED_CODES = ['Escape'];
 
-/** Teilen zwei Aktionen eine Taste (Schnellleiste 1–3 und die Truppenbefehle)? */
+/** Teilen zwei Aktionen eine Taste (z. B. Schnellleiste und Formen)? */
 export const sharesKey = (a: readonly string[], b: readonly string[]): boolean => a.some((c) => b.includes(c));
 
 /** Formen 1 – 10 des Klassenbaums (Tasten zu Fuß; 1 – 4 teilen sich die Tasten mit der Schnellleiste) */
@@ -291,18 +263,6 @@ export function artOnKey(binds: Record<ActionId, string[]>, item: ActionId): num
   return null;
 }
 
-/** Aktion je Truppenbefehl (Anzeige und Auswertung nutzen dieselbe Zuordnung) */
-export const COMMAND_ACTIONS: Record<CommandState, ActionId> = { sturm: 'cmdSturm', folgen: 'cmdFollow', halten: 'cmdHold' };
-
-/**
- * Welcher Truppenbefehl belegt die Taste einer Schnellleisten-Aktion? Solange Trupps im Einsatz sind, gehört eine gemeinsame Taste dem Befehl
- * (das Gut ruht); null = die Aktion teilt keine Taste mit einem Befehl und gilt immer. Eingabe und Anzeige fragen hier dasselbe.
- */
-export function commandOnKey(binds: Record<ActionId, string[]>, item: ActionId): CommandState | null {
-  for (const c of Object.keys(COMMAND_ACTIONS) as CommandState[]) if (sharesKey(binds[item], binds[COMMAND_ACTIONS[c]])) return c;
-  return null;
-}
-
 /** Bereiche der Tastenbelegung im Einstellungsmenü; jede Aktion steht in genau einem Bereich (ein Test prüft das) */
 
 export const ACTION_GROUPS: { id: string; label: string; actions: ActionId[] }[] = [
@@ -314,8 +274,6 @@ export const ACTION_GROUPS: { id: string; label: string; actions: ActionId[] }[]
   { id: 'geist', label: 'Geistes-Faji', actions: ['geist1', 'geist2', 'geist3', 'geist4', 'helmGeist1', 'helmGeist2', 'helmGeist3', 'helmGeist4'] },
   { id: 'sea', label: 'See', actions: ['fireLeft', 'fireRight', 'repair'] },
   { id: 'fleet', label: 'Flottenbefehle (See)', actions: ['fleetHold', 'fleetAttack', 'fleetRally'] },
-  { id: 'troops', label: 'Truppenbefehle', actions: ['cmdSturm', 'cmdFollow', 'cmdHold'] },
-  { id: 'assists', label: 'Offiziers-Assists (an Land)', actions: ['assist1', 'assist2', 'assist3'] },
   { id: 'quick', label: 'Schnellleiste', actions: ['potion', 'item1', 'item2', 'item3', 'item4'] },
   { id: 'menus', label: 'Menüs', actions: ['map', 'talents', 'skills', 'quests', 'inventory', 'pause'] },
 ];

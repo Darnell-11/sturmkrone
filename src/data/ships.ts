@@ -50,7 +50,7 @@ export interface AmmoDef { n: string; d: string; hull: number; sail: number; cre
 export const AMMO: Record<AmmoId, AmmoDef> = {
   kugel: { n: 'Kugeln', d: 'Standard: schwerer Rumpfschaden', hull: 1, sail: 0.3, crew: 0.3, fire: 0, range: 1, speed: 1, color: '#2A2A2E' },
   kette: { n: 'Kettenkugeln', d: 'Zerfetzen Segel: Gegner werden langsam', hull: 0.35, sail: 1.6, crew: 0.2, fire: 0, range: 0.8, speed: 0.9, color: '#6A6A72' },
-  kartaetsche: { n: 'Kartätschen', d: 'Schrot gegen die Crew: erleichtert das Entern', hull: 0.3, sail: 0.4, crew: 1.8, fire: 0, range: 0.6, speed: 1.1, color: '#9A8A6A' },
+  kartaetsche: { n: 'Kartätschen', d: 'Schrot gegen die Besatzung: erleichtert das Entern', hull: 0.3, sail: 0.4, crew: 1.8, fire: 0, range: 0.6, speed: 1.1, color: '#9A8A6A' },
   brand: { n: 'Brandkugeln', d: 'Setzen Schiffe in Brand – Schaden über Zeit', hull: 0.6, sail: 0.6, crew: 0.4, fire: 1, range: 0.9, speed: 0.95, color: '#FF7A2A' },
 };
 

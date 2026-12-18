@@ -8,7 +8,7 @@ import { ARMOR } from '../src/data/items';
 import { slotBudget } from '../src/data/balanceConfig';
 
 const base = (gear: ReturnType<typeof createSave>['gear']): StatInput => ({
-  level: 5, gear, style: 'schwert', hpPassive: 0, critPassive: 0, atkCrew: 1, weaponCrew: 1, fajiCrew: 0, buff: { atk: 0, reduce: 0, crit: 0 },
+  level: 5, gear, style: 'schwert', hpPassive: 0, critPassive: 0, buff: { atk: 0, reduce: 0, crit: 0 },
 });
 
 describe('Inventar', () => {

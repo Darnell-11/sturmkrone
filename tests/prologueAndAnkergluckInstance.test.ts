@@ -26,7 +26,6 @@ import { createSave, defaultProgress, SAVE_VERSION } from '../src/core/save/type
 import { migrateSave } from '../src/core/save/migrations';
 import { TUT_FLAGS, TutorialFlow, type TutorialHost, type TutorialProbe } from '../src/core/tutorialFlow';
 import { PRESENCE_IN, PRESENCE_OUT, SharedPresence, localRoster, peerLoop, type PresenceHost } from '../src/world/sharedPresence';
-import { CREW_BY_ID } from '../src/data/crew';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Hilfen: der Prolog im Zeitraffer
@@ -538,7 +537,8 @@ describe('4.7A Private Instanz „Ankerglück“ und Übergang in die geteilte W
     for (const id of Object.values(TUTORIAL_NPC_IDS)) expect(TOWN_NPCS.some((n) => n.id === id), id).toBe(true);
     expect(QUEST_BY_ID.t1.noOffer).toBe(true);
     expect(QUEST_BY_ID.t5.reward.gold).toBe(TUTORIAL.thanksGold);
-    expect(CREW_BY_ID[TUTORIAL.starterCrew]).toBeTruthy();
+    // 4.9.8d: keine Crew mehr – die Einführung kennt kein Anheuern
+    expect(TUTORIAL_ACTS as readonly string[]).not.toContain('hire');
   });
 });
 
@@ -547,14 +547,15 @@ describe('4.7A Private Instanz „Ankerglück“ und Übergang in die geteilte W
 // ---------------------------------------------------------------------------------------------------------------
 
 describe('4.7D Einführung: Hinnerk, Bodos Schmiede, Konrads Lehrtafel, Ilses Schaluppe, Gerstenkorns Kristall', () => {
-  it('Texte: Hinnerk begrüßt und schickt zu Bodo, Bodo schmiedet mit Funken, Klassen-Kombo, Sternbild, kleine Crew, Küstengefecht, Stufe 3 und Geistes-Faji (Q)', () => {
+  it('Texte: Hinnerk begrüßt und schickt zu Bodo, Bodo schmiedet mit Funken, Klassen-Kombo, Sternbild, Schaluppe ans Steuer, Küstengefecht, Stufe 3 und Geistes-Faji (Q)', () => {
     const stepText = (q: string, act: string) => QUEST_BY_ID[q].steps.find((s) => s.type === 'act' && s.act === act)?.text ?? '';
     expect(QUEST_BY_ID.t1.outro).toMatch(/Bodo/);
     expect(QUEST_BY_ID.t1.outro).toMatch(/Hinnerk schickt dich/);
     expect(QUEST_BY_ID.t2.outro).toMatch(/Funken/);
     expect(stepText('t3', 'combo')).toMatch(/Klassen-Kombo/);
     expect(stepText('t3', 'talent')).toMatch(/Sternbild-Klassenbaum/);
-    expect(stepText('t4', 'hire')).toMatch(/kleine Crew/);
+    expect(stepText('t4', 'hire')).toBe('');
+    expect(stepText('t4', 'helm')).toMatch(/Steuer/);
     expect(QUEST_BY_ID.t4.steps.find((s) => s.type === 'sink')?.text).toMatch(/Küstengefecht/);
     expect(stepText('t5', 'faji')).toMatch(/Stufe 3/);
     expect(stepText('t5', 'faji')).toMatch(/Priester/);
@@ -562,8 +563,9 @@ describe('4.7D Einführung: Hinnerk, Bodos Schmiede, Konrads Lehrtafel, Ilses Sc
     expect(QUEST_BY_ID.t5.intro).toMatch(/Kurogane/);
   });
 
-  it('Lehrtafel des Schiffs: alle Anzeigen (Segel, Kompass & Karte, Rumpf, Segeltuch, Breitseiten, Crew & Moral); Kombo-Tafel je Klasse', () => {
-    expect(SHIP_COACH.map((c) => c.title)).toEqual(['Segel', 'Kompass & Karte', 'Rumpf', 'Segeltuch', 'Breitseiten', 'Crew & Moral']);
+  it('Lehrtafel des Schiffs: alle Anzeigen (Segel, Kompass & Karte, Rumpf, Segeltuch, Breitseiten, Unterhalt & Moral); Kombo-Tafel je Klasse', () => {
+    expect(SHIP_COACH.map((c) => c.title)).toEqual(['Segel', 'Kompass & Karte', 'Rumpf', 'Segeltuch', 'Breitseiten', 'Unterhalt & Moral']);
+    for (const c of SHIP_COACH) expect(c.text, c.title).not.toMatch(/Crew/);
     for (const c of SHIP_COACH) expect(c.text.length, c.title).toBeGreaterThan(40);
     const melee = combatCoach('Sturmklinge', ['Querhieb', 'Rückhand', 'Wirbel'], false);
     expect(melee.map((c) => c.title)).toEqual(['Deine Kombo · Sturmklinge', 'Sturm-Schritt', 'Ziel erfassen', 'Sternbild-Klassenbaum']);
@@ -575,7 +577,6 @@ describe('4.7D Einführung: Hinnerk, Bodos Schmiede, Konrads Lehrtafel, Ilses Sc
     expect(TUTORIAL.forgeBlows).toBeGreaterThanOrEqual(3);
     expect(TUTORIAL.raidShipLead).toBeGreaterThan(1);
     expect(TUTORIAL.raidSalvos).toBeGreaterThanOrEqual(2);
-    expect(TUTORIAL.starterHands).toBeGreaterThan(0);
   });
 });
 
@@ -591,8 +592,6 @@ class FakeTutorial implements TutorialHost {
   lvl = 1;
   spentV = 0;
   shipGranted = false;
-  hireOffers = 0;
-  hired = false;
   coached = false;
   scouts: { live: boolean }[] = [];
   fajiOffers = 0;
@@ -618,8 +617,6 @@ class FakeTutorial implements TutorialHost {
   setLevel(n: number) { this.lvl = Math.max(this.lvl, n); this.log.push(`level:${n}`); }
   giveWeapon() { this.weapon = true; this.log.push('weapon'); }
   grantShip() { this.shipGranted = true; this.log.push('ship'); }
-  offerHire() { this.hireOffers++; }
-  crewHired() { return this.hired; }
   coachShip() { this.coached = true; this.log.push('coach'); }
   spawnScout() { const s = { live: true }; this.scouts.push(s); this.log.push('scout'); return s; }
   scoutLive(h: object) { return (h as { live: boolean }).live; }
@@ -687,17 +684,15 @@ describe('4.7A/4.7D Einführung: vollständige Auftragskette Stufe 1 → 3', () 
     expect(f.current()?.step).toMatchObject({ act: 'talent' });
     h.spentV = 1; tick(f);
     expect(h.qs.isDone('t3')).toBe(true);
-    // 4. Hafenmeisterin: Schaluppe, Crew, Steuer (Lehrtafel), Spähboot
+    // 4. Hafenmeisterin: Schaluppe, Steuer (Lehrtafel), Spähboot – 4.9.8d: ohne Anheuern einer Crew
     expect(f.current()?.id).toBe('t4');
     expect(h.shipGranted).toBe(false);
     h.talk('ilse');
     tick(f);
     expect(h.shipGranted).toBe(true);
-    expect(h.hireOffers).toBe(1);
-    tick(f, 20);
-    expect(h.hireOffers).toBe(1); // nur einmal angeboten
-    h.hired = true; tick(f);
     expect(f.current()?.step).toMatchObject({ act: 'helm' });
+    tick(f, 20);
+    expect(h.log.filter((l) => l === 'ship')).toHaveLength(1); // nur einmal übergeben
     expect(h.coached).toBe(false);
     h.probeV.atHelm = true; tick(f);
     expect(h.coached).toBe(true);
@@ -766,7 +761,6 @@ describe('4.7A/4.7D Einführung: vollständige Auftragskette Stufe 1 → 3', () 
     expect(h.qs.isDone('t3')).toBe(true);
     // Hafenmeisterin (wie gehabt)
     h.talk('ilse'); tick(f);
-    h.hired = true; tick(f);
     h.probeV.atHelm = true; tick(f);
     // Küstengefecht: das Spähboot läuft aus und wird versenkt
     seconds(f, 1);
@@ -896,7 +890,7 @@ describe('4.7A „Prolog überspringen“ und Spielstand-Migration', () => {
     expect(s.mode).toBe('shared');
     expect(s.skipped).toBe(true);
     expect(s.ship).toBe(true);
-    expect(TUTORIAL_END).toEqual({ level: TUTORIAL.level3, crew: TUTORIAL.starterCrew, gold: TUTORIAL.thanksGold });
+    expect(TUTORIAL_END).toEqual({ level: TUTORIAL.level3, gold: TUTORIAL.thanksGold });
   });
 
   it('neue Spielstände: aktuelle Version (4.7B: 25), beginnen im Prolog', () => {

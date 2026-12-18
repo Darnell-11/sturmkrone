@@ -408,7 +408,7 @@ function fakeHost(o: { needsPath?: boolean; geist?: () => number; art?: () => nu
     isDone: (id) => done.has(id),
     act: (a) => { calls.push(`act:${a}`); stepNo++; },
     probe: () => ({ ...probe, artSkills: o.art?.() ?? 0 }),
-    spent: () => 0, level: () => 1, setLevel: () => {}, giveWeapon: () => calls.push('weapon'), grantShip: () => {}, offerHire: () => {}, crewHired: () => false,
+    spent: () => 0, level: () => 1, setLevel: () => {}, giveWeapon: () => calls.push('weapon'), grantShip: () => {},
     coachShip: () => {}, spawnScout: () => null, scoutLive: () => false,
     offerFaji: () => calls.push('crystal'), fajiEquipped: () => false,
     spawnRaid: () => 3, raidLeft: () => 3, dissolve: () => {}, shared: () => false,

@@ -34,13 +34,23 @@ const BUILDS: Record<'T1' | 'T2' | 'T3' | 'T4' | 'T5', Build> = {
   T5: { name: 'Stufe 5', rank: 9, level: 45, weapon: 5, armor: 4, set: 'boss_england', officers: 5 },
 };
 
+/**
+ * 4.9.8d: die Crew ist entfernt – die Spielfigur hat keinen Crew-Angriffsbonus und keine Offiziere mehr an ihrer Seite. Die Boss-Kalibrierung
+ * unten bleibt bewusst auf ihrem alten Bezug (Entwurf mit +10 % Angriff und `officers` Mitkämpfern über `FIGHT_MODEL.allyPerOfficer`), damit der
+ * Test weiter jede Änderung an Boss-Daten gegen dieselbe Messlatte prüft. Solo dauern die Raid-Endbosse damit etwa 2,1-mal so lange
+ * (siehe `solo`-Test unten) – eine Neukalibrierung für Solo-Kapitäne ist offen.
+ */
+const CALIB_ALLY_ATK = 1.1;
+
 function stats(b: Build) {
   const g = createSave('A', 'pirat', 'x').gear;
   g.weapon = b.weapon; g.armor = b.armor; g.loot = []; g.outfit = {};
   if (b.set) for (const c of Object.keys(GEAR_SET_BY_ID[b.set].pieces)) { const id = `${b.set}_${c}`; g.loot.push(id); (g.outfit as Record<string, string>)[c] = id; }
-  const st = computeStats({ level: b.level, gear: g, style: 'schwert', hpPassive: 0, critPassive: 0.05, atkCrew: 1.1, weaponCrew: 1, fajiCrew: 0, buff: { atk: 0, reduce: 0, crit: 0 } });
+  const st = computeStats({ level: b.level, gear: g, style: 'schwert', hpPassive: 0, critPassive: 0.05, buff: { atk: 0, reduce: 0, crit: 0 } });
   return { ...st, weaponTier: WEAPONS[b.weapon].tier };
 }
+/** Werte des alten Kalibrierungsbezugs (mit Crew-Angriffsbonus) – nur für die Boss-Kalibrierung */
+const calib = (b: Build) => { const st = stats(b); return { ...st, atk: st.atk * CALIB_ALLY_ATK }; };
 
 /** Anteil des Schadens, der gegen dieses Ziel durchkommt: Rüstungskurve der Gefahrenstufe × feste Rüstung (Raid) */
 const soakOf = (kind: EnemyKind, level: number, weaponTier: number, flat = 0) => (1 - mitigation(enemyArmorRating(kind, level), weaponTier)) * (1 - flat);
@@ -110,18 +120,18 @@ describe('Raid-Endbosse und Hauptmänner', () => {
   it('Stufe-4- und Stufe-5-Ausrüstung mit voller Crew besiegt jeden Boss in 60 – 120 s, eine Stufe-1-Figur nie', () => {
     for (const x of bosses) {
       for (const bk of ['T4', 'T5'] as const) {
-        const b = BUILDS[bk], st = stats(b);
+        const b = BUILDS[bk], st = calib(b);
         const t = fightSeconds({ hp: x.hp, atk: st.atk, crit: st.crit, soak: soakOf('legende', x.lvl, st.weaponTier, x.flat), officers: b.officers });
         expect(t, `${x.B.name} ${bk}: ${t.toFixed(0)} s`).toBeGreaterThanOrEqual(bk === 'T4' ? 80 : 55);
         expect(t, `${x.B.name} ${bk}: ${t.toFixed(0)} s`).toBeLessThanOrEqual(bk === 'T4' ? 125 : 100);
       }
-      const t1 = BUILDS.T1, s1 = stats(t1);
+      const t1 = BUILDS.T1, s1 = calib(t1);
       const fight1 = fightSeconds({ hp: x.hp, atk: s1.atk, crit: s1.crit, soak: soakOf('legende', x.lvl, s1.weaponTier, x.flat), officers: t1.officers });
       const live1 = surviveSeconds({ hp: s1.hp, hit: x.hit, hitRate: FIGHT_MODEL.hitSkilled, factor: damageFactor(s1.armor, 5, s1.reduce) });
       expect(fight1, x.B.name).toBeGreaterThan(600);
       expect(live1, x.B.name).toBeLessThan(25);
       // Stufe 3 reicht noch nicht: der Boss gewinnt, bevor der Spieler gewonnen hat
-      const t3 = BUILDS.T3, s3 = stats(t3);
+      const t3 = BUILDS.T3, s3 = calib(t3);
       const fight3 = fightSeconds({ hp: x.hp, atk: s3.atk, crit: s3.crit, soak: soakOf('legende', x.lvl, s3.weaponTier, x.flat), officers: t3.officers });
       const live3 = surviveSeconds({ hp: s3.hp, hit: x.hit, hitRate: FIGHT_MODEL.hitSkilled, factor: damageFactor(s3.armor, 5, s3.reduce) });
       expect(fight3, x.B.name).toBeGreaterThan(live3);
@@ -130,7 +140,7 @@ describe('Raid-Endbosse und Hauptmänner', () => {
 
   it('der Kampf ist fordernd: drauflosschlagen verliert, wer ausweicht und pariert, gewinnt', () => {
     for (const x of bosses) for (const bk of ['T4', 'T5'] as const) {
-      const b = BUILDS[bk], st = stats(b);
+      const b = BUILDS[bk], st = calib(b);
       const fight = fightSeconds({ hp: x.hp, atk: st.atk, crit: st.crit, soak: soakOf('legende', x.lvl, st.weaponTier, x.flat), officers: b.officers });
       const f = damageFactor(st.armor, 5, st.reduce);
       const masher = surviveSeconds({ hp: st.hp, hit: x.hit, hitRate: FIGHT_MODEL.hitMasher, factor: f });
@@ -154,11 +164,21 @@ describe('Raid-Endbosse und Hauptmänner', () => {
     for (const bk of ['T1', 'T3', 'T5'] as const) expect(stats(BUILDS[bk]).hp * PLAYER_HIT_CAP).toBeLessThan(stats(BUILDS[bk]).hp);
   });
 
+  it('4.9.8d · Solo ohne Crew: kein Angriffsbonus, keine Mitkämpfer – ein Raid-Endboss dauert rund 2,1-mal so lange wie im Kalibrierungsbezug (offen)', () => {
+    for (const x of bosses) for (const bk of ['T4', 'T5'] as const) {
+      const b = BUILDS[bk], ref = calib(b), solo = stats(b);
+      expect(solo.atk).toBeCloseTo(ref.atk / CALIB_ALLY_ATK, 9);
+      const soak = soakOf('legende', x.lvl, solo.weaponTier, x.flat);
+      const k = fightSeconds({ hp: x.hp, atk: solo.atk, crit: solo.crit, soak, officers: 0 }) / fightSeconds({ hp: x.hp, atk: ref.atk, crit: ref.crit, soak, officers: b.officers });
+      expect(k, `${x.B.name} ${bk}`).toBeCloseTo(CALIB_ALLY_ATK * (1 + b.officers * FIGHT_MODEL.allyPerOfficer), 6);
+    }
+  });
+
   it('Hauptmänner (Stufe 18 – 24) sind zäh, aber mit Stufe-4-Ausrüstung in unter einer Minute zu besiegen', () => {
     for (let i = 0; i < 4; i++) {
       const def = captainDef('england', i);
       const lvl = 18, sc = dangerScale(lvl);
-      const st = stats(BUILDS.T4);
+      const st = calib(BUILDS.T4);
       const t = fightSeconds({ hp: def.hp * sc.hp, atk: st.atk, crit: st.crit, soak: soakOf('hauptmann', lvl, st.weaponTier, def.armor ?? 0), officers: 5, skills: true });
       expect(t).toBeGreaterThan(15);
       expect(t).toBeLessThan(60);

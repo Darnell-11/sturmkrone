@@ -9,7 +9,6 @@ import { RAM_AMMO } from '../../naval/ramming';
 import { visualKey } from '../../data/shipVisuals';
 import { activePorts, evoStats, neutralEvolution, type EvoStats, type ShipEvolution } from '../../data/shipEvolution';
 import { AMMO, SEA_SPEED, SHIP_CLASSES, type AmmoId, type ShipClass, type ShipLook } from '../../data/ships';
-import { troopCapacity } from '../../data/crewTiers';
 import { buildShip, buildShipSteps, CABIN_WINDOW, GLOW_LAMP, type ShipModel } from './shipBuilder';
 import { ensureGmProps, goldMasterHold, goldMasterRelease, gmPropsReady, peekGoldMaster } from './goldMasterModel';
 import { cosmeticKeys, gmCoreNeeds, shipCosmeticPlan } from './cosmeticFit';
@@ -21,11 +20,11 @@ import { disposeObject } from '../../render/dispose';
 import { wetShared } from '../../render/wetness';
 import type { SailUniforms } from '../../render/flags';
 import { mintEntityId, type EntityId } from '../../sim/entityId';
-import type { CrewRefillIntent, SailRepairIntent } from '../../sim/intents';
+import type { SailRepairIntent } from '../../sim/intents';
 import type { DockingState } from '../../world/docking';
 import {
-  applyDamage, applyStorm, boardingStrength, SAIL_HP_PER_HULL, createShipSim, crewEffects, crewFrac, enterPhaseCheck, finishingBlow, missingHeads, poolHeads, refillCrew, sailFrac, sailPerformance,
-  setCrewFrac, setPoolHeads, type BoardingStrength, startRepair, stepPassiveRepair, stepRepair, stepSailSet, type CrewEffects, type SailPerformance, type ShipSimState,
+  applyDamage, applyStorm, boardingStrength, SAIL_HP_PER_HULL, createShipSim, crewEffects, crewFrac, enterPhaseCheck, finishingBlow, sailFrac, sailPerformance,
+  setCrewFrac, type BoardingStrength, startRepair, stepPassiveRepair, stepRepair, stepSailSet, type CrewEffects, type SailPerformance, type ShipSimState,
 } from '../../naval/shipSim';
 import { clamp01 } from '../../core/mathUtil';
 import { audio } from '../../audio/audio';
@@ -93,8 +92,6 @@ export class Ship {
   /** Wirkung der Crew und des Segelzustands (je Bild neu berechnet, ohne Zuweisungen) */
   readonly crewFx: CrewEffects = { reloadMult: 1, sailSetRate: 0, repairPerSec: 0, repairTime: 1 };
   readonly perf: SailPerformance = { speed: 1, accel: 1, turn: 1, drift: 0 };
-  /** Rumpfpunkte je Sekunde zusätzlich (Schiffskoch), wirken nur mit genug Crew */
-  repairBonus = 0;
   model: ShipModel;
   cls: ShipClass;
   x = 0;
@@ -308,7 +305,7 @@ export class Ship {
     if (evo) { this.evo = { ...evo }; this.evoS = evoStats(this.evo); }
     this.penTier = penTierOf(this.cls.rank, this.evo.cannonTier);
     this.entityId = mintEntityId('ship');
-    this.sim = createShipSim(this.entityId, this.cls.hp + hullBonus, this.cls.hp, this.cls.crew, hero ? troopCapacity(tier) : 0);
+    this.sim = createShipSim(this.entityId, this.cls.hp + hullBonus, this.cls.hp, this.cls.crew);
     this.applyEvoSail();
     this.model = model ?? buildShip(this.cls, look, hero, this.evo, this.own, this.peerCos);
     scene.add(this.model.group);
@@ -442,11 +439,16 @@ export class Ship {
   /** Segelzustand 0 … 1 (Anteil der Segel-HP) */
   get sail() { return sailFrac(this.sim); }
   set sail(v: number) { this.sim.sail.hp = clamp01(v) * this.sim.sail.max; }
-  /** Crew-% 0 … 1 */
+  /** Besatzung 0 … 1 (Anteil der Seeleute; KI-Schiffe verlieren Leute durch Beschuss, Kartätschen erleichtern das Entern) */
   get crew() { return crewFrac(this.sim.crew); }
   set crew(v: number) { setCrewFrac(this.sim.crew, clamp01(v)); }
-  /** Faktor auf die Nachladezeit der Geschütze nach Crew-% */
-  get reloadScale() { return crewEffects(this.crew * this.moraleK, this.crewFx).reloadMult * this.evoS.reloadK; }
+  /**
+   * 4.9.8d: Arbeitskraft der Besatzung für Nachladen, Segel setzen und Reparatur. Das Spielerschiff (`hero`) segelt seit dem Entfernen der Crew immer
+   * mit voller Grundbesatzung (1 = Solo-Grundwert), nur die Moral (`moraleK`) wirkt; KI-Schiffe hängen weiter an ihrer Besatzung.
+   */
+  get crewWork() { return this.hero ? 1 : this.crew; }
+  /** Faktor auf die Nachladezeit der Geschütze nach Besatzung und Moral */
+  get reloadScale() { return crewEffects(this.crewWork * this.moraleK, this.crewFx).reloadMult * this.evoS.reloadK; }
 
   /** Ruderausschlag −1 … 1 (für Steuerrad und Haltung des Steuermanns) */
   get steerAmount() { return this.turnInput; }
@@ -463,12 +465,11 @@ export class Ship {
   rebuild(tier: number, look: ShipLook, hullBonus = 0) {
     const frac = this.hull / this.maxHull;
     const sailF = this.sail, crewF = this.crew;
-    const troopsN = poolHeads(this.sim.crew, 'truppen');
     this.cls = SHIP_CLASSES[tier];
     this.penTier = penTierOf(this.cls.rank, this.evo.cannonTier);
     this.look = look;
-    // Segel-HP und Crew-Höchstwerte folgen der neuen Klasse, die Anteile bleiben erhalten
-    const fresh = createShipSim(this.entityId, this.cls.hp + hullBonus, this.cls.hp, this.cls.crew, this.hero ? troopCapacity(tier) : 0);
+    // Segel-HP und Besatzungs-Höchstwerte folgen der neuen Klasse, die Anteile bleiben erhalten
+    const fresh = createShipSim(this.entityId, this.cls.hp + hullBonus, this.cls.hp, this.cls.crew);
     this.sim.maxHull = fresh.maxHull;
     this.sim.hull = Math.max(1, this.sim.maxHull * frac);
     this.sim.sail = fresh.sail;
@@ -477,8 +478,6 @@ export class Ship {
     this.sim.repair = null;
     this.sail = sailF;
     this.crew = crewF;
-    // Truppen bleiben als Köpfe erhalten (die neue Klasse kappt sie auf ihre Kapazität; ohne Truppenplätze gibt es keinen Pool)
-    setPoolHeads(this.sim.crew, 'truppen', troopsN);
     this.rebuildShipMesh();
   }
 
@@ -535,14 +534,14 @@ export class Ship {
     this.shield -= dt;
     this.reloadL = Math.max(0, this.reloadL - dt);
     this.reloadR = Math.max(0, this.reloadR - dt);
-    // Crew-% und Segelzustand bestimmen Setzen, Fahrt, Wendigkeit, Treiben und die passive Reparatur
+    // Besatzung (Spielerschiff: volle Grundbesatzung) und Segelzustand bestimmen Setzen, Fahrt, Wendigkeit, Treiben und die passive Reparatur
     const sim = this.sim;
-    const fx = crewEffects(this.crew * this.moraleK, this.crewFx);
+    const fx = crewEffects(this.crewWork * this.moraleK, this.crewFx);
     const perf = sailPerformance(this.sail, this.perf);
     const level = this.throttle ?? this.aiSail ?? [0, 0.55, 1][this.sailLevel];
     if (this.throttle !== null || this.aiSail !== null) this.sailLevel = level < 0.05 ? 0 : level < 0.75 ? 1 : 2;
     stepSailSet(sim, level, dt, fx);
-    stepPassiveRepair(sim, dt, fx, this.repairBonus);
+    stepPassiveRepair(sim, dt, fx);
     if (env.storm) applyStorm(sim, dt, env.storm);
     this.tickRepair(dt);
     if (this.frozen > 0) { this.speed *= Math.pow(0.05, dt); return; }
@@ -637,7 +636,7 @@ export class Ship {
   }
 
   /** Segel einholen (Festmachen): das gesetzte Tuch fährt auf null, auch wenn das Schiff nicht gesteuert wird */
-  furl(dt: number) { stepSailSet(this.sim, 0, dt, crewEffects(this.crew * this.moraleK, this.crewFx)); }
+  furl(dt: number) { stepSailSet(this.sim, 0, dt, crewEffects(this.crewWork * this.moraleK, this.crewFx)); }
 
   /**
    * Schaden mit Munitionsart; liefert den Rumpfschaden. `zone` 'sail' = die Kugel traf das Tuch (Segel-HP sinken, Rumpf kaum),
@@ -863,7 +862,7 @@ export class Ship {
 
   /** Reparatur-Absicht (Segeltuch, Holz, Notsegel, Werft). Auf See dauert sie je nach Crew; liefert, ob sie begonnen wurde. */
   requestRepair(intent: SailRepairIntent): boolean {
-    const ok = startRepair(this.sim, intent, crewEffects(this.crew * this.moraleK, this.crewFx));
+    const ok = startRepair(this.sim, intent, crewEffects(this.crewWork * this.moraleK, this.crewFx));
     if (ok && intent.material === 'hafen') { this.fire = 0; this.updateSailDamage(); }
     return ok;
   }
@@ -879,19 +878,9 @@ export class Ship {
   /** Wird aufgerufen, wenn eine Reparatur fertig ist (setzt die Welt für Meldung, Ton, Funken) */
   onRepaired: ((r: { sail: number; hull: number }) => void) | null = null;
 
-  /** Crew aufstocken (Taverne, Hafen); liefert die angeheuerten Köpfe */
-  requestCrewRefill(intent: CrewRefillIntent): number { return refillCrew(this.sim.crew, intent); }
-  get missingCrew() { return missingHeads(this.sim.crew, 'matrosen'); }
-  /** Truppen-Köpfe an Bord (0 ohne Truppenplätze) und Kapazität */
-  get troopHeads() { return poolHeads(this.sim.crew, 'truppen'); }
-  get troopMax() { return this.sim.crew.pools.truppen?.max ?? 0; }
-  /** Truppen-Köpfe setzen (Anheuern, Rückkehr aus dem Gefecht, Spielstand); höchstens bis zur Kapazität */
-  setTroopHeads(n: number) { setPoolHeads(this.sim.crew, 'truppen', n); }
-  /** Enterkraft der Truppen (Schaden und Trefferpunkte der eigenen Enterer) */
+  /** Enterkraft der Truppen an Bord (ohne Truppen-Pool 1; KI-Schiffe) */
   get boarding(): BoardingStrength { return boardingStrength(this.sim.crew, this.boardingTmp); }
   private boardingTmp: BoardingStrength = { heads: 0, frac: 0, damage: 1, hp: 1 };
-  /** Mindestbesatzung (z. B. nach dem Untergang): hebt die Crew auf diesen Anteil, wenn sie darunter liegt */
-  ensureCrew(f: number) { if (this.crew < f) this.crew = f; }
 
   /**
    * 4.9.8c-1: ein fester Logikschritt des Seegangs – die Welt ruft ihn je Logikschritt für jedes aktive Schiff (eigenes, Mitfahrt, Gegner,

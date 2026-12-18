@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COMMANDER_BY_ID } from '../src/data/campaigns';
 import { defaultProgress } from '../src/core/save/types';
-import { CREW_BY_ID } from '../src/data/crew';
 import { LEGENDS } from '../src/data/legends';
 import { QUESTS, TOWN_NPCS, VILLAGE_NPC_BY_ID } from '../src/data/quests';
 import { REGIONS, regionAt } from '../src/data/regions';
@@ -11,7 +10,8 @@ const islands = new Set(REGIONS.flatMap((r) => r.islands.map((i) => i.id)));
 
 describe('Aufträge', () => {
   it('verweisen nur auf vorhandene Inseln und Bewohner', () => {
-    const npcs = new Set([...TOWN_NPCS.map((n) => n.id), ...Object.keys(VILLAGE_NPC_BY_ID), ...Object.keys(CREW_BY_ID)]);
+    // 4.9.8d: Crew-Aufträge sind ausgetragen (`RETIRED_CREW_QUESTS`), Gesprächspartner sind nur noch Bewohner
+    const npcs = new Set([...TOWN_NPCS.map((n) => n.id), ...Object.keys(VILLAGE_NPC_BY_ID)]);
     // 4.7E: Auftraggeber der Hauptkampagnen sind die Kommandanten der Teams (Gespräch-Schritte zeigen weiter nur auf echte Bewohner)
     const givers = new Set([...npcs, ...Object.keys(COMMANDER_BY_ID)]);
     for (const q of QUESTS) {

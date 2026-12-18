@@ -7,7 +7,6 @@ import { EQUIP_BY_ID } from '../src/data/equipment';
 import { GEAR_CATALOG, SETS } from '../src/data/gear';
 import { SKILLS } from '../src/data/skills';
 import { QUESTS, TOWN_NPCS } from '../src/data/quests';
-import { CREW } from '../src/data/crew';
 import { LEGENDS } from '../src/data/legends';
 import { ACHIEVEMENTS } from '../src/data/achievements';
 import { REGIONS } from '../src/data/regions';
@@ -33,7 +32,6 @@ describe('Datenquellen: eine Quelle, keine Doppelungen', () => {
     unique('Fähigkeiten', SKILLS.map((s) => s.id));
     unique('Aufträge', QUESTS.map((q) => q.id));
     unique('Stadtbewohner', TOWN_NPCS.map((n) => n.id));
-    unique('Crew', CREW.map((c) => c.id));
     unique('Legenden', LEGENDS.map((l) => l.id));
     unique('Erfolge', ACHIEVEMENTS.map((a) => a.id));
     unique('Inseln', REGIONS.flatMap((r) => r.islands.map((i) => i.id)));

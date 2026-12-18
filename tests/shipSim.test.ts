@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AMMO } from '../src/data/ships';
 import {
-  applyDamage, applyStorm, boardingStrength, createShipSim, makeCrew, poolFrac, poolHeads, setPoolHeads, troopPricePerHead, crewEffects, crewFrac, crewHeads, crewPricePerHead, loseCrew, missingHeads, refillCrew, sailCurve,
+  applyDamage, applyStorm, boardingStrength, createShipSim, makeCrew, poolHeads, setPoolHeads, crewEffects, crewFrac, crewHeads, loseCrew, sailCurve,
   sailFrac, sailPerformance, setCrewFrac, shipTooltip, startRepair, stepPassiveRepair, stepRepair, stepSailSet, STORM_SAIL_FLOOR,
 } from '../src/naval/shipSim';
 import { ENTER_HULL, cannotBeSunk, enterPhaseCheck, finishingBlow } from '../src/naval/shipSim';
@@ -72,23 +72,23 @@ describe('Crew-% → Mechanik', () => {
     expect(1 - down.sailSet).toBeGreaterThan(fast.sailSet);
   });
 
-  it('Gruppen der Crew: Verluste, Auffüllen, Kennung je Schiff', () => {
+  it('Gruppen der Besatzung (KI-Schiffe): Verluste und Anteil (4.9.8d: Anheuern gibt es nicht mehr)', () => {
     const s = mk();
     expect(crewFrac(s.crew)).toBe(1);
     const heads = crewHeads(s.crew);
     expect(heads.max).toBe(48);
     loseCrew(s.crew, 24);
     expect(crewFrac(s.crew)).toBeCloseTo(0.5, 5);
-    expect(missingHeads(s.crew)).toBe(24);
-    // falsche Schiffskennung wird abgelehnt
-    expect(refillCrew(s.crew, { type: 'crewRefill', entityId: 'foot-1', shipId: 'ship-andere', heads: null })).toBe(0);
-    expect(refillCrew(s.crew, { type: 'crewRefill', entityId: 'foot-1', shipId: 'ship-test', heads: 10 })).toBe(10);
-    expect(missingHeads(s.crew)).toBe(14);
-    expect(refillCrew(s.crew, { type: 'crewRefill', entityId: 'foot-1', shipId: 'ship-test', heads: null })).toBe(14);
-    expect(crewFrac(s.crew)).toBe(1);
     setCrewFrac(s.crew, 0.25);
     expect(crewFrac(s.crew)).toBeCloseTo(0.25, 5);
-    expect(crewPricePerHead(6)).toBeGreaterThan(crewPricePerHead(0));
+  });
+
+  it('4.9.8d: volle Arbeitskraft (Solo-Kapitän) = neutrale Werte – Nachladen ×1, volle Segel- und Reparaturrate', () => {
+    const e = crewEffects(1);
+    expect(e.reloadMult).toBe(1);
+    expect(e.repairTime).toBe(1);
+    expect(e.sailSetRate).toBeCloseTo(0.36, 9);
+    expect(e.repairPerSec).toBeGreaterThan(0);
   });
 });
 
@@ -194,15 +194,14 @@ describe('Zustand ist serialisierbar', () => {
     expect(copy.crew.shipId).toBe('ship-test');
   });
 
-  it('Tooltip nennt Segel-%, Crew-% und ihre Wirkung', () => {
+  it('Tooltip nennt Segel-% und ihre Wirkung (4.9.8d: keine Crew-Zeile mehr)', () => {
     const s = mk();
     s.sail.hp = s.sail.max * 0.2;
     setCrewFrac(s.crew, 0.5);
     const t = shipTooltip(s);
     expect(t).toContain('Segel 20 %');
     expect(t).toContain('stark verlangsamt');
-    expect(t).toContain('Crew 50 %');
-    expect(t).toContain('Nachladen');
+    expect(t).not.toContain('Crew');
   });
 });
 
@@ -274,32 +273,6 @@ describe('Zwei-Stufen-Crew: Truppen-Pool', () => {
     let prev = 0;
     for (const n of [0, 20, 40, 60, 80, 100]) { const b = boardingStrength(withTroops(n).crew); expect(b.damage).toBeGreaterThanOrEqual(prev); prev = b.damage; }
     expect(boardingStrength(withTroops(50).crew).frac).toBe(0.5);
-  });
-
-  it('Auffüllen je Gruppe: Matrosen und Truppen getrennt, nie über das Maximum', () => {
-    const s = withTroops(30);
-    loseCrew(s.crew, 30 + 20);                       // alle 30 Truppen und 20 Seeleute
-    expect(missingHeads(s.crew, 'matrosen')).toBe(20);
-    expect(missingHeads(s.crew, 'truppen')).toBe(100);
-    const sail = refillCrew(s.crew, { type: 'crewRefill', entityId: 'foot-1', shipId: 'ship-t', heads: null, pool: 'matrosen' });
-    expect(sail).toBe(20);
-    expect(poolHeads(s.crew, 'truppen')).toBe(0);    // Truppen blieben leer
-    const troops = refillCrew(s.crew, { type: 'crewRefill', entityId: 'foot-1', shipId: 'ship-t', heads: 70, pool: 'truppen', troopType: 'schwert' });
-    expect(troops).toBe(70);
-    expect(poolFrac(s.crew, 'truppen')).toBeCloseTo(0.7, 6);
-    expect(refillCrew(s.crew, { type: 'crewRefill', entityId: 'foot-1', shipId: 'ship-t', heads: 500, pool: 'truppen' })).toBe(30);
-    // Absicht für ein anderes Schiff wird abgelehnt
-    expect(refillCrew(s.crew, { type: 'crewRefill', entityId: 'foot-1', shipId: 'ship-other', heads: 10, pool: 'truppen' })).toBe(0);
-  });
-
-  it('Preis je Kopf steht in den Truppendaten; Tooltip nennt die Truppen und ihre Wirkung', () => {
-    expect(troopPricePerHead('schwert')).toBeGreaterThan(0);
-    expect(troopPricePerHead('schlaeger')).toBeGreaterThan(troopPricePerHead('schwert'));
-    const s = withTroops(80);
-    const tip = shipTooltip(s);
-    expect(tip).toContain('Truppen 80/100');
-    expect(tip).toContain('Seeleute');
-    expect(shipTooltip(createShipSim('ship-n', 400, 400, 6))).not.toContain('Truppen');
   });
 
   it('Zustand mit Truppen-Pool bleibt reines JSON', () => {

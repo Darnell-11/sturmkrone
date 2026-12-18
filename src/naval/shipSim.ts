@@ -1,15 +1,15 @@
-// Schiffs-Simulation ohne three.js: Segel-HP, Crew, Reparatur und die Wirkung auf Fahrt, Nachladen und Rumpf.
+// Schiffs-Simulation ohne three.js: Segel-HP, Besatzung, Reparatur und die Wirkung auf Fahrt, Nachladen und Rumpf.
 // Alles hier ist serialisierbarer Zustand (`ShipSimState`, nur Zahlen/Zeichenketten, Kennung = `shipId`) plus reine Funktionen.
-// Das Schiff (`entities/ship/ship.ts`) hält einen solchen Zustand und stellt ihn dar; Absichten (`SailRepairIntent`,
-// `CrewRefillIntent`) laufen durch `startRepair` / `refillCrew`, egal ob sie lokal oder später von einem Server kommen.
+// Das Schiff (`entities/ship/ship.ts`) hält einen solchen Zustand und stellt ihn dar; Absichten (`SailRepairIntent`) laufen durch
+// `startRepair`, egal ob sie lokal oder später von einem Server kommen. 4.9.8d: die Crew der Spielfigur ist entfernt – das Spielerschiff segelt mit
+// voller Grundbesatzung (`Ship.crewWork` = 1, nur die Moral wirkt); die Besatzungs-Pools gelten weiter für KI-Schiffe (Kartätschen, Entern).
 import type { AmmoDef } from '../data/ships';
 import type { EntityId } from '../sim/entityId';
-import type { CrewRefillIntent, RepairMaterial, SailRepairIntent } from '../sim/intents';
-import { TROOPS, type TroopType } from '../data/troops';
+import type { RepairMaterial, SailRepairIntent } from '../sim/intents';
 import { clamp01 } from '../core/mathUtil';
 import { BONUS_CAP, softCap } from '../data/balanceConfig';
 
-// ---------- Crew (je Schiff, in Gruppen, damit ein Zwei-Stufen-System andocken kann) ----------
+// ---------- Besatzung (je Schiff, in Gruppen) ----------
 
 /** Eine Gruppe der Besatzung (Matrosen, Truppen). Weitere Stufen kommen als weiterer Eintrag in `CREW_POOLS`. */
 export interface CrewPool { n: number; max: number }
@@ -23,8 +23,7 @@ export interface ShipCrewState {
 /**
  * Gruppen der Besatzung: Gewicht in der Crew-%, Verluste treffen die Gruppen in `casualty`-Reihenfolge (kleiner = zuerst).
  * Matrosen (Seeleute) bedienen Kanonen, Segel und Reparatur (Gewicht 1). Truppen (Massentruppen, nur Leviathan) zählen NICHT zur Crew-%
- * (Gewicht 0): sie wirken beim Entern und an Land (`boardingStrength`), fallen aber bei Beschuss als Erste. Offiziere sind keine Gruppe:
- * sie sind benannte Einzelpersonen (data/crew.ts) und sterben nie dauerhaft.
+ * (Gewicht 0): sie wirken beim Entern (`boardingStrength`), fallen aber bei Beschuss als Erste.
  */
 export const CREW_POOLS: Record<string, { label: string; weight: number; casualty: number }> = {
   truppen: { label: 'Truppen', weight: 0, casualty: -1 },
@@ -35,7 +34,7 @@ export const CREW_POOLS: Record<string, { label: string; weight: number; casualt
 export const HEADS_PER_CREW_POINT = 8;
 
 /**
- * Besatzung einer Klasse. `troopCap` > 0 legt zusätzlich den Truppen-Pool an (er startet leer: Truppen werden im Hafen angeheuert).
+ * Besatzung einer Klasse. `troopCap` > 0 legt zusätzlich den Truppen-Pool an (er startet leer).
  */
 export function makeCrew(shipId: EntityId, classCrew: number, troopCap = 0): ShipCrewState {
   const max = Math.max(4, Math.round(classCrew * HEADS_PER_CREW_POINT));
@@ -110,19 +109,19 @@ export interface BoardingStrength {
 
 /**
  * Enterkraft: wächst mit dem Truppen-Pool. Ohne Truppen (andere Klassen, leerer Pool) bleibt alles bei 1. Voller Pool: +45 % Durchschlagskraft
- * und +60 % Trefferpunkte für Offiziere und Enterer. Nachladen, Segeln und Reparatur hängen NICHT daran (siehe `crewEffects`, nur Seeleute).
+ * und +60 % Trefferpunkte für die Enterer. Nachladen, Segeln und Reparatur hängen NICHT daran (siehe `crewEffects`, nur Seeleute).
  */
 export function boardingStrength(c: ShipCrewState, out: BoardingStrength = { heads: 0, frac: 0, damage: 1, hp: 1 }, extra = 0): BoardingStrength {
   const f = poolFrac(c, 'truppen');
   out.heads = poolHeads(c, 'truppen');
   out.frac = f;
-  // Truppen, Offiziers-Perks und Fraktions-Buffs (`extra`, Anteil) stapeln sich über einen weichen Deckel (data/balanceConfig.ts): bis +80 % voll, darüber asymptotisch bis +120 %
+  // Truppen und Zusatz-Boni (`extra`, Anteil) stapeln sich über einen weichen Deckel (data/balanceConfig.ts): bis +80 % voll, darüber asymptotisch bis +120 %
   out.damage = 1 + softCap(0.45 * f + extra, BONUS_CAP.boarding + 0.2, 0.8);
   out.hp = 1 + softCap(0.6 * f + extra, BONUS_CAP.boarding + 0.2, 0.8);
   return out;
 }
 
-// ---------- Wirkung der Crew ----------
+// ---------- Wirkung der Besatzung ----------
 
 export interface CrewEffects {
   /** Faktor auf die Nachladezeit der Kanonen (1 = volle Crew, 2,8 = niemand an den Geschützen) */
@@ -296,13 +295,13 @@ export function stepSailSet(s: ShipSimState, target: number, dt: number, fx: Cre
   s.sailSet += Math.max(-rate * dt, Math.min(rate * dt, d));
 }
 
-/** Passive Rumpfreparatur durch die Crew (nach `sinceHit` ≥ 8 s); `bonusPerSec` in Rumpfpunkten (z. B. Schiffskoch). Liefert die Heilung. */
+/** Passive Rumpfreparatur durch die Besatzung (nach `sinceHit` ≥ 8 s); `bonusPerSec` in Rumpfpunkten. Liefert die Heilung. */
 export function stepPassiveRepair(s: ShipSimState, dt: number, fx: CrewEffects, bonusPerSec = 0): number {
   s.sinceHit += dt;
   // auf See stellt die Crew höchstens 75 % des Rumpfs her; die letzten Prozent gibt es nur in der Werft
   const cap = s.maxHull * SEA_REPAIR_CAP;
   if (s.hull <= 0 || s.hull >= cap || s.sinceHit < 8) return 0;
-  // der Bonus (Koch, Zimmermann) wirkt nur, solange genug Leute da sind: skaliert mit crew^1,6, derselben Größe wie die Grundreparatur
+  // der Bonus wirkt nur, solange genug Leute da sind: skaliert mit crew^1,6, derselben Größe wie die Grundreparatur
   const add = Math.min(cap - s.hull, (fx.repairPerSec * s.maxHull + bonusPerSec * (fx.repairPerSec / REPAIR_PER_SEC_FULL)) * dt);
   s.hull += add;
   return add;
@@ -360,54 +359,16 @@ export function stepRepair(s: ShipSimState, dt: number): { intent: SailRepairInt
   return { intent: r.intent, ...applyRepair(s, r.intent.material) };
 }
 
-// ---------- Besatzung auffüllen (Taverne, Hafen) ----------
-
-/** Preis je angeheuertem Seemann (Gold), wächst mit der Klasse */
-export const crewPricePerHead = (tier: number) => 6 + tier * 3;
-
-/** Fehlende Köpfe (aller Gruppen oder nur einer) */
-export function missingHeads(c: ShipCrewState, pool?: string): number {
-  if (pool) { const p = c.pools[pool]; return p ? Math.max(0, Math.round(p.max - p.n)) : 0; }
-  const h = crewHeads(c);
-  return Math.max(0, Math.round(h.max - h.n));
-}
-
-/** Preis je angeheuertem Truppenkopf (Gold) eines Typs */
-export const troopPricePerHead = (typ: TroopType) => TROOPS[typ].price;
-
-/**
- * Besatzung aufstocken; liefert die angeheuerten Köpfe. `intent.pool` nennt die Gruppe ('matrosen', 'truppen'); ohne Angabe füllen
- * alle Gruppen auf (Gruppe mit der höchsten `casualty` zuerst).
- */
-export function refillCrew(c: ShipCrewState, intent: CrewRefillIntent): number {
-  if (intent.shipId !== c.shipId) return 0;
-  let left = intent.heads ?? Infinity;
-  let added = 0;
-  const ids = intent.pool ? Object.keys(c.pools).filter((id) => id === intent.pool) : Object.keys(c.pools);
-  const order = ids.sort((a, b) => (CREW_POOLS[b]?.casualty ?? 0) - (CREW_POOLS[a]?.casualty ?? 0));
-  for (const id of order) {
-    const p = c.pools[id];
-    const add = Math.min(p.max - p.n, left);
-    p.n += add; left -= add; added += add;
-  }
-  return added;
-}
-
 // ---------- Anzeige ----------
 
-/** Erklärung für das Schiffs-HUD: was Segel-% und Crew-% gerade bewirken */
+/** Erklärung für das Schiffs-HUD: was Segel-% gerade bewirkt (4.9.8d: ohne Crew-Zeile – das Spielerschiff segelt mit voller Grundbesatzung) */
 export function shipTooltip(s: ShipSimState): string {
-  const sf = sailFrac(s), cf = crewFrac(s.crew);
-  const sp = sailPerformance(sf), fx = crewEffects(cf);
-  const sailors = s.crew.pools.matrosen ?? { n: 0, max: 0 };
-  const troops = s.crew.pools.truppen;
-  const bs = boardingStrength(s.crew);
+  const sf = sailFrac(s);
+  const sp = sailPerformance(sf);
   const pct = (v: number) => `${Math.round(v * 100)} %`;
   const sailNote = sf <= 0.0001 ? 'manövrierunfähig – das Schiff treibt' : sf < 0.3 ? 'stark verlangsamt' : sf < 1 ? 'beschädigt' : 'volle Fahrt';
   return [
     `Segel ${pct(sf)} (${Math.round(s.sail.hp)}/${s.sail.max}): ${sailNote}. Höchsttempo ${pct(sp.speed)}, Beschleunigung ${pct(sp.accel)}, Wendigkeit ${pct(sp.turn)}.`,
-    `Crew ${pct(cf)} (${Math.round(sailors.n)}/${sailors.max} Seeleute): Nachladen ×${fx.reloadMult.toFixed(1)} der Zeit, Segel setzen ${pct(fx.sailSetRate / 0.36)}, Rumpfreparatur ${cf < 0.15 ? 'keine' : pct(Math.pow(cf, 1.6))}.`,
-    ...(troops ? [`Truppen ${Math.round(troops.n)}/${troops.max}: Enterkraft +${Math.round((bs.damage - 1) * 100)} % Schaden, +${Math.round((bs.hp - 1) * 100)} % Trefferpunkte – bei Beschuss fallen zuerst die Truppen, dann die Seeleute.`] : []),
-    'Segel flicken: Segeltuch oder Holzplanken (Taste G), ohne Material ein Notsegel. Crew auffüllen: Taverne oder Werft.',
+    'Segel flicken: Segeltuch oder Holzplanken (Taste G), ohne Material ein Notsegel.',
   ].join('\n');
 }

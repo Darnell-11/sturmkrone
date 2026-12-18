@@ -1,47 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { NavAgent, NavGrid, NavPath, WEDGE_AFTER, inThinBox, unstick } from '../src/ai/navGrid';
-import { formationSlot, MAX_SQUADS, OFFICER_SLOTS, officerSlots, SQUAD_MAX_HEADS, TROOP_CAPACITY, troopCapacity } from '../src/data/crewTiers';
-import { SHIP_CLASSES } from '../src/data/ships';
-import { addTroops, clampRoster, cleanRoster, planSquads, rosterTotal, scaleRoster, troopHeadStats, TROOPS, type TroopRoster } from '../src/data/troops';
-import { defaultParty } from '../src/data/crew';
+import { addTroops, clampRoster, cleanRoster, MAX_SQUADS, planSquads, rosterTotal, scaleRoster, SQUAD_MAX_HEADS, troopHeadStats, TROOPS, type TroopRoster } from '../src/data/troops';
 import { followSlotPos, TroopSquad, type SoftBody, type TroopFoe, type TroopWorld } from '../src/entities/troops/squad';
 import { formationOffset } from '../src/entities/troops/troopRender';
-import { activeParty } from '../src/core/crewRoster';
-
-describe('Offiziers-Plätze und Truppen-Kapazität je Schiffsklasse', () => {
-  it('Schaluppe/Brigg 2, Korvette/Fregatte 3, Galeone/Linienschiff 4, Leviathan 5', () => {
-    expect(OFFICER_SLOTS.length).toBe(SHIP_CLASSES.length);
-    expect(SHIP_CLASSES.map((c) => c.id)).toEqual(['schaluppe', 'brigg', 'korvette', 'fregatte', 'galeone', 'linienschiff', 'leviathan']);
-    expect([0, 1, 2, 3, 4, 5, 6].map(officerSlots)).toEqual([2, 2, 3, 3, 4, 4, 5]);
-  });
-
-  it('Massentruppen trägt nur der Leviathan (Rang 9)', () => {
-    expect(TROOP_CAPACITY.length).toBe(SHIP_CLASSES.length);
-    expect([0, 1, 2, 3, 4, 5].every((t) => troopCapacity(t) === 0)).toBe(true);
-    expect(troopCapacity(6)).toBe(100);
-    expect(SHIP_CLASSES[6].rank).toBe(9);
-    // außerhalb des Bereichs wird geklemmt, nie ein Fehler
-    expect(officerSlots(99)).toBe(5);
-    expect(officerSlots(-3)).toBe(2);
-  });
-
-  it('defaultParty und activeParty richten sich nach den Plätzen', () => {
-    const hired = ['cook', 'carp', 'nav', 'gun', 'arzt', 'ram', 'cat'];
-    expect(defaultParty(hired, 2)).toHaveLength(2);
-    expect(defaultParty(hired, 5)).toHaveLength(5);
-    expect(defaultParty(hired, 5)).not.toContain('cat');
-    // Reserve bleibt erhalten, aktiv sind nur die ersten `Plätze`
-    const party = defaultParty(hired, 5);
-    expect(activeParty(party, 0)).toEqual(party.slice(0, 2));
-    expect(activeParty(party, 6)).toEqual(party);
-  });
-
-  it('Aufstellung der Offiziere: fünf Plätze, keine zwei am selben Ort', () => {
-    const seen = new Set<string>();
-    for (let i = 0; i < 5; i++) { const s = formationSlot(i); seen.add(`${s.side}|${s.back}`); expect(s.back).toBeGreaterThan(1); }
-    expect(seen.size).toBe(5);
-  });
-});
 
 describe('Truppen-Bestand', () => {
   it('namenlos: nur Typ → Köpfe; Unsinn wird bereinigt', () => {
@@ -50,7 +11,7 @@ describe('Truppen-Bestand', () => {
     expect(cleanRoster({ schwert: 3.9 })).toEqual({ schwert: 3 });
   });
 
-  it('anheuern nur bis zur Kapazität', () => {
+  it('Bestand wächst nur bis zur Kapazität (Raid- und Kriegsverbände)', () => {
     const r: TroopRoster = { schwert: 90 };
     expect(addTroops(r, 'musketier', 30, 100)).toBe(10);
     expect(rosterTotal(r)).toBe(100);

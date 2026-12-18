@@ -1,8 +1,7 @@
 import { cleanCosmetics } from '../../data/shipCosmetics';
+import { cleanAdminCosmetics, effectiveCosmetics } from '../../data/adminCosmetics';
 import { cleanMegaSave } from '../../data/megaIslands';
 import { cleanKaiserSave } from '../../data/kaiserBattle';
-import { CREW_BY_ID, defaultParty } from '../../data/crew';
-import { officerSlots } from '../../data/crewTiers';
 import { genderOf, sanitizeLook } from '../../data/characterParts';
 import { cleanConquest, cleanUnlocks } from '../../raid/occupation';
 import { cleanReputation } from '../../data/reputation';
@@ -63,10 +62,11 @@ export const MIGRATIONS: Record<number, Migration> = {
   // Meilenstein 7: Crew, Legenden, Schiffsausbauten (aus 1.0 übernehmen)
   6: (d) => {
     const L = d.legacy10 ?? {};
-    const hired = Array.isArray(L.crew) ? L.crew.filter((c: unknown) => typeof c === 'string' && CREW_BY_ID[c as string]) : [];
+    // 4.9.8d: die Crew ist entfernt – die Kennungen werden nur noch mitgeführt (ohne Prüfung gegen eine Crew-Tabelle, ohne Trupp)
+    const hired = Array.isArray(L.crew) ? L.crew.filter((c: unknown): c is string => typeof c === 'string' && c.length > 0 && c.length <= 24) : [];
     const legends = isRecord(L.legends) ? Object.keys(L.legends).filter((k) => L.legends[k]) : [];
     const ship = { ...(d.ship ?? {}), up: { can: countOr(L.up?.can, 0, 5), hull: countOr(L.up?.hull, 0, 5), sail: countOr(L.up?.sail, 0, 5) } };
-    return { ...d, version: 7, ship, crew: { hired, party: defaultParty(hired, officerSlots(6)), loyalty: {} }, legends };
+    return { ...d, version: 7, ship, crew: { hired, party: [], loyalty: {} }, legends };
   },
   // 2.0: Talismane
   7: (d) => ({ ...d, version: 8, gear: { ...(d.gear ?? {}), trinkets: [], trinket: null } }),
@@ -217,6 +217,17 @@ export const MIGRATIONS: Record<number, Migration> = {
     world.warQuests = null;
     return { ...d, version: 27, world };
   },
+  27: (d) => {
+    // 4.9.8d: die Crew ist entfernt. Der Einführungs-Schritt „Heuere deine erste kleine Crew an“ (t4, Schritt 1) entfällt – ein laufender t4-Auftrag
+    // rückt nach (wer beim Anheuern stand, steht jetzt am Steuer-Schritt; die Schaluppe gibt `TutorialFlow` dort, falls sie noch fehlt). `crew` bleibt
+    // unverändert im Stand liegen, das Spiel liest es nicht mehr.
+    const progress = isRecord(d.progress) ? { ...d.progress } : {};
+    if (Array.isArray(progress.quests)) {
+      progress.quests = progress.quests.map((q: unknown) =>
+        isRecord(q) && q.id === 't4' && typeof q.step === 'number' && q.step >= 2 ? { ...q, step: q.step - 1, count: 0 } : q);
+    }
+    return { ...d, version: 28, progress };
+  },
 };
 
 /** Siege je Kaiser aus `world.kaiser` */
@@ -302,8 +313,12 @@ export function migrateSave(raw: unknown, gameVersion: string): MigrationResult 
   // Ökosystem der Mächte (4.5A): nur die Form prüfen; den Inhalt säubert das Spiel beim Laden mit Register und Inseldaten (`cleanFactionWar`)
   const fw = filled.world.factionWar as unknown;
   filled.world.factionWar = fw && typeof fw === 'object' && (fw as { v?: unknown }).v === 1 ? (fw as SaveData['world']['factionWar']) : null;
-  // 4.9.8c-6: Endgame-Kosmetik säubern (fehlt = nichts besessen); was das Aussehen trägt, ohne es zu besitzen, wird abgelegt
-  filled.ship.cosmetics = cleanCosmetics(filled.ship.cosmetics, filled.ship.look);
+  // 4.9.8c-6: Endgame-Kosmetik säubern (fehlt = nichts besessen); was das Aussehen trägt, ohne es zu besitzen, wird abgelegt.
+  // 4.9.8d: Admin-Freischaltungen stehen getrennt (`progress.adminCosmetics`) und zählen beim Aussehen mit
+  const adminCos = cleanAdminCosmetics(filled.progress.adminCosmetics);
+  if (adminCos) filled.progress.adminCosmetics = adminCos; else delete filled.progress.adminCosmetics;
+  filled.ship.cosmetics = cleanCosmetics(filled.ship.cosmetics);
+  cleanCosmetics(effectiveCosmetics(filled.ship.cosmetics, adminCos), filled.ship.look);
   filled.fleet = cleanFleet(filled.fleet, { owned: filled.ship.owned ?? [], flagship: filled.ship.tier, evo: filled.ship.evo ?? {}, look: filled.ship.look, slots: fleetSlots(rankIndex(filled.player.fame)) });
   // Talente (4.6E): säubern, Siegel und Kaiser-Stand ergänzen; Stufe 101 nur mit vollzogenem Aufstieg, sonst höchstens 100
   const lvl = Math.max(1, Math.min(TALENT.ascendedLevel, Math.floor(Number.isFinite(filled.player.level) ? filled.player.level : 1)));

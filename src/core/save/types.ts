@@ -19,7 +19,7 @@ import { emptyTalents, type TalentSave } from '../talentRules';
 import { newAllegiance, type AllegianceSave } from '../../data/allegiance';
 import type { WarQuestState } from '../../story/warQuests';
 
-export const SAVE_VERSION = 27;
+export const SAVE_VERSION = 28;
 
 export interface QuestProgress { id: string; step: number; count: number }
 
@@ -56,6 +56,11 @@ export interface ProgressState {
    * Ältere Stände: kein Team – der Rat wartet in Ankerglück.
    */
   allegiance?: AllegianceSave;
+  /**
+   * 4.9.8d (seit Version 28): Endgame-Kosmetik, die das Admin-Menü „Schiffe & Kosmetik (Admin)“ freigeschaltet hat – getrennt vom Verdienten
+   * (`ship.cosmetics`), damit „Admin-Freischaltungen zurücksetzen“ genau diese Gaben entfernt (data/adminCosmetics.ts). Fehlt = keine.
+   */
+  adminCosmetics?: ShipCosmeticsSave;
 }
 
 export interface GearState {
@@ -92,7 +97,7 @@ export interface ShipState {
   ammo: AmmoId;
   /** Rumpfzustand 0 … 1 */
   hull: number;
-  /** Segelzustand (Segel-HP) und Crew-% 0 … 1; fehlt in älteren Spielständen (dann 1) */
+  /** Segelzustand (Segel-HP) und Crew-% 0 … 1; fehlt in älteren Spielständen (dann 1). 4.9.8d: die Crew ist entfernt – `crew`/`crewPools` werden nur noch mitgeführt */
   sail?: number;
   crew?: number;
   /**
@@ -110,8 +115,12 @@ export interface ShipState {
   cosmetics?: ShipCosmeticsSave;
 }
 
+/**
+ * Crew aus Ständen bis 4.9.8c (2.9.88 bis 4.9.8c). 4.9.8d hat die Crew entfernt: das Feld bleibt nur, damit alte Spielstände unverändert laden –
+ * das Spiel liest und schreibt es nicht mehr (neue Spiele tragen die leere Form).
+ */
 export interface CrewState {
-  /** Angeheuerte Crew (IDs aus data/crew.ts) */
+  /** Angeheuerte Crew (Kennungen der entfernten Crew-Tabelle) */
   hired: string[];
   /**
    * Offiziere im Land- und Entertrupp in Rangfolge. Es kämpfen die ersten `officerSlots(Schiffsklasse)`; weitere bleiben als Reserve
@@ -122,7 +131,7 @@ export interface CrewState {
   loyalty: Record<string, number>;
   /** Massentruppen (Stufe 2): Truppentyp → Köpfe (data/troops.ts). Namenlos, ohne Treue. Fehlt in älteren Spielständen (dann leer). */
   troops?: Record<string, number>;
-  /** Plätze im Land-/Entertrupp, die beim letzten Speichern galten (aus der Schiffsklasse, data/crewTiers.ts); nur zur Anzeige und Prüfung */
+  /** Plätze im Land-/Entertrupp, die beim letzten Speichern galten (früher aus der Schiffsklasse); nur noch mitgeführt */
   officerSlots?: number;
 }
 

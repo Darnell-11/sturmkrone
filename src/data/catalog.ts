@@ -18,7 +18,6 @@ import { TRINKETS } from './trinkets';
 import { RARITIES, RARITY, type Rarity } from './rarity';
 import { FIGUREHEAD_DEFS, FIGUREHEAD_MODELS, STORY_FIGUREHEADS, type FigureheadModelId } from './figureheads';
 import { CITADELS, FACTIONS, FACTION_IDS, type FactionId } from './factions';
-import { officerSlots, troopCapacity } from './crewTiers';
 import { RANKS } from './ranks';
 import { RAID_BOSSES } from '../raid/raidBosses';
 
@@ -180,7 +179,7 @@ function build(): CatalogEntry[] {
   SHIP_CLASSES.forEach((c, i) => out.push({
     id: `ship:${c.id}`, cat: 'schiff', group: 'Schiffsklassen', name: c.n, rarity: RARITIES[Math.min(3, Math.floor(i / 2))], glyph: 'ship', color: '#a8794a',
     desc: c.desc,
-    stats: [{ label: 'Rumpf', value: fmtInt(c.hp), good: true }, { label: 'Kanonen je Seite', value: String(c.can) }, { label: 'Tempo', value: String(c.spd) }, { label: 'Seeleute', value: String(c.crew) }, { label: 'Offiziere', value: String(officerSlots(i)) }, ...(troopCapacity(i) > 0 ? [{ label: 'Truppen', value: String(troopCapacity(i)) }] : []), { label: 'Länge', value: `${c.L} m` }, { label: 'Benötigter Rang', value: rank(c.rank) }, { label: 'Preis', value: c.price ? price(c.price) : 'Startschiff' }],
+    stats: [{ label: 'Rumpf', value: fmtInt(c.hp), good: true }, { label: 'Kanonen je Seite', value: String(c.can) }, { label: 'Tempo', value: String(c.spd) }, { label: 'Länge', value: `${c.L} m` }, { label: 'Benötigter Rang', value: rank(c.rank) }, { label: 'Preis', value: c.price ? price(c.price) : 'Startschiff' }],
     origin: 'Werft; ein gekauftes Schiff kann jederzeit gewechselt werden.',
     own: (s) => ({ state: s.ship.owned.includes(i) ? 'owned' : 'locked', note: s.ship.tier === i ? 'Flaggschiff' : undefined }),
   }));
@@ -240,7 +239,7 @@ function build(): CatalogEntry[] {
     out.push({
       id: `ammo:${id}`, cat: 'munition', group: 'Kanonenmunition', name: a.n, rarity: id === 'kugel' ? 'gewoehnlich' : id === 'brand' ? 'episch' : 'selten', glyph: 'cannonball', color: a.color, color2: id === 'brand' ? '#ff7a2a' : undefined,
       desc: a.d,
-      stats: [{ label: 'Rumpfschaden', value: x(a.hull) }, { label: 'Segelschaden', value: x(a.sail) }, { label: 'Crewschaden', value: x(a.crew) }, ...(a.fire ? [{ label: 'Feuer', value: 'setzt in Brand', good: true }] : []), { label: 'Reichweite', value: x(a.range) }, { label: 'Geschossgeschwindigkeit', value: x(a.speed) }],
+      stats: [{ label: 'Rumpfschaden', value: x(a.hull) }, { label: 'Segelschaden', value: x(a.sail) }, { label: 'Besatzungsschaden', value: x(a.crew) }, ...(a.fire ? [{ label: 'Feuer', value: 'setzt in Brand', good: true }] : []), { label: 'Reichweite', value: x(a.range) }, { label: 'Geschossgeschwindigkeit', value: x(a.speed) }],
       origin: 'Immer an Bord: Wechsel mit Taste U oder in der Schiffstafel.', own: () => ({ state: 'free' }),
     });
   }

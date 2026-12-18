@@ -1,5 +1,4 @@
 import { ANKER_NPC } from './ankerIsland';
-import { CREW_QUESTS } from './crew';
 import { CAMPAIGN_QUESTS } from './campaigns';
 // Aufträge: Hauptgeschichte und Nebenaufträge. Neue Aufträge = neuer Eintrag, keine Codeänderung nötig.
 import type { Faction } from '../core/save/types';
@@ -58,8 +57,14 @@ export interface QuestDef {
   reward: { gold: number; xp: number; fame: number; sp?: number };
 }
 
-/** 4.9: entfallene Aufträge (alte Schaluppen-Startquest „Kapitel 0: Leinen los“) – laufende Einträge alter Spielstände gelten als erledigt */
-export const RETIRED_QUESTS: readonly string[] = ['k0'];
+/**
+ * Entfallene Aufträge – laufende Einträge alter Spielstände gelten als erledigt: 4.9 die alte Schaluppen-Startquest „Kapitel 0: Leinen los“,
+ * 4.9.8d die persönlichen Aufträge der entfernten Crew (Auftraggeber waren die Crewmitglieder).
+ */
+export const RETIRED_CREW_QUESTS: readonly string[] = [
+  'c_cat', 'c_cook', 'c_nav', 'c_gun', 'c_carp', 'c_look', 'c_arzt', 'c_musik', 'c_helm', 'c_kiko', 'c_schmied', 'c_ram', 'c_lehrer', 'c_esra', 'c_bruno', 'c_tomo',
+];
+export const RETIRED_QUESTS: readonly string[] = ['k0', ...RETIRED_CREW_QUESTS];
 
 /**
  * 4.9: Entfallene Aufträge aus einem Spielstand räumen (laufend → erledigt), damit keine Auftragszeichen mehr bei ihren Gebern erscheinen.
@@ -112,7 +117,6 @@ export const QUESTS: QuestDef[] = [
     outro: 'Das Spähboot ist versenkt? Dann taugt die alte Schaluppe noch was – und du auch. Der Bürgermeister will dich sehen. Und beeil dich: Seit heute früh treiben sich Kurogane-Segel vor der Bucht herum.',
     steps: [
       { type: 'talk', npc: 'ilse', text: 'Hol dir bei Hafenmeisterin Ilse dein erstes Schiff' },
-      { type: 'act', act: 'hire', text: 'Heuere deine erste kleine Crew an' },
       { type: 'act', act: 'helm', text: 'Geh an Bord deiner Schaluppe und übernimm das Steuer' },
       { type: 'sink', count: 1, text: 'Küstengefecht: versenke das Kurogane-Spähboot vor der Bucht' },
     ],
@@ -208,7 +212,7 @@ export const QUESTS: QuestDef[] = [
   },
   {
     id: 'k6', title: 'Kapitel 6: Im Auge des Sturms', giver: 'ilse', main: true, auto: true, after: 'k5',
-    intro: 'Das letzte Siegel liegt im Sturmgürtel, bei Voltar, dem Blitzrufer. Er hält den Sturm am Leben, der den Weg zum Weltrand versperrt. Bring deine stärkste Crew mit.',
+    intro: 'Das letzte Siegel liegt im Sturmgürtel, bei Voltar, dem Blitzrufer. Er hält den Sturm am Leben, der den Weg zum Weltrand versperrt. Rüste dein Schiff gut aus.',
     outro: 'Der Sturm verstummt zum ersten Mal seit hundert Jahren. Fünf Siegel summen in einem Ton. Im Westen, am Rand der Welt, öffnet sich das Meer.',
     steps: [
       { type: 'goto', island: 'donnerbucht', text: 'Kämpf dich durch den Sturm nach Donnerbucht' },
@@ -300,7 +304,6 @@ QUESTS.push(
   },
 );
 
-QUESTS.push(...CREW_QUESTS);
 // 4.7E: die sieben Kapitel jeder der fünf Hauptkampagnen (nur für das eigene Team sichtbar und startbar)
 QUESTS.push(...CAMPAIGN_QUESTS);
 

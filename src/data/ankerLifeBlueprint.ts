@@ -13,7 +13,7 @@ const hero = (id: string, act: HeroNpcDef['act'], interaction: HeroNpcDef['inter
 const HEROES: HeroNpcDef[] = [
   hero('bodo', 'hammer', 'forge', 'Amboss, Esse, Hammer – Schlag im Takt des 3D-Amboss-Klangs'),
   hero('grete', 'counter', 'shop', 'Waffenständer und Werkbank der Schmiede (Waffenladen)'),
-  hero('wirt', 'host', 'hire', 'Schanktisch und Fässer der Taverne (Crew anheuern, Zimmer)'),
+  hero('wirt', 'host', 'hire', 'Schanktisch und Fässer der Taverne (Zimmer, Würfeln)'),
   hero('mara', 'stall', 'shop', 'Gewürzstand am Löwenbrunnen (Proviant)'),
   hero('ilse', 'harbor', 'shop', 'Kai vor dem Hafenamt (Hafenmeisterin, Schiffsausbau)'),
   hero('hinnerk', 'net', 'quest', 'Fischersteg mit Netz und Kisten'),

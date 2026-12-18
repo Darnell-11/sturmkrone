@@ -34,7 +34,7 @@ export function bootLoaderHtml(base: string): string {
         <div class="ld-track"><svg class="ld-rose" viewBox="0 0 22 22" width="22" height="22"><path d="M11 0l2.4 8.6L22 11l-8.6 2.4L11 22l-2.4-8.6L0 11l8.6-2.4z" fill="#140f08" stroke="#C29B57" stroke-width=".9"/><path d="M11 3.6l1.4 6L18.4 11l-6 1.4L11 18.4l-1.4-6L3.6 11l6-1.4z" fill="#7C5E2C"/><path d="M11 6.4 12.1 11 11 15.6 9.9 11z" fill="#E2C48A"/></svg><div class="ld-clip"><i class="ld-fill"></i></div><i class="ld-rail"><b class="ld-spark"></b></i></div>
         <svg class="ld-orn r" viewBox="0 0 46 18" width="46" height="18"><path d="M46 9H15" stroke="#7C5E2C" stroke-width="3"/><path d="M46 9H15" stroke="#C29B57"/><path d="M25 9c-2-4.6-6.6-5.6-9.2-3.4M25 9c-2 4.6-6.6 5.6-9.2 3.4" fill="none" stroke="#C29B57" stroke-width=".9"/><circle cx="31" cy="9" r="1.7" fill="#C29B57"/><path d="M15 9 8 4 .6 9 8 14z" fill="#1a130a" stroke="#C29B57"/><path d="M8 6.3 4.3 9 8 11.7 11.7 9z" fill="#E2C48A"/></svg>
       </div>
-      <div class="ld-row"><span class="ld-phase">Die Crew macht sich bereit …</span><b class="ld-pct">0 %</b></div>
+      <div class="ld-row"><span class="ld-phase">Die Segel werden gesetzt …</span><b class="ld-pct">0 %</b></div>
       <div class="ld-tip"></div>
     </div>`;
 }
@@ -43,7 +43,7 @@ const TIPS = [
   'Halte den schweren Angriff gedrückt – aufgeladen trifft er mit voller Wucht.',
   'Eine Rolle macht dich kurz unverwundbar. Gedrückt während eines Schlags, folgt sie direkt danach.',
   'Breitseiten treffen alles, was im leuchtenden Fächer neben deinem Schiff liegt.',
-  'Schwache Schiffe kannst du entern – die Crew kämpft an deiner Seite.',
+  'Schwache Schiffe kannst du entern – dann kämpfst du an Deck um die Beute.',
   'Faji-Fähigkeiten lernst du im Faji-Baum (Stern oben rechts).',
   'Im Sturm sind die Wellen höher – und die Beute fetter.',
   'In Tavernen hört man Gerüchte über Schätze und Legenden.',

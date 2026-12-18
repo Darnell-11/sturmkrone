@@ -519,8 +519,9 @@ export type TutorialQuestId = (typeof TUTORIAL_QUESTS)[number];
 
 /** Handlungen, die ein Einführungs-Schritt verlangt (QuestStep `act`, QuestEvent `act`) */
 export type TutorialAct =
-  | 'forge' | 'combo' | 'dash' | 'target' | 'level2' | 'talent' | 'ship' | 'hire' | 'helm' | 'scout' | 'crystal' | 'faji' | 'art' | 'raid';
-export const TUTORIAL_ACTS: readonly TutorialAct[] = ['forge', 'combo', 'dash', 'target', 'level2', 'talent', 'ship', 'hire', 'helm', 'scout', 'crystal', 'faji', 'art', 'raid'];
+  | 'forge' | 'combo' | 'dash' | 'target' | 'level2' | 'talent' | 'ship' | 'helm' | 'scout' | 'crystal' | 'faji' | 'art' | 'raid';
+/** 4.9.8d: ohne 'hire' – das Anheuern der ersten Crew ist mit der Crew entfallen (alte Stände rückt die Migration 27 → 28 nach) */
+export const TUTORIAL_ACTS: readonly TutorialAct[] = ['forge', 'combo', 'dash', 'target', 'level2', 'talent', 'ship', 'helm', 'scout', 'crystal', 'faji', 'art', 'raid'];
 
 /** Zahlen der Einführung */
 export const TUTORIAL = {
@@ -539,9 +540,6 @@ export const TUTORIAL = {
   raidExtra: ['matrose', 'matrose'] as readonly ('matrose' | 'schlaeger' | 'musketier')[],
   /** Wartezeit (s), bis ein verschwundenes Spähboot neu ausläuft */
   scoutRespawn: 5,
-  /** Erste Start-Crew: die Navigatorin heuert man über die Hafenmeisterin an (ohne Handgeld), dazu vier Deckmatrosen aus dem Hafen */
-  starterCrew: 'nav',
-  starterHands: 4,
   /** Leine der privaten Instanz: so weit (m) darf das Schiff vor der Einführung von Ankerglück weg */
   leash: 900,
   /** Gold am Ende der Einführung (der Bürgermeister zahlt den Dank) */
@@ -559,7 +557,7 @@ export const SHIP_COACH: readonly { title: string; text: string }[] = [
   { title: 'Rumpf', text: 'Die Leiste „Rumpf“ zeigt, was deine Schaluppe noch aushält. Fällt sie auf null, sinkt das Schiff. Im Hafen machen die Zimmerleute es wieder heil.' },
   { title: 'Segeltuch', text: 'Die Leiste „Segel“ zeigt zerrissenes Tuch: Kettenkugeln des Gegners zerfetzen es und machen dich langsam. Mit G flicken deine Leute die Segel.' },
   { title: 'Breitseiten', text: 'Kanonen feuern zur Seite: Q nach Backbord (links), E nach Steuerbord (rechts). Halte den Gegner seitlich im Zielbogen, dann trifft die Salve. Der Bogen zeigt, ob nachgeladen ist.' },
-  { title: 'Crew & Moral', text: 'Die Crew-Anzeige zeigt deine Leute an Bord. Gute Moral (Sold und Siege) lädt schneller nach und segelt besser – die Navigatorin hält dich zudem auf Kurs.' },
+  { title: 'Unterhalt & Moral', text: 'Oben in der Kapitänstafel steht der Unterhalt deines Schiffs und deiner Flotte je Tag. Ist er bezahlt, bleibt die Moral hoch – gute Moral lädt schneller nach und segelt besser.' },
 ];
 
 /**
