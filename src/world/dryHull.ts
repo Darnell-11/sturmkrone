@@ -3,7 +3,8 @@
 // `hullMath.ts`, um Wanddicke und Rand eingezogen). Außen bleibt jede Welle sichtbar (0 Lücken am Rumpf), drinnen liegt kein Wasser
 // (0 Ozean-Bildpunkte im trockenen Unterdeck). Kein three.js: Matrizen kommen als Zahlenfelder, der CPU-Zwilling `dryInside` rechnet exakt
 // wie der Shader (Tests).
-import { hullVariantFor } from '../entities/ship/hullMath';
+import { GM_UW_PROFILE, gmProfileY, gmUwK, hullVariantFor, WALES } from '../entities/ship/hullMath';
+export { gmProfileY };
 import { HULL_WALL } from '../data/shipSockets';
 
 /** Rümpfe mit Trocken-Maske gleichzeitig (Schleifenlänge im Shader: fester Programmtext) */
@@ -29,25 +30,51 @@ export const DRY_WAIST_Q = 1000;
  * Maße eines Rumpfs für die Maske: halbe Länge/Breite, Deckshöhe, Tiefgang-Einheit (Kiel bei −1,05), Grundriss (Bugschärfe, Völligkeit, Heck);
  * `oa`/`ob` = offenes Hauptdeck zwischen den Kastellen (Anteile der halben Länge, gerastert; `wz0`/`wz1` die Längen in m, für den Vergleich).
  */
-export interface DryHullSpec { hl: number; hw: number; D: number; hk: number; e: number; p: number; s: number; full: boolean; oa: number; ob: number; wz0: number; wz1: number }
+export interface DryHullSpec {
+  hl: number; hw: number; D: number; hk: number; e: number; p: number; s: number; full: boolean; oa: number; ob: number; wz0: number; wz1: number;
+  /**
+   * 4.9.8c-5: Blender-Rumpf (Gold-Master, `tools/blender/gmship_hull.py`). Unter Wasser folgt die Maske dann dessen Profil (`GM_UW_PROFILE`, die
+   * Profilhöhe exakt aus der Anhebung `hull_place`: rise · (py + 1,05) / (D + 1,05)) statt der vorsichtigen Bilge-Näherung des alten Netzes – die
+   * war bei kleinen Rümpfen (Schaluppe: Tiefgang 1 m) knapp unter der Wasserlinie 0,5 m schmaler als die Wegerung, im Orkan stand dort Meer im
+   * Unterdeck. Über Wasser bleibt es bei der Spantform ohne Berghölzer (die Wegerung folgt ihnen seit 4.9.8c-5 nicht mehr, `gmCeilingX`).
+   */
+  gm?: boolean;
+}
 
 /**
  * Maske einer Klasse (gleiche Zahlen wie der Rumpfbau: `deckHeightOf`, `hullGeometry2`, bauchige Mächte über `full`). `waist` = offenes Hauptdeck
  * (Vorderkante Achterkastell `quarter.z1` bis Vorderkastell `fore.z0`); dort endet die Maske an der Deck-Oberfläche – überkommendes Wasser auf dem
  * offenen Deck bleibt sichtbar. Unter den Kastellen (Kajüte, Back) reicht sie wie bisher bis zum Schandeckel. Ohne Angabe: ganze Länge offen.
  */
-export function dryHullSpec(c: { id: string; L: number; W: number; decks: number }, D: number, full = false, waist?: { z0: number; z1: number }): DryHullSpec {
+export function dryHullSpec(c: { id: string; L: number; W: number; decks: number }, D: number, full = false, waist?: { z0: number; z1: number }, gm = false): DryHullSpec {
   const hv = hullVariantFor(c.id, full), hl = c.L / 2;
   const wz0 = waist ? waist.z0 : -hl, wz1 = waist ? waist.z1 : hl;
   // nach außen gerundet: die offene Strecke ist eher ein paar Zentimeter länger (unter der Kastellwand unsichtbar)
   const qa = Math.max(0, Math.min(2 * DRY_WAIST_Q, Math.floor((wz0 / hl + 1) * DRY_WAIST_Q)));
   const qb = Math.max(qa, Math.min(2 * DRY_WAIST_Q, Math.ceil((wz1 / hl + 1) * DRY_WAIST_Q)));
-  return { hl, hw: c.W / 2, D, hk: D / (1.4 + c.decks * 0.75), e: hv.e, p: hv.p, s: hv.s, full, oa: qa / DRY_WAIST_Q - 1, ob: qb / DRY_WAIST_Q - 1, wz0, wz1 };
+  return { hl, hw: c.W / 2, D, hk: D / (1.4 + c.decks * 0.75), e: hv.e, p: hv.p, s: hv.s, full, oa: qa / DRY_WAIST_Q - 1, ob: qb / DRY_WAIST_Q - 1, wz0, wz1, gm };
 }
 
 /** Oberkante der Maske am Längenanteil `tz` (= lz / hl): offenes Deck = Deck-Oberfläche, sonst Schandeckel (D + Deckssprung) */
+/**
+ * 4.9.8c-5: Blender-Rumpf: das Deck ist flach, die Bordwand steht unter den Kastellen senkrecht bis zum Kastelldeck. Die Maske reicht dort bis so
+ * viele Meter über das Hauptdeck (knapp unter das niedrigste Achter- bzw. Vorkastell der Flotte: 2,69 / 1,22 m) – vorher endete sie am Schandeckel
+ * (0,2 – 0,5 m), und hohe Orkan-Kämme standen neben der Kajüte zwischen Kajütenwand und Bordwand.
+ */
+export const DRY_CASTLE = { aft: 2.6, fore: 1.2 } as const;
+/**
+ * 4.9.8c-5: Blender-Rumpf unter den Kastellen über dem Hauptdeck: die Kajütenwand liegt dort nur 0 – 3 cm innerhalb der glatten Spantform (im
+ * Heck von Linienschiff und Leviathan sogar bis 7 cm außerhalb – dort steht die senkrechte Kastellwand am Schandeckel), der Einzug `DRY_INSET`
+ * (19 cm) ließ zwischen Maske und Kajütenwand einen Streifen offen: bei 24° Krängung im Orkan stand dort Meer auf dem Kajütenboden.
+ * `rim`/`rimFrom` = Schandeckel (oberstes Bergholz aus `WALES`: Aufdopplung und Beginn als Anteil von D), `tum` = stärkster Einzug der
+ * Kastellwand je Meter Höhe (`gmTumble` ≤ 0,03), `edge` = Abstand der Maske zur Außenhaut (unter dem Schandeckel glatte Spantform, im
+ * Schandeckel-Band mit Aufdopplung, darüber die Kastellwand; der Blender-Rumpf liegt im Bereich der Maske höchstens 0,45 cm innerhalb der Kurve).
+ */
+export const DRY_CASTLE_SIDE = { rim: WALES[WALES.length - 1].off, rimFrom: WALES[WALES.length - 1].a, tum: 0.03, edge: 0.015 } as const;
+
 export function dryTopAt(s: DryHullSpec, tz: number, rise: number): number {
-  return tz > s.oa && tz < s.ob ? s.D - DRY_DECK : s.D + rise;
+  if (tz > s.oa && tz < s.ob) return s.D - DRY_DECK;
+  return s.D + (s.gm ? Math.max(rise, tz <= s.oa ? DRY_CASTLE.aft : DRY_CASTLE.fore) : rise);
 }
 
 /** Feldwert der offenen Strecke im Shader (`uDryS.w`; 0 = Rumpf aus) */
@@ -64,6 +91,12 @@ function widthOf(s: DryHullSpec, t: number): number {
 
 /** Spantform über Wasser (`hullSideX` ohne Berghölzer) und Heckeinzug */
 function baseOf(f: number): number { return f < 0.35 ? 1 - 0.02 * Math.pow((0.35 - f) / 0.35, 2) : 1 - 0.095 * Math.pow((f - 0.35) / 0.65, 1.5); }
+/**
+ * 4.9.8c-5: Blender-Rumpf unter Wasser: die Maske liest das Profil so viele Meter tiefer (= Rand um so viel angehoben). Zusammen mit dem seitlichen
+ * Einzug `DRY_INSET` bleibt sie so auch am fast waagrechten Boden mindestens 3 cm innerhalb der Haut und reicht in den Ecken über dem flachen
+ * Boden trotzdem hinter die Wegerung (die liegt dort nur 7,5 cm senkrecht über der Haut, Brigg am achteren Schott).
+ */
+export const DRY_UW_LIFT = 0.03;
 function tuckOf(t: number): number { return t < 0 ? 0.035 * s01(-t / 0.95) : 0; }
 /** Ausstellung am Bug (Flare): die Bordwand steht oben nach außen */
 function flareOf(t: number): number { return t > 0 ? 0.11 * s01((t - 0.15) / 0.8) : 0; }
@@ -122,12 +155,28 @@ export function dryHalfAt(s: DryHullSpec, t: number, ly: number, tz = t): number
     if (pyLo >= 0) {
       const fLo = pyLo / s.D, fHi = Math.min(1, Math.max(0, ly) / s.D);
       k = Math.min(baseOf(fLo), baseOf(fHi)) * (1 - tuckOf(t) * fHi * fHi + flareOf(t) * fLo);
+    } else if (s.gm) {
+      // Blender-Rumpf: exakte Profilhöhe; darüber (py ≥ 0, höchstens DRY_ROW · D) ist die Haut mindestens so breit wie an der Wasserlinie
+      if (t < DRY_UNDER_T.stern || t > DRY_UNDER_T.bow) return -1;
+      const py = gmProfileY(ly, rise, s.D) - DRY_UW_LIFT;
+      if (py >= 0) { const fHi = Math.min(1, Math.max(0, ly) / s.D); k = baseOf(0) * (1 - tuckOf(t) * fHi * fHi); }
+      else { k = Math.min(baseOf(0), gmUwK(py / s.hk)); if (k <= 0) return -1; }
     } else {
       if (t < DRY_UNDER_T.stern || t > DRY_UNDER_T.bow) return -1;
       const d = -pyLo / s.hk;
       if (d >= 1) return -1;
       k = 0.95 * (1 - Math.pow(d, 1.6));
     }
+  }
+  // Blender-Rumpf unter den Kastellen über dem Deck: bis knapp an die Außenhaut (dahinter liegt nur Wand). Breite als glatte Kurve: der Blender-Rumpf
+  // hat 85 Spanten (an den Enden dicht), die Sehnen des alten Netzes lagen am Heck bis 5 cm innerhalb. Schandeckel-Band nur achtern (am Bug weicht
+  // der Deckssprung der Näherung von `sheerAt` ab: das Band läge dort zu tief).
+  if (s.gm && !(tz > s.oa && tz < s.ob) && ly >= s.D - DRY_DECK) {
+    const ws = Math.max(0.04, widthOf(s, t)) * s.hw, aft = tz <= s.oa;
+    if (pyx >= s.D) return (baseOf(1) + (aft ? DRY_CASTLE_SIDE.rim : 0)) * (1 - tuckOf(t) + flareOf(t)) * ws - DRY_CASTLE_SIDE.tum * (pyx - s.D) - DRY_CASTLE_SIDE.edge;
+    const fr = pyx / s.D;
+    if (aft && fr >= DRY_CASTLE_SIDE.rimFrom) return (baseOf(fr) + DRY_CASTLE_SIDE.rim) * (1 - tuckOf(t) * fr * fr + flareOf(t) * fr) * ws - DRY_CASTLE_SIDE.edge;
+    return k * ws - DRY_CASTLE_SIDE.edge;
   }
   return k * w - DRY_INSET;
 }
@@ -166,7 +215,8 @@ export function packDryHull(m: ArrayLike<number>, s: DryHullSpec, outM: Float32A
   outM[oM + 12] = -(r00 * tx + r10 * ty + r20 * tz);
   outM[oM + 13] = -(r01 * tx + r11 * ty + r21 * tz);
   outM[oM + 14] = -(r02 * tx + r12 * ty + r22 * tz);
-  outM[oM + 15] = s.hk;
+  // Gold-Master: Tiefgang mit negativem Vorzeichen (kein eigenes Uniform, kein neues Programm)
+  outM[oM + 15] = s.gm ? -s.hk : s.hk;
   outS[oS + 0] = s.e; outS[oS + 1] = s.p; outS[oS + 2] = s.s; outS[oS + 3] = dryWaistCode(s);
 }
 
@@ -192,7 +242,8 @@ const dryLoop = (sig: string, foot: string) => /* glsl */ `
       vec4 sp = uDryS[i];
       if (sp.w < 0.5) continue;
       mat4 M = uDry[i];
-      float hl = M[0].w, hw = M[1].w, D = M[2].w, hk = M[3].w;
+      float hl = M[0].w, hw = M[1].w, D = M[2].w, hk = abs(M[3].w);
+      bool gm = M[3].w < 0.0;
       vec3 l = vec3(dot(vec3(M[0].x, M[1].x, M[2].x), w), dot(vec3(M[0].y, M[1].y, M[2].y), w), dot(vec3(M[0].z, M[1].z, M[2].z), w)) + M[3].xyz;
 ${foot}      float t = l.z / hl;
       if (t < ${f(DRY_COUNTER.from)}) {
@@ -206,9 +257,10 @@ ${foot}      float t = l.z / hl;
       float ti = (t + 1.0) * 0.5 * secs, i0 = floor(ti);
       float wd = mix(max(0.04, skDryW(sp, i0 / secs * 2.0 - 1.0)), max(0.04, skDryW(sp, (i0 + 1.0) / secs * 2.0 - 1.0)), ti - i0) * hw;
       float rise = skDryRise(hl, t);
-      // offenes Hauptdeck (uDryS.w = 1 + qa · 2048 + qb): Oberkante = Deck-Oberfläche, unter den Kastellen der Schandeckel
+      // offenes Hauptdeck (uDryS.w = 1 + qa · 2048 + qb): Oberkante = Deck-Oberfläche, unter den Kastellen der Schandeckel (Blender-Rumpf: DRY_CASTLE)
       float wv = sp.w - 1.0, qa = floor(wv / 2048.0), qb = wv - qa * 2048.0, tz = l.z / hl;
-      float top = tz > qa / ${f(DRY_WAIST_Q)} - 1.0 && tz < qb / ${f(DRY_WAIST_Q)} - 1.0 ? D - ${f(DRY_DECK)} : D + rise;
+      float oa = qa / ${f(DRY_WAIST_Q)} - 1.0, ob = qb / ${f(DRY_WAIST_Q)} - 1.0;
+      float top = tz > oa && tz < ob ? D - ${f(DRY_DECK)} : D + (gm ? max(rise, tz <= oa ? ${f(DRY_CASTLE.aft)} : ${f(DRY_CASTLE.fore)}) : rise);
       if (l.y > top) continue;
       float tuck = t < 0.0 ? 0.035 * smoothstep(0.0, 1.0, -t / 0.95) : 0.0;
       float flare = t > 0.0 ? 0.11 * smoothstep(0.15, 0.95, t) : 0.0;
@@ -222,6 +274,13 @@ ${foot}      float t = l.z / hl;
         if (pyLo >= 0.0) {
           float fHi = clamp(l.y / D, 0.0, 1.0);
           k = min(skDryBase(pyLo / D), skDryBase(fHi)) * (1.0 - tuck * fHi * fHi + flare * pyLo / D);
+        } else if (gm) {
+          if (t < ${f(DRY_UNDER_T.stern)} || t > ${f(DRY_UNDER_T.bow)}) continue;
+          float py = l.y <= -1.05 ? l.y : (l.y - rise * 1.05 / (D + 1.05)) / (1.0 + rise / (D + 1.05));
+          if (py > 0.5) py = l.y - rise;
+          py -= ${f(DRY_UW_LIFT)};
+          if (py >= 0.0) { float fHi = clamp(l.y / D, 0.0, 1.0); k = skDryBase(0.0) * (1.0 - tuck * fHi * fHi); }
+          else { k = min(skDryBase(0.0), skDryUw(py / hk)); if (k <= 0.0) continue; }
         } else {
           if (t < ${f(DRY_UNDER_T.stern)} || t > ${f(DRY_UNDER_T.bow)}) continue;
           float d = -pyLo / hk;
@@ -229,7 +288,16 @@ ${foot}      float t = l.z / hl;
           k = 0.95 * (1.0 - pow(d, 1.6));
         }
       }
-      if (abs(l.x) < k * wd - ${f(DRY_INSET)}) return true;
+      // Blender-Rumpf unter den Kastellen über dem Deck: bis knapp an die Außenhaut (DRY_CASTLE_SIDE), sonst Einzug zur Innenhaut
+      float edge = ${f(DRY_INSET)};
+      if (gm && !(tz > oa && tz < ob) && l.y >= D - ${f(DRY_DECK)}) {
+        edge = ${f(DRY_CASTLE_SIDE.edge)};
+        wd = max(0.04, skDryW(sp, t)) * hw;
+        float rim = tz <= oa ? ${f(DRY_CASTLE_SIDE.rim)} : 0.0;
+        if (pyx >= D) k = (skDryBase(1.0) + rim) * (1.0 - tuck + flare) - ${f(DRY_CASTLE_SIDE.tum)} * (pyx - D) / wd;
+        else if (rim > 0.0 && pyx >= ${f(DRY_CASTLE_SIDE.rimFrom)} * D) { float fr = pyx / D; k = (skDryBase(fr) + rim) * (1.0 - tuck * fr * fr + flare * fr); }
+      }
+      if (abs(l.x) < k * wd - edge) return true;
     }
     return false;
   }
@@ -266,6 +334,11 @@ export const DRY_GLSL = /* glsl */ `
     return (t > 0.0 ? pow(max(t, 0.0), 2.4) * 1.75 : t * t * 0.95) * k;
   }
   float skDryBase(float f) { return f < 0.35 ? 1.0 - 0.02 * pow((0.35 - f) / 0.35, 2.0) : 1.0 - 0.095 * pow(max(f - 0.35, 0.0) / 0.65, 1.5); }
+  float skDryUw(float f) {
+${GM_UW_PROFILE.slice(0, -1).map(([x0, f0], i) => { const [x1, f1] = GM_UW_PROFILE[i + 1]; return `    if (f >= ${f(f0)} && f <= ${f(f1)}) return ${f(x0)} + (f - ${f(f0)}) * ${f(+((x1 - x0) / (f1 - f0)).toFixed(6))};`; }).join('\n')}
+    return f >= 0.0 ? 1.0 : 0.0;
+  }
+
 ${dryLoop('skDry(vec3 w)', '')}${dryLoop('skDryFoot(vec3 w, vec3 dx, vec3 dy)', DRY_FOOT)}`;
 
 /** Bilge: Wasserstand über dem Unterdeck-Boden bei 100 % (m) */

@@ -51,8 +51,11 @@ describe('4.9.8c-2 Gold-Master am Steg: Kiel gegen den sichtbaren Hafenboden', (
   it('Liegeplatz-Suche: Gold-Master längsseits mit Kielprüfung, alle anderen Schiffe unverändert (Gangway an der Spitze)', () => {
     const d = readFileSync('src/world/dockingSystem.ts', 'utf8');
     expect(d).toContain('const depth = s.model.entry && this.host.floorDepth ? this.host.floorDepth : null;');
-    expect(d).toContain('const cost = depth ? Math.abs(u - (len - L / 2)) : Math.abs(top - (len - 4)) + 0.15 * Math.abs(u - (len - 4));');
-    expect(d).toContain('if (depth && gmKeelAir(pose, s.cls, depth) < GM_KEEL.air) continue;');
+    // 4.9.8c-5: Bug an der Spitze bzw. `bowOverhang` darüber hinaus; volle Luft `GM_KEEL.air`, knapper bis `GM_KEEL.min` nur mit Umweg-Kosten
+    expect(d).toContain('let cost = depth ? Math.abs(u - (len - L / 2 + bowOverhang(L))) : Math.abs(top - (len - 4)) + 0.15 * Math.abs(u - (len - 4));');
+    expect(d).toContain('if (air < GM_KEEL.min) continue;');
+    expect(d).toContain('if (air < GM_KEEL.air) { cost += GM_KEEL.minCost; if (cost >= bestCost) continue; }');
+    expect(GM_KEEL.min).toBeGreaterThanOrEqual(0.5 + 0.3);
     expect(d).toMatch(/\|\$\{s\.model\.entry \? 'gm' : ''\}`/);
     const w = readFileSync('src/world/seaWorld.ts', 'utf8');
     expect(w).toContain('floorDepth: (x, z) => visibleSeaDepth(x, z, this.env.ocean.shoreDist(x, z)),');

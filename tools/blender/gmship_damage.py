@@ -7,9 +7,14 @@ def _oak_plank(mb, c, hx, hy, hz, zone=Z_WOOD, yaw=0.0, pitch=0.0, roll=0.0):
     R = (Matrix.Rotation(yaw, 3, 'Y') @ Matrix.Rotation(pitch, 3, 'X') @ Matrix.Rotation(roll, 3, 'Z'))
     box(mb, c, hx, hy, hz, 'wood', zone, 'plain', grain=2, R=R)
 
-def build_pump(mb, iron):
-    """Lenzpumpe (Pumpenstock, Eisenbänder, Gabel, Auslauf), Pumpdale über das Deck und Speigatt in der Bordwand"""
-    P = LY['damage']['pump']
+def pump_starboard(P):
+    """4.9.8c-5: Pumpe auf Steuerbord gespiegelt (gebaut wird immer auf +x, die Backbord-Pumpe wird danach gespiegelt)"""
+    fx = lambda v: [abs(v[0])] + list(v[1:])
+    return dict(P, base=fx(P['base']), pivot=fx(P['pivot']), stand=fx(P['stand']), scupper=fx(P['scupper']))
+
+def build_pump(mb, iron, P=None):
+    """Lenzpumpe (Pumpenstock, Eisenbänder, Gabel, Auslauf), Pumpdale über das Deck und Speigatt in der Bordwand (P auf Steuerbord)"""
+    P = P or LY['damage']['pump']
     bx, by, bz = P['base']; px, py, pz = P['pivot']; sx, sy, sz = P['scupper']
     H = py - by - 0.12
     # Sockel-Klotz (Fischung) und Pumpenstock (achteckig gedrechselt, 0,34 m)
@@ -37,9 +42,9 @@ def build_pump(mb, iron):
     tube(iron, [V(x1 - 0.05, by + 0.05, bz), V(sx - 0.02, sy, sz), V(sx + 0.1, sy - 0.03, sz)], 0.055, 6, 'iron', Z_TAR, 'iron')
     lathe(iron, [(0.055, 0.0), (0.085, 0.012), (0.055, 0.025)], 6, M_axis(V(sx + 0.1, sy - 0.03, sz), (1, -0.25, 0)), 'iron', Z_IRON, 'iron', caps=(False, False))
 
-def build_pump_lever():
+def build_pump_lever(P=None):
     """Schwengel als eigener Knoten: Ursprung im Drehpunkt (Achse x), Arm nach achtern (−z) mit Quergriff, kurzer Arm mit Kolbenstange"""
-    P = LY['damage']['pump']
+    P = P or LY['damage']['pump']
     L = P['leverLen']
     mb = MB('pumpe_hebel')
     # Hauptarm (Eiche, verjüngt) – leicht nach oben gebogen

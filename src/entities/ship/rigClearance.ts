@@ -87,13 +87,39 @@ export interface YardSail { k: number; y: number; yardY: number; w: number; sail
  * Rahen und Rahsegel eines Masts (dieselben Zahlen wie `buildShip`): `yards` Rahen ab 30 % der Masthöhe in Schritten von 24 %, Rah 20 % darüber,
  * Segel mittig 10 % über dem Fuß der Rah-Stufe, Höhe 23,5 % der Masthöhe, Breite 95 % der Rah (beides × `dimK` der Segel-Stufe).
  */
-export function yardPlan(L: number, W: number, D: number, h: number, dimK: number): YardSail[] {
+export function yardPlan(L: number, W: number, D: number, h: number, dimK: number, footMin = -Infinity): YardSail[] {
   const yards = L > 16 ? 3 : 2, out: YardSail[] = [];
   for (let k = 0; k < yards; k++) {
     const y = D + h * (0.3 + k * 0.24), w = W * (1.15 - k * 0.22);
-    out.push({ k, y, yardY: y + h * 0.2, w, sailY: y + h * 0.1, sw: w * 0.95 * dimK, sh: h * 0.235 * dimK });
+    let sailY = y + h * 0.1, sh = h * 0.235 * dimK;
+    // 4.9.8c-5: ein Segel über Achterdeck oder Treppen endet unten bei `footMin` (Oberkante bleibt, das Tuch wird kürzer)
+    if (sailY - sh / 2 < footMin) { const top = sailY + sh / 2; sh = Math.max(sh * 0.4, top - footMin); sailY = top - sh / 2; }
+    out.push({ k, y, yardY: y + h * 0.2, w, sailY, sw: w * 0.95 * dimK, sh });
   }
   return out;
+}
+
+/**
+ * 4.9.8c-5: tiefste erlaubte Unterkante der Rahsegel eines Masts (Schiffsraum): das Tuch reicht längs von `zA` (Fuß, mit dem Fall nach achtern)
+ * bis `zB` (Bauch nach vorn); liegt darunter Achterdeck, Treppe oder Steuer, gilt der höchste Boden dort + `RIG_CLEAR.min` + 3 cm (der Fall senkt
+ * die Unterkante um ≤ 2 cm), sonst −∞. Die Korvette hing sonst 2,76 m über ihren Treppen (gefunden von `gmFleet498c5.test.ts`); der
+ * Gold-Master (Fregatte) bleibt unverändert, ihr Tuch liegt schon höher.
+ */
+export function sailFootMin(zones: readonly ClearZone[], zA: number, zB: number): number {
+  const a = Math.min(zA, zB), b = Math.max(zA, zB);
+  let floor = -Infinity;
+  for (const zn of zones) {
+    const lo = Math.min(zn.z0, zn.z1), hi = Math.max(zn.z0, zn.z1);
+    if (b < lo || a > hi) continue;
+    floor = Math.max(floor, floorAt(zn, Math.max(a, lo)), floorAt(zn, Math.min(b, hi)));
+  }
+  return floor === -Infinity ? floor : floor + RIG_CLEAR.min + 0.03;
+}
+
+/** Fuß-Grenze der Rahsegel eines Gold-Master-Masts bei z mit Höhe h und Fall `rake` (wie `buildShip`; `sc` = L / 15) */
+export function gmSailFootMin(zones: readonly ClearZone[], z: number, h: number, rake: number, sc: number): number {
+  const dy = h * 0.3; // Unterkante des untersten Segels liegt ≥ 0,28 · h über dem Deck
+  return sailFootMin(zones, z - dy * Math.sin(rake) - 0.1, z + 0.15 + 1.05 * sc * 1.3 * 1.1);
 }
 
 /** Punkt (y, z) aus der Fall-Gruppe eines Masts (Drehung um −rake um (0, D, zMast)) in den Schiffsraum */

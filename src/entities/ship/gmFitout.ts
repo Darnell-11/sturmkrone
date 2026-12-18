@@ -5,8 +5,14 @@
 //    Flamme = Glow-Emitter (`lanterns`), Glas = gemeinsames `lanternGlass`, Licht nur über die festen Schiffslichter (Anker hier, Gewichtung im Spiel).
 //  - Geschütze je Kanonen-Stufe (`gmOpenPorts`), Rückstoß, Buggeschütze; Steuerrad (drehbar), Kompasshaus, Schiffsglocke, Heckwappen (Stufe 5).
 // Alles teilt Geometrien und Materialien der Vorlagen (`propClone`), nichts davon wird mit dem Schiff verschmolzen.
-import { Group, Mesh, Object3D, SphereGeometry, TorusGeometry, BoxGeometry, Vector3, type Material } from 'three';
+import { Group, Mesh, Object3D, SphereGeometry, TorusGeometry, BoxGeometry, Vector3, type BufferGeometry, type Material } from 'three';
+import mountsSchaluppe from '../../data/gm/schaluppe_mounts.json';
+import mountsBrigg from '../../data/gm/brigg_mounts.json';
+import mountsKorvette from '../../data/gm/korvette_mounts.json';
 import mountsFregatte from '../../data/gm/fregatte_mounts.json';
+import mountsGaleone from '../../data/gm/galeone_mounts.json';
+import mountsLinienschiff from '../../data/gm/linienschiff_mounts.json';
+import mountsLeviathan from '../../data/gm/leviathan_mounts.json';
 import { LANTERN_LIGHT } from '../../data/lightLook';
 import { gmBowGuns, gmOpenPorts } from '../../data/shipEvoLook';
 import { gmBulwarkInner, gmOuterTop, gmRailY, type GoldMasterLayout } from '../../data/shipGoldMaster';
@@ -32,7 +38,12 @@ export interface GmMounts {
   quarterRail: number;
 }
 
-const MOUNTS: Record<string, GmMounts> = { fregatte: mountsFregatte as unknown as GmMounts };
+// 4.9.8c-5: Halter aller sieben Klassen (je Klasse von tools/blender/build_fleet.py geschrieben und gegen die Geometrie geprüft)
+const MOUNTS: Record<string, GmMounts> = {
+  schaluppe: mountsSchaluppe as unknown as GmMounts, brigg: mountsBrigg as unknown as GmMounts, korvette: mountsKorvette as unknown as GmMounts,
+  fregatte: mountsFregatte as unknown as GmMounts, galeone: mountsGaleone as unknown as GmMounts, linienschiff: mountsLinienschiff as unknown as GmMounts,
+  leviathan: mountsLeviathan as unknown as GmMounts,
+};
 export const gmMounts = (klasse: string): GmMounts | null => MOUNTS[klasse] ?? null;
 
 /** Wand-Laternen an den Masten: Mast-Index, Seite (+1 = Vorderseite, −1 = Achterseite), Höhe des Halters über Deck (Unterkante ≈ 1,93 m) */
@@ -68,7 +79,7 @@ export interface GmFitout {
   cabinSpot: Vector3 | null;
   swing: GmSwing[];
   guns: GmGun[];
-  /** eigene Netze (Mastbacken, Bänder, Geschützbetten): Geometrien gehören dem Schiff */
+  /** eigene Netze (Mastbacken, Bänder, Geschützbetten): seit 4.9.8c-5 mit geteilten Geometrien (`sharedBox`/`sharedTorus`, nie freigeben) */
   extra: Mesh[];
   /** alle aufgestellten Prop-Kopien (teilen Geometrie und Material mit den Vorlagen: nie verschmelzen, nie deren Geometrie freigeben) */
   roots: Object3D[];
@@ -84,6 +95,23 @@ export interface GmFitout {
 
 const UP = new Vector3(0, 1, 0);
 const flameGeo = markShared(new SphereGeometry(1, 10, 8));
+// 4.9.8c-5: Mastbacken, Eisenbänder, Jagdbetten und Bänder teilen ihre Geometrie über alle Schiffe (Schlüssel = Maße auf den Millimeter)
+const geoCache = new Map<string, BufferGeometry>();
+const mm = (v: number) => Math.round(v * 1000);
+function sharedBox(w: number, h: number, d: number): BufferGeometry {
+  const k = `b${mm(w)},${mm(h)},${mm(d)}`;
+  let g = geoCache.get(k);
+  if (!g) { g = markShared(new BoxGeometry(mm(w) / 1000, mm(h) / 1000, mm(d) / 1000)); geoCache.set(k, g); }
+  return g;
+}
+function sharedTorus(r: number, tube: number): BufferGeometry {
+  const k = `t${mm(r)},${mm(tube)}`;
+  let g = geoCache.get(k);
+  if (!g) { g = markShared(new TorusGeometry(mm(r) / 1000, mm(tube) / 1000, 5, 20)); geoCache.set(k, g); }
+  return g;
+}
+/** Zahl der geteilten Zusatz-Geometrien (Prüfungen) */
+export const gmSharedGeoCount = () => geoCache.size;
 
 function place(o: Object3D, p: readonly number[], yaw: number, s = 1) {
   o.position.set(p[0], p[1], p[2]);
@@ -115,6 +143,11 @@ export interface GmFitInput {
   flameMat: Material;
   /** Lichtweite der Laternen (wie bisher nach Schiffsgröße) */
   lightDist: number;
+  /**
+   * 4.9.8c-5: Hub der Pforte `i` über der Standard-Pforte (m; Blender hebt Pforten am Bug mit dem Deckssprung an). Das Geschütz steht dann auf
+   * einem Geschützbett dieser Höhe, damit das Rohr mittig durch die Pforte zeigt (das Deck bleibt flach).
+   */
+  portLift?: (i: number) => number;
 }
 
 /** Prop-Kopie ins Schiff hängen: ohne Tusche-Kontur (PBR wie der Rumpf), als Wurzel gemerkt, Dreiecke gezählt */
@@ -200,13 +233,13 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
       r.obj.rotation.set(-m.rake, ml.face > 0 ? 0 : Math.PI, 0);
       syncLampFlame(r);
       F.deckSpots.push(r.flame.position.clone());
-      const cheek = new Mesh(new BoxGeometry(0.24, 0.84, face), inp.woodMat);
+      const cheek = new Mesh(sharedBox(0.24, 0.84, face), inp.woodMat);
       cheek.position.set(0, Y + nY * face / 2, cz + nZ * face / 2);
       cheek.rotation.x = -m.rake;
       group.add(cheek);
       F.extra.push(cheek);
       for (const dy of [-0.44, 0.46]) {
-        const band = new Mesh(new TorusGeometry(rad + 0.014, 0.02, 5, 20), inp.ironMat);
+        const band = new Mesh(sharedTorus(rad + 0.014, 0.02), inp.ironMat);
         band.position.set(0, Y + dy * cT, cz - dy * sT);
         band.rotation.x = Math.PI / 2 - m.rake;
         group.add(band);
@@ -275,7 +308,7 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
     const bin = propClone(props, 'prop_binnacle_compass');
     if (bin) {
       own(F, group, place(bin, M.binnacle.origin, M.binnacle.yaw));
-      F.blockers.push({ cx: 0, cz: M.binnacle.origin[2], hx: 0.45, hz: 0.27 });
+      F.blockers.push({ cx: M.binnacle.origin[0], cz: M.binnacle.origin[2], hx: 0.45, hz: 0.27 });
     }
     const bell = propClone(props, 'prop_ship_bell');
     if (bell) {
@@ -295,8 +328,10 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
   {
     const id = CANNON_PROP[Math.max(1, Math.min(5, Math.round(inp.cannonTier))) - 1];
     const info = props.info.get(id);
-    const len = info?.length ?? 1.4, tip = info?.muzzle?.[2] ?? len / 2, axisY = info?.axisY ?? 0.58;
-    const open = new Set(gmOpenPorts(inp.cannonTier));
+    // 4.9.8c-5: Geschütz-Maßstab je Klasse (Schaluppe 0,75 … Leviathan 1,2): Länge, Mündung und Achshöhe wachsen mit
+    const gs = GL.style.gunScale;
+    const len = (info?.length ?? 1.4) * gs, tip = (info?.muzzle?.[2] ?? (info?.length ?? 1.4) / 2) * gs, axisY = (info?.axisY ?? 0.58) * gs;
+    const open = new Set(gmOpenPorts(inp.cannonTier, inp.klasse));
     const Q = GL.quarter;
     const stairOut = Math.max(...Q.stairX.map((x) => Math.abs(x))) + Q.stairW / 2;
     const stairZ0 = Q.z1 - 0.2, stairZ1 = Q.z1 + Q.stairLen + 0.2;
@@ -313,14 +348,31 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
         let cx = outer - 0.04 - tip;
         if (q.z > stairZ0 && q.z < stairZ1) cx = Math.max(cx, stairOut + 0.06 + len / 2);
         const inner = gmBulwarkInner(inp.c, q.z);
-        g.position.set(s * cx, D, q.z);
+        // gehobene Pforte (Bug): Geschützbett aus Eichenbohlen mit zwei Eisenbändern, reicht vom Rückstoß-Ende bis an die Bordwand
+        const lift = inp.portLift ? inp.portLift(q.i) : 0;
+        const rearX = cx - len / 2 - (lift > 0.005 ? GUN_RECOIL.dist : 0);
+        if (lift > 0.005) {
+          const bx0 = rearX, bx1 = inner - 0.02, bw = 0.78 * gs;
+          const bed = new Mesh(sharedBox(bx1 - bx0, lift, bw), inp.woodMat);
+          bed.position.set(s * (bx0 + bx1) / 2, D + lift / 2, q.z);
+          group.add(bed);
+          F.extra.push(bed);
+          for (const e of [0.25, 0.75]) {
+            const strap = new Mesh(sharedBox(0.07, 0.06, bw + 0.02), inp.ironMat);
+            strap.position.set(s * (bx0 + (bx1 - bx0) * e), D + lift - 0.025, q.z);
+            group.add(strap);
+            F.extra.push(strap);
+          }
+        }
+        g.position.set(s * cx, D + lift, q.z);
         g.rotation.set(0, s * Math.PI / 2, 0);
+        g.scale.setScalar(gs);
         own(F, group, g);
         F.guns.push({ obj: g, ax: 'x', dir: s, base: s * cx, t: 0, i: q.i });
-        (s > 0 ? F.muzzlesL : F.muzzlesR).push(new Vector3(s * (outer + 0.3), D + axisY, q.z));
+        (s > 0 ? F.muzzlesL : F.muzzlesR).push(new Vector3(s * (outer + 0.3), D + lift + axisY, q.z));
         if (!underFore) {
-          // nur Lafette und Verschluss nehmen Platz an Deck
-          const rear = cx - len / 2;
+          // nur Lafette und Verschluss nehmen Platz an Deck (mit Geschützbett auch dessen Rückstoß-Ende)
+          const rear = rearX;
           F.blockers.push({ cx: s * (rear + (inner - rear) / 2), cz: q.z, hx: Math.max(0.2, (inner - rear) / 2), hz: 0.38 });
         }
         F.stats.guns++;
@@ -328,34 +380,36 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
     }
     // Buggeschütze auf der Back (Jagdstücke nach vorn): die Back hat keine Bugpforten, darum stehen sie auf einem Jagdbett aus Eichenbohlen,
     // so hoch, dass das Rohr 14 cm über die Reling vor ihnen reicht; die Mündung endet über der Innenkante der Bugreling
-    const nb = gmBowGuns(inp.cannonTier);
+    const nb = gmBowGuns(inp.cannonTier, inp.klasse);
     const fy = D + GL.fore.top;
-    const xs = nb === 1 ? [0.95] : nb === 2 ? [-0.95, 0.95] : [];
+    const bx = GL.style.bowGunX;
+    const xs = nb === 1 ? [bx] : nb === 2 ? [-bx, bx] : [];
     for (const x of xs) {
       const g = propClone(props, id);
       if (!g) continue;
       // Wand vor dem Geschütz: dort, wo die Bugreling innen die Linie |x| + halbe Lafette erreicht
       let zw = GL.fore.z0 + 2;
-      while (zw < GL.fore.z1 && gmBulwarkInner(inp.c, zw) > Math.abs(x) + 0.37) zw += 0.05;
+      while (zw < GL.fore.z1 && gmBulwarkInner(inp.c, zw) > Math.abs(x) + 0.37 * gs) zw += 0.05;
       const tipZ = zw - 0.06, bz = tipZ - tip;
       const rail = gmRailY(inp.c, zw);
       const bedH = Math.max(0.3, rail + 0.14 - fy - axisY);
-      const bed = new Mesh(new BoxGeometry(0.78, bedH, len * 0.92), inp.woodMat);
+      const bed = new Mesh(sharedBox(0.78 * gs, bedH, len * 0.92), inp.woodMat);
       bed.position.set(x, fy + bedH / 2, bz - len * 0.04);
       group.add(bed);
       F.extra.push(bed);
       for (const e of [-0.32, 0.32]) {
-        const strap = new Mesh(new BoxGeometry(0.8, 0.06, 0.07), inp.ironMat);
+        const strap = new Mesh(sharedBox(0.8 * gs, 0.06, 0.07), inp.ironMat);
         strap.position.set(x, fy + bedH - 0.06, bz + e * len);
         group.add(strap);
         F.extra.push(strap);
       }
       g.position.set(x, fy + bedH, bz);
       g.rotation.set(0, 0, 0);
+      g.scale.setScalar(gs);
       own(F, group, g);
       F.guns.push({ obj: g, ax: 'z', dir: 1, base: bz, t: 0, i: -1 });
       F.bowMuzzles.push(new Vector3(x, fy + bedH + axisY, tipZ + 0.3));
-      F.blockers.push({ cx: x, cz: bz - len * 0.04, hx: 0.4, hz: len * 0.47 });
+      F.blockers.push({ cx: x, cz: bz - len * 0.04, hx: 0.4 * gs, hz: len * 0.47 });
       F.stats.bowGuns++;
     }
     // Mündungen von achtern nach vorn (wie die Pforten-Reihenfolge der alten Listen)

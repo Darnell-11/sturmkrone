@@ -119,8 +119,9 @@ for (let z = -hl - 0.5; z <= hl + 3.5 + 1e-9; z += 0.25) {
   });
 }
 // Wegerung im Unterdeck (Innenseite der Spanten) je z in mehreren Höhen; dritter Wert = Halbbreite der Trocken-Maske (sk-ocean34, schmale
-// Rumpf-Variante ohne Deckskappe) – Blender legt die Hinterschale des Unterdecks zwischen Wegerung und Maskenrand (4.9.8c-2)
-const dry = dryHullSpec(c, D, false);
+// Rumpf-Variante ohne Deckskappe; seit 4.9.8c-5 mit dem Profil des Blender-Rumpfs) – Blender legt die Hinterschale des Unterdecks zwischen
+// Wegerung und Maskenrand (4.9.8c-2)
+const dry = dryHullSpec(c, D, false, undefined, true);
 const ceiling = [];
 for (let z = lay.lower.z0 - 0.6; z <= lay.lower.z1 + 0.6 + 1e-9; z += 0.4) {
   const ys = [];

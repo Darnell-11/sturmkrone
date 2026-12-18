@@ -38,6 +38,8 @@ export interface GmPlaced {
   iron: Material;
   /** 4.9.8c-3: Schwengel der Lenzpumpe (Gruppe im Drehpunkt, Drehung um x) */
   pumpLever: Group | null;
+  /** 4.9.8c-5: alle Pumpen-Schwengel (Knoten `pumpe_hebel`, `pumpe_hebel2`), Reihenfolge wie `damagePoints.pumps` */
+  pumpLevers: Group[];
   /** 4.9.8c-3: Werkzeug für die Hand (Hammer, Eimer): Netz-Vorlagen, nicht in der Schiffsgruppe; Ursprung im Griff */
   tools: Map<string, Mesh[]>;
 }
@@ -80,7 +82,7 @@ export function placeGoldMaster(a: GoldMasterAsset, look: ShipLook, hullTier: nu
   const roof: Mesh[] = [], interior: Mesh[] = [], far: Mesh[] = [], near: Object3D[] = [], panes: Mesh[] = [];
   const lids = new Map<string, Group>();
   const gates: GmPlaced['gates'] = [];
-  let pumpLever: Group | null = null;
+  const pumpLevers: Group[] = [];
   const tools = new Map<string, Mesh[]>();
   for (const n of a.nodes.values()) {
     if (!evoNodeOn(n.name, hullTier)) continue;
@@ -90,14 +92,15 @@ export function placeGoldMaster(a: GoldMasterAsset, look: ShipLook, hullTier: nu
       tools.set(tool[1], n.parts.map((p) => { const m = mk(n.name, p); m.castShadow = true; return m; }));
       continue;
     }
-    if (n.name === 'pumpe_hebel') {
+    const pl = /^pumpe_hebel(\d?)$/.exec(n.name);
+    if (pl) {
       const g = new Group();
-      g.name = 'gm_pumpe_hebel';
+      g.name = `gm_${n.name}`;
       g.position.copy(n.pos); g.quaternion.copy(n.quat);
       for (const p of n.parts) g.add(mk(n.name, p));
       group.add(g);
       near.push(g);
-      pumpLever = g;
+      pumpLevers[pl[1] ? Number(pl[1]) - 1 : 0] = g;
       continue;
     }
     const lid = /^lid([RL])_(\d+)$/.exec(n.name);
@@ -143,5 +146,5 @@ export function placeGoldMaster(a: GoldMasterAsset, look: ShipLook, hullTier: nu
   for (const m of far) m.visible = false;
   for (const m of interior) m.userData.gmInterior = true;
   if (!hull || !deckMesh) throw new Error('Gold-Master: Körper ohne Holz oder Deck');
-  return { hull, deckMat, deckMesh, roof, interior, far, near, lids, gates, panes, keep, iron: a.mats.gm_iron, pumpLever, tools };
+  return { hull, deckMat, deckMesh, roof, interior, far, near, lids, gates, panes, keep, iron: a.mats.gm_iron, pumpLever: pumpLevers[0] ?? null, pumpLevers, tools };
 }

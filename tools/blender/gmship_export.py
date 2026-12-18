@@ -247,9 +247,11 @@ def build_far(src_mbs, target=26000):
 
 # ---------------------------------------------------------------- Kollision
 def build_collision():
-    """Geschlossene Außenhülle bis zur Reling: 19 Spanten × 12 Punkte (Kiel, Kimm, Wasserlinie, Deckskante, Reling), Heckspiegel, Bugspitze"""
+    """Geschlossene Außenhülle bis zur Reling: n Spanten × 12 Punkte (Kiel, Kimm, Wasserlinie, Deckskante, Reling), Heckspiegel, Bugspitze.
+    4.9.8c-5: n nach Klasse (15 bis 30 m, Fregatte 19 wie bisher, 21 / 23 darüber) – unter den Obergrenzen 450 … 800 Dreiecke"""
     mb = MB('kollision')
-    ts = [-1.0 + 2.0 * k / 18 for k in range(19)]
+    ns = 15 if L < 35 else 19 if L < 40 else 21 if L < 50 else 23
+    ts = [-1.0 + 2.0 * k / (ns - 1) for k in range(ns)]
     rings = []
     for t in ts:
         tt = min(t, 0.985)
@@ -302,7 +304,7 @@ def _prop_material(ob, name, metal_k):
             n = ins[0].links[0].from_node
         return n.image if n.type == 'TEX_IMAGE' else None
     alb = src_img('Base Color'); mr = src_img('Roughness') or src_img('Metallic'); nrm = src_img('Normal')
-    out_dir = os.path.join(GM_ROOT, 'qa_tmp', '498c2_fregatte', 'props')
+    out_dir = os.path.join(GM_ROOT, 'qa_tmp', '498c5_fleet', LY['id'], 'props')
     os.makedirs(out_dir, exist_ok=True)
     def pixels(im):
         w, h = im.size
@@ -352,19 +354,25 @@ def _export_graph(m, A, O, Nm, rough=None, metal=None):
 
 def place_pool_props(coll):
     out = []
-    # Anker am Steuerbord-Kranbalken (wie die Vorschau): längste Achse senkrecht, 2,6 m
+    # Anker am Steuerbord-Kranbalken (wie die Vorschau): längste Achse senkrecht; Fregatte 2,6 m, sonst nach Kranbalken-Höhe und Länge
+    # (4.9.8c-5: der Schaft endet immer ≥ 0,5 m über der Wasserlinie)
     a = proto(os.path.join(POOL, 'Meshy_AI_massive_anchor_boss_3d_20261028_texture.glb'), 'anker_pool')
-    lo, hi = bbox_of(a); sz = hi - lo; k = 2.6 / max(sz)
+    ap = V(*PT['anchor'])
+    alen = 2.6 if LY['id'] == 'fregatte' else min(2.6 * (ap.y - 0.5) / (4.341 - 0.5), 2.6 * L / 38)
+    lo, hi = bbox_of(a); sz = hi - lo; k = alen / max(sz)
     longest = max(range(3), key=lambda i: sz[i])
     rot = (0, 0, 0) if longest == 2 else ((0, math.pi / 2, 0) if longest == 0 else (math.pi / 2, 0, 0))
-    ap = V(*PT['anchor'])
     o = place('anker_pool', '', ap.x + 0.25, ap.y - 0.2, ap.z, rot=rot, s=k, c=coll)
-    # Truhe in der Kajüte (Steuerbord-Wand, vor dem Ofen)
-    ch = proto(os.path.join(POOL, 'Meshy_AI_Gilded_Treasure_Chest_20261015_texture.glb'), 'truhe_pool')
-    lo2, hi2 = bbox_of(ch); size = hi2 - lo2; k2 = 0.95 / max(size.x, size.y)
-    tz = CAB_B - 2.9
-    o2 = place('truhe_pool', '', cab_x(tz) - 0.35, D - lo2.z * k2, tz, -math.pi / 2, k2, c=coll)
-    for ob, name, tris, mk in ((o, 'anker', 4200, 0.85), (o2, 'truhe', 4200, 0.0)):
+    log('  Anker %.2f m' % alen)
+    items = [(o, 'anker', 4200, 0.85)]
+    # Truhe in der Kajüte (Steuerbord-Wand, vor dem Ofen) – nur in Prunkkajüten (R ≥ 8 m); kleine Kajüten bekommen die Truhe des Spiels
+    if CAB_B - CAB_A >= 8:
+        ch = proto(os.path.join(POOL, 'Meshy_AI_Gilded_Treasure_Chest_20261015_texture.glb'), 'truhe_pool')
+        lo2, hi2 = bbox_of(ch); size = hi2 - lo2; k2 = 0.95 / max(size.x, size.y)
+        tz = CAB_B - 2.9
+        o2 = place('truhe_pool', '', cab_x(tz) - 0.35, D - lo2.z * k2, tz, -math.pi / 2, k2, c=coll)
+        items.append((o2, 'truhe', 4200, 0.0))
+    for ob, name, tris, mk in items:
         ob.data = ob.data.copy(); ob.name = name
         bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True); bpy.context.view_layer.objects.active = ob
         n0 = sum(len(p.vertices) - 2 for p in ob.data.polygons)

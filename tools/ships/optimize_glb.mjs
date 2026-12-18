@@ -2,7 +2,8 @@
 //   dedup → weld → prune → Draco-Geometrie → verlustarme WebP-Texturen (Zielauflösung 4K / 2K / 1K, nur verkleinern).
 // Aufruf:
 //   node tools/ships/optimize_glb.mjs <eingabe.glb> <ausgabe.glb> [--res 4k|2k|1k|<px>] [--quality 90] [--normal-quality 96]
-//        [--aux-res 1k] [--keep-attributes] [--keep-materials] [--no-draco] [--no-weld] [--json]
+//        [--aux-res 1k] [--keep-attributes] [--keep-materials] [--no-draco] [--no-weld] [--json] [--strip-textures]
+// --strip-textures: alle Texturen entfernen, Materialien (Rollen) bleiben (4.9.8c-5: die Klassen-Modelle teilen den Trim-Satz `ships/kit/`).
 // --keep-materials: gleiche Materialien NICHT zusammenlegen (die Namen tragen Rollen, z. B. gm_wood / gm_deck / gm_gold)
 // --aux-res: eigene Zielauflösung für Normal-, ORM- und Verdeckungskarten (Standard = --res); die Farbkarte folgt --res.
 // --orm-res: eigene Zielauflösung nur für ORM-/Verdeckungskarten (Standard = --aux-res; 4.9.8c-4: Meshy-Props tragen Rauheit/Metall halb so fein).
@@ -19,7 +20,7 @@ import sharp from 'sharp';
 const RES = { '4k': 4096, '2k': 2048, '1k': 1024, '512': 512 };
 
 export function parseArgs(argv) {
-  const o = { input: '', output: '', res: 2048, auxRes: 0, ormRes: 0, quality: 90, normalQuality: 96, keepAttributes: false, keepMaterials: false, draco: true, weld: true, json: false };
+  const o = { input: '', output: '', res: 2048, auxRes: 0, ormRes: 0, quality: 90, normalQuality: 96, keepAttributes: false, keepMaterials: false, draco: true, weld: true, json: false, stripTextures: false };
   const pos = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -33,6 +34,7 @@ export function parseArgs(argv) {
     else if (a === '--no-draco') o.draco = false;
     else if (a === '--no-weld') o.weld = false;
     else if (a === '--json') o.json = true;
+    else if (a === '--strip-textures') o.stripTextures = true;
     else pos.push(a);
   }
   [o.input, o.output] = pos;
@@ -46,10 +48,11 @@ export function parseArgs(argv) {
 }
 
 function stats(doc) {
-  let tris = 0, prims = 0;
+  let tris = 0, prims = 0, noUv = 0;
   for (const mesh of doc.getRoot().listMeshes()) {
     for (const p of mesh.listPrimitives()) {
       prims++;
+      if (!p.getAttribute('TEXCOORD_0')) noUv++;
       const idx = p.getIndices();
       const pos = p.getAttribute('POSITION');
       if (p.getMode() === 4) tris += (idx ? idx.getCount() : pos ? pos.getCount() : 0) / 3;
@@ -59,7 +62,7 @@ function stats(doc) {
     const s = t.getSize();
     return { name: t.getName() || t.getURI(), mime: t.getMimeType(), w: s?.[0] ?? 0, h: s?.[1] ?? 0, bytes: t.getImage()?.byteLength ?? 0 };
   });
-  return { tris: Math.round(tris), prims, meshes: doc.getRoot().listMeshes().length, materials: doc.getRoot().listMaterials().length, textures };
+  return { tris: Math.round(tris), prims, noUv, meshes: doc.getRoot().listMeshes().length, materials: doc.getRoot().listMaterials().length, textures };
 }
 
 export async function optimizeGlb(opts) {
@@ -70,9 +73,20 @@ export async function optimizeGlb(opts) {
   const before = statSync(opts.input).size;
   const doc = await io.read(opts.input);
   const s0 = stats(doc);
+  if (opts.stripTextures) {
+    for (const m of doc.getRoot().listMaterials()) {
+      m.setBaseColorTexture(null); m.setNormalTexture(null); m.setMetallicRoughnessTexture(null); m.setOcclusionTexture(null); m.setEmissiveTexture(null);
+    }
+    // Die Klassen-Modelle zeichnen mit dem Trim-Satz des Kits: TEXCOORD_0 MUSS bleiben. prune() entfernt sonst jede Spur, die kein Material
+    // mehr liest (4.9.8c-5: ohne UV stand der ganze Rumpf auf einem Texel des Atlas – schwarz, ohne Maserung und Zierbänder). Nur die vom Spiel
+    // ohnehin verworfenen Spuren (Tangenten, weitere UV-Sätze) gehen hier; danach prune mit keepAttributes.
+    for (const mesh of doc.getRoot().listMeshes()) for (const prim of mesh.listPrimitives()) {
+      for (const sem of prim.listSemantics()) if (sem === 'TANGENT' || /^TEXCOORD_[1-9]$/.test(sem)) prim.setAttribute(sem, null);
+    }
+  }
   const steps = [opts.keepMaterials ? dedup({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.MESH, PropertyType.TEXTURE] }) : dedup()];
   if (opts.weld) steps.push(weld());
-  steps.push(prune({ keepAttributes: opts.keepAttributes }));
+  steps.push(prune({ keepAttributes: opts.keepAttributes || opts.stripTextures }));
   await doc.transform(...steps);
   const resize = [opts.res, opts.res];
   const aux = [opts.auxRes ?? opts.res, opts.auxRes ?? opts.res];

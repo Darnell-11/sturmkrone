@@ -220,6 +220,8 @@ export class Ship {
   private gunsMoving = false;
   /** 4.9.8c-4: Index des Lichtpunkts, an dem das zweite Schiffslicht steht (nächste Deck-/Mast-Laterne zur Kamera) */
   private deckLampIdx = -1;
+  /** 4.9.8c-5: Laternen-Liste, zu der `deckLampIdx` gehört (ein Klassenwechsel bringt eine kürzere Liste: Index sonst außerhalb) */
+  private deckLampSpots: Vector3[] | null = null;
   /** Wie das Schiff untergeht: Bug oder Heck voran, zur Seite kippend */
   private sinkPitch = 0;
   private sinkRoll = 0;
@@ -331,6 +333,8 @@ export class Ship {
   get gmStale(): boolean { return !this.disposed && !this.model.gm && hasGoldMaster(this.cls.id) && peekGoldMaster(this.cls.id) !== null; }
   /** Trägt das Schiff das Gold-Master-Modell? */
   get goldMaster(): boolean { return !!this.model.gm; }
+  /** 4.9.8c-5: zeigt das Gold-Master-Modell gerade seine Fern-Stufe (ab `GM_LOD.far` von der Kamera; ohne Innenraum) */
+  get farModel(): boolean { return this.gmFar; }
 
   /** Nah-/Fern-Stufe nach dem Abstand zur Kamera (mit Rückfall-Spanne; nie während die Werft-Vorschau das Modell verbirgt) */
   private stepGmLod(x: number, z: number) {
@@ -1008,6 +1012,7 @@ export class Ship {
         // 4.9.8c-4: das zweite Licht steht in der Deck- oder Mast-Laterne, die der Kamera am nächsten ist (Wechsel erst 2 m näher, weich gleitend)
         const dx = Ship.viewX - this.x, dz = Ship.viewZ - this.z, ch = Math.cos(h), sh = Math.sin(h);
         const lx = dx * ch - dz * sh, lz = dx * sh + dz * ch;
+        if (spots !== this.deckLampSpots || this.deckLampIdx >= spots.length) { this.deckLampSpots = spots; this.deckLampIdx = -1; }
         let best = this.deckLampIdx < 0 ? 0 : this.deckLampIdx;
         let bd = Math.hypot(spots[best].x - lx, spots[best].z - lz) - 2;
         for (let j = 0; j < spots.length; j++) { const d = Math.hypot(spots[j].x - lx, spots[j].z - lz); if (d < bd) { bd = d; best = j; } }

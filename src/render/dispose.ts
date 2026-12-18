@@ -13,6 +13,18 @@ export function markShared<T extends object>(r: T): T {
   return r;
 }
 
+/**
+ * 4.9.8c-5: Netz mit eigener Farbtextur (`map`), das Schatten wirft und dessen Textur später freigegeben wird (Modelle auf Abruf).
+ * three.js schreibt `map` in den Uniform des gemeinsamen Schatten-Tiefenmaterials und leert ihn nie (`refreshUniformsCommon` setzt
+ * `map` nur, wenn eine da ist): nach dem Freigeben lädt der nächste Schatten-Durchgang die Textur über den veralteten Uniform neu hoch,
+ * und niemand gibt sie je wieder frei (gemessen: eine 1024²-Textur je Reede-Wechsel). Nach jedem Schatten-Zeichnen den Uniform leeren.
+ */
+export function clearShadowMapAfterDraw(o: Object3D) { o.onAfterShadow = clearDepthMap; }
+const clearDepthMap: Object3D['onAfterShadow'] = (renderer, _o, _c, _sc, _g, depthMaterial) => {
+  const u = (renderer.properties.get(depthMaterial) as { uniforms?: { map?: { value: unknown } } }).uniforms;
+  if (u?.map) u.map.value = null;
+};
+
 /** Registrierungen (z. B. Kontur-Liste) melden sich hier, damit entfernte Objekte nicht festgehalten werden. */
 export function onForget(fn: (o: Object3D) => void) {
   forgetHooks.push(fn);

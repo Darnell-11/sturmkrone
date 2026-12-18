@@ -13,10 +13,15 @@ import { breachesBySeverity, type HullDamage, type PlankHand, type RepairState }
 /** Ein Arbeitspunkt an Bord: Stand des Akteurs (Füße), Zone (0 Hauptdeck … 3 Unterdeck), Blickrichtung (Gier, 0 = +z) */
 export interface DamageHardpoint { x: number; y: number; z: number; zone: number; yaw: number }
 
+/** Lenzpumpe: Stand am Schwengel, Drehpunkt, Speigatt (Strahl ins Meer); `model` = Blender-Pumpe vorhanden */
+export type PumpPoint = DamageHardpoint & { pivot: V3; scupper: V3; model: boolean };
+
 /** Feste Punkte der Schadenskontrolle einer Klasse */
 export interface DamagePoints {
-  /** Lenzpumpe: Stand am Schwengel, Drehpunkt, Speigatt (Strahl ins Meer); `model` = Blender-Pumpe vorhanden */
-  pump: DamageHardpoint & { pivot: V3; scupper: V3; model: boolean };
+  /** erste Lenzpumpe; null = nur Eimer (4.9.8c-5: Schaluppe, Brigg, Korvette) */
+  pump: PumpPoint | null;
+  /** alle Lenzpumpen (Fregatte eine, Galeone, Linienschiff, Leviathan zwei gespiegelt) */
+  pumps: PumpPoint[];
   /** Plankenkiste: Stand davor, Mitte des Bodens */
   planks: DamageHardpoint & { base: V3; model: boolean };
   /**
@@ -63,9 +68,10 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
 export function damagePointsOf(c: ShipClass): DamagePoints {
   const g = goldMasterLayout(c);
   if (g) {
-    const p = g.damage.pump, k = g.damage.crate;
+    const k = g.damage.crate;
+    const pumps: PumpPoint[] = g.damage.pumps.map((p) => ({ x: p.stand[0], y: p.stand[1], z: p.stand[2], zone: 0, yaw: 0, pivot: p.pivot, scupper: p.scupper, model: true }));
     return {
-      pump: { x: p.stand[0], y: p.stand[1], z: p.stand[2], zone: 0, yaw: 0, pivot: p.pivot, scupper: p.scupper, model: true },
+      pump: pumps[0] ?? null, pumps,
       planks: { x: k.stand[0], y: k.stand[1], z: k.stand[2], zone: 3, yaw: k.base[0] > k.stand[0] ? Math.PI / 2 : -Math.PI / 2, base: k.base, model: true },
       breach: { zone: 3, floorY: g.lower.floorY, railX: 0 },
     };
@@ -75,8 +81,9 @@ export function damagePointsOf(c: ShipClass): DamagePoints {
   const pz = r3(mz + 1.3), kz = r3(mz - 1.3), px = r3(c.W * 0.16);
   const fn = hullFnsOf(c.id);
   const sx = hullSideX(c, D, fn, pz, D - 0.05);
+  const pump: PumpPoint = { x: px, y: r3(D), z: r3(pz - 0.9), zone: 0, yaw: 0, pivot: [px, r3(D + 1.08), pz], scupper: [r3(sx + 0.04), r3(D + 0.06), pz], model: false };
   return {
-    pump: { x: px, y: r3(D), z: r3(pz - 0.9), zone: 0, yaw: 0, pivot: [px, r3(D + 1.08), pz], scupper: [r3(sx + 0.04), r3(D + 0.06), pz], model: false },
+    pump, pumps: [pump],
     planks: { x: -px, y: r3(D), z: kz, zone: 0, yaw: 0, base: [-px, r3(D), kz], model: false },
     breach: { zone: 0, floorY: r3(D), railX: r3(c.W / 2 * 0.85 - 0.45) },
   };
@@ -110,7 +117,12 @@ export const ShipDamageControlAPI = {
     for (let i = 0; i < d.n; i++) if (d.isPatched(i)) patched++;
     return { level: d.bilge, inflowPerSec: d.lastInflow, openLeaks: d.openCount(), patched, planks: d.planks, critical: d.bilge >= H.criticalAt };
   },
-  getPumpHardpoint(ship: DamageControlShip): DamageHardpoint { const p = ship.damagePoints.pump; return { x: p.x, y: p.y, z: p.z, zone: p.zone, yaw: p.yaw }; },
+  /** erste Lenzpumpe (null: die Klasse lenzt nur mit Eimern) */
+  getPumpHardpoint(ship: DamageControlShip, i = 0): DamageHardpoint | null {
+    const p = ship.damagePoints.pumps[i];
+    return p ? { x: p.x, y: p.y, z: p.z, zone: p.zone, yaw: p.yaw } : null;
+  },
+  getPumpHardpoints(ship: DamageControlShip): DamageHardpoint[] { return ship.damagePoints.pumps.map((p) => ({ x: p.x, y: p.y, z: p.z, zone: p.zone, yaw: p.yaw })); },
   getPlankSupplyHardpoint(ship: DamageControlShip): DamageHardpoint { const p = ship.damagePoints.planks; return { x: p.x, y: p.y, z: p.z, zone: p.zone, yaw: p.yaw }; },
   /** Flicken: Fortschritt in Sekunden; Planken aus `hand` (Akteur) oder ohne Hand direkt aus der Kiste */
   applyRepairTick(ship: DamageControlShip, socketId: number, dt: number, hand: PlankHand | null = null): { state: RepairState; progress: number } {

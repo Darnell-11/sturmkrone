@@ -54,8 +54,8 @@ describe('Sockel der Gold-Master-Fregatte (4.9.8c-3)', () => {
       expect(Math.abs(k.inner[0])).toBeLessThan(Math.abs(k.x) - 0.2);
       expect(Math.sign(k.inner[0])).toBe(Math.sign(k.x));
     }
-    // die übrigen Klassen behalten die gleichmäßige Verteilung (bitgleich)
-    for (const c of SHIP_CLASSES) if (c.id !== 'fregatte') expect(JSON.stringify(damageSocketsOf(c))).toBe(JSON.stringify(holeSockets(c)));
+    // 4.9.8c-5: alle Klassen sind Gold-Master und legen ihre Sockel nach dem Spanten-Plan (nie mehr die gleichmäßige Verteilung)
+    for (const c of SHIP_CLASSES) expect(JSON.stringify(damageSocketsOf(c))).not.toBe(JSON.stringify(holeSockets(c)));
     expect(SHIP_CLASSES.map((c) => damageSocketsOf(c).length)).toEqual(SHIP_CLASSES.map((c) => SOCKET_COUNTS[c.id]));
   });
 
@@ -208,6 +208,7 @@ describe('ShipDamageControlAPI: KI-Crew rettet ein leckes Schiff allein', () => 
         }
       } else if (API.getBilgeStatus(s).level > 0) {
         const p = API.getPumpHardpoint(s);
+        if (!p) throw new Error('Fregatte ohne Pumpe');
         if (walk(p.x, p.z, p.zone, dt)) API.applyPumpTick(s, dt);
       } else break;
       t += dt;
@@ -319,9 +320,10 @@ function glbJson(path: string): { materials?: { name?: string }[]; nodes?: { nam
 }
 
 describe('Gold-Master-Dateien (4.9.8c-3)', () => {
-  it('Hoch und Ultra behalten die Rollen-Materialien (optimize_glb nur mit --keep-materials) und tragen Pumpe und Werkzeuge', () => {
-    for (const t of ['high', 'ultra']) {
-      const j = glbJson(`public/assets/ships/fregatte/fregatte_${t}.glb`);
+  // 4.9.8c-5: eine texturlose Datei je Klasse (Texturen im gemeinsamen Kit), die Rollen-Materialien bleiben
+  it('die Klassen-Datei behält die Rollen-Materialien (optimize_glb nur mit --keep-materials) und trägt Pumpe und Werkzeuge', () => {
+    for (const t of ['fregatte']) {
+      const j = glbJson(`public/assets/ships/fregatte/${t}.glb`);
       const mats = new Set((j.materials ?? []).map((m) => m.name));
       for (const r of ['gm_wood', 'gm_deck', 'gm_gold', 'gm_iron', 'gm_glass']) expect(mats.has(r), `${t}: ${r}`).toBe(true);
       const nodes = new Set((j.nodes ?? []).map((n) => n.name));
@@ -332,7 +334,7 @@ describe('Gold-Master-Dateien (4.9.8c-3)', () => {
 
 describe('Bruchkanten und Flickbretter lesen den richtigen Trim-Streifen (4.9.8c-3)', () => {
   it('gmTrimUv zählt v wie glTF (von oben): Planke im Rumpf-Streifen, Eisen im Eisen-Streifen der Datei', () => {
-    // gemessen in fregatte_high.glb (qa_tmp/498c3_damage/uvrange.mjs): gm_wood-Rumpf v 0,229 – 0,395, gm_iron v 0,402 – 0,526
+    // gemessen in fregatte_high.glb (4.9.8c-3; seit 4.9.8c-5 fregatte.glb mit demselben Atlas; qa_tmp/498c3_damage/uvrange.mjs): gm_wood-Rumpf v 0,229 – 0,395, gm_iron v 0,402 – 0,526
     for (const a of [0, 0.5, 1]) {
       const [, vh] = gmTrimUv('hull', 1.2, a), [, vi] = gmTrimUv('iron', 0.4, a), [, vp] = gmTrimUv('plain', 0.3, a);
       expect(vh).toBeGreaterThan(0.228); expect(vh).toBeLessThan(0.396);

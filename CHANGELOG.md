@@ -1,5 +1,57 @@
 # Was ist neu
 
+## 4.9.8c-5 – Die ganze Flotte: Gold-Master-Audit, Stufe-5-Prunk, sieben Klassen, Reede mit Beiboot (18.12.2026, Menü-Version 4.9.8c)
+
+Alle sieben Schiffsklassen kommen jetzt aus demselben Blender-Bauplan wie die Fregatte: begehbar bis ins Unterdeck, trocken im Orkan, mit Kanonen-Stufen, Lecks, Pumpen und Laternen. Vorher wurde die Fregatte noch einmal gründlich geprüft, damit kein Fehler in die anderen Schiffe wandert, und Stufe 5 trägt sichtbar mehr Gold. Linienschiff und Leviathan ankern auf der Reede, ein Beiboot setzt über. 0 Meshy- und 0 ElevenLabs-Credits, 0 neue Shader-Programme, alle 655 geschützten Dateien unverändert.
+
+**Gold-Master-Fregatte geprüft**
+- Ein Audit über Zone 0 bis 3 und die Außenhaut findet 0 schwebende oder clippende Teile. Korrigiert wurden das Geschützbett an Pforte 7, die Wegerung im Unterdeck (folgt nicht mehr den Berghölzern) und das Unterwasser-Profil der Trockenmaske.
+- Kanonen t1 bis t5 stehen mit den Rädern auf dem Deck, das Rohr sitzt mittig in der Pforte. Am Bug heben sich die Pforten mit dem Deckssprung, das Geschütz geht mit. Vernagelte Pforten schießen nie.
+- Laternen hängen höchstens 0,21 cm neben ihrem Halter (Vorgabe 1,5 cm). Kajüte bündig, Kopffreiheit mindestens 3,0 m.
+
+**Stufe-5-Prunk**
+- Gold-Leisten, goldgefasste Pforten, Quartergalerie mit Balustrade, Beakhead, goldbestickte Segel und Gold-Wimpel, aus 40 m klar zu sehen.
+- Poliertes Blattgold mit Metall 0,90 und Rauheit 0,28 bis 0,36 (nur Uniforms, kein neues Programm).
+- Heckspiegel mit Goldwappen statt Medaillon, am Bug eine dunkle Volute statt des weißen Drachen.
+
+**Sieben Klassen**
+- Schaluppe 18 m, Brigg 24 m, Korvette 30 m, Fregatte 38 m, Galeone 46 m, Linienschiff 58 m, Leviathan 74 m – jede mit eigener Kajüte, eigenem Unterdeck (2,45 bis 3,00 m hoch) und eigenen Leck-Sockeln (6 bis 24).
+- Galeone, Linienschiff und Leviathan haben eine breite Doppeltreppe ins Unterdeck, Linienschiff und Leviathan zusätzlich eine zweite (geschlossene) Pfortenreihe, der Leviathan ein Kronen-Heck.
+- Kanonen je Seite auf Stufe 1 bis 5: Schaluppe 1/2/2/3/3, Brigg 1/2/3/4/4, Korvette 1/2/4/5/6, Fregatte 1/3/5/7/8, Galeone 1/3/5/8/10, Linienschiff 1/4/6/9/12, Leviathan 1/4/7/10/14. Dazu Bug-Kanonen (Schaluppe +1 ab Stufe 4, Brigg +1 ab 3, Korvette +2 ab 4, die großen +2 ab 3). Auf Stufe 1 ist je Seite genau eine rostige Kanone offen, der Rest bleibt vernagelt.
+- Lenzpumpen: Schaluppe, Brigg und Korvette nur Eimer, Fregatte eine Pumpe, die großen Schiffe zwei.
+- Die Werft kauft und wechselt alle Klassen, Spielstände laden ohne Verlust. Neue Prüf-Schalter: `?ship=<klasse>` (fährt die Klasse nur in dieser Sitzung, der Spielstand behält die eigene), dazu wie bisher `?evo=` und `?schaden`.
+
+**Liegeplätze und Reede**
+- Schaluppe bis Fregatte liegen längsseits am Hauptsteg (42 m frei), mit bündiger Gangway und mindestens 0,5 m Wasser unter dem Kiel. Die Galeone liegt ebenfalls am Steg und ragt mit dem Bug 4 m über die Spitze hinaus.
+- Linienschiff und Leviathan ankern auf der Reede, mindestens 45 m vor der Stegspitze. Ein Beiboot (Ruderboot aus dem vorhandenen Meshy-Bestand, 0 Credits) liegt an der Stegspitze, ein zweites am Fallreep: „[E] Mit Beiboot zum Linienschiff“ bzw. „[E] Mit Beiboot nach Ankerglück“. Die Überfahrt ist ein kurzer Schnitt unter einer Schwarzblende.
+- Auch auf der Reede lenzt die Hafenmannschaft. Ankerglück selbst ist unverändert.
+
+**Trocken im Orkan**
+- In Unterdeck und Kajüte aller sieben Klassen kommt im 24-Stunden-Orkan kein Pixel Meer, Gischt oder Regen an. Unter den Kastellen der großen Schiffe lief vorher an der Bordwand Wasser durch einen Spalt der Maske.
+- An Bord trägt immer das Deck, nie die Welle: im Unterdeck unter der Wasserlinie und bei Orkan-Wellen über Deck steht die Figur auf den Planken.
+
+**Speicher**
+- Alle Klassen teilen einen Textur-Satz (Trim-Atlas, Materialien, Laternen, Kanonen, Ausstattung). Eine Klasse bringt nur noch ihre Geometrie mit: 0,76 MB (Schaluppe) bis 2,54 MB (Leviathan).
+- Normalen und Indizes liegen kompakter auf der Grafikkarte (gleiches Bild). So bleibt auch der Leviathan unter dem Deckel der Stufe Hoch.
+- Höchstens drei Klassen gleichzeitig im Speicher. Ein Textur-Leck beim Klassenwechsel ist behoben: das Beiboot lud nach dem Freigeben seine Farbtextur über den Schatten-Durchgang neu hoch (eine 1024²-Textur je Wechsel zur Reede).
+
+**Technik**
+- Bauplan je Klasse in `data/shipGoldMaster.ts` (`GOLD_MASTER`: Pforten, Kanonen je Stufe `open`/`bow`, Pumpen, Doppeltreppe, Galerien), Bau aller Klassen mit `py tools/blender/build_fleet.py [klasse …]` (Kontrollbilder `qa_tmp/498c5_blender_preview/`, Bericht `fleet_report.json` mit Polygon-Grenzen und Halter-Prüfung).
+- Gemeinsamer Satz `public/assets/ships/kit/kit_{ultra,high}.glb` (`node tools/ships/make_ship_kit.mjs`), Klassen-Dateien `public/assets/ships/<klasse>/<klasse>.glb` über `optimize_glb.mjs --strip-textures`; im Spiel `ship:kit:<stufe>` im Pool, Deckel Klasse + Kit: Kino Ultra 350 MB, Hoch 120 MB.
+- Liegeplätze `data/berthPlan.ts` (`pierFree` 42 m, `bowOverhang`, `reedeSpot`), Beiboot `world/tenderBoat.ts` (rein, getestet) und `world/tenderLive.ts`.
+- Trockenmaske unter den Kastellen über `DRY_CASTLE_SIDE` (`world/dryHull.ts`, CPU und GLSL gleich).
+- Neu in `render/dispose.ts`: `clearShadowMapAfterDraw` leert nach jedem Schatten-Zeichnen den Textur-Uniform des gemeinsamen Tiefenmaterials.
+
+**Prüfung** (Build, Port 8799, frisches Profil, Service Worker blockiert; Fremdlast auf der Grafikkarte: Chrome des Nutzers 4 bis 13 %; Prüfblatt `qa_tmp/498c5_fleet/check.jpg`)
+- Grafikspeicher im Hafen mit Fregatte: Hoch 5 638,8 MB, Kino Ultra 8 285,8 MB. Fregatte im Pool: Hoch 10,8 + 98,2 MB Kit, Ultra 10,8 + 315,3 MB Kit.
+- Transfer vor dem Start 0 B, im Hafen 48,2 MB. Warmstart Hoch 3,23 s, Ultra 4,15 s.
+- Programme Ultra 87 / 98 / 110 (Menü / Krypta / Hafen), Hoch 85 / 96 / 108, Hafen-Orkan 114, keine neuen Programm-Schlüssel.
+- Orkan (Ultra, Median): Markt 7,60, Kai 7,98, Steg 7,45 ms. An Bord auf Stufe 5 (Deck / Kajüte / Unterdeck): Fregatte 8,43 / 4,57 / 7,42, Galeone 8,37 / 4,22 / 7,01, Linienschiff 8,15 / 4,09 / 5,44 ms.
+- Kiel-Luft am Steg: Schaluppe 3,4, Brigg 3,0, Korvette 0,82, Fregatte 0,65, Galeone 0,556 m.
+- Polygone (Sicht / Fern / Kollision) alle unter den Grenzen, z. B. Leviathan 129 472 / 47 968 / 644.
+- 20 Wechsel Schaluppe ↔ Leviathan: Geometrien und Texturen auf der Grafikkarte bleiben flach.
+- 2 166 Tests grün, `tsc` ohne Fehler, 0 Konsolen- und 0 HTTP-Fehler, 655 / 655 geschützte Dateien bit-gleich, Meshy weiter 1 654 Credits, ElevenLabs 0 verbraucht.
+
 ## 4.9.8c-4 – Farben, Besan, Laternen, sichtbare Schiffs-Evolution (17.12.2026, Menü-Version 4.9.8c)
 
 Die Gold-Master-Fregatte bekommt satte Farben, ein freies Achterdeck, echte Laternen und eine sichtbare Ausbau-Stufe 1 bis 5 für Rumpf, Segel und Kanonen. Behoben sind die vier gemeldeten Fehler: flache, kalkige Außenfarben, Besansegel und Baum durch Treppen, Achterdeck und Steuer, zu schnelles Flicken im Unterdeck und schwebende Heck-Laternen mit Ketten ins Leere samt verzerrtem Medaillon am Heckspiegel. 255 Meshy-Credits (nur Monats-Credits), 0 ElevenLabs-Credits, 0 neue Shader-Programme, alle 655 geschützten Dateien unverändert.

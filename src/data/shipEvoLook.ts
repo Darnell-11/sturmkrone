@@ -2,6 +2,8 @@
 // (`evo_*`-Knoten, tools/blender/gmship_evo.py), Stückpforten und Bugjagd je Kanonen-Stufe, Segeltuch je Segel-Stufe.
 // Farben sind lineare Faktoren auf die Trim-Albedo (wie `TINT` in goldMasterModel.ts), Stufe 1 … 5 = Index 0 … 4.
 
+import { GOLD_MASTER, gmBowOf, gmOpenOf } from './shipGoldMaster';
+
 export type Rgb = readonly [number, number, number];
 
 /** Zonenfarben, die mit der Rumpf-Stufe wechseln (Rumpf-Holz selbst kommt aus `tierHullColor`) */
@@ -50,15 +52,15 @@ export function evoNodeLook(name: string, hullTier: number): { zones: Partial<Re
 }
 
 /**
- * Stückpforten je Seite (Index in `goldMasterLayout(c).ports`, 0 = achtern … 7 = vorn): Stufe 1 genau eine offene Pforte, 2: drei, 3: fünf (die
- * alten Geschütz-Plätze), 4: sieben, 5: alle acht. Alle übrigen bleiben zu (Deckel genagelt).
+ * Stückpforten je Seite (Index in `goldMasterLayout(c).ports`, 0 = achtern … vorn) je Kanonen-Stufe – seit 4.9.8c-5 je Klasse aus dem Bauplan
+ * (`GOLD_MASTER[klasse].open`, Stufe 1 immer genau eine offene Pforte je Seite, alle übrigen bleiben vernagelt). Ohne Klasse: Fregatte.
  */
-export const GM_OPEN_PORTS: readonly (readonly number[])[] = [[4], [3, 4, 5], [2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7]];
-/** Buggeschütze (Jagdstücke auf der Back) je Kanonen-Stufe */
-export const GM_BOW_GUNS: readonly number[] = [0, 0, 1, 2, 2];
+export const GM_OPEN_PORTS: readonly (readonly number[])[] = GOLD_MASTER.fregatte.open;
+/** Buggeschütze (Jagdstücke auf der Back) je Kanonen-Stufe, Fregatte (Tabelle 4.9.8c-5: +2 ab Stufe 3) */
+export const GM_BOW_GUNS: readonly number[] = GOLD_MASTER.fregatte.bow;
 
-export const gmOpenPorts = (cannonTier: number): readonly number[] => GM_OPEN_PORTS[Math.max(1, Math.min(5, Math.round(cannonTier))) - 1];
-export const gmBowGuns = (cannonTier: number): number => GM_BOW_GUNS[Math.max(1, Math.min(5, Math.round(cannonTier))) - 1];
+export const gmOpenPorts = (cannonTier: number, klasse = 'fregatte'): readonly number[] => gmOpenOf(klasse, cannonTier);
+export const gmBowGuns = (cannonTier: number, klasse = 'fregatte'): number => gmBowOf(klasse, cannonTier);
 
 /**
  * Schaden je Kugel einer Gold-Master-Breitseite: die Gesamtwirkung bleibt die der Balance (`oldBalls` = bisherige Kugelzahl nach
@@ -71,6 +73,13 @@ export const gmSalvoK = (oldBalls: number, openGuns: number): number => (openGun
  * (Rumpf, Segel, Kanonen). Wirkt nur auf das sichtbare und gespielte Schiff dieser Sitzung, nie auf den Spielstand.
  */
 export const EVO_QA: { evo: { hullTier: 1 | 2 | 3 | 4 | 5; sailTier: 1 | 2 | 3 | 4 | 5; cannonTier: 1 | 2 | 3 | 4 | 5 } | null } = { evo: null };
+
+/** 4.9.8c-5: Prüf-Schalter `?ship=<klasse>` (Kennung aus SHIP_CLASSES): diese Sitzung fährt die Klasse, der Spielstand behält die eigene */
+export const SHIP_QA: { cls: string | null } = { cls: null };
+export function readShipParam(search: string, ids: readonly string[]): string | null {
+  const m = /[?&]ship=([a-z]+)(?:&|$)/.exec(search);
+  return m && ids.includes(m[1]) ? m[1] : null;
+}
 
 export function readEvoParam(search: string): typeof EVO_QA.evo {
   const m = /[?&]evo=([1-5](?:,[1-5]){0,2})(?:&|$)/.exec(search);

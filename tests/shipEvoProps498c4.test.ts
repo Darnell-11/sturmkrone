@@ -10,9 +10,9 @@ import { GM_LOOK } from '../src/entities/ship/goldMasterModel';
 // 4.9.8c-4: fünf sichtbare Ausbaustufen, Hero-Props, Laternen-Halterungen
 
 describe('Evo-Stufen: Pforten, Buggeschütze, Salve', () => {
-  it('offene Pforten je Seite 1 / 3 / 5 / 7 / 8, Buggeschütze 0 / 0 / 1 / 2 / 2', () => {
+  it('offene Pforten je Seite 1 / 3 / 5 / 7 / 8, Buggeschütze 0 / 0 / 2 / 2 / 2 (4.9.8c-5: +2 ab Stufe 3)', () => {
     expect([1, 2, 3, 4, 5].map((t) => gmOpenPorts(t).length)).toEqual([1, 3, 5, 7, 8]);
-    expect([1, 2, 3, 4, 5].map((t) => gmBowGuns(t))).toEqual([0, 0, 1, 2, 2]);
+    expect([1, 2, 3, 4, 5].map((t) => gmBowGuns(t))).toEqual([0, 0, 2, 2, 2]);
     expect(GM_BOW_GUNS.length).toBe(5);
     // Stufen enthalten einander (eine geöffnete Pforte schließt sich beim Ausbau nie wieder), Indizes 0 … 7 ohne Doppel
     for (let t = 1; t < 5; t++) for (const i of GM_OPEN_PORTS[t - 1]) expect(GM_OPEN_PORTS[t]).toContain(i);

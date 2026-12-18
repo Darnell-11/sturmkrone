@@ -163,7 +163,8 @@ def paint(ob, mb, inside=False):
 SC = bpy.context.scene
 def coll(name):
     c = bpy.data.collections.new(name); SC.collection.children.link(c); return c
-C_SHIP = coll('fregatte'); C_FIT = coll('fregatte_fit'); C_RIG = coll('vorschau_takelage'); C_PROPS = coll('vorschau_props'); C_ENV = coll('vorschau_umgebung')
+CLS = LY['id']
+C_SHIP = coll(CLS); C_FIT = coll(CLS + '_fit'); C_RIG = coll('vorschau_takelage'); C_PROPS = coll('vorschau_props'); C_ENV = coll('vorschau_umgebung')
 
 def finish(mb, c, inside=False, weld=None):
     if weld: mb.weld(weld)
@@ -186,6 +187,7 @@ def T(mb, label):
 log('Rumpf')
 hull = MB('rumpf')
 cols = build_hull_skin(hull); T(hull, 'build_hull_skin')
+LOW_COL = cols[0]          # 4.9.8c-5: Spalte des unteren Spiegels (untere Heckgalerie, Stufe-5-Gold)
 build_transom_low(hull, cols[0]); T(hull, 'build_transom_low')
 log('  T-Stöße Rumpf:', hull.fix_t(0))
 hull.mirror_x(0)
@@ -205,6 +207,8 @@ upper.mirror_x(0)
 keel = MB('kiel')
 build_keel_stem(keel); T(keel, 'build_keel_stem')
 build_rudder(keel); T(keel, 'build_rudder')
+# 4.9.8c-5: geschlossene Deckel der unteren Batterie (Linienschiff, Leviathan)
+_lb = MB('unterbatterie'); build_lower_ports(_lb); _lb.mirror_x(0); keel.extend(_lb); T(keel, 'build_lower_ports')
 
 log('Decks')
 decks = MB('decks')
@@ -221,6 +225,8 @@ lamp_pts = []
 stern = MB('heck')
 build_stern(stern, glass, lamp_pts); T(stern, 'build_stern')
 build_transom_panels(stern); T(stern, 'build_transom_panels')
+build_lower_gallery(stern, glass, cols[0]); T(stern, 'build_lower_gallery')
+build_crown(stern); T(stern, 'build_crown')
 qg, qgl = MB('qg'), MB('qgl')
 build_quarter_gallery(qg, qgl); T(qg, 'build_quarter_gallery')
 qg.mirror_x(0); qgl.mirror_x(0)
@@ -237,6 +243,7 @@ for _name, _fn in (('evo_patch', build_evo_patch), ('evo_knees', build_evo_knees
                    ('evo_armor', build_evo_armor), ('evo_gold', build_evo_gold)):
     _mb = MB(_name); _fn(_mb)
     if _name != 'evo_knees': _mb.mirror_x(0)
+    if _name == 'evo_gold': build_evo_gold_center(_mb)
     EVO[_name] = _mb
     log('  %-12s %6d Dreiecke' % (_name, _mb.tris()))
 
@@ -246,8 +253,13 @@ iron = MB('eisen')
 build_bow(fit); T(fit, 'build_bow')
 build_deck_fittings(fit, iron); T(fit, 'build_deck_fittings')
 iron.mirror_x(0)
-# 4.9.8c-3: Lenzpumpe (nur Steuerbord, nach dem Spiegeln)
-build_pump(fit, iron); T(fit, 'build_pump')
+# 4.9.8c-3: Lenzpumpe (nach dem Spiegeln); 4.9.8c-5: 0 – 2 Pumpen je Klasse, die zweite auf Backbord (gespiegelt)
+for _P in LY['damage']['pumps']:
+    _pm, _pi = MB('pumpe'), MB('pumpe_eisen')
+    build_pump(_pm, _pi, pump_starboard(_P))
+    if _P['base'][0] < 0: _pm, _pi = mirrored(_pm, 'pumpe'), mirrored(_pi, 'pumpe_eisen')
+    fit.extend(_pm); iron.extend(_pi)
+T(fit, 'build_pump')
 nodes = []
 lids, steps = build_lids_and_gates(nodes, holes, ucols, Bb, Hs)
 steps.mirror_x(0)
@@ -271,6 +283,11 @@ ob_roof = finish(roof, C_SHIP)
 ob_mounts = finish(mounts, C_SHIP)
 ob_evo = {k: finish(v, C_FIT) for k, v in EVO.items()}
 for k, o in ob_evo.items(): o.name = k
+# 4.9.8c-5: Vorschau einer Rumpf-Stufe (SK_EVO=1 … 5, Standard 3): nur die Ausbau-Teile dieser Stufe sind im Bild
+_EVO_RANGE = {'evo_patch': (1, 1), 'evo_knees': (3, 5), 'evo_frames': (3, 5), 'evo_armor': (4, 5), 'evo_gold': (5, 5)}
+_stage = int(os.environ.get('SK_EVO', '3'))
+for k, o in (ob_evo.items() if os.environ.get("SK_EXPORT") != "1" else ()):
+    o.hide_render = not (_EVO_RANGE[k][0] <= _stage <= _EVO_RANGE[k][1])
 ob_glass = glass.build(C_SHIP, MAT)
 log('  %-14s %6d Dreiecke' % ('glas', glass.tris()))
 
@@ -291,8 +308,10 @@ for name, mb, org in [n for n in nodes if n[0].startswith('gate')]:
     node_obj(mirrored(mb, 'gate_L'), 'gate_L', V(-org.x, org.y, org.z), 0.0, C_FIT)
 
 # 4.9.8c-3: Pumpenschwengel (Ursprung im Drehpunkt) und Werkzeug für die Hand (zum Backen 40 m über dem Deck, das Spiel setzt es in die Hand)
-lev_mb, lev_org = build_pump_lever()
-node_obj(lev_mb, 'pumpe_hebel', lev_org, 0.0, C_FIT)
+lev_mb = MB('pumpe_hebel')
+for _i, _P in enumerate(LY['damage']['pumps']):
+    lev_mb, lev_org = build_pump_lever(_P)
+    node_obj(lev_mb, 'pumpe_hebel' + ('' if _i == 0 else str(_i + 1)), lev_org, 0.0, C_FIT)
 tool_h, tool_e = build_tools()
 node_obj(tool_h, 'werkzeug_hammer', V(0, 40, 0), 0.0, C_FIT)
 node_obj(tool_e, 'werkzeug_eimer', V(1.5, 40, 0), 0.0, C_FIT)
@@ -365,9 +384,26 @@ SHIPS = os.path.join(GM_ROOT, 'public', 'models', 'ships'); WORLD = os.path.join
 POOL = os.path.join(GM_ROOT, 'qa_tmp', 'meshy_pool')
 def kj(n): return os.path.join(SHIPS, 'kajuete_%s.glb' % n)
 
+def furnish_koje():
+    """4.9.8c-5: kleine Kajüte (R < 8 m) wie der Koje-Zweig in shipBuilder.ts: Teppich, Schreibtisch, Stuhl, Koje, Truhe, Regal, Kartentisch"""
+    zA, zB = CAB_A, CAB_B; R = zB - zA; zm = (zA + zB) / 2; wAt = cab_x
+    k = min(1.12, max(0.7, R / 7.5))
+    def furn(n, x, z, yaw, s): return place(n, kj(n), x, D, z, yaw, s)
+    furn('teppich', 0, zm, 0, min(k, max(0.5, (2 * wAt(zm) - 0.5) / 2.6)))
+    sd = min(k, (2 * wAt(zA + 0.6) - 0.15) / 1.7); dz = zA + 0.43 * sd + 0.02
+    furn('schreibtisch', 0, dz, 0, sd); furn('stuhl', 0, dz + 0.425 * sd + 0.5 * k, math.pi, k)
+    sb = min(k, 1.0); bz = zB - 0.3 - 1.02 * sb
+    furn('koje', -(wAt(bz) - 0.46 * sb - 0.02), bz, 0, sb)
+    st = min(k, 0.95); tz = zB - 0.55 - 0.475 * st
+    furn('truhe', wAt(tz) - 0.29 * st - 0.02, tz, -math.pi / 2, st)
+    if R >= 5.2: furn('regal', wAt(zA + 1.6) - 0.19 * min(k, 1) - 0.02, zA + 1.6, -math.pi / 2, min(k, 1))
+    if R >= 6.6:
+        furn('kartentisch', 0.3 * wAt(zm), zm + 0.2, 0, min(k, 1))
+
 def furnish_cabin():
     """Prunkkajüte wie shipBuilder.ts (palatial, R < 9 m): Teppich, Schreibtisch, Fensterbänke, Kartentisch, Regale, Anrichten, Bett, Globus, Ofen, Truhen, Gemälde, Leuchter"""
     zA, zB = CAB_A, CAB_B; R = zB - zA; zm = (zA + zB) / 2; wAt = cab_x; sc = 1.0
+    if R < 8: return furnish_koje()
     castleH = QTOPY - 0.1 - D
     def furn(n, x, z, yaw, s, y=0.0): return place(n, kj(n), x, D + y, z, yaw, s)
     furn('teppich', 0, zm + 0.1, 0, min(2.1, (2 * wAt(zm) - 1.6) / 2.6, R * 0.62 / 1.9))
@@ -415,12 +451,7 @@ def place_props():
     # Steuerrad wie im Spiel (shipBuilder: Nabe 0,88 m über dem Standpunkt, 0,5 m voraus, Maßstab 0,85; Achse längs = Modell-Lage)
     hm = V(*PT['helm'])
     place('steuerrad', os.path.join(SHIPS, 'steuerrad.glb'), 0, hm.y + 0.88, hm.z + 0.5, 0, 0.85)
-    # Galionsfigur wie im Spiel (FIGUREHEAD_SEAT z +0,15 / y −0,1, Maßstab figureheadScale: Sturmdrache 2,03)
-    fh = V(*PT['figurehead'])
-    try:
-        place('galion', os.path.join(GM_ROOT, 'public', 'models', 'figureheads', 'storm_dragon.glb'), 0, fh.y - 0.1, fh.z + 0.15, 0, min(2.2, 0.8 * L / 15))
-    except Exception as e:
-        log('Galionsfigur fehlt:', e)
+    # 4.9.8c-5: keine Galionsfigur (der Socket bleibt für erbeutete Figuren frei, Etappe 7)
     # Kanonen an den offenen Pforten (Mündung bei +Z des Modells, 0,7 m vor dem Ursprung)
     for p in LY['ports']:
         if p.get('gun', -1) < 0: continue
@@ -432,15 +463,22 @@ def place_props():
         place('laterne', os.path.join(WORLD, 'laterne.glb'), lp[0], lp[1] - 0.2, lp[2], 0, 0.9)
     # Ladung im Unterdeck
     rnd = random.Random(7)
-    lo_y = LY['lower']['floorY']
+    lo_y = LY['lower']['floorY']; lz0, lz1 = LY['lower']['z0'] + 0.6, LY['lower']['z1'] - 0.6
+    kz = HL / 19
+    cr = LY['damage']['crate']['base']
     for z, sd in ((-11.5, 1), (-11.0, -1), (-8.2, 1), (6.8, -1), (7.6, 1), (9.4, -1), (10.3, 1)):
+        z *= kz
+        if not (lz0 <= z <= lz1) or (sd < 0 and abs(z - cr[2]) < 1.2): continue
         x = sd * (ceil_x(z, lo_y + 0.4) - 0.55)
         place('fass', os.path.join(WORLD, 'fass.glb'), x, lo_y, z, rnd.random() * 6.28, 0.9)
     for z, sd in ((-12.6, -1), (-12.4, 1), (8.4, -1), (-7.2, -1)):
+        z *= kz
+        if not (lz0 <= z <= lz1) or (sd < 0 and abs(z - cr[2]) < 1.2): continue
         x = sd * (ceil_x(z, lo_y + 0.4) - 0.6)
         place('kiste', os.path.join(WORLD, 'kiste.glb'), x, lo_y, z, rnd.random() * 0.4, 0.85)
-    # Fässer und Kisten an Deck (Kuhl, an der Bordwand zwischen den Pforten)
-    for z, sd in ((0.4, 1), (0.9, 1), (-6.2, -1), (7.6, -1)):
+    # Fässer an Deck (Kuhl, an der Bordwand zwischen den Pforten)
+    for z in cleat_spots()[:4]:
+        sd = 1 if int(z * 10) % 2 == 0 else -1
         place('fass', os.path.join(WORLD, 'fass.glb'), sd * (bw_main(z) - 0.5), D, z, rnd.random() * 6.28, 0.85)
     # Anker aus dem Pool am Kranbalken (Steuerbord): längste Achse senkrecht, 2,6 m
     a = proto(os.path.join(POOL, 'Meshy_AI_massive_anchor_boss_3d_20261028_texture.glb'), 'anker_pool')
@@ -492,17 +530,19 @@ def lights():
     for i, p in enumerate(PT['cabinLamps']): pl('kajuete_%d' % i, (p[0], p[1] - 0.5, p[2]), 140, 0.15)
     pl('kajuete_heck', (0, D + 1.9, CAB_A + 1.3), 45, 0.2)
     for i, p in enumerate(PT['lowerLamps']): pl('unterdeck_%d' % i, (p[0], p[1] - 0.22, p[2]), 150, 0.06)
-    for i, z in enumerate((-10.5, -3.5, 3.5, 9.5)): pl('unterdeck_fill_%d' % i, (0, LY['lower']['floorY'] + 2.2, z), 40, 1.2)
+    lo = LY['lower']; nf = max(2, int(round((lo['z1'] - lo['z0']) / 7)))
+    for i in range(nf): pl('unterdeck_fill_%d' % i, (0, lo['floorY'] + 2.2, lerp(lo['z0'] + 1.5, lo['z1'] - 1.5, (i + 0.5) / nf)), 40, 1.2)
     for i, p in enumerate(PT['sternLamps']): pl('heck_%d' % i, (p[0], p[1] - 0.2, p[2]), 25, 0.06)
 
 # ---------------------------------------------------------------- Kontrollbilder
+_k = L / 38; _kd = D / 3.821; _kx = min(1.0, LY['W'] / 10)
 VIEWS = {
-    'bug':        dict(cam=(19, 8.5, 41), look=(0, 6.5, 3), lens=40, sun=(1.0, 0.55, 0.45), exp=0.0),
-    'heck':       dict(cam=(17, 10, -40), look=(0, 6.5, -9), lens=40, sun=(0.95, 0.5, -0.75), exp=0.0),
-    'breitseite': dict(cam=(58, 6.5, 1), look=(0, 11, 1), lens=32, sun=(0.75, 0.5, 0.45), exp=0.0),
-    'deck':       dict(cam=(9, 24, -31), look=(0, 4.5, 3), lens=30, sun=(0.55, 0.75, -0.35), exp=0.0),
-    'kajuete':    dict(cam=(-2.3, D + 1.62, CAB_B - 0.55), look=(0.9, D + 1.25, CAB_A - 1.0), lens=17, sun=(0.35, 0.32, -1.0), exp=0.9),
-    'unterdeck':  dict(cam=(2.3, LY['lower']['floorY'] + 1.6, 10.2), look=(-0.4, LY['lower']['floorY'] + 1.25, -6), lens=17, sun=(0.25, 1.0, 0.35), exp=2.5),
+    'bug':        dict(cam=(19 * _k, 8.5 * _kd, 41 * _k), look=(0, 6.5 * _kd, 3 * _k), lens=40, sun=(1.0, 0.55, 0.45), exp=0.0),
+    'heck':       dict(cam=(17 * _k, 10 * _kd, -40 * _k), look=(0, 6.5 * _kd, -9 * _k), lens=40, sun=(0.95, 0.5, -0.75), exp=0.0),
+    'breitseite': dict(cam=(58 * _k, 6.5 * _kd, 1 * _k), look=(0, 11 * _kd, 1 * _k), lens=32, sun=(0.75, 0.5, 0.45), exp=0.0),
+    'deck':       dict(cam=(9 * _k, 24 * _k, -31 * _k), look=(0, 4.5 * _kd, 3 * _k), lens=30, sun=(0.55, 0.75, -0.35), exp=0.0),
+    'kajuete':    dict(cam=(-2.3 * _kx, D + 1.62, CAB_B - 0.55), look=(0.9 * _kx, D + 1.25, CAB_A - 1.0), lens=17, sun=(0.35, 0.32, -1.0), exp=0.9),
+    'unterdeck':  dict(cam=(2.3 * _kx, LY['lower']['floorY'] + 1.6, LY['lower']['z1'] - 0.6), look=(-0.4 * _kx, LY['lower']['floorY'] + 1.25, LY['lower']['z0'] + 1.0), lens=17, sun=(0.25, 1.0, 0.35), exp=2.5),
 }
 
 def setup_render():
@@ -546,7 +586,11 @@ def render_views(sky, sun_ob):
         if hasattr(sky, 'sun_elevation'): sky.sun_elevation = math.asin(max(0.02, s.y))
         if hasattr(sky, 'sun_rotation'): sky.sun_rotation = math.atan2(sb.x, sb.y) % (2 * math.pi)
         SC.view_settings.exposure = base_exp + v['exp']
-        fn = os.path.join(PREVIEW, '%s_p%s.%s' % (name, PASS, 'jpg' if SC.render.image_settings.file_format == 'JPEG' else 'png'))
+        # 4.9.8c-5: im Spiel schneidet die Trocken-Maske (sk-ocean34) das Meer im Rumpf weg; die Vorschau-Ebene kennt sie nicht –
+        # im Unterdeck (Boden bei kleinen Klassen unter der Wasserlinie) darum ohne Meer
+        _sea = bpy.data.objects.get('meer')
+        if _sea: _sea.hide_render = name == 'unterdeck'
+        fn = os.path.join(PREVIEW, '%s_%s_p%s.%s' % (CLS, name, PASS, 'jpg' if SC.render.image_settings.file_format == 'JPEG' else 'png'))
         SC.render.filepath = fn
         t = time.time()
         bpy.ops.render.render(write_still=True)
@@ -554,7 +598,7 @@ def render_views(sky, sun_ob):
     SC.view_settings.exposure = base_exp
 
 def do_export():
-    out_dir = os.environ.get('SK_EXPORT_DIR') or os.path.join(GM_ROOT, 'qa_tmp', '498c2_fregatte')
+    out_dir = os.environ.get('SK_EXPORT_DIR') or os.path.join(GM_ROOT, 'qa_tmp', '498c5_fleet', CLS)
     os.makedirs(out_dir, exist_ok=True)
     log('Export')
     # Pfortendeckel geschlossen (das Spiel öffnet je Kanonen-Stufe)
@@ -573,7 +617,7 @@ def do_export():
         if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug')): bake_object(o)
     write_color(ob_glass, lambda i: Z_CREAM, lambda p: False, None)
     log('  Bake fertig %.1fs' % (time.time() - t))
-    far = build_far([hull, upper, keel, stern, decks, fit, iron, steps, roof])
+    far = build_far([hull, upper, keel, stern, decks, fit, iron, steps, roof], target={18: 10000, 24: 14000, 30: 20000, 38: 26000, 46: 34000, 58: 43000}.get(int(L), 48000))
     col = col_mb = build_collision()
     col = col_mb.build(None, None); col.name = 'kollision'
     col.data.materials.clear()
@@ -582,7 +626,7 @@ def do_export():
     # 4.9.8c-4: Befestigungspunkte schreiben und gegen die fertige Geometrie prüfen (≤ 1,5 cm)
     m = write_mounts(MOUNTS_JSON)
     res, bad = audit_mounts([body, ob_roof, ob_lower], m)
-    audit_dir = os.path.join(GM_ROOT, 'qa_tmp', '498c4_evo_meshy'); os.makedirs(audit_dir, exist_ok=True)
+    audit_dir = out_dir
     with open(os.path.join(audit_dir, 'mount_audit.json'), 'w', encoding='utf-8') as f:
         json.dump({'points': [[k, None if v is None else round(v * 1000, 2)] for k, v in res], 'bad': [k for k, _ in bad]}, f, indent=1)
     objs = [body, ob_roof, ob_lower, ob_glass, far, col] + props + list(ob_evo.values()) + [o for o in C_FIT.objects if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug'))]
@@ -594,7 +638,7 @@ def do_export():
     log('  Teile: ' + ', '.join('%s %d' % (o.name, tri(o)) for o in objs if not o.name.startswith(('lid', 'gate'))))
     vis = sum(tri(o) for o in objs if o.name not in ('fern', 'kollision'))
     log('  Sichtmodell inkl. Deckel und Requisiten: %d Dreiecke' % vis)
-    gltf_export(os.path.join(out_dir, 'fregatte_raw.glb'), objs)
+    gltf_export(os.path.join(out_dir, '%s_raw.glb' % CLS), objs)
 
 if os.environ.get('SK_EXPORT') == '1':
     do_export()
@@ -605,7 +649,7 @@ if os.environ.get('SK_RENDER') == '1':
     lights()
     setup_render()
     if os.environ.get('SK_SAVE') == '1':
-        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(PREVIEW, 'fregatte_p%s.blend' % PASS))
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(PREVIEW, '%s_p%s.blend' % (CLS, PASS)))
     render_views(sky, sun_ob)
 
 log('fertig')

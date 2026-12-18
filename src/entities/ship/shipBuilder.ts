@@ -54,7 +54,7 @@ import { archParts, hasArch } from '../../world/envModels';
 import { hasProp, placeMatrix, PropBatch, propRoles, type PropId } from '../../world/worldProps';
 import { neutralEvolution, type ShipEvolution } from '../../data/shipEvolution';
 import { lowerOpenIndices, pickSwivelZ, shipVisual, tierHullColor } from '../../data/shipVisuals';
-import { yardPlan } from './rigClearance';
+import { gmSailFootMin, quarterZones, yardPlan } from './rigClearance';
 import { addBelt, addBoardedPort, addGunRing, addIronwork, addPatches, addPortLid, addRam, addRustBarrel, addSwivels, type EvoCtx, type SwivelMount } from './shipEvoParts';
 import { deckGates } from '../../world/docking';
 import { holeSockets, lowerDeckFloorOf, lowerDeckLayout, STAIR_RUN, type LowerDeck } from '../../data/shipSockets';
@@ -130,7 +130,7 @@ export interface ShipModel {
   gm?: {
     near: Object3D[]; far: Mesh[]; lodNear: number; lodFar: number;
     /** 4.9.8c-3: Materialien für Lecks und Flickbretter (Holz = Rumpf, Eisen), Pumpenschwengel, Werkzeug-Vorlagen */
-    wood: Material; iron: Material; pumpLever: Group | null; tools: Map<string, Mesh[]>;
+    wood: Material; iron: Material; pumpLever: Group | null; pumpLevers: Group[]; tools: Map<string, Mesh[]>;
   } | null;
   /** 4.9.8c-4 Gold-Master-Ausstattung (Meshy-Props an den Blender-Haltern): Laternen, Geschütze je Kanonen-Stufe, Steuerrad, Lichtpunkte */
   gmFit?: GmFitout | null;
@@ -493,9 +493,13 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   }
   const wood = toon({ color: '#7A5030', map: planksTex });
   const darkWood = toon('#4A2E1A');
+  // 4.9.8c-5: Hub je Pforte aus den Deckel-Scharnieren des Modells (Blender hebt Pforten am Bug mit dem Deckssprung an)
+  const lidYs = GL && gmp ? GL.ports.map((q) => gmp.lids.get(lidKey(1, q.i))?.position.y ?? NaN) : [];
+  const lidBase = Math.min(...lidYs.filter((y) => Number.isFinite(y)));
+  const portLift = (i: number) => { const y = lidYs[i]; return y !== undefined && Number.isFinite(y) ? Math.max(0, Math.round((y - lidBase) * 1000) / 1000) : 0; };
   const gfit: GmFitout | null = gmFitOk && GL && gmAsset?.props ? fitGoldMaster({
     klasse: c.id, props: gmAsset.props, GL, c, D, hullTier: evo.hullTier, cannonTier: evo.cannonTier, hero, lanternsOn: look.lanterns, group,
-    woodMat: darkWood, ironMat: IRON(), flameMat: GLOW_LAMP, lightDist: 60 * Math.min(1.6, 0.7 + sc * 0.4),
+    woodMat: darkWood, ironMat: IRON(), flameMat: GLOW_LAMP, lightDist: 60 * Math.min(1.6, 0.7 + sc * 0.4), portLift,
   }) : null;
   if (gfit) for (const b of gfit.blockers) block(b.cx, b.cz, b.hx, b.hz);
   const gold = toon({ color: '#E3B04B', spec: 0.9, forge: 'messing' });
@@ -1156,7 +1160,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       put(mH, new SphereGeometry(0.11 * Math.min(sc, 2.4), 8, 6), gold, 0, D + h + ext + 0.12, z);
     }
     // Rahen und Rahsegel aus dem reinen Plan (`yardPlan`, auch vom Freiraum-Test über Achterdeck und Treppen gerechnet)
-    const plan = yardPlan(c.L, c.W, D, h, sv.dimK);
+    const plan = yardPlan(c.L, c.W, D, h, sv.dimK, GL && gmM ? gmSailFootMin(quarterZones(GL.quarter, D, c.W / 2, { x: GL.points.helm[0], z: GL.points.helm[2] }), z, h, gmM.rake, sc) : -Infinity);
     const yards = plan.length;
     for (const yp0 of plan) {
       const { k, y, w } = yp0;
@@ -1254,7 +1258,9 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // Umrisslinie hinweg; Ausdehnung aus Tabelle und Modell, das Größere zählt) und kommt weiter unten an ihren Platz.
   const bowZ = c.L / 2 + rakeAt(1, c.L);
   const bowTop = D + sheerAt(1, c.L);
-  const fhId = figureheadModel(look.figurehead);
+  // 4.9.8c-5: Gold-Master-Schiffe tragen am Bug die dunkle Voluten-Schnecke (Blender); der Galions-Sockel (`points.figurehead`) bleibt auf
+  // allen Stufen leer – kein weißer Standard-Drache mehr – und ist für erbeutete Figuren reserviert (Etappe 7). Das Aussehen im Spielstand bleibt.
+  const fhId = GL ? null : figureheadModel(look.figurehead);
   const fh = fhId ? buildFigurehead(fhId, figureheadScale(fhId, c.L, c.W), c.L) ?? figurehead(FIGUREHEAD_DEFS[fhId].fallback, Math.min(2.2, 0.8 * sc)) : null;
   let figBox: ReturnType<typeof figureheadBounds> | null = null;
   if (fh && fhId) {
@@ -1356,7 +1362,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // Pforten klappen ihren Deckel nach außen hoch, alle übrigen bleiben geschlossen. Mündungen (Feuer und Rauch) je Geschütz-Index vor der Bordwand.
   if (GL && gmp && gfit) {
     // 4.9.8c-4: offene Pforten nach der Kanonen-Stufe (1 / 3 / 5 / 7 / 8 je Seite, `gmOpenPorts`), Geschütze und Mündungen aus der Ausstattung
-    const openGm = new Set(gmOpenPorts(evo.cannonTier));
+    const openGm = new Set(gmOpenPorts(evo.cannonTier, c.id));
     for (const q of GL.ports) for (const s of [-1, 1]) {
       const lid = gmp.lids.get(lidKey(s, q.i));
       if (lid) lid.rotation.z = openGm.has(q.i) ? s * GM_LID_OPEN : 0;
@@ -2210,7 +2216,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // 4.9.8c-4 Gold-Master Segel-Stufe 5: lange Goldwimpel an allen drei Masttoppen (am Flaggenmast unter dem Flaggentuch), wehen wie die Flagge
   if (gmS === 5) {
     const pTex = pennantTextures(accent);
-    const pL = 3.6 * fk, pH = 0.34 * fk;
+    const pL = 5.4 * fk, pH = 0.38 * fk;   // 4.9.8c-5: anderthalbmal so lang (aus 40 m Seitenansicht klar lesbar)
     mastParts.forEach((mp, mi) => {
       const top = D + mp.h + mp.ext;
       const py = mi === topIdx ? top - pH / 2 - 0.12 : top + pH / 2 + 0.08;
@@ -2356,7 +2362,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   if (gmp) for (const m of [...gmp.interior, ...gmp.far]) m.castShadow = false;
   yield;
   yield* addOutlinesSteps(group);
-  return { group, hull, sails, muzzlesL, muzzlesR, lanterns, windows, flag, flags: clothFlags, deckY: D, helm, wheel, quarter: GL ? { ...GL.quarter, stairX: GL.quarter.stairX.slice(), cabin: { ...GL.quarter.cabin } } : { z0: castleZ0, z1: castleZ1, top: topY, stairX, stairW, stairLen, flare, doorHalf: doorWC / 2, cabin: { zA, zB } }, cabinRoof: topGroup, cabinLight, fore, masts: mastParts.map((m) => ({ up: m.up, z: m.z, pivotY: m.pivotY, pivotZ: m.pivotZ })), rigging, blockers, halfWidth, deckMat, deckBase, lights, railParts, swivels, evoKey: vis.key, lower: lowerDeck, testHull: testView, entry: GL ? { ...GL.entry } : null, gm: gmp ? { near: gfit ? [...gmp.near, ...gfit.roots, ...(gfit.wheel ? [gfit.wheel] : [])] : gmp.near, far: gmp.far, lodNear: GM_LOD.near, lodFar: GM_LOD.far, wood: gmp.hull.material as Material, iron: gmp.iron, pumpLever: gmp.pumpLever, tools: gmp.tools } : null, gmFit: gfit, bowMuzzles: gfit ? gfit.bowMuzzles : undefined };
+  return { group, hull, sails, muzzlesL, muzzlesR, lanterns, windows, flag, flags: clothFlags, deckY: D, helm, wheel, quarter: GL ? { ...GL.quarter, stairX: GL.quarter.stairX.slice(), cabin: { ...GL.quarter.cabin } } : { z0: castleZ0, z1: castleZ1, top: topY, stairX, stairW, stairLen, flare, doorHalf: doorWC / 2, cabin: { zA, zB } }, cabinRoof: topGroup, cabinLight, fore, masts: mastParts.map((m) => ({ up: m.up, z: m.z, pivotY: m.pivotY, pivotZ: m.pivotZ })), rigging, blockers, halfWidth, deckMat, deckBase, lights, railParts, swivels, evoKey: vis.key, lower: lowerDeck, testHull: testView, entry: GL ? { ...GL.entry } : null, gm: gmp ? { near: gfit ? [...gmp.near, ...gfit.roots, ...(gfit.wheel ? [gfit.wheel] : [])] : gmp.near, far: gmp.far, lodNear: GM_LOD.near, lodFar: GM_LOD.far, wood: gmp.hull.material as Material, iron: gmp.iron, pumpLever: gmp.pumpLever, pumpLevers: gmp.pumpLevers, tools: gmp.tools } : null, gmFit: gfit, bowMuzzles: gfit ? gfit.bowMuzzles : undefined };
 }
 
 /** Feste Teile pro Material zu einem Mesh zusammenfassen (weniger Zeichenaufrufe); gibt alle 24 Teile und nach jedem Material ab */

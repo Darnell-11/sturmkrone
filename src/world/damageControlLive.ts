@@ -263,6 +263,8 @@ export class DamageControlLive {
   private pumpPhase = 0;
   private pumpAngle = 0;
   private pumpFlow = 0;
+  /** welche Pumpe gerade läuft (Index in `damagePoints.pumps`) */
+  private pumpIdx = 0;
   private readonly leverBase = new WeakMap<Object3D, Quaternion>();
   private hammer: Group | null = null;
   private bucketObj: Group | null = null;
@@ -430,15 +432,17 @@ export class DamageControlLive {
       return `Leck flicken (Stufe ${lv}, halten)`;
     }
 
-    // Lenzpumpe
-    const pp = pts.pump;
-    if (this.near(lp, pp.x, pp.y, pp.z, REACH_PUMP, pp.zone, lay)) {
-      if (down) { this.startPump(s, f); return 'Pumpen …'; }
+    // Lenzpumpen (4.9.8c-5: 0 – 2 je Klasse; ohne Pumpe lenzt man mit Eimern)
+    for (let i = 0; i < pts.pumps.length; i++) {
+      const pp = pts.pumps[i];
+      if (!this.near(lp, pp.x, pp.y, pp.z, REACH_PUMP, pp.zone, lay)) continue;
+      if (down) { this.startPump(s, f, i); return 'Pumpen …'; }
       return `Lenzpumpe (halten) · Bilge ${Math.round(d.bilge)} %`;
     }
 
     // Bilgewasser schöpfen: im Unterdeck (Gold-Master) bzw. an der Pumpe (ohne Unterdeck)
-    const canScoop = d.bilge >= H.bailFrom && (lower || (!lay && Math.hypot(lp.x - pp.x, lp.z - pp.z) < 2.6));
+    const p0 = pts.pump;
+    const canScoop = d.bilge >= H.bailFrom && (lower || (!lay && !!p0 && Math.hypot(lp.x - p0.x, lp.z - p0.z) < 2.6));
     if (canScoop) {
       if (pressed) this.startScoop(f);
       return 'Wasser schöpfen (Eimer)';
@@ -623,9 +627,10 @@ export class DamageControlLive {
     this.stats.nails++;
   }
 
-  private startPump(s: Ship, f: PlayerFoot) {
+  private startPump(s: Ship, f: PlayerFoot, i: number) {
     this.task = 'pump'; this.progress = 0; this.bucket = 0;
-    const p = s.damagePoints.pump;
+    this.pumpIdx = i;
+    const p = s.damagePoints.pumps[i];
     this.faceLocal(s, f, p.pivot[0], p.pivot[2]);
     f.work = 'work';
     f.toolHeld = false;
@@ -858,7 +863,7 @@ export class DamageControlLive {
   private renderPump(s: Ship, frameDt: number) {
     const gm = s.model.gm;
     const pumping = this.task === 'pump';
-    const lever = gm?.pumpLever ?? null;
+    const lever = gm?.pumpLevers[this.pumpIdx] ?? gm?.pumpLever ?? null;
     if (pumping) this.pumpPhase += frameDt * Math.PI * 2 * 0.85;
     const want = pumping ? 0.36 * Math.sin(this.pumpPhase) : 0;
     const before = this.pumpAngle;
@@ -868,7 +873,8 @@ export class DamageControlLive {
       if (!base) { base = lever.quaternion.clone(); this.leverBase.set(lever, base); }
       lever.quaternion.copy(base).multiply(_qTip.setFromAxisAngle(_axisX, this.pumpAngle));
     }
-    const pp = s.damagePoints.pump;
+    const pp = s.damagePoints.pumps[this.pumpIdx] ?? s.damagePoints.pump;
+    if (!pp) return;
     const m = s.model.group.matrixWorld;
     // Schwengel-Schlag: Knarren und Kolben bei jedem Umkehrpunkt oben
     if (pumping && before < 0.3 && this.pumpAngle >= 0.3) {

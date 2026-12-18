@@ -12,7 +12,7 @@ import { DockingFx, styleFor } from './dockingFx';
 import { WATERLINE, coastK, type CompositeGround, type DeckGround, type IslandGround, type Pier, type WalkIsland } from './islandGround';
 import { clamp01, wrapAngle } from '../core/mathUtil';
 import { audio } from '../audio/audio';
-import { GM_KEEL, berthModeOf, gmKeelAir, reedeSpot, type PierSeg } from '../data/berthPlan';
+import { GM_KEEL, berthModeOf, bowOverhang, gmKeelAir, reedeSpot, type PierSeg } from '../data/berthPlan';
 
 /** Was der Ablauf von der Welt braucht */
 export interface DockHost {
@@ -216,11 +216,17 @@ export class DockingSystem {
       for (let u = -L / 2; u <= len + L / 2; u += 1.5) {
         const top = u + dir * gz;
         if (top < 2 || top > len - 2) continue;
-        const cost = depth ? Math.abs(u - (len - L / 2)) : Math.abs(top - (len - 4)) + 0.15 * Math.abs(u - (len - 4));
+        // 4.9.8c-5: Bugende an der Stegspitze, längere Klassen (Galeone) mit dem Bug darüber hinaus (`bowOverhang`), das Heck bleibt im freien Teil
+        let cost = depth ? Math.abs(u - (len - L / 2 + bowOverhang(L))) : Math.abs(top - (len - 4)) + 0.15 * Math.abs(u - (len - 4));
         if (cost >= bestCost) continue;
         const pose = berthPose(p, side, u, dir, s.cls.W);
         const b: Berth = { pierId: p.id, side, u, dir, x: pose.x, z: pose.z, heading: pose.heading, gz };
-        if (depth && gmKeelAir(pose, s.cls, depth) < GM_KEEL.air) continue;
+        if (depth) {
+          // volle Luft `GM_KEEL.air`; knapper (bis `min`) nur mit Umweg-Kosten, wenn sonst kein Platz in der Nähe frei ist
+          const air = gmKeelAir(pose, s.cls, depth);
+          if (air < GM_KEEL.min) continue;
+          if (air < GM_KEEL.air) { cost += GM_KEEL.minCost; if (cost >= bestCost) continue; }
+        }
         if (!this.clear(b, margin)) continue;
         best = b; bestCost = cost;
       }

@@ -180,7 +180,10 @@ import { CompositeGround, DeckGround, type BridgeRt, type DeckLocal, type Ground
 import { MAX_DRY, dryHullSpec, dryInside, toHullSpace, type DryHullSpec } from './dryHull';
 import { bilgeSurfaceAt, updateTestHull } from '../entities/ship/testHull';
 import { DockingSystem } from './dockingSystem';
-import { frameHeight, type BoardingPhase } from './docking';
+import { deckGate, deckWalkHalf, frameHeight, type BoardingPhase } from './docking';
+import { berthModeOf } from '../data/berthPlan';
+import { fallreepSide, pierTenderSpot, stepTenderHop, TENDER, tenderLabel, type PierTenderSpot, type TenderDir, type TenderHop, type TenderStep } from './tenderBoat';
+import { TenderLive, type TenderPose } from './tenderLive';
 import { hasArch } from './envModels';
 import { actAt, ELEMENT_COLORS } from '../data/skills';
 import { BERNSTEINSEE, REGIONS, regionAt, seaLevelAt, type IslandDef, type RegionDef } from '../data/regions';
@@ -683,6 +686,19 @@ export class SeaWorld {
   standingOf: (id: FactionId) => number = () => 0;
   /** Laufende Belagerung (instanzierter Raid): solange gesetzt, ist die Hauptkarte pausiert und nur die Raid-Insel ist da */
   raid: RaidDirector | null = null;
+  /** 4.9.8c-5: Beiboote der Reede (lädt erst mit Linienschiff oder Leviathan) und die laufende Überfahrt */
+  tender: TenderLive | null = null;
+  tenderHop: TenderHop | null = null;
+  /** Schwarzblende der Überfahrt 0 … 1 (Game legt sie auf `.title-fade`) */
+  tenderFade = 0;
+  private readonly tenderStepOut: TenderStep = { fade: 0, move: false, done: false };
+  private tenderSpot: PierTenderSpot | null = null;
+  private tenderPierPose: TenderPose = { x: 0, z: 0, yaw: 0 };
+  private readonly tenderSidePose: TenderPose = { x: 0, z: 0, yaw: 0 };
+  /** Fallreep des ankernden Schiffs: Seite, Weltversatz der Bootsmitte zur Schiffsmitte bei Kurs `h0` (gilt für eine Reede) */
+  private fallreep: { reede: object; side: 1 | -1; ox: number; oz: number; h0: number } | null = null;
+  /** ein harter Kamera-Schnitt im nächsten Bild (unter der Schwarzblende) */
+  private camCutOnce = false;
   /** Hauptkarte während eines Raids (Inseln, Definitionen, Stege, Küstenformen, Rauch- und Feuerstellen) */
   private mainSaved: { islands: WalkIsland[]; defs: IslandDef[]; piers: Pier[]; shapes: IslandShape[]; vents: { x: number; y: number; z: number }[]; fires: { x: number; y: number; z: number }[]; chimneys: { x: number; y: number; z: number }[] } | null = null;
   private raidHostObj: RaidHostWorld | null = null;
@@ -5300,6 +5316,7 @@ export class SeaWorld {
       }
     }
     this.docking.update(dt);
+    this.updateTender(dt);
     this.updateWhere(dt);
     this.stepWaterRescue(dt);
     this.tickHelmCd(dt);
@@ -5658,7 +5675,8 @@ export class SeaWorld {
       this.carryBridge();
       // 4.7C: Wasseroberfläche unter der Figur (Wasserlauf); im Prolog trägt das Meer nicht (Schwarzbarts Flaggschiff setzt die Figur selbst)
       // 4.9.8a-Final: auf festem Grund (Gelände, Terrassen, Straßen, Kai, Stege, Decks über der Ruhelinie) hat die Welle keinen Einfluss
-      f.waterY = this.prologue ? Number.NaN : playerWaterY(this.groundProxy.height(f.x, f.z, f.y), this.env.heightAt(f.x, f.z));
+      // 4.9.8c-5: an Bord trägt das Deck, nie die Welle (Unterdeck unter der Wasserlinie, Orkan-Kamm über Deck; `onFloatingDeck`)
+      f.waterY = this.prologue || this.onFloatingDeck(f.x, f.z, f.y) ? Number.NaN : playerWaterY(this.groundProxy.height(f.x, f.z, f.y), this.env.heightAt(f.x, f.z));
       f.update(dt, input, this.footYaw, this.groundProxy, lockYaw, lock?.entityId ?? '', this.softTargetId());
     }
     this.stepRider(this.docking.isClimbing);
@@ -5761,21 +5779,24 @@ export class SeaWorld {
 
   /**
    * 4.9.8c-1: trockene Rümpfe für den Ozean – das eigene Schiff (und der Prüfrumpf) zuerst, dann die der Kamera nächsten Schiffe bis 160 m.
-   * Sinkende und zerteilte Schiffe laufen voll (keine Maske). Die Matrix ist die GEZEICHNETE Lage dieses Bilds (`group.matrix`; die Gruppen
+   * Sinkende und zerteilte Schiffe laufen voll (keine Maske), ebenso Gold-Master-Schiffe in der Fern-Stufe (4.9.8c-5: die vereinfachte Hülle hat keinen
+   * Innenraum und liegt am Kiel teils innerhalb der Maske – im Orkan sah man dort einen Spalt). Die Matrix ist die GEZEICHNETE Lage dieses Bilds (`group.matrix`; die Gruppen
    * hängen direkt an der Szene). Nichts Neues je Bild.
    */
   private feedDryHulls() {
     const out = this.dryOut, cand = this.dryCand, cam = this.camera.position;
     cand.length = 0;
     let n = 0;
-    const ok = (sh: Ship) => sh.alive && sh.sinking <= 0 && !sh.split && sh.model.group.visible;
+    const ok = (sh: Ship) => sh.alive && sh.sinking <= 0 && !sh.split && sh.model.group.visible && !sh.farModel;
     const put = (sh: Ship) => {
       if (n >= MAX_DRY) return;
       let spec = this.drySpecs.get(sh);
       const full = !!(sh.look.power && FACTIONS[sh.look.power].ship.fullness);
       // offenes Hauptdeck zwischen den Kastellen (dort endet die Maske an der Deck-Oberfläche)
       const md = sh.model, hl = sh.cls.L / 2, wz0 = md.quarter ? md.quarter.z1 : -hl, wz1 = md.fore ? md.fore.z0 : hl;
-      if (!spec || spec.D !== md.deckY || spec.full !== full || spec.hl !== hl || spec.wz0 !== wz0 || spec.wz1 !== wz1) { spec = dryHullSpec(sh.cls, md.deckY, full, { z0: wz0, z1: wz1 }); this.drySpecs.set(sh, spec); }
+      // 4.9.8c-5: Blender-Rumpf (Gold-Master) mit seinem eigenen Unterwasser-Profil
+      const gm = !!sh.goldMaster;
+      if (!spec || spec.D !== md.deckY || spec.full !== full || spec.hl !== hl || spec.wz0 !== wz0 || spec.wz1 !== wz1 || !!spec.gm !== gm) { spec = dryHullSpec(sh.cls, md.deckY, full, { z0: wz0, z1: wz1 }, gm); this.drySpecs.set(sh, spec); }
       const g = sh.model.group;
       g.updateMatrix();
       out[n].m = g.matrix.elements; out[n].spec = spec; n++;
@@ -5927,6 +5948,16 @@ export class SeaWorld {
     }
     const f = this.foot;
     if (this.docking.isClimbing) return;
+    // 4.9.8c-5: Überfahrt im Beiboot läuft – keine andere Taste
+    if (this.tenderHop) return;
+    {
+      const td = this.tenderContextDir(f.x, f.z);
+      if (td) {
+        this.contextLabel = tenderLabel(td, this.ship.cls.n, this.tenderHarborName());
+        if (input.pressed('interact')) this.tenderHop = { dir: td, t: 0, moved: false };
+        return;
+      }
+    }
     // 4.8A: an Bord des Anführers – zurück aufs eigene Schiff
     if (this.rideE) {
       this.contextLabel = 'Zurück an Bord deines Schiffs';
@@ -6127,6 +6158,16 @@ export class SeaWorld {
     }
   }
 
+  /** 4.9.8c-5: steht ein Läufer im Rumpfgrundriss eines Decks, dessen Schiff nicht sinkt? (dann gibt es dort kein Meer unter den Füßen) */
+  private onFloatingDeck(x: number, z: number, y: number): boolean {
+    const dk = this.composite.deckAtPoint(x, z, y);
+    if (!dk) return false;
+    const id = dk.shipId;
+    if (this.ship.entityId === id) return this.ship.sinking <= 0;
+    for (const e of this.naval?.enemies ?? []) if (e.ship.entityId === id) return e.ship.sinking <= 0;
+    return true;
+  }
+
   /** Deck des eigenen Schiffs; wird beim Umbau des Schiffs neu angelegt */
   private ownDeckGround(): DeckGround {
     if (!this.ownDG) { this.ownDG = new DeckGround(this.ship); this.composite.setDecks(this.ownDG, this.preyDG); }
@@ -6147,7 +6188,8 @@ export class SeaWorld {
       heightAt: (x, z) => this.env.heightAt(x, z),
       fury: () => this.env.weather.p.fury,
       frozen: () => this.damageFrozen(),
-      docked: () => !!this.ship.moored,
+      // 4.9.8c-5: auch vor Anker auf der Reede (Linienschiff, Leviathan) lenzt die Hafenmannschaft – sie rudert mit dem Beiboot herüber
+      docked: () => !!this.ship.moored || this.docking.reede?.phase === 'anchored',
       spray: this.spray,
       dust: this.dust,
       sparks: this.sparks,
@@ -6196,7 +6238,7 @@ export class SeaWorld {
         if (!f) return false;
         if (w.mode === 'sail') w.goDeck();
         let lx = 0, ly = s.model.deckY, lz = 0, look = 0;
-        if (where === 'pump') { lx = pts.pump.x; ly = pts.pump.y; lz = pts.pump.z; look = Math.atan2(pts.pump.pivot[0] - lx, pts.pump.pivot[2] - lz); }
+        if (where === 'pump') { const pp = pts.pumps[Math.max(0, i)] ?? pts.pump; if (!pp) return false; lx = pp.x; ly = pp.y; lz = pp.z; look = Math.atan2(pp.pivot[0] - lx, pp.pivot[2] - lz); }
         else if (where === 'crate') { lx = pts.planks.x; ly = pts.planks.y; lz = pts.planks.z; look = Math.atan2(pts.planks.base[0] - lx, pts.planks.base[2] - lz); }
         else if (where === 'lower') { ly = pts.breach.floorY; lz = -4; }
         else if (where === 'grate') { lz = 4.7; }
@@ -6369,10 +6411,10 @@ export class SeaWorld {
   }
 
   /** Die Spielfigur hat Gangway oder Watweg verlassen und steht an Land: Insel-Ereignisse beginnen, Offiziere und Trupps folgen über die Brücke */
-  private arriveAshore() {
+  private arriveAshore(hint: WalkIsland | null = null) {
     const f = this.foot;
     if (!f) return;
-    const isl = this.ground.islandAt(f.x, f.z, 8) ?? this.ground.islandAt(this.x, this.z, 60);
+    const isl = this.ground.islandAt(f.x, f.z, 8) ?? hint ?? this.ground.islandAt(this.x, this.z, 60);
     this.footIsland = isl;
     this.ownDeck = false;
     this.landed = true;
@@ -6410,6 +6452,115 @@ export class SeaWorld {
         return this.docking.routeAcross(it.id, toEnemy ? aOwn : !aOwn);
       },
     };
+  }
+
+  // ---------- 4.9.8c-5: Beiboot der Reede ----------
+
+  /** Steg des Beiboots: der Steg der Reede, sonst (Reede-Klasse noch unterwegs) der Hauptsteg der Heimat */
+  private tenderPier(): Pier | null {
+    const rd = this.docking.reede;
+    if (rd) return this.ground.getNearbyPiers(rd.x, rd.z, 500, this.reedePiers).find((p) => p.id === rd.pierId) ?? null;
+    return this.ground.getNearbyPiers(HOME_SPAWN.x, HOME_SPAWN.z, 600, this.reedePiers).find((p) => p.id === this.homePierId()) ?? null;
+  }
+
+  /** Kennung des Hauptstegs der Heimat (der erste Steg der Stadt Ankerglück) */
+  private homePierId(): string | undefined {
+    const isl = this.ground.islandAt(HOME_SPAWN.x, HOME_SPAWN.z, 400);
+    const k = isl ? this.ground.islands.indexOf(isl) : -1;
+    const bp = k >= 0 ? this.slots[k]?.bp : undefined;
+    const p0 = bp?.piers[0];
+    if (!p0) return undefined;
+    return this.ground.getNearbyPiers(p0.bx, p0.bz, 30, this.reedePiers).find((p) => Math.hypot(p.bx - p0.bx, p.bz - p0.bz) < 0.5)?.id;
+  }
+
+  /** Name des Hafens am Steg des Beiboots */
+  private tenderHarborName(): string {
+    const p = this.tenderPier();
+    const isl = p ? this.ground.islandAt(p.ax, p.az, 30) : null;
+    const def = isl ? this.islandDefs[this.ground.islands.indexOf(isl)] : null;
+    return def?.name ?? 'Land';
+  }
+
+  /** Welche Überfahrt bietet die Kontext-Taste hier an (Figur zu Fuß)? */
+  private tenderContextDir(x: number, z: number): TenderDir | null {
+    const rd = this.docking.reede;
+    if (!this.tender?.ready || rd?.phase !== 'anchored' || this.raid || this.boarding || this.ship.sinking > 0) return null;
+    const sp = this.tenderSpot;
+    if (this.landed && sp && Math.hypot(x - sp.standX, z - sp.standZ) < TENDER.reachPier) return 'ship';
+    const fr = this.fallreep;
+    if (this.ownDeck && fr && this.deckGround === this.ownDG) {
+      const s = this.ship, gz = deckGate(s.model, s.cls.L), p = this.ownDeckGround().world(fr.side * deckWalkHalf(s.model, gz), gz);
+      if (Math.hypot(x - p.x, z - p.z) < TENDER.reachDeck) return 'shore';
+    }
+    return null;
+  }
+
+  /** Je Logikschritt: Modell anfordern oder freigeben, Boote setzen, Überfahrt vorrücken */
+  private updateTender(dt: number) {
+    const s = this.ship;
+    const want = berthModeOf(s.cls) === 'reede' && !this.raid && !this.prologueRunning && !this.title.active;
+    if (want && !this.tender) this.tender = new TenderLive(this.scene);
+    this.tender?.setWanted(want);
+    if (!want || !this.tender) { this.tenderHop = null; this.tenderFade = 0; this.tenderSpot = null; this.fallreep = null; return; }
+    const pier = this.tenderPier();
+    this.tenderSpot = pier ? pierTenderSpot(pier) : null;
+    const rd = this.docking.reede;
+    const anchored = rd?.phase === 'anchored';
+    if (!anchored) this.fallreep = null;
+    else if (!this.fallreep || this.fallreep.reede !== rd) {
+      const dg = this.ownDeckGround(), gz = deckGate(s.model, s.cls.L), hw = s.model.halfWidth(gz);
+      const tip = pier ? { x: pier.bx, z: pier.bz } : { x: s.x, z: s.z };
+      const side = fallreepSide(tip, dg.world(hw, gz), dg.world(-hw, gz));
+      const b = dg.world(side * (hw + TENDER.hullGap + TENDER.halfW), gz);
+      this.fallreep = { reede: rd, side, ox: b.x - s.x, oz: b.z - s.z, h0: s.heading };
+    }
+    const cam = this.camera.position;
+    const sp = this.tenderSpot;
+    let pierPose: TenderPose | null = null;
+    if (sp && Math.hypot(sp.x - cam.x, sp.z - cam.z) < TENDER.show) { const pp = this.tenderPierPose; pp.x = sp.x; pp.z = sp.z; pp.yaw = sp.yaw; pierPose = pp; }
+    let sidePose: TenderPose | null = null;
+    const fr = this.fallreep;
+    if (fr && Math.hypot(s.x - cam.x, s.z - cam.z) < TENDER.show + s.cls.L) {
+      const dh = s.heading - fr.h0, c = Math.cos(dh), si = Math.sin(dh), q = this.tenderSidePose;
+      // Drehung des Versatzes um die Hochachse (Kurs wächst im Uhrzeigersinn von oben: Bug = (sin h, cos h))
+      q.x = s.x + fr.ox * c + fr.oz * si; q.z = s.z - fr.ox * si + fr.oz * c; q.yaw = s.heading;
+      sidePose = q;
+    }
+    this.tender.place(pierPose, sidePose, (x, z) => this.env.heightAt(x, z), this.env.clock);
+    const h = this.tenderHop;
+    if (!h) { this.tenderFade = 0; return; }
+    // abbrechen, wenn die Lage nicht mehr passt (Raid, Untergang, Steuer, Reede weg) – die Blende geht sofort auf
+    if (this.mode !== 'foot' || !anchored || s.sinking > 0 || !this.foot) { this.tenderHop = null; this.tenderFade = 0; return; }
+    const st = stepTenderHop(h, dt, this.tenderStepOut);
+    this.tenderFade = st.fade;
+    if (st.move) this.tenderMove(h.dir, pier);
+    if (st.done) this.tenderHop = null;
+  }
+
+  /** Versetzen in der Mitte der Schwarzphase: an Land auf den Steg bzw. an Deck ans Fallreep (Taste nie mehr als einmal) */
+  private tenderMove(dir: TenderDir, pier: Pier | null) {
+    const f = this.foot, sp = this.tenderSpot, fr = this.fallreep;
+    if (!f) return;
+    if (dir === 'shore') {
+      if (!sp || !pier) return;
+      this.ownDeck = false;
+      this.deckGround = null;
+      f.place(sp.standX, sp.standZ, sp.standYaw, this.groundProxy);
+      this.footYaw = sp.standYaw;
+      this.camCutOnce = true;
+      this.arriveAshore(this.ground.islandAt(pier.ax, pier.az, 30));
+      this.onMessage(`Das Beiboot setzt dich nach ${this.tenderHarborName()} über.`);
+    } else {
+      if (!fr) return;
+      const s = this.ship, dg = this.ownDeckGround(), gz = deckGate(s.model, s.cls.L);
+      const p = dg.world(fr.side * (deckWalkHalf(s.model, gz) - 0.25), gz);
+      const yaw = Math.atan2(s.x - p.x, s.z - p.z);
+      f.place(p.x, p.z, yaw, this.groundProxy);
+      this.footYaw = yaw;
+      this.deckGround = dg;
+      this.camCutOnce = true;
+      // `updateWhere` erkennt das eigene Deck unter der Figur und ruft `returnedToShip` (Landgang endet wie über die Gangway)
+    }
   }
 
   /** Die Spielfigur steht nach dem Landgang wieder auf dem eigenen Deck (über Gangway oder Strickleiter) */
@@ -8574,7 +8725,14 @@ export class SeaWorld {
     {
       const key = inMenu ? 'menu' : proCam ? 'cine' : this.yardOn ? 'yard' : this.cinematic > 0 ? 'cine' : this.mode === 'foot' ? 'foot' : 'sail';
       const jump = this.camBlend.focusJump(this.focus);
-      if (proCam) {
+      if (this.camCutOnce) {
+        // 4.9.8c-5: Überfahrt im Beiboot – harter Schnitt unter der Schwarzblende (keine Überblendung quer über die Reede)
+        this.camCutOnce = false;
+        if (this.camBlend.blending) this.camBlend.cancel();
+        this.camKey = key;
+        this.armFoot.reset(); this.armSea.reset(); this.armYard.reset(); this.armBlend.reset(); this.swell.reset();
+        this.footWantInit = false;
+      } else if (proCam) {
         // 4.7D: die Prolog-Regie schneidet hart – jede neue Einstellung ist ein Schnitt. Weder Fokus-Sprünge noch der Wechsel IN die
         // Regie-Kamera blenden über (sonst flog die Kamera nach jedem Schnitt eine halbe Sekunde lang quer über die Flotte, gemessen mit
         // 1 900 zusätzlich gezeichneten Schiffsteilen). Zurück zur Spielerkamera (Deck, Strand) blendet es weiter weich über.

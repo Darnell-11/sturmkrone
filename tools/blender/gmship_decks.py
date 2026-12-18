@@ -101,7 +101,7 @@ def cab_x(z): return H.g('cabin', z)
 def build_main_deck(mb):
     hatch = LY['lower']['stair']; gr = LY['lower']['grating']
     holes = [(-hatch['w'] / 2, hatch['w'] / 2, hatch['zBot'], hatch['zTop']), (-gr['hx'], gr['hx'], gr['z0'], gr['z1'])]
-    zs = zline(-19.0, FZ0, 0.5, [QZ1, QZ1 - 0.001, hatch['zBot'], hatch['zTop'], gr['z0'], gr['z1'], CAB_B])
+    zs = zline(-HL, FZ0, 0.5, [QZ1, QZ1 - 0.001, hatch['zBot'], hatch['zTop'], gr['z0'], gr['z1'], CAB_B])
     xl = lambda z: cab_x(z) if z < QZ1 - 1e-4 else bw_main(z)
     deck_patch(mb, D, zs, xl, holes, zone=Z_DECK)
     # Wassergang längs der Bordwand (Kuhl)
@@ -111,7 +111,7 @@ def build_main_deck(mb):
     return holes
 
 def build_quarterdeck(mb):
-    zs = zline(-19.0, QZ1, 0.5)
+    zs = zline(-HL, QZ1, 0.5)
     deck_patch(mb, QTOPY, zs, bw_top, zone=Z_DECK)
     # Unterseite = Kajütendecke (cremefarben), Balken mit Knien
     deck_patch(mb, QTOPY - 0.1, zs, lambda z: cab_x(z) + 0.02, zone=Z_CREAM, mat='wood', hint=(0, -1, 0))
@@ -131,7 +131,7 @@ def build_quarterdeck(mb):
             knee(mb, V(sd * xw, QTOPY - 0.3, zb), sd, 0.42, 0.55, 0.16, Z_VARNISH)
     # Decksbalken-Längsträger (Unterzug) an der Wand
     for sd in (1, -1):
-        pts = [V(sd * (cab_x(z) - 0.06), QTOPY - 0.16, z) for z in zline(-18.6, CAB_B, 0.6)]
+        pts = [V(sd * (cab_x(z) - 0.06), QTOPY - 0.16, z) for z in zline(-HL + 0.4, CAB_B, 0.6)]
         tube(mb, pts, 0.07, 4, 'wood', Z_VARNISH, 'plain')
     return beams
 
@@ -169,9 +169,11 @@ def build_forecastle(mb):
     deck_patch(mb, FTOPY, zs, lambda z: interp_x(pairs, z), zone=Z_DECK)
     # Schott unter der Back (achtern), mit Tür und zwei Speigatten-Fenstern
     xb = bw_main(FZ0)
-    door = (-0.45, 0.45, D, D + 1.32)
+    # 4.9.8c-5: Türhöhe nach der Back (Schaluppe: 1,22 m Back)
+    dhh = min(1.32, FTOPY - D - 0.14)
+    door = (-0.45, 0.45, D, D + dhh)
     wall_xy(mb, FZ0, -xb, xb, D, FTOPY, [door], hint=(0, 0, -1), zone=Z_UPPER, strip='hull')
-    mb.poly([V(-0.45, D, FZ0 + 0.06), V(0.45, D, FZ0 + 0.06), V(0.45, D + 1.32, FZ0 + 0.06), V(-0.45, D + 1.32, FZ0 + 0.06)],
+    mb.poly([V(-0.45, D, FZ0 + 0.06), V(0.45, D, FZ0 + 0.06), V(0.45, D + dhh, FZ0 + 0.06), V(-0.45, D + dhh, FZ0 + 0.06)],
             [suv('hull', 0, 0, 0, 3), suv('hull', 0, 1, 2, 3), suv('hull', 1.3, 1, 2, 3), suv('hull', 1.3, 0, 0, 3)], 'wood', Z_VARNISH, hint=(0, 0, -1))
     reveal_xy(mb, FZ0, FZ0 + 0.06, door, Z_BLACK, bottom=False)
     # Stirnkante der Back
@@ -180,7 +182,7 @@ def build_forecastle(mb):
     return pairs
 
 # ---------------------------------------------------------------- Treppen und Geländer
-def stair(mb, x, w, z_bot, y_bot, z_top, y_top, n, rails=(True, True), closed=True, zone=Z_WOOD, rail_h=0.9, posts=True):
+def stair(mb, x, w, z_bot, y_bot, z_top, y_top, n, rails=(True, True), closed=True, zone=Z_WOOD, rail_h=0.9, posts=True, wangen=(True, True)):
     dz = z_top - z_bot; sgn = 1 if dz > 0 else -1
     run = abs(dz) / n; rise = (y_top - y_bot) / n
     for k in range(1, n):
@@ -192,6 +194,7 @@ def stair(mb, x, w, z_bot, y_bot, z_top, y_top, n, rails=(True, True), closed=Tr
                     [suv('plain', 0, 0), suv('plain', w, 0), suv('plain', w, 0.8), suv('plain', 0, 0.8)], 'wood', Z_BLACK, hint=(0, 0, -sgn))
     # Wangen
     for e in (-1, 1):
+        if not wangen[0 if e < 0 else 1]: continue
         xs = x + e * (w / 2 + 0.04)
         a = V(xs, y_bot + 0.12, z_bot - sgn * 0.05); b = V(xs, y_top + 0.06, z_top + sgn * 0.02)
         beam(mb, a, b, 0.09, 0.34, 'wood', Z_BLACK, 'plain', up=(0, 1, 0))
@@ -210,6 +213,7 @@ def balustrade(mb, pts, h, zone=Z_VARNISH, step=0.22, base=True, rail_zone=Z_BLA
     tops = [p + V(0, h, 0) for p in pts]
     tube(mb, tops, r_top, 6, 'wood', rail_zone, 'plain')
     if base: tube(mb, [p + V(0, 0.05, 0) for p in pts], 0.04, 4, 'wood', rail_zone, 'plain')
+    step = step + 0.1 * (1 - DET)                    # 4.9.8c-5: kleine Klassen mit weiterem Docken-Abstand (Dreiecks-Obergrenze)
     acc = 0.0; nxt = step / 2
     prof = [(0.045, 0.05), (0.028, 0.18), (0.056, h * 0.45), (0.028, h - 0.14), (0.04, h - 0.04)]
     for i in range(len(pts) - 1):
@@ -225,11 +229,20 @@ def balustrade(mb, pts, h, zone=Z_VARNISH, step=0.22, base=True, rail_zone=Z_BLA
 
 def build_stairs(mb):
     q = LY['quarter']; f = LY['fore']; hs = LY['lower']['stair']
+    # 4.9.8c-5: Stufenzahl aus der Höhe (~20 cm je Stufe; Fregatte 15 / 7 / 15 wie bisher)
+    steps_of = lambda h: max(5, int(round(abs(h) / 0.2)))
     for sx in q['stairX']:
-        stair(mb, sx, q['stairW'], QZ1 + q['stairLen'], D, QZ1, QTOPY, 15)
+        stair(mb, sx, q['stairW'], QZ1 + q['stairLen'], D, QZ1, QTOPY, steps_of(QTOPY - D))
     for sx in f['stairX']:
-        stair(mb, sx, f['stairW'], FZ0 - f['stairLen'], D, FZ0, FTOPY, 7)
-    stair(mb, hs['x'], hs['w'], hs['zTop'], D, hs['zBot'], D + LY['lower']['drop'], 15, closed=False)
+        stair(mb, sx, f['stairW'], FZ0 - f['stairLen'], D, FZ0, FTOPY, steps_of(FTOPY - D))
+    drop = LY['lower']['drop']
+    if (LY.get('style') or {}).get('twinStair'):
+        # zwei Läufe nebeneinander, gemeinsame Mittelwange mit Handlauf (gehört zum rechten Lauf)
+        wr = (hs['w'] - 0.12) / 2; c = hs['w'] / 4 + 0.015
+        stair(mb, hs['x'] - c, wr, hs['zTop'], D, hs['zBot'], D + drop, steps_of(drop), closed=False, rails=(True, False), wangen=(True, False))
+        stair(mb, hs['x'] + c, wr, hs['zTop'], D, hs['zBot'], D + drop, steps_of(drop), closed=False)
+    else:
+        stair(mb, hs['x'], hs['w'], hs['zTop'], D, hs['zBot'], D + drop, steps_of(drop), closed=False)
 
 def build_breast_rails(mb):
     q = LY['quarter']; f = LY['fore']
@@ -277,12 +290,26 @@ def build_hatch_and_grating(mb):
         box(mb, V(x, D + 0.06, (g0 + g1) / 2), 0.025, 0.015, (g1 - g0) / 2, 'wood', Z_DECK, 'plain')
 
 # ---------------------------------------------------------------- Kajüte
+def cabin_windows():
+    """4.9.8c-5: Fenster der Kajütenfront je Seite (x0, x1): inneres neben der Tür (0,55 m), äußere (0,6 m) im Abstand 2,175 m,
+    solange 0,4 m Wand bis zur Bordwand bleiben (Fregatte: 1,0 – 1,55 und 3,15 – 3,75 wie bisher)"""
+    dh = LY['quarter']['doorHalf']
+    lim = min(bw_main(QZ1), cab_x(CAB_B)) - 0.4
+    x0 = dh + 0.2; out = []
+    if x0 + 0.55 <= lim: out.append((x0, x0 + 0.55))
+    c = x0 + 0.275 + 2.175
+    while c + 0.3 <= lim:
+        out.append((round(c - 0.3, 4), round(c + 0.3, 4))); c += 2.175
+    return out
+
 def build_cabin_front(mb):
     """Kajütenschott bei z1 (außen) / zB (innen) mit offener Doppeltür und vier Fenstern"""
     dh = LY['quarter']['doorHalf']
     z_out, z_in = QZ1, CAB_B
     door = (-dh, dh, D, D + 2.25)
-    wins = [(-1.55, -1.0, D + 1.1, D + 2.05), (1.0, 1.55, D + 1.1, D + 2.05), (-3.75, -3.15, D + 1.1, D + 2.05), (3.15, 3.75, D + 1.1, D + 2.05)]
+    wins = []
+    for a, b in cabin_windows():
+        wins += [(-b, -a, D + 1.1, D + 2.05), (a, b, D + 1.1, D + 2.05)]
     xo = bw_main(z_out) + 0.02; xi = cab_x(z_in) + 0.02
     wall_xy(mb, z_out, -xo, xo, D, QTOPY - 0.32, [door] + wins, hint=(0, 0, 1), zone=Z_UPPER, strip='hull', vertical=True)
     wall_xy(mb, z_in, -xi, xi, D, QTOPY - 0.1, [door] + wins, hint=(0, 0, -1), zone=Z_VARNISH, strip='panel')
@@ -302,14 +329,14 @@ def build_cabin_front(mb):
                 mb.poly([q + nn * off for q in p], [suv('panel', 0, 0), suv('panel', dh, 0), suv('panel', dh, 1), suv('panel', 0, 1)], 'wood', Z_VARNISH, hint=hint)
         beam(mb, tip + V(0, 0, 0), tip + V(0, 2.22, 0), 0.05, 0.05, 'wood', Z_GOLD, 'plain', up=(0, 0, 1))
     # Gesims über der Tür und Rahmen (gold)
-    box(mb, V(0, D + 2.32, z_out + 0.05), dh + 0.22, 0.07, 0.06, 'gold', Z_GOLD, 'carve', grain=0)
+    box(mb, V(0, min(D + 2.32, QTOPY - 0.4), z_out + 0.05), dh + 0.22, 0.07, 0.06, 'gold', Z_GOLD, 'carve', grain=0)
     for sd in (-1, 1):
         box(mb, V(sd * (dh + 0.1), D + 1.15, z_out + 0.04), 0.08, 1.15, 0.05, 'wood', Z_CREAM, 'plain', grain=1)
     return wins
 
 def build_cabin_panelling(mb):
     """Vertäfelung der Kajüte: Sockel (Füllungen), Stuhlleiste (gold), obere Felder, Pilaster, Gesims"""
-    z0, z1 = -18.95, CAB_B
+    z0, z1 = -HL + 0.05, CAB_B
     zs = zline(z0, z1, 0.4)
     for sd in (1, -1):
         def P(z, y, inset=0.0): return V(sd * (cab_x(z) - inset), y, z)
@@ -342,15 +369,40 @@ def gal_z(x, y, inset=0.0):
     bulge = max(0.08, 0.42 - 0.07 * (y - y0))
     return -HL - bulge * (1 - s * s) + inset
 
-GAL_WIN = [(-2.44, 0.4), (-1.22, 0.4), (0.0, 0.42), (1.22, 0.4), (2.44, 0.4)]
-GAL_Y = (4.98, 6.36)
 GAL_T = 0.3
+
+def decks_init():
+    """4.9.8c-5: Maße von Heckgalerie und Seitengalerie aus dem Bauplan (gm_init ruft das auf). s = Kajütenhöhe / 3,038 m: die Fregatte
+    behält exakt ihre abgenommenen Werte (Fenster 4,98 – 6,36, fünf Fenster 1,22 m auseinander, Seitengalerie mit drei Fenstern)"""
+    global GAL_Y, GAL_MID, GAL_WIN, GAL_PIL, GAL_KONS, QG
+    s = (QTOPY - D) / 3.038
+    GAL_Y = (D + 1.159 * s, D + 2.539 * s)
+    GAL_MID = D + 1.779 * s
+    xm = gal_xs(GAL_MID)
+    k = 0
+    while (k + 1) * 1.22 + 0.4 + 0.35 <= xm: k += 1
+    GAL_WIN = [(i * 1.22, 0.42 if i == 0 else 0.4) for i in range(-k, k + 1)]
+    GAL_PIL = [(i + 0.5) * 1.22 for i in range(-k, k)] + [-(k * 1.22 + 0.62), k * 1.22 + 0.62]
+    xk = gal_xs(up_base(-1.0).y) - 0.5
+    GAL_KONS = [i * 1.3 for i in range(-int(xk / 1.3), int(xk / 1.3) + 1)]
+    # Seitengalerie: Fensterzahl nach Länge, kürzer, bis sie vor Pforten und Besan-Rüsten endet
+    nq = 0 if L < 20 else 1 if L < 27 else 2 if L < 34 else 3 if L < 42 else 4 if L < 70 else 5
+    pz = [p['z'] if isinstance(p, dict) else p for p in LY['ports']]
+    lim = min([z - PW / 2 - 0.3 for z in pz] + [min(LY['masts'][-1]['deadeyes']) - 0.4])
+    za = -HL + 0.45; win = []; full = zb = za
+    while nq > 0:
+        win = [round(za + 0.57 + 0.89 * i, 4) for i in range(nq)]
+        full = win[-1] + 0.45; zb = full + 0.75
+        if zb <= lim: break
+        nq -= 1
+    if nq == 0: win = []
+    QG = dict(n=nq, za=za, zb=zb, full=full, yb=D + 0.779 * s, yt=QTOPY + 0.141, w=0.62 * min(1.0, LY['W'] / 10), wy=(D + 1.399 * s, D + 2.419 * s), win=tuple(win), ww=0.27)
 
 def build_stern(mb, glass, lamp_pts):
     y0 = up_base(-1.0).y                    # Unterkante der Galerie = Deckskante am Heck
     yT = rail_y(-1.0)                       # Oberkante (Heckreling, Planken)
     holes = [(cx - hw, cx + hw, GAL_Y[0], GAL_Y[1]) for cx, hw in GAL_WIN]
-    xs_all = sorted(set([round(v, 4) for v in spaced(-1, 1, 0.1)] + [round(clamp(e / gal_xs(5.6), -1, 1), 4) for h in holes for e in h[:2]]))
+    xs_all = sorted(set([round(v, 4) for v in spaced(-1, 1, 0.1)] + [round(clamp(e / gal_xs(GAL_MID), -1, 1), 4) for h in holes for e in h[:2]]))
     ys = sorted(set([round(v, 4) for v in spaced(y0, yT, 0.25)] + [GAL_Y[0], GAL_Y[1], round(QTOPY, 4)]))
     def P(s, y, inset): xs = gal_xs(y); x = s * xs; return V(x, y, gal_z(x, y, inset))
     for inset, hint_z in ((0.0, -1), (GAL_T, 1)):
@@ -361,7 +413,7 @@ def build_stern(mb, glass, lamp_pts):
             return vid[key]
         for i in range(len(xs_all) - 1):
             for j in range(len(ys) - 1):
-                xc = (xs_all[i] + xs_all[i + 1]) / 2 * gal_xs(5.6); yc = (ys[j] + ys[j + 1]) / 2
+                xc = (xs_all[i] + xs_all[i + 1]) / 2 * gal_xs(GAL_MID); yc = (ys[j] + ys[j + 1]) / 2
                 if any(h[0] <= xc <= h[1] and h[2] <= yc <= h[3] for h in holes): continue
                 if inset > 0 and not (D <= yc <= QTOPY - 0.1 or yc >= QTOPY): continue
                 if yc > QTOPY - 0.1 and yc < QTOPY and inset > 0: continue
@@ -391,8 +443,8 @@ def build_stern(mb, glass, lamp_pts):
         glass.poly([V(x0, y_a, gz(x0, y_a)), V(x1, y_a, gz(x1, y_a)), V(x1, y_b, gz(x1, y_b)), V(x0, y_b, gz(x0, y_b))],
                    [(0, 0), (1, 0), (1, 1), (0, 1)], 'glass', Z_CREAM, hint=(0, 0, -1))
         # Pilaster zwischen den Fenstern (außen)
-    for cx in [-3.06, -1.83, -0.61, 0.61, 1.83, 3.06]:
-        if abs(cx) > gal_xs(5.6) - 0.12: cx = math.copysign(gal_xs(5.6) - 0.14, cx)
+    for cx in GAL_PIL:
+        if abs(cx) > gal_xs(GAL_MID) - 0.12: cx = math.copysign(gal_xs(GAL_MID) - 0.14, cx)
         pts = [V(cx, y, gal_z(cx, y) - 0.04) for y in (y0 + 0.05, GAL_Y[1] + 0.05)]
         beam(mb, pts[0], pts[1], 0.2, 0.08, 'wood', Z_BLUE, 'panel', up=(0, 0, -1))
         box(mb, V(cx, GAL_Y[1] + 0.12, gal_z(cx, GAL_Y[1] + 0.12) - 0.07), 0.13, 0.07, 0.07, 'gold', Z_GOLD, 'carve', grain=0)
@@ -423,7 +475,7 @@ def build_stern(mb, glass, lamp_pts):
         a, b = bal[i], bal[i + 1]
         mb.poly([a + V(0, -0.12, 0), b + V(0, -0.12, 0), b, a], [suv('plain', a.x, 0), suv('plain', b.x, 0), suv('plain', b.x, 0.6), suv('plain', a.x, 0.6)], 'gold', Z_GOLD, hint=(0, 0, -1))
     balustrade(mb, [p + V(0, 0, 0.06) for p in bal], 0.82, Z_CREAM, step=0.2, rail_zone=Z_BLUE)
-    for x in (-2.6, -1.3, 0.0, 1.3, 2.6):
+    for x in GAL_KONS:
         z = gal_z(x, yb)
         tube(mb, [V(x, yb - 0.12, z - 0.5), V(x, yb - 0.45, z - 0.25), V(x, yb - 0.7, z - 0.02)], 0.07, 6, 'gold', Z_GOLD, 'carve', r_fn=lambda u: 0.08 - 0.04 * u)
     # 4.9.8c-4: Wappen-Kartusche, Laternenträger und Flaggenstock-Fuß entfernt (Stufe-5-Wappen, Heck-Laternen und Flaggenstock-Schuh
@@ -432,7 +484,7 @@ def build_stern(mb, glass, lamp_pts):
         lamp_pts.append(V(*lp))
     # Spiegel innen (unter der Galerie) und Fensterbank
     zi = -HL + 0.26
-    xw = cab_x(-18.9)
+    xw = cab_x(-HL + 0.1)
     wall_xy(mb, zi, -xw, xw, D, y0 + 0.02, hint=(0, 0, 1), zone=Z_VARNISH, strip='panel')
     box(mb, V(0, D + 0.24, zi + 0.3), xw - 0.15, 0.24, 0.3, 'wood', Z_VARNISH, 'panel', grain=0)
     box(mb, V(0, D + 0.52, zi + 0.31), xw - 0.2, 0.05, 0.27, 'wood', Z_TEX, 'carpet', grain=0)
@@ -444,7 +496,7 @@ def build_lower_deck(mb):
     yB = yC - 0.22                                   # Unterkante der Balken
     hs = lo['stair']; gr = lo['grating']
     holes = [(-hs['w'] / 2, hs['w'] / 2, hs['zBot'], hs['zTop']), (-gr['hx'], gr['hx'], gr['z0'], gr['z1'])]
-    zs = zline(z0, z1, 0.4, [h[2] for h in holes] + [h[3] for h in holes])
+    zs = zline(z0, z1, 0.4 + 0.3 * (1 - DET), [h[2] for h in holes] + [h[3] for h in holes])
     deck_patch(mb, yF, zs, lambda z: ceil_x(z, yF) + 0.03, zone=Z_DECK)
     deck_patch(mb, yC, zs, lambda z: ceil_x(z, yC) + 0.03, holes, zone=Z_WOOD, mat='wood', hint=(0, -1, 0))
     # Lukenschacht zwischen Decke und Deck
@@ -454,7 +506,7 @@ def build_lower_deck(mb):
                     [suv('plain', 0, 0), suv('plain', (p1 - p0).length, 0), suv('plain', (p1 - p0).length, 1), suv('plain', 0, 1)], 'wood', Z_BLACK, hint=hint)
     # Wegerung (Innenplanken) an beiden Seiten
     for sd in (1, -1):
-        ys = sorted(set([round(v, 4) for v in spaced(yF - 0.05, yC, 0.25)]))
+        ys = sorted(set([round(v, 4) for v in spaced(yF - 0.05, yC, 0.25 + 0.15 * (1 - DET))]))
         vid = {}
         def v(i, j):
             key = (i, j)
@@ -480,7 +532,7 @@ def build_lower_deck(mb):
     # zeigte im Orkan das Meer jenseits der Bordwand (bis 80 Pixel). Dunkle geschlossene Schale hinter Wegerung, Boden und Endschotten – an den
     # Seiten zwischen Wegerung und Maskenrand (back_x; geprüft gegen den CPU-Zwilling der Maske), unter dem Boden 8 cm tief, hinter den
     # zurückgesetzten Türblättern der Schotten; reicht 13 cm über die Schotten hinaus, damit die Ecken dicht sind
-    yS = yF - 0.08; zb = zline(z0 - 0.13, z1 + 0.13, 0.8); yb = spaced(yS, yC + 0.05, 0.45)
+    yS = yF - 0.08; zb = zline(z0 - 0.13, z1 + 0.13, 0.8 + 0.5 * (1 - DET)); yb = spaced(yS, yC + 0.05, 0.45 + 0.25 * (1 - DET))
     for sd in (1, -1):
         g = [[mb.v(V(sd * back_x(z, y), y, z)) for y in yb] for z in zb]
         for i in range(len(zb) - 1):
@@ -540,7 +592,6 @@ def build_lower_deck(mb):
     # 4.9.8c-4: Lampenhaken entfernt (die Hängelaternen hängen mit ihrer Öse direkt am Balken)
 
 # ---------------------------------------------------------------- Seitengalerien (Quarter Galleries) und Spiegel-Füllungen
-QG = dict(za=-18.55, zb=-15.0, full=-15.75, yb=4.6, yt=7.0, w=0.62, wy=(5.22, 6.24), win=(-17.98, -17.09, -16.2), ww=0.27)
 
 def x_surf(z, y):
     t = t_of(z); b = up_base(t)
@@ -548,7 +599,8 @@ def x_surf(z, y):
 
 def build_quarter_gallery(mb, glass):
     """Steuerbord-Seitengalerie am Achterschiff: gewölbter Erker mit drei Fenstern (Laibung, Sprossen, Glas, dunkler Raum dahinter),
-    Pilaster, Gesims, Bleidach mit Knauf, hängender Zapfen darunter; Backbord entsteht durch Spiegeln"""
+    Pilaster, Gesims, Bleidach mit Knauf, hängender Zapfen darunter; Backbord entsteht durch Spiegeln. 4.9.8c-5: Maße aus decks_init (QG)"""
+    if not QG['n']: return
     za, zb, zf, yb, yt, W = QG['za'], QG['zb'], QG['full'], QG['yb'], QG['yt'], QG['w']
     wy0, wy1 = QG['wy']
     wins = [(c - QG['ww'], c + QG['ww']) for c in QG['win']]
@@ -640,3 +692,68 @@ def build_transom_panels(mb):
                 pts.append(V(x, y, gal_z(x, y) - 0.03))
         pts.append(pts[0])
         tube(mb, pts, 0.03, 5, 'gold', Z_GOLD, 'plain')
+
+# ---------------------------------------------------------------- 4.9.8c-5: untere Heckgalerie und Kronen-Heck
+def transom_at(col, y):
+    """Halbbreite und z des unteren Spiegels (build_transom_low: quer flach, z je Zeile) in Höhe y"""
+    for i in range(len(col) - 1):
+        a, b = col[i], col[i + 1]
+        if a.y - 1e-6 <= y <= b.y + 1e-6 and b.y - a.y > 1e-6:
+            u = (y - a.y) / (b.y - a.y)
+            return lerp(a.x, b.x, u), lerp(a.z, b.z, u)
+    return col[-1].x, col[-1].z
+
+def lower_gallery_spec(col):
+    """Fensterband der unteren Galerie: (ya, yb, Fenster-Mitten, Halbbreite des Bandes) oder None"""
+    if (LY.get('style') or {}).get('galleries', 1) < 2: return None
+    yb = col[-1].y - 0.55; ya = yb - 1.0
+    xl = transom_at(col, ya - 0.12)[0]
+    k = 0
+    while (k + 1.5) * 1.22 + 0.38 + 0.45 <= xl: k += 1
+    return ya, yb, [(i + 0.5) * 1.22 for i in range(-k - 1, k + 1)], xl
+
+def build_lower_gallery(mb, glass, col):
+    """Blindfenster als Relief auf dem Spiegel unter der Deckskante (Linienschiff, Leviathan): dunkle Hinterplatte (+1 cm), Glas (+2,5 cm,
+    leuchtet nachts wie die obere Galerie), Rahmen und Sprossen, Pilaster mit Kapitell, Gesims und Gurt. Der Ruderkopf endet bei 0,5 · D."""
+    sp = lower_gallery_spec(col)
+    if not sp: return
+    ya, yb, cxs, xl = sp
+    zs = lambda y: transom_at(col, y)[1]
+    P = lambda x, y, d: V(x, y, zs(y) - d)
+    for cx in cxs:
+        x0, x1 = cx - 0.38, cx + 0.38
+        mb.poly([P(x0, ya, 0.01), P(x1, ya, 0.01), P(x1, yb, 0.01), P(x0, yb, 0.01)],
+                [suv('panel', 0, 0), suv('panel', 0.76, 0), suv('panel', 0.76, 1), suv('panel', 0, 1)], 'wood', Z_TAR, hint=(0, 0, -1))
+        glass.poly([P(x0, ya, 0.025), P(x1, ya, 0.025), P(x1, yb, 0.025), P(x0, yb, 0.025)], [(0, 0), (1, 0), (1, 1), (0, 1)], 'glass', Z_CREAM, hint=(0, 0, -1))
+        for k in range(4):
+            x = x0 + (x1 - x0) * k / 3
+            beam(mb, P(x, ya, 0.045), P(x, yb, 0.045), 0.03 if 0 < k < 3 else 0.06, 0.05, 'wood', Z_CREAM, 'plain', up=(0, 0, -1))
+        for k in range(4):
+            y = ya + (yb - ya) * k / 3
+            beam(mb, P(x0, y, 0.045), P(x1, y, 0.045), 0.03 if 0 < k < 3 else 0.06, 0.05, 'wood', Z_CREAM, 'plain', up=(0, 0, -1))
+    pil = [(cxs[i] + cxs[i + 1]) / 2 for i in range(len(cxs) - 1)] + [cxs[0] - 0.62, cxs[-1] + 0.62]
+    for x in pil:
+        beam(mb, P(x, ya - 0.1, 0.05), P(x, yb + 0.1, 0.05), 0.16, 0.06, 'wood', Z_BLUE, 'panel', up=(0, 0, -1))
+        box(mb, P(x, yb + 0.16, 0.08), 0.12, 0.06, 0.05, 'gold', Z_GOLD, 'carve', grain=0)
+    for y, r, zone, mat in ((yb + 0.26, 0.06, Z_GOLD, 'gold'), (ya - 0.14, 0.045, Z_BLUE, 'wood')):
+        xr = transom_at(col, y)[0] - 0.06
+        tube(mb, [P(x, y, r * 0.6) for x in spaced(-xr, xr, 0.4)], r, 6, mat, zone, 'plain')
+
+def crown_xs():
+    """Kronen-Heck (Leviathan): Zierspitzen auf der Heckreling-Kappe zwischen den Heck-Laternen"""
+    if not (LY.get('style') or {}).get('crown'): return []
+    yT = rail_y(-1.0); xsT = gal_xs(yT) - 0.45
+    lx = sorted(abs(p[0]) for p in PT['sternLamps'])
+    out = []
+    x = 1.1
+    while x <= xsT:
+        if all(abs(x - l) > 0.65 for l in lx): out += [-x, x]
+        x += 1.1
+    return sorted(out)
+
+def build_crown(mb):
+    yT = rail_y(-1.0)
+    prof = [(0.13, 0.0), (0.15, 0.06), (0.09, 0.14), (0.11, 0.24), (0.06, 0.34), (0.075, 0.42), (0.035, 0.62), (0.012, 0.86), (0.0, 0.9)]
+    for x in crown_xs():
+        zo = gal_z(x, yT) - 0.045; zi = gal_z(x, yT, GAL_T) + 0.045
+        lathe(mb, prof, 8, M_at(V(x, yT + 0.095, (zo + zi) / 2)), 'wood', Z_BLACK, 'carve')

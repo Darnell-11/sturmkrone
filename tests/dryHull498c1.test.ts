@@ -10,7 +10,7 @@ import { hullGeometry2 } from '../src/entities/ship/shipHull2';
 import { rakeAt, sheerAt } from '../src/entities/ship/bowRig';
 import type { ShipLook } from '../src/data/ships';
 import { HULL_WALL, lowerDeckLayout, lowerHalfAt } from '../src/data/shipSockets';
-import { BILGE_FULL, DRY_DECK, DRY_EDGE_ON, DRY_FOOT_K, DRY_GLSL, DRY_INSET, DRY_WAIST_Q, MAX_DRY, SLOSH, bilgeLevelY, dryHalfAt, dryHullSpec, dryInside, dryWaistCode, packDryHull, stepSlosh, toHullSpace } from '../src/world/dryHull';
+import { BILGE_FULL, DRY_DECK, DRY_EDGE_ON, DRY_FOOT_K, DRY_GLSL, DRY_INSET, DRY_WAIST_Q, MAX_DRY, SLOSH, bilgeLevelY, dryHalfAt, dryHullSpec, dryInside, dryWaistCode, packDryHull, stepSlosh, toHullSpace, DRY_CASTLE } from '../src/world/dryHull';
 
 describe('4.9.8c-1 trockener Rumpf', () => {
   it('Maske endet für alle 7 Klassen (auch bauchige Galeonen) mindestens eine Wanddicke hinter der echten Außenhaut – 0 Lücken außen', () => {
@@ -96,9 +96,11 @@ describe('4.9.8c-1 trockener Rumpf', () => {
   it('Shader-Text: feste Schleife über MAX_DRY ≥ 4, gleiche Konstanten wie der CPU-Zwilling; Ozean-Schlüssel sk-ocean34', () => {
     expect(MAX_DRY).toBeGreaterThanOrEqual(4);
     expect(DRY_GLSL).toContain(`uniform mat4 uDry[${MAX_DRY}]`);
-    expect(DRY_GLSL).toContain(`k * wd - ${DRY_INSET}`);
+    expect(DRY_GLSL).toContain(`float edge = ${DRY_INSET};`);
+    expect(DRY_GLSL).toContain('if (abs(l.x) < k * wd - edge) return true;');
     expect(DRY_GLSL).toContain('if (l.y > top) continue;');
-    expect(DRY_GLSL).toContain(`D - ${DRY_DECK} : D + rise`);
+    // 4.9.8c-5: unter den Kastellen der Blender-Rümpfe bis knapp unter das Kastelldeck (DRY_CASTLE), sonst bis zum Schandeckel
+    expect(DRY_GLSL).toContain(`D - ${DRY_DECK} : D + (gm ? max(rise, tz <= oa ? ${DRY_CASTLE.aft} : ${DRY_CASTLE.fore}) : rise)`);
     const o = readFileSync('src/world/ocean.ts', 'utf8');
     // 4.9.8c-2: Schwerpunkt-Lage (Kantenglättung) und mit der Kamera im Rumpf der ganze Pixel-Fußabdruck
     expect(o).toContain('centroid varying vec3 vSkWc;');

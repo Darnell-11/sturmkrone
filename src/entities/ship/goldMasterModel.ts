@@ -1,6 +1,9 @@
-// 4.9.8c-2: Gold-Master-Schiffe aus Blender (`public/assets/ships/<klasse>/<klasse>_ultra|high.glb`, gebaut von tools/blender/build_fregatte.py)
+// 4.9.8c-2: Gold-Master-Schiffe aus Blender (`public/assets/ships/<klasse>/<klasse>.glb`, gebaut von tools/blender/build_fleet.py)
 // auf Abruf über den Schiffs-Pool (`ship:<klasse>`, core/shipClassPool.ts): beim Warmstart und am Hafen 0 B, geladen erst, wenn ein Schiff der Klasse
 // in der Nähe ist (`requestGoldMaster`). Solange das Modell fehlt (oder abgelehnt wurde), baut `buildShipSteps` den alten prozeduralen Rumpf.
+// 4.9.8c-5: die Klassen-Dateien tragen nur Geometrie und Rollen-Namen; Trim-Texturen, Materialien, Anker-/Truhen-Texturen und die 14 Hero-Props
+// liegen EINMAL je Grafikstufe im Kit (`ship:kit:<stufe>`, `public/assets/ships/kit/kit_<stufe>.glb`), den alle geladenen Klassen teilen
+// (Zähler je Klasse; die letzte entsorgte Klasse nimmt den Kit mit).
 //
 // Vertrag mit dem Export (tools/blender/gmship_export.py):
 //  - Knoten `body` (Rumpf, Decks, Kastelle, Galerien, Beschläge), `dach` (Achterdeck über der Kajüte), `unterdeck`, `glas`, `fern` (> 140 m),
@@ -32,6 +35,9 @@ export const GM_ZONE = {
 
 /** Faktor der Eckpunktfarbe im Export (RGB wurde durch ihn geteilt, damit 1,0 nicht abschneidet) */
 const BAKE_GAIN = 1.25;
+/** Schattierung als 8 Bit: Wert × `RGB_K` = Verwitterung × AO × `BAKE_GAIN`; `RGB_ONE` steht für Teile ohne Eckpunktfarbe (≈ 1) */
+const RGB_K = BAKE_GAIN / 255;
+const RGB_ONE = 204;
 
 /**
  * Grundfarbe je Zone (linear, Faktor auf die Trim-Albedo) – Ausgang waren die Zahlen der abgenommenen Blender-Vorschau (`TINT` in build_fregatte.py);
@@ -53,6 +59,8 @@ const TINT: readonly (readonly [number, number, number])[] = [
  * die Planken und färbten den Heckspiegel von außen grell orange; Holz bekommt Laternenlicht nur noch von der zugewandten Seite.
  */
 export const GM_LOOK = { env: 0.5, sat: 1.28, woodRough: 0.8, deckRough: 0.85, lampFill: 0 } as const;
+/** 4.9.8c-5: Blattgold der Stufe-5-Zier (Vorgabe Metall ≈ 0,90, Rauheit 0,28 – 0,36) */
+export const GM_GOLD = { metal: 0.9, rough: 0.34 } as const;
 
 /** Rumpffarbe, für die die Blender-Vorschau abgestimmt ist (Piraten-Standard) */
 const HULL_REF = '#8A5A2B';
@@ -105,19 +113,25 @@ export interface GoldMasterAsset {
   tier: QualityTier;
   file: string;
   nodes: Map<string, GmNode>;
-  /** Materialien je Rolle (geteilt von allen Schiffen dieser Klasse, mit dem Modell entsorgt) */
+  /** Materialien je Rolle (aus dem Kit: geteilt von allen Klassen derselben Grafikstufe, entsorgt mit dem Kit) */
   mats: Record<string, Material>;
   panes: GmPane[];
   /** je Quell-Geometrie: Verwitterung × AO (×1,25) und Zone je Eckpunkt */
-  shade: Map<BufferGeometry, { rgb: Float32Array; zone: Uint8Array }>;
+  /** Verwitterung × AO je Ecke als 8 Bit (× `RGB_K`) und Zone; daraus entsteht je Anstrich die Farb-Spur (`paintedGeometry`) */
+  shade: Map<BufferGeometry, { rgb: Uint8Array; zone: Uint8Array }>;
   /** Farb-Varianten je Anstrich-Schlüssel */
   variants: Map<string, Map<BufferGeometry, BufferGeometry>>;
   textures: Texture[];
-  /** 4.9.8c-4: Hero-Props (Laternen, Kanonen je Stufe, Steuerrad, Kompass, Glocke, Kajüte, Heckwappen) – laden und gehen mit dem Modell */
+  /** 4.9.8c-4: Hero-Props (Laternen, Kanonen je Stufe, Steuerrad, Kompass, Glocke, Kajüte, Heckwappen) – seit 4.9.8c-5 aus dem Kit */
   props: ShipPropSet | null;
+  /** eigene Bytes der Klasse (Geometrie, Farb-Spuren); der Kit zählt getrennt (`kitBytes`) */
   bytes: number;
+  kitBytes: number;
   loadMs: number;
 }
+
+/** 4.9.8c-5: gemeinsamer Satz einer Grafikstufe (Trim-Atlas, Materialien, Pool-Prop-Texturen, Hero-Props) */
+export interface GmKit { tier: 'ultra' | 'high'; mats: Record<string, Material>; textures: Texture[]; props: ShipPropSet | null; bytes: number }
 
 const BASE = `${import.meta.env.BASE_URL}assets/ships/`;
 
@@ -128,7 +142,14 @@ const loaded = new Map<string, GoldMasterAsset>();
 const pending = new Set<string>();
 const failed = new Set<string>();
 /** Prüfwerte (Konsole: `goldMasterStats`) */
-export const goldMasterStats = { requests: 0, loads: 0, rejected: 0, failed: 0, lastMs: 0, bytes: 0, variants: 0 };
+export const goldMasterStats = { requests: 0, loads: 0, rejected: 0, failed: 0, lastMs: 0, bytes: 0, kitBytes: 0, kitLoads: 0, variants: 0 };
+const kitRefs = new Map<string, number>();
+const kitTier = (t: QualityTier): 'ultra' | 'high' => (t === 'ultra' ? 'ultra' : 'high');
+export const gmKitKey = (t: QualityTier) => `ship:kit:${kitTier(t)}`;
+/** Geladene Klassen und Kit-Zähler (Prüfungen: LRU-Stresstest) */
+export function goldMasterPoolInfo(): { classes: string[]; kits: Record<string, number> } {
+  return { classes: pool ? pool.loaded() : [], kits: Object.fromEntries(kitRefs) };
+}
 
 /** Grafikstufe für das nächste Laden (Kino Ultra: 4K-Satz, sonst der 2K-Satz; ein geladenes Modell bleibt bis zum Neustart) */
 export function setGoldMasterTier(t: QualityTier) {
@@ -153,12 +174,15 @@ export function requestGoldMaster(klasse: string): void {
   shipPool().get(klasse, {
     load: () => loadAsset(klasse, tier),
     bytes: (a: GoldMasterAsset) => a.bytes,
+    // Deckel je Klasse: eigene Geometrie plus der geteilte Kit (so viel braucht ein einzelnes Schiff dieser Klasse)
+    budget: (a: GoldMasterAsset) => a.bytes + a.kitBytes,
     dispose: (a: GoldMasterAsset) => { if (loaded.get(klasse) === a) loaded.delete(klasse); disposeAsset(a); },
   }).then((a) => {
     loaded.set(klasse, a);
     goldMasterStats.loads++;
     goldMasterStats.lastMs = a.loadMs;
     goldMasterStats.bytes = a.bytes;
+    goldMasterStats.kitBytes = a.kitBytes;
   }).catch((e: unknown) => {
     failed.add(klasse);
     if (e instanceof ShipBudgetError) goldMasterStats.rejected++;
@@ -175,13 +199,20 @@ export function goldMasterRelease(klasse: string) { shipPool().release(klasse); 
 
 async function loadAsset(klasse: string, tier: QualityTier): Promise<GoldMasterAsset> {
   const t0 = performance.now();
-  const file = `${BASE}${klasse}/${klasse}_${tier === 'ultra' ? 'ultra' : 'high'}.glb`;
-  const propsP = loadShipProps(tier).catch((e: unknown) => { console.warn('Schiffs-Props nicht geladen:', e); return null; });
-  const gltf = await preload.loader.loadAsync(file);
+  const file = `${BASE}${klasse}/${klasse}.glb`;
+  const kitP = acquireKit(tier);
+  let kit: GmKit;
+  let gltf: Awaited<ReturnType<typeof preload.loader.loadAsync>>;
+  try {
+    [kit, gltf] = await Promise.all([kitP, preload.loader.loadAsync(file)]);
+  } catch (e) {
+    // Kit nur freigeben, wenn er geladen wurde (ein fehlgeschlagener Kit hat seinen Zähler schon zurückgenommen)
+    kitP.then(() => releaseKit(tier), () => undefined);
+    throw e;
+  }
   const nodes = new Map<string, GmNode>();
-  const texOf = new Map<string, GmTextures>();
   const gltfMats = new Set<Material>();
-  const shade = new Map<BufferGeometry, { rgb: Float32Array; zone: Uint8Array }>();
+  const shade = new Map<BufferGeometry, { rgb: Uint8Array; zone: Uint8Array }>();
   const drop: BufferGeometry[] = [];
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((o: Object3D) => {
@@ -198,26 +229,76 @@ async function loadAsset(klasse: string, tier: QualityTier): Promise<GoldMasterA
     // Eckpunktfarbe (normiert, vier Kanäle) → Verwitterung × AO und Zone; die Spur selbst entsteht je Anstrich neu
     const col = geo.getAttribute('color') as BufferAttribute | undefined;
     const n = geo.getAttribute('position').count;
-    const rgb = new Float32Array(n * 3), zone = new Uint8Array(n);
+    // 4.9.8c-5: die Datei trägt die Farbe ohnehin mit 8 Bit (Draco `quantizeColor: 8`) – als Uint8 statt Float32 (ein Viertel des Speichers)
+    const rgb = new Uint8Array(n * 3), zone = new Uint8Array(n);
+    const q8 = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
     for (let i = 0; i < n; i++) {
       if (col) {
-        rgb[i * 3] = col.getX(i) * BAKE_GAIN; rgb[i * 3 + 1] = col.getY(i) * BAKE_GAIN; rgb[i * 3 + 2] = col.getZ(i) * BAKE_GAIN;
+        rgb[i * 3] = q8(col.getX(i)); rgb[i * 3 + 1] = q8(col.getY(i)); rgb[i * 3 + 2] = q8(col.getZ(i));
         zone[i] = col.itemSize >= 4 ? Math.max(0, Math.min(15, Math.floor(col.getW(i) * 16))) : 0;
-      } else { rgb[i * 3] = rgb[i * 3 + 1] = rgb[i * 3 + 2] = 1; zone[i] = GM_ZONE.wood; }
+      } else { rgb[i * 3] = rgb[i * 3 + 1] = rgb[i * 3 + 2] = RGB_ONE; zone[i] = GM_ZONE.wood; }
     }
     if (col) geo.deleteAttribute('color');
     shade.set(geo, { rgb, zone });
     markShared(geo);
-    if (mat?.map && !texOf.has(role)) texOf.set(role, { albedo: mat.map, normal: mat.normalMap!, orm: mat.roughnessMap ?? mat.metalnessMap! });
     const entry = nodes.get(node.name) ?? { name: node.name, pos: node.position.clone(), quat: node.quaternion.clone(), parts: [] };
     entry.parts.push({ geo, role });
     nodes.set(node.name, entry);
   });
   for (const g of drop) g.dispose();
   for (const m of gltfMats) m.dispose();
+  const panes = glassPanes(nodes.get('glas'));
+  nodes.delete('glas');
+  // 4.9.8c-5: kompakte GPU-Spuren (gleiches Bild): Normalen als normiertes Int16, Index als Uint16, wo die Ecken reichen
+  for (const n of nodes.values()) for (const p of n.parts) compactGeo(p.geo);
+  // Speicher ehrlich: GPU-Spuren + Schattierung (Farbe, Zone) + die Farb-Spur eines Anstrichs (Float32 × 3 je Ecke)
+  let bytes = 0;
+  for (const n of nodes.values()) for (const p of n.parts) {
+    const sh = shade.get(p.geo);
+    bytes += geoBytes(p.geo) + (sh ? sh.rgb.byteLength + sh.zone.byteLength + sh.zone.length * 12 : 0);
+  }
+  return {
+    klasse, tier, file, nodes, mats: kit.mats, panes, shade, variants: new Map(), textures: [], props: kit.props, bytes: Math.round(bytes), kitBytes: kit.bytes,
+    loadMs: Math.round(performance.now() - t0),
+  };
+}
+
+// ---------------------------------------------------------------- Kit (4.9.8c-5)
+
+/** Kit der Grafikstufe holen (lädt beim ersten Mal; Zähler je Klasse) */
+function acquireKit(tier: QualityTier): Promise<GmKit> {
+  const key = gmKitKey(tier);
+  kitRefs.set(key, (kitRefs.get(key) ?? 0) + 1);
+  return assetPool.get(key, () => loadKit(kitTier(tier)), { scope: 'ship:kit', bytes: (k: GmKit) => k.bytes, dispose: disposeKit }).catch((e: unknown) => {
+    releaseKit(tier);
+    throw e;
+  });
+}
+
+/** Eine Klasse gibt den Kit frei; ohne Klasse wird er entsorgt */
+function releaseKit(tier: QualityTier) {
+  const key = gmKitKey(tier);
+  const n = (kitRefs.get(key) ?? 0) - 1;
+  if (n > 0) { kitRefs.set(key, n); return; }
+  kitRefs.delete(key);
+  assetPool.evict(key);
+}
+
+async function loadKit(tier: 'ultra' | 'high'): Promise<GmKit> {
+  const propsP = loadShipProps(tier).catch((e: unknown) => { console.warn('Schiffs-Props nicht geladen:', e); return null; });
+  const gltf = await preload.loader.loadAsync(`${BASE}kit/kit_${tier}.glb`);
+  const texOf = new Map<string, GmTextures>();
+  gltf.scene.traverse((o: Object3D) => {
+    const m = o as Mesh;
+    if (!m.isMesh) return;
+    const mat = m.material as MeshStandardMaterial;
+    if (mat?.map && !texOf.has(mat.name)) texOf.set(mat.name, { albedo: mat.map, normal: mat.normalMap!, orm: mat.roughnessMap ?? mat.metalnessMap! });
+    m.geometry.dispose();
+    mat?.dispose();
+  });
   // Materialien: Optionen wie das alte Rumpf- bzw. Deck-Material (gleiche Programme), Metall und Rauheit als Uniform
-  const trim = texOf.get('gm_wood') ?? texOf.get('gm_deck') ?? texOf.get('gm_iron');
-  if (!trim) throw new Error(`Gold-Master ${klasse}: Trim-Texturen fehlen`);
+  const trim = texOf.get('gm_wood');
+  if (!trim) throw new Error('Schiffs-Kit: Trim-Texturen fehlen');
   const textures = new Set<Texture>();
   for (const t of texOf.values()) { textures.add(t.albedo); textures.add(t.normal); textures.add(t.orm); }
   // geteilt: Schiffe klonen Materialien (Deck-Nässe, Verkohlen) – deren Entsorgung darf die Texturen nie mitnehmen
@@ -230,7 +311,8 @@ async function loadAsset(klasse: string, tier: QualityTier): Promise<GoldMasterA
   const mats: Record<string, Material> = {
     gm_wood: deep(toon({ ...hullOpts(trim), roughness: GM_LOOK.woodRough })),
     gm_iron: toon({ ...hullOpts(trim), roughness: 0.85, metalness: 0.7 }),
-    gm_gold: toon({ ...hullOpts(trim), roughness: 0.62, metalness: 1 }),
+    // 4.9.8c-5: poliertes Blattgold (Metall 0,9, Rauheit 0,34 × ORM-Kanal des Gold-Streifens; nur Uniforms, kein neues Programm)
+    gm_gold: toon({ ...hullOpts(trim), roughness: GM_GOLD.rough, metalness: GM_GOLD.metal }),
     gm_deck: deep(toon({
       color: 0xffffff, vertexColors: true, side: DoubleSide, map: trim.albedo, unique: true, puddles: 0.3, deck: 1,
       normalMap: trim.normal, normalScale: 1, normalFlipY: true, aoMap: trim.orm, aoMapIntensity: 1, roughnessMap: trim.orm, roughness: GM_LOOK.deckRough,
@@ -241,20 +323,36 @@ async function loadAsset(klasse: string, tier: QualityTier): Promise<GoldMasterA
     if (t) mats[role] = role === 'pa_anker' ? toon({ ...hullOpts(t), roughness: 1, metalness: 0.8 }) : deep(toon({ ...hullOpts(t), roughness: GM_LOOK.woodRough, metalness: 0.15 }));
   }
   for (const m of Object.values(mats)) markShared(m);
-  const panes = glassPanes(nodes.get('glas'));
-  nodes.delete('glas');
   let bytes = 0;
-  for (const n of nodes.values()) for (const p of n.parts) bytes += geoBytes(p.geo) + (shade.get(p.geo)?.rgb.byteLength ?? 0) * 1.2;
   for (const t of textures) {
     const img = t.image as { width?: number; height?: number } | undefined;
     bytes += (img?.width ?? 1024) * (img?.height ?? 1024) * 4 * 1.34;
   }
   const props = await propsP;
   if (props) bytes += props.bytes;
-  const a: GoldMasterAsset = {
-    klasse, tier, file, nodes, mats, panes, shade, variants: new Map(), textures: [...textures], props, bytes: Math.round(bytes), loadMs: Math.round(performance.now() - t0),
-  };
-  return a;
+  goldMasterStats.kitLoads++;
+  return { tier, mats, textures: [...textures], props, bytes: Math.round(bytes) };
+}
+
+function disposeKit(k: GmKit) {
+  for (const m of Object.values(k.mats)) m.dispose();
+  for (const t of k.textures) t.dispose();
+  if (k.props) disposeShipProps(k.props);
+}
+
+/**
+ * 4.9.8c-5: Normalen als normiertes Int16 (statt Float32) und Index als Uint16, wenn das Teil höchstens 65 535 Ecken hat. Das Bild bleibt gleich
+ * (WebGL entnormiert im Eckpunkt-Shader, `getX` auf der CPU ebenso); so passt auch der Leviathan mit UV-Spur unter den Deckel der Stufe Hoch.
+ */
+function compactGeo(g: BufferGeometry) {
+  const nrm = g.getAttribute('normal') as BufferAttribute | undefined;
+  if (nrm && nrm.array instanceof Float32Array && !(nrm as unknown as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute) {
+    const src = nrm.array, q = new Int16Array(src.length);
+    for (let i = 0; i < src.length; i++) q[i] = Math.round(Math.max(-1, Math.min(1, src[i])) * 32767);
+    g.setAttribute('normal', new BufferAttribute(q, nrm.itemSize, true));
+  }
+  const idx = g.index;
+  if (idx && idx.array instanceof Uint32Array && g.getAttribute('position').count <= 65535) g.setIndex(new BufferAttribute(Uint16Array.from(idx.array), 1));
 }
 
 function geoBytes(g: BufferGeometry): number {
@@ -329,7 +427,7 @@ export function paintedGeometry(a: GoldMasterAsset, src: BufferGeometry, key: st
   const col = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     const z = plain ? -1 : sh ? sh.zone[i] : 0;
-    for (let k = 0; k < 3; k++) col[i * 3 + k] = (sh ? sh.rgb[i * 3 + k] : 1) * (z < 0 ? 1 : tints[z * 3 + k]);
+    for (let k = 0; k < 3; k++) col[i * 3 + k] = (sh ? sh.rgb[i * 3 + k] * RGB_K : 1) * (z < 0 ? 1 : tints[z * 3 + k]);
   }
   g.setAttribute('color', new BufferAttribute(col, 3));
   if (src.boundingSphere) g.boundingSphere = src.boundingSphere.clone(); else g.computeBoundingSphere();
@@ -339,14 +437,12 @@ export function paintedGeometry(a: GoldMasterAsset, src: BufferGeometry, key: st
 }
 
 function disposeAsset(a: GoldMasterAsset) {
-  // Varianten zuerst (ihre eigene Farb-Spur), dann die Originale (geteilte Puffer), Scheiben, Texturen, Materialien
+  // Varianten zuerst (ihre eigene Farb-Spur), dann die Originale (geteilte Puffer), Scheiben; Materialien, Texturen und Props gehören dem Kit
   for (const v of a.variants.values()) for (const g of v.values()) g.dispose();
   a.variants.clear();
   for (const n of a.nodes.values()) for (const p of n.parts) p.geo.dispose();
   for (const p of a.panes) p.geo.dispose();
-  for (const m of Object.values(a.mats)) m.dispose();
-  for (const t of a.textures) t.dispose();
-  if (a.props) disposeShipProps(a.props);
   a.nodes.clear();
   a.shade.clear();
+  releaseKit(a.tier);
 }

@@ -7,6 +7,8 @@
 //    Hero-Props der Ausstattung, Ultra rund 105 MB, Hoch/Mobil rund 46 MB): ein Modell darüber
 //    wird nicht behalten, sondern sofort entsorgt und abgelehnt (`ShipBudgetError`) – der Aufrufer fällt auf den prozeduralen Rumpf zurück;
 //  - Klassen, die gerade sichtbar sind, hält `hold`/`release` (nie verdrängen, solange ein Schiff dieser Klasse in der Szene steht).
+//  - 4.9.8c-5: Trim-Texturen, Materialien und Hero-Props teilen alle Klassen über den Kit (`ship:kit:<stufe>`, goldMasterModel.ts); der Deckel
+//    gilt für Klasse + Kit (`budget`), gezählt im Pool wird nur der eigene Teil (`bytes`). Kino Ultra 350 MB, Hoch 120 MB, Mobil 110 MB.
 // Rein (ohne three.js): die Entsorgung übergibt der Aufrufer.
 import type { AssetStreamingPool } from './assetStreamingPool';
 import type { QualityTier } from '../data/qualityTiers';
@@ -14,7 +16,7 @@ import type { QualityTier } from '../data/qualityTiers';
 export const SHIP_POOL = {
   maxClasses: 3,
   /** Speicher-Deckel je Klasse in MB (Grafik- plus Arbeitsspeicher des Modells) */
-  capMb: { ultra: 420, high: 120, mobile: 110 } as Record<QualityTier, number>,
+  capMb: { ultra: 350, high: 120, mobile: 110 } as Record<QualityTier, number>,
 } as const;
 
 export const shipPoolKey = (klasse: string) => `ship:${klasse}`;
@@ -32,6 +34,8 @@ export class ShipBudgetError extends Error {
 export interface ShipLoad<T> {
   load: () => Promise<T>;
   bytes: (v: T) => number;
+  /** Größe für den Deckel (Standard `bytes`; Gold-Master: Klasse + geteilter Kit) */
+  budget?: (v: T) => number;
   dispose: (v: T) => void;
 }
 
@@ -71,7 +75,7 @@ export class ShipClassPool {
     }
     const cap = this.capBytes;
     return this.pool.get(key, () => src.load().then((v) => {
-      const b = src.bytes(v);
+      const b = (src.budget ?? src.bytes)(v);
       if (b > cap) {
         try { src.dispose(v); } catch { /* Entsorgung darf nie werfen */ }
         throw new ShipBudgetError(klasse, b, cap);

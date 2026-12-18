@@ -26,7 +26,7 @@ def _catmull(pts, per):
 UWC = [p for p in _catmull(UW_PROFILE, 3) if p[1] < 0]
 
 def gm_init(path):
-    global H, D, L, HL, DRAFT, LY, PT, QZ0, QZ1, QTOPY, FZ0, FTOPY, CAB_A, CAB_B, FC, PORT_Y0, PORT_Y1, PW, RNG
+    global H, D, L, HL, DRAFT, LY, PT, QZ0, QZ1, QTOPY, FZ0, FTOPY, CAB_A, CAB_B, FC, PORT_Y0, PORT_Y1, PW, RNG, DET
     H = Layout(path); D = H.D; L = H.L; HL = L / 2; DRAFT = H.hullDoc['draft']; LY = H.lay; PT = LY['points']
     q = LY['quarter']; f = LY['fore']
     QZ0 = q['z0']; QZ1 = q['z1']; QTOPY = D + q['top']; FZ0 = f['z0']; FTOPY = D + f['top']
@@ -34,6 +34,13 @@ def gm_init(path):
     FC = 0.15 / D                                   # Kupfer bis 15 cm über die Wasserlinie
     PORT_Y0 = D + LY['port']['sill']; PORT_Y1 = PORT_Y0 + LY['port']['h']; PW = LY['port']['w']
     RNG = random.Random(4981)
+    # 4.9.8c-5: kleinere Klassen mit weniger Spanten (Dreiecks-Obergrenzen 32k/44k/58k); ab 38 m alle (Fregatte unverändert)
+    DET = clamp01((L - 18) / 20)                    # Detailgrad: 0 Schaluppe … 1 ab Fregatte (Fregatte bit-gleich wie bisher)
+    if L < 38 and len(H.stations) > 20:
+        N = len(H.stations); n = max(20, int(round(N * (0.36 + 0.64 * DET))))
+        keep = sorted(set(int(round(i * (N - 1) / (n - 1))) for i in range(n)))
+        H.stations = [H.stations[i] for i in keep]
+    if 'decks_init' in globals(): decks_init()     # 4.9.8c-5: Galerie-Maße je Klasse (gmship_decks.py)
 
 # ---------------------------------------------------------------- Rumpf-Funktionen (wie hullGeometry2/hullSideX)
 def hull_place(t, px, py):
@@ -99,11 +106,14 @@ def skin_levels():
 def build_hull_skin(mb):
     """Außenhaut Steuerbord: Kupferplatten unter Wasser (Reihen nach Umfang), darüber Plankengänge zwischen den Berghölzern"""
     ts = [st['t'] for st in H.stations]
-    n_uw = 11
+    n_uw = 7 + int(round(4 * DET))
     lv = skin_levels()
     cols = []
     for t in ts:
-        col = [hull_place(t, px, py) for px, py in resample(uw_profile(t), n_uw)]
+        # 4.9.8c-5: Kiel bis Wasserlinie gleichmäßig, die Wasserlinie selbst als Punkt (vorher schnitt die Sehne über die Wasserlinie bis
+        # 12 cm in den Rumpf: Knick an der Wasserlinie, die Trocken-Maske stand dort nur 1,4 cm hinter der Haut)
+        uw = uw_profile(t)
+        col = [hull_place(t, px, py) for px, py in resample(uw[:-1], n_uw - 1)] + [hull_place(t, uw[-1][0], uw[-1][1])]
         for f, off, kind in lv[1:]:
             col.append(hull_place(t, hull_x(t, f, off if off else 0.0), f * D))
         cols.append(col)

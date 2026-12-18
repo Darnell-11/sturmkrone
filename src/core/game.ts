@@ -1,4 +1,4 @@
-import { EVO_QA } from '../data/shipEvoLook';
+import { EVO_QA, SHIP_QA } from '../data/shipEvoLook';
 import { ANKER_NPC } from '../data/ankerIsland';
 import { DamageHud } from '../ui/damageHud';
 import { HULL_DAMAGE } from '../data/hullDamage';
@@ -913,7 +913,8 @@ export class Game {
     // Titelbild: Blende der Regie (nur im Menü; in allen anderen Zuständen sofort klar, auch im Editor)
     const inMenu = this.state.is('menu', 'boot');
     {
-      const fade = inMenu ? Math.round(this.world.title.fade * 200) / 200 : 0;
+      // 4.9.8c-5: im Spiel dieselbe Schicht als Schwarzblende der Überfahrt im Beiboot
+      const fade = Math.round((inMenu ? this.world.title.fade : this.state.is('play') ? this.world.tenderFade : 0) * 200) / 200;
       if (fade !== this.fadeShown) { this.fadeShown = fade; this.titleFade.style.opacity = String(fade); this.titleFade.hidden = fade === 0; }
     }
     // 4.6G: Welt-Meldungen (Ereignisse, Krieg) nicht über die Studio-Bühne legen – Klasse nur beim Wechsel setzen
@@ -3818,6 +3819,7 @@ export class Game {
     if (rec) { hull = Math.max(0.05, rec.hp); releaseShip(fl, rec.fleetShipId); }
     s.ship.hull = hull;
     s.ship.tier = tier;
+    this.qaRealTier = null;   // ein echter Werft-Wechsel beendet die Prüf-Klasse (`?ship=`)
     this.world.setShip(tier, s.ship.look, s.ship.ammo, s.ship.hull, s.player.faction);
     this.applyPower();
     this.syncFleet();
@@ -6275,6 +6277,12 @@ export class Game {
     this.session++;
     this.slot = slot;
     this.save = data;
+    // 4.9.8c-5: Prüf-Schalter `?ship=<klasse>` – diese Sitzung fährt die Klasse; `writeSave` legt die eigene Klasse zurück in den Stand
+    this.qaRealTier = null;
+    if (SHIP_QA.cls) {
+      const qi = SHIP_CLASSES.findIndex((c) => c.id === SHIP_QA.cls);
+      if (qi >= 0 && qi !== data.ship.tier) { this.qaRealTier = data.ship.tier; data.ship.tier = qi; }
+    }
     this.world.leaveTitle();
     this.world.setState({ boat: data.world.boat, env: { time: data.world.time, weather: data.world.weather as WeatherId } });
     // Lebendiges Meer (Phase 4.3C): Ereignisse, Konvois und Wetterzellen aus dem Spielstand; der Zufall hängt am Spielstand (gleiche Welt nach dem Laden)
@@ -7476,11 +7484,24 @@ export class Game {
   }
 
   /** Speichert den aktuellen Spielstand. true = erfolgreich (oder nichts zu speichern). */
+  /** Echte Klasse des Spielstands, solange `?ship=` eine andere fährt (null = keine Prüf-Klasse) */
+  private qaRealTier: number | null = null;
+
+  /** Spielstand schreiben; eine Prüf-Klasse (`?ship=`) landet nie im Stand */
+  private writeSave(): boolean {
+    if (!this.save || this.slot === null) return true;
+    const real = this.qaRealTier;
+    if (real === null) return this.saves.save(this.slot, this.save);
+    const t = this.save.ship.tier;
+    this.save.ship.tier = real;
+    try { return this.saves.save(this.slot, this.save); } finally { this.save.ship.tier = t; }
+  }
+
   persist(): boolean {
     this.autosaveTimer = 0;
     if (!this.save || this.slot === null) return true;
     // 4.7A: während des Prologs steht die Welt auf der Bühne (Flaggschiff, offene See, Nacht) – nichts davon in den Spielstand
-    if (this.world.prologueRunning) return this.saves.save(this.slot, this.save);
+    if (this.world.prologueRunning) return this.writeSave();
     this.syncFleetState();
     const ws = this.world.getState();
     this.save.world = { boat: ws.boat, time: ws.env.time, weather: ws.env.weather, seaEvents: this.world.seaEvents?.snapshot() ?? null, chart: chartToSave(this.world.discovered, this.world.chartZones), mega: this.world.megaSnapshot(), kaiser: this.world.kaiserSnapshot(), factionWar: this.world.factionWarSnapshot(), warQuests: this.warQuestDir.state };
@@ -7492,7 +7513,7 @@ export class Game {
     this.save.ship.crewPools = { matrosen: sh.crew, truppen: sh.troopMax > 0 ? sh.troopHeads / sh.troopMax : 0 };
     this.save.crew.officerSlots = officerSlots(this.save.ship.tier);
     this.save.ship.ammo = sh.ammo;
-    const ok = this.saves.save(this.slot, this.save);
+    const ok = this.writeSave();
     if (!ok && !this.saveFailedShown) {
       this.saveFailedShown = true;
       this.hud.toast('Speichern fehlgeschlagen – exportiere deinen Spielstand im Menü.', 4);

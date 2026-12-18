@@ -16,6 +16,8 @@ export const BERTH = {
   keelAir: 0.2,
   /** längste Klasse am Steg (m) */
   pierMaxL: 46,
+  /** 4.9.8c-5: freie Länge an der Stegspitze (Hauptsteg von Ankerglück: Plattformen landwärts von u ≈ 30); längere Schiffe ragen mit dem Bug über die Spitze */
+  pierFree: 42,
   /** Abstand der Reede zu Stegen, Küste und Schiffen (m) */
   anchorClear: FLEET_ANCHOR_CLEAR,
   /** Reede: Suchschritte hinaus (m) und höchstens so weit über die Stegspitze */
@@ -28,9 +30,11 @@ export const BERTH = {
  * (gemessen am Modell: −1,643 m von z −17,3 bis +16, danach laufen die Steven hoch). Geprüft wird die volle Kieltiefe auf der Mittellinie und
  * `side` · W seitlich davon (die Bilge liegt flacher – sicher abgeschätzt). Liegeplätze werden längs des Stegs gesucht (Rumpf ganz längsseits, Bug an
  * der Spitze), aber nur dort, wo überall `air` m sichtbares Wasser bleiben – das schließt den Hafen-Seegang am Liegeplatz ein (gemessen 0,4 m
- * Eintauchen bei klarem Wetter).
+ * Eintauchen bei klarem Wetter). 4.9.8c-5: reicht das nirgends in der Nähe des gewünschten Platzes, darf der Platz bis `min` (0,5 m Vorgabe + 0,3 m)
+ * heruntergehen, kostet in der Suche aber `minCost` Meter Umweg – so liegt die Galeone mit 4 m Bug-Überhang statt 18 m (Hafenboden an der
+ * Westseite 2,64 m tief: 0,83 m Luft unter ihrem 1,81-m-Kiel), kleinere Klassen ändern sich nicht.
  */
-export const GM_KEEL = { bar: 0.26, flat: 0.95, side: 0.2, air: 1.0, step: 2 } as const;
+export const GM_KEEL = { bar: 0.26, flat: 0.95, side: 0.2, air: 1.0, min: 0.8, minCost: 6, step: 2 } as const;
 
 /** Tiefster Punkt des Gold-Master-Kiels unter der Wasserlinie (m) */
 export function gmKeelDepth(c: { L: number; decks: number }): number { return keelDraftOf(c) + GM_KEEL.bar; }
@@ -57,6 +61,9 @@ export type BerthMode = 'steg' | 'reede';
 export function berthModeOf(c: { L: number; decks: number }): BerthMode {
   return c.L <= BERTH.pierMaxL && keelDraftOf(c) + BERTH.keelAir <= BERTH.depthMin + 1e-9 ? 'steg' : 'reede';
 }
+
+/** 4.9.8c-5: Bug-Überhang über die Stegspitze (m): Galeone 46 m → 4 m, bis zur Fregatte 0 */
+export function bowOverhang(L: number): number { return Math.max(0, L - BERTH.pierFree); }
 
 /** Luft unter dem Kiel an der flachsten Stelle des Liegeplatzes (negativ = der Kiel stäke sichtbar im Grund) */
 export function keelAirAtPier(c: { L: number; decks: number }): number { return BERTH.depthMin - keelDraftOf(c); }
