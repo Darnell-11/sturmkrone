@@ -12,7 +12,7 @@ import { AMMO, SEA_SPEED, SHIP_CLASSES, type AmmoId, type ShipClass, type ShipLo
 import { troopCapacity } from '../../data/crewTiers';
 import { buildShip, buildShipSteps, CABIN_WINDOW, GLOW_LAMP, type ShipModel } from './shipBuilder';
 import { ensureGmProps, goldMasterHold, goldMasterRelease, gmPropsReady, peekGoldMaster } from './goldMasterModel';
-import { gmCoreNeeds, NO_COSMETICS, planCosmetics } from './cosmeticFit';
+import { cosmeticKeys, gmCoreNeeds, shipCosmeticPlan } from './cosmeticFit';
 import { fremdKey } from './shipProps';
 import { hasGoldMaster } from '../../data/shipGoldMaster';
 import { glowHub, makeEmitter } from '../../render/glow';
@@ -284,10 +284,10 @@ export class Ship {
    * Schiff in Teilschritten bauen (Phase 4.3C): das Modell entsteht über mehrere Bilder (`buildShipSteps`), das Schiff samt Szene erst im letzten Schritt.
    * So kosten Ereignis-Schiffe auf See keinen Ruckler von 50 bis 100 ms.
    */
-  static *buildSteps(scene: Scene, tier: number, look: ShipLook, faction: 'pirat' | 'marine', hullBonus = 0, hero = false, evo?: ShipEvolution, own = hero): Generator<void, Ship> {
+  static *buildSteps(scene: Scene, tier: number, look: ShipLook, faction: 'pirat' | 'marine', hullBonus = 0, hero = false, evo?: ShipEvolution, own = hero, peer = false): Generator<void, Ship> {
     const cls = SHIP_CLASSES[Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier))];
-    const model = yield* buildShipSteps(cls, look, hero, evo ? { ...evo } : neutralEvolution(), own);
-    return new Ship(scene, tier, look, faction, hullBonus, hero, evo, model, own);
+    const model = yield* buildShipSteps(cls, look, hero, evo ? { ...evo } : neutralEvolution(), own, peer);
+    return new Ship(scene, tier, look, faction, hullBonus, hero, evo, model, own, peer);
   }
 
   /**
@@ -295,16 +295,22 @@ export class Ship {
    * Fassung ihrer Props; fremde Schiffe (KI, Mitspieler, Begleiter) bekommen die Hoch-Fassung unter eigenem Schlüssel (`fremdKey`).
    */
   private readonly own: boolean;
+  /**
+   * 4.9.8c-6b: Schiff eines anderen Spielers (geteilte Welt): zeigt die Kosmetik, die ihm das Mitspieler-Budget zugeteilt hat (`look.fig/fx`
+   * setzt `MmoLive` aus der Zuteilung), immer in der Hoch-Fassung unter eigenem Schlüssel – nie KI-Schiffe
+   */
+  readonly peerCos: boolean;
 
-  constructor(private scene: Scene, tier: number, public look: ShipLook, readonly faction: 'pirat' | 'marine', hullBonus = 0, private hero = false, evo?: ShipEvolution, model?: ShipModel, own?: boolean) {
+  constructor(private scene: Scene, tier: number, public look: ShipLook, readonly faction: 'pirat' | 'marine', hullBonus = 0, private hero = false, evo?: ShipEvolution, model?: ShipModel, own?: boolean, peer = false) {
     this.own = own ?? hero;
+    this.peerCos = peer && !this.own;
     this.cls = SHIP_CLASSES[Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier))];
     if (evo) { this.evo = { ...evo }; this.evoS = evoStats(this.evo); }
     this.penTier = penTierOf(this.cls.rank, this.evo.cannonTier);
     this.entityId = mintEntityId('ship');
     this.sim = createShipSim(this.entityId, this.cls.hp + hullBonus, this.cls.hp, this.cls.crew, hero ? troopCapacity(tier) : 0);
     this.applyEvoSail();
-    this.model = model ?? buildShip(this.cls, look, hero, this.evo, this.own);
+    this.model = model ?? buildShip(this.cls, look, hero, this.evo, this.own, this.peerCos);
     scene.add(this.model.group);
     this.armFx();
     this.glowLights();
@@ -368,16 +374,16 @@ export class Ship {
     const a = peekGoldMaster(this.cls.id);
     if (!a?.props) return;
     const core = this.coreKeys();
-    const plan = planCosmetics(this.cls.id, this.own ? look : NO_COSMETICS, this.hero, core, a.props);
-    void ensureGmProps(this.cls.id, [...core, ...(plan.figProp ? [plan.figProp] : []), ...plan.carriers, ...plan.palace], plan.forceHigh);
+    const plan = shipCosmeticPlan(this.cls.id, look, this.hero, this.own, this.peerCos, core, a.props);
+    void ensureGmProps(this.cls.id, [...core, ...cosmeticKeys(plan, this.peerCos)], plan.forceHigh);
   }
   /** Sind Kern-Ausstattung und Kosmetik dieses Aussehens geladen? (Werft: Umbau erst dann, sonst stünde das Schiff kurz ohne Figur da) */
   gmPropsReadyFor(look: ShipLook = this.look): boolean {
     const a = peekGoldMaster(this.cls.id);
     if (!a?.props) return true;
     const core = this.coreKeys();
-    const plan = planCosmetics(this.cls.id, this.own ? look : NO_COSMETICS, this.hero, core, a.props);
-    return gmPropsReady(this.cls.id, [...core, ...(plan.figProp ? [plan.figProp] : []), ...plan.carriers, ...plan.palace]);
+    const plan = shipCosmeticPlan(this.cls.id, look, this.hero, this.own, this.peerCos, core, a.props);
+    return gmPropsReady(this.cls.id, [...core, ...cosmeticKeys(plan, this.peerCos)]);
   }
   /** Teile, deren Modell nach dem Bau eintraf, aufstellen (je gezeichnetem Bild; ohne Wartende kostet es nichts) */
   private lateOut: Group[] = [];
@@ -491,7 +497,7 @@ export class Ship {
     const key = Ship.modelKey(this.cls.id, this.look, this.hero, this.evo);
     const spare = Ship.spare;
     if (spare && spare.key === key) { this.model = spare.model; Ship.spare = null; }
-    else this.model = buildShip(this.cls, this.look, this.hero, this.evo, this.own);
+    else this.model = buildShip(this.cls, this.look, this.hero, this.evo, this.own, this.peerCos);
     this.scene.add(this.model.group);
     this.armFx();
     this.glowLights();

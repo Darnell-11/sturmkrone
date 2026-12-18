@@ -10,7 +10,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import draco3d from 'draco3dgltf';
 import { bowRig, bowRigInput } from '../../src/entities/ship/bowRig.ts';
-import { figureheadSeat, seatProfile, KNEE_BANDS, KNEE_DY, SLAB_D } from '../../src/entities/ship/figureheadSeat.ts';
+import { figureheadSeat, seatConsole, seatProfile, FIG_TARGET_LEN, KNEE_BANDS, KNEE_DY, SLAB_D } from '../../src/entities/ship/figureheadSeat.ts';
 import { SHIP_CLASSES } from '../../src/data/ships.ts';
 
 const CLS = ['schaluppe', 'brigg', 'korvette', 'fregatte', 'galeone', 'linienschiff', 'leviathan'];
@@ -63,15 +63,20 @@ for (const f of FIGS) {
   const { top, bottom } = chains(P.map((p) => [p[2], p[1]]));
   const slab = new Map();
   for (const p of P) {
-    const ax = Math.abs(p[0]); if (ax > 0.4) continue;
+    const ax = Math.abs(p[0]);
     const k = Math.round(p[2] / SLAB_D) + ',' + Math.round(p[1] / SLAB_D) + ',' + Math.floor(ax / SLAB_D);
     const o = slab.get(k); if (o === undefined || ax < o) slab.set(k, ax);
   }
   shapes[f] = { plate: ex.plate, sockets: ex.sockets, top, bottom, slab: [...slab].map(([k, ax]) => { const [z, y] = k.split(',').map(Number); return [z * SLAB_D, y * SLAB_D, ax]; }) };
-  if (process.env.DUMP) writeFileSync(`qa_tmp/498c6_endgame_cosmetics/shape_${f}.json`, JSON.stringify(shapes[f]));
+  if (process.env.DUMP) writeFileSync(`qa_tmp/498c6b_figureheads/shape_${f}.json`, JSON.stringify(shapes[f]));
   console.log('Figur', f, 'Punkte', P.length, 'Scheibe', slab.size);
 }
 
+/** Platte in Schiffskoordinaten: Fuß (y, z), Kopf (y, z), halbe Breite */
+function plateOf(seat, plate) {
+  const h = (plate[1] * seat.scale) / 2, c = Math.cos(seat.tilt), s = Math.sin(seat.tilt);
+  return [r4(seat.y - h * c), r4(seat.z - h * s), r4(seat.y + h * c), r4(seat.z + h * s), r4((plate[0] * seat.scale) / 2)];
+}
 const seats = { _doc: 'npx jiti tools/ships/figurehead_seats.mjs – Sitz je Klasse und Figur (Schiffskoordinaten, Platte = Ursprung der Figur)' };
 let fail = 0;
 for (const id of CLS) {
@@ -79,7 +84,7 @@ for (const id of CLS) {
   const sp = bowRig(bowRigInput(c, null)).sprit;
   // Knie: je Höhenband (KNEE_DY) und |x|-Band die vorderste Fläche
   const zMin = c.L * 0.38;
-  const pts = await surface(`public/assets/ships/${id}/${id}.glb`, 0.01, (n) => !SKIP.test(n), (A, B, C) => Math.max(A[2], B[2], C[2]) > zMin && Math.min(Math.abs(A[0]), Math.abs(B[0]), Math.abs(C[0])) < KNEE_BANDS[KNEE_BANDS.length - 1]);
+  const pts = await surface(`public/assets/ships/${id}/${id}.glb`, 0.012, (n) => !SKIP.test(n), (A, B, C) => Math.max(A[2], B[2], C[2]) > zMin && Math.min(Math.abs(A[0]), Math.abs(B[0]), Math.abs(C[0])) < KNEE_BANDS[KNEE_BANDS.length - 1]);
   let y0 = Infinity, y1 = -Infinity;
   for (const p of pts) if (Math.abs(p[0]) < KNEE_BANDS[KNEE_BANDS.length - 1]) { y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
   const ny = Math.ceil((y1 - y0) / KNEE_DY) + 1;
@@ -90,15 +95,16 @@ for (const id of CLS) {
   }
   const knee = { y0, dy: KNEE_DY, front: front.map((a) => Array.from(a, (v) => (Number.isFinite(v) ? v : null))) };
   seats[id] = {};
-  if (process.env.DUMP) writeFileSync(`qa_tmp/498c6_endgame_cosmetics/knee_${id}.json`, JSON.stringify(knee));
+  if (process.env.DUMP) writeFileSync(`qa_tmp/498c6b_figureheads/knee_${id}.json`, JSON.stringify(knee));
   for (const f of FIGS) {
-    const seat = figureheadSeat(knee, sp, c.L, shapes[f]);
+    const seat = figureheadSeat(knee, sp, c.L, shapes[f], f, FIG_TARGET_LEN[id]);
     if (!seat) { console.log(id, f, 'KEIN SITZ'); fail++; continue; }
     const pr = seatProfile(seat, shapes[f]);
-    seats[id][f] = { y: r4(seat.y), z: r4(seat.z), tilt: r4(seat.tilt), scale: r4(seat.scale), air: r4(seat.air), pen: r4(seat.pen), sprit: r4(seat.sprit), low: r4(seat.low), knee: r4(seat.knee),
-      front: r4(pr.front), top: r4(pr.top), profile: pr.profile.map((p) => [r4(p.z), r4(p.y)]) };
-    console.log(id.padEnd(12), f.padEnd(16), 's', seat.scale.toFixed(2), 'y', seat.y.toFixed(2), 'z', seat.z.toFixed(2), 'Neigung', (seat.tilt * 57.2958).toFixed(1) + '°',
-      'Luft', (seat.air * 100).toFixed(1), 'ein', (seat.pen * 100).toFixed(1), 'cm Knie-Abstand', (seat.knee * 100).toFixed(1), 'cm Spriet', seat.sprit.toFixed(2), 'unten', seat.low.toFixed(2));
+    seats[id][f] = { y: r4(seat.y), z: r4(seat.z), tilt: r4(seat.tilt), scale: r4(seat.scale), sprit: r4(seat.sprit), low: r4(seat.low), hull: r4(seat.hull),
+      top: r4(seat.top), free: r4(seat.free), fill: r4(seat.fill), len: r4(seat.len), target: seat.target, depth: r4(seat.depth),
+      front: r4(pr.front), profile: pr.profile.map((p) => [r4(p.z), r4(p.y)]), con: seatConsole(knee, seat, shapes[f]), pl: plateOf(seat, shapes[f].plate) };
+    console.log(id.padEnd(12), f.padEnd(16), 's', seat.scale.toFixed(2), 'y', seat.y.toFixed(2), 'z', seat.z.toFixed(2), 'Neigung', (-seat.tilt * 57.2958).toFixed(1) + '° hoch',
+      'Länge', seat.len.toFixed(2), '/', seat.target, 'Füllung', (seat.fill * 100).toFixed(0) + '%', 'Spriet', seat.sprit.toFixed(2), 'unten', seat.low.toFixed(2), 'Bug', (seat.hull * 100).toFixed(1) + 'cm', 'Konsole', seat.depth.toFixed(2));
   }
 }
 writeFileSync('src/data/gm/figurehead_seats.json', JSON.stringify(seats));

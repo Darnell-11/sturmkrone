@@ -25,6 +25,8 @@ import type { HandPoseId } from '../data/characterRig';
 import { castClipAt, type RemoteCast } from './remoteActionStage';
 import { SABRE_ULT } from '../graphics/endgameDirector';
 import { SABRE_TUNING } from '../data/sabreForms';
+import { profileCosmetics } from '../data/shipCosmetics';
+import { grantLook, NO_PEER_GRANT, PEER_COSMETICS, peerGrantKey, planPeerCosmetics, type PeerCosGrant, type PeerCosPlan, type PeerCosRequest } from '../entities/ship/peerCosmetics';
 
 /** Was die Mitspieler-Darstellung von der Seewelt braucht */
 export interface MmoLiveHost {
@@ -93,7 +95,11 @@ interface RigSlot {
   handL: HandPoseId | null;
 }
 
-interface ShipSlot { id: string; e: EnemyShip | null; pending: boolean; gone: number; tier: number; team: string }
+interface ShipSlot {
+  id: string; e: EnemyShip | null; pending: boolean; gone: number; tier: number; team: string;
+  /** 4.9.8c-6b: Zuteilung, mit der das Schiff gebaut ist (`peerGrantKey`), und Abstand zum Betrachter */
+  cos: string; dist: number;
+}
 
 const _v = { x: 0, z: 0 };
 const _me = { x: 0, z: 0 };
@@ -106,16 +112,16 @@ const _cand: number[] = [];
 const _candD: number[] = [];
 
 /** Schiffsaussehen eines Mitspielers: Farben aus seinem Startwert, Wappen seines Teams */
-export function remoteShipLook(p: PlayerProfile): ShipLook {
+export function remoteShipLook(p: PlayerProfile, grant: PeerCosGrant = NO_PEER_GRANT): ShipLook {
   const look = DEFAULT_SHIP_LOOK('pirat');
   const k = Math.abs(p.look | 0);
   look.hull = HULL_COLORS[(k * 3 + 1) % HULL_COLORS.length];
   look.sail = SAIL_COLORS[(k * 5) % SAIL_COLORS.length];
   look.flagColor = ['#1E1A20', '#7A1F1A', '#14284A', '#2F4A3A'][k % 4];
   if (p.team) look.power = p.team as FactionId;
-  // 4.9.8c-6: die Endgame-Kosmetik des Mitspielers steht im Steckbrief (`profileCosmetics`), sein Schiff zeigt sie hier aber nicht: im Speicher
-  // liegt nur die ausgerüstete Galionsfigur des eigenen Schiffs samt ihren Effekt-Trägern (fremde Schiffe bauen ohne Kosmetik, `Ship.own`)
-  return look;
+  // 4.9.8c-6b: die Endgame-Kosmetik des Mitspielers steht im Steckbrief (`profileCosmetics`); sein Schiff zeigt davon, was ihm das
+  // Mitspieler-Budget zugeteilt hat (`planPeerCosmetics`: höchstens 4 Schiffe, 25 MB, Hoch-Fassung unter `<id>~m`)
+  return Object.assign(look, grantLook(grant));
 }
 
 export class MmoLive {
@@ -127,7 +133,10 @@ export class MmoLive {
   readonly targets: RemoteTarget[] = [];
   private readonly targetPool: RemoteTarget[] = [];
   /** Zahlen für Prüfungen */
-  readonly stats = { rigs: 0, shown: 0, ships: 0, riders: 0, built: 0, dressed: 0 };
+  readonly stats = { rigs: 0, shown: 0, ships: 0, riders: 0, built: 0, dressed: 0, cosShips: 0, cosBytes: 0, cosRebuilds: 0 };
+  /** 4.9.8c-6b: Mitspieler-Kosmetik – letzte Zuteilung und Zeit bis zur nächsten Planung */
+  private cosPlan: PeerCosPlan | null = null;
+  private cosT = 0;
   private dressT = 0;
 
   constructor(private readonly host: MmoLiveHost, readonly client: MmoClient) {}
@@ -183,27 +192,52 @@ export class MmoLive {
   // Schiffe
   // ---------------------------------------------------------------------------------------------------------------
 
+  /** 4.9.8c-6b: Wünsche aller sichtbaren Mitspieler-Schiffe an das Mitspieler-Budget (Abstand zum Betrachter, LRU-Halten für schon ausgestattete) */
+  private planCos(): PeerCosPlan {
+    const reqs: PeerCosRequest[] = [];
+    for (const s of this.shipList) {
+      if (s.gone > 0) continue;
+      const r = this.client.remotes.get(s.id);
+      if (!r) continue;
+      reqs.push({ id: s.id, dist: s.dist, look: profileCosmetics(r.profile), held: s.cos !== '||' && !!s.e });
+    }
+    const plan = planPeerCosmetics(reqs);
+    this.stats.cosShips = plan.ships;
+    this.stats.cosBytes = plan.bytes;
+    return plan;
+  }
+
   private updateShips(dt: number) {
     const nav = this.host.naval();
     if (!nav) return;
     this.host.viewer(_v);
     let count = 0;
+    // 4.9.8c-6b: Zuteilung der Mitspieler-Kosmetik je `replanS` neu (nach Nähe, LRU-Halten); höchstens ein Umbau je Planung
+    this.cosT -= dt;
+    let replan = false;
+    if (this.cosT <= 0) { this.cosT = PEER_COSMETICS.replanS; this.cosPlan = this.planCos(); replan = true; }
+    let rebuilt = false;
     for (const r of this.client.list) {
       let slot = this.ships.get(r.id);
       const reach = slot?.e ? MMO.shipHide : MMO.shipShow;
-      const wantShip = r.live && r.last.dom === 'sea' && !r.last.ride && Math.hypot(r.view.x - _v.x, r.view.z - _v.z) <= reach;
+      const dist = Math.hypot(r.view.x - _v.x, r.view.z - _v.z);
+      if (slot) slot.dist = dist;
+      const wantShip = r.live && r.last.dom === 'sea' && !r.last.ride && dist <= reach;
       if (!wantShip) { if (slot) slot.gone += dt; continue; }
       if (count >= MMO.shipPool) continue;
       count++;
-      if (!slot) { slot = { id: r.id, e: null, pending: false, gone: 0, tier: r.profile.shipTier, team: r.profile.team }; this.ships.set(r.id, slot); this.shipList.push(slot); }
+      if (!slot) { slot = { id: r.id, e: null, pending: false, gone: 0, tier: r.profile.shipTier, team: r.profile.team, cos: '||', dist: 0 }; this.ships.set(r.id, slot); this.shipList.push(slot); }
       slot.gone = 0;
       if (slot.e && !nav.enemies.includes(slot.e)) slot.e = null;
       // neues Schiff (oder anderes Team/Schiff): über die Warteschlange bauen
       if (slot.e && (slot.tier !== r.profile.shipTier || slot.team !== r.profile.team)) { nav.removeEventShip(slot.e); slot.e = null; }
+      // 4.9.8c-6b: andere Zuteilung (Figur/Effekt gewechselt, Platz im Budget frei geworden oder an ein näheres Schiff gegangen): neu bauen
+      const grant = this.cosPlan?.grants.get(r.id) ?? NO_PEER_GRANT;
+      if (slot.e && replan && !rebuilt && peerGrantKey(grant) !== slot.cos) { nav.removeEventShip(slot.e); slot.e = null; rebuilt = true; this.stats.cosRebuilds++; }
       if (!slot.e && !slot.pending) {
-        slot.pending = true; slot.tier = r.profile.shipTier; slot.team = r.profile.team;
+        slot.pending = true; slot.tier = r.profile.shipTier; slot.team = r.profile.team; slot.cos = peerGrantKey(grant);
         const s = slot, id = r.id;
-        nav.queuePeer(r.view.x, r.view.z, r.view.hdg, Math.max(0, Math.min(SHIP_CLASSES.length - 1, r.profile.shipTier)), remoteShipLook(r.profile), r.profile.name, [], (e) => {
+        nav.queuePeer(r.view.x, r.view.z, r.view.hdg, Math.max(0, Math.min(SHIP_CLASSES.length - 1, r.profile.shipTier)), remoteShipLook(r.profile, grant), r.profile.name, [], (e) => {
           s.pending = false;
           if (this.ships.get(id) !== s) { nav.removeEventShip(e); return; }
           s.e = e;

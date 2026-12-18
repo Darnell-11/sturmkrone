@@ -150,12 +150,14 @@ const loaded = new Map<string, GoldMasterAsset>();
 const pending = new Set<string>();
 const failed = new Set<string>();
 /** Prüfwerte (Konsole: `goldMasterStats`) */
-export const goldMasterStats = { requests: 0, loads: 0, rejected: 0, failed: 0, lastMs: 0, bytes: 0, kitBytes: 0, fremdBytes: 0, kitLoads: 0, variants: 0 };
+export const goldMasterStats = { requests: 0, loads: 0, rejected: 0, failed: 0, lastMs: 0, bytes: 0, kitBytes: 0, fremdBytes: 0, peerBytes: 0, kitLoads: 0, variants: 0 };
 const kitRefs = new Map<string, number>();
 const kitTier = (t: QualityTier): 'ultra' | 'high' => (t === 'ultra' ? 'ultra' : 'high');
 export const gmKitKey = (t: QualityTier) => `ship:kit:${kitTier(t)}`;
 /** 4.9.8c-6: Pool-Eintrag der Fremd-Fassungen (Hoch-Modelle fremder Schiffe unter Kino Ultra, `fremdKey`): getrennt vom Kit des eigenen Schiffs */
 export const gmFremdKey = (t: QualityTier) => `ship:fremd:${kitTier(t)}`;
+/** 4.9.8c-6b: Pool-Eintrag der Mitspieler-Kosmetik (`<id>~m`, Deckel `PEER_COSMETICS.capBytes`): getrennt vom eigenen Schiffs-Pool */
+export const gmPeerKey = (t: QualityTier) => `ship:mmo:${kitTier(t)}`;
 /** Geladene Klassen und Kit-Zähler (Prüfungen: LRU-Stresstest) */
 export function goldMasterPoolInfo(): { classes: string[]; kits: Record<string, number> } {
   return { classes: pool ? pool.loaded() : [], kits: Object.fromEntries(kitRefs) };
@@ -382,6 +384,7 @@ async function loadKit(tier: 'ultra' | 'high'): Promise<GmKit> {
   if (props) props.onChange = () => syncKitBytes(kit);
   // Fremd-Fassungen zählen in einem eigenen, festgehaltenen Pool-Eintrag (Größe führt `syncKitBytes` nach)
   if (props) void assetPool.get(gmFremdKey(tier), () => Promise.resolve(true), { scope: 'ship:fremd', pin: true, bytes: () => props.fremdBytes });
+  if (props) void assetPool.get(gmPeerKey(tier), () => Promise.resolve(true), { scope: 'ship:mmo', pin: true, bytes: () => props.peerBytes });
   return kit;
 }
 
@@ -394,6 +397,9 @@ function syncKitBytes(kit: GmKit) {
   const fb = kit.props ? kit.props.fremdBytes : 0;
   assetPool.resize(gmFremdKey(kit.tier), fb);
   goldMasterStats.fremdBytes = fb;
+  const pb = kit.props ? kit.props.peerBytes : 0;
+  assetPool.resize(gmPeerKey(kit.tier), pb);
+  goldMasterStats.peerBytes = pb;
 }
 
 function disposeKit(k: GmKit) {
@@ -401,6 +407,7 @@ function disposeKit(k: GmKit) {
   releaseOwned({ mats: Object.values(k.mats), textures: k.textures });
   if (k.props) disposeShipProps(k.props);
   assetPool.resize(gmFremdKey(k.tier), 0);
+  assetPool.resize(gmPeerKey(k.tier), 0);
 }
 
 /**

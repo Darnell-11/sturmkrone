@@ -35,16 +35,25 @@ export const PROP_BYTES = propBytesJson as unknown as Record<string, PropBytes>;
  */
 export const FREMD = '~h';
 export const isFremd = (id: string) => id.endsWith(FREMD);
-/** Modell-Kennung ohne Fremd-Zusatz */
-export const propBase = (id: string) => (isFremd(id) ? id.slice(0, -FREMD.length) : id);
+/**
+ * 4.9.8c-6b: Mitspieler-Fassung. Galionsfigur und Effekt-Träger fremder SPIELER-Schiffe (nie KI) kommen immer in der Hoch-Fassung unter eigenem
+ * Schlüssel (`<id>~m`) und zählen in einem eigenen Budget (`peerBytes`, Pool-Bereich `ship:mmo`, Deckel `PEER_COSMETICS` in peerCosmetics.ts) –
+ * nie im Schiffs-Pool des eigenen Schiffs.
+ */
+export const MITSPIELER = '~m';
+export const isPeerProp = (id: string) => id.endsWith(MITSPIELER);
+/** Schlüssel der Mitspieler-Fassung */
+export const peerPropKey = (id: string) => (isPeerProp(id) ? id : propBase(id) + MITSPIELER);
+/** Modell-Kennung ohne Fremd- oder Mitspieler-Zusatz */
+export const propBase = (id: string) => (isFremd(id) ? id.slice(0, -FREMD.length) : isPeerProp(id) ? id.slice(0, -MITSPIELER.length) : id);
 /** Schlüssel eines Props für ein Schiff: eigenes Schiff (und Werft-Vorschau) oder Stufe unter Ultra = Kennung, sonst die Fremd-Fassung */
 export function fremdKey(id: string, own: boolean, tier: QualityTier): string {
-  return own || tier !== 'ultra' || isFremd(id) || (BASE_PROP_IDS as readonly string[]).includes(id) ? id : id + FREMD;
+  return own || tier !== 'ultra' || isFremd(id) || isPeerProp(id) || (BASE_PROP_IDS as readonly string[]).includes(id) ? id : id + FREMD;
 }
 
 /** Bytes eines Props in dieser Fassung (unbekannt: Schätzwert, Figur oder Prop) */
 export function propBytesOf(id: string, ultra: boolean): number {
-  if (isFremd(id)) { id = propBase(id); ultra = false; }
+  if (isFremd(id) || isPeerProp(id)) { id = propBase(id); ultra = false; }
   const e = PROP_BYTES[id];
   if (e) return ultra ? e.ultra : e.high;
   return (id.startsWith('figurehead_') ? (ultra ? 29.1 : 8.0) : (ultra ? 6.5 : 2.5)) * 1048576;
@@ -121,6 +130,8 @@ export interface ShipPropSet {
   bytes: number;
   /** 4.9.8c-6: Summe der geladenen Fremd-Fassungen (`<id>~h`, Hoch-Modelle fremder Schiffe unter Kino Ultra) */
   fremdBytes: number;
+  /** 4.9.8c-6b: Summe der geladenen Mitspieler-Fassungen (`<id>~m`: Galionsfiguren und Effekt-Träger fremder Spieler-Schiffe) */
+  peerBytes: number;
   /** Ladevorgänge und Entsorgungen (Prüfungen, Leaktest) */
   stats: { loads: number; frees: number; failed: number };
   disposed: boolean;
@@ -134,7 +145,7 @@ const BASE = `${import.meta.env.BASE_URL}assets/ships/`;
 
 /** Datei eines Modells (Figuren in `cosmetics/`, alles andere in `props/`); `forceHigh`: die kleinere Fassung auch unter Kino Ultra */
 export function propFile(id: string, tier: QualityTier, forceHigh = false): string {
-  if (isFremd(id)) { id = propBase(id); forceHigh = true; }
+  if (isFremd(id) || isPeerProp(id)) { id = propBase(id); forceHigh = true; }
   const t = tier === 'ultra' && !forceHigh ? 'ultra' : 'high';
   return `${BASE}${id.startsWith('figurehead_') ? 'cosmetics' : 'props'}/${id}_${t}.glb`;
 }
@@ -224,7 +235,7 @@ async function loadOne(id: string, set: ShipPropSet, forceHigh: boolean) {
   set.info.set(id, info);
   set.tris.set(id, Math.round(tris));
   set.res.set(id, r);
-  if (isFremd(id)) set.fremdBytes += r.bytes; else set.bytes += r.bytes;
+  if (isFremd(id)) set.fremdBytes += r.bytes; else if (isPeerProp(id)) set.peerBytes += r.bytes; else set.bytes += r.bytes;
   set.stats.loads++;
   set.onChange?.(set);
 }
@@ -234,7 +245,7 @@ function freeRes(r: PropRes) { releaseOwned(r); }
 
 /** Leerer Satz einer Grafikstufe */
 export function emptyPropSet(tier: QualityTier): ShipPropSet {
-  return { tier, tpl: new Map(), info: new Map(), tris: new Map(), res: new Map(), loading: new Map(), users: new Map(), bytes: 0, fremdBytes: 0, stats: { loads: 0, frees: 0, failed: 0 }, disposed: false, askedAt: new Map() };
+  return { tier, tpl: new Map(), info: new Map(), tris: new Map(), res: new Map(), loading: new Map(), users: new Map(), bytes: 0, fremdBytes: 0, peerBytes: 0, stats: { loads: 0, frees: 0, failed: 0 }, disposed: false, askedAt: new Map() };
 }
 
 /** Grundausstattung einer Grafikstufe laden (parallel); Fehler einzelner Modelle bleiben stumm (der Schiffsbauer greift dann auf die alte Form zurück) */
@@ -347,7 +358,7 @@ export function freeProp(set: ShipPropSet, id: string): boolean {
   set.tpl.delete(id);
   set.info.delete(id);
   set.tris.delete(id);
-  if (isFremd(id)) set.fremdBytes -= r.bytes; else set.bytes -= r.bytes;
+  if (isFremd(id)) set.fremdBytes -= r.bytes; else if (isPeerProp(id)) set.peerBytes -= r.bytes; else set.bytes -= r.bytes;
   set.stats.frees++;
   set.onChange?.(set);
   return true;
@@ -392,4 +403,5 @@ export function disposeShipProps(set: ShipPropSet) {
   set.users.clear();
   set.bytes = 0;
   set.fremdBytes = 0;
+  set.peerBytes = 0;
 }

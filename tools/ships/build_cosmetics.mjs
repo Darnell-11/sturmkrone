@@ -16,18 +16,54 @@ import { optimizeGlb } from './optimize_glb.mjs';
 const SOCKETS = JSON.parse(readFileSync('tools/ships/cosmetic_sockets.json', 'utf-8'));
 
 /**
- * Zweiton-Mythic-Gold: die Meshy-Gold-Fassung ist überwiegend geschwärztes Metall mit goldenen Graten (mittlere Albedo ≈ 21 %) – im Spiel wirkt sie
- * als Metall fast schwarz. Die Farbkarte wird nach Helligkeit auf zwei Goldtöne gelegt: Tiefen = rötliches Altgold, Grate = helles Gelbgold;
- * die Helligkeit bleibt als Zeichnung erhalten (Tiefen angehoben). Nur Textur, gleiche Auflösung, kein neues Material.
+ * Zweiton-Mythic-Gold (4.9.8c-6b, strahlender als 4.9.8c-6): die Meshy-Gold-Fassung ist überwiegend geschwärztes Metall mit goldenen Graten
+ * (mittlere Albedo ≈ 21 %) – als Metall wirkt sie fast schwarz, die erste Fassung (zwei Töne, Mittel ≈ 28 %) noch dunkelbraun. Die Farbkarte
+ * wird nach Helligkeit auf drei Goldtöne gelegt: Tiefen = dunkles Altgold (Kontrast bleibt), Flächen = sattes warmes Gold, Grate = helles
+ * Gelbgold; die Rampe ist zu den Flächen hin gestaucht (`GOLD_BIAS`), damit die erhabenen Teile golden strahlen. Nur Textur, gleiche Auflösung.
+ * Die Töne liegen bewusst rötlicher als „Gold auf Papier“: Metall spiegelt den blauen Himmel mit seiner Albedo, eine gelbe Albedo wirkt im
+ * Spiel darum oliv (gemessen Farbton 53 – 60°); mit diesen Tönen landet das Bild bei Tag bei einem warmen Gold.
  */
-const GOLD_DARK = [0.64, 0.39, 0.14], GOLD_BRIGHT = [1.0, 0.8, 0.42];
+const GOLD_DARK = [0.40, 0.22, 0.05], GOLD_MID = [0.92, 0.60, 0.16], GOLD_BRIGHT = [1.0, 0.80, 0.36];
+const GOLD_LO = 0.07, GOLD_SPAN = 0.3, GOLD_BIAS = 0.6;
 export async function gradeGold(png) {
   const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const out = Buffer.alloc(data.length);
   for (let i = 0; i < data.length; i += 3) {
     const L = (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
-    const t = Math.min(1, Math.max(0, (L - 0.08) / 0.47)), s = t * t * (3 - 2 * t), f = 0.4 + 0.9 * Math.pow(L, 0.85);
-    for (let c = 0; c < 3; c++) out[i + c] = Math.round(Math.min(1, (GOLD_DARK[c] + (GOLD_BRIGHT[c] - GOLD_DARK[c]) * s) * f) * 255);
+    const t = Math.min(1, Math.max(0, (L - GOLD_LO) / GOLD_SPAN)), s = Math.pow(t * t * (3 - 2 * t), GOLD_BIAS);
+    for (let c = 0; c < 3; c++) {
+      const v = s < 0.5 ? GOLD_DARK[c] + (GOLD_MID[c] - GOLD_DARK[c]) * (s / 0.5) : GOLD_MID[c] + (GOLD_BRIGHT[c] - GOLD_MID[c]) * ((s - 0.5) / 0.5);
+      out[i + c] = Math.round(Math.min(1, v) * 255);
+    }
+  }
+  return sharp(out, { raw: { width: info.width, height: info.height, channels: 3 } }).png().toBuffer();
+}
+
+/** Gold-Rauheit 0,24 – 0,32 (Grün der ORM-Karte, glatt auf den Graten, rauer in den Tiefen), Metall voll (Blau; im Spiel fest 0,92) */
+const GOLD_ROUGH = [0.24, 0.32], GOLD_ROUGH_SRC = [0.26, 0.48];
+export async function goldOrm(png) {
+  const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const out = Buffer.from(data);
+  for (let i = 0; i < data.length; i += 3) {
+    const g = Math.min(1, Math.max(0, (data[i + 1] / 255 - GOLD_ROUGH_SRC[0]) / (GOLD_ROUGH_SRC[1] - GOLD_ROUGH_SRC[0])));
+    out[i + 1] = Math.round((GOLD_ROUGH[0] + (GOLD_ROUGH[1] - GOLD_ROUGH[0]) * g) * 255);
+    out[i + 2] = 255;
+  }
+  return sharp(out, { raw: { width: info.width, height: info.height, channels: 3 } }).png().toBuffer();
+}
+
+/**
+ * Basis-Figuren (4.9.8c-6b): Kanten-Lesbarkeit gegen den dunklen Stufe-5-Rumpf – Flächen und Grate werden um bis zu 22 % aufgehellt, die tiefsten
+ * Vertiefungen bleiben (lokaler Kontrast steigt, die Silhouette löst sich vom schwarzen Knie). Farbton bleibt.
+ */
+const BASE_LIFT = 0.22, BASE_KEEP = [0.04, 0.14];
+export async function gradeBase(png) {
+  const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const out = Buffer.alloc(data.length);
+  for (let i = 0; i < data.length; i += 3) {
+    const L = (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+    const t = Math.min(1, Math.max(0, (L - BASE_KEEP[0]) / (BASE_KEEP[1] - BASE_KEEP[0]))), m = 1 + BASE_LIFT * t * t * (3 - 2 * t);
+    for (let c = 0; c < 3; c++) out[i + c] = Math.min(255, Math.round(data[i + c] * m));
   }
   return sharp(out, { raw: { width: info.width, height: info.height, channels: 3 } }).png().toBuffer();
 }
@@ -47,9 +83,21 @@ async function prepare(input, output, name) {
     const n0 = doc.getRoot().listScenes()[0].listChildren()[0];
     n0.setExtras({ ...n0.getExtras(), sockets: s });
     if (fig[2]) {
-      const gold = mats.find((m) => m.getName() === 'pm_gold')?.getBaseColorTexture();
+      const gm = mats.find((m) => m.getName() === 'pm_gold');
+      const gold = gm?.getBaseColorTexture();
       const img = gold?.getImage();
       if (gold && img) { gold.setImage(await gradeGold(Buffer.from(img))); gold.setMimeType('image/png'); }
+      const o = gm?.getMetallicRoughnessTexture(), oi = o?.getImage();
+      if (o && oi) { o.setImage(await goldOrm(Buffer.from(oi))); o.setMimeType('image/png'); }
+      gm?.setRoughnessFactor(1).setMetallicFactor(0.92);
+    } else {
+      const seen = new Set();
+      for (const m of mats) {
+        const tx = m.getBaseColorTexture(), img = tx?.getImage();
+        if (!tx || !img || seen.has(tx)) continue;
+        seen.add(tx);
+        tx.setImage(await gradeBase(Buffer.from(img))); tx.setMimeType('image/png');
+      }
     }
   }
   await doc.transform(prune());

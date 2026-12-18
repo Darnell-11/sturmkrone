@@ -62,7 +62,7 @@ import { holeSockets, lowerDeckFloorOf, lowerDeckLayout, STAIR_RUN, type LowerDe
 import { bilgeMaterial } from '../../world/fountain';
 import { buildBilgeOnly, buildTestInterior, hatchSpot, lowerPillars, TEST_HULL, type TestHullView } from './testHull';
 import { gmBulwarkInner, gmOuterTop, gmRailY, gmUpperX, goldMasterLayout, hasGoldMaster } from '../../data/shipGoldMaster';
-import { peekGoldMaster } from './goldMasterModel';
+import { peekGoldMaster, zoneTints } from './goldMasterModel';
 import { GM_LID_OPEN, GM_LOD, lidKey, placeGoldMaster } from './goldMasterShip';
 import { fitCabinProps, fitGoldMaster, gmMounts, type GmFitout } from './gmFitout';
 import { gmOpenPorts } from '../../data/shipEvoLook';
@@ -378,8 +378,8 @@ class Occ {
 }
 
 /** Baut ein Schiff einer Klasse im eigenen Look. Bug zeigt nach +Z. */
-export function buildShip(c: ShipClass, look: ShipLook, hero = false, evo: ShipEvolution = neutralEvolution(), own = hero): ShipModel {
-  const it = buildShipSteps(c, look, hero, evo, own);
+export function buildShip(c: ShipClass, look: ShipLook, hero = false, evo: ShipEvolution = neutralEvolution(), own = hero, peer = false): ShipModel {
+  const it = buildShipSteps(c, look, hero, evo, own, peer);
   for (;;) { const r = it.next(); if (r.done) return r.value; }
 }
 
@@ -407,7 +407,7 @@ export function shipDeckKit() {
   return deckKitCache;
 }
 
-export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo: ShipEvolution = neutralEvolution(), own = hero): Generator<void, ShipModel> {
+export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo: ShipEvolution = neutralEvolution(), own = hero, peer = false): Generator<void, ShipModel> {
   // Der Bau läuft rein aus (Klasse, Aussehen, Ausbaustufen): alle Anbauten kommen aus dem deterministischen Plan (data/shipVisuals.ts)
   const vis = shipVisual(c, evo);
   // je Schiff eigene Grundrissform (die Funktion lebt in den Hüllen von halfWidth und Kollision weiter)
@@ -512,8 +512,11 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   // 4.9.8c-6: Kern-Ausstattung (Kanonen der Stufe, Wappen, Kajütenmöbel) und Endgame-Kosmetik auf Abruf; fehlende Modelle hängt das Schiff
   // nach (`Ship.pumpLateProps`), Platz, Hindernisse und Mündungen stehen sofort
   const gmCore = gfit ? gmCoreNeeds(c.id, evo).map(gfit.key) : [];
-  // Endgame-Kosmetik nur am Schiff des Spielers (Vorgabe: im Speicher liegt nur die ausgerüstete Galionsfigur samt ihren Effekt-Trägern)
-  const cosmetic: ShipCosmetic | null = gfit && gmp ? fitCosmetics(gfit, c.id, own ? look : NO_COSMETICS, hero, gmCore, group, gmp.near) : null;
+  // Endgame-Kosmetik nur am Schiff des Spielers (Vorgabe: im Speicher liegt nur die ausgerüstete Galionsfigur samt ihren Effekt-Trägern); 4.9.8c-6b:
+  // Mitspieler-Schiffe (`peer`) zeigen die Auswahl, die ihnen das Mitspieler-Budget zugeteilt hat (Hoch-Fassung `<id>~m`), KI-Schiffe nie
+  // 4.9.8c-6b: Galions-Schegg aus den Kit-Materialien des Rumpfs (gm_wood/gm_gold, Anstrich der Rumpf-Stufe)
+  const conKit = gmAsset && gmAsset.mats.gm_wood && gmAsset.mats.gm_gold ? { wood: gmAsset.mats.gm_wood, gold: gmAsset.mats.gm_gold, tints: zoneTints(look, evo.hullTier), hullTier: evo.hullTier } : null;
+  const cosmetic: ShipCosmetic | null = gfit && gmp ? fitCosmetics(gfit, c.id, own || peer ? look : NO_COSMETICS, hero, gmCore, group, gmp.near, conKit, peer && !own) : null;
   if (gfit) for (const b of gfit.blockers) block(b.cx, b.cz, b.hx, b.hz);
   const gold = toon({ color: '#E3B04B', spec: 0.9, forge: 'messing' });
   // Anbauten der Rumpf-Stufe (Flickbretter, Eisenbänder, Panzergürtel, Rammsporn): sitzen über `hullSideX` bündig auf der Bordwand, ohne Blocker und Reling zu berühren

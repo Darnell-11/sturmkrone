@@ -278,8 +278,12 @@ export class BreachView {
  * UV-Abbildung des Gold-Master-Trim-Satzes (Streifen aus tools/blender/gm_trim_strips.json). Die Streifen stehen dort in Blender-Zählung (v von unten);
  * glTF und die Textur im Spiel (`flipY = false`) zählen von oben: v = 1 − v_Blender (sonst liest man den Spiegel-Streifen, z. B. Gold-Schnitzerei statt Planke).
  */
-const TRIM = { hull: { v0: 0.604736, v1: 0.771484, ppm: 910.22, px: 683 }, plain: { v0: 0.019775, v1: 0.06665, ppm: 910, px: 192 }, iron: { v0: 0.473389, v1: 0.598389, ppm: 1024, px: 512 } } as const;
-export function gmTrimUv(kind: 'hull' | 'plain' | 'iron', um: number, a: number): [number, number] {
+const TRIM = {
+  hull: { v0: 0.604736, v1: 0.771484, ppm: 910.22, px: 683 }, plain: { v0: 0.019775, v1: 0.06665, ppm: 910, px: 192 }, iron: { v0: 0.473389, v1: 0.598389, ppm: 1024, px: 512 },
+  // 4.9.8c-6b: Schnitz-Ranke (Schnitzbrett am Galionsknie; Galions-Schegg unter den Endgame-Figuren)
+  carve: { v0: 0.288818, v1: 0.413818, ppm: 1024, px: 512 },
+} as const;
+export function gmTrimUv(kind: keyof typeof TRIM, um: number, a: number): [number, number] {
   const st = TRIM[kind], eps = 0.6 / st.px, aa = Math.min(1, Math.max(0, a));
   return [(um * st.ppm) / 4096, 1 - (st.v0 + (st.v1 - st.v0) * (eps + aa * (1 - 2 * eps)))];
 }

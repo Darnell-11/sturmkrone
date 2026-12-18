@@ -1,5 +1,35 @@
 # Was ist neu
 
+## 4.9.8c-6b – Galionsfiguren mächtiger und in strahlendem Gold, Mitspieler zeigen Figur und Flammen (18.12.2026, Menü-Version 4.9.8c)
+
+Zwei Nachbesserungen an der Endgame-Kosmetik, ohne einen einzigen Meshy- oder ElevenLabs-Credit. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert.
+
+**Galionsfiguren größer, tiefer, stolz nach vorn**
+- Die Figur sitzt jetzt tiefer und weiter vorn an der Spitze des Vorstevens statt dicht unter dem Bugspriet.
+- Sie füllt 64 – 75 % der freien Höhe zwischen Wasserlinie und Bugspriet.
+- Die Neigung wird je Figur und Klasse gelöst: die Nase zeigt 5 – 12° aufwärts, die Eiserne Walküre steht aufrecht und lehnt sich 20 – 21° vor. Keine Figur hängt mehr zum Wasser.
+- Ein Galions-Schegg aus Rumpfholz mit Goldkante trägt die Figur und schließt die Lücke zum Vorsteven (gleiche Materialien wie der Rumpf, kein neues Material).
+- Geprüft an allen 49 Paaren aus Klasse und Figur, Dreieck für Dreieck: 0 Berührungen mit Anker, Bordwand, Bugspriet oder Vorsteven, mindestens 17,2 cm Luft zum Bugspriet, der tiefste Punkt bleibt mindestens 0,75 m über der Wasserlinie.
+- Ehrlich: die Ziel-Längen werden nur auf den kleinen Klassen erreicht (Schaluppe 1,7 – 2,2 m von 2,2 m). Auf den großen Klassen begrenzen die Obergrenze von 75 % Füllung und die 15 cm Bugspriet-Luft die Figur (Fregatte 2,6 – 3,6 m statt 4,2 m, Leviathan 3,8 – 5,2 m statt 7,8 m).
+
+**Zweiton-Gold und Basis-Figuren**
+- Die sieben Gold-Fassungen haben drei warme Goldtöne statt zwei: dunkles Altgold in den Tiefen, sattes Gold auf den Flächen, helles Gelbgold auf den Graten.
+- Metall 0,92, Rauheit 0,24 – 0,32; die dunklen Vertiefungen bleiben als Kontrast.
+- Die Basis-Figuren sind auf Flächen und Graten bis zu 22 % heller, damit sie sich vom dunklen Stufe-5-Rumpf lösen.
+
+**Mitspieler zeigen ihre Figur und ihren Effekt**
+- Fremde Mitspieler-Schiffe tragen wieder ihre Galionsfigur samt Gold-Fassung und ihren Schiffs-Effekt, immer in der schlanken Hoch-Fassung (1K).
+- Dafür gibt es ein eigenes, kleines Budget: höchstens vier fremde Schiffe gleichzeitig, zusammen höchstens 25 MB, die nächsten zuerst, bis 900 m. Wer das Budget verliert oder davonfährt, gibt seine Modelle sauber frei.
+- Ein Mitspieler mit Gold-Figur und Höllenfeuer belegt 14,4 MB. Vier Schiffe passen nur dann ins Budget, wenn sie Modelle teilen; sonst zeigt das Spiel die nächsten, die hineinpassen.
+- Der eigene Schiffs-Pool bleibt unberührt: Hoch 105,8 MB (≤ 120), Kino Ultra 341,2 MB (≤ 350).
+- KI-Schiffe tragen weiterhin keine Spieler-Kosmetik.
+
+**Messungen (frisches Browser-Profil, A/B gegen 4.9.8c-6)**
+- Programme Hoch 86 / 97 / 108 → 109, Ultra 88 / 99 / 111 → 112, Orkan 114, wie im Altstand.
+- VRAM Hoch 5 584 MB (vorher 5 587), Kino Ultra 8 335 MB (vorher 8 407); Hafen-Transfer 48,2 MB.
+- Orkan auf Ultra mit Linienschiff 5/5/5, Gold-Figur und Höllenfeuer: Markt 10,6, Kai 11,4, Steg 11,8, Deck 7,9, Kajüte 6,6, Unterdeck 11,5 ms (alle ≤ 13,5).
+- tsc sauber, 2 214 von 2 214 Tests grün.
+
 ## 4.9.8c-6 – Endgame-Schiffe: sieben Galionsfiguren, Mythic-Gold, Flammen- und Blitz-Effekte, Palast-Kajüten (18.12.2026, Menü-Version 4.9.8c)
 
 Das Ende der Flotten-Etappen: Wer die harten Gegner der Welt besiegt, schmückt sein Schiff mit einer von sieben geschnitzten Galionsfiguren, auf Wunsch in Zweiton-Mythic-Gold, und mit einem von fünf Effekten, die auf Wind, Fahrt, Orkan und Untergang reagieren. Die großen Schiffe bekommen eine Palast-Kajüte. Verbraucht wurden 343 Meshy-Credits (nur Monats-Credits, Deckel 650) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert.

@@ -1024,7 +1024,8 @@ export class NavalSystem {
   queuePeer(x: number, z: number, heading: number, tier: number, look: ShipLook, name: string, pts: number[], done?: (e: EnemyShip) => void, mmo?: string, evo?: ShipEvolution) {
     const self = this;
     function* steps(): Generator<SpawnYield, EnemyShip | null> {
-      const ship = yield* Ship.buildSteps(self.scene, Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier)), look, 'pirat', 0, false, evo ?? aiEvolution('patrouille', 1));
+      // 4.9.8c-6b: Mitspieler-Schiffe (`mmo`) zeigen die Kosmetik ihrer Zuteilung (`look.fig/fx` aus dem Mitspieler-Budget), alle anderen keine
+      const ship = yield* Ship.buildSteps(self.scene, Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier)), look, 'pirat', 0, false, evo ?? aiEvolution('patrouille', 1), false, !!mmo);
       yield* self.uploadSteps(ship);
       ship.x = x; ship.z = z; ship.heading = heading;
       ship.prev = { x, z, heading };

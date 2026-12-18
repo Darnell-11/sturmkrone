@@ -4,35 +4,88 @@
 import { describe, expect, it } from 'vitest';
 import seats from '../src/data/gm/figurehead_seats.json';
 import mounts from '../src/data/gm/cosmetic_mounts.json';
-import { FIG_SEAT, figMaxScale, seatPoint } from '../src/entities/ship/figureheadSeat';
+import { FIG_PITCH, FIG_SEAT, FIG_TARGET_LEN, seatPoint } from '../src/entities/ship/figureheadSeat';
+import { type Material, MeshBasicMaterial, type Mesh } from 'three';
 import { FIGUREHEAD_IDS } from '../src/data/shipCosmetics';
 import { SHIP_CLASSES } from '../src/data/ships';
-import { CARRIER_KIND, gmCoreNeeds, lookCosmetics, planBytes, planCosmetics, type CosmeticBudget } from '../src/entities/ship/cosmeticFit';
+import { buildFigConsole, CARRIER_KIND, gmCoreNeeds, lookCosmetics, planBytes, planCosmetics, type CosmeticBudget, type ConsoleKit } from '../src/entities/ship/cosmeticFit';
 import { BASE_PROP_IDS, PROP_BYTES, propBytesOf } from '../src/entities/ship/shipProps';
 import { CARRIER_PROP_IDS, figPropId, palacePropsOf } from '../src/data/shipCosmetics';
 
 const CLASSES = ['schaluppe', 'brigg', 'korvette', 'fregatte', 'galeone', 'linienschiff', 'leviathan'];
-type Row = { y: number; z: number; tilt: number; scale: number; air: number; pen: number; sprit: number; low: number; knee: number };
+type Row = {
+  y: number; z: number; tilt: number; scale: number; sprit: number; low: number; hull: number; fill: number; len: number; target: number;
+  con: [number, number][]; pl: [number, number, number, number, number];
+};
+const KIT: ConsoleKit = { wood: new MeshBasicMaterial() as Material, gold: new MeshBasicMaterial() as Material, tints: new Float32Array(18).fill(0.5), gilded: true };
 const S = seats as unknown as Record<string, Record<string, Row>>;
 const M = mounts as unknown as Record<string, Record<string, { p: number[]; yaw: number; s: number } | { z: number; y: number } | null>>;
 const MB = 1024 * 1024;
 
-describe('Galionsfiguren 7 × 7 (4.9.8c-6)', () => {
-  it('jede Figur sitzt an jeder Klasse bündig (≤ 2 cm), ≥ 20 cm unter dem Bugspriet, frei vom Knie und über dem Wasser', () => {
+describe('Galionsfiguren 7 × 7 (4.9.8c-6b: tiefer, größer, stolz geneigt)', () => {
+  it('jede Figur sitzt an jeder Klasse ≥ 15 cm unter dem Bugspriet, ≥ 3 cm vor Knie, Anker und Bordwand, über dem Wasser', () => {
     for (const id of CLASSES) {
       const c = SHIP_CLASSES.find((k) => k.id === id)!;
       for (const f of FIGUREHEAD_IDS) {
         const r = S[id]?.[f];
         expect(r, `${id}/${f}`).toBeTruthy();
-        expect(r.air, `${id}/${f} Luft`).toBeLessThanOrEqual(FIG_SEAT.flush);
-        expect(r.pen, `${id}/${f} Eindringen`).toBeLessThanOrEqual(FIG_SEAT.flush);
-        expect(r.sprit, `${id}/${f} Bugspriet`).toBeGreaterThanOrEqual(FIG_SEAT.spritClear);
-        expect(r.knee, `${id}/${f} Knie`).toBeGreaterThanOrEqual(FIG_SEAT.kneeClear);
+        expect(r.sprit, `${id}/${f} Bugspriet`).toBeGreaterThanOrEqual(FIG_SEAT.spritClear - 1e-3);
+        expect(r.hull, `${id}/${f} Bug`).toBeGreaterThanOrEqual(FIG_SEAT.hullClear - 1e-3);
         expect(r.low, `${id}/${f} Wasser`).toBeGreaterThanOrEqual(Math.max(FIG_SEAT.lowMin, FIG_SEAT.lowK * c.L) - 1e-3);
-        expect(r.tilt).toBeGreaterThanOrEqual(FIG_SEAT.tiltMin - 1e-9);
-        expect(r.tilt).toBeLessThanOrEqual(FIG_SEAT.tiltMax + 1e-9);
-        expect(r.scale).toBeLessThanOrEqual(figMaxScale(c.L) + 1e-3);
-        expect(r.scale).toBeGreaterThanOrEqual(figMaxScale(c.L) * FIG_SEAT.minK - 1e-3);
+      }
+    }
+  });
+
+  it('jede Figur füllt 60 – 75 % der freien Höhe zwischen Wasserlinie und Bugspriet und bleibt unter der Ziel-Länge der Klasse', () => {
+    for (const id of CLASSES) for (const f of FIGUREHEAD_IDS) {
+      const r = S[id][f];
+      expect(r.fill, `${id}/${f} Füllung`).toBeGreaterThanOrEqual(FIG_SEAT.fillMin);
+      expect(r.fill, `${id}/${f} Füllung`).toBeLessThanOrEqual(FIG_SEAT.fillMax + 1e-3);
+      expect(r.target).toBe(FIG_TARGET_LEN[id]);
+      expect(r.len, `${id}/${f} Länge`).toBeLessThanOrEqual(r.target * (1 + FIG_SEAT.lenOver) + 1e-3);
+    }
+  });
+
+  it('größere Klassen tragen größere Figuren (mindestens 1,8× von der Schaluppe zum Leviathan)', () => {
+    for (const f of FIGUREHEAD_IDS) {
+      expect(S.leviathan[f].scale / S.schaluppe[f].scale, f).toBeGreaterThanOrEqual(1.8);
+      expect(S.fregatte[f].scale, f).toBeGreaterThan(S.schaluppe[f].scale);
+    }
+  });
+
+  it('Neigung je Figur im Fenster: liegende Figuren heben die Nase, die Walküre lehnt sich nach vorn – keine taucht ab', () => {
+    for (const id of CLASSES) for (const f of FIGUREHEAD_IDS) {
+      const r = S[id][f], P = FIG_PITCH[f];
+      expect(P, f).toBeTruthy();
+      expect(r.tilt, `${id}/${f}`).toBeGreaterThanOrEqual(P.min - 1e-6);
+      expect(r.tilt, `${id}/${f}`).toBeLessThanOrEqual(P.max + 1e-6);
+      if (f !== 'iron_valkyrie') expect(r.tilt, `${id}/${f} Nase hoch`).toBeLessThan(0);
+      // die alte Lage (Platte bündig am 45°-Knie) kippte bis 52° nach vorn
+      expect(r.tilt, `${id}/${f}`).toBeLessThan(0.4);
+    }
+  });
+
+  it('die Galions-Schegg trägt die Platte: Zeilen von unten nach oben, hinten im Knie, vorn nie vor der Platte', () => {
+    for (const id of CLASSES) for (const f of FIGUREHEAD_IDS) {
+      const r = S[id][f];
+      expect(r.con.length, `${id}/${f}`).toBeGreaterThanOrEqual(3);
+      expect(r.pl).toHaveLength(5);
+      for (let i = 1; i < r.con.length; i++) expect(r.con[i][0]).toBeGreaterThan(r.con[i - 1][0]);
+      expect(r.con[r.con.length - 1][0]).toBeCloseTo(r.pl[2], 1);
+      for (const [, zb] of r.con) expect(zb).toBeLessThan(Math.max(r.pl[1], r.pl[3]));
+      const g = buildFigConsole(r, KIT);
+      expect(g, `${id}/${f}`).toBeTruthy();
+      for (const m of g!.children as Mesh[]) {
+        const geo = m.geometry;
+        expect(geo.getAttribute('color').itemSize).toBe(3);
+        expect(geo.getAttribute('uv')).toBeTruthy();
+        expect(geo.getAttribute('normal')).toBeTruthy();
+        expect([KIT.wood, KIT.gold]).toContain(m.material);
+        geo.computeBoundingBox();
+        expect(geo.boundingBox!.max.z, `${id}/${f} vor der Platte`).toBeLessThanOrEqual(Math.max(r.pl[1], r.pl[3]) + 1e-3);
+        expect(geo.boundingBox!.max.y).toBeLessThanOrEqual(r.pl[2] + 1e-3);
+        expect(geo.boundingBox!.min.y).toBeGreaterThanOrEqual(0);
+        geo.dispose();
       }
     }
   });

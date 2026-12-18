@@ -146,21 +146,28 @@ describe('4.9.8c-6 Kosmetik-Budget: nur das eigene Schiff, fremde Schiffe in der
     expect(propBytesOf(k, true)).toBeLessThan(propBytesOf(t4, true) / 2);
   });
 
-  it('die Fremd-Fassungen zählen getrennt vom Kit des eigenen Schiffs; nur das Schiff des Spielers baut Kosmetik', () => {
+  it('Fremd- und Mitspieler-Fassungen zählen getrennt vom Kit des eigenen Schiffs; Kosmetik nur am eigenen und an Mitspieler-Schiffen (4.9.8c-6b)', () => {
     const props = readFileSync('src/entities/ship/shipProps.ts', 'utf8');
-    expect(props).toMatch(/if \(isFremd\(id\)\) set\.fremdBytes \+= r\.bytes; else set\.bytes \+= r\.bytes;/);
-    expect(props).toMatch(/if \(isFremd\(id\)\) set\.fremdBytes -= r\.bytes; else set\.bytes -= r\.bytes;/);
+    expect(props).toMatch(/if \(isFremd\(id\)\) set\.fremdBytes \+= r\.bytes; else if \(isPeerProp\(id\)\) set\.peerBytes \+= r\.bytes; else set\.bytes \+= r\.bytes;/);
+    expect(props).toMatch(/if \(isFremd\(id\)\) set\.fremdBytes -= r\.bytes; else if \(isPeerProp\(id\)\) set\.peerBytes -= r\.bytes; else set\.bytes -= r\.bytes;/);
     const gm = readFileSync('src/entities/ship/goldMasterModel.ts', 'utf8');
     expect(gm).toMatch(/assetPool\.resize\(gmFremdKey\(kit\.tier\), fb\)/);
+    expect(gm).toMatch(/assetPool\.resize\(gmPeerKey\(kit\.tier\), pb\)/);
     const builder = readFileSync('src/entities/ship/shipBuilder.ts', 'utf8');
-    expect(builder).toMatch(/fitCosmetics\(gfit, c\.id, own \? look : NO_COSMETICS/);
+    expect(builder).toMatch(/fitCosmetics\(gfit, c\.id, own \|\| peer \? look : NO_COSMETICS/);
     expect(builder).toMatch(/gmCoreNeeds\(c\.id, evo\)\.map\(gfit\.key\)/);
     const ship = readFileSync('src/entities/ship/ship.ts', 'utf8');
-    expect(ship.match(/this\.own \? look : NO_COSMETICS/g)?.length).toBe(2);
+    expect(ship.match(/shipCosmeticPlan\(this\.cls\.id, look, this\.hero, this\.own, this\.peerCos/g)?.length).toBe(2);
+    expect(ship).toMatch(/this\.peerCos = peer && !this\.own;/);
+    // nur das Mitspieler-Schiff der geteilten Welt (`mmo`) baut mit Kosmetik, alle KI-Schiffe ohne
+    const naval = readFileSync('src/naval/naval.ts', 'utf8');
+    expect(naval.match(/Ship\.buildSteps\([^\n]*, false, !!mmo\)/g)?.length).toBe(1);
+    expect(naval).not.toMatch(/new Ship\([^\n]*, true\)\s*;/);
     const sea = readFileSync('src/world/seaWorld.ts', 'utf8');
     expect(sea).toMatch(/new Ship\(this\.scene, tier, \{ \.\.\.l \}, this\.playerFaction, 0, false, evo, undefined, true\)/);
-    // Mitspieler-Schiffe tragen keine Kosmetik im Aussehen (kein Umbau, wenn sie die Figur wechseln)
+    // Mitspieler-Schiffe tragen Kosmetik nur über die Zuteilung des Mitspieler-Budgets (`grantLook`), nie direkt aus dem Steckbrief
     const mmo = readFileSync('src/world/mmoLive.ts', 'utf8');
     expect(mmo).not.toMatch(/look\.fig\s*=/);
+    expect(mmo).toMatch(/Object\.assign\(look, grantLook\(grant\)\)/);
   });
 });
