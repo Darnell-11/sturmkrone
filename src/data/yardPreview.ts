@@ -2,7 +2,6 @@
 // gewählten Stufe. Rein und ohne three.js: die Werft-Oberfläche (`ui/menus.ts`) zeigt es, `core/game.ts` ergänzt Tarif, Tore und Sold.
 import { hullArmorOf } from './balanceConfig';
 import { UPGRADE_RECIPE } from './crafting';
-import { officerSlots, troopCapacity } from './crewTiers';
 import type { GoodId } from './economy';
 import { EVO_MAX, activePorts, evoCost, evoMaterial, evoStats, type EvoBranch, type ShipEvolution } from './shipEvolution';
 import { SHIP_CLASSES } from './ships';
@@ -18,7 +17,7 @@ const num = (a: number, b: number, fmt: (n: number) => string, label: string, hi
 };
 const text = (label: string, a: string, b: string, rank: (s: string) => number): CompareRow => ({ label, from: a, to: b, better: rank(a) === rank(b) ? 0 : rank(b) > rank(a) ? 1 : -1 });
 
-/** Rumpfpunkte eines Schiffs der Klasse mit diesen Ausbauten (ohne Zusatzboni der Crew) */
+/** Rumpfpunkte eines Schiffs der Klasse mit diesen Ausbauten (ohne Talent-Zusatzboni) */
 export const hullPointsOf = (classIndex: number, e: ShipEvolution): number => Math.round(SHIP_CLASSES[classIndex].hp * evoStats(e).hullHpK);
 
 /** Stoß mit 11 m/s Annäherung: Schaden am Ziel und Eigenschaden des Rammers (vor Panzerung) */
@@ -64,9 +63,6 @@ export function classCompareRows(fromIndex: number, fromEvo: ShipEvolution, toIn
     num(hullPointsOf(fromIndex, fromEvo), hullPointsOf(toIndex, toEvo), (n) => `${n}`, 'Rumpf-HP'),
     num(a.can, b.can, (n) => `${n}`, 'Kanonen je Seite'),
     num(a.spd * sa.speedK, b.spd * sb.speedK, (n) => n.toFixed(1), 'Tempo'),
-    num(a.crew, b.crew, (n) => `${n}`, 'Crew'),
-    num(officerSlots(fromIndex), officerSlots(toIndex), (n) => `${n}`, 'Offiziersplätze'),
-    num(troopCapacity(fromIndex), troopCapacity(toIndex), (n) => `${n}`, 'Truppen'),
   ];
 }
 

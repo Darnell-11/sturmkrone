@@ -1,12 +1,7 @@
 import { ANKER_DUMMIES, ANKER_NPC } from '../data/ankerIsland';
 import { audio } from '../audio/audio';
 import type { SoundPlace } from '../audio/islandSoundscape';
-import { CrewAboard, type CrossingPlan, type LandingPlan } from './crewAboard';
-import type { CommandState, TroopRoster } from '../data/troops';
-import { rosterTotal } from '../data/troops';
 import type { TroopFoe, TroopSquad, TroopWorld } from '../entities/troops/squad';
-import type { CrewDef } from '../data/crew';
-import type { AllyWorld } from '../entities/ally';
 import { navForIsland, releaseNavForIsland } from '../ai/navGrid';
 import {
   Color,
@@ -142,8 +137,6 @@ import { AnimeVfxForge, bu } from '../graphics/animeVfxForge';
 import { CataclysmDirector } from './cataclysmDirector';
 import { createFighter, type FighterState } from '../combat/actionCombatEngine';
 import { skyfallShift, type ShipFootprint } from '../combat/skyfallClearance';
-import { OfficerAssistDirector, type AssistHost } from './officerAssistDirector';
-import type { AssistView } from '../ui/fighterHud';
 import type { ActionHit, ActionMove, ActionSkill, UltimateSpec } from '../data/actionKit';
 import { decisiveHit, formCinema, geistCinema, hitReach, projectileTime, type FormCinema } from '../graphics/formCinema';
 import { DIRECTOR_PHASES, DIRECTOR_TIMELINES, EndgameDirector, SABRE_ULT, autoActionOf, directorTimeline, formTimeline, isKinoStyle, isSabreStyle, stageAt, ultimateActionOf, type DirectorTimeline } from '../graphics/endgameDirector';
@@ -348,6 +341,8 @@ const RIG_RAY = new Raycaster();
 const SIDES2: readonly number[] = [-1, 1];
 const RIG_HITS: Intersection[] = [];
 const RIG_DIR = new Vector3();
+/** 4.9.8d: Trefferpunkt des Schadens-Tests im Admin-Menü (Schiffsraum) */
+const LEAK_AT = new Vector3();
 RIG_RAY.params.Line = { threshold: 0.06 };
 const RIG_ORIGIN = new Vector3();
 const RIG_INV = new Matrix4();
@@ -736,25 +731,12 @@ export class SeaWorld {
   seaEvents: WorldEventsLive | null = null;
   /** Zustand aus dem Spielstand, bevor das Seesystem steht (`Game` setzt ihn beim Laden) */
   private pendingSeaEvents: { state: WorldEventState | null; seed: number } = { state: null, seed: 0x5eaf00d };
-  /** Tempo-Bonus (Crew, Ausbauten) */
+  /** Tempo-Bonus (Ausbauten, Talente) */
   shipSpeedMult = 1;
-  /** Rumpf-Bonus (Zimmermann, Ausbauten) */
+  /** Rumpf-Bonus (Ausbauten) */
   hullBonus = 0;
-  /** Reichweite der Breitseiten (Ausguck) */
+  /** Reichweite der Breitseiten (Talente) */
   rangeMult = 1;
-  crew: CrewAboard | null = null;
-  private crewHired: string[] = [];
-  private crewParty: string[] = [];
-  private crewLoyalty: Record<string, number> = {};
-  private crewLevel = 1;
-  private allyBuff = 1;
-  /** Massentruppen an Bord (Truppentyp → Köpfe) und Kapazität; Überlebende kommen über `onTroopsReturn` zurück ins Spiel */
-  private crewTroops: TroopRoster = {};
-  private clearedNow = false;
-  /** Nach dem Gefecht: die überlebenden Truppen (Bestand je Typ) – das Spiel zieht Verluste vom Schiffs-Pool ab und speichert */
-  onTroopsReturn: (survivors: TroopRoster, before: TroopRoster) => void = () => {};
-  private troopsBefore: TroopRoster = {};
-  onCrewLine: (who: CrewDef, text: string) => void = () => {};
   private sailCd = 0;
   private boarding: EnemyShip | null = null;
   /** Das Deck, auf dem die Spielfigur gerade steht (aus der Lage abgeleitet; null auf Insel, Steg und Brücke) */
@@ -768,7 +750,6 @@ export class SeaWorld {
   private boardWon = false;
   private boardBack = 0;
   private boardRetreat = false;
-  private homeSent = false;
   /** Wartet das Spiel noch auf die Rückkehr der Spielfigur aufs eigene Deck (nach Landgang) */
   private landed = false;
   private climbPose = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -1784,7 +1765,6 @@ export class SeaWorld {
         }, this.scene);
       }
     }
-    if (!this.crew) this.crew = new CrewAboard(assets, true);
     if (!this.life) {
       this.life = new SeaLife(this.scene, this.islandDefs, this.spray);
       for (let i = 0; i < 2; i++) this.spawnFloaterSomewhere('raft');
@@ -1875,7 +1855,7 @@ export class SeaWorld {
       },
       troopBase: () => this.troopWorld,
       get playerId() { return w.playerEntityId; },
-      // Landkampf an den Kontrollpunkten (4.5B): wie die Verbände im Raid treffen feindliche Trupps Spielfigur (abgeschwächt) und Crew
+      // Landkampf an den Kontrollpunkten (4.5B): wie die Verbände im Raid treffen feindliche Trupps Spielfigur (abgeschwächt) und Verbündete
       playerFoe: () => this.warPlayerFoe,
       crew: () => this.combat?.allies ?? NO_FOES,
       strike: (t, dmg, dx, dz, heavy) => {
@@ -3210,53 +3190,6 @@ export class SeaWorld {
     }
   }
 
-  // ---------- 4.6H: Kombo-Assists der Offiziere ----------
-
-  private _assists: OfficerAssistDirector | null = null;
-  /** Kombo-Assists der Offiziere im Landkampf (Sperrfeuer, Orkan-Schildstoß, Sturmhorn) */
-  get assists(): OfficerAssistDirector { return (this._assists ??= new OfficerAssistDirector(this.assistHost())); }
-
-  private assistHost(): AssistHost {
-    const w = this;
-    return {
-      officers: () => (w.mode === 'foot' && w.crew ? w.crew.allies : NO_FOES),
-      squads: () => (w.mode === 'foot' && w.crew ? w.crew.squads : NO_FOES),
-      foes: () => w.combat?.enemies ?? NO_FOES,
-      foeSquads: () => w.combat?.mass ?? NO_FOES,
-      player: () => (w.mode === 'foot' && w.foot ? w.foot : null),
-      lock: () => {
-        const l = w.combat?.lock;
-        if (l && l.alive) return l;
-        // 4.6J: das angewählte Feind-Ziel (Tab, Klick) gibt die Mitte der Offiziers-Assists vor, wenn es in Reichweite liegt
-        const t = w._targets;
-        return t && t.active && t.sel.domain === 'land' && t.sel.relation === 'hostile' ? t.sel : null;
-      },
-      atk: () => w.combat?.atk ?? 12,
-      hit: (t, o) => w.combat?.assistHit(t, o) ?? 0,
-      heal: (frac) => { const f = w.foot; if (!f) return 0; const before = f.hp; f.hp = Math.min(f.maxHp, f.hp + f.maxHp * frac); return f.hp - before; },
-      addWill: (n) => w.foot?.engine.addWill(n),
-      openChase: () => w.foot?.engine.openChase(),
-      rallyPlayers: (x, z, heal, will) => w.onPartyHorn?.(x, z, heal, will),
-      groundY: (x, z) => { const h = w.groundProxy.height(x, z); return Number.isFinite(h) && h > -50 ? h : w.env.heightAt(x, z); },
-      isLand: (x, z) => !!w.ground.islandAt(x, z),
-      busy: () => w.cataclysm.active || w.animeRig.active || w.cine.active,
-      get fx() { return w.cataclysmFx; },
-      get vfx() { return w.vfx; },
-      get combatFx() { return w.fx; },
-      get overlay() { return w.overlay; },
-      sound: (n, v, x, y, z) => audio.play(n, v, { x, y, z }),
-      shake: (k) => { w.shake = Math.max(w.shake, k); },
-    };
-  }
-
-  /** Assist auslösen (0 … 2); Rückgabe: Meldung, warum nicht (null = ausgelöst) */
-  triggerAssist(i: number): string | null { return this.assists.trigger(i); }
-  /** Anzeige der drei Assists (null = kein Landtrupp an Land) */
-  assistViews(): readonly AssistView[] | null {
-    if (this.mode !== 'foot' || !this.crew?.allies.length) return null;
-    return this.assists.viewList();
-  }
-
   /** 4.6H: Grundrisse der eigenen Schiffe (Flaggschiff und Begleiter der Flotte) – Himmelssturz schlägt nie auf ihren Decks ein */
   private ownShipPrints(): ShipFootprint[] {
     const out: ShipFootprint[] = [];
@@ -3460,7 +3393,6 @@ export class SeaWorld {
       swap--;
     }
     for (const e of this.combat?.enemies ?? []) set(e.char.holder);
-    for (const a of this.crew?.allies ?? []) set(a.char.holder);
     // Raid: die Hauptkarte ruht (Inseln, Bewuchs, Stadt unsichtbar; matrixSkip überspringt unsichtbare Teilbäume), nur die Instanz wird gezeichnet
     this.horizon.root.visible = !this.raid;
     if (this.raid) {
@@ -3553,11 +3485,9 @@ export class SeaWorld {
     if (this.streamReady && !this.raid) this.streamer.forceSyncAround(this.x, this.z);
     this.docking.reset();
     if (this.boarding) this.boarding.boarded = false;
-    this.boarding = null; this.preyDG = null; this.boardWon = false; this.boardRetreat = false; this.homeSent = false; this.landed = false;
+    this.boarding = null; this.preyDG = null; this.boardWon = false; this.boardRetreat = false; this.landed = false;
     if (this.mode === 'foot') {
       this.combat?.leaveIsland();
-      this.crew?.clearAllies();
-      this.endLandCombat();
       if (this.combat) this.combat.allies = [];
       this.events.cancel();
       if (this.foot) { this.foot.onFoot = false; this.foot.revive(); }
@@ -3568,7 +3498,7 @@ export class SeaWorld {
   }
 
   /** Eigenes Schiff: Klasse, Aussehen, Munition, Zustand (aus Spielstand oder Werft) */
-  setShip(tier: number, look: ShipLook, ammo: AmmoId, hullFrac: number, faction: Faction, sailFrac?: number, crewFrac?: number, troopHeads?: number) {
+  setShip(tier: number, look: ShipLook, ammo: AmmoId, hullFrac: number, faction: Faction, sailFrac?: number) {
     // neues Schiffsmodell: Deck und Brücken hängen am alten – abbauen und danach (falls es am Steg lag) neu festmachen
     const wasMoored = !!this.ship.moored && this.mode === 'sail';
     this.docking?.reset();
@@ -3583,96 +3513,14 @@ export class SeaWorld {
     this.ship.ammo = ammo;
     this.ship.hull = Math.max(1, this.ship.maxHull * Math.max(0.05, Math.min(1, hullFrac)));
     if (sailFrac !== undefined) this.ship.sail = sailFrac;
-    if (crewFrac !== undefined) this.ship.crew = crewFrac;
-    if (troopHeads !== undefined) this.ship.setTroopHeads(troopHeads);
+    // 4.9.8d: das Spielerschiff segelt ohne eigene Crew-Verwaltung (Arbeitskraft fest, siehe `Ship.crewWork`)
+    this.ship.crew = 1;
     this.ship.x = this.x; this.ship.z = this.z; this.ship.heading = this.heading;
     this.ship.prev = { x: this.x, z: this.z, heading: this.heading };
     this.boat = this.ship.model.group;
     if (this.naval) this.naval.player = this.ship;
     if (this.mode === 'sail') this.attachToHelm();
-    this.crew?.setDeck(this.ship, this.crewHired, this.crewTroops);
     if (wasMoored) { const b = this.docking.findBerth(); if (b) this.docking.moor(b); }
-  }
-
-  /** Crew an Bord und Landtrupp einstellen (`party` = die Offiziere, die auf dieser Schiffsklasse mitkämpfen; `troops` = Massentruppen an Bord) */
-  setCrew(hired: string[], party: string[], loyalty: Record<string, number>, level: number, allyBuff: number, troops: TroopRoster = this.crewTroops) {
-    this.crewHired = [...hired];
-    this.crewParty = [...party];
-    this.crewLoyalty = loyalty;
-    this.crewLevel = level;
-    this.allyBuff = allyBuff;
-    this.crewTroops = { ...troops };
-    // während eines Gefechts steht der Bestand am Ort des Kampfes (die Deck-Anzeige bleibt ausgeblendet, bis die Truppen zurück sind)
-    this.crew?.setDeck(this.ship, this.crewHired, this.crew.squadsActive ? {} : this.crewTroops);
-  }
-
-  /** Bestand der Massentruppen an Bord ändern (Anheuern, Verluste, Rückkehr): die Deck-Anzeige folgt */
-  setTroops(troops: TroopRoster) {
-    this.crewTroops = { ...troops };
-    if (this.crew && !this.crew.squadsActive) this.crew.setDeckTroops(this.ship, this.crewTroops);
-  }
-
-  /** Befehl an Offiziere und Trupps: Sturmangriff, Folgen, Position halten */
-  orderTroops(c: CommandState) {
-    this.crew?.setCommand(c);
-    const label = c === 'sturm' ? 'Sturmangriff!' : c === 'folgen' ? 'Folgt mir!' : 'Position halten!';
-    if (this.foot && this.mode === 'foot') this.overlay?.number(new Vector3(this.foot.x, this.foot.y + 2.6, this.foot.z), label, 'info');
-  }
-
-  /** Für die Anzeige: Offiziere (im Einsatz / Plätze) und Truppen (Köpfe im Einsatz oder an Bord / Kapazität), aktueller Befehl */
-  get crewHud() {
-    const c = this.crew;
-    const inField = !!c && (c.allies.length > 0 || c.squadsActive);
-    return {
-      officers: c ? (inField ? c.allies.length : this.crewParty.length) : 0,
-      troops: c?.squadsActive ? c.squadHeads : rosterTotal(this.crewTroops),
-      troopMax: this.ship.troopMax,
-      command: c?.command ?? 'sturm',
-      /** Befehlstasten 1–3 sind belegt, solange Trupps im Einsatz sind */
-      commands: !!c && c.squadsActive,
-    };
-  }
-
-  /** Trupps im Einsatz? */
-  get squadsActive() { return !!this.crew?.squadsActive; }
-
-  private spawnParty(yaw: number, plan: LandingPlan | null = null, cross?: CrossingPlan) {
-    if (!this.crew || !this.foot || !this.combat) return;
-    const bs = this.ship.boarding;
-    this.crew.spawnAllies(this.scene, this.crewParty, this.crewLevel, this.crewLoyalty, this.foot.x, this.foot.z, yaw, this.groundProxy, this.allyBuff, bs, cross);
-    // Massentruppen gehen mit: über Gangway, Enterplanken und Leitern zu Fuß (`cross`), an der Küste ohne Steg im Beiboot (`plan`)
-    this.troopsBefore = { ...this.crewTroops };
-    if ((plan || cross) && rosterTotal(this.crewTroops) > 0) this.crew.spawnSquads(this.scene, this.crewTroops, this.crewLevel, this.playerEntityId, { x: this.foot.x, z: this.foot.z, yaw }, this.groundProxy, plan, cross);
-    this.combat.allies = this.crew.targets();
-    this.clearedNow = false;
-  }
-
-  /** Landetrupp-Plan für die Küste ohne Steg: Start am Schiff (Bordwand zum Ziel hin), Übersetzen im Beiboot */
-  private landingPlan(tx: number, tz: number, boat: boolean, ship: Ship = this.ship): LandingPlan {
-    const dx = tx - ship.x, dz = tz - ship.z, d = Math.hypot(dx, dz) || 1;
-    const out = ship.cls.W / 2 + 2.2;
-    const fx = ship.x + (dx / d) * out, fz = ship.z + (dz / d) * out;
-    return { fromX: fx, fromZ: fz, fromY: this.env.heightAt(fx, fz), boat };
-  }
-
-  /**
-   * Kampf an Land/Deck beendet: Überlebende der Truppen melden (Verluste bleiben), danach gehen Offiziere und Trupps über die Brücke
-   * (`home`) aufs Schiff zurück und verschwinden dort; ohne Brücke (Küste, Notfall) werden sie sofort abgebaut.
-   */
-  private endLandCombat(home: CrossingPlan | null = null) {
-    const c = this.crew;
-    if (!c) return;
-    if (c.squads.length) {
-      const left = c.survivors();
-      const before = this.troopsBefore;
-      this.troopsBefore = {};
-      this.crewTroops = left;
-      this.onTroopsReturn(left, before);
-      if (!home) c.clearSquads();
-      c.setDeckTroops(this.ship, this.crewTroops);
-    } else if (!home) c.clearSquads();
-    if (home) c.beginHome(home);
-    else { c.clearAllies(); if (this.combat) this.combat.allies = []; }
   }
 
   /** Was Trupps von der Welt sehen (Gegner, Treffer, Boden, Netz) */
@@ -3730,7 +3578,7 @@ export class SeaWorld {
   /** Ausdauer zu Fuß (null auf See): Anteil 0 … 1 und ob „zu wenig“ gerade blinkt */
   get playerStamina() { return this.foot && this.foot.onFoot ? { frac: this.foot.stamina / this.foot.maxStamina, flash: this.foot.staminaFlash > 0 } : null; }
 
-  /** 4.7B: Verbündete (Offiziere, Trupps) im Radius heilen (Priester-Formen, Himmelsgericht) */
+  /** 4.7B: Verbündete (Trupps in `combat.allies`) im Radius heilen (Priester-Formen, Himmelsgericht) */
   private healAllies(x: number, z: number, r: number, k: number) {
     const list = this.combat?.allies;
     if (!list) return;
@@ -3926,32 +3774,6 @@ export class SeaWorld {
     return out.sort((a, b) => a.dist - b.dist);
   }
 
-  private _allyWorld: AllyWorld | null = null;
-  private get allyWorld(): AllyWorld {
-    return this._allyWorld ??= {
-      enemies: () => this.combat?.enemies ?? [],
-      hit: (e, dmg, dx, dz, col, heavy, src) => this.combat?.allyHit(e, dmg, dx, dz, col, heavy, src),
-      status: (e, s, dur) => this.combat?.applyStatus(e, s, dur, 0),
-      healPlayer: (f) => {
-        if (!this.foot) return;
-        const n = Math.round(this.foot.maxHp * f);
-        this.foot.hp = Math.min(this.foot.maxHp, this.foot.hp + n);
-        this.overlay?.number(new Vector3(this.foot.x, this.foot.y + 2, this.foot.z), `+${n}`, 'heal');
-      },
-      reviveCrew: () => this.crew?.reviveAll(0.5),
-      shockwave: (p, r, c) => this.fx?.shockwave(p, r, c),
-      sparks: (p, c, n) => this.sparks.emit(n, p.x, p.y, p.z, { speed: 2, up: 4, life: 1, color: new Color(c).multiplyScalar(2.5), gravity: -1, spread: 0.8 }),
-      text: (p, t) => this.overlay?.number(p, t, 'info'),
-      ground: this.groundProxy,
-      nav: () => {
-        if (this.deckGround || !this.foot) return null;
-        const isl = this.ground.islandAt(this.foot.x, this.foot.z, 4);
-        return isl ? navForIsland(isl) : null;
-      },
-      reach: (x, y, z, yaw, range, e) => this.combat?.allyReach(x, y, z, yaw, range, e) ?? false,
-    };
-  }
-
   private updateSeaBoss(dt: number) {
     const nearLair = Math.hypot(this.x - ABYSS_LAIR.x, this.z - ABYSS_LAIR.z) < 420;
     if (!this.seaBoss && this.bossWanted && nearLair) {
@@ -3980,29 +3802,6 @@ export class SeaWorld {
       if (this.bossGone <= 0) { b.dispose(); this.seaBoss = null; if (this.naval) this.naval.extraTarget = null; this.bossWanted = false; this.bossGone = -1; }
     }
     if (!nearLair && !this.bossWanted && b.alive) { b.dispose(); this.seaBoss = null; if (this.naval) this.naval.extraTarget = null; }
-  }
-
-  /** Landtrupp kämpfen lassen, Crew an Deck beleben */
-  private updateCrew(dt: number) {
-    const crew = this.crew;
-    if (!crew) return;
-    if (this.mode === 'foot' && this.foot && crew.allies.length && this.combat) {
-      const cleared = this.combat.hostilesLeft === 0;
-      if (cleared && !this.clearedNow) { this.clearedNow = true; crew.reviveAll(1); }
-      for (const a of crew.allies) {
-        const say = a.update(dt, { x: this.foot.x, z: this.foot.z, yaw: this.foot.yaw }, this.allyWorld, cleared);
-        if (say) this.overlay?.number(new Vector3(a.x, a.y + 2.4 * (a.def.big ?? 1), a.z), say, 'info');
-      }
-      crew.separateAllies(dt, this.groundProxy);
-    }
-    if (this.mode === 'foot' && this.foot && crew.squads.length) {
-      crew.updateSquads(dt, this.env.clock, { x: this.foot.x, z: this.foot.z, yaw: this.foot.yaw }, this.troopWorld, (x, z) => this.env.heightAt(x, z));
-    }
-    crew.purgeHome();
-    if (!crew.homing && !crew.allies.length && !crew.squads.length && this.combat && this.combat.allies.length) this.combat.allies = [];
-    crew.updateDeckTroops(this.env.clock, dt);
-    const line = crew.updateDeck(dt, this.mode === 'sail' && this.camDist < 30, this.mode === 'sail' && this.threat < 0.2, this.env.clock);
-    if (line) this.onCrewLine(line.who, line.text);
   }
 
   /** Reichweite der Breitseiten wie in 1.0 (72 + 3 je Schiffsklasse, Ausguck mehr) */
@@ -4190,7 +3989,7 @@ export class SeaWorld {
     const foes = !!nav?.enemies.some((e) => !e.companion && !e.helper && e.ship.alive && e.ship.sinking <= 0 && !e.ship.disabled && e.state === 'engage' && e.role !== 'haendler');
     const inCombat = this.threat >= 0.05 || this.bossNear || foes || this.battleMarks.some((m) => Math.hypot(m.x - this.x, m.z - this.z) < 900);
     const cell = this.seaEvents?.playerCell;
-    const inStorm = regionAt(this.x, this.z).id === 'sturm' || this.edgeK > 0.001 || this.env.getState().weather === 'sturm' || this.env.getState().weather === 'orkan' || (!!cell?.cell && cell.cell.kind === 'gewitter' && cell.k > 0.05);
+    const inStorm = regionAt(this.x, this.z).id === 'sturm' || this.edgeK > 0.001 || this.env.weather.target === 'sturm' || this.env.weather.target === 'orkan' || (!!cell?.cell && cell.cell.kind === 'gewitter' && cell.k > 0.05);
     const hunted = !!nav?.enemies.some((e) => e.hunter && e.ship.alive && e.ship.sinking <= 0) || (nav?.pendingHunters ?? 0) > 0;
     return { sailing, inCombat, inStorm, hunted };
   }
@@ -4293,7 +4092,7 @@ export class SeaWorld {
       deck: () => w.deckGround,
       stageShip: (x, z, heading, look) => {
         w.teleport(x, z, heading);
-        w.setShip(FLAGSHIP.tier, FLAGSHIP.look, 'kugel', 1, w.playerFaction, 1, 1, 0);
+        w.setShip(FLAGSHIP.tier, FLAGSHIP.look, 'kugel', 1, w.playerFaction, 1);
         w.player?.setLook(look);
         w.goDeck();
         // die pechschwarzen Segel bleiben im Prolog sichtbar (die Kino-Einstellungen zeigen das ganze Schiff)
@@ -4427,8 +4226,6 @@ export class SeaWorld {
   mmoStance: ((team: string) => PartyStance) | null = null;
   /** Heilung der Spielfigur mit Radius (Priester, Lebensstrom): das Spiel reicht sie an Gruppe und Verbündete weiter */
   onPartyHeal: ((x: number, z: number, r: number, k: number) => void) | null = null;
-  /** Sturmhorn-Sammeln: Heilung und Willenskraft für Mitspieler im Umkreis */
-  onPartyHorn: ((x: number, z: number, heal: number, will: number) => void) | null = null;
   /** Treffer auf ein Mitspieler-Schiff (Spieler gegen Spieler, der Shard prüft) */
   onPeerHit: ((id: string, dmg: number, land: boolean) => void) | null = null;
   /** Taste „Zurück an Bord deines Schiffs“ während einer Mitfahrt */
@@ -5090,7 +4887,7 @@ export class SeaWorld {
       return;
     }
     if (this.mode === 'foot' && this.deckGround !== this.preyDG && f.onWater) {
-      this.onMessage('Über Bord! Die Crew fischt dich heraus und rudert dich zurück zu deinem Schiff.');
+      this.onMessage('Über Bord! Ein Beiboot fischt dich heraus und bringt dich zurück zu deinem Schiff.');
       this.onRideEnd?.();
       if (this.rideE) this.endRide(true);
       return;
@@ -5298,7 +5095,6 @@ export class SeaWorld {
     const home = this.ground.islands[0];
     switch (act) {
       case 'combo': case 'dash': case 'target': return { x: home.x + (ANKER_DUMMIES[0][0] + ANKER_DUMMIES[1][0]) / 2, z: home.z + (ANKER_DUMMIES[0][1] + ANKER_DUMMIES[1][1]) / 2 };
-      case 'hire': return this.npcPos('ilse');
       case 'helm': return this.stowed ? null : { x: this.ship.x, z: this.ship.z };
       case 'art': case 'raid': {
         const e = this.combat?.enemies.find((q) => q.alive && q.tag === TUTORIAL_RAID_TAG);
@@ -5363,7 +5159,7 @@ export class SeaWorld {
     if (this.boarding && !this.boardWon) {
       const be = this.boarding;
       if (!this.naval?.enemies.includes(be) || be.ship.sinking > 0 || !be.ship.alive || !Number.isFinite(be.ship.x + be.ship.z)) {
-        this.onMessage('Das Feindschiff ist gesunken – die Crew zieht dich zurück an Bord.');
+        this.onMessage('Das Feindschiff ist gesunken – du kletterst zurück an Bord.');
         this.rescueToShip();
       }
     }
@@ -5457,9 +5253,6 @@ export class SeaWorld {
     // 4.93A-Fix (Gesetz 3): Kampfmodus je Bild an den Torwächter des Kampfsystems
     this.combat?.modeGate.set(this.combatMode());
     this.combat?.update(dt, this.camera);
-    this.updateCrew(dt);
-    // 4.6H: Abklingzeiten und Zeitachse der Offiziers-Assists (Spielzeit)
-    this._assists?.update(dt);
     // Angeln: Warten auf den Biss, dann kurzes Zeitfenster
     if (this.fishing) {
       const f = this.fishing;
@@ -5471,16 +5264,16 @@ export class SeaWorld {
     this.fx?.update(dt);
     this.actionFx?.update(dt);
     this.player?.update(dt);
-    // Nach K.O. bringt die Crew dich an Bord
+    // Nach K.O. wirst du an Bord gebracht
     if (this.downT > 0) {
       this.downT -= dt;
       if (this.downT <= 0) {
         this.foot?.revive();
         this.rescueToShip();
-        this.onMessage('Deine Crew hat dich an Bord gezogen.');
+        this.onMessage('Du bist wieder an Bord deines Schiffs.');
       }
     }
-    // Eigenes Schiff gesunken: Crew flickt es notdürftig am Start
+    // Eigenes Schiff gesunken: es wird notdürftig geflickt und in den Hafen geschleppt
     // 4.7D: nicht im Prolog – dort teilt der Sieben-Farben-Strahl die Schwarze Krone, und ihre Hälften versinken (die Regie baut ab)
     // 4.9.8c-3: dramatischer Untergang (6,5 s): nach 1,2 s löst sich die Figur ins Wasser, am Ende Rettung nach Ankerglück
     if (this.ship.sinking >= OWN_SINK.release && !this.sinkReleased && !this.prologue && !this.raid) this.releaseFromSinking();
@@ -5492,7 +5285,6 @@ export class SeaWorld {
       this.waterRescue = null;
       this.overlay?.spray(false);
       this.ship.repair(0.5);
-      this.ship.ensureCrew(0.6);
       if (this.raid && !this.raid.over) {
         // Raid: das Flaggschiff ist gesunken, die Flotte zieht sich zurück (die Instanz wird abgebaut, das Schiff kehrt zum Ausgangsort zurück)
         this.raid.retreat('Dein Flaggschiff ist gesunken – die Flotte zieht sich zurück.');
@@ -5500,7 +5292,7 @@ export class SeaWorld {
       } else if (!this.raid) {
         this.naval?.clear();
         this.teleportHome();
-        this.onMessage('Dein Schiff ist gesunken! Die Crew hat es zurück in den Hafen geschleppt.');
+        this.onMessage('Dein Schiff ist gesunken! Es wurde zurück in den Hafen geschleppt.');
         this.onPlayerDown();
       }
     }
@@ -6029,7 +5821,6 @@ export class SeaWorld {
     }
     if (this.ownDeck) {
       if (dmgLabel) { this.contextLabel = dmgLabel; this.contextKey = 'talk'; return; }
-      const hand = this.crew?.deckHandNear(f.x, f.z, 1.9) ?? null;
       const dg = this.deckGround;
       const onOwn = !!dg && dg === this.ownDG;
       const atRail = dg ? dg.railDistance(f.x, f.z) < 0.9 : false;
@@ -6045,20 +5836,13 @@ export class SeaWorld {
         // am Steuerrad: festgemacht = Ablegen (Gangway und Taue werden eingeholt), vor Anker = Anker lichten, sonst ans Steuer
         this.contextLabel = ship.moored ? 'Ablegen' : this.docking.ladderId ? 'Anker lichten' : 'Ans Steuer';
         if (input.pressed('interact')) {
-          const out = (this.crew?.allies.length ?? 0) > 0 || (this.crew?.squads.length ?? 0) > 0;
-          if (out) this.onMessage('Deine Crew ist noch nicht wieder an Bord.');
-          else {
-            if (ship.moored) this.docking.castOff();
-            else if (this.docking.ladderId) { this.docking.raiseLadder(); this.onMessage('Anker gelichtet – die Leiter ist eingeholt.'); }
-            this.toHelm();
-          }
+          if (ship.moored) this.docking.castOff();
+          else if (this.docking.ladderId) { this.docking.raiseLadder(); this.onMessage('Anker gelichtet – die Leiter ist eingeholt.'); }
+          this.toHelm();
         }
       } else if (this.boarding && onOwn && !this.boardWon && !this.boardRetreat) {
         this.contextLabel = 'Rückzug: Brücken einholen';
-        if (input.pressed('interact')) { this.boardRetreat = true; this.sendCrewHome(); this.onMessage('Rückzug! Die Crew holt die Brücken ein.'); }
-      } else if (hand && onOwn) {
-        this.contextLabel = `Mit ${hand.name.split(' ')[0]} reden`;
-        if (input.pressed('interact')) this.onCrewLine(hand, hand.lines[Math.floor(Math.random() * hand.lines.length)]);
+        if (input.pressed('interact')) { this.boardRetreat = true; this.onMessage('Rückzug! Die Brücken werden eingeholt.'); }
       } else if (atRail && onOwn && !this.boarding && this.threat < 0.1) {
         this.contextLabel = 'Angeln';
         if (input.pressed('interact')) {
@@ -6317,6 +6101,27 @@ export class SeaWorld {
     };
   }
 
+  /**
+   * 4.9.8d Admin-Menü „Schadens-Test (Lecks)“: `n` Lecks der Stufe 2 an den tiefsten freien Sockeln des eigenen Rumpfs – derselbe Weg wie ein
+   * Kugeltreffer (`Ship.breach`, Funken, Klang, Wasser über den Schadens-Ablauf). Der Hafenschutz bleibt: am Steg dringt kein Wasser ein.
+   * Rückgabe: Zahl der neuen Lecks und ob gerade Hafenschutz gilt.
+   */
+  adminLeaks(n = 2): { made: number; frozen: boolean } {
+    const s = this.ship, d = s.hullDamage;
+    if (this.prologue || !s.alive || s.sinking > 0) return { made: 0, frozen: true };
+    let made = 0;
+    for (let i = 0; i < n; i++) {
+      let best = -1;
+      for (let k = 0; k < d.n; k++) if (!d.levels[k] && !d.isPatched(k) && (best < 0 || s.damageSockets[k].row < s.damageSockets[best].row)) best = k;
+      if (best < 0) break;
+      const sk = s.damageSockets[best];
+      for (let t = 0; t < 4 && d.levels[best] < 2; t++) s.breach(LEAK_AT.set(sk.x, sk.y, sk.z), 1);
+      if (d.levels[best] > 0) made++;
+      else break;
+    }
+    return { made, frozen: this.damageFrozen() };
+  }
+
   /** 4.9.8c-3: Schadenspaket eines Mitspielers – Lecks, Flickbretter und Bilge seines Schiffs (Kopie: kein eigener Zufluss, keine Obergrenze) */
   applyPeerDamage(from: string, d: ShipDamageNet) {
     const e = this.mmoLive?.shipOf(from);
@@ -6422,15 +6227,13 @@ export class SeaWorld {
   /** Ablegen vom Steg (Hafenmenü, Steuerrad); vor Anker: Anker lichten. Nur am Steuer (See-Modus). */
   castOff() {
     if (this.mode !== 'sail') return;
-    // Offiziere und Trupps, die noch an Land oder auf der Gangway sind, bleiben nicht zurück: erst heimkehren lassen
-    if ((this.crew?.allies.length ?? 0) > 0 || (this.crew?.squads.length ?? 0) > 0) { this.onMessage('Deine Crew ist noch nicht wieder an Bord.'); return; }
     if (this.ship.moored) this.docking.castOff();
     else if (this.docking.ladderId) { this.docking.raiseLadder(); this.onMessage('Anker gelichtet – die Leiter ist eingeholt.'); }
   }
 
   /**
    * An Land gehen (Hafenmenü, Kontext-Taste): Liegt das Schiff am Steg, läuft man von Bord über die Gangway. Vor einer Küste ohne Steg
-   * wirft die Crew den Anker und lässt die Strickleiter an der ufernäheren Bordseite herab. Sonst muss das Schiff näher heran.
+   * fällt der Anker und man lässt die Strickleiter an der ufernäheren Bordseite herab. Sonst muss das Schiff näher heran.
    * Es gibt kein Versetzen: die Figur steht am Steuerrad und geht selbst.
    */
   goAshore() {
@@ -6462,7 +6265,7 @@ export class SeaWorld {
     this.onMessage('Zu weit vom Ufer: lege an einem Steg an oder fahre näher an den Strand heran.');
   }
 
-  /** Die Spielfigur hat Gangway oder Watweg verlassen und steht an Land: Insel-Ereignisse beginnen, Offiziere und Trupps folgen über die Brücke */
+  /** Die Spielfigur hat Gangway oder Watweg verlassen und steht an Land: Insel-Ereignisse beginnen */
   private arriveAshore(hint: WalkIsland | null = null) {
     const f = this.foot;
     if (!f) return;
@@ -6475,35 +6278,6 @@ export class SeaWorld {
     if (!isl) return;
     if (this.raid) this.raid.onAshore(this.ship.x, this.ship.z);
     else this.spawnCamp(isl);
-    // Steg: Offiziere und Trupps laufen von ihren Plätzen an Deck über die Gangway; Küste ohne Steg: Truppen im Beiboot
-    const bridged = this.ship.moored?.phase === 'moored';
-    this.spawnParty(f.yaw, bridged ? null : this.landingPlan(f.x, f.z, true), bridged ? this.crossOut() : undefined);
-  }
-
-  /** Laufwege für das Verlassen des Schiffs über die Gangway (Start am Deck-Ende) */
-  private crossOut(): CrossingPlan {
-    return { routeFor: () => { const g = this.docking.gangway; return g ? this.docking.routeAcross(g.def.id, false) : null; } };
-  }
-
-  /** Laufwege für die Rückkehr aufs Schiff über die Gangway (Start am Stegfuß) */
-  private crossIn(): CrossingPlan {
-    return { routeFor: () => { const g = this.docking.gangway; return g ? this.docking.routeAcross(g.def.id, true) : null; } };
-  }
-
-  /** Laufwege über die Enterbrücken, reihum auf die Planken/Leitern verteilt: `toEnemy` = vom eigenen aufs Feindschiff */
-  private crossBoard(toEnemy: boolean): CrossingPlan {
-    const own = this.ship.entityId;
-    return {
-      routeFor: (i) => {
-        const list = this.docking.bridgeList;
-        if (!list.length) return null;
-        const it = list[i % list.length];
-        const b = this.composite.bridge(it.id);
-        if (!b) return null;
-        const aOwn = b.def.a.ref === 'ship' && b.def.a.shipId === own;
-        return this.docking.routeAcross(it.id, toEnemy ? aOwn : !aOwn);
-      },
-    };
   }
 
   // ---------- 4.9.8c-5: Beiboot der Reede ----------
@@ -6632,8 +6406,7 @@ export class SeaWorld {
     this.foot?.stopEffects();
     for (const n of this.visitors) n.dispose();
     this.visitors = [];
-    // Offiziere und Trupps gehen über die Gangway zurück (an der Küste ohne Steg verschwinden sie ohne Weg)
-    this.endLandCombat(this.ship.moored?.phase === 'moored' ? this.crossIn() : null);
+    if (this.combat) this.combat.allies = [];
     this.setSailFade(this.ship, true);
     this.onMessage('Wieder an Bord. Am Steuerrad kannst du ablegen.');
   }
@@ -7207,7 +6980,7 @@ export class SeaWorld {
     if (def.kind === 'town') { this.onMessage(`Willkommen in ${where}! Sprich mit den Leuten – und probier deine Kombos an den Puppen.`); return; }
     if (def.kind === 'harbor') { this.onMessage(`${where}: ${def.info}`); return; }
     if (def.kind === 'quiet' && this.assets) {
-      // ein kleines Dorf wie in 1.0: Leute schlendern umher und begrüßen die Crew
+      // ein kleines Dorf wie in 1.0: Leute schlendern umher und begrüßen die Seefahrer
       // handgebaute Länder: mehr Leute, und sie bleiben rund um ihr Dorf
       const site = def.site ? SITES[def.site] : null;
       const v = this.villages.get(def.id);
@@ -7270,7 +7043,7 @@ export class SeaWorld {
   }
 
   /**
-   * Entern (Black Flag): Enterhaken fliegen, die Crew zieht beide Schiffe Bord an Bord, dann schlagen Planken (Deckshöhe bis 1,8 m
+   * Entern (Black Flag): Enterhaken fliegen, beide Schiffe werden Bord an Bord gezogen, dann schlagen Planken (Deckshöhe bis 1,8 m
    * Unterschied) oder Leitern über. Der Ablauf steckt in `DockingSystem`; hier bleibt das Gefecht.
    */
   private board(e: EnemyShip) {
@@ -7279,7 +7052,6 @@ export class SeaWorld {
     e.boarded = true;
     this.boardWon = false;
     this.boardRetreat = false;
-    this.homeSent = false;
     this.boardBack = 0;
     this.ship.speed = 0; this.ship.sailLevel = 0; this.ship.throttle = 0;
     e.ship.speed = 0; e.ship.sailLevel = 0; e.ship.frozen = 999; e.ship.ceasefire = 120;
@@ -7287,7 +7059,7 @@ export class SeaWorld {
     this.docking.startBoarding(e.ship, this.preyDG);
     this.overlay?.showCutin('Entern!', '#A8322A');
     this.overlay?.speedlines(1);
-    // 4.93-Audio: Enterhaken-Wurf, Haken schlägt ein, Seilzug – und die Crew ruft „Enterhaken los!“
+    // 4.93-Audio: Enterhaken-Wurf, Haken schlägt ein, Seilzug – „Enterhaken los!“
     audio.grapple({ x: e.ship.x, z: e.ship.z });
   }
 
@@ -7295,7 +7067,7 @@ export class SeaWorld {
   private onBoardPhase(ph: BoardingPhase) {
     const e = this.boarding;
     if (!e) return;
-    if (ph === 'hooks') this.onMessage('Enterhaken fliegen! Die Crew zieht die Schiffe zusammen …');
+    if (ph === 'hooks') this.onMessage('Enterhaken fliegen! Die Schiffe werden zusammengezogen …');
     else if (ph === 'bridging') { this.onMessage(this.docking.session?.bridgeType === 'ladders' ? 'Belagerungsleitern haken sich an der Bordwand fest!' : 'Enterplanken schlagen auf die Reling!'); audio.play('board', 0.7); }
     else if (ph === 'fight') this.startBoardFight(e);
     else if (ph === 'done') this.endBoardCleanup(e);
@@ -7304,9 +7076,8 @@ export class SeaWorld {
   /** Die Brücken stehen: Besatzung des Feindschiffs erscheint, die Spielfigur geht von ihrem Steuerrad aus los */
   private startBoardFight(e: EnemyShip) {
     if (!this.player || !this.foot || !this.combat || !this.preyDG) return;
-    // Massentruppen an Bord fordern mehr Gegner (je 14 Köpfe einer), damit das Entern mit ihnen ein Gefecht bleibt; höchstens 12 Gegner
-    const extra = Math.min(5, Math.round(rosterTotal(this.crewTroops) / 14));
-    const crewN = Math.max(2, Math.min(7, Math.round(e.ship.cls.crew * (0.4 + e.ship.crew * 0.6)))) + extra;
+    // Besatzung des Feindschiffs: 2 bis 7 Gegner nach Klasse und verbliebener Mannschaft
+    const crewN = Math.max(2, Math.min(7, Math.round(e.ship.cls.crew * (0.4 + e.ship.crew * 0.6))));
     const kinds: EnemyKind[] = [];
     if (e.role === 'legende') kinds.push('legende');
     else if (e.ship.cls.L > 25) kinds.push('hauptmann');
@@ -7318,7 +7089,6 @@ export class SeaWorld {
     this.footPitch = 0.78;
     this.setSailFade(e.ship, true);
     this.onMessage(this.docking.session?.bridgeType === 'ladders' ? 'Zu den Leitern und hinauf aufs Feindschiff!' : 'Lauf über die Planken aufs Feindschiff!');
-    this.spawnParty(this.ship.heading, null, this.crossBoard(true));
   }
 
   /** Enterkampf entschieden: Beute und Rückweg */
@@ -7330,19 +7100,11 @@ export class SeaWorld {
       this.boardWon = true;
       this.overlay?.showBanner('Schiff erobert!', 'Lauf zurück an Bord – die Beute gehört dir');
       this.onBoardWon(e);
-      this.sendCrewHome();
     }
     if (!(this.boardWon || this.boardRetreat) || !this.ownDG || this.deckGround !== this.ownDG) { this.boardBack = 0; return; }
-    // wieder auf dem eigenen Deck: die Crew holt Planken und Leitern ein (nach dem Heimkehren der Offiziere und Trupps, spätestens nach 8 s)
+    // wieder auf dem eigenen Deck: Planken und Leitern werden eingeholt
     this.boardBack += dt;
-    if (this.boardBack > 0.6 && (!this.crew?.homing || this.boardBack > 8)) this.docking.endBoarding();
-  }
-
-  /** Offiziere und Trupps gehen über die Brücken zurück aufs eigene Schiff */
-  private sendCrewHome() {
-    if (this.homeSent) return;
-    this.homeSent = true;
-    this.endLandCombat(this.crossBoard(false));
+    if (this.boardBack > 0.6) this.docking.endBoarding();
   }
 
   /** Brücken sind abgebaut: Feindschiff freigeben (oder erobern), Gefecht beenden */
@@ -7353,17 +7115,17 @@ export class SeaWorld {
     e.ship.ceasefire = 0;
     const won = this.boardWon;
     this.boarding = null;
-    this.boardWon = false; this.boardRetreat = false; this.homeSent = false; this.boardBack = 0;
+    this.boardWon = false; this.boardRetreat = false; this.boardBack = 0;
     this.preyDG = null;
     this.combat?.leaveIsland();
     this.events.cancel();
-    if (!this.crew?.homing) { this.crew?.clearAllies(); this.endLandCombat(null); if (this.combat) this.combat.allies = []; }
+    if (this.combat) this.combat.allies = [];
     if (won) this.naval?.capture(e);
     this.onMessage(won ? 'Brücken eingeholt – die Prise geht unter, die Beute treibt herüber.' : 'Brücken eingeholt.');
   }
 
   /**
-   * Notfall (K.O. der Spielfigur): die Crew zieht dich an Bord, Brücken und Leitern werden sofort eingeholt. Ein Erzähl-Sprung,
+   * Notfall (K.O. der Spielfigur): du wirst an Bord gebracht, Brücken und Leitern werden sofort eingeholt. Ein Erzähl-Sprung,
    * kein Laufweg: nur hier, nicht beim Landgang, Entern oder Anlegen.
    */
   /** 4.9: Erschöpfung beim Wasserlaufen – Gischt-Blende, dann sauber an Deck bzw. an Land (`stepWaterRescue`) */
@@ -7416,7 +7178,7 @@ export class SeaWorld {
       f.place(at.x, at.z, this.ship.heading, this.groundProxy);
       this.footYaw = this.ship.heading;
       this.setSailFade(this.ship, true);
-      this.onMessage('Erschöpft – deine Crew zieht dich an Bord.');
+      this.onMessage('Erschöpft – du wirst an Bord gezogen.');
     } else {
       let isle: WalkIsland | null = null, best = Infinity;
       for (const i of this.ground.getNearbyIslands(f.x, f.z, 2400, this.rescueIsles)) { const d = Math.hypot(i.x - f.x, i.z - f.z) - i.r; if (d < best) { best = d; isle = i; } }
@@ -7453,8 +7215,6 @@ export class SeaWorld {
     if (this.foot) { this.foot.stopEffects(); this.foot.onFoot = false; }
     for (const n of this.visitors) n.dispose();
     this.visitors = [];
-    this.crew?.clearAllies();
-    this.endLandCombat(null);
     if (this.combat) this.combat.allies = [];
     this.ownDeck = false;
     this.landed = false;
@@ -7565,7 +7325,7 @@ export class SeaWorld {
    */
   titleMood() {
     this.setState({ boat: null });
-    this.setShip(TITLE_SHIP.tier, TITLE_SHIP.look, 'kugel', 1, 'pirat', 1, 1);
+    this.setShip(TITLE_SHIP.tier, TITLE_SHIP.look, 'kugel', 1, 'pirat', 1);
     // Inselschilder gehören zum Spiel (nach „Zurück zum Titel“ blieben die zuletzt gezeigten stehen und sähen aus der Ferne wie dunkle Striche aus)
     for (const sl of this.slots) { const lab = sl.vis?.label; if (lab) lab.visible = false; }
     this.title.start();

@@ -7,7 +7,7 @@ import type { CommandState, TroopType } from '../../data/troops';
 import { TROOPS, troopHeadStats } from '../../data/troops';
 import { mintEntityId, type EntityId } from '../../sim/entityId';
 import { routeDone, stepRoute, type Route } from '../../world/docking';
-import type { AllyTarget } from '../ally';
+import type { AllyTarget } from '../../combat/allyTarget';
 import { wrapAngle } from '../../core/mathUtil';
 
 /** Serialisierbarer Zustand eines Trupps (Speichern, später Server/Mehrspieler) */

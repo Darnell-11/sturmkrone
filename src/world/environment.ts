@@ -259,7 +259,8 @@ export class Environment {
 
   setIslands(list: IslandShape[]) { this.ocean.setIslands(list); }
 
-  getState(): EnvState { return { time: this.time, weather: this.weather.target }; }
+  /** Zustand für den Spielstand (ein erzwungenes Admin-Wetter landet nie darin) */
+  getState(): EnvState { return { time: this.time, weather: this.weather.savedTarget }; }
 
   setState(s: Partial<EnvState>) {
     if (typeof s.time === 'number' && isFinite(s.time)) this.time = ((s.time % 24) + 24) % 24;

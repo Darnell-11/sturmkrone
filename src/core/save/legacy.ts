@@ -1,5 +1,3 @@
-import { CREW_BY_ID, defaultParty } from '../../data/crew';
-import { officerSlots } from '../../data/crewTiers';
 import { defaultLook, genderOf, heroHair, type CharacterLook } from '../../data/characterParts';
 import { defaultProgress, defaultShip, SAVE_VERSION, type Faction, type FightStyle, type SaveData, type SkillState } from './types';
 import { finiteOr } from '../sanitize';
@@ -52,7 +50,8 @@ function legacyShip(raw: Record<string, any>, up: (v: unknown) => number) {
 
 export function convertLegacy10(raw: Record<string, any>, gameVersion: string, now = Date.now()): SaveData {
   const up = (v: unknown) => Math.max(0, Math.min(5, Math.floor(finiteOr(v, 0))));
-  const hired: string[] = Array.isArray(raw.crew) ? raw.crew.filter((c: unknown) => typeof c === 'string' && CREW_BY_ID[c as string]) : [];
+  // 4.9.8d: die Crew ist entfernt – Kennungen aus 1.0 werden nur noch mitgeführt
+  const hired: string[] = Array.isArray(raw.crew) ? raw.crew.filter((c: unknown): c is string => typeof c === 'string' && c.length > 0 && c.length <= 24) : [];
   const style: FightStyle = ['faust', 'schwert', 'effekt'].includes(raw.style) ? raw.style : 'schwert';
   const look = lookFromLegacy(raw.look, raw.faction as Faction, style);
   return {
@@ -86,7 +85,7 @@ export function convertLegacy10(raw: Record<string, any>, gameVersion: string, n
     },
     skills: skillsFromLegacy(raw, Math.max(1, Math.floor(finiteOr(raw.lvl, 1)))),
     ship: legacyShip(raw, up),
-    crew: { hired, party: defaultParty(hired, officerSlots(6)), loyalty: {} },
+    crew: { hired, party: [], loyalty: {} },
     legends: raw.legends && typeof raw.legends === 'object' ? Object.keys(raw.legends).filter((k) => raw.legends[k]) : [],
     legacy10: JSON.parse(JSON.stringify(raw)),
   };

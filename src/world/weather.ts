@@ -115,6 +115,12 @@ export class Weather {
   private viewZ = 1;
 
   private changeTimer = 240;
+  /**
+   * 4.9.8d: erzwungenes Wetter des Admin-Menüs („24-h-Orkan“): Restzeit in Sekunden Spielzeit und das Wetter, das danach (oder beim Speichern)
+   * gilt. Solange es läuft, merkt sich `setWeather` den Wunsch nur vor (Regionen, Rasten), Wetterzellen wirken nicht.
+   */
+  private forcedLeft = 0;
+  private afterForce: WeatherId = 'klar';
   private boltTimer = 5;
   /** Gehaltene Werte (siehe `hold`) */
   private held: Partial<Params> | null = null;
@@ -194,6 +200,7 @@ export class Weather {
   }
 
   setWeather(id: WeatherId, instant = false) {
+    if (this.forcedLeft > 0) { this.afterForce = id; return; }
     this.target = id;
     this.changeTimer = 180 + Math.random() * 240;
     if (instant) {
@@ -204,13 +211,37 @@ export class Weather {
   }
 
   /**
+   * 4.9.8d: Wetter für `seconds` Sekunden Spielzeit erzwingen (Admin-Menü: „24-h-Orkan“); `seconds` ≤ 0 beendet es sofort. Danach gilt wieder das
+   * Wetter, das vorher eingestellt war oder während der Zeit gewünscht wurde.
+   */
+  force(id: WeatherId, seconds: number, instant = false) {
+    if (seconds <= 0) { if (this.forcedLeft > 0) this.endForce(); return; }
+    if (this.forcedLeft <= 0) this.afterForce = this.target;
+    this.forcedLeft = seconds;
+    this.target = id;
+    if (instant) Object.assign(this.p, this.goalOf());
+  }
+
+  /** Restzeit des erzwungenen Wetters in Sekunden (0 = keines) */
+  get forcedSeconds(): number { return this.forcedLeft; }
+
+  /** Wetter für den Spielstand: das eingestellte, nie das erzwungene des Admin-Menüs */
+  get savedTarget(): WeatherId { return this.forcedLeft > 0 ? this.afterForce : this.target; }
+
+  private endForce() {
+    this.forcedLeft = 0;
+    this.target = this.afterForce;
+    this.changeTimer = 180 + Math.random() * 240;
+  }
+
+  /**
    * 4.9.8a-Hotfix: Zielwetter „Klar“ ohne Regen (keine Regenzelle, kein Sturmrand, keine gehaltenen Regenwerte) – dann ist die Welt trocken
    * (`updateWetness(…, clear)`), auch nach einem Orkan
    */
   isClear(): boolean {
     if (this.target !== 'klar' || this.edgeStorm > 0.02) return false;
     if (this.held && (this.held.rain ?? 0) > 0.02) return false;
-    const c = this.held ? null : this.cell;
+    const c = this.held || this.forcedLeft > 0 ? null : this.cell;
     return !(c && c.k > 0.02 && (c.params.rain ?? 0) > 0.02);
   }
 
@@ -232,7 +263,7 @@ export class Weather {
   private goalOf(): Params {
     const base = this.paramsOf(this.target);
     const goal = this.held ? Object.assign(base, this.held) : base;
-    const c = this.held ? null : this.cell;
+    const c = this.held || this.forcedLeft > 0 ? null : this.cell;
     if (c && c.k > 0.001) for (const key of PARAM_KEYS) { const v = c.params[key]; if (v !== undefined) goal[key] += (v - goal[key]) * c.k; }
     const k = this.edgeStorm;
     if (k > 0.001) { const st = WEATHER.sturm; for (const key of PARAM_KEYS) goal[key] += (st[key] - goal[key]) * k; }
@@ -248,7 +279,10 @@ export class Weather {
     const k = Math.min(1, dt / 12); // ca. 12 s bis zum größten Teil des Übergangs
     for (const key of PARAM_KEYS) this.p[key] += (goal[key] - this.p[key]) * k;
 
-    if (this.auto && !this.cellsDrive) {
+    if (this.forcedLeft > 0) {
+      this.forcedLeft -= dt;
+      if (this.forcedLeft <= 0) this.endForce();
+    } else if (this.auto && !this.cellsDrive) {
       this.changeTimer -= dt;
       if (this.changeTimer <= 0) this.setWeather(this.pickNext());
     }

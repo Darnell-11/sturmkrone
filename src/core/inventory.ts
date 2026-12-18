@@ -80,10 +80,6 @@ export interface StatInput {
   /** Faji-Passiv: Lebensbonus (Anteil), Volltreffer */
   hpPassive: number;
   critPassive: number;
-  /** Crew-Boni */
-  atkCrew: number;
-  weaponCrew: number;
-  fajiCrew: number;
   /** Laufende Stärkungen */
   buff: { atk: number; reduce: number; crit: number };
 }
@@ -105,12 +101,12 @@ export function computeStats(i: StatInput): StatSheet {
   const armor = (body?.armor ?? 0) + (head?.armor ?? 0) + gearArmor + (lb.armor ?? 0);
   return {
     hp: (PLAYER_BASE.hp(i.level) + (body?.hp ?? 0) + (head?.hp ?? 0) + gearHp + (lb.hp ?? 0)) * (1 + i.hpPassive) * (1 + (tb.hp ?? 0)),
-    atk: (PLAYER_BASE.atk(i.level) + weapon * 0.5 * i.weaponCrew) * i.atkCrew * (1 + stackBonus([tb.atk ?? 0, lb.atk ?? 0, i.buff.atk], BONUS_CAP.atk)),
+    atk: (PLAYER_BASE.atk(i.level) + weapon * 0.5) * (1 + stackBonus([tb.atk ?? 0, lb.atk ?? 0, i.buff.atk], BONUS_CAP.atk)),
     crit: 0.1 + stackBonus([i.critPassive, tb.crit ?? 0, head?.crit ?? 0, gearCrit, lb.crit ?? 0, i.buff.crit, i.style === 'faust' ? wi * 0.02 : 0], BONUS_CAP.crit),
     reduce: Math.min(MAX_REDUCTION, stackBonus([lb.reduce ?? 0, i.buff.reduce], BONUS_CAP.reduce)),
     armor,
     resist: armor * RESIST_RATIO,
-    fajiRegen: stackBonus([i.fajiCrew, tb.faji ?? 0, lb.faji ?? 0, i.style === 'effekt' ? wi * 0.05 : 0], BONUS_CAP.faji),
+    fajiRegen: stackBonus([tb.faji ?? 0, lb.faji ?? 0, i.style === 'effekt' ? wi * 0.05 : 0], BONUS_CAP.faji),
     gold: stackBonus([tb.gold ?? 0, lb.gold ?? 0], BONUS_CAP.gold),
   };
 }

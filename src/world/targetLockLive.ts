@@ -8,7 +8,6 @@ import {
   type CycleView, type TargetCandidate, type TargetFrameView, type TargetLockState,
 } from '../combat/targetLock';
 import { Enemy } from '../entities/enemy';
-import { Ally } from '../entities/ally';
 import { TownFolk } from '../life/townFolk';
 import { TroopSquad } from '../entities/troops/squad';
 import type { EnemyShip } from '../naval/naval';
@@ -146,8 +145,7 @@ export class TargetLockLive {
       for (const q of c.mass) if (q.alive && Math.hypot(q.x - _me.x, q.z - _me.z) < landR) this.fillSquad(pool.next(), q, q.hostile);
       for (const a of c.allies) {
         if (!a.alive || Math.hypot(a.x - _me.x, a.z - _me.z) > landR) continue;
-        if (a instanceof Ally) this.fillOfficer(pool.next(), a);
-        else if (a instanceof TroopSquad) this.fillSquad(pool.next(), a, false);
+        if (a instanceof TroopSquad) this.fillSquad(pool.next(), a, false);
       }
       // 4.7E: Trupps des eigenen Teams (Wachen, Belagerungs-Seite) – verbündet, grün im Zielfenster, nie Ziel eines Angriffs
       const allied = h.alliedSquads?.();
@@ -217,19 +215,6 @@ export class TargetLockLive {
 
   private refreshSquad(c: TargetCandidate, q: TroopSquad) {
     c.alive = q.alive; c.x = q.x; c.y = q.y; c.z = q.z; c.hp = q.heads; c.maxHp = q.maxHeads; c.posture = -1; c.broken = false;
-  }
-
-  private fillOfficer(c: TargetCandidate | null, a: Ally) {
-    if (!c) return;
-    c.id = a.entityId; c.kind = 'officer'; c.relation = 'friendly'; c.domain = 'land'; c.npc = false;
-    c.name = a.def.name; c.level = a.level; c.power = ''; c.nation = OWN.name; c.crest = OWN.color;
-    c.category = `Offizier · ${a.def.job}`; c.prio = 0; c.radius = 0.5; c.height = 1.8;
-    c.ref = a;
-    this.refreshOfficer(c, a);
-  }
-
-  private refreshOfficer(c: TargetCandidate, a: Ally) {
-    c.alive = a.alive; c.x = a.x; c.y = a.y; c.z = a.z; c.hp = a.hp; c.maxHp = a.maxHp; c.posture = -1; c.broken = false;
   }
 
   private fillDummy(c: TargetCandidate | null, d: { readonly id: string; readonly x: number; readonly z: number; readonly group: { position: { y: number } } }) {
@@ -310,7 +295,6 @@ export class TargetLockLive {
     const r = c.ref;
     if (r instanceof Enemy) this.refreshEnemy(c, r);
     else if (r instanceof TroopSquad) this.refreshSquad(c, r);
-    else if (r instanceof Ally) this.refreshOfficer(c, r);
     else if (r instanceof TownFolk) this.refreshNpc(c, r);
     else if (c.kind === 'player') this.refreshPlayer(c);
     else if (c.kind === 'ship' && r) { const nav = this.host.naval(); if (nav && nav.enemies.includes(r as EnemyShip)) this.refreshShip(c, r as EnemyShip, nav); else c.alive = false; }

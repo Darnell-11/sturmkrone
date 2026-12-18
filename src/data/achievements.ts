@@ -19,6 +19,12 @@ const num = (s: SaveData, k: string) => Number(s.progress.flags[k] ?? 0);
 const A = (id: string, n: string, d: string, gold: number, fame: number, value: (s: SaveData) => number, goal: number): AchievementDef =>
   ({ id, n, d, gold, fame, check: (s) => value(s) >= goal, prog: (s) => Math.min(1, value(s) / goal) });
 
+/**
+ * 4.9.8d: entfallene Erfolge der entfernten Crew (Anheuern, Treue). Schon vergebene Merker `ach_<id>` bleiben im Spielstand liegen, werden aber
+ * weder geprüft noch angezeigt oder gezählt.
+ */
+export const RETIRED_ACHIEVEMENTS: readonly string[] = ['c1', 'c8', 'c16', 'loyal'];
+
 export const ACHIEVEMENTS: AchievementDef[] = [
   A('k10', 'Erste Schrammen', 'Besiege 10 Gegner zu Fuß.', 50, 5, (s) => s.progress.stats.kills, 10),
   A('k100', 'Klingentänzer', 'Besiege 100 Gegner zu Fuß.', 300, 30, (s) => s.progress.stats.kills, 100),
@@ -34,10 +40,6 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   A('l1', 'Legendenjäger', 'Besiege eine Legende der Rangliste.', 300, 30, (s) => s.legends.length, 1),
   A('l5', 'Gefürchtet', 'Besiege 5 Legenden.', 1500, 100, (s) => s.legends.length, 5),
   A('l10', 'Lebende Legende', 'Besiege 10 Legenden.', 4000, 250, (s) => s.legends.length, 10),
-  A('c1', 'Nicht mehr allein', 'Heuere dein erstes Crewmitglied an.', 50, 5, (s) => s.crew.hired.length, 1),
-  A('c8', 'Volle Mannschaft', 'Heuere 8 Crewmitglieder an.', 800, 60, (s) => s.crew.hired.length, 8),
-  A('c16', 'Die beste Crew der Meere', 'Heuere alle 16 Crewmitglieder an.', 3000, 200, (s) => s.crew.hired.length, 16),
-  A('loyal', 'Bis ans Ende der Welt', 'Gewinne die volle Treue eines Crewmitglieds.', 500, 40, (s) => Object.values(s.crew.loyalty).filter((v) => v >= 100).length, 1),
   A('reg', 'Weltumsegler', 'Besuche alle sechs Meere.', 1500, 120, (s) => REGIONS.filter((r) => s.progress.flags[`region_${r.id}`]).length, REGIONS.length),
   A('lv10', 'Seebär', 'Erreiche Stufe 10.', 300, 0, (s) => s.player.level, 10),
   A('lv20', 'Sturmerprobt', 'Erreiche Stufe 20.', 1000, 0, (s) => s.player.level, 20),

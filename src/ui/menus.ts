@@ -20,7 +20,8 @@ const COSMETIC_GLYPH: Record<FigureheadCosmeticId, GlyphKind> = {
   leviathan_skull: 'fig_skull', obsidian_phoenix: 'fig_griffin', crowned_reaper: 'fig_skull',
 };
 import { FLAGS, FLAG_DESC, HULL_COLORS, SAIL_COLORS, SHIP_CLASSES, STRIPE_COLORS, type ShipLook } from '../data/ships';
-import { BRANCH_LABEL, EVO_BRANCHES, EVO_MAX, evoEffectText, shipEvolutionTier, tierOf, type EvoBranch, type ShipEvolution } from '../data/shipEvolution';
+import { BRANCH_FIELD, BRANCH_LABEL, EVO_BRANCHES, EVO_MAX, evoEffectText, shipEvolutionTier, tierOf, type EvoBranch, type ShipEvolution } from '../data/shipEvolution';
+import { ADMIN_EVO_PRESETS, ADMIN_SHIP_CLASSES, evoLabel, withBranch } from '../data/adminCosmetics';
 import { FLEET_ORDERS, activeCount, type FleetOrder } from '../data/playerFleet';
 import { parsePick, pickId, samePick, type YardInfo, type YardPick } from '../data/yardPreview';
 import type { YardView } from '../world/seaWorld';
@@ -35,10 +36,6 @@ import { CREDIT_SECTIONS, CREDITS_INTRO } from '../data/credits';
 import { glyphSvg } from './itemArt';
 import { CATALOG_CATS, catalog, figureheadGlyph, filterCatalog, flagGlyph, type CatalogCat, type CatalogEntry, type GlyphKind } from '../data/catalog';
 import { QUEST_BY_ID, TOWN_NPCS, type QuestDef, type ShopKind, type TownNpcDef } from '../data/quests';
-import { CREW, CREW_BY_ID, CREW_ROLE_LABEL } from '../data/crew';
-import { officerSlots, troopCapacity } from '../data/crewTiers';
-import { cleanRoster, TROOP_TYPES, TROOPS, type TroopType } from '../data/troops';
-import { activeParty } from '../core/crewRoster';
 
 const WORKSHOP_KEY = 'sturmkrone2-workshop';
 
@@ -469,7 +466,7 @@ export class Menus {
         <button class="secondary" data-a="inv">Inventar &amp; Ausrüstung</button>
         <button class="secondary" data-a="compendium">Item-Kompendium</button>
         <button class="secondary" data-a="talents">Talente &amp; Kampfkünste</button>
-        <button class="secondary" data-a="crew">Crew</button>
+        <button class="secondary" data-a="admin">Schiffe &amp; Kosmetik (Admin)</button>
         <button class="secondary" data-a="rank">Rangliste der Legenden</button>
         <button class="secondary" data-a="rep">Ruf &amp; Ehre</button>
         <button class="secondary" data-a="loot">Talismane &amp; Erfolge</button>
@@ -487,7 +484,7 @@ export class Menus {
         inv: () => { g.resume(); g.openInventory(); },
         compendium: () => this.showCompendium(() => this.showPause()),
         talents: () => this.showTalents(() => this.showPause()),
-        crew: () => this.showCrew(() => this.showPause()),
+        admin: () => this.showAdmin(() => this.showPause()),
         rank: () => this.showRanking(() => this.showPause()),
         rep: () => this.showReputation(() => this.showPause()),
         loot: () => this.showLoot(() => this.showPause()),
@@ -498,6 +495,80 @@ export class Menus {
         quit: () => g.quitToMenu(),
       },
       () => g.resume(),
+    );
+  }
+
+  // ---------- Admin: Schiffe & Kosmetik (4.9.8d) ----------
+
+  /**
+   * „Schiffe & Kosmetik (Admin)“ aus dem Pausenmenü: alles freischalten bzw. die Admin-Gaben zurücksetzen (getrennt vom Verdienten gespeichert),
+   * Klasse und Ausbaustufen sofort wechseln (nur diese Sitzung), Galionsfigur, Gold-Fassung und Effekt anlegen; dazu Tag, Nacht, 24-h-Orkan und ein
+   * Schadens-Test. Alles läuft über die Wege der Werft (`Game.admin…`).
+   */
+  showAdmin(back: () => void, msg = '') {
+    const g = this.game;
+    const v = g.adminView();
+    if (!v) return;
+    const rerender = (m = '') => this.keep(() => { this.showAdmin(back, m); });
+    const chip = (a: string, id: string | number, label: string, on: boolean, dis = '') =>
+      `<button data-a="${a}" data-id="${id}" aria-pressed="${on}"${dis ? ` disabled title="${esc(dis)}"` : ''}>${label}</button>`;
+    const sb = v.shipBlock, wb = v.worldBlock, c = v.cos;
+    const evoNow = evoLabel(v.evo);
+    const classes = ADMIN_SHIP_CLASSES.map((k) => chip('cls', k.tier, `${k.tier + 1} · ${esc(k.name)}`, v.tier === k.tier, sb)).join('');
+    const presets = ADMIN_EVO_PRESETS.map((p) => chip('evo', p.label, p.label, evoNow === p.label, sb)).join('');
+    const branch = (b: EvoBranch) =>
+      `<div class="opt"><span class="label">${BRANCH_LABEL[b].n}</span><div class="chips" role="group" aria-label="${BRANCH_LABEL[b].n}">${
+        [1, 2, 3, 4, 5].map((t) => chip('branch', `${b}:${t}`, String(t), v.evo[BRANCH_FIELD[b]] === t, sb)).join('')}</div></div>`;
+    const figs = chip('fig', 'keine', 'Keine', !c.fig) + FIGUREHEAD_IDS.map((id) => chip('fig', id, `${esc(FIGUREHEADS[id].name)}${c.own.figs.includes(id) ? '' : ' 🔒'}`, c.fig === id)).join('');
+    const fxs = chip('fx', 'aus', 'Aus', !c.fx) + SHIP_EFFECT_IDS.map((id) => chip('fx', id, `${esc(SHIP_EFFECTS[id].name)}${c.own.fx.includes(id) ? '' : ' 🔒'}`, c.fx === id)).join('');
+    const total = FIGUREHEAD_IDS.length * 2 + SHIP_EFFECT_IDS.length;
+    const orkan = v.orkanLeft > 0 ? ` · Orkan noch ${Math.ceil(v.orkanLeft / 60)} Min` : '';
+    this.open(
+      `<h2 class="fell">Schiffe &amp; Kosmetik (Admin)</h2>
+      ${goldLine(g.playerGold, msg)}
+      <p class="small soft">Werkzeug zum Ausprobieren: Klasse und Ausbaustufen gelten nur für diese Sitzung, gespeichert bleibt dein eigenes Schiff. Freigeschaltete Kosmetik steht getrennt vom Verdienten im Spielstand und lässt sich jederzeit wieder zurücksetzen.</p>
+      <h3>Freischaltungen</h3>
+      <p class="small">Verdient: ${v.earned} von ${total} Stücken · nur über das Admin-Menü: ${c.admin}</p>
+      <div class="row"><button class="secondary" data-a="unlock">Alles freischalten</button><button class="secondary" data-a="reset">Admin-Freischaltungen zurücksetzen</button></div>
+      <h3>Schiffsklasse</h3>
+      ${sb ? `<p class="small gate">${esc(sb)}</p>` : ''}
+      <div class="chips" role="group" aria-label="Schiffsklasse">${classes}</div>
+      ${v.realTier !== v.tier ? `<p class="small soft">Gespeichert bleibt deine ${esc(SHIP_CLASSES[v.realTier]?.n ?? '')}.</p>` : ''}
+      <h3>Ausbaustufen <span class="soft small">(Rumpf/Segel/Kanonen: ${evoNow}${v.evoOverride ? ', Admin' : ''})</span></h3>
+      <div class="opt"><span class="label">Schnellwahl</span><div class="chips" role="group" aria-label="Schnellwahl">${presets}${v.evoOverride ? chip('evoOwn', 'own', 'Eigene', false, sb) : ''}</div></div>
+      ${EVO_BRANCHES.map(branch).join('')}
+      <h3>Galionsfigur &amp; Effekt</h3>
+      <div class="opt"><span class="label">Galionsfigur</span><div class="chips" role="group" aria-label="Galionsfigur">${figs}</div></div>
+      <div class="opt"><span class="label">Fassung</span><div class="chips" role="group" aria-label="Fassung">${chip('gold', '0', 'Basis', !c.gold, c.fig ? '' : 'Erst eine Galionsfigur wählen.')}${chip('gold', '1', 'Mythic-Gold', c.gold, c.fig ? '' : 'Erst eine Galionsfigur wählen.')}</div></div>
+      <div class="opt"><span class="label">Schiffs-Effekt</span><div class="chips" role="group" aria-label="Schiffs-Effekt">${fxs}</div></div>
+      ${c.gm ? '' : '<p class="small gate">Galionsfiguren und Effekte zeigt nur das fertig gebaute Gold-Master-Schiff – das Modell lädt noch oder diese Klasse steht noch im alten Bau.</p>'}
+      <h3>Welt &amp; Test</h3>
+      ${wb ? `<p class="small gate">${esc(wb)}</p>` : `<p class="small soft">Uhrzeit ${formatClock(v.time)}${orkan}</p>`}
+      <div class="row">
+        <button class="secondary" data-a="day"${wb ? ' disabled' : ''}>Tag</button>
+        <button class="secondary" data-a="night"${wb ? ' disabled' : ''}>Nacht</button>
+        <button class="secondary" data-a="orkan"${wb ? ' disabled' : ''}>24-h-Orkan</button>
+        <button class="secondary" data-a="leaks"${wb ? ' disabled' : ''}>Schadens-Test (Lecks)</button>
+      </div>
+      <button class="primary" data-a="back">Zurück</button>`,
+      {
+        unlock: () => rerender(g.adminUnlockAll()),
+        reset: () => rerender(g.adminReset()),
+        cls: (id) => rerender(g.adminSetShip(+id)),
+        evo: (id) => { const p = ADMIN_EVO_PRESETS.find((x) => x.label === id); if (p) rerender(g.adminSetEvo(p.evo)); },
+        evoOwn: () => rerender(g.adminSetEvo(null)),
+        branch: (id) => { const [b, t] = id.split(':'); if ((EVO_BRANCHES as readonly string[]).includes(b)) rerender(g.adminSetEvo(withBranch(v.evo, b as EvoBranch, +t))); },
+        fig: (id) => rerender(g.adminEquip('fig', id === 'keine' ? null : id)),
+        gold: (id) => { if ((id === '1') !== c.gold) rerender(g.adminEquip('gold', null)); },
+        fx: (id) => rerender(g.adminEquip('fx', id === 'aus' ? null : id)),
+        day: () => rerender(g.adminTime('tag')),
+        night: () => rerender(g.adminTime('nacht')),
+        orkan: () => rerender(g.adminOrkan()),
+        leaks: () => rerender(g.adminLeaks()),
+        back,
+      },
+      back,
+      { wide: true },
     );
   }
 
@@ -604,17 +675,11 @@ export class Menus {
         <button class="mini gilt" data-a="accept" data-id="${q.id}">Annehmen</button></div>`).join('')}
       ${running.map((q) => { const st = qs.step(q!.id); return st ? `<p class="small soft">Laufend: <b>${esc(q!.title)}</b> – ${esc(st.text)}</p>` : ''; }).join('')}
       ${npc.shop ? `<button class="secondary" data-a="shop">${shopBtn[npc.shop]}</button>` : ''}
-      ${npc.shop === 'tavern' ? `<button class="secondary" data-a="hire">Crew anheuern</button>
-        <button class="secondary" data-a="sailors" ${g.crewRefillCost() <= 0 ? 'disabled' : ''}>${g.crewRefillCost() > 0 ? `Matrosen für das Schiff anheuern (${g.crewRefillCost()} Gold)` : 'Mannschaft vollzählig'}</button>
-        ${this.troopButton()}
-        <div class="opt"><span class="label">Würfeln mit Baldo</span><div class="row">${[20, 50, 200].map((b) => `<button class="mini" data-a="dice" data-id="${b}">${b} Gold setzen</button>`).join('')}</div></div>` : ''}
+      ${npc.shop === 'tavern' ? `<div class="opt"><span class="label">Würfeln mit Baldo</span><div class="row">${[20, 50, 200].map((b) => `<button class="mini" data-a="dice" data-id="${b}">${b} Gold setzen</button>`).join('')}</div></div>` : ''}
       <button class="primary" data-a="bye" data-focus>Auf Wiedersehen</button>`,
       {
         accept: (id) => { g.acceptQuest(id); this.showDialog(npc, [], 'Auftrag angenommen! Das Ziel siehst du oben rechts.'); },
         shop: () => this.openShop(npc),
-        hire: () => this.showHire(() => this.showDialog(npc)),
-        sailors: () => this.showDialog(npc, [], g.refillCrew()),
-        troops: () => this.showTroops(() => this.showDialog(npc)),
         dice: (id) => this.showDialog(npc, [], g.dice(+id)),
         bye: exit,
       },
@@ -645,7 +710,7 @@ export class Menus {
     );
   }
 
-  /** 4.7A: Wahl ohne Ausweg (Einführung: erste Crew, erste Faji-Kunst) */
+  /** 4.7A: Wahl ohne Ausweg (Einführung: erste Faji-Kunst) */
   showChoice(v: { kicker: string; title: string; text: string; choices: { id: string; label: string; sub: string; tag?: string; color: string; button: string }[] }, onPick: (id: string) => void) {
     const rows = v.choices.map((c) => `<div class="slot crew encounter-choice" style="--c:${c.color}">
         <div class="slot-head"><b>${esc(c.label)}</b><span>${esc(c.tag ?? '')}</span></div>
@@ -736,7 +801,7 @@ export class Menus {
       `<h2 class="fell">Hafen von ${esc(def?.name ?? 'Ankerglück')}</h2>
       ${goldLine(g.playerGold, msg)}
       ${this.harborRepNote()}
-      ${def && g.islandOccupation(def.id) ? `<p class="note">⚑ <b>In deiner Hand</b> · noch ${esc(g.islandOccupation(def.id)!.text)}. Sicherer Hafen: Werft, Truppen und Rast stehen dir offen.</p>` : ''}
+      ${def && g.islandOccupation(def.id) ? `<p class="note">⚑ <b>In deiner Hand</b> · noch ${esc(g.islandOccupation(def.id)!.text)}. Sicherer Hafen: Werft, Läden und Rast stehen dir offen.</p>` : ''}
       ${town ? `<h3>Bewohner</h3>
       <div class="grid2">${TOWN_NPCS.map((n) => `<button class="secondary" data-a="talk" data-id="${n.id}">${esc(n.name)}${mark(n.id)}<small>${esc(n.title)}</small></button>`).join('')}</div>` : `<p class="dlg-line">${esc(def?.info ?? '')}</p>`}
       <h3>Läden</h3>
@@ -747,9 +812,6 @@ export class Menus {
         <button class="secondary" data-a="market">Markt</button>
         <button class="secondary" data-a="kontor">Kontor (Handel)</button>
         <button class="secondary" data-a="shrine">Faji-Schrein</button>
-        <button class="secondary" data-a="hire">Crew anheuern</button>
-        <button class="secondary" data-a="sailors" ${g.crewRefillCost() <= 0 ? 'disabled' : ''}>${g.crewRefillCost() > 0 ? `Matrosen (${g.crewRefillCost()} Gold)` : 'Mannschaft vollzählig'}</button>
-        ${this.troopButton()}
         <button class="secondary" data-a="rest">Rasten (${g.restPrice()} Gold)</button>
       </div>
       ${council ? '<button class="primary" data-a="council">Rat der Gesandten – Team wählen (einmalig)</button>' : ''}
@@ -764,9 +826,6 @@ export class Menus {
         market: () => this.showMarket(back),
         kontor: () => this.showKontor(back),
         shrine: () => this.showShrine(back),
-        hire: () => this.showHire(back),
-        sailors: () => this.showHarbor(g.refillCrew()),
-        troops: () => this.showTroops(back),
         rest: () => this.showHarbor(g.rest()),
         rep: () => this.showReputation(back),
         council: () => g.openCouncil(back),
@@ -875,127 +934,6 @@ export class Menus {
       ${this.warOrdersHtml()}
       ${co}${rows}
       <p class="small soft">Bisher: ${nw(v.stats.wars, 'Krieg', 'Kriege')}, ${nw(v.stats.battles, 'Großschlacht', 'Großschlachten')}, ${nw(v.stats.conquests, 'Eroberung', 'Eroberungen')}, ${nw(v.stats.pacts, 'Handelspakt', 'Handelspakte')}, ${nw(v.stats.alliances ?? 0, 'Bündnis', 'Bündnisse')}, ${nw(v.stats.ceasefires, 'Waffenstillstand', 'Waffenstillstände')}.</p>`;
-  }
-
-  // ---------- Crew ----------
-
-  showHire(back: () => void, msg = '') {
-    const g = this.game;
-    const s = g.saveData;
-    if (!s) return;
-    const rank = g.playerRank;
-    const free = CREW.filter((c) => !s.crew.hired.includes(c.id));
-    this.open(
-      `<h2 class="fell">Crew anheuern</h2>
-      <p class="soft">Gold: <b>${fmtInt(g.playerGold)}</b> · Crew an Bord: ${s.crew.hired.length}${msg ? ` · <b>${esc(msg)}</b>` : ''}</p>
-      ${free.length ? free.map((c) => `<div class="slot crew" style="--c:${c.col}"><div class="slot-head"><b>${esc(c.name)}</b><span>${fmtInt(c.price)} Gold</span></div>
-        <div class="meta"><b>${esc(c.job)}</b> · ${CREW_ROLE_LABEL[c.role]}${rank < c.rank ? ` · ab Rang „${RANKS[s.player.faction][c.rank]}“` : ''}<br>${esc(c.perk)}${c.skill ? `<br><i>${esc(c.skill.n)}:</i> ${esc(c.skill.d)}` : ''}</div>
-        <p class="dlg-line small">„${esc(c.quote)}“</p>
-        <button class="mini gilt" data-a="hire" data-id="${c.id}" ${rank < c.rank ? 'disabled' : ''}>Anheuern</button></div>`).join('') : '<p>Alle sechzehn sind schon an Bord. Was für eine Crew!</p>'}
-      <button class="primary" data-a="back">Zurück</button>`,
-      { hire: (id) => this.keep(() => { this.showHire(back, g.hireCrew(id)); }), back },
-      back,
-      { wide: true },
-    );
-  }
-
-  /** Knopf „Truppen“ für Taverne, Hafen und Werft: öffnet die Anheuerung; ohne Truppenplätze nur ein Hinweis */
-  private troopButton(): string {
-    const st = this.game.troopStatus();
-    if (st.cap <= 0) return '<button class="secondary" data-a="troops" disabled>Truppen (ab dem Leviathan)</button>';
-    return `<button class="secondary" data-a="troops">Truppen anheuern (${st.heads}/${st.cap})</button>`;
-  }
-
-  /** Massentruppen anheuern (Stufe 2 der Crew): namenlose Söldnertrupps je Typ, Handgeld je Kopf, Kapazität des Schiffs */
-  showTroops(back: () => void, msg = '') {
-    const g = this.game;
-    const s = g.saveData;
-    if (!s) return;
-    const st = g.troopStatus();
-    const roster = cleanRoster(s.crew.troops);
-    const re = (m = '') => this.keep(() => { this.showTroops(back, m); });
-    const frac = st.cap > 0 ? Math.min(1, st.heads / st.cap) : 0;
-    this.open(
-      `<h2 class="fell">Truppen anheuern</h2>
-      ${goldLine(g.playerGold, msg)}
-      <p class="small soft">Massentruppen sind namenlose Söldner ohne Treue und Aufträge. Sie ziehen beim Entern und bei Landgängen mit in den Kampf, fallen bei Verlusten und werden hier wieder aufgefüllt. Bei Beschuss auf See fallen zuerst die Truppen, dann die Seeleute; Offiziere sterben nie.</p>
-      ${st.cap <= 0 ? `<p class="note">Dein Schiff trägt keine Massentruppen – erst der Leviathan hat Platz für ${troopCapacity(SHIP_CLASSES.length - 1)} Mann.</p>` : `
-      <div class="loy"><span>Truppen</span>${gaugeHtml(frac, { color: '#B4472F' })}<b>${st.heads}/${st.cap}</b></div>
-      ${st.rankOk ? '' : `<p class="note">Anheuern ab dem Rang „${esc(st.rankName)}“.</p>`}
-      ${TROOP_TYPES.map((t) => {
-        const d = TROOPS[t], n = roster[t] ?? 0, room = st.cap - st.heads;
-        const price = g.priceAt(d.price);
-        const fill = Math.min(room, Math.floor(g.playerGold / price));
-        const off = !st.rankOk || room <= 0;
-        return `<div class="slot crew" style="--c:${d.cloth}"><div class="slot-head"><b>${esc(d.label)}</b><span>${price} Gold je Kopf</span></div>
-          <div class="meta">${esc(d.desc)}<br>An Bord: <b>${n}</b> · Lebenspunkte ${d.hp} · Schaden ${String(d.dmg).replace('.', ',')} je Kopf · ${d.ranged ? 'Fernkampf' : 'Nahkampf'}</div>
-          <div class="row"><button class="mini gilt" data-a="troop" data-id="${t}|10" ${off || g.playerGold < price ? 'disabled' : ''}>+10 (${price * Math.min(10, Math.max(1, room))} Gold)</button>
-          <button class="mini" data-a="troop" data-id="${t}|all" ${off || fill <= 0 ? 'disabled' : ''}>Auffüllen${room > 0 ? ` (${fill} Mann, ${fill * price} Gold)` : ''}</button></div></div>`;
-      }).join('')}`}
-      <button class="primary" data-a="back">Zurück</button>`,
-      { troop: (id) => { const [t, n] = id.split('|'); re(g.recruitTroops(t as TroopType, n === 'all' ? Infinity : +n)); }, back },
-      back,
-      { wide: true },
-    );
-  }
-
-  showCrew(back: () => void, msg = '') {
-    const g = this.game;
-    const s = g.saveData;
-    const qs = g.questSys;
-    if (!s || !qs) return;
-    const re = (m = '') => this.keep(() => { this.showCrew(back, m); });
-    this.open(
-      `<h2 class="fell">Crew</h2>
-      <p class="soft small">Bis zu <b>${g.officerSlots()}</b> Offiziere bilden deinen <b>Landtrupp</b> und kämpfen an Land und beim Entern an deiner Seite (Plätze wachsen mit der Schiffsklasse: Schaluppe/Brigg 2 · Korvette/Fregatte 3 · Galeone/Linienschiff 4 · Leviathan 5). Treue wächst mit jedem gemeinsamen Sieg und mit persönlichen Aufträgen – bei voller Treue kämpfen sie 30 % stärker.</p>
-      <p class="small"><b>Landtrupp: ${activeParty(s.crew.party, s.ship.tier).length}/${g.officerSlots()}</b>${s.crew.party.length > g.officerSlots() ? ` · ${s.crew.party.length - g.officerSlots()} in Reserve (dein Schiff hat nicht mehr Plätze)` : ''}</p>
-      ${msg ? `<p class="note">${esc(msg)}</p>` : ''}
-      ${s.crew.hired.length ? s.crew.hired.map((id) => {
-        const c = CREW_BY_ID[id];
-        if (!c) return '';
-        const loy = s.crew.loyalty[id] ?? 0;
-        const inParty = s.crew.party.includes(id);
-        const reserve = inParty && !activeParty(s.crew.party, s.ship.tier).includes(id);
-        const offer = qs.available(id)[0];
-        const turnIn = s.progress.quests.some((p) => { const st = qs.step(p.id); return st?.type === 'talk' && st.npc === id; });
-        return `<div class="slot crew" style="--c:${c.col}"><div class="slot-head"><b>${esc(c.name)}</b><span>${esc(c.job)}</span></div>
-          <div class="meta">${CREW_ROLE_LABEL[c.role]} · ${esc(c.perk)}${c.skill ? `<br><i>${esc(c.skill.n)}:</i> ${esc(c.skill.d)}` : ''}</div>
-          <div class="loy"><span>Treue</span>${gaugeHtml(loy / 100, { color: loy >= 100 ? '#FFD166' : c.col })}<b>${loy >= 100 ? 'Treu' : loy}</b></div>
-          <div class="row">${c.cat ? '' : `<button class="mini${inParty ? ' gilt' : ''}" data-a="party" data-id="${id}" aria-pressed="${inParty}">${reserve ? 'In Reserve (Schiff zu klein)' : inParty ? 'Im Landtrupp ✓' : 'In den Landtrupp'}</button>`}
-          <button class="mini" data-a="talk" data-id="${id}">Sprechen${offer ? ' <b class="pip">!</b>' : turnIn ? ' <b class="pip ok">?</b>' : ''}</button></div></div>`;
-      }).join('') : '<p>Noch niemand an Bord. In der Taverne von Ankerglück suchen Seeleute Arbeit.</p>'}
-      <button class="primary" data-a="back">Zurück</button>`,
-      {
-        party: (id) => re(g.toggleParty(id)),
-        talk: (id) => this.showCrewTalk(id, () => re()),
-        back,
-      },
-      back,
-      { wide: true },
-    );
-  }
-
-  private showCrewTalk(id: string, back: () => void, msg = '') {
-    const g = this.game;
-    const qs = g.questSys;
-    const c = CREW_BY_ID[id];
-    if (!qs || !c) return;
-    const done = msg ? [] : g.talkCrew(id);
-    const offer = qs.available(id)[0];
-    const line = c.lines[Math.floor(Math.random() * c.lines.length)];
-    const reward = (q: QuestDef) => [`${q.reward.gold} Gold`, `${q.reward.xp} EP`, q.reward.sp ? `${q.reward.sp} Talentpunkt${q.reward.sp > 1 ? 'e' : ''}` : '', '+40 Treue'].filter(Boolean).join(' · ');
-    const running = g.saveData!.progress.quests.find((p) => QUEST_BY_ID[p.id]?.giver === id);
-    this.open(
-      `<div class="dlg-head"><div class="dlg-face" style="background:${c.col}">${esc(c.name[0])}</div><div><b>${esc(c.name)}</b><span class="soft small">${esc(c.job)}</span></div></div>
-      ${done.map((q) => `<div class="dlg-done"><b>Erledigt: ${esc(q.title)}</b><p class="dlg-line">„${esc(q.outro)}“</p><p class="small"><b>Belohnung:</b> ${reward(q)}</p></div>`).join('')}
-      ${done.length ? '' : `<p class="dlg-line">„${esc(line)}“</p>`}
-      ${msg ? `<p class="note">${esc(msg)}</p>` : ''}
-      ${offer ? `<div class="slot main"><div class="slot-head"><b>${esc(offer.title)}</b><span>Persönlich</span></div><p class="dlg-line small">„${esc(qs.introOf(offer))}“</p><p class="small soft">Belohnung: ${reward(offer)}</p><button class="mini gilt" data-a="accept" data-id="${offer.id}">Versprechen</button></div>` : ''}
-      ${running ? `<p class="small soft">Laufend: <b>${esc(QUEST_BY_ID[running.id].title)}</b> – ${esc(qs.step(running.id)?.text ?? '')}</p>` : ''}
-      <button class="primary" data-a="back" data-focus>Zurück</button>`,
-      { accept: (qid) => { g.acceptQuest(qid); this.showCrewTalk(id, back, 'Versprochen! Das Ziel siehst du oben rechts.'); }, back },
-      back,
-    );
   }
 
   showLoot(back: () => void) {
@@ -1139,8 +1077,8 @@ export class Menus {
       <p class="small soft">${t.kind === 'schwarzmarkt' ? `<b class="gate">Schwarzmarkt: ${Math.round(-t.discount * 100)} % Aufschlag auf alle Preise</b>` : t.discount > 0 ? `Hafentarif: ${Math.round(t.discount * 100)} % Rabatt` : 'Hafentarif: Grundpreise'} · Händlerspanne 5 % · Käufe verteuern, Verkäufe verbilligen die Ware; die Märkte erholen sich mit der Zeit.</p>
       ${v.cargo.war.units > 0 ? `<p class="note"><b>Kriegsware an Bord:</b> ${v.cargo.war.units} Einheiten. Fahndungsdruck ${Math.round(v.heat)}/100: in Häfen der Mächte drohen Kontrollen (Beschlagnahme und Strafe), bei hohem Druck rücken Kopfgeldjäger aus.</p>` : v.heat > 5 ? `<p class="small soft">Fahndungsdruck ${Math.round(v.heat)}/100 (sinkt mit der Zeit).</p>` : ''}
       <h3>Unterhalt der Flotte</h3>
-      <div class="slot"><div class="slot-head"><b>Sold und Proviant: ${fmtInt(Math.round(u.daily))} Gold je Ingame-Tag</b><span>${fmtInt(Math.ceil(u.perPeriod))} je Zahltag</span></div>
-        <div class="meta">Seeleute ${fmtInt(Math.round(u.seamen))} · Truppen ${fmtInt(Math.round(u.troops))} · Offiziere ${fmtInt(Math.round(u.officers))} · Schiff ${fmtInt(Math.round(u.hull))}${u.fleet > 0 ? ` · Flotte ${fmtInt(Math.round(u.fleet))}` : ''}<br>Nächster Zahltag in ${Math.ceil(u.nextIn / 60)} Min · Moral ${Math.round(u.morale * 100)} % (Crew arbeitet mit ${Math.round(u.efficiency * 100)} % Wirkung)${u.arrears > 0 ? ` · <b class="gate">Rückstand ${fmtInt(Math.round(u.arrears))} Gold</b>` : ''}</div></div>
+      <div class="slot"><div class="slot-head"><b>Unterhalt: ${fmtInt(Math.round(u.daily))} Gold je Ingame-Tag</b><span>${fmtInt(Math.ceil(u.perPeriod))} je Zahltag</span></div>
+        <div class="meta">Schiff ${fmtInt(Math.round(u.hull))}${u.fleet > 0 ? ` · Flotte ${fmtInt(Math.round(u.fleet))}` : ''}<br>Nächster Zahltag in ${Math.ceil(u.nextIn / 60)} Min · Moral ${Math.round(u.morale * 100)} % (dein Schiff arbeitet mit ${Math.round(u.efficiency * 100)} % Wirkung)${u.arrears > 0 ? ` · <b class="gate">Rückstand ${fmtInt(Math.round(u.arrears))} Gold</b>` : ''}</div></div>
       <h3>Handelswaren</h3>
       ${rows}
       <h3>Preisübersicht besuchter Häfen</h3>
@@ -1235,7 +1173,7 @@ export class Menus {
       const pid = pickId({ kind: 'cls', index: i });
       const picked = sel?.kind === 'cls' && sel.index === i;
       return `<div class="slot yard-cls${picked ? ' picked' : ''}" data-a="pv" data-id="${pid}" data-pv="${pid}"><div class="slot-head"><b>${c.n}${st.tier === i ? ' ✓' : ''}</b><span>${owned ? 'Im Besitz' : `${fmtInt(c.price)} Gold`}</span></div>
-        <div class="meta">Rumpf ${c.hp} · ${c.can} Kanonen je Seite · Tempo ${c.spd} · Crew ${c.crew} · Offiziere ${officerSlots(i)}${troopCapacity(i) > 0 ? ` · Truppen ${troopCapacity(i)}` : ''}${locked && !owned ? ` · ab Rang „${RANKS[g.saveData?.player.faction ?? 'pirat'][c.rank]}“` : ''}</div>
+        <div class="meta">Rumpf ${c.hp} · ${c.can} Kanonen je Seite · Tempo ${c.spd}${locked && !owned ? ` · ab Rang „${RANKS[g.saveData?.player.faction ?? 'pirat'][c.rank]}“` : ''}</div>
         ${!owned && trade.refund > 0 ? `<div class="meta">Inzahlungnahme: +${fmtInt(trade.refund)} Gold für die Ausbauten deiner ${SHIP_CLASSES[st.tier].n} (50 % des Goldwerts; sie wird dafür auf Stufe I zurückgebaut). Das neue Schiff beginnt auf Stufe I.</div>` : !owned ? '<div class="meta">Ein neues Schiff beginnt auf Stufe I in allen Zweigen.</div>' : ''}
         ${picked ? this.yardInfoHtml(g.classPreviewInfo(i)) : ''}
         <div class="row">${st.tier === i ? '' : `<button class="mini" data-a="pv" data-id="${pid}" data-pv="${pid}" aria-pressed="${picked}">${picked ? 'Vorschau aus' : 'Ansehen'}</button><button class="mini${owned ? '' : ' gilt'}" data-a="cls" data-id="${i}" ${locked && !owned ? 'disabled' : ''}>${owned ? 'Wechseln' : 'Kaufen'}</button>`}</div></div>`;
@@ -1252,12 +1190,10 @@ export class Menus {
       ${this.yardTabs('yard')}
       ${goldLine(g.playerGold, msg)}
       ${cams}
-      <p class="small soft">Rumpf ${Math.round(g.world.ship.hull / g.world.ship.maxHull * 100)} % · Segel ${Math.round(g.world.ship.sail * 100)} % · Crew ${Math.round(g.world.ship.crew * 100)} %</p>
+      <p class="small soft">Rumpf ${Math.round(g.world.ship.hull / g.world.ship.maxHull * 100)} % · Segel ${Math.round(g.world.ship.sail * 100)} %</p>
       ${g.leakLine() ? `<p class="small soft">${g.leakLine()}</p>` : ''}
       <button class="secondary" data-a="repair" ${cost <= 0 ? 'disabled' : ''}>${cost > 0 ? `Rumpf und Segel reparieren (${cost} Gold)` : 'Rumpf und Segel sind in Ordnung'}</button>
-      <button class="secondary" data-a="sailors" ${g.crewRefillCost() <= 0 ? 'disabled' : ''}>${g.crewRefillCost() > 0 ? `Matrosen anheuern (${g.crewRefillCost()} Gold)` : 'Mannschaft vollzählig'}</button>
-      ${this.troopButton()}
-      <p class="small soft">Auf See stellen Material und Crew höchstens 75 % von Rumpf und Segeln her. Die volle Reparatur gibt es nur hier; sie kostet mehr, je größer das Schiff und je schwerer der Schaden.</p>
+      <p class="small soft">Auf See stellt Material höchstens 75 % von Rumpf und Segeln her. Die volle Reparatur gibt es nur hier; sie kostet mehr, je größer das Schiff und je schwerer der Schaden.</p>
       <h3>Munitionsmeister</h3>
       <p class="small soft">Spezialmunition gilt dauerhaft für dein Schiff, sobald sie freigeschaltet ist (Kugeln hat jedes Schiff).</p>
       ${AMMO_IDS.filter((id) => id !== 'kugel').map((id) => { const v = g.ammoView(id); const a = AMMO[id]; return `<div class="slot"><div class="slot-head"><b style="color:${a.color}">${esc(a.n)}</b><span>${v.owned ? 'freigeschaltet' : `${fmtInt(v.price)} Gold`}</span></div><div class="meta">${tierBadge(v.tier)} ${esc(a.d)}${v.gate && !v.owned ? ` · <span class="gate">${esc(v.gate)}</span>` : ''}</div>${v.owned ? '' : `<button class="mini gilt" data-a="ammo" data-id="${id}" ${v.gate ? 'disabled' : ''}>Freischalten</button>`}</div>`; }).join('')}
@@ -1291,8 +1227,6 @@ export class Menus {
         pvreset: () => { this.yardSel = null; window.clearTimeout(this.yardTimer); g.previewEvo(null); this.nextFocus = '[data-a="pvreset"]'; rerender(); },
         tab: (id) => this.yardTab(id, back),
         repair: () => rerender(g.shipyardRepair()),
-        sailors: () => rerender(g.refillCrew()),
-        troops: () => this.showTroops(() => this.showShipyard('', back)),
         up: (id) => { this.yardSel = null; rerender(g.evoUpgrade(id as EvoBranch)); },
         ammo: (id) => rerender(g.buyAmmo(id as AmmoId)),
         lk: (id) => { const [k, v] = id.split('|'); g.shipyardLook({ ...look, [k]: v }); rerender(); },
@@ -1358,13 +1292,13 @@ export class Menus {
     ].join('');
     const camBtn = (id: YardView, label: string) => `<button data-a="cam" data-id="${id}" aria-pressed="${g.yardView === id}">${label}</button>`;
     const cams = `<div class="yard-bar"><div class="yard-cams chips" role="group" aria-label="Kamera">${camBtn('figure', 'Galionsfigur')}${camBtn('all', 'Gesamtansicht')}${camBtn('sail', 'Masten &amp; Blitze')}${camBtn('gun', 'Achterdeck &amp; Becken')}</div></div>`;
-    const count = v.own.figs.length + v.own.gold.length + v.own.fx.length;
+    const count = v.own.figs.length + v.own.gold.length + v.own.fx.length - v.admin;
     this.open(
       `<h2 class="fell">Werft</h2>
       ${this.yardTabs('deco')}
       ${goldLine(g.playerGold, msg)}
       ${cams}
-      <p class="small soft">Endgame-Kosmetik deiner ${esc(v.shipName)}: ${count} von ${FIGUREHEAD_IDS.length * 2 + SHIP_EFFECT_IDS.length} Stücken erbeutet. Galionsfiguren sitzen bündig am Bug, die Effekte brennen in Kohlenbecken an Bug und Heck, wehen mit Fahrtwind und verlöschen beim Untergang.</p>
+      <p class="small soft">Endgame-Kosmetik deiner ${esc(v.shipName)}: ${count} von ${FIGUREHEAD_IDS.length * 2 + SHIP_EFFECT_IDS.length} Stücken erbeutet${v.admin ? ` (dazu ${v.admin} über das Admin-Menü freigeschaltet)` : ''}. Galionsfiguren sitzen bündig am Bug, die Effekte brennen in Kohlenbecken an Bug und Heck, wehen mit Fahrtwind und verlöschen beim Untergang.</p>
       ${v.gm ? '' : '<p class="small gate">Sichtbar am fertig gebauten Gold-Master-Schiff – das Modell lädt noch oder diese Klasse steht noch im alten Bau.</p>'}
       <h3>Galionsfigur</h3>
       <div class="pick-grid deco-grid">${figs}</div>
@@ -1659,7 +1593,6 @@ export class Menus {
     if (tab === 'steuerung') {
       const binds = g.input.getKeyBindings();
       body = ACTION_GROUPS.map((grp) => `<div class="set-group"><h3>${grp.label}</h3>
-          ${grp.id === 'troops' ? '<p class="soft small">Die Befehle teilen sich standardmäßig die Tasten 1–3 mit der Schnellleiste: Solange Trupps im Einsatz sind, gelten diese Tasten als Befehle (die Güter ruhen, Platz 4 bleibt frei). Mit eigenen Tasten für die Befehle bleibt die Schnellleiste immer nutzbar.</p>' : ''}
           <ul class="binds">${grp.actions.map((a) => `<li><span>${ACTION_LABELS[a]}</span>
             <div class="keys">${binds[a].map((c) => `<kbd>${esc(g.input.keyLabel(c))}</kbd>`).join('') || '<span class="soft small">–</span>'}</div>
             <button class="mini" data-a="rebind" data-id="${a}">Ändern</button></li>`).join('')}</ul></div>`).join('')

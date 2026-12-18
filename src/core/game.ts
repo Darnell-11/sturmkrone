@@ -41,7 +41,8 @@ import { TUT_FLAGS, TutorialFlow, type TutorialHost } from './tutorialFlow';
 import type { ClassView } from '../ui/classScreen';
 import { BEACH_START, SALVO_ELEMENT, SHIP_COACH, TUTORIAL, TUTORIAL_QUESTS, combatCoach, linenLook } from '../data/prologue';
 import { TUTORIAL_END, dissolve, enterTutorial, isPrivate, legacyInstance, skipIntro, worldGates } from '../story/tutorialInstance';
-import { HOME_SPAWN } from '../data/world';
+import { DAY_MINUTES, HOME_SPAWN } from '../data/world';
+import { ADMIN_ORKAN_HOURS, ADMIN_TIME, adminGrantAll, adminOnly, effectiveCosmetics, evoLabel, lookAfterAdminReset } from '../data/adminCosmetics';
 import { FAJI_ART_IDS, FORM_NAMES, MASTERY_CAP, WILL, WILL_AURAS, cleanFaji, formOf, formProgress, isFajiArt, type AuraId, type FajiArtId, type FajiSave } from '../data/fajiArts';
 import { FORM_THRESHOLDS } from '../data/fajiArts';
 import { harborStandardLook, type CharacterLook } from '../data/characterParts';
@@ -136,7 +137,7 @@ import { IDLE_MUSIC, type MusicContext } from '../audio/musicDirector';
 import type { MusicSector } from '../data/musicTracks';
 import { FACTIONS, FACTION_IDS, STANCE_LABEL, STANDING_EVENTS, borderDistance, clampStanding, marineStance, sectorAt, type FactionId, type PowerId } from '../data/factions';
 import { AMMO_UNLOCK, GOODS, GOOD_BY_ID, UPKEEP, WAR_DEMAND, bagMax, cargoCap, emptyEconomy, profileOf, type EconomyState, type GoodId } from '../data/economy';
-import { applySalvage, buyGood, takeCargo, cargoUsed, rollSalvage, decayHeat, eqPriceOf, inspectCargo, marketAt, marketPrice, moraleEfficiency, quoteBuy, quoteSell, recordLedger, roleOf, sellGood, stepUpkeep, tariffOf, trendOf, upkeepOf, warCargo, yardRepairCost, type MarketSite, type Tariff } from './economyEngine';
+import { applySalvage, buyGood, takeCargo, cargoUsed, rollSalvage, decayHeat, eqPriceOf, inspectCargo, marketAt, marketPrice, moraleEfficiency, quoteBuy, quoteSell, recordLedger, roleOf, sellGood, stepUpkeep, playerUpkeepInput, tariffOf, trendOf, upkeepOf, warCargo, yardRepairCost, type MarketSite, type Tariff } from './economyEngine';
 import { REP, applyOutcome, battleOutcome, blueprintDiscount, emptyReputation, harborDiscount, hasService, honorTitle, isPeaceful, repTier } from '../data/reputation';
 import type { BattleMark, BattleResult, EnemyShip } from '../naval/naval';
 import { ENEMIES, type EnemyKind } from '../data/combat';
@@ -157,15 +158,11 @@ import { PerfWatchdog } from '../render/watchdog';
 import { drawMiniMap, mapPalette, type MapMarkers, type MapOpts, type Poi, type WorldMapData } from '../ui/minimap';
 import { Compass, type CompassPoi } from '../ui/compass';
 import { WorldMapScreen } from '../ui/worldMap';
-import { CREW_BY_ID } from '../data/crew';
-import { officerSlots, troopCapacity, TROOP_RANK } from '../data/crewTiers';
-import { addTroops, cleanRoster, clampRoster, COMMANDS, rosterTotal, scaleRoster, TROOPS, type CommandState, type TroopRoster, type TroopType } from '../data/troops';
-import { ART_ACTIONS, ASSIST_ACTIONS, COMMAND_ACTIONS, GEIST_ACTIONS, HELM_GEIST_ACTIONS, PAD_CHORD_LABEL, commandOnKey, artOnKey, type ActionId } from '../data/actions';
+import { ART_ACTIONS, GEIST_ACTIONS, HELM_GEIST_ACTIONS, PAD_CHORD_LABEL, artOnKey, type ActionId } from '../data/actions';
 import {
   FLEET_ORDERS, FLEET_ORDER_ACTIONS, FLEET_UNLOCK_RANKS, TOWED_HP, activateShip, applyFleetEvo, activeCount, activeShips, assignShip, assignableClasses, dockShip, emptyFleet, fleetShip, fleetShipUpkeep, fleetSlots,
   fleetUpkeepDaily, fleetUpkeepList, hasFreeSlot, releaseShip, towShip, fleetIdOf, type FleetCtx, type FleetOrder, type FleetShipRecord, type FleetState,
 } from '../data/playerFleet';
-import { activeParty, ensureCrewState, savedPools } from './crewRoster';
 import { rollTrinket, TRINKET_BY_ID } from '../data/trinkets';
 import { RARITIES, RARITY, type Rarity } from '../data/rarity';
 import { type LootDrop } from '../data/loot';
@@ -174,7 +171,7 @@ import { endgameEarned, GEAR_SET_BY_ID } from '../data/gear';
 import { clearOld, ensureLoot, grantLoot, lootDef, rollGearByTier, rollLootGear, setLine, wearLoot, wornLoot } from './gearBag';
 import { ACHIEVEMENTS } from '../data/achievements';
 import { ABYSS_LAIR } from '../naval/seaBoss';
-import { crewFrac, crewPricePerHead, missingHeads, needsRepair, poolHeads, REPAIR_MATERIALS, SAIL_HP_PER_HULL, shipTooltip, type ShipSimState } from '../naval/shipSim';
+import { needsRepair, REPAIR_MATERIALS, SAIL_HP_PER_HULL, shipTooltip, type ShipSimState } from '../naval/shipSim';
 import { fmtDist, fmtInt } from './format';
 import { DIRECTOR, HUNT, RESCUE, SMUGGLER, SUPPLY, WEATHER_CELL_DEFS, WORLD_BOSSES } from '../data/seaEvents';
 import type { RescueChoice, WorldEvent } from '../world/worldEventDirector';
@@ -535,9 +532,6 @@ export class Game {
     this.world.onFleetLost = (id) => this.onFleetLost(id);
     this.world.onKill = (e) => this.onKill(e);
     this.world.onGold = (n) => { if (this.save) this.save.player.gold += Math.round(n * this.goldMult()); };
-    this.world.onCrewLine = (who, text) => this.hud.toast(`${who.name}: „${text}“`, 4);
-    // Nach Entern/Landgang: Überlebende der Massentruppen zurück an Bord, Verluste bleiben bis zur nächsten Anheuerung
-    this.world.onTroopsReturn = (left, before) => this.troopsReturned(left, before);
     this.world.standingOf = (id) => this.save?.progress.standing?.[id] ?? 0;
     this.world.bountyOf = (id) => this.save?.progress.reputation?.bounty[id] ?? 0;
     this.world.onBattleStart = (m, where) => this.battleStarted(m, where);
@@ -587,7 +581,6 @@ export class Game {
       else if (e.power && !e.battle && !e.hunter) this.shiftStanding(e.power, REP.boardOutside);
       // ein geenterter Kopfgeldjäger zählt wie ein versenkter: das Kopfgeld sinkt
       if (e.hunter && e.power) this.payBountyDown(e.power, 120);
-      this.addLoyalty(this.save.crew.party, 4);
       this.questEvent({ type: 'board' });
       if (!e.companion) this.salvageShip(e, true);
       // Legenden: genau ein Sieg (früher zählte Entern zusätzlich als „versenkt“ – und damit als Revanche)
@@ -651,7 +644,7 @@ export class Game {
     this.hud.onMap = () => this.openWorldMap();
     this.world.onPlayerDown = () => {
       audio.play('ko');
-      this.overlay.showBanner('K.O.', 'Die Crew eilt zu Hilfe …');
+      this.overlay.showBanner('K.O.', 'Du wirst in Sicherheit gebracht …');
       if (this.save) {
         const lost = Math.floor(this.save.player.gold * 0.1);
         this.save.player.gold -= lost;
@@ -669,7 +662,6 @@ export class Game {
     this.hud.onPause = () => this.pause();
     this.hud.onFaji = () => this.openSkills();
     this.hud.onOptions = () => { if (this.state.is('play')) { this.pause(); this.menus.showSettings(() => this.menus.showPause()); } };
-    this.hud.onCommand = (c) => this.orderTroops(c);
     this.hud.onContext = (down) => this.input.setVirtual('interact', down);
     this.applySettings();
     this.settings.onChange(() => this.applySettings());
@@ -850,9 +842,6 @@ export class Game {
       if (this.input.pressed('potion')) this.usePotion();
       if (this.input.pressed('repair')) this.repairAtSea();
       if (this.input.pressed('inventory')) { this.openInventory(); return; }
-      // Solange Trupps im Einsatz sind, gehören ihre Tasten den Befehlen (standardmäßig 1–3: Sturm, Folgen, Halten). Güter auf einer
-      // Taste, die gerade ein Befehl belegt, ruhen (Schnellleiste: Platz 4 oder eigene Tasten); sonst gelten sie wie immer.
-      const cmdKeys = this.world.squadsActive && this.world.mode === 'foot';
       // 4.9: am Steuerrad gehören 1 – 5 (und Umschalt + 1 – 5) ebenfalls den Formen; Umschalt + Q/R/T/G den Geistes-Faji – kurz nach Umschalt
       // gedrückt (gehaltener Schub feuert mit Q weiter die Breitseite), zu Fuß wirken diese Tasten wie ohne Umschalt
       const sail = this.world.mode === 'sail';
@@ -860,17 +849,13 @@ export class Game {
       if (sail) this.input.comboOff.clear(); else for (const a of HELM_GEIST_ACTIONS) this.input.comboOff.add(a);
       const artKeys = this.world.mode === 'foot' || (sail && this.world.helmArtsReady);
       const binds = this.input.getKeyBindings();
-      if (cmdKeys) for (const c of COMMANDS) if (this.input.pressed(COMMAND_ACTIONS[c.id])) this.orderTroops(c.id);
       for (let i = 0; i < BAR_SLOTS; i++) {
         const a = `item${i + 1}` as ActionId;
         if (!this.input.pressed(a)) continue;
-        if (cmdKeys && commandOnKey(binds, a)) continue;
         // zu Fuß gehören gemeinsame Tasten den Kampfkünsten des Stils (1–4)
         if (artKeys && artOnKey(binds, a)) continue;
         this.useItem(this.save?.gear.bar?.[i] ?? null);
       }
-      // 4.6H: Kombo-Assists der Offiziere an Land (8 / 9 / 0, Gamepad R3 + LB / RB / LT, Touch-Knöpfe, Klick in der Kampfleiste)
-      if (this.world.mode === 'foot') for (let i = 0; i < ASSIST_ACTIONS.length; i++) if (this.input.pressed(ASSIST_ACTIONS[i])) this.triggerAssist(i);
       // Flottenbefehle auf See (6 / 7 / Z seit 4.9, Gamepad R3 + Kreuz): nur mit mindestens einem aktiven Begleitschiff
       if (this.world.mode === 'sail' && this.save && activeCount(this.fleet()) > 0) for (const o of FLEET_ORDERS) if (this.input.pressed(FLEET_ORDER_ACTIONS[o.id])) this.setFleetOrder(o.id);
       this.tickItems(dt);
@@ -1032,16 +1017,6 @@ export class Game {
         const where = sectorLabel(this.world.playerPos.x, this.world.playerPos.z);
         this.sectorBanner.update(sailing && !this.world.raid ? where : null);
         this.edgeWarning.update(sailing && !this.world.raid ? this.world.edgeWarning : null);
-        {
-          // Besatzung in einer Zeile: Offiziere A/B | Truppen X/Y (+ Befehlsknöpfe [1] [2] [3], solange Trupps im Einsatz sind)
-          const ch = this.world.crewHud, tier = this.save.ship.tier;
-          const slots = officerSlots(tier);
-          // 4.7A: im Prolog kämpfen Schwarzbarts Piraten, nicht die eigene Crew – keine Truppenzeile, keine Befehle
-          const show = (this.save.crew.hired.length > 0 || ch.troopMax > 0) && !this.world.prologueRunning;
-          const b = this.input.getKeyBindings();
-          const keys = COMMANDS.map((c) => this.input.keyLabel(b[COMMAND_ACTIONS[c.id]][0] ?? ''));
-          this.hud.setCrewLine(show ? { officers: ch.officers, slots, troops: ch.troops, troopMax: ch.troopMax, cmds: ch.commands ? keys : null, active: ch.command } : null);
-        }
         this.updateFleetHud(sailing);
         const fj = this.world.faji;
         this.hud.setFaji(fj ? fj.faji / fj.maxFaji : 1, this.freeTalentPoints(), fj?.faji, fj?.maxFaji);
@@ -1075,15 +1050,12 @@ export class Game {
       this.damageHud.update(dl.hudView(this.damageHud.scratch), !this.world.prologueRunning, frameDt);
       this.updateQuestHud(frameDt);
       {
-        // Befehlsmodus der Schnellleiste: welche Plätze gerade ein Truppenbefehl belegt (gleiche Taste), sonst null
         const b = this.input.getKeyBindings();
         const items = ['item1', 'item2', 'item3', 'item4'] as const;
-        const cmdMode = this.world.squadsActive && this.world.mode === 'foot';
-        const cmd = cmdMode ? items.map((a) => { const c = commandOnKey(b, a); return c ? COMMANDS.find((x) => x.id === c)!.short : null; }) : null;
         // zu Fuß ruhen Güter auf den Tasten der Kampfkünste: liegt die ganze Leiste darauf, bleibt sie weg (das Fighter-HUD hat den Platz)
         const foot = this.world.mode === 'foot' || (this.world.mode === 'sail' && this.world.helmArtsReady);
         const allArt = foot && items.every((a) => artOnKey(b, a) !== null);
-        this.hud.setItemBar(this.input.lastDevice !== 'touch' && !allArt, this.itemBarViews(), items.map((a) => this.input.keyLabel(b[a][0] ?? '')), cmd);
+        this.hud.setItemBar(this.input.lastDevice !== 'touch' && !allArt, this.itemBarViews(), items.map((a) => this.input.keyLabel(b[a][0] ?? '')));
         this.updateFighterHud(frameDt, b);
       }
       // Erst die Auflösung anpassen (unsichtbarer), die ganze Grafikstufe erst senken, wenn das nicht reicht
@@ -1248,10 +1220,9 @@ export class Game {
 
   // ---------- Fortschritt ----------
 
-  /** Alle Werte der Spielfigur aus Ausrüstung, Talisman, Crew und Stärkungen (Inventar zeigt sie, applyPower wendet sie an) */
+  /** Alle Werte der Spielfigur aus Ausrüstung, Talisman und Stärkungen (Inventar zeigt sie, applyPower wendet sie an) */
   playerStats(gearOverride?: Partial<import('./save/types').GearState>): StatSheet {
     const s = this.save!;
-    const has = (id: string) => s.crew.hired.includes(id);
     const buff = { atk: 0, reduce: 0, crit: 0 };
     for (const b of this.buffs) {
       const d = CONSUMABLE_BY_ID[b.id]?.buff;
@@ -1263,9 +1234,6 @@ export class Game {
       style: s.player.style,
       hpPassive: this.world.faji?.passives.hpMax ?? 0,
       critPassive: this.world.faji?.passives.crit ?? 0,
-      atkCrew: (has('ram') ? 1.1 : 1) * (has('musik') ? 1.05 : 1),
-      weaponCrew: has('schmied') ? 1.12 : 1,
-      fajiCrew: has('lehrer') ? 0.2 : 0,
       buff,
     });
   }
@@ -1302,14 +1270,13 @@ export class Game {
     const wdef = WEAPONS[weaponEq(gear)];
     if (wdef) this.world.setWeaponLook({ blade: wdef.col, glow: !!wdef.glow });
     this.world.setOffhand(wornGear(gear).find((d) => d.slot === 'offhand')?.shield ?? null);
-    const has = (id: string) => this.save!.crew.hired.includes(id);
-    // 4.9.8c-4: Prüf-Schalter `?evo=` überdeckt die Stufen dieser Sitzung (nie gespeichert)
-    const evo = EVO_QA.evo ?? evolutionOf(this.save.ship, this.save.ship.tier);
+    // 4.9.8c-4: Prüf-Schalter `?evo=` überdeckt die Stufen dieser Sitzung (nie gespeichert); 4.9.8d: davor das Admin-Menü (ebenso nie gespeichert)
+    const evo = this.adminEvo ?? EVO_QA.evo ?? evolutionOf(this.save.ship, this.save.ship.tier);
     const evoS = evoStats(evo);
     const up = { can: 0 };
     void up;
     const tb = (gear.trinket ? TRINKET_BY_ID[gear.trinket]?.bonus : null) ?? {};
-    // Alle Werte aus einer Stelle (core/inventory.ts): Ausrüstung, Talisman, Crew, Stärkungen
+    // Alle Werte aus einer Stelle (core/inventory.ts): Ausrüstung, Talisman, Stärkungen
     const st = this.playerStats();
     // 4.6E: Talente – Leben und Rüstung aus allen Bäumen, Kapitänswerte für Schiff, Truppen, Belagerung
     const tdef = defenseFx(this.talentSave());
@@ -1319,13 +1286,14 @@ export class Game {
     this.world.setPlayerPower(st.hp * (1 + softCap(tdef.hp + (ccls ? classBuffs(ccls).hp : 0), TALENT_CAP.hp)), st.atk);
     this.world.bastionK = 1 + cap.bastion;
     this.world.setGearDefense(st);
-    this.world.shipSpeedMult = (has('nav') ? 1.15 : 1) * (has('esra') ? 1.1 : 1) * (1 + (tb.speed ?? 0)) * (1 + cap.sail);
-    this.world.ship.turnMult = (has('helm') ? 1.6 : 1) * (1 + cap.turn);
-    this.world.rangeMult = (has('look') ? 1.25 : 1) * (1 + cap.range);
+    // 4.9.8d: ohne Crew wirken nur Talisman und Talente (Grundwerte = Solo-Kapitän)
+    this.world.shipSpeedMult = (1 + (tb.speed ?? 0)) * (1 + cap.sail);
+    this.world.ship.turnMult = 1 + cap.turn;
+    this.world.rangeMult = 1 + cap.range;
     // Rumpf-Stufe: 75 % (Stufe 1) … 145 % (Stufe 5) der Klassenbasis (Stufe 3 = alte Grundwerte)
     // Ausbaustufen (Rumpf-Panzerung, Segel, Kanonen, Rammsporn, Drehbassen) zuerst setzen: jeder Neubau des Modells unten baut schon mit den neuen Stufen
     this.world.ship.setEvolution(evo);
-    const hullBonus = (has('carp') ? 40 : 0) + Math.round(SHIP_CLASSES[this.save.ship.tier].hp * (evoS.hullHpK - 1 + cap.hull));
+    const hullBonus = Math.round(SHIP_CLASSES[this.save.ship.tier].hp * (evoS.hullHpK - 1 + cap.hull));
     if (hullBonus !== this.world.hullBonus) {
       this.world.hullBonus = hullBonus;
       this.world.setShip(this.save.ship.tier, this.save.ship.look, this.world.ship.ammo, this.world.ship.hull / Math.max(1, this.world.ship.maxHull), this.save.player.faction);
@@ -1341,109 +1309,16 @@ export class Game {
       nav.playerLevel = lvl;
       nav.playerFaction = this.save.player.faction;
       nav.playerRank = rankIndex(this.save.player.fame);
-      nav.canDmg = playerCannonDmg(lvl, this.save.ship.tier, evo.cannonTier) * (has('bruno') ? 1.2 : 1) * (1 + (tb.cannon ?? 0)) * (1 + cap.cannon);
-      nav.reloadMult = (has('gun') ? 0.7 : 1) * (1 - cap.reload);
+      nav.canDmg = playerCannonDmg(lvl, this.save.ship.tier, evo.cannonTier) * (1 + (tb.cannon ?? 0)) * (1 + cap.cannon);
+      nav.reloadMult = 1 - cap.reload;
     }
-    // Schiffskoch: bessert den Rumpf zusätzlich aus, aber nur, solange genug Seeleute an Bord sind (siehe stepPassiveRepair)
-    this.world.ship.repairBonus = has('cook') ? 1.2 : 0;
-    const c = this.save.crew;
-    const tier = this.save.ship.tier;
-    // Offiziere: so viele, wie die Schiffsklasse zulässt (Rest bleibt als Reserve im Spielstand); Truppen: Bestand je Typ
-    this.world.setCrew(c.hired, activeParty(c.party, tier), c.loyalty, lvl, (has('musik') ? 1.15 : 1) * (has('ram') ? 1.15 : 1) * (1 + cap.boarding), this.troopRoster());
     this.applyTalents();
   }
 
-  // ---------- Massentruppen (Stufe 2) ----------
-
-  /** Bestand der Massentruppen aus dem Spielstand, auf die Kapazität des Schiffs gekappt */
-  private troopRoster(): TroopRoster {
-    const s = this.save;
-    if (!s) return {};
-    return ensureCrewState(s.crew, s.ship.tier);
-  }
-
-  /**
-   * Schiffs-Pool und Bestand je Typ gleichhalten: Beschuss auf See senkt den Pool (der Bestand schrumpft verhältnismäßig mit), Anheuern und
-   * Rückkehr aus dem Gefecht setzen beide zugleich. Im Einsatz (Trupps an Land) ruht der Abgleich.
-   */
-  private syncTroops() {
-    const s = this.save;
-    if (!s || this.world.squadsActive) return;
-    const sh = this.world.ship;
-    let roster = this.troopRoster();
-    const pool = Math.round(sh.troopHeads);
-    if (sh.troopMax <= 0) return; // ohne Truppenplätze ruht der Bestand im Spielstand
-    if (pool < rosterTotal(roster)) { roster = scaleRoster(roster, pool); s.crew.troops = roster as Record<string, number>; this.world.setTroops(roster); }
-    else if (pool > rosterTotal(roster)) this.world.ship.setTroopHeads(rosterTotal(roster));
-  }
-
-  private troopsReturned(left: TroopRoster, before: TroopRoster) {
-    const s = this.save;
-    if (!s) return;
-    const lost = rosterTotal(before) - rosterTotal(left);
-    s.crew.troops = clampRoster(cleanRoster(left), this.world.ship.troopMax) as Record<string, number>;
-    this.world.ship.setTroopHeads(rosterTotal(s.crew.troops as TroopRoster));
-    if (lost > 0) this.hud.toast(`Truppen zurück an Bord: ${lost} gefallen. Auffüllen im Hafen oder in der Werft.`, 4.5);
-    else if (rosterTotal(before) > 0) this.hud.toast('Alle Truppen kehren unversehrt an Bord zurück.', 3);
-    this.persist();
-  }
-
-  /** Befehl an Offiziere und Trupps ([1] Sturmangriff, [2] Folgen, [3] Position halten) */
-  orderTroops(c: CommandState) {
-    if (!this.state.is('play') || this.world.mode !== 'foot') return;
-    this.world.orderTroops(c);
-    // 4.9.8a-Fix: Truppenbefehl mit kurzem Signalhorn statt Glocke (kein „Ding“ im Kampf)
-    audio.play('horn', 0.3);
-  }
-
-  /** Kann das Schiff Truppen tragen und darf der Spieler sie anheuern? */
-  troopStatus(): { cap: number; heads: number; rankOk: boolean; rankName: string } {
-    const s = this.save;
-    const tier = s?.ship.tier ?? 0;
-    const cap = troopCapacity(tier);
-    const heads = s ? rosterTotal(this.troopRoster()) : 0;
-    const need = Math.min(TROOP_RANK, FAME_THRESHOLDS.length - 1);
-    return { cap, heads, rankOk: !!s && rankIndex(s.player.fame) >= need, rankName: s ? rankName(s.player.faction, FAME_THRESHOLDS[need]) : '' };
-  }
-
-  /** Truppen eines Typs anheuern (Handgeld je Kopf); `heads` = gewünschte Zahl, `Infinity` = bis zur Kapazität. Liefert die Meldung. */
-  recruitTroops(typ: TroopType, heads: number): string {
-    const s = this.save;
-    if (!s || !TROOPS[typ]) return '';
-    const st = this.troopStatus();
-    if (st.cap <= 0) return 'Dieses Schiff hat keinen Platz für Truppen – erst der Leviathan trägt Massentruppen.';
-    if (!st.rankOk) return `Truppen lassen sich erst ab dem Rang „${st.rankName}“ anheuern.`;
-    this.syncTroops();
-    const roster = this.troopRoster();
-    const price = Math.max(1, Math.round(this.priceAt(TROOPS[typ].price) * (1 - this.capFx().troopPrice)));
-    const room = st.cap - rosterTotal(roster);
-    if (room <= 0) return 'Die Truppen sind vollzählig.';
-    const want = Math.min(Math.floor(heads), room, Math.floor(s.player.gold / price));
-    if (want <= 0) return `${TROOPS[typ].label} kosten ${price} Gold Handgeld je Kopf.`;
-    const sh = this.world.ship;
-    const got = addTroops(roster, typ, sh.requestCrewRefill({ type: 'crewRefill', entityId: this.world.playerEntityId, shipId: sh.entityId, heads: want, pool: 'truppen', troopType: typ }), st.cap);
-    // der Pool nimmt `got` Köpfe auf; der Bestand je Typ wächst mit
-    s.crew.troops = roster as Record<string, number>;
-    s.player.gold -= got * price;
-    sh.setTroopHeads(rosterTotal(roster));
-    this.world.setTroops(roster);
-    audio.play('level', 0.5);
-    this.persist();
-    const total = rosterTotal(roster);
-    return got < want ? `${got} ${TROOPS[typ].label} angeheuert (Truppen ${total}/${st.cap}).` : `${got} ${TROOPS[typ].label} angeheuert – Truppen ${total}/${st.cap}.`;
-  }
-
-  /** Preis, den Truppen-Pool mit einem Typ ganz aufzufüllen */
-  troopFillCost(typ: TroopType): number {
-    const st = this.troopStatus();
-    return Math.max(0, st.cap - st.heads) * Math.max(1, Math.round(this.priceAt(TROOPS[typ].price) * (1 - this.capFx().troopPrice)));
-  }
-
-  /** Gold-Bonus der Crew (Katze, Taucherin für Beute) */
+  /** Gold-Bonus aus Talisman und Talenten (Beute) */
   private goldMult(loot = false) {
-    const h = this.save?.crew.hired ?? [];
     const t = this.save?.gear.trinket ? TRINKET_BY_ID[this.save.gear.trinket]?.bonus.gold ?? 0 : 0;
-    return (h.includes('cat') ? 1.3 : 1) * (loot && h.includes('kiko') ? 1.5 : 1) * (1 + t) * (loot ? 1 + this.capFx().loot : 1);
+    return (1 + t) * (loot ? 1 + this.capFx().loot : 1);
   }
 
   /** Angeln: Fang je nach Region, manchmal eine Flaschenpost */
@@ -1484,7 +1359,6 @@ export class Game {
   private islandCleared(id: string) {
     const s = this.save;
     if (!s) return;
-    this.addLoyalty(s.crew.party, 4);
     const def = this.world.islandDefs.find((i) => i.id === id);
     // Ruinen und Bosse hüten Schätze
     if (def && (def.kind === 'ruin' || def.kind === 'boss') && !s.progress.flags[`loot_${id}`]) {
@@ -1723,67 +1597,6 @@ export class Game {
     return rankRows(s.player.faction, s.legends, { name: s.player.name, title: rankName(s.player.faction, s.player.fame), lvl: s.player.level, ruhm: s.player.fame }, s.meta.playTime);
   }
 
-  // ---------- Crew ----------
-
-  hireCrew(id: string): string {
-    const s = this.save;
-    const def = CREW_BY_ID[id];
-    if (!s || !def || s.crew.hired.includes(id)) return '';
-    if (rankIndex(s.player.fame) < def.rank) return `Rang „${rankName(s.player.faction, FAME_THRESHOLDS[def.rank])}“ nötig.`;
-    if (s.player.gold < def.price) return `Dafür fehlen ${def.price - s.player.gold} Gold.`;
-    s.player.gold -= def.price;
-    s.crew.hired.push(id);
-    s.crew.loyalty[id] = 10;
-    if (!def.cat && s.crew.party.length < officerSlots(s.ship.tier)) s.crew.party.push(id);
-    if (id === 'lehrer') this.grantTalentBonus(1);
-    audio.play('bell');
-    // die Deckmatrosen füllen die Schaluppe ganz auf
-    this.world.ship.ensureCrew(1);
-    this.overlay.showBanner(`${def.name} und ${TUTORIAL.starterHands} Deckmatrosen heuern an!`, def.perk);
-    this.applyPower();
-    this.persist();
-    return `„${def.quote}“`;
-  }
-
-  /** Plätze im Land-/Entertrupp des aktuellen Schiffs (Schaluppe/Brigg 2, Korvette/Fregatte 3, Galeone/Linienschiff 4, Leviathan 5) */
-  officerSlots(): number { return officerSlots(this.save?.ship.tier ?? 0); }
-
-  /** Landtrupp umstellen (höchstens `officerSlots` der Schiffsklasse) */
-  toggleParty(id: string): string {
-    const s = this.save;
-    if (!s || !s.crew.hired.includes(id) || CREW_BY_ID[id]?.cat) return '';
-    const p = s.crew.party;
-    const slots = officerSlots(s.ship.tier);
-    const i = p.indexOf(id);
-    if (i >= 0) p.splice(i, 1);
-    else if (activeParty(p, s.ship.tier).length >= slots) return `Der Landtrupp ist voll (höchstens ${slots} auf diesem Schiff).`;
-    else p.splice(activeParty(p, s.ship.tier).length, 0, id);
-    this.applyPower();
-    this.persist();
-    return '';
-  }
-
-  /** Gespräch mit einem Crewmitglied (persönlicher Auftrag) */
-  talkCrew(id: string): QuestDef[] {
-    if (!this.quests) return [];
-    this.justDone = [];
-    this.questEvent({ type: 'talk', npc: id });
-    const done = this.justDone;
-    this.justDone = null;
-    return done;
-  }
-
-  private addLoyalty(ids: string[], n: number) {
-    const s = this.save;
-    if (!s) return;
-    for (const id of ids) {
-      const before = s.crew.loyalty[id] ?? 0;
-      const after = Math.min(100, before + n);
-      s.crew.loyalty[id] = after;
-      if (before < 100 && after >= 100) this.hud.toast(`${CREW_BY_ID[id]?.name ?? id} ist dir jetzt treu ergeben! (+30 % Kampfkraft)`, 4);
-    }
-  }
-
   private onKill(e: Enemy) {
     const xp = Math.round(e.def.xp * (1 + 0.2 * (e.level - 1)));
     this.overlay.number(e.head.setY(e.y + 2.8), `+${xp} EP`, 'xp');
@@ -1806,7 +1619,6 @@ export class Game {
   private onQuestDone(q: QuestDef) {
     const s = this.save;
     if (!s) return;
-    if (CREW_BY_ID[q.giver]) this.addLoyalty([q.giver], 40);
     s.player.gold += q.reward.gold;
     if (q.reward.sp) this.grantTalentBonus(q.reward.sp);
     if (this.justDone) this.justDone.push(q);
@@ -1864,10 +1676,10 @@ export class Game {
     audio.play('win');
     this.hud.setPlayer(s.player.name, `${FACTION_LABELS[s.player.faction]} · ${rankName(s.player.faction, s.player.fame)} · Stufe ${s.player.level} · 👑`);
     const text = s.player.faction === 'pirat'
-      ? `Die Meere flüstern deinen Namen: ${s.player.name}, Trägerin oder Träger der Sturmkrone. Kein Admiral, keine Legende kann dir noch Befehle geben. Deine Crew feiert drei Tage lang in Ankerglück – Pippo hat schon zwölf Lieder über dich geschrieben. Doch am Horizont ziehen neue Stürme auf … und mit der Krone kannst du sie rufen. Die See gehört dir. Segle, wohin du willst.`
-      : `Die Admiralität verneigt sich vor dir, ${s.player.name}. Mit der Sturmkrone in sicheren Händen kehrt Frieden in die fünf Meere ein – zumindest fast. Die letzten Piratenlegenden haben geschworen, sie dir abzunehmen. Sollen sie kommen. Deine Crew steht hinter dir, die Flotte folgt deinem Signal. Die See ist frei. Segle, wohin du willst.`;
+      ? `Die Meere flüstern deinen Namen: ${s.player.name}, Trägerin oder Träger der Sturmkrone. Kein Admiral, keine Legende kann dir noch Befehle geben. Ankerglück feiert drei Tage lang – Pippo hat schon zwölf Lieder über dich geschrieben. Doch am Horizont ziehen neue Stürme auf … und mit der Krone kannst du sie rufen. Die See gehört dir. Segle, wohin du willst.`
+      : `Die Admiralität verneigt sich vor dir, ${s.player.name}. Mit der Sturmkrone in sicheren Händen kehrt Frieden in die fünf Meere ein – zumindest fast. Die letzten Piratenlegenden haben geschworen, sie dir abzunehmen. Sollen sie kommen. Die Flotte folgt deinem Signal. Die See ist frei. Segle, wohin du willst.`;
     this.state.set('pause');
-    this.menus.showStory('Die Sturmkrone gehört dir', text, () => { this.resume(); this.overlay.showBanner('Ende der Hauptgeschichte', 'Die Welt bleibt offen: Legenden, Revanchen, Schätze und Crew-Aufträge warten.'); });
+    this.menus.showStory('Die Sturmkrone gehört dir', text, () => { this.resume(); this.overlay.showBanner('Ende der Hauptgeschichte', 'Die Welt bleibt offen: Legenden, Revanchen, Schätze und Aufträge warten.'); });
     this.persist();
   }
 
@@ -2058,7 +1870,7 @@ export class Game {
     };
     this.questLog = new QuestLog(this.uiRoot, {
       qs, progress: s.progress,
-      giverName: (id) => TOWN_NPCS.find((n) => n.id === id)?.name ?? VILLAGE_NPC_BY_ID[id]?.name ?? CREW_BY_ID[id]?.name ?? COMMANDER_BY_ID[id]?.name ?? id,
+      giverName: (id) => TOWN_NPCS.find((n) => n.id === id)?.name ?? VILLAGE_NPC_BY_ID[id]?.name ?? COMMANDER_BY_ID[id]?.name ?? id,
       onTrack: (id) => { qs.setTracked(id); delete s.progress.flags.trackWar; this.persist(); this.hud.toast('Auftrag wird verfolgt.', 1.6); },
       onClose: close,
       tab,
@@ -2456,7 +2268,7 @@ export class Game {
     this.globalCd = GLOBAL_ITEM_CD;
     let msg = def.n;
     if (def.heal) {
-      const heal = def.heal * (def.id === 'proviant' ? (s.crew.hired.includes('cook') ? 2 : 1) * (s.crew.hired.includes('arzt') ? 1.4 : 1) : 1);
+      const heal = def.heal;
       this.world.healFrac(heal);
       msg = `+${Math.round(Math.min(1, heal) * 100)} % Leben`;
       audio.play('eat');
@@ -2770,7 +2582,7 @@ export class Game {
     const isl = (id: string) => { const d = this.world.islandDefs.find((i) => i.id === id); return d ? { x: d.x, z: d.z } : null; };
     const nearest = (list: { x: number; z: number }[]) => list.reduce<{ x: number; z: number } | null>((b, p) => (!b || Math.hypot(p.x - pos.x, p.z - pos.z) < Math.hypot(b.x - pos.x, b.z - pos.z) ? p : b), null);
     switch (t.step.type) {
-      case 'talk': return this.world.npcPos(t.step.npc) ?? (CREW_BY_ID[t.step.npc] ? { x: this.world.ship.x, z: this.world.ship.z } : isl(Object.keys(VILLAGE_NPCS).find((k) => VILLAGE_NPCS[k].some((n) => n.id === (t.step as { npc: string }).npc)) ?? ''));
+      case 'talk': return this.world.npcPos(t.step.npc) ?? (isl(Object.keys(VILLAGE_NPCS).find((k) => VILLAGE_NPCS[k].some((n) => n.id === (t.step as { npc: string }).npc)) ?? ''));
       case 'goto': case 'clear': case 'treasure': return isl(t.step.island);
       case 'sink': case 'board': return nearest(this.world.enemyShips.filter((e) => !e.ally));
       case 'rescue': return this.world.nearestFloater('raft');
@@ -3115,15 +2927,13 @@ export class Game {
     });
   }
 
-  /** Anzeige der Schiffstafel (Rumpf, Segel, Crew mit Aufschlüsselung, Geschützdeck, Munition) */
+  /** Anzeige der Schiffstafel (Rumpf, Segel, Geschützdeck, Munition) */
   private seaView(sh: SeaWorld['ship']): SeaView {
-    const pools = sh.sim.crew.pools;
-    const troops = pools.truppen && pools.truppen.max > 0 ? pools.truppen : null;
     return {
-      name: sh.cls.n, level: SAIL_LEVELS[sh.sailLevel].n, hull: sh.hull / sh.maxHull, sail: sh.sail, crew: sh.crew, ammo: sh.ammo,
+      name: sh.cls.n, level: SAIL_LEVELS[sh.sailLevel].n, hull: sh.hull / sh.maxHull, sail: sh.sail, ammo: sh.ammo,
       reloadL: sh.reloadL / this.world.reloadTime, reloadR: sh.reloadR / this.world.reloadTime, fire: sh.fire > 0,
       repair: sh.sim.repair ? 1 - sh.sim.repair.left / sh.sim.repair.total : null,
-      sailors: pools.matrosen ?? { n: 0, max: 0 }, troops, tip: shipTooltip(sh.sim),
+      tip: shipTooltip(sh.sim),
       // Kurs, Wind (Richtung relativ zum Bug, Stärke) und Fahrt: ersetzen den früheren runden Steuerkompass unten links
       nav: { heading: sh.heading, windRel: this.world.env.windDir - sh.heading, wind: this.world.env.weather.p.wind, speed: sh.speed },
       ...this.seaFlowView(sh),
@@ -3334,15 +3144,12 @@ export class Game {
       const port = live.director.nearestPort(ev.x, ev.z);
       const pdef = port ? this.world.islandDefs.find((i) => i.id === port.id) : null;
       const owner = pdef ? this.world.ownerFaction(pdef) : null;
-      const miss = Math.ceil(missingHeads(this.world.ship.sim.crew, 'matrosen'));
       const gold = Math.round(RESCUE.escortGold * ev.dangerTier * n * this.goldMult(true));
       this.menus.showEncounter({
         kicker: 'Notruf-Fackeln', title: 'Schiffbrüchige!', color: '#E8624A',
         text: `${n} Seeleute klammern sich an ein Floß aus Wrackteilen. Ihr Schiff ist vor zwei Tagen gesunken, das Trinkwasser geht zur Neige. „Nehmt uns mit, Käpt’n – wir tun alles, was Ihr sagt!“`,
         msg,
         choices: [
-          { id: 'crew', label: 'Als Crew anheuern', tag: 'kostenlos', button: 'Anheuern',
-            sub: miss > 0 ? `Bis zu ${Math.min(n, miss)} kommen ohne Handgeld als Seeleute an Bord (dir fehlen ${miss}). Wer keinen Platz findet, zahlt dir aus Dankbarkeit 40 Gold.` : `Deine Mannschaft ist vollzählig: sie zahlen dir aus Dankbarkeit je 40 Gold und helfen beim Flicken.` },
           { id: 'eskorte', label: port ? `Nach ${port.name} bringen` : 'In einen Hafen bringen', tag: `${fmtInt(gold)} Gold`, button: 'An Bord nehmen',
             sub: `Bring sie innerhalb von ${Math.round(RESCUE.escortTime / 60)} Minuten in den nächsten Hafen: ${fmtInt(gold)} Gold${owner ? `, dazu Ansehen und Ehre bei ${owner === 'marine' ? 'der Marine' : FACTIONS[owner].name}` : ''}.`,
             disabled: port ? undefined : 'Kein freier Hafen in Reichweite.' },
@@ -3379,24 +3186,14 @@ export class Game {
     close();
   }
 
-  /** Antwort an die Schiffbrüchigen: anheuern, eskortieren oder Wrack-Koordinaten */
+  /** Antwort an die Schiffbrüchigen: eskortieren oder Wrack-Koordinaten (4.9.8d: das Anheuern als Crew gibt es nicht mehr) */
   private rescueChoice(ev: WorldEvent, choice: RescueChoice) {
     const live = this.world.seaEvents, s = this.save;
     if (!live || !s) return;
     const done = live.rescue(ev.id, choice);
     this.resume();
     if (!done) { this.hud.toast('Die Schiffbrüchigen sind fort.', 3); return; }
-    const n = ev.survivors ?? 3;
-    if (choice === 'crew') {
-      const sh = this.world.ship;
-      const want = Math.min(n * RESCUE.headsPerSurvivor, Math.ceil(missingHeads(sh.sim.crew, 'matrosen')));
-      const got = want > 0 ? Math.round(sh.requestCrewRefill({ type: 'crewRefill', entityId: this.world.playerEntityId, shipId: sh.entityId, heads: want, pool: 'matrosen' })) : 0;
-      const extra = Math.max(0, n - got);
-      if (extra > 0) s.player.gold += extra * 40;
-      this.grantXp(40 + ev.level * 6, 6);
-      audio.play('level', 0.6);
-      this.overlay.showBanner('Schiffbrüchige angeheuert!', `${got > 0 ? `${got} Seeleute an Bord (Crew ${Math.round(crewFrac(sh.sim.crew) * 100)} %)` : 'Die Mannschaft war voll'}${extra > 0 ? ` · +${extra * 40} Gold Dankesgeld` : ''}`);
-    } else if (choice === 'eskorte') {
+    if (choice === 'eskorte') {
       audio.play('quest');
       this.overlay.showBanner('Schiffbrüchige an Bord', `Bring sie nach ${done.rescue?.portName} – ${Math.round(RESCUE.escortTime / 60)} Minuten Frist`);
     } else {
@@ -3832,7 +3629,8 @@ export class Game {
     if (rec) { hull = Math.max(0.05, rec.hp); releaseShip(fl, rec.fleetShipId); }
     s.ship.hull = hull;
     s.ship.tier = tier;
-    this.qaRealTier = null;   // ein echter Werft-Wechsel beendet die Prüf-Klasse (`?ship=`)
+    this.qaRealTier = null;   // ein echter Werft-Wechsel beendet die Prüf-Klasse (`?ship=`) und die Klasse des Admin-Menüs
+    this.adminShipOn = false;
     this.world.setShip(tier, s.ship.look, s.ship.ammo, s.ship.hull, s.player.faction);
     this.applyPower();
     this.syncFleet();
@@ -3849,15 +3647,20 @@ export class Game {
     this.persist();
   }
 
-  /** 4.9.8c-6: Werft-Reiter „Deko & Galionsfigur“ – Besitz, Auswahl und ob das Schiff als Gold-Master steht (nur dort sichtbar) */
-  cosmeticsView(): { own: ShipCosmeticsSave; fig: FigureheadCosmeticId | null; gold: boolean; fx: ShipEffectId | null; gm: boolean; shipName: string } | null {
+  /**
+   * 4.9.8c-6: Werft-Reiter „Deko & Galionsfigur“ – Besitz, Auswahl und ob das Schiff als Gold-Master steht (nur dort sichtbar). 4.9.8d: Besitz =
+   * Verdientes ∪ Admin-Freischaltungen (`progress.adminCosmetics`); `admin` = Zahl der Stücke, die allein das Admin-Menü freigeschaltet hat.
+   */
+  cosmeticsView(): { own: ShipCosmeticsSave; fig: FigureheadCosmeticId | null; gold: boolean; fx: ShipEffectId | null; gm: boolean; shipName: string; admin: number } | null {
     const s = this.save;
     if (!s) return null;
-    const own = (s.ship.cosmetics ??= emptyCosmetics());
+    const earned = (s.ship.cosmetics ??= emptyCosmetics());
+    const own = effectiveCosmetics(earned, s.progress.adminCosmetics);
+    const extra = adminOnly(earned, s.progress.adminCosmetics);
     const l = s.ship.look;
     const fig = isFigureheadId(l.fig) && own.figs.includes(l.fig) ? l.fig : null;
     const fx = isShipEffectId(l.fx) && own.fx.includes(l.fx) ? l.fx : null;
-    return { own, fig, gold: !!fig && l.figGold === true && own.gold.includes(fig), fx, gm: this.world.ship.goldMaster, shipName: SHIP_CLASSES[s.ship.tier]?.n ?? '' };
+    return { own, fig, gold: !!fig && l.figGold === true && own.gold.includes(fig), fx, gm: this.world.ship.goldMaster, shipName: SHIP_CLASSES[s.ship.tier]?.n ?? '', admin: extra.figs.length + extra.gold.length + extra.fx.length };
   }
 
   /**
@@ -3889,6 +3692,141 @@ export class Game {
     if (kind === 'fx') return id ? `${SHIP_EFFECTS[id as ShipEffectId].name} entzündet.` : 'Schiffs-Effekt gelöscht.';
     if (kind === 'gold') return look.figGold ? 'Mythic-Gold-Fassung angebracht.' : 'Basis-Fassung angebracht.';
     return look.fig ? `${FIGUREHEADS[look.fig as FigureheadCosmeticId].name} angebracht.` : 'Galionsfigur abgenommen.';
+  }
+
+  // ---------- Admin-Menü „Schiffe & Kosmetik (Admin)“ (4.9.8d) ----------
+
+  /** Ausbaustufen des Admin-Menüs für diese Sitzung (gilt vor `?evo=`, nie gespeichert); null = die eigenen Stufen der Klasse */
+  private adminEvo: ShipEvolution | null = null;
+  /** Hat das Admin-Menü die Klasse gewechselt? (die echte Klasse hält `qaRealTier`, `writeSave` legt sie zurück in den Stand) */
+  private adminShipOn = false;
+
+  /** Ansicht des Admin-Menüs: gefahrene Klasse, wirksame Ausbaustufen, Kosmetik, Sperren */
+  adminView() {
+    const s = this.save;
+    const cos = this.cosmeticsView();
+    if (!s || !cos) return null;
+    const earned = s.ship.cosmetics ?? emptyCosmetics();
+    return {
+      tier: s.ship.tier,
+      realTier: this.qaRealTier ?? s.ship.tier,
+      evo: this.adminEvo ?? EVO_QA.evo ?? evolutionOf(s.ship, s.ship.tier),
+      evoOverride: !!this.adminEvo,
+      cos,
+      earned: earned.figs.length + earned.gold.length + earned.fx.length,
+      shipBlock: this.adminShipBlock(),
+      worldBlock: this.world.prologueRunning ? 'Im Prolog führt die Geschichte Regie über Zeit und Wetter.' : '',
+      orkanLeft: this.world.env.weather.forcedSeconds,
+      time: this.world.env.time,
+    };
+  }
+
+  /** Warum Klasse und Ausbaustufen gerade nicht wechseln dürfen ('' = frei) */
+  private adminShipBlock(): string {
+    const s = this.save;
+    if (!s) return 'Kein Spielstand.';
+    if (this.world.prologueRunning) return 'Im Prolog fährt das Schiff der Geschichte.';
+    const inst = s.progress.instance ?? legacyInstance();
+    if (isPrivate(inst) && !inst.ship) return 'Dein erstes Schiff bekommst du erst in der Einführung.';
+    if (this.world.raid) return 'Während einer Belagerung bleibt das Schiff, wie es ist.';
+    if (this.world.isBoarding) return 'Erst das Entern beenden.';
+    return '';
+  }
+
+  /**
+   * Klasse sofort wechseln (Schaluppe … Leviathan) – derselbe Weg wie die Werft (`setShip`, `applyPower`, `syncFleet`), aber nur für diese Sitzung:
+   * der Spielstand behält die eigene Klasse (wie der Prüf-Schalter `?ship=`). Rückgabe: Meldung.
+   */
+  adminSetShip(tier: number): string {
+    const s = this.save;
+    const cls = SHIP_CLASSES[tier];
+    if (!s || !cls) return '';
+    const why = this.adminShipBlock();
+    if (why) return why;
+    if (tier === s.ship.tier) return `Die ${cls.n} fährt schon.`;
+    this.world.clearShipPreview();
+    const hull = Math.max(0.05, this.world.ship.hull / Math.max(1, this.world.ship.maxHull));
+    if (this.qaRealTier === null) this.qaRealTier = s.ship.tier;
+    if (tier === this.qaRealTier) this.qaRealTier = null;
+    this.adminShipOn = this.qaRealTier !== null;
+    s.ship.tier = tier;
+    this.world.setShip(tier, s.ship.look, this.world.ship.ammo, hull, s.player.faction);
+    this.applyPower();
+    this.syncFleet();
+    return this.qaRealTier === null ? `Zurück auf deiner eigenen ${cls.n}.` : `${cls.n} bereit (Admin, nur diese Sitzung – gespeichert bleibt deine ${SHIP_CLASSES[this.qaRealTier].n}).`;
+  }
+
+  /** Ausbaustufen sofort setzen (`null` = wieder die eigenen); über `Ship.setEvolution` in `applyPower`, nur für diese Sitzung */
+  adminSetEvo(evo: ShipEvolution | null): string {
+    const why = this.adminShipBlock();
+    if (why) return why;
+    this.world.clearShipPreview();
+    this.adminEvo = evo ? { ...evo } : null;
+    this.applyPower();
+    return evo ? `Ausbaustufen ${evoLabel(evo)} (Rumpf/Segel/Kanonen, Admin, nur diese Sitzung).` : 'Wieder die eigenen Ausbaustufen.';
+  }
+
+  /** „Alles freischalten“: alle 7 Galionsfiguren (Basis und Gold) und alle 5 Schiffs-Effekte – getrennt vom Verdienten gespeichert */
+  adminUnlockAll(): string {
+    const s = this.save;
+    if (!s) return '';
+    s.progress.adminCosmetics = adminGrantAll();
+    this.persist();
+    return 'Alles freigeschaltet: 7 Galionsfiguren mit Mythic-Gold und 5 Schiffs-Effekte (Admin-Freischaltung, getrennt vom Verdienten).';
+  }
+
+  /** Kosmetik aus dem Admin-Menü anlegen: ein noch fehlendes Stück schaltet das Admin-Menü dabei einzeln frei (ebenfalls getrennt vom Verdienten) */
+  adminEquip(kind: 'fig' | 'gold' | 'fx', id: string | null): string {
+    const s = this.save;
+    const v = this.cosmeticsView();
+    if (!s || !v) return '';
+    if (kind === 'fig' && id && isFigureheadId(id) && !v.own.figs.includes(id)) { const a = (s.progress.adminCosmetics ??= emptyCosmetics()); a.figs.push(id); }
+    else if (kind === 'fx' && id && isShipEffectId(id) && !v.own.fx.includes(id)) { const a = (s.progress.adminCosmetics ??= emptyCosmetics()); a.fx.push(id); }
+    else if (kind === 'gold' && v.fig && !v.gold && !v.own.gold.includes(v.fig)) { const a = (s.progress.adminCosmetics ??= emptyCosmetics()); if (!a.figs.includes(v.fig)) a.figs.push(v.fig); a.gold.push(v.fig); }
+    const msg = this.equipCosmetic(kind, id);
+    this.persist();
+    return msg;
+  }
+
+  /**
+   * „Admin-Freischaltungen zurücksetzen“: entfernt genau die Admin-Gaben (alles Verdiente bleibt), legt nur so besessene Kosmetik ab und beendet
+   * Klasse und Ausbaustufen des Admin-Menüs.
+   */
+  adminReset(): string {
+    const s = this.save;
+    if (!s) return '';
+    const parts: string[] = [];
+    if (s.progress.adminCosmetics) { delete s.progress.adminCosmetics; parts.push('Admin-Kosmetik entfernt'); }
+    const look = lookAfterAdminReset(s.ship.look, s.ship.cosmetics);
+    if (cosmeticKey(look) !== cosmeticKey(s.ship.look)) this.shipyardLook(look);
+    if (this.adminShipOn && this.qaRealTier !== null && !this.adminShipBlock()) { this.adminSetShip(this.qaRealTier); parts.push('eigenes Schiff zurück'); }
+    if (this.adminEvo && !this.adminShipBlock()) { this.adminSetEvo(null); parts.push('eigene Ausbaustufen'); }
+    this.persist();
+    return parts.length ? `${parts.join(' · ')}. Verdientes bleibt.` : 'Es gab keine Admin-Freischaltungen.';
+  }
+
+  /** „Tag“ / „Nacht“: Uhrzeit springen (Mittag bzw. Mitternacht) */
+  adminTime(which: 'tag' | 'nacht'): string {
+    if (this.world.prologueRunning) return '';
+    this.world.env.time = ADMIN_TIME[which];
+    return which === 'tag' ? 'Es ist Mittag.' : 'Es ist Mitternacht.';
+  }
+
+  /** „24-h-Orkan“: Orkan für 24 Spielstunden (Regionen und Wetterzellen ruhen so lange), danach kehrt das gewohnte Wetter zurück; nie im Spielstand */
+  adminOrkan(): string {
+    if (this.world.prologueRunning) return '';
+    const env = this.world.env;
+    const secs = (ADMIN_ORKAN_HOURS * DAY_MINUTES * 60) / 24 / Math.max(0.05, env.timeSpeed || 1);
+    env.weather.force('orkan', secs, true);
+    return `Orkan für ${ADMIN_ORKAN_HOURS} Spielstunden – danach kehrt das gewohnte Wetter zurück.`;
+  }
+
+  /** „Schadens-Test (Lecks)“: zwei Lecks an der Wasserlinie des eigenen Schiffs */
+  adminLeaks(): string {
+    if (this.world.prologueRunning) return '';
+    const r = this.world.adminLeaks(2);
+    if (!r.made) return 'Kein freier Platz für ein Leck (oder das Schiff sinkt gerade).';
+    return `${r.made} ${r.made === 1 ? 'Leck' : 'Lecks'} geschlagen${r.frozen ? ' – am Steg bzw. vor Anker dringt kein Wasser ein (Hafenschutz); auf offener See läuft die Bilge voll.' : ' – die Bilge läuft voll: pumpen und flicken!'}`;
   }
 
   /** Erbeutete Fraktions-Segel und Verzierungen (Raid-Beute, dauerhaft): Segelmuster, Wappen und Flagge der Macht bzw. Galionsfigur und Zierstreifen */
@@ -3937,34 +3875,9 @@ export class Game {
     return parts.join(' · ') + (scars && !this.yardIsHome() ? ' (Flickbretter ersetzt nur die Werft in Ankerglück)' : '');
   }
 
-  /** Preis, die fehlende Besatzung aufzufüllen */
-  crewRefillCost() {
-    const sh = this.world.ship;
-    return Math.ceil(missingHeads(sh.sim.crew, 'matrosen') * crewPricePerHead(this.save?.ship.tier ?? 0) * this.crewK());
-  }
-
-  /** Taverne und Hafen: Seeleute für das Schiff anheuern (Crew-%). Gold je Kopf, wächst mit der Schiffsklasse. */
-  refillCrew(): string {
-    const s = this.save;
-    if (!s) return '';
-    const sh = this.world.ship;
-    const miss = missingHeads(sh.sim.crew, 'matrosen');
-    if (miss <= 0) return 'Deine Mannschaft ist vollzählig.';
-    const per = crewPricePerHead(s.ship.tier) * this.crewK();
-    // so viele Köpfe, wie das Gold hergibt (mindestens einer, sonst Hinweis)
-    const heads = Math.min(miss, Math.floor(s.player.gold / per));
-    if (heads <= 0) return `Ein Seemann kostet ${Math.ceil(per)} Gold Handgeld.`;
-    const got = sh.requestCrewRefill({ type: 'crewRefill', entityId: this.world.playerEntityId, shipId: sh.entityId, heads, pool: 'matrosen' });
-    s.player.gold -= Math.ceil(got * per);
-    audio.play('level', 0.5);
-    this.persist();
-    const h = sh.sim.crew.pools.matrosen;
-    return missingHeads(sh.sim.crew, 'matrosen') <= 0 ? `Die Mannschaft ist vollzählig: ${Math.round(h.n)} Seeleute, Crew 100 %.` : `${Math.round(got)} Seeleute angeheuert (Crew ${Math.round(crewFrac(sh.sim.crew) * 100)} %) – mehr kann das Gold nicht bezahlen.`;
-  }
-
   /**
    * Segel und Rumpf auf See flicken (Taste G / Knopf „Flicken“): nimmt Segeltuch, sonst Holzplanken, sonst ein Notsegel, wenn das Tuch fast
-   * ganz fehlt. Die Crew arbeitet je nach Crew-% schneller oder langsamer; die Reparatur zählt als Absicht des Spielers an sein Schiff.
+   * ganz fehlt; die Reparatur zählt als Absicht des Spielers an sein Schiff.
    */
   repairAtSea(matId?: RepairMaterial): boolean {
     const s = this.save;
@@ -3972,7 +3885,7 @@ export class Game {
     if (this.world.mode !== 'sail') { this.hud.toast('Flicken geht nur an Bord auf See.'); return false; }
     const sh = this.world.ship;
     if (!sh.alive) return false;
-    if (sh.sim.repair) { this.hud.toast('Die Crew arbeitet schon am Schaden.'); return false; }
+    if (sh.sim.repair) { this.hud.toast('Am Schaden wird schon gearbeitet.'); return false; }
     const order: RepairMaterial[] = matId ? [matId] : sh.sail < 0.999 ? ['segeltuch', 'planken', 'notsegel'] : ['planken'];
     const who = this.world.playerEntityId;
     for (const m of order) {
@@ -3983,7 +3896,7 @@ export class Game {
       if (m !== 'notsegel') takeItem(s.gear, m);
       const job = sh.sim.repair as ShipSimState['repair'];
       const t = job?.total ?? 0;
-      this.hud.toast(m === 'notsegel' ? `Die Crew näht ein Notsegel (${Math.round(t)} s).` : `Die Crew flickt mit ${REPAIR_MATERIALS[m].label} (${Math.round(t)} s) – noch ${itemCount(s.gear, m)}.`);
+      this.hud.toast(m === 'notsegel' ? `Ein Notsegel wird genäht (${Math.round(t)} s).` : `Geflickt wird mit ${REPAIR_MATERIALS[m].label} (${Math.round(t)} s) – noch ${itemCount(s.gear, m)}.`);
       audio.play('sail');
       this.inventoryUi?.refresh();
       return true;
@@ -4157,14 +4070,13 @@ export class Game {
     return (s.progress.economy ??= emptyEconomy(s.meta.playTime));
   }
 
-  /** Wer wird bezahlt: Köpfe der Seeleute und Truppen, alle angeheuerten Offiziere und die Klasse des Schiffs */
+  /** Wer wird bezahlt: Wartung des eigenen Schiffs (Klasse, Ausbau) und der aktiven Flotte – 4.9.8d: ohne Crew kein Sold für Seeleute, Truppen, Offiziere */
   upkeepInput() {
     const s = this.save!;
-    const crew = this.world.ship.sim.crew;
-    return { tier: s.ship.tier, seamen: poolHeads(crew, 'matrosen'), troops: poolHeads(crew, 'truppen'), officers: s.crew.hired.length, evoTier: shipEvolutionTier(evolutionOf(s.ship, s.ship.tier)), fleet: fleetUpkeepList(this.fleet()), k: 1 - this.capFx().upkeep };
+    return playerUpkeepInput(s.ship.tier, shipEvolutionTier(evolutionOf(s.ship, s.ship.tier)), fleetUpkeepList(this.fleet()), 1 - this.capFx().upkeep);
   }
 
-  /** Sold und Proviant: Aufstellung für Kontor und HUD */
+  /** Unterhalt: Aufstellung für Kontor und HUD */
   upkeepView() {
     const eco = this.eco(), s = this.save!;
     const u = upkeepOf(this.upkeepInput());
@@ -4178,7 +4090,7 @@ export class Game {
     if (!s) return;
     const eco = this.eco();
     decayHeat(eco, dt);
-    // 4.7A: in Prolog und Einführung ist man noch kein Kapitän mit eigener Crew – kein Sold; der erste Zahltag liegt eine volle Frist nach dem Übergang
+    // 4.7A: in Prolog und Einführung ist man noch kein Kapitän mit eigenem Schiff – kein Unterhalt; der erste Zahltag liegt eine volle Frist nach dem Übergang
     if (isPrivate(s.progress.instance ?? legacyInstance())) { eco.nextPay = Math.max(eco.nextPay, s.meta.playTime + UPKEEP.period); eco.warned = false; return; }
     this.upkeepT -= dt;
     if (this.upkeepT > 0) return;
@@ -4187,16 +4099,15 @@ export class Game {
     const r = stepUpkeep(eco, s.meta.playTime, s.player.gold, this.upkeepInput());
     if (r.spent > 0) s.player.gold -= r.spent;
     for (const e of r.events) {
-      if (e.type === 'warn') this.hud.toast(`Sold fällig in Kürze: ${fmtInt(e.due)} Gold – dein Gold reicht nicht! Sonst sinkt die Moral.`, 6);
-      else if (e.type === 'short') this.hud.toast(`Sold nicht bezahlt (Rückstand ${fmtInt(e.arrears)} Gold): die Crew murrt, die Moral sinkt.`, 6);
+      if (e.type === 'warn') this.hud.toast(`Unterhalt fällig in Kürze: ${fmtInt(e.due)} Gold – dein Gold reicht nicht! Sonst sinkt die Moral.`, 6);
+      else if (e.type === 'short') this.hud.toast(`Unterhalt nicht bezahlt (Rückstand ${fmtInt(e.arrears)} Gold): die Moral sinkt.`, 6);
     }
-    if (r.missed > 0) for (const id of s.crew.hired) s.crew.loyalty[id] = Math.max(0, (s.crew.loyalty[id] ?? 0) - UPKEEP.loyaltyMiss * r.missed);
     this.world.ship.moraleK = moraleEfficiency(eco.morale);
     const up = upkeepOf(this.upkeepInput());
     const left = Math.max(0, eco.nextPay - s.meta.playTime);
     const low = s.player.gold < up.perPeriod + eco.arrears;
     this.hud.setUpkeep({
-      text: `Sold ${fmtInt(Math.round(up.daily))}/Tag`,
+      text: `Unterhalt ${fmtInt(Math.round(up.daily))}/Tag`,
       level: eco.arrears > 0 || eco.morale < 0.5 ? 2 : low && left < UPKEEP.warnLead * 3 ? 1 : 0,
       note: eco.arrears > 0 ? `Rückstand ${fmtInt(Math.round(eco.arrears))} · Moral ${Math.round(eco.morale * 100)} %` : low && left < UPKEEP.warnLead * 3 ? `Zahltag in ${Math.ceil(left / 60)} Min: ${fmtInt(Math.ceil(up.perPeriod))} Gold` : '',
     });
@@ -5129,12 +5040,12 @@ export class Game {
     this.world.previewShip(s.ship.tier, withTier(this.evolution(), pick.branch, pick.tier));
   }
 
-  /** Sold pro Tag für diese Klasse und diese Ausbauten (Mannschaft und Offiziere wie jetzt) */
+  /** Unterhalt pro Tag für diese Klasse und diese Ausbauten (Flotte wie jetzt) */
   private dailyPay(classIndex: number, evo: ShipEvolution): number {
     return upkeepOf({ ...this.upkeepInput(), tier: classIndex, evoTier: shipEvolutionTier(evo) }).daily;
   }
   private payRow(a: number, b: number): CompareRow {
-    return { label: 'Täglicher Sold', from: fmtInt(Math.round(a)), to: fmtInt(Math.round(b)), better: Math.round(a) === Math.round(b) ? 0 : b < a ? 1 : -1 };
+    return { label: 'Täglicher Unterhalt', from: fmtInt(Math.round(a)), to: fmtInt(Math.round(b)), better: Math.round(a) === Math.round(b) ? 0 : b < a ? 1 : -1 };
   }
 
   /** Vorher → Nachher, Kosten und offene Voraussetzungen, um einen Zweig des gefahrenen Schiffs auf Stufe `tier` zu bringen (alle Stufen dazwischen eingerechnet) */
@@ -5480,18 +5391,6 @@ export class Game {
   private fighterHud: FighterHud | null = null;
   private readonly artKeys = new Array<string>(10).fill('');
   private readonly geistKeys = ['', '', '', ''];
-  private readonly assistKeys = ['', '', ''];
-  private assistMsgT = 0;
-
-  /** 4.6H: Offiziers-Kombo-Assist auslösen; geht es nicht, sagt eine kurze Meldung warum (höchstens alle 1,2 s) */
-  triggerAssist(i: number) {
-    const m = this.world.triggerAssist(i);
-    if (!m) return;
-    const now = performance.now();
-    if (now - this.assistMsgT < 1200) return;
-    this.assistMsgT = now;
-    this.hud.toast(m, 1.6);
-  }
 
   /** Kombo-Zähler und Kampfkünste unten (Desktop), am Handy Zähler und Stil; Touch-Knöpfe der Kampfkünste mit Abklingzeit */
   private updateFighterHud(dt: number, b: Record<ActionId, string[]>) {
@@ -5511,12 +5410,6 @@ export class Game {
     const awk = dev === 'gamepad' ? 'R3+▼' : dev === 'touch' ? '' : this.input.keyLabel(b.awaken[0] ?? '');
     this.world.awakenKeyLabel = dev === 'touch' ? 'Erwachen' : awk;
     hud.update(v, this.artKeys, dev === 'touch', this.overlay.comboHits, this.overlay.comboFrac, dt, awk, this.geistKeys);
-    // 4.6H: Offiziers-Kombo-Assists (Leiste am Desktop, Knöpfe am Handy)
-    const av = v ? this.world.assistViews() : null;
-    for (let i = 0; i < 3; i++) this.assistKeys[i] = dev === 'gamepad' ? (PAD_CHORD_LABEL[ASSIST_ACTIONS[i]] ?? '').replace(' ', '') : this.input.keyLabel(b[ASSIST_ACTIONS[i]][0] ?? '');
-    hud.onAssist = (i) => this.triggerAssist(i);
-    hud.setAssists(av, this.assistKeys);
-    if (dev === 'touch') for (let i = 0; i < 3; i++) this.touch.setAssist(ASSIST_ACTIONS[i], av?.[i]?.officer ? av[i] : null);
     // Aura per Taste gewechselt: der Spielstand folgt der Engine
     if (v && this.save?.player.faji && this.save.player.faji.aura !== v.aura) this.save.player.faji.aura = v.aura;
     this.overlay.comboDocked = !!v;
@@ -6370,6 +6263,8 @@ export class Game {
     this.save = data;
     // 4.9.8c-5: Prüf-Schalter `?ship=<klasse>` – diese Sitzung fährt die Klasse; `writeSave` legt die eigene Klasse zurück in den Stand
     this.qaRealTier = null;
+    this.adminEvo = null;
+    this.adminShipOn = false;
     if (SHIP_QA.cls) {
       const qi = SHIP_CLASSES.findIndex((c) => c.id === SHIP_QA.cls);
       if (qi >= 0 && qi !== data.ship.tier) { this.qaRealTier = data.ship.tier; data.ship.tier = qi; }
@@ -6404,12 +6299,8 @@ export class Game {
     this.syncFajiForm(data);
     this.world.playerFoot?.setAura(data.player.faji.aura as AuraId);
     this.world.setSkills(data.skills, p.level);
-    {
-      // Zwei-Stufen-Crew: Seeleute-Anteil und Truppen aus dem Spielstand (ältere Spielstände haben `crewPools`/`troops` nicht: alles bleibt voll/leer)
-      const roster = ensureCrewState(data.crew, data.ship.tier);
-      const pools = savedPools(data.ship, roster, data.ship.tier);
-      this.world.setShip(data.ship.tier, data.ship.look, data.ship.ammo, data.ship.hull, p.faction, data.ship.sail ?? 1, pools.matrosen, rosterTotal(roster));
-    }
+    // 4.9.8d: ohne Crew-System – ein alter Stand behält `crew`/`crewPools` im Spielstand, sie wirken nicht mehr
+    this.world.setShip(data.ship.tier, data.ship.look, data.ship.ammo, data.ship.hull, p.faction, data.ship.sail ?? 1);
     this.quests = new QuestSystem(data.progress, p.faction, {
       completed: (q) => this.onQuestDone(q),
       // 4.7E: der Schwur-Schritt öffnet den Rat der Gesandten, sobald das Gespräch vorbei ist
@@ -6559,9 +6450,7 @@ export class Game {
   /** Schiff aus dem Spielstand in die Welt (nach Prolog oder Überspringen) */
   private restoreShip() {
     const data = this.save!;
-    const roster = ensureCrewState(data.crew, data.ship.tier);
-    const pools = savedPools(data.ship, roster, data.ship.tier);
-    this.world.setShip(data.ship.tier, data.ship.look, data.ship.ammo, data.ship.hull, data.player.faction, data.ship.sail ?? 1, pools.matrosen, rosterTotal(roster));
+    this.world.setShip(data.ship.tier, data.ship.look, data.ship.ammo, data.ship.hull, data.player.faction, data.ship.sail ?? 1);
     this.applyPower();
   }
 
@@ -6588,12 +6477,6 @@ export class Game {
     { const c = this.classSave()!; awakenGeist(c); }
     s.player.actionStyle = this.classAction();
     { const fs = this.fajiSave(); if (fs) fs.equipped = classElement(this.classSave()!); }
-    const id = TUTORIAL_END.crew;
-    if (!s.crew.hired.includes(id)) {
-      s.crew.hired.push(id);
-      s.crew.loyalty[id] = 10;
-      if (!CREW_BY_ID[id]?.cat && s.crew.party.length < officerSlots(s.ship.tier)) s.crew.party.push(id);
-    }
     s.progress.quests = s.progress.quests.filter((q) => !(TUTORIAL_QUESTS as readonly string[]).includes(q.id));
     for (const q of TUTORIAL_QUESTS) if (!s.progress.done.includes(q)) s.progress.done.push(q);
     // 4.9: alle Einführungs-Momente auf Ankerglück gelten als erlebt (Hinnerk, Bodo, Konrad, Ilse, Gerstenkorn) – keine Lehrtafeln, keine Marker
@@ -6634,8 +6517,6 @@ export class Game {
       openTree: () => g.after(() => { if (g.state.is('play')) g.openTalents(); }, 1400),
       assault: () => g.world.tutorialAssault(TUTORIAL.raidShipLead, TUTORIAL.raidSalvos),
       grantShip: () => g.tutorialShip(),
-      offerHire: () => g.tutorialHireCard(),
-      crewHired: () => !!g.save?.crew.hired.includes(TUTORIAL.starterCrew),
       coachShip: () => g.prologueUi.coach([...SHIP_COACH]),
       spawnScout: () => g.world.spawnScout(TUTORIAL.scoutLevel),
       scoutLive: (h) => { const e = h as { ship: { alive: boolean; sinking: number } }; return !!g.world.naval?.enemies.includes(h as never) && e.ship.alive && e.ship.sinking <= 0; },
@@ -6730,35 +6611,6 @@ export class Game {
     if (!this.world.stowShip(false)) this.hud.toast('Die Schaluppe liegt vor dem Steg – geh über die Gangway an Bord.', 4);
     this.overlay.showBanner('Die ranzige Schaluppe', 'Dein erstes Schiff liegt am Steg von Ankerglück');
     this.persist();
-  }
-
-  /** Einführung: die erste Crew (Mira Windblatt) – die Hafenmeisterin zahlt das Handgeld */
-  private tutorialHireCard() {
-    const def = CREW_BY_ID[TUTORIAL.starterCrew];
-    if (!def || !this.state.is('play')) return;
-    this.state.set('pause');
-    this.menus.showChoice({
-      kicker: 'Hafenmeisterin Ilse', title: 'Deine erste kleine Crew',
-      text: `„Ohne Leute segelt dir die Schaluppe im Kreis. Mira kennt jede Strömung der Bucht, und ${TUTORIAL.starterHands} Deckmatrosen aus dem Hafen ziehen die Taue – das Handgeld übernehme ich, du zahlst es mir zurück, wenn du berühmt bist.“`,
-      choices: [{ id: def.id, label: def.name, sub: `${def.job} · ${def.perk} · dazu ${TUTORIAL.starterHands} Deckmatrosen`, tag: 'Handgeld bezahlt', color: def.col, button: 'Crew anheuern' }],
-    }, () => this.tutorialHire());
-  }
-
-  private tutorialHire() {
-    const s = this.save;
-    const id = TUTORIAL.starterCrew, def = CREW_BY_ID[id];
-    if (!s || !def) { this.resume(); return; }
-    if (!s.crew.hired.includes(id)) {
-      s.crew.hired.push(id);
-      s.crew.loyalty[id] = 10;
-      if (!def.cat && s.crew.party.length < officerSlots(s.ship.tier)) s.crew.party.push(id);
-    }
-    audio.play('bell');
-    this.overlay.showBanner(`${def.name} heuert an!`, def.perk);
-    this.applyPower();
-    this.resume();
-    this.questEvent({ type: 'act', act: 'hire' });
-    this.hud.toast('Geh über die Gangway an Bord und übernimm am Steuerrad das Ruder.', 4.5);
   }
 
   /**
@@ -6909,7 +6761,6 @@ export class Game {
     this.world.attachMmo(mmo);
     this.world.mmoStance = (team) => war()?.partyStance(this.teamId(), team || null) ?? 'neutral';
     this.world.onPartyHeal = (x, z, r, k) => this.healPartyAround(x, z, r, k);
-    this.world.onPartyHorn = (x, z, heal, will) => this.mmo?.horn(x, z, heal, will);
     this.world.onPeerHit = (pid, dmg, land) => this.mmo?.hit(pid, dmg, land);
     this.world.onRideEnd = () => this.endRideNow();
     this.world.onEntHitMe = (name, dmg, pen) => this.sharedHitMe(name, dmg, pen);
@@ -6927,7 +6778,7 @@ export class Game {
     this.mmo = null;
     this.mmoTransport = null;
     this.world.mmoStance = null;
-    this.world.onPartyHeal = null; this.world.onPartyHorn = null; this.world.onPeerHit = null; this.world.onRideEnd = null;
+    this.world.onPartyHeal = null; this.world.onPeerHit = null; this.world.onRideEnd = null;
     this.chatUi.close();
     this.chatUi.setVisible(false);
     this.partyUi.update(0, MMO.partyMax, [], '');
@@ -7608,10 +7459,6 @@ export class Game {
     const sh = this.world.ship;
     this.save.ship.hull = sh.maxHull > 0 ? Math.max(0.05, sh.hull / sh.maxHull) : 1;
     this.save.ship.sail = sh.sail;
-    this.syncTroops();
-    this.save.ship.crew = sh.crew;
-    this.save.ship.crewPools = { matrosen: sh.crew, truppen: sh.troopMax > 0 ? sh.troopHeads / sh.troopMax : 0 };
-    this.save.crew.officerSlots = officerSlots(this.save.ship.tier);
     this.save.ship.ammo = sh.ammo;
     const ok = this.writeSave();
     if (!ok && !this.saveFailedShown) {

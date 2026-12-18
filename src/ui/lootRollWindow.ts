@@ -124,7 +124,7 @@ export class LootRollWindow {
   }
 
   /**
-   * Höhe begrenzen: das Fenster endet über allem Sichtbaren, das in den unteren Zonen unter ihm liegt (Kampfleiste samt Beschriftung, Assists,
+   * Höhe begrenzen: das Fenster endet über allem Sichtbaren, das in den unteren Zonen unter ihm liegt (Kampfleiste samt Beschriftung,
    * Schiffstafel, Touch-Knöpfe). Die vorderste Karte bleibt immer ganz sichtbar (Knöpfe erreichbar), die übrigen rollen. Messung nur bei
    * Änderungen, nie je Bild.
    */

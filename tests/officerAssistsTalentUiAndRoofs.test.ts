@@ -1,5 +1,6 @@
-// Phase 4.6H: neue Frisur „Mehrlagig“ (Mann und Frau), entspannter Hutsitz samt Ausrüstungshelmen, Offiziers-Kombo-Assists, gemeinsames
-// Talent-Menü für N und K (ein Punktetopf, Übernahme der alten Faji-Punkte), begehbare Dächer und Zinnen, Himmelssturz mit Abstand zum Deck.
+// Phase 4.6H: neue Frisur „Mehrlagig“ (Mann und Frau), entspannter Hutsitz samt Ausrüstungshelmen, gemeinsames Talent-Menü für N und K
+// (ein Punktetopf, Übernahme der alten Faji-Punkte), begehbare Dächer und Zinnen, Himmelssturz mit Abstand zum Deck.
+// 4.9.8d: die Offiziers-Kombo-Assists sind mit dem Crew-System entfernt (ihre Prüfungen samt `combat/officerAssists.ts` gelöscht).
 import { Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHAIN_LAYOUT, CLOTH } from '../src/data/characterRig';
@@ -9,10 +10,6 @@ import {
   HAT_FIT, HAT_RELAX, HAT_SEAT_STYLE, SKIRT, SKULL_KEEP, bandYAt, fitSeatInside, seatFromSkull, skirtFromRings, skirtFromTriangles, squeezeUnderHat, toSeat, type HatSeat,
 } from '../src/entities/character/hatFit';
 import { HELM_SKIRTS } from '../src/entities/character/gear/rigid';
-import {
-  ASSIST_BY_ID, OFFICER_ASSISTS, assistBlock, assistBurst, assistCdFrac, assistCenter, assistDamage, newAssistState, pickOfficer, salvoPoint, stepAssists, type AssistOfficer,
-} from '../src/combat/officerAssists';
-import { ACTION_GROUPS, ASSIST_ACTIONS, DEFAULT_KEYS, DEFAULT_PAD, PAD_CHORDS, PAD_CHORD_LABEL } from '../src/data/actions';
 import { emptyTalents, freePoints, grantBonus, mergeFajiPoints, poolTotal, spentRegular, talentTotal, techRespecCost, techSpentOf } from '../src/core/talentRules';
 import { createSave, SAVE_VERSION } from '../src/core/save/types';
 import { migrateSave } from '../src/core/save/migrations';
@@ -299,99 +296,6 @@ describe('4.6H entspannter Hutsitz: 0,8 cm höher, Kranz 3,5 % weiter – auch f
 });
 
 // ---------- Offiziers-Kombo-Assists ----------
-
-describe('4.6H Offiziers-Kombo-Assists: drei Befehle, konfliktfreie Tasten, Regeln rein', () => {
-  const crew = (...ids: [string, AssistOfficer['role']][]): AssistOfficer[] => ids.map(([id, role]) => ({ id, role, alive: true }));
-
-  it('drei Assists mit deutschen Namen, Tasten 8/9/0 ohne Doppelbelegung, Gamepad R3 + LB/RB/LT, eigene Gruppe in der Tastenbelegung', () => {
-    expect(OFFICER_ASSISTS.map((a) => a.id)).toEqual(['sperrfeuer', 'orkan', 'sturmhorn']);
-    expect(OFFICER_ASSISTS.map((a) => a.label)).toEqual(['Sperrfeuer-Salve', 'Orkan-Schildstoß', 'Sturmhorn-Sammeln']);
-    expect(ASSIST_ACTIONS).toEqual(['assist1', 'assist2', 'assist3']);
-    expect(ASSIST_ACTIONS.map((a) => DEFAULT_KEYS[a][0])).toEqual(['Digit8', 'Digit9', 'Digit0']);
-    for (const [a, keys] of Object.entries(DEFAULT_KEYS)) {
-      if ((ASSIST_ACTIONS as readonly string[]).includes(a)) continue;
-      for (const k of ['Digit8', 'Digit9', 'Digit0']) expect(keys, `${a} belegt ${k}`).not.toContain(k);
-    }
-    const chords = Object.values(PAD_CHORDS);
-    expect(new Set(chords).size).toBe(chords.length);
-    for (const a of ASSIST_ACTIONS) { expect(DEFAULT_PAD[a]).toEqual([]); expect(PAD_CHORD_LABEL[a]).toMatch(/^R3 \+ (LB|RB|LT)$/); }
-    expect(ACTION_GROUPS.find((g) => g.id === 'assists')?.actions).toEqual([...ASSIST_ACTIONS]);
-    for (const a of OFFICER_ASSISTS) { expect(a.cd).toBeGreaterThanOrEqual(15); expect(a.desc.length).toBeGreaterThan(40); }
-  });
-
-  it('wer führt aus: bevorzugte Offiziere, dann passende Rolle, dann jeder (nie die Schiffskatze); niemand bereit = −1', () => {
-    const S = ASSIST_BY_ID.sperrfeuer, O = ASSIST_BY_ID.orkan, H = ASSIST_BY_ID.sturmhorn;
-    const team = crew(['helm', 'unterstuetzung'], ['ram', 'tank'], ['bruno', 'schaden']);
-    expect(pickOfficer(S, team)).toBe(2);
-    expect(pickOfficer(O, team)).toBe(1);
-    expect(pickOfficer(H, team)).toBe(0);
-    expect(pickOfficer(O, crew(['fremd', 'tank'], ['xy', 'schaden']))).toBe(0);
-    expect(pickOfficer(S, crew(['katze', 'keine']))).toBe(-1);
-    expect(pickOfficer(S, [{ id: 'bruno', role: 'schaden', alive: false }])).toBe(-1);
-  });
-
-  it('Sperren mit deutschen Meldungen, Abklingzeit zählt herunter', () => {
-    const st = newAssistState();
-    const team = crew(['bruno', 'schaden']);
-    const on = { onFoot: true, busy: false };
-    expect(assistBlock(st, 0, team, on)).toBeNull();
-    expect(assistBlock(st, 0, team, { onFoot: false, busy: false })).toBe('Nur an Land mit deinem Landtrupp.');
-    expect(assistBlock(st, 0, [], on)).toBe('Kein Offizier im Landtrupp.');
-    expect(assistBlock(st, 0, [{ id: 'bruno', role: 'schaden', alive: false }], on)).toBe('Alle Offiziere sind außer Gefecht.');
-    expect(assistBlock(st, 0, team, { onFoot: true, busy: true })).toBe('Gerade nicht möglich.');
-    st.cd[0] = OFFICER_ASSISTS[0].cd;
-    expect(assistBlock(st, 0, team, on)).toBe(`Noch ${OFFICER_ASSISTS[0].cd} s.`);
-    expect(assistCdFrac(st, 0)).toBe(1);
-    stepAssists(st, 10.2);
-    expect(assistBlock(st, 0, team, on)).toBe(`Noch ${Math.ceil(OFFICER_ASSISTS[0].cd - 10.2)} s.`);
-    stepAssists(st, 99);
-    expect(st.cd[0]).toBe(0);
-    expect(assistBlock(st, 0, team, on)).toBeNull();
-  });
-
-  it('Ziel: erfasstes Ziel in Reichweite, sonst die dichteste Gruppe vor der Figur, sonst ein Punkt voraus; Salve streut im Zielkreis', () => {
-    const S = ASSIST_BY_ID.sperrfeuer, out = { x: 0, z: 0 };
-    const fx = [6, 7, 6.5, -3, 30], fz = [8, 8.5, 9, -2, 30];
-    assistCenter(S, 0, 0, 0, { x: 2, z: 5 }, fx, fz, fx.length, out);
-    expect(out).toEqual({ x: 2, z: 5 });
-    assistCenter(S, 0, 0, 0, { x: 40, z: 40 }, fx, fz, fx.length, out);
-    expect([fx.slice(0, 3)].flat()).toContain(out.x);
-    assistCenter(S, 0, 0, 0, null, [], [], 0, out);
-    expect(out.x).toBeCloseTo(0, 9);
-    expect(out.z).toBeCloseTo(S.ahead, 9);
-    const seen = new Set<string>();
-    for (let k = 0; k < S.hits; k++) {
-      salvoPoint(S, 10, -4, k, out);
-      expect(Math.hypot(out.x - 10, out.z + 4)).toBeLessThanOrEqual(S.radius * 0.78 + 1e-9);
-      seen.add(`${out.x.toFixed(3)},${out.z.toFixed(3)}`);
-    }
-    expect(seen.size).toBe(S.hits);
-  });
-
-  it('Wirkung: Salve bricht Haltung und hält Hochgeschleuderte in der Luft, Orkan schleudert hoch und öffnet die Sturm-Verfolgung, Horn heilt, füllt Willen und stärkt Trupps', () => {
-    const S = ASSIST_BY_ID.sperrfeuer, O = ASSIST_BY_ID.orkan, H = ASSIST_BY_ID.sturmhorn;
-    expect(S.poise).toBeGreaterThan(20);
-    expect(S.airHold).toBeGreaterThan(O.airHold);
-    expect(S.juggle).toBeGreaterThan(4);
-    expect(S.launch).toBe(0);
-    expect(O.launch).toBeGreaterThan(8);
-    expect(O.chase).toBe(true);
-    expect(H.heal).toBeGreaterThan(0.15);
-    expect(H.heal).toBeLessThanOrEqual(0.3);
-    expect(H.will).toBeGreaterThanOrEqual(25);
-    expect(H.rally && H.rally.dur).toBeGreaterThanOrEqual(8);
-    expect(H.rally && H.rally.dmg).toBeGreaterThan(1);
-    expect(H.rally && H.rally.taken).toBeLessThan(1);
-    // Schaden: Angriffswert × Faktor, Treue bis +20 %; Gesamtschaden höchstens ein kleiner Zusatz (≤ 2 Angriffe je Einsatz)
-    expect(assistDamage(S, 100)).toBe(30);
-    expect(assistDamage(S, 100, 1)).toBe(36);
-    for (const a of OFFICER_ASSISTS) expect(assistBurst(a), a.id).toBeLessThanOrEqual(2);
-    // Salve kommt vor dem Ende des Orkan-Fluges an (erster Einschlag unter 0,8 s): die Kombo Orkan → Salve hält Gegner länger oben
-    expect(S.windup + 0.45).toBeLessThan(0.8);
-  });
-});
-
-// ---------- Ein Punktetopf für N und K ----------
 
 describe('4.6H gemeinsames Talent-Menü: ein Punktetopf für Talente und Faji-Techniken, Übernahme alter Faji-Punkte', () => {
   it('Topf = Stufen + Siegel + Bonus; Faji-Techniken zahlen aus demselben Topf', () => {

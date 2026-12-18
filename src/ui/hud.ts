@@ -1,7 +1,6 @@
 import { esc } from './dom';
 import { fmtDist, fmtInt, fmtPct } from '../core/format';
 import { clamp01, wrapAngle } from '../core/mathUtil';
-import { COMMANDS, type CommandState } from '../data/troops';
 import { FLEET_ORDERS, type FleetOrder } from '../data/playerFleet';
 import { AMMO, AMMO_IDS, type AmmoId } from '../data/ships';
 
@@ -31,7 +30,6 @@ export interface SeaView {
   level: string;
   hull: number;
   sail: number;
-  crew: number;
   ammo: AmmoId;
   /** verbleibende Nachladezeit je Seite, 0 = bereit … 1 = gerade gefeuert */
   reloadL: number;
@@ -39,9 +37,6 @@ export interface SeaView {
   fire: boolean;
   /** Flickfortschritt 0 … 1, null = es wird nicht geflickt */
   repair: number | null;
-  /** Aufschlüsselung der Besatzung: Seeleute und (ab Leviathan) Massentruppen */
-  sailors: { n: number; max: number };
-  troops: { n: number; max: number } | null;
   tip: string;
   /**
    * Kurs, Wind und Fahrt (seit 4.9.7b-Polish in der Schiffstafel, ersetzen den runden Steuerkompass): `heading` = Weltwinkel des Schiffs, `windRel` = Windrichtung
@@ -55,16 +50,6 @@ export interface SeaView {
   flow?: { name: string; boost: number; rel: number } | null;
   /** Wetterzelle am Schiff (Gewitterfront, Nebelbank, Flaute) mit Stärke 0 … 1; null = keine */
   cell?: { label: string; icon: string; kind: string; k: number } | null;
-}
-
-export interface CrewLine {
-  officers: number;
-  slots: number;
-  troops: number;
-  troopMax: number;
-  /** Tastenbeschriftungen der Befehle (null: keine Trupps im Einsatz, die Befehlstafel bleibt weg) */
-  cmds: string[] | null;
-  active: CommandState;
 }
 
 /** Aussehen der Kontextplakette nach Art der Handlung (siehe `.hud-ctx[data-kind]`) */
@@ -97,12 +82,12 @@ export class Hud {
   private stBar!: HTMLElement; private stFill!: HTMLElement; private stLag!: HTMLElement;
   private fjBar!: HTMLElement; private fjFill!: HTMLElement; private fjTxt!: HTMLElement;
   private xpFill!: HTMLElement;
-  private goldEl!: HTMLElement; private provEl!: HTMLElement; private crewEl!: HTMLElement; private upkeepEl!: HTMLElement; private weaponsEl!: HTMLElement;
+  private goldEl!: HTMLElement; private provEl!: HTMLElement; private upkeepEl!: HTMLElement; private weaponsEl!: HTMLElement;
   // Schiffstafel
   private shipEl!: HTMLElement; private shipName!: HTMLElement; private shipSail!: HTMLElement;
-  private hullBar!: HTMLElement; private sailBar!: HTMLElement; private crewBar!: HTMLElement; private repBar!: HTMLElement;
-  private hullVal!: HTMLElement; private sailVal!: HTMLElement; private crewVal!: HTMLElement; private repVal!: HTMLElement;
-  private shipCrew!: HTMLElement; private shipFire!: HTMLElement; private shipTip!: HTMLElement;
+  private hullBar!: HTMLElement; private sailBar!: HTMLElement; private repBar!: HTMLElement;
+  private hullVal!: HTMLElement; private sailVal!: HTMLElement; private repVal!: HTMLElement;
+  private shipFire!: HTMLElement; private shipTip!: HTMLElement;
   private shipFlow!: HTMLElement; private shipCell!: HTMLElement;
   private navEl!: HTMLElement; private navDeg!: HTMLElement; private navCard!: HTMLElement; private navArrow!: HTMLElement; private navPips!: HTMLElement; private navSpd!: HTMLElement;
   private lvEl!: HTMLElement;
@@ -111,7 +96,7 @@ export class Hud {
   private mini!: HTMLCanvasElement; private questEl!: HTMLElement; private arrowEl!: HTMLElement; private badge!: HTMLElement;
   private questKey = '';
   // unten
-  private ctxEl!: HTMLButtonElement; private cmdsEl!: HTMLElement; private fleetEl!: HTMLElement; private itemBar!: HTMLElement; private skillbar!: HTMLElement;
+  private ctxEl!: HTMLButtonElement; private fleetEl!: HTMLElement; private itemBar!: HTMLElement; private skillbar!: HTMLElement;
   private ctxText = ''; private itemKey = ''; private skillKey = '';
   // Meldungen
   private hintEl!: HTMLElement; private toastEl!: HTMLElement; private toastTimer = 0; private hintTimer = 0;
@@ -122,8 +107,6 @@ export class Hud {
   /** 4.9.7b: Knopf „Optionen“ oben rechts */
   onOptions: () => void = () => {};
   onContext: (down: boolean) => void = () => {};
-  /** Befehl an Offiziere und Trupps (Knöpfe der Befehlstafel, auch am Handy) */
-  onCommand: (c: CommandState) => void = () => {};
   /** Munition gewählt (Knöpfe der Schiffstafel) */
   onAmmo: (id: AmmoId) => void = () => {};
   /** Flottenbefehl (Knöpfe der Flottentafel, auch am Handy) */
@@ -147,7 +130,6 @@ export class Hud {
             </div>
             <div class="cap-row"><span class="cap-gold" title="Gold">${COIN}<b></b></span><span class="cap-prov" title="Proviant"></span><span class="cap-env"></span></div>
             <div class="cap-weapons" title="Deine Klasse und Rolle (fest seit der Erschaffung) · Klassenbaum: Taste N"><span class="w0 on"></span><span class="w1"></span></div>
-            <div class="cap-crew" hidden></div>
             <div class="cap-upkeep" hidden></div>
           </div>
         </section>
@@ -155,14 +137,12 @@ export class Hud {
           <header class="ship-head"><b class="ship-name"></b><span class="ship-sail"></span></header>
           <div class="gline"><span>Rumpf</span><div class="gauge fbar hull"><span class="trk"><i class="fill"></i></span></div><b class="num"></b></div>
           <div class="gline"><span>Segel</span><div class="gauge fbar sail"><span class="trk"><i class="fill"></i></span></div><b class="num"></b></div>
-          <div class="gline"><span>Crew</span><div class="gauge fbar crew"><span class="trk"><i class="fill"></i></span></div><b class="num"></b></div>
           <div class="gline rep" hidden><span>Flicken</span><div class="gauge fbar rep"><span class="trk"><i class="fill"></i></span></div><b class="num"></b></div>
           <div class="ship-nav" hidden role="group" aria-label="Kurs, Wind und Fahrt">
             <span class="nav-hdg" title="Kurs"><b class="nav-deg">000°</b><em class="nav-card">N</em></span>
             <span class="nav-wind" title="Wind: der Pfeil zeigt, wohin er weht (oben = Fahrtrichtung), die Punkte seine Stärke"><svg class="nav-arrow" viewBox="0 0 12 16" aria-hidden="true" focusable="false"><path d="M6 .5 11.4 9H7.6v6.5H4.4V9H.6z"/></svg><span class="nav-pips" aria-hidden="true"><s></s><s></s><s></s><s></s><s></s></span></span>
             <span class="nav-spd" title="Fahrt in Knoten"><b>0</b><em>kn</em></span>
           </div>
-          <div class="ship-crew"></div>
           <div class="ship-flow" hidden><i class="flow-arrow">➤</i><span class="flow-name"></span><b class="flow-boost"></b></div>
           <div class="ship-cell" hidden></div>
           <div class="ship-fire" hidden>Feuer an Bord!</div>
@@ -190,7 +170,6 @@ export class Hud {
       <div class="hud-bl"></div>
       <div class="hud-bc">
         <button class="hud-ctx" hidden></button>
-        <div class="hud-cmds panel" role="group" aria-label="Truppenbefehle" hidden></div>
         <div class="hud-fleet panel" role="group" aria-label="Flottenbefehle" hidden></div>
         <div class="itembar panel" hidden></div>
         <div class="skillbar" hidden></div>
@@ -207,29 +186,28 @@ export class Hud {
     this.stBar = this.q('.gauge.st'); this.stFill = this.q('.fill', this.stBar); this.stLag = this.q('.lag', this.stBar);
     this.fjBar = this.q('.gauge.fj'); this.fjFill = this.q('.fill', this.fjBar); this.fjTxt = this.q('.gv', this.fjBar);
     this.xpFill = this.q('.gauge.xp .fill');
-    this.goldEl = this.q('.cap-gold b'); this.provEl = this.q('.cap-prov'); this.crewEl = this.q('.cap-crew'); this.upkeepEl = this.q('.cap-upkeep'); this.weaponsEl = this.q('.cap-weapons');
+    this.goldEl = this.q('.cap-gold b'); this.provEl = this.q('.cap-prov'); this.upkeepEl = this.q('.cap-upkeep'); this.weaponsEl = this.q('.cap-weapons');
 
     this.shipEl = this.q('.hud-ship'); this.shipName = this.q('.ship-name'); this.shipSail = this.q('.ship-sail');
-    const [hull, sail, crew, rep] = Array.from(this.shipEl.querySelectorAll<HTMLElement>('.gline'));
+    const [hull, sail, rep] = Array.from(this.shipEl.querySelectorAll<HTMLElement>('.gline'));
     this.hullBar = this.q('.fill', hull); this.hullVal = this.q('b', hull);
     this.sailBar = this.q('.fill', sail); this.sailVal = this.q('b', sail);
-    this.crewBar = this.q('.fill', crew); this.crewVal = this.q('b', crew);
     this.repBar = this.q('.fill', rep); this.repVal = this.q('b', rep);
-    this.shipCrew = this.q('.ship-crew'); this.shipFire = this.q('.ship-fire'); this.shipTip = this.q('.hud-tip');
+    this.shipFire = this.q('.ship-fire'); this.shipTip = this.q('.hud-tip');
     this.shipFlow = this.q('.ship-flow'); this.shipCell = this.q('.ship-cell');
     this.navEl = this.q('.ship-nav'); this.navDeg = this.q('.nav-deg'); this.navCard = this.q('.nav-card'); this.navArrow = this.q('.nav-arrow'); this.navPips = this.q('.nav-pips'); this.navSpd = this.q('.nav-spd b');
     this.lvEl = this.q('.cap-lv');
     this.gunL = this.q('.gun.l'); this.gunR = this.q('.gun.r'); this.ammoEl = this.q('.ammo');
 
     this.mini = this.q('.hud-mini canvas'); this.questEl = this.q('.hud-quest'); this.arrowEl = this.q('.q-arrow'); this.badge = this.q('.badge');
-    this.ctxEl = this.q('.hud-ctx'); this.cmdsEl = this.q('.hud-cmds'); this.fleetEl = this.q('.hud-fleet'); this.itemBar = this.q('.itembar'); this.skillbar = this.q('.skillbar');
+    this.ctxEl = this.q('.hud-ctx'); this.fleetEl = this.q('.hud-fleet'); this.itemBar = this.q('.itembar'); this.skillbar = this.q('.skillbar');
 
     this.q('.hud-pause').addEventListener('click', () => this.onPause());
     this.q('.hud-faji').addEventListener('click', () => this.onFaji());
     this.q('.hud-mini').addEventListener('click', () => this.onMap());
     this.q('.hud-map').addEventListener('click', () => this.onMap());
     this.q('.hud-opts').addEventListener('click', () => this.onOptions());
-    // Erklärung zu Segel-% und Crew-%: am PC beim Überfahren, am Handy per Antippen
+    // Erklärung zu Segel-%: am PC beim Überfahren, am Handy per Antippen
     this.shipEl.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') this.shipTip.hidden = false; });
     this.shipEl.addEventListener('pointerleave', () => { this.shipTip.hidden = true; });
     this.shipEl.addEventListener('click', (e) => {
@@ -243,10 +221,6 @@ export class Hud {
     this.fleetEl.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-o]');
       if (b) this.onFleetOrder(b.dataset.o as FleetOrder);
-    });
-    this.cmdsEl.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-c]');
-      if (b) this.onCommand(b.dataset.c as CommandState);
     });
     this.ctxEl.addEventListener('pointerdown', (e) => { e.preventDefault(); this.onContext(true); });
     for (const t of ['pointerup', 'pointercancel', 'pointerleave']) this.ctxEl.addEventListener(t, () => this.onContext(false));
@@ -331,13 +305,8 @@ export class Hud {
   }
 
   /**
-   * Besatzung: die Zeile „Offiziere A/B · Truppen X/Y“ in der Kapitänstafel (A = im Einsatz oder eingeteilt, B = Plätze der Schiffsklasse;
-   * X = Köpfe, Y = Kapazität) und, solange Trupps im Einsatz sind, die Befehlstafel `[1] Sturmangriff · [2] Folgen · [3] Position halten`.
-   * null blendet beides aus.
-   */
-  /**
-   * Sold-Zeile in der Kapitänstafel: „Sold 63/Tag“; `level` 1 = Zahltag naht und das Gold reicht nicht (Vorwarnung), 2 = Rückstand
-   * oder schlechte Moral (rot). null blendet die Zeile aus.
+   * Unterhalts-Zeile in der Kapitänstafel: „Unterhalt 63/Tag“ (Schiff und Flotte, seit 4.9.8d ohne Crew-Sold); `level` 1 = Zahltag naht und das Gold
+   * reicht nicht (Vorwarnung), 2 = Rückstand oder schlechte Moral (rot). null blendet die Zeile aus.
    */
   setUpkeep(info: { text: string; level: 0 | 1 | 2; note: string } | null) {
     const key = info ? `${info.text}|${info.level}|${info.note}` : '';
@@ -347,20 +316,6 @@ export class Hud {
     this.upkeepEl.hidden = false;
     this.upkeepEl.dataset.level = String(info.level);
     this.upkeepEl.innerHTML = `<span>${esc(info.text)}</span>${info.note ? `<b>${esc(info.note)}</b>` : ''}`;
-  }
-
-  setCrewLine(info: CrewLine | null) {
-    const key = info ? `${info.officers}/${info.slots}|${info.troops}/${info.troopMax}|${info.cmds?.join(',') ?? ''}|${info.active}` : '';
-    if (this.last.get(this.crewEl) === key) return;
-    this.last.set(this.crewEl, key);
-    if (!info) { this.crewEl.hidden = true; this.cmdsEl.hidden = true; return; }
-    this.crewEl.hidden = false;
-    const t = Math.round(info.troops);
-    this.crewEl.innerHTML = `<span${info.officers >= info.slots ? ' class="full"' : ''}>Offiziere <b>${info.officers}/${info.slots}</b></span>${info.troopMax > 0 ? `<span${t >= info.troopMax ? ' class="full"' : ''}>Truppen <b>${fmtInt(t)}/${fmtInt(info.troopMax)}</b></span>` : ''}`;
-    this.cmdsEl.hidden = !info.cmds || this.root.hidden;
-    if (info.cmds) {
-      this.cmdsEl.innerHTML = `<span class="cmd-label">Befehle</span>${COMMANDS.map((c, i) => `<button type="button" class="cmd${info.active === c.id ? ' on' : ''}" data-c="${c.id}" aria-pressed="${info.active === c.id}"><kbd>${esc(info.cmds![i] ?? String(i + 1))}</kbd>${esc(c.label)}</button>`).join('')}`;
-    }
   }
 
   /**
@@ -383,7 +338,7 @@ export class Hud {
     if (!v) return;
     this.text(this.shipName, v.name);
     this.text(this.shipSail, v.level);
-    for (const [bar, val, f, low] of [[this.hullBar, this.hullVal, v.hull, v.hull < 0.25], [this.sailBar, this.sailVal, v.sail, v.sail < 0.3], [this.crewBar, this.crewVal, v.crew, v.crew < 0.3]] as const) {
+    for (const [bar, val, f, low] of [[this.hullBar, this.hullVal, v.hull, v.hull < 0.25], [this.sailBar, this.sailVal, v.sail, v.sail < 0.3]] as const) {
       this.bar(bar, f);
       this.text(val, fmtPct(f));
       bar.closest('.gauge')!.classList.toggle('low', low);
@@ -392,11 +347,6 @@ export class Hud {
     const repairing = v.repair !== null;
     if (rep.hidden === repairing) rep.hidden = !repairing;
     if (repairing) { this.bar(this.repBar, v.repair!); this.text(this.repVal, fmtPct(v.repair!)); }
-    const k = `${Math.round(v.sailors.n)}/${v.sailors.max}|${v.troops ? `${Math.round(v.troops.n)}/${v.troops.max}` : ''}`;
-    if (this.last.get(this.shipCrew) !== k) {
-      this.last.set(this.shipCrew, k);
-      this.shipCrew.innerHTML = `<span>Seeleute <b>${Math.round(v.sailors.n)}/${v.sailors.max}</b></span>${v.troops ? `<span>Truppen <b>${fmtInt(v.troops.n)}/${fmtInt(v.troops.max)}</b></span>` : ''}`;
-    }
     if (this.shipFire.hidden === v.fire) this.shipFire.hidden = !v.fire;
     // Kurs (Grad und Himmelsrichtung), Wind (Pfeil relativ zum Bug, fünf Stärke-Punkte) und Fahrt in Knoten: ersetzen den früheren Steuerkompass.
     // Osten liegt in dieser Welt bei −x: der Kompasswinkel ist der negative Weltwinkel.
@@ -450,28 +400,18 @@ export class Hud {
     if (sp > 0) this.text(this.badge, String(sp));
   }
 
-  /**
-   * Schnellleiste für Güter (Tasten 1–4): Symbol, Menge, Abklingzeit als Kreisausschnitt, laufende Stärkung als Rand.
-   * `cmd` ist gesetzt, solange Trupps im Einsatz sind: Eintrag i nennt den Befehl, der den Platz i belegt (sonst null); die
-   * Leiste zeigt dann deutlich „Befehlsmodus“ und die Güter dieser Plätze ruhen.
-   */
-  setItemBar(show: boolean, views: { id: string | null; icon: string; name: string; color: string; count: number; cdFrac: number; ready: boolean; active: number }[], keys: string[], cmd: (string | null)[] | null = null) {
+  /** Schnellleiste für Güter (Tasten 1–4): Symbol, Menge, Abklingzeit als Kreisausschnitt, laufende Stärkung als Rand. */
+  setItemBar(show: boolean, views: { id: string | null; icon: string; name: string; color: string; count: number; cdFrac: number; ready: boolean; active: number }[], keys: string[]) {
     const bar = this.itemBar;
     bar.hidden = !show || this.root.hidden;
     if (bar.hidden) return;
-    const key = views.map((v) => `${v.id}${v.count}`).join('|') + keys.join() + (cmd?.join('|') ?? '-');
+    const key = views.map((v) => `${v.id}${v.count}`).join('|') + keys.join();
     if (key !== this.itemKey) {
       this.itemKey = key;
-      const mode = cmd?.some(Boolean) ? '<div class="mode"><i></i>Befehlsmodus · Güter auf freien Plätzen</div>' : '';
-      bar.classList.toggle('cmdmode', !!mode);
-      bar.innerHTML = mode + views.map((v, i) => {
-        const c = cmd?.[i] ?? null;
-        return `<div class="ib${v.id ? '' : ' empty'}${c ? ' cmd' : ''}" style="--c:${v.color}" title="${esc(c ? `Befehl: ${c}` : v.name)}"><kbd>${esc(keys[i] ?? '')}</kbd><span class="ic">${v.icon}</span>${v.id ? `<b class="cnt">${v.count}</b>` : ''}${c ? `<span class="cmdname">${esc(c)}</span>` : ''}</div>`;
-      }).join('');
+      bar.innerHTML = views.map((v, i) => `<div class="ib${v.id ? '' : ' empty'}" style="--c:${v.color}" title="${esc(v.name)}"><kbd>${esc(keys[i] ?? '')}</kbd><span class="ic">${v.icon}</span>${v.id ? `<b class="cnt">${v.count}</b>` : ''}</div>`).join('');
     }
-    const off = bar.querySelector('.mode') ? 1 : 0;
     views.forEach((v, i) => {
-      const el = bar.children[i + off] as HTMLElement | undefined;
+      const el = bar.children[i] as HTMLElement | undefined;
       if (!el) return;
       this.put(el, '--p', v.cdFrac.toFixed(3));
       this.put(el, '--a', v.active.toFixed(3));

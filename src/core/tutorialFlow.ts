@@ -1,7 +1,7 @@
 // Phase 4.7A – Ablauf der privaten Einführung „Ankerglück“ (Stufe 1 → 3) auf Spiel-Seite.
 //
 // Beobachtet die Einführungs-Aufträge t1 – t5 (data/quests.ts) und die Welt, meldet die verlangten Handlungen (`act`) an das Auftragssystem
-// und setzt die Story-Momente um: erste Klinge (Bodo), Stufe 2 und erster Talentpunkt (Konrad), Schaluppe und Start-Crew (Ilse), Lehrtafel
+// und setzt die Story-Momente um: erste Klinge (Bodo), Stufe 2 und erster Talentpunkt (Konrad), Schaluppe (Ilse), Lehrtafel
 // des Schiffs-HUD, Kurogane-Spähboot, Kurogane-Stoßtrupp mit Faji-Kristall und Stufe 3 (Gerstenkorn), danach das Auflösen der privaten
 // Instanz in die geteilte Welt. Alles über `TutorialHost` (kein three.js, kein DOM): der Ablauf ist ohne Welt prüfbar. Was einmal geschehen
 // sein muss (Klinge, Stufen, Schiff, Tafel), merkt sich der Spielstand in `progress.flags` – ein geladener Stand mitten in der Einführung
@@ -59,9 +59,6 @@ export interface TutorialHost {
   assault?(): void;
   /** Ilse übergibt die ranzige Schaluppe (liegt danach am Steg) */
   grantShip(): void;
-  /** Karte „Crew anheuern“ (Mira Windblatt); das Spiel meldet danach `act('hire')` */
-  offerHire(): void;
-  crewHired(): boolean;
   /** Lehrtafel des Schiffs-HUD */
   coachShip(): void;
   /** Spähboot vor der Küste; liefert einen Griff (null = kein Platz) */
@@ -155,8 +152,8 @@ export class TutorialFlow {
         if (h.needsPath?.()) h.offerPath?.();
         else if (h.spent() === this.baseSpent) h.openTree?.();
         break;
-      case 'hire':
-        // Ilse übergibt die Schaluppe; die erste Crew heuert man bei ihr an
+      case 'helm':
+        // Ilse übergibt die Schaluppe (4.9.8d: ohne Anheuern einer Crew – gleich danach ans Steuer); ein geladener Stand bekommt sie hier ebenso
         if (!h.flag(TUT_FLAGS.ship)) { h.setFlag(TUT_FLAGS.ship); h.grantShip(); }
         break;
       case 'faji':
@@ -193,10 +190,6 @@ export class TutorialFlow {
       case 'dash': if (h.probe().dashing) h.act('dash'); break;
       case 'target': if (h.probe().targeted) h.act('target'); break;
       case 'talent': if (this.baseSpent >= 0 && h.spent() > this.baseSpent) h.act('talent'); break;
-      case 'hire':
-        if (h.crewHired()) { h.act('hire'); break; }
-        if (this.offered !== 'hire') { this.offered = 'hire'; h.offerHire(); }
-        break;
       case 'helm':
         if (!h.probe().atHelm) break;
         h.act('helm');

@@ -82,7 +82,7 @@ describe('Soft-Cap für gestapelte Boni', () => {
 
   it('Inventar-Werte stapeln über den Deckel (Angriff, Volltreffer, Schadensminderung, Gold)', () => {
     const g = createSave('A', 'pirat', 'x').gear;
-    const base: StatInput = { level: 5, gear: g, style: 'schwert', hpPassive: 0, critPassive: 0, atkCrew: 1, weaponCrew: 1, fajiCrew: 0, buff: { atk: 0, reduce: 0, crit: 0 } };
+    const base: StatInput = { level: 5, gear: g, style: 'schwert', hpPassive: 0, critPassive: 0, buff: { atk: 0, reduce: 0, crit: 0 } };
     const huge = computeStats({ ...base, critPassive: 9, buff: { atk: 9, reduce: 9, crit: 9 } });
     const none = computeStats(base);
     expect(huge.atk / none.atk).toBeLessThanOrEqual(1 + BONUS_CAP.atk + 1e-9);

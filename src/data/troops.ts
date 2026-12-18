@@ -1,6 +1,9 @@
-// Massentruppen (Stufe 2 der Crew): namenlose, billige Söldnertrupps ohne Namen, Treue oder Aufträge.
+// Massentruppen: namenlose Soldatentrupps (Raid-Verbände, Belagerungs- und Kriegstrupps) ohne Namen, Treue oder Aufträge.
 // Reine Daten und Funktionen ohne three.js. Ein Truppentyp hat Werte je Kopf; Stufe = Stufe der Spielfigur (je Stufe etwas stärker).
-import { MAX_SQUADS, SQUAD_MAX_HEADS } from './crewTiers';
+
+/** Höchstzahl gleichzeitig sichtbarer Trupps eines Bestands (je Trupp höchstens `SQUAD_MAX_HEADS` Köpfe) */
+export const MAX_SQUADS = 6;
+export const SQUAD_MAX_HEADS = 20;
 
 export type TroopType = 'schwert' | 'musketier' | 'schlaeger';
 

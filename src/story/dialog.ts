@@ -31,7 +31,7 @@ export type DialogStep = { view: DialogView } | { end: true } | { shop: true };
 
 const SHOP_LABEL: Record<ShopKind, string> = {
   smith: 'Waffen & Rüstung ansehen', market: 'Proviant kaufen', shrine: 'Zum Faji-Schrein', shipyard: 'Zur Werft',
-  tavern: 'Zur Theke (Rasten, Crew, Würfeln)', harbor: 'Seekarte & Logbuch',
+  tavern: 'Zur Theke (Rasten, Würfeln)', harbor: 'Seekarte & Logbuch',
 };
 
 /**

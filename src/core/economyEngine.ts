@@ -261,6 +261,14 @@ export interface UpkeepInput {
   /** Faktor auf den gesamten Unterhalt (Talente „Kontorkette“, „Reederei“: unter 1); fehlt er, gilt 1 */
   k?: number;
 }
+/**
+ * 4.9.8d: Unterhalt des Spielers ohne Crew – nur die Wartung des eigenen Schiffs (Klasse, Ausbau) und der aktiven Flotte. Seeleute, Truppen und
+ * Offiziere zahlen nichts mehr; `crew`/`crewPools` eines alten Spielstands gehen nicht ein.
+ */
+export function playerUpkeepInput(tier: number, evoTier: number, fleet: UpkeepInput['fleet'], k = 1): UpkeepInput {
+  return { tier, seamen: 0, troops: 0, officers: 0, evoTier, fleet, k };
+}
+
 export interface Upkeep { seamen: number; troops: number; officers: number; hull: number; /** Sold und Wartung aller aktiven Begleitschiffe */ fleet: number; daily: number; perPeriod: number }
 
 /** Sold und Proviant: Köpfe der Seeleute und Truppen, Offiziere und Wartung der Schiffsklasse, je Ingame-Tag und je Zahltag */

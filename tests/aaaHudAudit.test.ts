@@ -4,7 +4,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 const ROOT = join(__dirname, '..');
-const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
+// Zeilenenden vereinheitlichen: unter Windows (core.autocrlf) steht der Arbeitsbaum in CRLF, die Muster unten erwarten LF
+const read = (p: string) => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
 const files = (dir: string, ext: string): string[] => readdirSync(join(ROOT, dir), { recursive: true, withFileTypes: true })
   .filter((d) => d.isFile() && d.name.endsWith(ext))
   .map((d) => relative(ROOT, join(d.parentPath, d.name)).split(sep).join('/'));
@@ -207,8 +208,10 @@ describe('4.9.7b-Polish · Steuerkompass restlos entfernt, Werte in der Schiffst
 
   it('Spieler-Haken bleiben: Hud.setPlayer, setFps, setSkillBar, setSea und die Elementverweise', () => {
     const hud = read('src/ui/hud.ts');
-    for (const m of ['setPlayer(', 'setSea(', 'setFps(', 'setSkillBar(', 'miniCanvas(', 'setItemBar(', 'setCrewLine(']) expect(hud, m).toContain(m);
-    for (const sel of ['.cap-name', '.cap-sub', '.cap-gold', '.cap-prov', '.cap-env', '.cap-weapons', '.cap-crew', '.cap-upkeep', '.cap-fps', '.hud-mini', '.hud-quest']) expect(hud, sel).toContain(sel.slice(1));
+    for (const m of ['setPlayer(', 'setSea(', 'setFps(', 'setSkillBar(', 'miniCanvas(', 'setItemBar(']) expect(hud, m).toContain(m);
+    for (const sel of ['.cap-name', '.cap-sub', '.cap-gold', '.cap-prov', '.cap-env', '.cap-weapons', '.cap-upkeep', '.cap-fps', '.hud-mini', '.hud-quest']) expect(hud, sel).toContain(sel.slice(1));
+    // 4.9.8d: Crew entfernt – keine Befehlstafel, keine Crew-Zeile mehr
+    for (const gone of ['setCrewLine(', 'cap-crew']) expect(hud, gone).not.toContain(gone);
   });
 });
 

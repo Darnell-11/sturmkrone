@@ -89,7 +89,7 @@ export const WORLD_EVENT_DEFS: Record<WorldEventKind, WorldEventDef> = {
   },
   schiffbruch: {
     kind: 'schiffbruch', name: 'Schiffbrüchige', beacon: 'notfackel', weight: 2.2, cooldown: 180, life: [720, 1080], rings: [1, 2, 3, 4], max: 2, zone: 0,
-    info: 'Rote Notruf-Fackeln über einem Floß aus Wrackteilen: Schiffbrüchige treiben auf offener See. Nimm sie als Crew an Bord, bring sie in den nächsten Hafen oder lass dir die Lage ihres Wracks verraten.',
+    info: 'Rote Notruf-Fackeln über einem Floß aus Wrackteilen: Schiffbrüchige treiben auf offener See. Bring sie in den nächsten Hafen oder lass dir die Lage ihres Wracks verraten.',
   },
   schmuggler: {
     kind: 'schmuggler', name: 'Schmuggler-Rendezvous', beacon: 'violettrakete', weight: 1.6, cooldown: 300, life: [600, 900], rings: [2, 3, 4], max: 2, zone: 0,
