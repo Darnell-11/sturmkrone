@@ -32,9 +32,10 @@ export interface CamStageSpec {
 export const CAM_STAGES: Readonly<Record<CamStage, CamStageSpec>> = Object.freeze({
   // 4.9.6e-Fix (Black-Flag-Kamera): 4,5 / 4,6 m hinter der Figur, Drehpunkt 1,30 m, flacher, leicht heroischer Winkel (Blickpunkt ≈ 1,5 m)
   // Fix 2: Kino-Kamera – Linse unter Schulterhöhe (≈ 1,15 m), Blick ≈ 6° nach oben, Figur links der Bildmitte (Über-die-Schulter-Versatz)
-  explore: Object.freeze({ label: 'Erkundung / Deck', dist: 4.3, fov: 58, height: 1.2, side: 0.62, pitchMin: -0.3, yawOffset: 0, blend: 0.45 }),
-  melee: Object.freeze({ label: 'Nahkampf', dist: 4.6, fov: 60, height: 1.24, side: 0.45, pitchMin: 0, yawOffset: 0, blend: 0.3 }),
-  deckBattle: Object.freeze({ label: 'Deckgefecht (diagonal überhöht)', dist: 4.4, fov: 60, height: 2.0, side: 0.75, pitchMin: 0.3, yawOffset: 0.5, blend: 0.5 }),
+  // 4.9.8c-7 (Black-Flag-Kamera): 2,8 – 3,3 m hinter der Figur, Linse auf Brust-/Schulterhöhe (≈ 1,4 m), Schulterversatz 0,25 – 0,32 m
+  explore: Object.freeze({ label: 'Erkundung / Deck', dist: 3.1, fov: 58, height: 1.42, side: 0.3, pitchMin: -0.3, yawOffset: 0, blend: 0.45 }),
+  melee: Object.freeze({ label: 'Nahkampf', dist: 3.25, fov: 60, height: 1.44, side: 0.28, pitchMin: 0, yawOffset: 0, blend: 0.3 }),
+  deckBattle: Object.freeze({ label: 'Deckgefecht (diagonal überhöht)', dist: 3.3, fov: 60, height: 1.9, side: 0.32, pitchMin: 0.3, yawOffset: 0.5, blend: 0.5 }),
   helm: Object.freeze({ label: 'Steuerrad-Kommando (erhöhtes Achterdeck)', dist: 0.3, fov: 62, height: 2.2, side: 0, pitchMin: 0.3, yawOffset: 0, blend: 0.35 }),
 });
 
@@ -46,7 +47,8 @@ export const CAM_STAGES: Readonly<Record<CamStage, CamStageSpec>> = Object.freez
  * Kamera kurz um `stepDip` × Tempo-Anteil (m) und federt kritisch gedämpft (`stepHz`) zurück – Lage UND Blickpunkt gemeinsam, also keine Nickbewegung.
  */
 export const FOOT_CAM = {
-  minDist: 2.5, maxDist: 5.8, pitch: -0.012, pitchMax: 1.0, lookY: 1.64,
+  // 4.9.8c-7: Zoom-Spanne 2,4 – 5,0 m (Standard 2,8 – 3,3 m), Blickpunkt auf Brust-/Schulterhöhe
+  minDist: 2.4, maxDist: 5.0, pitch: -0.012, pitchMax: 1.0, lookY: 1.5,
   /** Fix 2: tiefster Winkel mit der Maus (rad, negativ = Linse unter dem Drehpunkt, Blick nach oben) */
   pitchLow: -0.25,
   zoomMin: 0.66, zoomMax: 1.42,
@@ -57,7 +59,39 @@ export const FOOT_CAM = {
  * 4.9.6e-Fix: Innenraum-Profil (Kathedrale, Taverne, Schmiede, Schmugglerhöhle; die Welt meldet den Innenraum über die Decken der Stadt):
  * 2,7 m Abstand, kleinerer Schulterversatz, Übergang mit `rate` 1/s in beide Richtungen
  */
-export const INTERIOR_CAM = { dist: 2.7, side: 0.32, height: 1.34, rate: 2.2 } as const;
+export const INTERIOR_CAM = { dist: 2.0, side: 0.26, height: 1.38, rate: 2.2 } as const;
+
+/**
+ * 4.9.8c-7: Laufrichtung strikt aus der waagerechten Kamera-Gierung (W = weg von der Linse). Kollision, Zoom, Schulterversatz, Neigung und das
+ * seitliche Ausweichen des Arms ändern weder Richtung noch Tempo: maßgeblich ist allein die Wunsch-Gierung der Kamera (Figuren-Gierung plus
+ * Seitwinkel der Stufe; in der Kajüte ohne Seitwinkel).
+ */
+export function walkYawOf(footYaw: number, yawOffset: number, inCabin: boolean): number {
+  const y = footYaw + (inCabin || !Number.isFinite(yawOffset) ? 0 : yawOffset);
+  return Number.isFinite(y) ? y : 0;
+}
+
+/**
+ * 4.9.8c-7: Höhe des Drehpunkts weich nachführen (Treppen, Gangways, Schwellen): die Figur steigt hart (der Fuß sitzt sofort auf der Stufe),
+ * die Kamera gleitet mit `rate` 1/s hinterher, höchstens `max` m Versatz; große Sprünge (Teleport, Leiter) setzen zurück. Bewegungen des Decks
+ * zählen nicht (der Aufrufer zieht sie ab) – an Bord bleibt der Drehpunkt starr im Schiffsraum (0 cm Rutschen).
+ */
+export const PIVOT_SMOOTH = { rate: 9, max: 0.6, reset: 1.5 } as const;
+
+export class PivotSmoother {
+  /** Versatz des Kamera-Drehpunkts gegenüber der Figur (m, + = Kamera höher) */
+  lag = 0;
+  /** eigene Höhenänderung der Figur in diesem Bild (ohne Deck) */
+  step(ownDy: number, dt: number): number {
+    const d = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0));
+    if (!Number.isFinite(ownDy) || Math.abs(ownDy) > PIVOT_SMOOTH.reset) { this.lag = 0; return 0; }
+    const m = PIVOT_SMOOTH.max;
+    this.lag = Math.max(-m, Math.min(m, this.lag - ownDy)) * Math.exp(-PIVOT_SMOOTH.rate * d);
+    if (Math.abs(this.lag) < 1e-5) this.lag = 0;
+    return this.lag;
+  }
+  reset() { this.lag = 0; }
+}
 
 /** Sichtfeld-Zuschlag im Hochformat (Grad) – schmale Bildschirme brauchen mehr Rundumsicht */
 export const PORTRAIT_FOV = 12;

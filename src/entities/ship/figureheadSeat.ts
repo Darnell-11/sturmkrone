@@ -10,7 +10,8 @@
 //    Höhe zwischen Wasserlinie und Bugspriet über der Figurmitte), `spritClear` Luft zum Bugspriet und die Unterkante über dem Wasser.
 //  - Kein Clipping mit dem ganzen Bug: jede Zelle der Figur (alle |x|, nicht nur der Kern) bleibt `hullClear` vor der vordersten Fläche des
 //    Schiffsmodells in ihrem |x|-Band (Knie, Zierleisten, Galionsregeling, Kranbalken, Anker, Bordwand).
-//  - Unter allen zulässigen Höhen wählt die Rechnung die tiefe Lage (`yPick` der zulässigen Spanne), die Figur steht so weit hinten wie möglich.
+//  - Unter allen zulässigen Höhen wählt die Rechnung die Lage mit der kürzesten Konsole (4.9.8c-7, `depthTie`), die Figur steht so weit
+//    hinten wie möglich.
 
 export type V3 = [number, number, number];
 
@@ -33,9 +34,9 @@ export interface FigShape {
 }
 export interface SpritAxis { heel: { z: number; y: number }; tip: { z: number; y: number }; tilt: number; rHeel: number; rTip: number }
 
-/** Ziel-Länge der Figur entlang der Bug-Achse je Klasse (m, Vorgabe 4.9.8c-6b) */
+/** Ziel-Länge der Figur entlang der Bug-Achse je Klasse (m; 4.9.8c-7: +20 % gegenüber 4.9.8c-6b, monumentaler unter dem hohen Bugspriet) */
 export const FIG_TARGET_LEN: Readonly<Record<string, number>> = {
-  schaluppe: 2.2, brigg: 2.8, korvette: 3.3, fregatte: 4.2, galeone: 5.0, linienschiff: 6.2, leviathan: 7.8,
+  schaluppe: 2.6, brigg: 3.4, korvette: 4.0, fregatte: 5.0, galeone: 6.0, linienschiff: 7.4, leviathan: 9.4,
 };
 
 /**
@@ -60,15 +61,18 @@ export const FIG_SEAT = {
   /** Luft jeder Figur-Zelle vor der vordersten Fläche des Bugs in ihrem |x|-Band (m; deckt das 2-cm-Raster der Zellen ab) */
   hullClear: 0.03,
   /** Füllhöhe: Anteil der freien Höhe (Wasserlinie bis Unterseite Bugspriet über der Figurmitte), höchstens / angestrebt mindestens */
-  fillMax: 0.75, fillMin: 0.6,
+  // 4.9.8c-7: unter dem hohen Bugspriet ist die freie Höhe größer – die längen-gedeckelten Figuren der Schaluppe erreichen dort 52 – 58 %
+  fillMax: 0.75, fillMin: 0.5,
   /** Ziel-Länge darf um diesen Anteil überschritten werden */
   lenOver: 0.02,
   /** Unterkante über der Wasserlinie: Anteil der Schiffslänge, mindestens (m) */
   lowK: 0.022, lowMin: 0.75,
   /** Suche: Neigungsschritt (rad), Maßstabsschritt (Anteil), kleinster Maßstab, Höhenschritt (m) */
   tiltStep: 0.02, scaleStep: 0.01, minScale: 0.4, yStep: 0.02,
-  /** Lage in der zulässigen Höhenspanne (0 = tiefste, 1 = höchste) */
-  yPick: 0.35,
+  /** Konsolentiefe, ab der eine tiefere Lage gleich gut gilt (m) */
+  depthTie: 0.04,
+  /** größte Konsolentiefe als Anteil der Ziel-Länge */
+  conMaxK: 0.32,
   /** Maßstab-Spielraum zugunsten der Wunsch-Neigung (Anteil) */
   pitchSlack: 0.03,
   /** Höhenraster der Konsole (m) */
@@ -218,6 +222,8 @@ function evalSeat(k: KneeProfile, sp: SpritAxis, r: Rot, t: number, sc: number, 
   const fill = (top - low) / free;
   if (fill > FIG_SEAT.fillMax) return null;
   const depth = zc - coreFront(k, yc);
+  // 4.9.8c-7: die Platte sitzt auf dem Knie (Kern vorhanden) und die Konsole bleibt ein Kragstein – keine Figur auf einem langen Balken
+  if (!Number.isFinite(depth) || depth > FIG_SEAT.conMaxK * target) return null;
   return { y: yc, z: zc, tilt: t, scale: sc, sprit, low, hull: hullGap(k, r, sc, yc, zc), top, free, fill, len: r.lenAlong * sc, target, depth };
 }
 
@@ -244,7 +250,15 @@ export function figureheadSeat(k: KneeProfile, sp: SpritAxis, L: number, shape: 
         if (s === 'sprit') { if (ok.length) break; continue; }
         if (s) ok.push(s);
       }
-      return ok.length ? ok[Math.min(ok.length - 1, Math.round((ok.length - 1) * S.yPick))] : null;
+      if (!ok.length) return null;
+      // 4.9.8c-7: unter dem hohen Bugspriet ist die zulässige Spanne groß – gewählt wird die Lage mit der kürzesten Konsole (die Figur wächst
+      // aus dem Knie heraus statt auf einem langen Balken davor zu schweben), bei gleicher Tiefe (± `depthTie`) die tiefere
+      // Füllhöhe ab `fillMin` geht vor (die Figur füllt den Raum unter dem Rundholz), darunter nur, wenn keine Lage sie erreicht
+      const full = ok.filter((s) => s.fill >= S.fillMin);
+      const pool = full.length ? full : ok;
+      let pick = pool[0];
+      for (const s of pool) if (s.depth < pick.depth - S.depthTie) pick = s;
+      return pick;
     };
     // grob in 4-%-Schritten abwärts, dann in 1-%-Schritten zurück nach oben
     let sc = sCap, hit: FigSeat | null = null;

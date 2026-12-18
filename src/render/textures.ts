@@ -103,6 +103,44 @@ function embroider(g: CanvasRenderingContext2D, W: number, H: number) {
   g.lineWidth = 3; g.beginPath(); g.arc(W / 2, H * 0.55, 106, 0, Math.PI * 2); g.stroke();
 }
 
+/** 4.9.8c-7: goldenes Sturmkronen-Wappen (Stufe 5 am eigenen Schiff): fünfzackige Krone mit Steinen über einem Blitz, gestickt in zwei Lagen */
+export function sturmkroneCrest(g: CanvasRenderingContext2D, cx: number, cy: number, s: number) {
+  const gold = 'rgba(232,186,78,0.97)', deep = 'rgba(96,62,14,0.85)', hi = 'rgba(255,236,170,0.9)';
+  const crown = (off: number) => {
+    g.beginPath();
+    g.moveTo(cx - 70 * s + off, cy + 30 * s + off);
+    const tips = [[-70, -46], [-35, -12], [0, -66], [35, -12], [70, -46]];
+    const vals = [[-52, -4], [-17, -26], [17, -26], [52, -4]];
+    for (let k = 0; k < 5; k++) {
+      g.lineTo(cx + tips[k][0] * s + off, cy + tips[k][1] * s + off);
+      if (k < 4) g.lineTo(cx + vals[k][0] * s + off, cy + vals[k][1] * s + off);
+    }
+    g.lineTo(cx + 70 * s + off, cy + 30 * s + off);
+    g.closePath();
+  };
+  crown(2.5); g.fillStyle = deep; g.fill();
+  crown(0); g.fillStyle = gold; g.fill();
+  g.strokeStyle = deep; g.lineWidth = 2.4 * s; g.stroke();
+  // Reif mit Steinen, Kugeln auf den Zacken
+  g.fillStyle = deep; g.fillRect(cx - 74 * s, cy + 22 * s, 148 * s, 18 * s);
+  g.fillStyle = gold; g.fillRect(cx - 72 * s, cy + 20 * s, 144 * s, 16 * s);
+  for (const x of [-48, -16, 16, 48]) { g.fillStyle = deep; g.beginPath(); g.arc(cx + x * s, cy + 28 * s, 5.2 * s, 0, Math.PI * 2); g.fill(); }
+  for (const [x, y] of [[-70, -46], [-35, -12], [0, -66], [35, -12], [70, -46]]) {
+    g.fillStyle = deep; g.beginPath(); g.arc(cx + x * s + 1.5, cy + (y - 6) * s + 1.5, 7 * s, 0, Math.PI * 2); g.fill();
+    g.fillStyle = gold; g.beginPath(); g.arc(cx + x * s, cy + (y - 6) * s, 7 * s, 0, Math.PI * 2); g.fill();
+    g.fillStyle = hi; g.beginPath(); g.arc(cx + (x - 2) * s, cy + (y - 8) * s, 2.4 * s, 0, Math.PI * 2); g.fill();
+  }
+  // Blitz unter der Krone
+  const bolt = (off: number) => {
+    g.beginPath();
+    const P = [[6, 44], [-14, 74], [2, 74], [-10, 104], [18, 66], [2, 66], [14, 44]];
+    P.forEach(([x, y], i) => (i ? g.lineTo : g.moveTo).call(g, cx + x * s + off, cy + y * s + off));
+    g.closePath();
+  };
+  bolt(2.5); g.fillStyle = deep; g.fill();
+  bolt(0); g.fillStyle = gold; g.fill();
+}
+
 export function sailTexture(color: string, emblem: HTMLCanvasElement | null, seed: number, tattered = false, heraldry: SailHeraldry | null = null, look: SailLook = {}): CanvasTexture {
   const W = 512, H = 384;
   let c: HTMLCanvasElement, g: CanvasRenderingContext2D;
@@ -211,9 +249,11 @@ export function sailTexture(color: string, emblem: HTMLCanvasElement | null, see
     g.setLineDash([]);
   }
   if (look.embroidery) embroider(g, W, H);
-  // Wappen in der Mitte: das der Macht (großes Medaillon) oder die Flagge des Spielerschiffs
+  // Wappen in der Mitte: das der Macht (großes Medaillon) oder die Flagge des Spielerschiffs; 4.9.8c-7: Stufe 5 ohne Macht trägt die goldene Sturmkrone
   if (heraldry) {
     heraldry.emblem(g, W, H);
+  } else if (emblem && look.embroidery) {
+    sturmkroneCrest(g, W / 2, H * 0.55 - 14, 1.05);
   } else if (emblem) {
     g.save();
     g.beginPath();

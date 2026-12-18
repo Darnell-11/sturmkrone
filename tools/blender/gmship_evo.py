@@ -56,14 +56,8 @@ def helm_frame():
 
 
 def bow_post():
-    """Laternenpfosten auf der Back: so weit voraus, dass die Laterne (0,63 m vor dem Pfosten) noch 0,25 m Abstand zur Schanzkleid-Innenhaut hat"""
-    z = HL - 2.4 + 0.6
-    best = z
-    while z < HL:
-        hw = H.g('bwTop', z + POST['w'] / 2 + WALL['reach'])
-        if hw < 0.18 + 0.25: break
-        best = z; z += 0.05
-    return V(0.0, FTOPY, best)
+    """Laternenpfosten auf der Back: 4.9.8c-7 mittschiffs achtern der Bugspriet-Beting (die Laterne hängt 0,63 m davor über der Beting)"""
+    return V(0.0, FTOPY, max(FZ0 + 0.5, bitts_z() - 0.62))
 
 
 def wall_points():
@@ -182,9 +176,9 @@ def gm_mounts():
     out['cabinHookWall'] = list(hk['wall'])
     # 4.9.8c-6: Galionsfigur-Sockel – Vorderkante des Galionsknies (y, z) von der Wasserlinie bis zum Kopf, halbe Kniebreite,
     # Voluten-Schnecke (Mitte y, z, Radius; wird mit Figur ausgeblendet) und der alte Galions-Punkt
-    _kp = bow_knee_pts(); _y, _z0, _z1 = _kp[-1]
-    out['figurehead'] = {'edge': [[round(y, 4), round(z1, 4)] for y, z0, z1 in _kp], 'half': 0.11,
-                         'volute': [round(_y + 0.36 * 0.55, 4), round(_z1 - 0.02, 4), 0.36], 'point': [round(v, 4) for v in PT['figurehead']]}
+    _kp = bow_knee_pts(); _y, _z1, _R0 = volute_spec()
+    out['figurehead'] = {'edge': [[round(y, 4), round(z1, 4)] for y, z0, z1 in _kp], 'half': round(BSP()['knee']['half'], 4),
+                         'volute': [round(_y + _R0 * 0.55, 4), round(_z1 - 0.02, 4), round(_R0, 4)], 'point': [round(v, 4) for v in PT['figurehead']]}
     out['quarterRail'] = round(rail_y(t_of(PT['helm'][2])) - QTOPY, 4)
     return out
 
@@ -506,19 +500,13 @@ def build_evo_gold(mb):
             if x <= 1e-6: continue
             beam(mb, V(x, ya - 0.1, zs(ya - 0.1) - 0.05), V(x, yb2 + 0.1, zs(yb2 + 0.1) - 0.05), 0.175, 0.075, 'gold', Z_GOLD, 'carve', up=(0, 0, -1), ext0=0.006, ext1=0.006)
     # Galionsregeling: Goldschienen um beide Leisten, Schnitzbrett und Knie-Zierleiste (Steuerbord)
+    # 4.9.8c-7: vergoldete Galionsregeling, Backen, Schnitzbretter und Zierleiste am neuen Knie (Steuerbord; gespiegelt)
+    sk = clamp((L / 38.0) ** 0.5, 0.7, 1.4)
     for k in range(2):
-        tube(mb, head_rail_path(1, k), 0.052, 5 + int(round(DET)), 'gold', Z_GOLD, 'plain')
-    knee = bow_knee_pts()
-    band = [(y, z0 + (z1 - z0) * 0.52) for y, z0, z1 in knee[3:]]
-    ul = 0.0
-    for i in range(len(band) - 1):
-        (ya_, za), (yb_2, zb_) = band[i], band[i + 1]
-        ln = math.hypot(yb_2 - ya_, zb_ - za)
-        ha = 0.12 + 0.06 * (i / (len(band) - 1)); hb = 0.12 + 0.06 * ((i + 1) / (len(band) - 1))
-        mb.poly([V(0.152, ya_, za - ha), V(0.152, ya_, za + ha), V(0.152, yb_2, zb_ + hb), V(0.152, yb_2, zb_ - hb)],
-                [suv('carve', ul, 0), suv('carve', ul, 1), suv('carve', ul + ln, 1), suv('carve', ul + ln, 0)], 'gold', Z_GOLD, hint=(1, 0, 0))
-        ul += ln
-    tube(mb, [V(0.12, y, z1 - 0.03) for y, z0, z1 in knee], 0.037, 6, 'gold', Z_GOLD, 'plain')
+        tube(mb, head_rail_path(1, k), 0.042 * sk + 0.008, 5 + int(round(DET)), 'gold', Z_GOLD, 'plain')
+        tube(mb, cheek_path(1, k), 0.05 * sk + 0.006, 6, 'gold', Z_GOLD, 'plain', r_fn=lambda u: 0.05 * sk * (1 - 0.35 * u) + 0.006)
+    build_trailboards(mb, gold=True, sides=(1,))
+    tube(mb, [V(BSP()['knee']['half'] * 0.55, y, zf - 0.035) for y, zs, zf in bow_knee_pts()], 0.036, 6, 'gold', Z_GOLD, 'plain')
     # Kronen-Heck: Goldkugeln auf den Spitzen
     yT = rail_y(-1.0)
     for x in crown_xs():
@@ -541,14 +529,47 @@ def build_evo_gold(mb):
         y = (bb.y + top) / 2 + 0.1
         p = up_pt(t, y - bb.y, bb)
         scroll(V(p.x, y, p.z), V(1, H.g('tum', zc), 0), 0.24)
+    # 4.9.8c-7: vergoldete Fensterrahmen an der Kajütenfront (innen an der Laibung, 4,5 cm vor der Wand) mit Giebel-Leiste darüber
+    zf = QZ1 + 0.02
+    for a, b in cabin_windows():
+        y0, y1 = D + 1.1, D + 2.05
+        for x in (a + 0.025, b - 0.025):
+            box(mb, V(x, (y0 + y1) / 2, zf), 0.025, (y1 - y0) / 2, 0.025, 'gold', Z_GOLD, 'plain', grain=1)
+        for y in (y0 + 0.025, y1 - 0.025):
+            box(mb, V((a + b) / 2, y, zf), (b - a) / 2, 0.025, 0.025, 'gold', Z_GOLD, 'plain', grain=0)
+        if y1 + 0.16 < QTOPY - 0.34:
+            box(mb, V((a + b) / 2, y1 + 0.09, zf + 0.01), (b - a) / 2 + 0.05, 0.035, 0.035, 'gold', Z_GOLD, 'carve', grain=0)
 
 
 # 4.9.8c-6: goldene Schnecke als eigener Knoten `evo_gold_volute` (Stufe 5; mit Galionsfigur ausgeblendet wie die dunkle)
 VOLUTE_GOLD_MB = None
 
+def gold_finial(mb, p, r=0.06):
+    """vergoldete Kugel mit Hals auf einem Pfosten (p = Oberkante des Pfostens)"""
+    lathe(mb, [(0.0, 0.0), (r * 0.9, 0.005), (r * 0.55, r * 0.5), (r, r * 1.35), (r * 0.6, r * 2.1), (0.0, r * 2.3)], 10, M_at(p), 'gold', Z_GOLD, 'carve',
+          caps=(False, False))
+
+
 def build_evo_gold_center(mb):
-    """Stufe 5, Mittellinie (nach dem Spiegeln anfügen): goldene Voluten-Schnecke um die dunkle"""
-    tube(VOLUTE_GOLD_MB if VOLUTE_GOLD_MB is not None else mb, volute_path(), 0.108, 8, 'gold', Z_GOLD, 'carve', r_fn=lambda u: 0.108 - 0.064 * u)
+    """Stufe 5, Mittellinie (nach dem Spiegeln anfügen): goldene Voluten-Schnecke um die dunkle; 4.9.8c-7 dazu Goldknäufe auf den
+    Endpfosten der Brustwehr-Geländer (aus der Treppenliste, auch einseitig: Schaluppe) und Goldbänder am Gangspill"""
+    q = LY['quarter']; f = LY['fore']
+    xb = bw_top(QZ1) - 0.05
+    gaps = sorted((s - q['stairW'] / 2 - 0.08, s + q['stairW'] / 2 + 0.08) for s in q['stairX'])
+    for seg in free_ranges(-xb, xb, gaps):
+        if seg[1] - seg[0] < 0.2: continue
+        for x in seg: gold_finial(mb, V(x, QTOPY + 0.95 + 0.03, QZ1 - 0.07))
+    xf = bw_top(FZ0) - 0.05
+    fxa = abs(f['stairX'][0]) - f['stairW'] / 2 - 0.08; fxb = fxa + f['stairW'] + 0.16
+    for seg in ((-xf, -fxb), (-fxa, fxa), (fxb, xf)):
+        for x in seg: gold_finial(mb, V(x, FTOPY + 0.9 + 0.03, FZ0 + 0.07), 0.055)
+    cp = V(*PT['capstan']) if PT.get('capstan') else None
+    if cp is not None:
+        lathe(mb, [(0.575, 0.915), (0.582, 0.95), (0.582, 1.02), (0.575, 1.055)], 16, M_at(cp), 'gold', Z_GOLD, 'plain', caps=(False, False))
+        lathe(mb, [(0.566, 0.018), (0.572, 0.04), (0.566, 0.062)], 16, M_at(cp), 'gold', Z_GOLD, 'plain', caps=(False, False))
+        lathe(mb, [(0.13, 1.128), (0.11, 1.16), (0.06, 1.185), (0.0, 1.19)], 12, M_at(cp), 'gold', Z_GOLD, 'carve', caps=(False, False))
+    _vr = 0.108 * clamp(BSP()['knee']['reach'] / 2.2, 0.75, 1.4)
+    tube(VOLUTE_GOLD_MB if VOLUTE_GOLD_MB is not None else mb, volute_path(), _vr, 8, 'gold', Z_GOLD, 'carve', r_fn=lambda u: _vr * (1 - 0.6 * u))
     sp = lower_gallery_spec(LOW_COL) if LOW_COL else None
     if sp:
         ya, yb2, cxs, xl = sp

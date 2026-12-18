@@ -248,8 +248,10 @@ def build_breast_rails(mb):
     q = LY['quarter']; f = LY['fore']
     zq = QZ1 - 0.07
     xb = bw_top(QZ1) - 0.05
-    sxa = [abs(s) - q['stairW'] / 2 - 0.08 for s in q['stairX']][0]; sxb = sxa + q['stairW'] + 0.16
-    for seg in ((-xb, -sxb), (-sxa, sxa), (sxb, xb)):
+    # 4.9.8c-7: Lücken aus der Treppenliste (Schaluppe: nur eine Treppe)
+    gaps = sorted((s - q['stairW'] / 2 - 0.08, s + q['stairW'] / 2 + 0.08) for s in q['stairX'])
+    for seg in free_ranges(-xb, xb, gaps):
+        if seg[1] - seg[0] < 0.2: continue
         pts = [V(x, QTOPY, zq) for x in spaced(seg[0], seg[1], 0.5)]
         balustrade(mb, pts, 0.95, Z_VARNISH, rail_zone=Z_BLACK, bal_zone=Z_CREAM)
     zf = FZ0 + 0.07

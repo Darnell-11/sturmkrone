@@ -67,7 +67,7 @@ describe('4.9.8c-2 Gold-Master am Steg: Kiel gegen den sichtbaren Hafenboden', (
     expect(w).toContain('const br = climbing ? null : this.composite.bridgeUnder(f.x, f.z, f.y, this.bridgeSL);');
     expect(w).toContain('if (br) { r.on = false; r.flip = 0; r.deck = null; return; }');
     // Mitfahren: gleicher Anteil der (gestreckten) Planke, gleiche Querlage, Höhe der Planke – vor dem Fuß-Schritt
-    expect(w).toMatch(/this\.carryDeck\(\);[\s\S]{0,200}this\.carryBridge\(\);[\s\S]{0,600}f\.update\(dt, input/);
+    expect(w).toMatch(/this\.carryDeck\(\);[\s\S]{0,200}this\.carryBridge\(\);[\s\S]{0,800}f\.update\(dt, input/);
     expect(w).toContain('const fr = b.f, s = h.t * fr.len;');
     expect(w).toContain('f.y = frameHeight(fr, s);');
     const ig = readFileSync('src/world/islandGround.ts', 'utf8');

@@ -29,7 +29,7 @@ import {
   type Intersection,
   type Line,
 } from 'three';
-import { CAM_STAGES, FOOT_CAM, INTERIOR_CAM, ShoulderCamRig, camStageOf } from '../graphics/shoulderCamRig';
+import { CAM_STAGES, FOOT_CAM, INTERIOR_CAM, PivotSmoother, ShoulderCamRig, camStageOf, walkYawOf } from '../graphics/shoulderCamRig';
 /** 4.93A-Fix: Bezug des Spieler-Zooms zu Fuß (bisheriger Standardabstand, m) – die 4-Stufen-Kamera skaliert ihren Abstand damit */
 const FOOT_DIST_REF = 6.5;
 import { SeaSpray } from './seaSpray';
@@ -1829,6 +1829,9 @@ export class SeaWorld {
   /** Meldungen des Ökosystems an das Spiel (setzt `Game`) */
   onWarNews: (n: WarNotice) => void = () => {};
   private readonly nearFade = new NearFade();
+  /** 4.9.8c-7: weich nachgeführte Höhe des Kamera-Drehpunkts (Treppen, Schwellen), im Schiffsraum gerechnet */
+  private readonly pivot = new PivotSmoother();
+  private pivotPrevY = Number.NaN;
   /** Wachen der Inseln, die einen neuen Herrn haben (nur in Spielernähe) */
   private readonly warGarrisons = new Map<string, Garrison>();
   private warGarT = 0;
@@ -5692,6 +5695,9 @@ export class SeaWorld {
     this.focus.set(this.x, 0, this.z);
   }
 
+  /** 4.9.8c-7: waagerechte Kamera-Gierung, aus der WASD läuft (Wunsch-Gierung der Fußkamera, ohne Kollision, Zoom und Schulterversatz) */
+  private walkYaw(): number { return walkYawOf(this.footYaw, this.camRig.yawOffset, !!this.deckGround?.inCabin); }
+
   private updateFoot(dt: number, input: Input) {
     const f = this.foot;
     if (!f || !this.player) return;
@@ -5729,7 +5735,8 @@ export class SeaWorld {
       // 4.9.8a-Final: auf festem Grund (Gelände, Terrassen, Straßen, Kai, Stege, Decks über der Ruhelinie) hat die Welle keinen Einfluss
       // 4.9.8c-5: an Bord trägt das Deck, nie die Welle (Unterdeck unter der Wasserlinie, Orkan-Kamm über Deck; `onFloatingDeck`)
       f.waterY = this.prologue || this.onFloatingDeck(f.x, f.z, f.y) ? Number.NaN : playerWaterY(this.groundProxy.height(f.x, f.z, f.y), this.env.heightAt(f.x, f.z));
-      f.update(dt, input, this.footYaw, this.groundProxy, lockYaw, lock?.entityId ?? '', this.softTargetId());
+      // 4.9.8c-7: WASD strikt aus der waagerechten Kamera-Gierung (mit dem Seitwinkel der Stufe); Arm, Zoom und Neigung wirken nicht darauf
+      f.update(dt, input, this.walkYaw(), this.groundProxy, lockYaw, lock?.entityId ?? '', this.softTargetId());
     }
     this.stepRider(this.docking.isClimbing);
     // Entern: Deck geräumt?
@@ -5745,8 +5752,10 @@ export class SeaWorld {
       // Neigung: bei höher stehendem Ziel etwas flacher blicken, bei tiefer stehendem steiler (bleibt in Bildschirmmitte)
       if (!ld.y && !la.y) this.footPitch += (MathUtils.clamp(0.4 + (f.y - lock!.y) * 0.05, 0.22, 0.62) - this.footPitch) * (1 - Math.exp(-dt * 3));
     } else if (f.speed > 4 && !(ld.x || la.x)) {
-      const diff = MathUtils.euclideanModulo(f.yaw - this.footYaw + Math.PI, Math.PI * 2) - Math.PI;
-      if (Math.abs(diff) < 2.2) this.footYaw += diff * Math.min(1, dt * 0.8);
+      // 4.9.8c-7: die Kamera schwenkt nur bei Läufen nahe der Blickrichtung leise hinter die Figur (gegen die Lauf-Gierung gemessen): seitliches
+      // Laufen (A/D) dreht die Kamera nicht mehr mit – sonst liefe die Figur bei gehaltener Taste im Kreis
+      const diff = MathUtils.euclideanModulo(f.yaw - this.walkYaw() + Math.PI, Math.PI * 2) - Math.PI;
+      if (Math.abs(diff) < 0.6) this.footYaw += diff * Math.min(1, dt * 0.8);
     }
     this.focus.set(f.x, f.y, f.z);
     this.updateEvents(dt);
@@ -8508,6 +8517,7 @@ export class SeaWorld {
     const cam = this.camera;
     // 4.9.8c-2: Schiffsraum-Kamerawelt gilt nur für die Fußkamera dieses Bildes (die Rumpfmatrix `riderPrevM` wäre sonst veraltet)
     this.camDeck = null; this.camLowerDeck = null;
+    if (this.mode !== 'foot' || inMenu || this.yardOn) { this.pivotPrevY = Number.NaN; this.pivot.reset(); }
     if (this.yardOn && !inMenu) {
       this.camSailInit = false;
       this.yardCamera(cam, frameDt, x, wy, z, h);
@@ -8588,7 +8598,8 @@ export class SeaWorld {
       if (stc !== this.camStepSeen) { this.camStepSeen = stc; if (!p.airborne) rig.step(this.player.stepSpeed); }
       rig.update(frameDt, MathUtils.clamp((p.speed - 4.2) / 1.8, 0, 1), p.dodging, turn, p.speed);
       // 4.9.6e-Fix: Innenraum-Profil (2,7 m) unter den Decken von Kathedrale, Taverne, Schmiede und Schmugglerhöhle, weich überblendet
-      const tw = this.town, inRoom = !!tw?.room && tw.room(px - tw.def.x, py, pz - tw.def.z);
+      // 4.9.8c-7: auch das Unterdeck eines Schiffs ist ein Innenraum (Kamera 2,0 m statt 3,1 m)
+      const tw = this.town, inRoom = (!!tw?.room && tw.room(px - tw.def.x, py, pz - tw.def.z)) || (!!rdg && rd.zone === 3);
       const roomK = this.roomK.step(inRoom ? 1 : 0, INTERIOR_CAM.rate * 2.5, frameDt);
       this.camRoom = roomK > 0.5;
       const fPitch0 = inCab ? Math.max(this.footPitch, 0.95) : Math.max(rig.pitchMin * (1 - sky), this.footPitch + (0.1 - this.footPitch) * sky);
@@ -8606,22 +8617,31 @@ export class SeaWorld {
       // Schulter rechts (in der Kajüte und beim Blick zum Himmel mittig), Seitwinkel im Deckgefecht
       const sideK = inCab ? 0 : (rig.side + (INTERIOR_CAM.side - rig.side) * roomK) * (1 - sky), camYaw = this.footYaw + (inCab ? 0 : rig.yawOffset);
       const rx = -Math.cos(this.footYaw) * sideK, rz = Math.sin(this.footYaw) * sideK, hgt = inCab ? 1.4 : rig.height + (INTERIOR_CAM.height - rig.height) * roomK;
-      this.tmp.set(px - Math.sin(camYaw) * distF * cp + rx, py + hgt + Math.sin(fPitch) * distF, pz - Math.cos(camYaw) * distF * cp + rz);
+      // 4.9.8c-7: Höhe des Drehpunkts weich (Treppen, Gangways, Schwellen) – nur die eigene Höhenänderung der Figur, die des Decks nicht
+      let ownDy = py - this.pivotPrevY;
+      if (rdg && drawM && this.riderPrevDeck === rdg && Number.isFinite(this.pivotPrevY)) {
+        const L = rdg.localWith(drawM, px, py, pz, this.riderL), a = rdg.pointWith(this.riderPrevM, L.lx, L.ly, L.lz, this.riderW);
+        ownDy = a.y - this.pivotPrevY;
+      }
+      const pyC = py + this.pivot.step(ownDy, frameDt);
+      this.pivotPrevY = py;
+      this.tmp.set(px - Math.sin(camYaw) * distF * cp + rx, pyC + hgt + Math.sin(fPitch) * distF, pz - Math.cos(camYaw) * distF * cp + rz);
       // Wunschposition weich nachführen, dann Spring-Arm vom Kopf der Figur: Fels, Hänge, Bauten, Brücken (darüber und darunter), Stege und Rümpfe
       if (!this.footWantInit) { this.footWant.copy(this.tmp); this.footWantInit = true; }
       else {
-        // 4.9.8c-1: Kamera im Schiffsraum – sie fährt die Bewegung des Decks unter der Figur starr mit (seitlich voll, Hub zu 80 %: Horizont-
-        // Beruhigung) und glättet nur das eigene Laufen; der Blick bleibt waagerecht (kein Mitrollen)
+        // 4.9.8c-1: Kamera im Schiffsraum – sie fährt die Bewegung des Decks unter der Figur starr mit und glättet nur das eigene Laufen; der
+        // Blick bleibt waagerecht (kein Mitrollen). 4.9.8c-7: auch der Hub voll (vorher 80 %): sonst wanderte die Figur im Stand im Bild
+        // (Blickpunkt mit vollem Hub, Linse mit 80 %) – Lage und Blick verschieben sich gleich, der Horizont bleibt ruhig
         if (rdg && drawM && this.riderPrevDeck === rdg) {
           const pm = this.riderPrevM, L = rdg.localWith(drawM, px, py, pz, this.riderL), a = rdg.pointWith(pm, L.lx, L.ly, L.lz, this.riderW);
-          this.footWant.x += px - a.x; this.footWant.y += (py - a.y) * 0.8; this.footWant.z += pz - a.z;
+          this.footWant.x += px - a.x; this.footWant.y += py - a.y; this.footWant.z += pz - a.z;
         }
         this.footWant.lerp(this.tmp, smoothK(rig.followRate, frameDt));
       }
       if (rdg && drawM) { for (let i = 0; i < 16; i++) this.riderPrevM[i] = drawM[i]; this.riderPrevDeck = rdg; } else this.riderPrevDeck = null;
       this.camLowerDeck = rdg && rd.zone === 3 ? rdg : null;
       this.camDeck = rdg && drawM ? rdg : null; this.camDeckZone = rd.zone;
-      this.camAnchor.set(px + rx * 0.5, py + Math.min(hgt, 1.6), pz + rz * 0.5);
+      this.camAnchor.set(px + rx * 0.5, pyC + Math.min(hgt, 1.6), pz + rz * 0.5);
       this.gatherCam(px, pz, distF + 6);
       this.armFoot.solve(this.camAnchor, this.footWant, this.camWorld, frameDt, cam.position);
       cam.position.y += rig.bobY;
@@ -8658,7 +8678,7 @@ export class SeaWorld {
         if (dl > 0.5) { const w = kf.whipK * Math.min(3.2, dl * 0.35) / dl; wx = dx * w; wz = dz * w; }
       }
       // 4.9.6c: Blickpunkt auf Brust-/Schulterhöhe (leicht zum Horizont statt steil herab), mit dem Schritt-Impuls verschoben (keine Nickbewegung)
-      cam.lookAt(px + this.lockDX * shift + Math.sin(this.footYaw) * sky * 4 + wx + rx, py + (inCab ? 1.3 : FOOT_CAM.lookY) + (hgt - 1.3) * 0.6 + sky * 3.2 + rig.bobY, pz + this.lockDZ * shift + Math.cos(this.footYaw) * sky * 4 + wz + rz);
+      cam.lookAt(px + this.lockDX * shift + Math.sin(this.footYaw) * sky * 4 + wx + rx, pyC + (inCab ? 1.3 : FOOT_CAM.lookY) + (hgt - 1.3) * 0.6 + sky * 3.2 + rig.bobY, pz + this.lockDZ * shift + Math.cos(this.footYaw) * sky * 4 + wz + rz);
       // Sprint-Roll (Nahkampf, Erkundung): die Kamera neigt sich in Sprint, Kurve und Ausweichrolle
       if (Math.abs(rig.roll) > 1e-4 && !inCab) cam.rotateZ(rig.roll);
       this.focus.set(px, py + 1, pz);

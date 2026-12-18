@@ -10,12 +10,13 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import draco3d from 'draco3dgltf';
 import { bowRig, bowRigInput } from '../../src/entities/ship/bowRig.ts';
-import { figureheadSeat, seatConsole, seatProfile, FIG_TARGET_LEN, KNEE_BANDS, KNEE_DY, SLAB_D } from '../../src/entities/ship/figureheadSeat.ts';
+import { figureheadSeat, seatConsole, seatProfile, spritUnder, FIG_TARGET_LEN, KNEE_BANDS, KNEE_DY, SLAB_D } from '../../src/entities/ship/figureheadSeat.ts';
 import { SHIP_CLASSES } from '../../src/data/ships.ts';
 
 const CLS = ['schaluppe', 'brigg', 'korvette', 'fregatte', 'galeone', 'linienschiff', 'leviathan'];
 const FIGS = ['storm_lion', 'bone_kraken', 'iron_valkyrie', 'ghost_siren', 'leviathan_skull', 'obsidian_phoenix', 'crowned_reaper'];
-const SKIP = /^(volute|evo_gold_volute|fern|kollision|glas|dach|unterdeck|lid|gate|werkzeug|pumpe|truhe)/;
+// 4.9.8c-7: `wasserstag` (Wasserstage, Stampfstock, Backstage) blendet das Spiel mit Figur aus (cosmeticFit.ts) – kein Bug-Umriss
+const SKIP = /^(volute|evo_gold_volute|wasserstag|fern|kollision|glas|dach|unterdeck|lid|gate|werkzeug|pumpe|truhe)/;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'draco3d.decoder': await draco3d.createDecoderModule() });
 const r4 = (v) => Math.round(v * 1e4) / 1e4;
 
@@ -84,7 +85,17 @@ for (const id of CLS) {
   const sp = bowRig(bowRigInput(c, null)).sprit;
   // Knie: je Höhenband (KNEE_DY) und |x|-Band die vorderste Fläche
   const zMin = c.L * 0.38;
-  const pts = await surface(`public/assets/ships/${id}/${id}.glb`, 0.012, (n) => !SKIP.test(n), (A, B, C) => Math.max(A[2], B[2], C[2]) > zMin && Math.min(Math.abs(A[0]), Math.abs(B[0]), Math.abs(C[0])) < KNEE_BANDS[KNEE_BANDS.length - 1]);
+  // 4.9.8c-7: Bugspriet samt Eselshaupt, Klüverbaum und Zurring-Köpfen liegen im Modell – alles über der Unterseite des Rundholzes gehört
+  // nicht zum Bug-Umriss (die Figur bleibt über `spritClear` darunter; sonst zählte die Spriet-Nock als „Vorderkante des Knies“)
+  const zEx = sp.heel.z + (sp.tip.z - sp.heel.z) * 0.05;
+  // Eselshaupt an der Nock hängt bis ~1,7 Nock-Radien unter das Rundholz (die Figur bleibt ohnehin `spritClear` unter dem Rundholz)
+  const sLen = Math.hypot(sp.tip.z - sp.heel.z, sp.tip.y - sp.heel.y), cT = Math.cos(sp.tilt);
+  const overSprit = (P) => {
+    if (P[2] <= zEx) return false;
+    const along = (P[2] - sp.heel.z) / cT / sLen;
+    return P[1] > spritUnder(sp, P[2]) - 0.02 - (along > 0.7 ? 2 * sp.rTip + 0.05 : 0);
+  };
+  const pts = await surface(`public/assets/ships/${id}/${id}.glb`, 0.012, (n) => !SKIP.test(n), (A, B, C) => Math.max(A[2], B[2], C[2]) > zMin && Math.min(Math.abs(A[0]), Math.abs(B[0]), Math.abs(C[0])) < KNEE_BANDS[KNEE_BANDS.length - 1] && !(overSprit(A) && overSprit(B) && overSprit(C)));
   let y0 = Infinity, y1 = -Infinity;
   for (const p of pts) if (Math.abs(p[0]) < KNEE_BANDS[KNEE_BANDS.length - 1]) { y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
   const ny = Math.ceil((y1 - y0) / KNEE_DY) + 1;

@@ -42,6 +42,8 @@ export interface GmPlaced {
   pumpLevers: Group[];
   /** 4.9.8c-3: Werkzeug für die Hand (Hammer, Eimer): Netz-Vorlagen, nicht in der Schiffsgruppe; Ursprung im Griff */
   tools: Map<string, Mesh[]>;
+  /** 4.9.8c-7: Blender-Masten je Mast (leer bei älteren Modellen ohne Mast-Knoten) */
+  masts: GmMastParts[];
 }
 
 export const lidKey = (side: number, i: number) => `${side > 0 ? 'p' : 'n'}${i}`;
@@ -50,7 +52,16 @@ export const lidKey = (side: number, i: number) => `${side > 0 ? 'p' : 'n'}${i}`
  * Gold-Master-Knoten als Netze in `group` stellen. Farben aus dem Aussehen (`zoneTints`), Geometrien und Materialien geteilt (`markShared`),
  * nur das Deck-Material ist eine eigene Kopie.
  */
-export function placeGoldMaster(a: GoldMasterAsset, look: ShipLook, hullTier: number, group: Group, winMat: Material): GmPlaced {
+/** 4.9.8c-7: Mast-Knoten aus Blender (`gmship_rig.py`) je Mast: fest im Schiff (`low`), am fallenden Mastteil (`up`), dazu ihre Fern-Fassungen */
+export interface GmMastParts { low: Mesh[]; up: Mesh[]; farLow: Mesh[]; farUp: Mesh[] }
+const MAST_NODE = /^mast(\d)_(unten|oben|topp|royal|fern_unten|fern_oben|fern_royal)$/;
+const CROWN_NODE = /^evo_gold_krone(\d)(r?)$/;
+
+/**
+ * `royals`: Segel-Stufe mit Royals (Royal-Pfahl, Royal-Rah und die hohe Krone statt Flaggenknopf auf der kurzen Bramstenge).
+ * Mast-Teile liegen im Schiffsraum (Ursprung 0, Fall schon eingerechnet) und hängen erst im `buildShip` an Rumpf bzw. Mastgruppe.
+ */
+export function placeGoldMaster(a: GoldMasterAsset, look: ShipLook, hullTier: number, group: Group, winMat: Material, royals = false): GmPlaced {
   const key = paintKey(look, hullTier), tints = zoneTints(look, hullTier);
   const deckMat = cloneToon(a.mats.gm_deck);
   const keep: Mesh[] = [];
@@ -84,8 +95,25 @@ export function placeGoldMaster(a: GoldMasterAsset, look: ShipLook, hullTier: nu
   const gates: GmPlaced['gates'] = [];
   const pumpLevers: Group[] = [];
   const tools = new Map<string, Mesh[]>();
+  const masts: GmMastParts[] = [];
+  const mastOf = (i: number) => (masts[i] ??= { low: [], up: [], farLow: [], farUp: [] });
   for (const n of a.nodes.values()) {
     if (!evoNodeOn(n.name, hullTier)) continue;
+    const mn = MAST_NODE.exec(n.name), cn = mn ? null : CROWN_NODE.exec(n.name);
+    if (mn || cn) {
+      const kind = mn ? mn[2] : 'krone';
+      if ((kind === 'topp' && royals) || ((kind === 'royal' || kind === 'fern_royal') && !royals) || (cn && (cn[2] === 'r') !== royals)) continue;
+      const mp = mastOf(Number((mn ?? cn)![1]));
+      const list = kind === 'unten' ? mp.low : kind === 'fern_unten' ? mp.farLow : kind.startsWith('fern_') ? mp.farUp : mp.up;
+      for (const p of n.parts) {
+        const m = mk(n.name, p);
+        m.position.copy(n.pos); m.quaternion.copy(n.quat);
+        m.castShadow = true; m.receiveShadow = true;
+        list.push(m);
+        if (kind.startsWith('fern_')) { m.visible = false; far.push(m); } else near.push(m);
+      }
+      continue;
+    }
     // 4.9.8c-3: Werkzeug für die Hand – Vorlagen (Ursprung im Griff), die Spielfigur hängt Kopien an ihre Hand
     const tool = /^werkzeug_(\w+)$/.exec(n.name);
     if (tool) {
@@ -146,5 +174,5 @@ export function placeGoldMaster(a: GoldMasterAsset, look: ShipLook, hullTier: nu
   for (const m of far) m.visible = false;
   for (const m of interior) m.userData.gmInterior = true;
   if (!hull || !deckMesh) throw new Error('Gold-Master: Körper ohne Holz oder Deck');
-  return { hull, deckMat, deckMesh, roof, interior, far, near, lids, gates, panes, keep, iron: a.mats.gm_iron, pumpLever: pumpLevers[0] ?? null, pumpLevers, tools };
+  return { hull, deckMat, deckMesh, roof, interior, far, near, lids, gates, panes, keep, iron: a.mats.gm_iron, pumpLever: pumpLevers[0] ?? null, pumpLevers, tools, masts };
 }

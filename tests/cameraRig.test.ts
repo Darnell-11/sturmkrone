@@ -116,7 +116,7 @@ describe('Spring-Arm: Gelände und Klippen', () => {
     expect(b).toBeGreaterThan(a);
   });
 
-  it('gleitet nach dem Hindernis weich auf die volle Länge zurück (kein Springen)', () => {
+  it('gleitet nach dem Hindernis weich auf die volle Länge zurück (kein Springen; 4.9.8c-7: in 0,25 – 0,30 s)', () => {
     const w = new FakeWorld();
     w.boxes.push({ x0: -3, x1: 3, y0: 0, y1: 8, z0: -3.2, z1: -2.6 }); // Wand 2,6 m hinter der Figur
     const arm = new SpringArm({ ...FOOT_ARM, raise: 0 });
@@ -132,9 +132,14 @@ describe('Spring-Arm: Gelände und Klippen', () => {
     for (let i = 0; i < 180; i++) { arm.solve(anchor, desired, w, DT, out); lens.push(out.distanceTo(anchor)); }
     for (let i = 1; i < lens.length; i++) {
       expect(lens[i]).toBeGreaterThanOrEqual(lens[i - 1] - 1e-6);
-      expect(lens[i] - lens[i - 1]).toBeLessThan(0.25);
+      // weich: kein Bild springt mehr als ein Achtel des Wegs
+      expect(lens[i] - lens[i - 1]).toBeLessThan((desired.distanceTo(anchor) - lens[0]) / 8);
     }
     expect(lens[lens.length - 1]).toBeCloseTo(desired.distanceTo(anchor), 2);
+    // 4.9.8c-7: 95 % des Wegs nach 0,25 – 0,30 s (asymmetrische Dämpfung: heran sofort, zurück gleitend)
+    const full = desired.distanceTo(anchor), at95 = lens.findIndex((l) => l >= lens[0] + (full - lens[0]) * 0.95) + 1;
+    expect(at95 * DT).toBeGreaterThanOrEqual(0.2);
+    expect(at95 * DT).toBeLessThanOrEqual(0.3);
   });
 
   it('springt beim Heranziehen sofort (kein Bild in der Wand), beim Zurückgleiten nie', () => {

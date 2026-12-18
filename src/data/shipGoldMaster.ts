@@ -8,7 +8,8 @@
  * Die Außenhaut folgt exakt `hullSideX` (Sockel, Trocken-Maske, Ausbau-Teile und Anlegen bleiben gültig); alle Maße der begehbaren Flächen
  * erfüllen die Grenzen von `DeckGround` (Bordwand-Innenseite ≥ 0,85 / 0,86 der Rumpfbreite, Kajüte 0,9 · Breite − 0,16).
  */
-import { deckHeightOf, mastHeightOf, rakeAt, sheerAt } from '../entities/ship/bowRig';
+import { bowRig, bowRigInput, deckHeightOf, mastHeightOf, rakeAt, sheerAt, type BowRig } from '../entities/ship/bowRig';
+import { mastSpec, stayPlan, type MastSpec, type StaySpec } from '../entities/ship/mastPlan';
 import { gmProfileY, gmUwK, hullFnsOf, hullSideX, keelDraftOf, widthWith, HULL_VARIANTS, WALES } from '../entities/ship/hullMath';
 import { HULL_WALL, SOCKET_COUNTS, STAIR_RUN, holeSockets, type HoleSocket, type LowerDeck, type SocketPlan } from './shipSockets';
 import type { ShipClass } from './ships';
@@ -63,6 +64,8 @@ export interface GoldMasterParams {
   sternLampX: number;
   /** Niedergang als breite Doppeltreppe (zwei Läufe nebeneinander mit Mittelpfosten) */
   twinStair?: boolean;
+  /** 4.9.8c-7: nur EINE Achterdeck-Treppe auf dieser Seite (+1 Backbord, −1 Steuerbord) statt zweier (Schaluppe) */
+  qStairSide?: 1 | -1;
   /** Optik: zweite, immer geschlossene Pfortenreihe unter dem Hauptdeck, Zahl der Heckgalerien (1 – 2), Kronen-Heck */
   lowerPorts?: boolean; galleries?: 1 | 2; crown?: boolean;
 }
@@ -72,7 +75,9 @@ export const GOLD_MASTER: Readonly<Record<string, GoldMasterParams>> = {
   // der Weg von der Kajütentür nach vorn frei bleibt (Prüfung `gmFleet498c5.test.ts` über das Lauf-Raster)
   schaluppe: {
     bulwarkT: 0.22, railH: 0.95,
-    qStairX: 1.1, qStairW: 0.7, doorHalf: 0.42, qSlope: 0.95,
+    // 4.9.8c-7: EINE breitere, flachere Treppe (0,85 m, 41° statt zweier 0,7-m-Treppen mit 44°) – Fuß vor der Kanone (z −1,55) und neben dem
+    // Niedergang (Süll |x| ≤ 0,52)
+    qStairX: 1.05, qStairW: 0.85, doorHalf: 0.42, qSlope: 0.88, qStairSide: 1,
     fStairX: 1.0, fStairW: 0.6, fSlope: 0.9,
     lowerFloorY: -0.66, lowerCeil: -0.32, lowerLiner: 0.2, lowerRun: 0.6,
     hatchX: 0, hatchW: 0.8, hatchZTop: 0,
@@ -185,15 +190,17 @@ export const GOLD_MASTER: Readonly<Record<string, GoldMasterParams>> = {
     qStairX: 4.0, qStairW: 1.7, doorHalf: 1.2, qSlope: 0.62,
     fStairX: 2.2, fStairW: 1.5, fSlope: 0.62,
     lowerFloorY: 3.85, lowerCeil: -0.32, lowerLiner: 0.5,
-    hatchX: 0, hatchW: 3.0, hatchZTop: 1.4,
+    // 4.9.8c-7: vier Masten (Fock 22,2 · Groß 9,4 · Kreuz −3,0 · Besan −16,3): Niedergang nach vorn (der Kreuzmast steht 2,2 m hinter seinem Fuß),
+    // Pforten zwischen den Rüsten neu verteilt (gleiche Zahl und Reihenfolge, Stufen unverändert)
+    hatchX: 0, hatchW: 3.0, hatchZTop: 4.0,
     grating: { z0: 6.2, z1: 8.6, hx: 1.3 },
-    capstanZ: 11.0,
-    ports: [-12.6, -11.0, -9.4, -5.6, -4.0, -2.4, -0.8, 5.4, 7.0, 8.6, 10.2, 11.8, 13.4, 15.0],
+    capstanZ: 12.6,
+    ports: [-14.1, -12.5, -10.9, -0.8, 0.4, 1.6, 2.8, 4.0, 5.2, 6.4, 11.8, 13.4, 15.0, 16.4],
     port: { w: 0.72, h: 0.66, sill: 0.35 },
     entry: { z: -7.5, half: 1.0 },
     frameStep: 2.8, frameOff: 1.4,
-    rakeDeg: [3.5, 4, 4.5],
-    deadeyes: [{ c: -0.3, step: 0.8 }, { c: -0.3, step: 0.8 }, { c: -0.3, step: 0.75 }],
+    rakeDeg: [3.5, 4, 4.5, 5],
+    deadeyes: [{ c: -0.3, step: 0.8 }, { c: -0.3, step: 0.8 }, { c: -0.3, step: 0.75 }, { c: -0.3, step: 0.7 }],
     damage: { pumpX: 2.4, pumpZ: 0.5, crateZ: -16.8, crateSide: -1 },
     pumps: 2, fiferail: { hx: 1.2, hz: 0.75 },
     gunScale: 1.2, open: [[8], [6, 7, 8, 9], [4, 5, 6, 7, 8, 9, 10], [3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]], bow: [0, 0, 2, 2, 2], bowGunX: 1.3, sternLampX: 4.4,
@@ -247,6 +254,9 @@ export interface GoldMasterLayout {
   ports: GmPort[]; port: { w: number; h: number; sill: number };
   entry: { z: number; half: number };
   masts: GmMast[];
+  /** 4.9.8c-7: Bugspriet und Galionsknie (`bowRig` ohne Figur), dreistufige Masten und Stage (`mastPlan`) – Blender und Spiel bauen daraus */
+  bowsprit: BowRig;
+  rig: { masts: MastSpec[]; stays: StaySpec[] };
   frames: number[];
   beams: number[];
   blockers: GmBlocker[];
@@ -413,7 +423,7 @@ export function goldMasterLayout(c: ShipClass): GoldMasterLayout | null {
   const castleZ0 = -c.L / 2 + c.L * 0.02, castleZ1 = castleZ0 + sternLen;
   const top = castleH + 0.14;
   const quarter: GmQuarter = {
-    z0: r3(castleZ0), z1: r3(castleZ1), top: r3(top), stairX: [-p.qStairX, p.qStairX], stairW: p.qStairW, stairLen: r3(top / (p.qSlope ?? 0.58)), flare: 0,
+    z0: r3(castleZ0), z1: r3(castleZ1), top: r3(top), stairX: p.qStairSide ? [p.qStairSide * p.qStairX] : [-p.qStairX, p.qStairX], stairW: p.qStairW, stairLen: r3(top / (p.qSlope ?? 0.58)), flare: 0,
     doorHalf: p.doorHalf, cabin: { zA: r3(castleZ0 + 0.16), zB: r3(castleZ1 - 0.16) },
   };
   // ---- Back ----
@@ -518,9 +528,14 @@ export function goldMasterLayout(c: ShipClass): GoldMasterLayout | null {
     lowerLamps: frames.filter((_, i) => i % 2 === 1).map((z) => [0, r3(D + p.lowerCeil - 0.5), r3(z + p.frameStep / 2)] as V3),
   };
   const sockets = damageSocketsOf(c).map((s) => ({ i: s.i, x: s.x, y: s.y, z: s.z, row: s.row, inner: s.inner }));
+  // ---- 4.9.8c-7: Bugspriet, Masten und Stage ----
+  const bowsprit = bowRig(bowRigInput(c, null, masts[0]?.rake));
+  const rigMasts = masts.map((m, mi) => mastSpec(c, D, mi, m.rake, p.lowerFloorY));
+  const up = (q: { z: number; y: number }, k: number): [number, number] => [q.y + Math.cos(bowsprit.sprit.tilt) * k, q.z - Math.sin(bowsprit.sprit.tilt) * k];
+  const stays = stayPlan(rigMasts, { stayB: [bowsprit.stay.b.y, bowsprit.stay.b.z], cap: up(bowsprit.cap.c, bowsprit.cap.hy), jibTip: up(bowsprit.jib.tip, bowsprit.jib.r1) }, c.L / 15);
   return {
     id: c.id, L: c.L, W: c.W, D: r3(D), hk: r3(hk), draft: r3(keelDraftOf(c)), deckY: r3(D), castleH: r3(castleH), foreH: r3(fh),
-    quarter, fore, lower, ports, port: { ...p.port }, entry: { ...p.entry }, masts, frames, beams, blockers, points,
+    quarter, fore, lower, ports, port: { ...p.port }, entry: { ...p.entry }, masts, bowsprit, rig: { masts: rigMasts, stays }, frames, beams, blockers, points,
     bow: { z: r3(bowZ), top: r3(bowTop) }, stern: { z: r3(sternZ), bulge: r3(bulge), transomZ: r3(-c.L / 2) }, sockets, damage,
     style: { twinStair: !!p.twinStair, lowerPorts: !!p.lowerPorts, galleries: p.galleries ?? 1, crown: !!p.crown, gunScale: p.gunScale, bowGunX: p.bowGunX },
   };

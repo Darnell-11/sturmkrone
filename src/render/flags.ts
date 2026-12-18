@@ -97,7 +97,8 @@ export function sailMaterial<T extends Material>(m: T, u: SailUniforms): T {
         uniform float uRip; uniform float uGust; uniform float uAmp; uniform float uPh; uniform float uSw; uniform float uSh;
         float skSailDyn(vec3 p) {
           float ex = abs(p.x) / (uSw * 0.5), ey = 0.5 - p.y / uSh;
-          float edge = 0.35 + 0.65 * max(ex * ex, ey * ey);
+          // 4.9.8c-7: das Oberliek ist an die Rah geschlagen – kein Flattern an der Rah (0 an der Kante, voll ab 20 % der Höhe)
+          float edge = (0.35 + 0.65 * max(ex * ex, ey * ey)) * min(1.0, max(ey, 0.0) * 5.0);
           float a = uRip + p.x * 0.9 + p.y * 0.5 + uPh;
           float b = uRip * 1.7 - p.y * 1.3 + p.x * 0.4 + uPh * 0.6;
           return (sin(a) + 0.35 * sin(b)) * uAmp * edge;

@@ -40,7 +40,7 @@ export const SHIP_CLASSES: ShipClass[] = [
   { id: 'fregatte', n: 'Fregatte', desc: 'Drei Masten, zwei Kanonendecks und Platz für eine echte Mannschaft: die Königin der Mittelklasse.', L: 38, W: 10, mh: 23, masts: [0.26, 0.03, -0.17], hp: 400, can: 5, spd: 23, crew: 6, price: 4800, rank: 4, decks: 2 },
   { id: 'galeone', n: 'Galeone', desc: 'Hoch aufragend, schwer bewaffnet und voller Fracht: ein schwimmendes Kontor mit Zähnen.', L: 46, W: 12.5, mh: 27, masts: [0.27, 0.04, -0.16], hp: 560, can: 6, spd: 21.5, crew: 8, price: 8500, rank: 5, decks: 2 },
   { id: 'linienschiff', n: 'Linienschiff', desc: 'Drei Decks voller Kanonen. Wer in die Schlachtlinie fährt, entscheidet Seegefechte, bevor sie begonnen haben.', L: 58, W: 15, mh: 32, masts: [0.28, 0.06, -0.14], hp: 780, can: 8, spd: 21, crew: 10, price: 15000, rank: 7, decks: 3 },
-  { id: 'leviathan', n: 'Leviathan', desc: 'Ein Gigant mit drei kolossalen Masten, Kronen-Heck und Raum für ganze Truppen: gebaut, um Festungen zu stürmen und Legenden zu jagen.', L: 74, W: 19, mh: 38, masts: [0.3, 0.04, -0.22], hp: 1100, can: 10, spd: 20, crew: 13, price: 30000, rank: 9, decks: 3 },
+  { id: 'leviathan', n: 'Leviathan', desc: 'Ein Gigant mit vier kolossalen Masten, Kronen-Heck und Raum für ganze Truppen: gebaut, um Festungen zu stürmen und Legenden zu jagen.', L: 74, W: 19, mh: 38, masts: [0.3, 0.127, -0.0405, -0.22], hp: 1100, can: 10, spd: 20, crew: 13, price: 30000, rank: 9, decks: 3 },
 ];
 
 export type AmmoId = 'kugel' | 'kette' | 'kartaetsche' | 'brand';

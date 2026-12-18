@@ -308,10 +308,10 @@ describe('Kampfmodus-Trennung (Gesetz 3) und 4-Stufen-Kamera', () => {
   });
 
   it('vier Stufen mit den Vorgaben; Übergänge weich, Steuerrad in 0,35 s', () => {
-    // Fix 2: Kino-Kamera (Erkundung 4,3 m, Nahkampf 4,6 m)
-    expect(CAM_STAGES.explore.dist).toBe(4.3);
+    // 4.9.8c-7: Black-Flag-Kamera (Erkundung 3,1 m, Nahkampf 3,25 m)
+    expect(CAM_STAGES.explore.dist).toBe(3.1);
     expect(CAM_STAGES.explore.fov).toBe(58);
-    expect(CAM_STAGES.melee.dist).toBe(4.6);
+    expect(CAM_STAGES.melee.dist).toBe(3.25);
     expect(CAM_STAGES.deckBattle.yawOffset).toBeGreaterThan(0.3);
     expect(CAM_STAGES.deckBattle.height).toBeGreaterThan(CAM_STAGES.melee.height);
     expect(CAM_STAGES.helm.fov).toBe(62);
@@ -330,11 +330,11 @@ describe('Kampfmodus-Trennung (Gesetz 3) und 4-Stufen-Kamera', () => {
     expect(rig.fovFor(true)).toBe(62 + PORTRAIT_FOV);
     rig.setStage('melee');
     for (let i = 0; i < 10; i++) rig.update(0.1, 1, true, 2);
-    expect(rig.dist).toBe(4.6);
+    expect(rig.dist).toBe(3.25);
     expect(Math.abs(rig.roll)).toBeGreaterThan(0.03);
     rig.punch(1);
     expect(rig.fovFor(false)).toBeCloseTo(60 + CAM_FEEL.punchFov, 5);
-    expect(rig.distFor(1)).toBeLessThan(4.6);
+    expect(rig.distFor(1)).toBeLessThan(3.25);
     for (let i = 0; i < 20; i++) rig.update(0.05);
     expect(rig.punchK).toBe(0);
   });

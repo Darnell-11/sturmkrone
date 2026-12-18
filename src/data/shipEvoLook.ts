@@ -34,7 +34,8 @@ export const GM_EVO_NODES: Readonly<Record<string, { from: number; to: number }>
 };
 
 export const evoNodeOn = (name: string, hullTier: number): boolean => {
-  const d = GM_EVO_NODES[name];
+  // 4.9.8c-7: Goldkronen auf den Flaggenknöpfen (`evo_gold_krone<i>` bzw. `…r` auf dem Royal-Pfahl) wie das übrige Gold nur auf Stufe 5
+  const d = GM_EVO_NODES[name.startsWith('evo_gold_krone') ? 'evo_gold' : name];
   return !d || (hullTier >= d.from && hullTier <= d.to);
 };
 

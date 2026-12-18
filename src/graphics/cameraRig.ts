@@ -77,7 +77,8 @@ export interface SpringArmOptions {
   swing?: number;
 }
 
-export const FOOT_ARM: SpringArmOptions = { clearance: 0.45, minLength: 1.1, hardMin: 1.1, samples: 18, easeOut: 3.2, pullIn: 30, jumpIn: 0.6, escape: 'in', raise: 0.85, swing: 0.95 };
+// 4.9.8c-7: asymmetrisch – heran sofort (jeder Sprung über 5 cm hart, darunter in ≈ 1 Bild), zurück in 0,25 – 0,30 s (kritisch gedämpft, ω 17)
+export const FOOT_ARM: SpringArmOptions = { clearance: 0.45, minLength: 1.1, hardMin: 1.1, samples: 18, easeOut: 17, pullIn: 60, jumpIn: 0.05, escape: 'in', raise: 0.85, swing: 0.95 };
 export const SEA_ARM: SpringArmOptions = { clearance: 1.2, minLength: 8, hardMin: 8, samples: 24, easeOut: 1.8, pullIn: 22, jumpIn: 0.6, escape: 'up', raise: 0.5 };
 export const YARD_ARM: SpringArmOptions = { clearance: 1.0, minLength: 4, hardMin: 4, samples: 20, easeOut: 2.6, pullIn: 26, jumpIn: 0.6, escape: 'up', raise: 0 };
 /**
@@ -297,7 +298,7 @@ export class SpringArm {
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Ab diesem Abstand (m) zwischen Kamera und Kopf blendet die Figur aus; beim kürzesten Arm (`FOOT_ARM.hardMin`) ist sie ganz weg */
-export const NEAR_FADE = { start: 0.85, end: 0.55 } as const;
+export const NEAR_FADE = { start: 0.7, end: 0.3 } as const;
 
 /**
  * Wie stark die Spielfigur ausgeblendet wird (0 = sichtbar, 1 = ganz weg), wenn die Kamera an einer engen Wand näher als 0,70 m an sie heranrückt:

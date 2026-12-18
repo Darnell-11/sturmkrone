@@ -516,15 +516,15 @@ describe('Spielstand 20 (seit 4.5C 21) und Erhalt über Laden und Speichern', ()
 });
 
 describe('cameraNearFade (Kamera-Feinschliff aus 4.4.4)', () => {
-  it('blendet die Figur ab 0,85 m Abstand weich aus (4.9.6e-Fix), der Arm allein rückt nie so nah', () => {
-    expect(NEAR_FADE.start).toBeCloseTo(0.85, 6);
-    expect(NEAR_FADE.end).toBeCloseTo(0.55, 6);
+  it('blendet die Figur unter 0,7 m Abstand halbdurchsichtig aus (4.9.8c-7), der Arm allein rückt nie so nah', () => {
+    expect(NEAR_FADE.start).toBeCloseTo(0.7, 6);
+    expect(NEAR_FADE.end).toBeCloseTo(0.3, 6);
     // der kürzeste Arm (1,10 m) bleibt über der Ausblend-Schwelle: ausgeblendet wird nur im letzten Ausweg
     expect(FOOT_ARM.hardMin).toBeGreaterThanOrEqual(1.1);
     expect(FOOT_ARM.hardMin).toBeGreaterThan(NEAR_FADE.start);
     expect(cameraNearFade(5)).toBe(0);
-    expect(cameraNearFade(0.85)).toBe(0);
-    expect(cameraNearFade(0.55)).toBe(1);
+    expect(cameraNearFade(0.7)).toBe(0);
+    expect(cameraNearFade(0.3)).toBe(1);
     expect(cameraNearFade(0.1)).toBe(1);
     let last = -1;
     for (let d = 1.0; d >= 0.3; d -= 0.01) { const f = cameraNearFade(d); expect(f).toBeGreaterThanOrEqual(last - 1e-12); last = f; }
@@ -536,7 +536,7 @@ describe('cameraNearFade (Kamera-Feinschliff aus 4.4.4)', () => {
   it('geglättet: schnell hinein, ruhig heraus, ohne NaN', () => {
     const f = new NearFade();
     let v = 0;
-    for (let i = 0; i < 20; i++) v = f.update(0.4, 1 / 60);
+    for (let i = 0; i < 20; i++) v = f.update(0.25, 1 / 60);
     expect(v).toBeGreaterThan(0.95);
     for (let i = 0; i < 6; i++) v = f.update(3, 1 / 60);
     expect(v).toBeGreaterThan(0.2);

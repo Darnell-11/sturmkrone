@@ -238,7 +238,8 @@ export function buildFigConsole(seat: SeatRow, kit: ConsoleKit): Group | null {
     const e = edge[k], f = edge[k + 1];
     if (f.i !== e.i - 1) continue;
     const pt = (q: typeof e, off: number): V3 => {
-      const y = q.y + q.ny * off, z = q.z + q.nz * off;
+      // 4.9.8c-7: bei vorgelehnter Platte (Walküre) zeigt die Normale der obersten Zeile nach oben-hinten – das Band bleibt in der Konsole
+      const y = Math.min(Y[t], Math.max(Y[0], q.y + q.ny * off)), z = q.z + q.nz * off;
       return [sd * (wAt(q.i, z) + 0.004), y, z];
     };
     const o0 = C.bandEdge, o1 = C.bandEdge + C.band;
@@ -267,8 +268,11 @@ export function buildFigConsole(seat: SeatRow, kit: ConsoleKit): Group | null {
 
 const _inv = new Matrix4();
 
-/** Bug-Volute des Modells (dunkle Schnecke, auch die Gold-Fassung der Rumpf-Stufe 5) */
-const VOLUTE = new Set(['volute', 'evo_gold_volute']);
+/**
+ * Bug-Volute des Modells (dunkle Schnecke, auch die Gold-Fassung der Rumpf-Stufe 5); 4.9.8c-7 dazu die Wasserstage samt Stampfstock und
+ * Backstagen (`wasserstag`): sie liefen vom Knie unter den hohen Bugspriet genau durch den Platz der Figur
+ */
+const VOLUTE = new Set(['volute', 'evo_gold_volute', 'wasserstag']);
 
 /**
  * Figur und Träger aufstellen (bzw. vormerken, solange ihr Modell lädt) und ihre Modelle anfordern. Die Träger-Hindernisse stehen sofort

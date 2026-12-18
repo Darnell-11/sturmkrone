@@ -5,7 +5,7 @@
 //    Flamme = Glow-Emitter (`lanterns`), Glas = gemeinsames `lanternGlass`, Licht nur über die festen Schiffslichter (Anker hier, Gewichtung im Spiel).
 //  - Geschütze je Kanonen-Stufe (`gmOpenPorts`), Rückstoß, Buggeschütze; Steuerrad (drehbar), Kompasshaus, Schiffsglocke, Heckwappen (Stufe 5).
 // Alles teilt Geometrien und Materialien der Vorlagen (`propClone`), nichts davon wird mit dem Schiff verschmolzen.
-import { Group, Mesh, Object3D, SphereGeometry, TorusGeometry, BoxGeometry, Vector3, type BufferGeometry, type Material } from 'three';
+import { BoxGeometry, CatmullRomCurve3, Group, Mesh, Object3D, SphereGeometry, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry, type Material } from 'three';
 import mountsSchaluppe from '../../data/gm/schaluppe_mounts.json';
 import mountsBrigg from '../../data/gm/brigg_mounts.json';
 import mountsKorvette from '../../data/gm/korvette_mounts.json';
@@ -15,7 +15,7 @@ import mountsLinienschiff from '../../data/gm/linienschiff_mounts.json';
 import mountsLeviathan from '../../data/gm/leviathan_mounts.json';
 import { LANTERN_LIGHT } from '../../data/lightLook';
 import { gmBowGuns, gmOpenPorts } from '../../data/shipEvoLook';
-import { gmBulwarkInner, gmOuterTop, gmRailY, type GoldMasterLayout } from '../../data/shipGoldMaster';
+import { GOLD_MASTER, gmBulwarkInner, gmOuterTop, gmRailY, type GoldMasterLayout } from '../../data/shipGoldMaster';
 import type { ShipClass } from '../../data/ships';
 import { markShared } from '../../render/dispose';
 import { LightAnchor } from '../../render/shipLights';
@@ -101,6 +101,9 @@ export interface GmFitout {
   blockers: { cx: number; cz: number; hx: number; hz: number; cabin?: boolean }[];
   /** Zählwerte für Prüfungen */
   stats: { lamps: number; guns: number; bowGuns: number; tris: number };
+  /** 4.9.8c-7: Kugelgestelle und Brooktaue der Breitseit-Geschütze auf dem Hauptdeck (Dekor ohne Hindernis, verschmilzt mit dem Rumpf) */
+  racks: ShotRack[];
+  ropes: BreechRope[];
   /**
    * 4.9.8c-6: Props auf Abruf. `hold` = Satz und gehaltene Modelle dieses Schiffsmodells (auch `group.userData.propHold`: `disposeObject` gibt sie
    * frei); `pending` = Teile, deren Modell beim Bau noch lud – Platz, Hindernisse und Mündungen stehen schon, das Netz hängt `attachLate` nach
@@ -164,6 +167,58 @@ function sharedTorus(r: number, tube: number): BufferGeometry {
   if (!g) { g = markShared(new TorusGeometry(mm(r) / 1000, mm(tube) / 1000, 5, 20)); geoCache.set(k, g); }
   return g;
 }
+function sharedBall(r: number): BufferGeometry {
+  const k = `s${mm(r)}`;
+  let g = geoCache.get(k);
+  if (!g) { g = markShared(new SphereGeometry(mm(r) / 1000, 8, 6)); geoCache.set(k, g); }
+  return g;
+}
+
+/**
+ * 4.9.8c-7: Kugelgestell (Schiffsraum, Seite `s`): Brett an der Innenseite des Schanzkleids (0,5 cm Luft), Kugeln halb in den Mulden.
+ * Reine Lage für Bau und Prüfung (`tests/patch498c7Props.test.ts`).
+ */
+export const SHOT_RACK = { len: 0.84, depth: 0.17, h: 0.09, gap: 0.005, balls: 5, ballR: 0.068, sink: 0.4, fromGun: 0.43 } as const;
+export interface ShotRack { cx: number; cz: number; hx: number; hz: number; y: number; side: 1 | -1; scale: number; /** z der Pforte, zu der es gehört */ port: number }
+/**
+ * Kugelgestelle der offenen Breitseit-Pforten an Deck (zwischen Achterdeck-Schott und Vorderkastell): je Geschütz eines, achtern oder vorn,
+ * wo Platz ist. Frei bleiben Treppen dieser Seite, Fallreep, Vorderkastell-Treppe, Hindernisse an der Bordwand (Pumpen, Nagelbänke …),
+ * ±0,43 m um jede offene Pforte (Lafette) und schon gesetzte Gestelle. Brett 0,5 cm vor der engsten Stelle des Schanzkleids, auf dem Deck (y = D).
+ */
+export function shotRackPlan(c: ShipClass, GL: GoldMasterLayout, klasse: string, open: Set<number>): ShotRack[] {
+  const R = SHOT_RACK, Q = GL.quarter, fore = GL.fore, D = GL.D;
+  const gs = GL.style.gunScale, k = Math.min(1.25, Math.max(0.85, gs)), hz = R.len * k / 2, hx = R.depth * k / 2;
+  const portZs = GL.ports.filter((p) => open.has(p.i)).map((p) => p.z);
+  const out: ShotRack[] = [];
+  const busy = (s: number, z0: number, z1: number) => {
+    if (Q.stairX.some((x) => Math.sign(x) === s) && z1 > Q.z1 - 0.1 && z0 < Q.z1 + Q.stairLen + 0.3) return true;
+    if (z0 < Q.z1 + 0.15) return true;
+    if (fore && z1 > fore.z0 - fore.stairLen - 0.3) return true;
+    if (z0 < GL.entry.z + GL.entry.half + 0.3 && z1 > GL.entry.z - GL.entry.half - 0.3) return true;
+    if (portZs.some((pz) => z0 < pz + 0.43 && z1 > pz - 0.43)) return true;
+    if (out.some((r) => r.side === s && z0 < r.cz + r.hz + 0.1 && z1 > r.cz - r.hz - 0.1)) return true;
+    return GL.blockers.some((b) => !b.id.startsWith('gun') && Math.sign(b.cx) === s && Math.abs(b.cx) + b.hx > gmBulwarkInner(c, b.cz) - 0.45
+      && z0 < b.cz + b.hz + 0.1 && z1 > b.cz - b.hz - 0.1);
+  };
+  void klasse;
+  for (const q of GL.ports) {
+    if (!open.has(q.i) || q.z > (fore ? fore.z0 : Infinity) || q.z < Q.z1 + 0.3) continue;
+    for (const s of [1, -1] as const) {
+      for (const dir of [-1, 1]) {
+        const zc = q.z + dir * (0.43 + hz);
+        if (busy(s, zc - hz, zc + hz)) continue;
+        const xin = Math.min(gmBulwarkInner(c, zc - hz), gmBulwarkInner(c, zc), gmBulwarkInner(c, zc + hz)) - R.gap;
+        out.push({ cx: s * (xin - hx), cz: zc, hx, hz, y: D, side: s, scale: k, port: q.z });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** Brooktau: Ringbolzen links und rechts der Pforte, um den Verschluss herum (Schiffsraum) */
+export interface BreechRope { pts: [number, number, number][]; r: number }
+
 /** Zahl der geteilten Zusatz-Geometrien (Prüfungen) */
 export const gmSharedGeoCount = () => geoCache.size;
 
@@ -195,6 +250,8 @@ export interface GmFitInput {
   group: Group;
   woodMat: Material;
   ironMat: Material;
+  /** 4.9.8c-7: Tauwerk (Brooktaue); ohne: keine Brooktaue */
+  ropeMat?: Material;
   /** Glow-Material der Flammen (GLOW_LAMP) */
   flameMat: Material;
   /** Lichtweite der Laternen (wie bisher nach Schiffsgröße) */
@@ -253,7 +310,7 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
   const { GL, D, props, group } = inp;
   const F: GmFitout = {
     lamps: [], flames: [], lights: [], cabinLight: null, deckSpots: [], lowSpots: [], cabinSpot: null, swing: [], guns: [], extra: [], roots: [],
-    muzzlesL: [], muzzlesR: [], bowMuzzles: [], wheel: null, blockers: [], stats: { lamps: 0, guns: 0, bowGuns: 0, tris: 0 },
+    muzzlesL: [], muzzlesR: [], bowMuzzles: [], wheel: null, blockers: [], stats: { lamps: 0, guns: 0, bowGuns: 0, tris: 0 }, racks: [], ropes: [],
     props: inp.props, hold: { set: inp.props, ids: [] }, pending: [], free: [],
     key: (id: string) => fremdKey(id, inp.own, inp.props.tier),
   };
@@ -389,8 +446,48 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
     const len = (info?.length ?? 1.4) * gs, tip = (info?.muzzle?.[2] ?? (info?.length ?? 1.4) / 2) * gs, axisY = (info?.axisY ?? 0.58) * gs;
     const open = new Set(gmOpenPorts(inp.cannonTier, inp.klasse));
     const Q = GL.quarter;
-    const stairOut = Math.max(...Q.stairX.map((x) => Math.abs(x))) + Q.stairW / 2;
+    // 4.9.8c-7: je Seite nur die Treppen dieser Seite (Schaluppe: eine Treppe an Backbord)
+    const stairOutOf = (s: number) => Math.max(-Infinity, ...Q.stairX.filter((x) => Math.sign(x) === s).map((x) => Math.abs(x) + Q.stairW / 2));
     const stairZ0 = Q.z1 - 0.2, stairZ1 = Q.z1 + Q.stairLen + 0.2;
+    // 4.9.8c-7: Kugelgestelle nach dem Plan (`shotRackPlan`), Brooktau um den Verschluss jedes Breitseit-Geschützes an Deck
+    const P = GOLD_MASTER[inp.klasse];
+    const rackPlan = shotRackPlan(inp.c, GL, inp.klasse, open);
+    const gunDress = (s: 1 | -1, z: number, cx: number, inner: number, lift: number) => {
+      const R = SHOT_RACK;
+      for (const rk of rackPlan) {
+        if (rk.port !== z || rk.side !== s) continue;
+        const k = rk.scale, h = R.h * k;
+        const plank = new Mesh(sharedBox(rk.hx * 2, h, rk.hz * 2), inp.woodMat);
+        plank.position.set(rk.cx, D + h / 2, rk.cz);
+        group.add(plank); F.extra.push(plank);
+        const br = R.ballR * k;
+        for (let i = 0; i < R.balls; i++) {
+          const ball = new Mesh(sharedBall(br), inp.ironMat);
+          ball.position.set(rk.cx, D + h + br * (1 - 2 * R.sink), rk.cz - rk.hz + (i + 0.5) * (2 * rk.hz / R.balls));
+          group.add(ball); F.extra.push(ball);
+        }
+        F.racks.push(rk);
+      }
+      if (!inp.ropeMat) return;
+      // Brooktau: Ringbolzen 0,8 cm vor dem Schanzkleid neben der Pforte → schräg zur Lafettenwange → um den Traubenkopf → zurück
+      const yR = D + lift + axisY * 0.8, yC = D + lift + axisY, xr = inner - 0.008, xc = cx - len / 2 - 0.05 * gs, side = P.port.w / 2 + 0.12;
+      const sag = 0.07 * gs, wy = (xr + xc) / 2;
+      const pts: [number, number, number][] = [
+        [xr, yR, z - side], [wy + 0.08, yR - sag, z - 0.36 * gs], [xc + 0.12 * gs, yC - 0.02, z - 0.2 * gs], [xc, yC, z],
+        [xc + 0.12 * gs, yC - 0.02, z + 0.2 * gs], [wy + 0.08, yR - sag, z + 0.36 * gs], [xr, yR, z + side],
+      ];
+      const r = 0.022 * Math.max(0.8, gs);
+      const curve = new CatmullRomCurve3(pts.map(([x, y, zz]) => new Vector3(s * x, y, zz)), false, 'centripetal');
+      const rope = new Mesh(new TubeGeometry(curve, 28, r, 5, false), inp.ropeMat);
+      group.add(rope); F.extra.push(rope);
+      F.ropes.push({ pts: pts.map(([x, y, zz]) => [s * x, y, zz]), r });
+      for (const e of [-1, 1]) {
+        const ring = new Mesh(sharedTorus(0.035, 0.009), inp.ironMat);
+        ring.position.set(s * (inner - 0.012), yR, z + e * side);
+        ring.rotation.y = Math.PI / 2;
+        group.add(ring); F.extra.push(ring);
+      }
+    };
     for (const q of GL.ports) {
       if (!open.has(q.i)) continue;
       // unter der Back (geschlossener Raum) steht das Geschütz nur für die Mündung in der Pforte: kein Hindernis
@@ -400,7 +497,8 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
         // Mündung bündig in der Pforte (4 cm hinter der Außenhaut); neben den Achterdeck-Treppen rückt das Geschütz nach außen
         // (Verschluss 6 cm frei von der Treppenwange, das Rohr ragt dann etwas aus der Pforte)
         let cx = outer - 0.04 - tip;
-        if (q.z > stairZ0 && q.z < stairZ1) cx = Math.max(cx, stairOut + 0.06 + len / 2);
+        const stairOut = stairOutOf(s);
+        if (q.z > stairZ0 && q.z < stairZ1 && Number.isFinite(stairOut)) cx = Math.max(cx, stairOut + 0.06 + len / 2);
         const inner = gmBulwarkInner(inp.c, q.z);
         // gehobene Pforte (Bug): Geschützbett aus Eichenbohlen mit zwei Eisenbändern, reicht vom Rückstoß-Ende bis an die Bordwand
         const lift = inp.portLift ? inp.portLift(q.i) : 0;
@@ -430,6 +528,7 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
           // nur Lafette und Verschluss nehmen Platz an Deck (mit Geschützbett auch dessen Rückstoß-Ende)
           const rear = rearX;
           F.blockers.push({ cx: s * (rear + (inner - rear) / 2), cz: q.z, hx: Math.max(0.2, (inner - rear) / 2), hz: 0.38 });
+          if (q.z > Q.z1 + 0.3) gunDress(s as 1 | -1, q.z, cx, inner, lift);
         }
         F.stats.guns++;
       }

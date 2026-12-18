@@ -173,43 +173,47 @@ describe('4.9.6c Aura und Gewicht: Gangarten und Abspieltempo', () => {
 });
 
 describe('4.9.6c Kino-Schulterkamera', () => {
-  it('4.9.6e-Fix: Abstand hart 2,5 – 5,8 m bei jedem Zoom, jeder Zielerfassung und jedem Stoß; Standard 4,3 – 4,8 m, leichte Untersicht', () => {
-    expect(FOOT_CAM.minDist).toBe(2.5);
-    expect(FOOT_CAM.maxDist).toBe(5.8);
-    for (const st of ['explore', 'melee'] as const) {
-      expect(CAM_STAGES[st].dist).toBeGreaterThanOrEqual(4.3);
-      expect(CAM_STAGES[st].dist).toBeLessThanOrEqual(4.8);
-      // nahe Schulter-/Brusthöhe
-      expect(CAM_STAGES[st].height).toBeLessThanOrEqual(1.45);
+  it('4.9.8c-7: Abstand hart 2,4 – 5,0 m bei jedem Zoom, jeder Zielerfassung und jedem Stoß; Standard 2,8 – 3,3 m, Linse auf Brust-/Schulterhöhe', () => {
+    expect(FOOT_CAM.minDist).toBe(2.4);
+    expect(FOOT_CAM.maxDist).toBe(5.0);
+    for (const st of ['explore', 'melee', 'deckBattle'] as const) {
+      expect(CAM_STAGES[st].dist).toBeGreaterThanOrEqual(2.8);
+      expect(CAM_STAGES[st].dist).toBeLessThanOrEqual(3.3);
+      expect(CAM_STAGES[st].side).toBeGreaterThanOrEqual(0.25);
+      expect(CAM_STAGES[st].side).toBeLessThanOrEqual(0.32);
     }
-    expect(CAM_STAGES.deckBattle.dist).toBeLessThanOrEqual(FOOT_CAM.maxDist);
+    for (const st of ['explore', 'melee'] as const) {
+      // Brust-/Schulterhöhe
+      expect(CAM_STAGES[st].height).toBeGreaterThanOrEqual(1.35);
+      expect(CAM_STAGES[st].height).toBeLessThanOrEqual(1.5);
+    }
     const rig = new ShoulderCamRig();
     for (const st of ['explore', 'melee', 'deckBattle'] as const) {
       rig.setStage(st);
       for (let i = 0; i < 60; i++) rig.update(0.05);
       for (const z of [0.01, 0.3, 0.66, 1, 1.42, 3, 50, NaN]) for (const ex of [0, 3.5, -5]) {
         const d = rig.distFor(z, ex);
-        expect(d).toBeGreaterThanOrEqual(2.5);
-        expect(d).toBeLessThanOrEqual(5.8);
+        expect(d).toBeGreaterThanOrEqual(2.4);
+        expect(d).toBeLessThanOrEqual(5.0);
       }
       rig.punch(1);
-      expect(rig.distFor(0.66)).toBeGreaterThanOrEqual(2.5);
+      expect(rig.distFor(0.66)).toBeGreaterThanOrEqual(2.4);
       for (let i = 0; i < 30; i++) rig.update(0.05);
     }
     // Blick leicht zum Horizont: flacher Grundwinkel der Fußkamera
     expect(FOOT_CAM.pitch).toBeLessThanOrEqual(0.12);
-    // Fix 2: Blickpunkt auf 1,55 – 1,65 m, Linse unter Schulterhöhe (1,05 – 1,3 m): spürbare, heroische Untersicht von 3,5 – 8°
+    // Blickpunkt auf Brust-/Schulterhöhe (1,5 – 1,62 m), Linse knapp darunter: leichte heroische Untersicht von 1,5 – 6°
     for (const st of ['explore', 'melee'] as const) {
       const S = CAM_STAGES[st], eye = S.height + Math.sin(Math.max(FOOT_CAM.pitch, S.pitchMin)) * S.dist;
       const look = FOOT_CAM.lookY + (S.height - 1.3) * 0.6;
-      expect(look, st).toBeGreaterThanOrEqual(1.55);
-      expect(look, st).toBeLessThanOrEqual(1.65);
-      expect(eye, st).toBeGreaterThanOrEqual(1.05);
-      expect(eye, st).toBeLessThanOrEqual(1.3);
+      expect(look, st).toBeGreaterThanOrEqual(1.5);
+      expect(look, st).toBeLessThanOrEqual(1.62);
+      expect(eye, st).toBeGreaterThanOrEqual(1.3);
+      expect(eye, st).toBeLessThanOrEqual(1.5);
       expect(eye, st).toBeLessThan(look);
       const up = Math.atan2(look - eye, S.dist);
-      expect(up, st).toBeGreaterThan(0.06);
-      expect(up, st).toBeLessThan(0.14);
+      expect(up, st).toBeGreaterThan(0.025);
+      expect(up, st).toBeLessThan(0.105);
     }
     expect(CAM_FEEL.sprintFrom).toBeLessThan(T.sprint);
     expect(CAM_FEEL.sprintFull).toBeLessThanOrEqual(6.0);

@@ -85,13 +85,38 @@ export interface YardSail { k: number; y: number; yardY: number; w: number; sail
 
 /**
  * Rahen und Rahsegel eines Masts (dieselben Zahlen wie `buildShip`): `yards` Rahen ab 30 % der Masthöhe in Schritten von 24 %, Rah 20 % darüber,
- * Segel mittig 10 % über dem Fuß der Rah-Stufe, Höhe 23,5 % der Masthöhe, Breite 95 % der Rah (beides × `dimK` der Segel-Stufe).
+ * Höhe 23,5 % der Masthöhe, Breite 95 % der Rah (beides × `dimK` der Segel-Stufe). 4.9.8c-7: das Segel hängt UNTER seiner Rah (Oberliek
+ * `SAIL_HANG` unter der Rah-Achse) – vorher lag die Oberkante bei voller Tuchgröße 0,4 m über der Rah.
  */
+export const SAIL_HANG = 0.06;
+/**
+ * 4.9.8c-7: Form des Rahsegels (eine Quelle für Spiel, Blender-Prüfung und Tests). Das Oberliek hängt gerade unter der Rah (Bauch 0 und ohne
+ * Knick), der Bauch wächst bis 70 % der Höhe auf `SAIL_DEPTH` × Tuchhöhe × `billow` und fällt zum Unterliek wieder um 35 %; die Ecken bleiben an
+ * den Rahnocken (cos über die Breite). Marssegel und darüber tragen eine Gilling (`SAIL_ROACH`): das Unterliek steigt zur Mitte, damit Stage und
+ * Marsen frei bleiben. Vorher bauchte das Tuch schon an der Oberkante 1,8 m vor die Rah.
+ */
+export const SAIL_DEPTH = 0.42;
+export const SAIL_ROACH = 0.16;
+/** Bauch-Verlauf über die Höhe: v = 0 Oberliek … 1 Unterliek */
+export function sailBulgeV(v: number): number {
+  if (v <= 0) return 0;
+  if (v <= 0.7) return (1 - Math.cos((Math.PI * v) / 0.7)) / 2;
+  const t = Math.min(1, (v - 0.7) / 0.3);
+  return 1 - 0.35 * t * t;
+}
+/** Bauch (m, nach vorn) an der Stelle x (−sw/2 … sw/2) und Höhe v */
+export function sailBulge(x: number, v: number, sw: number, sh: number, billow: number): number {
+  return SAIL_DEPTH * sh * billow * Math.cos((Math.PI * Math.max(-0.5, Math.min(0.5, x / sw)))) * sailBulgeV(v);
+}
+/** Gilling: Anteil der Tuchhöhe, um den das Unterliek an der Stelle x angehoben ist (Rah k ≥ 1) */
+export function sailRoach(x: number, sw: number, k: number): number {
+  return k >= 1 ? SAIL_ROACH * Math.cos(Math.PI * Math.max(-0.5, Math.min(0.5, x / sw))) : 0;
+}
 export function yardPlan(L: number, W: number, D: number, h: number, dimK: number, footMin = -Infinity): YardSail[] {
   const yards = L > 16 ? 3 : 2, out: YardSail[] = [];
   for (let k = 0; k < yards; k++) {
     const y = D + h * (0.3 + k * 0.24), w = W * (1.15 - k * 0.22);
-    let sailY = y + h * 0.1, sh = h * 0.235 * dimK;
+    let sh = h * 0.235 * dimK, sailY = y + h * 0.2 - SAIL_HANG - sh / 2;
     // 4.9.8c-5: ein Segel über Achterdeck oder Treppen endet unten bei `footMin` (Oberkante bleibt, das Tuch wird kürzer)
     if (sailY - sh / 2 < footMin) { const top = sailY + sh / 2; sh = Math.max(sh * 0.4, top - footMin); sailY = top - sh / 2; }
     out.push({ k, y, yardY: y + h * 0.2, w, sailY, sw: w * 0.95 * dimK, sh });

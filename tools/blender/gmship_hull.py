@@ -227,7 +227,10 @@ def build_keel_stem(mb):
     sweep_x(mb, path, prof, 'wood', Z_TAR, 'plain')
     # Vorsteven-Kopf über der Deckskante bis zum Handlauf (Fall nach vorn)
     top = stem[-1]
-    head = [top + V(0, h, lean_of(1.0) * h) for h in (0.0, 0.4, 0.8, H.g('rail', HL) - top.y + 0.12)]
+    # 4.9.8c-7: der Stevenkopf endet unter dem Bugspriet (Sattel), die Knechte daneben reichen über die Reling
+    _s = LY['bowsprit']['sprit']
+    hmax = max(0.12, _s['exit']['y'] - _s['rHeel'] / math.cos(_s['tilt']) - 0.1 - top.y)
+    head = [top + V(0, h, lean_of(1.0) * h) for h in (0.0, hmax * 0.5, hmax)]
     sweep_x(mb, head, [(-0.215, 0.02), (-0.215, -0.16), (0.215, -0.16), (0.215, 0.02)], 'wood', Z_BLACK, 'plain', caps=(False, True))
     return path
 

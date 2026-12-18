@@ -27,7 +27,7 @@ const TABLE: Record<string, { L: number; W: number; masts: number; guns: number[
   fregatte: { L: 38, W: 10, masts: 3, guns: [1, 3, 5, 7, 8], bow: [0, 0, 2, 2, 2], head: 2.65, sockets: 16, pumps: 1 },
   galeone: { L: 46, W: 12.5, masts: 3, guns: [1, 3, 5, 8, 10], bow: [0, 0, 2, 2, 2], head: 2.75, sockets: 20, pumps: 2 },
   linienschiff: { L: 58, W: 15, masts: 3, guns: [1, 4, 6, 9, 12], bow: [0, 0, 2, 2, 2], head: 2.85, sockets: 24, pumps: 2 },
-  leviathan: { L: 74, W: 19, masts: 3, guns: [1, 4, 7, 10, 14], bow: [0, 0, 2, 2, 2], head: 3.0, sockets: 24, pumps: 2 },
+  leviathan: { L: 74, W: 19, masts: 4, guns: [1, 4, 7, 10, 14], bow: [0, 0, 2, 2, 2], head: 3.0, sockets: 24, pumps: 2 },
 };
 
 describe('Flotte 4.9.8c-5 – Baupläne aller sieben Klassen', () => {

@@ -24,6 +24,7 @@ import { WATER_RESCUE, pierLandEnd, rescueKind } from '../src/data/waterWalk';
 import { QUESTS, QUEST_BY_ID, RETIRED_QUESTS, retireQuests } from '../src/data/quests';
 import { BOW_RIG, BOW_STAY_SAG, bowRig, bowRigInput, stayClearance } from '../src/entities/ship/bowRig';
 import { FIGUREHEAD_MODELS, figureheadBounds } from '../src/data/figureheads';
+import { hasGoldMaster } from '../src/data/shipGoldMaster';
 import { SHIP_CLASSES } from '../src/data/ships';
 import { shipVisual } from '../src/data/shipVisuals';
 import { PARTY_COLORS, PARTY_MARK, partyEmblem, partyRingRadius, plateLine, plateScale } from '../src/data/partyMarks';
@@ -461,17 +462,22 @@ describe('Bug: keine Vorsegel mehr, der Vorstag läuft über Galionsfigur und Ko
     expect(src).not.toMatch(/jibMesh|bow\.jibs|Klüver \(Dreieckssegel am Bug\)/);
   });
 
-  it('alle Klassen × alle Galionsfiguren (auch die Schwarze Krone): Vorstag samt Durchhang über der Umrisslinie, Bugspriet 25 – 42 % der Länge', () => {
-    for (const c of SHIP_CLASSES) for (const f of [null, ...FIGUREHEAD_MODELS]) {
+  it('alle Klassen × alle Galionsfiguren (auch die Schwarze Krone): Vorstag samt Durchhang über der Umrisslinie, Bugspriet 4.9.8c-7 (25°, über der Back)', () => {
+    // 4.9.8c-7: Gold-Master-Klassen tragen keine alten Figuren mehr (auch nicht im Ersatz-Bau): ihre Figuren sitzen über die Kosmetik unter dem
+    // hohen Bugspriet (Prüfung aller 49 Paare in tests/patch498c7Bow.test.ts); die alten Figuren gelten nur noch für Klassen ohne Gold-Master
+    expect(readFileSync('src/entities/ship/shipBuilder.ts', 'utf8')).toContain('const fhId = GL || hasGoldMaster(c.id) ? null : figureheadModel(look.figurehead);');
+    for (const c of SHIP_CLASSES) for (const f of [null, ...(hasGoldMaster(c.id) ? [] : FIGUREHEAD_MODELS)]) {
       const base = bowRigInput(c, null);
       const fig = f ? figureheadBounds(f, c.L, c.W, base.bowZ, base.bowTop) : null;
       const rig = bowRig({ ...base, figure: fig });
       const cl = stayClearance(rig, rig.stay.a, rig.stay.b, BOW_STAY_SAG(c.L / 15));
       expect(cl, `${c.id}/${f}`).toBeGreaterThanOrEqual(0);
-      expect(rig.sprit.len / c.L).toBeGreaterThanOrEqual(BOW_RIG.lenK - 1e-9);
-      expect(rig.sprit.len / c.L).toBeLessThanOrEqual(BOW_RIG.maxLenK + 1e-9);
-      // die Nock liegt vor der Figur, das Stag endet auf ihr
-      if (fig) expect(rig.stay.b.z).toBeGreaterThan(fig.front);
+      expect(rig.sprit.outLen / c.L).toBeCloseTo(BOW_RIG.outK, 6);
+      expect(rig.sprit.tilt).toBeCloseTo(BOW_RIG.tilt, 6);
+      // 4.9.8c-7: das Rundholz tritt ÜBER der Back aus (Unterseite am Steven über dem Vordeck), der Fuß steckt in der Back
+      expect(rig.sprit.exit.y - rig.sprit.rHeel / Math.cos(rig.sprit.tilt), c.id).toBeGreaterThan(base.foreTop + 0.3);
+      expect(rig.sprit.heel.y, c.id).toBeLessThan(base.foreTop);
+      expect(rig.sprit.heel.y, c.id).toBeGreaterThan(base.foreTop - 0.5);
     }
   });
 });

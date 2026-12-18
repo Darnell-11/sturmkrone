@@ -12,7 +12,7 @@ import os, sys, math, json, time
 import bpy
 
 T0 = time.time()
-for _n in ('gmlib.py', 'gmship_hull.py', 'gmship_decks.py', 'gmship_fit.py', 'gmship_damage.py', 'gmship_export.py', 'gmship_evo.py'):
+for _n in ('gmlib.py', 'gmship_hull.py', 'gmship_decks.py', 'gmship_fit.py', 'gmship_damage.py', 'gmship_export.py', 'gmship_evo.py', 'gmship_rig.py'):
     exec(compile(open(os.path.join(HERE, _n), encoding='utf-8').read(), _n, 'exec'))
 
 LAYOUT = os.environ.get('SK_LAYOUT') or os.path.join(HERE, 'fregatte_layout.json')
@@ -242,6 +242,7 @@ EVO = {}
 # 4.9.8c-6: Voluten-Schnecken (dunkel am Galionsknie, Gold auf Stufe 5) als eigene Knoten – das Spiel blendet sie mit Galionsfigur aus
 VOLUTE_GOLD_MB = MB('evo_gold_volute')
 VOLUTE_MB = MB('volute')
+BOBSTAY_MB = MB('wasserstag')                 # 4.9.8c-7: Wasserstage, Stampfstock, Stampfstag, Backstage (ohne Galionsfigur)
 for _name, _fn in (('evo_patch', build_evo_patch), ('evo_knees', build_evo_knees), ('evo_frames', build_evo_frames),
                    ('evo_armor', build_evo_armor), ('evo_gold', build_evo_gold)):
     _mb = MB(_name); _fn(_mb)
@@ -250,6 +251,10 @@ for _name, _fn in (('evo_patch', build_evo_patch), ('evo_knees', build_evo_knees
     EVO[_name] = _mb
     log('  %-12s %6d Dreiecke' % (_name, _mb.tris()))
 EVO['evo_gold_volute'] = VOLUTE_GOLD_MB
+# 4.9.8c-7: dreistufige Masten (gmship_rig.py); Gold an Mars-Reling und Mastbändern gehört zu evo_gold, die Kronen sind eigene Knoten
+log('Masten')
+RIG_MB = build_masts(EVO['evo_gold'])
+for _k in [k for k in RIG_MB if k.startswith('evo_gold_krone')]: EVO[_k] = RIG_MB.pop(_k)
 
 log('Beschläge')
 fit = MB('beschlaege')
@@ -286,13 +291,20 @@ ob_steps = finish(steps, C_SHIP)
 ob_roof = finish(roof, C_SHIP)
 ob_mounts = finish(mounts, C_SHIP)
 ob_volute = finish(VOLUTE_MB, C_SHIP)
+ob_bobstay = finish(BOBSTAY_MB, C_SHIP)
 ob_evo = {k: finish(v, C_FIT) for k, v in EVO.items()}
+ob_rig = {k: finish(v, C_FIT) for k, v in RIG_MB.items()}
+for k, o in ob_rig.items(): o.name = k
 for k, o in ob_evo.items(): o.name = k
 # 4.9.8c-5: Vorschau einer Rumpf-Stufe (SK_EVO=1 … 5, Standard 3): nur die Ausbau-Teile dieser Stufe sind im Bild
 _EVO_RANGE = {'evo_patch': (1, 1), 'evo_knees': (3, 5), 'evo_frames': (3, 5), 'evo_armor': (4, 5), 'evo_gold': (5, 5), 'evo_gold_volute': (5, 5)}
 _stage = int(os.environ.get('SK_EVO', '3'))
+_royal = _stage >= 4                            # Vorschau: Royals ab Stufe 4 (im Spiel nach der Segel-Stufe)
 for k, o in (ob_evo.items() if os.environ.get("SK_EXPORT") != "1" else ()):
-    o.hide_render = not (_EVO_RANGE[k][0] <= _stage <= _EVO_RANGE[k][1])
+    rng = _EVO_RANGE.get(k, (5, 5))
+    o.hide_render = not (rng[0] <= _stage <= rng[1]) or (k.startswith('evo_gold_krone') and k.endswith('r') != _royal)
+for k, o in (ob_rig.items() if os.environ.get("SK_EXPORT") != "1" else ()):
+    o.hide_render = '_fern_' in k or (k.endswith('_royal') and not _royal) or (k.endswith('_topp') and _royal)
 ob_glass = glass.build(C_SHIP, MAT)
 log('  %-14s %6d Dreiecke' % ('glas', glass.tris()))
 
@@ -322,7 +334,9 @@ node_obj(tool_h, 'werkzeug_hammer', V(0, 40, 0), 0.0, C_FIT)
 node_obj(tool_e, 'werkzeug_eimer', V(1.5, 40, 0), 0.0, C_FIT)
 log('  Pumpe/Kiste/Werkzeug: Schwengel %d, Hammer %d, Eimer %d Dreiecke' % (lev_mb.tris(), tool_h.tris(), tool_e.tris()))
 
-vis_tris = sum(m.tris() for m in (hull, upper, keel, decks, stern, lower, fit, iron, steps, glass, roof, mounts)) + sum(n[1].tris() for n in nodes) * 2
+rig_tris = sum(mb.tris() for k, mb in RIG_MB.items() if '_fern_' not in k and not k.endswith('_topp'))
+log('Masten (Sicht, mit Royals): %d Dreiecke' % rig_tris)
+vis_tris = sum(m.tris() for m in (hull, upper, keel, decks, stern, lower, fit, iron, steps, glass, roof, mounts)) + sum(n[1].tris() for n in nodes) * 2 + rig_tris
 log('Sichtmodell gesamt: %d Dreiecke (Ziel 55–75k inkl. Innenraum)' % vis_tris)
 
 # ---------------------------------------------------------------- Vorschau: Takelage, Props, Licht, Wasser
@@ -544,6 +558,12 @@ _k = L / 38; _kd = D / 3.821; _kx = min(1.0, LY['W'] / 10)
 VIEWS = {
     'bug':        dict(cam=(19 * _k, 8.5 * _kd, 41 * _k), look=(0, 6.5 * _kd, 3 * _k), lens=40, sun=(1.0, 0.55, 0.45), exp=0.0),
     'heck':       dict(cam=(17 * _k, 10 * _kd, -40 * _k), look=(0, 6.5 * _kd, -9 * _k), lens=40, sun=(0.95, 0.5, -0.75), exp=0.0),
+    # 4.9.8c-7: Bug von der Seite (Blickwinkel des Fehler-Screenshots) und schräg von vorn unten
+    'bugseite':   dict(cam=(15 * _k, FTOPY + 0.6, HL + 3.2 * _k), look=(0, FTOPY + 0.9 * _kd, HL + 3.2 * _k), lens=32, sun=(0.9, 0.5, 0.6), exp=0.0),
+    'bugnah':     dict(cam=(6.5 * _k, FTOPY + 1.6 * _kd, HL + 6.5 * _k), look=(0, FTOPY - 0.4 * _kd, HL + 0.8 * _k), lens=30, sun=(0.8, 0.6, 0.5), exp=0.0),
+    'mars':       dict(cam=(4.2 * _k, 0, 0), look=(0, 0, 0), lens=30, sun=(0.8, 0.6, 0.5), exp=0.0),
+    'mastfuss':   dict(cam=(3.2 * _kx, D + 1.9, 0), look=(0, D + 1.2, 0), lens=24, sun=(0.8, 0.6, 0.5), exp=0.3),
+    'bugvorn':    dict(cam=(7 * _k, 2.6 * _kd, HL + 16 * _k), look=(0, FTOPY, HL + 1.5 * _k), lens=35, sun=(0.7, 0.55, 0.8), exp=0.0),
     'breitseite': dict(cam=(58 * _k, 6.5 * _kd, 1 * _k), look=(0, 11 * _kd, 1 * _k), lens=32, sun=(0.75, 0.5, 0.45), exp=0.0),
     'deck':       dict(cam=(9 * _k, 24 * _k, -31 * _k), look=(0, 4.5 * _kd, 3 * _k), lens=30, sun=(0.55, 0.75, -0.35), exp=0.0),
     'kajuete':    dict(cam=(-2.3 * _kx, D + 1.62, CAB_B - 0.55), look=(0.9 * _kx, D + 1.25, CAB_A - 1.0), lens=17, sun=(0.35, 0.32, -1.0), exp=0.9),
@@ -582,6 +602,9 @@ def render_views(sky, sun_ob):
     cd = bpy.data.cameras.new('kamera'); cam = bpy.data.objects.new('kamera', cd); C_ENV.objects.link(cam); SC.camera = cam
     cd.clip_start = 0.05; cd.clip_end = 4000
     base_exp = SC.view_settings.exposure
+    _mm = LY['rig']['masts'][1 if len(LY['rig']['masts']) > 1 else 0]
+    VIEWS['mars'] = dict(VIEWS['mars'], cam=(2.6 * _k, _mm['topY'] + 2.6, _mm['z'] - 3.6 * _k), look=(0, _mm['topY'] + 0.3, _mm['z'] + 0.3))
+    VIEWS['mastfuss'] = dict(VIEWS['mastfuss'], cam=(2.4 * _kx, D + 1.7, _mm['z'] + 2.6), look=(0, D + 1.0, _mm['z']))
     for name in want:
         v = VIEWS[name]
         P = Vector((v['cam'][0], -v['cam'][2], v['cam'][1])); Lk = Vector((v['look'][0], -v['look'][2], v['look'][1]))
@@ -613,9 +636,11 @@ def do_export():
     E = export_materials()
     _cycles_bake_setup(int(os.environ.get('SK_BAKE_SAMPLES', '48')))
     t = time.time()
-    for ob in (ob_hull, ob_upper, ob_keel, ob_decks, ob_stern, ob_fit, ob_iron, ob_steps, ob_roof, ob_mounts, ob_volute):
+    for ob in (ob_hull, ob_upper, ob_keel, ob_decks, ob_stern, ob_fit, ob_iron, ob_steps, ob_roof, ob_mounts, ob_volute, ob_bobstay):
         bake_object(ob, inside_test=cabin_inside)
     for ob in ob_evo.values():
+        bake_object(ob)
+    for ob in ob_rig.values():
         bake_object(ob)
     bake_object(ob_lower, inside_all=True)
     for o in list(C_FIT.objects):
@@ -627,21 +652,21 @@ def do_export():
     col = col_mb.build(None, None); col.name = 'kollision'
     col.data.materials.clear()
     body = join([ob_hull, ob_upper, ob_keel, ob_decks, ob_stern, ob_fit, ob_iron, ob_steps, ob_mounts], 'body')
-    ob_roof.name = 'dach'; ob_lower.name = 'unterdeck'; ob_glass.name = 'glas'; ob_volute.name = 'volute'
+    ob_roof.name = 'dach'; ob_lower.name = 'unterdeck'; ob_glass.name = 'glas'; ob_volute.name = 'volute'; ob_bobstay.name = 'wasserstag'
     # 4.9.8c-4: Befestigungspunkte schreiben und gegen die fertige Geometrie prüfen (≤ 1,5 cm)
     m = write_mounts(MOUNTS_JSON)
     res, bad = audit_mounts([body, ob_roof, ob_lower], m)
     audit_dir = out_dir
     with open(os.path.join(audit_dir, 'mount_audit.json'), 'w', encoding='utf-8') as f:
         json.dump({'points': [[k, None if v is None else round(v * 1000, 2)] for k, v in res], 'bad': [k for k, _ in bad]}, f, indent=1)
-    objs = [body, ob_roof, ob_lower, ob_glass, far, col, ob_volute] + props + list(ob_evo.values()) + [o for o in C_FIT.objects if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug'))]
+    objs = [body, ob_roof, ob_lower, ob_glass, far, col, ob_volute, ob_bobstay] + props + list(ob_evo.values()) + list(ob_rig.values()) + [o for o in C_FIT.objects if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug'))]
     for o in objs: remap_materials(o, E)
     for o in objs:
         for a in list(o.data.color_attributes):
             if a.name != 'gm': o.data.color_attributes.remove(a)
     tri = lambda o: sum(len(p.vertices) - 2 for p in o.data.polygons)
     log('  Teile: ' + ', '.join('%s %d' % (o.name, tri(o)) for o in objs if not o.name.startswith(('lid', 'gate'))))
-    vis = sum(tri(o) for o in objs if o.name not in ('fern', 'kollision'))
+    vis = sum(tri(o) for o in objs if o.name not in ('fern', 'kollision') and '_fern_' not in o.name and not o.name.endswith('_topp') and not o.name.startswith('evo_gold_krone'))
     log('  Sichtmodell inkl. Deckel und Requisiten: %d Dreiecke' % vis)
     gltf_export(os.path.join(out_dir, '%s_raw.glb' % CLS), objs)
 

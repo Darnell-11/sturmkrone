@@ -17,10 +17,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 BLENDER = os.environ.get('SK_BLENDER') or r'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
 CLASSES = ['schaluppe', 'brigg', 'korvette', 'fregatte', 'galeone', 'linienschiff', 'leviathan']
 # Obergrenzen Sichtmodell (inkl. Innenraum) / Fern-Modell / Kollisionsnetz
-CAPS = {
+# 4.9.8c-7: + 8 500 Dreiecke je Mast für die Blender-Masten (gmship_rig.py: Untermast mit Mars, Stengen, Rahen mit Fußpferden, Royals) und
+# + 4 000 je Klasse für den neuen Bug (Knie, Regeling, Gräting, Bugspriet mit Eselshaupt und Klüverbaum)
+_MASTS = {'schaluppe': 1, 'brigg': 2, 'korvette': 3, 'fregatte': 3, 'galeone': 3, 'linienschiff': 3, 'leviathan': 4}
+CAPS = {k: (v + 8500 * _MASTS[k] + 4000, f, col) for k, (v, f, col) in {
     'schaluppe': (32000, 12000, 450), 'brigg': (44000, 16000, 500), 'korvette': (58000, 22000, 550), 'fregatte': (75000, 28000, 600),
     'galeone': (95000, 36000, 650), 'linienschiff': (118000, 45000, 750), 'leviathan': (135000, 50000, 800),
-}
+}.items()}
 VIEWS = 'bug,heck,breitseite,kajuete,unterdeck'
 FLEET_DIR = os.path.join(ROOT, 'qa_tmp', '498c5_fleet')
 PREVIEW = os.path.join(ROOT, 'qa_tmp', '498c5_blender_preview')
