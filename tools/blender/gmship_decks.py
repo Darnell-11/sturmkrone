@@ -189,6 +189,8 @@ def stair(mb, x, w, z_bot, y_bot, z_top, y_top, n, rails=(True, True), closed=Tr
         y = y_bot + k * rise; z = z_bot + dz * k / n
         za, zb = z - sgn * 0.03, z + sgn * (run + 0.0)
         box(mb, V(x, y - 0.025, (za + zb) / 2), w / 2 - 0.02, 0.025, abs(zb - za) / 2, 'wood', zone, 'plain', grain=0)
+        # 4.9.8c-8: profilierte Stufe – runde Trittkante (Nase) an der Vorderkante, Lage und Maße der Stufe unverändert
+        tube(mb, [V(x - w / 2 + 0.03, y - 0.025, za), V(x + w / 2 - 0.03, y - 0.025, za)], 0.026, 6, 'wood', zone, 'plain')
         if closed:
             mb.poly([V(x - w / 2 + 0.02, y - rise, z + sgn * 0.005), V(x + w / 2 - 0.02, y - rise, z + sgn * 0.005), V(x + w / 2 - 0.02, y - 0.05, z + sgn * 0.005), V(x - w / 2 + 0.02, y - 0.05, z + sgn * 0.005)],
                     [suv('plain', 0, 0), suv('plain', w, 0), suv('plain', w, 0.8), suv('plain', 0, 0.8)], 'wood', Z_BLACK, hint=(0, 0, -sgn))
@@ -198,6 +200,8 @@ def stair(mb, x, w, z_bot, y_bot, z_top, y_top, n, rails=(True, True), closed=Tr
         xs = x + e * (w / 2 + 0.04)
         a = V(xs, y_bot + 0.12, z_bot - sgn * 0.05); b = V(xs, y_top + 0.06, z_top + sgn * 0.02)
         beam(mb, a, b, 0.09, 0.34, 'wood', Z_BLACK, 'plain', up=(0, 1, 0))
+        # 4.9.8c-8: profilierte Wange – Rundstab auf der Oberkante (liegt 1 cm in der Wange, nichts schwebt)
+        _d = (b - a).normalized(); _n = (V(0, 1, 0) - _d * _d.y).normalized() * 0.172; tube(mb, [a + _n, b + _n], 0.03, 6, 'wood', Z_VARNISH, 'plain')
         if rails[0 if e < 0 else 1]:
             top0 = V(xs, y_bot + rail_h, z_bot); top1 = V(xs, y_top + rail_h, z_top)
             tube(mb, [top0, top1], 0.035, 6, 'wood', Z_VARNISH, 'plain')
@@ -245,6 +249,8 @@ def build_stairs(mb):
         stair(mb, hs['x'], hs['w'], hs['zTop'], D, hs['zBot'], D + drop, steps_of(drop), closed=False)
 
 def build_breast_rails(mb):
+    # 4.9.8c-8: die Brustwehren sind Meshy-Bausteine (kit_balustrade_ornate, Befestigung module_mounts in gmship_evo.py); Schaluppe ohne
+    return
     q = LY['quarter']; f = LY['fore']
     zq = QZ1 - 0.07
     xb = bw_top(QZ1) - 0.05
@@ -264,17 +270,10 @@ def build_breast_rails(mb):
 def build_hatch_and_grating(mb):
     hs = LY['lower']['stair']; gr = LY['lower']['grating']
     hx = hs['w'] / 2; za, zb = hs['zBot'], hs['zTop']
-    # Süll der Niedergangsluke (vorn flach zum Hineingehen) und Geländer an Seiten und Achterkante
+    # Süll der Niedergangsluke (vorn flach zum Hineingehen); 4.9.8c-8: das Geländer darauf sind Meshy-Bausteine (module_mounts)
     for sd in (1, -1):
         box(mb, V(sd * (hx + 0.06), D + 0.06, (za + zb) / 2), 0.06, 0.06, (zb - za) / 2 + 0.12, 'wood', Z_BLACK, 'plain')
-        pts = [V(sd * (hx + 0.06), D + 0.12, z) for z in spaced(zb - 0.05, za - 0.06, 0.6)]
-        for i, p in enumerate(pts):
-            lathe(mb, [(0.035, 0), (0.05, 0.05), (0.03, 0.12), (0.028, 0.78), (0.045, 0.84), (0.03, 0.88)], 6, M_at(p), 'wood', Z_VARNISH, 'plain')
-        tube(mb, [p + V(0, 0.88, 0) for p in pts], 0.035, 6, 'wood', Z_BLACK, 'plain')
     box(mb, V(0, D + 0.06, za - 0.06), hx + 0.12, 0.06, 0.06, 'wood', Z_BLACK, 'plain', grain=0)
-    tube(mb, [V(-hx - 0.06, D + 1.0, za - 0.06), V(hx + 0.06, D + 1.0, za - 0.06)], 0.035, 6, 'wood', Z_BLACK, 'plain')
-    for sx in (-hx - 0.06, 0, hx + 0.06):
-        if sx == 0: lathe(mb, [(0.035, 0), (0.05, 0.05), (0.03, 0.12), (0.028, 0.78), (0.045, 0.84), (0.03, 0.88)], 6, M_at(V(0, D + 0.12, za - 0.06)), 'wood', Z_VARNISH, 'plain')
     box(mb, V(0, D + 0.03, zb + 0.06), hx + 0.12, 0.03, 0.06, 'wood', Z_BLACK, 'plain', grain=0)
     # Gräting: Süll + gekreuzte Latten (Licht fällt ins Unterdeck)
     gx = gr['hx']; g0, g1 = gr['z0'], gr['z1']
@@ -282,14 +281,7 @@ def build_hatch_and_grating(mb):
         box(mb, V(sd * (gx + 0.06), D + 0.05, (g0 + g1) / 2), 0.06, 0.05, (g1 - g0) / 2 + 0.12, 'wood', Z_BLACK, 'plain')
     for zz in (g0 - 0.06, g1 + 0.06):
         box(mb, V(0, D + 0.05, zz), gx, 0.05, 0.06, 'wood', Z_BLACK, 'plain', grain=0)
-    n = int((g1 - g0) / 0.16)
-    for k in range(n + 1):
-        z = g0 + (g1 - g0) * k / n
-        box(mb, V(0, D + 0.03, z), gx, 0.03, 0.025, 'wood', Z_DECK, 'plain', grain=0)
-    m = int(2 * gx / 0.16)
-    for k in range(m + 1):
-        x = -gx + 2 * gx * k / m
-        box(mb, V(x, D + 0.06, (g0 + g1) / 2), 0.025, 0.015, (g1 - g0) / 2, 'wood', Z_DECK, 'plain')
+    # 4.9.8c-8: Latten-Gitter = Meshy-Gräting (kit_deck_grating_ornate, module_mounts)
 
 # ---------------------------------------------------------------- Kajüte
 def cabin_windows():
@@ -476,7 +468,7 @@ def build_stern(mb, glass, lamp_pts):
                     [suv('deck', bal[i].x, 0), suv('deck', bal[i].x, 0.75), suv('deck', bal[i + 1].x, 0.75), suv('deck', bal[i + 1].x, 0)], 'deck', Z_DECK if yy == yb else Z_BLUE, hint=hint)
         a, b = bal[i], bal[i + 1]
         mb.poly([a + V(0, -0.12, 0), b + V(0, -0.12, 0), b, a], [suv('plain', a.x, 0), suv('plain', b.x, 0), suv('plain', b.x, 0.6), suv('plain', a.x, 0.6)], 'gold', Z_GOLD, hint=(0, 0, -1))
-    balustrade(mb, [p + V(0, 0, 0.06) for p in bal], 0.82, Z_CREAM, step=0.2, rail_zone=Z_BLUE)
+    # 4.9.8c-8: Docken des Heckbalkons = Meshy-Geländer (module_mounts)
     for x in GAL_KONS:
         z = gal_z(x, yb)
         tube(mb, [V(x, yb - 0.12, z - 0.5), V(x, yb - 0.45, z - 0.25), V(x, yb - 0.7, z - 0.02)], 0.07, 6, 'gold', Z_GOLD, 'carve', r_fn=lambda u: 0.08 - 0.04 * u)
@@ -489,7 +481,8 @@ def build_stern(mb, glass, lamp_pts):
     xw = cab_x(-HL + 0.1)
     wall_xy(mb, zi, -xw, xw, D, y0 + 0.02, hint=(0, 0, 1), zone=Z_VARNISH, strip='panel')
     box(mb, V(0, D + 0.24, zi + 0.3), xw - 0.15, 0.24, 0.3, 'wood', Z_VARNISH, 'panel', grain=0)
-    box(mb, V(0, D + 0.52, zi + 0.31), xw - 0.2, 0.05, 0.27, 'wood', Z_TEX, 'carpet', grain=0)
+    # 4.9.8c-8: Polster als dunkler gewebter Teppich (statt heller Platte)
+    box(mb, V(0, D + 0.52, zi + 0.31), xw - 0.2, 0.05, 0.27, 'wood', Z_RED, 'carpet', grain=0)
 
 # ---------------------------------------------------------------- Unterdeck
 def build_lower_deck(mb):

@@ -263,7 +263,8 @@ describe('See-Kamera: Klassen, Breitseiten, Dünung', () => {
   it('wächst mit der Klasse: Schaluppe nah, Leviathan weit', () => {
     const a = f(SHIP_L_RANGE[0]), b = f(SHIP_L_RANGE[1]);
     expect(b.back).toBeGreaterThan(a.back * 2);
-    expect(b.up).toBeGreaterThan(a.up * 2);
+    // 4.9.8c-8: Galeone, Linienschiff und Leviathan blicken tiefer übers Achterdeck (`HELM_LOW`) – die Höhe wächst weiter deutlich mit
+    expect(b.up).toBeGreaterThan(a.up * 1.6);
   });
 
   it('hebt sich beim Zielen mit Breitseiten, bei hohem Seegang mehr', () => {

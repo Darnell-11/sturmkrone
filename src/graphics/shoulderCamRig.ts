@@ -59,7 +59,8 @@ export const FOOT_CAM = {
  * 4.9.6e-Fix: Innenraum-Profil (Kathedrale, Taverne, Schmiede, Schmugglerhöhle; die Welt meldet den Innenraum über die Decken der Stadt):
  * 2,7 m Abstand, kleinerer Schulterversatz, Übergang mit `rate` 1/s in beide Richtungen
  */
-export const INTERIOR_CAM = { dist: 2.0, side: 0.26, height: 1.38, rate: 2.2 } as const;
+// 4.9.8c-8: flacher Schulterblick (Neigung höchstens 0,22 rad ≈ 13°, auch in der Kapitänskajüte – keine Vogelperspektive mehr), 2,0 m
+export const INTERIOR_CAM = { dist: 2.0, side: 0.26, height: 1.38, rate: 2.2, pitchMax: 0.22 } as const;
 
 /**
  * 4.9.8c-7: Laufrichtung strikt aus der waagerechten Kamera-Gierung (W = weg von der Linse). Kollision, Zoom, Schulterversatz, Neigung und das

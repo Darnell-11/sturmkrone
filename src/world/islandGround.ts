@@ -454,8 +454,9 @@ export class DeckGround implements Ground {
     }
     if (zn !== this.playerZone) {
       this.playerZone = zn;
+      // 4.9.8c-8: das Kajütendach bleibt sichtbar (flache Schulterkamera im geschlossenen Raum statt Blick von oben durch das offene Dach)
       const roof = this.ship.model.cabinRoof;
-      if (roof) roof.visible = zn !== 2;
+      if (roof && !roof.visible) roof.visible = true;
     }
   }
 

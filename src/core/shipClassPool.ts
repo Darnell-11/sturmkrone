@@ -8,7 +8,7 @@
 //    wird nicht behalten, sondern sofort entsorgt und abgelehnt (`ShipBudgetError`) – der Aufrufer fällt auf den prozeduralen Rumpf zurück;
 //  - Klassen, die gerade sichtbar sind, hält `hold`/`release` (nie verdrängen, solange ein Schiff dieser Klasse in der Szene steht).
 //  - 4.9.8c-5: Trim-Texturen, Materialien und Hero-Props teilen alle Klassen über den Kit (`ship:kit:<stufe>`, goldMasterModel.ts); der Deckel
-//    gilt für Klasse + Kit (`budget`), gezählt im Pool wird nur der eigene Teil (`bytes`). Kino Ultra 350 MB, Hoch 120 MB, Mobil 110 MB.
+//    gilt für Klasse + Kit (`budget`), gezählt im Pool wird nur der eigene Teil (`bytes`). Kino Ultra 335 MB, Hoch 115 MB, Mobil 110 MB (4.9.8c-8).
 // Rein (ohne three.js): die Entsorgung übergibt der Aufrufer.
 import type { AssetStreamingPool } from './assetStreamingPool';
 import type { QualityTier } from '../data/qualityTiers';
@@ -16,7 +16,7 @@ import type { QualityTier } from '../data/qualityTiers';
 export const SHIP_POOL = {
   maxClasses: 3,
   /** Speicher-Deckel je Klasse in MB (Grafik- plus Arbeitsspeicher des Modells) */
-  capMb: { ultra: 350, high: 120, mobile: 110 } as Record<QualityTier, number>,
+  capMb: { ultra: 335, high: 115, mobile: 110 } as Record<QualityTier, number>,
 } as const;
 
 export const shipPoolKey = (klasse: string) => `ship:${klasse}`;
@@ -66,7 +66,8 @@ export class ShipClassPool {
     if (at >= 0) { this.order.splice(at, 1); this.order.push(klasse); }
     else {
       while (this.order.length >= this.maxClasses) {
-        const victim = this.order.find((k) => !(this.holds.get(k) ?? 0));
+        // 4.9.8c-8: nie eine Klasse verdrängen, die noch lädt (sonst kam ein schon entsorgtes Modell beim Anforderer an)
+        const victim = this.order.find((k) => !(this.holds.get(k) ?? 0) && this.pool.has(shipPoolKey(k)));
         if (!victim) break;
         this.drop(victim);
       }

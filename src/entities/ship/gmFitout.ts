@@ -20,6 +20,7 @@ import type { ShipClass } from '../../data/ships';
 import { markShared } from '../../render/dispose';
 import { LightAnchor } from '../../render/shipLights';
 import { CANNON_PROP, fremdKey, holdOne, propClone, propNode, type PropHold, type ShipPropSet } from './shipProps';
+import type { ModuleMounts } from './shipModules';
 
 type V3 = [number, number, number];
 export interface GmMounts {
@@ -38,6 +39,8 @@ export interface GmMounts {
   quarterRail: number;
   /** 4.9.8c-6: Galionsknie – Vorderkante (y, z) von der Wasserlinie zum Kopf, halbe Breite, Voluten-Schnecke (y, z, r), alter Galions-Punkt */
   figurehead?: { edge: [number, number][]; half: number; volute: V3; point: V3 };
+  /** 4.9.8c-8: Instanzen der Meshy-Bausteine je Art (`shipModules.ts`) */
+  modules?: ModuleMounts;
 }
 
 // 4.9.8c-5: Halter aller sieben Klassen (je Klasse von tools/blender/build_fleet.py geschrieben und gegen die Geometrie geprüft)

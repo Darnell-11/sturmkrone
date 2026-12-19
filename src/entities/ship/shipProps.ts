@@ -54,6 +54,7 @@ export function fremdKey(id: string, own: boolean, tier: QualityTier): string {
 /** Bytes eines Props in dieser Fassung (unbekannt: Schätzwert, Figur oder Prop) */
 export function propBytesOf(id: string, ultra: boolean): number {
   if (isFremd(id) || isPeerProp(id)) { id = propBase(id); ultra = false; }
+  if ((SMALL_PROPS as readonly string[]).includes(id)) ultra = false;
   const e = PROP_BYTES[id];
   if (e) return ultra ? e.ultra : e.high;
   return (id.startsWith('figurehead_') ? (ultra ? 29.1 : 8.0) : (ultra ? 6.5 : 2.5)) * 1048576;
@@ -91,6 +92,11 @@ export type FigurePropId = `figurehead_${string}`;
 export type PropId = ShipPropId | CosmeticPropId | FigurePropId;
 
 /** mit dem Kit geladen und nie gezählt (jedes Gold-Master-Schiff zeigt sie) */
+/**
+ * 4.9.8c-8 Pool-Entschlackung: kleine Props (Kompass, Glocke, Wand- und Hängelaterne) laden auch unter Kino Ultra die Hoch-Fassung (Albedo 512 statt
+ * 1K; −4,1 MB je Prop); Steuerrad und Heck-Laterne direkt vor der Steuer-Kamera bleiben 1K
+ */
+export const SMALL_PROPS: readonly ShipPropId[] = ['prop_binnacle_compass', 'prop_ship_bell', 'lantern_wall_bracket', 'lantern_interior_hanging'];
 export const BASE_PROP_IDS: readonly ShipPropId[] = ['lantern_stern_pedestal', 'lantern_wall_bracket', 'lantern_interior_hanging', 'prop_helm_wheel', 'prop_binnacle_compass', 'prop_ship_bell'];
 
 /** Kanonen-Modell je Kanonen-Stufe 1 … 5 */
@@ -146,6 +152,7 @@ const BASE = `${import.meta.env.BASE_URL}assets/ships/`;
 /** Datei eines Modells (Figuren in `cosmetics/`, alles andere in `props/`); `forceHigh`: die kleinere Fassung auch unter Kino Ultra */
 export function propFile(id: string, tier: QualityTier, forceHigh = false): string {
   if (isFremd(id) || isPeerProp(id)) { id = propBase(id); forceHigh = true; }
+  if ((SMALL_PROPS as readonly string[]).includes(id)) forceHigh = true;
   const t = tier === 'ultra' && !forceHigh ? 'ultra' : 'high';
   return `${BASE}${id.startsWith('figurehead_') ? 'cosmetics' : 'props'}/${id}_${t}.glb`;
 }

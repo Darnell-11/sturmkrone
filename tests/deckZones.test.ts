@@ -67,7 +67,8 @@ describe('Deck-Zonen je Läufer (Kajüte, Achterdeck, Hauptdeck)', () => {
     expect(dg.inCabin).toBe(false);
     dg.notePlayer(0, -12, 2);
     expect(dg.inCabin).toBe(true);
-    expect(roof.visible).toBe(false);
+    // 4.9.8c-8: flacher Schulterblick in der Kajüte – das Dach bleibt stehen (kein Blick von oben in den Raum mehr)
+    expect(roof.visible).toBe(true);
     dg.notePlayer(0, -6, 2);
     expect(dg.inCabin).toBe(false);
     expect(roof.visible).toBe(true);

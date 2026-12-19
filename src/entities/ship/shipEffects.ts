@@ -49,6 +49,21 @@ export const SHIP_FX = {
   /** Klangschleifen: Start unter … m, Ende über … m */
   audioIn: 95,
   audioOut: 115,
+  // ---- 4.9.8c-8: Ganz-Schiff-Effekte (alles Lichthöfe und kleine Zungen des GlowSystems: +0 Programme)
+  /** höchstens so viele Mündungen je Schiff (offene, besetzte Pforten; gleichmäßig verteilt) */
+  muzzleMax: 20,
+  /** Anker am Unterliek je Segel (Anteil der Segelbreite) */
+  footAt: [-0.32, 0, 0.32] as const,
+  /** Segel gerafft: nur leises Glimmen (Stärke); gesetzt: voll. Lichthof am Unterliek (m) */
+  footFurled: 0.22,
+  footSize: 0.26,
+  /** Tuch-Leuchten (Emissive-Anteil der Effektfarbe): gerafft / gesetzt */
+  sailGlow: [0.025, 0.1] as const,
+  /** Elmsfeuer an den Topps (m) */
+  elmoSize: 0.34,
+  /** Bugwellen-Glut: Teilchen je Sekunde bei 10 m/s, ab dieser Fahrt (m/s) */
+  bowRate: 14,
+  bowMin: 1.5,
 } as const;
 
 /** Aussehen je Effekt: Flammenhöhe (Anteil), Umfärbung, Funken/Rauch/Lichthof-Anteile, Plasma statt Flamme */
@@ -151,6 +166,8 @@ export function setShipFxHost(h: ShipFxHost | null) { host = h; }
 /** Was der Rig je Bild vom Schiff braucht */
 export interface ShipFxState {
   heading: number; speed: number; sinkT: number; storm: number; dt: number; visible: boolean;
+  /** 4.9.8c-8: gesetztes Tuch 0 (gerafft) … 1 (voll gesetzt) */
+  sail: number;
   /** Kamera (Ship.viewX/viewZ) */
   camX: number; camZ: number;
 }
@@ -171,6 +188,14 @@ export class ShipFxRig implements GlowWriter {
   private readonly look: FxLook;
   private readonly emitters: GlowEmitter[] = [];
   private readonly base: { e: GlowEmitter; size: number }[] = [];
+  /** 4.9.8c-8: Lichthöfe am Unterliek (Stärke folgt dem Segelstand) und Elmsfeuer an den Topps (Flackern) */
+  private readonly footE: GlowEmitter[] = [];
+  private readonly elmoE: GlowEmitter[] = [];
+  private seenMuzzles = -1;
+  private seenFeet = -1;
+  private sailK = 0;
+  private bowAcc = 0;
+  private flick = 0;
   private readonly drift = { x: 0, z: 0 };
   private armed = false;
   private seenCarriers = -1;
@@ -237,7 +262,9 @@ export class ShipFxRig implements GlowWriter {
     for (const [l, c] of this.lightOrig) l.color.copy(c);
     this.lightOrig.length = 0;
     this.stopSound();
-    this.seenCarriers = this.seenEyes = this.seenTips = -1;
+    this.seenCarriers = this.seenEyes = this.seenTips = this.seenMuzzles = this.seenFeet = -1;
+    this.footE.length = 0;
+    this.elmoE.length = 0;
   }
 
   /** Lampen und Fenster des Schiffs (vom Schiff neu angemeldet) zur Effektfarbe ziehen */
@@ -275,9 +302,38 @@ export class ShipFxRig implements GlowWriter {
       const e = this.add(makeEmitter('torch', 0, 0, 0, { obj: eye, size: 0.2, color: this.eyeCol.clone(), owner: this, day: 1 }), 0.2);
       e.flameK = 0; e.emberK = 0; e.smokeK = 0; e.haloK = 2.6; e.oy = -0.1;
     }
+    // 4.9.8c-8: Mündungen der offenen Pforten (kleine Zungen bzw. Plasma), Unterliek der Segel, Elmsfeuer an Topps und Klüverbaum
+    for (const m of this.cos.muzzles) {
+      const e = this.add(makeEmitter('torch', 0, 0, 0, { obj: m, size: 0.3, color: this.fxCol.clone(), owner: this, day: 1, pool: 0 }), 0.3);
+      e.drift = this.drift; e.recolor = L.recolor; e.flameK = L.plasma ? 0 : 0.55 * L.flame; e.emberK = 0; e.smokeK = 0; e.haloK = L.haloK * 0.9;
+    }
+    this.footE.length = 0;
+    for (const f of this.cos.feet) {
+      const e = makeEmitter('torch', 0, 0, 0, { obj: f, size: SHIP_FX.footSize, color: this.fxCol.clone(), owner: this, day: 1, pool: 0 });
+      e.drift = this.drift; e.recolor = L.recolor; e.flameK = L.plasma ? 0 : 0.35 * L.flame; e.emberK = 0; e.smokeK = 0; e.haloK = L.haloK * 0.7;
+      glowHub.add(e); this.emitters.push(e); this.footE.push(e);
+    }
+    this.elmoE.length = 0;
+    for (const t of this.cos.tips) {
+      const e = makeEmitter('torch', 0, 0, 0, { obj: t, size: SHIP_FX.elmoSize, color: this.coreCol.clone(), owner: this, day: 1, pool: 0 });
+      e.flameK = 0; e.emberK = 0; e.smokeK = 0; e.haloK = L.haloK * 1.1;
+      glowHub.add(e); this.emitters.push(e); this.elmoE.push(e);
+    }
     this.seenCarriers = this.cos.carriers.length;
     this.seenEyes = this.cos.eyes.length;
+    this.seenMuzzles = this.cos.muzzles.length;
+    this.seenFeet = this.cos.feet.length;
     this.buildArcs();
+  }
+
+  /** 4.9.8c-8: Tuch-Leuchten in der Effektfarbe (Emissive-Zusatz für `Ship.render`); Stärke 0, wenn aus */
+  sailTint(out: Color): number {
+    if (!this.armed || this.level <= 0.01) return 0;
+    out.copy(this.fxCol);
+    const m = Math.max(out.r, out.g, out.b) || 1;
+    out.multiplyScalar(1 / m);
+    const [lo, hi] = SHIP_FX.sailGlow;
+    return (lo + (hi - lo) * this.sailK) * this.level * (0.85 + 0.15 * Math.sin(this.flick * 2.3));
   }
 
   /** Bogen-Anker und Verbindungen neu (Mast-Topps nach z sortiert, Bugspriet, Figur, Trophäenhalter) */
@@ -308,7 +364,8 @@ export class ShipFxRig implements GlowWriter {
   /** je Bild aus `Ship.render` */
   update(st: ShipFxState) {
     if (!this.armed) return;
-    if (this.cos.carriers.length !== this.seenCarriers || this.cos.eyes.length !== this.seenEyes || this.cos.tips.length !== this.seenTips) this.register();
+    if (this.cos.carriers.length !== this.seenCarriers || this.cos.eyes.length !== this.seenEyes || this.cos.tips.length !== this.seenTips
+      || this.cos.muzzles.length !== this.seenMuzzles || this.cos.feet.length !== this.seenFeet) this.register();
     const D = this.def;
     apparentDrift(st.heading, st.sinkT > 0 ? 0 : st.speed, this.drift);
     const lvl = fxLevel(st.sinkT, D.douse);
@@ -316,6 +373,12 @@ export class ShipFxRig implements GlowWriter {
     this.level = lvl;
     this.storm = st.storm;
     for (const b of this.base) b.e.on = lvl * (st.visible ? 1 : 0);
+    // 4.9.8c-8: Unterliek folgt dem Segelstand (gerafft leises Glimmen, gesetzt voll), Elmsfeuer flackert
+    this.sailK = Math.max(0, Math.min(1, Number.isFinite(st.sail) ? st.sail : 0));
+    this.flick += st.dt;
+    const fk = (SHIP_FX.footFurled + (1 - SHIP_FX.footFurled) * this.sailK) * lvl * (st.visible ? 1 : 0);
+    for (const e of this.footE) e.on = fk;
+    for (let i = 0; i < this.elmoE.length; i++) this.elmoE[i].on = lvl * (st.visible ? 1 : 0) * (0.65 + 0.35 * Math.sin(this.flick * (7 + i * 1.7) + i * 2.1) * Math.sin(this.flick * 3.1 + i));
     // Lichtbögen: Abstand zur Kamera für den Zeichner
     const g = this.cos.carriers[0]?.flame ?? this.cos.tips[0] ?? null;
     const cx = st.camX, cz = st.camZ;
@@ -334,6 +397,11 @@ export class ShipFxRig implements GlowWriter {
       c.flame.getWorldPosition(_v);
       if (h) h.puff('steam', _v.x, _v.y + 0.3, _v.z, 0, 0, SHIP_FX.steamN, this.coreCol);
     }
+    // 4.9.8c-8: auch die Mündungen zischen aus (jede zweite, sonst wird der Dampf zur Wand)
+    for (let i = 0; i < this.cos.muzzles.length; i += 2) {
+      this.cos.muzzles[i].getWorldPosition(_v);
+      if (h) h.puff('steam', _v.x, _v.y + 0.1, _v.z, 0, 0, 3, this.coreCol);
+    }
     if (Number.isFinite(st.camX) && Math.hypot(this.pos.x - st.camX, this.pos.z - st.camZ) < SHIP_FX.audioOut * 1.6 && bank.ready('fx.hiss')) {
       const z = this.zapPos; z.x = this.pos.x; z.y = this.pos.y; z.z = this.pos.z;
       this.oneOpts.vol = 0.9; this.oneOpts.range = 1.4; this.oneOpts.prio = 2;
@@ -346,6 +414,18 @@ export class ShipFxRig implements GlowWriter {
     if (!h || lvl <= 0.01 || this.arcDist > SHIP_FX.particleNear) return;
     const D = this.def;
     const wx = h.windX, wz = h.windZ;
+    // 4.9.8c-8: Glut in der Bugwelle (Farbe des Effekts; Weltlage, bleibt achteraus zurück)
+    const bw = this.cos.bowWave;
+    if (bw && st.speed > SHIP_FX.bowMin) {
+      this.bowAcc += st.dt * SHIP_FX.bowRate * Math.min(1.6, st.speed / 10) * lvl;
+      if (this.bowAcc >= 1) bw.getWorldPosition(_w);
+      while (this.bowAcc >= 1) {
+        this.bowAcc -= 1;
+        const r = (this.rnd = (this.rnd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+        const side = r < 0.5 ? -1 : 1, fx = Math.sin(st.heading), fz = Math.cos(st.heading);
+        h.spark(_w.x + fz * side * 0.5, _w.y, _w.z - fx * side * 0.5, fz * side * 1.4 - fx * 0.6, 0.9 + r * 0.8, -fx * side * 1.4 - fz * 0.6, 1.1, this.fxCol, 1);
+      }
+    }
     if (D.kind === 'embers') {
       // goldener Schleier: aus den Becken, der Figur und den Topps (Weltlage, zieht von selbst achteraus)
       this.emberAcc += st.dt * SHIP_FX.emberRate * lvl;

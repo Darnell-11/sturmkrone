@@ -22,6 +22,9 @@ async function unifyOrm(input, output) {
 }
 
 const src = process.argv[2] ?? 'qa_tmp/498c4_meshy_sheet/norm';
+// 4.9.8c-8: dritter Parameter `module` = Architektur-Bausteine (Albedo/Normal 1K Ultra, 512 Hoch; ORM halb), Bericht neben die Quelle
+const modules = process.argv[3] === 'module';
+const TIERS = modules ? [['ultra', 1024, 512], ['high', 512, 256]] : [['ultra', 2048, 1024], ['high', 1024, 512]];
 const out = 'public/assets/ships/props';
 mkdirSync(out, { recursive: true });
 const rows = [];
@@ -29,7 +32,7 @@ for (const f of readdirSync(src).filter((n) => n.endsWith('.glb') && !n.includes
   const name = basename(f, '.glb');
   const tmp = join(src, `${name}.unified.tmp.glb`);
   await unifyOrm(join(src, f), tmp);
-  for (const [tier, res, orm] of [['ultra', 2048, 1024], ['high', 1024, 512]]) {
+  for (const [tier, res, orm] of TIERS) {
     const r = await optimizeGlb({
       input: tmp, output: join(out, `${name}_${tier}.glb`), res, auxRes: res, ormRes: orm, quality: 88, normalQuality: 94,
       keepAttributes: false, keepMaterials: true, draco: true, weld: true,
@@ -39,4 +42,4 @@ for (const f of readdirSync(src).filter((n) => n.endsWith('.glb') && !n.includes
   }
   rmSync(tmp);
 }
-writeFileSync('qa_tmp/498c4_meshy_sheet/props.json', JSON.stringify(rows, null, 1));
+writeFileSync(modules ? join(src, '..', 'modules.json') : 'qa_tmp/498c4_meshy_sheet/props.json', JSON.stringify(rows, null, 1));

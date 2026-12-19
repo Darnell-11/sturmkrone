@@ -1,5 +1,56 @@
 # Was ist neu
 
+## 4.9.8c-8 – AAA-Qualitäts-, Kamera- und Ganz-Schiff-Effekt-Sprung (19.12.2026, Menü-Version 4.9.8c)
+
+Der Durchgang zu deinem Nachtbild vom Steuerdeck: klobige Achteck-Reling, Holzklötze an der Bordwand, flache helle Platte unter der Figur, Taue dick wie Ofenrohre, weiß ausgebrannte Figur. Verbraucht: 90 von 160 erlaubten Meshy-Monats-Credits (die 775 dauerhaften Credits sind unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert. Spielstand 28.
+
+**Kamera**
+- Feste Hindernisse für die Kamera sind nur noch Gelände, geschlossene Hauswände, der geschlossene Rumpf und die Kajüte. Masten, Taue, Fässer und Geländer drücken die Kamera nicht mehr nach vorn – kein Ruck mehr.
+- Senkrechtes Gleiten: an Masten, Pfosten und am Steg gleitet die Kamera nach oben und hält dabei mindestens 1,65 m Abstand.
+- Kajüte: flache Schulter-Ansicht in 2,0 m Abstand (gemessen 2,02 m), das Dach bleibt sichtbar.
+- Galeone, Linienschiff und Leviathan haben am Steuer eine tiefere Kamera.
+- Schiffslichter nahe der Figur sind gedeckelt: die Figur brennt nachts nicht mehr weiß aus.
+
+**Fünf Meshy-Bausteine an allen sieben Klassen**
+- Neu: geschnitzte Balustrade, geschnitzte Bordwand-Knie, Gold-Filigran (Stufe 5), Taurolle mit Belegklampe und ornamentale Gräting.
+- Jeder Baustein ist ein Instanz-Netz und braucht kein neues Programm. Kino Ultra hat 1K-Texturen, Hoch 512 px.
+- Zusammen 9 395 Dreiecke.
+- Blender dockt jeden Baustein an die echte Bordwand bzw. das Deck an: höchstens 6,7 mm Luft, nichts schwebt. Stücke ohne Halt werden weggelassen.
+- Die Achteck-Reling am Steuer ist ersetzt, ebenso die Holzklötze an der Bordwand. Unter dem Steuer liegt jetzt ein dunkler, gewebter Teppich statt der gelben Platte.
+- Dünne Taue: laufendes Gut 1,8 – 3,0 cm, Wanten 3,0 – 4,2 cm, Stage 4,8 – 6,5 cm. Kein Tau läuft mehr durch die Steuer-Kamera.
+- Schaluppe: keine Querreling mehr an der Treppenöffnung.
+- Brigg: luftiger Übergang zum Achterdeck.
+
+**Effekte über das ganze Schiff** (gemeinsame Pools, 0 neue Programme)
+- Mündungsfeuer nur an offenen, besetzten Stückpforten.
+- Die Segelglut folgt dem Segelstand: gerefft dezent, gesetzt voll.
+- St.-Elms-Feuer an den Masttoppen und Glut in der Bugwelle.
+- Beim Untergang zischt Feuer mit Dampf aus; Geisterfeuer und Blitze brennen weiter.
+- Kosten: 0,008 ms Rechenzeit je Bild, in der Bildzeit nicht messbar.
+
+**Stufe 5/5/5 und Aufräumen**
+- Prunk: Gold-Filigran, Gold-Wappenring, vergoldete Kuppeln der Seitengalerie, dunkleres Deck mit dunklem Kalfat.
+- Dunkler Kasten am Himmel behoben: es war die Regenwand einer Gewitterzelle in gut 1,5 km Entfernung. Jetzt hat sie weiche Seiten und Wolkentürme oben, nimmt einen Teil der Himmelsfarbe an und ist weniger deckend. Feine Regenschlieren ersetzen die harten Linien.
+- Durchscheinende Segel schreiben weiter Tiefe, damit die Tiefenunschärfe sie nicht mehr als Himmel verwischt.
+- Geister-Segel: an Deck sind die Segel voll sichtbar. Sie blenden nur aus, wenn ein Segel wirklich den Blick verdeckt.
+- Das Admin-Menü zeigt jede der sieben Klassen genau einmal.
+- Absturz beim schnellen Klassenwechsel behoben („Gold-Master: Körper ohne Holz oder Deck“): der Schiffs-Pool verdrängt keine Klasse mehr, die noch lädt, und ein schon entsorgtes Modell wird nie gebaut.
+- Der wackelige Test `targetLockAndResolutionSplit` ist stabil.
+
+**Speicher-Deckel**
+- Schiffs-Pool je Klasse jetzt Kino Ultra 335 MB, Hoch 115 MB.
+- Leviathan 5/5/5: Ultra 323,4 MB, Hoch 106,0 MB.
+- Dafür sind die Normalkarten der Bausteine unter Kino Ultra 512 px groß; die Hafen-Texturen sind unverändert.
+
+**Messwerte**
+Alle Werte aus einem frischen Kino-Ultra-Profil.
+- Programme: Menü 87, Krypta 98, Hafen 109, Orkan 112 – 114.
+- Hafen-Transfer 46,0 MB, Warmstart 5,2 s, Grafikspeicher ≈ 8,2 GB.
+- Orkan an Bord des Leviathan 5/5/5 (Höllenfeuer, Gold-Sturmlöwe): 10,2 – 11,9 ms.
+- Orkan am Steg: 18,8 ms, über dem Ziel von 13,5 ms. Der Altstand 4.9.8c-7 misst unter derselben Last heute 18,0 ms; am 18.12. lag er noch bei 12,3 ms. Ursache ist Fremdlast auf dem Rechner, nicht dieser Patch.
+- 0 Konsolen- und 0 HTTP-Fehler.
+- `tsc` sauber, Tests 2 281 / 2 281.
+
 ## 4.9.8c-7 – AAA-Flotte: neuer Bug, dreistufige Masten, Leviathan mit vier Masten, Black-Flag-Kamera, Crew entfernt, Admin-Menü (18.12.2026, Menü-Version 4.9.8c)
 
 Der große Qualitäts-Durchgang über alle sieben Schiffsklassen, gebaut an der Wurzel in Blender. Verbraucht wurden 0 Meshy-Credits (Stand 1 311 wie vorher) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert. Spielstand 28.

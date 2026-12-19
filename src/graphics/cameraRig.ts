@@ -75,10 +75,18 @@ export interface SpringArmOptions {
    * der Figur), schwenkt er bis zu diesem Winkel zur freieren Seite, statt unter den Mindestabstand heranzurücken. 0/fehlt = aus.
    */
   swing?: number;
+  /**
+   * 4.9.8c-8 (Black-Flag-Trick): vertikales Gleiten an Decken und Böden. Ist die Sichtlinie verdeckt, sinkt die Wunschlage zuerst senkrecht
+   * (gleicher waagrechter Abstand, mindestens `minH` m) bis knapp unter den Anker, bevor der Arm kürzer wird oder ausweicht; Böden zählen nur
+   * über die Bodenklemme (die Kamera gleitet über sie hinweg), nie als Kürzung. `rate` = Glättung des Gleitens (1/s, hinein und heraus gleich).
+   */
+  glide?: { minH: number; rate: number };
 }
 
-// 4.9.8c-7: asymmetrisch – heran sofort (jeder Sprung über 5 cm hart, darunter in ≈ 1 Bild), zurück in 0,25 – 0,30 s (kritisch gedämpft, ω 17)
-export const FOOT_ARM: SpringArmOptions = { clearance: 0.45, minLength: 1.1, hardMin: 1.1, samples: 18, easeOut: 17, pullIn: 60, jumpIn: 0.05, escape: 'in', raise: 0.85, swing: 0.95 };
+// 4.9.8c-7: asymmetrisch – heran sofort, zurück in 0,25 – 0,30 s (kritisch gedämpft, ω 17)
+// 4.9.8c-8: butterweich – heran gedämpft (≈ 0,07 s, nur Sprünge über 1,2 m oder eine Linse im festen Material werden hart genommen), zurück
+// in 0,25 – 0,30 s; vorher zuerst senkrecht an Decke/Boden entlang gleiten (`glide`), waagrecht mindestens 1,65 m hinter der Figur
+export const FOOT_ARM: SpringArmOptions = { clearance: 0.45, minLength: 1.1, hardMin: 1.1, samples: 18, easeOut: 17, pullIn: 14, jumpIn: 1.2, escape: 'in', raise: 0.85, swing: 0.95, glide: { minH: 1.65, rate: 9 } };
 export const SEA_ARM: SpringArmOptions = { clearance: 1.2, minLength: 8, hardMin: 8, samples: 24, easeOut: 1.8, pullIn: 22, jumpIn: 0.6, escape: 'up', raise: 0.5 };
 export const YARD_ARM: SpringArmOptions = { clearance: 1.0, minLength: 4, hardMin: 4, samples: 20, easeOut: 2.6, pullIn: 26, jumpIn: 0.6, escape: 'up', raise: 0 };
 /**
@@ -114,6 +122,10 @@ const _p = new Vector3();
 const _r = new Vector3();
 const _s = new Vector3();
 const _c = new Vector3();
+const _g = new Vector3();
+const _gd = new Vector3();
+/** 4.9.8c-8: Stufen des senkrechten Gleitens (bis knapp unter den Anker) */
+const GLIDE_STEPS = 6;
 
 /** Wunschposition um die Figur gedreht (Bogenmaß um die senkrechte Achse durch den Anker), gleiche Länge. Schreibt in `out`. */
 export function swungPoint(anchor: Vector3, desired: Vector3, yaw: number, out: Vector3): Vector3 {
@@ -155,9 +167,13 @@ export class SpringArm {
   allowed = 0;
   /** war die Sichtlinie in diesem Bild verdeckt? */
   hit = false;
+  /** 4.9.8c-8: senkrechtes Gleiten unter einer Decke (m, ≥ 0 = Wunschlage tiefer) */
+  readonly drop = new DampedValue(0);
+  /** 4.9.8c-8: wie oft der Arm im letzten Bild hart herangesprungen ist (Prüfung: dünne Teile lösen nie einen Stoß aus) */
+  snaps = 0;
   constructor(public opts: SpringArmOptions) {}
 
-  reset() { this.len.set(-1); this.lift.set(0); this.swing.set(0); }
+  reset() { this.len.set(-1); this.lift.set(0); this.swing.set(0); this.drop.set(0); }
 
   /** Längste freie Armlänge entlang der Sichtlinie (ohne Glättung) */
   probe(anchor: Vector3, desired: Vector3, world: CameraWorld): number {
@@ -177,7 +193,8 @@ export class SpringArm {
       if (!outside) { if (!inSolid) outside = true; continue; }
       // Bodenabstand wächst vom Anker weg auf den vollen Wert (am Anker selbst steht die Figur auf dem Boden)
       const clear = o.clearance * Math.min(1, d / 2);
-      const low = _p.y < world.floorAt(_p.x, _p.z, anchor.y) + clear;
+      // 4.9.8c-8: mit `glide` kürzt die Bodennähe den Arm nicht (die Bodenklemme hebt die Linse; die Kamera gleitet über den Boden)
+      const low = !o.glide && _p.y < world.floorAt(_p.x, _p.z, anchor.y) + clear;
       if (inSolid || low) {
         this.hit = true;
         // eine halbe Probe Luft zum Hindernis
@@ -192,8 +209,29 @@ export class SpringArm {
    * Kameraposition für Anker und Wunschposition setzen (`out`), mit Glättung über `dt`. `snap` = ohne Glättung (Schnitt, erstes Bild).
    * Gibt die verwendete Armlänge zurück.
    */
-  solve(anchor: Vector3, desired: Vector3, world: CameraWorld, dt: number, out: Vector3, snap = false): number {
+  solve(anchor: Vector3, desired0: Vector3, world: CameraWorld, dt: number, out: Vector3, snap = false): number {
     const o = this.opts;
+    this.snaps = 0;
+    // 4.9.8c-8: senkrechtes Gleiten – ist die Sicht zur Wunschlage verdeckt (Decke, Vordach, Kajüten-/Unterdeck-Decke), die niedrigste freie
+    // Lage gleicher waagrechter Entfernung suchen und weich (in beide Richtungen gleich) dorthin gleiten
+    let desired = desired0;
+    const gl = o.glide;
+    if (gl) {
+      const span = Math.max(0, desired0.y - (anchor.y - 0.35));
+      const wantL = desired0.distanceTo(anchor);
+      let dropT = 0;
+      if (span > 0.05 && Math.hypot(desired0.x - anchor.x, desired0.z - anchor.z) >= gl.minH - 1e-3 && this.probe(anchor, desired0, world) < wantL - 0.05) {
+        dropT = -1;
+        for (let i = 1; i <= GLIDE_STEPS; i++) {
+          const d = (span * i) / GLIDE_STEPS;
+          _g.copy(desired0); _g.y -= d;
+          if (this.probe(anchor, _g, world) >= _g.distanceTo(anchor) - 0.05) { dropT = d; break; }
+        }
+        if (dropT < 0) dropT = this.drop.value > 0 ? this.drop.value : 0;
+      }
+      if (snap || this.len.value < 0) this.drop.set(dropT); else this.drop.step(dropT, gl.rate, dt);
+      if (this.drop.value > 1e-3) { _gd.copy(desired0); _gd.y -= this.drop.value; desired = _gd; }
+    }
     _dir.subVectors(desired, anchor);
     const want = _dir.length();
     if (!(want > 1e-4)) { out.copy(desired); return 0; }
@@ -251,9 +289,15 @@ export class SpringArm {
     const cur = this.len.value;
     if (snap || cur < 0) this.len.set(allowed);
     else if (allowed < cur) {
-      // Stufe 1: heran – große Sprünge sofort, kleine sehr schnell
-      if (cur - allowed > o.jumpIn) this.len.set(allowed);
-      else { this.len.value += (allowed - cur) * smoothK(o.pullIn, dt); this.len.vel = 0; }
+      // Stufe 1: heran – große Sprünge sofort, sonst gedämpft; 4.9.8c-8: hart nur, wenn die Linse sonst im festen Material stünde
+      if (cur - allowed > o.jumpIn) { this.len.set(allowed); this.snaps++; }
+      else {
+        this.len.value += (allowed - cur) * smoothK(o.pullIn, dt); this.len.vel = 0;
+        _dir.subVectors(goal, anchor).normalize();
+        _p.copy(anchor).addScaledVector(_dir, Math.min(this.len.value, want));
+        if (o.glide && world.solid(_p.x, _p.y, _p.z)) { this.len.set(allowed); this.snaps++; }
+        _dir.subVectors(goal, anchor);
+      }
     } else this.len.step(allowed, o.easeOut, dt); // Stufe 2: weich zurück
     const L = Math.min(this.len.value, want);
     _dir.multiplyScalar(1 / want);
@@ -337,12 +381,20 @@ export interface NavalFrame { back: number; up: number }
  * Abstand hinter und Höhe über dem Schiff (m) für die Segelkamera: wächst mit der Schiffslänge (Schaluppe nah, Leviathan weit) und dem Abstand
  * zum Gegner; beim Zielen mit Breitseiten (`aimK` 0 … 1) etwas höher und steiler, damit Zielkreis und Gegner über hohe Wellenkämme sichtbar bleiben.
  */
+/** 4.9.8c-8: Absenkung der Steuer-Kamera großer Schiffe (Anteile von Höhe und Rückabstand, voll ab `to` m Länge) */
+export const HELM_LOW = { from: 38, to: 58, up: 0.36, back: 0.1 } as const;
+export function helmLowK(L: number): number { return MathUtils.smoothstep(L, HELM_LOW.from, HELM_LOW.to); }
+
 export function navalFrame(L: number, portrait: boolean, sep: number, boost: boolean, zoom: number, aimK: number, waves: number, out: NavalFrame): NavalFrame {
   const back = ((portrait ? 22 : 16) + L * 1.45 + sep * 0.3 + (boost ? 4 : 0)) * zoom;
   let up = ((portrait ? 12 : 8) + L * 0.6 + sep * (portrait ? 0.5 : 0.32)) * zoom * 0.99;
   // Zielen: bis 22 % höher, bei hohem Seegang mehr (Wellenkämme verdecken sonst den Zielkreis)
   up *= 1 + aimK * (0.16 + 0.06 * MathUtils.clamp(waves - 1, 0, 1.5));
-  out.back = back * (1 - 0.06 * aimK);
+  // 4.9.8c-8: epische Steuer-Kamera der großen Schiffe (Galeone, Linienschiff, Leviathan) – tiefer hinter dem Heck, die Masten ragen über den
+  // Horizont (statt Strategie-Draufsicht); kleine Klassen unverändert
+  const big = helmLowK(L);
+  up *= 1 - HELM_LOW.up * big;
+  out.back = back * (1 - 0.06 * aimK) * (1 - HELM_LOW.back * big);
   out.up = up;
   return out;
 }

@@ -26,6 +26,11 @@ import {
 } from 'three';
 import { CAM_STAGES, FOOT_CAM, INTERIOR_CAM, PivotSmoother, ShoulderCamRig, camStageOf, walkYawOf } from '../graphics/shoulderCamRig';
 /** 4.93A-Fix: Bezug des Spieler-Zooms zu Fuß (bisheriger Standardabstand, m) – die 4-Stufen-Kamera skaliert ihren Abstand damit */
+/** 4.9.8c-8: Segel-Sicht an Deck – Deckkraft eines verdeckenden Tuchs, Dicke der Prüfplatte (m, Bauch), Blend-Tempo (1/s) */
+export const SAIL_SIGHT = { ghost: 0.22, depth: 1.4, rate: 7 } as const;
+const _sailInv = new Matrix4();
+const _sailA = new Vector3();
+const _sailB = new Vector3();
 const FOOT_DIST_REF = 6.5;
 import { SeaSpray } from './seaSpray';
 import { ShipLightRig } from '../render/shipLights';
@@ -387,8 +392,8 @@ function camStairHit(lx: number, ly: number, lz: number, sx: number, w: number, 
   if (k < -0.05 || k > 1.05) return false;
   const line = yB + (yT - yB) * Math.max(0, Math.min(1, k));
   if (ly < line - 0.3) return false;
-  if (ly < line + 0.35 && dx < w / 2 + 0.1) return true;
-  return dx > w / 2 - 0.16 && ly < line + 1.1;
+  // 4.9.8c-8: nur die Stufen selbst (massiv); die Handläufe zählen nicht mehr (Kamera-Whitelist: dünne Teile stoßen die Kamera nie heran)
+  return ly < line + 0.35 && dx < w / 2 + 0.1;
 }
 
 /** 4.9.8c-3: Untergang des eigenen Schiffs: Figur löst sich nach `release` s ins Wasser, Rettung nach `end` s */
@@ -899,6 +904,8 @@ export class SeaWorld {
   private camTopS = 0;
   /** Segel gerade durchsichtig (zu Fuß an Deck oder in der Draufsicht)? */
   private sailFaded = false;
+  /** 4.9.8c-8: Schiffe, deren Segel die Sicht prüfen (Wert: alle Tücher blass, nur in der Draufsicht) */
+  private readonly sailSight = new Map<Ship, boolean>();
   private camAx = 0;
   private camAz2 = 0;
   private camSailInit = false;
@@ -6221,15 +6228,65 @@ export class SeaWorld {
     this.setMode('sail');
   }
 
-  /** Segel beim Entern durchsichtig (wie in 1.0), damit sie die Kamera nicht verdecken */
-  private setSailFade(ship: Ship, fade: boolean) {
+  /**
+   * Segel, die die Sicht verdecken könnten. 4.9.8c-8: an Deck (und beim Entern) bleiben die Segel voll sichtbar; nur ein Tuch, das wirklich
+   * zwischen Kamera und Figur hängt, blendet weich auf `SAIL_SIGHT.ghost` ab (`updateSailSight` je Bild). `all` = alle Tücher (Draufsicht
+   * am Steuer, dort verdecken sie das ganze Deck).
+   */
+  private setSailFade(ship: Ship, fade: boolean, all = false) {
     if (ship === this.ship) this.sailFaded = fade;
-    for (const s of ship.model.sails) {
-      const m = s.material as { transparent: boolean; opacity: number; depthWrite: boolean; needsUpdate: boolean };
-      m.transparent = fade;
-      m.opacity = fade ? 0.12 : 1;
-      m.depthWrite = !fade;
-      m.needsUpdate = true;
+    if (fade) this.sailSight.set(ship, all); else this.sailSight.delete(ship);
+    if (!fade) for (const s of ship.model.sails) this.sailOpacity(s, 1);
+    else if (all) for (const s of ship.model.sails) this.sailOpacity(s, SAIL_SIGHT.ghost);
+  }
+
+  /**
+   * Deckkraft eines Segels; `transparent` wechselt nur an der Schwelle (sonst jedes Bild ein `needsUpdate`).
+   * 4.9.8c-8: ein durchscheinendes Segel schreibt weiter Tiefe – ohne Tiefe hielt die Tiefenunschärfe das Tuch für Himmel und
+   * verschmierte es zu einem dunklen, verwaschenen Kasten (Hafenhimmel); alles dahinter ist zu diesem Zeitpunkt schon gezeichnet.
+   */
+  private sailOpacity(s: Mesh, op: number) {
+    const m = s.material as { transparent: boolean; opacity: number; depthWrite: boolean; needsUpdate: boolean };
+    m.opacity = op;
+    const see = op < 0.995;
+    if (m.transparent !== see) { m.transparent = see; m.depthWrite = true; m.needsUpdate = true; }
+  }
+
+  /**
+   * 4.9.8c-8: je Bild für Schiffe im Sicht-Modus: Strecke Kamera → Kopf der Figur gegen die Segelfläche (lokal: Rechteck sw × sh um
+   * die Segelmitte, Bauch bis `SAIL_SIGHT.depth`); getroffene Tücher blenden ab, freie wieder auf.
+   */
+  private updateSailSight(cam: PerspectiveCamera, frameDt: number) {
+    if (!this.sailSight.size) return;
+    const head = this.focus;
+    const k = Math.min(1, frameDt * SAIL_SIGHT.rate);
+    for (const [ship, all] of this.sailSight) {
+      if (all) continue;
+      for (const s of ship.model.sails) {
+        const sw = (s.userData.sw as number) ?? 4, sh = (s.userData.sh as number) ?? 4;
+        s.updateWorldMatrix(true, false);
+        _sailInv.copy(s.matrixWorld).invert();
+        _sailA.copy(cam.position).applyMatrix4(_sailInv);
+        _sailB.copy(head).applyMatrix4(_sailInv);
+        let hit = false;
+        const d = SAIL_SIGHT.depth;
+        // Strecke gegen die Platte |z| ≤ d schneiden und den Abschnitt gegen das Rechteck prüfen
+        const dz = _sailB.z - _sailA.z;
+        let t0 = 0, t1 = 1;
+        if (Math.abs(dz) < 1e-6) { if (Math.abs(_sailA.z) > d) t1 = -1; }
+        else { const ta = (-d - _sailA.z) / dz, tb = (d - _sailA.z) / dz; t0 = Math.max(0, Math.min(ta, tb)); t1 = Math.min(0.97, Math.max(ta, tb)); }
+        if (t1 > t0) {
+          for (let i = 0; i <= 4 && !hit; i++) {
+            const t = t0 + ((t1 - t0) * i) / 4;
+            const x = _sailA.x + (_sailB.x - _sailA.x) * t, y = _sailA.y + (_sailB.y - _sailA.y) * t;
+            hit = Math.abs(x) < sw * 0.5 && Math.abs(y) < sh * 0.5;
+          }
+        }
+        const cur = (s.material as { opacity: number }).opacity;
+        const want = hit ? SAIL_SIGHT.ghost : 1;
+        const next = Math.abs(want - cur) < 0.01 ? want : cur + (want - cur) * k;
+        if (next !== cur) this.sailOpacity(s, next);
+      }
     }
   }
 
@@ -7801,12 +7858,11 @@ export class SeaWorld {
         const top = deckHeight(d, x, z);
         if (top === -Infinity) continue;
         if (y > top - 0.9 && y < top + 0.1) return true;
-        // Brüstung an den Längsseiten
-        const dx = x - d.x, dz = z - d.z, c = Math.cos(d.yaw), s = Math.sin(d.yaw);
-        if (Math.abs(dx * c - dz * s) > d.hw - 0.35 && y < top + 1.05 && y > top - 0.9) return true;
+        // 4.9.8c-8: die Brüstung an den Längsseiten zählt nicht mehr (Geländer, Kamera-Whitelist)
       }
     }
-    for (const p of this.camPiers) { if (y > p.y - 0.6 && y < p.y + 0.05 && this.inPier(p, x, z)) return true; }
+    // 4.9.8c-8: Stege (Planken, Pfosten, Kanten-Unterseiten) sind nie fest für die Kamera – sie hält sich über `camFloor` über dem Steg und
+    // gleitet an ihm entlang, statt an die Figur heranzustoßen
     // Großinsel: Decken über Arkaden und Innenräumen
     if (this.town?.solid && this.town.solid(x - this.town.def.x, y, z - this.town.def.z)) return true;
     for (const b of this.camBlockers) {
@@ -7841,8 +7897,7 @@ export class SeaWorld {
           if (lo && st && Math.abs(L.lx - st.x) < st.w / 2 + 0.25 && L.lz > st.zBot - 0.2 && L.lz < st.zTop + 0.2) {
             const k = Math.max(0, Math.min(1, (L.lz - st.zBot) / (st.zTop - st.zBot))), line = lo.drop * (1 - k);
             if (L.ly < line + 0.35) return true;
-            // Handläufe beidseits (Oberkante 0,9 m über der Lauflinie, Rohr 3,5 cm, Pfosten darunter): ein Band mit 16 cm Abstand davor und darüber ist fest
-            if (Math.abs(L.lx - st.x) > st.w / 2 - 0.16 && L.ly < line + 1.1) return true;
+            // 4.9.8c-8: Handläufe zählen nicht (Kamera-Whitelist)
           }
           continue;
         }
@@ -7864,12 +7919,7 @@ export class SeaWorld {
       if (mine) {
         // eigenes Schiff: 16 cm über den Planken frei halten (Ecken der Nahebene); der Lukenschacht über der Treppe ist frei bis 35 cm über der Lauflinie
         const lo = own.lowerDeck, st = lo?.stair;
-        // Niedergangsluke: Schachtwände und Geländer beidseits (x ±(w/2 + 6 cm), bis 1,04 m über Deck) und an der Achterkante, mit 21 cm Abstand
-        if (lo && st && rel > lo.ceil && rel < 1.2) {
-          const hx = st.w / 2 + 0.06, adx = Math.abs(lx - st.x);
-          if (adx > hx - 0.21 && adx < hx + 0.21 && lz > st.zBot - 0.3 && lz < st.zTop + 0.15) return true;
-          if (adx < hx + 0.21 && Math.abs(lz - (st.zBot - 0.06)) < 0.21) return true;
-        }
+        // 4.9.8c-8: Geländer der Niedergangsluke zählt nicht mehr (Kamera-Whitelist: nur Rumpf, Decks, Kastelle, Kajütenwände)
         if (lo && st && rel < 0.16 && Math.abs(lx - st.x) < st.w / 2 - 0.16 && lz > st.zBot + 0.16 && lz < st.zTop - 0.16) {
           const line = lo.drop * (1 - Math.max(0, Math.min(1, (lz - st.zBot) / (st.zTop - st.zBot))));
           if (rel < Math.max(line + 0.35, lo.ceil)) return true;
@@ -7889,13 +7939,8 @@ export class SeaWorld {
       }
       // Achterdeck; auf dem eigenen Schiff mit 16 cm Abstand darüber (Ecken der Nahebene), außer in der Kajüte (Dach ausgeblendet)
       if (q && !cabFree && lz >= q.z0 - 0.3 && lz <= q.z1 && rel < q.top + (mine && this.camDeckZone !== 2 ? 0.16 : 0) && rel > 0) return true;
-      // 4.9.8c-2: Brustwehr an der Vorderkante des Achterdecks (Gold-Master): die Kamera strich sonst 2 mm am Handlauf entlang
-      if (q && !cabFree && s.model.gm && lz >= q.z1 - 0.3 && lz <= q.z1 + 0.15 && rel >= q.top - 0.05 && rel < q.top + 1.15) return true;
-      // Masten (4.7A): die Fußkamera rückt an ihnen vorbei heran, statt in ihnen zu stecken (Lauf über das Deck des Flaggschiffs)
-      if (rel > 0 && s.model.masts.length) {
-        const mr = Math.max(0.35, s.cls.W * 0.045) + 0.3;
-        if (Math.abs(lx) < mr) for (const m of s.model.masts) if (Math.abs(lz - m.z) < mr) return true;
-      }
+      // 4.9.8c-8 Kamera-Whitelist: Brustwehr/Geländer, Masten, Rahen, Takelage, Laternen, Kanonen, Fässer und Figuren sind NIE fest – nur
+      // Rumpf, Decks, Kastelle und Kajütenwände (vorher stieß die Kamera an jedem Mast und Handlauf ruckartig an die Figur heran)
     }
     return false;
   }
@@ -8063,6 +8108,9 @@ export class SeaWorld {
   render(alpha: number, frameDt: number, inMenu: boolean) {
     // 4.9.8c-2: Fern-Stufe der Gold-Master-Schiffe nach der Kamera des letzten Bildes
     Ship.viewX = this.camera.position.x; Ship.viewZ = this.camera.position.z;
+    // 4.9.8c-8: Lage der Spielfigur für die Nah-Deckelung der Schiffslichter (nie weiß ausgebrannte Haut am Steuer)
+    if (this.player && (this.mode === 'foot' || this.ownDeck)) { const fp = this.player.holder.position; Ship.figX = fp.x; Ship.figY = fp.y + 1.2; Ship.figZ = fp.z; }
+    else Ship.figX = NaN;
     if (this.yardShip?.gmStale) this.yardShip.rebuildShipMesh();
     // Titelbild: die Regie fährt das Schiff (in Echtzeit je Bild, nicht in den 60-Hz-Schritten: auch auf schnellen Bildschirmen ruckelfrei)
     if (inMenu) {
@@ -8370,7 +8418,9 @@ export class SeaWorld {
       const tw = this.town, inRoom = (!!tw?.room && tw.room(px - tw.def.x, py, pz - tw.def.z)) || (!!rdg && rd.zone === 3) || inCab;
       const roomK = this.roomK.step(inRoom ? 1 : 0, INTERIOR_CAM.rate * 2.5, frameDt);
       this.camRoom = roomK > 0.5;
-      const fPitch0 = inCab ? Math.max(this.footPitch, 0.95) : Math.max(rig.pitchMin * (1 - sky), this.footPitch + (0.1 - this.footPitch) * sky);
+      // 4.9.8c-8: Innenräume (Kajüte, Unterdeck, Häuser) mit flachem Schulterblick statt Vogelperspektive – Neigung höchstens `INTERIOR_CAM.pitchMax`
+      const fPitchA = Math.max(rig.pitchMin * (1 - sky), this.footPitch + (0.1 - this.footPitch) * sky);
+      const fPitch0 = fPitchA + (Math.min(fPitchA, INTERIOR_CAM.pitchMax) - fPitchA) * this.roomK.value;
       const fPitch = kf ? fPitch0 + (0.06 - fPitch0) * Math.min(1, kf.lowK) * 0.7 : fPitch0;
       const cp = Math.cos(fPitch);
       // Zielerfassung: Kamera rückt mit wachsendem Abstand zum Ziel zurück und blickt ein Stück zu ihm hin (Figur und Ziel im Bild)
@@ -8383,8 +8433,8 @@ export class SeaWorld {
       // Fokus-Puls (Parade, Finisher): kurz näher heran
       const distF = dist * this.focusPulse.distK * (kf ? 1 - 0.16 * Math.min(1, kf.lowK) : 1);
       // Schulter rechts (in der Kajüte und beim Blick zum Himmel mittig), Seitwinkel im Deckgefecht
-      const sideK = inCab ? 0 : (rig.side + (INTERIOR_CAM.side - rig.side) * roomK) * (1 - sky), camYaw = this.footYaw + (inCab ? 0 : rig.yawOffset);
-      const rx = -Math.cos(this.footYaw) * sideK, rz = Math.sin(this.footYaw) * sideK, hgt = inCab ? 1.4 : rig.height + (INTERIOR_CAM.height - rig.height) * roomK;
+      const sideK = (rig.side + (INTERIOR_CAM.side - rig.side) * roomK) * (1 - sky), camYaw = this.footYaw + (inCab ? 0 : rig.yawOffset);
+      const rx = -Math.cos(this.footYaw) * sideK, rz = Math.sin(this.footYaw) * sideK, hgt = rig.height + (INTERIOR_CAM.height - rig.height) * roomK;
       // 4.9.8c-7: Höhe des Drehpunkts weich (Treppen, Gangways, Schwellen) – nur die eigene Höhenänderung der Figur, die des Decks nicht
       let ownDy = py - this.pivotPrevY;
       if (rdg && drawM && this.riderPrevDeck === rdg && Number.isFinite(this.pivotPrevY)) {
@@ -8446,7 +8496,7 @@ export class SeaWorld {
         if (dl > 0.5) { const w = kf.whipK * Math.min(3.2, dl * 0.35) / dl; wx = dx * w; wz = dz * w; }
       }
       // 4.9.6c: Blickpunkt auf Brust-/Schulterhöhe (leicht zum Horizont statt steil herab), mit dem Schritt-Impuls verschoben (keine Nickbewegung)
-      cam.lookAt(px + this.lockDX * shift + Math.sin(this.footYaw) * sky * 4 + wx + rx, pyC + (inCab ? 1.3 : FOOT_CAM.lookY) + (hgt - 1.3) * 0.6 + sky * 3.2 + rig.bobY, pz + this.lockDZ * shift + Math.cos(this.footYaw) * sky * 4 + wz + rz);
+      cam.lookAt(px + this.lockDX * shift + Math.sin(this.footYaw) * sky * 4 + wx + rx, pyC + FOOT_CAM.lookY + (hgt - 1.3) * 0.6 + sky * 3.2 + rig.bobY, pz + this.lockDZ * shift + Math.cos(this.footYaw) * sky * 4 + wz + rz);
       // Sprint-Roll (Nahkampf, Erkundung): die Kamera neigt sich in Sprint, Kurve und Ausweichrolle
       if (Math.abs(rig.roll) > 1e-4 && !inCab) cam.rotateZ(rig.roll);
       this.focus.set(px, py + 1, pz);
@@ -8492,7 +8542,7 @@ export class SeaWorld {
       const R = this.camR * (1 + 0.12 * tk) * (ks ? 1 - 0.14 * Math.min(1, ks.lowK) : 1);
       // in der Draufsicht verdecken die Segel das Deck: durchsichtig
       const wantFade = tk > 0.5;
-      if (wantFade !== this.sailFaded) this.setSailFade(this.ship, wantFade);
+      if (wantFade !== this.sailFaded) this.setSailFade(this.ship, wantFade, true);
       // Dünung: der Drehpunkt hebt und senkt sich langsam und begrenzt mit dem Wasser am Schiff (verträglich gegen Reisekrankheit)
       // 4.93A-Fix: Steuerrad-Kommando – der Drehpunkt rückt weich (0,35 s) auf das erhöhte Achterdeck (achtern, Kastellhöhe), Sichtfeld 62°
       const rig = this.camRig, HS = CAM_STAGES.helm;
@@ -8556,6 +8606,8 @@ export class SeaWorld {
       this.cataclysm.update(frameDt * gameK, frameDt);
     }
     this.stormGradeFrame(frameDt, inMenu);
+    // 4.9.8c-8: Segel nur blass, wenn sie wirklich zwischen Kamera und Figur hängen
+    if (!inMenu) this.updateSailSight(cam, frameDt);
     // 4.6G: Aura der Endgame-Ausrüstung (Teilchen über die Effekt-Schmiede, im Kampf stärker) und Glanz der Energie-Säume
     {
       const fightK = this.foot?.combatK ?? 0;

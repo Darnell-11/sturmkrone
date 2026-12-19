@@ -152,6 +152,13 @@ export interface ShipCosmetic {
    * Bugspriet-Spitze; setzt `buildShip`
    */
   tips: Object3D[];
+  /**
+   * 4.9.8c-8: Ganz-Schiff-Effekte – Mündungen der offenen, besetzten Stückpforten (nur dort steht ein Geschütz), Anker am Unterliek jedes
+   * Segels (Kinder des Segels: folgen Reffen, Wind und Mastbruch) und die Bugwelle (Vorsteven an der Wasserlinie); setzt `buildShip`
+   */
+  muzzles: Object3D[];
+  feet: Object3D[];
+  bowWave: Object3D | null;
   /** ausgeblendete Bug-Volute (bleibt aus, auch bei Nah/Fern-Wechsel und Werft-Vorschau) */
   volutes: Mesh[];
 }
@@ -284,7 +291,7 @@ export function fitCosmetics(
 ): ShipCosmetic {
   // eigenes Schiff: `look` ist schon nach `own` gefiltert (sonst NO_COSMETICS); Mitspieler: die zugeteilte Auswahl (`peer`, siehe peerCosmetics.ts)
   const plan = peer ? planCosmetics(klasse, look, false, core, F.props, null) : planCosmetics(klasse, look, hero, core, F.props);
-  const out: ShipCosmetic = { plan, fig: null, eyes: [], maw: null, carriers: [], tips: [], volutes: [] };
+  const out: ShipCosmetic = { plan, fig: null, eyes: [], maw: null, carriers: [], tips: [], muzzles: [], feet: [], bowWave: null, volutes: [] };
   const ck = peer ? peerPropKey : (id: string) => id;
   const req = [...core, ...cosmeticKeys(plan, peer)];
   if (req.length) void ensureGmProps(klasse, req, plan.forceHigh);

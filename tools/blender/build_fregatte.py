@@ -659,6 +659,12 @@ def do_export():
     audit_dir = out_dir
     with open(os.path.join(audit_dir, 'mount_audit.json'), 'w', encoding='utf-8') as f:
         json.dump({'points': [[k, None if v is None else round(v * 1000, 2)] for k, v in res], 'bad': [k for k, _ in bad]}, f, indent=1)
+    # 4.9.8c-8: Ergebnis der Baustein-Prüfung in die Befestigungsdaten (das Spiel liest es nicht; der Test prüft es)
+    _mp = [v for k, v in res if k.startswith('modul_')]
+    m['moduleAudit'] = {'n': len(_mp), 'bad': [k for k, _ in bad if k.startswith('modul_')],
+                        'maxGapMm': round(max([0.0] + [v for v in _mp if v is not None]) * 1000, 2)}
+    with open(MOUNTS_JSON, 'w', encoding='utf-8') as f:
+        json.dump(m, f, indent=1)
     objs = [body, ob_roof, ob_lower, ob_glass, far, col, ob_volute, ob_bobstay] + props + list(ob_evo.values()) + list(ob_rig.values()) + [o for o in C_FIT.objects if o.name.startswith(('lid', 'gate', 'pumpe', 'werkzeug'))]
     for o in objs: remap_materials(o, E)
     for o in objs:

@@ -49,6 +49,13 @@ SPEC = {
     'prop_captain_chart_table': dict(kind='prop',    rotz=0,   size=('x', 1.55), pivot='bottom'),
     'prop_captain_bookshelf':   dict(kind='prop',    rotz=0,   size=('z', 1.82), pivot='back_bottom'),
     'prop_stern_gold_crest_t5': dict(kind='crest',   rotz=0,   size=('x', 2.3),  pivot='back_center'),
+    # 4.9.8c-8: modulare Architektur-Bausteine (InstancedMesh auf allen Klassen). dims = Zielmaße (x, y, z) in Metern (None = proportional),
+    # snap = Achsen, deren Enden exakt auf die Halbmaße gezogen werden (fugenlos aneinander), flat = Rückseite (+Y) plan, role = feste Rolle
+    'kit_balustrade_ornate':     dict(kind='module', long='x', dims=(1.2, None, 0.95), pivot='bottom', snap='x'),
+    'kit_bulwark_knee_carved':   dict(kind='module', dims=(None, None, 0.95), pivot='back_bottom', flat=True),
+    'kit_gold_filigree_trim_t5': dict(kind='module', long='x', dims=(1.0, 0.045, None), pivot='back_center', snap='x', flat=True, role='gold', rough=0.26),
+    'kit_rope_coil_rigging':     dict(kind='module', dims=(0.8, None, None), pivot='bottom'),
+    'kit_deck_grating_ornate':   dict(kind='module', long='x', dims=(1.0, 1.0, 0.08), pivot='bottom', snap='xy'),
 }
 
 
@@ -116,7 +123,38 @@ def barrel_axis(v):
     return float((m[:, 2].min() + m[:, 2].max()) / 2), float(y0), m
 
 
+def normalize_module(ob, sp):
+    """4.9.8c-8: Baustein gerade ausrichten, auf Zielmaße bringen, Enden bündig schneiden, Rückseite plan"""
+    v = verts_np(ob); lo, hi = v.min(0), v.max(0)
+    if sp.get('long') == 'x' and (hi[1] - lo[1]) > (hi[0] - lo[0]):
+        transform(ob, Matrix.Rotation(math.radians(90), 4, 'Z'))
+    if sp.get('flat'):
+        # die planere Seite (mehr Ecken innerhalb 1 % der Tiefe an der Außenebene) wird die Rückseite +Y
+        v = verts_np(ob); lo, hi = v.min(0), v.max(0); d = (hi[1] - lo[1]) * 0.012 + 1e-5
+        if (v[:, 1] < lo[1] + d).sum() > (v[:, 1] > hi[1] - d).sum():
+            transform(ob, Matrix.Rotation(math.pi, 4, 'Z'))
+    v = verts_np(ob); lo, hi = v.min(0), v.max(0); ext = hi - lo
+    dims = sp['dims']; ref = next((dims[i] / ext[i] for i in (0, 2, 1) if dims[i]), 1.0)
+    k = [dims[i] / ext[i] if dims[i] else ref for i in range(3)]
+    transform(ob, Matrix.Diagonal((k[0], k[1], k[2], 1.0)))
+    v = verts_np(ob); lo, hi = v.min(0), v.max(0); c = (lo + hi) / 2
+    p = sp['pivot']
+    t = {'bottom': (-c[0], -c[1], -lo[2]), 'back_bottom': (-c[0], -hi[1], -lo[2]), 'back_center': (-c[0], -hi[1], -c[2])}[p]
+    transform(ob, Matrix.Translation(Vector(t)))
+    me = ob.data
+    v = verts_np(ob); lo, hi = v.min(0), v.max(0)
+    eps = 0.012
+    for ax in sp.get('snap', ''):
+        i = 'xyz'.index(ax); half = (hi[i] - lo[i]) / 2; mid = (hi[i] + lo[i]) / 2
+        v[:, i] = np.where(v[:, i] > mid + half - eps, mid + half, v[:, i]); v[:, i] = np.where(v[:, i] < mid - half + eps, mid - half, v[:, i])
+    if sp.get('flat'):
+        v[:, 1] = np.where(v[:, 1] > hi[1] - eps * 0.5, hi[1], v[:, 1])
+    me.vertices.foreach_set('co', v.ravel()); me.update()
+    return float(k[0])
+
+
 def normalize(ob, sp):
+    if sp['kind'] == 'module': return normalize_module(ob, sp)
     transform(ob, Matrix.Rotation(math.radians(sp['rotz']), 4, 'Z'))
     v = verts_np(ob)
     lo, hi = v.min(0), v.max(0)
@@ -222,6 +260,7 @@ def classify(ob, sp, alb, mr):
             mk = (ar * (metal[P] >= 0.5)).sum() / aw
             msat = (ar * sat[P]).sum() / aw; mval = (ar * val[P]).sum() / aw
             r = ('gold' if yk > 0.5 else 'iron') if mk > 0.5 else ('iron' if msat < 0.12 and mval < 0.3 else 'wood')
+        if sp.get('role'): r = sp['role']
         for i in part: roles[i] = r
     for i in np.nonzero(flame)[0]: roles[int(i)] = 'flame'
     return roles, rough, area
@@ -277,6 +316,7 @@ def assign_roles(ob, name, roles, rough, area, alb, orm, nrm, sp):
         if not sel.any(): continue
         mean = float((rough[sel] * area[sel]).sum() / max(1e-9, area[sel].sum()))
         metal, target = ROLE[r]
+        if sp.get('rough') and r == sp.get('role'): target = sp['rough']
         k = max(0.35, min(2.5, target / max(0.05, mean)))
         if r == 'gold' and sp.get('bronze'): k = max(0.35, min(2.5, 0.37 / max(0.05, mean)))
         mats[r] = (pbr_material('pm_' + r, alb, orm, nrm, metal, k), mean, k)

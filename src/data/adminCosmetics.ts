@@ -68,7 +68,11 @@ export function withBranch(evo: ShipEvolution, branch: EvoBranch, tier: number):
 export const evoLabel = (e: ShipEvolution): string => EVO_BRANCHES.map((b) => e[BRANCH_FIELD[b]]).join('/');
 
 /** Die sieben Schiffsklassen des Admin-Menüs (Index = Klasse im Spielstand): Schaluppe … Leviathan */
-export const ADMIN_SHIP_CLASSES: readonly { tier: number; id: string; name: string }[] = SHIP_CLASSES.map((c, tier) => ({ tier, id: c.id, name: c.n }));
+// 4.9.8c-8: jede Klasse genau einmal (nach Kennung entdoppelt, erste Stelle zählt) und höchstens sieben Einträge
+export const ADMIN_SHIP_CLASSES: readonly { tier: number; id: string; name: string }[] = SHIP_CLASSES
+  .map((c, tier) => ({ tier, id: c.id, name: c.n }))
+  .filter((k, i, all) => all.findIndex((o) => o.id === k.id || o.name === k.name) === i)
+  .slice(0, 7);
 
 /** Zeit (Spielstunden 0 … 24) der Knöpfe „Tag“ und „Nacht“ */
 export const ADMIN_TIME = { tag: 12, nacht: 0 } as const;

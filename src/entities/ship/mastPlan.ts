@@ -105,6 +105,17 @@ export function mastPoint(m: Pick<MastSpec, 'D' | 'z' | 'rake'>, y: number, z: n
 /** Fußpunkt eines Unterstags am Mast davor (Anteil zwischen Deck und Mars): flach genug, dass es vor dem gebauschten Untersegel bleibt */
 export const STAY_FOOT = 0.45;
 
+/**
+ * 4.9.8c-8: Taudurchmesser in Metern je Art (kleinstes Schiff … Leviathan): laufendes Gut 1,8 – 3,0 cm, Wanten/Pardunen 3,0 – 4,2 cm,
+ * schwere Stage 4,8 – 6,5 cm (vorher bis 18 cm: „Ofenrohre“)
+ */
+export const ROPE_DIA = { run: [0.018, 0.03], shroud: [0.03, 0.042], stay: [0.048, 0.065] } as const;
+/** Halbmesser eines Taus der Art `kind` bei Schiffsmaßstab `sc` (= L / 15) */
+export function ropeRadius(kind: keyof typeof ROPE_DIA, sc: number): number {
+  const k = Math.min(1, Math.max(0, (sc - 0.8) / 3.2)), [a, b] = ROPE_DIA[kind];
+  return (a + (b - a) * k) / 2;
+}
+
 /** Stage (Schiffsraum, x = 0): von einem Mast nach vorn hinunter */
 export interface StaySpec { id: string; a: [number, number]; b: [number, number]; r: number }
 
@@ -115,7 +126,8 @@ export interface StaySpec { id: string; a: [number, number]; b: [number, number]
  */
 export function stayPlan(masts: readonly MastSpec[], bow: { stayB: [number, number]; cap: [number, number]; jibTip: [number, number] } | null, sc: number): StaySpec[] {
   const out: StaySpec[] = [];
-  const rr = 0.025 + 0.006 * Math.min(4, sc);
+  // 4.9.8c-8: echte Taudicken (Halbmesser = Durchmesser / 2): Unter- und Vorstag schweres Stag, Marsstag Want-Stärke, Bramstag laufendes Gut
+  const heavy = ropeRadius('stay', sc), rr = ropeRadius('shroud', sc), light = ropeRadius('run', sc);
   for (let i = 0; i < masts.length; i++) {
     const m = masts[i];
     // Stag-Kragen: Unterstage treten unter dem Mars nach vorn aus (über den Mars hinweg schnitten sie seine Vorderkante)
@@ -124,16 +136,16 @@ export function stayPlan(masts: readonly MastSpec[], bow: { stayB: [number, numb
     const tgHead = mastPoint(m, m.yards[2].y + 0.55, m.tg.z + m.tg.r0 * 0.8);
     if (i === 0) {
       if (!bow) continue;
-      out.push({ id: `stag${i}_vor`, a: head, b: bow.stayB, r: rr * 1.3 });
+      out.push({ id: `stag${i}_vor`, a: head, b: bow.stayB, r: heavy });
       out.push({ id: `stag${i}_mars`, a: tmHead, b: bow.cap, r: rr });
-      out.push({ id: `stag${i}_bram`, a: tgHead, b: bow.jibTip, r: rr * 0.8 });
+      out.push({ id: `stag${i}_bram`, a: tgHead, b: bow.jibTip, r: light });
       continue;
     }
     const f = masts[i - 1];
     // Großstag zum Mast davor knapp über Deck (über der Nagelbank), Marsstag zum Mars, Bramstag zur Saling
-    out.push({ id: `stag${i}_unter`, a: head, b: mastPoint(f, f.D + STAY_FOOT * (f.topY - f.D), f.z - f.rDeck - 0.04), r: rr * 1.3 });
+    out.push({ id: `stag${i}_unter`, a: head, b: mastPoint(f, f.D + STAY_FOOT * (f.topY - f.D), f.z - f.rDeck - 0.04), r: heavy });
     out.push({ id: `stag${i}_mars`, a: tmHead, b: mastPoint(f, f.topY + 0.14, f.topZ - f.topHz - 0.06), r: rr });
-    out.push({ id: `stag${i}_bram`, a: tgHead, b: mastPoint(f, f.ctY - 0.1, f.tm.z - f.tm.r1 - 0.03), r: rr * 0.8 });
+    out.push({ id: `stag${i}_bram`, a: tgHead, b: mastPoint(f, f.ctY - 0.1, f.tm.z - f.tm.r1 - 0.03), r: light });
   }
   return out;
 }

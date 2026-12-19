@@ -393,9 +393,9 @@ describe('Flotte 4.9.8c-5 – Dateien, Kit und Speicher-Deckel', () => {
     }
   });
 
-  it('jede Klasse passt mit dem Kit unter den Deckel (Hoch 120 MB, Ultra 350 MB; Kit gemessen 98,2 / 315,3 MB)', () => {
+  it('jede Klasse passt mit dem Kit unter den Deckel (Hoch 115 MB, Ultra 335 MB; Kit gemessen 4.9.8c-8)', () => {
     // Schätzung wie `loadAsset`: Lage 12 + Normale 6 (Int16) + UV 8 + Schattierung 4 + Farb-Spur eines Anstrichs 12 Byte je Ecke, Index 2 bzw. 4 Byte
-    const KIT_MB = { high: 98.2, ultra: 315.3 };
+    const KIT_MB = { high: 85.4, ultra: 302.8 };
     for (const id of GOLD_MASTER_IDS) {
       const b = readFileSync(`public/assets/ships/${id}/${id}.glb`);
       const j = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')) as { meshes: { primitives: { attributes: Record<string, number>; indices?: number }[] }[]; accessors: { count: number }[] };
@@ -410,10 +410,10 @@ describe('Flotte 4.9.8c-5 – Dateien, Kit und Speicher-Deckel', () => {
     }
   });
 
-  it('höchstens drei Klassen im Speicher, Deckel Ultra 350 MB und Hoch 120 MB je Klasse (Klasse + Kit)', () => {
+  it('höchstens drei Klassen im Speicher, Deckel Ultra 335 MB und Hoch 115 MB je Klasse (Klasse + Kit)', () => {
     expect(SHIP_POOL.maxClasses).toBe(3);
-    expect(SHIP_POOL.capMb.ultra).toBeLessThanOrEqual(350);
-    expect(SHIP_POOL.capMb.high).toBeLessThanOrEqual(120);
+    expect(SHIP_POOL.capMb.ultra).toBeLessThanOrEqual(335);
+    expect(SHIP_POOL.capMb.high).toBeLessThanOrEqual(115);
   });
 
   it('Gold-Master-Schiffe tragen keine Standard-Galionsfigur (Sockel frei für Beute-Figuren, Etappe 7)', () => {

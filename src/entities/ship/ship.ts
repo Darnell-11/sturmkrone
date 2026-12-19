@@ -45,7 +45,9 @@ const _motion: Motion = { x: 0, z: 0, heading: 0, speed: 0, course: 0, turnInput
 const _motionP: MotionParams = { L: 0, turnMult: 1, turnK: 1, perfTurn: 1, perfAccel: 1, accelK: 1 };
 
 /** 4.9.8c-6: Zustand für den Effekt-Rig (ein Objekt für alle Schiffe, je Bild neu gefüllt) */
-const _fxSt: ShipFxState = { heading: 0, speed: 0, sinkT: 0, storm: 0, dt: 0, visible: true, camX: NaN, camZ: NaN };
+const _fxSt: ShipFxState = { heading: 0, speed: 0, sinkT: 0, storm: 0, dt: 0, visible: true, camX: NaN, camZ: NaN, sail: 0 };
+/** 4.9.8c-8: Effektfarbe für das Tuch-Leuchten (wiederverwendet) */
+const _fxTint = new Color();
 
 export interface SeaEnv {
   heightAt(x: number, z: number): number;
@@ -83,6 +85,10 @@ const _seaQuat = new Quaternion();
 
 /** 4.9.8c-6: so lange (ms) wartet der Umbau auf das Gold-Master-Modell höchstens auf Kanonen und Möbel, danach kommen sie nach */
 const GM_CORE_WAIT = 3000;
+
+/** 4.9.8c-8: höchste Beleuchtungsstärke eines Schiffslichts an der Spielfigur (Stärke ÷ Abstand^decay) und kleinster Rechenabstand (m) */
+export const SHIP_LIGHT_NEAR = { cap: 3.2, minD: 0.6 } as const;
+const _lightW = new Vector3();
 
 export class Ship {
   /** Kennung dieses Schiffs (Schadens-, Reparatur- und Crew-Absichten sprechen es darüber an) */
@@ -266,6 +272,10 @@ export class Ship {
   /** 4.9.8c-2: Kamera-Lage für die Fern-Stufe der Gold-Master-Schiffe (setzt `SeaWorld.render` je Bild; NaN = immer nah) */
   static viewX = NaN;
   static viewZ = NaN;
+  /** 4.9.8c-8: Lage der Spielfigur (Brusthöhe; NaN = keine) für `SHIP_LIGHT_NEAR` */
+  static figX = NaN;
+  static figY = 0;
+  static figZ = 0;
   static modelKey(clsId: string, look: ShipLook, hero: boolean, evo: ShipEvolution): string { return `${clsId}|${peekGoldMaster(clsId) ? "gm" : ""}|${hero ? 1 : 0}|${JSON.stringify(look)}|${JSON.stringify(evo)}`; }
   /** Modell für einen späteren Umbau bereitlegen (ein älteres wird freigegeben) */
   static keepSpare(key: string, model: ShipModel) { if (Ship.spare && Ship.spare.model !== model) disposeObject(Ship.spare.model.group); Ship.spare = { key, model }; }
@@ -1045,6 +1055,8 @@ export class Ship {
     const wind = env.windStrength;
     const gust = 0.5 + 0.5 * Math.sin(env.time * 0.9 + this.x * 0.01);
     this.ripple += frameDt * (2.2 + wind * 3.5);
+    // 4.9.8c-8: Schiffs-Effekt im Tuch (Emissive-Zusatz, kein neues Programm): gerafft leise, gesetzt kräftiger
+    const fxGlow = this.fxRig ? this.fxRig.sailTint(_fxTint) : 0;
     for (const s of this.model.sails) {
       s.scale.set(1, Math.max(0.15, k), 0.6 + k * 0.5 + Math.sin(env.time * 2 + s.position.y) * 0.05);
       // Windbiegung: Bauch, Wellen und Kantenflattern laufen im Vertex-Shader (render/flags.ts, sailMaterial); hier nur die Uniforms
@@ -1061,6 +1073,7 @@ export class Ship {
         const facing = Math.abs((sd.x * fx + sd.z * fz) / hl);
         const sss = (env.sunVis ?? 0) * (0.1 + 0.42 * facing) * (1.15 - Math.min(1, Math.abs(sd.y)) * 0.6);
         m.emissive.copy(m.color).multiplyScalar(sss).lerp(_sc.setRGB(1, 0.62, 0.3), 0.18 * sss);
+        if (fxGlow > 0) { m.emissive.r += _fxTint.r * fxGlow; m.emissive.g += _fxTint.g * fxGlow; m.emissive.b += _fxTint.b * fxGlow; }
       }
     }
     // Flaggen: scheinbarer Wind (Wetter-Wind minus Fahrtwind) streckt das Tuch und schwenkt es um den Mast; im Gegenlicht glüht das Tuch warm
@@ -1085,6 +1098,14 @@ export class Ship {
       // 4.9.8b-Polish: im Orkan brennen die Laternen zu jeder Uhrzeit; die zweite (Mastkorb) hängt dann als Buglaterne vorn
       const nightK = Math.max(clamp01((night - 0.15) / 0.6), ORKAN_SKY.lampOn * fury);
       l.intensity = nightK * (28 + 7 * Math.sin(env.time * 7.3 + i * 2.1) * Math.sin(env.time * 3.1 + i)) * (this.cls.L / 20) * (1 - ORKAN_SKY.shipLamp * fury);
+      // 4.9.8c-8: Nah-Deckelung – die Beleuchtungsstärke an der Spielfigur bleibt unter `SHIP_LIGHT_NEAR.cap` (warm statt weiß ausgebrannt);
+      // die Reichweite übers Deck und auf das Wasser bleibt (nur der Nahbereich um die Laterne wird gedämpft)
+      if (!Number.isNaN(Ship.figX)) {
+        l.getWorldPosition(_lightW);
+        const d = Math.max(SHIP_LIGHT_NEAR.minD, Math.hypot(_lightW.x - Ship.figX, _lightW.y - Ship.figY, _lightW.z - Ship.figZ));
+        const cap = SHIP_LIGHT_NEAR.cap * Math.pow(d, (l as unknown as { decay: number }).decay ?? 1.4);
+        if (l.intensity > cap) l.intensity = cap;
+      }
       const spots = i === 1 ? (l.userData.spots as Vector3[] | undefined) : undefined;
       if (spots?.length && !Number.isNaN(Ship.viewX)) {
         // 4.9.8c-4: das zweite Licht steht in der Deck- oder Mast-Laterne, die der Kamera am nächsten ist (Wechsel erst 2 m näher, weich gleitend)
@@ -1110,7 +1131,7 @@ export class Ship {
     if (this.fxRig) {
       const st = _fxSt;
       st.heading = h; st.speed = this.speed; st.sinkT = this.sinking; st.storm = Math.max(fury, (env.storm ?? 0) * 0.6); st.dt = frameDt;
-      st.visible = !this.previewHidden && g.visible; st.camX = Ship.viewX; st.camZ = Ship.viewZ;
+      st.visible = !this.previewHidden && g.visible; st.camX = Ship.viewX; st.camZ = Ship.viewZ; st.sail = this.sinking > 0 ? 0 : this.sim.sailSet;
       this.fxRig.update(st);
     }
     // Flagge: weht im Vertex-Shader (render/flags.ts), hier nichts zu tun

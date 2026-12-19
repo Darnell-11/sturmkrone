@@ -21,7 +21,8 @@ export const GM_STAGE_ZONES: readonly { gold: Rgb; ochre: Rgb; iron: Rgb; copper
   // 4: Stahl und Messing – dunkles Messing an Galerie und Pforten
   { gold: [1.85, 1.3, 0.52], ochre: [2.25, 1.42, 0.42], iron: [0.34, 0.35, 0.38], copper: [2.0, 1.1, 0.7], tar: [0.15, 0.13, 0.11], black: [0.1, 0.09, 0.085], wood: [0.82, 0.56, 0.36], deck: [1.22, 0.92, 0.62], cream: [2.55, 2.1, 1.45], frieze: { desat: 0.9, k: 1 } },
   // 5: schwarzes Mahagoni und Gold
-  { gold: [3.2, 2.4, 0.9], ochre: [2.6, 1.7, 0.5], iron: [0.16, 0.16, 0.18], copper: [2.0, 1.1, 0.7], tar: [0.12, 0.1, 0.09], black: [0.08, 0.07, 0.065], wood: [0.7, 0.44, 0.28], deck: [1.15, 0.84, 0.56], cream: [2.5, 2.0, 1.3], frieze: { desat: 1, k: 1 } },
+  // 4.9.8c-8: Stufe 5 mit dunklem Teak-Deck und schwarzem Teer in den Fugen (Deck 1,15 → 0,8; Teer 0,12 → 0,08)
+  { gold: [3.2, 2.4, 0.9], ochre: [2.6, 1.7, 0.5], iron: [0.16, 0.16, 0.18], copper: [2.0, 1.1, 0.7], tar: [0.08, 0.065, 0.055], black: [0.08, 0.07, 0.065], wood: [0.7, 0.44, 0.28], deck: [0.8, 0.54, 0.33], cream: [2.5, 2.0, 1.3], frieze: { desat: 1, k: 1 } },
 ];
 
 /** Ausbau-Teile (Knoten aus Blender) und ab welcher Rumpf-Stufe (bis zu welcher) sie sichtbar sind */

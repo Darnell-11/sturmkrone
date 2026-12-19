@@ -56,7 +56,7 @@ import { hasProp, placeMatrix, PropBatch, propRoles, type PropId } from '../../w
 import { neutralEvolution, type ShipEvolution } from '../../data/shipEvolution';
 import { lowerOpenIndices, pickSwivelZ, shipVisual, tierHullColor } from '../../data/shipVisuals';
 import { gmSailFootMin, quarterZones, sailBulge, sailRoach, yardPlan } from './rigClearance';
-import { mastPoint, royalSail, shroudPlan, type MastSpec } from './mastPlan';
+import { mastPoint, ropeRadius, royalSail, shroudPlan, type MastSpec } from './mastPlan';
 import { addBelt, addBoardedPort, addGunRing, addIronwork, addPatches, addPortLid, addRam, addRustBarrel, addSwivels, type EvoCtx, type SwivelMount } from './shipEvoParts';
 import { deckGates } from '../../world/docking';
 import { holeSockets, lowerDeckFloorOf, lowerDeckLayout, STAIR_RUN, type LowerDeck } from '../../data/shipSockets';
@@ -66,6 +66,8 @@ import { gmBulwarkInner, gmOuterTop, gmRailY, gmUpperX, goldMasterLayout, hasGol
 import { peekGoldMaster, zoneTints } from './goldMasterModel';
 import { GM_LID_OPEN, GM_LOD, lidKey, placeGoldMaster } from './goldMasterShip';
 import { fitCabinProps, fitGoldMaster, gmMounts, type GmFitout } from './gmFitout';
+import { placeModules } from './shipModules';
+import { SHIP_FX } from './shipEffects';
 import { gmOpenPorts } from '../../data/shipEvoLook';
 
 /** Anfang des Vorderkastells als Anteil der halben Länge (t = 2·z / L) */
@@ -247,7 +249,8 @@ const IRON = () => toon({ color: '#4A3326', spec: 0.9, metalness: 0.85, roughnes
 /** 4.7D: veredelte Oberflächen der Schwarzen Krone (Rezepte aus graphics/pbrMaterialForge.ts) */
 const finishMat = (k: keyof typeof FLAGSHIP_FINISH) => { const f = FLAGSHIP_FINISH[k]; return toon({ color: f.color, spec: f.spec, metalness: f.metalness, roughness: f.roughness, forge: f.forge, ...(f.emissive ? { emissive: f.emissive } : {}) }); };
 const COPPER = () => toon({ color: '#B8683A', spec: 1, metalness: 1, roughness: 0.38, forge: 'kanonenstahl' });
-const ROPE = () => toon({ color: '#3D2F20', roughness: 0.95 });
+// 4.9.8c-8: gedrehtes Hanf-/Teer-Relief aus dem vorhandenen Schmiede-Satz der Griffwicklung (kein neues Programm: Schmiede ist Uniform)
+const ROPE = () => toon({ color: '#3D2F20', roughness: 0.95, forge: 'griffwicklung' });
 /**
  * 4.9.8c-7: Fässer und Kisten an Deck der Gold-Master bündig vor dem Wassergang (Blender `build_main_deck`: Rautenleiste r 7,5 cm, 7 cm vor dem
  * Schanzkleid → reicht 14,5 cm nach innen) mit 0,5 cm Luft; Maße der Welt-Modelle (fass.glb Radius 0,369, kiste.glb halbe Breite 0,53,
@@ -334,7 +337,7 @@ function gmMastFallback(group: Group, hold: Group, m: MastSpec, royals: boolean,
 
 function rope(group: Group, a: Vector3, b: Vector3, r: number, sag: number, segs = 6) {
   const mat = ROPE();
-  const geo = cyl(1, 1, 1, 4);
+  const geo = cyl(1, 1, 1, 6);
   let px = a.x, py = a.y, pz = a.z;
   for (let i = 1; i <= segs; i++) {
     const t = i / segs;
@@ -554,6 +557,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const conKit = gmAsset && gmAsset.mats.gm_wood && gmAsset.mats.gm_gold ? { wood: gmAsset.mats.gm_wood, gold: gmAsset.mats.gm_gold, tints: zoneTints(look, evo.hullTier), hullTier: evo.hullTier } : null;
   const cosmetic: ShipCosmetic | null = gfit && gmp ? fitCosmetics(gfit, c.id, own || peer ? look : NO_COSMETICS, hero, gmCore, group, gmp.near, conKit, peer && !own) : null;
   if (gfit) for (const b of gfit.blockers) block(b.cx, b.cz, b.hx, b.hz);
+  // 4.9.8c-8: Meshy-Bausteine (Geländer, Schanzkleid-Knie, Gräting, Taurollen, Gold-Fries der Stufe 5) als Instanz-Netze der Nah-Stufe
+  if (gmp && gmAsset?.modules) for (const im of placeModules(group, gmAsset.modules, gmMounts(c.id)?.modules, evo.hullTier)) gmp.near.push(im);
   const gold = toon({ color: '#E3B04B', spec: 0.9, forge: 'messing' });
   // Anbauten der Rumpf-Stufe (Flickbretter, Eisenbänder, Panzergürtel, Rammsporn): sitzen über `hullSideX` bündig auf der Bordwand, ohne Blocker und Reling zu berühren
   const evoCtx: EvoCtx = {
@@ -1385,6 +1390,18 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     mastParts.forEach((mp, mi) => { const t = truckOf(mi, mp); const tp = new Object3D(); tp.name = 'fx_tip'; tp.position.set(0, t.y + 0.35, t.z); mp.hold.add(tp); cosmetic.tips.push(tp); });
     const tip = GL ? bow.jib.tip : spr.tip;
     const st = new Object3D(); st.name = 'fx_tip'; st.userData.keep = true; st.position.set(0, tip.y, tip.z); group.add(st); cosmetic.tips.push(st);
+    // 4.9.8c-8: Mündungen nur an offenen, besetzten Pforten (dort stehen Geschütze), höchstens `SHIP_FX.muzzleMax` gleichmäßig verteilt
+    const mz = gfit ? [...gfit.muzzlesL, ...gfit.muzzlesR, ...gfit.bowMuzzles] : [];
+    const nm = Math.min(mz.length, SHIP_FX.muzzleMax);
+    for (let j = 0; j < nm; j++) {
+      const a = new Object3D(); a.name = 'fx_muzzle'; a.position.copy(mz[Math.floor((j * mz.length) / nm)]); group.add(a); cosmetic.muzzles.push(a);
+    }
+    // Unterliek: drei Anker je Segel (Kinder des Segels: Reffen, Bauch und Mastbruch ziehen mit)
+    for (const s of sails) {
+      const sw = (s.userData.sw as number) ?? 4, sh = (s.userData.sh as number) ?? 4;
+      for (const u of SHIP_FX.footAt) { const a = new Object3D(); a.name = 'fx_foot'; a.position.set(u * sw, -sh / 2 + 0.05, 0.12); s.add(a); cosmetic.feet.push(a); }
+    }
+    const bw = new Object3D(); bw.name = 'fx_bow'; bw.position.set(0, 0.35, c.L / 2 - 0.4); group.add(bw); cosmetic.bowWave = bw;
   }
   // Besansegel am Heck (Segel-Stufe 4 – 5): Gaffelsegel mit Baum und Gaffel hinter dem achtersten Mast, über dem Achterdeck (Kopfhöhe frei)
   // 4.9.8c-4 Gold-Master: kein Gaffelsegel (Baum und Tuch hingen 2,6 m über Achterdeck, Treppen und Steuer: Kamera und Kopf darin)
@@ -1425,7 +1442,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const rigging = new LineSegments(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(rig, 3)), new LineBasicMaterial({ color: '#2A1E14' }));
   group.add(rigging);
   // Dicke Taue: Stage zwischen den Masten, Stag zum Bugspriet, Pardunen zum Heck – hängen leicht durch
-  const rp = Math.min(0.05 * Math.max(1, sc * 0.8), 0.09);
+  // 4.9.8c-8: Pardunen in Want-Stärke (vorher 5 – 9 cm Halbmesser)
+  const rp = ropeRadius('shroud', sc);
   const va = new Vector3(), vb = new Vector3();
   // Punkt auf der Mastachse in Höhe D + f·h (Gold-Master: mit Fall)
   const onMast = (v: Vector3, i: number, f: number) => {

@@ -361,13 +361,16 @@ export class WorldEventView {
                 vec2 p = vec2(vSp.x * 28.0, vSp.y * 4.0);
                 float n = wNoise(p + vec2(uTime * 0.05, 0.0)) * 0.6 + wNoise(p * 2.3 - vec2(uTime * 0.08, uTime * 0.02)) * 0.4;
                 float h = vSp.y;
-                // Wolkenkante oben ausgefranst, Seiten weich (keine senkrechten Kanten wie bei einem Kasten)
-                float top = 1.0 - smoothstep(0.35 + 0.35 * n, 0.95, h);
-                float a = smoothstep(0.15, 0.75, n) * top * (0.55 + 0.45 * (1.0 - h)) * smoothstep(0.08, 0.6, vFace);
-                // Regenvorhang im unteren Teil (nur Gewitter: Farbe dunkel)
-                float rain = step(0.6, fract(vSp.x * 220.0 + h * 3.0 - uTime * 1.6)) * (1.0 - smoothstep(0.0, 0.45, h)) * step(diffuseColor.r, 0.5);
+                // 4.9.8c-8: Wolkenkante oben in großen Türmen ausgefranst (eigenes grobes Rauschen längs des Umfangs), Seiten breit weich:
+                // aus der Ferne blieb sonst ein dunkler, oben gerader Zylinder stehen, den die Tiefenunschärfe zu einem Kasten verwischte
+                float tower = wNoise(vec2(vSp.x * 9.0 + uTime * 0.01, 3.7));
+                float top = 1.0 - smoothstep(0.18 + 0.5 * tower * n, 0.82, h);
+                float a = smoothstep(0.2, 0.8, n) * top * (0.5 + 0.5 * (1.0 - h)) * smoothstep(0.15, 0.85, vFace);
+                // Regenvorhang im unteren Teil (nur Gewitter: Farbe dunkel), weiche Schlieren statt harter Einzel-Linien (kein Flimmern in der Ferne)
+                float rs = fract(vSp.x * 70.0 + h * 3.0 - uTime * 1.6);
+                float rain = smoothstep(0.35, 0.6, rs) * (1.0 - smoothstep(0.65, 0.95, rs)) * (1.0 - smoothstep(0.0, 0.4, h)) * step(diffuseColor.r, 0.5);
                 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 1.0), uFlash * 0.6 * step(diffuseColor.r, 0.5));
-                diffuseColor.a *= clamp(a + rain * 0.25, 0.0, 1.0);
+                diffuseColor.a *= clamp(a + rain * 0.14 * smoothstep(0.15, 0.85, vFace), 0.0, 1.0);
               }`);
         };
         const m = new Mesh(g, mat);
@@ -478,11 +481,12 @@ export class WorldEventView {
       m.visible = true;
       m.position.set(c.x, storm ? -4 : -2, c.z);
       m.scale.set(rr, storm ? 430 : 80, rr);
-      mat.color.copy(storm ? STORM_COL : FOG_COL).lerp(host.fogColor, 0.7 * smoothstep(host.fogFar * 0.4, host.fogFar * 2.5, Math.max(0, d - rr)));
+      // 4.9.8c-8: die Gewitterwand nimmt immer einen Teil der Himmelsfarbe an (in der Dämmerung stand sie sonst fast schwarz vor dem Abendhimmel)
+      mat.color.copy(storm ? STORM_COL : FOG_COL).lerp(host.fogColor, (storm ? 0.15 : 0) + (storm ? 0.6 : 0.7) * smoothstep(host.fogFar * 0.4, host.fogFar * 2.5, Math.max(0, d - rr)));
       // Ein- und Ausblenden mit der Zelle; von innen verschwindet die Wand (dann zeigt das Wetter selbst Nebel und Regen)
       const life = c.bossEventId ? Math.min(1, c.age / 60) : clamp01(Math.min(c.age, c.life - c.age) / 60);
       const inside = smoothstep(rr * 0.85, rr * 1.25, d);
-      mat.opacity = (storm ? 0.85 : 0.75) * life * inside * (1 - smoothstep(DIRECTOR.beaconRange * 0.8, DIRECTOR.beaconRange, d - c.r));
+      mat.opacity = (storm ? 0.72 : 0.75) * life * inside * (1 - smoothstep(DIRECTOR.beaconRange * 0.8, DIRECTOR.beaconRange, d - c.r));
     }
     for (let i = nVortex; i < MAX_VORTEX; i++) this.vortices[i].visible = false;
     for (let i = nWall; i < MAX_WALLS; i++) this.walls[i].visible = false;

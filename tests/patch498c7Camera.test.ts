@@ -65,7 +65,8 @@ describe('4.9.8c-7 Kamera · entkoppeltes Laufen', () => {
     expect(world).toMatch(/ownDy = a\.y - this\.pivotPrevY/);
     expect(world).toMatch(/pyC \+ hgt \+ Math\.sin\(fPitch\) \* distF/);
     expect(world).toMatch(/this\.camAnchor\.set\(px \+ rx \* 0\.5, pyC \+ Math\.min\(hgt, 1\.6\)/);
-    expect(world).toMatch(/cam\.lookAt\([^\n]*pyC \+ \(inCab \? 1\.3 : FOOT_CAM\.lookY\)/);
+    // 4.9.8c-8: auch in der Kajüte auf Augenhöhe (flacher Schulterblick)
+    expect(world).toMatch(/cam\.lookAt\([^\n]*pyC \+ FOOT_CAM\.lookY/);
   });
 
   it('an Deck 0 cm Rutschen: die Linse fährt Seitenlage UND Hub des Decks voll mit', () => {
@@ -83,9 +84,9 @@ describe('4.9.8c-7 Kamera · entkoppeltes Laufen', () => {
     expect(INTERIOR_CAM.dist).toBeGreaterThanOrEqual(1.8);
     expect(INTERIOR_CAM.dist).toBeLessThanOrEqual(2.1);
     expect(FOOT_CAM.lookY).toBeGreaterThanOrEqual(1.4);
-    // heran: jeder Sprung über 5 cm sofort
-    expect(FOOT_ARM.jumpIn).toBeLessThanOrEqual(0.05);
-    expect(FOOT_ARM.pullIn).toBeGreaterThanOrEqual(50);
+    // 4.9.8c-8: nie ruckartig heran – erst ein Sprung über 1 m (echte Wand) greift sofort, sonst zieht der Arm gedämpft ein
+    expect(FOOT_ARM.jumpIn).toBeGreaterThanOrEqual(1);
+    expect(FOOT_ARM.pullIn).toBeLessThanOrEqual(20);
     // zurück: kritisch gedämpft, 95 % in 0,25 – 0,30 s ((1 + u)·e^(−u) = 0,05 bei u ≈ 4,74)
     const t95 = 4.744 / FOOT_ARM.easeOut;
     expect(t95).toBeGreaterThanOrEqual(0.25);
@@ -104,9 +105,9 @@ describe('4.9.8c-7 Kamera · entkoppeltes Laufen', () => {
     // vorher war das ganze Kastell fest – mit 5,45 m Kastellhöhe klappte die Kamera auf 0,3 m über die Figur zusammen
     expect(world).toMatch(/cabFree = !!room && lz >= room\.z0 && lz <= room\.z1 && Math\.abs\(lx\) <= room\.half/);
     expect(world).toMatch(/if \(q && !cabFree && lz >= q\.z0 - 0\.3/);
-    expect(world).toMatch(/if \(q && !cabFree && s\.model\.gm/);
-    // innen 2,0 m bei steilem Blick (≥ 0,95 rad) über dem ausgeblendeten Dach: Linse ~2 m vom Kopf, keine Nahblende
-    const pitch = 0.95, d = INTERIOR_CAM.dist, toHead = Math.hypot(d * Math.cos(pitch), 1.4 + d * Math.sin(pitch) - 1.45);
+    // 4.9.8c-8: flacher Schulterblick (Neigung ≤ 0,22 rad) unter dem stehenden Dach: Linse ~2 m vom Kopf, keine Nahblende
+    expect(INTERIOR_CAM.pitchMax).toBeLessThanOrEqual(0.25);
+    const pitch = INTERIOR_CAM.pitchMax, d = INTERIOR_CAM.dist, toHead = Math.hypot(d * Math.cos(pitch), 1.4 + d * Math.sin(pitch) - 1.45);
     expect(toHead).toBeGreaterThanOrEqual(1.8);
     expect(toHead).toBeLessThanOrEqual(2.1);
     expect(cameraNearFade(toHead)).toBe(0);

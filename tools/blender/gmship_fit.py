@@ -397,10 +397,7 @@ def build_rails_and_cleats(mb, iron):
             for k in range(1, n):
                 p = pts[0] + (pts[1] - pts[0]) * (k / n) + V(-sd * 0.0, 0, 0)
                 tube(mb, [p + V(0, -0.13, 0), p + V(0, 0.15, 0)], 0.016, 4, 'wood', Z_WOOD, 'plain')
-        for z in cleat_spots():
-            p = V(sd * (bw_main(z) - 0.05), D + 0.45, z)
-            box(mb, p, 0.04, 0.03, 0.16, 'wood', Z_BLACK, 'plain')
-            box(mb, p + V(-sd * 0.03, 0, 0), 0.03, 0.06, 0.04, 'wood', Z_BLACK, 'plain')
+        # 4.9.8c-8: Klampen-Klötze ersetzt durch geschnitzte Meshy-Knie (kit_bulwark_knee_carved, module_mounts)
     # Ringbolzen und aufgeschossene Taljen neben den Stückpforten
     for p in LY['ports']:
         if zone_kind(p['z']) != 'w': continue

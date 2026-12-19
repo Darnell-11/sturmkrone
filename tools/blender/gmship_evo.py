@@ -132,8 +132,7 @@ def build_mounts(mb):
         box(mb, c + V(0, yy, 0), POST['w'] / 2 + 0.012, 0.03, POST['w'] / 2 + 0.012, 'iron', Z_IRON, 'iron', grain=0)
     box(mb, c + V(0, 0.06, 0), POST['w'] / 2 + 0.05, 0.06, POST['w'] / 2 + 0.05, 'wood', Z_BLACK, 'plain', grain=0)
     # Steuer-Podest (reicht nach vorn bis unter den Fuß des Steuerstands)
-    hm, hub_z, origin_z, pod, bin_z, bell = helm_frame()
-    box(mb, V(0, QTOPY + pod['h'] / 2, (pod['z0'] + pod['z1']) / 2), pod['hx'], pod['h'] / 2, (pod['z1'] - pod['z0']) / 2, 'wood', Z_VARNISH, 'plain', grain=0)
+    # 4.9.8c-8: helles Podest-Brett ersetzt durch Meshy-Gräting (kit_deck_grating_ornate, module_mounts: Oberkante = Fuß des Steuerstands)
     # Kajüte: Hakenarm an der Steuerbord-Wand (Wandplatte, waagrechter Arm, Zierbogen, Öse unten an der Spitze)
     hk = cabin_hook()
     w = V(*hk['wall']); eye = V(*hk['eye'])
@@ -142,6 +141,135 @@ def build_mounts(mb):
     beam(mb, w + V(-0.02, 0, 0), tip + V(-0.02, 0, 0), 0.035, 0.035, 'iron', Z_IRON, 'iron', up=(0, 1, 0))
     tube(mb, [w + V(-0.02, -0.14, 0), w + V(-0.16, -0.075, 0), w + V(-0.3, -0.018, 0)], 0.012, 5, 'iron', Z_IRON, 'iron')
     lathe(mb, [(0.0, eye.y - w.y), (0.014, eye.y - w.y), (0.014, -0.017), (0.0, -0.017)], 6, M_at(V(eye.x, w.y, eye.z)), 'iron', Z_IRON, 'iron')
+
+
+# ---------------------------------------------------------------- 4.9.8c-8: modulare Meshy-Bausteine (InstancedMesh im Spiel)
+# Eintrag je Instanz: [x, y, z, rx, ry, rz, sx, sy, sz] (Schiffsraum, Euler-Reihenfolge YXZ, Maßstab je Achse des Bausteins).
+# Bausteine (Spielraum): Geländer 1,2 × 0,95 m (Länge x, unten y = 0), Knie 0,95 m hoch (Rückseite z = 0, ragt nach +z), Fries 1,0 × 0,143 m
+# (Rückseite z = 0, Mitte in y), Taurolle ⌀ 0,8 m (unten y = 0), Gräting 1 × 1 × 0,08 m (unten y = 0).
+MOD_LEN = {'balustrade': 1.2, 'filigree': 1.0, 'grating': 1.0}
+MOD_H = {'balustrade': 0.95, 'knee': 0.95, 'filigree': 0.143, 'grating': 0.08}
+
+def _r4(v): return round(float(v), 4)
+
+def _row(out, kind, a, b, y, h, yaw=None, face=None):
+    """Gerade Strecke a → b (x/z) in gleich lange Bausteine teilen; face = Richtung der Vorderseite (+z des Bausteins) in x/z"""
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    ln = math.hypot(dx, dz)
+    if ln < 0.25: return
+    n = max(1, int(round(ln / MOD_LEN[kind])))
+    if yaw is None:
+        fx, fz = face if face else (-dz / ln, dx / ln)
+        yaw = math.atan2(fx, fz)
+    sx = ln / n / MOD_LEN[kind]
+    for i in range(n):
+        u = (i + 0.5) / n
+        out.append([_r4(a[0] + dx * u), _r4(y), _r4(a[1] + dz * u), 0.0, _r4(yaw), 0.0, _r4(sx), _r4(h / MOD_H[kind]), 1.0])
+
+def _poly(out, kind, pts, y, h, face_sign):
+    """Polylinie (x, z) in Sehnen von etwa einer Baustein-Länge; face_sign wählt die Normale (links/rechts der Laufrichtung)"""
+    tot = sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(len(pts) - 1))
+    n = max(1, int(round(tot / MOD_LEN[kind])))
+    acc = [0.0]
+    for i in range(len(pts) - 1): acc.append(acc[-1] + math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]))
+    def at(d):
+        for i in range(len(pts) - 1):
+            if d <= acc[i + 1] + 1e-9:
+                u = (d - acc[i]) / max(1e-9, acc[i + 1] - acc[i])
+                return (pts[i][0] + (pts[i + 1][0] - pts[i][0]) * u, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * u)
+        return pts[-1]
+    q = [at(tot * k / n) for k in range(n + 1)]
+    for i in range(n):
+        a, b = q[i], q[i + 1]; dx, dz = b[0] - a[0], b[1] - a[1]; ln = math.hypot(dx, dz) or 1.0
+        _row(out, kind, a, b, y, h, face=(-dz / ln * face_sign, dx / ln * face_sign))
+
+def module_mounts():
+    cls = LY['id']; q = LY['quarter']; f = LY['fore']
+    bal, knee, grat, coil, fil = [], [], [], [], []
+    # Brustwehr des Achterdecks (wie build_breast_rails; Schaluppe: keine Quergeländer um die Treppenöffnung)
+    if cls != 'schaluppe':
+        zq = QZ1 - 0.07; xb = bw_top(QZ1) - 0.05
+        gaps = sorted((sx - q['stairW'] / 2 - 0.08, sx + q['stairW'] / 2 + 0.08) for sx in q['stairX'])
+        for s0, s1 in free_ranges(-xb, xb, gaps):
+            if s1 - s0 >= 0.2: _row(bal, 'balustrade', (s0, zq), (s1, zq), QTOPY, 0.95, yaw=0.0)
+    zf = FZ0 + 0.07; xf = bw_top(FZ0) - 0.05
+    fxa = abs(f['stairX'][0]) - f['stairW'] / 2 - 0.08; fxb = fxa + f['stairW'] + 0.16
+    for s0, s1 in ((-xf, -fxb), (-fxa, fxa), (fxb, xf)):
+        if s1 - s0 >= 0.2: _row(bal, 'balustrade', (s0, zf), (s1, zf), FTOPY, 0.9, yaw=math.pi)
+    # Niedergangsluke: Geländer an beiden Seiten und an der Achterkante (Süll bleibt, Geländer steht auf ihm)
+    hs = LY['lower']['stair']; hx = hs['w'] / 2; za, zb = hs['zBot'], hs['zTop']
+    z_lo, z_hi = min(za, zb) - 0.06, max(za, zb) - 0.05
+    for sd in (1, -1):
+        _row(bal, 'balustrade', (sd * (hx + 0.06), z_lo), (sd * (hx + 0.06), z_hi), D + 0.12, 0.88, yaw=math.pi / 2 * sd)
+    _row(bal, 'balustrade', (-hx - 0.06, za - 0.06), (hx + 0.06, za - 0.06), D + 0.12, 0.88, yaw=0.0)
+    # Heckbalkon (Stern-Walk): Sehnen über die Docken-Linie von build_stern
+    yb = up_base(-1.0).y
+    pts = [(x, gal_z(x, yb) - 0.62 * (1 - (x / gal_xs(yb)) ** 6) + 0.06) for x in spaced(-gal_xs(yb) + 0.05, gal_xs(yb) - 0.05, 0.3)]
+    _poly(bal, 'balustrade', pts, yb, 0.82, -1)
+    # Knie an der Innenseite des Schanzkleids: statt der Klampen in der Kuhl und alle 1,6 m am Achterdeck (Rückseite an der Innenhaut)
+    for z in cleat_spots():
+        hgt = min(0.95, rail_y(t_of(z)) - D - 0.08)
+        for sd in (1, -1):
+            knee.append([_r4(sd * (bw_main(z) - 0.004)), _r4(D), _r4(z), 0.0, _r4(-sd * math.pi / 2), 0.0, 1.0, _r4(hgt / 0.95), 1.0])
+    z = QZ1 - 0.9
+    while z > -HL * 0.86:
+        hgt = min(0.95, rail_y(t_of(z)) - QTOPY - 0.06)
+        if hgt > 0.45:
+            for sd in (1, -1):
+                knee.append([_r4(sd * (bw_top(z) - 0.004)), _r4(QTOPY), _r4(z), 0.0, _r4(-sd * math.pi / 2), 0.0, 1.0, _r4(hgt / 0.95), 1.0])
+        z -= 1.6
+    # Gräting: Steuer-Podest (Oberkante = Fuß des Steuerstands) und Luke ins Unterdeck
+    hm, hub_z, origin_z, pod, bin_z, bell = helm_frame()
+    def tiles(x0, x1, z0, z1, y):
+        nx = max(1, int(round((x1 - x0) / 1.0))); nz = max(1, int(round((z1 - z0) / 1.0)))
+        for i in range(nx):
+            for j in range(nz):
+                grat.append([_r4(x0 + (x1 - x0) * (i + 0.5) / nx), _r4(y), _r4(z0 + (z1 - z0) * (j + 0.5) / nz), 0.0, 0.0, 0.0,
+                             _r4((x1 - x0) / nx), 1.0, _r4((z1 - z0) / nz)])
+    tiles(-pod['hx'], pod['hx'], pod['z0'], pod['z1'], QTOPY + pod['h'] - 0.08 + 0.002)
+    gr = LY['lower']['grating']
+    tiles(-gr['hx'], gr['hx'], gr['z0'], gr['z1'], D - 0.02)
+    # Taurollen: je Nagelleiste eine Rolle vor der Leiste an Deck
+    for s0, s1 in pin_rail_ranges():
+        zc = (s0 + s1) / 2
+        for sd in (1, -1):
+            coil.append([_r4(sd * (bw_main(zc) - 0.5)), _r4(D + 0.002), _r4(zc), 0.0, _r4(0.7 * sd), 0.0, 1.0, 1.0, 1.0])
+    # Gold-Fries (Stufe 5): schwarzer Kopf unter dem Handlauf außen, Stirnseite des Achterdecks, Stirnkante der Back, Heckreling, Kranz ums Wappen
+    e = LY['entry']
+    for sd in (1, -1):
+        runs = free_ranges(-HL * 0.84, HL * 0.8, [(e['z'] - e['half'] - 0.25, e['z'] + e['half'] + 0.25)])
+        for r0, r1 in runs:
+            if r1 - r0 < 0.6: continue
+            zs = spaced(r0, r1, 1.0)
+            pts = []
+            for zz in zs:
+                t = t_of(zz); y = rail_y(t) - CAP_H / 2 - 0.01
+                b = up_base(t); pp = up_pt(t, max(0.0, y - b.y), b)
+                pts.append((sd * (abs(pp.x) + 0.004), zz, y))
+            for i in range(len(pts) - 1):
+                a, b2 = pts[i], pts[i + 1]
+                dx, dz = b2[0] - a[0], b2[1] - a[1]; ln = math.hypot(dx, dz) or 1.0
+                nx, nz = dz / ln, -dx / ln
+                if nx * sd < 0: nx, nz = -nx, -nz
+                _row(fil, 'filigree', (a[0], a[1]), (b2[0], b2[1]), (a[2] + b2[2]) / 2, 0.143, face=(nx, nz))
+    xb = bw_main(QZ1) - 0.04
+    gaps = sorted((sx - q['stairW'] / 2 - 0.05, sx + q['stairW'] / 2 + 0.05) for sx in q['stairX'])
+    for s0, s1 in free_ranges(-xb, xb, gaps):
+        _row(fil, 'filigree', (s0, QZ1 + 0.003), (s1, QZ1 + 0.003), QTOPY - 0.16, 0.143, yaw=0.0)
+    xf2 = bw_main(FZ0) - 0.04
+    _row(fil, 'filigree', (-xf2, FZ0 - 0.003), (xf2, FZ0 - 0.003), FTOPY - 0.06, 0.1, yaw=math.pi)
+    yT = rail_y(-1.0); yh = yT - 0.13
+    tp = [(x, gal_z(x, yh) - 0.004) for x in spaced(-gal_xs(yh) + 0.08, gal_xs(yh) - 0.08, 0.25)]
+    _poly(fil, 'filigree', tp, yh, 0.12, -1)
+    # Kranz um das Wappen (Spiegel, Rückseite am Heck): zehn Bogenstücke im Kreis
+    ya, yb_ = GAL_Y[1] + 0.24 + 0.085, yT - 0.04
+    yc = (ya + yb_) / 2; R = max(0.35, (yb_ - ya) * 0.5)
+    for k in range(10):
+        th = 2 * math.pi * (k + 0.5) / 10
+        cx, cy = R * math.cos(th), yc + R * math.sin(th)
+        zc = gal_z(cx, cy) - 0.006
+        fil.append([_r4(cx), _r4(cy), _r4(zc), 0.0, _r4(math.pi), _r4(math.pi / 2 - th), _r4(2 * math.pi * R / 10 / 1.0), 0.6, 1.0])
+    return {'balustrade': bal, 'knee': knee, 'grating': grat, 'coil': coil, 'filigree': fil}
 
 
 def gm_mounts():
@@ -180,6 +308,7 @@ def gm_mounts():
     out['figurehead'] = {'edge': [[round(y, 4), round(z1, 4)] for y, z0, z1 in _kp], 'half': round(BSP()['knee']['half'], 4),
                          'volute': [round(_y + _R0 * 0.55, 4), round(_z1 - 0.02, 4), round(_R0, 4)], 'point': [round(v, 4) for v in PT['figurehead']]}
     out['quarterRail'] = round(rail_y(t_of(PT['helm'][2])) - QTOPY, 4)
+    out['modules'] = module_mounts()
     return out
 
 
@@ -220,14 +349,81 @@ def audit_mounts(objs, m):
     for h in m['hangLamps']:
         res.append(('haenge_' + h['id'], cast(h['p'], (0, 1, 0))))
     res.append(('wappen', cast(m['crest']['origin'], (0, 0, 1))))
-    res.append(('steuer', cast(m['helm']['origin'], (0, -1, 0))))
+    # 4.9.8c-8: der Steuerstand steht auf der Meshy-Gräting (Podesthöhe über dem Achterdeck), nicht mehr auf einem Brett der Geometrie
+    _hv = cast(m['helm']['origin'], (0, -1, 0))
+    res.append(('steuer', None if _hv is None else abs(_hv - m['helm']['podium']['h'])))
     res.append(('kompass', cast(m['binnacle']['origin'], (0, -1, 0))))
     res.append(('glocke', cast(m['bell']['origin'], (0, -1, 0))))
     bad = [(k, v) for k, v in res if v is None or v > 0.015]
     for k, v in res:
         log('  Montage %-18s %s' % (k, 'kein Treffer' if v is None else '%.1f mm' % (v * 1000)))
     log('Montage-Prüfung: %d Punkte, %d außerhalb 1,5 cm' % (len(res), len(bad)))
-    return res, bad
+    # 4.9.8c-8: Meshy-Bausteine bündig (≤ 1 cm Luft, nichts schwebt; bis 6 cm eingelassen ist erlaubt). Vorzeichen: + = Luft zur Fläche
+    def signed(p, d):
+        o = B(p) - B(d) * 0.06; dd = B(d)
+        best = None
+        for tr in trees:
+            hit = tr.ray_cast(o, dd, 0.56)
+            if hit[0] is not None:
+                g = (hit[0] - B(p)).dot(dd)
+                if best is None or abs(g) < abs(best): best = g
+        return best
+    mods = m.get('modules') or {}
+
+    def probe(kind, r):
+        """(Messpunkt, Richtung) eines Bausteins: Rückseite gegen Bordwand/Außenhaut, sonst nach unten"""
+        x, y, z, _rx, yaw, _rz, sx, sy, sz = r
+        fx, fz = math.sin(yaw), math.cos(yaw)
+        if kind in ('knee', 'filigree'):
+            return [((x, y + (0.45 * sy if kind == 'knee' else 0.0), z), (-fx, 0.0, -fz))]
+        if kind == 'grating':
+            # Gräting liegt im Süll bzw. auf dem Podest: die Ecken müssen tragen (die nächste zählt)
+            out = []
+            for cx in (-0.52, 0.52):
+                for cz in (-0.52, 0.52):
+                    lx, lz = cx * sx, cz * sz
+                    out.append(((x + lx * fz + lz * fx, y, z - lx * fx + lz * fz), (0.0, -1.0, 0.0)))
+            return out
+        return [((x, y, z), (0.0, -1.0, 0.0))]
+
+    def gap_of(kind, r):
+        g = None
+        for pt, d in probe(kind, r):
+            v = signed(pt, d)
+            if v is not None and (g is None or abs(v) < abs(g)): g = v
+        return g
+
+    # Andocken: Bausteine mit Luft oder zu tief eingelassen rücken entlang ihrer Prüfrichtung an die Fläche (1,5 mm Luft);
+    # was danach noch schwebt, fliegt raus (die Gräting bleibt, sie trägt das Steuer und wird nur gemeldet)
+    snapped = dropped = 0
+    for kind, rows in mods.items():
+        keep = []
+        for r in rows:
+            g = gap_of(kind, r)
+            if kind != 'grating' and g is not None and (g > 0.008 or g < -0.02) and abs(g) <= 0.35:
+                (_pt, d) = probe(kind, r)[0]
+                mv = g - 0.0015
+                r[0] = round(r[0] + d[0] * mv, 4); r[1] = round(r[1] + d[1] * mv, 4); r[2] = round(r[2] + d[2] * mv, 4)
+                snapped += 1
+                g = gap_of(kind, r)
+            if kind != 'grating' and (g is None or g > 0.01 or g < -0.06):
+                dropped += 1
+                log('  Baustein %-10s bei (%.2f, %.2f, %.2f) entfernt: %s' % (kind, r[0], r[1], r[2], 'kein Halt' if g is None else '%+.1f mm' % (g * 1000)))
+                continue
+            keep.append(r)
+        rows[:] = keep
+    log('Baustein-Andocken: %d angedockt, %d ohne Halt entfernt' % (snapped, dropped))
+    mres = []
+    for kind, rows in mods.items():
+        for i, r in enumerate(rows):
+            mres.append(('modul_%s_%d' % (kind, i), gap_of(kind, r)))
+    mbad = [(k, v) for k, v in mres if v is None or v > 0.01 or v < -0.06]
+    for k, v in mbad:
+        log('  Baustein %-22s %s' % (k, 'schwebt (kein Treffer)' if v is None else '%+.1f mm' % (v * 1000)))
+    gaps = [v for _, v in mres if v is not None]
+    log('Baustein-Prüfung: %d Bausteine, %d außerhalb (Luft max %.1f mm, eingelassen max %.1f mm)' % (
+        len(mres), len(mbad), max([0.0] + gaps) * 1000, -min([0.0] + gaps) * 1000))
+    return res + [(k, None if v is None else max(0.0, v)) for k, v in mres], bad + mbad
 
 
 # ---------------------------------------------------------------- Ausbau-Stufen
@@ -468,6 +664,13 @@ def build_evo_gold(mb):
     Jede Hülle umschließt ihr dunkles Grundteil um 0,5 – 1 cm (kein Flimmern, kein Durchstich)"""
     for pts in gold_wale_runs():
         tube(mb, pts, 0.038, 5, 'gold', Z_GOLD, 'plain')
+    # 4.9.8c-8: vergoldete Kuppel auf dem Dach jeder Seitengalerie (um den Knauf, der als Spitze herausragt)
+    if QG['n']:
+        za_, yb_q, yt_q, W_q = QG['za'], QG['yb'], QG['yt'], QG['w']
+        zk = za_ + 0.3; xk = max(x_surf(zk, yb_q), x_surf(zk, yt_q)) + W_q * 0.45
+        prof = [(0.0, -0.02)] + [(0.24 * math.cos(a), 0.2 * math.sin(a) - 0.02) for a in [k / 8 * math.pi / 2 for k in range(9)]]
+        prof[-1] = (0.0, prof[-1][1])
+        lathe(mb, prof, 12, M_at(V(xk, yt_q - 0.12, zk)), 'gold', Z_GOLD, 'carve')
     # Heckgalerie: Pilaster (Balken 0,2 × 0,08) in Gold gefasst
     y0 = up_base(-1.0).y
     for cx in GAL_PIL:
