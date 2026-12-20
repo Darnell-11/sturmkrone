@@ -125,7 +125,9 @@ describe('Flotte 4.9.8c-5 – Rahen und Segel über Achterdeck, Treppen und Steu
       }
     });
   }
-  it('der Gold-Master (Fregatte) behält sein Tuch, nur die Korvette kürzt das unterste Besansegel', () => {
+  // 4.9.8c-11: das Untersegel der großen Klassen reicht tiefer (`courseDepth`) – über dem Achterdeck kürzt die Freiraum-Regel jetzt auch das
+  // Besan-Untersegel der Fregatte; Fock- und Großmast bleiben voll, und gekürzt wird nur das unterste Segel
+  it('Gold-Master: nur das unterste Segel des achtersten Masts wird über dem Achterdeck gekürzt (Korvette und Fregatte)', () => {
     for (const id of GOLD_MASTER_IDS) {
       const c = cls(id), GL = goldMasterLayout(c)!, D = deckHeightOf(c), sc = c.L / 15;
       const zones = quarterZones(GL.quarter, D, c.W / 2, { x: GL.points.helm[0], z: GL.points.helm[2] });
@@ -134,10 +136,9 @@ describe('Flotte 4.9.8c-5 – Rahen und Segel über Achterdeck, Treppen und Steu
         const z = mz * c.L;
         const h = c.mh * (mi === 0 && c.masts.length > 1 ? 0.92 : mi === c.masts.length - 1 && c.masts.length > 2 ? 0.8 : 1);
         const a = yardPlan(c.L, c.W, D, h, 1), b = yardPlan(c.L, c.W, D, h, 1, gmSailFootMin(zones, z, h, GL.masts[mi].rake, sc));
-        a.forEach((y, i) => { if (Math.abs(y.sh - b[i].sh) > 1e-9) changed++; });
+        a.forEach((y, i) => { if (Math.abs(y.sh - b[i].sh) > 1e-9) { changed++; if (id === 'fregatte' || id === 'korvette') { expect(mi, id).toBe(c.masts.length - 1); expect(i, id).toBe(0); } } });
       });
-      if (id === 'fregatte') expect(changed, id).toBe(0);
-      if (id === 'korvette') expect(changed, id).toBeGreaterThan(0);
+      if (id === 'korvette' || id === 'fregatte') expect(changed, id).toBeGreaterThan(0);
     }
   });
 });

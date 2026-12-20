@@ -55,7 +55,7 @@ import { archParts, hasArch } from '../../world/envModels';
 import { hasProp, placeMatrix, PropBatch, propRoles, type PropId } from '../../world/worldProps';
 import { neutralEvolution, type ShipEvolution } from '../../data/shipEvolution';
 import { lowerOpenIndices, pickSwivelZ, shipVisual, tierHullColor } from '../../data/shipVisuals';
-import { gmSailFootMin, quarterZones, sailBulge, sailRoach, yardPlan } from './rigClearance';
+import { gmSailFootMin, quarterZones, sailBulge, sailFootMin, sailRoach, yardPlan } from './rigClearance';
 import { mastPoint, ropeRadius, royalSail, shroudPlan, type MastSpec } from './mastPlan';
 import { addBelt, addBoardedPort, addGunRing, addIronwork, addPatches, addPortLid, addRam, addRustBarrel, addSwivels, type EvoCtx, type SwivelMount } from './shipEvoParts';
 import { deckGates } from '../../world/docking';
@@ -1269,6 +1269,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       sail.userData.sssK = sailSss;
       sail.userData.sw = sw;
       sail.userData.sh = sh;
+      // 4.9.8c-11: Rah-Stufe für das gestufte Reffen (`sailReefK`)
+      sail.userData.lvl = k;
       // Gold-Master: Oberliek in der Rah (0,7 · Radius vor ihrer Achse), sonst wie bisher 15 cm vor dem Mast
       sail.position.set(0, yp0.sailY, spec ? spec.yards[k].z + spec.yards[k].r * 0.7 : z + 0.15);
       sail.userData.noOutline = true;
@@ -1308,6 +1310,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       top.userData.sssK = sailSss;
       top.userData.sw = tw * 0.95;
       top.userData.sh = tsh;
+      top.userData.lvl = 3;
       if (rs && spec) top.position.set(0, rs.sailY, spec.yards[3].z + spec.yards[3].r * 0.7);
       else top.position.set(0, ty - tsh / 2 + 0.04, z + 0.3);
       top.userData.noOutline = true;
@@ -1400,7 +1403,9 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     const mz = gfit ? [...gfit.muzzlesL, ...gfit.muzzlesR, ...gfit.bowMuzzles] : [];
     const nm = Math.min(mz.length, SHIP_FX.muzzleMax);
     for (let j = 0; j < nm; j++) {
-      const a = new Object3D(); a.name = 'fx_muzzle'; a.position.copy(mz[Math.floor((j * mz.length) / nm)]); group.add(a); cosmetic.muzzles.push(a);
+      // 4.9.8c-11: `keep` – vorher räumte das Aufräumen leerer Gruppen am Ende von `buildShip` die Anker ab (Glut und Funken der Mündungen
+      // standen am Kartenursprung)
+      const a = new Object3D(); a.name = 'fx_muzzle'; a.userData.keep = true; a.position.copy(mz[Math.floor((j * mz.length) / nm)]); group.add(a); cosmetic.muzzles.push(a);
     }
     // Unterliek: drei Anker je Segel (Kinder des Segels: Reffen, Bauch und Mastbruch ziehen mit)
     for (const s of sails) {
@@ -1429,25 +1434,44 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   }
   // Besansegel am Heck (Segel-Stufe 4 – 5): Gaffelsegel mit Baum und Gaffel hinter dem achtersten Mast, über dem Achterdeck (Kopfhöhe frei)
   // 4.9.8c-4 Gold-Master: kein Gaffelsegel (Baum und Tuch hingen 2,6 m über Achterdeck, Treppen und Steuer: Kamera und Kopf darin)
-  if (sv.spanker && mastParts.length && !GL) {
+  // 4.9.8c-11: zurück ab der Korvette – der Baum liegt jetzt über der höchsten begehbaren Fläche darunter + `RIG_CLEAR.min` (wie die Rahsegel),
+  // die Piek bleibt unter dem Besan-Mars; das Tuch nutzt das Segel-Material (gleiches Programm wie alle Rahsegel)
+  const gmSpanker = !!GL && c.masts.length >= 3;
+  if (sv.spanker && mastParts.length && (!GL || gmSpanker)) {
     const mp = mastParts[mastParts.length - 1];
-    const span = Math.max(2.2, Math.min(13, c.L * 0.2));
-    const yb = D + Math.max(mp.h * 0.2, castleH + 2.7), yp = yb + Math.max(2.4, mp.h * 0.5);
+    let span = Math.max(2.2, Math.min(13, c.L * 0.2));
+    let yb = D + Math.max(mp.h * 0.2, castleH + 2.7), yp = yb + Math.max(2.4, mp.h * 0.5);
+    if (GL) {
+      span = Math.min(span, mp.z + c.L / 2 - 2.2);
+      const zones = quarterZones(GL.quarter, D, c.W / 2, { x: GL.points.helm[0], z: GL.points.helm[2] });
+      const floor = sailFootMin(zones, mp.z - span - 0.6, mp.z + 0.2);
+      yb = Math.max(D + mp.h * 0.2, floor + 0.25);
+      yp = Math.min(D + mp.h * 0.5, yb + Math.max(2.4, mp.h * 0.42));
+    }
     // Gold-Master: das Vorliek folgt dem geneigten Besanmast (Mast bei Höhe y liegt um (y − D)·sin(Fall) weiter achtern)
     const mzAt = (y: number) => mp.z - (y - D) * Math.sin(mp.rake);
     const z0 = mzAt(yb) - 0.35, z1 = mzAt(yb) - span, zg = mzAt(yb) - span * 0.62;
     const yTop = yp * 0.995 - 0.05 * yb, z0t = mzAt(yTop) - 0.35;
     const shp = new Shape();
     shp.moveTo(z0, yb); shp.lineTo(z1, yb); shp.lineTo(zg, yp); shp.lineTo(z0t, yTop); shp.closePath();
-    const sg2 = new ShapeGeometry(shp);
+    const sg2 = new ShapeGeometry(shp, GL ? 6 : 12);
     const su = sg2.attributes.uv, spp = sg2.attributes.position;
     for (let i = 0; i < su.count; i++) su.setXY(i, (spp.getX(i) - z1) / (z0 - z1), (spp.getY(i) - yb) / (yp - yb));
+    // Gold-Master: Tuch um seine Mitte (Segel-Shader rechnet Flattern und Risse in Segel-Koordinaten), sonst wie bisher im Schiffsraum
+    const zc = (z0 + z1) / 2, yc = (yb + yp) / 2;
+    if (GL) { sg2.translate(-zc, -yc, 0); sg2.computeVertexNormals(); }
     const sm = toon({ color: 0xffffff, side: DoubleSide, map: sailTex(false, 120, false), unique: true, micro: 'cloth', forge: 'segeltuch', roughness: 0.92, normalMap: forgeSet('segeltuch').normal, normalScale: 0.55 });
-    sm.alphaTest = 0.5;
-    const sp2 = new Mesh(sg2, sm);
+    // Gold-Master ohne Alpha-Test (wie die Rahsegel: `alphaTest` ist ein Programm-Merkmal und kostete ein eigenes Programm)
+    if (!GL) sm.alphaTest = 0.5;
+    const spU = GL ? makeSailUniforms(z0 - z1, yp - yb, yc * 0.7, sailGlow) : null;
+    const sp2 = new Mesh(sg2, spU ? sailMaterial(sm, spU) : sm);
     sp2.rotation.y = -Math.PI / 2;
     sp2.userData.noOutline = true;
     sp2.userData.base = 0;
+    if (spU) {
+      sp2.position.set(0, yc, zc);
+      sp2.userData.sailU = spU; sp2.userData.sssK = sailSss; sp2.userData.sw = z0 - z1; sp2.userData.sh = yp - yb; sp2.userData.lvl = 1; sp2.userData.base = yc;
+    }
     group.add(sp2);
     sails.push(sp2);
     // Baum und Gaffel

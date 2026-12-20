@@ -198,6 +198,7 @@ import type { LootOwned } from '../raid/raidLoot';
 import { MARINE_SERVICE_STANDING } from '../raid/raidRules';
 import { SmokeSystem, type PuffOpts } from './smoke';
 import { setShipFxHost } from '../entities/ship/shipEffects';
+import { flipbooks } from '../render/vfxFlipbookPool';
 import { setElementPool, setElementSmoke } from '../faji/elementFx';
 import { distToSegment, wrapAngle } from '../core/mathUtil';
 import { DebrisSystem } from './debris';
@@ -1000,6 +1001,8 @@ export class SeaWorld {
     // übernimmt sie, sobald sie da sind (bis dahin zeichnen ihre Grundformen nichts)
     if (vfxMeshesReady()) this.cataclysmFx.adoptMeshes();
     this.cataclysmFx.setCamera(this.camera);
+    // 4.9.8c-11: globaler Flipbook-Pool (zwei Netze; der Atlas lädt erst beim ersten Ausstoß)
+    flipbooks().attach(this.scene);
     this.vfx = new AnimeVfxForge(this.cataclysmFx);
     this.cataclysm = this.makeCataclysm();
     // Meereswerte für die Fahrphysik im Titelbild: ohne Sturmschaden an den Segeln (dort reißt nichts), ein Objekt für alle Schritte
@@ -1101,6 +1104,7 @@ export class SeaWorld {
       },
       get windX() { return world.smoke.wind.x; },
       get windZ() { return world.smoke.wind.z; },
+      get night() { return world.glowNight; },
     });
   }
 
@@ -4005,6 +4009,9 @@ export class SeaWorld {
 
   /** Nächstes Treibgut einer Art */
   nearestFloater(kind: 'raft' | 'bottle') { return this.life?.nearest(kind, this.x, this.z) ?? null; }
+
+  /** 4.9.8c-11: der globale Flipbook-Pool (Prüfskripte lesen Zustand und Zahlen) */
+  get flipPool() { return flipbooks(); }
 
   /** Testwerkzeug: Schiff an eine Position setzen */
   teleport(x: number, z: number, heading: number) {
@@ -8659,6 +8666,7 @@ export class SeaWorld {
     {
       const hs = this.hitstop;
       const gameK = this.cine.active ? this.cine.timeScale : hs.freeze > 0 ? 0 : hs.t > 0 ? hs.scale : 1;
+      flipbooks().update(frameDt * gameK, cam);
       this.cataclysm.update(frameDt * gameK, frameDt);
     }
     this.stormGradeFrame(frameDt, inMenu);

@@ -80,6 +80,33 @@ export function rigClearance(pos: ArrayLike<number>, zones: readonly ClearZone[]
   return rep;
 }
 
+/**
+ * 4.9.8c-11: Segel-Proportionen der großen Klassen. Die Rahen wachsen ab der Korvette (30 m) mit der Länge bis +30 % (Linienschiff und
+ * Leviathan), das Untersegel (Fock/Groß) reicht tiefer (23,5 % → bis 32 % der Masthöhe, die Rah bleibt, der Fuß sinkt). Vorher wirkten die
+ * Segel der großen Schiffe neben ihren hohen Masten wie Briefmarken. Eine Quelle für Spiel, Blender-Rahen (`mastSpec`) und Tests.
+ */
+export const SAIL_GROW = { from: 30, span: 20, wide: 0.3, course: 0.235, courseDeep: 0.085 } as const;
+const growK = (L: number) => Math.max(0, Math.min(1, (L - SAIL_GROW.from) / SAIL_GROW.span));
+/** Breiten-Faktor der Rahen einer Klasse (1 bis 1,3) */
+export function sailSpread(L: number): number { return 1 + SAIL_GROW.wide * growK(L); }
+/** Länge der Rah k (0 Unter-, 1 Mars-, 2 Bram-, 3 Royal-Rah) */
+export function yardSpan(L: number, W: number, k: number): number { return (k >= 3 ? W * 0.5 : W * (1.15 - k * 0.22)) * sailSpread(L); }
+/** Höhe des Untersegels als Anteil der Masthöhe */
+export function courseDepth(L: number): number { return SAIL_GROW.course + SAIL_GROW.courseDeep * growK(L); }
+
+/**
+ * 4.9.8c-11: gestuftes Reffen. Beim Bergen kommen Royals zuerst, dann Bram-, Mars- und zuletzt die Untersegel; ein Segel rollt dabei zur Rah
+ * hinauf (der Fuß steigt, die Oberkante bleibt). Vorher wurden alle Segel gleichmäßig um ihre Mitte gestaucht: bei 70 % hingen alle Tücher
+ * frei zwischen den Rahen. `set` = gesetztes Tuch 0 … 1, `hp` = Zustand des Tuchs 0 … 1 (zerfetztes Tuch hängt etwas kürzer).
+ */
+export const SAIL_REEF = { span: [[0, 0.3], [0.1, 0.42], [0.35, 0.66], [0.6, 0.86]] as const, furled: 0.15, torn: 0.18 } as const;
+export function sailReefK(k: number, set: number, hp: number): number {
+  const s = SAIL_REEF.span[Math.max(0, Math.min(3, k | 0))];
+  const t = Math.max(0, Math.min(1, (set - s[0]) / (s[1] - s[0])));
+  const torn = 1 - SAIL_REEF.torn * (1 - Math.max(0, Math.min(1, hp)));
+  return Math.max(SAIL_REEF.furled, (SAIL_REEF.furled + (1 - SAIL_REEF.furled) * t) * torn);
+}
+
 /** Rah und Segel eines Masts vor der Fall-Drehung (Schiffsraum, Mast bei z): Rah-Höhe, Segelmitte, Segelhöhe und -breite */
 export interface YardSail { k: number; y: number; yardY: number; w: number; sailY: number; sw: number; sh: number }
 
@@ -115,8 +142,8 @@ export function sailRoach(x: number, sw: number, k: number): number {
 export function yardPlan(L: number, W: number, D: number, h: number, dimK: number, footMin = -Infinity): YardSail[] {
   const yards = L > 16 ? 3 : 2, out: YardSail[] = [];
   for (let k = 0; k < yards; k++) {
-    const y = D + h * (0.3 + k * 0.24), w = W * (1.15 - k * 0.22);
-    let sh = h * 0.235 * dimK, sailY = y + h * 0.2 - SAIL_HANG - sh / 2;
+    const y = D + h * (0.3 + k * 0.24), w = yardSpan(L, W, k);
+    let sh = h * (k === 0 ? courseDepth(L) : 0.235) * dimK, sailY = y + h * 0.2 - SAIL_HANG - sh / 2;
     // 4.9.8c-5: ein Segel über Achterdeck oder Treppen endet unten bei `footMin` (Oberkante bleibt, das Tuch wird kürzer)
     if (sailY - sh / 2 < footMin) { const top = sailY + sh / 2; sh = Math.max(sh * 0.4, top - footMin); sailY = top - sh / 2; }
     out.push({ k, y, yardY: y + h * 0.2, w, sailY, sw: w * 0.95 * dimK, sh });
@@ -143,7 +170,7 @@ export function sailFootMin(zones: readonly ClearZone[], zA: number, zB: number)
 
 /** Fuß-Grenze der Rahsegel eines Gold-Master-Masts bei z mit Höhe h und Fall `rake` (wie `buildShip`; `sc` = L / 15) */
 export function gmSailFootMin(zones: readonly ClearZone[], z: number, h: number, rake: number, sc: number): number {
-  const dy = h * 0.3; // Unterkante des untersten Segels liegt ≥ 0,28 · h über dem Deck
+  const dy = h * (0.5 - courseDepth(sc * 15)) + 0.06; // Unterkante des Untersegels (Rah bei 0,5 · h, Tiefe nach Klasse)
   return sailFootMin(zones, z - dy * Math.sin(rake) - 0.1, z + 0.15 + 1.05 * sc * 1.3 * 1.1);
 }
 

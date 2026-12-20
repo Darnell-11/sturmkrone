@@ -15,7 +15,7 @@ import mountsLinienschiff from '../../data/gm/linienschiff_mounts.json';
 import mountsLeviathan from '../../data/gm/leviathan_mounts.json';
 import { LANTERN_LIGHT } from '../../data/lightLook';
 import { gmBowGuns, gmOpenPorts } from '../../data/shipEvoLook';
-import { gmBulwarkInner, gmOuterTop, gmRailY, type GoldMasterLayout } from '../../data/shipGoldMaster';
+import { gmBulwarkInner, gmOuterTop, gmRailY, gmUpperX, type GoldMasterLayout } from '../../data/shipGoldMaster';
 import type { ShipClass } from '../../data/ships';
 import { markShared } from '../../render/dispose';
 import { LightAnchor } from '../../render/shipLights';
@@ -59,7 +59,7 @@ const MAST_LAMP_Y = 2.25;
 /** Größte Pendel-Auslenkung der Hänge-Laternen (rad): die Öse bleibt am Balken, der Körper kommt ihm nie näher */
 export const HANG_SWING_MAX = (12 * Math.PI) / 180;
 /** 4.9.8c-6: gemessene Geschütz-Maße (Extras der Modelle) – gelten, solange das Modell der Stufe noch lädt */
-const CANNON_DIMS: Record<string, { length: number; muzzle: V3; axisY: number }> = {
+export const CANNON_DIMS: Record<string, { length: number; muzzle: V3; axisY: number }> = {
   cannon_t1_rusty: { length: 1.1991, muzzle: [0, 0.58, 0.5996], axisY: 0.58 },
   cannon_t2_iron: { length: 1.322, muzzle: [0, 0.58, 0.661], axisY: 0.58 },
   cannon_t3_carronade: { length: 1.5626, muzzle: [0, 0.58, 0.7813], axisY: 0.58 },
@@ -208,6 +208,26 @@ export interface ShotRack { cx: number; cz: number; hx: number; hz: number; y: n
  * wo Platz ist. Frei bleiben Treppen dieser Seite, Fallreep, Vorderkastell-Treppe, Hindernisse an der Bordwand (Pumpen, Nagelbänke …),
  * ±0,43 m um jede offene Pforte (Lafette) und schon gesetzte Gestelle. Brett 0,5 cm vor der engsten Stelle des Schanzkleids, auf dem Deck (y = D).
  */
+/**
+ * 4.9.8c-11: Mündungs-Sockel (Effekte, Kugeln) vor dem Rohrende jedes offenen, bestückten Geschützes: mindestens `out` außerhalb der Bordwand
+ * in Höhe der Rohrachse und mindestens `ahead` vor dem Rohrende (vorher 0,3 m vor der Deckskante, die Glut hing frei vor der Pforte);
+ * Buggeschütze `bow` vor dem Rohrende. Der Test hält 0,08 – 0,25 m für alle Klassen und Stufen.
+ */
+export const MUZZLE_SOCKET = { out: 0.12, ahead: 0.08, bow: 0.14 } as const;
+/** x (Betrag) der Mündung eines Breitseit-Geschützes: Bordwand bei (z, y), Rohrende `barrelEnd` (Betrag) */
+export function muzzleSocketX(c: ShipClass, z: number, y: number, barrelEnd: number): number {
+  return Math.max(gmUpperX(c, z, y) + MUZZLE_SOCKET.out, barrelEnd + MUZZLE_SOCKET.ahead);
+}
+/** Lage (Betrag x der Rohrmitte) eines Breitseit-Geschützes wie im Ausbau: bündig in der Pforte, neben den Achterdeck-Treppen nach außen */
+export function broadsideGunX(c: ShipClass, GL: GoldMasterLayout, s: number, z: number, len: number, tip: number): number {
+  const Q = GL.quarter;
+  const stairOut = Math.max(-Infinity, ...Q.stairX.filter((x) => Math.sign(x) === s).map((x) => Math.abs(x) + Q.stairW / 2));
+  const outer = gmOuterTop(c, z);
+  let cx = outer - 0.04 - tip;
+  if (z > Q.z1 - 0.2 && z < Q.z1 + Q.stairLen + 0.2 && Number.isFinite(stairOut)) cx = Math.max(cx, stairOut + 0.06 + len / 2);
+  return cx;
+}
+
 export function shotRackPlan(c: ShipClass, GL: GoldMasterLayout, klasse: string, open: Set<number>): ShotRack[] {
   const R = SHOT_RACK, Q = GL.quarter, fore = GL.fore, D = GL.D;
   const gs = GL.style.gunScale, k = Math.min(1.25, Math.max(0.85, gs)), hz = R.len * k / 2, hx = R.depth * k / 2;
@@ -522,9 +542,7 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
     const len = (info?.length ?? 1.4) * gs, tip = (info?.muzzle?.[2] ?? (info?.length ?? 1.4) / 2) * gs, axisY = (info?.axisY ?? 0.58) * gs;
     const open = new Set(gmOpenPorts(inp.cannonTier, inp.klasse));
     const Q = GL.quarter;
-    // 4.9.8c-7: je Seite nur die Treppen dieser Seite (Schaluppe: eine Treppe an Backbord)
-    const stairOutOf = (s: number) => Math.max(-Infinity, ...Q.stairX.filter((x) => Math.sign(x) === s).map((x) => Math.abs(x) + Q.stairW / 2));
-    const stairZ0 = Q.z1 - 0.2, stairZ1 = Q.z1 + Q.stairLen + 0.2;
+    // 4.9.8c-7: je Seite nur die Treppen dieser Seite (Schaluppe: eine Treppe an Backbord) – seit 4.9.8c-11 in `broadsideGunX`
     // 4.9.8c-7: Kugelgestelle nach dem Plan (`shotRackPlan`), Brooktau um den Verschluss jedes Breitseit-Geschützes an Deck
     const rackPlan = shotRackPlan(inp.c, GL, inp.klasse, open);
     // 4.9.8c-9: Eimer, Ansetzer und Wischer je Geschütz (auf der Seite ohne Kugelgestell)
@@ -590,12 +608,9 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
       // unter der Back (geschlossener Raum) steht das Geschütz nur für die Mündung in der Pforte: kein Hindernis
       const underFore = q.z > GL.fore.z0;
       for (const s of [1, -1]) {
-        const outer = gmOuterTop(inp.c, q.z);
         // Mündung bündig in der Pforte (4 cm hinter der Außenhaut); neben den Achterdeck-Treppen rückt das Geschütz nach außen
         // (Verschluss 6 cm frei von der Treppenwange, das Rohr ragt dann etwas aus der Pforte)
-        let cx = outer - 0.04 - tip;
-        const stairOut = stairOutOf(s);
-        if (q.z > stairZ0 && q.z < stairZ1 && Number.isFinite(stairOut)) cx = Math.max(cx, stairOut + 0.06 + len / 2);
+        const cx = broadsideGunX(inp.c, GL, s, q.z, len, tip);
         const inner = gmBulwarkInner(inp.c, q.z);
         // gehobene Pforte (Bug): Geschützbett aus Eichenbohlen mit zwei Eisenbändern, reicht vom Rückstoß-Ende bis an die Bordwand
         const lift = inp.portLift ? inp.portLift(q.i) : 0;
@@ -620,7 +635,7 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
           own(F, group, g);
           F.guns.push({ obj: g, ax: 'x', dir: s, base: s * cx, t: 0, i: q.i });
         });
-        (s > 0 ? F.muzzlesL : F.muzzlesR).push(new Vector3(s * (outer + 0.3), D + lift + axisY, q.z));
+        (s > 0 ? F.muzzlesL : F.muzzlesR).push(new Vector3(s * muzzleSocketX(inp.c, q.z, D + lift + axisY, cx + tip), D + lift + axisY, q.z));
         if (!underFore) {
           // nur Lafette und Verschluss nehmen Platz an Deck (mit Geschützbett auch dessen Rückstoß-Ende)
           const rear = rearX;
@@ -660,7 +675,7 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
         own(F, group, g);
         F.guns.push({ obj: g, ax: 'z', dir: 1, base: bz, t: 0, i: -1 });
       });
-      F.bowMuzzles.push(new Vector3(x, fy + bedH + axisY, tipZ + 0.3));
+      F.bowMuzzles.push(new Vector3(x, fy + bedH + axisY, tipZ + MUZZLE_SOCKET.bow));
       F.blockers.push({ cx: x, cz: bz - len * 0.04, hx: 0.4 * gs, hz: len * 0.47 });
       F.stats.bowGuns++;
     }

@@ -52,7 +52,7 @@ function hostLog() {
     spark(_x, _y, _z, _vx, _vy, _vz, _l, _c, n, g) { log.spark += n; if ((g ?? -1.1) > 0 && _vy < 0) log.rain += n; },
     puff(kind, _x, _y, _z, _vx, _vz, n) { log[kind] += n; },
     arc() { log.arc++; },
-    windX: 2, windZ: 0,
+    windX: 2, windZ: 0, night: 1,
   };
   return { h, log };
 }
@@ -227,7 +227,8 @@ describe('4.9.8c-9 Ebenholz-Segel bleiben dunkel', () => {
     expect(SAIL_DARK_SSS).toBeLessThanOrEqual(0.2);
     const b = readFileSync('src/entities/ship/shipBuilder.ts', 'utf8');
     expect(b).toMatch(/sailSss = gmS === 5 \? SAIL_DARK_SSS : 1/);
-    expect((b.match(/userData\.sssK = sailSss/g) ?? []).length).toBe(2);
+    // 4.9.8c-11: drei Stellen – Rahsegel, Royals und das Gold-Master-Besansegel
+    expect((b.match(/userData\.sssK = sailSss/g) ?? []).length).toBe(3);
     const s = readFileSync('src/entities/ship/ship.ts', 'utf8');
     expect(s).toMatch(/sssK as number \| undefined\) \?\? 1\)/);
   });

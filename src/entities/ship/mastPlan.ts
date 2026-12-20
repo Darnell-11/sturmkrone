@@ -10,7 +10,7 @@
 // Die Stengen stehen VOR dem Mast davor (Doppelung, wie im Original), die Rahen hängen vor ihrer Stenge, die Segel unter ihrer Rah.
 
 import { mastHeightOf } from './bowRig';
-import { SAIL_HANG } from './rigClearance';
+import { SAIL_HANG, yardSpan } from './rigClearance';
 
 export interface SparSpec { z: number; y0: number; y1: number; r0: number; r1: number }
 export interface YardSpec {
@@ -60,7 +60,7 @@ export const MAST_PLAN = {
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Länge der Rah k (k = 3: Royal) – dieselben Breiten wie `yardPlan` (0,5 · W für die Royal-Rah) */
-export function yardWidth(W: number, k: number): number { return k >= 3 ? W * 0.5 : W * (1.15 - k * 0.22); }
+export function yardWidth(W: number, k: number, L = 0): number { return yardSpan(L, W, k); }
 
 /** Radius einer Spiere zwischen y0 und y1 an der Höhe y */
 export function sparR(s: SparSpec, y: number): number {
@@ -79,7 +79,7 @@ export function mastSpec(c: { L: number; W: number; mh: number; masts: readonly 
   const tg: SparSpec = { z: tm.z + tm1 + tg0 + 0.01, y0: Y(P.tgK0), y1: Y(P.tgK1), r0: tg0, r1: tg1 };
   const lowerR = (y: number) => rDeck + (rHead - rDeck) * clamp((y - D) / Math.max(1e-6, Y(P.capK) - D), 0, 1);
   const yards: YardSpec[] = P.yardK.map((k, i) => {
-    const w = yardWidth(c.W, i), r = clamp(P.yardR * w, P.yardRMin, P.yardRMax), y = Y(k);
+    const w = yardWidth(c.W, i, c.L), r = clamp(P.yardR * w, P.yardRMin, P.yardRMax), y = Y(k);
     const zAx = i === 0 ? z + lowerR(y) : i === 1 ? tm.z + sparR(tm, y) : tg.z + sparR(tg, y);
     return { k: i, y, z: zAx + r + 0.03, w, r, royal: i === 3 };
   });
@@ -151,9 +151,9 @@ export function stayPlan(masts: readonly MastSpec[], bow: { stayB: [number, numb
 }
 
 /** Royal-Segel (Segel-Stufe 4 – 5): unter der Royal-Rah bis knapp über die Bramrah (Fall-Raum) */
-export function royalSail(m: MastSpec, W: number): { sailY: number; sh: number; sw: number } {
+export function royalSail(m: MastSpec, _W: number): { sailY: number; sh: number; sw: number } {
   const top = m.yards[3].y - SAIL_HANG, foot = m.yards[2].y + m.yards[2].r + 0.12, sh = Math.max(0.5, top - foot);
-  return { sailY: (top + foot) / 2, sh, sw: yardWidth(W, 3) * 0.95 };
+  return { sailY: (top + foot) / 2, sh, sw: m.yards[3].w * 0.95 };
 }
 
 /** Takelage-Linie im Schiffsraum */

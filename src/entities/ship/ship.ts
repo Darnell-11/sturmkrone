@@ -38,6 +38,7 @@ import type { HoleSocket } from '../../data/shipSockets';
 import { BreachView, gmTrimUv, proceduralHullUv } from './breachView';
 import { hullFnsOf, hullSideX } from './hullMath';
 import { deckHeightOf } from './bowRig';
+import { sailReefK } from './rigClearance';
 import { attachLate, gunRecoilAt, stepHangSwing, GUN_RECOIL } from './gmFitout';
 
 /** Arbeitsobjekte für `stepMotion` (nichts je Bild neu anlegen) */
@@ -1053,14 +1054,18 @@ export class Ship {
     // Segel: Fahrstufe und Wind
     // Segel wachsen stufenlos mit dem Gashebel (springen nicht mehr zwischen drei Größen)
     // (gesetztes Tuch folgt dem Gashebel so schnell, wie die Crew arbeitet; zerfetztes Tuch hängt kürzer)
-    const k = (0.15 + this.sim.sailSet * 0.85) * (0.35 + 0.65 * this.sail);
+    const k = (0.15 + this.sim.sailSet * 0.85) * (0.35 + 0.65 * this.sail), set = this.sim.sailSet, hp = this.sail;
     const wind = env.windStrength;
     const gust = 0.5 + 0.5 * Math.sin(env.time * 0.9 + this.x * 0.01);
     this.ripple += frameDt * (2.2 + wind * 3.5);
     // 4.9.8c-8: Schiffs-Effekt im Tuch (Emissive-Zusatz, kein neues Programm): gerafft leise, gesetzt kräftiger
     const fxGlow = this.fxRig ? this.fxRig.sailTint(_fxTint) : 0;
     for (const s of this.model.sails) {
-      s.scale.set(1, Math.max(0.15, k), 0.6 + k * 0.5 + Math.sin(env.time * 2 + s.position.y) * 0.05);
+      // 4.9.8c-11: gestuft reffen – obere Segel zuerst, jedes rollt zur Rah hinauf (Oberkante bleibt, der Fuß steigt)
+      const lvl = s.userData.lvl as number | undefined;
+      const kk = lvl === undefined ? Math.max(0.15, k) : sailReefK(lvl, set, hp);
+      s.scale.set(1, kk, 0.6 + kk * 0.5 + Math.sin(env.time * 2 + ((s.userData.base as number | undefined) ?? 0)) * 0.05);
+      if (lvl !== undefined && typeof s.userData.base === 'number') s.position.y = s.userData.base + ((s.userData.sh as number) / 2) * (1 - kk);
       // Windbiegung: Bauch, Wellen und Kantenflattern laufen im Vertex-Shader (render/flags.ts, sailMaterial); hier nur die Uniforms
       const su = s.userData.sailU as SailUniforms | undefined;
       if (!su) continue;

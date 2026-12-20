@@ -50,7 +50,7 @@ export default defineConfig({
         // 4.9.8b-MemOpt: die Kopien von Draco und Basis, die three.js über `new URL(…, import.meta.url)` ins Bündel zieht, braucht das Vorab-Paket
         // nicht (Draco läuft über libs/draco, Basis nur bei einer KTX2-Datei)
         // 4.9.8c-2: Gold-Master-Schiffe (`assets/ships/`, 3,6 / 10,7 MB je Klasse) laden auf Abruf über den Pool `ship:<klasse>`
-        globIgnores: ['**/assets/draco_*', '**/assets/basis_transcoder-*', '**/audio/**', '**/models/gear/**', '**/models/vfx/vfx_sabre_flurry_arcs.glb', '**/assets/characters/**', '**/assets/world/harbor_496d/**', '**/assets/ships/**'],
+        globIgnores: ['**/assets/draco_*', '**/assets/basis_transcoder-*', '**/audio/**', '**/models/gear/**', '**/models/vfx/vfx_sabre_flurry_arcs.glb', '**/assets/characters/**', '**/assets/world/harbor_496d/**', '**/assets/ships/**', '**/assets/vfx/**'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         // Klangdateien (Musik, Effekte, Stimmen: rund 30 MB Ogg) gehören nicht ins Offline-Paket, werden aber beim ersten Hören zwischengespeichert;
         // ohne Datei spielt die prozedurale Synthese. Das Manifest wird bei jedem Start im Hintergrund aufgefrischt.
@@ -83,6 +83,11 @@ export default defineConfig({
           urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/assets/ships/'),
           handler: 'CacheFirst',
           options: { cacheName: 'sturmkrone-ships', expiration: { maxEntries: 16 }, cacheableResponse: { statuses: [200] } },
+        }, {
+          // 4.9.8c-11: Flipbook-Atlanten (fünf WebP, < 1 MB) laden erst beim ersten Schiffs-Effekt
+          urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/assets/vfx/'),
+          handler: 'CacheFirst',
+          options: { cacheName: 'sturmkrone-vfx', expiration: { maxEntries: 8 }, cacheableResponse: { statuses: [200] } },
         }],
       },
     }),

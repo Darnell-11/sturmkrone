@@ -1,5 +1,45 @@
 # Was ist neu
 
+## 4.9.8c-11 – Größere Segel, Flipbook-Flammen, glühende Kanonenmündungen (20.12.2026, Menü-Version 4.9.8c)
+
+Dein Brief hieß „4.9.8c-9b“. Ich habe den Patch 4.9.8c-11 genannt, weil 4.9.8c-10 schon veröffentlicht war. Verbraucht: 0 Meshy- und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert.
+
+**Segel (Fregatte, Galeone, Linienschiff, Leviathan)**
+- Die Segel sind größer und schließen fast lückenlos aneinander (Lücke unter 3 % der Masthöhe). Sie haben eine Trapezform: unten breiter als oben.
+- Die Rahen in den Blender-Modellen sind gleich breit wie im Spiel. Die vier Modelle sind neu gebaut.
+- Gestuftes Reffen: Unter- und Marssegel bleiben lange voll, die oberen Segel reffen zuerst. Das Tuch zieht sich zur Rah hoch, das Wappen schrumpft mit.
+- Am hintersten Mast hängt wieder ein Besansegel mit Baum und Gaffel, ab drei Masten. Es hängt höher als die höchste begehbare Fläche darunter, damit Kopf und Steuer-Kamera frei bleiben.
+- Vorsegel gibt es weiterhin keine (deine Entscheidung).
+
+**Flipbook-Effekte**
+- Fünf Effekte als Bildfolgen aus Blender:
+  - `fire_roar` (Feuer)
+  - `smoke_plume` (Rauch)
+  - `ghost_wisp` (Geisterschleier)
+  - `lightning_arc` (Blitzbogen)
+  - `ember_burst` (Funkenschlag)
+- Technik: je 4 × 4 Bilder auf 1024², zusammen 0,73 MB. Sie laden erst, wenn ein Schiffs-Effekt brennt, und belegen im Speicher einen gemeinsamen Atlas von etwa 15,7 MB.
+- Ein Pool zeichnet alle Flammen und den Rauch mit zwei Zeichenaufrufen, ohne neue Shader-Programme. Er braucht 0,1 ms je Bild.
+- Die „Lichterkette“ an den Segelunterkanten ist weg. Stattdessen lodern Flammen an den Schothörnern und entlang der Säume, und Rauch zieht nach achtern.
+- Bei Fahrt zieht ein Kometenschweif hinter dem Schiff her.
+- Gerefft sitzen die Flammen am aufgerollten Tuch an der Rah.
+- Höllenfeuer, Geisterfeuer, Blutmond und Sturmkronen-Blitze nutzen die passenden Bildfolgen, bei Tag und bei Nacht.
+
+**Kanonenmündungen**
+- Jede offene, bestückte Pforte hat einen Ankerpunkt 0,08 – 0,25 m vor dem Rohrende, außerhalb der Bordwand.
+- Dort glüht die Mündung, mit kleinen Flammen (bei Sturmkronen-Blitzen mit kleinen Blitzen) und Rauch nach achtern. Beim Abfeuern gibt es Feuerball und Rauchwolke.
+- Fehler behoben, der seit 4.9.8c-8 bestand: Die Mündungs-Anker wurden beim Bau des Schiffs als „leer“ weggeräumt. Ihre Glut saß deshalb am Kartenursprung statt am Schiff.
+
+**Geprüft** (Kino Ultra, frisches Profil, Prüf-Server 8799)
+- Programme: Menü 87, Krypta 99, Hafen 110 (wie 4.9.8c-10).
+  - Zwei Fallen gefunden und behoben: Das Besansegel hatte einen eigenen Alpha-Test, und das Flipbook-Material startete ohne Textur.
+- Schiffs-Pool Ultra 327 MB (≤ 335), VRAM 8 675 MB (≤ 9 800).
+- Hafen-Transfer 45,98 MB, Heap 490 MB.
+- Orkan an Bord des Leviathan mit Höllenfeuer: 8,45 ms.
+- 0 Konsolen- und 0 HTTP-Fehler.
+- Prüfblatt: `qa_tmp/498c9b_flipbook_sails_cannons/check.jpg`.
+- Mündungs-Test über alle 7 Klassen, 5 Stufen und beide Seiten. Insgesamt 2 355 Tests grün.
+
 ## 4.9.8c-10 – Schiffe mit Herz statt Block, Schaluppe begehbar (20.12.2026, Menü-Version 4.9.8c)
 
 Behebt die Punkte aus deinem Bild und deiner Nachricht. Verbraucht: 0 Meshy- und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert.

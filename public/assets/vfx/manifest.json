@@ -1,0 +1,480 @@
+{
+ "version": 1,
+ "atlases": {
+  "smoke_plume": {
+   "file": "vfx_flipbook_smoke_plume.webp",
+   "cols": 4,
+   "rows": 4,
+   "frames": 16,
+   "fps": 16,
+   "loop": true,
+   "blendMode": "normal",
+   "tintable": true,
+   "cell": 256,
+   "padding": 21,
+   "order": "row-major-top-left",
+   "stats": [
+    {
+     "cover": 0.322,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.32,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.323,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.337,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.328,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.346,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.336,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.333,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.326,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.327,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.329,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.334,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.329,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.323,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.336,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.324,
+     "edge": 0.0,
+     "peak": 1.0
+    }
+   ]
+  },
+  "ghost_wisp": {
+   "file": "vfx_flipbook_ghost_wisp.webp",
+   "cols": 4,
+   "rows": 4,
+   "frames": 16,
+   "fps": 14,
+   "loop": true,
+   "blendMode": "additive",
+   "tintable": true,
+   "cell": 256,
+   "padding": 21,
+   "order": "row-major-top-left",
+   "stats": [
+    {
+     "cover": 0.395,
+     "edge": 0.0029,
+     "peak": 0.601
+    },
+    {
+     "cover": 0.39,
+     "edge": 0.0022,
+     "peak": 0.601
+    },
+    {
+     "cover": 0.381,
+     "edge": 0.0021,
+     "peak": 0.532
+    },
+    {
+     "cover": 0.361,
+     "edge": 0.003,
+     "peak": 0.568
+    },
+    {
+     "cover": 0.388,
+     "edge": 0.0026,
+     "peak": 0.64
+    },
+    {
+     "cover": 0.387,
+     "edge": 0.0039,
+     "peak": 0.655
+    },
+    {
+     "cover": 0.377,
+     "edge": 0.0012,
+     "peak": 0.658
+    },
+    {
+     "cover": 0.374,
+     "edge": 0.002,
+     "peak": 0.574
+    },
+    {
+     "cover": 0.374,
+     "edge": 0.0021,
+     "peak": 0.562
+    },
+    {
+     "cover": 0.38,
+     "edge": 0.0031,
+     "peak": 0.576
+    },
+    {
+     "cover": 0.38,
+     "edge": 0.0035,
+     "peak": 0.589
+    },
+    {
+     "cover": 0.379,
+     "edge": 0.0033,
+     "peak": 0.596
+    },
+    {
+     "cover": 0.389,
+     "edge": 0.0035,
+     "peak": 0.572
+    },
+    {
+     "cover": 0.377,
+     "edge": 0.0032,
+     "peak": 0.548
+    },
+    {
+     "cover": 0.383,
+     "edge": 0.0031,
+     "peak": 0.536
+    },
+    {
+     "cover": 0.396,
+     "edge": 0.0021,
+     "peak": 0.568
+    }
+   ]
+  },
+  "lightning_arc": {
+   "file": "vfx_flipbook_lightning_arc.webp",
+   "cols": 4,
+   "rows": 4,
+   "frames": 16,
+   "fps": 20,
+   "loop": true,
+   "blendMode": "additive",
+   "tintable": true,
+   "cell": 256,
+   "padding": 21,
+   "order": "row-major-top-left",
+   "stats": [
+    {
+     "cover": 0.145,
+     "edge": 0.0178,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.275,
+     "edge": 0.0144,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.253,
+     "edge": 0.0238,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.16,
+     "edge": 0.0132,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.226,
+     "edge": 0.0291,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.242,
+     "edge": 0.0284,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.129,
+     "edge": 0.0147,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.228,
+     "edge": 0.0215,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.215,
+     "edge": 0.0176,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.13,
+     "edge": 0.0216,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.239,
+     "edge": 0.0236,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.236,
+     "edge": 0.0224,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.141,
+     "edge": 0.0245,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.278,
+     "edge": 0.0191,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.241,
+     "edge": 0.0189,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.153,
+     "edge": 0.0239,
+     "peak": 1.0
+    }
+   ]
+  },
+  "ember_burst": {
+   "file": "vfx_flipbook_ember_burst.webp",
+   "cols": 4,
+   "rows": 4,
+   "frames": 16,
+   "fps": 24,
+   "loop": false,
+   "blendMode": "additive",
+   "tintable": true,
+   "cell": 256,
+   "padding": 21,
+   "order": "row-major-top-left",
+   "stats": [
+    {
+     "cover": 0.022,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.037,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.055,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.077,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.098,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.082,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.106,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.12,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.143,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.161,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.166,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.163,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.127,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.059,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.032,
+     "edge": 0.0008,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.0,
+     "edge": 0.0008,
+     "peak": 0.004
+    }
+   ]
+  },
+  "fire_roar": {
+   "file": "vfx_flipbook_fire_roar.webp",
+   "cols": 4,
+   "rows": 4,
+   "frames": 16,
+   "fps": 24,
+   "loop": true,
+   "blendMode": "additive",
+   "tintable": false,
+   "cell": 256,
+   "padding": 21,
+   "order": "row-major-top-left",
+   "stats": [
+    {
+     "cover": 0.271,
+     "edge": 0.0016,
+     "peak": 0.976
+    },
+    {
+     "cover": 0.291,
+     "edge": 0.0016,
+     "peak": 0.991
+    },
+    {
+     "cover": 0.281,
+     "edge": 0.0016,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.29,
+     "edge": 0.0016,
+     "peak": 0.999
+    },
+    {
+     "cover": 0.29,
+     "edge": 0.0016,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.298,
+     "edge": 0.0017,
+     "peak": 0.994
+    },
+    {
+     "cover": 0.278,
+     "edge": 0.0015,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.276,
+     "edge": 0.0016,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.291,
+     "edge": 0.0016,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.289,
+     "edge": 0.0016,
+     "peak": 0.994
+    },
+    {
+     "cover": 0.3,
+     "edge": 0.0016,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.321,
+     "edge": 0.0017,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.29,
+     "edge": 0.0016,
+     "peak": 0.983
+    },
+    {
+     "cover": 0.295,
+     "edge": 0.0015,
+     "peak": 0.991
+    },
+    {
+     "cover": 0.283,
+     "edge": 0.0015,
+     "peak": 0.957
+    },
+    {
+     "cover": 0.297,
+     "edge": 0.0016,
+     "peak": 0.98
+    }
+   ]
+  }
+ }
+}
