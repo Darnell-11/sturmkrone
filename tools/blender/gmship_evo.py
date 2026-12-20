@@ -186,12 +186,11 @@ def _poly(out, kind, pts, y, h, face_sign):
 def module_mounts():
     cls = LY['id']; q = LY['quarter']; f = LY['fore']
     bal, knee, grat, coil, fil = [], [], [], [], []
-    # Brustwehr des Achterdecks (wie build_breast_rails; Schaluppe: keine Quergeländer um die Treppenöffnung)
-    if cls != 'schaluppe':
-        zq = QZ1 - 0.07; xb = bw_top(QZ1) - 0.05
-        gaps = sorted((sx - q['stairW'] / 2 - 0.08, sx + q['stairW'] / 2 + 0.08) for sx in q['stairX'])
-        for s0, s1 in free_ranges(-xb, xb, gaps):
-            if s1 - s0 >= 0.2: _row(bal, 'balustrade', (s0, zq), (s1, zq), QTOPY, 0.95, yaw=0.0)
+    # Brustwehr des Achterdecks (wie build_breast_rails); 4.9.8c-10: auch die Schaluppe (seit 4.9.8c-8 fehlte sie dort: offene Kante 2,7 m hoch)
+    zq = QZ1 - 0.07; xb = bw_top(QZ1) - 0.05
+    gaps = sorted((sx - q['stairW'] / 2 - 0.08, sx + q['stairW'] / 2 + 0.08) for sx in q['stairX'])
+    for s0, s1 in free_ranges(-xb, xb, gaps):
+        if s1 - s0 >= 0.2: _row(bal, 'balustrade', (s0, zq), (s1, zq), QTOPY, 0.95, yaw=0.0)
     zf = FZ0 + 0.07; xf = bw_top(FZ0) - 0.05
     fxa = abs(f['stairX'][0]) - f['stairW'] / 2 - 0.08; fxb = fxa + f['stairW'] + 0.16
     for s0, s1 in ((-xf, -fxb), (-fxa, fxa), (fxb, xf)):

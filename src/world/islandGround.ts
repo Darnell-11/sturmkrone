@@ -548,7 +548,9 @@ export class DeckGround implements Ground {
     if (w.door) return zone === 1;
     if (w.cabin) return zone === 2;
     const q = this.ship.model.quarter;
-    if (zone === 2 && q && w.cz <= q.z1 && w.cz >= q.z0 - 0.5) return false;
+    // 4.9.8c-10: Aufbauten des Achterdecks (Kompasshaus, Glocke, Steuerstand …) gelten nur oben – auf dem Hauptdeck versperrte das Kompasshaus
+    // der Schaluppe (0,24 m hinter der Vorderwand) sonst die Kajütentür, in der Kajüte lagen sie schon immer nicht im Weg
+    if (zone !== 1 && q && w.cz <= q.z1 && w.cz >= q.z0 - 0.5) return false;
     return true;
   }
 

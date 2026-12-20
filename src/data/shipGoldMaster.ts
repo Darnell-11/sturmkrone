@@ -78,7 +78,8 @@ export const GOLD_MASTER: Readonly<Record<string, GoldMasterParams>> = {
     // 4.9.8c-7: EINE breitere, flachere Treppe (0,85 m, 41° statt zweier 0,7-m-Treppen mit 44°) – Fuß vor der Kanone (z −1,55) und neben dem
     // Niedergang (Süll |x| ≤ 0,52)
     qStairX: 1.05, qStairW: 0.85, doorHalf: 0.42, qSlope: 0.88, qStairSide: 1,
-    fStairX: 1.0, fStairW: 0.6, fSlope: 0.9,
+    // 4.9.8c-10: Back-Treppen 0,9 m breit und 36° (vorher 0,6 m / 42°: zwischen den Wangen blieben 0,56 m, die Figur braucht 0,7 m)
+    fStairX: 1.1, fStairW: 0.9, fSlope: 0.72,
     lowerFloorY: -0.66, lowerCeil: -0.32, lowerLiner: 0.2, lowerRun: 0.6,
     hatchX: 0, hatchW: 0.8, hatchZTop: 0,
     grating: { z0: 1.75, z1: 2.5, hx: 0.42 },
@@ -95,8 +96,9 @@ export const GOLD_MASTER: Readonly<Record<string, GoldMasterParams>> = {
   },
   brigg: {
     bulwarkT: 0.26, railH: 1.0,
-    qStairX: 1.65, qStairW: 0.75, doorHalf: 0.5, qSlope: 0.8,
-    fStairX: 1.1, fStairW: 0.7, fSlope: 0.8,
+    // 4.9.8c-10: Treppen 0,9 m breit (vorher 0,75 / 0,7 m: die Back-Treppe war für die Figur zu schmal)
+    qStairX: 1.7, qStairW: 0.9, doorHalf: 0.5, qSlope: 0.8,
+    fStairX: 1.2, fStairW: 0.9, fSlope: 0.8,
     lowerFloorY: -0.74, lowerCeil: -0.32, lowerLiner: 0.24, lowerRun: 0.75,
     hatchX: 0, hatchW: 0.9, hatchZTop: 1.2,
     grating: { z0: 1.85, z1: 3.05, hx: 0.55 },
@@ -114,7 +116,7 @@ export const GOLD_MASTER: Readonly<Record<string, GoldMasterParams>> = {
   korvette: {
     bulwarkT: 0.3, railH: 1.05,
     qStairX: 1.9, qStairW: 0.9, doorHalf: 0.6, qSlope: 0.72,
-    fStairX: 1.2, fStairW: 0.8, fSlope: 0.72,
+    fStairX: 1.25, fStairW: 0.9, fSlope: 0.72,   // 4.9.8c-10: 0,9 statt 0,8 m (3 cm Luft je Seite waren zu knapp)
     lowerFloorY: -0.48, lowerCeil: -0.32, lowerLiner: 0.28, lowerRun: 0.95,
     hatchX: 0, hatchW: 1.0, hatchZTop: -0.5,
     grating: { z0: 1.8, z1: 3.3, hx: 0.65 },

@@ -1,5 +1,33 @@
 # Was ist neu
 
+## 4.9.8c-10 – Schiffe mit Herz statt Block, Schaluppe begehbar (20.12.2026, Menü-Version 4.9.8c)
+
+Behebt die Punkte aus deinem Bild und deiner Nachricht. Verbraucht: 0 Meshy- und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert.
+
+**Warum die großen Schiffe noch wie ein Block wirkten**
+- Hauptursache: Das fertige Gold-Master-Modell wurde nur am Steuer eingewechselt. Wer an Deck stand, sah weiter das alte, kantige Ersatzmodell mit flachen roten Innenwänden und schwarzem Kastenkastell.
+- Jetzt wird das Modell auch zu Fuß an Deck eingewechselt, sobald nichts los ist. Die Figur bleibt dabei auf ihrer Ebene stehen (Hauptdeck, Achterdeck oder Kajüte).
+- Dasselbe gilt für einen Klassenwechsel im Admin-Menü: Die Figur behält ihren Platz und verliert nicht mehr den Boden.
+
+**Mehr Liebe im Detail (alle sieben Klassen)**
+- Kajütenfront: Sockel, Pilaster mit Goldkapitell neben Fenstern und Wandenden, Füllungsrahmen, Fensterbänke, Türkonsolen mit Schlussstein und ein Gesims unter der Achterdeckskante.
+- Stirnwand der Back: Sockel, Türrahmen mit goldenem Sturz, Pilaster, Füllungen, Gesims.
+- Schanzkleid innen: Stützen neben jeder Pforte und in Lücken über 1,2 m, ein Wassergang am Fuß und eine dunkle Leiste unter dem Handlauf. Das bricht die flachen Innenwände auf.
+
+**Schaluppe**
+- Die Kajüte ist wieder begehbar. Das Kompasshaus sperrte die Tür.
+- Die Brustwehr am Steuerrad ist zurück, mit freier Öffnung an der Treppe. Seit 4.9.8c-8 stand die 2,7 m hohe Kante dort offen.
+- Die Treppen zur Back sind 0,9 m breit statt 0,6 m und flacher. Man kommt jetzt hinauf.
+- Auch Brigg und Korvette haben 0,9 m breite Treppen. Jede Treppe aller Klassen lässt mindestens 0,8 m Platz für die Figur (Test).
+
+**Geprüft** (Kino Ultra, Prüf-Server 8799)
+- Laufprüfung auf allen sieben Klassen: Kajüte betreten, Achterdeck und Back über die Treppen erreicht.
+- Klassenwechsel zu Fuß von Hauptdeck, Achterdeck und Kajüte aus: Die Figur steht danach auf derselben Ebene.
+- Programme: Menü 87, Krypta 99, Hafen 110 (unverändert). Hafen-Transfer 45,98 MB, Heap 489 MB, 0 Fehler.
+- Bildzeit Leviathan 5/5/5 mittschiffs 17,2 – 18,3 ms. Der Altstand 4.9.8c-9 lag auf demselben Rechner an derselben Stelle bei 15,7 – 18,0 ms, also im Rauschen.
+- Modelle: 1,03 MB (Schaluppe) bis 3,42 MB (Leviathan), +1 – 2 %.
+- 2 344 Tests grün.
+
 ## 4.9.8c-9 – Herzblut-, Silhouetten- und Brachial-VFX-Umbau (20.12.2026, Menü-Version 4.9.8c)
 
 Die Schiffe bekommen eine organische Form, ein belebtes Deck und schwere Endgame-Effekte. Deine drei Live-Bilder kamen bei mir nicht an; gearbeitet habe ich nach deinen Beschreibungen. Verbraucht: 0 Meshy-Credits (446 Monats- und 775 dauerhafte Credits unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert.
@@ -43,7 +71,7 @@ Die Schiffe bekommen eine organische Form, ein belebtes Deck und schwere Endgame
 - Orkan an Bord des Leviathan mit allen Effekten: 12,8 ms.
 - Effekt-Kosten: 0,3 ms.
 - 2 325 Tests grün, 0 Konsolen- und HTTP-Fehler.
-- Offen: der Orkan am Steg braucht 19 – 24 ms, auch ohne fremde Last. Das bestand schon vor diesem Patch (4.9.8c-8: 18,8 ms).
+- Orkan am Steg: 11,9 – 12,7 ms Richtung Stadt und 7,5 ms Richtung See, gemessen bei leerer Grafikkarte. Die 19 – 24 ms der Release-Läufe kamen von fremder Last (Grafikkarte im Leerlauf zu 11 – 15 % belegt).
 - Es liefen zwei Kino-Ultra-Läufe statt einem: der erste fand den Segel-Fehler, der zweite bestätigt die Korrektur.
 
 ## 4.9.8c-8 – AAA-Qualitäts-, Kamera- und Ganz-Schiff-Effekt-Sprung (19.12.2026, Menü-Version 4.9.8c)

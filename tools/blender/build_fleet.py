@@ -22,7 +22,8 @@ CLASSES = ['schaluppe', 'brigg', 'korvette', 'fregatte', 'galeone', 'linienschif
 _MASTS = {'schaluppe': 1, 'brigg': 2, 'korvette': 3, 'fregatte': 3, 'galeone': 3, 'linienschiff': 3, 'leviathan': 4}
 # 4.9.8c-9: + 3 000 je Mast (runde Spieren mit 20 – 24 Seiten statt 12 – 16) und + 9 000 je Klasse (gedrechselte Treppengeländer mit Antrittspfosten,
 # Kastell-Fassade mit Bögen und Sprossenfenstern, erhöhte Hauptluke mit Barkasse/Spieren, Ankerklüsen und Kabelrollen)
-CAPS = {k: (v + 11500 * _MASTS[k] + 13000, f, col) for k, (v, f, col) in {
+# 4.9.8c-10: + 4 000 je Klasse (gmship_love.py: Pilaster, Füllungen, Gesimse an Kajütenfront und Back, Auflanger und Wassergang in der Kuhl)
+CAPS = {k: (v + 11500 * _MASTS[k] + 17000, f, col) for k, (v, f, col) in {
     'schaluppe': (32000, 12000, 450), 'brigg': (44000, 16000, 500), 'korvette': (58000, 22000, 550), 'fregatte': (75000, 28000, 600),
     'galeone': (95000, 36000, 650), 'linienschiff': (118000, 45000, 750), 'leviathan': (135000, 50000, 800),
 }.items()}

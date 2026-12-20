@@ -3510,7 +3510,12 @@ export class SeaWorld {
   /** Eigenes Schiff: Klasse, Aussehen, Munition, Zustand (aus Spielstand oder Werft) */
   setShip(tier: number, look: ShipLook, ammo: AmmoId, hullFrac: number, faction: Faction, sailFrac?: number) {
     // neues Schiffsmodell: Deck und Brücken hängen am alten – abbauen und danach (falls es am Steg lag) neu festmachen
-    const wasMoored = !!this.ship.moored && this.mode === 'sail';
+    // 4.9.8c-10: steht die Figur an Deck (Gold-Master-Tausch, Admin-Klassenwechsel), bleibt sie im Schiffsraum an ihrem Platz, statt ohne Boden
+    // zurückzubleiben (bis 4.9.8c-9 zeigte das Deck danach ins Leere: `deckGround` null, die Figur fiel durchs neue Modell)
+    const keep = this.deckKeep();
+    // zu Fuß führt nur das Schiff selbst seine Lage (`this.x/z` folgen ihm nur am Steuer): sonst spränge der Rumpf beim Umbau an die alte Stelle
+    if (keep) { this.x = this.ship.x; this.z = this.ship.z; this.heading = this.ship.heading; }
+    const wasMoored = !!this.ship.moored && (this.mode === 'sail' || !!keep);
     this.docking?.reset();
     this.ownDG = null;
     const onBoard = this.player && this.player.holder.parent === this.ship.model.group;
@@ -3531,6 +3536,52 @@ export class SeaWorld {
     if (this.naval) this.naval.player = this.ship;
     if (this.mode === 'sail') this.attachToHelm();
     if (wasMoored) { const b = this.docking.findBerth(); if (b) this.docking.moor(b); }
+    if (keep) this.deckRestore(keep);
+  }
+
+  /** 4.9.8c-10: Lage der Figur an Deck im Schiffsraum vor einem Umbau des eigenen Schiffs (null = nicht an Deck) */
+  private deckKeep() {
+    const f = this.foot, old = this.ownDG;
+    if (this.mode !== 'foot' || !this.ownDeck || !f || !old || this.deckGround !== old) return null;
+    const own = this.ship;
+    return {
+      loc: old.localOf(f.x, f.z, f.y, { lx: 0, ly: 0, lz: 0 }), zone: old.zoneAt(f.x, f.z, f.y),
+      yawRel: f.yaw - own.heading, camRel: this.footYaw - own.heading, reede: this.docking?.reede ?? null,
+    };
+  }
+
+  /**
+   * 4.9.8c-10: Eigenes Schiff auf das geladene Gold-Master-Modell umbauen, während die Figur an Deck steht. Lage im Schiffsraum und Zone
+   * (Hauptdeck, Achterdeck, Kajüte, Unterdeck) bleiben, die neue Deckfläche schiebt sie nur aus Aufbauten heraus; passt die Zone danach nicht,
+   * steht sie am Steuerrad (wie beim Gang an Deck). Liegeplatz und Reede bleiben erhalten.
+   */
+  private swapGoldMasterOnDeck() {
+    const own = this.ship;
+    this.setShip(Math.max(0, SHIP_CLASSES.indexOf(own.cls)), own.look, own.ammo, own.hull / Math.max(1, own.maxHull), own.faction);
+  }
+
+  /** 4.9.8c-10: Figur nach einem Umbau auf das neue Deck setzen (gleiche Lage im Schiffsraum und Zone, sonst ans Steuerrad) */
+  private deckRestore(k: NonNullable<ReturnType<SeaWorld['deckKeep']>>) {
+    const f = this.foot!, own = this.ship;
+    const { loc, zone, yawRel, camRel, reede } = k;
+    if (reede && this.docking && !this.docking.reede && !own.moored) this.docking.reede = reede;
+    const dg = this.ownDeckGround();
+    this.deckGround = dg;
+    const M = own.model, Q = M.quarter, lo = M.lower;
+    const ly = zone === 1 && Q ? Q.top : zone === 3 && lo ? lo.drop : 0;
+    const w = dg.worldOf(loc.lx, ly, loc.lz, { x: 0, y: 0, z: 0 });
+    let c = dg.constrain(w.x, w.z, f.radius, w.y + 0.05);
+    let y = dg.height(c.x, c.z, w.y + 0.05);
+    if (dg.zoneAt(c.x, c.z, y + 0.02) !== zone) {
+      c = dg.world(0, M.helm.z - 0.15);
+      y = dg.height(c.x, c.z);
+    }
+    f.place(c.x, c.z, own.heading + yawRel, this.groundProxy);
+    f.y = y;
+    if (f.prev) f.prev.y = y;
+    this.footYaw = own.heading + camRel;
+    this.setSailFade(own, true);
+    this.camCutOnce = true;
   }
 
   /** Was Trupps von der Welt sehen (Gegner, Treffer, Boden, Netz) */
@@ -8095,6 +8146,11 @@ export class SeaWorld {
     const calm = !dk?.busyBoarding && !this.prologueHold && !this.prologue;
     if (own.gmStale && calm && (this.mode === 'sail' || !this.ownDeck)) {
       this.setShip(Math.max(0, SHIP_CLASSES.indexOf(own.cls)), own.look, own.ammo, own.hull / Math.max(1, own.maxHull), own.faction);
+      return;
+    }
+    // 4.9.8c-10: auch mit der Figur an Deck tauschen – bis 4.9.8c-9 blieb das kastige Ersatzmodell stehen, solange man an Deck lief
+    if (own.gmStale && calm && this.mode === 'foot' && this.ownDeck && this.ownDG && this.deckGround === this.ownDG && !this.fishing && !this.tenderHop && !dk?.isClimbing) {
+      this.swapGoldMasterOnDeck();
       return;
     }
     for (const e of enemies) {

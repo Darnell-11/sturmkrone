@@ -152,10 +152,16 @@ describe('4.9.8c-8 Meshy-Bausteine', () => {
     }
   });
 
-  it('Schaluppe: keine Querreling um die Treppenöffnung auf dem Steuerdeck; Brigg: Brustwehr mit Lücken (luftig)', () => {
+  it('Schaluppe: Brustwehr am Steuerdeck mit freier Treppenöffnung (4.9.8c-10, Nutzerwunsch); Brigg: Brustwehr mit Lücken (luftig)', () => {
+    // 4.9.8c-8 hatte die Brustwehr der Schaluppe ganz entfernt – die 2,7 m hohe Kante am Steuer stand offen („die Geländer oben beim
+    // Steuerrad sind weg“). Seit 4.9.8c-10 steht sie wieder, mit einer Lücke von mindestens 0,5 m an der Treppe.
     const s = mounts('schaluppe');
     const helmY = s.helm.origin[1];
-    expect(s.modules.balustrade.filter((r) => r[1] > helmY - 0.6)).toHaveLength(0);
+    const sb = s.modules.balustrade.filter((r) => Math.abs(r[1] - helmY) < 0.3).map((r) => [r[0] - 0.6 * r[6], r[0] + 0.6 * r[6]]).sort((x, y) => x[0] - y[0]);
+    expect(sb.length).toBeGreaterThan(0);
+    let sGaps = 0;
+    for (let i = 1; i < sb.length; i++) if (sb[i][0] - sb[i - 1][1] >= 0.5) sGaps++;
+    expect(sGaps).toBeGreaterThanOrEqual(1);
     const b = mounts('brigg');
     const bHelm = b.helm.origin[1];
     // Brustwehr auf Steuerdeck-Höhe: freie Durchgänge (≥ 0,5 m) an beiden Treppen

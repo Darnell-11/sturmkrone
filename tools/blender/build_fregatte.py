@@ -12,7 +12,7 @@ import os, sys, math, json, time
 import bpy
 
 T0 = time.time()
-for _n in ('gmlib.py', 'gmship_hull.py', 'gmship_decks.py', 'gmship_fit.py', 'gmship_damage.py', 'gmship_export.py', 'gmship_evo.py', 'gmship_rig.py', 'gmship_soul.py'):
+for _n in ('gmlib.py', 'gmship_hull.py', 'gmship_decks.py', 'gmship_fit.py', 'gmship_damage.py', 'gmship_export.py', 'gmship_evo.py', 'gmship_rig.py', 'gmship_soul.py', 'gmship_love.py'):
     exec(compile(open(os.path.join(HERE, _n), encoding='utf-8').read(), _n, 'exec'))
 
 LAYOUT = os.environ.get('SK_LAYOUT') or os.path.join(HERE, 'fregatte_layout.json')
@@ -222,6 +222,10 @@ build_centre(decks); T(decks, 'build_centre')
 build_cargo(decks); T(decks, 'build_cargo')                 # 4.9.8c-9: Fass- und Kistenbündel unter Netzen               # 4.9.8c-9: erhöhte Hauptluke + Barkasse/Spieren (gmship_soul.py)
 build_cabin_front(decks); T(decks, 'build_cabin_front')
 build_cabin_panelling(decks); T(decks, 'build_cabin_panelling')
+# 4.9.8c-10: Liebe im Detail (gmship_love.py): Kajütenfront, Stirnwand der Back, Innenseite des Schanzkleids
+build_cabin_front_love(decks); T(decks, 'build_cabin_front_love')
+build_fore_wall_love(decks); T(decks, 'build_fore_wall_love')
+build_bulwark_love(decks); T(decks, 'build_bulwark_love')
 glass = MB('glas')
 lamp_pts = []
 stern = MB('heck')
