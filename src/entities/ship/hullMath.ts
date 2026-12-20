@@ -46,13 +46,25 @@ export const WALES = [
   { a: 0.965, b: 1.0, off: 0.03 },      // Schandeckel
 ];
 
+/**
+ * 4.9.8c-9: Spantform über Wasser (Anteil der Spantbreite bei f = Höhe über der Wasserlinie / D). Der Rumpf baucht über der Wasserlinie aus
+ * (größte Breite `peak` bei `peakF`) und zieht zur Deckskante ein (Tumblehome, oben unverändert `top` = 0,905: Schandeckel, Pforten, Laufgrenze
+ * und Reling bleiben, wo sie waren). Vorher stand die Bordwand bis 0,35 · D senkrecht (0,98 → 1,0): kastenförmig. Eine Quelle für
+ * `hullSideX`, die Trocken-Maske (`dryHull.ts`, auch als GLSL) und Blender (`gmlib.py` `Layout.base`, gleiche Zahlen).
+ */
+export const HULL_SECTION = { peakF: 0.3, peak: 1.03, wl: 0.98, top: 0.905, exp: 1.35 } as const;
+export function hullBase(f: number): number {
+  const S = HULL_SECTION;
+  return f < S.peakF ? S.peak - (S.peak - S.wl) * Math.pow((S.peakF - f) / S.peakF, 2) : S.peak - (S.peak - S.top) * Math.pow(Math.min(1, (f - S.peakF) / (1 - S.peakF)), S.exp);
+}
+
 /** Halbbreite des Rumpfs (Steuerbord, positiv) in Höhe y an der Schiffsposition z: dieselbe Spantform wie `hullGeometry2` */
 export function hullSideX(c: { L: number; W: number }, D: number, fn: HullFns, z: number, y: number, wales = true): number {
   const t = Math.max(-1, Math.min(1, z / (c.L / 2)));
   const w = Math.max(0.04, fn.widthAt(t)) * c.W / 2;
   const rise = fn.sheerAt(t, c.L);
   const f = clamp01((y - (y > 0.5 ? rise : 0)) / D);
-  const base = f < 0.35 ? 1 - 0.02 * Math.pow((0.35 - f) / 0.35, 2) : 1 - 0.095 * Math.pow((f - 0.35) / 0.65, 1.5);
+  const base = hullBase(f);
   let off = 0;
   if (wales) for (const wl of WALES) if (f >= wl.a && f <= wl.b) off = wl.off;
   const tuck = t < 0 ? 0.035 * smoothstep(0, -0.95, t) : 0;

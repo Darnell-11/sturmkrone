@@ -13,7 +13,7 @@ import { clamp01 } from '../../core/mathUtil';
  *  - Planken-UV (waagerecht), damit die helle Plankentextur Fugen und Maserung zeigt
  */
 // Grundriss, Berghölzer und Spantform-Rechnung: seit 4.9.8c-1 rein in hullMath.ts (eine Quelle für Rumpf, Sockel, Tiefgang und Rumpfmaske)
-import { hullSideX, WALES, type HullFns } from './hullMath';
+import { hullBase, hullSideX, WALES, type HullFns } from './hullMath';
 export { hullSideX, type HullFns };
 
 interface P { x: number; f: number; below: boolean }
@@ -22,7 +22,7 @@ function profile(): P[] {
   const pts: P[] = [];
   // unter Wasser: Kiel, Bilge, runder Boden (Tiefgang-Vielfache)
   for (const [x, f] of [[0, -1.05], [0.12, -1.03], [0.3, -0.96], [0.5, -0.82], [0.7, -0.6], [0.86, -0.33], [0.95, -0.1]] as const) pts.push({ x, f, below: true });
-  const base = (f: number) => (f < 0.35 ? 1 - 0.02 * Math.pow((0.35 - f) / 0.35, 2) : 1 - 0.095 * Math.pow((f - 0.35) / 0.65, 1.5));
+  const base = hullBase;
   const offAt = (f: number) => { for (const w of WALES) if (f >= w.a && f <= w.b) return w.off; return 0; };
   const eps = 0.012;
   const levels: number[] = [0, 0.1];

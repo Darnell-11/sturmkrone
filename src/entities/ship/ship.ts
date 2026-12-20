@@ -843,7 +843,9 @@ export class Ship {
    * 4.9.8c-4: Rückstoß des `i`-ten offenen Geschützes einer Seite (1 = Backbord +x, −1 = Steuerbord, 0 = Bug), von achtern gezählt –
    * dieselbe Reihenfolge wie die Mündungslisten. Ohne Ausstattung (prozedurale Schiffe) geschieht nichts.
    */
-  gunFired(side: number, i: number) {
+  gunFired(side: number, i: number, at?: Vector3 | null, vel?: Vector3 | null) {
+    // 4.9.8c-9: Feuerball aus der Mündung (Schiffs-Effekt), auch ohne Ausstattung
+    this.fxRig?.fired(side, i, at, vel);
     const f = this.model.gmFit;
     if (!f) return;
     let k = 0;
@@ -1071,9 +1073,11 @@ export class Ship {
         const sd = env.sunDir;
         const hl = Math.hypot(sd.x, sd.z) || 1;
         const facing = Math.abs((sd.x * fx + sd.z * fz) / hl);
-        const sss = (env.sunVis ?? 0) * (0.1 + 0.42 * facing) * (1.15 - Math.min(1, Math.abs(sd.y)) * 0.6);
+        const sss = (env.sunVis ?? 0) * (0.1 + 0.42 * facing) * (1.15 - Math.min(1, Math.abs(sd.y)) * 0.6) * ((s.userData.sssK as number | undefined) ?? 1);
         m.emissive.copy(m.color).multiplyScalar(sss).lerp(_sc.setRGB(1, 0.62, 0.3), 0.18 * sss);
-        if (fxGlow > 0) { m.emissive.r += _fxTint.r * fxGlow; m.emissive.g += _fxTint.g * fxGlow; m.emissive.b += _fxTint.b * fxGlow; }
+        // Ebenholz-Tuch: Effektfarbe nur als Schimmer, das Tuch bleibt dunkel (die Goldstickerei leuchtet im Shader)
+        const fg = fxGlow * ((s.userData.sssK as number | undefined) === undefined ? 1 : Math.min(1, 0.35 + (s.userData.sssK as number)));
+        if (fg > 0) { m.emissive.r += _fxTint.r * fg; m.emissive.g += _fxTint.g * fg; m.emissive.b += _fxTint.b * fg; }
       }
     }
     // Flaggen: scheinbarer Wind (Wetter-Wind minus Fahrtwind) streckt das Tuch und schwenkt es um den Mast; im Gegenlicht glüht das Tuch warm

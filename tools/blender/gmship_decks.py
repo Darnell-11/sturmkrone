@@ -182,6 +182,61 @@ def build_forecastle(mb):
     return pairs
 
 # ---------------------------------------------------------------- Treppen und Geländer
+# 4.9.8c-9: Treppengeländer neu – profilierter Handlauf (Rundstab mit Unterstab), gedrechselte Docken auf der Wange und bündige
+# Antrittspfosten oben und unten (Sockel, Schaft, Kappe, Knauf ohne Spalt). Die alte Form (Rundstange r 3,5 cm auf fünfeckigen Stangen
+# alle 0,9 m) ist entfernt. Die Prüfdaten (Zahl der Geländer, Docken, Pfosten) gehen in die Befestigungsdaten (`railAudit`).
+RAIL_AUDIT = {'stairRails': 0, 'balusters': 0, 'newels': 0, 'legacyPosts': 0}
+NEWEL_HW = 0.065
+KNOB_PROF = [(0.0, 0.0), (0.05, 0.0), (0.034, 0.03), (0.056, 0.075), (0.03, 0.118), (0.0, 0.13)]
+
+def newel(mb, x, y0, z, h, zone=Z_BLACK):
+    """Antrittspfosten auf der Lauffläche y0: Sockel, vierkantiger Schaft, Kappe mit Gesims und gedrechseltem Knauf (sitzt ohne Spalt auf der
+    Kappe). Liefert die Oberkante der Kappe (= Fuß des Knaufs)."""
+    box(mb, V(x, y0 + 0.07, z), NEWEL_HW + 0.016, 0.07, NEWEL_HW + 0.016, 'wood', zone, 'plain', grain=1)
+    box(mb, V(x, y0 + h / 2, z), NEWEL_HW, h / 2, NEWEL_HW, 'wood', zone, 'plain', grain=1)
+    box(mb, V(x, y0 + h + 0.014, z), NEWEL_HW + 0.012, 0.014, NEWEL_HW + 0.012, 'wood', Z_VARNISH, 'plain', grain=1)
+    box(mb, V(x, y0 + h + 0.028 + 0.012, z), NEWEL_HW + 0.024, 0.012, NEWEL_HW + 0.024, 'wood', zone, 'plain', grain=1)
+    top = y0 + h + 0.052
+    lathe(mb, KNOB_PROF, 10, M_at(V(x, top, z)), 'wood', Z_VARNISH, 'plain', caps=(False, False))
+    RAIL_AUDIT['newels'] += 1
+    return top
+
+def castle_newels():
+    """Antrittspfosten an den Treppenöffnungen von Achterdeck und Back: (x, Lauffläche, z, Höhe) – auf der Linie der Treppenwangen, an der
+    Brustwehr (gleiche Rechnung in Blender-Bau, Stufe-5-Gold und Prüfung)"""
+    q = LY['quarter']; f = LY['fore']; out = []
+    for sx in q['stairX']:
+        for e in (-1, 1): out.append((sx + e * (q['stairW'] / 2 + 0.04), QTOPY, QZ1 - 0.07, 1.0))
+    for sx in f['stairX']:
+        for e in (-1, 1): out.append((sx + e * (f['stairW'] / 2 + 0.04), FTOPY, FZ0 + 0.07, 0.95))
+    return out
+
+def stair_rail(mb, xs, a, b, nrm, y_bot, z_bot, y_top, z_top, rail_h, top_newel=True):
+    """Geländer einer Treppenseite: Docken stehen auf dem Rundstab der Wange (a – b + nrm), Handlauf rail_h über der Stufenlinie"""
+    RAIL_AUDIT['stairRails'] += 1
+    nh = rail_h + 0.06
+    newel(mb, xs, y_bot, z_bot, nh)
+    if top_newel: newel(mb, xs, y_top, z_top, nh)
+    h0 = V(xs, y_bot + rail_h, z_bot); h1 = V(xs, y_top + rail_h, z_top)
+    if not top_newel:
+        # bis in den Brustwehr-Pfosten (7 cm hinter der Kante) verlängern: kein Spalt zwischen Handlauf und Pfosten
+        dd = (h1 - h0).normalized(); h1 = h1 + dd * (0.085 / max(0.2, abs(dd.z)))
+    tube(mb, [h0, h1], 0.042, 10, 'wood', Z_VARNISH, 'plain')
+    du = V(0, -0.05, 0)
+    tube(mb, [h0 + du, h1 + du], 0.026, 8, 'wood', Z_BLACK, 'plain')
+    ln = abs(z_top - z_bot); n = max(2, int(ln / 0.28))
+    for i in range(1, n):
+        u = i / n
+        zz = lerp(z_bot, z_top, u)
+        # Fuß: Oberkante des Rundstabs auf der Wange an dieser Stelle (Wange und Handlauf haben verschiedene Endpunkte: über z interpolieren)
+        wu = clamp01((zz - a.z) / ((b.z - a.z) or 1e-6))
+        foot = a + (b - a) * wu + nrm
+        y0 = foot.y - 0.012; y1 = lerp(y_bot, y_top, u) + rail_h - 0.06   # 1,2 cm in Rundstab und Unterstab eingelassen
+        hb = y1 - y0
+        if hb < 0.2: continue
+        lathe(mb, [(0.026, 0.0), (0.034, hb * 0.38), (0.017, hb - 0.09), (0.026, hb)], 6, M_at(V(xs, y0, zz)), 'wood', Z_CREAM, 'plain', caps=(False, False))
+        RAIL_AUDIT['balusters'] += 1
+
 def stair(mb, x, w, z_bot, y_bot, z_top, y_top, n, rails=(True, True), closed=True, zone=Z_WOOD, rail_h=0.9, posts=True, wangen=(True, True)):
     dz = z_top - z_bot; sgn = 1 if dz > 0 else -1
     run = abs(dz) / n; rise = (y_top - y_bot) / n
@@ -203,16 +258,13 @@ def stair(mb, x, w, z_bot, y_bot, z_top, y_top, n, rails=(True, True), closed=Tr
         # 4.9.8c-8: profilierte Wange – Rundstab auf der Oberkante (liegt 1 cm in der Wange, nichts schwebt)
         _d = (b - a).normalized(); _n = (V(0, 1, 0) - _d * _d.y).normalized() * 0.172; tube(mb, [a + _n, b + _n], 0.03, 6, 'wood', Z_VARNISH, 'plain')
         if rails[0 if e < 0 else 1]:
-            top0 = V(xs, y_bot + rail_h, z_bot); top1 = V(xs, y_top + rail_h, z_top)
-            tube(mb, [top0, top1], 0.035, 6, 'wood', Z_VARNISH, 'plain')
-            if posts:
-                m = max(2, int(abs(dz) / 0.9))
-                for i in range(m + 1):
-                    p = V(xs, lerp(y_bot, y_top, i / m) + 0.1, lerp(z_bot, z_top, i / m))
-                    lathe(mb, [(0.045, 0), (0.03, 0.15), (0.03, rail_h - 0.2), (0.045, rail_h - 0.1)], 5, M_at(p), 'wood', Z_VARNISH, 'plain')
+            # 4.9.8c-9: profiliertes Geländer mit Docken und Antrittspfosten (oben steht an Achterdeck und Back der Brustwehr-Pfosten aus
+            # castle_newels: top_newel=False, sonst stünden zwei Pfosten ineinander)
+            stair_rail(mb, xs, a, b, _n + _n.normalized() * 0.03, y_bot, z_bot, y_top, z_top, rail_h, top_newel=posts)
 
 def balustrade(mb, pts, h, zone=Z_VARNISH, step=0.22, base=True, rail_zone=Z_BLACK, r_top=0.045, bal_zone=None):
-    """Geländer mit gedrechselten Docken entlang pts (auf Höhe der Lauffläche)"""
+    """Geländer mit gedrechselten Docken entlang pts (auf Höhe der Lauffläche); 4.9.8c-9: zählt als alte Form (Prüfung: 0)"""
+    RAIL_AUDIT['legacyPosts'] += 1
     bal_zone = zone if bal_zone is None else bal_zone
     tops = [p + V(0, h, 0) for p in pts]
     tube(mb, tops, r_top, 6, 'wood', rail_zone, 'plain')
@@ -236,9 +288,12 @@ def build_stairs(mb):
     # 4.9.8c-5: Stufenzahl aus der Höhe (~20 cm je Stufe; Fregatte 15 / 7 / 15 wie bisher)
     steps_of = lambda h: max(5, int(round(abs(h) / 0.2)))
     for sx in q['stairX']:
-        stair(mb, sx, q['stairW'], QZ1 + q['stairLen'], D, QZ1, QTOPY, steps_of(QTOPY - D))
+        stair(mb, sx, q['stairW'], QZ1 + q['stairLen'], D, QZ1, QTOPY, steps_of(QTOPY - D), posts=False)
     for sx in f['stairX']:
-        stair(mb, sx, f['stairW'], FZ0 - f['stairLen'], D, FZ0, FTOPY, steps_of(FTOPY - D))
+        stair(mb, sx, f['stairW'], FZ0 - f['stairLen'], D, FZ0, FTOPY, steps_of(FTOPY - D), posts=False)
+    # 4.9.8c-9: Antrittspfosten an den Treppenöffnungen (oberes Ende der Treppengeländer, Ende der Brustwehr)
+    for x, y0, z, h in castle_newels():
+        newel(mb, x, y0, z, h)
     drop = LY['lower']['drop']
     if (LY.get('style') or {}).get('twinStair'):
         # zwei Läufe nebeneinander, gemeinsame Mittelwange mit Handlauf (gehört zum rechten Lauf)
@@ -277,6 +332,7 @@ def build_hatch_and_grating(mb):
     box(mb, V(0, D + 0.03, zb + 0.06), hx + 0.12, 0.03, 0.06, 'wood', Z_BLACK, 'plain', grain=0)
     # Gräting: Süll + gekreuzte Latten (Licht fällt ins Unterdeck)
     gx = gr['hx']; g0, g1 = gr['z0'], gr['z1']
+    if centre_spec(): return                      # 4.9.8c-9: erhöhtes Süll baut build_centre (gmship_soul.py)
     for sd in (1, -1):
         box(mb, V(sd * (gx + 0.06), D + 0.05, (g0 + g1) / 2), 0.06, 0.05, (g1 - g0) / 2 + 0.12, 'wood', Z_BLACK, 'plain')
     for zz in (g0 - 0.06, g1 + 0.06):
@@ -411,7 +467,8 @@ def build_stern(mb, glass, lamp_pts):
                 if any(h[0] <= xc <= h[1] and h[2] <= yc <= h[3] for h in holes): continue
                 if inset > 0 and not (D <= yc <= QTOPY - 0.1 or yc >= QTOPY): continue
                 if yc > QTOPY - 0.1 and yc < QTOPY and inset > 0: continue
-                zone = Z_BLUE if yc > GAL_Y[1] + 0.05 or yc < GAL_Y[0] - 0.05 else Z_CREAM
+                # 4.9.8c-9: Heckspiegel in dunklem Mahagoni (Rumpfton) mit lackiertem Fensterband statt Blau/Creme
+                zone = Z_UPPER if yc > GAL_Y[1] + 0.05 or yc < GAL_Y[0] - 0.05 else Z_VARNISH
                 if inset > 0: zone = Z_VARNISH if yc < QTOPY else Z_RED
                 sx0, sx1 = xs_all[i] * gal_xs(ys[j]), xs_all[i + 1] * gal_xs(ys[j])
                 uv = [suv('hull', sx0, (ys[j] - y0) % 0.25 / 0.25), suv('hull', sx1, (ys[j] - y0) % 0.25 / 0.25),
@@ -423,15 +480,15 @@ def build_stern(mb, glass, lamp_pts):
         y_a, y_b = GAL_Y
         for (xa, ya), (xb, yb), hint in ((((x0, y_a), (x1, y_a), (0, 1, 0))), (((x0, y_b), (x1, y_b), (0, -1, 0))), (((x0, y_a), (x0, y_b), (1, 0, 0))), (((x1, y_a), (x1, y_b), (-1, 0, 0)))):
             a = V(xa, ya, gal_z(xa, ya)); b = V(xb, yb, gal_z(xb, yb))
-            mb.poly([a, b, b + V(0, 0, GAL_T), a + V(0, 0, GAL_T)], [suv('plain', 0, 0), suv('plain', (b - a).length, 0), suv('plain', (b - a).length, 1), suv('plain', 0, 1)], 'wood', Z_CREAM, hint=hint)
+            mb.poly([a, b, b + V(0, 0, GAL_T), a + V(0, 0, GAL_T)], [suv('plain', 0, 0), suv('plain', (b - a).length, 0), suv('plain', (b - a).length, 1), suv('plain', 0, 1)], 'wood', Z_VARNISH, hint=hint)
         # Rahmen und Sprossen 12 cm hinter der Außenfläche
         zr = lambda x, y: gal_z(x, y, 0.12)
         for k in range(4):
             x = x0 + (x1 - x0) * k / 3
-            beam(mb, V(x, y_a, zr(x, y_a)), V(x, y_b, zr(x, y_b)), 0.035 if 0 < k < 3 else 0.06, 0.06, 'wood', Z_CREAM, 'plain', up=(0, 0, 1))
+            beam(mb, V(x, y_a, zr(x, y_a)), V(x, y_b, zr(x, y_b)), 0.035 if 0 < k < 3 else 0.06, 0.06, 'gold' if 0 < k < 3 else 'wood', Z_GOLD if 0 < k < 3 else Z_VARNISH, 'plain', up=(0, 0, 1))
         for k in range(5):
             y = y_a + (y_b - y_a) * k / 4
-            beam(mb, V(x0, y, zr(x0, y)), V(x1, y, zr(x1, y)), 0.035 if 0 < k < 4 else 0.06, 0.06, 'wood', Z_CREAM, 'plain', up=(0, 0, 1))
+            beam(mb, V(x0, y, zr(x0, y)), V(x1, y, zr(x1, y)), 0.035 if 0 < k < 4 else 0.06, 0.06, 'gold' if 0 < k < 4 else 'wood', Z_GOLD if 0 < k < 4 else Z_VARNISH, 'plain', up=(0, 0, 1))
         # Glasscheibe: nur von außen sichtbar (einseitig, Normale nach achtern)
         gz = lambda x, y: gal_z(x, y, 0.1)
         glass.poly([V(x0, y_a, gz(x0, y_a)), V(x1, y_a, gz(x1, y_a)), V(x1, y_b, gz(x1, y_b)), V(x0, y_b, gz(x0, y_b))],
@@ -440,12 +497,12 @@ def build_stern(mb, glass, lamp_pts):
     for cx in GAL_PIL:
         if abs(cx) > gal_xs(GAL_MID) - 0.12: cx = math.copysign(gal_xs(GAL_MID) - 0.14, cx)
         pts = [V(cx, y, gal_z(cx, y) - 0.04) for y in (y0 + 0.05, GAL_Y[1] + 0.05)]
-        beam(mb, pts[0], pts[1], 0.2, 0.08, 'wood', Z_BLUE, 'panel', up=(0, 0, -1))
+        beam(mb, pts[0], pts[1], 0.2, 0.08, 'wood', Z_VARNISH, 'panel', up=(0, 0, -1))
         box(mb, V(cx, GAL_Y[1] + 0.12, gal_z(cx, GAL_Y[1] + 0.12) - 0.07), 0.13, 0.07, 0.07, 'gold', Z_GOLD, 'carve', grain=0)
     # Gesims zwischen Fenstern und Achterdeck, Gürtel unter den Fenstern, Heckreling-Kappe
-    for y, r, zone, mat in ((GAL_Y[1] + 0.24, 0.085, Z_GOLD, 'gold'), (GAL_Y[0] - 0.08, 0.06, Z_BLUE, 'wood'), (QTOPY + 0.02, 0.05, Z_GOLD, 'gold')):
+    for y, r, zone, mat in ((GAL_Y[1] + 0.24, 0.085, Z_GOLD, 'gold'), (GAL_Y[0] - 0.08, 0.06, Z_GOLD, 'gold'), (QTOPY + 0.02, 0.05, Z_GOLD, 'gold')):
         pts = [V(x, y, gal_z(x, y) - r * 0.4) for x in spaced(-gal_xs(y) + 0.02, gal_xs(y) - 0.02, 0.4)]
-        tube(mb, pts, r, 6, mat, zone, 'plain')
+        tube(mb, pts, r, 10, mat, zone, 'plain')
     xsT = gal_xs(yT)
     cap = []
     for x in spaced(-xsT, xsT, 0.35):
@@ -465,7 +522,7 @@ def build_stern(mb, glass, lamp_pts):
     for i in range(len(bal) - 1):
         for yy, hint in ((yb, (0, 1, 0)), (yb - 0.12, (0, -1, 0))):
             mb.poly([V(inner[i].x, yy, inner[i].z), V(bal[i].x, yy, bal[i].z), V(bal[i + 1].x, yy, bal[i + 1].z), V(inner[i + 1].x, yy, inner[i + 1].z)],
-                    [suv('deck', bal[i].x, 0), suv('deck', bal[i].x, 0.75), suv('deck', bal[i + 1].x, 0.75), suv('deck', bal[i + 1].x, 0)], 'deck', Z_DECK if yy == yb else Z_BLUE, hint=hint)
+                    [suv('deck', bal[i].x, 0), suv('deck', bal[i].x, 0.75), suv('deck', bal[i + 1].x, 0.75), suv('deck', bal[i + 1].x, 0)], 'deck', Z_DECK if yy == yb else Z_UPPER, hint=hint)
         a, b = bal[i], bal[i + 1]
         mb.poly([a + V(0, -0.12, 0), b + V(0, -0.12, 0), b, a], [suv('plain', a.x, 0), suv('plain', b.x, 0), suv('plain', b.x, 0.6), suv('plain', a.x, 0.6)], 'gold', Z_GOLD, hint=(0, 0, -1))
     # 4.9.8c-8: Docken des Heckbalkons = Meshy-Geländer (module_mounts)
@@ -607,13 +664,14 @@ def build_quarter_gallery(mb, glass):
     def xb(z): return max(x_surf(z, yb), x_surf(z, yt)) + 0.0
     y2, y3 = yb + 0.38, yt - 0.42
     ys_face = sorted(set([y2, y3, wy0, wy1] + [y2 + k * PR for k in range(1, 3) if y2 + k * PR < y3 - 0.06]))
+    # 4.9.8c-9: bauchig aus dem Rumpf wachsend – runder Bauch unten (vier Stützpunkte statt zwei) und gewölbter Übergang zum Dach
     def prof(z):
         w = wid(z); x0 = xb(z)
-        lo = [(x_surf(z, yb) - 0.03, yb), (x0 + w * 0.55, yb + 0.06)]
+        lo = [(x_surf(z, yb) - 0.03, yb), (x0 + w * 0.34, yb + 0.03), (x0 + w * 0.66, yb + 0.12), (x0 + w * 0.88, yb + 0.25)]
         face = [(x0 + w, y) for y in ys_face]
-        hi = [(x0 + w * 0.85, yt - 0.25), (x0 + w * 0.4, yt - 0.06), (x_surf(z, yt) - 0.03, yt)]
+        hi = [(x0 + w * 0.93, yt - 0.33), (x0 + w * 0.76, yt - 0.17), (x0 + w * 0.46, yt - 0.06), (x_surf(z, yt) - 0.03, yt)]
         return lo + face + hi
-    n_lo, n_face = 2, len(ys_face)
+    n_lo, n_face = 4, len(ys_face)
     rings = [[mb.v(V(x, y, z)) for x, y in prof(z)] for z in zs]
     ul = [0.0]
     for i in range(1, len(zs)): ul.append(ul[-1] + zs[i] - zs[i - 1])
@@ -624,8 +682,9 @@ def build_quarter_gallery(mb, glass):
             ya = prof(zs[i])[j][1]; ybb = prof(zs[i])[j + 1][1]; ym = (ya + ybb) / 2
             on_face = n_lo <= j < n_lo + n_face - 1
             if on_face and wy0 - 1e-4 <= ym <= wy1 + 1e-4 and any(a - 1e-4 <= zm <= b + 1e-4 for a, b in wins): continue
-            if j < n_lo: zone, strip = Z_BLUE, 'hull'
-            elif on_face: zone, strip = (Z_CREAM if wy0 - 1e-4 <= ym <= wy1 + 1e-4 else Z_BLUE), 'hull'
+            # 4.9.8c-9: dunkles Mahagoni (Rumpfton Z_UPPER) mit lackiertem Fensterband statt blau-cremefarbener Streifen
+            if j < n_lo: zone, strip = Z_UPPER, 'hull'
+            elif on_face: zone, strip = (Z_VARNISH if wy0 - 1e-4 <= ym <= wy1 + 1e-4 else Z_UPPER), 'hull'
             else: zone, strip = Z_BLACK, 'plain'
             fa = lambda y: clamp01((y - y2) / PR - int(max(0, (ym - y2)) / PR)) if on_face else (j - n_lo + 1) / 4
             uv = [suv(strip, ul[i], 0 if not on_face else fa(ya)), suv(strip, ul[i], 1 if not on_face else fa(ybb)),
@@ -634,7 +693,7 @@ def build_quarter_gallery(mb, glass):
             mb.face([rings[i][j], rings[i][j + 1], rings[i + 1][j + 1], rings[i + 1][j]], uv, 'wood', zone, hint=(1, (ym - (yb + yt) / 2) * 0.6, 0))
     # Abschluss achtern (zur Heckgalerie hin)
     pa = [V(x, y, za) for x, y in prof(za)]
-    mb.poly(pa, [suv('panel', p.y - yb, 0.5 + (p.x - pa[0].x)) for p in pa], 'wood', Z_BLUE, hint=(0, 0, -1))
+    mb.poly(pa, [suv('panel', p.y - yb, 0.5 + (p.x - pa[0].x)) for p in pa], 'wood', Z_UPPER, hint=(0, 0, -1))
     # Fenster: Laibung, dunkler Raum, Glas, Sprossen
     for a, b in wins:
         X = lambda z, d=0.0: xb(z) + wid(z) + d
@@ -642,21 +701,22 @@ def build_quarter_gallery(mb, glass):
         for (p, q), hint in (((P(a, wy0), P(b, wy0)), (0, 1, 0)), ((P(a, wy1), P(b, wy1)), (0, -1, 0)),
                              ((P(a, wy0), P(a, wy1)), (0, 0, 1)), ((P(b, wy0), P(b, wy1)), (0, 0, -1))):
             d = V(-0.16, 0, 0)
-            mb.poly([p, q, q + d, p + d], [suv('plain', 0, 0), suv('plain', (q - p).length, 0), suv('plain', (q - p).length, 1), suv('plain', 0, 1)], 'wood', Z_CREAM, hint=hint)
+            mb.poly([p, q, q + d, p + d], [suv('plain', 0, 0), suv('plain', (q - p).length, 0), suv('plain', (q - p).length, 1), suv('plain', 0, 1)], 'wood', Z_VARNISH, hint=hint)
         mb.poly([P(a, wy0, -0.16), P(b, wy0, -0.16), P(b, wy1, -0.16), P(a, wy1, -0.16)],
                 [suv('panel', 0, 0), suv('panel', b - a, 0), suv('panel', b - a, 1), suv('panel', 0, 1)], 'wood', Z_TAR, hint=(1, 0, 0))
         glass.poly([P(a, wy0, -0.07), P(b, wy0, -0.07), P(b, wy1, -0.07), P(a, wy1, -0.07)], [(0, 0), (1, 0), (1, 1), (0, 1)], 'glass', Z_CREAM, hint=(1, 0, 0))
+        # 4.9.8c-9: Goldsprossen im Mahagoni-Rahmen
         for k in range(3):
             z = a + (b - a) * k / 2
-            beam(mb, P(z, wy0, -0.09), P(z, wy1, -0.09), 0.03 if k == 1 else 0.05, 0.05, 'wood', Z_CREAM, 'plain', up=(1, 0, 0))
+            beam(mb, P(z, wy0, -0.09), P(z, wy1, -0.09), 0.03 if k == 1 else 0.05, 0.05, 'gold' if k == 1 else 'wood', Z_GOLD if k == 1 else Z_VARNISH, 'plain', up=(1, 0, 0))
         for k in range(4):
             y = wy0 + (wy1 - wy0) * k / 3
-            beam(mb, P(a, y, -0.09), P(b, y, -0.09), 0.03 if 0 < k < 3 else 0.05, 0.05, 'wood', Z_CREAM, 'plain', up=(1, 0, 0))
+            beam(mb, P(a, y, -0.09), P(b, y, -0.09), 0.03 if 0 < k < 3 else 0.05, 0.05, 'gold' if 0 < k < 3 else 'wood', Z_GOLD if 0 < k < 3 else Z_VARNISH, 'plain', up=(1, 0, 0))
     # Pilaster mit vergoldeten Kapitellen zwischen den Fenstern, Gesims und Gurt
     pz = [za + 0.12] + [(wins[k][1] + wins[k + 1][0]) / 2 for k in range(len(wins) - 1)] + [wins[-1][1] + 0.2]
     for z in pz:
         x0 = xb(z) + wid(z)
-        beam(mb, V(x0 + 0.03, y2 + 0.04, z), V(x0 + 0.03, y3 - 0.06, z), 0.16, 0.06, 'wood', Z_BLUE, 'panel', up=(1, 0, 0))
+        beam(mb, V(x0 + 0.03, y2 + 0.04, z), V(x0 + 0.03, y3 - 0.06, z), 0.16, 0.06, 'wood', Z_VARNISH, 'panel', up=(1, 0, 0))
         box(mb, V(x0 + 0.05, y3 - 0.02, z), 0.05, 0.05, 0.11, 'gold', Z_GOLD, 'carve', grain=0)
     for y, r, zone, mat in ((y3 + 0.02, 0.06, Z_GOLD, 'gold'), (wy0 - 0.08, 0.04, Z_GOLD, 'gold'), (yb + 0.08, 0.035, Z_GOLD, 'gold')):
         pts = []
@@ -668,7 +728,7 @@ def build_quarter_gallery(mb, glass):
         if len(pts) > 1: tube(mb, pts, r, 6, mat, zone, 'plain')
     # Zapfen unter der Galerie und Knauf auf dem Dach
     zc = za + 0.75
-    lathe(mb, [(0.0, -0.95), (0.07, -0.86), (0.18, -0.55), (0.27, -0.22), (0.3, 0.0)], 10, M_at(V(xb(zc) + W * 0.42, yb + 0.05, zc)), 'wood', Z_BLUE, 'carve')
+    lathe(mb, [(0.0, -0.95), (0.07, -0.86), (0.18, -0.55), (0.27, -0.22), (0.3, 0.0)], 10, M_at(V(xb(zc) + W * 0.42, yb + 0.05, zc)), 'wood', Z_UPPER, 'carve')
     lathe(mb, [(0.0, -0.1), (0.08, -0.06), (0.1, 0.0), (0.0, 0.02)], 8, M_at(V(xb(zc) + W * 0.42, yb - 0.95, zc)), 'gold', Z_GOLD, 'carve')
     lathe(mb, [(0.0, 0.0), (0.12, 0.02), (0.09, 0.16), (0.05, 0.3), (0.0, 0.36)], 8, M_at(V(xb(za + 0.3) + W * 0.45, yt - 0.12, za + 0.3)), 'gold', Z_GOLD, 'carve')
 
@@ -722,15 +782,15 @@ def build_lower_gallery(mb, glass, col):
         glass.poly([P(x0, ya, 0.025), P(x1, ya, 0.025), P(x1, yb, 0.025), P(x0, yb, 0.025)], [(0, 0), (1, 0), (1, 1), (0, 1)], 'glass', Z_CREAM, hint=(0, 0, -1))
         for k in range(4):
             x = x0 + (x1 - x0) * k / 3
-            beam(mb, P(x, ya, 0.045), P(x, yb, 0.045), 0.03 if 0 < k < 3 else 0.06, 0.05, 'wood', Z_CREAM, 'plain', up=(0, 0, -1))
+            beam(mb, P(x, ya, 0.045), P(x, yb, 0.045), 0.03 if 0 < k < 3 else 0.06, 0.05, 'gold' if 0 < k < 3 else 'wood', Z_GOLD if 0 < k < 3 else Z_VARNISH, 'plain', up=(0, 0, -1))
         for k in range(4):
             y = ya + (yb - ya) * k / 3
-            beam(mb, P(x0, y, 0.045), P(x1, y, 0.045), 0.03 if 0 < k < 3 else 0.06, 0.05, 'wood', Z_CREAM, 'plain', up=(0, 0, -1))
+            beam(mb, P(x0, y, 0.045), P(x1, y, 0.045), 0.03 if 0 < k < 3 else 0.06, 0.05, 'gold' if 0 < k < 3 else 'wood', Z_GOLD if 0 < k < 3 else Z_VARNISH, 'plain', up=(0, 0, -1))
     pil = [(cxs[i] + cxs[i + 1]) / 2 for i in range(len(cxs) - 1)] + [cxs[0] - 0.62, cxs[-1] + 0.62]
     for x in pil:
-        beam(mb, P(x, ya - 0.1, 0.05), P(x, yb + 0.1, 0.05), 0.16, 0.06, 'wood', Z_BLUE, 'panel', up=(0, 0, -1))
+        beam(mb, P(x, ya - 0.1, 0.05), P(x, yb + 0.1, 0.05), 0.16, 0.06, 'wood', Z_VARNISH, 'panel', up=(0, 0, -1))
         box(mb, P(x, yb + 0.16, 0.08), 0.12, 0.06, 0.05, 'gold', Z_GOLD, 'carve', grain=0)
-    for y, r, zone, mat in ((yb + 0.26, 0.06, Z_GOLD, 'gold'), (ya - 0.14, 0.045, Z_BLUE, 'wood')):
+    for y, r, zone, mat in ((yb + 0.26, 0.06, Z_GOLD, 'gold'), (ya - 0.14, 0.045, Z_GOLD, 'gold')):
         xr = transom_at(col, y)[0] - 0.06
         tube(mb, [P(x, y, r * 0.6) for x in spaced(-xr, xr, 0.4)], r, 6, mat, zone, 'plain')
 

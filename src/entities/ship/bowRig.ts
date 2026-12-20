@@ -15,11 +15,16 @@
 
 export interface P2 { z: number; y: number }
 
-/** Deckssprung: Bug und Heck steigen an (bei großen Schiffen begrenzt) */
+/**
+ * Deckssprung: Bug und Heck steigen an (bei großen Schiffen begrenzt). 4.9.8c-9: Deckel `cap` 1,6 → 2,3 (ab der Korvette wächst der Sprung
+ * mit der Länge weiter: Leviathan Bug 1,54 → 2,21 m, Heck 0,84 → 1,20 m; Schaluppe und Brigg unverändert). Eine Quelle für Trocken-Maske
+ * (`dryHull.ts`, auch als GLSL) und Blender (über `riseFn` im Bauplan).
+ */
+export const SHEER = { cap: 2.3, k: 0.55, bowExp: 2.4, bow: 1.75, stern: 0.95 } as const;
 export function sheerAt(t: number, L: number): number {
-  const k = Math.min(1.6, L / 15) * 0.55;
+  const k = Math.min(SHEER.cap, L / 15) * SHEER.k;
   // stärkerer, weich auslaufender Deckssprung (Bug steigt kräftig, Heck sanfter)
-  return (t > 0 ? Math.pow(t, 2.4) * 1.75 : t * t * 0.95) * k;
+  return (t > 0 ? Math.pow(t, SHEER.bowExp) * SHEER.bow : t * t * SHEER.stern) * k;
 }
 
 /** Vorsprung des Stevens: der Bug neigt sich oben nach vorn (geschwungener Vorsteven statt senkrechter Wand) */

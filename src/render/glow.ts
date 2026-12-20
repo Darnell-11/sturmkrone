@@ -91,8 +91,11 @@ export interface GlowEmitter {
  */
 export interface GlowApi {
   readonly quality: number;
+  /** 4.9.8c-9: Lampen-Dämmerung 0 (Mittag) … 1 (Nacht) dieses Bilds – eigene Zeichner heben ihre Lichthöfe am Tag an */
+  readonly night: number;
   halo(x: number, y: number, z: number, r: number, inten: number, seed: number, col: Color): boolean;
-  flame(x: number, y: number, z: number, w: number, h: number, inten: number, seed: number, col: Color): boolean;
+  /** 4.9.8c-9: `recolor` (0 … 1, Umfärbung zur Quellfarbe wie `GlowEmitter.recolor`) und Zusatzwind `dx`/`dz` (m/s) wie `drift` */
+  flame(x: number, y: number, z: number, w: number, h: number, inten: number, seed: number, col: Color, recolor?: number, dx?: number, dz?: number): boolean;
 }
 export interface GlowWriter { write(api: GlowApi, cam: PerspectiveCamera, t: number): void }
 
@@ -227,7 +230,8 @@ const glintFrag = /* glsl */ `${COMMON_FRAG}
     gl_FragColor = vec4(hc * g * vI, g * vI);
   }`;
 
-const MAX_FLAME = 140, MAX_HALO = 400, MAX_POOL = 110, MAX_GLINT = 48, MAX_EMBER = 36, MAX_SMOKE = 26, MAX_CONE = 64;
+// 4.9.8c-9: Flammen 140 → 320, Lichthöfe 400 → 640 (Flammenvorhänge, Glutadern, Feuerbälle der Schiffs-Effekte; nur Instanzzahlen, kein Programm)
+const MAX_FLAME = 320, MAX_HALO = 640, MAX_POOL = 110, MAX_GLINT = 48, MAX_EMBER = 36, MAX_SMOKE = 26, MAX_CONE = 64;
 /** Sichtweiten in Metern: ab dort ist die Quelle ausgeblendet (innerhalb der letzten 30 % blendet sie weich aus) */
 const RANGE = { flame: 190, lampFlame: 26, ember: 50, emberTorch: 20, smoke: 100, smokeTorch: 26, cone: 75, haloFire: 520, haloLamp: 340, haloTorch: 300, haloWindow: 150, pool: 70, glint: 170, heat: 32 };
 
@@ -367,6 +371,8 @@ export class GlowSystem {
   heat = false;
   /** 4.9.8c-6: Schreib-Zugang für `glowHub.writers` (einmal angelegt) */
   private api: GlowApi;
+  /** 4.9.8c-9: Lampen-Dämmerung des laufenden Bilds (für `GlowApi.night`) */
+  private lampNight = 0;
 
   constructor(scene: Scene) {
     const uni = { uTime: this.time, uWind: this.wind3, uShaftDir: this.shaftDir };
@@ -382,8 +388,9 @@ export class GlowSystem {
     const self = this;
     this.api = {
       get quality() { return self.quality; },
+      get night() { return self.lampNight; },
       halo(x, y, z, r, inten, seed, col) { if (H.n >= H.max) return false; fxX = fxY = fxZ = 0; put(H, x, y, z, r, r, inten, seed, col); return true; },
-      flame(x, y, z, w, h, inten, seed, col) { if (L.n >= L.max) return false; fxX = fxY = fxZ = 0; put(L, x, y, z, w, h, inten, seed, col); return true; },
+      flame(x, y, z, w, h, inten, seed, col, recolor = 0, dx = 0, dz = 0) { if (L.n >= L.max) return false; fxX = dx; fxY = recolor; fxZ = dz; put(L, x, y, z, w, h, inten, seed, col); fxX = fxY = fxZ = 0; return true; },
     };
   }
 
@@ -404,6 +411,7 @@ export class GlowSystem {
     const cp = cam.position;
     // Lampen gehen mit der Dämmerung an, volle Helligkeit in der Nacht; im Regen etwas matter (nasse Luft streut, Funken fehlen)
     const lampOn = smoothstep(0.04, 0.55, night);
+    this.lampNight = lampOn;
     const wetK = 1 - 0.18 * rain;
     const mist = this.mist;
     // 4.9.8c-6: eigene Zeichner zuerst (nur nahe Schiffe schreiben, sie haben Vorrang vor fernen Laternen)

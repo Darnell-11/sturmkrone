@@ -342,7 +342,8 @@ def outer_band(kind, hm, top_h, ym):
     """Anstrich des Schanzkleids außen: Ockerband, schwarz darüber, an den Kastellen ein blauer Fries; Kanten folgen dem Sprung"""
     if hm > top_h - CAP_H: return Z_BLACK
     if hm < HO_BAND: return Z_OCHRE
-    if kind != 'w' and ym > castle_line(kind): return Z_BLUE
+    # 4.9.8c-9: Kastell-Fries in dunklem Mahagoni (Z_UPPER) statt des blauen Streifens; Pilaster, Blendbögen und Gesims setzt gmship_soul
+    if kind != 'w' and ym > castle_line(kind): return Z_UPPER
     return Z_BLACK
 
 def build_upper(ext, cols, holes):

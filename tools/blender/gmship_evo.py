@@ -228,7 +228,7 @@ def module_mounts():
                              _r4((x1 - x0) / nx), 1.0, _r4((z1 - z0) / nz)])
     tiles(-pod['hx'], pod['hx'], pod['z0'], pod['z1'], QTOPY + pod['h'] - 0.08 + 0.002)
     gr = LY['lower']['grating']
-    tiles(-gr['hx'], gr['hx'], gr['z0'], gr['z1'], D - 0.02)
+    tiles(-gr['hx'], gr['hx'], gr['z0'], gr['z1'], D - 0.02 + ((centre_spec() or {}).get('hatch') or {}).get('h', 0.0))   # 4.9.8c-9: auf dem erhöhten Süll
     # Taurollen: je Nagelleiste eine Rolle vor der Leiste an Deck
     for s0, s1 in pin_rail_ranges():
         zc = (s0 + s1) / 2
@@ -309,6 +309,10 @@ def gm_mounts():
                          'volute': [round(_y + _R0 * 0.55, 4), round(_z1 - 0.02, 4), round(_R0, 4)], 'point': [round(v, 4) for v in PT['figurehead']]}
     out['quarterRail'] = round(rail_y(t_of(PT['helm'][2])) - QTOPY, 4)
     out['modules'] = module_mounts()
+    # 4.9.8c-9: Fuß jedes Goldknaufs (die Prüfung misst den Spalt zur Pfostenkappe per Strahl) und Zähler der Treppengeländer
+    out['finials'] = [[_r4(p.x), _r4(p.y), _r4(p.z)] for p in finial_points()]
+    out['railAudit'] = dict(RAIL_AUDIT)
+    out['soulAudit'] = dict(SOUL_AUDIT)
     return out
 
 
@@ -354,6 +358,9 @@ def audit_mounts(objs, m):
     res.append(('steuer', None if _hv is None else abs(_hv - m['helm']['podium']['h'])))
     res.append(('kompass', cast(m['binnacle']['origin'], (0, -1, 0))))
     res.append(('glocke', cast(m['bell']['origin'], (0, -1, 0))))
+    # 4.9.8c-9: Goldknäufe – Strahl von 6 cm über dem Knauf-Fuß nach unten trifft die Kappe des Pfostens (Abstand = Spalt)
+    for i, fp in enumerate(m.get('finials') or []):
+        res.append(('knauf_%d' % i, cast(fp, (0, -1, 0))))
     bad = [(k, v) for k, v in res if v is None or v > 0.015]
     for k, v in res:
         log('  Montage %-18s %s' % (k, 'kein Treffer' if v is None else '%.1f mm' % (v * 1000)))
@@ -750,25 +757,21 @@ def build_evo_gold(mb):
 # 4.9.8c-6: goldene Schnecke als eigener Knoten `evo_gold_volute` (Stufe 5; mit Galionsfigur ausgeblendet wie die dunkle)
 VOLUTE_GOLD_MB = None
 
-def gold_finial(mb, p, r=0.06):
-    """vergoldete Kugel mit Hals auf einem Pfosten (p = Oberkante des Pfostens)"""
-    lathe(mb, [(0.0, 0.0), (r * 0.9, 0.005), (r * 0.55, r * 0.5), (r, r * 1.35), (r * 0.6, r * 2.1), (0.0, r * 2.3)], 10, M_at(p), 'gold', Z_GOLD, 'carve',
-          caps=(False, False))
+def gold_finial(mb, p, k=1.07):
+    """4.9.8c-9: vergoldeter Knauf als Schale über dem Holzknauf eines Antrittspfostens (p = Oberkante der Pfostenkappe = Fuß des Knaufs,
+    gleiches Profil wie KNOB_PROF, k-fach: sitzt ohne Spalt auf der Kappe). Vorher Kugeln 3 cm über den Endpfosten der alten Brustwehr,
+    die seit 4.9.8c-8 ein Meshy-Baustein ist: sie schwebten."""
+    lathe(mb, [(r * k, y * k if y > 0 else 0.0) for r, y in KNOB_PROF], 10, M_at(p), 'gold', Z_GOLD, 'carve', caps=(False, False))
+
+def finial_points():
+    """Fuß jedes Goldknaufs (= Oberkante der Pfostenkappe) für Bau und Prüfung"""
+    return [V(x, y0 + h + 0.052, z) for x, y0, z, h in castle_newels()]
 
 
 def build_evo_gold_center(mb):
     """Stufe 5, Mittellinie (nach dem Spiegeln anfügen): goldene Voluten-Schnecke um die dunkle; 4.9.8c-7 dazu Goldknäufe auf den
     Endpfosten der Brustwehr-Geländer (aus der Treppenliste, auch einseitig: Schaluppe) und Goldbänder am Gangspill"""
-    q = LY['quarter']; f = LY['fore']
-    xb = bw_top(QZ1) - 0.05
-    gaps = sorted((s - q['stairW'] / 2 - 0.08, s + q['stairW'] / 2 + 0.08) for s in q['stairX'])
-    for seg in free_ranges(-xb, xb, gaps):
-        if seg[1] - seg[0] < 0.2: continue
-        for x in seg: gold_finial(mb, V(x, QTOPY + 0.95 + 0.03, QZ1 - 0.07))
-    xf = bw_top(FZ0) - 0.05
-    fxa = abs(f['stairX'][0]) - f['stairW'] / 2 - 0.08; fxb = fxa + f['stairW'] + 0.16
-    for seg in ((-xf, -fxb), (-fxa, fxa), (fxb, xf)):
-        for x in seg: gold_finial(mb, V(x, FTOPY + 0.9 + 0.03, FZ0 + 0.07), 0.055)
+    for p in finial_points(): gold_finial(mb, p)
     cp = V(*PT['capstan']) if PT.get('capstan') else None
     if cp is not None:
         # zwei Bänder ober- und unterhalb der eisernen Pallen-Bolzen (r 0,565 – 0,585, y 0,945 – 1,015): ein Band darüber würde sie schneiden

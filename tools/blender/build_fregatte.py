@@ -12,7 +12,7 @@ import os, sys, math, json, time
 import bpy
 
 T0 = time.time()
-for _n in ('gmlib.py', 'gmship_hull.py', 'gmship_decks.py', 'gmship_fit.py', 'gmship_damage.py', 'gmship_export.py', 'gmship_evo.py', 'gmship_rig.py'):
+for _n in ('gmlib.py', 'gmship_hull.py', 'gmship_decks.py', 'gmship_fit.py', 'gmship_damage.py', 'gmship_export.py', 'gmship_evo.py', 'gmship_rig.py', 'gmship_soul.py'):
     exec(compile(open(os.path.join(HERE, _n), encoding='utf-8').read(), _n, 'exec'))
 
 LAYOUT = os.environ.get('SK_LAYOUT') or os.path.join(HERE, 'fregatte_layout.json')
@@ -218,6 +218,8 @@ build_forecastle(decks); T(decks, 'build_forecastle')
 build_stairs(decks); T(decks, 'build_stairs')
 build_breast_rails(decks); T(decks, 'build_breast_rails')
 build_hatch_and_grating(decks); T(decks, 'build_hatch_and_grating')
+build_centre(decks); T(decks, 'build_centre')
+build_cargo(decks); T(decks, 'build_cargo')                 # 4.9.8c-9: Fass- und Kistenbündel unter Netzen               # 4.9.8c-9: erhöhte Hauptluke + Barkasse/Spieren (gmship_soul.py)
 build_cabin_front(decks); T(decks, 'build_cabin_front')
 build_cabin_panelling(decks); T(decks, 'build_cabin_panelling')
 glass = MB('glas')
@@ -227,6 +229,10 @@ build_stern(stern, glass, lamp_pts); T(stern, 'build_stern')
 build_transom_panels(stern); T(stern, 'build_transom_panels')
 build_lower_gallery(stern, glass, cols[0]); T(stern, 'build_lower_gallery')
 build_crown(stern); T(stern, 'build_crown')
+# 4.9.8c-9: Kastell-Fassade (Steuerbord gebaut, gespiegelt) und Klüsen/Kabel am Vorschiff
+_fa, _fg = MB('fassade'), MB('fassade_glas')
+build_castle_facade(_fa, _fg); _fa.mirror_x(0); _fg.mirror_x(0)
+stern.extend(_fa); glass.extend(_fg); T(stern, 'build_castle_facade')
 qg, qgl = MB('qg'), MB('qgl')
 build_quarter_gallery(qg, qgl); T(qg, 'build_quarter_gallery')
 qg.mirror_x(0); qgl.mirror_x(0)
@@ -260,6 +266,7 @@ log('Beschläge')
 fit = MB('beschlaege')
 iron = MB('eisen')
 build_bow(fit); T(fit, 'build_bow')
+build_hawse(fit); T(fit, 'build_hawse')
 build_deck_fittings(fit, iron); T(fit, 'build_deck_fittings')
 iron.mirror_x(0)
 # 4.9.8c-3: Lenzpumpe (nach dem Spiegeln); 4.9.8c-5: 0 – 2 Pumpen je Klasse, die zweite auf Backbord (gespiegelt)
@@ -566,6 +573,9 @@ VIEWS = {
     'bugvorn':    dict(cam=(7 * _k, 2.6 * _kd, HL + 16 * _k), look=(0, FTOPY, HL + 1.5 * _k), lens=35, sun=(0.7, 0.55, 0.8), exp=0.0),
     'breitseite': dict(cam=(58 * _k, 6.5 * _kd, 1 * _k), look=(0, 11 * _kd, 1 * _k), lens=32, sun=(0.75, 0.5, 0.45), exp=0.0),
     'deck':       dict(cam=(9 * _k, 24 * _k, -31 * _k), look=(0, 4.5 * _kd, 3 * _k), lens=30, sun=(0.55, 0.75, -0.35), exp=0.0),
+    # 4.9.8c-9: Treppengeländer mit Antrittspfosten (Achterdeck-Treppe Steuerbord) und Mittschiffs-Herzstück von oben
+    'treppe':     dict(cam=(abs(LY['quarter']['stairX'][0]) + 2.4 * _kx, D + 1.75, QZ1 + 3.6), look=(abs(LY['quarter']['stairX'][0]), D + 0.95, QZ1 + 0.4), lens=24, sun=(0.7, 0.6, 0.5), exp=0.2),
+    'herz':       dict(cam=(4.5 * _kx, D + 5.5 * _kd, ((LY.get('deckLife') or {}).get('centre') or {'z': 0})['z'] + 5.5 * _k), look=(0, D + 0.4, ((LY.get('deckLife') or {}).get('centre') or {'z': 0})['z']), lens=26, sun=(0.6, 0.8, 0.4), exp=0.1),
     'kajuete':    dict(cam=(-2.3 * _kx, D + 1.62, CAB_B - 0.55), look=(0.9 * _kx, D + 1.25, CAB_A - 1.0), lens=17, sun=(0.35, 0.32, -1.0), exp=0.9),
     'unterdeck':  dict(cam=(2.3 * _kx, LY['lower']['floorY'] + 1.6, LY['lower']['z1'] - 0.6), look=(-0.4 * _kx, LY['lower']['floorY'] + 1.25, LY['lower']['z0'] + 1.0), lens=17, sun=(0.25, 1.0, 0.35), exp=2.5),
 }
@@ -660,6 +670,9 @@ def do_export():
     with open(os.path.join(audit_dir, 'mount_audit.json'), 'w', encoding='utf-8') as f:
         json.dump({'points': [[k, None if v is None else round(v * 1000, 2)] for k, v in res], 'bad': [k for k, _ in bad]}, f, indent=1)
     # 4.9.8c-8: Ergebnis der Baustein-Prüfung in die Befestigungsdaten (das Spiel liest es nicht; der Test prüft es)
+    # 4.9.8c-9: Goldknäufe auf den Antrittspfosten (Spalt zur Kappe, Test ≤ 2 mm)
+    _kp = [v for k, v in res if k.startswith('knauf_')]
+    m['finialAudit'] = {'n': len(_kp), 'missing': sum(1 for v in _kp if v is None), 'maxGapMm': round(max([0.0] + [v for v in _kp if v is not None]) * 1000, 2)}
     _mp = [v for k, v in res if k.startswith('modul_')]
     m['moduleAudit'] = {'n': len(_mp), 'bad': [k for k, _ in bad if k.startswith('modul_')],
                         'maxGapMm': round(max([0.0] + [v for v in _mp if v is not None]) * 1000, 2)}

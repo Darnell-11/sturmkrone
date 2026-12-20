@@ -76,10 +76,16 @@ export interface SailUniforms {
   uSh: { value: number };
   /** Segelschaden 0 (heil) … 1 (Fetzen): Risse und Löcher im Tuch, Ruß und Verdunkelung */
   uDmg: { value: number };
+  /** 4.9.8c-9: Leuchten der Goldstickerei (Stufe-5-Segel: Wappen und Borte strahlen über die Bloom-Schwelle; 0 = aus, gleiches Programm) */
+  uGlow: { value: number };
 }
-export function makeSailUniforms(sw: number, sh: number, ph: number): SailUniforms {
-  return { uRip: { value: 0 }, uGust: { value: 0.5 }, uAmp: { value: 0.1 }, uPh: { value: ph }, uSw: { value: sw }, uSh: { value: sh }, uDmg: { value: 0 } };
+export function makeSailUniforms(sw: number, sh: number, ph: number, glow = 0): SailUniforms {
+  return { uRip: { value: 0 }, uGust: { value: 0.5 }, uAmp: { value: 0.1 }, uPh: { value: ph }, uSw: { value: sw }, uSh: { value: sh }, uDmg: { value: 0 }, uGlow: { value: glow } };
 }
+/** 4.9.8c-9: Goldleuchten der Stufe-5-Segel (Faktor auf die Tuchfarbe, nur wo das Tuch golden ist) */
+export const SAIL_GOLD_GLOW = 1.6;
+/** 4.9.8c-9: Anteil der Gegenlicht-Durchleuchtung (`Ship.render`, Emissive) beim Ebenholz-Tuch der Stufe 5 */
+export const SAIL_DARK_SSS = 0.12;
 
 /**
  * Segel wehen im Vertex-Shader (vorher bewegte die CPU jeden Eckpunkt jedes Segels in jedem Bild, bei Hero-Schiffen samt Normalen):
@@ -126,7 +132,7 @@ export function sailMaterial<T extends Material>(m: T, u: SailUniforms): T {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 vSailP;
-        uniform float uDmg; uniform float uPh;
+        uniform float uDmg; uniform float uPh; uniform float uGlow;
         float skSH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         float skSN(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -157,9 +163,14 @@ export function sailMaterial<T extends Material>(m: T, u: SailUniforms): T {
           outgoingLight += diffuseColor.rgb * directionalLights[0].color * skBt * 0.32;
         }
         #endif
+        // 4.9.8c-9: Goldstickerei leuchtet (Maske aus der Tuchfarbe: warm, gesättigt, hell; dunkles Tuch und Weiß bleiben unbeleuchtet)
+        if (uGlow > 0.001) {
+          float skGold = clamp((diffuseColor.r - diffuseColor.b) * 3.2 - 0.35, 0.0, 1.0) * clamp(diffuseColor.r * 2.4 - 0.55, 0.0, 1.0);
+          outgoingLight += diffuseColor.rgb * skGold * uGlow * (1.0 - 0.6 * uDmg);
+        }
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|sail3';
+  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|sail4';
   m.needsUpdate = true;
   return m;
 }

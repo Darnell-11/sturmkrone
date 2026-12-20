@@ -672,7 +672,7 @@ export class NavalSystem {
       const t = r / speed;
       const vel = dir.multiplyScalar(speed).add(new Vector3(Math.sin(ship.heading) * ship.speed * 0.5 * carry, 0.5 * G * t - (w.y - 0.6) / t, Math.cos(ship.heading) * ship.speed * 0.5 * carry));
       // gestaffelt in Spielzeit (setTimeout lief in der Pause weiter und feuerte auch nach dem Untergang)
-      this.later((i * 40) / 1000, () => { if (ship.alive) { this.spawnBall(w, vel, ship, dmg, ammo); ship.gunFired(side, i); } });
+      this.later((i * 40) / 1000, () => { if (ship.alive) { this.spawnBall(w, vel, ship, dmg, ammo); ship.gunFired(side, i, w, vel); } });
     });
     // 4.9: Übertragung an die Mitspieler (Ziel: angewähltes Schiff bzw. Punkt in Schussweite querab)
     if (this.hooks.volley && n > 0) {
@@ -703,7 +703,7 @@ export class NavalSystem {
       const t = r / BALL_SPEED;
       const vel = dir.multiplyScalar(BALL_SPEED).add(new Vector3(0, 0.5 * G * t - (w.y - 0.6) / t, 0));
       const gi = Math.floor((i * all.length) / count);
-      this.later((i * 40) / 1000, () => { if (ship.alive) { this.spawnBall(w, vel, ship, 0, 'kugel', true); ship.gunFired(side, gi); } });
+      this.later((i * 40) / 1000, () => { if (ship.alive) { this.spawnBall(w, vel, ship, 0, 'kugel', true); ship.gunFired(side, gi, w, vel); } });
     }
   }
 
@@ -856,7 +856,7 @@ export class NavalSystem {
       bm.forEach((m, i) => {
         const w = m.clone().applyMatrix4(ship.model.group.matrixWorld);
         const vel = f.clone().multiplyScalar(BALL_SPEED + ship.speed).setY(6);
-        this.later((i * 60) / 1000, () => { if (ship.alive) { this.spawnBall(w, vel, ship, each, ammo); ship.gunFired(0, i); } });
+        this.later((i * 60) / 1000, () => { if (ship.alive) { this.spawnBall(w, vel, ship, each, ammo); ship.gunFired(0, i, w, vel); } });
       });
     } else {
       const from = new Vector3(ship.x, ship.model.deckY + 0.6, ship.z).addScaledVector(f, ship.cls.L / 2);

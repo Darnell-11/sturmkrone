@@ -159,6 +159,12 @@ export interface ShipCosmetic {
   muzzles: Object3D[];
   feet: Object3D[];
   bowWave: Object3D | null;
+  /**
+   * 4.9.8c-9: Kanten je Segel (vier Kinder des Segels: Unterliek-Ecke Backbord/Steuerbord, Seitenliek-Mitte Backbord/Steuerbord) für die
+   * Flammenvorhänge und Bögen über das Tuch; Relings-Anker (erst Backbord von achtern nach vorn, dann Steuerbord) für die Glutadern
+   */
+  edges: Object3D[];
+  rails: Object3D[];
   /** ausgeblendete Bug-Volute (bleibt aus, auch bei Nah/Fern-Wechsel und Werft-Vorschau) */
   volutes: Mesh[];
 }
@@ -291,7 +297,7 @@ export function fitCosmetics(
 ): ShipCosmetic {
   // eigenes Schiff: `look` ist schon nach `own` gefiltert (sonst NO_COSMETICS); Mitspieler: die zugeteilte Auswahl (`peer`, siehe peerCosmetics.ts)
   const plan = peer ? planCosmetics(klasse, look, false, core, F.props, null) : planCosmetics(klasse, look, hero, core, F.props);
-  const out: ShipCosmetic = { plan, fig: null, eyes: [], maw: null, carriers: [], tips: [], muzzles: [], feet: [], bowWave: null, volutes: [] };
+  const out: ShipCosmetic = { plan, fig: null, eyes: [], maw: null, carriers: [], tips: [], muzzles: [], feet: [], bowWave: null, edges: [], rails: [], volutes: [] };
   const ck = peer ? peerPropKey : (id: string) => id;
   const req = [...core, ...cosmeticKeys(plan, peer)];
   if (req.length) void ensureGmProps(klasse, req, plan.forceHigh);

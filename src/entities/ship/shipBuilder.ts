@@ -43,7 +43,7 @@ import { toon } from '../../render/toon';
 import { FLAGSHIP_FINISH, forgeSet, hullForgeKind } from '../../graphics/pbrMaterialForge';
 import { toonPbr } from '../../render/pbrMaps';
 import { deckTexture } from '../../render/shipTextures';
-import { makeSailUniforms, sailMaterial } from '../../render/flags';
+import { makeSailUniforms, SAIL_DARK_SSS, SAIL_GOLD_GLOW, sailMaterial } from '../../render/flags';
 import { clothGeometry, clothMaterial, clothTextures, makeClothUniforms, pennantTextures, type ClothFlag, type FlagSpec } from '../../render/flagCloth';
 import { FIGUREHEAD_DEFS, FIGUREHEAD_SEAT, figureheadBounds, figureheadModel, figureheadScale } from '../../data/figureheads';
 import { CHANDELIER, chandelierHook, fitCosmetics, fitPalace, gmCoreNeeds, NO_COSMETICS, PALACE, RACK_HALF, rackBay, type PalaceSpot, type ShipCosmetic } from './cosmeticFit';
@@ -1164,7 +1164,10 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const sailLook: SailLook = gmS
     ? { hd: true, wear: [1, 0.35, 0.2, 0.08, 0][gmS - 1], border: sv.border ? { double: sv.border.double, accent } : null, coarse: gmS === 2, stripes: gmS === 3 || gmS === 4 ? accent : null, heavy: gmS >= 4, embroidery: gmS === 5 }
     : { wear: sv.wear, border: sv.border ? { double: sv.border.double, accent } : null };
-  const sailColor = gmS === 5 ? '#2D2824' : look.sail;
+  // 4.9.8c-9: Stufe 5 in Ebenholz-Anthrazit (vorher #2D2824), Goldstickerei leuchtet (`uGlow`)
+  const sailColor = gmS === 5 ? '#1C1A1E' : look.sail;
+  const sailGlow = gmS === 5 ? SAIL_GOLD_GLOW : 0;
+  const sailSss = gmS === 5 ? SAIL_DARK_SSS : 1;
   const sailTatter = gmS ? gmS === 1 : sv.tattered;
   // geteilte Segeltexturen: gleiches Aussehen, gleicher Zufallswert = gleiches Bild (render/textures.ts `cachedSailTexture`)
   const sailBase = `${sailColor}|${look.power ?? '-'}|${look.flag}:${look.flagColor}|${JSON.stringify(sailLook)}`;
@@ -1257,11 +1260,13 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       }
       sg.computeVertexNormals();
       const withEmblem = mi === mainMast && k === (yards > 2 ? 1 : 0) && (!gmS || gmS >= 4);
-      const sailU = makeSailUniforms(sw, sh, (y + h * 0.1) * 0.7);
+      const sailU = makeSailUniforms(sw, sh, (y + h * 0.1) * 0.7, sailGlow);
       const sailMat = sailMaterial(toon({ color: 0xffffff, side: DoubleSide, map: sailTex(withEmblem, sailSeed++, sailTatter), unique: true, micro: 'cloth', forge: 'segeltuch', roughness: 0.92, normalMap: forgeSet('segeltuch').normal, normalScale: 0.55 }), sailU);
       sailMat.alphaTest = 0.5; // ausgefranste Ränder und Risse
       const sail = new Mesh(sg, sailMat);
       sail.userData.sailU = sailU;
+      // 4.9.8c-9: Ebenholz-Tuch der Stufe 5 leuchtet im Gegenlicht kaum durch (sonst wäscht das Emissive es cremeweiß aus)
+      sail.userData.sssK = sailSss;
       sail.userData.sw = sw;
       sail.userData.sh = sh;
       // Gold-Master: Oberliek in der Rah (0,7 · Radius vor ihrer Achse), sonst wie bisher 15 cm vor dem Mast
@@ -1295,11 +1300,12 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         for (let i = 0; i < tp.count; i++) { const x = tp.getX(i), yy = tp.getY(i); tp.setZ(i, Math.cos((x / (tw * 0.95)) * Math.PI) * 0.8 * sc * sv.billow * (1 - Math.abs(yy) / tsh * 0.3)); }
       }
       tg.computeVertexNormals();
-      const tU = makeSailUniforms(tw * 0.95, tsh, ty * 0.7);
+      const tU = makeSailUniforms(tw * 0.95, tsh, ty * 0.7, sailGlow);
       const tMat = sailMaterial(toon({ color: 0xffffff, side: DoubleSide, map: sailTex(false, sailSeed++, false), unique: true, micro: 'cloth', forge: 'segeltuch', roughness: 0.92, normalMap: forgeSet('segeltuch').normal, normalScale: 0.55 }), tU);
       tMat.alphaTest = 0.5;
       const top = new Mesh(tg, tMat);
       top.userData.sailU = tU;
+      top.userData.sssK = sailSss;
       top.userData.sw = tw * 0.95;
       top.userData.sh = tsh;
       if (rs && spec) top.position.set(0, rs.sailY, spec.yards[3].z + spec.yards[3].r * 0.7);
@@ -1400,6 +1406,24 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     for (const s of sails) {
       const sw = (s.userData.sw as number) ?? 4, sh = (s.userData.sh as number) ?? 4;
       for (const u of SHIP_FX.footAt) { const a = new Object3D(); a.name = 'fx_foot'; a.position.set(u * sw, -sh / 2 + 0.05, 0.12); s.add(a); cosmetic.feet.push(a); }
+      // 4.9.8c-9: Kanten für Flammenvorhang und Bögen über das Tuch (Ecken des Unterlieks, Mitte der Seitenlieken)
+      const ea = SHIP_FX.edgeAt;
+      for (const [ex, ey] of [[-ea.foot, -0.5], [ea.foot, -0.5], [-ea.leech, ea.leechY], [ea.leech, ea.leechY]] as const) {
+        const a = new Object3D(); a.name = 'fx_edge'; a.position.set(ex * sw, ey * sh + (ey < 0 ? 0.05 : 0), 0.12); s.add(a); cosmetic.edges.push(a);
+      }
+    }
+    // 4.9.8c-9: Glutadern – Anker auf dem Handlauf beider Seiten (von achtern nach vorn), höchstens `SHIP_FX.railMax` je Seite
+    {
+      const z0 = -c.L / 2 + 1.6, z1 = c.L / 2 - 2.6;
+      const n = Math.max(4, Math.min(SHIP_FX.railMax, Math.round((z1 - z0) / SHIP_FX.railStep) + 1));
+      for (const sd of [1, -1]) {
+        for (let j = 0; j < n; j++) {
+          const z = z0 + ((z1 - z0) * j) / (n - 1);
+          const y = GL ? gmRailY(c, z) + 0.09 : D + sheerAt(z / (c.L / 2), c.L) + 1.0;
+          const x = GL ? gmUpperX(c, z, y) - 0.08 : c.W * 0.46;
+          const a = new Object3D(); a.name = 'fx_rail'; a.userData.keep = true; a.position.set(sd * x, y, z); group.add(a); cosmetic.rails.push(a);
+        }
+      }
     }
     const bw = new Object3D(); bw.name = 'fx_bow'; bw.position.set(0, 0.35, c.L / 2 - 0.4); group.add(bw); cosmetic.bowWave = bw;
   }

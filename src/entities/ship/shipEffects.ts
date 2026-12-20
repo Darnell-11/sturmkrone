@@ -64,17 +64,74 @@ export const SHIP_FX = {
   /** Bugwellen-Glut: Teilchen je Sekunde bei 10 m/s, ab dieser Fahrt (m/s) */
   bowRate: 14,
   bowMin: 1.5,
+  // ---- 4.9.8c-9: Brachial-Effekte (Flammenvorhänge, Glutadern, Feuerbälle, lebendes Trophäenbecken; alles GlowSystem/Teilchen: +0 Programme)
+  /** Kanten-Anker je Segel (Anteil der Segelbreite/-höhe): Unterliek-Ecken bei ±foot, Seitenliek-Mitte bei ±leech in Höhe leechY · Höhe */
+  edgeAt: { foot: 0.49, leech: 0.46, leechY: 0.14 },
+  /** Flammenvorhang: Zungen am Unterliek und je Seitenliek (nah), Breite/Höhe (m), Flammen-Budget je Schiff und Bild (voll / Sparstufe / fern),
+   *  ab `far` m die ferne Zahl */
+  curtain: { foot: 7, side: 3, w: 0.62, h: 1.5, budget: 132, lite: 36, farBudget: 40, far: 190 },
+  /** Glutadern an Reling, Pfosten und Schanzkleid: Anker je Seite (höchstens), Abstand (m), Perlen je Glied */
+  railMax: 14,
+  railStep: 3.0,
+  railBeads: 2,
+  /** Feuerball der Mündung: Plätze, Lebensdauer (s), Startgeschwindigkeit (m/s) */
+  ballMax: 24,
+  ballLife: 0.62,
+  ballSpeed: 21,
+  /** Teilchen der Vorhänge je Schiff und Sekunde: schwarzer Rauch, Funken-/Aschenschweif, Geisternebel, Goldregen */
+  curtainSmoke: 2.2,
+  curtainAsh: 26,
+  ghostMist: 2.6,
+  goldRain: 30,
+  /** Seelen-Irrlichter durch die Takelage, Lichtbänder der Königsglut (Perlen je Band) */
+  wisps: 7,
+  bands: 7,
+  /** Trophäenbecken: Größe des Feuers (m, × Trägermaßstab), Takt der Kondensator-Bögen (s) */
+  trophySize: 1.3,
+  condenserS: 0.075,
+  /** Lichtbögen: Grundbreite (m) und höchstens so viele Zusatz-Bögen über Rahen und Segeln */
+  arcWidth: 0.52,
+  sailArcs: 12,
 } as const;
 
 /** Aussehen je Effekt: Flammenhöhe (Anteil), Umfärbung, Funken/Rauch/Lichthof-Anteile, Plasma statt Flamme */
-interface FxLook { flame: number; recolor: number; emberK: number; smokeK: number; haloK: number; plasma: boolean; sounds: ShipFxSoundId[]; fire: number }
-const FX_LOOK: Readonly<Record<ShipEffectId, FxLook>> = {
-  hellfire: { flame: 1.55, recolor: 0.12, emberK: 1.4, smokeK: 0.35, haloK: 1.25, plasma: false, sounds: [], fire: 1 },
-  ghostfire: { flame: 1.5, recolor: 0.88, emberK: 0.5, smokeK: 0, haloK: 1.6, plasma: false, sounds: ['fx.ghost'], fire: 0 },
-  storm_lightning: { flame: 0, recolor: 0, emberK: 0, smokeK: 0, haloK: 1.8, plasma: true, sounds: ['fx.arc', 'fx.zap'], fire: 0 },
-  royal_embers: { flame: 0.7, recolor: 0.35, emberK: 2.2, smokeK: 0, haloK: 1.1, plasma: false, sounds: ['fx.sparkle'], fire: 0.45 },
-  bloodmoon_abyss: { flame: 1.45, recolor: 0.62, emberK: 0.8, smokeK: 1.8, haloK: 1.35, plasma: false, sounds: ['fx.abyss'], fire: 0.6 },
+interface FxLook {
+  flame: number; recolor: number; emberK: number; smokeK: number; haloK: number; plasma: boolean; sounds: ShipFxSoundId[]; fire: number;
+  /** 4.9.8c-9: Flammenvorhang an den Segeln (Höhe, 0 = keiner), schwarzer Rauch und Aschen-/Funkenschweif der Vorhänge (Anteile), Rauch des
+   *  Trophäenbeckens */
+  curtain: number; trailSmoke: number; ash: number; trophySmoke: number;
+}
+export const FX_LOOK: Readonly<Record<ShipEffectId, FxLook>> = {
+  hellfire: { flame: 1.55, recolor: 0.12, emberK: 1.4, smokeK: 0.35, haloK: 1.25, plasma: false, sounds: [], fire: 1, curtain: 1, trailSmoke: 1, ash: 1, trophySmoke: 0.9 },
+  ghostfire: { flame: 1.5, recolor: 0.88, emberK: 0.5, smokeK: 0, haloK: 1.6, plasma: false, sounds: ['fx.ghost'], fire: 0, curtain: 0.95, trailSmoke: 0, ash: 0.35, trophySmoke: 0 },
+  storm_lightning: { flame: 0, recolor: 0, emberK: 0, smokeK: 0, haloK: 1.8, plasma: true, sounds: ['fx.arc', 'fx.zap'], fire: 0, curtain: 0, trailSmoke: 0, ash: 0, trophySmoke: 0 },
+  royal_embers: { flame: 0.7, recolor: 0.35, emberK: 2.2, smokeK: 0, haloK: 1.1, plasma: false, sounds: ['fx.sparkle'], fire: 0.45, curtain: 0.62, trailSmoke: 0, ash: 0, trophySmoke: 0.2 },
+  bloodmoon_abyss: { flame: 1.45, recolor: 0.62, emberK: 0.8, smokeK: 1.8, haloK: 1.35, plasma: false, sounds: ['fx.abyss'], fire: 0.6, curtain: 1, trailSmoke: 1.9, ash: 0.6, trophySmoke: 1.8 },
 };
+
+/**
+ * 4.9.8c-9: Zungen je Segel für den Flammenvorhang aus Segelzahl, Abstand und Stufe – so, dass `sails · layers · (foot + 2 · side)` das Budget
+ * nie übersteigt (nah zwei Schichten: Außenflamme in der Effektfarbe, heller Kern darin).
+ */
+export function curtainPlan(sails: number, dist: number, lite: boolean, out: { foot: number; side: number; layers: number }) {
+  const C = SHIP_FX.curtain;
+  out.foot = 0; out.side = 0; out.layers = 0;
+  if (sails <= 0 || !(dist < 1e8)) return out;
+  const budget = lite ? C.lite : dist > C.far ? C.farBudget : C.budget;
+  out.layers = lite || dist > C.far ? 1 : 2;
+  const per = Math.floor(budget / (sails * out.layers));
+  out.foot = Math.max(1, Math.min(C.foot, Math.floor(per * 0.6)));
+  out.side = Math.max(0, Math.min(C.side, Math.floor((per - out.foot) / 2)));
+  while (sails * out.layers * (out.foot + 2 * out.side) > budget && (out.side > 0 || out.foot > 1)) { if (out.side > 0) out.side--; else out.foot--; }
+  if (sails * out.layers * (out.foot + 2 * out.side) > budget) { out.layers = 1; }
+  return out;
+}
+
+/** 4.9.8c-9: Puls einer Glutader an der Reling 0.25 … 1 (läuft mit 4/s nach vorn, `s` = Lage entlang der Reling in Gliedern) */
+export function veinPulse(t: number, s: number): number {
+  const p = Math.max(0, Math.sin(t * 4 - s * 1.3));
+  return 0.25 + 0.75 * p * p;
+}
 
 // ------------------------------------------------------------------------------------------------ reine Regeln
 
@@ -151,7 +208,8 @@ export function arcSpan(on: boolean, r: number, storm: number): number {
 
 /** Teilchen der Welt (setzt `SeaWorld`): Funken, Nebel, Rauch, Dampf – alles vorhandene Systeme */
 export interface ShipFxHost {
-  spark(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, col: Color, n: number): void;
+  /** Funken (additiv); `g` = Schwerkraft (m/s², Standard −1,1 = steigen; positiv fallen, etwa Goldregen) */
+  spark(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, col: Color, n: number, g?: number): void;
   puff(kind: 'mist' | 'smoke' | 'steam', x: number, y: number, z: number, vx: number, vz: number, n: number, col: Color): void;
   /** Lichtbogen als Blitz-Glieder aus dem Pool der Kampf-Effekte (`n` Punkte in `pts`, Breite m, Lebensdauer s); `full` mit dunklem Mantel
    *  und weißer Ader, sonst nur der Kern */
@@ -175,6 +233,8 @@ export interface ShipFxState {
 const _v = new Vector3();
 const _w = new Vector3();
 const _col = new Color();
+const _plan = { foot: 0, side: 0, layers: 0 };
+const _mini = new Float32Array(7 * 3);
 
 /** Bogen zwischen zwei Ankern */
 interface ArcLink { a: number; b: number; on: boolean; t: number; n: number; seed: number; jit: number; pts: Float32Array; np: number }
@@ -211,7 +271,24 @@ export class ShipFxRig implements GlowWriter {
   private readonly lightOrig: [LightAnchor, Color][] = [];
   // Lichtbögen
   private readonly anchors: Object3D[] = [];
-  private readonly ap: Float32Array = new Float32Array(3 * 12);
+  private readonly ap: Float32Array = new Float32Array(3 * 64);
+  // 4.9.8c-9: Weltlage der Kanten-, Relings- und Topp-Anker dieses Bilds, Feuerbälle, Kondensator-Takt, Zähler
+  private ep = new Float32Array(0);
+  private rp = new Float32Array(0);
+  private readonly tp = new Float32Array(3 * 8);
+  private readonly balls = new Float32Array(SHIP_FX.ballMax * 8);
+  private ballN = 0;
+  private wDt = 0;
+  private wT = 0;
+  private condT = 0;
+  private microT = 0;
+  private heading = 0;
+  private rainAcc = 0;
+  private ashAcc = 0;
+  private trailAcc = 0;
+  private readonly white = new Color(3, 3.2, 3.6);
+  private trophyObj: Object3D | null = null;
+  private readonly counts = { flames: 0, halos: 0, balls: 0, edges: 0, rails: 0, fired: 0 };
   private readonly links: ArcLink[] = [];
   private readonly linkIdx: number[] = [];
   private arcClock = 0;
@@ -283,9 +360,16 @@ export class ShipFxRig implements GlowWriter {
     for (const c of this.cos.carriers) {
       const s = c.obj.scale.x || 1;
       if (c.kind === 'trophy') {
-        // Trophäenhalter: glimmender Kern (bei Blitzen die Bogen-Nabe), keine Zungen
-        const e = this.add(makeEmitter('torch', 0, 0, 0, { obj: c.flame, size: 0.22 * s, color: this.coreCol.clone(), owner: this, day: 1 }), 0.22 * s);
-        e.flameK = 0; e.emberK = 0; e.smokeK = 0; e.haloK = L.haloK * 0.8; e.oy = -0.11 * s;
+        // 4.9.8c-9: das Trophäenbecken ist nie tot – Blitze: Kondensator (heller Kern, die Bögen schreibt `write`), sonst Feueraltar bzw.
+        // Geisterkessel mit meterhoher Flamme, Funken und Rauch (vorher ein glimmender Kern ohne Zungen)
+        if (L.plasma) {
+          const e = this.add(makeEmitter('torch', 0, 0, 0, { obj: c.flame, size: 0.36 * s, color: this.coreCol.clone(), owner: this, day: 1, pool: 2.6 * s }), 0.36 * s);
+          e.flameK = 0; e.emberK = 0; e.smokeK = 0; e.haloK = L.haloK * 1.6; e.oy = 0.2 * s;
+          continue;
+        }
+        const ts = SHIP_FX.trophySize * s;
+        const e = this.add(makeEmitter('fire', 0, 0, 0, { obj: c.flame, size: ts, color: this.fxCol.clone(), owner: this, day: 1, pool: 3.4 * s, glint: true }), ts);
+        e.drift = this.drift; e.recolor = L.recolor; e.flameK = Math.max(1.25, L.flame); e.emberK = Math.max(1.2, L.emberK); e.smokeK = L.trophySmoke; e.haloK = L.haloK * 1.15;
         continue;
       }
       const sz = (c.kind === 'stern' ? 1.05 : 0.9) * s;
@@ -304,8 +388,9 @@ export class ShipFxRig implements GlowWriter {
     }
     // 4.9.8c-8: Mündungen der offenen Pforten (kleine Zungen bzw. Plasma), Unterliek der Segel, Elmsfeuer an Topps und Klüverbaum
     for (const m of this.cos.muzzles) {
-      const e = this.add(makeEmitter('torch', 0, 0, 0, { obj: m, size: 0.3, color: this.fxCol.clone(), owner: this, day: 1, pool: 0 }), 0.3);
-      e.drift = this.drift; e.recolor = L.recolor; e.flameK = L.plasma ? 0 : 0.55 * L.flame; e.emberK = 0; e.smokeK = 0; e.haloK = L.haloK * 0.9;
+      // 4.9.8c-9: kräftigere Zungen und glühende Mündung (vorher 0,3 m, Zungen 0,55)
+      const e = this.add(makeEmitter('torch', 0, 0, 0, { obj: m, size: 0.36, color: this.fxCol.clone(), owner: this, day: 1, pool: 0 }), 0.36);
+      e.drift = this.drift; e.recolor = L.recolor; e.flameK = L.plasma ? 0 : 0.85 * L.flame; e.emberK = 0; e.smokeK = 0; e.haloK = L.haloK * (L.plasma ? 1.3 : 1.05);
     }
     this.footE.length = 0;
     for (const f of this.cos.feet) {
@@ -323,6 +408,9 @@ export class ShipFxRig implements GlowWriter {
     this.seenEyes = this.cos.eyes.length;
     this.seenMuzzles = this.cos.muzzles.length;
     this.seenFeet = this.cos.feet.length;
+    this.trophyObj = this.cos.carriers.find((c) => c.kind === 'trophy')?.flame ?? null;
+    if (this.ep.length !== this.cos.edges.length * 3) this.ep = new Float32Array(this.cos.edges.length * 3);
+    if (this.rp.length !== this.cos.rails.length * 3) this.rp = new Float32Array(this.cos.rails.length * 3);
     this.buildArcs();
   }
 
@@ -356,9 +444,39 @@ export class ShipFxRig implements GlowWriter {
       this.anchors.push(trophy);
     }
     arcLinks(masts.length, true, !!figA, !!trophy, tm, this.linkIdx);
+    this.sailLinks(masts);
     for (let i = 0; i < this.linkIdx.length; i += 2) {
       this.links.push({ a: this.linkIdx[i], b: this.linkIdx[i + 1], on: false, t: hash01(this.rnd, i) * 1.5, n: 0, seed: this.rnd + i * 97, jit: 0, pts: new Float32Array((SHIP_FX.arcSegs + 1) * 3), np: 0 });
     }
+  }
+
+  /**
+   * 4.9.8c-9: Zusatz-Bögen über Rahen und Segeln (höchstens `SHIP_FX.sailArcs`): Topp → Unterliek des untersten Segels seines Masts, Diagonale
+   * über die größten Segel (Unterliek-Ecke → gegenüberliegendes Seitenliek), unterste Segel benachbarter Masten untereinander
+   */
+  private sailLinks(masts: Object3D[]) {
+    const E = this.cos.edges, F = this.cos.feet, ns = Math.floor(E.length / 4), nf = SHIP_FX.footAt.length;
+    if (!ns || !masts.length) return;
+    const at = (o: Object3D) => { const i = this.anchors.indexOf(o); if (i >= 0) return i; if (this.anchors.length >= 64) return -1; this.anchors.push(o); return this.anchors.length - 1; };
+    const sails: { i: number; m: number; y: number; w: number; mid: Object3D }[] = [];
+    const q = new Vector3();
+    for (let i = 0; i < ns; i++) {
+      const mid = F[i * nf + 1] ?? E[i * 4];
+      mid.getWorldPosition(_v);
+      E[i * 4].getWorldPosition(_w);
+      const w = _w.distanceTo(E[i * 4 + 1].getWorldPosition(q));
+      let m = 0, bd = 1e9;
+      masts.forEach((t, k) => { t.getWorldPosition(_w); const d = Math.hypot(_w.x - _v.x, _w.z - _v.z); if (d < bd) { bd = d; m = k; } });
+      sails.push({ i, m, y: _v.y, w, mid });
+    }
+    const add = (a: number, b: number) => { if (a < 0 || b < 0 || a === b || this.linkIdx.length / 2 >= 64) return; this.linkIdx.push(a, b); };
+    let budget = SHIP_FX.sailArcs;
+    const lowest: (typeof sails[number] | null)[] = masts.map(() => null);
+    for (const s of sails) { const l = lowest[s.m]; if (!l || s.y < l.y) lowest[s.m] = s; }
+    masts.forEach((t, k) => { const l = lowest[k]; if (l && budget > 0) { add(at(t), at(l.mid)); budget--; } });
+    for (let k = 0; k + 1 < masts.length && budget > 0; k++) { const a = lowest[k], b = lowest[k + 1]; if (a && b) { add(at(a.mid), at(b.mid)); budget--; } }
+    const big = sails.slice().sort((a, b) => b.w - a.w);
+    for (let j = 0; j < big.length && budget > 0; j++) { const s = big[j], fl = j % 2 === 0; add(at(E[s.i * 4 + (fl ? 0 : 1)]), at(E[s.i * 4 + (fl ? 3 : 2)])); budget--; }
   }
 
   /** je Bild aus `Ship.render` */
@@ -372,6 +490,7 @@ export class ShipFxRig implements GlowWriter {
     if (D.douse && st.sinkT > 0 && !this.doused) { this.doused = true; this.douse(st); }
     this.level = lvl;
     this.storm = st.storm;
+    this.heading = st.heading;
     for (const b of this.base) b.e.on = lvl * (st.visible ? 1 : 0);
     // 4.9.8c-8: Unterliek folgt dem Segelstand (gerafft leises Glimmen, gesetzt voll), Elmsfeuer flackert
     this.sailK = Math.max(0, Math.min(1, Number.isFinite(st.sail) ? st.sail : 0));
@@ -385,6 +504,7 @@ export class ShipFxRig implements GlowWriter {
     if (g && Number.isFinite(cx)) { g.getWorldPosition(_v); this.arcDist = Math.hypot(_v.x - cx, _v.z - cz); this.pos.x = _v.x; this.pos.y = _v.y; this.pos.z = _v.z; } else this.arcDist = 1e9;
     if (!st.visible) { this.arcDist = 1e9; this.stopSound(); return; }
     this.arcClock += st.dt;
+    this.wDt += st.dt;
     this.particles(st, lvl);
     this.sound(st, lvl);
   }
@@ -392,10 +512,19 @@ export class ShipFxRig implements GlowWriter {
   /** Dampfstoß und Zischen beim Verlöschen */
   private douse(st: ShipFxState) {
     const h = host;
+    // 4.9.8c-9: auch das Trophäenbecken (Feueraltar), die Flammenvorhänge der Segel und jede dritte Glutstelle der Reling zischen zu Dampf aus
     for (const c of this.cos.carriers) {
-      if (c.kind === 'trophy') continue;
       c.flame.getWorldPosition(_v);
       if (h) h.puff('steam', _v.x, _v.y + 0.3, _v.z, 0, 0, SHIP_FX.steamN, this.coreCol);
+    }
+    const nf = SHIP_FX.footAt.length;
+    for (let i = 1; i < this.cos.feet.length; i += nf) {
+      this.cos.feet[i].getWorldPosition(_v);
+      if (h) h.puff('steam', _v.x, _v.y, _v.z, 0, 0, 4, this.coreCol);
+    }
+    for (let i = 0; i < this.cos.rails.length; i += 3) {
+      this.cos.rails[i].getWorldPosition(_v);
+      if (h) h.puff('steam', _v.x, _v.y + 0.1, _v.z, 0, 0, 2, this.coreCol);
     }
     // 4.9.8c-8: auch die Mündungen zischen aus (jede zweite, sonst wird der Dampf zur Wand)
     for (let i = 0; i < this.cos.muzzles.length; i += 2) {
@@ -426,6 +555,7 @@ export class ShipFxRig implements GlowWriter {
         h.spark(_w.x + fz * side * 0.5, _w.y, _w.z - fx * side * 0.5, fz * side * 1.4 - fx * 0.6, 0.9 + r * 0.8, -fx * side * 1.4 - fz * 0.6, 1.1, this.fxCol, 1);
       }
     }
+    this.curtainParticles(st, lvl);
     if (D.kind === 'embers') {
       // goldener Schleier: aus den Becken, der Figur und den Topps (Weltlage, zieht von selbst achteraus)
       this.emberAcc += st.dt * SHIP_FX.emberRate * lvl;
@@ -460,6 +590,79 @@ export class ShipFxRig implements GlowWriter {
     }
   }
 
+  /**
+   * 4.9.8c-9: Teilchen der Segel-Effekte in Weltlage (ziehen bei Fahrt von selbst achteraus = Kometenschweif): schwarzer Rauch und Aschen-/
+   * Funkenschweif der Flammenvorhänge, grüner Nebel des Geisterfeuers, Goldregen der Königsglut, Entladungsfunken der Blitze an den Rahen
+   */
+  private curtainParticles(st: ShipFxState, lvl: number) {
+    const h = host, E = this.cos.edges, ns = Math.floor(E.length / 4);
+    if (!h || !ns) return;
+    const L = this.look, wx = h.windX, wz = h.windZ, k = lvl * (0.35 + 0.65 * this.sailK);
+    const pick = () => { this.rnd = (this.rnd * 1103515245 + 12345) & 0x7fffffff; return this.rnd / 0x7fffffff; };
+    const footPt = () => {
+      const s = Math.min(ns - 1, Math.floor(pick() * ns)), u = pick();
+      E[s * 4].getWorldPosition(_v); E[s * 4 + 1].getWorldPosition(_w);
+      _v.lerp(_w, u);
+      return _v;
+    };
+    if (L.trailSmoke > 0) {
+      this.trailAcc += st.dt * SHIP_FX.curtainSmoke * L.trailSmoke * k;
+      while (this.trailAcc >= 1) { this.trailAcc -= 1; const p = footPt(); h.puff('smoke', p.x, p.y + 0.9, p.z, wx * 0.45, wz * 0.45, 1, this.fxCol); }
+    }
+    if (L.ash > 0) {
+      this.ashAcc += st.dt * SHIP_FX.curtainAsh * L.ash * k;
+      while (this.ashAcc >= 1) { this.ashAcc -= 1; const p = footPt(); h.spark(p.x, p.y + 0.4, p.z, wx * 0.6, 0.7 + pick(), wz * 0.6, 2.2 + pick(), this.fxCol, 1); }
+    }
+    if (this.def.mist) {
+      this.trailAcc += st.dt * SHIP_FX.ghostMist * k;
+      while (this.trailAcc >= 1) {
+        this.trailAcc -= 1;
+        // Geisterkessel: jeder dritte Schwaden quillt aus dem Trophäenbecken
+        if (this.trophyObj && pick() < 0.34) { this.trophyObj.getWorldPosition(_v); h.puff('mist', _v.x, _v.y + 0.4, _v.z, wx * 0.2, wz * 0.2, 1, this.fxCol); continue; }
+        const p = footPt(); h.puff('mist', p.x, p.y - 0.3, p.z, wx * 0.3, wz * 0.3, 1, this.fxCol);
+      }
+    }
+    if (this.def.kind === 'embers') {
+      this.rainAcc += st.dt * SHIP_FX.goldRain * k;
+      while (this.rainAcc >= 1) { this.rainAcc -= 1; const p = footPt(); h.spark(p.x, p.y, p.z, wx * 0.25, -0.4 - pick() * 0.6, wz * 0.25, 1.4 + pick() * 0.6, this.coreCol, 1, 3.2); }
+    }
+  }
+
+  /** 4.9.8c-9: Feuerball aus der Mündung (`Ship.gunFired`): `at`/`vel` = Mündung und Kugelbahn aus dem Seesystem, sonst der Mündungs-Anker */
+  fired(side: number, i: number, at?: Vector3 | null, vel?: Vector3 | null) {
+    if (!this.armed || this.level <= 0.01 || this.arcDist > SHIP_FX.arcNear) return;
+    let x: number, y: number, z: number, dx: number, dz: number;
+    if (at && vel) {
+      x = at.x; y = at.y; z = at.z;
+      const l = Math.hypot(vel.x, vel.z) || 1; dx = vel.x / l; dz = vel.z / l;
+    } else {
+      const M = this.cos.muzzles, sideOf = (m: Object3D) => (Math.abs(m.position.x) < 0.6 ? 0 : Math.sign(m.position.x));
+      let cnt = 0, pick: Object3D | null = null;
+      for (const m of M) if (sideOf(m) === side) cnt++;
+      if (cnt) { let n = 0; const want = i % cnt; for (const m of M) if (sideOf(m) === side && n++ === want) { pick = m; break; } }
+      if (!pick || !pick.parent) return;
+      pick.getWorldPosition(_v); x = _v.x; y = _v.y; z = _v.z;
+      _w.set(pick.position.x + (side || 0), pick.position.y, pick.position.z + (side ? 0 : 1));
+      pick.parent.localToWorld(_w);
+      const l = Math.hypot(_w.x - x, _w.z - z) || 1; dx = (_w.x - x) / l; dz = (_w.z - z) / l;
+    }
+    if (this.ballN >= SHIP_FX.ballMax) {
+      // ältesten Ball ersetzen
+      let oi = 0, oa = -1;
+      for (let b = 0; b < this.ballN; b++) if (this.balls[b * 8 + 6] > oa) { oa = this.balls[b * 8 + 6]; oi = b; }
+      this.ballN--; this.balls.copyWithin(oi * 8, this.ballN * 8, this.ballN * 8 + 8);
+    }
+    const B = this.balls, o = this.ballN++ * 8, sp = SHIP_FX.ballSpeed;
+    B[o] = x + dx * 0.4; B[o + 1] = y; B[o + 2] = z + dz * 0.4;
+    B[o + 3] = dx * sp - this.drift.x; B[o + 4] = 1.2; B[o + 5] = dz * sp - this.drift.z; B[o + 6] = 0; B[o + 7] = (this.rnd = (this.rnd * 1103515245 + 12345) & 0x7fffffff) % 97;
+    this.counts.fired++;
+    const h = host;
+    if (h) {
+      h.spark(x + dx * 0.6, y, z + dz * 0.6, dx * 9, 1.2, dz * 9, 0.9, this.look.plasma ? this.white : this.coreCol, 12, 4);
+      if (!this.look.plasma) h.puff('smoke', x + dx * 1.2, y + 0.2, z + dz * 1.2, dx * 2.5, dz * 2.5, 2, this.fxCol);
+    }
+  }
+
   private sound(st: ShipFxState, lvl: number) {
     if (!Number.isFinite(st.camX)) return;
     const d = Math.hypot(this.pos.x - st.camX, this.pos.z - st.camZ);
@@ -483,8 +686,10 @@ export class ShipFxRig implements GlowWriter {
   }
 
   /** Lichtbögen als Perlenketten (GlowWriter, vor den Emittern) */
-  write(api: GlowApi, _cam: PerspectiveCamera, _t: number) {
-    if (!this.armed || !this.links.length || this.arcDist > SHIP_FX.arcNear || this.level <= 0.01) return;
+  write(api: GlowApi, _cam: PerspectiveCamera, t: number) {
+    if (!this.armed || this.arcDist > SHIP_FX.arcNear || this.level <= 0.01) { this.ballN = 0; this.counts.flames = this.counts.halos = this.counts.balls = 0; return; }
+    this.writeExtras(api, t);
+    if (!this.links.length) return;
     const n = this.anchors.length;
     for (let i = 0; i < n; i++) { this.anchors[i].getWorldPosition(_v); this.ap[i * 3] = _v.x; this.ap[i * 3 + 1] = _v.y; this.ap[i * 3 + 2] = _v.z; }
     const dt = Math.min(0.1, Math.max(0, this.arcClock));
@@ -509,7 +714,7 @@ export class ShipFxRig implements GlowWriter {
         k.seed = (k.seed + 1) | 0;
         const a = k.a * 3, b = k.b * 3, A = this.ap;
         k.np = arcPath(A[a], A[a + 1], A[a + 2], A[b], A[b + 1], A[b + 2], k.seed, SHIP_FX.arcSegs, k.pts);
-        host?.arc(k.pts, k.np, 0.32 * (1 + Math.min(3, this.arcDist / 120)), SHIP_FX.arcJitterS * 1.3, this.fxCol, !lite);
+        host?.arc(k.pts, k.np, SHIP_FX.arcWidth * (1 + Math.min(3, this.arcDist / 120)), SHIP_FX.arcJitterS * 1.3, this.fxCol, !lite);
       }
       const P = k.pts;
       for (let s = 0; s + 1 < k.np; s++) litLen += Math.hypot(P[s * 3 + 3] - P[s * 3], P[s * 3 + 4] - P[s * 3 + 1], P[s * 3 + 5] - P[s * 3 + 2]);
@@ -541,8 +746,12 @@ export class ShipFxRig implements GlowWriter {
     }
   }
 
-  /** Überschlag: Knall an der Mitte des Bogens (nur nah) */
+  /** Überschlag: Entladungsfunken an beiden Enden, Knall an der Mitte des Bogens (nur nah) */
   private zap(k: ArcLink) {
+    if (host && this.arcDist < SHIP_FX.particleNear) {
+      const A = this.ap;
+      for (const e of [k.a * 3, k.b * 3]) host.spark(A[e], A[e + 1], A[e + 2], 0, 1.4, 0, 0.5, this.white, 6, 6);
+    }
     if (this.arcDist > SHIP_FX.audioOut * 1.4) return;
     if (!bank.ready('fx.zap')) { registerShipFxSounds(this.look.sounds); return; }
     const a = k.a * 3, b = k.b * 3, A = this.ap, z = this.zapPos;
@@ -551,11 +760,196 @@ export class ShipFxRig implements GlowWriter {
     bank.play('fx.zap', this.oneOpts);
   }
 
+  // ---------------------------------------------------------------------------------------------- 4.9.8c-9: gezeichnete Brachial-Effekte
+
+  /** Flammenvorhänge, Glutadern, Feuerbälle, Kondensator, Irrlichter und Lichtbänder (alles Lichthöfe und Zungen des GlowSystems) */
+  private writeExtras(api: GlowApi, t: number) {
+    const dt = Math.min(0.1, Math.max(0, this.wDt));
+    this.wDt = 0;
+    this.wT += dt;
+    const C = this.counts;
+    C.flames = 0; C.halos = 0;
+    const lite = api.quality < 1, dayK = 1 + 0.9 * (1 - api.night), near = this.arcDist < SHIP_FX.particleNear;
+    const E = this.cos.edges, ns = Math.floor(E.length / 4), ep = this.ep, R = this.cos.rails, rp = this.rp;
+    C.edges = ns; C.rails = R.length;
+    if (near) {
+      for (let i = 0; i < E.length && i * 3 + 2 < ep.length; i++) { E[i].getWorldPosition(_v); ep[i * 3] = _v.x; ep[i * 3 + 1] = _v.y; ep[i * 3 + 2] = _v.z; }
+      for (let i = 0; i < R.length && i * 3 + 2 < rp.length; i++) { R[i].getWorldPosition(_v); rp[i * 3] = _v.x; rp[i * 3 + 1] = _v.y; rp[i * 3 + 2] = _v.z; }
+      if (this.look.curtain > 0 && ns && ep.length >= ns * 12) this.writeCurtains(api, ns, lite, dayK, t);
+      if (R.length >= 4 && rp.length >= R.length * 3) this.writeRails(api, lite, dayK, t, dt);
+      if (this.look.plasma) this.writeCondenser(api, dt, dayK);
+      if (this.def.mist) this.writeWisps(api, t, dayK);
+      if (this.def.kind === 'embers') this.writeBands(api, t, dayK);
+    }
+    this.writeBalls(api, dt, dayK, lite);
+  }
+
+  /** Flammenvorhang entlang Unterliek und Seitenlieken jedes Segels: Außenflamme + heller Kern, Glut-Risskanten dazwischen */
+  private writeCurtains(api: GlowApi, ns: number, lite: boolean, dayK: number, t: number) {
+    const P = curtainPlan(ns, this.arcDist, lite, _plan), ep = this.ep, L = this.look, C = this.counts;
+    const lvl = this.level, sk = 0.45 + 0.55 * this.sailK, H = SHIP_FX.curtain.h * L.curtain * sk, rc = L.recolor;
+    const dx = this.drift.x, dz = this.drift.z, inten = Math.min(1, 0.95 * lvl), col = this.fxCol, core = this.coreCol;
+    for (let s = 0; s < ns; s++) {
+      const a = s * 12;
+      const ax = ep[a], ay = ep[a + 1], az = ep[a + 2], bx = ep[a + 3], by = ep[a + 4], bz = ep[a + 5];
+      const len = Math.hypot(bx - ax, by - ay, bz - az);
+      const w = Math.max(0.3, Math.min(1.25, (len / P.foot) * SHIP_FX.curtain.w));
+      for (let j = 0; j < P.foot; j++) {
+        const u = (j + 0.5) / P.foot, x = ax + (bx - ax) * u, y = ay + (by - ay) * u, z = az + (bz - az) * u, seed = s * 31 + j * 7;
+        const hh = H * (0.75 + 0.3 * Math.sin(t * 3.1 + seed)) * (0.8 + 0.35 * (1 - Math.abs(u - 0.5) * 2));
+        if (!api.flame(x, y - 0.06, z, w, hh, inten, seed, col, rc, dx, dz)) return;
+        C.flames++;
+        if (P.layers > 1) {
+          if (!api.flame(x, y - 0.03, z, w * 0.55, hh * 0.6, inten, seed + 3, core, rc, dx, dz)) return;
+          C.flames++;
+          const u2 = (j + 1) / P.foot;
+          if (u2 < 1 && api.halo(ax + (bx - ax) * u2, ay + (by - ay) * u2, az + (bz - az) * u2, 0.17, 0.85 * lvl * dayK * (0.7 + 0.3 * Math.sin(t * 9 + seed)), seed, core)) C.halos++;
+        }
+      }
+      for (let side = 0; side < 2; side++) {
+        const c = a + side * 3, m = a + 6 + side * 3;
+        for (let j = 0; j < P.side; j++) {
+          const u = (j + 0.5) / P.side, x = ep[c] + (ep[m] - ep[c]) * u, y = ep[c + 1] + (ep[m + 1] - ep[c + 1]) * u, z = ep[c + 2] + (ep[m + 2] - ep[c + 2]) * u;
+          const seed = s * 31 + 17 + side * 5 + j * 3, hh = H * 0.72 * (1 - u * 0.4) * (0.8 + 0.3 * Math.sin(t * 3.7 + seed));
+          if (!api.flame(x, y - 0.05, z, w * 0.8, hh, inten, seed, col, rc, dx, dz)) return;
+          C.flames++;
+          if (P.layers > 1) { if (!api.flame(x, y - 0.03, z, w * 0.45, hh * 0.6, inten, seed + 3, core, rc, dx, dz)) return; C.flames++; }
+        }
+      }
+    }
+  }
+
+  /** Glutadern an Reling, Pfosten und Schanzkleid: Glutpunkte (bei Feuer kleine Zungen), laufender Puls entlang der Reling, Blitze springen */
+  private writeRails(api: GlowApi, lite: boolean, dayK: number, t: number, dt: number) {
+    const R = this.cos.rails, rp = this.rp, n = R.length >> 1, L = this.look, lvl = this.level, C = this.counts, col = this.fxCol, core = this.coreCol;
+    for (let sIdx = 0; sIdx < 2; sIdx++) {
+      for (let i = 0; i < n; i++) {
+        const o = (sIdx * n + i) * 3, x = rp[o], y = rp[o + 1], z = rp[o + 2], seed = o * 13 + 7;
+        const fl = 0.75 + 0.25 * Math.sin(t * 7.3 + seed);
+        if (!api.halo(x, y, z, 0.15, 0.85 * lvl * dayK * fl, seed, core)) return;
+        C.halos++;
+        if (lite) continue;
+        if (api.halo(x, y, z, 0.55, 0.16 * lvl * dayK, seed + 1, col)) C.halos++;
+        if (!L.plasma && i % 2 === 0 && api.flame(x, y - 0.02, z, 0.13, 0.36 * (0.8 + 0.3 * fl), 0.9 * lvl, seed, col, L.recolor, this.drift.x, this.drift.z)) C.flames++;
+        if (i + 1 >= n) continue;
+        const q = o + 3;
+        for (let b = 0; b < SHIP_FX.railBeads; b++) {
+          const u = (b + 1) / (SHIP_FX.railBeads + 1), pk = veinPulse(t, i + u);
+          if (!api.halo(x + (rp[q] - x) * u, y + (rp[q + 1] - y) * u, z + (rp[q + 2] - z) * u, 0.11, 0.7 * pk * lvl * dayK, seed + b, L.plasma && pk > 0.85 ? this.white : core)) return;
+          C.halos++;
+        }
+      }
+    }
+    if (L.plasma && !lite && host && n > 1) {
+      this.microT -= dt;
+      if (this.microT <= 0) {
+        this.rnd = (this.rnd * 1103515245 + 12345) & 0x7fffffff;
+        this.microT = 0.08 + 0.12 * hash01(this.rnd, n);
+        const sIdx = this.rnd & 1, i = (this.rnd >> 1) % (n - 1), a = (sIdx * n + i) * 3, b = a + 3;
+        const np = arcPath(rp[a], rp[a + 1] + 0.05, rp[a + 2], rp[b], rp[b + 1] + 0.05, rp[b + 2], this.rnd, 6, _mini);
+        host.arc(_mini, np, 0.08, 0.09, this.fxCol, false);
+      }
+    }
+  }
+
+  /** Feuerbälle der Mündungen: Kern + weiter Hof, bei Feuer zwei Zungen (bei Blitzen eine Plasmakugel) – steigen und bremsen ab */
+  private writeBalls(api: GlowApi, dt: number, dayK: number, lite: boolean) {
+    const B = this.balls, life = SHIP_FX.ballLife, L = this.look, C = this.counts;
+    let n = this.ballN;
+    for (let b = 0; b < n;) {
+      const o = b * 8;
+      B[o + 6] += dt;
+      const k = B[o + 6] / life;
+      if (k >= 1) { n--; B.copyWithin(o, n * 8, n * 8 + 8); continue; }
+      const drag = Math.max(0, 1 - 1.6 * dt);
+      B[o + 3] *= drag; B[o + 5] *= drag; B[o + 4] += 1.5 * dt;
+      B[o] += B[o + 3] * dt; B[o + 1] += B[o + 4] * dt; B[o + 2] += B[o + 5] * dt;
+      const x = B[o], y = B[o + 1], z = B[o + 2], seed = B[o + 7], r = 0.55 + 1.5 * Math.sqrt(k), f = 1 - k;
+      if (api.halo(x, y, z, r * 0.55, 1.3 * f * dayK, seed, L.plasma ? this.white : this.coreCol)) C.halos++;
+      if (api.halo(x, y, z, r * 1.7, 0.45 * f * dayK, seed + 1, this.fxCol)) C.halos++;
+      if (!L.plasma) {
+        if (api.flame(x, y - r * 0.5, z, r * 0.95, r * 2, f, seed, this.fxCol, L.recolor, -B[o + 3] * 0.4, -B[o + 5] * 0.4)) C.flames++;
+        if (!lite && api.flame(x, y - r * 0.35, z, r * 0.55, r * 1.3, f, seed + 2, this.coreCol, L.recolor, 0, 0)) C.flames++;
+      }
+      b++;
+    }
+    this.ballN = n;
+    C.balls = n;
+  }
+
+  /** Blitz-Kondensator im Trophäenbecken: steter Schein und knisternde Kurz-Bögen nach oben mit Entladungsfunken */
+  private writeCondenser(api: GlowApi, dt: number, dayK: number) {
+    const o = this.trophyObj;
+    if (!o || !host) return;
+    o.getWorldPosition(_v);
+    if (api.halo(_v.x, _v.y + 0.6, _v.z, 1.1, 0.42 * this.level * dayK, 3.3, this.fxCol)) this.counts.halos++;
+    this.condT -= dt;
+    if (this.condT > 0) return;
+    this.condT = SHIP_FX.condenserS;
+    this.rnd = (this.rnd * 1103515245 + 12345) & 0x7fffffff;
+    const ang = hash01(this.rnd, 1) * 6.283, up = 1.2 + 1.4 * hash01(this.rnd, 2), side = 0.35 + 0.7 * hash01(this.rnd, 3);
+    const ex = _v.x + Math.sin(ang) * side, ey = _v.y + up, ez = _v.z + Math.cos(ang) * side;
+    const np = arcPath(_v.x, _v.y + 0.15, _v.z, ex, ey, ez, this.rnd, 6, _mini);
+    host.arc(_mini, np, 0.11, 0.1, this.fxCol, api.quality >= 1);
+    host.spark(ex, ey, ez, 0, 0.6, 0, 0.4, this.white, 3, 5);
+  }
+
+  /** Seelen-Irrlichter: ziehen vom Unterliek durch die Takelage zu den Topps (Kopf + drei Schweifperlen) */
+  private writeWisps(api: GlowApi, t: number, dayK: number) {
+    const F = this.cos.feet, T = this.cos.tips, nf = SHIP_FX.footAt.length, ns = Math.floor(F.length / nf), tp = this.tp;
+    if (!ns || !T.length) return;
+    const nt = Math.min(8, T.length), cx = Math.cos(this.heading), cz = -Math.sin(this.heading), lvl = this.level;
+    for (let i = 0; i < nt; i++) { T[i].getWorldPosition(_v); tp[i * 3] = _v.x; tp[i * 3 + 1] = _v.y; tp[i * 3 + 2] = _v.z; }
+    for (let w = 0; w < SHIP_FX.wisps; w++) {
+      const s = (w * 5) % ns, ti = w % nt;
+      F[s * nf + 1].getWorldPosition(_w);
+      const ph = (t * 0.28 + w / SHIP_FX.wisps) % 1, fade = Math.sin(Math.PI * ph);
+      for (let k = 0; k < 4; k++) {
+        const p = ph - k * 0.035;
+        if (p < 0) break;
+        const sw = Math.sin(p * Math.PI * 3 + w * 1.7) * 1.1;
+        const x = _w.x + (tp[ti * 3] - _w.x) * p + cx * sw, y = _w.y + (tp[ti * 3 + 1] - _w.y) * p + Math.sin(p * Math.PI) * 0.8, z = _w.z + (tp[ti * 3 + 2] - _w.z) * p + cz * sw;
+        if (!api.halo(x, y, z, k ? 0.17 - 0.03 * k : 0.28, (k ? 0.55 - 0.12 * k : 1.05) * lvl * dayK * fade, w * 11 + k, k ? this.fxCol : this.coreCol)) return;
+        this.counts.halos++;
+      }
+    }
+  }
+
+  /** Königsglut: Lichtbänder strömen von den Topps und den Unterlieken nach achtern */
+  private writeBands(api: GlowApi, t: number, dayK: number) {
+    const T = this.cos.tips, F = this.cos.feet, nf = SHIP_FX.footAt.length, lvl = this.level;
+    const dl = Math.hypot(this.drift.x, this.drift.z);
+    const ax = dl > 1 ? this.drift.x / dl : -Math.sin(this.heading), az = dl > 1 ? this.drift.z / dl : -Math.cos(this.heading);
+    const nm = Math.max(0, T.length - 1);
+    for (let m = 0; m < nm; m++) {
+      T[m].getWorldPosition(_v);
+      for (let b = 0; b < SHIP_FX.bands; b++) {
+        const d = (b + ((t * 1.4 + m * 0.37) % 1)) * 2.3;
+        if (!api.halo(_v.x + ax * d, _v.y - 0.5 - 0.22 * d + 0.3 * Math.sin(t * 2 + b + m), _v.z + az * d, 0.32 + 0.07 * d, 0.6 * (1 - b / SHIP_FX.bands) * lvl * dayK, m * 13 + b, b % 2 ? this.fxCol : this.coreCol)) return;
+        this.counts.halos++;
+      }
+    }
+    for (let i = 1; i < F.length; i += nf * 2) {
+      F[i].getWorldPosition(_v);
+      for (let b = 0; b < 4; b++) {
+        const d = (b + ((t * 1.6 + i * 0.21) % 1)) * 1.8;
+        if (!api.halo(_v.x + ax * d, _v.y - 0.15 * d, _v.z + az * d, 0.22 + 0.05 * d, 0.5 * (1 - b / 4) * lvl * dayK, i * 7 + b, this.coreCol)) return;
+        this.counts.halos++;
+      }
+    }
+  }
+
   /** Rig abbauen */
   dispose() { this.disarm(); }
 
   /** Prüfen: Zahlen für QA-Skripte */
-  stats() { return { armed: this.armed, emitters: this.emitters.length, links: this.links.length, level: this.level, arcDist: this.arcDist, loop: !!this.loop, doused: this.doused }; }
+  stats() {
+    const c = this.counts;
+    return {
+      armed: this.armed, emitters: this.emitters.length, links: this.links.length, level: this.level, arcDist: this.arcDist, loop: !!this.loop, doused: this.doused,
+      flames: c.flames, halos: c.halos, balls: c.balls, edges: c.edges, rails: c.rails, fired: c.fired, trophy: !!this.trophyObj,
+    };
+  }
 }
 
 /** Schleife starten, sobald ihr Puffer bereit ist (sonst Laden anstoßen) */

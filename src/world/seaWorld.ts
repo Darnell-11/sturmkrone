@@ -1073,8 +1073,8 @@ export class SeaWorld {
     const steam: PuffOpts = { n: 10, size: 1.5, grow: 5, life: 2.6, tone: 0.94, vx: 0, vy: 3.6, vz: 0, spread: 1.7, rise: 1.9, drag: 1.6, alpha: 0.72, glow: 0, wind: 0.7, jitter: 0.5 };
     const world = this;
     setShipFxHost({
-      spark(x, y, z, vx, vy, vz, life, col, n) {
-        sp.up = vy; sp.life = life; sp.color = col; sp.vx = vx; sp.vz = vz;
+      spark(x, y, z, vx, vy, vz, life, col, n, g) {
+        sp.up = vy; sp.life = life; sp.color = col; sp.vx = vx; sp.vz = vz; sp.gravity = g ?? -1.1;
         world.sparks.emit(n, x, y, z, sp);
       },
       puff(kind, x, y, z, vx, vz, n, col) {

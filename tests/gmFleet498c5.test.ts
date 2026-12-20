@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { SHIP_CLASSES } from '../src/data/ships';
 import { GOLD_MASTER, GOLD_MASTER_IDS, gmBowOf, gmCeilingX, gmHalfWidth, gmHullX, gmOpenOf, gmUpperX, goldMasterLayout, hasGoldMaster } from '../src/data/shipGoldMaster';
 import { DRY_CASTLE, DRY_CASTLE_SIDE, DRY_DECK, DRY_INSET, dryHalfAt, dryHullSpec, dryInside, gmProfileY, packDryHull, DRY_GLSL } from '../src/world/dryHull';
-import { hullFnsOf } from '../src/entities/ship/hullMath';
+import { hullBase, hullFnsOf } from '../src/entities/ship/hullMath';
 import { rakeAt, sheerAt } from '../src/entities/ship/bowRig';
 import { HULL_WALL } from '../src/data/shipSockets';
 import { BERTH, berthModeOf, bowOverhang } from '../src/data/berthPlan';
@@ -272,7 +272,8 @@ describe('Flotte 4.9.8c-5 – Trocken-Maske der Blender-Rümpfe', () => {
       }
       return out;
     };
-    const base = (f: number) => (f < 0.35 ? 1 - 0.02 * ((0.35 - f) / 0.35) ** 2 : 1 - 0.095 * ((f - 0.35) / 0.65) ** 1.5);
+    // 4.9.8c-9: Spantform mit Tumblehome = HULL_SECTION (gmlib.py base() rechnet dieselbe Kurve)
+    const base = hullBase;
     let n = 0, bad = 0, first = '';
     for (const id of GOLD_MASTER_IDS) {
       const c = cls(id), d = docOf(id), D = d.layout.D, L = c.L, HL = L / 2, DRAFT = d.hull.draft, fn = hullFnsOf(id), s = specOf(id);
@@ -373,7 +374,8 @@ describe('Flotte 4.9.8c-5 – Dateien, Kit und Speicher-Deckel', () => {
     for (const id of GOLD_MASTER_IDS) {
       const f = `public/assets/ships/${id}/${id}.glb`;
       expect(existsSync(f), f).toBe(true);
-      expect(statSync(f).size).toBeLessThan(3 * 1048576);
+      // 4.9.8c-9: 3 → 3,5 MiB (runde Spieren 20 – 24 Seiten, Kastell-Fassade, Deck-Leben; Leviathan 3,2 MiB) – der eigentliche Deckel ist der Pool (Ultra ≤ 335 MB)
+      expect(statSync(f).size).toBeLessThan(3.5 * 1048576);
       expect(existsSync(`src/data/gm/${id}_mounts.json`)).toBe(true);
     }
     for (const t of ['ultra', 'high']) expect(existsSync(`public/assets/ships/kit/kit_${t}.glb`)).toBe(true);

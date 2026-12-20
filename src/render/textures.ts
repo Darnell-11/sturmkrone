@@ -248,12 +248,38 @@ export function sailTexture(color: string, emblem: HTMLCanvasElement | null, see
     g.strokeRect(x + 3, y + 3, w - 6, h - 6);
     g.setLineDash([]);
   }
-  if (look.embroidery) embroider(g, W, H);
+  if (look.embroidery) {
+    // 4.9.8c-9 Stufe 5: schweres, verwittertes Ebenholz-Tuch – Faltenbahnen (hell/dunkel im Wechsel), Salzfahnen von oben, helle Nahtkanten
+    for (let i = 0; i < 9; i++) {
+      const x = r() * W, w = 18 + r() * 46, d = r() < 0.5;
+      const fg = g.createLinearGradient(x - w, 0, x + w, 0);
+      fg.addColorStop(0, 'rgba(0,0,0,0)');
+      fg.addColorStop(0.5, d ? 'rgba(0,0,0,0.28)' : 'rgba(150,140,130,0.09)');
+      fg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = fg; g.fillRect(x - w, 0, w * 2, H);
+    }
+    for (let k = 0; k < 14; k++) {
+      const x = r() * W, len = H * (0.2 + r() * 0.6);
+      const sg = g.createLinearGradient(0, 0, 0, len);
+      sg.addColorStop(0, `rgba(210,205,190,${0.06 + r() * 0.07})`);
+      sg.addColorStop(1, 'rgba(210,205,190,0)');
+      g.fillStyle = sg; g.fillRect(x, 0, 2 + r() * 7, len);
+    }
+    g.strokeStyle = 'rgba(150,135,110,0.32)'; g.lineWidth = 1; g.setLineDash([4, 3]);
+    for (let x = pw; x < W; x += pw) for (const dx of [-3, 3]) { g.beginPath(); g.moveTo(x + dx, 0); g.lineTo(x + dx, H); g.stroke(); }
+    g.setLineDash([]);
+    embroider(g, W, H);
+  }
   // Wappen in der Mitte: das der Macht (großes Medaillon) oder die Flagge des Spielerschiffs; 4.9.8c-7: Stufe 5 ohne Macht trägt die goldene Sturmkrone
   if (heraldry) {
     heraldry.emblem(g, W, H);
-  } else if (emblem && look.embroidery) {
-    sturmkroneCrest(g, W / 2, H * 0.55 - 14, 1.05);
+  } else if (look.embroidery) {
+    // 4.9.8c-9: große Sturmkrone auf jedem Stufe-5-Segel (auf 150 m lesbar), Goldschein darunter
+    const s = emblem ? 1.9 : 1.45, cy = H * 0.52;
+    const hg = g.createRadialGradient(W / 2, cy, 10, W / 2, cy, 150 * s);
+    hg.addColorStop(0, 'rgba(232,186,78,0.32)'); hg.addColorStop(0.55, 'rgba(232,186,78,0.1)'); hg.addColorStop(1, 'rgba(232,186,78,0)');
+    g.fillStyle = hg; g.fillRect(0, 0, W, H);
+    sturmkroneCrest(g, W / 2, cy - 14 * s, s);
   } else if (emblem) {
     g.save();
     g.beginPath();
@@ -267,9 +293,14 @@ export function sailTexture(color: string, emblem: HTMLCanvasElement | null, see
   }
   // Bordüre (Stufe 4 – 5): goldene Borte innen am Rand, auf Stufe 5 dazu eine zweite Linie in der Farbe der Macht oder Flagge
   if (look.border) {
-    g.strokeStyle = 'rgba(217,169,63,0.95)';
-    g.lineWidth = 9;
-    g.strokeRect(24, 24, W - 48, H - 48);
+    // 4.9.8c-9: Stufe 5 mit dicker Goldborte (22 statt 9)
+    const bw = look.embroidery ? 22 : 9, bo = look.embroidery ? 30 : 24;
+    g.strokeStyle = 'rgba(30,18,4,0.7)';
+    if (look.embroidery) { g.lineWidth = bw + 6; g.strokeRect(bo, bo, W - 2 * bo, H - 2 * bo); }
+    g.strokeStyle = 'rgba(226,178,70,0.98)';
+    g.lineWidth = bw;
+    g.strokeRect(bo, bo, W - 2 * bo, H - 2 * bo);
+    if (look.embroidery) { g.strokeStyle = 'rgba(255,232,160,0.85)'; g.lineWidth = 3; g.strokeRect(bo - bw * 0.2, bo - bw * 0.2, W - 2 * bo + bw * 0.4, H - 2 * bo + bw * 0.4); }
     g.strokeStyle = 'rgba(90,60,12,0.55)';
     g.lineWidth = 2;
     g.strokeRect(19, 19, W - 38, H - 38);
@@ -277,7 +308,8 @@ export function sailTexture(color: string, emblem: HTMLCanvasElement | null, see
     if (look.border.double) {
       g.strokeStyle = look.border.accent ?? '#A8322A';
       g.lineWidth = 6;
-      g.strokeRect(40, 40, W - 80, H - 80);
+      const ai = look.embroidery ? 52 : 40;
+      g.strokeRect(ai, ai, W - 2 * ai, H - 2 * ai);
     }
   }
   // Liektau: kräftiger Rand aus gedrehtem Tau, Ösen in den Ecken, Zurrings am Rahen

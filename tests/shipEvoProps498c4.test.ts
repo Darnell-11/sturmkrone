@@ -77,8 +77,10 @@ describe('Laternen-Halterungen (Fregatte)', () => {
     expect(m[1] - a[1]).toBeGreaterThan(0.1);
   });
 
-  it('6 – 8 Wand-Laternen (Wandhalter plus Masten), alle mit waagrechter Wand-Normale', () => {
-    const n = L.wallLamps.length + MAST_LAMPS.length;
+  it('6 – 8 Wand-Laternen (Wandhalter plus Masten) plus 4.9.8c-9 je Seite eine Kastell-Laterne, alle mit waagrechter Wand-Normale', () => {
+    const castle = L.wallLamps.filter((w) => w.id.startsWith('kastell_')).length;
+    expect(castle).toBe(2);
+    const n = L.wallLamps.length - castle + MAST_LAMPS.length;
     expect(n).toBeGreaterThanOrEqual(6);
     expect(n).toBeLessThanOrEqual(8);
     for (const w of L.wallLamps) { expect(w.n[1]).toBe(0); expect(Math.hypot(w.n[0], w.n[2])).toBeCloseTo(1, 6); }

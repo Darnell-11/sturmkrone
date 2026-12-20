@@ -3,7 +3,8 @@
 // `hullMath.ts`, um Wanddicke und Rand eingezogen). Außen bleibt jede Welle sichtbar (0 Lücken am Rumpf), drinnen liegt kein Wasser
 // (0 Ozean-Bildpunkte im trockenen Unterdeck). Kein three.js: Matrizen kommen als Zahlenfelder, der CPU-Zwilling `dryInside` rechnet exakt
 // wie der Shader (Tests).
-import { GM_UW_PROFILE, gmProfileY, gmUwK, hullVariantFor, WALES } from '../entities/ship/hullMath';
+import { GM_UW_PROFILE, gmProfileY, gmUwK, HULL_SECTION, hullBase, hullVariantFor, WALES } from '../entities/ship/hullMath';
+import { SHEER } from '../entities/ship/bowRig';
 export { gmProfileY };
 import { HULL_WALL } from '../data/shipSockets';
 
@@ -90,7 +91,7 @@ function widthOf(s: DryHullSpec, t: number): number {
 }
 
 /** Spantform über Wasser (`hullSideX` ohne Berghölzer) und Heckeinzug */
-function baseOf(f: number): number { return f < 0.35 ? 1 - 0.02 * Math.pow((0.35 - f) / 0.35, 2) : 1 - 0.095 * Math.pow((f - 0.35) / 0.65, 1.5); }
+const baseOf = hullBase;
 /**
  * 4.9.8c-5: Blender-Rumpf unter Wasser: die Maske liest das Profil so viele Meter tiefer (= Rand um so viel angehoben). Zusammen mit dem seitlichen
  * Einzug `DRY_INSET` bleibt sie so auch am fast waagrechten Boden mindestens 3 cm innerhalb der Haut und reicht in den Ecken über dem flachen
@@ -116,8 +117,8 @@ function chordWidth(s: DryHullSpec, t: number): number {
 const s01 = (x: number) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
 /** Deckssprung wie `sheerAt` (L = 2 · hl) */
 function riseOf(s: DryHullSpec, t: number): number {
-  const k = Math.min(1.6, (2 * s.hl) / 15) * 0.55;
-  return (t > 0 ? Math.pow(t, 2.4) * 1.75 : t * t * 0.95) * k;
+  const k = Math.min(SHEER.cap, (2 * s.hl) / 15) * SHEER.k;
+  return (t > 0 ? Math.pow(t, SHEER.bowExp) * SHEER.bow : t * t * SHEER.stern) * k;
 }
 
 /**
@@ -152,14 +153,20 @@ export function dryHalfAt(s: DryHullSpec, t: number, ly: number, tz = t): number
     k = baseOf(f) * (1 - tuckOf(t) * f * f + flareOf(t) * f);
   } else {
     const pyLo = pyx - DRY_ROW * s.D;
-    if (pyLo >= 0) {
+    if (pyLo >= 0 && s.gm) {
+      // 4.9.8c-9: Blender-Rumpf: exakte Profilhöhe (bauchige Spantform: das Minimum zweier geschätzter Höhen gab an der unteren Flanke bis
+      // 2 mm zu wenig Maske hinter der Wegerung)
+      const fr = Math.min(1, Math.max(0, gmProfileY(ly, rise, s.D)) / s.D);
+      k = baseOf(fr) * (1 - tuckOf(t) * fr * fr + flareOf(t) * fr);
+    } else if (pyLo >= 0) {
       const fLo = pyLo / s.D, fHi = Math.min(1, Math.max(0, ly) / s.D);
       k = Math.min(baseOf(fLo), baseOf(fHi)) * (1 - tuckOf(t) * fHi * fHi + flareOf(t) * fLo);
     } else if (s.gm) {
       // Blender-Rumpf: exakte Profilhöhe; darüber (py ≥ 0, höchstens DRY_ROW · D) ist die Haut mindestens so breit wie an der Wasserlinie
       if (t < DRY_UNDER_T.stern || t > DRY_UNDER_T.bow) return -1;
       const py = gmProfileY(ly, rise, s.D) - DRY_UW_LIFT;
-      if (py >= 0) { const fHi = Math.min(1, Math.max(0, ly) / s.D); k = baseOf(0) * (1 - tuckOf(t) * fHi * fHi); }
+      // 4.9.8c-9: über der Wasserlinie wächst die bauchige Spantform bis 0,3 · D (Breite an der Profilhöhe statt an der Wasserlinie)
+      if (py >= 0) { const fHi = Math.min(1, Math.max(0, ly) / s.D); k = baseOf(Math.min(1, py / s.D)) * (1 - tuckOf(t) * fHi * fHi); }
       else { k = Math.min(baseOf(0), gmUwK(py / s.hk)); if (k <= 0) return -1; }
     } else {
       if (t < DRY_UNDER_T.stern || t > DRY_UNDER_T.bow) return -1;
@@ -230,7 +237,7 @@ const f = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : String(n));
 export const DRY_EDGE_ON = 0.05;
 
 /** 4.9.8c-2: Fußabdruck-Prüfung (`skDryFoot`): Ausdehnung ×grow + pad (m), breiteste Höhe des Rumpfs als Anteil von D */
-export const DRY_FOOT_K = { grow: 1.5, pad: 0.1, wideY: 0.35 } as const;
+export const DRY_FOOT_K = { grow: 1.5, pad: 0.1, wideY: HULL_SECTION.peakF } as const;
 
 /**
  * 4.9.8c-2: Schleife der Maske über alle Rümpfe als Vorlage – `skDry` prüft einen Punkt, `skDryFoot` den ganzen Pixel-Fußabdruck (gleiche Rechnung,
@@ -271,7 +278,12 @@ ${foot}      float t = l.z / hl;
         k = skDryBase(fr) * (1.0 - tuck * fr * fr + flare * fr);
       } else {
         float pyLo = pyx - ${f(DRY_ROW)} * D;
-        if (pyLo >= 0.0) {
+        if (pyLo >= 0.0 && gm) {
+          float py = (l.y - rise * 1.05 / (D + 1.05)) / (1.0 + rise / (D + 1.05));
+          if (py > 0.5) py = l.y - rise;
+          float fr = clamp(py / D, 0.0, 1.0);
+          k = skDryBase(fr) * (1.0 - tuck * fr * fr + flare * fr);
+        } else if (pyLo >= 0.0) {
           float fHi = clamp(l.y / D, 0.0, 1.0);
           k = min(skDryBase(pyLo / D), skDryBase(fHi)) * (1.0 - tuck * fHi * fHi + flare * pyLo / D);
         } else if (gm) {
@@ -279,7 +291,7 @@ ${foot}      float t = l.z / hl;
           float py = l.y <= -1.05 ? l.y : (l.y - rise * 1.05 / (D + 1.05)) / (1.0 + rise / (D + 1.05));
           if (py > 0.5) py = l.y - rise;
           py -= ${f(DRY_UW_LIFT)};
-          if (py >= 0.0) { float fHi = clamp(l.y / D, 0.0, 1.0); k = skDryBase(0.0) * (1.0 - tuck * fHi * fHi); }
+          if (py >= 0.0) { float fHi = clamp(l.y / D, 0.0, 1.0); k = skDryBase(min(1.0, py / D)) * (1.0 - tuck * fHi * fHi); }
           else { k = min(skDryBase(0.0), skDryUw(py / hk)); if (k <= 0.0) continue; }
         } else {
           if (t < ${f(DRY_UNDER_T.stern)} || t > ${f(DRY_UNDER_T.bow)}) continue;
@@ -330,10 +342,10 @@ export const DRY_GLSL = /* glsl */ `
     return sp.z + (1.0 - sp.z) * sqrt(max(0.0, 1.0 - u * u * u));
   }
   float skDryRise(float hl, float t) {
-    float k = min(1.6, hl * 2.0 / 15.0) * 0.55;
-    return (t > 0.0 ? pow(max(t, 0.0), 2.4) * 1.75 : t * t * 0.95) * k;
+    float k = min(${f(SHEER.cap)}, hl * 2.0 / 15.0) * ${f(SHEER.k)};
+    return (t > 0.0 ? pow(max(t, 0.0), ${f(SHEER.bowExp)}) * ${f(SHEER.bow)} : t * t * ${f(SHEER.stern)}) * k;
   }
-  float skDryBase(float f) { return f < 0.35 ? 1.0 - 0.02 * pow((0.35 - f) / 0.35, 2.0) : 1.0 - 0.095 * pow(max(f - 0.35, 0.0) / 0.65, 1.5); }
+  float skDryBase(float f) { return f < ${f(HULL_SECTION.peakF)} ? ${f(HULL_SECTION.peak)} - ${f(+(HULL_SECTION.peak - HULL_SECTION.wl).toFixed(6))} * pow((${f(HULL_SECTION.peakF)} - f) / ${f(HULL_SECTION.peakF)}, 2.0) : ${f(HULL_SECTION.peak)} - ${f(+(HULL_SECTION.peak - HULL_SECTION.top).toFixed(6))} * pow(clamp((f - ${f(HULL_SECTION.peakF)}) / ${f(+(1 - HULL_SECTION.peakF).toFixed(6))}, 0.0, 1.0), ${f(HULL_SECTION.exp)}); }
   float skDryUw(float f) {
 ${GM_UW_PROFILE.slice(0, -1).map(([x0, f0], i) => { const [x1, f1] = GM_UW_PROFILE[i + 1]; return `    if (f >= ${f(f0)} && f <= ${f(f1)}) return ${f(x0)} + (f - ${f(f0)}) * ${f(+((x1 - x0) / (f1 - f0)).toFixed(6))};`; }).join('\n')}
     return f >= 0.0 ? 1.0 : 0.0;

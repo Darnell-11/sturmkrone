@@ -283,6 +283,98 @@ export interface GoldMasterLayout {
   };
   /** 4.9.8c-5: Optik und Ausbau je Klasse (Doppeltreppe, untere Pfortenreihe, Heckgalerien, Kronen-Heck, Geschütz-Maßstab) */
   style: { twinStair: boolean; lowerPorts: boolean; galleries: number; crown: boolean; gunScale: number; bowGunX: number };
+  /**
+   * 4.9.8c-9 Deck-Leben: Mittschiffs-Herzstück auf der Mittellinie der Kuhl (Blender baut daraus Barkasse auf Klampen mit Laschings und
+   * Reservespieren, das Spiel sperrt die Fläche als Hindernis `launch`). `kind` 'launch' (Korvette bis Leviathan) oder 'spars' (Brigg, kompakt).
+   */
+  deckLife: { centre: { kind: 'launch' | 'spars'; z: number; len: number; hw: number; hatch: { z0: number; z1: number; hx: number; h: number }; blocks: GmBlocker[] } | null;
+    /** 4.9.8c-9: Fass- und Kistenbündel unter Netzen in den Ecken an den Kastell-Schotten (an der Bordwand, Laufgang zur Treppe ≥ 0,95 m) */
+    cargo: GmCargo[] };
+}
+
+/** 4.9.8c-9: Fass- und Kistenbündel (Blender baut Fässer, Kiste und Netz; das Spiel sperrt die Fläche) */
+export interface GmCargo { id: string; cx: number; cz: number; hx: number; hz: number; kind: 'fass' | 'mix' }
+export const DECK_CARGO = { hx: 0.48, hz: 0.42, waterway: 0.16, aisle: 0.95, portClear: 0.55, gap: 0.12, slide: 1.6 } as const;
+function deckCargoPlan(c: ShipClass, castleZ1: number, f0: number, q: GmQuarter, fore: GmFore, entry: { z: number; half: number }, ports: GmPort[], blockers: GmBlocker[]): GmCargo[] {
+  const K = DECK_CARGO, out: GmCargo[] = [];
+  const hx = K.hx, hz = K.hz;
+  const try1 = (id: string, s: 1 | -1, zStart: number, dir: 1 | -1, stairOut: number, kind: GmCargo['kind']) => {
+    for (let d = 0; d <= K.slide + 1e-6; d += 0.1) {
+      const cz = zStart + dir * d;
+      const inner = Math.min(gmBulwarkInner(c, cz - hz), gmBulwarkInner(c, cz + hz));
+      const cxA = inner - K.waterway - hx;
+      if (cxA - hx - stairOut < K.aisle) return;
+      if (ports.some((pt) => pt.gun >= 0 && Math.abs(pt.z - cz) < hz + K.portClear)) continue;
+      if (Math.abs(entry.z - cz) < hz + entry.half + 0.3) continue;
+      if (blockers.some((b) => Math.abs(b.cx - s * cxA) < b.hx + hx + K.gap && Math.abs(b.cz - cz) < b.hz + hz + K.gap)) continue;
+      const cb: GmCargo = { id, cx: r3(s * cxA), cz: r3(cz), hx, hz, kind };
+      out.push(cb);
+      return;
+    }
+  };
+  for (const s of [1, -1] as const) {
+    const fOut = Math.max(0, ...fore.stairX.filter((x) => Math.sign(x) === s || fore.stairX.length === 1).map((x) => Math.abs(x) + fore.stairW / 2));
+    const qOut = Math.max(0, ...q.stairX.filter((x) => Math.sign(x) === s || q.stairX.length === 1).map((x) => Math.abs(x) + q.stairW / 2));
+    try1(`cargoF${s > 0 ? 'L' : 'R'}`, s, f0 - hz - 0.06, -1, fOut, s > 0 ? 'mix' : 'fass');
+    try1(`cargoQ${s > 0 ? 'L' : 'R'}`, s, castleZ1 + hz + 0.06, 1, qOut, s > 0 ? 'fass' : 'mix');
+  }
+  return out;
+}
+
+/** 4.9.8c-9: Mittschiffs-Herzstück – Abstände und Maße (Laufgang neben dem Herzstück bis zu jedem Geschütz ≥ `aisle`) */
+export const DECK_CENTRE = { aisle: 0.9, margin: 0.3, doorRun: 1.6, coaming: 0.2, boatK: 0.15, boatMax: 7.2, boatMin: 3.0, beam: 0.24, hwMin: 0.55 } as const;
+
+/**
+ * 4.9.8c-9: Herzstück über der Gräting (Hauptluke): erhöhtes Süll mit Gitterrost; passt auf der Mittellinie um die Luke herum eine Barkasse
+ * (Masten, Nagelbank, Spill, Pumpen samt Stand, Niedergang, Treppen an der Mitte und Zugang zu Kajüten- und Back-Tür bleiben frei), steht sie
+ * auf Klampen über der Luke, sonst liegen Reservespieren gelascht auf dem Süll (kompakt). Daneben bleibt bis zu jedem Geschütz ein Laufgang.
+ */
+function deckCentrePlan(klasse: string, L: number, castleZ1: number, f0: number, q: GmQuarter, fore: GmFore, lower: { stair: { w: number; zTop: number; zBot: number }; grating: { z0: number; z1: number; hx: number } }, blockers: GmBlocker[], pumps: GmPump[]): GoldMasterLayout['deckLife']['centre'] {
+  if (klasse === 'schaluppe') return null;
+  const C = DECK_CENTRE, g = lower.grating;
+  const band = 0.95 + C.margin;
+  const busy: [number, number][] = [[-Infinity, castleZ1 + C.doorRun], [f0 - C.doorRun, Infinity]];
+  for (const b of blockers) if (Math.abs(b.cx) - b.hx < band) busy.push([b.cz - b.hz - C.margin, b.cz + b.hz + C.margin]);
+  for (const pm of pumps) busy.push([pm.stand[2] - 0.45, pm.base[2] + 0.45]);
+  const st = lower.stair; busy.push([Math.min(st.zBot, st.zTop) - C.margin, Math.max(st.zBot, st.zTop) + C.margin]);
+  // Treppen an der Mitte: ganz frei halten, wenn sie die Mitte schneiden; sonst darf das Herzstück daneben stehen (schmaler, `stairs`)
+  const stairs: { e: number; z0: number; z1: number }[] = [];
+  for (const sx of q.stairX) {
+    const e = Math.abs(sx) - q.stairW / 2;
+    if (e < C.hwMin + 0.05) busy.push([castleZ1, castleZ1 + q.stairLen + C.margin]); else stairs.push({ e, z0: castleZ1, z1: castleZ1 + q.stairLen + C.margin });
+  }
+  for (const sx of fore.stairX) {
+    const e = Math.abs(sx) - fore.stairW / 2;
+    if (e < C.hwMin + 0.05) busy.push([f0 - fore.stairLen - C.margin, f0]); else stairs.push({ e, z0: f0 - fore.stairLen - C.margin, z1: f0 });
+  }
+  // freier Abschnitt um die Luke (die Luke selbst gehört zum Herzstück)
+  const gm = (g.z0 + g.z1) / 2;
+  let z0 = -Infinity, z1 = Infinity;
+  for (const [a, b] of busy) {
+    if (b <= gm) z0 = Math.max(z0, b);
+    else if (a >= gm) z1 = Math.min(z1, a);
+    else { z0 = z1 = gm; }
+  }
+  const hatch = { z0: r3(g.z0 - 0.12), z1: r3(g.z1 + 0.12), hx: r3(g.hx + 0.12), h: C.coaming };
+  const free = z1 - z0;
+  let len = Math.min(C.boatMax, L * C.boatK, free - 0.1);
+  let launch = len >= C.boatMin;
+  let cz = launch ? r3(Math.min(Math.max((z0 + z1) / 2, hatch.z1 - len / 2 + 0.3), hatch.z0 + len / 2 - 0.3)) : r3(gm);
+  if (launch && (cz - len / 2 < z0 - 1e-6 || cz + len / 2 > z1 + 1e-6)) cz = r3((z0 + z1) / 2);
+  let hw = launch ? Math.min(0.95, len * C.beam) : hatch.hx;
+  const zA = launch ? cz - len / 2 : hatch.z0, zB = launch ? cz + len / 2 : hatch.z1;
+  for (const b of blockers) {
+    if (b.id === 'fiferail' || b.id.startsWith('mast') || b.id === 'capstan') continue;
+    if (b.cz + b.hz < zA || b.cz - b.hz > zB) continue;
+    hw = Math.min(hw, Math.abs(b.cx) - b.hx - C.aisle - 0.1);
+  }
+  for (const s of stairs) if (s.z1 > zA && s.z0 < zB) hw = Math.min(hw, s.e - 0.05);
+  if (launch && hw < C.hwMin) { launch = false; hw = hatch.hx; }
+  if (!launch) { len = r3(hatch.z1 - hatch.z0); cz = r3((hatch.z0 + hatch.z1) / 2); }
+  // Hindernisse: erhöhte Luke und (falls da) Barkasse samt Klampen, je 10 cm Rand
+  const blocks: GmBlocker[] = [{ id: 'hatch', cx: 0, cz: r3((hatch.z0 + hatch.z1) / 2), hx: r3(hatch.hx + 0.1), hz: r3((hatch.z1 - hatch.z0) / 2 + 0.1) }];
+  if (launch) blocks.push({ id: 'launch', cx: 0, cz: cz, hx: r3(hw + 0.1), hz: r3(len / 2 + 0.1) });
+  return { kind: launch ? 'launch' : 'spars', z: cz, len: r3(len), hw: r3(launch ? hw : hatch.hx), hatch, blocks };
 }
 export interface GmPump { base: V3; pivot: V3; stand: V3; scupper: V3; leverLen: number }
 
@@ -350,10 +442,15 @@ export function gmRailY(c: ShipClass, z: number): number {
   return yf;
 }
 
-/** Einzug der Bordwand über der Deckskante (m je m Höhe): Kastell fast senkrecht, Kuhl leicht eingezogen, Bug ausfallend */
+/**
+ * Einzug der Bordwand über der Deckskante (m je m Höhe): Kastell leicht, Kuhl stärker eingezogen, Bug ausfallend. 4.9.8c-9: 0,012/0,03 →
+ * 0,03/0,06 – die Bordwand setzt das Tumblehome des Rumpfs (`HULL_SECTION`) bis zur Reling fort (Trocken-Maske: `DRY_CASTLE_SIDE.tum` ≥ Kastell)
+ */
+export const GM_TUMBLE = { castle: 0.03, waist: 0.06 } as const;
 export function gmTumble(c: ShipClass, z: number): number {
   const lay = gmZones(c);
-  const t = 0.012 + (0.03 - 0.012) * sstep(lay.qz1 - 0.4, lay.qz1 + 1.2, z);
+  // der stärkere Einzug der Kuhl beginnt erst an der Kastellkante (unter dem Achterkastell bleibt `castle`: dort rechnet die Trocken-Maske damit)
+  const t = GM_TUMBLE.castle + (GM_TUMBLE.waist - GM_TUMBLE.castle) * sstep(lay.qz1, lay.qz1 + 1.6, z);
   return t - 0.1 * sstep(c.L * 0.26, c.L * 0.47, z);
 }
 
@@ -528,6 +625,11 @@ export function goldMasterLayout(c: ShipClass): GoldMasterLayout | null {
     lowerLamps: frames.filter((_, i) => i % 2 === 1).map((z) => [0, r3(D + p.lowerCeil - 0.5), r3(z + p.frameStep / 2)] as V3),
   };
   const sockets = damageSocketsOf(c).map((s) => ({ i: s.i, x: s.x, y: s.y, z: s.z, row: s.row, inner: s.inner }));
+  // ---- 4.9.8c-9: Mittschiffs-Herzstück (Hindernis mit 10 cm Rand um Klampen und Laschings) ----
+  const centre = deckCentrePlan(c.id, c.L, castleZ1, f0, quarter, fore, lower, blockers, pumps);
+  if (centre) blockers.push(...centre.blocks);
+  const cargo = deckCargoPlan(c, castleZ1, f0, quarter, fore, p.entry, ports, blockers);
+  for (const cb of cargo) blockers.push({ id: cb.id, cx: cb.cx, cz: cb.cz, hx: r3(cb.hx + 0.06), hz: r3(cb.hz + 0.06) });
   // ---- 4.9.8c-7: Bugspriet, Masten und Stage ----
   const bowsprit = bowRig(bowRigInput(c, null, masts[0]?.rake));
   const rigMasts = masts.map((m, mi) => mastSpec(c, D, mi, m.rake, p.lowerFloorY));
@@ -538,5 +640,6 @@ export function goldMasterLayout(c: ShipClass): GoldMasterLayout | null {
     quarter, fore, lower, ports, port: { ...p.port }, entry: { ...p.entry }, masts, bowsprit, rig: { masts: rigMasts, stays }, frames, beams, blockers, points,
     bow: { z: r3(bowZ), top: r3(bowTop) }, stern: { z: r3(sternZ), bulge: r3(bulge), transomZ: r3(-c.L / 2) }, sockets, damage,
     style: { twinStair: !!p.twinStair, lowerPorts: !!p.lowerPorts, galleries: p.galleries ?? 1, crown: !!p.crown, gunScale: p.gunScale, bowGunX: p.bowGunX },
+    deckLife: { centre, cargo },
   };
 }

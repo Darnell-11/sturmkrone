@@ -1,5 +1,51 @@
 # Was ist neu
 
+## 4.9.8c-9 – Herzblut-, Silhouetten- und Brachial-VFX-Umbau (20.12.2026, Menü-Version 4.9.8c)
+
+Die Schiffe bekommen eine organische Form, ein belebtes Deck und schwere Endgame-Effekte. Deine drei Live-Bilder kamen bei mir nicht an; gearbeitet habe ich nach deinen Beschreibungen. Verbraucht: 0 Meshy-Credits (446 Monats- und 775 dauerhafte Credits unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert.
+
+**Rumpf und Silhouette (alle sieben Klassen)**
+- Einzug (Tumblehome): bis zur Reling gemessen 7,7 – 9,5°, an der Deckskante bis 17°. Dazu ein sichtbarer Deckssprung zu Bug und Heck.
+- Das Hauptdeck bleibt eben. Eine Deckswölbung gibt es nicht, damit Laufen und Kämpfen an Deck unverändert bleiben.
+- Kastelle mit Bögen, Pilastern, tiefen Sprossenfenstern und Gesimsen.
+- Bauchige Seitengalerien in Mahagoni mit Goldsprossen.
+- Runde Masten: Untermast 24 Seiten, Marsstenge 22, Bramstenge, Royal und Rahen 20.
+- Die Trockenmaske folgt den neuen Rumpfhöhen genau (CPU und Shader): kein Wasser an Deck.
+
+**Geländer**
+- Profilierte Handläufe, gedrechselte Docken und Antrittspfosten mit Goldknauf.
+- Prüfung: 0 einfache Stangen-Relings, 0 schwebende Knäufe. Jeder Halter sitzt höchstens 7,6 mm entfernt, nichts liegt falsch.
+
+**Leben an Deck** (alle Laufwege bleiben frei)
+- Erhöhte Hauptluke mit Gräting.
+- Je nach Klasse eine Barkasse auf Klampen oder Reserve-Spieren.
+- Geschützzubehör: Wischer, Ansetzer, Kugeln.
+- Nagelbänke, dazu Fässer und Kisten unter Netzen.
+- Klüsen und Taurollen.
+- Kastell-Laternen und Patina auf dem Deck.
+
+**Segel der Stufe 5**
+- Ebenholz-Tuch (#1C1A1E) mit Nähten und Falten.
+- Leuchtendes Gold-Wappen und eine breite Goldborte.
+- Behoben: das Durchleuchten im Gegenlicht wusch das dunkle Tuch zu Cremeweiß aus. Bei Stufe 5 ist es jetzt auf 12 % gedämpft.
+
+**Brachial-Effekte** (gemeinsame Pools, 0 neue Programme)
+- Höllenfeuer, Geisterfeuer, Sturmkronen-Blitze, Königsglut und Blutmond-Abgrund: Flammenvorhänge an Segelfuß und -kanten, Glutadern an der Reling.
+- Feuerbälle aus jeder offenen Pforte beim Schuss. Das Trophäenbecken ist nie erloschen.
+- Blitze springen zwischen Masten, Rahen und über die Segel. Die Königsglut lässt Goldregen fallen, das Geisterfeuer bringt grünen Nebel und Irrlichter.
+- Bei voller Bilge zischt echtes Feuer zu Dampf aus; Geisterfeuer und Blitze brennen weiter.
+
+**Messwerte** (Kino Ultra, frisches Profil)
+- Programme: Menü 87, Krypta 99, Hafen 110, Orkan und Leviathan 112 – 113.
+- Schiffs-Pool Ultra beim Leviathan 5/5/5: 327,1 MB (Grenze 335). Hoch ist nicht gemessen, gerechnet ≈ 109,7 MB (Grenze 115).
+- VRAM Ultra: 8 198 MB.
+- Hafen: 46,0 MB. Warmstart: 5,3 s.
+- Orkan an Bord des Leviathan mit allen Effekten: 12,8 ms.
+- Effekt-Kosten: 0,3 ms.
+- 2 325 Tests grün, 0 Konsolen- und HTTP-Fehler.
+- Offen: der Orkan am Steg braucht 19 – 24 ms, auch ohne fremde Last. Das bestand schon vor diesem Patch (4.9.8c-8: 18,8 ms).
+- Es liefen zwei Kino-Ultra-Läufe statt einem: der erste fand den Segel-Fehler, der zweite bestätigt die Korrektur.
+
 ## 4.9.8c-8 – AAA-Qualitäts-, Kamera- und Ganz-Schiff-Effekt-Sprung (19.12.2026, Menü-Version 4.9.8c)
 
 Der Durchgang zu deinem Nachtbild vom Steuerdeck: klobige Achteck-Reling, Holzklötze an der Bordwand, flache helle Platte unter der Figur, Taue dick wie Ofenrohre, weiß ausgebrannte Figur. Verbraucht: 90 von 160 erlaubten Meshy-Monats-Credits (die 775 dauerhaften Credits sind unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert. Spielstand 28.

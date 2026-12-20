@@ -44,7 +44,8 @@ class Layout:
     def w(s, z): return s.g('w', clamp(z, -s.L / 2, s.L / 2))
     def rise(s, z): return s.g('riseFn', clamp(z, -s.L / 2, s.L / 2))
     def rake(s, z): return s.g('rakeFn', clamp(z, -s.L / 2, s.L / 2))
-    def base(s, f): return 1 - 0.02 * ((0.35 - f) / 0.35) ** 2 if f < 0.35 else 1 - 0.095 * ((f - 0.35) / 0.65) ** 1.5
+    # 4.9.8c-9: bauchige Spantform mit Tumblehome (wie HULL_SECTION/hullBase in src/entities/ship/hullMath.ts)
+    def base(s, f): return 1.03 - 0.05 * ((0.3 - f) / 0.3) ** 2 if f < 0.3 else 1.03 - 0.125 * min(1.0, (f - 0.3) / 0.7) ** 1.35
     def ktf(s, t, f):
         tuck = 0.035 * smooth(0, -0.95, t) if t < 0 else 0.0
         flare = 0.11 * smooth(0.15, 0.95, t) if t > 0 else 0.0

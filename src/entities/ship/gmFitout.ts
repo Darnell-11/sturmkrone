@@ -5,7 +5,7 @@
 //    Flamme = Glow-Emitter (`lanterns`), Glas = gemeinsames `lanternGlass`, Licht nur über die festen Schiffslichter (Anker hier, Gewichtung im Spiel).
 //  - Geschütze je Kanonen-Stufe (`gmOpenPorts`), Rückstoß, Buggeschütze; Steuerrad (drehbar), Kompasshaus, Schiffsglocke, Heckwappen (Stufe 5).
 // Alles teilt Geometrien und Materialien der Vorlagen (`propClone`), nichts davon wird mit dem Schiff verschmolzen.
-import { BoxGeometry, CatmullRomCurve3, Group, Mesh, Object3D, SphereGeometry, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry, type Material } from 'three';
+import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, Group, Mesh, Object3D, Quaternion, SphereGeometry, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry, type Material } from 'three';
 import mountsSchaluppe from '../../data/gm/schaluppe_mounts.json';
 import mountsBrigg from '../../data/gm/brigg_mounts.json';
 import mountsKorvette from '../../data/gm/korvette_mounts.json';
@@ -107,6 +107,8 @@ export interface GmFitout {
   /** 4.9.8c-7: Kugelgestelle und Brooktaue der Breitseit-Geschütze auf dem Hauptdeck (Dekor ohne Hindernis, verschmilzt mit dem Rumpf) */
   racks: ShotRack[];
   ropes: BreechRope[];
+  /** 4.9.8c-9: Eimer, Ansetzer und Wischer je Geschütz (Prüfungen) */
+  tools: GunTools[];
   /**
    * 4.9.8c-6: Props auf Abruf. `hold` = Satz und gehaltene Modelle dieses Schiffsmodells (auch `group.userData.propHold`: `disposeObject` gibt sie
    * frei); `pending` = Teile, deren Modell beim Bau noch lud – Platz, Hindernisse und Mündungen stehen schon, das Netz hängt `attachLate` nach
@@ -170,6 +172,22 @@ function sharedTorus(r: number, tube: number): BufferGeometry {
   if (!g) { g = markShared(new TorusGeometry(mm(r) / 1000, mm(tube) / 1000, 5, 20)); geoCache.set(k, g); }
   return g;
 }
+function sharedCyl(rTop: number, rBot: number, h: number, seg = 12): BufferGeometry {
+  const k = `c${mm(rTop)},${mm(rBot)},${mm(h)},${seg}`;
+  let g = geoCache.get(k);
+  if (!g) { g = markShared(new CylinderGeometry(mm(rTop) / 1000, mm(rBot) / 1000, mm(h) / 1000, seg, 1)); geoCache.set(k, g); }
+  return g;
+}
+const _up = new Vector3(0, 1, 0), _dir = new Vector3(), _q = new Quaternion();
+/** Stab von a nach b (geteilte Zylinder, lokale y-Achse entlang a → b) */
+function stick(geo: BufferGeometry, mat: Material, a: readonly number[], b: readonly number[], along = 0.5): Mesh {
+  const m = new Mesh(geo, mat);
+  _dir.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const l = _dir.length(); _dir.multiplyScalar(1 / l);
+  m.quaternion.copy(_q.setFromUnitVectors(_up, _dir));
+  m.position.set(a[0] + _dir.x * l * along, a[1] + _dir.y * l * along, a[2] + _dir.z * l * along);
+  return m;
+}
 function sharedBall(r: number): BufferGeometry {
   const k = `s${mm(r)}`;
   let g = geoCache.get(k);
@@ -217,6 +235,56 @@ export function shotRackPlan(c: ShipClass, GL: GoldMasterLayout, klasse: string,
         // vor dem Wassergang (Rautenleiste aus Blender: reicht 14,5 cm vor die Innenseite des Schanzkleids)
         const xin = Math.min(gmBulwarkInner(c, zc - hz), gmBulwarkInner(c, zc), gmBulwarkInner(c, zc + hz)) - R.waterway - R.gap;
         out.push({ cx: s * (xin - hx), cz: zc, hx, hz, y: D, side: s, scale: k, port: q.z });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * 4.9.8c-9: Geschützgerät je offener Breitseit-Pforte an Deck, auf der Seite ohne Kugelgestell: Wassereimer (Ausputzen) am Wassergang und
+ * Ansetzer + Wischer an die Innenseite des Schanzkleids gelehnt (Fuß 0,42 m vor der Wand, Kopf über der Reling). Frei bleiben dieselben
+ * Stellen wie beim Kugelgestell. Reine Lage für Bau und Prüfung.
+ */
+export const GUN_TOOLS = { bucketR: 0.14, bucketH: 0.27, fromGun: 0.47, foot: 0.42, len: 1.85, stickR: 0.022, spread: 0.13, hx: 0.25, hz: 0.27 } as const;
+export interface GunTools { side: 1 | -1; port: number; bucket: [number, number, number]; sticks: { foot: [number, number, number]; top: [number, number, number] }[]; blocker: { cx: number; cz: number; hx: number; hz: number } }
+export function gunToolPlan(c: ShipClass, GL: GoldMasterLayout, open: Set<number>, racks: ShotRack[]): GunTools[] {
+  const T = GUN_TOOLS, Q = GL.quarter, fore = GL.fore, D = GL.D, gs = Math.min(1.2, Math.max(0.85, GL.style.gunScale));
+  const portZs = GL.ports.filter((p) => open.has(p.i)).map((p) => p.z);
+  const out: GunTools[] = [];
+  const busy = (s: number, z0: number, z1: number) => {
+    const nearWall = (x: number, w: number, z: number) => Math.sign(x) === s && Math.abs(x) + w / 2 > gmBulwarkInner(c, z) - 0.8;
+    if (Q.stairX.some((x) => nearWall(x, Q.stairW, Q.z1 + Q.stairLen / 2)) && z1 > Q.z1 - 0.1 && z0 < Q.z1 + Q.stairLen + 0.3) return true;
+    if (z0 < Q.z1 + 0.15) return true;
+    if (fore && (z1 > fore.z0 - 0.15 || (fore.stairX.some((x) => nearWall(x, fore.stairW, fore.z0 - fore.stairLen / 2)) && z1 > fore.z0 - fore.stairLen - 0.3))) return true;
+    if (z0 < GL.entry.z + GL.entry.half + 0.3 && z1 > GL.entry.z - GL.entry.half - 0.3) return true;
+    if (portZs.some((pz) => z0 < pz + 0.43 && z1 > pz - 0.43)) return true;
+    if (racks.some((r) => r.side === s && z0 < r.cz + r.hz + 0.06 && z1 > r.cz - r.hz - 0.06)) return true;
+    if (out.some((r) => r.side === s && z0 < r.blocker.cz + r.blocker.hz + 0.06 && z1 > r.blocker.cz - r.blocker.hz - 0.06)) return true;
+    return GL.blockers.some((b) => !b.id.startsWith('gun') && Math.sign(b.cx) === s && Math.abs(b.cx) + b.hx > gmBulwarkInner(c, b.cz) - 0.6
+      && z0 < b.cz + b.hz + 0.1 && z1 > b.cz - b.hz - 0.1);
+  };
+  for (const q of GL.ports) {
+    if (!open.has(q.i) || q.z > (fore ? fore.z0 : Infinity) || q.z < Q.z1 + 0.3) continue;
+    for (const s of [1, -1] as const) {
+      const rk = racks.find((r) => r.side === s && r.port === q.z);
+      const dirs = rk ? [Math.sign(q.z - rk.cz) || 1] : [1, -1];
+      for (const dir of dirs) {
+        const hz = T.hz * gs, zc = q.z + dir * (0.43 + hz);
+        if (busy(s, zc - hz, zc + hz)) continue;
+        const inner = Math.min(gmBulwarkInner(c, zc - hz), gmBulwarkInner(c, zc + hz));
+        const innerTop = Math.min(gmBulwarkInner(c, zc - hz, true), gmBulwarkInner(c, zc + hz, true), inner);
+        const br = T.bucketR * gs, bz = zc + dir * (hz - br - 0.03);
+        const bucket: [number, number, number] = [s * (inner - 0.145 - br - 0.01), D, bz];
+        const sticks: GunTools['sticks'] = [];
+        for (const k of [0, 1]) {
+          const z = zc - dir * (hz - 0.06 - k * T.spread * gs);
+          const fx = inner - T.foot * gs, tx = innerTop - T.stickR - 0.012, ty = gmRailY(c, z) - 0.02;
+          const dx = tx - fx, dy = ty - D, l = Math.hypot(dx, dy), L = T.len * gs * (k ? 0.94 : 1);
+          sticks.push({ foot: [s * fx, D, z], top: [s * (fx + dx / l * L), D + dy / l * L, z + (k ? -1 : 1) * dir * 0.03] });
+        }
+        out.push({ side: s, port: q.z, bucket, sticks, blocker: { cx: s * (inner - T.hx * gs), cz: zc, hx: T.hx * gs, hz } });
         break;
       }
     }
@@ -317,7 +385,7 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
   if (!M) return null;
   const { GL, D, props, group } = inp;
   const F: GmFitout = {
-    lamps: [], flames: [], lights: [], cabinLight: null, deckSpots: [], lowSpots: [], cabinSpot: null, swing: [], guns: [], extra: [], roots: [],
+    lamps: [], flames: [], lights: [], cabinLight: null, deckSpots: [], lowSpots: [], cabinSpot: null, swing: [], guns: [], extra: [], roots: [], tools: [],
     muzzlesL: [], muzzlesR: [], bowMuzzles: [], wheel: null, blockers: [], stats: { lamps: 0, guns: 0, bowGuns: 0, tris: 0 }, racks: [], ropes: [],
     props: inp.props, hold: { set: inp.props, ids: [] }, pending: [], free: [],
     key: (id: string) => fremdKey(id, inp.own, inp.props.tier),
@@ -459,6 +527,34 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
     const stairZ0 = Q.z1 - 0.2, stairZ1 = Q.z1 + Q.stairLen + 0.2;
     // 4.9.8c-7: Kugelgestelle nach dem Plan (`shotRackPlan`), Brooktau um den Verschluss jedes Breitseit-Geschützes an Deck
     const rackPlan = shotRackPlan(inp.c, GL, inp.klasse, open);
+    // 4.9.8c-9: Eimer, Ansetzer und Wischer je Geschütz (auf der Seite ohne Kugelgestell)
+    const toolPlan = gunToolPlan(inp.c, GL, open, rackPlan);
+    const T = GUN_TOOLS;
+    for (const t of toolPlan) {
+      const k = Math.min(1.2, Math.max(0.85, GL.style.gunScale)), br = T.bucketR * k, bh = T.bucketH * k;
+      const b = new Mesh(sharedCyl(br, br * 0.84, bh), inp.woodMat);
+      b.position.set(t.bucket[0], t.bucket[1] + bh / 2, t.bucket[2]);
+      group.add(b); F.extra.push(b);
+      for (const e of [0.2, 0.78]) {
+        const hoop = new Mesh(sharedTorus(br * (0.84 + 0.16 * e) + 0.006, 0.011), inp.ironMat);
+        hoop.rotation.x = Math.PI / 2; hoop.position.set(t.bucket[0], t.bucket[1] + bh * e, t.bucket[2]);
+        group.add(hoop); F.extra.push(hoop);
+      }
+      // Henkel
+      const hd = new Mesh(sharedTorus(br * 0.86, 0.008), inp.ironMat);
+      hd.position.set(t.bucket[0], t.bucket[1] + bh, t.bucket[2]); hd.rotation.y = Math.PI / 2;
+      group.add(hd); F.extra.push(hd);
+      t.sticks.forEach((sk, i) => {
+        const L = Math.hypot(sk.top[0] - sk.foot[0], sk.top[1] - sk.foot[1], sk.top[2] - sk.foot[2]);
+        const shaft = stick(sharedCyl(T.stickR * k, T.stickR * k, L, 6), inp.woodMat, sk.foot, sk.top);
+        group.add(shaft); F.extra.push(shaft);
+        // Kopf oben: Ansetzer (Holzkolben) bzw. Wischer (Schaffell, dunkel)
+        const head = stick(sharedCyl(0.062 * k, 0.062 * k, (i ? 0.24 : 0.16) * k, 10), i ? (inp.ropeMat ?? inp.ironMat) : inp.woodMat, sk.foot, sk.top, 1 - (i ? 0.12 : 0.08) * k / (L / 1.6));
+        group.add(head); F.extra.push(head);
+      });
+      F.blockers.push(t.blocker);
+      F.tools.push(t);
+    }
     const gunDress = (s: 1 | -1, z: number, cx: number, inner: number, lift: number) => {
       const R = SHOT_RACK;
       for (const rk of rackPlan) {
