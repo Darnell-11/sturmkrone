@@ -49,6 +49,7 @@ const _motionP: MotionParams = { L: 0, turnMult: 1, turnK: 1, perfTurn: 1, perfA
 const _fxSt: ShipFxState = { heading: 0, speed: 0, sinkT: 0, storm: 0, dt: 0, visible: true, camX: NaN, camZ: NaN, sail: 0 };
 /** 4.9.8c-8: Effektfarbe für das Tuch-Leuchten (wiederverwendet) */
 const _fxTint = new Color();
+const _hemTint = new Color();
 
 export interface SeaEnv {
   heightAt(x: number, z: number): number;
@@ -1060,6 +1061,8 @@ export class Ship {
     this.ripple += frameDt * (2.2 + wind * 3.5);
     // 4.9.8c-8: Schiffs-Effekt im Tuch (Emissive-Zusatz, kein neues Programm): gerafft leise, gesetzt kräftiger
     const fxGlow = this.fxRig ? this.fxRig.sailTint(_fxTint) : 0;
+    // 4.9.8c-12: die Unterkante glüht von unten (Uniform `uHem` im Segel-Shader, gleiches Programm)
+    const hem = this.fxRig ? this.fxRig.hemTint(_hemTint) : 0;
     for (const s of this.model.sails) {
       // 4.9.8c-11: gestuft reffen – obere Segel zuerst, jedes rollt zur Rah hinauf (Oberkante bleibt, der Fuß steigt)
       const lvl = s.userData.lvl as number | undefined;
@@ -1070,6 +1073,7 @@ export class Ship {
       const su = s.userData.sailU as SailUniforms | undefined;
       if (!su) continue;
       su.uRip.value = this.ripple;
+      if (su.uHem) su.uHem.value.copy(_hemTint).multiplyScalar(hem);
       su.uGust.value = gust;
       su.uAmp.value = (0.05 + wind * 0.16) * (this.cls.L / 15) * (1.1 - k * 0.5);
       // Stoff-Durchleuchtung: Steht die Sonne hinter dem Tuch, glüht es warm (tiefe Sonne mehr als hohe)
@@ -1140,7 +1144,7 @@ export class Ship {
     if (this.fxRig) {
       const st = _fxSt;
       st.heading = h; st.speed = this.speed; st.sinkT = this.sinking; st.storm = Math.max(fury, (env.storm ?? 0) * 0.6); st.dt = frameDt;
-      st.visible = !this.previewHidden && g.visible; st.camX = Ship.viewX; st.camZ = Ship.viewZ; st.sail = this.sinking > 0 ? 0 : this.sim.sailSet;
+      st.visible = !this.previewHidden && g.visible; st.camX = Ship.viewX; st.camZ = Ship.viewZ; st.sail = this.sinking > 0 ? 0 : this.sim.sailSet; st.len = this.cls.L;
       this.fxRig.update(st);
     }
     // Flagge: weht im Vertex-Shader (render/flags.ts), hier nichts zu tun

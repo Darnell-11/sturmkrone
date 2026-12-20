@@ -189,7 +189,8 @@ describe('4.9.8c-8 Meshy-Bausteine', () => {
 
 describe('4.9.8c-8 Ganz-Schiff-Effekte', () => {
   it('Mündungen nur an offenen, besetzten Pforten (Geschütz-Liste des Gold-Masters), gedeckelt', () => {
-    expect(SHIP_FX.muzzleMax).toBeLessThanOrEqual(24);
+    // 4.9.8c-12: jede offene, bestückte Kanone (Leviathan 14 je Seite + Bug)
+    expect(SHIP_FX.muzzleMax).toBeLessThanOrEqual(32);
     expect(builder).toMatch(/const mz = gfit \? \[\.\.\.gfit\.muzzlesL, \.\.\.gfit\.muzzlesR, \.\.\.gfit\.bowMuzzles\] : \[\];/);
     // die Mündungslisten entstehen nur dort, wo ein Geschütz steht
     expect(src('src/entities/ship/gmFitout.ts')).toMatch(/F\.guns\.push\([^\n]*\n\s*\}\);\n\s*\(s > 0 \? F\.muzzlesL : F\.muzzlesR\)\.push/);

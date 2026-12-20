@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AdditiveBlending, CustomBlending, DoubleSide, OneFactor, OneMinusSrcColorFactor, ZeroFactor } from 'three';
+import { CustomBlending, DoubleSide, OneFactor, OneMinusSrcAlphaFactor } from 'three';
 import { SHIP_CLASSES } from '../src/data/ships';
 import { GOLD_MASTER_IDS, gmOpenOf, gmUpperX, goldMasterLayout } from '../src/data/shipGoldMaster';
 import { deckHeightOf } from '../src/data/shipVisuals';
@@ -11,7 +11,8 @@ import { FLIPBOOK, FLIPBOOK_IDS, VfxFlipbookPool, flipbookOpts } from '../src/re
 import { FLIP_FX, FLIP_LOOK, flipLod } from '../src/entities/ship/shipEffects';
 import { SHIP_EFFECT_IDS } from '../src/data/shipCosmetics';
 
-// 4.9.8c-11: größere Segel mit gestuftem Reffen, Flipbook-Effekte (ein globaler Pool, +0 Programme), Mündungs-Sockel vor dem Rohrende.
+// 4.9.8c-11: größere Segel mit gestuftem Reffen, Flipbook-Effekte (ein globaler Pool), Mündungs-Sockel vor dem Rohrende.
+// 4.9.8c-12: der Pool zeichnet mit dem `VfxTurbulentFlipbookShader` (Datenkanäle, Bild-Überblendung, Erosion).
 
 const cls = (id: string) => SHIP_CLASSES.find((c) => c.id === id)!;
 const src = (p: string) => readFileSync(p, 'utf8');
@@ -70,7 +71,7 @@ describe('4.9.8c-11 – Segel', () => {
 describe('4.9.8c-11 – Flipbooks', () => {
   const man = JSON.parse(src('public/assets/vfx/manifest.json'));
 
-  it('fünf Atlanten 4 × 4, zusammen unter 2 MB, Padding ≥ 8 %, Manifest vollständig', () => {
+  it('fünf Atlanten 4 × 4, je unter 2 MB, Rand 6 – 8 %, Manifest vollständig (4.9.8c-12: Datenkanäle, alle einfärbbar)', () => {
     let total = 0;
     for (const id of FLIPBOOK_IDS) {
       const e = man.atlases?.[id] ?? man[id];
@@ -78,46 +79,45 @@ describe('4.9.8c-11 – Flipbooks', () => {
       expect(e.cols).toBe(4);
       expect(e.rows).toBe(4);
       expect(e.frames).toBe(16);
-      expect(e.padding / e.cell).toBeGreaterThanOrEqual(0.08);
+      expect(e.padding / e.cell).toBeGreaterThanOrEqual(0.06);
+      expect(e.padding / e.cell).toBeLessThanOrEqual(0.08);
       expect(typeof e.blendMode).toBe('string');
-      // Graustufen zum Einfärben; nur das Höllenfeuer trägt seine Glut-Farbe selbst (Farbe wirkt als Filter)
-      expect(e.tintable).toBe(id !== 'fire_roar');
-      total += statSync(`public/assets/vfx/vfx_flipbook_${id}.webp`).size;
+      // Datenkanäle (Hitze, Dichte, Erosion): die Farbe kommt aus der Palette im Shader
+      expect(e.tintable).toBe(true);
+      const sz = statSync(`public/assets/vfx/vfx_flipbook_${id}.webp`).size;
+      expect(sz, id).toBeLessThan(2 * 1024 * 1024);
+      total += sz;
     }
-    expect(total).toBeLessThan(2 * 1024 * 1024);
+    expect(total).toBeLessThan(5 * 1024 * 1024);
   });
 
-  it('Laufzeit-Atlas: 80 Zellen, rund 15,7 MB VRAM mit Mips', () => {
+  it('Laufzeit-Atlas: 80 Zellen zu 256 px, unter 30 MB VRAM mit Mips', () => {
     expect(FLIPBOOK.cols * FLIPBOOK.rows).toBeGreaterThanOrEqual(FLIPBOOK_IDS.length * FLIPBOOK.frames);
     const bytes = FLIPBOOK.cols * FLIPBOOK.cell * FLIPBOOK.rows * FLIPBOOK.cell * 4 * (4 / 3);
-    expect(bytes / 1e6).toBeGreaterThan(12);
-    expect(bytes / 1e6).toBeLessThan(16.5);
+    expect(FLIPBOOK.cell).toBe(256);
+    expect(bytes / 1e6).toBeLessThan(30);
   });
 
-  it('zwei Netze mit den Material-Merkmalen der Instanz-Effekte (+0 Programme), Mischung nur über CustomBlending', () => {
+  it('zwei Netze mit EINEM Material (VfxTurbulentFlipbookShader), vormultipliert gemischt', () => {
     const p = new VfxFlipbookPool('/');
+    expect(p.add.mat).toBe(p.dark.mat);
     for (const L of [p.add, p.dark]) {
       const m = L.mat;
-      expect(m.type).toBe('MeshBasicMaterial');
-      expect(m.vertexColors).toBe(true);
+      expect(m.type).toBe('ShaderMaterial');
+      expect(m.userData.vfx12).toBe('VfxTurbulentFlipbookShader');
       expect(m.side).toBe(DoubleSide);
       expect(m.fog).toBe(false);
       expect(m.transparent).toBe(true);
       expect(m.depthWrite).toBe(false);
+      expect(m.toneMapped).toBe(false);
       expect(m.blending).toBe(CustomBlending);
-      expect(m.premultipliedAlpha).toBe(false);
-      // von Anfang an mit Textur (Platzhalter): das Vorwärmen übersetzt keine Variante ohne `map`
-      expect(m.map).toBeTruthy();
-      expect(L.mesh.isInstancedMesh).toBe(true);
-      expect(L.mesh.count).toBe(1);
-      expect(L.mesh.instanceColor?.itemSize).toBe(3);
-      expect(L.geo.getAttribute('color').itemSize).toBe(3);
-      expect(L.geo.getAttribute('uv')).toBeTruthy();
+      expect([m.blendSrc, m.blendDst]).toEqual([OneFactor, OneMinusSrcAlphaFactor]);
+      // von Anfang an mit Textur (Rauschen als Platzhalter): das Vorwärmen übersetzt dasselbe Programm
+      expect(m.uniforms.uAtlas.value).toBeTruthy();
+      expect((L.mesh as unknown as { isInstancedMesh?: boolean }).isInstancedMesh).toBeFalsy();
+      for (const a of ['position', 'uv', 'aUvB', 'aCol', 'aFx']) expect(L.geo.getAttribute(a), a).toBeTruthy();
       expect(L.geo.getAttribute('normal')).toBeUndefined();
     }
-    expect([p.add.mat.blendSrc, p.add.mat.blendDst]).toEqual([OneFactor, OneFactor]);
-    expect([p.dark.mat.blendSrc, p.dark.mat.blendDst]).toEqual([ZeroFactor, OneMinusSrcColorFactor]);
-    expect(p.add.mat.blending).not.toBe(AdditiveBlending);
   });
 
   it('Ausstoß ohne Atlas verwirft still; mit Atlas begrenzt, gealtert, ohne neue Puffer', () => {

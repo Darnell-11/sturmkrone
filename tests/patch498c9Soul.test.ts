@@ -8,6 +8,7 @@ import { curtainPlan, FX_LOOK, SHIP_FX, ShipFxRig, setShipFxHost, veinPulse, typ
 import { SHIP_EFFECT_IDS, type ShipEffectId } from '../src/data/shipCosmetics';
 import { glowHub, type GlowApi } from '../src/render/glow';
 import type { ShipCosmetic } from '../src/entities/ship/cosmeticFit';
+import { aaaVfx } from '../src/vfx/aaaVfxPools';
 
 /** Schiff mit drei Masten zu je zwei Segeln, Trophäenbecken, sechs Mündungen und Relings-Ankern wie `buildShip` */
 function fakeShip() {
@@ -171,8 +172,10 @@ describe('4.9.8c-9 Brachial-Effekte am Rig – bei Mittag und Nacht', () => {
     // Kette 3 Masten → Bugspriet (3) + Trophäe (1) + Segel-Bögen (Topp → unterstes Segel 3, Nachbarn 2, Diagonalen)
     expect(s0.links).toBeGreaterThanOrEqual(4 + 5);
     expect(s0.links).toBeLessThanOrEqual(4 + SHIP_FX.sailArcs);
+    // 4.9.8c-12: die Bögen laufen als dicke 3D-Blitze über den Blitz-Pool (`VfxLightningArcShader`), nicht mehr über `host.arc`
+    const b0 = aaaVfx().bolts.stats.spawned;
     for (let i = 0; i < 90; i++) { rig.update(st({ storm: 1 })); rig.write(countingApi(1).api, null as never, i / 60); }
-    expect(log.arc).toBeGreaterThan(10);
+    expect(aaaVfx().bolts.stats.spawned - b0 + log.arc).toBeGreaterThan(10);
     expect(log.spark).toBeGreaterThan(0);
     rig.dispose();
     setShipFxHost(null);

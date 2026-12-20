@@ -1,5 +1,42 @@
 # Was ist neu
 
+## 4.9.8c-12 – AAA-Endgame-Effekte: Flammen-Vorhänge, Kanonen-Kegel, 3D-Blitze (21.12.2026, Menü-Version 4.9.8c)
+
+Verbraucht: 0 Meshy-Credits (446 + 775 unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: genau die freigegebenen +3 (Hafen 113 statt 110, Orkan 116 statt 113), alle beim Laden vorgewärmt. Alle 655 geschützten Dateien sind unverändert. Die Segel-Geometrie aus 4.9.8c-11 ist exakt geblieben.
+
+**Drei neue Shader** (`src/vfx/aaaVfxShaders.ts`)
+- `VfxErosionRibbonShader`: Flammenzungen als 3D-Bänder mit zwei gegenläufigen Rauschlagen, Domain-Warping und harter Ausfransung. Die Farbe verläuft in drei HDR-Stufen, der Kern liegt über 1,6. Die Bänder flattern im Fahrtwind.
+- `VfxTurbulentFlipbookShader`: blendet Bild N weich in Bild N+1 über. Am Lebensende zerfällt die Flamme mit glühendem Saum. Rauch zeigt Licht und Schatten.
+- `VfxLightningArcShader`: dicke, gezackte Blitze mit Nebenästen, weißem Kern, blau-violetter Korona und Flackern.
+
+**Fünf neue Bildfolgen**
+- Feuer, Rauch, Geisterschleier, Blitz und Feuerball sind neu gerechnet, diesmal als echte Volumen: turbulent, asymmetrisch, 79 – 85 % der Zelle gefüllt, 7 % Rand.
+- Die Farbe kommt aus der Palette des Effekts. Höllenfeuer, Geisterfeuer, Sturmkrone, Königsglut und Blutmond nutzen dieselben Bilder in ihrem eigenen Farbverlauf.
+
+**Kanonen**
+- An jeder offenen, bestückten Kanone brennt ein pulsierender Glutkern mit einem 1,4 – 2,4 m langen Flammenkegel nach achtern, dazu Rauch und Funken.
+- Der Leviathan hat 30 Kegel: 14 je Seite plus Bug. Vernagelte Pforten bleiben dunkel.
+- Höllenfeuer formt ein Drachenmaul, Sturmkrone schlägt Blitze von Rohr zu Rohr.
+- Beim Schuss gibt es einen 3D-Feuerball, eine Rauch-Druckwelle und einen Lichtblitz.
+
+**Segel**
+- An Säumen und Schothörnern hängen Flammen-Vorhänge (1,5 – 3,5 m) knapp hinter dem Tuch. Bei Fahrt ziehen sich 5 – 10 m lange Schleier nach achtern.
+- Die Unterkante glüht von unten. Das restliche Tuch bleibt dunkel.
+- Gerefft gibt es keine Bänder mehr, nur Glimmen und Rauch an den Rahen.
+
+**Eigenheiten der Effekte**
+- **Höllenfeuer:** Drachenmäuler an den Kanonen und eine feurige Bugwelle.
+- **Geisterfeuer:** smaragd-türkises Spektralfeuer, Nebel-Vorhänge und grünes Kielwasser.
+- **Sturmkrone:** dicke 3D-Blitze zwischen Mastspitzen, Rahen und Segeln, außerdem von Kanone zu Kanone.
+- **Königsglut:** goldene Schleier, Kronen-Auren an den Mastspitzen und Glühwürmchen.
+- **Blutmond:** karmesinrotes Kernfeuer, pechschwarze Schatten-Vorhänge und Rauch-Tendrils.
+
+**Messwerte** (Kino Ultra, frisches Profil)
+- Programme Menü/Krypta/Hafen: 90/102/113.
+- Hafen-Transfer 45,98 MB, Schiffs-Pool 327,4 MB, VRAM etwa 8,2 GB.
+- Orkan an Bord (Leviathan 5/5/5, alle Effekte): 8,41 ms.
+- 0 Konsolen- und 0 HTTP-Fehler, 2 372/2 372 Tests.
+
 ## 4.9.8c-11 – Größere Segel, Flipbook-Flammen, glühende Kanonenmündungen (20.12.2026, Menü-Version 4.9.8c)
 
 Dein Brief hieß „4.9.8c-9b“. Ich habe den Patch 4.9.8c-11 genannt, weil 4.9.8c-10 schon veröffentlicht war. Verbraucht: 0 Meshy- und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Alle 655 geschützten Dateien sind unverändert.

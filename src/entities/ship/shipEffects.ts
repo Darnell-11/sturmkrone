@@ -22,6 +22,8 @@ import { glowHub, makeEmitter, type GlowApi, type GlowEmitter, type GlowWriter }
 import type { LightAnchor } from '../../render/shipLights';
 import type { ShipCosmetic } from './cosmeticFit';
 import { flipbookOpts, flipbooks, type FlipbookId } from '../../render/vfxFlipbookPool';
+import { aaaVfx, ribbonSpec, type RibbonSpec } from '../../vfx/aaaVfxPools';
+import { VFX_PAL, type VfxPalette } from '../../vfx/aaaVfxShaders';
 
 // ------------------------------------------------------------------------------------------------ Zahlen
 
@@ -52,14 +54,14 @@ export const SHIP_FX = {
   audioOut: 115,
   // ---- 4.9.8c-8: Ganz-Schiff-Effekte (alles Lichthöfe und kleine Zungen des GlowSystems: +0 Programme)
   /** höchstens so viele Mündungen je Schiff (offene, besetzte Pforten; gleichmäßig verteilt) */
-  muzzleMax: 20,
+  muzzleMax: 32,
   /** Anker am Unterliek je Segel (Anteil der Segelbreite) */
   footAt: [-0.32, 0, 0.32] as const,
   /** Segel gerafft: nur leises Glimmen (Stärke); gesetzt: voll. Lichthof am Unterliek (m) */
   footFurled: 0.22,
   footSize: 0.26,
   /** Tuch-Leuchten (Emissive-Anteil der Effektfarbe): gerafft / gesetzt */
-  sailGlow: [0.025, 0.1] as const,
+  sailGlow: [0.006, 0.022] as const,
   /** Elmsfeuer an den Topps (m) */
   elmoSize: 0.34,
   /** Bugwellen-Glut: Teilchen je Sekunde bei 10 m/s, ab dieser Fahrt (m/s) */
@@ -81,7 +83,7 @@ export const SHIP_FX = {
   ballSpeed: 21,
   /** Teilchen der Vorhänge je Schiff und Sekunde: schwarzer Rauch, Funken-/Aschenschweif, Geisternebel, Goldregen */
   curtainSmoke: 2.2,
-  curtainAsh: 26,
+  curtainAsh: 110,
   ghostMist: 2.6,
   goldRain: 30,
   /** Seelen-Irrlichter durch die Takelage, Lichtbänder der Königsglut (Perlen je Band) */
@@ -100,9 +102,9 @@ export const SHIP_FX = {
 /** Raten (je Sekunde) und Maße der Flipbook-Effekte an Segeln und Mündungen */
 export const FLIP_FX = {
   /** Flammen je Segel an den Schothörnern und am Unterliek, Rauch je Segel; gerefft nur dieser Anteil (das Tuch hängt dann an der Rah) */
-  clew: 6,
-  hem: 9,
-  smoke: 1.2,
+  clew: 10,
+  hem: 16,
+  smoke: 1.6,
   furled: 0.45,
   /** Kometenschweif je Segel bei voller Fahrt (ab `tailMin` m/s, voll ab `tailFull`) */
   tail: 7,
@@ -118,26 +120,29 @@ export const FLIP_FX = {
   smokeDark: 0.42,
 } as const;
 
-/** Flipbook-Aussehen je Effekt: Atlas und Farbe (linear, > 1 leuchtet) für Segelflammen, Schweif, Mündung, Feuerball, Funken */
+/**
+ * Flipbook-Aussehen je Effekt: Atlas, Palette (`VFX_PAL`, Farbe kommt aus der HDR-Rampe des Shaders) und Größenfaktor für Segelflammen,
+ * Rauch, Schweif, Mündung, Feuerball (seit 4.9.8c-12 immer `ember_burst`: Feuerball + Glut-Schockwelle) und Funken
+ */
 export interface FlipLook {
-  flame: FlipbookId; flameCol: readonly [number, number, number]; flameK: number;
-  smoke: number;
-  tail: FlipbookId; tailCol: readonly [number, number, number]; tailDark: boolean;
-  muzzle: FlipbookId; muzzleCol: readonly [number, number, number];
-  ball: FlipbookId; ballCol: readonly [number, number, number];
-  spark: FlipbookId; sparkCol: readonly [number, number, number];
+  flame: FlipbookId; flameK: number; pal: VfxPalette;
+  smoke: number; smokePal: VfxPalette;
+  tail: FlipbookId; tailDark: boolean; tailPal: VfxPalette;
+  muzzle: FlipbookId;
+  ball: FlipbookId;
+  spark: FlipbookId; sparkPal: VfxPalette;
 }
 export const FLIP_LOOK: Readonly<Record<ShipEffectId, FlipLook>> = {
-  hellfire: { flame: 'fire_roar', flameCol: [1.5, 1.2, 0.95], flameK: 1, smoke: 1, tail: 'fire_roar', tailCol: [1.5, 0.85, 0.45], tailDark: false,
-    muzzle: 'fire_roar', muzzleCol: [1.6, 1.2, 0.9], ball: 'fire_roar', ballCol: [2.2, 1.6, 1.1], spark: 'ember_burst', sparkCol: [2.4, 1.2, 0.4] },
-  ghostfire: { flame: 'ghost_wisp', flameCol: [0.45, 1.9, 1.05], flameK: 1.2, smoke: 0, tail: 'ghost_wisp', tailCol: [0.3, 1.35, 0.8], tailDark: false,
-    muzzle: 'ghost_wisp', muzzleCol: [0.6, 2.2, 1.3], ball: 'ghost_wisp', ballCol: [0.8, 2.6, 1.6], spark: 'ember_burst', sparkCol: [0.6, 2.2, 1.2] },
-  storm_lightning: { flame: 'lightning_arc', flameCol: [1.3, 1.7, 2.8], flameK: 0.95, smoke: 0, tail: 'lightning_arc', tailCol: [0.9, 1.3, 2.4], tailDark: false,
-    muzzle: 'lightning_arc', muzzleCol: [1.6, 2.0, 3.0], ball: 'lightning_arc', ballCol: [2.0, 2.4, 3.4], spark: 'ember_burst', sparkCol: [1.6, 2.0, 3.0] },
-  royal_embers: { flame: 'fire_roar', flameCol: [1.7, 1.35, 0.6], flameK: 0.8, smoke: 0, tail: 'ember_burst', tailCol: [2.4, 1.8, 0.6], tailDark: false,
-    muzzle: 'fire_roar', muzzleCol: [1.8, 1.4, 0.6], ball: 'fire_roar', ballCol: [2.4, 1.9, 0.9], spark: 'ember_burst', sparkCol: [2.6, 2.0, 0.7] },
-  bloodmoon_abyss: { flame: 'fire_roar', flameCol: [1.75, 0.32, 0.4], flameK: 1.05, smoke: 1.8, tail: 'smoke_plume', tailCol: [0.5, 0.5, 0.5], tailDark: true,
-    muzzle: 'fire_roar', muzzleCol: [1.8, 0.4, 0.45], ball: 'fire_roar', ballCol: [2.4, 0.6, 0.6], spark: 'ember_burst', sparkCol: [2.2, 0.4, 0.4] },
+  hellfire: { flame: 'fire_roar', flameK: 1, pal: 'hellfire', smoke: 1, smokePal: 'smoke', tail: 'fire_roar', tailDark: false, tailPal: 'hellfire',
+    muzzle: 'fire_roar', ball: 'ember_burst', spark: 'ember_burst', sparkPal: 'ember' },
+  ghostfire: { flame: 'ghost_wisp', flameK: 1.2, pal: 'ghostfire', smoke: 0, smokePal: 'smoke', tail: 'ghost_wisp', tailDark: false, tailPal: 'ghostfire',
+    muzzle: 'ghost_wisp', ball: 'ember_burst', spark: 'ember_burst', sparkPal: 'ghostfire' },
+  storm_lightning: { flame: 'lightning_arc', flameK: 0.95, pal: 'storm', smoke: 0, smokePal: 'smoke', tail: 'lightning_arc', tailDark: false, tailPal: 'storm',
+    muzzle: 'lightning_arc', ball: 'ember_burst', spark: 'ember_burst', sparkPal: 'storm' },
+  royal_embers: { flame: 'fire_roar', flameK: 0.8, pal: 'royal', smoke: 0, smokePal: 'smoke', tail: 'ember_burst', tailDark: false, tailPal: 'royal',
+    muzzle: 'fire_roar', ball: 'ember_burst', spark: 'ember_burst', sparkPal: 'royal' },
+  bloodmoon_abyss: { flame: 'fire_roar', flameK: 1.05, pal: 'blood', smoke: 1.8, smokePal: 'abyss', tail: 'smoke_plume', tailDark: true, tailPal: 'abyss',
+    muzzle: 'fire_roar', ball: 'ember_burst', spark: 'ember_burst', sparkPal: 'blood' },
 };
 
 /** Abstands-Faktor der Flipbook-Raten (1 nah, `lodMin` an der Teilchen-Grenze) */
@@ -145,6 +150,89 @@ export function flipLod(dist: number): number {
   if (dist <= FLIP_FX.lodNear) return 1;
   const k = (dist - FLIP_FX.lodNear) / Math.max(1, SHIP_FX.particleNear - FLIP_FX.lodNear);
   return Math.max(FLIP_FX.lodMin, 1 - k * (1 - FLIP_FX.lodMin));
+}
+
+// ------------------------------------------------------------------------------------------------ 4.9.8c-12: AAA-Endgame-VFX
+
+/** Zahlen der Erosions-Bänder (Vorhänge, Schleier, Kanonen-Kegel, Kronen) und 3D-Blitze */
+export const AAA_FX = {
+  /** Bänder nur bis zu diesem Kameraabstand (m) */
+  near: 230,
+  /** Flammenvorhang am Unterliek: Höhe (m) knapp gesetzt … voll gesetzt; Schleier nach achtern (m) ab `veilMin` m/s, voll ab `veilFull` */
+  curtainH: [1.5, 3.5] as const,
+  veil: [5, 10] as const,
+  veilMin: 2,
+  veilFull: 11,
+  /** unter diesem Segelstand (Anteil der Tuchhöhe, `Segel.scale.y`) gilt ein Segel als gerefft: kein Band, nur Glimmen an der Rah */
+  reefRibbon: 0.36,
+  /** Kanonen-Kegel: Länge (m) zwischen Puls-Tief und -Hoch, Puls (Hz), Breite am Rohr / an der Spitze (m) */
+  jetLen: [1.4, 2.4] as const,
+  jetHz: 1.05,
+  jetW: [0.62, 0.3] as const,
+  /** Glühen der Segel-Unterkante (HDR-Faktor auf die Effektfarbe) */
+  hem: 0.75,
+  /** Vorhänge hängen so weit hinter dem Tuch (m, nach achtern): sie färben das Segel nicht ein */
+  curtainOff: 0.45,
+  /** Stärke der Vorhänge relativ zur Effekt-Stärke */
+  curtainK: 0.62,
+  /** Blitze von Rohr zu Rohr: Pause (s) */
+  cannonArc: [0.1, 0.42] as const,
+  /** Kronen-Aura: Zacken je Mastspitze, Radius (m) */
+  crown: 5,
+  crownR: 0.62,
+  /** Gold-Glühwürmchen, Geister-Kielwasser, Feuer-Bugwelle (Teilchen je Sekunde) */
+  fireflies: 42,
+  wake: 9,
+  bowFire: 16,
+} as const;
+
+/** Bänder-Aussehen je Effekt */
+export interface AaaLook {
+  pal: VfxPalette;
+  /** Höhe der Vorhänge, Länge der Schleier, Schothorn-Flammen (Anteile), Stärke */
+  curtain: number; veil: number; clew: number; k: number;
+  /** Blutmond: pechschwarze Schatten-Vorhänge hinter dem Feuer; Höllenfeuer: Drachenmaul an den Kanonen; Königsglut: Kronen; Geist: Nebel */
+  dark: boolean; jaw: boolean; crown: boolean; mistVeil: boolean;
+  /** Länge der Kanonen-Kegel (Anteil) */
+  jet: number;
+}
+export const AAA_LOOK: Readonly<Record<ShipEffectId, AaaLook>> = {
+  hellfire: { pal: 'hellfire', curtain: 1, veil: 1, clew: 1, k: 1.15, dark: false, jaw: true, crown: false, mistVeil: false, jet: 1 },
+  ghostfire: { pal: 'ghostfire', curtain: 0.95, veil: 1.1, clew: 0.9, k: 1.05, dark: false, jaw: false, crown: false, mistVeil: true, jet: 0.95 },
+  storm_lightning: { pal: 'storm', curtain: 0.55, veil: 0.65, clew: 0.7, k: 1.1, dark: false, jaw: false, crown: false, mistVeil: false, jet: 0.9 },
+  royal_embers: { pal: 'royal', curtain: 0.8, veil: 1.15, clew: 0.8, k: 1, dark: false, jaw: false, crown: true, mistVeil: false, jet: 0.85 },
+  bloodmoon_abyss: { pal: 'blood', curtain: 1, veil: 1, clew: 1, k: 1.1, dark: true, jaw: false, crown: false, mistVeil: false, jet: 1 },
+};
+
+/**
+ * Bänder eines Segels aus Segelstand (`reef` = sichtbarer Anteil der Tuchhöhe), Fahrt (m/s) und Effekt: gerefft (unter `reefRibbon`)
+ * keine Bänder (nur Glimmen und Rauch an der Rah); gesetzt ein Vorhang von 1,5 … 3,5 m, bei Fahrt ein Schleier von 5 … 10 m nach achtern.
+ */
+export function sailRibbonPlan(reef: number, speed: number, look: Pick<AaaLook, 'curtain' | 'veil'>, out: { on: boolean; h: number; veil: number }) {
+  const r = Number.isFinite(reef) ? Math.max(0, Math.min(1, reef)) : 0, sp = Number.isFinite(speed) ? Math.max(0, speed) : 0;
+  out.on = r >= AAA_FX.reefRibbon && look.curtain > 0;
+  if (!out.on) { out.h = 0; out.veil = 0; return out; }
+  const k = (r - AAA_FX.reefRibbon) / (1 - AAA_FX.reefRibbon);
+  out.h = (AAA_FX.curtainH[0] + (AAA_FX.curtainH[1] - AAA_FX.curtainH[0]) * k) * Math.min(1, look.curtain);
+  const vk = Math.max(0, Math.min(1, (sp - AAA_FX.veilMin) / (AAA_FX.veilFull - AAA_FX.veilMin)));
+  out.veil = vk > 0 ? (AAA_FX.veil[0] + (AAA_FX.veil[1] - AAA_FX.veil[0]) * vk) * look.veil * (0.6 + 0.4 * k) : 0;
+  return out;
+}
+
+/** Länge eines Kanonen-Kegels (m) aus dem Puls 0 … 1 */
+export function jetLen(pulse: number): number {
+  const p = Number.isFinite(pulse) ? Math.max(0, Math.min(1, pulse)) : 0;
+  return AAA_FX.jetLen[0] + (AAA_FX.jetLen[1] - AAA_FX.jetLen[0]) * p;
+}
+
+/** Seite einer Mündung aus ihrer Lage im Schiff: −1/+1 Bordwand, 0 Bug */
+export function muzzleSide(x: number): number { return Math.abs(x) < 0.6 ? 0 : Math.sign(x); }
+
+/** Rohr-zu-Rohr-Paare für die Sturmblitze: Nachbarn derselben Bordseite (Liste je Seite nach z sortiert, wie `gmFitout` sie liefert) */
+export function cannonPairs(sides: readonly number[], out: number[]): number[] {
+  out.length = 0;
+  for (let i = 0; i + 1 < sides.length; i++) if (sides[i] !== 0 && sides[i] === sides[i + 1]) out.push(i, i + 1);
+  return out;
 }
 
 /** Aussehen je Effekt: Flammenhöhe (Anteil), Umfärbung, Funken/Rauch/Lichthof-Anteile, Plasma statt Flamme */
@@ -283,13 +371,17 @@ export interface ShipFxState {
   sail: number;
   /** Kamera (Ship.viewX/viewZ) */
   camX: number; camZ: number;
+  /** 4.9.8c-12: Rumpflänge (m) – Kielwasser hinter dem Heck */
+  len?: number;
 }
 
 const _v = new Vector3();
 const _w = new Vector3();
 const _col = new Color();
 const _plan = { foot: 0, side: 0, layers: 0 };
-const _mini = new Float32Array(7 * 3);
+const _mini = new Float32Array(9 * 3);
+const _rp = { on: false, h: 0, veil: 0 };
+const _pairs: number[] = [];
 
 /** Bogen zwischen zwei Ankern */
 interface ArcLink { a: number; b: number; on: boolean; t: number; n: number; seed: number; jit: number; pts: Float32Array; np: number }
@@ -307,9 +399,18 @@ export class ShipFxRig implements GlowWriter {
   private readonly footE: GlowEmitter[] = [];
   private readonly elmoE: GlowEmitter[] = [];
   /** 4.9.8c-11: Mündungs-Emitter (Zungen aus, sobald die Flipbooks bereit sind: dann bleibt nur die Glut) */
-  private readonly muzzleE: { e: GlowEmitter; flameK: number }[] = [];
+  private readonly muzzleE: { e: GlowEmitter; flameK: number; haloK: number }[] = [];
   private readonly flip: FlipLook;
   private readonly fo = flipbookOpts();
+  /** 4.9.8c-12: Bänder und Blitze */
+  private readonly aaa: AaaLook;
+  private readonly rs: RibbonSpec = ribbonSpec();
+  private aaaT = 0;
+  private cArcT = 0;
+  private ffAcc = 0;
+  private wakeAcc = 0;
+  private bowFireAcc = 0;
+  private readonly sides: number[] = [];
   private readonly flipAcc = new Float32Array(6);
   private flipOn = false;
   private seenMuzzles = -1;
@@ -372,6 +473,7 @@ export class ShipFxRig implements GlowWriter {
     this.def = SHIP_EFFECTS[id];
     this.look = FX_LOOK[id];
     this.flip = FLIP_LOOK[id];
+    this.aaa = AAA_LOOK[id];
     this.fxCol = new Color(...this.def.color);
     this.coreCol = new Color(...this.def.core);
     this.eyeCol = new Color(...this.def.eye);
@@ -455,7 +557,7 @@ export class ShipFxRig implements GlowWriter {
       // 4.9.8c-9: kräftigere Zungen und glühende Mündung (vorher 0,3 m, Zungen 0,55)
       const e = this.add(makeEmitter('torch', 0, 0, 0, { obj: m, size: 0.36, color: this.fxCol.clone(), owner: this, day: 1, pool: 0 }), 0.36);
       e.drift = this.drift; e.recolor = L.recolor; e.flameK = L.plasma ? 0 : 0.85 * L.flame; e.emberK = 0; e.smokeK = 0; e.haloK = L.haloK * (L.plasma ? 1.3 : 1.05);
-      this.muzzleE.push({ e, flameK: e.flameK });
+      this.muzzleE.push({ e, flameK: e.flameK, haloK: e.haloK });
     }
     this.footE.length = 0;
     for (const f of this.cos.feet) {
@@ -472,6 +574,8 @@ export class ShipFxRig implements GlowWriter {
     this.seenCarriers = this.cos.carriers.length;
     this.seenEyes = this.cos.eyes.length;
     this.seenMuzzles = this.cos.muzzles.length;
+    this.sides.length = 0;
+    for (const m of this.cos.muzzles) this.sides.push(muzzleSide(m.position.x));
     this.seenFeet = this.cos.feet.length;
     this.trophyObj = this.cos.carriers.find((c) => c.kind === 'trophy')?.flame ?? null;
     if (this.ep.length !== this.cos.edges.length * 3) this.ep = new Float32Array(this.cos.edges.length * 3);
@@ -487,6 +591,19 @@ export class ShipFxRig implements GlowWriter {
     out.multiplyScalar(1 / m);
     const [lo, hi] = SHIP_FX.sailGlow;
     return (lo + (hi - lo) * this.sailK) * this.level * (0.85 + 0.15 * Math.sin(this.flick * 2.3));
+  }
+
+  /**
+   * 4.9.8c-12: Glühen der Segel-Unterkante von unten (Uniform `uHem` des Segel-Shaders, `Ship.render`): Effektfarbe, Stärke folgt Segelstand
+   * und Flackern; 0, wenn aus
+   */
+  hemTint(out: Color): number {
+    if (!this.armed || this.level <= 0.01) return 0;
+    out.copy(this.fxCol);
+    const m = Math.max(out.r, out.g, out.b) || 1;
+    out.multiplyScalar(1 / m);
+    const fl = 0.82 + 0.18 * Math.sin(this.flick * 3.1) * Math.sin(this.flick * 7.7 + 1.3);
+    return AAA_FX.hem * (0.3 + 0.7 * this.sailK) * this.level * fl * (this.look.plasma ? 0.75 : 1);
   }
 
   /** Bogen-Anker und Verbindungen neu (Mast-Topps nach z sortiert, Bugspriet, Figur, Trophäenhalter) */
@@ -576,59 +693,69 @@ export class ShipFxRig implements GlowWriter {
     this.wDt += st.dt;
     this.particles(st, lvl);
     if (this.flipOn && this.arcDist < SHIP_FX.particleNear && lvl > 0.01) this.flipTick(st, lvl);
+    if (this.arcDist < AAA_FX.near && lvl > 0.01) this.aaaTick(st, lvl);
+    else for (const m of this.muzzleE) m.e.haloK = m.haloK;
     this.sound(st, lvl);
   }
 
   private r01(): number { this.rnd = (this.rnd * 1103515245 + 12345) & 0x7fffffff; return this.rnd / 0x7fffffff; }
 
+  /** Optionen eines Flipbook-Ausstoßes setzen (ein wiederverwendetes Objekt) */
+  private fopt(blend: 'add' | 'dark', grow: number, lift: number, drag: number, spin: number, frame: number, pal: number, glow: number, alpha: number) {
+    const o = this.fo;
+    o.blend = blend; o.grow = grow; o.lift = lift; o.drag = drag; o.spin = spin; o.frame = frame; o.pal = pal; o.glow = glow; o.alpha = alpha;
+    return o;
+  }
+
   /**
-   * 4.9.8c-11: Flipbook-Effekte je Bild – organische Flammen an Schothörnern und Unterliek (gerefft am gerollten Tuch an der Rah: die Anker
-   * hängen am Segel und ziehen mit), Rauch, Kometenschweif hinter den Segeln bei Fahrt, Flämmchen bzw. Blitze an den Mündungen mit Rauch nach
-   * achtern entlang der Bordwand. Alles Weltlage (bleibt bei Fahrt zurück), Raten nach Abstand gedrosselt.
+   * 4.9.8c-11/12: Flipbook-Effekte je Bild – dichte Feuer-Wirbel an Schothörnern und Unterliek (gerefft am gerollten Tuch an der Rah: die
+   * Anker hängen am Segel und ziehen mit), wogender Rauch mit Licht und Schatten (Blutmond: Abgrund-Tendrils), Kometenschweif hinter den
+   * Segeln bei Fahrt, Flammen bzw. Blitze an den Mündungen mit Rauch nach achtern. Farbe aus der HDR-Rampe der Palette. Weltlage, Raten nach
+   * Abstand gedrosselt.
    */
   private flipTick(st: ShipFxState, lvl: number) {
     const h = host, fb = flipbooks();
     if (!h) return;
-    const F = this.flip, A = this.flipAcc, o = this.fo, dt = st.dt;
-    const k = lvl * flipLod(this.arcDist), day = 1 + 0.9 * (1 - Math.min(1, h.night)), ck = k * day;
+    const F = this.flip, A = this.flipAcc, dt = st.dt;
+    const night = Math.min(1, h.night), k = lvl * flipLod(this.arcDist), ck = k * (1 + 0.6 * (1 - night));
     const wx = h.windX, wz = h.windZ, fx = Math.sin(st.heading), fz = Math.cos(st.heading), sp = Math.max(0, st.speed);
     const E = this.cos.edges, ns = Math.floor(E.length / 4);
     const sk = FLIP_FX.furled + (1 - FLIP_FX.furled) * this.sailK;
-    const fc = F.flameCol;
+    const pal = VFX_PAL[F.pal], spal = VFX_PAL[F.smokePal], tpal = VFX_PAL[F.tailPal];
+    // Rauch: im Licht der Flammen nie ganz schwarz, bei Tag hell
+    const sl = 0.42 + 0.58 * (1 - night);
     if (ns) {
       const sailW = (s: number) => { const p = E[s * 4].parent; return (p?.userData.sw as number | undefined) ?? 6; };
-      // Flammen an den Schothörnern (Ecken des Unterlieks)
+      // Feuer-Wirbel an den Schothörnern (Ecken des Unterlieks)
       A[0] += dt * FLIP_FX.clew * ns * k * sk;
       while (A[0] >= 1) {
         A[0] -= 1;
         const s = Math.min(ns - 1, (this.r01() * ns) | 0), c = this.r01() < 0.5 ? 0 : 1;
         E[s * 4 + c].getWorldPosition(_v);
-        const sz = Math.max(1, Math.min(4.2, sailW(s) * 0.21)) * F.flameK * (0.8 + 0.4 * this.r01());
-        o.blend = 'add'; o.grow = 1.25; o.lift = 1.4; o.drag = 0.6; o.spin = 0; o.frame = -1;
-        fb.spawn(F.flame, _v.x + (this.r01() - 0.5) * 0.3, _v.y - 0.05 + sz * 0.3, _v.z + (this.r01() - 0.5) * 0.3, wx * 0.3, 0.9 + this.r01() * 0.6, wz * 0.3,
-          sz, fc[0] * ck, fc[1] * ck, fc[2] * ck, 0.55 + this.r01() * 0.35, 0, o);
+        const sz = Math.max(1.4, Math.min(5, sailW(s) * 0.26)) * F.flameK * (0.8 + 0.4 * this.r01());
+        fb.spawn(F.flame, _v.x + (this.r01() - 0.5) * 0.3, _v.y - 0.1 + sz * 0.32, _v.z + (this.r01() - 0.5) * 0.3, wx * 0.3, 0.9 + this.r01() * 0.6, wz * 0.3,
+          sz, ck, ck, ck, 0.55 + this.r01() * 0.35, 0, this.fopt('add', 1.3, 1.4, 0.6, 0, -1, pal, 1.3, 1));
       }
-      // Flammen entlang des Unterlieks (Saum)
+      // Feuer entlang des Unterlieks (Saum)
       A[1] += dt * FLIP_FX.hem * ns * k * sk;
       while (A[1] >= 1) {
         A[1] -= 1;
-        const s = Math.min(ns - 1, (this.r01() * ns) | 0), u = 0.12 + 0.76 * this.r01();
+        const s = Math.min(ns - 1, (this.r01() * ns) | 0), u = 0.08 + 0.84 * this.r01();
         E[s * 4].getWorldPosition(_v); E[s * 4 + 1].getWorldPosition(_w); _v.lerp(_w, u);
-        const sz = Math.max(0.8, Math.min(3, sailW(s) * 0.15)) * F.flameK * (0.75 + 0.5 * this.r01());
-        o.blend = 'add'; o.grow = 1.2; o.lift = 1.2; o.drag = 0.6; o.spin = 0; o.frame = -1;
-        fb.spawn(F.flame, _v.x, _v.y + sz * 0.3, _v.z, wx * 0.3, 0.7 + this.r01() * 0.5, wz * 0.3, sz, fc[0] * ck, fc[1] * ck, fc[2] * ck, 0.5 + this.r01() * 0.3, 0, o);
+        const sz = Math.max(1, Math.min(3.8, sailW(s) * 0.19)) * F.flameK * (0.75 + 0.5 * this.r01());
+        fb.spawn(F.flame, _v.x, _v.y + sz * 0.3, _v.z, wx * 0.3, 0.7 + this.r01() * 0.5, wz * 0.3, sz, ck, ck, ck, 0.5 + this.r01() * 0.3, 0,
+          this.fopt('add', 1.25, 1.2, 0.6, 0, -1, pal, 1.2, 1));
       }
-      // Rauch über dem Saum (abdunkelnd)
+      // Rauch über dem Saum (Licht und Schatten; Blutmond: gestreckte Abgrund-Tendrils)
       if (F.smoke > 0) {
         A[2] += dt * FLIP_FX.smoke * F.smoke * ns * k * sk;
         while (A[2] >= 1) {
           A[2] -= 1;
           const s = Math.min(ns - 1, (this.r01() * ns) | 0), u = this.r01();
           E[s * 4].getWorldPosition(_v); E[s * 4 + 1].getWorldPosition(_w); _v.lerp(_w, u);
-          const sz = Math.max(1.5, Math.min(5, sailW(s) * 0.26));
-          const d = FLIP_FX.smokeDark * k;
-          o.blend = 'dark'; o.grow = 2.6; o.lift = 0.5; o.drag = 0.45; o.spin = (this.r01() - 0.5) * 0.6; o.frame = -1;
-          fb.spawn('smoke_plume', _v.x, _v.y + 0.8, _v.z, wx * 0.5, 0.9, wz * 0.5, sz, d, d, d, 2.2 + this.r01() * 0.8, 0, o);
+          const sz = Math.max(1.8, Math.min(6, sailW(s) * 0.3)), tendril = F.smokePal === 'abyss';
+          fb.spawn('smoke_plume', _v.x, _v.y + 0.9, _v.z, wx * 0.5, tendril ? 1.6 : 0.9, wz * 0.5, sz, sl, sl, sl, 2.4 + this.r01() * 0.9, tendril ? 0.9 : 0,
+            this.fopt('dark', 2.6, 0.5, 0.45, (this.r01() - 0.5) * 0.6, -1, spal, 0, 0.8 * k));
         }
       }
       // Kometenschweif: hinter Seitenlieken und Schothörnern, gestreckt entlang der Bahn
@@ -639,24 +766,25 @@ export class ShipFxRig implements GlowWriter {
           A[3] -= 1;
           const s = Math.min(ns - 1, (this.r01() * ns) | 0), c = (this.r01() * 4) | 0;
           E[s * 4 + c].getWorldPosition(_v);
-          const sz = Math.max(0.9, Math.min(3.4, sailW(s) * 0.16)) * (0.8 + 0.4 * this.r01());
-          const back = sp * (0.25 + 0.15 * this.r01());
-          const tc = F.tailCol, dark = F.tailDark, m = dark ? FLIP_FX.smokeDark * k : ck * 0.85;
-          o.blend = dark ? 'dark' : 'add'; o.grow = dark ? 2.2 : 1.5; o.lift = dark ? 0.3 : 0.6; o.drag = 0.8; o.spin = 0; o.frame = F.tail === 'ember_burst' ? 6 : -1;
-          fb.spawn(F.tail, _v.x, _v.y, _v.z, -fx * back + wx * 0.3, 0.15, -fz * back + wz * 0.3, sz, tc[0] * m, tc[1] * m, tc[2] * m, 0.9 + this.r01() * 0.5, dark ? 0 : 1.4, o);
-          if (dark && this.r01() < 0.5) {
-            // Blutmond: blutrote Schleier im Rauch
-            const fc2 = F.flameCol;
-            o.blend = 'add'; o.grow = 1.4; o.lift = 0.6; o.drag = 0.8; o.frame = -1;
-            fb.spawn('ghost_wisp', _v.x, _v.y, _v.z, -fx * back, 0.2, -fz * back, sz * 0.9, fc2[0] * ck * 0.6, fc2[1] * ck * 0.6, fc2[2] * ck * 0.6, 1, 1.2, o);
+          const sz = Math.max(1.1, Math.min(4, sailW(s) * 0.18)) * (0.8 + 0.4 * this.r01());
+          const back = sp * (0.25 + 0.15 * this.r01()), dark = F.tailDark;
+          if (dark) {
+            fb.spawn(F.tail, _v.x, _v.y, _v.z, -fx * back + wx * 0.3, 0.15, -fz * back + wz * 0.3, sz, sl, sl, sl, 1.2 + this.r01() * 0.5, 0.6,
+              this.fopt('dark', 2.2, 0.3, 0.8, 0, -1, tpal, 0, 0.75 * k));
+            // Blutmond: karmesinrote Schleier im Rauch
+            if (this.r01() < 0.5) fb.spawn('ghost_wisp', _v.x, _v.y, _v.z, -fx * back, 0.2, -fz * back, sz * 0.9, ck * 0.8, ck * 0.8, ck * 0.8, 1, 1.2,
+              this.fopt('add', 1.4, 0.6, 0.8, 0, -1, pal, 1, 1));
+          } else {
+            fb.spawn(F.tail, _v.x, _v.y, _v.z, -fx * back + wx * 0.3, 0.15, -fz * back + wz * 0.3, sz, ck * 0.85, ck * 0.85, ck * 0.85, 0.9 + this.r01() * 0.5, 1.4,
+              this.fopt('add', 1.5, 0.6, 0.8, 0, F.tail === 'ember_burst' ? 6 : -1, tpal, 1.2, 1));
           }
         }
       }
     }
-    // Mündungen: Flämmchen bzw. Blitze nach außen, Rauch nach achtern entlang der Bordwand
+    // Mündungen: Feuer bzw. Blitze nach außen, Rauch nach achtern entlang der Bordwand
     const M = this.cos.muzzles;
     if (M.length) {
-      const mc = F.muzzleCol, rx = Math.cos(st.heading), rz = -Math.sin(st.heading);
+      const rx = Math.cos(st.heading), rz = -Math.sin(st.heading);
       A[4] += dt * FLIP_FX.muzzle * M.length * k;
       A[5] += dt * FLIP_FX.muzzleSmoke * M.length * k;
       while (A[4] >= 1 || A[5] >= 1) {
@@ -664,37 +792,207 @@ export class ShipFxRig implements GlowWriter {
         if (fire) A[4] -= 1; else A[5] -= 1;
         const m = M[Math.min(M.length - 1, (this.r01() * M.length) | 0)];
         m.getWorldPosition(_v);
-        const sd = Math.abs(m.position.x) < 0.6 ? 0 : Math.sign(m.position.x);
+        const sd = muzzleSide(m.position.x);
         const ox = sd ? rx * sd : fx, oz = sd ? rz * sd : fz;
         if (fire) {
           const lightning = F.muzzle === 'lightning_arc';
-          o.blend = 'add'; o.grow = 1.3; o.lift = lightning ? 0 : 1.1; o.drag = 1.5; o.spin = lightning ? (this.r01() - 0.5) * 4 : 0; o.frame = -1;
-          fb.spawn(F.muzzle, _v.x + ox * 0.05, _v.y + 0.05, _v.z + oz * 0.05, ox * 1.1 - fx * 0.3, lightning ? 0 : 0.5, oz * 1.1 - fz * 0.3,
-            lightning ? 0.7 : 0.5, mc[0] * ck, mc[1] * ck, mc[2] * ck, lightning ? 0.14 : 0.3 + this.r01() * 0.15, lightning ? 0 : 0.5, o);
+          fb.spawn(F.muzzle, _v.x + ox * 0.1, _v.y + 0.08, _v.z + oz * 0.1, ox * 1.2 - fx * 0.5, lightning ? 0 : 0.6, oz * 1.2 - fz * 0.5,
+            lightning ? 1.2 : 0.95, ck, ck, ck, lightning ? 0.16 : 0.34 + this.r01() * 0.15, lightning ? 0 : 0.5,
+            this.fopt('add', 1.35, lightning ? 0 : 1.1, 1.5, lightning ? (this.r01() - 0.5) * 4 : 0, -1, pal, 1.2, 1));
         } else {
-          const d = FLIP_FX.smokeDark * 0.8 * k;
-          o.blend = 'dark'; o.grow = 2.6; o.lift = 0.25; o.drag = 0.35; o.spin = (this.r01() - 0.5) * 0.5; o.frame = -1;
           fb.spawn('smoke_plume', _v.x + ox * 0.15, _v.y + 0.1, _v.z + oz * 0.15, -fx * 0.9 + ox * 0.3 + wx * 0.2, 0.3, -fz * 0.9 + oz * 0.3 + wz * 0.2,
-            0.65, d, d, d, 1.6 + this.r01() * 0.6, 0, o);
+            0.85, sl, sl, sl, 1.6 + this.r01() * 0.6, 0, this.fopt('dark', 2.6, 0.25, 0.35, (this.r01() - 0.5) * 0.5, -1, spal, 0, 0.65 * k));
         }
       }
     }
   }
 
-  /** 4.9.8c-11: Feuerball, Funkenstoß und Rauchwolke eines Schusses (Flipbooks; ohne Atlas still) */
+  /**
+   * 4.9.8c-12: Bänder und Blitze je Bild – Flammenvorhänge (1,5 … 3,5 m) an Unterliek und Schothörnern gesetzter Segel, bei Fahrt Schleier
+   * (5 … 10 m) nach achtern, Kanonen-Kegel (1,4 … 2,4 m, Höllenfeuer: Drachenmaul) mit pulsierendem Glutkern an jeder offenen, bestückten
+   * Pforte, Effekt-Eigenheiten (Schatten-Vorhänge, Nebel-Vorhänge, Kronen, Glühwürmchen, Kielwasser, Bugwellen-Feuer, Rohr-zu-Rohr-Blitze).
+   */
+  private aaaTick(st: ShipFxState, lvl: number) {
+    const h = host;
+    if (!h) return;
+    const V = aaaVfx(), R = V.ribbons, rs = this.rs, X = this.aaa, dt = st.dt;
+    const night = Math.min(1, h.night), day = 1 + 0.55 * (1 - night);
+    const pal = VFX_PAL[X.pal];
+    const fx = Math.sin(st.heading), fz = Math.cos(st.heading), sp = st.sinkT > 0 ? 0 : Math.max(0, st.speed);
+    const awx = h.windX - fx * sp, awz = h.windZ - fz * sp;
+    this.aaaT += dt;
+    const t = this.aaaT, kk = X.k * lvl * day;
+    const E = this.cos.edges, ns = Math.floor(E.length / 4);
+    let ux = 1, uy = 0, uz = 0;
+    const set = (px: number, py: number, pz: number, w0: number, w1: number, dx: number, dy: number, dz: number, len: number,
+      bbx: number, bby: number, bbz: number, p: number, k: number, sd: number, dark: boolean, flut: number) => {
+      rs.px = px; rs.py = py; rs.pz = pz; rs.ux = ux; rs.uy = uy; rs.uz = uz; rs.w0 = w0; rs.w1 = w1;
+      rs.dx = dx; rs.dy = dy; rs.dz = dz; rs.len = len; rs.bx = bbx; rs.by = bby; rs.bz = bbz;
+      rs.pal = p; rs.k = k; rs.seed = sd; rs.dark = dark; rs.flutter = flut;
+      R.ribbon(rs);
+    };
+    // ---- Segel: Schatten-Vorhänge (Blutmond, liegen hinter dem Feuer), Vorhänge, Schothörner, Nebel, Schleier
+    for (let s = 0; s < ns; s++) {
+      const e0 = E[s * 4], reef = e0.parent ? e0.parent.scale.y : 1;
+      sailRibbonPlan(reef, sp, X, _rp);
+      if (!_rp.on) continue;
+      e0.getWorldPosition(_v); E[s * 4 + 1].getWorldPosition(_w);
+      ux = _w.x - _v.x; uy = _w.y - _v.y; uz = _w.z - _v.z;
+      const fl = Math.hypot(ux, uy, uz) || 1; ux /= fl; uy /= fl; uz /= fl;
+      // hinter das Tuch versetzt (Normale des Unterlieks, nach achtern)
+      let ox = -uz, oz = ux;
+      const ol = Math.hypot(ox, oz) || 1; ox /= ol; oz /= ol;
+      if (ox * -fx + oz * -fz < 0) { ox = -ox; oz = -oz; }
+      ox *= AAA_FX.curtainOff; oz *= AAA_FX.curtainOff;
+      _v.x += ox; _v.z += oz; _w.x += ox; _w.z += oz;
+      const mx = (_v.x + _w.x) / 2, my = (_v.y + _w.y) / 2, mz = (_v.z + _w.z) / 2, H = _rp.h, seed = (s * 0.618) % 1;
+      const ck = kk * AAA_FX.curtainK;
+      // Biegung der Spitze im scheinbaren Wind (gedeckelt), Fuß fest am Tuch
+      const aw = Math.hypot(awx, awz) || 1, bk = Math.min(0.75 * H, aw * 0.07 * H);
+      const bx = (awx / aw) * bk, bz = (awz / aw) * bk;
+      if (X.dark) set(mx, my + 0.15, mz, fl * 1.12, fl * 1.05, 0, 1, 0, H * 1.45, bx * 1.2, 0, bz * 1.2, VFX_PAL.abyss, 1, (seed + 0.31) % 1, true, 0.45);
+      set(mx, my - 0.12, mz, fl * 1.04, fl * 0.9, 0, 1, 0, H, bx, 0, bz, pal, ck, seed, false, 0.38);
+      // Schothörner: schmal und höher
+      const cw = Math.min(1.8, fl * 0.3) * X.clew;
+      set(_v.x, _v.y - 0.1, _v.z, cw, cw * 0.45, 0, 1, 0, H * 1.2, bx * 1.1, 0, bz * 1.1, pal, ck * 1.2, (seed + 0.53) % 1, false, 0.5);
+      set(_w.x, _w.y - 0.1, _w.z, cw, cw * 0.45, 0, 1, 0, H * 1.2, bx * 1.1, 0, bz * 1.1, pal, ck * 1.2, (seed + 0.77) % 1, false, 0.5);
+      if (X.mistVeil) set(mx, my - 0.05, mz, fl * 1.25, fl * 1.05, 0, -1, 0, Math.min(3.2, H * 0.9), bx * 0.5, 0.2, bz * 0.5, pal, ck * 0.5, (seed + 0.11) % 1, false, 0.7);
+      if (_rp.veil > 0.5) {
+        // Schleier: vom Unterliek nach achtern, sinkt leicht, flattert stark
+        let dx = -fx, dy = -0.1, dz = -fz;
+        const dl = Math.hypot(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl;
+        set(mx, my - 0.05, mz, fl * 0.85, fl * 0.35, dx, dy, dz, _rp.veil, awx * 0.03, 0.9, awz * 0.03, pal, ck * 0.9, (seed + 0.41) % 1, false, 0.9);
+        if (X.dark) set(mx, my + 0.3, mz, fl * 0.95, fl * 0.5, dx, dy, dz, _rp.veil * 1.15, 0, 1.4, 0, VFX_PAL.abyss, 1, (seed + 0.87) % 1, true, 1);
+      }
+    }
+    // ---- Kanonen: pulsierender Glutkern (Lichthof), Flammen- bzw. Energie-Kegel nach achtern
+    const M = this.cos.muzzles, rx = Math.cos(st.heading), rz = -Math.sin(st.heading);
+    for (let i = 0; i < M.length; i++) {
+      const m = M[i];
+      m.getWorldPosition(_v);
+      const sd = this.sides[i] ?? muzzleSide(m.position.x);
+      const pulse = 0.5 + 0.5 * Math.sin(t * AAA_FX.jetHz * 6.283 + i * 1.7) * (0.75 + 0.25 * Math.sin(t * 13.1 + i));
+      const me = this.muzzleE[i];
+      if (me) me.e.haloK = me.haloK * (0.8 + 0.75 * pulse);
+      const len = jetLen(pulse) * X.jet;
+      // Richtung: nach außen, nach achtern, etwas steigend (Bug: steigend, der Fahrtwind biegt nach achtern)
+      let dx: number, dy: number, dz: number;
+      if (sd) { dx = rx * sd * 0.55 - fx * 0.75; dy = 0.28; dz = rz * sd * 0.55 - fz * 0.75; } else { dx = fx * 0.3; dy = 0.75; dz = fz * 0.3; }
+      const dl = Math.hypot(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl;
+      // zwei Breitenachsen: waagrecht quer und senkrecht dazu
+      let ax = -dz, az = dx;
+      const al = Math.hypot(ax, az) || 1; ax /= al; az /= al;
+      const bx = dy * az, by = dz * ax - dx * az, bz = -dy * ax;
+      const back = Math.min(1.2, sp * 0.06) * len, k = (1.05 + 0.65 * pulse) * kk;
+      const ox = _v.x + dx * 0.12, oy = _v.y + dy * 0.12, oz = _v.z + dz * 0.12;
+      const jbx = -fx * back + awx * 0.02, jbz = -fz * back + awz * 0.02;
+      const sd0 = (i * 0.379) % 1;
+      if (X.jaw) {
+        // Drachenmaul: Ober- und Unterkiefer gespreizt, die Zunge dazwischen
+        const o2 = 0.36, ux2 = dx + bx * o2, uy2 = dy + by * o2, uz2 = dz + bz * o2, lx = dx - bx * o2, ly = dy - by * o2, lz = dz - bz * o2;
+        const l1 = Math.hypot(ux2, uy2, uz2), l2 = Math.hypot(lx, ly, lz);
+        ux = ax; uy = 0; uz = az;
+        set(ox, oy, oz, AAA_FX.jetW[0] * 1.1, AAA_FX.jetW[0] * 0.7, ux2 / l1, uy2 / l1, uz2 / l1, len * 0.85, jbx, 0.1 * len, jbz, pal, k, sd0, false, 0.22);
+        set(ox, oy, oz, AAA_FX.jetW[0] * 1.1, AAA_FX.jetW[0] * 0.7, lx / l2, ly / l2, lz / l2, len * 0.8, jbx, 0.1 * len, jbz, pal, k, (sd0 + 0.5) % 1, false, 0.22);
+        ux = bx; uy = by; uz = bz;
+        set(ox, oy, oz, AAA_FX.jetW[0] * 0.7, AAA_FX.jetW[1] * 0.6, dx, dy, dz, len * 1.15, jbx, 0.12 * len, jbz, pal, k * 1.2, (sd0 + 0.25) % 1, false, 0.22);
+      } else {
+        ux = ax; uy = 0; uz = az;
+        set(ox, oy, oz, AAA_FX.jetW[0], AAA_FX.jetW[1], dx, dy, dz, len, jbx, 0.12 * len, jbz, pal, k, sd0, false, 0.22);
+        ux = bx; uy = by; uz = bz;
+        set(ox, oy, oz, AAA_FX.jetW[0], AAA_FX.jetW[1], dx, dy, dz, len * 0.92, jbx, 0.12 * len, jbz, pal, k, (sd0 + 0.5) % 1, false, 0.22);
+      }
+    }
+    // ---- Sturmkrone: Blitze von Rohr zu Rohr
+    if (this.def.kind === 'arc' && M.length > 1) {
+      this.cArcT -= dt;
+      if (this.cArcT <= 0) {
+        this.cArcT = AAA_FX.cannonArc[0] + (AAA_FX.cannonArc[1] - AAA_FX.cannonArc[0]) * this.r01();
+        cannonPairs(this.sides, _pairs);
+        if (_pairs.length) {
+          const p = ((this.r01() * (_pairs.length >> 1)) | 0) * 2, a = M[_pairs[p]], b = M[_pairs[p + 1]];
+          if (a && b) {
+            a.getWorldPosition(_v); b.getWorldPosition(_w);
+            const seed = (this.rnd = (this.rnd * 1103515245 + 12345) & 0x7fffffff);
+            const np = arcPath(_v.x, _v.y + 0.1, _v.z, _w.x, _w.y + 0.1, _w.z, seed, 8, _mini);
+            V.bolts.bolt(_mini, np, 0.2, 0.13, VFX_PAL.storm, 1.5 * lvl * day, seed, 1);
+            this.strike = Math.max(this.strike, 0.5);
+          }
+        }
+      }
+    }
+    // ---- Königsglut: Kronen-Auren an den Mastspitzen, Gold-Glühwürmchen
+    const T = this.cos.tips;
+    if (X.crown && T.length > 1) {
+      for (let m = 0; m + 1 < T.length; m++) {
+        T[m].getWorldPosition(_v);
+        for (let j = 0; j < AAA_FX.crown; j++) {
+          const a = t * 0.7 + (j * 6.283) / AAA_FX.crown + m, ca = Math.cos(a), sa = Math.sin(a), r = AAA_FX.crownR;
+          const dl = Math.hypot(ca * 0.3, 1, sa * 0.3);
+          ux = -sa; uy = 0; uz = ca;
+          set(_v.x + ca * r, _v.y + 0.05, _v.z + sa * r, 0.42, 0.06, (ca * 0.3) / dl, 1 / dl, (sa * 0.3) / dl, 1.05 + 0.25 * Math.sin(t * 3 + j), 0, 0, 0,
+            pal, 1.5 * kk, ((m * 5 + j) * 0.137) % 1, false, 0.08);
+        }
+      }
+    }
+    if (this.def.kind === 'embers' && T.length) {
+      this.ffAcc += dt * AAA_FX.fireflies * lvl;
+      while (this.ffAcc >= 1) {
+        this.ffAcc -= 1;
+        const o = T[Math.min(T.length - 1, (this.r01() * T.length) | 0)];
+        o.getWorldPosition(_v);
+        const y = _v.y - 2 - this.r01() * Math.max(2, _v.y - 6);
+        h.spark(_v.x + (this.r01() - 0.5) * 7, y, _v.z + (this.r01() - 0.5) * 9, (this.r01() - 0.5) * 0.5 + h.windX * 0.05, (this.r01() - 0.5) * 0.3,
+          (this.r01() - 0.5) * 0.5 + h.windZ * 0.05, 2.2 + this.r01() * 1.6, this.coreCol, 1, 0.02);
+      }
+    }
+    // ---- Bugwelle (Höllenfeuer) und Kielwasser (Geisterfeuer) als Flipbooks
+    const fb = flipbooks(), bw = this.cos.bowWave;
+    if (fb.ready && bw && sp > SHIP_FX.bowMin) {
+      bw.getWorldPosition(_w);
+      const ck = lvl * day;
+      if (this.def.kind === 'flame' && !this.def.mist && !this.def.smoke) {
+        this.bowFireAcc += dt * AAA_FX.bowFire * Math.min(1.6, sp / 10) * lvl;
+        while (this.bowFireAcc >= 1) {
+          this.bowFireAcc -= 1;
+          const side = this.r01() < 0.5 ? -1 : 1;
+          fb.spawn('fire_roar', _w.x + fz * side * 0.8, _w.y - 0.2, _w.z - fx * side * 0.8, fz * side * 2 - fx * 0.8, 1.2, -fx * side * 2 - fz * 0.8,
+            1.6 + this.r01() * 0.8, ck, ck, ck, 0.55, 0.6, this.fopt('add', 1.4, 1.2, 1.2, 0, -1, pal, 1.3, 1));
+        }
+      }
+      if (this.def.mist) {
+        this.wakeAcc += dt * AAA_FX.wake * Math.min(1.5, sp / 8) * lvl;
+        const L = st.len ?? 30;
+        while (this.wakeAcc >= 1) {
+          this.wakeAcc -= 1;
+          const side = (this.r01() - 0.5) * 2;
+          fb.spawn('ghost_wisp', _w.x - fx * L * 0.95 + fz * side * 2.5, Math.max(0.2, _w.y - 0.6), _w.z - fz * L * 0.95 - fx * side * 2.5, -fx * 1.5, 0.25, -fz * 1.5,
+            2.6 + this.r01() * 1.4, ck * 0.9, ck * 0.9, ck * 0.9, 1.8 + this.r01(), 0, this.fopt('add', 1.8, 0.2, 0.5, (this.r01() - 0.5) * 0.4, -1, pal, 1, 0.9));
+        }
+      }
+    }
+  }
+
+  /** 4.9.8c-11/12: 3D-Feuerball (Glut-Schockwelle), Funkenstoß und Rauch-Druckwelle eines Schusses (Flipbooks; ohne Atlas still) */
   private flipShot(x: number, y: number, z: number, dx: number, dz: number) {
     const fb = flipbooks(), h = host;
     if (!fb.ready || !h) return;
-    const F = this.flip, o = this.fo, day = 1 + 0.9 * (1 - Math.min(1, h.night)), lvl = this.level;
-    const bc = F.ballCol, sc = F.sparkCol, k = lvl * day;
-    o.blend = 'add'; o.grow = 2.1; o.lift = 1.2; o.drag = 3.2; o.spin = 0; o.frame = -1;
-    fb.spawn(F.ball, x + dx * 0.4, y, z + dz * 0.4, dx * 9 - this.drift.x * 0.3, 0.6, dz * 9 - this.drift.z * 0.3, 1.7, bc[0] * k, bc[1] * k, bc[2] * k, 0.42, 0.4, o);
-    o.grow = 1.6; o.lift = 0.4; o.drag = 2.4; o.frame = 0;
-    fb.spawn(F.spark, x + dx * 0.8, y, z + dz * 0.8, dx * 5, 0.3, dz * 5, 2.6, sc[0] * k, sc[1] * k, sc[2] * k, 0.6, 0, o);
+    const F = this.flip, night = Math.min(1, h.night), lvl = this.level, k = lvl * (1 + 0.6 * (1 - night)), sl = 0.42 + 0.58 * (1 - night);
+    const pal = VFX_PAL[F.pal], spal = VFX_PAL[F.smokePal];
+    fb.spawn(F.ball, x + dx * 0.6, y, z + dz * 0.6, dx * 7 - this.drift.x * 0.3, 0.5, dz * 7 - this.drift.z * 0.3, 3.4, k, k, k, 0.7, 0,
+      this.fopt('add', 1.7, 1.1, 3.2, 0, 0, pal, 1.6, 1));
+    fb.spawn(F.spark, x + dx * 1.1, y, z + dz * 1.1, dx * 4, 0.3, dz * 4, 2.6, k, k, k, 0.55, 0, this.fopt('add', 1.9, 0.4, 2.4, 0, 0, VFX_PAL[F.sparkPal], 1.4, 1));
+    // Rauch-Druckwelle: ein Ring aus Ballen läuft quer zur Schussrichtung auseinander, dazu die Wolke nach vorn
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * 6.283, ca = Math.cos(a), sa = Math.sin(a), v = 3.2 + this.r01() * 1.2;
+      const vx = -dz * ca * v + dx * 1.5, vy = sa * v * 0.6 + 0.3, vz = dx * ca * v + dz * 1.5;
+      fb.spawn('smoke_plume', x + dx * 1.2, y + 0.1, z + dz * 1.2, vx, vy, vz, 1.3, sl, sl, sl, 1.8 + this.r01() * 0.6, 0,
+        this.fopt('dark', 2.6, 0.35, 2.2, (this.r01() - 0.5) * 0.6, -1, spal, 0, 0.8 * lvl));
+    }
     for (let i = 0; i < 3; i++) {
-      const d = FLIP_FX.smokeDark * 1.15 * lvl, v = 2.5 + i * 1.6 + this.r01();
-      o.blend = 'dark'; o.grow = 3.2; o.lift = 0.45; o.drag = 1.1; o.spin = (this.r01() - 0.5) * 0.5; o.frame = -1;
-      fb.spawn('smoke_plume', x + dx * (0.8 + i * 0.6), y + 0.1, z + dz * (0.8 + i * 0.6), dx * v, 0.35 + this.r01() * 0.3, dz * v, 1.5 + i * 0.35, d, d, d, 2.4 + this.r01(), 0, o);
+      const v = 2.5 + i * 1.6 + this.r01();
+      fb.spawn('smoke_plume', x + dx * (0.8 + i * 0.6), y + 0.1, z + dz * (0.8 + i * 0.6), dx * v, 0.35 + this.r01() * 0.3, dz * v, 1.6 + i * 0.4, sl, sl, sl, 2.4 + this.r01(), 0,
+        this.fopt('dark', 3.2, 0.45, 1.1, (this.r01() - 0.5) * 0.5, -1, spal, 0, 0.9 * lvl));
     }
   }
 
@@ -904,7 +1202,9 @@ export class ShipFxRig implements GlowWriter {
         k.seed = (k.seed + 1) | 0;
         const a = k.a * 3, b = k.b * 3, A = this.ap;
         k.np = arcPath(A[a], A[a + 1], A[a + 2], A[b], A[b + 1], A[b + 2], k.seed, SHIP_FX.arcSegs, k.pts);
-        host?.arc(k.pts, k.np, SHIP_FX.arcWidth * (1 + Math.min(3, this.arcDist / 120)), SHIP_FX.arcJitterS * 1.3, this.fxCol, !lite);
+        // 4.9.8c-12: dicke 3D-Blitze mit Nebenästen (`VfxLightningArcShader`) statt Blitz-Gliedern
+        aaaVfx().bolts.bolt(k.pts, k.np, SHIP_FX.arcWidth * 0.62 * (1 + Math.min(3, this.arcDist / 120)), SHIP_FX.arcJitterS * 1.3, VFX_PAL.storm,
+          1.6 * this.level, k.seed, lite ? 1 : 2);
       }
       const P = k.pts;
       for (let s = 0; s + 1 < k.np; s++) litLen += Math.hypot(P[s * 3 + 3] - P[s * 3], P[s * 3 + 4] - P[s * 3 + 1], P[s * 3 + 5] - P[s * 3 + 2]);
@@ -1038,7 +1338,7 @@ export class ShipFxRig implements GlowWriter {
         this.microT = 0.08 + 0.12 * hash01(this.rnd, n);
         const sIdx = this.rnd & 1, i = (this.rnd >> 1) % (n - 1), a = (sIdx * n + i) * 3, b = a + 3;
         const np = arcPath(rp[a], rp[a + 1] + 0.05, rp[a + 2], rp[b], rp[b + 1] + 0.05, rp[b + 2], this.rnd, 6, _mini);
-        host.arc(_mini, np, 0.08, 0.09, this.fxCol, false);
+        aaaVfx().bolts.bolt(_mini, np, 0.1, 0.09, VFX_PAL.storm, 1.2 * this.level, this.rnd, 0);
       }
     }
   }
@@ -1081,7 +1381,7 @@ export class ShipFxRig implements GlowWriter {
     const ang = hash01(this.rnd, 1) * 6.283, up = 1.2 + 1.4 * hash01(this.rnd, 2), side = 0.35 + 0.7 * hash01(this.rnd, 3);
     const ex = _v.x + Math.sin(ang) * side, ey = _v.y + up, ez = _v.z + Math.cos(ang) * side;
     const np = arcPath(_v.x, _v.y + 0.15, _v.z, ex, ey, ez, this.rnd, 6, _mini);
-    host.arc(_mini, np, 0.11, 0.1, this.fxCol, api.quality >= 1);
+    aaaVfx().bolts.bolt(_mini, np, 0.14, 0.1, VFX_PAL.storm, 1.4 * this.level, this.rnd, api.quality >= 1 ? 1 : 0);
     host.spark(ex, ey, ez, 0, 0.6, 0, 0.4, this.white, 3, 5);
   }
 
@@ -1139,6 +1439,7 @@ export class ShipFxRig implements GlowWriter {
     return {
       armed: this.armed, emitters: this.emitters.length, links: this.links.length, level: this.level, arcDist: this.arcDist, loop: !!this.loop, doused: this.doused,
       flames: c.flames, halos: c.halos, balls: c.balls, edges: c.edges, rails: c.rails, fired: c.fired, trophy: !!this.trophyObj,
+      muzzles: this.cos.muzzles.length, ribbonsPool: aaaVfx().ribbons.stats.last, boltsPool: aaaVfx().bolts.stats.alive,
     };
   }
 }

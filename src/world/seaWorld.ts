@@ -199,6 +199,7 @@ import { MARINE_SERVICE_STANDING } from '../raid/raidRules';
 import { SmokeSystem, type PuffOpts } from './smoke';
 import { setShipFxHost } from '../entities/ship/shipEffects';
 import { flipbooks } from '../render/vfxFlipbookPool';
+import { aaaVfx } from '../vfx/aaaVfxPools';
 import { setElementPool, setElementSmoke } from '../faji/elementFx';
 import { distToSegment, wrapAngle } from '../core/mathUtil';
 import { DebrisSystem } from './debris';
@@ -1003,6 +1004,8 @@ export class SeaWorld {
     this.cataclysmFx.setCamera(this.camera);
     // 4.9.8c-11: globaler Flipbook-Pool (zwei Netze; der Atlas lädt erst beim ersten Ausstoß)
     flipbooks().attach(this.scene);
+    // 4.9.8c-12: Erosions-Bänder und 3D-Blitze (zwei Netze, vorgewärmt über Mini-Stellvertreter)
+    aaaVfx().attach(this.scene);
     this.vfx = new AnimeVfxForge(this.cataclysmFx);
     this.cataclysm = this.makeCataclysm();
     // Meereswerte für die Fahrphysik im Titelbild: ohne Sturmschaden an den Segeln (dort reißt nichts), ein Objekt für alle Schritte
@@ -8667,6 +8670,7 @@ export class SeaWorld {
       const hs = this.hitstop;
       const gameK = this.cine.active ? this.cine.timeScale : hs.freeze > 0 ? 0 : hs.t > 0 ? hs.scale : 1;
       flipbooks().update(frameDt * gameK, cam);
+      aaaVfx().update(frameDt * gameK, cam, this.smoke.wind.x, this.smoke.wind.z, this.ship ? Math.max(0, this.ship.speed) : 0);
       this.cataclysm.update(frameDt * gameK, frameDt);
     }
     this.stormGradeFrame(frameDt, inMenu);

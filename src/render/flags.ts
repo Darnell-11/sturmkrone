@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, type Material, type Mesh, type WebGLProgramParametersWithUniforms } from 'three';
+import { BufferAttribute, BufferGeometry, Color, type Material, type Mesh, type WebGLProgramParametersWithUniforms } from 'three';
 import { windShared } from './wind';
 import { clamp01 } from '../core/mathUtil';
 
@@ -78,9 +78,11 @@ export interface SailUniforms {
   uDmg: { value: number };
   /** 4.9.8c-9: Leuchten der Goldstickerei (Stufe-5-Segel: Wappen und Borte strahlen über die Bloom-Schwelle; 0 = aus, gleiches Programm) */
   uGlow: { value: number };
+  /** 4.9.8c-12: Glühen der Unterkante von unten (Schiffs-Effekt, lineare HDR-Farbe; Schwarz = aus, gleiches Programm) */
+  uHem: { value: Color };
 }
 export function makeSailUniforms(sw: number, sh: number, ph: number, glow = 0): SailUniforms {
-  return { uRip: { value: 0 }, uGust: { value: 0.5 }, uAmp: { value: 0.1 }, uPh: { value: ph }, uSw: { value: sw }, uSh: { value: sh }, uDmg: { value: 0 }, uGlow: { value: glow } };
+  return { uRip: { value: 0 }, uGust: { value: 0.5 }, uAmp: { value: 0.1 }, uPh: { value: ph }, uSw: { value: sw }, uSh: { value: sh }, uDmg: { value: 0 }, uGlow: { value: glow }, uHem: { value: new Color(0, 0, 0) } };
 }
 /** 4.9.8c-9: Goldleuchten der Stufe-5-Segel (Faktor auf die Tuchfarbe, nur wo das Tuch golden ist) */
 export const SAIL_GOLD_GLOW = 1.6;
@@ -132,7 +134,7 @@ export function sailMaterial<T extends Material>(m: T, u: SailUniforms): T {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 vSailP;
-        uniform float uDmg; uniform float uPh; uniform float uGlow;
+        uniform float uDmg; uniform float uPh; uniform float uGlow; uniform vec3 uHem; uniform float uSh;
         float skSH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         float skSN(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -168,9 +170,16 @@ export function sailMaterial<T extends Material>(m: T, u: SailUniforms): T {
           float skGold = clamp((diffuseColor.r - diffuseColor.b) * 3.2 - 0.35, 0.0, 1.0) * clamp(diffuseColor.r * 2.4 - 0.55, 0.0, 1.0);
           outgoingLight += diffuseColor.rgb * skGold * uGlow * (1.0 - 0.6 * uDmg);
         }
+        // 4.9.8c-12: die Unterkante glüht von unten (Flammenvorhang darunter) – nur das untere Drittel, nie das ganze Tuch einfärben;
+        // gerefft rollt das Band mit dem Tuch zur Rah (kompaktes Glimmen)
+        if (uHem.r + uHem.g + uHem.b > 0.001) {
+          float skEy = clamp(0.5 - vSailP.y / max(uSh, 0.01), 0.0, 1.0);
+          float skHem = smoothstep(0.6, 1.0, skEy);
+          outgoingLight += uHem * (skHem * skHem) * (0.35 + 0.65 * diffuseColor.a) * (1.0 - 0.5 * uDmg);
+        }
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|sail4';
+  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|sail5';
   m.needsUpdate = true;
   return m;
 }
