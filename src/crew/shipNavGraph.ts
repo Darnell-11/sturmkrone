@@ -146,6 +146,11 @@ export class ShipNavGraph {
   readonly adj: NavEdge[][] = [];
   /** Kennungen der Lecks → Knoten */
   readonly breachNode = new Map<number, number>();
+  /**
+   * 5.0a-4: Tau-Zone je Belegnagel-Platz (Knoten → 1 Achterdeck-Klampen/Besan-Schoten, 2 Nagelbänke an den Wanten, 3 Bug-Klampen/Vorleinen,
+   * 4 Mastfuß-Fallen – höchstens EIN Platz je Mast)
+   */
+  readonly ropeZone = new Map<number, 1 | 2 | 3 | 4>();
   private readonly dist: Float64Array;
   private readonly prev: Int32Array;
   private readonly done: Uint8Array;
@@ -332,7 +337,21 @@ export class ShipNavGraph {
       const i = post(b.x * 0.62, b.z, 3, 'breach', b.id, b.x > 0 ? Math.PI / 2 : -Math.PI / 2);
       if (i >= 0) this.breachNode.set(b.id, i);
     }
-    for (const mz of P.masts) for (const side of [-1, 1]) post(side * 0.95, mz + 0.9, 0, 'pins', side, side > 0 ? -Math.PI / 2 : Math.PI / 2, 0);
+    // 5.0a-4: Belegnägel in vier Tau-Zonen statt zweier Plätze je Mastfuß (dort drängten sich die Matrosen); Blick genau auf Tau bzw. Nagel
+    const pin = (i: number, rz: 1 | 2 | 3 | 4) => { if (i >= 0) this.ropeZone.set(i, rz); };
+    const railX = (z: number) => p.halfWidth(z) * 0.85 - NAV.r - 0.12;
+    const out = (side: number) => (side > 0 ? Math.PI / 2 : -Math.PI / 2);
+    // 4 · Mastfuß: je Mast ein Platz (Seite wechselt von Mast zu Mast), Blick zum Mast
+    P.masts.forEach((mz, k) => { const side = k % 2 ? -1 : 1; pin(post(side * 0.95, mz + 0.9, 0, 'pins', side, side > 0 ? -Math.PI / 2 : Math.PI / 2, 0), 4); });
+    // 2 · Nagelbänke an den Wanten: je Mast beide Seiten an der Bordwand, Blick nach außen auf die Nagelbank
+    for (const mz of P.masts) for (const side of [-1, 1]) { const z = mz - 0.7; pin(post(side * railX(z), z, 0, 'pins', side, out(side), 0), 2); }
+    // 1 · Achterdeck: Klampen und Besan-Schoten an beiden Seiten
+    for (const side of [-1, 1]) { const z = q.z0 + (q.z1 - q.z0) * 0.3; pin(post(side * railX(z), z, 1, 'pins', side, out(side)), 1); }
+    // 3 · Bug: Klampen und Vorleinen an beiden Seiten (auf der Back, ohne Back am Bug des Hauptdecks)
+    for (const side of [-1, 1]) {
+      const z = f ? f.z0 + 0.9 : mainZ1 - 0.5;
+      pin(post(side * railX(z) * 0.9, z, 0, 'pins', side, out(side) * 0.6, f ? f.top : 0), 3);
+    }
     if (P.launchZ !== null) for (const side of [-1, 1]) post(side * (p.halfWidth(P.launchZ) * 0.55), P.launchZ, 0, 'launch', side, side > 0 ? -Math.PI / 2 : Math.PI / 2, 0);
     if (P.capstanZ !== null) post(0.9, P.capstanZ + 0.4, 0, 'capstan', 0, -Math.PI / 2, 0);
     post((q.doorHalf ?? 0.6) + 0.55, q.z1 + 0.55, 0, 'cabinGuard', 0, 0, 0);
@@ -403,6 +422,9 @@ export class ShipNavGraph {
     for (const n of nodes) adj.push(this.adj[n.key].filter((e) => map[e.to] >= 0).map((e) => ({ to: map[e.to], len: e.len, stair: e.stair, lane: e.lane })));
     for (const n of nodes) n.key = map[n.key];
     for (const [id, k] of [...this.breachNode]) { if (map[k] >= 0) this.breachNode.set(id, map[k]); else this.breachNode.delete(id); }
+    const rz = [...this.ropeZone];
+    this.ropeZone.clear();
+    for (const [k, z] of rz) if (map[k] >= 0) this.ropeZone.set(map[k], z);
     this.nodes.length = 0; this.nodes.push(...nodes);
     this.adj.length = 0; this.adj.push(...adj);
   }

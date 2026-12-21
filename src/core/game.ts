@@ -2,6 +2,7 @@ import { EVO_QA, SHIP_QA } from '../data/shipEvoLook';
 import { ANKER_NPC } from '../data/ankerIsland';
 import { DamageHud } from '../ui/damageHud';
 import { HULL_DAMAGE } from '../data/hullDamage';
+import { SEA_WEAR } from '../naval/seaWear';
 import { armHeroWeapons, armPlayerHeroWeapon } from '../entities/character/heroWeapons';
 import { TargetFrame } from '../ui/targetFrame';
 import { MmoClient, type PartyWarn, type PendingInvite } from '../net/mmoClient';
@@ -4273,9 +4274,12 @@ export class Game {
     if (!aboard) { this.hud.setCrewOrders(null); return; }
     const b = this.input.getKeyBindings();
     const pad = this.input.lastDevice === 'gamepad';
+    const hd = this.world.ship.hullDamage, lock = this.world.ship.wear.locked ? this.world.ship.wear.lockLeft : 0;
     this.hud.setCrewOrders({
-      views: this.crewCmd.stationViews(), free: this.crewCmd.freeHands(), preset: this.crewCmd.preset, lock: this.world.ship.wear.locked ? this.world.ship.wear.lockLeft : 0,
+      views: this.crewCmd.stationViews(), free: this.crewCmd.freeHands(), hands: this.crewCmd.crew.sailors.length, preset: this.crewCmd.preset, lock,
       keys: CREW_ORDERS.map((o) => (pad ? '' : this.input.keyLabel(b[CREW_ORDER_ACTIONS[o.id]][0] ?? ''))),
+      // 5.0a-4: Zahlen der Hinweis-Karten (Eimer-Liter je Bilge, offene Lecks, Feld-Reparatur)
+      ctx: { lock, bucketL: HULL_DAMAGE.cycleL, volumeL: hd.volumeL, openLeaks: hd.openCount(), fieldHull: SEA_WEAR.fieldHull, fieldSail: SEA_WEAR.fieldSail },
     });
   }
 

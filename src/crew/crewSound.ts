@@ -5,7 +5,7 @@ import { bank } from '../audio/AudioSampleBank';
 import type { CrewOrder } from './crewData';
 
 /** Zähler für Tests und die Prüfrunde */
-export const crewSoundStats = { whistles: 0, shouts: 0, horns: 0, seals: 0, knocks: 0, cheers: 0, splashes: 0, ropes: 0, rams: 0, fuses: 0 };
+export const crewSoundStats = { whistles: 0, shouts: 0, horns: 0, seals: 0, knocks: 0, cheers: 0, splashes: 0, ropes: 0, rams: 0, fuses: 0, clangs: 0, thuds: 0 };
 
 function out(): { ctx: AudioContext; dest: AudioNode } | null {
   const ctx = bank.ctx, bus = bank.bus;
@@ -252,4 +252,54 @@ export function crewFuse(vol = 0.14) {
   g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t0 + d);
   src.connect(hp).connect(g).connect(dest);
   src.start(t0, Math.random() * 0.3); src.stop(t0 + d + 0.02);
+}
+
+/**
+ * 5.0a-4 · Klingen-Klirren beim Enterkampf: drei unharmonische Metall-Teiltöne mit schnellem Abklingen und ein kurzer Rausch-Biss
+ * (rein prozedural, keine Datei, kein Kontingent).
+ */
+export function crewClang(vol = 0.2) {
+  const o = out();
+  crewSoundStats.clangs++;
+  if (!o || vol < 0.004) return;
+  const { ctx, dest } = o;
+  const t0 = ctx.currentTime + 0.004, f = 1900 + Math.random() * 700;
+  for (const [k, d] of [[1, 0.32], [2.76, 0.18], [5.4, 0.09]] as const) {
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = 'sine'; osc.frequency.setValueAtTime(f * k, t0);
+    g.gain.setValueAtTime(vol / k, t0); g.gain.exponentialRampToValueAtTime(0.0008, t0 + d);
+    osc.connect(g).connect(dest);
+    osc.start(t0); osc.stop(t0 + d + 0.02);
+  }
+  const src = ctx.createBufferSource(), hp = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = noise(ctx);
+  hp.type = 'highpass'; hp.frequency.value = 3200;
+  g.gain.setValueAtTime(vol * 0.8, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.05);
+  src.connect(hp).connect(g).connect(dest);
+  src.start(t0, Math.random() * 0.3, 0.06);
+}
+
+/**
+ * 5.0a-4 · Dumpfer Schlag von Planke oder Enterhaken auf der feindlichen Reling: tiefer Holz-Ton mit Rausch-Anteil; `heavy` = Planke,
+ * sonst Haken und Leiter (heller, mit Eisen-Klick).
+ */
+export function crewThud(vol = 0.3, heavy = true) {
+  const o = out();
+  crewSoundStats.thuds++;
+  if (!o || vol < 0.004) return;
+  const { ctx, dest } = o;
+  const t0 = ctx.currentTime + 0.005;
+  const osc = ctx.createOscillator(), g = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(heavy ? 140 : 260, t0); osc.frequency.exponentialRampToValueAtTime(heavy ? 52 : 110, t0 + 0.16);
+  g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + (heavy ? 0.32 : 0.18));
+  osc.connect(g).connect(dest);
+  osc.start(t0); osc.stop(t0 + 0.35);
+  const src = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), gn = ctx.createGain();
+  src.buffer = noise(ctx);
+  lp.type = 'lowpass'; lp.frequency.value = heavy ? 900 : 2600;
+  gn.gain.setValueAtTime(vol * 0.7, t0); gn.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+  src.connect(lp).connect(gn).connect(dest);
+  src.start(t0, Math.random() * 0.3, 0.16);
+  if (!heavy) crewClang(vol * 0.35);
 }

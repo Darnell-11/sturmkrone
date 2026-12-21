@@ -8,7 +8,7 @@
 //   F2 Lecks    Planke und Hammer aus der Kiste, ins Unterdeck, quer zum Leck mit Blick zur Bordwand, Klopf-Takt mit Spänen und Funken; ohne
 //               Leck und mit Schaden Rundgang mit gelegentlichem Klopfen, sonst Warten mit dem Werkzeug an der Kiste
 //   F3 Eimer    Kette in sechs Schritten (rechte Gasse hinunter, am Wasser knien und schöpfen, hinauf, freie Reling, strikt außenbords werfen,
-//               zurück); jeder Wurf nimmt genau 100 L; ohne Wasser warten mit leerem Eimer – nie in die Luft schöpfen
+//               zurück); jeder Wurf nimmt genau 120 L (5.0a-4); ohne Wasser warten mit leerem Eimer – nie in die Luft schöpfen
 //   F4 Segel    an Belegnägeln: Hand über Hand holen (Knochen-Zielführung, keine Morph-Ziele), sonst Tauwerk aufschießen, Tuch flicken
 //   F5 Entern   Entermesser, Blick und Klinge folgen dem nächsten Feindschiff; ohne Feind wachsamer Gang an der Reling
 // Bewegung: Geh-Takt exakt aus dem Tempo (kein Gleiten), gedämpfte Drehung, Blick 2,6 m voraus, Überblenden 0,22 – 0,30 s, Gassen ±0,25 – 0,28 m
@@ -46,7 +46,11 @@ import { deckContext, emptySense, laneOffset, stationActivity, type DeckContext,
 import { CrewShadows, CREW_SHADOW } from './crewShadows';
 import type { CrewCommand, CrewEvent } from './crewCommand';
 import type { Officer, Sailor } from './crewTypes';
-import { crewFuse, crewHorn, crewKnock, crewRam, crewRope, crewShout, crewSplash, crewWhistle } from './crewSound';
+import { crewClang, crewFuse, crewHorn, crewKnock, crewRam, crewRope, crewShout, crewSplash, crewThud, crewWhistle } from './crewSound';
+import type { Enemy } from '../entities/enemy';
+import { BOARD_X, boardRole, boardSide, crewHitCap, crewHitDamage, polyAt, polyLength, spacingClear, type P3 } from './crewBoarding';
+import { AVOID, avoidLateral, makeWay } from './crewAvoid';
+import { dutyContext, dutyStep, type DutyContext, type DutyGesture } from './crewOfficerDuty';
 
 export interface CrewDeckHost {
   scene: Scene;
@@ -77,7 +81,37 @@ export interface CrewDeckHost {
   captainArchetype(): keyof typeof RAIL_ARCHETYPES;
   /** Stufe der Spielfigur (Stärke der Reling-Effekte) */
   level(): number;
+  /**
+   * 5.0a-4: laufendes Entern aus dem echten Enter-System (`DockingSystem`-Sitzung, ausgelegte Brücken, Feindschiff, Deck); false = keins.
+   * Die Crew liest Seite und Brücken nur hier – nie aus der Nähe anderer Feindschiffe.
+   */
+  boarding(out: CrewBoardView): boolean;
+  /** Weltlage beider Enden einer ausgelegten Brücke (a = Anfang, b = Ende wie in `BridgeDef`); false = nicht (mehr) da */
+  bridgeEnds(id: string, out: { ax: number; ay: number; az: number; bx: number; by: number; bz: number }): boolean;
+  /** Verteidiger auf dem Feinddeck (lebend) */
+  boardFoes(out: Enemy[]): number;
+  /** Hieb eines Crew-Mitglieds auf einen Verteidiger (läuft über die Schadensregel der Verbündeten) */
+  boardHit(e: Enemy, dmg: number, dirX: number, dirZ: number): void;
+  /** Schiffsarzt auf dem Feinddeck: Heilung der Spielfigur (Anteil des Lebens) */
+  healPlayer(k: number): void;
 }
+
+/** 5.0a-4: Lage des Enterns, wie sie das Enter-System meldet (vorab angelegt, je Takt gefüllt) */
+export interface CrewBoardView {
+  phase: string;
+  prey: EnemyShip | null;
+  preyDeck: DeckGround | null;
+  /** Sieg oder Rückzug: alle zurück an Bord */
+  done: boolean;
+  n: number;
+  ids: string[];
+  kinds: ('plank' | 'ladder')[];
+  /** Anfang `a` der Brücke liegt am eigenen Schiff */
+  ownA: boolean[];
+  /** ausgefahren und begehbar */
+  ok: boolean[];
+}
+export function emptyBoardView(): CrewBoardView { return { phase: '', prey: null, preyDeck: null, done: false, n: 0, ids: [], kinds: [], ownA: [], ok: [] }; }
 
 type Task = 'post' | 'repair' | 'bucket' | 'patrol' | 'rail' | 'below';
 type Mode = 'walk' | 'work' | 'wait' | 'gone';
@@ -160,6 +194,18 @@ interface Agent {
   /** im Netz nicht mehr gebraucht (verdrängt, abgemustert): zur Luke und verschwinden */
   leaving: boolean;
   seen: boolean;
+  /** 5.0a-4 · Offiziers-Dienst: Halt der Runde, Zeit am Halt, Lage der Runde, Geste und ihr Takt, Werkzeug */
+  duty: number; dutyT: number; dutyCtx: DutyContext | ''; dutySeq: number; dutySeen: number;
+  gesture: DutyGesture; gestT: number; dutyTool: ToolId | null;
+  /** 5.0a-4 · Entern: 0 nein, 1 zum Zugang, 2 hinüber, 3 Feinddeck, 4 zurück */
+  bm: number; bi: number; bu: number; bT: number;
+  /** Weltlage auf der Brücke (und vorige für die Darstellung), Feinddeck-Lage im Schiffsraum des Feindes */
+  bx: number; by: number; bz: number; pbx: number; pby: number; pbz: number; byaw: number; pbyaw: number;
+  ex: number; ez: number; ey: number; pex: number; pez: number; pey: number; eyaw: number; peyaw: number;
+  eNode: number; ePath: number[]; epi: number; ePlanT: number;
+  foeE: Enemy | null; strikeT: number; strikeDue: number; healT: number; climbT: number;
+  /** 5.0a-4 · Bewegungsabläufe: Zusatz-Neigung des Oberkörpers (Zug, Bücken), Drehimpuls beim Hammerschlag, Phase am Leck und Schläge */
+  poseP: number; twist: number; repPh: number; repT: number; blows: number; haulPh: number;
 }
 
 /** Arbeits-Clip je Platz (Offiziere und Freiwache) */
@@ -236,6 +282,18 @@ const _q = new Quaternion(), _qInv = new Quaternion(), _q2 = new Quaternion(), _
 const _axisX = new Vector3(1, 0, 0), _axisY = new Vector3(0, 1, 0);
 /** Mitte des Eimers unter dem Bügel (m, Modellraum des Gold-Master-Eimers) – wie beim Eimer der Spielfigur */
 const BUCKET_MID = -0.37;
+/** 5.0a-4: Rechenplätze und Hiebe des Enter-Trupps (Hero-Clips der Kampf-Kette, nur auf dem Feinddeck) */
+const _dl = { lx: 0, ly: 0, lz: 0 };
+const _bp: P3 = { x: 0, y: 0, z: 0 };
+const MELEE = ['Melee_1H_Attack_Slice_Diagonal', 'Melee_1H_Attack_Slice_Horizontal', 'Melee_1H_Attack_Stab'] as const;
+const MELEE_SET: ReadonlySet<string> = new Set(MELEE);
+const _cand: number[] = [];
+const _zc = [0, 0, 0, 0, 0];
+/** 5.0a-4: Segel holen (s): Zyklus, Zug-Abschnitt mit drei Zügen, Knoten; Neigung zurück beim Zug, vor beim Bücken (rad) */
+const HAUL_CHOREO = { cycle: 6.4, pull: 3.9, knot: 1.4, pulls: 3, lean: 0.16, bend: 0.22 } as const;
+/** 5.0a-4: Leck (s): Planke andrücken, prüfen */
+const REPAIR_CHOREO = { press: 0.9, check: 1.5 } as const;
+const _av = { x: 0, z: 0 };
 
 // ---------- Werkzeuge: geteilte Netze, Materialien aus den Gold-Master-Werkzeugen (kein neues Programm) ----------
 
@@ -273,6 +331,14 @@ export class CrewDeck {
     scoops: 0, throws: 0, bailedL: 0, airScoops: 0, volleys: 0, fuses: 0, recoils: 0, reloads: 0, phantomFire: 0, hauls: 0, ropes: 0,
     patrolKnocks: 0, aims: 0, laneLegs: 0, laneMax: 0, stairLaneMax: 0, haulIk: 0, aimIk: 0, shadows: 0, renderMs: 0, leanMax: 0,
     whistles: 0, context: 'ruhig' as DeckContext,
+    // 5.0a-4: Offiziers-Dienst (Gesten je Rolle), Entern (Seite, Überquerungen, Feinddeck, Treffer, Kapitäns-Schutz, Rückkehr, Sicherung)
+    duty: { kanonier: 0, zimmermann: 0, navigator: 0, enterer: 0, arzt: 0 } as Record<string, number>,
+    dutyMoves: 0, gestures: 0,
+    boardSide: 0, boardWrongSide: 0, boardGather: 0, boardCross: 0, boardArrive: 0, boardSnaps: 0, boardHits: 0, boardDmg: 0, capHolds: 0,
+    boardHeals: 0, boardBack: 0, boardHome: 0, boardRescued: 0, boardLost: 0, boardAway: 0, boardMinY: 99, climbIk: 0, stagings: 0,
+    boardLeadFirst: 0, boardOrderBad: 0, reinforce: 0, stayCarpenter: 0,
+    // 5.0a-4: Ausweichen (Bögen, Platzmachen), kleinster gemessener Abstand gehender Figuren, Tau-Zonen der Segel-Mannschaft, Bewegungsabläufe
+    avoids: 0, makeWays: 0, avoidMin: 99, slotMin: 99, pinZones: [0, 0, 0, 0] as number[], mastMax: 0, knots: 0, pulls: 0, presses: 0, blows: 0, brows: 0,
   };
   private graph: ShipNavGraph | null = null;
   private graphKey = '';
@@ -309,6 +375,26 @@ export class CrewDeck {
   private fuseT = 0;
   private clock = 0;
   private shadows: CrewShadows | null = null;
+  /** 5.0a-4: Enter-Lage (je Takt aus dem Enter-System), Zugangsknoten je Brücke, Netz des Feindschiffs, Verteidiger */
+  private readonly bv: CrewBoardView = emptyBoardView();
+  private boardOn = false;
+  private boardSeen = '';
+  private readonly bEntry: number[] = [];
+  private readonly bLead: boolean[] = [];
+  private eGraph: ShipNavGraph | null = null;
+  private eGraphKey = '';
+  private readonly eFoes: Enemy[] = [];
+  /** Kapitän: erwartetes Leben nach dem letzten Crew-Hieb – liegt es darunter, hat die Spielfigur getroffen */
+  private readonly capSeen = new Map<Enemy, number>();
+  private readonly capEngaged = new Set<Enemy>();
+  private readonly pts: P3[] = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+  private readonly ends = { ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0 };
+  private readonly aheadU: number[] = [];
+  private hasP = false;
+  private masts: number[] = [];
+
+  /** 5.0a-4: Figuren gerade nicht an Bord des eigenen Schiffs (auf einer Brücke oder dem Feinddeck) – das Einholen wartet auf sie */
+  get away(): number { let n = 0; for (const a of this.agents) if (a.bm >= 2) n++; return n; }
 
   constructor(private readonly host: CrewDeckHost, private readonly cmd: CrewCommand) {}
 
@@ -334,10 +420,14 @@ export class CrewDeck {
     this.volleys();
     if (this.fuseT > 0) this.fuseT -= dt;
     const hasP = h.player(_pl);
+    this.hasP = hasP;
     let walking = 0, working = 0;
     for (const a of this.agents) {
       a.px = a.x; a.pz = a.z; a.py = a.y; a.pyaw = a.yaw; a.pox = a.ox; a.poz = a.oz;
+      a.pbx = a.bx; a.pby = a.by; a.pbz = a.bz; a.pbyaw = a.byaw; a.pex = a.ex; a.pey = a.ey; a.pez = a.ez; a.peyaw = a.eyaw;
       if (!a.slot || a.mode === 'gone') continue;
+      // 5.0a-4: auf der Brücke bzw. dem Feinddeck (eigene Lage, nicht im Netz des eigenen Schiffs)
+      if (a.bm >= 2) { if (a.bm === 3) this.enemyStep(a, dt); else this.crossStep(a, dt); walking++; continue; }
       if (a.mode === 'walk' || a.mode === 'wait') { this.walk(a, dt, hasP); walking++; }
       else { this.work(a, dt); working++; }
       this.laneStep(a, dt);
@@ -399,11 +489,14 @@ export class CrewDeck {
       for (const id of officerSkills(def)) {
         const key = `${a.uid}:${id}`;
         if ((this.skillCd.get(key) ?? 0) > 0) continue;
-        dg.pointWith(m, a.x, a.y + 1.35, a.z, _w);
+        // 5.0a-4: auf dem Feinddeck wirkt die Fähigkeit dort, wo der Offizier steht (Brücke: überspringen)
+        if (a.bm === 2 || a.bm === 4) continue;
+        if (a.bm === 3 && this.bv.preyDeck) this.bv.preyDeck.worldOf(a.ex, 1.35, a.ez, _w);
+        else dg.pointWith(m, a.x, a.y + 1.35, a.z, _w);
         if (!this.castSkill(id, a, def.archetype)) { this.skillCd.set(key, 2); continue; }
         const cd = OFFICER_SKILLS[id].cd * Math.max(0.5, 1 - trinketSum(r, a.officer, 'skillCd'));
         this.skillCd.set(key, cd);
-        this.playOnce(a, 'Interact');
+        if (a.bm !== 3) this.playOnce(a, 'Interact');
         a.slot.char.talk(0.9, 0.4);
         crewShout(def.female ? 1.4 : 0.95, 0.16);
         this.stats.skills++;
@@ -478,6 +571,7 @@ export class CrewDeck {
     this.graph = new ShipNavGraph(navPlanOf(gm as never, hw, gmOpenOf(c.id, s.evo.cannonTier)));
     this.stats.graphMs = performance.now() - t0;
     this.stats.nodes = this.graph.nodes.length;
+    this.masts = gm.masts.map((m: { z: number }) => m.z);
     this.graphKey = key;
     this.shipRef = s;
     this.toolMats(s);
@@ -542,6 +636,11 @@ export class CrewDeck {
       haulT: k * DECK.haul.cycle, ropeT: k, stopT: 0, knock: false,
       lookT: 1 + k * 3, look: 0, lkx: 0, lky: 0, lkz: 0, swapT: rnd(DECK.swap) * (0.4 + k), leanR: 0, leanP: 0,
       leaving: false, seen: false,
+      duty: Math.floor(k * 3), dutyT: 0, dutyCtx: '', dutySeq: 0, dutySeen: 0, gesture: 'check', gestT: 1 + k * 2, dutyTool: null,
+      bm: 0, bi: 0, bu: 0, bT: 0, bx: 0, by: 0, bz: 0, pbx: 0, pby: 0, pbz: 0, byaw: 0, pbyaw: 0,
+      ex: 0, ez: 0, ey: 0, pex: 0, pez: 0, pey: 0, eyaw: 0, peyaw: 0, eNode: -1, ePath: [], epi: 0, ePlanT: 0,
+      foeE: null, strikeT: 0.6 + k, strikeDue: -1, healT: BOARD_X.healEvery * k, climbT: 0,
+      poseP: 0, twist: 0, repPh: 0, repT: 0, blows: 0, haulPh: -1,
     };
   }
 
@@ -569,7 +668,10 @@ export class CrewDeck {
     // Feind: der nächste in Gefechtsnähe, seine Seite im Schiffsraum
     this.foe = null; this.foeSide = 0;
     const dg = h.deck();
-    if (dg && h.foes(s.x, s.z, 160, _foes) > 0) {
+    // 5.0a-4: beim Entern gelten Feind und Seite des ECHTEN Enter-Systems (geenterte Schiffe fehlen in `foes`: dort stand die Crew an der falschen Reling)
+    this.boardSense();
+    if (this.boardOn) { /* Feind und Seite aus `boardSense` */ }
+    else if (dg && h.foes(s.x, s.z, 160, _foes) > 0) {
       let best = Infinity;
       for (const f of _foes) { const d = Math.hypot(f.ship.x - s.x, f.ship.z - s.z); if (d < best) { best = d; this.foe = f; } }
       const m = dg.drawnMatrix(), e = this.foe!;
@@ -577,6 +679,7 @@ export class CrewDeck {
       this.foeSide = Math.sign(m[0] * dx + m[2] * dz) || 1;
     }
     x.foeNear = !!this.foe;
+    if (!this.boardOn) { this.bLead.length = 0; this.boardSeen = ''; this.capSeen.clear(); this.capEngaged.clear(); }
     this.senseFast();
     this.context = this.stats.context = deckContext(x);
     // Stationen: wer seine Station behalten kann, behält sie (kein Tauschen hin und her); freie Plätze in der Reihenfolge F1 – F5
@@ -604,11 +707,16 @@ export class CrewDeck {
     let freeI = 0;
     for (const a of this.agents) {
       if (!a.slot) continue;
+      // 5.0a-4: Enter-Trupp (Hauptmann, Kanonenmeister, Arzt, F5, ggf. Zimmermann) – Zugang, Brücke, Feinddeck
+      if (this.boardPlan(a)) continue;
       const want = this.desire(a, freeI, helmTaken);
       if (!a.officer && !a.station) freeI++;
       // laufende Eimerkette und Drill werden nicht unterbrochen, solange es noch Wasser bzw. die Station gibt
       if (a.task === 'bucket' && want.task === 'bucket' && a.bp !== BP.none) continue;
-      const keep = a.target >= 0 && a.task === want.task && a.tag === want.tag && !blocked(a.target)
+      // Offiziers-Runde: ein neuer Halt löst den Platz, auch wenn er dieselbe Art hat (nächste Kanone, nächste Reling)
+      const moved = !!a.officer && a.dutySeq !== a.dutySeen;
+      a.dutySeen = a.dutySeq;
+      const keep = !moved && a.target >= 0 && a.task === want.task && a.tag === want.tag && !blocked(a.target)
         // Reling der Feindseite; wer dort keinen Platz fand und daneben wartet (kein Relingsplatz), bleibt stehen – sonst lief er bei jeder Neuvergabe zu einem anderen Warteplatz
         && (want.task !== 'rail' || !this.foeSide || g.nodes[a.target].tag !== 'rail' || g.nodes[a.target].side === this.foeSide)
         && (want.task !== 'repair' || this.breachQ.some((b) => b.id === a.breach));
@@ -621,7 +729,7 @@ export class CrewDeck {
     }
     // 2) neue Plätze vergeben (Offiziere zuerst – sie stehen vorn in der Liste)
     for (const a of this.agents) {
-      if (a.target >= 0 || !a.slot) continue;
+      if (a.target >= 0 || !a.slot || a.bm >= 1) continue;
       let goal = -1;
       if (a.leaving || a.task === 'below') goal = this.freeNode(a, 'below', blocked, 0, true);
       else if (a.task === 'repair') {
@@ -635,19 +743,66 @@ export class CrewDeck {
       } else if (a.task === 'bucket') { a.bp = BP.down; goal = this.scoopNode(a); }
       else if (a.task === 'patrol') goal = this.patrolNode(a, a.tag, -1);
       else if (a.near) goal = this.nearSpot(a, a.tag);
+      // Offiziere auf ihrer Runde: ein anderer freier Platz dieser Art (nicht immer der nächste), an der Reling die Feindseite
+      else if (a.officer && a.task === 'post' && (a.tag === 'gun' || a.tag === 'rail' || a.tag === 'idle' || a.tag === 'launch')) {
+        goal = this.dutyNode(a, a.tag, blocked);
+      }
       else {
         const side = a.task === 'rail' ? this.foeSide : a.tag === 'gun' && this.foeSide ? this.foeSide : 0;
-        goal = this.freeNode(a, a.tag, blocked, side, false);
+        goal = a.tag === 'pins' ? this.pinNode(a, blocked) : this.freeNode(a, a.tag, blocked, side, false);
         if (goal < 0 && side && a.task !== 'rail') goal = this.freeNode(a, a.tag, blocked, 0, false);
-        // mehr Leute als Plätze dieser Art: daneben warten (Kanonen, Belegnägel, Spill)
-        if (goal < 0 && (a.tag === 'gun' || a.tag === 'pins' || a.tag === 'capstan')) { a.near = true; goal = this.nearSpot(a, a.tag); }
+        // 5.0a-4: mehr Segel-Leute als Belegnägel: an der Reling Tauwerk aufschießen (nie mehr als Traube am Mastfuß)
+        if (goal < 0 && a.tag === 'pins') { a.near = false; goal = this.freeNode(a, 'rail', blocked, 0, false); }
+        // mehr Leute als Plätze dieser Art: daneben warten (Kanonen, Spill)
+        if (goal < 0 && (a.tag === 'gun' || a.tag === 'capstan')) { a.near = true; goal = this.nearSpot(a, a.tag); }
       }
       if (goal < 0) { a.near = false; goal = this.freeNode(a, 'idle', blocked, 0, false); }
       if (goal < 0) goal = this.freeNode(a, 'rail', blocked, 0, false);
       if (goal < 0) continue;
       this.assign(a, goal);
     }
+    this.measureDeck();
   }
+
+  /** 5.0a-4: Messwerte für Tests und Prüfrunde – kleinster Abstand zweier Figuren, zweier besetzter Plätze, Tau-Zonen der Segel-Leute */
+  private measureDeck() {
+    const g = this.graph!, st = this.stats;
+    for (let i = 0; i < this.agents.length; i++) {
+      const a = this.agents[i];
+      if (!a.slot || a.mode === 'gone' || a.bm >= 2) continue;
+      for (let j = i + 1; j < this.agents.length; j++) {
+        const o = this.agents[j];
+        if (!o.slot || o.mode === 'gone' || o.bm >= 2 || o.zone !== a.zone || Math.abs(o.y - a.y) > 0.5) continue;
+        if (a.mode !== 'walk' && o.mode !== 'walk') continue;
+        const d = Math.hypot(a.x + a.ox - o.x - o.ox, a.z + a.oz - o.z - o.oz);
+        if (d < st.avoidMin) st.avoidMin = d;
+      }
+    }
+    const z = st.pinZones;
+    z[0] = z[1] = z[2] = z[3] = 0;
+    const perMast = new Map<number, number>();
+    for (const [k] of this.claims) {
+      const rz = g.ropeZone.get(k);
+      if (rz) { z[rz - 1]++; if (rz === 4) perMast.set(k, (perMast.get(k) ?? 0) + 1); }
+      for (const [k2] of this.claims) {
+        if (k2 <= k) continue;
+        const A = g.nodes[k], B = g.nodes[k2];
+        if (A.zone !== B.zone || Math.abs(A.y - B.y) > 0.5) continue;
+        const d = Math.hypot(A.x - B.x, A.z - B.z);
+        if (d < st.slotMin) st.slotMin = d;
+      }
+    }
+    // am Mastfuß: Segel-Leute, die dort stehen oder warten (Platz oder Warteknoten im Umkreis von 1,6 m um den Mast)
+    let mx = 0;
+    for (const mz of this.mastZ()) {
+      let n = 0;
+      for (const a of this.agents) if (a.slot && a.mode !== 'gone' && a.bm < 2 && a.zone === 0 && a.station === 'segel' && Math.hypot(a.x, a.z - mz) < 1.6) n++;
+      if (n > mx) mx = n;
+    }
+    st.mastMax = mx;
+  }
+
+  private mastZ(): readonly number[] { return this.masts; }
 
   /** Gewünschte Tätigkeit nach Rolle, Station und Kontext */
   private desire(a: Agent, freeI: number, helmTaken: boolean): { task: Task; tag: NavTag; near?: boolean } {
@@ -657,17 +812,20 @@ export class CrewDeck {
     const x = this.sense, fight = x.foeNear && !x.moored;
     if (a.officer) {
       a.act = 'free';
-      switch (a.role) {
-        case 'navigator': return this.set('post', helmTaken ? 'helmMate' : 'helm');
-        case 'zimmermann':
-          if (this.breachQ.length) { a.act = 'patch'; return this.set('repair', 'breach'); }
-          if (x.waterL >= HULL_DAMAGE.cycleL * 0.2) { a.act = 'chain'; return this.set('bucket', 'below'); }
-          a.act = 'toolWait';
-          return this.set('post', 'crate', true);
-        case 'kanonier': if (fight) { a.act = 'aim'; return this.set('rail', 'rail'); } a.act = 'gunReady'; return this.set('post', 'gun');
-        case 'enterer': a.act = fight ? 'aim' : 'watch'; return fight ? this.set('rail', 'rail') : this.set('patrol', 'rail');
-        default: return this.set('post', fight ? 'rail' : 'cabinGuard');
+      // 5.0a-4: der Zimmermann springt bei jedem Leck zuerst in Zone 3, bei Wasser in die Eimerkette
+      if (a.role === 'zimmermann') {
+        if (this.breachQ.length) { a.act = 'patch'; a.dutyTool = 'hammer'; return this.set('repair', 'breach'); }
+        if (x.waterL >= HULL_DAMAGE.cycleL * 0.2) { a.act = 'chain'; a.dutyTool = 'eimer'; return this.set('bucket', 'below'); }
       }
+      // sonst seine Runde nach Lage (Hafen, See, Sturm, Gefecht, Entern) – Halt für Halt mit eigener Geste
+      const ctx = dutyContext({ moored: x.moored, storm: x.storm, fight, leaks: this.breachQ.length, boarding: this.boardOn });
+      if (ctx !== a.dutyCtx) { a.dutyCtx = ctx; a.dutyT = 0; a.dutySeq++; }
+      const st = dutyStep(a.role, ctx, a.duty);
+      a.gesture = st.gesture; a.dutyTool = st.tool;
+      a.act = st.task === 'rail' ? 'aim' : st.task === 'patrol' ? (st.tag === 'breach' ? 'patrol' : 'watch') : 'free';
+      // Navigator: hält niemand das Steuer (Spielfigur zu Fuß, auf See), steht er bei Kompass und Zeichen selbst am Rad
+      const tag: NavTag = a.role === 'navigator' && st.tag === 'helmMate' && !helmTaken && !x.moored && st.gesture !== 'lookUp' ? 'helm' : st.tag;
+      return this.set(st.task, tag, st.near);
     }
     const act = a.act = stationActivity(a.station, x, a.gunSide);
     switch (act) {
@@ -687,16 +845,48 @@ export class CrewDeck {
   private set(task: Task, tag: NavTag, near = false) { const w = this.want; w.task = task; w.tag = tag; w.near = near; return w; }
 
   /** Nächster freier Knoten eines Platzes (Abstand im Schiffsraum; andere Zonen kosten die Treppe) */
-  private freeNode(a: Agent, tag: NavTag, blocked: (k: number) => boolean, side: number, shared: boolean): number {
+  private freeNode(a: Agent, tag: NavTag, blocked: (k: number) => boolean, side: number, shared: boolean, spaced = true): number {
     const g = this.graph!;
     let best = -1, bd2 = Infinity;
     for (const n of g.nodes) {
       if (n.tag !== tag || g.adj[n.key].length === 0) continue;
       if (!shared && this.claims.has(n.key)) continue;
+      // 5.0a-4: ein Arbeitsplatz hält ≥ 1,0 m Abstand zum nächsten besetzten (Rückfall ohne Abstand, wenn sonst keiner frei ist)
+      if (!shared && spaced && !this.slotFree(n.key, a.uid)) continue;
       if (blocked(n.key)) continue;
       if (side && (tag === 'rail' || tag === 'gun') && n.side !== side) continue;
       const d = (n.x - a.x) ** 2 + (n.z - a.z) ** 2 + (n.zone === a.zone ? 0 : 30);
       if (d < bd2) { bd2 = d; best = n.key; }
+    }
+    if (best < 0 && !shared && spaced) return this.freeNode(a, tag, blocked, side, shared, false);
+    return best;
+  }
+
+  /** 5.0a-4: Platz `k` hält ≥ `AVOID.slotGap` zu allen besetzten Plätzen derselben Ebene (außer dem eigenen) */
+  private slotFree(k: number, uid: string): boolean {
+    const g = this.graph!, n = g.nodes[k], gap2 = AVOID.slotGap * AVOID.slotGap;
+    for (const [c, who] of this.claims) {
+      if (c === k || who === uid) continue;
+      const o = g.nodes[c];
+      if (o.zone === n.zone && Math.abs(o.y - n.y) < 0.5 && (o.x - n.x) ** 2 + (o.z - n.z) ** 2 < gap2) return false;
+    }
+    return true;
+  }
+
+  /**
+   * 5.0a-4: Belegnagel-Platz der Segel-Mannschaft: zuerst die Tau-Zone mit den wenigsten Leuten (Achterdeck, Wanten, Bug, Mastfuß – am Mastfuß
+   * nur EIN Platz je Mast), darin der nächste freie Platz mit Abstand
+   */
+  private pinNode(a: Agent, blocked: (k: number) => boolean): number {
+    const g = this.graph!, cnt = _zc;
+    cnt[0] = cnt[1] = cnt[2] = cnt[3] = cnt[4] = 0;
+    for (const [c] of this.claims) { const z = g.ropeZone.get(c); if (z) cnt[z]++; }
+    let best = -1, bs = Infinity;
+    for (const k of g.tagged('pins')) {
+      if (g.adj[k].length === 0 || this.claims.has(k) || blocked(k) || !this.slotFree(k, a.uid)) continue;
+      const n = g.nodes[k], z = g.ropeZone.get(k) ?? 2;
+      const sc = cnt[z] * 400 + (n.x - a.x) ** 2 + (n.z - a.z) ** 2 + (n.zone === a.zone ? 0 : 30);
+      if (sc < bs) { bs = sc; best = k; }
     }
     return best;
   }
@@ -713,7 +903,7 @@ export class CrewDeck {
     let best = -1, bd2 = Infinity;
     for (const n of g.nodes) {
       if (n.tag || n.zone !== A.zone || g.adj[n.key].length === 0 || this.claims.has(n.key)) continue;
-      if (Math.abs(n.y - A.y) > 1e-3) continue;
+      if (Math.abs(n.y - A.y) > 1e-3 || !this.slotFree(n.key, a.uid)) continue;
       const d = (n.x - A.x) ** 2 + (n.z - A.z) ** 2;
       if (d < 0.36) continue;
       if (d < bd2) { bd2 = d; best = n.key; }
@@ -786,6 +976,7 @@ export class CrewDeck {
     a.path.length = 0;
     for (const k of this.tmpPath) a.path.push(k);
     a.pi = 0;
+    a.poseP = 0; a.haulPh = -1;
     if (a.mode !== 'walk') this.startLeg(a);
     a.mode = 'walk';
     this.playWalk(a);
@@ -853,8 +1044,21 @@ export class CrewDeck {
       const k = last ? clamp01(Math.hypot(n.x - a.x, n.z - a.z) / DECK.laneEnd) : 1;
       tx = _off.x * k; tz = _off.z * k;
     }
-    // nur beim Gehen verschieben (am Platz kein Gleiten)
-    const moving = a.mode === 'walk' && a.vel > 0.05;
+    // 5.0a-4: weicher Bogen um Kameraden (gehend, unter 0,85 m vor einem), Platzmachen für die Spielfigur im Stand
+    if (a.mode === 'walk' && a.pi < a.path.length) {
+      const n = this.graph!.nodes[a.next], dx = n.x - a.x, dz = n.z - a.z;
+      let best = 0;
+      for (const o of this.agents) {
+        if (o === a || !o.slot || o.mode === 'gone' || o.bm >= 2 || o.zone !== a.zone) continue;
+        const arc = avoidLateral(a.x, a.z, dx, dz, o.x + o.ox, o.z + o.oz, _av);
+        if (arc > best) { best = arc; tx = _av.x; tz = _av.z; }
+      }
+      if (best > 0) this.stats.avoids++;
+    } else if (a.mode === 'work' && this.hasP && _pl.zone === a.zone && makeWay(a.x, a.z, _pl.lx, _pl.lz, _av) > 0) {
+      tx = _av.x; tz = _av.z; this.stats.makeWays++;
+    }
+    // nur beim Gehen verschieben (am Platz kein Gleiten – außer beim Platzmachen für die Spielfigur)
+    const moving = (a.mode === 'walk' && a.vel > 0.05) || (a.mode === 'work' && (tx !== 0 || tz !== 0));
     if (!moving && a.mode === 'walk') return;
     const kk = 1 - Math.exp(-dt * DECK.laneK * (moving ? 1 : 0.5));
     a.ox += (tx - a.ox) * kk; a.oz += (tz - a.oz) * kk;
@@ -890,6 +1094,8 @@ export class CrewDeck {
     const n = a.node >= 0 ? g.nodes[a.node] : null;
     if (!n) return;
     const sl = a.slot!;
+    // 5.0a-4: Enter-Trupp am Zugang
+    if (a.bm === 1) { this.workGather(a, n, dt); return; }
     // Blickrichtung am Platz: Arbeitsplätze nach ihrer Richtung; Entern: der ganze Körper zum Feind (an der Reling seiner Seite höchstens 63° neben
     // außenbords, sonst – andere Seite, Warteplatz – frei über das Deck hinweg)
     let want = n.tag && !a.near ? n.face : a.yaw;
@@ -901,7 +1107,10 @@ export class CrewDeck {
     sl.onceDone = false;
     if (a.task === 'repair') { this.workRepair(a, n, dt, s); return; }
     if (a.task === 'bucket') { this.workBucket(a, n, dt, done); return; }
+    // 5.0a-4: Offiziers-Runde – nach der Verweildauer zum nächsten Halt
+    if (a.officer) this.dutyClock(a, dt);
     if (a.task === 'patrol') { this.workPatrol(a, n, dt, done); return; }
+    if (a.officer && !(n.tag === 'gun' && a.drill !== 'idle')) { this.workDuty(a, n, dt, done); return; }
     if (n.tag === 'gun' && !a.near) { this.workGun(a, n, dt, done); return; }
     if (n.tag === 'pins' && !a.near && a.station === 'segel') { this.workSails(a, dt); return; }
     if (done) this.resume(a);
@@ -920,8 +1129,22 @@ export class CrewDeck {
       return;
     }
     if (n.tag === 'breach' && a.breach >= 0) {
-      if (a.slot?.tool !== 'hammer') this.hold(a, 'hammer');
-      if (a.slot?.clip !== 'Hammering') this.play(a, 'Hammering');
+      // 5.0a-4: drei Phasen – Planke andrücken → 3 – 4 schwere Schläge (Oberkörper dreht mit, Späne am Einschlag) → prüfen, Stirn wischen
+      a.repT += dt;
+      if (a.repPh === 0) {
+        if (a.slot?.tool !== 'planke') this.hold(a, 'planke');
+        if (a.slot?.clip !== 'Holding_A') this.play(a, 'Holding_A');
+        a.poseP = 0.1;
+        if (a.repT > REPAIR_CHOREO.press) { a.repPh = 1; a.repT = 0; a.blows = 0; a.poseP = 0; this.stats.presses++; }
+      } else if (a.repPh === 1) {
+        if (a.slot?.tool !== 'hammer') this.hold(a, 'hammer');
+        if (a.slot?.clip !== 'Hammering') this.play(a, 'Hammering');
+      } else {
+        if (a.slot?.clip !== 'Idle_A' && a.slot?.clip !== 'Interact') this.play(a, 'Idle_A');
+        a.look = 1; a.lkx = a.x + Math.sin(a.yaw) * 0.8; a.lky = a.y + 0.8; a.lkz = a.z + Math.cos(a.yaw) * 0.8;
+        if (a.repT > REPAIR_CHOREO.check * 0.55 && a.slot?.clip === 'Idle_A' && a.blows >= 0) { this.playOnce(a, 'Interact'); a.blows = -1; this.stats.brows++; }
+        if (a.repT > REPAIR_CHOREO.check) { a.repPh = 0; a.repT = 0; }
+      }
       const fx = this.cmd.fx;
       const r = ShipDamageControlAPI.applyRepairTick(s, a.breach, dt * fx.repairK, a.hand);
       this.stats.repairs++;
@@ -929,9 +1152,12 @@ export class CrewDeck {
       else if (r.state === 'done' || r.state === 'closed') {
         // Meister Torben: ein Teil der Planken kommt zurück in die Kiste
         if (r.state === 'done' && fx.plankK > 0) s.hullDamage.addPlanks(Math.round(a.cost * fx.plankK));
-        a.breach = -1; a.target = -1; this.thinkT = 0;
+        a.breach = -1; a.target = -1; this.thinkT = 0; a.repPh = 0; a.repT = 0; a.poseP = 0;
       }
-      this.hammerBeat(a, true);
+      if (a.repPh === 1 && this.hammerBeat(a, true)) {
+        a.blows++; a.twist = (a.blows % 2 ? 1 : -1) * 0.12; this.stats.blows++;
+        if (a.blows >= 3 + (a.phase > 0.5 ? 1 : 0)) { a.repPh = 2; a.repT = 0; }
+      }
     }
   }
 
@@ -1004,14 +1230,30 @@ export class CrewDeck {
   private workSails(a: Agent, dt: number) {
     const act = a.act;
     if (act === 'haul') {
-      if (a.slot && a.slot.clip !== 'Idle_B') { this.hold(a, null); this.play(a, 'Idle_B'); }
+      // 5.0a-4: hoch greifen → 3 Züge mit vollem Oberkörper zurück → bücken und Achterknoten am Nagel → Kopf hoch, Segel prüfen
+      const C = HAUL_CHOREO, t = (a.haulT % C.cycle + C.cycle) % C.cycle;
+      const ph = t < C.pull ? 0 : t < C.pull + C.knot ? 1 : 2;
+      if (ph !== a.haulPh) {
+        a.haulPh = ph;
+        if (ph === 0) { this.hold(a, null); this.play(a, 'Idle_B'); }
+        else if (ph === 1) { this.playOnce(a, 'PickUp'); this.stats.knots++; if (this.visible) crewRope(this.soundVol(a, 0.1, 20)); }
+        else this.play(a, 'Idle_A');
+      }
       a.haulT += dt;
-      a.ropeT -= dt;
-      if (a.ropeT <= 0) { a.ropeT = DECK.ropeEvery * (0.85 + Math.random() * 0.3); this.stats.ropes++; if (this.visible) crewRope(this.soundVol(a, 0.14, 26)); }
-      this.stats.hauls++;
-      a.look = 1; a.lkx = a.x + Math.sin(a.yaw) * 0.6; a.lky = a.y + 2.2; a.lkz = a.z + Math.cos(a.yaw) * 0.6;
+      if (ph === 0) {
+        const pullK = Math.max(0, Math.sin((t / C.pull) * Math.PI * C.pulls));
+        a.poseP = -C.lean * pullK;
+        if (Math.floor(((t - dt) / C.pull) * C.pulls) !== Math.floor((t / C.pull) * C.pulls)) this.stats.pulls++;
+        a.ropeT -= dt;
+        if (a.ropeT <= 0) { a.ropeT = DECK.ropeEvery * (0.85 + Math.random() * 0.3); this.stats.ropes++; if (this.visible) crewRope(this.soundVol(a, 0.14, 26)); }
+        this.stats.hauls++;
+        a.look = 1; a.lkx = a.x + Math.sin(a.yaw) * 0.6; a.lky = a.y + 2.2; a.lkz = a.z + Math.cos(a.yaw) * 0.6;
+      } else if (ph === 1) {
+        a.poseP = C.bend; a.look = 1; a.lkx = a.x + Math.sin(a.yaw) * 0.5; a.lky = a.y + 0.7; a.lkz = a.z + Math.cos(a.yaw) * 0.5;
+      } else { a.poseP = 0; a.look = 1; a.lkx = a.x * 0.3; a.lky = a.y + 11; a.lkz = a.z + 1; }
       return;
     }
+    a.poseP = 0; a.haulPh = -1;
     const want: NpcClip = act === 'mend' ? 'Working_A' : 'Working_C';
     if (a.slot && a.slot.clip !== want) { this.hold(a, null); this.play(a, want, act === 'mend' ? 0.6 : 0.7); }
     this.idleLook(a, dt);
@@ -1202,7 +1444,7 @@ export class CrewDeck {
     if (!dg || this.context !== 'gefecht') return;
     const m = dg.drawnMatrix();
     for (const a of this.agents) {
-      if (!a.officer || a.mode !== 'work' || a.task !== 'rail' || !a.slot) continue;
+      if (!a.officer || a.mode !== 'work' || a.task !== 'rail' || !a.slot || a.bm >= 2) continue;
       a.fireT -= dt;
       if (a.fireT > 0) continue;
       const def = officerDef(a.officer.def);
@@ -1304,6 +1546,531 @@ export class CrewDeck {
     a.slot!.char.talk(1.2 + Math.random(), 0.3);
     crewShout(a.sailor?.female || (a.officer && officerDef(a.officer.def)?.female) ? 1.45 : 1, 0.12);
     this.stats.shouts++;
+  }
+
+  // ------------------------------------------------------------------ 5.0a-4 · Offiziers-Dienst
+
+  /** Verweildauer am Halt: danach der nächste Halt der Runde (die Planung vergibt im nächsten Takt den neuen Platz) */
+  private dutyClock(a: Agent, dt: number) {
+    if (a.task === 'repair' || a.task === 'bucket' || !a.dutyCtx) return;
+    const sl = a.slot;
+    if (sl && (sl.clip === 'PickUp' || sl.clip === 'Interact')) return;
+    a.dutyT += dt;
+    const st = dutyStep(a.role, a.dutyCtx, a.duty);
+    if (a.dutyT < st.hold * (0.85 + 0.3 * a.phase)) return;
+    a.duty++; a.dutyT = 0; a.dutySeq++;
+    this.thinkT = Math.min(this.thinkT, 0.05);
+    this.stats.dutyMoves++;
+  }
+
+  /** Nächster Halt einer Offiziers-Runde: ein freier Platz dieser Art, nicht der jetzige, unter den drei nächsten zufällig */
+  private dutyNode(a: Agent, tag: NavTag, blocked: (k: number) => boolean): number {
+    const g = this.graph!, c = _cand;
+    c.length = 0;
+    const side = tag === 'rail' && this.foe ? this.foeSide : 0;
+    for (const n of g.nodes) {
+      if (n.tag !== tag || g.adj[n.key].length === 0 || n.key === a.node || this.claims.has(n.key) || blocked(n.key)) continue;
+      if (side && n.side !== side) continue;
+      // Navigator: Achterdeck; Kanonenmeister: Hauptdeck-Batterie
+      if (a.role === 'navigator' && tag === 'rail' && n.zone !== 1 && g.nodes.some((q) => q.tag === 'rail' && q.zone === 1)) continue;
+      c.push(n.key);
+    }
+    if (!c.length) return this.freeNode(a, tag, blocked, side, false);
+    c.sort((p, q) => ((g.nodes[p].x - a.x) ** 2 + (g.nodes[p].z - a.z) ** 2) - ((g.nodes[q].x - a.x) ** 2 + (g.nodes[q].z - a.z) ** 2));
+    return c[Math.floor(Math.random() * Math.min(3, c.length))];
+  }
+
+  /** Geste am Halt: prüfen, Zeichen geben, ausspähen, aufschauen, Kompass, pflegen, Aura, wachen – Blick passend zur Tätigkeit */
+  private workDuty(a: Agent, n: { tag: NavTag | null; face: number; side: number; x: number; z: number }, dt: number, done: boolean) {
+    const sl = a.slot!;
+    if (done) this.resume(a);
+    const once = sl.clip === 'PickUp' || sl.clip === 'Interact';
+    if (!once && sl.tool !== a.dutyTool && a.dutyTool !== 'eimer') this.hold(a, a.dutyTool);
+    // Blick nach Tätigkeit
+    switch (a.gesture) {
+      case 'scan': a.look = 1; a.lkx = a.x + Math.sin(n.face) * 70; a.lky = a.y + 4; a.lkz = a.z + Math.cos(n.face) * 70; break;
+      case 'lookUp': a.look = 1; a.lkx = a.x * 0.2; a.lky = a.y + 10; a.lkz = a.z + 1.5; break;
+      case 'compass': a.look = 1; a.lkx = a.x + Math.sin(a.yaw) * 0.7; a.lky = a.y + 0.95; a.lkz = a.z + Math.cos(a.yaw) * 0.7; break;
+      case 'guard': if (this.foe) a.look = 2; else { a.look = 1; const sd = n.side || (a.x >= 0 ? 1 : -1); a.lkx = a.x + sd * 40; a.lky = a.y + 1.5; a.lkz = a.z; } break;
+      default: if (!once) this.idleLook(a, dt);
+    }
+    a.gestT -= dt;
+    if (a.gestT > 0 || once) return;
+    a.gestT = 2.6 + Math.random() * 2.2;
+    this.stats.gestures++;
+    this.stats.duty[a.role] = (this.stats.duty[a.role] ?? 0) + 1;
+    switch (a.gesture) {
+      case 'check':
+        a.look = 1; a.lkx = a.x + Math.sin(a.yaw) * 0.7; a.lky = a.y + 0.3; a.lkz = a.z + Math.cos(a.yaw) * 0.7;
+        this.playOnce(a, 'PickUp');
+        break;
+      case 'signal': {
+        // Hand-Zeichen: Kanonenmeister zur Feuerseite, Navigator zum Steuer
+        this.playOnce(a, 'Interact');
+        sl.char.talk(0.8, 0.4);
+        const helm = this.graph!.tagged('helm')[0];
+        if (a.role === 'navigator' && helm !== undefined) { const h = this.graph!.nodes[helm]; a.look = 1; a.lkx = h.x; a.lky = h.y + 1.3; a.lkz = h.z; }
+        else { const sd = this.foeSide || n.side || 1; a.look = 1; a.lkx = a.x + sd * 30; a.lky = a.y + 1.2; a.lkz = a.z; }
+        break;
+      }
+      case 'scan': if (sl.clip !== 'Holding_C') this.play(a, 'Holding_C'); break;
+      case 'lookUp': this.play(a, 'Idle_B'); break;
+      case 'compass': this.play(a, 'Idle_A'); break;
+      case 'guard': this.play(a, 'Idle_B'); break;
+      case 'knock': this.hold(a, 'hammer'); this.play(a, 'Hammering', 0.9); break;
+      case 'care': case 'aura': {
+        // zum nächsten Kameraden sehen und sich ihm zuwenden; Arzt: Pflege-/Aura-Licht (vorhandener Wirbel, kein neues Programm)
+        let best: Agent | null = null, bd = 49;
+        for (const o of this.agents) {
+          if (o === a || !o.slot || o.mode === 'gone' || o.bm >= 2 || o.zone !== a.zone) continue;
+          const d = (o.x - a.x) ** 2 + (o.z - a.z) ** 2;
+          if (d < bd) { bd = d; best = o; }
+        }
+        if (best) { a.look = 1; a.lkx = best.x; a.lky = best.y + 1.1; a.lkz = best.z; }
+        this.playOnce(a, a.gesture === 'care' ? 'PickUp' : 'Interact');
+        const dg = this.host.deck();
+        if (dg && this.visible) {
+          dg.pointWith(dg.drawnMatrix(), a.x, a.y + 1, a.z, _w);
+          this.host.vfx().auraSwirl(_w.x, _w.y, _w.z, _col.set('#7fe0a0'), _col2.set('#e8fff0'), a.gesture === 'aura' ? 0.7 : 0.35, 0.6);
+        }
+        break;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ 5.0a-4 · Entern (echte Brücken, Feinddeck, Rückweg)
+
+  /** Enter-Lage aus dem Enter-System übernehmen: Seite aus dem eigenen Anker der ausgelegten Brücken, Zugangsknoten je Brücke, Feindnetz */
+  private boardSense(): void {
+    const h = this.host, g = this.graph!, dg = h.deck();
+    this.boardOn = !!dg && h.boarding(this.bv);
+    if (!this.boardOn || !dg) { this.bEntry.length = 0; return; }
+    const v = this.bv;
+    // Seite: aus dem eigenen Ende der ersten Brücke; solange keine liegt (Haken, Heranziehen), aus der Lage des Feindschiffs selbst
+    let side = 0;
+    this.bEntry.length = v.n;
+    for (let i = 0; i < v.n; i++) {
+      this.bEntry[i] = -1;
+      if (!h.bridgeEnds(v.ids[i], this.ends)) continue;
+      const E = this.ends, own = v.ownA[i];
+      dg.localOf(own ? E.ax : E.bx, own ? E.az : E.bz, own ? E.ay : E.by, _dl);
+      if (!side) side = boardSide(_dl.lx);
+      // Zugang: Knoten des Hauptdecks bzw. Achterdecks am eigenen Ende, nur auf der Brückenseite
+      let best = -1, bd = Infinity;
+      for (const n of g.nodes) {
+        if ((n.zone !== 0 && n.zone !== 1) || g.adj[n.key].length === 0) continue;
+        if (Math.sign(n.x) !== side && Math.abs(n.x) > 0.25) continue;
+        const d = (n.x - _dl.lx) ** 2 + (n.z - _dl.lz) ** 2 + (Math.abs(n.y - _dl.ly) > 0.8 ? 6 : 0);
+        if (d < bd) { bd = d; best = n.key; }
+      }
+      this.bEntry[i] = best;
+    }
+    if (!side && v.prey) {
+      const m = dg.drawnMatrix(), dx = v.prey.ship.x - m[12], dz = v.prey.ship.z - m[14];
+      side = boardSide(m[0] * dx + m[2] * dz);
+    }
+    this.foe = v.prey;
+    this.foeSide = side;
+    this.stats.boardSide = side;
+    // Netz des Feindschiffs: dieselbe Rechnung wie für das eigene (Gold-Master-Plan der Klasse, Pforten der Kanonenstufe)
+    const ps = v.prey?.ship;
+    if (ps) {
+      const key = `${ps.cls.id}:${ps.evo.cannonTier}`;
+      if (key !== this.eGraphKey) {
+        const gm = goldMasterLayout(ps.cls);
+        const fn = hullFnsOf(ps.cls.id), c = ps.cls;
+        const hw = (z: number) => Math.max(0.05, fn.widthAt(z / (c.L / 2))) * c.W / 2;
+        this.eGraph = gm ? new ShipNavGraph(navPlanOf(gm as never, hw, gmOpenOf(c.id, ps.evo.cannonTier))) : null;
+        this.eGraphKey = key;
+      }
+    }
+    // Lage-Wechsel ansagen: Brücken liegen → Haken-Einschlag, dumpfer Schlag, kurzes Horn (einmal je Enter-Sitzung)
+    const tag = `${v.phase}:${v.n}`;
+    if (tag !== this.boardSeen) {
+      if (v.phase === 'fight' && !this.boardSeen.startsWith('fight')) this.boardStaging();
+      this.boardSeen = tag;
+    }
+  }
+
+  /** Ankunft der Brücken: Splitter und Staub am feindlichen Ende jeder Brücke (vorhandene Pools), dumpfer Planken-/Seilschlag, Signalhorn */
+  private boardStaging() {
+    const h = this.host, v = this.bv, fx = h.vfx();
+    for (let i = 0; i < v.n; i++) {
+      if (!h.bridgeEnds(v.ids[i], this.ends)) continue;
+      const E = this.ends, own = v.ownA[i];
+      const x = own ? E.bx : E.ax, y = own ? E.by : E.ay, z = own ? E.bz : E.az;
+      fx.burst('splinter', x, y + 0.1, z, 9, 2.2, CHIPS, bu(0.9, 0.7, 0.9, 0.1, 12));
+      fx.burst('smoke', x, y + 0.2, z, 5, 1.2, _col.set('#9a8b74'), bu(0.8, 0.5, 0.8, 0.2, -0.3));
+      crewThud(0.32, v.kinds[i] === 'plank');
+    }
+    crewHorn(0.22);
+    this.stats.stagings++;
+  }
+
+  /** Partei wählen: true = die Figur gehört gerade dem Enter-Trupp (die übrige Planung lässt sie in Ruhe) */
+  private boardPlan(a: Agent): boolean {
+    const v = this.bv, x = this.sense;
+    const active = this.boardOn && v.phase === 'fight' && !v.done && v.n > 0 && v.ok.some(Boolean);
+    const role = boardRole(a.officer ? a.role : 'matrose', a.station, this.breachQ.length, x.waterL, HULL_DAMAGE.cycleL);
+    if (a.officer && a.role === 'zimmermann' && this.boardOn && role === 'stay') this.stats.stayCarpenter++;
+    if (a.bm >= 2) return true;
+    if (!active || role === 'stay' || a.leaving) {
+      if (a.bm === 1) { a.bm = 0; a.target = -1; }
+      return false;
+    }
+    if (a.bm === 1) return true;
+    // neu im Trupp: Brücke reihum (der Hauptmann nimmt die erste), zum Zugang am eigenen Ende
+    let bi = 0;
+    if (role !== 'lead') { let k = 0; for (const o of this.agents) if (o.bm >= 1) k++; bi = k % Math.max(1, v.n); }
+    if (!v.ok[bi]) bi = Math.max(0, v.ok.indexOf(true));
+    const entry = this.bEntry[bi] ?? -1;
+    if (entry < 0) return false;
+    if (this.cmd.boardLog.active && a.station === 'entern') this.stats.reinforce++;
+    this.unclaim(a);
+    a.bm = 1; a.bi = bi; a.bT = 0; a.task = 'rail'; a.tag = 'rail'; a.near = false; a.act = 'aim';
+    a.bp = BP.none; a.full = false; a.drill = 'idle'; a.breach = -1;
+    this.bLead[bi] = this.bLead[bi] || role === 'lead';
+    a.target = entry;
+    if (a.mode === 'gone' || a.node < 0) this.assign(a, entry); else this.route(a);
+    this.stats.boardGather++;
+    return true;
+  }
+
+  /** Am Zugang warten (Blick und Klinge zur Brücke), bis Reihenfolge und Abstand den Schritt auf die Brücke erlauben */
+  private workGather(a: Agent, n: { x: number; z: number; key: number }, dt: number) {
+    const v = this.bv, h = this.host;
+    if (a.slot?.tool !== 'entermesser') this.hold(a, 'entermesser');
+    if (a.slot && a.slot.clip !== 'Idle_B') this.play(a, 'Idle_B');
+    if (Math.sign(n.x) !== this.foeSide && Math.abs(n.x) > 0.25) { this.stats.boardWrongSide++; a.bm = 0; a.target = -1; this.thinkT = 0; return; }
+    a.yaw = damp(a.yaw, this.foeSide > 0 ? Math.PI / 2 : -Math.PI / 2, DECK.yawWorkK, DECK.yawWorkMax, dt);
+    a.look = 2;
+    if (!v.ok[a.bi] || !h.bridgeEnds(v.ids[a.bi], this.ends)) return;
+    // Reihenfolge: der Enter-Hauptmann geht zuerst hinüber
+    const isLead = !!a.officer && a.role === 'enterer';
+    if (!isLead && this.bLead[a.bi] && this.agents.some((o) => o.bm === 1 && o.bi === a.bi && o.officer && o.role === 'enterer')) return;
+    // Abstand: alle auf derselben Brücke in derselben Richtung liegen mindestens `spacing` voraus
+    this.aheadU.length = 0;
+    for (const o of this.agents) if (o !== a && o.bm === 2 && o.bi === a.bi) this.aheadU.push(o.bu);
+    if (!spacingClear(this.aheadU)) return;
+    if (isLead) this.stats.boardLeadFirst++;
+    else if (this.bLead[a.bi] && !this.agents.some((o) => o.bi === a.bi && o.officer && o.role === 'enterer' && o.bm >= 2)) this.stats.boardOrderBad++;
+    // los: von der eigenen Planke über die Brücke
+    const dg = h.deck()!;
+    dg.worldOf(a.x, a.y, a.z, _w);
+    a.bx = a.pbx = _w.x; a.by = a.pby = _w.y; a.bz = a.pbz = _w.z;
+    a.byaw = a.pbyaw = this.worldYaw(dg.drawnMatrix(), a.yaw);
+    a.bm = 2; a.bu = 0; a.bT = 0; a.climbT = 0;
+    this.unclaim(a); a.target = -1; a.path.length = 0;
+    this.stats.boardCross++;
+    if (this.visible) { a.slot?.char.talk(0.7, 0.5); crewShout(a.sailor?.female ? 1.4 : 1, 0.12); }
+  }
+
+  /** Punktfolge einer Überquerung (Welt): eigener Zugang → eigenes Brückenende → feindliches Ende → über die Reling aufs Feinddeck; `back` umgekehrt */
+  private crossPts(a: Agent, back: boolean): number {
+    const h = this.host, v = this.bv, dg = h.deck(), pd = v.preyDeck, g = this.graph!;
+    if (!dg || !pd || !v.ok[a.bi] || !h.bridgeEnds(v.ids[a.bi], this.ends)) return 0;
+    const E = this.ends, own = v.ownA[a.bi], P = this.pts;
+    const entry = this.bEntry[a.bi];
+    const en = entry >= 0 ? g.nodes[entry] : null;
+    const p0 = P[back ? 3 : 0], p1 = P[back ? 2 : 1], p2 = P[back ? 1 : 2], p3 = P[back ? 0 : 3];
+    if (en) dg.worldOf(en.x, en.y, en.z, p0); else { p0.x = own ? E.ax : E.bx; p0.y = own ? E.ay : E.by; p0.z = own ? E.az : E.bz; }
+    p1.x = own ? E.ax : E.bx; p1.y = (own ? E.ay : E.by) + 0.05; p1.z = own ? E.az : E.bz;
+    p2.x = own ? E.bx : E.ax; p2.y = (own ? E.by : E.ay) + 0.05; p2.z = own ? E.bz : E.az;
+    // über die Reling nach innen (Feinddeck, Schiffsraum des Feindes)
+    pd.localOf(p2.x, p2.z, p2.y, _dl);
+    const inX = _dl.lx - Math.sign(_dl.lx || 1) * BOARD_X.swingIn;
+    const lim = pd.walkHalf(_dl.lz, 0.4);
+    pd.worldOf(Math.max(-lim, Math.min(lim, inX)), 0, _dl.lz, p3);
+    return 4;
+  }
+
+  /** Über die Brücke (hinüber `bm 2` oder zurück `bm 4`): parametrisch auf den LIVE-Ankern beider Schiffe, Abstand zum Vordermann */
+  private crossStep(a: Agent, dt: number) {
+    const back = a.bm === 4;
+    const n = this.crossPts(a, back);
+    if (!n) { this.boardRescue(a); return; }
+    const ladder = this.bv.kinds[a.bi] === 'ladder';
+    const L = polyLength(this.pts, n);
+    // Abschnitt jetzt: auf der Leiter klettern, sonst geduckter Sturmlauf (zurück etwas ruhiger)
+    const seg = polyAt(this.pts, n, a.bu, _bp);
+    const onBridge = seg === 1;
+    const sp = onBridge && ladder ? BOARD_X.climbSpeed : BOARD_X.plankSpeed * (back ? 0.75 : 1);
+    // Vordermann auf derselben Brücke in derselben Richtung: nie näher als `spacing`
+    let lim = Infinity;
+    for (const o of this.agents) if (o !== a && o.bm === a.bm && o.bi === a.bi && o.bu > a.bu) lim = Math.min(lim, o.bu - BOARD_X.spacing);
+    a.bu = Math.min(a.bu + sp * dt, Math.max(a.bu, lim));
+    a.vel = sp;
+    if (onBridge && ladder) a.climbT += dt;
+    const hop = ladder ? BOARD_X.swingHop * 1.3 : BOARD_X.swingHop;
+    polyAt(this.pts, n, a.bu, _bp, back ? 0 : 2, hop);
+    const dx = _bp.x - a.bx, dz = _bp.z - a.bz;
+    a.bx = _bp.x; a.by = _bp.y; a.bz = _bp.z;
+    if (a.by < this.stats.boardMinY) this.stats.boardMinY = a.by;
+    // Blick: auf der Leiter zur Bordwand (Richtung der Brücke im Grundriss), sonst in Laufrichtung
+    if (onBridge && ladder) { const P = this.pts; a.byaw = Math.atan2(P[2].x - P[1].x, P[2].z - P[1].z) + (back ? Math.PI : 0); }
+    else if (dx * dx + dz * dz > 1e-6) a.byaw = damp(a.byaw, Math.atan2(dx, dz), 12, 9, dt);
+    if (a.bu >= L - 1e-3) { if (back) this.boardHome(a); else this.boardArrive(a); }
+  }
+
+  /** Oben angekommen: in das Netz des Feindschiffs einrasten (Schiffsraum des Feindes) */
+  private boardArrive(a: Agent) {
+    const pd = this.bv.preyDeck, eg = this.eGraph;
+    if (!pd) { this.boardRescue(a); return; }
+    pd.localOf(a.bx, a.bz, a.by, _dl);
+    a.ex = a.pex = _dl.lx; a.ez = a.pez = _dl.lz; a.ey = a.pey = 0;
+    const m = pd.drawnMatrix();
+    a.eyaw = a.peyaw = Math.atan2(-Math.sign(_dl.lx || 1), 0);
+    void m;
+    a.eNode = eg ? eg.nearest(a.ex, a.ez, 0) : -1;
+    if (a.eNode >= 0) this.stats.boardSnaps++;
+    a.ePath.length = 0; a.epi = 0; a.ePlanT = 0;
+    a.bm = 3; a.bT = 0; a.strikeDue = -1;
+    this.stats.boardArrive++;
+    this.stats.boardAway = this.away;
+  }
+
+  /** Zurück an Bord: am Zugangsknoten wieder ins eigene Netz */
+  private boardHome(a: Agent) {
+    const k = this.bEntry[a.bi] ?? -1;
+    a.bm = 0; a.foeE = null;
+    if (k >= 0) this.put(a, k); else { a.mode = 'gone'; a.node = -1; }
+    a.target = -1; a.task = 'post'; a.tag = 'idle';
+    this.thinkT = 0;
+    this.stats.boardHome++;
+  }
+
+  /** Sicherung: Brücke weg, Feindschiff sinkt oder Nachzügler zu spät – die Figur steht sofort wieder an Bord (niemand geht verloren) */
+  private boardRescue(a: Agent) {
+    const g = this.graph!;
+    let k = this.bEntry[a.bi] ?? -1;
+    if (k < 0) k = g.tagged('below')[0] ?? g.nearest(0, 0, 0);
+    a.bm = 0; a.foeE = null; a.target = -1; a.task = 'post'; a.tag = 'idle';
+    if (k >= 0) this.put(a, k); else { a.mode = 'gone'; a.node = -1; }
+    if (a.slot) a.slot.char.holder.visible = this.visible && k >= 0;
+    this.thinkT = 0;
+    this.stats.boardRescued++;
+  }
+
+  /** Feinddeck: zum nächsten Verteidiger über das Feindnetz, Hieb mit Funken und Klirren, Arzt heilt; nach Sieg oder Rückzug zurück zur Brücke */
+  private enemyStep(a: Agent, dt: number) {
+    const v = this.bv, pd = v.preyDeck, eg = this.eGraph;
+    a.bT += dt;
+    if (!this.boardOn || !pd || !v.ok[a.bi] || (v.prey && v.prey.ship.sinking > 0)) { this.boardRescue(a); return; }
+    const leaving = v.done || v.phase !== 'fight';
+    if (leaving && a.bT > BOARD_X.returnWait + 30) { this.boardRescue(a); return; }
+    // Ziel im Schiffsraum des Feindes
+    let tx: number, tz: number, reach: number;
+    // Neu planen nur im Takt (0,8 s) oder bei neuem Ziel – nie je Bild: sonst pendelt die Figur zwischen zwei Knoten
+    let replan = false;
+    if (leaving) {
+      a.ePlanT -= dt;
+      if (a.ePlanT <= 0) { a.ePlanT = 0.8; replan = true; }
+      if (!this.crossPts(a, false)) { this.boardRescue(a); return; }
+      pd.localOf(this.pts[3].x, this.pts[3].z, this.pts[3].y, _dl);
+      tx = _dl.lx; tz = _dl.lz; reach = 0.35;
+      a.foeE = null;
+    } else {
+      a.ePlanT -= dt;
+      if (a.ePlanT <= 0 || !a.foeE || !a.foeE.alive) { a.ePlanT = 0.8; a.foeE = this.nearestFoe(a); replan = true; }
+      const e = a.foeE;
+      if (!e) { this.enemyIdle(a, dt); return; }
+      pd.localOf(e.x, e.z, e.y, _dl);
+      tx = _dl.lx; tz = _dl.lz; reach = BOARD_X.reach;
+    }
+    const dx = tx - a.ex, dz = tz - a.ez, d = Math.hypot(dx, dz);
+    if (d <= reach) {
+      if (leaving) { a.bm = 4; a.bu = 0; a.bT = 0; pd.worldOf(a.ex, a.ey, a.ez, _w); a.bx = _w.x; a.by = _w.y; a.bz = _w.z; this.stats.boardBack++; return; }
+      a.vel = 0;
+      a.eyaw = damp(a.eyaw, Math.atan2(dx, dz), 10, 8, dt);
+      this.strike(a, dt);
+      return;
+    }
+    // Weg: über die Knoten des Feindnetzes, auf den letzten 2,5 m geradeaus (innerhalb der begehbaren Breite)
+    let gx = tx, gz = tz;
+    if (eg && d > 2.5) {
+      if (a.ePath.length === 0 || a.epi >= a.ePath.length || replan) {
+        // Start am zuletzt erreichten Knoten (stetig), nur ohne ihn oder weit davon am nächstgelegenen: sonst kann der nächste Knoten
+        // auf einem anderen Zweig liegen und die Figur pendelt zwischen zwei Wegen (5.0a-4)
+        const last = a.eNode >= 0 && a.eNode < eg.nodes.length ? eg.nodes[a.eNode] : null;
+        const from = last && Math.hypot(last.x - a.ex, last.z - a.ez) < 1.6 ? a.eNode : eg.nearest(a.ex, a.ez, 0), to = eg.nearest(tx, tz, 0);
+        a.ePath.length = 0; a.epi = 0;
+        if (from >= 0 && to >= 0 && eg.path(from, to, this.tmpPath)) for (const k of this.tmpPath) a.ePath.push(k);
+        // schon am ersten Knoten vorbei (näher am zweiten als der erste): nicht zurücklaufen
+        if (a.ePath.length >= 2) {
+          const n0 = eg.nodes[a.ePath[0]], n1 = eg.nodes[a.ePath[1]];
+          if (Math.hypot(n1.x - a.ex, n1.z - a.ez) <= Math.hypot(n1.x - n0.x, n1.z - n0.z)) a.epi = 1;
+        }
+      }
+      while (a.epi < a.ePath.length) {
+        const nn = eg.nodes[a.ePath[a.epi]];
+        if (Math.hypot(nn.x - a.ex, nn.z - a.ez) > 0.3) { gx = nn.x; gz = nn.z; break; }
+        a.eNode = nn.key; a.epi++;
+      }
+    }
+    const sx = gx - a.ex, sz = gz - a.ez, sd = Math.hypot(sx, sz) || 1;
+    const step = Math.min(sd, BOARD_X.deckSpeed * dt);
+    a.vel = BOARD_X.deckSpeed;
+    a.ex += (sx / sd) * step; a.ez += (sz / sd) * step;
+    const lim = pd.walkHalf(a.ez, 0.35);
+    a.ex = Math.max(-lim, Math.min(lim, a.ex));
+    a.eyaw = damp(a.eyaw, Math.atan2(sx, sz), 10, 8, dt);
+    // Schiffsarzt: Heil-Aura auf dem Feinddeck
+    this.medic(a, dt);
+  }
+
+  private enemyIdle(a: Agent, dt: number) {
+    a.vel = 0;
+    this.medic(a, dt);
+    a.eyaw = damp(a.eyaw, a.eyaw, 1, 1, dt);
+  }
+
+  private medic(a: Agent, dt: number) {
+    if (!a.officer || a.role !== 'arzt') return;
+    a.healT -= dt;
+    if (a.healT > 0) return;
+    a.healT = BOARD_X.healEvery;
+    this.host.healPlayer(BOARD_X.healK);
+    const pd = this.bv.preyDeck;
+    if (pd && this.visible) { pd.worldOf(a.ex, 0.9, a.ez, _w); this.host.vfx().auraSwirl(_w.x, _w.y, _w.z, _col.set('#7fe0a0'), _col2.set('#e8fff0'), 0.6, 0.9); }
+    this.stats.boardHeals++;
+  }
+
+  /** Nächster lebender Verteidiger (Welt) */
+  private nearestFoe(a: Agent): Enemy | null {
+    const pd = this.bv.preyDeck;
+    const n = this.host.boardFoes(this.eFoes);
+    if (!pd || !n) return null;
+    pd.worldOf(a.ex, 0, a.ez, _w);
+    let best: Enemy | null = null, bd = Infinity;
+    for (let i = 0; i < n; i++) {
+      const e = this.eFoes[i];
+      const d = (e.x - _w.x) ** 2 + (e.z - _w.z) ** 2;
+      if (d < bd) { bd = d; best = e; }
+    }
+    return best;
+  }
+
+  /** Hieb: Ausholen (Einmal-Clip), Treffer zur Clip-Mitte; Kapitän nie unter 10 %, solange die Spielfigur ihn nicht selbst getroffen hat */
+  private strike(a: Agent, dt: number) {
+    const e = a.foeE;
+    if (!e || !e.alive) return;
+    if (a.strikeDue >= 0) {
+      a.strikeDue -= dt;
+      if (a.strikeDue > 0) return;
+      a.strikeDue = -1;
+      const capt = e.kind === 'hauptmann' || e.kind === 'legende';
+      const floor = BOARD_X.captainFloor * e.maxHp;
+      if (capt) { const seen = this.capSeen.get(e) ?? e.maxHp; if (e.hp < seen - 0.5) this.capEngaged.add(e); }
+      const engaged = this.capEngaged.has(e);
+      const raw = crewHitDamage(this.host.level(), !!a.officer, Math.random());
+      // gebrochene Haltung vervielfacht den Schaden – der Deckel rechnet das ein (abgerundet: die Rundung des Treffers hebt nie darüber)
+      let dmg = crewHitCap(raw, e.hp, e.maxHp, capt, engaged);
+      if (capt && !engaged) dmg = Math.floor(dmg / 1.6);
+      if (dmg < raw) this.stats.capHolds++;
+      const pd = this.bv.preyDeck!;
+      pd.worldOf(a.ex, 0, a.ez, _w);
+      const dx = e.x - _w.x, dz = e.z - _w.z, dd = Math.hypot(dx, dz) || 1;
+      if (dmg >= 1) {
+        this.host.boardHit(e, dmg, dx / dd, dz / dd);
+        this.stats.boardHits++; this.stats.boardDmg += dmg;
+      }
+      if (capt && !engaged && e.alive && e.hp < floor) e.hp = floor;
+      if (capt) this.capSeen.set(e, e.hp);
+      // Funken an der Klinge und Klirren
+      if (this.visible) {
+        const fx = this.host.vfx();
+        fx.burst('spark', _w.x + (dx / dd) * 0.7, _w.y + 1.2, _w.z + (dz / dd) * 0.7, 8, 2.6, _col.set('#FFD27A'), bu(0.8, 0.7, 0.8, 0.05, 8));
+        crewClang(this.soundVolW(_w.x, _w.y, _w.z, 0.2, 40));
+      }
+      return;
+    }
+    a.strikeT -= dt;
+    if (a.strikeT > 0) return;
+    a.strikeT = rnd(BOARD_X.strikeEvery) * (a.officer ? 0.85 : 1);
+    a.strikeDue = 0.28;
+    this.playMelee(a);
+  }
+
+  private playMelee(a: Agent) {
+    const sl = a.slot;
+    if (!sl) return;
+    if (sl.tool !== 'entermesser') this.hold(a, 'entermesser');
+    const clip = MELEE[(this.seq++) % MELEE.length];
+    sl.clip = clip; sl.onceDone = false;
+    const act = sl.char.playClip(clip, { loop: false, fade: 0.12, speed: 1.35 * a.rate, restart: true, onDone: () => { if (a.slot === sl && sl.clip === clip) { sl.clip = ''; sl.onceDone = true; } } });
+    if (!act) this.playOnce(a, 'Interact');
+  }
+
+  /** Lautstärke nach Abstand eines Weltpunkts zur Kamera */
+  private soundVolW(x: number, y: number, z: number, vol: number, range: number): number {
+    const cam = this.host.camera();
+    return vol * clamp01(1 - Math.hypot(x - cam.x, y - cam.y, z - cam.z) / range);
+  }
+
+  /** Gierwinkel im Schiffsraum (Matrix `m`) → Welt */
+  private worldYaw(m: ArrayLike<number>, yaw: number): number {
+    const sx = Math.sin(yaw), cz = Math.cos(yaw);
+    return Math.atan2(m[0] * sx + m[8] * cz, m[2] * sx + m[10] * cz);
+  }
+
+  /** Darstellung einer Figur auf Brücke oder Feinddeck (Welt bzw. gezeichnete Rumpfmatrix des Feindes) */
+  private renderAway(a: Agent, sl: Slot, frameDt: number, alpha: number, cam: Vector3): boolean {
+    const ch = sl.char;
+    let wx: number, wy: number, wz: number, yaw: number;
+    if (a.bm === 3) {
+      const pd = this.bv.preyDeck;
+      if (!pd) return false;
+      const m = pd.drawnMatrix();
+      pd.pointWith(m, a.pex + (a.ex - a.pex) * alpha, a.pey + (a.ey - a.pey) * alpha, a.pez + (a.ez - a.pez) * alpha, _w);
+      wx = _w.x; wy = _w.y; wz = _w.z;
+      yaw = this.worldYaw(m, a.peyaw + wrap(a.eyaw - a.peyaw) * alpha);
+    } else {
+      wx = a.pbx + (a.bx - a.pbx) * alpha; wy = a.pby + (a.by - a.pby) * alpha; wz = a.pbz + (a.bz - a.pbz) * alpha;
+      yaw = a.pbyaw + wrap(a.byaw - a.pbyaw) * alpha;
+    }
+    ch.holder.position.set(wx, wy, wz);
+    ch.holder.rotation.y = yaw;
+    if (!ch.holder.visible) ch.holder.visible = true;
+    const climbing = (a.bm === 2 || a.bm === 4) && this.bv.kinds[a.bi] === 'ladder' && a.climbT > 0 && polyAt(this.pts, this.crossPts(a, a.bm === 4), a.bu, _bp) === 1;
+    // Clip: Brücke/Feinddeck laufen (Tempo exakt), Leiter = Halten mit Armen über die Zielführung, am Gegner der Hieb
+    if (a.vel > 0.05 && !climbing && sl.clip !== 'walk' && !MELEE_SET.has(sl.clip)) { sl.clip = 'walk'; ch.play('walk', { fade: 0.18 }); }
+    if (climbing && sl.clip !== 'Holding_A') this.play(a, 'Holding_A');
+    if (a.vel <= 0.05 && sl.clip === 'walk') this.play(a, 'Idle_B');
+    if (sl.clip === 'walk') ch.setLocoSpeed(a.vel);
+    if (sl.tool !== 'entermesser' && !climbing) this.hold(a, 'entermesser');
+    if (climbing && sl.tool) this.hold(a, null);
+    // geduckter Sturmlauf über die Planke (Oberkörper vor), auf der Leiter zur Wand gelehnt
+    const pitch = climbing ? 0.32 : (a.bm === 2 || a.bm === 4) ? 0.22 : 0.08;
+    a.leanP += (pitch - a.leanP) * (1 - Math.exp(-frameDt * 6)); a.leanR *= 0.9;
+    if (ch.rigX) { ch.rigX.extraRoll = LEAN_SIGN * a.leanR; ch.rigX.extraPitch = a.leanP; }
+    const e = a.foeE;
+    if (a.bm === 3 && e && e.alive) ch.lookAt(e.x, e.y + 1.5, e.z);
+    else if (climbing) ch.lookAt(wx + Math.sin(yaw) * 0.4, wy + 3, wz + Math.cos(yaw) * 0.4);
+    else ch.lookAt(wx + Math.sin(yaw) * 2.6, wy + 1.4, wz + Math.cos(yaw) * 2.6);
+    const dc = Math.hypot(wx - cam.x, wy - cam.y, wz - cam.z);
+    sl.acc += frameDt;
+    const every = dc < DECK.near ? 0 : dc < DECK.far ? 1 / 30 : 1 / 15;
+    sl.ticked = false;
+    if (sl.acc >= every) { ch.update(sl.acc); sl.acc = 0; sl.ticked = true; }
+    // Hand über Hand an der Leiter: abwechselnd greifen (rechts, dann links), 30 cm über dem vorigen Griff
+    if (climbing && sl.ticked && dc < DECK.far) {
+      // Richtung die Leiter hinauf (vom unteren zum oberen Ende), gleich ob hinauf oder hinunter geklettert wird
+      const P = this.pts, up = P[2].y >= P[1].y ? 1 : -1;
+      const lx = (P[2].x - P[1].x) * up, ly = (P[2].y - P[1].y) * up, lz = (P[2].z - P[1].z) * up, ll = Math.hypot(lx, ly, lz) || 1;
+      const ph = a.climbT * BOARD_X.climbSpeed / 0.3;
+      for (let i = 0; i < 2; i++) {
+        const u = ((ph + i * 0.5) % 1 + 1) % 1, reach = 0.55 + 0.35 * u;
+        const side = i === 0 ? 1 : -1, rx = Math.cos(yaw) * 0.2 * side, rz = -Math.sin(yaw) * 0.2 * side;
+        _ik.set(wx + (lx / ll) * reach + rx + Math.sin(yaw) * 0.25, wy + 1.05 + (ly / ll) * reach, wz + (lz / ll) * reach + rz + Math.cos(yaw) * 0.25);
+        ch.reach(side > 0 ? 'r' : 'l', _ik);
+      }
+      this.stats.climbIk++;
+    }
+    if (dc < CREW_SHADOW.fadeTo) {
+      const C = CREW_SHADOW, k = dc <= C.fadeFrom ? 1 : 1 - (dc - C.fadeFrom) / (C.fadeTo - C.fadeFrom);
+      this.shadows!.put(wx, wy + 0.02, wz, 1, 0, 0, 0, 1, 0, 0, 0, 1, k);
+    }
+    return true;
   }
 
   // ------------------------------------------------------------------ Figuren
@@ -1408,6 +2175,8 @@ export class CrewDeck {
       case 'coil': clip = tag === 'pins' && !a.near ? 'Working_C' : 'Idle_A'; speed = 0.7; break;
       default:
         if (tag === 'lookout') tool = 'fernrohr';
+        // 5.0a-4: Offiziere tragen das Werkzeug ihres Halts (Fernrohr, Hammer, Entermesser)
+        if (a.officer && a.dutyTool !== 'eimer') tool = a.dutyTool ?? tool;
     }
     this.hold(a, tool);
     this.play(a, clip, speed);
@@ -1507,6 +2276,8 @@ export class CrewDeck {
       const sl = a.slot;
       if (!sl) continue;
       const ch = sl.char;
+      // 5.0a-4: Brücke und Feinddeck
+      if (a.bm >= 2 && a.mode !== 'gone') { if (this.renderAway(a, sl, frameDt, alpha, cam)) shown++; else ch.holder.visible = false; continue; }
       if (a.mode === 'gone' || a.node < 0) { ch.holder.visible = false; continue; }
       a.seen = true;
       const n = this.graph.nodes[a.node];
@@ -1529,11 +2300,13 @@ export class CrewDeck {
       const slopeR = rX * m[1] + rZ * m[9], slopeF = sx * m[1] + cz * m[9];
       const gain = L.gain * (1 + (L.storm - 1) * clamp01(storm));
       const wantR = Math.max(-L.max, Math.min(L.max, slopeR * gain));
-      const wantP = Math.max(-L.pitch, Math.min(L.pitch, slopeF * gain + L.brace * clamp01(storm) + Math.abs(slopeR) * 0.35));
+      const wantP = Math.max(-L.pitch, Math.min(L.pitch, slopeF * gain + L.brace * clamp01(storm) + Math.abs(slopeR) * 0.35)) + a.poseP;
       const lk = 1 - Math.exp(-frameDt * L.k);
       a.leanR += (wantR - a.leanR) * lk; a.leanP += (wantP - a.leanP) * lk;
       if (Math.abs(a.leanR) > this.stats.leanMax) this.stats.leanMax = Math.abs(a.leanR);
-      if (ch.rigX) { ch.rigX.extraRoll = LEAN_SIGN * a.leanR; ch.rigX.extraPitch = a.leanP; }
+      // 5.0a-4: Drehimpuls des Hammerschlags (Oberkörper dreht mit), klingt schnell ab
+      if (a.twist !== 0) { a.twist *= Math.exp(-frameDt * 7); if (Math.abs(a.twist) < 1e-3) a.twist = 0; }
+      if (ch.rigX) { ch.rigX.extraRoll = LEAN_SIGN * (a.leanR + a.twist); ch.rigX.extraPitch = a.leanP; }
       // Blick: beim Gehen 2,6 m voraus (auf Treppen mit der Neigung), sonst Ziel der Tätigkeit
       if (a.mode === 'walk') {
         const nn = this.graph.nodes[a.next];
@@ -1555,7 +2328,7 @@ export class CrewDeck {
       if (sl.acc >= every) { ch.update(sl.acc); sl.acc = 0; sl.ticked = true; if (every) this.stats.animThrottled++; else this.stats.animFull++; }
       // Arme nach dem Clip: Hand über Hand am Tau, Entermesser zum Feind
       if (sl.ticked && a.mode === 'work') {
-        if (a.act === 'haul' && n.tag === 'pins' && !a.near && a.station === 'segel') this.haulArms(a, ch, m, dg, x, y, z, sx, cz);
+        if (a.act === 'haul' && n.tag === 'pins' && !a.near && a.station === 'segel' && a.haulPh === 0) this.haulArms(a, ch, m, dg, x, y, z, sx, cz);
         else if (a.act === 'aim' && this.foe && sl.tool === 'entermesser' && dc < DECK.far) this.aimArm(ch, m, dg, x, y, z);
       }
       // Eimer: lotrecht am Bügel, beim Schöpfen und Werfen gekippt; Wasser nur, wenn wirklich geschöpft

@@ -426,7 +426,7 @@ export class DamageControlLive {
       plankHint = `Leck (Stufe ${lv}) – Planken holen`;
     }
 
-    // 5.0a-2: Lenzen mit [E] – an jeder Pumpe 100 L je 1,5 s, überall im stehenden Bilgewasser des Unterdecks 100 L je 1,8 s (Eimer)
+    // 5.0a-2: Lenzen mit [E] – an jeder Pumpe `cycleL` (5.0a-4: 120 L) je 1,5 s, überall im stehenden Bilgewasser des Unterdecks je 1,8 s (Eimer)
     const water = d.waterL >= BAIL_MIN_L;
     if (water) {
       for (let i = 0; i < pts.pumps.length; i++) {
@@ -660,7 +660,7 @@ export class DamageControlLive {
     this.playAt('ship.bucket', f.x + fx * 0.7, f.y + 1.0, f.z + fz * 0.7, 0.85, 1.1, true);
   }
 
-  /** Ende eines Zyklus: −100 L sind draußen – Platsch an der Bordwand bzw. am Speigatt, prozeduraler Platsch-Klang */
+  /** Ende eines Zyklus: −`cycleL` Liter sind draußen – Platsch an der Bordwand bzw. am Speigatt, prozeduraler Platsch-Klang */
   private cycleSplash(s: Ship, f: PlayerFoot, pump: boolean, liters: number) {
     if (liters <= 0) return;
     const m = s.model.group.matrixWorld;

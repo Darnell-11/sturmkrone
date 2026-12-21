@@ -216,7 +216,7 @@ export type CrewOrder = 'feuer' | 'schaden' | 'eimer' | 'segel' | 'entern';
 export const CREW_ORDERS: readonly { id: CrewOrder; label: string; short: string; desc: string }[] = [
   { id: 'feuer', label: 'Kanonen', short: 'Kanonen', desc: 'Matrosen an die bestückten Pforten: laden, wischen, feuern mit der Breitseite (bis +35 % Nachladen, +15 % Präzision).' },
   { id: 'schaden', label: 'Lecks', short: 'Lecks', desc: 'Planken und Hammer aus der Kiste, ins Unterdeck, Lecks flicken; ohne Lecks bessern sie den Rumpf aus (bis +0,6 %/min).' },
-  { id: 'eimer', label: 'Eimerkette', short: 'Eimer', desc: 'Eimerkette: im Unterdeck schöpfen, rechts die Treppe hinauf, über die Reling gießen – jeder Wurf 100 L.' },
+  { id: 'eimer', label: 'Eimerkette', short: 'Eimer', desc: 'Eimerkette: im Unterdeck schöpfen, rechts die Treppe hinauf, über die Reling gießen – jeder Wurf 120 L.' },
   { id: 'segel', label: 'Segel', short: 'Segel', desc: 'An Belegnägel, Mastfuß und Wanten: Tuch schneller setzen (bis +30 %), wenden (+15 %), Fahrt (+8 %); flicken das Tuch (bis +0,8 %/min).' },
   { id: 'entern', label: 'Entern', short: 'Entern', desc: 'Entermesser gezogen an der Reling, Blick auf den nächsten Feind; weniger Verluste beim Entern (bis −20 %).' },
 ];

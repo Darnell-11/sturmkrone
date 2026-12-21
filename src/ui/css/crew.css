@@ -248,34 +248,90 @@
 .cap-crew { flex-wrap: wrap; }
 
 /* Stationsleiste F1 – F5 (Messing, klickbar: Links +1, Rechts −1, Doppelklick alle)
-   5.0a-3: schlanke senkrechte Leiste unten rechts (Standard) bzw. unten links über dem Chat (`data-dock`), die Mitte bleibt frei */
-.hud-orders { display: flex; flex-direction: column; align-items: stretch; gap: 0.22em; width: 8.6em; padding: 0.3em; pointer-events: auto;
-  border: 1px solid #8c6d38; border-radius: 3px; background: linear-gradient(180deg, rgba(58, 26, 16, 0.86), rgba(28, 13, 8, 0.9)); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); }
-.hud-orders[data-dock='left'] { align-self: flex-start; }
-.hud-orders[data-dock='right'] { align-self: flex-end; }
-.hud-orders .cmd-label { padding: 0.05em 0.2em 0.15em; font: 700 0.62em var(--font-num); letter-spacing: 0.16em; text-transform: uppercase; color: #e2c48a;
-  border-bottom: 1px solid rgba(201, 160, 82, 0.35); text-align: center; cursor: help; }
+   5.0a-3: schlanke senkrechte Leiste unten rechts (Standard) bzw. unten links über dem Chat (`data-dock`), die Mitte bleibt frei
+   5.0a-4: Messing-Rahmen mit Nieten auf Mahagoni, eigene Rollen-Zeichen, Sperr-Sanduhr an F2/F4; aus dem Raster genommen und fest
+   16 px über dem unteren Rand verankert (`max-height`), damit sie auf 16:9, 21:9 und 32:9 nie abgeschnitten wird */
+.hud-orders { display: flex; flex-direction: column; align-items: stretch; gap: 0.24em; width: 9.4em; padding: 0.42em 0.38em 0.36em; pointer-events: auto;
+  position: absolute; bottom: 16px; right: max(10px, env(safe-area-inset-right, 0px)); z-index: 2; box-sizing: border-box;
+  max-height: calc(100vh - 220px); overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
+  border: 2px solid transparent; border-radius: 5px;
+  background:
+    radial-gradient(circle at 5px 5px, #fff1c2 0 1px, #b88a3a 1.6px, #5a3e14 2.6px, transparent 3.1px) padding-box,
+    radial-gradient(circle at calc(100% - 5px) 5px, #fff1c2 0 1px, #b88a3a 1.6px, #5a3e14 2.6px, transparent 3.1px) padding-box,
+    radial-gradient(circle at 5px calc(100% - 5px), #fff1c2 0 1px, #b88a3a 1.6px, #5a3e14 2.6px, transparent 3.1px) padding-box,
+    radial-gradient(circle at calc(100% - 5px) calc(100% - 5px), #fff1c2 0 1px, #b88a3a 1.6px, #5a3e14 2.6px, transparent 3.1px) padding-box,
+    repeating-linear-gradient(97deg, rgba(255, 210, 160, 0.035) 0 2px, transparent 2px 7px, rgba(0, 0, 0, 0.07) 7px 9px, transparent 9px 15px) padding-box,
+    linear-gradient(180deg, rgba(74, 30, 18, 0.95), rgba(40, 15, 9, 0.96) 55%, rgba(26, 10, 6, 0.97)) padding-box,
+    linear-gradient(135deg, #f6dd94, #9a7130 28%, #d9b162 46%, #6b4a1a 70%, #c99d4c 88%, #7a5a26) border-box;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 225, 160, 0.12), inset 0 0 18px rgba(0, 0, 0, 0.45); }
+.hud-orders::-webkit-scrollbar { display: none; }
+.hud-orders[data-dock='left'] { right: auto; left: max(10px, env(safe-area-inset-left, 0px)); bottom: var(--orders-lift, 16px); }
+.hud-orders .cmd-label { padding: 0.08em 0.2em 0.22em; font: 700 0.6em var(--font-num); letter-spacing: 0.18em; text-transform: uppercase; color: #f1d590;
+  border-bottom: 1px solid rgba(201, 160, 82, 0.45); text-align: center; text-shadow: 0 1px 0 #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud-orders .cmd {
-  display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 0.35em; padding: 0.22em 0.35em 0.22em 0.25em;
-  border: 1px solid rgba(201, 160, 82, 0.55); border-radius: 3px; background: rgba(0, 0, 0, 0.3); text-align: left;
+  display: grid; grid-template-columns: 1.7em 1.15em minmax(0, 1fr) auto; align-items: center; gap: 0.3em; padding: 0.24em 0.32em 0.26em 0.22em;
+  border: 1px solid rgba(201, 160, 82, 0.5); border-radius: 3px; text-align: left;
+  background: linear-gradient(180deg, rgba(255, 220, 170, 0.06), rgba(0, 0, 0, 0.28)), rgba(20, 8, 4, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 230, 180, 0.08);
   font: 700 0.8em var(--font-text); letter-spacing: 0.02em; color: #e9d6ac;
-  transition: background var(--t-med), color var(--t-med), border-color var(--t-med);
+  transition: background var(--t-med), color var(--t-med), border-color var(--t-med), box-shadow var(--t-med);
 }
-.hud-orders .cmd kbd { margin: 0; min-width: 0; width: 100%; font-size: 0.86em; }
+.hud-orders .cmd:hover { border-color: #f1d590; box-shadow: inset 0 1px 0 rgba(255, 230, 180, 0.16), 0 0 0.5em rgba(241, 213, 144, 0.25); }
+.hud-orders .cmd kbd { margin: 0; min-width: 0; width: 100%; font-size: 0.82em; }
+.hud-orders .st-ico { display: block; width: 1.15em; height: 1.15em; color: #d9b162; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.7)); }
+.hud-orders .st-ico svg, .hud-orders .st-lk svg, .hud-orders .st-lock svg, .crew-tip svg { display: block; width: 100%; height: 100%; }
 .hud-orders .cmd .st-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hud-orders .cmd.on { border-color: #e2c48a; background: rgba(58, 30, 14, 0.62); }
-.hud-orders .cmd.full { color: #1c0d08; background: linear-gradient(180deg, #f1d590, #c9a052); border-color: #f1d590; box-shadow: 0 0 0.6em rgba(241, 213, 144, 0.45); }
+.hud-orders .cmd.on { border-color: #e2c48a; background: linear-gradient(180deg, rgba(255, 210, 140, 0.12), rgba(58, 30, 14, 0.5)), rgba(40, 18, 8, 0.6); }
+.hud-orders .cmd.on .st-ico { color: #f6e2a4; }
+.hud-orders .cmd.full { color: #1c0d08; background: linear-gradient(180deg, #f6dd94, #d0a552 60%, #a97c30); border-color: #fbe7aa;
+  box-shadow: 0 0 0.6em rgba(241, 213, 144, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.5); }
+.hud-orders .cmd.full .st-ico { color: #3a1c08; filter: none; }
 .hud-orders .cmd.st { position: relative; user-select: none; }
-.hud-orders .st-n { min-width: 1.3em; padding: 0 0.28em; border-radius: 2px; background: rgba(0, 0, 0, 0.42); font: 700 0.95em var(--font-num); text-align: center; color: #f1d590; }
-.hud-orders .cmd.full .st-n { color: #f6e7bf; background: rgba(28, 13, 8, 0.78); }
-.hud-orders .st-off { position: absolute; top: -0.3em; left: -0.3em; width: 0.62em; height: 0.62em; border-radius: 50%;
+.hud-orders .st-n { min-width: 1.3em; padding: 0 0.28em; border-radius: 2px; background: rgba(0, 0, 0, 0.46); font: 700 0.95em var(--font-num); text-align: center; color: #f1d590; }
+.hud-orders .cmd.full .st-n { color: #f6e7bf; background: rgba(28, 13, 8, 0.8); }
+.hud-orders .st-off { position: absolute; top: -0.32em; left: -0.32em; width: 0.66em; height: 0.66em; border-radius: 50%; border: 1px solid #5a3e14;
   background: radial-gradient(circle at 35% 35%, #fff3c4, #e0b84a 55%, #8c6d38); box-shadow: 0 0 0.45em rgba(224, 184, 74, 0.85); }
-.hud-orders .st-free { display: flex; justify-content: space-between; padding: 0.1em 0.3em 0; font: 700 0.66em var(--font-num); letter-spacing: 0.08em; text-transform: uppercase; color: #cdb88a; }
-.hud-orders .st-free b { color: #f1d590; font-size: 1.15em; }
-.hud-orders .st-lock { padding: 0.14em 0.35em; border: 1px solid rgba(200, 80, 60, 0.6); border-radius: 2px; text-align: center;
-  background: rgba(90, 20, 14, 0.55); font: 700 0.6em var(--font-num); letter-spacing: 0.06em; text-transform: uppercase; color: #f0b7a4; }
-html.touch .hud-orders { margin-bottom: 13.5em; width: 7.6em; }
-@media (max-width: 520px) { .hud-orders { width: 6.6em; } .hud-orders .cmd { grid-template-columns: minmax(0, 1fr) auto; } .hud-orders .cmd kbd { display: none; } }
+.hud-orders .st-off[hidden], .hud-orders .st-lk[hidden], .hud-orders .st-lock[hidden] { display: none; }
+/* Kampfsperre der Feld-Reparatur an F2/F4: Sanduhr mit Sekunden und glühende Restzeit-Leiste am Fuß des Knopfs */
+.hud-orders .st-lk { position: absolute; top: -0.45em; right: -0.3em; display: flex; align-items: center; gap: 0.12em; padding: 0.02em 0.28em 0.02em 0.16em;
+  border: 1px solid #c2521c; border-radius: 0.7em; background: linear-gradient(180deg, #5a1606, #2e0a03); color: #ffb067;
+  font: 700 0.62em var(--font-num); line-height: 1.25; box-shadow: 0 0 0.5em rgba(255, 120, 40, 0.55); }
+.hud-orders .st-lk svg { width: 0.95em; height: 0.95em; }
+.hud-orders .st-bar { position: absolute; left: 2px; right: 2px; bottom: 1px; height: 2px; border-radius: 1px; transform-origin: left center; transform: scaleX(0);
+  background: linear-gradient(90deg, #ff7a2a, #ffc36a); box-shadow: 0 0 4px rgba(255, 140, 50, 0.9); }
+.hud-orders .cmd.locked { border-color: rgba(255, 140, 70, 0.7); }
+.hud-orders .st-free { display: flex; justify-content: space-between; align-items: baseline; margin-top: 0.08em; padding: 0.22em 0.32em 0.06em;
+  border-top: 1px solid rgba(201, 160, 82, 0.45); font: 700 0.64em var(--font-num); letter-spacing: 0.14em; text-transform: uppercase; color: #cdb88a; cursor: default; }
+.hud-orders .st-free b { color: #f1d590; font-size: 1.2em; letter-spacing: 0; }
+.hud-orders .st-lock { display: flex; align-items: center; justify-content: center; gap: 0.3em; padding: 0.16em 0.3em; border: 1px solid rgba(220, 110, 50, 0.7); border-radius: 2px;
+  background: linear-gradient(180deg, rgba(110, 28, 10, 0.75), rgba(60, 14, 6, 0.8)); font: 700 0.62em var(--font-num); letter-spacing: 0.04em; color: #ffc08a;
+  box-shadow: 0 0 0.6em rgba(255, 110, 40, 0.35); }
+.hud-orders .st-lock svg { width: 1.1em; height: 1.1em; flex: none; }
+html.touch .hud-orders { bottom: 13.5em; width: 8em; }
+@media (max-width: 520px) { .hud-orders { width: 6.8em; } .hud-orders .cmd { grid-template-columns: 1.1em minmax(0, 1fr) auto; } .hud-orders .cmd kbd { display: none; } }
+
+/* 5.0a-4: Hinweis-Karte der Crew-Leiste (Pergament mit Messingkante), öffnet sofort zur Bildmitte hin; nie anklickbar */
+.crew-tip { position: fixed; left: 0; top: 0; z-index: 40; width: 18.5em; max-width: calc(100vw - 16px); box-sizing: border-box; pointer-events: none !important;
+  display: flex; flex-direction: column; gap: 0.26em; padding: 0.6em 0.75em 0.55em; border: 2px solid transparent; border-radius: 4px;
+  font: 500 0.82em/1.32 var(--font-text); color: #2b1a0c;
+  background:
+    radial-gradient(ellipse at 30% 20%, rgba(255, 255, 240, 0.55), transparent 60%) padding-box,
+    radial-gradient(ellipse at 80% 90%, rgba(150, 100, 40, 0.18), transparent 55%) padding-box,
+    linear-gradient(180deg, #f3e4bf, #e6cf9b 70%, #d9bd84) padding-box,
+    linear-gradient(135deg, #f6dd94, #9a7130 30%, #d9b162 50%, #6b4a1a 75%, #c99d4c) border-box;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), inset 0 0 14px rgba(120, 80, 30, 0.25); }
+.crew-tip[hidden] { display: none; }
+.crew-tip .ct-t { display: flex; align-items: center; gap: 0.35em; font: 700 1.02em var(--font-text); color: #3a1c08; letter-spacing: 0.02em; }
+.crew-tip .ct-ico { display: block; width: 1.2em; height: 1.2em; color: #7a4f16; }
+.crew-tip .ct-task { margin-top: -0.15em; font-style: italic; color: #5a3b1a; }
+.crew-tip .ct-bonus { padding: 0.2em 0.35em; border-left: 3px solid #b88a3a; background: rgba(255, 245, 215, 0.55); font-weight: 700; color: #2b1a0c; }
+.crew-tip .ct-off { display: flex; align-items: center; gap: 0.35em; color: #6b4410; font-weight: 600; }
+.crew-tip .ct-off.none { color: #8a6c48; font-weight: 500; font-style: italic; }
+.crew-tip .ct-medal { flex: none; width: 0.7em; height: 0.7em; border-radius: 50%; border: 1px solid #5a3e14; background: radial-gradient(circle at 35% 35%, #fff3c4, #e0b84a 55%, #8c6d38); }
+.crew-tip .ct-next { color: #2f5a2a; font-weight: 600; }
+.crew-tip .ct-st { color: #3b4a2a; }
+.crew-tip .ct-st.warn { color: #9c2a0a; font-weight: 700; }
+.crew-tip .ct-keys { margin-top: 0.15em; padding-top: 0.25em; border-top: 1px solid rgba(120, 80, 30, 0.35); font: 700 0.86em var(--font-num); letter-spacing: 0.05em; color: #6b4a1a; }
 
 /* Befehlsrad (G halten auf See) */
 .crew-wheel { position: fixed; inset: 0; z-index: var(--z-hud-pop, 40); display: grid; place-items: center; pointer-events: none !important; }

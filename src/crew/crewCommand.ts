@@ -12,6 +12,7 @@ import {
 } from './crewRules';
 import { CREW_ECON, CREW_HP, CREW_ORDERS, MORALE, ROLE_INFO, type CrewOrder } from './crewData';
 import { officerDef } from './crewOfficers';
+import { HULL_DAMAGE } from '../data/hullDamage';
 import {
   addOne, allHands, clampPlan, CREW_PRESETS, emptyPlan, emptyStationFx, freeHands, presetPlan, removeOne, STATION_CAP, STATION_OFFICER, stationEffects,
   stationOpt, STATIONS, type CrewPreset, type StationPlan,
@@ -48,7 +49,7 @@ export interface CrewHost {
 export type CrewEvent = 'cheer' | 'order' | 'wound' | 'fallen' | 'salvo';
 
 /** Eine Station auf der Befehlsleiste (wiederverwendet) */
-export interface StationView { id: CrewOrder; n: number; opt: number; share: number; officer: string; tip: string }
+export interface StationView { id: CrewOrder; n: number; opt: number; share: number; officer: string; tip: string; /** 5.0a-4: Offiziers-Zeile der Hinweis-Karte (leer = keiner) */ offLine: string }
 
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 
@@ -73,7 +74,7 @@ export class CrewCommand {
   /** zuletzt berechnete Wirkung */
   readonly fx: CrewEffects = emptyEffects();
   private autoN = -1;
-  private readonly views: StationView[] = STATIONS.map((id) => ({ id, n: 0, opt: 1, share: 0, officer: '', tip: '' }));
+  private readonly views: StationView[] = STATIONS.map((id) => ({ id, n: 0, opt: 1, share: 0, officer: '', tip: '', offLine: '' }));
   /** Besetzung an Deck (für `CrewDeck`) */
   readonly crew = { officers: [] as { o: Officer; post: number }[], sailors: [] as Sailor[], players: 1, size: 4 };
   /** Ereignisse seit dem letzten Abholen (Deckleben) */
@@ -292,13 +293,13 @@ export class CrewCommand {
       if (st === 'feuer') body = `+${pct(C.feuer.reload * s)} Nachladen, +${pct(C.feuer.precision * s)} Präzision`;
       else if (st === 'segel') body = `+${pct(C.segel.sailSet * s)} Segel setzen, +${pct(C.segel.turn * s)} Wenden, +${pct(C.segel.speed * s)} Fahrt, Tuch flicken bis 0,8 %/min`;
       else if (st === 'schaden') body = `Lecks flicken, ohne Lecks Rumpf ausbessern bis ${(0.6 * s).toFixed(2).replace('.', ',')} %/min`;
-      else if (st === 'eimer') body = 'Eimerkette: je Wurf 100 L über Bord';
+      else if (st === 'eimer') body = `Eimerkette: je Wurf ${HULL_DAMAGE.cycleL} L über Bord`;
       else body = `−${pct(C.entern.boardLoss * s)} Enterverluste`;
-      const off = !v.officer ? '' : st === 'feuer' ? ` · ${ROLE_INFO.kanonier.label} ${v.officer}: +${pct(e.offReload)} Nachladen`
-        : st === 'segel' ? ` · ${ROLE_INFO.navigator.label} ${v.officer}: +${pct(e.offSpeed)} Fahrt`
-        : st === 'entern' ? ` · ${ROLE_INFO.enterer.label} ${v.officer}: −${pct(e.offBoard)} Verluste`
-        : ` · ${ROLE_INFO.zimmermann.label} ${v.officer}: +${pct(e.offRepair)} Flicktempo`;
-      v.tip = `${head} → ${body}${off}`;
+      v.offLine = !v.officer ? '' : st === 'feuer' ? `${ROLE_INFO.kanonier.label} ${v.officer}: +${pct(e.offReload)} Nachladen`
+        : st === 'segel' ? `${ROLE_INFO.navigator.label} ${v.officer}: +${pct(e.offSpeed)} Fahrt`
+        : st === 'entern' ? `${ROLE_INFO.enterer.label} ${v.officer}: −${pct(e.offBoard)} Verluste`
+        : `${ROLE_INFO.zimmermann.label} ${v.officer}: +${pct(e.offRepair)} Flicktempo`;
+      v.tip = `${head} → ${body}${v.offLine ? ` · ${v.offLine}` : ''}`;
     }
     void r;
     return this.views;

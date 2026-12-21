@@ -204,6 +204,7 @@ import { setElementPool, setElementSmoke } from '../faji/elementFx';
 import { distToSegment, wrapAngle } from '../core/mathUtil';
 import { DebrisSystem } from './debris';
 import { DamageControlLive, type DamageLiveHost } from './damageControlLive';
+import { BOARD_X } from '../crew/crewBoarding';
 import { CrewDeck, type CrewDeckHost } from '../crew/crewDeck';
 /** 5.0a: Befehlsrad offen – die Seekamera dreht nicht */
 const NO_LOOK = { x: 0, y: 0 } as const;
@@ -6194,6 +6195,38 @@ export class SeaWorld {
       heal: (k) => { const s = w.ship; if (s.alive && s.sinking <= 0) s.hull = Math.min(s.maxHull, s.hull + k * s.maxHull); },
       captainArchetype: () => w.crewArchetype(),
       level: () => w.crewLevel(),
+      // 5.0a-4: Entern aus dem echten Enter-System (Sitzung, Brücken, Feindschiff, Verteidiger)
+      boarding: (out) => {
+        const ses = w.docking.session, e = w.boarding;
+        if (!ses || !e || !w.preyDG) return false;
+        out.phase = ses.phase; out.prey = e; out.preyDeck = w.preyDG; out.done = w.boardWon || w.boardRetreat;
+        out.n = 0;
+        for (const b of w.docking.bridgeList) {
+          const rt = w.composite.bridge(b.id);
+          if (!rt) continue;
+          const i = out.n++;
+          out.ids[i] = b.id; out.kinds[i] = b.kind === 'ladder' ? 'ladder' : 'plank';
+          out.ownA[i] = rt.def.a.ref === 'ship' && rt.def.a.shipId === w.ship.entityId;
+          out.ok[i] = rt.ok && rt.def.out > 0.98;
+        }
+        return true;
+      },
+      bridgeEnds: (id, out) => {
+        const rt = w.composite.bridge(id);
+        if (!rt || !rt.ok) return false;
+        const f = rt.f;
+        out.ax = f.ax; out.ay = f.ay; out.az = f.az; out.bx = f.bx; out.by = f.by; out.bz = f.bz;
+        return true;
+      },
+      boardFoes: (out) => {
+        out.length = 0;
+        const c = w.combat;
+        if (!c || !w.boarding) return 0;
+        for (const e of c.enemies) if (e.alive) out.push(e);
+        return out.length;
+      },
+      boardHit: (e, dmg, dx, dz) => { w.combat?.allyHit(e, dmg, dx, dz, '#e8d9b0', dmg > 18); },
+      healPlayer: (k) => { const f = w.foot; if (f && f.hp > 0) f.hp = Math.min(f.maxHp, f.hp + k * f.maxHp); },
     };
   }
 
@@ -7346,7 +7379,9 @@ export class SeaWorld {
     if (!(this.boardWon || this.boardRetreat) || !this.ownDG || this.deckGround !== this.ownDG) { this.boardBack = 0; return; }
     // wieder auf dem eigenen Deck: Planken und Leitern werden eingeholt
     this.boardBack += dt;
-    if (this.boardBack > 0.6) this.docking.endBoarding();
+    // 5.0a-4: die Brücken bleiben liegen, bis der Enter-Trupp zurück an Bord ist (höchstens `returnWait`, danach holt ihn die Sicherung)
+    const away = this.crewDeck?.away ?? 0;
+    if (this.boardBack > 0.6 && (away === 0 || this.boardBack > BOARD_X.returnWait)) this.docking.endBoarding();
   }
 
   /** Brücken sind abgebaut: Feindschiff freigeben (oder erobern), Gefecht beenden */

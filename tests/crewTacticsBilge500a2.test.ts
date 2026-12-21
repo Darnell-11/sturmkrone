@@ -161,16 +161,16 @@ describe('5.0a-2 Gassen auf Treppen und in Gängen', () => {
 });
 
 describe('5.0a-2 Lenzen der Spielfigur und Bilge-Volumen', () => {
-  it('Takt: Pumpe 100 L je 1,5 s, Eimer am Wasser 100 L je 1,8 s; jeder Zyklus nimmt genau 100 L', () => {
-    expect(H.cycleL).toBe(100);
+  it('Takt: Pumpe 120 L je 1,5 s, Eimer am Wasser 120 L je 1,8 s; jeder Zyklus nimmt genau 120 L (5.0a-4)', () => {
+    expect(H.cycleL).toBe(120);
     expect(H.pumpCycleS).toBe(1.5);
     expect(H.bucketCycleS).toBe(1.8);
     const d = new HullDamage(8);
     d.setVolume(6);
     d.bilge = 50;
     const w0 = d.waterL;
-    expect(d.bailLiters(H.cycleL)).toBeCloseTo(100, 9);
-    expect(w0 - d.waterL).toBeCloseTo(100, 9);
+    expect(d.bailLiters(H.cycleL)).toBeCloseTo(120, 9);
+    expect(w0 - d.waterL).toBeCloseTo(120, 9);
     // nie mehr als da ist
     d.bilge = (30 / d.volumeL) * 100;
     expect(d.bailLiters(100)).toBeCloseTo(30, 9);
@@ -186,36 +186,39 @@ describe('5.0a-2 Lenzen der Spielfigur und Bilge-Volumen', () => {
     expect(live).toMatch(/crewSplash\(/);
   });
 
-  it('Volumen je Klasse 1 000 … 9 000 L; Schaluppe 1 Leck ≈ 45 s, Leviathan 1 Leck ≈ 4,5 min, 4 – 5 Lecks ≈ 130 – 160 L/s', () => {
-    expect(H.volumeL).toEqual([1000, 1600, 2400, 3600, 5000, 6800, 9000]);
+  it('Volumen je Klasse 1 400 … 11 500 L (5.0a-4); Lecks klein ≈ 9, mittel ≈ 15, groß ≈ 22 L/s; stapeln linear', () => {
+    expect(H.volumeL).toEqual([1400, 2200, 3200, 4600, 6400, 8600, 11500]);
     const fill = (tier: number, leaks: number) => {
       const d = new HullDamage(16);
       d.setVolume(tier);
-      for (let k = 0; k < leaks; k++) d.levels[k] = 1;
+      for (let k = 0; k < leaks; k++) d.levels[k] = 2;
       let t = 0;
       while (d.bilge < 100 && t < 1200) { d.step(1 / 60, env()); t += 1 / 60; }
       return { t, lps: d.leakLps * leaks };
     };
-    const sl = fill(0, 1);
-    expect(sl.lps).toBeCloseTo(22, 6);
-    expect(sl.t).toBeGreaterThan(30);
-    expect(sl.t).toBeLessThan(50);
-    const lv = fill(6, 1);
-    expect(lv.lps).toBeCloseTo(32, 6);
-    expect(lv.t).toBeGreaterThan(180);
-    expect(lv.t).toBeLessThan(290);
-    expect(fill(6, 4).lps).toBeGreaterThanOrEqual(128);
-    expect(fill(6, 5).lps).toBeLessThanOrEqual(160);
+    for (let tier = 0; tier < 7; tier++) {
+      const d = new HullDamage(4); d.setVolume(tier);
+      for (const [lv, lo, hi] of [[1, 8, 10], [2, 13.5, 16.5], [3, 20, 24]] as const) {
+        d.levels.fill(0); d.levels[0] = lv;
+        const lps = (d.inflow(env()) / 100) * d.volumeL;
+        expect(lps, `Stufe ${tier} Leck ${lv}`).toBeGreaterThan(lo);
+        expect(lps, `Stufe ${tier} Leck ${lv}`).toBeLessThan(hi);
+      }
+    }
+    // Schaluppe mit 3 mittleren Lecks: 25 – 32 s bis voll (ohne Eimer)
+    const sl = fill(0, 3);
+    expect(sl.t).toBeGreaterThan(25);
+    expect(sl.t).toBeLessThan(32);
     // linear gestapelt
     const d = new HullDamage(16); d.setVolume(3);
     d.levels[0] = 1; const one = d.inflow(env());
     d.levels[1] = 1; d.levels[2] = 1; expect(d.inflow(env())).toBeCloseTo(one * 3, 9);
   });
 
-  it('Eimer-Wirkung: Schaluppe 10 % je Eimer, Leviathan 1,1 % je Eimer', () => {
+  it('Eimer-Wirkung (5.0a-4): Schaluppe 8,6 % je Eimer, Leviathan 1,04 % je Eimer', () => {
     const pct = (tier: number) => (H.cycleL / H.volumeL[tier]) * 100;
-    expect(pct(0)).toBeCloseTo(10, 9);
-    expect(pct(6)).toBeCloseTo(1.11, 2);
+    expect(pct(0)).toBeCloseTo(8.57, 2);
+    expect(pct(6)).toBeCloseTo(1.04, 2);
   });
 });
 

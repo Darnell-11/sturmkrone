@@ -118,22 +118,22 @@ describe('Stufen, Flickbretter, Widerstand', () => {
 });
 
 describe('Bilge: Solo-Timing, Pumpe, Eimer, Hafen, Tiefgang', () => {
-  it('5.0a-2 Liter: Fregatte 3 600 L, ein frisches Leck 27 L/s (≈ 2 min bis voll); mehrere Lecks stapeln linear', () => {
+  it('5.0a-4 Liter: Fregatte 4 600 L, ein kleines Leck ≈ 9 L/s (≈ 8 min bis voll); mehrere Lecks stapeln linear', () => {
     const one = timeToFull([1]);
-    expect(one).toBeGreaterThan(120);
-    expect(one).toBeLessThan(140);
+    expect(one).toBeGreaterThan(470);
+    expect(one).toBeLessThan(530);
     const two = timeToFull([1, 1]);
     expect(two).toBeGreaterThan(one * 0.48);
     expect(two).toBeLessThan(one * 0.52);
-    // gemischte Gefechtslecks füllen eine Fregatte in rund einer halben Minute: jetzt muss jemand lenzen
+    // gemischte Gefechtslecks füllen eine Fregatte in gut einer bis anderthalb Minuten: jetzt muss jemand lenzen
     for (const mix of [[1, 2, 3], [1, 2, 2, 3]]) {
       const t = timeToFull(mix);
-      expect(t, mix.join('/')).toBeGreaterThan(20);
-      expect(t, mix.join('/')).toBeLessThan(40);
+      expect(t, mix.join('/')).toBeGreaterThan(60);
+      expect(t, mix.join('/')).toBeLessThan(110);
     }
   });
 
-  it('Hafen-Pumpe 7 %/s schlägt vier Durchbrüche (5.0a-2 Liter), 100 L je Zyklus, Eimer −10 %, Orkan und Eintauchen erhöhen den Zufluss', () => {
+  it('Hafen-Pumpe 7 %/s schlägt vier Durchbrüche (5.0a-4 Liter), 120 L je Zyklus, Eimer −10 %, Orkan und Eintauchen erhöhen den Zufluss', () => {
     const s = shipOf();
     const d = s.hullDamage;
     for (const i of [0, 3, 6, 9]) { d.hit(i, 1); d.hit(i, 1); d.hit(i, 1); }
@@ -143,13 +143,13 @@ describe('Bilge: Solo-Timing, Pumpe, Eimer, Hafen, Tiefgang', () => {
     d.bilge = 30;
     expect(API.applyBailAmount(s)).toBe(10);
     expect(d.bilge).toBe(20);
-    // 5.0a-2: ein Zyklus (Spieler [E] oder Crew-Eimer) zieht genau 100 L ab
-    expect(API.applyBailLiters(s)).toBeCloseTo(100, 6);
-    expect(d.waterL).toBeCloseTo(0.2 * d.volumeL - 100, 6);
+    // 5.0a-4: ein Zyklus (Spieler [E] oder Crew-Eimer) zieht genau 120 L ab
+    expect(API.applyBailLiters(s)).toBeCloseTo(120, 6);
+    expect(d.waterL).toBeCloseTo(0.2 * d.volumeL - 120, 6);
     const calm = d.inflow(env()), storm = d.inflow(env({ sea: 1 }));
     const dip = new Float32Array(24).fill(1);
     expect(storm).toBeGreaterThan(calm * 1.25);
-    expect(d.inflow(env({ dip }))).toBeGreaterThan(calm * 1.7);
+    expect(d.inflow(env({ dip }))).toBeGreaterThan(calm * 1.3);
   });
 
   it('Hafenschutz: kein Zufluss; Feindschiffe höchstens 90 %', () => {

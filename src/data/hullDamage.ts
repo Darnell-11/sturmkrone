@@ -9,23 +9,26 @@
 
 export const HULL_DAMAGE = {
   /**
-   * Zufluss je offenem Leck nach Stufe als Verhältnis (Stufe 1 = 1). 5.0a-2: Liter statt Prozent – ein frisches Leck lässt `leakLps` der Klasse
-   * herein (ruhige See, ohne Tiefgang-Zuschlag), Stufe 2 und 3 entsprechend mehr; mehrere Lecks stapeln linear (die alte Wurzel-Dämpfung ist weg).
+   * Zufluss je offenem Leck nach Stufe als Verhältnis zum mittleren Loch (Stufe 2 = 1). 5.0a-4: Riss ≈ 9 L/s, mittleres Loch ≈ 15 L/s,
+   * Durchbruch ≈ 22 L/s (ruhige See, ohne Tiefgang-Zuschlag; `leakLps` der Klasse = mittleres Loch); mehrere Lecks stapeln linear.
    */
-  inflow: [0, 1, 1.22, 1.47] as readonly number[],
-  /** 5.0a-2: Fassungsvermögen der Bilge je Klasse (Liter; Schaluppe, Brigg, Korvette, Fregatte, Galeone, Linienschiff, Leviathan) */
-  volumeL: [1000, 1600, 2400, 3600, 5000, 6800, 9000] as readonly number[],
-  /** 5.0a-2: Zufluss eines frischen Lecks je Klasse (L/s): Schaluppe 22 (voll in ≈ 45 s) … Leviathan 32 (≈ 4,5 min; 4 – 5 Lecks 130 – 160 L/s) */
-  leakLps: [22, 23.67, 25.33, 27, 28.67, 30.33, 32] as readonly number[],
-  /** 5.0a-2: Liter je Lenz-Zyklus des Spielers ([E]) und je Eimerwurf der Crew über die Reling */
-  cycleL: 100,
+  inflow: [0, 0.6, 1, 1.47] as readonly number[],
+  /** 5.0a-4: Fassungsvermögen der Bilge je Klasse (Liter; Schaluppe, Brigg, Korvette, Fregatte, Galeone, Linienschiff, Leviathan) */
+  volumeL: [1400, 2200, 3200, 4600, 6400, 8600, 11500] as readonly number[],
+  /**
+   * 5.0a-4: Zufluss eines MITTLEREN Lecks je Klasse (L/s). Ohne Eimer: Brigg mit 4 mittleren Löchern ≈ 38 s, Schaluppe mit 3 ≈ 30 s,
+   * Leviathan mit 4 ≈ 175 s und mit 8 – 10 Gefechts-Löchern ≈ 75 – 90 s (vorher sank die Brigg mit 4 Löchern in ≈ 7 s).
+   */
+  leakLps: [15, 14, 14.5, 15, 15.5, 15.8, 16] as readonly number[],
+  /** 5.0a-4: Liter je Lenz-Zyklus des Spielers ([E]) und je Eimerwurf der Crew über die Reling (Schaluppe 8,6 % … Leviathan 1,04 %) */
+  cycleL: 120,
   /** 5.0a-2: Dauer eines Spieler-Zyklus (s): an der Pumpe, mit dem Eimer im stehenden Bilgewasser */
   pumpCycleS: 1.5,
   bucketCycleS: 1.8,
   /** Seegang: Zuschlag bei vollem Orkan (Wetter `fury` 0 … 1) */
   seaK: 0.3,
-  /** Eintauchen: Zuschlag, solange die Bordwand am Sockel unter der Welle liegt (0 … 1 je Sockel) */
-  dipK: 0.8,
+  /** Eintauchen: Zuschlag, solange die Bordwand am Sockel unter der Welle liegt (0 … 1 je Sockel); 5.0a-4: 0,8 → 0,35 (fair rettbar) */
+  dipK: 0.35,
   /** Tiefgang: der Zufluss wächst mit dem Wasserstand (bei 100 % um diesen Anteil) */
   draftK: 0.06,
   /** Flicken: Dauer je Stufe (s, Taste halten; 4.9.8c-4 statt 1,2 / 1,8 / 2,4 – ein Durchbruch braucht spürbar Zeit) und Planken je Stufe */

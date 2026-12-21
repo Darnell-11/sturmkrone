@@ -2,7 +2,7 @@
 // Nur Meshes; Zustand und Geometrie kommen aus `docking.ts` und dem `CompositeGround`. Alles Temporäre wird beim Einholen entfernt
 // und mit `disposeObject()` freigegeben (Geometrien gehören der Ansicht, Toon-Materialien sind geteilt). Keine Allokationen je Bild:
 // Vektoren und Matrizen sind modulweit vorab angelegt, die Seile/Brücken nur umpositioniert.
-import { BoxGeometry, BufferGeometry, ConeGeometry, CylinderGeometry, Group, MathUtils, Matrix4, Mesh, Quaternion, Vector3, type Scene } from 'three';
+import { BoxGeometry, BufferGeometry, ConeGeometry, CylinderGeometry, Euler, Group, MathUtils, Matrix4, Mesh, Quaternion, Vector3, type Scene } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { disposeObject, markShared } from '../render/dispose';
 import { toon } from '../render/toon';
@@ -33,6 +33,9 @@ const _y = new Vector3();
 const _up = new Vector3(0, 1, 0);
 const _m = new Matrix4();
 const _quat = new Quaternion();
+/** 5.0a-4: Leiter-Schwingen (Uhr, Rechenplätze) */
+let bob = 0;
+const _e = new Euler(), _qb = new Quaternion();
 const _ra = { x: 0, y: 0, z: 0 };
 const _rb = { x: 0, y: 0, z: 0 };
 
@@ -93,9 +96,28 @@ function buildBridgeMeshes(style: BridgeStyle, hw: number, len: number): Group {
       }
       g.add(new Mesh(parts(sides), WOOD_DARK), new Mesh(parts(hand), WOOD_DARK), new Mesh(parts(cord), ROPE));
     } else {
-      // Enterplanke: dicke Bohlen-Kante und Eisenbeschläge an den Enden
-      const cap = [boxAt(hw * 2 + 0.1, 0.1, 0.12, 0, 0.0, -len / 2 + 0.06), boxAt(hw * 2 + 0.1, 0.1, 0.12, 0, 0.0, len / 2 - 0.06)];
-      g.add(new Mesh(parts(cap), IRON));
+      // 5.0a-4 · Enterplanke: drei profilierte Eichenbohlen mit gefasten Kanten (Fugen dunkel), genagelte Rutschleisten, geschmiedete
+      // Eisenbänder, Hanf-Laschungen an beiden Enden und eiserne Krallen, die sich in die feindliche Reling schlagen (+z = Feindseite).
+      // Nur die vier geteilten Toon-Materialien der Brücken (keine neue Textur, kein neues Programm), Geometrie zusammengefasst.
+      const W = hw * 2, bw = W / 3;
+      const grooves: BufferGeometry[] = [], iron: BufferGeometry[] = [], rope: BufferGeometry[] = [];
+      for (const k of [-1, 1]) grooves.push(boxAt(0.018, 0.02, len - 0.04, (k * bw) / 2, 0.002, 0));
+      // Fasen der Außenkanten
+      for (const k of [-1, 1]) grooves.push(boxAt(0.03, 0.03, len, k * (hw - 0.012), -0.012, 0));
+      // Nagelköpfe auf jeder Rutschleiste (zwei je Bohle)
+      for (let z = -len / 2 + 0.3; z < len / 2 - 0.1; z += 0.42) for (const x of [-bw, 0, bw]) for (const dx of [-0.09, 0.09]) iron.push(boxAt(0.022, 0.012, 0.022, x + dx, 0.034, z));
+      // Eisenbänder quer um die Planke (Viertel, Mitte, drei Viertel) und Endbeschläge
+      for (const u of [0.25, 0.5, 0.75]) iron.push(boxAt(W + 0.04, thick + 0.03, 0.06, 0, -thick / 2, -len / 2 + len * u));
+      iron.push(boxAt(W + 0.1, 0.1, 0.12, 0, 0, -len / 2 + 0.06), boxAt(W + 0.1, 0.1, 0.12, 0, 0, len / 2 - 0.06));
+      // Krallen: zwei Haken je Planke, über die Kante nach unten gebogen
+      for (const x of [-hw * 0.6, hw * 0.6]) {
+        iron.push(boxAt(0.05, 0.05, 0.34, x, 0.03, len / 2 + 0.12));
+        iron.push(boxAt(0.05, 0.3, 0.05, x, -0.12, len / 2 + 0.28));
+        iron.push(boxAt(0.05, 0.05, 0.1, x, -0.27, len / 2 + 0.24));
+      }
+      // Hanf-Laschungen: drei Wicklungen je Ende
+      for (const zEnd of [-len / 2 + 0.28, len / 2 - 0.28]) for (let i = 0; i < 3; i++) rope.push(boxAt(W + 0.05, thick + 0.05, 0.035, 0, -thick / 2, zEnd + (i - 1) * 0.05));
+      g.add(new Mesh(parts(grooves), WOOD_DARK), new Mesh(parts(iron), IRON), new Mesh(parts(rope), ROPE));
     }
   } else {
     // Leiter (Belagerungs- oder Strickleiter): zwei Holme, Sprossen
@@ -106,9 +128,24 @@ function buildBridgeMeshes(style: BridgeStyle, hw: number, len: number): Group {
     for (let z = -len / 2 + 0.25; z < len / 2 - 0.05; z += 0.36) rungs.push(boxAt(hw * 1.76, style === 'siege' ? 0.06 : 0.045, style === 'siege' ? 0.07 : 0.05, 0, 0, z));
     g.add(new Mesh(parts(bars), style === 'siege' ? WOOD_DARK : ROPE), new Mesh(parts(rungs), WOOD));
     if (style === 'siege') {
-      // Haken oben (eiserne Spitzen über der Reling)
-      const hooks = [boxAt(hw * 1.9, 0.07, 0.3, 0, 0.05, len / 2 + 0.05)];
-      g.add(new Mesh(parts(hooks), IRON));
+      // 5.0a-4 · Enterleiter: gedrehtes Hanftau um die Holme (zwei versetzte Litzen), Kerben an den Eichensprossen, Knoten-Bünde an jeder
+      // Sprosse und zwei eiserne Haken oben an der feindlichen Reling (Drehpunkt = −z, die Leiter hängt von dort)
+      const rope: BufferGeometry[] = [], dark: BufferGeometry[] = [], iron: BufferGeometry[] = [];
+      for (const s of [-1, 1]) {
+        const x = s * hw * 0.88;
+        for (let z = -len / 2 + 0.06, i = 0; z < len / 2 - 0.06; z += 0.12, i++) rope.push(boxAt(0.035, 0.035, 0.11, x + (i % 2 ? 0.045 : -0.045), (i % 2 ? -0.03 : 0.03), z));
+      }
+      for (let z = -len / 2 + 0.25; z < len / 2 - 0.05; z += 0.36) for (const s of [-1, 1]) {
+        rope.push(boxAt(0.12, 0.1, 0.1, s * hw * 0.88, 0, z));
+        dark.push(boxAt(0.03, 0.065, 0.075, s * hw * 0.7, 0.002, z));
+      }
+      for (const x of [-hw * 0.88, hw * 0.88]) {
+        iron.push(boxAt(0.06, 0.06, 0.32, x, 0.02, -len / 2 - 0.12));
+        iron.push(boxAt(0.06, 0.28, 0.06, x, -0.12, -len / 2 - 0.26));
+        iron.push(boxAt(0.06, 0.06, 0.1, x, -0.25, -len / 2 - 0.22));
+      }
+      iron.push(boxAt(hw * 1.9, 0.07, 0.12, 0, 0.05, -len / 2 + 0.02));
+      g.add(new Mesh(parts(rope), ROPE), new Mesh(parts(dark), WOOD_DARK), new Mesh(parts(iron), IRON));
     }
   }
   g.traverse((o) => { o.castShadow = true; o.userData.noOutline = true; });
@@ -203,6 +240,7 @@ export class DockingFx {
 
   /** Je Bild: Brücken und Taue an die aktuelle Lage der Schiffe setzen */
   update(dt: number) {
+    bob += dt;
     for (const v of this.views) this.placeBridge(v, dt);
     for (const r of this.ropes) this.placeRope(r);
   }
@@ -238,6 +276,12 @@ export class DockingFx {
     }
     v.group.position.copy(_p);
     v.group.quaternion.copy(aim(_d, _quat));
+    // 5.0a-4: Leitern schwingen leicht im Seegang (um die Längsachse und quer), Planken liegen fest
+    if (v.style === 'siege' || v.style === 'rope') {
+      const ph = v.planned * 1.7;
+      _e.set(Math.sin(bob * 1.1 + ph) * 0.02, 0, Math.sin(bob * 1.4 + ph) * 0.045);
+      v.group.quaternion.multiply(_qb.setFromEuler(_e));
+    }
   }
 
   private placeRope(r: RopeView) {

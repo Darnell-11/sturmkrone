@@ -1,5 +1,68 @@
 # Was ist neu
 
+## 5.0a-4 – Entern über Planken und Leitern, Offiziere im Dienst, Messing-Leiste, Bilge-Zeiten (21.12.2026, Menü-Version 5.0a-4)
+
+Verbraucht: 0 Meshy-Credits (392 Monats- und 775 dauerhafte Credits unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0 (Menü/Krypta/Hafen 90/101/111, Orkan am Steg 114 wie 5.0a-3). Keine neuen Texturen und keine Morph-Ziele. Alle 655 geschützten Dateien sind bit-gleich.
+
+**Entern mit der Crew (F5)**
+- Die Enterer gehen jetzt auf der Seite hinüber, an der das Feindschiff wirklich liegt, und erreichen sein Deck. Grundlage ist allein das laufende Enter-System (Brücken, Haken, Ziehen), keine eigene Schätzung.
+- Schiffe ähnlicher Größe: Planken. Vom kleinen zum großen Schiff: Leitern. Beide Brücken sind neu und genauer gebaut (Planken mit Leisten, Beschlägen und Tau-Geländer; Sturmleiter mit Holmen, Sprossen und Haken), aus den vorhandenen Holz-, Eisen- und Tau-Materialien (Planke 0,074 MB, Leiter 0,020 MB).
+- Reihenfolge: zuerst der Enter-Hauptmann, dann Kanonenmeister und Schiffsarzt, danach die F5-Matrosen. Der Zimmermann bleibt an Bord, solange Lecks offen sind; der Navigator bleibt immer.
+- Auf der Brücke halten die Figuren 0,7 m Abstand, sprinten über die Planke oder klettern die Leiter hinauf (Hände an den Sprossen), schwingen über die Reling und laufen dann auf dem Feinddeck.
+- Wer während des Kampfes nach F5 geschickt wird, geht sofort nach.
+- Die Crew teilt echten Schaden aus und nimmt echten Schaden. Den feindlichen Kapitän drückt sie nie unter 10 %; den Rest erledigt die Spielfigur.
+- Der Schiffsarzt heilt auf dem Feinddeck alle 4 s.
+- Nach dem Sieg laufen alle über dieselbe Brücke zurück. Die Brücken werden erst eingeholt, wenn alle zurück sind, höchstens nach 24 s. Wer dann noch drüben ist, wird sicher zurückgeholt.
+- Behoben: Nach dem Sieg pendelten Enterer auf dem Feinddeck zwischen zwei Wegpunkten und kamen nie zurück (der Weg wurde jedes Bild neu geplant).
+
+**Offiziere mit echten Aufgaben**
+- Der Kanonenmeister geht die offenen Pforten ab und prüft die Rohre. Im Gefecht gibt er an der Reling der Feuerseite das Zeichen zur Salve.
+- Der Zimmermann klopft im Unterdeck die Spanten ab und geht bei jedem Leck zuerst in den Schiffsraum.
+- Der Navigator steht auf dem Achterdeck: Kompass, Fernrohr, Blick in die Segel.
+- Der Enter-Hauptmann geht die Reling ab. Im Gefecht steht er an der Feindseite, beim Entern geht er voran.
+- Der Schiffsarzt geht über Deck und Niedergang und pflegt Verletzte.
+
+**Bilge und Untergang**
+- Neue Rauminhalte je Klasse: 1 400 / 2 200 / 3 200 / 4 600 / 6 400 / 8 600 / 11 500 L. Ein Eimer oder Pumpenhub bringt 120 L.
+- Leckraten: 9 L/s (klein), 15 L/s (mittel), 22 L/s (groß).
+- Untergangszeiten ohne Gegenwehr:
+
+  | Schiff und Lecks | Zeit |
+  |---|---|
+  | Brigg, 4 mittlere Lecks | 38 s |
+  | Schaluppe, 3 mittlere Lecks | 30 s |
+  | Schaluppe, 2 kleine und 2 mittlere Lecks | 28 s |
+  | Leviathan, 4 mittlere Lecks | 175 s |
+  | Leviathan, 8 mittlere Lecks | 87 s |
+  | Leviathan, 10 gemischte Lecks | 83 s |
+
+  „3 – 4 Lecks in 25 – 32 s“ bei der Schaluppe gilt für 3 mittlere oder 4 gemischte Lecks: 4 mittlere Lecks versenken sie in 23 s.
+- Die 10-s-Kampfsperre beginnt bei jedem echten Schuss oder Treffer neu. Sie hält nur die stille Feld-Reparatur an (Rumpf und Segel ausbessern). Lecks flicken und Lenzen laufen weiter. An F2 und F4 zeigt ein Zähler die verbleibenden Sekunden.
+
+**Crew-Leiste aus Messing**
+- Die Leiste hat einen Messing-Rahmen und steht auch auf breiten Bildschirmen (21:9, 32:9) ganz im Bild: 16 px über dem Rand und höchstens Bildhöhe minus 220 px hoch.
+- Jede Station hat einen Hinweis, der sofort erscheint und nie abgeschnitten wird. Er zeigt die Aufgabe, was die Matrosen gerade bringen, den Offiziers-Bonus, was „+1 Mann“ ändern würde, den Status und die Bedienung „LMB +1 · RMB −1 · Dbl Alle · G Presets“.
+
+**Bewegung an Deck**
+- Kommen sich zwei Figuren näher als 0,85 m, weichen sie in einem Bogen von 0,55 – 0,75 m aus. Der Spielfigur machen sie Platz.
+- Arbeitsplätze liegen mindestens 1,0 m auseinander.
+- F4-Segelleute verteilen sich auf vier Tau-Zonen (Wanten, Achterdeck, Bug, Mastfuß), höchstens einer je Mast, auf allen 7 Klassen. Kein Pulk mehr am Mast.
+- Neue Abläufe: Taue Hand über Hand holen und belegen; Lecks andrücken, hämmern und prüfen.
+
+**Gemessen (Kino Ultra, eine saubere Runde)**
+
+| Messung | Wert | Grenze |
+|---|---|---|
+| Orkan am Steg | 10,34 ms | 13,5 ms |
+| Orkan an Bord (Leviathan 5/5/5) | 6,57 ms | 13,5 ms |
+| VRAM | 7 742 MB | 9 800 MB |
+| Hafen-Transfer | 45,98 MB | 52 MB |
+| CrewPool | 19,11 MB | 25 MB |
+| Schiffs-Pool (Kit + Leviathan) | 286,2 MB | 335 MB |
+
+- 0 Konsolen- und HTTP-Fehler.
+- tsc fehlerfrei, 2 522 / 2 522 Tests grün.
+
 ## 5.0a-3 – Freie Niedergänge, feste Crew-Lebenspunkte, Kaper-Übersicht, Crew-Leiste rechts (21.12.2026, Menü-Version 5.0a-3)
 
 Verbraucht: 0 Meshy-Credits (392 Monats- und 775 dauerhafte Credits unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0 (Menü/Krypta/Hafen 90/101/111 wie 5.0a-2). Alle 655 geschützten Dateien sind bit-gleich.

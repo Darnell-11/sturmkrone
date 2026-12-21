@@ -2,10 +2,29 @@ import { esc } from './dom';
 import { CREW_ORDERS, type CrewOrder } from '../crew/crewData';
 import { CREW_PRESETS, type CrewPreset } from '../crew/crewStations';
 import type { StationView } from '../crew/crewCommand';
+import { freeInfo, stationInfo, STATION_TITLE, type StationInfoCtx } from '../crew/stationInfo';
+import { SEA_WEAR } from '../naval/seaWear';
 import { fmtDist, fmtInt, fmtPct } from '../core/format';
 import { clamp01, wrapAngle } from '../core/mathUtil';
 import { FLEET_ORDERS, type FleetOrder } from '../data/playerFleet';
 import { AMMO, AMMO_IDS, type AmmoId } from '../data/ships';
+
+/** 5.0a-4: Daten der Crew-Leiste (Game.updateCrewHud) */
+export interface CrewOrdersInfo { views: readonly StationView[]; free: number; hands: number; preset: CrewPreset | null; lock: number; keys: string[]; ctx: StationInfoCtx }
+interface CrewBtnEls { id: CrewOrder; btn: HTMLButtonElement; kbd: HTMLElement; n: HTMLElement; off: HTMLElement; lk: HTMLElement | null; lkT: HTMLElement | null; bar: HTMLElement | null }
+const SEA_LOCK_S = SEA_WEAR.lockS;
+/** eigene Rollen-Zeichen der Crew-Leiste (Linien in der Messingfarbe, kein Bild, keine Schrift) */
+const svgI = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const CREW_ICON: Record<CrewOrder, string> = {
+  feuer: svgI('<path d="M3.5 13.5l10.5-5.2 2.1 4.1-10.6 5z"/><path d="M16.1 10.9l3.6-1.6"/><circle cx="8.2" cy="17.6" r="2.9"/><circle cx="8.2" cy="17.6" r=".7" fill="currentColor"/><path d="M20.6 6.6l.9-.9M20.9 9.6h1.3"/>'),
+  schaden: svgI('<path d="M4.5 9.5l4.6-4.6 3.4 3.4-1.6 1.6"/><path d="M9.6 6.4l1.9-1.9"/><path d="M10.9 9.9l8.2 8.2-1.9 1.9-8.2-8.2"/><path d="M3 20.5h9" opacity=".75"/><path d="M5 18.4h5.4" opacity=".55"/>'),
+  eimer: svgI('<path d="M5 9h14l-1.8 11H6.8z"/><path d="M6 9c.4-4.6 11.6-4.6 12 0"/><path d="M5.6 12.6h12.8" opacity=".6"/><path d="M5.9 16.3h12.2" opacity=".6"/><path d="M12 2.6c1.3 1.6 1.3 2.6 0 3.2-1.3-.6-1.3-1.6 0-3.2z" fill="currentColor" stroke="none"/>'),
+  segel: svgI('<path d="M11.5 2.5v19"/><path d="M11.5 4c5.2 2.6 7 8.2 6 13.5h-6"/><path d="M11.5 6.2c-3.6 2.8-5 7.2-5.2 10.8h5.2"/><path d="M4.5 21.3h14.6"/><path d="M11.5 2.5l3.2 1.3-3.2 1.2" fill="currentColor"/>'),
+  entern: svgI('<path d="M5.2 18.8l2.6-2.6"/><path d="M7.8 16.2c4.6-1.5 9.6-6.6 11.7-12.7-5.6 2.8-10.6 7.1-12.8 11.1"/><path d="M5.4 13.6l5 5"/><circle cx="4.4" cy="19.6" r="1.1"/>'),
+};
+const HOURGLASS = svgI('<path d="M7 3h10M7 21h10"/><path d="M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/><path d="M10 18.6h4l-2-2.4z" fill="currentColor" stroke="none"/>');
+function el(tag: string, cls: string): HTMLElement { const e = document.createElement(tag); if (cls) e.className = cls; return e; }
+function setText(e: HTMLElement | null | undefined, t: string) { if (e && e.textContent !== t) e.textContent = t; }
 
 /** Die Zonen des HUD-Rasters (siehe css/hud.css): jede Anzeige gehört in genau eine Zone und stapelt sich dort */
 export interface HudRegions {
@@ -77,6 +96,19 @@ export class Hud {
   readonly regions: HudRegions;
   /** zuletzt geschriebene Werte – nur bei Änderung ins DOM schreiben (kein Layout-Zittern, keine unnötige Arbeit) */
   private last = new Map<HTMLElement, string>();
+  // 5.0a-4: Crew-Leiste und Hinweis-Karte
+  private crewEls: CrewBtnEls[] = [];
+  private crewInfo: CrewOrdersInfo | null = null;
+  private crewHover: CrewOrder | 'frei' | null = null;
+  private crewTipAt: HTMLElement | null = null;
+  private crewTip!: HTMLElement;
+  private crewTipKey = '';
+  private crewLabel!: HTMLElement;
+  private crewFree!: HTMLElement;
+  private crewLock!: HTMLElement;
+  private crewLockT!: HTMLElement;
+  private ordersLift: ResizeObserver | null = null;
+  private liftAt = 0;
   private q = <T extends HTMLElement>(sel: string, from: ParentNode = this.root) => from.querySelector(sel) as T;
 
   // Kapitänstafel
@@ -352,23 +384,159 @@ export class Hud {
     const host = side === 'left' ? this.regions.bl : this.regions.br;
     if (this.ordersEl.parentElement !== host) host.prepend(this.ordersEl);
     this.ordersEl.dataset.dock = side;
+    // 5.0a-4: die Leiste liegt fest 16 px über dem Rand (aus dem Raster genommen); links hebt sie sich über den Inhalt der Zone (Chat)
+    if (side === 'left' && !this.ordersLift && typeof ResizeObserver !== 'undefined') {
+      this.ordersLift = new ResizeObserver(() => this.liftOrders());
+      this.ordersLift.observe(this.regions.bl);
+    }
+    this.liftOrders();
   }
 
-  setCrewOrders(info: { views: readonly StationView[]; free: number; preset: CrewPreset | null; lock: number; keys: string[] } | null) {
-    const key = info ? `${info.views.map((v) => `${v.n}:${v.officer}:${v.tip}`).join(';')}|${info.free}|${info.preset}|${Math.ceil(info.lock)}|${info.keys.join(',')}` : '';
-    if (this.last.get(this.ordersEl) === key) return;
-    this.last.set(this.ordersEl, key);
-    this.ordersEl.hidden = !info || this.root.hidden;
-    if (!info) return;
-    const btn = (v: StationView, i: number) => {
-      const o = CREW_ORDERS.find((x) => x.id === v.id)!;
+  /** Abstand der linken Leiste vom unteren Rand: über der höchsten sichtbaren Kante der linken unteren Zone (ohne die Leiste selbst) */
+  private liftOrders() {
+    const bar = this.ordersEl;
+    if (bar.dataset.dock !== 'left') { bar.style.removeProperty('--orders-lift'); return; }
+    const zone = this.regions.bl, zr = zone.getBoundingClientRect();
+    let top = zr.bottom;
+    for (const c of Array.from(zone.children) as HTMLElement[]) {
+      if (c === bar || c.hidden || !c.offsetHeight) continue;
+      top = Math.min(top, c.getBoundingClientRect().top);
+    }
+    const lift = Math.round(16 + Math.max(0, zr.bottom - top));
+    const v = `${lift}px`;
+    if (bar.style.getPropertyValue('--orders-lift') !== v) bar.style.setProperty('--orders-lift', v);
+  }
+
+  setCrewOrders(info: CrewOrdersInfo | null) {
+    const hide = !info || this.root.hidden;
+    if (this.ordersEl.hidden !== hide) this.ordersEl.hidden = hide;
+    this.crewInfo = info;
+    if (!info) { this.hideCrewTip(); return; }
+    // 5.0a-4: Gerüst einmal bauen, danach nur Werte nachführen (kein innerHTML je Sekunde mehr: das riss die Hinweise weg)
+    if (!this.crewEls.length) this.buildCrewBar();
+    const lock = Math.ceil(Math.max(0, info.lock));
+    info.views.forEach((v, i) => {
+      const el = this.crewEls[i];
+      if (!el) return;
       const full = v.n >= v.opt && v.opt > 0;
-      return `<button type="button" class="cmd st${v.n ? ' on' : ''}${full ? ' full' : ''}" data-order="${v.id}" aria-pressed="${v.n > 0}" title="${esc(v.tip)}&#10;Links +1 · Rechts −1 · Doppelklick: Alle Mann&#10;Taste +1 · Umschalt + Taste −1 · Taste halten: Alle Mann">`
-        + `<kbd>${esc(info.keys[i] ?? '')}</kbd><span class="st-name">${esc(o.short)}</span><b class="st-n">${v.n}</b>${v.officer ? `<i class="st-off" aria-label="Offizier ${esc(v.officer)}"></i>` : ''}</button>`;
-    };
+      el.btn.classList.toggle('on', v.n > 0);
+      el.btn.classList.toggle('full', full);
+      el.btn.setAttribute('aria-pressed', String(v.n > 0));
+      setText(el.kbd, info.keys[i] ?? '');
+      setText(el.n, String(v.n));
+      const offOn = !!v.officer;
+      if (el.off.hidden === offOn) el.off.hidden = !offOn;
+      if (offOn) el.off.setAttribute('aria-label', `Offizier ${v.officer}`);
+      if (el.lk) {
+        // Kampfsperre der Feld-Reparatur an F2 und F4: Sanduhr mit Sekunden und glühender Restzeit-Leiste
+        const show = lock > 0;
+        el.btn.classList.toggle('locked', show);
+        if (el.lk.hidden === show) el.lk.hidden = !show;
+        if (show) setText(el.lkT!, `${lock}s`);
+        el.bar!.style.transform = `scaleX(${show ? Math.min(1, info.lock / SEA_LOCK_S).toFixed(3) : '0'})`;
+      }
+    });
     const preset = info.preset ? CREW_PRESETS.find((p) => p.id === info.preset)?.label ?? '' : 'Eigene Wahl';
-    const lock = info.lock > 0 ? `<span class="st-lock" title="Gefecht (Treffer oder eigener Schuss): Feld-Reparatur ruht noch ${Math.ceil(info.lock)} s (Lecks flicken und Eimerkette laufen weiter)">Ausbessern ruht · ${Math.ceil(info.lock)} s</span>` : '';
-    this.ordersEl.innerHTML = `<span class="cmd-label" title="Besetzung: ${esc(preset)} (G halten: Voreinstellungen)">Crew · ${esc(preset)}</span>${info.views.map(btn).join('')}<span class="st-free" title="Freiwache">Frei <b>${info.free}</b></span>${lock}`;
+    setText(this.crewLabel, `Crew · ${preset}`);
+    setText(this.crewFree, String(info.free));
+    if (this.crewLock.hidden === lock > 0) this.crewLock.hidden = !(lock > 0);
+    if (lock > 0) setText(this.crewLockT, `Feld-Rep. ruht: ${lock}s`);
+    if (this.crewHover) this.paintCrewTip();
+    // links über dem Chat: die Höhe der Zone ändert sich mit dem Chat (Auf-/Zuklappen) – zweimal je Sekunde nachmessen
+    if (this.ordersEl.dataset.dock === 'left') {
+      const t = performance.now();
+      if (t >= this.liftAt) { this.liftAt = t + 500; this.liftOrders(); }
+    }
+  }
+
+  /** 5.0a-4: Messing-Leiste F1 – F5 mit eigenen Rollen-Zeichen, Offiziers-Medaillon, Freiwache-Fuß und Sperr-Anzeige (einmal gebaut) */
+  private buildCrewBar() {
+    const bar = this.ordersEl;
+    bar.textContent = '';
+    this.crewLabel = el('span', 'cmd-label');
+    bar.append(this.crewLabel);
+    this.crewEls = CREW_ORDERS.map((o) => {
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'cmd st'; btn.dataset.order = o.id;
+      btn.setAttribute('aria-label', `${STATION_TITLE[o.id].title}: ${STATION_TITLE[o.id].task}`);
+      const kbd = el('kbd', '');
+      const ico = el('i', 'st-ico'); ico.innerHTML = CREW_ICON[o.id];
+      const name = el('span', 'st-name'); name.textContent = o.short;
+      const n = el('b', 'st-n');
+      const off = el('i', 'st-off'); off.hidden = true;
+      btn.append(kbd, ico, name, n, off);
+      let lk: HTMLElement | null = null, lkT: HTMLElement | null = null, barEl: HTMLElement | null = null;
+      if (o.id === 'schaden' || o.id === 'segel') {
+        lk = el('i', 'st-lk'); lk.hidden = true; lk.innerHTML = HOURGLASS;
+        lkT = el('span', ''); lk.append(lkT);
+        barEl = el('i', 'st-bar');
+        btn.append(lk, barEl);
+      }
+      bar.append(btn);
+      return { id: o.id, btn, kbd, n, off, lk, lkT, bar: barEl };
+    });
+    const free = el('span', 'st-free'); free.dataset.free = '1';
+    free.append('Frei ');
+    this.crewFree = el('b', '');
+    free.append(this.crewFree);
+    this.crewLock = el('span', 'st-lock'); this.crewLock.hidden = true;
+    this.crewLock.innerHTML = HOURGLASS;
+    this.crewLockT = el('span', '');
+    this.crewLock.append(this.crewLockT);
+    bar.append(free, this.crewLock);
+    // sofortige Hinweis-Karte (ohne Verzögerung, nach innen, nie abgeschnitten); Touch zeigt keine Karte
+    bar.addEventListener('pointerover', (e) => {
+      if (e.pointerType === 'touch') return;
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-order],[data-free]');
+      const id = t ? (t.dataset.order as CrewOrder | undefined) ?? 'frei' : null;
+      if (id && id !== this.crewHover) { this.crewHover = id; this.crewTipAt = t; this.paintCrewTip(); }
+    });
+    bar.addEventListener('pointerout', (e) => {
+      const to = e.relatedTarget as Node | null;
+      if (this.crewTipAt && to && this.crewTipAt.contains(to)) return;
+      const next = to instanceof HTMLElement ? to.closest<HTMLElement>('[data-order],[data-free]') : null;
+      if (!next || !bar.contains(next)) this.hideCrewTip();
+    });
+  }
+
+  private hideCrewTip() {
+    this.crewHover = null; this.crewTipAt = null; this.crewTipKey = '';
+    if (this.crewTip && !this.crewTip.hidden) this.crewTip.hidden = true;
+  }
+
+  /** Hinweis-Karte füllen (nur bei Änderung) und neben dem Knopf zur Bildmitte hin ausrichten */
+  private paintCrewTip() {
+    const info = this.crewInfo, id = this.crewHover, at = this.crewTipAt;
+    if (!info || !id || !at || this.ordersEl.hidden) { this.hideCrewTip(); return; }
+    if (!this.crewTip) {
+      this.crewTip = el('div', 'crew-tip');
+      this.crewTip.setAttribute('role', 'tooltip');
+      this.crewTip.hidden = true;
+      this.root.append(this.crewTip);
+    }
+    const c = info.ctx;
+    const v = id === 'frei' ? null : info.views.find((x) => x.id === id);
+    const card = v ? stationInfo(v.id, v.n, v.opt, v.offLine, c) : freeInfo(info.free, info.hands);
+    const key = `${id}|${card.bonus}|${card.officer}|${card.next}|${card.status}`;
+    const tip = this.crewTip;
+    if (key !== this.crewTipKey) {
+      this.crewTipKey = key;
+      tip.innerHTML = `<b class="ct-t">${v ? `<i class="ct-ico">${CREW_ICON[v.id]}</i>` : ''}${esc(card.title)}</b><span class="ct-task">— ${esc(card.task)}</span>`
+        + `<span class="ct-bonus">${esc(card.bonus)}</span>`
+        + (card.officer ? `<span class="ct-off"><i class="ct-medal"></i>${esc(card.officer)}</span>` : (v ? '<span class="ct-off none">Kein zuständiger Offizier an Bord</span>' : ''))
+        + `<span class="ct-next">${esc(card.next)}</span>`
+        + `<span class="ct-st${card.warn ? ' warn' : ''}">${esc(card.status)}</span>`
+        + `<span class="ct-keys">${esc(card.controls)}</span>`;
+    }
+    tip.dataset.dock = this.ordersEl.dataset.dock ?? 'right';
+    if (tip.hidden) tip.hidden = false;
+    const r = at.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, W = window.innerWidth, H = window.innerHeight, gap = 10;
+    const right = (this.ordersEl.dataset.dock ?? 'right') !== 'left';
+    let x = right ? r.left - w - gap : r.right + gap;
+    if (x < 8 || x + w > W - 8) x = right ? Math.max(8, r.right + gap > W - w - 8 ? 8 : r.right + gap) : Math.min(W - w - 8, r.left - w - gap);
+    x = Math.max(8, Math.min(W - w - 8, x));
+    const y = Math.max(8, Math.min(H - h - 8, r.top + r.height / 2 - h / 2));
+    tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 
   /**
