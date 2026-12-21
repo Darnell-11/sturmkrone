@@ -14,6 +14,7 @@ export const ACTION_IDS = [
   'item1', 'item2', 'item3', 'item4',
   'repair',
   'fleetHold', 'fleetAttack', 'fleetRally',
+  'crewFire', 'crewRepair', 'crewSails', 'crewBoard',
   'pause',
 ] as const;
 
@@ -75,6 +76,10 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   fleetHold: 'Flotte: Formation halten',
   fleetAttack: 'Flotte: Feuer frei / Angreifen',
   fleetRally: 'Flotte: Sammeln / Rückzug',
+  crewFire: 'Crew: Feuer frei',
+  crewRepair: 'Crew: Schadenskontrolle',
+  crewSails: 'Crew: Volle Segel',
+  crewBoard: 'Crew: Angriff / Enter-Bereitschaft',
   pause: 'Pause',
 };
 
@@ -99,9 +104,10 @@ export const DEFAULT_KEYS: Record<ActionId, string[]> = {
   targetPrev: [],
   fireLeft: ['KeyQ'],
   fireRight: ['KeyE'],
-  skill1: ['F1'],
-  skill2: ['F2'],
-  skill3: ['F3'],
+  // 5.0a: F1 – F4 gehören den Crew-Befehlen; die alten Faji-Techniken (seit 4.7B ohnehin leer) liegen auf F8 – F10
+  skill1: ['F8'],
+  skill2: ['F9'],
+  skill3: ['F10'],
   // Kampfkünste des Stils zu Fuß; die Güter der Schnellleiste auf denselben Tasten ruhen dann (an Bord gelten sie wie immer)
   art1: ['Digit1'],
   art2: ['Digit2'],
@@ -146,6 +152,11 @@ export const DEFAULT_KEYS: Record<ActionId, string[]> = {
   fleetHold: ['Digit6'],
   fleetAttack: ['Digit7'],
   fleetRally: ['KeyZ'],
+  // 5.0a: Crew-Befehle auf See (eigene Tasten, kein Konflikt mit 1 – 9 und den Munitionstasten); G gehalten öffnet das Befehlsrad
+  crewFire: ['F1'],
+  crewRepair: ['F2'],
+  crewSails: ['F3'],
+  crewBoard: ['F4'],
   pause: ['Escape', 'KeyP'],
 };
 
@@ -213,6 +224,10 @@ export const DEFAULT_PAD: Record<ActionId, number[]> = {
   fleetHold: [],
   fleetAttack: [],
   fleetRally: [],
+  crewFire: [],
+  crewRepair: [],
+  crewSails: [],
+  crewBoard: [],
   pause: [9],
 };
 
@@ -274,6 +289,7 @@ export const ACTION_GROUPS: { id: string; label: string; actions: ActionId[] }[]
   { id: 'geist', label: 'Geistes-Faji', actions: ['geist1', 'geist2', 'geist3', 'geist4', 'helmGeist1', 'helmGeist2', 'helmGeist3', 'helmGeist4'] },
   { id: 'sea', label: 'See', actions: ['fireLeft', 'fireRight', 'repair'] },
   { id: 'fleet', label: 'Flottenbefehle (See)', actions: ['fleetHold', 'fleetAttack', 'fleetRally'] },
+  { id: 'crew', label: 'Crew-Befehle (See)', actions: ['crewFire', 'crewRepair', 'crewSails', 'crewBoard'] },
   { id: 'quick', label: 'Schnellleiste', actions: ['potion', 'item1', 'item2', 'item3', 'item4'] },
   { id: 'menus', label: 'Menüs', actions: ['map', 'talents', 'skills', 'quests', 'inventory', 'pause'] },
 ];

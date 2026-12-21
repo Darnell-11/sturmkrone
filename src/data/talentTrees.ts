@@ -120,7 +120,7 @@ export const FX_INFO: Record<FxKey, FxInfo> = {
   boarding: { label: 'Enter- und Truppenkraft', unit: '%', sign: 1 },
   merit: { label: 'Lohn für Kriegspunkte', unit: '%', sign: 1 },
   bastion: { label: 'Schaden gegen Bastionen und Festungen', unit: '%', sign: 1 },
-  troopPrice: { label: 'Preis der Truppen', unit: '%', sign: -1 },
+  troopPrice: { label: 'Truppenpreis (Crew-Kosten)', unit: '%', sign: -1 },
   tribute: { label: 'Tribut besetzter Inseln', unit: '%', sign: 1 },
   buy: { label: 'Einkaufspreise', unit: '%', sign: -1 },
   sell: { label: 'Verkaufserlöse', unit: '%', sign: 1 },
@@ -859,7 +859,7 @@ const BELAGERUNG = captainTree('belagerung', 'Belagerung & Kriegsführung', 'Fel
       { key: 'belagerungsgeschuetz', name: 'Belagerungsgeschütze', icon: '🏰', fx: { bastion: 0.06 }, desc: 'Mauerbrecher an Bord.' },
     ],
     [
-      { key: 'soeldner', name: 'Söldnerverträge', icon: '📜', fx: { troopPrice: 0.05 }, desc: 'Truppen werben günstiger.' },
+      { key: 'soeldner', name: 'Söldnerverträge', icon: '📜', fx: { troopPrice: 0.05 }, desc: 'Matrosen, Heilung und Verträge günstiger, die Crew murrt weniger.' },
       { key: 'marschordnung', name: 'Marschordnung', icon: '⇶', fx: { boarding: 0.03, hp: 0.01 }, desc: 'Geordnet in die Bresche.' },
       { key: 'beutezug', name: 'Beutezug', icon: '⚱', fx: { loot: 0.04 }, desc: 'Mehr Gold aus jeder Beute.' },
     ],

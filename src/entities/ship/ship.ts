@@ -182,6 +182,14 @@ export class Ship {
   portsOf(total: number) { return activePorts(total, this.evo.cannonTier); }
   /** Moral der Mannschaft als Wirksamkeit 0,55 … 1 (Sold nicht gezahlt = Crew arbeitet langsamer; core/economyEngine.ts `moraleEfficiency`) */
   moraleK = 1;
+  /**
+   * 5.0a: Wirkung der Crew-Revolution (Offiziere, Matrosen, Moral, Befehle F1 – F4) auf das eigene Schiff, gesetzt von `CrewCommand` (alle 0,5 s):
+   * Faktor auf die Nachladezeit, Faktor auf die Höchstfahrt, Anteil des Gegenwind-Verlusts, der wegfällt, und Faktor auf den Orkanschaden am Tuch.
+   */
+  crewReloadK = 1;
+  crewSpeedK = 1;
+  crewUpwind = 0;
+  stormSailK = 1;
   /** Vorläufig: das eigene Schiff nimmt keinen Schaden, solange die Spielfigur nicht am Steuer steht (Landgang, Raids, Entern) */
   unsinkable = false;
   /**
@@ -523,7 +531,7 @@ export class Ship {
    */
   get crewWork() { return this.hero ? 1 : this.crew; }
   /** Faktor auf die Nachladezeit der Geschütze nach Besatzung und Moral */
-  get reloadScale() { return crewEffects(this.crewWork * this.moraleK, this.crewFx).reloadMult * this.evoS.reloadK; }
+  get reloadScale() { return crewEffects(this.crewWork * this.moraleK, this.crewFx).reloadMult * this.evoS.reloadK * this.crewReloadK; }
 
   /** Ruderausschlag −1 … 1 (für Steuerrad und Haltung des Steuermanns) */
   get steerAmount() { return this.turnInput; }
@@ -619,17 +627,17 @@ export class Ship {
     if (this.throttle !== null || this.aiSail !== null) this.sailLevel = level < 0.05 ? 0 : level < 0.75 ? 1 : 2;
     stepSailSet(sim, level, dt, fx);
     stepPassiveRepair(sim, dt, fx);
-    if (env.storm) applyStorm(sim, dt, env.storm);
+    if (env.storm) applyStorm(sim, dt, env.storm * Math.sqrt(Math.max(0, this.stormSailK)));
     this.tickRepair(dt);
     if (this.frozen > 0) { this.speed *= Math.pow(0.05, dt); return; }
     // Wind: Rückenwind schneller, Gegenwind etwas langsamer (Tempo wie in 1.0)
     // wie in 1.0: das Tempo hängt nur vom Gashebel ab (der Wind wechselte sonst in jeder Kurve das Tempo); bessere Segel verlieren am Wind weniger
-    const windK = windSpeedK(this.heading, env.windDir, env.windStrength, this.evoS.upwindK, this.throttle !== null);
+    const windK = windSpeedK(this.heading, env.windDir, env.windStrength, this.evoS.upwindK * (1 - this.crewUpwind), this.throttle !== null);
     // Fläche des gesetzten Tuchs mal Leistung des Segelzustands (100 % = volle Fahrt, unter 30 % stark verlangsamt, 0 % treibt)
     const sailK = sim.sailSet * perf.speed;
     // 4.9.8c-3: volllaufendes Schiff wird träge (Fahrt und Ruder, `floodSpeedK`/`floodTurnK`)
     const flood = this.hullDamage.bilge;
-    let target = this.cls.spd * SEA_SPEED * this.evoS.speedK * sailK * windK * speedMult * floodSpeedK(flood) * (this.boost > 0 ? 1.7 : 1);
+    let target = this.cls.spd * SEA_SPEED * this.evoS.speedK * this.crewSpeedK * sailK * windK * speedMult * floodSpeedK(flood) * (this.boost > 0 ? 1.7 : 1);
     if (this.speedCap !== null) target = Math.min(target, this.speedCap);
     // Bewegung (naval/shipMotion.ts, eine Quelle für Spieler, KI und Tests): schwere Schiffe sind träger beim Beschleunigen, Bremsen und Wenden;
     // das Ruder baut Drehgeschwindigkeit nur langsam auf, Kurven kosten Fahrt, die Fahrtrichtung folgt dem Bug mit Verzögerung

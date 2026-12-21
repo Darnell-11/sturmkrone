@@ -1,4 +1,5 @@
 import { esc } from './dom';
+import { CREW_ORDERS, type CrewOrder } from '../crew/crewData';
 import { fmtDist, fmtInt, fmtPct } from '../core/format';
 import { clamp01, wrapAngle } from '../core/mathUtil';
 import { FLEET_ORDERS, type FleetOrder } from '../data/playerFleet';
@@ -96,7 +97,7 @@ export class Hud {
   private mini!: HTMLCanvasElement; private questEl!: HTMLElement; private arrowEl!: HTMLElement; private badge!: HTMLElement;
   private questKey = '';
   // unten
-  private ctxEl!: HTMLButtonElement; private fleetEl!: HTMLElement; private itemBar!: HTMLElement; private skillbar!: HTMLElement;
+  private ctxEl!: HTMLButtonElement; private fleetEl!: HTMLElement; private ordersEl!: HTMLElement; private itemBar!: HTMLElement; private skillbar!: HTMLElement;
   private ctxText = ''; private itemKey = ''; private skillKey = '';
   // Meldungen
   private hintEl!: HTMLElement; private toastEl!: HTMLElement; private toastTimer = 0; private hintTimer = 0;
@@ -130,7 +131,7 @@ export class Hud {
             </div>
             <div class="cap-row"><span class="cap-gold" title="Gold">${COIN}<b></b></span><span class="cap-prov" title="Proviant"></span><span class="cap-env"></span></div>
             <div class="cap-weapons" title="Deine Klasse und Rolle (fest seit der Erschaffung) · Klassenbaum: Taste N"><span class="w0 on"></span><span class="w1"></span></div>
-            <div class="cap-upkeep" hidden></div>
+            <button type="button" class="cap-crew" hidden aria-label="Crew und Moral – Kartentisch öffnen"></button>
           </div>
         </section>
         <section class="hud-ship" aria-label="Schiff" hidden>
@@ -171,6 +172,7 @@ export class Hud {
       <div class="hud-bc">
         <button class="hud-ctx" hidden></button>
         <div class="hud-fleet panel" role="group" aria-label="Flottenbefehle" hidden></div>
+        <div class="hud-orders" role="group" aria-label="Crew-Befehle" hidden></div>
         <div class="itembar panel" hidden></div>
         <div class="skillbar" hidden></div>
       </div>
@@ -186,7 +188,7 @@ export class Hud {
     this.stBar = this.q('.gauge.st'); this.stFill = this.q('.fill', this.stBar); this.stLag = this.q('.lag', this.stBar);
     this.fjBar = this.q('.gauge.fj'); this.fjFill = this.q('.fill', this.fjBar); this.fjTxt = this.q('.gv', this.fjBar);
     this.xpFill = this.q('.gauge.xp .fill');
-    this.goldEl = this.q('.cap-gold b'); this.provEl = this.q('.cap-prov'); this.upkeepEl = this.q('.cap-upkeep'); this.weaponsEl = this.q('.cap-weapons');
+    this.goldEl = this.q('.cap-gold b'); this.provEl = this.q('.cap-prov'); this.upkeepEl = this.q('.cap-crew'); this.weaponsEl = this.q('.cap-weapons');
 
     this.shipEl = this.q('.hud-ship'); this.shipName = this.q('.ship-name'); this.shipSail = this.q('.ship-sail');
     const [hull, sail, rep] = Array.from(this.shipEl.querySelectorAll<HTMLElement>('.gline'));
@@ -200,7 +202,7 @@ export class Hud {
     this.gunL = this.q('.gun.l'); this.gunR = this.q('.gun.r'); this.ammoEl = this.q('.ammo');
 
     this.mini = this.q('.hud-mini canvas'); this.questEl = this.q('.hud-quest'); this.arrowEl = this.q('.q-arrow'); this.badge = this.q('.badge');
-    this.ctxEl = this.q('.hud-ctx'); this.fleetEl = this.q('.hud-fleet'); this.itemBar = this.q('.itembar'); this.skillbar = this.q('.skillbar');
+    this.ctxEl = this.q('.hud-ctx'); this.fleetEl = this.q('.hud-fleet'); this.ordersEl = this.q('.hud-orders'); this.itemBar = this.q('.itembar'); this.skillbar = this.q('.skillbar');
 
     this.q('.hud-pause').addEventListener('click', () => this.onPause());
     this.q('.hud-faji').addEventListener('click', () => this.onFaji());
@@ -221,6 +223,12 @@ export class Hud {
     this.fleetEl.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-o]');
       if (b) this.onFleetOrder(b.dataset.o as FleetOrder);
+    });
+    // 5.0a: Crew-Widget öffnet den Kartentisch, die Befehlsleiste schaltet F1 – F4
+    this.upkeepEl.addEventListener('click', () => this.onCrewOpen());
+    this.ordersEl.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-order]');
+      if (b) this.onCrewOrder(b.dataset.order as CrewOrder);
     });
     this.ctxEl.addEventListener('pointerdown', (e) => { e.preventDefault(); this.onContext(true); });
     for (const t of ['pointerup', 'pointercancel', 'pointerleave']) this.ctxEl.addEventListener(t, () => this.onContext(false));
@@ -304,18 +312,37 @@ export class Hud {
     this.ctxEl.dataset.kind = label ? ctxKind(label) : '';
   }
 
+  /** 5.0a: Kartentisch öffnen (Klick auf das Crew-Widget) */
+  onCrewOpen: () => void = () => {};
+  /** 5.0a: Crew-Befehl F1 – F4 (Klick auf die Befehlsleiste) */
+  onCrewOrder: (o: CrewOrder) => void = () => {};
+
   /**
-   * Unterhalts-Zeile in der Kapitänstafel: „Unterhalt 63/Tag“ (Schiff und Flotte, seit 4.9.8c-7 ohne Crew-Sold); `level` 1 = Zahltag naht und das Gold
-   * reicht nicht (Vorwarnung), 2 = Rückstand oder schlechte Moral (rot). null blendet die Zeile aus.
+   * 5.0a: Crew- und Moral-Widget (ersetzt die Zeile „Unterhalt X/Tag“): Offiziere und Matrosen an Bord, Verwundete, Moral in fünf Stufen.
+   * null blendet es aus.
    */
-  setUpkeep(info: { text: string; level: 0 | 1 | 2; note: string } | null) {
-    const key = info ? `${info.text}|${info.level}|${info.note}` : '';
+  setCrew(v: { officers: number; posts: number; sailors: number; slots: number; players?: number; wounded: number; morale: number; moraleLabel: string; alert: string } | null) {
+    const key = v ? `${v.officers}|${v.posts}|${v.sailors}|${v.slots}|${v.players ?? 1}|${v.wounded}|${v.morale}|${v.moraleLabel}|${v.alert}` : '';
     if (this.last.get(this.upkeepEl) === key) return;
     this.last.set(this.upkeepEl, key);
-    if (!info) { this.upkeepEl.hidden = true; return; }
+    if (!v) { this.upkeepEl.hidden = true; return; }
     this.upkeepEl.hidden = false;
-    this.upkeepEl.dataset.level = String(info.level);
-    this.upkeepEl.innerHTML = `<span>${esc(info.text)}</span>${info.note ? `<b>${esc(info.note)}</b>` : ''}`;
+    this.upkeepEl.dataset.morale = String(v.morale);
+    this.upkeepEl.dataset.alert = v.alert ? '1' : '0';
+    const pips = [0, 1, 2, 3, 4].map((i) => `<s class="${i <= v.morale ? 'on' : ''}"></s>`).join('');
+    const pl = v.players ?? 1;
+    this.upkeepEl.title = `${pl > 1 ? `${pl} Spieler an Bord · ` : ''}Offiziere ${v.officers}/${v.posts} · Matrosen ${v.sailors}/${v.slots}${v.wounded ? ` · ${v.wounded} verwundet` : ''} · Moral ${v.moraleLabel}${v.alert ? ` · ${v.alert}` : ''} – Kartentisch öffnen`;
+    this.upkeepEl.innerHTML = `<i class="cc-seal" aria-hidden="true">⚓</i><span class="cc-num"><b>${v.officers}</b>/${v.posts}<em>Offz.</em></span><span class="cc-num"><b>${v.sailors}</b>/${v.slots}<em>Matr.</em></span>${pl > 1 ? `<span class="cc-num cc-pl"><b>${pl}</b><em>Spieler</em></span>` : ''}${v.wounded ? `<span class="cc-wnd">✚${v.wounded}</span>` : ''}<span class="cc-mor"><em>${esc(v.moraleLabel)}</em><span class="cc-pips">${pips}</span></span>${v.alert ? `<b class="cc-alert">${esc(v.alert)}</b>` : ''}`;
+  }
+
+  /** 5.0a: Befehlsleiste F1 – F4 (Tasten oder Gamepad-Kürzel), aktiver Befehl hervorgehoben; null blendet sie aus */
+  setCrewOrders(info: { order: CrewOrder | null; keys: string[] } | null) {
+    const key = info ? `${info.order}|${info.keys.join(',')}` : '';
+    if (this.last.get(this.ordersEl) === key) return;
+    this.last.set(this.ordersEl, key);
+    this.ordersEl.hidden = !info || this.root.hidden;
+    if (!info) return;
+    this.ordersEl.innerHTML = `<span class="cmd-label">Crew</span>${CREW_ORDERS.map((o, i) => `<button type="button" class="cmd${info.order === o.id ? ' on' : ''}" data-order="${o.id}" aria-pressed="${info.order === o.id}" title="${esc(o.label)}: ${esc(o.desc)}"><kbd>${esc(info.keys[i] ?? '')}</kbd>${esc(o.short)}</button>`).join('')}`;
   }
 
   /**

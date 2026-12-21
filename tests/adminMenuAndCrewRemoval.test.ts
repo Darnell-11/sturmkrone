@@ -198,7 +198,7 @@ describe('Admin-Menü im Spiel', () => {
     expect(game).toMatch(/adminEvo \?\? EVO_QA\.evo \?\? evolutionOf/);
     expect(game).toMatch(/adminSetShip\(tier: number\)/);
     expect(game).toMatch(/adminLeaks\(\)/);
-    expect(read('src/world/seaWorld.ts')).toMatch(/adminLeaks\(n = 2\)/);
+    expect(read('src/world/seaWorld.ts')).toMatch(/adminLeaks\(n = 2, level = 2\)/);
   });
 });
 
@@ -224,10 +224,11 @@ describe('Kein Rest der alten Crew', () => {
     expect(hits).toEqual([]);
   });
 
-  it('das HUD zeigt keine Offiziere, keinen Sold für die Crew und keine Befehlstafel mehr', () => {
+  it('das HUD zeigt keinen Sold und keine alte Befehlstafel mehr (seit 5.0a: Crew- & Moral-Widget und Befehle F1 – F4)', () => {
     const hud = read('src/ui/hud.ts');
-    expect(hud).not.toMatch(/Offizier/);
+    expect(hud).not.toMatch(/\bSold\b/);
     expect(hud).not.toMatch(/Sturmangriff|Position halten/);
+    expect(hud).toMatch(/setCrewOrders/);
     expect(read('src/core/game.ts')).not.toMatch(/Offiziere [^\n]*· Sold/);
     for (const f of ['src/ui/fighterHud.ts', 'src/ui/touchControls.ts', 'src/data/touchLayout.ts']) expect(read(f), f).not.toMatch(/assist|Offizier/i);
   });

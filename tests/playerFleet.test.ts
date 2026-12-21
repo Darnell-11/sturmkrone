@@ -736,7 +736,9 @@ describe('Verdrahtung der Flotte', () => {
     expect(menus).toMatch(/showFleet\(/);
     expect(menus).toMatch(/yardTabs\('yard'\)/);
     expect(menus).toMatch(/yardTabs\('fleet'\)/);
-    expect(menus).toMatch(/data-a="fleet"/);
+    // 5.0a: der Hafen-Knopf „Flotte“ ruht (Flotte & Raids folgen in 5.0b/5.0c), an seiner Stelle Taverne und Kartentisch
+    expect(menus).toMatch(/FLEET_RESTING = true/);
+    expect(menus).toMatch(/data-a="tavern"/);
   });
 
   it('nichts Neues je Bild in den reinen Dateien', () => {

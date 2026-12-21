@@ -155,11 +155,12 @@ describe('4.9.7b · Logo und Sicherheitszone', () => {
     expect(aaa).toMatch(/@media \(max-height: 760px\) \{\n  \.screen:has\(> \.card\.aaa > \.pause-brand\) \{ padding-block: 36px; \}/);
   });
 
-  it('HUD: Sold-Rückstand in klarem Karmesin mit dunklem Textschatten (lesbar vor hellem Boden)', () => {
+  it('HUD: Alarmfarben bleiben; seit 5.0a ersetzt das Crew- & Moral-Widget die Sold-Zeile (Warnung in Karmesin)', () => {
     const tok = read('src/ui/css/tokens.css');
     expect(tok).toMatch(/--hud-alarm: #e65050;/);
     expect(tok).toMatch(/--hud-alarm-hi: #ff6464;/);
-    expect(read('src/ui/css/hud.css')).toMatch(/\.cap-upkeep\[data-level='2'\] span, \.cap-upkeep\[data-level='2'\] b \{ color: var\(--hud-alarm\); text-shadow: 0 1px 3px rgba\(4, 6, 8, 0\.95\); \}/);
+    expect(read('src/ui/css/hud.css')).not.toMatch(/\.cap-upkeep/);
+    expect(read('src/ui/css/crew.css')).toMatch(/\.cap-crew \.cc-alert \{[^}]*color: #9c1426/);
   });
 
   it('HUD: mittige Sicherheitszone 2 200 – 2 400 px, schlanke Tafeln ohne Weichzeichner', () => {
@@ -209,9 +210,10 @@ describe('4.9.7b-Polish · Steuerkompass restlos entfernt, Werte in der Schiffst
   it('Spieler-Haken bleiben: Hud.setPlayer, setFps, setSkillBar, setSea und die Elementverweise', () => {
     const hud = read('src/ui/hud.ts');
     for (const m of ['setPlayer(', 'setSea(', 'setFps(', 'setSkillBar(', 'miniCanvas(', 'setItemBar(']) expect(hud, m).toContain(m);
-    for (const sel of ['.cap-name', '.cap-sub', '.cap-gold', '.cap-prov', '.cap-env', '.cap-weapons', '.cap-upkeep', '.cap-fps', '.hud-mini', '.hud-quest']) expect(hud, sel).toContain(sel.slice(1));
-    // 4.9.8c-7: Crew entfernt – keine Befehlstafel, keine Crew-Zeile mehr
-    for (const gone of ['setCrewLine(', 'cap-crew']) expect(hud, gone).not.toContain(gone);
+    for (const sel of ['.cap-name', '.cap-sub', '.cap-gold', '.cap-prov', '.cap-env', '.cap-weapons', '.cap-crew', '.cap-fps', '.hud-mini', '.hud-quest']) expect(hud, sel).toContain(sel.slice(1));
+    // 4.9.8c-7: alte Befehlstafel entfernt; seit 5.0a ist `.cap-crew` das neue Crew- & Moral-Widget
+    expect(hud).not.toContain('setCrewLine(');
+    expect(hud).toContain('setCrew(');
   });
 });
 

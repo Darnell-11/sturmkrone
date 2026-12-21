@@ -167,13 +167,7 @@
 /* Bildrate und Grafikstufe: winzig, blass und halbtransparent in der ruhigen Ecke unten rechts (nur wenn die Einstellung „Bildrate anzeigen“ an ist) */
 .cap-fps { align-self: flex-end; margin: 0; padding: 0 0.2em; font: 600 0.62em var(--font-num); letter-spacing: 0.1em; color: rgba(163, 169, 177, 0.6); opacity: 0.6; text-shadow: 0 1px 2px #000; pointer-events: none; }
 html.touch .cap-fps { align-self: flex-start; }
-/* Unterhalt (Schiff und Flotte): ruhig, solange das Gold reicht; gelbe Vorwarnung vor dem Zahltag, rot bei Rückstand oder schlechter Moral */
-.cap-upkeep { display: flex; flex-wrap: wrap; gap: 0.2em 0.9em; margin-top: 0.45em; padding-top: 0.4em; background: var(--forge-line) left top / 100% 1px no-repeat; font: 600 0.74em var(--font-num); color: var(--ink-dim); text-shadow: 0 1px 2px #000, 0 0 7px rgba(0, 0, 0, 0.75); }
-.cap-upkeep b { color: var(--ink); font-weight: 700; }
-.cap-upkeep[data-level='1'] b { color: var(--gold-300); }
-/* Rückstand: klares Karmesin mit feinem dunklen Schatten (vorher dunkles --danger, das vor hellem Pflaster und Holz absoff) */
-.cap-upkeep[data-level='2'] span, .cap-upkeep[data-level='2'] b { color: var(--hud-alarm); text-shadow: 0 1px 3px rgba(4, 6, 8, 0.95); }
-.cap-upkeep[data-level='2'] b { color: var(--hud-alarm-hi); }
+/* 5.0a: die alte Zeile „Unterhalt X/Tag“ ist das Crew- & Moral-Widget `.cap-crew` (Stil in crew.css) */
 
 /* ---------- Schiffstafel (nur auf See): dieselbe geschmiedete Sprache, links eine Altgold-Reling-Linie; Kurs, Wind und Fahrt in einer Zeile ---------- */
 /* 4.9.7b: die Tafel nimmt den Zeiger an (sonst kam weder Überfahren noch Antippen an und die Erklärung blieb immer verborgen) */

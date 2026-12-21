@@ -27,6 +27,10 @@ import { parsePick, pickId, samePick, type YardInfo, type YardPick } from '../da
 import type { YardView } from '../world/seaWorld';
 import { EVO_UPKEEP_MAX } from '../data/balanceConfig';
 import { esc } from './dom';
+import { crewTableHtml, skipSealReveal, startSealReveal, tavernHtml, type CrewScreenCtx, type CrewTab } from './crewScreens';
+import { OFFICER_DEFS } from '../crew/crewOfficers';
+import { CREW_ECON } from '../crew/crewData';
+import type { Banner, PullResult, ShopItem } from '../crew/crewRules';
 import { gaugeHtml, goldLine, sliderHtml, tierBadge, toggleHtml } from './components';
 import { aaaCrown, aaaLockup } from './aaaCrown';
 import { AaaMotes } from './aaaAtmos';
@@ -75,6 +79,8 @@ import type { RaidLootItem } from '../raid/raidLoot';
 import { OCCUPATION } from '../raid/occupation';
 
 type Handler = (id: string, el: HTMLElement) => void;
+/** 5.0a: die alte Begleitflotte ruht bis Etappe 5.0b (Werft-Reiter „Flotte“ zeigt einen Hinweis) */
+const FLEET_RESTING = true;
 
 /** Eine Begegnung auf See (4.5C) für `Menus.showEncounter`: Kopf, Erzähltext, Auswahl */
 export interface EncounterView {
@@ -467,6 +473,7 @@ export class Menus {
         <button class="secondary" data-a="compendium">Item-Kompendium</button>
         <button class="secondary" data-a="talents">Talente &amp; Kampfkünste</button>
         <button class="secondary" data-a="admin">Schiffe &amp; Kosmetik (Admin)</button>
+        <button class="secondary" data-a="crewAdmin">Crew &amp; Gacha (Admin)</button>
         <button class="secondary" data-a="rank">Rangliste der Legenden</button>
         <button class="secondary" data-a="rep">Ruf &amp; Ehre</button>
         <button class="secondary" data-a="loot">Talismane &amp; Erfolge</button>
@@ -485,6 +492,7 @@ export class Menus {
         compendium: () => this.showCompendium(() => this.showPause()),
         talents: () => this.showTalents(() => this.showPause()),
         admin: () => this.showAdmin(() => this.showPause()),
+        crewAdmin: () => this.showCrewAdmin(() => this.showPause()),
         rank: () => this.showRanking(() => this.showPause()),
         rep: () => this.showReputation(() => this.showPause()),
         loot: () => this.showLoot(() => this.showPause()),
@@ -566,6 +574,52 @@ export class Menus {
         night: () => rerender(g.adminTime('nacht')),
         orkan: () => rerender(g.adminOrkan()),
         leaks: () => rerender(g.adminLeaks()),
+        back,
+      },
+      back,
+      { wide: true },
+    );
+  }
+
+  /** 5.0a: Admin „Crew & Gacha“ – Briefe, Elite-Crew, Moral, Verwundung/Gefallen/Vertrag, Leck in Zone 3, Spieler-Simulator */
+  showCrewAdmin(back: () => void, msg = '') {
+    const g = this.game;
+    const v = g.crewAdminView();
+    if (!v) return;
+    const re = (m = '') => this.keep(() => { this.showCrewAdmin(back, m); });
+    const c = v.crew;
+    const sim = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<button data-a="sim" data-id="${n}" aria-pressed="${v.sim === n}">${n}</button>`).join('');
+    this.open(
+      `<h2 class="fell">Crew &amp; Gacha (Admin)</h2>
+      ${goldLine(g.playerGold, msg)}
+      <p class="small soft">Werkzeug zum Ausprobieren: alles wirkt sofort auf deinen Spielstand (Briefe, Offiziere, Matrosen). Der Spieler-Simulator gilt nur für diese Sitzung.</p>
+      <p class="small">Kaperbriefe <b>${fmtInt(v.letters)}</b> · Kaper-Münzen <b>${fmtInt(v.coins)}</b> · Schmuck <b>${v.trinkets}</b> · Offiziere <b>${v.officers}</b> · Moral <b>${esc(v.v?.moraleLabel ?? '–')}</b></p>
+      <h3>Taverne</h3>
+      <div class="row"><button class="secondary" data-a="letters">+100 Briefe &amp; Schmuck-Set</button><button class="secondary" data-a="elite">Volle Mythische/Elite-Crew + volle Matrosen</button></div>
+      <h3>Mannschaft</h3>
+      <div class="row">
+        <button class="secondary" data-a="morale">Moral auf Legendär</button>
+        <button class="secondary" data-a="wound">Test: Verwundung</button>
+        <button class="secondary" data-a="fallen">Test: Gefallen</button>
+        <button class="secondary" data-a="expire">Test: Vertrag ablaufend</button>
+      </div>
+      <h3>Schiff</h3>
+      <div class="row"><button class="secondary" data-a="leak">Sofort-Leck Zone 3</button></div>
+      <h3>8-Spieler-Verdrängung <span class="soft small">(Plätze ${c.size}: Spieler ${c.players} · Offiziere ${c.officers.length} · Matrosen ${c.sailors.length})</span></h3>
+      <div class="opt"><span class="label">Spieler an Bord</span><div class="chips" role="group" aria-label="Spieler an Bord">${sim}</div></div>
+      <div class="row"><button class="secondary" data-a="tavern">Taverne öffnen</button><button class="secondary" data-a="table">Kartentisch öffnen</button></div>
+      <button class="primary" data-a="back">Zurück</button>`,
+      {
+        letters: () => re(g.adminCrew('letters')),
+        elite: () => re(g.adminCrew('elite')),
+        morale: () => re(g.adminCrew('morale')),
+        wound: () => re(g.adminCrew('wound')),
+        fallen: () => re(g.adminCrew('fallen')),
+        expire: () => re(g.adminCrew('expire')),
+        leak: () => re(g.adminCrew('leak')),
+        sim: (id) => re(g.adminCrew('sim', +id)),
+        tavern: () => this.showTavern(() => this.showCrewAdmin(back)),
+        table: () => this.showCrewTable('stab', () => this.showCrewAdmin(back)),
         back,
       },
       back,
@@ -676,12 +730,14 @@ export class Menus {
         <button class="mini gilt" data-a="accept" data-id="${q.id}">Annehmen</button></div>`).join('')}
       ${running.map((q) => { const st = qs.step(q!.id); return st ? `<p class="small soft">Laufend: <b>${esc(q!.title)}</b> – ${esc(st.text)}</p>` : ''; }).join('')}
       ${npc.shop ? `<button class="secondary" data-a="shop">${shopBtn[npc.shop]}</button>` : ''}
+      ${npc.shop === 'tavern' ? '<button class="secondary" data-a="recruit">Rekrutierungstisch (Kaperbriefe &amp; Matrosen)</button>' : ''}
       ${npc.shop === 'tavern' ? `<div class="opt"><span class="label">Würfeln mit Baldo</span><div class="row">${[20, 50, 200].map((b) => `<button class="mini" data-a="dice" data-id="${b}">${b} Gold setzen</button>`).join('')}</div></div>` : ''}
       <button class="primary" data-a="bye" data-focus>Auf Wiedersehen</button>`,
       {
         accept: (id) => { g.acceptQuest(id); this.showDialog(npc, [], 'Auftrag angenommen! Das Ziel siehst du oben rechts.'); },
         shop: () => this.openShop(npc),
         dice: (id) => this.showDialog(npc, [], g.dice(+id)),
+        recruit: () => this.showTavern(() => this.showDialog(npc, [])),
         bye: exit,
       },
       exit,
@@ -808,7 +864,8 @@ export class Menus {
       <h3>Läden</h3>
       <div class="grid2">
         <button class="secondary" data-a="yard">Werft</button>
-        <button class="secondary" data-a="fleet">Flotte${activeCount(g.fleet()) ? ` <b class="pip ok">${activeCount(g.fleet())}</b>` : ''}</button>
+        <button class="secondary" data-a="tavern">Taverne Ankerglück${g.crewCmd.hudView()?.alert ? ' <b class="pip">!</b>' : ''}<small>Kaperbriefe, Matrosen</small></button>
+        <button class="secondary" data-a="crew">Kartentisch<small>Offiziere, Moral</small></button>
         <button class="secondary" data-a="smith">Schmiede</button>
         <button class="secondary" data-a="market">Markt</button>
         <button class="secondary" data-a="kontor">Kontor (Handel)</button>
@@ -822,10 +879,11 @@ export class Menus {
       {
         talk: (id) => { const n = TOWN_NPCS.find((x) => x.id === id); if (n) { this.dialogExit = back; g.talkInHarbor(n); } },
         yard: () => this.showShipyard('', back),
-        fleet: () => this.showFleet('', back),
         smith: () => this.showSmith(back),
         market: () => this.showMarket(back),
         kontor: () => this.showKontor(back),
+        tavern: () => this.showTavern(back),
+        crew: () => this.showCrewTable('stab', back),
         shrine: () => this.showShrine(back),
         rest: () => this.showHarbor(g.rest()),
         rep: () => this.showReputation(back),
@@ -1050,7 +1108,6 @@ export class Menus {
     const ROLE: Record<string, string> = { produce: 'Überschuss', normal: '', demand: 'Gefragt' };
     const TREND = { billig: '<b class="trend down" title="günstig: hier kaufen">▼ günstig</b>', normal: '<b class="trend">▬</b>', teuer: '<b class="trend up" title="teuer: hier verkaufen">▲ teuer</b>' } as const;
     const full = v.cargo.used >= v.cargo.cap - 0.01;
-    const u = v.upkeep;
     const t = v.tariff;
     const rows = v.rows.map((r) => {
       const d = r.def;
@@ -1077,9 +1134,10 @@ export class Menus {
       ${v.blockade ? `<p class="small"><b class="gate">⚓ Blockade vor dem Hafen: alle Handelspreise ×2 und Schnellreise gesperrt, bis jemand sie durchbricht.</b></p>` : ''}
       <p class="small soft">${t.kind === 'schwarzmarkt' ? `<b class="gate">Schwarzmarkt: ${Math.round(-t.discount * 100)} % Aufschlag auf alle Preise</b>` : t.discount > 0 ? `Hafentarif: ${Math.round(t.discount * 100)} % Rabatt` : 'Hafentarif: Grundpreise'} · Händlerspanne 5 % · Käufe verteuern, Verkäufe verbilligen die Ware; die Märkte erholen sich mit der Zeit.</p>
       ${v.cargo.war.units > 0 ? `<p class="note"><b>Kriegsware an Bord:</b> ${v.cargo.war.units} Einheiten. Fahndungsdruck ${Math.round(v.heat)}/100: in Häfen der Mächte drohen Kontrollen (Beschlagnahme und Strafe), bei hohem Druck rücken Kopfgeldjäger aus.</p>` : v.heat > 5 ? `<p class="small soft">Fahndungsdruck ${Math.round(v.heat)}/100 (sinkt mit der Zeit).</p>` : ''}
-      <h3>Unterhalt der Flotte</h3>
-      <div class="slot"><div class="slot-head"><b>Unterhalt: ${fmtInt(Math.round(u.daily))} Gold je Ingame-Tag</b><span>${fmtInt(Math.ceil(u.perPeriod))} je Zahltag</span></div>
-        <div class="meta">Schiff ${fmtInt(Math.round(u.hull))}${u.fleet > 0 ? ` · Flotte ${fmtInt(Math.round(u.fleet))}` : ''}<br>Nächster Zahltag in ${Math.ceil(u.nextIn / 60)} Min · Moral ${Math.round(u.morale * 100)} % (dein Schiff arbeitet mit ${Math.round(u.efficiency * 100)} % Wirkung)${u.arrears > 0 ? ` · <b class="gate">Rückstand ${fmtInt(Math.round(u.arrears))} Gold</b>` : ''}</div></div>
+      <h3>Crew</h3>
+      <div class="slot"><div class="slot-head"><b>Kein Sold mehr</b><span>seit 5.0a</span></div>
+        <div class="meta">Deine Crew bezahlst du in der Taverne: Anheuern, Verträge über ${CREW_ECON.contractDays} See-Tage, Heilung und Rum-Runden. Offiziere stellst du am Kartentisch auf.</div>
+        <button class="mini gilt" data-a="crewTavern">Zur Taverne</button></div>
       <h3>Handelswaren</h3>
       ${rows}
       <h3>Preisübersicht besuchter Häfen</h3>
@@ -1088,6 +1146,7 @@ export class Menus {
       {
         buy: (id) => { const [gd, n] = id.split('|'); re(g.tradeBuy(gd as GoodId, +n)); },
         sell: (id) => { const [gd, n] = id.split('|'); re(g.tradeSell(gd as GoodId, +n)); },
+        crewTavern: () => this.showTavern(() => this.showKontor(back)),
         back,
       },
       back,
@@ -1327,9 +1386,115 @@ export class Menus {
    * Flotte verwalten (Reiter neben der Werft, auch im Hafenmenü): freie und gesperrte Plätze samt Rang, besessene Schiffe einsetzen und einmotten, reparieren, den
    * Sold vor und nach dem Einsetzen sehen und den Flottenbefehl wählen. Gleiches Fenster wie die Werft (Mahagoni und Messing, auf dem Handy ein Blatt unten).
    */
+  // ---------- 5.0a: Taverne „Ankerglück“ und Kartentisch ----------
+
+  /** Gewählter Wunsch-Legendär im Münz-Laden (bleibt zwischen zwei Öffnungen) */
+  private crewWish = '';
+
+  private crewCtx(): CrewScreenCtx | null {
+    const g = this.game, s = g.saveData;
+    if (!s?.roster || !g.crewCmd.roster) return null;
+    return { cmd: g.crewCmd, gold: g.playerGold, tier: s.ship.tier, t: s.meta.playTime, harbor: g.inHarbor || this.tavernHere, shipName: SHIP_CLASSES[s.ship.tier]?.n ?? 'Schiff' };
+  }
+  /** Taverne offen: Anheuern ist auch am Kartentisch erlaubt (man sitzt im Hafen) */
+  private tavernHere = false;
+
+  /** Rückmeldung der gemeinsamen Crew-Handlungen (Taverne und Kartentisch teilen sie) */
+  private crewActs(re: (m?: string) => void): Record<string, Handler> {
+    const g = this.game, c = g.crewCmd;
+    const say = (r: unknown, ok: (x: never) => string) => re(typeof r === 'string' ? r : ok(r as never));
+    const saved = <T>(r: T): T => { if (typeof r !== 'string') g.persist(); return r; };
+    return {
+      hire: () => say(saved(c.hire()), (x: { name: string }) => `${x.name} heuert an (Vertrag ${CREW_ECON.contractDays} See-Tage).`),
+      hireAll: () => { const n = c.hireAll(); if (n) g.persist(); re(n ? `${n} Matrosen heuern an.` : 'Kein Platz frei oder zu wenig Gold.'); },
+      heal: () => say(saved(c.healSailors()), (n: number) => `${n} Matrosen verbunden und wieder auf den Beinen.`),
+      renew: () => say(saved(c.renewAll()), (n: number) => `${n} Verträge um ${CREW_ECON.contractDays} See-Tage verlängert.`),
+      rum: () => say(saved(c.rum()), () => 'Eine Runde Rum für alle! Die Moral steigt.'),
+      healO: (uid) => say(saved(c.healOfficer(uid)), () => 'Verbunden und wieder auf dem Posten.'),
+    };
+  }
+
+  /** Taverne Ankerglück: Rekrutierungstisch (zwei Rufe mit sichtbarer Pity), Matrosen-Tafel, Kaper-Münzen-Laden; Siegel-Enthüllung nach jedem Zug */
+  showTavern(back: () => void, msg = '', reveal: PullResult[] | null = null) {
+    const g = this.game;
+    const ctx0 = this.crewCtx();
+    if (!ctx0) { back(); return; }
+    this.tavernHere = true;
+    const ctx = { ...ctx0, harbor: true };
+    const leave = () => { this.tavernHere = false; back(); };
+    const re = (m = '', rv: PullResult[] | null = null) => (rv ? this.showTavern(back, m, rv) : this.keep(() => this.showTavern(back, m)));
+    const c = g.crewCmd;
+    if (!this.crewWish) this.crewWish = OFFICER_DEFS.find((d) => d.rarity === 'legendaer')?.id ?? '';
+    this.open(
+      tavernHtml(ctx, msg, reveal, this.crewWish),
+      {
+        ...this.crewActs(re),
+        pull: (id) => {
+          const [b, n] = id.split(':');
+          const res = c.pull(b as Banner, (+n === 10 ? 10 : 1) as 1 | 10);
+          if (typeof res === 'string') { re(res); return; }
+          g.persist();
+          re('', res);
+        },
+        shop: (id) => {
+          const r = c.shop(id as ShopItem, id === 'wish' ? this.crewWish : undefined);
+          if (!r) { re('Zu wenig Kaper-Münzen.'); return; }
+          g.persist();
+          re(r.trinket ? `Aus der Truhe: ${r.trinket.name}.` : r.officer ? `${OFFICER_DEFS.find((d) => d.id === r.officer)?.name ?? 'Ein Legendärer'} schließt sich dir an.` : 'Gekauft.');
+        },
+        wish: (v) => { this.crewWish = v; },
+        skip: () => skipSealReveal(this.card),
+        revealDone: () => re(),
+        table: () => this.showCrewTable('stab', () => this.showTavern(back)),
+        back: leave,
+      },
+      leave,
+      { wide: true, cls: 'crew-desk tavern' },
+    );
+    if (reveal) startSealReveal(this.card);
+  }
+
+  /** Kartentisch der Kajüte (im Hafen auch über das Hafenmenü): Offiziers-Stab, Mannschaft & Moral, Flotte & Raids */
+  showCrewTable(tab: CrewTab, back: () => void, msg = '') {
+    const g = this.game;
+    const ctx = this.crewCtx();
+    if (!ctx) { back(); return; }
+    const c = g.crewCmd;
+    const re = (m = '') => this.keep(() => this.showCrewTable(tab, back, m));
+    this.open(
+      crewTableHtml(ctx, tab, msg),
+      {
+        ...this.crewActs(re),
+        tab: (id) => this.showCrewTable(id as CrewTab, back),
+        post: (v, el) => { const ok = c.post(+(el.dataset.id ?? 0), v || null); if (ok) g.persist(); re(ok ? '' : 'Dieser Posten lässt sich so nicht besetzen.'); },
+        equip: (v, el) => { const [uid, i] = (el.dataset.id ?? ':0').split(':'); const ok = c.equip(uid, +i, v || null); if (ok) g.persist(); re(ok ? '' : 'Das passt nicht in diesen Platz.'); },
+        tavern: () => this.showTavern(() => this.showCrewTable(tab, back)),
+        back,
+      },
+      back,
+      { wide: true, cls: 'crew-desk table' },
+    );
+  }
+
   showFleet(msg = '', back: () => void = () => this.showPause()) {
     const g = this.game;
     if (!g.saveData) return;
+    // 5.0a: die alte Begleitflotte ruht; die eigene Flotte kommt mit Etappe 5.0b (Stand und Ausbaustufen bleiben im Spielstand)
+    if (FLEET_RESTING) {
+      this.yardSel = null;
+      this.open(
+        `<h2 class="fell">Flotte</h2>
+        ${this.yardTabs('fleet')}
+        <p class="note">Die Begleitflotte ruht. Mit Etappe 5.0b kommt deine eigene Flotte ab der Schaluppe – mit Expeditionen; Insel-Überfälle und Groß-Raids folgen in 5.0c. Deine bisherigen Schiffe und Ausbaustufen bleiben erhalten.</p>
+        <p class="small soft">Bis dahin: deine Crew aus Offizieren und Matrosen stellst du in der Taverne und am Kartentisch zusammen.</p>
+        <button class="primary" data-a="back" data-focus>Zurück</button>`,
+        { tab: (id) => this.yardTab(id, back), back },
+        back,
+        { wide: true, yard: true, cls: 'fleet' },
+      );
+      void msg;
+      return;
+    }
     const v = g.fleetView();
     const rerender = (m = '') => this.keep(() => { this.showFleet(m, back); });
     this.yardSel = null;

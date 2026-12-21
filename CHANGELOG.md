@@ -1,5 +1,73 @@
 # Was ist neu
 
+## 5.0a – Crew-Revolution, Teil 1 von 3: lebendige Mannschaft, Taverne „Ankerglück“, Kartentisch (21.12.2026, Menü-Version 5.0a)
+
+Verbraucht: 0 Meshy-Credits (392 Monats- und 775 dauerhafte Credits unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Die Crew nutzt die Figuren-Programme und die vorhandenen Effekt-Pools. Alle 655 geschützten Dateien sind unverändert. Teil 2 (5.0b: eigene Flotte ab der Schaluppe 1/1/1, Expeditionen) und Teil 3 (5.0c: Insel-Überfälle, Groß-Raids in drei Phasen) folgen.
+
+**Die Mannschaft an Bord**
+- Offiziere in fünf Posten: Kanonenmeister, Navigator, Schiffszimmermann, Enter-Hauptmann, Schiffsarzt.
+  - Fünf Seltenheiten (Gewöhnlich bis Mythisch), Stufen bis 30/40/50 und Sterne ★1 – ★5.
+  - Je zwei aktive Fähigkeiten, dazu Posten-Synergie und ab Legendär eine Schiffs-Aura.
+  - Je drei Schmuckplätze: Amulett, Siegelring, Talisman.
+- Matrosen mit Verträgen, Veteranen-Stufen, Verwundung und Tod. Moral in fünf Stufen von Meuterisch bis Legendär.
+- Plätze je Klasse: Schaluppe 1 Offizier und 2 Matrosen, Leviathan 5 Offiziere und 10 Matrosen. Höchstens 15 Figuren an Deck.
+- Bis zu 8 Spieler an Bord verdrängen die KI. Vorrang: Spieler vor Offizieren vor Matrosen. Verdrängte Crew geht unter Deck.
+- Verwundungen entstehen aus Rumpfschaden: je 8 % Verlust ein Wurf (70 % Matrose verwundet, 15 % Matrose gefallen, 15 % Offizier verwundet).
+
+**Lebendiges Deck**
+- 15 Figuren aus einem vorab angelegten Pool, in voller Seemanns- und Piratenkleidung.
+- Wege über ein eigenes Wegenetz für alle sieben Klassen, mit Treppen ins Unterdeck.
+- Arbeitsplätze: Ausguck, Belegnägel, Barkasse, Spill, Kajütenwache, Kanonen-Drill nur an offenen Pforten.
+- Schadenskontrolle: über die Treppe in Zone 3, Planken holen, hämmern mit Funken und Klopfen, pumpen.
+- Reling-Effekte der Offiziere in fünf Archetypen, nur aus den vorhandenen Effekt-Pools.
+- Animations-LOD: nah 60 Hz, fern 30 Hz. Die Crew wirft keine Schatten.
+- Die Crew steht auch am Steuer an Deck, nicht erst nach dem Betreten des Decks.
+
+**Befehle**
+- F1 Feuer frei, F2 Lecks, F3 Volle Segel, F4 Entern.
+- Befehlsrad: G auf See gedrückt halten. Kurz tippen bleibt „Segel flicken“.
+- Die alten Faji-Technik-Tasten liegen jetzt auf F8 – F10.
+- Kapitäns-Pfiff, Rufe, Enter-Horn, Wachssiegel-Bruch und Hammerklopfen entstehen prozedural über WebAudio.
+
+**Taverne „Ankerglück“ (Rekrutierungstisch)**
+- Silber-Ruf für 350 Gold. Goldener Kaperbrief für 2 400 Gold oder einen Brief.
+- Garantien: spätestens beim 40. Goldzug ein Legendärer, ab dem 70. steigt die Mythisch-Chance, der 90. ist sicher Mythisch. Ein Zehnerzug enthält mindestens einen Epischen.
+- Enthüllung als brechende Wachssiegel, in reinem CSS.
+- Doppelte Offiziere geben Sterne, ab ★5 Kaper-Münzen.
+- Laden der Kaper-Münzen: Schmuck-Truhe, Verbände, Rum, Wunsch-Legendär.
+
+**Kartentisch der Kajüte**
+- Drei Reiter:
+  - Offiziers-Stab: Posten, Schmuck, Fähigkeiten.
+  - Mannschaft & Moral: anheuern, Verträge verlängern, heilen, Rum-Runde.
+  - Flotte & Raids: Vorschau auf 5.0b und 5.0c.
+- Neues Crew-Widget im HUD: Offiziere, Matrosen an Deck, Verwundete, Moral und Hinweise. Mit Mitspielern an Bord zeigt es die Besatzung und die Zahl der Spieler.
+- Admin-Menü „Crew & Gacha“: Briefe, Elite-Crew, Moral, Verwundung, Gefallene, ablaufende Verträge, Leck, Spieler-Simulator.
+
+**Spielstand 29**
+- Neu: `roster` (Crew) und `fleet5` (für 5.0b).
+- Alte Stände bekommen eine Startbesatzung, 10 Goldene Kaperbriefe als Willkommensgeschenk und Moral 48.
+- Das alte Crew-Feld bleibt erhalten, wird aber nicht mehr gelesen. Das alte Crew-System hat keinen Laufzeit-Pfad: 0 Anfragen, 0 Spawns.
+
+**In der Prüfrunde gefunden und behoben**
+- Am Steuer erschien keine Crew, solange man das Deck nicht einmal betreten hatte.
+- Kapitänsmantel und Kapitänshut der legendären und mythischen Offiziere kosteten 134 MB Videospeicher (Texturen in 2048²). Die Crew trägt jetzt nie Kleidung der Spielfigur.
+- Weitere Kürzungen: schwere Frisuren ohne Hut, Gezeug mit Schärpe. Damit sinkt der Crew-eigene Speicher von 38,6 auf 23,5 MB (Ziel ≤ 25).
+- Mit 8 Spielern an Bord zeigte das Widget den Bestand („8/2 Matr.“) statt der Besatzung an Deck.
+
+**Messwerte** (Kino Ultra, frisches Profil, 10 s Einschwingen)
+- Programme Menü/Krypta/Hafen 90/101/111, Orkan an Bord des Leviathan 115 (wie 4.9.8c-13).
+- Hafen-Transfer 45,98 MB, Warmstart 5,2 s.
+- Schiffs-Pool Ultra 308,4 + 24,7 = 333,1 MB. Die Crew legt 0 Byte in den Schiffs-Pool, ihr eigener Speicher beträgt 23,5 MB.
+- VRAM Ultra 8 243 MB im GPU-Prozess.
+- Orkan an Bord des Leviathan 5/5/5 mit 15 Crew: 8,81 ms.
+- Orkan am Steg: 14,7 ms mit Crew, 14,3 ms ohne. Gemessen unter Fremdlast (ein anderer Browser lief mit 28,6 % GPU). Die Crew kostet dort rund 0,4 ms.
+- 0 Konsolen- und 0 HTTP-Fehler, 2 441 Tests.
+
+**Offen**
+- Die Brigg hat keinen freien Platz für die Kajütenwache. Die Figur nimmt dort einen anderen Posten.
+- Matrosen tragen einen Strohhut statt einer Wollmütze (kein passendes Modell vorhanden).
+
 ## 4.9.8c-13 – Schiffs-Perfektion: aufgeräumte Decks, edle Effekte, nur noch AAA-Modelle (21.12.2026, Menü-Version 4.9.8c)
 
 Verbraucht: 54 Meshy-Credits aus den Monats-Credits (Deckel 75, die 775 dauerhaften sind unberührt, Buchung in `tools/ships/credits_498c13.md`) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0, die drei Effekt-Shader aus 4.9.8c-12 sind nur verfeinert. Alle 655 geschützten Dateien sind unverändert.

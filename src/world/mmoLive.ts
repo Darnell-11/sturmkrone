@@ -449,6 +449,13 @@ export class MmoLive {
 
   /** Aussehen eines Mitspielers auf seiner Figur (Prüfungen): Kennung + Steckbrief-Version oder '' */
   dressedOf(id: string): string { for (const s of this.rigs) if (s.id === id) return s.dressed; return ''; }
+  /** 5.0a: Mitspieler, die gerade an Deck des eigenen Schiffs mitfahren (Besatzung: Spieler > Offiziere > Matrosen) */
+  ridersMine(): number {
+    const id = this.client.id;
+    let n = 0;
+    for (const r of this.client.list) if (r.last.ride && r.last.ride === id) n++;
+    return n;
+  }
   /** Figur eines Mitspielers (Prüfungen) */
   rigOf(id: string): Character | null { for (const s of this.rigs) if (s.id === id) return s.char; return null; }
   /** 4.93B-1: jede Figur des Vorrats (Säbel-Kit nachgeladen: Hüftscheiden anhängen) */

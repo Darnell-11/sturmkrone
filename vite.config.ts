@@ -51,7 +51,8 @@ export default defineConfig({
         // nicht (Draco läuft über libs/draco, Basis nur bei einer KTX2-Datei)
         // 4.9.8c-2: Gold-Master-Schiffe (`assets/ships/`, 3,6 / 10,7 MB je Klasse) laden auf Abruf über den Pool `ship:<klasse>`
         globIgnores: ['**/assets/draco_*', '**/assets/basis_transcoder-*', '**/audio/**', '**/models/gear/**', '**/models/vfx/vfx_sabre_flurry_arcs.glb', '**/assets/characters/**', '**/assets/world/harbor_496d/**', '**/assets/ships/**', '**/assets/vfx/**'],
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        // 5.0a: das Hauptbündel trägt jetzt die Crew (5,3 MB) – Grenze 6 MiB, damit es offline vorgeladen bleibt
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         // Klangdateien (Musik, Effekte, Stimmen: rund 30 MB Ogg) gehören nicht ins Offline-Paket, werden aber beim ersten Hören zwischengespeichert;
         // ohne Datei spielt die prozedurale Synthese. Das Manifest wird bei jedem Start im Hintergrund aufgefrischt.
         runtimeCaching: [{

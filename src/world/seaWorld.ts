@@ -204,6 +204,11 @@ import { setElementPool, setElementSmoke } from '../faji/elementFx';
 import { distToSegment, wrapAngle } from '../core/mathUtil';
 import { DebrisSystem } from './debris';
 import { DamageControlLive, type DamageLiveHost } from './damageControlLive';
+import { CrewDeck, type CrewDeckHost } from '../crew/crewDeck';
+/** 5.0a: Befehlsrad offen – die Seekamera dreht nicht */
+const NO_LOOK = { x: 0, y: 0 } as const;
+import type { CrewCommand } from '../crew/crewCommand';
+import type { RailArchetype } from '../crew/crewData';
 import type { ShipDamageNet } from '../net/mmoProtocol';
 import { islandLabel, islandTerrainSteps, OUTPOST_PIER, outpost, plant, ROCK_TYPES, rockFormation, styleKit, volcano, type StyleKit } from './islandStyle';
 import type { Sprite } from 'three';
@@ -449,6 +454,33 @@ export class SeaWorld {
   contextKey: 'interact' | 'talk' = 'interact';
   /** 4.9.8c-3: Schadenskontrolle des eigenen Schiffs (Strahlen, Arbeit an Bord, Pumpe, Hafenschutz, Mitspieler-Paket) */
   readonly damageLive: DamageControlLive;
+  /** 5.0a: Crew-Revolution – Regeln (`Game.crewCmd`) und Deckleben (Figuren, Wege, Schadenskontrolle, Reling-Effekte) */
+  crewCmd: CrewCommand | null = null;
+  crewDeck: CrewDeck | null = null;
+  /** Faktor der nächsten Breitseite (Eisenbart überlädt jede dritte) */
+  crewSalvoK: (() => number) | null = null;
+  /** Reling-Archetyp und Stufe der Spielfigur (Feuer frei an der Reling) */
+  crewArchetype: () => RailArchetype = () => 'inferno';
+  crewLevel: () => number = () => 1;
+  /** Kartentisch in der Kajüte geöffnet ([E], nach dem Kamera-Fokus) */
+  onCrewTable: (() => void) | null = null;
+  /** Befehlsrad offen: Maus/Stick wählen den Befehl, die Seekamera dreht nicht mit */
+  camFreeze = false;
+  private tableT = 0;
+  private tableCam: { pitch: number; dist: number } | null = null;
+
+  /** 5.0a: Kamera über den Kartentisch beugen (an) bzw. zurück (aus) */
+  crewTableFocus(on: boolean) {
+    if (on && !this.tableCam) {
+      this.tableCam = { pitch: this.footPitch, dist: this.footDist };
+      this.footPitch = FOOT_CAM.pitchMax;
+      this.footDist = FOOT_DIST_REF * FOOT_CAM.zoomMin;
+    } else if (!on && this.tableCam) {
+      this.footPitch = this.tableCam.pitch;
+      this.footDist = this.tableCam.dist;
+      this.tableCam = null;
+    }
+  }
   /** 4.9.8c-3: sinkende Schiffe dieses Bilds (Strudel; nichts Neues je Bild) */
   private readonly sinkList: Ship[] = [];
   /** 4.9.8c-3: Untergang des eigenen Schiffs – Figur schon ins Wasser gelöst */
@@ -2707,7 +2739,7 @@ export class SeaWorld {
     } else {
       const side = stationSide(st);
       if (side > 0 ? s.reloadL > 0 : s.reloadR > 0) return null;
-      nav.playerBroadside(s, side, this.seaRange, nav.canDmg, s.ammo);
+      nav.playerBroadside(s, side, this.seaRange, nav.canDmg * (this.crewSalvoK?.() ?? 1), s.ammo);
       if (side > 0) s.reloadL = this.reloadTime; else s.reloadR = this.reloadTime;
       this.kinoStats.broadsides++;
     }
@@ -5230,6 +5262,8 @@ export class SeaWorld {
     this.ship.leakWhileSafe = !this.prologue;
     this.damageLive.step(dt);
     if (this.damageLive.wantsSink() && !this.prologue) this.floodSink();
+    this.crewDeck?.step(dt);
+    if (this.tableT > 0) { this.tableT -= dt; if (this.tableT <= 0) this.onCrewTable?.(); }
     if (this.cinematic > 0) this.cinematic -= dt;
     else {
       // 4.7A: führt der Prolog Regie, stehen Figur und Kamera still (auf dem Deck läuft man frei); fliegt die Figur über Bord, setzt er sie selbst
@@ -5523,7 +5557,7 @@ export class SeaWorld {
       for (const [act, side] of [['fireLeft', 1], ['fireRight', -1]] as const) {
         const ready = side > 0 ? s.reloadL <= 0 : s.reloadR <= 0;
         if ((input.pressed(act) || input.down(act)) && ready) {
-          nav.playerBroadside(s, side, this.seaRange, nav.canDmg, s.ammo);
+          nav.playerBroadside(s, side, this.seaRange, nav.canDmg * (this.crewSalvoK?.() ?? 1), s.ammo);
           const r = this.reloadTime;
           if (side > 0) s.reloadL = r; else s.reloadR = r;
         }
@@ -5549,8 +5583,8 @@ export class SeaWorld {
       this.helmPowers(input, nav, s);
     }
 
-    const ld = input.lookDelta();
-    const la = input.lookAxis();
+    const ld = this.camFreeze ? NO_LOOK : input.lookDelta();
+    const la = this.camFreeze ? NO_LOOK : input.lookAxis();
     const lx = ld.x * 0.006 + la.x * 2.2 * dt;
     const ly = ld.y * 0.004 + la.y * 1.4 * dt;
     if (lx || ly) this.camIdle = 0; else this.camIdle += dt;
@@ -5936,6 +5970,10 @@ export class SeaWorld {
           else if (this.docking.ladderId) { this.docking.raiseLadder(); this.onMessage('Anker gelichtet – die Leiter ist eingeholt.'); }
           this.toHelm();
         }
+      } else if (onOwn && !this.boarding && dg!.inCabin && this.onCrewTable) {
+        // 5.0a: Kartentisch der Kajüte – Offiziere, Moral, Mannschaft (die Kamera beugt sich erst über den Tisch)
+        this.contextLabel = 'Kartentisch (Crew)';
+        if (input.pressed('interact') && this.tableT <= 0) { this.crewTableFocus(true); this.tableT = 0.45; }
       } else if (this.boarding && onOwn && !this.boardWon && !this.boardRetreat) {
         this.contextLabel = 'Rückzug: Brücken einholen';
         if (input.pressed('interact')) { this.boardRetreat = true; this.onMessage('Rückzug! Die Brücken werden eingeholt.'); }
@@ -6106,6 +6144,55 @@ export class SeaWorld {
     return this.ownDG;
   }
 
+  /** 5.0a: Crew anschließen (Game, einmal) – das Deckleben entsteht hier, die Figuren füllt es selbst nach dem Laden auf */
+  attachCrew(cmd: CrewCommand) {
+    this.crewCmd = cmd;
+    this.crewDeck ??= new CrewDeck(this.crewDeckHost(), cmd);
+  }
+
+  /** 5.0a: Spieler an Bord des eigenen Schiffs (am Steuer oder zu Fuß an Deck) – dort gelten die Crew-Befehle F1 – F4 */
+  crewPresent(): boolean {
+    return !this.prologue && !this.title.active && (this.mode === 'sail' || (this.mode === 'foot' && this.ownDeck)) && this.ship.alive && this.ship.sinking <= 0;
+  }
+
+  /** 5.0a: Mitspieler, die an Deck des eigenen Schiffs mitfahren (Vorrang Spieler > Offiziere > Matrosen) */
+  crewRiders(): number { return this.mmoLive?.ridersMine() ?? 0; }
+
+  private crewDeckHost(): CrewDeckHost {
+    const w = this;
+    const dl = { lx: 0, ly: 0, lz: 0 };
+    return {
+      scene: w.scene,
+      outline: w.outlineNpcs,
+      assets: () => w.assets,
+      ship: () => w.ship,
+      // 5.0a: am Steuer gibt es noch kein Deck-Boden-Objekt (es entsteht sonst erst beim Betreten des Decks) – darum hier anlegen lassen
+      deck: () => w.ownDeckGround(),
+      show: () => !w.prologue && !w.title.active && w.gates.presence && !(w.crewCmd?.isDormant() ?? true) && w.ship.alive && w.ship.sinking <= 0 && !!w.ship.model.gm,
+      player: (out) => {
+        if (w.mode !== 'foot' || !w.ownDeck || !w.ownDG || w.deckGround !== w.ownDG) return false;
+        const f = w.foot;
+        if (!f) return false;
+        w.ownDG.localOf(f.x, f.z, f.y, dl as never);
+        out.lx = dl.lx; out.lz = dl.lz;
+        const zn = w.ownDG.zoneAt(f.x, f.z, f.y);
+        out.zone = zn === 3 ? 3 : zn === 1 ? 1 : 0;
+        return true;
+      },
+      atHelm: () => w.mode === 'sail',
+      camera: () => w.camera.position,
+      figureDist: () => w.figureDist,
+      ground: (x, z, y) => { const h = w.groundProxy.height(x, z, y); return Number.isFinite(h) ? h : y; },
+      warm: (o) => w.warmHook?.(o),
+      vfx: () => w.cataclysm.vfx,
+      foes: (x, z, r, out) => (w.naval ? w.naval.cataclysmShips(x, z, r, out) : 0),
+      railHit: (e, dmg) => { w.naval?.cataclysmHit(e, dmg, w.ship.penTier); },
+      heal: (k) => { const s = w.ship; if (s.alive && s.sinking <= 0) s.hull = Math.min(s.maxHull, s.hull + k * s.maxHull); },
+      captainArchetype: () => w.crewArchetype(),
+      level: () => w.crewLevel(),
+    };
+  }
+
   /** 4.9.8c-3: Anschluss der Schadenskontrolle (nur Rückrufe; die Schicht hält keinen Welt-Zustand fest) */
   private damageHost(): DamageLiveHost {
     return {
@@ -6202,20 +6289,20 @@ export class SeaWorld {
    * Kugeltreffer (`Ship.breach`, Funken, Klang, Wasser über den Schadens-Ablauf). Der Hafenschutz bleibt: am Steg dringt kein Wasser ein.
    * Rückgabe: Zahl der neuen Lecks und ob gerade Hafenschutz gilt.
    */
-  adminLeaks(n = 2): { made: number; frozen: boolean } {
+  adminLeaks(n = 2, level = 2): { made: number; frozen: boolean; zone: number } {
     const s = this.ship, d = s.hullDamage;
-    if (this.prologue || !s.alive || s.sinking > 0) return { made: 0, frozen: true };
+    if (this.prologue || !s.alive || s.sinking > 0) return { made: 0, frozen: true, zone: 0 };
     let made = 0;
     for (let i = 0; i < n; i++) {
       let best = -1;
       for (let k = 0; k < d.n; k++) if (!d.levels[k] && !d.isPatched(k) && (best < 0 || s.damageSockets[k].row < s.damageSockets[best].row)) best = k;
       if (best < 0) break;
       const sk = s.damageSockets[best];
-      for (let t = 0; t < 4 && d.levels[best] < 2; t++) s.breach(LEAK_AT.set(sk.x, sk.y, sk.z), 1);
+      for (let t = 0; t < 6 && d.levels[best] < level; t++) s.breach(LEAK_AT.set(sk.x, sk.y, sk.z), 1);
       if (d.levels[best] > 0) made++;
       else break;
     }
-    return { made, frozen: this.damageFrozen() };
+    return { made, frozen: this.damageFrozen(), zone: s.damagePoints.breach.zone };
   }
 
   /** 4.9.8c-3: Schadenspaket eines Mitspielers – Lecks, Flickbretter und Bilge seines Schiffs (Kopie: kein eigener Zufluss, keine Obergrenze) */
@@ -8286,6 +8373,7 @@ export class SeaWorld {
     // 4.9.8c-3: Leck-Strahlen, Werkzeug in der Hand, Lenzpumpe und Wasserrauschen; Strudel und Blasen über sinkenden Schiffen
     if (!inMenu) {
       this.damageLive.render(frameDt);
+      this.crewDeck?.render(frameDt, alpha);
       const sl = this.sinkList;
       sl.length = 0;
       if (s.sinking > 0) sl.push(s);

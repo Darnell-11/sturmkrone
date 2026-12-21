@@ -1,0 +1,97 @@
+/**
+ * Etappe 5.0a – Form der Crew im Spielstand (`SaveData.roster`, `SaveData.fleet5`). Reine, JSON-taugliche Daten: keine Netze, keine Figuren,
+ * keine Funktionen. Modular für 5.0b (eigene Flotte, Expeditionen) und 5.0c (Insel-Überfälle, Groß-Raids).
+ */
+
+export type CrewRarity = 'gewoehnlich' | 'selten' | 'episch' | 'legendaer' | 'mythisch';
+export type OfficerRole = 'kanonier' | 'navigator' | 'zimmermann' | 'enterer' | 'arzt';
+export type TrinketSlot = 'amulett' | 'siegelring' | 'talisman';
+export type TrinketStat = 'railDmg' | 'skillCd' | 'postBonus' | 'reload' | 'woundTime' | 'lootLuck' | 'stormResist' | 'heal';
+
+/** Schmuckstück (droppt von Feindschiffen und Bossen, liegt im Kaper-Münzen-Laden) */
+export interface Trinket {
+  uid: string;
+  slot: TrinketSlot;
+  rarity: CrewRarity;
+  stat: TrinketStat;
+  /** Anteil (0,08 = 8 %) */
+  value: number;
+  name: string;
+}
+
+/** Ein Offizier (unsterblich): Vorlage aus `OFFICER_DEFS`, Stufe, Sterne, Schmuck, Verwundung */
+export interface Officer {
+  uid: string;
+  def: string;
+  level: number;
+  xp: number;
+  /** ★1 … ★5 durch Duplikate */
+  stars: number;
+  /** Schmuck je Platz (Amulett, Siegelring, Talisman): uid oder null */
+  trinkets: [string | null, string | null, string | null];
+  /** „Schwer verwundet“ bis zu diesem Zeitpunkt (Spielzeit in s, 0 = gesund); der Bonus ruht so lange */
+  woundedUntil: number;
+}
+
+export type SailorState = 'fit' | 'verwundet' | 'gefallen';
+
+/** Ein Deck-Matrose (sterblich, Vertrag über See-Tage) */
+export interface Sailor {
+  uid: string;
+  name: string;
+  female: boolean;
+  /** Aussehen (Gesicht, Haut, Haar, Bart) aus diesem Startwert – nie gespeicherte Netze */
+  seed: number;
+  /** Gewand 0 … 3 (`SAILOR_OUTFITS`), Kopfbedeckung (`SAILOR_HATS`) */
+  outfit: number;
+  hat: number;
+  state: SailorState;
+  /** verwundet bis (Spielzeit in s) */
+  woundedUntil: number;
+  /** verbleibende Vertragstage */
+  contract: number;
+  /** Zahl der Verlängerungen (≥ 1 = Veteran) */
+  renewals: number;
+}
+
+/** Zähler der Goldenen Kaperbriefe */
+export interface PityState {
+  /** Züge seit dem letzten Mythischen (bei 90 sicher) */
+  gold: number;
+  /** Züge seit dem letzten Legendären oder Mythischen (bei 40 sicher) */
+  legend: number;
+  /** alle Goldzüge (Anzeige) */
+  total: number;
+}
+
+/** Die Bord-Crew eines Kapitäns */
+export interface CrewRoster {
+  v: 1;
+  officers: Officer[];
+  /** Offiziers-Posten (uid oder null), Länge 5 – genutzt werden so viele, wie die Klasse Posten hat */
+  posts: (string | null)[];
+  sailors: Sailor[];
+  /** Goldene Kaperbriefe */
+  letters: number;
+  /** Kaper-Münzen (aus überzähligen Duplikaten) */
+  coins: number;
+  bandages: number;
+  rum: number;
+  trinkets: Trinket[];
+  pity: PityState;
+  /** Moral 0 … 100 */
+  morale: number;
+  /** Zufall der Crew (Taverne, Verwundungen, neue Matrosen) */
+  rng: number;
+  /** nächste Kennung */
+  next: number;
+  /** gespielte Sekunden, die noch keinen ganzen See-Tag ergeben */
+  dayAcc: number;
+  /** zuletzt gesehene Spielzeit (Verträge laufen mit der Spielzeit) */
+  lastT: number;
+}
+
+/** 5.0b/5.0c: eigene Flotte und Expeditionen – in 5.0a nur die leere, gültige Form */
+export interface FleetShip5 { uid: string; cls: number; name: string; hull: number }
+export interface Expedition5 { uid: string; ship: string; target: string; until: number }
+export interface FleetState { v: 1; ships: FleetShip5[]; expeditions: Expedition5[] }

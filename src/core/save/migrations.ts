@@ -16,6 +16,7 @@ import { chartOnLoad } from '../../world/mapDiscovery';
 import { SHIP_UPGRADE_MAX } from '../../data/ships';
 import { convertLegacy10, isLegacy10, lookFromLegacy, skillsFromLegacy } from './legacy';
 import { createSave, defaultProgress, defaultShip, SAVE_VERSION, type SaveData } from './types';
+import { cleanFleet5, cleanRoster, emptyFleet5, starterRoster } from '../../crew/crewRules';
 import { countOr, isRecord } from '../sanitize';
 import { migrateWorldTo21 } from './worldMigration';
 import { cleanTalents, mergeFajiPoints, milestonesEarned, poolTotal, techSpentOf } from '../talentRules';
@@ -228,6 +229,14 @@ export const MIGRATIONS: Record<number, Migration> = {
     }
     return { ...d, version: 28, progress };
   },
+  // 29: Etappe 5.0a – die neue Bord-Crew. Gold, Stufe und Schiff bleiben; jeder Stand bekommt einen Starter-Offizier, eine voll besetzte
+  // Matrosen-Crew seiner Klasse und zehn Willkommens-Kaperbriefe. Die alte `crew` bleibt unverändert liegen (das Spiel liest sie nicht).
+  28: (d) => {
+    const tier = isRecord(d.ship) && typeof d.ship.tier === 'number' ? d.ship.tier : 0;
+    const created = isRecord(d.meta) && typeof d.meta.created === 'number' ? d.meta.created : 1;
+    const t = isRecord(d.meta) && typeof d.meta.playTime === 'number' ? d.meta.playTime : 0;
+    return { ...d, version: 29, roster: starterRoster((Math.floor(created) % 2147483647) | 1, tier, t), fleet5: emptyFleet5() };
+  },
 };
 
 /** Siege je Kaiser aus `world.kaiser` */
@@ -294,8 +303,13 @@ export function migrateSave(raw: unknown, gameVersion: string): MigrationResult 
   const rawInstance = isRecord(data.progress) ? data.progress.instance : undefined;
   // 4.7E: Treue ebenso nur aus dem Stand selbst (die Standardwerte tragen „kein Team“; ein gewähltes Team bleibt für immer)
   const rawAllegiance = isRecord(data.progress) ? data.progress.allegiance : undefined;
+  // 5.0a: die Crew nur aus dem Stand selbst (die Standardwerte tragen eine neue Startbesetzung)
+  const rawRoster = data.roster;
+  const rawFleet5 = data.fleet5;
   const filled = fillDefaults(data, defaults) as SaveData;
   filled.progress.instance = cleanInstance(rawInstance);
+  filled.roster = cleanRoster(rawRoster, typeof filled.ship.tier === 'number' ? filled.ship.tier : 0, filled.meta.playTime, (Math.floor(filled.meta.created) % 2147483647) | 1);
+  filled.fleet5 = cleanFleet5(rawFleet5);
   filled.progress.allegiance = cleanAllegiance(rawAllegiance);
   // 4.7E: Live-Kriegs-Quests säubern (fremd oder kaputt: leer)
   filled.world.warQuests = filled.world.warQuests ? cleanWarQuests(filled.world.warQuests) : null;

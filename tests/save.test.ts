@@ -200,7 +200,9 @@ describe('Spielstände', () => {
       if (!r.ok) throw new Error(r.error);
       expect(r.migratedFrom).toBe(27);
       expect(r.data.version).toBe(SAVE_VERSION);
-      expect(SAVE_VERSION).toBe(28);
+      expect(SAVE_VERSION).toBe(29);
+      // 5.0a: die neue Crew steht daneben in `roster` (Starter-Offizier, volle Matrosen, 10 Kaperbriefe)
+      expect(r.data.roster?.letters).toBe(10);
       expect(r.data.crew).toEqual(old.crew);
       expect(r.data.ship.crew).toBe(0.8);
       expect(r.data.ship.crewPools).toEqual({ matrosen: 0.8, truppen: 0.5 });

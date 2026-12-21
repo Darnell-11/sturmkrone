@@ -136,8 +136,8 @@ import { BERNSTEINSEE, REGIONS, regionAt, sectorLabel, type IslandDef, type Regi
 import { IDLE_MUSIC, type MusicContext } from '../audio/musicDirector';
 import type { MusicSector } from '../data/musicTracks';
 import { FACTIONS, FACTION_IDS, STANCE_LABEL, STANDING_EVENTS, borderDistance, clampStanding, marineStance, sectorAt, type FactionId, type PowerId } from '../data/factions';
-import { AMMO_UNLOCK, GOODS, GOOD_BY_ID, UPKEEP, WAR_DEMAND, bagMax, cargoCap, emptyEconomy, profileOf, type EconomyState, type GoodId } from '../data/economy';
-import { applySalvage, buyGood, takeCargo, cargoUsed, rollSalvage, decayHeat, eqPriceOf, inspectCargo, marketAt, marketPrice, moraleEfficiency, quoteBuy, quoteSell, recordLedger, roleOf, sellGood, stepUpkeep, playerUpkeepInput, tariffOf, trendOf, upkeepOf, warCargo, yardRepairCost, type MarketSite, type Tariff } from './economyEngine';
+import { AMMO_UNLOCK, GOODS, GOOD_BY_ID, WAR_DEMAND, bagMax, cargoCap, emptyEconomy, profileOf, type EconomyState, type GoodId } from '../data/economy';
+import { applySalvage, buyGood, takeCargo, cargoUsed, rollSalvage, decayHeat, eqPriceOf, inspectCargo, marketAt, marketPrice, moraleEfficiency, quoteBuy, quoteSell, recordLedger, roleOf, sellGood, playerUpkeepInput, tariffOf, trendOf, upkeepOf, warCargo, yardRepairCost, type MarketSite, type Tariff } from './economyEngine';
 import { REP, applyOutcome, battleOutcome, blueprintDiscount, emptyReputation, harborDiscount, hasService, honorTitle, isPeaceful, repTier } from '../data/reputation';
 import type { BattleMark, BattleResult, EnemyShip } from '../naval/naval';
 import { ENEMIES, type EnemyKind } from '../data/combat';
@@ -203,6 +203,10 @@ import { buildTalentCombat, talentKey } from '../combat/talentCombat';
 import { MILESTONE_BY_ID, TALENT, COSMIC_SOURCES } from '../data/talentTrees';
 import type { TradeTalent } from './economyEngine';
 import { Ship } from '../entities/ship/ship';
+import { CrewCommand } from '../crew/crewCommand';
+import { adminElite, adminExpire, adminFallen, adminLetters, adminMorale, adminWound } from '../crew/crewAdmin';
+import { CrewWheel } from '../ui/crewWheel';
+import { CLASS_ARCHETYPE, CREW_ORDERS, SPEC_ARCHETYPE, type CrewOrder } from '../crew/crewData';
 
 export const GAME_VERSION = __APP_VERSION__;
 /** 4.6H: Gründe, warum eine Faji-Technik (F1 – F3) noch nicht lernbar ist */
@@ -241,6 +245,11 @@ const NO_PARTY_VIEWS: readonly PartyMarkView[] = [];
 
 
 /** 4.9.6b: Pegel der Hafen-Atmosphäre (Anteil): im Spiel am Hafen, im Hauptmenü und im Editor gedämpft */
+/** 5.0a: Crew-Befehle → Aktionen (Tasten F1 – F4) */
+const CREW_ORDER_ACTIONS: Record<CrewOrder, ActionId> = { feuer: 'crewFire', schaden: 'crewRepair', segel: 'crewSails', entern: 'crewBoard' };
+/** 5.0a: alte Begleitflotte in der Laufzeit gekappt (5.0b) */
+const CREW_FLEET_OFF = true;
+
 export class Game {
   readonly state = new StateMachine();
   /** 4.93-Audio: die Klang-Engine mit ihrer zentralen Audio-Bank (`audio.bank`) – für Prüfungen und die Konsole */
@@ -252,6 +261,13 @@ export class Game {
   readonly world: SeaWorld;
   readonly input: Input;
   readonly hud: Hud;
+  /** 5.0a: Crew-Revolution (Offiziere, Matrosen, Moral, Befehle F1 – F4); die Figuren an Deck zeichnet `SeaWorld.crewDeck` */
+  readonly crewCmd: CrewCommand;
+  /** Admin: 8-Spieler-Verdrängungs-Simulator (zusätzliche Spieler an Bord, 0 = aus) */
+  crewSimPlayers = 0;
+  /** 5.0a: Befehlsrad (G auf See halten) */
+  private readonly crewWheel: CrewWheel;
+  private wheelHold = 0;
   /** 4.9.8c-3: Kapitänstafel der Schadenskontrolle (Lecks, Bilge, Planken) */
   private readonly damageHud: DamageHud;
   readonly touch: TouchControls;
@@ -559,7 +575,7 @@ export class Game {
         if (e.hunter) this.payBountyDown(e.power, 120);
         else if (e.power !== 'marine') this.shiftStanding(e.power, REP.sinkOutside);
       }
-      if (!e.companion) this.salvageShip(e, false);
+      if (!e.companion) { this.salvageShip(e, false); this.crewCmd.victory(); this.crewLoot(e.level, e.role === 'legende' || !!e.legendId); }
       if (e.legendId) { this.defeatLegend(e.legendId, false); return; }
       if (e.ghost && Math.random() < 0.4) this.dropTrinket('selten', 0.15);
       // Seegefechte sind seltener geworden – dafür zählt jedes einzelne mehr
@@ -583,7 +599,7 @@ export class Game {
       // ein geenterter Kopfgeldjäger zählt wie ein versenkter: das Kopfgeld sinkt
       if (e.hunter && e.power) this.payBountyDown(e.power, 120);
       this.questEvent({ type: 'board' });
-      if (!e.companion) this.salvageShip(e, true);
+      if (!e.companion) { this.salvageShip(e, true); this.crewCmd.victory(); this.crewLoot(e.level, e.role === 'legende' || !!e.legendId); }
       // Legenden: genau ein Sieg (früher zählte Entern zusätzlich als „versenkt“ – und damit als Revanche)
       if (e.legendId) { this.defeatLegend(e.legendId, true); return; }
       if (e.ghost && Math.random() < 0.5) this.dropTrinket('selten', 0.2);
@@ -660,6 +676,29 @@ export class Game {
     this.world.ammoLockText = (id) => { const v = this.ammoView(id); return v.gate || `${AMMO[id].n} ist noch nicht freigeschaltet: beim Munitionsmeister in der Werft (${v.price} Gold).`; };
     this.hud.onAmmo = (id) => this.world.selectAmmo(id);
     this.hud.onFleetOrder = (o) => this.setFleetOrder(o);
+    this.crewCmd = new CrewCommand({
+      roster: () => this.save?.roster ?? null,
+      tier: () => this.save?.ship.tier ?? 0,
+      playersAboard: () => 1 + Math.max(this.crewSimPlayers, this.world.crewRiders()),
+      troopPrice: () => this.capFx().troopPrice ?? 0,
+      priceK: () => this.crewK(),
+      gold: () => this.save?.player.gold ?? 0,
+      spendGold: (n) => { const p = this.save?.player; if (!p || p.gold < n) return false; p.gold -= n; return true; },
+      now: () => this.save?.meta.playTime ?? 0,
+      dormant: () => !this.save || isPrivate(this.save.progress.instance ?? legacyInstance()),
+      ship: () => this.world.ship,
+      toast: (t, d) => this.hud.toast(t, d ?? 3),
+    });
+    this.world.attachCrew(this.crewCmd);
+    this.world.crewSalvoK = () => this.crewCmd.salvoK();
+    this.world.crewArchetype = () => { const sl = this.save?.player.cls?.slots[0]; return (sl?.spec && SPEC_ARCHETYPE[sl.spec]) || (sl ? CLASS_ARCHETYPE[sl.base] : null) || 'inferno'; };
+    this.world.crewLevel = () => this.save?.player.level ?? 1;
+    this.hud.onCrewOpen = () => this.openCrewTable('stab');
+    this.hud.onCrewOrder = (o) => this.crewOrder(o);
+    this.crewWheel = new CrewWheel(this.hud.root);
+    this.crewWheel.onPick = (o) => { this.crewWheel.close(); this.world.camFreeze = false; this.wheelHold = 0; this.crewOrder(o); };
+    // 5.0a: [E] am Kartentisch der Kajüte – die Kamera beugt sich über den Tisch, dann öffnet er sich
+    this.world.onCrewTable = () => this.openCrewTable('stab', true);
     this.hud.onPause = () => this.pause();
     this.hud.onFaji = () => this.openSkills();
     this.hud.onOptions = () => { if (this.state.is('play')) { this.pause(); this.menus.showSettings(() => this.menus.showPause()); } };
@@ -841,7 +880,7 @@ export class Game {
       // 4.7B: Touch/Gamepad – die Form-Knöpfe 1 – 5 zeigen die Formen 6 – 10
       if (this.input.pressed('formPage')) this.toggleFormPage();
       if (this.input.pressed('potion')) this.usePotion();
-      if (this.input.pressed('repair')) this.repairAtSea();
+      this.wheelStep(dt);
       if (this.input.pressed('inventory')) { this.openInventory(); return; }
       // 4.9: am Steuerrad gehören 1 – 5 (und Umschalt + 1 – 5) ebenfalls den Formen; Umschalt + Q/R/T/G den Geistes-Faji – kurz nach Umschalt
       // gedrückt (gehaltener Schub feuert mit Q weiter die Breitseite), zu Fuß wirken diese Tasten wie ohne Umschalt
@@ -858,7 +897,8 @@ export class Game {
         this.useItem(this.save?.gear.bar?.[i] ?? null);
       }
       // Flottenbefehle auf See (6 / 7 / Z seit 4.9, Gamepad R3 + Kreuz): nur mit mindestens einem aktiven Begleitschiff
-      if (this.world.mode === 'sail' && this.save && activeCount(this.fleet()) > 0) for (const o of FLEET_ORDERS) if (this.input.pressed(FLEET_ORDER_ACTIONS[o.id])) this.setFleetOrder(o.id);
+      // 5.0a: die alte Begleitflotte ruht bis Etappe 5.0b (Tasten 6/7/Z ohne Wirkung); Crew-Befehle F1 – F4 auf See und an Deck des eigenen Schiffs
+      if (this.save && this.world.crewPresent()) for (const o of CREW_ORDERS) if (this.input.pressed(CREW_ORDER_ACTIONS[o.id])) this.crewOrder(o.id);
       this.tickItems(dt);
       this.legendT -= dt;
       if (this.legendT <= 0) { this.legendT = 1; this.updateLegends(); this.checkAchievements(); }
@@ -1019,6 +1059,7 @@ export class Game {
         this.sectorBanner.update(sailing && !this.world.raid ? where : null);
         this.edgeWarning.update(sailing && !this.world.raid ? this.world.edgeWarning : null);
         this.updateFleetHud(sailing);
+        this.updateCrewHud();
         const fj = this.world.faji;
         this.hud.setFaji(fj ? fj.faji / fj.maxFaji : 1, this.freeTalentPoints(), fj?.faji, fj?.maxFaji);
         if (fj) {
@@ -3840,6 +3881,44 @@ export class Game {
     return `${r.made} ${r.made === 1 ? 'Leck' : 'Lecks'} geschlagen${r.frozen ? ' – am Steg bzw. vor Anker dringt kein Wasser ein (Hafenschutz); auf offener See läuft die Bilge voll.' : ' – die Bilge läuft voll: pumpen und flicken!'}`;
   }
 
+  /** 5.0a Admin „Crew & Gacha“: Zustand für das Fenster */
+  crewAdminView() {
+    const r = this.save?.roster;
+    if (!r) return null;
+    const v = this.crewCmd.hudView();
+    return { letters: r.letters, coins: r.coins, trinkets: r.trinkets.length, officers: r.officers.length, sim: this.crewSimPlayers + 1, crew: this.crewCmd.crew, v, deck: this.world.crewDeck?.stats ?? null };
+  }
+
+  /** 5.0a Admin „Crew & Gacha“: Werkzeug ausführen (Meldung für das Fenster) */
+  adminCrew(kind: 'letters' | 'elite' | 'morale' | 'wound' | 'fallen' | 'expire' | 'leak' | 'sim', arg = 0): string {
+    const s = this.save, r = s?.roster;
+    if (!s || !r) return 'Kein Spielstand.';
+    const tier = s.ship.tier, t = s.meta.playTime;
+    let m = '';
+    switch (kind) {
+      case 'letters': m = adminLetters(r); break;
+      case 'elite': m = adminElite(r, tier); break;
+      case 'morale': m = adminMorale(r); break;
+      case 'wound': m = adminWound(r, tier, t); break;
+      case 'fallen': m = adminFallen(r, tier); break;
+      case 'expire': m = adminExpire(r); break;
+      case 'leak': {
+        if (this.world.prologueRunning) return '';
+        const q = this.world.adminLeaks(1, 3);
+        m = q.made ? `Schweres Leck (Stufe 3) geschlagen${q.zone === 3 ? ' – im Unterdeck (Zone 3): die Schadenskontrolle (F2) eilt über die Treppe hinab' : ' – diese Klasse flickt von der Reling aus'}${q.frozen ? '; am Steg/vor Anker dringt kein Wasser ein.' : '.'}` : 'Kein freier Platz für ein Leck (oder das Schiff sinkt gerade).';
+        break;
+      }
+      case 'sim':
+        this.crewSimPlayers = Math.max(0, Math.min(7, arg - 1));
+        m = `${arg} ${arg === 1 ? 'Spieler' : 'Spieler'} an Bord (Simulation) – Vorrang Spieler > Offiziere > Matrosen.`;
+        break;
+    }
+    this.crewCmd.refresh();
+    this.updateCrewHud();
+    this.persist();
+    return m;
+  }
+
   /** Erbeutete Fraktions-Segel und Verzierungen (Raid-Beute, dauerhaft): Segelmuster, Wappen und Flagge der Macht bzw. Galionsfigur und Zierstreifen */
   get shipUnlocks() { return this.save?.progress.unlocks ?? emptyUnlocks(); }
   applyFactionSail(fid: FactionId | null) {
@@ -3936,7 +4015,8 @@ export class Game {
   syncFleet(reset = false) {
     if (!this.save) return;
     const f = this.fleet();
-    this.world.naval?.setFleet(f.ships, f.order, reset);
+    // 5.0a: die alte Begleitflotte ist aus der Laufzeit gekappt (5.0b baut die eigene Flotte neu); die Einträge bleiben im Spielstand
+    this.world.naval?.setFleet([], f.order, reset);
   }
 
   /** Rumpf und Segel der ausgelaufenen Schiffe in die Einträge übernehmen (vor dem Speichern und vor jeder Anzeige) */
@@ -4062,7 +4142,8 @@ export class Game {
   private updateFleetHud(sailing: boolean) {
     const f = this.save?.fleet;
     const act = f ? activeShips(f) : [];
-    if (!sailing || !f || act.length === 0) { this.hud.setFleet(null); return; }
+    // 5.0a: Flottentafel ruht mit der alten Begleitflotte
+    if (CREW_FLEET_OFF || !sailing || !f || act.length === 0) { this.hud.setFleet(null); return; }
     const pad = this.input.lastDevice === 'gamepad';
     const b = this.input.getKeyBindings();
     const keys = FLEET_ORDERS.map((o) => { const a = FLEET_ORDER_ACTIONS[o.id]; return pad ? PAD_CHORD_LABEL[a] ?? '' : this.input.keyLabel(b[a][0] ?? ''); });
@@ -4094,34 +4175,92 @@ export class Game {
     return { ...u, arrears: eco.arrears, morale: eco.morale, efficiency: moraleEfficiency(eco.morale), nextIn: Math.max(0, eco.nextPay - s.meta.playTime), gold: s.player.gold, heat: eco.heat };
   }
 
-  private upkeepT = 0;
-  /** Je Bild: Hitze sinkt, alle halbe Sekunde werden Zahltage geprüft (Sold, Moral, Vorwarnung) und die HUD-Zeile aufgefrischt */
+  /**
+   * 5.0a: Je Bild sinkt die Fahndungs-Hitze; der alte Sold- und Unterhalts-Abzug ist entfernt (die Crew bezahlt man in der Taverne: Anheuern,
+   * Verträge, Heilung, Rum). Die Crew selbst rechnet `CrewCommand.update` (Moral, Verträge, Wunden, Wirkung aufs Schiff).
+   */
   private stepEconomy(dt: number) {
     const s = this.save;
     if (!s) return;
-    const eco = this.eco();
-    decayHeat(eco, dt);
-    // 4.7A: in Prolog und Einführung ist man noch kein Kapitän mit eigenem Schiff – kein Unterhalt; der erste Zahltag liegt eine volle Frist nach dem Übergang
-    if (isPrivate(s.progress.instance ?? legacyInstance())) { eco.nextPay = Math.max(eco.nextPay, s.meta.playTime + UPKEEP.period); eco.warned = false; return; }
-    this.upkeepT -= dt;
-    if (this.upkeepT > 0) return;
-    this.upkeepT = 0.5;
-    this.syncAllies();
-    const r = stepUpkeep(eco, s.meta.playTime, s.player.gold, this.upkeepInput());
-    if (r.spent > 0) s.player.gold -= r.spent;
-    for (const e of r.events) {
-      if (e.type === 'warn') this.hud.toast(`Unterhalt fällig in Kürze: ${fmtInt(e.due)} Gold – dein Gold reicht nicht! Sonst sinkt die Moral.`, 6);
-      else if (e.type === 'short') this.hud.toast(`Unterhalt nicht bezahlt (Rückstand ${fmtInt(e.arrears)} Gold): die Moral sinkt.`, 6);
+    decayHeat(this.eco(), dt);
+    this.allyT -= dt;
+    if (this.allyT <= 0) { this.allyT = 0.5; this.syncAllies(); }
+    this.crewCmd.update(dt);
+  }
+  private allyT = 0;
+
+  /** Crew-Befehl F1 – F4 (Taste, HUD-Knopf, Befehlsrad) */
+  crewOrder(o: CrewOrder | null) {
+    if (!this.save || !this.world.crewPresent()) return;
+    this.crewCmd.setOrder(o);
+    this.world.crewDeck?.orderCall(this.crewCmd.order);
+  }
+
+  /**
+   * 5.0a: G auf See – kurz tippen = Segel flicken (beim Loslassen), gehalten (≥ 0,3 s) = Befehlsrad: Maus oder Stick wählt die Richtung, Loslassen gibt
+   * den Befehl. Zu Fuß bleibt G, was es war (Flicken bzw. Geistes-Faji über die eigene Aktion).
+   */
+  private wheelStep(dt: number) {
+    const w = this.crewWheel, input = this.input;
+    const sea = !!this.save && this.world.mode === 'sail' && this.world.crewPresent() && !isPrivate(this.save.progress.instance ?? legacyInstance());
+    if (!sea) {
+      if (w.open) { w.close(); this.world.camFreeze = false; }
+      this.wheelHold = 0;
+      if (input.pressed('repair')) this.repairAtSea();
+      return;
     }
-    this.world.ship.moraleK = moraleEfficiency(eco.morale);
-    const up = upkeepOf(this.upkeepInput());
-    const left = Math.max(0, eco.nextPay - s.meta.playTime);
-    const low = s.player.gold < up.perPeriod + eco.arrears;
-    this.hud.setUpkeep({
-      text: `Unterhalt ${fmtInt(Math.round(up.daily))}/Tag`,
-      level: eco.arrears > 0 || eco.morale < 0.5 ? 2 : low && left < UPKEEP.warnLead * 3 ? 1 : 0,
-      note: eco.arrears > 0 ? `Rückstand ${fmtInt(Math.round(eco.arrears))} · Moral ${Math.round(eco.morale * 100)} %` : low && left < UPKEEP.warnLead * 3 ? `Zahltag in ${Math.ceil(left / 60)} Min: ${fmtInt(Math.ceil(up.perPeriod))} Gold` : '',
-    });
+    if (input.down('repair')) {
+      this.wheelHold += dt;
+      if (this.wheelHold >= 0.3 && !w.open) {
+        const b = input.getKeyBindings(), pad = input.lastDevice === 'gamepad';
+        w.show(this.crewCmd.order, CREW_ORDERS.map((o) => (pad ? '' : input.keyLabel(b[CREW_ORDER_ACTIONS[o.id]][0] ?? ''))));
+        this.world.camFreeze = true;
+      }
+      if (w.open) { const ld = input.lookDelta(), la = input.lookAxis(); w.aim(ld.x + la.x * 6, ld.y + la.y * 6); }
+      return;
+    }
+    if (this.wheelHold <= 0) return;
+    this.wheelHold = 0;
+    if (w.open) {
+      const o = w.close();
+      this.world.camFreeze = false;
+      if (o) this.crewOrder(o);
+    } else this.repairAtSea();
+  }
+
+  /** Crew- und Moral-Widget sowie die Befehlsleiste (nur auf See oder an Deck des eigenen Schiffs) */
+  private updateCrewHud() {
+    const aboard = !!this.save && this.world.crewPresent() && !isPrivate(this.save.progress.instance ?? legacyInstance());
+    this.hud.setCrew(this.save && !isPrivate(this.save.progress.instance ?? legacyInstance()) ? this.crewCmd.hudView() : null);
+    if (!aboard) { this.hud.setCrewOrders(null); return; }
+    const b = this.input.getKeyBindings();
+    const pad = this.input.lastDevice === 'gamepad';
+    this.hud.setCrewOrders({ order: this.crewCmd.order, keys: CREW_ORDERS.map((o) => (pad ? '' : this.input.keyLabel(b[CREW_ORDER_ACTIONS[o.id]][0] ?? ''))) });
+  }
+
+  /** Schmuck aus Beute: Feindschiffe mit 12 % + Gefahr, Bosse und Legenden immer */
+  private crewLoot(level: number, boss: boolean) {
+    if (!this.save?.roster) return;
+    if (!boss && Math.random() > 0.12 + Math.min(0.1, level * 0.002)) return;
+    const tr = this.crewCmd.loot(Math.min(5, Math.floor(level / 10)), boss);
+    if (tr) this.hud.toast(`Schmuck erbeutet: ${tr.name} (Kartentisch → Offiziers-Stab)`, 4);
+  }
+
+  /** Kartentisch (Kajüte; im Hafen als schneller Zugriff) bzw. Taverne Ankerglück */
+  openCrewTable(tab: 'stab' | 'mannschaft' | 'flotte' = 'stab', atDesk = false) {
+    if (!this.save?.roster) { this.world.crewTableFocus(false); return; }
+    if (isPrivate(this.save.progress.instance ?? legacyInstance())) { this.world.crewTableFocus(false); this.hud.toast('Deine Crew wartet in Ankerglück – erst nach der Einführung.', 3); return; }
+    const was = this.state.is('play');
+    if (was) this.pause();
+    this.menus.showCrewTable(tab, () => { this.world.crewTableFocus(false); if (was) this.resume(); else this.menus.showPause(); });
+    void atDesk;
+  }
+
+  openTavern() {
+    if (!this.save?.roster) return;
+    const was = this.state.is('play');
+    if (was) this.pause();
+    this.menus.showTavern(() => (was ? this.resume() : this.menus.showPause()));
   }
 
   private readonly embargoScratch: GoodId[] = [];

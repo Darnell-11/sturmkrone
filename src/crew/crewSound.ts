@@ -1,0 +1,169 @@
+// Etappe 5.0a · Klänge der Crew, rein prozedural über WebAudio (keine Dateien, keine Kontingente): Kapitäns-Pfiff, Rufe, Enter-Horn,
+// Wachssiegel-Bruch, Hammerklopfen-Rückfall. Ziel ist der Effekt-Bus der Klangbank (dieselbe Mischung, Sidechain und Totenstille).
+
+import { bank } from '../audio/AudioSampleBank';
+import type { CrewOrder } from './crewData';
+
+/** Zähler für Tests und die Prüfrunde */
+export const crewSoundStats = { whistles: 0, shouts: 0, horns: 0, seals: 0, knocks: 0, cheers: 0 };
+
+function out(): { ctx: AudioContext; dest: AudioNode } | null {
+  const ctx = bank.ctx, bus = bank.bus;
+  if (!ctx || !bus || ctx.state !== 'running') return null;
+  return { ctx, dest: bus.sfx };
+}
+
+let noiseBuf: AudioBuffer | null = null;
+function noise(ctx: BaseAudioContext): AudioBuffer {
+  if (noiseBuf && noiseBuf.sampleRate === ctx.sampleRate) return noiseBuf;
+  const n = Math.floor(ctx.sampleRate * 0.6);
+  const b = ctx.createBuffer(1, n, ctx.sampleRate);
+  const d = b.getChannelData(0);
+  let s = 0x9e3779b9;
+  for (let i = 0; i < n; i++) { s = (Math.imul(s ^ (s >>> 13), 0x5bd1e995) + 0x6b43a9b5) | 0; d[i] = ((s >>> 0) / 4294967296) * 2 - 1; }
+  noiseBuf = b;
+  return b;
+}
+
+/** Bootsmannspfeife: je Befehl ein eigenes Motiv (zwei bis drei Töne mit Gleiten und Triller) */
+const WHISTLE: Record<CrewOrder | 'frei', readonly [number, number, number][]> = {
+  feuer: [[1750, 2350, 0.16], [2350, 2350, 0.22]],
+  schaden: [[2100, 1650, 0.2], [1650, 1650, 0.12], [1650, 2100, 0.18]],
+  segel: [[1600, 2500, 0.34]],
+  entern: [[2400, 2400, 0.1], [2400, 2400, 0.1], [2400, 1500, 0.26]],
+  frei: [[2200, 1500, 0.3]],
+};
+
+export function crewWhistle(order: CrewOrder | null, vol = 0.32) {
+  const o = out();
+  crewSoundStats.whistles++;
+  if (!o) return;
+  const { ctx, dest } = o;
+  const t0 = ctx.currentTime + 0.01;
+  const g = ctx.createGain();
+  g.gain.value = 0;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass'; bp.frequency.value = 2200; bp.Q.value = 1.4;
+  g.connect(bp).connect(dest);
+  const osc = ctx.createOscillator();
+  osc.type = 'sine';
+  const trill = ctx.createOscillator(), tg = ctx.createGain();
+  trill.frequency.value = 26; tg.gain.value = 38;
+  trill.connect(tg).connect(osc.frequency);
+  osc.connect(g);
+  // Luft der Pfeife: leises Rauschen im selben Hüllkurvenverlauf
+  const air = ctx.createBufferSource(), ag = ctx.createGain();
+  air.buffer = noise(ctx); air.loop = true; ag.gain.value = 0.05;
+  air.connect(ag).connect(g);
+  let t = t0;
+  for (const [f0, f1, d] of WHISTLE[order ?? 'frei']) {
+    osc.frequency.setValueAtTime(f0, t);
+    osc.frequency.linearRampToValueAtTime(f1, t + d);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.02);
+    g.gain.setValueAtTime(vol, t + d - 0.03);
+    g.gain.linearRampToValueAtTime(0, t + d);
+    t += d + 0.04;
+  }
+  osc.start(t0); trill.start(t0); air.start(t0);
+  osc.stop(t + 0.05); trill.stop(t + 0.05); air.stop(t + 0.05);
+}
+
+/** Kurzer Ruf (Formant-Rauschen, keine Sprache): „Hoi!“ – Höhe nach Stimme, leise und gedämpft mit der Entfernung */
+export function crewShout(pitch = 1, vol = 0.18, cheer = false) {
+  const o = out();
+  if (cheer) crewSoundStats.cheers++; else crewSoundStats.shouts++;
+  if (!o) return;
+  const { ctx, dest } = o;
+  const t0 = ctx.currentTime + 0.01, d = cheer ? 0.55 : 0.32;
+  const src = ctx.createBufferSource();
+  src.buffer = noise(ctx);
+  src.playbackRate.value = 0.9 + 0.2 * pitch;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, t0);
+  g.gain.linearRampToValueAtTime(vol, t0 + 0.04);
+  g.gain.exponentialRampToValueAtTime(0.001, t0 + d);
+  // zwei Formanten (o → i), dazu ein Grundton
+  const f1 = ctx.createBiquadFilter(), f2 = ctx.createBiquadFilter();
+  f1.type = 'bandpass'; f1.Q.value = 7; f1.frequency.setValueAtTime(520 * pitch, t0); f1.frequency.linearRampToValueAtTime(380 * pitch, t0 + d);
+  f2.type = 'bandpass'; f2.Q.value = 9; f2.frequency.setValueAtTime(900 * pitch, t0); f2.frequency.linearRampToValueAtTime(2200 * pitch, t0 + d);
+  src.connect(f1).connect(g); src.connect(f2).connect(g);
+  const v = ctx.createOscillator(), vg = ctx.createGain();
+  v.type = 'sawtooth'; v.frequency.setValueAtTime(150 * pitch, t0); v.frequency.linearRampToValueAtTime((cheer ? 190 : 120) * pitch, t0 + d);
+  vg.gain.value = 0.12;
+  v.connect(vg).connect(f1);
+  g.connect(dest);
+  src.start(t0); v.start(t0);
+  src.stop(t0 + d + 0.02); v.stop(t0 + d + 0.02);
+}
+
+/** Enter-Horn (F4): tiefer, rauer Hornstoß mit Quinte */
+export function crewHorn(vol = 0.26) {
+  const o = out();
+  crewSoundStats.horns++;
+  if (!o) return;
+  const { ctx, dest } = o;
+  const t0 = ctx.currentTime + 0.01, d = 1.1;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.setValueAtTime(300, t0); lp.frequency.linearRampToValueAtTime(1400, t0 + 0.25); lp.frequency.linearRampToValueAtTime(700, t0 + d);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol, t0 + 0.12); g.gain.setValueAtTime(vol, t0 + d - 0.25); g.gain.linearRampToValueAtTime(0, t0 + d);
+  lp.connect(g).connect(dest);
+  for (const [f, k] of [[98, 1], [147, 0.55], [196, 0.3]] as const) {
+    const osc = ctx.createOscillator(), og = ctx.createGain();
+    osc.type = 'sawtooth'; osc.frequency.setValueAtTime(f * 0.94, t0); osc.frequency.linearRampToValueAtTime(f, t0 + 0.18);
+    og.gain.value = k * 0.4;
+    osc.connect(og).connect(lp);
+    osc.start(t0); osc.stop(t0 + d + 0.05);
+  }
+}
+
+/** Wachssiegel-Bruch: trockenes Knacken (Rauschimpulse) und je Seltenheit ein heller Nachklang (0 Bronze … 4 Karmesin) */
+export function sealCrack(rarity: number, vol = 0.3) {
+  const o = out();
+  crewSoundStats.seals++;
+  if (!o) return;
+  const { ctx, dest } = o;
+  const t0 = ctx.currentTime + 0.01;
+  for (let i = 0; i < 3; i++) {
+    const src = ctx.createBufferSource(), hp = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = noise(ctx);
+    hp.type = 'highpass'; hp.frequency.value = 1800 + i * 600;
+    const t = t0 + i * 0.035;
+    g.gain.setValueAtTime(vol * (1 - i * 0.25), t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    src.connect(hp).connect(g).connect(dest);
+    src.start(t, i * 0.07); src.stop(t + 0.06);
+  }
+  if (rarity <= 0) return;
+  // Glanz: Glocken-Teiltöne, höher und länger je Seltenheit; Karmesin mit tiefem Schlag
+  const base = [0, 660, 784, 880, 523][Math.min(4, rarity)];
+  const len = 0.5 + rarity * 0.35;
+  for (const [m, k] of [[1, 1], [2.76, 0.4], [5.4, 0.18]] as const) {
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = 'sine'; osc.frequency.value = base * m;
+    g.gain.setValueAtTime(0, t0 + 0.08); g.gain.linearRampToValueAtTime(vol * 0.5 * k, t0 + 0.1); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.1 + len);
+    osc.connect(g).connect(dest);
+    osc.start(t0 + 0.08); osc.stop(t0 + 0.15 + len);
+  }
+  if (rarity >= 4) {
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = 'triangle'; osc.frequency.setValueAtTime(110, t0 + 0.08); osc.frequency.exponentialRampToValueAtTime(55, t0 + 0.9);
+    g.gain.setValueAtTime(vol * 0.9, t0 + 0.08); g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.2);
+    osc.connect(g).connect(dest);
+    osc.start(t0 + 0.08); osc.stop(t0 + 1.25);
+  }
+}
+
+/** Rückfall für das Hammerklopfen, solange der Nagel-Klang der Bank noch lädt */
+export function crewKnock(vol = 0.2) {
+  const o = out();
+  crewSoundStats.knocks++;
+  if (!o) return;
+  const { ctx, dest } = o;
+  const t0 = ctx.currentTime + 0.005;
+  const osc = ctx.createOscillator(), g = ctx.createGain();
+  osc.type = 'triangle'; osc.frequency.setValueAtTime(420, t0); osc.frequency.exponentialRampToValueAtTime(160, t0 + 0.07);
+  g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.09);
+  osc.connect(g).connect(dest);
+  osc.start(t0); osc.stop(t0 + 0.1);
+}
