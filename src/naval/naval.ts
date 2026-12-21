@@ -490,6 +490,8 @@ export class NavalSystem {
   ensureTraining(board: boolean): EnemyShip | null {
     const p = this.player;
     if (!p || this.trainCd > 0 || this.enemies.some((e) => e.training && e.ship.alive)) return null;
+    // 4.9.8c-13: erst, wenn das Gold-Master-Modell da ist (nie ein Alt-Modell)
+    if (!Ship.spawnReady(0, aiEvolution('rookie', 1))) return null;
     this.trainCd = 4;
     for (let tries = 0; tries < 10; tries++) {
       const a = p.heading + (Math.random() - 0.5) * 1.2;
@@ -989,7 +991,7 @@ export class NavalSystem {
       }
       done = true;
     } finally {
-      if (done) ship.model.group.visible = true; else ship.dispose();
+      if (done) ship.model.group.visible = !ship.legacyHidden; else ship.dispose();
     }
   }
 
@@ -1152,7 +1154,8 @@ export class NavalSystem {
         const t = f.radius + toward * (150 + Math.random() * 150 + have * 90), off = (Math.random() - 0.5) * 110;
         const x = Math.sin(a) * t + Math.cos(a) * off, z = Math.cos(a) * t - Math.sin(a) * off;
         if (this.ground.islandAt(x, z, 40) || Math.hypot(x, z) > PLAYABLE_RADIUS - 150) continue;
-        const lvl = f.level, tier = Math.max(2, Math.min(4, Math.floor(lvl / 3)));
+        const lvl = f.level, tier = this.gmTier(Math.max(2, Math.min(4, Math.floor(lvl / 3))), 2, 4);
+        if (tier < 0) break;
         const ship = new Ship(this.scene, tier, factionShipLook('marine'), 'marine', Math.round(SHIP_CLASSES[tier].hp * (aiHullFactor(lvl) - 1)), false, aiEvolution('grenze', dangerOfLevel(lvl)));
         ship.x = x; ship.z = z; ship.heading = a + (Math.random() < 0.5 ? 0 : Math.PI);
         ship.prev = { x, z, heading: ship.heading };
@@ -1227,7 +1230,8 @@ export class NavalSystem {
         const x = site.x + site.across.x * dir * BATTLE.split + site.along.x * spread, z = site.z + site.across.z * dir * BATTLE.split + site.along.z * spread;
         if (Math.hypot(x, z) > PLAYABLE_RADIUS - 150 || this.ground.islandAt(x, z, 40)) continue;
         const power = powers[side];
-        const tier = Math.max(1, Math.min(4, Math.floor(lvl / 2) + Math.floor(Math.random() * 2)));
+        const tier = this.gmTier(Math.max(1, Math.min(4, Math.floor(lvl / 2) + Math.floor(Math.random() * 2))), 1, 4);
+        if (tier < 0) continue;
         const foe: 'pirat' | 'marine' = power === 'kurogane' ? 'pirat' : 'marine';
         const ship = new Ship(this.scene, tier, factionShipLook(power), foe, Math.round(SHIP_CLASSES[tier].hp * (aiHullFactor(lvl) - 1)), false, aiEvolution('grenze', dangerOfLevel(lvl)));
         ship.x = x; ship.z = z;
@@ -1259,7 +1263,8 @@ export class NavalSystem {
       const x = site.x + site.across.x * dir * 380 + site.along.x * (i - 0.5) * 70, z = site.z + site.across.z * dir * 380 + site.along.z * (i - 0.5) * 70;
       if (Math.hypot(x, z) > PLAYABLE_RADIUS - 150 || this.ground.islandAt(x, z, 40)) continue;
       const lvl = Math.max(2, this.zoneLevel(x, z));
-      const tier = Math.max(2, Math.min(4, Math.floor(lvl / 3) + 1));
+      const tier = this.gmTier(Math.max(2, Math.min(4, Math.floor(lvl / 3) + 1)), 2, 4);
+      if (tier < 0) continue;
       const ship = new Ship(this.scene, tier, factionShipLook('marine'), 'marine', Math.round(SHIP_CLASSES[tier].hp * (aiHullFactor(lvl) - 1)), false, aiEvolution('grenze', dangerOfLevel(lvl)));
       ship.x = x; ship.z = z; ship.heading = Math.atan2(site.x - x, site.z - z);
       ship.prev = { x, z, heading: ship.heading };
@@ -1429,9 +1434,22 @@ export class NavalSystem {
     return e.state === 'engage' ? Math.max(base, 420) : base * this.sightK(e.ship.x, e.ship.z);
   }
 
+  /**
+   * 4.9.8c-13: Klasse für einen Spawn ohne Alt-Modell: die gewünschte, wenn ihr Gold-Master bereit ist (fordert ihn sonst an), sonst die nächste
+   * schon geladene Klasse in [lo, hi]; −1 = noch keine bereit (der Spawn wartet einen Takt)
+   */
+  private gmTier(tier: number, lo: number, hi: number): number {
+    if (Ship.spawnReady(tier)) return tier;
+    let best = -1;
+    for (let t = lo; t <= hi; t++) if (t !== tier && Ship.readyNow(t) && (best < 0 || Math.abs(t - tier) < Math.abs(best - tier))) best = t;
+    return best;
+  }
+
   /** Legende der Rangliste in ihrem Heimatgewässer auftauchen lassen */
   spawnLegend(l: { id: string; n: string; lvl: number; tier: number; col: string; faction: 'pirat' | 'marine' }, x: number, z: number, levelBonus = 0) {
     if (this.enemies.some((e) => e.legendId === l.id && e.ship.alive)) return null;
+    // 4.9.8c-13: Modell der Klasse erst laden (der Aufrufer versucht es im nächsten Takt wieder)
+    if (!Ship.spawnReady(Math.min(6, l.tier + 1))) return null;
     const look = DEFAULT_SHIP_LOOK(l.faction);
     look.sail = l.col; look.flagColor = l.col; look.lanterns = true;
     const ship = new Ship(this.scene, Math.min(6, l.tier + 1), look, l.faction, 300 + l.lvl * 40, false, aiEvolution('flaggschiff', dangerOfLevel(l.lvl)));
@@ -1452,7 +1470,9 @@ export class NavalSystem {
       if (this.ground.islandAt(x, z, 40)) continue;
       const look = DEFAULT_SHIP_LOOK('pirat');
       look.hull = '#2A3A3A'; look.sail = '#BFEFE4'; look.stripe = '#7FE0C8'; look.flagColor = '#1E1A20'; look.lanterns = true;
-      const ship = new Ship(this.scene, Math.min(4, 1 + Math.floor(level / 3)), look, 'pirat', 120, false, aiEvolution('grenze', dangerOfLevel(level)));
+      const gt = this.gmTier(Math.min(4, 1 + Math.floor(level / 3)), 1, 4);
+      if (gt < 0) return null;
+      const ship = new Ship(this.scene, gt, look, 'pirat', 120, false, aiEvolution('grenze', dangerOfLevel(level)));
       this.ghostify(ship);
       ship.x = x; ship.z = z; ship.heading = Math.atan2(px - x, pz - z);
       ship.prev = { x, z, heading: ship.heading };
@@ -1484,7 +1504,8 @@ export class NavalSystem {
   spawnEventShip(o: EventShipSpec): EnemyShip {
     const it = this.spawnEventShipSteps(o);
     this.syncBuild++;
-    try { for (;;) { const r = it.next(); if (r.done) return r.value; } } finally { this.syncBuild--; }
+    Ship.syncSpawn++;
+    try { for (;;) { const r = it.next(); if (r.done) return r.value; } } finally { this.syncBuild--; Ship.syncSpawn--; }
   }
 
   /** Wie `spawnEventShip`, aber in Teilschritten: das Modell entsteht über mehrere Bilder (`Ship.buildSteps`), das Schiff erscheint erst im letzten */
@@ -1706,7 +1727,9 @@ export class NavalSystem {
     const have = this.enemies.filter((e) => e.companion && !e.fleetId && e.ship.alive).length;
     if (have >= want) return;
     const look = { ...p.look };
-    const ship = new Ship(this.scene, Math.max(0, Math.min(3, Math.floor(this.playerRank / 3))), look, this.playerFaction);
+    const et = Math.max(0, Math.min(3, Math.floor(this.playerRank / 3)));
+    if (!Ship.spawnReady(et)) return;
+    const ship = new Ship(this.scene, et, look, this.playerFaction);
     ship.x = p.x - Math.sin(p.heading) * 40 + (have ? 20 : -20);
     ship.z = p.z - Math.cos(p.heading) * 40;
     ship.heading = p.heading;
@@ -1718,6 +1741,7 @@ export class NavalSystem {
   private spawnFleetShip(rec: FleetShipRecord, idx: number, p: Ship) {
     const cls = SHIP_CLASSES[rec.shipClass];
     if (!cls) return;
+    if (!Ship.spawnReady(rec.shipClass, rec.evo)) return;
     const hullBonus = Math.round(cls.hp * (evoStats(rec.evo).hullHpK - 1));
     const ship = new Ship(this.scene, rec.shipClass, { ...rec.look }, this.playerFaction, hullBonus, false, { ...rec.evo });
     ship.hull = ship.maxHull * Math.max(0.05, rec.hp);

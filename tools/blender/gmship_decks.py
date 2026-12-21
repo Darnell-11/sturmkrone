@@ -234,7 +234,9 @@ def stair_rail(mb, xs, a, b, nrm, y_bot, z_bot, y_top, z_top, rail_h, top_newel=
         y0 = foot.y - 0.012; y1 = lerp(y_bot, y_top, u) + rail_h - 0.06   # 1,2 cm in Rundstab und Unterstab eingelassen
         hb = y1 - y0
         if hb < 0.2: continue
-        lathe(mb, [(0.026, 0.0), (0.034, hb * 0.38), (0.017, hb - 0.09), (0.026, hb)], 6, M_at(V(xs, y0, zz)), 'wood', Z_CREAM, 'plain', caps=(False, False))
+        # 4.9.8c-13: gedrechselte Vasen-Docke wie die AAA-Balustrade (Fuß, Bauch, Hals, Kapitell; 6 Seiten wie zuvor – Dreiecks-Budget des Leviathan –, dunkler Lack statt Creme –
+        # die schlanken hellen 6-Kant-Stäbe lasen sich als Holzstab-Rest)
+        lathe(mb, [(0.03, 0.0), (0.046, hb * 0.34), (0.019, hb * 0.74), (0.032, hb)], 6, M_at(V(xs, y0, zz)), 'wood', Z_VARNISH, 'plain', caps=(False, False))
         RAIL_AUDIT['balusters'] += 1
 
 def stair(mb, x, w, z_bot, y_bot, z_top, y_top, n, rails=(True, True), closed=True, zone=Z_WOOD, rail_h=0.9, posts=True, wangen=(True, True)):

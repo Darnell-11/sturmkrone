@@ -554,7 +554,8 @@ export class Menus {
       {
         unlock: () => rerender(g.adminUnlockAll()),
         reset: () => rerender(g.adminReset()),
-        cls: (id) => rerender(g.adminSetShip(+id)),
+        // 4.9.8c-13: erst das Gold-Master-Modell der Klasse laden, dann wechseln (nie ein Alt-Modell als Platzhalter)
+        cls: (id) => { rerender('Schiff wird geladen …'); void g.adminSetShipReady(+id).then((m) => rerender(m)); },
         evo: (id) => { const p = ADMIN_EVO_PRESETS.find((x) => x.label === id); if (p) rerender(g.adminSetEvo(p.evo)); },
         evoOwn: () => rerender(g.adminSetEvo(null)),
         branch: (id) => { const [b, t] = id.split(':'); if ((EVO_BRANCHES as readonly string[]).includes(b)) rerender(g.adminSetEvo(withBranch(v.evo, b as EvoBranch, +t))); },

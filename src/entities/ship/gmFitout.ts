@@ -5,7 +5,7 @@
 //    Flamme = Glow-Emitter (`lanterns`), Glas = gemeinsames `lanternGlass`, Licht nur über die festen Schiffslichter (Anker hier, Gewichtung im Spiel).
 //  - Geschütze je Kanonen-Stufe (`gmOpenPorts`), Rückstoß, Buggeschütze; Steuerrad (drehbar), Kompasshaus, Schiffsglocke, Heckwappen (Stufe 5).
 // Alles teilt Geometrien und Materialien der Vorlagen (`propClone`), nichts davon wird mit dem Schiff verschmolzen.
-import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, Group, Mesh, Object3D, Quaternion, SphereGeometry, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry, type Material } from 'three';
+import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, Group, Mesh, Object3D, Quaternion, SphereGeometry, TubeGeometry, Vector3, type BufferGeometry, type Material } from 'three';
 import mountsSchaluppe from '../../data/gm/schaluppe_mounts.json';
 import mountsBrigg from '../../data/gm/brigg_mounts.json';
 import mountsKorvette from '../../data/gm/korvette_mounts.json';
@@ -166,10 +166,26 @@ function sharedBox(w: number, h: number, d: number): BufferGeometry {
   if (!g) { g = markShared(new BoxGeometry(mm(w) / 1000, mm(h) / 1000, mm(d) / 1000)); geoCache.set(k, g); }
   return g;
 }
-function sharedTorus(r: number, tube: number): BufferGeometry {
-  const k = `t${mm(r)},${mm(tube)}`;
+/**
+ * 4.9.8c-13: Band (Eisenreif um Mast oder Eimer) als kurzer, offener Zylindermantel statt Torus-Wulst – liegt satt an, keine „Donut“-Ringe
+ * mehr an Deck. Achse = y, Radius = Innenradius + Stärke, Höhe = doppelte Stärke.
+ */
+function sharedBand(r: number, tube: number): BufferGeometry {
+  const k = `n${mm(r)},${mm(tube)}`;
   let g = geoCache.get(k);
-  if (!g) { g = markShared(new TorusGeometry(mm(r) / 1000, mm(tube) / 1000, 5, 20)); geoCache.set(k, g); }
+  if (!g) { g = markShared(new CylinderGeometry(mm(r + tube) / 1000, mm(r + tube) / 1000, mm(2 * tube) / 1000, 20, 1, true)); geoCache.set(k, g); }
+  return g;
+}
+/** 4.9.8c-13: Eimer-Henkel als Halbbogen (Rohr in der xy-Ebene, Enden bei x = ±r auf y = 0) */
+function sharedArc(r: number, tube: number): BufferGeometry {
+  const k = `a${mm(r)},${mm(tube)}`;
+  let g = geoCache.get(k);
+  if (!g) {
+    const pts: Vector3[] = [];
+    for (let i = 0; i <= 8; i++) { const t = (i / 8) * Math.PI; pts.push(new Vector3(Math.cos(t) * r, Math.sin(t) * r, 0)); }
+    g = markShared(new TubeGeometry(new CatmullRomCurve3(pts), 10, tube, 4, false));
+    geoCache.set(k, g);
+  }
   return g;
 }
 function sharedCyl(rTop: number, rBot: number, h: number, seg = 12): BufferGeometry {
@@ -452,9 +468,9 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
       group.add(cheek);
       F.extra.push(cheek);
       for (const dy of [-0.44, 0.46]) {
-        const band = new Mesh(sharedTorus(rad + 0.014, 0.02), inp.ironMat);
+        const band = new Mesh(sharedBand(rad - 0.006, 0.02), inp.ironMat);
         band.position.set(0, Y + dy * cT, cz - dy * sT);
-        band.rotation.x = Math.PI / 2 - m.rake;
+        band.rotation.x = -m.rake;
         group.add(band);
         F.extra.push(band);
       }
@@ -554,12 +570,12 @@ export function fitGoldMaster(inp: GmFitInput): GmFitout | null {
       b.position.set(t.bucket[0], t.bucket[1] + bh / 2, t.bucket[2]);
       group.add(b); F.extra.push(b);
       for (const e of [0.2, 0.78]) {
-        const hoop = new Mesh(sharedTorus(br * (0.84 + 0.16 * e) + 0.006, 0.011), inp.ironMat);
-        hoop.rotation.x = Math.PI / 2; hoop.position.set(t.bucket[0], t.bucket[1] + bh * e, t.bucket[2]);
+        const hoop = new Mesh(sharedBand(br * (0.84 + 0.16 * e) - 0.004, 0.011), inp.ironMat);
+        hoop.position.set(t.bucket[0], t.bucket[1] + bh * e, t.bucket[2]);
         group.add(hoop); F.extra.push(hoop);
       }
       // Henkel
-      const hd = new Mesh(sharedTorus(br * 0.86, 0.008), inp.ironMat);
+      const hd = new Mesh(sharedArc(br * 0.86, 0.008), inp.ironMat);
       hd.position.set(t.bucket[0], t.bucket[1] + bh, t.bucket[2]); hd.rotation.y = Math.PI / 2;
       group.add(hd); F.extra.push(hd);
       t.sticks.forEach((sk, i) => {

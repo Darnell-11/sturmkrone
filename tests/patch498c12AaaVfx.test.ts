@@ -168,10 +168,11 @@ describe('4.9.8c-12 – Kanonen-Kegel nur an offenen Pforten', () => {
     expect(tick).not.toMatch(/ports|gmOpenOf/);
   });
 
-  it('Kegel 1,4 – 2,4 m, pulsierend; Seiten und Rohr-zu-Rohr-Paare nur auf derselben Bordseite', () => {
-    expect(jetLen(0)).toBeCloseTo(1.4, 6);
-    expect(jetLen(1)).toBeCloseTo(2.4, 6);
-    expect(jetLen(Number.NaN)).toBeCloseTo(1.4, 6);
+  it('Kegel 1,5 – 2,2 m (seit 4.9.8c-13), pulsierend; Seiten und Rohr-zu-Rohr-Paare nur auf derselben Bordseite', () => {
+    // 4.9.8c-13: schlanke Zungen 1,5 – 2,2 m, Vorhänge 1,1 – 2,4 m (seidige Schleier statt Tücher)
+    expect(jetLen(0)).toBeCloseTo(1.5, 6);
+    expect(jetLen(1)).toBeCloseTo(2.2, 6);
+    expect(jetLen(Number.NaN)).toBeCloseTo(1.5, 6);
     expect(muzzleSide(3.2)).toBe(1);
     expect(muzzleSide(-3.2)).toBe(-1);
     expect(muzzleSide(0.2)).toBe(0);
@@ -187,7 +188,7 @@ describe('4.9.8c-12 – Kanonen-Kegel nur an offenen Pforten', () => {
 describe('4.9.8c-12 – Segel-Bänder gerefft gegen gesetzt', () => {
   const o = { on: false, h: 0, veil: 0 };
 
-  it('gerefft: keine Bänder (nur Glimmen und Rauch an der Rah); gesetzt: Vorhang 1,5 – 3,5 m', () => {
+  it('gerefft: keine Bänder (nur Glimmen und Rauch an der Rah); gesetzt: Vorhang 1,1 – 2,4 m (seit 4.9.8c-13)', () => {
     for (const id of SHIP_EFFECT_IDS) {
       const L = AAA_LOOK[id];
       sailRibbonPlan(0.15, 12, L, o);
@@ -197,12 +198,12 @@ describe('4.9.8c-12 – Segel-Bänder gerefft gegen gesetzt', () => {
       expect(o.on, id).toBe(false);
       sailRibbonPlan(1, 0, L, o);
       expect(o.on, id).toBe(true);
-      expect(o.h).toBeGreaterThanOrEqual(1.5 * Math.min(1, L.curtain) - 1e-9);
-      expect(o.h).toBeLessThanOrEqual(3.5 + 1e-9);
+      expect(o.h).toBeGreaterThanOrEqual(1.1 * Math.min(1, L.curtain) - 1e-9);
+      expect(o.h).toBeLessThanOrEqual(2.4 + 1e-9);
       expect(o.veil).toBe(0);
     }
     sailRibbonPlan(1, 0, AAA_LOOK.hellfire, o);
-    expect(o.h).toBeCloseTo(3.5, 6);
+    expect(o.h).toBeCloseTo(2.4, 6);
   });
 
   it('bei Fahrt: Schleier 5 – 10 m nach achtern, wächst mit dem Tempo', () => {

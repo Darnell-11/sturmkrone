@@ -56,6 +56,10 @@ SPEC = {
     'kit_gold_filigree_trim_t5': dict(kind='module', long='x', dims=(1.0, 0.045, None), pivot='back_center', snap='x', flat=True, role='gold', rough=0.26),
     'kit_rope_coil_rigging':     dict(kind='module', dims=(0.8, None, None), pivot='bottom'),
     'kit_deck_grating_ornate':   dict(kind='module', long='x', dims=(1.0, 1.0, 0.08), pivot='bottom', snap='xy'),
+    # 4.9.8c-13: Achterdeck-Ausstattung (512-px-WebP, Lage setzt buildShip): Oberlicht 1,9 × 1,15 × 0,95 m, Fernrohr-Standfuß 1,3 m hoch, Fässer mit Truhe 1,35 × 1,0 × 0,95 m
+    'kit_skylight_ornate':       dict(kind='module', long='x', dims=(1.9, 1.15, 0.95), pivot='bottom'),
+    'kit_spyglass_pedestal':     dict(kind='module', dims=(None, None, 1.3), pivot='bottom'),
+    'kit_cargo_barrels_chest':   dict(kind='module', long='x', dims=(1.35, 1.0, 0.95), pivot='bottom'),
 }
 
 

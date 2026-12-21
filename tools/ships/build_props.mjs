@@ -23,8 +23,9 @@ async function unifyOrm(input, output) {
 
 const src = process.argv[2] ?? 'qa_tmp/498c4_meshy_sheet/norm';
 // 4.9.8c-8: dritter Parameter `module` = Architektur-Bausteine (Albedo/Normal 1K Ultra, 512 Hoch; ORM halb), Bericht neben die Quelle
-const modules = process.argv[3] === 'module';
-const TIERS = modules ? [['ultra', 1024, 512], ['high', 512, 256]] : [['ultra', 2048, 1024], ['high', 1024, 512]];
+// 4.9.8c-13: `deck512` = kompakte Deck-Ausstattung (beide Stufen Albedo 512, Normalkarte 256, ORM 128: drei Props zusammen ≈ 5,5 MB VRAM)
+const modules = process.argv[3] === 'module' || process.argv[3] === 'deck512';
+const TIERS = process.argv[3] === 'deck512' ? [['ultra', 512, 128, 256], ['high', 512, 128, 256]] : modules ? [['ultra', 1024, 512], ['high', 512, 256]] : [['ultra', 2048, 1024], ['high', 1024, 512]];
 const out = 'public/assets/ships/props';
 mkdirSync(out, { recursive: true });
 const rows = [];
@@ -32,9 +33,9 @@ for (const f of readdirSync(src).filter((n) => n.endsWith('.glb') && !n.includes
   const name = basename(f, '.glb');
   const tmp = join(src, `${name}.unified.tmp.glb`);
   await unifyOrm(join(src, f), tmp);
-  for (const [tier, res, orm] of TIERS) {
+  for (const [tier, res, orm, aux] of TIERS) {
     const r = await optimizeGlb({
-      input: tmp, output: join(out, `${name}_${tier}.glb`), res, auxRes: res, ormRes: orm, quality: 88, normalQuality: 94,
+      input: tmp, output: join(out, `${name}_${tier}.glb`), res, auxRes: aux ?? res, ormRes: orm, quality: 88, normalQuality: 94,
       keepAttributes: false, keepMaterials: true, draco: true, weld: true,
     });
     rows.push({ name, tier, bytes: r.bytesAfter, tris: r.after.tris, materials: r.after.materials, textures: r.after.textures.map((t) => `${t.w}x${t.h}:${t.bytes}`) });

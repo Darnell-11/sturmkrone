@@ -202,6 +202,7 @@ import {
 import { buildTalentCombat, talentKey } from '../combat/talentCombat';
 import { MILESTONE_BY_ID, TALENT, COSMIC_SOURCES } from '../data/talentTrees';
 import type { TradeTalent } from './economyEngine';
+import { Ship } from '../entities/ship/ship';
 
 export const GAME_VERSION = __APP_VERSION__;
 /** 4.6H: Gründe, warum eine Faji-Technik (F1 – F3) noch nicht lernbar ist */
@@ -1953,6 +1954,8 @@ export class Game {
 
   /** Daten für das Briefing-Menü */
   raidBriefing(def: IslandDef) {
+    // 4.9.8c-13: die Wachflotte (Klassen 4 – 6) lädt schon, während die Lage-Tafel offen ist (nie ein Alt-Modell beim Start)
+    for (const t of [4, 5, 6]) Ship.spawnReady(t);
     const s = this.save;
     if (!s) return null;
     const own = Math.min(ESCORT_MAX, activeCount(this.fleet()));
@@ -3737,6 +3740,14 @@ export class Game {
    * Klasse sofort wechseln (Schaluppe … Leviathan) – derselbe Weg wie die Werft (`setShip`, `applyPower`, `syncFleet`), aber nur für diese Sitzung:
    * der Spielstand behält die eigene Klasse (wie der Prüf-Schalter `?ship=`). Rückgabe: Meldung.
    */
+  /** 4.9.8c-13: Klassenwechsel des Admin-Menüs erst nach dem Laden des Gold-Master-Modells samt Kern-Ausstattung (kein Alt-Modell dazwischen) */
+  async adminSetShipReady(tier: number): Promise<string> {
+    const why = this.adminShipBlock();
+    if (why || !this.save || !SHIP_CLASSES[tier]) return why;
+    await this.world.readyOwnShip(tier, this.adminEvo ?? this.save.ship.evo?.[String(tier)]);
+    return this.adminSetShip(tier);
+  }
+
   adminSetShip(tier: number): string {
     const s = this.save;
     const cls = SHIP_CLASSES[tier];
@@ -6135,6 +6146,8 @@ export class Game {
     // 4.7B: feste Klasse aus der Erschaffung (Faustkämpfer, Schwertkämpfer mit Klinge, Faji-Wirker)
     data.player.cls = classOfCreation(r.style, r.blade);
     if (!this.saves.save(slot, data)) this.hud.toast('Speichern nicht möglich – Speicher voll?');
+    // 4.9.8c-13: eigenes Schiff als Gold-Master bereitstellen (hinter dem Ladebildschirm; nie ein Alt-Modell als Platzhalter)
+    await this.world.readyOwnShip(data.ship.tier, data.ship.evo?.[String(data.ship.tier)]);
     // enterPlay startet den Gewitter-Prolog (Instanz `prolog`); Kapitel 0 beginnt erst in der geteilten Welt
     this.enterPlay(slot, data);
     this.persist();
@@ -6148,6 +6161,10 @@ export class Game {
     await this.enterWorld('continue', data.player.name, data.world.boat, async (step) => {
       await this.awaitWarm(step);
       step('world');
+      // 4.9.8c-13: eigenes Schiff (bzw. die Prüf-Klasse `?ship=`) als Gold-Master bereitstellen, bevor es in die Welt kommt
+      const qi = SHIP_QA.cls ? SHIP_CLASSES.findIndex((c) => c.id === SHIP_QA.cls) : -1;
+      const own = qi >= 0 ? qi : data.ship.tier;
+      await this.world.readyOwnShip(own, data.ship.evo?.[String(own)]);
       this.enterPlay(slot, data);
       if (info.error) this.hud.toast(info.error, 4);
     });

@@ -13,7 +13,7 @@ import { aaaVfx } from '../src/vfx/aaaVfxPools';
 /** Schiff mit drei Masten zu je zwei Segeln, Trophäenbecken, sechs Mündungen und Relings-Ankern wie `buildShip` */
 function fakeShip() {
   const group = new Group();
-  const cos: ShipCosmetic = { plan: { fx: 'hellfire' } as unknown as ShipCosmetic['plan'], fig: null, eyes: [], maw: null, carriers: [], tips: [], muzzles: [], feet: [], bowWave: null, edges: [], rails: [], volutes: [] };
+  const cos: ShipCosmetic = { plan: { fx: 'hellfire' } as unknown as ShipCosmetic['plan'], fig: null, eyes: [], maw: null, carriers: [], tips: [], muzzles: [], feet: [], bowWave: null, edges: [], rails: [], accents: [], volutes: [] };
   for (const mz of [-8, 0, 8]) {
     const hold = new Group(); hold.position.set(0, 0, mz); group.add(hold);
     const tip = new Object3D(); tip.position.set(0, 24, 0); hold.add(tip); cos.tips.push(tip);

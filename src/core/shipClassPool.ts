@@ -97,6 +97,9 @@ export class ShipClassPool {
     if (n > 0) this.holds.set(klasse, n); else this.holds.delete(klasse);
   }
 
+  /** 4.9.8c-13: Zahl der Schiffe, die das Modell dieser Klasse gerade in der Szene halten */
+  holdCount(klasse: string): number { return this.holds.get(klasse) ?? 0; }
+
   /** Klasse sofort entsorgen */
   drop(klasse: string): boolean {
     const i = this.order.indexOf(klasse);

@@ -184,19 +184,22 @@ void main() {
   vec2 q = vUv * max(vDim, vec2(1.6, 0.3));
   // Domain-Warping aus der groben Lage, dann zwei gegenläufig scrollende Lagen: gestreckte Flammenzungen (steigen) und feines Gegenrauschen
   vec2 w = texture2D(uNoise, q * 0.12 + vec2(seed, -uTime * 0.23)).rg - 0.5;
-  float n1 = texture2D(uNoise, vec2(q.x * 0.42, q.y * 0.16) + w * 0.55 + vec2(seed * 1.7 + uTime * 0.04, -uTime * 0.85)).b;
-  float n2 = texture2D(uNoise, q * 0.55 - w * 0.4 + vec2(-seed * 0.3 - uTime * 0.19, -uTime * 1.6 + 0.37)).a;
-  float n = n1 * 0.6 + n2 * 0.4;
+  // 4.9.8c-13: seidige Schleier – feinere, schärfere Lagen (hochfrequente Fäden längs des Bands) statt grober Zungen
+  float n1 = texture2D(uNoise, vec2(q.x * 0.95, q.y * 0.3) + w * 0.45 + vec2(seed * 1.7 + uTime * 0.04, -uTime * 0.85)).b;
+  float n2 = texture2D(uNoise, q * vec2(1.6, 0.9) - w * 0.3 + vec2(-seed * 0.3 - uTime * 0.19, -uTime * 1.6 + 0.37)).a;
+  float n3 = texture2D(uNoise, vec2(q.x * 3.1, q.y * 0.55) + vec2(seed * 2.3, -uTime * 1.25)).b;
+  float n = n1 * 0.45 + n2 * 0.3 + n3 * 0.25;
   float h = vUv.y;
-  float side = smoothstep(0.0, 0.16, vUv.x) * (1.0 - smoothstep(0.84, 1.0, vUv.x));
-  float body = pow(max(1.0 - h, 0.0), 0.8) * (0.4 + 0.6 * side);
-  // harte Erosion: Zungen und Löcher über die ganze Höhe, die Spitze zerfällt
-  float d = body * 1.25 - (1.0 - n) * 1.35 + 0.05;
-  float a = smoothstep(0.0, 0.05, d);
-  // weißer Kern nur in den dichtesten Stellen, sonst Orange/Glut
-  float heat = clamp(d * 1.05 + (1.0 - h) * 0.12, 0.0, 1.0);
+  // schmal zulaufend: die Breite schrumpft zur Spitze hin auf ein Viertel
+  float cx = abs(vUv.x - 0.5) * 2.0;
+  float hw = 0.62 * (1.0 - 0.75 * h);
+  float side = 1.0 - smoothstep(hw, hw + 0.38, cx);
+  float body = pow(max(1.0 - h, 0.0), 1.25) * side;
+  // scharfe Erosion, aber lange weiche Alpha-Ausläufe (nach oben und an den Rändern)
+  float d = body * 1.3 - (1.0 - n) * 1.15 + 0.04;
+  float a = smoothstep(0.0, 0.3, d);
+  float heat = clamp(d * 1.1 + (1.0 - h) * 0.12, 0.0, 1.0);
   vec3 col = skRamp(heat, vFx.x) * vFx.y;
-  // weiches Ausblenden: Fresnel (Kante zur Kamera), Fuß (schnell ein), Seiten
   float k = a * smoothstep(0.03, 0.32, vFres) * smoothstep(0.0, 0.05, h) * side;
   if (vFx.w > 0.5) {
     // dunkler Vorhang: deckt vormultipliert ab, glimmt am Rand in der Mittelfarbe

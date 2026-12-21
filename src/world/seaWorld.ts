@@ -160,7 +160,7 @@ import type { MapTopo } from '../ui/minimap';
 import { FajiController } from '../faji/fajiController';
 import type { SkillState } from '../core/save/types';
 import { Ship, type SeaEnv } from '../entities/ship/ship';
-import { gmSweepProps, requestGoldMaster, setGoldMasterTier } from '../entities/ship/goldMasterModel';
+import { gmSweepProps, goldMasterTierStale, requestGoldMaster, retierGoldMaster, setGoldMasterTier } from '../entities/ship/goldMasterModel';
 import { hasGoldMaster } from '../data/shipGoldMaster';
 
 /** 4.9.8c-2: fremde Gold-Master-Schiffe laden das Modell erst in diesem Abstand zum eigenen Schiff (m) */
@@ -937,7 +937,8 @@ export class SeaWorld {
   constructor(deferred = false) {
     installMatrixSkip(this.scene);
     this.env = new Environment(this.scene);
-    this.ship = new Ship(this.scene, 0, DEFAULT_SHIP_LOOK('pirat'), 'pirat', 0, true);
+    // 4.9.8c-13: das erste Schiff ist gleich das Titelschiff (Gold-Master-Galeone, in main.ts vor dem Spiel geladen) – kein prozeduraler Platzhalter
+    this.ship = new Ship(this.scene, TITLE_SHIP.tier, TITLE_SHIP.look, 'pirat', 0, true);
     this.boat = this.ship.model.group;
     this.docking = new DockingSystem({
       scene: this.scene, ground: this.ground, composite: this.composite, ship: this.ship,
@@ -3546,6 +3547,22 @@ export class SeaWorld {
     if (keep) this.deckRestore(keep);
   }
 
+  /**
+   * 4.9.8c-13: Gold-Master-Modell und Kern-Ausstattung der eigenen Klasse laden, BEVOR `setShip` sie baut (Spielstart hinter dem Ladebildschirm,
+   * Admin-Klassenwechsel). Steht noch das Titelschiff der Hoch-Fassung in der Szene und spielt die Sitzung auf einer anderen Stufe, wird es geparkt
+   * und die Fassung der Sitzung geladen.
+   */
+  async readyOwnShip(tier: number, evo?: Pick<ShipEvolution, 'hullTier' | 'cannonTier'>): Promise<void> {
+    const cls = SHIP_CLASSES[Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier))];
+    if (!hasGoldMaster(cls.id)) return;
+    if (goldMasterTierStale(cls.id) && this.ship.cls.id === cls.id && !this.ship.legacyHidden) {
+      this.ship.park();
+      retierGoldMaster(cls.id);
+    }
+    const t0 = performance.now();
+    while (!Ship.spawnReady(tier, evo, true) && performance.now() - t0 < 20000) await new Promise<void>((r) => setTimeout(r, 40));
+  }
+
   /** 4.9.8c-10: Lage der Figur an Deck im Schiffsraum vor einem Umbau des eigenen Schiffs (null = nicht an Deck) */
   private deckKeep() {
     const f = this.foot, old = this.ownDG;
@@ -4189,6 +4206,8 @@ export class SeaWorld {
         const spec = w.homeShipSpec;
         if (!spec) return;
         const cls = SHIP_CLASSES[Math.max(0, Math.min(SHIP_CLASSES.length - 1, spec.tier))];
+        // 4.9.8c-13: das Heimatschiff gleich als Gold-Master (Modell vorher laden; der Pool hält es, solange es bereitliegt)
+        await w.readyOwnShip(spec.tier, w.ship.evo);
         const model = buildShip(cls, spec.look, w.ship.heroModel, w.ship.evo);
         Ship.keepSpare(Ship.modelKey(cls.id, spec.look, w.ship.heroModel, w.ship.evo), model);
         await (w.warmAsyncHook?.(model.group) ?? Promise.resolve());
@@ -5026,7 +5045,7 @@ export class SeaWorld {
       return true;
     }
     this.stowed = false;
-    sh.model.group.visible = true;
+    sh.model.group.visible = !sh.legacyHidden;
     const slot = this.slots.find((q) => q.spec.def.id === 'ankerglueck');
     const nav = this.naval;
     if (!slot || !nav) return false;
@@ -8061,11 +8080,12 @@ export class SeaWorld {
   previewShip(tier: number, evo: ShipEvolution) {
     const s = this.ship, l = s.look;
     const key = `${tier}|${visualKey(evo)}|${l.hull}|${l.sail}|${l.stripe}|${l.figurehead}|${l.flag}|${l.flagColor}|${l.power ?? ''}|${l.lanterns ? 1 : 0}`;
-    if (this.yardShip && this.yardKey === key) return;
+    if (this.yardShip && this.yardKey === key) { this.yardWant = null; return; }
+    // 4.9.8c-13: Werft-Vorschau erst, wenn Gold-Master und Kern-Ausstattung geladen sind (bis dahin bleibt die bisherige Vorschau; `render` holt
+    // die Vorschau nach) – nie wieder der alte Rumpf als Platzhalter
+    if (!Ship.spawnReady(tier, evo, true)) { this.yardWant = { tier, evo: { ...evo } }; return; }
+    this.yardWant = null;
     this.yardShip?.dispose();
-    // 4.9.8c-2: Werft-Vorschau einer Gold-Master-Klasse lädt das Modell (bis dahin der alte Rumpf, danach tauscht `render`)
-    const pc = SHIP_CLASSES[Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier))];
-    if (hasGoldMaster(pc.id)) requestGoldMaster(pc.id);
     // 4.9.8c-6: eigenes Schiff (`own`): zeigt die ausgerüstete Kosmetik und holt die volle Fassung der Props wie das Original
     const ps = new Ship(this.scene, tier, { ...l }, this.playerFaction, 0, false, evo, undefined, true);
     this.yardShip = ps;
@@ -8073,7 +8093,11 @@ export class SeaWorld {
     if (this.yardHid !== s) { this.yardHid?.setPreviewHidden(false); s.setPreviewHidden(true); this.yardHid = s; }
   }
 
+  /** 4.9.8c-13: gewünschte Werft-Vorschau, deren Modell noch lädt */
+  private yardWant: { tier: number; evo: ShipEvolution } | null = null;
+
   clearShipPreview() {
+    this.yardWant = null;
     if (this.yardShip) { this.yardShip.dispose(); this.yardShip = null; this.yardKey = ''; }
     if (this.yardHid) { this.yardHid.setPreviewHidden(false); this.yardHid = null; }
   }
@@ -8154,6 +8178,18 @@ export class SeaWorld {
     }
     const dk = this.docking;
     const calm = !dk?.busyBoarding && !this.prologueHold && !this.prologue;
+    // 4.9.8c-13: ein verborgenes Alt-Modell (Sicherheitsnetz in `Ship.guardLegacy`) sofort tauschen, sonst bliebe das eigene Schiff unsichtbar
+    if (own.legacyHidden && own.gmStale && (this.mode === 'sail' || !this.ownDeck)) {
+      this.setShip(Math.max(0, SHIP_CLASSES.indexOf(own.cls)), own.look, own.ammo, own.hull / Math.max(1, own.maxHull), own.faction);
+      return;
+    }
+    if (own.legacyHidden && own.gmStale && this.ownDeck) { this.swapGoldMasterOnDeck(); return; }
+    for (const e of enemies) {
+      const sh = e.ship;
+      if (!sh.legacyHidden) continue;
+      if (!sh.alive || sh.sinking > 0 || sh.disabled || e.boarded || sh.split) { sh.revealLegacy(); continue; }
+      if (sh.gmStale) sh.rebuildShipMesh();
+    }
     if (own.gmStale && calm && (this.mode === 'sail' || !this.ownDeck)) {
       this.setShip(Math.max(0, SHIP_CLASSES.indexOf(own.cls)), own.look, own.ammo, own.hull / Math.max(1, own.maxHull), own.faction);
       return;
@@ -8178,6 +8214,7 @@ export class SeaWorld {
     if (this.player && (this.mode === 'foot' || this.ownDeck)) { const fp = this.player.holder.position; Ship.figX = fp.x; Ship.figY = fp.y + 1.2; Ship.figZ = fp.z; }
     else Ship.figX = NaN;
     if (this.yardShip?.gmStale) this.yardShip.rebuildShipMesh();
+    if (this.yardWant && Ship.spawnReady(this.yardWant.tier, this.yardWant.evo, true)) this.previewShip(this.yardWant.tier, this.yardWant.evo);
     // Titelbild: die Regie fährt das Schiff (in Echtzeit je Bild, nicht in den 60-Hz-Schritten: auch auf schnellen Bildschirmen ruckelfrei)
     if (inMenu) {
       if (!this.title.active) this.title.start();

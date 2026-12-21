@@ -16,6 +16,10 @@ export const SHIP_MODULES = {
   filigree: 'kit_gold_filigree_trim_t5',
   coil: 'kit_rope_coil_rigging',
   grating: 'kit_deck_grating_ornate',
+  // 4.9.8c-13: Achterdeck-Ausstattung (Meshy, 512-px-WebP): Mahagoni-Oberlicht, Fernrohr auf Standfuß, Fässer mit Truhe – Lage setzt `buildShip`
+  skylight: 'kit_skylight_ornate',
+  spyglass: 'kit_spyglass_pedestal',
+  cargo: 'kit_cargo_barrels_chest',
 } as const;
 export type ModuleKind = keyof typeof SHIP_MODULES;
 export const MODULE_KINDS = Object.keys(SHIP_MODULES) as ModuleKind[];

@@ -35,6 +35,8 @@ import { audio } from '../audio/audio';
 import { glowHub } from '../render/glow';
 import { disposeObject } from '../render/dispose';
 import { buildShip } from '../entities/ship/shipBuilder';
+import { preloadGoldMaster } from '../entities/ship/goldMasterModel';
+import { SHIP_CLASSES } from '../data/ships';
 import { splitShipModel } from '../entities/ship/shipSplit';
 
 /** Anzeige des Prologs (Game) */
@@ -287,6 +289,9 @@ export class PrologueLive {
     const b = h.openSea(a, 2600, crownBearing(this.town));
     this.sea.x = b.x; this.sea.z = b.z; this.sea.h = Math.atan2(a.x - b.x, a.z - b.z) + Math.PI;
     // ---- Flaggschiff, Figur an Deck ----
+    // 4.9.8c-13: Gold-Master jeder Bühnen-Klasse erst laden (hinter der Schwarzblende), dann bauen – nie ein Alt-Modell auf der Bühne
+    await preloadGoldMaster(SHIP_CLASSES[FLAGSHIP.tier].id);
+    if (this.ended) throw PREP_ABORTED;
     h.stageShip(this.sea.x, this.sea.z, this.sea.h, linenLook(playerLook));
     h.setControl(false);
     this.ownDg = h.deck();
@@ -322,6 +327,8 @@ export class PrologueLive {
     prog(0.36);
     await yieldFrame();
     // ---- die sieben Admirals-Flaggschiffe und die Marine-Fregatten (Texturen einzeln hochladen) ----
+    await Promise.all([preloadGoldMaster(SHIP_CLASSES[FLEET.admiralTier].id), preloadGoldMaster(SHIP_CLASSES[FLEET.frigateTier].id)]);
+    if (this.ended) throw PREP_ABORTED;
     this.spawnFleets();
     prog(0.42);
     {

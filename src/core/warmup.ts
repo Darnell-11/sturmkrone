@@ -30,7 +30,9 @@ import type { ParticleSystem } from '../world/particles';
 import { cloneToon } from '../render/toon';
 import { heatShared } from '../render/heat';
 import { buildShip } from '../entities/ship/shipBuilder';
-import { DEFAULT_SHIP_LOOK, SHIP_CLASSES, factionShipLook } from '../data/ships';
+import { DEFAULT_SHIP_LOOK, SHIP_CLASSES, TITLE_SHIP, factionShipLook } from '../data/ships';
+import { peekGoldMaster } from '../entities/ship/goldMasterModel';
+import { hasGoldMaster } from '../data/shipGoldMaster';
 import { FACTION_IDS } from '../data/factions';
 import { disposeObject } from '../render/dispose';
 import { tick } from './yield';
@@ -201,7 +203,11 @@ export async function warmupExtras(d: ExtrasDeps): Promise<void> {
   }
   // ---- Schiffe: jede Klasse einmal (Rümpfe, Segel, Takelage, Kanonen, Schaum haben eigene Materialien) ----
   const ships: Group[] = [];
+  // 4.9.8c-13: nur Gold-Master-Modelle, die schon geladen sind (die Titel-Galeone sicher) – nie mehr ein prozeduraler Alt-Rumpf im Szenengraph;
+  // die sieben Klassen teilen die Materialien des Schiffs-Kits, ein geladenes Modell wärmt also alle Rumpf-, Segel- und Kanonen-Programme vor
+  const gmWarm = (c: (typeof SHIP_CLASSES)[number]) => !hasGoldMaster(c.id) || peekGoldMaster(c.id) !== null;
   for (const cls of SHIP_CLASSES) {
+    if (!gmWarm(cls)) continue;
     const m = buildShip(cls, DEFAULT_SHIP_LOOK(ships.length % 2 ? 'marine' : 'pirat'), false);
     // 4.93A-Fix: beim ersten Schiff die Segel wie beim Entern durchsichtig stellen (`SeaWorld.setSailFade`, ein Durchgang) – diese Variante
     // entstand sonst beim ersten Gang an Deck bzw. in der Vorschau „Auf See“ (die Segel dieses Warm-Schiffs gehören nur ihm)
@@ -215,7 +221,7 @@ export async function warmupExtras(d: ExtrasDeps): Promise<void> {
   }
   // ---- Schiffe der Weltmächte (Phase 4.3C): Segelmuster, Wappen und Tuchflaggen jeder Macht werden einmal gemalt und hochgeladen ----
   for (const f of FACTION_IDS) {
-    const m = buildShip(SHIP_CLASSES[2], factionShipLook(f), false);
+    const m = buildShip(SHIP_CLASSES[gmWarm(SHIP_CLASSES[2]) ? 2 : TITLE_SHIP.tier], factionShipLook(f), false);
     m.group.position.copy(at);
     m.group.scale.setScalar(0.01);
     root.add(m.group);

@@ -45,9 +45,10 @@ export const SHIP_FX = {
   arcOffCalm: [0.5, 2.4] as const,
   arcOffStorm: [0.06, 0.5] as const,
   /** Teilchen der Welt je Sekunde (nur bis `particleNear` m Kameraabstand) */
-  emberRate: 30,
-  mistRate: 3.4,
-  smokeRate: 1.8,
+  // 4.9.8c-13: alle Teilchen-Raten der Segel- und Ganz-Schiff-Effekte um rund 30 % gesenkt (Schiff und Segel bleiben lesbar)
+  emberRate: 21,
+  mistRate: 2.4,
+  smokeRate: 1.25,
   particleNear: 260,
   /** Klangschleifen: Start unter … m, Ende über … m */
   audioIn: 95,
@@ -82,13 +83,13 @@ export const SHIP_FX = {
   ballLife: 0.62,
   ballSpeed: 21,
   /** Teilchen der Vorhänge je Schiff und Sekunde: schwarzer Rauch, Funken-/Aschenschweif, Geisternebel, Goldregen */
-  curtainSmoke: 2.2,
-  curtainAsh: 110,
-  ghostMist: 2.6,
-  goldRain: 30,
+  curtainSmoke: 1.5,
+  curtainAsh: 75,
+  ghostMist: 1.8,
+  goldRain: 21,
   /** Seelen-Irrlichter durch die Takelage, Lichtbänder der Königsglut (Perlen je Band) */
-  wisps: 7,
-  bands: 7,
+  wisps: 4,
+  bands: 5,
   /** Trophäenbecken: Größe des Feuers (m, × Trägermaßstab), Takt der Kondensator-Bögen (s) */
   trophySize: 1.3,
   condenserS: 0.075,
@@ -102,12 +103,15 @@ export const SHIP_FX = {
 /** Raten (je Sekunde) und Maße der Flipbook-Effekte an Segeln und Mündungen */
 export const FLIP_FX = {
   /** Flammen je Segel an den Schothörnern und am Unterliek, Rauch je Segel; gerefft nur dieser Anteil (das Tuch hängt dann an der Rah) */
-  clew: 10,
-  hem: 16,
-  smoke: 1.6,
+  clew: 6.5,
+  hem: 10.5,
+  smoke: 1.1,
   furled: 0.45,
   /** Kometenschweif je Segel bei voller Fahrt (ab `tailMin` m/s, voll ab `tailFull`) */
-  tail: 7,
+  tail: 4.8,
+  /** 4.9.8c-13: Schweife nur an den Schothörnern, höchstens 1,2 m breit, lang gezogen */
+  tailMax: 1.2,
+  tailStretch: 3,
   tailMin: 2,
   tailFull: 11,
   /** Mündungen: Flämmchen und Rauch je Mündung */
@@ -118,6 +122,13 @@ export const FLIP_FX = {
   lodMin: 0.25,
   /** Abdunkelung des Rauchs (0 … 1) */
   smokeDark: 0.42,
+  /** 4.9.8c-13: seidige Schleier statt runder Scheiben – Größe der Schothorn-/Saum-Zungen (m, höchstens), Streckung entlang der Bahn,
+   *  Deckkraft von Rauch und Nebel (0,18 … 0,35), Funken-Fäden und Glut-Splitter je Segel und Sekunde */
+  clewMax: 1.5,
+  hemMax: 1.15,
+  stretch: 1.7,
+  smokeAlpha: [0.18, 0.35] as const,
+  threads: 2.2,
 } as const;
 
 /**
@@ -135,7 +146,7 @@ export interface FlipLook {
 export const FLIP_LOOK: Readonly<Record<ShipEffectId, FlipLook>> = {
   hellfire: { flame: 'fire_roar', flameK: 1, pal: 'hellfire', smoke: 1, smokePal: 'smoke', tail: 'fire_roar', tailDark: false, tailPal: 'hellfire',
     muzzle: 'fire_roar', ball: 'ember_burst', spark: 'ember_burst', sparkPal: 'ember' },
-  ghostfire: { flame: 'ghost_wisp', flameK: 1.2, pal: 'ghostfire', smoke: 0, smokePal: 'smoke', tail: 'ghost_wisp', tailDark: false, tailPal: 'ghostfire',
+  ghostfire: { flame: 'ghost_wisp', flameK: 0.75, pal: 'ghostfire', smoke: 0, smokePal: 'smoke', tail: 'ghost_wisp', tailDark: false, tailPal: 'ghostfire',
     muzzle: 'ghost_wisp', ball: 'ember_burst', spark: 'ember_burst', sparkPal: 'ghostfire' },
   storm_lightning: { flame: 'lightning_arc', flameK: 0.95, pal: 'storm', smoke: 0, smokePal: 'smoke', tail: 'lightning_arc', tailDark: false, tailPal: 'storm',
     muzzle: 'lightning_arc', ball: 'ember_burst', spark: 'ember_burst', sparkPal: 'storm' },
@@ -159,31 +170,45 @@ export const AAA_FX = {
   /** Bänder nur bis zu diesem Kameraabstand (m) */
   near: 230,
   /** Flammenvorhang am Unterliek: Höhe (m) knapp gesetzt … voll gesetzt; Schleier nach achtern (m) ab `veilMin` m/s, voll ab `veilFull` */
-  curtainH: [1.5, 3.5] as const,
+  curtainH: [1.1, 2.4] as const,
   veil: [5, 10] as const,
   veilMin: 2,
   veilFull: 11,
   /** unter diesem Segelstand (Anteil der Tuchhöhe, `Segel.scale.y`) gilt ein Segel als gerefft: kein Band, nur Glimmen an der Rah */
   reefRibbon: 0.36,
   /** Kanonen-Kegel: Länge (m) zwischen Puls-Tief und -Hoch, Puls (Hz), Breite am Rohr / an der Spitze (m) */
-  jetLen: [1.4, 2.4] as const,
+  // 4.9.8c-13: schlanke Zungen 1,5 … 2,2 m nach achtern (vorher 1,4 … 2,4 m und 0,62 m breit), weiß-heißer Kern innen
+  jetLen: [1.5, 2.2] as const,
   jetHz: 1.05,
-  jetW: [0.62, 0.3] as const,
+  jetW: [0.28, 0.04] as const,
+  /** weiß-heißer Glutkern der Mündung: Breite am Rohr (m), Länge (Anteil der Zunge), HDR-Faktor (die Rampe läuft dort ins Weiß) */
+  coreW: 0.15,
+  coreLen: 0.5,
+  coreK: 2.8,
+  /** aufsteigende Rauch- und Funkenlinien je Mündung und Sekunde */
+  muzzleSparks: 0.7,
   /** Glühen der Segel-Unterkante (HDR-Faktor auf die Effektfarbe) */
   hem: 0.75,
   /** Vorhänge hängen so weit hinter dem Tuch (m, nach achtern): sie färben das Segel nicht ein */
   curtainOff: 0.45,
   /** Stärke der Vorhänge relativ zur Effekt-Stärke */
-  curtainK: 0.62,
+  curtainK: 0.45,
   /** Blitze von Rohr zu Rohr: Pause (s) */
   cannonArc: [0.1, 0.42] as const,
   /** Kronen-Aura: Zacken je Mastspitze, Radius (m) */
   crown: 5,
   crownR: 0.62,
   /** Gold-Glühwürmchen, Geister-Kielwasser, Feuer-Bugwelle (Teilchen je Sekunde) */
-  fireflies: 42,
-  wake: 9,
-  bowFire: 16,
+  fireflies: 30,
+  wake: 6.5,
+  bowFire: 11,
+  /** 4.9.8c-13: Rumpf-Akzente (Bergholz/Schanzkleid-Oberkante, Bug-Übergang, Heck-Seitenkanten) – dezent: eine Glut-Ader alle … s je Schiff,
+   *  Glut-Ader breit (m) und lang (Anker), Nebel je Sekunde (Geisterfeuer), Blitz-Faden alle … s (Sturmkrone) */
+  veinGap: [0.22, 0.55] as const,
+  veinW: 0.045,
+  veinSpan: 4,
+  hullMist: 2.4,
+  hullArc: [0.7, 1.9] as const,
 } as const;
 
 /** Bänder-Aussehen je Effekt */
@@ -411,7 +436,13 @@ export class ShipFxRig implements GlowWriter {
   private wakeAcc = 0;
   private bowFireAcc = 0;
   private readonly sides: number[] = [];
-  private readonly flipAcc = new Float32Array(6);
+  private readonly flipAcc = new Float32Array(8);
+  /** 4.9.8c-13: Rumpf-Akzente und Mündungs-Funken */
+  private readonly vein = new Float32Array(16 * 3);
+  private veinT = 0.3;
+  private hullArcT = 0.6;
+  private hullMistAcc = 0;
+  private sparkAcc = 0;
   private flipOn = false;
   private seenMuzzles = -1;
   private seenFeet = -1;
@@ -562,7 +593,7 @@ export class ShipFxRig implements GlowWriter {
     this.footE.length = 0;
     for (const f of this.cos.feet) {
       const e = makeEmitter('torch', 0, 0, 0, { obj: f, size: SHIP_FX.footSize, color: this.fxCol.clone(), owner: this, day: 1, pool: 0 });
-      e.drift = this.drift; e.recolor = L.recolor; e.flameK = L.plasma ? 0 : 0.35 * L.flame; e.emberK = 0; e.smokeK = 0; e.haloK = L.haloK * 0.7;
+      e.drift = this.drift; e.recolor = L.recolor; e.flameK = L.plasma ? 0 : 0.3 * L.flame; e.emberK = 0; e.smokeK = 0; e.haloK = L.haloK * 0.35;
       glowHub.add(e); this.emitters.push(e); this.footE.push(e);
     }
     this.elmoE.length = 0;
@@ -732,9 +763,10 @@ export class ShipFxRig implements GlowWriter {
         A[0] -= 1;
         const s = Math.min(ns - 1, (this.r01() * ns) | 0), c = this.r01() < 0.5 ? 0 : 1;
         E[s * 4 + c].getWorldPosition(_v);
-        const sz = Math.max(1.4, Math.min(5, sailW(s) * 0.26)) * F.flameK * (0.8 + 0.4 * this.r01());
-        fb.spawn(F.flame, _v.x + (this.r01() - 0.5) * 0.3, _v.y - 0.1 + sz * 0.32, _v.z + (this.r01() - 0.5) * 0.3, wx * 0.3, 0.9 + this.r01() * 0.6, wz * 0.3,
-          sz, ck, ck, ck, 0.55 + this.r01() * 0.35, 0, this.fopt('add', 1.3, 1.4, 0.6, 0, -1, pal, 1.3, 1));
+        // 4.9.8c-13: schmale, lang gezogene Zunge (Streckung entlang der steigenden Bahn) statt einer runden Scheibe
+        const sz = Math.max(0.5, Math.min(FLIP_FX.clewMax, sailW(s) * 0.09)) * F.flameK * (0.8 + 0.4 * this.r01());
+        fb.spawn(F.flame, _v.x + (this.r01() - 0.5) * 0.2, _v.y - 0.1 + sz * 0.3, _v.z + (this.r01() - 0.5) * 0.2, wx * 0.3, 1.5 + this.r01() * 0.9, wz * 0.3,
+          sz, ck, ck, ck, 0.5 + this.r01() * 0.3, FLIP_FX.stretch, this.fopt('add', 1.05, 1.6, 0.5, 0, -1, pal, 1.25, 0.85));
       }
       // Feuer entlang des Unterlieks (Saum)
       A[1] += dt * FLIP_FX.hem * ns * k * sk;
@@ -742,9 +774,9 @@ export class ShipFxRig implements GlowWriter {
         A[1] -= 1;
         const s = Math.min(ns - 1, (this.r01() * ns) | 0), u = 0.08 + 0.84 * this.r01();
         E[s * 4].getWorldPosition(_v); E[s * 4 + 1].getWorldPosition(_w); _v.lerp(_w, u);
-        const sz = Math.max(1, Math.min(3.8, sailW(s) * 0.19)) * F.flameK * (0.75 + 0.5 * this.r01());
-        fb.spawn(F.flame, _v.x, _v.y + sz * 0.3, _v.z, wx * 0.3, 0.7 + this.r01() * 0.5, wz * 0.3, sz, ck, ck, ck, 0.5 + this.r01() * 0.3, 0,
-          this.fopt('add', 1.25, 1.2, 0.6, 0, -1, pal, 1.2, 1));
+        const sz = Math.max(0.4, Math.min(FLIP_FX.hemMax, sailW(s) * 0.07)) * F.flameK * (0.75 + 0.5 * this.r01());
+        fb.spawn(F.flame, _v.x, _v.y + sz * 0.3, _v.z, wx * 0.3, 1.2 + this.r01() * 0.7, wz * 0.3, sz, ck, ck, ck, 0.45 + this.r01() * 0.25, FLIP_FX.stretch * 0.85,
+          this.fopt('add', 1.05, 1.4, 0.5, 0, -1, pal, 1.15, 0.8));
       }
       // Rauch über dem Saum (Licht und Schatten; Blutmond: gestreckte Abgrund-Tendrils)
       if (F.smoke > 0) {
@@ -753,9 +785,11 @@ export class ShipFxRig implements GlowWriter {
           A[2] -= 1;
           const s = Math.min(ns - 1, (this.r01() * ns) | 0), u = this.r01();
           E[s * 4].getWorldPosition(_v); E[s * 4 + 1].getWorldPosition(_w); _v.lerp(_w, u);
-          const sz = Math.max(1.8, Math.min(6, sailW(s) * 0.3)), tendril = F.smokePal === 'abyss';
-          fb.spawn('smoke_plume', _v.x, _v.y + 0.9, _v.z, wx * 0.5, tendril ? 1.6 : 0.9, wz * 0.5, sz, sl, sl, sl, 2.4 + this.r01() * 0.9, tendril ? 0.9 : 0,
-            this.fopt('dark', 2.6, 0.5, 0.45, (this.r01() - 0.5) * 0.6, -1, spal, 0, 0.8 * k));
+          // 4.9.8c-13: Rauch-/Nebelschleier mit 0,18 … 0,35 Deckkraft, gestreckt (kein Ballen vor dem Tuch)
+          const sz = Math.max(1.2, Math.min(3.4, sailW(s) * 0.17)), tendril = F.smokePal === 'abyss';
+          const sa = FLIP_FX.smokeAlpha[0] + (FLIP_FX.smokeAlpha[1] - FLIP_FX.smokeAlpha[0]) * this.r01();
+          fb.spawn('smoke_plume', _v.x, _v.y + 0.9, _v.z, wx * 0.5, tendril ? 1.6 : 1.1, wz * 0.5, sz, sl, sl, sl, 2.4 + this.r01() * 0.9, tendril ? 1.1 : 0.7,
+            this.fopt('dark', 2.2, 0.5, 0.45, (this.r01() - 0.5) * 0.6, -1, spal, 0, sa * Math.min(1, k)));
         }
       }
       // Kometenschweif: hinter Seitenlieken und Schothörnern, gestreckt entlang der Bahn
@@ -764,21 +798,33 @@ export class ShipFxRig implements GlowWriter {
         A[3] += dt * FLIP_FX.tail * ns * k * tk * sk;
         while (A[3] >= 1) {
           A[3] -= 1;
-          const s = Math.min(ns - 1, (this.r01() * ns) | 0), c = (this.r01() * 4) | 0;
+          // 4.9.8c-13: nur an den Schothörnern (untere Ecken), schmal und lang gezogen – keine treibenden Flecken um die ganze Segelfläche
+          const s = Math.min(ns - 1, (this.r01() * ns) | 0), c = (this.r01() * 2) | 0;
           E[s * 4 + c].getWorldPosition(_v);
-          const sz = Math.max(1.1, Math.min(4, sailW(s) * 0.18)) * (0.8 + 0.4 * this.r01());
+          const sz = Math.max(0.4, Math.min(FLIP_FX.tailMax, sailW(s) * 0.06)) * (0.8 + 0.4 * this.r01());
           const back = sp * (0.25 + 0.15 * this.r01()), dark = F.tailDark;
           if (dark) {
             fb.spawn(F.tail, _v.x, _v.y, _v.z, -fx * back + wx * 0.3, 0.15, -fz * back + wz * 0.3, sz, sl, sl, sl, 1.2 + this.r01() * 0.5, 0.6,
-              this.fopt('dark', 2.2, 0.3, 0.8, 0, -1, tpal, 0, 0.75 * k));
-            // Blutmond: karmesinrote Schleier im Rauch
-            if (this.r01() < 0.5) fb.spawn('ghost_wisp', _v.x, _v.y, _v.z, -fx * back, 0.2, -fz * back, sz * 0.9, ck * 0.8, ck * 0.8, ck * 0.8, 1, 1.2,
-              this.fopt('add', 1.4, 0.6, 0.8, 0, -1, pal, 1, 1));
+              this.fopt('dark', 2.2, 0.3, 0.8, 0, -1, tpal, 0, FLIP_FX.smokeAlpha[1] * Math.min(1, k)));
+            // Blutmond: karmesinrote Schleier im Rauch (schmal, gestreckt)
+            if (this.r01() < 0.4) fb.spawn('ghost_wisp', _v.x, _v.y, _v.z, -fx * back, 0.2, -fz * back, sz * 0.55, ck * 0.8, ck * 0.8, ck * 0.8, 1, 2,
+              this.fopt('add', 1.2, 0.6, 0.8, 0, -1, pal, 1, 0.8));
           } else {
-            fb.spawn(F.tail, _v.x, _v.y, _v.z, -fx * back + wx * 0.3, 0.15, -fz * back + wz * 0.3, sz, ck * 0.85, ck * 0.85, ck * 0.85, 0.9 + this.r01() * 0.5, 1.4,
-              this.fopt('add', 1.5, 0.6, 0.8, 0, F.tail === 'ember_burst' ? 6 : -1, tpal, 1.2, 1));
+            fb.spawn(F.tail, _v.x, _v.y, _v.z, -fx * back + wx * 0.3, 0.15, -fz * back + wz * 0.3, sz, ck * 0.85, ck * 0.85, ck * 0.85, 0.9 + this.r01() * 0.5, FLIP_FX.tailStretch,
+              this.fopt('add', 1.2, 0.6, 0.8, 0, F.tail === 'ember_burst' ? 6 : -1, tpal, 1.15, 0.85));
           }
         }
+      }
+    }
+    // 4.9.8c-13: Funken-Fäden und Glut-Splitter an Schothörnern und Saum (Welt-Funken: feine Striche, keine Scheiben)
+    if (ns) {
+      A[6] += dt * FLIP_FX.threads * ns * k * sk;
+      while (A[6] >= 1) {
+        A[6] -= 1;
+        const s = Math.min(ns - 1, (this.r01() * ns) | 0), c = (this.r01() * 2) | 0;
+        E[s * 4 + c].getWorldPosition(_v);
+        h.spark(_v.x, _v.y, _v.z, wx * 0.25 + (this.r01() - 0.5) * 0.8, 1.4 + this.r01() * 1.6, wz * 0.25 + (this.r01() - 0.5) * 0.8, 0.7 + this.r01() * 0.6,
+          this.coreCol, 1, -0.9);
       }
     }
     // Mündungen: Feuer bzw. Blitze nach außen, Rauch nach achtern entlang der Bordwand
@@ -800,8 +846,9 @@ export class ShipFxRig implements GlowWriter {
             lightning ? 1.2 : 0.95, ck, ck, ck, lightning ? 0.16 : 0.34 + this.r01() * 0.15, lightning ? 0 : 0.5,
             this.fopt('add', 1.35, lightning ? 0 : 1.1, 1.5, lightning ? (this.r01() - 0.5) * 4 : 0, -1, pal, 1.2, 1));
         } else {
-          fb.spawn('smoke_plume', _v.x + ox * 0.15, _v.y + 0.1, _v.z + oz * 0.15, -fx * 0.9 + ox * 0.3 + wx * 0.2, 0.3, -fz * 0.9 + oz * 0.3 + wz * 0.2,
-            0.85, sl, sl, sl, 1.6 + this.r01() * 0.6, 0, this.fopt('dark', 2.6, 0.25, 0.35, (this.r01() - 0.5) * 0.5, -1, spal, 0, 0.65 * k));
+          // 4.9.8c-13: feine aufsteigende Rauchlinie (gestreckt, 0,18 … 0,35 Deckkraft) statt eines Ballens
+          fb.spawn('smoke_plume', _v.x + ox * 0.15, _v.y + 0.1, _v.z + oz * 0.15, -fx * 0.7 + ox * 0.2 + wx * 0.2, 0.95, -fz * 0.7 + oz * 0.2 + wz * 0.2,
+            0.6, sl, sl, sl, 1.6 + this.r01() * 0.6, 1.2, this.fopt('dark', 2, 0.6, 0.35, (this.r01() - 0.5) * 0.5, -1, spal, 0, FLIP_FX.smokeAlpha[1] * Math.min(1, k)));
         }
       }
     }
@@ -850,19 +897,20 @@ export class ShipFxRig implements GlowWriter {
       // Biegung der Spitze im scheinbaren Wind (gedeckelt), Fuß fest am Tuch
       const aw = Math.hypot(awx, awz) || 1, bk = Math.min(0.75 * H, aw * 0.07 * H);
       const bx = (awx / aw) * bk, bz = (awz / aw) * bk;
-      if (X.dark) set(mx, my + 0.15, mz, fl * 1.12, fl * 1.05, 0, 1, 0, H * 1.45, bx * 1.2, 0, bz * 1.2, VFX_PAL.abyss, 1, (seed + 0.31) % 1, true, 0.45);
-      set(mx, my - 0.12, mz, fl * 1.04, fl * 0.9, 0, 1, 0, H, bx, 0, bz, pal, ck, seed, false, 0.38);
-      // Schothörner: schmal und höher
-      const cw = Math.min(1.8, fl * 0.3) * X.clew;
-      set(_v.x, _v.y - 0.1, _v.z, cw, cw * 0.45, 0, 1, 0, H * 1.2, bx * 1.1, 0, bz * 1.1, pal, ck * 1.2, (seed + 0.53) % 1, false, 0.5);
-      set(_w.x, _w.y - 0.1, _w.z, cw, cw * 0.45, 0, 1, 0, H * 1.2, bx * 1.1, 0, bz * 1.1, pal, ck * 1.2, (seed + 0.77) % 1, false, 0.5);
-      if (X.mistVeil) set(mx, my - 0.05, mz, fl * 1.25, fl * 1.05, 0, -1, 0, Math.min(3.2, H * 0.9), bx * 0.5, 0.2, bz * 0.5, pal, ck * 0.5, (seed + 0.11) % 1, false, 0.7);
+      // 4.9.8c-13: seidige, schmal zulaufende Schleier am Saum statt eines Tuchs über die ganze Segelbreite
+      if (X.dark) set(mx, my + 0.15, mz, fl * 0.95, fl * 0.4, 0, 1, 0, H * 1.35, bx * 1.2, 0, bz * 1.2, VFX_PAL.abyss, 0.8, (seed + 0.31) % 1, true, 0.45);
+      set(mx, my - 0.12, mz, fl * 0.88, fl * 0.32, 0, 1, 0, H, bx, 0, bz, pal, ck, seed, false, 0.38);
+      // Schothörner: schmal, höher, laufen spitz aus
+      const cw = Math.min(1.1, fl * 0.15) * X.clew;
+      set(_v.x, _v.y - 0.1, _v.z, cw, cw * 0.12, 0, 1, 0, H * 1.3, bx * 1.1, 0, bz * 1.1, pal, ck * 1.15, (seed + 0.53) % 1, false, 0.5);
+      set(_w.x, _w.y - 0.1, _w.z, cw, cw * 0.12, 0, 1, 0, H * 1.3, bx * 1.1, 0, bz * 1.1, pal, ck * 1.15, (seed + 0.77) % 1, false, 0.5);
+      if (X.mistVeil) set(mx, my - 0.05, mz, fl * 0.9, fl * 0.35, 0, -1, 0, Math.min(2.4, H * 0.8), bx * 0.5, 0.2, bz * 0.5, pal, ck * 0.45, (seed + 0.11) % 1, false, 0.7);
       if (_rp.veil > 0.5) {
         // Schleier: vom Unterliek nach achtern, sinkt leicht, flattert stark
         let dx = -fx, dy = -0.1, dz = -fz;
         const dl = Math.hypot(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl;
-        set(mx, my - 0.05, mz, fl * 0.85, fl * 0.35, dx, dy, dz, _rp.veil, awx * 0.03, 0.9, awz * 0.03, pal, ck * 0.9, (seed + 0.41) % 1, false, 0.9);
-        if (X.dark) set(mx, my + 0.3, mz, fl * 0.95, fl * 0.5, dx, dy, dz, _rp.veil * 1.15, 0, 1.4, 0, VFX_PAL.abyss, 1, (seed + 0.87) % 1, true, 1);
+        set(mx, my - 0.05, mz, fl * 0.55, fl * 0.08, dx, dy, dz, _rp.veil, awx * 0.03, 0.9, awz * 0.03, pal, ck * 0.8, (seed + 0.41) % 1, false, 0.9);
+        if (X.dark) set(mx, my + 0.3, mz, fl * 0.65, fl * 0.12, dx, dy, dz, _rp.veil * 1.1, 0, 1.4, 0, VFX_PAL.abyss, 0.8, (seed + 0.87) % 1, true, 1);
       }
     }
     // ---- Kanonen: pulsierender Glutkern (Lichthof), Flammen- bzw. Energie-Kegel nach achtern
@@ -883,17 +931,17 @@ export class ShipFxRig implements GlowWriter {
       let ax = -dz, az = dx;
       const al = Math.hypot(ax, az) || 1; ax /= al; az /= al;
       const bx = dy * az, by = dz * ax - dx * az, bz = -dy * ax;
-      const back = Math.min(1.2, sp * 0.06) * len, k = (1.05 + 0.65 * pulse) * kk;
+      const back = Math.min(1.2, sp * 0.06) * len, k = (0.85 + 0.5 * pulse) * kk;
       const ox = _v.x + dx * 0.12, oy = _v.y + dy * 0.12, oz = _v.z + dz * 0.12;
       const jbx = -fx * back + awx * 0.02, jbz = -fz * back + awz * 0.02;
       const sd0 = (i * 0.379) % 1;
       if (X.jaw) {
         // Drachenmaul: Ober- und Unterkiefer gespreizt, die Zunge dazwischen
-        const o2 = 0.36, ux2 = dx + bx * o2, uy2 = dy + by * o2, uz2 = dz + bz * o2, lx = dx - bx * o2, ly = dy - by * o2, lz = dz - bz * o2;
+        const o2 = 0.22, ux2 = dx + bx * o2, uy2 = dy + by * o2, uz2 = dz + bz * o2, lx = dx - bx * o2, ly = dy - by * o2, lz = dz - bz * o2;
         const l1 = Math.hypot(ux2, uy2, uz2), l2 = Math.hypot(lx, ly, lz);
         ux = ax; uy = 0; uz = az;
-        set(ox, oy, oz, AAA_FX.jetW[0] * 1.1, AAA_FX.jetW[0] * 0.7, ux2 / l1, uy2 / l1, uz2 / l1, len * 0.85, jbx, 0.1 * len, jbz, pal, k, sd0, false, 0.22);
-        set(ox, oy, oz, AAA_FX.jetW[0] * 1.1, AAA_FX.jetW[0] * 0.7, lx / l2, ly / l2, lz / l2, len * 0.8, jbx, 0.1 * len, jbz, pal, k, (sd0 + 0.5) % 1, false, 0.22);
+        set(ox, oy, oz, AAA_FX.jetW[0] * 0.85, AAA_FX.jetW[1] * 1.5, ux2 / l1, uy2 / l1, uz2 / l1, len * 0.85, jbx, 0.1 * len, jbz, pal, k, sd0, false, 0.22);
+        set(ox, oy, oz, AAA_FX.jetW[0] * 0.85, AAA_FX.jetW[1] * 1.5, lx / l2, ly / l2, lz / l2, len * 0.8, jbx, 0.1 * len, jbz, pal, k, (sd0 + 0.5) % 1, false, 0.22);
         ux = bx; uy = by; uz = bz;
         set(ox, oy, oz, AAA_FX.jetW[0] * 0.7, AAA_FX.jetW[1] * 0.6, dx, dy, dz, len * 1.15, jbx, 0.12 * len, jbz, pal, k * 1.2, (sd0 + 0.25) % 1, false, 0.22);
       } else {
@@ -902,7 +950,17 @@ export class ShipFxRig implements GlowWriter {
         ux = bx; uy = by; uz = bz;
         set(ox, oy, oz, AAA_FX.jetW[0], AAA_FX.jetW[1], dx, dy, dz, len * 0.92, jbx, 0.12 * len, jbz, pal, k, (sd0 + 0.5) % 1, false, 0.22);
       }
+      // 4.9.8c-13: weiß-heißer Glutkern (kurz, schmal, HDR über die Rampe ins Weiß) und aufsteigende Rauch- und Funkenlinien
+      ux = ax; uy = 0; uz = az;
+      set(ox, oy, oz, AAA_FX.coreW, 0.015, dx, dy, dz, len * AAA_FX.coreLen, jbx * 0.5, 0.05 * len, jbz * 0.5, pal, k * AAA_FX.coreK, (sd0 + 0.13) % 1, false, 0.1);
+      this.sparkAcc += dt * AAA_FX.muzzleSparks * lvl;
+      if (this.sparkAcc >= 1) {
+        this.sparkAcc -= 1;
+        h.spark(ox + dx * len * 0.4, oy + 0.1, oz + dz * len * 0.4, -fx * 0.6 + awx * 0.05, 1.6 + this.r01() * 1.2, -fz * 0.6 + awz * 0.05, 0.9 + this.r01() * 0.5,
+          this.coreCol, 1, -0.5);
+      }
     }
+    this.hullTick(lvl, day, dt, pal, awx, awz);
     // ---- Sturmkrone: Blitze von Rohr zu Rohr
     if (this.def.kind === 'arc' && M.length > 1) {
       this.cArcT -= dt;
@@ -971,6 +1029,69 @@ export class ShipFxRig implements GlowWriter {
         }
       }
     }
+  }
+
+  /**
+   * 4.9.8c-13: Rumpf-Akzente – Höllenfeuer, Königsglut und Blutmond: feine Glut-Adern, die abschnittsweise an Bergholz/Schanzkleid-Oberkante
+   * entlanglaufen, dazu am Bug-Übergang zur Galionsfigur und die Heck-Seitenkanten hinab; Geisterfeuer: tief hängender Nebel über dem
+   * Schanzkleid; Sturmkrone: vereinzelte Blitz-Fäden. Dezent: höchstens eine Ader bzw. ein Faden gleichzeitig je Schiff (Blitz-Pool, +0 Programme).
+   */
+  private hullTick(lvl: number, day: number, dt: number, pal: number, awx: number, awz: number) {
+    const h = host, R = this.cos.rails, Ac = this.cos.accents, n = R.length >> 1;
+    if (!h || n < 2 || this.arcDist > AAA_FX.near || lvl <= 0.01) return;
+    const kind = this.def.kind, V = aaaVfx(), P = this.vein;
+    const at = (o: Object3D, i: number) => { o.getWorldPosition(_v); P[i * 3] = _v.x; P[i * 3 + 1] = _v.y; P[i * 3 + 2] = _v.z; };
+    if (this.def.mist) {
+      // Geisterfeuer: Nebel sinkt über das Schanzkleid und hängt tief am Rumpf (Teilchen der Welt, Deckkraft 0,3)
+      this.hullMistAcc += dt * AAA_FX.hullMist * lvl;
+      while (this.hullMistAcc >= 1) {
+        this.hullMistAcc -= 1;
+        const pick = (this.r01() * (R.length + Ac.length)) | 0;
+        (pick < R.length ? R[pick] : Ac[pick - R.length]).getWorldPosition(_v);
+        h.puff('mist', _v.x, _v.y - 0.35, _v.z, awx * 0.04, awz * 0.04, 1, this.fxCol);
+      }
+      return;
+    }
+    if (kind === 'arc') {
+      this.hullArcT -= dt;
+      if (this.hullArcT > 0) return;
+      this.hullArcT = AAA_FX.hullArc[0] + (AAA_FX.hullArc[1] - AAA_FX.hullArc[0]) * this.r01();
+      const r = this.r01();
+      let a: Object3D, b: Object3D;
+      if (r < 0.2 && Ac.length >= 1) { a = Ac[0]; b = R[this.r01() < 0.5 ? n - 1 : 2 * n - 1]; }
+      else if (r < 0.4 && Ac.length >= 5) { const sd = this.r01() < 0.5 ? 1 : 2; a = Ac[sd]; b = Ac[sd + 2]; }
+      else { const sd = this.r01() < 0.5 ? 0 : n, i = Math.min(n - 2, (this.r01() * (n - 1)) | 0); a = R[sd + i]; b = R[sd + i + 1]; }
+      a.getWorldPosition(_v); b.getWorldPosition(_w);
+      const seed = (this.rnd = (this.rnd * 1103515245 + 12345) & 0x7fffffff);
+      const np = arcPath(_v.x, _v.y + 0.04, _v.z, _w.x, _w.y + 0.04, _w.z, seed, 6, _mini);
+      V.bolts.bolt(_mini, np, 0.06, 0.11, VFX_PAL.storm, 1.1 * lvl * day, seed, 0);
+      return;
+    }
+    if (kind !== 'flame' && kind !== 'embers') return;
+    this.veinT -= dt;
+    if (this.veinT > 0) return;
+    this.veinT = AAA_FX.veinGap[0] + (AAA_FX.veinGap[1] - AAA_FX.veinGap[0]) * this.r01();
+    const r = this.r01();
+    let np = 0;
+    if (r < 0.18 && Ac.length >= 1) {
+      // Bug-Übergang: vom vordersten Relingsanker zur Galionsfigur
+      at(R[this.r01() < 0.5 ? n - 1 : 2 * n - 1], 0); at(Ac[0], 2);
+      P[3] = (P[0] + P[6]) / 2; P[4] = (P[1] + P[7]) / 2 + 0.06; P[5] = (P[2] + P[8]) / 2; np = 3;
+    } else if (r < 0.36 && Ac.length >= 5) {
+      // Heck-Seitenkante: vom Handlauf die Quartergalerie hinab
+      const sd = this.r01() < 0.5 ? 1 : 2;
+      at(R[sd === 1 ? 0 : n], 0); at(Ac[sd], 1); at(Ac[sd + 2], 3);
+      P[6] = (P[3] + P[9]) / 2; P[7] = (P[4] + P[10]) / 2; P[8] = (P[5] + P[11]) / 2;
+      np = 4;
+    } else {
+      // Bergholz/Schanzkleid-Oberkante: ein laufender Abschnitt über `veinSpan` Anker
+      const sd = this.r01() < 0.5 ? 0 : n, span = Math.min(n, AAA_FX.veinSpan), i0 = Math.min(n - span, (this.r01() * (n - span + 1)) | 0);
+      for (let j = 0; j < span; j++) at(R[sd + i0 + j], j);
+      np = span;
+    }
+    // feiner Glut-Verlauf: kleine Auslenkung quer (Holzmaserung), kein Zickzack
+    for (let j = 1; j + 1 < np; j++) P[j * 3 + 1] += (this.r01() - 0.5) * 0.04;
+    V.bolts.bolt(P, np, AAA_FX.veinW, 0.5 + 0.3 * this.r01(), pal, 0.95 * lvl * day, (this.rnd = (this.rnd * 1103515245 + 12345) & 0x7fffffff), 0);
   }
 
   /** 4.9.8c-11/12: 3D-Feuerball (Glut-Schockwelle), Funkenstoß und Rauch-Druckwelle eines Schusses (Flipbooks; ohne Atlas still) */
@@ -1320,7 +1441,7 @@ export class ShipFxRig implements GlowWriter {
         if (!api.halo(x, y, z, 0.15, 0.85 * lvl * dayK * fl, seed, core)) return;
         C.halos++;
         if (lite) continue;
-        if (api.halo(x, y, z, 0.55, 0.16 * lvl * dayK, seed + 1, col)) C.halos++;
+        if (api.halo(x, y, z, 0.3, 0.1 * lvl * dayK, seed + 1, col)) C.halos++;
         if (!L.plasma && i % 2 === 0 && api.flame(x, y - 0.02, z, 0.13, 0.36 * (0.8 + 0.3 * fl), 0.9 * lvl, seed, col, L.recolor, this.drift.x, this.drift.z)) C.flames++;
         if (i + 1 >= n) continue;
         const q = o + 3;
@@ -1400,7 +1521,7 @@ export class ShipFxRig implements GlowWriter {
         if (p < 0) break;
         const sw = Math.sin(p * Math.PI * 3 + w * 1.7) * 1.1;
         const x = _w.x + (tp[ti * 3] - _w.x) * p + cx * sw, y = _w.y + (tp[ti * 3 + 1] - _w.y) * p + Math.sin(p * Math.PI) * 0.8, z = _w.z + (tp[ti * 3 + 2] - _w.z) * p + cz * sw;
-        if (!api.halo(x, y, z, k ? 0.17 - 0.03 * k : 0.28, (k ? 0.55 - 0.12 * k : 1.05) * lvl * dayK * fade, w * 11 + k, k ? this.fxCol : this.coreCol)) return;
+        if (!api.halo(x, y, z, k ? 0.1 - 0.018 * k : 0.16, (k ? 0.55 - 0.12 * k : 1.05) * lvl * dayK * fade, w * 11 + k, k ? this.fxCol : this.coreCol)) return;
         this.counts.halos++;
       }
     }
@@ -1416,7 +1537,7 @@ export class ShipFxRig implements GlowWriter {
       T[m].getWorldPosition(_v);
       for (let b = 0; b < SHIP_FX.bands; b++) {
         const d = (b + ((t * 1.4 + m * 0.37) % 1)) * 2.3;
-        if (!api.halo(_v.x + ax * d, _v.y - 0.5 - 0.22 * d + 0.3 * Math.sin(t * 2 + b + m), _v.z + az * d, 0.32 + 0.07 * d, 0.6 * (1 - b / SHIP_FX.bands) * lvl * dayK, m * 13 + b, b % 2 ? this.fxCol : this.coreCol)) return;
+        if (!api.halo(_v.x + ax * d, _v.y - 0.5 - 0.22 * d + 0.3 * Math.sin(t * 2 + b + m), _v.z + az * d, 0.16 + 0.035 * d, 0.6 * (1 - b / SHIP_FX.bands) * lvl * dayK, m * 13 + b, b % 2 ? this.fxCol : this.coreCol)) return;
         this.counts.halos++;
       }
     }
@@ -1424,7 +1545,7 @@ export class ShipFxRig implements GlowWriter {
       F[i].getWorldPosition(_v);
       for (let b = 0; b < 4; b++) {
         const d = (b + ((t * 1.6 + i * 0.21) % 1)) * 1.8;
-        if (!api.halo(_v.x + ax * d, _v.y - 0.15 * d, _v.z + az * d, 0.22 + 0.05 * d, 0.5 * (1 - b / 4) * lvl * dayK, i * 7 + b, this.coreCol)) return;
+        if (!api.halo(_v.x + ax * d, _v.y - 0.15 * d, _v.z + az * d, 0.12 + 0.03 * d, 0.5 * (1 - b / 4) * lvl * dayK, i * 7 + b, this.coreCol)) return;
         this.counts.halos++;
       }
     }

@@ -212,6 +212,69 @@ export function requestGoldMaster(klasse: string): void {
   }).finally(() => pending.delete(klasse));
 }
 
+/** 4.9.8c-13: Laden endgültig gescheitert (Fehler oder Budget-Ablehnung) – dann bleibt der prozedurale Rumpf als letzte Rückfallebene */
+export function goldMasterFailed(klasse: string): boolean { return failed.has(klasse); }
+
+/** 4.9.8c-13: geladenes Modell gehört zu einer anderen Grafikstufe (Titelschiff in der Hoch-Fassung, Sitzung auf Kino Ultra) */
+export function goldMasterTierStale(klasse: string): boolean {
+  const a = loaded.get(klasse);
+  return !!a && kitTier(a.tier) !== kitTier(tierNow);
+}
+/**
+ * 4.9.8c-13: Modell einer anderen Grafikstufe freigeben, damit die nächste Anforderung die Fassung der Sitzung lädt – nur, wenn kein Schiff in der
+ * Szene es mehr hält (sonst bleibt es bis zum Neustart, wie bisher). true = freigegeben.
+ */
+export function retierGoldMaster(klasse: string): boolean {
+  if (!goldMasterTierStale(klasse) || (pool && pool.holdCount(klasse) > 0)) return false;
+  loaded.delete(klasse);
+  shipPool().drop(klasse);
+  return true;
+}
+
+/** 4.9.8c-13: erster Blick auf ein geladenes Modell, dessen Kern-Ausstattung noch lädt (ms), je Klasse */
+const coreSeen = new Map<string, number>();
+/** längstes Warten auf die Kern-Ausstattung, bevor ein Spawn trotzdem freigegeben wird (die fehlenden Teile hängt `pumpLateProps` nach) */
+export const GM_SPAWN_CORE_WAIT = 3000;
+
+/**
+ * 4.9.8c-13: Darf ein Schiff dieser Klasse JETZT entstehen, ohne dass ein Alt-Modell (prozeduraler Rumpf) in die Szene kommt? Fordert Modell und
+ * Kern-Ausstattung an und meldet true, sobald beides da ist (Kern höchstens `GM_SPAWN_CORE_WAIT` ms abgewartet) – bzw. für Klassen ohne
+ * Gold-Master oder nach endgültigem Fehlschlag. Spawn-Stellen fragen das vor `new Ship`, sonst warten sie einen Takt.
+ */
+export function gmReady(klasse: string, core: readonly string[] = []): boolean {
+  if (!hasGoldMaster(klasse) || failed.has(klasse)) return true;
+  const a = loaded.get(klasse);
+  if (!a) { requestGoldMaster(klasse); return false; }
+  if (!core.length || !a.props || propsReady(a.props, core)) { coreSeen.delete(klasse); return true; }
+  const now = performance.now();
+  const t0 = coreSeen.get(klasse);
+  if (t0 === undefined) { coreSeen.set(klasse, now); void ensureGmProps(klasse, core); return false; }
+  return now - t0 > GM_SPAWN_CORE_WAIT;
+}
+
+/**
+ * 4.9.8c-13: Modell der Klasse laden und warten, bis es da ist (oder endgültig fehlt) – vor dem Bau eines Schiffs, das sofort sichtbar ist
+ * (Titelbild, eigenes Schiff beim Spielstart, Klassenwechsel, Raid- und Prolog-Bühne). Mit `core` auch die Kern-Ausstattung.
+ */
+export function preloadGoldMaster(klasse: string, core: readonly string[] = []): Promise<void> {
+  if (!hasGoldMaster(klasse)) return Promise.resolve();
+  requestGoldMaster(klasse);
+  return new Promise<void>((res) => {
+    const t0 = performance.now();
+    const poll = () => {
+      if (failed.has(klasse) || performance.now() - t0 > 20000) { res(); return; }
+      if (loaded.has(klasse)) {
+        if (!core.length) { res(); return; }
+        void ensureGmProps(klasse, core).then(() => res(), () => res());
+        return;
+      }
+      if (!pending.has(klasse)) requestGoldMaster(klasse);
+      setTimeout(poll, 40);
+    };
+    poll();
+  });
+}
+
 /** Ein Schiff dieser Klasse steht mit dem Modell in der Szene (nie verdrängen) bzw. ist abgebaut */
 export function goldMasterHold(klasse: string) { shipPool().hold(klasse); }
 export function goldMasterRelease(klasse: string) { shipPool().release(klasse); }

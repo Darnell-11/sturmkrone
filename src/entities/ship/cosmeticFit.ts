@@ -165,6 +165,8 @@ export interface ShipCosmetic {
    */
   edges: Object3D[];
   rails: Object3D[];
+  /** 4.9.8c-13: Rumpf-Akzente – Bug-Übergang zur Galionsfigur (0), Heck-Seitenkanten oben Backbord/Steuerbord (1, 2) und unten an der Quartergalerie (3, 4) */
+  accents: Object3D[];
   /** ausgeblendete Bug-Volute (bleibt aus, auch bei Nah/Fern-Wechsel und Werft-Vorschau) */
   volutes: Mesh[];
 }
@@ -297,7 +299,7 @@ export function fitCosmetics(
 ): ShipCosmetic {
   // eigenes Schiff: `look` ist schon nach `own` gefiltert (sonst NO_COSMETICS); Mitspieler: die zugeteilte Auswahl (`peer`, siehe peerCosmetics.ts)
   const plan = peer ? planCosmetics(klasse, look, false, core, F.props, null) : planCosmetics(klasse, look, hero, core, F.props);
-  const out: ShipCosmetic = { plan, fig: null, eyes: [], maw: null, carriers: [], tips: [], muzzles: [], feet: [], bowWave: null, edges: [], rails: [], volutes: [] };
+  const out: ShipCosmetic = { plan, fig: null, eyes: [], maw: null, carriers: [], tips: [], muzzles: [], feet: [], bowWave: null, edges: [], rails: [], accents: [], volutes: [] };
   const ck = peer ? peerPropKey : (id: string) => id;
   const req = [...core, ...cosmeticKeys(plan, peer)];
   if (req.length) void ensureGmProps(klasse, req, plan.forceHigh);

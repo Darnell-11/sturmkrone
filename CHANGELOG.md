@@ -1,5 +1,44 @@
 # Was ist neu
 
+## 4.9.8c-13 – Schiffs-Perfektion: aufgeräumte Decks, edle Effekte, nur noch AAA-Modelle (21.12.2026, Menü-Version 4.9.8c)
+
+Verbraucht: 54 Meshy-Credits aus den Monats-Credits (Deckel 75, die 775 dauerhaften sind unberührt, Buchung in `tools/ships/credits_498c13.md`) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0, die drei Effekt-Shader aus 4.9.8c-12 sind nur verfeinert. Alle 655 geschützten Dateien sind unverändert.
+
+**Decks (alle 7 Klassen)**
+- Achterdeck ohne Kanonen. Ersetzt sind: Donut-Ringe durch echte Taurollen, Pyramiden-Oberlicht, Zylinder-Fässer, Klotz-Truhe, Kartentisch und Stäbchen-Fernrohr.
+- Drei neue Meshy-Bausteine als Instanz-Netze: verziertes Oberlicht, Fernrohr auf Sockel, Fässer mit Truhe. Je Datei 75 – 95 KB, Texturen höchstens 512 px als WebP.
+- Gedrechselte Balustrade (Vasen-Docken) am Treppenabgang des Achterdecks.
+- Prüfung im Spiel: 0 Donuts, 0 Pyramiden, 0 Primitiv-Fässer, 0 Klotz-Tische, 0 Achterdeck-Kanonen. Die neuen Bausteine liegen 0 – 0,2 cm auf.
+
+**Nur noch AAA-Schiffe**
+- Alte Schiffsmodelle werden nicht mehr geladen, vorgeladen oder als Platzhalter gezeigt. Das gilt für Spieler, KI, Hafen, Reede, Klassenwechsel, Werft-Vorschau, Kaiser-Flotte und Prolog.
+- Schiffe erscheinen erst, wenn ihr Gold-Master bereit ist. Ein Sicherheitsnetz hält ein altes Modell unsichtbar, bis der Tausch fertig ist.
+- Das Hauptmenü zeigt die neue Galeone in der Hoch-Fassung.
+- Vom Start bis Hafen und See: 0 Anfragen nach alten Modellen, 0 alte Objekte in der Szene. Warmstart 4,4 – 5,5 s, Menü weiter 90 Programme.
+
+**Effekte: dezent und edel**
+- Segel:
+  - 25 – 35 % weniger Teilchen, keine runden Scheiben mehr.
+  - Seidige, schmal zulaufende Schleier an Säumen und Schothörnern, dazu Funken-Fäden.
+  - Rauch und Nebel mit 0,18 – 0,35 Deckkraft.
+  - Schweife nur noch an den Schothörnern, Geisterfeuer mit kleineren Irrlicht-Zungen.
+- Kanonen: schlanke Zungen 1,5 – 2,2 m nach achtern mit weiß-heißem Kern, feine Rauch- und Funkenlinien, nur an offenen, bestückten Pforten.
+- Rumpf-Akzente an Bergholz, Bug-Übergang und Heckkanten:
+  - Glut-Adern bei Höllenfeuer, Königsglut und Blutmond.
+  - Tiefer Nebel bei Geisterfeuer.
+  - Vereinzelte Blitz-Fäden bei der Sturmkrone.
+- Behoben: Ein reserviertes GLSL-Wort (`half`) ließ den Schleier-Shader nicht übersetzen. Ein Test prüft jetzt alle drei Effekt-Shader auf reservierte Wörter.
+
+**Messwerte** (Kino Ultra, frisches Profil)
+- Programme Menü/Krypta/Hafen: 90/101/111, Orkan 115.
+- Hafen-Transfer 45,98 MB.
+- Schiffs-Pool: Ultra 333,1 MB, Hoch 110,0 MB.
+- VRAM 8 036 MB.
+- Orkan:
+  - an Bord des Leviathan 5/5/5: 9,53 ms
+  - am Steg: 11,4 – 11,6 ms (direkt nach dem Laden des Hafens einmal 14,95 ms, während noch nachgeladen wurde)
+- 0 Konsolen- und 0 HTTP-Fehler, 2 389/2 389 Tests.
+
 ## 4.9.8c-12 – AAA-Endgame-Effekte: Flammen-Vorhänge, Kanonen-Kegel, 3D-Blitze (21.12.2026, Menü-Version 4.9.8c)
 
 Verbraucht: 0 Meshy-Credits (446 + 775 unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: genau die freigegebenen +3 (Hafen 113 statt 110, Orkan 116 statt 113), alle beim Laden vorgewärmt. Alle 655 geschützten Dateien sind unverändert. Die Segel-Geometrie aus 4.9.8c-11 ist exakt geblieben.

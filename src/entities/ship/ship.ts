@@ -10,7 +10,7 @@ import { visualKey } from '../../data/shipVisuals';
 import { activePorts, evoStats, neutralEvolution, type EvoStats, type ShipEvolution } from '../../data/shipEvolution';
 import { AMMO, SEA_SPEED, SHIP_CLASSES, type AmmoId, type ShipClass, type ShipLook } from '../../data/ships';
 import { buildShip, buildShipSteps, CABIN_WINDOW, GLOW_LAMP, type ShipModel } from './shipBuilder';
-import { ensureGmProps, goldMasterHold, goldMasterRelease, gmPropsReady, peekGoldMaster } from './goldMasterModel';
+import { ensureGmProps, goldMasterFailed, goldMasterHold, goldMasterRelease, gmPropsReady, gmReady, peekGoldMaster, requestGoldMaster } from './goldMasterModel';
 import { cosmeticKeys, gmCoreNeeds, shipCosmeticPlan } from './cosmeticFit';
 import { fremdKey } from './shipProps';
 import { hasGoldMaster } from '../../data/shipGoldMaster';
@@ -270,7 +270,7 @@ export class Ship {
   set bilgeLevel(v: number) { this.hullDamage.bilge = Math.max(0, Math.min(100, v)); this.hullDamage.version++; }
 
   /** 4.7D: vorab gebautes Schiffsmodell (Schlüssel aus Klasse, Aussehen, Spielerschiff, Ausbaustufen) – der nächste passende Umbau nimmt es */
-  private static spare: { key: string; model: ShipModel } | null = null;
+  private static spare: { key: string; model: ShipModel; held: string | null } | null = null;
   /** 4.9.8c-2: Kamera-Lage für die Fern-Stufe der Gold-Master-Schiffe (setzt `SeaWorld.render` je Bild; NaN = immer nah) */
   static viewX = NaN;
   static viewZ = NaN;
@@ -280,9 +280,15 @@ export class Ship {
   static figZ = 0;
   static modelKey(clsId: string, look: ShipLook, hero: boolean, evo: ShipEvolution): string { return `${clsId}|${peekGoldMaster(clsId) ? "gm" : ""}|${hero ? 1 : 0}|${JSON.stringify(look)}|${JSON.stringify(evo)}`; }
   /** Modell für einen späteren Umbau bereitlegen (ein älteres wird freigegeben) */
-  static keepSpare(key: string, model: ShipModel) { if (Ship.spare && Ship.spare.model !== model) disposeObject(Ship.spare.model.group); Ship.spare = { key, model }; }
+  static keepSpare(key: string, model: ShipModel) {
+    if (Ship.spare && Ship.spare.model !== model) Ship.dropSpare();
+    // 4.9.8c-13: ein bereitgelegtes Gold-Master-Modell hält seine Klasse im Pool (sonst könnte eine andere Klasse sie verdrängen)
+    const held = model.gm ? key.split('|')[0] : null;
+    if (held) goldMasterHold(held);
+    Ship.spare = { key, model, held };
+  }
   /** Bereitgelegtes Modell verwerfen */
-  static dropSpare() { if (Ship.spare) { disposeObject(Ship.spare.model.group); Ship.spare = null; } }
+  static dropSpare() { if (Ship.spare) { disposeObject(Ship.spare.model.group); if (Ship.spare.held) goldMasterRelease(Ship.spare.held); Ship.spare = null; } }
   /** Liegt ein Modell bereit? (Prüfungen) */
   static get spareKey(): string { return Ship.spare?.key ?? ''; }
   /** Ausbaustufen und Spielerschiff-Merker (für vorab gebaute Modelle) */
@@ -293,8 +299,11 @@ export class Ship {
    * Schiff in Teilschritten bauen (Phase 4.3C): das Modell entsteht über mehrere Bilder (`buildShipSteps`), das Schiff samt Szene erst im letzten Schritt.
    * So kosten Ereignis-Schiffe auf See keinen Ruckler von 50 bis 100 ms.
    */
-  static *buildSteps(scene: Scene, tier: number, look: ShipLook, faction: 'pirat' | 'marine', hullBonus = 0, hero = false, evo?: ShipEvolution, own = hero, peer = false): Generator<void, Ship> {
+  static *buildSteps(scene: Scene, tier: number, look: ShipLook, faction: 'pirat' | 'marine', hullBonus = 0, hero = false, evo?: ShipEvolution, own = hero, peer = false): Generator<void | 'wait', Ship> {
     const cls = SHIP_CLASSES[Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier))];
+    // 4.9.8c-13: erst bauen, wenn Gold-Master und Kern-Ausstattung da sind (`'wait'` beendet den Bauschritt dieses Bildes) – nie ein Alt-Modell
+    const t0 = performance.now();
+    while (Ship.syncSpawn === 0 && !Ship.spawnReady(tier, evo, own) && performance.now() - t0 < 20000) yield 'wait';
     const model = yield* buildShipSteps(cls, look, hero, evo ? { ...evo } : neutralEvolution(), own, peer);
     return new Ship(scene, tier, look, faction, hullBonus, hero, evo, model, own, peer);
   }
@@ -325,6 +334,59 @@ export class Ship {
     this.glowLights();
     this.holdGm();
     this.initDamage();
+    this.guardLegacy();
+  }
+
+  /**
+   * 4.9.8c-13: Zähler der Alt-Modelle (prozeduraler Rumpf einer Gold-Master-Klasse, deren Modell noch nicht geladen war). Seit 4.9.8c-13 warten
+   * alle Spawn-Stellen auf `Ship.spawnReady`; entsteht trotzdem eines, bleibt es unsichtbar, bis `SeaWorld.stepGoldMaster` es tauscht.
+   * Die Prüfung verlangt `legacy.spawns === 0` vom Start bis Hafen und See.
+   */
+  static readonly legacy = { spawns: 0, hidden: 0, last: '' };
+  /** Ist dieses Schiff gerade ein verborgenes Alt-Modell? */
+  legacyHidden = false;
+  private guardLegacy() {
+    this.legacyHidden = false;
+    if (this.model.gm || !hasGoldMaster(this.cls.id) || goldMasterFailed(this.cls.id)) return;
+    Ship.legacy.spawns++;
+    Ship.legacy.hidden++;
+    Ship.legacy.last = this.cls.id;
+    this.legacyHidden = true;
+    this.model.group.visible = false;
+    requestGoldMaster(this.cls.id);
+  }
+  /**
+   * 4.9.8c-13: Modell parken (unsichtbar, Gold-Master freigegeben) – nur hinter einem Ladebildschirm, bevor `SeaWorld.setShip` neu baut: so kann
+   * der Pool das Titelschiff der Hoch-Fassung gegen die Fassung der Sitzung tauschen.
+   */
+  park() {
+    this.model.group.visible = false;
+    this.releaseGm();
+  }
+  /** Verborgenes Alt-Modell trotzdem zeigen (Modell endgültig gescheitert, oder ein Tausch ist gerade unmöglich: Entern, Sinken) */
+  revealLegacy() {
+    if (!this.legacyHidden) return;
+    this.legacyHidden = false;
+    Ship.legacy.hidden = Math.max(0, Ship.legacy.hidden - 1);
+    this.model.group.visible = true;
+  }
+  /**
+   * 4.9.8c-13: Kann ein Schiff dieser Klasse (Index in `SHIP_CLASSES`) jetzt mit Gold-Master-Modell und Kern-Ausstattung entstehen? Fordert beides
+   * an; Spawn-Stellen warten sonst einen Takt (nie ein Alt-Modell bauen).
+   */
+  /** 4.9.8c-13: Modell dieser Klasse liegt schon (fordert nichts an; Klassen ohne Gold-Master oder mit endgültigem Fehlschlag zählen als bereit) */
+  static readyNow(tier: number): boolean {
+    const c = SHIP_CLASSES[Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier))];
+    return !hasGoldMaster(c.id) || goldMasterFailed(c.id) || peekGoldMaster(c.id) !== null;
+  }
+  /** 4.9.8c-13: synchrone Bau-Schleifen (`NavalSystem.spawnEventShip`) warten nie auf das Modell (sonst stünde die Seite) */
+  static syncSpawn = 0;
+  static spawnReady(tier: number, evo?: Pick<ShipEvolution, 'hullTier' | 'cannonTier'>, own = false): boolean {
+    const c = SHIP_CLASSES[Math.max(0, Math.min(SHIP_CLASSES.length - 1, tier))];
+    if (!hasGoldMaster(c.id)) return true;
+    const ptier = peekGoldMaster(c.id)?.props?.tier ?? 'high';
+    const core = evo ? gmCoreNeeds(c.id, evo).map((id) => fremdKey(id, own, ptier)) : [];
+    return gmReady(c.id, core);
   }
 
   /** 4.9.8c-3: Sockel, Arbeitspunkte und Lecks der Klasse (nach jedem Klassen- oder Modellwechsel; der Schaden bleibt, solange die Klasse bleibt) */
@@ -367,6 +429,7 @@ export class Ship {
    * fehlenden Teile nach (`pumpLateProps`).
    */
   get gmStale(): boolean {
+    if (this.legacyHidden && goldMasterFailed(this.cls.id)) this.revealLegacy();
     if (this.disposed || this.model.gm || !hasGoldMaster(this.cls.id) || peekGoldMaster(this.cls.id) === null) return false;
     if (gmPropsReady(this.cls.id, this.coreKeys())) return true;
     const now = performance.now();
@@ -507,13 +570,15 @@ export class Ship {
     // 4.7D: ein vorab gebautes Modell (Prolog-Ladescreen: die Schaluppe für den Strand von Ankerglück) ersetzt den Bau – kein Ruckler
     const key = Ship.modelKey(this.cls.id, this.look, this.hero, this.evo);
     const spare = Ship.spare;
-    if (spare && spare.key === key) { this.model = spare.model; Ship.spare = null; }
+    if (spare && spare.key === key) { this.model = spare.model; if (spare.held) goldMasterRelease(spare.held); Ship.spare = null; }
     else this.model = buildShip(this.cls, this.look, this.hero, this.evo, this.own, this.peerCos);
     this.scene.add(this.model.group);
+    if (this.legacyHidden) { this.legacyHidden = false; Ship.legacy.hidden = Math.max(0, Ship.legacy.hidden - 1); }
     this.armFx();
     this.glowLights();
     this.holdGm();
     this.initDamage();
+    this.guardLegacy();
     this.updateSailDamage();
   }
 

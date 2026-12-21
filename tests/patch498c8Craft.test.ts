@@ -13,6 +13,9 @@ import { FOOT_ARM, HELM_LOW, helmLowK, SpringArm, type CameraWorld } from '../sr
 import { INTERIOR_CAM } from '../src/graphics/shoulderCamRig';
 import { ROPE_DIA } from '../src/entities/ship/mastPlan';
 import { MODULE_KINDS, MODULE_PBR, moduleOn, SHIP_MODULES } from '../src/entities/ship/shipModules';
+
+/** die fünf Bausteine mit Befestigungspunkten aus Blender (4.9.8c-13: Oberlicht, Fernrohr und Fracht stellt `buildShip`) */
+const BLENDER_KINDS = ['balustrade', 'knee', 'filigree', 'coil', 'grating'] as const;
 import { SHIP_FX } from '../src/entities/ship/shipEffects';
 
 const src = (p: string) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
@@ -106,8 +109,9 @@ describe('4.9.8c-8 Kamera', () => {
 
 describe('4.9.8c-8 Meshy-Bausteine', () => {
   it('fünf Bausteine, PBR-Rollen nach Vorgabe (Gold Metall 0,92 / Rauheit 0,26), Filigran erst ab Rumpfstufe 5', () => {
-    expect(MODULE_KINDS).toHaveLength(5);
-    expect(Object.keys(SHIP_MODULES).sort()).toEqual(['balustrade', 'coil', 'filigree', 'grating', 'knee']);
+    // 4.9.8c-13: drei Achterdeck-Bausteine dazu (Oberlicht, Fernrohr, Fracht – ihre Lage setzt `buildShip`, nicht Blender)
+    expect(MODULE_KINDS).toHaveLength(8);
+    expect(Object.keys(SHIP_MODULES).sort()).toEqual(['balustrade', 'cargo', 'coil', 'filigree', 'grating', 'knee', 'skylight', 'spyglass']);
     expect(MODULE_PBR.pm_gold.metal).toBe(0.92);
     expect(MODULE_PBR.pm_gold.roughMin).toBe(0.26);
     expect(moduleOn('filigree', 4)).toBe(false);
@@ -129,7 +133,7 @@ describe('4.9.8c-8 Meshy-Bausteine', () => {
     let prev = 0;
     for (const id of IDS) {
       const m = mounts(id).modules;
-      for (const k of MODULE_KINDS) expect(m[k]?.length ?? 0, `${id} ${k}`).toBeGreaterThan(0);
+      for (const k of BLENDER_KINDS) expect(m[k]?.length ?? 0, `${id} ${k}`).toBeGreaterThan(0);
       const n = Object.values(m).reduce((a, v) => a + v.length, 0);
       expect(n, id).toBeGreaterThanOrEqual(prev);
       prev = n;

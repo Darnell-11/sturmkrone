@@ -18,6 +18,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  RingGeometry,
   PlaneGeometry,
   Path,
   PointLight,
@@ -66,7 +67,7 @@ import { gmBulwarkInner, gmOuterTop, gmRailY, gmUpperX, goldMasterLayout, hasGol
 import { peekGoldMaster, zoneTints } from './goldMasterModel';
 import { GM_LID_OPEN, GM_LOD, lidKey, placeGoldMaster } from './goldMasterShip';
 import { fitCabinProps, fitGoldMaster, gmMounts, type GmFitout } from './gmFitout';
-import { placeModules } from './shipModules';
+import { placeModules, type ModuleKind, type ModuleMount } from './shipModules';
 import { SHIP_FX } from './shipEffects';
 import { gmOpenPorts } from '../../data/shipEvoLook';
 
@@ -465,6 +466,12 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   const batch = new PropBatch();
   /** Zusatzteile, die nicht mit dem Rest verschmolzen werden */
   const keepExtra: Mesh[] = [];
+  /**
+   * 4.9.8c-13: Achterdeck-Ausstattung der Gold-Master-Schiffe als Meshy-Bausteine (Oberlicht, Fernrohr auf Standfuß, Fass-und-Truhen-Gruppe,
+   * Taurollen) – Instanz-Netze im Kajütendach statt Pyramide, Klotz-Truhen, Dreibein, Torus-Ringen, Zylinder-Tonnen, Kartentisch und Karronaden
+   */
+  const deckMods: { [K in ModuleKind]?: ModuleMount[] } = {};
+  const deckMod = (k: ModuleKind, x: number, y: number, z: number, yaw = 0, s = 1) => { (deckMods[k] ??= []).push([x, y, z, 0, yaw, 0, s, s, s]); };
   const occs: Occ[] = [];
   const block = (cx: number, cz: number, hx: number, hz: number) => { const b = { cx, cz, hx, hz }; blockers.push(b); for (const o of occs) o.add(b); };
   /** Dekor an der Reling (Fässer, Kisten): zählt nur gegen anderes Dekor, nie gegen Läufer und Kämpfer (es steht im Randstreifen) */
@@ -1430,6 +1437,18 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         }
       }
     }
+    // 4.9.8c-13: Rumpf-Akzente am Bug-Übergang zur Galionsfigur und an den Heck-Seitenkanten (oben am Handlauf, unten an der Quartergalerie)
+    {
+      const acc = (x: number, y: number, z: number) => { const a = new Object3D(); a.name = 'fx_accent'; a.userData.keep = true; a.position.set(x, y, z); group.add(a); cosmetic.accents.push(a); };
+      const zb = c.L / 2 - 1.1, yb = GL ? gmRailY(c, zb) + 0.05 : D + sheerAt(zb / (c.L / 2), c.L) + 0.9;
+      acc(0, yb, zb);
+      const zs = -c.L / 2 + 0.7, ys = GL ? gmRailY(c, zs) + 0.05 : D + sheerAt(zs / (c.L / 2), c.L) + 0.9;
+      const xs = GL ? gmUpperX(c, zs, ys) - 0.04 : c.W * 0.42;
+      acc(xs, ys, zs); acc(-xs, ys, zs);
+      const yl = Math.max(D * 0.55, ys - Math.min(2.4, 0.06 * c.L + 0.8));
+      const xl = GL ? gmUpperX(c, zs, yl) - 0.02 : c.W * 0.4;
+      acc(xl, yl, zs - 0.15); acc(-xl, yl, zs - 0.15);
+    }
     const bw = new Object3D(); bw.name = 'fx_bow'; bw.position.set(0, 0.35, c.L / 2 - 0.4); group.add(bw); cosmetic.bowWave = bw;
   }
   // Besansegel am Heck (Segel-Stufe 4 – 5): Gaffelsegel mit Baum und Gaffel hinter dem achtersten Mast, über dem Achterdeck (Kopfhöhe frei)
@@ -2228,7 +2247,11 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     const skyGlass = toon({ color: '#18282B', roughness: 0.8 });
     const qy = D + topY; // Oberfläche des Achterdecks
     const xr = (z: number) => halfWidth(z) * 0.9 * 1.04 - 0.3; // nutzbare halbe Breite auf dem Achterdeck
-    const coil = (x: number, y: number, z: number, r = 0.26) => { for (let i = 0; i < 3; i++) put(group, torus(r - i * 0.015, 0.045, 10), rp2, x, y + 0.05 + i * 0.07, z, Math.PI / 2, 0, 0); };
+    // 4.9.8c-13 Gold-Master: Taurolle als Meshy-Baustein (0,8 m breit; kein schwarzer Torus-Ring mehr)
+    const coil = (x: number, y: number, z: number, r = 0.26) => {
+      if (GL) { deckMod('coil', x, y, z, x * 1.7 + z, (2 * r + 0.06) / 0.8); return; }
+      for (let i = 0; i < 3; i++) put(group, torus(r - i * 0.015, 0.045, 10), rp2, x, y + 0.05 + i * 0.07, z, Math.PI / 2, 0, 0);
+    };
     const brandX = c.L >= 70 ? 0 : xr(castleZ1) * 0.35;
     // Achterdeck: Weg von der Treppe zum Steuerrad muss frei bleiben
     {
@@ -2260,6 +2283,9 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       }
       if (!gfit) block(0, bz, 0.4, 0.4);
       const sz = castleZ0 + 1.3;
+      // 4.9.8c-13 Gold-Master: Mahagoni-Oberlicht mit Satteldach und Messing-Sprossen (Meshy) statt Kasten mit Glaspyramide
+      if (GL) deckMod('skylight', 0, qy, sz);
+      else {
       put(group, box(1.9, 0.4, 1.1), darkWood, 0, qy + 0.2, sz);
       // 4.9.8c-2: Glaspyramide achsparallel auf dem Kasten (vorher erst gestaucht, dann gedreht: schiefe Raute), Ecken bei ±0,87 / ±0,48 m
       put(group, new ConeGeometry(0.85, 0.5, 4).rotateY(Math.PI / 4), skyGlass, 0, qy + 0.65, sz).scale.set(1.45, 1, 0.8);
@@ -2270,6 +2296,7 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         const rib = put(group, box(0.035, 0.035, len), gold, ex * 0.4355, qy + 0.65, sz + ez * 0.2405);
         rib.quaternion.setFromUnitVectors(_ribZ, _ribDir.set(dx / len, dy / len, dz / len));
       }
+      }
       block(0, sz, 1.0, 0.6);
       // Heckflagge: Fahnenstock mit goldener Kugel und Wappentuch (Schwalbenschwanz), weht mit Wind und Fahrt (Gold-Master: im Flaggenstock-Schuh
       // auf der Heckreling)
@@ -2279,7 +2306,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       put(group, cyl(0.04, 0.05, 3.4 * stk, 6), wood, px, ey + 1.7 * stk, pz);
       if (GL) block(px, pz, 0.12, 0.12);
       put(group, new SphereGeometry(0.1, 10, 8), gold, px, ey + 3.45 * stk, pz);
-      for (const yy of [2.55, 3.4]) put(group, torus(0.07, 0.014, 8), gold, px, ey + yy * stk, pz, Math.PI / 2, 0, 0);
+      // 4.9.8c-13: Messingbänder als kurze Zylinder (kein Torus)
+      for (const yy of [2.55, 3.4]) put(group, cyl(0.062, 0.062, 0.03, 10), gold, px, ey + yy * stk, pz);
       const em = Math.min(1.8, sc * 0.55);
       const ensU = makeClothUniforms(1.5 * em, 0.95 * em);
       const ensMat = clothMaterial(clothTex, ensU);
@@ -2293,6 +2321,13 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       // Truhen an den Seiten (gewölbter Deckel, Eisenbänder)
       for (const sd of [-1, 1]) {
         const cz2 = castleZ0 + sternLen * 0.55, cx2 = sd * xr(cz2) * 0.82;
+        // 4.9.8c-13 Gold-Master: Eichenfässer mit Eisenreifen und beschlagener Truhe (Meshy, 1,4 × 0,9 m) längs der Bordwand, Vorderseite nach innen
+        if (GL) {
+          const gx = sd * (xr(cz2) * 0.86 - 0.05);
+          deckMod('cargo', gx, qy, cz2, -sd * Math.PI / 2);
+          block(gx, cz2, 0.5, 0.75);
+          continue;
+        }
         const cr = sd * 0.12, cc = Math.cos(cr), cs = Math.sin(cr);
         put(group, box(0.95, 0.5, 0.55), chestMat, cx2, qy + 0.25, cz2, 0, cr, 0);
         put(group, cyl(0.28, 0.28, 0.95, 10), chestMat, cx2, qy + 0.5, cz2, 0, cr, Math.PI / 2);
@@ -2324,19 +2359,29 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
         const sm = new Mesh(sg, gold);
         sm.position.set(0, qy + 0.025, rz);
         group.add(sm);
-        put(group, torus(rr, 0.035, 28), gold, 0, qy + 0.04, rz, Math.PI / 2, 0, 0);
-        put(group, torus(rr * 0.5, 0.025, 20), gold, 0, qy + 0.04, rz, Math.PI / 2, 0, 0);
+        // 4.9.8c-13: Goldringe als flache Intarsie (Ring statt Torus-Wulst)
+        put(group, new RingGeometry(rr - 0.035, rr + 0.035, 48).rotateX(-Math.PI / 2), gold, 0, qy + 0.03, rz);
+        put(group, new RingGeometry(rr * 0.5 - 0.025, rr * 0.5 + 0.025, 32).rotateX(-Math.PI / 2), gold, 0, qy + 0.031, rz);
       }
       // Fernrohr auf Dreibein neben dem Kompasshaus
       {
         const tz = helm.z + 1.2, tx = Math.min(1.6, xr(tz) * 0.4);
-        for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2; put(group, cyl(0.018, 0.022, 1.0, 5), wood, tx + Math.cos(a) * 0.22, qy + 0.5, tz + Math.sin(a) * 0.22, Math.sin(a) * 0.22, 0, -Math.cos(a) * 0.22); }
-        put(group, cyl(0.05, 0.06, 0.8, 8), gold, tx, qy + 1.08, tz, Math.PI / 2 - 0.4, 0, 0);
-        put(group, cyl(0.075, 0.06, 0.12, 8), iron, tx, qy + 1.0, tz - 0.05);
+        // 4.9.8c-13 Gold-Master: Messing-Fernrohr auf geschnitztem Standfuß (Meshy) statt Dreibein aus Stäbchen
+        if (GL) deckMod('spyglass', tx, qy, tz, 0.35);
+        else for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2; put(group, cyl(0.018, 0.022, 1.0, 5), wood, tx + Math.cos(a) * 0.22, qy + 0.5, tz + Math.sin(a) * 0.22, Math.sin(a) * 0.22, 0, -Math.cos(a) * 0.22); }
+        if (!GL) {
+          put(group, cyl(0.05, 0.06, 0.8, 8), gold, tx, qy + 1.08, tz, Math.PI / 2 - 0.4, 0, 0);
+          put(group, cyl(0.075, 0.06, 0.12, 8), iron, tx, qy + 1.0, tz - 0.05);
+        }
         block(tx, tz, 0.3, 0.3);
       }
       // Kartentisch mit Hocker an Backbord, Karronaden und Tonnen an den Seiten (ab Galeone)
-      if (c.L >= 46) {
+      // 4.9.8c-13 Gold-Master: kein Kartentisch, keine Karronaden und keine Zylinder-Tonnen mehr auf dem Achterdeck (Geschütze nur an den
+      // Pforten; Seekarten liegen in der Kajüte), nur die beiden Taurollen als Meshy-Baustein
+      if (c.L >= 46 && GL) {
+        coil(-xr(castleZ0 + 2.2) * 0.35, qy, castleZ0 + 2.0, 0.34);
+        coil(xr(castleZ0 + 2.2) * 0.35, qy, castleZ0 + 2.1, 0.3);
+      } else if (c.L >= 46) {
         const tz = castleZ0 + sternLen * 0.5, tx = -xr(tz) * 0.8;
         put(group, box(1.4, 0.08, 0.9), wood, tx, qy + 0.82, tz);
         put(group, box(1.5, 0.05, 1.0), darkWood, tx, qy + 0.76, tz);
@@ -2530,6 +2575,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
   group.add(topGroup);
   if (castleTop) topGroup.add(castleTop); // sitzt bei z = 0 (die Form steckt in der Geometrie), die Suche unten fände es nicht
   if (gmp) for (const m of gmp.roof) topGroup.add(m);
+  // 4.9.8c-13: Achterdeck-Bausteine liegen im Kajütendach (ausgeblendet, solange jemand in der Kajüte steht), Nah-Stufe wie die übrigen Bausteine
+  if (gmp && gmAsset?.modules) for (const im of placeModules(topGroup, gmAsset.modules, deckMods, evo.hullTier)) { gmp.near.push(im); keepExtra.push(im); }
   for (const o of [...group.children]) {
     if (o === topGroup) continue;
     // Lichter bleiben außerhalb des Dachs: verschwindet ein Licht beim Ausblenden, ändert sich die Lichtzahl und three.js übersetzt

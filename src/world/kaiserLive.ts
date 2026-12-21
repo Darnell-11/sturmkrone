@@ -11,7 +11,7 @@ import type { Faction } from '../core/save/types';
 import type { AmmoId } from '../data/ships';
 import { factionShipLook } from '../data/ships';
 import { FACTIONS } from '../data/factions';
-import type { Ship } from '../entities/ship/ship';
+import { Ship } from '../entities/ship/ship';
 import type { Enemy } from '../entities/enemy';
 import type { TroopFoe } from '../entities/troops/squad';
 import type { BossMech, EnemyDef } from '../data/combat';
@@ -101,7 +101,13 @@ const _o = new Object3D();
 const _shotColor = new Color();
 
 /** Kaiser-Zitadellen: Seesperre, Festungsringe und Kaiser in der offenen Welt */
+/** 4.9.8c-13: Klassen der kaiserlichen Wachflotte (Reihenfolge der Plätze) */
+const KAISER_GUARD_ORDER = [5, 4, 6, 4, 5, 6];
+const KAISER_GUARD_TIERS = [4, 5, 6];
+
 export class KaiserLive implements BallTarget {
+  /** 4.9.8c-13: Wartezeit auf die Gold-Master der Wachflotte (s) */
+  private waitT = 0;
   private states = new Map<KaiserId, KaiserBattleState>();
   private active: ActiveKaiser | null = null;
   private land: LandKaiser | null = null;
@@ -165,7 +171,15 @@ export class KaiserLive implements BallTarget {
         if (Math.hypot(px - this.active.cx, pz - this.active.cz) > KAISER.sleepDist) this.deactivate();
       } else {
         for (const d of h.defs()) {
-          if (!d.kaiser || Math.hypot(px - d.x, pz - d.z) > KAISER.wakeDist) continue;
+          if (!d.kaiser) continue;
+          const dd = Math.hypot(px - d.x, pz - d.z);
+          // 4.9.8c-13: Wachflotte (Klassen 4 – 6) schon im Anmarsch als Gold-Master laden und erst aufwecken, wenn sie bereit ist (höchstens 20 s
+          // Verzug) – nie ein Alt-Modell als Platzhalter
+          if (dd > KAISER.wakeDist * 1.6) continue;
+          const ready = KAISER_GUARD_TIERS.every((t) => Ship.spawnReady(t));
+          if (dd > KAISER.wakeDist) break;
+          if (!ready && (this.waitT += 0.5) < 20) break;
+          this.waitT = 0;
           this.activate(d);
           break;
         }
@@ -213,7 +227,7 @@ export class KaiserLive implements BallTarget {
     // Wachflotte: nur in Phase 1 und nur die Schiffe, die noch nicht gefallen sind
     if (st.phase === 'seesperre') {
       const look = factionShipLook(spec.power);
-      const tiers = [5, 4, 6, 4, 5, 6];
+      const tiers = KAISER_GUARD_ORDER;
       // 4.92: feste Plätze – nur die Plätze, deren Wachschiff noch nicht gefallen ist (gleicher Schlüssel bei allen Spielern)
       const open = guardSlotsOpen(st), n = open.length;
       for (const i of open) {

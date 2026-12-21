@@ -28,8 +28,8 @@ import './ui/css/surface.css';
 import { Game } from './core/game';
 import { WebGLUnavailableError } from './render/renderer';
 import { loadArchModels, loadEnvModels } from './world/envModels';
-import { loadWorldProps } from './world/worldProps';
-import { loadFigureheads } from './entities/ship/figureheads';
+import { loadWorldProps, WORLD_PROPS } from './world/worldProps';
+import { preloadGoldMaster } from './entities/ship/goldMasterModel';
 import { LoadingScreen } from './ui/loadingScreen';
 import { preload } from './core/preload';
 import { tick } from './core/yield';
@@ -40,7 +40,7 @@ import { heroCutStats } from './entities/character/heroKit';
 import { readTestHullFlag, TEST_HULL } from './entities/ship/testHull';
 import { EVO_QA, readEvoParam, readShipParam, SHIP_QA } from './data/shipEvoLook';
 import { COSMETIC_QA, cosmeticQuery } from './data/shipCosmetics';
-import { SHIP_CLASSES } from './data/ships';
+import { SHIP_CLASSES, TITLE_SHIP } from './data/ships';
 
 /**
  * Größe der PBR-Sätze schon vor dem Spiel schätzen (die Grafikstufe erkennt erst `Game`): gespeicherte Stufe, sonst Desktop mit vielen Kernen → Ultra.
@@ -76,7 +76,10 @@ try {
   preload.onProgress((p, phase) => loading.set(p, phase));
   preload.setPhase('Karten und Bauwerke werden geladen …');
   // 4.93A-Fix: die Kino-Effekt-Netze (5 Dateien) laden nicht mehr vor dem Hauptmenü – der AssetStreamingPool streamt sie danach
-  await Promise.all([loadEnvModels(), loadArchModels(), loadWorldProps(), loadFigureheads(), forgeStart(forgeGuess())]).catch((e) => console.warn('Welt-Modelle konnten nicht vorab geladen werden', e));
+  // 4.9.8c-13: alle sieben Klassen fahren nur noch als Gold-Master – die alten Schiffsmodelle (Blender-Steuerräder, Drachen-Galion, Galionsfiguren
+  // aus `models/figureheads/`) lädt niemand mehr (nur die Welt-Props); das Titelschiff (Galeone) kommt als Gold-Master VOR dem Spiel, damit schon
+  // das erste Bild das neue Schiff zeigt (kein prozeduraler Platzhalter, kein Tausch im Titelbild)
+  await Promise.all([loadEnvModels(), loadArchModels(), loadWorldProps([...WORLD_PROPS]), preloadGoldMaster(SHIP_CLASSES[TITLE_SHIP.tier].id), forgeStart(forgeGuess())]).catch((e) => console.warn('Welt-Modelle konnten nicht vorab geladen werden', e));
   // Der Browser soll den Ladebildschirm einmal zeichnen, bevor der Aufbau beginnt
   await tick();
   // 4.9.8c-1: Zwei-Deck-Prüfrumpf nur über die Adresse (`?testrumpf`), vor dem ersten Schiffsbau gesetzt
