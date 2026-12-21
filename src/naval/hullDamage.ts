@@ -61,11 +61,24 @@ export class HullDamage {
   version = 0;
   /** Zufluss im letzten Schritt (Prozent je Sekunde, ohne Pumpe) */
   lastInflow = 0;
+  /** 5.0a-2: Fassungsvermögen der Bilge (Liter) und Zufluss eines frischen Lecks (L/s) – ohne Klasse die Fregatte */
+  volumeL = H.volumeL[3];
+  leakLps = H.leakLps[3];
 
   constructor(n: number, planks = H.planksStart) {
     this.n = Math.max(0, Math.min(BREACH_SLOTS, n | 0));
     this.planks = planks;
   }
+
+  /** 5.0a-2: Bilge-Maße der Klasse (Index 0 Schaluppe … 6 Leviathan); der Wasserstand in Prozent bleibt */
+  setVolume(tier: number) {
+    const i = Math.max(0, Math.min(H.volumeL.length - 1, Math.round(tier) || 0));
+    this.volumeL = H.volumeL[i];
+    this.leakLps = H.leakLps[i];
+  }
+
+  /** Wasser an Bord (Liter) */
+  get waterL(): number { return (this.bilge / 100) * this.volumeL; }
 
   /** Andere Klasse (Werft): Sockelzahl neu, Lecks und Flickbretter weg (die Bilge und die Planken bleiben) */
   setSlots(n: number) {
@@ -122,7 +135,7 @@ export class HullDamage {
     return was === 0 ? 'open' : 'widen';
   }
 
-  /** Zufluss (Prozent je Sekunde) ohne Pumpe */
+  /** Zufluss (Prozent je Sekunde) ohne Pumpe: Liter je Sekunde aller offenen Lecks (linear gestapelt) über dem Fassungsvermögen */
   inflow(env: BilgeEnv): number {
     if (env.frozen) return 0;
     let sum = 0, cnt = 0;
@@ -136,7 +149,7 @@ export class HullDamage {
     if (!cnt) return 0;
     const sea = 1 + H.seaK * Math.max(0, Math.min(1, env.sea));
     const draft = 1 + H.draftK * (this.bilge / 100);
-    return (sum / Math.pow(cnt, H.stackRoot)) * sea * draft;
+    return ((sum * this.leakLps) / this.volumeL) * 100 * sea * draft;
   }
 
   /** Ein fester Schritt der Bilge (60 Hz) */
@@ -181,6 +194,11 @@ export class HullDamage {
     const a = Math.max(0, Math.min(this.bilge, amount));
     this.bilge -= a;
     return a;
+  }
+
+  /** 5.0a-2: `liters` Liter hinaus (Spieler-Zyklus, Crew-Eimer über die Reling); liefert die tatsächlich entfernten Liter */
+  bailLiters(liters: number): number {
+    return (this.bail((Math.max(0, liters) / this.volumeL) * 100) / 100) * this.volumeL;
   }
 
   /** Planken aus der Kiste in eine Hand (höchstens `handMax`); liefert die Zahl */

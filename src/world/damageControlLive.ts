@@ -20,6 +20,7 @@ import type { PlayerFoot } from '../entities/player/playerFoot';
 import type { Ship } from '../entities/ship/ship';
 import { bilgeSurfaceAt } from '../entities/ship/testHull';
 import { ShipDamageControlAPI as API } from '../naval/damageControl';
+import { crewSplash } from '../crew/crewSound';
 import { breachesBySeverity, emptyDamageNet, type BreachHit, type PlankHand } from '../naval/hullDamage';
 import { damagePacketDue, type ShipDamageNet } from '../net/mmoProtocol';
 import type { DebrisSystem } from './debris';
@@ -101,6 +102,9 @@ export const HAMMER_BEATS: readonly number[] = [0, 4, 6, 8];
 /** Schlag im Clip `Hammering` (2,67 s): tiefster Punkt der rechten Hand bei 10 % und 60 % der Cliplänge – zwei Schläge je Durchlauf (gemessen 4.9.8c-4) */
 export const HAMMER_CLIP = { name: 'Hammering', at: 0.1, per: 2 };
 const BUCKET_KEEP = 4;
+/** 5.0a-2: Eimer-Zyklus – Schöpfen bis zu diesem Anteil, Ausgießen ab diesem Anteil; Lenzen ab so vielen Litern */
+const BAIL_SCOOP = 0.45, BAIL_POUR = 0.68, BAIL_MIN_L = 1;
+const fmtL = (l: number) => `${l.toLocaleString('de-DE')} L`;
 /** Mitte des Eimers unter dem Bügel (m, Modellraum) */
 const BUCKET_MID = -0.37;
 /** Eimer-Rand unter dem Bügel und Lippe der Öffnung (Ausguss des Wasserbogens) */
@@ -241,7 +245,7 @@ export class DamageControlLive {
   /** Eimer: 0 keiner, 1 leer in der Hand, 2 voll */
   bucket: 0 | 1 | 2 = 0;
   /** Zähler für Prüfungen */
-  readonly stats = { breaches: 0, repaired: 0, pumped: 0, bailed: 0, scoops: 0, dumps: 0, crates: 0, jets: 0, sent: 0, applied: 0, groans: 0, nails: 0 };
+  readonly stats = { breaches: 0, repaired: 0, pumped: 0, bailed: 0, scoops: 0, dumps: 0, crates: 0, jets: 0, sent: 0, applied: 0, groans: 0, nails: 0, cycles: 0, bailedL: 0 };
 
   private readonly jets: JetMesh;
   private readonly scupper: JetMesh;
@@ -365,41 +369,31 @@ export class DamageControlLive {
       if (r.state === 'noPlanks') { this.finishRepair(false); this.host.message('Keine Planken mehr in der Hand – hol neue aus der Kiste.'); return null; }
       return `Flicken … ${Math.round(r.progress * 100)} %`;
     }
-    if (this.task === 'pump') {
-      if (!down) { this.stopPump(); return null; }
-      const got = API.applyPumpTick(s, dt);
-      this.stats.pumped += got;
-      this.pumpFlow = got > 0 ? 1 : 0;
-      this.progress = 1 - d.bilge / 100;
-      return d.bilge > 0.05 ? `Pumpen … Bilge ${Math.round(d.bilge)} %` : 'Pumpen … die Bilge ist leer';
-    }
-    if (this.task === 'scoop') {
+    // 5.0a-2: Lenz-Zyklus – Drücken startet genau einen Zyklus, Halten reiht den nächsten an; ein Druck mitten im Zyklus zählt nicht
+    if (this.task === 'pump' || this.task === 'scoop' || this.task === 'dump') {
+      const pump = this.task === 'pump';
+      const cyc = pump ? H.pumpCycleS : H.bucketCycleS;
       this.taskT += dt;
-      this.progress = clamp01(this.taskT / H.scoopS);
-      if (this.taskT >= H.scoopS) {
-        this.task = 'none'; this.progress = 0; f.work = null;
-        this.bucket = 2; this.bucketT = 0; this.stats.scoops++;
-        this.playAt('ship.bucket', f.x, f.y + 0.3, f.z, 0.8, 1, true);
+      this.progress = clamp01(this.taskT / cyc);
+      if (!pump) {
+        // Eimer: Schöpfen bis 45 %, dann Ausgießen in die Lenzrinne an der Bordwand
+        if (this.task === 'scoop' && this.taskT >= cyc * BAIL_SCOOP) {
+          this.task = 'dump'; this.bucket = 2; this.dumped = false; this.pourRail = false;
+          f.work = 'throw';
+          this.playAt('ship.bucket', f.x, f.y + 0.3, f.z, 0.75, 1, true);
+        }
+        if (this.task === 'dump' && !this.dumped && this.taskT >= cyc * BAIL_POUR) { this.dumped = true; this.pourFx(s, f); }
+      } else this.pumpFlow = d.bilge > 0 ? 1 : 0;
+      if (this.taskT + 1e-9 >= cyc) {
+        const got = API.applyBailLiters(s, H.cycleL);
+        this.stats.cycles++; this.stats.bailedL += got;
+        if (pump) this.stats.pumped++; else this.stats.dumps++;
+        this.cycleSplash(s, f, pump, got);
+        if (down && d.waterL >= BAIL_MIN_L) { this.startCycle(s, f, pump, pump ? this.pumpIdx : -1); }
+        else { this.endCycle(); return null; }
       }
-      return 'Wasser schöpfen …';
-    }
-    if (this.task === 'dump') {
-      this.taskT += dt;
-      this.progress = clamp01(this.taskT / H.dumpS);
-      if (!this.dumped && this.taskT >= H.dumpS * 0.45) { this.dumped = true; this.pour(s, f); }
-      if (this.taskT >= H.dumpS) { this.task = 'none'; this.progress = 0; f.work = null; this.bucket = 1; this.bucketT = 0; }
-      return 'Ausgießen …';
-    }
-
-    // Eimer voll: Reling oder Gräting
-    if (this.bucket === 2) {
-      const grate = !!lay && !lower && Math.abs(lp.x) < lay.lower.grating.hx + 0.2 && lp.z > lay.lower.grating.z0 - 0.2 && lp.z < lay.lower.grating.z1 + 0.2 && lp.y > s.model.deckY - 0.5;
-      const rail = !lower && this.host.railDistance(f.x, f.z) < 1.0;
-      if (rail || grate) {
-        if (pressed) this.startDump(f, rail);
-        return rail ? 'Eimer über Bord ausgießen' : 'Eimer durch die Gräting ausgießen';
-      }
-      return null;
+      const left = Math.max(0, Math.round(d.waterL));
+      return `${pump ? 'Pumpen' : 'Wasser schöpfen'} … ${fmtL(left)} an Bord`;
     }
 
     // Plankenkiste
@@ -419,43 +413,45 @@ export class DamageControlLive {
       return `Planken nehmen (${this.hand.planks}/${H.handMax} · Kiste ${Math.round(d.planks)})`;
     }
 
-    // Leck in Reichweite
+    // Leck in Reichweite (mit Planken in der Hand geht Flicken vor; ohne Planken darf man daneben lenzen)
     const sock = this.breachNear(s, lp, lower, lay);
+    let plankHint: string | null = null;
     if (sock >= 0) {
       const lv = d.levels[sock];
       const cost = H.plankCost[lv];
-      if (this.hand.planks < cost) {
-        if (pressed) this.host.message(d.planks > 0 ? 'Keine Planken in der Hand – hol sie aus der Plankenkiste im Unterdeck.' : 'Keine Planken mehr an Bord!');
-        return `Leck (Stufe ${lv}) – Planken holen`;
+      if (this.hand.planks >= cost) {
+        if (down) { this.startRepair(s, f, sock); return 'Flicken …'; }
+        return `Leck flicken (Stufe ${lv}, halten)`;
       }
-      if (down) { this.startRepair(s, f, sock); return 'Flicken …'; }
-      return `Leck flicken (Stufe ${lv}, halten)`;
+      plankHint = `Leck (Stufe ${lv}) – Planken holen`;
     }
 
-    // Lenzpumpen (4.9.8c-5: 0 – 2 je Klasse; ohne Pumpe lenzt man mit Eimern)
-    for (let i = 0; i < pts.pumps.length; i++) {
-      const pp = pts.pumps[i];
-      if (!this.near(lp, pp.x, pp.y, pp.z, REACH_PUMP, pp.zone, lay)) continue;
-      if (down) { this.startPump(s, f, i); return 'Pumpen …'; }
-      return `Lenzpumpe (halten) · Bilge ${Math.round(d.bilge)} %`;
+    // 5.0a-2: Lenzen mit [E] – an jeder Pumpe 100 L je 1,5 s, überall im stehenden Bilgewasser des Unterdecks 100 L je 1,8 s (Eimer)
+    const water = d.waterL >= BAIL_MIN_L;
+    if (water) {
+      for (let i = 0; i < pts.pumps.length; i++) {
+        const pp = pts.pumps[i];
+        if (!this.near(lp, pp.x, pp.y, pp.z, REACH_PUMP, pp.zone, lay)) continue;
+        if (pressed || down) { this.startCycle(s, f, true, i); return 'Pumpen …'; }
+        return `Pumpen / Wasser schöpfen · ${fmtL(Math.round(d.waterL))} an Bord`;
+      }
+      const p0 = pts.pump;
+      if (lower || (!lay && !!p0 && Math.hypot(lp.x - p0.x, lp.z - p0.z) < 2.6)) {
+        if (pressed || down) { this.startCycle(s, f, false, -1); return 'Wasser schöpfen …'; }
+        return `Wasser schöpfen · ${fmtL(Math.round(d.waterL))} an Bord`;
+      }
     }
-
-    // Bilgewasser schöpfen: im Unterdeck (Gold-Master) bzw. an der Pumpe (ohne Unterdeck)
-    const p0 = pts.pump;
-    const canScoop = d.bilge >= H.bailFrom && (lower || (!lay && !!p0 && Math.hypot(lp.x - p0.x, lp.z - p0.z) < 2.6));
-    if (canScoop) {
-      if (pressed) this.startScoop(f);
-      return 'Wasser schöpfen (Eimer)';
+    if (plankHint) {
+      if (pressed) this.host.message(d.planks > 0 ? 'Keine Planken in der Hand – hol sie aus der Plankenkiste im Unterdeck.' : 'Keine Planken mehr an Bord!');
+      return plankHint;
     }
     return null;
   }
 
   /** Arbeit sofort beenden (Deck verlassen, Steuer, Untergang, Teleport): Fortschritt verfällt, Werkzeug weg */
   cancel() {
-    const f = this.host.foot();
     if (this.task === 'repair') this.finishRepair(false);
-    else if (this.task === 'pump') this.stopPump();
-    else if (this.task !== 'none') { this.task = 'none'; this.progress = 0; if (f) f.work = null; }
+    else if (this.task !== 'none') this.endCycle();
     if (this.bucket) this.bucket = 0;
     this.dropTools();
   }
@@ -627,48 +623,57 @@ export class DamageControlLive {
     this.stats.nails++;
   }
 
-  private startPump(s: Ship, f: PlayerFoot, i: number) {
-    this.task = 'pump'; this.progress = 0; this.bucket = 0;
-    this.pumpIdx = i;
-    const p = s.damagePoints.pumps[i];
-    this.faceLocal(s, f, p.pivot[0], p.pivot[2]);
-    f.work = 'work';
-    f.toolHeld = false;
-    this.dropTools();
+  /** 5.0a-2: einen Lenz-Zyklus beginnen (Pumpe `i` oder Eimer im Bilgewasser) */
+  private startCycle(s: Ship, f: PlayerFoot, pump: boolean, i: number) {
+    this.taskT = 0; this.progress = 0; this.dumped = false;
+    if (pump) {
+      this.task = 'pump'; this.bucket = 0; this.pumpIdx = Math.max(0, i);
+      const p = s.damagePoints.pumps[this.pumpIdx];
+      if (p) this.faceLocal(s, f, p.pivot[0], p.pivot[2]);
+      f.work = 'work';
+      f.toolHeld = false;
+      this.dropTools();
+    } else {
+      this.task = 'scoop'; this.bucket = 1;
+      // zur nächsten Bordwand drehen: dort läuft die Lenzrinne
+      const lp = this.toLocal(s, f.x, f.y, f.z);
+      this.faceLocal(s, f, lp.x + Math.sign(lp.x || 1) * 2, lp.z);
+      f.work = 'pickup';
+      this.playAt('ship.bucket', f.x, f.y + 0.2, f.z, 0.55, 0.9, true);
+    }
   }
 
-  private stopPump() {
+  /** Fortschritt des Ausgießens im Eimer-Zyklus (0 … 1) */
+  private pourT(): number { return clamp01((this.progress - BAIL_SCOOP) / (1 - BAIL_SCOOP)); }
+
+  /** Zyklus beenden (losgelassen, Bilge leer, Deck verlassen) */
+  private endCycle() {
     const f = this.host.foot();
-    this.task = 'none'; this.progress = 0; this.pumpFlow = 0;
+    this.task = 'none'; this.progress = 0; this.taskT = 0; this.pumpFlow = 0; this.bucket = 0;
     if (f) f.work = null;
   }
 
-  private startScoop(f: PlayerFoot) {
-    this.task = 'scoop'; this.taskT = 0; this.progress = 0;
-    this.bucket = 1;
-    f.work = 'pickup';
-    this.playAt('ship.bucket', f.x, f.y + 0.2, f.z, 0.6, 0.9, true);
-  }
-
-  private startDump(f: PlayerFoot, rail: boolean) {
-    const s = this.host.ship();
-    this.task = 'dump'; this.taskT = 0; this.progress = 0; this.dumped = false; this.pourRail = rail;
-    if (rail) {
-      // zur Reling drehen: nach außen (Seite der Figur im Schiffsraum)
-      const lp = this.toLocal(s, f.x, f.y, f.z);
-      this.faceLocal(s, f, lp.x + Math.sign(lp.x || 1) * 2, lp.z);
-    }
-    f.work = 'throw';
-  }
-
-  /** Ausgießen: −10 % Bilge, Schwall über Bord bzw. durch die Gräting */
-  private pour(s: Ship, f: PlayerFoot) {
-    const got = API.applyBailAmount(s, H.bucket);
-    this.stats.bailed += got; this.stats.dumps++;
+  /** Eimer ausgießen (sichtbar): der Schwall läuft in die Lenzrinne an der Bordwand */
+  private pourFx(_s: Ship, f: PlayerFoot) {
     const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
-    const x = f.x + fx * 0.7, z = f.z + fz * 0.7, y = f.y + 1.1;
-    this.playAt('ship.bucket', x, y, z, 0.9, 1.1, true);
-    bank.play('s.splash', { at: { x: x + fx * 1.5, y: this.host.heightAt(x, z), z: z + fz * 1.5 }, vol: 0.55, prio: 2 });
+    this.playAt('ship.bucket', f.x + fx * 0.7, f.y + 1.0, f.z + fz * 0.7, 0.85, 1.1, true);
+  }
+
+  /** Ende eines Zyklus: −100 L sind draußen – Platsch an der Bordwand bzw. am Speigatt, prozeduraler Platsch-Klang */
+  private cycleSplash(s: Ship, f: PlayerFoot, pump: boolean, liters: number) {
+    if (liters <= 0) return;
+    const m = s.model.group.matrixWorld;
+    const pp = pump ? (s.damagePoints.pumps[this.pumpIdx] ?? s.damagePoints.pump) : null;
+    if (pp) _w.set(pp.scupper[0], pp.scupper[1], pp.scupper[2]).applyMatrix4(m);
+    else {
+      // Lenzrinne: außen an der Bordwand neben der Figur
+      const lp = this.toLocal(s, f.x, f.y, f.z);
+      _w.set(Math.sign(lp.x || 1) * (s.cls.W * 0.5 + 0.2), s.model.deckY - 0.4, lp.z).applyMatrix4(m);
+    }
+    const sea = this.host.heightAt(_w.x, _w.z);
+    this.host.spray.emit(10, _w.x, sea + 0.1, _w.z, eo(1.6, 1.5, 0.7, SEA_FOAM, 0.55, 0.45));
+    const cam = this.host.camera();
+    crewSplash(0.42 / (1 + _w.distanceTo(cam) / 12), 0.9);
   }
 
   private playAt(id: string, x: number, y: number, z: number, vol: number, rate: number, inside: boolean) {
@@ -759,15 +764,15 @@ export class DamageControlLive {
     if (tool === this.bucketObj) {
       // Der Eimer hängt senkrecht am Bügel (gegen die Drehung der Hand), 9 cm neben dem Bein. Beim Ausgießen kippt er um seine Mitte
       // nach vorn (Öffnung voraus, der Boden schwenkt nie in den Körper) und rückt dabei 25 cm vor und 18 cm hoch.
-      const k = this.task === 'dump' ? Math.sin(clamp01(this.progress * 1.25) * Math.PI * 0.5) : 0;
-      const tip = this.task === 'dump' ? k * 1.75 : this.task === 'scoop' ? 0.55 * Math.sin(this.progress * Math.PI) : 0;
+      const k = this.task === 'dump' ? Math.sin(clamp01(this.pourT() * 1.25) * Math.PI * 0.5) : 0;
+      const tip = this.task === 'dump' ? k * 1.75 : this.task === 'scoop' ? 0.55 * Math.sin(clamp01(this.progress / BAIL_SCOOP) * Math.PI) : 0;
       const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
       _q2.setFromAxisAngle(_axisY, f.yaw).multiply(_qTip.setFromAxisAngle(_axisX, tip));
       _t.set(0, BUCKET_MID, 0).applyQuaternion(_q2);
       _w.set(-fz * 0.09 + fx * 0.25 * k, BUCKET_MID + 0.18 * k, fx * 0.09 + fz * 0.25 * k).sub(_t);
       tool.quaternion.copy(_qInv).multiply(_q2);
       tool.position.copy(_w).applyQuaternion(_qInv).multiplyScalar(1 / sc);
-      if (this.water) this.water.visible = this.bucket === 2 && (this.task !== 'dump' || this.progress < 0.45);
+      if (this.water) this.water.visible = this.bucket === 2 && (this.task !== 'dump' || this.pourT() < 0.45);
     } else {
       // Hammer: Stiel entlang +Y wie eine Klinge, Ursprung im Griff
       tool.position.set(0, 0, 0);
@@ -833,7 +838,8 @@ export class DamageControlLive {
     }
     // Eimer ausgießen: ein kurzer Wasserbogen aus der Eimeröffnung (Strahl-Netz der Lecks: kein neues Programm), Schaum nur am Aufschlag
     const pail = this.bucketObj;
-    if (this.task === 'dump' && this.progress > 0.4 && this.progress < 0.96 && lay && pail?.userData.held) {
+    const pt = this.pourT();
+    if (this.task === 'dump' && pt > 0.4 && pt < 0.96 && lay && pail?.userData.held) {
       const f = this.host.foot();
       if (f) {
         const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
@@ -846,7 +852,7 @@ export class DamageControlLive {
         const px = lp.x, py = lp.y, pz = lp.z;
         _n.set(fx, 0, fz).transformDirection(_inv);
         const hl = Math.hypot(_n.x, _n.z) || 1;
-        const swell = clamp01(1 - Math.abs(this.progress - 0.64) / 0.32);
+        const swell = clamp01(1 - Math.abs(pt - 0.64) / 0.32);
         parabola(px, py, pz, _n.x / hl, _n.z / hl, 0.9 + 0.6 * swell, 0.15, endY);
         if (J.tube(0.03 + 0.035 * swell, 0.7, 9.1) && Math.random() < frameDt * 12) {
           const m = s.model.group.matrixWorld;
@@ -864,7 +870,8 @@ export class DamageControlLive {
     const gm = s.model.gm;
     const pumping = this.task === 'pump';
     const lever = gm?.pumpLevers[this.pumpIdx] ?? gm?.pumpLever ?? null;
-    if (pumping) this.pumpPhase += frameDt * Math.PI * 2 * 0.85;
+    // 5.0a-2: ein Schwengel-Hub je Zyklus (1,5 s)
+    if (pumping) this.pumpPhase += (frameDt * Math.PI * 2) / H.pumpCycleS;
     const want = pumping ? 0.36 * Math.sin(this.pumpPhase) : 0;
     const before = this.pumpAngle;
     this.pumpAngle += (want - this.pumpAngle) * Math.min(1, frameDt * (pumping ? 20 : 4));

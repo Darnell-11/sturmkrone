@@ -1,4 +1,5 @@
-// Etappe 5.0a · Crew-Revolution: Spiel-Seite der Crew (Takt, Wirkung aufs Schiff, Verwundungen aus Rumpfschaden, Befehle F1 – F4, Taverne)
+// Etappe 5.0a · Crew-Revolution: Spiel-Seite der Crew (Takt, Wirkung aufs Schiff, Verwundungen aus Rumpfschaden, Stationen F1 – F5, Taverne)
+// 5.0a-2: statt eines globalen Befehls ein Besetzungsplan Mann für Mann (`crewStations.ts`), Start mit „Ausgeglichen“ nach Laden und Schiffswechsel.
 //
 // Rein von three.js: die Figuren an Deck zeichnet `CrewDeck` (`crewDeck.ts`), das Fenster `ui/crewScreens.ts`. Alles, was gespeichert wird, steht im
 // `CrewRoster` (`SaveData.roster`); Regeln und Zahlen in `crewRules.ts`/`crewData.ts`. Der Host liefert Gold, Klasse, Spieler an Bord und Preise.
@@ -9,8 +10,12 @@ import {
   openSlots, postedOfficers, postsOf, pull, renewAll, renewCost, renewable, rumRound, rumRoundCost, sailorHealCost, sailorSlotsOf, silverCost,
   stepCrew, woundOfficer, woundSailor, woundedSailors, type Banner, type CrewEffects, type CrewTick, type PullResult, type ShopItem,
 } from './crewRules';
-import { CREW_ECON, CREW_ORDERS, MORALE, type CrewOrder } from './crewData';
+import { CREW_ECON, CREW_ORDERS, MORALE, ROLE_INFO, type CrewOrder } from './crewData';
 import { officerDef } from './crewOfficers';
+import {
+  addOne, allHands, clampPlan, CREW_PRESETS, emptyPlan, emptyStationFx, freeHands, presetPlan, removeOne, STATION_CAP, STATION_OFFICER, stationEffects,
+  stationOpt, STATIONS, type CrewPreset, type StationPlan,
+} from './crewStations';
 import type { CrewRoster, Officer, Sailor } from './crewTypes';
 
 /** Was die Crew vom Spiel braucht */
@@ -33,27 +38,44 @@ export interface CrewHost {
   ship(): {
     hull: number; maxHull: number; alive: boolean; sinking: number;
     crewReloadK: number; crewSpeedK: number; crewUpwind: number; stormSailK: number; moraleK: number;
+    /** 5.0a-2: Wirkung der Stationen (fehlen bei Attrappen in Tests) */
+    crewSailSetK?: number; crewTurnK?: number; crewSpreadK?: number; crewHullShare?: number; crewSailShare?: number; crewWear?: boolean;
   };
   toast(text: string, s?: number): void;
 }
 
-/** Ereignis an das Deckleben (Jubel, Ruf, Verwundung, Befehl) */
+/** Ereignis an das Deckleben (Jubel, Ruf, Verwundung, Stationswechsel) */
 export type CrewEvent = 'cheer' | 'order' | 'wound' | 'fallen' | 'salvo';
+
+/** Eine Station auf der Befehlsleiste (wiederverwendet) */
+export interface StationView { id: CrewOrder; n: number; opt: number; share: number; officer: string; tip: string }
+
+const pct = (x: number) => `${Math.round(x * 100)} %`;
 
 const TICK = 0.5;
 const WOUND_STEP = 0.08;
 
 export class CrewCommand {
-  /** aktiver Befehl (F1 – F4), null = freie Wache */
-  order: CrewOrder | null = null;
+  /** 5.0a-2: Matrosen je Station F1 – F5 (der Rest hat Freiwache); nicht im Spielstand */
+  readonly plan: StationPlan = emptyPlan();
+  /** Voreinstellung, die den Plan bestimmt, bis jemand Hand anlegt (folgt dann der Matrosenzahl); null = von Hand */
+  auto: CrewPreset | null = 'ausgeglichen';
+  /** zuletzt gewählte Voreinstellung (Befehlsrad) */
+  preset: CrewPreset | null = 'ausgeglichen';
+  /** Wirkung der Stationen */
+  readonly stFx = emptyStationFx();
+  /** Stationswechsel seit dem letzten Abholen (Deck: Pfiff und neue Wege) */
+  planSeq = 0;
   /** zuletzt berechnete Wirkung */
   readonly fx: CrewEffects = emptyEffects();
+  private autoN = -1;
+  private readonly views: StationView[] = STATIONS.map((id) => ({ id, n: 0, opt: 1, share: 0, officer: '', tip: '' }));
   /** Besetzung an Deck (für `CrewDeck`) */
   readonly crew = { officers: [] as { o: Officer; post: number }[], sailors: [] as Sailor[], players: 1, size: 4 };
   /** Ereignisse seit dem letzten Abholen (Deckleben) */
   readonly events: CrewEvent[] = [];
   /** Zähler, die Tests und die Prüfrunde lesen */
-  readonly stats = { ticks: 0, wounds: 0, fallen: 0, salvos: 0, overcharged: 0, pulls: 0 };
+  readonly stats = { ticks: 0, wounds: 0, fallen: 0, salvos: 0, overcharged: 0, pulls: 0, stationOps: 0, presets: 0 };
   private acc = 0;
   private lastHull = -1;
   private lossAcc = 0;
@@ -100,7 +122,17 @@ export class CrewCommand {
       this.watchHull();
     } else r.lastT = t;
     const players = Math.max(1, Math.min(8, h.playersAboard()));
-    const e = crewEffects(r, tier, t, players, this.order, this.fx);
+    const e = crewEffects(r, tier, t, players, null, this.fx);
+    this.fillManning(r, tier, t, players);
+    // Besetzungsplan an die Matrosen an Deck anpassen; solange eine Voreinstellung gilt, folgt sie der Zahl (Anheuern, Verwundete)
+    const hands = this.crew.sailors.length;
+    if (this.auto && hands !== this.autoN) { presetPlan(this.auto, hands, this.plan); this.autoN = hands; this.planSeq++; }
+    else if (clampPlan(this.plan, hands)) this.planSeq++;
+    const sf = stationEffects(this.plan, tier, this.stFx);
+    e.reloadK *= sf.reloadK;
+    e.speedK *= sf.speedK;
+    e.boardLossK *= sf.boardLossK;
+    e.repairK *= 1 + 0.35 * sf.schaden;
     if (this.buffs.speed > 0) e.speedK *= 1.1;
     if (this.buffs.upwind > 0) e.upwind = Math.max(e.upwind, 0.35);
     if (this.buffs.guard > 0) e.boardLossK *= 0.5;
@@ -109,9 +141,14 @@ export class CrewCommand {
     sh.crewSpeedK = e.speedK;
     sh.crewUpwind = e.upwind;
     sh.stormSailK = e.stormK;
+    sh.crewSailSetK = sf.sailSetK;
+    sh.crewTurnK = sf.turnK;
+    sh.crewSpreadK = sf.spreadK;
+    sh.crewHullShare = sf.schaden;
+    sh.crewSailShare = sf.segel;
+    sh.crewWear = !h.dormant();
     // die Moral wirkt schon über `reloadK` (Faktor der Moralstufe) – der alte Unterhalts-Faktor bleibt neutral
     sh.moraleK = 1;
-    this.fillManning(r, tier, t, players);
   }
 
   /** Wer steht an Deck: Vorrang Spieler > Offiziere > Matrosen (Verdrängung) */
@@ -159,14 +196,76 @@ export class CrewCommand {
     return 'officer';
   }
 
-  /** F1 – F4: Befehl setzen; derselbe Befehl noch einmal = freie Wache */
-  setOrder(o: CrewOrder | null) {
-    this.order = o === this.order ? null : o;
+  /**
+   * F1 – F5 Mann für Mann: `add` = +1 (aus der Freiwache, sonst von der meistbesetzten anderen Station), `remove` = −1 in die Freiwache,
+   * `all` = „Alle Mann!“. Liefert false, wenn sich nichts ändert (keine Matrosen, Station leer).
+   */
+  station(st: CrewOrder, action: 'add' | 'remove' | 'all'): boolean {
+    if (!this.roster) return false;
+    const hands = this.crew.sailors.length, p = this.plan, label = CREW_ORDERS.find((x) => x.id === st)!.label;
+    let msg = '';
+    if (action === 'add') {
+      const from = addOne(p, st, hands);
+      if (!from) { this.host.toast(hands ? `${label}: alle ${hands} Matrosen stehen schon hier.` : 'Keine Matrosen an Bord – in der Taverne anheuern.', 2.5); return false; }
+      msg = `${label} · ${p[st]}${from === 'frei' ? '' : ` (von ${CREW_ORDERS.find((x) => x.id === from)!.short})`}`;
+    } else if (action === 'remove') {
+      if (!removeOne(p, st)) return false;
+      msg = `${label} · ${p[st]} · Freiwache ${freeHands(p, hands)}`;
+    } else {
+      if (!hands) { this.host.toast('Keine Matrosen an Bord – in der Taverne anheuern.', 2.5); return false; }
+      allHands(p, st, hands);
+      msg = `Alle Mann: ${label} · ${hands}`;
+    }
+    this.auto = null; this.preset = null;
+    this.stats.stationOps++;
+    this.planSeq++;
     this.events.push('order');
     this.refresh();
-    const d = CREW_ORDERS.find((x) => x.id === this.order);
-    this.host.toast(d ? `Befehl: ${d.label}` : 'Befehl aufgehoben: freie Wache', 2.5);
+    this.host.toast(msg, 2);
+    return true;
   }
+
+  /** Befehlsrad: Voreinstellung (Ausgeglichen, Gefecht, Sturm / Notfall, Alle frei) */
+  applyPreset(id: CrewPreset) {
+    if (!this.roster) return;
+    this.auto = id; this.preset = id; this.autoN = -1;
+    this.stats.presets++;
+    this.events.push('order');
+    this.refresh();
+    this.host.toast(`Besetzung: ${CREW_PRESETS.find((x) => x.id === id)!.label}`, 2.5);
+  }
+
+  /** Anzeige je Station (Leiste F1 – F5): Matrosen, Sollstärke, Anteil, zuständiger Offizier (Goldmarke) und Hinweis mit den Prozenten */
+  stationViews(): readonly StationView[] {
+    const r = this.roster, tier = this.host.tier(), f = this.stFx, e = this.fx, C = STATION_CAP;
+    for (const v of this.views) {
+      const st = v.id;
+      v.n = this.plan[st]; v.opt = stationOpt(st, tier); v.share = f[st]; v.officer = '';
+      const role = STATION_OFFICER[st];
+      for (const { o } of this.crew.officers) {
+        const d = officerDef(o.def);
+        if (d && d.role === role) { v.officer = d.name; break; }
+      }
+      const s = f[st];
+      const head = `${CREW_ORDERS.find((x) => x.id === st)!.label}: ${v.n} Matrosen (Soll ${v.opt}, Anteil ${pct(s)})`;
+      let body = '';
+      if (st === 'feuer') body = `+${pct(C.feuer.reload * s)} Nachladen, +${pct(C.feuer.precision * s)} Präzision`;
+      else if (st === 'segel') body = `+${pct(C.segel.sailSet * s)} Segel setzen, +${pct(C.segel.turn * s)} Wenden, +${pct(C.segel.speed * s)} Fahrt, Tuch flicken bis 0,8 %/min`;
+      else if (st === 'schaden') body = `Lecks flicken, ohne Lecks Rumpf ausbessern bis ${(0.6 * s).toFixed(2).replace('.', ',')} %/min`;
+      else if (st === 'eimer') body = 'Eimerkette: je Wurf 100 L über Bord';
+      else body = `−${pct(C.entern.boardLoss * s)} Enterverluste`;
+      const off = !v.officer ? '' : st === 'feuer' ? ` · ${ROLE_INFO.kanonier.label} ${v.officer}: +${pct(e.offReload)} Nachladen`
+        : st === 'segel' ? ` · ${ROLE_INFO.navigator.label} ${v.officer}: +${pct(e.offSpeed)} Fahrt`
+        : st === 'entern' ? ` · ${ROLE_INFO.enterer.label} ${v.officer}: −${pct(e.offBoard)} Verluste`
+        : ` · ${ROLE_INFO.zimmermann.label} ${v.officer}: +${pct(e.offRepair)} Flicktempo`;
+      v.tip = `${head} → ${body}${off}`;
+    }
+    void r;
+    return this.views;
+  }
+
+  /** Matrosen in der Freiwache */
+  freeHands(): number { return freeHands(this.plan, this.crew.sailors.length); }
 
   /** Breitseite des Spielers: Faktor auf den Schaden (Eisenbart überlädt jede dritte) */
   salvoK(): number {
@@ -344,7 +443,8 @@ export class CrewCommand {
   adopt(raw: unknown, seed: number): CrewRoster {
     const h = this.host;
     const r = cleanRoster(raw, h.tier(), h.now(), seed);
-    this.lastHull = -1; this.lossAcc = 0; this.order = null;
+    this.lastHull = -1; this.lossAcc = 0;
+    this.auto = 'ausgeglichen'; this.preset = 'ausgeglichen'; this.autoN = -1;
     return r;
   }
 
@@ -354,6 +454,8 @@ export class CrewCommand {
     if (!r) return;
     autoPost(r, this.host.tier());
     this.lastHull = -1;
+    // neues Schiff: wieder „Ausgeglichen“
+    this.auto = 'ausgeglichen'; this.preset = 'ausgeglichen'; this.autoN = -1;
     this.refresh();
   }
 }

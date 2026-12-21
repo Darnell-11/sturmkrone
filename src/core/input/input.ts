@@ -19,6 +19,11 @@ function deadzone(x: number, y: number): Vec2 {
  * Sammelt Tastatur, Maus, Touch und Gamepad und übersetzt alles in Aktionen.
  * Ablauf pro Logikschritt: poll() (jeder Frame) → beginStep() → Abfragen mit down()/pressed()/move().
  */
+/** 5.0a-2: Funktionstasten, die im Spiel nie den Browser erreichen (F11 Vollbild und F12 Entwicklerwerkzeuge bleiben frei) */
+const FKEY_RE = /^F(?:[1-9]|10)$/;
+/** Stations-Tasten der Crew (F1 – F5): Umschalt + Taste = −1 Matrose */
+export const CREW_STATION_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(['crewFire', 'crewRepair', 'crewBail', 'crewSails', 'crewBoard']);
+
 export class Input {
   lastDevice: InputDevice = 'keyboard';
   padConnected = false;
@@ -38,6 +43,9 @@ export class Input {
   private padHeld = new Set<ActionId>();
   private pressCount = new Map<ActionId, number>();
   private pressedNow = new Set<ActionId>();
+  /** 5.0a-2: Stations-Tasten F1 – F5, die mit Umschalt gedrückt wurden (−1 Matrose), gesammelt und je Logikschritt übergeben */
+  private shiftAcc = new Set<ActionId>();
+  private shiftNow = new Set<ActionId>();
   private touchStick: Vec2 = { x: 0, y: 0 };
   private padStick: Vec2 = { x: 0, y: 0 };
   private padLook: Vec2 = { x: 0, y: 0 };
@@ -218,9 +226,20 @@ export class Input {
       cb(e.shiftKey ? `Shift+${e.code}` : e.code);
       return;
     }
+    // 5.0a-2: F1 – F10 gehören im Spiel nur dem Spiel – auch Wiederholungen (F5 lud sonst die Seite neu, weil die Wiederholung vor dem Sperren ausstieg)
+    if (this.gameplayActive && FKEY_RE.test(e.code)) { e.preventDefault(); e.stopPropagation(); }
     if (e.repeat) return;
     if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !this.held.has(e.code)) this.shiftDownAt = performance.now();
     if (this.gameplayActive && this.keyMap.has(e.code)) e.preventDefault();
+    // 5.0a-2: Umschalt + Stations-Taste = −1 Matrose; das wartende Umschalt-Ausweichen verfällt (sonst sprang die Figur beim Loslassen)
+    if (e.shiftKey && !this.held.has(e.code)) {
+      const acts = this.keyMap.get(e.code);
+      if (acts?.some((a) => CREW_STATION_ACTIONS.has(a))) {
+        this.flushShift(false);
+        this.comboSeq++;
+        for (const a of acts) if (CREW_STATION_ACTIONS.has(a)) this.shiftAcc.add(a);
+      }
+    }
     // 4.7B: Umschalt + Taste mit eigener Belegung (Formen 6 – 10 auf Umschalt + 1 – 5): die Kombination gewinnt, das wartende Ausweichen verfällt
     if (e.shiftKey && !this.held.has(e.code)) {
       const combo = this.keyMap.get(`Shift+${e.code}`);
@@ -399,6 +418,10 @@ export class Input {
     this.pressedNow.clear();
     for (const [a, n] of this.pressCount) if (n > 0) this.pressedNow.add(a);
     this.pressCount.clear();
+    const sh = this.shiftNow;
+    this.shiftNow = this.shiftAcc;
+    this.shiftAcc = sh;
+    sh.clear();
     // Gangart-Flanken übergeben (zwei Listen im Wechsel, nichts Neues je Schritt)
     const gs = this.gaitStep;
     this.gaitStep = this.gaitAcc;
@@ -417,6 +440,8 @@ export class Input {
   flush() {
     this.pressCount.clear();
     this.pressedNow.clear();
+    this.shiftAcc.clear();
+    this.shiftNow.clear();
     this.gaitAcc.length = 0;
     this.gaitStep.length = 0;
     this.clickAcc.n = 0;
@@ -433,6 +458,9 @@ export class Input {
   }
 
   pressed(a: ActionId): boolean { return this.pressedNow.has(a); }
+
+  /** 5.0a-2: wurde die Stations-Taste in diesem Schritt mit Umschalt gedrückt (−1 Matrose)? */
+  pressedShift(a: ActionId): boolean { return this.shiftNow.has(a); }
 
   /** Bewegungsrichtung: x rechts, y vorwärts, Länge ≤ 1 */
   move(): Vec2 {

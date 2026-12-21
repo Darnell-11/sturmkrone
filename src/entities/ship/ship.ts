@@ -26,6 +26,7 @@ import {
   applyDamage, applyStorm, boardingStrength, SAIL_HP_PER_HULL, createShipSim, crewEffects, crewFrac, enterPhaseCheck, finishingBlow, sailFrac, sailPerformance,
   setCrewFrac, type BoardingStrength, startRepair, stepPassiveRepair, stepRepair, stepSailSet, type CrewEffects, type SailPerformance, type ShipSimState,
 } from '../../naval/shipSim';
+import { emptyWearOut, stepSeaWear, type SeaWearInput, type SeaWearOut } from '../../naval/seaWear';
 import { clamp01 } from '../../core/mathUtil';
 import { audio } from '../../audio/audio';
 import { maxYawRate, stepMotion, windSpeedK, type Motion, type MotionParams } from '../../naval/shipMotion';
@@ -190,6 +191,24 @@ export class Ship {
   crewSpeedK = 1;
   crewUpwind = 0;
   stormSailK = 1;
+  /**
+   * 5.0a-2: Mann-für-Mann-Stationen (F1 – F5, `crew/crewStations.ts`): Faktor auf das Setzen und Reffen des Tuchs (F4), auf das Drehtempo (F4),
+   * auf die Streuung der Breitseite (F1, < 1 = genauer); Besatzungs-Anteil 0 … 1 an F2/F4 für die Feld-Reparatur (`naval/seaWear.ts`).
+   */
+  crewSailSetK = 1;
+  crewTurnK = 1;
+  crewSpreadK = 1;
+  crewHullShare = 0;
+  crewSailShare = 0;
+  /** 5.0a-2: Verschleiß und Feld-Reparatur statt der alten passiven Reparatur (nur das eigene Schiff; setzt `CrewCommand`) */
+  crewWear = false;
+  /** 5.0a-2: was das Deckleben liest – Sturmstärke des letzten Schritts, gewünschte Segelfläche, Drehtempo, Schüsse je Seite (+x, −x) */
+  stormNow = 0;
+  sailWant = 0.55;
+  get turnRate(): number { return this.yawRate; }
+  readonly fireSeq = [0, 0];
+  readonly wear: SeaWearOut = emptyWearOut();
+  private readonly wearIn: SeaWearInput = { storm: 0, stormSailK: 1, moored: false, hullShare: 0, sailShare: 0, openLeaks: 0 };
   /** Vorläufig: das eigene Schiff nimmt keinen Schaden, solange die Spielfigur nicht am Steuer steht (Landgang, Raids, Entern) */
   unsinkable = false;
   /**
@@ -405,6 +424,8 @@ export class Ship {
     }
     this.damageSockets = sockets;
     this.damagePoints = damagePointsOf(this.cls);
+    // 5.0a-2: Bilge in Litern je Klasse (Schaluppe 1 000 … Leviathan 9 000 L)
+    this.hullDamage.setVolume(Math.max(0, SHIP_CLASSES.indexOf(this.cls)));
     this.hullDamage.resist = hullDamageResistance(this.evo.hullTier);
     this.breachView?.dispose();
     const c = this.cls, D = deckHeightOf(c), fn = hullFnsOf(c.id), gm = this.model.gm;
@@ -625,9 +646,19 @@ export class Ship {
     const perf = sailPerformance(this.sail, this.perf);
     const level = this.throttle ?? this.aiSail ?? [0, 0.55, 1][this.sailLevel];
     if (this.throttle !== null || this.aiSail !== null) this.sailLevel = level < 0.05 ? 0 : level < 0.75 ? 1 : 2;
+    fx.sailSetRate *= this.crewSailSetK;
     stepSailSet(sim, level, dt, fx);
-    stepPassiveRepair(sim, dt, fx);
-    if (env.storm) applyStorm(sim, dt, env.storm * Math.sqrt(Math.max(0, this.stormSailK)));
+    this.sailWant = level; this.stormNow = env.storm ?? 0;
+    if (this.crewWear) {
+      // 5.0a-2: Verschleiß auf See, Feld-Reparatur nach Besatzung an F2/F4, 15 s Gefechtssperre nach jedem Feindtreffer
+      const w = this.wearIn;
+      w.storm = env.storm ?? 0; w.stormSailK = Math.sqrt(Math.max(0, this.stormSailK)); w.moored = !!this.moored;
+      w.hullShare = this.crewHullShare; w.sailShare = this.crewSailShare; w.openLeaks = this.hullDamage.openCount();
+      stepSeaWear(sim, dt, w, this.wear);
+    } else {
+      stepPassiveRepair(sim, dt, fx);
+      if (env.storm) applyStorm(sim, dt, env.storm * Math.sqrt(Math.max(0, this.stormSailK)));
+    }
     this.tickRepair(dt);
     if (this.frozen > 0) { this.speed *= Math.pow(0.05, dt); return; }
     // Wind: Rückenwind schneller, Gegenwind etwas langsamer (Tempo wie in 1.0)
@@ -646,7 +677,7 @@ export class Ship {
     mo.turnInput = this.turnInput; mo.yawRate = this.yawRate; mo.courseOk = this.courseOk;
     // 4.9.8a-Final: im Orkan ist das Ruder schwerer (nur das eigene Schiff, `orkanHelm` setzt die Seewelt)
     const ok = this.orkanHelm;
-    mp.L = this.cls.L; mp.turnMult = this.turnMult * (1 - ORKAN_HELM.rudder * ok) * floodTurnK(flood); mp.turnK = this.evoS.turnK; mp.perfTurn = perf.turn; mp.perfAccel = perf.accel; mp.accelK = this.evoS.accelK;
+    mp.L = this.cls.L; mp.turnMult = this.turnMult * this.crewTurnK * (1 - ORKAN_HELM.rudder * ok) * floodTurnK(flood); mp.turnK = this.evoS.turnK; mp.perfTurn = perf.turn; mp.perfAccel = perf.accel; mp.accelK = this.evoS.accelK;
     stepMotion(mo, turn, target, mp, dt);
     this.x = mo.x; this.z = mo.z; this.heading = mo.heading; this.speed = mo.speed; this.course = mo.course;
     this.turnInput = mo.turnInput; this.yawRate = mo.yawRate; this.courseOk = mo.courseOk;
@@ -919,6 +950,7 @@ export class Ship {
    * dieselbe Reihenfolge wie die Mündungslisten. Ohne Ausstattung (prozedurale Schiffe) geschieht nichts.
    */
   gunFired(side: number, i: number, at?: Vector3 | null, vel?: Vector3 | null) {
+    if (side) this.fireSeq[side > 0 ? 0 : 1]++;
     // 4.9.8c-9: Feuerball aus der Mündung (Schiffs-Effekt), auch ohne Ausstattung
     this.fxRig?.fired(side, i, at, vel);
     const f = this.model.gmFit;

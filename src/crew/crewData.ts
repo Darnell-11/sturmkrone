@@ -187,15 +187,18 @@ export const MORALE = {
 /** Truppenpreis (Talent `troopPrice`): bis −35 % Kosten, Grundmoral +20 × Anteil */
 export const TROOP_PRICE_MORALE = 20;
 
-/** Befehle F1 – F4 */
-export type CrewOrder = 'feuer' | 'schaden' | 'segel' | 'entern';
+/**
+ * Stationen F1 – F5 (5.0a-2: Mann für Mann statt eines globalen Befehls). Jede Taste schickt einen Matrosen an ihre Station (kurz drücken),
+ * holt alle hin (halten), Umschalt + Taste schickt einen zurück in die Freiwache. `short` steht auf der Befehlsleiste.
+ */
+export type CrewOrder = 'feuer' | 'schaden' | 'eimer' | 'segel' | 'entern';
 export const CREW_ORDERS: readonly { id: CrewOrder; label: string; short: string; desc: string }[] = [
-  { id: 'feuer', label: 'Feuer frei', short: 'Feuer', desc: 'Matrosen an die bestückten Pforten (+8 % Nachladen), Offiziere feuern von der Reling.' },
-  { id: 'schaden', label: 'Schadenskontrolle', short: 'Lecks', desc: 'Zimmermann und Matrosen laufen ins Unterdeck, flicken Lecks und pumpen.' },
-  { id: 'segel', label: 'Volle Segel', short: 'Segel', desc: 'Matrosen an die Belegnägel: +6 % Fahrt.' },
-  { id: 'entern', label: 'Angriff / Enter-Bereitschaft', short: 'Entern', desc: 'Matrosen mit Entermessern an die Reling, weniger Verluste beim Entern.' },
+  { id: 'feuer', label: 'Kanonen', short: 'Kanonen', desc: 'Matrosen an die bestückten Pforten: laden, wischen, feuern mit der Breitseite (bis +35 % Nachladen, +15 % Präzision).' },
+  { id: 'schaden', label: 'Lecks', short: 'Lecks', desc: 'Planken und Hammer aus der Kiste, ins Unterdeck, Lecks flicken; ohne Lecks bessern sie den Rumpf aus (bis +0,6 %/min).' },
+  { id: 'eimer', label: 'Eimerkette', short: 'Eimer', desc: 'Eimerkette: im Unterdeck schöpfen, rechts die Treppe hinauf, über die Reling gießen – jeder Wurf 100 L.' },
+  { id: 'segel', label: 'Segel', short: 'Segel', desc: 'An Belegnägel, Mastfuß und Wanten: Tuch schneller setzen (bis +30 %), wenden (+15 %), Fahrt (+8 %); flicken das Tuch (bis +0,8 %/min).' },
+  { id: 'entern', label: 'Entern', short: 'Entern', desc: 'Entermesser gezogen an der Reling, Blick auf den nächsten Feind; weniger Verluste beim Entern (bis −20 %).' },
 ];
-export const ORDER_FX = { fireReload: 0.08, sailSpeed: 0.06, boardLoss: 0.2 } as const;
 
 /** Namen der Matrosen (eigene Schöpfungen) */
 export const SAILOR_NAMES_M: readonly string[] = ['Jorin', 'Hakon', 'Matthis', 'Ole', 'Bendix', 'Fiete', 'Kalle', 'Ruven', 'Tamme', 'Gesche', 'Lorenz', 'Arvid', 'Eike', 'Henner', 'Joost', 'Malte', 'Nils', 'Piet', 'Sönke', 'Wiebke'];

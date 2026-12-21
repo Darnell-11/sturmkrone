@@ -109,7 +109,8 @@ describe('4.9.6c Teil 2: Tasten ohne Konflikt', () => {
     expect(inp).toMatch(/const deferrable = \(a: ActionId\) => a === 'dodge' \|\| a === 'gait'/);
     expect(inp).toMatch(/this\.gaitAcc\.push\(performance\.now\(\), this\.comboSeq\)/);
     expect(inp).toMatch(/this\.gaitAcc\.push\(-performance\.now\(\), this\.comboSeq\)/);
-    expect(inp.match(/this\.comboSeq\+\+/g)?.length).toBe(2);
+    // Umschalt + Taste (Formen 6 – 10), Umschalt + Tab und seit 5.0a-2 Umschalt + F1 – F5 (−1 Matrose) zählen als Kombination
+    expect(inp.match(/this\.comboSeq\+\+/g)?.length).toBe(3);
     const sea = readFileSync('src/world/seaWorld.ts', 'utf8');
     expect(sea).toMatch(/input\.pressed\('dodge'\) \|\| input\.pressed\('jump'\) \|\| input\.pressed\('gait'\)/);
     // Hinweise nennen die neue Belegung

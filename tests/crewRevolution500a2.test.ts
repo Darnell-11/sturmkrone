@@ -26,13 +26,13 @@ function host(r: CrewRoster, tier = 6, extra: Partial<CrewHost> = {}) {
   return { h, ship, toasts };
 }
 
-describe('5.0a Befehle F1 – F4', () => {
-  it('F1 – F4 gehören nur den Crew-Befehlen, die alten Fähigkeits-Tasten liegen auf F8 – F10 ohne Doppelbelegung', () => {
-    const crew: ActionId[] = ['crewFire', 'crewRepair', 'crewSails', 'crewBoard'];
+describe('5.0a Stationen F1 – F5', () => {
+  it('F1 – F5 gehören nur den Crew-Stationen, die alten Fähigkeits-Tasten liegen auf F8 – F10 ohne Doppelbelegung', () => {
+    const crew: ActionId[] = ['crewFire', 'crewRepair', 'crewBail', 'crewSails', 'crewBoard'];
     crew.forEach((a, i) => expect(DEFAULT_KEYS[a]).toEqual([`F${i + 1}`]));
     for (const [a, keys] of Object.entries(DEFAULT_KEYS) as [ActionId, string[]][]) {
       if (crew.includes(a)) continue;
-      for (const k of keys) expect(['F1', 'F2', 'F3', 'F4'], `${a} belegt ${k}`).not.toContain(k);
+      for (const k of keys) expect(['F1', 'F2', 'F3', 'F4', 'F5'], `${a} belegt ${k}`).not.toContain(k);
     }
     expect([DEFAULT_KEYS.skill1, DEFAULT_KEYS.skill2, DEFAULT_KEYS.skill3]).toEqual([['F8'], ['F9'], ['F10']]);
     // jede F-Taste höchstens einmal
@@ -41,24 +41,23 @@ describe('5.0a Befehle F1 – F4', () => {
     expect(ACTION_GROUPS.some((g) => g.actions.join() === crew.join())).toBe(true);
   });
 
-  it('vier Befehle in fester Reihenfolge, derselbe Befehl noch einmal = freie Wache', () => {
-    expect(CREW_ORDERS.map((o) => o.id)).toEqual(['feuer', 'schaden', 'segel', 'entern']);
+  it('fünf Stationen in fester Reihenfolge; Mann für Mann statt eines globalen Befehls', () => {
+    expect(CREW_ORDERS.map((o) => o.id)).toEqual(['feuer', 'schaden', 'eimer', 'segel', 'entern']);
     const r = starterRoster(7, 6);
     const { h } = host(r);
     const c = new CrewCommand(h);
-    c.setOrder('feuer');
-    expect(c.order).toBe('feuer');
-    c.setOrder('segel');
-    expect(c.order).toBe('segel');
-    c.setOrder('segel');
-    expect(c.order).toBeNull();
+    expect('order' in c).toBe(false);
+    expect('setOrder' in c).toBe(false);
+    const before = c.plan.feuer;
+    c.station('feuer', 'add');
+    expect(c.plan.feuer).toBe(Math.min(before + 1, c.crew.sailors.length));
   });
 
-  it('Befehlsrad: Richtung oben/rechts/unten/links → Feuer/Schaden/Segel/Entern, kleine Auslenkung wählt nichts', () => {
-    expect(pickDir(0, -80)).toBe('feuer');
-    expect(pickDir(80, 5)).toBe('schaden');
-    expect(pickDir(-3, 90)).toBe('segel');
-    expect(pickDir(-70, 10)).toBe('entern');
+  it('Befehlsrad: Richtung oben/rechts/unten/links → Ausgeglichen/Gefecht/Sturm/Alle frei, kleine Auslenkung wählt nichts', () => {
+    expect(pickDir(0, -80)).toBe('ausgeglichen');
+    expect(pickDir(80, 5)).toBe('gefecht');
+    expect(pickDir(-3, 90)).toBe('sturm');
+    expect(pickDir(-70, 10)).toBe('frei');
     expect(pickDir(10, 12)).toBeNull();
   });
 });

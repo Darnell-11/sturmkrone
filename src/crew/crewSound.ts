@@ -5,7 +5,7 @@ import { bank } from '../audio/AudioSampleBank';
 import type { CrewOrder } from './crewData';
 
 /** Zähler für Tests und die Prüfrunde */
-export const crewSoundStats = { whistles: 0, shouts: 0, horns: 0, seals: 0, knocks: 0, cheers: 0 };
+export const crewSoundStats = { whistles: 0, shouts: 0, horns: 0, seals: 0, knocks: 0, cheers: 0, splashes: 0, ropes: 0, rams: 0, fuses: 0 };
 
 function out(): { ctx: AudioContext; dest: AudioNode } | null {
   const ctx = bank.ctx, bus = bank.bus;
@@ -29,6 +29,7 @@ function noise(ctx: BaseAudioContext): AudioBuffer {
 const WHISTLE: Record<CrewOrder | 'frei', readonly [number, number, number][]> = {
   feuer: [[1750, 2350, 0.16], [2350, 2350, 0.22]],
   schaden: [[2100, 1650, 0.2], [1650, 1650, 0.12], [1650, 2100, 0.18]],
+  eimer: [[1900, 1900, 0.1], [1900, 1500, 0.14], [1500, 1900, 0.14]],
   segel: [[1600, 2500, 0.34]],
   entern: [[2400, 2400, 0.1], [2400, 2400, 0.1], [2400, 1500, 0.26]],
   frei: [[2200, 1500, 0.3]],
@@ -166,4 +167,89 @@ export function crewKnock(vol = 0.2) {
   g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.09);
   osc.connect(g).connect(dest);
   osc.start(t0); osc.stop(t0 + 0.1);
+}
+
+/**
+ * 5.0a-2 · Platsch (Eimer über Bord, Lenzrinne, Speigatt): gefiltertes Rauschen mit kurzem Schwall und zwei, drei Tropfen-Plopps.
+ * `size` 0,5 … 1,5 = kleiner Spritzer … voller Eimer.
+ */
+export function crewSplash(vol = 0.3, size = 1) {
+  const o = out();
+  crewSoundStats.splashes++;
+  if (!o || vol < 0.004) return;
+  const { ctx, dest } = o;
+  const t0 = ctx.currentTime + 0.005, d = 0.28 + 0.22 * size;
+  const src = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = noise(ctx);
+  src.playbackRate.value = 0.8 + 0.1 * Math.random();
+  lp.type = 'lowpass'; lp.Q.value = 0.9;
+  lp.frequency.setValueAtTime(3200, t0); lp.frequency.exponentialRampToValueAtTime(520 / size, t0 + d);
+  g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol, t0 + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t0 + d);
+  src.connect(lp).connect(g).connect(dest);
+  src.start(t0, Math.random() * 0.2); src.stop(t0 + d + 0.02);
+  for (let i = 0; i < 3; i++) {
+    const t = t0 + 0.06 + i * (0.05 + 0.04 * Math.random());
+    const osc = ctx.createOscillator(), og = ctx.createGain();
+    osc.type = 'sine';
+    const f = 520 + 380 * Math.random();
+    osc.frequency.setValueAtTime(f, t); osc.frequency.exponentialRampToValueAtTime(f * 2.1, t + 0.05);
+    og.gain.setValueAtTime(vol * 0.35, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+    osc.connect(og).connect(dest);
+    osc.start(t); osc.stop(t + 0.07);
+  }
+}
+
+/** 5.0a-2 · Seilknarren beim Holen (Hand über Hand): tiefes, rau gefiltertes Knarzen */
+export function crewRope(vol = 0.16) {
+  const o = out();
+  crewSoundStats.ropes++;
+  if (!o || vol < 0.004) return;
+  const { ctx, dest } = o;
+  const t0 = ctx.currentTime + 0.005, d = 0.22 + 0.1 * Math.random();
+  const src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = noise(ctx);
+  src.playbackRate.value = 0.25 + 0.08 * Math.random();
+  bp.type = 'bandpass'; bp.Q.value = 6; bp.frequency.setValueAtTime(260, t0); bp.frequency.linearRampToValueAtTime(420, t0 + d);
+  // Knarzen = schnelle Amplituden-Pulse
+  const am = ctx.createOscillator(), ag = ctx.createGain();
+  am.frequency.value = 34 + 10 * Math.random(); ag.gain.value = vol * 0.5;
+  g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol * 0.5, t0 + 0.03); g.gain.setValueAtTime(vol * 0.5, t0 + d - 0.05); g.gain.linearRampToValueAtTime(0, t0 + d);
+  am.connect(ag).connect(g.gain);
+  src.connect(bp).connect(g).connect(dest);
+  src.start(t0, Math.random() * 0.3); am.start(t0);
+  src.stop(t0 + d + 0.02); am.stop(t0 + d + 0.02);
+}
+
+/** 5.0a-2 · Kanonen-Laden: Ansetzer stößt die Kugel ins Rohr (dumpfer Holz-Stoß mit metallischem Nachklang) */
+export function crewRam(vol = 0.2) {
+  const o = out();
+  crewSoundStats.rams++;
+  if (!o || vol < 0.004) return;
+  const { ctx, dest } = o;
+  const t0 = ctx.currentTime + 0.005;
+  const osc = ctx.createOscillator(), g = ctx.createGain();
+  osc.type = 'triangle'; osc.frequency.setValueAtTime(140, t0); osc.frequency.exponentialRampToValueAtTime(70, t0 + 0.12);
+  g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
+  osc.connect(g).connect(dest);
+  osc.start(t0); osc.stop(t0 + 0.18);
+  const ring = ctx.createOscillator(), rg = ctx.createGain();
+  ring.type = 'sine'; ring.frequency.value = 610;
+  rg.gain.setValueAtTime(vol * 0.18, t0 + 0.01); rg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.35);
+  ring.connect(rg).connect(dest);
+  ring.start(t0 + 0.01); ring.stop(t0 + 0.37);
+}
+
+/** 5.0a-2 · Zündloch: kurzes Zischen der Lunte vor dem Schuss */
+export function crewFuse(vol = 0.14) {
+  const o = out();
+  crewSoundStats.fuses++;
+  if (!o || vol < 0.004) return;
+  const { ctx, dest } = o;
+  const t0 = ctx.currentTime + 0.005, d = 0.18;
+  const src = ctx.createBufferSource(), hp = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = noise(ctx);
+  hp.type = 'highpass'; hp.frequency.value = 3800;
+  g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t0 + d);
+  src.connect(hp).connect(g).connect(dest);
+  src.start(t0, Math.random() * 0.3); src.stop(t0 + d + 0.02);
 }

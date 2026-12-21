@@ -1,5 +1,54 @@
 # Was ist neu
 
+## 5.0a-2 – Crew-Taktik Mann für Mann, Bilge in Litern, menschliche Bewegung an Deck (21.12.2026, Menü-Version 5.0a-2)
+
+Verbraucht: 0 Meshy-Credits (392 Monats- und 775 dauerhafte Credits unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0 (Orkan an Bord 114, in 5.0a 115). Neue Morph-Ziele: 0, alle neuen Bewegungen laufen über Knochen. Alle 655 geschützten Dateien sind bit-gleich.
+
+**Lenzen repariert**
+- Die Bilge rechnet jetzt in Litern: Schaluppe 1 000 L bis Leviathan 9 000 L. Ein frisches Leck lässt 22 L/s (Schaluppe) bis 32 L/s (Leviathan) herein, im Hafen 0.
+- Ein Eimer und ein Pumpenhub schaffen je 100 L. Auf der Schaluppe sind das 10 %, auf dem Leviathan 1,1 %.
+- Spieler: Taste [E] „Pumpen / Wasser schöpfen“ an der Pumpe (100 L je 1,5 s) und mit dem Eimer überall im Unterdeck (100 L je 1,8 s). Dauerdrücken bringt nicht mehr als den Takt.
+- F3 ist die echte Eimerkette: schöpfen im Bilgewasser, auf der rechten Treppenseite hinauf, über die Reling gießen. Ist das Schiff trocken, warten die Matrosen; niemand schöpft Luft.
+
+**Taktische Befehle F1 – F5, Mann für Mann**
+- F1 Kanonen, F2 Lecks, F3 Eimerkette, F4 Segel, F5 Entern.
+- Kurz drücken = ein Matrose mehr. Umschalt + Taste = einer zurück in die Freiwache. 0,45 s halten = „Alle Mann!“.
+- Maus auf der Leiste: links +1, rechts −1, Doppelklick = alle.
+- Die Leiste zeigt je Station die Besatzung, einen goldenen Punkt für den zuständigen Offizier und im Hinweis die Wirkung in Prozent.
+- Mehr Hände bringen immer weniger dazu (Wurzel-Kurve bis zur Sollstärke der Klasse).
+- Befehlsrad (G halten) mit vier Vorgaben: Ausgeglichen, Gefecht, Sturm/Notfall, Alle frei. Der Hinweis steht jetzt unter dem Rad, damit er die seitlichen Knöpfe nicht überdeckt.
+
+**Menschliche Bewegung an Deck**
+- Die Gehgeschwindigkeit folgt dem Wegenetz, die Drehung ist gedämpft, und der Kopf schaut voraus.
+- Weiche Übergänge (0,20 – 0,35 s), Leben im Stand, ±8 % Unterschied je Figur.
+- Auf Wegen und Treppen gilt Rechtsverkehr mit 0,25 – 0,30 m Abstand.
+- Gegenlehnen gegen den Seegang: Jede Figur neigt sich zur hohen Seite.
+- Kontaktschatten: eine weiche Scheibe je Figur, alle zusammen ein Zeichenaufruf.
+- Die Tätigkeit folgt der Lage an Bord (Hafen, ruhige See, Sturm, Gefecht, Leck, Wasser). Im Hafen gibt es kein Phantom-Feuern, ohne Leck kein Hämmern, ohne Wasser kein Schöpfen.
+- F1: Die Kanoniere stehen neben dem Rohr. Gezündet wird nur auf der Feuerseite, danach folgen Wischen und Laden. Eine Breitseite startet genau einen Drill.
+- F2: Der Zimmermann holt Planke und Hammer und stellt sich quer zur Bordwand ans Leck.
+- F4: Holen Hand über Hand am Tau.
+- F5: Entermesser gezogen an der Feindreling, Blick und Klinge folgen dem Gegner.
+- Mehr Reling-Plätze auf langen Schiffen: vier bis acht je Seite. Enterer ohne freien Reling-Platz bleiben an ihrem Ausweichplatz stehen, statt endlos zu laufen.
+- Klänge (Platschen, Eimer, Hammer, Seilknarren, Laden) sind rein prozedural über WebAudio.
+
+**Verschleiß auf See**
+- Rumpf und Segel nutzen sich langsam ab, im Sturm schneller. Gerefftes Tuch spart rund 70 %.
+- Die Crew an F2 und F4 bessert nach ihrem Anteil aus. Jeder Feindtreffer stoppt das für 15 s, die Leiste zeigt „Ausbessern ruht · 15 s“.
+- Flicken von Lecks und Lenzen laufen auch im Gefecht weiter.
+
+**Messwerte** (Kino Ultra, frisches Profil, keine Fremdlast, GPU-Last unter 0,5 %)
+- Steg-Orkan 9,01 ms (Ziel ≤ 13,5 ms, in 5.0a unter Fremdlast 14,7 ms). Orkan an Bord des Leviathan mit 15 Crew 5,23 ms.
+- CrewPool 23,58 MB (Ziel ≤ 25 MB). Eimer und Schatten zusammen 0,05 MB. Schatten kosten 0,0014 ms je Bild.
+- Schiffs-Pool Ultra 333,1 MB, die Crew legt 0 Byte hinein. VRAM 8 378 MB. Hafen-Transfer 45,98 MB.
+- 0 Konsolen- und 0 HTTP-Fehler. tsc sauber, 2 462 von 2 462 Tests grün.
+
+**Für Entwickler**
+- Neue reine Module: `crew/crewKeys.ts`, `crewStations.ts`, `crewContext.ts`, `naval/seaWear.ts`. Dazu `crew/crewShadows.ts` (InstancedMesh mit dem vorhandenen Rauchmantel-Material).
+- `CrewDeck.stats.renderMs` misst die ganze Crew-Darstellung eines Bildes (hieß vorher irreführend `shadowMs`).
+- Die Seitenneigung (`extraRoll`) wirkt nur bei nahen Figuren (unter 90 m × Detail). Am Steuer des Leviathan (rund 107 m) ist sie deshalb nicht zu sehen.
+- Prüfskripte in `qa_tmp/500a2_crew_tactics_bilge/` (`q_a` bis `q_g`), Prüfblatt mit `py qa_tmp/500a2_crew_tactics_bilge/make_check.py`.
+
 ## 5.0a – Crew-Revolution, Teil 1 von 3: lebendige Mannschaft, Taverne „Ankerglück“, Kartentisch (21.12.2026, Menü-Version 5.0a)
 
 Verbraucht: 0 Meshy-Credits (392 Monats- und 775 dauerhafte Credits unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0. Die Crew nutzt die Figuren-Programme und die vorhandenen Effekt-Pools. Alle 655 geschützten Dateien sind unverändert. Teil 2 (5.0b: eigene Flotte ab der Schaluppe 1/1/1, Expeditionen) und Teil 3 (5.0c: Insel-Überfälle, Groß-Raids in drei Phasen) folgen.

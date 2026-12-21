@@ -1,5 +1,7 @@
 import { esc } from './dom';
 import { CREW_ORDERS, type CrewOrder } from '../crew/crewData';
+import { CREW_PRESETS, type CrewPreset } from '../crew/crewStations';
+import type { StationView } from '../crew/crewCommand';
 import { fmtDist, fmtInt, fmtPct } from '../core/format';
 import { clamp01, wrapAngle } from '../core/mathUtil';
 import { FLEET_ORDERS, type FleetOrder } from '../data/playerFleet';
@@ -224,11 +226,18 @@ export class Hud {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-o]');
       if (b) this.onFleetOrder(b.dataset.o as FleetOrder);
     });
-    // 5.0a: Crew-Widget öffnet den Kartentisch, die Befehlsleiste schaltet F1 – F4
+    // 5.0a: Crew-Widget öffnet den Kartentisch; 5.0a-2: Stationsleiste F1 – F5 – Links +1, Doppelklick „Alle Mann“ (der zweite Klick zählt nicht
+    // noch einmal +1), Rechts −1 (ohne Browser-Menü und ohne das Spieler-Menü der Welt)
     this.upkeepEl.addEventListener('click', () => this.onCrewOpen());
     this.ordersEl.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-order]');
-      if (b) this.onCrewOrder(b.dataset.order as CrewOrder);
+      if (b) this.onCrewStation(b.dataset.order as CrewOrder, e.detail >= 2 ? 'all' : 'add');
+    });
+    this.ordersEl.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-order]');
+      if (b) this.onCrewStation(b.dataset.order as CrewOrder, 'remove');
     });
     this.ctxEl.addEventListener('pointerdown', (e) => { e.preventDefault(); this.onContext(true); });
     for (const t of ['pointerup', 'pointercancel', 'pointerleave']) this.ctxEl.addEventListener(t, () => this.onContext(false));
@@ -314,8 +323,8 @@ export class Hud {
 
   /** 5.0a: Kartentisch öffnen (Klick auf das Crew-Widget) */
   onCrewOpen: () => void = () => {};
-  /** 5.0a: Crew-Befehl F1 – F4 (Klick auf die Befehlsleiste) */
-  onCrewOrder: (o: CrewOrder) => void = () => {};
+  /** 5.0a-2: Station +1 / −1 / alle (Klick auf die Stationsleiste) */
+  onCrewStation: (st: CrewOrder, action: 'add' | 'remove' | 'all') => void = () => {};
 
   /**
    * 5.0a: Crew- und Moral-Widget (ersetzt die Zeile „Unterhalt X/Tag“): Offiziere und Matrosen an Bord, Verwundete, Moral in fünf Stufen.
@@ -335,14 +344,25 @@ export class Hud {
     this.upkeepEl.innerHTML = `<i class="cc-seal" aria-hidden="true">⚓</i><span class="cc-num"><b>${v.officers}</b>/${v.posts}<em>Offz.</em></span><span class="cc-num"><b>${v.sailors}</b>/${v.slots}<em>Matr.</em></span>${pl > 1 ? `<span class="cc-num cc-pl"><b>${pl}</b><em>Spieler</em></span>` : ''}${v.wounded ? `<span class="cc-wnd">✚${v.wounded}</span>` : ''}<span class="cc-mor"><em>${esc(v.moraleLabel)}</em><span class="cc-pips">${pips}</span></span>${v.alert ? `<b class="cc-alert">${esc(v.alert)}</b>` : ''}`;
   }
 
-  /** 5.0a: Befehlsleiste F1 – F4 (Tasten oder Gamepad-Kürzel), aktiver Befehl hervorgehoben; null blendet sie aus */
-  setCrewOrders(info: { order: CrewOrder | null; keys: string[] } | null) {
-    const key = info ? `${info.order}|${info.keys.join(',')}` : '';
+  /**
+   * 5.0a-2: Stationsleiste F1 – F5 `[F1 Kanonen · 3]`: Matrosen je Station, Goldmarke für den zuständigen Offizier, Hinweis mit den Prozenten,
+   * Freiwache, Voreinstellung und die 15-s-Gefechtssperre der Feld-Reparatur; null blendet sie aus
+   */
+  setCrewOrders(info: { views: readonly StationView[]; free: number; preset: CrewPreset | null; lock: number; keys: string[] } | null) {
+    const key = info ? `${info.views.map((v) => `${v.n}:${v.officer}:${v.tip}`).join(';')}|${info.free}|${info.preset}|${Math.ceil(info.lock)}|${info.keys.join(',')}` : '';
     if (this.last.get(this.ordersEl) === key) return;
     this.last.set(this.ordersEl, key);
     this.ordersEl.hidden = !info || this.root.hidden;
     if (!info) return;
-    this.ordersEl.innerHTML = `<span class="cmd-label">Crew</span>${CREW_ORDERS.map((o, i) => `<button type="button" class="cmd${info.order === o.id ? ' on' : ''}" data-order="${o.id}" aria-pressed="${info.order === o.id}" title="${esc(o.label)}: ${esc(o.desc)}"><kbd>${esc(info.keys[i] ?? '')}</kbd>${esc(o.short)}</button>`).join('')}`;
+    const btn = (v: StationView, i: number) => {
+      const o = CREW_ORDERS.find((x) => x.id === v.id)!;
+      const full = v.n >= v.opt && v.opt > 0;
+      return `<button type="button" class="cmd st${v.n ? ' on' : ''}${full ? ' full' : ''}" data-order="${v.id}" aria-pressed="${v.n > 0}" title="${esc(v.tip)}&#10;Links +1 · Rechts −1 · Doppelklick: Alle Mann">`
+        + `<kbd>${esc(info.keys[i] ?? '')}</kbd>${esc(o.short)}<b class="st-n">${v.n}</b>${v.officer ? `<i class="st-off" aria-label="Offizier ${esc(v.officer)}"></i>` : ''}</button>`;
+    };
+    const preset = info.preset ? CREW_PRESETS.find((p) => p.id === info.preset)?.label ?? '' : 'Eigene Wahl';
+    const lock = info.lock > 0 ? `<span class="st-lock" title="Feindtreffer: Feld-Reparatur ruht noch ${Math.ceil(info.lock)} s (Lecks flicken und Eimerkette laufen weiter)">Ausbessern ruht · ${Math.ceil(info.lock)} s</span>` : '';
+    this.ordersEl.innerHTML = `<span class="cmd-label" title="Besetzung: ${esc(preset)} (G halten: Voreinstellungen)">Crew</span>${info.views.map(btn).join('')}<span class="st-free" title="Freiwache">Frei <b>${info.free}</b></span>${lock}`;
   }
 
   /**

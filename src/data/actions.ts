@@ -14,7 +14,7 @@ export const ACTION_IDS = [
   'item1', 'item2', 'item3', 'item4',
   'repair',
   'fleetHold', 'fleetAttack', 'fleetRally',
-  'crewFire', 'crewRepair', 'crewSails', 'crewBoard',
+  'crewFire', 'crewRepair', 'crewBail', 'crewSails', 'crewBoard',
   'pause',
 ] as const;
 
@@ -76,10 +76,11 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   fleetHold: 'Flotte: Formation halten',
   fleetAttack: 'Flotte: Feuer frei / Angreifen',
   fleetRally: 'Flotte: Sammeln / Rückzug',
-  crewFire: 'Crew: Feuer frei',
-  crewRepair: 'Crew: Schadenskontrolle',
-  crewSails: 'Crew: Volle Segel',
-  crewBoard: 'Crew: Angriff / Enter-Bereitschaft',
+  crewFire: 'Crew: Kanonen (F1)',
+  crewRepair: 'Crew: Lecks (F2)',
+  crewBail: 'Crew: Eimerkette (F3)',
+  crewSails: 'Crew: Segel (F4)',
+  crewBoard: 'Crew: Entern (F5)',
   pause: 'Pause',
 };
 
@@ -155,8 +156,9 @@ export const DEFAULT_KEYS: Record<ActionId, string[]> = {
   // 5.0a: Crew-Befehle auf See (eigene Tasten, kein Konflikt mit 1 – 9 und den Munitionstasten); G gehalten öffnet das Befehlsrad
   crewFire: ['F1'],
   crewRepair: ['F2'],
-  crewSails: ['F3'],
-  crewBoard: ['F4'],
+  crewBail: ['F3'],
+  crewSails: ['F4'],
+  crewBoard: ['F5'],
   pause: ['Escape', 'KeyP'],
 };
 
@@ -226,6 +228,7 @@ export const DEFAULT_PAD: Record<ActionId, number[]> = {
   fleetRally: [],
   crewFire: [],
   crewRepair: [],
+  crewBail: [],
   crewSails: [],
   crewBoard: [],
   pause: [9],
@@ -289,7 +292,7 @@ export const ACTION_GROUPS: { id: string; label: string; actions: ActionId[] }[]
   { id: 'geist', label: 'Geistes-Faji', actions: ['geist1', 'geist2', 'geist3', 'geist4', 'helmGeist1', 'helmGeist2', 'helmGeist3', 'helmGeist4'] },
   { id: 'sea', label: 'See', actions: ['fireLeft', 'fireRight', 'repair'] },
   { id: 'fleet', label: 'Flottenbefehle (See)', actions: ['fleetHold', 'fleetAttack', 'fleetRally'] },
-  { id: 'crew', label: 'Crew-Befehle (See)', actions: ['crewFire', 'crewRepair', 'crewSails', 'crewBoard'] },
+  { id: 'crew', label: 'Crew-Stationen (See: kurz +1, halten = alle, Umschalt −1)', actions: ['crewFire', 'crewRepair', 'crewBail', 'crewSails', 'crewBoard'] },
   { id: 'quick', label: 'Schnellleiste', actions: ['potion', 'item1', 'item2', 'item3', 'item4'] },
   { id: 'menus', label: 'Menüs', actions: ['map', 'talents', 'skills', 'quests', 'inventory', 'pause'] },
 ];

@@ -132,6 +132,8 @@ export const ShipDamageControlAPI = {
   applyPumpTick(ship: DamageControlShip, dt: number): number { return ship.hullDamage.bail(H.pumpRate * Math.max(0, dt)); },
   /** Eimer: senkt die Bilge um `amount` (Standard ein Eimer); liefert die entfernte Menge */
   applyBailAmount(ship: DamageControlShip, amount: number = H.bucket): number { return ship.hullDamage.bail(amount); },
+  /** 5.0a-2: `liters` Liter hinaus (Spieler-Zyklus, Crew-Eimer über die Reling, je `HULL_DAMAGE.cycleL`); liefert die entfernten Liter */
+  applyBailLiters(ship: DamageControlShip, liters: number = H.cycleL): number { return ship.hullDamage.bailLiters(liters); },
   /** Planken aus der Kiste in die Hand */
   takePlanks(ship: DamageControlShip, hand: PlankHand): number { return ship.hullDamage.takePlanks(hand); },
 } as const;

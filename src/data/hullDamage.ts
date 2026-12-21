@@ -8,10 +8,20 @@
  */
 
 export const HULL_DAMAGE = {
-  /** Zufluss je offenem Leck nach Stufe (Prozent der Bilge je Sekunde, ruhige See, Schiff ohne Tiefgang-Zuschlag) */
-  inflow: [0, 0.45, 0.55, 0.66] as readonly number[],
-  /** mehrere Lecks: Summe ÷ √n (Wasser drückt gegen dasselbe Volumen – 4.9.8c-4: 3 – 4 gemischte Lecks ≈ 88 – 102 s bis voll, allein zu reagieren) */
-  stackRoot: 0.5,
+  /**
+   * Zufluss je offenem Leck nach Stufe als Verhältnis (Stufe 1 = 1). 5.0a-2: Liter statt Prozent – ein frisches Leck lässt `leakLps` der Klasse
+   * herein (ruhige See, ohne Tiefgang-Zuschlag), Stufe 2 und 3 entsprechend mehr; mehrere Lecks stapeln linear (die alte Wurzel-Dämpfung ist weg).
+   */
+  inflow: [0, 1, 1.22, 1.47] as readonly number[],
+  /** 5.0a-2: Fassungsvermögen der Bilge je Klasse (Liter; Schaluppe, Brigg, Korvette, Fregatte, Galeone, Linienschiff, Leviathan) */
+  volumeL: [1000, 1600, 2400, 3600, 5000, 6800, 9000] as readonly number[],
+  /** 5.0a-2: Zufluss eines frischen Lecks je Klasse (L/s): Schaluppe 22 (voll in ≈ 45 s) … Leviathan 32 (≈ 4,5 min; 4 – 5 Lecks 130 – 160 L/s) */
+  leakLps: [22, 23.67, 25.33, 27, 28.67, 30.33, 32] as readonly number[],
+  /** 5.0a-2: Liter je Lenz-Zyklus des Spielers ([E]) und je Eimerwurf der Crew über die Reling */
+  cycleL: 100,
+  /** 5.0a-2: Dauer eines Spieler-Zyklus (s): an der Pumpe, mit dem Eimer im stehenden Bilgewasser */
+  pumpCycleS: 1.5,
+  bucketCycleS: 1.8,
   /** Seegang: Zuschlag bei vollem Orkan (Wetter `fury` 0 … 1) */
   seaK: 0.3,
   /** Eintauchen: Zuschlag, solange die Bordwand am Sockel unter der Welle liegt (0 … 1 je Sockel) */
@@ -32,7 +42,7 @@ export const HULL_DAMAGE = {
   yardScar: 8,
   yardPlank: 3,
   yardPump: 10,
-  /** Lenzpumpe (Prozent je Sekunde) und Eimer (Prozent je Guss) */
+  /** Hafenmannschaft an der Lenzpumpe (Prozent je Sekunde und Hand) und Eimer der Offiziers-Fähigkeit (Prozent je Guss) */
   pumpRate: 7,
   bucket: 10,
   /**

@@ -235,7 +235,7 @@
 .cap-crew .cc-alert { flex-basis: 100%; font-size: 0.82em; color: #9c1426; }
 .cap-crew { flex-wrap: wrap; }
 
-/* Befehlsleiste F1 – F4 (Messing, klickbar) */
+/* Stationsleiste F1 – F5 (Messing, klickbar: Links +1, Rechts −1, Doppelklick alle) */
 .hud-orders { display: flex; align-items: stretch; gap: 0.3em; padding: 0.28em; flex-wrap: wrap; justify-content: center;
   border: 1px solid #8c6d38; border-radius: 3px; background: linear-gradient(180deg, rgba(58, 26, 16, 0.88), rgba(28, 13, 8, 0.9)); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); }
 .hud-orders .cmd-label { align-self: center; padding: 0 0.5em 0 0.3em; font: 700 0.62em var(--font-num); letter-spacing: 0.16em; text-transform: uppercase; color: #e2c48a; }
@@ -246,8 +246,18 @@
   transition: background var(--t-med), color var(--t-med), border-color var(--t-med);
 }
 .hud-orders .cmd kbd { margin: 0; min-width: 1.9em; }
-.hud-orders .cmd.on { color: #1c0d08; background: linear-gradient(180deg, #f1d590, #c9a052); border-color: #f1d590; box-shadow: 0 0 0.6em rgba(241, 213, 144, 0.45); }
-@media (max-width: 520px) { .hud-orders .cmd-label { display: none; } .hud-orders .cmd { padding-right: 0.5em; } }
+.hud-orders .cmd.on { border-color: #e2c48a; background: rgba(58, 30, 14, 0.62); }
+.hud-orders .cmd.full { color: #1c0d08; background: linear-gradient(180deg, #f1d590, #c9a052); border-color: #f1d590; box-shadow: 0 0 0.6em rgba(241, 213, 144, 0.45); }
+.hud-orders .cmd.st { position: relative; padding-right: 0.6em; user-select: none; }
+.hud-orders .st-n { min-width: 1.1em; padding: 0 0.28em; border-radius: 2px; background: rgba(0, 0, 0, 0.42); font: 700 0.95em var(--font-num); text-align: center; color: #f1d590; }
+.hud-orders .cmd.full .st-n { color: #f6e7bf; background: rgba(28, 13, 8, 0.78); }
+.hud-orders .st-off { position: absolute; top: -0.32em; right: -0.32em; width: 0.62em; height: 0.62em; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff3c4, #e0b84a 55%, #8c6d38); box-shadow: 0 0 0.45em rgba(224, 184, 74, 0.85); }
+.hud-orders .st-free { align-self: center; padding: 0 0.4em; font: 700 0.7em var(--font-num); letter-spacing: 0.08em; text-transform: uppercase; color: #cdb88a; }
+.hud-orders .st-free b { color: #f1d590; font-size: 1.15em; }
+.hud-orders .st-lock { align-self: center; padding: 0.12em 0.5em; border: 1px solid rgba(200, 80, 60, 0.6); border-radius: 2px;
+  background: rgba(90, 20, 14, 0.55); font: 700 0.62em var(--font-num); letter-spacing: 0.08em; text-transform: uppercase; color: #f0b7a4; }
+@media (max-width: 520px) { .hud-orders .cmd-label, .hud-orders .st-free { display: none; } .hud-orders .cmd { padding-right: 0.5em; } }
 
 /* Befehlsrad (G halten auf See) */
 .crew-wheel { position: fixed; inset: 0; z-index: var(--z-hud-pop, 40); display: grid; place-items: center; pointer-events: none !important; }
@@ -259,4 +269,7 @@
   border: 1px solid rgba(201, 160, 82, 0.6); border-radius: 4px; background: rgba(0, 0, 0, 0.35); color: #e9d6ac; font: 700 0.86em var(--font-text); }
 .crew-wheel .cwh-ring button.on, .crew-wheel .cwh-ring button.hot { color: #1c0d08; background: linear-gradient(180deg, #f1d590, #c9a052); }
 .crew-wheel .cwh-ring button kbd { font-size: 0.8em; }
-.crew-wheel .cwh-hub { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 400 0.95em var(--font-serif); color: #e2c48a; text-align: center; }
+.crew-wheel .cwh-hub { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 400 0.82em var(--font-serif); color: #e2c48a; text-align: center; white-space: nowrap; }
+/* 5.0a-2: Hinweis unter dem Rad (in der Nabe überlappte er die Knöpfe „Alle frei“ und „Gefecht“) */
+.crew-wheel .cwh-hint { position: absolute; left: 50%; top: calc(100% + 0.6em); transform: translateX(-50%); white-space: nowrap; font: 400 0.8em var(--font-serif);
+  color: #e2c48a; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); }

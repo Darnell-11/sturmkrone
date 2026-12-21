@@ -661,13 +661,13 @@ export class NavalSystem {
         const ex = target.x + Math.sin(target.heading) * (target.speed * T + lo);
         const ez = target.z + Math.cos(target.heading) * (target.speed * T + lo);
         dir = new Vector3(ex - w.x, 0, ez - w.z);
-        // KI-Schützen streuen jenseits von 115 m immer stärker (bis ×4 bei 140 m); der Spieler zielt wie bisher
-        const sk = ship === this.player ? 1 : aiSpreadK(dir.length());
+        // KI-Schützen streuen jenseits von 115 m immer stärker (bis ×4 bei 140 m); der Spieler zielt wie bisher, die Kanoniere an F1 straffen die Streuung (5.0a-2)
+        const sk = ship === this.player ? ship.crewSpreadK : aiSpreadK(dir.length());
         r = dir.length() * (1 + (Math.random() * 0.06 - 0.03) * sk);
         dir.normalize().applyAxisAngle(new Vector3(0, 1, 0), (Math.random() - 0.5) * 0.03 * sk);
         carry = 0;
       } else {
-        const sk = ship === this.player ? 1 : aiSpreadK(range);
+        const sk = ship === this.player ? ship.crewSpreadK : aiSpreadK(range);
         dir = left.clone().applyAxisAngle(new Vector3(0, 1, 0), (Math.random() - 0.5) * 0.08 * sk);
         r = range * AMMO[ammo].range * (0.97 + (Math.random() - 0.5) * 0.1 * sk);
       }

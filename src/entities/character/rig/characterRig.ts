@@ -223,6 +223,8 @@ export class CharacterRig {
   budgetHits = 0;
   /** Zusätzliche Vorlage des Oberkörpers (rad, + = nach vorn), z. B. aufrechter Gang */
   extraPitch = 0;
+  /** 5.0a-2: seitliches Gegenlehnen (Rollen des Schiffs, Sturm), Bogenmaß um die Blickachse der Wirbelsäule (Richtung siehe `crewDeck.ts`) */
+  extraRoll = 0;
   /** 4.9.6e-Fix: Lauf-Vorlage – Ziel (rad, + vorn) und Gewicht 0 … 1, setzt die Figur je Bild (`gaitLeanTarget`) */
   leanTarget = 0;
   leanW = 0;
@@ -780,12 +782,15 @@ export class CharacterRig {
     const fp = this.figure;
     const contra = this.contraK * fp.contra * this.contraSide * fp.contraCounter;
     this.rot(I.spine, AX_Z, this.budget(o.counterRoll * 0.6 * fp.sway - contra * 0.6, ROT_BUDGET.spineRoll));
+    // 5.0a-2: Gegenlehnen an Deck außerhalb des Alltags-Budgets (die Crew begrenzt es selbst)
+    if (this.extraRoll !== 0) this.rot(I.spine, AX_Z, this.extraRoll * 0.6);
     this.rot(I.spine, AX_X, this.budget((o.chestFwd - this.chestOut) * 0.35 + o.landLean * 0.6 - o.lookPitch * sh.spine + this.extraPitch * 0.55, ROT_BUDGET.spinePitch));
     if (this.leanCorr !== 0) this.rot(I.spine, AX_X, this.leanCorr * GAIT_LEAN.split[0]);
     // 4.9.8b-Polish: Hohlkreuz begradigen – die Lende gibt die Hälfte zurück, die Brust kippt um den ganzen Betrag vor (Summe der Vorlage bleibt)
     if (this.upperCorr !== 0) this.rot(I.spine, AX_X, -this.upperCorr * 0.5);
     this.rot(I.spine, AX_Y, this.budget(o.lookYaw * sh.spine, ROT_BUDGET.spineYaw));
     this.rot(I.chest, AX_Z, this.budget(o.counterRoll * 0.4 * fp.sway - contra * 0.4, ROT_BUDGET.chestRoll));
+    if (this.extraRoll !== 0) this.rot(I.chest, AX_Z, this.extraRoll * 0.4);
     if (this.walkK > 0.01 && fp.walkCounter) this.rot(I.chest, AX_Y, -this.walkK * fp.walkCounter * this.swing);
     this.rot(I.chest, AX_X, this.budget((o.chestFwd - this.chestOut) * 0.25 + o.landLean * 0.4 - o.lookPitch * sh.chest + this.extraPitch * 0.45, ROT_BUDGET.chestPitch));
     if (this.leanCorr !== 0) this.rot(I.chest, AX_X, this.leanCorr * GAIT_LEAN.split[1]);

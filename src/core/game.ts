@@ -206,6 +206,8 @@ import { Ship } from '../entities/ship/ship';
 import { CrewCommand } from '../crew/crewCommand';
 import { adminElite, adminExpire, adminFallen, adminLetters, adminMorale, adminWound } from '../crew/crewAdmin';
 import { CrewWheel } from '../ui/crewWheel';
+import { CrewKeyGate, type CrewKeyResult } from '../crew/crewKeys';
+import type { CrewPreset } from '../crew/crewStations';
 import { CLASS_ARCHETYPE, CREW_ORDERS, SPEC_ARCHETYPE, type CrewOrder } from '../crew/crewData';
 
 export const GAME_VERSION = __APP_VERSION__;
@@ -246,7 +248,7 @@ const NO_PARTY_VIEWS: readonly PartyMarkView[] = [];
 
 /** 4.9.6b: Pegel der Hafen-Atmosphäre (Anteil): im Spiel am Hafen, im Hauptmenü und im Editor gedämpft */
 /** 5.0a: Crew-Befehle → Aktionen (Tasten F1 – F4) */
-const CREW_ORDER_ACTIONS: Record<CrewOrder, ActionId> = { feuer: 'crewFire', schaden: 'crewRepair', segel: 'crewSails', entern: 'crewBoard' };
+const CREW_ORDER_ACTIONS: Record<CrewOrder, ActionId> = { feuer: 'crewFire', schaden: 'crewRepair', eimer: 'crewBail', segel: 'crewSails', entern: 'crewBoard' };
 /** 5.0a: alte Begleitflotte in der Laufzeit gekappt (5.0b) */
 const CREW_FLEET_OFF = true;
 
@@ -267,6 +269,9 @@ export class Game {
   crewSimPlayers = 0;
   /** 5.0a: Befehlsrad (G auf See halten) */
   private readonly crewWheel: CrewWheel;
+  /** 5.0a-2: F1 – F5 kurz/halten/Umschalt (Logikzeit in `crewKeyT`) */
+  private readonly crewKeys = new CrewKeyGate();
+  private crewKeyT = 0;
   private wheelHold = 0;
   /** 4.9.8c-3: Kapitänstafel der Schadenskontrolle (Lecks, Bilge, Planken) */
   private readonly damageHud: DamageHud;
@@ -694,9 +699,9 @@ export class Game {
     this.world.crewArchetype = () => { const sl = this.save?.player.cls?.slots[0]; return (sl?.spec && SPEC_ARCHETYPE[sl.spec]) || (sl ? CLASS_ARCHETYPE[sl.base] : null) || 'inferno'; };
     this.world.crewLevel = () => this.save?.player.level ?? 1;
     this.hud.onCrewOpen = () => this.openCrewTable('stab');
-    this.hud.onCrewOrder = (o) => this.crewOrder(o);
+    this.hud.onCrewStation = (st, action) => this.crewStation(st, action);
     this.crewWheel = new CrewWheel(this.hud.root);
-    this.crewWheel.onPick = (o) => { this.crewWheel.close(); this.world.camFreeze = false; this.wheelHold = 0; this.crewOrder(o); };
+    this.crewWheel.onPick = (o) => { this.crewWheel.close(); this.world.camFreeze = false; this.wheelHold = 0; this.crewPreset(o); };
     // 5.0a: [E] am Kartentisch der Kajüte – die Kamera beugt sich über den Tisch, dann öffnet er sich
     this.world.onCrewTable = () => this.openCrewTable('stab', true);
     this.hud.onPause = () => this.pause();
@@ -897,8 +902,9 @@ export class Game {
         this.useItem(this.save?.gear.bar?.[i] ?? null);
       }
       // Flottenbefehle auf See (6 / 7 / Z seit 4.9, Gamepad R3 + Kreuz): nur mit mindestens einem aktiven Begleitschiff
-      // 5.0a: die alte Begleitflotte ruht bis Etappe 5.0b (Tasten 6/7/Z ohne Wirkung); Crew-Befehle F1 – F4 auf See und an Deck des eigenen Schiffs
-      if (this.save && this.world.crewPresent()) for (const o of CREW_ORDERS) if (this.input.pressed(CREW_ORDER_ACTIONS[o.id])) this.crewOrder(o.id);
+      // 5.0a: die alte Begleitflotte ruht bis Etappe 5.0b (Tasten 6/7/Z ohne Wirkung); 5.0a-2: Stationen F1 – F5 Mann für Mann auf See und an Deck
+      this.crewKeyT += dt;
+      if (this.save && this.world.crewPresent()) this.crewKeyStep(); else this.crewKeys.reset();
       this.tickItems(dt);
       this.legendT -= dt;
       if (this.legendT <= 0) { this.legendT = 1; this.updateLegends(); this.checkAchievements(); }
@@ -4189,11 +4195,33 @@ export class Game {
   }
   private allyT = 0;
 
-  /** Crew-Befehl F1 – F4 (Taste, HUD-Knopf, Befehlsrad) */
-  crewOrder(o: CrewOrder | null) {
+  /**
+   * 5.0a-2: Stations-Tasten F1 – F5: kurz = +1 Matrose, gehalten ≥ 0,45 s = „Alle Mann!“ genau einmal, Umschalt + Taste = −1 (`CrewKeyGate`;
+   * Wiederholungen des Betriebssystems erreichen die Logik nie, `Input` filtert sie und sperrt F1 – F10 für den Browser)
+   */
+  private crewKeyStep() {
+    const g = this.crewKeys, inp = this.input, t = this.crewKeyT;
+    for (const o of CREW_ORDERS) {
+      const act = CREW_ORDER_ACTIONS[o.id];
+      if (inp.pressed(act)) this.crewKeyAct(g.down(o.id, inp.pressedShift(act), false, t));
+    }
+    const h = g.holding;
+    if (h) this.crewKeyAct(inp.down(CREW_ORDER_ACTIONS[h]) ? g.tick(t) : g.up(h, t));
+  }
+  private crewKeyAct(r: CrewKeyResult | null) {
+    if (r) this.crewStation(r.station, r.action);
+  }
+
+  /** Station +1 / −1 / alle (Taste, Leiste mit der Maus) */
+  crewStation(st: CrewOrder, action: 'add' | 'remove' | 'all') {
     if (!this.save || !this.world.crewPresent()) return;
-    this.crewCmd.setOrder(o);
-    this.world.crewDeck?.orderCall(this.crewCmd.order);
+    this.crewCmd.station(st, action);
+  }
+
+  /** Befehlsrad: Voreinstellung der Besetzung */
+  crewPreset(id: CrewPreset) {
+    if (!this.save || !this.world.crewPresent()) return;
+    this.crewCmd.applyPreset(id);
   }
 
   /**
@@ -4212,8 +4240,7 @@ export class Game {
     if (input.down('repair')) {
       this.wheelHold += dt;
       if (this.wheelHold >= 0.3 && !w.open) {
-        const b = input.getKeyBindings(), pad = input.lastDevice === 'gamepad';
-        w.show(this.crewCmd.order, CREW_ORDERS.map((o) => (pad ? '' : input.keyLabel(b[CREW_ORDER_ACTIONS[o.id]][0] ?? ''))));
+        w.show(this.crewCmd.preset);
         this.world.camFreeze = true;
       }
       if (w.open) { const ld = input.lookDelta(), la = input.lookAxis(); w.aim(ld.x + la.x * 6, ld.y + la.y * 6); }
@@ -4224,7 +4251,7 @@ export class Game {
     if (w.open) {
       const o = w.close();
       this.world.camFreeze = false;
-      if (o) this.crewOrder(o);
+      if (o) this.crewPreset(o);
     } else this.repairAtSea();
   }
 
@@ -4235,7 +4262,10 @@ export class Game {
     if (!aboard) { this.hud.setCrewOrders(null); return; }
     const b = this.input.getKeyBindings();
     const pad = this.input.lastDevice === 'gamepad';
-    this.hud.setCrewOrders({ order: this.crewCmd.order, keys: CREW_ORDERS.map((o) => (pad ? '' : this.input.keyLabel(b[CREW_ORDER_ACTIONS[o.id]][0] ?? ''))) });
+    this.hud.setCrewOrders({
+      views: this.crewCmd.stationViews(), free: this.crewCmd.freeHands(), preset: this.crewCmd.preset, lock: this.world.ship.wear.locked ? this.world.ship.wear.lockLeft : 0,
+      keys: CREW_ORDERS.map((o) => (pad ? '' : this.input.keyLabel(b[CREW_ORDER_ACTIONS[o.id]][0] ?? ''))),
+    });
   }
 
   /** Schmuck aus Beute: Feindschiffe mit 12 % + Gefahr, Bosse und Legenden immer */

@@ -5,6 +5,7 @@
  * Rein: kein three.js, kein Zufall; Node lädt die Datei in den Tests. Raum: x Steuerbord(+)/Backbord, z nach vorn, Höhe über dem Hauptdeck.
  */
 import { lowerHalfAt, type LowerDeck } from '../data/shipSockets';
+import { LANE } from './crewContext';
 
 export interface NavQuarter { z0: number; z1: number; top: number; stairX: readonly number[]; stairW: number; stairLen: number; flare?: number; doorHalf?: number }
 export interface NavFore { z0: number; top: number; stairX: readonly number[]; stairW: number; stairLen: number }
@@ -52,7 +53,8 @@ export interface NavNode {
   face: number;
 }
 
-export interface NavEdge { to: number; len: number; stair: boolean }
+/** Kante (gerichtet); `lane` = erlaubter Versatz nach rechts in Laufrichtung (5.0a-2: Gassen auf Treppen und in Gängen, 0 = mittig) */
+export interface NavEdge { to: number; len: number; stair: boolean; lane: number }
 
 /** Laufkreis der Figuren (m) und Rasterabstand */
 export const NAV = { r: 0.3, step: 1.05, sample: 0.15, link: 1.55 } as const;
@@ -90,7 +92,7 @@ export function deckLevel(p: Pick<NavPlan, 'quarter' | 'fore' | 'lower'>, lx: nu
 // ---------- Freiraum ----------
 
 /** Ist ein Kreis (r) an (x, z) in der Zone frei: in der Bordwand, außerhalb aller Hindernisse dieser Zone, nicht über Luken? */
-export function navClear(p: NavPlan, x: number, z: number, zone: number, r = NAV.r): boolean {
+export function navClear(p: NavPlan, x: number, z: number, zone: number, r: number = NAV.r): boolean {
   const q = p.quarter, lo = p.lower;
   if (zone === 3) {
     if (!lo || z < lo.z0 + r || z > lo.z1 - r) return false;
@@ -169,7 +171,34 @@ export class ShipNavGraph {
     if (a === b || this.adj[a].some((e) => e.to === b)) return;
     const A = this.nodes[a], B = this.nodes[b];
     const len = Math.hypot(A.x - B.x, A.z - B.z, (A.y - B.y) * 1.5);
-    this.adj[a].push({ to: b, len, stair }); this.adj[b].push({ to: a, len, stair });
+    this.adj[a].push({ to: b, len, stair, lane: -1 }); this.adj[b].push({ to: a, len, stair, lane: -1 });
+  }
+
+  /** Gasse einer Treppenkante aus der Laufbreite (beide Richtungen) */
+  private stairLane(a: number, b: number, w: number) {
+    const lane = Math.max(0, Math.min(LANE.max, w / 2 - LANE.clear));
+    for (const e of this.adj[a]) if (e.to === b) e.lane = lane;
+    for (const e of this.adj[b]) if (e.to === a) e.lane = lane;
+  }
+
+  /** Gassen der übrigen Kanten: rechts der Laufrichtung frei (drei Proben je Kante, erst 0,28 m, dann 0,25 m), sonst mittig */
+  private flatLanes() {
+    const p = this.plan;
+    const ok = (A: NavNode, B: NavNode, off: number) => {
+      const dx = B.x - A.x, dz = B.z - A.z, l = Math.hypot(dx, dz);
+      if (l < 1e-6) return false;
+      const rx = (-dz / l) * off, rz = (dx / l) * off;
+      for (const t of [0.15, 0.5, 0.85]) {
+        const x = A.x + dx * t + rx, z = A.z + dz * t + rz;
+        if (!navClear(p, x, z, A.zone, NAV.r * 0.75) || Math.abs(deckLevel(p, x, z, A.zone) - A.y) > 1e-3) return false;
+      }
+      return true;
+    };
+    for (const A of this.nodes) for (const e of this.adj[A.key]) {
+      if (e.lane >= 0) continue;
+      const B = this.nodes[e.to];
+      e.lane = e.stair ? 0 : ok(A, B, LANE.max) ? LANE.max : ok(A, B, LANE.min) ? LANE.min : 0;
+    }
   }
 
   /** Strecke frei und auf gleicher Höhe (keine Kante über Stufen, Kastell-Wände oder Luken) */
@@ -252,27 +281,28 @@ export class ShipNavGraph {
       for (const d of [0.42, 0.55, 0.7]) for (const k of [0.3, 0.5, 0.7, 0.9, 1.1]) for (const e of [-1, 1]) out.push([x + e * (w / 2 + k * 0.6), z + dir * d]);
       return out;
     };
-    const chain = (topOut: { x: number; z: number } | null, zt: 0 | 1 | 3, rampTop: [number, number], rampBot: [number, number], botOut: { x: number; z: number } | null, zb: 0 | 1 | 3) => {
+    const chain = (topOut: { x: number; z: number } | null, zt: 0 | 1 | 3, rampTop: [number, number], rampBot: [number, number], botOut: { x: number; z: number } | null, zb: 0 | 1 | 3, w: number) => {
       if (!topOut || !botOut) return -1;
       const a = this.add(topOut.x, topOut.z, zt), b = this.add(rampTop[0], rampTop[1], zt), c = this.add(rampBot[0], rampBot[1], zb), d = this.add(botOut.x, botOut.z, zb);
       this.link(a, b, true); this.link(b, c, true); this.link(c, d, true);
+      this.stairLane(a, b, w); this.stairLane(b, c, w); this.stairLane(c, d, w);
       this.attach(a); this.attach(d);
       return d;
     };
     const runs = (sx: number, w: number) => (w >= 2.4 ? [sx - w / 4, sx + w / 4] : [sx]);
     for (const sx of q.stairX) {
       const xb = stairCx(q, sx, 0), zb = q.z1 + q.stairLen;
-      chain(landing(around(sx, q.z1, -1, q.stairW), 1, q.top), 1, [sx, q.z1 + 0.12], [stairCx(q, sx, 0.05), zb - q.stairLen * 0.05], landing(around(xb, zb, 1, q.stairW), 0, 0), 0);
+      chain(landing(around(sx, q.z1, -1, q.stairW), 1, q.top), 1, [sx, q.z1 + 0.12], [stairCx(q, sx, 0.05), zb - q.stairLen * 0.05], landing(around(xb, zb, 1, q.stairW), 0, 0), 0, q.stairW);
     }
     if (f) for (const sx of f.stairX) {
       const zb = f.z0 - f.stairLen;
-      chain(landing(around(sx, f.z0, 1, f.stairW), 0, f.top), 0, [sx, f.z0 - 0.12], [sx, zb + 0.12], landing(around(sx, zb, -1, f.stairW), 0, 0), 0);
+      chain(landing(around(sx, f.z0, 1, f.stairW), 0, f.top), 0, [sx, f.z0 - 0.12], [sx, zb + 0.12], landing(around(sx, zb, -1, f.stairW), 0, 0), 0, f.stairW);
     }
     if (lo) {
       const st = lo.stair;
       let foot = -1;
       for (const rx of runs(st.x, st.w)) {
-        const d = chain(landing(around(rx, st.zTop, 1, st.w), 0, 0), 0, [rx, st.zTop - 0.12], [rx, st.zBot + 0.12], landing(around(rx, st.zBot, -1, st.w), 3, lo.drop), 3);
+        const d = chain(landing(around(rx, st.zTop, 1, st.w), 0, 0), 0, [rx, st.zTop - 0.12], [rx, st.zBot + 0.12], landing(around(rx, st.zBot, -1, st.w), 3, lo.drop), 3, st.w >= 2.4 ? st.w / 2 : st.w);
         if (foot < 0 && d >= 0) foot = d;
       }
       // Fuß der Lukentreppe: hier verschwinden verdrängte Matrosen unter Deck
@@ -306,16 +336,18 @@ export class ShipNavGraph {
     if (P.launchZ !== null) for (const side of [-1, 1]) post(side * (p.halfWidth(P.launchZ) * 0.55), P.launchZ, 0, 'launch', side, side > 0 ? -Math.PI / 2 : Math.PI / 2, 0);
     if (P.capstanZ !== null) post(0.9, P.capstanZ + 0.4, 0, 'capstan', 0, -Math.PI / 2, 0);
     post((q.doorHalf ?? 0.6) + 0.55, q.z1 + 0.55, 0, 'cabinGuard', 0, 0, 0);
-    // Reling (Fernkampf-Archetypen, Lehnen, Ausschau): je Seite vier Plätze
+    // Reling (Fernkampf-Archetypen, Enterer, Lehnen, Ausschau): je Seite ein Platz je 4 m Hauptdeck, vier bis acht
     const mainZ0 = q.z1 + q.stairLen + 0.45;
-    for (const side of [-1, 1]) for (let k = 0; k < 4; k++) {
-      const z = mainZ0 + (mainZ1 - mainZ0) * (0.15 + 0.23 * k);
+    const railN = Math.max(4, Math.min(8, Math.round((mainZ1 - mainZ0) / 4)));
+    for (const side of [-1, 1]) for (let k = 0; k < railN; k++) {
+      const z = mainZ0 + (mainZ1 - mainZ0) * (0.15 + (0.7 * k) / (railN - 1));
       post(side * (p.halfWidth(z) * 0.85 - NAV.r - 0.08), z, 0, 'rail', side, side > 0 ? Math.PI / 2 : -Math.PI / 2, 0);
     }
     // Ruheplätze auf dem Achterdeck und der Back
     post(0.9, q.z0 + 1.1, 1, 'idle', 0, Math.PI);
     if (f) post(-0.8, f.z0 + 0.8, 0, 'idle', 0, 0, f.top);
     this.mend();
+    this.flatLanes();
   }
 
   /** Zusammenhangs-Komponenten (Kennung je Knoten) */
@@ -368,7 +400,7 @@ export class ShipNavGraph {
     const map = new Int32Array(this.nodes.length).fill(-1);
     const nodes: NavNode[] = [], adj: NavEdge[][] = [];
     for (const n of this.nodes) if (comp[n.key] === main) { map[n.key] = nodes.length; nodes.push(n); }
-    for (const n of nodes) adj.push(this.adj[n.key].filter((e) => map[e.to] >= 0).map((e) => ({ to: map[e.to], len: e.len, stair: e.stair })));
+    for (const n of nodes) adj.push(this.adj[n.key].filter((e) => map[e.to] >= 0).map((e) => ({ to: map[e.to], len: e.len, stair: e.stair, lane: e.lane })));
     for (const n of nodes) n.key = map[n.key];
     for (const [id, k] of [...this.breachNode]) { if (map[k] >= 0) this.breachNode.set(id, map[k]); else this.breachNode.delete(id); }
     this.nodes.length = 0; this.nodes.push(...nodes);

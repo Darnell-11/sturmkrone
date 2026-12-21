@@ -4,9 +4,9 @@
  * (der Zufall steckt im Zustand `roster.rng`); alles JSON-tauglich.
  */
 import {
-  CHEST_ODDS, COIN_SHOP, CREW_ECON, CREW_RARITIES, GACHA, MORALE, MORALE_LEVELS, OFFICER_GROWTH, OFFICER_POSTS, ORDER_FX, RARITY_INFO,
+  CHEST_ODDS, COIN_SHOP, CREW_ECON, CREW_RARITIES, GACHA, MORALE, MORALE_LEVELS, OFFICER_GROWTH, OFFICER_POSTS, RARITY_INFO,
   ROLE_BASE, SAILOR_HATS, SAILOR_NAMES_F, SAILOR_NAMES_M, SAILOR_OUTFITS, SAILOR_SLOTS, SAILOR_SURNAMES, SKILLS_OF_ROLE, TRINKET_NAMES,
-  TRINKET_SLOT_INFO, TRINKET_SLOTS, TROOP_PRICE_MORALE, clampTier, crewSizeOf, officerXpFor, rarityRank, type CrewOrder, type MoraleId,
+  TRINKET_SLOT_INFO, TRINKET_SLOTS, TROOP_PRICE_MORALE, clampTier, crewSizeOf, officerXpFor, rarityRank, type MoraleId,
 } from './crewData';
 import { OFFICER_BY_ID, OFFICER_DEFS, STARTER_OFFICER, officerDef, type OfficerDef } from './crewOfficers';
 import type { CrewRarity, CrewRoster, FleetState, Officer, OfficerRole, Sailor, Trinket, TrinketSlot, TrinketStat } from './crewTypes';
@@ -529,6 +529,11 @@ export interface CrewEffects {
   luck: number;
   /** jede n-te Breitseite überladen (Eisenbart), 0 = aus */
   salvoEvery: number;
+  /** 5.0a-2: Beitrag der Offiziere je Aufgabe (gedeckelte Summen, für die Goldmarke und den Hinweis der Stationen) */
+  offReload: number;
+  offSpeed: number;
+  offRepair: number;
+  offBoard: number;
   /** Besetzung der Matrosen-Plätze 0 … 1 (Spieler zählen mit) */
   manned: number;
   /** Moral-Faktor */
@@ -539,14 +544,14 @@ export interface CrewEffects {
 }
 
 export function emptyEffects(): CrewEffects {
-  return { reloadK: 1, speedK: 1, upwind: 0, stormK: 1, repairK: 1, plankK: 1, regen: 0, boardLossK: 1, woundK: 1, railK: 1, luck: 0, salvoEvery: 0, manned: 1, moraleK: 1, morale: 'stabil', synergy: 0 };
+  return { reloadK: 1, speedK: 1, upwind: 0, stormK: 1, repairK: 1, plankK: 1, regen: 0, boardLossK: 1, woundK: 1, railK: 1, luck: 0, salvoEvery: 0, offReload: 0, offSpeed: 0, offRepair: 0, offBoard: 0, manned: 1, moraleK: 1, morale: 'stabil', synergy: 0 };
 }
 
 /**
  * Wirkung der Crew auf das Schiff: Offiziere auf Posten (verwundete ruhen), Synergien, Schmuck, Moral, Veteranen, Besetzung (fehlende Matrosen
  * kosten Nachlade- und Flicktempo; Spieler an Bord füllen Plätze) und der Befehl F1 – F4. Endet in `out` (keine Speicheranforderung je Bild).
  */
-export function crewEffects(r: CrewRoster, tier: number, t: number, players: number, order: CrewOrder | null, out: CrewEffects = emptyEffects()): CrewEffects {
+export function crewEffects(r: CrewRoster, tier: number, t: number, players: number, _plan: unknown = null, out: CrewEffects = emptyEffects()): CrewEffects {
   const e = out;
   e.reloadK = 1; e.speedK = 1; e.upwind = 0; e.stormK = 1; e.repairK = 1; e.plankK = 1; e.regen = 0; e.boardLossK = 1; e.woundK = 1; e.railK = 1; e.luck = 0; e.salvoEvery = 0;
   const posted = postedOfficers(r, tier);
@@ -585,12 +590,13 @@ export function crewEffects(r: CrewRoster, tier: number, t: number, players: num
   // weniger Hände = langsameres Nachladen und Flicken (leere Crew: ×1,35)
   const handsK = 1 + 0.35 * (1 - e.manned);
   const vet = 1 + CREW_ECON.veteranK * vetShare;
-  const fireOrder = order === 'feuer' ? 1 + ORDER_FX.fireReload : 1;
-  e.reloadK = handsK / ((1 + Math.min(0.6, reload)) * ml.k * vet * fireOrder);
-  e.speedK = (1 + Math.min(0.3, speed)) * (order === 'segel' ? 1 + ORDER_FX.sailSpeed : 1);
-  e.repairK = (1 + Math.min(1.5, repair)) * ml.k * vet / handsK;
+  // 5.0a-2: die Matrosen wirken über ihre Stationen (`crewStations.ts`, im Takt von `CrewCommand` aufgeschlagen), hier nur Offiziere und Besetzung
+  e.offReload = Math.min(0.6, reload); e.offSpeed = Math.min(0.3, speed); e.offRepair = Math.min(1.5, repair); e.offBoard = Math.min(0.6, board);
+  e.reloadK = handsK / ((1 + e.offReload) * ml.k * vet);
+  e.speedK = 1 + e.offSpeed;
+  e.repairK = (1 + e.offRepair) * ml.k * vet / handsK;
   e.plankK = Math.max(0.4, 1 - plank);
-  e.boardLossK = Math.max(0.4, 1 - Math.min(0.6, board)) * (order === 'entern' ? 1 - ORDER_FX.boardLoss : 1);
+  e.boardLossK = Math.max(0.4, 1 - e.offBoard);
   e.woundK = Math.max(0.5, 1 - Math.min(0.5, wound));
   e.stormK = Math.max(0.5, 1 - Math.min(0.5, storm));
   e.railK = 1 + rail;

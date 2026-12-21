@@ -639,9 +639,9 @@ describe('Breitseiten-Reichweite und Streuung (4.2D-1)', () => {
     expect(fireRangeOf(0)).toBeCloseTo(78, 9);
   });
 
-  it('der Quelltext streut KI-Schützen jenseits von 115 m stärker, der Spieler zielt wie bisher', () => {
+  it('der Quelltext streut KI-Schützen jenseits von 115 m stärker, der Spieler zielt nach seinen Kanonieren (5.0a-2: F1 bis −15 % Streuung)', () => {
     const naval = readFileSync('src/naval/naval.ts', 'utf8');
-    expect(naval).toMatch(/ship === this\.player \? 1 : aiSpreadK\(/);
+    expect(naval).toMatch(/ship === this\.player \? ship\.crewSpreadK : aiSpreadK\(/);
   });
 });
 

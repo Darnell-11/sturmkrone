@@ -20,9 +20,10 @@ function shipOf(c = FREG): DamageControlShip {
   return { hullDamage: new HullDamage(sockets.length), damageSockets: sockets, damagePoints: damagePointsOf(c) };
 }
 
-/** Sekunden bis 100 % bei festen Stufen (60 Hz) */
-function timeToFull(levels: number[]): number {
+/** Sekunden bis 100 % bei festen Stufen (60 Hz); `tier` = Klasse (5.0a-2: Liter je Klasse, ohne Angabe die Fregatte) */
+function timeToFull(levels: number[], tier = 3): number {
   const d = new HullDamage(16);
+  d.setVolume(tier);
   levels.forEach((lv, k) => { d.levels[k * 2] = lv; });
   const e = env();
   let t = 0;
@@ -117,27 +118,34 @@ describe('Stufen, Flickbretter, Widerstand', () => {
 });
 
 describe('Bilge: Solo-Timing, Pumpe, Eimer, Hafen, Tiefgang', () => {
-  it('ein Riss (Stufe 1): 3 – 4 min bis voll; 3 – 4 gemischte Gefechtslecks: 85 – 105 s (4.9.8c-4, allein reagieren)', () => {
+  it('5.0a-2 Liter: Fregatte 3 600 L, ein frisches Leck 27 L/s (≈ 2 min bis voll); mehrere Lecks stapeln linear', () => {
     const one = timeToFull([1]);
-    expect(one).toBeGreaterThan(180);
-    expect(one).toBeLessThan(240);
-    for (const mix of [[1, 2, 3], [1, 2, 2, 3], [1, 1, 2, 3], [2, 2, 3]]) {
+    expect(one).toBeGreaterThan(120);
+    expect(one).toBeLessThan(140);
+    const two = timeToFull([1, 1]);
+    expect(two).toBeGreaterThan(one * 0.48);
+    expect(two).toBeLessThan(one * 0.52);
+    // gemischte Gefechtslecks füllen eine Fregatte in rund einer halben Minute: jetzt muss jemand lenzen
+    for (const mix of [[1, 2, 3], [1, 2, 2, 3]]) {
       const t = timeToFull(mix);
-      expect(t, mix.join('/')).toBeGreaterThan(85);
-      expect(t, mix.join('/')).toBeLessThan(105);
+      expect(t, mix.join('/')).toBeGreaterThan(20);
+      expect(t, mix.join('/')).toBeLessThan(40);
     }
   });
 
-  it('Pumpe 7 %/s schlägt vier offene Lecks, Eimer −10 %, Orkan und Eintauchen erhöhen den Zufluss', () => {
+  it('Hafen-Pumpe 7 %/s schlägt vier Durchbrüche (5.0a-2 Liter), 100 L je Zyklus, Eimer −10 %, Orkan und Eintauchen erhöhen den Zufluss', () => {
     const s = shipOf();
     const d = s.hullDamage;
     for (const i of [0, 3, 6, 9]) { d.hit(i, 1); d.hit(i, 1); d.hit(i, 1); }
     d.bilge = 80;
     for (let k = 0; k < 60 * 10; k++) { d.step(1 / 60, env()); API.applyPumpTick(s, 1 / 60); }
-    expect(d.bilge).toBeLessThan(80 - 10 * (H.pumpRate - 2));
+    expect(d.bilge).toBeLessThan(80 - 10 * 2);
     d.bilge = 30;
     expect(API.applyBailAmount(s)).toBe(10);
     expect(d.bilge).toBe(20);
+    // 5.0a-2: ein Zyklus (Spieler [E] oder Crew-Eimer) zieht genau 100 L ab
+    expect(API.applyBailLiters(s)).toBeCloseTo(100, 6);
+    expect(d.waterL).toBeCloseTo(0.2 * d.volumeL - 100, 6);
     const calm = d.inflow(env()), storm = d.inflow(env({ sea: 1 }));
     const dip = new Float32Array(24).fill(1);
     expect(storm).toBeGreaterThan(calm * 1.25);
@@ -176,9 +184,10 @@ describe('ShipDamageControlAPI: KI-Crew rettet ein leckes Schiff allein', () => 
   it('Planken holen, nach Schwere flicken, dann lenzen – nie über 100 %, am Ende dicht und trocken', () => {
     const s = shipOf();
     const d = s.hullDamage;
-    // Gefecht: vier Lecks gemischter Stufe, Bilge schon bei 35 %
-    d.hit(0, 1); d.hit(5, 2); d.hit(10, 1); d.hit(10, 1); d.hit(15, 3);
-    d.bilge = 35;
+    // Gefecht (5.0a-2 Liter, linear): ein Riss und ein Durchbruch – allein schafft es ein Mann; bei mehr Lecks braucht es F2 und F3
+    d.hit(0, 1); d.hit(15, 3);
+    // 5.0a-2: Liter-Modell (linear gestapelt) – die Crew beginnt bei 5 % statt 35 %, die Pumpe bleibt die alte Lenzpumpe der KI
+    d.bilge = 5;
     const crew = { x: 0, z: 0, zone: 0, stair: 0, hand: { planks: 0 } as PlankHand };
     const SPEED = 3.2; // m/s an Bord
     const walk = (x: number, z: number, zone: number, dt: number): boolean => {
@@ -216,11 +225,11 @@ describe('ShipDamageControlAPI: KI-Crew rettet ein leckes Schiff allein', () => 
     const st = API.getBilgeStatus(s);
     expect(st.openLeaks).toBe(0);
     expect(st.level).toBe(0);
-    expect(st.patched).toBe(4);
+    expect(st.patched).toBe(2);
     expect(peak).toBeLessThan(100);
     expect(t).toBeLessThan(120);
-    // Planken: 1 + 2 (Stufe 2 → 1) … Kiste plus Hand
-    expect(st.planks + crew.hand.planks).toBe(H.planksStart - (1 + 1 + 1 + 2));
+    // Planken: 1 (Riss) + 2 (Durchbruch) … Kiste plus Hand
+    expect(st.planks + crew.hand.planks).toBe(H.planksStart - (1 + 2));
   });
 });
 
