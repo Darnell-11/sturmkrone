@@ -174,11 +174,10 @@ export class Hud {
       <div class="hud-bc">
         <button class="hud-ctx" hidden></button>
         <div class="hud-fleet panel" role="group" aria-label="Flottenbefehle" hidden></div>
-        <div class="hud-orders" role="group" aria-label="Crew-Befehle" hidden></div>
         <div class="itembar panel" hidden></div>
         <div class="skillbar" hidden></div>
       </div>
-      <div class="hud-br"><div class="cap-fps" hidden></div></div>`;
+      <div class="hud-br"><div class="hud-orders" role="group" aria-label="Crew-Befehle" data-dock="right" hidden></div><div class="cap-fps" hidden></div></div>`;
     parent.appendChild(this.root);
     this.regions = {
       tl: this.q('.hud-tl'), tc: this.q('.hud-tc'), tr: this.q('.hud-tr'), ml: this.q('.hud-ml'),
@@ -348,6 +347,13 @@ export class Hud {
    * 5.0a-2: Stationsleiste F1 – F5 `[F1 Kanonen · 3]`: Matrosen je Station, Goldmarke für den zuständigen Offizier, Hinweis mit den Prozenten,
    * Freiwache, Voreinstellung und die 15-s-Gefechtssperre der Feld-Reparatur; null blendet sie aus
    */
+  /** 5.0a-3: senkrechte Crew-Leiste unten rechts (Standard) oder unten links über dem Chat; nie in der Mitte und nie neben der Schiffstafel */
+  setCrewDock(side: 'right' | 'left') {
+    const host = side === 'left' ? this.regions.bl : this.regions.br;
+    if (this.ordersEl.parentElement !== host) host.prepend(this.ordersEl);
+    this.ordersEl.dataset.dock = side;
+  }
+
   setCrewOrders(info: { views: readonly StationView[]; free: number; preset: CrewPreset | null; lock: number; keys: string[] } | null) {
     const key = info ? `${info.views.map((v) => `${v.n}:${v.officer}:${v.tip}`).join(';')}|${info.free}|${info.preset}|${Math.ceil(info.lock)}|${info.keys.join(',')}` : '';
     if (this.last.get(this.ordersEl) === key) return;
@@ -357,12 +363,12 @@ export class Hud {
     const btn = (v: StationView, i: number) => {
       const o = CREW_ORDERS.find((x) => x.id === v.id)!;
       const full = v.n >= v.opt && v.opt > 0;
-      return `<button type="button" class="cmd st${v.n ? ' on' : ''}${full ? ' full' : ''}" data-order="${v.id}" aria-pressed="${v.n > 0}" title="${esc(v.tip)}&#10;Links +1 · Rechts −1 · Doppelklick: Alle Mann">`
-        + `<kbd>${esc(info.keys[i] ?? '')}</kbd>${esc(o.short)}<b class="st-n">${v.n}</b>${v.officer ? `<i class="st-off" aria-label="Offizier ${esc(v.officer)}"></i>` : ''}</button>`;
+      return `<button type="button" class="cmd st${v.n ? ' on' : ''}${full ? ' full' : ''}" data-order="${v.id}" aria-pressed="${v.n > 0}" title="${esc(v.tip)}&#10;Links +1 · Rechts −1 · Doppelklick: Alle Mann&#10;Taste +1 · Umschalt + Taste −1 · Taste halten: Alle Mann">`
+        + `<kbd>${esc(info.keys[i] ?? '')}</kbd><span class="st-name">${esc(o.short)}</span><b class="st-n">${v.n}</b>${v.officer ? `<i class="st-off" aria-label="Offizier ${esc(v.officer)}"></i>` : ''}</button>`;
     };
     const preset = info.preset ? CREW_PRESETS.find((p) => p.id === info.preset)?.label ?? '' : 'Eigene Wahl';
-    const lock = info.lock > 0 ? `<span class="st-lock" title="Feindtreffer: Feld-Reparatur ruht noch ${Math.ceil(info.lock)} s (Lecks flicken und Eimerkette laufen weiter)">Ausbessern ruht · ${Math.ceil(info.lock)} s</span>` : '';
-    this.ordersEl.innerHTML = `<span class="cmd-label" title="Besetzung: ${esc(preset)} (G halten: Voreinstellungen)">Crew</span>${info.views.map(btn).join('')}<span class="st-free" title="Freiwache">Frei <b>${info.free}</b></span>${lock}`;
+    const lock = info.lock > 0 ? `<span class="st-lock" title="Gefecht (Treffer oder eigener Schuss): Feld-Reparatur ruht noch ${Math.ceil(info.lock)} s (Lecks flicken und Eimerkette laufen weiter)">Ausbessern ruht · ${Math.ceil(info.lock)} s</span>` : '';
+    this.ordersEl.innerHTML = `<span class="cmd-label" title="Besetzung: ${esc(preset)} (G halten: Voreinstellungen)">Crew · ${esc(preset)}</span>${info.views.map(btn).join('')}<span class="st-free" title="Freiwache">Frei <b>${info.free}</b></span>${lock}`;
   }
 
   /**

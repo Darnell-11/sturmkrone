@@ -210,6 +210,8 @@ export interface ShipSimState {
   sailSet: number;
   /** Sekunden seit dem letzten Treffer (passive Reparatur beginnt nach einer Ruhepause) */
   sinceHit: number;
+  /** 5.0a-3: Sekunden seit dem letzten eigenen Schuss oder Angriff (Breitseite, Bugkanone, Drehbassen, Rammen, Kräfte am Steuer) */
+  sinceAct: number;
   repair: RepairJob | null;
 }
 
@@ -218,7 +220,7 @@ export function createShipSim(shipId: EntityId, hull: number, classHp: number, c
     shipId, hull, maxHull: hull,
     sail: { hp: Math.round(classHp * SAIL_HP_PER_HULL), max: Math.round(classHp * SAIL_HP_PER_HULL) },
     crew: makeCrew(shipId, classCrew, troopCap),
-    sailSet: 0.55, sinceHit: 99, repair: null,
+    sailSet: 0.55, sinceHit: 99, sinceAct: 99, repair: null,
   };
 }
 

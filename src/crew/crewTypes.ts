@@ -31,8 +31,11 @@ export interface Officer {
   trinkets: [string | null, string | null, string | null];
   /** „Schwer verwundet“ bis zu diesem Zeitpunkt (Spielzeit in s, 0 = gesund); der Bonus ruht so lange */
   woundedUntil: number;
+  /** 5.0a-3: Lebenspunkte (Höchstwert `officerMaxHp`); 0 = „Schwer verwundet“ */
+  hp: number;
 }
 
+/** 5.0a-3: 'verwundet' gibt es nur noch in alten Spielständen (wird beim Laden zu 'fit' mit reduzierten HP) */
 export type SailorState = 'fit' | 'verwundet' | 'gefallen';
 
 /** Ein Deck-Matrose (sterblich, Vertrag über See-Tage) */
@@ -46,8 +49,10 @@ export interface Sailor {
   outfit: number;
   hat: number;
   state: SailorState;
-  /** verwundet bis (Spielzeit in s) */
+  /** alt (bis 5.0a-2): verwundet bis (Spielzeit in s); seit 5.0a-3 immer 0 */
   woundedUntil: number;
+  /** 5.0a-3: Lebenspunkte (100, Veteran 130); bleiben nach dem Kampf, bei 0 fällt der Matrose endgültig */
+  hp: number;
   /** verbleibende Vertragstage */
   contract: number;
   /** Zahl der Verlängerungen (≥ 1 = Veteran) */

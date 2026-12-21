@@ -4477,6 +4477,7 @@ export class SeaWorld {
     const t = nav.pickArtTarget(SEA_ART.range, SEA_ART.cone);
     if (!t && nav.lockFar > 0) { this.helmStats.far++; this.onMessage(`Ziel außer Reichweite: ${Math.round(nav.lockFar)} m – Kräfte am Steuer reichen ${SEA_ART.range} m.`); return false; }
     this.helmCd[slot - 1] = seaArtCd(sk.cd);
+    s.noteAttack();
     this.helmStats.arts++;
     // 4.93A: ausgebaute Klassen wirken ihre Formen über die Kino-Endgame-Regie (kein Einheits-Druckring, kein Spiegel der Land-Treffer)
     const ktl = formTimeline(f.style, slot);
@@ -4573,6 +4574,8 @@ export class SeaWorld {
     const lance = g.effect === 'thunder' ? nav.pickArtTarget(g.range, SEA_ART.cone) : null;
     if (g.effect === 'thunder' && !lance && nav.lockFar > 0) { this.helmStats.far++; this.onMessage(`Ziel außer Reichweite: ${Math.round(nav.lockFar)} m – Kräfte am Steuer reichen ${g.range} m.`); return false; }
     this.helmGeistCd[slot - 1] = g.cd;
+    // Lebensstrom-Fokus heilt nur – kein Angriff, keine Sperre der Feld-Reparatur
+    if (g.effect !== 'heal') s.noteAttack();
     this.helmStats.geist++;
     const f = foot.fighter;
     this.helmColors(f.style);
@@ -4668,6 +4671,7 @@ export class SeaWorld {
     // V gilt als gedrückt: im nächsten Schritt an Deck Erwachen bzw. Ultimate (wie an Land, mit allen 15 Choreografien)
     f.bufU = f.clock;
     this.helmStats.ults++;
+    this.ship.noteAttack();
     return true;
   }
 
@@ -7317,6 +7321,8 @@ export class SeaWorld {
     const pool: EnemyKind[] = e.level >= 4 ? ['matrose', 'schildtraeger', 'musketier', 'schlaeger', 'fajiwirker'] : ['matrose', 'matrose', 'musketier', 'schildtraeger'];
     while (kinds.length < crewN) kinds.push(pool[Math.floor(Math.random() * pool.length)]);
     this.combat.enterDeck(this.preyDG, kinds, e.level, e.ship.faction, e.name, e.power);
+    // 5.0a-3: die Bord-Crew kämpft an der Reling mit und nimmt echten HP-Schaden (`CrewCommand.boardTick`)
+    this.crewCmd?.boardBegin();
     this.goDeck();
     // steiler von oben: bei den größeren Schiffen stand sonst ein Mast mitten im Bild
     this.footPitch = 0.78;
@@ -7329,8 +7335,11 @@ export class SeaWorld {
     const c = this.combat, f = this.foot;
     const e = this.boarding;
     if (!e || !c || !f || this.docking.session?.phase !== 'fight') return;
-    if (!this.boardWon && c.hostilesLeft === 0) {
+    const left = c.hostilesLeft;
+    if (!this.boardWon && left > 0) this.crewCmd?.boardTick(dt, left, e.level);
+    if (!this.boardWon && left === 0) {
       this.boardWon = true;
+      this.crewCmd?.boardEnd();
       this.overlay?.showBanner('Schiff erobert!', 'Lauf zurück an Bord – die Beute gehört dir');
       this.onBoardWon(e);
     }
@@ -7347,6 +7356,7 @@ export class SeaWorld {
     e.ship.frozen = 0;
     e.ship.ceasefire = 0;
     const won = this.boardWon;
+    if (this.crewCmd?.boardLog.active) this.crewCmd.boardEnd();
     this.boarding = null;
     this.boardWon = false; this.boardRetreat = false; this.boardBack = 0;
     this.preyDG = null;

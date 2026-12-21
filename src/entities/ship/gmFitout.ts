@@ -15,7 +15,7 @@ import mountsLinienschiff from '../../data/gm/linienschiff_mounts.json';
 import mountsLeviathan from '../../data/gm/leviathan_mounts.json';
 import { LANTERN_LIGHT } from '../../data/lightLook';
 import { gmBowGuns, gmOpenPorts } from '../../data/shipEvoLook';
-import { gmBulwarkInner, gmOuterTop, gmRailY, gmUpperX, type GoldMasterLayout } from '../../data/shipGoldMaster';
+import { DECK_LANDING, gmBulwarkInner, gmOuterTop, gmRailY, gmUpperX, type GoldMasterLayout } from '../../data/shipGoldMaster';
 import type { ShipClass } from '../../data/ships';
 import { markShared } from '../../render/dispose';
 import { LightAnchor } from '../../render/shipLights';
@@ -241,6 +241,16 @@ export function broadsideGunX(c: ShipClass, GL: GoldMasterLayout, s: number, z: 
   const outer = gmOuterTop(c, z);
   let cx = outer - 0.04 - tip;
   if (z > Q.z1 - 0.2 && z < Q.z1 + Q.stairLen + 0.2 && Number.isFinite(stairOut)) cx = Math.max(cx, stairOut + 0.06 + len / 2);
+  // 5.0a-3: neben der Antrittsfläche am Fuß der Treppe (Tiefe `DECK_LANDING.depth`, Lafette ± 0,38 m) fährt das Geschütz so weit aus, dass
+  // die Fläche in voller Breite frei bleibt – nach innen begrenzt durch die Wange des Niedergangs, wenn er daneben liegt
+  else if (Number.isFinite(stairOut) && z >= Q.z1 + Q.stairLen + 0.2 && z < Q.z1 + Q.stairLen + DECK_LANDING.depth + 0.45) {
+    const sx = Math.max(...Q.stairX.filter((x) => Math.sign(x) === s).map((x) => Math.abs(x))) + (Q.flare ?? 0);
+    const W = Math.max(Q.stairW, DECK_LANDING.depth), st = GL.lower.stair, zb = Q.z1 + Q.stairLen;
+    const beside = Math.min(st.zTop, st.zBot) < zb + DECK_LANDING.depth && Math.max(st.zTop, st.zBot) > zb;
+    const inner = beside ? Math.abs(st.x) + st.w / 2 + 0.1 : -Infinity;
+    const out = Math.max(sx + Q.stairW / 2, inner + W);
+    cx = Math.max(cx, out + 0.06 + len / 2);
+  }
   return cx;
 }
 

@@ -30,6 +30,8 @@ export interface Settings {
   sectorBanner: boolean;
   /** Schadenszahlen über den Gegnern */
   damageNumbers: boolean;
+  /** 5.0a-3: Seite der senkrechten Crew-Leiste (Stationen F1 – F5) */
+  crewDock: 'right' | 'left';
   /** Stärke der Kamera-Erschütterung bei Treffern, Salven und Rammstößen (0 … 1; 0 = aus) */
   camShake: number;
   /** 4.6G: Aura der Endgame-Ausrüstung (Teilchen und Leuchten der Säume, 0 … 1; im Kampf stärker) */
@@ -57,6 +59,7 @@ export function defaultSettings(): Settings {
     hudScale: 1,
     sectorBanner: true,
     damageNumbers: true,
+    crewDock: 'right',
     camShake: 1,
     gearAura: 0.7,
     colorblind: false,
@@ -94,6 +97,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     hudScale: typeof r.hudScale === 'number' && Number.isFinite(r.hudScale) ? clamp(r.hudScale, 0.8, 1.4) : d.hudScale,
     sectorBanner: typeof r.sectorBanner === 'boolean' ? r.sectorBanner : d.sectorBanner,
     damageNumbers: typeof r.damageNumbers === 'boolean' ? r.damageNumbers : d.damageNumbers,
+    crewDock: r.crewDock === 'left' ? 'left' : 'right',
     camShake: typeof r.camShake === 'number' && Number.isFinite(r.camShake) ? clamp(r.camShake, 0, 1) : d.camShake,
     gearAura: typeof r.gearAura === 'number' && Number.isFinite(r.gearAura) ? clamp(r.gearAura, 0, 1) : d.gearAura,
     colorblind: typeof r.colorblind === 'boolean' ? r.colorblind : false,
@@ -109,7 +113,7 @@ export const SETTINGS_TAB_KEYS: Record<SettingsTab, (keyof Settings)[]> = {
   grafik: ['quality', 'qualityAuto', 'dynamicResolution', 'resolution'],
   steuerung: ['touchControls', 'invertLookY', 'keyBindings'],
   ton: ['volume', 'muted', 'muteWhenUnfocused'],
-  anzeige: ['textScale', 'showFps', 'colorblind', 'hudScale', 'sectorBanner', 'damageNumbers', 'camShake', 'gearAura'],
+  anzeige: ['textScale', 'showFps', 'colorblind', 'hudScale', 'sectorBanner', 'damageNumbers', 'crewDock', 'camShake', 'gearAura'],
 };
 
 export class SettingsStore {

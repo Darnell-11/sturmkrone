@@ -28,9 +28,11 @@ import type { YardView } from '../world/seaWorld';
 import { EVO_UPKEEP_MAX } from '../data/balanceConfig';
 import { esc } from './dom';
 import { crewTableHtml, skipSealReveal, startSealReveal, tavernHtml, type CrewScreenCtx, type CrewTab } from './crewScreens';
+import { boardingHtml } from './boardingScreen';
+import type { BoardReport } from '../crew/boardPrize';
 import { OFFICER_DEFS } from '../crew/crewOfficers';
 import { CREW_ECON } from '../crew/crewData';
-import type { Banner, PullResult, ShopItem } from '../crew/crewRules';
+import { postsOf, type Banner, type PullResult, type ShopItem } from '../crew/crewRules';
 import { gaugeHtml, goldLine, sliderHtml, tierBadge, toggleHtml } from './components';
 import { aaaCrown, aaaLockup } from './aaaCrown';
 import { AaaMotes } from './aaaAtmos';
@@ -605,6 +607,8 @@ export class Menus {
       </div>
       <h3>Schiff</h3>
       <div class="row"><button class="secondary" data-a="leak">Sofort-Leck Zone 3</button></div>
+      <h3>Entern</h3>
+      <div class="row"><button class="secondary" data-a="boardTest">Test: Enter-Übersicht öffnen (mit Loot &amp; verwundeter Crew)</button></div>
       <h3>8-Spieler-Verdrängung <span class="soft small">(Plätze ${c.size}: Spieler ${c.players} · Offiziere ${c.officers.length} · Matrosen ${c.sailors.length})</span></h3>
       <div class="opt"><span class="label">Spieler an Bord</span><div class="chips" role="group" aria-label="Spieler an Bord">${sim}</div></div>
       <div class="row"><button class="secondary" data-a="tavern">Taverne öffnen</button><button class="secondary" data-a="table">Kartentisch öffnen</button></div>
@@ -617,6 +621,7 @@ export class Menus {
         fallen: () => re(g.adminCrew('fallen')),
         expire: () => re(g.adminCrew('expire')),
         leak: () => re(g.adminCrew('leak')),
+        boardTest: () => g.adminBoardingTest(() => this.showCrewAdmin(back)),
         sim: (id) => re(g.adminCrew('sim', +id)),
         tavern: () => this.showTavern(() => this.showCrewAdmin(back)),
         table: () => this.showCrewTable('stab', () => this.showCrewAdmin(back)),
@@ -624,6 +629,29 @@ export class Menus {
       },
       back,
       { wide: true },
+    );
+  }
+
+  // ---------- Kaper-Übersicht nach dem Entern (5.0a-3) ----------
+
+  /** „Schiff geentert!“: Beute, Zustand der Crew, Heilen einzeln oder gesammelt; „Weiter“ oder Esc schließt */
+  showBoarding(report: BoardReport, back: () => void, msg = '') {
+    const g = this.game, c = g.crewCmd, s = g.saveData;
+    if (!s?.roster || !c.roster) { back(); return; }
+    const re = (m = '') => this.keep(() => this.showBoarding(report, back, m));
+    const done = (r: unknown, ok: string) => { if (typeof r === 'string') { re(r); return; } g.persist(); g.updateCrewHud(); re(ok); };
+    this.open(
+      boardingHtml({ cmd: c, report, gold: g.playerGold, t: s.meta.playTime, posts: postsOf(s.ship.tier), msg }),
+      {
+        healO: (_v, el) => done(c.healOfficer(el.dataset.id ?? ''), 'Verbunden und wieder auf dem Posten.'),
+        healS: (_v, el) => done(c.healSailorOne(el.dataset.id ?? ''), 'Verbunden – wieder bei vollen Kräften.'),
+        healOff: () => { const r = c.healGroup('officers'); done(r, `${r} Offiziere verbunden.`); },
+        healSail: () => { const r = c.healGroup('sailors'); done(r, `${r} Matrosen verbunden.`); },
+        healAll: () => { const r = c.healGroup('all'); done(r, `${r} Leute verbunden – alle bei vollen Kräften.`); },
+        ok: back,
+      },
+      back,
+      { wide: true, cls: 'crew-desk boarding' },
     );
   }
 
@@ -1411,6 +1439,9 @@ export class Menus {
       renew: () => say(saved(c.renewAll()), (n: number) => `${n} Verträge um ${CREW_ECON.contractDays} See-Tage verlängert.`),
       rum: () => say(saved(c.rum()), () => 'Eine Runde Rum für alle! Die Moral steigt.'),
       healO: (uid) => say(saved(c.healOfficer(uid)), () => 'Verbunden und wieder auf dem Posten.'),
+      healS: (_v, el) => say(saved(c.healSailorOne(el.dataset.id ?? '')), () => 'Verbunden – wieder bei vollen Kräften.'),
+      renewS: (_v, el) => say(saved(c.renewOne(el.dataset.id ?? '')), () => `Vertrag um ${CREW_ECON.contractDays} See-Tage verlängert.`),
+      medKit: () => say(saved(c.buyMedKit()), () => `+${CREW_ECON.medKit.n} Verbände in der Schiffsapotheke.`),
     };
   }
 
@@ -1799,7 +1830,11 @@ export class Menus {
           ${toggleHtml('cb', 'Farbenblind-freundlich', s.colorblind, 'Orange und Blau statt Rot und Grün, dazu eindeutige Formen auf der Karte.')}</div>
         <div class="set-group"><h3>Einblendungen</h3>
           ${toggleHtml('sector', 'Sektor- und Titel-Einblendung', s.sectorBanner, 'Beim Segeln in einen neuen Sektor erscheinen der Name der Macht und das laufende Musikstück.')}
-          ${toggleHtml('numbers', 'Schadenszahlen', s.damageNumbers, 'Zahlen über den Gegnern; Hinweise wie „Parade!“ bleiben.')}</div>
+          ${toggleHtml('numbers', 'Schadenszahlen', s.damageNumbers, 'Zahlen über den Gegnern; Hinweise wie „Parade!“ bleiben.')}
+          <div class="opt"><span class="label">Crew-Leiste</span><div class="chips" role="group" aria-label="Crew-Leiste">
+            ${([['right', 'Rechts'], ['left', 'Links']] as const).map(([v, l]) => `<button data-a="crewdock" data-id="${v}" aria-pressed="${s.crewDock === v}">${l}</button>`).join('')}
+          </div></div>
+          <p class="note">Die Stationsleiste F1 – F5 steht senkrecht am unteren Bildrand – rechts (Standard) oder links über dem Chat.</p></div>
         <div class="set-group"><h3>Kamera</h3>
           ${sliderHtml({ label: 'Kamera-Erschütterung', input: 'camshake', min: 0, max: 100, step: 5, value: Math.round(s.camShake * 100), unit: ' %' })}
           <p class="note">Stöße bei Treffern, Kanonensalven und Rammstößen. 0 % schaltet sie ganz ab.</p></div>
@@ -1811,6 +1846,7 @@ export class Menus {
       handlers.cb = () => { g.settings.update({ colorblind: !s.colorblind }); rerender(); };
       handlers.sector = () => { g.settings.update({ sectorBanner: !s.sectorBanner }); rerender(); };
       handlers.numbers = () => { g.settings.update({ damageNumbers: !s.damageNumbers }); rerender(); };
+      handlers.crewdock = (id) => { g.settings.update({ crewDock: id === 'left' ? 'left' : 'right' }); rerender(); };
       handlers.camshake = (val, el) => { g.settings.update({ camShake: +val / 100 }); this.slide(el, +val, ' %'); };
       handlers.gearaura = (val, el) => { g.settings.update({ gearAura: +val / 100 }); this.slide(el, +val, ' %'); };
     }

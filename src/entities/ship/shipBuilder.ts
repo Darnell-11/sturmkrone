@@ -63,7 +63,7 @@ import { deckGates } from '../../world/docking';
 import { holeSockets, lowerDeckFloorOf, lowerDeckLayout, STAIR_RUN, type LowerDeck } from '../../data/shipSockets';
 import { bilgeMaterial } from '../../world/fountain';
 import { buildBilgeOnly, buildTestInterior, hatchSpot, lowerPillars, TEST_HULL, type TestHullView } from './testHull';
-import { gmBulwarkInner, gmOuterTop, gmRailY, gmUpperX, goldMasterLayout, hasGoldMaster } from '../../data/shipGoldMaster';
+import { DECK_LANDING, gmBulwarkInner, gmOuterTop, gmRailY, gmUpperX, goldMasterLayout, hasGoldMaster } from '../../data/shipGoldMaster';
 import { peekGoldMaster, zoneTints } from './goldMasterModel';
 import { GM_LID_OPEN, GM_LOD, lidKey, placeGoldMaster } from './goldMasterShip';
 import { fitCabinProps, fitGoldMaster, gmMounts, type GmFitout } from './gmFitout';
@@ -2365,7 +2365,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       }
       // Fernrohr auf Dreibein neben dem Kompasshaus
       {
-        const tz = helm.z + 1.2, tx = Math.min(1.6, xr(tz) * 0.4);
+        // 5.0a-3: nie in der Antrittsfläche vor den Achterdeck-Treppen (Korvette: stand 0,34 m darin)
+        const tz = Math.min(helm.z + 1.2, castleZ1 - DECK_LANDING.depth - 0.35), tx = Math.min(1.6, xr(tz) * 0.4);
         // 4.9.8c-13 Gold-Master: Messing-Fernrohr auf geschnitztem Standfuß (Meshy) statt Dreibein aus Stäbchen
         if (GL) deckMod('spyglass', tx, qy, tz, 0.35);
         else for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2; put(group, cyl(0.018, 0.022, 1.0, 5), wood, tx + Math.cos(a) * 0.22, qy + 0.5, tz + Math.sin(a) * 0.22, Math.sin(a) * 0.22, 0, -Math.cos(a) * 0.22); }

@@ -329,15 +329,27 @@ def build_capstan(mb, cp):
 
 def build_fiferail(mb):
     # Nagelbank um den Großmast
-    frs = [b for b in LY['blockers'] if b['id'] == 'fiferail']
-    if not frs: return
-    fr = frs[0]
+    # 5.0a-3: Maße und Öffnung aus `LY['fiferail']` (offen nach achtern, wenn sie sonst vor dem Niedergang stünde: Querholz vorn,
+    # Seitenholme enden achtern am Mastkragen)
+    fr = LY.get('fiferail')
+    if not fr:
+        frs = [b for b in LY['blockers'] if b['id'] == 'fiferail']
+        if not frs: return
+        fr = dict(frs[0], open='fore')
     cx, cz, hx, hz = fr['cx'], fr['cz'], fr['hx'], fr['hz']
     for sx in (-hx + 0.06, hx - 0.06):
         for sz in (cz - hz + 0.06, cz + hz - 0.06):
             lathe(mb, [(0.06, 0.0), (0.07, 0.05), (0.05, 0.12), (0.055, 0.7), (0.07, 0.76), (0.06, 0.8)], 8, M_at(V(sx, D, sz)), 'wood', Z_VARNISH, 'plain')
-    rail_pts = [V(-hx, D + 0.8, cz + hz - 0.06), V(-hx, D + 0.8, cz - hz), V(hx, D + 0.8, cz - hz), V(hx, D + 0.8, cz + hz - 0.06)]
-    for a, b in zip(rail_pts, rail_pts[1:]):
+    if fr.get('open') == 'sides':
+        # 5.0a-3 Schaluppe: kein Querholz (vorn beginnt die Antrittsfläche der Back-Treppen), nur zwei Seitenholme neben dem Mast
+        segs = [(V(sx, D + 0.8, cz - hz + 0.06), V(sx, D + 0.8, cz + hz - 0.06)) for sx in (-hx + 0.06, hx - 0.06)]
+    else:
+        if fr.get('open') == 'aft':
+            rail_pts = [V(-hx, D + 0.8, cz - hz + 0.06), V(-hx, D + 0.8, cz + hz), V(hx, D + 0.8, cz + hz), V(hx, D + 0.8, cz - hz + 0.06)]
+        else:
+            rail_pts = [V(-hx, D + 0.8, cz + hz - 0.06), V(-hx, D + 0.8, cz - hz), V(hx, D + 0.8, cz - hz), V(hx, D + 0.8, cz + hz - 0.06)]
+        segs = list(zip(rail_pts, rail_pts[1:]))
+    for a, b in segs:
         beam(mb, a, b, 0.14, 0.07, 'wood', Z_VARNISH, 'plain', up=(0, 1, 0), ext0=0.07, ext1=0.07)
         for k in range(1, 6):
             p = a + (b - a) * (k / 6)
@@ -387,7 +399,9 @@ def build_rails_and_cleats(mb, iron):
     # Mastkragen (Fischung) auf den Decks
     for m in LY['masts']:
         y = FTOPY if m['z'] > FZ0 else QTOPY if m['z'] < QZ1 else D
-        lathe(mb, [(0.33, 0.0), (0.5, 0.02), (0.48, 0.12), (0.36, 0.2), (0.33, 0.22)], 14, M_at(V(0, y, m['z'])), 'wood', Z_TAR, 'plain', caps=(False, False))
+        # 5.0a-3: Kragen nach der Mastdicke (Außenradius `collar` = Mast an Deck + 0,12 m; vorher fest 0,5 m)
+        R = m.get('collar', 0.5); r0 = R - 0.12 if 'collar' in m else 0.33
+        lathe(mb, [(r0, 0.0), (R, 0.02), (R - 0.02, 0.12), (r0 + 0.03, 0.2), (r0, 0.22)], 14, M_at(V(0, y, m['z'])), 'wood', Z_TAR, 'plain', caps=(False, False))
     # Nagelleisten an der Innenseite des Schanzkleids (Kuhl) + Klampen
     for sd in (1, -1):
         for za, zb in pin_rail_ranges():

@@ -1,5 +1,46 @@
 # Was ist neu
 
+## 5.0a-3 – Freie Niedergänge, feste Crew-Lebenspunkte, Kaper-Übersicht, Crew-Leiste rechts (21.12.2026, Menü-Version 5.0a-3)
+
+Verbraucht: 0 Meshy-Credits (392 Monats- und 775 dauerhafte Credits unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0 (Menü/Krypta/Hafen 90/101/111 wie 5.0a-2). Alle 655 geschützten Dateien sind bit-gleich.
+
+**Niedergänge und Treppen frei (alle 7 Klassen)**
+- Vor jedem Niedergang und jeder Treppe liegen jetzt mindestens 1,15 m freie, ebene Antrittsfläche. Die Treppen selbst sind unverändert; versetzt wurden nur Requisiten (Nagelbank, Kanonen, Fernrohr, Kompasshaus).
+- Auf der Schaluppe hat die Nagelbank am Großmast nur noch die beiden Seitenteile, die Gänge links und rechts sind frei.
+- Lecks im Unterdeck werden von einem erreichbaren Standplatz innen an der Bordwand aus geflickt (vorher lagen einige Brigg-Lecks außerhalb der Reichweite).
+- Neuer Pflicht-Test: Die Spielfigur läuft auf allen 7 Klassen (Stufe 1/1/1 und 5/5/5) vom Steuerrad über das Hauptdeck und den Niedergang in den Schiffsraum, an jedes Leck, zu den Pumpen und zurück ans Rad – ohne Springen, 0 × hängen geblieben.
+
+**Feste Lebenspunkte der Crew**
+- Matrose 100 LP, Veteran 130 LP; Offiziere haben je nach Seltenheit, Stufe und Sternen mehr.
+- Im Fernkampf gibt es keine zufälligen Verluste mehr: Breitseiten auf den Rumpf kosten keinen Matrosen Lebenspunkte.
+- Schaden bekommt die Crew nur im Enterkampf und im direkten Nahkampf. Ein Matrose bei 0 LP ist gefallen und kommt nicht zurück. Ein Offizier bei 0 LP ist „Schwer verwundet“, stirbt aber nie.
+- Angeschlagene Matrosen arbeiten mit weniger Lebenspunkten weiter und heilen nicht von selbst.
+
+**Preise: Heilen und Verlängern kosten mehr als Anheuern**
+- Heilen kostet 135 – 155 % des Handgelds (je nach Wunde) plus einen Verband oder Rum.
+- Verlängern kostet 125 – 140 % des Handgelds. Dafür wird der Matrose Veteran (+10 % Wirkung, 130 LP).
+- Neu im Crew-Fenster: Lebensbalken je Matrose, Knöpfe „Heilen“ und „Verlängern“ mit genauem Preis, „Angeschlagene heilen“ und eine Medizinkiste zum Kaufen.
+- Das Talent „Truppenpreis“ senkt Anheuern, Heilen, Verlängern und den Silber-Ruf gleichermaßen.
+
+**Feld-Reparatur: 10 s statt 15 s**
+- Die Sperre für das Ausbessern von Rumpf und Segel auf See dauert jetzt 10 s.
+- Sie beginnt bei jedem feindlichen Treffer UND bei jedem eigenen Schuss oder Angriff neu (Breitseite, Bugschuss, Drehbassen, Rammen, Formen, Geistes-Faji außer Heilung, Ultimate).
+- Lecks flicken (F2) und Lenzen (F3) laufen weiter.
+
+**Neu: „Schiff geentert!“**
+- Nach einem gewonnenen Enterkampf öffnet sich die Kaper-Übersicht: Pergament, Messing, Wachssiegel. „Weiter“ oder Esc schließt sie.
+- Beute: Gold, Planken, Munition, Verbände und Rum, Kaperbriefe, Offiziers-Schmuck und Waren. War der Frachtraum voll, steht dabei, was auf der Prise blieb.
+- Crew: Offiziere mit Posten, Seltenheitsfarbe, Lebensbalken und Abzeichen Fit / Verwundet / Schwer verwundet; Matrosen mit Veteranen-Zeichen, Lebensbalken und Fit / Angeschlagen / Gefallen.
+- Heilen: je Person ein Knopf mit genauem Preis im Hinweis, dazu „Alle Offiziere heilen“, „Alle Matrosen heilen“ und „Alle heilen“ mit genauen Summen. Die Knöpfe sperren sich, wenn alle gesund sind oder Gold oder Verbände fehlen.
+- Admin-Menü „Crew & Gacha (Admin)“: neuer Knopf „Test: Enter-Übersicht öffnen (mit Loot & verwundeter Crew)“.
+
+**Crew-Leiste rechts**
+- Die Leiste F1 – F5 ist jetzt eine schmale senkrechte Spalte unten rechts. Die Mitte unten bleibt frei, die Schiffs- und Leckanzeige links wird nicht mehr verdeckt.
+- Neue Einstellung unter „HUD & Spiel“: „Crew-Leiste: Rechts / Links“, gespeichert im Profil.
+- Bedienung wie bisher: Linksklick +1, Rechtsklick −1, Doppelklick alle, F1 – F5, Umschalt + F, Halten, Goldpunkt für den Offizier, Hinweis mit Bonus.
+
+**Messwerte** (Kino Ultra, frisches Profil, keine Fremdlast): Orkan am Steg 9,0 ms, Orkan an Bord (Leviathan 5/5/5, 15 Crew) 4,4 ms; CrewPool 23,58 MB; Schiffs-Pool 333,1 MB (Crew 0 Byte); VRAM 8 245 MB; Hafen-Transfer 45,98 MB; 0 Konsolen- und 0 HTTP-Fehler; `tsc` und 2 492 / 2 492 Tests grün.
+
 ## 5.0a-2 – Crew-Taktik Mann für Mann, Bilge in Litern, menschliche Bewegung an Deck (21.12.2026, Menü-Version 5.0a-2)
 
 Verbraucht: 0 Meshy-Credits (392 Monats- und 775 dauerhafte Credits unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0 (Orkan an Bord 114, in 5.0a 115). Neue Morph-Ziele: 0, alle neuen Bewegungen laufen über Knochen. Alle 655 geschützten Dateien sind bit-gleich.

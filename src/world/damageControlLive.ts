@@ -13,7 +13,7 @@
 import { BufferAttribute, BufferGeometry, CircleGeometry, Color, Group, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three';
 import { bank, type BankVoice, type PlayOpts } from '../audio/AudioSampleBank';
 import { HULL_DAMAGE as H } from '../data/hullDamage';
-import { goldMasterLayout } from '../data/shipGoldMaster';
+import { goldMasterLayout, leakWorkPoint } from '../data/shipGoldMaster';
 import type { Input } from '../core/input/input';
 import type { Character } from '../entities/character/character';
 import type { PlayerFoot } from '../entities/player/playerFoot';
@@ -566,8 +566,9 @@ export class DamageControlLive {
       let sx: number, sz: number;
       if (lay) {
         if (!lower) continue;
-        const nx = k.in[0], nz = k.in[2], l = Math.hypot(nx, nz) || 1;
-        sx = k.inner[0] + (nx / l) * 0.55; sz = k.inner[2] + (nz / l) * 0.55;
+        // 5.0a-3: Arbeitspunkt nie mehr als 0,6 m über den begehbaren Rand hinaus (schlanke Rümpfe)
+        const wp = leakWorkPoint(lay.lower, k.inner, k.in);
+        sx = wp[0]; sz = wp[1];
       } else {
         if (Math.abs(lp.y - b.floorY) > 1.2) continue;
         sx = Math.sign(k.x) * b.railX; sz = k.z;

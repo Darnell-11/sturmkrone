@@ -4,7 +4,7 @@
  * (der Zufall steckt im Zustand `roster.rng`); alles JSON-tauglich.
  */
 import {
-  CHEST_ODDS, COIN_SHOP, CREW_ECON, CREW_RARITIES, GACHA, MORALE, MORALE_LEVELS, OFFICER_GROWTH, OFFICER_POSTS, RARITY_INFO,
+  CHEST_ODDS, COIN_SHOP, CREW_ECON, CREW_HP, CREW_RARITIES, GACHA, MORALE, MORALE_LEVELS, OFFICER_GROWTH, OFFICER_POSTS, RARITY_INFO,
   ROLE_BASE, SAILOR_HATS, SAILOR_NAMES_F, SAILOR_NAMES_M, SAILOR_OUTFITS, SAILOR_SLOTS, SAILOR_SURNAMES, SKILLS_OF_ROLE, TRINKET_NAMES,
   TRINKET_SLOT_INFO, TRINKET_SLOTS, TROOP_PRICE_MORALE, clampTier, crewSizeOf, officerXpFor, rarityRank, type MoraleId,
 } from './crewData';
@@ -38,7 +38,9 @@ export const emptyFleet5 = (): FleetState => ({ v: 1, ships: [], expeditions: []
 
 /** Neuer Offizier aus einer Vorlage (Stufe 1, ★1, ohne Schmuck) */
 export function newOfficer(r: CrewRoster, def: string): Officer {
-  return { uid: uid(r, 'o'), def, level: 1, xp: 0, stars: 1, trinkets: [null, null, null], woundedUntil: 0 };
+  const o: Officer = { uid: uid(r, 'o'), def, level: 1, xp: 0, stars: 1, trinkets: [null, null, null], woundedUntil: 0, hp: 0 };
+  o.hp = officerMaxHp(o);
+  return o;
 }
 
 /** Neuer Matrose (Vertrag über `CREW_ECON.contractDays`) */
@@ -48,6 +50,7 @@ export function newSailor(r: CrewRoster): Sailor {
   return {
     uid: uid(r, 's'), name, female, seed: Math.floor(crewRand(r) * 2 ** 31) | 1, outfit: Math.floor(crewRand(r) * SAILOR_OUTFITS.length),
     hat: Math.floor(crewRand(r) * SAILOR_HATS.length), state: 'fit', woundedUntil: 0, contract: CREW_ECON.contractDays, renewals: 0,
+    hp: CREW_HP.sailor,
   };
 }
 
@@ -84,8 +87,11 @@ export function cleanRoster(raw: unknown, tier: number, t: number, seed = 7): Cr
     r.officers.push({
       uid: o.uid, def: o.def, level: Math.max(1, Math.min(cap, Math.floor(fin(o.level, 1)))), xp: Math.max(0, fin(o.xp, 0)),
       stars: Math.max(1, Math.min(OFFICER_GROWTH.maxStars, Math.floor(fin(o.stars, 1)))),
-      trinkets: [0, 1, 2].map((i) => (typeof tr[i] === 'string' ? tr[i] : null)) as Officer['trinkets'], woundedUntil: Math.max(0, fin(o.woundedUntil, 0)),
+      trinkets: [0, 1, 2].map((i) => (typeof tr[i] === 'string' ? tr[i] : null)) as Officer['trinkets'], woundedUntil: Math.max(0, fin(o.woundedUntil, 0)), hp: 0,
     });
+    // 5.0a-3: HP fehlen in alten Ständen (voll; schwer verwundete stehen bei 0)
+    const oo = r.officers[r.officers.length - 1], om = officerMaxHp(oo);
+    oo.hp = oo.woundedUntil > t ? 0 : Math.max(1, Math.min(om, Math.round(fin(o.hp, om))));
   }
   const ouids = new Set(r.officers.map((o) => o.uid));
   const posts = Array.isArray(raw.posts) ? raw.posts : [];
@@ -96,9 +102,17 @@ export function cleanRoster(raw: unknown, tier: number, t: number, seed = 7): Cr
     r.sailors.push({
       uid: s.uid, name: typeof s.name === 'string' ? s.name.slice(0, 40) : 'Matrose', female: s.female === true, seed: Math.floor(fin(s.seed, 1)) | 1,
       outfit: Math.max(0, Math.min(SAILOR_OUTFITS.length - 1, Math.floor(fin(s.outfit, 0)))), hat: Math.max(0, Math.min(SAILOR_HATS.length - 1, Math.floor(fin(s.hat, 0)))),
-      state: STATES.has(s.state) ? s.state : 'fit', woundedUntil: Math.max(0, fin(s.woundedUntil, 0)),
-      contract: Math.max(0, Math.min(99, fin(s.contract, CREW_ECON.contractDays))), renewals: Math.max(0, Math.floor(fin(s.renewals, 0))),
+      state: STATES.has(s.state) ? s.state : 'fit', woundedUntil: 0,
+      contract: Math.max(0, Math.min(99, fin(s.contract, CREW_ECON.contractDays))), renewals: Math.max(0, Math.floor(fin(s.renewals, 0))), hp: 0,
     });
+    // 5.0a-3: feste HP. Alte Verwundete (Zeit-Wunden) werden zu angeschlagenen Matrosen mit 60 % ihrer Höchstpunkte
+    const ss = r.sailors[r.sailors.length - 1], sm = sailorMaxHp(ss);
+    if (ss.state === 'gefallen') ss.hp = 0;
+    else {
+      const was = ss.state === 'verwundet';
+      ss.state = 'fit';
+      ss.hp = Math.max(1, Math.min(sm, Math.round(fin(s.hp, was ? sm * 0.6 : sm))));
+    }
   }
   for (const k of Array.isArray(raw.trinkets) ? raw.trinkets : []) {
     if (!isRec(k) || typeof k.uid !== 'string' || !TRINKET_SLOTS.includes(k.slot) || !CREW_RARITIES.includes(k.rarity)) continue;
@@ -164,7 +178,7 @@ export function grantOfficer(r: CrewRoster, def: string): { dup: boolean; stars:
   if (!d) return { dup: false, stars: 0, coins: 0 };
   const have = r.officers.find((o) => o.def === def);
   if (!have) { r.officers.push(newOfficer(r, def)); return { dup: false, stars: 1, coins: 0 }; }
-  if (have.stars < OFFICER_GROWTH.maxStars) { have.stars++; return { dup: true, stars: have.stars, coins: 0 }; }
+  if (have.stars < OFFICER_GROWTH.maxStars) { have.stars++; if (have.woundedUntil <= 0) have.hp += CREW_HP.officerPerStar; return { dup: true, stars: have.stars, coins: 0 }; }
   const coins = RARITY_INFO[d.rarity].coins;
   r.coins += coins;
   return { dup: true, stars: have.stars, coins };
@@ -307,7 +321,7 @@ export function grantOfficerXp(r: CrewRoster, tier: number, xp: number): number 
     const cap = RARITY_INFO[d.rarity].cap;
     if (o.level >= cap) continue;
     o.xp += xp;
-    while (o.level < cap && o.xp >= officerXpFor(o.level)) { o.xp -= officerXpFor(o.level); o.level++; ups++; }
+    while (o.level < cap && o.xp >= officerXpFor(o.level)) { o.xp -= officerXpFor(o.level); o.level++; ups++; if (o.hp > 0) o.hp += CREW_HP.officerPerLevel; }
     if (o.level >= cap) o.xp = 0;
   }
   return ups;
@@ -335,6 +349,40 @@ export function officerSkills(d: OfficerDef): string[] { return SKILLS_OF_ROLE[d
 
 export const isWounded = (o: Officer, t: number): boolean => o.woundedUntil > t;
 
+// ---------- Lebenspunkte (5.0a-3) ----------
+
+/** Höchstpunkte eines Offiziers: nach Seltenheit, Stufe und Sternen */
+export function officerMaxHp(o: Officer): number {
+  const d = officerDef(o.def);
+  return Math.round((CREW_HP.officer[d?.rarity ?? 'gewoehnlich'] ?? CREW_HP.officer.gewoehnlich) + CREW_HP.officerPerLevel * (o.level - 1) + CREW_HP.officerPerStar * (o.stars - 1));
+}
+/** Höchstpunkte eines Matrosen: 100, Veteran 130 */
+export const sailorMaxHp = (s: Sailor): number => (isVeteran(s) ? CREW_HP.veteran : CREW_HP.sailor);
+/** Fehlender Anteil 0 … 1 */
+export const sailorMissing = (s: Sailor): number => (s.state === 'gefallen' ? 0 : Math.max(0, 1 - s.hp / sailorMaxHp(s)));
+export function officerMissing(o: Officer, t: number): number { return isWounded(o, t) ? 1 : Math.max(0, 1 - o.hp / officerMaxHp(o)); }
+/** Anzeige-Zustand eines Matrosen: Fit, Angeschlagen, Gefallen */
+export const sailorBadge = (s: Sailor): 'fit' | 'angeschlagen' | 'gefallen' => (s.state === 'gefallen' ? 'gefallen' : s.hp < sailorMaxHp(s) ? 'angeschlagen' : 'fit');
+/** Anzeige-Zustand eines Offiziers: Fit, Verwundet, Schwer verwundet */
+export function officerBadge(o: Officer, t: number): 'fit' | 'verwundet' | 'schwer' { return isWounded(o, t) ? 'schwer' : o.hp < officerMaxHp(o) ? 'verwundet' : 'fit'; }
+
+/** Schaden am Matrosen (Entern, Nahkampf); bei 0 HP fällt er endgültig. Liefert true, wenn er gefallen ist. */
+export function hurtSailor(r: CrewRoster, s: Sailor, dmg: number): boolean {
+  if (s.state === 'gefallen' || !(dmg > 0)) return false;
+  s.hp = Math.max(0, Math.round(s.hp - dmg));
+  if (s.hp > 0) return false;
+  killSailor(r, s);
+  return true;
+}
+
+/** Schaden am Offizier; bei 0 HP „Schwer verwundet“ (unsterblich). Liefert die Dauer der schweren Verwundung (0 = steht noch). */
+export function hurtOfficer(r: CrewRoster, tier: number, o: Officer, dmg: number, t: number): number {
+  if (isWounded(o, t) || !(dmg > 0)) return 0;
+  o.hp = Math.max(0, Math.round(o.hp - dmg));
+  if (o.hp > 0) return 0;
+  return woundOfficer(r, tier, o.uid, t);
+}
+
 /** Faktor der Verwundungszeit und Heilkosten durch den besten Arzt auf Posten (Kaelis halbiert) */
 export function doctorK(r: CrewRoster, tier: number, t: number): number {
   let best = 0;
@@ -349,24 +397,40 @@ export function woundOfficer(r: CrewRoster, tier: number, u: string, t: number):
   const [a, b] = CREW_ECON.officerWound;
   const dur = (a + (b - a) * crewRand(r)) * doctorK(r, tier, t) * (1 - Math.min(0.5, trinketSum(r, o, 'woundTime')));
   o.woundedUntil = Math.max(o.woundedUntil, t + dur);
+  o.hp = 0;
   addMorale(r, MORALE.wounded);
   return dur;
 }
 
-/** Kosten der Sofortheilung eines Offiziers (Gold vor Hafen-Tarif; dazu 1 Verband oder 1 Rum) */
+/** Braucht der Offizier Heilung (verwundet oder schwer verwundet)? */
+export const officerHurt = (o: Officer, t: number): boolean => isWounded(o, t) || o.hp < officerMaxHp(o);
+
+/**
+ * Kosten der Sofortheilung eines Offiziers (Gold vor Hafen-Tarif; dazu 1 Verband oder 1 Rum): Seltenheit × fehlende HP (45 – 100 %),
+ * mit Arzt an Bord günstiger. Schwer verwundet = voller Preis.
+ */
 export function officerHealCost(r: CrewRoster, tier: number, u: string, t: number, priceK = 1): number {
   const o = officerOf(r, u);
   const d = o ? officerDef(o.def) : null;
-  if (!o || !d || !isWounded(o, t)) return 0;
-  return Math.round(CREW_ECON.healOfficer * CREW_ECON.healOfficerK[d.rarity] * doctorK(r, tier, t) * priceK);
+  if (!o || !d || !officerHurt(o, t)) return 0;
+  return Math.round(CREW_ECON.healOfficer * CREW_ECON.healOfficerK[d.rarity] * (0.45 + 0.55 * officerMissing(o, t)) * doctorK(r, tier, t) * priceK);
 }
 
-/** Sofortheilung (Gold zahlt das Spiel vorher); verbraucht einen Verband, sonst einen Rum */
+/** Medizinbedarf verbrauchen: ein Verband, sonst ein Rum (false = nichts an Bord) */
+export function useMedicine(r: CrewRoster): boolean {
+  if (r.bandages > 0) { r.bandages--; return true; }
+  if (r.rum > 0) { r.rum--; return true; }
+  return false;
+}
+export const medicine = (r: CrewRoster): number => r.bandages + r.rum;
+
+/** Sofortheilung (Gold zahlt das Spiel vorher); verbraucht einen Verband, sonst einen Rum; volle HP */
 export function healOfficer(r: CrewRoster, u: string, t: number): boolean {
   const o = officerOf(r, u);
-  if (!o || !isWounded(o, t)) return false;
-  if (r.bandages > 0) r.bandages--; else if (r.rum > 0) r.rum--; else return false;
+  if (!o || !officerHurt(o, t)) return false;
+  if (!useMedicine(r)) return false;
   o.woundedUntil = 0;
+  o.hp = officerMaxHp(o);
   return true;
 }
 
@@ -403,16 +467,30 @@ export function hireSailor(r: CrewRoster, tier: number): Sailor | null {
 }
 
 export const hireCost = (k = 1): number => Math.round(CREW_ECON.hire * k);
-export const sailorHealCost = (k = 1): number => Math.round(CREW_ECON.healSailor * k);
-export const renewCost = (k = 1): number => Math.round(CREW_ECON.renew * k);
+/**
+ * 5.0a-3: Heilen eines Matrosen = 135 – 155 % des Anheuerns (nach fehlenden HP), dazu 1 Verband oder 1 Rum. `missing` 0 … 1 (Standard: voll
+ * verletzt). Heilen ist damit immer teurer als ein neuer Matrose – man zahlt für Erfahrung und Veteranen-Status.
+ */
+export function sailorHealCost(k = 1, missing = 1): number {
+  const [a, b] = CREW_ECON.healK;
+  return Math.round(CREW_ECON.hire * (a + (b - a) * Math.max(0, Math.min(1, missing))) * k);
+}
+/** 5.0a-3: Vertrag verlängern = 130 % des Anheuerns */
+export const renewCost = (k = 1): number => Math.round(CREW_ECON.hire * CREW_ECON.renewK * k);
 
-/** Matrose verwundet (billig heilbar, heilt mit der Zeit) */
-export function woundSailor(r: CrewRoster, tier: number, s: Sailor, t: number): void {
-  if (s.state !== 'fit') return;
-  const [a, b] = CREW_ECON.sailorWound;
-  s.state = 'verwundet';
-  s.woundedUntil = t + (a + (b - a) * crewRand(r)) * doctorK(r, tier, t);
+/** Matrose angeschlagen (Test/Admin): verliert einen Teil seiner HP, fällt dabei nie */
+export function woundSailor(r: CrewRoster, _tier: number, s: Sailor, _t: number, share = 0.45): void {
+  if (s.state === 'gefallen') return;
+  s.hp = Math.max(1, Math.round(s.hp - sailorMaxHp(s) * share));
   addMorale(r, MORALE.wounded);
+}
+
+/** Einen Matrosen voll heilen (Gold zahlt das Spiel vorher); verbraucht Medizinbedarf */
+export function healSailor(r: CrewRoster, s: Sailor): boolean {
+  if (s.state === 'gefallen' || s.hp >= sailorMaxHp(s)) return false;
+  if (!useMedicine(r)) return false;
+  s.hp = sailorMaxHp(s);
+  return true;
 }
 
 /** Matrose gefallen (dauerhaft; der Posten bleibt leer bis zur Neuanheuerung) */
@@ -420,21 +498,34 @@ export function killSailor(r: CrewRoster, s: Sailor): void {
   if (s.state === 'gefallen') return;
   s.state = 'gefallen';
   s.woundedUntil = 0;
+  s.hp = 0;
   addMorale(r, MORALE.fallen);
 }
 
-/** Verwundete sofort heilen (Gold zahlt das Spiel) */
+/** Angeschlagene Matrosen (fehlende HP), soweit Medizinbedarf reicht, voll heilen (Gold zahlt das Spiel) */
 export function healSailorsNow(r: CrewRoster): number {
   let n = 0;
-  for (const s of r.sailors) if (s.state === 'verwundet') { s.state = 'fit'; s.woundedUntil = 0; n++; }
+  for (const s of r.sailors) if (healSailor(r, s)) n++;
   return n;
 }
-export const woundedSailors = (r: CrewRoster): number => r.sailors.filter((s) => s.state === 'verwundet').length;
+/** Matrosen mit fehlenden HP */
+export const hurtSailors = (r: CrewRoster): Sailor[] => r.sailors.filter((s) => s.state !== 'gefallen' && s.hp < sailorMaxHp(s));
+export const woundedSailors = (r: CrewRoster): number => hurtSailors(r).length;
+
+/** Einen Vertrag verlängern (+5 Tage); die erste Verlängerung macht den Matrosen zum Veteranen (+30 HP, Höchstwert 130) */
+export function renewSailor(s: Sailor): boolean {
+  if (s.state === 'gefallen') return false;
+  const was = isVeteran(s);
+  s.contract += CREW_ECON.contractDays;
+  s.renewals++;
+  if (!was) s.hp = Math.min(CREW_HP.veteran, s.hp + (CREW_HP.veteran - CREW_HP.sailor));
+  return true;
+}
 
 /** Alle laufenden Verträge verlängern (+5 Tage, Zähler für Veteranen) */
 export function renewAll(r: CrewRoster): number {
   let n = 0;
-  for (const s of r.sailors) if (s.state !== 'gefallen') { s.contract += CREW_ECON.contractDays; s.renewals++; n++; }
+  for (const s of r.sailors) if (renewSailor(s)) n++;
   return n;
 }
 export const renewable = (r: CrewRoster): number => r.sailors.filter((s) => s.state !== 'gefallen').length;
@@ -451,8 +542,8 @@ export function stepCrew(r: CrewRoster, t: number, moraleBase: number, out: Crew
   out.expired.length = 0; out.healed = 0; out.officersHealed = 0;
   const dt = Math.max(0, Math.min(CREW_ECON.seaDay, t - r.lastT));
   r.lastT = t;
-  for (const s of r.sailors) if (s.state === 'verwundet' && s.woundedUntil <= t) { s.state = 'fit'; s.woundedUntil = 0; out.healed++; }
-  for (const o of r.officers) if (o.woundedUntil > 0 && o.woundedUntil <= t) { o.woundedUntil = 0; out.officersHealed++; }
+  // 5.0a-3: Matrosen heilen nicht mehr mit der Zeit; schwer verwundete Offiziere erholen sich auf 35 % ihrer HP
+  for (const o of r.officers) if (o.woundedUntil > 0 && o.woundedUntil <= t) { o.woundedUntil = 0; o.hp = Math.max(o.hp, Math.round(officerMaxHp(o) * CREW_HP.officerRecover)); out.officersHealed++; }
   r.dayAcc += dt;
   while (r.dayAcc >= CREW_ECON.seaDay) {
     r.dayAcc -= CREW_ECON.seaDay;
@@ -608,8 +699,9 @@ export function crewEffects(r: CrewRoster, tier: number, t: number, players: num
 export const archetypeOf = (def: string): OfficerDef['archetype'] => officerDef(def)?.archetype ?? 'sturm';
 
 /** Matrosen-Bezeichnung des Zustands */
-export function sailorStateLabel(s: Sailor, t: number): string {
+export function sailorStateLabel(s: Sailor, _t = 0): string {
   if (s.state === 'gefallen') return 'Gefallen';
-  if (s.state === 'verwundet') return `Verwundet (${Math.max(1, Math.ceil((s.woundedUntil - t) / 60))} min)`;
-  return isVeteran(s) ? 'Veteran' : 'Fit';
+  const m = sailorMaxHp(s);
+  if (s.hp < m) return `Angeschlagen (${s.hp}/${m} HP)`;
+  return isVeteran(s) ? `Veteran (${m} HP)` : `Fit (${m} HP)`;
 }

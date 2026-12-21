@@ -46,7 +46,8 @@ def helm_frame():
     bell = dict(x=-min(1.1, sxa - 0.35), z=zq - 0.07, y=QTOPY, yaw=math.pi)
     bin_x = 0.0
     if bin_z + 0.35 > QZ1 - 0.15:
-        bin_x = -(pod['hx'] + 0.4); bin_z = origin_z
+        # 5.0a-3: neben dem Podest, aber nie in der Antrittsfläche vor den Achterdeck-Treppen (1,15 m + Kompasshaus 0,27 m + 5 cm)
+        bin_x = -(pod['hx'] + 0.4); bin_z = min(origin_z, QZ1 - 1.15 - 0.27 - 0.05)
     if bell['z'] - 0.84 < pod['z1'] + 0.1 or abs(bell['x']) < 0.5:
         f = LY['fore']; fxa = abs(f['stairX'][0]) - f['stairW'] / 2 - 0.08
         bell = dict(x=0.0, z=FZ0 + 0.14, y=FTOPY, yaw=0.0)

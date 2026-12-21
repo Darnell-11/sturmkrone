@@ -267,7 +267,7 @@ export interface QuarterDeck {
 export interface ForeDeck { z0: number; z1: number; top: number; stairX: number[]; stairW: number; stairLen: number }
 
 /** Dünne feste Wand im Schiffsraum (Mitte, halbe Ausdehnung) */
-interface DeckWall {
+export interface DeckWall {
   cx: number; cz: number; hx: number; hz: number;
   /** Möbel der Kajüte: nur im Innenraum fest */
   cabin?: boolean;
@@ -553,6 +553,9 @@ export class DeckGround implements Ground {
     if (zone !== 1 && q && w.cz <= q.z1 && w.cz >= q.z0 - 0.5) return false;
     return true;
   }
+
+  /** 5.0a-3: die für die Spielfigur in einer Zone gültigen Wände (neue Liste – nur für Prüfungen wie `world/deckAccess.ts`, nie je Bild) */
+  wallsIn(zone: number): DeckWall[] { return this.walls.filter((w) => this.active(w, zone)); }
 
   /** Kreis (r) aus einer Wand herausschieben, auf der Seite, auf der er gerade ist (die Wände sind dünn, die Schritte klein) */
   private pushWall(w: DeckWall, lx: number, lz: number, r: number) {

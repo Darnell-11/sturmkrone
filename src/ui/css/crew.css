@@ -27,7 +27,10 @@
   box-shadow: 0 0 0 1px var(--cw-brass), 0 0 0 3px var(--cw-mahog-900), 0 1.4rem 3rem rgba(0, 0, 0, 0.6), inset 0 0 3.2rem rgba(110, 70, 25, 0.35);
 }
 .card.aaa.crew-desk::before, .card.aaa.crew-desk::after { display: none; }
-.crew-desk h2.fell, .crew-desk h3 { color: var(--cw-mahog-700); text-shadow: 0 1px 0 rgba(255, 245, 220, 0.6); }
+/* 5.0a-3: der Tisch schlägt die allgemeinen Fenster-Regeln (.card.aaa …), sonst stünde helle Schrift auf dem Pergament */
+.card.aaa.crew-desk h2.fell, .card.aaa.crew-desk h3 { color: var(--cw-mahog-700); -webkit-text-fill-color: currentColor; text-shadow: 0 1px 0 rgba(255, 245, 220, 0.6); }
+.card.aaa.crew-desk b { color: var(--cw-parch-ink); }
+.card.aaa.crew-desk p { color: var(--cw-parch-ink-dim); }
 .crew-desk h3 { margin: 0.9rem 0 0.45rem; font: 400 1.12rem var(--font-serif); letter-spacing: 0.02em; }
 .crew-desk h3 small { margin-left: 0.5em; font: 500 0.78rem var(--font-text); color: var(--cw-parch-ink-dim); }
 .crew-desk .cw-head { display: flex; align-items: baseline; gap: 0.9rem; flex-wrap: wrap; border-bottom: 1px solid rgba(90, 60, 25, 0.35); padding-bottom: 0.35rem; }
@@ -37,16 +40,16 @@
 .crew-desk .cw-mute { margin: 0.4rem 0; font-size: 0.86rem; color: var(--cw-parch-ink-dim); }
 
 /* Knöpfe am Tisch: Messing auf Holz */
-.crew-desk button.secondary, .crew-desk button.primary, .crew-desk button.mini {
+.card.aaa.crew-desk button.secondary, .card.aaa.crew-desk button.primary, .card.aaa.crew-desk button.mini {
   color: var(--cw-parch-50); border: 1px solid var(--cw-brass); border-radius: 3px;
   background: linear-gradient(180deg, var(--cw-mahog-500), var(--cw-mahog-700));
   box-shadow: inset 0 1px 0 rgba(255, 220, 160, 0.25), 0 1px 2px rgba(0, 0, 0, 0.35);
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
 }
-.crew-desk button.primary { background: linear-gradient(180deg, #7a3b1c, var(--cw-mahog-700)); border-color: var(--cw-brass-hi); }
-.crew-desk button:not(:disabled):hover, .crew-desk button:focus-visible { border-color: var(--cw-brass-hi); box-shadow: 0 0 0 2px rgba(241, 213, 144, 0.45), inset 0 1px 0 rgba(255, 220, 160, 0.3); }
+.card.aaa.crew-desk button.primary { color: var(--cw-brass-hi); background: linear-gradient(180deg, #7a3b1c, var(--cw-mahog-700)); border-color: var(--cw-brass-hi); }
+.card.aaa.crew-desk button:not(:disabled):hover, .card.aaa.crew-desk button:focus-visible { color: var(--cw-brass-hi); background: linear-gradient(180deg, #6a321a, var(--cw-mahog-700)); border-color: var(--cw-brass-hi); box-shadow: 0 0 0 2px rgba(241, 213, 144, 0.45), inset 0 1px 0 rgba(255, 220, 160, 0.3); }
 .crew-desk button:disabled { opacity: 0.5; filter: saturate(0.4); }
-.crew-desk button small { display: block; font: 500 0.72rem var(--font-num); color: var(--cw-parch-300); letter-spacing: 0.02em; }
+.card.aaa.crew-desk button small { display: block; font: 500 0.72rem var(--font-num); color: var(--cw-parch-300); letter-spacing: 0.02em; }
 .crew-desk select {
   font: 600 0.86rem var(--font-text); color: var(--cw-parch-ink); background: var(--cw-parch-50);
   border: 1px solid var(--cw-parch-300); border-radius: 3px; padding: 0.2rem 0.3rem; max-width: 100%;
@@ -105,6 +108,14 @@
 .crew-desk .cw-sailors th { text-align: left; font: 700 0.72rem var(--font-num); letter-spacing: 0.08em; text-transform: uppercase; color: var(--cw-parch-ink-dim); border-bottom: 1px solid rgba(90, 60, 25, 0.35); padding: 0.2rem 0.3rem; }
 .crew-desk .cw-sailors td { padding: 0.22rem 0.3rem; border-bottom: 1px dashed rgba(90, 60, 25, 0.18); }
 .crew-desk .cw-sailors tr.verwundet td { color: #8a3a14; }
+.crew-desk .cw-sailors tr.hurt td:nth-child(2) { color: #8a3a14; }
+.crew-desk .cw-sailors td.cw-acts { text-align: right; white-space: nowrap; }
+.crew-desk .cw-sailors td.cw-acts .mini { margin-left: 0.25rem; padding: 0.1rem 0.4rem; font-size: 0.72rem; }
+.crew-desk .cw-sailors td.cw-acts .mini small { display: inline; margin-left: 0.25em; }
+.crew-desk .cw-hp { display: inline-block; vertical-align: middle; width: 3.4rem; height: 0.42rem; border-radius: 2px; background: rgba(60, 30, 15, 0.22); box-shadow: inset 0 0 0 1px rgba(90, 60, 25, 0.4); overflow: hidden; }
+.crew-desk .cw-hp i { display: block; height: 100%; width: calc(var(--k) * 100%); background: linear-gradient(180deg, #6f9a3c, #48701f); }
+.crew-desk .cw-life { display: flex; align-items: center; gap: 0.45rem; margin-top: 0.35rem; font: 600 0.74rem var(--font-num); color: var(--cw-parch-ink-dim); }
+.crew-desk .cw-life .cw-hp { width: 6rem; }
 .crew-desk .cw-sailors tr.leer td { color: var(--cw-parch-ink-dim); font-style: italic; }
 .crew-desk .cw-sailors td.warn { color: #9c1426; font-weight: 700; }
 .crew-desk .vet { font: 700 0.68rem var(--font-num); letter-spacing: 0.06em; text-transform: uppercase; color: #6b4a14; background: rgba(201, 160, 82, 0.3); padding: 0 0.3rem; border-radius: 2px; font-style: normal; }
@@ -193,6 +204,7 @@
 .crew-desk .cw-trinket small { color: var(--rc); font-weight: 600; }
 .crew-desk .cw-trinket select { font-size: 0.74rem; }
 .crew-desk .cw-wound { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; justify-content: space-between; margin-top: 0.45rem; padding: 0.3rem 0.45rem; background: rgba(140, 40, 20, 0.12); border-radius: 3px; font-weight: 700; color: #8a2a14; }
+.crew-desk .cw-wound.light { background: rgba(201, 160, 58, 0.16); color: #7a520c; }
 
 /* Mannschaft & Moral */
 .crew-desk .cw-meter { position: relative; height: 0.6rem; border-radius: 0.3rem; background: rgba(90, 60, 25, 0.2); overflow: hidden; box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3); }
@@ -235,29 +247,35 @@
 .cap-crew .cc-alert { flex-basis: 100%; font-size: 0.82em; color: #9c1426; }
 .cap-crew { flex-wrap: wrap; }
 
-/* Stationsleiste F1 – F5 (Messing, klickbar: Links +1, Rechts −1, Doppelklick alle) */
-.hud-orders { display: flex; align-items: stretch; gap: 0.3em; padding: 0.28em; flex-wrap: wrap; justify-content: center;
-  border: 1px solid #8c6d38; border-radius: 3px; background: linear-gradient(180deg, rgba(58, 26, 16, 0.88), rgba(28, 13, 8, 0.9)); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); }
-.hud-orders .cmd-label { align-self: center; padding: 0 0.5em 0 0.3em; font: 700 0.62em var(--font-num); letter-spacing: 0.16em; text-transform: uppercase; color: #e2c48a; }
+/* Stationsleiste F1 – F5 (Messing, klickbar: Links +1, Rechts −1, Doppelklick alle)
+   5.0a-3: schlanke senkrechte Leiste unten rechts (Standard) bzw. unten links über dem Chat (`data-dock`), die Mitte bleibt frei */
+.hud-orders { display: flex; flex-direction: column; align-items: stretch; gap: 0.22em; width: 8.6em; padding: 0.3em; pointer-events: auto;
+  border: 1px solid #8c6d38; border-radius: 3px; background: linear-gradient(180deg, rgba(58, 26, 16, 0.86), rgba(28, 13, 8, 0.9)); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); }
+.hud-orders[data-dock='left'] { align-self: flex-start; }
+.hud-orders[data-dock='right'] { align-self: flex-end; }
+.hud-orders .cmd-label { padding: 0.05em 0.2em 0.15em; font: 700 0.62em var(--font-num); letter-spacing: 0.16em; text-transform: uppercase; color: #e2c48a;
+  border-bottom: 1px solid rgba(201, 160, 82, 0.35); text-align: center; cursor: help; }
 .hud-orders .cmd {
-  display: flex; align-items: center; gap: 0.45em; padding: 0.26em 0.75em 0.26em 0.34em;
-  border: 1px solid rgba(201, 160, 82, 0.55); border-radius: 3px; background: rgba(0, 0, 0, 0.3);
-  font: 700 0.84em var(--font-text); letter-spacing: 0.03em; color: #e9d6ac;
+  display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 0.35em; padding: 0.22em 0.35em 0.22em 0.25em;
+  border: 1px solid rgba(201, 160, 82, 0.55); border-radius: 3px; background: rgba(0, 0, 0, 0.3); text-align: left;
+  font: 700 0.8em var(--font-text); letter-spacing: 0.02em; color: #e9d6ac;
   transition: background var(--t-med), color var(--t-med), border-color var(--t-med);
 }
-.hud-orders .cmd kbd { margin: 0; min-width: 1.9em; }
+.hud-orders .cmd kbd { margin: 0; min-width: 0; width: 100%; font-size: 0.86em; }
+.hud-orders .cmd .st-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud-orders .cmd.on { border-color: #e2c48a; background: rgba(58, 30, 14, 0.62); }
 .hud-orders .cmd.full { color: #1c0d08; background: linear-gradient(180deg, #f1d590, #c9a052); border-color: #f1d590; box-shadow: 0 0 0.6em rgba(241, 213, 144, 0.45); }
-.hud-orders .cmd.st { position: relative; padding-right: 0.6em; user-select: none; }
-.hud-orders .st-n { min-width: 1.1em; padding: 0 0.28em; border-radius: 2px; background: rgba(0, 0, 0, 0.42); font: 700 0.95em var(--font-num); text-align: center; color: #f1d590; }
+.hud-orders .cmd.st { position: relative; user-select: none; }
+.hud-orders .st-n { min-width: 1.3em; padding: 0 0.28em; border-radius: 2px; background: rgba(0, 0, 0, 0.42); font: 700 0.95em var(--font-num); text-align: center; color: #f1d590; }
 .hud-orders .cmd.full .st-n { color: #f6e7bf; background: rgba(28, 13, 8, 0.78); }
-.hud-orders .st-off { position: absolute; top: -0.32em; right: -0.32em; width: 0.62em; height: 0.62em; border-radius: 50%;
+.hud-orders .st-off { position: absolute; top: -0.3em; left: -0.3em; width: 0.62em; height: 0.62em; border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #fff3c4, #e0b84a 55%, #8c6d38); box-shadow: 0 0 0.45em rgba(224, 184, 74, 0.85); }
-.hud-orders .st-free { align-self: center; padding: 0 0.4em; font: 700 0.7em var(--font-num); letter-spacing: 0.08em; text-transform: uppercase; color: #cdb88a; }
+.hud-orders .st-free { display: flex; justify-content: space-between; padding: 0.1em 0.3em 0; font: 700 0.66em var(--font-num); letter-spacing: 0.08em; text-transform: uppercase; color: #cdb88a; }
 .hud-orders .st-free b { color: #f1d590; font-size: 1.15em; }
-.hud-orders .st-lock { align-self: center; padding: 0.12em 0.5em; border: 1px solid rgba(200, 80, 60, 0.6); border-radius: 2px;
-  background: rgba(90, 20, 14, 0.55); font: 700 0.62em var(--font-num); letter-spacing: 0.08em; text-transform: uppercase; color: #f0b7a4; }
-@media (max-width: 520px) { .hud-orders .cmd-label, .hud-orders .st-free { display: none; } .hud-orders .cmd { padding-right: 0.5em; } }
+.hud-orders .st-lock { padding: 0.14em 0.35em; border: 1px solid rgba(200, 80, 60, 0.6); border-radius: 2px; text-align: center;
+  background: rgba(90, 20, 14, 0.55); font: 700 0.6em var(--font-num); letter-spacing: 0.06em; text-transform: uppercase; color: #f0b7a4; }
+html.touch .hud-orders { margin-bottom: 13.5em; width: 7.6em; }
+@media (max-width: 520px) { .hud-orders { width: 6.6em; } .hud-orders .cmd { grid-template-columns: minmax(0, 1fr) auto; } .hud-orders .cmd kbd { display: none; } }
 
 /* Befehlsrad (G halten auf See) */
 .crew-wheel { position: fixed; inset: 0; z-index: var(--z-hud-pop, 40); display: grid; place-items: center; pointer-events: none !important; }
@@ -273,3 +291,65 @@
 /* 5.0a-2: Hinweis unter dem Rad (in der Nabe überlappte er die Knöpfe „Alle frei“ und „Gefecht“) */
 .crew-wheel .cwh-hint { position: absolute; left: 50%; top: calc(100% + 0.6em); transform: translateX(-50%); white-space: nowrap; font: 400 0.8em var(--font-serif);
   color: #e2c48a; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); }
+
+/* 5.0a-3 · Kaper-Übersicht „Schiff geentert!“: Beute, Zustand der Crew, Heilen */
+.card.aaa.crew-desk.boarding { max-width: min(62rem, 96vw); max-height: 92vh; display: flex; flex-direction: column; }
+.boarding .bd-sheet { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.boarding .bd-head { display: flex; align-items: center; gap: 0.9rem; border-bottom: 1px solid rgba(90, 60, 25, 0.35); padding-bottom: 0.45rem; }
+.card.aaa.boarding .bd-head h2 { margin: 0; font-size: 1.9rem; letter-spacing: 0.04em; }
+.card.aaa.boarding .bd-head p { color: var(--cw-parch-ink-dim); }
+.card.aaa.boarding .bd-row.sailor .bd-who b { color: var(--cw-parch-ink); }
+.card.aaa.boarding .bd-heal { min-height: 2.1rem; padding: 0.2rem 0.6rem; font-size: 0.74rem; letter-spacing: 0.06em; }
+.boarding .bd-head p { margin: 0.15rem 0 0; font: italic 500 0.9rem var(--font-text); color: var(--cw-parch-ink-dim); }
+.boarding .bd-head > div:nth-child(2) { flex: 1 1 auto; }
+.boarding .bd-purse { display: flex; flex-direction: column; align-items: flex-end; gap: 0.1rem; font: 500 0.86rem var(--font-num); color: var(--cw-parch-ink-dim); }
+.boarding .bd-purse b { color: var(--cw-parch-ink); font-size: 1rem; }
+.boarding .bd-msg { margin: 0.45rem 0 0; padding: 0.3rem 0.7rem; background: rgba(90, 50, 20, 0.12); border-left: 3px solid var(--cw-brass); font-weight: 600; }
+.boarding .bd-loot ul { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.boarding .bd-loot li {
+  display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 0.4rem; align-items: center;
+  padding: 0.3rem 0.65rem 0.3rem 0.45rem; border: 1px solid rgba(201, 160, 82, 0.75); border-radius: 4px;
+  background: linear-gradient(180deg, rgba(255, 248, 228, 0.7), rgba(222, 196, 140, 0.55)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.boarding .bd-loot .bd-ic { grid-row: 1 / 3; font-size: 1.3rem; line-height: 1; }
+.boarding .bd-loot b { font: 700 1rem var(--font-num); color: var(--cw-parch-ink); }
+.boarding .bd-loot small { font-size: 0.74rem; color: var(--cw-parch-ink-dim); }
+.boarding .bd-full { margin: 0.45rem 0 0; font-size: 0.84rem; font-weight: 600; color: #7a2a12; }
+.boarding .bd-crew { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; min-height: 0; flex: 1 1 auto; }
+.boarding .bd-crew > section { display: flex; flex-direction: column; min-height: 0; }
+.boarding .bd-list { margin: 0; padding: 0 0.2rem 0 0; list-style: none; overflow-y: auto; max-height: 34vh; scrollbar-width: thin; }
+.boarding .bd-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) 7.2rem auto auto; align-items: center; gap: 0.45rem;
+  padding: 0.28rem 0.35rem; border-bottom: 1px dashed rgba(90, 60, 25, 0.25);
+}
+.boarding .bd-row.fallen { opacity: 0.62; }
+.boarding .bd-row.fallen b { text-decoration: line-through; text-decoration-color: rgba(90, 30, 10, 0.6); }
+.boarding .bd-mark { width: 1.7rem; text-align: center; font-size: 1rem; color: var(--cw-mahog-500); }
+.boarding .bd-who { display: flex; flex-direction: column; min-width: 0; }
+.boarding .bd-who b { font: 700 0.9rem var(--font-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.boarding .bd-who small { font-size: 0.72rem; color: var(--cw-parch-ink-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.boarding .bd-life { display: flex; flex-direction: column; gap: 0.1rem; }
+.boarding .bd-hp { position: relative; height: 0.5rem; border-radius: 2px; background: rgba(60, 30, 15, 0.25); box-shadow: inset 0 0 0 1px rgba(90, 60, 25, 0.45); overflow: hidden; }
+.boarding .bd-hp i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(180deg, #6f9a3c, #48701f); transition: width 0.25s ease-out; }
+.boarding .bd-hp.mid i { background: linear-gradient(180deg, #c9a03a, #93701c); }
+.boarding .bd-hp.low i { background: linear-gradient(180deg, #c0552c, #8a2f14); }
+.boarding .bd-hpn { font: 600 0.7rem var(--font-num); color: var(--cw-parch-ink-dim); }
+.boarding .bd-hpn em { font-style: normal; color: #8a2f14; }
+.boarding .bd-badge { padding: 0.08rem 0.45rem; border-radius: 999px; font: 700 0.68rem var(--font-text); letter-spacing: 0.02em; white-space: nowrap; border: 1px solid currentColor; }
+.boarding .bd-badge.fit { color: #3f6a1c; background: rgba(111, 154, 60, 0.15); }
+.boarding .bd-badge.verwundet, .boarding .bd-badge.angeschlagen { color: #8a5d0c; background: rgba(201, 160, 58, 0.18); }
+.boarding .bd-badge.schwer, .boarding .bd-badge.gefallen { color: #8a2410; background: rgba(192, 85, 44, 0.16); }
+.boarding .bd-heal { padding: 0.18rem 0.5rem; font-size: 0.74rem; white-space: nowrap; }
+.boarding .bd-ok { min-width: 4.6rem; text-align: center; color: #3f6a1c; font-weight: 700; }
+.boarding .bd-foot { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid rgba(90, 60, 25, 0.3); }
+.boarding .bd-rule { margin: 0 0 0.45rem; font-size: 0.84rem; color: var(--cw-parch-ink-dim); }
+.boarding .bd-rule b { color: var(--cw-parch-ink); }
+.boarding .bd-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.boarding .bd-actions .bd-group { flex: 1 1 10rem; }
+.boarding .bd-actions .bd-next { flex: 0 0 auto; min-width: 8rem; }
+@media (max-width: 760px) {
+  .boarding .bd-crew { grid-template-columns: 1fr; }
+  .boarding .bd-row { grid-template-columns: auto minmax(0, 1fr) 5rem auto; }
+  .boarding .bd-row .bd-badge { display: none; }
+  .boarding .bd-list { max-height: 26vh; }
+}

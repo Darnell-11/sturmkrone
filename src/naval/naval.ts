@@ -646,6 +646,7 @@ export class NavalSystem {
     const gm = !!ship.model.gmFit;
     const muzzles = gm ? all : portIndices(all.length, ship.portsOf(all.length)).map((i) => all[i]);
     if (gm) dmg *= gmSalvoK(ship.portsOf(ship.cls.can), muzzles.length);
+    ship.noteAttack();
     audio.play('broadside', ship === this.player ? 1 : 0.8, { x: ship.x, z: ship.z });
     const left = new Vector3(Math.cos(ship.heading), 0, -Math.sin(ship.heading)).multiplyScalar(side);
     const speed = BALL_SPEED * AMMO[ammo].speed;
@@ -840,6 +841,7 @@ export class NavalSystem {
   bowShot(ship: Ship, dmg: number, ammo: AmmoId): boolean {
     const bm = ship.model.bowMuzzles;
     if (bm && !bm.length) return false;
+    ship.noteAttack();
     let yaw = ship.heading;
     // 4.6J: angewähltes Ziel im Bugkegel (±26°, bis 260 m): die Bugkanone richtet sich mit Vorhalt darauf aus
     const at = ship === this.player ? this.aimTarget : null;
@@ -2066,6 +2068,7 @@ export class NavalSystem {
     const c = ramContact(this.kin(a), this.kin(b));
     if (!c.hit) return;
     this.ramCd.set(key, this.clock + RAM.cooldown);
+    a.noteAttack();
     const d = ramDamage(c.relSpeed, a.maxHull, a.evo.hullTier);
     const fx = Math.sin(a.heading), fz = Math.cos(a.heading), tfx = Math.sin(b.heading), tfz = Math.cos(b.heading);
     const ex = c.x - b.x, ez = c.z - b.z;
@@ -2167,6 +2170,7 @@ export class NavalSystem {
 
   /** Der Schuss: Schaden auf das Ziel (Kartätsche auf Rumpf), Mündungsfeuer, Pulverdampf und Leuchtspuren, Meldungen und Folgen */
   private fireSwivels(s: Ship, t: Ship, e: EnemyShip | null, p: Ship) {
+    s.noteAttack();
     const dx = t.x - s.x, dz = t.z - s.z, dl = Math.hypot(dx, dz) || 1;
     const base = swivelDamage(e && !e.companion ? aiCannon(e.level).dmg : this.canDmg * (e ? 0.6 : 1));
     const local = new Vector3((Math.random() - 0.5) * t.cls.W * 0.8, 0, (Math.random() - 0.5) * t.cls.L * 0.6);

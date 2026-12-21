@@ -650,7 +650,7 @@ export class Ship {
     stepSailSet(sim, level, dt, fx);
     this.sailWant = level; this.stormNow = env.storm ?? 0;
     if (this.crewWear) {
-      // 5.0a-2: Verschleiß auf See, Feld-Reparatur nach Besatzung an F2/F4, 15 s Gefechtssperre nach jedem Feindtreffer
+      // 5.0a-2: Verschleiß auf See, Feld-Reparatur nach Besatzung an F2/F4; 5.0a-3: 10 s Gefechtssperre nach jedem Feindtreffer und eigenen Schuss
       const w = this.wearIn;
       w.storm = env.storm ?? 0; w.stormSailK = Math.sqrt(Math.max(0, this.stormSailK)); w.moored = !!this.moored;
       w.hullShare = this.crewHullShare; w.sailShare = this.crewSailShare; w.openLeaks = this.hullDamage.openCount();
@@ -763,6 +763,9 @@ export class Ship {
    * sich nichts am Leben (das kommt mit dem Schnappschuss). Gesetzt von `world/sharedEntities.ts`.
    */
   netHit: ((base: number, ammo: AmmoId, zone: 'hull' | 'sail', pen: number) => void) | null = null;
+
+  /** 5.0a-3: eigener Schuss oder Angriff – setzt die 10-s-Sperre der Feld-Reparatur zurück (`naval/seaWear.ts`) */
+  noteAttack() { this.sim.sinceAct = 0; }
 
   damage(base: number, ammo: AmmoId, hitLocal: Vector3 | null, zone: 'hull' | 'sail' = 'hull', pen = 1): number {
     if (!this.alive) return 0;

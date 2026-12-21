@@ -5,7 +5,7 @@
 import type { CrewCommand } from '../crew/crewCommand';
 import type { PullResult } from '../crew/crewRules';
 import {
-  isVeteran, isWounded, moraleIndex, moraleLevel, officerBonus, officerSkills, openSlots, postedOfficers, postsOf, sailorSlotsOf, sailorStateLabel,
+  isVeteran, isWounded, moraleIndex, officerMaxHp, sailorMaxHp, moraleLevel, officerBonus, officerSkills, openSlots, postedOfficers, postsOf, sailorSlotsOf, sailorStateLabel,
   serving, mythicChance,
 } from '../crew/crewRules';
 import {
@@ -117,20 +117,29 @@ function sailorBoard(c: CrewScreenCtx, r: CrewRoster, hiring: boolean): string {
   const k = c.cmd.costs(), slots = sailorSlotsOf(c.tier), open = openSlots(r, c.tier);
   const list = serving(r);
   const fallen = r.sailors.filter((s) => s.state === 'gefallen');
-  const rows = list.map((s) => `<tr class="${s.state}"><td>${esc(s.name)}${isVeteran(s) ? ' <em class="vet" title="Veteran: +10 % Nachlade- und Flicktempo">Veteran</em>' : ''}</td>
-    <td>${esc(sailorStateLabel(s, c.t))}</td><td class="${s.contract <= 1 ? 'warn' : ''}">${s.contract} ${s.contract === 1 ? 'Tag' : 'Tage'}</td></tr>`).join('');
+  // 5.0a-3: feste Lebenspunkte (100, Veteran 130), Heilen und Verlängern einzeln mit Preis; beides kostet mehr als ein neuer Matrose
+  const med = r.bandages + r.rum;
+  const rows = list.map((s) => {
+    const max = sailorMaxHp(s), hurt = s.state !== 'gefallen' && s.hp < max, price = hurt ? k.healSailor(s.uid) : 0;
+    const heal = hurt ? `<button class="mini" data-a="healS" data-id="${s.uid}" ${med > 0 && c.gold >= price ? '' : 'disabled'} title="Heilen: ${fmtInt(price)} Gold + 1 Verband oder Rum (Anheuern: ${fmtInt(k.hire)} Gold)">Heilen <small>${fmtInt(price)}</small></button>` : '';
+    const renew = `<button class="mini" data-a="renewS" data-id="${s.uid}" ${c.gold >= k.renewOne ? '' : 'disabled'} title="Vertrag +${CREW_ECON.contractDays} Tage für ${fmtInt(k.renewOne)} Gold (Anheuern: ${fmtInt(k.hire)} Gold)${isVeteran(s) ? '' : ' – wird Veteran: +10 %, 130 HP'}">Verlängern <small>${fmtInt(k.renewOne)}</small></button>`;
+    return `<tr class="${s.state}${hurt ? ' hurt' : ''}"><td>${esc(s.name)}${isVeteran(s) ? ' <em class="vet" title="Veteran: +10 % Nachlade- und Flicktempo, 130 HP">Veteran</em>' : ''}</td>
+    <td><span class="cw-hp" style="--k:${(Math.max(0, s.hp) / max).toFixed(3)}" aria-hidden="true"><i></i></span> ${esc(sailorStateLabel(s, c.t))}</td><td class="${s.contract <= 1 ? 'warn' : ''}">${s.contract} ${s.contract === 1 ? 'Tag' : 'Tage'}</td><td class="cw-acts">${heal}${renew}</td></tr>`;
+  }).join('');
   const empty = Math.max(0, slots - list.filter((s) => s.state !== 'gefallen').length);
   return `<section class="cw-board">
     <h3>Matrosen-Tafel <small>${list.length}/${slots} Plätze · ${c.shipName}</small></h3>
     <div class="cw-row wrap">
       ${hiring ? `<button class="secondary" data-a="hire" ${open > 0 ? '' : 'disabled'}>Anheuern <small>${fmtInt(k.hire)} Gold</small></button>
       <button class="secondary" data-a="hireAll" ${open > 0 ? '' : 'disabled'}>Alle ${open} Plätze besetzen</button>` : ''}
-      <button class="secondary" data-a="heal" ${k.heal > 0 ? '' : 'disabled'}>Verwundete heilen <small>${fmtInt(k.heal)} Gold</small></button>
+      <button class="secondary" data-a="heal" ${k.heal > 0 ? '' : 'disabled'} title="Jeder Angeschlagene: ${fmtInt(Math.round(k.hire * CREW_ECON.healK[0]))} – ${fmtInt(Math.round(k.hire * CREW_ECON.healK[1]))} Gold + 1 Verband oder Rum">Angeschlagene heilen <small>${fmtInt(k.heal)} Gold</small></button>
       <button class="secondary" data-a="renew" ${k.renew > 0 ? '' : 'disabled'}>Alle Verträge verlängern <small>${fmtInt(k.renew)} Gold · +${CREW_ECON.contractDays} Tage</small></button>
+      ${hiring ? `<button class="secondary" data-a="medKit" title="${CREW_ECON.medKit.n} Verbände für die Schiffsapotheke">Medizinkiste <small>${fmtInt(k.medKit)} Gold · +${CREW_ECON.medKit.n} Verbände</small></button>` : ''}
       <button class="secondary" data-a="rum">Rum-Runde <small>${fmtInt(k.rum)} Gold · +${CREW_ECON.rumMorale} Moral</small></button>
     </div>
-    <table class="cw-sailors"><thead><tr><th>Name</th><th>Zustand</th><th>Vertrag</th></tr></thead><tbody>${rows}
-      ${empty ? `<tr class="leer"><td colspan="3">${empty} Posten leer${hiring ? '' : ' – anheuern in jeder Hafentaverne'}</td></tr>` : ''}</tbody></table>
+    <p class="cw-mute">Matrose 100 HP · Veteran 130 HP · Anheuern ${fmtInt(k.hire)} Gold · Heilen ${fmtInt(Math.round(k.hire * CREW_ECON.healK[0]))} – ${fmtInt(Math.round(k.hire * CREW_ECON.healK[1]))} Gold + Verband · Verlängern ${fmtInt(k.renewOne)} Gold · Verbände und Rum an Bord: <b>${med}</b></p>
+    <table class="cw-sailors"><thead><tr><th>Name</th><th>Zustand</th><th>Vertrag</th><th></th></tr></thead><tbody>${rows}
+      ${empty ? `<tr class="leer"><td colspan="4">${empty} Posten leer${hiring ? '' : ' – anheuern in jeder Hafentaverne'}</td></tr>` : ''}</tbody></table>
     ${fallen.length ? `<p class="cw-mute">Gefallen: ${fallen.map((s) => esc(s.name)).join(', ')} – ihre Posten bleiben leer, bis du neu anheuerst.</p>` : ''}
   </section>`;
 }
@@ -284,6 +293,9 @@ function officerCard(c: CrewScreenCtx, r: CrewRoster, o: Officer, posts: number)
     ${skills.map((s) => `<p class="cw-skill"><b>${esc(s.name)}</b> ${esc(s.desc)} <small>alle ${s.cd} s</small></p>`).join('')}
     ${d.signature ? `<p class="cw-skill sig"><b>${esc(d.signature.name)}</b> ${esc(d.signature.desc)}</p>` : ''}
     <div class="cw-trinkets">${trinketSel}</div>
+    <div class="cw-life"><span class="cw-hp" style="--k:${(Math.max(0, o.hp) / officerMaxHp(o)).toFixed(3)}" aria-hidden="true"><i></i></span><small>${Math.round(o.hp)}/${officerMaxHp(o)} HP</small></div>
+    ${!wounded && o.hp < officerMaxHp(o) ? `<div class="cw-wound light"><span>Verwundet · ${Math.round(o.hp)}/${officerMaxHp(o)} HP</span>
+      <button class="mini" data-a="healO" data-id="${o.uid}" ${r.bandages + r.rum > 0 ? '' : 'disabled'}>Heilen <small>${fmtInt(k.healOfficer(o.uid))} Gold + ${r.bandages > 0 ? 'Verband' : 'Rum'}</small></button></div>` : ''}
     ${wounded ? `<div class="cw-wound"><span>Schwer verwundet · noch ${minutes(o.woundedUntil - c.t)}</span>
       <button class="mini" data-a="healO" data-id="${o.uid}" ${r.bandages + r.rum > 0 ? '' : 'disabled'}>Sofort heilen <small>${fmtInt(k.healOfficer(o.uid))} Gold + ${r.bandages > 0 ? 'Verband' : 'Rum'}${k.doctor < 1 ? ' · Arzt halbiert' : ''}</small></button></div>` : ''}
   </article>`;

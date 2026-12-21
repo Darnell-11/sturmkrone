@@ -153,8 +153,12 @@ export const CHEST_ODDS: Record<CrewRarity, number> = { gewoehnlich: 0, selten: 
 /** Matrosen und Offiziere: Preise, Verträge, Verwundung (Sekunden Spielzeit), Moral */
 export const CREW_ECON = {
   hire: 120,
-  renew: 60,
-  healSailor: 25,
+  /** 5.0a-3: Verlängern kostet 125 – 140 % des Anheuerns (der Matrose wird bzw. bleibt Veteran) */
+  renewK: 1.3,
+  /** 5.0a-3: Heilen eines Matrosen kostet 135 – 155 % des Anheuerns, je nach fehlenden HP – plus 1 Verband oder 1 Rum */
+  healK: [1.35, 1.55] as const,
+  /** Medizinkiste in der Taverne (Verbände für Gold) */
+  medKit: { gold: 90, n: 5 },
   /** Sofortheilung eines Offiziers: Gold × Seltenheitsfaktor + 1 Verband oder 1 Rum */
   healOfficer: 150,
   healOfficerK: { gewoehnlich: 1, selten: 1.4, episch: 2, legendaer: 3, mythisch: 4 } as Record<CrewRarity, number>,
@@ -164,8 +168,25 @@ export const CREW_ECON = {
   /** ein See-Tag = ein Tag der Spieluhr (24 min) */
   seaDay: 24 * 60,
   officerWound: [180, 480] as const,
-  sailorWound: [120, 300] as const,
   veteranK: 0.1,
+} as const;
+
+/**
+ * 5.0a-3 · Feste Lebenspunkte der Crew: Matrose 100, Veteran 130, Offiziere nach Seltenheit und Stufe. Kanonenduelle auf Distanz kosten keine HP;
+ * nur Entern, Nahkampf und direkte Gefechte. Matrosen behalten ihre HP nach dem Kampf und fallen bei 0 endgültig; Offiziere sind dann
+ * „Schwer verwundet“ und erholen sich auf `officerRecover` der Höchstpunkte.
+ */
+export const CREW_HP = {
+  sailor: 100,
+  veteran: 130,
+  officer: { gewoehnlich: 140, selten: 160, episch: 185, legendaer: 215, mythisch: 250 } as Record<CrewRarity, number>,
+  officerPerLevel: 2,
+  officerPerStar: 8,
+  officerRecover: 0.35,
+  /** Enterkampf: Takt, Trefferchance je Gegner, Schaden je Treffer (vor Gefahr und Enterverlust-Faktor), Anteil der Treffer auf Offiziere */
+  board: { tick: 0.5, pPerFoe: 0.06, pMax: 0.85, dmg: [10, 18] as const, levelK: 0.06, officerShare: 0.2 },
+  /** Anzeige: „Angeschlagen“ unter dieser Quote */
+  hurtBelow: 1,
 } as const;
 
 /** Moral 0 … 100 in fünf Stufen; Boni wirken auf Nachladen und Flicken */

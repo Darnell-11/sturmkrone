@@ -403,15 +403,15 @@ describe('5.0a-2 Verschleiß, Sturm-Reffen, Gefechtssperre', () => {
     expect(o.sailFix).toBeCloseTo(0.8, 9);
     expect(seaWearRates(s, W({ hullShare: 0.5, sailShare: 0.25, moored: true }), o).hullFix).toBeCloseTo(0.3, 9);
     expect(seaWearRates(s, W({ hullShare: 1, openLeaks: 2, moored: true }), o).hullFix).toBe(0);
-    // Treffer: 15 s Sperre, danach wieder
+    // Treffer: Sperre (5.0a-3: 10 s statt 15 s), danach wieder
     s.sinceHit = 0;
     const lk = emptyWearOut();
-    for (let i = 0; i < 14; i++) { stepSeaWear(s, 1, W({ hullShare: 1, sailShare: 1, moored: true }), lk); expect(lk.locked).toBe(true); expect(lk.hullFix).toBe(0); expect(lk.sailFix).toBe(0); }
+    for (let i = 0; i < 9; i++) { stepSeaWear(s, 1, W({ hullShare: 1, sailShare: 1, moored: true }), lk); expect(lk.locked).toBe(true); expect(lk.hullFix).toBe(0); expect(lk.sailFix).toBe(0); }
     const before = s.hull;
     stepSeaWear(s, 1.01, W({ hullShare: 1, sailShare: 1, moored: true }), lk);
     expect(lk.locked).toBe(false);
     expect(s.hull).toBeGreaterThan(before);
-    expect(SEA_WEAR.lockS).toBe(15);
+    expect(SEA_WEAR.lockS).toBe(10);
     // Anzeige im HUD (dezent) und Treffer-Uhr im Schiff
     expect(src('ui/hud.ts')).toMatch(/st-lock/);
     expect(src('core/game.ts')).toMatch(/wear\.locked \? this\.world\.ship\.wear\.lockLeft : 0/);

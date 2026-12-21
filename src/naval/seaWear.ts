@@ -1,6 +1,7 @@
 // Patch 5.0a-2 · Verschleiß auf See und Feld-Reparatur der Crew (nur das eigene Schiff): Rumpf und Tuch nutzen sich bei normaler Fahrt
 // langsam ab, im Sturm deutlich schneller (gerefftes Tuch schont die Segel um rund 70 %). Die Crew an F2 (Lecks, nur ohne offene Lecks) und
-// F4 (Segel) bessert nach ihrem Besatzungs-Anteil aus. Jeder Feindtreffer (`ShipSimState.sinceHit`) legt die Feld-Reparatur 15 s still;
+// F4 (Segel) bessert nach ihrem Besatzungs-Anteil aus. Jeder Feindtreffer (`ShipSimState.sinceHit`) und seit 5.0a-3 auch jeder eigene Schuss
+// oder Angriff (`sinceAct`) legt die Feld-Reparatur 10 s still;
 // Flicken der Lecks (F2) und Lenzen (F3) laufen im Gefecht weiter. Rein (kein three.js, nichts Neues je Schritt), Zahlen in `SEA_WEAR`.
 import type { ShipSimState } from './shipSim';
 
@@ -21,8 +22,8 @@ export const SEA_WEAR = {
   /** Feld-Reparatur bei voll besetzter Station: F2 Rumpf (nur ohne offene Lecks), F4 Tuch */
   fieldHull: 0.6,
   fieldSail: 0.8,
-  /** Gefechtssperre: so lange nach jedem Feindtreffer ruht die Feld-Reparatur (s) */
-  lockS: 15,
+  /** Gefechtssperre: so lange nach jedem Feindtreffer UND jedem eigenen Schuss/Angriff ruht die Feld-Reparatur (s; 5.0a-3: 15 → 10) */
+  lockS: 10,
 } as const;
 
 export interface SeaWearInput {
@@ -45,7 +46,7 @@ export interface SeaWearOut {
   sailLoss: number;
   hullFix: number;
   sailFix: number;
-  /** Feld-Reparatur ruht (Feindtreffer vor weniger als `lockS`) */
+  /** Feld-Reparatur ruht (Feindtreffer oder eigener Schuss vor weniger als `lockS`) */
   locked: boolean;
   /** Restzeit der Sperre (s) */
   lockLeft: number;
@@ -67,7 +68,7 @@ export function seaWearRates(s: ShipSimState, w: SeaWearInput, out: SeaWearOut):
     const stormSail = W.sailStorm * (W.reefKeep + (1 - W.reefKeep) * set) * storm * Math.max(0, w.stormSailK);
     out.sailLoss = calmSail + stormSail;
   }
-  out.lockLeft = Math.max(0, W.lockS - s.sinceHit);
+  out.lockLeft = Math.max(0, W.lockS - Math.min(s.sinceHit, s.sinceAct ?? 99));
   out.locked = out.lockLeft > 0;
   const hs = Math.max(0, Math.min(1, w.hullShare)), ss = Math.max(0, Math.min(1, w.sailShare));
   out.hullFix = !out.locked && w.openLeaks === 0 ? W.fieldHull * hs : 0;
@@ -81,6 +82,7 @@ export function seaWearRates(s: ShipSimState, w: SeaWearInput, out: SeaWearOut):
  */
 export function stepSeaWear(s: ShipSimState, dt: number, w: SeaWearInput, out: SeaWearOut): SeaWearOut {
   s.sinceHit += dt;
+  s.sinceAct = (s.sinceAct ?? 99) + dt;
   seaWearRates(s, w, out);
   if (s.hull <= 0) return out;
   const k = dt / 60 / 100;

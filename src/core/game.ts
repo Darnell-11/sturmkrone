@@ -204,7 +204,8 @@ import { MILESTONE_BY_ID, TALENT, COSMIC_SOURCES } from '../data/talentTrees';
 import type { TradeTalent } from './economyEngine';
 import { Ship } from '../entities/ship/ship';
 import { CrewCommand } from '../crew/crewCommand';
-import { adminElite, adminExpire, adminFallen, adminLetters, adminMorale, adminWound } from '../crew/crewAdmin';
+import { adminBoardScene, adminElite, adminExpire, adminFallen, adminLetters, adminMorale, adminWound } from '../crew/crewAdmin';
+import { emptyBoardReport, rollBoardPrize, splitGoods, type BoardReport } from '../crew/boardPrize';
 import { CrewWheel } from '../ui/crewWheel';
 import { CrewKeyGate, type CrewKeyResult } from '../crew/crewKeys';
 import type { CrewPreset } from '../crew/crewStations';
@@ -604,7 +605,17 @@ export class Game {
       // ein geenterter Kopfgeldjäger zählt wie ein versenkter: das Kopfgeld sinkt
       if (e.hunter && e.power) this.payBountyDown(e.power, 120);
       this.questEvent({ type: 'board' });
-      if (!e.companion) { this.salvageShip(e, true); this.crewCmd.victory(); this.crewLoot(e.level, e.role === 'legende' || !!e.legendId); }
+      // 5.0a-3: Prise und Enterkampf sammelt der Bericht der Kaper-Übersicht „Schiff geentert!“ (statt einzelner Meldungen)
+      if (!e.companion) {
+        const rep = emptyBoardReport(e.name);
+        const sv = this.salvageShip(e, true, true);
+        if (sv) { splitGoods(sv.taken.map((d) => ({ good: d.good, name: GOOD_BY_ID[d.good].n, units: d.units })), rep); rep.lostUnits = sv.lost; }
+        this.crewCmd.victory();
+        const tr = this.crewLoot(e.level, e.role === 'legende' || !!e.legendId, true);
+        if (tr) rep.trinkets.push({ name: tr.name, rarity: tr.rarity });
+        this.boardPrize(e, rep);
+        this.openBoarding(rep, 1400);
+      }
       // Legenden: genau ein Sieg (früher zählte Entern zusätzlich als „versenkt“ – und damit als Revanche)
       if (e.legendId) { this.defeatLegend(e.legendId, true); return; }
       if (e.ghost && Math.random() < 0.5) this.dropTrinket('selten', 0.2);
@@ -4256,7 +4267,7 @@ export class Game {
   }
 
   /** Crew- und Moral-Widget sowie die Befehlsleiste (nur auf See oder an Deck des eigenen Schiffs) */
-  private updateCrewHud() {
+  updateCrewHud() {
     const aboard = !!this.save && this.world.crewPresent() && !isPrivate(this.save.progress.instance ?? legacyInstance());
     this.hud.setCrew(this.save && !isPrivate(this.save.progress.instance ?? legacyInstance()) ? this.crewCmd.hudView() : null);
     if (!aboard) { this.hud.setCrewOrders(null); return; }
@@ -4269,11 +4280,56 @@ export class Game {
   }
 
   /** Schmuck aus Beute: Feindschiffe mit 12 % + Gefahr, Bosse und Legenden immer */
-  private crewLoot(level: number, boss: boolean) {
-    if (!this.save?.roster) return;
-    if (!boss && Math.random() > 0.12 + Math.min(0.1, level * 0.002)) return;
+  private crewLoot(level: number, boss: boolean, quiet = false) {
+    if (!this.save?.roster) return null;
+    if (!boss && Math.random() > 0.12 + Math.min(0.1, level * 0.002)) return null;
     const tr = this.crewCmd.loot(Math.min(5, Math.floor(level / 10)), boss);
-    if (tr) this.hud.toast(`Schmuck erbeutet: ${tr.name} (Kartentisch → Offiziers-Stab)`, 4);
+    if (tr && !quiet) this.hud.toast(`Schmuck erbeutet: ${tr.name} (Kartentisch → Offiziers-Stab)`, 4);
+    return tr;
+  }
+
+  /** 5.0a-3: Prise an Bord nehmen (Gold, Planken in die Kiste, Verbände, Rum, Kaperbriefe) und den Enterkampf in den Bericht schreiben */
+  private boardPrize(e: { role: 'haendler' | 'patrouille' | 'jaeger' | 'legende'; level: number; ghost?: boolean }, rep: BoardReport) {
+    const s = this.save, r = s?.roster;
+    if (!s) return;
+    const p = rollBoardPrize(e.level, e.role, !!e.ghost, Math.random);
+    rep.gold = Math.round(p.gold * this.goldMult(true));
+    s.player.gold += rep.gold;
+    const got = this.world.ship.hullDamage.addPlanks(p.planks);
+    rep.planks = got; rep.planksLost = p.planks - got;
+    if (r) { r.bandages += p.bandages; r.rum += p.rum; r.letters += p.letters; rep.bandages = p.bandages; rep.rum = p.rum; rep.letters = p.letters; }
+    const L = this.crewCmd.boardLog;
+    for (const [uid, hp] of L.before) rep.before[uid] = hp;
+    rep.fallen.push(...L.fallen); rep.downed.push(...L.downed);
+    audio.play('coin');
+    this.persist();
+  }
+
+  /** 5.0a-3: Kaper-Übersicht öffnen (nach `delay` ms, nur aus dem Spiel heraus) */
+  openBoarding(rep: BoardReport, delay = 0) {
+    const go = () => {
+      if (!this.save?.roster || !this.state.is('play')) return;
+      this.state.set('pause');
+      this.menus.showBoarding(rep, () => this.resume());
+    };
+    if (delay > 0) this.after(go, delay); else go();
+  }
+
+  /** 5.0a-3 Admin: Kaper-Übersicht mit Beute und verwundeter Crew */
+  adminBoardingTest(back: () => void) {
+    const s = this.save, r = s?.roster;
+    if (!s || !r) return;
+    const sc = adminBoardScene(r, s.ship.tier, s.meta.playTime);
+    const rep = emptyBoardReport('Prüf-Brigg „Seeschwalbe“');
+    rep.gold = 640; rep.planks = 6; rep.planksLost = 2; rep.bandages = 2; rep.rum = 1; rep.letters = 1; rep.lostUnits = 3;
+    rep.ammo.push({ name: 'Schießpulver', units: 4 }); rep.goods.push({ name: 'Gewürze', units: 6 }, { name: 'Tuch', units: 3 });
+    const tr = this.crewCmd.loot(2, false);
+    if (tr) rep.trinkets.push({ name: tr.name, rarity: tr.rarity });
+    s.player.gold += rep.gold; r.bandages += rep.bandages; r.rum += rep.rum; r.letters += rep.letters;
+    Object.assign(rep.before, sc.before); rep.fallen.push(...sc.fallen); rep.downed.push(...sc.downed);
+    this.crewCmd.refresh();
+    this.persist();
+    this.menus.showBoarding(rep, back);
   }
 
   /** Kartentisch (Kajüte; im Hafen als schneller Zugriff) bzw. Taverne Ankerglück */
@@ -5024,15 +5080,17 @@ export class Game {
   }
 
   /** Handelsgüter eines besiegten Schiffs an Bord nehmen (begrenzt durch den freien Frachtraum); Kriegsware erhöht den Fahndungsdruck */
-  private salvageShip(e: { role: 'haendler' | 'patrouille' | 'jaeger' | 'legende'; power?: FactionId; level: number; ship: { x: number; z: number } }, boarded: boolean) {
+  private salvageShip(e: { role: 'haendler' | 'patrouille' | 'jaeger' | 'legende'; power?: FactionId; level: number; ship: { x: number; z: number } }, boarded: boolean, quiet = false) {
     const s = this.save;
-    if (!s) return;
+    if (!s) return null;
     const drops = rollSalvage({ role: e.role, power: e.power ?? null, level: e.level, borderDist: borderDistance(e.ship.x, e.ship.z).dist, boarded });
     const r = applySalvage(this.eco(), drops, s.ship.tier, this.tradeTalent());
-    if (!r.taken.length && !r.lost) return;
+    if (!r.taken.length && !r.lost) return r;
+    if (quiet) { if (r.heat > 0.5) this.hud.toast('Kriegsware an Bord: Fahnder werden aufmerksam', 4); this.persist(); return r; }
     const txt = r.taken.map((d) => `${d.units} × ${GOOD_BY_ID[d.good].n}`).join(', ');
     this.hud.toast(`${boarded ? 'Ladung erbeutet' : 'Treibgut geborgen'}: ${txt || 'nichts'}${r.lost > 0 ? ` · ${r.lost} Einheiten ließen sich nicht mehr verstauen (Frachtraum voll)` : ''}${r.heat > 0.5 ? ' · Kriegsware: Fahnder werden aufmerksam' : ''}`, 6);
     this.persist();
+    return r;
   }
 
   /** Höchstzahl eines Verbrauchsguts im Beutel: wächst mit der Schiffsklasse (Beutekapazität) */
@@ -7693,6 +7751,7 @@ export class Game {
     this.touch.setScale(s.hudScale);
     this.sectorBanner.enabled = s.sectorBanner;
     this.overlay.numbers = s.damageNumbers;
+    this.hud.setCrewDock(s.crewDock);
     // Regler „Kamera-Erschütterung“ (0 … 100 %)
     if (this.world) this.world.hitShake.scale = s.camShake;
     // Regler „Ausrüstungs-Aura“ (4.6G): Welt und Studio-Bühne

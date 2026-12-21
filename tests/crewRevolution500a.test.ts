@@ -212,14 +212,17 @@ describe('5.0a Offiziere', () => {
 });
 
 describe('5.0a Matrosen', () => {
-  it('verwundet heilt mit der Zeit, gefallen bleibt leer bis zur Neuanheuerung', () => {
+  it('5.0a-3: angeschlagen arbeitet weiter und heilt nicht von selbst, gefallen bleibt leer bis zur Neuanheuerung', () => {
     const r = starterRoster(1, 3, 0);
     const [a, b] = r.sailors;
     woundSailor(r, 3, a, 0);
+    const hp = a.hp;
+    expect(hp).toBeLessThan(100);
     killSailor(r, b);
-    expect(fitSailors(r, 3).length).toBe(4);
+    expect(fitSailors(r, 3).length).toBe(5);
     stepCrew(r, 400, 50, tick());
     expect(a.state).toBe('fit');
+    expect(a.hp).toBe(hp);
     expect(b.state).toBe('gefallen');
     expect(fitSailors(r, 3).length).toBe(5);
     const n = hireSailor(r, 3);

@@ -101,7 +101,7 @@ export const GOLD_MASTER: Readonly<Record<string, GoldMasterParams>> = {
     fStairX: 1.2, fStairW: 0.9, fSlope: 0.8,
     lowerFloorY: -0.74, lowerCeil: -0.32, lowerLiner: 0.24, lowerRun: 0.75,
     hatchX: 0, hatchW: 0.9, hatchZTop: 1.2,
-    grating: { z0: 1.85, z1: 3.05, hx: 0.55 },
+    grating: { z0: 2.6, z1: 3.6, hx: 0.45 },
     capstanZ: null,
     ports: [-2.0, -0.6, 5.85, 7.05],
     port: { w: 0.54, h: 0.48, sill: 0.27 },
@@ -137,7 +137,7 @@ export const GOLD_MASTER: Readonly<Record<string, GoldMasterParams>> = {
     fStairX: 1.3, fStairW: 1.1,
     lowerFloorY: 0.78, lowerCeil: -0.32, lowerLiner: 0.38,
     hatchX: 0, hatchW: 1.3, hatchZTop: -0.2,
-    grating: { z0: 3.5, z1: 5.9, hx: 0.9 },
+    grating: { z0: 3.5, z1: 5.9, hx: 0.48 },
     capstanZ: 2.6,
     ports: [-8.95, -5.0, -1.9, 2.55, 3.95, 5.35, 6.75, 11.5],
     port: { w: 0.62, h: 0.56, sill: 0.3 },
@@ -155,7 +155,7 @@ export const GOLD_MASTER: Readonly<Record<string, GoldMasterParams>> = {
     fStairX: 1.5, fStairW: 1.2,
     lowerFloorY: 1.2, lowerCeil: -0.32, lowerLiner: 0.4,
     hatchX: 0, hatchW: 2.6, hatchZTop: 0.6,
-    grating: { z0: 6.2, z1: 7.7, hx: 1.0 },
+    grating: { z0: 6.2, z1: 7.7, hx: 0.65 },
     capstanZ: 4.4,
     ports: [-10.9, -9.5, -5.6, -4.2, -2.8, 3.6, 5.0, 6.4, 7.8, 9.2],
     port: { w: 0.64, h: 0.58, sill: 0.31 },
@@ -243,7 +243,16 @@ export interface GmQuarter { z0: number; z1: number; top: number; stairX: number
 export interface GmFore { z0: number; z1: number; top: number; stairX: number[]; stairW: number; stairLen: number }
 export interface GmBlocker { cx: number; cz: number; hx: number; hz: number; cabin?: boolean; id: string }
 export interface GmPort { i: number; z: number; gun: number; y: number; x: number }
-export interface GmMast { z: number; h: number; rake: number; footY: number; pivotY: number; topY: number; deadeyes: number[]; chanY: number; chanX: number }
+/** `collar`: 5.0a-3 Außenradius des Mastkragens an Deck (Mast an Deck + `DECK_LANDING.collar`; Blender baut den Kragen danach) */
+export interface GmMast { z: number; h: number; rake: number; footY: number; pivotY: number; topY: number; deadeyes: number[]; chanY: number; chanX: number; collar: number }
+
+/**
+ * 5.0a-3: freie Antrittsflächen vor jeder Treppe und jedem Niedergang (Tiefe und Mindestbreite `depth`); ein Mast (Bauteil) darf erst hinter
+ * `stand` beginnen. Der Mastkragen reicht `collar` über den Mast an Deck hinaus (Hindernis 1 cm weiter). `world/deckAccess.ts` prüft das.
+ */
+export const DECK_LANDING = { depth: 1.15, stand: 0.7, collar: 0.12 } as const;
+/** 5.0a-3: Nagelbank, nach achtern offen, wenn sie sonst vor dem Niedergang stünde (Blender baut sie danach) */
+export interface GmFiferail { cx: number; cz: number; hx: number; hz: number; open: 'fore' | 'aft' | 'sides' }
 export type V3 = [number, number, number];
 
 export interface GoldMasterLayout {
@@ -256,6 +265,8 @@ export interface GoldMasterLayout {
   ports: GmPort[]; port: { w: number; h: number; sill: number };
   entry: { z: number; half: number };
   masts: GmMast[];
+  /** 5.0a-3: Nagelbank am Großmast (Hindernisse: `fiferail` bzw. `fiferailF/L/R` bei offener Rückseite) */
+  fiferail: GmFiferail;
   /** 4.9.8c-7: Bugspriet und Galionsknie (`bowRig` ohne Figur), dreistufige Masten und Stage (`mastPlan`) – Blender und Spiel bauen daraus */
   bowsprit: BowRig;
   rig: { masts: MastSpec[]; stays: StaySpec[] };
@@ -324,6 +335,9 @@ function deckCargoPlan(c: ShipClass, castleZ1: number, f0: number, q: GmQuarter,
 }
 
 /** 4.9.8c-9: Mittschiffs-Herzstück – Abstände und Maße (Laufgang neben dem Herzstück bis zu jedem Geschütz ≥ `aisle`) */
+/** 5.0a-3: halbe Stärke der Holme und Pfosten der offenen Nagelbank (Hindernis) */
+const FIFERAIL_T = 0.08;
+
 export const DECK_CENTRE = { aisle: 0.9, margin: 0.3, doorRun: 1.6, coaming: 0.2, boatK: 0.15, boatMax: 7.2, boatMin: 3.0, beam: 0.24, hwMin: 0.55 } as const;
 
 /**
@@ -339,6 +353,10 @@ function deckCentrePlan(klasse: string, L: number, castleZ1: number, f0: number,
   for (const b of blockers) if (Math.abs(b.cx) - b.hx < band) busy.push([b.cz - b.hz - C.margin, b.cz + b.hz + C.margin]);
   for (const pm of pumps) busy.push([pm.stand[2] - 0.45, pm.base[2] + 0.45]);
   const st = lower.stair; busy.push([Math.min(st.zBot, st.zTop) - C.margin, Math.max(st.zBot, st.zTop) + C.margin]);
+  // 5.0a-3: Antrittsfläche vor dem Niedergang (oben) frei – samt den 10 cm Rand, die jedes Hindernis des Herzstücks trägt
+  const landPad = 0.1 + 0.02;
+  if (st.zTop > st.zBot) busy.push([st.zTop, st.zTop + DECK_LANDING.depth + landPad]);
+  else busy.push([st.zTop - DECK_LANDING.depth - landPad, st.zTop]);
   // Treppen an der Mitte: ganz frei halten, wenn sie die Mitte schneiden; sonst darf das Herzstück daneben stehen (schmaler, `stairs`)
   const stairs: { e: number; z0: number; z1: number }[] = [];
   for (const sx of q.stairX) {
@@ -348,6 +366,13 @@ function deckCentrePlan(klasse: string, L: number, castleZ1: number, f0: number,
   for (const sx of fore.stairX) {
     const e = Math.abs(sx) - fore.stairW / 2;
     if (e < C.hwMin + 0.05) busy.push([f0 - fore.stairLen - C.margin, f0]); else stairs.push({ e, z0: f0 - fore.stairLen - C.margin, z1: f0 });
+    // 5.0a-3: Antrittsfläche vor dem Fuß der Back-Treppe (mindestens `DECK_LANDING.depth` breit)
+    const el = Math.abs(sx) - Math.max(fore.stairW, DECK_LANDING.depth) / 2 - 0.06;
+    stairs.push({ e: el, z0: f0 - fore.stairLen - DECK_LANDING.depth - landPad, z1: f0 - fore.stairLen });
+  }
+  for (const sx of q.stairX) {
+    const el = Math.abs(sx) + (q.flare ?? 0) - Math.max(q.stairW, DECK_LANDING.depth) / 2 - 0.06;
+    stairs.push({ e: el, z0: castleZ1 + q.stairLen, z1: castleZ1 + q.stairLen + DECK_LANDING.depth + landPad });
   }
   // freier Abschnitt um die Luke (die Luke selbst gehört zum Herzstück)
   const gm = (g.z0 + g.z1) / 2;
@@ -366,7 +391,7 @@ function deckCentrePlan(klasse: string, L: number, castleZ1: number, f0: number,
   let hw = launch ? Math.min(0.95, len * C.beam) : hatch.hx;
   const zA = launch ? cz - len / 2 : hatch.z0, zB = launch ? cz + len / 2 : hatch.z1;
   for (const b of blockers) {
-    if (b.id === 'fiferail' || b.id.startsWith('mast') || b.id === 'capstan') continue;
+    if (b.id.startsWith('fiferail') || b.id.startsWith('mast') || b.id === 'capstan') continue;
     if (b.cz + b.hz < zA || b.cz - b.hz > zB) continue;
     hw = Math.min(hw, Math.abs(b.cx) - b.hx - C.aisle - 0.1);
   }
@@ -505,6 +530,24 @@ export function gmSocketPlan(c: ShipClass): SocketPlan | null {
   return { zs, ys: gmSocketRows(c), innerX: (z: number, y: number) => gmCeilingX(c, z, y) };
 }
 
+/** Halbbreite des begehbaren Unterdecks an der Stelle z (lineare Zwischenwerte der 17 Stützstellen) */
+export function lowerHalfAt(lo: { z0: number; z1: number; half: readonly number[] }, z: number): number {
+  const n = lo.half.length - 1, f = Math.max(0, Math.min(n, ((z - lo.z0) / (lo.z1 - lo.z0)) * n)), i = Math.min(n - 1, Math.floor(f)), t = f - i;
+  return lo.half[i] * (1 - t) + lo.half[i + 1] * t;
+}
+
+/**
+ * 5.0a-3: Arbeitspunkt am Leck im Unterdeck (Schiffsraum x, z): 0,55 m vor der Wegerung, aber nie weiter als 0,6 m über den begehbaren Rand
+ * hinaus – an schlanken Rümpfen (Brigg) lag er sonst 1,4 m vom nächsten Stand entfernt, außerhalb der Reichweite von 1,35 m.
+ */
+export function leakWorkPoint(lo: { z0: number; z1: number; half: readonly number[] }, inner: readonly number[], inN: readonly number[]): [number, number] {
+  const l = Math.hypot(inN[0], inN[2]) || 1;
+  const x = inner[0] + (inN[0] / l) * 0.55, z = inner[2] + (inN[2] / l) * 0.55;
+  const lim = lowerHalfAt(lo, z) + LEAK_REACH_OUT;
+  return [Math.abs(x) > lim ? Math.sign(x) * lim : x, z];
+}
+export const LEAK_REACH_OUT = 0.6;
+
 /** 4.9.8c-3: Lecks-Sockel einer Klasse – Gold-Master nach Spanten-Plan, sonst die gleichmäßige Verteilung (`holeSockets`) */
 export function damageSocketsOf(c: ShipClass): HoleSocket[] {
   return holeSockets(c, gmSocketPlan(c));
@@ -548,6 +591,7 @@ export function goldMasterLayout(c: ShipClass): GoldMasterLayout | null {
     return {
       z: r3(z), h: r3(h), rake: (p.rakeDeg[mi] ?? 4) * Math.PI / 180, footY: r3(p.lowerFloorY), pivotY: r3(D + h * 0.64), topY: r3(D + h),
       deadeyes, chanY: r3(chanY), chanX: r3(gmOuterTop(c, z + dz.c) + 0.5),
+      collar: r3(mastSpec(c, D, mi, (p.rakeDeg[mi] ?? 4) * Math.PI / 180, p.lowerFloorY).rDeck + DECK_LANDING.collar),
     };
   });
   const pillars = masts.filter((m) => m.z > z0 + 0.3 && m.z < z1 - 0.3).map((m) => ({ x: 0, z: m.z, r: 0.3 }));
@@ -562,14 +606,33 @@ export function goldMasterLayout(c: ShipClass): GoldMasterLayout | null {
   for (let z = Math.ceil((z0 - p.frameOff) / (p.frameStep / 2)) * (p.frameStep / 2) + p.frameOff; z <= z1 + 1e-6; z += p.frameStep / 2) beams.push(r3(z));
   // ---- Aufbauten an Deck (Blocker) ----
   const blockers: GmBlocker[] = [];
-  const mr = 0.45;
+  // 5.0a-3: Mastkragen nach der Mastdicke (vorher fest 0,45 m: der Kragen stand bis 0,63 m vor dem Niedergang)
   for (const m of masts) {
+    const mr = r3(m.collar + 0.01);
     if (m.z > castleZ1 && m.z < f0) blockers.push({ id: `mast${m.z}`, cx: 0, cz: m.z, hx: mr, hz: mr });
   }
   // Nagelbank um den Großmast (Belegnägel), Spill, Kanonen an den offenen Pforten
   const main = masts[Math.min(1, masts.length - 1)];
   const fr = p.fiferail ?? { hx: 0.95, hz: 0.62 };
-  blockers.push({ id: 'fiferail', cx: 0, cz: r3(main.z + 0.05), hx: fr.hx, hz: fr.hz });
+  // 5.0a-3: stünde die Nagelbank in der Antrittsfläche des Niedergangs, öffnet sie nach achtern (Querholz vorn), endet achtern am Kragen
+  // und rückt mit den Seitenholmen neben die Fläche (Treppen bleiben, wo sie sind; nur die Bank weicht)
+  const hs = { x: p.hatchX, w: p.hatchW, zTop: p.hatchZTop };
+  const frZ0 = main.z + 0.05 - fr.hz, frZ1 = main.z + 0.05 + fr.hz, landEnd = hs.zTop + DECK_LANDING.depth;
+  const landHalf = Math.max(DECK_LANDING.depth, hs.w) / 2;
+  let fiferail: GmFiferail = { cx: 0, cz: r3(main.z + 0.05), hx: fr.hx, hz: fr.hz, open: 'fore' };
+  if (frZ0 < landEnd + 0.1 && frZ1 > hs.zTop && Math.abs(hs.x) < fr.hx + landHalf) {
+    const z0 = main.z - main.collar, hx = r3(Math.max(fr.hx, Math.abs(hs.x) + landHalf + 0.2));
+    // kurze Decks (Schaluppe): vorn beginnt gleich die Antrittsfläche der Back-Treppen – dann enden die Holme davor; passt das Querholz nicht
+    // mehr vor den Mastkragen, bleiben nur die zwei Seitenholme neben dem Mast (`open: 'sides'`)
+    const fl0 = fore.z0 - fore.stairLen - DECK_LANDING.depth, t = FIFERAIL_T;
+    const foreIn = Math.min(...fore.stairX.map((x) => Math.abs(x))) - Math.max(fore.stairW, DECK_LANDING.depth) / 2;
+    const z1 = hx + t > foreIn ? Math.min(frZ1, fl0 - 0.05) : frZ1;
+    const open: GmFiferail['open'] = z1 - 2 * t < main.z + main.collar ? 'sides' : 'aft';
+    fiferail = { cx: 0, cz: r3((z0 + z1) / 2), hx, hz: r3((z1 - z0) / 2), open };
+    const F = fiferail;
+    if (open === 'aft') blockers.push({ id: 'fiferailF', cx: 0, cz: r3(F.cz + F.hz - t), hx: F.hx, hz: t });
+    for (const s of [-1, 1]) blockers.push({ id: s < 0 ? 'fiferailR' : 'fiferailL', cx: r3(s * (F.hx - t)), cz: F.cz, hx: t, hz: F.hz });
+  } else blockers.push({ id: 'fiferail', cx: 0, cz: fiferail.cz, hx: fr.hx, hz: fr.hz });
   if (p.capstanZ !== null) blockers.push({ id: 'capstan', cx: 0, cz: p.capstanZ, hx: 0.55, hz: 0.55 });
   for (const q of ports) {
     if (q.gun < 0) continue;
@@ -639,7 +702,7 @@ export function goldMasterLayout(c: ShipClass): GoldMasterLayout | null {
   const stays = stayPlan(rigMasts, { stayB: [bowsprit.stay.b.y, bowsprit.stay.b.z], cap: up(bowsprit.cap.c, bowsprit.cap.hy), jibTip: up(bowsprit.jib.tip, bowsprit.jib.r1) }, c.L / 15);
   return {
     id: c.id, L: c.L, W: c.W, D: r3(D), hk: r3(hk), draft: r3(keelDraftOf(c)), deckY: r3(D), castleH: r3(castleH), foreH: r3(fh),
-    quarter, fore, lower, ports, port: { ...p.port }, entry: { ...p.entry }, masts, bowsprit, rig: { masts: rigMasts, stays }, frames, beams, blockers, points,
+    quarter, fore, lower, ports, port: { ...p.port }, entry: { ...p.entry }, masts, fiferail, bowsprit, rig: { masts: rigMasts, stays }, frames, beams, blockers, points,
     bow: { z: r3(bowZ), top: r3(bowTop) }, stern: { z: r3(sternZ), bulge: r3(bulge), transomZ: r3(-c.L / 2) }, sockets, damage,
     style: { twinStair: !!p.twinStair, lowerPorts: !!p.lowerPorts, galleries: p.galleries ?? 1, crown: !!p.crown, gunScale: p.gunScale, bowGunX: p.bowGunX },
     deckLife: { centre, cargo },

@@ -6,11 +6,11 @@
 
 import {
   addMorale, assignPost, grantOfficerXp, autoPost, buyWithCoins, cleanRoster, crewEffects, crewRand, doctorK, emptyEffects, equipTrinket, fitSailors, goldCost, goldPayment,
-  healOfficer, healSailorsNow, hireCost, hireSailor, isWounded, killSailor, lootTrinket, manning, moraleBaseOf, moraleIndex, moraleLevel, officerHealCost,
-  openSlots, postedOfficers, postsOf, pull, renewAll, renewCost, renewable, rumRound, rumRoundCost, sailorHealCost, sailorSlotsOf, silverCost,
-  stepCrew, woundOfficer, woundSailor, woundedSailors, type Banner, type CrewEffects, type CrewTick, type PullResult, type ShopItem,
+  healOfficer, healSailor, hireCost, hireSailor, hurtOfficer, hurtSailor, hurtSailors, isWounded, lootTrinket, manning, medicine, moraleBaseOf, moraleIndex, moraleLevel,
+  officerHealCost, officerHurt, openSlots, postedOfficers, postsOf, pull, renewAll, renewCost, renewSailor, renewable, rumRound, rumRoundCost, sailorHealCost,
+  sailorMaxHp, sailorMissing, sailorSlotsOf, silverCost, stepCrew, woundedSailors, type Banner, type CrewEffects, type CrewTick, type PullResult, type ShopItem,
 } from './crewRules';
-import { CREW_ECON, CREW_ORDERS, MORALE, ROLE_INFO, type CrewOrder } from './crewData';
+import { CREW_ECON, CREW_HP, CREW_ORDERS, MORALE, ROLE_INFO, type CrewOrder } from './crewData';
 import { officerDef } from './crewOfficers';
 import {
   addOne, allHands, clampPlan, CREW_PRESETS, emptyPlan, emptyStationFx, freeHands, presetPlan, removeOne, STATION_CAP, STATION_OFFICER, stationEffects,
@@ -53,7 +53,11 @@ export interface StationView { id: CrewOrder; n: number; opt: number; share: num
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 
 const TICK = 0.5;
-const WOUND_STEP = 0.08;
+
+/** 5.0a-3: Heilen – was es kostet (Gold mit Truppenpreis und Hafen-Tarif, Medizinbedarf je Person) und ob es reicht */
+export interface HealQuote { gold: number; med: number; n: number; ok: boolean; why: string }
+/** 5.0a-3: Verlauf eines Enterkampfs für die Kaper-Übersicht */
+export interface BoardLog { active: boolean; before: Map<string, number>; fallen: string[]; downed: string[]; hits: number; dmg: number }
 
 export class CrewCommand {
   /** 5.0a-2: Matrosen je Station F1 – F5 (der Rest hat Freiwache); nicht im Spielstand */
@@ -77,9 +81,10 @@ export class CrewCommand {
   /** Zähler, die Tests und die Prüfrunde lesen */
   readonly stats = { ticks: 0, wounds: 0, fallen: 0, salvos: 0, overcharged: 0, pulls: 0, stationOps: 0, presets: 0 };
   private acc = 0;
-  private lastHull = -1;
-  private lossAcc = 0;
   private salvoN = 0;
+  private boardAcc = 0;
+  /** 5.0a-3: laufender bzw. letzter Enterkampf (HP vorher, Gefallene, schwer Verwundete) */
+  readonly boardLog: BoardLog = { active: false, before: new Map(), fallen: [], downed: [], hits: 0, dmg: 0 };
   /** Aktive Fähigkeiten der Offiziere: laufende Stärkungen (Sekunden) – Böe fangen, Kreuzschlag, Schildwall */
   readonly buffs = { speed: 0, upwind: 0, guard: 0 };
   private readonly tickOut: CrewTick = { expired: [], healed: 0, officersHealed: 0 };
@@ -119,7 +124,6 @@ export class CrewCommand {
       const out = stepCrew(r, t, moraleBaseOf(r, h.troopPrice()), this.tickOut);
       if (out.expired.length) h.toast(out.expired.length === 1 ? `${out.expired[0]} mustert ab: der Vertrag ist ausgelaufen.` : `${out.expired.length} Matrosen mustern ab: ihre Verträge sind ausgelaufen.`, 5);
       if (out.officersHealed) h.toast(out.officersHealed === 1 ? 'Ein Offizier ist wieder einsatzbereit.' : `${out.officersHealed} Offiziere sind wieder einsatzbereit.`, 4);
-      this.watchHull();
     } else r.lastT = t;
     const players = Math.max(1, Math.min(8, h.playersAboard()));
     const e = crewEffects(r, tier, t, players, null, this.fx);
@@ -164,36 +168,72 @@ export class CrewCommand {
     for (let i = 0; i < m.sailors; i++) c.sailors.push(fitS[i]);
   }
 
-  /** Rumpfschaden: je 8 % Verlust ein Wurf (70 % Matrose verwundet, 15 % Matrose gefallen, 15 % Offizier verwundet) */
-  private watchHull() {
-    const r = this.roster!, sh = this.host.ship();
-    if (this.lastHull < 0 || sh.hull > this.lastHull) { this.lastHull = sh.hull; return; }
-    this.lossAcc += (this.lastHull - sh.hull) / Math.max(1, sh.maxHull);
-    this.lastHull = sh.hull;
-    while (this.lossAcc >= WOUND_STEP) {
-      this.lossAcc -= WOUND_STEP;
-      this.casualty(r, crewRand(r));
+  // 5.0a-3: kein Zufalls-Verlust mehr aus Rumpfschaden – Kanonenduelle auf Distanz kosten die Crew keine HP. Schaden nur im Enterkampf
+  // (`boardTick`) und im direkten Nahkampf (`meleeHit`).
+
+  /** Enterkampf beginnt: HP-Stand aller Crew-Mitglieder merken (Kaper-Übersicht) */
+  boardBegin() {
+    const r = this.roster, L = this.boardLog;
+    L.active = true; L.before.clear(); L.fallen.length = 0; L.downed.length = 0; L.hits = 0; L.dmg = 0;
+    this.boardAcc = 0;
+    if (!r) return;
+    for (const s of r.sailors) if (s.state !== 'gefallen') L.before.set(s.uid, s.hp);
+    for (const o of r.officers) L.before.set(o.uid, o.hp);
+    // die Liste an Deck (`crew`) frisch: wer gerade anheuerte oder geheilt wurde, steht mit im Kampf
+    this.refresh();
+  }
+
+  /**
+   * Enterkampf läuft (`foes` Gegner stehen noch, Gefahr `level`): je Takt wirft jeder Gegner eine kleine Chance auf einen Treffer gegen die Crew
+   * an Deck (Matrosen, seltener Offiziere). Schaden × Enterverlust-Faktor (Enterer-Offizier, Station F5, Schildwall). Zufall aus `roster.rng`.
+   */
+  boardTick(dt: number, foes: number, level: number) {
+    const r = this.roster;
+    if (!r || !this.boardLog.active || foes <= 0 || this.host.dormant()) return;
+    const B = CREW_HP.board;
+    this.boardAcc += dt;
+    while (this.boardAcc >= B.tick) {
+      this.boardAcc -= B.tick;
+      if (crewRand(r) < Math.min(B.pMax, foes * B.pPerFoe)) this.meleeHit(B.dmg[0] + (B.dmg[1] - B.dmg[0]) * crewRand(r), level);
     }
   }
 
-  /** Ein Verlust-Wurf (u 0 … 1); liefert die Art */
-  casualty(r: CrewRoster, u: number): 'sailor' | 'fallen' | 'officer' | null {
-    const h = this.host, t = h.now(), tier = h.tier();
-    const fit = fitSailors(r, tier);
-    if (u < 0.85 && fit.length) {
-      const s = fit[Math.floor(crewRand(r) * fit.length)];
-      if (u < 0.7) { woundSailor(r, tier, s, t); this.stats.wounds++; this.events.push('wound'); return 'sailor'; }
-      killSailor(r, s); this.stats.fallen++; this.events.push('fallen');
-      h.toast(`${s.name} ist gefallen. Der Posten bleibt leer, bis du neu anheuerst.`, 5);
-      return 'fallen';
+  /** Enterkampf vorbei: Verlauf einfrieren (die Kaper-Übersicht liest ihn) */
+  boardEnd(): BoardLog { this.boardLog.active = false; this.refresh(); return this.boardLog; }
+
+  /** Ein Nahkampf-Treffer gegen die Crew an Deck (`base` HP vor Gefahr und Enterverlust-Faktor); liefert, wen es traf */
+  meleeHit(base: number, level = 0): { name: string; fell: boolean; officer: boolean } | null {
+    const r = this.roster;
+    if (!r) return null;
+    const h = this.host, t = h.now(), tier = h.tier(), c = this.crew, B = CREW_HP.board;
+    const offs = c.officers.filter((x) => !isWounded(x.o, t)), sails = c.sailors.filter((x) => x.state !== 'gefallen');
+    if (!offs.length && !sails.length) return null;
+    const dmg = Math.max(1, Math.round(base * (1 + B.levelK * Math.max(0, level)) * this.fx.boardLossK));
+    const L = this.boardLog;
+    L.hits++; L.dmg += dmg;
+    if (offs.length && (!sails.length || crewRand(r) < B.officerShare)) {
+      const { o } = offs[Math.floor(crewRand(r) * offs.length)];
+      const name = officerDef(o.def)?.name ?? 'Ein Offizier';
+      const dur = hurtOfficer(r, tier, o, dmg, t);
+      this.events.push('wound');
+      if (dur > 0) {
+        this.stats.wounds++;
+        L.downed.push(name);
+        h.toast(`${name} ist schwer verwundet (${Math.ceil(dur / 60)} min) – der Bonus ruht.`, 5);
+        this.refresh();
+      }
+      return { name, fell: dur > 0, officer: true };
     }
-    const offs = postedOfficers(r, tier).filter((p) => !isWounded(p.o, t));
-    if (!offs.length) return null;
-    const p = offs[Math.floor(crewRand(r) * offs.length)];
-    const until = woundOfficer(r, tier, p.o.uid, t);
-    this.stats.wounds++; this.events.push('wound');
-    h.toast(`${officerDef(p.o.def)?.name ?? 'Ein Offizier'} ist schwer verwundet (${Math.ceil((until - t) / 60)} min) – der Bonus ruht.`, 5);
-    return 'officer';
+    const s = sails[Math.floor(crewRand(r) * sails.length)];
+    const fell = hurtSailor(r, s, dmg);
+    if (fell) {
+      this.stats.fallen++;
+      this.events.push('fallen');
+      L.fallen.push(s.name);
+      h.toast(`${s.name} ist gefallen. Der Posten bleibt leer, bis du neu anheuerst.`, 5);
+      this.refresh();
+    } else { this.stats.wounds++; this.events.push('wound'); }
+    return { name: s.name, fell, officer: false };
   }
 
   /**
@@ -287,12 +327,14 @@ export class CrewCommand {
     this.refresh();
   }
 
-  /** Feldscher: einen verwundeten Matrosen an Bord sofort heilen (kostenlos); false = keiner verwundet */
+  /** Feldscher: den am schwersten angeschlagenen Matrosen an Bord sofort voll heilen (kostenlos); false = keiner angeschlagen */
   fieldHeal(): boolean {
     const r = this.roster;
-    const s = r?.sailors.find((x) => x.state === 'verwundet');
+    if (!r) return false;
+    let s: Sailor | null = null;
+    for (const x of hurtSailors(r)) if (!s || sailorMissing(x) > sailorMissing(s)) s = x;
     if (!s) return false;
-    s.state = 'fit'; s.woundedUntil = 0;
+    s.hp = sailorMaxHp(s);
     this.refresh();
     return true;
   }
@@ -320,7 +362,7 @@ export class CrewCommand {
     const h = this.host, tier = h.tier(), t = h.now();
     const ml = moraleLevel(r.morale);
     const offs = postedOfficers(r, tier);
-    const wounded = woundedSailors(r) + offs.filter((p) => isWounded(p.o, t)).length;
+    const wounded = woundedSailors(r) + offs.filter((p) => officerHurt(p.o, t)).length;
     const alert = openSlots(r, tier) > 0 ? 'Posten frei' : r.sailors.some((s) => s.state !== 'gefallen' && s.contract <= 1) ? 'Verträge enden' : '';
     // wer wirklich an Deck steht (Vorrang Spieler > Offiziere > Matrosen): nach einem Wechsel auf ein kleineres Schiff oder mit Mitspielern an Bord
     // zeigte die Zeile sonst den Bestand („8/2 Matr.“) statt der Besatzung
@@ -336,9 +378,76 @@ export class CrewCommand {
     const r = this.roster!, k = this.k(), tier = this.host.tier(), t = this.host.now();
     return {
       silver1: silverCost(1, k), silver10: silverCost(10, k), gold1: goldCost(1), gold10: goldCost(10),
-      hire: hireCost(k), heal: sailorHealCost(k) * woundedSailors(r), renew: renewCost(k) * renewable(r), rum: rumRoundCost(r, k),
-      healOfficer: (uid: string) => officerHealCost(r, tier, uid, t, k), doctor: doctorK(r, tier, t),
+      hire: hireCost(k), heal: this.healQuote('sailors').gold, renew: renewCost(k) * renewable(r), renewOne: renewCost(k), rum: rumRoundCost(r, k),
+      healOfficer: (uid: string) => officerHealCost(r, tier, uid, t, k), healSailor: (uid: string) => this.sailorHeal(uid), doctor: doctorK(r, tier, t),
+      medKit: Math.round(CREW_ECON.medKit.gold * this.host.priceK()),
     };
+  }
+
+  /** Heilpreis eines Matrosen (0 = voll oder gefallen) */
+  sailorHeal(uid: string): number {
+    const s = this.roster?.sailors.find((x) => x.uid === uid);
+    return s && s.state !== 'gefallen' && s.hp < sailorMaxHp(s) ? sailorHealCost(this.k(), sailorMissing(s)) : 0;
+  }
+
+  /** Was „Alle Offiziere/Matrosen/alle heilen“ kostet und ob Gold und Medizinbedarf reichen */
+  healQuote(scope: 'officers' | 'sailors' | 'all'): HealQuote {
+    const r = this.roster, out: HealQuote = { gold: 0, med: 0, n: 0, ok: false, why: '' };
+    if (!r) return out;
+    const h = this.host, t = h.now(), tier = h.tier(), k = this.k();
+    if (scope !== 'sailors') for (const o of r.officers) if (officerHurt(o, t)) { out.gold += officerHealCost(r, tier, o.uid, t, k); out.n++; }
+    if (scope !== 'officers') for (const s of hurtSailors(r)) { out.gold += sailorHealCost(k, sailorMissing(s)); out.n++; }
+    out.med = out.n;
+    out.why = !out.n ? 'Alle sind bei vollen Kräften.' : medicine(r) < out.med ? `Zu wenig Medizinbedarf (${out.med} Verbände oder Rum nötig, ${medicine(r)} an Bord).`
+      : h.gold() < out.gold ? `Zu wenig Gold (${out.gold} nötig).` : '';
+    out.ok = out.n > 0 && !out.why;
+    return out;
+  }
+
+  /** Gruppe heilen (alles oder nichts) */
+  healGroup(scope: 'officers' | 'sailors' | 'all'): number | string {
+    const r = this.roster;
+    if (!r) return 'Keine Crew.';
+    const q = this.healQuote(scope);
+    if (!q.ok) return q.why;
+    if (!this.host.spendGold(q.gold)) return `Zu wenig Gold (${q.gold} nötig).`;
+    const t = this.host.now();
+    let n = 0;
+    if (scope !== 'sailors') for (const o of r.officers) if (officerHurt(o, t) && healOfficer(r, o.uid, t)) n++;
+    if (scope !== 'officers') for (const s of hurtSailors(r)) if (healSailor(r, s)) n++;
+    this.refresh();
+    return n;
+  }
+
+  /** Einen Matrosen heilen (Gold + Medizinbedarf) */
+  healSailorOne(uid: string): boolean | string {
+    const r = this.roster!, s = r.sailors.find((x) => x.uid === uid);
+    if (!s || s.state === 'gefallen' || s.hp >= sailorMaxHp(s)) return 'Der Matrose ist bei vollen Kräften.';
+    if (medicine(r) <= 0) return 'Kein Verband und kein Rum an Bord.';
+    const c = sailorHealCost(this.k(), sailorMissing(s));
+    if (!this.host.spendGold(c)) return `Zu wenig Gold (${c} nötig).`;
+    healSailor(r, s);
+    this.refresh();
+    return true;
+  }
+
+  /** Einen Vertrag verlängern (wird bzw. bleibt Veteran) */
+  renewOne(uid: string): boolean | string {
+    const r = this.roster!, s = r.sailors.find((x) => x.uid === uid);
+    if (!s || s.state === 'gefallen') return 'Kein laufender Vertrag.';
+    const c = renewCost(this.k());
+    if (!this.host.spendGold(c)) return `Zu wenig Gold (${c} nötig).`;
+    renewSailor(s);
+    this.refresh();
+    return true;
+  }
+
+  /** Medizinkiste in der Taverne: Verbände für Gold */
+  buyMedKit(): boolean | string {
+    const r = this.roster!, c = this.costs().medKit;
+    if (!this.host.spendGold(c)) return `Zu wenig Gold (${c} nötig).`;
+    r.bandages += CREW_ECON.medKit.n;
+    return true;
   }
 
   /** Taverne: Ziehen (Silber-Ruf mit Gold, Goldener Kaperbrief mit Briefen oder Gold) */
@@ -379,15 +488,7 @@ export class CrewCommand {
     return n;
   }
 
-  healSailors(): number | string {
-    const r = this.roster!, n = woundedSailors(r);
-    if (!n) return 'Niemand ist verwundet.';
-    const c = sailorHealCost(this.k()) * n;
-    if (!this.host.spendGold(c)) return `Zu wenig Gold (${c} nötig).`;
-    healSailorsNow(r);
-    this.refresh();
-    return n;
-  }
+  healSailors(): number | string { return this.healGroup('sailors'); }
 
   renewAll(): number | string {
     const r = this.roster!, n = renewable(r);
@@ -408,11 +509,11 @@ export class CrewCommand {
     return true;
   }
 
-  /** Offizier sofort heilen: Gold plus Verband (sonst Rum); mit Arzt an Bord halbiert */
+  /** Offizier sofort heilen: Gold plus Verband (sonst Rum); mit Arzt an Bord günstiger */
   healOfficer(uid: string): boolean | string {
     const r = this.roster!, h = this.host, t = h.now();
     const o = r.officers.find((x) => x.uid === uid);
-    if (!o || !isWounded(o, t)) return 'Der Offizier ist nicht verwundet.';
+    if (!o || !officerHurt(o, t)) return 'Der Offizier ist bei vollen Kräften.';
     if (r.bandages <= 0 && r.rum <= 0) return 'Kein Verband und kein Rum an Bord.';
     const c = officerHealCost(r, h.tier(), uid, t, this.k());
     if (!h.spendGold(c)) return `Zu wenig Gold (${c} nötig).`;
@@ -443,7 +544,7 @@ export class CrewCommand {
   adopt(raw: unknown, seed: number): CrewRoster {
     const h = this.host;
     const r = cleanRoster(raw, h.tier(), h.now(), seed);
-    this.lastHull = -1; this.lossAcc = 0;
+    this.boardLog.active = false;
     this.auto = 'ausgeglichen'; this.preset = 'ausgeglichen'; this.autoN = -1;
     return r;
   }
@@ -453,7 +554,6 @@ export class CrewCommand {
     const r = this.roster;
     if (!r) return;
     autoPost(r, this.host.tier());
-    this.lastHull = -1;
     // neues Schiff: wieder „Ausgeglichen“
     this.auto = 'ausgeglichen'; this.preset = 'ausgeglichen'; this.autoN = -1;
     this.refresh();

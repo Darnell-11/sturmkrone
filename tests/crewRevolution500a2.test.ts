@@ -98,10 +98,12 @@ describe('5.0a Offiziers-Fähigkeiten und Erfahrung', () => {
     const { h } = host(r);
     const c = new CrewCommand(h);
     expect(c.fieldHeal()).toBe(false);
-    r.sailors[0].state = 'verwundet'; r.sailors[0].woundedUntil = 999;
-    r.sailors[1].state = 'verwundet'; r.sailors[1].woundedUntil = 999;
+    // 5.0a-3: feste HP – der Feldscher heilt den am schwersten Angeschlagenen voll
+    r.sailors[0].hp = 40;
+    r.sailors[1].hp = 70;
     expect(c.fieldHeal()).toBe(true);
-    expect(r.sailors.filter((s) => s.state === 'verwundet').length).toBe(1);
+    expect(r.sailors[0].hp).toBe(100);
+    expect(r.sailors.filter((s) => s.hp < 100).length).toBe(1);
   });
 
   it('Sieg: Moral steigt, Offiziere auf Posten sammeln Erfahrung und steigen auf (Deckel bleibt)', () => {
@@ -168,7 +170,9 @@ describe('5.0a Admin „Crew & Gacha“', () => {
     const n0 = fitSailors(r, 4).length;
     expect(adminWound(r, 4, 50)).toMatch(/verwundet/);
     expect(postedOfficers(r, 4)[0].o.woundedUntil).toBeGreaterThan(50);
-    expect(fitSailors(r, 4).length).toBe(n0 - 1);
+    // 5.0a-3: angeschlagen heißt weniger HP, der Matrose bleibt auf seinem Platz
+    expect(fitSailors(r, 4).length).toBe(n0);
+    expect(r.sailors.some((s) => s.hp < 100 && s.state === 'fit')).toBe(true);
     expect(adminFallen(r, 4)).toMatch(/gefallen/);
     expect(r.sailors.some((s) => s.state === 'gefallen')).toBe(true);
     const alive = r.sailors.filter((s) => s.state !== 'gefallen').length;
