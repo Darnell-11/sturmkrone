@@ -9,9 +9,7 @@ import {
   DISCOVERY, chartAround, chartLevel, chartOnLoad, chartToSave, cleanChart, discoverNear, isStartCharted, legacyDiscovered, seedStartCharts, type ChartZone,
 } from '../src/world/mapDiscovery';
 import { FAST_TRAVEL, findBerth, isTravelPort, travelCost, travelQuote, type TravelCtx } from '../src/world/fastTravel';
-import { applyFleetEvo, assignShip, cleanFleet, emptyFleet, fleetShip, fleetShipUpkeep, fleetSpawnPoint, type FleetCtx } from '../src/data/playerFleet';
-import { DEFAULT_SHIP_LOOK } from '../src/data/ships';
-import { newShipEvolution } from '../src/data/shipEvolution';
+import { fleetSpawnPoint } from '../src/fleet/fleetFormation';
 import { migrateSave } from '../src/core/save/migrations';
 import { createSave, SAVE_VERSION } from '../src/core/save/types';
 
@@ -319,41 +317,9 @@ describe('Seekarten-Schnellreise', () => {
     const free = (x: number, z: number) => piers.every((p) => dist(x, z, p) > FAST_TRAVEL.arrivalClear);
     for (let idx = 0; idx < 3; idx++) {
       const pt = { x: 0, z: 0 };
-      expect(fleetSpawnPoint(idx, flag, own, free, pt)).toBe(true);
+      expect(fleetSpawnPoint('keil', idx, flag, own, free, pt)).toBe(true);
       for (const p of piers) expect(dist(pt.x, pt.z, p)).toBeGreaterThan(45);
     }
-  });
-});
-
-// ---------- Direkter Ausbau der Begleitschiffe ----------
-
-describe('Werft → Flotte: Begleitschiffe direkt ausbauen', () => {
-  const ctx = (): FleetCtx => ({ owned: [0, 1, 2], flagship: 2, evo: { '0': newShipEvolution(), '1': newShipEvolution() }, look: DEFAULT_SHIP_LOOK('pirat'), slots: 2 });
-
-  it('hebt Rumpf, Segel und Kanonen bis Stufe 5, in ship.evo und im Eintrag der Flotte', () => {
-    const c = ctx(), f = emptyFleet();
-    const ship = { evo: c.evo };
-    expect(assignShip(f, 1, c).ok).toBe(true);
-    f.ships[0].status = 'docked'; // auch eingemottete Schiffe lassen sich ausbauen
-    const before = fleetShipUpkeep(fleetShip(f, 'fleet-1')!).daily;
-    for (let t = 2; t <= 5; t++) {
-      const r = applyFleetEvo(ship, f, 'fleet-1', 'hull');
-      expect(r.ok).toBe(true);
-      expect(r.next).toBe(t);
-    }
-    expect(applyFleetEvo(ship, f, 'fleet-1', 'hull')).toEqual({ ok: false, reason: 'Höchste Stufe erreicht.' });
-    expect(applyFleetEvo(ship, f, 'fleet-1', 'sail').ok).toBe(true);
-    expect(applyFleetEvo(ship, f, 'fleet-1', 'cannon').ok).toBe(true);
-    const rec = fleetShip(f, 'fleet-1')!;
-    expect(rec.evo).toEqual({ hullTier: 5, sailTier: 2, cannonTier: 2 });
-    expect(ship.evo['1']).toEqual(rec.evo);
-    // das Flaggschiff bleibt unberührt, der Sold steigt mit der Gesamtstufe
-    expect(ship.evo['2']).toBeUndefined();
-    expect(fleetShipUpkeep(rec).daily).toBeGreaterThan(before);
-    // Laden gleicht gegen ship.evo ab: der Ausbau bleibt erhalten
-    const re = cleanFleet(JSON.parse(JSON.stringify(f)), { ...c, evo: ship.evo });
-    expect(re.ships[0].evo).toEqual(rec.evo);
-    expect(applyFleetEvo(ship, f, 'fleet-9', 'hull').ok).toBe(false);
   });
 });
 

@@ -54,10 +54,7 @@ describe('Tastenbelegung', () => {
 
   it('gemeinsame Tasten werden erkannt', () => {
     expect(sharesKey(DEFAULT_KEYS.item1, DEFAULT_KEYS.art1)).toBe(true);
-    expect(sharesKey(DEFAULT_KEYS.item1, DEFAULT_KEYS.fleetHold)).toBe(false);
-    // Flottenbefehle bleiben auf 6/7/Z
-    expect(DEFAULT_KEYS.fleetHold).toContain('Digit6');
-    expect(DEFAULT_KEYS.fleetAttack).toContain('Digit7');
-    expect(DEFAULT_KEYS.fleetRally).toContain('KeyZ');
+    // 5.0b: Flottenbefehle liegen im Befehlsrad (G halten), nicht mehr auf 6/7/Z
+    expect(ACTION_IDS as readonly string[]).not.toContain('fleetHold');
   });
 });

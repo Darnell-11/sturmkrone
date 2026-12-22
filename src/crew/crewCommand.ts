@@ -8,7 +8,7 @@ import {
   addMorale, assignPost, grantOfficerXp, autoPost, buyWithCoins, cleanRoster, crewEffects, crewRand, doctorK, emptyEffects, equipTrinket, fitSailors, goldCost, goldPayment,
   healOfficer, healSailor, hireCost, hireSailor, hurtOfficer, hurtSailor, hurtSailors, isWounded, lootTrinket, manning, medicine, moraleBaseOf, moraleIndex, moraleLevel,
   officerHealCost, officerHurt, openSlots, postedOfficers, postsOf, pull, renewAll, renewCost, renewSailor, renewable, rumRound, rumRoundCost, sailorHealCost,
-  sailorMaxHp, sailorMissing, sailorSlotsOf, silverCost, stepCrew, woundedSailors, type Banner, type CrewEffects, type CrewTick, type PullResult, type ShopItem,
+  sailorMaxHp, sailorMissing, sailorSlotsOf, silverCost, setWish, stepCrew, woundedSailors, type Banner, type CrewEffects, type CrewTick, type PullResult, type ShopItem,
 } from './crewRules';
 import { CREW_ECON, CREW_HP, CREW_ORDERS, MORALE, ROLE_INFO, type CrewOrder } from './crewData';
 import { officerDef } from './crewOfficers';
@@ -522,6 +522,9 @@ export class CrewCommand {
     this.refresh();
     return true;
   }
+
+  /** 5.0b: Wunsch-Mythischen des Goldenen Kaperbriefs wählen */
+  setWish(id: string): boolean { return !!this.roster && setWish(this.roster, id); }
 
   shop(item: ShopItem, wish?: string) {
     const r = this.roster!;

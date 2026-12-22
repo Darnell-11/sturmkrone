@@ -16,7 +16,9 @@ export type PoiKind = 'enemy' | 'boss' | 'quest' | 'turnin' | 'npc' | 'target' |
   // 4.7E: Live-Kriegs-Einsatz des eigenen Teams (Wappenschild mit Funkwellen)
   | 'warquest'
   // 4.9: Gruppenmitglied (smaragd-türkiser Schiffspfeil mit Ring; zeigt auf Karten in die Fahrt- bzw. Blickrichtung)
-  | 'party';
+  | 'party'
+  // 5.0b: Hafenmeister am Hauptsteg (Messing-Anker im Ring: Flotte & Werft)
+  | 'harbormaster';
 export interface Poi {
   x: number; z: number; kind: PoiKind; name?: string;
   /** Farbe der Macht (Grenzfestung, Endgame-Festung) */
@@ -109,6 +111,15 @@ export function drawPoi(ctx: CanvasRenderingContext2D, x: number, y: number, kin
         }
         ctx.restore();
       }
+      break;
+    }
+    case 'harbormaster': {
+      ctx.fillStyle = '#1e1711'; ctx.strokeStyle = '#E2C48A'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(0, 0, 5.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#F1D590'; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(0, -3.4); ctx.lineTo(0, 3.2); ctx.moveTo(-2.2, -1.6); ctx.lineTo(2.2, -1.6);
+      ctx.moveTo(-3, 1.2); ctx.quadraticCurveTo(-2.4, 3.6, 0, 3.4); ctx.quadraticCurveTo(2.4, 3.6, 3, 1.2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, -3.9, 0.9, 0, Math.PI * 2); ctx.stroke();
       break;
     }
     case 'npc':

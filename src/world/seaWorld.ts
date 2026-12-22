@@ -86,6 +86,8 @@ let mmoHolderN = 0;
 const mmoHolder = (c: object): string => { let k = mmoHolders.get(c); if (!k) { k = `mmo:${mmoHolderN++}`; mmoHolders.set(c, k); } return k; };
 import { TownFolk } from '../life/townFolk';
 import { IslandLife } from '../life/islandLife';
+import { HarborMasterNpc } from './harborMaster';
+import { HARBOR_MASTER } from '../fleet/harborMasterSpot';
 import { lifePauseNext } from '../life/lifeRules';
 import { IslandWildlife } from '../life/islandWildlife';
 import { faunaState, type FaunaState } from '../life/lifeRules';
@@ -470,6 +472,38 @@ export class SeaWorld {
   private tableT = 0;
   private tableCam: { pitch: number; dist: number } | null = null;
 
+  /** 5.0b: Hafenmeister im Stand am Hauptsteg (Figur) und [E] am Tresen */
+  harborMaster: HarborMasterNpc | null = null;
+  onHarborMaster: (() => void) | null = null;
+  private harborT = 0;
+  private harborCam: { yaw: number; pitch: number; dist: number } | null = null;
+
+  /** 5.0b: Kamera auf den Tresen des Hafenmeisters richten (an) bzw. zurück (aus) */
+  harborFocus(on: boolean) {
+    const hm = this.harborMaster, f = this.foot;
+    if (on && !this.harborCam && hm && f) {
+      this.harborCam = { yaw: this.footYaw, pitch: this.footPitch, dist: this.footDist };
+      this.footYaw = Math.atan2(hm.x - f.x, hm.z - f.z);
+      this.footPitch = Math.min(this.footPitch, 0.12);
+      this.footDist = FOOT_DIST_REF * FOOT_CAM.zoomMin * 1.25;
+    } else if (!on && this.harborCam) {
+      this.footPitch = this.harborCam.pitch;
+      this.footDist = this.harborCam.dist;
+      this.harborCam = null;
+    }
+  }
+
+  /** 5.0b: Kamera an den Rekrutierungstisch der Taverne – zum Gesprächspartner (Wirt), tief und nah; aus = zurück wie beim Hafenmeister */
+  tavernFocus(on: boolean) {
+    const n = this.talkNpc, f = this.foot;
+    if (!on) { this.harborFocus(false); return; }
+    if (this.harborCam || !n || !f) return;
+    this.harborCam = { yaw: this.footYaw, pitch: this.footPitch, dist: this.footDist };
+    this.footYaw = Math.atan2(n.char.holder.position.x - f.x, n.char.holder.position.z - f.z);
+    this.footPitch = Math.min(this.footPitch, 0.1);
+    this.footDist = FOOT_DIST_REF * FOOT_CAM.zoomMin * 1.15;
+  }
+
   /** 5.0a: Kamera über den Kartentisch beugen (an) bzw. zurück (aus) */
   crewTableFocus(on: boolean) {
     if (on && !this.tableCam) {
@@ -493,6 +527,8 @@ export class SeaWorld {
   onModeChange: (mode: SeaMode) => void = () => {};
   /** Ein Schiff der Spieler-Flotte ist gesunken (Kennung aus dem Spielstand): das Spiel schleppt es in den Hafen */
   onFleetLost: (fleetShipId: string) => void = () => {};
+  /** 5.0b: ein Begleitschiff hat ein Ziel kampfunfähig geschossen (Erfahrung des Kapitäns) */
+  onFleetKill: (fleetShipId: string) => void = () => {};
   onKill: (e: Enemy) => void = () => {};
   onGold: (n: number) => void = () => {};
   onPlayerDown: () => void = () => {};
@@ -1612,6 +1648,7 @@ export class SeaWorld {
         sunk: (e) => this.onShipSunk(e),
         loot: (g, shard) => this.onLoot(g, shard),
         fleetLost: (id) => this.onFleetLost(id),
+        fleetKill: (id) => this.onFleetKill(id),
         battleStart: (m, w) => this.onBattleStart(m, w),
         battleEnd: (r) => this.onBattleEnd(r),
         peerHit: (e, dmg) => { if (e.peer?.mmo) this.onPeerHit?.(e.peer.mmo, dmg, false); },
@@ -1806,6 +1843,9 @@ export class SeaWorld {
         life.wireStrikes();
         this.townLife = life;
         for (const f of life.all) this.npcs.push(f);
+        // 5.0b: der Hafenmeister im Holzstand am Hauptsteg (gleiche Figur-Technik wie die Bewohner)
+        this.harborMaster = new HarborMasterNpc(assets, home.x, home.z, (x, z) => this.ground.height(x, z), this.outlineNpcs);
+        this.scene.add(this.harborMaster.holder);
         // 4.9.8b: Tierwelt der Insel aus demselben Blueprint (Möwen, Fische, Hunde, Katzen, Krabben)
         this.wildlife = new IslandWildlife(bp, home.x, home.z, life.nav, {
           height: (x, z, y) => this.ground.height(x, z, y),
@@ -3426,6 +3466,7 @@ export class SeaWorld {
     const lim = this.figureDist * this.figureDist;
     const set = (h: { position: Vector3; visible: boolean } | undefined) => { if (h) h.visible = (h.position.x - cp.x) ** 2 + (h.position.z - cp.z) ** 2 < lim; };
     this.townLife?.cull(cp, lim);
+    set(this.harborMaster?.holder);
     for (const n of this.npcs) if (!n.station && !n.townDef?.id.startsWith('mmo')) { /* Fill-Figuren: schon über townLife */ }
     for (const n of this.visitors) set(n.char.holder);
     for (const n of this.captains) set(n.char.holder);
@@ -5269,6 +5310,7 @@ export class SeaWorld {
     if (this.damageLive.wantsSink() && !this.prologue) this.floodSink();
     this.crewDeck?.step(dt);
     if (this.tableT > 0) { this.tableT -= dt; if (this.tableT <= 0) this.onCrewTable?.(); }
+    if (this.harborT > 0) { this.harborT -= dt; if (this.harborT <= 0) this.onHarborMaster?.(); }
     if (this.cinematic > 0) this.cinematic -= dt;
     else {
       // 4.7A: führt der Prolog Regie, stehen Figur und Kamera still (auf dem Deck läuft man frei); fliegt die Figur über Bord, setzt er sie selbst
@@ -6018,6 +6060,13 @@ export class SeaWorld {
           this.crystal = null;
           this.onCrystal(cr.id);
         }
+        return;
+      }
+      // 5.0b: Hafenmeister am Tresen – [E] richtet die Kamera auf den Stand und öffnet Flotte & Werft
+      const hm = this.harborMaster;
+      if (hm && this.onHarborMaster && hm.holder.visible && !dig && hm.counterDist(f.x, f.z) < HARBOR_MASTER.talkR && Math.abs(f.y - hm.y) < 1.6) {
+        this.contextLabel = HARBOR_MASTER.prompt;
+        if (input.pressed('interact') && this.harborT <= 0) { this.harborFocus(true); this.harborT = 0.45; }
         return;
       }
       const npc = this.talkables(f.x, f.z, 3.2)[0]?.npc;
@@ -7562,6 +7611,8 @@ export class SeaWorld {
     const paused = this.lifePause.paused;
     if (this.townLife && !paused) {
       this.townLife.update(dt, this.env.time, this.env.weather.target, this.env.weather.p.fury ?? 0, p, sp, cam);
+      const hm = this.harborMaster;
+      if (hm && hm.holder.visible) hm.update(dt, p, Math.hypot(cam.x - hm.x, cam.z - hm.z));
       audio.setLife(this.townLife.audio(this.env.time, this.lifeLv));
     }
     if (!paused) this.wildlife?.update(dt, this.env.time, this.env.weather.target, this.env.weather.p.fury ?? 0, p, sp, this.ship ? this.ship : null, cam);

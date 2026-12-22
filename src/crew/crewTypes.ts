@@ -1,5 +1,5 @@
 /**
- * Etappe 5.0a – Form der Crew im Spielstand (`SaveData.roster`, `SaveData.fleet5`). Reine, JSON-taugliche Daten: keine Netze, keine Figuren,
+ * Etappe 5.0a – Form der Crew im Spielstand (`SaveData.roster`). Reine, JSON-taugliche Daten: keine Netze, keine Figuren,
  * keine Funktionen. Modular für 5.0b (eigene Flotte, Expeditionen) und 5.0c (Insel-Überfälle, Groß-Raids).
  */
 
@@ -33,6 +33,8 @@ export interface Officer {
   woundedUntil: number;
   /** 5.0a-3: Lebenspunkte (Höchstwert `officerMaxHp`); 0 = „Schwer verwundet“ */
   hp: number;
+  /** 5.0b: Kapitän dieses Flottenschiffs (uid in `SaveData.armada`); dann steht er auf keinem Posten des Flaggschiffs */
+  ship?: string;
 }
 
 /** 5.0a-3: 'verwundet' gibt es nur noch in alten Spielständen (wird beim Laden zu 'fit' mit reduzierten HP) */
@@ -57,6 +59,8 @@ export interface Sailor {
   contract: number;
   /** Zahl der Verlängerungen (≥ 1 = Veteran) */
   renewals: number;
+  /** 5.0b: fährt auf diesem Flottenschiff (uid in `SaveData.armada`); ohne Eintrag gehört er zum Flaggschiff bzw. zur Reserve */
+  ship?: string;
 }
 
 /** Zähler der Goldenen Kaperbriefe */
@@ -67,6 +71,10 @@ export interface PityState {
   legend: number;
   /** alle Goldzüge (Anzeige) */
   total: number;
+  /** 5.0b: gewählter Wunsch-Mythischer (Kennung aus `GACHA.wish.pool`) */
+  wish: string;
+  /** 5.0b: nach einem verlorenen 50/50 ist der nächste Mythische sicher der Wunsch */
+  focus: boolean;
 }
 
 /** Die Bord-Crew eines Kapitäns */
@@ -96,7 +104,3 @@ export interface CrewRoster {
   lastT: number;
 }
 
-/** 5.0b/5.0c: eigene Flotte und Expeditionen – in 5.0a nur die leere, gültige Form */
-export interface FleetShip5 { uid: string; cls: number; name: string; hull: number }
-export interface Expedition5 { uid: string; ship: string; target: string; until: number }
-export interface FleetState { v: 1; ships: FleetShip5[]; expeditions: Expedition5[] }

@@ -11,17 +11,18 @@ import { emptyCosmetics, type ShipCosmeticsSave } from '../../data/shipCosmetics
 import { newInstance, type InstanceSave } from '../../story/tutorialInstance';
 import { emptyUnlocks, type ConquestRecord, type Unlocks } from '../../raid/occupation';
 import { emptyReputation, type FactionReputationState } from '../../data/reputation';
-import { emptyFleet, type FleetState } from '../../data/playerFleet';
 import type { WorldEventState } from '../../world/worldEventDirector';
 import type { FactionWarState } from '../../world/factionWarEngine';
 import { emptyChart, type ChartState } from '../../world/mapDiscovery';
 import { emptyTalents, type TalentSave } from '../talentRules';
 import { newAllegiance, type AllegianceSave } from '../../data/allegiance';
 import type { WarQuestState } from '../../story/warQuests';
-import type { CrewRoster, FleetState as Fleet5State } from '../../crew/crewTypes';
-import { emptyFleet5, starterRoster } from '../../crew/crewRules';
+import type { CrewRoster } from '../../crew/crewTypes';
+import { starterRoster } from '../../crew/crewRules';
+import type { ArmadaState } from '../../fleet/fleetTypes';
+import { emptyArmada } from '../../fleet/fleetRules';
 
-export const SAVE_VERSION = 29;
+export const SAVE_VERSION = 30;
 
 export interface QuestProgress { id: string; step: number; count: number }
 
@@ -229,8 +230,6 @@ export interface SaveData {
   crew: CrewState;
   /** Besiegte Legenden der Rangliste */
   legends: string[];
-  /** Begleitschiffe der Spieler-Flotte (seit Version 18, data/playerFleet.ts): Klasse, Ausbaustufen, Aussehen, Rumpf und Segel, aktiv oder eingemottet; fehlt in älteren Spielständen (dann leer) */
-  fleet?: FleetState;
   /**
    * Talente (seit Version 22, Phase 4.6E, core/talentRules.ts): investierte Ränge in 18 Bäumen, Meisterschafts-Siegel, kosmische Punkte, Aufstieg auf
    * Stufe 101, besiegte Kaiser-Inseln, gesammelte und gebundene Kaiser-Relikte und Mythische Baupläne, ausgerüstete Ultimate-Evolutionen.
@@ -241,8 +240,11 @@ export interface SaveData {
    * Kaper-Münzen, Pity-Zähler, Moral. `crew` (oben) ist der alte Stand bis 4.9.8c-7 und wird nur noch geladen, nie gelesen.
    */
   roster?: CrewRoster;
-  /** 5.0a (seit Version 29): Platz für die eigene Flotte und Expeditionen aus 5.0b (in 5.0a leer) */
-  fleet5?: Fleet5State;
+  /**
+   * 5.0b (seit Version 30): die eigene Armada (fleet/fleetTypes.ts) – bis zu fünf Flottenschiffe neben dem Flaggschiff, Expeditionen über die Wanduhr,
+   * Logbücher, Formation und Haltung. Ersetzt die Flotte aus 4.3.1 (`fleet`) und den leeren Platzhalter aus 5.0a (`fleet5`), beide werden beim Laden umgewandelt.
+   */
+  armada?: ArmadaState;
   /** Vollständiger Spielstand aus Sturmkrone 1.0 – bleibt erhalten, damit spätere Meilensteine Crew, Fähigkeiten usw. übernehmen können. */
   legacy10?: Record<string, unknown>;
 }
@@ -273,11 +275,10 @@ export function createSave(name: string, faction: Faction, gameVersion: string, 
     ship: defaultShip(faction),
     crew: { hired: [], party: [], loyalty: {} },
     legends: [],
-    fleet: emptyFleet(),
     talents: { ...emptyTalents(), bonus: 1 },
     // 5.0a: Starter-Offizier, volle Matrosen-Crew der Klasse, zehn Willkommens-Kaperbriefe
     roster: starterRoster((now % 2147483647) | 1, 0),
-    fleet5: emptyFleet5(),
+    armada: emptyArmada(),
   };
 }
 

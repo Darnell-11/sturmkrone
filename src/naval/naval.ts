@@ -36,7 +36,9 @@ import { BATTLE, battleSite, compassWord, nextDelay, sideSize, type BattleSite }
 import { cannotBeSunk } from './shipSim';
 import { PredictiveMaritimeSteering, aiSpreadK, arriveRadius, createAiNav, fireRangeOf, newSteerCommand, newSteerSelf, newSteerTarget, noteRam, resetGoal, type AiNavState, type SteerCommand, type SteerSelf, type SteerTarget } from './shipSteering';
 import { clamp, clamp01, distToSegment, wrapAngle } from '../core/mathUtil';
-import { FLEET_ANCHOR_CLEAR, FLEET_DMG_K, FLEET_ORDER_RANGE, FLEET_RECALL_DIST, fleetSpawnPoint, formationPoint, formationSlotOf, type FleetOrder, type FleetShipRecord, type FlagMotion, type FlagPose, type FormationOffset } from '../data/playerFleet';
+import { ESCORT_DMG_K, FIRE_LINE_MARGIN, FLEET_ANCHOR_CLEAR, FLEET_RECALL_DIST, STANCE_RANGE } from '../fleet/fleetData';
+import { fleetSpawnPoint, formationPoint, lineOfFireClear, type FlagMotion, type FlagPose, type FormationOffset, type Hull2, type HullPose } from '../fleet/fleetFormation';
+import type { FleetFormation, FleetStance } from '../fleet/fleetTypes';
 import { aiCannon, aiHullFactor, capVolley, dangerOfLevel, WORLD_BOSS_HIT_CAP, type VolleyWindow } from '../data/balanceConfig';
 import { canSplitShip, type ShipSplitInfo } from '../data/cataclysms';
 import type { ShipCut } from '../data/actionKit';
@@ -93,6 +95,9 @@ const SWIVEL_HOLD_T = 2.4;
 /** Ort eines Ultimate-Einschlags in Festungen (wiederverwendet) */
 const _blast = new Vector3();
 
+/** 5.0b: ein Begleitschiff auf See (aus der Armada, `Game.syncFleet`): Kennung = uid des Flottenschiffs */
+export interface EscortSpec { id: string; name: string; cls: number; evo: ShipEvolution; hp: number; look: ShipLook; slot: number }
+
 export interface EnemyShip {
   ship: Ship;
   role: NavalRole;
@@ -102,8 +107,12 @@ export interface EnemyShip {
   aiT: number;
   name?: string;
   companion?: boolean;
-  /** Begleitschiff der Spieler-Flotte (Kennung `fleet-<Klasse>` aus dem Spielstand, data/playerFleet.ts); Söldner-Begleiter im Raid haben keine */
+  /** 5.0b: Begleitschiff der Armada (uid des Flottenschiffs, fleet/fleetTypes.ts); Söldner-Begleiter im Raid haben keine */
   fleetId?: string;
+  /** 5.0b: schwer beschädigtes Begleitschiff zieht sich zurück (Sekunden bis zum Abbau); nie versenkt */
+  retreatT?: number;
+  /** 5.0b: zuletzt von diesem Begleitschiff getroffen (Gutschrift an den Spieler, Erfahrung an den Kapitän) */
+  escortHit?: { id: string; t: number };
   /** Legende der Rangliste */
   legendId?: string;
   /** Geisterschiff (nur nachts im Nebelarchipel) */
@@ -267,8 +276,10 @@ export interface NavalHooks {
   message(t: string): void;
   sunk(e: EnemyShip): void;
   loot(gold: number, shard: boolean): void;
-  /** Ein Schiff der Spieler-Flotte ist gesunken: das Spiel schleppt es in den Hafen (eingemottet, kaum Rumpf) */
+  /** 5.0b: ein Begleitschiff ist schwer beschädigt und zieht sich zurück (kein Untergang): „Schwer beschädigt (im Dock)“, Kapitän schwer verwundet */
   fleetLost?(fleetShipId: string): void;
+  /** 5.0b: ein Begleitschiff hat ein Ziel kampfunfähig geschossen oder versenkt (Beute und Erfahrung gehören dem Spieler, Erfahrung auch dem Kapitän) */
+  fleetKill?(fleetShipId: string): void;
   /** Seeschlacht beginnt in der Nähe (Meldung) bzw. endet (nur wenn der Spieler eingegriffen hat: Auswertung) */
   battleStart?(m: BattleMark, where: string): void;
   battleEnd?(r: BattleResult): void;
@@ -1640,12 +1651,21 @@ export class NavalSystem {
     }
   }
 
-  // ---------- Spieler-Flotte (data/playerFleet.ts) ----------
+  // ---------- 5.0b: Begleitschiffe der Armada (fleet/) ----------
 
-  /** Aktive Begleitschiffe des Spielers in der Reihenfolge der Formationsplätze (Einträge aus dem Spielstand) und ihr Befehl */
-  private fleetRecords: FleetShipRecord[] = [];
-  fleetOrder: FleetOrder = 'hold';
-  /** Das Flaggschiff liegt am Steg oder vor der Küste (Bordleiter) oder der Spieler ist von Bord: die Flotte ankert auf Abstand (setzt die Seewelt je Bild) */
+  /** Begleitschiffe auf See in der Reihenfolge ihrer Plätze, Formation und Haltung (setzt `Game.syncFleet`) */
+  private escortSpecs: EscortSpec[] = [];
+  fleetForm: FleetFormation = 'keil';
+  fleetStance: FleetStance = 'eskorte';
+  /** Ziel des Kapitäns für die Haltung „Fokus“: das angewählte Ziel (`aimTarget`), sonst das zuletzt vom Spieler getroffene Schiff (≤ 20 s) */
+  fleetFocus(): EnemyShip | null {
+    const a = this.aimTarget;
+    if (a && a.ship.alive && !a.ship.disabled) return a;
+    let best: EnemyShip | null = null, bt = this.clock - 20;
+    for (const e of this.enemies) if (!e.fleetId && e.lastPlayerHit !== undefined && e.lastPlayerHit > bt && e.ship.alive && !e.ship.disabled) { bt = e.lastPlayerHit; best = e; }
+    return best;
+  }
+  /** Das Flaggschiff liegt am Steg oder vor der Küste (Bordleiter) oder der Spieler ist von Bord: die Flotte ankert auf der Reede (setzt die Seewelt je Bild) */
   fleetAnchored = false;
   /** Abstand zu Küste und Stegen (m), den neu auslaufende Begleitschiffe nach einer Schnellreise halten; 0 = normal (die Seewelt setzt ihn, `ensureFleet` nimmt ihn zurück) */
   arrivalClear = 0;
@@ -1654,29 +1674,40 @@ export class NavalSystem {
   private readonly flagMo: FlagMotion = { speed: 0, yawRate: 0 };
   private flagPrevH = Number.NaN;
   private readonly slotOff: FormationOffset = { side: 0, ahead: 0 };
+  /** 5.0b: Rümpfe der drei Begleit-Plätze (je Aufruf neu gefüllt, nichts Neues je Bild) */
+  private readonly slotLine: (Hull2 | null)[] = [null, null, null];
   private readonly escortFlag = { heading: 0, speed: 0, yawRate: 0, side: 0 };
   private readonly flagPoseTmp: FlagPose = { x: 0, z: 0, heading: 0, L: 0, W: 0 };
+  /** Gesetz 3: Rümpfe der Freunde für die Schusslinie (vorab angelegt, je Prüfung gefüllt) */
+  private readonly friendHulls: HullPose[] = Array.from({ length: 8 }, () => ({ x: 0, z: 0, heading: 0, L: 0, W: 0 }));
+  private readonly friendView: HullPose[] = [];
+  /** Zähler für Tests und Prüfrunde */
+  readonly fleetStats = { holdFire: 0, ceaseBoard: 0, credited: 0, retreats: 0 };
 
   /**
-   * Die aktiven Begleitschiffe und den Befehl setzen (Spielstand, Werft, Befehlstasten). Schiffe, die nicht mehr aktiv sind, verlassen die Szene (gesunkene
-   * beenden ihren Untergang erst); neue laufen in `ensureFleet` aus. `reset`: alle Flottenschiffe entfernen (anderer Spielstand).
+   * Die Begleitschiffe auf See, Formation und Haltung setzen (Spielstand, Hafenmeister, Kartentisch, Flottenrad). Schiffe, die nicht mehr fahren sollen,
+   * verlassen die Szene (wer sich gerade zurückzieht, beendet erst seinen Rückzug); neue laufen in `ensureFleet` aus. `reset`: alle entfernen (anderer Spielstand).
    */
-  setFleet(records: readonly FleetShipRecord[], order: FleetOrder, reset = false) {
-    this.fleetRecords = records.filter((r) => r.status === 'active');
-    this.fleetOrder = order;
+  setFleet(specs: readonly EscortSpec[], form: FleetFormation, stance: FleetStance, reset = false) {
+    this.escortSpecs = specs.slice(0, 3);
+    this.fleetForm = form;
+    this.fleetStance = stance;
     keepIf(this.enemies, (e) => {
       if (!e.fleetId) return true;
-      if (!reset && (e.ship.sinking > 0 || this.fleetRecords.some((r) => r.fleetShipId === e.fleetId))) return true;
+      const spec = this.escortSpecs.find((r) => r.id === e.fleetId);
+      // ein Umbau (Klasse, Ausbau) lässt das Schiff frisch auslaufen
+      const stale = !!spec && (SHIP_CLASSES.indexOf(e.ship.cls) !== spec.cls || e.ship.evo.hullTier !== spec.evo.hullTier || e.ship.evo.sailTier !== spec.evo.sailTier || e.ship.evo.cannonTier !== spec.evo.cannonTier);
+      if (!reset && !stale && ((e.retreatT ?? 0) > 0 || !!spec)) return true;
       e.ship.dispose();
       this.overlay.setBar(e, null, -1, false, null);
       return false;
     });
   }
 
-  /** Zustand der ausgelaufenen Flottenschiffe (Rumpf und Segel als Anteil) für Spielstand und Anzeige */
+  /** Zustand der ausgelaufenen Begleitschiffe (Rumpf als Anteil) für Spielstand und Anzeige */
   fleetStatus(): { id: string; hp: number; sailHp: number; alive: boolean }[] {
     const out: { id: string; hp: number; sailHp: number; alive: boolean }[] = [];
-    for (const e of this.enemies) if (e.fleetId) out.push({ id: e.fleetId, hp: e.ship.maxHull > 0 ? Math.max(0, e.ship.hull / e.ship.maxHull) : 0, sailHp: e.ship.sail, alive: e.ship.alive && e.ship.sinking <= 0 });
+    for (const e of this.enemies) if (e.fleetId && !(e.retreatT! > 0)) out.push({ id: e.fleetId, hp: e.ship.maxHull > 0 ? Math.max(0, e.ship.hull / e.ship.maxHull) : 0, sailHp: e.ship.sail, alive: e.ship.alive && !e.ship.disabled });
     return out;
   }
 
@@ -1720,12 +1751,12 @@ export class NavalSystem {
   private ensureFleet() {
     const p = this.player;
     if (!p) return;
-    for (let i = 0; i < this.fleetRecords.length; i++) {
-      const rec = this.fleetRecords[i];
-      if (!this.enemies.some((e) => e.fleetId === rec.fleetShipId)) this.spawnFleetShip(rec, i, p);
+    for (let i = 0; i < this.escortSpecs.length; i++) {
+      const rec = this.escortSpecs[i];
+      if (!this.enemies.some((e) => e.fleetId === rec.id)) this.spawnFleetShip(rec, p);
     }
     if (this.arrivalClear > 0) this.arrivalClear = 0;
-    const want = Math.max(0, (this.raidEscorts ?? 0) - this.fleetRecords.length);
+    const want = Math.max(0, (this.raidEscorts ?? 0) - this.escortSpecs.length);
     const have = this.enemies.filter((e) => e.companion && !e.fleetId && e.ship.alive).length;
     if (have >= want) return;
     const look = { ...p.look };
@@ -1740,36 +1771,72 @@ export class NavalSystem {
     this.hooks.message('Ein Söldner-Begleitschiff schließt sich deiner Flotte an!');
   }
 
-  private spawnFleetShip(rec: FleetShipRecord, idx: number, p: Ship) {
-    const cls = SHIP_CLASSES[rec.shipClass];
+  private spawnFleetShip(rec: EscortSpec, p: Ship) {
+    const cls = SHIP_CLASSES[rec.cls];
     if (!cls) return;
-    if (!Ship.spawnReady(rec.shipClass, rec.evo)) return;
+    if (!Ship.spawnReady(rec.cls, rec.evo)) return;
     const hullBonus = Math.round(cls.hp * (evoStats(rec.evo).hullHpK - 1));
-    const ship = new Ship(this.scene, rec.shipClass, { ...rec.look }, this.playerFaction, hullBonus, false, { ...rec.evo });
+    // 5.0b: Begleiter sind keine Prachtschiffe des Kapitäns (own = false: keine Kosmetik, kein begehbares Unterdeck), Aussehen und Wappen wie das Flaggschiff
+    const ship = new Ship(this.scene, rec.cls, { ...rec.look }, this.playerFaction, hullBonus, false, { ...rec.evo });
     ship.hull = ship.maxHull * Math.max(0.05, rec.hp);
-    ship.sail = rec.sailHp;
+    // Gesetz 5: kein Untergang – bei 0 HP bleibt das Schiff liegen und zieht sich zurück (`retreatFleet`)
+    ship.canDisable = true;
     // Ausfahrt auf dem eigenen Platz der Formation; liegt der an Land oder am Steg, auf der Nachhut oder weiter hinter dem Flaggschiff
     const pt = this.fleetPt, pose = this.flagPose(p);
     // liegt das Flaggschiff fest oder ist es gerade per Schnellreise angekommen, laufen sie gleich mit dem Ankerabstand aus
     const clear = Math.max(this.fleetAnchored ? FLEET_ANCHOR_CLEAR : 20, this.arrivalClear);
-    fleetSpawnPoint(idx, pose, cls, (x, z) => this.freeWater(x, z, cls.W, clear), pt);
+    fleetSpawnPoint(this.fleetForm, rec.slot, pose, cls, (x, z) => this.freeWater(x, z, cls.W, clear), pt);
     ship.place(pt.x, pt.z, p.heading);
     ship.speed = p.speed;
-    this.enemies.push({ ship, role: 'patrouille', level: this.playerLevel, state: 'patrol', wander: { x: 0, z: 0 }, aiT: 0, companion: true, fleetId: rec.fleetShipId, name: cls.n });
+    this.enemies.push({ ship, role: 'patrouille', level: this.playerLevel, state: 'patrol', wander: { x: 0, z: 0 }, aiT: 0, companion: true, armed: true, fleetId: rec.id, name: rec.name });
   }
 
-  /** Kanonenschaden eines Begleitschiffs: wie beim Flaggschiff aus Stufe, Klasse und Kanonen-Ausbau, aber `FLEET_DMG_K` schwächer (ohne Offiziers-Fähigkeiten) */
+  /** Gesetz 5: ein Begleitschiff ist kampfunfähig – Feuer einstellen, zurückziehen, dem Spiel melden (Dock, Kapitän verwundet); kein Untergang */
+  private retreatFleet(e: EnemyShip) {
+    if (e.retreatT !== undefined || !e.fleetId) return;
+    e.retreatT = 6;
+    e.ship.ceasefire = 99;
+    this.fleetStats.retreats++;
+    this.hooks.fleetLost?.(e.fleetId);
+  }
+
+  /** Gesetz 3: liegt ein befreundeter Rumpf (Flaggschiff, andere Begleiter, Helfer, Prisen) in der Schusslinie von `s` nach `target`? */
+  private fireLineClear(s: Ship, target: Ship): boolean {
+    const v = this.friendView;
+    v.length = 0;
+    const put = (o: Ship) => {
+      if (v.length >= this.friendHulls.length || o === s || o === target || !o.alive) return;
+      const h = this.friendHulls[v.length];
+      h.x = o.x; h.z = o.z; h.heading = o.heading; h.L = o.cls.L; h.W = o.cls.W;
+      v.push(h);
+    };
+    if (this.player) put(this.player);
+    for (const o of this.enemies) if (o.companion || o.helper || o.captured || o.peer || o.boarded) put(o.ship);
+    return lineOfFireClear(s.x, s.z, target.x, target.z, v, FIRE_LINE_MARGIN);
+  }
+
+  /** Kanonenschaden eines Begleitschiffs: wie beim Flaggschiff aus Stufe, Klasse und Kanonen-Ausbau, aber `ESCORT_DMG_K` schwächer (die Besatzung zielt schlechter) */
   private fleetDamage(e: EnemyShip): number {
     const tier = Math.max(0, SHIP_CLASSES.indexOf(e.ship.cls));
-    return (12 + this.playerLevel * 1.4) * (1 + tier * 0.06) * evoStats(e.ship.evo).cannonDmgK * FLEET_DMG_K;
+    return (12 + this.playerLevel * 1.4) * (1 + tier * 0.06) * evoStats(e.ship.evo).cannonDmgK * ESCORT_DMG_K;
   }
 
-  /** Nächster Gegner eines Begleitschiffs je Befehl: feindlich (weder friedlich noch Händler noch kampfunfähig), in Reichweite des Schiffs und an der Leine des Flaggschiffs */
-  private fleetFoe(e: EnemyShip, p: Ship, order: FleetOrder): Ship | null {
-    const r = FLEET_ORDER_RANGE[order], s = e.ship;
-    let best = r.self, foe: Ship | null = null;
+  /** Darf ein Begleitschiff auf dieses Schiff feuern? Nie auf Freunde, Friedliche, Händler, Kampfunfähige – und Gesetz 4: nie auf das Schiff, das der Spieler entert */
+  private escortMayHit(o: EnemyShip): boolean {
+    if (o.boarded) { this.fleetStats.ceaseBoard++; return false; }
+    return !(o.companion || o.helper || o.captured || o.peer || o.role === 'haendler' || !o.ship.alive || o.ship.sinking > 0 || o.ship.disabled || this.peaceful(o) || this.isTeamShip(o));
+  }
+
+  /** Nächster Gegner eines Begleitschiffs je Haltung: „Fokus“ = das Ziel des Kapitäns; sonst feindlich, in Reichweite des Schiffs und an der Leine des Flaggschiffs */
+  private fleetFoe(e: EnemyShip, p: Ship, stance: FleetStance): Ship | null {
+    const r = STANCE_RANGE[stance], s = e.ship;
+    const fe = stance === 'fokus' ? this.fleetFocus() : null;
+    if (fe) {
+      if (this.escortMayHit(fe) && Math.hypot(fe.ship.x - p.x, fe.ship.z - p.z) < r.leash) return fe.ship;
+    }
+    let best = stance === 'fokus' ? STANCE_RANGE.eskorte.self : r.self, foe: Ship | null = null;
     for (const o of this.enemies) {
-      if (o.companion || o.helper || o.boarded || o.role === 'haendler' || !o.ship.alive || o.ship.sinking > 0 || o.ship.disabled || this.peaceful(o)) continue;
+      if (!this.escortMayHit(o)) continue;
       if (Math.hypot(o.ship.x - p.x, o.ship.z - p.z) > r.leash) continue;
       const d = Math.hypot(o.ship.x - s.x, o.ship.z - s.z);
       if (d < best) { best = d; foe = o.ship; }
@@ -1785,6 +1852,8 @@ export class NavalSystem {
     const aligned = Math.abs(Math.abs(rel) - Math.PI / 2) < 0.3;
     const ready = side > 0 ? s.reloadL <= 0 : s.reloadR <= 0;
     if (!aligned || !ready || dist >= fireRangeOf(tier) || s.ceasefire > 0 || s.frozen > 0) return;
+    // Gesetz 3 (Begleitschiffe): nie quer über Freunde feuern
+    if (e.fleetId && !this.fireLineClear(s, target)) { this.fleetStats.holdFire++; return; }
     // Vorhalt ohne Vektor: das Ziel läuft, während die Kugel fliegt
     const lt = dist / BALL_SPEED;
     const range = Math.hypot(target.x + Math.sin(target.heading) * target.speed * lt - s.x, target.z + Math.cos(target.heading) * target.speed * lt - s.z);
@@ -1801,11 +1870,21 @@ export class NavalSystem {
   private aiFleet(e: EnemyShip, nav: AiNavState, dt: number): number {
     const s = e.ship, p = this.player!;
     const self = this.steerSelf, tgt = this.steerTgt, cmd = this.steerCmd, goal = this.steerGoal;
-    const idx = Math.max(0, this.fleetRecords.findIndex((r) => r.fleetShipId === e.fleetId));
-    // Platz in der Formation; in einer engen Kurve fällt die Innenseite in die Kiellinie zurück (hinter die Nachhut, wenn dort schon ein Schiff fährt)
-    const rear = this.fleetRecords[2];
-    const behindRear = rear && idx !== 2 ? 0.5 * (SHIP_CLASSES[rear.shipClass].L + s.cls.L) + 20 : 0;
-    formationPoint(formationSlotOf(idx), this.flagPose(p), s.cls, goal, this.flagMo, behindRear, this.slotOff);
+    // Gesetz 5: wer kampfunfähig ist, zieht sich zurück (ohne zu feuern) und verlässt nach einigen Sekunden die Szene
+    if (s.disabled || s.hull <= 0) this.retreatFleet(e);
+    if (e.retreatT !== undefined) {
+      e.retreatT -= dt;
+      s.speedCap = 0;
+      e.state = 'flee';
+      return 0;
+    }
+    const spec = this.escortSpecs.find((r) => r.id === e.fleetId);
+    const slot = spec ? spec.slot : 0;
+    // Platz in der Formation; in einer engen Kurve fällt die Innenseite in die Kiellinie zurück (mit vollem Abstand hinter dem Schiff, das dort schon fährt)
+    // Rümpfe aller Plätze (Gesetz 2 auch zwischen den Begleitern; Rückfall hinter das Schiff, das in der Kurve vorn in der Kiellinie fährt)
+    const line = this.slotLine;
+    for (let k = 0; k < 3; k++) { const r = this.escortSpecs.find((x) => x.slot === k); line[k] = r ? SHIP_CLASSES[r.cls] : null; }
+    formationPoint(this.fleetForm, slot, this.flagPose(p), s.cls, goal, this.flagMo, line, this.slotOff);
     const gx = goal.x, gz = goal.z;
     s.speedCap = null;
     if (Math.hypot(p.x - s.x, p.z - s.z) > FLEET_RECALL_DIST && this.freeWater(gx, gz, s.cls.W, 20)) { s.place(gx, gz, p.heading); s.speed = p.speed; }
@@ -1818,10 +1897,10 @@ export class NavalSystem {
       return cmd.turn;
     }
     nav.anchorSet = false;
-    const order = this.fleetOrder;
-    const foe = order === 'rally' ? null : this.fleetFoe(e, p, order);
+    const stance = this.fleetStance;
+    const foe = stance === 'rueckzug' ? null : this.fleetFoe(e, p, stance);
     const tier = Math.max(0, SHIP_CLASSES.indexOf(s.cls));
-    if (foe && order === 'attack') {
+    if (foe && (stance === 'aggressiv' || stance === 'fokus')) {
       this.fillSteerTarget(foe, tgt);
       this.stagger(nav, s);
       this.steering.fight(nav, self, tgt, dt, cmd);
@@ -1832,7 +1911,7 @@ export class NavalSystem {
     }
     const ef = this.escortFlag;
     ef.heading = p.heading; ef.speed = p.speed; ef.yawRate = this.flagMo.yawRate; ef.side = this.slotOff.side;
-    this.steering.escort(nav, self, gx, gz, ef, order === 'rally', dt, cmd);
+    this.steering.escort(nav, self, gx, gz, ef, stance === 'rueckzug', dt, cmd);
     s.aiSail = cmd.sail;
     // Steht das Flaggschiff, steht die Flotte auf ihren Plätzen (Tempo 0)
     if (cmd.hold) { s.speedCap = 0; if (s.speed < 0.6) s.speed = 0; }
@@ -1974,7 +2053,7 @@ export class NavalSystem {
     // Weit entfernte entfernen, gesunkene aufräumen
     // Schiffe der Welt-Ereignisse und Konvois baut die Seewelt selbst ab (sie werden wieder zu Daten), hier nur, wenn sie gesunken sind
     // 4.7D: Bühnen-Schiffe einer Inszenierung (Prolog-Flotten vor Grünmarkt, kilometerweit vom eigenen Schiff) baut ihre Regie selbst ab
-    const gone = (e: EnemyShip) => (e.ship.sinking > 9 && !e.stage) || (!!p && !e.companion && !e.raid && !e.ev?.owner && !e.stage && Math.hypot(e.ship.x - p.x, e.ship.z - p.z) > (e.battle ? 1900 : e.state === 'engage' || e.legendId ? 1200 : 900));
+    const gone = (e: EnemyShip) => (e.retreatT !== undefined && e.retreatT <= 0) || (e.ship.sinking > 9 && !e.stage) || (!!p && !e.companion && !e.raid && !e.ev?.owner && !e.stage && Math.hypot(e.ship.x - p.x, e.ship.z - p.z) > (e.battle ? 1900 : e.state === 'engage' || e.legendId ? 1200 : 900));
     keepIf(this.enemies, (e) => {
       if (!gone(e)) return true;
       e.ship.dispose();
@@ -2791,6 +2870,12 @@ export class NavalSystem {
       // Welt-Ereignis oder Konvoi: wer zuerst schießt, hat die ganze Gruppe gegen sich (Opt-In)
       if (en?.ev) { en.provoked = true; this.onEventHit(en); }
     }
+    // 5.0b, Gesetz 5: Treffer eines Begleitschiffs zählen für den Spieler (Beute, Abschuss, Kriegspunkte) und merken sich das Begleitschiff (Erfahrung des Kapitäns)
+    const byEscort = b.owner && b.owner !== this.player ? this.enemies.find((o) => o.ship === b.owner && !!o.fleetId) : undefined;
+    if (byEscort) {
+      const en = this.enemies.find((o) => o.ship === s);
+      if (en && !en.companion) { en.lastPlayerHit = this.clock; en.escortHit = { id: byEscort.fleetId!, t: this.clock }; if (en.power && !en.provoked) en.provoked = true; this.fleetStats.credited++; }
+    }
     // Treffer im Tuch zählen als Segelzone: die Munition bleibt, was sie ist (Kettenkugeln zerfetzen am stärksten)
     // Schiffe in einer Seeschlacht zerlegen sich nicht in Sekunden: Schüsse der KI untereinander wirken gedämpft, damit der Spieler Zeit zum Eingreifen hat
     const target = b.owner !== this.player && s !== this.player ? this.enemies.find((o) => o.ship === s) : undefined;
@@ -2814,7 +2899,8 @@ export class NavalSystem {
     if (aiPeer) { const sh = this.enemies.find((o) => o.ship === b.owner); if (sh?.shared?.owner && aiPeer.peer?.mmo) this.hooks.entPeerHit?.(sh, aiPeer.peer.mmo, base); }
     const dmg = peerEn || aiPeer ? Math.round(base) : s.damage(base, b.ammo, sailHit ? null : local, sailHit ? 'sail' : 'hull', b.owner?.penTier ?? 3);
     const en2 = peerEn ? undefined : this.enemies.find((o) => o.ship === s);
-    if (en2 && !wasDisabled && s.disabled) this.onDisabled(en2, b.owner === this.player);
+    if (en2?.fleetId && s.disabled) this.retreatFleet(en2);
+    else if (en2 && !wasDisabled && s.disabled) { this.onDisabled(en2, b.owner === this.player || !!byEscort); if (byEscort) this.hooks.fleetKill?.(byEscort.fleetId!); }
     // Schiffe, die nie untergehen: weitere Treffer wirken nicht, der Hinweis kommt höchstens alle 8 s
     else if (en2 && wasDisabled && s.noKill && s.disabledFor >= 2 && b.owner === this.player && this.clock - (en2.noKillHint ?? -99) > 8) { en2.noKillHint = this.clock; this.hooks.message('Dieses Schiff geht durch Kanonen nie unter – nur Entern besiegt es!'); }
     if (b.owner === this.player) this.noteBattleHit(s, dmg);

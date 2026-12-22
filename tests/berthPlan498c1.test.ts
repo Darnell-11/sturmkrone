@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { SHIP_CLASSES } from '../src/data/ships';
 import { BERTH, berthModeOf, keelAirAtPier, pierDist, reedeSpot, type PierSeg } from '../src/data/berthPlan';
 import { keelDraftOf } from '../src/entities/ship/hullMath';
-import { FLEET_ANCHOR_CLEAR } from '../src/data/playerFleet';
+import { FLEET_ANCHOR_CLEAR } from '../src/fleet/fleetData';
 import { seaDepthAt } from '../src/data/oceanLook';
 
 describe('4.9.8c-1 Liegeplatz-Vertrag', () => {

@@ -736,6 +736,50 @@ function pierWorks(c: PropsCtx, out: PropsOut): void {
     putF('eisentruhe', u1 - 0.75, oB - 0.6, y, 0, 0.9);
     putF('kerzen', um + 0.6, oF - 0.15, y + 1.11, 0.4, 0.5);
     putF('krug', um - 1.3, oF - 0.2, y + 1.11, 1.1, 1.2);
+    // 5.0b: Ausstattung des Hafenmeisters (Holz-Batch mit Farbe je Eckpunkt: keine neue Textur, kein neues Material, < 0,2 MB). Das Schild
+    // „HAFENMEISTER“ hängt unter der Traufe über Kopfhöhe, Register, Seekarten-Rollen und Messing-Kompass liegen flach auf dem Tresen (alles
+    // unter 0,35 m Höhe oder über 1,6 m: die Kollisions-Parität der eingefrorenen Stadt bleibt unberührt).
+    {
+      const sy0 = y + hF + 0.26, sh = 0.46, so = oF - 0.42, sw = 3.0;
+      B.tint(WOOD_D, 0.7);
+      bx('holz', um, so, sy0, sw, sh, 0.05);
+      B.tint([0.62, 0.47, 0.22]);
+      for (const yy of [sy0 - 0.025, sy0 + sh - 0.005]) bx('holz', um, so - 0.01, yy, sw + 0.08, 0.03, 0.06);
+      for (const du of [-sw / 2 - 0.025, sw / 2 + 0.025]) bx('holz', um + du, so - 0.01, sy0 - 0.025, 0.03, sh + 0.05, 0.06);
+      B.tint(WOOD_D, 0.8);
+      for (const du of [-1.1, 1.1]) bx('holz', um + du, so + 0.06, y + hF + 0.1, 0.06, 0.18, 0.06);
+      // Strichschrift im 2 × 4-Raster (x nach rechts, y nach oben, je Strich x0 y0 x1 y1), gelesen vom Steg aus (Blick nach +o: rechts = −u)
+      const FONT: Record<string, readonly number[]> = {
+        H: [0, 0, 0, 4, 2, 0, 2, 4, 0, 2, 2, 2], A: [0, 0, 0, 4, 2, 0, 2, 4, 0, 4, 2, 4, 0, 2, 2, 2], F: [0, 0, 0, 4, 0, 4, 2, 4, 0, 2, 1.6, 2],
+        E: [0, 0, 0, 4, 0, 4, 2, 4, 0, 2, 1.6, 2, 0, 0, 2, 0], N: [0, 0, 0, 4, 2, 0, 2, 4, 0, 4, 2, 0], M: [0, 0, 0, 4, 2, 0, 2, 4, 0, 4, 1, 2, 1, 2, 2, 4],
+        I: [1, 0, 1, 4, 0.4, 0, 1.6, 0, 0.4, 4, 1.6, 4], S: [0, 4, 2, 4, 0, 2, 0, 4, 0, 2, 2, 2, 2, 0, 2, 2, 0, 0, 2, 0], T: [0, 4, 2, 4, 1, 0, 1, 4],
+        R: [0, 0, 0, 4, 0, 4, 2, 4, 2, 2, 2, 4, 0, 2, 2, 2, 0.8, 2, 2, 0],
+      };
+      const text = 'HAFENMEISTER', unit = 0.078, lw = 0.042, fo = so - 0.029, total = text.length * 3 - 1;
+      const uL = um + (total * unit) / 2, yb = sy0 + (sh - 4 * unit) / 2, nx = F.uz, nz = -F.ux;
+      B.tint([0.88, 0.7, 0.34]);
+      for (let i = 0; i < text.length; i++) {
+        const seg = FONT[text[i]], h0 = i * 3;
+        for (let k = 0; k < seg.length; k += 4) {
+          const ua = uL - (h0 + seg[k]) * unit, ya = yb + seg[k + 1] * unit, ub = uL - (h0 + seg[k + 2]) * unit, yb2 = yb + seg[k + 3] * unit;
+          const du = ub - ua, dy = yb2 - ya, L = Math.hypot(du, dy) || 1, pu = (-dy / L) * lw / 2, py = (du / L) * lw / 2, eu = (du / L) * lw / 2, ey = (dy / L) * lw / 2;
+          B.quad('holz', P(ua - eu - pu, fo, ya - ey - py), P(ub + eu - pu, fo, yb2 + ey - py), P(ub + eu + pu, fo, yb2 + ey + py), P(ua - eu + pu, fo, ya - ey + py), nx, 0, nz);
+        }
+      }
+      // Tresen: offenes Register vor dem Hafenmeister, zwei geschlossene Bände, Messing-Kompass, drei Seekarten-Rollen
+      const ct = y + 1.11;
+      B.tint([0.36, 0.2, 0.12]); bx('holz', 8.55, 4.0, ct, 0.46, 0.012, 0.32, 0.05);
+      B.tint([0.9, 0.84, 0.7]); bx('holz', 8.55, 4.0, ct + 0.012, 0.44, 0.018, 0.3, 0.05);
+      B.tint([0.3, 0.2, 0.13]); bx('holz', 8.55, 4.0, ct + 0.03, 0.012, 0.004, 0.28, 0.05);
+      B.tint([0.42, 0.12, 0.1]); bx('holz', 9.12, 4.02, ct, 0.32, 0.07, 0.24, 0.14);
+      B.tint([0.16, 0.26, 0.18]); bx('holz', 9.14, 4.03, ct + 0.07, 0.28, 0.06, 0.21, -0.1);
+      const [kx, kz] = F.at(10.3, 4.02);
+      B.tint([0.78, 0.6, 0.28]); B.column('holz', kx, ct, kz, 0.09, 0.085, 0.035, 12, true);
+      B.tint([0.93, 0.89, 0.78]); B.column('holz', kx, ct + 0.035, kz, 0.07, 0.07, 0.003, 12, true);
+      B.tint([0.6, 0.1, 0.08]); bx('holz', 10.3, 4.02, ct + 0.039, 0.012, 0.004, 0.11, 0.6);
+      B.tint([0.86, 0.79, 0.62]);
+      for (const [u, o, yy] of [[7.42, 3.88, 0], [7.42, 3.96, 0], [7.4, 3.92, 0.062]] as const) bx('holz', u, o, ct + yy, 0.38, 0.065, 0.065);
+    }
     const [lx, lz] = F.at(um, oF - 0.75);
     B.tint(WOOD_D, 0.6); B.box('holz', lx, y + 2.72, lz, 0.03, 0.5, 0.03);
     pierLamp(c, lx, y + 2.3, lz, y);

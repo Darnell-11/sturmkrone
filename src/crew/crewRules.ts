@@ -9,7 +9,7 @@ import {
   TRINKET_SLOT_INFO, TRINKET_SLOTS, TROOP_PRICE_MORALE, clampTier, crewSizeOf, officerXpFor, rarityRank, type MoraleId,
 } from './crewData';
 import { OFFICER_BY_ID, OFFICER_DEFS, STARTER_OFFICER, officerDef, type OfficerDef } from './crewOfficers';
-import type { CrewRarity, CrewRoster, FleetState, Officer, OfficerRole, Sailor, Trinket, TrinketSlot, TrinketStat } from './crewTypes';
+import type { CrewRarity, CrewRoster, Officer, OfficerRole, Sailor, Trinket, TrinketSlot, TrinketStat } from './crewTypes';
 
 // ---------- Zufall ----------
 
@@ -30,11 +30,9 @@ const isRec = (v: unknown): v is Record<string, any> => typeof v === 'object' &&
 export function emptyRoster(seed = 1): CrewRoster {
   return {
     v: 1, officers: [], posts: [null, null, null, null, null], sailors: [], letters: 0, coins: 0, bandages: 0, rum: 0, trinkets: [],
-    pity: { gold: 0, legend: 0, total: 0 }, morale: MORALE.base, rng: (seed | 0) || 1, next: 1, dayAcc: 0, lastT: 0,
+    pity: { gold: 0, legend: 0, total: 0, wish: GACHA.wish.pool[0], focus: false }, morale: MORALE.base, rng: (seed | 0) || 1, next: 1, dayAcc: 0, lastT: 0,
   };
 }
-
-export const emptyFleet5 = (): FleetState => ({ v: 1, ships: [], expeditions: [] });
 
 /** Neuer Offizier aus einer Vorlage (Stufe 1, ★1, ohne Schmuck) */
 export function newOfficer(r: CrewRoster, def: string): Officer {
@@ -72,6 +70,8 @@ export function starterRoster(seed: number, tier: number, t = 0): CrewRoster {
 }
 
 const STATES = new Set(['fit', 'verwundet', 'gefallen']);
+/** 5.0b: Matrosen im Spielstand höchstens (Flaggschiff, fünf Flottenschiffe, Reserve) */
+export const SAILOR_CAP = 80;
 
 /** Unbekannte Daten aus dem Spielstand säubern (fremd oder kaputt: Startbesetzung) */
 export function cleanRoster(raw: unknown, tier: number, t: number, seed = 7): CrewRoster {
@@ -88,6 +88,8 @@ export function cleanRoster(raw: unknown, tier: number, t: number, seed = 7): Cr
       uid: o.uid, def: o.def, level: Math.max(1, Math.min(cap, Math.floor(fin(o.level, 1)))), xp: Math.max(0, fin(o.xp, 0)),
       stars: Math.max(1, Math.min(OFFICER_GROWTH.maxStars, Math.floor(fin(o.stars, 1)))),
       trinkets: [0, 1, 2].map((i) => (typeof tr[i] === 'string' ? tr[i] : null)) as Officer['trinkets'], woundedUntil: Math.max(0, fin(o.woundedUntil, 0)), hp: 0,
+      // 5.0b: Kapitän eines Flottenschiffs (ob es das Schiff gibt, prüft `cleanArmada`)
+      ...(typeof o.ship === 'string' && o.ship ? { ship: o.ship.slice(0, 24) } : {}),
     });
     // 5.0a-3: HP fehlen in alten Ständen (voll; schwer verwundete stehen bei 0)
     const oo = r.officers[r.officers.length - 1], om = officerMaxHp(oo);
@@ -98,12 +100,13 @@ export function cleanRoster(raw: unknown, tier: number, t: number, seed = 7): Cr
   const used = new Set<string>();
   r.posts = [0, 1, 2, 3, 4].map((i) => { const p = posts[i]; if (typeof p === 'string' && ouids.has(p) && !used.has(p)) { used.add(p); return p; } return null; });
   for (const s of Array.isArray(raw.sailors) ? raw.sailors : []) {
-    if (!isRec(s) || typeof s.uid !== 'string' || r.sailors.length >= 12) continue;
+    if (!isRec(s) || typeof s.uid !== 'string' || r.sailors.length >= SAILOR_CAP) continue;
     r.sailors.push({
       uid: s.uid, name: typeof s.name === 'string' ? s.name.slice(0, 40) : 'Matrose', female: s.female === true, seed: Math.floor(fin(s.seed, 1)) | 1,
       outfit: Math.max(0, Math.min(SAILOR_OUTFITS.length - 1, Math.floor(fin(s.outfit, 0)))), hat: Math.max(0, Math.min(SAILOR_HATS.length - 1, Math.floor(fin(s.hat, 0)))),
       state: STATES.has(s.state) ? s.state : 'fit', woundedUntil: 0,
       contract: Math.max(0, Math.min(99, fin(s.contract, CREW_ECON.contractDays))), renewals: Math.max(0, Math.floor(fin(s.renewals, 0))), hp: 0,
+      ...(typeof s.ship === 'string' && s.ship ? { ship: s.ship.slice(0, 24) } : {}),
     });
     // 5.0a-3: feste HP. Alte Verwundete (Zeit-Wunden) werden zu angeschlagenen Matrosen mit 60 % ihrer Höchstpunkte
     const ss = r.sailors[r.sailors.length - 1], sm = sailorMaxHp(ss);
@@ -133,7 +136,8 @@ export function cleanRoster(raw: unknown, tier: number, t: number, seed = 7): Cr
   r.bandages = Math.max(0, Math.floor(fin(raw.bandages, 0)));
   r.rum = Math.max(0, Math.floor(fin(raw.rum, 0)));
   const p = isRec(raw.pity) ? raw.pity : {};
-  r.pity = { gold: Math.max(0, Math.min(GACHA.pity.mythicAt - 1, Math.floor(fin(p.gold, 0)))), legend: Math.max(0, Math.min(GACHA.pity.legendAt - 1, Math.floor(fin(p.legend, 0)))), total: Math.max(0, Math.floor(fin(p.total, 0))) };
+  r.pity = { gold: Math.max(0, Math.min(GACHA.pity.mythicAt - 1, Math.floor(fin(p.gold, 0)))), legend: Math.max(0, Math.min(GACHA.pity.legendAt - 1, Math.floor(fin(p.legend, 0)))), total: Math.max(0, Math.floor(fin(p.total, 0))),
+    wish: typeof p.wish === 'string' && GACHA.wish.pool.includes(p.wish) ? p.wish : GACHA.wish.pool[0], focus: p.focus === true };
   r.morale = Math.max(0, Math.min(100, fin(raw.morale, MORALE.base)));
   r.dayAcc = Math.max(0, fin(raw.dayAcc, 0));
   r.lastT = Math.max(0, fin(raw.lastT, t));
@@ -141,15 +145,36 @@ export function cleanRoster(raw: unknown, tier: number, t: number, seed = 7): Cr
   return r;
 }
 
-export function cleanFleet5(raw: unknown): FleetState {
-  if (!isRec(raw) || raw.v !== 1) return emptyFleet5();
-  return { v: 1, ships: Array.isArray(raw.ships) ? raw.ships.filter(isRec).slice(0, 8) as FleetState['ships'] : [], expeditions: Array.isArray(raw.expeditions) ? raw.expeditions.filter(isRec).slice(0, 8) as FleetState['expeditions'] : [] };
-}
-
 // ---------- Taverne ----------
 
 export type Banner = 'silber' | 'gold';
-export interface PullResult { def: string; rarity: CrewRarity; dup: boolean; stars: number; coins: number; pity: number }
+export interface PullResult {
+  def: string; rarity: CrewRarity; dup: boolean; stars: number; coins: number; pity: number;
+  /** 5.0b: Mythischer aus dem Goldenen Kaperbrief – Wunsch gewonnen, 50/50 verloren (nächster sicher) oder über den Fokus garantiert */
+  wish?: 'won' | 'lost' | 'focus';
+  /** 5.0b: Meister-Schmucktruhe aus einem Legendären/Mythischen über ★5 (Kennung des Schmuckstücks) */
+  chest?: string;
+  /** Legendär-Pity nach dem Zug (für die Anzeige im Zehnerzug) */
+  legend?: number;
+  /** 5.0b Admin: Siegel-Durchbruch in der Zeremonie erzwingen (sonst entscheidet `breakthrough`) */
+  brk?: boolean;
+}
+
+/** 5.0b: Wunsch-Mythischen wählen (nur einer der fünf; der Fokus bleibt erhalten) */
+export function setWish(r: CrewRoster, id: string): boolean {
+  if (!GACHA.wish.pool.includes(id)) return false;
+  r.pity.wish = id;
+  return true;
+}
+
+/** 5.0b: bricht dieses Siegel in der Zeremonie durch (ab Episch, rund 20 %; deterministisch aus Zug und Platz, reine Anzeige) */
+export function breakthrough(p: PullResult, i: number): boolean {
+  if (rarityRank(p.rarity) < rarityRank('episch')) return false;
+  let h = 2166136261;
+  const s = `${p.def}:${i}:${p.pity}:${p.legend ?? 0}`;
+  for (let k = 0; k < s.length; k++) { h ^= s.charCodeAt(k); h = Math.imul(h, 16777619); }
+  return ((h >>> 0) % 1000) / 1000 < GACHA.breakK;
+}
 
 /** Seltenheit aus Quoten und einem Zufallswert */
 export function rollRarity(odds: Record<CrewRarity, number>, u: number): CrewRarity {
@@ -173,15 +198,20 @@ export function mythicChance(n: number): number {
 export const defsOf = (rar: CrewRarity): OfficerDef[] => OFFICER_DEFS.filter((d) => d.rarity === rar);
 
 /** Offizier aufnehmen: neu (★1) oder Duplikat (+1 Stern; über ★5 werden es Kaper-Münzen) */
-export function grantOfficer(r: CrewRoster, def: string): { dup: boolean; stars: number; coins: number } {
+export function grantOfficer(r: CrewRoster, def: string): { dup: boolean; stars: number; coins: number; chest?: string } {
   const d = officerDef(def);
   if (!d) return { dup: false, stars: 0, coins: 0 };
   const have = r.officers.find((o) => o.def === def);
   if (!have) { r.officers.push(newOfficer(r, def)); return { dup: false, stars: 1, coins: 0 }; }
   if (have.stars < OFFICER_GROWTH.maxStars) { have.stars++; if (have.woundedUntil <= 0) have.hp += CREW_HP.officerPerStar; return { dup: true, stars: have.stars, coins: 0 }; }
+  // 5.0b: ★5-Überlauf 25/60/150/350/750 Kaper-Münzen; Legendär und Mythisch dazu eine Meister-Schmucktruhe
   const coins = RARITY_INFO[d.rarity].coins;
   r.coins += coins;
-  return { dup: true, stars: have.stars, coins };
+  if (!GACHA.masterChest.includes(d.rarity)) return { dup: true, stars: have.stars, coins };
+  const k = makeTrinket(r, null, d.rarity);
+  k.name = `${k.name} (Meister-Schmucktruhe)`;
+  r.trinkets.push(k);
+  return { dup: true, stars: have.stars, coins, chest: k.uid };
 }
 
 /** Ein Zug (ohne Bezahlung; das Spiel zieht vorher Gold oder Briefe ab). `floor` hebt die Seltenheit mindestens auf diese Stufe. */
@@ -208,9 +238,16 @@ export function pullOnce(r: CrewRoster, banner: Banner, floor: CrewRarity | null
     r.pity.gold = rar === 'mythisch' ? 0 : r.pity.gold + 1;
     r.pity.legend = rarityRank(rar) >= rarityRank('legendaer') ? 0 : r.pity.legend + 1;
   }
-  const def = pick(r, defsOf(rar)).id;
+  // 5.0b Wunsch-Kaperbrief: ein Mythischer aus dem Goldenen Ruf ist zu 50 % der Wunsch; verloren → der nächste ist sicher der Wunsch
+  let def: string, wish: PullResult['wish'];
+  if (banner === 'gold' && rar === 'mythisch') {
+    const w = r.pity.wish;
+    if (r.pity.focus) { def = w; wish = 'focus'; r.pity.focus = false; }
+    else if (crewRand(r) < GACHA.wish.rate) { def = w; wish = 'won'; }
+    else { def = pick(r, defsOf('mythisch').filter((d) => d.id !== w)).id; wish = 'lost'; r.pity.focus = true; }
+  } else def = pick(r, defsOf(rar)).id;
   const g = grantOfficer(r, def);
-  return { def, rarity: rar, dup: g.dup, stars: g.stars, coins: g.coins, pity: r.pity.gold };
+  return { def, rarity: rar, dup: g.dup, stars: g.stars, coins: g.coins, pity: r.pity.gold, legend: r.pity.legend, ...(wish ? { wish } : {}), ...(g.chest ? { chest: g.chest } : {}) };
 }
 
 /** 1 oder 10 Züge; ein Zehnerzug enthält mindestens einen Epischen (der letzte Zug wird notfalls angehoben) */
@@ -287,6 +324,8 @@ export function postedOfficers(r: CrewRoster, tier: number): { o: Officer; d: Of
 export function assignPost(r: CrewRoster, tier: number, post: number, u: string | null): boolean {
   if (post < 0 || post >= postsOf(tier)) return false;
   if (u && !officerOf(r, u)) return false;
+  // 5.0b: ein Kapitän eines Flottenschiffs steht nie zugleich auf einem Posten des Flaggschiffs
+  if (u && officerOf(r, u)!.ship) return false;
   if (u) for (let i = 0; i < r.posts.length; i++) if (r.posts[i] === u) r.posts[i] = null;
   r.posts[post] = u;
   return true;
@@ -296,7 +335,7 @@ export function assignPost(r: CrewRoster, tier: number, post: number, u: string 
 export function autoPost(r: CrewRoster, tier: number): void {
   const n = postsOf(tier);
   const onPost = new Set(r.posts.slice(0, n).filter(Boolean) as string[]);
-  const free = r.officers.filter((o) => !onPost.has(o.uid)).sort((a, b) => officerScore(b) - officerScore(a));
+  const free = r.officers.filter((o) => !onPost.has(o.uid) && !o.ship).sort((a, b) => officerScore(b) - officerScore(a));
   for (let i = 0; i < n; i++) if (!r.posts[i] && free.length) r.posts[i] = free.shift()!.uid;
 }
 const officerScore = (o: Officer): number => rarityRank(officerDef(o.def)?.rarity ?? 'gewoehnlich') * 1000 + o.level * 10 + o.stars;
@@ -317,13 +356,20 @@ export function equipTrinket(r: CrewRoster, officerUid: string, idx: number, tri
 /** Erfahrung für alle Offiziere auf Posten; Stufen-Deckel nach Seltenheit */
 export function grantOfficerXp(r: CrewRoster, tier: number, xp: number): number {
   let ups = 0;
-  for (const { o, d } of postedOfficers(r, tier)) {
-    const cap = RARITY_INFO[d.rarity].cap;
-    if (o.level >= cap) continue;
-    o.xp += xp;
-    while (o.level < cap && o.xp >= officerXpFor(o.level)) { o.xp -= officerXpFor(o.level); o.level++; ups++; if (o.hp > 0) o.hp += CREW_HP.officerPerLevel; }
-    if (o.level >= cap) o.xp = 0;
-  }
+  for (const { o } of postedOfficers(r, tier)) ups += grantXpTo(o, xp);
+  return ups;
+}
+
+/** 5.0b: Erfahrung für genau einen Offizier (Kapitän eines Flottenschiffs); liefert die gewonnenen Stufen */
+export function grantXpTo(o: Officer, xp: number): number {
+  const d = officerDef(o.def);
+  if (!d || !(xp > 0)) return 0;
+  const cap = RARITY_INFO[d.rarity].cap;
+  if (o.level >= cap) return 0;
+  let ups = 0;
+  o.xp += xp;
+  while (o.level < cap && o.xp >= officerXpFor(o.level)) { o.xp -= officerXpFor(o.level); o.level++; ups++; if (o.hp > 0) o.hp += CREW_HP.officerPerLevel; }
+  if (o.level >= cap) o.xp = 0;
   return ups;
 }
 
@@ -438,31 +484,40 @@ export function healOfficer(r: CrewRoster, u: string, t: number): boolean {
 
 export const isVeteran = (s: Sailor): boolean => s.renewals >= 1;
 /** Matrosen im Dienst (nicht gefallen), die ersten `slots` zählen an Bord */
-export const serving = (r: CrewRoster): Sailor[] => r.sailors.filter((s) => s.state !== 'gefallen');
+export const serving = (r: CrewRoster): Sailor[] => r.sailors.filter((s) => s.state !== 'gefallen' && !s.ship);
+/** 5.0b: Matrosen ohne Flottenschiff in Listen-Reihenfolge – die ersten Plätze der Klasse fahren auf dem Flaggschiff, der Rest ist Reserve */
+export const homeSailors = (r: CrewRoster): Sailor[] => r.sailors.filter((s) => !s.ship);
+/** 5.0b: Reserve in der Kajüte (ohne Schiff, jenseits der Plätze des Flaggschiffs, nicht gefallen) */
+export const reserveSailors = (r: CrewRoster, tier: number): Sailor[] => homeSailors(r).slice(sailorSlotsOf(tier)).filter((s) => s.state !== 'gefallen');
 /** Einsatzfähige Matrosen an Bord (fit, auf einem Platz der Klasse) */
 export function fitSailors(r: CrewRoster, tier: number): Sailor[] {
-  return r.sailors.slice(0, sailorSlotsOf(tier)).filter((s) => s.state === 'fit');
+  return homeSailors(r).slice(0, sailorSlotsOf(tier)).filter((s) => s.state === 'fit');
 }
 
 /** Freie Plätze der Klasse (leer oder mit Gefallenen) */
 export function openSlots(r: CrewRoster, tier: number): number {
   const n = sailorSlotsOf(tier);
-  return n - r.sailors.slice(0, n).filter((s) => s.state !== 'gefallen').length;
+  return n - homeSailors(r).slice(0, n).filter((s) => s.state !== 'gefallen').length;
 }
 
 /** Neuen Matrosen anheuern: ersetzt den ersten Gefallenen, sonst hängt er an (bis zur Platzzahl) */
 export function hireSailor(r: CrewRoster, tier: number): Sailor | null {
   const n = sailorSlotsOf(tier);
-  const fallen = r.sailors.findIndex((s, i) => i < n && s.state === 'gefallen');
-  const s = newSailor(r);
-  if (fallen >= 0) r.sailors[fallen] = s;
-  else if (r.sailors.length < n) r.sailors.push(s);
-  else {
+  const home = homeSailors(r);
+  const fallenHome = home.slice(0, n).find((s) => s.state === 'gefallen');
+  if (!fallenHome && home.length >= n) {
     // jenseits der Plätze stehen nur Reserve-Matrosen (kleineres Schiff): dann ist nichts frei
-    const reserveFallen = r.sailors.findIndex((x) => x.state === 'gefallen');
-    if (reserveFallen < 0) return null;
-    r.sailors[reserveFallen] = s;
+    const reserveFallen = home.find((x) => x.state === 'gefallen');
+    if (!reserveFallen) return null;
+    const s = newSailor(r);
+    r.sailors[r.sailors.indexOf(reserveFallen)] = s;
+    return s;
   }
+  if (r.sailors.length >= SAILOR_CAP && !fallenHome) return null;
+  const s = newSailor(r);
+  if (fallenHome) r.sailors[r.sailors.indexOf(fallenHome)] = s;
+  else if (home.length) r.sailors.splice(r.sailors.indexOf(home[home.length - 1]) + 1, 0, s);
+  else r.sailors.unshift(s);
   return s;
 }
 

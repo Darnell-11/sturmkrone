@@ -1,12 +1,32 @@
 // Etappe 5.0a · Admin-Werkzeuge „Crew & Gacha“ (rein, ohne three.js): Briefe und Schmuck, volle Elite-Crew, Moral, Verwundung, Gefallene,
 // ablaufende Verträge. Die Welt-Seite (Leck in Zone 3, Spieler-Simulator) liegt in `Game.adminCrew`.
 
-import { CREW_ECON, RARITY_INFO, TRINKET_SLOTS } from './crewData';
+import { CREW_ECON, GACHA, RARITY_INFO, TRINKET_SLOTS } from './crewData';
 import { OFFICER_DEFS } from './crewOfficers';
 import {
-  autoPost, fitSailors, grantOfficer, hireSailor, killSailor, makeTrinket, officerMaxHp, openSlots, postedOfficers, sailorMaxHp, serving, woundOfficer, woundSailor,
+  autoPost, fitSailors, grantOfficer, pull, type PullResult, hireSailor, killSailor, makeTrinket, officerMaxHp, openSlots, postedOfficers, sailorMaxHp, serving, woundOfficer, woundSailor,
 } from './crewRules';
-import type { CrewRarity, CrewRoster } from './crewTypes';
+import type { CrewRarity, CrewRoster, Officer } from './crewTypes';
+
+/**
+ * 5.0b Admin: Mythische Zeremonie sofort – ein echter Zehnerzug des Goldenen Kaperbriefs (kostenlos), dessen erster Zug über die harte
+ * Pity sicher Mythisch ist; Mythische und Legendäre brechen ihr Siegel durch (`brk`). Die Regeln (Wunsch 50/50, Fokus, ★5-Überlauf) gelten unverändert.
+ */
+export function adminMythicPulls(r: CrewRoster, tier: number): PullResult[] {
+  r.pity.gold = GACHA.pity.mythicAt - 1;
+  const res = pull(r, 'gold', 10);
+  for (const p of res) if (p.rarity === 'mythisch' || p.rarity === 'legendaer') p.brk = true;
+  autoPost(r, tier);
+  return res;
+}
+
+/** 5.0b Admin: ein freier Offizier für die Test-Armada (zuerst ein noch fehlender Epischer, sonst irgendein Epischer als Duplikat) */
+export function adminSpareOfficer(r: CrewRoster): Officer | null {
+  const free = (o: Officer) => !o.ship && !r.posts.includes(o.uid) && o.hp > 0;
+  const d = OFFICER_DEFS.find((x) => x.rarity === 'episch' && !r.officers.some((o) => o.def === x.id)) ?? OFFICER_DEFS.find((x) => x.rarity === 'selten' && !r.officers.some((o) => o.def === x.id));
+  if (d) grantOfficer(r, d.id);
+  return r.officers.find((o) => (!d || o.def === d.id) && free(o)) ?? r.officers.find(free) ?? null;
+}
 
 /** +100 Goldene Kaperbriefe und ein Schmuck-Set (je Platz ein Mythisches und ein Legendäres Stück) */
 export function adminLetters(r: CrewRoster): string {

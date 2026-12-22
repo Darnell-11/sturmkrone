@@ -208,8 +208,9 @@ describe('5.0a Altsystem und Leitplanken', () => {
       expect(s, f).not.toMatch(/\bCrewAboard\b|from '[./]*entities\/ally'|from '[./]*data\/crewTiers'/);
     }
     const g = src('core/game.ts');
-    // die alte Flotte bleibt im 5.0a-Lauf ruhig (Flotte & Raids folgen in 5.0b/5.0c)
-    expect(g).toMatch(/CREW_FLEET_OFF = true/);
+    // 5.0b: die alte Flotte ist ganz entfernt (eine Datenquelle: Armada in src/fleet), kein Schalter mehr
+    expect(g).not.toMatch(/CREW_FLEET_OFF/);
+    expect(files).not.toContain('data/playerFleet.ts');
   });
 
   it('Crew-Module bauen keine eigenen Shader und rufen keine bezahlten Dienste', () => {

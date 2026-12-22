@@ -6,7 +6,8 @@ import { freeInfo, stationInfo, STATION_TITLE, type StationInfoCtx } from '../cr
 import { SEA_WEAR } from '../naval/seaWear';
 import { fmtDist, fmtInt, fmtPct } from '../core/format';
 import { clamp01, wrapAngle } from '../core/mathUtil';
-import { FLEET_ORDERS, type FleetOrder } from '../data/playerFleet';
+import { FORMATIONS, STANCES } from '../fleet/fleetData';
+import type { FleetFormation, FleetStance } from '../fleet/fleetTypes';
 import { AMMO, AMMO_IDS, type AmmoId } from '../data/ships';
 
 /** 5.0a-4: Daten der Crew-Leiste (Game.updateCrewHud) */
@@ -145,7 +146,8 @@ export class Hud {
   /** Munition gewählt (Knöpfe der Schiffstafel) */
   onAmmo: (id: AmmoId) => void = () => {};
   /** Flottenbefehl (Knöpfe der Flottentafel, auch am Handy) */
-  onFleetOrder: (o: FleetOrder) => void = () => {};
+  /** 5.0b: Haltung der Flotte per Klick auf die Flotten-Plakette */
+  onFleetOrder: (o: FleetStance) => void = () => {};
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -255,7 +257,7 @@ export class Hud {
     });
     this.fleetEl.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-o]');
-      if (b) this.onFleetOrder(b.dataset.o as FleetOrder);
+      if (b) this.onFleetOrder(b.dataset.o as FleetStance);
     });
     // 5.0a: Crew-Widget öffnet den Kartentisch; 5.0a-2: Stationsleiste F1 – F5 – Links +1, Doppelklick „Alle Mann“ (der zweite Klick zählt nicht
     // noch einmal +1), Rechts −1 (ohne Browser-Menü und ohne das Spieler-Menü der Welt)
@@ -540,17 +542,21 @@ export class Hud {
   }
 
   /**
-   * Flottentafel (Begleitschiffe des Spielers): je Schiff ein Rumpfbalken, darunter die drei Befehle mit Taste (Tastatur oder Gamepad-Kombination); `anchored`
-   * zeigt, dass die Flotte beim festgemachten Flaggschiff auf Abstand ankert. null blendet sie aus.
+   * 5.0b: Flotten-Plakette unter der Schiffstafel – je Begleiter Name mit Klassen-Silhouette und Rumpfbalken, Formation, Haltung (vier Messing-Knöpfe,
+   * Befehle sonst über das Flottenrad G) und die Begleiter-Grenze 4 − N. null blendet sie aus.
    */
-  setFleet(info: { ships: { name: string; hull: number; alive: boolean }[]; order: FleetOrder; keys: string[]; anchored: boolean } | null) {
-    const key = info ? `${info.order}|${info.anchored}|${info.keys.join(',')}|${info.ships.map((s) => `${s.name}:${Math.round(s.hull * 20)}:${s.alive}`).join(';')}` : '';
+  setFleet(info: { ships: { name: string; cls: number; hull: number; alive: boolean }[]; formation: FleetFormation; stance: FleetStance; cap: number; players: number; signal?: string | null; logs?: number } | null) {
+    const key = info ? `${info.formation}|${info.stance}|${info.cap}|${info.players}|${info.signal ?? ''}|${info.logs ?? 0}|${info.ships.map((s) => `${s.name}:${Math.round(s.hull * 20)}:${s.alive}`).join(';')}` : '';
     if (this.last.get(this.fleetEl) === key) return;
     this.last.set(this.fleetEl, key);
     this.fleetEl.hidden = !info || this.root.hidden;
     if (!info) return;
-    const ships = info.ships.map((s) => `<i class="fs${s.alive ? '' : ' dead'}${s.hull < 0.3 ? ' low' : ''}" title="${esc(s.name)} ${Math.round(s.hull * 100)} %"><b style="--f:${Math.max(0, Math.min(1, s.hull)).toFixed(2)}"></b></i>`).join('');
-    this.fleetEl.innerHTML = `<span class="cmd-label">Flotte${info.anchored ? ' ⚓' : ''}</span><span class="fleet-ships">${ships}</span>${FLEET_ORDERS.map((o, i) => `<button type="button" class="cmd${info.order === o.id ? ' on' : ''}" data-o="${o.id}" aria-pressed="${info.order === o.id}" title="${esc(o.desc)}"><kbd>${esc(info.keys[i] ?? '')}</kbd>${esc(o.short)}</button>`).join('')}`;
+    const ships = info.ships.map((s) => `<i class="fs${s.alive ? '' : ' dead'}${s.hull < 0.3 ? ' low' : ''}" title="${esc(s.name)} · ${Math.round(s.hull * 100)} %"><em class="fs-hull c${s.cls}"></em><span class="fs-n">${esc(s.name)}</span><b style="--f:${Math.max(0, Math.min(1, s.hull)).toFixed(2)}"></b></i>`).join('');
+    const form = FORMATIONS.find((x) => x.id === info.formation)?.label ?? '';
+    // 5.0b: Signalflagge des letzten Befehls (weht einige Sekunden), Logbücher wartender Expeditionen
+    const flag = info.signal ? `<i class="fleet-flag k-${info.signal}" aria-label="Signal: ${esc(info.signal === 'formation' ? form : STANCES.find((o) => o.id === info.signal)?.label ?? '')}"></i>` : '';
+    const logs = info.logs ? `<em class="fleet-logs" title="Logbücher am Kartentisch">${info.logs} ${info.logs === 1 ? 'Logbuch' : 'Logbücher'}</em>` : '';
+    this.fleetEl.innerHTML = `<span class="cmd-label">${flag}Armada <small>${esc(form)} · ${info.ships.length}/${info.cap} (4 − ${info.players})</small>${logs}</span><span class="fleet-ships">${ships}</span><span class="fleet-st">${STANCES.map((o) => `<button type="button" class="cmd${info.stance === o.id ? ' on' : ''}" data-o="${o.id}" aria-pressed="${info.stance === o.id}" title="${esc(o.label)} (Flottenrad: G halten)">${esc(o.short)}</button>`).join('')}</span>`;
   }
 
   /** Schiffstafel; null blendet sie aus */

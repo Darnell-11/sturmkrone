@@ -7,7 +7,6 @@ import { LEGACY_KEY } from '../src/core/save/legacy';
 import { playerUpkeepInput, upkeepOf } from '../src/core/economyEngine';
 import { UPKEEP } from '../src/data/economy';
 import { evolutionOf, shipEvolutionTier } from '../src/data/shipEvolution';
-import { emptyFleet, fleetUpkeepList } from '../src/data/playerFleet';
 import { QUESTS } from '../src/data/quests';
 import { QuestSystem } from '../src/story/questSystem';
 
@@ -200,7 +199,7 @@ describe('Spielstände', () => {
       if (!r.ok) throw new Error(r.error);
       expect(r.migratedFrom).toBe(27);
       expect(r.data.version).toBe(SAVE_VERSION);
-      expect(SAVE_VERSION).toBe(29);
+      expect(SAVE_VERSION).toBe(30);
       // 5.0a: die neue Crew steht daneben in `roster` (Starter-Offizier, volle Matrosen, 10 Kaperbriefe)
       expect(r.data.roster?.letters).toBe(10);
       expect(r.data.crew).toEqual(old.crew);
@@ -219,7 +218,7 @@ describe('Spielstände', () => {
       if (!r.ok) throw new Error(r.error);
       const d = r.data;
       const evoTier = shipEvolutionTier(evolutionOf(d.ship, d.ship.tier));
-      const input = playerUpkeepInput(d.ship.tier, evoTier, fleetUpkeepList(d.fleet ?? emptyFleet()));
+      const input = playerUpkeepInput(d.ship.tier, evoTier, []);
       expect(input.seamen).toBe(0);
       expect(input.troops).toBe(0);
       expect(input.officers).toBe(0);
@@ -232,7 +231,7 @@ describe('Spielstände', () => {
       delete bare.ship.crewPools;
       const rb = migrateSave(bare, V);
       if (!rb.ok) throw new Error(rb.error);
-      const ub = upkeepOf(playerUpkeepInput(rb.data.ship.tier, shipEvolutionTier(evolutionOf(rb.data.ship, rb.data.ship.tier)), fleetUpkeepList(rb.data.fleet ?? emptyFleet())));
+      const ub = upkeepOf(playerUpkeepInput(rb.data.ship.tier, shipEvolutionTier(evolutionOf(rb.data.ship, rb.data.ship.tier)), []));
       expect(u.daily).toBeCloseTo(ub.daily, 9);
       expect(u.hull).toBeCloseTo(UPKEEP.hull[6], 9);
     });

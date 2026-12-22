@@ -13,7 +13,6 @@ export const ACTION_IDS = [
   'potion', 'map', 'skills', 'talents', 'quests', 'talk', 'inventory',
   'item1', 'item2', 'item3', 'item4',
   'repair',
-  'fleetHold', 'fleetAttack', 'fleetRally',
   'crewFire', 'crewRepair', 'crewBail', 'crewSails', 'crewBoard',
   'pause',
 ] as const;
@@ -73,9 +72,6 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   item3: 'Schnellleiste 3',
   item4: 'Schnellleiste 4',
   repair: 'Segel flicken (See)',
-  fleetHold: 'Flotte: Formation halten',
-  fleetAttack: 'Flotte: Feuer frei / Angreifen',
-  fleetRally: 'Flotte: Sammeln / Rückzug',
   crewFire: 'Crew: Kanonen (F1)',
   crewRepair: 'Crew: Lecks (F2)',
   crewBail: 'Crew: Eimerkette (F3)',
@@ -150,9 +146,6 @@ export const DEFAULT_KEYS: Record<ActionId, string[]> = {
   item4: ['Digit4'],
   repair: ['KeyG'],
   // Flottenbefehle auf See: 6, 7, Z (4.9: 1 – 5 gehören auch am Steuer den Formen)
-  fleetHold: ['Digit6'],
-  fleetAttack: ['Digit7'],
-  fleetRally: ['KeyZ'],
   // 5.0a: Crew-Befehle auf See (eigene Tasten, kein Konflikt mit 1 – 9 und den Munitionstasten); G gehalten öffnet das Befehlsrad
   crewFire: ['F1'],
   crewRepair: ['F2'],
@@ -223,9 +216,6 @@ export const DEFAULT_PAD: Record<ActionId, number[]> = {
   item3: [],
   item4: [],
   repair: [],
-  fleetHold: [],
-  fleetAttack: [],
-  fleetRally: [],
   crewFire: [],
   crewRepair: [],
   crewBail: [],
@@ -237,11 +227,11 @@ export const DEFAULT_PAD: Record<ActionId, number[]> = {
 /**
  * Gamepad-Kombinationen für die Flottenbefehle: Haltetaste R3 (Stick-Druck rechts, Standard-Layout 11) plus Steuerkreuz. Alle Tasten des Controllers sind
  * schon belegt; auf See tut R3 allein nichts, und solange R3 gehalten wird, steuert das Kreuz nicht (die Kombination gehört dem Befehl).
- * Links = Formation halten, oben = Feuer frei, rechts = Sammeln. Zu Fuß (4.6B): R3 + ▼ = Sturm-Erwachen / Ultimate, R3 + Y = Aura wechseln
+ * 5.0b: die Flottenbefehle liegen im äußeren Ring des Befehlsrads (G halten), nicht mehr auf eigenen Tasten. Zu Fuß (4.6B): R3 + ▼ = Sturm-Erwachen / Ultimate, R3 + Y = Aura wechseln
  * (R3 allein erfasst zu Fuß weiter ein Ziel). Geistes-Faji: R3 + RT / L3 / B / X.
  */
 export const PAD_CHORD_MOD = 11;
-export const PAD_CHORDS: Partial<Record<ActionId, number>> = { fleetHold: 14, fleetAttack: 12, fleetRally: 15, awaken: 13, aura: 3, geist1: 7, geist2: 10, geist3: 1, geist4: 2 };
+export const PAD_CHORDS: Partial<Record<ActionId, number>> = { awaken: 13, aura: 3, geist1: 7, geist2: 10, geist3: 1, geist4: 2 };
 const CHORD_BUTTONS = Object.values(PAD_CHORDS) as number[];
 /** Gehört die Taste zu einer Kombination (und wird bei gehaltener Haltetaste nicht als einzelne Taste gewertet)? */
 export const isChordButton = (i: number): boolean => CHORD_BUTTONS.includes(i);
@@ -257,7 +247,7 @@ export function padActionDown(a: ActionId, buttons: ArrayLike<boolean | undefine
 }
 
 /** Anzeige der Kombination am Gamepad, z. B. „R3 + ◀“ */
-export const PAD_CHORD_LABEL: Partial<Record<ActionId, string>> = { fleetHold: 'R3 + ◀', fleetAttack: 'R3 + ▲', fleetRally: 'R3 + ▶', awaken: 'R3 + ▼', aura: 'R3 + Y', geist1: 'R3 + RT', geist2: 'R3 + L3', geist3: 'R3 + B', geist4: 'R3 + X' };
+export const PAD_CHORD_LABEL: Partial<Record<ActionId, string>> = { awaken: 'R3 + ▼', aura: 'R3 + Y', geist1: 'R3 + RT', geist2: 'R3 + L3', geist3: 'R3 + B', geist4: 'R3 + X' };
 
 /** Aktionen, die im Menü nicht umbelegt werden dürfen (Escape bleibt immer Pause/Zurück). */
 export const FIXED_CODES = ['Escape'];
@@ -291,7 +281,6 @@ export const ACTION_GROUPS: { id: string; label: string; actions: ActionId[] }[]
   { id: 'forms', label: 'Formen des Klassenbaums', actions: ['art1', 'art2', 'art3', 'art4', 'art5', 'art6', 'art7', 'art8', 'art9', 'art10', 'formPage'] },
   { id: 'geist', label: 'Geistes-Faji', actions: ['geist1', 'geist2', 'geist3', 'geist4', 'helmGeist1', 'helmGeist2', 'helmGeist3', 'helmGeist4'] },
   { id: 'sea', label: 'See', actions: ['fireLeft', 'fireRight', 'repair'] },
-  { id: 'fleet', label: 'Flottenbefehle (See)', actions: ['fleetHold', 'fleetAttack', 'fleetRally'] },
   { id: 'crew', label: 'Crew-Stationen (See: kurz +1, halten = alle, Umschalt −1)', actions: ['crewFire', 'crewRepair', 'crewBail', 'crewSails', 'crewBoard'] },
   { id: 'quick', label: 'Schnellleiste', actions: ['potion', 'item1', 'item2', 'item3', 'item4'] },
   { id: 'menus', label: 'Menüs', actions: ['map', 'talents', 'skills', 'quests', 'inventory', 'pause'] },

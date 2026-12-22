@@ -10,13 +10,14 @@ import { AMMO_UNLOCK, cleanEconomy } from '../../data/economy';
 import { TIER_DEFS } from '../../data/balanceConfig';
 import { rankIndex } from '../../data/ranks';
 import { cleanEvolution, legacyUpToEvo } from '../../data/shipEvolution';
-import { cleanFleet, emptyFleet, fleetSlots } from '../../data/playerFleet';
 import { cleanWorldEvents } from '../../world/worldEventDirector';
 import { chartOnLoad } from '../../world/mapDiscovery';
 import { SHIP_UPGRADE_MAX } from '../../data/ships';
 import { convertLegacy10, isLegacy10, lookFromLegacy, skillsFromLegacy } from './legacy';
 import { createSave, defaultProgress, defaultShip, SAVE_VERSION, type SaveData } from './types';
-import { cleanFleet5, cleanRoster, emptyFleet5, starterRoster } from '../../crew/crewRules';
+import { cleanRoster, starterRoster } from '../../crew/crewRules';
+import { cleanArmada, emptyArmada } from '../../fleet/fleetRules';
+import { ARMADA_MAX, NAME_IDEAS } from '../../fleet/fleetData';
 import { countOr, isRecord } from '../sanitize';
 import { migrateWorldTo21 } from './worldMigration';
 import { cleanTalents, mergeFajiPoints, milestonesEarned, poolTotal, techSpentOf } from '../talentRules';
@@ -150,7 +151,7 @@ export const MIGRATIONS: Record<number, Migration> = {
   },
   // 18: Spieler-Flotte (data/playerFleet.ts). Die Begleitschiffe, die bisher ab Rang 5 und 8 von selbst erschienen, waren nie gespeichert; die Flotte beginnt
   // leer, die Plätze (ab Rang 4) füllt der Spieler mit besessenen Schiffen.
-  17: (d) => ({ ...d, version: 18, fleet: emptyFleet() }),
+  17: (d) => ({ ...d, version: 18, fleet: { ships: [], order: 'hold' } }),
   // 19: das lebendige Meer (Phase 4.3C): Welt-Ereignisse, Konvois und Wetterzellen beginnen beim nächsten Spielstart neu; dazu (Phase 4.3D) die Weltkarte:
   // bereits besuchte oder eroberte Inseln gelten als entdeckt (world/mapDiscovery.ts `legacyDiscovered`)
   18: (d) => ({ ...d, version: 19, world: { ...(d.world ?? {}), seaEvents: null, chart: chartOnLoad(undefined, d.progress) } }),
@@ -235,9 +236,37 @@ export const MIGRATIONS: Record<number, Migration> = {
     const tier = isRecord(d.ship) && typeof d.ship.tier === 'number' ? d.ship.tier : 0;
     const created = isRecord(d.meta) && typeof d.meta.created === 'number' ? d.meta.created : 1;
     const t = isRecord(d.meta) && typeof d.meta.playTime === 'number' ? d.meta.playTime : 0;
-    return { ...d, version: 29, roster: starterRoster((Math.floor(created) % 2147483647) | 1, tier, t), fleet5: emptyFleet5() };
+    return { ...d, version: 29, roster: starterRoster((Math.floor(created) % 2147483647) | 1, tier, t) };
   },
+  // 30: Etappe 5.0b – EINE Flotten-Datenquelle. Begleitschiffe der Flotte aus 4.3.1 werden Flottenschiffe der Armada (Klasse, Ausbau, Rumpf, im Dock,
+  // ohne Kapitän); ihre Klassen verlassen die Liste der besessenen Flaggschiff-Klassen. Die alte `fleet` und der leere Platzhalter `fleet5` fallen weg.
+  29: (d) => armadaFromLegacy(d),
 };
+
+/** 29 → 30: alte Flotte (4.3.1) in die Armada umwandeln */
+function armadaFromLegacy(d: Record<string, any>): Record<string, any> {
+  const a = emptyArmada();
+  const ship = isRecord(d.ship) ? { ...d.ship } : null;
+  const flag = ship && typeof ship.tier === 'number' ? ship.tier : 0;
+  const recs = isRecord(d.fleet) && Array.isArray(d.fleet.ships) ? d.fleet.ships : [];
+  const moved = new Set<number>();
+  for (const r of recs) {
+    if (!isRecord(r) || typeof r.shipClass !== 'number' || a.ships.length >= ARMADA_MAX) continue;
+    const cls = Math.max(0, Math.min(6, Math.floor(r.shipClass)));
+    if (cls === flag || moved.has(cls)) continue;
+    moved.add(cls);
+    a.ships.push({
+      uid: `f${(a.seq++).toString(36)}`, name: NAME_IDEAS[a.ships.length % NAME_IDEAS.length], cls, evo: cleanEvolution(r.evo),
+      hp: typeof r.hp === 'number' && Number.isFinite(r.hp) ? Math.max(0.05, Math.min(1, r.hp)) : 1, status: 'dock', slot: -1,
+    });
+  }
+  if (ship && Array.isArray(ship.owned) && moved.size) ship.owned = ship.owned.filter((c: unknown) => c === flag || !moved.has(c as number));
+  const out: Record<string, any> = { ...d, version: 30, armada: a };
+  if (ship) out.ship = ship;
+  delete out.fleet;
+  delete out.fleet5;
+  return out;
+}
 
 /** Siege je Kaiser aus `world.kaiser` */
 function kaiserWinsOf(world: unknown): Record<string, number> {
@@ -305,17 +334,19 @@ export function migrateSave(raw: unknown, gameVersion: string): MigrationResult 
   const rawAllegiance = isRecord(data.progress) ? data.progress.allegiance : undefined;
   // 5.0a: die Crew nur aus dem Stand selbst (die Standardwerte tragen eine neue Startbesetzung)
   const rawRoster = data.roster;
-  const rawFleet5 = data.fleet5;
+  // 5.0b: die Armada ebenso nur aus dem Stand selbst
+  const rawArmada = data.armada;
   const filled = fillDefaults(data, defaults) as SaveData;
   filled.progress.instance = cleanInstance(rawInstance);
   filled.roster = cleanRoster(rawRoster, typeof filled.ship.tier === 'number' ? filled.ship.tier : 0, filled.meta.playTime, (Math.floor(filled.meta.created) % 2147483647) | 1);
-  filled.fleet5 = cleanFleet5(rawFleet5);
+  filled.armada = cleanArmada(rawArmada, filled.roster, Date.now());
+  delete (filled as unknown as Record<string, unknown>).fleet;
+  delete (filled as unknown as Record<string, unknown>).fleet5;
   filled.progress.allegiance = cleanAllegiance(rawAllegiance);
   // 4.7E: Live-Kriegs-Quests säubern (fremd oder kaputt: leer)
   filled.world.warQuests = filled.world.warQuests ? cleanWarQuests(filled.world.warQuests) : null;
   if (filled.player.faction !== 'pirat' && filled.player.faction !== 'marine') filled.player.faction = 'pirat';
   filled.player.look = sanitizeLook({ ...filled.player.look, gender }, filled.player.faction);
-  // Flotte: nur besessene Klassen außer dem Flaggschiff, Werte begrenzt, Ausbaustufen aus `ship.evo`, nie mehr aktive Schiffe als Plätze
   // Lebendiges Meer: fremde oder kaputte Daten fallen weg (dann beginnt es neu)
   filled.world.seaEvents = cleanWorldEvents(filled.world.seaEvents);
   // Weltkarte: gespeicherte Entdeckungen säubern; was der Stand schon weiß (besucht, erobert), gilt immer als entdeckt – auch bei frühen Ständen der Version 19
@@ -333,7 +364,6 @@ export function migrateSave(raw: unknown, gameVersion: string): MigrationResult 
   if (adminCos) filled.progress.adminCosmetics = adminCos; else delete filled.progress.adminCosmetics;
   filled.ship.cosmetics = cleanCosmetics(filled.ship.cosmetics);
   cleanCosmetics(effectiveCosmetics(filled.ship.cosmetics, adminCos), filled.ship.look);
-  filled.fleet = cleanFleet(filled.fleet, { owned: filled.ship.owned ?? [], flagship: filled.ship.tier, evo: filled.ship.evo ?? {}, look: filled.ship.look, slots: fleetSlots(rankIndex(filled.player.fame)) });
   // Talente (4.6E): säubern, Siegel und Kaiser-Stand ergänzen; Stufe 101 nur mit vollzogenem Aufstieg, sonst höchstens 100
   const lvl = Math.max(1, Math.min(TALENT.ascendedLevel, Math.floor(Number.isFinite(filled.player.level) ? filled.player.level : 1)));
   // 4.6H: Faji-Techniken (früher Taste K) säubern: nur bekannte, Ränge begrenzt, F-Plätze nur mit gelernten Techniken

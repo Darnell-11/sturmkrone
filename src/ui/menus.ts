@@ -20,15 +20,18 @@ const COSMETIC_GLYPH: Record<FigureheadCosmeticId, GlyphKind> = {
   leviathan_skull: 'fig_skull', obsidian_phoenix: 'fig_griffin', crowned_reaper: 'fig_skull',
 };
 import { FLAGS, FLAG_DESC, HULL_COLORS, SAIL_COLORS, SHIP_CLASSES, STRIPE_COLORS, type ShipLook } from '../data/ships';
-import { BRANCH_FIELD, BRANCH_LABEL, EVO_BRANCHES, EVO_MAX, evoEffectText, shipEvolutionTier, tierOf, type EvoBranch, type ShipEvolution } from '../data/shipEvolution';
+import { BRANCH_FIELD, BRANCH_LABEL, EVO_BRANCHES, EVO_MAX, evoEffectText, shipEvolutionTier, type EvoBranch } from '../data/shipEvolution';
 import { ADMIN_EVO_PRESETS, ADMIN_SHIP_CLASSES, evoLabel, withBranch } from '../data/adminCosmetics';
-import { FLEET_ORDERS, activeCount, type FleetOrder } from '../data/playerFleet';
 import { parsePick, pickId, samePick, type YardInfo, type YardPick } from '../data/yardPreview';
 import type { YardView } from '../world/seaWorld';
 import { EVO_UPKEEP_MAX } from '../data/balanceConfig';
 import { esc } from './dom';
-import { crewTableHtml, skipSealReveal, startSealReveal, tavernHtml, type CrewScreenCtx, type CrewTab } from './crewScreens';
-import { boardingHtml } from './boardingScreen';
+import { crewTableHtml, skipSealReveal, startSealReveal, tavernHtml, type CrewScreenCtx, type CrewTab, type TavernTab } from './crewScreens';
+import { harborHtml, type HarborTab } from './harborScreens';
+import { NAME_IDEAS, isFormation, isRoute, isStance } from '../fleet/fleetData';
+import { armadaHtml, startArmadaClock, type ArmadaSub } from './armadaScreens';
+import { brassClick } from '../fleet/fleetSound';
+import { boardingHtml, startCountUp } from './boardingScreen';
 import type { BoardReport } from '../crew/boardPrize';
 import { OFFICER_DEFS } from '../crew/crewOfficers';
 import { CREW_ECON } from '../crew/crewData';
@@ -82,7 +85,6 @@ import { OCCUPATION } from '../raid/occupation';
 
 type Handler = (id: string, el: HTMLElement) => void;
 /** 5.0a: die alte Begleitflotte ruht bis Etappe 5.0b (Werft-Reiter „Flotte“ zeigt einen Hinweis) */
-const FLEET_RESTING = true;
 
 /** Eine Begegnung auf See (4.5C) für `Menus.showEncounter`: Kopf, Erzähltext, Auswahl */
 export interface EncounterView {
@@ -102,6 +104,9 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 /** Alle Menübildschirme: Titel, Spielstände, Neues Spiel, Einstellungen, Pause. */
 const GPU_HINT_TEXT = `Dein Browser benutzt gerade <b>nicht deine Grafikkarte</b> – darum läuft das Spiel nur auf der niedrigsten Stufe. So schaltest du sie ein: <b>Chrome/Edge:</b> Einstellungen → System → „Grafikbeschleunigung verwenden, wenn verfügbar“ einschalten. <b>Firefox:</b> Einstellungen → Allgemein → Leistung → „Hardwarebeschleunigung verwenden, wenn verfügbar“. Danach den Browser ganz schließen und neu öffnen.`;
 const GPU_HINT = `<p class="warn">${GPU_HINT_TEXT}</p>`;
+
+/** 5.0b: alles, was in den Nautik-Fenstern als Messing-Knopf klickt */
+const BRASS_PRESS = '.nx-btn, .nx-tab, .nx-sub, .tv-wish, .tv-ware, .st-slot, .nx-pickship, .nx-route, .nx-shipcard, .bd-heal, .sr-bar button';
 
 export class Menus {
   private screen: HTMLElement;
@@ -138,7 +143,8 @@ export class Menus {
     this.card.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-a]');
       if (!el || (el as HTMLButtonElement).disabled) return;
-      audio.play(el.dataset.a === 'back' || el.dataset.a === 'bye' ? 'uiBack' : 'ui');
+      // 5.0b: in den Nautik-Fenstern klickt das Messing schon beim Drücken (unten), der Standard-Ton nur noch bei Tastatur und Gamepad
+      if (!this.card.classList.contains('crew-desk') || e.detail === 0) audio.play(el.dataset.a === 'back' || el.dataset.a === 'bye' ? 'uiBack' : 'ui');
       this.run(this.handlers[el.dataset.a!], el.dataset.id ?? '', el);
     });
     // Werft: Maus darüber oder Fokus (Tastatur, Gamepad) zeigt die Stufe oder Klasse sofort in der 3D-Szene, beim Verlassen kehrt die Vorschau zur Wahl zurück
@@ -156,6 +162,12 @@ export class Menus {
       if (!this.yardOpen) return;
       const el = pickAt(e.target);
       if (el) this.queuePreview(parsePick(el.dataset.pv!));
+    });
+    // 5.0b: Messing-Klick (WebAudio, prozedural) beim Drücken jedes Knopfs der Taverne, des Kartentischs, des Hafenmeisters und der Enter-Übersicht
+    this.card.addEventListener('pointerdown', (e) => {
+      if (!this.card.classList.contains('crew-desk') || e.button > 0) return;
+      const el = (e.target as HTMLElement).closest<HTMLElement>(BRASS_PRESS);
+      if (el && !(el as HTMLButtonElement).disabled) brassClick(el.classList.contains('primary') ? 0.075 : 0.055);
     });
     this.card.addEventListener('input', (e) => {
       const el = e.target as HTMLInputElement;
@@ -476,6 +488,7 @@ export class Menus {
         <button class="secondary" data-a="talents">Talente &amp; Kampfkünste</button>
         <button class="secondary" data-a="admin">Schiffe &amp; Kosmetik (Admin)</button>
         <button class="secondary" data-a="crewAdmin">Crew &amp; Gacha (Admin)</button>
+        <button class="secondary" data-a="fleetAdmin">Flotte, Gacha &amp; UI (Admin)</button>
         <button class="secondary" data-a="rank">Rangliste der Legenden</button>
         <button class="secondary" data-a="rep">Ruf &amp; Ehre</button>
         <button class="secondary" data-a="loot">Talismane &amp; Erfolge</button>
@@ -495,6 +508,7 @@ export class Menus {
         talents: () => this.showTalents(() => this.showPause()),
         admin: () => this.showAdmin(() => this.showPause()),
         crewAdmin: () => this.showCrewAdmin(() => this.showPause()),
+        fleetAdmin: () => this.showFleetAdmin(() => this.showPause()),
         rank: () => this.showRanking(() => this.showPause()),
         rep: () => this.showReputation(() => this.showPause()),
         loot: () => this.showLoot(() => this.showPause()),
@@ -632,6 +646,51 @@ export class Menus {
     );
   }
 
+  /** 5.0b: Admin „Flotte, Gacha & UI“ – Vorräte, Mythische Zeremonie, Test-Armada, Expeditionen abschließen, Mehrspieler-Simulator (4 − N), Enter-Übersicht */
+  showFleetAdmin(back: () => void, msg = '') {
+    const g = this.game;
+    const v = g.fleetAdminView();
+    if (!v) return;
+    const re = (m = '') => this.keep(() => { this.showFleetAdmin(back, m); });
+    const me = () => this.showFleetAdmin(back);
+    const sim = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<button data-a="sim" data-id="${n}" aria-pressed="${v.sim === n}">${n ? n : 'echt'}</button>`).join('');
+    this.open(
+      `<h2 class="fell">Flotte, Gacha &amp; UI (Admin)</h2>
+      ${goldLine(g.playerGold, msg)}
+      <p class="small soft">Werkzeug zum Ausprobieren: alles wirkt sofort auf deinen Spielstand. Der Mehrspieler-Simulator gilt nur für diese Sitzung.</p>
+      <p class="small">Hartholz <b>${fmtInt(v.wood)}</b> · Kaperbriefe <b>${fmtInt(v.letters)}</b> · Armada <b>${v.ships}</b> Schiffe (${v.atSea} auf See) · Expeditionen <b>${v.running}</b> · Logbücher <b>${v.logs}</b></p>
+      <h3>Vorräte</h3>
+      <div class="row"><button class="secondary" data-a="riches">+250 000 Gold, +500 Holz &amp; +50 Kaperbriefe</button></div>
+      <h3>Taverne</h3>
+      <div class="row"><button class="secondary" data-a="mythic">Test: Mythische Gacha-Zeremonie sofort auslösen (inkl. Siegel-Durchbruch)</button></div>
+      <h3>Armada</h3>
+      <div class="row">
+        <button class="secondary" data-a="armada">Test-Armada spawnen (1× Schaluppe 1/1/1, 1× Fregatte 3/3/3, 1× Leviathan 5/5/5 + Kapitäne &amp; Matrosen)</button>
+        <button class="secondary" data-a="finish">Alle laufenden Expeditionen sofort abschließen</button>
+      </div>
+      <h3>Multiplayer-Schiffs-Simulator (1–8 Spielerschiffe → 4−N Formel) <span class="soft small">(jetzt ${v.players} Spielerschiff${v.players === 1 ? '' : 'e'} → ${v.cap} KI-Begleiter)</span></h3>
+      <div class="opt"><span class="label">Spielerschiffe</span><div class="chips" role="group" aria-label="Spielerschiffe">${sim}</div></div>
+      <h3>Entern</h3>
+      <div class="row"><button class="secondary" data-a="boardTest">Test: Enter-Übersicht öffnen (mit Loot &amp; verwundeter Crew)</button></div>
+      <div class="row"><button class="secondary" data-a="tavern">Taverne öffnen</button><button class="secondary" data-a="table">Kartentisch öffnen</button><button class="secondary" data-a="harbor">Hafenmeister öffnen</button></div>
+      <button class="primary" data-a="back">Zurück</button>`,
+      {
+        riches: () => re(g.adminFleet('riches')),
+        mythic: () => g.adminMythicCeremony(me),
+        armada: () => re(g.adminFleet('armada')),
+        finish: () => re(g.adminFleet('finish')),
+        sim: (id) => re(g.adminFleet('sim', +id)),
+        boardTest: () => g.adminBoardingTest(me),
+        tavern: () => this.showTavern(me),
+        table: () => this.showCrewTable('flotte', me),
+        harbor: () => g.openHarborMaster('buy', me),
+        back,
+      },
+      back,
+      { wide: true },
+    );
+  }
+
   // ---------- Kaper-Übersicht nach dem Entern (5.0a-3) ----------
 
   /** „Schiff geentert!“: Beute, Zustand der Crew, Heilen einzeln oder gesammelt; „Weiter“ oder Esc schließt */
@@ -653,6 +712,7 @@ export class Menus {
       back,
       { wide: true, cls: 'crew-desk boarding' },
     );
+    if (!msg) startCountUp(this.card);
   }
 
   // ---------- Beute nach dem Sieg ----------
@@ -1335,8 +1395,7 @@ export class Menus {
 
   /** Reiter oben in Werft und Flotte: wechselt zwischen beiden Ansichten (gleiches Fenster, das Schiff bleibt im Bild) */
   private yardTabs(active: 'yard' | 'fleet' | 'deco'): string {
-    const f = this.game.saveData?.fleet;
-    const n = f ? activeCount(f) : 0;
+    const n = this.game.saveData?.armada?.ships.length ?? 0;
     // 4.9.8c-6: dritter Reiter „Deko & Galionsfigur“ (Endgame-Kosmetik)
     return `<div class="tabs yard-tabs" role="group" aria-label="Werft, Flotte und Deko"><button data-a="tab" data-id="yard" aria-pressed="${active === 'yard'}">Werft</button><button data-a="tab" data-id="fleet" aria-pressed="${active === 'fleet'}">Flotte${n ? ` <b class="pip ok">${n}</b>` : ''}</button><button data-a="tab" data-id="deco" aria-pressed="${active === 'deco'}">Deko &amp; Galionsfigur</button></div>`;
   }
@@ -1446,18 +1505,23 @@ export class Menus {
   }
 
   /** Taverne Ankerglück: Rekrutierungstisch (zwei Rufe mit sichtbarer Pity), Matrosen-Tafel, Kaper-Münzen-Laden; Siegel-Enthüllung nach jedem Zug */
+  /** 5.0b: Reiter der Taverne */
+  private tvTab: TavernTab = 'ruf';
+
   showTavern(back: () => void, msg = '', reveal: PullResult[] | null = null) {
     const g = this.game;
     const ctx0 = this.crewCtx();
     if (!ctx0) { back(); return; }
+    // 5.0b: die Kamera rückt an den Rekrutierungstisch (Wirt vor der Figur), beim Verlassen zurück
+    if (!this.tavernHere) g.world.tavernFocus(true);
     this.tavernHere = true;
     const ctx = { ...ctx0, harbor: true };
-    const leave = () => { this.tavernHere = false; back(); };
+    const leave = () => { this.tavernHere = false; g.world.tavernFocus(false); back(); };
     const re = (m = '', rv: PullResult[] | null = null) => (rv ? this.showTavern(back, m, rv) : this.keep(() => this.showTavern(back, m)));
     const c = g.crewCmd;
     if (!this.crewWish) this.crewWish = OFFICER_DEFS.find((d) => d.rarity === 'legendaer')?.id ?? '';
     this.open(
-      tavernHtml(ctx, msg, reveal, this.crewWish),
+      tavernHtml(ctx, msg, reveal, this.crewWish, reveal ? 'ruf' : this.tvTab),
       {
         ...this.crewActs(re),
         pull: (id) => {
@@ -1474,9 +1538,11 @@ export class Menus {
           re(r.trinket ? `Aus der Truhe: ${r.trinket.name}.` : r.officer ? `${OFFICER_DEFS.find((d) => d.id === r.officer)?.name ?? 'Ein Legendärer'} schließt sich dir an.` : 'Gekauft.');
         },
         wish: (v) => { this.crewWish = v; },
+        wishM: (id) => { if (c.setWish(id)) g.persist(); re(); },
+        tvTab: (id) => { this.tvTab = id === 'musterung' || id === 'kontor' ? id : 'ruf'; this.showTavern(back); },
         skip: () => skipSealReveal(this.card),
         revealDone: () => re(),
-        table: () => this.showCrewTable('stab', () => this.showTavern(back)),
+        table: () => { this.tavernHere = false; g.world.tavernFocus(false); this.showCrewTable('stab', () => this.showTavern(back)); },
         back: leave,
       },
       leave,
@@ -1486,113 +1552,120 @@ export class Menus {
   }
 
   /** Kartentisch der Kajüte (im Hafen auch über das Hafenmenü): Offiziers-Stab, Mannschaft & Moral, Flotte & Raids */
+  /** 5.0b: gewählter Posten in der Schiffsübersicht des Kartentischs */
+  private postSel: number | null = null;
+  /** 5.0b: Unter-Reiter und Auswahl im Reiter „Flotte & Raids“ */
+  private fx = { sub: 'armada' as ArmadaSub, sel: null as string | null };
+
   showCrewTable(tab: CrewTab, back: () => void, msg = '') {
     const g = this.game;
-    const ctx = this.crewCtx();
-    if (!ctx) { back(); return; }
-    const c = g.crewCmd;
+    const ctx0 = this.crewCtx();
+    if (!ctx0) { back(); return; }
+    const c = g.crewCmd, f = g.fleetCmd;
+    if (tab === 'flotte') { f.checkNow(); f.pullState(); }
+    const cards = f.cards();
+    const ctx: CrewScreenCtx = {
+      ...ctx0, postSel: this.postSel,
+      armadaShips: cards.length, armadaRepair: cards.filter((x) => !x.locked).reduce((n, x) => n + x.repair, 0),
+      ...(tab === 'flotte' ? { armada: armadaHtml({ fleet: f, sel: this.fx.sel, now: Date.now() }, this.fx.sub) } : {}),
+    };
     const re = (m = '') => this.keep(() => this.showCrewTable(tab, back, m));
+    // 5.0b: Ein-Klick-Versorgung – heilen (wenn nötig) und alle Verträge verlängern; die Armada repariert dazu ihre Schiffe
+    const supply = (armada: boolean) => {
+      const out: string[] = [];
+      if (c.healQuote('all').n) { const h = c.healGroup('all'); out.push(typeof h === 'string' ? h : `${h} verbunden`); }
+      if (c.costs().renew > 0) { const n = c.renewAll(); out.push(typeof n === 'string' ? n : `${n} Verträge verlängert`); }
+      if (armada) { const m = f.repairAll(); if (m) out.push(m); }
+      g.persist();
+      re(out.join(' · ') || 'Alles bestens versorgt.');
+    };
+    const assign = (uid: string, post: number) => { const ok = c.post(post, uid); if (ok) { g.persist(); this.postSel = null; } re(ok ? '' : 'Dieser Posten lässt sich so nicht besetzen.'); };
+    const id2 = (el: HTMLElement) => el.dataset.id ?? '';
     this.open(
       crewTableHtml(ctx, tab, msg),
       {
         ...this.crewActs(re),
         tab: (id) => this.showCrewTable(id as CrewTab, back),
+        fxSub: (id) => { this.fx.sub = id === 'exp' || id === 'raids' ? id : 'armada'; this.showCrewTable('flotte', back); },
+        fxForm: (id) => re(isFormation(id) ? f.setFormation(id) : ''),
+        fxStance: (id) => re(isStance(id) ? f.setStance(id) : ''),
+        fxCap: (v, el) => re(f.captain(id2(el), v || null)),
+        fxSlot: (v, el) => re(f.escort(id2(el), +v)),
+        fxCrew: (id) => re(f.crew(id)),
+        fxRepairAll: () => re(f.repairAll()),
+        fxRenew: () => re(f.renewAll()),
+        fxSel: (id) => { this.fx.sel = id; re(); },
+        fxSend: (id) => { const [uid, route] = id.split(':'); re(isRoute(route) ? f.send(uid, route) : ''); },
+        fxCancel: (id) => re(f.cancel(id)),
+        fxCollect: (id) => re(f.collect(id)),
         post: (v, el) => { const ok = c.post(+(el.dataset.id ?? 0), v || null); if (ok) g.persist(); re(ok ? '' : 'Dieser Posten lässt sich so nicht besetzen.'); },
         equip: (v, el) => { const [uid, i] = (el.dataset.id ?? ':0').split(':'); const ok = c.equip(uid, +i, v || null); if (ok) g.persist(); re(ok ? '' : 'Das passt nicht in diesen Platz.'); },
+        stSlot: (id) => { const i = +id; this.postSel = this.postSel === i ? null : i; re(); },
+        stAssign: (uid) => { if (this.postSel !== null) assign(uid, this.postSel); },
+        stClear: (id) => { const ok = c.post(+id, null); if (ok) g.persist(); this.postSel = null; re(); },
+        supplyFlag: () => supply(false),
+        supplyArmada: () => supply(true),
         tavern: () => this.showTavern(() => this.showCrewTable(tab, back)),
+        back: () => { this.postSel = null; back(); },
+      },
+      () => { this.postSel = null; back(); },
+      { wide: true, cls: 'crew-desk table' },
+    );
+    if (tab === 'stab') wireDrag(this.card, assign);
+    if (tab === 'flotte' && this.fx.sub === 'exp') startArmadaClock(this.card, () => { f.checkNow(); re(); });
+  }
+
+  /** 5.0b: Zustand des Hafenmeister-Fensters (gewähltes Schiff, Taufname, offene Verkaufsfrage) */
+  private hm = { sel: null as string | null, name: '', sellAsk: null as string | null };
+
+  /** Hafenmeister im Stand am Hauptsteg: „Flottenschiff kaufen“ und „Werft, Ausbau & Klassen-Aufstieg“ (`ui/harborScreens.ts`) */
+  showHarborMaster(tab: HarborTab, back: () => void, msg = '') {
+    const g = this.game, f = g.fleetCmd;
+    const a = g.saveData?.armada;
+    if (!g.saveData) { back(); return; }
+    const re = (m = '', t: HarborTab = tab) => this.keep(() => this.showHarborMaster(t, back, m));
+    const say = (m: string) => { this.hm.sellAsk = null; re(m); };
+    this.open(
+      harborHtml({ fleet: f, sel: this.hm.sel, name: this.hm.name, sellAsk: this.hm.sellAsk, msg }, tab),
+      {
+        hmTab: (id) => { this.hm.sellAsk = null; this.showHarborMaster(id === 'werft' ? 'werft' : 'buy', back); },
+        hmName: (v) => { this.hm.name = v; },
+        hmDice: () => {
+          const used = new Set((a?.ships ?? []).map((x) => x.name));
+          const free = NAME_IDEAS.filter((n) => !used.has(n));
+          const pool = free.length ? free : NAME_IDEAS;
+          this.hm.name = pool[Math.floor(Math.random() * pool.length)];
+          re();
+        },
+        hmBuy: () => {
+          const n0 = a?.ships.length ?? 0;
+          const m = f.buy(this.hm.name);
+          const bought = (g.saveData?.armada?.ships.length ?? 0) > n0;
+          if (bought) { this.hm.name = ''; this.hm.sel = g.saveData?.armada?.ships.at(-1)?.uid ?? null; }
+          say(m);
+        },
+        hmSel: (id) => { this.hm.sel = id; this.hm.sellAsk = null; re(); },
+        hmRepair: (id) => say(f.repair(id)),
+        hmRepairAll: () => say(f.repairAll()),
+        hmUp: (id) => { const [uid, br] = id.split(':'); say(f.upgrade(uid, br as EvoBranch)); },
+        hmPromote: (id) => say(f.promote(id)),
+        hmSwap: (id) => { const m = f.swap(id); this.hm.sel = 'flag'; say(m); },
+        hmSell: (id) => { this.hm.sellAsk = id; re(); },
+        hmSellNo: () => say(''),
+        hmSellYes: (id) => { const m = f.sell(id); this.hm.sel = null; say(m); },
+        hmYard: () => this.showShipyard('', () => this.showHarborMaster('werft', back)),
+        hmTable: () => this.showCrewTable('flotte', () => this.showHarborMaster(tab, back)),
         back,
       },
       back,
-      { wide: true, cls: 'crew-desk table' },
+      { wide: true, cls: 'crew-desk harbor' },
     );
   }
 
-  showFleet(msg = '', back: () => void = () => this.showPause()) {
-    const g = this.game;
-    if (!g.saveData) return;
-    // 5.0a: die alte Begleitflotte ruht; die eigene Flotte kommt mit Etappe 5.0b (Stand und Ausbaustufen bleiben im Spielstand)
-    if (FLEET_RESTING) {
-      this.yardSel = null;
-      this.open(
-        `<h2 class="fell">Flotte</h2>
-        ${this.yardTabs('fleet')}
-        <p class="note">Die Begleitflotte ruht. Mit Etappe 5.0b kommt deine eigene Flotte ab der Schaluppe – mit Expeditionen; Insel-Überfälle und Groß-Raids folgen in 5.0c. Deine bisherigen Schiffe und Ausbaustufen bleiben erhalten.</p>
-        <p class="small soft">Bis dahin: deine Crew aus Offizieren und Matrosen stellst du in der Taverne und am Kartentisch zusammen.</p>
-        <button class="primary" data-a="back" data-focus>Zurück</button>`,
-        { tab: (id) => this.yardTab(id, back), back },
-        back,
-        { wide: true, yard: true, cls: 'fleet' },
-      );
-      void msg;
-      return;
-    }
-    const v = g.fleetView();
-    const rerender = (m = '') => this.keep(() => { this.showFleet(m, back); });
+  /** 5.0b: der Reiter „Flotte“ der Werft führt zum Hafenmeister (Kauf, Werft, Aufstieg, Tausch der eigenen Armada) */
+  showFleet(_msg = '', back: () => void = () => this.showPause()) {
     this.yardSel = null;
-    const evoLine = (e: ShipEvolution) => EVO_BRANCHES.map((b) => `${BRANCH_LABEL[b].icon} ${BRANCH_LABEL[b].n} ${ROMAN[tierOf(e, b) - 1]}`).join(' · ');
-    const slotChips = v.unlocks.map((u) => {
-      const used = u.slot <= v.used;
-      return `<span class="fleet-slot ${u.open ? (used ? 'used' : 'free') : 'locked'}">Platz ${u.slot}: ${u.open ? (used ? 'belegt' : 'frei') : `ab Rang „${esc(u.rankName)}“`}</span>`;
-    }).join('');
-    const orders = FLEET_ORDERS.map((o) => `<button data-a="order" data-id="${o.id}" aria-pressed="${v.order === o.id}" title="${esc(o.desc)}">${esc(o.label)}</button>`).join('');
-    const rows = v.rows.map((r) => {
-      const up = Math.round(r.upkeep.daily);
-      const status = r.status === 'active' ? 'Im Einsatz' : r.status === 'docked' ? 'Eingemottet' : 'Nicht in der Flotte';
-      const hurt = r.status !== 'free' && (r.hp < 0.995 || r.sailHp < 0.995);
-      const main = r.status === 'active'
-        ? `<button class="mini" data-a="dock" data-id="${r.id}">Einmotten</button>`
-        : r.status === 'docked'
-          ? `<button class="mini gilt" data-a="activate" data-id="${r.id}" ${v.free ? '' : 'disabled'}>Aktivieren (+${fmtInt(up)} Gold/Tag)</button>`
-          : `<button class="mini gilt" data-a="assign" data-id="${r.shipClass}" ${v.free ? '' : 'disabled'}>Einsetzen (+${fmtInt(up)} Gold/Tag)</button>`;
-      const note = r.status === 'active' ? '' : `<div class="meta${v.free ? '' : ' gate'}">${v.free ? `Dein Sold steigt dann von ${fmtInt(Math.round(v.totalDaily))} auf <b>${fmtInt(Math.round(v.totalDaily + r.upkeep.daily))}</b> Gold am Tag.` : v.slots <= 0 ? 'Noch kein Platz: Begleitschiffe gibt es ab dem ersten freigeschalteten Platz.' : 'Alle Plätze sind belegt: motte erst ein Schiff ein.'}</div>`;
-      // Direkter Ausbau: Rumpf, Segel und Kanonen jedes Begleitschiffs (Stufe 1 – 5) mit Tor, Material und Sold, ohne es zum Flaggschiff zu machen
-      const evoRows = r.evoRows.map((er) => {
-        const name = `${BRANCH_LABEL[er.branch].icon} ${BRANCH_LABEL[er.branch].n} ${ROMAN[er.tier - 1]}`;
-        if (!er.next) return `<div class="fleet-evo-row"><span>${name}</span><span class="meta">Höchststufe erreicht</span></div>`;
-        const mat = er.material ? ` + ${er.material.n} × ${esc(er.material.name)} (${er.material.have})` : '';
-        const sold = er.soldAfter > 0.5 ? ` · Sold +${fmtInt(Math.round(er.soldAfter))}/Tag` : '';
-        const poor = v.gold < er.cost;
-        const lock = er.gate || (poor ? `Dafür fehlen ${fmtInt(er.cost - v.gold)} Gold.` : '');
-        return `<div class="fleet-evo-row"><span>${name} → ${ROMAN[er.next - 1]}</span><button class="mini gilt" data-a="fevo" data-id="${r.id}|${er.branch}" ${lock ? 'disabled' : ''} title="${esc(er.after)}">Ausbauen · ${fmtInt(er.cost)} Gold${mat}${sold}</button>${lock ? `<div class="meta gate">${esc(lock)}</div>` : `<div class="meta">${esc(er.after)}</div>`}</div>`;
-      }).join('');
-      return `<div class="slot fleet-ship ${r.status}"><div class="slot-head"><b>${esc(r.name)}${r.status === 'active' ? ' ⚓' : ''}</b><span>${status}</span></div>
-        <div class="meta">${evoLine(r.evo)} · Gesamtstufe ${r.evoTotal}</div>
-        ${r.status === 'free' ? '' : `<div class="fleet-evo" role="group" aria-label="Ausbau ${esc(r.name)}">${evoRows}</div>`}
-        ${r.status === 'free' ? '' : `<div class="fleet-bars"><span>Rumpf ${Math.round(r.hp * 100)} %</span>${gaugeHtml(r.hp, { color: '#a86a35', cls: 'thin' })}<span>Segel ${Math.round(r.sailHp * 100)} %</span>${gaugeHtml(r.sailHp, { color: '#d9cfae', cls: 'thin' })}</div>`}
-        <div class="meta">Sold ${fmtInt(Math.round(r.upkeep.seamen))} + Wartung ${fmtInt(Math.round(r.upkeep.hull))} = <b>${fmtInt(up)} Gold am Tag</b>${r.status === 'docked' ? ' (eingemottet: nichts)' : ''}</div>
-        ${note}
-        <div class="row">${main}${hurt ? `<button class="mini" data-a="repair" data-id="${r.id}" ${r.repairCost > 0 && v.gold >= r.repairCost ? '' : 'disabled'}>Reparieren (${fmtInt(r.repairCost)} Gold)</button>` : ''}${r.status === 'free' ? '' : `<button class="mini" data-a="release" data-id="${r.id}">Aus der Flotte nehmen</button>`}<button class="mini" data-a="flag" data-id="${r.shipClass}">Zum Flaggschiff</button></div></div>`;
-    }).join('');
-    const empty = v.rows.length ? '' : `<p class="small soft">Du besitzt nur dein Flaggschiff (${esc(v.flagship)}). Kaufst du in der Werft eine größere Klasse, kann das bisherige Schiff als Begleiter mitfahren; es beginnt dann auf Stufe I und lässt sich direkt hier in der Flotte ausbauen (Rumpf, Segel, Kanonen bis Stufe V).</p>`;
-    this.open(
-      `<h2 class="fell">Flotte</h2>
-      ${this.yardTabs('fleet')}
-      ${goldLine(v.gold, msg)}
-      <p class="small soft">Flaggschiff: <b>${esc(v.flagship)}</b>. Begleitschiffe sind besessene Schiffe, die mitfahren: Rang 4 – 5 ein Platz, Rang 6 – 7 zwei, ab Rang 8 drei (höchstens vier eigene Schiffe auf See). Sie halten Formation, ankern beim Anlegen auf Abstand und sinken nie endgültig: ein Wrack wird in den Hafen geschleppt.</p>
-      <div class="fleet-slots" role="group" aria-label="Plätze">${slotChips}</div>
-      <div class="slot fleet-sum"><div class="slot-head"><b>Sold der Flotte</b><span>+${fmtInt(Math.round(v.fleetDaily))} Gold/Tag</span></div>
-        <div class="meta">Gesamt <b>${fmtInt(Math.round(v.totalDaily))} Gold am Tag</b> (Flaggschiff und Besatzung ${fmtInt(Math.round(v.baseDaily))}, Flotte ${fmtInt(Math.round(v.fleetDaily))}). Gezahlt wird alle 6 Minuten Spielzeit; fehlt das Gold, sinkt die Moral.</div></div>
-      <div class="opt"><span class="label">Befehl auf See (Tasten 5 · 6 · 7, Gamepad R3 + Kreuz)</span><div class="chips" role="group" aria-label="Flottenbefehl">${orders}</div></div>
-      <h3>Schiffe</h3>
-      ${empty}${rows}
-      <button class="primary" data-a="back">Fertig</button>`,
-      {
-        assign: (id) => rerender(g.fleetAssign(+id)),
-        activate: (id) => rerender(g.fleetActivate(id)),
-        dock: (id) => rerender(g.fleetDock(id)),
-        release: (id) => rerender(g.fleetRelease(id)),
-        repair: (id) => rerender(g.fleetRepair(id)),
-        fevo: (id) => { const [ship, branch] = id.split('|'); rerender(g.fleetEvoUpgrade(ship, branch as EvoBranch)); },
-        flag: (id) => rerender(g.shipyardSelect(+id)),
-        order: (id) => { g.setFleetOrder(id as FleetOrder, false); rerender(); },
-        tab: (id) => this.yardTab(id, back),
-        back,
-      },
-      back,
-      { wide: true, yard: true, cls: 'fleet' },
-    );
-    g.beginYard();
-    g.previewEvo(null);
+    this.game.openHarborMaster('buy', back);
   }
 
   /** Erbeutete Fraktions-Segel und Verzierungen (Raid-Beute): wählbar, solange sie freigeschaltet sind – sie gehen nie verloren */
@@ -1992,4 +2065,31 @@ export class Menus {
   message(title: string, text: string, onOk: () => void) {
     this.open(`<h2 class="fell">${esc(title)}</h2><p>${esc(text)}</p><button class="primary" data-a="ok">OK</button>`, { ok: () => onOk() }, onOk);
   }
+}
+
+/** 5.0b: Dossier-Karten (`data-drag` = Offizier) auf Posten (`data-drop` = Index) ziehen; Maus und Stift über HTML5-Ziehen */
+function wireDrag(root: HTMLElement, drop: (uid: string, post: number) => void) {
+  let uid = '';
+  root.addEventListener('dragstart', (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-drag]');
+    if (!el) return;
+    uid = el.dataset.drag ?? '';
+    e.dataTransfer?.setData('text/plain', uid);
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    root.classList.add('dragging');
+  });
+  root.addEventListener('dragend', () => { uid = ''; root.classList.remove('dragging'); root.querySelectorAll('.drop-hot').forEach((x) => x.classList.remove('drop-hot')); });
+  root.addEventListener('dragover', (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-drop]');
+    if (!t || !uid) return;
+    e.preventDefault();
+    root.querySelectorAll('.drop-hot').forEach((x) => x !== t && x.classList.remove('drop-hot'));
+    t.classList.add('drop-hot');
+  });
+  root.addEventListener('drop', (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-drop]');
+    if (!t || !uid) return;
+    e.preventDefault();
+    drop(uid, +(t.dataset.drop ?? 0));
+  });
 }

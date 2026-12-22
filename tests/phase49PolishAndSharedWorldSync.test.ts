@@ -362,11 +362,10 @@ describe('Kräfte am Steuerrad: Formen 1 – 10, Geistes-Faji, Ultimate über de
     expect(seaGeistDamage(30, 20, 'heal')).toBe(0);
   });
 
-  it('Tasten: Formen bleiben auf 1 – 5 / Umschalt + 1 – 5, Geistes-Faji am Steuer auf Umschalt + Q/R/T/G, Flottenbefehle auf 6/7/Z – keine Doppelbelegung auf See', () => {
+  it('Tasten: Formen bleiben auf 1 – 5 / Umschalt + 1 – 5, Geistes-Faji am Steuer auf Umschalt + Q/R/T/G, Flottenbefehle im Befehlsrad (5.0b) – keine Doppelbelegung auf See', () => {
     expect(HELM_GEIST_ACTIONS.map((a) => DEFAULT_KEYS[a][0])).toEqual(['Shift+KeyQ', 'Shift+KeyR', 'Shift+KeyT', 'Shift+KeyG']);
     expect(ART_ACTIONS.slice(0, 5).map((a) => DEFAULT_KEYS[a][0])).toEqual(['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5']);
-    expect([DEFAULT_KEYS.fleetHold[0], DEFAULT_KEYS.fleetAttack[0], DEFAULT_KEYS.fleetRally[0]]).toEqual(['Digit6', 'Digit7', 'KeyZ']);
-    const sea = ['fireLeft', 'fireRight', 'interact', 'repair', 'attack', 'dodge', 'awaken', 'fleetHold', 'fleetAttack', 'fleetRally', ...ART_ACTIONS, ...HELM_GEIST_ACTIONS] as const;
+    const sea = ['fireLeft', 'fireRight', 'interact', 'repair', 'attack', 'dodge', 'awaken', ...ART_ACTIONS, ...HELM_GEIST_ACTIONS] as const;
     const used = new Map<string, string>();
     for (const a of sea) for (const k of DEFAULT_KEYS[a]) { expect(used.get(k), `${a} und ${used.get(k)} auf ${k}`).toBeUndefined(); used.set(k, a); }
     for (const a of HELM_GEIST_ACTIONS) expect(ACTION_IDS).toContain(a);

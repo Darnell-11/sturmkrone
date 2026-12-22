@@ -13,11 +13,11 @@ export const rarityRank = (r: CrewRarity): number => CREW_RARITIES.indexOf(r);
  * `skills` = aktive Fähigkeiten, `synergy` = Posten-Synergie-Punkte (je Punkt +3 % auf alle Posten), `aura` = Schiffs-Aura.
  */
 export const RARITY_INFO: Record<CrewRarity, { label: string; wax: string; glow: string; cap: number; skills: number; synergy: number; aura: boolean; coins: number; trinket: number }> = {
-  gewoehnlich: { label: 'Gewöhnlich', wax: '#9A6A3C', glow: '#E0B07A', cap: 30, skills: 0, synergy: 0, aura: false, coins: 5, trinket: 3 },
-  selten: { label: 'Selten', wax: '#2F5FA8', glow: '#8FB8F0', cap: 40, skills: 1, synergy: 0, aura: false, coins: 15, trinket: 5 },
-  episch: { label: 'Episch', wax: '#6A3FA0', glow: '#C29BF0', cap: 50, skills: 2, synergy: 1, aura: false, coins: 40, trinket: 8 },
-  legendaer: { label: 'Legendär', wax: '#C8A040', glow: '#FFE6A0', cap: 50, skills: 2, synergy: 2, aura: true, coins: 120, trinket: 12 },
-  mythisch: { label: 'Mythisch', wax: '#A3162A', glow: '#FF6A4A', cap: 50, skills: 2, synergy: 2, aura: true, coins: 300, trinket: 16 },
+  gewoehnlich: { label: 'Gewöhnlich', wax: '#9A6A3C', glow: '#E0B07A', cap: 30, skills: 0, synergy: 0, aura: false, coins: 25, trinket: 3 },
+  selten: { label: 'Selten', wax: '#2F5FA8', glow: '#8FB8F0', cap: 40, skills: 1, synergy: 0, aura: false, coins: 60, trinket: 5 },
+  episch: { label: 'Episch', wax: '#6A3FA0', glow: '#C29BF0', cap: 50, skills: 2, synergy: 1, aura: false, coins: 150, trinket: 8 },
+  legendaer: { label: 'Legendär', wax: '#C8A040', glow: '#FFE6A0', cap: 50, skills: 2, synergy: 2, aura: true, coins: 350, trinket: 12 },
+  mythisch: { label: 'Mythisch', wax: '#A3162A', glow: '#FF6A4A', cap: 50, skills: 2, synergy: 2, aura: true, coins: 750, trinket: 16 },
 };
 
 /** Posten (Rollen) der Offiziere */
@@ -138,6 +138,12 @@ export const GACHA = {
   tenFloor: 'episch' as CrewRarity,
   /** Willkommensgeschenk der Migration und jedes neuen Spiels */
   welcomeLetters: 10,
+  /** 5.0b Wunsch-Kaperbrief: einer der fünf Mythischen; ein Mythischer ist zu 50 % der Wunsch, nach einem verlorenen 50/50 sicher („Fokus garantiert!“) */
+  wish: { pool: ['eisenbart', 'sera', 'torben', 'vex', 'kaelis'] as readonly string[], rate: 0.5 },
+  /** 5.0b: Duplikate über ★5 dieser Seltenheiten geben zusätzlich eine Meister-Schmucktruhe (Schmuck derselben Seltenheit) */
+  masterChest: ['legendaer', 'mythisch'] as readonly CrewRarity[],
+  /** 5.0b: Anteil der Siegel ab Episch, die in der Zeremonie erst niedriger glühen und dann durchbrechen */
+  breakK: 0.2,
 } as const;
 
 /** Laden der Kaper-Münzen */

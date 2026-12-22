@@ -1,21 +1,16 @@
-// Spieler-Flotte (Phase 4.2D): Plätze nach Rang, Spielstand und Migration, Sold, Formation auf See, Ankern beim Anlegen, KI-gegen-KI-Rammen, Streuung der KI-Kanonen und die
-// Gamepad-Kombinationen der Flottenbefehle. Die Seefahrt läuft mit der echten Physik (`stepMotion`) und echtem `IslandGround`; alles deterministisch.
+// Begleitschiffe auf See (aus der Spieler-Flotte 4.2D, seit Etappe 5.0b über die Armada in src/fleet): Formationen Keil/Flanke/Nachhut mit
+// 1,6-fachem Längenabstand, Fahrt mit der echten Physik (`stepMotion`) und echtem `IslandGround`, Ankern auf der Reede, KI-gegen-KI-Rammen,
+// Streuung der KI-Kanonen. Alles deterministisch.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { distToSegment, wrapAngle } from '../src/core/mathUtil';
-import { createSave, SAVE_VERSION } from '../src/core/save/types';
-import { migrateSave } from '../src/core/save/migrations';
-import { stepUpkeep, upkeepOf } from '../src/core/economyEngine';
-import { ACTION_GROUPS, ACTION_IDS, DEFAULT_KEYS, PAD_CHORDS, PAD_CHORD_MOD, padActionDown, type ActionId } from '../src/data/actions';
-import { emptyEconomy, UPKEEP } from '../src/data/economy';
-import {
-  FLEET_MAX, FLEET_ORDERS, FLEET_ORDER_ACTIONS, FLEET_UNLOCK_RANKS, FORMATION_SLOTS, TOWED_HP, activateShip, activeCount, assignShip, assignableClasses, cleanFleet, dockShip, emptyFleet, escortSpeed,
-  fleetCrewHeads, fleetIdOf, fleetShip, fleetShipUpkeep, fleetSlots, fleetUpkeepDaily, fleetUpkeepList, formationOffset, formationPoint, formationSlotOf, hasFreeSlot, releaseShip, shipUpkeepDaily,
-  towShip, type FleetCtx, type FleetState, type FormationSlot,
-} from '../src/data/playerFleet';
-import { FAME_THRESHOLDS, rankIndex } from '../src/data/ranks';
-import { DEFAULT_SHIP_LOOK, SEA_SPEED, SHIP_CLASSES } from '../src/data/ships';
-import { evoStats, evolutionOfTier, newShipEvolution, shipEvolutionTier } from '../src/data/shipEvolution';
+import { shipUpkeepDaily, upkeepOf } from '../src/core/economyEngine';
+import { ACTION_IDS, DEFAULT_KEYS } from '../src/data/actions';
+import { SEA_SPEED, SHIP_CLASSES } from '../src/data/ships';
+import { evoStats, evolutionOfTier, shipEvolutionTier } from '../src/data/shipEvolution';
+import { FLEET_ANCHOR_CLEAR, FORMATIONS, SPACING_K } from '../src/fleet/fleetData';
+import { escortSpeed, fallbackRef, formationOffset, formationPoint, keelGap, sideGap } from '../src/fleet/fleetFormation';
+import type { FleetFormation } from '../src/fleet/fleetTypes';
 import { newMotion, stepMotion, windSpeedK, type Motion, type MotionParams } from '../src/naval/shipMotion';
 import { createShipSim, crewEffects, stepSailSet } from '../src/naval/shipSim';
 import { aiMayRam, ramContact, ramDamage, ramImpulse, type Kin } from '../src/naval/ramming';
@@ -28,7 +23,7 @@ const DT = 1 / 60;
 const ENV: SteerEnv = { windDir: 0.6, windStrength: 0.4 };
 const FX = crewEffects(1);
 const TIERS = [0, 1, 2, 3, 4, 5, 6];
-const LOOK = DEFAULT_SHIP_LOOK('pirat');
+const FORMS: FleetFormation[] = ['keil', 'flanke', 'nachhut'];
 
 // ---------- Prüfaufbau (wie in shipSteering.test.ts: echte Physik, echte Lenkung) ----------
 
@@ -85,248 +80,81 @@ const hullOf = (r: { m: Motion; tier: number }): Hull => ({ x: r.m.x, z: r.m.z, 
 
 const kin = (r: { m: Motion; tier: number }): Kin => ({ x: r.m.x, z: r.m.z, heading: r.m.heading, course: r.m.course, speed: r.m.speed, L: SHIP_CLASSES[r.tier].L, W: SHIP_CLASSES[r.tier].W });
 
-const ctx = (o: Partial<FleetCtx> = {}): FleetCtx => ({ owned: [0, 1, 2, 3], flagship: 3, evo: { '0': newShipEvolution(), '1': newShipEvolution(), '2': evolutionOfTier(2), '3': evolutionOfTier(3) }, look: LOOK, slots: 3, ...o });
 
-// ---------- 1. Plätze nach Rang ----------
-
-describe('Flotten-Plätze nach Ruhm-Rang', () => {
-  it('Rang 0–3: kein Platz, 4–5: einer, 6–7: zwei, ab 8: drei (höchstens vier eigene Schiffe auf See)', () => {
-    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(fleetSlots)).toEqual([0, 0, 0, 0, 1, 1, 2, 2, 3, 3]);
-    expect(FLEET_UNLOCK_RANKS).toEqual([4, 6, 8]);
-    expect(FLEET_MAX + 1).toBe(4);
-    expect(fleetSlots(99)).toBe(3);
-    expect(fleetSlots(-3)).toBe(0);
-    expect(fleetSlots(Number.NaN)).toBe(0);
+describe('Formation: Keil, Flanke, Nachhut rund um das Flaggschiff', () => {
+  it('drei Formationen mit deutschen Namen', () => {
+    expect(FORMATIONS.map((f) => f.id)).toEqual(FORMS);
+    expect(FORMATIONS.map((f) => f.label)).toEqual(['Keil', 'Flanke', 'Nachhut']);
   });
 
-  it('die Ränge passen zu den Ruhm-Schwellen des Spiels (Rang 4 beginnt bei 800 Ruhm)', () => {
-    expect(rankIndex(FAME_THRESHOLDS[4] - 1)).toBe(3);
-    expect(fleetSlots(rankIndex(FAME_THRESHOLDS[4] - 1))).toBe(0);
-    expect(fleetSlots(rankIndex(FAME_THRESHOLDS[4]))).toBe(1);
-    expect(fleetSlots(rankIndex(FAME_THRESHOLDS[6]))).toBe(2);
-    expect(fleetSlots(rankIndex(FAME_THRESHOLDS[8]))).toBe(3);
-  });
-
-  it('Einsetzen braucht einen freien Platz; ohne Rang gibt es keinen', () => {
-    const f = emptyFleet();
-    expect(assignShip(f, 1, ctx({ slots: 0 }))).toMatchObject({ ok: false });
-    expect(f.ships).toHaveLength(0);
-    expect(assignShip(f, 1, ctx({ slots: 1 }))).toEqual({ ok: true });
-    expect(assignShip(f, 2, ctx({ slots: 1 }))).toMatchObject({ ok: false });
-    expect(assignShip(f, 2, ctx({ slots: 2 }))).toEqual({ ok: true });
-    expect(activeCount(f)).toBe(2);
-    expect(hasFreeSlot(f, 2)).toBe(false);
-    expect(hasFreeSlot(f, 3)).toBe(true);
-  });
-
-  it('Regeln: nicht das Flaggschiff, nur Besitz, jede Klasse einmal; Einmotten gibt den Platz frei, Aktivieren braucht ihn', () => {
-    const f = emptyFleet();
-    expect(assignShip(f, 3, ctx())).toMatchObject({ ok: false });          // Flaggschiff
-    expect(assignShip(f, 5, ctx())).toMatchObject({ ok: false });          // nicht im Besitz
-    expect(assignShip(f, 9, ctx())).toMatchObject({ ok: false });          // gibt es nicht
-    expect(assignShip(f, 1.5, ctx())).toMatchObject({ ok: false });
-    expect(assignShip(f, 1, ctx({ slots: 1 }))).toEqual({ ok: true });
-    expect(assignShip(f, 1, ctx({ slots: 3 }))).toMatchObject({ ok: false });   // schon dabei
-    expect(dockShip(f, fleetIdOf(1))).toEqual({ ok: true });
-    expect(fleetShip(f, fleetIdOf(1))!.status).toBe('docked');
-    expect(activeCount(f)).toBe(0);
-    expect(assignShip(f, 2, ctx({ slots: 1 }))).toEqual({ ok: true });
-    expect(activateShip(f, fleetIdOf(1), 1)).toMatchObject({ ok: false });       // Platz belegt
-    expect(dockShip(f, fleetIdOf(2))).toEqual({ ok: true });
-    expect(activateShip(f, fleetIdOf(1), 1)).toEqual({ ok: true });
-    expect(releaseShip(f, fleetIdOf(1))).toEqual({ ok: true });
-    expect(fleetShip(f, fleetIdOf(1))).toBeUndefined();
-    expect(releaseShip(f, 'fleet-9')).toMatchObject({ ok: false });
-    expect(assignableClasses([0, 1, 2, 3], 3, f)).toEqual([0, 1]);       // 2 liegt noch eingemottet in der Flotte
-  });
-
-  it('ein Untergang schleppt das Schiff in den Hafen: eingemottet, kaum Rumpf, nie verloren', () => {
-    const f = emptyFleet();
-    assignShip(f, 2, ctx());
-    towShip(f, fleetIdOf(2));
-    const s = fleetShip(f, fleetIdOf(2))!;
-    expect(s.status).toBe('docked');
-    expect(s.hp).toBe(TOWED_HP);
-    expect(s.sailHp).toBe(TOWED_HP);
-    expect(activeCount(f)).toBe(0);
-  });
-});
-
-// ---------- 2. Spielstand ----------
-
-describe('Spielstand 18: Flotte', () => {
-  const V = '4.2.3';
-  it('Version 18; ein Stand der Version 17 bekommt eine leere Flotte, alles andere bleibt', () => {
-    expect(SAVE_VERSION).toBeGreaterThanOrEqual(18);
-    const old = { ...createSave('Alt', 'pirat', V), version: 17 } as Record<string, any>;
-    delete old.fleet;
-    old.player.gold = 777;
-    const r = migrateSave(old, V);
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.migratedFrom).toBe(17);
-    expect(r.data.version).toBe(SAVE_VERSION);
-    expect(r.data.fleet).toEqual({ ships: [], order: 'hold' });
-    expect(r.data.player.gold).toBe(777);
-  });
-
-  it('ein neuer Stand hat eine leere Flotte; ein Stand ohne Feld wird ergänzt (fehlendes Feld ist erlaubt)', () => {
-    expect(createSave('X', 'marine', V).fleet).toEqual(emptyFleet());
-    const d = { ...createSave('X', 'pirat', V) } as Record<string, any>;
-    delete d.fleet;
-    const r = migrateSave(d, V);
-    expect(r.ok && r.data.fleet).toEqual(emptyFleet());
-  });
-
-  it('Bereinigung: nur besessene Klassen außer dem Flaggschiff, einmal je Klasse, Werte begrenzt, Ausbaustufen aus ship.evo', () => {
-    const save = createSave('X', 'pirat', V);
-    save.player.fame = FAME_THRESHOLDS[6];                    // Rang 6: zwei Plätze
-    save.ship.owned = [0, 1, 2, 3];
-    save.ship.tier = 3;
-    save.ship.evo = { '0': evolutionOfTier(1), '1': evolutionOfTier(2), '2': evolutionOfTier(4), '3': evolutionOfTier(3) };
-    (save as Record<string, any>).fleet = {
-      order: 'blödsinn',
-      ships: [
-        { shipClass: 2, status: 'active', hp: 7, sailHp: -3, evo: { hullTier: 1, sailTier: 1, cannonTier: 1 } },   // Werte außerhalb, Stufen aus ship.evo
-        { shipClass: 2, status: 'active', hp: 0.5, sailHp: 0.5 },                                                    // doppelt
-        { shipClass: 3, status: 'active' },                                                                          // Flaggschiff
-        { shipClass: 5, status: 'active' },                                                                          // nicht im Besitz
-        { shipClass: 'x' }, null, 42, { shipClass: -1 },
-        { shipClass: 1, status: 'active', hp: 0.4, sailHp: 0.9 },
-        { shipClass: 0, status: 'active', hp: 0.3, sailHp: 0.3 },                                                    // dritter aktiver: nur zwei Plätze
-      ],
-    };
-    const r = migrateSave(JSON.parse(JSON.stringify(save)), V);
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    const f = r.data.fleet!;
-    expect(f.order).toBe('hold');
-    expect(f.ships.map((s) => s.shipClass)).toEqual([2, 1, 0]);
-    expect(f.ships.map((s) => s.status)).toEqual(['active', 'active', 'docked']);
-    expect(f.ships[0].hp).toBe(1);
-    expect(f.ships[0].sailHp).toBe(0);
-    expect(f.ships[0].evo).toEqual(evolutionOfTier(4));            // aus ship.evo, nicht aus dem Eintrag
-    expect(f.ships[1].hp).toBeCloseTo(0.4, 9);
-    expect(f.ships.every((s) => s.hp >= 0.05 && s.hp <= 1 && s.sailHp >= 0 && s.sailHp <= 1)).toBe(true);
-    expect(activeCount(f)).toBe(2);
-  });
-
-  it('JSON-Rundlauf ohne Verlust, auch nach Einsetzen, Einmotten und Abschleppen', () => {
-    const f: FleetState = emptyFleet();
-    const c = ctx();
-    assignShip(f, 0, c); assignShip(f, 1, c); assignShip(f, 2, c);
-    dockShip(f, fleetIdOf(1)); towShip(f, fleetIdOf(2)); f.order = 'attack';
-    expect(JSON.parse(JSON.stringify(f))).toEqual(f);
-    expect(cleanFleet(JSON.parse(JSON.stringify(f)), c)).toEqual(f);
-  });
-
-  it('wer das Flaggschiff wechselt: das alte Flaggschiff taugt als Begleiter, das neue verschwindet aus der Flotte (Bereinigung)', () => {
-    const f = emptyFleet();
-    assignShip(f, 2, ctx());
-    // jetzt wird Klasse 2 Flaggschiff
-    const clean = cleanFleet(f, ctx({ flagship: 2 }));
-    expect(clean.ships).toHaveLength(0);
-    expect(assignableClasses([0, 1, 2, 3], 2, clean)).toEqual([0, 1, 3]);
-  });
-});
-
-// ---------- 3. Sold ----------
-
-describe('Sold und Wartung der Flotte (Unterhalt)', () => {
-  const fleet = (statuses: ('active' | 'docked')[]): FleetState => {
-    const f = emptyFleet();
-    statuses.forEach((s, i) => { assignShip(f, i, ctx({ owned: [0, 1, 2, 3, 4], flagship: 4, slots: 3 })); if (s === 'docked') dockShip(f, fleetIdOf(i)); });
-    return f;
-  };
-  const base = { tier: 4, seamen: 60, troops: 0, officers: 2, evoTier: 3 };
-
-  it('ein Begleitschiff kostet Sold der Seeleute plus Wartung der Klasse (mit Aufschlag der Ausbaustufe)', () => {
-    for (const tier of TIERS) {
-      const u = fleetShipUpkeep({ shipClass: tier, evo: newShipEvolution() });
-      expect(u.seamen).toBeCloseTo(fleetCrewHeads(tier) * UPKEEP.seaman, 9);
-      expect(u.hull).toBeCloseTo(UPKEEP.hull[tier], 9);
-      expect(u.daily).toBeCloseTo(u.seamen + u.hull, 9);
-    }
-    const hi = fleetShipUpkeep({ shipClass: 3, evo: evolutionOfTier(5) }), lo = fleetShipUpkeep({ shipClass: 3, evo: evolutionOfTier(1) });
-    expect(hi.hull).toBeGreaterThan(lo.hull);
-    expect(hi.seamen).toBe(lo.seamen);
-  });
-
-  it('dieselbe Rechnung wie beim Flaggschiff (kein zweiter Weg): shipUpkeepDaily = upkeepOf ohne Offiziere und Truppen', () => {
-    for (const tier of TIERS) for (const evoTier of [1, 3, 5]) {
-      const a = shipUpkeepDaily({ tier, seamen: 40, evoTier });
-      const b = upkeepOf({ tier, seamen: 40, troops: 0, officers: 0, evoTier });
-      expect(a.daily).toBeCloseTo(b.daily, 9);
+  it('Gesetz 2: Mitte zu Mitte mindestens das 1,6-Fache der größeren Schiffslänge – für alle Klassenpaare, Formationen und Plätze (auch untereinander)', () => {
+    const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+    for (const form of FORMS) for (const fl of SHIP_CLASSES) for (const a of SHIP_CLASSES) for (const b of SHIP_CLASSES) for (const c of SHIP_CLASSES) {
+      const own = [a, b, c];
+      const pos = own.map((o, i) => { const q = formationOffset(form, i, fl, o, undefined, undefined, own); return { x: q.side, z: q.ahead, L: o.L }; });
+      const label = `${form} ${fl.n}: ${own.map((o) => o.n)}`;
+      for (const p of pos) expect(dist(p, { x: 0, z: 0 }), label).toBeGreaterThanOrEqual(SPACING_K * Math.max(fl.L, p.L) - 1e-6);
+      for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) expect(dist(pos[i], pos[j]), label).toBeGreaterThanOrEqual(SPACING_K * Math.max(pos[i].L, pos[j].L) * 0.999);
     }
   });
 
-  it('nur aktive Schiffe zahlen; eingemottete kosten nichts; der Gesamtsold steigt um genau ihre Summe', () => {
-    const all = fleet(['active', 'active', 'docked']);
-    expect(fleetUpkeepList(all)).toHaveLength(2);
-    const without = upkeepOf(base).daily;
-    const withFleet = upkeepOf({ ...base, fleet: fleetUpkeepList(all) });
-    expect(withFleet.fleet).toBeCloseTo(fleetUpkeepDaily(all), 9);
-    expect(withFleet.daily).toBeCloseTo(without + fleetUpkeepDaily(all), 9);
-    expect(upkeepOf({ ...base, fleet: fleetUpkeepList(fleet(['docked', 'docked'])) }).daily).toBeCloseTo(without, 9);
-    expect(upkeepOf({ ...base, fleet: [] }).fleet).toBe(0);
-    expect(upkeepOf(base).fleet).toBe(0);
+  it('Gesetz 2 mit Lücken: leere Plätze rücken in der Nachhut auf, Platz 2 der Flanke rechnet mit dem Nachbarn auf Platz 0', () => {
+    const fl = SHIP_CLASSES[1], big = SHIP_CLASSES[6], small = SHIP_CLASSES[0];
+    expect(formationOffset('nachhut', 2, fl, small, undefined, undefined, [null, null, small]).ahead).toBeCloseTo(-keelGap(fl, small), 9);
+    const a0 = formationOffset('nachhut', 0, fl, big, undefined, undefined, [big, small, null]).ahead;
+    const a1 = formationOffset('nachhut', 1, fl, small, undefined, undefined, [big, small, null]).ahead;
+    expect(a0 - a1).toBeGreaterThanOrEqual(SPACING_K * big.L - 1e-6);
+    const f0 = formationOffset('flanke', 0, fl, big, undefined, undefined, [big, null, small]).side;
+    const f2 = formationOffset('flanke', 2, fl, small, undefined, undefined, [big, null, small]).side;
+    expect(f2 - f0).toBeGreaterThanOrEqual(SPACING_K * big.L - 1e-6);
   });
 
-  it('der Zahltag zieht den Flotten-Sold mit ab (und die Moral sinkt, wenn das Gold nicht reicht)', () => {
-    const eco = emptyEconomy(0);
-    const input = { ...base, fleet: fleetUpkeepList(fleet(['active', 'active'])) };
-    const per = upkeepOf(input).perPeriod;
-    const plain = upkeepOf(base).perPeriod;
-    expect(per).toBeGreaterThan(plain);
-    const r = stepUpkeep(eco, eco.nextPay, 1e6, input);
-    expect(r.spent).toBe(Math.round(per));
-    const poor = emptyEconomy(0);
-    const r2 = stepUpkeep(poor, poor.nextPay, Math.round(plain), input);
-    expect(r2.missed).toBe(1);
-    expect(poor.morale).toBeLessThan(1);
-  });
-});
-
-// ---------- 4. Formation: Geometrie ----------
-
-describe('Formation: Plätze rund um das Flaggschiff', () => {
-  it('Backbord-Flanke, Steuerbord-Flanke, Nachhut – in dieser Reihenfolge', () => {
-    expect(FORMATION_SLOTS).toEqual(['port', 'starboard', 'rear']);
-    expect([0, 1, 2, 3, 9].map(formationSlotOf)).toEqual(['port', 'starboard', 'rear', 'rear', 'rear']);
-  });
-
-  it('kein Rumpf berührt den anderen: für alle Klassenpaare und Plätze bleiben mindestens 10 m Luft (Flagg- und Begleitschiffe, auch untereinander)', () => {
-    const gap = (a: { x: number; z: number; L: number; W: number }, b: { x: number; z: number; L: number; W: number }) =>
-      Math.max(Math.abs(a.x - b.x) - (a.W + b.W) / 2, Math.abs(a.z - b.z) - (a.L + b.L) / 2);
-    for (const fl of SHIP_CLASSES) for (const ow of SHIP_CLASSES) for (const ow2 of SHIP_CLASSES) {
-      const place = (slot: FormationSlot, own: { L: number; W: number }) => { const o = formationOffset(slot, fl, own); return { x: o.side, z: o.ahead, L: own.L, W: own.W }; };
-      const flag = { x: 0, z: 0, L: fl.L, W: fl.W };
-      const p = place('port', ow), s = place('starboard', ow2), r = place('rear', ow);
-      for (const q of [p, s, r]) expect(gap(flag, q)).toBeGreaterThanOrEqual(10);
-      expect(gap(p, s)).toBeGreaterThanOrEqual(10);
-      expect(gap(p, r)).toBeGreaterThanOrEqual(10);
-      expect(gap(s, r)).toBeGreaterThanOrEqual(10);
-    }
+  it('Keil: Platz 0 Backbord, Platz 1 Steuerbord (gespiegelt), Platz 2 in der Kiellinie dahinter; Nachhut: alle in der Kiellinie', () => {
+    const fl = SHIP_CLASSES[3], o = SHIP_CLASSES[2];
+    expect(formationOffset('keil', 0, fl, o).side).toBeGreaterThan(0);
+    expect(formationOffset('keil', 0, fl, o).side).toBeCloseTo(-formationOffset('keil', 1, fl, o).side, 9);
+    expect(formationOffset('keil', 2, fl, o).side).toBe(0);
+    expect(formationOffset('keil', 2, fl, o).ahead).toBeLessThan(formationOffset('keil', 0, fl, o).ahead);
+    for (const i of [0, 1, 2]) expect(formationOffset('nachhut', i, fl, o).side).toBe(0);
+    expect(formationOffset('nachhut', 2, fl, o).ahead).toBeLessThan(formationOffset('nachhut', 1, fl, o).ahead);
+    expect(formationOffset('flanke', 2, fl, o).side).toBeGreaterThan(formationOffset('flanke', 0, fl, o).side);
   });
 
   it('die Abstände wachsen mit der Größe des Flaggschiffs und des Begleiters', () => {
     const small = { L: 18, W: 5.8 }, big = { L: 74, W: 19 };
-    expect(formationOffset('port', big, small).side).toBeGreaterThan(formationOffset('port', small, small).side);
-    expect(formationOffset('port', small, big).side).toBeGreaterThan(formationOffset('port', small, small).side);
-    expect(Math.abs(formationOffset('rear', big, small).ahead)).toBeGreaterThan(Math.abs(formationOffset('rear', small, small).ahead));
-    expect(formationOffset('port', small, small).side).toBeCloseTo(-formationOffset('starboard', small, small).side, 9);
-    expect(formationOffset('rear', small, small).side).toBe(0);
+    expect(sideGap(big, small)).toBeGreaterThan(sideGap(small, small));
+    expect(sideGap(small, big)).toBeGreaterThan(sideGap(small, small));
+    expect(keelGap(big, small)).toBeGreaterThan(keelGap(small, small));
   });
 
-  it('Weltkoordinaten: Backbord ist links vom Bug (Bug = (sin h, cos h)), die Nachhut liegt achteraus', () => {
-    for (const h of [0, 0.7, -2.1, Math.PI]) {
+  it('Weltkoordinaten: Backbord ist links vom Bug (Bug = (sin h, cos h)), die Kiellinie liegt achteraus', () => {
+    for (const form of FORMS) for (const h of [0, 0.7, -2.1, Math.PI]) {
       const flag = { x: 100, z: -50, heading: h, L: 38, W: 10 }, own = { L: 30, W: 8.4 };
       const fwd = { x: Math.sin(h), z: Math.cos(h) }, left = { x: Math.cos(h), z: -Math.sin(h) };
-      for (const slot of FORMATION_SLOTS) {
-        const p = formationPoint(slot, flag, own), o = formationOffset(slot, flag, own);
+      for (const slot of [0, 1, 2]) {
+        const p = formationPoint(form, slot, flag, own), o = formationOffset(form, slot, flag, own);
         const dx = p.x - flag.x, dz = p.z - flag.z;
         expect(dx * fwd.x + dz * fwd.z).toBeCloseTo(o.ahead, 9);
         expect(dx * left.x + dz * left.z).toBeCloseTo(o.side, 9);
+      }
+    }
+  });
+
+  it('enge Kurve: die Innenseite fällt in die Kiellinie zurück – mit vollem Abstand hinter dem Schiff, das dort fährt (auch bei ungleichen Größen)', () => {
+    const fl = SHIP_CLASSES[0];
+    for (const form of ['keil', 'flanke'] as FleetFormation[]) for (const own of SHIP_CLASSES) for (const rear of SHIP_CLASSES) {
+      for (const slot of [0, 1, 2]) {
+        const rs = fallbackRef(form, slot);
+        if (rs < 0) continue;
+        // Drehung zur Seite des Platzes (positiv = Backbord)
+        const side = formationOffset(form, slot, fl, own).side;
+        const mo = { speed: 8, yawRate: Math.sign(side) * 0.4 };
+        const line = [null, null, null] as (typeof own | null)[];
+        line[slot] = own; line[rs] = rear;
+        const o = formationOffset(form, slot, fl, own, undefined, mo, line);
+        if (o.side !== 0) continue;
+        const refPos = form === 'keil' ? formationOffset('keil', 2, fl, rear, undefined, undefined, line).ahead : -keelGap(fl, rear);
+        expect(refPos - o.ahead, `${form} Platz ${slot} ${own.n} hinter ${rear.n}`).toBeGreaterThanOrEqual(SPACING_K * Math.max(own.L, rear.L) - 1e-6);
       }
     }
   });
@@ -359,7 +187,7 @@ describe('Formation auf See: ruhig, kollisionsfrei, kein Kreisfahren', () => {
       const off = { side: 0, ahead: 0 };
       const mo = { speed: 9, yawRate: 0 };
       const comps = tiers.map((t, i) => {
-        formationPoint(FORMATION_SLOTS[i], pose, SHIP_CLASSES[t], pt);
+        formationPoint('keil', i, pose, SHIP_CLASSES[t], pt);
         // Start 60 m hinter dem eigenen Platz
         return rig(t, { x: pt.x, z: pt.z - 60, heading: 0, speed: 9, id: `fleet-${t}-${i}` });
       });
@@ -377,9 +205,9 @@ describe('Formation auf See: ruhig, kollisionsfrei, kein Kreisfahren', () => {
         mo.speed = flag.speed; mo.yawRate = -flag.yawRate;          // Motion.yawRate: positiv = nach rechts; die Formation rechnet positiv = nach links
         const errNow: number[] = [];
         comps.forEach((c, k) => {
-          // dritte Fahrzeug-Nachhut: Innenschiffe in der Kurve fahren dahinter (wie `NavalSystem.aiFleet`)
-          const behindRear = comps.length > 2 && k !== 2 ? 0.5 * (SHIP_CLASSES[comps[2].tier].L + SHIP_CLASSES[c.tier].L) + 20 : 0;
-          formationPoint(FORMATION_SLOTS[k], pose, SHIP_CLASSES[c.tier], pt, mo, behindRear, off);
+          // Keil: Innenschiffe in der Kurve fahren mit vollem Abstand hinter Platz 2 (wie `NavalSystem.aiFleet`)
+          const line = [0, 1, 2].map((j) => (comps[j] ? SHIP_CLASSES[comps[j].tier] : null));
+          formationPoint('keil', k, pose, SHIP_CLASSES[c.tier], pt, mo, line, off);
           const sx = pt.x, sz = pt.z;
           const ef = { heading: flag.heading, speed: flag.speed, yawRate: mo.yawRate, side: off.side };
           c.st.clearObstacles();
@@ -412,14 +240,14 @@ describe('Formation auf See: ruhig, kollisionsfrei, kein Kreisfahren', () => {
       const flag = newMotion(0, 0, 0, 9);
       const fmp: MotionParams = { L: fc.L, turnMult: 1, turnK: 1, perfTurn: 1, perfAccel: 1, accelK: 1 };
       const pose = { x: 0, z: 0, heading: 0, L: fc.L, W: fc.W }, pt = { x: 0, z: 0 };
-      const comps = tiers.map((t, i) => { formationPoint(FORMATION_SLOTS[i], pose, SHIP_CLASSES[t], pt); return rig(t, { x: pt.x + (i ? -30 : 30), z: pt.z + (i ? 70 : -70), heading: i ? 2.4 : -0.8, speed: 8, id: `still-${t}-${i}` }); });
+      const comps = tiers.map((t, i) => { formationPoint('keil', i, pose, SHIP_CLASSES[t], pt); return rig(t, { x: pt.x + (i ? -30 : 30), z: pt.z + (i ? 70 : -70), heading: i ? 2.4 : -0.8, speed: 8, id: `still-${t}-${i}` }); });
       let minGap = Infinity;
       for (let i = 0; i < 60 * 150; i++) {
         const t = i / 60;
         stepMotion(flag, 0, t < 30 ? 9 : 0, fmp, DT);              // nach 30 s bleibt das Flaggschiff stehen
         pose.x = flag.x; pose.z = flag.z; pose.heading = flag.heading;
         comps.forEach((c, k) => {
-          formationPoint(FORMATION_SLOTS[k], pose, SHIP_CLASSES[c.tier], pt);
+          formationPoint('keil', k, pose, SHIP_CLASSES[c.tier], pt);
           const sx = pt.x, sz = pt.z;
           c.st.clearObstacles();
           c.st.addObstacle('flag', flag.x, flag.z, 0, 0, fc.L * 0.32);
@@ -428,7 +256,7 @@ describe('Formation auf See: ruhig, kollisionsfrei, kein Kreisfahren', () => {
           minGap = Math.min(minGap, capsuleGap(hullOf(c), { x: flag.x, z: flag.z, heading: flag.heading, L: fc.L, W: fc.W }));
         });
         if (i === 60 * 149) comps.forEach((c, k) => {
-          formationPoint(FORMATION_SLOTS[k], pose, SHIP_CLASSES[c.tier], pt);
+          formationPoint('keil', k, pose, SHIP_CLASSES[c.tier], pt);
           expect(Math.hypot(c.m.x - pt.x, c.m.z - pt.z), `Begleiter ${tiers} Schiff ${k}: Abstand zum Platz`).toBeLessThan(15);
           expect(c.m.speed, `Begleiter ${tiers} Schiff ${k}: Tempo`).toBeLessThan(1);
         });
@@ -447,7 +275,7 @@ describe('Formation auf See: ruhig, kollisionsfrei, kein Kreisfahren', () => {
     for (let i = 0; i < 60 * 70; i++) {
       stepMotion(flag, 0, 9, fmp, DT);
       pose.x = flag.x; pose.z = flag.z; pose.heading = flag.heading;
-      formationPoint('port', pose, SHIP_CLASSES[2], pt);
+      formationPoint('keil', 0, pose, SHIP_CLASSES[2], pt);
       c.st.clearObstacles();
       step(c, () => c.st.escort(c.nav, c.self, pt.x, pt.z, { heading: flag.heading, speed: flag.speed }, false, DT, c.cmd));
       if (i > 60 * 20 && Math.abs(c.cmd.sail - last) > 0.2) jumps++;
@@ -466,7 +294,7 @@ describe('Formation auf See: ruhig, kollisionsfrei, kein Kreisfahren', () => {
       for (let i = 0; i < 60 * 120; i++) {
         stepMotion(flag, 0, 6, fmp, DT);
         pose.x = flag.x; pose.z = flag.z; pose.heading = flag.heading;
-        formationPoint('port', pose, SHIP_CLASSES[2], pt);
+        formationPoint('keil', 0, pose, SHIP_CLASSES[2], pt);
         c.st.clearObstacles();
         step(c, () => c.st.escort(c.nav, c.self, pt.x, pt.z, { heading: flag.heading, speed: flag.speed }, rush, DT, c.cmd));
         if (Math.hypot(c.m.x - pt.x, c.m.z - pt.z) < 20) return c.time;
@@ -507,7 +335,7 @@ describe('Ankern: Begleitschiffe halten ≥ 45 m Abstand zu Stegen und Küste un
           c.st.clearObstacles();
           c.st.addObstacle('flag', flagPos.x, flagPos.z, 0, 0, flagPos.L * 0.32);
           comps.forEach((o, j) => { if (j !== k) c.st.addObstacle(o.self.id, o.m.x, o.m.z, Math.sin(o.m.course) * o.m.speed, Math.cos(o.m.course) * o.m.speed, SHIP_CLASSES[o.tier].L * 0.32); });
-          step(c, () => c.st.anchor(c.nav, c.self, wants[k].x, wants[k].z, 45, DT, c.cmd));
+          step(c, () => c.st.anchor(c.nav, c.self, wants[k].x, wants[k].z, FLEET_ANCHOR_CLEAR, DT, c.cmd));
           worst = Math.min(worst, minClearAt(g, c.m.x, c.m.z, SHIP_CLASSES[tier].W));
           turned[k].total += Math.abs(wrapAngle(c.m.heading - turned[k].last)); turned[k].last = c.m.heading;
         });
@@ -647,80 +475,24 @@ describe('Breitseiten-Reichweite und Streuung (4.2D-1)', () => {
 
 // ---------- 9. Eingabe: Flottenbefehle ----------
 
-describe('Flottenbefehle: Tasten und Gamepad-Kombination', () => {
-  const pad = (...down: number[]) => { const b: boolean[] = new Array(17).fill(false); for (const i of down) b[i] = true; return b; };
-
-  it('drei Befehle mit eigenen Aktionen, in genau einer Gruppe der Tastenbelegung', () => {
-    expect(FLEET_ORDERS.map((o) => o.id)).toEqual(['hold', 'attack', 'rally']);
-    expect(FLEET_ORDERS.map((o) => o.label)).toEqual(['Formation halten', 'Feuer frei / Angreifen', 'Sammeln / Rückzug']);
-    for (const o of FLEET_ORDERS) {
-      const a = FLEET_ORDER_ACTIONS[o.id];
-      expect(ACTION_IDS).toContain(a);
-      expect(ACTION_GROUPS.filter((g) => g.actions.includes(a))).toHaveLength(1);
-    }
-  });
-
-  it('Standardtasten 6, 7, Z (4.9): sie teilen eine Taste nur mit den Truppenbefehlen (die gelten nur zu Fuß, die Flotte nur auf See)', () => {
-    expect(FLEET_ORDERS.map((o) => DEFAULT_KEYS[FLEET_ORDER_ACTIONS[o.id]])).toEqual([['Digit6'], ['Digit7'], ['KeyZ']]);
-    const footOnly = new Set<string>(['cmdSturm', 'cmdFollow', 'cmdHold', 'art5']);
-    for (const o of FLEET_ORDERS) {
-      const a = FLEET_ORDER_ACTIONS[o.id];
-      for (const other of ACTION_IDS) if (other !== a && !footOnly.has(other)) for (const c of DEFAULT_KEYS[a]) expect(DEFAULT_KEYS[other as ActionId], `${a} gegen ${other}`).not.toContain(c);
-    }
-  });
-
-  it('Gamepad: R3 gehalten + Kreuz löst den Befehl aus; das Kreuz allein nicht; R3 allein nicht', () => {
-    const [hold, attack, rally] = FLEET_ORDERS.map((o) => FLEET_ORDER_ACTIONS[o.id]);
-    expect(padActionDown(hold, pad(PAD_CHORD_MOD, 14))).toBe(true);
-    expect(padActionDown(attack, pad(PAD_CHORD_MOD, 12))).toBe(true);
-    expect(padActionDown(rally, pad(PAD_CHORD_MOD, 15))).toBe(true);
-    expect(padActionDown(hold, pad(14))).toBe(false);
-    expect(padActionDown(hold, pad(PAD_CHORD_MOD))).toBe(false);
-    expect(padActionDown(hold, pad(PAD_CHORD_MOD, 12))).toBe(false);          // falsche Richtung
-    // der Befehl ist nur ein Befehl: nie zwei zugleich (die Kombinationen zu Fuß, 4.6B, lösen keinen Flottenbefehl aus)
-    for (const o of FLEET_ORDERS) {
-      const btn = PAD_CHORDS[FLEET_ORDER_ACTIONS[o.id]]!;
-      expect(FLEET_ORDERS.filter((q) => padActionDown(FLEET_ORDER_ACTIONS[q.id], pad(PAD_CHORD_MOD, btn)))).toHaveLength(1);
-    }
-    for (const a of ['awaken', 'aura'] as const) expect(FLEET_ORDERS.filter((q) => padActionDown(FLEET_ORDER_ACTIONS[q.id], pad(PAD_CHORD_MOD, PAD_CHORDS[a]!)))).toHaveLength(0);
-  });
-
-  it('solange R3 gehalten wird, steuert das Kreuz nicht mit (kein Gegenlenken beim Befehl); ohne R3 steuert es wie immer', () => {
-    expect(padActionDown('left', pad(14))).toBe(true);
-    expect(padActionDown('up', pad(12))).toBe(true);
-    expect(padActionDown('left', pad(PAD_CHORD_MOD, 14))).toBe(false);
-    expect(padActionDown('up', pad(PAD_CHORD_MOD, 12))).toBe(false);
-    expect(padActionDown('right', pad(PAD_CHORD_MOD, 15))).toBe(false);
-    // unten gehört seit 4.6B dem Sturm-Erwachen (zu Fuß, R3 + ▼): auch dabei lenkt das Kreuz nicht mit
-    expect(padActionDown('down', pad(PAD_CHORD_MOD, 13))).toBe(false);
-    expect(padActionDown('awaken', pad(PAD_CHORD_MOD, 13))).toBe(true);
-    expect(padActionDown('down', pad(13))).toBe(true);
-    // alle anderen Tasten bleiben unberührt (Angriff = A)
-    expect(padActionDown('attack', pad(0))).toBe(true);
-    expect(padActionDown('attack', pad(PAD_CHORD_MOD, 0))).toBe(true);
-  });
-
-  it('keine Kombination kollidiert mit der Haltetaste', () => {
-    for (const b of Object.values(PAD_CHORDS) as number[]) expect(b).not.toBe(PAD_CHORD_MOD);
-    // drei Flottenbefehle (See) und zwei Kombinationen zu Fuß (Sturm-Erwachen, Aura): alle verschieden
-    // 4.7B: vier Geistes-Faji-Kräfte (R3 + RT / L3 / B / X) – A bleibt Angriff; 4.9.8c-7: die drei Offiziers-Assists (R3 + LB / RB / LT) sind entfernt
-    expect(new Set(Object.values(PAD_CHORDS)).size).toBe(9);
-    expect(Object.keys(PAD_CHORDS).some((k) => k.startsWith('assist'))).toBe(false);
+describe('Flottenbefehle liegen im Befehlsrad (keine eigenen Tasten mehr)', () => {
+  it('die alten Aktionen 6/7/Z sind entfernt; keine Kollision mit 1–9, 1–4 und F1–F5', () => {
+    for (const id of ['fleetHold', 'fleetAttack', 'fleetRally']) expect(ACTION_IDS as readonly string[]).not.toContain(id);
+    expect(Object.keys(DEFAULT_KEYS)).not.toContain('fleetHold');
   });
 });
 
-// ---------- 10. Verdrahtung (Quelltext) ----------
-
 describe('Verdrahtung der Flotte', () => {
   const src = (f: string) => readFileSync(f, 'utf8');
-  it('die alte automatische Begleiter-Erzeugung nach Rang ist weg; die Seewelt kennt Flotte, Anker und Verlust', () => {
+  it('die Seewelt kennt Armada-Begleiter, Anker, Rückzug und Gutschrift; keine alte Flotte mehr', () => {
     const naval = src('src/naval/naval.ts');
     expect(naval).not.toMatch(/ensureCompanions/);
-    expect(naval).not.toMatch(/playerRank >= 8 \? 2/);
+    expect(naval).not.toMatch(/playerFleet/);
     expect(naval).toMatch(/ensureFleet\(\)/);
     expect(naval).toMatch(/setFleet\(/);
     expect(naval).toMatch(/this\.steering\.anchor\(/);
     expect(naval).toMatch(/this\.steering\.escort\(/);
+    expect(naval).toMatch(/retreatFleet\(/);
     expect(src('src/world/seaWorld.ts')).toMatch(/fleetAnchored = this\.mode !== 'sail' \|\| !!this\.ship\.moored \|\| !!this\.docking\.ladderId/);
     expect(src('src/raid/raidRules.ts')).not.toMatch(/ownEscortsForRank/);
   });
@@ -729,21 +501,19 @@ describe('Verdrahtung der Flotte', () => {
     expect(src('src/naval/naval.ts')).toMatch(/this\.friendly\.has\(b\.owner\) && this\.friendly\.has\(s\)/);
   });
 
-  it('die Werft hat den Reiter „Flotte“ und den Knopf „Vorschau zurücksetzen“', () => {
+  it('die Werft hat den Reiter „Flotte“ (zum Hafenmeister) und den Knopf „Vorschau zurücksetzen“', () => {
     const menus = src('src/ui/menus.ts');
     expect(menus).toMatch(/data-a="pvreset"/);
     expect(menus).toMatch(/Vorschau zurücksetzen/);
     expect(menus).toMatch(/showFleet\(/);
-    expect(menus).toMatch(/yardTabs\('yard'\)/);
-    expect(menus).toMatch(/yardTabs\('fleet'\)/);
-    // 5.0a: der Hafen-Knopf „Flotte“ ruht (Flotte & Raids folgen in 5.0b/5.0c), an seiner Stelle Taverne und Kartentisch
-    expect(menus).toMatch(/FLEET_RESTING = true/);
-    expect(menus).toMatch(/data-a="tavern"/);
+    expect(menus).toMatch(/openHarborMaster\(/);
+    expect(menus).toMatch(/data-id="fleet"/);
+    expect(menus).not.toMatch(/FLEET_RESTING/);
   });
 
   it('nichts Neues je Bild in den reinen Dateien', () => {
     const strip = (s: string) => s.replace(new RegExp('//.*$', 'gm'), '').replace(new RegExp('/\\*[\\s\\S]*?\\*/', 'g'), '');
-    for (const f of ['src/data/playerFleet.ts', 'src/naval/shipSteering.ts']) {
+    for (const f of ['src/fleet/fleetFormation.ts', 'src/fleet/fleetRules.ts', 'src/fleet/fleetData.ts', 'src/naval/shipSteering.ts']) {
       const s = strip(src(f));
       expect(s).not.toMatch(/from 'three'/);
       expect(s).not.toMatch(/Math\.random/);
@@ -751,10 +521,11 @@ describe('Verdrahtung der Flotte', () => {
     }
   });
 
-  it('SHIP_CLASSES-Kenngrößen, auf die die Flotte rechnet, sind aufsteigend (Besatzung und Wartung wachsen mit der Klasse)', () => {
-    for (let t = 1; t < 7; t++) {
-      expect(fleetCrewHeads(t)).toBeGreaterThan(fleetCrewHeads(t - 1));
-      expect(fleetShipUpkeep({ shipClass: t, evo: newShipEvolution() }).daily).toBeGreaterThan(fleetShipUpkeep({ shipClass: t - 1, evo: newShipEvolution() }).daily);
+  it('Wartung der Begleiter: dieselbe Rechnung wie beim Flaggschiff (shipUpkeepDaily = upkeepOf ohne Crew), wächst mit der Klasse', () => {
+    for (let t = 0; t < 7; t++) {
+      const one = shipUpkeepDaily({ tier: t, seamen: 0, evoTier: 1 }).daily;
+      expect(upkeepOf({ tier: 0, seamen: 0, troops: 0, officers: 0, evoTier: 1, fleet: [{ tier: t, seamen: 0, evoTier: 1 }] }).fleet).toBeCloseTo(one, 9);
+      if (t) expect(one).toBeGreaterThan(shipUpkeepDaily({ tier: t - 1, seamen: 0, evoTier: 1 }).daily);
     }
     expect(shipEvolutionTier(evolutionOfTier(4))).toBe(4);
     expect(arriveRadius(newSteerSelf())).toBeGreaterThan(0);

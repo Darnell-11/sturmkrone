@@ -7,7 +7,7 @@
 // `seekPoint` prüft den echten Wendekreis (`shipMotion.turnRadius`: Fahrt ÷ größte Drehrate) und refft die Segel (0,25 … 0,45), bis der Kreis klein genug ist.
 import { clamp, clamp01, distToSegment, lerp, wrapAngle } from '../core/mathUtil';
 import { RAM, RAM_MIN_TIER } from '../data/balanceConfig';
-import { escortSpeed, slotSpeed } from '../data/playerFleet';
+import { escortSpeed, slotSpeed } from '../fleet/fleetFormation';
 import type { Blocker, Pier } from '../world/islandGround';
 import { heavyOf, turnRadius, windSpeedK } from './shipMotion';
 

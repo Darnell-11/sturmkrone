@@ -70,7 +70,7 @@ import { CombatOverlay } from '../ui/combatOverlay';
 import { BRANCHES, branchPoints, learnBlock, SK, type Branch } from '../data/skills';
 import { AMMO, SAIL_LEVELS, SHIP_CLASSES, type AmmoId, type ShipLook } from '../data/ships';
 import { FIGUREHEADS, SHIP_EFFECTS, cosmeticKey, emptyCosmetics, grantCosmetic, grantName, isFigureheadId, isShipEffectId, milestoneCosmetics, rollCosmetic, type CosmeticGrant, type CosmeticSource, type FigureheadCosmeticId, type ShipCosmeticsSave, type ShipEffectId } from '../data/shipCosmetics';
-import { BRANCH_FIELD, EVO_BRANCHES, EVO_MAX, applyShipPurchase, evoCost, evoEffectText, evoMaterial, evoStats, evoValue, evolutionOf, newShipEvolution, shipEvolutionTier, tierOf, tradeInRefund, type EvoBranch, type ShipEvolution } from '../data/shipEvolution';
+import { BRANCH_FIELD, EVO_MAX, applyShipPurchase, evoCost, evoEffectText, evoMaterial, evoStats, evoValue, evolutionOf, newShipEvolution, shipEvolutionTier, tierOf, tradeInRefund, type EvoBranch, type ShipEvolution } from '../data/shipEvolution';
 import { classCompareRows, evoCompareRows, evoPlan, withTier, type CompareRow, type YardInfo, type YardPick } from '../data/yardPreview';
 import type { YardView } from '../world/seaWorld';
 import { FAME_THRESHOLDS } from '../data/ranks';
@@ -160,10 +160,10 @@ import { drawMiniMap, mapPalette, type MapMarkers, type MapOpts, type Poi, type 
 import { Compass, type CompassPoi } from '../ui/compass';
 import { WorldMapScreen } from '../ui/worldMap';
 import { ART_ACTIONS, GEIST_ACTIONS, HELM_GEIST_ACTIONS, PAD_CHORD_LABEL, artOnKey, type ActionId } from '../data/actions';
-import {
-  FLEET_ORDERS, FLEET_ORDER_ACTIONS, FLEET_UNLOCK_RANKS, TOWED_HP, activateShip, applyFleetEvo, activeCount, activeShips, assignShip, assignableClasses, dockShip, emptyFleet, fleetShip, fleetShipUpkeep, fleetSlots,
-  fleetUpkeepDaily, fleetUpkeepList, hasFreeSlot, releaseShip, towShip, fleetIdOf, type FleetCtx, type FleetOrder, type FleetShipRecord, type FleetState,
-} from '../data/playerFleet';
+import { FleetCommand } from '../fleet/fleetCommand';
+import { emptyArmada } from '../fleet/fleetRules';
+import { harborBell } from '../fleet/fleetSound';
+import type { ArmadaState as FleetArmada, FleetFormation, FleetStance } from '../fleet/fleetTypes';
 import { rollTrinket, TRINKET_BY_ID } from '../data/trinkets';
 import { RARITIES, RARITY, type Rarity } from '../data/rarity';
 import { type LootDrop } from '../data/loot';
@@ -172,7 +172,7 @@ import { endgameEarned, GEAR_SET_BY_ID } from '../data/gear';
 import { clearOld, ensureLoot, grantLoot, lootDef, rollGearByTier, rollLootGear, setLine, wearLoot, wornLoot } from './gearBag';
 import { ACHIEVEMENTS } from '../data/achievements';
 import { ABYSS_LAIR } from '../naval/seaBoss';
-import { needsRepair, REPAIR_MATERIALS, SAIL_HP_PER_HULL, shipTooltip, type ShipSimState } from '../naval/shipSim';
+import { needsRepair, REPAIR_MATERIALS, shipTooltip, type ShipSimState } from '../naval/shipSim';
 import { fmtDist, fmtInt } from './format';
 import { DIRECTOR, HUNT, RESCUE, SMUGGLER, SUPPLY, WEATHER_CELL_DEFS, WORLD_BOSSES } from '../data/seaEvents';
 import type { RescueChoice, WorldEvent } from '../world/worldEventDirector';
@@ -205,9 +205,9 @@ import { MILESTONE_BY_ID, TALENT, COSMIC_SOURCES } from '../data/talentTrees';
 import type { TradeTalent } from './economyEngine';
 import { Ship } from '../entities/ship/ship';
 import { CrewCommand } from '../crew/crewCommand';
-import { adminBoardScene, adminElite, adminExpire, adminFallen, adminLetters, adminMorale, adminWound } from '../crew/crewAdmin';
+import { adminBoardScene, adminElite, adminExpire, adminFallen, adminLetters, adminMorale, adminMythicPulls, adminSpareOfficer, adminWound } from '../crew/crewAdmin';
 import { emptyBoardReport, rollBoardPrize, splitGoods, type BoardReport } from '../crew/boardPrize';
-import { CrewWheel } from '../ui/crewWheel';
+import { CrewWheel, nextFormation, type FleetWheelOrder, type WheelPick } from '../ui/crewWheel';
 import { CrewKeyGate, type CrewKeyResult } from '../crew/crewKeys';
 import type { CrewPreset } from '../crew/crewStations';
 import { CLASS_ARCHETYPE, CREW_ORDERS, SPEC_ARCHETYPE, type CrewOrder } from '../crew/crewData';
@@ -252,7 +252,6 @@ const NO_PARTY_VIEWS: readonly PartyMarkView[] = [];
 /** 5.0a: Crew-Befehle → Aktionen (Tasten F1 – F4) */
 const CREW_ORDER_ACTIONS: Record<CrewOrder, ActionId> = { feuer: 'crewFire', schaden: 'crewRepair', eimer: 'crewBail', segel: 'crewSails', entern: 'crewBoard' };
 /** 5.0a: alte Begleitflotte in der Laufzeit gekappt (5.0b) */
-const CREW_FLEET_OFF = true;
 
 export class Game {
   readonly state = new StateMachine();
@@ -267,6 +266,8 @@ export class Game {
   readonly hud: Hud;
   /** 5.0a: Crew-Revolution (Offiziere, Matrosen, Moral, Befehle F1 – F4); die Figuren an Deck zeichnet `SeaWorld.crewDeck` */
   readonly crewCmd: CrewCommand;
+  /** 5.0b: die Armada (Flottenschiffe, Begleiter 4 − N, Hafenmeister, Kartentisch, Expeditionen) – EINE Datenquelle `SaveData.armada` */
+  readonly fleetCmd: FleetCommand;
   /** Admin: 8-Spieler-Verdrängungs-Simulator (zusätzliche Spieler an Bord, 0 = aus) */
   crewSimPlayers = 0;
   /** 5.0a: Befehlsrad (G auf See halten) */
@@ -553,7 +554,8 @@ export class Game {
     });
     this.world.onMessage = (m) => this.hud.toast(m);
     this.world.onModeChange = (m) => this.onModeChange(m);
-    this.world.onFleetLost = (id) => this.onFleetLost(id);
+    this.world.onFleetLost = (id) => this.fleetCmd.onLost(id);
+    this.world.onFleetKill = (id) => this.fleetCmd.onKill(id);
     this.world.onKill = (e) => this.onKill(e);
     this.world.onGold = (n) => { if (this.save) this.save.player.gold += Math.round(n * this.goldMult()); };
     this.world.standingOf = (id) => this.save?.progress.standing?.[id] ?? 0;
@@ -692,7 +694,7 @@ export class Game {
     this.world.ammoOk = (id) => this.eco().ammo.includes(id);
     this.world.ammoLockText = (id) => { const v = this.ammoView(id); return v.gate || `${AMMO[id].n} ist noch nicht freigeschaltet: beim Munitionsmeister in der Werft (${v.price} Gold).`; };
     this.hud.onAmmo = (id) => this.world.selectAmmo(id);
-    this.hud.onFleetOrder = (o) => this.setFleetOrder(o);
+    this.hud.onFleetOrder = (o) => this.setFleetStance(o);
     this.crewCmd = new CrewCommand({
       roster: () => this.save?.roster ?? null,
       tier: () => this.save?.ship.tier ?? 0,
@@ -707,15 +709,46 @@ export class Game {
       toast: (t, d) => this.hud.toast(t, d ?? 3),
     });
     this.world.attachCrew(this.crewCmd);
+    this.fleetCmd = new FleetCommand({
+      armada: () => (this.save ? this.armada() : null),
+      roster: () => this.save?.roster ?? null,
+      flag: () => {
+        const s = this.save;
+        if (!s) return null;
+        const sh = this.world.ship;
+        return { tier: s.ship.tier, evo: { ...evolutionOf(s.ship, s.ship.tier) }, hull: sh.maxHull > 0 ? Math.max(0.05, sh.hull / sh.maxHull) : s.ship.hull };
+      },
+      setFlag: (f) => this.takeFlagship(f.tier, f.evo, f.hull),
+      look: () => ({ ...(this.save?.ship.look ?? this.world.ship.look) }),
+      gold: () => this.save?.player.gold ?? 0,
+      spendGold: (n) => { const p = this.save?.player; if (!p || p.gold < n) return false; p.gold -= n; return true; },
+      addGold: (n) => { if (this.save) this.save.player.gold += Math.max(0, Math.round(n)); },
+      cargo: (g) => (this.save ? this.eco().cargo[g as GoodId]?.n ?? 0 : 0),
+      takeCargo: (g, n) => !!this.save && takeCargo(this.eco(), g as GoodId, n),
+      addGoods: (list) => { if (this.save) applySalvage(this.eco(), list.map((x) => ({ good: x.id as GoodId, units: x.n })), this.save.ship.tier); },
+      yardK: () => this.yardK(),
+      hireK: () => this.crewK() * (1 - (this.capFx().troopPrice ?? 0)),
+      gate: (cls, evo, branch) => this.evoGateFor(cls, evo, branch),
+      naval: () => this.world.naval ?? null,
+      partyShips: () => (this.world.mode === 'sail' ? Math.max(0, this.partyPresent() - 1 - this.world.crewRiders()) : 0),
+      now: () => this.save?.meta.playTime ?? 0,
+      wallNow: () => Date.now(),
+      dormant: () => !this.save || isPrivate(this.save.progress.instance ?? legacyInstance()),
+      renewAll: () => this.crewCmd.renewAll(),
+      toast: (t, d) => this.hud.toast(t, d ?? 3),
+      persist: () => this.persist(),
+    });
     this.world.crewSalvoK = () => this.crewCmd.salvoK();
     this.world.crewArchetype = () => { const sl = this.save?.player.cls?.slots[0]; return (sl?.spec && SPEC_ARCHETYPE[sl.spec]) || (sl ? CLASS_ARCHETYPE[sl.base] : null) || 'inferno'; };
     this.world.crewLevel = () => this.save?.player.level ?? 1;
     this.hud.onCrewOpen = () => this.openCrewTable('stab');
     this.hud.onCrewStation = (st, action) => this.crewStation(st, action);
     this.crewWheel = new CrewWheel(this.hud.root);
-    this.crewWheel.onPick = (o) => { this.crewWheel.close(); this.world.camFreeze = false; this.wheelHold = 0; this.crewPreset(o); };
+    this.crewWheel.onPick = (o) => { this.crewWheel.close(); this.world.camFreeze = false; this.wheelHold = 0; this.wheelPick(o); };
     // 5.0a: [E] am Kartentisch der Kajüte – die Kamera beugt sich über den Tisch, dann öffnet er sich
     this.world.onCrewTable = () => this.openCrewTable('stab', true);
+    // 5.0b: [E] am Tresen des Hafenmeisters (die Kamera richtet sich erst auf den Stand)
+    this.world.onHarborMaster = () => this.openHarborMaster('buy');
     this.hud.onPause = () => this.pause();
     this.hud.onFaji = () => this.openSkills();
     this.hud.onOptions = () => { if (this.state.is('play')) { this.pause(); this.menus.showSettings(() => this.menus.showPause()); } };
@@ -2017,7 +2050,7 @@ export class Game {
     for (const t of [4, 5, 6]) Ship.spawnReady(t);
     const s = this.save;
     if (!s) return null;
-    const own = Math.min(ESCORT_MAX, activeCount(this.fleet()));
+    const own = Math.min(ESCORT_MAX, this.fleetCmd.atSea().length);
     return {
       access: raidAccess(def.factionId ?? 'marine', { marineStanding: s.progress.standing?.marine ?? 0, occupied: this.occupation.occupied(def.id) }),
       conquests: this.occupation.conquests(def.id),
@@ -2729,6 +2762,9 @@ export class Game {
         out.push({ x: p.x, z: p.z, kind: 'fort', name: sg.points[i]?.name, color: owner ? WAR_REGISTRY.get(owner)?.color : '#E8E2D4' });
       });
       const pos = this.world.playerPos;
+      // 5.0b: Hafenmeister (Messing-Anker im Ring) – Flotte & Werft
+      const hm = this.world.harborMaster;
+      if (hm && Math.hypot(hm.x - pos.x, hm.z - pos.z) < 600) out.push({ x: hm.x, z: hm.z, kind: 'harbormaster', name: 'Hafenmeister' });
       if (qs && s) for (const { npc } of this.world.talkables(pos.x, pos.z, 400)) {
         const id = npc.townDef!.id;
         const k = qs.available(id).length ? 'quest' as const : s.progress.quests.some((p) => { const st = qs.step(p.id); return st?.type === 'talk' && st.npc === id; }) ? 'turnin' as const : null;
@@ -2949,7 +2985,7 @@ export class Game {
     if (!s || !q) return 'Unbekanntes Ziel.';
     if (!q.ok) return q.reasons[0] ?? 'Keine Reise möglich.';
     const def = this.world.islandDefs.find((i) => i.id === id)!;
-    this.syncFleetState();
+    this.fleetCmd.pullState();
     if (!this.world.travelToPort(id)) return `Vor ${def.name} ist kein freier Liegeplatz zu finden. Versuche es später.`;
     s.player.gold -= q.gold;
     s.gear.potions = Math.max(0, s.gear.potions - q.provisions);
@@ -3664,6 +3700,25 @@ export class Game {
   get playerGold() { return this.save?.player.gold ?? 0; }
   get playerRank() { return this.save ? rankIndex(this.save.player.fame) : 0; }
 
+  /**
+   * 5.0b: Flaggschiff-Tausch am Hafenmeister – Klasse, Ausbau und Rumpf des Flottenschiffs werden das gefahrene Schiff. Die Klasse kommt in den
+   * Besitz (`ship.owned`), ihre Ausbaustufen nach `ship.evo`; das alte Flaggschiff liegt als Flottenschiff im Dock (`FleetCommand.swap`).
+   */
+  private takeFlagship(tier: number, evo: ShipEvolution, hull: number) {
+    const s = this.save;
+    if (!s) return;
+    this.world.clearShipPreview();
+    if (!s.ship.owned.includes(tier)) s.ship.owned.push(tier);
+    (s.ship.evo ??= {})[String(tier)] = { ...evo };
+    s.ship.tier = tier;
+    s.ship.hull = Math.max(0.05, Math.min(1, hull));
+    this.qaRealTier = null;
+    this.adminShipOn = false;
+    this.world.setShip(tier, s.ship.look, s.ship.ammo, s.ship.hull, s.player.faction);
+    this.applyPower();
+    this.crewCmd.refresh();
+  }
+
   /** Schiffsklasse kaufen oder wechseln. Liefert eine Meldung. */
   shipyardSelect(tier: number): string {
     const s = this.save;
@@ -3686,9 +3741,6 @@ export class Game {
       }
       hull = 1;
     }
-    // Ein Schiff der Flotte, das Flaggschiff wird, verlässt die Flotte (jede Klasse fährt nur einmal) und bringt seinen Zustand mit
-    const fl = this.fleet(), rec = fleetShip(fl, fleetIdOf(tier));
-    if (rec) { hull = Math.max(0.05, rec.hp); releaseShip(fl, rec.fleetShipId); }
     s.ship.hull = hull;
     s.ship.tier = tier;
     this.qaRealTier = null;   // ein echter Werft-Wechsel beendet die Prüf-Klasse (`?ship=`) und die Klasse des Admin-Menüs
@@ -3697,7 +3749,7 @@ export class Game {
     this.applyPower();
     this.syncFleet();
     this.persist();
-    return `${cls.n} bereit zum Auslaufen!${tradeMsg}${rec ? ' Sie verlässt die Flotte.' : ''}`;
+    return `${cls.n} bereit zum Auslaufen!${tradeMsg}`;
   }
 
   shipyardLook(look: ShipLook) {
@@ -4013,163 +4065,39 @@ export class Game {
     return false;
   }
 
-  // ---------- Flotte: Begleitschiffe (data/playerFleet.ts) ----------
+  // ---------- 5.0b: Armada (src/fleet) ----------
 
-  /** Die Flotte im Spielstand (fehlt in alten Ständen: wird angelegt) */
-  fleet(): FleetState {
+  /** Die Armada im Spielstand (EINE Datenquelle; fehlt in alten Ständen: wird angelegt) */
+  armada(): FleetArmada {
     const s = this.save!;
-    return (s.fleet ??= emptyFleet());
+    return (s.armada ??= emptyArmada());
   }
 
-  /** Freie Begleitschiff-Plätze nach Rang (0 … 3) */
-  get fleetSlotCount() { return fleetSlots(this.playerRank); }
-
-  private fleetCtx(): FleetCtx {
-    const s = this.save!;
-    return { owned: s.ship.owned, flagship: s.ship.tier, evo: s.ship.evo, look: s.ship.look, slots: this.fleetSlotCount };
-  }
-
-  /** Aktive Flotte und Befehl an die Seewelt melden; `reset` entfernt vorher alle Flottenschiffe (anderer Spielstand geladen) */
+  /** Begleiter, Formation und Haltung an die Seewelt melden; `reset` entfernt vorher alle Begleiter (anderer Spielstand geladen) */
   syncFleet(reset = false) {
     if (!this.save) return;
-    const f = this.fleet();
-    // 5.0a: die alte Begleitflotte ist aus der Laufzeit gekappt (5.0b baut die eigene Flotte neu); die Einträge bleiben im Spielstand
-    this.world.naval?.setFleet([], f.order, reset);
+    this.fleetCmd.sync(reset);
   }
 
-  /** Rumpf und Segel der ausgelaufenen Schiffe in die Einträge übernehmen (vor dem Speichern und vor jeder Anzeige) */
-  private syncFleetState() {
-    const f = this.save?.fleet, nav = this.world.naval;
-    if (!f || !nav) return;
-    for (const st of nav.fleetStatus()) {
-      const rec = fleetShip(f, st.id);
-      if (rec && rec.status === 'active' && st.alive) { rec.hp = Math.max(0.05, st.hp); rec.sailHp = st.sailHp; }
-    }
+  /** Haltung der Flotte (Flottenrad, Schiffstafel, Kartentisch) */
+  setFleetStance(st: FleetStance) {
+    const t = this.fleetCmd.setStance(st);
+    if (t) this.hud.toast(t, 2.2);
   }
 
-  /** Ein Schiff der Flotte ist gesunken: die Besatzung rettet sich, das Wrack wird in den Hafen geschleppt (eingemottet, kaum Rumpf); ein Begleitschiff geht nie verloren */
-  private onFleetLost(id: string) {
-    const f = this.save?.fleet;
-    const rec = f ? fleetShip(f, id) : undefined;
-    if (!f || !rec) return;
-    towShip(f, id);
-    this.hud.toast(`Die ${SHIP_CLASSES[rec.shipClass].n} ist gesunken – die Besatzung wurde gerettet, das Wrack wird in den Hafen geschleppt (Rumpf ${Math.round(TOWED_HP * 100)} %).`, 6);
-    this.syncFleet();
-    this.persist();
+  setFleetFormation(f: FleetFormation) {
+    const t = this.fleetCmd.setFormation(f);
+    if (t) this.hud.toast(t, 2.2);
   }
 
-  /** Flottenbefehl geben (Tasten, Knöpfe der Tafel); meldet ihn kurz an */
-  setFleetOrder(order: FleetOrder, announce = true) {
-    if (!this.save) return;
-    const f = this.fleet();
-    if (f.order === order) { if (announce) this.hud.toast(`Flotte: ${FLEET_ORDERS.find((o) => o.id === order)!.label} (gilt schon)`, 1.6); return; }
-    f.order = order;
-    this.syncFleet();
-    if (announce) { audio.play('ui'); this.hud.toast(`Flotte: ${FLEET_ORDERS.find((o) => o.id === order)!.label}`, 2.4); }
-  }
-
-  /** Ein besessenes Schiff in die Flotte einsetzen (braucht einen freien Platz) */
-  fleetAssign(shipClass: number): string {
-    const s = this.save;
-    if (!s) return '';
-    const f = this.fleet();
-    const r = assignShip(f, shipClass, this.fleetCtx());
-    if (!r.ok) return r.reason;
-    this.syncFleet();
-    this.persist();
-    const rec = fleetShip(f, fleetIdOf(shipClass))!;
-    return `${SHIP_CLASSES[shipClass].n} fährt jetzt in deiner Flotte (Sold und Wartung ${fmtInt(Math.round(fleetShipUpkeep(rec).daily))} Gold am Tag).`;
-  }
-
-  fleetActivate(id: string): string {
-    if (!this.save) return '';
-    const r = activateShip(this.fleet(), id, this.fleetSlotCount);
-    if (!r.ok) return r.reason;
-    this.syncFleet();
-    this.persist();
-    return 'Das Schiff läuft wieder aus.';
-  }
-
-  fleetDock(id: string): string {
-    if (!this.save) return '';
-    this.syncFleetState();
-    const r = dockShip(this.fleet(), id);
-    if (!r.ok) return r.reason;
-    this.syncFleet();
-    this.persist();
-    return 'Eingemottet: das Schiff liegt im Hafen und kostet keinen Sold.';
-  }
-
-  fleetRelease(id: string): string {
-    if (!this.save) return '';
-    this.syncFleetState();
-    const r = releaseShip(this.fleet(), id);
-    if (!r.ok) return r.reason;
-    this.syncFleet();
-    this.persist();
-    return 'Aus der Flotte genommen (das Schiff bleibt in deinem Besitz).';
-  }
-
-  /** Werft-Preis, ein Begleitschiff voll zu reparieren (Rumpf und Segel, wie beim Flaggschiff) */
-  fleetRepairCost(rec: FleetShipRecord): number {
-    const c = SHIP_CLASSES[rec.shipClass], st = evoStats(rec.evo);
-    return yardRepairCost({ L: c.L, W: c.W, hullMax: c.hp * st.hullHpK, hullFrac: rec.hp, sailMax: Math.round(c.hp * SAIL_HP_PER_HULL * st.sailHpK), sailFrac: rec.sailHp, tariff: this.yardK() });
-  }
-
-  fleetRepair(id: string): string {
-    const s = this.save;
-    if (!s) return '';
-    this.syncFleetState();
-    const rec = fleetShip(this.fleet(), id);
-    if (!rec) return 'Dieses Schiff gehört nicht zur Flotte.';
-    const cost = this.fleetRepairCost(rec);
-    if (cost <= 0) return 'Das Schiff ist in bestem Zustand.';
-    if (s.player.gold < cost) return `Reparatur kostet ${fmtInt(cost)} Gold.`;
-    s.player.gold -= cost;
-    rec.hp = 1; rec.sailHp = 1;
-    this.world.naval?.fleetShipOf(id)?.repair(1);
-    this.persist();
-    return `${SHIP_CLASSES[rec.shipClass].n} repariert (${fmtInt(cost)} Gold).`;
-  }
-
-  /** Alles, was die Flotten-Ansicht der Werft und des Hafens zeigt */
-  fleetView() {
-    const s = this.save!;
-    this.syncFleetState();
-    const f = this.fleet(), slots = this.fleetSlotCount, faction = s.player.faction;
-    const row = (shipClass: number, rec: FleetShipRecord | null) => {
-      const evo = rec?.evo ?? evolutionOf(s.ship, shipClass);
-      return {
-        id: fleetIdOf(shipClass), shipClass, name: SHIP_CLASSES[shipClass].n, status: (rec ? rec.status : 'free') as 'free' | 'active' | 'docked',
-        evo, evoTotal: shipEvolutionTier(evo), hp: rec?.hp ?? 1, sailHp: rec?.sailHp ?? 1,
-        upkeep: fleetShipUpkeep({ shipClass, evo }), repairCost: rec ? this.fleetRepairCost(rec) : 0,
-        evoRows: rec ? this.fleetEvoRows(rec) : [],
-      };
-    };
-    const rows = [...f.ships.map((r) => row(r.shipClass, r)), ...assignableClasses(s.ship.owned, s.ship.tier, f).map((c) => row(c, null))];
-    const total = this.upkeepView().daily;
-    const fleetDaily = fleetUpkeepDaily(f);
-    return {
-      slots, used: activeCount(f), free: hasFreeSlot(f, slots), order: f.order, rows, fleetDaily, totalDaily: total, baseDaily: total - fleetDaily, gold: s.player.gold,
-      unlocks: FLEET_UNLOCK_RANKS.map((r, i) => ({ slot: i + 1, rank: r, rankName: rankName(faction, FAME_THRESHOLDS[r]), open: i < slots })),
-      flagship: SHIP_CLASSES[s.ship.tier].n,
-    };
-  }
-
-  /** Tafel der Flottenbefehle über der Schnellleiste: Schiffe mit Rumpfbalken, aktiver Befehl, Tasten (Tastatur oder Gamepad-Kombination); nur auf See und mit aktiven Schiffen */
+  /** Flotten-Plakette unter der Schiffstafel (nur auf See und mit Begleitern) */
   private updateFleetHud(sailing: boolean) {
-    const f = this.save?.fleet;
-    const act = f ? activeShips(f) : [];
-    // 5.0a: Flottentafel ruht mit der alten Begleitflotte
-    if (CREW_FLEET_OFF || !sailing || !f || act.length === 0) { this.hud.setFleet(null); return; }
-    const pad = this.input.lastDevice === 'gamepad';
-    const b = this.input.getKeyBindings();
-    const keys = FLEET_ORDERS.map((o) => { const a = FLEET_ORDER_ACTIONS[o.id]; return pad ? PAD_CHORD_LABEL[a] ?? '' : this.input.keyLabel(b[a][0] ?? ''); });
-    const live = this.world.naval?.fleetStatus() ?? [];
-    this.hud.setFleet({
-      ships: act.map((r) => { const st = live.find((x) => x.id === r.fleetShipId); return { name: SHIP_CLASSES[r.shipClass].n, hull: st ? st.hp : r.hp, alive: st ? st.alive : true }; }),
-      order: f.order, keys, anchored: !!this.world.naval?.fleetAnchored,
-    });
+    this.hud.setFleet(sailing && this.save ? this.fleetCmd.plaque() : null);
+  }
+
+  /** Aufstellung der Begleiter für den Unterhalt: Wartung der Klasse (die Crew hat eigene Verträge) */
+  private fleetUpkeepList() {
+    return this.fleetCmd.atSea().map((s) => ({ tier: s.cls, seamen: 0, evoTier: shipEvolutionTier(s.evo) }));
   }
 
   // ---------- Ökonomie: Unterhalt, Handel, Kontor ----------
@@ -4183,7 +4111,7 @@ export class Game {
   /** Wer wird bezahlt: Wartung des eigenen Schiffs (Klasse, Ausbau) und der aktiven Flotte – 4.9.8c-7: ohne Crew kein Sold für Seeleute, Truppen, Offiziere */
   upkeepInput() {
     const s = this.save!;
-    return playerUpkeepInput(s.ship.tier, shipEvolutionTier(evolutionOf(s.ship, s.ship.tier)), fleetUpkeepList(this.fleet()), 1 - this.capFx().upkeep);
+    return playerUpkeepInput(s.ship.tier, shipEvolutionTier(evolutionOf(s.ship, s.ship.tier)), this.fleetUpkeepList(), 1 - this.capFx().upkeep);
   }
 
   /** Unterhalt: Aufstellung für Kontor und HUD */
@@ -4204,6 +4132,7 @@ export class Game {
     this.allyT -= dt;
     if (this.allyT <= 0) { this.allyT = 0.5; this.syncAllies(); }
     this.crewCmd.update(dt);
+    this.fleetCmd.update(dt);
   }
   private allyT = 0;
 
@@ -4252,7 +4181,7 @@ export class Game {
     if (input.down('repair')) {
       this.wheelHold += dt;
       if (this.wheelHold >= 0.3 && !w.open) {
-        w.show(this.crewCmd.preset);
+        w.show(this.crewCmd.preset, this.fleetCmd.atSea().length ? this.fleetCmd.orders() : null);
         this.world.camFreeze = true;
       }
       if (w.open) { const ld = input.lookDelta(), la = input.lookAxis(); w.aim(ld.x + la.x * 6, ld.y + la.y * 6); }
@@ -4263,8 +4192,16 @@ export class Game {
     if (w.open) {
       const o = w.close();
       this.world.camFreeze = false;
-      if (o) this.crewPreset(o);
+      if (o) this.wheelPick(o);
     } else this.repairAtSea();
+  }
+
+  /** 5.0b: Wahl im G-Rad – Crew-Besetzung oder (Schrägen) Flottenbefehl mit Signalhorn und Signalflagge an der Flotten-Plakette */
+  private wheelPick(o: WheelPick) {
+    if (!o.startsWith('f:')) { this.crewPreset(o as CrewPreset); return; }
+    const id = o.slice(2) as FleetWheelOrder, f = this.fleetCmd;
+    const msg = id === 'formation' ? f.setFormation(nextFormation(f.orders().formation)) : f.setStance(id);
+    if (msg) this.hud.toast(msg, 2.2);
   }
 
   /** Crew- und Moral-Widget sowie die Befehlsleiste (nur auf See oder an Deck des eigenen Schiffs) */
@@ -4336,6 +4273,62 @@ export class Game {
     this.menus.showBoarding(rep, back);
   }
 
+  /** 5.0b Admin „Flotte, Gacha & UI“: Zahlen für das Fenster */
+  fleetAdminView() {
+    const s = this.save, r = s?.roster;
+    if (!s || !r) return null;
+    const a = this.armada(), f = this.fleetCmd;
+    return {
+      gold: s.player.gold, wood: this.eco().cargo.hartholz?.n ?? 0, letters: r.letters, ships: a.ships.length, running: a.expeditions.length, logs: a.logs.length,
+      atSea: f.atSea().length, players: f.playerShips(), cap: f.cap(), sim: f.simShips,
+    };
+  }
+
+  /** 5.0b Admin „Flotte, Gacha & UI“: Werkzeug ausführen (Meldung für das Fenster) */
+  adminFleet(kind: 'riches' | 'armada' | 'finish' | 'sim', arg = 0): string {
+    const s = this.save, r = s?.roster;
+    if (!s || !r) return 'Kein Spielstand.';
+    const f = this.fleetCmd;
+    let m = '';
+    switch (kind) {
+      case 'riches': {
+        s.player.gold += 250_000;
+        // am Frachtraum-Deckel vorbei (Admin): das Hartholz liegt für Ausbau und Klassen-Aufstieg bereit
+        (this.eco().cargo.hartholz ??= { n: 0, cost: 0 }).n += 500;
+        r.letters += 50;
+        m = '+250 000 Gold, +500 Hartholz im Frachtraum und +50 Goldene Kaperbriefe.';
+        break;
+      }
+      case 'armada': m = f.testArmada(() => adminSpareOfficer(r)) || 'Die Armada ist voll (5 Schiffe neben dem Flaggschiff).'; break;
+      case 'finish': {
+        const n = f.finishAll();
+        f.checkNow();
+        m = n ? `${n} Expedition${n === 1 ? '' : 'en'} sofort abgeschlossen – die Logbücher liegen am Kartentisch.` : 'Keine Expedition unterwegs.';
+        break;
+      }
+      case 'sim':
+        f.simShips = Math.max(0, Math.min(8, Math.round(arg)));
+        f.sync();
+        m = f.simShips ? `Simulation: ${f.simShips} Spielerschiff${f.simShips === 1 ? '' : 'e'} → ${f.cap()} KI-Begleiter (4 − N, nie unter 0).` : `Simulation aus: ${f.playerShips()} Spielerschiff${f.playerShips() === 1 ? '' : 'e'} → ${f.cap()} KI-Begleiter.`;
+        break;
+    }
+    this.crewCmd.refresh();
+    this.updateCrewHud();
+    this.persist();
+    return m;
+  }
+
+  /** 5.0b Admin: Mythische Gacha-Zeremonie sofort (Zehnerzug, erster Zug sicher Mythisch, Siegel-Durchbruch erzwungen) */
+  adminMythicCeremony(back: () => void) {
+    const s = this.save, r = s?.roster;
+    if (!s || !r) return;
+    const res = adminMythicPulls(r, s.ship.tier);
+    this.crewCmd.stats.pulls += res.length;
+    this.crewCmd.refresh();
+    this.persist();
+    this.menus.showTavern(back, '', res);
+  }
+
   /** Kartentisch (Kajüte; im Hafen als schneller Zugriff) bzw. Taverne Ankerglück */
   openCrewTable(tab: 'stab' | 'mannschaft' | 'flotte' = 'stab', atDesk = false) {
     if (!this.save?.roster) { this.world.crewTableFocus(false); return; }
@@ -4344,6 +4337,20 @@ export class Game {
     if (was) this.pause();
     this.menus.showCrewTable(tab, () => { this.world.crewTableFocus(false); if (was) this.resume(); else this.menus.showPause(); });
     void atDesk;
+  }
+
+  /**
+   * 5.0b: Hafenmeister am Hauptsteg (Flottenschiff kaufen, Werft, Ausbau, Klassen-Aufstieg, Tausch). Aus der Welt ([E] am Stand, die Kamera
+   * richtet sich auf den Tresen) oder aus der Werft (Reiter „Flotte“, dann mit eigenem Zurück).
+   */
+  openHarborMaster(tab: 'buy' | 'werft' = 'buy', back?: () => void) {
+    if (!this.save) { this.world.harborFocus(false); return; }
+    if (isPrivate(this.save.progress.instance ?? legacyInstance())) { this.world.harborFocus(false); this.hud.toast('Der Hafenmeister empfängt dich nach der Einführung.', 3); return; }
+    const was = this.state.is('play');
+    if (was) this.pause();
+    this.fleetCmd.pullState();
+    harborBell(0.14, 1);
+    this.menus.showHarborMaster(tab, back ?? (() => { this.world.harborFocus(false); if (was) this.resume(); else this.menus.showPause(); }));
   }
 
   openTavern() {
@@ -5208,47 +5215,11 @@ export class Game {
     if (mat) takeCargo(this.eco(), mat.good, mat.n);
     s.player.gold -= cost;
     if (next >= EVO_MAX) paySeals(this.sealPurse(), UPGRADE_RECIPE.seals, UPGRADE_RECIPE.shards);
-    const rec = cls === s.ship.tier ? undefined : fleetShip(this.fleet(), fleetIdOf(cls));
-    if (rec) {
-      // Begleitschiff: Stufe in `ship.evo` und im Eintrag der Flotte (applyFleetEvo); ein ausgelaufenes Schiff läuft mit den neuen Stufen frisch aus
-      // (Rumpf und Segel bleiben, wie sie sind)
-      this.syncFleetState();
-      applyFleetEvo(s.ship, this.fleet(), rec.fleetShipId, branch);
-      this.world.naval?.removeFleetShip(rec.fleetShipId);
-    } else {
-      (s.ship.evo ??= {})[String(cls)] = { ...evo, [BRANCH_FIELD[branch]]: next } as ShipEvolution;
-      if (cls === s.ship.tier) this.applyPower();
-    }
+    (s.ship.evo ??= {})[String(cls)] = { ...evo, [BRANCH_FIELD[branch]]: next } as ShipEvolution;
+    if (cls === s.ship.tier) this.applyPower();
     audio.play('crack');
     this.persist();
     return `${BRANCH_FIELD[branch] === 'hullTier' ? 'Rumpf' : BRANCH_FIELD[branch] === 'sailTier' ? 'Segel' : 'Kanonen'} auf Stufe ${next} ausgebaut!`;
-  }
-
-  /** Ausbau eines Begleitschiffs direkt in der Flotten-Ansicht der Werft (ohne es erst zum Flaggschiff zu machen) */
-  fleetEvoUpgrade(id: string, branch: EvoBranch): string {
-    const s = this.save;
-    if (!s) return '';
-    const rec = fleetShip(this.fleet(), id);
-    if (!rec) return 'Dieses Schiff gehört nicht zur Flotte.';
-    return this.evoUpgradeFor(rec.shipClass, branch);
-  }
-
-  /** Die drei Zweige eines Begleitschiffs: Stufe, nächste Stufe mit Wirkung, Gold (Tarif), Material, Tor und was sich am Sold ändert */
-  fleetEvoRows(rec: FleetShipRecord) {
-    const base = fleetShipUpkeep(rec).daily;
-    return EVO_BRANCHES.map((branch) => {
-      const tier = tierOf(rec.evo, branch);
-      const next = tier < EVO_MAX ? tier + 1 : 0;
-      const mat = next ? evoMaterial(branch, rec.shipClass, next) : null;
-      const have = mat ? this.eco().cargo[mat.good]?.n ?? 0 : 0;
-      const soldAfter = next ? fleetShipUpkeep({ shipClass: rec.shipClass, evo: withTier(rec.evo, branch, next) }).daily - base : 0;
-      return {
-        branch, tier, next, cost: next ? Math.round(evoCost(rec.shipClass, next) * this.yardK()) : 0,
-        now: evoEffectText(branch, tier), after: next ? evoEffectText(branch, next) : '',
-        material: mat ? { ...mat, have, name: GOOD_BY_ID[mat.good].n } : null,
-        gate: next ? this.evoGateFor(rec.shipClass, rec.evo, branch) : '', soldAfter,
-      };
-    });
   }
 
   /** Was die Werft beim Kauf einer neuen Klasse für die Ausbauten des gefahrenen Schiffs erstattet (50 % des Goldwerts) */
@@ -7701,7 +7672,7 @@ export class Game {
     if (!this.save || this.slot === null) return true;
     // 4.7A: während des Prologs steht die Welt auf der Bühne (Flaggschiff, offene See, Nacht) – nichts davon in den Spielstand
     if (this.world.prologueRunning) return this.writeSave();
-    this.syncFleetState();
+    this.fleetCmd.pullState();
     const ws = this.world.getState();
     this.save.world = { boat: ws.boat, time: ws.env.time, weather: ws.env.weather, seaEvents: this.world.seaEvents?.snapshot() ?? null, chart: chartToSave(this.world.discovered, this.world.chartZones), mega: this.world.megaSnapshot(), kaiser: this.world.kaiserSnapshot(), factionWar: this.world.factionWarSnapshot(), warQuests: this.warQuestDir.state };
     const sh = this.world.ship;

@@ -117,7 +117,7 @@ describe('5.0a Taverne', () => {
     for (let s = 2; s <= 5; s++) expect(grantOfficer(r, 'bram').stars).toBe(s);
     const g = grantOfficer(r, 'bram');
     expect(g.coins).toBe(RARITY_INFO.gewoehnlich.coins);
-    expect(r.coins).toBe(5);
+    expect(r.coins).toBe(25); // 5.0b: Überlauf 25/60/150/350/750
     expect(r.officers.length).toBe(1);
   });
   it('Goldzug-Bezahlung: erst Briefe, Rest in Gold', () => {
@@ -309,13 +309,13 @@ describe('5.0a Migration', () => {
   it('Spielstand 28 → 29: Gold, Stufe, Schiff bleiben; Starter-Offizier, volle Matrosen, 10 Kaperbriefe', () => {
     const s: any = createSave('Test', 'pirat', 'x', 1000);
     s.version = 28;
-    delete s.roster; delete s.fleet5;
+    delete s.roster; delete s.armada;
     s.player.gold = 12345; s.player.level = 37; s.ship.tier = 3;
     const m = migrateSave(s, 'x');
     expect(m.ok).toBe(true);
     if (!m.ok) return;
     expect(m.data.version).toBe(SAVE_VERSION);
-    expect(SAVE_VERSION).toBe(29);
+    expect(SAVE_VERSION).toBe(30);
     expect(m.data.player.gold).toBe(12345);
     expect(m.data.player.level).toBe(37);
     expect(m.data.ship.tier).toBe(3);
@@ -323,7 +323,8 @@ describe('5.0a Migration', () => {
     expect(r.officers.length).toBe(1);
     expect(r.letters).toBe(10);
     expect(fitSailors(r, 3).length).toBe(6);
-    expect(m.data.fleet5).toEqual({ v: 1, ships: [], expeditions: [] });
+    expect(m.data.armada!.ships).toEqual([]);
+    expect(m.data.armada!.expeditions).toEqual([]);
   });
   it('ein Stand ohne Crew-Feld lädt absturzfrei; ein Stand 29 behält seine Crew', () => {
     const s: any = createSave('Test', 'pirat', 'x', 1000);

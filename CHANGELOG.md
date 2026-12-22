@@ -1,5 +1,93 @@
 # Was ist neu
 
+## 5.0b – AAA-Oberflächen, Piraten-Gacha 2.0, Hafenmeister, Armada-Kartentisch, See-Expeditionen, KI-Begleitschiffe (22.12.2026, Menü-Version 5.0b)
+
+Verbraucht: 0 Meshy-Credits (392 Monats- und 775 dauerhafte Credits unberührt) und 0 ElevenLabs-Credits. Alle neuen Klänge entstehen im Spiel über WebAudio: Wachssiegel-Bruch, Trommelwirbel, Messing-Fanfare und Messing-Klick, Hafenmeister-Glocke, Flotten-Signalhorn, Expeditions-Stempel, Kanonendonner in der Ferne. Neue Shader-Programme: 0 (Menü/Krypta/Hafen 90/101/111, Orkan am Steg 114, an Bord 116). Neue Morph-Ziele: 0 (Crew-Speicher 18,94 MB, Grenze 25,0 MB). Alle 655 geschützten Dateien sind bit-gleich. Spielstand 30.
+
+**Oberflächen im Messing-Stil (statt Tabellen)**
+- Taverne, Kartentisch, Hafenmeister, Enter-Übersicht und Flotten-Anzeigen sind neu gestaltet: Mahagoni, Messing-Plaketten mit Nieten, Seekarten-Raster, Kompassrose, Messing-Knöpfe mit Klick.
+- Offiziere erscheinen als runde Porträt-Medaillons. Sie werden aus denselben Daten wie die 3D-Figur gemalt; der Rahmen zeigt die Seltenheit, dazu Wappen des Postens und Sterne.
+- Schiffe erscheinen als Risse mit Masten und Stückpforten, Rumpf als Balken, Ausbaustufen als Rauten, der Zustand als Siegel.
+- Die Moral im Crew-HUD ist ein Emblem in fünf Stufen. Die F1–F5-Leiste behält ihre Form und bekommt nur neue Farben.
+- Die Enter-Übersicht ist ein Kaperbrief: „Schiff geentert!“, Beute als Messing-Plaketten, Offiziere und Matrosen mit Heil-Knöpfen.
+
+**Taverne Ankerglück · Piraten-Gacha 2.0**
+- Drei Bereiche: Rekrutierungstisch, Matrosen-Musterung & Rum-Runde, Kaper-Münzen-Kontor.
+- Die Chancen stehen offen da:
+  - Silber-Ruf (350 Gold, 10 × 3 500 Gold mit mindestens einem Epischen): 55 / 30 / 12 / 3 %.
+  - Goldener Kaperbrief: Selten 66 %, Episch 24 %, Legendär 9 %, Mythisch 1,2 %.
+- Pity-Zähler: Legendär X/40 und Mythisch X/90. Ab Brief 70 steigt die Mythisch-Chance mit jedem Brief.
+- Wunsch-Kaperbrief: einen der fünf Mythischen wählen. Ein Mythischer ist zu 50 % der Wunsch. Nach einem verlorenen 50/50 ist der nächste sicher („Fokus garantiert!“).
+- Überlauf über fünf Sterne: 25 / 60 / 150 / 350 / 750 Kaper-Münzen je Seltenheit. Legendäre und Mythische bringen zusätzlich eine Meister-Schmucktruhe.
+- Siegel-Zeremonie:
+  - Die Briefe liegen als Fächer mit Wachssiegeln. Etwa jedes fünfte Siegel ab Episch glüht erst schwächer und bricht dann durch.
+  - Mit „Alle öffnen“ und „Überspringen“ geht es schneller.
+  - Neue Gesichter erscheinen auf einer Dossier-Karte mit Fanfare.
+
+**Hafenmeister am Hauptsteg**
+- Der leere Holzstand am Hauptsteg hat jetzt einen Hafenmeister mit Schild „HAFENMEISTER“. Er schreibt am Tresen, schaut auf, wenn man näher als 5 m kommt, und zeigt auf den Tresen. Öffnen mit [E] am Tresen.
+- Reiter Kaufen:
+  - Sechs Liegeplätze: das Flaggschiff und bis zu fünf Flottenschiffe.
+  - Jeder Kauf ist eine Schaluppe 1/1/1. Preise für das 1. bis 5. Flottenschiff: 15 000 / 35 000 / 75 000 / 140 000 / 240 000 Gold.
+  - Den Namen wählt man selbst, Vorschläge stehen bereit.
+- Reiter Werft:
+  - Reparieren; schwer beschädigte Schiffe bergen (1,5-facher Preis).
+  - Ausbau von Rumpf, Segeln und Kanonen.
+  - Klassen-Aufstieg von der Schaluppe bis zum Leviathan (12 000 Gold + 20 Hartholz bis 240 000 Gold + 150 Hartholz).
+  - Verlustfreier Tausch mit dem Flaggschiff.
+  - Verkauf für 35 % des Werts.
+- Schiffe auf Expedition sind gesperrt: kein Tausch, Verkauf, Reparieren oder Begleiten.
+
+**Kartentisch in der Kapitänskajüte**
+- Drei Bereiche: Offiziers-Stab (Posten am Schiffsriss, Dossiers, Schmuck), Mannschaft & Moral, Flotte & Raids.
+- Armada & Besatzung: je Schiff Kapitän und Crew. Dazu Formation (Keil, Flanke, Nachhut) und Haltung (Fokus, Eskorte, Aggressiv, Rückzug).
+- See-Expeditionen:
+  - Die Fahrt läuft über die echte Uhr weiter, auch wenn das Spiel geschlossen ist. Wird die Uhr zurückgestellt, beginnt die Fahrt neu.
+  - Routen: Handels-Konvoi 15 – 30 min (niedriges Risiko), Kaperfahrt 30 – 60 min (mittel), Sturmkrone-Tiefsee-Jagd 60 – 120 min (hoch).
+  - Die Erfolgsaussicht liegt zwischen 15 und 97 % und hängt vom Kapitän, der Crew und vom Schiff ab.
+  - Ausgang: Triumph, Erfolg oder Knappe Flucht, mit Beute, Erfahrung des Kapitäns und Rumpfschaden.
+  - Abbrechen holt das Schiff sofort und unbeschädigt zurück, ohne Beute.
+  - Am Ende steht ein Logbuch-Eintrag mit „Beute einsammeln & Schiff instandsetzen“.
+- Insel-Raids: Vorschau, folgt in 5.0c.
+
+**KI-Begleitschiffe auf See**
+- Mit auf See fahren bis zu drei Begleiter, genau max(0, 4 − Spielerschiffe), gezählt werden das eigene Schiff und die Schiffe der Gruppe in der Nähe (Mitfahrer zählen nicht). Allein fährt man mit drei Begleitern, mit vier Schiffen und mehr ohne.
+- Begleiter brauchen einen Kapitän und die Mindest-Crew. Der Speicher des Flaggschiffs wächst dadurch um 0 Byte.
+- Begleiter haben kein begehbares Unterdeck, keine Wegekarte für Figuren und keine Deckwachen.
+- Fünf Regeln:
+  1. Ankern nur auf der Reede, mindestens 45 m von Stegen und Küste.
+  2. Abstand mindestens das 1,6-Fache der größeren Schiffslänge.
+  3. Feuer nur bei freier Schusslinie, nie durch einen Freund.
+  4. Wird ein Schiff geentert, schweigen die Kanonen darauf.
+  5. Kein Untergang: ein kampfunfähiger Begleiter zieht sich zurück, geht schwer beschädigt ins Dock, sein Kapitän ist verwundet.
+- Treffer der Begleiter zählen für den Spieler (Beute, Abschuss, Kriegspunkte) und geben ihrem Kapitän Erfahrung.
+- Flottenbefehle liegen im äußeren Ring des Befehlsrads (G halten). Die Tasten 6, 7 und Z sind wieder frei. Eine Flotten-Plakette im HUD zeigt Formation, Zahl und Haltung.
+
+**Umbau**
+- Es gibt nur noch eine Flotten-Datenquelle. Die alte Begleiter-Flotte aus 4.3.1 wird beim Laden in die Armada übernommen (im Dock, ohne Kapitän). Ein Spielstand aus 5.0a-4 lädt mit leerer Flotte.
+- Admin-Menü „Flotte, Gacha & UI (Admin)“ im Pausenmenü:
+  - +250 000 Gold, +500 Holz & +50 Kaperbriefe.
+  - Mythische Zeremonie sofort auslösen.
+  - Test-Armada (Schaluppe 1/1/1, Fregatte 3/3/3, Leviathan 5/5/5 mit Kapitänen).
+  - Expeditionen sofort abschließen.
+  - Mitspieler-Simulator 1 – 8.
+  - Test der Enter-Übersicht.
+
+**Messwerte** (Kino Ultra, frisches Profil, 10 s Einschwingen, Port 8799)
+
+| Messung | Wert | Grenze |
+|---|---|---|
+| Orkan am Steg | 10,03 ms | 13,5 ms |
+| Orkan an Bord, Leviathan 5/5/5 mit 3 KI-Begleitern | 6,37 ms | 13,5 ms |
+| Schiffs-Pool Flaggschiff | 286,2 MB | 335 MB |
+| Begleiter-Klassen (Schaluppe + Fregatte; der Leviathan ist mit dem Flaggschiff geteilt) | 21,8 MB | 45 MB |
+| VRAM | 8 348 MB | 9 800 MB |
+| Hafen-Transfer | 45,98 MB | 52 MB |
+| Tests | 2 541 / 2 541 | |
+| Konsole und HTTP | 0 Fehler | |
+
+Während der Messungen lief beim Nutzer ein YouTube-Video mit rund 30 % GPU-Last.
+
 ## 5.0a-4 – Entern über Planken und Leitern, Offiziere im Dienst, Messing-Leiste, Bilge-Zeiten (21.12.2026, Menü-Version 5.0a-4)
 
 Verbraucht: 0 Meshy-Credits (392 Monats- und 775 dauerhafte Credits unberührt) und 0 ElevenLabs-Credits. Neue Shader-Programme: 0 (Menü/Krypta/Hafen 90/101/111, Orkan am Steg 114 wie 5.0a-3). Keine neuen Texturen und keine Morph-Ziele. Alle 655 geschützten Dateien sind bit-gleich.

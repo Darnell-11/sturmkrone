@@ -7,7 +7,6 @@ import {
 } from '../data/economy';
 import { clamp } from './mathUtil';
 import { EVO_UPKEEP_MAX } from '../data/balanceConfig';
-import { shipUpkeepDaily } from '../data/playerFleet';
 
 export { cargoCap, CARGO_CAP };
 
@@ -256,7 +255,7 @@ export interface UpkeepInput {
   tier: number; seamen: number; troops: number; officers: number;
   /** Gesamtstufe der Schiffs-Evolution 1 … 5 (data/shipEvolution.ts): erhöht die Wartung des Schiffs um bis zu +35 % */
   evoTier?: number;
-  /** Aktive Begleitschiffe der Flotte (data/playerFleet.ts `fleetUpkeepList`): Klasse, Seeleute-Köpfe und Gesamtstufe je Schiff; eingemottete zahlen nichts */
+  /** 5.0b: Begleitschiffe der Armada (`fleet/fleetRules.ts`): Klasse und Gesamtstufe je Schiff – nur wer als Begleiter eingeteilt ist, zahlt Wartung (die Crew hat eigene Verträge) */
   fleet?: readonly { tier: number; seamen: number; evoTier: number }[];
   /** Faktor auf den gesamten Unterhalt (Talente „Kontorkette“, „Reederei“: unter 1); fehlt er, gilt 1 */
   k?: number;
@@ -267,6 +266,14 @@ export interface UpkeepInput {
  */
 export function playerUpkeepInput(tier: number, evoTier: number, fleet: UpkeepInput['fleet'], k = 1): UpkeepInput {
   return { tier, seamen: 0, troops: 0, officers: 0, evoTier, fleet, k };
+}
+
+/** Was ein Begleitschiff je Ingame-Tag kostet: Sold der Seeleute und Wartung der Klasse (wächst mit der Gesamtstufe der Ausbauten wie beim Flaggschiff) */
+export function shipUpkeepDaily(i: { tier: number; seamen: number; evoTier: number }): { seamen: number; hull: number; daily: number } {
+  const evoK = 1 + EVO_UPKEEP_MAX * (clamp(Math.round(i.evoTier), 1, 5) - 1) / 4;
+  const hull = UPKEEP.hull[clamp(Math.floor(i.tier), 0, UPKEEP.hull.length - 1)] * evoK;
+  const seamen = Math.max(0, i.seamen) * UPKEEP.seaman;
+  return { seamen, hull, daily: seamen + hull };
 }
 
 export interface Upkeep { seamen: number; troops: number; officers: number; hull: number; /** Sold und Wartung aller aktiven Begleitschiffe */ fleet: number; daily: number; perPeriod: number }

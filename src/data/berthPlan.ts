@@ -6,7 +6,7 @@
  * Küste und Schiffen, wie die ankernde Flotte.
  */
 import { keelDraftOf } from '../entities/ship/hullMath';
-import { FLEET_ANCHOR_CLEAR } from './playerFleet';
+import { FLEET_ANCHOR_CLEAR } from '../fleet/fleetData';
 
 export const BERTH = {
   /** sichtbare Wassertiefe längs der Liegeplätze (m) */
