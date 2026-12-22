@@ -25,7 +25,9 @@ import { ADMIN_EVO_PRESETS, ADMIN_SHIP_CLASSES, evoLabel, withBranch } from '../
 import { parsePick, pickId, samePick, type YardInfo, type YardPick } from '../data/yardPreview';
 import type { YardView } from '../world/seaWorld';
 import { EVO_UPKEEP_MAX } from '../data/balanceConfig';
-import { esc } from './dom';
+import { esc, pickFile } from './dom';
+import { SafeDataScreen } from './safeDataScreen';
+import { SaveSystem } from '../db/saveSystem';
 import { crewTableHtml, skipSealReveal, startSealReveal, tavernHtml, type CrewScreenCtx, type CrewTab, type TavernTab } from './crewScreens';
 import { harborHtml, type HarborTab } from './harborScreens';
 import { NAME_IDEAS, isFormation, isRoute, isStance } from '../fleet/fleetData';
@@ -114,6 +116,8 @@ export class Menus {
   private handlers: Record<string, Handler> = {};
   private back: (() => void) | null = null;
   private settingsTab: SettingsTab = 'grafik';
+  /** 6.0: Reiter „Spielstand“ (Speicherstatus, Notfall-Backup, Sicherungen) */
+  private safeData = new SafeDataScreen(this);
   /** Werft: gewählte Vorschau (Stufe oder Klasse), ob die Werft offen ist, und Verzögerung der Hover-Vorschau */
   private yardSel: YardPick | null = null;
   /** Selektor des Elements, das die nächste Ansicht fokussieren soll (einmalig) */
@@ -131,7 +135,7 @@ export class Menus {
   /** Zustand des Kompendiums (Reiter, Seltenheit, Suche, gewählter Eintrag) */
   private cmp: { cat: CatalogCat | 'all' | 'raid'; rarity: Rarity | 'all'; q: string; sel: string | null } = { cat: 'all', rarity: 'all', q: '', sel: null };
 
-  constructor(parent: HTMLElement, private game: Game) {
+  constructor(parent: HTMLElement, readonly game: Game) {
     this.screen = document.createElement('section');
     this.screen.className = 'screen';
     this.screen.hidden = true;
@@ -451,7 +455,7 @@ export class Menus {
   }
 
   /** Ziel-Platz einer importierten Spielstand-Datei wählen (aus der Charakterwahl) */
-  showImportTarget(data: SaveData) {
+  showImportTarget(data: SaveData, back: () => void = () => this.showSlots()) {
     const g = this.game;
     const slots = g.saves.list();
     this.open(
@@ -463,14 +467,30 @@ export class Menus {
       {
         to: (id) => {
           const slot = +id;
-          const doIt = () => { g.saves.save(slot, data); g.hud.toast(`Spielstand in Platz ${slot} importiert.`); this.showSlots(); };
-          if (slots[slot - 1].data) this.confirm(`Platz ${slot} überschreiben?`, 'Überschreiben', doIt, () => this.showImportTarget(data));
-          else doIt();
+          const running = g.slotPlaying === slot;
+          const doIt = async () => { await g.importInto(slot, data); if (!running && g.hasSave) back(); };
+          if (slots[slot - 1].data || slots[slot - 1].error) {
+            this.confirm(
+              `Platz ${slot} überschreiben?${running ? ' Du spielst diesen Platz gerade – danach geht es zurück in die Charakterwahl.' : ''}${g.saveSystem.status().db === null ? ' Der jetzige Stand bleibt in den Sicherungen.' : ''}`,
+              'Überschreiben', doIt, () => this.showImportTarget(data, back),
+            );
+          } else void doIt();
         },
-        back: () => this.showSlots(),
+        back: () => back(),
       },
-      () => this.showSlots(),
+      back,
     );
+  }
+
+  /** 6.0: Inhalt einer gewählten Datei prüfen – Spielstand (dann den Platz wählen) oder exportierte Notfall-Sicherung (dann wiederherstellen) */
+  importText(text: string, back: () => void) {
+    const g = this.game;
+    const ur = SaveSystem.readUrFile(text);
+    if (ur === 'defekt') { this.message('Import fehlgeschlagen', 'Die Notfall-Sicherung in dieser Datei ist beschädigt oder wurde verändert – sie wird nicht übernommen.', back); return; }
+    if (ur) { this.safeData.askRestoreUr(ur, back); return; }
+    const r = g.saves.importJson(text);
+    if (r.ok) this.showImportTarget(r.data, back);
+    else this.message('Import fehlgeschlagen', r.error, back);
   }
 
   // ---------- Pause ----------
@@ -497,6 +517,7 @@ export class Menus {
         ${workshopUnlocked() ? '<button class="secondary" data-a="workshop">Welt-Werkstatt (Test)</button>' : ''}
       </div>
       ${g.world.raid && !g.world.raid.over ? '<button class="secondary" data-a="retreat">Belagerung abbrechen (Rückzug)</button>' : ''}
+      <div class="row"><button class="secondary" data-a="export">Spielstand exportieren</button><button class="secondary" data-a="import">Spielstand importieren</button></div>
       <div class="row"><button class="secondary" data-a="save">Speichern</button><button class="secondary" data-a="quit">Speichern &amp; Hauptmenü</button></div>`,
       {
         resume: () => g.resume(),
@@ -514,7 +535,9 @@ export class Menus {
         loot: () => this.showLoot(() => this.showPause()),
         settings: () => this.showSettings(() => this.showPause()),
         workshop: () => this.showWorkshop(),
-        save: () => { g.hud.toast(g.persist() ? 'Gespeichert.' : 'Speichern fehlgeschlagen!'); },
+        save: () => { g.hud.toast(g.persistNow() ? 'Gespeichert.' : 'Speichern fehlgeschlagen!'); },
+        export: () => { g.persistNow(); const d = g.slotPlaying === null ? null : g.saves.load(g.slotPlaying).data; if (d) g.exportSave(d); },
+        import: async () => { const text = await pickFile('.json,application/json'); if (text !== null) this.importText(text, () => this.showPause()); },
         retreat: () => { g.resume(); g.world.retreatRaid(); },
         quit: () => g.quitToMenu(),
       },
@@ -1528,13 +1551,13 @@ export class Menus {
           const [b, n] = id.split(':');
           const res = c.pull(b as Banner, (+n === 10 ? 10 : 1) as 1 | 10);
           if (typeof res === 'string') { re(res); return; }
-          g.persist();
+          g.persistNow();
           re('', res);
         },
         shop: (id) => {
           const r = c.shop(id as ShopItem, id === 'wish' ? this.crewWish : undefined);
           if (!r) { re('Zu wenig Kaper-Münzen.'); return; }
-          g.persist();
+          g.persistNow();
           re(r.trinket ? `Aus der Truhe: ${r.trinket.name}.` : r.officer ? `${OFFICER_DEFS.find((d) => d.id === r.officer)?.name ?? 'Ein Legendärer'} schließt sich dir an.` : 'Gekauft.');
         },
         wish: (v) => { this.crewWish = v; },
@@ -1641,18 +1664,18 @@ export class Menus {
           const n0 = a?.ships.length ?? 0;
           const m = f.buy(this.hm.name);
           const bought = (g.saveData?.armada?.ships.length ?? 0) > n0;
-          if (bought) { this.hm.name = ''; this.hm.sel = g.saveData?.armada?.ships.at(-1)?.uid ?? null; }
+          if (bought) { this.hm.name = ''; this.hm.sel = g.saveData?.armada?.ships.at(-1)?.uid ?? null; g.persistNow(); }
           say(m);
         },
         hmSel: (id) => { this.hm.sel = id; this.hm.sellAsk = null; re(); },
         hmRepair: (id) => say(f.repair(id)),
         hmRepairAll: () => say(f.repairAll()),
         hmUp: (id) => { const [uid, br] = id.split(':'); say(f.upgrade(uid, br as EvoBranch)); },
-        hmPromote: (id) => say(f.promote(id)),
-        hmSwap: (id) => { const m = f.swap(id); this.hm.sel = 'flag'; say(m); },
+        hmPromote: (id) => { const m = f.promote(id); g.persistNow(); say(m); },
+        hmSwap: (id) => { const m = f.swap(id); this.hm.sel = 'flag'; g.persistNow(); say(m); },
         hmSell: (id) => { this.hm.sellAsk = id; re(); },
         hmSellNo: () => say(''),
-        hmSellYes: (id) => { const m = f.sell(id); this.hm.sel = null; say(m); },
+        hmSellYes: (id) => { const m = f.sell(id); this.hm.sel = null; g.persistNow(); say(m); },
         hmYard: () => this.showShipyard('', () => this.showHarborMaster('werft', back)),
         hmTable: () => this.showCrewTable('flotte', () => this.showHarborMaster(tab, back)),
         back,
@@ -1812,7 +1835,7 @@ export class Menus {
     this.settingsTab = tab;
     const g = this.game;
     const s = g.settings.data;
-    const tabs: [SettingsTab, string][] = [['grafik', 'Grafik & Leistung'], ['steuerung', 'Steuerung'], ['ton', 'Audio'], ['anzeige', 'HUD & Spiel']];
+    const tabs: [SettingsTab, string][] = [['grafik', 'Grafik & Leistung'], ['steuerung', 'Steuerung'], ['ton', 'Audio'], ['anzeige', 'HUD & Spiel'], ['daten', 'Spielstand']];
     let body = '';
     const handlers: Record<string, Handler> = {
       tab: (id) => this.showSettings(back, id as SettingsTab),
@@ -1924,8 +1947,15 @@ export class Menus {
       handlers.gearaura = (val, el) => { g.settings.update({ gearAura: +val / 100 }); this.slide(el, +val, ' %'); };
     }
 
+    if (tab === 'daten') {
+      body = this.safeData.html();
+      Object.assign(handlers, this.safeData.handlers(() => this.showSettings(back, tab)));
+      // die Sicherungen liegen in der Datenbank: nachladen und nur neu zeichnen, wenn sich etwas geändert hat
+      void this.safeData.load().then((changed) => { if (changed && this.settingsTab === 'daten' && this.card.querySelector('.safe-data')) rerender(); });
+    }
+
     this.open(
-      `<div class="set-head"><h2 class="fell">Einstellungen</h2><button class="mini" data-a="reset" title="Diesen Bereich auf die Standardwerte zurücksetzen">Zurücksetzen</button></div>
+      `<div class="set-head"><h2 class="fell">Einstellungen</h2>${tab === 'daten' ? '' : '<button class="mini" data-a="reset" title="Diesen Bereich auf die Standardwerte zurücksetzen">Zurücksetzen</button>'}</div>
       <div class="tabs" role="tablist">${tabs.map(([id, l]) => `<button data-a="tab" data-id="${id}" aria-pressed="${id === tab}"${id === tab ? ' data-focus' : ''}>${l}</button>`).join('')}<button data-a="compendium">Item-Kompendium</button></div>
       ${body}
       <button class="primary" data-a="back">Fertig</button>`,
@@ -2056,7 +2086,7 @@ export class Menus {
 
   confirm(text: string, yes: string, onYes: () => void, onNo: () => void) {
     this.open(
-      `<p>${esc(text)}</p><div class="row"><button class="secondary" data-a="no" data-focus>Abbrechen</button><button class="danger" data-a="yes">${esc(yes)}</button></div>`,
+      `<p>${esc(text)}</p><div class="row"><button class="secondary" data-a="no" data-focus style="min-width:min-content">Abbrechen</button><button class="danger" data-a="yes" style="min-width:min-content">${esc(yes)}</button></div>`,
       { yes: () => onYes(), no: () => onNo() },
       onNo,
     );

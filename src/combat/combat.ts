@@ -325,7 +325,7 @@ export class CombatSystem implements EnemyWorld {
   private now = 0;
   private swings = new Map<number, Set<object>>();
   private island: WalkIsland | null = null;
-  private outline = true;
+  private readonly outline = true;
   /** Begehbarkeits-Netz der aktuellen Insel (null an Deck) */
   nav: NavGrid | null = null;
   /** Blickrichtung des Ziels, das der gerade aktualisierte Gegner verfolgt (NaN bei Crew-Zielen) */
@@ -364,8 +364,6 @@ export class CombatSystem implements EnemyWorld {
   private readonly projCore: InstancedFxPool;
   private readonly projHalo: InstancedFxPool;
   private readonly projCres: InstancedFxPool;
-
-  setOutline(v: boolean) { this.outline = v; }
 
   // ---------- EnemyWorld ----------
 

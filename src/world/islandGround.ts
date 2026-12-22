@@ -1196,13 +1196,6 @@ export class IslandGround implements Ground {
     u = Math.min(pn.len - 0.35, u);
     return { x: p.ax + vx * u - vz * l, z: p.az + vz * u + vx * l };
   }
-
-  /** Nächster Strandpunkt einer Insel zu einer Position (zum Anlanden) */
-  shorePoint(isl: WalkIsland, fromX: number, fromZ: number) {
-    const a = Math.atan2(fromZ - isl.z, fromX - isl.x);
-    const e = isl.r * coastK(isl.coast, a) * 0.9;
-    return { x: isl.x + Math.cos(a) * e, z: isl.z + Math.sin(a) * e, angle: a };
-  }
 }
 
 /** 4.7C: so hoch über Deck bzw. Planke (m) sind die Füße über der Reling – darüber hält das Deck die Spielfigur nicht mehr */

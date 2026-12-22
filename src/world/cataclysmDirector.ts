@@ -8,6 +8,7 @@
 // („Himmelssturz“) sowie alle Faustkämpfer-Formen liegen in `world/kinoFx.ts` (Kino-Endgame-Regie, Blender-Netze); ihre früheren
 // Platzhalter-Zeitachsen (`stepFistStorm`, `stepOcean`, `stepSkyfall`, `beginSkyfall`, `starfield`) sind entfernt. Jedes Wirken trägt seinen
 // Kampfmodus (`combat/combatModes.ts`): zu Fuß sammelt die Regie KEINE Schiffe ein – Angriffe prallen an Rümpfen wirkungslos ab.
+import { smooth01 as smooth } from '../core/mathUtil';
 import { Color, Vector3 } from 'three';
 import type { CataclysmFx } from '../combat/cataclysmFx';
 import type { CombatFx } from '../combat/fx';
@@ -139,7 +140,6 @@ const ICE = new Color('#CFF4FF');
 const HEXC = new Map<string, Color>();
 /** Neigungen der Klingenbögen je Kettenstufe (Tusche-Schnitte wechseln die Richtung: schräg, gegenläufig, waagrecht, steil, Wirbel) */
 const SLASH_ROLL = [-0.55, 0.62, -0.38, -1.15, 0.9, 0.42, -0.7];
-const smooth = (k: number) => { const v = k < 0 ? 0 : k > 1 ? 1 : k; return v * v * (3 - 2 * v); };
 const rnd = Math.random;
 
 /** Dauer eines Ultimates in der Welt (s nach dem Einschlag) */

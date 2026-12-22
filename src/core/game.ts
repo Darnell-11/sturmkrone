@@ -28,7 +28,7 @@ import { InspectPanel, PlayerMenuUi } from '../ui/playerMenuUi';
 import { lowerTier, QUALITY_TIERS, type QualityTier } from '../data/qualityTiers';
 import { FACTION_LABELS, rankIndex, rankName } from '../data/ranks';
 import { TOUCH_FOOT, TOUCH_FOOT_PAGE2, TOUCH_SEA, TOUCH_SEA_PAGE2, TOUCH_SEA_PAGE3 } from '../data/touchLayout';
-import { ACTION_STYLES, actionStyleOf, isActionStyle, visualStyleOf, type ActionStyleId } from '../data/actionStyles';
+import { ACTION_STYLES, isActionStyle, visualStyleOf, type ActionStyleId } from '../data/actionStyles';
 import {
   CLASS_BASES, SPECS, SPECS_OF, autoFill, formsGained, resetClass, awakenGeist, chooseSpec, classBase, classBuffs, classElement, classFree, classFromLegacy, classOfCreation,
   classRole, classSpec, classSpent, classStyle, classTitle, cleanClass, fitClass, formsOpen, learnGeist, learnNext, lockElement, ultOpen,
@@ -67,7 +67,7 @@ import { runSteps, tick } from './yield';
 import { toonShared } from '../render/toon';
 import type { Enemy } from '../entities/enemy';
 import { CombatOverlay } from '../ui/combatOverlay';
-import { BRANCHES, branchPoints, learnBlock, SK, type Branch } from '../data/skills';
+import { BRANCHES, branchPoints, SK, type Branch } from '../data/skills';
 import { AMMO, SAIL_LEVELS, SHIP_CLASSES, type AmmoId, type ShipLook } from '../data/ships';
 import { FIGUREHEADS, SHIP_EFFECTS, cosmeticKey, emptyCosmetics, grantCosmetic, grantName, isFigureheadId, isShipEffectId, milestoneCosmetics, rollCosmetic, type CosmeticGrant, type CosmeticSource, type FigureheadCosmeticId, type ShipCosmeticsSave, type ShipEffectId } from '../data/shipCosmetics';
 import { BRANCH_FIELD, EVO_MAX, applyShipPurchase, evoCost, evoEffectText, evoMaterial, evoStats, evoValue, evolutionOf, newShipEvolution, shipEvolutionTier, tierOf, tradeInRefund, type EvoBranch, type ShipEvolution } from '../data/shipEvolution';
@@ -125,7 +125,7 @@ import { DialogSession } from '../story/dialog';
 import type { StyleId } from '../data/animations';
 import { SettingsStore } from './settings';
 import { StateMachine } from './state';
-import { browserStore } from './storage';
+import { saveSystem } from '../db/saveSystem';
 import { audio, classSounds, weaponForStyle, type Mood } from '../audio/audio';
 import { NO_PLACE, type SoundPlace } from '../audio/islandSoundscape';
 import { BANK_PRELOAD, MENU_PRELOAD } from '../audio/AudioSampleBank';
@@ -163,7 +163,7 @@ import { ART_ACTIONS, GEIST_ACTIONS, HELM_GEIST_ACTIONS, PAD_CHORD_LABEL, artOnK
 import { FleetCommand } from '../fleet/fleetCommand';
 import { emptyArmada } from '../fleet/fleetRules';
 import { harborBell } from '../fleet/fleetSound';
-import type { ArmadaState as FleetArmada, FleetFormation, FleetStance } from '../fleet/fleetTypes';
+import type { ArmadaState as FleetArmada, FleetStance } from '../fleet/fleetTypes';
 import { rollTrinket, TRINKET_BY_ID } from '../data/trinkets';
 import { RARITIES, RARITY, type Rarity } from '../data/rarity';
 import { type LootDrop } from '../data/loot';
@@ -198,7 +198,7 @@ import { hostileLegends, LEGEND_BY_ID, rankRows } from '../data/legends';
 import { clamp01 } from './mathUtil';
 import {
   applyXp, ascend, captainFx, claimMilestone, defenseFx, emptyTalents, formFloor, freePoints, grantBonus, kaiserWinAscended,
-  poolTotal, syncKaiser, techRespecCost, techSpentOf, xpNeedAt, type TalentSave, type TalentWorld,
+  poolTotal, syncKaiser, techSpentOf, xpNeedAt, type TalentSave, type TalentWorld,
 } from './talentRules';
 import { buildTalentCombat, talentKey } from '../combat/talentCombat';
 import { MILESTONE_BY_ID, TALENT, COSMIC_SOURCES } from '../data/talentTrees';
@@ -213,15 +213,6 @@ import type { CrewPreset } from '../crew/crewStations';
 import { CLASS_ARCHETYPE, CREW_ORDERS, SPEC_ARCHETYPE, type CrewOrder } from '../crew/crewData';
 
 export const GAME_VERSION = __APP_VERSION__;
-/** 4.6H: Gründe, warum eine Faji-Technik (F1 – F3) noch nicht lernbar ist */
-const TECH_BLOCK_TEXT: Record<Exclude<ReturnType<typeof learnBlock>, null>, string> = {
-  max: 'Höchste Stufe erreicht.',
-  points: 'Keine freien Talentpunkte.',
-  branch: 'Mehr Punkte in diesem Zweig nötig.',
-  level: 'Höhere Stufe nötig.',
-  needs: 'Erst die verbundene Technik lernen.',
-  awaken: 'Erst nach dem Faji-Erwachen dieses Zweigs.',
-};
 
 /** 4.7B: Touch-Knöpfe zu Fuß samt zweiter Seite der Formen (6 – 10 auf den Plätzen von 1 – 5) */
 const FOOT_TOUCH = [...TOUCH_FOOT, ...TOUCH_FOOT_PAGE2];
@@ -259,7 +250,8 @@ export class Game {
   readonly audio = audio;
   readonly settings: SettingsStore;
   readonly saves: SaveManager;
-  readonly persistent: boolean;
+  /** 6.0: Browser-Speicher und Datenbank (src/db/saveSystem.ts); `main.ts` hat sie schon abgeglichen */
+  readonly saveSystem = saveSystem();
   readonly renderer: GameRenderer;
   readonly world: SeaWorld;
   readonly input: Input;
@@ -416,10 +408,11 @@ export class Game {
     this.worldPending = deferWorld;
     this.uiRoot = uiRoot;
     this.online.start();
-    const { store, persistent } = browserStore();
-    this.persistent = persistent;
-    this.settings = new SettingsStore(store);
-    this.saves = new SaveManager(store, GAME_VERSION);
+    const sys = this.saveSystem;
+    this.settings = new SettingsStore(sys.store);
+    this.settings.onChange(() => sys.settingsChanged());
+    this.saves = new SaveManager(sys.store, GAME_VERSION, sys);
+    sys.onForeign = () => { if (this.save) this.hud.toast('Dieser Charakter läuft auch in einem anderen Fenster. Es gilt, was zuletzt gespeichert wird – der andere Stand liegt in den Sicherungen.', 7); };
 
     // 4.94A: jede Stufe zeichnet über die Nachbearbeitung (eine Shader-Fassung) – die Kantenglättung liegt im Effekt-Puffer, nie im Bildpuffer
     this.renderer = new GameRenderer(canvas, false);
@@ -783,9 +776,11 @@ export class Game {
       if (document.hidden) {
         if (this.state.is('play')) this.pause();
         else this.persist();
+        // im Hintergrund darf der Browser die Seite jederzeit beenden: die Datenbank jetzt nachziehen
+        void this.saveSystem.flush();
       } else { this.loop.resetClock(); this.sceneChanged(4); }
     });
-    addEventListener('pagehide', () => this.persist());
+    addEventListener('pagehide', () => this.persistNow());
 
     this.renderer.gl.domElement.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -1704,6 +1699,8 @@ export class Game {
 
   get questSys() { return this.quests; }
   get saveData() { return this.save; }
+  /** Platz des laufenden Spiels (null = Hauptmenü) */
+  get slotPlaying(): number | null { return this.save ? this.slot : null; }
 
   private questEvent(e: Parameters<QuestSystem['event']>[0]) {
     if (this.quests?.event(e)) { this.refreshDigs(); this.persist(); }
@@ -2121,7 +2118,7 @@ export class Game {
       audio.director?.sting('conquest');
       if (mine && rec) this.after(() => { if (this.state.is('play')) { this.state.set('pause'); this.menus.showRaidLoot({ island: name, boss: info.bossId, items: mine.items, minutes: Math.round(((rec.occupiedUntil ?? 0) - s.meta.playTime) / 60), conquests: rec.conquestCount }); } }, 2200);
     } else this.hud.toast(`Rückzug von ${name}: deine Flotte kehrt um. Die Festung steht noch.`, 4);
-    this.persist();
+    this.persistNow();
   }
 
   /** Die persönliche Beute des Spielers anwenden: Gold, Erfahrung, Boss-Stücke (ins Beutel und angelegt, falls besser), Segel und Verzierungen (dauerhaft) */
@@ -2954,9 +2951,6 @@ export class Game {
     if (fresh.length) this.persist();
   }
 
-  /** Wie viel zeigt die Weltkarte von dieser Insel? */
-  chartLevelOf(def: IslandDef) { return chartLevel(def, this.world.discovered); }
-
   /** Seekarten-Schnellreise (4.3D): Bedingungen, Kosten und Hinweise für einen Hafen (null: unbekannte Insel) */
   fastTravelQuote(id: string): TravelQuote | null {
     const s = this.save;
@@ -3748,7 +3742,7 @@ export class Game {
     this.world.setShip(tier, s.ship.look, s.ship.ammo, s.ship.hull, s.player.faction);
     this.applyPower();
     this.syncFleet();
-    this.persist();
+    this.persistNow();
     return `${cls.n} bereit zum Auslaufen!${tradeMsg}`;
   }
 
@@ -4085,11 +4079,6 @@ export class Game {
     if (t) this.hud.toast(t, 2.2);
   }
 
-  setFleetFormation(f: FleetFormation) {
-    const t = this.fleetCmd.setFormation(f);
-    if (t) this.hud.toast(t, 2.2);
-  }
-
   /** Flotten-Plakette unter der Schiffstafel (nur auf See und mit Begleitern) */
   private updateFleetHud(sailing: boolean) {
     this.hud.setFleet(sailing && this.save ? this.fleetCmd.plaque() : null);
@@ -4243,7 +4232,7 @@ export class Game {
     for (const [uid, hp] of L.before) rep.before[uid] = hp;
     rep.fallen.push(...L.fallen); rep.downed.push(...L.downed);
     audio.play('coin');
-    this.persist();
+    this.persistNow();
   }
 
   /** 5.0a-3: Kaper-Übersicht öffnen (nach `delay` ms, nur aus dem Spiel heraus) */
@@ -4351,13 +4340,6 @@ export class Game {
     this.fleetCmd.pullState();
     harborBell(0.14, 1);
     this.menus.showHarborMaster(tab, back ?? (() => { this.world.harborFocus(false); if (was) this.resume(); else this.menus.showPause(); }));
-  }
-
-  openTavern() {
-    if (!this.save?.roster) return;
-    const was = this.state.is('play');
-    if (was) this.pause();
-    this.menus.showTavern(() => (was ? this.resume() : this.menus.showPause()));
   }
 
   private readonly embargoScratch: GoodId[] = [];
@@ -5551,33 +5533,6 @@ export class Game {
     this.overlay.showBanner(`${st.label}: ${FORM_NAMES[after - 1]}`, after >= 7 ? `Meisterform! Ultimate frei: ${st.ultimate?.label ?? ''} (im Sturm-Erwachen)` : sk ? `Neue Technik: ${sk.label}` : 'Die Techniken werden stärker.');
   }
 
-  /** Faji-Kunst ausrüsten (null = keine): sie kommt in den Q-Wechsel; trägt man gerade die alte, wechselt die Figur mit */
-  equipFaji(id: FajiArtId | null) {
-    const f = this.fajiSave();
-    const s = this.save;
-    if (!f || !s) return;
-    const old = f.equipped;
-    f.equipped = id;
-    if (old && s.player.actionStyle === old) {
-      const next: ActionStyleId = id ?? actionStyleOf(this.weaponSlots()[s.player.slot === 1 ? 1 : 0]);
-      s.player.actionStyle = next;
-      this.world.setActionStyle(next);
-      this.syncFajiForm();
-    }
-    this.applyTalents();
-    this.refreshWeaponHud();
-    this.persist();
-  }
-
-  /** Willenskraft-Aura wählen (auch Taste B im Kampf) */
-  setFajiAura(a: AuraId) {
-    const f = this.fajiSave();
-    if (!f) return;
-    f.aura = a;
-    this.world.playerFoot?.setAura(a);
-    this.persist();
-  }
-
   /** Werkstatt: Willenskraft füllen bzw. alle Formen auf die Meisterform setzen */
   testFaji(kind: 'will' | 'forms') {
     const foot = this.world.playerFoot;
@@ -5697,60 +5652,6 @@ export class Game {
   private grantTalentBonus(n: number) {
     if (!this.save || !(n > 0)) return;
     grantBonus(this.talentSave(), n);
-  }
-
-  // ---------- 4.6H: Faji-Techniken (F1 – F3) im gemeinsamen Menü ----------
-
-  /** Technik lernen (ein Talentpunkt je Rang aus dem gemeinsamen Topf); Rückgabe: Meldung */
-  techniqueLearn(id: string): string {
-    const s = this.save;
-    const def = SK[id];
-    if (!s || !def) return 'Unbekannte Technik.';
-    const why = learnBlock(def, s.skills.learned, this.freeTalentPoints(), s.player.level, s.skills.awakened as Branch[]);
-    if (why) return TECH_BLOCK_TEXT[why];
-    s.skills.learned[id] = (s.skills.learned[id] ?? 0) + 1;
-    if (def.act && !s.skills.slots.includes(id)) {
-      const free = s.skills.slots.indexOf(null);
-      if (free >= 0) s.skills.slots[free] = id;
-    }
-    this.world.faji?.refresh(s.player.level, this.activeStyle());
-    this.applyPower();
-    this.persist();
-    audio.play('level', 0.7);
-    return `${def.n}: Stufe ${s.skills.learned[id]}/${def.max}`;
-  }
-
-  /** Aktive Technik auf einen F-Platz (0 … 2) legen */
-  techniqueSlot(id: string, i: number): string | null {
-    const s = this.save;
-    const def = SK[id];
-    if (!s || !def?.act || !(s.skills.learned[id] > 0) || i < 0 || i > 2) return 'Erst lernen.';
-    const j = s.skills.slots.indexOf(id);
-    if (j >= 0) s.skills.slots[j] = null;
-    s.skills.slots[i] = id;
-    this.persist();
-    return null;
-  }
-
-  /** Zweig der Faji-Techniken zurücksetzen (Gold wie ein einzelner Talentbaum); die F-Plätze der entfernten Techniken werden frei */
-  techniqueRespec(branch: Branch): string | null {
-    const s = this.save;
-    if (!s) return 'Kein Spielstand.';
-    const t = this.talentSave();
-    const ids = Object.keys(s.skills.learned).filter((id) => SK[id]?.b === branch && s.skills.learned[id] > 0);
-    const pts = ids.reduce((a, id) => a + s.skills.learned[id], 0);
-    const c = techRespecCost(t, s.player.level, pts);
-    if (c.points <= 0) return 'Hier ist nichts zurückzusetzen.';
-    if (s.player.gold < c.gold) return `Dafür fehlen ${fmtInt(c.gold - s.player.gold)} Gold.`;
-    s.player.gold -= c.gold;
-    for (const id of ids) delete s.skills.learned[id];
-    s.skills.slots = s.skills.slots.map((x) => (x && ids.includes(x) ? null : x));
-    t.respecs++;
-    this.world.faji?.refresh(s.player.level, this.activeStyle());
-    this.applyPower();
-    this.persist();
-    audio.play('coin');
-    return null;
   }
 
   /** Kapitäns- und Weltwerte der Talente (gedeckelt) */
@@ -6106,17 +6007,14 @@ export class Game {
       exportSlot: (slot) => {
         const d = this.saves.load(slot).data;
         if (!d) return;
-        const date = new Date().toISOString().slice(0, 10);
-        const safe = d.player.name.replace(/[^\wäöüÄÖÜß-]+/g, '_');
-        downloadText(`sturmkrone-${safe}-${date}.json`, this.saves.exportJson(d));
-        this.hud.toast('Spielstand exportiert.');
+        this.exportSave(d);
       },
       deleteSlot: (slot) => {
         const info = this.saves.load(slot);
         if (!info.data && !info.error) return;
         covered(true);
         this.menus.confirm(
-          `${info.data ? `„${info.data.player.name}“ in Platz ${slot}` : `Platz ${slot}`} wirklich löschen? Das lässt sich nicht rückgängig machen. Tipp: Vorher exportieren.`,
+          `${info.data ? `„${info.data.player.name}“ in Platz ${slot}` : `Platz ${slot}`} wirklich löschen?${this.saveSystem.status().db === null ? ' Der letzte Stand bleibt noch in den Sicherungen (Einstellungen → Spielstand), bis neuere ihn ablösen.' : ' Das lässt sich nicht rückgängig machen.'} Tipp: Vorher exportieren.`,
           'Löschen',
           () => { this.saves.delete(slot); reopen(slot); },
           () => reopen(slot),
@@ -6125,10 +6023,8 @@ export class Game {
       importFile: async () => {
         const text = await pickFile('.json,application/json');
         if (text === null) return;
-        const r = this.saves.importJson(text);
         covered(true);
-        if (!r.ok) { this.menus.message('Import fehlgeschlagen', r.error, () => reopen()); return; }
-        this.menus.showImportTarget(r.data);
+        this.menus.importText(text, () => reopen());
       },
       legacy: () => {
         const lg = this.saves.findLegacy();
@@ -6315,7 +6211,7 @@ export class Game {
       const look = isPrivate(s.progress.instance ?? legacyInstance()) ? linenLook(this.displayLook()) : this.displayLook();
       this.world.updatePlayer(look, this.activeStyle(), this.currentAction());
       this.applyPower();
-      this.persist();
+      this.persistNow();
       this.state.set('pause');
       this.menus.showPause();
       this.hud.toast('Neuer Look gespeichert.');
@@ -6352,7 +6248,7 @@ export class Game {
     await this.world.readyOwnShip(data.ship.tier, data.ship.evo?.[String(data.ship.tier)]);
     // enterPlay startet den Gewitter-Prolog (Instanz `prolog`); Kapitel 0 beginnt erst in der geteilten Welt
     this.enterPlay(slot, data);
-    this.persist();
+    this.persistNow();
   }
 
   /** Spielstand fortsetzen („Welt betreten“ in der Charakterwahl, „Weiter“ im Hauptmenü): Welt-Ladebildschirm, dann die fertige Welt */
@@ -6480,6 +6376,7 @@ export class Game {
     this.session++;
     this.slot = slot;
     this.save = data;
+    this.saves.claim(slot);
     // 4.9.8c-5: Prüf-Schalter `?ship=<klasse>` – diese Sitzung fährt die Klasse; `writeSave` legt die eigene Klasse zurück in den Stand
     this.qaRealTier = null;
     this.adminEvo = null;
@@ -7686,6 +7583,38 @@ export class Game {
     }
     return ok;
   }
+
+  /** Spielstand als Datei herunterladen (Charakterwahl, Pause, Einstellungen) */
+  exportSave(d: SaveData) {
+    const safe = d.player.name.replace(/[^\wäöüÄÖÜß-]+/g, '_');
+    downloadText(`sturmkrone-${safe}-${new Date().toISOString().slice(0, 10)}.json`, this.saves.exportJson(d));
+    this.hud.toast('Spielstand exportiert.');
+  }
+
+  /**
+   * 6.0: importierten Stand in einen Platz schreiben. Was dort liegt, wandert vorher in die Sicherungen; läuft gerade dieser Platz, geht es zurück
+   * in die Charakterwahl (die Welt darf den neuen Stand nicht mit dem alten überschreiben).
+   */
+  async importInto(slot: number, data: SaveData): Promise<void> {
+    const running = !!this.save && this.slot === slot;
+    if (running) this.persist();
+    await this.saveSystem.secure(slot, 'import');
+    if (running) this.quitToMenu();
+    const ok = this.saves.save(slot, data);
+    await this.saveSystem.flush();
+    this.hud.toast(ok ? `Spielstand in Platz ${slot} importiert.` : 'Import nicht möglich – der Speicher deines Browsers ist voll.', ok ? 3 : 6);
+    if (running || !this.save) this.openCharacterSelect(slot);
+  }
+
+  /** 6.0: wie `persist`, aber die Datenbank zieht sofort nach – für Augenblicke, die niemand zweimal erleben will (Kaperbrief geöffnet, Schiff gekauft, Sieg) */
+  persistNow(): boolean {
+    const ok = this.persist();
+    void this.saveSystem.flush();
+    return ok;
+  }
+
+  /** Dauerhaft speicherbar (Browser-Speicher oder Datenbank)? */
+  get persistent() { return this.saveSystem.persistent; }
 
   get hasSave() { return !!this.save; }
 

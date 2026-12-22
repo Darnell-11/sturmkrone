@@ -7,6 +7,7 @@
 // Steuerrad und für Mitspieler spielt `playForm` die ganze Form über eine kleine Warteschlange in Spielzeit ab.
 // Ultimates: die Zeitachsen `stepFistStorm` („Sturmfaust der Tausend Blitze“), `stepWorldSplit` („Weltenbrecher-Erdspalter“) und
 // `stepSkyfall` („Himmelssturz“) ersetzen die früheren Platzhalter-Zeitachsen der Kataklysmus-Regie.
+import { smooth01 as smooth } from '../core/mathUtil';
 import { Color } from 'three';
 import { SHARD_ROCK_PRIMS, SHARD_TAIL_PRIMS, type CataclysmFx } from '../combat/cataclysmFx';
 import { bd, bo, bu, type AnimeVfxForge } from '../graphics/animeVfxForge';
@@ -103,7 +104,6 @@ const rnd = Math.random;
 
 // Wiederverwendete Options-Objekte für alles, was je Bild oder in dichter Folge ausgestoßen wird (Aufladung, Faust-Glut, Umkreisung,
 // Nachbeben): diese Pfade fordern keinen Speicher an. Die Effekt-Schmiede liest die Werte sofort und hält das Objekt nicht fest.
-const smooth = (k: number) => { const v = k < 0 ? 0 : k > 1 ? 1 : k; return v * v * (3 - 2 * v); };
 
 export class KinoFx {
   /** Zähler für Prüfungen */

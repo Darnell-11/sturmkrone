@@ -6,6 +6,7 @@
 //   • outline  – schemenhafter Pergament-Umriss ohne Einzelheiten (alle normalen, noch nicht entdeckten Inseln). Bis auf 1 600 m Küstenabstand wird sie known.
 //   • hidden   – die vier Geheim-Inseln (`uncharted`): auf der Karte unsichtbar, bis man auf 1 400 m Küstenabstand heransegelt.
 // Eine Karte (Zone) um einen Hafen oder Leuchtturm kartiert weit (3 200 m): alle normalen Inseln darin sind known, Geheim-Inseln nie.
+import { isRecord as isRec } from '../core/sanitize';
 import type { IslandDef } from '../data/regions';
 
 export const DISCOVERY = {
@@ -96,7 +97,6 @@ export function chartToSave(known: ReadonlySet<string>, zones: readonly ChartZon
   return { islands: [...known].sort(), zones: zones.map((z) => ({ ...z })) };
 }
 
-const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** Fremde oder kaputte Daten säubern (Spielstand laden, importieren) */

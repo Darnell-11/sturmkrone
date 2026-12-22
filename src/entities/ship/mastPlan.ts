@@ -9,6 +9,7 @@
 //   Rahen: Fock-/Groß-Rah 0,5 (am Untermast), Marsrah 0,74 (Marsstenge), Bramrah 0,98 (Bramstenge), Royal-Rah 1,156 (nur Segel-Stufe 4 – 5)
 // Die Stengen stehen VOR dem Mast davor (Doppelung, wie im Original), die Rahen hängen vor ihrer Stenge, die Segel unter ihrer Rah.
 
+import { clamp } from '../../core/mathUtil';
 import { mastHeightOf } from './bowRig';
 import { SAIL_HANG, yardSpan } from './rigClearance';
 
@@ -57,7 +58,6 @@ export const MAST_PLAN = {
   yardR: 0.0105, yardRMin: 0.05, yardRMax: 0.22,
 } as const;
 
-const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Länge der Rah k (k = 3: Royal) – dieselben Breiten wie `yardPlan` (0,5 · W für die Royal-Rah) */
 export function yardWidth(W: number, k: number, L = 0): number { return yardSpan(L, W, k); }

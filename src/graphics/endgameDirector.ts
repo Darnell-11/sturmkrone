@@ -18,6 +18,7 @@
 // **Keine Doppel-Auslöser:** für eine Regie-Aktion läuft NIE zusätzlich ein alter Standard-Effekt, Einzelton oder Fokus-Puls. Jede frühere
 // Auslöse-Stelle fragt `EndgameDirector.legacyAllowed(moveId)` bzw. `isDirectorAction(moveId)`; solange die Regie läuft, gehören ihr Kamera,
 // Pose, Netze, Zeit und Klang (`locks`), spätere Bild-Takte anderer Systeme überschreiben sie nicht.
+import { clamp01, smooth01 as smooth } from '../core/mathUtil';
 import type { CataclysmKind } from '../data/actionKit';
 import type { VfxMeshFile } from './vfxMeshes';
 
@@ -643,8 +644,6 @@ export const LEGACY_PURGED: readonly { where: string; what: string }[] = [
 // Laufzeit-Regie
 // ---------------------------------------------------------------------------------------------------------------
 
-const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
-const smooth = (x: number) => { const k = clamp01(x); return k * k * (3 - 2 * k); };
 const easeOut = (x: number) => { const k = 1 - clamp01(x); return 1 - k * k * k; };
 
 /**

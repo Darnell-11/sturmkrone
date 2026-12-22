@@ -8,6 +8,7 @@
 // 3. Logik in Spielzeit (`update`): die Schwarze Krone jagt (die Figur läuft an Deck mit), Crew, Grünmarkt, Fall ins Wasser, Sinken.
 // 4. Kamera (`camera`): Catmull-Rom-Pfade (CatmullRomCurve3) je Einstellung, Dolly-Zoom, Strahl-Ritt, Ego-Sicht.
 // Effekte nur aus CataclysmFx/AnimeVfxForge, GlowSystem und TroopRenderer – kein neues Shader-Programm. Je Bild entsteht nichts Neues.
+import { smooth01 as smooth } from '../core/mathUtil';
 import { CatmullRomCurve3, Color, Group, Object3D, Vector3, type PerspectiveCamera, type Scene, type Texture } from 'three';
 import {
   ADMIRALS, BEAM_RIDE, DECK_CREW, admiralLook, DECK_OBJECTIVE, EYELIDS, EYE_BLUR, FLAGSHIP, FLEET, GRADES, GRUENMARKT, JUDGMENT_NAME, PROLOGUE_LINES,
@@ -116,7 +117,6 @@ const C_RAY = new Color(0.55, 0.85, 1);
 const C_RAY_WARM = new Color(1, 0.9, 0.62);
 const C_FRONT = new Color(0.035, 0.04, 0.06);
 const ADM_COL = ADMIRALS.map((a) => new Color(a.color));
-const smooth = (k: number) => { const x = k < 0 ? 0 : k > 1 ? 1 : k; return x * x * (3 - 2 * x); };
 /** 4.9: Hochformat (Handy) – die Kamera der Szene-5-Fahrten rückt weiter weg, damit Spalte, Strahl und Bruchstelle ins schmale Bild passen (Querformat: 1) */
 const portraitPull = (aspect: number): number => Math.min(1.9, Math.max(1, 0.9 / Math.max(0.3, aspect)));
 /** 4.7D.1: Verläufe ohne Knick (Quintik, Sinus-Bögen) aus graphics/cineSmooth.ts */

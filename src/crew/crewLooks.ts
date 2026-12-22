@@ -82,6 +82,3 @@ export function sailorLook(s: Sailor): CharacterLook {
   l.eyepatch = !s.female && rng() < 0.08;
   return l;
 }
-
-/** Schlüssel der Kleidungs-Kombination (Pool-Zählung: so wenige wie möglich) */
-export const wearKey = (l: CharacterLook): string => `${l.gender}|${l.top}|${l.legs}|${l.feet}|${l.hands}|${l.cape}|${l.hat}`;

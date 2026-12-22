@@ -1,6 +1,8 @@
 // Reine Erzeugung der PBR-Sätze (Phase 4.4A): kachelbare Höhenfelder je Oberfläche, daraus Albedo, Normalkarte und ORMH (Verdeckung, Rauheit, Metall,
 // Höhe). Ohne three.js und ohne DOM: läuft im Web Worker beim Start (graphics/forgeWorker.ts), im Hauptfaden als Rückfall und in den Tests.
 
+import { smoothstep as smooth } from '../core/mathUtil';
+
 /** Alle Oberflächen der Schmiede */
 export type ForgeKind =
   | 'rumpf_alt' | 'rumpf' | 'rumpf_edel'
@@ -129,7 +131,6 @@ function voronoi(u: number, v: number, n: number, s: number, jit = 0.9) {
   return _vor;
 }
 
-const smooth = (a: number, b: number, t: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
 const fract = (x: number) => x - Math.floor(x);
 const TAU = Math.PI * 2;
 

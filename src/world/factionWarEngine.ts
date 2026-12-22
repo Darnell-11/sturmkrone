@@ -13,6 +13,7 @@
 //
 // Keine Zuweisungen pro Takt: Bewegung, Gefechte, Belagerungen, Nutzen-Bewertung und Abfragen laufen über Indizes und vorab angelegte Arbeitsfelder.
 // Neue Objekte entstehen nur bei Ereignissen (Armada, Schlacht, Belagerung, Meldung).
+import { clamp, clamp01 } from '../core/mathUtil';
 import {
   BASE_YIELD, GARRISON_BASE, GOOD_YIELD, ISLAND_UPKEEP, NATION_DEFS, NEUTRAL_GARRISON, PROFILE_ONLY_K, RESOURCE_CAP, RESOURCE_IDS, RESOURCE_TARGET, STATE_UPKEEP,
   WAR_RESERVE, YIELD_K,
@@ -496,8 +497,6 @@ function nextRandom(s: { rng: number }): number {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
-const clamp01 = (v: number) => clamp(v, 0, 1);
 /** Uhr für die Laufzeitmessung (Browser und Node) */
 const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -730,18 +729,6 @@ export class FactionWarEngine {
     if (!id) return null;
     for (const s of this.state.sieges) if (s.id === id) return s;
     return null;
-  }
-
-  /** Armadas im Umkreis (ohne aufgelöste); schreibt in `out` */
-  armadasNear(x: number, z: number, r: number, out: ArmadaState[]): ArmadaState[] {
-    out.length = 0;
-    const r2 = r * r;
-    for (const a of this.state.armadas) {
-      if (a.status === 'aufgeloest') continue;
-      const dx = a.x - x, dz = a.z - z;
-      if (dx * dx + dz * dz <= r2) out.push(a);
-    }
-    return out;
   }
 
   /** Ware, auf die die Häfen dieser Nation ein Embargo legen: die Exportwaren aller Mächte, mit denen sie im Krieg liegt (in `out`) */

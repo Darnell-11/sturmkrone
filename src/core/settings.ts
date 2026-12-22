@@ -108,12 +108,14 @@ export function sanitizeSettings(raw: unknown): Settings {
 }
 
 /** Welche Einstellungen zu welchem Reiter des Einstellungsmenüs gehören (für „Zurücksetzen“) */
-export type SettingsTab = 'grafik' | 'steuerung' | 'ton' | 'anzeige';
+export type SettingsTab = 'grafik' | 'steuerung' | 'ton' | 'anzeige' | 'daten';
 export const SETTINGS_TAB_KEYS: Record<SettingsTab, (keyof Settings)[]> = {
   grafik: ['quality', 'qualityAuto', 'dynamicResolution', 'resolution'],
   steuerung: ['touchControls', 'invertLookY', 'keyBindings'],
   ton: ['volume', 'muted', 'muteWhenUnfocused'],
   anzeige: ['textScale', 'showFps', 'colorblind', 'hudScale', 'sectorBanner', 'damageNumbers', 'crewDock', 'camShake', 'gearAura'],
+  // 6.0: Spielstand & Sicherungen – hier gibt es keine Werte zum Zurücksetzen
+  daten: [],
 };
 
 export class SettingsStore {

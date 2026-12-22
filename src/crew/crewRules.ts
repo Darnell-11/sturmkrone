@@ -557,12 +557,6 @@ export function killSailor(r: CrewRoster, s: Sailor): void {
   addMorale(r, MORALE.fallen);
 }
 
-/** Angeschlagene Matrosen (fehlende HP), soweit Medizinbedarf reicht, voll heilen (Gold zahlt das Spiel) */
-export function healSailorsNow(r: CrewRoster): number {
-  let n = 0;
-  for (const s of r.sailors) if (healSailor(r, s)) n++;
-  return n;
-}
 /** Matrosen mit fehlenden HP */
 export const hurtSailors = (r: CrewRoster): Sailor[] => r.sailors.filter((s) => s.state !== 'gefallen' && s.hp < sailorMaxHp(s));
 export const woundedSailors = (r: CrewRoster): number => hurtSailors(r).length;
@@ -749,9 +743,6 @@ export function crewEffects(r: CrewRoster, tier: number, t: number, players: num
   e.luck = luck;
   return e;
 }
-
-/** Reling-Archetyp eines Offiziers */
-export const archetypeOf = (def: string): OfficerDef['archetype'] => officerDef(def)?.archetype ?? 'sturm';
 
 /** Matrosen-Bezeichnung des Zustands */
 export function sailorStateLabel(s: Sailor, _t = 0): string {

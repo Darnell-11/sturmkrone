@@ -9,9 +9,9 @@
 //    210 m/s folgt, hinge mit gedämpftem Ort 30 m hinterher.
 //  - `smoothMax`: weiche Untergrenze (Kamera nie unter den Wellen) ohne Knick, wenn eine Welle die Kamera anhebt.
 //  - `punchOffset`: Sichtfeld-Stoß als gedämpfte Schwingung – vorher sprang das Sichtfeld beim Umschlag von „eng“ zu „weit“ in einem Bild um 6,5°.
+import { clamp01 } from '../core/mathUtil';
 import type { ShotEase } from '../data/prologue';
 
-const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 /** Quintischer Ein- und Auslauf (Geschwindigkeit und Beschleunigung an beiden Enden 0) */
 export const smoother = (x: number): number => { const k = clamp01(x); return k * k * k * (k * (k * 6 - 15) + 10); };

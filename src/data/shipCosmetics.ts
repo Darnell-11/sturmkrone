@@ -91,7 +91,6 @@ export const figPropId = (fig: FigureheadCosmeticId, gold: boolean) => `figurehe
 
 /** Effekt-Träger an Deck (Ordner `props/`): Kohlenbecken am Bug, Prunk-Becken am Heck, Trophäenhalter */
 export const CARRIER_PROP_IDS = ['prop_bow_brazier', 'prop_stern_brazier_ornate', 'prop_deck_trophy_banner_stand'] as const;
-export type CarrierPropId = (typeof CARRIER_PROP_IDS)[number];
 /** Palast-Möbel der Großschiffe */
 export const PALACE_PROP_IDS = ['prop_palace_war_table', 'prop_captain_throne_chair', 'prop_palace_chandelier', 'prop_weapon_rack_trophy', 'prop_standing_globe_astrolabe'] as const;
 export type PalacePropId = (typeof PALACE_PROP_IDS)[number];

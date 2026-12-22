@@ -20,6 +20,7 @@
 //  - Silent-Mock: ohne Web Audio, ohne Ausgabegerät (Headless-Browser) oder mit `?audio=stumm` läuft die Bank stumm weiter und zählt nur
 //    (`stats`) – Prüfungen sehen die Verdrahtung, nichts wirft.
 
+import { clamp01 } from '../core/mathUtil';
 import { assetPool } from '../core/assetStreamingPool';
 import voiceData from '../data/voiceLines.json';
 
@@ -180,7 +181,6 @@ export const VOICE_LINES: readonly VoiceLine[] = Object.freeze((voiceData as { l
 export const voiceText = (id: string): string => VOICE_LINES.find((l) => l.id === id)?.text ?? '';
 
 // ------------------------------------------------------------------------------------------------ reine Rechnungen (getestet)
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 export const dbToGain = (db: number): number => Math.pow(10, db / 20);
 
 /** quadratische Entfernungsdämpfung: 1 bis `nearRef`, danach (1 − (d − ref)/(R − ref))², 0 ab dem Rand der Reichweite R */

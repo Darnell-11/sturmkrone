@@ -459,18 +459,6 @@ export class WorldStreamer {
     return built;
   }
 
-  /** Eine Insel sofort auf ACTIVE_HIGH bringen (zum Beispiel ein Ort, den eine Quest verlangt) */
-  forceActive(i: number): boolean {
-    const s = this.slots[i];
-    if (!s) return false;
-    if (s.level === 2) return true;
-    s.target = 2;
-    if (!s.job && !s.ready) { s.job = this.host.buildActive(i); s.steps = 0; this.addResident(i); }
-    if (s.job) for (let guard = 0; guard < 10000; guard++) { if (this.stepJob(i, true)) break; if (!s.job) break; }
-    if (s.ready) { this.commit(i); this.stats.syncBuilt++; return true; }
-    return false;
-  }
-
   /** Alles abbauen (Welt wird verworfen): Silhouetten und Details, Aufbauten abbrechen */
   disposeAll(): void {
     for (let i = 0; i < this.slots.length; i++) {

@@ -11,7 +11,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import seatsJson from '../../data/gm/figurehead_seats.json';
 import mountsJson from '../../data/gm/cosmetic_mounts.json';
 import {
-  CARRIER_PROP_IDS, FIGUREHEAD_IDS, figPropId, isFigureheadId, isShipEffectId, palacePropsOf,
+  CARRIER_PROP_IDS, figPropId, isFigureheadId, isShipEffectId, palacePropsOf,
   type FigureheadCosmeticId, type ShipEffectId,
 } from '../../data/shipCosmetics';
 import type { ShipLook } from '../../data/ships';
@@ -34,8 +34,6 @@ const MOUNTS = mountsJson as unknown as Record<string, ClassMounts>;
 
 /** Sitz einer Figur an einer Klasse (null = Klasse ohne Gold-Master) */
 export const figureSeat = (klasse: string, fig: string): SeatRow | null => SEATS[klasse]?.[fig] ?? null;
-/** Plätze der Effekt-Träger und Kronleuchter-Haken einer Klasse */
-export const cosmeticMounts = (klasse: string): ClassMounts | null => MOUNTS[klasse] ?? null;
 
 /** Träger-Art je Prop */
 export const CARRIER_KIND = { prop_bow_brazier: 'bow', prop_stern_brazier_ornate: 'stern', prop_deck_trophy_banner_stand: 'trophy' } as const;
@@ -461,6 +459,3 @@ export function fitPalace(F: GmFitout, group: Group, spots: readonly PalaceSpot[
   }
   return { blockers, glows };
 }
-
-/** Alle Figuren-Kennungen beider Fassungen (Prüfungen, Werft) */
-export const ALL_FIG_PROPS: readonly string[] = FIGUREHEAD_IDS.flatMap((f) => [figPropId(f, false), figPropId(f, true)]);

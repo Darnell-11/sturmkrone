@@ -1701,7 +1701,6 @@ export class SeaWorld {
     this.foot = new PlayerFoot(this.player, style, {
       combat: this.combat, fx: this.fx, overlay: this.overlay,
       onDown: () => { this.downT = 3.2; this.onPlayerDown(); },
-      onSwap: (st, act) => { this.style = st; this.equip(st); this.onWeaponSwapped(st, act); },
       actionFx: this.actionFx,
       shake: (k) => { this.shake = Math.max(this.shake, k); },
       slowmo: (t, k) => { this.hitstop.t = Math.max(this.hitstop.t, t); this.hitstop.scale = Math.min(this.hitstop.scale, k); },
@@ -2173,18 +2172,10 @@ export class SeaWorld {
     this.faji.onEmpty = () => this.onOpenSkills();
   }
 
-  /** Waffe/Stil wechselt (Wechselschlag oder Ruhe): Spiel rechnet Fähigkeiten-Werte neu und merkt sich den Stil */
-  onWeaponSwapped: (style: StyleId, action: ActionStyleId) => void = () => {};
   /** Tastenkappe für „Schwer“ (Finisher-Hinweis), setzt das Spiel */
   heavyKeyLabel = '';
   /** Action-Stil für die nächste Spielfigur (Spielstand), solange noch keine steht */
   private pendingAction: ActionStyleId | null = null;
-
-  /** Stilwechsel zu Fuß (jederzeit, mitten in der Kette als Wechselschlag); false, wenn gerade nicht möglich */
-  swapWeapon(style: ActionStyleId): boolean {
-    if (this.mode !== 'foot' || !this.foot) return false;
-    return this.foot.swapTo(style, null);
-  }
 
   /** Action-Stil setzen ohne Kampf-Effekt (Laden, an Bord, Editor) */
   setActionStyle(id: ActionStyleId) {
@@ -3392,9 +3383,6 @@ export class SeaWorld {
     if (this.headBone) { this.headBone.getWorldPosition(out); out.y += 0.06; return out; }
     return out.set(pl.holder.position.x, pl.holder.position.y + 1.62, pl.holder.position.z);
   }
-
-  /** Kampfstil der Spielfigur im Moment */
-  get currentStyle(): StyleId { return this.style; }
 
   /** Aussehen und Kampfstil der Spielfigur ändern (`action`: Action-Stil, sonst der passende zum Kampfstil) */
   updatePlayer(look: CharacterLook, style: StyleId, action?: ActionStyleId) {

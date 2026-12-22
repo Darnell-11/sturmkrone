@@ -12,6 +12,7 @@
 // - die Dreiecks-Einteilung schreibt in Puffer, die der Auftrag für alle Netze wiederverwendet (nur das Ergebnis wird angelegt),
 // - das Original gibt nur seinen Index-Puffer frei (`releaseIndexOnly`): bisher löschte `dispose()` die geteilten Eckpunkt-Puffer auf der
 //   Grafikkarte, und beide Hälften luden sie im nächsten Bild neu hoch.
+import { smooth01 as smooth } from '../../core/mathUtil';
 import { Box3, BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Vector3, type Object3D, type ShaderMaterial } from 'three';
 import { addOutlines } from '../../render/outline';
 import { releaseIndexOnly, sharesAttributes } from '../../render/dispose';
@@ -447,7 +448,6 @@ function hasSkinned(o: Object3D): boolean {
   return s;
 }
 
-const smooth = (k: number) => { const v = k < 0 ? 0 : k > 1 ? 1 : k; return v * v * (3 - 2 * v); };
 
 /**
  * Je Bild: die Hälften bewegen. Bug und Heck kippen nach innen (V-Form, die Bruchstelle sackt zuerst), der Länge nach rollen sie

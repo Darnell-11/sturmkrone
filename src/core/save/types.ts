@@ -161,6 +161,8 @@ export interface SaveData {
     playTime: number;
     /** Spielversion, mit der zuletzt gespeichert wurde */
     gameVersion: string;
+    /** 6.0: Revision – zählt mit jedem Speichern hoch; bei zwei Fassungen desselben Platzes gewinnt die höhere (src/db). Fehlt in Ständen vor 6.0. */
+    rev?: number;
   };
   player: {
     name: string;

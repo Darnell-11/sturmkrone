@@ -21,6 +21,7 @@
 // `kino` und laufen 3,4 – 4,2 s in vier Phasen (`graphics/endgameDirector.ts`): Akt 1 = Aufbau, Akt 2 = Entladung (beim Himmelssturz mit
 // einem harten Schnitt auf den Sturzflug des Kolosses), der Anfang von Akt 3 = Impact-Frame nach Millisekunden mit Hit-Stop (Zeitmaß 0,04
 // statt Standbild), der Rest von Akt 3 = Nachbeben mit Weitwinkel-Rückzug. Ihre frühere Kurzfassung (≈ 1 s) gibt es nicht mehr.
+import { clamp01, smooth01 as smooth } from '../core/mathUtil';
 import { Vector3 } from 'three';
 import type { CataclysmKind, UltimateSpec } from '../data/actionKit';
 import type { HandPoseId } from '../data/characterRig';
@@ -652,8 +653,6 @@ export function cineInStop(def: UltimateCinematic | null, t: number): boolean {
 // Verläufe
 // ---------------------------------------------------------------------------------------------------------------
 
-const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
-const smooth = (x: number) => { const k = clamp01(x); return k * k * (3 - 2 * k); };
 const smoother = (x: number) => { const k = clamp01(x); return k * k * k * (k * (k * 6 - 15) + 10); };
 
 export function cineEase(e: CineEase, u: number): number {

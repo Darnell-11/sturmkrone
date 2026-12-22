@@ -147,9 +147,3 @@ export function planSquads(r: TroopRoster, maxSquads = MAX_SQUADS, maxHeads = SQ
 
 /** Befehlszustand der Trupps und Offiziere: Sturmangriff, Folgen, Position halten */
 export type CommandState = 'sturm' | 'folgen' | 'halten';
-
-export const COMMANDS: { id: CommandState; label: string; short: string }[] = [
-  { id: 'sturm', label: 'Sturmangriff', short: 'Sturm' },
-  { id: 'folgen', label: 'Folgen', short: 'Folgen' },
-  { id: 'halten', label: 'Position halten', short: 'Halten' },
-];

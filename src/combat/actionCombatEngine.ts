@@ -456,15 +456,6 @@ export class ActionCombatEngine {
     f.will = Math.min(WILL.max, f.will + n * this.tp.willK);
     if (f.will >= WILL.max) this.events.push('willFull');
   }
-  /**
-   * 4.6H: Gegner wurden von außen hochgeschleudert (Orkan-Schildstoß eines Offiziers): das Fenster der Sturm-Verfolgung öffnet sich wie nach
-   * einem eigenen Launcher (ein Dash teleportiert zum Ziel in der Luft; mit Auto-Verfolgung aus den Talenten folgt die Figur von selbst)
-   */
-  openChase() {
-    const f = this.f;
-    f.chaseT = Math.max(f.chaseT, T.chaseWindow + this.tp.chaseAdd);
-    if (this.tp.autoChase) f.autoChase = true;
-  }
   /** laufender Angriff (null = keiner) */
   get move(): ActionMove | null { return this.moveAt(this.f.moveIdx); }
   /** Hyper-Armor gerade aktiv? (Angriff mit Hyper-Armor oder Stärkung „Unbeugsam“) */

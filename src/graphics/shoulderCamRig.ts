@@ -9,6 +9,8 @@
 // Die Welt (`SeaWorld`) nutzt die Werte für die Fußkamera (Abstand × Zoom des Spielers, Höhe des Drehpunkts, Schulterversatz, Sichtfeld,
 // Rollen) und für die Seekamera (Achterdeck-Versatz und Sichtfeld am Steuerrad).
 
+import { clamp01, smooth01 as smooth } from '../core/mathUtil';
+
 export type CamStage = 'explore' | 'melee' | 'deckBattle' | 'helm';
 
 export interface CamStageSpec {
@@ -133,8 +135,6 @@ export function camStageOf(s: CamInput): CamStage {
   return 'explore';
 }
 
-const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
-const smooth = (x: number) => { const k = clamp01(x); return k * k * (3 - 2 * k); };
 
 /** Das Rig: Werte gleiten zwischen den Stufen (Übergangsdauer der Zielstufe) */
 export class ShoulderCamRig {

@@ -229,7 +229,4 @@ export class TutorialFlow {
     if (this.h.assault) { this.h.assault(); this.raidT = TUTORIAL.raidShipLead; this.raidLanded = false; }
     else { this.raidT = 0; this.raidLanded = true; this.h.spawnRaid(false); }
   }
-
-  /** Karte geschlossen, ohne zu wählen: beim nächsten Schritt erneut anbieten */
-  reoffer() { this.offered = ''; }
 }

@@ -9,6 +9,7 @@
 //   - die Himmelsverdunkelung am Ort des Betrachters (voll bis `darkNear`, aus ab `darkFar`),
 //   - den Kamera-Stoß im Treffermoment, spürbar nur näher als `shakeRange` (90 m) und mit der Entfernung abnehmend.
 // Die Uhr läuft in ECHTZEIT (die Zeitlupe des Betrachters verzögert fremde Aktionen nicht).
+import { clamp01, smooth01 as smooth } from '../core/mathUtil';
 import type { ActNet } from '../net/mmoProtocol';
 import { DIRECTOR_POSES, DIRECTOR_TIMELINES, directorActionOfAct, type DirectorActionId, type DirectorPhaseId, type DirectorPose, type DirectorTimeline } from '../graphics/endgameDirector';
 import { HELM_SIDE, SWING_CODE, chainStage, formMove, hitMoment, swingMove, ultimateMove } from '../combat/actionBroadcast';
@@ -33,8 +34,6 @@ export const REMOTE_ACT = {
 export type RemoteKind = 'swing' | 'art' | 'geist' | 'heal' | 'ult';
 const KINDS: readonly string[] = ['swing', 'art', 'geist', 'heal', 'ult'];
 
-const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
-const smooth = (x: number) => { const k = clamp01(x); return k * k * (3 - 2 * k); };
 const easeOut = (x: number) => { const k = 1 - clamp01(x); return 1 - k * k * k; };
 
 /**

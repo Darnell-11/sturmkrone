@@ -6,6 +6,7 @@
 // Regel je Punkt (`migratePoint`): liegt er nah an einer Insel der alten Welt (Hafen, Steg, Belagerung, Blockade), bleibt er relativ zu ihr gleich –
 // sonst stünde ein festgemachtes Schiff plötzlich 30 % weiter draußen. Auf offener See wandert er radial mit (`spreadPoint`). Danach liegt er nie
 // in einer Insel, auch keiner der 36 neuen (dann wird er bis vor die Küste geschoben).
+import { isRecord as isRec } from '../sanitize';
 import { ISLAND_REACH, REGIONS, type IslandDef } from '../../data/regions';
 import { EXPANSION_ISLANDS } from '../../data/openWorld';
 import { spreadPoint, unspreadPoint } from '../../data/worldSpread';
@@ -81,7 +82,6 @@ export function pushOutOfIslands(p: { x: number; z: number }): void {
 }
 
 type Rec = Record<string, any>;
-const isRec = (v: unknown): v is Rec => !!v && typeof v === 'object' && !Array.isArray(v);
 const tmp = { x: 0, z: 0 };
 
 /** x/z-Felder eines Objekts auf das neue Raster heben (nur wenn beide Zahlen sind); `water` wie bei `migratePoint` */

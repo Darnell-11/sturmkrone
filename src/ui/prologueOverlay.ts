@@ -5,11 +5,11 @@
 //  - Schwarzblende, Lider und Unschärfe der Ego-Sicht am Strand, Ziel-Hinweis der Deck-Szene, Admirals-/Urteils-Banner
 //  - dezente Schaltfläche „Prolog überspringen“ mit Rückfrage und die Lehrtafeln der Einführung
 // Eine Wurzel unter `#ui`, die Zeiger durchlässt – nur die Knöpfe fangen sie ab.
+import { esc } from './dom';
 import type { PrologueLine } from '../data/prologue';
 
 export interface CoachStep { title: string; text: string }
 
-const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /** Ladestatus je Fortschritt (deutsch, im Sturmkrone-Ton) */
 const LOAD_STEPS: readonly [number, string][] = [

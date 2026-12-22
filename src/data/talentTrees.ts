@@ -22,7 +22,6 @@ export const COMBAT_TREES: readonly CombatTreeId[] = [...WEAPON_TREES, ...FAJI_T
 export type CaptainTreeId = 'admiral' | 'belagerung' | 'handel';
 export const CAPTAIN_TREES: readonly CaptainTreeId[] = ['admiral', 'belagerung', 'handel'];
 export type TalentTreeId = CombatTreeId | CaptainTreeId | 'kosmos';
-export const TALENT_TREE_IDS: readonly TalentTreeId[] = [...COMBAT_TREES, ...CAPTAIN_TREES, 'kosmos'];
 export type TreeKind = 'waffe' | 'faji' | 'kapitaen' | 'kosmos';
 
 export const isCombatTree = (id: string): id is CombatTreeId => (COMBAT_TREES as readonly string[]).includes(id);

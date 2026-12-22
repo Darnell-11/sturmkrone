@@ -41,6 +41,7 @@ import { heroCutStats } from './entities/character/heroKit';
 import { readTestHullFlag, TEST_HULL } from './entities/ship/testHull';
 import { EVO_QA, readEvoParam, readShipParam, SHIP_QA } from './data/shipEvoLook';
 import { COSMETIC_QA, cosmeticQuery } from './data/shipCosmetics';
+import { keepStorage, saveSystem } from './db/saveSystem';
 import { SHIP_CLASSES, TITLE_SHIP } from './data/ships';
 
 /**
@@ -70,6 +71,9 @@ function fail(message: string) {
  */
 async function boot() {
 try {
+  // 6.0: als Allererstes die Ur-Sicherung des vorhandenen Spielstands einfrieren (ohne Wartezeit, vor jeder Migration und jedem Speichern). Die Datenbank
+  // öffnet und vergleicht neben dem Laden der Modelle – `new Game` liest die Stände erst, wenn sie steht (oder feststeht, dass es sie hier nicht gibt)
+  const savesReady = saveSystem().boot().then(keepStorage);
   // Ladeplan (Summe 1): alle Modell-Dateien 23 %, Inseln und Städte aufbauen 30 %, Bewohner erzeugen 10 %, Shader vorbereiten 37 %.
   // Der Ladebildschirm steht schon in index.html; hier bekommt er seinen Fortschritt.
   const loading = new LoadingScreen();
@@ -81,6 +85,7 @@ try {
   // aus `models/figureheads/`) lädt niemand mehr (nur die Welt-Props); das Titelschiff (Galeone) kommt als Gold-Master VOR dem Spiel, damit schon
   // das erste Bild das neue Schiff zeigt (kein prozeduraler Platzhalter, kein Tausch im Titelbild)
   await Promise.all([loadEnvModels(), loadArchModels(), loadWorldProps([...WORLD_PROPS]), preloadGoldMaster(SHIP_CLASSES[TITLE_SHIP.tier].id), forgeStart(forgeGuess())]).catch((e) => console.warn('Welt-Modelle konnten nicht vorab geladen werden', e));
+  await savesReady;
   // Der Browser soll den Ladebildschirm einmal zeichnen, bevor der Aufbau beginnt
   await tick();
   // 4.9.8c-1: Zwei-Deck-Prüfrumpf nur über die Adresse (`?testrumpf`), vor dem ersten Schiffsbau gesetzt

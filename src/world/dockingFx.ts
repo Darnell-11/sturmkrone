@@ -225,17 +225,6 @@ export class DockingFx {
     this.posts.push(m);
   }
 
-  /** Flache Holzplatte (Anlegeplatte, Stegabschluss) an einem Weltpunkt; Maße in m, Drehung wie `rotation.y` */
-  addSlab(x: number, y: number, z: number, w: number, d: number, yaw: number, thick = 0.14) {
-    const m = new Mesh(new BoxGeometry(w, thick, d), WOOD);
-    m.position.set(x, y - thick / 2 + 0.02, z);
-    m.rotation.y = yaw;
-    m.userData.noOutline = true;
-    m.castShadow = true;
-    this.root.add(m);
-    this.posts.push(m);
-  }
-
   // ---------- Bild ----------
 
   /** Je Bild: Brücken und Taue an die aktuelle Lage der Schiffe setzen */

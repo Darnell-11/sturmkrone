@@ -15,6 +15,7 @@
  * Nichts davon läuft vor „Welt betreten“; `stop()` (Rückkehr ins Hauptmenü) blendet alles aus und hält keine Stimme und keinen Zähler.
  * Keine Speicheranforderung je Bild außer beim Starten einer Stimme.
  */
+import { clamp01, smoothstep as smooth } from '../core/mathUtil';
 import { bank, type BankVoice, type PlayOpts } from './AudioSampleBank';
 import { MOCAP_SFX } from '../data/mocap496b';
 import { COAST_FADE, ISLAND_AUDIO, coastCutoff, coastGain, coastNearest, roomAt, type CoastHit, type IslandSoundManifest } from '../data/islandAudio';
@@ -87,8 +88,6 @@ function startLoaded(id: string, o: PlayOpts): BankVoice | null {
   if (!bank.ready(id)) { void bank.load(id); return null; }
   return bank.start(id, o);
 }
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const smooth = (a: number, b: number, v: number) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 export class IslandSoundscape {
   /** Bett-Schleifen ohne Ort (mittig) */

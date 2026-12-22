@@ -7,6 +7,7 @@
 // Gefechtsbereit-Halten – oder nach `DECK_PLAY.autoAfter` von selbst (der Prolog lässt sich nicht verlieren). Szene 7 endet mit `done`.
 //
 // Die Welt (world/prologueLive.ts) setzt die Ereignisse um; Anzeige, Musik und Kamera fragen den Zustand ab (Balken, Zeitmaß, Musiklage).
+import { smooth01 as smooth } from '../core/mathUtil';
 import {
   DECK_HINT_AFTER, DECK_PLAY, PROLOGUE_SCENES, PROLOGUE_SCENE_IDS, PROLOGUE_SCRIPT, SCORE_CUE_IDS,
   type Beat, type BeatKind, type PrologueSceneId, type ScoreCue,
@@ -79,7 +80,6 @@ export interface PrologueState {
 }
 
 const ramp = (v: number): Ramp => ({ from: v, to: v, t: 0, d: 0 });
-const smooth = (k: number) => { const x = k < 0 ? 0 : k > 1 ? 1 : k; return x * x * (3 - 2 * x); };
 const rampValue = (r: Ramp): number => (r.d <= 0 || r.t >= r.d ? r.to : r.from + (r.to - r.from) * smooth(r.t / r.d));
 const setRamp = (r: Ramp, to: number, d: number) => { r.from = rampValue(r); r.to = to; r.t = 0; r.d = Math.max(0, d); };
 const stepRamp = (r: Ramp, dt: number) => { if (r.t < r.d) r.t = Math.min(r.d, r.t + dt); };

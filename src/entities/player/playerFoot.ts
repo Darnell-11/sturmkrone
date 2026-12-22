@@ -21,7 +21,7 @@ import {
   type ActionBody, type ActionTarget, type ActionWorld, type AttackerInfo, type FighterState, type HitContext, type MoveKind,
 } from '../../combat/actionCombatEngine';
 import {
-  ACTION_STYLES, ACTION_TUNING, actionStyleOf, visualStyleOf,
+  ACTION_STYLES, ACTION_TUNING, actionStyleOf,
   type ActionHit, type ActionMove, type ActionStyleId, type UltimateSpec,
 } from '../../data/actionStyles';
 import { AURA, MASTERY, WILL_AURAS, type AuraId } from '../../data/fajiArts';
@@ -53,8 +53,6 @@ export interface FootDeps {
   fx: CombatFx | null;
   overlay: CombatOverlay | null;
   onDown: () => void;
-  /** Stil gewechselt: Waffe in die Hände, Fähigkeiten-Werte neu rechnen */
-  onSwap?: (style: StyleId, action: ActionStyleId) => void;
   /** Nachbilder und Leuchtstreifen (Pool der Welt) */
   actionFx?: ActionFx | null;
   /** Kamerawackeln, Zeitlupe, Fokus-Puls (Welt) */
@@ -424,29 +422,6 @@ export class PlayerFoot implements PlayerTarget {
     if (fresh) { const pv = this.prev; pv.x = this.x; pv.z = this.z; pv.y = this.y; pv.yaw = this.yaw; }
     this.fighter.x += dx;
     this.fighter.z += dz;
-  }
-
-  /**
-   * Stil wechseln – jederzeit, auch mitten in der Kette (Wechselschlag: der nächste Schlag des neuen Stils setzt sofort an und trifft
-   * 1,6-fach). Gibt zurück, ob gewechselt wurde.
-   */
-  swapTo(style: ActionStyleId, _yawHint: number | null = null): boolean {
-    if (!this.active) return false;
-    const r = this.engine.switchStyle(style, this.inp);
-    if (!r) return false;
-    this.style = visualStyleOf(style);
-    this.deps.onSwap?.(this.style, style);
-    const st = ACTION_STYLES[style];
-    const at = this.tmpV.set(this.x, this.y + 0.1, this.z);
-    this.deps.fx?.shockwave(at, r === 'swap' ? 2.4 : 1.6, st.color);
-    at.y += 1;
-    this.deps.fx?.puffColor(at, st.color);
-    at.y += 1.3;
-    this.deps.overlay?.number(at, r === 'swap' ? 'Wechselschlag!' : `${st.label} · ${st.title}`, r === 'swap' ? 'crit' : 'info');
-    if (r === 'swap') this.deps.overlay?.speedlines(0.6);
-    this.moveShown = -1;
-    if (r === 'instant' && this.fighter.phase === 'ground') this.anim = '';
-    return true;
   }
 
   /** Volle Heilung (nach K.O. oder Rast) */

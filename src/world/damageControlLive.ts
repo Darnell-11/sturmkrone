@@ -10,6 +10,7 @@
  * - Hafenschutz (Ankerglück), Holzächzen ab 60 %, Mitspieler-Paket (≤ 4 Hz), Wirbel sinkender Schiffe.
  * Regeln und Zahlen nur in `naval/hullDamage.ts` / `data/hullDamage.ts` (über `ShipDamageControlAPI`).
  */
+import { clamp01 } from '../core/mathUtil';
 import { BufferAttribute, BufferGeometry, CircleGeometry, Color, Group, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three';
 import { bank, type BankVoice, type PlayOpts } from '../audio/AudioSampleBank';
 import { HULL_DAMAGE as H } from '../data/hullDamage';
@@ -135,7 +136,6 @@ function eo(speed: number, up: number, life: number, color: Color, spread = 0.3,
   return _eo;
 }
 
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /** Dynamisches Röhren-Netz (Strahlen): Lage, Normale, u, Saat; fester Index; Zeichnen über `drawRange` */
 class JetMesh {

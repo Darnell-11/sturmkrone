@@ -28,7 +28,6 @@ export const ROLE_INFO: Record<OfficerRole, { label: string; short: string; stat
   enterer: { label: 'Enter-Hauptmann', short: 'Entern', stat: 'weniger Matrosen-Verluste' },
   arzt: { label: 'Schiffsarzt', short: 'Heilkunde', stat: 'kürzere Verwundung' },
 };
-export const OFFICER_ROLES: readonly OfficerRole[] = ['kanonier', 'navigator', 'zimmermann', 'enterer', 'arzt'];
 
 /** Grundbonus je Posten und Seltenheit (Anteil, 0,1 = 10 %) auf Stufe 1, ★1 */
 export const ROLE_BASE: Record<OfficerRole, Record<CrewRarity, number>> = {
@@ -51,8 +50,6 @@ export const crewSizeOf = (tier: number): number => 1 + OFFICER_POSTS[clampTier(
 export const clampTier = (t: number): number => Math.max(0, Math.min(6, Math.floor(Number.isFinite(t) ? t : 0)));
 /** Höchstens so viele KI-Figuren an Bord (Leviathan: 5 Offiziere + 10 Matrosen) */
 export const MAX_CREW_FIGURES = 15;
-/** Spieler an Bord (Spielfigur + Mitspieler) */
-export const MAX_PLAYERS_ABOARD = 8;
 
 /** Aktive Fähigkeiten (laufen von selbst im Gefecht, Abklingzeit in Sekunden; Reichweite der Reling-Effekte < 90 m) */
 export interface OfficerSkillDef { id: string; name: string; role: OfficerRole; cd: number; desc: string }
@@ -241,4 +238,3 @@ export const SAILOR_OUTFITS = [
 ] as const;
 export type SailorHat = 'bandana' | 'dreispitz' | 'stroh' | 'keiner';
 export const SAILOR_HATS: readonly SailorHat[] = ['bandana', 'dreispitz', 'stroh', 'keiner'];
-export type SailorTool = 'hammer' | 'wischer' | 'fernrohr' | 'entermesser' | 'keins';
