@@ -631,13 +631,17 @@ describe('Action-Kampf: Determinismus und Leistung', () => {
     const { w, eng, inp } = setup('zweihaender');
     for (let i = 0; i < 140; i++) w.foe(Math.cos(i * 0.7) * (2 + (i % 12)), Math.sin(i * 0.7) * (2 + (i % 12)), { mass: i % 3 === 0 });
     const pool = eng.pool, ev0 = eng.events.items[0];
-    const t0 = performance.now();
+    // Arbeit zählen statt Wanduhr (die läuft unter Last der ganzen Suite davon): Zielsuchen und Bodenabfragen je Schritt
+    let scans = 0, floors = 0;
+    const targets = w.targets.bind(w), height = w.height.bind(w);
+    w.targets = (x, z, r, out) => { scans++; return targets(x, z, r, out); };
+    w.height = (x, z, y) => { floors++; return height(x, z, y); };
     script(eng, w, inp);
-    const ms = (performance.now() - t0) / 900;
     expect(eng.pool).toBe(pool);
     expect(eng.events.items[0]).toBe(ev0);
     expect(eng.poolN).toBeLessThanOrEqual(pool.length);
-    expect(ms).toBeLessThan(1.5);
+    expect(scans / 900).toBeLessThan(2);
+    expect(floors / 900).toBeLessThan(3);
   });
 
   it('Trefferformen: Bogen, Kreis und Linie mit Höhenband', () => {

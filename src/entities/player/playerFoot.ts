@@ -194,6 +194,9 @@ export class PlayerFoot implements PlayerTarget {
   /** Seestein-Ketten (Boss-Fähigkeit): Restzeit und Tempoverlust (0 … 1) */
   private bindT = 0;
   private bindSlow = 0;
+  get bound(): boolean { return this.bindT > 0; }
+  /** 6.0: Läuterung eines Offiziers löst die Fesseln */
+  unbind() { this.bindT = 0; this.bindSlow = 0; }
   bind(dur: number, slow: number) { this.bindT = Math.max(this.bindT, dur); this.bindSlow = Math.max(this.bindSlow, Math.min(0.85, slow)); }
   /** Schadensfaktor (Waffe, Fähigkeiten, Crew) */
   dmgMult = 1;
@@ -288,6 +291,17 @@ export class PlayerFoot implements PlayerTarget {
   get sabreSprint(): number { return this.fenceRun; }
   /** 4.93B-1: der Säbel steckt nach dem Rücksteck-Finisher des Ultimates – er bleibt stecken bis zur nächsten Kampfaktion */
   sabreRested() { this.calmT = SABRE_TUNING.sheathAfter + 0.1; }
+  /** 6.0: Gespräch – die Waffe wird weggesteckt und bleibt es danach bis zur nächsten Kampfaktion; die Figur steht locker */
+  restWeapon() {
+    const ch = this.char, st = ACTION_STYLES[this.fighter.style];
+    this.calmT = 60;
+    this.fightOn = false;
+    if (ch.hasScabbard) ch.sheatheSabreQuick(); else ch.sheathe(true);
+    if (this.fenceK > 0 || this.fenceRun > 0) { this.fenceK = 0; this.fenceRun = 0; ch.setFence(0, 0); }
+    this.anim = 'idle';
+    this.idleShown = this.idleFor(st.idleClip, st.visual);
+    ch.playClip(this.idleShown, { loop: true, fade: FADE.idle });
+  }
   /** zuletzt gezeigter Stand-Clip (wechselt mit dem Wegstecken) */
   private idleShown = '';
   /** 4.6G: Kampfnähe 0 … 1 (1 im Kampf, klingt nach drei ruhigen Sekunden ab) – verstärkt Aura und Energie-Säume */

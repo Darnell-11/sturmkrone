@@ -1,4 +1,11 @@
 import { esc } from './dom';
+import { glyph, tip, type GlyphId } from './nautical/parts';
+import { keepUnits, keyCap, sign, signText } from './nautical/signs';
+import { toggleTooltip } from './nautical/tooltip';
+import { plaqueHost, refitPlaque } from './nautical/plaque';
+import { shipRiss } from './nautical/shipRiss';
+import { freeSlot, noticeAbove, noticeSlot, standIn, type Box } from './freeArea';
+import { windRoseSvg, windTrim } from './windRose';
 import { CREW_ORDERS, type CrewOrder } from '../crew/crewData';
 import { CREW_PRESETS, type CrewPreset } from '../crew/crewStations';
 import type { StationView } from '../crew/crewCommand';
@@ -24,6 +31,20 @@ const CREW_ICON: Record<CrewOrder, string> = {
   entern: svgI('<path d="M5.2 18.8l2.6-2.6"/><path d="M7.8 16.2c4.6-1.5 9.6-6.6 11.7-12.7-5.6 2.8-10.6 7.1-12.8 11.1"/><path d="M5.4 13.6l5 5"/><circle cx="4.4" cy="19.6" r="1.1"/>'),
 };
 const HOURGLASS = svgI('<path d="M7 3h10M7 21h10"/><path d="M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/><path d="M10 18.6h4l-2-2.4z" fill="currentColor" stroke="none"/>');
+/** Emblem der Moral in fünf Stufen: Meuterei, Unruhe, ruhig, zuversichtlich, siegestrunken */
+const MORALE_GLYPH: readonly GlyphId[] = ['skull', 'hourglass', 'anchor', 'flag', 'crown'];
+/** Zeichen der vier Flotten-Haltungen (Medaillon-Knöpfe der Armada-Plakette) */
+const STANCE_SIGN: Record<FleetStance, string> = { fokus: 'eye', eskorte: 'shield', aggressiv: 'swords', rueckzug: 'horn' };
+/**
+ * Hinweis-Zeile: Tastenlisten („W: Laufen · Leertaste: Sprung · …“) werden zu Tastenkappen mit Beschriftung, alles andere bleibt Fließtext
+ * (Schriftzeichen als Zeichnung).
+ */
+export function hintHtml(text: string): string {
+  const parts = text.split(' · ');
+  const at = parts.map((p) => { const i = p.indexOf(': '); return i > 0 && i <= 34 ? i : -1; });
+  if (parts.length < 3 || at.filter((i) => i > 0).length < parts.length * 0.6) return signText(text);
+  return parts.map((p, i) => (at[i] > 0 ? `<span class="hk"><kbd>${keyCap(p.slice(0, at[i]))}</kbd>${esc(p.slice(at[i] + 2))}</span>` : `<span class="hk">${signText(p)}</span>`)).join('');
+}
 function el(tag: string, cls: string): HTMLElement { const e = document.createElement(tag); if (cls) e.className = cls; return e; }
 function setText(e: HTMLElement | null | undefined, t: string) { if (e && e.textContent !== t) e.textContent = t; }
 
@@ -123,9 +144,9 @@ export class Hud {
   private shipEl!: HTMLElement; private shipName!: HTMLElement; private shipSail!: HTMLElement;
   private hullBar!: HTMLElement; private sailBar!: HTMLElement; private repBar!: HTMLElement;
   private hullVal!: HTMLElement; private sailVal!: HTMLElement; private repVal!: HTMLElement;
-  private shipFire!: HTMLElement; private shipTip!: HTMLElement;
+  private shipFire!: HTMLElement;
   private shipFlow!: HTMLElement; private shipCell!: HTMLElement;
-  private navEl!: HTMLElement; private navDeg!: HTMLElement; private navCard!: HTMLElement; private navArrow!: HTMLElement; private navPips!: HTMLElement; private navSpd!: HTMLElement;
+  private navTrim!: HTMLElement; private navRing!: SVGElement; private navEl!: HTMLElement; private navDeg!: HTMLElement; private navCard!: HTMLElement; private navArrow!: HTMLElement; private navPips!: HTMLElement; private navSpd!: HTMLElement;
   private lvEl!: HTMLElement;
   private gunL!: HTMLElement; private gunR!: HTMLElement; private ammoEl!: HTMLElement;
   // Rechts oben
@@ -148,25 +169,27 @@ export class Hud {
   /** Flottenbefehl (Knöpfe der Flottentafel, auch am Handy) */
   /** 5.0b: Haltung der Flotte per Klick auf die Flotten-Plakette */
   onFleetOrder: (o: FleetStance) => void = () => {};
+  /** 6.0: Klick auf die Formation im Kopf der Flotten-Plakette schaltet zur nächsten */
+  onFleetFormation: () => void = () => {};
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
     this.root.className = 'hud';
     this.root.hidden = true;
     this.root.innerHTML = `
-      <div class="hud-tl">
+      <div class="hud-tl" data-tip-out>
         <section class="hud-cap" aria-label="Kapitän">
-          <div class="cap-crest">${CREST}<b class="cap-lv" title="Stufe"></b></div>
+          <div class="cap-crest">${CREST}<span class="cap-face"></span><b class="cap-lv"${tip('Deine Stufe')}></b></div>
           <div class="cap-main">
             <header class="cap-head"><b class="cap-name"></b><span class="cap-sub"></span><i class="cap-team" hidden></i></header>
             <div class="cap-gauges">
-              <div class="gauge fbar hp" title="Leben"><span class="trk"><i class="lag"></i><i class="fill"></i></span><em class="gv"></em></div>
-              <div class="gauge fbar st" title="Ausdauer" hidden><span class="trk"><i class="lag"></i><i class="fill"></i></span></div>
-              <div class="gauge fbar fj" title="Faji"><span class="trk"><i class="fill"></i></span><em class="gv"></em></div>
-              <div class="gauge xp thin" title="Erfahrung"><i class="fill"></i></div>
+              <div class="gauge fbar hp"${tip('Leben')}><span class="trk"><i class="lag"></i><i class="fill"></i></span><em class="gv"></em></div>
+              <div class="gauge fbar st"${tip('Ausdauer für Sprint, Klettern und den Lauf über das Wasser')} hidden><span class="trk"><i class="lag"></i><i class="fill"></i></span></div>
+              <div class="gauge fbar fj"${tip('Faji – die Kraft deiner Formen')}><span class="trk"><i class="fill"></i></span><em class="gv"></em></div>
+              <div class="gauge xp thin"${tip('Erfahrung bis zur nächsten Stufe')}><i class="fill"></i></div>
             </div>
-            <div class="cap-row"><span class="cap-gold" title="Gold">${COIN}<b></b></span><span class="cap-prov" title="Proviant"></span><span class="cap-env"></span></div>
-            <div class="cap-weapons" title="Deine Klasse und Rolle (fest seit der Erschaffung) · Klassenbaum: Taste N"><span class="w0 on"></span><span class="w1"></span></div>
+            <div class="cap-row"><span class="cap-gold"${tip('Gold')}>${COIN}<b></b></span><span class="cap-prov"${tip('Proviant')}></span><span class="cap-env"></span></div>
+            <div class="cap-weapons"${tip('Fest seit der Erschaffung. Den Klassenbaum öffnest du mit N.', 'Klasse und Rolle')}><span class="w0 on"></span><span class="w1"></span></div>
             <button type="button" class="cap-crew" hidden aria-label="Crew und Moral – Kartentisch öffnen"></button>
           </div>
         </section>
@@ -176,28 +199,29 @@ export class Hud {
           <div class="gline"><span>Segel</span><div class="gauge fbar sail"><span class="trk"><i class="fill"></i></span></div><b class="num"></b></div>
           <div class="gline rep" hidden><span>Flicken</span><div class="gauge fbar rep"><span class="trk"><i class="fill"></i></span></div><b class="num"></b></div>
           <div class="ship-nav" hidden role="group" aria-label="Kurs, Wind und Fahrt">
-            <span class="nav-hdg" title="Kurs"><b class="nav-deg">000°</b><em class="nav-card">N</em></span>
-            <span class="nav-wind" title="Wind: der Pfeil zeigt, wohin er weht (oben = Fahrtrichtung), die Punkte seine Stärke"><svg class="nav-arrow" viewBox="0 0 12 16" aria-hidden="true" focusable="false"><path d="M6 .5 11.4 9H7.6v6.5H4.4V9H.6z"/></svg><span class="nav-pips" aria-hidden="true"><s></s><s></s><s></s><s></s><s></s></span></span>
-            <span class="nav-spd" title="Fahrt in Knoten"><b>0</b><em>kn</em></span>
+            <span class="nav-wind"${tip('Oben ist Fahrtrichtung, der Pfeil zeigt, wohin der Wind weht. Steht er im Bogen, fängt das Tuch den Wind voll. Die Fahrt bestimmt weiter dein Segelhebel.', 'Windrose')}>${windRoseSvg()}</span>
+            <span class="nav-hdg"${tip('Kurs des Schiffs')}><b class="nav-deg">000°</b><em class="nav-card">N</em></span>
+            <span class="nav-spd"${tip('Fahrt in Knoten')}><b>0</b><em>kn</em></span>
+            <span class="nav-lage"><em class="nav-trim"></em><span class="nav-pips"${tip('Windstärke')}><s></s><s></s><s></s><s></s><s></s></span></span>
           </div>
-          <div class="ship-flow" hidden><i class="flow-arrow">➤</i><span class="flow-name"></span><b class="flow-boost"></b></div>
+          <div class="ship-flow" hidden><i class="flow-arrow">${sign('pfeil')}</i><span class="flow-name"></span><b class="flow-boost"></b></div>
           <div class="ship-cell" hidden></div>
           <div class="ship-fire" hidden>Feuer an Bord!</div>
           <div class="ship-guns">
             <div class="guns-row"><div class="gun l"><span>Backbord</span><div class="gauge"><i class="fill"></i></div></div><div class="gun r"><span>Steuerbord</span><div class="gauge"><i class="fill"></i></div></div></div>
-            <div class="ammo" role="group" aria-label="Munition">${AMMO_IDS.map((id) => `<button type="button" data-ammo="${id}" style="--c:${AMMO[id].color}" title="${esc(AMMO[id].d)}"><i></i>${esc(AMMO[id].n)}</button>`).join('')}</div>
+            <div class="ammo" role="group" aria-label="Munition">${AMMO_IDS.map((id) => `<button type="button" data-ammo="${id}" aria-label="${esc(AMMO[id].n)}" style="--c:${AMMO[id].color}"${tip(AMMO[id].d, AMMO[id].n)}><i></i><span>${esc(AMMO[id].n)}</span></button>`).join('')}</div>
           </div>
-          <div class="hud-tip aaa-surface aaa-slim orn" hidden></div>
         </section>
+        <section class="hud-fleet" role="group" aria-label="Armada" hidden></section>
       </div>
       <div class="hud-tc"></div>
       <div class="hud-tr">
-        <div class="hud-mapbox">
+        <div class="hud-mapbox" data-tip-out>
           <div class="hud-btns">
-            <button class="icon-btn hud-map" aria-label="Weltkarte (M)" title="Weltkarte · M"><svg viewBox="0 0 24 24"><path d="M3 6.2 8.6 4l6.8 2.4L21 4.2v13.6L15.4 20l-6.8-2.4L3 19.8zM8.6 5.8v10.3l6.8 2.4V8.2z"/></svg></button>
-            <button class="icon-btn hud-faji" aria-label="Klassenbaum (N)" title="Klassenbaum · N"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.4L21 9l-5.2 4.3L17.6 20 12 16.3 6.4 20l1.8-6.7L3 9l6.8-.6z"/></svg><b class="badge" hidden>0</b></button>
-            <button class="icon-btn hud-opts" aria-label="Optionen" title="Optionen"><svg viewBox="0 0 24 24"><path d="M10.6 2h2.8l.5 2.6 1.9.8 2.2-1.5 2 2-1.5 2.2.8 1.9 2.7.5v2.8l-2.7.5-.8 1.9 1.5 2.2-2 2-2.2-1.5-1.9.8-.5 2.8h-2.8l-.5-2.8-1.9-.8-2.2 1.5-2-2 1.5-2.2-.8-1.9L2 13.4v-2.8l2.6-.5.8-1.9-1.5-2.2 2-2 2.2 1.5 1.9-.8zM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/></svg></button>
-            <button class="icon-btn hud-pause" aria-label="Pause (Esc)" title="Pause · Esc"><svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.6" height="14"/><rect x="13.9" y="5" width="3.6" height="14"/></svg></button>
+            <button class="icon-btn hud-map" aria-label="Weltkarte (M)"${tip('Weltkarte · M')}><svg viewBox="0 0 24 24"><path d="M3 6.2 8.6 4l6.8 2.4L21 4.2v13.6L15.4 20l-6.8-2.4L3 19.8zM8.6 5.8v10.3l6.8 2.4V8.2z"/></svg></button>
+            <button class="icon-btn hud-faji" aria-label="Klassenbaum (N)"${tip('Klassenbaum · N')}><svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.4L21 9l-5.2 4.3L17.6 20 12 16.3 6.4 20l1.8-6.7L3 9l6.8-.6z"/></svg><b class="badge" hidden>0</b></button>
+            <button class="icon-btn hud-opts" aria-label="Optionen"${tip('Optionen')}><svg viewBox="0 0 24 24"><path d="M10.6 2h2.8l.5 2.6 1.9.8 2.2-1.5 2 2-1.5 2.2.8 1.9 2.7.5v2.8l-2.7.5-.8 1.9 1.5 2.2-2 2-2.2-1.5-1.9.8-.5 2.8h-2.8l-.5-2.8-1.9-.8-2.2 1.5-2-2 1.5-2.2-.8-1.9L2 13.4v-2.8l2.6-.5.8-1.9-1.5-2.2 2-2 2.2 1.5 1.9-.8zM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/></svg></button>
+            <button class="icon-btn hud-pause" aria-label="Pause (Esc)"${tip('Pause · Esc')}><svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.6" height="14"/><rect x="13.9" y="5" width="3.6" height="14"/></svg></button>
           </div>
           <button class="hud-mini" aria-label="Weltkarte öffnen">${BEZEL}<canvas></canvas></button>
         </div>
@@ -207,11 +231,10 @@ export class Hud {
       <div class="hud-bl"></div>
       <div class="hud-bc">
         <button class="hud-ctx" hidden></button>
-        <div class="hud-fleet panel" role="group" aria-label="Flottenbefehle" hidden></div>
         <div class="itembar panel" hidden></div>
         <div class="skillbar" hidden></div>
       </div>
-      <div class="hud-br"><div class="hud-orders" role="group" aria-label="Crew-Befehle" data-dock="right" hidden></div><div class="cap-fps" hidden></div></div>`;
+      <div class="hud-br"><div class="hud-orders" data-tip-out role="group" aria-label="Crew-Befehle" data-dock="right" hidden></div><div class="cap-fps" hidden></div></div>`;
     parent.appendChild(this.root);
     this.regions = {
       tl: this.q('.hud-tl'), tc: this.q('.hud-tc'), tr: this.q('.hud-tr'), ml: this.q('.hud-ml'),
@@ -230,9 +253,9 @@ export class Hud {
     this.hullBar = this.q('.fill', hull); this.hullVal = this.q('b', hull);
     this.sailBar = this.q('.fill', sail); this.sailVal = this.q('b', sail);
     this.repBar = this.q('.fill', rep); this.repVal = this.q('b', rep);
-    this.shipFire = this.q('.ship-fire'); this.shipTip = this.q('.hud-tip');
+    this.shipFire = this.q('.ship-fire');
     this.shipFlow = this.q('.ship-flow'); this.shipCell = this.q('.ship-cell');
-    this.navEl = this.q('.ship-nav'); this.navDeg = this.q('.nav-deg'); this.navCard = this.q('.nav-card'); this.navArrow = this.q('.nav-arrow'); this.navPips = this.q('.nav-pips'); this.navSpd = this.q('.nav-spd b');
+    this.navEl = this.q('.ship-nav'); this.navDeg = this.q('.nav-deg'); this.navCard = this.q('.nav-card'); this.navArrow = this.q('.nav-arrow'); this.navPips = this.q('.nav-pips'); this.navTrim = this.q('.nav-trim'); this.navRing = this.navEl.querySelector<SVGElement>('.nav-card-ring')!; this.navSpd = this.q('.nav-spd b');
     this.lvEl = this.q('.cap-lv');
     this.gunL = this.q('.gun.l'); this.gunR = this.q('.gun.r'); this.ammoEl = this.q('.ammo');
 
@@ -244,12 +267,10 @@ export class Hud {
     this.q('.hud-mini').addEventListener('click', () => this.onMap());
     this.q('.hud-map').addEventListener('click', () => this.onMap());
     this.q('.hud-opts').addEventListener('click', () => this.onOptions());
-    // Erklärung zu Segel-%: am PC beim Überfahren, am Handy per Antippen
-    this.shipEl.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') this.shipTip.hidden = false; });
-    this.shipEl.addEventListener('pointerleave', () => { this.shipTip.hidden = true; });
+    // 6.0: die Erklärung der Schiffstafel ist der gemeinsame Tooltip (`data-tip`, in `setSea` nachgeführt): am PC beim Überfahren, am Handy per
+    // Antippen. Ein Kasten in der Tafel lag früher unter der Leck-Tafel. Windrose, Kurs und Munition behalten ihren eigenen Hinweis.
     this.shipEl.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('.ammo')) return;
-      this.shipTip.hidden = !this.shipTip.hidden;
+      if (document.documentElement.classList.contains('touch') && !(e.target as HTMLElement).closest('.ammo')) toggleTooltip(this.shipEl);
     });
     this.ammoEl.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-ammo]');
@@ -257,7 +278,8 @@ export class Hud {
     });
     this.fleetEl.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-o]');
-      if (b) this.onFleetOrder(b.dataset.o as FleetStance);
+      if (b?.dataset.o === 'formation') this.onFleetFormation();
+      else if (b) this.onFleetOrder(b.dataset.o as FleetStance);
     });
     // 5.0a: Crew-Widget öffnet den Kartentisch; 5.0a-2: Stationsleiste F1 – F5 – Links +1, Doppelklick „Alle Mann“ (der zweite Klick zählt nicht
     // noch einmal +1), Rechts −1 (ohne Browser-Menü und ohne das Spieler-Menü der Welt)
@@ -284,15 +306,244 @@ export class Hud {
     this.toastEl = this.q('.hud-toast', notice);
     this.notice = notice;
     // Meldungen stehen immer unter dem Stapel der oberen Mitte (Kompass, Sektor, Boss), nie darüber
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.placeNotice()).observe(this.regions.tc);
+    // (im Hochformat rückt die obere Mitte mit den Tafeln darüber, ohne selbst ihre Größe zu ändern: darum auch links und rechts oben beobachten)
+    if (typeof ResizeObserver !== 'undefined') { const ro = new ResizeObserver(() => this.relayout()); for (const z of Object.values(this.regions)) ro.observe(z); }
+    // 6.0: Titel-Plaketten suchen sich ihren Platz im HUD selbst; ist keiner frei, warten sie
+    plaqueHost.place = (e) => this.placePlaque(e);
+    plaqueHost.done = () => this.unseat();
+    for (const t of ['pointerdown', 'click', 'keydown'] as const) addEventListener(t, () => { this.inputAt = performance.now(); }, { capture: true, passive: true });
   }
+
+  /** Größe einer HUD-Zone hat sich geändert: erst sucht das Beutefenster neu, dann weichen Meldung und Plakette aus */
+  onLayout: () => void = () => {};
+  relayout() { this.seatTouch(); this.onLayout(); this.placeNotice(); refitPlaque(); if (this.toastEl.classList.contains('on')) this.dodge(); else this.seatHint(); }
+  /**
+   * Handy: die Willensleiste steht unter allem, was die obere Mitte gerade zeigt (Sektor, Kriegsbanner …), und die Auftragstafel rückt so weit nach
+   * links, dass sie keinen Knopf berührt – die Bögen zu Fuß und am Steuer liegen verschieden. Am PC tut das nichts.
+   */
+  private seatTouch() {
+    if (this.root.hidden || !document.documentElement.classList.contains('touch')) return;
+    this.put(this.root, '--tc-b', `${Math.round(this.regions.tc.getBoundingClientRect().bottom)}px`);
+    const e = this.questEl;
+    if (e.hidden) return;
+    const q = e.getBoundingClientRect(), r = q.right + this.questShift;
+    let shift = 0;
+    for (const b of this.boxes('.touch-btn:not([hidden]), .touch-btn:not([hidden]) > .tb-cap')) if (b.t < q.bottom + 4 && b.b > q.top - 4 && b.r > q.left && b.l < r + 6) shift = Math.max(shift, Math.ceil(r + 6 - b.l));
+    shift = Math.min(shift, 140);
+    if (shift !== this.questShift) { this.questShift = shift; e.style.setProperty('--q-shift', `${shift}px`); }
+  }
+  private questShift = 0;
+  /** Handy: der Tastenhinweis weicht wie eine Meldung aus; ohne freien Fleck bleibt er weg (die Knöpfe tragen ihre Namen) */
+  private seatHint() {
+    if (this.hintEl.hidden || this.toastEl.classList.contains('on') || !document.documentElement.classList.contains('touch')) return;
+    this.notice.classList.remove('solo'); this.headSwap(null);
+    this.notice.classList.toggle('solo', !this.dodgeTouch(this.hintEl));
+  }
+  /** In einem Fenster des laufenden Spiels: Meldungen aus der Welt warten bis zum Schließen, nur Antworten auf eine Eingabe erscheinen sofort */
+  holdInMenus = false;
+  private inputAt = -1e9;
 
   private notice!: HTMLElement;
 
   private placeNotice() {
     if (this.root.hidden) { this.notice.style.top = ''; return; }
-    const r = this.regions.tc.getBoundingClientRect();
-    this.notice.style.top = `${Math.round(Math.max(r.bottom + 10, innerHeight * 0.12))}px`;
+    // Handy hochkant: die Mitte liegt ÜBER den Tafeln, Meldungen stehen deshalb unter der längsten Spalte (höchstens auf halber Höhe)
+    const low = innerWidth <= 720 && innerHeight > innerWidth ? [this.regions.tc, this.regions.tl, this.regions.tr] : [this.regions.tc];
+    const bottom = Math.max(...low.map((z) => z.getBoundingClientRect().bottom));
+    this.noticeWant = Math.round(Math.min(Math.max(bottom + 10, innerHeight * 0.12), innerHeight * (low.length > 1 ? 0.66 : 0.8)));
+    this.dodge();
+  }
+
+  /** Wunschhöhe der Meldungen: gleich unter der oberen Mitte */
+  private noticeWant = 0;
+  /** 6.0: Fenster, die mitten im Bild aufgehen können (Betrachten, Einladung, Kriegsausbruch, Beutewurf am Steuer, Spielermenü, Gespräch) */
+  private static readonly MID = '.inspect, .hud-invite, .hud-partywarn, .loot-rolls, .pmenu, .dlgx-main, .nt-plaque > *';
+
+  private static ceremony(): boolean { return !!document.querySelector('.seal-reveal'); }
+
+  private boxes(sel: string, host: ParentNode = document): Box[] {
+    const o: Box[] = [];
+    for (const e of host.querySelectorAll<HTMLElement>(sel)) {
+      const q = e.getBoundingClientRect();
+      if (q.width > 4 && q.height > 4) o.push({ l: q.left, t: q.top, r: q.right, b: q.bottom });
+    }
+    return o;
+  }
+
+  /**
+   * 6.0: Meldungen weichen Fenstern aus. Im Spiel rücken sie unter das offene Fenster; ist bis zu den Leisten unten kein Platz, liefert das
+   * `false` und die Meldung wartet (`toast`). In einem bildschirmfüllenden Menü stehen sie links in der Fußleiste des Fensters, ohne Fußleiste
+   * unten im Bild über den Knöpfen. Während der Zeremonie der Kaperbriefe warten alle Meldungen, bis die Akten wieder weg sind.
+   */
+  private dodge(): boolean {
+    const n = this.notice, win = document.documentElement.classList.contains('menu-open');
+    n.classList.toggle('menu', win);
+    if (Hud.ceremony()) return false;
+    if (win) {
+      const foot = document.querySelector<HTMLElement>('.screen:not([hidden]) .nt-win-foot')?.getBoundingClientRect();
+      const btn = document.querySelector<HTMLElement>('.screen:not([hidden]) .nt-win-foot > :is(button, .nt-btns)')?.getBoundingClientRect();
+      const room = foot && btn && btn.left - foot.left > 260;
+      const h = this.toastEl.offsetHeight;
+      this.headSwap(null);
+      n.style.setProperty('--nx', room ? `${Math.round((foot.left + btn.left) / 2)}px` : '');
+      n.style.setProperty('--nw', room ? `${Math.round(btn.left - foot.left - 16)}px` : '');
+      if (room) { n.style.top = `${Math.round((btn.top + btn.bottom - h) / 2)}px`; return true; }
+      // ohne freie Fußleiste (Handy, schmale Fenster) steht die Meldung an der Stelle des Fenstertitels, der so lange zurücktritt: nie auf Text
+      const head = [...document.querySelectorAll<HTMLElement>('.screen:not([hidden]) .nt-win-head > .txt-col, .inv-panel .nt-win-head > .txt-col, .qlog .nt-win-head > .txt-col')].find((e) => e.offsetWidth > 150 && e.offsetHeight > 14);
+      if (head) { this.headSwap(head); return true; }
+      const side = document.querySelector<HTMLElement>('.screen.yard:not([hidden]) > .card, .screen.yard:not([hidden]) .nt-win')?.getBoundingClientRect();
+      if (side && side.left > 230) {
+        n.style.setProperty('--nx', `${Math.round(side.left / 2)}px`); n.style.setProperty('--nw', `${Math.round(side.left - 20)}px`);
+        n.style.top = `${Math.round(innerHeight - this.toastEl.offsetHeight - 14)}px`;
+        return true;
+      }
+      const q = this.toastEl.getBoundingClientRect(), y = noticeAbove(innerHeight - 18, h, q.left, q.right, this.boxes('.screen:not([hidden]) :is(button, input, select, a)'), innerHeight * 0.4);
+      if (y !== null) n.style.top = `${Math.round(y)}px`;
+      return y !== null;
+    }
+    this.headSwap(null);
+    if (this.root.hidden) return true;
+    if (document.documentElement.classList.contains('touch')) { n.classList.add('solo'); return this.dodgeTouch(); }
+    n.style.setProperty('--nx', ''); n.style.setProperty('--nw', '');
+    const q = n.getBoundingClientRect(), low = this.regions.bc.getBoundingClientRect();
+    const slot = noticeSlot(this.noticeWant, q.width, Math.max(40, this.toastEl.offsetHeight + (this.hintEl.hidden ? 0 : this.hintEl.offsetHeight)), q.left + q.width / 2, this.boxes(Hud.MID), (low.height > 4 ? low.top : innerHeight) - 8);
+    n.style.top = `${Math.round(slot ?? this.noticeWant)}px`;
+    return slot !== null;
+  }
+
+  private headEl: HTMLElement | null = null;
+  /** Meldung an die Stelle eines Fenstertitels setzen (`null` = Titel wieder zeigen) */
+  private headSwap(e: HTMLElement | null) {
+    const n = this.notice;
+    if (this.headEl && this.headEl !== e) this.headEl.style.visibility = '';
+    this.headEl = e;
+    n.classList.toggle('head', !!e);
+    if (!e) return;
+    const q = e.getBoundingClientRect();
+    n.style.setProperty('--nx', `${Math.round(q.left + q.width / 2)}px`); n.style.setProperty('--nw', `${Math.round(q.width)}px`);
+    const h = this.toastEl.offsetHeight;
+    n.style.top = `${Math.round(Math.max(4, h > q.height ? q.bottom - h : q.top + (q.height - h) / 2))}px`;
+    e.style.visibility = 'hidden';
+  }
+
+  /** Titel erst zeigen, wenn die Meldung ganz ausgeblendet ist (0,3 s): sonst stehen kurz beide Schriften übereinander */
+  private headBack() {
+    if (this.headEl) window.setTimeout(() => { if (!this.toastEl.classList.contains('on')) this.headSwap(null); }, 320);
+  }
+
+  /** Handy: die Meldung sucht den freien Platz zwischen Tafeln, Crew-Leiste und Knöpfen; passt sie nirgends hin, wartet sie */
+  private dodgeTouch(what = this.toastEl): boolean {
+    const n = this.notice, W = innerWidth, H = innerHeight, em = parseFloat(getComputedStyle(n).fontSize);
+    const blocks = this.obstacles('.hud-notice'), y = this.regions.tc.getBoundingClientRect().bottom + 8;
+    let last = 0;
+    for (const k of [0.94, 0.8, 0.7, 0.62, 0.54, 0.46]) {
+      const w = Math.round(Math.min(W * k, 40 * em));
+      if (w === last || w < 190) continue;
+      last = w;
+      n.style.setProperty('--nw', `${w}px`);
+      const h = what.offsetHeight;
+      const s = freeSlot(w, h, { l: 6, t: 6, r: W - 6, b: H - 6 }, blocks, { x: (W - w) / 2, y }, 5);
+      if (s) { n.style.setProperty('--nx', `${Math.round(s.x + w / 2)}px`); n.style.top = `${Math.round(s.y)}px`; return true; }
+    }
+    // kein freier Fleck (hochkant am Steuer mit allen Tafeln): der Kompassstreifen tritt so lange zurück, die Minikarte zeigt den Norden weiter
+    const c = this.regions.tc.querySelector<HTMLElement>('.compass');
+    if (!c || c.offsetWidth < 190 || c.offsetHeight < 20 || c === this.seat) return false;
+    this.headSwap(c);
+    const k = c.getBoundingClientRect(), y1 = standIn(what.offsetHeight, { l: k.left, t: k.top, r: k.right, b: k.bottom }, blocks);
+    if (y1 === null) { this.headSwap(null); return false; }
+    n.style.top = `${Math.round(Math.max(4, y1))}px`;
+    return true;
+  }
+
+  /** Titel-Plakette in die freie Fläche unter der oberen Mitte legen: am PC mittig, am Handy auch neben der Mitte und umbrochen */
+  private placePlaque(e: HTMLElement): boolean {
+    // gemessen wird der breiteste Stand: die Buchstaben laufen während der Einblendung auseinander
+    const runs = e.getAnimations?.({ subtree: true }) ?? [], at = runs.map((a) => a.currentTime);
+    for (const a of runs) { const d = Number(a.effect?.getComputedTiming().endTime ?? 0); if (d > 2) a.currentTime = d - 1; }
+    const ok = this.seatPlaque(e);
+    runs.forEach((a, i) => { a.currentTime = at[i]; });
+    return ok;
+  }
+
+  private seatPlaque(e: HTMLElement): boolean {
+    const W = innerWidth, H = innerHeight, touch = document.documentElement.classList.contains('touch');
+    if (this.root.hidden) { this.unseat(); e.style.left = '50%'; e.style.top = touch ? '17vh' : '21vh'; return true; }
+    const blocks = this.obstacles('.nt-plaque');
+    // sitzt sie schon und liegt nichts auf ihr, bleibt sie stehen: die Meldung dicht darunter hätte sie sonst beim Nachmessen vertrieben
+    if (e.dataset.seat && this.plaqueClear(e, blocks)) return true;
+    this.unseat();
+    e.dataset.seat = 'frei';
+    for (const k of touch ? [1, 0.8, 0.7, 0.6, 0.5, 0.42] : [1]) {
+      e.style.maxWidth = `${Math.round(W * k)}px`;
+      const parts = [...e.children].map((c) => c.getBoundingClientRect()), w = Math.min(W * k, Math.max(...parts.map((q) => q.width)) + (touch ? 8 : 40)), h = parts[parts.length - 1].bottom - parts[0].top + (touch ? 6 : 12);
+      const y = H * (touch ? 0.17 : 0.21);
+      if (touch) {
+        const s = freeSlot(w, h, { l: 6, t: 6, r: W - 6, b: H * (W > H ? 0.84 : 0.72) }, blocks, { x: (W - w) / 2, y }, 6);
+        if (s) { e.style.left = `${Math.round(s.x + w / 2)}px`; e.style.top = `${Math.round(s.y)}px`; return true; }
+      } else {
+        const s = noticeSlot(y, w, h, W / 2, blocks, H * 0.7);
+        if (s !== null) { e.style.left = '50%'; e.style.top = `${Math.round(s)}px`; return true; }
+      }
+    }
+    // Handy ohne freien Fleck: für die gut drei Sekunden tritt die Auftragstafel zurück und die Plakette steht an ihrer Stelle, sonst am Platz des Kompassstreifens
+    if (!touch) return false;
+    const strip = this.regions.tc.querySelector<HTMLElement>('.compass');
+    for (const [spot, seat] of [[this.questEl, 'auftrag'], [strip, 'kompass']] as const) {
+      if (!spot || spot.hidden || (seat === 'kompass' && this.notice.classList.contains('head'))) continue;
+      const q = spot.getBoundingClientRect();
+      if (q.width < 120) continue;
+      e.style.maxWidth = `${Math.round(q.width)}px`;
+      const parts = [...e.children].map((c) => c.getBoundingClientRect()), h = parts[parts.length - 1].bottom - parts[0].top, w = Math.max(...parts.map((p) => p.width));
+      const y1 = w > q.width + 1 ? null : standIn(h, { l: q.left, t: q.top, r: q.right, b: q.bottom }, blocks);
+      if (y1 === null) continue;
+      e.style.left = `${Math.round(q.left + q.width / 2)}px`; e.style.top = `${Math.round(y1)}px`;
+      spot.classList.add('yield');
+      e.dataset.seat = seat; this.seat = spot;
+      return true;
+    }
+    return false;
+  }
+  /** Tafel, die gerade für die Plakette zurücktritt */
+  private seat: HTMLElement | null = null;
+  private unseat() { this.seat?.classList.remove('yield'); this.seat = null; }
+
+  /** Liegt die sitzende Plakette frei? Steht sie für die Auftragstafel ein, zählt diese nicht */
+  private plaqueClear(e: HTMLElement, blocks: readonly Box[]): boolean {
+    const p = [...e.children].map((c) => c.getBoundingClientRect()), l = Math.min(...p.map((q) => q.left)), r = Math.max(...p.map((q) => q.right)), t = p[0].top, b = p[p.length - 1].bottom;
+    const s = this.seat?.getBoundingClientRect() ?? null;
+    if (l < 0 || r > innerWidth || b > innerHeight || (s && s.width < 4)) return false;
+    return !blocks.some((q) => q.l < r && q.r > l && q.t < b && q.b > t && !(s && q.l >= s.left - 1 && q.r <= s.right + 1 && q.t >= s.top - 1 && q.b <= s.bottom + 1));
+  }
+
+  /**
+   * 6.0: alles Sichtbare, das eine Einblendung freihalten muss: Tafeln aller Zonen, Fenster in der Bildmitte, Meldung, Plakette, am Handy die
+   * Knöpfe samt Beschriftung. `skip` = die Einblendung, die gerade Platz sucht.
+   */
+  obstacles(skip = ''): Box[] {
+    if (this.root.hidden) return [];
+    const r = this.regions, o: Box[] = [];
+    // Plakette und Meldung zählen schon im ersten Bild, in dem sie noch durchsichtig sind: sonst setzte sich die andere genau darauf
+    const seen = (e: HTMLElement) => !(skip && e.closest(skip)) && (!e.checkVisibility || !!e.closest('.nt-plaque, .hud-notice > .on') || e.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+    const add = (es: Iterable<HTMLElement>) => { for (const e of es) { const q = e.getBoundingClientRect(); if (q.width > 4 && q.height > 4 && seen(e)) o.push({ l: q.left, t: q.top, r: q.right, b: q.bottom }); } };
+    const kids = (z: HTMLElement) => Array.from(z.children) as HTMLElement[];
+    if (kids(r.tl).some((e) => !e.hidden && e.offsetHeight > 0)) add([r.tl]);
+    for (const z of [r.tr, r.tc, r.ml, r.bl, r.bc]) add(kids(z).filter((e) => !e.classList.contains('fhud')));
+    add(this.root.querySelectorAll<HTMLElement>('.hud-orders, .fhud > *, .fh-will, .chat-pill, .chat-box, .boss-name'));
+    add(document.querySelectorAll<HTMLElement>(`${Hud.MID}, .hud-notice > .on, .hud-notice > .hud-hint, .touch-btn, .touch-btn > .tb-cap`));
+    return o;
+  }
+
+  private blockAt = -1;
+  private blockList: Box[] = [];
+  /** Belegte Flächen des HUD (alle Tafeln der Zonen) – für Schadenszahlen; höchstens viermal je Sekunde gemessen */
+  blocks(now = performance.now()): readonly Box[] {
+    if (this.root.hidden) return [];
+    if (now - this.blockAt > 250) {
+      this.blockAt = now;
+      const r = this.regions, kids = (z: HTMLElement) => this.boxes(':scope > :not([hidden])', z);
+      this.blockList = [...(kids(r.tl).length ? this.boxes('.hud-tl', this.root) : []), ...kids(r.tr), ...kids(r.tc), ...kids(r.ml), ...kids(r.bl), ...kids(r.bc), ...this.boxes('.hud-orders:not([hidden])', this.root)];
+    }
+    return this.blockList;
   }
 
   // ---------- Hilfen: nur bei Änderung ins DOM schreiben ----------
@@ -305,6 +556,10 @@ export class Hud {
 
   private text(el: HTMLElement, t: string) {
     if (this.last.get(el) !== t) { this.last.set(el, t); el.textContent = t; }
+  }
+
+  private html(el: HTMLElement, h: string) {
+    if (this.last.get(el) !== h) { this.last.set(el, h); el.innerHTML = h; }
   }
 
   private put(el: HTMLElement, prop: string, v: string) {
@@ -327,6 +582,14 @@ export class Hud {
     this.subEl.textContent = m ? sub.replace(m[0], '') : sub;
   }
 
+  /** 6.0: Gesicht der Spielfigur im Medaillon; ist das Bild noch nicht entwickelt, setzt es sich später selbst ein (`data-portrait`) */
+  setFace(f: { img: string; key: string }) {
+    const e = this.q('.cap-face');
+    if (e.dataset.portrait === f.key && (!f.img || e.querySelector('img'))) return;
+    e.dataset.portrait = f.key;
+    if (f.img) e.innerHTML = `<img src="${f.img}" alt="" draggable="false">`;
+  }
+
   /** 4.7E: Plakette des Teams (einmalig geschworen) unter dem Namen; null = noch kein Team */
   setTeam(name: string | null, color = '') {
     const text = name ? `Team ${name}` : '';
@@ -346,7 +609,7 @@ export class Hud {
   private ctxProg = false;
 
   setContext(label: string | null, key: string | null) {
-    const text = label ? `${esc(label)}${key ? ` <kbd>${esc(key)}</kbd>` : ''}` : '';
+    const text = label ? `${esc(label)}${key ? ` <kbd>${keyCap(key)}</kbd>` : ''}` : '';
     if (this.ctxText === text) return;
     this.ctxText = text;
     this.ctxEl.hidden = !label || this.root.hidden;
@@ -371,10 +634,13 @@ export class Hud {
     this.upkeepEl.hidden = false;
     this.upkeepEl.dataset.morale = String(v.morale);
     this.upkeepEl.dataset.alert = v.alert ? '1' : '0';
-    const pips = [0, 1, 2, 3, 4].map((i) => `<s class="${i <= v.morale ? 'on' : ''}"></s>`).join('');
     const pl = v.players ?? 1;
-    this.upkeepEl.title = `${pl > 1 ? `${pl} Spieler an Bord · ` : ''}Offiziere ${v.officers}/${v.posts} · Matrosen ${v.sailors}/${v.slots}${v.wounded ? ` · ${v.wounded} verwundet` : ''} · Moral ${v.moraleLabel}${v.alert ? ` · ${v.alert}` : ''} – Kartentisch öffnen`;
-    this.upkeepEl.innerHTML = `<i class="cc-seal" aria-hidden="true">⚓</i><span class="cc-num"><b>${v.officers}</b>/${v.posts}<em>Offz.</em></span><span class="cc-num"><b>${v.sailors}</b>/${v.slots}<em>Matr.</em></span>${pl > 1 ? `<span class="cc-num cc-pl"><b>${pl}</b><em>Spieler</em></span>` : ''}${v.wounded ? `<span class="cc-wnd">✚${v.wounded}</span>` : ''}<span class="cc-mor"><em>${esc(v.moraleLabel)}</em><span class="cc-pips">${pips}</span></span>${v.alert ? `<b class="cc-alert">${esc(v.alert)}</b>` : ''}`;
+    const head = `Moral: ${v.moraleLabel}`;
+    const lines = [`Offiziere ${v.officers} von ${v.posts} · Matrosen ${v.sailors} von ${v.slots}`, pl > 1 ? `${pl} Spieler an Bord` : '', v.wounded ? `${v.wounded} verwundet` : '', v.alert, 'Klick öffnet den Kartentisch'].filter(Boolean);
+    this.upkeepEl.dataset.tipH = head;
+    this.upkeepEl.dataset.tip = lines.join('\n');
+    // 6.0: eine Zeile in der Sprache der Lebensbalken – Emblem der Moral, Offiziere (Dreispitz), Matrosen, darunter der fünfteilige Moral-Balken
+    this.upkeepEl.innerHTML = `<i class="cc-em" aria-hidden="true">${glyph(MORALE_GLYPH[Math.max(0, Math.min(4, v.morale))])}</i><span class="cc-top"><span class="cc-num">${sign('dreispitz')}<b>${v.officers}</b><small>/${v.posts}</small></span><span class="cc-num">${glyph('person')}<b>${v.sailors}</b><small>/${v.slots}</small></span>${pl > 1 ? `<span class="cc-num cc-pl">${sign('steuerrad')}<b>${pl}</b></span>` : ''}${v.wounded ? `<span class="cc-num cc-wnd">${sign('medizin')}<b>${v.wounded}</b></span>` : ''}<em class="cc-ml">${esc(v.moraleLabel)}</em></span><span class="cc-bar gauge fbar"><span class="trk"><i class="fill" style="transform:scaleX(${((Math.max(0, Math.min(4, v.morale)) + 1) / 5).toFixed(2)})"></i></span></span>${v.alert ? `<b class="cc-alert">${esc(v.alert)}</b>` : ''}`;
   }
 
   /**
@@ -423,6 +689,8 @@ export class Hud {
       const full = v.n >= v.opt && v.opt > 0;
       el.btn.classList.toggle('on', v.n > 0);
       el.btn.classList.toggle('full', full);
+      const fill = v.opt > 0 ? Math.min(1, v.n / v.opt).toFixed(2) : '0';
+      if (el.btn.style.getPropertyValue('--f') !== fill) el.btn.style.setProperty('--f', fill);
       el.btn.setAttribute('aria-pressed', String(v.n > 0));
       setText(el.kbd, info.keys[i] ?? '');
       setText(el.n, String(v.n));
@@ -514,7 +782,8 @@ export class Hud {
       this.crewTip = el('div', 'crew-tip');
       this.crewTip.setAttribute('role', 'tooltip');
       this.crewTip.hidden = true;
-      this.root.append(this.crewTip);
+      // neben dem HUD, nicht darin: so liegt die Karte über jeder Tafel, über Meldungen und Touch-Knöpfen
+      (this.root.parentElement ?? this.root).append(this.crewTip);
     }
     const c = info.ctx;
     const v = id === 'frei' ? null : info.views.find((x) => x.id === id);
@@ -523,7 +792,7 @@ export class Hud {
     const tip = this.crewTip;
     if (key !== this.crewTipKey) {
       this.crewTipKey = key;
-      tip.innerHTML = `<b class="ct-t">${v ? `<i class="ct-ico">${CREW_ICON[v.id]}</i>` : ''}${esc(card.title)}</b><span class="ct-task">— ${esc(card.task)}</span>`
+      tip.innerHTML = `<b class="ct-t">${v ? `<i class="ct-ico">${CREW_ICON[v.id]}</i>` : ''}${esc(card.title)}</b><span class="ct-task">${esc(card.task)}</span>`
         + `<span class="ct-bonus">${esc(card.bonus)}</span>`
         + (card.officer ? `<span class="ct-off"><i class="ct-medal"></i>${esc(card.officer)}</span>` : (v ? '<span class="ct-off none">Kein zuständiger Offizier an Bord</span>' : ''))
         + `<span class="ct-next">${esc(card.next)}</span>`
@@ -551,12 +820,19 @@ export class Hud {
     this.last.set(this.fleetEl, key);
     this.fleetEl.hidden = !info || this.root.hidden;
     if (!info) return;
-    const ships = info.ships.map((s) => `<i class="fs${s.alive ? '' : ' dead'}${s.hull < 0.3 ? ' low' : ''}" title="${esc(s.name)} · ${Math.round(s.hull * 100)} %"><em class="fs-hull c${s.cls}"></em><span class="fs-n">${esc(s.name)}</span><b style="--f:${Math.max(0, Math.min(1, s.hull)).toFixed(2)}"></b></i>`).join('');
+    const pct = (h: number) => Math.round(Math.max(0, Math.min(1, h)) * 100);
+    const ships = info.ships.map((s) => {
+      const st = !s.alive ? 'dead' : s.hull < 0.3 ? 'low' : 'ok';
+      const say = st === 'dead' ? 'kampfunfähig' : st === 'low' ? 'schwer getroffen' : 'in Formation';
+      return `<div class="fs ${st}"${tip(`Rumpf ${pct(s.hull)} % · ${say}`, s.name)}><span class="sh-art fs-art">${shipRiss(s.cls, { mini: true })}</span><span class="fs-n">${esc(s.name)}</span><span class="gauge fbar${st === 'low' ? ' low' : ''}"><span class="trk"><i class="fill" style="transform:scaleX(${(pct(s.hull) / 100).toFixed(2)})"></i></span></span><b class="fs-v">${st === 'dead' ? glyph('cross') : `${pct(s.hull)} %`}</b></div>`;
+    }).join('');
     const form = FORMATIONS.find((x) => x.id === info.formation)?.label ?? '';
     // 5.0b: Signalflagge des letzten Befehls (weht einige Sekunden), Logbücher wartender Expeditionen
-    const flag = info.signal ? `<i class="fleet-flag k-${info.signal}" aria-label="Signal: ${esc(info.signal === 'formation' ? form : STANCES.find((o) => o.id === info.signal)?.label ?? '')}"></i>` : '';
-    const logs = info.logs ? `<em class="fleet-logs" title="Logbücher am Kartentisch">${info.logs} ${info.logs === 1 ? 'Logbuch' : 'Logbücher'}</em>` : '';
-    this.fleetEl.innerHTML = `<span class="cmd-label">${flag}Armada <small>${esc(form)} · ${info.ships.length}/${info.cap} (4 − ${info.players})</small>${logs}</span><span class="fleet-ships">${ships}</span><span class="fleet-st">${STANCES.map((o) => `<button type="button" class="cmd${info.stance === o.id ? ' on' : ''}" data-o="${o.id}" aria-pressed="${info.stance === o.id}" title="${esc(o.label)} (Flottenrad: G halten)">${esc(o.short)}</button>`).join('')}</span>`;
+    const flag = info.signal ? `<i class="fleet-flag k-${info.signal}" role="img" aria-label="Signal: ${esc(info.signal === 'formation' ? form : STANCES.find((o) => o.id === info.signal)?.label ?? '')}"></i>` : '';
+    const logs = info.logs ? `<em class="fleet-logs"${tip('Am Kartentisch liegen Berichte deiner Expeditionen')}>${glyph('book')}${info.logs}</em>` : '';
+    const cur = STANCES.find((o) => o.id === info.stance);
+    this.fleetEl.innerHTML = `<header class="fl-head">${flag}<b>Armada</b><button type="button" class="fl-form" data-o="formation"${tip(`Formation wechseln. Bis zu ${info.cap} Begleiter: vier Plätze minus ${info.players} Kapitän${info.players === 1 ? '' : 'e'} in der Gruppe.`)}>${esc(form)}</button><span>${info.ships.length}/${info.cap}</span>${logs}</header><div class="fl-ships">${ships}</div>`
+      + `<div class="fl-orders">${STANCES.map((o) => `<button type="button" class="fl-o${info.stance === o.id ? ' on' : ''}" data-o="${o.id}" aria-label="${esc(o.label)}" aria-pressed="${info.stance === o.id}"${tip(`${o.desc} Auch über das Flottenrad (G halten).`, o.label)}>${sign(STANCE_SIGN[o.id])}</button>`).join('')}<em>${esc(cur?.short ?? '')}</em></div>`;
   }
 
   /** Schiffstafel; null blendet sie aus */
@@ -582,6 +858,11 @@ export class Hud {
     this.text(this.navDeg, `${String(Math.round(deg) % 360).padStart(3, '0')}°`);
     this.text(this.navCard, CARDINALS[Math.round(deg / 45) % 8]);
     this.put(this.navArrow, 'transform', `rotate(${(-wrapAngle(v.nav.windRel)).toFixed(2)}rad)`);
+    // 6.0: Windrose – der Kranz der Himmelsrichtungen dreht gegen den Kurs, der Bogen leuchtet, sobald die Segel voll im Wind stehen
+    this.put(this.navRing as unknown as HTMLElement, 'transform', `rotate(${(-deg).toFixed(1)}deg)`);
+    const trim = windTrim(v.nav.windRel);
+    this.text(this.navTrim, trim.name);
+    this.navEl.classList.toggle('trim', trim.best);
     const pips = String(Math.max(0, Math.min(5, Math.round(v.nav.wind * 5))));
     if (this.navPips.dataset.n !== pips) this.navPips.dataset.n = pips;
     this.text(this.navSpd, String(Math.round(Math.abs(v.nav.speed) * KNOTS_PER_MS)));
@@ -597,10 +878,10 @@ export class Hud {
     const ce = v.cell ?? null;
     if (this.shipCell.hidden !== !ce) this.shipCell.hidden = !ce;
     if (ce) {
-      this.text(this.shipCell, `${ce.icon} ${ce.label}${ce.k < 0.6 ? ' (Rand)' : ''}`);
+      this.html(this.shipCell, `${sign(ce.icon)}${esc(ce.label)}${ce.k < 0.6 ? ' (Rand)' : ''}`);
       if (this.shipCell.dataset.kind !== ce.kind) this.shipCell.dataset.kind = ce.kind;
     }
-    if (!this.shipTip.hidden) this.text(this.shipTip, v.tip);
+    if (this.shipEl.dataset.tip !== v.tip) this.shipEl.dataset.tip = v.tip;
     // Geschützdeck: Fortschritt des Nachladens (voll = bereit) und gewählte Munition
     for (const [gun, rem] of [[this.gunL, v.reloadL], [this.gunR, v.reloadR]] as const) {
       this.bar(this.q('.fill', gun), 1 - rem);
@@ -635,7 +916,7 @@ export class Hud {
     const key = views.map((v) => `${v.id}${v.count}`).join('|') + keys.join();
     if (key !== this.itemKey) {
       this.itemKey = key;
-      bar.innerHTML = views.map((v, i) => `<div class="ib${v.id ? '' : ' empty'}" style="--c:${v.color}" title="${esc(v.name)}"><kbd>${esc(keys[i] ?? '')}</kbd><span class="ic">${v.icon}</span>${v.id ? `<b class="cnt">${v.count}</b>` : ''}</div>`).join('');
+      bar.innerHTML = views.map((v, i) => `<div class="ib${v.id ? '' : ' empty'}" style="--c:${v.color}"${v.id ? tip(v.name) : ''}><kbd>${keyCap(keys[i] ?? '')}</kbd><span class="ic">${v.icon ? sign(v.icon) : ''}</span>${v.id ? `<b class="cnt">${v.count}</b>` : ''}</div>`).join('');
     }
     views.forEach((v, i) => {
       const el = bar.children[i] as HTMLElement | undefined;
@@ -655,7 +936,7 @@ export class Hud {
     const key = views.map((v) => v.id + v.name).join('|') + keys.join();
     if (key !== this.skillKey) {
       this.skillKey = key;
-      this.skillbar.innerHTML = views.map((v, i) => `<div class="sb${v.id ? '' : ' empty'}" style="--c:${v.color}" title="${esc(v.name)}"><kbd>${esc(keys[i] ?? '')}</kbd><span>${esc(v.short)}</span></div>`).join('');
+      this.skillbar.innerHTML = views.map((v, i) => `<div class="sb${v.id ? '' : ' empty'}" style="--c:${v.color}"${v.id ? tip(v.name) : ''}><kbd>${keyCap(keys[i] ?? '')}</kbd><span>${esc(v.short)}</span></div>`).join('');
     }
     views.forEach((v, i) => {
       const el = this.skillbar.children[i] as HTMLElement | undefined;
@@ -701,11 +982,11 @@ export class Hud {
     const k = String(n);
     if (this.last.get(this.provEl) === k) return;
     this.last.set(this.provEl, k);
-    this.provEl.innerHTML = `<span aria-hidden="true">🍖</span> <b>${n}</b>`;
+    this.provEl.innerHTML = `${sign('fleisch')}<b>${n}</b>`;
   }
 
   /** Verfolgter Auftrag mit Richtungspfeil (Winkel relativ zur Kamera, null = keiner) */
-  setQuest(q: { title: string; step: string; angle: number | null; dist: number | null; frac?: number | null; main?: boolean } | null) {
+  setQuest(q: { title: string; step: string; angle: number | null; dist: number | null; frac?: number | null; main?: boolean; /** Ziel eines laufenden Raids */ raid?: boolean } | null) {
     this.questEl.hidden = !q;
     if (!q) { this.questKey = ''; return; }
     const step = q.step;
@@ -715,6 +996,7 @@ export class Hud {
     if (bar.hidden !== (frac === null)) bar.hidden = frac === null;
     if (frac !== null) (bar.firstElementChild as HTMLElement).style.transform = `scaleX(${frac.toFixed(2)})`;
     this.questEl.classList.toggle('main', !!q.main);
+    this.questEl.classList.toggle('raid', !!q.raid);
     const key = q.title + step + dist;
     if (key !== this.questKey) {
       this.questKey = key;
@@ -735,9 +1017,10 @@ export class Hud {
 
   hint(text: string, seconds = 10) {
     if (this.quiet) return;
-    this.hintEl.textContent = text;
+    this.hintEl.innerHTML = hintHtml(text);
     this.hintEl.hidden = false;
     this.hintEl.style.opacity = '1';
+    this.seatHint();
     clearTimeout(this.hintTimer);
     this.hintTimer = window.setTimeout(() => {
       this.hintEl.style.opacity = '0';
@@ -753,18 +1036,77 @@ export class Hud {
   setQuiet(on: boolean) {
     this.quiet = on;
     if (!on) return;
+    this.waiting.length = 0;
     clearTimeout(this.toastTimer);
     clearTimeout(this.hintTimer);
-    this.toastEl.classList.remove('on');
+    this.toastEl.classList.remove('on'); this.headSwap(null);
     this.toastEl.textContent = '';
     this.hintEl.hidden = true;
   }
 
+  /** 6.0: wartende Meldungen (ein Fenster belegt die Mitte bis zu den Leisten unten); älter als 20 s verfallen sie */
+  private waiting: { text: string; seconds: number; at: number }[] = [];
+  private waitTimer = 0;
+
   toast(text: string, seconds = 2.4) {
     if (this.quiet) return;
-    this.toastEl.textContent = text;
-    this.toastEl.classList.add('on');
+    const now = performance.now();
+    if (this.held(now)) { if (!this.waiting.some((w) => w.text === text)) this.waiting.push({ text, seconds, at: now }); if (this.waiting.length > 4) this.waiting.shift(); this.pollWait(); return; }
+    this.toastEl.innerHTML = signText(keepUnits(text));
     clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('on'), seconds * 1000);
+    if (!this.dodge()) {
+      this.toastEl.classList.remove('on');
+      if (!this.waiting.some((w) => w.text === text)) this.waiting.push({ text, seconds, at: now });
+      if (this.waiting.length > 4) this.waiting.shift();
+      this.pollWait();
+      return;
+    }
+    this.toastEl.classList.add('on');
+    this.toastTimer = window.setTimeout(() => { this.toastEl.classList.remove('on'); this.headBack(); this.nextToast(); this.seatHint(); }, seconds * 1000);
+    this.shown = { text, seconds, at: now };
+    this.pollWait();
+  }
+
+  private shown: { text: string; seconds: number; at: number } | null = null;
+
+  /** Offenes Fenster im laufenden Spiel: nur Antworten auf eine Eingabe (bis 0,9 s danach) stören das Lesen, der Rest wartet bis zum Schließen */
+  private held(now: number): boolean {
+    return this.holdInMenus && now - this.inputAt > 900 && document.documentElement.classList.contains('menu-open');
+  }
+
+  /** Solange etwas gezeigt wird oder wartet: dreimal je Sekunde nachsehen, ob ein Fenster auf- oder zugegangen ist */
+  private pollWait() {
+    clearTimeout(this.waitTimer);
+    const on = this.toastEl.classList.contains('on');
+    if (!on && !this.waiting.length) return;
+    this.waitTimer = window.setTimeout(() => { this.recheck(); this.pollWait(); }, 330);
+  }
+
+  /**
+   * Meldung an das Bild von jetzt anpassen: alle 0,33 s und sofort, wenn ein Fenster aufgeht oder sich nach einem Kauf neu zeichnet (`Menus.open`) –
+   * dessen Titel ist dann ein neues Element und stünde sonst bis zum nächsten Takt unter der Meldung
+   */
+  recheck() {
+    if (!this.toastEl.classList.contains('on')) { this.nextToast(); return; }
+    if (this.dodge() || !this.shown) return;
+    // ein Fenster ist über der Meldung aufgegangen: Rest später zeigen
+    const s = this.shown, left = s.seconds - (performance.now() - s.at) / 1000;
+    clearTimeout(this.toastTimer);
+    this.toastEl.classList.remove('on'); this.headBack();
+    if (left > 0.6) this.waiting.unshift({ text: s.text, seconds: Math.max(1.6, left), at: performance.now() });
+  }
+
+  private nextToast() {
+    const now = performance.now();
+    if (this.held(now)) { for (const w of this.waiting) w.at = Math.max(w.at, now - 15000); return; }
+    // während der Zeremonie altert nichts: was in dieser Zeit verdient wurde, steht danach da
+    if (Hud.ceremony()) { for (const w of this.waiting) w.at = now; return; }
+    this.waiting = this.waiting.filter((w) => now - w.at < 20000);
+    const w = this.waiting[0];
+    if (!w) return;
+    this.toastEl.innerHTML = signText(keepUnits(w.text));
+    if (!this.dodge()) return;
+    this.waiting.shift();
+    this.toast(w.text, w.seconds);
   }
 }

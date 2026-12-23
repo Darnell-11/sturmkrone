@@ -9,6 +9,8 @@ import { FORM_NODES, TREE_SIZE, ULT_NODE, type BuffKind, type ClassNode, type Sp
 
 /** Zeichenfläche des Baums (Einheiten der viewBox) */
 export const TREE_W = 720;
+/** Sichtbarer Ausschnitt in der Breite: alle Knoten liegen zwischen 190 und 540, der leere Rand daneben machte sie auf dem Schirm um ein Drittel kleiner */
+export const TREE_CROP = { x: 129, w: 472 } as const;
 /** Höhe eines Abschnitts zwischen zwei Meilensteinen und Ränder oben/unten */
 export const SEG_H = 150;
 const BOTTOM = 70;

@@ -18,7 +18,7 @@ export interface FigureheadDef {
   name: string;
   /** Beschreibung in der Werft */
   desc: string;
-  /** Text für gesperrte Stücke: „Beute von: …“ */
+  /** Ganzer Satz für gesperrte Stücke: „Beute von …“ */
   source: string;
   sources: readonly CosmeticSource[];
   /** Farbe der leuchtenden Augen ohne Effekt (Werft-Vorschau, Gold-Fassung) */
@@ -49,39 +49,39 @@ export interface ShipEffectDef {
 }
 
 export const FIGUREHEADS: Readonly<Record<FigureheadCosmeticId, FigureheadDef>> = {
-  storm_lion: { id: 'storm_lion', name: 'Sturmlöwe', desc: 'Brüllender Löwe mit sturmzerzauster Mähne, die Pranken am Bugknie.', source: 'Kaper-Bossen und Schatztruhen', sources: ['privateerBoss', 'treasure'], eye: '#FFB347' },
-  bone_kraken: { id: 'bone_kraken', name: 'Knochenkrake', desc: 'Ein Krakenschädel aus gebleichtem Bein, die Fangarme um den Vorsteven geschlungen.', source: 'Kaper-Bossen und Schatztruhen', sources: ['privateerBoss', 'treasure'], eye: '#9FE8FF' },
-  iron_valkyrie: { id: 'iron_valkyrie', name: 'Eiserne Walküre', desc: 'Geflügelte Kriegerin in geschmiedeter Rüstung, das Schwert voraus.', source: 'Kaper-Bossen und Schatztruhen', sources: ['privateerBoss', 'treasure'], eye: '#CFE6FF' },
-  ghost_siren: { id: 'ghost_siren', name: 'Geistersirene', desc: 'Eine Sirene mit wehendem Haar, halb Holz, halb Nebel.', source: 'Geisterflotten und Orkan-Bossen', sources: ['ghostFleet', 'stormBoss'], eye: '#7CFFC4' },
-  leviathan_skull: { id: 'leviathan_skull', name: 'Leviathan-Schädel', desc: 'Der Schädel eines Tiefsee-Leviathans, Zähne wie Enterhaken.', source: 'dem Tiefsee-Leviathan und Raid-Endbossen', sources: ['leviathan', 'raidBoss'], eye: '#FF3B30' },
-  obsidian_phoenix: { id: 'obsidian_phoenix', name: 'Obsidian-Phönix', desc: 'Ein Phönix aus schwarzem Vulkanglas mit ausgebreiteten Schwingen.', source: 'Kaper-Bossen und Schatztruhen', sources: ['privateerBoss', 'treasure'], eye: '#FF8A2A' },
-  crowned_reaper: { id: 'crowned_reaper', name: 'Gekrönter Tod', desc: 'Der Schnitter mit Krone und Sense – nur für Bezwinger der Kaiser.', source: 'Endgame-Meilensteinen (drei Kaiser besiegt)', sources: ['milestone'], eye: '#B07CFF' },
+  storm_lion: { id: 'storm_lion', name: 'Sturmlöwe', desc: 'Brüllender Löwe mit sturmzerzauster Mähne, die Pranken am Bugknie.', source: 'Beute von Kaper-Bossen und aus Schatztruhen', sources: ['privateerBoss', 'treasure'], eye: '#FFB347' },
+  bone_kraken: { id: 'bone_kraken', name: 'Knochenkrake', desc: 'Ein Krakenschädel aus gebleichtem Bein, die Fangarme um den Vorsteven geschlungen.', source: 'Beute von Kaper-Bossen und aus Schatztruhen', sources: ['privateerBoss', 'treasure'], eye: '#9FE8FF' },
+  iron_valkyrie: { id: 'iron_valkyrie', name: 'Eiserne Walküre', desc: 'Geflügelte Kriegerin in geschmiedeter Rüstung, das Schwert voraus.', source: 'Beute von Kaper-Bossen und aus Schatztruhen', sources: ['privateerBoss', 'treasure'], eye: '#CFE6FF' },
+  ghost_siren: { id: 'ghost_siren', name: 'Geistersirene', desc: 'Eine Sirene mit wehendem Haar, halb Holz, halb Nebel.', source: 'Beute von Geisterflotten und Orkan-Bossen', sources: ['ghostFleet', 'stormBoss'], eye: '#7CFFC4' },
+  leviathan_skull: { id: 'leviathan_skull', name: 'Leviathan-Schädel', desc: 'Der Schädel eines Tiefsee-Leviathans, Zähne wie Enterhaken.', source: 'Beute vom Tiefsee-Leviathan und von Raid-Endbossen', sources: ['leviathan', 'raidBoss'], eye: '#FF3B30' },
+  obsidian_phoenix: { id: 'obsidian_phoenix', name: 'Obsidian-Phönix', desc: 'Ein Phönix aus schwarzem Vulkanglas mit ausgebreiteten Schwingen.', source: 'Beute von Kaper-Bossen und aus Schatztruhen', sources: ['privateerBoss', 'treasure'], eye: '#FF8A2A' },
+  crowned_reaper: { id: 'crowned_reaper', name: 'Gekrönter Tod', desc: 'Der Schnitter mit Krone und Sense – nur für Bezwinger der Kaiser.', source: 'Beute von drei besiegten Kaisern', sources: ['milestone'], eye: '#B07CFF' },
 };
 
 export const SHIP_EFFECTS: Readonly<Record<ShipEffectId, ShipEffectDef>> = {
   hellfire: {
     id: 'hellfire', name: 'Höllenfeuer', desc: 'Orange-goldene Flammen in den Kohlenbecken, Funkenflug, glühende Augen; die Schiffslichter brennen wärmer.',
-    source: 'Kaper-Bossen und Schatztruhen', sources: ['privateerBoss', 'treasure'],
+    source: 'Beute von Kaper-Bossen und aus Schatztruhen', sources: ['privateerBoss', 'treasure'],
     color: [3.4, 1.25, 0.22], core: [4.2, 2.6, 0.9], eye: [4.5, 1.6, 0.25], tint: 0.45, douse: true, kind: 'flame', smoke: false, mist: false,
   },
   ghostfire: {
     id: 'ghostfire', name: 'Geisterfeuer', desc: 'Smaragdgrüne Geisterflammen, Bugnebel und grüne Augen; das Licht an Bord färbt sich grün.',
-    source: 'Geisterflotten und Orkan-Bossen', sources: ['ghostFleet', 'stormBoss'],
+    source: 'Beute von Geisterflotten und Orkan-Bossen', sources: ['ghostFleet', 'stormBoss'],
     color: [0.35, 3.1, 1.35], core: [1.4, 4.2, 2.6], eye: [0.6, 4.4, 2.0], tint: 0.6, douse: false, kind: 'flame', smoke: false, mist: true,
   },
   storm_lightning: {
     id: 'storm_lightning', name: 'Sturmkrone-Blitze', desc: 'Blau-weiße Lichtbögen zwischen Mastspitzen, Trophäenhalter, Bugspriet und Galionsfigur – im Orkan entfesselt.',
-    source: 'Endgame-Meilensteinen (erster Kaisersieg)', sources: ['milestone'],
+    source: 'Beute vom ersten besiegten Kaiser', sources: ['milestone'],
     color: [1.6, 2.6, 4.6], core: [3.6, 4.0, 4.8], eye: [2.2, 3.2, 5.0], tint: 0.35, douse: false, kind: 'arc', smoke: false, mist: false,
   },
   royal_embers: {
     id: 'royal_embers', name: 'Königsglut', desc: 'Ein goldener Funkenschleier weht vom Schiff nach achtern, die Kohlenbecken glimmen golden.',
-    source: 'Kaiser-Siegen', sources: ['kaiser'],
+    source: 'Beute von den fünf Kaisern', sources: ['kaiser'],
     color: [3.6, 2.4, 0.6], core: [4.4, 3.6, 1.6], eye: [4.0, 3.0, 0.9], tint: 0.3, douse: true, kind: 'embers', smoke: false, mist: false,
   },
   bloodmoon_abyss: {
     id: 'bloodmoon_abyss', name: 'Blutmond-Abgrund', desc: 'Karmesinrote Glut, dunkler Rauch und rote Augen aus der Tiefe.',
-    source: 'dem Tiefsee-Leviathan und Raid-Endbossen', sources: ['leviathan', 'raidBoss'],
+    source: 'Beute vom Tiefsee-Leviathan und von Raid-Endbossen', sources: ['leviathan', 'raidBoss'],
     color: [3.2, 0.32, 0.22], core: [4.2, 1.1, 0.6], eye: [4.6, 0.4, 0.3], tint: 0.55, douse: true, kind: 'flame', smoke: true, mist: false,
   },
 };

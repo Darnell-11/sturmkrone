@@ -7,13 +7,14 @@ import { clearShadowMapAfterDraw, disposeObject, markShared, releaseOwned } from
 import { toon } from '../render/toon';
 import { TENDER } from './tenderBoat';
 
-interface TenderAsset { tpl: Object3D; geos: BufferGeometry[]; mats: Material[]; textures: Texture[]; bytes: number }
+export interface TenderAsset { tpl: Object3D; geos: BufferGeometry[]; mats: Material[]; textures: Texture[]; bytes: number }
 
 const URL = `${import.meta.env.BASE_URL}assets/ships/props/prop_tender_rowboat.glb`;
 export const TENDER_KEY = 'ship:tender:model';
 export const TENDER_SCOPE = 'ship:tender';
 
-async function loadTender(): Promise<TenderAsset> {
+/** Ruderboot laden (Reede und Landungsboote der Belagerungen, `entities/troops/landingBoat.ts`) */
+export async function loadTender(): Promise<TenderAsset> {
   const gltf = await preload.loader.loadAsync(URL);
   const a: TenderAsset = { tpl: gltf.scene, geos: [], mats: [], textures: [], bytes: 0 };
   const done = new Map<Material, Material>();
@@ -55,7 +56,7 @@ async function loadTender(): Promise<TenderAsset> {
 }
 
 /** 4.9.8c-6: über den zentralen Safe-Dispose (leert die Listen) */
-function disposeTender(a: TenderAsset) { releaseOwned(a); }
+export function disposeTender(a: TenderAsset) { releaseOwned(a); }
 
 /** Lage eines Boots für einen Schritt (Weltpunkt der Mitte und Kurs; null = ausgeblendet) */
 export interface TenderPose { x: number; z: number; yaw: number }

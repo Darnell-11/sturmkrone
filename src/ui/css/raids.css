@@ -1,0 +1,140 @@
+/* Update 6.0 · Raids: Raid-Planer am Kartentisch, Lage-Tafel vor der Belagerung, „Festung erobert!“, Außenposten-Bild und die Zusätze der Raid-Tafel
+   im HUD. Fenster, Karten, Knöpfe und Siegel kommen aus nauticalTheme.css; hier steht nur die Bildkomposition. Reines CSS, kein Weichzeichner. */
+
+/* ======================================================================== Raid-Planer */
+.rd-plan { display: grid; grid-template-columns: minmax(15rem, 0.86fr) minmax(0, 1.75fr) minmax(16rem, 0.95fr); gap: 0.9rem; align-items: stretch; }
+.rd-plan > .rd-trophies { grid-column: 1 / -1; }
+.rd-plan h3, .rd-siege h3 { text-transform: none; }
+
+.rd-list { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.rd-filter { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.55rem; }
+.rd-f.rd-f.rd-f { min-height: 2.1rem; padding: 0.1rem 0.8rem; cursor: pointer; border: 0; }
+.rd-f.on { color: #2a1a08; background: linear-gradient(180deg, #f6e0a4, #c9994a); }
+.rd-rows { flex: 1 1 0; min-height: 24rem; overflow: auto; display: grid; grid-auto-rows: max-content; gap: 0.32rem; align-content: start; padding: 0.15rem 0.2rem 1.6rem 0.1rem;
+  -webkit-mask: linear-gradient(180deg, #000 calc(100% - 2.2rem), transparent); mask: linear-gradient(180deg, #000 calc(100% - 2.2rem), transparent); }
+.rd-row.rd-row { --sc: var(--nt-gilt); position: relative; display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); align-items: center; gap: 0.6rem; width: 100%; min-height: 3.1rem; padding: 0.3rem 0.65rem 0.3rem 0.4rem;
+  text-align: left; cursor: pointer; border: 0; border-left: 3px solid var(--sc); border-radius: 0 3px 3px 0; color: var(--nt-ink);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--sc) 15%, rgba(12, 9, 6, 0.8)), rgba(12, 9, 6, 0.5)); box-shadow: inset 0 0 0 1px rgba(201, 160, 82, 0.13); }
+.rd-row.s-bereit { --sc: var(--ok); } .rd-row.s-ruhe { --sc: #8b7a5e; } .rd-row.s-besetzt { --sc: var(--nt-wax-gilt); } .rd-row.s-gesperrt { --sc: var(--danger-hi); } .rd-row.s-laeuft { --sc: var(--nt-teal); } .rd-row.s-unentdeckt { --sc: #4d5a5e; }
+@media (hover: hover) { .rd-row:hover { filter: brightness(1.18); } }
+.rd-row.on { background: linear-gradient(90deg, rgba(201, 153, 74, 0.42), rgba(60, 40, 18, 0.55)); box-shadow: inset 0 0 0 1px var(--nt-gilt-hi), 0 0 1rem rgba(255, 190, 104, 0.22); }
+.rd-ico { display: grid; place-items: center; width: 2.3rem; height: 2.3rem; border-radius: 50%; color: var(--nt-gilt-hi); background: radial-gradient(circle at 36% 28%, #3a2b1c, #120d09 70%); box-shadow: 0 0 0 1px var(--nt-line), inset 0 0 0.5rem #000; }
+.rd-ico svg { width: 1.3rem; height: 1.3rem; fill: currentColor; }
+.rd-row.big .rd-ico { color: #ffd9c4; background: radial-gradient(circle at 36% 28%, #8c1f2a, #2c0a0e 72%); }
+.rd-nm { display: grid; gap: 0.12rem; min-width: 0; } .rd-ln { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; min-width: 0; } .rd-ln > :first-child { flex: 1 1 auto; min-width: 0; } .rd-ln > :last-child { flex: none; } .rd-ln > .rd-skulls { align-self: center; } /* Namen brechen um, nie „…“ */ .rd-nm b { display: block; overflow-wrap: break-word; hyphens: auto; font: 400 1.04rem/1.15 var(--font-serif); color: #f7ead0; }
+.rd-row small { font: 500 0.82rem/1.2 var(--font-text); color: var(--nt-ink-3); } .rd-nm small { display: block; overflow-wrap: break-word; } .rd-nm .rd-st { white-space: nowrap; }
+.rd-row.s-bereit .rd-st { color: #cfe8b8; } .rd-row.s-besetzt .rd-st { color: #ffe0a0; }
+.rd-skulls { display: inline-flex; gap: 0.08rem; line-height: 0; } .rd-skulls svg { width: 0.95rem; height: 0.95rem; fill: rgba(239, 226, 196, 0.2); } .rd-skulls .on, .rd-skulls svg.on { fill: #ff7a5a; filter: drop-shadow(0 0 3px rgba(255, 90, 50, 0.6)); }
+
+.rd-dossier { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; padding: 1.15rem 1.25rem; }
+.rd-top { display: grid; grid-template-columns: minmax(13rem, 1.25fr) minmax(0, 0.85fr); gap: 1.1rem; align-items: center; }
+.rd-head { min-width: 0; display: grid; gap: 0.35rem; }
+.rd-head .nt-title { font-size: 1.85rem; line-height: 1.05; }
+.rd-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; } .rd-tags > b { font: 600 0.92rem var(--font-num); letter-spacing: 0.04em; color: #ffc6a8; } .rd-tags .rd-skulls svg { width: 1.2rem; height: 1.2rem; }
+.rd-info { margin: 0; font-size: 0.96rem; line-height: 1.42; color: var(--nt-ink-2); }
+
+/* Angriffskarte: gemaltes Ortsblatt der Zielinsel (Kartenwerk) auf Seekarten-Blau, darüber Anmarsch und Ziele */
+.rd-map { display: grid; gap: 0.65rem; min-width: 0; }
+.rd-chart { position: relative; aspect-ratio: 1; min-width: 0; overflow: hidden; margin: 0.4rem; border-radius: 4px;
+  background: radial-gradient(circle at 50% 50%, #2f6068 0 34%, #1c414a 64%, #0e242b 100%); box-shadow: 0 0 0 2px #6b4a1a, 0 0 0 4px #d9b262, 0 0 0 6px #3a2812, 0 0.8rem 1.6rem rgba(0, 0, 0, 0.55), inset 0 0 2.4rem rgba(0, 0, 0, 0.6); }
+.rd-chart::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(190, 226, 226, 0.09) 0 1px, transparent 1px 10%), repeating-linear-gradient(90deg, rgba(190, 226, 226, 0.09) 0 1px, transparent 1px 10%); }
+.rd-chart > .isle-preview { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rd-rose { position: absolute; inset: auto 0.3rem 0.3rem auto; width: 3.9rem; height: 3.9rem; overflow: visible; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.75)); } .rd-rose .g { fill: none; stroke: #e0bf80; stroke-width: 1.5; } .rd-rose .l { fill: #f7e6bd; stroke: #2a1a08; stroke-width: 0.9; } .rd-rose .d { fill: #a5742f; stroke: #2a1a08; stroke-width: 0.9; } .rd-rose .m { fill: #b3302f; stroke: #2a1a08; stroke-width: 1; }
+.rd-rose text { font: 700 15px var(--font-serif); text-anchor: middle; dominant-baseline: middle; fill: #ffe6a8; paint-order: stroke; stroke: #0e242b; stroke-width: 3; }
+.rd-ways { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.rd-halo { fill: none; stroke: rgba(24, 10, 6, 0.72); stroke-width: 2.7; stroke-linecap: round; stroke-linejoin: round; }
+.rd-route { fill: none; stroke: #ff6a50; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 3.2 2.6; animation: rd-march 1.6s linear infinite; } .rd-route.t-gold { stroke: #ffd078; }
+@keyframes rd-march { to { stroke-dashoffset: -5.8; } }
+/* Festungswerk: Burghof dunkel hinterlegt, Mauern und Türme in Stein mit dunkler Fassung, Tore golden */
+.rd-fort .co { fill: rgba(46, 30, 18, 0.62); }
+.rd-fort .w0, .rd-fort .w1, .rd-gates path { fill: none; stroke-linejoin: round; } .rd-fort .w0 { stroke: #20130b; stroke-width: 2.3; } .rd-fort .w1 { stroke: #b7a383; stroke-width: 1.15; } .rd-fort .t0 { fill: #20130b; } .rd-fort .t1 { fill: #ded0b0; }
+.rd-gates .w0 { stroke: #20130b; stroke-width: 2.9; } .rd-gates .w1 { stroke: #ffc24e; stroke-width: 1.5; } .rd-gate { position: absolute; width: 1.3rem; height: 1.3rem; margin: -0.65rem 0 0 -0.65rem; border-radius: 50%; }
+.rd-lead0, .rd-lead { fill: none; stroke: rgba(24, 10, 6, 0.8); stroke-width: 1.3; stroke-linecap: round; } .rd-lead { stroke: #fff0cf; stroke-width: 0.55; } .rd-spot { fill: #fff0cf; stroke: #20130b; stroke-width: 0.45; }
+/* Zeichen nach Gewicht: Endboss groß, Landung hell, Batterien und Mörser klein und dunkel */
+.rd-mk { --mk: #e2b765; position: absolute; display: grid; place-items: center; width: 1.3rem; height: 1.3rem; margin: -0.65rem 0 0 -0.65rem; border-radius: 50%; color: #1d120a; background: radial-gradient(circle at 36% 28%, color-mix(in srgb, var(--mk) 60%, #fff), var(--mk) 62%); box-shadow: 0 0 0 1.5px #1d120a, 0 0 0 2.5px rgba(255, 233, 196, 0.55), 0 2px 5px rgba(0, 0, 0, 0.7); }
+.rd-mk svg { width: 0.86rem; height: 0.86rem; } 
+.rd-mk.k-batterie { width: 1.15rem; height: 1.15rem; margin: -0.58rem 0 0 -0.58rem; color: #ffbe72; background: radial-gradient(circle at 36% 28%, #4a2f1c, #190f09 72%); box-shadow: 0 0 0 1px #f0a052, 0 2px 4px rgba(0, 0, 0, 0.7); } .rd-mk.k-batterie svg { width: 0.8rem; height: 0.8rem; }
+.rd-mk.k-moerser { width: 1.15rem; height: 1.15rem; margin: -0.58rem 0 0 -0.58rem; color: #ff8a4c; background: radial-gradient(circle at 36% 28%, #55201a, #1b0a08 72%); box-shadow: 0 0 0 1px #ff7a48, 0 2px 4px rgba(0, 0, 0, 0.7); } .rd-mk.k-moerser svg { width: 0.8rem; height: 0.8rem; }
+.k-landung { --mk: #7fd0c4; } .k-batterie { --mk: #f0a052; } .k-moerser { --mk: #ff7a48; } .k-boss, .k-lager { --mk: #c8283a; }
+.rd-mk.k-boss, .rd-mk.k-lager { z-index: 2; width: 1.85rem; height: 1.85rem; margin: -0.92rem 0 0 -0.92rem; color: #ffe9c4; background: radial-gradient(circle at 36% 28%, #e04a50, #7c1420 70%); } .rd-mk.k-boss svg, .rd-mk.k-lager svg { width: 1.25rem; height: 1.25rem; }
+.rd-tag { position: absolute; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; margin: -0.8rem 0 0 -0.8rem; border-radius: 4px; font: 700 1.12rem/1 var(--font-num); color: #fff6ea; background: linear-gradient(180deg, #d8432f, #97231c); box-shadow: 0 0 0 1.5px #1d0d08, 0 0 0 2.5px #ffc9b4, 0 2px 6px rgba(0, 0, 0, 0.7); } .rd-tag.t-gold { color: #241304; background: linear-gradient(180deg, #ffe39a, #e0a63e); box-shadow: 0 0 0 1.5px #1d0d08, 0 0 0 2.5px #ffefc4, 0 2px 6px rgba(0, 0, 0, 0.7); }
+.rd-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.2rem 0.75rem; margin: 0; padding: 0; list-style: none; font: 500 0.84rem/1.3 var(--font-text); color: var(--nt-ink-2); text-align: center; }
+.rd-key li { display: inline-flex; align-items: center; gap: 0.3rem; } .rd-key svg { width: 0.95rem; height: 0.95rem; color: var(--mk); } .rd-key .k-boss svg, .rd-key .k-lager svg { color: #ff7a72; }
+.rd-chart.fog { display: grid; place-items: center; background: radial-gradient(circle at 50% 50%, #274a52, #0c1d23 82%); } .rd-chart.fog p { position: relative; margin: 0; padding: 0 1rem; text-align: center; font: 400 1.1rem/1.3 var(--font-serif); color: var(--nt-ink-2); }
+
+.rd-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.6rem, 1fr)); gap: 0.55rem; margin: 0; padding: 0; list-style: none; }
+.rd-steps li { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.1rem 0.5rem; align-content: start; padding: 0.55rem 0.65rem 0.6rem; background: linear-gradient(180deg, rgba(201, 160, 82, 0.13), rgba(0, 0, 0, 0.26)); box-shadow: inset 0 0 0 1px var(--nt-line-soft); }
+.rd-steps svg { width: 1.4rem; height: 1.4rem; fill: var(--nt-gilt-hi); } .rd-steps b { align-self: center; padding-right: 1.5rem; font: 400 1.08rem/1.1 var(--font-serif); color: var(--nt-gilt-hi); }
+.rd-steps small { grid-column: 1 / -1; font: 400 0.86rem/1.35 var(--font-text); color: var(--nt-ink-2); }
+.rd-num { position: absolute; right: 0.5rem; top: 0.3rem; font: 400 1.5rem/1 var(--font-serif); color: rgba(201, 160, 82, 0.28); }
+
+.rd-loot { --rc: var(--nt-gilt); display: flex; flex-wrap: wrap; gap: 0.4rem 0.5rem; margin: 0; padding: 0; list-style: none; }
+.rd-loot li { display: inline-flex; align-items: center; gap: 0.42rem; min-height: 2rem; padding: 0.18rem 0.75rem 0.18rem 0.5rem; font: 500 0.92rem/1.2 var(--font-text); color: var(--nt-ink); background: linear-gradient(90deg, color-mix(in srgb, var(--rc) 26%, rgba(10, 8, 6, 0.7)), rgba(10, 8, 6, 0.55)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rc) 50%, transparent); }
+.rd-loot svg { flex: none; width: 1.15rem; height: 1.15rem; fill: color-mix(in srgb, var(--rc) 70%, #fff); } .rd-loot small { color: var(--nt-ink-3); font-size: 0.84rem; }
+.rd-go { justify-content: center; }
+.rd-dossier > .rd-go { padding: 0.6rem 0; border-block: 1px solid var(--nt-line-soft); background: linear-gradient(90deg, transparent, rgba(255, 190, 104, 0.09), transparent); }
+
+.rd-side { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; } .rd-side > .nt-panel { display: grid; gap: 0.6rem; align-content: start; padding: 0.95rem 1rem 1rem; } .rd-side > .nt-panel:last-child { flex: 1 0 auto; }
+.rd-modes { display: grid; gap: 0.4rem; }
+.rd-mode.rd-mode { display: grid; grid-template-columns: 2.1rem minmax(0, 1fr); align-items: center; gap: 0.6rem; min-height: 3rem; padding: 0.35rem 0.7rem; text-align: left; cursor: pointer; border: 0; color: var(--nt-ink-2); background: rgba(0, 0, 0, 0.36); box-shadow: inset 0 0 0 1px var(--nt-line-soft); }
+.rd-mode svg { width: 1.6rem; height: 1.6rem; fill: var(--nt-ink-3); } .rd-mode b { display: block; font: 400 1.05rem/1.1 var(--font-serif); color: var(--nt-ink); } .rd-mode small { font: 400 0.84rem/1.25 var(--font-text); }
+.rd-mode.on { background: linear-gradient(90deg, rgba(201, 153, 74, 0.4), rgba(80, 52, 20, 0.35)); box-shadow: inset 0 0 0 1px var(--nt-gilt-hi), 0 0 0.9rem rgba(255, 190, 104, 0.2); color: #f0dcb2; } .rd-mode.on svg { fill: var(--nt-gilt-hi); }
+.rd-troop { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.1rem, 1fr)); gap: 0.6rem 0.4rem; }
+.rd-man { display: grid; justify-items: center; align-content: start; gap: 0.12rem; min-width: 0; text-align: center; } .rd-man b { max-width: 100%; overflow-wrap: break-word; hyphens: auto; font: 600 0.86rem/1.2 var(--font-text); color: var(--nt-ink); } .rd-man small { font: 500 0.82rem/1.15 var(--font-text); color: var(--nt-ink-3); }
+.rd-hands { position: relative; display: grid; place-items: center; width: 3.1rem; height: 3.1rem; border-radius: 50%; background: radial-gradient(circle at 36% 28%, #41606a, #10202a 72%); box-shadow: 0 0 0 2px #6b4a1a, 0 0 0 3px #d9b262; } .rd-hands svg { width: 1.7rem; height: 1.7rem; fill: #d6e6e8; }
+.rd-hands > b { position: absolute; right: -0.3rem; bottom: -0.2rem; display: grid; place-items: center; min-width: 1.35rem; height: 1.35rem; border-radius: 999px; font: 700 0.86rem/1 var(--font-num); color: #2a1a08; background: linear-gradient(180deg, #ffe9ae, #c9994a); }
+.rd-none { margin: 0; font-size: 0.94rem; line-height: 1.4; color: var(--nt-ink-2); }
+.rd-kasse { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.rd-tros { display: grid; grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr)); gap: 0.65rem; }
+.rd-tro.rd-tro { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.8rem; align-items: center; padding: 0.8rem 0.9rem; } .rd-tro b { display: block; font: 400 1.12rem/1.1 var(--font-serif); color: var(--nt-gilt-hi); } .rd-tro small { display: block; font-size: 0.86rem; color: var(--nt-ink-3); } .rd-tro .nt-stars, .rd-newoff .nt-stars { display: block; } .rd-tro em { font: 700 0.9rem var(--font-num); color: var(--nt-gilt-hi); white-space: nowrap; }
+.rd-tro p { margin: 0.15rem 0 0.3rem; font: 400 0.86rem/1.3 var(--font-text); color: var(--nt-ink-2); } .rd-tro:not(.have) .nt-medal { filter: grayscale(0.85) brightness(0.6); }
+
+/* ======================================================================== Lage-Tafel */
+.rd-siege { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(17rem, 0.95fr); gap: 0.9rem; } .rd-lage { display: grid; gap: 0.85rem; align-content: start; padding: 1.15rem 1.25rem; }
+.rd-routes { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.65rem; }
+.rd-way.rd-way { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr); gap: 0.75rem; padding: 0.8rem 0.95rem; } .rd-way > svg { width: 2rem; height: 2rem; fill: var(--nt-gilt-hi); } .rd-way b { display: block; font: 400 1.14rem/1.1 var(--font-serif); color: var(--nt-gilt-hi); }
+.rd-way small { font-size: 0.84rem; color: var(--nt-teal); } .rd-way p { margin: 0.25rem 0 0; font-size: 0.92rem; line-height: 1.38; color: var(--nt-ink-2); }
+
+/* ======================================================================== Siegesbilder */
+.screen > .card.raid-win { --ww: 66rem; } .card.aaa.raid-win { padding: 1.2rem 1.5rem 1.3rem; }
+.rd-win { display: grid; gap: 0.95rem; }
+.card.raid-win > .rd-body { padding-top: 0.15rem; }
+.rd-hero.rd-hero { min-height: 16rem; justify-items: center; text-align: center; padding-bottom: 1.2rem; } .rd-hero.small { min-height: 12rem; }
+/* mit Bilanz und Beute darunter: flacheres Bild, Siegel neben der Schrift, damit die Wahl ohne Rollen ins Bild passt */
+.rd-hero.rd-hero.low { min-height: 9.6rem; padding: 0.8rem 1rem 0.9rem; } .rd-hero.low .nt-seal { position: absolute; left: 1.6rem; top: 50%; translate: 0 -50%; margin: 0; } .rd-hero.low .nt-title { font-size: clamp(2rem, 4.2vw, 3rem); }
+.rd-hero .nt-title { font-size: clamp(2.1rem, 4.6vw, 3.5rem); line-height: 1.04; filter: drop-shadow(0 2px 1px #000) drop-shadow(0 0 1.4rem rgba(255, 190, 104, 0.6)); } .rd-hero.small .nt-title { font-size: clamp(1.6rem, 3.4vw, 2.5rem); } .rd-hero .nt-sub { font-size: 1.08rem; margin: 0.35rem 0 0; } .rd-hero .nt-seal { margin-bottom: 0.5rem; animation: rd-stamp 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+@keyframes rd-stamp { from { opacity: 0; scale: 1.9; } }
+.rd-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 0.8rem; } .rd-sum > .nt-panel { display: grid; gap: 0.5rem; align-content: start; padding: 0.9rem 1.05rem 1rem; }
+.rd-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.95rem; } .rd-choice.one { grid-template-columns: minmax(0, 34rem); justify-content: center; }
+.rd-pick.rd-pick { --rc: var(--nt-wax); display: grid; justify-items: center; align-content: start; gap: 0.5rem; padding: 1.1rem 1.2rem 1.25rem; cursor: pointer; text-align: center; color: var(--nt-ink); } .rd-pick.flag { --rc: var(--nt-wax-gilt); }
+.rd-pick > b { font: 400 1.6rem/1.05 var(--font-serif); color: var(--nt-gilt-hi); text-shadow: 0 2px 0 #000; } .rd-big { display: inline-flex; align-items: center; gap: 0.5rem; font: 700 1.3rem/1.1 var(--font-num); color: #fff0cc; } .rd-big svg { width: 1.5rem; height: 1.5rem; fill: #f1c45a; }
+.rd-pick .rd-loot { display: grid; gap: 0.35rem; justify-self: stretch; text-align: left; } .rd-pick .rd-loot li { display: flex; }
+.rd-prizes { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.4rem, 1fr)); gap: 0.65rem; }
+.rd-prize.rd-prize { display: grid; justify-items: center; align-content: center; gap: 0.25rem; min-height: 7rem; padding: 0.8rem 0.6rem; text-align: center; } .rd-prize svg { width: 2.1rem; height: 2.1rem; fill: color-mix(in srgb, var(--rc, var(--nt-gilt)) 62%, #fff); filter: drop-shadow(0 0 0.5rem color-mix(in srgb, var(--rc, var(--nt-gilt)) 60%, transparent)); }
+.rd-prize b { font: 400 1.1rem/1.12 var(--font-serif); color: #fdf0d2; } .rd-prize.gold b { font: 700 1.45rem/1 var(--font-num); color: #ffe6a0; } .rd-prize small { font-size: 0.84rem; line-height: 1.2; color: var(--nt-ink-3); }
+.rd-newoff { display: flex; align-items: center; justify-content: center; gap: 1.1rem; padding: 0.7rem 1rem; background: radial-gradient(60% 120% at 50% 50%, rgba(255, 190, 104, 0.24), transparent); } .rd-newoff b { display: block; font: 400 1.6rem/1.05 var(--font-serif); color: var(--nt-gilt-hi); } .rd-newoff small { display: block; color: var(--nt-ink-2); }
+
+/* ======================================================================== Raid-Tafel im HUD */
+.hud-raid .rp-party { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.3em 0.7em; margin-top: 0.45em; padding-top: 0.4em; border-top: 1px solid var(--nt-line-soft); }
+.hud-raid .rp-party li { --rc: var(--nt-r-gewoehnlich); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.3em; align-items: baseline; padding-left: 0.4em; border-left: 2px solid var(--rc); }
+.hud-raid .rp-party .r-selten { --rc: var(--nt-r-selten); } .hud-raid .rp-party .r-episch { --rc: var(--nt-r-episch); } .hud-raid .rp-party .r-legendaer { --rc: var(--nt-r-legendaer); } .hud-raid .rp-party .r-mythisch { --rc: var(--nt-r-mythisch); }
+.hud-raid .rp-party span { overflow-wrap: anywhere; font-weight: 700; } .hud-raid .rp-party i { font-style: normal; font-size: 0.86em; color: var(--ink-dim); }
+.hud-raid .rp-party .gauge { grid-column: 1 / -1; --c: var(--ok); height: 0.3em; } .hud-raid .rp-party .s-kniet, .hud-raid .rp-party .s-fort { opacity: 0.62; } .hud-raid .rp-party .s-kniet i, .hud-raid .rp-party .s-fort i { color: #ffb4a0; }
+.hud-raid .rp-bomb { display: flex; align-items: center; gap: 0.45em; margin: 0 0 0.45em; padding: 0.3em 0.5em; background: rgba(0, 0, 0, 0.36); box-shadow: inset 0 0 0 1px var(--nt-line-soft); color: var(--ink-dim); font-weight: 700; }
+.hud-raid .rp-bomb svg { width: 1.3em; height: 1.3em; fill: currentColor; } .hud-raid .rp-bomb kbd { padding: 0.05em 0.45em; border-radius: 3px; font: 700 0.92em var(--font-num); color: #2a1a08; background: linear-gradient(180deg, #ffe9ae, #b98d3a); }
+.hud-raid .rp-bomb.ready { color: #ffe0a0; box-shadow: inset 0 0 0 1px var(--nt-gilt-hi), 0 0 0.8em rgba(255, 170, 70, 0.35); } .hud-raid .rp-bomb.busy { color: #ffb48a; }
+
+/* Auftragszeile im Raid: rotes Ziel, der fremde Auftrag ruht */
+.hud-quest.raid { background-image: linear-gradient(180deg, rgba(226, 80, 60, 0), #e2583e 14%, #e2583e 86%, rgba(226, 80, 60, 0)); }
+.hud-quest.raid .q-mark { border-color: #ffb49a; background: #e2432e; box-shadow: 0 0 0.6em 0.08em rgba(255, 96, 66, 0.8), 0 0 1.2em rgba(255, 96, 66, 0.35); }
+.hud-quest.raid .q-title { color: #ffdcc8; }
+
+/* ======================================================================== schmale Bildschirme */
+@media (max-width: 1080px) {
+  .rd-plan { grid-template-columns: minmax(13rem, 0.8fr) minmax(0, 1.5fr); } .rd-plan > .rd-side { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); } .rd-siege { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .rd-plan, .rd-choice, .rd-top { grid-template-columns: minmax(0, 1fr); } .rd-rows { flex: none; min-height: 0; max-height: 15rem; } .rd-chart { max-width: 19rem; margin: 0.3rem auto; justify-self: center; width: 100%; }
+  .card.aaa.raid-win { padding: 0.9rem 0.8rem 1rem; } .rd-hero.rd-hero { min-height: 12rem; } .rd-hero.low .nt-seal.nt-seal { --s: 4.2rem; position: relative; left: auto; top: auto; translate: none; margin: 0 0 0.3rem; }
+}
+@media (prefers-reduced-motion: reduce) { .rd-route, .rd-hero .nt-seal { animation: none; } }

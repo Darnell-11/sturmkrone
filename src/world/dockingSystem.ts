@@ -1,15 +1,15 @@
 // Anlegen, Gangway, Strickleiter am Ufer und Entern mit Planken/Leitern: der Ablauf. Zustand liegt als reine Daten in
 // `Ship.moored` (`DockingState`) und `session` (`BoardingSession`); Brücken sind `BridgeDef`s im `CompositeGround`; die Meshes zeichnet
-// `DockingFx`. Dieses Modul bewegt nur die Schiffe (gedämpft), baut und baut ab, und liefert Laufwege über die Brücken.
+// `DockingFx`. Dieses Modul bewegt nur die Schiffe (gedämpft), baut und baut ab.
 import type { Scene } from 'three';
 import { Ship } from '../entities/ship/ship';
 import {
-  GATE_INSET, berthPose, bridgeTypeFor, planPull, pullPose, type PullPlan, deckGate, deckGates, deckWalkHalf, freeOf, makeRoute, mainDeckRange,
+  GATE_INSET, berthPose, bridgeTypeFor, planPull, pullPose, type PullPlan, deckGate, deckGates, deckWalkHalf, freeOf, mainDeckRange,
   pickBerth, pierAxes, pierPoint, planGangway, planPlank, plankCount, slopeDeg, type Anchor, type Berth, type BoardingPhase, type BoardingSession, type BridgeDef,
-  type DockingState, type PierLine, type Route, type RoutePoint,
+  type DockingState, type PierLine,
 } from './docking';
 import { DockingFx, styleFor } from './dockingFx';
-import { WATERLINE, coastK, type CompositeGround, type DeckGround, type IslandGround, type Pier, type WalkIsland } from './islandGround';
+import { WATERLINE, coastK, type CompositeGround, DeckGround, type IslandGround, type Pier, type WalkIsland } from './islandGround';
 import { clamp01, wrapAngle } from '../core/mathUtil';
 import { audio } from '../audio/audio';
 import { GM_KEEL, berthModeOf, bowOverhang, gmKeelAir, reedeSpot, type PierSeg } from '../data/berthPlan';
@@ -34,6 +34,8 @@ export interface DockHost {
 }
 
 const _pt = { x: 0, y: 0, z: 0 };
+/** 6.0: Taue eines Angreifers, der uns entern will */
+const FOE_ROPES = 5;
 const _nearIslands: WalkIsland[] = [];
 const _pt2 = { x: 0, y: 0, z: 0 };
 
@@ -488,6 +490,32 @@ export class DockingSystem {
     this.host.onBoard('hooks');
   }
 
+  // ---------- 6.0 · Haken eines Angreifers ----------
+
+  private foeHook: { ship: Ship; cut: number } | null = null;
+
+  /**
+   * Ein Gegner hat Haken auf das eigene Schiff geworfen: fünf Taue von seiner Reling zu unserer. `t` = Zeit seit dem Wurf (s), `cut` 0 … 1 lässt sie
+   * nacheinander fallen. `foe` null räumt alles ab.
+   */
+  foeHooks(foe: Ship | null, t = 0, cut = 0) {
+    if (this.foeHook && this.foeHook.ship !== foe) { for (let i = 0; i < FOE_ROPES; i++) this.fx.removeRope(`foe-${i}`); this.foeHook = null; }
+    if (!foe) return;
+    if (!this.foeHook) {
+      this.foeHook = { ship: foe, cut: 0 };
+      const s = this.ship, own = this.host.ownDeck(), deck = new DeckGround(foe), sideA = this.sideOf(s, foe), sideB = this.shipSideToward(foe, s.x, s.z);
+      const par = Math.cos(s.heading - foe.heading) > 0, L = Math.min(s.cls.L, foe.cls.L);
+      for (let i = 0; i < FOE_ROPES; i++) {
+        const lz = (i - (FOE_ROPES - 1) / 2) * L * 0.15, zb = (par ? lz : -lz) + (i % 2 ? 0.8 : -0.6);
+        this.fx.addRope(`foe-${i}`, (o) => { deck.anchorInto(sideB * deckWalkHalf(foe.model, zb), zb, 1.1, o); }, (o) => { own.anchorInto(sideA * s.model.halfWidth(lz) * 0.96, lz, 1.0, o); }, { hook: true, radius: 0.05, droop: 0.4, t: 0 });
+      }
+    }
+    for (let i = 0; i < FOE_ROPES; i++) {
+      if (cut >= (i + 0.6) / FOE_ROPES) this.fx.removeRope(`foe-${i}`);
+      else { this.fx.setRopeProgress(`foe-${i}`, (t - i * 0.14) / 0.85); this.fx.setRopeDroop(`foe-${i}`, Math.max(0.06, 0.4 - t * 0.12)); }
+    }
+  }
+
   private setPhase(p: BoardingPhase) {
     if (!this.session) return;
     this.session.phase = p;
@@ -611,45 +639,6 @@ export class DockingSystem {
   /** Planke/Leiter-Kennungen (Reihenfolge der Anlage) */
   get bridgeList(): { id: string; kind: BridgeDef['kind'] }[] {
     return this.bridgeIds.map((id) => ({ id, kind: this.host.composite.bridge(id)?.def.kind ?? 'plank' }));
-  }
-
-  // ---------- Laufwege über Brücken ----------
-
-  /**
-   * Laufweg über eine Brücke. `fromA` = Start am Anfang `a` (Land/unteres Ende), sonst am Ende `b`. Die Punkte liegen auf der
-   * Brückenlinie; davor und dahinter je ein Wegpunkt auf dem Boden, damit der Läufer gerade auf die Kante zuläuft.
-   */
-  routeAcross(id: string, fromA: boolean): Route | null {
-    const b = this.host.composite.bridge(id);
-    if (!b || !b.ok) return null;
-    const f = b.f, def = b.def;
-    const ux = f.ux, uz = f.uz;
-    const A: RoutePoint = { x: f.ax, z: f.az }, B: RoutePoint = { x: f.bx, z: f.bz };
-    if (def.kind === 'ladder') {
-      return fromA
-        ? makeRoute([A, { x: B.x, z: B.z, climb: id, up: true }, { x: B.x + ux * 1.2, z: B.z + uz * 1.2 }])
-        : makeRoute([B, { x: A.x, z: A.z, climb: id, up: false }, { x: A.x - ux * 1.2, z: A.z - uz * 1.2 }]);
-    }
-    if (def.kind === 'gangway') {
-      return fromA
-        ? makeRoute([A, B, { x: B.x + ux * 1.2, z: B.z + uz * 1.2 }])
-        : makeRoute([B, A, { x: A.x - ux * 1.8, z: A.z - uz * 1.8 }]);
-    }
-    // Planke: Start und Ziel sind die freien Auflagen an Deck (hinter den Geschützen), nicht die Bordkante
-    return fromA ? makeRoute([A, B]) : makeRoute([B, A]);
-  }
-
-  /** Die Brücke, über die gerade gewechselt wird (Gangway, sonst die nächste Planke/Leiter), und ob der Start am Anfang `a` liegt */
-  crossingFor(fromShipId: string | null): { id: string; fromA: boolean } | null {
-    const list = this.bridgeIds.length ? this.bridgeIds : this.gangId ? [this.gangId] : [];
-    for (const id of list) {
-      const b = this.host.composite.bridge(id);
-      if (!b || !b.ok || b.def.out < 0.98) continue;
-      if (id === this.gangId) return { id, fromA: fromShipId === null };
-      const a = b.def.a;
-      return { id, fromA: a.ref === 'ship' && a.shipId === fromShipId };
-    }
-    return null;
   }
 
   // ---------- Takt ----------

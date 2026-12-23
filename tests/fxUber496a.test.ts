@@ -37,7 +37,10 @@ describe('Gebündelte Effekt-Shader (4.9.6a)', () => {
     const f = fogFx();
     expect(f.vertexShader.match(/#include <fog_pars_vertex>/g)?.length).toBe(1);
     expect(f.fragmentShader.match(/#include <fog_pars_fragment>/g)?.length).toBe(1);
-    expect(f.fragmentShader.match(/#include <fog_fragment>/g)?.length).toBe(FOG_PARTS.length);
+    // 6.0: ein Teil darf den Nebel in zwei Zweigen rechnen (Lichttropfen der Teilchen kehren früher zurück) – kein Aufruf geht verloren, keiner kommt dazu
+    const fogCalls = FOG_PARTS.map((q) => q.frag.match(/#include <fog_fragment>/g)?.length ?? 0);
+    expect(Math.min(...fogCalls)).toBeGreaterThanOrEqual(1);
+    expect(f.fragmentShader.match(/#include <fog_fragment>/g)?.length).toBe(fogCalls.reduce((x, y) => x + y, 0));
     // Kopf vor dem ersten Teil
     expect(f.fragmentShader.indexOf('fog_pars_fragment')).toBeLessThan(f.fragmentShader.indexOf('void skPart0'));
   });

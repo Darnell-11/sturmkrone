@@ -14,7 +14,7 @@
 //  3. Materialien der Vorschau-Bühne und Effekte, die erst beim ersten Einsatz übersetzt wurden, binden sich über `poolMaterial` an
 //     vorhandene Materialien gleicher Art (ein Material je Schlüssel) bzw. über `registerWarm` an die Vorwärm-Stufe.
 // Rein bis auf three.js-Typen; keine Speicheranforderung je Bild.
-import { DoubleSide, InstancedMesh, Material, type InstancedBufferAttribute, type MeshDepthMaterial, type Object3D } from 'three';
+import { BackSide, BoxGeometry, DataTexture, DoubleSide, Group, InstancedMesh, Material, Mesh, MeshBasicMaterial, MultiplyOperation, Object3D, type InstancedBufferAttribute, type LineBasicMaterial, type MeshDepthMaterial, type Side } from 'three';
 import { markShared, scrubShadowMap } from './dispose';
 
 /**
@@ -41,6 +41,12 @@ export function singlePassTree(root: Object3D) {
   });
 }
 
+/**
+ * Linien-Material auf das Programm der einfarbigen Flächen legen: es unterscheidet sich nur durch das fehlende `combine` im Schlüssel
+ * (die Linie braucht dafür Normalen wie die Flächen und darf keinen Nebel tragen)
+ */
+export function asFlat(m: LineBasicMaterial): LineBasicMaterial { (m as LineBasicMaterial & { combine: number }).combine = MultiplyOperation; return m; }
+
 const POOL = new Map<string, Material>();
 
 /**
@@ -63,6 +69,11 @@ export function registerWarm(o: Object3D) { if (!WARM.includes(o)) WARM.push(o);
 /** Vorgemerkte Objekte (die Welt reicht sie in ihrer Vorwärm-Stufe an `Renderer.warmObjectAsync`) */
 export function warmList(): readonly Object3D[] { return WARM; }
 
+const WARM_WORLD: (() => Object3D)[] = [];
+/** Wie `registerWarm`, aber erst für den Spielstart (`warmupHeroWorld`): Netze, die weder Menü noch Editor brauchen, zählen dort nicht mit. Gebaut wird erst dann */
+export function registerWarmWorld(make: () => Object3D) { WARM_WORLD.push(make); }
+export function warmWorldList(): readonly (() => Object3D)[] { return WARM_WORLD; }
+
 interface ShadowStrip { __skCol?: InstancedBufferAttribute | null }
 type ShadowMat = MeshDepthMaterial & { alphaToCoverage: boolean };
 let installed = false;
@@ -80,6 +91,11 @@ export function installShaderPool() {
     if (this.transparent && this.side === DoubleSide && !this.forceSinglePass) singlePass(this);
     prevMat.apply(this, a);
   };
+  // 6.0: auch Einzelnetze geben ihre Farbtextur nur zum Ausstanzen in den Schatten (vorher je zwei Fassungen: mit und ohne Textur)
+  const op = Object3D.prototype as Object3D;
+  op.onBeforeShadow = function (_r: unknown, _o: unknown, _c: unknown, _sc: unknown, _g: unknown, depth: ShadowMat) {
+    if (depth && depth.map && !(depth.alphaTest > 0) && !depth.alphaToCoverage) depth.map = null;
+  } as Object3D['onBeforeShadow'];
   const ip = InstancedMesh.prototype as InstancedMesh & ShadowStrip;
   ip.onBeforeShadow = function (this: InstancedMesh & ShadowStrip, _r: unknown, _o: unknown, _c: unknown, _sc: unknown, _g: unknown, depth: ShadowMat) {
     // ohne Ausstanzen braucht der Schatten keine Farbtextur (three setzt sie je Netz neu, darum genügt das Löschen hier)
@@ -99,3 +115,34 @@ export function installShaderPool() {
   };
 }
 
+/** Schattenfassungen, die sonst erst mitten im Spiel entstünden: Seite, Instanzen, ausgestanztes Laub (Tiefe der Sonne UND Abstand der Laterne) */
+const SHADOW_KINDS: readonly { side: Side; inst: boolean; cut: boolean }[] = [
+  { side: BackSide, inst: false, cut: false }, { side: DoubleSide, inst: false, cut: false },
+  { side: BackSide, inst: true, cut: false }, { side: DoubleSide, inst: true, cut: true },
+];
+
+/**
+ * 6.0: Schattenprogramme beim Spielstart übersetzen statt beim ersten Nachtlicht. Das Schattenmaterial von three.js ist EINES für alle Netze;
+ * welche Fassung wann entsteht, hing an der Zeichenreihenfolge, die Abstandsfassungen der Laterne kamen erst mit der ersten Nacht (gemessen
+ * beim dritten Raid am Stück: sieben Programme auf einmal). Vier winzige Werfer verlangen im nächsten Bild jede Fassung einmal und melden sich
+ * danach über `done` ab (Aufrufer hängt sie aus). Farblich zeichnen sie mit vorhandenen Programmen.
+ */
+export function shadowWarmers(done: () => void): Group {
+  const g = new Group(), box = new BoxGeometry(1, 1, 1), tex = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  tex.needsUpdate = true;
+  g.name = 'warmShadows';
+  const one = new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, fog: false }), many = new MeshBasicMaterial({ side: DoubleSide, fog: false });
+  let over = false;
+  for (const k of SHADOW_KINDS) {
+    const m = k.inst ? new InstancedMesh(box, many, 1) : new Mesh(box, one);
+    m.castShadow = true; m.frustumCulled = false; m.userData.noOutline = true; m.userData.skOwn = true; // die Schatten-Detailstufe des Renderers lässt sie in Ruhe
+    m.onBeforeShadow = (_r, _o, _c, _sc, _g, d) => { const depth = d as ShadowMat; depth.side = k.side; depth.map = k.cut ? tex : null; depth.alphaTest = k.cut ? 0.5 : 0; depth.needsUpdate = true; };
+    m.onAfterShadow = (r, o, c, sc, ge, d, gr) => {
+      scrubShadowMap.call(m, r, o, c, sc, ge, d, gr);
+      d.needsUpdate = true; // das nächste Netz sucht seine eigene Fassung
+      if (!over && (d as { isMeshDistanceMaterial?: boolean }).isMeshDistanceMaterial) { over = true; setTimeout(() => { g.removeFromParent(); box.dispose(); tex.dispose(); one.dispose(); many.dispose(); done(); }, 0); }
+    };
+    g.add(m);
+  }
+  return g;
+}

@@ -184,9 +184,12 @@ describe('5.0a Admin „Crew & Gacha“', () => {
   });
 
   it('das Admin-Fenster bietet alle Werkzeuge aus dem Brief', () => {
-    const m = src('ui/menus.ts');
-    for (const label of ['Crew &amp; Gacha (Admin)', '+100 Briefe &amp; Schmuck-Set', 'Volle Mythische/Elite-Crew + volle Matrosen', 'Moral auf Legendär',
-      'Test: Verwundung', 'Test: Gefallen', 'Test: Vertrag ablaufend', 'Sofort-Leck Zone 3', '8-Spieler-Verdrängung']) expect(m, label).toContain(label);
+    // 6.0: Bereich „Crew & Gacha“ des Master-Admins
+    const m = src('ui/masterAdmin.ts');
+    for (const label of ['Crew &amp; Gacha', '+100 Briefe &amp; Schmuck-Set', 'Volle Mythische/Elite-Crew + volle Matrosen', 'Moral auf Legendär',
+      'Test: Verwundung', 'Test: Gefallen', 'Test: Vertrag ablaufend', 'Sofort-Leck Zone 3', '8-Spieler-Verdrängung']) expect(m, label).toContain(label.replace(/&amp;/g, m.includes(label) ? '&amp;' : '&'));
+    // 6.0: die Knöpfe baut `btn(text, aktion)` (maskiert selbst) – zu jeder Beschriftung gehört weiter ihre Handlung
+    for (const a of ['letters', 'elite', 'morale', 'wound', 'fallen', 'expire', 'leak']) { expect(m, a).toContain(`'${a}'`); expect(m, a).toMatch(new RegExp(`\\b${a}: \\(`)); }
   });
 });
 

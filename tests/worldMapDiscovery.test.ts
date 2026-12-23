@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { REGIONS, type IslandDef } from '../src/data/regions';
-import {
-  CLICK_SLOP, LABEL_ZOOM, LabelPlacer, MAP_EXTENT, panLimit, MAP_ZOOM_MAX, MAP_ZOOM_MIN, centerOn, clampView, dragEnd, dragMove, dragStart, fitAll, labelShown, newDrag,
-  panByPixels, screenToWorldInto, worldToScreenInto, zoomAtPoint, zoomOf, type MapView,
-} from '../src/ui/mapView';
-import { labelRank } from '../src/ui/worldMapDraw';
+import { CLICK_SLOP, LABEL_ZOOM, LabelPlacer, MAP_EXTENT, MAP_ZOOM_MAX, dragEnd, dragMove, dragStart, labelShown, newDrag } from '../src/ui/mapView';
+import { labelRank } from '../src/ui/map/chartLive';
+import { chartSheetOf } from '../src/ui/map/chartArt';
+import { anchorCam, clampCam, flightCam, planFromScreen, planToScreen, type Cam, type SheetBox } from '../src/ui/map/planView';
+import { chartView } from './helpers/mapCanvas';
 import {
   DISCOVERY, chartAround, chartLevel, chartOnLoad, chartToSave, cleanChart, discoverNear, isStartCharted, legacyDiscovered, seedStartCharts, type ChartZone,
 } from '../src/world/mapDiscovery';
@@ -19,65 +19,62 @@ const byId = (id: string) => ALL.find((i) => i.id === id)!;
 // ---------- Kartenansicht: Umrechnung, Zoom, Verschieben, Klemmung ----------
 
 describe('Weltkarte: Ansicht', () => {
-  const W = 1440, H = 900;
+  const W = 1144, H = 838;
+  const box = (w: number, h: number): SheetBox => { const b = chartSheetOf(w, h, 1); return { cx: 0, cz: 0, sx: b.sx, sz: b.sz, base: b.base, max: MAP_ZOOM_MAX }; };
 
   it('Bildschirm und Welt sind ohne neue Objekte ineinander umrechenbar (x gespiegelt, +z oben)', () => {
-    const v: MapView = { cx: 1200, cz: -800, scale: 0.12 };
-    const s = { x: 0, y: 0 }, w = { x: 0, z: 0 };
-    worldToScreenInto(v, W, H, 3000, 400, s);
-    screenToWorldInto(v, W, H, s.x, s.y, w);
+    const v = { cx: 1200, cz: -800, s: 0.12, w: W, h: H }, s = { x: 0, y: 0 }, w = { x: 0, z: 0 };
+    expect(planToScreen(v, 3000, 400, s)).toBe(s);
+    expect(planFromScreen(v, s.x, s.y, w)).toBe(w);
     expect(w.x).toBeCloseTo(3000, 6);
     expect(w.z).toBeCloseTo(400, 6);
-    worldToScreenInto(v, W, H, v.cx + 100, v.cz, s);
+    planToScreen(v, v.cx + 100, v.cz, s);
     expect(s.x).toBeLessThan(W / 2);
-    worldToScreenInto(v, W, H, v.cx, v.cz + 100, s);
+    planToScreen(v, v.cx, v.cz + 100, s);
     expect(s.y).toBeLessThan(H / 2);
   });
 
-  it('1× zeigt die ganze Welt; Zoom bleibt zwischen 0,65× und 4,5×', () => {
-    const v: MapView = { cx: 0, cz: 0, scale: 1 };
-    fitAll(v, W, H);
-    expect(zoomOf(v, W, H)).toBeCloseTo(1, 6);
-    expect(v.scale * MAP_EXTENT * 2).toBeCloseTo(Math.min(W, H), 3);
-    for (let i = 0; i < 40; i++) zoomAtPoint(v, W, H, W / 2, H / 2, 1.5);
-    expect(zoomOf(v, W, H)).toBeCloseTo(MAP_ZOOM_MAX, 6);
-    for (let i = 0; i < 40; i++) zoomAtPoint(v, W, H, W / 2, H / 2, 0.5);
-    expect(zoomOf(v, W, H)).toBeCloseTo(MAP_ZOOM_MIN, 6);
-  });
-
-  it('Mausrad-Zoom hält den Weltpunkt unter dem Zeiger fest – auch aus der Gesamtansicht heraus', () => {
-    const v: MapView = { cx: 0, cz: 0, scale: 1 };
-    fitAll(v, W, H);
-    for (let i = 0; i < 6; i++) {
-      const before = screenToWorldInto(v, W, H, 900, 350, { x: 0, z: 0 });
-      zoomAtPoint(v, W, H, 900, 350, 1.25);
-      const after = screenToWorldInto(v, W, H, 900, 350, { x: 0, z: 0 });
-      expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeLessThan(1e-6);
+  it('1× zeigt die ganze Welt; der Zoom bleibt zwischen 1× und 7×', () => {
+    for (const [w, h] of [[W, H], [390, 760], [844, 341]]) {
+      const b = box(w, h);
+      expect(b.base * MAP_EXTENT * 2).toBeGreaterThanOrEqual(Math.min(w, h) * 0.98);
+      expect(b.sx * b.base).toBeGreaterThanOrEqual(w / 2 - 1e-6);
+      expect(b.sz * b.base).toBeGreaterThanOrEqual(h / 2 - 1e-6);
+      expect(clampCam({ cx: 0, cz: 0, s: 99 }, w, h, b).s).toBeCloseTo(b.base * 7, 9);
+      expect(clampCam({ cx: 0, cz: 0, s: 1e-9 }, w, h, b).s).toBeCloseTo(b.base, 9);
     }
   });
 
-  it('Verschieben und Zentrieren lassen die Karte nie aus dem Fenster laufen (Desktop und Handy)', () => {
-    for (const [w, h] of [[1440, 900], [390, 844]] as const) {
-      const v: MapView = { cx: 0, cz: 0, scale: 1 };
-      fitAll(v, w, h);
-      // bei 1× passt die Karte ins Fenster: sie darf wandern, bleibt aber immer mindestens zur Hälfte sichtbar
-      panByPixels(v, w, h, 50000, -50000);
-      const hw = w / 2 / v.scale, hh = h / 2 / v.scale;
-      const seen = (c: number, half: number) => Math.min(c + half, MAP_EXTENT) - Math.max(c - half, -MAP_EXTENT);
-      expect(seen(v.cx, hw)).toBeGreaterThanOrEqual(Math.min(2 * MAP_EXTENT, 2 * hw) * 0.5 - 1e-6);
-      expect(seen(v.cz, hh)).toBeGreaterThanOrEqual(Math.min(2 * MAP_EXTENT, 2 * hh) * 0.5 - 1e-6);
-      // stark gezoomt an den Rand: die Kante des Fensters liegt höchstens auf der Kante der Karte
-      centerOn(v, w, h, 50000, -50000, 4);
-      expect(zoomOf(v, w, h)).toBeCloseTo(4, 6);
-      expect(v.cx + w / 2 / v.scale).toBeLessThanOrEqual(MAP_EXTENT + 1e-6);
-      expect(v.cz - h / 2 / v.scale).toBeGreaterThanOrEqual(-MAP_EXTENT - 1e-6);
-      // „Auf Schiff zentrieren“ in der Mitte der Welt trifft genau
-      centerOn(v, w, h, 1200, 900, 3);
-      expect(v.cx).toBeCloseTo(1200, 6);
-      expect(v.cz).toBeCloseTo(900, 6);
-      clampView(v, w, h);
-      expect(v.cx).toBeCloseTo(1200, 6);
+  it('Mausrad-Zoom hält den Weltpunkt unter dem Zeiger fest', () => {
+    const b = box(W, H), c: Cam = clampCam({ cx: 3000, cz: 2000, s: b.base * 2 }, W, H, b);
+    for (let i = 0; i < 4; i++) {
+      const p = planFromScreen({ ...c, w: W, h: H }, 640, 380, { x: 0, z: 0 });
+      c.s *= 1.25; anchorCam(c, W, H, 640, 380, p.x, p.z); clampCam(c, W, H, b);
+      const q = planFromScreen({ ...c, w: W, h: H }, 640, 380, { x: 0, z: 0 });
+      expect(Math.hypot(q.x - p.x, q.z - p.z)).toBeLessThan(1e-6);
     }
+  });
+
+  it('Verschieben lässt das Fenster nie über den Blattrand laufen (Desktop, Handy hoch und quer)', () => {
+    for (const [w, h] of [[W, H], [390, 760], [844, 341]]) {
+      const b = box(w, h);
+      for (const z of [1, 2.5, 7]) for (const [x, y] of [[9e5, -9e5], [-9e5, 9e5], [1200, 900]]) {
+        const c = clampCam({ cx: x, cz: y, s: b.base * z }, w, h, b);
+        expect(Math.abs(c.cx) + w / 2 / c.s).toBeLessThanOrEqual(Math.max(b.sx, w / 2 / c.s) + 1e-6);
+        expect(Math.abs(c.cz) + h / 2 / c.s).toBeLessThanOrEqual(Math.max(b.sz, h / 2 / c.s) + 1e-6);
+        if (x === 1200 && z >= 2.5) { expect(c.cx).toBeCloseTo(1200, 6); expect(c.cz).toBeCloseTo(900, 6); }
+      }
+    }
+  });
+
+  it('Flug zwischen Seekarte und Ortskarte: Anfang und Ende treffen genau, der Maßstab wächst gleichmäßig, die Insel wandert geradeaus', () => {
+    const a: Cam = { cx: 0, cz: 0, s: 0.03 }, b: Cam = { cx: 4010, cz: -2990, s: 2.4 }, f = { x: 4000, z: -3000 }, o: Cam = { cx: 0, cz: 0, s: 1 };
+    flightCam(a, b, f, 0, o); expect(o.cx).toBeCloseTo(a.cx, 6); expect(o.cz).toBeCloseTo(a.cz, 6); expect(o.s).toBeCloseTo(a.s, 9);
+    flightCam(a, b, f, 1, o); expect(o.cx).toBeCloseTo(b.cx, 6); expect(o.cz).toBeCloseTo(b.cz, 6); expect(o.s).toBeCloseTo(b.s, 9);
+    const at = (k: number) => planToScreen({ ...flightCam(a, b, f, k, o), w: W, h: H }, f.x, f.z, { x: 0, y: 0 });
+    const p0 = at(0), p1 = at(1);
+    let s0 = 0;
+    for (let k = 0; k <= 1.0001; k += 0.1) { const p = at(k); expect(p.x).toBeCloseTo(p0.x + (p1.x - p0.x) * k, 5); expect(p.y).toBeCloseTo(p0.y + (p1.y - p0.y) * k, 5); expect(o.s).toBeGreaterThan(s0); s0 = o.s; }
   });
 
   it('Bis 5 Pixel ist es ein Klick (Insel wählen), darüber ein Verschieben – auch wenn der Zeiger zurückkehrt', () => {
@@ -92,12 +89,6 @@ describe('Weltkarte: Ansicht', () => {
     expect(dragMove(d, 100, 100, step)).toBe(true);
     expect(dragEnd(d)).toBe(false);
     expect(CLICK_SLOP).toBe(5);
-  });
-
-  it('Klemmung: stark gezoomt bleibt das Fenster auf der Karte, weit draußen die Karte zur Hälfte im Fenster', () => {
-    expect(panLimit(1000)).toBe(MAP_EXTENT - 1000);
-    expect(panLimit(MAP_EXTENT)).toBe(MAP_EXTENT * 0.5);
-    expect(panLimit(MAP_EXTENT * 3)).toBeCloseTo(MAP_EXTENT * 2, 6);
   });
 });
 
@@ -126,19 +117,18 @@ describe('Weltkarte: Beschriftung', () => {
   });
 
   it('Alle Inselnamen der Welt in jeder Zoomstufe: kein Paar überlappt, sichtbar ist genau, was der Zoom erlaubt', () => {
-    const W = 1440, H = 900;
+    const W = 1144, H = 838;
     const sorted = ALL.slice().sort((a, b) => labelRank(b) - labelRank(a) || b.r - a.r);
-    for (const zoom of [0.65, 1, 1.15, 2, 4.5]) {
-      const v: MapView = { cx: 0, cz: 0, scale: 1 };
-      centerOn(v, W, H, 0, 300, zoom);
+    for (const zoom of [1, 1.15, 2, 4.5]) {
+      const q0 = chartView(W, H, zoom, 0, 300), v = { cx: q0.cx, cz: q0.cz, s: q0.scale, w: W, h: H };
       const p = new LabelPlacer(400);
       const s = { x: 0, y: 0 };
       let shown = 0;
       for (const i of sorted) {
         if (!labelShown(labelRank(i), zoom)) continue;
-        worldToScreenInto(v, W, H, i.x, i.z, s);
+        planToScreen(v, i.x, i.z, s);
         if (s.x < -80 || s.x > W + 80 || s.y < -60 || s.y > H + 60) continue;
-        const w = i.name.length * 6.6, y = s.y - i.r * v.scale * 1.3 - 6;
+        const w = i.name.length * 6.6, y = s.y - i.r * v.s * 1.3 - 6;
         if (p.tryPlace(s.x - w / 2, y - 12, s.x + w / 2, y + 3)) shown++;
       }
       const r: number[] = [], q: number[] = [];

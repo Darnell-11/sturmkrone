@@ -7,7 +7,6 @@ import { extendToon, toon, toonFx, CEL, type Surface } from '../src/render/toon'
 import { LightAnchor, ShipLightRig } from '../src/render/shipLights';
 import { VROID_BONES } from '../src/entities/character/vroid';
 import { RAID_BOSSES } from '../src/raid/raidBosses';
-import { SOLDIER_JOINTS } from '../src/entities/troops/soldierGeometry';
 
 /** Shader-Quelltext eines Toon-Materials wie beim Übersetzen (onBeforeCompile auf die three.js-Vorlage angewandt) */
 function compiled(mat: ReturnType<typeof toon>) {
@@ -103,8 +102,6 @@ describe('Gelenke und Statur (Animationen laufen unverändert weiter)', () => {
     for (const k of ['hips', 'spine', 'chest', 'head', 'upperarml', 'lowerarml', 'wristl', 'upperarmr', 'lowerarmr', 'wristr', 'upperlegl', 'lowerlegl', 'footl', 'upperlegr', 'lowerlegr', 'footr']) {
       expect(VROID_BONES[k], k).toMatch(/^J_Bip_[CLR]_/);
     }
-    // Massentruppen: Waffenhand unverändert (4.4A)
-    expect(SOLDIER_JOINTS.handR).toEqual([0.29, 0.88, 0.28]);
   });
 
   it('Raid-Bosse sind größer als normale Figuren', () => {

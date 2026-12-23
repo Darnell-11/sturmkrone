@@ -2,12 +2,14 @@
 // Wetterzellen als Daten; diese Klasse macht in Spielernähe echte Schiffe daraus (`NavalSystem.spawnEventShip`, höchstens eines je Bild), schreibt
 // Lage, Rumpf und Ausgang der Schiffe in die Daten zurück, baut sie in der Ferne wieder zu Daten ab, lässt den Tiefsee-Leviathan erscheinen, birgt
 // Treibgut, mischt die Wetterzelle am Spieler in das Wetter, liefert Strömung und Flaute als Fahrtfaktor und meldet Ausgänge an das Spiel (Belohnungen).
+import type { DriftRaft } from './life';
 import { Color, type Camera, type Object3D, type Scene, type Vector3 } from 'three';
+import { battleFx } from '../vfx/battleFx';
 import { audio } from '../audio/audio';
 import type { IslandDef } from '../data/regions';
 import { profileOf, type GoodId } from '../data/economy';
 import { factionShipLook, SHIP_CLASSES, type NavalRole, type ShipLook } from '../data/ships';
-import { CONVOY, DIRECTOR, FLOTSAM, RESCUE, SMUGGLER, WORLD_BOSSES, WORLD_EVENT_DEFS, type WorldBossId } from '../data/seaEvents';
+import { CONVOY, DIRECTOR, FLOTSAM, GHOST, RESCUE, SMUGGLER, STORM_RESCUE, WRECK, WORLD_BOSSES, WORLD_EVENT_DEFS, blockadeHulk, HULK_R, type WorldBossId } from '../data/seaEvents';
 import { aiEvolution, type ShipEvolution } from '../data/shipEvolution';
 import { capVolley, dangerOfLevel, groupScale, mitigation, worldBossHull, type VolleyWindow } from '../data/balanceConfig';
 import { worldBossStats } from '../naval/worldBosses';
@@ -20,6 +22,9 @@ import { cellSightK, cellSpeedK, newCellSample, type CellSample } from './weathe
 import { WorldEventDirector, emptyWorldEvents, type DirectorIsland, type DirectorNotice, type FlotsamCrate, type Interest, type RescueChoice, type SupplyFront, type WorldEvent, type WorldEventState } from './worldEventDirector';
 import type { ConvoySite, ConvoyState, DefenseReward, SeaShipRec } from './tradeConvoys';
 import { WorldEventView, type OceanUniformRefs } from './worldEventView';
+import type { FarSite } from './farBattle';
+import { FAR_FLEET, type FarFleet } from './farFleet';
+import type { HarborAssets } from './harbor496d';
 import type { SmokeSystem } from './smoke';
 import type { ParticleSystem } from './particles';
 import type { Weather } from './weather';
@@ -31,13 +36,19 @@ export type SeaEventNews =
   | { type: 'convoyArrived'; convoy: ConvoyState }
   | { type: 'convoyThreat'; convoy: ConvoyState; dist: number }
   | { type: 'convoyDefended'; convoy: ConvoyState; reward: DefenseReward }
-  | { type: 'convoyPlundered'; convoy: ConvoyState; byPlayer: boolean; boarded: boolean }
+  /** `units` = Ladung dieses Kauffahrers, `last` = der Konvoi ist damit am Ende (6.0) */
+  | { type: 'convoyPlundered'; convoy: ConvoyState; byPlayer: boolean; boarded: boolean; units: number; last: boolean }
   | { type: 'eventEnd'; event: WorldEvent; firstKill: boolean; dist: number }
   | { type: 'crate'; event: WorldEvent; crate: FlotsamCrate }
   /** Begegnung (4.5C): der Spieler ist langsam an Schiffbrüchige oder einen Schmuggler herangefahren – das Spiel fragt, was er tun will */
   | { type: 'encounter'; event: WorldEvent }
   /** Kriegs-Nachschub (4.5C): Kaperschiffe der Gegenseite greifen den Transport an */
-  | { type: 'supplyRaid'; event: WorldEvent; dist: number };
+  | { type: 'supplyRaid'; event: WorldEvent; dist: number }
+  /** 6.0: die Truhe eines Schatzwracks ist an Bord */
+  | { type: 'salvaged'; event: WorldEvent };
+
+/** 6.0: Arbeit längsseits (Schatzwrack, Havarist): Beschriftung und Fortschritt 0 … 1 für die Plakette; `busy` = es geht gerade voran */
+export interface SeaWork { evId: string; kind: 'wrack' | 'havarist'; label: string; p: number; busy: boolean }
 
 /** Was die Schicht von der Seewelt braucht */
 export interface LiveHost {
@@ -50,6 +61,8 @@ export interface LiveHost {
   smoke: SmokeSystem | null;
   spray: ParticleSystem;
   heightAt(x: number, z: number): number;
+  /** 6.0: Schaumspur in die Spurkarte der See */
+  foam?(ax: number, az: number, bx: number, bz: number, r: number, foam: number): void;
   /** Spielerschiff und Lage der Spielfigur (Interessenpunkt) */
   ship: Ship;
   focus(): { x: number; z: number };
@@ -63,6 +76,12 @@ export interface LiveHost {
   fog(): { color: Color; far: number };
   /** Laufende Belagerungen für den Kriegs-Nachschub (4.5C, aus dem Krieg der Mächte); ohne Krieg leer */
   fronts?(): readonly SupplyFront[];
+  /** 6.0: Leucht-Nacht (dann zieht das Geisterschiff) */
+  glowNight?(): boolean;
+  /** 6.0: Schlachten im Krieg der Mächte ohne echte Schiffe (nur Daten) */
+  warSites?(out: FarSite[]): void;
+  /** 6.0: Schiffe der Armadas ohne echtes Modell (Silhouetten am Horizont) */
+  warShips?(add: FarFleet['add']): void;
 }
 
 const SYNC_EVERY = 0.25;
@@ -78,13 +97,20 @@ function lookOf(role: SeaShipRec['role'], power: FactionId | null, bossId: World
   if (role === 'korsar') return { look: power ? factionShipLook(power) : { hull: '#2A1E1A', stripe: '#7A1F1A', sail: '#3A3230', flag: 'totenkopf', flagColor: '#1E1A20', figurehead: 'leviathan_skull', lanterns: true }, ghost: false };
   // Schmuggler (4.5C): dunkler Rumpf, violette Zierstreifen, rauchgraue Segel, keine Flagge einer Macht
   if (role === 'schmuggler') return { look: { hull: '#231C28', stripe: '#8E5BD6', sail: '#4A4250', flag: 'totenkopf', flagColor: '#2A1E34', figurehead: 'keine', lanterns: true }, ghost: false };
+  // 6.0: das Geisterschiff – morsches, blasses Holz mit grünem Schimmer, zerfetztes Tuch
+  if (role === 'geist') return { look: { hull: '#33443F', stripe: '#7FE8D0', sail: '#9FC4BA', flag: 'totenkopf', flagColor: '#1D3A35', figurehead: 'leviathan_skull', lanterns: true }, ghost: true };
   if (role === 'galeone') return { look: { hull: '#5C3A1F', stripe: '#D9A441', sail: '#F4E6C6', flag: 'krone', flagColor: '#C89B2E', figurehead: 'royal_griffin', lanterns: true, power: power ?? undefined }, ghost: false };
   return { look: power ? factionShipLook(power) : { hull: '#8A5A2B', stripe: '#2F6E4F', sail: '#F6EAD0', flag: 'anker', flagColor: '#2F6E4F', figurehead: 'keine', lanterns: true }, ghost: false };
 }
 
 const ROLE_NAME: Record<SeaShipRec['role'], string> = {
   frachter: 'Konvoi-Frachter', eskorte: 'Konvoi-Eskorte', korsar: 'Korsar', galeone: 'Schatz-Galeone', wache: 'Blockadeschiff', boss: 'Weltboss', schmuggler: 'Schmuggler',
+  geist: 'Geisterschiff', havarist: 'Havarist', jaeger: 'Piratenjäger',
 };
+/** 6.0: höchstens so viele ehemalige Ereignis-Schiffe fahren als gewöhnlicher Verkehr weiter, und ab dieser Entfernung (m) verschwinden sie */
+const LOOSE_MAX = 6, LOOSE_FAR = 1900;
+/** 6.0: Dauer (s), in der ein Geisterschiff im Morgengrauen abtaucht */
+const FADE = GHOST.dive;
 
 interface SpawnJob { owner: string; rec: SeaShipRec }
 interface BuildJob { owner: string; rec: SeaShipRec; it: Generator<SpawnYield, EnemyShip> }
@@ -149,6 +175,42 @@ export class WorldEventsLive {
   private readonly islandById = new Map<string, IslandDef>();
   /** Begegnungen (4.5C): wann zuletzt gefragt (Uhr der Schicht), damit ein „Später“ nicht sofort wieder fragt */
   private readonly askedAt = new Map<string, number>();
+  /** 6.0: Schiffe beendeter Ereignisse, die in Sicht weiterfahren (statt vor den Augen zu verschwinden) */
+  private readonly loose: EnemyShip[] = [];
+  /** 6.0: Geisterschiffe, die sich gerade auflösen (Restzeit in s) */
+  private readonly fading: { e: EnemyShip; t: number }[] = [];
+  /** 6.0: laufende Arbeit längsseits (oder null) */
+  work: SeaWork | null = null;
+  private readonly hulkAt = { x: 0, z: 0 };
+  private readonly workView: SeaWork = { evId: '', kind: 'wrack', label: '', p: 0, busy: false };
+  private reefHitT = 0;
+  /** 6.0: Kampfplätze am Horizont und Schiffe echter Schlachten (für die Leuchtsignale), einmal je Sekunde neu gelesen */
+  private readonly farSites: FarSite[] = [];
+  /** 6.0: einzelne Flöße abseits der Ereignisse (dieselbe Liste wie `SeaLife.rafts`) */
+  drift: readonly DriftRaft[] = [];
+  private readonly signals: { x: number; z: number; power: FactionId | null; seed: number }[] = [];
+  /** Hafen-Modelle geladen: Kisten, Wracks und Riffe können gezeichnet werden */
+  setKit(models: HarborAssets['models']) { this.view.setKit(models); }
+  /** Silhouetten am Horizont: jedes Schiff eines Konvois oder Ereignisses, das gerade nur als Daten fährt */
+  private readonly farAdd: FarFleet['add'] = (key, x, z, heading, tier, sails) => {
+    const f = this.interest[0];
+    if (Math.hypot(x - f.x, z - f.z) < FAR_FLEET.range) this.view.fleet.add(key, x, z, heading, tier, sails);
+  };
+  private farShips() {
+    const S = this.director.state, add = this.farAdd, F = this.view.fleet;
+    F.begin();
+    for (const c of S.convoys) for (const l of [c.ships, c.corsairs]) for (const r of l) if (!r.down && !this.ships.has(r.id)) add(r.id, r.x, r.z, r.heading, r.classTier, r.sail > 0.3);
+    for (const e of S.events) if (e.phase !== 'beendet') for (const r of e.ships) if (!r.down && r.role !== 'geist' && !this.ships.has(r.id)) add(r.id, r.x, r.z, r.heading, r.classTier, r.sail > 0.3);
+    this.host.warShips?.(add);
+    F.end();
+  }
+  private readBattles() {
+    const p = this.host.ship, S = this.signals;
+    this.farSites.length = 0;
+    this.host.warSites?.(this.farSites);
+    S.length = 0;
+    for (const e of this.host.naval.enemies) if (e.battle && e.ship.alive && S.length < 8 && Math.hypot(e.ship.x - p.x, e.ship.z - p.z) < DIRECTOR.beaconRange) S.push({ x: e.ship.x, z: e.ship.z, power: e.power ?? null, seed: S.length });
+  }
   /** Gerade offene Frage (das Spiel zeigt das Fenster; bis zur Antwort keine zweite) */
   asking: string | null = null;
 
@@ -161,7 +223,7 @@ export class WorldEventsLive {
     const sites: ConvoySite[] = islands.filter((i) => (i.kind === 'harbor' || i.kind === 'town') && !i.uncharted && (i.ring ?? 1) <= 3).map((i) => ({
       id: i.id, name: i.name, x: i.x, z: i.z, r: i.r, ring: i.ring ?? 1, dangerTier: i.dangerTier ?? 1, factionId: i.factionId ?? null, profile: profileOf(i),
     }));
-    this.director = new WorldEventDirector({ islands: dIslands, sites, fronts: () => this.host.fronts?.() ?? [] }, state, seed);
+    this.director = new WorldEventDirector({ islands: dIslands, sites, fronts: () => this.host.fronts?.() ?? [], glowNight: () => this.host.glowNight?.() ?? false }, state, seed);
     this.lanes = buildCurrentLanes(islands);
     this.currents = new CurrentField(this.lanes);
     this.view = new WorldEventView(host.scene, this.lanes, host.ocean, host.smoke);
@@ -223,11 +285,15 @@ export class WorldEventsLive {
       this.director.update(step, this.interest);
       for (const n of this.director.drain()) this.news(n);
       this.zones();
+      this.readBattles();
+      this.farShips();
     }
     this.syncT -= dt;
     if (this.syncT <= 0) { this.syncT = SYNC_EVERY; this.sync(); this.stream(); this.encounters(); }
     this.pumpSpawn();
     this.updateLeviathan(dt);
+    this.stepWork(dt);
+    this.stepFading(dt);
     this.flotsam();
     this.bossAtmosphere(dt);
   }
@@ -237,7 +303,7 @@ export class WorldEventsLive {
     this.view.root.visible = show;
     if (!show) return;
     const fog = this.host.fog();
-    this.view.update(frameDt, this.director.state, camera, { heightAt: (x, z) => this.host.heightAt(x, z), light, flash: this.host.weather.flash, fogColor: fog.color, fogFar: fog.far }, true);
+    this.view.update(frameDt, this.director.state, camera, { heightAt: (x, z) => this.host.heightAt(x, z), light, flash: this.host.weather.flash, fogColor: fog.color, fogFar: fog.far, farSites: this.farSites, signals: this.signals, drift: this.drift, foam: this.host.foam }, true);
   }
 
   /** Beim Laden: alle Darstellungen einmal zeigen (Shader vorübersetzen) */
@@ -278,8 +344,14 @@ export class WorldEventsLive {
       if (e.captured) rec.boarded = true;
       const dead = !s.alive || s.sinking > 0 || !!e.captured;
       // Kampfunfähig zählt als erledigt – außer Frachter und Galeone, die der Spieler noch entern kann (dann zählt die volle Ladung)
-      const disabledDown = s.disabled && (rec.role !== 'frachter' && rec.role !== 'galeone' || !rec.byPlayer);
+      const disabledDown = s.disabled && (rec.role !== 'frachter' && rec.role !== 'galeone' && rec.role !== 'havarist' || !rec.byPlayer);
       if (!rec.down && (dead || disabledDown)) rec.down = true;
+    }
+    // 6.0: Schiffe ohne Ereignis räumt die Ferne ab
+    const p = this.host.ship;
+    for (let i = this.loose.length - 1; i >= 0; i--) {
+      const e = this.loose[i], gone = !nav.enemies.includes(e);
+      if (gone || Math.hypot(e.ship.x - p.x, e.ship.z - p.z) > LOOSE_FAR) { if (!gone) nav.removeEventShip(e); this.loose.splice(i, 1); }
     }
   }
 
@@ -307,7 +379,7 @@ export class WorldEventsLive {
       if (c.live && (d > DIRECTOR.dematerialize || done) && !this.anyEngaged(c.id)) this.release(c.id, done);
     }
     for (const ev of st.events) {
-      if (ev.kind === 'treibgut') continue;
+      if (ev.kind === 'treibgut' || !ev.ships.length) continue;
       const b = ev.ships[0];
       const d = near(b ? b.x : ev.x, b ? b.z : ev.z);
       const done = ev.phase === 'beendet';
@@ -343,8 +415,12 @@ export class WorldEventsLive {
       if (rec && e.ship.disabled) rec.down = true;
       // brennende oder sinkende Wracks bleiben stehen, bis sie das Seesystem selbst abräumt (kein Verschwinden vor den Augen); sie gehören dann
       // keinem Ereignis mehr (Kennung leer), Beute und Lohn hat das Ereignis schon vergeben
-      if (!ended || !(e.ship.disabled || e.ship.sinking > 0)) nav.removeEventShip(e);
-      else if (e.ev) e.ev.owner = '';
+      const p = this.host.ship, d = Math.hypot(e.ship.x - p.x, e.ship.z - p.z);
+      if (ended && (e.ship.disabled || e.ship.sinking > 0)) { if (e.ev) e.ev.owner = ''; }
+      // 6.0: ein Geisterschiff taucht ab, alle anderen fahren in Sicht einfach weiter (als gewöhnlicher Verkehr ohne Zone)
+      else if (ended && e.ghost && e.ev && d < LOOSE_FAR) { e.ev.owner = ''; e.ev.zone = null; this.fading.push({ e, t: FADE }); }
+      else if (ended && e.ev && d < LOOSE_FAR - 200) { e.ev.owner = ''; e.ev.zone = null; this.setLoose(e); }
+      else nav.removeEventShip(e);
       this.ships.delete(recId); this.owners.delete(recId);
     }
     this.queue = this.queue.filter((q) => q.owner !== owner);
@@ -352,10 +428,46 @@ export class WorldEventsLive {
     this.setLive(owner, false);
   }
 
+  /** 6.0: ein Schiff ohne Ereignis weiterfahren lassen; sind es zu viele, geht das entfernteste außer Sicht */
+  private setLoose(e: EnemyShip) {
+    const p = this.host.ship, nav = this.host.naval;
+    this.loose.push(e);
+    if (this.loose.length <= LOOSE_MAX) return;
+    let far = 0, fd = -1;
+    for (let i = 0; i < this.loose.length; i++) { const s = this.loose[i].ship, d = Math.hypot(s.x - p.x, s.z - p.z); if (d > fd) { fd = d; far = i; } }
+    if (fd > 700) { nav.removeEventShip(this.loose[far]); this.loose.splice(far, 1); }
+  }
+
+  /** 6.0: Ende der Geisterschiffe: der Bug senkt sich, das Schiff fährt unter die See, Nebel und Gischt quellen auf, dann ist es fort */
+  private stepFading(dt: number) {
+    if (!this.fading.length) return;
+    const h = this.host, nav = h.naval;
+    for (let i = this.fading.length - 1; i >= 0; i--) {
+      const f = this.fading[i], s = f.e.ship;
+      f.t -= dt;
+      if (f.t <= 0 || !nav.enemies.includes(f.e)) { if (nav.enemies.includes(f.e)) nav.removeEventShip(f.e); this.fading.splice(i, 1); continue; }
+      nav.diveGhost(f.e, 1 - Math.max(0, f.t / FADE));
+      if (h.smoke && Math.random() < dt * 9) {
+        const a = (Math.random() - 0.5) * s.cls.L, b = (Math.random() - 0.5) * s.cls.W;
+        const x = s.x + Math.sin(s.heading) * a + Math.cos(s.heading) * b, z = s.z + Math.cos(s.heading) * a - Math.sin(s.heading) * b;
+        h.smoke.puff(x, h.heightAt(x, z) + 1 + Math.random() * 6, z, { size: 5, grow: 14, life: 4.5, tone: GHOST_MIST, alpha: 0.42, spread: 2, rise: 0.8, drag: 0.8, wind: 0.6, jitter: 2 });
+      }
+    }
+  }
+
+  /** 6.0: ein Schiff einer Macht ist in einer Schlacht gesunken: Trümmer und Überlebende (Regeln im Director) */
+  battleLoss(e: EnemyShip) {
+    if (this.paused) return;
+    this.director.aftermath(e.ship.x, e.ship.z, e.power ?? null);
+  }
+
   /** Alle echten Schiffe abbauen (Laden, Raid) */
   releaseAll() {
     const nav = this.host.naval;
     this.sync();
+    for (const e of this.loose) if (nav.enemies.includes(e)) nav.removeEventShip(e);
+    for (const f of this.fading) if (nav.enemies.includes(f.e)) nav.removeEventShip(f.e);
+    this.loose.length = 0; this.fading.length = 0; this.work = null; nav.reefs.length = 0;
     for (const e of this.ships.values()) if (nav.enemies.includes(e)) nav.removeEventShip(e);
     this.ships.clear(); this.owners.clear(); this.queue = [];
     if (this.job) { this.job.it.return(undefined as unknown as EnemyShip); this.job = null; }
@@ -408,12 +520,15 @@ export class WorldEventsLive {
       : rec.role === 'frachter' ? aiEvolution('haendler', danger)
       : rec.role === 'korsar' ? aiEvolution('jaeger', danger)
       : rec.role === 'wache' ? aiEvolution('grenze', danger)
+      : rec.role === 'geist' ? { hullTier: 4, sailTier: 2, cannonTier: danger >= 3 ? 4 : 3 }
+      : rec.role === 'havarist' ? aiEvolution('haendler', danger)
+      : rec.role === 'jaeger' ? aiEvolution('jaeger', danger)
       : aiEvolution('eskorte', danger);
-    const role: NavalRole = rec.role === 'frachter' || rec.role === 'galeone' || rec.role === 'schmuggler' ? 'haendler' : rec.role === 'korsar' ? 'jaeger' : bossId ? 'legende' : 'patrouille';
+    const role: NavalRole = rec.role === 'frachter' || rec.role === 'galeone' || rec.role === 'schmuggler' || rec.role === 'havarist' ? 'haendler' : rec.role === 'korsar' ? 'jaeger' : bossId ? 'legende' : 'patrouille';
     const lead = ev ? ev.ships.find((s) => s.slot === 0) : cv ? cv.ships.find((s) => s.role === 'frachter') : undefined;
     const leadShip = lead && lead !== rec ? this.ships.get(lead.id) : undefined;
-    const fr = cv?.ships.find((s) => s.role === 'frachter') ?? (ev?.kind === 'nachschub' ? ev.ships.find((s) => s.role === 'frachter') : undefined);
-    const zoneR = ev ? (ev.kind === 'blockade' ? WORLD_EVENT_DEFS.blockade.zone : ev.kind === 'weltboss' ? WORLD_EVENT_DEFS.weltboss.zone : 0) : 0;
+    const fr = cv?.ships.find((s) => s.role === 'frachter' && !s.down) ?? (ev?.kind === 'nachschub' ? ev.ships.find((s) => s.role === 'frachter') : undefined);
+    const zoneR = ev && (ev.kind === 'blockade' || ev.kind === 'weltboss' || ev.kind === 'geisterschiff' || ev.kind === 'piratenjaeger') ? WORLD_EVENT_DEFS[ev.kind].zone : 0;
     const link: EventShipLink = {
       owner: job.owner, recId: rec.id, role: rec.role,
       leadId: leadShip ? leadShip.ship.entityId : null,
@@ -427,10 +542,16 @@ export class WorldEventsLive {
     const shipPower = raider ? (ev!.foe as FactionId | null) : ev ? ev.power : cv ? cv.power : null;
     const name = bd ? bd.name : supplyName ? `${supplyName}${shipPower && FACTIONS[shipPower] ? ` (${FACTIONS[shipPower].name})` : ''}`
       : rec.role === 'galeone' ? 'Schatz-Galeone' : rec.role === 'schmuggler' ? 'Schmuggler' : ev?.kind === 'schmuggler' ? 'Schmuggler-Logger'
+      : rec.role === 'geist' ? ev!.name
+      : rec.role === 'jaeger' || rec.role === 'havarist' ? `${ROLE_NAME[rec.role]}${power && FACTIONS[power] ? ` (${FACTIONS[power].name})` : ''}`
       : cv && rec.role !== 'korsar' ? `${ROLE_NAME[rec.role]}${cv.power ? ` (${FACTIONS[cv.power].name})` : ''}` : ROLE_NAME[rec.role];
     const it = nav.spawnEventShipSteps({
       x: rec.x, z: rec.z, heading: rec.heading, classTier: rec.classTier, level, look, role, power: raider ? (ev!.foe as FactionId | null) ?? undefined : rec.role === 'korsar' || rec.role === 'schmuggler' || (ev?.kind === 'schmuggler') ? undefined : (bd?.look?.power ?? power ?? undefined),
       name, evo, hullFrac: rec.hull, sailFrac: rec.sail, link, ghost,
+      // 6.0: beladene Rümpfe liegen tief, der Havarist treibt mit Schlagseite und gebrochenen Masten
+      laden: rec.role === 'frachter' ? CONVOY.laden : rec.role === 'galeone' ? CONVOY.laden * 1.1 : rec.role === 'havarist' ? STORM_RESCUE.laden : 0,
+      listing: rec.role === 'havarist' ? STORM_RESCUE.listing * (rec.id.charCodeAt(rec.id.length - 3) % 2 ? 1 : -1) : 0,
+      masts: rec.role === 'havarist' ? 1 : 0,
       maxHull: bd ? Math.round(worldBossHull(SHIP_CLASSES[bd.classTier].hp, bd.level, bd.hullK) * groupScale(this.host.groupSize?.() ?? 1)) : undefined,
     });
     return { owner: job.owner, rec, it };
@@ -457,6 +578,8 @@ export class WorldEventsLive {
   private onHit(e: EnemyShip) {
     const L = e.ev;
     if (!L) return;
+    // 6.0: Schiffe ohne Ereignis wehren sich gemeinsam
+    if (!L.owner) { for (const o of this.loose) if (o.power === e.power && Math.hypot(o.ship.x - e.ship.x, o.ship.z - e.ship.z) < 500) o.provoked = true; return; }
     const cv = this.director.convoyById(L.owner);
     if (cv && L.role !== 'korsar') cv.playerHitConvoy = true;
     this.director.engage(L.owner);
@@ -471,7 +594,9 @@ export class WorldEventsLive {
     const p = this.host.ship;
     for (const ev of this.director.state.events) {
       if (ev.phase === 'beendet' || !ev.zone) continue;
-      const b = ev.kind === 'weltboss' ? ev.ships[0] : null;
+      // 6.0: Piratenjäger zählen erst, wenn sie wirklich angreifen
+      if (ev.kind === 'piratenjaeger' && !this.anyEngaged(ev.id)) continue;
+      const b = ev.kind === 'weltboss' || ev.kind === 'geisterschiff' || ev.kind === 'piratenjaeger' ? ev.ships[0] : null;
       if (Math.hypot(p.x - (b ? b.x : ev.x), p.z - (b ? b.z : ev.z)) < ev.zone) this.director.engage(ev.id, 30);
     }
   }
@@ -526,7 +651,7 @@ export class WorldEventsLive {
     const h = this.host, p = h.ship, L = this.leviathan;
     hk.api = {
       shake: (a) => h.shake(a),
-      splash: (x, z, big) => h.spray.emit(big ? 70 : 30, x, 1, z, { speed: big ? 7 : 4, up: big ? 14 : 8, life: 2, color: SPLASH, spread: big ? 10 : 4 }),
+      splash: (x, z, big) => splash(x, z, big),
       hitShip: (dmg, px, pz) => {
         const t = hk.tgt;
         if (t && t !== p) { this.onLevPeerHit?.(dmg); return; }
@@ -585,8 +710,8 @@ export class WorldEventsLive {
     const h = this.host, p = h.ship;
     if (!h.sailing() || !p.alive) return;
     for (const ev of this.director.state.events) {
-      if (ev.kind !== 'treibgut' || ev.phase === 'beendet' || Math.hypot(ev.x - p.x, ev.z - p.z) > FLOTSAM.spread + 80) continue;
-      for (const c of ev.crates ?? []) {
+      if (!ev.crates || ev.phase === 'beendet' || Math.hypot(ev.x - p.x, ev.z - p.z) > FLOTSAM.spread + 80) continue;
+      for (const c of ev.crates) {
         if (c.taken || Math.hypot(c.x - p.x, c.z - p.z) > p.cls.W * 0.5 + FLOTSAM.pickup) continue;
         const got = this.director.collectCrate(ev.id, c.id);
         if (got) { this.onNews({ type: 'crate', event: ev, crate: got }); audio.play('coin', 0.8, { x: c.x, z: c.z }); }
@@ -594,13 +719,83 @@ export class WorldEventsLive {
     }
     // die Kisten treiben leicht zum Schiff, wenn es nah ist (wie Beutekisten)
     for (const ev of this.director.state.events) {
-      if (ev.kind !== 'treibgut' || ev.phase === 'beendet') continue;
-      for (const c of ev.crates ?? []) {
+      if (!ev.crates || ev.phase === 'beendet') continue;
+      for (const c of ev.crates) {
         if (c.taken) continue;
         const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz);
         if (d > 1 && d < p.cls.L * 1.4) { const k = Math.min(d, 0.25) / d; c.x += dx * k; c.z += dz * k; }
       }
     }
+  }
+
+  // ---------- 6.0: Schatzwrack und Havarist ----------
+
+  /** Abstand (m) eines Punktes zur Bordwand des Spielerschiffs (Kapsel aus Länge und Breite) */
+  private hullDist(x: number, z: number): number {
+    const p = this.host.ship, fx = Math.sin(p.heading), fz = Math.cos(p.heading), hl = Math.max(0, p.cls.L * 0.5 - p.cls.W * 0.5);
+    const dx = x - p.x, dz = z - p.z, a = Math.max(-hl, Math.min(hl, dx * fx + dz * fz));
+    return Math.hypot(dx - fx * a, dz - fz * a) - p.cls.W * 0.5;
+  }
+
+  /**
+   * Je Logikschritt: am Riff eines Schatzwracks aufhalten (das Schiff gleitet daran entlang), und wer langsam längsseits liegt, arbeitet: das Beiboot
+   * holt die Truhe, die Pumpen des Havaristen gewinnen. Der Stand steht in `work` (Plakette).
+   */
+  private stepWork(dt: number) {
+    const h = this.host, p = h.ship, nav = h.naval;
+    this.work = null;
+    this.reefHitT -= dt;
+    let reefs = 0;
+    for (const ev of this.director.state.events) {
+      if (ev.phase === 'beendet') continue;
+      if (ev.kind === 'schatzwrack' || ev.kind === 'blockade') {
+        // 6.0: der brennende Rumpf vor einem blockierten Hafen ist ein Hindernis wie das Riff eines Schatzwracks
+        const hulk = ev.kind === 'blockade', at = hulk ? blockadeHulk(ev, this.hulkAt) : ev, R = hulk ? HULK_R : WRECK.reefR;
+        const d0 = Math.hypot(at.x - p.x, at.z - p.z);
+        if (d0 > 2400) continue;
+        const r = nav.reefs[reefs] ?? (nav.reefs[reefs] = { id: '', x: 0, z: 0, r: 0 });
+        r.id = `riff:${ev.id}`; r.x = at.x; r.z = at.z; r.r = R + 4; reefs++;
+        if (d0 > 220 || !p.alive) continue;
+        const d = this.hullDist(at.x, at.z);
+        if (d < R) {
+          const pen = R - d, k = pen / (d0 || 1);
+          p.x += (p.x - at.x) * k; p.z += (p.z - at.z) * k;
+          if (this.reefHitT <= 0 && Math.abs(p.speed) > 3) { this.reefHitT = 1.2; h.shake(0.45); audio.play('crack', 0.8, { x: p.x, z: p.z }); }
+          p.speed *= Math.max(0, 1 - 3 * dt);
+        }
+        if (!hulk && !ev.claimed) this.workAt(ev, 'wrack', d - WRECK.reefR, WRECK.reach, WRECK.slow, dt);
+      } else if (ev.kind === 'sturmbergung' && ev.live) {
+        const s = ev.ships[0], e = s && this.ships.get(s.id);
+        if (!e || s.byPlayer || s.down) continue;
+        const d = this.hullDist(e.ship.x, e.ship.z) - e.ship.cls.W * 0.5;
+        this.workAt(ev, 'havarist', d, STORM_RESCUE.reach, STORM_RESCUE.slow, dt);
+        // je weiter die Pumpen sind, desto höher und gerader liegt er
+        const k = 1 - (ev.work ?? 0) * 0.7;
+        e.ship.laden = STORM_RESCUE.laden * k;
+        e.ship.listing = Math.sign(e.ship.listing || 1) * STORM_RESCUE.listing * k;
+      }
+    }
+    nav.reefs.length = reefs;
+  }
+
+  /** Arbeit an einem Ereignis: Reichweite `reach` (m bis zur Bordwand), Höchstfahrt `slow` (m/s) */
+  private workAt(ev: WorldEvent, kind: SeaWork['kind'], d: number, reach: number, slow: number, dt: number) {
+    const h = this.host, p = h.ship;
+    if (!h.sailing() || !p.alive || d > reach * 2.2) return;
+    const w = this.workView, near = d <= reach, calm = Math.abs(p.speed) <= slow;
+    w.evId = ev.id; w.kind = kind; w.busy = near && calm;
+    if (w.busy) {
+      const before = ev.work ?? 0;
+      w.p = this.director.workOn(ev.id, dt);
+      // Fortschritt hörbar: Ruderschläge bzw. Pumpen
+      if (Math.floor(w.p * 6) !== Math.floor(before * 6)) audio.play(kind === 'wrack' ? 'splash' : 'sail', 0.5, { x: ev.x, z: ev.z });
+      w.label = kind === 'wrack' ? 'Beiboot holt die Truhe' : 'Pumpen und Leinen halten den Havaristen';
+      if (w.p >= 1) { for (const n of this.director.drain()) this.news(n); return; }
+    } else {
+      w.p = ev.work ?? 0;
+      w.label = near ? (kind === 'wrack' ? 'Fahrt wegnehmen – das Beiboot kann nicht übersetzen' : 'Fahrt wegnehmen – die Leine reißt') : kind === 'wrack' ? 'Näher ans Wrack – längsseits gehen' : 'Näher an den Havaristen – längsseits gehen';
+    }
+    this.work = w;
   }
 
   // ---------- Weltbosse: Blitze und Nebelhorn ----------
@@ -727,6 +922,9 @@ export class WorldEventsLive {
       case 'eventStart': this.onNews({ type: 'spawn', event: n.event, dist: Math.hypot(n.event.x - p.x, n.event.z - p.z) }); break;
       case 'eventEnd': {
         const ev = n.event;
+        // 6.0: der gerettete Havarist richtet sich auf und bleibt unter Notsegeln liegen
+        if (ev.kind === 'sturmbergung' && ev.outcome === 'gerettet') { const e = ev.ships[0] && this.ships.get(ev.ships[0].id); if (e) { e.ship.laden = CONVOY.laden * 0.7; e.ship.listing = 0; e.ship.hull = Math.max(e.ship.hull, e.ship.maxHull * 0.7); } }
+        if (ev.kind === 'sturmbergung' && ev.outcome === 'verloren') { const e = ev.ships[0] && this.ships.get(ev.ships[0].id); if (e && e.ship.alive && e.ship.sinking <= 0) this.host.naval.founder(e); }
         const first = !!ev.bossId && (this.director.state.bossKills[ev.bossId] ?? 0) === 1 && ev.outcome === 'gesiegt' && ev.byPlayer;
         this.onNews({ type: 'eventEnd', event: ev, firstKill: first, dist: Math.hypot(ev.x - p.x, ev.z - p.z) });
         break;
@@ -734,7 +932,8 @@ export class WorldEventsLive {
       case 'convoyArrived': this.onNews({ type: 'convoyArrived', convoy: n.convoy }); break;
       case 'convoyThreat': this.onNews({ type: 'convoyThreat', convoy: n.convoy, dist: Math.hypot(n.convoy.x - p.x, n.convoy.z - p.z) }); break;
       case 'convoyDefended': this.onNews({ type: 'convoyDefended', convoy: n.convoy, reward: n.reward }); break;
-      case 'convoyPlundered': this.onNews({ type: 'convoyPlundered', convoy: n.convoy, byPlayer: n.byPlayer, boarded: n.boarded }); break;
+      case 'convoyPlundered': this.onNews({ type: 'convoyPlundered', convoy: n.convoy, byPlayer: n.byPlayer, boarded: n.boarded, units: n.units, last: n.last }); break;
+      case 'salvaged': this.onNews({ type: 'salvaged', event: n.event }); break;
       case 'supplyRaid': this.onNews({ type: 'supplyRaid', event: n.event, dist: Math.hypot(n.event.x - p.x, n.event.z - p.z) }); break;
     }
   }
@@ -746,12 +945,14 @@ export class WorldEventsLive {
     const out = [];
     for (const ev of this.director.state.events) {
       if (ev.phase === 'beendet') continue;
-      const b = ev.kind === 'weltboss' || ev.kind === 'schatzgaleone' || ev.kind === 'nachschub' || ev.kind === 'schmuggler' ? ev.ships.find((s) => s.slot === 0) : null;
+      const b = ev.kind === 'weltboss' || ev.kind === 'schatzgaleone' || ev.kind === 'nachschub' || ev.kind === 'schmuggler' || ev.kind === 'geisterschiff' || ev.kind === 'sturmbergung' || ev.kind === 'piratenjaeger' ? ev.ships.find((s) => s.slot === 0 && !s.down) ?? ev.ships.find((s) => !s.down) : null;
       let x = b ? b.x : ev.x, z = b ? b.z : ev.z, name = ev.name;
       if (ev.kind === 'blockade') name = `Blockade vor ${ev.islandName}`;
       else if (ev.kind === 'schatzjagd') name = `Schatzsuche auf ${ev.islandName}`;
       else if (ev.kind === 'schmuggler') name = ev.islandName ? `Schmuggler-Rendezvous vor ${ev.islandName}` : 'Schmuggler-Rendezvous';
       else if (ev.kind === 'nachschub') name = `Kriegs-Nachschub${ev.power ? ` (${FACTIONS[ev.power].name})` : ''} → ${ev.destName}`;
+      else if (ev.kind === 'piratenjaeger') name = `Piratenjäger${ev.power ? ` (${FACTIONS[ev.power].name})` : ''} → ${ev.destName}`;
+      else if (ev.kind === 'sturmbergung') name = `Havarist im Sturm${ev.power ? ` (${FACTIONS[ev.power].name})` : ''}`;
       else if (ev.kind === 'schiffbruch' && ev.rescue?.choice === 'eskorte') {
         // Schiffbrüchige an Bord: das Zeichen steht am Zielhafen
         const port = ev.rescue.portId ? this.islandById.get(ev.rescue.portId) : undefined;
@@ -788,4 +989,11 @@ export class WorldEventsLive {
   static readonly arrive = CONVOY.arrive;
 }
 
-const SPLASH = new Color(0.9, 0.97, 1);
+/** Ungetüm bricht durch die Oberfläche bzw. schlägt auf: eine große Säule und ein Kranz kleiner */
+function splash(x: number, z: number, big: boolean) {
+  const fx = battleFx();
+  fx.waterColumn(x, z, big ? 1.7 : 0.9);
+  if (!big) return;
+  for (let i = 0; i < 6; i++) { const a = i * 1.047 + Math.random() * 0.6, r = 7 + Math.random() * 6; fx.waterColumn(x + Math.sin(a) * r, z + Math.cos(a) * r, 0.5 + Math.random() * 0.45); }
+}
+const GHOST_MIST = new Color(0.62, 0.95, 0.86);

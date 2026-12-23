@@ -77,13 +77,25 @@ export function forgeKindSize(kind: ForgeKind, base: number): number {
 }
 
 /**
- * Wellenzüge der Wasser-Mikrowellen: ganze Wellenzahlen je Kachel (x, y) → nahtlos, Höhe, Phase. Kurze Wellen aus allen Richtungen, damit beim
- * Verschieben in zwei Größen kein Gitter sichtbar wird.
+ * Wellenzüge der Wasser-Mikrowellen: ganze Wellenzahlen je Kachel (x, y) → nahtlos, Höhe, Phase (0 … 1). Update 6.0: 44 Züge aus allen Richtungen
+ * statt zwölf. Zwölf Züge mit endlos geraden Kämmen kreuzten sich zu einem Gitter, das im Glanz von Sonne und Mond als Schraffur stand; viele Züge
+ * dicht beieinander ergeben kurze, wandernde Kämme wie auf echtem Wasser. Eine Hauptrichtung wiegt schwerer (Kämme, keine Noppen).
  */
-const WATER_WAVES: readonly [number, number, number, number][] = [
-  [3, 1, 1.0, 0.3], [2, -3, 0.85, 1.7], [5, 2, 0.7, 4.1], [-4, 5, 0.62, 2.2], [7, -2, 0.5, 5.3], [6, 6, 0.42, 0.9],
-  [-9, 4, 0.36, 3.6], [11, 3, 0.3, 1.2], [4, -12, 0.27, 2.8], [13, -7, 0.22, 0.4], [-15, 9, 0.18, 4.7], [17, 5, 0.15, 3.1],
-];
+const WATER_WAVES: readonly [number, number, number, number][] = (() => {
+  const out: [number, number, number, number][] = [], seen = new Set<string>();
+  for (let i = 0; out.length < 44 && i < 400; i++) {
+    const k = 3.6 * Math.pow(6.5, (out.length + 0.5) / 44), a = i * 2.39996323 + 0.7;
+    const x = Math.round(Math.cos(a) * k), y = Math.round(Math.sin(a) * k), key = x < 0 || (x === 0 && y < 0) ? `${-x},${-y}` : `${x},${y}`;
+    if (seen.has(key) || x === 0 || y === 0) continue;
+    seen.add(key);
+    const l = Math.hypot(x, y), c = (x * 0.94 + y * 0.34) / l;
+    out.push([x, y, (0.42 + 0.58 * c * c) / Math.pow(l, 1.4), (i * 0.754877666) % 1]);
+  }
+  return out;
+})();
+/** Wellenprofil mit spitzen Kämmen (exp(sin − 1)) als Tabelle: 44 Züge je Bildpunkt kosten so weniger als vorher zwölf */
+const WATER_H = 0.82;
+const WATER_CREST = (() => { const t = new Float32Array(4096); for (let i = 0; i < 4096; i++) t[i] = Math.exp(Math.sin((i / 4096) * Math.PI * 2) - 1); return t; })();
 
 // ---------- kachelbares Rauschen (rein, ohne Zuweisungen je Pixel) ----------
 
@@ -324,13 +336,12 @@ function px(kind: ForgeKind, u: number, v: number, o: Px, seed: number) {
     }
     case 'wasser': {
       // Kapillar- und Windwellen: spitze Kämme (exp(sin − 1) wie bei echtem Seegang), dazu feines Kabbelrauschen
-      let hs = 0, nrm = 0;
+      let hs = 0;
       for (let k = 0; k < WATER_WAVES.length; k++) {
-        const w = WATER_WAVES[k];
-        hs += w[2] * Math.exp(Math.sin(TAU * (w[0] * u + w[1] * v) + w[3]) - 1);
-        nrm += w[2];
+        const w = WATER_WAVES[k], x = w[0] * u + w[1] * v + w[3] + 64;
+        hs += w[2] * (WATER_CREST[((x - (x | 0)) * 4096) | 0] - 0.4658);
       }
-      o.h = (hs / nrm) * 0.82 + fbm(u, v, 8, 8, 4, seed + 5) * 0.18;
+      o.h = 0.5 + hs * WATER_H + (fbm(u, v, 8, 8, 3, seed + 5) - 0.5) * 0.12;
       o.r = 0.06;
       return;
     }

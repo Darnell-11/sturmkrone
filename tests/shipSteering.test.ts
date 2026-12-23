@@ -9,9 +9,10 @@ import { SEA_SPEED, SHIP_CLASSES } from '../src/data/ships';
 import { TURN_RADIUS_MAX, newMotion, stepMotion, turnRadius, windSpeedK, maxYawRate, type Motion, type MotionParams } from '../src/naval/shipMotion';
 import { createShipSim, crewEffects, stepSailSet } from '../src/naval/shipSim';
 import {
-  PredictiveMaritimeSteering, STEER, arriveRadius, createAiNav, fireRangeOf, hash01, interceptPoint, newSteerCommand, newSteerSelf, newSteerTarget, noteRam, radiusAt,
-  ramWindow, standoffOf, type AiManeuver, type AiNavState, type Point, type SteerCommand, type SteerEnv, type SteerSelf, type SteerTarget,
+  FLANK, PredictiveMaritimeSteering, STEER, flankGoal, arriveRadius, createAiNav, fireRangeOf, hash01, interceptPoint, newSteerCommand, newSteerSelf, newSteerTarget, noteRam, radiusAt,
+  ramWindow, retreatHeading, standoffOf, turnInDist, type AiManeuver, type AiNavState, type Point, type SteerCommand, type SteerEnv, type SteerSelf, type SteerTarget,
 } from '../src/naval/shipSteering';
+import { AI_BOARD, cutsLeft, startAiBoard, stepAiBoard, wantsBoard, type AiBoardEnd, type AiBoardInput, type AiBoardState } from '../src/naval/aiBoarding';
 import { IslandGround, shelfOf, type WalkIsland } from '../src/world/islandGround';
 
 const DT = 1 / 60;
@@ -762,5 +763,112 @@ describe('Zustand: serialisierbar, deterministisch, ohne Zuweisungen', () => {
     const ship = readFileSync('src/entities/ship/ship.ts', 'utf8');
     expect(ship).toMatch(/stepMotion\(/);
     expect(ship).toMatch(/windSpeedK\(/);
+  });
+});
+
+// ---------- 6.0 · Phase 5.3 ----------
+
+describe('Taktik: Rückzug vor dem Wind, Eindrehen, längsseits gehen', () => {
+  it('Rückzug: weg vom Gegner und dabei auf den schnelleren Kurs zum Wind', () => {
+    for (const wind of [0, 1.2, 2.6, -2]) {
+      const r = rig(3), env: SteerEnv = { windDir: wind, windStrength: 1 };
+      const tgt = { x: 0, z: -120 }, h = retreatHeading(r.self, tgt, env), away = Math.atan2(r.self.x - tgt.x, r.self.z - tgt.z);
+      expect(Math.abs(wrapAngle(h - away))).toBeLessThanOrEqual(0.81);
+      expect(windSpeedK(h, wind, 1, r.self.upwindK)).toBeGreaterThanOrEqual(windSpeedK(away, wind, 1, r.self.upwindK) - 1e-6);
+    }
+  });
+
+  it('dreht früher ein, je schneller sich beide nähern, und nie außerhalb der Bahn-Hysterese', () => {
+    const r = rig(4), od = standoffOf(4);
+    const head = (v: number, own: number) => { r.self.speed = own; r.tgt.x = 0; r.tgt.z = 300; r.tgt.heading = Math.PI; r.tgt.speed = v; return turnInDist(r.self, r.tgt, od); };
+    r.self.x = 0; r.self.z = 0; r.self.heading = 0;
+    const slow = head(0, 3), fast = head(10, 12);
+    expect(slow).toBeGreaterThanOrEqual(od * STEER.orbitEnter);
+    expect(fast).toBeGreaterThan(slow);
+    expect(fast).toBeLessThan(od * STEER.orbitLeave);
+  });
+
+  it('Flankenmanöver: der Begleiter wandert im Bogen auf die Gegenseite, nie durch das Ziel, bis es zwischen zwei Breitseiten steht', () => {
+    const foe = { x: 0, z: 0 }, flag = { x: 0, z: -140 }, out = { x: 0, z: 0 }, R = 120;
+    for (const start of [0.02, 0.5, -0.6]) {
+      const me = { x: Math.sin(Math.PI + start) * R, z: Math.cos(Math.PI + start) * R };
+      let ang = 0, near = Infinity, n = 0;
+      while ((ang = flankGoal(foe, flag, me, R, 1, out)) < FLANK.done && n++ < 400) {
+        const dx = out.x - me.x, dz = out.z - me.z, d = Math.hypot(dx, dz) || 1;
+        me.x += (dx / d) * 2; me.z += (dz / d) * 2;
+        near = Math.min(near, Math.hypot(me.x, me.z));
+      }
+      expect(ang).toBeGreaterThanOrEqual(FLANK.done);
+      expect(near).toBeGreaterThan(R * 0.6);
+    }
+  });
+
+  it('längsseits: ein überlegenes Schiff legt sich ohne Rammstoß neben ein langsames Ziel, auf beiden Seiten', () => {
+    for (const side of [1, -1] as const) {
+      const r = rig(3, { x: 90 * side, z: -110, heading: 0.1, speed: 9, cap: 15 });
+      let held = 0, worst = Infinity;
+      Object.assign(r.tgt, { id: 'ziel', x: 0, z: 0, heading: 0, speed: 5, L: 28, W: 8, mass: 900, disabled: false });
+      for (let t = 0; t < 45; t += DT) {
+        r.tgt.z += r.tgt.speed * DT;
+        tick(r, (q) => q.st.alongside(q.nav, q.self, q.tgt, side, 2.2, DT, q.cmd));
+        const over = Math.max(0, Math.abs(r.m.z - r.tgt.z) - (r.self.L + r.tgt.L) * 0.36), lat = Math.abs(r.m.x) - (r.self.W + r.tgt.W) / 2;
+        if (Math.hypot(over, Math.max(0, lat)) <= AI_BOARD.gap) held += DT;
+        if (over === 0) worst = Math.min(worst, lat);
+      }
+      expect(r.nav.aiState).toBe('BOARD_RUN');
+      expect(held, `Seite ${side}`).toBeGreaterThan(AI_BOARD.hold * 4);
+      expect(worst, `Seite ${side}`).toBeGreaterThan(-2.5);
+    }
+  });
+});
+
+describe('Gegnerisches Entern: Anlass, Ankündigung und faire Gegenwehr', () => {
+  const wish = { selfFrac: 0.9, selfMax: 1000, foeFrac: 0.3, foeMax: 1000, gap: 60, foeSpeed: 5, rest: 0 };
+  const calm: AiBoardInput = { gap: 3, slip: 0, hull: 0.9, presses: 0, hands: 0, officer: false, off: false };
+  const run = (s: AiBoardState, f: (t: number, s: AiBoardState) => Partial<AiBoardInput>, max = 60): { end: AiBoardEnd; t: number; hooks: number } => {
+    let hooks = -1;
+    for (let t = 0; t < max; t += DT) { const end = stepAiBoard(s, { ...calm, ...f(t, s) }, DT); if (s.phase === 'haken' && hooks < 0) hooks = t; if (end) return { end, t, hooks }; }
+    return { end: '', t: max, hooks };
+  };
+
+  it('nur bei deutlicher Überlegenheit gegen ein angeschlagenes, langsames Schiff in der Nähe', () => {
+    expect(wantsBoard(wish)).toBe(true);
+    expect(wantsBoard({ ...wish, foeFrac: 0.7 })).toBe(false);
+    expect(wantsBoard({ ...wish, selfFrac: 0.4 })).toBe(false);
+    expect(wantsBoard({ ...wish, foeSpeed: 13 })).toBe(false);
+    expect(wantsBoard({ ...wish, gap: 400 })).toBe(false);
+    expect(wantsBoard({ ...wish, rest: 5 })).toBe(false);
+    expect(wantsBoard({ ...wish, selfMax: 400 })).toBe(false);
+  });
+
+  it('Haken fliegen nie ohne Vorwarnung; wer Abstand hält, wird nie geentert', () => {
+    const near = run(startAiBoard('a', 'b', 1), () => ({}));
+    expect(near.hooks).toBeGreaterThanOrEqual(AI_BOARD.warn - DT);
+    expect(near.end).toBe('bord');
+    expect(near.t - near.hooks).toBeGreaterThanOrEqual(AI_BOARD.window - 0.1);
+    const far = run(startAiBoard('a', 'b', 1), () => ({ gap: 25 }));
+    expect(far).toMatchObject({ end: 'aufgegeben', hooks: -1 });
+  });
+
+  it('jede Gegenwehr wirkt: Taste, Enter-Posten, Fahrt und Kanonen', () => {
+    const cut = run(startAiBoard('a', 'b', 1), (t, s) => ({ presses: s.phase === 'haken' && Math.floor(t / DT) % 30 === 0 ? 1 : 0 }));
+    expect(cut.end).toBe('gekappt'); expect(cut.t - cut.hooks).toBeLessThan(4);
+    const crew = run(startAiBoard('a', 'b', 1), () => ({ hands: 4, officer: true }));
+    expect(crew.end).toBe('gekappt');
+    expect(run(startAiBoard('a', 'b', 1), () => ({ hands: 2 })).end).toBe('bord');
+    expect(run(startAiBoard('a', 'b', 1), (_t, s) => ({ slip: s.phase === 'haken' ? 7 : 0 })).end).toBe('losgerissen');
+    expect(run(startAiBoard('a', 'b', 1), (_t, s) => ({ hull: s.phase === 'haken' ? 0.65 : 0.9 })).end).toBe('zerschossen');
+    expect(run(startAiBoard('a', 'b', 1), () => ({ hull: 0.3 })).end).toBe('zerschossen');
+  });
+
+  it('endet sauber, wenn einer von beiden ausfällt; der Zustand ist JSON und zählt die Restschläge', () => {
+    const s = startAiBoard('a', 'b', -1);
+    expect(cutsLeft(s)).toBe(6);
+    s.phase = 'haken';
+    stepAiBoard(s, { ...calm, presses: 4 }, DT);
+    expect(cutsLeft(s)).toBe(2);
+    expect(JSON.parse(JSON.stringify(s))).toEqual(s);
+    expect(stepAiBoard(s, { ...calm, off: true }, DT)).toBe('aufgegeben');
+    expect(stepAiBoard(s, calm, DT)).toBe('');
   });
 });

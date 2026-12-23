@@ -50,6 +50,7 @@ import { crewClang, crewFuse, crewHorn, crewKnock, crewRam, crewRope, crewShout,
 import type { Enemy } from '../entities/enemy';
 import { BOARD_X, boardRole, boardSide, crewHitCap, crewHitDamage, polyAt, polyLength, spacingClear, type P3 } from './crewBoarding';
 import { AVOID, avoidLateral, makeWay } from './crewAvoid';
+import { crewInSight, sightFade } from './crewSight';
 import { dutyContext, dutyStep, type DutyContext, type DutyGesture } from './crewOfficerDuty';
 
 export interface CrewDeckHost {
@@ -138,7 +139,13 @@ interface Slot {
   /** Animation wurde in diesem Bild weitergerechnet (dann gilt die Zielführung der Arme) */
   ticked: boolean;
   near: boolean;
+  /** 6.0: steht der Kamera im Weg (Hysterese) und wie weit sie schon ausgeblendet ist */
+  hidden?: boolean;
+  fade?: number;
 }
+
+/** 6.0: Figur, die der Pool der Landungstruppe leiht (Raid, Überfall): das Deck fasst sie so lange nicht an */
+export interface LentFigure { readonly uid: string; readonly char: Character; readonly female: boolean }
 
 interface Agent {
   uid: string;
@@ -271,6 +278,7 @@ export const DECK = {
 
 const _w = { x: 0, y: 0, z: 0 };
 const _w2 = { x: 0, y: 0, z: 0 };
+const _me = { lx: 0, lz: 0, zone: 0 };
 const _off = { x: 0, z: 0 };
 const _pl = { lx: 0, lz: 0, zone: 0 };
 const _foes: EnemyShip[] = [];
@@ -284,6 +292,7 @@ const _axisX = new Vector3(1, 0, 0), _axisY = new Vector3(0, 1, 0);
 const BUCKET_MID = -0.37;
 /** 5.0a-4: Rechenplätze und Hiebe des Enter-Trupps (Hero-Clips der Kampf-Kette, nur auf dem Feinddeck) */
 const _dl = { lx: 0, ly: 0, lz: 0 };
+const _talk = { lx: 0, ly: 0, lz: 0 };
 const _bp: P3 = { x: 0, y: 0, z: 0 };
 const MELEE = ['Melee_1H_Attack_Slice_Diagonal', 'Melee_1H_Attack_Slice_Horizontal', 'Melee_1H_Attack_Stab'] as const;
 const MELEE_SET: ReadonlySet<string> = new Set(MELEE);
@@ -392,6 +401,9 @@ export class CrewDeck {
   private readonly aheadU: number[] = [];
   private hasP = false;
   private masts: number[] = [];
+  /** 6.0: an die Landungstruppe verliehene Figuren (uid → Platz im Pool) */
+  private readonly lent = new Map<string, Slot>();
+  private lendAt = -1;
 
   /** 5.0a-4: Figuren gerade nicht an Bord des eigenen Schiffs (auf einer Brücke oder dem Feinddeck) – das Einholen wartet auf sie */
   get away(): number { let n = 0; for (const a of this.agents) if (a.bm >= 2) n++; return n; }
@@ -399,6 +411,97 @@ export class CrewDeck {
   constructor(private readonly host: CrewDeckHost, private readonly cmd: CrewCommand) {}
 
   get nav(): ShipNavGraph | null { return this.graph; }
+
+  // ------------------------------------------------------------------ 6.0: Gespräch mit einem Offizier an Deck
+
+  private talking: { a: Agent; mode: Mode; x: number; y: number; z: number } | null = null;
+
+  /** Figur eines Offiziers an Deck samt Weltlage der Füße; `null`, solange er unter Deck, an Land oder auf einer Brücke ist */
+  figureOf(uid: string, out: { x: number; y: number; z: number }): Character | null {
+    const dg = this.host.deck();
+    if (!dg || !this.visible) return null;
+    const a = this.agents.find((q) => q.uid === uid);
+    if (!a?.slot || a.mode === 'gone' || a.node < 0 || a.bm >= 2 || a.zone === 3) return null;
+    dg.pointWith(dg.drawnMatrix(), a.x + a.ox, a.y, a.z + a.oz, out);
+    return a.slot.char;
+  }
+
+  /** Im Gespräch: der Offizier bleibt stehen und dreht sich zum Weltpunkt (Gesicht des Kapitäns); `null` = zurück an die Arbeit */
+  converse(uid: string | null, x = 0, y = 0, z = 0, dt = 0): void {
+    let t = this.talking;
+    if (t && t.a.uid !== uid) {
+      const a = t.a;
+      this.talking = t = null;
+      if (this.agents.includes(a) && a.slot) { if (a.mode === 'walk') this.playWalk(a); else this.resume(a); }
+    }
+    if (!uid) return;
+    if (!t) {
+      const a = this.agents.find((q) => q.uid === uid);
+      if (!a?.slot) return;
+      this.talking = t = { a, mode: a.mode, x, y, z };
+      a.vel = 0;
+      a.pox = a.ox; a.poz = a.oz; a.px = a.x; a.py = a.y; a.pz = a.z; a.pyaw = a.yaw;
+      this.hold(a, null);
+      this.play(a, 'Idle_A');
+    }
+    t.x = x; t.y = y; t.z = z;
+    const dg = this.host.deck();
+    if (!dg) return;
+    dg.localWith(dg.drawnMatrix(), x, y, z, _talk);
+    const a = t.a, d = wrap(Math.atan2(_talk.lx - a.x - a.ox, _talk.lz - a.z - a.oz) - a.yaw), mx = 3.4 * dt;
+    a.pyaw = a.yaw = a.yaw + Math.max(-mx, Math.min(mx, d * (1 - Math.exp(-7 * dt))));
+  }
+
+  // ------------------------------------------------------------------ 6.0: Landungstruppe
+
+  /**
+   * Figur eines Crew-Mitglieds für den Landgang ausleihen: dieselbe Figur (Kleidung, Statur, Gesicht) steigt vom Deck ins Beiboot, es entsteht
+   * keine zweite. `null` = noch nicht möglich (Pool füllt sich noch oder es wird gerade umgekleidet) – einfach später wieder fragen.
+   */
+  lend(uid: string): LentFigure | null {
+    const have = this.lent.get(uid);
+    if (have) return { uid, char: have.char, female: have.female };
+    const o = this.cmd.roster?.officers.find((x) => x.uid === uid) ?? null;
+    const s = o ? null : this.cmd.roster?.sailors.find((x) => x.uid === uid) ?? null;
+    if (!o && !s) return null;
+    const i = this.agents.findIndex((a) => a.uid === uid);
+    let a = i >= 0 ? this.agents[i] : null;
+    if (!a?.slot) {
+      if (this.clock - this.lendAt < 0.2 && this.lendAt >= 0) return null;
+      // noch ohne Figur: über denselben Weg ankleiden wie an Deck (gleiches Geschlecht zuerst, höchstens ein Umkleiden je 0,2 s)
+      const t = a ?? this.makeAgent(uid, o, s, o ? officerDef(o.def)?.role ?? 'kanonier' : 'matrose');
+      const keep = this.dressT;
+      this.dressT = 0;
+      const ok = this.dress(t);
+      this.dressT = Math.max(keep, this.dressT);
+      if (!ok) return null;
+      this.lendAt = this.clock;
+      a = t;
+    }
+    const sl = a.slot!;
+    this.unclaim(a);
+    this.stow(sl);
+    if (i >= 0) this.agents.splice(i, 1);
+    sl.member = uid; sl.clip = ''; sl.onceDone = false; sl.acc = 0;
+    if (sl.char.rigX) { sl.char.rigX.extraRoll = 0; sl.char.rigX.extraPitch = 0; }
+    this.lent.set(uid, sl);
+    return { uid, char: sl.char, female: sl.female };
+  }
+
+  /** Zurück vom Landgang: die Figur gehört wieder dem Deck (sie kommt wie jede neue aus der Luke) */
+  giveBack(uid: string) {
+    const sl = this.lent.get(uid);
+    if (!sl) return;
+    this.lent.delete(uid);
+    sl.member = ''; sl.clip = ''; sl.tool = null;
+    const c = sl.char;
+    c.unplace();
+    c.stepVol = 0.16;
+    c.lookAt(null);
+    c.holder.visible = false;
+  }
+  /** Figuren an Land (Prüfungen, Anzeige) */
+  get ashore(): number { return this.lent.size; }
 
   // ------------------------------------------------------------------ Logik (60 Hz)
 
@@ -426,6 +529,8 @@ export class CrewDeck {
       a.px = a.x; a.pz = a.z; a.py = a.y; a.pyaw = a.yaw; a.pox = a.ox; a.poz = a.oz;
       a.pbx = a.bx; a.pby = a.by; a.pbz = a.bz; a.pbyaw = a.byaw; a.pex = a.ex; a.pey = a.ey; a.pez = a.ez; a.peyaw = a.eyaw;
       if (!a.slot || a.mode === 'gone') continue;
+      // 6.0: im Gespräch mit dem Kapitän
+      if (this.talking?.a === a) { if (a.slot.clip !== 'Idle_A') { this.hold(a, null); this.play(a, 'Idle_A'); } continue; }
       // 5.0a-4: auf der Brücke bzw. dem Feinddeck (eigene Lage, nicht im Netz des eigenen Schiffs)
       if (a.bm >= 2) { if (a.bm === 3) this.enemyStep(a, dt); else this.crossStep(a, dt); walking++; continue; }
       if (a.mode === 'walk' || a.mode === 'wait') { this.walk(a, dt, hasP); walking++; }
@@ -606,6 +711,8 @@ export class CrewDeck {
     const want = new Map<string, { o: Officer | null; s: Sailor | null; role: string }>();
     for (const p of c.officers) want.set(p.o.uid, { o: p.o, s: null, role: officerDef(p.o.def)?.role ?? 'kanonier' });
     for (const s of c.sailors) want.set(s.uid, { o: null, s, role: 'matrose' });
+    // 6.0: wer an Land ist, steht nicht zugleich an Deck
+    for (const uid of this.lent.keys()) want.delete(uid);
     for (const a of this.agents) {
       const w = want.get(a.uid);
       if (w) { want.delete(a.uid); a.officer = w.o; a.sailor = w.s; if (a.leaving) { a.leaving = false; a.target = -1; } }
@@ -618,7 +725,7 @@ export class CrewDeck {
       if (a.leaving && a.mode === 'gone') { this.release(a); this.agents.splice(i, 1); }
     }
     for (const [uid, w] of want) {
-      if (this.agents.length >= MAX_CREW_FIGURES) break;
+      if (this.agents.length + this.lent.size >= MAX_CREW_FIGURES) break;
       this.agents.push(this.makeAgent(uid, w.o, w.s, w.role));
     }
   }
@@ -2131,11 +2238,11 @@ export class CrewDeck {
     pick.member = a.uid;
     pick.clip = '';
     a.slot = pick;
-    // Seltenheit am Rand: Gold für Legendär, Karmesin für Mythisch (Kantenlicht, kein neues Programm)
+    // Seltenheit am Rand: Gold für Legendär, Karmesin für Mythisch – seit 6.0 nur ein schmaler Saum (kein Schleier über Gesicht, Haar und Stoff)
     const r = a.officer ? officerDef(a.officer.def)?.rarity : null;
-    if (r === 'mythisch') pick.char.setTint('#C8202E', 0.22);
-    else if (r === 'legendaer') pick.char.setTint('#E0B84A', 0.16);
-    else pick.char.setTint('#000000', 0);
+    if (r === 'mythisch') pick.char.setSeam('#C8202E', 0.85);
+    else if (r === 'legendaer') pick.char.setSeam('#E0B84A', 0.8);
+    else pick.char.setSeam('#000000', 0);
     return true;
   }
 
@@ -2247,7 +2354,7 @@ export class CrewDeck {
 
   private hideAll() {
     this.visible = false;
-    for (const s of this.slots) s.char.holder.visible = false;
+    for (const s of this.slots) if (!s.member || this.lent.get(s.member) !== s) s.char.holder.visible = false;
     this.shadows?.hide();
   }
 
@@ -2271,6 +2378,7 @@ export class CrewDeck {
     const t0 = performance.now();
     this.shadows.begin();
     const storm = this.sense.storm, L = DECK.lean;
+    const lead = !h.atHelm() && h.player(_me);
     let shown = 0;
     for (const a of this.agents) {
       const sl = a.slot;
@@ -2294,6 +2402,7 @@ export class CrewDeck {
       ch.holder.rotation.y = yaw;
       if (!ch.holder.visible) ch.holder.visible = true;
       // Geh-Takt exakt aus dem Tempo (kein Gleiten beim Anlaufen und Bremsen)
+      const chat = this.talking?.a === a ? this.talking : null;
       if (a.mode === 'walk') ch.setLocoSpeed(a.vel);
       // Gegenlehnen: Decksneigung quer und längs zur Figur (y-Anteile der Rumpfachsen), im Sturm stärker
       const rX = -cz, rZ = sx;
@@ -2308,7 +2417,8 @@ export class CrewDeck {
       if (a.twist !== 0) { a.twist *= Math.exp(-frameDt * 7); if (Math.abs(a.twist) < 1e-3) a.twist = 0; }
       if (ch.rigX) { ch.rigX.extraRoll = LEAN_SIGN * (a.leanR + a.twist); ch.rigX.extraPitch = a.leanP; }
       // Blick: beim Gehen 2,6 m voraus (auf Treppen mit der Neigung), sonst Ziel der Tätigkeit
-      if (a.mode === 'walk') {
+      if (chat) ch.lookAt(chat.x, chat.y, chat.z);
+      else if (a.mode === 'walk') {
         const nn = this.graph.nodes[a.next];
         const slope = a.stair ? (nn.y - a.sy) / Math.max(0.3, a.legLen) : 0;
         dg.pointWith(m, x + sx * DECK.lookAhead, y + 1.5 + slope * DECK.lookAhead, z + cz * DECK.lookAhead, _w2);
@@ -2322,6 +2432,11 @@ export class CrewDeck {
       } else ch.lookAt(null);
       // Animation nach Abstand zur Kamera
       const dc = Math.hypot(_w.x - cam.x, _w.y - cam.y, _w.z - cam.z);
+      // 6.0: nicht vor der Linse und nicht zwischen Linse und Spielfigur stehen (der Gesprächspartner bleibt immer da)
+      if (lead) dg.pointWith(m, _me.lx, y, _me.lz, _w2);
+      sl.hidden = dc < 9 && !chat && crewInSight(!!sl.hidden, _w.x, _w.y, _w.z, cam.x, cam.y, cam.z, lead ? _w2 : null);
+      sl.fade = sightFade(sl.fade ?? 0, sl.hidden, frameDt);
+      ch.setNearFade(sl.fade);
       sl.acc += frameDt;
       const every = dc < DECK.near ? 0 : dc < DECK.far ? 1 / 30 : 1 / 15;
       sl.ticked = false;
@@ -2476,6 +2591,7 @@ export class CrewDeck {
     for (const s of this.slots) { this.stow(s); s.char.holder.removeFromParent(); s.char.dispose(); }
     this.slots.length = 0;
     this.agents.length = 0;
+    this.lent.clear();
     this.claims.clear();
     this.graph = null; this.graphKey = '';
     this.shadows?.dispose(); this.shadows = null;

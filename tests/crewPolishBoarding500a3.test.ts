@@ -245,7 +245,8 @@ describe('5.0a-3 Kaper-Übersicht „Schiff geentert!“', () => {
     const game = src('core/game.ts');
     expect(game).toMatch(/this\.openBoarding\(rep, 1400\)/);
     expect(game).toMatch(/adminBoardingTest/);
-    expect(src('ui/menus.ts')).toContain('Test: Enter-Übersicht öffnen (mit Loot &amp; verwundeter Crew)');
+    // 6.0: Admin-Knopf im Master-Admin
+    expect(src('ui/masterAdmin.ts')).toContain('Test: Enter-Übersicht öffnen (mit Loot & verwundeter Crew)');
     expect(src('ui/menus.ts')).toMatch(/showBoarding\(report: BoardReport, back: \(\) => void/);
   });
 });

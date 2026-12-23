@@ -4,6 +4,7 @@ import { defaultProgress } from '../src/core/save/types';
 import { LEGENDS } from '../src/data/legends';
 import { QUESTS, TOWN_NPCS, VILLAGE_NPC_BY_ID } from '../src/data/quests';
 import { REGIONS, regionAt } from '../src/data/regions';
+import { HARBOR_MASTER_ID, OFFICER_ID, sceneOf } from '../src/data/storyScenes';
 import { QuestSystem } from '../src/story/questSystem';
 
 const islands = new Set(REGIONS.flatMap((r) => r.islands.map((i) => i.id)));
@@ -11,14 +12,18 @@ const islands = new Set(REGIONS.flatMap((r) => r.islands.map((i) => i.id)));
 describe('Aufträge', () => {
   it('verweisen nur auf vorhandene Inseln und Bewohner', () => {
     // 4.9.8c-7: Crew-Aufträge sind ausgetragen (`RETIRED_CREW_QUESTS`), Gesprächspartner sind nur noch Bewohner
-    const npcs = new Set([...TOWN_NPCS.map((n) => n.id), ...Object.keys(VILLAGE_NPC_BY_ID)]);
+    // 6.0: dazu der Hafenmeister am Hauptsteg und der eigene Offizier an Deck (beide nur mit eigener Szene)
+    const npcs = new Set([...TOWN_NPCS.map((n) => n.id), ...Object.keys(VILLAGE_NPC_BY_ID), HARBOR_MASTER_ID, OFFICER_ID]);
     // 4.7E: Auftraggeber der Hauptkampagnen sind die Kommandanten der Teams (Gespräch-Schritte zeigen weiter nur auf echte Bewohner)
     const givers = new Set([...npcs, ...Object.keys(COMMANDER_BY_ID)]);
     for (const q of QUESTS) {
       expect(givers.has(q.giver), `${q.id}: Auftraggeber ${q.giver}`).toBe(true);
       for (const s of q.steps) {
         if ('island' in s) expect(islands.has(s.island), `${q.id}: ${s.island}`).toBe(true);
-        if (s.type === 'talk') expect(npcs.has(s.npc), `${q.id}: ${s.npc}`).toBe(true);
+        if (s.type === 'talk') {
+          expect(npcs.has(s.npc), `${q.id}: ${s.npc}`).toBe(true);
+          if (s.npc === HARBOR_MASTER_ID || s.npc === OFFICER_ID) expect(sceneOf(q.id, q.steps.indexOf(s)), `${q.id}: Szene mit ${s.npc}`).toBeTruthy();
+        }
       }
       if (q.after) expect(QUESTS.some((o) => o.id === q.after), `${q.id}: nach ${q.after}`).toBe(true);
     }
@@ -28,11 +33,10 @@ describe('Aufträge', () => {
     const p = defaultProgress();
     const done: string[] = [];
     const qs = new QuestSystem(p, 'pirat', { completed: (q) => done.push(q.id), advanced: () => {} });
-    // 4.9: die Legende der Sturmkrone öffnet sich erst nach dem Rat der Gesandten (vorher kein Auftragszeichen bei Ilse)
-    expect(qs.available('ilse').map((q) => q.id)).not.toContain('k1');
-    p.done.push('rat');
-    expect(qs.available('ilse').map((q) => q.id)).toContain('k1');
-    expect(qs.available('ilse').map((q) => q.id)).not.toContain('k2');
+    // 6.0: Kapitel der drei Akte beginnen von selbst (`auto`) und stehen nie als Angebot bei einer Person – so gibt es keine zweite Erzählung daneben
+    for (const id of ['ilse', 'gerstenkorn', 'wirt', 'grete']) expect(qs.available(id).some((q) => q.act)).toBe(false);
+    p.done.push('rat', 'a1_karte');
+    expect(qs.available('ilse').some((q) => q.act)).toBe(false);
     qs.accept('k1');
     qs.event({ type: 'enter', island: 'leuchtfeuer' });
     qs.event({ type: 'clear', island: 'kraehenfels' });
@@ -42,7 +46,9 @@ describe('Aufträge', () => {
     expect(qs.tracked()?.step.type).toBe('talk');
     qs.event({ type: 'talk', npc: 'ilse' });
     expect(done).toEqual(['k1']);
-    expect(qs.available('ilse').map((q) => q.id)).toContain('k2');
+    // darauf folgt genau ein Kapitel, Nebenaufträge öffnen sich daneben
+    expect(QUESTS.filter((q) => q.act && q.after === 'k1').map((q) => q.id)).toEqual(['a1_prise']);
+    expect(qs.available('konrad').map((q) => q.id)).toContain('lektion');
   });
 
   it('Hauptgeschichte führt lückenlos bis zur Sturmkrone', () => {

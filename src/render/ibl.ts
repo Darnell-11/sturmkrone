@@ -24,7 +24,11 @@ export function cubeUvDefines(): string {
   return `#define ENVMAP_TYPE_CUBE_UV\n#define CUBEUV_TEXEL_WIDTH ${texelWidth}\n#define CUBEUV_TEXEL_HEIGHT ${texelHeight}\n#define CUBEUV_MAX_MIP ${maxMip}.0\n`;
 }
 
+/** Vorbereitung des Himmels je Bild (Wolken-Panorama, world/environment.ts); true = Sprung in Zeit oder Wetter, die Karte ist veraltet */
+export interface SkyPrepare { prepare?: (gl: WebGLRenderer, dt: number) => boolean }
+
 export class SkyProbe {
+  private prepare: SkyPrepare;
   private pmrem: PMREMGenerator;
   private scene = new Scene();
   private dome: Mesh;
@@ -35,10 +39,10 @@ export class SkyProbe {
   /** skyMaterial: das Himmels-Material der Welt (gleiche Uniforms → gleicher Himmel) */
   constructor(private gl: WebGLRenderer, skyMaterial: ShaderMaterial, private interval = 5) {
     this.pmrem = new PMREMGenerator(gl);
-    // eigene Kugel mit demselben Shader-Material: Himmel, Sonne, Abendrot, Sterne
-    const mat = skyMaterial.clone();
-    mat.uniforms = skyMaterial.uniforms;
-    mat.side = BackSide;
+    // eigene Kugel mit demselben Shader und denselben Uniform-Objekten: Himmel, Sonne, Abendrot, Sterne, Wolken (nicht `clone`: das kopiert
+    // auch die Texturen des Himmels – Panoramen, Mond – und hinge an veralteten Kopien)
+    const mat = new ShaderMaterial({ uniforms: skyMaterial.uniforms, vertexShader: skyMaterial.vertexShader, fragmentShader: skyMaterial.fragmentShader, side: BackSide, depthWrite: false, fog: false });
+    this.prepare = skyMaterial.userData as SkyPrepare;
     this.dome = new Mesh(new SphereGeometry(100, 32, 16), mat);
     this.scene.add(this.dome);
   }
@@ -55,6 +59,8 @@ export class SkyProbe {
   }
 
   update(dt: number) {
+    // Update 6.0: der Himmel rechnet hier seine Wolken weiter (auch ohne Umgebungskarte); nach einem Sprung spiegelt sonst noch das alte Abendrot
+    if (this.prepare.prepare?.(this.gl, dt)) this.timer = 0;
     if (!this.enabled) return;
     this.timer -= dt;
     if (this.timer > 0 && this.rt) return;

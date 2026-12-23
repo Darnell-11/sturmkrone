@@ -8,9 +8,7 @@
 //   Punkt die Skelett-Gewichte der nächsten Hautpunkte – Stiefel, Hose und Rock biegen sich mit den Beinen.
 // - „bone“: alle Punkte hängen an einem Knochen (Hut am Kopf, Haare am Kopf).
 // - Waffen („held“) sind starre Gruppen im Raum der Handhalterung: Griff am Ursprung, Klinge entlang +Y.
-import { BufferAttribute, BufferGeometry, Mesh, SkinnedMesh, Vector3, type Material } from 'three';
-import type { SkullBox } from '../vroid';
-import { HAT_RELAX,  } from '../hatFit';
+import { BufferAttribute, BufferGeometry, Mesh, type Material } from 'three';
 import { preload } from '../../../core/preload';
 import { markShared, releaseOwned } from '../../../render/dispose';
 
@@ -122,66 +120,3 @@ function mergeList(list: BufferGeometry[]): BufferGeometry {
 }
 
 export const glbModel = (name: string) => models.get(name) ?? null;
-
-const mappedGeo = new WeakMap<object, Map<string, BufferGeometry>>();
-
-
-
-/**
- * 4.6G.3: Schädel der männlichen Grundfigur (Kopfraum, gemessen mit `VroidBase.skullBox`), an der alle Kopf-Modelle gebaut sind, und die
- * Ruhelage ihres Kopfknochens (Netzraum). Frisuren und Helme am Kopfknochen werden starr dorthin übertragen.
- */
-export const MALE_SKULL: SkullBox & { head: [number, number, number] } = { hx: 0.0908, zf: -0.1058, zb: 0.1029, top: 0.2042, head: [0.0005, 1.5454, -0.0063] };
-
-/**
- * 4.6G.3: Modelle am Kopfknochen (Frisur, Helm) starr auf eine andere Grundfigur übertragen: relativ zum Kopfknochen, je Achse mit dem
- * Schädelverhältnis (Breite, Höhe, Tiefe) und der Schädelmitte – statt über die stückweise Körper-Abbildung, die das Haar am Hals stauchte
- * und um 1,4 cm nach vorn schob (kahle Stelle am Hinterkopf der weiblichen Figur). Normalen werden mitgedreht.
- */
-export function adaptHead(base: object, key: string, src: BufferGeometry, body: SkinnedMesh, bone: string, box: SkullBox, relax = false): BufferGeometry {
-  let m = mappedGeo.get(base);
-  if (!m) { m = new Map(); mappedGeo.set(base, m); }
-  const k = `${key}|head${relax ? '|relax' : ''}`;
-  const hit = m.get(k);
-  if (hit) return hit;
-  const sk = body.skeleton;
-  const i = Math.max(0, sk.bones.findIndex((b) => b.name === bone));
-  const e = sk.boneInverses[i].clone().invert().elements;
-  const hx = e[12], hy = e[13], hz = e[14];
-  const M = MALE_SKULL;
-  const sx = box.hx / M.hx, sy = box.top / M.top, sz = (box.zb - box.zf) / (M.zb - M.zf);
-  const mc = (M.zb + M.zf) / 2, tc = (box.zb + box.zf) / 2;
-  const same = !relax && Math.abs(sx - 1) < 0.003 && Math.abs(sy - 1) < 0.003 && Math.abs(sz - 1) < 0.003 && Math.abs(mc - tc) < 0.001 && Math.hypot(hx - M.head[0], hy - M.head[1], hz - M.head[2]) < 0.001;
-  let out = src;
-  if (!same) {
-    const p = src.attributes.position, n = src.attributes.normal;
-    const pos = new Float32Array(p.count * 3), nor = n ? new Float32Array(n.count * 3) : null;
-    // 4.6H: Hüte und Helme aus Modellen sitzen wie die Standard-Hüte entspannter: 0,8 cm höher, Kranz 3,5 % weiter (um die Schädelachse)
-    const lift = relax ? HAT_RELAX.lift : 0, wid = relax ? HAT_RELAX.widen : 1;
-    const ex = sx * wid, ez = sz * wid;
-    for (let v = 0; v < p.count; v++) {
-      const x = p.getX(v) - M.head[0], y = p.getY(v) - M.head[1], z = p.getZ(v) - M.head[2];
-      pos[v * 3] = x * ex + hx; pos[v * 3 + 1] = y * sy + lift + hy; pos[v * 3 + 2] = (z - mc) * ez + tc + hz;
-      if (n && nor) {
-        const nx = n.getX(v) / ex, ny = n.getY(v) / sy, nz = n.getZ(v) / ez, l = Math.hypot(nx, ny, nz) || 1;
-        nor[v * 3] = nx / l; nor[v * 3 + 1] = ny / l; nor[v * 3 + 2] = nz / l;
-      }
-    }
-    out = new BufferGeometry();
-    out.setAttribute('position', new BufferAttribute(pos, 3));
-    if (nor) out.setAttribute('normal', new BufferAttribute(nor, 3));
-    if (src.attributes.uv) out.setAttribute('uv', src.attributes.uv);
-    out.setIndex(src.index);
-    out.computeBoundingSphere();
-    markShared(out);
-  }
-  m.set(k, out);
-  return out;
-}
-
-
-
-
-
-
-void Vector3;

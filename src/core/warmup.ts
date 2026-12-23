@@ -1,4 +1,5 @@
 import {
+  Frustum,
   Group,
   Mesh,
   Vector3,
@@ -6,9 +7,12 @@ import {
   type Object3D,
   type PerspectiveCamera,
   type Scene,
+  type Sprite,
   type WebGLRenderer,
 } from 'three';
-import { singlePass, warmList } from '../render/shaderPool';
+import { prepareTroops } from '../entities/troops/troopRender';
+import { shadowWarmers, singlePass, warmList, warmWorldList } from '../render/shaderPool';
+import { unregisterCulled } from '../render/matrixSkip';
 import { ELEMENT_COLORS, type Element } from '../data/skills';
 import { randomLook, type CharacterLook } from '../data/characterParts';
 import { Character } from '../entities/character/character';
@@ -60,7 +64,15 @@ export interface WarmupDeps {
   /** ein Bild zeichnen (inklusive Nachbearbeitung) */
   renderFrame(): void;
   /** Szene parallel vorübersetzen (mit dem richtigen Zielpuffer, siehe GameRenderer.precompile); fehlt es, greift compileAsync */
-  precompile?(): Promise<void>;
+  precompile?(only?: readonly Object3D[]): Promise<void>;
+  /** Sichtweiten anwenden (welche Inseln, Kacheln und Figuren das Bild zeigt); fehlt es, übersetzt Stufe 1 wie früher die ganze Szene */
+  cull?(): void;
+  /** Kamera, Licht und Detailstufen des Startbilds einmal rechnen, ohne zu zeichnen (vor der Auswahl und den ersten Aufträgen) */
+  prepare?(): void;
+  /** Bäume, die ganz auf ihrer Ebene bleiben (das Titelschiff: seine Nah- und Fern-Stufe wechseln mit der Kamera) */
+  whole?: readonly Object3D[];
+  /** Namen der Szenen-Kinder, die das Startbild nie zeigt (nur zum Vorwärmen sichtbar) */
+  later?: readonly string[];
   /** Meldet, dass gleich eine lange, nicht teilbare Arbeit beginnt (true) beziehungsweise vorbei ist (false) */
   onBlocking?(on: boolean): void;
 }
@@ -116,10 +128,74 @@ async function uploadTextures(renderer: WebGLRenderer, root: Object3D, onSlice?:
   }
 }
 
+/** So viel weiter als das Bild reicht die Auswahl des Startbilds: Reserve für Schwenk und Fahrt der ersten Sekunden */
+const TITLE_WIDEN = 1.6;
+const drawable = (o: Object3D) => !!((o as { isMesh?: boolean }).isMesh || (o as { isPoints?: boolean }).isPoints || (o as { isLine?: boolean }).isLine || (o as { isSprite?: boolean }).isSprite);
+
+/**
+ * Alles, was die Startbild-Kamera zeichnen kann: sichtbar, auf ihrer Ebene, im geweiteten Blickfeld (oder ohne Sichtprüfung). `later` = Namen von Kindern
+ * der Szene, die nur zum Vorwärmen sichtbar sind (Ereignisse, Beute, Kanonenkugeln tief unter dem Meer)
+ */
+export function titleObjects(scene: Scene, camera: PerspectiveCamera, later: readonly string[] = []): Object3D[] {
+  scene.updateMatrixWorld();
+  camera.updateMatrixWorld();
+  const p = camera.projectionMatrix.clone(), e = p.elements;
+  for (let i = 0; i < 16; i += 4) { e[i] /= TITLE_WIDEN; e[i + 1] /= TITLE_WIDEN; }
+  const fr = new Frustum().setFromProjectionMatrix(p.multiply(camera.matrixWorldInverse)), out: Object3D[] = [];
+  for (const c of scene.children) if (!later.includes(c.name)) c.traverseVisible((o) => {
+    // leere Instanz-Netze zeichnen nichts, übersetzten aber ihr Programm
+    if (!drawable(o) || !o.layers.test(camera.layers) || (o as { isInstancedMesh?: boolean; count?: number }).isInstancedMesh && (o as { count?: number }).count === 0) return;
+    if (!o.frustumCulled || ((o as { isSprite?: boolean }).isSprite ? fr.intersectsSprite(o as Sprite) : fr.intersectsObject(o))) out.push(o);
+  });
+  return out;
+}
+
+/** Objekte, deren Programme erst nach dem Menü entstehen: bis dahin auf der verborgenen Ebene (sonst übersetzte das erste Bild, das sie zeigt, am Stück) */
+const parked: Object3D[] = [], parkedMask: number[] = [];
+export function park(scene: Scene, camera: PerspectiveCamera, show: Set<Object3D>, whole: readonly Object3D[] = []) {
+  for (const w of whole) w.traverse((o) => { show.add(o); });
+  scene.traverse((o) => {
+    if (!drawable(o) || show.has(o) || !o.layers.test(camera.layers)) return;
+    parked.push(o); parkedMask.push(o.layers.mask);
+    o.layers.set(HIDDEN_LAYER);
+  });
+}
+export function unpark() {
+  const hidden = (1 << HIDDEN_LAYER) >>> 0;
+  for (let i = 0; i < parked.length; i++) {
+    const l = parked[i].layers, now = l.mask >>> 0;
+    // wer in der Zwischenzeit selbst eine Ebene gewählt hat, behält sie; dazugeschaltete Ebenen (Spiegelung) bleiben ebenfalls
+    if (now & hidden) l.mask = ((now & ~hidden) | parkedMask[i]) >>> 0;
+  }
+  parked.length = 0; parkedMask.length = 0;
+}
+
+/** Zwischenstufe gleich nach dem Menü (6.0): der Rest der Szene, den das Startbild nicht zeigt. Danach ist alles wieder auf seiner Ebene */
+export async function warmupRest(precompile: () => Promise<void>): Promise<void> {
+  const t0 = performance.now(), n = parked.length;
+  try { await precompile(); } finally { unpark(); }
+  preload.mark(`warm: Rest der Szene ${Math.round(performance.now() - t0)} ms, ${n} Objekte`);
+}
+
 /** Stufe 1: das Titelbild (hinter dem Ladebildschirm) */
 export async function warmupShaders(d: WarmupDeps, progress: (k: number) => void) {
   const { scene, camera } = d;
   progress(0.02);
+  // ---- 6.0 – Kaltstart: die großen Programme zuallererst in Auftrag geben ----
+  // Beim allerersten Start kostet jedes große Material-Programm mehrere Sekunden, und je mehr zugleich laufen, desto langsamer werden alle. Vor dem Menü
+  // entsteht darum nur, was das Startbild zeigt; der Rest der Szene wartet auf der verborgenen Ebene, bis `warmupRest` ihn gleich nach dem Menü übersetzt hat
+  // (vor dem Spielstart ist alles fertig: `Game.awaitWarm`). Die Aufträge gehen VOR den Texturen und vor dem ersten gezeichneten Bild hinaus: das leere Bild
+  // unten wartete auf das erste fertige Programm und hielt Meer, Schiff und Segel rund 9 s lang zurück. Die Lichtzahl steht hier schon fest
+  // (`Environment.ensureCsm` beim Einstellen der Grafikstufe).
+  let jobs: Promise<void> | null = null;
+  if (d.precompile && d.cull && d.prepare) {
+    d.prepare();
+    d.cull();
+    const show = titleObjects(scene, camera, d.later);
+    jobs = d.precompile(show);
+    park(scene, camera, new Set(show), d.whole);
+    preload.mark('warm: Aufträge #' + (d.renderer.info.programs?.length ?? 0));
+  }
   // ---- Texturen schon jetzt auf die Grafikkarte laden (sonst ruckelt es, sobald eine Insel zum ersten Mal ins Bild kommt) ----
   await uploadTextures(d.renderer, scene, (k) => progress(0.02 + 0.38 * k));
   progress(0.4);
@@ -135,7 +211,8 @@ export async function warmupShaders(d: WarmupDeps, progress: (k: number) => void
   for (const o of hidePre) o.visible = true;
 
   // ---- Übersetzen (parallel, wenn der Browser es kann) und einige Bilder zeichnen ----
-  await compileScene(d.renderer, scene, camera, d.precompile);
+  if (jobs) await jobs;
+  else await compileScene(d.renderer, scene, camera, d.precompile);
   progress(0.8);
   preload.mark('warm: compileAsync #' + (d.renderer.info.programs?.length ?? 0));
   await tick();
@@ -303,7 +380,6 @@ export async function warmupExtras(d: ExtrasDeps): Promise<void> {
   preload.mark(`warm: Hintergrund ${Math.round(performance.now() - t0)} ms #${d.renderer.info.programs?.length ?? 0}`);
 
   // ---- Aufräumen: Effekte sofort ablaufen lassen, Ebenen zurück, Schiffe weg, Figuren unsichtbar ----
-  efx.update(10);
   fx.update(10);
   d.cataclysm?.update(10);
   fx.decals.update(60);
@@ -325,7 +401,7 @@ export async function warmupExtras(d: ExtrasDeps): Promise<void> {
  * Klassen-Showcase (oder spätestens beim Spielstart); Hauptmenü und Aussehens-Editor übersetzen so kein einziges zusätzliches Programm
  * (Budget Menü ≤ 92, Editor ≤ 108). Kalt kostet ein Figuren-Programm rund 3 s – darum nie erst im Moment des Spielstarts.
  */
-export async function warmupHeroWorld(d: ExtrasDeps, warmObj: (o: Object3D) => Promise<void>): Promise<void> {
+export async function warmupHeroWorld(d: ExtrasDeps, warmObj: (o: Object3D) => Promise<void>, wakeLamp?: () => void): Promise<void> {
   const { scene, camera } = d;
   const t0 = performance.now();
   const looks = WARM_LOOKS.slice(0, 2).map((p) => ({ ...randomLook(seeded(0x495), 'pirat'), ...p }) as CharacterLook);
@@ -346,11 +422,33 @@ export async function warmupHeroWorld(d: ExtrasDeps, warmObj: (o: Object3D) => P
     c.hitFlash('#ffffff');
     c.holder.traverse((o) => o.layers.set(HIDDEN_LAYER));
   }
+  // 6.0: vorgemerkte Netze der Raids und Beute (Massentruppen, Beutesäulen): im Raid entsteht so kein Programm mehr
+  await prepareTroops(d.renderer);
+  const extra = warmWorldList().map((make) => make());
+  for (const o of extra) { o.position.copy(at); o.scale.setScalar(0.001); o.traverse((c) => c.layers.set(HIDDEN_LAYER)); root.add(o); }
   const t2 = performance.now();
   await uploadTextures(d.renderer, root);
   await warmObj(root);
-  // wie die Vorwärm-Figuren des Menüs: unsichtbar bestehen lassen (ihre Effekt-Materialien halten die PBR-Programme der Gegner am Leben)
-  root.visible = false;
+  // 6.0: Schatten der Laterne (Figuren, Bauten, Laub) im nächsten Bild der Welt einmal aufnehmen lassen, statt in der ersten Nacht. Danach wie die
+  // Vorwärm-Figuren des Menüs: unsichtbar bestehen lassen (ihre Effekt-Materialien halten die PBR-Programme der Gegner am Leben)
+  if (wakeLamp) {
+    const cull: Object3D[] = [];
+    root.scale.setScalar(0.001);
+    root.position.copy(at);
+    // außerhalb des Kamerabilds blendet `updateCulledHolders` jede Figur beim Zeichnen aus, auch für die Laterne: diese beiden austragen (danach sind sie
+    // ohnehin für immer verborgen)
+    for (const c of root.children) { c.position.set(0, 0, 0); unregisterCulled(c); }
+    root.traverse((o) => {
+      o.layers.set(0);
+      if (o.frustumCulled) { o.frustumCulled = false; cull.push(o); }
+      // die Schatten-Detailstufe des Renderers hat den fernen Figuren den Schatten schon genommen: Werfer hier fest einschalten
+      if ((o as { isSkinnedMesh?: boolean }).isSkinnedMesh && ((o.userData as { skCast?: boolean }).skCast ?? o.castShadow)) { o.userData.skOwn = true; o.castShadow = true; }
+    });
+    const w = shadowWarmers(() => { root.visible = false; for (const o of cull) o.frustumCulled = true; });
+    w.position.copy(at); w.scale.setScalar(0.001);
+    scene.add(w);
+    wakeLamp();
+  } else root.visible = false;
   const t3 = performance.now();
   preload.mark(`warm: Welt-Figuren PBR ${Math.round(t3 - t0)} ms (laden ${Math.round(t1 - t0)}, Figuren ${Math.round(t2 - t1)}, übersetzen ${Math.round(t3 - t2)}) #${d.renderer.info.programs?.length ?? 0}`);
 }

@@ -2,6 +2,7 @@ import { action, BT, cond, selector, sequence, tracked, type BtNode } from './be
 import type { NavGrid } from './navGrid';
 import type { Enemy, EnemyWorld } from '../entities/enemy';
 import { angleDiff } from '../core/mathUtil';
+import { ROLE, backoffSpot, guardSpot, roleOf, wardOf } from './landRoles';
 
 /** Was der Baum je Logikschritt über die Lage weiß (ein Objekt für alle Gegner, wird nur neu befüllt) */
 export interface BrainCtx {
@@ -109,11 +110,30 @@ const chase = action<Enemy, BrainCtx>('Jagd', (e, c) => {
   const ranged = want > 4;
   e.state = e.timer > 0 && c.dist < want + 3 ? 'strafe' : 'chase';
   if (c.dist > want + 0.6 || (ranged && !c.los)) e.goTo(c.tx, c.tz, 1, true, c.toT, ranged && c.los ? want : 0.2);
-  else if (ranged && c.dist < want - 3) e.goTo(e.x - Math.sin(c.toT) * 3, e.z - Math.cos(c.toT) * 3, 0.8, true, c.toT);
+  else if (ranged && c.dist < want - ROLE.slack && backoffSpot(c.nav, e.x, e.z, c.tx, c.tz, e.radius, e.flankSide, e.spot)) e.goTo(e.spot.x, e.spot.z, 0.85, true, c.toT);
   else e.stand(c.toT);
   if (e.state === 'strafe') e.strafe(c.toT, 0.45);
   return BT.Running;
 });
+
+/** Schildwall: zwischen das Ziel und einen bedrängten Schützen oder Heiler treten, Schild voran */
+const shield = action<Enemy, BrainCtx>('Decken', (e, c) => {
+  const w = e.ward!;
+  e.state = 'chase';
+  guardSpot(w, c.tx, c.tz, e.flankSide, e.spot);
+  const d = Math.hypot(e.spot.x - e.x, e.spot.z - e.z);
+  if (d > 0.6 && (!c.nav || c.nav.clearAt(e.spot.x, e.spot.z) >= e.radius)) e.goTo(e.spot.x, e.spot.z, 1.1, true, c.toT);
+  else e.stand(c.toT);
+  return BT.Running;
+});
+
+/** Hat dieser Schildträger jemanden zu decken? Alle 0,6 s neu gewählt */
+function guards(e: Enemy, c: BrainCtx): boolean {
+  if (roleOf(e.def) !== 'front' || !c.w.enemies) return false;
+  e.wardT -= c.dt;
+  if (e.wardT <= 0 || (e.ward && !e.ward.alive)) { e.wardT = ROLE.every; e.ward = wardOf(e, c.w.enemies, c.tx, c.tz); }
+  return !!e.ward;
+}
 
 /** Verdacht: zur letzten bekannten Stelle gehen und sich umsehen */
 const investigate = action<Enemy, BrainCtx>('Verdacht', (e, c) => {
@@ -156,6 +176,7 @@ export const ENEMY_TREE: BtNode<Enemy, BrainCtx> = selector<Enemy, BrainCtx>('Wu
       sequence('Angreifen?',
         cond('in Reichweite', (e, c) => e.timer <= 0 && c.dist < (e.def.keep > 4 ? 24 : e.def.keep + 1.4) && (c.los || c.dist < 3)),
         tracked(attack)),
+      sequence('Decken?', cond('Schützling bedrängt', guards), tracked(shield)),
       sequence('Flankieren?',
         cond('Platz besetzt', (e, c) => !e.def.boss && e.def.keep <= 4 && !e.hasToken && c.dist < 12 && c.w.attackersNear(e) > 0),
         tracked(flank)),

@@ -12,14 +12,17 @@ import {
   type Material,
   type Side,
   type Texture,
+  Vector2,
   Vector3,
   Vector4,
 } from 'three';
 import { markShared } from './dispose';
+import { SHORE_BIO_GLSL, SHORE_PH_GLSL } from './shoreGlow';
 import { ensureCsm } from './csm';
 import { cubeUvDefines, envShared } from './ibl';
 import { fogUniforms } from './atmosphere';
 import { isWind, windShared, WIND_PARS, WIND_VERTEX } from './wind';
+import { whaleSea, WET_SKIN_COLOR, WET_SKIN_PARS, WET_SKIN_VERT, WET_SKIN_VERT_PARS } from './wetSkin';
 import { WATER_ALPHA } from './outline';
 import { WET_PARS, wetShared } from './wetness';
 import { clamp01 } from '../core/mathUtil';
@@ -28,6 +31,7 @@ import { TERRAIN_BANDS, TERRAIN_ROUGH, TERRAIN_SLOPE } from '../data/terrainLook
 
 import { RENDER_LOOK } from '../data/qualityTiers';
 import { FACE_FRAG_GLSL, FACE_PARS_GLSL } from './heroFaceGlsl';
+import { CLOTH_TINT_FRAG_GLSL, CLOTH_TINT_PARS_GLSL, clothTintUniforms, type ClothTintUniforms } from './clothTintGlsl';
 import { HERO_DETAIL_GATE } from '../data/lightLook';
 
 const LIT_KNEE = RENDER_LOOK.litShoulder.knee.toFixed(3);
@@ -219,6 +223,10 @@ export interface ToonOptions {
    * Editor und Bühnen setzen es nie (C2-/C2.5-Studio-Look bleibt beim Toon-Pfad).
    */
   heroPbr?: boolean;
+  /** 6.0 Schicht 1 – Haupt- und Zierfarbe der Kleidung (render/clothTintGlsl.ts): nur Uniforms, kein eigenes Programm */
+  tint?: ClothTintUniforms | null;
+  /** 6.0 – Lagen-Ordnung der Hero-Kleidung: nur die Tiefe rückt `[0]` m vom Auge weg (untere Lage unter Rock und Stiefelschaft), ab Höhe `[1]` m der Bindelage */
+  push?: [number, number];
 }
 /**
  * 4.9.5b – Gesichts-Ebene der Hero-Haut (render/heroFaceGlsl.ts). Alle Werte im Raum des Körpernetzes (Meter, y oben, −z vorn, vor Morph und Skinning).
@@ -443,7 +451,9 @@ const WET_PRE_GLSL = /* glsl */ `
   vec3 skUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
   float skUp = clamp(dot(normal, skUpV), 0.0, 1.0);
   // 4.94A: nasse Schiffsplanken (uDeckWetness, nur Materialien mit uSkDeckK) laufen über denselben Pfad wie Regen-Nässe
-  float skWetK = max(max(uWet, uDeckWetness * uSkDeckK) * (0.35 + 0.65 * skUp), skShoreWet * (0.35 + 0.65 * skUp));
+  // 6.0: Regen und Gischt (skRainK) spiegeln voll; der nasse Ufersaum ist getränkter Sand – dunkler, mit leisem Himmelsglanz, nie ein blauer Lackstreifen
+  float skRainK = max(uWet, uDeckWetness * uSkDeckK) * (0.35 + 0.65 * skUp);
+  float skWetK = max(skRainK, skShoreWet * (0.35 + 0.65 * skUp));
   vec3 skWN = normal;
   #ifdef SK_PUDDLE
   if (uPuddle > 0.002) {
@@ -1174,6 +1184,8 @@ const CHAR_GLSL = /* glsl */ `
     outgoingLight += diffuseColor.rgb * (1.0 - skMetal * 0.7) * uHeroFront * (0.4 + 0.6 * ndv) * skFaceAO * uSkReal;
     // Block C1 – Kerne magischer Foki (gesättigtes Rubinrot der Karte) glimmen leise aus sich selbst, auch auf der Schattenseite
     if (uSkCore > 0.0) outgoingLight += diffuseColor.rgb * smoothstep(0.3, 0.58, diffuseColor.r - max(diffuseColor.g, diffuseColor.b)) * uSkCore * (0.75 + 0.25 * ndv);
+    // 6.0 – Socket-Ausrüstung: kaltes Leuchten (türkise Runen, Steine, Seelenlicht der Karte) über denselben Regler mit negativem Vorzeichen
+    if (uSkCore < 0.0) outgoingLight -= diffuseColor.rgb * smoothstep(0.1, 0.34, min(diffuseColor.g, diffuseColor.b) - diffuseColor.r) * uSkCore * (0.75 + 0.25 * ndv);
     // 4.9.6c – kein blaues Aufleuchten der Haare (nur in der Welt): die kühlen Kanten – Ozean-Gegenkante (#38BDF8, knapp über der Bloom-Schwelle),
     // Himmels-Saum, kühles Gegenlicht und Himmelsspiegelung – zogen dunkles und braunes Haar bei jeder Drehung im Angriff ins Cyan. Zum Rand hin
     // bleibt jeder Kanal nahe am Farbton des Haars selbst (blau gefärbtes Haar darf blau leuchten; die Lichtbänder in der Mitte bleiben unberührt)
@@ -1299,7 +1311,7 @@ ${CHAR_GLSL}
     #ifdef SK_FX
       // Treffer: Fresnel-Randlicht leuchtet kurz auf (Kanten zur Kamera hin hell, Mitte bleibt lesbar)
       float skFres = pow(1.0 - ndv, 3.0);
-      outgoingLight += uHitCol * (skFres * 2.4 + 0.1) * uHit;
+      outgoingLight += uHitCol * (skFres * 2.4 + 0.1) * max(uHit, 0.0);
       // Auflösen: glühender Rand an der Schwelle
       if (uDissolve > 0.0) {
         float skEdge = 1.0 - smoothstep(0.0, 0.07, skFxNoise() - uDissolve);
@@ -1328,6 +1340,17 @@ const DETAIL_GLSL = /* glsl */ `
     cellI = bi + ti; fr = t - ti;
   }
 `;
+/** Dichter Tropenboden über 4,5 m: dunkle Walderde mit Moosflecken über der Farbe `c` (`p` = Weltlage). Sand-Muster und Sand-Rand der Wiesendecke nutzen dieselbe Rechnung */
+const soilGlsl = (c: string, p: string, k = '1.0', after = ''): string => `{
+      float skSoil = smoothstep(${f2(TERRAIN_BANDS.beach - 0.2)}, ${f2(TERRAIN_BANDS.beach + 1.3)}, vSkWorld.y + (skdF(${p} * 0.09 + 13.0) - 0.5) * 1.6) * ${k};
+      if (skSoil > 0.003) {
+        float skMossN = smoothstep(0.42, 0.72, skdF(${p} * 0.21 + 31.0));
+        vec3 skEarth = mix(vec3(0.23, 0.17, 0.11), mix(vec3(0.165, 0.145, 0.085), vec3(0.15, 0.26, 0.1), skQ), skMossN);
+        skEarth *= 0.82 + 0.36 * skdN(${p} * 3.1 + 9.0);
+        ${c} = mix(${c}, skEarth * (0.7 + 0.5 * dot(${c}, vec3(0.333))), skSoil * 0.78);
+        ${after}
+      }
+    }`;
 const DETAIL_FRAG: Record<DetailKind, string> = {
   sand: /* glsl */ `{
     vec2 p = vSkWorld.xz;
@@ -1335,24 +1358,27 @@ const DETAIL_FRAG: Record<DetailKind, string> = {
     float skFp = min(max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition))), 2.0);
     float nearK = 1.0 - smoothstep(25.0, 90.0, camD);
     // feines Korn aus weichem Rauschen (keine Pixelquadrate aus der Nähe)
-    float fineK = (1.0 - smoothstep(8.0, 40.0, camD)) * skFade(0.03, skFp);
+    // skQ = 0: Inselboden mit Nahkachel – das feine Korn kommt aus der Aufnahme (gerechnetes Korn verlor weit vom Ursprung die Rechengenauigkeit und
+    // wurde zu Würmern), ebenso Windrippel und Dünen: im Zwei-Meter-Takt standen sie als Zebrastreifen auf Sand und Erde
+    float fineK = (1.0 - smoothstep(8.0, 40.0, camD)) * skFade(0.03, skFp) * skQ;
     float grain = (skdN(p * 34.0) - 0.5) * 0.2 * fineK + (skdN(p * 11.0) - 0.5) * 0.12 * nearK * skFade(0.09, skFp) + (skdN(p * 5.0) - 0.5) * 0.14 * (1.0 - smoothstep(60.0, 160.0, camD)) * skFade(0.2, skFp);
     // 4.9.6e-1b: Windrippel ohne Parallel-Streifen – Phase großräumig verbogen (Domänen-Verzerrung, ~25 m), Stärke fleckig (Rippelfelder
     // wechseln mit glattem Sand), damit die Lagune aus der Höhe kein Linienraster zeigt
     float rip = sin((p.x * 0.8 + p.y * 0.35) * 3.2 + skdF(p * 0.045 + 7.0) * 26.0 + skdN(p * 0.6) * 4.0) * 0.5 + 0.5;
     float macro = skdF(p * 0.04) - 0.5;
     float ripMask = smoothstep(0.38, 0.72, skdF(p * 0.06 + 23.0));
-    float ripK = mix(0.5, smoothstep(0.25, 0.75, rip), ripMask);
+    float ripK = mix(0.5, smoothstep(0.25, 0.75, rip), ripMask * skQ);
     diffuseColor.rgb *= 1.0 + grain + (ripK - 0.5) * 0.16 * (1.0 - smoothstep(50.0, 140.0, camD)) + macro * 0.26;
     // Farbspiel: helle, trockene Flächen gegen goldbraune Senken
-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.94, 0.8), smoothstep(0.45, 0.8, skdF(p * 0.07 + 3.1)) * 0.6);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.94, 0.8), smoothstep(0.45, 0.8, skdF(p * 0.07 + 3.1)) * (0.25 + 0.35 * skQ));
     // 4.94A – vier Höhenschichten des Inselbodens (Höhe über der ruhigen Wasserlinie, siehe data/terrainLook.ts):
     // (1) Nasse Gezeitenzone 0 – 1,4 m: dunkler, spiegelnder Ufersand (Rauheit ~0,18). Die Nassgrenze atmet mit den auflaufenden Wellen
     //     (sanfte Benetzung), dicht an der Wasserlinie tanzt das Licht der Kaustiken über den Sand.
     float skWash = sin(uSkWetTime * 0.75 + skdN(p * 0.13) * 6.2831) * 0.16 + (skdN(p * 0.6 + 2.0) - 0.5) * 0.22;
     float wet = 1.0 - smoothstep(${f2(TERRAIN_BANDS.tidal - 0.5)}, ${f2(TERRAIN_BANDS.tidal + 0.12)}, vSkWorld.y + skWash);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.66, 0.58, 0.46), wet * 0.92);
-    skShoreWet = wet * 0.95;
+    // 6.0: dunkler Basalt- und Aschesand saugt das Wasser auf – ohne die Dämpfung spiegelte sein schwarzer Saum den Himmel als blaues Lackband (heller Sand unverändert)
+    skShoreWet = wet * 0.95 * mix(0.32, 1.0, smoothstep(0.06, 0.36, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))));
     skRoughK *= mix(${f3(TERRAIN_ROUGH.beach / 0.85)}, ${f3(TERRAIN_ROUGH.tidal / 0.85)}, wet);
     if (uCausticsStrength > 0.01 && vSkWorld.y < 0.55) {
       // weiche Lichtflecken dicht an der Wasserlinie (breit und ruhig: ein Widerschein, kein Liniennetz auf trockenem Sand)
@@ -1367,31 +1393,28 @@ const DETAIL_FRAG: Record<DetailKind, string> = {
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.02, 1.0, 0.955), skBleach * 0.8);
     diffuseColor.rgb *= 1.0 + (skdN(p * 58.0) - 0.5) * 0.1 * skBleach * fineK;
     // (3) Dichter Tropenboden über 4,5 m: wo keine Wiese liegt, ist der Grund dunkle Walderde mit Moosflecken (flache Stellen)
-    {
-      float skSoil = smoothstep(${f2(TERRAIN_BANDS.beach - 0.2)}, ${f2(TERRAIN_BANDS.beach + 1.3)}, vSkWorld.y + (skdF(p * 0.09 + 13.0) - 0.5) * 1.6);
-      if (skSoil > 0.003) {
-        float skMossN = smoothstep(0.42, 0.72, skdF(p * 0.21 + 31.0));
-        vec3 skEarth = mix(vec3(0.23, 0.17, 0.11), vec3(0.15, 0.26, 0.1), skMossN);
-        skEarth *= 0.82 + 0.36 * skdN(p * 3.1 + 9.0);
-        diffuseColor.rgb = mix(diffuseColor.rgb, skEarth * (0.7 + 0.5 * dot(diffuseColor.rgb, vec3(0.333))), skSoil * 0.78);
-        skRoughK *= mix(1.0, 1.08, skSoil);
-      }
+    ${soilGlsl('diffuseColor.rgb', 'p', '1.0', 'skRoughK *= mix(1.0, 1.08, skSoil);')}
+    // 6.0 – Inselboden landeinwärts: dunkle, humose Krume, trockener heller Lehm und Trittspuren wechseln im Maßstab von Schritten (vorher eine einzige
+    // ockerfarbene Fläche von der Figur bis zum Hügel); der Strand bleibt heller Sand mit leichtem Spiel
+    if (skQ < 0.5) {
+      float skLa = mix(0.22, 1.0, smoothstep(1.7, 3.2, vSkWorld.y)), skKr = smoothstep(0.42, 0.68, skdF(p * 0.19 + 27.0)), skLe = smoothstep(0.46, 0.72, skdF(p * 0.083 + 71.0)) * (1.0 - skKr);
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.6, 0.56, 0.52), skKr * 0.8 * skLa) * mix(vec3(1.0), vec3(1.2, 1.18, 1.14), skLe * skLa) * (1.0 + (skdF(p * 0.85 + 15.0) - 0.5) * 0.34 * skLa);
     }
     // Dünen: flache Wellen im Maßstab von Metern, Kämme heller, Mulden warm und dunkel (gibt der Fläche Tiefe, auch aus der Ferne)
     float dn = skdF(p * 0.11 + 17.0);
     float duneBand = sin((p.x * 0.7 + p.y * 0.45) * 0.55 + dn * 6.0 + skdF(p * 0.018 + 5.0) * 16.0) * 0.5 + 0.5;
-    duneBand = mix(0.5, duneBand, smoothstep(0.3, 0.7, skdF(p * 0.03 + 61.0)));
+    duneBand = mix(0.5, duneBand, smoothstep(0.3, 0.7, skdF(p * 0.03 + 61.0)) * skQ);
     diffuseColor.rgb *= 0.93 + duneBand * 0.14;
-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.05, 0.9, 0.78), smoothstep(0.5, 0.85, skdF(p * 0.23 + 41.0)) * 0.45);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.05, 0.9, 0.78), smoothstep(0.5, 0.85, skdF(p * 0.23 + 41.0)) * (0.2 + 0.25 * skQ));
     // Spülsaum: dunkle Linie aus Tang und Treibgut am Flutrand, dahinter feuchter Glanz
     float tideY = vSkWorld.y - (0.78 + (skdN(p * 0.35) - 0.5) * 0.28);
     float wrack = (1.0 - smoothstep(0.0, 0.07, abs(tideY))) * (0.35 + 0.65 * smoothstep(0.35, 0.8, skdN(p * 2.4 + 6.0)));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.17, 0.11), wrack * 0.7 * (1.0 - smoothstep(60.0, 160.0, camD)));
     // Muschelsplitter / helle Körner
-    float peb = smoothstep(0.86, 0.93, skdN(p * 13.0 + 5.7)) * skFade(0.077, skFp);
+    float peb = smoothstep(0.86, 0.93, skdN(p * 13.0 + 5.7)) * skFade(0.077, skFp) * skQ;
     diffuseColor.rgb += peb * 0.1 * nearK;
     // Kiesel und dunkle Treibgutkörner, Rippelkämme etwas heller: mehr Tiefe im Nahbereich
-    float dark = smoothstep(0.9, 0.96, skdN(p * 21.0 + 1.3)) * skFade(0.048, skFp);
+    float dark = smoothstep(0.9, 0.96, skdN(p * 21.0 + 1.3)) * skFade(0.048, skFp) * skQ;
     diffuseColor.rgb *= 1.0 - dark * 0.22 * nearK;
     diffuseColor.rgb *= 0.92 + ripK * 0.14 * (1.0 - smoothstep(30.0, 110.0, camD));
     // Relief fürs Licht: Windrippel, Korn und Kiesel
@@ -1412,35 +1435,28 @@ const DETAIL_FRAG: Record<DetailKind, string> = {
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.74, 0.84, 0.7), smoothstep(0.55, 0.8, skdF(p * 0.03 + 5.0)) * 0.75);
     float meadowK = smoothstep(0.6, 0.78, skdF(p * 0.05 + 21.0));
     float skFp = min(max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition))), 2.0);
-    float flK = step(0.93, skdN(p * 15.0 + 3.0)) * meadowK * skFade(0.067, skFp);
+    float flK = step(0.93, skdN(p * 15.0 + 3.0)) * meadowK * skFade(0.067, skFp) * mix(smoothstep(24.0, 50.0, camD), 1.0, skQ);
     vec3 flC = mix(vec3(0.96, 0.86, 0.34), vec3(0.88, 0.42, 0.56), step(0.5, skdN(p * 3.1 + 7.0)));
     diffuseColor.rgb = mix(diffuseColor.rgb, flC, flK * 0.85 * (1.0 - smoothstep(70.0, 220.0, camD)));
     float mid = skdN(p * 0.45) - 0.5;
-    // Halme: gestreckte weiche Rauschmuster in zwei Richtungen (wirkt wie dichter Rasen statt Pixel)
-    float fineK = (1.0 - smoothstep(6.0, 34.0, camD)) * skFade(0.025, skFp);
-    vec2 r1 = vec2(p.x * 0.8 + p.y * 0.6, -p.x * 0.6 + p.y * 0.8);
-    float bl = skdN(vec2(r1.x * 46.0, r1.y * 9.0)) * 0.6 + skdN(vec2(p.x * 40.0, p.y * 11.0) + 3.3) * 0.4;
-    // Halme aus mehr als ~8 m Abstand oder flachem Blickwinkel: nur noch der Mittelwert (kein Kriseln)
-    bl = mix(0.5, bl, skFade(0.025, skFp));
-    float blades = (bl - 0.5) * 0.34 * fineK + (skdN(p * 6.0) - 0.5) * 0.18 * (1.0 - smoothstep(40.0, 130.0, camD)) * skFade(0.17, skFp);
-    // Halmbüschel und dunkle Lücken dazwischen
-    float tuft = (smoothstep(0.7, 0.9, skdN(vec2(p.x * 9.0, p.y * 2.2))) * skFade(0.11, skFp) - smoothstep(0.75, 0.95, skdN(p * 3.1 + 9.1)) * 0.6) * nearK;
-    diffuseColor.rgb *= 1.0 + mid * 0.24 + blades + tuft * 0.18;
+    // 6.0: das Korn der Wiese hat keine Richtung mehr. Vorher waren die Halme Rauschen, das 4 : 1 bis 5 : 1 immer entlang derselben Weltachse gestreckt war,
+    // als Farbe UND als Relief: am Boden lange, parallele Schlieren. Halme zeigt jetzt die Nahkachel aus Aufnahmen (NEAR_GLSL)
+    float bl = mix(0.5, skdN(p * 27.0 + 3.3), skFade(0.037, skFp));
+    float tuft = -smoothstep(0.75, 0.95, skdN(p * 3.1 + 9.1)) * 0.6 * nearK;
+    diffuseColor.rgb *= 1.0 + mid * 0.24 + (bl - 0.5) * 0.3 * nearK * skQ + (skdN(p * 6.0) - 0.5) * 0.18 * (1.0 - smoothstep(40.0, 130.0, camD)) * skFade(0.17, skFp) + tuft * 0.18;
     float dirt = smoothstep(0.78, 0.86, skdN(p * 0.09 + 7.3));
     // Erdflecken nie heller als der Boden drumherum (auf Asche und Schlundgras leuchteten sie wie Sandinseln)
     // und nur auf grünem Gras erdbraun: auf Asche, Moos und Schlundgras ist die kahle Stelle ein dunklerer Ton des Bodens
     float skDirtK = clamp(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) / 0.17, 0.3, 1.0);
     float skGreen = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * 9.0, 0.0, 1.0);
     vec3 skDirt = mix(diffuseColor.rgb * vec3(0.72, 0.66, 0.6), vec3(0.42, 0.33, 0.22) * skDirtK, skGreen);
-    diffuseColor.rgb = mix(diffuseColor.rgb, skDirt * mix(1.0, 0.88 + skdN(p * 16.0) * 0.24, skFade(0.06, skFp)), dirt * 0.7);
+    diffuseColor.rgb = mix(diffuseColor.rgb, skDirt * mix(1.0, 0.88 + skdN(p * 16.0) * 0.24, skFade(0.06, skFp)), dirt * mix(0.28, 0.7, skQ));
     // Klee- und Blütentupfer, dunkle Rillen zwischen den Büscheln, feine Lichtkanten: Tiefe wie bei den Pflanzen darüber
     float clover = smoothstep(0.62, 0.9, skdN(p * 4.2 + 2.2)) * nearK * skFade(0.24, skFp);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.8, 1.12, 0.8), clover * 0.5);
-    float bloom = step(0.992, skdN(p * 26.0 + 8.4)) * nearK * skFade(0.038, skFp);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.88, 0.45), bloom * 0.7);
     float gap = smoothstep(0.7, 0.15, skdN(vec2(p.x * 6.0, p.y * 6.0) + 4.0)) * nearK * skFade(0.17, skFp);
     diffuseColor.rgb *= 1.0 - gap * 0.12;
-    skDetH = bl * 0.9 + tuft * 0.5;
+    skDetH = bl * 0.9 * skQ + tuft * 0.5;
     skDetA = 0.045 * (1.0 - smoothstep(8.0, 36.0, camD));
   }`,
   grassCap: '', // unten aus grass + Randcode zusammengesetzt
@@ -1561,33 +1577,109 @@ const DETAIL_FRAG: Record<DetailKind, string> = {
   }`,
 };
 
-interface PbrPatch { deck: number; rough: number; metal: number; roughMap: Texture | null; metalMap: Texture | null; env: boolean; envOn: boolean; fx?: ToonFxUniforms; reflect: number; puddles: number; ringel: number; trim: boolean; surf: number; char: boolean; eyeUv: [number, number, number, number] | null; hairC: [number, number, number] | null; mask: boolean; forge: ForgeKind | null; forgeScale: number; forgeTex: { tex: Texture; depth: number; rough: number } | null; slope: ForgeKind | null; slopeColor: Color | null; real: number; face: FaceUniforms | null; relief?: number; cavity?: number; envK?: number; gloss?: number; core?: number }
+/** 6.0: untere Stofflagen verlieren die Tiefenprüfung gegen Rock und Stiefelschaft (nur die Tiefe rückt nach hinten, das Bild bleibt gleich); negativ = Haut: nur die Beine, Hände und Rumpf bleiben */
+const PUSH_GLSL = `#include <project_vertex>
+if (uSkPush.x != 0.0) { float skPk = abs(uSkPush.x) * smoothstep(uSkPush.y, uSkPush.y + 0.06, position.y); if (uSkPush.x < 0.0) skPk *= (1.0 - smoothstep(0.24, 0.3, abs(position.x))) * (1.0 - smoothstep(1.06, 1.12, position.y)); if (uSkPush.y > 5.0) skPk = uSkPush.x * smoothstep(0.0, 0.3, dot(normalize(transformedNormal), normalize(mvPosition.xyz))); vec4 skPq = projectionMatrix * vec4(mvPosition.xyz * (1.0 + skPk / max(length(mvPosition.xyz), 0.1)), 1.0); gl_Position.z = skPq.z / skPq.w * gl_Position.w; }`;
+
+/**
+ * 6.0: geschlossene Stoffhüllen (Rock mit Futter) zeigen nie eine Rückseite. `push: ONE_SIDED` lässt sie weg: sonst sticht im Schritt die Rückseite
+ * des Futters als farbiger Fetzen durch den Stoff. Schalter über `uSkPush.y` (sonst die Höhe, unter 2 m), kein neues Programm.
+ */
+export const ONE_SIDED: [number, number] = [0, 9];
+/** 6.0: Umhänge, Schal und Riemen haben zwei fast aufeinanderliegende Lagen, sind aber nicht überall geschlossen: die abgewandte Lage tritt 18 mm zurück, statt als graue Flecken durchzustechen */
+export const LAYERED: [number, number] = [0.018, 6];
+const ONE_SIDED_GLSL = '#include <clipping_planes_fragment>\nif (uSkPush.y > 8.0 && !gl_FrontFacing) discard;';
+
+interface PbrPatch { deck: number; rough: number; metal: number; roughMap: Texture | null; metalMap: Texture | null; env: boolean; envOn: boolean; fx?: ToonFxUniforms; reflect: number; puddles: number; ringel: number; trim: boolean; surf: number; char: boolean; eyeUv: [number, number, number, number] | null; hairC: [number, number, number] | null; mask: boolean; forge: ForgeKind | null; forgeScale: number; forgeTex: { tex: Texture; depth: number; rough: number } | null; slope: ForgeKind | null; slopeColor: Color | null; real: number; face: FaceUniforms | null; tint: ClothTintUniforms | null; push: [number, number] | null; relief?: number; cavity?: number; envK?: number; gloss?: number; core?: number }
 
 /** Steile Hänge werden zu Fels (4.4A): Neigung aus der Eckpunkt-Normale, Fels dreiseitig im Inselraum projiziert; nach dem Muster des Bodens eingemischt */
 const SLOPE_GLSL = /* glsl */ `
   {
     vec3 skWnS = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz);
     // 4.94A: Klippen ab 38° Neigung (uSkSlopeP.z = 1 − cos 36°, weicher Übergang bis ~41°)
-    float skSteep = smoothstep(uSkSlopeP.z, uSkSlopeP.z + ${f3(TERRAIN_SLOPE.span)}, 1.0 - skWnS.y);
+    // 6.0: der Übergang franst je Bildpunkt aus, statt an den Dreieckskanten des Geländes entlangzulaufen
+    float skSl = 1.0 - skWnS.y;
+    // (die Stärke wächst mit der Neigung: sonst brachen auf sanften Wiesen einzelne kahle Felsflecken durch)
+    if (skSl > uSkSlopeP.z - 0.08) skSl += ((skdN(vSkLoc.xz * 1.1 + vSkLoc.y * 0.9) - 0.5) * 0.11 + (skdN(vSkLoc.xz * 3.7 - vSkLoc.y * 2.9 + 9.0) - 0.5) * 0.07 * (1.0 - smoothstep(30.0, 80.0, distance(vSkWorld, cameraPosition)))) * smoothstep(uSkSlopeP.z - 0.08, uSkSlopeP.z + 0.02, skSl);
+    float skSteep = smoothstep(uSkSlopeP.z, uSkSlopeP.z + mix(0.2, ${f3(TERRAIN_SLOPE.span)}, skQ), skSl);
+    // 6.0: die Halm- und Rippelmuster liegen in der Waagerechten; an Hängen zögen sie sich zu Wülsten in die Länge
+    skDetA *= smoothstep(0.82, 0.975, skWnS.y);
     if (skSteep > 0.002) {
-      vec3 w = abs(skWnS); w = w * w; w = w * w; w /= (w.x + w.y + w.z + 1e-5);
+      // Inseln (skQ = 0): schmale Übergänge zwischen den Projektionen, sonst verschmiert ein 45°-Hang zu Falten
+      vec3 w = abs(skWnS); w = w * w; w = w * w; w *= mix(w, vec3(1.0), skQ); w /= (w.x + w.y + w.z + 1e-5);
       vec3 q = vSkLoc * uSkSlopeP.x;
-      vec4 r = texture2D(uSkRock, q.zy) * w.x + texture2D(uSkRock, q.xz) * w.y + texture2D(uSkRock, q.xy) * w.z;
+      vec4 rx = texture2D(uSkRock, q.zy), ry = texture2D(uSkRock, q.xz), rz = texture2D(uSkRock, q.xy);
+      vec4 r = rx * w.x + ry * w.y + rz * w.z;
+      // 6.0: zweite Lage, gut doppelt so groß und schräg gestellt; ein Rauschfeld entscheidet, welche Lage vorn liegt – kein Fugenraster, keine Kachel
+      vec3 qb = vec3(q.x * 0.79 - q.z * 0.61, q.y + q.x * 0.21, q.x * 0.61 + q.z * 0.79) * 0.44 + 0.37;
+      vec4 bx = texture2D(uSkRock, qb.zy), by = texture2D(uSkRock, qb.xz), bz = texture2D(uSkRock, qb.xy);
+      vec4 rb = bx * w.x + by * w.y + bz * w.z;
+      // Aufnahmen echter Felswände (tools/islands600/hangfels.mjs): Blaukanal = Sockel 0,1 + Tiefe der Klüfte, Grün und Deckkraft = Gefälle des
+      // Reliefs (±1,25) statt Rauheit und Höhe – eine 8-Bit-Höhe zerfiel aus der Nähe in Höhenlinien. Gerechnete Felssätze haben im Blaukanal 0
+      float skHang = smoothstep(0.02, 0.08, r.b);
+      float skMixF = skdF(vSkLoc.xz * 0.11 + vSkLoc.y * 0.17 + 41.0);
+      if (skHang > 0.0) {
+        vec2 a = (rx.ga - 0.5) * 2.5 * w.x, b = (ry.ga - 0.5) * 2.5 * w.y, c = (rz.ga - 0.5) * 2.5 * w.z;
+        vec3 g0 = vec3(b.x + c.x, a.y + c.y, a.x + b.y);
+        a = (bx.ga - 0.5) * 2.5 * w.x; b = (by.ga - 0.5) * 2.5 * w.y; c = (bz.ga - 0.5) * 2.5 * w.z;
+        vec3 g1 = vec3(b.x + c.x, a.y + c.y, a.x + b.y);
+        // zweite Lage zurück in den Inselraum drehen (Transponierte der Drehung oben)
+        g1 = vec3(0.79 * g1.x + 0.21 * g1.y + 0.61 * g1.z, g1.y, 0.79 * g1.z - 0.61 * g1.x);
+        skRockG = mix(g0 + g1 * 0.6, g1 + g0 * 0.45, smoothstep(0.36, 0.64, skMixF + (rb.r - r.r) * 0.35)) * uSkSlopeP.y * 3.0;
+        r.g = mix(r.g, 0.95 - 0.12 * r.r, skHang); rb.g = r.g; r.a = mix(r.a, r.r, skHang); rb.a = mix(rb.a, rb.r, skHang);
+      }
+      float skMixB = smoothstep(0.36, 0.64, skMixF + (rb.a - r.a) * 0.35);
+      if (skHang > 0.5) {
+        // 6.0: aus der Nähe eine dritte Lage derselben Aufnahme, 2,9-mal kleiner (rund 300 Bildpunkte je Meter): Bruchkanten und Splitter statt weicher Falten
+        float skCn = (1.0 - skQ) * (1.0 - smoothstep(13.0, 32.0, distance(vSkWorld, cameraPosition)));
+        if (skCn > 0.01) {
+          vec3 qn = vec3(q.x * 0.87 + q.z * 0.49, q.y, q.z * 0.87 - q.x * 0.49) * 2.9 + 0.13;
+          vec4 nx = texture2D(uSkRock, qn.zy), ny = texture2D(uSkRock, qn.xz), nz = texture2D(uSkRock, qn.xy), rn = nx * w.x + ny * w.y + nz * w.z;
+          vec2 a = (nx.ga - 0.5) * w.x, b = (ny.ga - 0.5) * w.y, c = (nz.ga - 0.5) * w.z;
+          skRockG += vec3(b.x + c.x, a.y + c.y, a.x + b.y) * 2.5 * uSkSlopeP.y * 1.9 * skCn;
+          float skCl = mix(1.0, (0.42 + 1.15 * rn.r) * (1.0 - 0.5 * smoothstep(0.25, 0.75, (rn.b - 0.1) / 0.9)), skCn);
+          r.r *= skCl; rb.r *= skCl;
+        }
+        // Der Boden füllt die Klüfte bis zu einer Tiefe, die mit der Neigung sinkt: flache Hänge zeigen einzelne Blöcke im Gras, Wände den ganzen Fels
+        float skDp = (mix(r.b, rb.b, skMixB) - 0.1) / 0.9, skL = mix(r.r * (0.8 + 0.4 * rb.r), rb.r * (0.8 + 0.4 * r.r), skMixB), skE = skSteep * 1.2 - skDp;
+        // (auf der Wiese erst ab deutlicher Neigung: einzelne flache Blöcke lasen sich als kahle Flecken)
+        if (uSkDet == 2 && skQ < 0.5) skE -= 0.4 * (1.0 - smoothstep(0.2, 0.55, skSteep));
+        skRockK = smoothstep(0.0, 0.14, skE);
+        float skGr = smoothstep(0.1, 0.24, dot(uSkSlopeC, vec3(0.333))) * smoothstep(2.0, 5.0, vSkWorld.y);
+        // im Grund der Klüfte Humus und niedriges Grün, am Fuß der Blöcke ein Schattensaum
+        // (beides wächst mit der Neigung: ohne die Rampe lagen auf fast ebenen Wegen scharf begrenzte olivgrüne Folien)
+        float skRp = smoothstep(0.02, 0.4, skSteep);
+        if (uSkDet == 1) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.165, 0.07), 0.7 * skGr * skRp);
+        diffuseColor.rgb *= 1.0 - 0.45 * smoothstep(-0.3, 0.02, skE) * mix(skRp, 1.0, skQ);
+        vec3 rc = uSkSlopeC * mix(vec3(1.12, 0.95, 0.76), vec3(1.02, 0.985, 0.94), smoothstep(0.1, 0.6, skL)) * (0.17 + 1.1 * skL) * (0.72 + 0.5 * skdF(vSkLoc.xz * 0.05 + vSkLoc.y * 0.04));
+        // Regenfahnen laufen die Wand hinab, auf Absätzen und in tiefen Fugen sitzt Moos
+        rc *= 1.0 - 0.22 * smoothstep(0.55, 0.9, skdN(vec2(dot(vSkLoc.xz, vec2(0.71, 0.7)) * 1.9, vSkLoc.y * 0.22))) * (1.0 - w.y);
+        rc = mix(rc, vec3(0.13, 0.15, 0.055) * (0.4 + 1.2 * skL), skGr * 0.75 * smoothstep(0.5, 0.95, skDp * 0.6 + 0.55 * skdF(vSkLoc.xz * 0.3 + vSkLoc.y * 0.21 + 5.0)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, rc, skRockK);
+        skRockG *= 0.25 + 0.75 * skRockK;
+        skDetA *= 1.0 - skRockK; skRoughK *= mix(1.0, 1.1 - 0.14 * skL, skRockK); skShoreWet *= 1.0 - skRockK;
+      } else {
+      // Gesteinsbänke: waagerechte Schichten mit wechselnder Dicke, die sich leicht wellen
+      float skStr = skdN(vec2(vSkLoc.y * 0.85 + skdF(vSkLoc.xz * 0.06) * 3.0, dot(vSkLoc.xz, vec2(0.031, 0.027))));
+      r = mix(vec4(r.r * (0.72 + 0.5 * rb.r), r.g, r.b, r.a * 0.62 + rb.a * 0.38), vec4(rb.r * (0.72 + 0.5 * r.r), rb.g, rb.b, rb.a * 0.72 + r.a * 0.28), skMixB);
+      r.a += (smoothstep(0.42, 0.58, skStr) - 0.5) * 0.5 * (1.0 - w.y);
       float camDs = distance(vSkWorld, cameraPosition);
       // Fels: Grundfarbe mit Schichten aus dem Höhenkanal und dunklen Fugen aus der Verdeckung; großflächig etwas Abwechslung
-      vec3 rc = uSkSlopeC * (0.62 + 0.55 * r.a) * (0.5 + 0.5 * r.r) * (0.9 + 0.2 * skdF(vSkLoc.xz * 0.05));
+      vec3 rc = uSkSlopeC * (0.62 + 0.55 * r.a) * (0.5 + 0.5 * r.r) * (0.78 + 0.44 * skdF(vSkLoc.xz * 0.05 + vSkLoc.y * 0.04));
       // 4.94A – verwitterter, dunkler Vulkan- und Kalkfels: Regenrinnen laufen die Wand hinab (dunkle Streifen), in Fugen und auf Absätzen
       // sitzen grüne Moos-Adern (folgen der Verdeckung des Felsens und großen Rauschfeldern, an Steilwänden nach unten gezogen)
       float skStreak = skdN(vec2(dot(vSkLoc.xz, vec2(0.71, 0.7)) * 1.9, vSkLoc.y * 0.22));
       rc *= 0.84 - 0.2 * smoothstep(0.55, 0.9, skStreak);
       float skVein = smoothstep(0.5, 0.74, skdF(vec2(dot(vSkLoc.xz, vec2(0.6, 0.8)) * 0.42, vSkLoc.y * 0.16) + 23.0)) * smoothstep(0.75, 0.35, r.r + (skdN(vSkLoc.xz * 2.3 + vSkLoc.y) - 0.5) * 0.3);
       skVein = max(skVein, smoothstep(0.25, 0.6, skWnS.y) * smoothstep(0.45, 0.7, skdF(vSkLoc.xz * 0.3 + 5.0)) * 0.8);
-      rc = mix(rc, vec3(0.12, 0.23, 0.085) * (0.75 + 0.5 * r.a), skVein * 0.7);
+      rc = mix(rc, vec3(0.12, 0.23, 0.085) * (0.75 + 0.5 * r.a), min(skVein, 1.0) * 0.7);
       diffuseColor.rgb = mix(diffuseColor.rgb, rc, skSteep);
+      skRockK = skSteep;
       skDetH = mix(skDetH, r.a * 1.6, skSteep);
       skDetA = mix(skDetA, uSkSlopeP.y * (1.0 - smoothstep(25.0, 110.0, camDs)), skSteep);
       skRoughK *= mix(1.0, r.g / 0.85, skSteep);
       skShoreWet *= 1.0 - skSteep;
+      }
     }
   }
 `;
@@ -1673,6 +1765,7 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
       shader.uniforms.uSkReal = { value: real };
       shader.uniforms.uSkGloss = { value: pbr.gloss ?? 1 };
       // 4.9.5b: Gesichts-Ebene (je Figur eigene Werte, sonst die geteilten Nullwerte – ein Programm)
+      Object.assign(shader.uniforms, clothTintUniforms(pbr.tint));
       const fu = pbr.face ?? NO_FACE;
       shader.uniforms.uSkFaceOn = fu.on;
       shader.uniforms.uSkFaceTex = fu.tex;
@@ -1723,7 +1816,7 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
     // Oberfläche: Figuren als Uniform (ein Programm für Haut, Stoff, Leder, Stahl, Haar, Auge), Welt als Konstante (der Übersetzer faltet die Zweige weg)
     const defs = (pbr.surf >= 0 ? '#define SK_MICRO\n' + (pbr.char ? 'uniform int uSkSurf;\n#define skSurf uSkSurf\n' : `const int skSurf = ${pbr.surf};\n`) : '') + (forgeOn ? '#define SK_FORGE\n' : '') + (pbr.slope && detail ? '#define SK_SLOPE\n' : '') + (pbr.char ? '#define SK_CHAR\n' : '') + (pbr.puddles > 0 ? '#define SK_PUDDLE\n' : '') + (pbr.roughMap ? '#define SK_ROUGHMAP\n' : '') + (pbr.metalMap ? '#define SK_METALMAP\n' : '') + (pbr.env ? '#define SK_ENV\n' + cubeUvDefines() : '') + (fxU ? '#define SK_FX\n' : '');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', defs + '#include <common>\nuniform vec3 uShadowTint;\nuniform vec3 uRimColor;\nuniform float uRimStrength;\nuniform float uSpec;\nuniform float uRimAmount;\nfloat skRoughK = 1.0;\n' + (pbr.char ? 'uniform vec3 uHeroRim;\nuniform vec3 uHeroFill;\nuniform vec3 uHeroFront;\nuniform vec4 uHeroWorld;\nuniform float uSkCore;\nuniform float uSkCel;\nuniform float uSkGloss;\nuniform float uSkMaskK;\n' + FACE_PARS_GLSL : '') + PBR_PARS_GLSL + WET_PARS + 'float skShoreWet = 0.0;\n' + (pbr.puddles > 0 ? 'uniform float uPuddleAmt;\n' : '') + (fxU ? FX_PARS_GLSL : '') + (pbr.surf >= 0 ? (pbr.char ? 'uniform vec4 uEyeUv;\nvarying vec3 vSkSph;\nvarying vec3 vSkHairP;\nfloat skHairH = 0.5;\n' + (!(pbr.reflect > 0 || pbr.puddles > 0) ? 'uniform float uSkMaskOff;\n' : '') : '') + MICRO_PARS_GLSL : '') + (pbr.env ? '#include <cube_uv_reflection_fragment>\n' : ''))
+      .replace('#include <common>', defs + '#include <common>\nuniform vec3 uShadowTint;\nuniform vec3 uRimColor;\nuniform float uRimStrength;\nuniform float uSpec;\nuniform float uRimAmount;\nfloat skRoughK = 1.0;float skRockK = 0.0;vec3 skRockG = vec3(0.0);\n' + (pbr.char ? 'uniform vec3 uHeroRim;\nuniform vec3 uHeroFill;\nuniform vec3 uHeroFront;\nuniform vec4 uHeroWorld;\nuniform float uSkCore;\nuniform float uSkCel;\nuniform float uSkGloss;\nuniform float uSkMaskK;\n' + FACE_PARS_GLSL + CLOTH_TINT_PARS_GLSL : '') + PBR_PARS_GLSL + WET_PARS + 'float skShoreWet = 0.0;\n' + (pbr.puddles > 0 ? 'uniform float uPuddleAmt;\n' : '') + (fxU ? FX_PARS_GLSL : '') + (pbr.surf >= 0 ? (pbr.char ? 'uniform vec4 uEyeUv;\nvarying vec3 vSkSph;\nvarying vec3 vSkHairP;\nfloat skHairH = 0.5;\n' + (!(pbr.reflect > 0 || pbr.puddles > 0) ? 'uniform float uSkMaskOff;\n' : '') : '') + MICRO_PARS_GLSL : '') + (pbr.env ? '#include <cube_uv_reflection_fragment>\n' : ''))
       .replace('#include <lights_toon_pars_fragment>', LIGHTS_GLSL)
       .replace('#include <opaque_fragment>', WET_PRE_GLSL + RIM_SPEC_GLSL + WET_POST_GLSL + '\n#include <opaque_fragment>'
         + (pbr.reflect > 0 ? '\ngl_FragColor.a = mix(1.0 - 0.4 * clamp(uReflect, 0.0, 1.0), 1.0, uSkMaskOff);' : '')
@@ -1743,18 +1836,21 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
       if (pbr.char) {
         // Haare: Richtung von der Kopfmitte zum Punkt, mit dem Skelett mitgedreht (für das Lichtband); für alle Figuren-Oberflächen gleich (ein Programm)
         shader.uniforms.uHairC = { value: new Vector3(...(pbr.hairC ?? [0, 0, 0])) };
+        shader.uniforms.uSkPush = { value: new Vector2(...(pbr.push ?? [0, 0])) };
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nuniform vec3 uHairC;\nvarying vec3 vSkSph;\nvarying vec3 vSkHairP;')
+          .replace('#include <project_vertex>', PUSH_GLSL)
+          .replace('#include <common>', '#include <common>\nuniform vec2 uSkPush;\nuniform vec3 uHairC;\nvarying vec3 vSkSph;\nvarying vec3 vSkHairP;')
           // 4.9.5b: vSkHairP = Lage zur Kopfmitte im Modellraum (vor dem Skinning – das Strähnen-Muster klebt am Haar)
           .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\n{ vec3 skSph = position - uHairC;\nvSkHairP = skSph;\n#ifdef USE_SKINNING\nskSph = (skinMatrix * vec4(skSph, 0.0)).xyz;\n#endif\nvSkSph = normalMatrix * skSph; }');
       }
+      if (pbr.char) shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec2 uSkPush;').replace('#include <clipping_planes_fragment>', ONE_SIDED_GLSL);
       if (pbr.char) { shader.uniforms.uSkMaskOff = WATER_ALPHA; shader.uniforms.uSkMaskK = { value: pbr.mask ? 1 : 0 }; }
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vSkObj;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkObj = position * length(modelMatrix[1].xyz);');
       shader.fragmentShader = shader.fragmentShader
         // 4.9.5b: Gesichts-Ebene der Hero-Haut (aus über uSkFaceOn; vor dem Feinrelief, damit Augen und Lippen dessen Rauheit mitnehmen)
-        .replace('#include <color_fragment>', '#include <color_fragment>\n' + (pbr.char ? FACE_FRAG_GLSL : ''))
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + (pbr.char ? CLOTH_TINT_FRAG_GLSL + FACE_FRAG_GLSL : ''))
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + MICRO_FRAG_GLSL)
         // 4.6G.2: Haut, Haar und Augen schreiben eine eigene Kennung (CLEAN_ALPHA) – die Umgebungsverdeckung lässt sie aus (keine Schmutzflecken im Gesicht)
         .replace('#include <opaque_fragment>', '#include <opaque_fragment>' + (pbr.char ? `\ngl_FragColor.a = mix(gl_FragColor.a, mix((skSurf <= 1 || skSurf == 5 || skSurf == 6) ? ${CLEAN_ALPHA.toFixed(3)} : ${CHAR_ALPHA.toFixed(3)}, 1.0, uSkMaskOff), uSkMaskK);` : ''));
@@ -1789,7 +1885,7 @@ function patch(mat: MeshToonMaterial, spec: number, rim: number, detail: DetailK
     }
     if (detail) {
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\n' + DETAIL_GLSL + 'float skDetH = 0.0;\nfloat skDetA = 0.0;\n' + (pbr.slope ? 'uniform sampler2D uSkRock;\nuniform vec3 uSkSlopeP;\nuniform vec3 uSkSlopeC;\nvarying vec3 vSkLoc;\n' : ''))
+        .replace('#include <common>', '#include <common>\n' + DETAIL_GLSL + 'float skDetH = 0.0, skQ = 1.0;\nfloat skDetA = 0.0;\n' + (pbr.slope ? 'uniform sampler2D uSkRock;\nuniform vec3 uSkSlopeP;\nuniform vec3 uSkSlopeC;\nvarying vec3 vSkLoc;\n' : ''))
         .replace('#include <color_fragment>', '#include <color_fragment>\n' + DETAIL_FRAG[detail] + (pbr.slope ? SLOPE_GLSL : ''));
       if (detail !== undefined) {
         // Relief aus der Höhe des Musters: die Normale kippt nach dem Gefälle von skDetH (Bump per Bildschirm-Ableitung)
@@ -1868,6 +1964,8 @@ export const worldLight = {
    */
   sunTint: { value: new Color(1, 1, 1) },
   skyTint: { value: new Color(1, 1, 1) },
+  /** 6.0 – Leuchtende See: Licht des Meeres von unten (Farbe mal Stärke, w = Abnahme je Meter Höhe; 0 = aus) */
+  bio: { value: new Vector4(0, 0, 0, 0) },
 };
 
 /**
@@ -1879,9 +1977,54 @@ const hr = (k: keyof typeof HERO_PBR_ROUGH, i: 0 | 1) => HERO_PBR_ROUGH[k][i].to
 
 const DET_ID: Record<DetailKind, number> = { sand: 1, grass: 2, grassCap: 3, rock: 4, stone: 5, tile: 6, plaster: 7 };
 
+/**
+ * 6.0 – Nahkachel aus Aufnahmen (`tools/islands600/nahboden.mjs`, `HarborLook.near`) für Boden, Hangfels und Felsbrocken der Inseln: rund 500 Bildpunkte je
+ * Meter für Halme, Krume und Steinchen, rund 380 für Risse und Korn im Fels. Sie liegt im freien Platz der Putz-Textur, kostet also weder ein Programm noch
+ * einen Textur-Platz. Der Mittelwert ist neutral: mit der Entfernung mitteln die Verkleinerungsstufen sie weg, eine Grenze gibt es nicht. Boden: zwei zufällig
+ * versetzte Ausschnitte, ein Rauschfeld blendet (keine Kachelung). Ab rund 12 m kommt dieselbe Aufnahme sechsmal so groß dazu: ohne sie endete die Wiese hinter
+ * dem Grasteppich in einer glatten grünen Fläche. Fels: nach der Flächenrichtung projiziert, an Wänden zieht sich nichts in die Länge.
+ */
+const NEAR_GLSL = /* glsl */ `{
+    float skNd = distance(vSkWorld, cameraPosition), skNk = -uSkHv2.z * (1.0 - smoothstep(34.0, 60.0, skNd)), skNw = uSkDet == 0 ? 0.0 : -uSkHv2.z * smoothstep(9.0, 38.0, skNd) * (1.0 - smoothstep(280.0, 640.0, skNd));
+    // Kameraanteil gefaltet, Rest klein: scharf auch 15 km vom Ursprung
+    vec3 skNr = (vec4(-vViewPosition, 0.0) * viewMatrix).xyz, skNg = fract(cameraPosition * 0.5) + skNr * 0.5, skNf = fract(cameraPosition * 0.37) + skNr * 0.37;
+    vec3 skNx = dFdx(skNr), skNy = dFdy(skNr);
+    if (max(skNk, skNw) > 0.004) {
+      float skNs = uSkDet == 0 ? 1.0 : skRockK;
+      if (skNs < 0.99) {
+        float skNi = skdN(vSkWorld.xz * 0.7) * 7.0, skNb = floor(skNi);
+        vec4 skNt = mix(textureGrad(uSkHvTex, skNg.xz + sin(vec2(3.0, 7.0) * skNb), skNx.xz * 0.5, skNy.xz * 0.5), textureGrad(uSkHvTex, skNg.xz + sin(vec2(3.0, 7.0) * (skNb + 1.0)), skNx.xz * 0.5, skNy.xz * 0.5), smoothstep(0.2, 0.8, skNi - skNb));
+        skHvR = mix(0.5, skNt.r, min(skNk, 1.0));
+        if (skNw > 0.004) {
+          vec2 skNv = fract(cameraPosition.xz * 0.083) + skNr.xz * 0.083;
+          skNi = skdN(vSkWorld.xz * 0.12 + 5.0) * 5.0; skNb = floor(skNi);
+          float skNo = mix(textureGrad(uSkHvTex, skNv + sin(vec2(5.0, 2.0) * skNb), skNx.xz * 0.083, skNy.xz * 0.083).r, textureGrad(uSkHvTex, skNv + sin(vec2(5.0, 2.0) * (skNb + 1.0)), skNx.xz * 0.083, skNy.xz * 0.083).r, smoothstep(0.2, 0.8, skNi - skNb));
+          diffuseColor.rgb *= mix(vec3(1.0), uSkDet == 1 ? mix(vec3(0.62, 0.57, 0.52), vec3(1.38, 1.42, 1.46), skNo) : mix(vec3(0.5, 0.42, 0.5), vec3(1.5, 1.58, 1.4), skNo), skNw * (1.0 - skNs));
+        }
+        // Strand: feiner Sand mit wenig Kies, landeinwärts Krume und Steinchen
+        // (Kiesnester wechseln mit feiner Krume: gleichmäßig verteilte Steinchen sahen nach Tapete aus)
+        float skNa = skNk * (1.0 - skNs) * (uSkDet == 1 ? mix(0.42, 1.0, smoothstep(1.6, 4.6, vSkWorld.y)) * mix(0.6, 1.12, smoothstep(0.34, 0.66, skdN(vSkWorld.xz * 0.43 + 9.0))) : 1.0);
+        diffuseColor.rgb *= mix(vec3(1.0), uSkDet == 1 ? mix(vec3(0.46, 0.38, 0.3), vec3(1.52, 1.6, 1.72), skNt.r) * mix(vec3(1.04, 1.0, 0.94), vec3(0.98, 1.0, 1.03), skdN(vSkWorld.xz * 0.31 + 3.0)) : mix(vec3(0.52, 0.27, 0.42), vec3(1.5, 1.74, 1.36), skNt.r), skNa);
+        // unter dem Grasteppich liegt der Boden im Schatten der Halme
+        if (uSkDet == 2) diffuseColor.rgb *= mix(1.0 - 0.42 * smoothstep(0.35, 0.85, vSkHv), 1.0, smoothstep(6.0, 30.0, skNd));
+        skRockG += vec3(skNt.g - 0.5, 0.0, skNt.a - 0.5) * (uSkDet == 1 ? 1.5 : 0.9) * skNa;
+      }
+      if (skNs > 0.01) {
+        vec3 w = max(abs((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz) - 0.3, 0.0); w.y *= uSkHv2.y; w /= w.x + w.y + w.z + 1e-4;
+        vec3 a = vec3(0.0), b = a, c = a;
+        if (w.x > 0.0) a = skNq(skNf.zy, skNx.zy * 0.37, skNy.zy * 0.37) * w.x;
+        if (w.y > 0.0) b = skNq(skNf.xz + 0.31, skNx.xz * 0.37, skNy.xz * 0.37) * w.y;
+        if (w.z > 0.0) c = skNq(skNf.xy + 0.67, skNx.xy * 0.37, skNy.xy * 0.37) * w.z;
+        diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.36, 0.37, 0.39), vec3(1.64, 1.63, 1.61), a.x + b.x + c.x), skNk * skNs);
+        skRockG += vec3(b.y + c.y, a.z + c.z, a.y + b.z) * 2.2 * skNk * skNs;
+      }
+    }
+  }`;
+
 /** Alle Detail-Muster in einem Programm: Auswahl über `uSkDet` (der Wiesenrand mit `discard` nur im eigenen Programm `SK_CAP`) */
 const WORLD_DETAIL_GLSL = /* glsl */ `
-  if (uSkDet == 1) ${DETAIL_FRAG.sand}
+  if (uSkHv2.z < 0.0) skQ = 0.0;
+  if (uSkDet == 1) ${DETAIL_FRAG.sand.replace('float wet = 1.0 -', '// 6.0: im Binnenland der Inseln (aSkHv) ist auch niedriger Boden trocken\n    float wet = 1.0 - (skQ > 0.5 ? 0.0 : vSkHv); wet *= 1.0 -')}
   else if (uSkDet == 2) ${DETAIL_FRAG.grass}
   else if (uSkDet == 4) ${DETAIL_FRAG.rock}
   else if (uSkDet == 5) ${DETAIL_FRAG.stone}
@@ -1891,8 +2034,14 @@ const WORLD_DETAIL_GLSL = /* glsl */ `
   else if (uSkDet == 3) { ${DETAIL_FRAG.grassCap} }
   #endif
   if (uSkSlopeOn > 0.5) ${SLOPE_GLSL}
+  if (uSkHv2.z < 0.0) ${NEAR_GLSL}
   // Wasserlinie: was nah über dem Meer steht, ist nass (Spritzwasser, Gezeiten) – Bodenmuster (Sand, Wiese) haben ihre eigene Uferzone
   if (uSkDet == 0) skShoreWet = max(skShoreWet, (1.0 - smoothstep(0.15, 1.5, vSkWorld.y)) * uSkShore);
+  // 6.0 – Leuchtende See: Sand, Wiese und Fels im selben kühlen Nachtton wie Himmel und Wasser (warm bleiben nur Laternen und Fenster)
+  if (uSkBio.w > 0.0 && uSkDet > 0 && uSkDet < 5) diffuseColor.rgb = mix(diffuseColor.rgb, (uSkDet == 1 ? mix(vec3(0.60, 0.64, 0.70), vec3(1.25, 1.12, 0.96), smoothstep(0.7, 1.7, vSkWorld.y)) : vec3(0.42, 0.56, 0.80)) * dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), min(uSkBio.b * 0.2, 0.7));
+  // Jede Welle läuft als Lichtsaum auf den Sand (gleiche Phase wie im Meer)
+  if (uSkDet == 1) {${SHORE_BIO_GLSL}
+  }
   // gedämpfte Palette: Grundfarben zur Helligkeit hin ziehen (Leuchtfarben über totalEmissiveRadiance bleiben unberührt)
   diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, uSkSat);
 `;
@@ -1905,7 +2054,9 @@ uniform sampler2D uSkHvTex;
 uniform vec3 uSkSunTint;
 uniform vec3 uSkSkyTint;
 varying float vSkHv;
-float skHvWet = 0.0;
+float skHvWet = 0.0, skHvR = 0.5;
+// Fels-Nahkachel: Helligkeit und Gefälle (anderthalb Bildpunkte Abstand: Ableitungen am Schirm ergaben Klötzchen aus 2 × 2 Bildpunkten)
+vec3 skNq(vec2 u, vec2 x, vec2 y) { float f = textureGrad(uSkHvTex, u, x, y).b; return vec3(f, textureGrad(uSkHvTex, u + vec2(0.0015, 0.0), x, y).b - f, textureGrad(uSkHvTex, u + vec2(0.0, 0.0015), x, y).b - f); }
 float skHvH(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float skHvN(vec3 x) {
   vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -1946,7 +2097,7 @@ const HARBOR_COLOR_GLSL = /* glsl */ `
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.6, 0.68, 0.48), skMs * 0.55 * skG);
   }
   if (uSkHv.w > 0.0) {
-    float skHg = vSkHv * vSkHv * uSkHv.w;
+    float skHg = vSkHv * vSkHv * (uSkHv.w > 1.0 ? uSkHv.w - 1.0 : uSkHv.w);
     diffuseColor.rgb *= mix(vec3(1.0), vec3(0.5, 0.52, 0.5), skHg);
     skHvWet = max(skHvWet, skHg * 0.4);
   }
@@ -1963,6 +2114,7 @@ const HARBOR_COLOR_GLSL = /* glsl */ `
     // 4.9.6e-Fix – Tropenboden auf der Wiesendecke: Gras, Erde, Moos und trockene Halme in Flecken (Inselraum-Rauschen in drei Größen, Faktoren
     // auf das Wiesen-Grün); zum Rand der Decke (vSkHv: 0 an der Kante, 1 ab ~4 m innen) läuft er über ausgefranstes Rauschen weich in sandige Erde
     vec2 skTp = vSkObj.xz;
+    vec3 skTr = diffuseColor.rgb;
     float skTa = skHvF(vec3(skTp * 0.085, 31.0)), skTb = skHvF(vec3(skTp * 0.29, 33.0)), skTc = skHvN(vec3(skTp * 1.9, 35.0));
     float skTf = clamp(length(fwidth(skTp)) * 1.2, 0.0, 1.0);
     float skTe = smoothstep(0.54, 0.78, skTa + 0.3 * (skTb - 0.5));
@@ -1970,18 +2122,28 @@ const HARBOR_COLOR_GLSL = /* glsl */ `
     float skTy = smoothstep(0.6, 0.82, skHvF(vec3(skTp * 0.045, 37.0)));
     vec3 skTk = mix(vec3(1.0), vec3(1.45, 1.06, 1.15), skTy * 0.75);
     skTk = mix(skTk, vec3(0.56, 0.7, 0.62), skTm * 0.7);
-    skTk = mix(skTk, vec3(1.2, 0.6, 1.25), skTe * 0.6);
+    // (Inseln: dünner, trockener Rasen statt blanker Erde – zwischen den Halmen des Grasteppichs stand die braune Fläche sonst glatt und dunkel da)
+    skTk = mix(skTk, vec3(1.2, 0.6, 1.25), skTe * mix(0.6, 0.3, step(uSkHv.z, -1.5)));
     // Grasbüschel-Flecken (~1,3 m): dunkleres sattes Grün neben hellerem Gelbgrün, darunter feines Korn
     float skTg = skHvN(vec3(skTp * 0.75, 41.0));
     skTk *= mix(vec3(0.8, 0.9, 0.78), vec3(1.14, 1.08, 0.96), mix(skTg, 0.5, skTf * 0.6));
     skTk *= 0.8 + 0.4 * mix(skTc, 0.5, skTf);
-    float skTd = vSkHv + 0.42 * (skHvF(vec3(skTp * 0.55, 39.0)) - 0.5) + 0.18 * (skTc - 0.5) * (1.0 - skTf);
+    float skTi = step(uSkHv.z, -1.5), skTd = vSkHv + 0.42 * (skHvF(vec3(skTp * 0.55, 39.0)) - 0.5) + 0.18 * (skTc - 0.5) * (1.0 - skTf) + skTi * 0.24 * (skHvR - 0.5) + 0.34 * (skHvN(vec3(skTp * 8.5, 43.0)) - 0.5) * (1.0 - skTf);
+    // 6.0 – Inseln (ground: -2): die Decke endet je Bildpunkt in ausgefransten Grasnarben über Pfad und Fels statt an Dreieckskanten, nah Halm für
+    // Halm nach der Aufnahme; am Strand läuft sie wie bisher in Sand aus, darüber in festgetretene Erde
+    // (Ankerglück: nur der äußerste Saum fällt weg – er stand als heller Strich um jede Wiese; Grasinseln aus 1 – 4 Rasterpunkten tragen −1)
+    if (skTd < mix(0.2, 0.34, skTi)) discard;
     // Erde und Sand am Rand als feste Farbtöne (Faktoren auf die Grundfarbe diffuse), nur die Helligkeit folgt der Textur – Faktoren auf das
     // Texel färbten grünarme Texel rosa
     float skTl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(dot(diffuse, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
     vec3 skTs = mix(vec3(1.25, 0.62, 1.3), vec3(5.1, 2.68, 4.9), 1.0 - smoothstep(0.0, 0.35, skTd)) * diffuse * skTl;
-    diffuseColor.rgb = mix(diffuseColor.rgb * skTk, skTs, -uSkHv.z * (1.0 - smoothstep(0.06, 0.6, skTd)));
+    // Ankerglück: über 4,5 m liegt daneben kein Strandsand, sondern Walderde – kleine Grasinseln standen dort als gelbe Dreiecke mit hellem Rand
+    ${soilGlsl('skTs', 'vSkWorld.xz', '(1.0 - skTi)')}
+    skTs = mix(skTs, diffuseColor.rgb * skTk * vec3(1.12, 0.74, 0.82), skTi);
+    diffuseColor.rgb = mix(diffuseColor.rgb * skTk, skTs, min(1.0, -uSkHv.z) * (1.0 - smoothstep(mix(0.06, 0.3, skTi), mix(0.6, 0.8, skTi), skTd)));
     skRoughK *= mix(1.0, 1.06, skTe);
+    // 6.0: durchbrechender Hangfels bekommt keine Wiesen-Faktoren (sie färbten ihn rosa)
+    diffuseColor.rgb = mix(diffuseColor.rgb, skTr, skRockK);
   }
   if (uSkHv2.x != 1.0) diffuseColor.rgb = max(mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, uSkHv2.x), 0.0);
 `;
@@ -1997,6 +2159,13 @@ const WORLD_BUMP_GLSL = /* glsl */ `
     vec3 skG = sign(skDet) * (skGd.x * skR1 + skGd.y * skR2) * skDetA;
     normal = normalize(abs(skDet) * normal - skG);
   }
+  // 6.0: Hangfels der Inseln – Relief als Gefälle aus der Textur
+  if (dot(skRockG, skRockG) > 0.0) { vec3 skGv = (viewMatrix * vec4(skRockG, 0.0)).xyz; normal = normalize(normal - (skGv - normal * dot(skGv, normal))); }
+  // 6.0: Relief und Normalenkarte fangen kein Sonnenlicht, wo die Fläche selbst abgewandt ist: im Schattensaum der Felsen stand sonst ein Punktraster
+  // aus der Schattenkarte (Selbstschatten im streifenden Licht)
+  #if NUM_DIR_LIGHTS > 0
+  if (uSkHv2.z < 0.0) { vec3 skLd = directionalLights[0].direction; normal = normalize(normal - skLd * max(0.0, dot(normal, skLd) - max(0.0, dot(normalize(vNormal), skLd) - 0.02) * 3.0)); }
+  #endif
 `;
 
 /** Nässe als echte Materialwerte: nasse Flächen werden glatt und dunkler, Pfützen spiegeln flach (vor der Beleuchtung) */
@@ -2006,7 +2175,7 @@ const WORLD_WET_GLSL = /* glsl */ `
     // nasse Schiffsplanken (Seegang, Sturm, Regen): Eiche von ~0,78 auf ~0,22
     roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.282, uDeckWetness * uSkDeckK);
     roughnessFactor = clamp(mix(roughnessFactor, 0.1, uWet * 0.7), 0.045, 1.0);
-    roughnessFactor = mix(roughnessFactor, 0.06, max(skWetK * 0.8, skPud));
+    roughnessFactor = mix(roughnessFactor, 0.06, max(max(skRainK, skWetK * 0.35) * 0.8, skPud));
     // Wasser im Porenraum: dunkler und satter (Holz, Stein, Erde); Metall bleibt
     diffuseColor.rgb *= 1.0 - skWetK * 0.3 * (1.0 - metalnessFactor);
     diffuseColor.rgb *= 1.0 - 0.62 * skPud;
@@ -2027,15 +2196,36 @@ const WORLD_IBL_GLSL = /* glsl */ `
     float skDry = mix(1.0, uSkDrySpec, smoothstep(0.5, 0.8, material.roughness));
     // 4.9.6e-1c: Himmelslicht je Material (matte Hafenflächen 0,35 – 0,5 gegen den Kalkschleier; Metall und Nasses behalten das volle Licht)
     // und kühler Himmel (Warm/Kalt-Kontrast zur goldenen Sonne)
-    float skEnvK = mix(uSkHv.x, 1.0, clamp(max(metalnessFactor, max(skHvWet, max(skWetK, skPud))), 0.0, 1.0));
+    float skEnvK = mix(uSkHv.x, 1.0, clamp(max(metalnessFactor, max(skHvWet, max(skRainK, skPud))), 0.0, 1.0));
+    // nasser Ufersand: Spiegelung halb und entsättigt, das Himmelslicht im Sand bleibt wie im Trockenen (volles Blau auf dunklem Sand wurde violett)
+    float skEnvS = max(skEnvK, mix(uSkHv.x, 0.6, skWetK)), skShK = clamp(skWetK - skRainK, 0.0, 1.0);
+    // 6.0 – Rückstreuung (grime < 0): im Schatten sieht ein Hang besonnten Boden und ein Blatt die Nachbarblätter, nicht nur blauen Himmel.
+    // Ohne das standen Gegenlicht-Hänge und Baumkronen blauschwarz vor dem Himmel
+    // (über 1: Sockel-Schmutz UND Rückstreuung, die Mauern der Insel-Städte)
+    float skBo = uSkHv.w > 1.0 ? 0.62 : clamp(-uSkHv.w, 0.0, 1.0);
+    // Blätter spiegeln den Himmel gar nicht (flach angeschaute Laubkarten standen sonst blaugrau in der Krone)
+    skEnvS *= 1.0 - 0.6 * skBo - 0.4 * smoothstep(0.7, 0.88, skBo);
     // Innenräume (Himmelslicht-Faktor unter 0,4): auch das Halbkugel-Licht gedämpft (0,2 → 55 %), damit Kamin, Kerzen und Laternen tragen
     irradiance *= uSkSkyTint * clamp(0.55 + (skEnvK - 0.2) * 2.25, 0.55, 1.0);
     if (uEnvOn > 0.5) {
       irradiance *= uSkHemiW;
       iblIrradiance += PI * textureCubeUV(uSkEnv, skNw, 1.0).rgb * uEnvI * uSkIblW * skEnvK * uSkSkyTint;
-      radiance += textureCubeUV(uSkEnv, skRv, material.roughness).rgb * uEnvI * uSkSpecW * skDry * skEnvK;
+      radiance += textureCubeUV(uSkEnv, skRv, material.roughness).rgb * uEnvI * uSkSpecW * skDry * skEnvS;
     } else {
-      radiance += mix(uEnvLow, uEnvHigh, clamp(skRv.y * 0.5 + 0.5, 0.0, 1.0)) * uEnvI * uSkSpecW * skDry * skEnvK;
+      radiance += mix(uEnvLow, uEnvHigh, clamp(skRv.y * 0.5 + 0.5, 0.0, 1.0)) * uEnvI * uSkSpecW * skDry * skEnvS;
+    }
+    radiance = mix(radiance, vec3(dot(radiance, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.0, 0.97, 0.92), skShK * 0.55);
+    // 6.0 – Leuchtende See: Rumpf, Heck, unterste Segel, Fels und Ufer nehmen das Licht des Wassers von unten auf (an Land nur der Saum)
+    #ifndef SK_BIO_K
+    #define SK_BIO_K 1.0
+    #endif
+    if (uSkBio.w > 0.0) irradiance += uSkBio.rgb * SK_BIO_K * (0.55 - 0.45 * skNw.y) * exp(-max(vSkWorld.y, 0.0) * (uSkHv.w < 0.0 ? 0.8 + max(vSkWorld.y, 0.0) : uSkHv.x < 0.95 ? 0.8 : uSkBio.w));
+    if (skBo > 0.0) {
+      vec3 skBt = vec3(1.12, 1.03, 0.76) * (1.0 + 0.85 * skBo);
+      // steile Flächen sehen mehr vom hellen Boden als vom Himmel
+      if (uSkHv.w > -0.7) skBt *= 1.0 + 0.95 * (1.0 - smoothstep(0.2, 0.85, abs(skNw.y)));
+      iblIrradiance = mix(iblIrradiance, dot(iblIrradiance, vec3(0.2126, 0.7152, 0.0722)) * skBt, skBo);
+      irradiance = mix(irradiance, dot(irradiance, vec3(0.2126, 0.7152, 0.0722)) * skBt, skBo);
     }
   }
 `;
@@ -2048,12 +2238,22 @@ const WORLD_OUT_GLSL = /* glsl */ `
     if (skL0 > ${LIT_KNEE}) { float skX = skL0 - ${LIT_KNEE}; skD *= (${LIT_KNEE} + skX / (1.0 + skX * ${LIT_SHOULDER})) / skL0; }
     vec3 skS = totalSpecular;
     float skSl = max(max(skS.r, skS.g), skS.b);
-    if (skSl > 6.0) skS *= 6.0 / skSl;
+    // nasser Ufersaum: die Sonne glänzt im Sand, brennt aber keinen weißen Fleck hinein
+    float skSm = mix(6.0, 0.55, clamp(skShoreWet, 0.0, 1.0));
+    // Laub: kein weißer Sonnenglanz auf ganzen Blattflächen
+    if (uSkHv.w < -0.7) skSm = min(skSm, 0.3);
+    // Inselboden und Fels: ein halb feuchter Streifen über dem Ufersaum blitzte im Gegenlicht als weiße Fläche auf (nur Regen darf dort glänzen)
+    else if (uSkHv.w < -0.2) skSm = min(skSm, 0.6 + 2.4 * skRainK);
+    if (skSl > skSm) skS *= (skSm + (6.0 - skSm) * (1.0 - exp(-(skSl - skSm) * 0.05)) * 0.12) / skSl;
     outgoingLight = skD + skS + totalEmissiveRadiance;
+    #if NUM_DIR_LIGHTS > 0
+      // 6.0 – Laub: Blick gegen die Sonne, die Blätter leuchten gelbgrün durch
+      if (uSkHv.w < -0.7) outgoingLight += diffuseColor.rgb * vec3(1.05, 1.0, 0.5) * directionalLights[0].color * pow(clamp(-dot(normalize(vViewPosition), directionalLights[0].direction), 0.0, 1.0), 3.0) * 0.16;
+    #endif
     #ifdef SK_FX
       float skNdv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
       float skFres = pow(1.0 - skNdv, 3.0);
-      outgoingLight += uHitCol * (skFres * 2.4 + 0.1) * uHit;
+      outgoingLight += uHitCol * (skFres * 2.4 + 0.1) * max(uHit, 0.0);
       if (uDissolve > 0.0) {
         float skEdge = 1.0 - smoothstep(0.0, 0.07, skFxNoise() - uDissolve);
         outgoingLight = mix(outgoingLight, uDissolveCol * 3.0, skEdge);
@@ -2096,6 +2296,8 @@ function patchWorld(mat: MeshStandardMaterial, p: WorldPatch) {
     uSkHv: { value: new Vector4(1, 0, 0, 0) },
     uSkHv2: { value: new Vector4(1, 1, 1, 0.2) },
     uSkHvTex: { value: null as Texture | null },
+    // 6.0: nasse Haut großer Meerestiere (`wetSkin.ts`), 0 = aus
+    uSkSkin: { value: 0 },
   };
   // nicht in userData: `clone()` kopiert userData als JSON (Texturen würden dabei als Bild serialisiert); Kopien teilen die Uniforms über cloneToon
   worldU.set(mat, u);
@@ -2121,6 +2323,7 @@ function patchWorld(mat: MeshStandardMaterial, p: WorldPatch) {
     shader.uniforms.uEnvHigh = toonShared.envHigh;
     shader.uniforms.uSkHemiW = worldLight.hemiW;
     shader.uniforms.uSkIblW = worldLight.iblW;
+    shader.uniforms.uSkBio = worldLight.bio;
     shader.uniforms.uSkSunW = worldLight.sunW;
     shader.uniforms.uSkSpecW = worldLight.specW;
     shader.uniforms.uSkDrySpec = worldLight.drySpec;
@@ -2128,6 +2331,7 @@ function patchWorld(mat: MeshStandardMaterial, p: WorldPatch) {
     shader.uniforms.uSkLampK = worldLight.lampK;
     shader.uniforms.uSkLampFill = worldLight.lampFill;
     shader.uniforms.uSkShore = worldLight.shore;
+    Object.assign(shader.uniforms, whaleSea);
     fogUniforms(shader);
     if (p.fx) {
       shader.uniforms.uHit = p.fx.hit;
@@ -2176,14 +2380,14 @@ vSkWorld = (modelMatrix * skWp).xyz; }`);
     // Pflanzen und Tuch wiegen sich im Wind (Gewicht je Eckpunkt in aWind, siehe render/wind.ts)
     if (isWind(mat)) {
       Object.assign(shader.uniforms, windShared);
-      vs = vs.replace('#include <common>', '#include <common>\n' + WIND_PARS).replace(/(vSkWorld = \(modelMatrix \* skWp\)\.xyz; \})/, '$1\n' + WIND_VERTEX);
+      vs = vs.replace('#include <common>', '#include <common>\n' + WIND_PARS + WET_SKIN_VERT_PARS).replace(/(vSkWorld = \(modelMatrix \* skWp\)\.xyz; \})/, '$1\n' + WIND_VERTEX + WET_SKIN_VERT);
     }
     shader.vertexShader = vs;
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', defs + `#include <common>
 uniform int uSkSurf;
 #define skSurf uSkSurf
-float skRoughK = 1.0;
+float skRoughK = 1.0;float skRockK = 0.0;vec3 skRockG = vec3(0.0);
 uniform float uSkVc;
 uniform float uSkFlat;
 uniform int uSkDet;
@@ -2200,6 +2404,8 @@ uniform vec3 uEnvHigh;
 uniform sampler2D uSkEnv;
 uniform float uSkHemiW;
 uniform float uSkIblW;
+uniform vec4 uSkBio;
+${SHORE_PH_GLSL}
 uniform float uSkSunW;
 uniform float uSkSpecW;
 uniform float uSkDrySpec;
@@ -2215,21 +2421,21 @@ uniform sampler2D uSkRock;
 uniform vec3 uSkSlopeP;
 uniform vec3 uSkSlopeC;
 uniform float uSkSlopeOn;
-${HARBOR_PARS_GLSL}
+${HARBOR_PARS_GLSL}${isWind(mat) ? WET_SKIN_PARS : ''}
 #ifdef SK_CAP
 varying float vSkEdge;
 #endif
 ${WET_PARS}
 float skShoreWet = 0.0;
 ${DETAIL_GLSL}
-float skDetH = 0.0;
+float skDetH = 0.0, skQ = 1.0;
 float skDetA = 0.0;
 ${MICRO_PARS_GLSL}
 #ifdef SK_FX
 ${FX_PARS_GLSL}
 #endif`)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n#ifdef SK_FX\nif (uDissolve > 0.0 && skFxNoise() < uDissolve) discard;\nif (uSkNear > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uSkNear) discard;\n#endif')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= mix(vec4(1.0), vSkVc, uSkVc);\nif (uSkRealP.x > 0.5) diffuseColor.rgb *= skRealTex(uSkRock, vSkObj, normalize(vSkObjN)).rgb * uSkRealP.y;\n' + WORLD_DETAIL_GLSL + HARBOR_COLOR_GLSL)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= mix(vec4(1.0), vSkVc, uSkVc);\nif (uSkRealP.x > 0.5) diffuseColor.rgb *= skRealTex(uSkRock, vSkObj, normalize(vSkObjN)).rgb * uSkRealP.y;\n' + WORLD_DETAIL_GLSL + HARBOR_COLOR_GLSL + (isWind(mat) ? WET_SKIN_COLOR : ''))
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (uSkFlat > 0.5) normal = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + WORLD_BUMP_GLSL + MICRO_FRAG_GLSL)
       .replace('#include <lights_physical_fragment>', WET_PRE_GLSL.replace('if (uPuddle > 0.002) {', 'if (uPuddle * uPuddleAmt > 0.002) {') + WORLD_WET_GLSL + '#include <lights_physical_fragment>')
@@ -2380,7 +2586,9 @@ const HERO_IBL_GLSL = /* glsl */ `
   }
 `;
 
-/** Ausgabe: Schulter fürs diffuse Licht, Glanzdeckel (Auge unter Weiß), warmer Hautsaum, leises Kantenlicht, Front-Aufhellung, Treffer */
+/** Breite des Seltenheits-Saums in Metern (rund 2 % der Figurenbreite) */
+const SEAM_W = 0.008;
+/** Ausgabe: Schulter fürs diffuse Licht, Glanzdeckel (Auge unter Weiß), warmer Hautsaum, leises Kantenlicht, Front-Aufhellung, Treffer, Seltenheits-Saum */
 const HERO_OUT_GLSL = /* glsl */ `
   {
     vec3 skD = totalDiffuse;
@@ -2417,7 +2625,16 @@ const HERO_OUT_GLSL = /* glsl */ `
     // weiche Aufhellung von der Kamera her: Gesicht und Kleidung bleiben im Gegenlicht lesbar
     outgoingLight += diffuseColor.rgb * (1.0 - metalnessFactor * 0.7) * uHeroFront * (0.4 + 0.6 * skNdv) * skFaceAO * 0.5;
     // Treffer: Fresnel-Randlicht; Auflösen: glühender Rand an der Schwelle
-    outgoingLight += uHitCol * (pow(skEdge, 3.0) * 2.4 + 0.1) * uHit;
+    outgoingLight += uHitCol * (pow(skEdge, 3.0) * 2.4 + 0.1) * max(uHit, 0.0);
+    // 6.0 – Seltenheits-Saum (uHit negativ, Character.setSeam): nur ein ${SEAM_W * 100} cm schmaler Streifen an der äußersten Kante von Kleidung
+    // und Ausrüstung. Abstand zur Kante aus der Krümmung (0,5 · ndv / |∇ndv|), Haut und Haar bleiben unverfälscht, Helligkeit folgt dem Licht
+    if (uHit < 0.0 && skSurf != 1 && skSurf != 5) {
+      float skSn = clamp(dot(nonPerturbedNormal, skV), 0.0, 1.0);
+      float skSp = max(max(abs(dFdx(vViewPosition.x)), abs(dFdy(vViewPosition.y))), 1e-6);
+      float skSd = 0.5 * skSn / max(length(vec2(dFdx(skSn), dFdy(skSn))), 1e-4) * skSp;
+      float skSk = (1.0 - smoothstep(${SEAM_W * 0.45}, ${SEAM_W}, skSd)) * (1.0 - smoothstep(0.26, 0.4, skSn)) * min(1.0, ${SEAM_W} / skSp);
+      outgoingLight = mix(outgoingLight, uHitCol * (0.07 + 1.35 * dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722))), skSk * min(-uHit, 1.0));
+    }
     if (uDissolve > 0.0) {
       float skDe = 1.0 - smoothstep(0.0, 0.07, skFxNoise() - uDissolve);
       outgoingLight = mix(outgoingLight, uDissolveCol * 3.0, skDe);
@@ -2428,6 +2645,7 @@ const HERO_OUT_GLSL = /* glsl */ `
 interface HeroPatch {
   surf: number; cavity: number; relief: number; gloss: number; rim: number; mask: boolean; hairC: [number, number, number] | null;
   forge: ForgeKind | null; forgeScale: number; forgeTex: ToonOptions['forgeTex'] | null; face: FaceUniforms | null; fx: ToonFxUniforms | null;
+  tint: ClothTintUniforms | null; push: [number, number] | null;
 }
 
 function patchHero(mat: MeshStandardMaterial, p: HeroPatch) {
@@ -2446,6 +2664,7 @@ function patchHero(mat: MeshStandardMaterial, p: HeroPatch) {
     uSkForgeP: { value: new Vector4(1 / p.forgeScale, ft ? ft.depth : R?.depth ?? 0, ft ? ft.rough : R?.rough ?? 0.5, ft || R ? 1 : 0) },
     uSkForgeOn: { value: ft || R ? 1 : 0 },
     uSkDeckK: { value: 0 },
+    uSkPush: { value: new Vector2(...(p.push ?? [0, 0])) },
   };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
@@ -2476,6 +2695,7 @@ function patchHero(mat: MeshStandardMaterial, p: HeroPatch) {
     shader.uniforms.uDissolveCol = fxU.dissolveCol;
     shader.uniforms.uSkHeroK = fxU.hero;
     shader.uniforms.uSkNear = fxU.near;
+    Object.assign(shader.uniforms, clothTintUniforms(p.tint));
     const fu = p.face ?? NO_FACE;
     shader.uniforms.uSkFaceOn = fu.on;
     shader.uniforms.uSkFaceTex = fu.tex;
@@ -2503,11 +2723,13 @@ function patchHero(mat: MeshStandardMaterial, p: HeroPatch) {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 uniform vec3 uHairC;
+uniform vec2 uSkPush;
 varying vec3 vSkSph;
 varying vec3 vSkHairP;
 varying vec3 vSkObj;
 varying vec3 vSkObjN;
 varying vec3 vSkFxPos;`)
+      .replace('#include <project_vertex>', PUSH_GLSL)
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvSkObjN = objectNormal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkFxPos = position;\nvSkObj = position * length(modelMatrix[1].xyz);')
       .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\n{ vec3 skSph = position - uHairC;\nvSkHairP = skSph;\n#ifdef USE_SKINNING\nskSph = (skinMatrix * vec4(skSph, 0.0)).xyz;\n#endif\nvSkSph = normalMatrix * skSph; }');
@@ -2515,7 +2737,7 @@ varying vec3 vSkFxPos;`)
       .replace('#include <common>', defs + `#include <common>
 uniform int uSkSurf;
 #define skSurf uSkSurf
-float skRoughK = 1.0;
+float skRoughK = 1.0;float skRockK = 0.0;
 uniform float uSkGloss;
 uniform float uSkMaskK;
 uniform float uSkMaskOff;
@@ -2545,14 +2767,16 @@ float skMetalDim = 0.8;
 float skMetalNow = 0.0;
 float skMetalL() { return skMetalNow * skMetalK; }
 ${FACE_PARS_GLSL}
+${CLOTH_TINT_PARS_GLSL}
 ${WET_PARS}
 float skShoreWet = 0.0;
+uniform vec2 uSkPush;
 ${MICRO_PARS_GLSL}
 ${FX_PARS_GLSL}`)
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + HERO_DIRECT_GLSL)
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uDissolve > 0.0 && skFxNoise() < uDissolve) discard;\nif (uSkNear > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uSkNear) discard;')
+      .replace('#include <clipping_planes_fragment>', ONE_SIDED_GLSL + '\nif (uDissolve > 0.0 && skFxNoise() < uDissolve) discard;\nif (uSkNear > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uSkNear) discard;')
       // Gesichts-Ebene vor dem Feinrelief (Augen und Lippen nehmen dessen Rauheit mit)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FACE_FRAG_GLSL)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + CLOTH_TINT_FRAG_GLSL + FACE_FRAG_GLSL)
       // schwache Werte der Metall-Karte (Goldknöpfe, Kettenringe) werden klar zu Metall
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = smoothstep(0.08, 0.42, metalnessFactor);\nskMetalNow = metalnessFactor;')
       // Gold auf Stoff behält einen Teil seiner matten Eigenfarbe (es spiegelte sonst nur den dunklen Abendhimmel und würde schwarz)
@@ -2617,7 +2841,7 @@ export function toon(opts: ToonOptions | ColorRepresentation): ToonMaterial {
       relief: o.relief ?? (realHair ? 0.75 : [0, 0.35, 0.7, 0.7, 0.5, 0, 0, 0.8][surf]),
       gloss: o.gloss ?? 1, rim: o.rim ?? 1, mask: !o.transparent, hairC: o.hairC ?? null,
       forge, forgeScale: o.forgeScale ?? (forge ? FORGE_RECIPES[forge].tile : 1), forgeTex: o.forgeTex ?? null,
-      face: o.face ?? null, fx: fx ?? null,
+      face: o.face ?? null, fx: fx ?? null, tint: o.tint ?? null, push: o.push ?? null,
     });
     optsOf.set(hm, o);
     if (fx) fxOf.set(hm, fx);
@@ -2699,6 +2923,7 @@ export function toon(opts: ToonOptions | ColorRepresentation): ToonMaterial {
     mask: !!o.surface && !o.transparent && !(o.reflect ?? 0) && !(o.puddles ?? 0),
     real: o.real ?? 0,
     face: o.face ?? null,
+    tint: o.tint ?? null, push: o.push ?? null,
     relief: o.relief, cavity: o.cavity, envK: o.envK, gloss: o.gloss, core: o.core,
   });
   optsOf.set(mat, o);
@@ -2771,9 +2996,11 @@ export interface HarborLook {
   env?: number;
   /** abblätternder Putz: Anteil 0 … 1, Bruchstein-Satz (Farbe), dessen Helligkeit und Kantenlänge (m) */
   peel?: number; peelTex?: Texture | null; peelGain?: number; peelSize?: number;
+  /** 6.0: Nahkachel (Boden und Fels aus Aufnahmen) mit Stärke, nur ohne Putz: sie nutzt dessen Textur-Platz (NEAR_GLSL). Der Textur-Behälter darf später gefüllt werden */
+  near?: { tex: { value: Texture | null }; k: number };
   /** Boden: Farbspiel und nasse Flecken nach Attribut `aSkHv` */
   ground?: number;
-  /** Sockel-Schmutz nach Attribut `aSkHv` (1 am Boden) */
+  /** Sockel-Schmutz nach Attribut `aSkHv` (1 am Boden); unter 0: Rückstreuung im Schatten (−1 … 0, Gelände und Laub der Inseln), unter −0,7 scheint die Sonne durch (Blätter); 1 + Schmutz: beides (Mauern der Inseln) */
   grime?: number;
   /** Sättigung (1 = unverändert) */
   sat?: number;
@@ -2785,8 +3012,12 @@ export interface HarborLook {
    * echtes Licht nach Einfallswinkel.
    */
   lampFill?: number;
+  /** 6.0: Schmiede-Relief in eigener Größe: Kantenlänge und Tiefe (m), Dunkelung der Vertiefungen, Anteil am Licht (`forgeScale` allein dehnt nur das Muster und macht es flach) */
+  relief?: { tile: number; depth: number; cavity: number; k: number };
+  /** 6.0: nasse Haut eines großen Meerestiers (Wal): Runzeln aus der Nähe, ablaufendes Wasser, spülender Schaumsaum (`wetSkin.ts`); 0,3 = nur der Lichtsaum in der Leuchtenden See (Delfin, Fisch) */
+  skin?: boolean | number;
 }
-interface HarborU { uSkHv: { value: Vector4 }; uSkHv2: { value: Vector4 }; uSkHvTex: { value: Texture | null }; uSkLampFill?: { value: number } }
+interface HarborU { uSkSkin?: { value: number }; uSkHv: { value: Vector4 }; uSkHv2: { value: Vector4 }; uSkHvTex: { value: Texture | null }; uSkLampFill?: { value: number }; uSkForgeP?: { value: Vector4 }; uSkCavity?: { value: number }; uSkRelief?: { value: number } }
 /**
  * Eigene Kopie eines Welt-Materials mit eigenen Feinschliff-Werten (gleicher Programm-Schlüssel, kein neues Programm): das Grundmaterial aus dem
  * Toon-Cache (geteilt mit Menü, Inseln, Editor-Bühnen) bleibt unberührt. Wieder aufrufbar auf einer Kopie (neue Werte überschreiben).
@@ -2796,9 +3027,12 @@ export function harborMaterial<T extends Material>(src: T, look: HarborLook): T 
   const hv: HarborU = {
     uSkHv: { value: new Vector4(look.env ?? 1, look.peel ?? 0, look.ground ?? 0, look.grime ?? 0) },
     uSkHv2: { value: new Vector4(look.sat ?? 1, look.peelGain ?? 1, 1 / Math.max(0.1, look.peelSize ?? 1), look.wetRough ?? 0.2) },
-    uSkHvTex: { value: look.peelTex ?? null },
+    uSkHvTex: look.near?.tex ?? { value: look.peelTex ?? null },
   };
+  if (look.near) hv.uSkHv2.value.z = -look.near.k;
+  if (look.skin) hv.uSkSkin = { value: +look.skin };
   if (look.lampFill != null) hv.uSkLampFill = { value: look.lampFill };
+  if (look.relief) { const R = look.relief, f = optsOf.get(src as unknown as ToonMaterial)?.forge; hv.uSkForgeP = { value: new Vector4(1 / R.tile, R.depth, f ? FORGE_RECIPES[f].rough : 0.5, 1) }; hv.uSkCavity = { value: R.cavity }; hv.uSkRelief = { value: R.k }; }
   const base = c.onBeforeCompile;
   c.onBeforeCompile = (sh, r) => {
     base.call(c, sh, r);

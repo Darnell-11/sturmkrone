@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SHIP_CLASSES } from '../src/data/ships';
 import {
   BRIDGE_CLEARANCE, DOCK_MAX_ANGLE, mooringGap, DOCK_MAX_SPEED, MAX_BRIDGE_DEG, PLANK_MAX_DH, berthPose, berthSeparation, berthsFor, boardGap, bowDir, bridgeTypeFor, deckGate, freeOf, frameHeight, lineAngle,
-  makeRoute, minRun, overhang, pickBerth, pierAxes, pierCoords, pierPoint, planGangway, planPlank, plankCount, planPull, pullPose, routeDone, setFrame, slopeDeg, stepRoute, type BridgeDef, type PierLine,
+  minRun, overhang, pickBerth, pierAxes, pierCoords, pierPoint, planGangway, planPlank, plankCount, planPull, pullPose, setFrame, slopeDeg, type BridgeDef, type PierLine,
 } from '../src/world/docking';
 import { CompositeGround, DeckGround, IslandGround, type Pier } from '../src/world/islandGround';
 import type { BufferGeometry as Geo } from 'three';
@@ -337,66 +337,6 @@ describe('CompositeGround', () => {
     const hGround = comp.height(x, z, frameHeight(f, s));
     expect(hBridge).toBeGreaterThan(pier.y);
     expect(hGround === -Infinity || hGround <= pier.y + 1e-9).toBe(true);
-  });
-});
-
-describe('Laufwege über Brücken (Offiziere, Trupps) mit Nachrück-Fallback', () => {
-  it('ein Läufer folgt Wegpunkten über die Gangway bis auf den Steg', () => {
-    const island = new IslandGround();
-    island.piers = [TOWN_PIER as Pier];
-    const c = SHIP_CLASSES[4], len = 46;
-    const pose = berthPose(TOWN_PIER, 1, len / 2, 1, c.W);
-    const sh = fakeShip('S', 4, pose.x, pose.z, pose.heading);
-    const comp = new CompositeGround(island);
-    comp.setDecks(new DeckGround(sh.ship));
-    const w = Math.max(0.3, c.W / 2 * 0.85 - 0.35);
-    const ax = Math.cos(pose.heading), az = -Math.sin(pose.heading);
-    const sgn = ((TOWN_PIER.ax - pose.x) * ax + (TOWN_PIER.az - pose.z) * az) >= 0 ? 1 : -1;
-    const plan = planGangway({ pierHw: 2.4, pierY: 1.65, pierLen: len, side: 1, shipHalfW: w, inset: 0.5, deckY: deckWorld(4), uTop: len / 2, shipW: c.W });
-    const foot = pierPoint(TOWN_PIER, plan.footU, plan.footL);
-    const rt = comp.addBridge({ id: 'g', kind: 'gangway', a: { ref: 'world', x: foot.x, z: foot.z, y: 1.71 }, b: { ref: 'ship', shipId: 'S', lx: sgn * (w - 0.5), lz: 0, dy: 0.06 }, hw: 0.85, freeA: 0.05, freeB: 0.45, out: 1 });
-    const f = rt.f;
-    // Start an Deck (innerhalb der Landestelle), Weg: Vorpunkt, Landestelle, Fuß, Nachpunkt
-    const route = makeRoute([{ x: f.bx + f.ux, z: f.bz + f.uz }, { x: f.bx, z: f.bz }, { x: f.ax, z: f.az }, { x: f.ax - f.ux * 1.8, z: f.az - f.uz * 1.8 }]);
-    const body = { x: f.bx + f.ux * 1.4, y: deckWorld(4), z: f.bz + f.uz * 1.4, radius: 0.6 };
-    let t = 0;
-    while (!routeDone(route) && t < 40) { stepRoute(body, route, 1 / 60, 4.2, comp, 1.5); t += 1 / 60; }
-    expect(routeDone(route)).toBe(true);
-    expect(Math.hypot(body.x - (f.ax - f.ux * 1.8), body.z - (f.az - f.uz * 1.8))).toBeLessThan(0.5);
-    // unten auf den Bohlen
-    expect(body.y).toBeCloseTo(1.65, 0);
-  });
-
-  it('bleibt ein Läufer an der Kante hängen, rückt er nach und springt zuletzt zum Wegpunkt (auf der Brückenlinie)', () => {
-    let blocked = true;
-    const wall = {
-      height: () => 0,
-      constrain: (x: number, z: number) => (blocked ? { x: 0, z: 0 } : { x, z }), // alles zieht zum Startpunkt zurück
-    };
-    const route = makeRoute([{ x: 6, z: 0 }]);
-    const body = { x: 0, y: 0, z: 0, radius: 0.5 };
-    let nudged = false, t = 0;
-    while (!routeDone(route) && t < 12) { if (stepRoute(body, route, 1 / 30, 3, wall, 1.5).nudged) nudged = true; t += 1 / 30; }
-    expect(nudged).toBe(true);
-    expect(route.nudges).toBeGreaterThan(0);
-    expect(routeDone(route)).toBe(true);
-    expect(Math.hypot(body.x - 6, body.z)).toBeLessThan(0.4);
-    blocked = false;
-  });
-
-  it('Klettern: Läufer folgen der Leiterlinie von unten nach oben', () => {
-    const lad = { x: 0, z: 0, y: 0 };
-    const g = {
-      height: () => 0, constrain: (x: number, z: number) => ({ x, z }),
-      ladderAt: (_: string, t: number, o: { x: number; y: number; z: number }) => { o.x = 1 + t; o.z = 2; o.y = t * 5; Object.assign(lad, o); return true; },
-      ladderLength: () => 5.2,
-    };
-    const route = makeRoute([{ x: 2, z: 2, climb: 'l', up: true }, { x: 3, z: 2 }]);
-    const body = { x: 1, y: 0, z: 2, radius: 0.4 };
-    let maxY = 0, t = 0;
-    while (!routeDone(route) && t < 20) { stepRoute(body, route, 1 / 60, 4, g, 1.5); maxY = Math.max(maxY, body.y); t += 1 / 60; }
-    expect(maxY).toBeCloseTo(5, 1);
-    expect(routeDone(route)).toBe(true);
   });
 });
 

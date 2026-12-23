@@ -185,17 +185,21 @@ describe('TroopSquad', () => {
     expect(q.alive).toBe(true);
   });
 
-  it('Leistung: 6 Trupps × 20 Köpfe gegen 12 Gegner, 10 Sekunden Spielzeit in unter 100 ms', () => {
-    const g = { height: () => 0, constrain: (x: number, z: number) => ({ x, z }) };
+  it('Leistung: 6 Trupps × 20 Köpfe gegen 12 Gegner, 10 Sekunden Spielzeit: wenige Bodenabfragen und Gegnersuchen je Trupp und Schritt', () => {
+    // Arbeit zählen statt Wanduhr (die läuft unter Last der ganzen Suite davon)
+    let floors = 0, looks = 0;
+    const g = { height: () => { floors++; return 0; }, constrain: (x: number, z: number) => { floors++; return { x, z }; } };
     const squads = Array.from({ length: 6 }, (_, i) => { const q = new TroopSquad(i % 2 ? 'musketier' : 'schwert', 20, 10, 'foot-1', i / 6); q.place(i * 3, 0, 0, g); return q; });
     const foes = Array.from({ length: 12 }, (_, i) => foe(i * 2 - 10, 14 + (i % 3) * 4));
     const w = world(foes);
-    const t0 = performance.now();
+    w.ground = g; w.enemies = () => { looks++; return foes; };
     for (let i = 0; i < 600; i++) {
       const soft = squads.map((q) => ({ x: q.x, z: q.z, radius: q.sepRadius(), owner: q }));
       for (const q of squads) q.update(1 / 60, P, w, soft);
     }
-    expect(performance.now() - t0).toBeLessThan(100);
+    const n = 600 * squads.length;
+    expect(floors / n).toBeLessThan(3);
+    expect(looks / n).toBeLessThan(0.2);
   });
 });
 

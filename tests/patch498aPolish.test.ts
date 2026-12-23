@@ -13,7 +13,8 @@ import { LAMP_LOOK, LAMP_SHADOW, LampPool, lampShared } from '../src/render/lamp
 import { LOD_BAND, shadowBand, showLimit } from '../src/render/lodBand';
 import { RETAIN, retainMiter } from '../src/world/anker/ankerFort';
 import { CSM_DIR_STEP, NIGHT_ENV_CUT, NIGHT_FILL_CUT } from '../src/world/environment';
-import { ORKAN_RAIN, Weather, type RainLook } from '../src/world/weather';
+import { RAIN_FALL } from '../src/render/fxShaderParts';
+import { ORKAN_RAIN, RAIN_TILT, rainWind, Weather, type RainLook } from '../src/world/weather';
 
 const ROOT = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -48,10 +49,19 @@ describe('Orkan über dem Sturm', () => {
     for (const id of WEATHER_IDS) if (id !== 'orkan') expect(WEATHER[id].fury, id).toBe(0);
   });
 
-  it('Orkan-Regen: dichter und schräger als im Sturm, drinnen kein einziger Tropfen', () => {
+  it('Orkan-Regen: dichter und schräger als im Sturm, aber immer sichtbar fallend, drinnen kein einziger Tropfen', () => {
     const s = rain('sturm'), o = rain('orkan');
     expect(o.drawn).toBeGreaterThan(s.drawn * 1.3);
-    expect(o.drift).toBeGreaterThan(s.drift * (1 + ORKAN_RAIN.slant * 0.8));
+    // Update 6.0: quer zum Blick peitscht der Orkan-Regen schräger als der Sturm, höchstens `RAIN_TILT.tilt` gegen das Lot; in Blickrichtung davon
+    // läuft er kaum (sonst zielen alle Fäden auf einen Punkt im Bild: Sternentunnel statt Regen)
+    const at = (fury: number, d: number) => { const v = rainWind(1, fury, Math.sin(d), Math.cos(d), 0, 1, { x: 0, z: 0 }); return { x: v.x, z: v.z, h: Math.hypot(v.x, v.z) }; };
+    expect(at(1, Math.PI / 2).h).toBeGreaterThan(at(0, Math.PI / 2).h * 1.3);
+    for (let d = 0; d < 6.3; d += 0.1) for (const f of [0, 1]) {
+      const v = at(f, d);
+      expect(Math.atan2(v.h, RAIN_FALL) * 57.3).toBeLessThanOrEqual(RAIN_TILT.tilt + 0.1);
+      expect(v.z).toBeLessThanOrEqual(RAIN_TILT.away + 1e-9); expect(v.x * Math.sin(d)).toBeGreaterThanOrEqual(-1e-9);
+    }
+    expect(o.drift).toBeGreaterThan(0); expect(ORKAN_RAIN.slant).toBeGreaterThan(1.4);
     expect(rain('orkan', 1).drawn).toBe(0);
     expect(rain('sturm', 1).drawn).toBe(0);
   });

@@ -1,20 +1,27 @@
 import {
   BackSide,
+  Box3,
   CircleGeometry,
   Color,
+  DataTexture,
   DirectionalLight,
   DoubleSide,
   HemisphereLight,
   MathUtils,
   Mesh,
   MeshToonMaterial,
+  Object3D,
   PerspectiveCamera,
   PointLight,
   Scene,
   ShaderMaterial,
+  SkinnedMesh,
   SphereGeometry,
+  Texture,
   TorusGeometry,
+  Vector2,
   Vector3,
+  Vector4,
 } from 'three';
 import type { StyleId } from '../data/animations';
 import { ROLES, STYLE_ANIMS } from '../data/animations';
@@ -32,12 +39,15 @@ import { shipDeckKit } from '../entities/ship/shipBuilder';
 import { toon, toonShared } from '../render/toon';
 import { studioLamp } from '../render/studioLook';
 import { heroOutfit } from '../data/heroWear';
+import { markShared } from '../render/dispose';
+import { FIT, camRise, fitFigure, type FigureExtent, type FreeRect } from '../data/stageFrame';
+import type { DeckKit, DeckSet } from './deckSet';
 
 export type { StageFocus, StagePose, StageLight } from '../data/editorStudio';
 
 
 /** 4.9.5b: Figur ohne Oberteil und ohne Hose (nur Unterwäsche) */
-function undressed(look: CharacterLook): boolean {
+export function undressed(look: CharacterLook): boolean {
   const o = heroOutfit(look);
   return !o.top && !o.legs;
 }
@@ -76,7 +86,10 @@ export class EditorStage {
   protected fill!: DirectionalLight;
   protected hemi!: HemisphereLight;
   /** Hintergrund: Verlauf oben/unten; Block C1: `harbour` 1 = Abendhafen (Nachglühen `glow`, Wasser `sea`, ferne Laternen `lamps`), 0 = schlichter Verlauf */
-  protected bgU!: { top: { value: Color }; bottom: { value: Color }; glow: { value: Color }; sea: { value: Color }; lamps: { value: number }; harbour: { value: number } };
+  protected bgU!: { top: { value: Color }; bottom: { value: Color }; glow: { value: Color }; sea: { value: Color }; lamps: { value: number }; harbour: { value: number }; plate: { value: Texture }; plateU: { value: Vector4 }; plateT: { value: Vector2 }; uT: { value: number } };
+  /** 6.0: Achterdeck mit Hafen im Rücken (Charakter-Editor und Inventar, `dress`) */
+  private set: DeckSet | null = null;
+  private plateK = 0;
   protected floorMat!: MeshToonMaterial;
   private camFocus: StageFocus = 'ganz';
   /** 4.6G: Haltung, Licht, Aura der Endgame-Ausrüstung, geliehene Effekt-Pools */
@@ -94,50 +107,14 @@ export class EditorStage {
   constructor() {
     this.bgU = {
       top: { value: new Color(0x0d1624) }, bottom: { value: new Color(0x4a5568) }, glow: { value: new Color(0, 0, 0) }, sea: { value: new Color(0x070b14) },
-      lamps: { value: 0 }, harbour: { value: 1 },
+      lamps: { value: 0 }, harbour: { value: 1 }, plate: { value: blank() }, plateU: { value: new Vector4(0, PLATE.scale, 0, 0) }, plateT: { value: new Vector2(PLATE.tanH, PLATE.tanV) }, uT: { value: 0 },
     };
     // Hintergrund (ein Programm wie zuvor): Abendhimmel mit Dunst und Nachglühen, dunkles Hafenwasser, ferne Laternen als weiche Lichtpunkte
     // samt Widerschein, leichte Vignette um die optische Achse. `harbour` 0 = der schlichte Verlauf (Face-Off).
-    const bg = new Mesh(new SphereGeometry(40, 32, 16), new ShaderMaterial({
-      side: BackSide,
-      depthWrite: false,
-      uniforms: this.bgU,
-      vertexShader: 'varying vec3 vP; varying vec3 vV; void main(){ vP = normalize(position); vec4 mv = modelViewMatrix * vec4(position,1.0); vV = mv.xyz; gl_Position = projectionMatrix * mv; }',
-      fragmentShader: `uniform vec3 top, bottom, glow, sea; uniform float lamps, harbour; varying vec3 vP; varying vec3 vV;
-        void main(){
-          vec3 d = normalize(vP);
-          vec3 c = mix(bottom, top, smoothstep(-0.3, 0.6, d.y));
-          if (harbour > 0.5) {
-            c = mix(bottom, top, sqrt(smoothstep(-0.02, 0.7, d.y)));
-            // Nachglühen: schmales Band am Horizont, rechts (zur Seite des Hauptlichts) am stärksten
-            float hl = max(length(d.xz), 1e-4);
-            float side = max((d.x * 0.62 - d.z * 0.78) / hl, 0.0);
-            // (nur ±3° hoch – darüber bleibt der Himmel tiefblau; ein Hauch Dunst trägt die Wärme ein Stück höher)
-            c += glow * (exp(-d.y * d.y / 0.0032) * 0.85 + exp(-d.y * d.y / 0.03) * 0.07) * (0.12 + 0.88 * side * side * side);
-            // Wasser: dunkel, zum Horizont hin Dunst und ein Rest Abendlicht
-            c = mix(c, mix(c * 0.5, sea, 1.0 - smoothstep(-0.16, 0.0, d.y)), 1.0 - step(0.0, d.y));
-            // ferne Hafenlaternen knapp über dem Horizont: kleine, unscharfe Lichtscheiben links und rechts der Figur (nie hinter dem Kopf),
-            // darunter ihr langgezogener Widerschein im Wasser
-            float a = atan(d.x, max(-d.z, 1e-4));
-            for (int i = 0; i < 5; i++) {
-              float fi = float(i);
-              float ax = fi < 2.5 ? -0.52 + fi * 0.165 : 0.17 + (fi - 3.0) * 0.19;
-              vec2 lp = vec2(ax + sin(fi * 2.4) * 0.02, 0.022 + 0.014 * sin(fi * 1.7 + 1.0));
-              vec2 dd = vec2(a - lp.x, d.y - lp.y);
-              float rd = 0.006 + 0.0035 * fract(fi * 0.618 + 0.3), dl = length(dd);
-              float g = (1.0 - smoothstep(rd * 0.8, rd * 1.12, dl)) * 0.27 + exp(-dl * dl / 0.0022) * 0.035;
-              float gr = exp(-dd.x * dd.x / 0.00035) * exp(-max(-d.y, 0.0) / 0.05) * (1.0 - step(0.0, d.y)) * 0.1;
-              c += vec3(1.0, 0.62, 0.3) * (g + gr) * lamps * (0.7 + 0.3 * sin(fi * 5.1 + 0.6)) * step(0.0, -d.z);
-            }
-            // Vignette um die optische Achse (nur der Hintergrund: die Figur bleibt klar)
-            float va = length(vV.xy) / max(-vV.z, 1e-3);
-            c *= 1.0 - 0.34 * smoothstep(0.14, 0.62, va);
-          }
-          gl_FragColor = vec4(c, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-        }`,
-    }));
+    // 6.0: mit Achterdeck zeigt er das vorgerenderte, optisch unscharfe Bild des Hafens (`plate`); dasselbe Programm zeichnet Schatten und
+    // Lichtschein des Decks (`backdropMat`).
+    const bg = new Mesh(new SphereGeometry(40, 32, 16), backdropMat(this.bgU));
+    bg.renderOrder = -1000;
     this.scene.add(bg);
     // Block C1 – Decksplanken: starres Netz mit einem PBR-Material in der Bauart der Hero-Waffen (gleiches Programm, kein neues), Karten des
     // Schiffsdecks (geteilt, kein neuer Upload); feucht-matt (der Abendhimmel spiegelt nur streifend), fängt den Schlagschatten der Figur
@@ -196,6 +173,8 @@ export class EditorStage {
     const naked = this.bareUndressed && undressed(look);
     this.bare = naked && !this.armBare;
     this.char.showLamp(!naked);
+    // 6.0: Socket-Teile bleiben auch ohne Kleidung sichtbar, solange der Kleiderschrank offen ist oder etwas anprobiert wird
+    this.char.showGear(!naked || this.gearBare);
     this.setStyle(style, act === undefined ? this.act : act);
   }
 
@@ -203,6 +182,8 @@ export class EditorStage {
   protected bareUndressed = true;
   /** Block C2: Waffen-Vorschau des Editors – die Waffe liegt auch in Unterwäsche in der Hand bzw. im Holster (die Hüft-Laterne bleibt aus) */
   armBare = false;
+  /** 6.0: Kleiderschrank offen bzw. Anprobe – Socket-Teile auch in Unterwäsche zeigen */
+  gearBare = false;
   private bare = false;
   private act: ActionStyleId | null = null;
 
@@ -223,6 +204,8 @@ export class EditorStage {
   private kitHeld = false;
   /** Bereich der Bühnen-Waffe verlassen (Editor zu): der Pool gibt frei, was sonst niemand braucht */
   releaseKit() {
+    // 6.0: auch die Socket-Teile der Bühnen-Figur gehen zurück in den Bereich (`show` legt sie wieder an)
+    this.char?.showGear(false);
     if (!this.kitHeld) return;
     this.kitHeld = false;
     holdHeroWeapon('editor', null);
@@ -275,8 +258,35 @@ export class EditorStage {
     this.bgU.sea.value.setHex(L.sea);
     this.bgU.lamps.value = L.lamps;
     this.floorMat.color.setHex(L.floor);
+    this.set?.setLight(l);
+    if (this.kit) this.bgU.plate.value = this.kit.tex[l];
     studioLamp.night = L.lampGlow;
   }
+
+  /**
+   * 6.0: Achterdeck eines Prachtschiffs mit dem Hafen im Rücken aufbauen (Charakter-Editor und Inventar; Klassenvorschau und Face-Off
+   * behalten ihre Bühne). Keine neuen Lichter, keine neuen Programme; der Hafen blendet weich ein.
+   */
+  dress(Set: typeof DeckSet, kit: DeckKit, mirror: boolean) {
+    if (this.kit !== kit) {
+      this.undress();
+      this.kit = kit;
+      this.set = new Set(kit, { floor: this.floor, backdrop: backdropMat, decalUniforms: () => ({ ...this.bgU, plate: { value: null }, plateU: { value: new Vector4(-1, 0, 0, 0) } }) });
+      this.scene.add(this.set.group);
+      this.plateK = 0;
+    }
+    this.set!.setMirror(mirror);
+    this.setLight(this.light);
+  }
+  undress() {
+    this.set?.dispose();
+    this.set = null;
+    this.kit = null;
+    this.plateK = 0;
+    this.bgU.plateU.value.x = 0;
+    this.bgU.plate.value = blank();
+  }
+  private kit: DeckKit | null = null;
 
   /** Effekt-Pools der Welt (ausgeliehen) für Aura und Sturm-Erwachen; null = keine Effekte */
   attachVfx(vfx: AnimeVfxForge | null) { this.vfx = vfx; }
@@ -312,7 +322,7 @@ export class EditorStage {
     this.tiltT = MathUtils.clamp(this.tiltT - dy * 0.004, -0.25, 0.7);
     this.idleTime = 0; this.yawTarget = null;
   }
-  zoomBy(d: number) { this.zoom = MathUtils.clamp(this.zoom + d, 0.16, 1.3); this.idleTime = 0; }
+  zoomBy(d: number) { this.fitted = false; this.zoom = MathUtils.clamp(this.zoom + d, 0.16, 1.3); this.idleTime = 0; }
 
   /** Kamera-Voreinstellung: gleitet weich zu Zoom, Blickhöhe und Drehung (alte Namen: gesamt = ganz, kopf = gesicht) */
   preset(p: StageFocus | 'gesamt') {
@@ -322,10 +332,15 @@ export class EditorStage {
     this.tiltT = 0;
     // Werte in data/editorStudio.ts: Blickhöhe fest (m) oder relativ zur gemessenen Augenhöhe der Figur
     const F = STAGE_FOCUS[f];
+    this.fitted = f === 'ganz' || f === 'oberkoerper';
     this.zoom = F.zoom;
     this.lookY = F.fromHead === null ? F.y : this.headY() + F.fromHead;
     this.yawTarget = F.yaw;
   }
+
+  /** Ohne Fahrt an den Zielwerten stehen (erstes Bild einer Bühne) */
+  protected settle() { if (this.yawTarget !== null) { this.yaw = this.yawTarget; this.yawTarget = null; } this.snap = true; }
+  private snap = false;
 
   /** Augenhöhe der Figur (Größe, Statur und Grundfigur verschieden) */
   private headY(): number {
@@ -370,8 +385,15 @@ export class EditorStage {
       if (Math.abs(d) < 0.01) this.yawTarget = null;
     } else if (this.autoSpin && this.idleTime > 4) this.yaw += dt * 0.25;
     this.aura.intensity += (this.auraTarget - this.aura.intensity) * k;
+    if (this.set) {
+      this.set.update(dt);
+      this.bgU.uT.value += dt;
+      this.plateK = Math.min(1, this.plateK + dt * 2.2);
+      this.bgU.plateU.value.x = this.plateK * this.plateK * (3 - 2 * this.plateK);
+    }
     const c = this.char;
     if (c) {
+      if (this.fitted && (this.extT -= dt) <= 0) { this.extT = 0.33; this.measure(); }
       c.holder.rotation.y = this.yaw;
       // 4.6F: im Studio immer volle Detailstufe (Atem, Blick, Stoff, Haar)
       Character.setViewer(null);
@@ -404,22 +426,143 @@ export class EditorStage {
     toonShared.rimStrength.value = L.rim[1];
   }
 
-  /** Kamera: im Hochformat steht die Figur im oberen Bereich (unten liegt das Menü) */
-  frame(aspect: number, portrait: boolean, panelFraction: number) {
+  /** 6.0: „Ganzkörper“ und „Oberkörper“ passen sich der freien Fläche an, bis der Spieler selbst zoomt */
+  private fitted = false;
+  private readonly ext: FigureExtent = { top: 1.86, r: 0.45 };
+  private extT = 0;
+  /** Oberkante aufgesetzter Haut-Netze (Hüte) über der Augenhöhe, je Netz einmal gemessen */
+  private readonly hatTop = new WeakMap<SkinnedMesh, number>();
+
+  /** Ausmaß der Figur samt Hut, Schultern und Rückenteil (ohne das, was sie in den Händen hält) – dreimal je Sekunde, Teile laden nach */
+  private measure() {
+    const c = this.char;
+    if (!c) return;
+    const eye = this.headY(), o = this.tmpV.setFromMatrixPosition(c.holder.matrixWorld), ox = o.x, oy = o.y, oz = o.z;
+    let top = eye - oy + 0.19, r = 0.42;
+    const walk = (n: Object3D) => {
+      if (!n.visible || n.name === 'J_Bip_R_Hand' || n.name === 'J_Bip_L_Hand') return;
+      const m = n as Mesh, sk = n as SkinnedMesh;
+      if (sk.isSkinnedMesh) {
+        if (n.userData.heroSlot === 'hat') {
+          let t = this.hatTop.get(sk);
+          if (t === undefined) { sk.computeBoundingBox(); t = sk.boundingBox ? _box.copy(sk.boundingBox).applyMatrix4(sk.matrixWorld).max.y - eye : 0.2; this.hatTop.set(sk, t); }
+          top = Math.max(top, eye + t - oy);
+        }
+      } else if (m.isMesh && m.geometry) {
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        _box.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld);
+        if (Number.isFinite(_box.max.y)) {
+          top = Math.max(top, _box.max.y - oy);
+          r = Math.max(r, Math.hypot(Math.max(Math.abs(_box.min.x - ox), Math.abs(_box.max.x - ox)), Math.max(Math.abs(_box.min.z - oz), Math.abs(_box.max.z - oz))) * 0.8);
+        }
+      }
+      for (const k of n.children) walk(k);
+    };
+    walk(c.holder);
+    // Atem und Haltung bewegen den Kopf um Millimeter: der Ausschnitt steht still, bis sich wirklich etwas ändert
+    if (Math.abs(top - this.ext.top) > 0.025) this.ext.top = Math.min(3.2, top);
+    if (Math.abs(r - this.ext.r) > 0.06) this.ext.r = Math.min(1.4, r);
+  }
+
+  /** Kamera: im Hochformat steht die Figur im oberen Bereich (unten liegt das Menü); `free` = gemessene freie Fläche des Editors */
+  frame(aspect: number, portrait: boolean, panelFraction: number, free: FreeRect | null = null) {
     const cam = this.camera;
     cam.aspect = aspect;
     cam.fov = portrait ? 40 : 30;
-    const dist = (portrait ? 7.4 : 6.6) * this.cz;
+    const base = portrait ? 7.4 : 6.6;
+    if (free && this.fitted) {
+      const up = this.camFocus === 'oberkoerper', top = this.ext.top;
+      const f = fitFigure({ fov: cam.fov, aspect, base, free, y0: up ? (this.headY() - 0.07) * FIT.hips : 0, y1: top, r: up ? 0.3 : this.ext.r, fill: up ? FIT.oberkoerper : portrait ? FIT.ganzPortrait : FIT.ganz });
+      this.zoom = f.zoom; this.lookY = f.lookY;
+      if (this.snap) { this.cz = f.zoom; this.cy = f.lookY; this.snap = false; }
+    }
+    const dist = base * this.cz;
     const lookY = this.cy;
     // Umkreisen: der Abstand bleibt, die Kamera wandert auf einem Bogen nach oben bzw. unten
-    const up = 0.35 * Math.min(1, this.cz + 0.2) + this.tilt * dist;
+    const up = camRise(this.cz) + this.tilt * dist;
     cam.position.set(0, Math.max(0.08, lookY + up), dist * Math.cos(Math.min(0.6, Math.abs(this.tilt)) * 0.5));
     cam.lookAt(0, lookY, 0);
     // Figur nach oben bzw. links schieben, damit das Menü sie nicht verdeckt
-    if (portrait) shiftView(cam, 0, panelFraction * 0.5);
+    if (free) shiftView(cam, 0.5 - free.x - free.w / 2, 0.5 - free.y - free.h / 2);
+    else if (portrait) shiftView(cam, 0, panelFraction * 0.5);
     else shiftView(cam, panelFraction * 0.5, 0);
     cam.updateProjectionMatrix();
   }
+}
+
+const _box = new Box3();
+
+/** Uniforms des Hintergrund-Programms (Verlauf, Abendhafen, Hafenbild, Deckschatten) */
+type BackdropU = Record<string, { value: unknown }>;
+
+/** Hafenbild: halbe Öffnung (Tangens) waagerecht/senkrecht und Helligkeit des hellsten Punkts – dieselben Zahlen wie in `tools/gear600/plates.py` */
+export const PLATE = { tanH: 0.975466, tanV: 0.487733, scale: 6 } as const;
+let blankTex: DataTexture | null = null;
+const blank = (): Texture => { if (!blankTex) { blankTex = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blankTex.needsUpdate = true; markShared(blankTex); } return blankTex; };
+
+/** Das EINE Hintergrund-Programm der Bühnen (alle Verwendungen teilen Quelle, Seite und `transparent` = gleicher Schlüssel) */
+function backdropMat(u: BackdropU): ShaderMaterial {
+  return new ShaderMaterial({
+      side: BackSide,
+      transparent: true,
+      depthWrite: false,
+      uniforms: u,
+      vertexShader: 'varying vec3 vP; varying vec3 vV; varying vec3 vD; varying vec2 vU; void main(){ vP = normalize(position); vU = uv; vD = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; vec4 mv = modelViewMatrix * vec4(position,1.0); vV = mv.xyz; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: `uniform vec3 top, bottom, glow, sea; uniform float lamps, harbour; varying vec3 vP; varying vec3 vV;
+        uniform sampler2D plate; uniform vec4 plateU; uniform vec2 plateT; uniform float uT; varying vec3 vD; varying vec2 vU;
+        void main(){
+          // Achterdeck (6.0): Schatten der Aufbauten (Rot) und warmer Schein der Hecklaternen (Grün) auf den Planken, vormultipliziert
+          if (plateU.x < -0.5) {
+            vec3 q = texture2D(plate, vU).rgb;
+            gl_FragColor = vec4(vec3(1.0, 0.56, 0.24) * q.g * q.g * plateU.z, q.r * plateU.y);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+            return;
+          }
+          vec3 d = normalize(vP);
+          vec3 c = mix(bottom, top, smoothstep(-0.3, 0.6, d.y));
+          if (harbour > 0.5) {
+            c = mix(bottom, top, sqrt(smoothstep(-0.02, 0.7, d.y)));
+            // Nachglühen: schmales Band am Horizont, rechts (zur Seite des Hauptlichts) am stärksten
+            float hl = max(length(d.xz), 1e-4);
+            float side = max((d.x * 0.62 - d.z * 0.78) / hl, 0.0);
+            // (nur ±3° hoch – darüber bleibt der Himmel tiefblau; ein Hauch Dunst trägt die Wärme ein Stück höher)
+            c += glow * (exp(-d.y * d.y / 0.0032) * 0.85 + exp(-d.y * d.y / 0.03) * 0.07) * (0.12 + 0.88 * side * side * side);
+            // Wasser: dunkel, zum Horizont hin Dunst und ein Rest Abendlicht
+            c = mix(c, mix(c * 0.5, sea, 1.0 - smoothstep(-0.16, 0.0, d.y)), 1.0 - step(0.0, d.y));
+            // ferne Hafenlaternen knapp über dem Horizont: kleine, unscharfe Lichtscheiben links und rechts der Figur (nie hinter dem Kopf),
+            // darunter ihr langgezogener Widerschein im Wasser
+            float a = atan(d.x, max(-d.z, 1e-4));
+            for (int i = 0; i < 5; i++) {
+              float fi = float(i);
+              float ax = fi < 2.5 ? -0.52 + fi * 0.165 : 0.17 + (fi - 3.0) * 0.19;
+              vec2 lp = vec2(ax + sin(fi * 2.4) * 0.02, 0.022 + 0.014 * sin(fi * 1.7 + 1.0));
+              vec2 dd = vec2(a - lp.x, d.y - lp.y);
+              float rd = 0.006 + 0.0035 * fract(fi * 0.618 + 0.3), dl = length(dd);
+              float g = (1.0 - smoothstep(rd * 0.8, rd * 1.12, dl)) * 0.27 + exp(-dl * dl / 0.0022) * 0.035;
+              float gr = exp(-dd.x * dd.x / 0.00035) * exp(-max(-d.y, 0.0) / 0.05) * (1.0 - step(0.0, d.y)) * 0.1;
+              c += vec3(1.0, 0.62, 0.3) * (g + gr) * lamps * (0.7 + 0.3 * sin(fi * 5.1 + 0.6)) * step(0.0, -d.z);
+            }
+            // Hafen im Rücken des Achterdecks: vorgerendertes, optisch unscharfes Bild (als vierte Wurzel abgelegt), das Wasser schimmert leise; dem festen
+            // Blick entsprechend unendlich fern
+            if (plateU.x > 0.0) {
+              vec2 q = vec2(vD.x, vD.y) / max(-vD.z, 1e-3);
+              q.x += step(q.y, 0.0) * sin(q.y * 460.0 + uT * 1.3) * sin(q.x * 90.0 - uT * 0.7) * 0.0016;
+              vec3 p = texture2D(plate, 0.5 + 0.5 * vec2(q.x, -q.y) / plateT).rgb;
+              p *= p; p *= p * plateU.y;
+              // gegen Stufen in dunklen Himmeln
+              p += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.004 * sqrt(max(p, vec3(1e-4)));
+              c = mix(c, max(p, 0.0), plateU.x);
+            }
+            // Vignette um die optische Achse (nur der Hintergrund: die Figur bleibt klar)
+            float va = length(vV.xy) / max(-vV.z, 1e-3);
+            c *= 1.0 - 0.34 * smoothstep(0.14, 0.62, va);
+          }
+          gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        }`,
+  });
 }
 
 /**

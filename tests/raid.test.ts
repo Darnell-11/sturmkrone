@@ -121,28 +121,50 @@ describe('Raid-Layout', () => {
 });
 
 describe('Raid-Sitzung (Schlachtzug-Logik)', () => {
-  it('beginnt im Briefing, startet die Seeschlacht und führt vier gemeinsame Ziele', () => {
+  it('beginnt im Briefing, startet die Seeschlacht und führt fünf gemeinsame Ziele', () => {
     const { s } = newSession();
     expect(s.phase).toBe('briefing');
-    expect(s.state.ctx.sharedObjectives.map((o) => o.id)).toEqual(['fleet', 'breach', 'districts', 'keep']);
+    expect(s.state.ctx.sharedObjectives.map((o) => o.id)).toEqual(['fleet', 'batteries', 'breach', 'districts', 'keep']);
     s.start();
     expect(s.phase).toBe('sea');
-    expect(s.objective('fleet').required).toBe(5);
+    expect(s.objective('fleet').required).toBe(3);
+    expect(s.objective('batteries').required).toBe(3);
     expect(s.unlockedSlots()).toHaveLength(0);
   });
 
-  it('gibt die Landungszonen erst frei, wenn die Wachflotte gefallen ist (Strand sofort, Burghafen erst nach dem Durchbruch)', () => {
+  it('gibt die Landungszonen erst frei, wenn die Blockade gebrochen ist UND alle Haupt-Seebatterien in Trümmern liegen', () => {
     const { s } = newSession();
     s.start();
-    for (let i = 0; i < 4; i++) s.guardDown('p1');
+    for (let i = 0; i < 5; i++) s.guardDown('p1');
+    expect(s.objective('fleet').done).toBe(true);
+    // die Batterien stehen noch: der Strand bleibt gesperrt (sonst versenken sie das ankernde Schiff)
     expect(s.state.landingOpen).toBe(false);
     expect(s.unlockedSlots()).toHaveLength(0);
-    s.guardDown('p1');
+    for (const id of ['battery_w', 'battery_o']) while (s.structure(id)!.state !== 'BREACHED') s.damageStructure(id, 400, 'kugel', 'p1');
+    expect(s.batteriesLeft).toBe(1);
+    expect(s.state.landingOpen).toBe(false);
+    for (const id of ['battery_s']) while (s.structure(id)!.state !== 'BREACHED') s.damageStructure(id, 400, 'kugel', 'p1');
+    expect(s.objective('batteries').done).toBe(true);
     expect(s.state.landingOpen).toBe(true);
     expect(s.phase).toBe('assault');
     expect(s.unlockedSlots('beach')).toHaveLength(3);
     expect(s.unlockedSlots('harbor')).toHaveLength(0);
     expect(s.participant('p1')!.shipsSunk).toBe(5);
+  });
+
+  it('bricht die Blockade schon nach drei von fünf Wachschiffen, auch wenn die Batterien zuerst fallen', () => {
+    const { s } = newSession();
+    s.start();
+    for (const id of ['battery_w', 'battery_o', 'battery_s']) while (s.structure(id)!.state !== 'BREACHED') s.damageStructure(id, 400, 'kugel', 'p1');
+    expect(s.state.landingOpen).toBe(false);
+    s.guardDown('p1'); s.guardDown('p1');
+    expect(s.blockadeBroken).toBe(false);
+    s.guardDown('p1');
+    expect(s.blockadeBroken).toBe(true);
+    expect(s.state.landingOpen).toBe(true);
+    // weitere Wachschiffe zählen weiter mit
+    s.guardDown('p1');
+    expect(s.state.fleetDown).toBe(4);
   });
 
   it('wertet Bauwerks-Schaden nach Munition, kennt INTACT / DAMAGED / BREACHED und öffnet nach dem Durchbruch den Burghafen', () => {
@@ -151,6 +173,7 @@ describe('Raid-Sitzung (Schlachtzug-Logik)', () => {
     expect(s.damageStructure('seagate', 100)).toBeNull();
     s.start();
     for (let i = 0; i < 5; i++) s.guardDown('p1');
+    for (const id of ['battery_w', 'battery_o', 'battery_s']) while (s.structure(id)!.state !== 'BREACHED') s.damageStructure(id, 400, 'kugel', 'p1');
     const events: string[] = [];
     s.on((e) => { if (e.type === 'structure') events.push(`${e.structureId}:${e.previous}>${e.state}`); if (e.type === 'slots') events.push(`slots:${e.zone}`); });
     const gate = l.structures.find((x) => x.structureId === 'seagate')!;
@@ -184,6 +207,7 @@ describe('Raid-Sitzung (Schlachtzug-Logik)', () => {
     expect(s.breached).toBe(true);
     expect(s.unlockedSlots('harbor')).toHaveLength(0);
     for (let i = 0; i < 5; i++) s.guardDown('p1');
+    for (const id of ['battery_w', 'battery_o', 'battery_s']) while (s.structure(id)!.state !== 'BREACHED') s.damageStructure(id, 400, 'kugel', 'p1');
     expect(s.unlockedSlots('harbor')).toHaveLength(4);
   });
 
@@ -193,6 +217,7 @@ describe('Raid-Sitzung (Schlachtzug-Logik)', () => {
     s.join('p2', 1, 0, 'ship-p2');
     for (const id of ['seagate', 'wall_l', 'wall_r']) while (s.structure(id)!.state !== 'BREACHED') s.damageStructure(id, 400);
     for (let i = 0; i < 5; i++) s.guardDown('p1');
+    for (const id of ['battery_w', 'battery_o', 'battery_s']) while (s.structure(id)!.state !== 'BREACHED') s.damageStructure(id, 400, 'kugel', 'p1');
     expect(s.claimSlot('harbor-1', 'p1')).toBe(true);
     expect(s.claimSlot('harbor-1', 'p2')).toBe(false);
     expect(s.claimSlot('harbor-2', 'p2')).toBe(true);
@@ -212,7 +237,7 @@ describe('Raid-Sitzung (Schlachtzug-Logik)', () => {
     expect(s.enterDistrict('strand')).toBe(true);
     expect(s.enterDistrict('strand')).toBe(false);
     expect(s.route).toBe('B');
-    expect(s.activeObjectives().map((o) => o.id)).toEqual(['fleet', 'districts', 'keep']);
+    expect(s.activeObjectives().map((o) => o.id)).toEqual(['fleet', 'batteries', 'districts', 'keep']);
     for (const d of Object.values(s.state.districts)) {
       s.enterDistrict(d.districtId);
       for (let i = 0; i < d.total; i++) s.districtFoe(d.districtId, 'p1');

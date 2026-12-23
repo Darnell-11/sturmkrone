@@ -1,15 +1,14 @@
 import {
   AdditiveBlending,
+  BufferGeometry,
   CanvasTexture,
   Color,
-  CylinderGeometry,
-  DodecahedronGeometry,
   DoubleSide,
+  Float32BufferAttribute,
   Group,
   Mesh,
   MeshBasicMaterial,
-  OctahedronGeometry,
-  RingGeometry,
+  PlaneGeometry,
   SRGBColorSpace,
   Vector3,
   type Material,
@@ -20,7 +19,13 @@ import { LOOT_LOOK, type LootDrop } from '../data/loot';
 import { RARITIES, RARITY, type Rarity } from '../data/rarity';
 import { markShared } from '../render/dispose';
 import { toon } from '../render/toon';
+import { registerWarmWorld } from '../render/shaderPool';
 import type { CombatFx } from './fx';
+import { coinPileGeo, cutGemGeo, sackGeo } from './lootGeo';
+import { battleFx } from '../vfx/battleFx';
+import { smokeMask } from '../world/smoke';
+import { glint, palOfHex } from '../vfx/elementVfx';
+import { VFX_PAL } from '../vfx/aaaVfxShaders';
 import { clamp01 } from '../core/mathUtil';
 
 /**
@@ -40,6 +45,7 @@ interface Item {
   pillar: Mesh; core: Mesh; ring: Mesh; gem: Mesh;
   look: (typeof LOOT_LOOK)[Rarity];
   sparkT: number;
+  glintT: number;
   color: string;
   phase: number;
 }
@@ -47,45 +53,86 @@ interface Item {
 interface Assets { pillar: Record<Rarity, Material>; core: Record<Rarity, Material>; ring: Record<Rarity, Material>; gem: Record<Rarity, Material> }
 
 let assets: Assets | null = null;
-const PILLAR_GEO = markShared(new CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0));
-const RING_GEO = markShared(new RingGeometry(0.55, 1, 40).rotateX(-Math.PI / 2));
-const GEM_GEO = markShared(new OctahedronGeometry(0.3));
-const GOLD_GEO = markShared(new CylinderGeometry(0.34, 0.34, 0.24, 16));
-const FOOD_GEO = markShared(new DodecahedronGeometry(0.27));
+/** Lichtschacht: drei gekreuzte Bahnen, die sich nach oben weiten (Breite 1 am Fuß) – keine Röhre */
+function shaftGeo(): BufferGeometry {
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
+  for (let q = 0; q < 3; q++) {
+    const a = (q / 3) * Math.PI, c = Math.cos(a), s = Math.sin(a), b = q * 4;
+    for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const w = (u * 2 - 1) * (v ? 1.35 : 0.85); pos.push(c * w, v, s * w); nor.push(0, 1, 0); uv.push(q & 1 ? 1 - u : u, v); }
+    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+const PILLAR_GEO = markShared(shaftGeo());
+const RING_GEO = markShared(new PlaneGeometry(2, 2).rotateX(-Math.PI / 2));
+/** Edelstein erst mit den Materialien (Vorwärm-Stufe): sein Spiegelkabinett rechnet einige Millisekunden */
+let gemGeo: BufferGeometry | null = null;
+const gemShape = () => (gemGeo ??= markShared(cutGemGeo()));
+const GOLD_GEO = markShared(coinPileGeo());
+const FOOD_GEO = markShared(sackGeo());
 const MAX_ITEMS = 30;
+/** Maßstab der Stücke: die Netze sind in Handarbeitsgröße gebaut, am Boden wirkten sie doppelt so groß wie der Kopf der Figur */
+const PIECE = 0.68;
+const WHITE = new Color(1, 1, 1);
+const GLINT_PAL = Object.fromEntries(RARITIES.map((r) => [r, palOfHex(RARITY[r].col)])) as Record<Rarity, number>;
 const tmp = new Vector3();
+const BACK = { x: 0, z: 0 };
 
-/** Verlauf für die Säule: unten hell, nach oben ausklingend (Alpha, additiv gemischt) */
-function gradient() {
+/** weißes Bild mit Deckkraft aus einer Formel (additiv gemischt) */
+function paint(w: number, h: number, a: (u: number, v: number) => number): CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 4; c.height = 128;
-  const g = c.getContext('2d')!;
-  const grd = g.createLinearGradient(0, 128, 0, 0);
-  grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.25, 'rgba(255,255,255,0.7)');
-  grd.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 4, 128);
+  c.width = w; c.height = h;
+  const g = c.getContext('2d')!, im = g.createImageData(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const o = (y * w + x) * 4;
+    im.data[o] = im.data[o + 1] = im.data[o + 2] = 255;
+    im.data[o + 3] = Math.round(255 * clamp01(a((x + 0.5) / w, 1 - (y + 0.5) / h)));
+  }
+  g.putImageData(im, 0, 0);
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
   return markShared(t);
 }
+/** Lichtschacht: ungleich hohe Strahlen um einen hellen Kern, am Rand weich auslaufend (v = 0 am Boden) */
+const RAYS = [[0.5, 0.05, 1, 1], [0.34, 0.035, 0.55, 0.62], [0.63, 0.03, 0.6, 0.78], [0.22, 0.03, 0.32, 0.4], [0.76, 0.035, 0.36, 0.5], [0.44, 0.02, 0.7, 0.9], [0.56, 0.018, 0.6, 0.55], [0.87, 0.02, 0.2, 0.28], [0.12, 0.02, 0.2, 0.3]] as const;
+function shaft(u: number, v: number): number {
+  let s = 0.16 * Math.exp(-(((u - 0.5) / 0.24) ** 2)) * (1 - v) ** 1.4;
+  for (const [c, w, k, top] of RAYS) s += k * 0.62 * Math.exp(-(((u - c) / (w * (0.7 + 0.9 * v))) ** 2)) * clamp01(1 - v / top) ** 1.1;
+  return s * clamp01(v * 40);
+}
+/** Zeichen am Boden: Windrose – feiner Doppelreif mit Gradstrichen und achtstrahliger Stern (keine Zacken: die gehören den Gefahrenflächen) */
+function mark(u: number, v: number): number {
+  const x = u * 2 - 1, y = v * 2 - 1, r = Math.hypot(x, y), a = Math.atan2(y, x) / (Math.PI * 2) + 0.5;
+  const band = (c: number, w: number) => Math.exp(-(((r - c) / w) ** 2)), tick = (n: number, w: number) => { const q = ((a * n + 0.5) % 1) - 0.5, k = ((q / n) * 6.283 * r) / w; return Math.exp(-(k * k)); };
+  const grad = tick(48, 0.007) * clamp01((r - 0.79) * 40) * clamp01((0.85 - r) * 40) * 0.6 + tick(8, 0.012) * clamp01((r - 0.70) * 30) * clamp01((0.87 - r) * 40) * 0.9;
+  // Strahlen der Rose: schmale Rauten, vier lange und vier kurze, je eine Hälfte heller (wie auf einer Seekarte)
+  const ray = (n: number, off: number, len: number, w: number) => { const q = ((a * n + off + 0.5) % 1) - 0.5, side = (q / n) * 6.283 * r, k = r / len; return k < 1 ? clamp01((w * (k < 0.18 ? k / 0.18 : (1 - k) / 0.82) - Math.abs(side)) * 60) * (side > 0 ? 0.75 : 0.3) : 0; };
+  return band(0.87, 0.010) * 0.95 + band(0.78, 0.006) * 0.6 + grad + Math.max(ray(4, 0, 0.72, 0.075), ray(4, 0.5, 0.5, 0.06) * 0.8) + 0.10 * Math.exp(-(((r - 0.82) / 0.09) ** 2)) + 0.24 * Math.exp(-((r / 0.42) ** 2));
+}
 
 function build(): Assets {
-  const map = gradient();
+  const map = paint(96, 160, shaft), sign = paint(256, 256, mark);
   const a: Assets = { pillar: {} as Assets['pillar'], core: {} as Assets['core'], ring: {} as Assets['ring'], gem: {} as Assets['gem'] };
   for (const r of RARITIES) {
     const col = new Color(RARITY[r].col);
     const L = LOOT_LOOK[r];
-    const glow = (k: number, m?: typeof map) => markShared(new MeshBasicMaterial({ color: col.clone().multiplyScalar(k), map: m ?? null, transparent: true, opacity: 1, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false }));
+    const glow = (k: number, m: CanvasTexture) => smokeMask(markShared(new MeshBasicMaterial({ color: col.clone().multiplyScalar(k), map: m, transparent: true, opacity: 1, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false })));
     a.pillar[r] = glow(L.glow * 0.55, map);
     a.core[r] = glow(L.glow * 1.1, map);
-    a.ring[r] = glow(L.glow * 0.9);
-    // PBR im Toon-Material: Metall mit glatter Oberfläche (spiegelt den Himmel), dazu Eigenleuchten in der Farbe der Seltenheit
-    a.gem[r] = toon({ color: col, spec: 1, metalness: 0.92, roughness: 0.2, emissive: col.clone().multiplyScalar(0.45) });
+    a.ring[r] = glow(L.glow * 0.9, sign);
+    // Schliff und Spiegelfelder stehen in den Eckpunktfarben; satter Grundton, damit helle Felder gleißen und dunkle tief bleiben
+    // Grundfarbe leicht aufgehellt (helle Felder funkeln fast weiß), die Sättigung der dunklen Felder trägt das Eigenlicht
+    // (goldene Steine rücken im Ton zum Gelb: im warmen Licht läse sich ihr Orange als Kupfer)
+    if (r === 'legendaer') col.offsetHSL(0.008, 0.08, 0.04);
+    a.gem[r] = toon({ color: col.clone().lerp(WHITE, 0.05).multiplyScalar(1.15), vertexColors: true, metalness: 0.1, roughness: 0.07, emissive: col.clone().multiplyScalar(0.06), rim: 1.1 });
   }
   return a;
 }
+
+registerWarmWorld(() => { gemShape(); return new Mesh(PILLAR_GEO, (assets ??= build()).pillar[RARITIES[0]]); });
 
 export class LootSystem {
   private items: Item[] = [];
@@ -107,7 +154,7 @@ export class LootSystem {
     const pillar = new Mesh(PILLAR_GEO, assets.pillar[r]);
     const core = new Mesh(PILLAR_GEO, assets.core[r]);
     const ring = new Mesh(RING_GEO, assets.ring[r]);
-    const gem = new Mesh(d.kind === 'gold' ? GOLD_GEO : d.kind === 'proviant' ? FOOD_GEO : GEM_GEO, d.kind === 'gold' ? goldMat() : d.kind === 'proviant' ? foodMat() : assets.gem[r]);
+    const gem = new Mesh(d.kind === 'gold' ? GOLD_GEO : d.kind === 'proviant' ? FOOD_GEO : gemShape(), d.kind === 'gold' ? goldMat() : d.kind === 'proviant' ? foodMat() : assets.gem[r]);
     pillar.renderOrder = core.renderOrder = ring.renderOrder = 6;
     pillar.frustumCulled = core.frustumCulled = false;
     pillar.scale.set(look.radius, 0.001, look.radius);
@@ -115,6 +162,7 @@ export class LootSystem {
     ring.scale.setScalar(look.radius * 2.2);
     ring.position.y = 0.06;
     gem.castShadow = false;
+    gem.scale.setScalar(PIECE);
     g.add(pillar, core, ring, gem);
     g.position.set(x, y, z);
     this.scene.add(g);
@@ -122,7 +170,7 @@ export class LootSystem {
     const sp = (0.5 + Math.random() * 0.5) * spread;
     this.items.push({
       g, drop: d, x, y, z, vx: Math.cos(a) * sp, vz: Math.sin(a) * sp, vy: 6 + Math.random() * 2, t: 0, bounces: 0, state: 'fall', pull: 0,
-      pillar, core, ring, gem, look, sparkT: 0, color: RARITY[r].col, phase: Math.random() * 6.28,
+      pillar, core, ring, gem, look, sparkT: 0, glintT: Math.random(), color: RARITY[r].col, phase: Math.random() * 6.28,
     });
   }
 
@@ -168,11 +216,17 @@ export class LootSystem {
         }
       }
       it.g.position.set(it.x, it.y, it.z);
+      // die Lichtsäule steht hinter dem Stück: davor bleichte sie Gold und Steine zu Weiß aus
+      battleFx().behind(it.x, it.z, 0.55 + L.radius * 0.6, BACK);
+      it.pillar.position.x = it.core.position.x = BACK.x - it.x; it.pillar.position.z = it.core.position.z = BACK.z - it.z;
       it.pillar.scale.set(L.radius * pulse * (0.4 + 0.6 * fade), L.height * ease * fade, L.radius * pulse * (0.4 + 0.6 * fade));
       it.core.scale.set(L.radius * 0.28 * pulse, L.height * ease * fade * 0.9, L.radius * 0.28 * pulse);
       it.ring.rotation.y += dt * (1 + L.glow * 0.4);
       gem.position.y = 1.15 + Math.sin(this.t * 2.2 + it.phase) * 0.14 - (it.state === 'magnet' ? 0.5 * (1 - fade) : 0);
       gem.rotation.y += dt * 2.2;
+      // wanderndes Funkeln auf Schliff und Prägung (der Sack funkelt nicht)
+      it.glintT -= dt;
+      if (it.glintT <= 0 && it.drop.kind !== 'proviant') { it.glintT = (it.drop.kind === 'gold' ? 0.5 : 0.24) + Math.random() * 0.3; glint(it.x, it.y + gem.position.y, it.z, 0.24, 0.15 + Math.random() * 0.17, it.drop.kind === 'gold' ? VFX_PAL.royal : GLINT_PAL[it.drop.rarity]); }
       gem.rotation.x = Math.sin(this.t * 1.3 + it.phase) * 0.3;
       // Funken steigen an der Säule auf (nur seltene Beute): Farbe der Seltenheit
       if (L.sparks > 0 && it.state !== 'fall') {
@@ -217,5 +271,5 @@ export class LootSystem {
 }
 
 let gold: Material | null = null, food: Material | null = null;
-function goldMat() { return (gold ??= toon({ color: 0xffc83a, spec: 1, metalness: 0.95, roughness: 0.25, emissive: 0x4a3000 })); }
-function foodMat() { return (food ??= toon({ color: 0xb8683a, spec: 0, roughness: 0.6, emissive: 0x2a1408 })); }
+function goldMat() { return (gold ??= toon({ color: 0xf6ae26, vertexColors: true, spec: 1, metalness: 0.36, roughness: 0.3, forge: 'messing', emissive: 0x331c02 })); }
+function foodMat() { return (food ??= toon({ color: 0xa07c4e, vertexColors: true, metalness: 0, roughness: 0.92, emissive: 0x0e0904, rim: 1.1 })); }

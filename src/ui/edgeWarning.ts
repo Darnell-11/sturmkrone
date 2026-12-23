@@ -1,4 +1,5 @@
 import { esc } from './dom';
+import { sign } from './nautical/signs';
 
 /**
  * Nautische Warnung am Weltrand (Phase 4.3A): erscheint oben in der Mitte, sobald das Schiff in die Sturm-Zone fährt
@@ -13,7 +14,7 @@ export class EdgeWarning {
 
   constructor(parent: HTMLElement) {
     this.el = document.createElement('div');
-    this.el.className = 'hud-edge';
+    this.el.className = 'hud-edge hud-strip';
     this.el.setAttribute('role', 'alert');
     this.el.hidden = true;
     parent.appendChild(this.el);
@@ -31,7 +32,7 @@ export class EdgeWarning {
       return;
     }
     window.clearTimeout(this.hideTimer);
-    if (w!.text !== this.text) { this.text = w!.text; this.el.innerHTML = `<span class="ico" aria-hidden="true">⚓</span><b>${esc(w!.text)}</b>`; }
+    if (w!.text !== this.text) { this.text = w!.text; this.el.innerHTML = `<span class="ico">${sign('⚓')}</span><b>${esc(w!.text)}</b>`; }
     this.el.hidden = false;
     this.el.classList.toggle('danger', level === 2);
     // Layout erzwingen, damit die Überblendung vom unsichtbaren Zustand aus läuft (ohne auf ein Bild zu warten)

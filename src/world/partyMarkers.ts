@@ -1,9 +1,9 @@
-// Phase 4.9 – Gruppenmitglieder in der Welt: pulsierender smaragdgrüner Ring auf Boden bzw. Wasser und die Ansichten (Lage über Kopf bzw. Mast,
+// Phase 4.9 – Gruppenmitglieder in der Welt: pulsierende smaragdgrüne Marke auf Boden bzw. Wellen und die Ansichten (Lage über Kopf bzw. Mast,
 // Name, Stufe, Rolle, Emblem) für die Namensschilder (`ui/partyPlates.ts`). Liest nur die Mitspieler-Darstellung (`MmoLive`) und die Gruppe
-// des Clients; je Bild entsteht nichts Neues (vier Ringe und vier Ansichten vorab). Die Ringe nutzen dieselben Material-Werte wie der Zielring
-// und die Breitseiten-Ringe: gleiches Shader-Programm, kein neues.
-import { BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, Mesh, MeshBasicMaterial, OneFactor, OneMinusSrcAlphaFactor, SrcAlphaFactor, ZeroFactor, type Scene } from 'three';
-import { markShared } from '../render/dispose';
+// des Clients; je Bild entsteht nichts Neues (vier Ansichten vorab). Die Marken zeichnet
+// `vfx/groundSigns.ts` (gleiche Bodenzeichen wie Zielmarke und Breitseite, kein eigenes Netz).
+import { Color } from 'three';
+import { groundSigns, type GroundSign } from '../vfx/groundSigns';
 import { PARTY_COLORS, PARTY_MARK, partyEmblem, partyRingRadius, plateLine } from '../data/partyMarks';
 import type { MmoLive } from './mmoLive';
 
@@ -31,55 +31,22 @@ export interface PartyMarkView {
   role: string;
 }
 
-/** Doppelring flach in der XZ-Ebene: breites Band (0,88 … 1) und schmaler Innenring (0,7 … 0,74); nur Lage (gleiches Programm wie der Zielring) */
-function ringGeometry(): BufferGeometry {
-  const seg = 72, pos: number[] = [], idx: number[] = [];
-  const band = (r0: number, r1: number) => {
-    const base = pos.length / 3;
-    for (let i = 0; i <= seg; i++) {
-      const a = (i / seg) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-      pos.push(c * r0, 0, s * r0, c * r1, 0, s * r1);
-      if (i < seg) { const k = base + i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
-    }
-  };
-  band(0.88, 1);
-  band(0.7, 0.74);
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  g.setIndex(idx);
-  g.computeBoundingSphere();
-  return g;
-}
-
 const _cam = { x: 0, y: 0, z: 0 };
 
 export class PartyMarkers {
   readonly views: PartyMarkView[] = [];
   /** gültige Ansichten in `views` (die übrigen sind frei) */
   count = 0;
-  private readonly rings: Mesh[] = [];
-  private readonly mats: MeshBasicMaterial[] = [];
+  /** Marken am Boden bzw. auf den Wellen (`vfx/groundSigns.ts`) */
+  private readonly rings: (GroundSign | null)[] = [];
+  private readonly col = new Color(PARTY_COLORS.emerald);
   private t = 0;
   /** Zahlen für Prüfungen */
   readonly stats = { rings: 0, plates: 0 };
 
-  constructor(scene: Scene, private readonly host: PartyMarkHost) {
-    const geo = markShared(ringGeometry());
-    const col = new Color(PARTY_COLORS.emerald);
+  constructor(private readonly host: PartyMarkHost) {
     for (let i = 0; i < PARTY_MARK.max; i++) {
-      // dieselben Werte wie Ziel- und Breitseiten-Ring: gleiches Programm; je Ring ein eigenes Material nur für die eigene Deckkraft
-      const mat = new MeshBasicMaterial({
-        color: col, transparent: true, opacity: PARTY_MARK.opacity, depthWrite: false, side: DoubleSide, fog: false,
-        blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
-      });
-      const ring = new Mesh(geo, mat);
-      ring.visible = false;
-      ring.renderOrder = 4;
-      ring.frustumCulled = false;
-      ring.name = 'gruppenring';
-      scene.add(ring);
-      this.rings.push(ring);
-      this.mats.push(mat);
+      this.rings.push(null);
       this.views.push({ id: '', name: '', line: '', emblem: '', x: 0, y: 0, z: 0, dist: 0, dom: 'land', lvl: -1, role: '' });
     }
   }
@@ -96,7 +63,7 @@ export class PartyMarkers {
         if (m.id === c.id || this.count >= PARTY_MARK.max) continue;
         const r = c.remotes.get(m.id);
         if (!r || !r.live) continue;
-        const v = this.views[this.count], ring = this.rings[this.count], mat = this.mats[this.count];
+        const v = this.views[this.count];
         let rx = 0, ry = 0, rz = 0, rad = 0;
         if (r.last.ride || r.last.dom === 'land') {
           const ch = live.rigOf(m.id);
@@ -114,11 +81,7 @@ export class PartyMarkers {
           v.dom = 'sea';
         }
         const ph = this.t * PARTY_MARK.pulseW + this.count * 1.3;
-        ring.position.set(rx, ry, rz);
-        ring.scale.setScalar(rad * (1 + Math.sin(ph) * PARTY_MARK.pulseScale));
-        ring.rotation.y = this.t * 0.3;
-        mat.opacity = PARTY_MARK.opacity + Math.sin(ph) * PARTY_MARK.opacityAmp;
-        ring.visible = true;
+        this.rings[this.count] = groundSigns().mark(this.rings[this.count], rx, ry, rz, rad, v.dom === 'sea', this.col, PARTY_MARK.opacity + Math.sin(ph) * PARTY_MARK.opacityAmp);
         v.id = m.id;
         if (v.name !== m.name) v.name = m.name;
         if (v.lvl !== m.level || v.role !== m.role) { v.lvl = m.level; v.role = m.role; v.line = plateLine(m.level, m.role); }
@@ -128,15 +91,14 @@ export class PartyMarkers {
         this.count++;
       }
     }
-    for (let i = this.count; i < this.rings.length; i++) this.rings[i].visible = false;
+    for (let i = this.count; i < this.rings.length; i++) this.drop(i);
     this.stats.rings = this.count;
   }
 
   dispose() {
-    for (const r of this.rings) r.removeFromParent();
-    for (const m of this.mats) m.dispose();
-    this.rings.length = 0;
-    this.mats.length = 0;
+    for (let i = 0; i < this.rings.length; i++) this.drop(i);
     this.count = 0;
   }
+
+  private drop(i: number) { const r = this.rings[i]; if (r) { groundSigns().close(r); this.rings[i] = null; } }
 }

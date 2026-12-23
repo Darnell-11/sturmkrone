@@ -202,7 +202,9 @@ export class Batch {
     b.uvs ||= a.uvs; b.hvs ||= a.hvs;
     this.bufs.delete(from);
   }
-  build(parent: Group, mats: Record<string, Material>, opts: { cast?: (mat: string) => boolean; name?: string } = {}): Mesh[] {
+  build(parent: Group, mats: Record<string, Material>, opts: { cast?: (mat: string) => boolean; name?: string } = {}): Mesh[] { return drain(this.buildSteps(parent, mats, opts)); }
+  /** 6.0: dasselbe Netz für Netz (Zeitscheiben) */
+  *buildSteps(parent: Group, mats: Record<string, Material>, opts: { cast?: (mat: string) => boolean; name?: string } = {}): Generator<void, Mesh[]> {
     const out: Mesh[] = [];
     for (const [key, b] of this.bufs) {
       const mat = key.split('|')[0];
@@ -216,6 +218,7 @@ export class Batch {
       mesh.matrixAutoUpdate = false;
       parent.add(mesh);
       out.push(mesh);
+      yield;
     }
     this.bufs.clear();
     return out;
@@ -250,6 +253,8 @@ export function splitByColor(geo: BufferGeometry): { rgb: [number, number, numbe
   return out;
 }
 
+const drain = <T>(it: Generator<void, T>): T => { for (;;) { const r = it.next(); if (r.done) return r.value; } };
+
 function toGeo(b: Buf): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(b.pos), 3));
@@ -281,7 +286,8 @@ export class Modules {
     l.push(x, y, z, yaw, sx, sy, sz, col[0], col[1], col[2], col2[0], col2[1], col2[2]);
     this.count[kind] = (this.count[kind] ?? 0) + 1;
   }
-  build(parent: Group, parts: Record<string, ModulePart[]>, name = 'anker:modul'): InstancedMesh[] {
+  build(parent: Group, parts: Record<string, ModulePart[]>, name = 'anker:modul'): InstancedMesh[] { return drain(this.buildSteps(parent, parts, name)); }
+  *buildSteps(parent: Group, parts: Record<string, ModulePart[]>, name = 'anker:modul'): Generator<void, InstancedMesh[]> {
     const out: InstancedMesh[] = [];
     for (const [key, l] of this.lists) {
       const kind = key.split('|')[0], n = l.length / 13;
@@ -307,6 +313,7 @@ export class Modules {
         if (im.castShadow) lampShadowCull.register(im);
         out.push(im);
       }
+      yield;
     }
     this.lists.clear();
     return out;

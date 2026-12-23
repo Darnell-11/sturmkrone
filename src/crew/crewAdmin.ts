@@ -49,7 +49,7 @@ export function adminElite(r: CrewRoster, tier: number): string {
   r.posts = r.posts.map(() => null);
   autoPost(r, tier);
   const fill = adminFillSailors(r, tier);
-  return `${n} Elite-Offiziere (Stufe am Deckel, ★5) an Bord, ${postedOfficers(r, tier).length} Posten besetzt, ${fill} Matrosen angeheuert.`;
+  return `${n} Elite-Offiziere (Stufe am Deckel, ★5) an Bord, ${postedOfficers(r, tier).length} Posten besetzt, ${fill === 1 ? '1 Matrose' : `${fill} Matrosen`} angeheuert.`;
 }
 
 /** Matrosen-Plätze der Klasse voll und gesund (Gefallene ersetzt); liefert die Zahl neuer Matrosen */
@@ -91,7 +91,7 @@ export function adminExpire(r: CrewRoster): string {
   if (!list.length) return 'Keine laufenden Verträge.';
   for (const s of list) s.contract = 1;
   r.dayAcc = Math.max(r.dayAcc, CREW_ECON.seaDay - 20);
-  return `${list.length} Verträge laufen in etwa 20 Sekunden aus – „Alle Verträge verlängern“ in der Taverne oder am Kartentisch hält die Leute.`;
+  return `${list.length === 1 ? '1 Vertrag läuft' : `${list.length} Verträge laufen`} in etwa 20 Sekunden aus – „Alle Verträge verlängern“ in der Taverne oder am Kartentisch hält die Leute.`;
 }
 
 /**

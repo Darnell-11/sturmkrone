@@ -171,7 +171,7 @@ export const ORKAN = { wet: 1.0, puddle: 0.4, plantWind: 0.6, airWind: 3.5, deck
  * `sea`/`seaK` = Schieferton der See und sein Anteil
  */
 export const ORKAN_SKY = {
-  zenith: 0x05080d, horizon: 0x101720, cloudLit: 0x141c28, cloudShade: 0x05080d, cloudDark: 1,
+  zenith: 0x05080d, horizon: 0x101720, cloudLit: 0x141c28, cloudShade: 0x0e151e, cloudDark: 1,
   sun: 0x7c8aa2, sunI: 0.34, hemiSky: 0x3c4a5e, hemiGround: 0x0e1318, hemiI: 0.9, dayK: 0.25,
   fogFar: 260, fogShape: 1, env: 0.4, envLow: 0x0a0f16, envHigh: 0x162030, cloudWind: 1.8, exposure: 1.16, sea: 0x0c161d, seaK: 0.6,
   /**
@@ -187,6 +187,11 @@ export const ORKAN_SKY = {
    * crestFlash · Blitz)): der Blitz reißt die Kämme weiter > 3× heller auf als das Restlicht dazwischen
    */
   crest: 0x93a3b5, crestK: 3.2, crestFlash: 2.2,
+  /**
+   * Update 6.0: das Orkan-Meer bleibt dunkel, aber lesbar. `seaLit` = Restlicht der Wolkendecke auf den Wellenrücken (linear, additiv, Form aus
+   * der großen Wellenneigung), `seaLamp` = warmer Laternenglanz auf den Wellen rund ums Schiff (0 = aus)
+   */
+  seaLit: [0.046, 0.063, 0.080], seaLamp: 1,
 } as const;
 /**
  * 4.9.8a-Final: Orkan am Steuer (nur das eigene Schiff, nur in Fahrt): `rudder` = schwereres Ruder (Drehrate ×(1 − rudder)), `yawK` =

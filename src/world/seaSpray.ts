@@ -23,6 +23,8 @@ import { markShared } from '../render/dispose';
 const MAX = 240;
 /** Bodenhöhe für Gischt auf See: weit unter jeder Welle (kein Ausblenden) */
 const SEA_FLOOR = -1e4;
+/** Fallbeschleunigung verwehter Schleier und die Grenze, ab der ein Schleier als Strahl gilt (m/s²) */
+const DRIFT = 2.4, JET = 5;
 
 /**
  * 4.9.8a-Rescue: Gischt nah an der Kamera. Im Orkan fliegt die Bug-Gischt quer über das Deck und damit durch die Kamera – ein bis zu 8 m
@@ -51,7 +53,7 @@ export function sprayShelterK(shelter: number): number { return shelter >= 0.98 
 export function sprayThinK(size: number): number { return size <= SPRAY_SOFT.thin ? 1 : Math.sqrt(SPRAY_SOFT.thin / size); }
 
 const VERT_PARS = /* glsl */ `
-  attribute vec4 aP;    // Mitte (xyz) und Größe (m)
+  attribute vec4 aP;    // Mitte (xyz) und Größe (m); negativ = Vorhang aus feinen Wasserfäden
   attribute vec4 aV;    // Flugrichtung (xyz, m/s) und Deckkraft
   attribute float aSeed;
   attribute float aFloor; // Bodenhöhe unter dem Schleier (Welt-y; auf See weit darunter)
@@ -59,6 +61,7 @@ const VERT_PARS = /* glsl */ `
   varying float vSprA;
   varying float vSprSeed;
   varying float vSprH;
+  varying float vSprT;
 `;
 const VERT_MAIN = /* glsl */ `
   vSprUv = uv;
@@ -68,11 +71,16 @@ const VERT_MAIN = /* glsl */ `
   // in Flugrichtung gestreckt (Bildebene), quer dazu schmaler: eine Fahne statt eines Balls
   vec2 vv = (viewMatrix * vec4(aV.xyz, 0.0)).xy;
   float sp = length(vv);
-  vec2 dir = sp > 1e-3 ? vv / sp : vec2(1.0, 0.0);
+  // Update 6.0: fliegt die Gischt auf die Kamera zu, bleibt in der Bildebene nur ihr Steigen übrig – sie stand dann als senkrechte weiße Kapsel
+  // über dem Wasser. Dann liegt die Fahne quer über dem Kamm (waagrecht)
+  vec2 dir = normalize(mix(vec2(vv.x < 0.0 ? -1.0 : 1.0, 0.0), vv / max(sp, 1e-3), smoothstep(0.45, 0.85, sp / max(length(aV.xyz), 1e-3))) + vec2(1e-4, 0.0));
   vec2 perp = vec2(-dir.y, dir.x);
   // 4.9.8a-Wall-Fix: höchstens 2,4-fach gestreckt (vorher 3,2: quer übers Deck fliegende Schleier wurden von der Seite zu langen weißen Strichen)
   float stretch = 1.0 + min(sp * 0.16, 1.4);
-  vec2 off = dir * position.x * aP.w * stretch + perp * position.y * aP.w * 0.62;
+  // Update 6.0: ablaufendes Wasser (Fluke, Rücken des Wals): ein Fleck trägt ein Bündel feiner Fäden in Fallrichtung
+  vSprT = aP.w < 0.0 ? 1.0 : 0.0;
+  float sz = abs(aP.w);
+  vec2 off = dir * position.x * sz * stretch + perp * position.y * sz * mix(0.62, 0.95, vSprT);
   mvPosition.xy += off;
   // 4.9.8a-Hotfix: Höhe dieser Ecke über dem Boden in Weltkoordinaten (Bildebenen-Versatz zurück in die Welt: Zeilen der Kameradrehung)
   vSprH = aP.y + viewMatrix[1][0] * off.x + viewMatrix[1][1] * off.y - aFloor;
@@ -83,6 +91,7 @@ const FRAG_PARS = /* glsl */ `
   varying float vSprA;
   varying float vSprSeed;
   varying float vSprH;
+  varying float vSprT;
   float sprH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   float sprN(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(sprH(i), sprH(i + vec2(1.0, 0.0)), f.x), mix(sprH(i + vec2(0.0, 1.0)), sprH(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -100,6 +109,17 @@ const FRAG_ALPHA = /* glsl */ `
     // 4.9.8a-Wall-Fix: das Rauschen dünnt nur aus (Dichte 0,3 … 1) statt den Umriss als Schwelle hart zu schneiden
     // 4.9.8a-Hotfix: über dem Boden weich auslaufen (Gischtschleier in den Gassen schnitten sonst mit harter Kante in das Pflaster)
     float a = body * mix(0.3, 1.0, smoothstep(0.2, 0.8, n)) * vSprA * smoothstep(0.0, 0.9, vSprH);
+    if (vSprT > 0.5) {
+      // Wasserfäden: Bündel verschiedener Stärke, die sich im Fallen wiegen, zusammenlaufen und zum unteren Ende hin zu Tropfen aufreißen; dazwischen
+      // hängt ein dünner Schleier. Gleich breite, gleich ferne Fäden sahen wie ein Kamm aus
+      float fx = vSprUv.x, dn = 1.0 - fx;
+      float cr = vSprUv.y * 4.6 + vSprSeed * 91.0 + 0.55 * (sprN(vec2(fx * 1.9 + vSprSeed * 13.0, vSprUv.y * 2.3)) - 0.5);
+      float cl = sprN(vec2(cr, fx * 0.7 + vSprSeed * 23.0)), fi = sprN(vec2(cr * 3.7 + 5.0, fx * 2.1 + vSprSeed * 11.0));
+      float bd = sprN(vec2(cr * 5.3 + 9.0, fx * 15.0 + vSprSeed * 47.0));
+      float th = cl * 0.5 + fi * 0.36 + mix(0.07, bd * 0.34 - 0.08, smoothstep(0.35, 0.9, fx));
+      float ends = smoothstep(1.0, 0.25, abs(q.x)), rim = smoothstep(1.0, 0.3, abs(q.y));
+      a = (smoothstep(0.52, 0.80, th) * (0.55 + 0.45 * fi) + 0.16 * smoothstep(0.2, 0.7, cl) * dn) * ends * rim * vSprA * smoothstep(0.0, 0.6 + 0.8 * fi, vSprH); // jeder Faden endet auf eigener Höhe, sonst schneidet das Wasser das Bündel gerade ab
+    }
     if (a < 0.01) discard;
     diffuseColor.a *= a;
   }
@@ -118,8 +138,12 @@ export class SeaSpray {
   private readonly size0 = new Float32Array(MAX);
   private readonly alpha0 = new Float32Array(MAX);
   private readonly floorY = new Float32Array(MAX).fill(SEA_FLOOR);
+  /** Fallbeschleunigung (m/s²); über `JET` ist der Schleier Teil einer Wassersäule und bleibt bis kurz vor dem Ende dicht */
+  private readonly fall = new Float32Array(MAX).fill(DRIFT);
   private readonly aFloor: InstancedBufferAttribute;
   private next = 0;
+  /** Deckkraft der vom Wind abgerissenen Fahnen (Startbildschirm); Wassersäulen (`jet`) bleiben unberührt */
+  dim = 1;
   /** Anteil der Grafikstufe (Teilchenfaktor) */
   scale = 1;
 
@@ -164,9 +188,9 @@ export class SeaSpray {
   /**
    * Eine Gischtfahne von einem Wellenkamm (x, y, z) mit Windgeschwindigkeit (wx, wz); `floor` = Boden darunter (an Land: weiches Auslaufen),
    * `alphaK` = Deckkraft-Faktor (Schleier in den Gassen sind dünner: vor Hauswänden spiegelt sie sonst die nasse Straße als milchige Fläche
-   * mit den harten Umrissen der Wand)
+   * mit den harten Umrissen der Wand); `sizeK` = Größe (kleine Schleier, die zusammen eine Fahne über dem Kamm bilden)
    */
-  emit(x: number, y: number, z: number, wx: number, wz: number, rough: number, floor = SEA_FLOOR, alphaK = 1) {
+  emit(x: number, y: number, z: number, wx: number, wz: number, rough: number, floor = SEA_FLOOR, alphaK = 1, sizeK = 1) {
     const i = this.next;
     if (this.floorY[i] !== floor) { this.floorY[i] = floor; this.aFloor.needsUpdate = true; }
     this.next = (this.next + 1) % MAX;
@@ -175,8 +199,19 @@ export class SeaSpray {
     this.v[i * 4] = wx * (0.8 + 0.4 * r); this.v[i * 4 + 1] = 1.2 + 2.2 * rough * Math.random(); this.v[i * 4 + 2] = wz * (0.8 + 0.4 * r);
     this.age[i] = 0;
     this.life[i] = 1.6 + 1.4 * Math.random();
-    this.size0[i] = 1.6 + 2.6 * rough * (0.6 + 0.4 * Math.random());
-    this.alpha0[i] = (0.5 + 0.35 * rough) * alphaK;
+    this.size0[i] = (1.6 + 2.6 * rough * (0.6 + 0.4 * Math.random())) * sizeK;
+    this.alpha0[i] = (0.5 + 0.35 * rough) * alphaK * this.dim;
+    this.fall[i] = DRIFT;
+  }
+
+  /** Ein Schleier einer Wassersäule (Kugeleinschlag): eigene Geschwindigkeit, Größe, Dauer, Deckkraft und Fallbeschleunigung; `floor` = Höhe, zu der er weich ausläuft; negative Größe = Vorhang aus feinen Wasserfäden */
+  jet(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, alpha: number, fall: number, floor = SEA_FLOOR) {
+    const i = this.next, k = i * 4;
+    if (this.floorY[i] !== floor) { this.floorY[i] = floor; this.aFloor.needsUpdate = true; }
+    this.next = (this.next + 1) % MAX;
+    this.p[k] = x; this.p[k + 1] = y; this.p[k + 2] = z;
+    this.v[k] = vx; this.v[k + 1] = vy; this.v[k + 2] = vz;
+    this.age[i] = 0; this.life[i] = life; this.size0[i] = size; this.alpha0[i] = alpha; this.fall[i] = fall;
   }
 
   /**
@@ -197,12 +232,13 @@ export class SeaSpray {
       const a = (this.age[i] += dt);
       if (a >= L) { this.life[i] = 0; v[i * 4 + 3] = 0; p[i * 4 + 3] = 0; continue; }
       const t = a / L;
-      v[i * 4 + 1] -= 2.4 * dt;
+      v[i * 4 + 1] -= this.fall[i] * dt;
       v[i * 4] *= drag; v[i * 4 + 2] *= drag;
       p[i * 4] += v[i * 4] * dt; p[i * 4 + 1] += v[i * 4 + 1] * dt; p[i * 4 + 2] += v[i * 4 + 2] * dt;
-      let size = this.size0[i] * (0.55 + 1.3 * t);
+      const thread = this.size0[i] < 0;
+      let size = thread ? -this.size0[i] * (0.8 + 0.5 * t) : this.size0[i] * (0.55 + 1.3 * t);
       // schnell sichtbar, langsam ausdünnend
-      let alpha = this.alpha0[i] * Math.min(1, t * 7) * (1 - t) * (1 - t);
+      let alpha = this.alpha0[i] * (this.fall[i] > JET ? Math.min(1, t * 14) * (1 - t * t) : Math.min(1, t * 7) * (1 - t) * (1 - t));
       // 4.9.8a-Wall-Fix: große Schleier sind dünner (nach der Kamera-Deckelung unten noch einmal: dann zählt die gezeichnete Größe)
       if (cam) {
         const d = Math.hypot(p[i * 4] - cam.x, p[i * 4 + 1] - cam.y, p[i * 4 + 2] - cam.z);
@@ -210,7 +246,7 @@ export class SeaSpray {
         size = Math.min(size, sprayMaxSize(d));
       }
       alpha *= sprayThinK(size) * keep;
-      p[i * 4 + 3] = size;
+      p[i * 4 + 3] = thread ? -size : size;
       v[i * 4 + 3] = alpha;
     }
     this.aP.needsUpdate = true;

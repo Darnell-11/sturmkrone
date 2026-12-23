@@ -1,6 +1,9 @@
 // Phase 4.8A – Rechtsklick-Spielermenü (Kontextmenü am Zeiger) und das Betrachten-Fenster. Die Einträge kommen fertig aus
 // `social/playerMenu.ts`; hier wird nur gezeichnet, an den Bildrand geschoben und geschlossen (Klick daneben, Esc, Auswahl).
+import { glyph, type GlyphId } from './nautical/parts';
 import type { InspectView, PlayerMenuAction, PlayerMenuItem } from '../social/playerMenu';
+
+const ICON: Record<PlayerMenuAction, GlyphId> = { invite: 'person', whisper: 'letter', inspect: 'eye', target: 'swords', ride: 'ship', promote: 'crown', kick: 'cross', leave: 'arrow', unride: 'anchor' };
 
 export class PlayerMenuUi {
   private readonly el: HTMLElement;
@@ -10,7 +13,7 @@ export class PlayerMenuUi {
 
   constructor(root: HTMLElement) {
     const el = document.createElement('div');
-    el.className = 'pmenu';
+    el.className = 'pmenu nt-window';
     el.hidden = true;
     el.setAttribute('role', 'menu');
     root.appendChild(el);
@@ -47,6 +50,7 @@ export class PlayerMenuUi {
       btn.setAttribute('role', 'menuitem');
       btn.disabled = !it.enabled;
       if (it.danger) btn.classList.add('pm-danger');
+      btn.innerHTML = glyph(ICON[it.id] ?? 'flag');
       const l = document.createElement('span');
       l.textContent = it.label;
       btn.appendChild(l);
@@ -76,7 +80,7 @@ export class InspectPanel {
 
   constructor(root: HTMLElement) {
     const el = document.createElement('section');
-    el.className = 'inspect panel';
+    el.className = 'inspect nt-window';
     el.hidden = true;
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-label', 'Kapitän betrachten');
@@ -117,7 +121,7 @@ export class InspectPanel {
     row('Schiff', v.shipText.replace(/^Schiff: /, ''));
     row('Ort', v.whereText);
     const btns = add('div', 'ins-btns', '');
-    const mk = (a: string, label: string, enabled = true) => { const b = document.createElement('button'); b.type = 'button'; b.className = a === 'close' ? 'secondary' : 'secondary ins-act'; b.dataset.a = a; b.textContent = label; b.disabled = !enabled; btns.appendChild(b); };
+    const mk = (a: string, label: string, enabled = true) => { const b = document.createElement('button'); b.type = 'button'; b.className = a === 'close' ? 'nt-btn ghost' : 'nt-btn ins-act'; b.dataset.a = a; b.textContent = label; b.disabled = !enabled; btns.appendChild(b); };
     mk('whisper', 'Flüstern');
     if (invite) mk('invite', invite.label, invite.enabled);
     mk('close', 'Schließen');

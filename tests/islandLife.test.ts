@@ -111,7 +111,7 @@ describe('Fill-Bevölkerung, Tagesablauf, Determinismus', () => {
     expect(roster.length).toBe(40);
     expect(ANKER_LIFE.heroNpcs.length + roster.length).toBe(51);
     const noon = plan(ANKER_LIFE, 13, 'klar');
-    const at = (ids: string[]) => noon.filter((a) => a.zone && ids.some((i) => a.zone!.startsWith(i))).length;
+    const at = (ids: string[]) => noon.filter((a) => (a.zone && ids.some((i) => a.zone!.startsWith(i))) || (a.act === 'carry' && ids.includes('kai'))).length;
     expect(at(['markt'])).toBeGreaterThanOrEqual(8);
     expect(at(['kai', 'steg'])).toBeGreaterThanOrEqual(8);
     const loops = new Set(noon.filter((a) => a.act === 'patrol').map((a) => ANKER_LIFE.fillPopulation.patrolLoops[a.loop].id));

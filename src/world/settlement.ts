@@ -1,20 +1,22 @@
-import { DoubleSide, type Group } from 'three';
+import type { Group, Mesh } from 'three';
 import type { IslandDef } from '../data/regions';
 import type { SiteDef } from '../data/settlements';
-import { toon } from '../render/toon';
-import { addPlinths, annotateTop, build, levelFootprint, PLINTHED, roofsOf, SETTLES, settleOnSlope, settleYard } from './architecture';
-import { boxBlocker, coastK, type Blocker, type WalkIsland } from './islandGround';
-import { roadMesh } from './town';
+import { ringZone } from '../data/kaiserIslands';
+import { coastK, type Blocker, type WalkIsland } from './islandGround';
 import type { GlowPlaced } from '../render/glow';
-import { floraProto, Occupancy, scatterSiteSteps, type Biome, type Scatter, type Spot } from './vegetation';
+import { type Biome, type Scatter, type Spot } from './vegetation';
+import { frucht } from './islands600/flora600';
 import { hashId, seeded } from './waves';
 import { siteFrame, stegLength, stegPlacement } from './islandBlueprint';
-import { auditPlacement } from './placeAudit';
 import { buildRiftsSteps } from './megaRifts';
+import { pier600, type Comp600 } from './islands600/compose600';
+import { looseClear, plotOf } from './islands600/place600';
+import { dense, laneGap, routeSteps, Solids, type Lane } from './islands600/route600';
+import { set600 } from './islands600/sets600';
+import { roadSteps } from './islands600/road600';
+import { grassAt, hits, onPath, plantRock } from './islands600/wild600';
 
 export interface SiteBuild {
-  trees: Spot[];
-  bushes: Spot[];
   /** Feuerstellen und Leuchtfeuer (Inselkoordinaten, y = Welt-Höhe) */
   fires: Spot[];
   /** Schornsteine (Inselkoordinaten, y = Welt-Höhe) */
@@ -31,175 +33,134 @@ export interface SiteBuild {
 
 export interface SiteOpts {
   group: Group;
+  /** Netze, die beim Verschmelzen eigene Netze bleiben */
+  keep: Set<Mesh>;
   def: IslandDef;
   site: SiteDef;
   biome: Biome;
   walk: WalkIsland;
   /** Bodenhöhe in Inselkoordinaten */
   hAt: (x: number, z: number) => number;
-  /** Bodenhöhe ohne Einebnungen (Ränder der Spalten); fehlt sie, gilt hAt */
-  hNat?: (x: number, z: number) => number;
   veg: Scatter;
-  density: number;
+  /** 6.0: Aufsteller der Insel – Bauten als Instanzen aus dem Insel-Kit und den Hafen-Modellen, Bewuchs über `wild600.ts` */
+  c600: Comp600;
 }
 
 const RAD = Math.PI / 180;
-/** Häuser, an deren Wänden Gras und bemooste Steine wachsen */
+/** steht am Platz oder über der Straße (Mauern, Tore, Hochburgen, Brunnen, Denkmäler): die Straße richtet sich nach ihnen, nicht umgekehrt. Zäune öffnen sich */
+const ON_ROAD = new Set(['torhaus', 'zinnenmauer', 'zinnenturm', 'brunnen', 'statue', 'bergfried', 'pagode', 'leuchtturm', 'zaun', 'mauer']);
+/** Wohnhäuser: vor der Tür ist der Boden festgetreten */
 const HOUSES = new Set(['holzhuette', 'steinhaus', 'gasthaus', 'scheune', 'stelzenhuette']);
 
 
 /** Dasselbe in Teilschritten (Streaming, Phase 4.3A): gibt nach jedem Bauwerk, jedem Weg und vor dem Bewuchs ab; das Ergebnis ist dasselbe */
 export function* buildSiteSteps(o: SiteOpts): Generator<void, SiteBuild> {
-  const { group, def, site, walk, hAt, veg } = o;
+  const { group, def, site, walk, hAt, veg, c600 } = o;
   const rnd = seeded(hashId(def.id) ^ 0x51f7a3);
   const r = def.r;
   const E = (a: number) => r * coastK(walk.coast, a);
-  const occ = new Occupancy();
-  const out: SiteBuild = { trees: [], bushes: [], fires: [], chimneys: [], glows: [], piers: [], village: { x: def.x, z: def.z, r: r * 0.5 }, vents: [] };
-  const clear: { x: number; z: number; r: number }[] = [];
+  const occ = c600.occ;
+  /** Kornfeld: sechs gehackte Furchen im Boden, darauf goldene Halme in Reihen (instanziert, wiegen sich im Wind) */
+  const field = (len: number, x: number, z: number, yaw: number) => {
+    const c0 = Math.cos(yaw), s0 = Math.sin(yaw);
+    for (let i = 0; i < 6; i++) {
+      const lz0 = -3.75 + i * 1.5;
+      for (let d = 0.4; d < len - 0.4; d += 0.42) {
+        const lx = -len / 2 + d + (rnd() - 0.5) * 0.24, lz = lz0 + (rnd() - 0.5) * 0.5, fx = x + lx * c0 + lz * s0, fz = z - lx * s0 + lz * c0, k = 0.9 + rnd() * 0.25;
+        if (Math.floor(d / 0.42) % 2 === 0) c600.I.form.tread(fx, fz, 0.95, 0.85);
+        veg.add(frucht('weizen', Math.floor(rnd() * 3)), fx, hAt(fx, fz) - 0.03, fz, rnd() * 6, 0.9 + rnd() * 0.3, 0.85 + rnd() * 0.3, 0, 0, k * 0.95);
+      }
+    }
+    // auf dem Feld wächst nichts Fremdes
+    for (let d = -len / 2; d <= len / 2; d += 3) for (const lz of [-2.6, 0, 2.6]) occ.add({ x: def.x + x + d * c0 + lz * s0, z: def.z + z - d * s0 + lz * c0, r: 2.2 });
+  };
+  const out: SiteBuild = { fires: [], chimneys: [], glows: [], piers: [], village: { x: def.x, z: def.z, r: r * 0.5 }, vents: [] };
   const block = (b: Blocker) => { walk.blockers.push(b); occ.add(b); };
 
   // Spalten zuerst (Mega-Inseln): ihre Sohle gewinnt gegen spätere Einebnungen, ihre Sperren halten Bauten und Bewuchs fern
   if (site.rifts?.length) {
-    const rb = yield* buildRiftsSteps({ group, def, walk, rifts: site.rifts, hAt, hNat: o.hNat ?? hAt, block, rnd });
+    const rb = yield* buildRiftsSteps({ group, def, walk, rifts: site.rifts, hAt, late: c600.late, block, rnd, place: c600.P, keep: o.keep, style: c600.style, inland: (x, z) => c600.I.form.at(x, z, c600.I.form.q) });
     out.glows.push(...rb.glows);
     out.vents.push(...rb.vents);
   }
+
+  /** Straßen des Plans; Punkte, die über die Küste hinausragen, liegen am Strand */
+  const lanes: Lane[] = site.roads.map((rd) => ({ w: rd.w, pts: rd.pts.map(([x, z]): [number, number] => { const d = Math.hypot(x, z), lim = E(Math.atan2(z, x)) * 0.95; return d > lim ? [(x / d) * lim, (z / d) * lim] : [x, z]; }) }));
+  // Kleinteile und Zaunstücke, die auf der Fahrbahn lägen, entfallen: so öffnet sich jeder Zaun an der Straße
+  c600.P.host.road = lanes.length ? (p) => laneGap(lanes, p) : undefined;
 
   for (const [ci, c] of site.clusters.entries()) {
     // Mittelpunkt und Ausrichtung der Siedlung: „vorn“ zeigt von der Inselmitte weg (zur Küste); dieselbe Rechnung wie im Blueprint (Stege)
     const frame = siteFrame(c, r, walk.coast);
     const { cx, cz, phi } = frame;
     const cs = Math.cos(phi), sn = Math.sin(phi);
-    clear.push({ x: cx, z: cz, r: c.clear });
+    c600.clear.push({ x: cx, z: cz, r: c.clear });
     if (ci === 0) out.village = { x: def.x + cx, z: def.z + cz, r: Math.max(14, c.clear * 0.8) };
 
     for (const it of c.items) {
       yield;
-      // Stege sind 22 m länger als in den Daten (2.9.90): weiter draußen liegt man freier und legt leichter ab.
-      // Themen-Inseln (4.3B): Tore, Türme, Mauern, Kräne und Lagerhäuser tragen die Farben des Besitzers
-      const b = build(it.t, rnd, it.t === 'steg' ? stegLength(it.len) : it.len, site.themed ? def.factionId ?? null : null, it.v);
-      let x = cx + it.x * cs + it.z * sn, z = cz - it.x * sn + it.z * cs;
-      const yaw = phi + (it.yaw ?? 0) * RAD;
-      let y: number;
-      if (b.pier !== undefined) {
-        // Steg: seitlich um x versetzt, beginnt 3 m vor der Wasserlinie und läuft in Blickrichtung hinaus (world/islandBlueprint.ts `stegPlacement`)
-        const sp = stegPlacement(frame, it.x, it.yaw, r, walk.coast);
-        const dx = sp.dx, dz = sp.dz;
-        x = sp.x; z = sp.z;
-        y = 0;
-        out.piers.push({ ax: def.x + x, az: def.z + z, bx: def.x + x + dx * (b.pier + 2.5), bz: def.z + z + dz * (b.pier + 2.5), hw: 1.5, y: 1.45 });
+      const lx = cx + it.x * cs + it.z * sn, lz = cz - it.x * sn + it.z * cs, yaw = phi + (it.yaw ?? 0) * RAD;
+      if (it.t === 'steg') {
+        // Steg aus dem Insel-Kit: seitlich um x versetzt, beginnt 3 m vor der Wasserlinie und läuft in Blickrichtung hinaus (`stegPlacement`); 22 m länger als
+        // in den Daten (2.9.90): weiter draußen liegt man freier und legt leichter ab
+        const { x, z, dx, dz } = stegPlacement(frame, it.x, it.yaw, r, walk.coast), len = stegLength(it.len);
+        out.piers.push({ ax: def.x + x, az: def.z + z, bx: def.x + x + dx * (len + 2.5), bz: def.z + z + dz * (len + 2.5), hw: 1.5, y: 1.45 });
         // unter und neben den Bohlen wächst nichts und liegt kein Fels
-        for (let s = -6; s <= b.pier; s += 2) occ.add({ x: def.x + x + dx * s, z: def.z + z + dz * s, r: 2.6 });
-      } else y = hAt(x, z);
-      if (b.pier === undefined && (SETTLES.has(it.t) || it.t === 'marktstand')) { levelFootprint(b, def.x + x, def.z + z, yaw, walk.addPad); y = hAt(x, z); }
-      if (b.pier === undefined && SETTLES.has(it.t)) y = settleOnSlope(b, x, z, yaw, hAt);
-      else { b.g.position.set(x, y, z); b.g.rotation.y = yaw; }
-      settleYard(b, x, z, yaw, hAt);
-      if (PLINTHED.has(it.t)) addPlinths(b, x, z, yaw, hAt);
-      auditPlacement?.(def.id, it.t, b.g, hAt);
-      group.add(b.g);
-      const c0 = Math.cos(yaw), s0 = Math.sin(yaw);
-      const toWorld = (ox: number, oz: number): [number, number] => [def.x + x + ox * c0 + oz * s0, def.z + z - ox * s0 + oz * c0];
-      // 4.6H: begehbare Dächer, Wehrgänge und Zinnen (Kaiser-Zitadellen, Häfen, Festungen); Kollider sperren nur unter der Traufe
-      const roofs = b.pier === undefined ? roofsOf(b, def.x + x, group.position.y + b.g.position.y, def.z + z, yaw) : [];
-      if (roofs.length) (walk.roofs ??= []).push(...roofs);
-      for (const [w, d, ox = 0, oz = 0, by = 0] of b.boxes) {
-        const [wx, wz] = toWorld(ox, oz);
-        const bl = boxBlocker(wx, wz, w, d, yaw + by * RAD);
-        if (roofs.length) annotateTop(bl, roofs);
-        block(bl);
+        for (let s = -6; s <= len; s += 2) occ.add({ x: def.x + x + dx * s, z: def.z + z + dz * s, r: 2.6 });
+        for (const [pr, ox, oz] of pier600(c600, x, z, yaw, len) ?? []) block({ x: def.x + x + ox * dz + oz * dx, z: def.z + z - ox * dx + oz * dz, r: pr });
+        continue;
       }
-      for (const [cr, ox = 0, oz = 0] of b.circles) {
-        const [wx, wz] = toWorld(ox, oz);
-        const bl: Blocker = { x: wx, z: wz, r: cr };
-        if (roofs.length) annotateTop(bl, roofs);
-        block(bl);
-      }
-      if (HOUSES.has(it.t) && b.boxes.length) {
-        // dichte Grasbüschel rund um die Wände (Tür und Weg bleiben frei) und bemooste Felsen an den Ecken
-        const [bw, bd] = b.boxes[0];
-        const ring = Math.round((bw + bd) * 1.3);
-        for (let k = 0; k < ring; k++) {
-          const t = (k / ring) * 4, side = Math.floor(t), f = t - side;
-          const off = 0.3 + rnd() * 0.55;
-          let lx = 0, lz = 0;
-          if (side === 0) { lx = -bw / 2 + f * bw; lz = bd / 2 + off; }
-          else if (side === 1) { lx = bw / 2 + off; lz = bd / 2 - f * bd; }
-          else if (side === 2) { lx = bw / 2 - f * bw; lz = -bd / 2 - off; }
-          else { lx = -bw / 2 - off; lz = -bd / 2 + f * bd; }
-          if (side === 0 && Math.abs(lx) < 2.4) continue;
-          const gx = x + lx * c0 + lz * s0, gz = z - lx * s0 + lz * c0, k2 = 1 + rnd() * 0.7;
-          veg.add(floraProto(o.biome, rnd() < 0.2 ? 'farn' : 'gras', Math.floor(rnd() * 2)), gx, hAt(gx, gz) - 0.02, gz, rnd() * 6, k2 * 0.6, k2 * 0.7, 0, 0, 1, 1, 1);
-        }
-        for (let k = 0; k < 4; k++) {
-          const sx = k % 2 ? 1 : -1, sz = k < 2 ? 1 : -1;
-          if (rnd() < 0.3) continue;
-          const lx = sx * (bw / 2 + 0.55 + rnd() * 0.5), lz = sz * (bd / 2 + 0.35 + rnd() * 0.5);
-          if (sz > 0 && Math.abs(lx) < 2.4) continue;
-          const gx = x + lx * c0 + lz * s0, gz = z - lx * s0 + lz * c0, rs = 0.4 + rnd() * 0.45;
-          veg.add(floraProto(o.biome, 'fels', Math.floor(rnd() * 3)), gx, hAt(gx, gz) - 0.05, gz, rnd() * 6, rs, rs * 0.9, 0, 0, 1, 1, 1);
-          veg.add(floraProto(o.biome, 'gras', 0), gx + 0.3, hAt(gx, gz), gz, rnd() * 6, 0.75, 0.8, 0, 0, 1, 1, 1);
-        }
-      }
-      const at = (p: [number, number, number]): Spot => ({ x: x + p[0] * c0 + p[2] * s0, y: y + p[1], z: z - p[0] * s0 + p[2] * c0 });
-      if (b.fire) out.fires.push(at(b.fire));
-      if (b.smoke) out.chimneys.push(at(b.smoke));
-      for (const gl of b.glows ?? []) { const q = at([gl.x, gl.y, gl.z]); out.glows.push({ kind: gl.kind, x: q.x, y: q.y, z: q.z, ground: gl.gy == null ? null : y + gl.gy, size: gl.size, pool: gl.pool, pdx: (gl.px ?? 0) * c0 + (gl.pz ?? 0) * s0, pdz: -(gl.px ?? 0) * s0 + (gl.pz ?? 0) * c0, glint: gl.glint }); }
-      // Feld: goldene Halme in Reihen (instanziert, wiegen sich im Wind)
-      if (b.rows) for (const [rx, rz, len] of b.rows) {
-        for (let s = 0; s < len; s += 0.55) {
-          const lx = rx + s + (rnd() - 0.5) * 0.2, lz = rz + (rnd() - 0.5) * 0.3;
-          const fx = x + lx * c0 + lz * s0, fz = z - lx * s0 + lz * c0;
-          const k = 0.9 + rnd() * 0.25;
-          veg.add(floraProto(o.biome, 'halme', Math.floor(rnd() * 3)), fx, hAt(fx, fz) + 0.1, fz, rnd() * 6, 0.9 + rnd() * 0.3, 0.85 + rnd() * 0.3, 0, 0, 1.3 * k, 1.08 * k, 0.6 * k);
-        }
-      }
+      if (it.t === 'feld') { field(it.len ?? 8, lx, lz, yaw); continue; }
+      const S = set600(it.t, rnd, it.len, c600.style, c600.look, it.v);
+      if (!S) continue;
+      // die Bausteine sind teils größer als die alten Häuser der Pläne: überschneiden sie sich, rückt der spätere Bau auf den nächsten freien Fleck
+      // auf Kaiser-Inseln bleibt er dabei auf seiner Seite der Mauern (sonst stünde er abgeschnitten zwischen Mauer und Graben)
+      const zone = def.kaiser && HOUSES.has(it.t) ? ringZone(def, lx, lz) : -2, offRoad = lanes.length > 0 && !ON_ROAD.has(it.t);
+      const at = c600.P.room(S, lx, lz, yaw, 21, zone > -2 || offRoad ? (px, pz) => (zone < -1 || (zone < 0 ? ringZone(def, px, pz) >= 0 : ringZone(def, px, pz) === zone)) && (!offRoad || (S.pad ? laneGap(lanes, plotOf(S, px, pz, yaw)) > 0.6 : looseClear(S, px, pz, yaw, (p) => laneGap(lanes, p)))) : undefined);
+      if (!at) continue;
+      c600.P.set(S, at[0], at[1], yaw);
+      if (S.pad && HOUSES.has(it.t)) c600.I.form.tread(at[0] + Math.sin(yaw) * (S.pad[1] * 0.5 + 0.8), at[1] + Math.cos(yaw) * (S.pad[1] * 0.5 + 0.8), 2.2, 0.9);
     }
   }
 
-  // Wege: festgetretene Erde, liegt als Band auf dem Boden (Tiefenverschiebung gegen Flimmern auf der Wiese)
-  if (site.roads.length) {
-    const dirt = toon({ color: '#8C7450', detail: 'sand', rim: 0.1, puddles: 0.7, layer: 3, side: DoubleSide });
-    // Pflaster (Mega-Inseln) und Marmor (Sonnenpalast)
-    const paved = { stein: toon({ color: '#9A9488', detail: 'stone', rim: 0.1, puddles: 0.5, layer: 3, side: DoubleSide }), marmor: toon({ color: '#E6E0D4', detail: 'stone', rim: 0.12, puddles: 0.3, layer: 3, side: DoubleSide }) };
-    for (const road of site.roads) {
+  // Wege: festgetretene Erde steckt im Gelände (`form600.tread`); Pflaster und Marmor sind gebaute Fahrbahnen mit Bordsteinen (`road600.ts`)
+  {
+    c600.P.host.road = undefined;
+    // die Bauten stehen: Straßen um Mauern und Häuser herum durch die Tore legen
+    const routed = yield* routeSteps({ lanes, solids: new Solids(walk.blockers, def.x, def.z), hAt, sunk: c600.P.host.sunk, placed: c600.P.placed });
+    c600.roads = routed;
+    const lines: { pts: [number, number][]; w: number; paved: boolean; marble: boolean }[] = [];
+    for (const road of routed) {
       yield;
-      // Punkte, die über die Küste hinausragen, an den Strand zurückholen
-      const pts = road.pts.map(([x, z]): [number, number] => {
-        const d = Math.hypot(x, z), lim = E(Math.atan2(z, x)) * 0.95;
-        return d > lim ? [(x / d) * lim, (z / d) * lim] : [x, z];
-      });
-      group.add(roadMesh(pts, road.w, 0, 0, hAt, road.surface === 'stein' || road.surface === 'marmor' ? paved[road.surface] : dirt));
+      const pts = road.pts, surface = site.roads[road.plan].surface, paved = surface === 'stein' || surface === 'marmor';
+      lines.push({ pts, w: road.w, paved, marble: surface === 'marmor' });
+      // Umwege: auch dort ist der Boden festgetreten
+      if (road.pts !== lanes[road.plan].pts) for (const [x, z] of dense(pts, 2.5)) c600.I.form.tread(x, z, road.w * 0.62, 1);
       for (let i = 0; i < pts.length - 1; i++) {
         const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
         const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2));
         for (let k = 0; k <= n; k++) occ.add({ x: def.x + ax + (bx - ax) * (k / n), z: def.z + az + (bz - az) * (k / n), r: road.w / 2 + 0.3 });
-        // Wegrand: Grasbüschel und gelegentlich ein bemooster Stein, beidseitig
-        const len = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / len, nz = (bx - ax) / len;
-        for (let d = 0; d < len; d += 1.1) {
-          for (const sd of [-1, 1]) {
-            if (rnd() < 0.4) continue;
-            const e = road.w / 2 + 0.25 + rnd() * 0.5;
-            const px = ax + ((bx - ax) * d) / len + nx * sd * e, pz = az + ((bz - az) * d) / len + nz * sd * e;
-            if (Math.hypot(px, pz) > E(Math.atan2(pz, px)) * 0.93) continue;
-            if (rnd() < 0.1) { const rs = 0.3 + rnd() * 0.35; veg.add(floraProto(o.biome, 'fels', Math.floor(rnd() * 3)), px, hAt(px, pz) - 0.05, pz, rnd() * 6, rs, rs * 0.9, 0, 0, 1, 1, 1); }
-            else { const k2 = 0.9 + rnd() * 0.7; veg.add(floraProto(o.biome, 'gras', Math.floor(rnd() * 2)), px, hAt(px, pz) - 0.02, pz, rnd() * 6, k2 * 0.6, k2 * 0.7, 0, 0, 1, 1, 1); }
-          }
+      }
+    }
+    // erst wenn alle Straßen als belegt gelten, kommen Allee-Bäume, Laternen und der Bewuchs der Ränder
+    for (const l of lines) {
+      if (l.paved) { yield* roadSteps(c600, group, o.keep, l.pts, l.w, l.marble, !!def.kaiser || l.w >= 4); continue; }
+      let q = 0;
+      for (let i = 0; i < l.pts.length - 1; i++) {
+        const [ax, az] = l.pts[i], [bx, bz] = l.pts[i + 1], len = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / len, nz = (bx - ax) / len;
+        for (let d = 0; d < len; d += 1.1) for (const sd of [-1, 1]) {
+          if ((++q & 31) === 0) yield;
+          const at = (e: number): [number, number] => [ax + ((bx - ax) * d) / len + nx * sd * e, az + ((bz - az) * d) / len + nz * sd * e];
+          if (rnd() < 0.05) { const [x, z] = at(l.w / 2 + 0.75 + rnd() * 0.6); if (hAt(x, z) > 0.9 && !hits(c600, x, z, 0.3) && !onPath(c600, x, z)) plantRock(c600, x, z, 0.16 + rnd() * 0.24); }
+          for (let k = 0; k < 2; k++) if (c600.rg() < 0.75 * c600.density) { const [x, z] = at(l.w / 2 + 0.2 + c600.rg() * 1.1); if (hAt(x, z) > 0.95) grassAt(c600, x, z, 0.9); }
         }
       }
     }
   }
 
-  // Grabstelle für Schatzkarten freihalten (gleiche Formel wie SeaLife.addDig)
-  { const da = (def.x * 13 + def.z * 7) % (Math.PI * 2); occ.add({ x: def.x + Math.cos(da) * r * 0.55, z: def.z + Math.sin(da) * r * 0.55, r: 3 }); }
+  // Bäume und Findlinge der Wildnis halten Abstand: Kronen und Blöcke sind breiter als ihr Mittelpunkt
+  for (const q of c600.roads ?? []) for (const [x, z] of dense(q.pts, 2)) occ.add({ x: def.x + x, z: def.z + z, r: q.w / 2 + (q.w >= 4 ? 1.7 : 1.1) });
 
-  yield;
-  const grown = yield* scatterSiteSteps({
-    layers: site.scatter, biome: o.biome, r, wx: def.x, wz: def.z, edge: E, hAt, veg, occ, clear,
-    blockers: walk.blockers, rnd, density: o.density, seed: hashId(def.id) & 0xffff,
-  });
-  out.trees = grown.trees;
-  out.bushes = grown.bushes;
+  // Bewuchs, Felsen, Klippen und Landmarken folgen für alle Inseln in `wildSteps` (islands600/compose600.ts)
   return out;
 }

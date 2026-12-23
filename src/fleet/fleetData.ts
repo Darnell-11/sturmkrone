@@ -81,6 +81,10 @@ export const CHANCE_MAX = 0.97;
 export const CHANCE_MIN = 0.15;
 /** Anteil der Erfolge, die ein Triumph sind */
 export const TRIUMPH_SHARE = 0.42;
+/** 6.0: Aussicht auf ein Socket-Ausrüstungsstück aus der Tiefsee-Jagd (Erfolg / Triumph) und seine Seltenheiten */
+export const DEEP_GEAR = { erfolg: 0.22, triumph: 0.45, table: [['episch', 0.68], ['legendaer', 0.26], ['mythisch', 0.06]] } as const;
+/** So viele wartende Logbücher hält die Kajüte; darüber hinaus sticht keine neue Expedition in See (nie verfällt Beute) */
+export const LOG_MAX = 40;
 /** Beute-Faktor je Ausgang */
 export const OUTCOME_LOOT: Record<'triumph' | 'erfolg' | 'flucht', number> = { triumph: 1.5, erfolg: 1, flucht: 0.35 };
 export const OUTCOME_LABEL: Record<'triumph' | 'erfolg' | 'flucht', string> = { triumph: 'Triumph', erfolg: 'Erfolg', flucht: 'Knappe Flucht' };

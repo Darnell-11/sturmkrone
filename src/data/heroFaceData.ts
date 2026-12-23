@@ -222,7 +222,8 @@ export function fullPaint(look: Pick<CharacterLook, 'facePaint' | 'gender'>): st
 }
 
 /** Block C2: eigene Bartfarbe eines Aussehens (null = wie das Haar) */
-export function beardHexOf(look: Pick<CharacterLook, 'facePaint' | 'gender'>): string | null {
+export function beardHexOf(look: Pick<CharacterLook, 'facePaint' | 'gender' | 'beardColor'>): string | null {
+  if (look.beardColor) return look.beardColor;
   const k = Math.round(paintOf(look).beardCol);
   return k > 0 ? HERO_HAIR_TONES[k - 1]?.hex ?? null : null;
 }

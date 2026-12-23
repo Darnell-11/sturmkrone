@@ -24,6 +24,8 @@ export const KAISER = {
   /** Ab diesem Abstand zur Inselmitte zieht die Seesperre auf, ab diesem verschwindet sie wieder (m) */
   wakeDist: 2600,
   sleepDist: 3400,
+  /** So nah vor der Küste meldet sich die Seesperre (Banner, Horn, Tafel); Albion und die anderen Hauptstädte liegen weiter weg */
+  hail: 900,
   /** Bastionen: Reichweite, Nachladezeit (s) und Schaden je Kugel */
   battery: { range: 560, reload: 4.2, dmg: 70 },
   /** Ein Treffer nimmt dem Kaiser höchstens diesen Anteil seiner Lebenspunkte */
@@ -223,7 +225,7 @@ const KAISER_AURA: Record<KaiserId, { label: string; color: string }> = {
 };
 
 /**
- * Werte des Kaisers: der Endboss seiner Macht (raid/raidBosses.ts) als Vorlage, deutlich zäher und härter, zwei Phasen (Wechsel bei 50 %), in Phase 2
+ * Werte des Kaisers: der Endboss seiner Macht (raid/raidBosses.ts) als Vorlage, deutlich zäher und härter, drei Phasen (Wechsel bei 60 % und 25 %, 6.0), ab Phase 2
  * dazu Aura-Angriffe (Schockringe um ihn); die Aura stärkt die Garde im Umkreis. Anti-One-Shot: `KAISER.bossHitCap` je Treffer.
  */
 export function kaiserBossDef(id: KaiserId): EnemyDef {
@@ -238,9 +240,9 @@ export function kaiserBossDef(id: KaiserId): EnemyDef {
   });
   return {
     ...base, label: k.boss.name, title: k.boss.title, hp: Math.round(base.hp * 1.75), dmg: base.dmg * 1.12, poise: base.poise + 90, scale: base.scale * 1.1, radius: base.radius * 1.05,
-    xp: 2400, gold: [1600, 2400], raid: 'boss', hitCap: KAISER.bossHitCap, phaseAt: [0.5, -1], phases: 2, armor: Math.min(0.4, (base.armor ?? 0.2) + 0.06),
+    xp: 2400, gold: [1600, 2400], raid: 'boss', hitCap: KAISER.bossHitCap, phaseAt: [0.6, 0.25], phases: 3, armor: Math.min(0.4, (base.armor ?? 0.2) + 0.06),
     aura: { id: `kaiser_${id}`, label: au.label, radius: 18, color: au.color, dmg: 1.15, taken: 0.85 },
-    phaseAttacks: { 2: [...(base.phaseAttacks?.[2] ?? base.attacks), auraBurst, auraField] },
+    phaseAttacks: { 2: [...(base.phaseAttacks?.[2] ?? base.attacks), auraBurst, auraField], 3: [...(base.phaseAttacks?.[3] ?? base.attacks), auraBurst] },
   };
 }
 

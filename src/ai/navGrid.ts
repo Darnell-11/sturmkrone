@@ -1,4 +1,5 @@
-import { coastK, type WalkIsland } from '../world/islandGround';
+import { coastK, type Blocker, type WalkIsland } from '../world/islandGround';
+import { ROOF, roofHeight } from '../world/roofFields';
 
 /**
  * Begehbarkeits-Netz (NavMesh als Raster) einer Insel für Gegner und Crew.
@@ -23,6 +24,23 @@ export function inThinBox(b: { x: number; z: number; hw?: number; hd?: number; y
   return Math.abs(dx * c - dz * s) <= (b.hw ?? 0) + ext && Math.abs(dx * s + dz * c) <= (b.hd ?? 0) + ext;
 }
 
+/** 6.0: Kästchen (m) der Kollider-Suche für die genaue Prüfung kurzer Strecken */
+const NEAR = 8;
+const NONE: readonly Blocker[] = [];
+
+/** Liegt der Punkt im Kollider (`pad` = Zugabe in m)? */
+function inBlocker(b: Blocker, x: number, z: number, pad: number): boolean {
+  const dx = x - b.x, dz = z - b.z;
+  if (b.hw === undefined) return dx * dx + dz * dz < (b.r + pad) ** 2;
+  if (dx * dx + dz * dz > (b.r + pad) ** 2) return false;
+  const c = Math.cos(b.yaw ?? 0), s = Math.sin(b.yaw ?? 0);
+  return Math.abs(dx * c - dz * s) < b.hw + pad && Math.abs(dx * s + dz * c) < (b.hd ?? 0) + pad;
+}
+
+/** 6.0: Gebiete für so viele verschiedene Figurengrößen merken; ab so vielen Feldern prüft die Suche, ob das Ziel erreichbar ist */
+const ZONE_KEEP = 4;
+const ZONE_PROBE = 2500;
+
 export class NavGrid {
   readonly cell: number;
   readonly ox: number;
@@ -42,11 +60,11 @@ export class NavGrid {
   private search = 0;
   private tmp: Int32Array;
 
-  constructor(readonly island: WalkIsland) {
+  constructor(readonly island: WalkIsland, cell?: number) {
     // große Länder (Festland) mit gröberem Raster: sonst über eine Million Zellen und ein spürbarer Ruck beim Landgang
     // Mega-Inseln (über 250 m Radius): 1,6 m, sonst wären es über eine Million Zellen
-    // Kaiser-Zitadellen (über 450 m, 4.5D): 2 m
-    this.cell = island.r > 450 ? 2 : island.r > 250 ? 1.6 : island.r > 150 ? 1 : 0.6;
+    // Kaiser-Zitadellen (über 450 m, 4.5D): 2 m; 6.0: Raid-Festungen (310 m) 1,25 m, sonst schließt das Raster einzelne Gassen der Straßensperren
+    this.cell = cell ?? (island.r > 450 ? 2 : island.r > 330 ? 1.6 : island.r > 250 ? 1.25 : island.r > 150 ? 1 : 0.6);
     let cmax = 0;
     for (let i = 0; i < 64; i++) cmax = Math.max(cmax, coastK(island.coast, (i / 64) * Math.PI * 2));
     const R = island.r * cmax * 1.06 + 2;
@@ -70,12 +88,18 @@ export class NavGrid {
     const INF = 1e9;
     const d = this.clear;
     // 1. Land innerhalb der Küste (die Figuren dürfen bis 104 % der Küste laufen, geplant wird bis 101 %)
+    // 6.0: Winkel und Küstenfaktor nur im Küstenband rechnen (tief im Land und weit draußen steht das Ergebnis fest)
+    let k0 = Infinity, k1 = 0;
+    for (let i = 0; i < 256; i++) { const k = coastK(island.coast, (i / 256) * Math.PI * 2); if (k < k0) k0 = k; if (k > k1) k1 = k; }
+    const in2 = (island.r * k0 * 0.95) ** 2, out2 = (island.r * k1 * 1.08) ** 2;
     for (let j = 0; j < h; j++) {
       const z = this.oz + (j + 0.5) * cell;
       for (let i = 0; i < w; i++) {
         const x = this.ox + (i + 0.5) * cell;
-        const dx = x - island.x, dz = z - island.z;
-        const r = Math.hypot(dx, dz);
+        const dx = x - island.x, dz = z - island.z, r2 = dx * dx + dz * dz;
+        if (r2 < in2) { d[j * w + i] = INF; continue; }
+        if (r2 > out2) { d[j * w + i] = 0; continue; }
+        const r = Math.sqrt(r2);
         const edge = island.r * coastK(island.coast, Math.atan2(dz, dx)) * 1.01;
         d[j * w + i] = r < edge ? INF : 0;
       }
@@ -92,6 +116,11 @@ export class NavGrid {
         }
       }
     }
+    // 6.0: das Feld unter der Mitte eines Kolliders ist immer gesperrt – kleine Fässer und Pfosten trafen im groben Raster großer Inseln keine Feldmitte
+    // und standen dann in einem „freien“ Feld: zwei Fässer nebeneinander wurden zur Falle
+    for (const b of island.blockers) { const i = this.ci(b.x), j = this.cj(b.z); if (i >= 0 && j >= 0 && i < w && j < h) d[j * w + i] = 0; }
+    this.burnGaps();
+    this.burnRoofs();
     // 3. Abstand zum nächsten gesperrten Feld (zwei Durchgänge, Gewichte 1 und √2)
     const D = Math.SQRT2;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
@@ -123,6 +152,68 @@ export class NavGrid {
     for (let k = 0; k < d.length; k++) if (d[k] > 0) d[k] = (d[k] - 0.5) * cell;
   }
 
+  /**
+   * 6.0: Dach- und Treppenflanken einbrennen. Wer am Boden steht, prallt nicht nur an Kollidern ab, sondern auch an jeder Fläche eines Bauwerks, die
+   * höher als eine Stufe über seinen Füßen liegt (`roofWall`: Wange einer Mauertreppe, tief gezogenes Dach). Das Raster kannte nur die Kollider: Wege
+   * führten in die Lücke zwischen Mauer und Treppe, dort schoben sich beide Regeln gegenseitig den Läufer zu und er kam nie an.
+   */
+  private burnRoofs() {
+    const { island, cell, w, h, clear: d } = this, roofs = island.roofs;
+    if (!roofs?.length) return;
+    const o = cell * 0.5;
+    for (const r of roofs) {
+      const i0 = Math.max(0, this.ci(r.x - r.r)), i1 = Math.min(w - 1, this.ci(r.x + r.r)), j0 = Math.max(0, this.cj(r.z - r.r)), j1 = Math.min(h - 1, this.cj(r.z + r.r));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const k = j * w + i;
+        if (d[k] === 0) continue;
+        const x = this.ox + (i + 0.5) * cell, z = this.oz + (j + 0.5) * cell, y = island.field ? island.field(x - island.x, z - island.z) : r.y;
+        if (y < r.eave - ROOF.step) continue;
+        const top = y + ROOF.step;
+        if (roofHeight(r, x, z) > top || roofHeight(r, x - o, z - o) > top || roofHeight(r, x + o, z - o) > top || roofHeight(r, x - o, z + o) > top || roofHeight(r, x + o, z + o) > top) d[k] = 0;
+      }
+    }
+  }
+
+  /**
+   * 6.0: Lücken zwischen zwei runden Hindernissen (Stämme, Felsen, Fässer), durch die keine Figur passt, sind zu: im groben Raster galt ein Feld dazwischen
+   * als frei, der Weg führte hindurch und die Figur blieb zwischen den Stämmen stecken.
+   */
+  private burnGaps() {
+    const { cell, w, h, clear: d } = this;
+    if (cell < 0.9) return;
+    for (const b of this.island.blockers) {
+      if (b.hw !== undefined) continue;
+      for (let bi = -1; bi <= 1; bi++) for (let bj = -1; bj <= 1; bj++) for (const o of this.blockersAt(b.x + bi * NEAR, b.z + bj * NEAR)) {
+        if (o === b || o.hw !== undefined || o.x < b.x || (o.x === b.x && o.z <= b.z)) continue;
+        const dx = o.x - b.x, dz = o.z - b.z, l = Math.hypot(dx, dz), gap = l - b.r - o.r;
+        if (gap <= 0 || gap >= 0.86) continue;
+        for (let s = b.r; s <= l - o.r + 0.2; s += 0.2) { const i = this.ci(b.x + (dx / l) * s), j = this.cj(b.z + (dz / l) * s); if (i >= 0 && j >= 0 && i < w && j < h) d[j * w + i] = 0; }
+      }
+    }
+  }
+
+  private near: Map<number, Blocker[]> | null = null;
+  private blockersAt(x: number, z: number): readonly Blocker[] {
+    if (!this.near) {
+      this.near = new Map();
+      for (const b of this.island.blockers) for (let i = Math.floor((b.x - b.r - this.ox) / NEAR); i <= Math.floor((b.x + b.r - this.ox) / NEAR); i++) for (let j = Math.floor((b.z - b.r - this.oz) / NEAR); j <= Math.floor((b.z + b.r - this.oz) / NEAR); j++) {
+        const k = i * 4096 + j, l = this.near.get(k);
+        if (l) l.push(b); else this.near.set(k, [b]);
+      }
+    }
+    return this.near.get(Math.floor((x - this.ox) / NEAR) * 4096 + Math.floor((z - this.oz) / NEAR)) ?? NONE;
+  }
+
+  /** 6.0: führt die kurze Strecke durch keinen Kollider (genau gerechnet, nicht im Raster)? */
+  private passes(ax: number, az: number, bx: number, bz: number): boolean {
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.2));
+    for (let s = 1; s <= n; s++) {
+      const x = ax + ((bx - ax) * s) / n, z = az + ((bz - az) * s) / n;
+      for (const b of this.blockersAt(x, z)) if (inBlocker(b, x, z, 0.12) && !inBlocker(b, ax, az, 0.12)) return false;
+    }
+    return true;
+  }
+
   private ci(x: number) { return Math.floor((x - this.ox) / this.cell); }
   private cj(z: number) { return Math.floor((z - this.oz) / this.cell); }
 
@@ -135,20 +226,39 @@ export class NavGrid {
 
   /** Freie Sichtlinie / freier Gang für eine Figur mit diesem Radius? */
   lineClear(ax: number, az: number, bx: number, bz: number, radius: number) {
-    const dx = bx - ax, dz = bz - az;
-    const len = Math.hypot(dx, dz);
-    const steps = Math.max(1, Math.ceil(len / (this.cell * 0.5)));
-    const need = radius * 0.9;
-    for (let s = 1; s <= steps; s++) {
-      const t = s / steps;
-      if (this.clearAt(ax + dx * t, az + dz * t) < need) return false;
+    const { cell, w, h, clear } = this, need = radius * 0.9;
+    // 6.0: jedes Feld prüfen, das die Strecke berührt (vorher Stichproben alle halbe Feldbreite: die Linie schnitt gesperrte Ecken, und zwischen zwei
+    // Fässern oder an einer Mauerecke lief die Figur gegen das Hindernis)
+    const px = (ax - this.ox) / cell, pz = (az - this.oz) / cell, dx = (bx - ax) / cell, dz = (bz - az) / cell;
+    let i = Math.floor(px), j = Math.floor(pz);
+    const ei = Math.floor(px + dx), ej = Math.floor(pz + dz), si = dx > 0 ? 1 : -1, sj = dz > 0 ? 1 : -1;
+    const ti = dx !== 0 ? Math.abs(1 / dx) : Infinity, tj = dz !== 0 ? Math.abs(1 / dz) : Infinity;
+    let mi = dx !== 0 ? (dx > 0 ? i + 1 - px : px - i) * ti : Infinity, mj = dz !== 0 ? (dz > 0 ? j + 1 - pz : pz - j) * tj : Infinity;
+    // Sichtlinien (Radius fast 0) zählen das eigene Feld nicht: wer an einer Mauer lehnt, sieht trotzdem hinaus
+    let first = need < 0.1;
+    for (let n = Math.abs(ei - i) + Math.abs(ej - j); ; n--) {
+      if (!first && (i < 0 || j < 0 || i >= w || j >= h || clear[j * w + i] < need)) return false;
+      first = false;
+      if (n <= 0) return true;
+      if (mi < mj) { mi += ti; i += si; } else { mj += tj; j += sj; }
     }
-    return true;
   }
 
   /** Nächstes begehbares Feld (Spiralsuche) – Zellindex oder −1 */
-  private nearestCell(x: number, z: number, need: number, maxRing = 8) {
+  private nearestCell(x: number, z: number, need: number, maxRing = 8, side = false) {
     const i0 = this.ci(x), j0 = this.cj(z);
+    // 6.0: auf derselben Seite der Wand bleiben – das nächste freie Feld lag oft jenseits der Mauer, an der der Läufer steht: der Weg begann dann drüben
+    if (side && this.clearAt(x, z) < need) for (let r = 1; r <= Math.min(maxRing, 5); r++) {
+      let best = -1, bd = Infinity;
+      for (let j = j0 - r; j <= j0 + r; j++) for (let i = i0 - r; i <= i0 + r; i++) {
+        if (Math.max(Math.abs(i - i0), Math.abs(j - j0)) !== r || i < 0 || j < 0 || i >= this.w || j >= this.h) continue;
+        const k = j * this.w + i;
+        if (this.clear[k] < need) continue;
+        const cx = this.ox + (i + 0.5) * this.cell, cz = this.oz + (j + 0.5) * this.cell, dd = Math.hypot(cx - x, cz - z);
+        if (dd < bd && this.passes(x, z, cx, cz)) { bd = dd; best = k; }
+      }
+      if (best >= 0) return best;
+    }
     for (let r = 0; r <= maxRing; r++) {
       let best = -1, bd = Infinity;
       for (let j = j0 - r; j <= j0 + r; j++) for (let i = i0 - r; i <= i0 + r; i++) {
@@ -171,6 +281,56 @@ export class NavGrid {
     out.x = this.ox + ((k % this.w) + 0.5) * this.cell;
     out.z = this.oz + (Math.floor(k / this.w) + 0.5) * this.cell;
     return true;
+  }
+
+  // ---------- Zusammenhängende Gebiete ----------
+
+  /**
+   * 6.0: Gebietsnummer je Feld für einen Freiraum (0 = gesperrt). Diagonale Schritte verlangen zwei freie Nachbarn, also reicht die Vierer-Nachbarschaft.
+   * Ein unerreichbares Ziel (Schütze auf dem Wehrgang, Punkt im Haus, Schiff auf See) ließ die Suche sonst die halbe Insel absuchen (60 000 Felder, rund 10 ms).
+   */
+  private readonly zones: { need: number; id: Uint16Array }[] = [];
+  /** Felder der letzten Suche (Messung, Tests) */
+  nodes = 0;
+  private zonesOf(need: number, make: boolean): Uint16Array | null {
+    const at = this.zones.findIndex((q) => q.need === need);
+    if (at >= 0) { const q = this.zones[at]; if (at > 0) { this.zones.splice(at, 1); this.zones.unshift(q); } return q.id; }
+    if (!make) return null;
+    const { w, h, clear, heap: stack } = this, id = new Uint16Array(w * h);
+    let nr = 0;
+    for (let k0 = 0; k0 < id.length; k0++) {
+      if (id[k0] || clear[k0] < need) continue;
+      if (nr < 65535) nr++;
+      let n = 0;
+      stack[n++] = k0; id[k0] = nr;
+      while (n > 0) {
+        const k = stack[--n], i = k % w;
+        if (i > 0 && !id[k - 1] && clear[k - 1] >= need) { id[k - 1] = nr; stack[n++] = k - 1; }
+        if (i < w - 1 && !id[k + 1] && clear[k + 1] >= need) { id[k + 1] = nr; stack[n++] = k + 1; }
+        if (k >= w && !id[k - w] && clear[k - w] >= need) { id[k - w] = nr; stack[n++] = k - w; }
+        if (k < w * (h - 1) && !id[k + w] && clear[k + w] >= need) { id[k + w] = nr; stack[n++] = k + w; }
+      }
+    }
+    this.zones.unshift({ need, id });
+    if (this.zones.length > ZONE_KEEP) this.zones.length = ZONE_KEEP;
+    return id;
+  }
+
+  /** Feld des Gebiets `zone`, das dem Feld `t` am nächsten liegt (`s` liegt im Gebiet und begrenzt die Suche) */
+  private nearestInZone(id: Uint16Array, zone: number, t: number, s: number): number {
+    const { w, h } = this, i0 = t % w, j0 = Math.floor(t / w);
+    let best = s, bd = ((s % w) - i0) ** 2 + (Math.floor(s / w) - j0) ** 2;
+    for (let r = 1; r * r < bd; r++) {
+      for (let j = Math.max(0, j0 - r); j <= Math.min(h - 1, j0 + r); j++) {
+        const edge = j === j0 - r || j === j0 + r;
+        for (let i = i0 - r; i <= i0 + r; i += edge ? 1 : r * 2) {
+          if (i < 0 || i >= w || id[j * w + i] !== zone) continue;
+          const dd = (i - i0) ** 2 + (j - j0) ** 2;
+          if (dd < bd) { bd = dd; best = j * w + i; }
+        }
+      }
+    }
+    return best;
   }
 
   // ---------- A* ----------
@@ -213,10 +373,15 @@ export class NavGrid {
   findPath(sx: number, sz: number, tx: number, tz: number, radius: number, out: NavPath, maxNodes = 60000): boolean {
     out.n = 0; out.i = 0;
     const need = radius * 0.9;
-    const s = this.nearestCell(sx, sz, need, 4);
-    let t = this.nearestCell(tx, tz, need, 8);
+    const s = this.nearestCell(sx, sz, need, 4, true);
+    let t = this.nearestCell(tx, tz, need, 8, true);
     if (s < 0 || t < 0) return false;
     const w = this.w;
+    // liegt das Ziel in einem anderen Gebiet, geht der Weg gleich zum nächstgelegenen Feld des eigenen
+    let reach = true;
+    const other = (id: Uint16Array) => { if (id[t] === id[s]) return false; t = this.nearestInZone(id, id[s], t, s); reach = false; return true; };
+    const known = this.zonesOf(need, false);
+    if (known) other(known);
     const tI = t % w, tJ = Math.floor(t / w);
     const hOf = (k: number) => { const dx = Math.abs((k % w) - tI), dz = Math.abs(Math.floor(k / w) - tJ); return (dx + dz + (Math.SQRT2 - 2) * Math.min(dx, dz)); };
     const id = ++this.search;
@@ -228,7 +393,19 @@ export class NavGrid {
     this.push(s);
     let best = s, bestH = hOf(s), nodes = 0;
     let found = false;
+    let probe = !known;
     while (this.heapN > 0 && nodes++ < maxNodes) {
+      // lange Suche: einmal nachsehen, ob es überhaupt einen Weg gibt (die Gebiete entstehen erst hier, die meisten Wege brauchen sie nie)
+      if (probe && nodes > ZONE_PROBE) {
+        probe = false;
+        // die Gebiete nutzen den Stapel der Suche: offene Felder verwerfen und mit dem erreichbaren Ziel neu beginnen, sonst weitersuchen
+        const open = this.heap.slice(0, this.heapN), n = this.heapN, id = this.zonesOf(need, true)!;
+        if (other(id)) {
+          if (t === s) { found = true; break; }
+          return this.findPath(sx, sz, tx, tz, radius, out, maxNodes);
+        }
+        this.heap.set(open); this.heapN = n;
+      }
       const k = this.pop();
       if (closed[k] === id) continue;
       closed[k] = id;
@@ -251,7 +428,9 @@ export class NavGrid {
         this.push(nk);
       }
     }
+    this.nodes = nodes;
     if (!found) t = best;
+    else if (!reach) found = false;
     // Zellkette rückwärts einsammeln
     const chain = this.chain(t);
     if (chain < 1) return found;
@@ -260,6 +439,8 @@ export class NavGrid {
     const cz = (k: number) => this.oz + (Math.floor(k / w) + 0.5) * this.cell;
     let ax = sx, az = sz, a = 0;
     const last = chain - 1;
+    // 6.0: wer an einer Wand oder in einer Ecke steht (eigenes Feld gesperrt), geht zuerst auf das freie Startfeld hinaus
+    if (this.clearAt(sx, sz) < need) { ax = cx(this.tmp[0]); az = cz(this.tmp[0]); out.push(ax, az); }
     while (a < last && out.n < NavPath.MAX) {
       let pick = a + 1;
       for (let b = last; b > a + 1; b--) {

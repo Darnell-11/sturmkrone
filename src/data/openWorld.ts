@@ -4,7 +4,9 @@
 // jedem Bauplatz, und ihr Markt steht in data/economy.ts (`ISLAND_PROFILES`). data/regions.ts trägt die Inseln in die Meere ein.
 import type { IslandDef, IslandKind, IslandStyle } from './regions';
 import type { PowerId } from './factions';
-import type { ClusterDef, RiftDef, ScatterLayer, SiteDef, StructureDef, StructureType } from './settlements';
+import type { ClusterDef, RiftDef, SiteDef, StructureDef, StructureType } from './settlements';
+import { harborFront, harborFronts } from './harborPlans';
+import { windCourse } from './riftCourse';
 
 /** Biome, für die es eine Bewuchs-Palette gibt (world/vegetation.ts `Biome`): nur sie taugen für Siedlungs-Inseln */
 export type SiteBiome = Extract<IslandStyle, 'festland' | 'tropisch' | 'klippe' | 'nord' | 'glut' | 'kreide' | 'atoll' | 'weinland'>;
@@ -46,7 +48,7 @@ export interface ThemeIslandSpec {
   /** Archipel-Form (4.5D): Doppelinsel (ein Meeresarm teilt die Insel, zwei Brücken) oder Atoll mit Lagune (ein Steg führt hinüber) */
   archipel?: 'doppel' | 'lagune';
   /** Spalten mit Brücken (aus `archipel` errechnet, data/settlements.ts `RiftDef`) */
-  rifts?: (Omit<RiftDef, 'cross'> & { crossAt: [number, number][] })[];
+  rifts?: (Omit<RiftDef, 'cross'> & { crossAt: [number, number][]; wind?: number })[];
 }
 
 // ---------- Die 24 Inseln der Phase 4.3B ----------
@@ -249,10 +251,10 @@ export const EXPANSION_ISLANDS: readonly ThemeIslandSpec[] = [
     info: 'Ein Felsklotz voller Zinn- und Eisenadern. Die Stollen der Krone liefern Kanonenstahl für die Geschütze von Albion.',
   },
   {
-    id: 'nordlichtatoll', name: 'Nordlicht-Atoll', power: 'england', deg: -20, dist: 11200, r: 80, kind: 'harbor', biome: 'atoll', label: 'Leuchtturm-Atoll der Königs-Meere',
+    id: 'nordlichtatoll', name: 'Nordlicht-Atoll', power: 'england', deg: -20, dist: 11200, r: 80, kind: 'harbor', biome: 'nord', label: 'Leuchtturm-Atoll der Königs-Meere',
     shape: 'sichel', grass: 0.36, villagers: 3,
     plots: [{ theme: 'leuchtfeuer', at: [0, 4] }, { theme: 'perlen', deg: 200, d: 0.72 }],
-    info: 'Ein Ring aus Korallen und Sand, gekrönt von einem Leuchtfeuer, das die Einfahrt nach Albion weist. Die Wärter tauschen Perlen gegen Proviant.',
+    info: 'Ein Ring aus blankem Fels, Kies und Kiefern um eine eisklare Lagune, gekrönt von einem Leuchtfeuer, das die Einfahrt nach Albion weist. Die Wärter tauschen Kaltwasser-Perlen gegen Proviant.',
   },
   {
     id: 'kronwacht', name: 'Kronwacht', power: 'england', deg: 22, dist: 12300, r: 92, kind: 'camp', biome: 'kreide', label: 'Vorposten der Admiralität',
@@ -504,9 +506,9 @@ export function archipelRifts(spec: ThemeIslandSpec): NonNullable<ThemeIslandSpe
   const at = (k: number): [number, number] => [Math.round(ux * reach * k + nx * bend * (1 - k * k)), Math.round(uz * reach * k + nz * bend * (1 - k * k))];
   const pts = [-1, -0.5, 0, 0.5, 1].map(at);
   // Lagune: ein breites, geschlossenes Wasserbecken in der Mitte, ein Holzsteg quer hinüber
-  if (lag) return [{ kind: 'sund', w, name: 'Lagune', bridge: 'holz', pts, crossAt: [at(0)] }];
-  // Doppelinsel: ein leicht geschwungener Meeresarm von Küste zu Küste, zwei Brücken
-  return [{ kind: 'sund', w, name: 'Meeresarm', bridge: BRIDGE_OF[spec.biome], pts, crossAt: [at(-0.22), at(0.22)] }];
+  if (lag) return [{ kind: 'sund', w, name: 'Lagune', bridge: 'holz', pts, crossAt: [at(0)], form: 'becken' }];
+  // Doppelinsel: ein gewundener Meeresarm von Küste zu Küste, an den beiden Brücken eng, dazwischen und zur See hin weit
+  return [{ kind: 'sund', w: Math.round(w * 1.2), neck: w, name: 'Meeresarm', bridge: BRIDGE_OF[spec.biome], pts, crossAt: [at(-0.22), at(0.22)], form: 'arm', wind: r * 0.17 }];
 }
 
 /** Eine Themen-Insel zum Archipel ausbauen: größer, Bauplätze und Hügel wachsen mit, dazu Meeresarm oder Lagune */
@@ -591,7 +593,7 @@ export function themeItems(theme: Theme, b: SiteBiome): { items: StructureDef[];
     case 'wachturm': return { clear: 14, items: [
       S('wachturm', 0, 0), S('mauer', -6, 4, 30, 8), S('feuer', 4, 4), S('kisten', -4, -4, 0), S('laterne', 2, 6, 0), S('fass', 5, -3),
     ] };
-    case 'leuchtfeuer': return { clear: 14, items: [
+    case 'leuchtfeuer': return { clear: 18, items: [
       S('leuchtturm', 0, 0), S('holzhuette', -9, -6, 30), S('kisten', 6, 3, 0), S('fass', 7, -2), S('laterne', -3, 6, 0), S('steg', 0, 6, 0, 20),
     ] };
     case 'schwarzmarkt': return { clear: 26, items: [
@@ -628,84 +630,6 @@ export function themeItems(theme: Theme, b: SiteBiome): { items: StructureDef[];
   }
 }
 
-/** Gewachsenes je Biom: Bäume in Hainen, Büsche, Gras, Blumen, Felsen */
-export function scatterOf(b: SiteBiome): ScatterLayer[] {
-  switch (b) {
-    case 'kreide': return [
-      { flora: 'laubbaum', perHa: 14, zone: [0.08, 0.8], size: [0.75, 1.2], grove: [40, 0.55], space: 2.6 },
-      { flora: 'busch', perHa: 30, zone: [0.05, 0.86], size: [0.7, 1.3], grove: [30, 0.45], space: 1.3 },
-      { flora: 'gras', perHa: 420, zone: [0.02, 0.8], size: [0.7, 1.4], space: 0.3 },
-      { flora: 'halme', perHa: 70, zone: [0.6, 0.95], size: [0.7, 1.3], grove: [20, 0.5], space: 0.4 },
-      { flora: 'blume', perHa: 80, zone: [0.03, 0.78], size: [0.8, 1.3], grove: [20, 0.55], space: 0.3 },
-      { flora: 'fels', perHa: 14, zone: [0.3, 1.08], size: [0.8, 2.4], space: 2 },
-      { flora: 'fels', perHa: 8, zone: [0.15, 0.8], size: [0.5, 1.4], slope: true, space: 1.6 },
-    ];
-    case 'atoll': return [
-      { flora: 'palme', perHa: 80, zone: [0.25, 0.95], size: [0.8, 1.35], grove: [28, 0.38], space: 2.2 },
-      { flora: 'busch', perHa: 40, zone: [0.05, 0.66], size: [0.7, 1.3], grove: [24, 0.42], space: 1.3 },
-      { flora: 'farn', perHa: 60, zone: [0.05, 0.6], size: [0.8, 1.4], grove: [22, 0.42], space: 0.8 },
-      { flora: 'gras', perHa: 260, zone: [0.02, 0.42], size: [0.7, 1.2], space: 0.3 },
-      { flora: 'halme', perHa: 90, zone: [0.6, 0.92], size: [0.7, 1.2], grove: [16, 0.5], space: 0.4 },
-      { flora: 'blume', perHa: 90, zone: [0.03, 0.42], size: [0.9, 1.4], grove: [18, 0.5], space: 0.3 },
-      { flora: 'fels', perHa: 12, zone: [0.6, 1.08], size: [0.6, 1.6], space: 2 },
-    ];
-    case 'weinland': return [
-      { flora: 'laubbaum', perHa: 10, zone: [0.08, 0.84], size: [0.7, 1.1], grove: [36, 0.55], space: 2.6 },
-      { flora: 'busch', perHa: 40, zone: [0.05, 0.86], size: [0.7, 1.3], grove: [26, 0.45], space: 1.3 },
-      { flora: 'gras', perHa: 440, zone: [0.02, 0.8], size: [0.7, 1.4], space: 0.3 },
-      { flora: 'halme', perHa: 90, zone: [0.04, 0.92], size: [0.8, 1.4], grove: [22, 0.5], space: 0.4 },
-      { flora: 'blume', perHa: 120, zone: [0.03, 0.8], size: [0.8, 1.3], grove: [18, 0.5], space: 0.3 },
-      { flora: 'fels', perHa: 12, zone: [0.2, 1.06], size: [0.6, 1.8], space: 2 },
-    ];
-    case 'nord': return [
-      { flora: 'windkiefer', perHa: 40, zone: [0.08, 0.86], size: [0.8, 1.3], grove: [34, 0.46], space: 2.4 },
-      { flora: 'birke', perHa: 12, zone: [0.1, 0.86], size: [0.8, 1.2], grove: [30, 0.6], space: 2.2 },
-      { flora: 'busch', perHa: 30, zone: [0.05, 0.86], size: [0.7, 1.3], space: 1.3 },
-      { flora: 'farn', perHa: 40, zone: [0.05, 0.8], size: [0.7, 1.3], grove: [30, 0.5], space: 0.9 },
-      { flora: 'gras', perHa: 360, zone: [0.02, 0.78], size: [0.7, 1.4], space: 0.3 },
-      { flora: 'halme', perHa: 70, zone: [0.6, 0.95], size: [0.7, 1.3], grove: [20, 0.5], space: 0.4 },
-      { flora: 'fels', perHa: 16, zone: [0.2, 1.08], size: [0.6, 2], space: 2 },
-    ];
-    case 'glut': return [
-      { flora: 'basalt', perHa: 34, zone: [0.7, 1.07], size: [0.8, 1.6], grove: [22, 0.36], space: 2.4 },
-      { flora: 'basaltblock', perHa: 30, zone: [0.1, 1.04], size: [0.6, 1.5], space: 1.5 },
-      { flora: 'windkiefer', perHa: 10, zone: [0.1, 0.8], size: [0.7, 1.1], grove: [26, 0.55], space: 2.4 },
-      { flora: 'busch', perHa: 14, zone: [0.05, 0.8], size: [0.6, 1.1], space: 1.3 },
-      { flora: 'gras', perHa: 160, zone: [0.02, 0.6], size: [0.6, 1.2], space: 0.3 },
-      { flora: 'halme', perHa: 90, zone: [0.05, 0.86], size: [0.8, 1.4], grove: [20, 0.45], space: 0.4 },
-      { flora: 'fels', perHa: 22, zone: [0.3, 1.1], size: [0.7, 2.2], space: 2 },
-    ];
-    case 'tropisch': return [
-      { flora: 'palme', perHa: 70, zone: [0.25, 0.94], size: [0.8, 1.35], grove: [32, 0.38], space: 2.2 },
-      { flora: 'banane', perHa: 14, zone: [0.1, 0.7], size: [0.8, 1.2], grove: [26, 0.5], space: 2 },
-      { flora: 'busch', perHa: 40, zone: [0.05, 0.7], size: [0.7, 1.4], grove: [28, 0.42], space: 1.3 },
-      { flora: 'farn', perHa: 80, zone: [0.05, 0.72], size: [0.8, 1.5], grove: [24, 0.42], space: 0.8 },
-      { flora: 'gras', perHa: 340, zone: [0.02, 0.5], size: [0.7, 1.3], space: 0.3 },
-      { flora: 'blume', perHa: 120, zone: [0.03, 0.5], size: [0.9, 1.5], grove: [20, 0.5], space: 0.3 },
-      { flora: 'fels', perHa: 10, zone: [0.5, 1.08], size: [0.6, 1.8], space: 2 },
-    ];
-    case 'klippe': return [
-      { flora: 'basalt', perHa: 40, zone: [0.72, 1.07], size: [0.8, 1.6], grove: [22, 0.34], space: 2.4 },
-      { flora: 'basaltblock', perHa: 50, zone: [0.1, 1.05], size: [0.6, 1.5], space: 1.5 },
-      { flora: 'windkiefer', perHa: 24, zone: [0.1, 0.84], size: [0.8, 1.3], grove: [26, 0.5], space: 2.4 },
-      { flora: 'busch', perHa: 24, zone: [0.05, 0.8], size: [0.6, 1.1], space: 1.3 },
-      { flora: 'gras', perHa: 260, zone: [0.02, 0.5], size: [0.7, 1.4], space: 0.3 },
-      { flora: 'halme', perHa: 100, zone: [0.05, 0.86], size: [0.8, 1.5], grove: [20, 0.45], space: 0.4 },
-      { flora: 'fels', perHa: 22, zone: [0.3, 1.1], size: [0.7, 2.4], space: 2 },
-    ];
-    default: return [
-      { flora: 'laubbaum', perHa: 24, zone: [0.06, 0.86], size: [0.75, 1.25], grove: [50, 0.5], space: 2.6 },
-      { flora: 'birke', perHa: 8, zone: [0.1, 0.88], size: [0.8, 1.3], grove: [40, 0.62], space: 2.2 },
-      { flora: 'busch', perHa: 22, zone: [0.04, 0.9], size: [0.7, 1.5], grove: [50, 0.42], space: 1.4 },
-      { flora: 'farn', perHa: 22, zone: [0.05, 0.86], size: [0.7, 1.3], grove: [50, 0.52], space: 0.9 },
-      { flora: 'gras', perHa: 460, zone: [0.02, 0.8], size: [0.7, 1.5], space: 0.3 },
-      { flora: 'halme', perHa: 50, zone: [0.6, 0.95], size: [0.7, 1.2], grove: [26, 0.5], space: 0.4 },
-      { flora: 'blume', perHa: 70, zone: [0.03, 0.8], size: [0.8, 1.3], grove: [28, 0.6], space: 0.3 },
-      { flora: 'fels', perHa: 6, zone: [0.1, 1.06], size: [0.6, 2.2], space: 2 },
-    ];
-  }
-}
-
 /** Kleine Zahl 0 … 1 aus einer Kennung (FNV), für Phasen der Küstenlinie */
 export function hash01(id: string, k: number): number {
   let h = 2166136261 ^ k;
@@ -736,11 +660,23 @@ export function plotCenter(spec: ThemeIslandSpec, plot: PlotSpec, coast: SiteDef
   return [Math.sin(th) * e, Math.cos(th) * e];
 }
 
+/** Laufende Nummer jeder Hafenfront über alle Themen-Inseln (je Hafenart gezählt): Nachbarn in der Liste haben so nie dieselbe Aufstellung */
+let frontNo: Map<string, number> | null = null;
+function harborNo(id: string, i: number, fallback: number): number {
+  if (!frontNo) {
+    frontNo = new Map();
+    const n: Record<string, number> = {};
+    for (const s of THEME_ISLANDS) s.plots.forEach((pl, k) => { if (harborFronts(pl.theme)) frontNo!.set(`${s.id}:${k}`, (n[pl.theme] = (n[pl.theme] ?? -1) + 1)); });
+  }
+  return frontNo.get(`${id}:${i}`) ?? fallback;
+}
+
 /** Die Siedlungsdaten einer Themen-Insel: Küste, Hügel, Bauplätze, Wege vom ersten Steg-Platz zu jedem anderen, Bewuchs */
-export function themeSite(spec: ThemeIslandSpec): SiteDef {
+export function themeSite(spec: ThemeIslandSpec, n = 0): SiteDef {
   const coast = coastOf(spec);
   const clusters: ClusterDef[] = spec.plots.map((pl, i) => {
     const t = themeItems(pl.theme, spec.biome);
+    t.items = harborFront(pl.theme, t.items, HOME[spec.biome], harborNo(spec.id, i, n * 5 + i * 7 + 1));
     return { name: `${spec.name} · ${pl.theme}`, ...(pl.at ? { at: pl.at } : { deg: pl.deg ?? 0, d: pl.d ?? 0.7 }), turn: pl.turn, clear: t.clear * (i === 0 ? 1 : 0.9), items: t.items };
   });
   // Wege: vom Platz mit Steg (sonst vom ersten) über die Inselmitte zu jedem weiteren Platz
@@ -755,6 +691,15 @@ export function themeSite(spec: ThemeIslandSpec): SiteDef {
     const via = spec.rifts ? crossingFor([hx * 0.86, hz * 0.86], [x * 0.92, z * 0.92], spec.rifts) : null;
     roads.push({ w: i === 1 ? 3.2 : 2.6, pts: via ? [[hx * 0.86, hz * 0.86], via, [x * 0.92, z * 0.92]] : [[hx * 0.86, hz * 0.86], [mx, mz], [x * 0.92, z * 0.92]] });
   });
+  // gewundener Lauf des Meeresarms: Brücken fest, Abstand zu Bauplätzen und Wegen (data/riftCourse.ts)
+  const rifts = spec.rifts?.map((rf): RiftDef => {
+    const h = rf.w / 2;
+    const pts = rf.wind ? windCourse(rf.pts, {
+      amp: rf.wind, seed: hash01(spec.id, 4) * 40, hold: rf.crossAt, still: 18,
+      keep: centers.map(([x, z], i) => ({ x, z, r: clusters[i].clear * 0.9 + h + 4 })), roads: roads.map((w) => ({ pts: w.pts, r: h + w.w / 2 + 4 })),
+    }) : rf.pts;
+    return { kind: rf.kind, w: rf.w, pts, cross: rf.crossAt.map((c) => tAlong(pts, c)), bridge: rf.bridge, name: rf.name, ...(rf.form ? { form: rf.form } : {}), ...(rf.neck ? { neck: rf.neck } : {}) };
+  });
   return {
     label: spec.label,
     coast,
@@ -762,8 +707,7 @@ export function themeSite(spec: ThemeIslandSpec): SiteDef {
     grass: spec.grass,
     clusters,
     roads,
-    ...(spec.rifts ? { rifts: spec.rifts.map((rf) => ({ kind: rf.kind, w: rf.w, pts: rf.pts, cross: rf.crossAt.map((c) => tAlong(rf.pts, c)), bridge: rf.bridge, name: rf.name })) } : {}),
-    scatter: scatterOf(spec.biome),
+    ...(rifts ? { rifts } : {}),
     villagers: spec.villagers,
     themed: true,
   };
@@ -805,7 +749,7 @@ function tAlong(pts: readonly [number, number][], c: [number, number]): number {
 }
 
 /** Alle Siedlungen der Themen-Inseln (Schlüssel = Insel-Kennung) */
-export const THEME_SITES: Record<string, SiteDef> = Object.fromEntries(THEME_ISLANDS.map((s) => [s.id, themeSite(s)]));
+export const THEME_SITES: Record<string, SiteDef> = Object.fromEntries(THEME_ISLANDS.map((s, i) => [s.id, themeSite(s, i)]));
 
 /** Die Themen-Inseln als Insel-Definitionen (Lage in fertigen Weltkoordinaten) */
 export function themeIslandDefs(): IslandDef[] {

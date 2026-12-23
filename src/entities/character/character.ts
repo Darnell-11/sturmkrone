@@ -6,7 +6,6 @@ import {
   LoopRepeat,
   Matrix4,
   MathUtils,
-  Color,
   SkinnedMesh,
   Vector3,
   type AnimationAction,
@@ -27,18 +26,21 @@ import { weaponTune, type PlaceTune } from '../../data/heroHandTuned';
 import { disposeMaterial } from '../../render/dispose';
 import { audio } from '../../audio/audio';
 import { TRAIL_DEFAULT, WeaponTrail, type TrailLook } from '../../render/weaponTrail';
-import { createLamp } from '../../render/lamps';
+import { createLamp, freeLamp, LAMP_ARM, LAMP_BACK_X, setLampLean, setLampReach } from '../../render/lamps';
 
 /** Höhe der Hüftlaterne der Bausteinfigur über dem Becken-Knochen (die Anime-Figur hängt sie an den gemessenen Socket „hipLeft“) */
 const LAMP_HIP_Y = 0.04;
 import { glowHub, makeEmitter } from '../../render/glow';
-import { Euler, Quaternion, Vector3 as V3, type AnimationClip, type Scene } from 'three';
+import { Color, Euler, Quaternion, Vector3 as V3, type AnimationClip, type Scene } from 'three';
 import type { ColorRepresentation, Material, Mesh, MeshToonMaterial } from 'three';
 import { disposeObject } from '../../render/dispose';
 import type { CharacterAssets } from './assets';
 import { VROID_BONES, HAND_ALIAS } from './vroid';
 import { dressHero, heroBaseFor, heroDressKey, HeroDress, heroMissing, heroPbrStale, setHeroShape, setHeroWorldPbr, undressHero, type HeroBase } from './heroKit';
 import { heroItem, heroOutfit } from '../../data/heroWear';
+import { SocketGearRig } from '../../gear600/attach';
+import { BackLay, layKey } from '../../gear600/backLay';
+import { HipHook } from '../../gear600/clothTrack';
 import { channelIndex } from './rig/faceRig';
 
 /** 4.9.5b: Kanal des Lidschlags im Mimik-Mischpult (die Hero-Augen sind gemalt und schließen im Shader) */
@@ -167,6 +169,9 @@ export class Character {
     this.holder.rotation.y = yaw;
   }
 
+  /** 6.0: nicht mehr über `place` geführt – die Lage setzt wieder jemand anderes je Bild (Crew-Figur kehrt vom Landgang an Deck zurück) */
+  unplace() { Character.moving.delete(this); this.placed = false; }
+
   /** Lautstärke der Schritte (Stadtleute leiser, 0 = stumm) */
   stepVol = 0.55;
   private stepAcc = 0;
@@ -246,16 +251,49 @@ export class Character {
     // Figuren zeichnen ihre Ränder mit Himmelslicht (Fresnel) statt mit Tusche (`_outline` gilt seit 4.9.8b-MemOpt nicht mehr: nur der alte
     // VRoid-Pfad setzte Konturen)
     if (faceHi) this.heroDress.face.setRes(1024);
+    this.gearHi = faceHi;
     this.heroDress.world = !studio;
     // 4.9.5: nur noch Hero-Figuren (Skelett sofort, Körper und Kleidung nach dem Hauptmenü) – keine VRoid- und keine Bausteinfiguren mehr
     this.initHero(heroBaseFor(look), look);
   }
+
+  // ---------- Socket-Ausrüstung (6.0) ----------
+
+  private gearHi = false;
+  /** Starre Ausrüstungsteile (Kopf, Schultern, Rücken, Gürtel, Pistole, Waffen-Aussehen) nach `look.extra` – Aufbau in `gear600/attach.ts` */
+  readonly socketGear: SocketGearRig = this.makeSocketGear();
+  private makeSocketGear(): SocketGearRig {
+    const c = this;
+    return new SocketGearRig({
+      bone: (n) => c.heroBones.get(n) ?? null,
+      rest: (n) => gearRest(c.hero, n),
+      get hi() { return c.gearHi; },
+      get world() { return c.heroDress.world; },
+      ready: () => !c.disposed && c.heroDress.meshes.length > 0,
+      held: (side) => c.sockets?.node(side === 'r' ? 'mainHand' : 'offHand')?.children[0] ?? c.sheath?.items.find((it) => it.side === side)?.obj ?? null,
+      back: () => c.rigX?.sockets.get('backWeapon') ?? null,
+      cloth: () => c.heroDress.meshes,
+      scabbards: () => {
+        const out: Object3D[] = [];
+        for (const sc of [c.scabbard, c.hipScab.r, c.hipScab.l]) if (sc) for (const m of sc.children) if (!m.userData.heroWeapon && !m.userData.swordSkin) out.push(m);
+        return out;
+      },
+      changed: () => { if (c.fxReady) { c.fxReady = false; c.enableFx(); } },
+      rehold: () => { const sh = c.sheath; if (sh) { c.unsheatheNow(); c.sheathe(true, sh.grip, sh.all); } },
+    });
+  }
+  /** Kartengröße der Socket-Ausrüstung: Nahaufnahme (Spielfigur, Editor) oder klein (Crew, Mitspieler, Porträts) */
+  setGearDetail(hi: boolean) { this.gearHi = hi; }
+  /** Socket-Ausrüstung zeigen oder ausblenden, ohne das Aussehen zu ändern (Editor: Figur in Unterwäsche) */
+  showGear(on: boolean) { this.socketGear.setHidden(!on, this.look?.extra); }
 
   // ---------- Hero-Figur (4.9.5) ----------
 
   /** Hero-Grundfigur dieser Figur (null nur im alten VRoid-Pfad) */
   private hero: HeroBase | null = null;
   private readonly heroDress = new HeroDress();
+  /** 6.0: trägt ihre Kleidung schon (deren Dateien kommen bei kaltem Zwischenspeicher erst nach der Figur an) */
+  get dressed(): boolean { return !this.hero || this.heroDress.meshes.length > 0; }
   /** Gewartete Ladung: Zähler, damit eine überholte Anfrage nichts mehr anzieht */
   private heroGen = 0;
   /** Gewünschte Animation, solange die Animationen noch nicht geladen sind */
@@ -265,6 +303,7 @@ export class Character {
     const old = this.rig;
     const held = { l: this.bones.handslotl?.children[0] ?? null, r: this.bones.handslotr?.children[0] ?? null };
     held.l?.removeFromParent(); held.r?.removeFromParent();
+    this.socketGear.unmount();
     if (old) { this.mixer?.stopAllAction(); this.mixer?.uncacheRoot(old); this.undress(); disposeRig(old); }
     this.rigX?.sockets.clear();
     this.hero = hb;
@@ -325,17 +364,28 @@ export class Character {
 
   /** Block C1: trägt die Figur einen langen Umhang (Kapitänsumhang)? Dann hängen die Hüftscheiden steil unter der Bahn (`steepUnderCape`) */
   private capeSteep = false;
+  /** 6.0: getragener Umhang der Hero-Figur (lang = die Rückenwaffe liegt verdeckt) */
+  private capeWorn: string | null = null;
+  /** 6.0: lange Waffe auf dem Rücken – liegt je Bild auf Schulterblatt und Hüfte bzw. Rückenteil auf */
+  private backLay: BackLay | null = null;
+  /** letzte Vermessung (gilt nach dem nächsten Wegstecken weiter, solange sich nichts ändert) */
+  private layLast: BackLay | null = null;
 
   /** Aussehen der Hero-Figur: Netze anziehen (sobald geladen), Regler, Größe */
   private applyHeroLook(look: CharacterLook) {
     const gen = ++this.heroGen;
-    const steep = !!heroItem('cape', heroOutfit(look).cape)?.long;
+    const cape = heroOutfit(look).cape, steep = !!heroItem('cape', cape)?.long;
     if (steep !== this.capeSteep) {
       // Umhang gewechselt: Hüftscheiden (samt gesteckter Klingen) neu legen
       this.capeSteep = steep;
       if (this.scabbard) this.fitScabbard();
       this.fitHipScab('r');
       this.fitHipScab('l');
+    }
+    if (cape !== this.capeWorn) {
+      this.capeWorn = cape;
+      const sh = this.sheath;
+      if (sh) { this.unsheatheNow(); this.sheathe(true, sh.grip, sh.all); }
     }
     this.rigX?.setFigure(isFemale(look) ? 'female' : 'male');
     { const rp = rigProfile(look); this.rigX?.setTraits(rp.eyes, rp.brows, rp.mouth); }
@@ -352,6 +402,7 @@ export class Character {
     }
     this.sockets.normalize();
     this.fitCull();
+    this.socketGear.apply(look.extra, heroOutfit(look), isFemale(look));
   }
 
   private dressNow(look: CharacterLook) {
@@ -359,6 +410,7 @@ export class Character {
     const hadFx = this.fxReady;
     if (hadFx) this.dropFx();
     if (!dressHero(this.heroDress, look, this.heroBones, root)) return;
+    this.socketGear.refresh();
     if (hadFx) this.enableFx();
     this.fitCull();
   }
@@ -412,7 +464,7 @@ export class Character {
 
   /** Laterne an die Hüfte hängen (Socket „legs“, Maße in Metern): außen an der Hüfte, etwa in Oberschenkelhöhe */
   private mountLamp() {
-    this.lamp?.removeFromParent();
+    if (this.lamp) { this.lamp.removeFromParent(); freeLamp(this.lamp); }
     this.lamp = null;
     glowHub.removeOwner(this);
     // Anime-Figur: an der linken Hüfte (Socket „hipLeft“ aus dem neuen Rig, gemessen an Gürtel und Mantel); Bausteinfigur: alter Hüft-Socket
@@ -426,6 +478,7 @@ export class Character {
     lamp.visible = !this.lampOff;
     node.add(lamp);
     this.lamp = lamp;
+    this.lampHome.copy(lamp.position); this.lampTurn = lamp.rotation.y; this.lampNode = node; this.hook = null;
     // Lichthof an der Laterne (das Glas hängt etwa 0,25 m unter dem Aufhängepunkt)
     glowHub.add(makeEmitter('lamp', 0, 0, 0, { obj: (lamp.userData.glowAnchor as Object3D | undefined) ?? lamp, oy: lamp.userData.glowAnchor ? 0 : -0.35, size: 0.26, owner: this }));
     Character.lamped.add(this);
@@ -992,9 +1045,14 @@ export class Character {
   private fxU: ToonFxUniforms[] = [];
   private fxMats: Material[] = [];
   private fxReady = false;
+  /** Seltenheits-Saum (`setSeam`): Farbe und Stärke */
+  private readonly seamCol = new Color();
+  private seamK = 0;
   private hitT = 0;
   private hitAmp = 0;
   private tintAmt = 0;
+  /** Farbe des laufenden Randleuchtens (Treffer, Färbung, Aura) */
+  private readonly fxCol = new Color(1, 1, 1);
   private dissolveK = 0;
 
   /**
@@ -1010,6 +1068,8 @@ export class Character {
       if (!m.isMesh || Array.isArray(m.material)) return;
       const src = m.material as Material;
       if ((src as Material & { userData: { outline?: boolean } }).userData?.outline) return;
+      // 6.0: später angehängte Teile (Socket-Ausrüstung) bekommen ihre Kopie nach, vorhandene Kopien bleiben
+      if (this.fxMats.includes(src)) return;
       let v = made.get(src);
       if (!v) {
         const fx = toonFx(src);
@@ -1018,6 +1078,9 @@ export class Character {
         made.set(src, v);
         fx.u.hero.value = this.heroK;
         fx.u.near.value = this.nearK;
+        // auch später angelegte Kopien (nachgeladene Kleidung und Ausrüstung) tragen die laufende Färbung – sonst leuchten nur sie weiß
+        fx.u.hitCol.value.copy(this.fxCol);
+        fx.u.dissolve.value = this.dissolveK;
         this.fxU.push(fx.u);
         this.fxMats.push(v);
       }
@@ -1049,12 +1112,14 @@ export class Character {
     this.fxMats = [];
     this.fxU = [];
     this.fxReady = false;
+    this.socketGear.resetMaterials();
   }
 
   /** Treffer: Ränder leuchten kurz in der Trefferfarbe auf */
   hitFlash(color: ColorRepresentation = 0xffffff, strength = 1) {
     this.enableFx();
-    for (const u of this.fxU) u.hitCol.value.set(color);
+    this.fxCol.set(color);
+    for (const u of this.fxU) u.hitCol.value.copy(this.fxCol);
     this.hitT = 0.16;
     this.hitAmp = strength;
     // sofort sichtbar – auch während des Standbilds, in dem keine Logikschritte laufen
@@ -1064,8 +1129,17 @@ export class Character {
   /** Dauerhafte Färbung (z. B. eingefroren); 0 = aus */
   setTint(color: ColorRepresentation, amount: number) {
     if (amount > 0) this.enableFx();
-    if (amount > 0) for (const u of this.fxU) u.hitCol.value.set(color);
+    if (amount > 0) { this.fxCol.set(color); for (const u of this.fxU) u.hitCol.value.copy(this.fxCol); }
     this.tintAmt = amount;
+  }
+
+  /**
+   * Seltenheits-Saum der Offiziere (6.0): nur ein gut 1 cm schmaler Streifen an der äußersten Kante von Kleidung und Ausrüstung, Gesicht, Haut und Haar
+   * bleiben unverfälscht. Läuft über dieselben Uniforms wie die Färbung (negatives `hit`), Treffer und `setTint` haben Vorrang; 0 = aus.
+   */
+  setSeam(color: ColorRepresentation, amount: number) {
+    if (amount > 0) { this.enableFx(); this.seamCol.set(color); }
+    this.seamK = amount;
   }
 
   /** Nur die Stärke der Färbung ändern (Puls einer Aura): ohne die Farbe neu zu lesen */
@@ -1096,7 +1170,12 @@ export class Character {
     if (this.fxReady) {
       this.hitT = Math.max(0, this.hitT - dt);
       const v = Math.max(this.tintAmt, this.hitAmp * (this.hitT / 0.16));
-      for (const u of this.fxU) u.hit.value = v;
+      // ohne Treffer und Färbung zeigt sich der Seltenheits-Saum (negativer Wert), sonst gilt die Farbe von Treffer/Färbung
+      const seam = this.seamK > 0 && v <= 0;
+      for (const u of this.fxU) {
+        u.hit.value = seam ? -this.seamK : v;
+        if (this.seamK > 0) u.hitCol.value.copy(seam ? this.seamCol : this.fxCol);
+      }
     }
     const rx = this.rigX;
     // Clip-Stand des letzten Schritts zurück (alles vom Rig Gesetzte fällt weg), Mischer, Clip-Stand sichern
@@ -1148,6 +1227,9 @@ export class Character {
       // 4.9.5b: Lidschlag (aus dem Mimik-Mischpult) und ruhige Blicksprünge der gemalten Hero-Augen
       if (this.hero && this.heroDress.meshes.length) this.heroDress.face.update(dt, rx.face.weights[EYE_CLOSE_CH]);
     }
+    if (this.heroDress.cloth.length) this.stepCloth(dt);
+    this.socketGear.update();
+    if (this.sheath) this.stepBackLay(dt);
     this.syncCull();
     this.stepSabreAnim(dt);
     if (this.lamp) {
@@ -1156,8 +1238,25 @@ export class Character {
       const w = this.currentName in WALK_NATURAL ? 1 : this.currentName === 'Running_A' || this.currentName === 'Running_B' ? 1.8 : 0.35;
       this.lamp.rotation.z = Math.sin(lt * 2.6) * 0.07 * w;
       this.lamp.rotation.x = Math.sin(lt * 3.1 + 1) * 0.06 * w;
+      if (this.hero && this.lamp.visible) this.hookLamp(dt);
     }
   }
+
+  /** 6.0: Rock und Umhang weichen Beinen und Armen aus (Stoffgitter, nach dem Rig) */
+  private stepCloth(dt: number) {
+    const run = this.currentName in WALK_NATURAL || (this.mcCur && MOCAP_LOCO.has(mcName(this.mcCur))) ? this.locoMps : 0;
+    const dist = CharacterRig.viewerOn ? CharacterRig.viewer.distanceTo(this.holder.position) : 0;
+    for (const c of this.heroDress.cloth) c.update(dt, run, CharacterRig.wind.x, CharacterRig.wind.z, dist);
+  }
+
+  private stepBackLay(dt: number) {
+    const l = this.backLay, sh = this.sheath!;
+    if (l && l.worn === this.heroDress.meshes) { l.update(dt); return; }
+    // umgezogen (oder beim Wegstecken noch nicht angezogen): Waffe neu legen
+    if ((l || this.layWant) && this.heroDress.meshes.length) { this.unsheatheNow(); this.sheathe(true, sh.grip, sh.all); }
+  }
+  /** Die Waffe wartet auf die Kleidung, um sich aufzulegen */
+  private layWant = false;
 
   /** Augen-Leuchten (Sturm-Erwachen, Ultimates): die Iris strahlt in der Leuchtfarbe und blüht im Bloom */
   private eyeGlow(k: number) {
@@ -1272,6 +1371,7 @@ export class Character {
     // Vorige Waffe freigeben (Modelle aus Blender sind geteilt und bleiben, Säbel und Schilde aus Formen werden frei)
     for (const c of [...slot.children]) { slot.remove(c); if (c !== obj) disposeObject(c); }
     if (obj) { slot.add(obj); this.stylize(obj); if (obj.userData.remake) obj.userData.remakeGrip = grip; }
+    this.socketGear.heldChanged();
     // 4.9.5b: Fäuste (Cestus, Schlagring) ballen die Hand, das Buch liegt in der offenen Hand (`userData.handPose`)
     this.rigX?.setHandTune(side, obj ? weaponTune(obj.userData.heroWeapon as string | undefined)?.fingers?.[side] ?? null : null);
     this.rigX?.setHand(side, obj ? (obj.userData.handPose as HandPoseId | undefined) ?? 'griff' : grip >= 0.95 ? 'faust' : grip >= 0.6 ? 'steuer' : 'offen');
@@ -1282,6 +1382,7 @@ export class Character {
     // 4.9.5b: eigene Hüftscheiden der Meshy-Klingen (Langschwert, Doppelklinge), danach die Laterne auf die freie Hüfte
     this.fitHipScab(side);
     this.placeLamp();
+    this.socketGear.scabbardsChanged();
     if (sh) this.sheathe(true, sh.grip, sh.all);
   }
 
@@ -1333,7 +1434,8 @@ export class Character {
     // Laterne und Kette den Säbelkorb, das Handgelenk bzw. die Doppelklingen-Scheide; bei zwei Scheiden ganz nach hinten
     // 4.9.8b-Polish: ein Zweihänder holt die linke Hand an den Griff vor die Brust – die Laterne links vorn lag im Weg von Unterarm und Hand
     // (Bild 4): wie bei einer Waffe in der linken Hand nach hinten
-    const handBusy = left ? !!l || typeof r?.userData.twoHand === 'number' : !!r;
+    // 6.0: steckt der Zweihänder auf dem Rücken, hängt die Laterne wieder seitlich (hinten lag sie in der Klingenspitze)
+    const handBusy = left ? !!l || (typeof r?.userData.twoHand === 'number' && !this.sheath) : !!r;
     const back = leftBusy && rightBusy ? LAMP_BACK.both : handBusy ? LAMP_BACK.hand : 0;
     // die Halterung schaut mit dem Rücken zum Körper: beim Seitenwechsel mitdrehen
     // Block B: ohne Waffe an der Seite hängt die Laterne 3,5 cm weiter außen (das Glas streifte sonst den Oberschenkel)
@@ -1342,7 +1444,44 @@ export class Character {
     // Fit-Studio: Verschiebung der Laterne zur getragenen Waffe (rechte Hand zuerst)
     const lt = weaponTune((r?.userData.heroWeapon ?? l?.userData.heroWeapon) as string | undefined)?.lamp;
     if (lt) this.lamp.position.x += lt[0], this.lamp.position.y += lt[1], this.lamp.position.z += lt[2];
+    if (this.hook && this.lampNode === node && this.lampTurn === this.lamp.rotation.y && this.lampHome.equals(this.lamp.position)) return;
+    this.lampHome.copy(this.lamp.position);
+    this.lampTurn = this.lamp.rotation.y;
+    this.lampNode = node ?? null;
+    this.hook = null;
   }
+
+  /** Platz der Laterne ohne Haken (Socket-Raum) und Drehung ihrer Halterung */
+  private readonly lampHome = new Vector3();
+  private lampTurn = 0;
+  private lampYaw = 0;
+  private lampNode: Object3D | null = null;
+  private hook: HipHook | null = null;
+  /** 6.0: der Haken-Arm der Laterne greift bis auf die Kleidung (vorher hing die Halterung bis 8 cm neben der Hüfte), die Laterne wandert mit dem Stoff */
+  private hookLamp(dt: number) {
+    const lamp = this.lamp!, worn = this.heroDress.meshes, hips = this.heroBones.get('J_Bip_C_Hips');
+    if (!lamp.parent || !hips || !worn.length) return;
+    if (this.hook?.worn !== worn) {
+      const s = lamp.scale.x, side = Math.cos(this.lampTurn);
+      // Achse der Laterne: LAMP_ARM neben dem Befestigungspunkt, nach außen
+      const x = this.lampHome.x - side * LAMP_ARM * s, z = this.lampHome.z;
+      this.lampEye.set(x, this.lampHome.y - 0.0325 * s, z);
+      const h = this.hook = new HipHook(worn, lamp.parent, hips, x, this.lampHome.y - 0.02 * s, z);
+      if (h.dist < Infinity) {
+        setLampReach(lamp, h.dist / s - LAMP_BACK_X + 0.002);
+        const dx = (h.at.x - x) / h.dist, dz = (h.at.z - z) / h.dist;
+        this.lampYaw = Math.atan2(-dz, dx);
+        this.lampAt.set(x + dx * LAMP_ARM * s, this.lampHome.y, z + dz * LAMP_ARM * s);
+      } else { setLampReach(lamp, 0); this.lampYaw = this.lampTurn; this.lampAt.copy(this.lampHome); }
+    }
+    this.hook.update(this.lampEye, dt);
+    lamp.rotation.y = this.lampYaw;
+    lamp.position.copy(this.lampAt).add(this.hook.move);
+    setLampLean(lamp, this.hook.lean);
+  }
+  private readonly lampAt = new Vector3();
+  /** Öse des Haken-Arms, an der die Kette hängt (Raum des Sockets) */
+  private readonly lampEye = new Vector3();
 
   /** 4.9.5b: eine Meshy-Waffe ist geladen – Platzhalter in den Händen (auch weggesteckte) gegen die echte Waffe tauschen */
   refitHeroWeapons() {
@@ -1578,7 +1717,8 @@ export class Character {
     // 4.93B-1: der Säbel steckt in der Hüftscheide – ein Parierdolch daneben liegt dann allein (nicht gekreuzt) auf dem Rücken
     const hip = this.sabre && !!this.scabbard;
     const double = blade(held.r) && blade(held.l) && !hip;
-    const covered = !!this.rigX?.cloth?.isOn('cape');
+    // Unter einem langen Umhang liegt die Rückenwaffe verdeckt (6.0: gilt wieder – bei den Hero-Figuren ist der Umhang ein Kleidungsstück, keine Kettengruppe)
+    const covered = this.capeSteep || !!this.rigX?.cloth?.isOn('cape');
     const clear = this.sheathClear();
     const items: NonNullable<Character['sheath']>['items'] = [];
     this.dropTrails();
@@ -1618,20 +1758,20 @@ export class Character {
         o.scale.setScalar(hk);
         holsterTune(o, holsterT);
         o.visible = !covered;
+        if (o.visible && !double && (o.userData.bladeLen as number) * hk >= SHEATH.longFrom) this.layBack(o, back, 1);
       } else if (back && carry) {
         // Stab: Kopf über der rechten Schulter, Mitte des Stabs zwischen den Schulterblättern
         const top = ((o.userData.carryTop as number | undefined) ?? 0.8) * hk, bot = ((o.userData.carryBot as number | undefined) ?? -0.4) * hk;
-        const c = (top + bot) / 2, t = STAFF_BACK.tilt;
+        const c = (top + bot) / 2, slim = !!o.userData.carrySlim, t = slim ? STAFF_BACK.slim : STAFF_BACK.tilt;
         back.add(o);
         o.quaternion.setFromAxisAngle(_zAxis, t);
-        // 3B-Abschluss: über langem Haar (Frau) liegt der Stab weiter vom Rücken – der Orb des Schwarzloch-Zepters saß sonst im Haar
-        const hairOff = this.look && isFemale(this.look) ? STAFF_BACK.hair : 0;
-        // Block B: kurzes Zepter (Schwarzloch): der Orb liegt auf Schulterhöhe – beim Mann (ohne Haar-Abstand) drückte er in den Rücken
-        const orbOff = !hairOff && (o.userData.carryLen as number) < 1 ? STAFF_BACK.orb : 0;
-        o.position.set(Math.sin(t) * c, STAFF_BACK.y - Math.cos(t) * c, -clear - STAFF_BACK.off - hairOff - orbOff);
+        // 6.0: die Auflage (`layBack`) misst Haar, Kleidung, Rückenteil und die Dicke des Stabs samt Orb – die festen Abstände für langes Haar
+        // und Orb (Frau: bis 15 cm Luft) entfallen
+        o.position.set(Math.sin(t) * c, STAFF_BACK.y - Math.cos(t) * c, -clear - STAFF_BACK.off);
         o.scale.setScalar(hk);
         holsterTune(o, holsterT);
         o.visible = !covered;
+        if (o.visible) this.layBack(o, back, -1);
       } else if (hipR && flat) {
         // Buch flach an der rechten Hüfte: Lage des Rohmodells (ohne die Hand-Lage `heroFit`, Größe wie in der Hand) über BOOK_HIP
         const fit = o.getObjectByName('heroFit');
@@ -1651,6 +1791,7 @@ export class Character {
       } else o.visible = false;
     }
     this.sheath = { grip, all, items };
+    if (typeof held.r?.userData.twoHand === 'number') this.placeLamp();
     for (const side of ['r', 'l'] as const) {
       const still = slots[side]?.children[0];
       this.rigX?.setHandTune(side, still && still.visible ? weaponTune(still.userData.heroWeapon as string | undefined)?.fingers?.[side] ?? null : null);
@@ -1658,9 +1799,20 @@ export class Character {
     }
   }
 
+  /** 6.0: lange Waffe auf dem Rücken auflegen (`down` = Seite der Waffe, die nach unten zeigt); nach dem Umziehen neu vermessen (`update`) */
+  private layBack(o: Object3D, sock: Object3D, down: 1 | -1) {
+    const chest = this.heroBones.get('J_Bip_C_UpperChest');
+    this.layWant = !this.heroDress.meshes.length;
+    if (!this.hero || !chest || this.layWant) { this.backLay = null; return; }
+    // gleiche Waffe, Kleidung und Statur: die letzte Vermessung gilt weiter (Wegstecken nach jedem Kampf kostet dann nichts)
+    const meshes = this.heroDress.meshes, back = this.socketGear.backMeshes(), key = layKey(o, meshes, back), old = this.layLast;
+    this.backLay = this.layLast = old && old.key === key && old.worn === meshes ? old.again() : new BackLay(o, sock, chest, meshes, back, down, key);
+  }
+
   /** Weggesteckte Waffen sofort zurück in ihre Halterungen (Lage wie vorher) */
   private unsheatheNow() {
     const sh = this.sheath;
+    this.backLay = null; this.layWant = false;
     if (!sh) return;
     this.sheath = null;
     for (const it of sh.items) {
@@ -1673,17 +1825,19 @@ export class Character {
       it.obj.visible = it.visible;
       this.rigX?.setHandTune(it.side, it.visible ? weaponTune(it.obj.userData.heroWeapon as string | undefined)?.fingers?.[it.side] ?? null : null);
       this.rigX?.setHand(it.side, (it.obj.userData.handPose as HandPoseId | undefined) ?? 'griff');
+      if (typeof it.obj.userData.twoHand === 'number') this.placeLamp();
     }
   }
 
   /** Abstand der Rückenwaffe zum Rücken: äußerste getragene Schicht am Oberkörper */
   private sheathClear() {
-    return SHEATH.clear.haut;
+    return SHEATH.clear.haut + this.socketGear.backOut;
   }
 
   /** Figur entfernen und alles freigeben, was nur ihr gehört (Kleidung, Hut, Waffen, Skelett-Daten) */
   dispose() {
     this.disposed = true;
+    this.socketGear.dispose();
     Character.moving.delete(this);
     Character.all.delete(this);
     // weggesteckte Waffen hängen am Rücken-Socket bzw. in der Hüftscheide: zurück in die Hände, damit sie mit der Figur freigegeben werden
@@ -1694,7 +1848,7 @@ export class Character {
     this.rigX?.sockets.clear();
     Character.lamped.delete(this);
     unregisterCulled(this.holder);
-    this.lamp?.removeFromParent();
+    if (this.lamp) { this.lamp.removeFromParent(); freeLamp(this.lamp); }
     this.lamp = null;
     this.dropTrails();
     // Effekt-Kopien gehören nur dieser Figur (hängen sie gerade nicht an einem Netz, hier freigeben)
@@ -1708,6 +1862,21 @@ export class Character {
     this.heroDress.face.dispose();
     disposeRig(this.holder);
   }
+}
+
+/** 6.0: Ruhelage eines Knochens der Vorlage (Welt-Drehung, Meter je Knochen-Einheit) – je Grundfigur einmal gerechnet */
+const restCache = new WeakMap<HeroBase, Map<string, { q: Quaternion; unit: number } | null>>();
+function gearRest(hb: HeroBase | null, bone: string): { q: Quaternion; unit: number } | null {
+  if (!hb) return null;
+  let m = restCache.get(hb);
+  if (!m) restCache.set(hb, m = new Map());
+  let r = m.get(bone);
+  if (r === undefined) {
+    const q = hb.restQuat(bone), b = hb.template.getObjectByName(bone);
+    r = q && b ? { q, unit: 1 / Math.max(1e-4, b.getWorldScale(new V3()).x) } : null;
+    m.set(bone, r);
+  }
+  return r;
 }
 
 const _zAxis = new V3(0, 0, 1), _yAxis = new V3(0, 1, 0), _xAxis = new V3(1, 0, 0);
@@ -1765,7 +1934,7 @@ function steepUnderCape(sc: Object3D, female: boolean) {
   sc.quaternion.premultiply(_capeQ.setFromUnitVectors(_capeD, _capeN));
 }
 /** 4.9.5b: Stab auf dem Rücken (Socket `backWeapon`): Neigung aus der Senkrechten (Kopf zur rechten Schulter), Höhe der Stabmitte, Abstand */
-const STAFF_BACK = { tilt: 0.42, y: -0.06, off: 0.035, hair: 0.075, orb: 0.035 };
+const STAFF_BACK = { tilt: 0.42, y: -0.06, off: 0.035, slim: 0.24 };
 /** 3B-Abschluss: Hüft-Laterne hinter der Hand bzw. hinter zwei Scheiden (Socket-Raum: z nach hinten negativ, out < 0 = etwas zur Wirbelsäule hin) */
 const LAMP_BACK = { hand: -0.15, both: -0.17, out: -0.03, side: 0.035 };
 /** 4.9.5b: Buch an der rechten Hüfte (Socket `hipRight`, Raum des Rohmodells: Buchdeckel flach am Oberschenkel) */

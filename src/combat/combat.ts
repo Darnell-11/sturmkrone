@@ -1,24 +1,16 @@
 import { canHarm } from './targetLock';
 import { CombatModeGate } from './combatModes';
-import { InstancedFxPool } from '../render/instancedFxPool';
-import { whiteTex } from './fx';
-import { singlePass } from '../render/shaderPool';
+import { battleFx } from '../vfx/battleFx';
+import { boltTrail, flyingBlade, palOfHex } from '../vfx/elementVfx';
+import { groundSigns, type GroundSign } from '../vfx/groundSigns';
 import type { SmokeSystem } from '../world/smoke';
 import { audio } from '../audio/audio';
 import type { AllyTarget } from './allyTarget';
 import {
-  AdditiveBlending,
-  BufferAttribute,
-  BufferGeometry,
   Color,
-  DoubleSide,
-  Quaternion,
   CylinderGeometry,
   Group,
   Mesh,
-  MeshBasicMaterial,
-  RingGeometry,
-  SphereGeometry,
   Vector3,
   type Camera,
   type Scene,
@@ -32,8 +24,8 @@ import type { Faction } from '../core/save/types';
 import type { FactionId } from '../data/factions';
 import type { CharacterAssets } from '../entities/character/assets';
 import { Enemy, type EnemyWorld, type HitInfo } from '../entities/enemy';
-import { addOutlines } from '../render/outline';
 import { toon } from '../render/toon';
+import { buildTrainingDummy } from '../world/trainingDummy';
 import type { BossView, CombatOverlay } from '../ui/combatOverlay';
 import type { DeckGround, Ground, WalkIsland } from '../world/islandGround';
 import type { CombatFx } from './fx';
@@ -45,7 +37,6 @@ import { attackVolume, Hurtbox, LogicFrame, OBB, weaponSegments, ZONE_MULT, type
 import type { Character } from '../entities/character/character';
 import type { TroopSquad } from '../entities/troops/squad';
 import type { EntityId } from '../sim/entityId';
-import { sharedGeo } from '../render/geoCache';
 import { clamp01 } from '../core/mathUtil';
 import type { ActionTarget, HitContext } from './actionCombatEngine';
 import { ACTION_TUNING, POSTURE, type ActionHit, type ActionMove } from '../data/actionStyles';
@@ -85,38 +76,13 @@ const HB_TARGET = new Hurtbox();
 const HIT_P = new Vector3();
 const SEG_A = new Vector3(), SEG_B = new Vector3(), SEG_D = new Vector3();
 
-// 4.93A-Fix: Geschoss-Darstellung ohne Speicheranforderung je Schuss oder Bild
-const PROJ_CAP = 64;
-const PROJ_Q = new Quaternion();
-const PROJ_ID = new Quaternion();
-const PROJ_UP = new Vector3(0, 1, 0);
+// Geschosse ohne Speicheranforderung je Schuss oder Bild; seit 6.0 reine Effekte (`boltTrail`, `flyingBlade`) statt Kugel, Hof und Ring-Ausschnitt
 const PROJ_AT = new Vector3();
 const PROJ_TONE = new Color();
 const PROJ_WHITE = new Color(1, 1, 1);
 type PuffOpts = NonNullable<Parameters<SmokeSystem['puff']>[3]>;
 /** wiederverwendete Rauch-Optionen (der Rauch-Pool kopiert die Werte sofort) */
 const PUFF_O: PuffOpts = { size: 1, grow: 1, life: 1 };
-let PROJ_MAT: MeshBasicMaterial | null = null;
-/** Material der Geschosse: dasselbe Programm wie die Kampfeffekte (weiße Textur × Eckpunktfarbe × Instanzfarbe, additiv, ein Durchgang) */
-function projMaterial(): MeshBasicMaterial {
-  PROJ_MAT ??= singlePass(markShared(new MeshBasicMaterial({ map: whiteTex(), vertexColors: true, side: DoubleSide, fog: false, transparent: true, depthWrite: false, blending: AdditiveBlending })));
-  return PROJ_MAT;
-}
-const PROJ_GEO: Partial<Record<'kern' | 'hof' | 'sichel', BufferGeometry>> = {};
-/** Einheits-Netze der Geschosse (ohne Normalen, Eckpunktfarbe 1): Kern und Hof als Kugel (Radius 1), Mondsichel als liegender Ring-Ausschnitt */
-function projGeo(kind: 'kern' | 'hof' | 'sichel'): BufferGeometry {
-  const hit = PROJ_GEO[kind];
-  if (hit) return hit;
-  const src = kind === 'sichel' ? new RingGeometry(0.7, 1.15, 24, 1, -1.1, 2.2).rotateX(-Math.PI / 2) : new SphereGeometry(1, 12, 8);
-  const g = new BufferGeometry();
-  g.setAttribute('position', src.getAttribute('position'));
-  g.setAttribute('uv', src.getAttribute('uv'));
-  g.setAttribute('color', new BufferAttribute(new Float32Array(src.getAttribute('position').count * 3).fill(1), 3));
-  if (src.index) g.setIndex(src.index);
-  g.computeBoundingSphere();
-  PROJ_GEO[kind] = markShared(g);
-  return PROJ_GEO[kind]!;
-}
 /** Teststrecken je Schlag: je Klinge/Glied die echte Strecke und ihr Schwertwind */
 const MAX_SEGS = 8;
 const PL_FRAME = new LogicFrame();
@@ -130,14 +96,6 @@ const ENT = { x: 0, y: 0, z: 0, radius: 0.35 };
 type Spot = { x: number; y: number; z: number; radius: number };
 /** Wie stark ein Hieb die Formation eines Verbands trifft (er trifft viele Köpfe auf einmal) */
 const MASS_CLEAVE = 2.4;
-/** Aura-Ringe der Hauptmänner: ein Ring je Aura, geteilte Netze */
-const AURA_MATS = new Map<string, MeshBasicMaterial>();
-function auraMat(id: string, color: string): MeshBasicMaterial {
-  let m = AURA_MATS.get(id);
-  if (!m) { m = markShared(new MeshBasicMaterial({ color: new Color(color).multiplyScalar(2.2), transparent: true, opacity: 0.55, blending: AdditiveBlending, depthWrite: false, side: 2, fog: false })); AURA_MATS.set(id, m); }
-  return m;
-}
-
 export interface CombatHooks {
   heal(n: number): void;
   hitstop(seconds: number, scale?: number): void;
@@ -161,7 +119,7 @@ export interface CombatHooks {
  * Geschoss (4.93A-Fix: Einträge aus einem Vorrat, gezeichnet über Instanz-Netze – kein Netz, keine Geometrie, kein Material je Schuss).
  * `pos` = Lage, `col` = Farbe, `crescent` = Mondsichel statt Kugel mit Hof.
  */
-interface Projectile { pos: Vector3; vel: Vector3; yaw: number; crescent: boolean; col: Color; life: number; radius: number; dmg: number; knock: number; team: 'player' | 'enemy'; from: Enemy | null; pierce: boolean; hit: Set<object>; color: string; poise: number; trail: number }
+interface Projectile { pos: Vector3; vel: Vector3; crescent: boolean; draw: number; col: Color; life: number; radius: number; dmg: number; knock: number; team: 'player' | 'enemy'; from: Enemy | null; pierce: boolean; hit: Set<object>; color: string; poise: number; trail: number }
 interface Aoe { x: number; z: number; y: number; r: number; t: number; dmg: number; knock: number; from: Enemy }
 interface Coin { mesh: Mesh; x: number; y: number; z: number; vy: number; vx: number; vz: number; value: number; t: number }
 
@@ -185,20 +143,11 @@ class Dummy {
   wobble = 0;
   readonly radius = 0.5;
   readonly hurt = new Hurtbox();
-  constructor(readonly x: number, readonly z: number, y: number) {
-    const post = new Mesh(new CylinderGeometry(0.08, 0.1, 1.9, 8), toon(0x8a5a2b));
-    post.position.y = 0.95;
-    const sack = new Mesh(new CylinderGeometry(0.32, 0.36, 0.9, 12), toon(0xd9b98a));
-    sack.position.y = 1.2;
-    const head = new Mesh(new SphereGeometry(0.24, 12, 10), toon(0xd9b98a));
-    head.position.y = 1.85;
-    const arm = new Mesh(new CylinderGeometry(0.06, 0.06, 1.2, 6), toon(0x8a5a2b));
-    arm.rotation.z = Math.PI / 2;
-    arm.position.y = 1.45;
-    this.group.add(post, sack, head, arm);
-    addOutlines(this.group);
+  constructor(readonly x: number, readonly z: number, y: number, yaw = 0) {
+    // 6.0: Strohsack am Kreuzpfahl (world/trainingDummy.ts), jede Puppe leicht anders gedreht
+    this.group.add(buildTrainingDummy());
     this.group.position.set(x, y, z);
-    this.group.traverse((o) => { o.castShadow = true; });
+    this.group.rotation.y = yaw + Math.sin(x * 3.7 + z * 1.9) * 0.3;
     // Trefferzonen: Kopf (Kugel), Sack (Rumpf), Pfahl (Beine)
     this.hurt.head.setUpright(x, y + 1.85, z, 0, 0.26, 0.25, 0.26);
     this.hurt.torso.setUpright(x, y + 1.2, z, 0, 0.38, 0.47, 0.38);
@@ -240,7 +189,7 @@ export class CombatSystem implements EnemyWorld {
     return !!e && !!t && Math.hypot(t.x - e.x, t.z - e.z) < 70;
   };
   private tauntAt = new Map<EntityId, number>();
-  private auraFx = new Map<Enemy, Mesh>();
+  private auraFx = new Map<Enemy, GroundSign>();
   /** Neue Gegner vorwärmen (Shader übersetzen, bevor die Kamera sie zeigt): setzt die Welt */
   onSpawn: ((o: Object3D) => void) | null = null;
   /** Basis-Angriffswert des Spielers */
@@ -348,22 +297,13 @@ export class CombatSystem implements EnemyWorld {
     this.zones = new ZoneSystem(scene);
     this.loot = new LootSystem(scene, fx);
     this.loot.onPickup = (d) => hooks.loot(d);
-    // 4.93A-Fix: Geschosse als Instanz-Netze (Kern, Hof, Mondsichel) mit dem Material der Kampfeffekte – ein Zeichenaufruf je Art
-    const add = projMaterial();
-    this.projCore = new InstancedFxPool(projGeo('kern'), add, PROJ_CAP, 'fx-proj-kern', 8);
-    this.projHalo = new InstancedFxPool(projGeo('hof'), add, PROJ_CAP, 'fx-proj-hof', 8);
-    this.projCres = new InstancedFxPool(projGeo('sichel'), add, PROJ_CAP, 'fx-proj-sichel', 8);
-    scene.add(this.projCore.mesh, this.projHalo.mesh, this.projCres.mesh);
   }
 
   /** 4.93A-Fix: Torwächter der Kampfmodi (Gesetz 3) – setzt die Welt je Bild */
   readonly modeGate = new CombatModeGate();
 
-  /** Vorrat freier Geschoss-Einträge und die drei Instanz-Netze */
+  /** Vorrat freier Geschoss-Einträge */
   private readonly projFree: Projectile[] = [];
-  private readonly projCore: InstancedFxPool;
-  private readonly projHalo: InstancedFxPool;
-  private readonly projCres: InstancedFxPool;
 
   // ---------- EnemyWorld ----------
 
@@ -433,7 +373,7 @@ export class CombatSystem implements EnemyWorld {
     this.hooks.hitstop(0.2, 0.1);
     this.overlay.impactFrame();
     this.overlay.showCutin(phase >= 3 ? 'Letzter Atem!' : 'Der Zorn erwacht!', '#FF3A2A');
-    if (e.def.phases !== 2) this.overlay.showBanner(e.name ?? e.def.label, phase >= 3 ? 'Phase 3 – er gibt nichts mehr auf' : 'Phase 2 – neue Angriffe');
+    if (e.def.raid !== 'boss') this.overlay.showBanner(e.name ?? e.def.label, phase >= 3 ? 'Phase 3 – er gibt nichts mehr auf' : 'Phase 2 – neue Angriffe');
   }
 
   /** Haltebalken des Bosses leer: Break (er taumelt, +50 % Schaden) */
@@ -478,7 +418,7 @@ export class CombatSystem implements EnemyWorld {
     const tg = this.targetSpot(e);
     if (atk.mech) this.mechTelegraph(e, atk.mech);
     if (atk.zones && tg) {
-      const phaseK = e.def.boss && e.phase >= 3 ? 0.7 : 1;
+      const phaseK = e.def.boss && e.tempo >= 3 ? 0.7 : 1;
       const dmg = e.strength * atk.dmg * 1.3;
       const list = this.victims(e);
       for (const zs of atk.zones) this.spawnZones(e, atk, zs, tg, list, phaseK, dmg);
@@ -930,6 +870,8 @@ export class CombatSystem implements EnemyWorld {
     const mult = dmgMult * c.bonus * c.formK * Math.pow(0.7, c.chained) * (crit ? critK : 1) * (c.finisher ? POSTURE.finisherDmg : 1) * (0.92 + Math.random() * 0.16);
     const color = m.color || st.color;
     const heavy = h.fx === 'heavy' || h.poise >= 30;
+    // 6.0: Faji- und Elementar-Schaden trägt eine eigene Zahlenfarbe (Türkis)
+    const numElem = st.faji || (!!h.vfx && h.vfx !== 'klinge' && h.vfx !== st.element);
     // 4.93A: Klassen der Kino-Endgame-Regie (Faustkämpfer, Regie-Aktionen) zeigen ihre Treffer nur über die Effekt-Schmiede (`vfxHit`) und die
     // Regie – der generische Treffer-Blitz, die weiße Bodenwelle, Risse und der Einheits-Impact-Frame laufen für sie nicht mehr mit
     const kino = isKinoStyle(st.id) || isDirectorAction(m.id);
@@ -943,7 +885,7 @@ export class CombatSystem implements EnemyWorld {
       HIT_P.set(obj.x - c.dirX * 0.3, obj.group.position.y + 1.4, obj.z - c.dirZ * 0.3);
       if (!kino) this.fx.hit(HIT_P, h.fx, color, crit || heavy);
       this.vfxHit?.(HIT_P.x, HIT_P.y, HIT_P.z, c.dirX, c.dirZ, color, h.vfx || st.element, heavy, crit, 0);
-      this.overlay.number(HIT_P, dmg, crit ? 'crit' : 'hit');
+      this.overlay.number(HIT_P, dmg, crit ? 'crit' : numElem ? 'elem' : 'hit');
       this.overlay.addCombo();
       this.hooks.impact(c.dirX, c.dirZ, crit || heavy ? 1 : 0.6);
       this.hooks.hitstop(d.hitstop);
@@ -958,7 +900,7 @@ export class CombatSystem implements EnemyWorld {
       HIT_P.set(obj.x - c.dirX * 0.3, obj.y + 1.3, obj.z - c.dirZ * 0.3);
       if (!kino) this.fx.hit(HIT_P, h.fx, color, crit || heavy);
       this.vfxHit?.(HIT_P.x, HIT_P.y, HIT_P.z, c.dirX, c.dirZ, color, h.vfx || st.element, heavy, crit, 0);
-      this.overlay.number(HIT_P, shown, crit ? 'crit' : 'hit');
+      this.overlay.number(HIT_P, shown, crit ? 'crit' : numElem ? 'elem' : 'hit');
       this.overlay.addCombo();
       this.hooks.impact(c.dirX, c.dirZ, crit || heavy ? 0.9 : 0.55);
       this.hooks.hitstop(h.hitstop * 0.6);
@@ -977,7 +919,7 @@ export class CombatSystem implements EnemyWorld {
       if (!kino) this.fx.hit(HIT_P, h.fx, color, crit || heavy);
       this.vfxHit?.(HIT_P.x, HIT_P.y, HIT_P.z, c.dirX, c.dirZ, color, h.vfx || st.element, heavy, crit, h.launch);
       HIT_P.y += 0.5;
-      this.overlay.number(HIT_P, q.heads < before ? `${dmg} (−${before - q.heads})` : dmg, crit ? 'crit' : 'hit');
+      this.overlay.number(HIT_P, q.heads < before ? `${dmg} (−${before - q.heads})` : dmg, crit ? 'crit' : numElem ? 'elem' : 'hit');
       this.overlay.addCombo();
       this.hooks.impact(c.dirX, c.dirZ, 0.7);
       this.hooks.hitstop(h.hitstop * 0.5);
@@ -1009,7 +951,9 @@ export class CombatSystem implements EnemyWorld {
     }
     if (c.ultimate) this.ultLedger.record(hpBefore - e.hp);
     this.mocapCap = mocap;
+    this.numElem = numElem;
     this.enemyFeedback(e, res, dmg, crit, false, heavy, d, c.dirX, c.dirZ, color, undefined, kino);
+    this.numElem = false;
     this.mocapCap = false;
     if (h.status && res !== 'blocked' && res !== 'kill') this.actionStatus(e, h, c, dmg);
     if (c.finisher && res !== 'blocked') {
@@ -1177,6 +1121,9 @@ export class CombatSystem implements EnemyWorld {
     this.enemyFeedback(e, res, dmg, crit, head, heavy, def, dirX, dirZ, color, at);
   }
 
+  /** der laufende Treffer trägt Elementar-Schaden (Farbe der Zahl) */
+  private numElem = false;
+
   /** Rückmeldung eines Treffers auf einen Gegner: Funken, Zahl, Wucht je Stil, Spuren am Boden, Kamera und Trefferpause */
   private enemyFeedback(e: Enemy, res: 'hit' | 'blocked' | 'stagger' | 'kill', dmg: number, crit: boolean, head: boolean, heavy: boolean, def: AttackDef, dirX: number, dirZ: number, color: string, at?: Vector3, kino = false) {
     const pos = e.head.setY(e.y + 1.3 * e.def.scale);
@@ -1189,7 +1136,7 @@ export class CombatSystem implements EnemyWorld {
       return;
     }
     if (!kino) this.fx.hit(contact, def.fx, color, crit || heavy || res === 'kill');
-    this.overlay.number(pos, dmg, crit || head ? 'crit' : 'hit');
+    this.overlay.number(pos, dmg, crit || head ? 'crit' : this.numElem ? 'elem' : 'hit');
     // Wucht je Stil: Faustschläge drücken eine kleine Welle über den Boden, schwere Hiebe schlagen Funken
     // 4.93A: nicht für die Kino-Endgame-Regie (kein weißer Ring, keine Einheits-Risse, kein Einheits-Impact-Frame)
     if (kino) {
@@ -1281,7 +1228,8 @@ export class CombatSystem implements EnemyWorld {
     } else {
       fx.shockwave(at, s.size * 1.1, z.propKind === 'rune' ? '#B06AFF' : z.propKind === 'kette' ? '#7FA8D8' : '#FF9A6A');
       fx.crack(at, s.size * 0.9);
-      if (z.propKind === 'fass' || z.propKind === 'granate') this.smoke?.puff(z.x, z.y + 0.6, z.z, { n: 4, size: 1.2, grow: 4, life: 1.6, tone: 0.3, spread: 1.6, rise: 1.2, alpha: 0.6, wind: 0.3 });
+      if (z.propKind === 'fass' || z.propKind === 'granate') battleFx().landHit(z.x, z.y, z.z, 1.2, 0.9);
+      else if (z.propKind === 'signal') battleFx().landHit(z.x, z.y, z.z, 1.6, 0.9);
     }
     this.hooks.shake(0.5);
     if (!z.from.alive || z.dmg <= 0) return;
@@ -1311,31 +1259,21 @@ export class CombatSystem implements EnemyWorld {
   }
 
   private spawnProjectile(from: Vector3, vel: Vector3, radius: number, dmg: number, knock: number, team: 'player' | 'enemy', src: Enemy | null, pierce: boolean, color: string, poise: number, kind: string = 'orb') {
-    // Eintrag aus dem Vorrat (Mondsichel: flacher Ring-Ausschnitt quer zur Flugrichtung; sonst leuchtende Kugel mit Hof – Zeichnung in `drawProjectiles`)
-    const p = this.projFree.pop() ?? { pos: new Vector3(), vel: new Vector3(), yaw: 0, crescent: false, col: new Color(), life: 0, radius: 0, dmg: 0, knock: 0, team: 'player' as const, from: null, pierce: false, hit: new Set<object>(), color: '', poise: 0, trail: 0 };
-    p.pos.copy(from); p.vel.copy(vel); p.crescent = kind === 'crescent'; p.yaw = Math.atan2(vel.x, vel.z) - Math.PI / 2;
+    // Eintrag aus dem Vorrat (Mondsichel: fliegende Klinge quer zur Flugrichtung; sonst gezackte Entladung mit Schweif – Zeichnung in `drawProjectiles`)
+    const p = this.projFree.pop() ?? { pos: new Vector3(), vel: new Vector3(), crescent: false, draw: 0, col: new Color(), life: 0, radius: 0, dmg: 0, knock: 0, team: 'player' as const, from: null, pierce: false, hit: new Set<object>(), color: '', poise: 0, trail: 0 };
+    p.pos.copy(from); p.vel.copy(vel); p.crescent = kind === 'crescent'; p.draw = 1;
     p.col.set(color); p.life = 2.2; p.radius = radius; p.dmg = dmg; p.knock = knock; p.team = team; p.from = src; p.pierce = pierce;
     p.hit.clear(); p.color = color; p.poise = poise; p.trail = 0;
     this.projectiles.push(p);
   }
 
-  /** Lebende Geschosse in die Instanz-Netze schreiben (je Bild, ohne neue Objekte) */
-  private drawProjectiles() {
-    const C = this.projCore, H = this.projHalo, S = this.projCres;
-    C.begin(); H.begin(); S.begin();
+  /** Lebende Geschosse zeichnen: Glut mit gezacktem Kern und Schweif bzw. fliegende Klinge (kurzlebige Teile aus den gemeinsamen Pools) */
+  private drawProjectiles(dt: number) {
     for (const p of this.projectiles) {
-      if (p.life <= 0) continue;
-      const c = p.col, r = p.radius, x = p.pos.x, y = p.pos.y, z = p.pos.z;
-      if (p.crescent) {
-        PROJ_Q.setFromAxisAngle(PROJ_UP, p.yaw);
-        S.putTRS(x, y, z, PROJ_Q, r, r, r, c.r * 2.6, c.g * 2.6, c.b * 2.6);
-      } else {
-        C.putTRS(x, y, z, PROJ_ID, r * 0.5, r * 0.5, r * 0.5, c.r * 3, c.g * 3, c.b * 3);
-        // Hof: früher Deckkraft 0,35 bei Farbe × 1,4 (additiv) – dasselbe Licht über die Instanzfarbe
-        H.putTRS(x, y, z, PROJ_ID, r, r, r, c.r * 0.49, c.g * 0.49, c.b * 0.49);
-      }
+      const o = p.pos, v = p.vel;
+      p.draw = p.crescent ? flyingBlade(p.color, o.x, o.y, o.z, v.x, v.z, p.radius * 1.2, 0, dt, Math.min(p.draw, 0.03))
+        : boltTrail(palOfHex(p.color), o.x, o.y, o.z, v.x, v.y, v.z, p.radius, dt, Math.min(p.draw, 0.026));
     }
-    C.end(); H.end(); S.end();
   }
 
   private spawnCoin(x: number, y: number, z: number, value: number) {
@@ -1383,7 +1321,7 @@ export class CombatSystem implements EnemyWorld {
     const amount = Math.round(dmg * MASS_CLEAVE * 0.8);
     q.receive(amount, dx, dz);
     const pos = new Vector3(q.x, q.y + 1.6, q.z);
-    this.overlay.number(pos, amount, 'hit');
+    this.overlay.number(pos, amount, 'elem');
     this.overlay.addCombo();
     if (q.heads <= 0) this.onSquadDown(q);
   }
@@ -1394,13 +1332,12 @@ export class CombatSystem implements EnemyWorld {
     const amount = Math.round(dmg * (crit ? this.mods.critMult : 1));
     const res = e.takeHit({ dmg: amount, poise: 25, knock: status === 'launch' ? 2 : 4, dirX: dx, dirZ: dz, heavy: true, src: this.player?.entityId, ranged: true } as HitInfo, this.now, this);
     const pos = e.head.setY(e.y + 1.4 * e.def.scale);
-    this.overlay.number(pos, amount, crit ? 'crit' : 'hit');
+    this.overlay.number(pos, amount, crit ? 'crit' : el === 'klinge' || el === 'koerper' ? 'hit' : 'elem');
     this.overlay.addCombo();
     if (res !== 'blocked') this.hooks.impact(dx, dz, res === 'kill' ? 1 : 0.6);
     if (this.mods.lifesteal > 0) this.hooks.heal(amount * this.mods.lifesteal);
     if (res === 'kill') { this.onKill(e); return; }
     if (status) this.applyStatus(e, status, dur, amount);
-    void el;
   }
 
   applyStatus(e: Enemy, status: Status, dur: number, dmg: number) {
@@ -1431,7 +1368,7 @@ export class CombatSystem implements EnemyWorld {
       if (d.tick <= 0 && (d.burn > 0 || d.poison > 0)) {
         d.tick = 0.6;
         const amount = Math.max(1, Math.round(d.dps * 0.6));
-        this.overlay.number(e.head, amount, d.burn > 0 ? 'gold' : 'heal');
+        this.overlay.number(e.head, amount, 'elem');
         if (e.dot(amount) === 'kill') this.onKill(e);
       }
       if (d.burn <= 0 && d.poison <= 0) this.dots.delete(e);
@@ -1532,8 +1469,8 @@ export class CombatSystem implements EnemyWorld {
     });
   }
 
-  addDummy(x: number, z: number) {
-    const d = new Dummy(x, z, this.ground(x, z));
+  addDummy(x: number, z: number, yaw = 0) {
+    const d = new Dummy(x, z, this.ground(x, z), yaw);
     this.scene.add(d.group);
     this.dummies.push(d);
   }
@@ -1548,7 +1485,6 @@ export class CombatSystem implements EnemyWorld {
     this.swings.clear();
     for (const p of this.projectiles) { p.life = 0; p.hit.clear(); p.from = null; this.projFree.push(p); }
     this.projectiles.length = 0;
-    this.drawProjectiles();
     // liegengebliebene Münzen sammelt die Crew beim Ablegen ein (nichts geht verloren)
     let left = 0;
     for (const c of this.coins) { c.mesh.removeFromParent(); if (c.t >= 0) left += c.value; }
@@ -1557,7 +1493,7 @@ export class CombatSystem implements EnemyWorld {
     // Beute-Säulen, die noch liegen, nimmt die Crew mit (nichts geht verloren); Warnflächen verschwinden
     this.loot.collectAll();
     this.zones.clear();
-    for (const m of this.auraFx.values()) m.removeFromParent();
+    for (const m of this.auraFx.values()) groundSigns().close(m);
     this.auraFx.clear();
     this.tauntAt.clear();
     this.lock = null;
@@ -1594,6 +1530,23 @@ export class CombatSystem implements EnemyWorld {
     const ally = this.allies.find((a) => a.entityId === id) ?? null;
     if (ally) this.targets.set(e, { t: ally, until: this.now + 0.4 });
     return ally;
+  }
+
+  /**
+   * 6.0: Lebensbalken nur über Gegnern, die man sieht: Figur gezeichnet, höchstens `BAR_RANGE` entfernt und nicht hinter einem Hang oder Fels (Stichproben auf
+   * der Sichtlinie, je Gegner viermal in der Sekunde). Vorher schwebten die Balken der Elite-Garde über der leeren Wiese vor dem Hügel, hinter dem sie stand.
+   */
+  private barSeen(e: Enemy, cam: Camera): boolean {
+    if (!e.char.holder.visible) return false;
+    const c = cam.position, dx = e.x - c.x, dz = e.z - c.z, d = Math.hypot(dx, dz);
+    if (d > (this.now - e.lastHit < 5 ? BAR_RANGE * 1.5 : BAR_RANGE)) return false;
+    if (d < 6) return true;
+    if (this.now < e.barAt) return e.barOk;
+    e.barAt = this.now + 0.22 + (e.barAt < 0 ? Math.random() * 0.2 : 0);
+    const top = e.y + 1.9 * e.def.scale, n = Math.min(14, Math.ceil(d / 3.5));
+    e.barOk = true;
+    for (let i = 1; i < n; i++) { const t = i / n; if (this.ground(c.x + dx * t, c.z + dz * t) > c.y + (top - c.y) * t + 0.15) { e.barOk = false; break; } }
+    return e.barOk;
   }
 
   /** Boss-Leiste: Name, Titel, Leben, Phasenmarken, Haltebalken und wer gerade das Ziel des Bosses ist (Bedrohungstabelle) */
@@ -1644,6 +1597,38 @@ export class CombatSystem implements EnemyWorld {
     if (res === 'blocked') this.overlay.number(pos, 'Abgewehrt', 'info');
     else this.overlay.number(pos, Math.round(dmg), 'hit');
     if (res === 'kill') this.onKill(e);
+  }
+
+  /**
+   * 6.0: Treffer der Landungstruppe (Offiziere und Enter-Matrosen im Raid und Überfall). Wie `allyHit`, dazu Haltungsschaden, Rückstoß und
+   * Schildbruch der Fähigkeit; Zahlen nur bei Fähigkeiten (`num`), Funken stellt die Truppe selbst dar.
+   */
+  landHit(e: Enemy | TroopSquad, dmg: number, dirX: number, dirZ: number, o: { poise: number; knock: number; heavy: boolean; ranged: boolean; breakGuard: boolean; num: boolean; src: EntityId }): 'hit' | 'blocked' | 'stagger' | 'kill' {
+    if (!e.alive || !(dmg > 0)) return 'blocked';
+    if ('squadId' in e) {
+      e.receive(dmg, dirX, dirZ);
+      if (e.heads > 0) return 'hit';
+      this.onSquadDown(e);
+      return 'kill';
+    }
+    const res = e.takeHit({ dmg, poise: o.poise, knock: o.knock, dirX, dirZ, heavy: o.heavy, ranged: o.ranged, breakGuard: o.breakGuard, src: o.src }, this.now, this);
+    if (o.num) this.overlay.number(e.head.setY(e.y + 1.5 * e.def.scale), res === 'blocked' ? 'Abgewehrt' : Math.round(dmg), res === 'blocked' ? 'info' : 'hit');
+    if (res === 'kill') this.onKill(e);
+    return res;
+  }
+
+  /** 6.0: Spott der Landungstruppe – der Gegner wendet sich für `dur` Sekunden diesem Verbündeten zu (Hauptmänner und Bosse über die Bedrohung) */
+  tauntTo(e: Enemy, t: AllyTarget, dur: number) {
+    if (!e.alive || !t.alive) return;
+    if (e.threat) { if (t.entityId) e.threat.taunt(t.entityId, dur); }
+    else this.targets.set(e, { t, until: this.now + dur });
+  }
+
+  /** 6.0: wen ein Gegner gerade angreift (Kennung aus der Bedrohungstabelle bzw. seiner Zielwahl; sonst die Spielfigur) */
+  targetIdOf(e: Enemy): EntityId | null {
+    if (e.threat) return e.targetEntityId;
+    const t = this.targets.get(e)?.t;
+    return t ? t.entityId ?? null : e.aggro ? this.player?.entityId ?? null : null;
   }
 
   get activeIsland() { return this.island; }
@@ -1720,23 +1705,21 @@ export class CombatSystem implements EnemyWorld {
         if (A.speed) q.auraSpeed = Math.max(q.auraSpeed, A.speed);
       }
     }
-    // Ringe: einer je Hauptmann, am Boden; verschwindet mit ihm
+    // Runenkreis je Hauptmann am Boden (6.0 statt eines glatten Rings); verschwindet mit ihm
     for (const [e, m] of this.auraFx) {
       if (e.alive && this.enemies.includes(e)) continue;
-      m.removeFromParent(); this.auraFx.delete(e);
+      groundSigns().close(m); this.auraFx.delete(e);
     }
     for (const c of this.enemies) {
       const A = c.def.aura;
       if (!A || !c.alive) continue;
-      let m = this.auraFx.get(c);
-      if (!m) {
-        m = new Mesh(sharedGeo('aura:ring', () => new RingGeometry(0.93, 1, 72).rotateX(-Math.PI / 2)), auraMat(A.id, A.color));
-        m.renderOrder = 2; m.frustumCulled = false; m.userData.noOutline = true;
-        this.scene.add(m);
+      let m = this.auraFx.get(c) ?? null;
+      if (!m?.on) {
+        m = groundSigns().aura(c.x, c.y, c.z, A.radius, palOfHex(A.color));
+        if (!m) continue;
         this.auraFx.set(c, m);
       }
-      m.position.set(c.x, c.y + 0.12, c.z);
-      m.scale.setScalar(A.radius * (0.985 + 0.015 * Math.sin(this.now * 3)));
+      groundSigns().move(m, c.x, c.y, c.z);
     }
   }
 
@@ -1863,7 +1846,7 @@ export class CombatSystem implements EnemyWorld {
       }
     }
     { let n = 0; for (const p of this.projectiles) { if (p.life > 0) this.projectiles[n++] = p; else { p.hit.clear(); p.from = null; this.projFree.push(p); } } this.projectiles.length = n; }
-    this.drawProjectiles();
+    this.drawProjectiles(dt);
 
     // Flächenangriffe
     for (const a of this.aoes) {
@@ -1931,12 +1914,14 @@ export class CombatSystem implements EnemyWorld {
     const boss = this.enemies.find((e) => e.def.boss && e.alive);
     this.overlay.setBoss(boss ? this.bossView(boss) : null);
     for (const e of this.enemies) {
-      const show = e.alive && !e.def.boss && (this.now - e.lastHit < 5 || e === this.lock || e.def.elite);
+      const show = e.alive && !e.def.boss && (this.now - e.lastHit < 5 || e === this.lock || e.def.elite) && (e === this.lock || this.barSeen(e, camera));
       this.overlay.setBar(e, show ? e.headInto(this.barVec) : null, show ? e.hp / e.maxHp : -1, !!e.def.elite, camera, '', e.char.holder, 2.2 * e.def.scale, e.hasPosture ? e.breakFrac : -1, e.brokenT > 0);
     }
     this.overlay.setReticle(this.lock?.alive ? this.lock.headInto(this.barVec).setY(this.lock.y + 1.2 * this.lock.def.scale) : null, camera);
   }
 }
 
+/** Bis zu dieser Entfernung (m) tragen Elite-Gegner ihren Lebensbalken von selbst; frisch getroffene Gegner anderthalbmal so weit */
+const BAR_RANGE = 48;
 const COIN_GEO = markShared(new CylinderGeometry(0.16, 0.16, 0.04, 14).rotateX(Math.PI / 2));
 const COIN_MAT = toon({ color: 0xffc83a, spec: 1, emissive: 0x4a3000 });

@@ -440,7 +440,9 @@ describe('Prolog und Einführung überspringen: keine alte Ilse-Quest', () => {
     expect(QUESTS.some((q) => q.id === 'k0')).toBe(false);
     expect(RETIRED_QUESTS).toContain('k0');
     expect(QUEST_BY_ID.rat.after).toBe('t5');
-    expect(QUEST_BY_ID.k1.after).toBe('rat');
+    // 6.0: auf den Rat folgt Akt I (Gerstenkorns Karte), darauf „Salz im Blut“
+    expect(QUEST_BY_ID.a1_karte.after).toBe('rat');
+    expect(QUEST_BY_ID.k1.after).toBe('a1_karte');
     const p = { quests: [{ id: 'k0' }, { id: 'rat' }], done: ['t5'], flags: { tracked: 'k0' } as Record<string, unknown> };
     expect(retireQuests(p)).toBe(true);
     expect(p.quests.map((q) => q.id)).toEqual(['rat']);
@@ -525,8 +527,8 @@ describe('Gruppenmitglieder: Namensschild, Ring, Kartenzeichen', () => {
     expect(plateScale(1e6)).toBe(PARTY_MARK.plateMin);
     expect(plateLine(12, 'Kombo-DPS')).toBe('Stufe 12 · Kombo-DPS');
     // Minikarte/Kompass/Seekarte kennen das Zeichen, die Weltkarte zeichnet Gruppenmitglieder mit Namen
-    expect(readFileSync('src/ui/minimap.ts', 'utf8')).toMatch(/case 'party':/);
-    expect(readFileSync('src/ui/worldMapDraw.ts', 'utf8')).toContain("drawPoi(ctx, 0, 0, 'party', 1.25)");
+    expect(readFileSync('src/ui/map/glyphs.ts', 'utf8')).toMatch(/^\s*party: \{/m);
+    for (const f of ['chartLive', 'planLive']) expect(readFileSync(`src/ui/map/${f}.ts`, 'utf8')).toContain("drawPoi(ctx, 0, 0, 'party', 1");
     const css = readFileSync('src/ui/css/hud.css', 'utf8');
     expect(css).toMatch(/\.pplates \{[^}]*pointer-events: none !important/);
   });

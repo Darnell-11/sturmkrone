@@ -43,6 +43,8 @@ function lobe(a0: number, K: number, depth: number): Coast {
 }
 
 /** Verbände je Viertel (Typ, Köpfe): Schwertträger vorn, Musketiere dahinter, Schläger als Brecher */
+/** Abstand des Wehrgangs von der Wegmitte (Mitte des Mauerstücks) */
+const PERCH_AT = 11.6;
 const SQUAD_PLAN: Record<string, [SquadTypeId, number][]> = {
   strand: [['schwert', 10], ['schwert', 10], ['musketier', 8]],
   hafen: [['schwert', 10], ['musketier', 8], ['schlaeger', 6]],
@@ -139,10 +141,10 @@ export function buildRaidLayout(factionId: FactionId, seed: number, seaAngle: nu
   const hwb = Math.min(halfWidth(zb), 120);
   const onLand = (x: number, z: number): [number, number] => { let xx = x; for (let i = 0; i < 40 && !land(xx, z, 8); i++) xx += Math.sign(x) * 4; return [xx, z]; };
   const bl = onLand(-(hwb + 22), zb), br = onLand(hwb + 22, zb);
-  S({ structureId: 'battery_w', kind: 'battery', label: 'Küstenbatterie West', x: bl[0], z: bl[1], w: 13, d: 13, h: 6, maxHp: 1300, required: false, fire: { range: 250, dmg: 22, reload: 4.2 } });
-  S({ structureId: 'battery_o', kind: 'battery', label: 'Küstenbatterie Ost', x: br[0], z: br[1], w: 13, d: 13, h: 6, maxHp: 1300, required: false, fire: { range: 250, dmg: 22, reload: 4.6 } });
-  const ab = (30 * Math.PI) / 180, eb = R * coastK(cc, ab) * 0.82;
-  S({ structureId: 'battery_s', kind: 'battery', label: 'Strandbatterie', x: Math.cos(ab) * eb, z: Math.sin(ab) * eb, w: 13, d: 13, h: 6, maxHp: 1100, required: false, fire: { range: 230, dmg: 20, reload: 4.8 } });
+  S({ structureId: 'battery_w', kind: 'battery', label: 'Küstenbatterie West', x: bl[0], z: bl[1], yaw: Math.atan2(bl[0], bl[1]), w: 13, d: 13, h: 6, maxHp: 1300, required: false, fire: { range: 250, dmg: 22, reload: 4.2 } });
+  S({ structureId: 'battery_o', kind: 'battery', label: 'Küstenbatterie Ost', x: br[0], z: br[1], yaw: Math.atan2(br[0], br[1]), w: 13, d: 13, h: 6, maxHp: 1300, required: false, fire: { range: 250, dmg: 22, reload: 4.6 } });
+  const ab = (30 * Math.PI) / 180, eb = R * coastK(cc, ab) * 0.92; // nah am Wasser: auch ein kleines Schiff muss sie von See aus treffen (Bedingung für die Landung)
+  S({ structureId: 'battery_s', kind: 'battery', label: 'Strandbatterie', x: Math.cos(ab) * eb, z: Math.sin(ab) * eb, yaw: Math.PI / 2 - ab, w: 13, d: 13, h: 6, maxHp: 1100, required: false, fire: { range: 230, dmg: 20, reload: 4.8 } });
 
   // ---------- Burghafen: zwei Stege am Ende der Bucht, vier Liegeplätze ----------
   const shoreZ = (x: number) => { for (let z = zg - 10; z > headZ - 40; z -= 0.5) if (!isWater(x, z)) return z; return headZ; };
@@ -173,7 +175,7 @@ export function buildRaidLayout(factionId: FactionId, seed: number, seaAngle: nu
     keep: { x: 0, z: cz - 40 }, arena: { x: 0, z: cz + 3, r: 14 },
   };
   const hills = [
-    { x: 0, z: cz, r: 150, h: 0.32 },
+    { x: 0, z: cz, r: 150, h: 0.085 },
     { x: -175, z: 70, r: 70, h: 0.12 },
     { x: 150, z: -165, r: 80, h: 0.14 },
   ];
@@ -203,6 +205,10 @@ export function buildRaidLayout(factionId: FactionId, seed: number, seaAngle: nu
   };
   const sp = special[factionId];
   const taken: { x: number; z: number; r: number }[] = [{ x: castle.x, z: castle.z, r: ringR + 14 }];
+  // Flügel der Straßensperren (beiderseits der Gasse) gehören den Sperren: dort steht weder Haus noch Verband
+  const bars = [0.1, 0.22, 0.34, 0.44, 0.55, 0.64, 0.74, 0.86].map((f) => pointAt(pathBc, f));
+  for (const q of bars) for (const sd of [-1, 1]) taken.push({ x: q.x + Math.cos(q.dir) * sd * 5.2, z: q.z - Math.sin(q.dir) * sd * 5.2, r: 3.6 });
+  for (const q of bars) taken.push({ x: q.x, z: q.z, r: 5.2 });
   /** Freier Platz in einem Viertel: Land mit Abstand, abseits der Wege und anderer Bauten */
   const spot = (cx: number, cz2: number, rad: number, clearR: number, pathMargin = 8): [number, number] | null => {
     for (let t = 0; t < 80; t++) {
@@ -223,24 +229,70 @@ export function buildRaidLayout(factionId: FactionId, seed: number, seaAngle: nu
     { id: 'markt', label: 'Marktplatz & Kasernen-Barrikaden', cx: 115, cz: 25, rad: 50, houses: [['marktstand', 6], ['steinhaus', 5], ['kapelle', 1], ['lagerhaus', 3], ...sp.extra.map((t): [string, number] => [t, 1])], perches: 4 },
     { id: 'aufstieg', label: 'Steiler Burgaufstieg', cx: 88, cz: -40, rad: 44, houses: [['wachturm', 3], ['steinhaus', 2]], perches: 2 },
   ];
-  const districts: RaidDistrictDef[] = DEF.map((d, i) => {
-    const buildings: RaidBuildingDef[] = [];
-    for (const [t, n] of d.houses) {
-      for (let k = 0; k < n; k++) {
-        const clearR = t === 'wachturm' ? 5 : t.startsWith('mod:') ? 10 : t === 'marktstand' ? 3 : 7;
-        const s = spot(d.cx, d.cz, d.rad, clearR);
-        if (!s) continue;
-        const [x, z] = P(s[0], s[1]);
-        // Türen zum nächsten Wegpunkt: Gebäude schauen zur Straße
-        buildings.push({ t, x, z, yaw: Math.atan2(-(s[0] - d.cx), -(s[1] - d.cz)) - theta + (rnd() - 0.5) * 0.4 });
-      }
+  const owner = (x: number, z: number) => { let bi = 0, bd = Infinity; DEF.forEach((d, i) => { const dd = Math.hypot(x - d.cx, z - d.cz) / d.rad; if (dd < bd) { bd = dd; bi = i; } }); return bi; };
+  // Verteidigungslinien: jede Straßensperre ist die Mitte einer Linie quer zum Weg – Wehrgang links und rechts der Gasse, ein Turm am Ende, der Verband dahinter
+  const line = bars.map((q) => ({ ...q, own: owner(q.x, q.z), ux: Math.sin(q.dir), uz: Math.cos(q.dir), sx: Math.cos(q.dir), sz: -Math.sin(q.dir), end: { [-1]: 8, 1: 8 } as Record<number, number> }));
+  const wing = (q: (typeof line)[number], side: number, along2: number): [number, number] => [q.x + q.sx * side + q.ux * along2, q.z + q.sz * side + q.uz * along2];
+  /** Platz an einer Linie: Land, genug Abstand zu anderen Bauten und zu jedem anderen Stück der Wege */
+  const fits = ([x, z]: [number, number], r: number, margin: number) => land(x, z, 14) && distToPath(x, z, pathBc) >= margin && distToPath(x, z, pathAc) >= margin && !taken.some((q) => Math.hypot(q.x - x, q.z - z) < (q.r + r) * 0.9);
+  const wayLen = pathLength(pathBc);
+  const plans = DEF.map((d, i) => {
+    const mine = line.filter((q) => q.own === i), sides = rnd() < 0.5 ? [1, -1] : [-1, 1], perches: RaidPerchDef[] = [], buildings: RaidBuildingDef[] = [], posts: [number, number][] = [];
+    for (const sd of sides) for (const q of mine) {
+      if (perches.length >= d.perches) break;
+      const at = wing(q, sd * PERCH_AT, 0);
+      if (!fits(at, 4.6, 7.5)) continue;
+      taken.push({ x: at[0], z: at[1], r: 6 }); q.end[sd] = PERCH_AT + 5.6;
+      const [x, z] = P(at[0], at[1]);
+      perches.push({ perchId: `${d.id}-dach-${perches.length + 1}`, x, z, yaw: q.dir + Math.PI - theta, w: 10.3, d: 4.2, h: 4.6 });
     }
-    const perches: RaidPerchDef[] = [];
-    for (let k = 0; k < d.perches; k++) {
+    // reichen die Flügel nicht (Knick, Küste), flankiert der Wehrgang die Straße zwischen zwei Linien und blickt auf sie; erst danach irgendwo im Viertel
+    for (let k = 0; k < 90 && perches.length < d.perches; k++) {
+      const w = pointAt(pathBc, 0.07 + ((k * 0.618 + i * 0.27) % 1) * 0.86), sd = k % 2 ? sides[0] : sides[1], o = 12.5 + (k % 3) * 2.2, at: [number, number] = [w.x + Math.cos(w.dir) * sd * o, w.z - Math.sin(w.dir) * sd * o];
+      if (owner(w.x, w.z) !== i || line.some((q) => Math.hypot(q.x - w.x, q.z - w.z) < 9) || !fits(at, 5.4, 8)) continue;
+      taken.push({ x: at[0], z: at[1], r: 6 });
+      const [x, z] = P(at[0], at[1]);
+      perches.push({ perchId: `${d.id}-dach-${perches.length + 1}`, x, z, yaw: Math.atan2(w.x - at[0], w.z - at[1]) - theta, w: 10.3, d: 4.2, h: 4.6 });
+    }
+    while (perches.length < d.perches) {
       const s = spot(d.cx, d.cz, d.rad, 6);
-      if (!s) continue;
-      const [x, z] = P(s[0], s[1]);
-      perches.push({ perchId: `${d.id}-dach-${k + 1}`, x, z, yaw: -theta + Math.round(rnd() * 3) * (Math.PI / 2), w: 6.4, d: 6.4, h: 4.6 });
+      if (!s) break;
+      const [x, z] = P(s[0], s[1]); let best = Infinity, dir = 0;
+      for (let f = 0; f <= 1; f += 0.02) { const w = pointAt(pathBc, f), dd = Math.hypot(w.x - s[0], w.z - s[1]); if (dd < best) { best = dd; dir = Math.atan2(w.x - s[0], w.z - s[1]); } }
+      perches.push({ perchId: `${d.id}-dach-${perches.length + 1}`, x, z, yaw: dir - theta, w: 10.3, d: 4.2, h: 4.6 });
+    }
+    const add = (t: string, at: [number, number], yaw: number, r: number) => { taken.push({ x: at[0], z: at[1], r }); const [x, z] = P(at[0], at[1]); buildings.push({ t, x, z, yaw: yaw - theta }); };
+    // Türme schließen die Linien ab
+    let towers = d.houses.reduce((n, [t, k]) => n + (t === 'wachturm' ? k : 0), 0);
+    for (const sd of sides) for (const q of mine) { if (!towers) break; const at = wing(q, sd * (q.end[sd] + 3.6), 1.2); if (!fits(at, 3.4, 8)) continue; add('wachturm', at, q.dir + Math.PI, 4.2); q.end[sd] += 7; towers--; }
+    // Verbände warten hinter ihrer Sperre, seitlich versetzt: die Gasse bleibt offen
+    for (const back of [11.5, 19]) for (const sd of [-sides[0], sides[0]]) for (const q of mine) { const at = wing(q, sd * 8.6, back); if (posts.length < SQUAD_PLAN[d.id].length && fits(at, 4.6, 5.6)) { posts.push(at); taken.push({ x: at[0], z: at[1], r: 5 }); } }
+    return { perches, buildings, posts, towers, add };
+  });
+  const districts: RaidDistrictDef[] = DEF.map((d, i) => {
+    const { perches, buildings, posts, towers, add } = plans[i];
+    // Häuser stehen in Zeilen an der Straße, Tür zum Pflaster; ist die vordere Reihe voll, beginnt dahinter eine zweite Gasse
+    const lots: number[] = [];
+    for (let s = 6; s < wayLen - 30; s += 1.5) { const w = pointAt(pathBc, s / wayLen); if (owner(w.x, w.z) === i) lots.push(s); }
+    const mid = lots.length ? lots[lots.length >> 1] : 0, near = [...lots].sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+    let side = rnd() < 0.5 ? 1 : -1;
+    const list = d.houses.flatMap(([t, n]) => (t === 'wachturm' ? Array.from({ length: towers }, () => t) : Array.from({ length: n }, () => t)));
+    for (const t of list) {
+      const clearR = t === 'wachturm' ? 5 : t.startsWith('mod:') ? 8.4 : t === 'marktstand' ? 3 : 6.4;
+      let done = false;
+      for (const row of t === 'wachturm' ? [] : [0, 1, 2]) {
+        for (const s of near) for (const sd of [side, -side]) {
+          if (done) break;
+          const w = pointAt(pathBc, s / wayLen), o = sd * (3.1 + clearR + row * 14.5), at: [number, number] = [w.x + Math.cos(w.dir) * o, w.z - Math.sin(w.dir) * o];
+          if (!land(at[0], at[1], 18) || !fits(at, clearR, 2.9 + clearR)) continue;
+          add(t, at, Math.atan2(-Math.cos(w.dir) * sd, Math.sin(w.dir) * sd) + (rnd() - 0.5) * 0.08, clearR);
+          side = -sd; done = true;
+        }
+        if (done) break;
+      }
+      if (done) continue;
+      const s = spot(d.cx, d.cz, d.rad, clearR);
+      if (s) add(t, s, Math.atan2(d.cx - s[0], d.cz - s[1]) + (rnd() - 0.5) * 0.4, clearR);
     }
     // Einzelkämpfer: wenige, zähe Figuren je Welle (Schläger, Faji-Wirker, Schildträger) – die Masse stellen die Verbände
     const lvlMix: Record<string, Partial<Record<EnemyKindId, number>>[]> = {
@@ -252,7 +304,7 @@ export function buildRaidLayout(factionId: FactionId, seed: number, seaAngle: nu
     // Verbände: jeder steht als geschlossene Formation (6 bis 12 Soldaten), blickt zur Landungsseite und rückt erst vor, wenn jemand nah kommt
     const squads: RaidSquadDef[] = [];
     SQUAD_PLAN[d.id].forEach(([typ, heads], k) => {
-      const s2 = spot(d.cx, d.cz, d.rad * 0.92, 5.5, 3);
+      const s2 = posts[k] ?? spot(d.cx, d.cz, d.rad * 0.92, 5.5, 3);
       if (!s2) return;
       const [x, z] = P(s2[0], s2[1]);
       squads.push({ squadId: `${d.id}-verband-${k + 1}`, typ, heads, x, z, yaw: Math.atan2(bayMid[0] - s2[0], bayMid[1] - s2[1]) - theta });
@@ -266,12 +318,10 @@ export function buildRaidLayout(factionId: FactionId, seed: number, seaAngle: nu
     return { districtId: d.id, label: d.label, order: i + 1, x: cx, z: cz3, radius: d.rad, buildings, barricades: [], perches, waves, squads };
   });
   // Straßensperren: quer zum Weg, mit Lücke, verteilt auf die Viertel (Engstellen und Deckung für die Verteidiger)
-  const owner = (x: number, z: number) => { let bi = 0, bd = Infinity; DEF.forEach((d, i) => { const dd = Math.hypot(x - d.cx, z - d.cz) / d.rad; if (dd < bd) { bd = dd; bi = i; } }); return bi; };
-  [0.1, 0.22, 0.34, 0.44, 0.55, 0.64, 0.74, 0.86].forEach((f, i) => {
-    const q = pointAt(pathBc, f);
-    const di = owner(q.x, q.z);
+  line.forEach((q, i) => {
+    const di = q.own;
     const [x, z] = P(q.x, q.z);
-    districts[di].barricades.push({ barricadeId: `sperre-${i + 1}`, x, z, yaw: q.dir + Math.PI / 2 - theta, w: 9.5 } satisfies RaidBarricadeDef);
+    districts[di].barricades.push({ barricadeId: `sperre-${i + 1}`, x, z, yaw: q.dir - theta, w: 15, wings: [q.end[-1], q.end[1]] } satisfies RaidBarricadeDef);
   });
 
   // ---------- Burg: Besatzung ----------

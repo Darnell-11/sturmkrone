@@ -1,54 +1,55 @@
 /* ==========================================================================
-   Phase 4.7B – Klassenbaum (60 Knoten), Form-Vorschau, Geistes-Faji, Klassen-Wahl, Rollen-Plaketten
+   Klassenfenster (Klassenbaum mit 60 Knoten, Geistes-Faji, Klassen-Wahl, Prüfung der Kaiser, Kosmos-Pfad), Rollen-Plaketten
    Gestaltung je Klasse: --cc (Farbe), --ca (Akzent), --rune (Runen-Wasserzeichen), data-base (Knotenrahmen)
    ========================================================================== */
 
-.cls-screen { position: relative; isolation: isolate; }
-.cls-screen::before { content: var(--rune); position: absolute; right: 0.2em; top: -0.1em; z-index: -1; font-size: 9em; line-height: 1;
-  color: color-mix(in srgb, var(--cc) 14%, transparent); pointer-events: none; font-family: var(--font-serif); }
-.cls-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6em 1em; margin: 0.2em 0 0.5em; }
-.cls-title { display: grid; gap: 0.15em; min-width: 12em; }
-.cls-title b { font-family: var(--font-serif); font-size: 1.15em; color: color-mix(in srgb, var(--cc) 70%, var(--gold-50)); }
-.cls-title small { color: var(--ink-dim); }
-.cls-crest { display: inline-grid; place-items: center; width: 1.8em; height: 1.8em; border-radius: 50%; font-size: 1em;
-  background: radial-gradient(circle at 40% 35%, color-mix(in srgb, var(--cc) 45%, #151a20), #090c10 75%);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--cc) 60%, transparent), 0 0 0.8em color-mix(in srgb, var(--cc) 35%, transparent); }
-.cls-crest.big { width: 2.6em; height: 2.6em; font-size: 1.4em; }
-.cls-role { justify-self: start; display: inline-block; margin-left: 0.35em; padding: 0.05em 0.45em; border-radius: var(--r-xs); font-size: 0.72em; font-weight: 600; letter-spacing: 0.02em;
-  color: #0e1216; background: color-mix(in srgb, var(--cc, #e8cb7c) 75%, #fff2cc); vertical-align: middle; white-space: nowrap; }
-
-/* ---------- 4.7C: festes Fenster – Kopf und Fuß stehen, nur der Inhalt rollt (nichts wird unten abgeschnitten) ---------- */
-.card.classtree { max-width: min(78rem, 100%); width: 100%; display: flex; flex-direction: column; padding-bottom: 14px;
-  height: min(58rem, calc(100dvh - max(18px, env(safe-area-inset-top, 0px)) - max(18px, env(safe-area-inset-bottom, 0px)))); }
-.card.classtree .cls-screen { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.card.classtree .cls-screen::before { display: none; }
-.ct-top { flex: none; }
-.ct-top h2 { margin-bottom: 0.3em; }
-.ct-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.ct-scroll-y { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 0.2em; }
-.ct-foot { flex: none; display: flex; justify-content: flex-end; gap: 0.6em; padding-top: 0.7em; margin-top: 0.4em; border-top: 1px solid var(--hairline); }
-.ct-foot .primary { min-width: 9em; }
-.ct-foot .warn { color: #ffd0c0; box-shadow: 0 0 0 1px #c8503a inset; }
-
-.cls-grid { display: grid; grid-template-columns: minmax(0, 1fr) 19em; gap: 0.8em; align-items: stretch; flex: 1; min-height: 0; }
-.cls-side { min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; }
+/* ---------- Klassenfenster (6.0): Formenleiste, Sternbild auf Schiefer, Blatt des Knotens; Kopf und Fuß stehen, nur der Inhalt rollt ---------- */
+.cls-role { display: inline-flex; align-items: center; gap: 0.35em; padding: 0.16em 0.6em 0.18em 0.45em; border-radius: 999px; font: 600 0.82rem/1.2 var(--font-num); letter-spacing: 0.02em; white-space: nowrap;
+  color: color-mix(in srgb, var(--cc, #e2c48a) 45%, #fff2cc); background: color-mix(in srgb, var(--cc, #e2c48a) 16%, rgba(10, 8, 6, 0.7)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cc, #e2c48a) 55%, transparent); }
+.cls-role .nt-g { width: 1.05em; height: 1.05em; }
+.screen > .card.card.classtree { --ww: 84rem; --wh: 61rem; display: flex; }
+.card.classtree { display: flex; flex-direction: column; }
+.card.classtree > .cls-screen { flex: 1 1 auto; min-height: 0; }
+.nt-win > .nt-win-body.v-cls { display: flex; overflow: hidden; padding-bottom: 0.4rem; }
+.v-cls > .ct-body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ct-scroll-y { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.1rem 0.3rem 0.4rem 0.1rem; }
+.ct-foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; }
+.cl-mark { flex: none; display: grid; place-items: center; width: 4.6rem; height: 4.6rem; border-radius: 50%; color: var(--nt-gilt-hi);
+  background: radial-gradient(circle at 38% 30%, color-mix(in srgb, var(--cc) 55%, #1a130d), #0c0907 74%);
+  box-shadow: 0 0 0 2px #2b1c0c, 0 0 0 4px var(--nt-gilt), 0 0 0 5px #2b1c0c, 0 0 1.6rem color-mix(in srgb, var(--cc) 45%, transparent); }
+.cl-mark svg { width: 74%; height: 74%; overflow: visible; }
+.cl-lv { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.7rem; color: var(--nt-ink-2); font: 600 0.92rem var(--font-num); } .cl-lv .nt-bar { width: 11rem; } .cl-lv small { color: var(--nt-ink-3); font-size: 0.82rem; }
+.cls-grid { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr) 22rem; gap: 0.9rem; align-items: stretch; flex: 1; min-height: 0; }
+.cls-side { display: flex; flex-direction: column; gap: 0.8rem; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px; }
+.cls-side > .nt-panel { flex: none; }
+/* Formenleiste */
+.cl-rail { display: flex; flex-direction: column; justify-content: space-between; gap: 0.18rem; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0.2rem 2px 2px; }
+.aaa-surface .cl-form.cl-form { flex: 1 1 auto; display: grid; grid-template-columns: 2.9rem minmax(0, 1fr) auto; align-items: center; gap: 0.6rem; min-height: 3rem; margin: 0; padding: 0.15rem 0.6rem 0.15rem 0.2rem; border: 0; border-radius: 0; text-align: left; color: var(--nt-ink-3); cursor: pointer;
+  background: linear-gradient(90deg, rgba(40, 29, 19, 0.75), rgba(24, 18, 12, 0.25)); box-shadow: inset 0 -1px 0 rgba(194, 155, 87, 0.16); }
+.aaa-surface .cl-form.on { color: var(--nt-ink); }
+.aaa-surface .cl-form.sel { background: linear-gradient(90deg, color-mix(in srgb, var(--cc) 34%, #1c140d), rgba(24, 18, 12, 0.3)); box-shadow: inset 2px 0 0 var(--cc), inset 0 0 0 1px rgba(226, 196, 138, 0.45); }
+@media (hover: hover) { .aaa-surface .cl-form:hover { filter: brightness(1.25); } }
+.cl-dia { position: relative; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; } .cl-dia::before { content: ''; position: absolute; inset: 0.36rem; transform: rotate(45deg); background: #100b07; box-shadow: 0 0 0 1.5px #5d4a2e; }
+.cl-form.on .cl-dia::before { box-shadow: 0 0 0 1.5px var(--nt-gilt-hi), 0 0 0.7rem color-mix(in srgb, var(--cc) 55%, transparent); } .cl-dia svg { position: relative; width: 1.9rem; height: 1.9rem; overflow: visible; } .cl-dia .art { width: 1.32rem; height: 1.32rem; color: #7d6a4a; } .cl-form.on .cl-dia .art { color: color-mix(in srgb, var(--cc) 62%, #fff); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--cc) 60%, transparent)); }
+.cl-key { display: inline-flex; align-items: center; gap: 0.35rem; } .cl-key .art { width: 1.5rem; height: 1.5rem; color: color-mix(in srgb, var(--cc) 62%, #fff); }
+.cl-form .t { display: grid; min-width: 0; line-height: 1.15; } .cl-form small { font: 600 0.72rem var(--font-num); letter-spacing: 0.08em; color: var(--nt-gilt); opacity: 0.85; }
+.cl-form b { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; font: 700 0.93rem/1.15 var(--font-text); color: inherit; }
+.cl-form em { font: 600 0.86rem var(--font-num); color: var(--nt-ink-3); opacity: 0.8; }
 
 /* Sternbild: Wasserzeichen hinten, darüber der rollende Baum */
-.ct-panel { position: relative; min-height: 0; border-radius: var(--r-md); overflow: hidden; isolation: isolate;
-  background: radial-gradient(ellipse at 50% 18%, color-mix(in srgb, var(--cc) 16%, transparent), transparent 62%),
-    radial-gradient(ellipse at 50% 100%, color-mix(in srgb, var(--ca) 18%, transparent), transparent 60%), #07050a;
-  border: 1px solid color-mix(in srgb, var(--cc) 32%, var(--hairline)); box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.75); }
-.ct-wm { position: absolute; inset: 6% 4%; width: 92%; height: 88%; z-index: -1; pointer-events: none; fill: none;
-  stroke: color-mix(in srgb, var(--cc) 70%, #fff); opacity: 0.09; }
+.ct-panel { position: relative; min-height: 0; overflow: hidden; isolation: isolate;
+  background: radial-gradient(ellipse at 50% 12%, color-mix(in srgb, var(--cc) 20%, transparent), transparent 60%), radial-gradient(ellipse at 50% 104%, color-mix(in srgb, var(--ca) 26%, transparent), transparent 60%), var(--nt-mat-slate, linear-gradient(#0b1114, #070b0d)) center / 420px, #0b1114;
+  box-shadow: inset 0 0 0 1px rgba(226, 196, 138, 0.38), inset 0 0 0 4px rgba(6, 5, 4, 0.8), inset 0 0 0 5px rgba(194, 155, 87, 0.28), inset 0 0 5rem rgba(0, 0, 0, 0.75); }
+.ct-wm { position: absolute; inset: 6% 4%; width: 92%; height: 88%; z-index: -1; pointer-events: none; fill: none; stroke: color-mix(in srgb, var(--cc) 70%, #fff); opacity: 0.1; }
 .ct-wm circle[r="3"], .ct-wm ellipse { fill: none; }
-.ct-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.ct-scroll { position: absolute; inset: 5px; overflow: auto; overscroll-behavior: contain; }
 /* gestochen scharf in voller Größe: Sockel 32 px, Medaillons 58 px, Apex 76 px – schmale Fenster rollen auch seitlich */
-.ct-svg { display: block; width: 100%; min-width: 600px; height: auto; max-width: 720px; margin: 0 auto; }
+.ct-svg { display: block; width: 100%; min-width: 394px; height: auto; max-width: max(472px, 35rem); margin: 0 auto; }
 
 /* Energie-Leitlinien: gesperrt dunkel, frei pulsierend in Klassenfarbe */
 .ce { stroke-width: 2.4; stroke-linecap: round; }
-.ce.off { stroke: #1d232a; stroke-dasharray: 2 6; }
-.ce.next { stroke: color-mix(in srgb, var(--gold-200) 60%, #1d232a); stroke-dasharray: 6 6; animation: ceFlow 1.2s linear infinite; }
+.ce.off { stroke: #291f16; stroke-dasharray: 2 6; }
+.ce.next { stroke: color-mix(in srgb, var(--gold-200) 60%, #291f16); stroke-dasharray: 6 6; animation: ceFlow 1.2s linear infinite; }
 .ce.on { stroke: color-mix(in srgb, var(--cc) 85%, #fff); stroke-width: 2.8; stroke-dasharray: 14 6; animation: ceFlow 2.4s linear infinite; }
 .ce-glow line { stroke: var(--cc); stroke-width: 9; stroke-linecap: round; opacity: 0.22; }
 @keyframes ceFlow { to { stroke-dashoffset: -40; } }
@@ -60,8 +61,8 @@
 .cn.on .cn-rank { fill: var(--gold-100); }
 .cn-num { font-size: 13px; font-weight: 800; letter-spacing: 0.08em; fill: var(--gold-100); }
 .cn.off .cn-num { fill: var(--ink-faint); }
-.cn-sock { fill: #13171c; stroke: #3a4048; stroke-width: 2; }
-.cn.on .cn-sock { fill: #1a1f26; stroke: url(#ctA-gold); stroke-width: 2.6; }
+.cn-sock { fill: #1a140f; stroke: #3a4048; stroke-width: 2; }
+.cn.on .cn-sock { fill: #241b13; stroke: url(#ctA-gold); stroke-width: 2.6; }
 .cn.next .cn-sock { stroke: var(--gold-200); animation: cnPulse 1.4s ease-in-out infinite; }
 .cn-gem { stroke: rgba(0, 0, 0, 0.6); stroke-width: 1; }
 .cn-ic { fill: #6b727b; stroke: #6b727b; }
@@ -69,21 +70,21 @@
 .cn.form .cn-glow { fill: none; stroke: transparent; stroke-width: 3; }
 .cn.form.on .cn-glow { stroke: var(--cc); filter: drop-shadow(0 0 6px var(--cc)); }
 .cn.form.next .cn-glow { stroke: var(--gold-200); animation: cnPulse 1.4s ease-in-out infinite; }
-.cn.form.off .cn-frame { fill: #252b32; }
+.cn.form.off .cn-frame { fill: #32271c; }
 .cn-frame { stroke: #000; stroke-width: 1.2; }
 .em-motif { stroke-width: 0; }
 .em-motif [fill="none"], .em-motif path[stroke-width] { fill: none; }
 .em-motif .em-hi { fill: #fff6da; }
-.em-badge circle { fill: #090c10; stroke: var(--gold-300); stroke-width: 1.2; }
+.em-badge circle { fill: #0c0907; stroke: var(--gold-300); stroke-width: 1.2; }
 .em-pat { fill: #fff6da; stroke: #fff6da; }
 .cn.off .em-badge circle { stroke: #3a4048; }
 .cn.off .em-pat { fill: #6b727b; stroke: #6b727b; }
 .cn-aura { fill: none; stroke: color-mix(in srgb, var(--cc) 70%, transparent); stroke-width: 2.5; stroke-dasharray: 10 8; transform-origin: center; transform-box: fill-box; animation: cnSpin 9s linear infinite; }
 .cn-aura2 { fill: none; stroke: color-mix(in srgb, var(--ca) 55%, transparent); stroke-width: 1.5; stroke-dasharray: 3 9; transform-origin: center; transform-box: fill-box; animation: cnSpin 14s linear infinite reverse; }
-.cn.ult.off .cn-aura, .cn.ult.off .cn-aura2 { stroke: #252b32; animation-duration: 30s; }
+.cn.ult.off .cn-aura, .cn.ult.off .cn-aura2 { stroke: #32271c; animation-duration: 30s; }
 .cn.ult.on .cn-crest { filter: drop-shadow(0 0 10px var(--cc)); }
 .cn-crest, .cn-crown { stroke: #000; stroke-width: 1.4; }
-.cn.ult.off .cn-crest, .cn.ult.off .cn-crown { fill: #252b32; }
+.cn.ult.off .cn-crest, .cn.ult.off .cn-crown { fill: #32271c; }
 .cn.sel .cn-sock, .cn.sel .cn-frame, .cn.sel .cn-crest { stroke: #fff6da; stroke-width: 3; }
 .cn:hover .cn-sock, .cn:hover .cn-frame { stroke: var(--gold-100); }
 @keyframes cnPulse { 50% { stroke-opacity: 0.35; } }
@@ -93,34 +94,81 @@
 .em-big { position: relative; z-index: 1; width: 78%; height: 78%; overflow: visible; }
 .em-big .st-big { fill: #fffaf0; stroke: #fffaf0; }
 
-@media (max-width: 860px) {
-  .cls-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.5fr) minmax(0, 1fr); }
-  .cls-side { min-height: 0; }
-  .cls-side .cls-emblem { width: 4.6em; height: 4.6em; float: left; margin: 0 0.6em 0.2em 0; }
-  .card.classtree { padding: 16px 12px 10px; }
-  .card.classtree .cls-head { gap: 0.3em 0.6em; margin-bottom: 0.3em; }
-  .card.classtree .cls-head .cls-crest.big { width: 2em; height: 2em; font-size: 1.1em; }
-  .card.classtree .tal-chips { font-size: 0.85em; }
-  .ct-foot { justify-content: space-between; }
-}
 @media (prefers-reduced-motion: reduce) { .ce.on, .ce.next, .cn-aura, .cn-aura2, .cn.next .cn-sock { animation: none; } }
 
 /* 4.7C: offene Menüs blenden Welt-Hinweise aus (Sprechen-Plakette, Aktionsleiste der Welt) */
 .menu-open .npcm, .menu-open .hud-ctx { visibility: hidden !important; }
 
-/* Seite: Detail und Lernen */
-.cls-side { display: grid; gap: 0.6em; }
-.cls-detail { padding: 0.7em; border-radius: var(--r-md); background: rgba(0, 0, 0, 0.36); border: 1px solid color-mix(in srgb, var(--cc) 40%, var(--hairline)); }
-.cls-detail h4 { margin: 0.4em 0 0.2em; font-family: var(--font-serif); color: color-mix(in srgb, var(--cc) 75%, var(--gold-50)); }
-.cls-detail p { margin: 0.25em 0; }
-.cls-actions { display: grid; gap: 0.35em; }
-.ok { color: #9be89b; }
+/* Blatt des Knotens */
+.cls-detail { display: grid; justify-items: center; gap: 0.7rem; }
+/* Knoten-Blatt im Sternbild-Reiter: Emblem links, Text daneben – die Prüfung der Kaiser passt darunter ohne Rollen */
+.cl-sheet .cls-detail { grid-template-columns: auto minmax(0, 1fr); align-items: start; justify-items: start; gap: 0.4rem 1.1rem; } .cl-sheet .cls-emblem.cls-emblem { width: 5rem; height: 5rem; margin: 0.4rem 0 0 0.4rem; } .cl-sheet .cl-tx { justify-items: start; text-align: left; } .cl-sheet .cl-chips { justify-content: flex-start; }
+.cls-side > .cl-kaiser.open { order: -1; }
+.cls-side > .cl-gains { display: none; } .cl-gains .cl-kh small { font: 400 0.82rem var(--font-text); color: var(--nt-ink-3); }
+.cl-gains .cl-gain { margin-top: 0.45rem; } .cl-gain { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.35rem 0.8rem; margin: 0; padding: 0; list-style: none; } .cl-gain li { display: grid; grid-template-columns: 1.25rem auto minmax(0, 1fr); align-items: center; gap: 0.4rem; color: var(--nt-ink-3); } .cl-gain svg { width: 1.25rem; height: 1.25rem; fill: currentColor; stroke: currentColor; stroke-width: 0; opacity: 0.6; } .cl-gain b { font: 700 0.95rem var(--font-num); } .cl-gain span { font-size: 0.84rem; line-height: 1.12; }
+.cl-gain .on { color: var(--nt-ink-2); } .cl-gain .on b { color: var(--nt-gilt-hi); } .cl-gain .on svg { color: color-mix(in srgb, var(--cc) 72%, #fff); opacity: 1; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--cc) 60%, transparent)); }
+@media (min-width: 1500px) and (min-height: 1000px) { .cls-side > .cl-gains { display: block; } }
+@media (min-width: 1500px) and (min-height: 940px) { .cl-geist .cl-spirit { padding: 2.6rem 1.4rem 1.4rem; row-gap: 1rem; } .cl-geist .cl-orb.cl-orb { width: 10.4rem; height: 10.4rem; margin-bottom: 1rem; } .cl-geist .cl-orb.cl-orb > svg { width: 4.6rem; height: 4.6rem; } .cl-geist .cl-orb.cl-orb s { inset: -1.3rem; } .cl-geist .cl-name { font-size: 1.62rem; } .cl-geist .cl-spirit > p:not(.cl-meta) { font-size: 1.12rem; line-height: 1.5; } }
+.cl-tx { display: grid; justify-items: center; gap: 0.35rem; min-width: 0; text-align: center; } .cl-tx p { margin: 0; color: var(--nt-ink-2); font-size: 0.95rem; line-height: 1.4; } .cl-tx .nt-kicker { margin: 0; letter-spacing: 0.13em; white-space: nowrap; }
+.cl-name.cl-name { margin: 0; border: 0; padding: 0; background: none; font: 400 1.38rem/1.12 var(--font-serif); letter-spacing: 0.02em; text-transform: none; color: var(--nt-gilt-hi); text-wrap: balance; }
+.cl-chips { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.35rem 0.45rem; }
+.aaa-surface .cl-meta.cl-meta { margin: 0; color: var(--nt-ink-3); font: 600 0.84rem/1.35 var(--font-num); }
+.cl-pips { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0.28rem; width: 100%; max-width: 14rem; } .cl-pips i { height: 0.5rem; clip-path: polygon(0.3rem 0, 100% 0, calc(100% - 0.3rem) 100%, 0 100%); background: #2c2117; }
+.cl-pips i.on { background: linear-gradient(180deg, #fff2cc, var(--gc, var(--cc)) 60%); }
+.cls-actions { display: grid; gap: 0.45rem; margin-top: 0.9rem; }
+.cl-full, .cl-why { display: flex; align-items: center; justify-content: center; gap: 0.5rem; margin: 0.6rem 0; color: #a5dd8c; } .cl-full .nt-g, .cl-why .nt-g { flex: none; width: 1rem; height: 1rem; } .cl-why { color: var(--nt-ink-2); font-size: 0.92rem; text-align: center; }
+
+/* Prüfung der fünf Kaiser */
+.cl-kaiser p { margin: 0.35rem 0 0; color: var(--nt-ink-3); font-size: 0.9rem; line-height: 1.35; } .cl-kaiser.open { box-shadow: 0 0 2rem rgba(255, 190, 104, 0.18); }
+.cl-kh.cl-kh { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; margin: 0; font: 400 1.12rem/1.15 var(--font-serif); color: var(--nt-gilt-hi); } .cl-kh b { font: 700 1.1rem var(--font-num); color: var(--nt-ink); }
+.cl-seals { display: flex; justify-content: space-between; margin: 0.6rem 0 0.2rem; } .cl-seals .nt-seal { --s: 2.9rem; } .cl-seals > span:not(.won) { opacity: 0.62; } .cl-seals > .won { filter: drop-shadow(0 0 0.5rem rgba(230, 90, 60, 0.55)); }
+.cl-need { display: grid; gap: 0.3rem; margin: 0.6rem 0 0.8rem; padding: 0; list-style: none; } .cl-need li { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; color: var(--nt-ink-3); font-size: 0.9rem; line-height: 1.25; } .cl-need .nt-g { width: 0.95rem; height: 0.95rem; } .cl-need b { font: 700 0.92rem var(--font-num); color: var(--nt-ink-2); } .cl-need .done { color: var(--nt-ink); } .cl-need .done .nt-g { color: #a5dd8c; }
+.cl-trial.done { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.9rem; } .cl-trial b { font: 400 1.15rem var(--font-serif); color: #d9c2ff; }
+
+/* Wahlkarten (Element, Faust-Pfad) */
+.aaa-surface .cl-lead.cl-lead { margin: 0.1rem auto 0.9rem; max-width: 46rem; text-align: center; color: var(--nt-ink-2); font-size: 1rem; line-height: 1.4; } .cl-lead b { color: var(--nt-gilt-hi); }
+.cl-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); gap: 0.9rem; } .cl-choices.few { grid-template-columns: repeat(auto-fit, minmax(17rem, 24rem)); justify-content: center; }
+.cl-choice, .cl-spirit { position: relative; display: grid; grid-template-rows: auto auto auto 1fr auto; justify-items: center; align-content: start; gap: 0.5rem; padding: 1.1rem 1.1rem 1rem; text-align: center;
+  background: radial-gradient(80% 46% at 50% 10%, color-mix(in srgb, var(--cc) 34%, transparent), transparent), linear-gradient(180deg, rgba(44, 32, 21, 0.8), rgba(18, 13, 9, 0.85)); box-shadow: inset 0 0 0 1px rgba(226, 196, 138, 0.3), 0 0.5rem 1.1rem rgba(0, 0, 0, 0.5); }
+.cl-choice.on { box-shadow: inset 0 0 0 2px var(--nt-gilt-hi), 0 0 1.6rem color-mix(in srgb, var(--cc) 45%, transparent); }
+.cl-choice p, .cl-spirit p { margin: 0; color: var(--nt-ink-2); font-size: 0.93rem; line-height: 1.38; } .cl-choice .cls-emblem { width: 5.6rem; height: 5.6rem; }
+
+/* Geistes-Faji: vier Kräfte als Karten mit glühender Kugel */
+.cl-geist { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.9rem; flex: 1; } .ct-scroll-y:has(> .cl-geist) { display: flex; flex-direction: column; gap: 0.8rem; }
+.cl-spirit { --cc: var(--gc); grid-template-rows: auto auto auto auto 1fr auto auto; padding-top: 1.4rem; }
+.cl-orb { position: relative; display: grid; place-items: center; width: 6.6rem; height: 6.6rem; border-radius: 50%; color: #fff8e4; isolation: isolate;
+  background: radial-gradient(circle at 38% 28%, color-mix(in srgb, var(--gc) 60%, #fff) 0%, color-mix(in srgb, var(--gc) 70%, #000) 26%, var(--ga) 62%, #060403 88%);
+  box-shadow: 0 0 0 2px #2b1c0c, 0 0 0 4px var(--nt-gilt), 0 0 0 5px #2b1c0c, 0 0 2rem color-mix(in srgb, var(--gc) 55%, transparent), inset 0 -0.6rem 1.4rem rgba(0, 0, 0, 0.6); }
+.cl-orb > svg { width: 2.9rem; height: 2.9rem; filter: drop-shadow(0 0.1rem 0.2rem #000) drop-shadow(0 0 0.5rem var(--gc)); } .cl-orb s { position: absolute; inset: -0.9rem; border-radius: 50%; border: 1px dashed color-mix(in srgb, var(--gc) 60%, transparent); animation: cnSpin 26s linear infinite; }
+.cl-sleep { min-height: 24rem; max-width: 56rem; margin: 0 auto; }
+
+/* Kosmos-Pfad: Himmelskarte */
+.cls-grid.cosmos { grid-template-columns: minmax(0, 1fr) 24rem; }
+.ks-sky { display: grid; place-items: center; background: radial-gradient(30rem 20rem at 72% 26%, rgba(56, 128, 170, 0.22), transparent 70%), radial-gradient(26rem 20rem at 22% 74%, rgba(190, 82, 120, 0.2), transparent 70%), radial-gradient(22rem 16rem at 24% 24%, rgba(210, 150, 70, 0.14), transparent 70%), radial-gradient(circle at 50% 50%, rgba(120, 84, 210, 0.42), rgba(40, 24, 84, 0.32) 34%, transparent 68%), radial-gradient(2px 2px at 14% 22%, #fff, transparent), radial-gradient(1.5px 1.5px at 78% 14%, #ffe9b8, transparent), radial-gradient(1.5px 1.5px at 88% 66%, #cfe4ff, transparent), radial-gradient(2px 2px at 24% 82%, #fff, transparent), radial-gradient(1px 1px at 42% 8%, #fff, transparent), radial-gradient(1px 1px at 63% 90%, #fff, transparent), radial-gradient(1px 1px at 8% 56%, #fff, transparent), #06050d; }
+.ks-sky svg { width: 100%; height: 100%; } .ks-l { stroke: rgba(200, 180, 255, 0.24); stroke-width: 1.6; stroke-dasharray: 3 6; } .ks-l.on { stroke: var(--c); stroke-width: 2.6; stroke-dasharray: none; filter: drop-shadow(0 0 4px var(--c)); }
+.ks { cursor: pointer; } .ks .b { fill: #0d0a18; stroke: #6a5a94; stroke-width: 1.6; } .ks .nt-g { overflow: visible; color: #8a78bc; } .ks .h { fill: transparent; stroke: transparent; stroke-width: 1.4; }
+.ks.next .b { stroke: var(--c); } .ks.next .nt-g { color: color-mix(in srgb, var(--c) 70%, #fff); animation: cnPulse 1.6s ease-in-out infinite; } .ks.on .b { fill: color-mix(in srgb, var(--c) 40%, #0d0a18); stroke: #fff6da; } .ks.on .nt-g { color: #fffaf0; filter: drop-shadow(0 0 6px var(--c)); } .ks.sel .h, .ks:hover .h { stroke: var(--nt-gilt-hi); }
+.ks-n { fill: color-mix(in srgb, var(--c) 72%, #fff); font: 400 17px var(--font-serif); dominant-baseline: middle; }
+/* schmale Schirme zeichnen den Himmel klein: Namen groß und unter den Arm des Sternbilds gerückt, statt über den Rand hinaus */
+@media (max-width: 480px) { .ks-n { font-size: 31px; } .ks-n.r { text-anchor: end; transform: translate(62px, 46px); } .ks-n.r.u { transform: translate(62px, 14px); } .ks-n.l { transform: translate(-4px, 0); text-anchor: middle; } }
+@media (min-width: 481px) and (max-width: 1100px) { .ks-n { font-size: 22px; } .ks-n.r { text-anchor: end; transform: translate(62px, 40px); } .ks-n.r.u { transform: translate(62px, 12px); } }
+@media (max-height: 520px) and (orientation: landscape) { .ks-n { font-size: 32px; } .ks-n.r { text-anchor: start; transform: translate(14px, 0); } .ks-n.r.u { transform: translate(18px, 0); } .ks-n.l { text-anchor: end; transform: translate(-10px, 0); } } .ks-stars { fill: #e9e2ff; } .ks-rings { fill: none; stroke: rgba(214, 178, 110, 0.2); stroke-width: 1; } .ks .r { fill: none; stroke: rgba(226, 196, 138, 0.6); stroke-width: 1.4; stroke-dasharray: 2 5; } .cl-ultpick { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+
+@media (max-width: 1240px) { .cls-grid:not(.cosmos) { grid-template-columns: minmax(0, 1fr) 20rem; } .cl-rail { display: none; } }
+@media (max-width: 860px) {
+  .cls-grid.cls-grid, .cls-grid.cls-grid.cosmos { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr); }
+  .cl-mark { width: 3.2rem; height: 3.2rem; } .cl-lv .nt-bar { width: 7rem; }
+  .cls-detail { grid-template-columns: auto minmax(0, 1fr); align-items: start; } .cls-detail :is(.cls-emblem.cls-emblem, .cl-orb.cl-orb) { width: 4.4rem; height: 4.4rem; } .cls-detail .cl-orb.cl-orb > svg { width: 2.1rem; height: 2.1rem; } .cls-detail .cl-orb.cl-orb s { inset: -0.5rem; } .cls-detail .cl-tx { justify-items: start; text-align: left; } .cls-detail .cl-chips { justify-content: flex-start; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .cls-grid.cls-grid, .cls-grid.cls-grid.cosmos { grid-template-columns: minmax(0, 1fr) 17rem; grid-template-rows: minmax(0, 1fr); }
+  .card.classtree .nt-win-head { padding-bottom: 0.2rem; } .cl-mark { width: 2.6rem; height: 2.6rem; } .card.classtree .nt-kicker { display: none; } .cls-detail .cls-emblem.cls-emblem, .cls-detail .cl-orb.cl-orb { width: 3.4rem; height: 3.4rem; } .cl-orb.cl-orb { width: 3.4rem; height: 3.4rem; } .cl-orb.cl-orb > svg { width: 1.7rem; height: 1.7rem; } .cl-orb.cl-orb s { inset: -0.4rem; } .cl-tx .nt-title { font-size: 1.2rem; } .ct-foot { display: flex; gap: 0.4rem; }
+}
 
 /* Emblem mit animierter Vorschau (nur CSS, keine neuen Shader): Ringe, Schnitte, Wellen je Muster */
 .cls-emblem { position: relative; width: 6.5em; height: 6.5em; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
-  background: radial-gradient(circle, color-mix(in srgb, var(--cc) 35%, #0e1216) 0%, #06080b 70%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--cc) 35%, #130f0c) 0%, #06080b 70%);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--cc) 70%, transparent), 0 0 1.4em color-mix(in srgb, var(--cc) 35%, transparent); }
-.cls-emblem i { font-style: normal; font-size: 2.6em; z-index: 1; color: #fff4da; text-shadow: 0 0 0.4em var(--cc); animation: clsBreath 2.2s ease-in-out infinite; }
 .cls-emblem s { position: absolute; inset: 20%; border-radius: 50%; border: 2px solid var(--cc); opacity: 0; animation: clsRing 1.8s ease-out infinite; }
 .cls-emblem s:nth-of-type(2) { animation-delay: 0.6s; border-color: var(--ca); }
 .cls-emblem s:nth-of-type(3) { animation-delay: 1.2s; }
@@ -143,36 +191,12 @@
 @keyframes clsRise { 0% { transform: translateY(70%); opacity: 1; } 100% { transform: translateY(-80%); opacity: 0; } }
 @keyframes clsCounter { 0% { transform: scale(1.4); opacity: 0; } 60% { transform: scale(0.9); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
 @keyframes clsHeal { 0% { transform: translateY(0) scale(0.6); opacity: 1; } 100% { transform: translateY(-500%) scale(1.2); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .cls-emblem i, .cls-emblem s, .cls-node.next { animation: none; } }
-
-/* Wahlkarten (Element, Faust-Pfad; auch in der Erschaffung) */
-.cls-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15em, 1fr)); gap: 0.5em; }
-.cls-card { padding: 0.55em 0.65em; border-radius: var(--r-md); background: rgba(0, 0, 0, 0.35); border: 1px solid color-mix(in srgb, var(--cc) 40%, var(--hairline));
-  border-left: 3px solid var(--cc); display: grid; gap: 0.3em; align-content: start; }
-.cls-card.on { box-shadow: 0 0 0 1px var(--cc) inset, 0 0 1em color-mix(in srgb, var(--cc) 30%, transparent); }
-.cls-card-h { display: flex; align-items: center; gap: 0.4em; flex-wrap: wrap; }
-.cls-card-h b { font-family: var(--font-serif); }
-.cls-card p { margin: 0; }
-
-/* Geistes-Faji */
-.cls-geist { display: grid; grid-template-columns: repeat(auto-fill, minmax(18em, 1fr)); gap: 0.55em; }
-.cls-gcard { display: grid; grid-template-columns: 3.4em minmax(0, 1fr); gap: 0.55em; padding: 0.6em; border-radius: var(--r-md);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--ga) 70%, #000), rgba(0, 0, 0, 0.45)); border: 1px solid color-mix(in srgb, var(--gc) 45%, transparent); }
-.cls-gicon { width: 3.4em; height: 3.4em; border-radius: 50%; display: grid; place-items: center; font-size: 1.2em;
-  background: radial-gradient(circle, color-mix(in srgb, var(--gc) 50%, #000), #05070a 75%); box-shadow: 0 0 0 2px var(--gc), 0 0 1em color-mix(in srgb, var(--gc) 40%, transparent); }
-.cls-gicon i { font-style: normal; }
-.cls-gicon[data-g="koenig"] { box-shadow: 0 0 0 2px var(--gc), 0 0 0 5px #120404, 0 0 1.4em #ffd27a; }
-.cls-gbody p { margin: 0.2em 0; }
-.cls-pips { display: flex; gap: 0.2em; margin: 0.2em 0; }
-.cls-pips span { width: 0.8em; height: 0.35em; border-radius: 1px; background: rgba(255, 255, 255, 0.12); }
-.cls-pips span.on { background: var(--gc); box-shadow: 0 0 4px var(--gc); }
+@media (prefers-reduced-motion: reduce) { .cls-emblem i, .cls-emblem s { animation: none; } }
 
 /* Aktionsleiste: Formen 6 – 10 und Geistes-Faji (Fighter-HUD) */
 .fh-arts.two { display: grid; grid-template-columns: repeat(5, auto); gap: 0.25em; }
 .fh-art.geist { --c: #ffd27a; }
 .fh-art.lock { opacity: 0.4; filter: grayscale(0.7); }
 .fh-geist { display: flex; gap: 0.25em; margin-left: 0.4em; }
-.fh-role { font-size: 0.7em; margin-left: 0.3em; }
 
 /* Zielrahmen: Rolle */
-.tf-role { font-size: 0.72em; margin-left: 0.4em; opacity: 0.9; }

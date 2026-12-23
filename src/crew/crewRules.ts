@@ -141,6 +141,7 @@ export function cleanRoster(raw: unknown, tier: number, t: number, seed = 7): Cr
   r.morale = Math.max(0, Math.min(100, fin(raw.morale, MORALE.base)));
   r.dayAcc = Math.max(0, fin(raw.dayAcc, 0));
   r.lastT = Math.max(0, fin(raw.lastT, t));
+  if (raw.land === 'wache') r.land = 'wache';
   if (r.next <= r.officers.length + r.sailors.length + r.trinkets.length) r.next = r.officers.length + r.sailors.length + r.trinkets.length + 1;
   return r;
 }

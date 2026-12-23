@@ -507,7 +507,7 @@ export function linenLook<T extends Partial<CharacterLook>>(look: T): T {
   };
 }
 
-/** Die neuen Bewohner von Ankerglück für die Einführung (relativ zur Inselmitte wie TOWN_NPCS); Hafenmeisterin Ilse kennt man schon */
+/** Die neuen Bewohner von Ankerglück für die Einführung (relativ zur Inselmitte wie TOWN_NPCS); Hafenkapitänin Ilse kennt man schon */
 export const TUTORIAL_NPC_IDS = { pier: 'hinnerk', smith: 'bodo', master: 'konrad', harbor: 'ilse', mayor: 'gerstenkorn' } as const;
 
 /** Startpunkt am Strand (relativ zur Inselmitte von Ankerglück): freier Sand südwestlich des Piers, Blick zum Pier und zu Hinnerk */

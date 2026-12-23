@@ -53,19 +53,20 @@ function runDirector(seconds: number, seed = 1234, player = HOME) {
   const P = [player];
   const violations: string[] = [];
   for (let t = 0; t < seconds; t++) {
-    const before = d.active().map((e) => ({ x: e.x, z: e.z, id: e.id }));
+    const before = d.active().map((e) => ({ x: e.x, z: e.z, id: e.id, battle: !!e.battle }));
     d.update(1, P);
     for (const n of d.drain()) {
       notices.push(n.type);
       // verglichen wird mit allem, was nach dem Schritt noch läuft (ein Ereignis, das im selben Schritt endet, gibt seinen Platz frei)
-      if (n.type === 'eventStart') spawns.push({ t: d.state.t, ev: JSON.parse(JSON.stringify(n.event)), activeBefore: before.length, others: before.filter((b) => d.active().some((e) => e.id === b.id)) });
+      // Trümmer und Flöße nach Schlachten und Untergängen (6.0) sind Folgen: sie belegen keinen Platz und zählen hier nicht
+      if (n.type === 'eventStart' && !n.event.battle) spawns.push({ t: d.state.t, ev: JSON.parse(JSON.stringify(n.event)), activeBefore: before.filter((b) => !b.battle).length, others: before.filter((b) => !b.battle).filter((b) => d.active().some((e) => e.id === b.id)) });
       if (n.type === 'eventEnd') ends.push({ t: d.state.t, ev: JSON.parse(JSON.stringify(n.event)) });
     }
-    counts.push(d.active().length);
+    counts.push(d.active().filter((e) => !e.battle).length);
     // Plätze je Art: laufende plus wartende nie mehr als `max`
     for (const k of WORLD_EVENT_KINDS) {
       if (k === 'weltboss') continue;
-      const n = d.active().filter((e) => e.kind === k).length + d.cooling(k);
+      const n = d.active().filter((e) => e.kind === k && !e.battle).length + d.cooling(k);
       if (n > WORLD_EVENT_DEFS[k].max) violations.push(`${k}@${t}: ${n}`);
     }
   }
@@ -77,7 +78,7 @@ function runDirector(seconds: number, seed = 1234, player = HOME) {
 describe('WorldEventDirector: Lebenszyklus, Abstände, Wartezeiten', () => {
   const R = runDirector(3600);
 
-  it('führt gleichzeitig 6 bis 8 Ereignisse (seit 4.5C; nach dem Auffüllen nie mehr als 8, Einbrüche unter 6 nur kurz beim Nachrücken)', () => {
+  it('führt gleichzeitig 7 bis 11 Ereignisse (seit 6.0; nach dem Auffüllen nie mehr als 11, Einbrüche unter 7 nur kurz beim Nachrücken)', () => {
     expect(Math.max(...R.counts)).toBeLessThanOrEqual(DIRECTOR.maxActive);
     const after = R.counts.slice(60);
     let run = 0, worst = 0, below = 0;
@@ -87,9 +88,9 @@ describe('WorldEventDirector: Lebenszyklus, Abstände, Wartezeiten', () => {
     expect(R.counts[20]).toBeGreaterThanOrEqual(DIRECTOR.minActive);
   });
 
-  it('alle Arten kommen vor, jede mit ihrem Horizont-Signal (Kriegs-Nachschub nur, wenn irgendwo belagert wird – hier ohne Krieg)', () => {
+  it('alle Arten kommen vor, jede mit ihrem Horizont-Signal (Kriegs-Nachschub nur bei Belagerungen, Geisterschiffe nur in Leucht-Nächten, Havaristen nur im Gewitter)', () => {
     const kinds = new Set(R.spawns.map((s) => s.ev.kind));
-    for (const k of WORLD_EVENT_KINDS) expect(kinds.has(k), k).toBe(k !== 'nachschub');
+    for (const k of WORLD_EVENT_KINDS) if (k === 'nachschub' || k === 'geisterschiff') expect(kinds.has(k), k).toBe(false); else if (k !== 'sturmbergung') expect(kinds.has(k), k).toBe(true);
     for (const s of R.spawns) expect(s.ev.beacon).toBe(WORLD_EVENT_DEFS[s.ev.kind].beacon);
   });
 
@@ -131,7 +132,7 @@ describe('WorldEventDirector: Lebenszyklus, Abstände, Wartezeiten', () => {
     expect(R.ends.length).toBeGreaterThan(0);
     for (const e of R.ends) {
       expect(e.ev.phase).toBe('beendet');
-      expect(['gesiegt', 'abgelaufen', 'entkommen', 'geborgen']).toContain(e.ev.outcome);
+      expect(['gesiegt', 'abgelaufen', 'entkommen', 'geborgen', 'verloren']).toContain(e.ev.outcome);
       expect(R.d.state.events.some((x) => x.id === e.ev.id && R.d.state.t - e.t > DIRECTOR.linger + 1)).toBe(false);
     }
   });
@@ -273,7 +274,7 @@ describe('TradeConvoySystem: Routen, Navigation, echte Märkte', () => {
       expect(from.profile.produce).toContain(c.good);
       expect(to.profile.demand).toContain(c.good);
       expect(c.units).toBeGreaterThanOrEqual(8);
-      expect(c.ships.filter((s) => s.role === 'frachter')).toHaveLength(1);
+      expect(c.ships.filter((s) => s.role === 'frachter')).toHaveLength(CONVOY.freighters[c.dangerTier - 1]);
       expect(c.ships.filter((s) => s.role === 'eskorte').length).toBe(CONVOY.escorts[c.dangerTier - 1]);
       expect(c.ships.filter((s) => s.role === 'eskorte').length).toBeGreaterThanOrEqual(1);
       expect(c.ships.filter((s) => s.role === 'eskorte').length).toBeLessThanOrEqual(2);
@@ -342,10 +343,9 @@ describe('TradeConvoySystem: Routen, Navigation, echte Märkte', () => {
     const site: MarketSite = { id: dest.id, name: dest.name, profile: dest.profile, war: { borderDist: 9999, occupied: false, fort: false } };
     const eco = emptyEconomy(0);
     const before = { ...marketAt(eco, site, 0).stock };
-    const fr = c.ships.find((s) => s.role === 'frachter')!;
-    fr.down = true; fr.byPlayer = true; fr.boarded = true;
-    const n = sys.step(c, 1, () => 0.5);
-    expect(n?.type).toBe('convoyPlundered');
+    // seit 6.0 bis zu zwei Kauffahrer: jeder wird einzeln abgerechnet, mit dem letzten ist der Konvoi geplündert
+    let n = null;
+    for (const fr of c.ships.filter((s) => s.role === 'frachter')) { fr.down = true; fr.byPlayer = true; fr.boarded = true; n = sys.step(c, 1, () => 0.5); expect(n?.type).toBe('convoyPlundered'); }
     expect(c.status).toBe('gepluendert');
     // keine Lieferung: der Markt erholt sich nur zum Gleichgewicht (bleibt knapp), der Preis der Ware bleibt der Knappheitspreis
     const after = marketAt(eco, site, 100).stock;
@@ -507,7 +507,7 @@ describe('Lokale Wetterzellen', () => {
     expect(cellSpeedK(strongestCell([], 0, 0, newCellSample()))).toBe(1);
   });
 
-  it('Zellen ziehen und vergehen; das Wetter mischt die Zelle am Spieler ein (lokal statt global, ohne zufälligen Globalwechsel)', () => {
+  it('Zellen ziehen und vergehen; das Wetter mischt die Zelle am Spieler ein (lokal statt global, über der Abfolge der Zustandsmaschine)', () => {
     const list = [cell('gewitter', 0)];
     stepCells(list, 10);
     expect(list[0].x).toBeCloseTo(1020, 6);
@@ -516,6 +516,8 @@ describe('Lokale Wetterzellen', () => {
     expect(list).toHaveLength(0);
     const w = new Weather(new Scene());
     w.cellsDrive = true;
+    // Update 6.0: das Wetter der offenen Welt folgt einer weichen Abfolge (tests/weather600.test.ts); hier steht sie still, damit nur die Zelle wirkt
+    w.auto = false;
     w.setWeather('klar', true);
     w.cell = { k: 1, params: WEATHER_CELL_DEFS.nebelbank.params };
     for (let i = 0; i < 600; i++) w.update(0.5, { x: 0, y: 0, z: 0 } as never);
@@ -663,6 +665,7 @@ function runtimeImports(rel: string): Set<string> {
     let m: RegExpExecArray | null;
     while ((m = re.exec(src))) {
       const spec = m[1];
+      if (spec.endsWith('.json')) continue;
       if (spec.startsWith('.')) {
         const base = path(new URL(spec, new URL(`file:///${file.replace(/\\/g, '/')}`)));
         visit(base.endsWith('.ts') ? base : `${base}.ts`);

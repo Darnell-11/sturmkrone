@@ -7,10 +7,11 @@ import {
   FactionWarEngine, NationRegistry, cleanFactionWar, pointsMean, siegePoints,
   type ArmadaState, type FactionWarState, type WarIsland, type WarNotice,
 } from '../src/world/factionWarEngine';
-import { MarkClusters, WAR_CLUSTER_PX, WAR_LABEL_ZOOM, fitScale } from '../src/ui/mapView';
-import { defaultLayers, drawWorldMap, lastLabels, MAP_LAYERS } from '../src/ui/worldMapDraw';
+import { MarkClusters, WAR_CLUSTER_PX, WAR_LABEL_ZOOM } from '../src/ui/mapView';
+import { defaultLayers, drawChartLive, MAP_LAYERS } from '../src/ui/map/chartLive';
 import { REGIONS } from '../src/data/regions';
-import type { WorldMapData } from '../src/ui/minimap';
+import type { WorldMapData } from '../src/ui/map/mapMarks';
+import { chartView, fakeCtx, overlaps } from './helpers/mapCanvas';
 import { migrateSave } from '../src/core/save/migrations';
 import { createSave, SAVE_VERSION } from '../src/core/save/types';
 
@@ -349,20 +350,6 @@ describe('Spielstand: 4.5.0-Stände laden ohne Verlust', () => {
 // ---------------------------------------------------------------------------------------------------------------
 // Weltkarte
 
-/** Zeichenfläche ohne Browser: zeichnet nichts, merkt sich Texte; Textbreite = 6,5 px je Zeichen */
-function fakeCtx(texts: string[]): CanvasRenderingContext2D {
-  const grad = { addColorStop() {} };
-  const target: Record<string, unknown> = {
-    measureText: (t: string) => ({ width: t.length * 6.5 }),
-    fillText: (t: string) => { texts.push(t); },
-    createRadialGradient: () => grad, createLinearGradient: () => grad,
-  };
-  return new Proxy(target, {
-    get: (o, k: string) => (k in o ? o[k] : () => undefined),
-    set: (o, k: string, v) => { o[k] = v; return true; },
-  }) as unknown as CanvasRenderingContext2D;
-}
-
 /** Ein dichtes Kriegsgebiet mitten in der Karte: sechs Belagerungen und drei Großschlachten auf engem Raum */
 function warMap(): WorldMapData {
   const DEFS = REGIONS.flatMap((r) => r.islands);
@@ -379,16 +366,6 @@ function warMap(): WorldMapData {
       conquered: [{ x: near[1].x, z: near[1].z, r: near[1].r, color: '#E0373F' }],
     },
   };
-}
-
-function overlaps(): number {
-  const L = lastLabels(), a: number[] = [], b: number[] = [];
-  let bad = 0;
-  for (let i = 0; i < L.count; i++) for (let j = i + 1; j < L.count; j++) {
-    L.at(i, a); L.at(j, b);
-    if (a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]) bad++;
-  }
-  return bad;
 }
 
 describe('Weltkarte: Krieg & Frontlinien ohne Textüberlappung', () => {
@@ -418,26 +395,26 @@ describe('Weltkarte: Krieg & Frontlinien ohne Textüberlappung', () => {
     const W = 1440, H = 900;
     // 1,00×: Gesamtansicht
     let texts: string[] = [];
-    drawWorldMap(fakeCtx(texts), W, H, 1, { cx: 0, cz: 0, scale: fitScale(W, H) }, d, { selected: null, layers: defaultLayers(), fog: null, zoom: 1 });
+    drawChartLive(fakeCtx(texts), W, H, 1, chartView(W, H, 1), d, { selected: null, layers: defaultLayers(), zoom: 1, t: 0 });
     expect(texts.some((t) => t.startsWith('Belagerung von') || t.startsWith('Großschlacht'))).toBe(false);
     expect(texts.some((t) => t.startsWith('×'))).toBe(true);
     expect(overlaps()).toBe(0);
     // angeklickte Insel: ihr Belagerungstext trotz Bündelung
     texts = [];
     const sel = d.wars!.sieges[2].id!;
-    drawWorldMap(fakeCtx(texts), W, H, 1, { cx: 0, cz: 0, scale: fitScale(W, H) }, d, { selected: sel, layers: defaultLayers(), fog: null, zoom: 1 });
+    drawChartLive(fakeCtx(texts), W, H, 1, chartView(W, H, 1), d, { selected: sel, layers: defaultLayers(), zoom: 1, t: 0 });
     expect(texts.filter((t) => t.startsWith('Belagerung von')).length).toBe(1);
     expect(overlaps()).toBe(0);
     // 2,50×: volle Texte um die Kartenmitte
     texts = [];
-    drawWorldMap(fakeCtx(texts), W, H, 1, { cx: 0, cz: 0, scale: fitScale(W, H) * 2.5 }, d, { selected: null, layers: defaultLayers(), fog: null, zoom: 2.5 });
+    drawChartLive(fakeCtx(texts), W, H, 1, chartView(W, H, 2.5), d, { selected: null, layers: defaultLayers(), zoom: 2.5, t: 0 });
     expect(2.5).toBeGreaterThanOrEqual(WAR_LABEL_ZOOM);
     expect(texts.filter((t) => t.startsWith('Belagerung von')).length).toBeGreaterThan(0);
     expect(texts.some((t) => t.startsWith('Großschlacht'))).toBe(true);
     expect(overlaps()).toBe(0);
     // Ebene aus: weder Symbole noch Texte des Krieges
     texts = [];
-    drawWorldMap(fakeCtx(texts), W, H, 1, { cx: 0, cz: 0, scale: fitScale(W, H) * 2.5 }, d, { selected: null, layers: { ...defaultLayers(), war: false }, fog: null, zoom: 2.5 });
+    drawChartLive(fakeCtx(texts), W, H, 1, chartView(W, H, 2.5), d, { selected: null, layers: { ...defaultLayers(), war: false }, zoom: 2.5, t: 0 });
     expect(texts.some((t) => t.startsWith('Belagerung von') || t.startsWith('×'))).toBe(false);
   });
 });

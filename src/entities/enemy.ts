@@ -1,6 +1,6 @@
 import { BOSS_PRESENCE, BOSS_PRESENCE_DEFAULT, NPC_LIFE, type ExpressionId } from '../data/characterRig';
 import {
-  AdditiveBlending,
+  BufferAttribute,
   BufferGeometry,
   CanvasTexture,
   Color,
@@ -23,7 +23,9 @@ import type { CharacterAssets } from './character/assets';
 import { Character } from './character/character';
 import { enemyWeapons } from './character/weapons';
 import { markShared } from '../render/dispose';
-import { NavAgent, type NavGrid } from '../ai/navGrid';
+import { asFlat } from '../render/shaderPool';
+import { NavAgent, unstick, type NavGrid } from '../ai/navGrid';
+import { fairWindup } from '../ai/landRoles';
 import { ENEMY_TREE, perceive, type BrainCtx } from '../ai/enemyBrain';
 import { Hurtbox } from '../combat/hitbox';
 import { sweepMove, type SweepGround } from '../combat/sweep';
@@ -35,6 +37,7 @@ import { POSTURE } from '../data/actionStyles';
 
 export type EnemyState = 'idle' | 'patrol' | 'suspicious' | 'chase' | 'strafe' | 'flank' | 'retreat' | 'windup' | 'attack' | 'recover' | 'hit' | 'stagger' | 'air' | 'down' | 'dead' | 'transition';
 
+const _free = { x: 0, z: 0 };
 /** Zustände, in denen der Verhaltensbaum entscheidet (alle anderen gehören zu Angriffen und Treffer-Reaktionen) */
 const FREE: ReadonlySet<EnemyState> = new Set(['idle', 'patrol', 'suspicious', 'chase', 'strafe', 'flank', 'retreat']);
 /** Zustände ohne Kampf (zählen nicht als „im Gefecht“ für den Lager-Alarm) */
@@ -59,6 +62,8 @@ export interface EnemyWorld {
   readonly targetYaw: number;
   /** Wie viele andere Gegner greifen das Ziel von e gerade an? */
   attackersNear(e: Enemy): number;
+  /** Alle Gegner im Kampf (6.0: Schildträger decken Schützen und Heiler; fehlt = jeder für sich) */
+  readonly enemies?: readonly Enemy[];
   /** Boss beginnt Phase 2 oder 3 (Brüllen, Schockring, Banner) */
   bossPhase(e: Enemy, phase: number): void;
   /** Haltebalken des Bosses leer: „Break“ */
@@ -104,14 +109,11 @@ const EXCL_TEX = (() => {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d')!;
-  g.font = '900 56px sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.lineWidth = 8;
-  g.strokeStyle = '#1b1410';
-  g.strokeText('!', 32, 34);
-  g.fillStyle = '#ffffff';
-  g.fillText('!', 32, 34);
+  // geschmiedete Form statt Schriftzeichen: Klinge und Raute, in dunklem Rand
+  g.beginPath();
+  for (const q of [[32, 5, 38.5, 13, 34.2, 41, 29.8, 41, 25.5, 13], [32, 45, 37.5, 51.5, 32, 58, 26.5, 51.5]]) { g.moveTo(q[0], q[1]); for (let i = 2; i < q.length; i += 2) g.lineTo(q[i], q[i + 1]); g.closePath(); }
+  g.lineWidth = 6; g.lineJoin = 'round'; g.strokeStyle = '#1b1410'; g.stroke();
+  g.fillStyle = '#ffffff'; g.fill();
   return markShared(new CanvasTexture(c));
 })();
 /** Fragezeichen über dem Kopf: Gegner hat etwas bemerkt, sucht aber noch */
@@ -119,7 +121,7 @@ const QUEST_TEX = (() => {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d')!;
-  g.font = '900 52px sans-serif';
+  g.font = "700 52px Georgia, 'Times New Roman', serif";
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.lineWidth = 8;
@@ -131,6 +133,8 @@ const QUEST_TEX = (() => {
 })();
 const BRAIN: BrainCtx = { w: null as unknown as EnemyWorld, nav: null, dt: 0, tx: 0, tz: 0, tYaw: NaN, dist: 0, toT: 0, los: false };
 const STEER = { x: 0, z: 0 };
+/** Teiltreffer eines Angriffs innerhalb dieser Zeit (s) sind EIN Schlag auf den Schild */
+const BLOCK_BEAT = 0.35;
 
 /** Wartezeit (s) einer Boss-Fähigkeit zwischen zwei Einsätzen, falls die Daten keine nennen */
 const MECH_CD: Record<string, number> = { summon: 26, guard: 20, counter: 15, blink: 7, lunge: 4, signal: 8 };
@@ -173,6 +177,8 @@ export class Enemy {
   readonly threat: ThreatTable | null;
   /** Ziel der Fähigkeiten dieses Gegners: Kennung aus der Bedrohungstabelle (Spielfigur, Offizier, Trupp oder später ein Mitspieler) */
   /** Boss: Lebensanteile, bei denen die nächste Phase beginnt (für Marken in der Boss-Leiste) */
+  /** Tempo-Stufe eines Bosses: mit `rage` (Raid-Endbosse) bleibt die dritte Phase so schnell und so klar angekündigt wie die zweite */
+  get tempo(): number { return this.def.rage ? Math.min(2, this.phase) : this.phase; }
   get phaseMarks(): number[] {
     const pa = this.def.phaseAt ?? BOSS.phaseAt;
     return (this.def.phases ?? 3) >= 3 ? [pa[0], pa[1]] : [pa[0]];
@@ -218,6 +224,11 @@ export class Enemy {
   hasToken = false;
   /** Zuletzt getroffen (für Lebensbalken) */
   lastHit = -99;
+  /** Sichtprüfung des Lebensbalkens (Kampfsystem): nächste Prüfung und letztes Ergebnis */
+  barAt = -1;
+  barOk = true;
+  /** Letzter Abwehr-Ruck hinter dem Schild (s) */
+  private blockedAt = -99;
   timer = 0;
   private atk: EnemyAttack | null = null;
   private struck = false;
@@ -259,6 +270,9 @@ export class Enemy {
   readonly spot = { x: 0, z: 0 };
   /** Seite beim Flankieren (−1 links, 1 rechts) */
   flankSide = Math.random() < 0.5 ? -1 : 1;
+  /** Schützling eines Schildträgers und Zeit bis zur nächsten Wahl (s) */
+  ward: Enemy | null = null;
+  wardT = 0;
   /** Rückzug ab diesem Lebensanteil (Legenden nie, Elite später), einmal je Kampf */
   readonly retreatAt: number;
   retreatT = 0;
@@ -341,7 +355,7 @@ export class Enemy {
     // Boss-Waffen sind Blender-Modelle am Beute-Set (Haupt- und Nebenhand): die Standardwaffe weicht ihnen (Character.hold nimmt das Set-Modell)
     if (this.def.kit && w.right) { w.right.userData.swordSkin = true; this.char.hold('r', w.right); this.char.hold('l', null); }
     else { this.char.hold('r', w.right); this.char.hold('l', w.left); }
-    this.marker = new Sprite(new SpriteMaterial({ map: EXCL_TEX, color: new Color(4, 1.2, 0.8), depthTest: false, transparent: true, blending: AdditiveBlending }));
+    this.marker = new Sprite(new SpriteMaterial({ map: EXCL_TEX, color: new Color(1.7, 0.36, 0.16), depthTest: false, transparent: true, fog: false }));
     this.marker.scale.setScalar(0.7);
     this.marker.position.y = 2.4;
     this.marker.visible = false;
@@ -419,7 +433,7 @@ export class Enemy {
     if (this.state === 'windup') return;
     const m = this.marker.material as SpriteMaterial;
     m.map = kind === 'suspect' ? QUEST_TEX : EXCL_TEX;
-    m.color.set(kind === 'alert' ? new Color(4, 1.2, 0.8) : kind === 'suspect' ? new Color(3.5, 3, 1.2) : new Color(1.4, 2.2, 4));
+    m.color.set(kind === 'alert' ? new Color(1.7, 0.36, 0.16) : kind === 'suspect' ? new Color(1.6, 1.15, 0.38) : new Color(0.5, 0.95, 1.7));
     this.marker.visible = true;
     this.markerT = kind === 'suspect' ? 0.3 : 0.9;
   }
@@ -502,8 +516,9 @@ export class Enemy {
     if (this.def.frontBlock && !h.heavy && this.state !== 'stagger') {
       const facing = Math.sin(this.yaw) * -h.dirX + Math.cos(this.yaw) * -h.dirZ;
       if (facing > 0.4 && !h.breakGuard) {
+        // 6.0: die Teiltreffer eines Wirbels zählen alle auf die Haltung (so bricht ein ganzer Wirbel den Schild auf), der Abwehr-Ruck kommt aber nur einmal
         this.poise -= h.poise * 0.5;
-        this.char.play('blockHit', { restart: true, fade: 0.05, onDone: () => this.toChase() });
+        if (now - this.blockedAt > BLOCK_BEAT) { this.blockedAt = now; this.char.play('blockHit', { restart: true, fade: 0.05, onDone: () => this.toChase() }); }
         if (this.poise > 0) return 'blocked';
       } else if (facing > 0.4) this.poise = 0;
     }
@@ -731,7 +746,7 @@ export class Enemy {
       const frac = this.hp / this.maxHp;
       const pa = def.phaseAt ?? BOSS.phaseAt;
       const ph = (def.phases ?? 3) >= 3 && frac < pa[1] ? 3 : frac < pa[0] ? 2 : 1;
-      if (ph > this.phase && this.state !== 'air') { this.phase = ph; this.dmg *= 1.15; this.beginTransition(w); }
+      if (ph > this.phase && this.state !== 'air') { for (let q = this.phase + 1; q <= ph; q++) this.dmg *= def.rage?.[q - 2] ?? 1.15; this.phase = ph; this.beginTransition(w); }
     }
     // Haltungsleiste (Elite, Kommandanten, Endbosse): Bruch läuft ab, danach ist sie wieder voll; sonst lädt sie sich nach 3 s ohne Treffer langsam auf
     if (this.hasPosture && this.alive) {
@@ -742,7 +757,7 @@ export class Enemy {
         else if (FREE.has(this.state)) { this.state = 'stagger'; this.timer = this.brokenT; this.char.play('stun', { fade: 0.08, restart: true }); }
       } else if (this.poise < this.def.poise && w.playerActive && this.sinceHit > 3 && this.sunderT <= 0) this.poise = Math.min(this.def.poise, this.poise + this.def.poise * (def.boss ? BOSS.breakRegen : POSTURE.regenRate) * dt);
     }
-    const speed = def.speed * (def.boss ? 1 + (this.phase - 1) * 0.15 : 1) * (this.slowT > 0 ? 0.45 : 1) * this.auraSpeed * (this.guardT > 0 ? 0.6 : 1);
+    const speed = def.speed * (def.boss ? 1 + (this.tempo - 1) * 0.15 : 1) * (this.slowT > 0 ? 0.45 : 1) * this.auraSpeed * (this.guardT > 0 ? 0.6 : 1);
 
     let mvx = 0, mvz = 0;
     const face = (target: number, rate = 8) => {
@@ -777,6 +792,7 @@ export class Enemy {
           if (rest > this.gStop) {
             const k = speed * this.gSpeed * Math.min(1, 0.35 + (rest - this.gStop));
             mvx = STEER.x * k; mvz = STEER.z * k;
+            if (this.agent.wedged) this.freeWedge(w);
           }
         }
         if (this.strafeK > 0) {
@@ -807,7 +823,7 @@ export class Enemy {
           this.state = 'attack';
           this.marker.visible = false;
           this.struck = false;
-          const a = this.char.playClip(this.atk.clip, { loop: false, speed: this.atk.speed * (def.boss ? 1 + (this.phase - 1) * 0.1 : 1), fade: 0.05, restart: true, onDone: () => this.endAttack(w) });
+          const a = this.char.playClip(this.atk.clip, { loop: false, speed: this.atk.speed * (def.boss ? 1 + (this.tempo - 1) * 0.1 : 1), fade: 0.05, restart: true, onDone: () => this.endAttack(w) });
           if (!a) this.endAttack(w);
           if (this.aim) { this.aim.removeFromParent(); this.aim = null; }
         } else if (this.aim && p) {
@@ -993,6 +1009,15 @@ export class Enemy {
     w.splashdown?.(this, ko);
   }
 
+  /** Verkeilt (Treppe, Mauerecke, Palme): steht nur ein Kamerad im Weg, geht es andersherum; sonst ein kleines Stück zum Ziel hin versetzen */
+  private freeWedge(w: EnemyWorld) {
+    this.agent.clearWedge();
+    this.flankSide = -this.flankSide;
+    for (const o of w.enemies ?? []) if (o !== this && o.alive && Math.hypot(o.x - this.x, o.z - this.z) < this.radius + o.radius + 0.35) return;
+    const u = unstick(this.sweepGround(w) as { constrain(x: number, z: number, r?: number): { x: number; z: number } }, this.x, this.z, this.gx, this.gz, this.radius, this.y, _free);
+    if (u && Math.abs(w.ground(u.x, u.z, this.y) - this.y) < 1.2) { this.x = u.x; this.z = u.z; }
+  }
+
   /** Angriff beginnen (Ausholen mit Warnzeichen) – ruft der Verhaltensbaum */
   startWindup(w: EnemyWorld) {
     this.markerT = 0;
@@ -1013,14 +1038,15 @@ export class Enemy {
     if (cd > 0) this.atkCd.set(this.atk, this.clock + cd);
     this.atkSeq++;
     this.state = 'windup';
-    this.timer = this.atk.windup * (this.def.boss && this.phase === 3 ? 0.7 : 1);
+    this.timer = fairWindup(this.atk.windup, p ? Math.atan2(p.x - this.x, p.z - this.z) : 0, p ? w.targetYaw : NaN, !!this.def.boss || !!this.def.raid) * (this.def.boss && this.tempo === 3 ? 0.7 : 1);
     this.marker.visible = true;
     (this.marker.material as SpriteMaterial).color.set(this.atk.aoe || this.atk.windup > 0.7 ? new Color(5, 0.6, 0.3) : new Color(4, 3.2, 0.6));
     // Ausholen: Anfang der Angriffsanimation sehr langsam
     this.char.playClip(this.atk.clip, { loop: false, speed: 0.12, fade: 0.15, restart: true });
     if (this.atk.projectile && this.def.weapon === 'muskete') {
-      const g = new BufferGeometry().setFromPoints([this.pos, this.pos]);
-      this.aim = new Line(g, new LineBasicMaterial({ color: new Color(4, 0.4, 0.3), transparent: true, opacity: 0.8 }));
+      // Normalen und ohne Nebel: dasselbe Programm wie die übrigen leuchtenden Flächen (kein eigenes mitten im Kampf)
+      const g = new BufferGeometry().setFromPoints([this.pos, this.pos]); g.setAttribute('normal', new BufferAttribute(new Float32Array(6), 3));
+      this.aim = new Line(g, asFlat(new LineBasicMaterial({ color: new Color(4, 0.4, 0.3), transparent: true, opacity: 0.8, fog: false })));
       this.aim.frustumCulled = false;
       this.char.holder.parent?.add(this.aim);
     }

@@ -5,6 +5,7 @@ import { GEAR_SET_BY_ID, SETS, tierOfSet } from '../data/gear';
 import type { Tier } from '../data/balanceConfig';
 import { rarityRank, type Rarity } from '../data/rarity';
 import type { GearState } from './save/types';
+import { unlockLook } from '../gear600/wardrobe';
 
 export { CAT_LABEL };
 
@@ -35,14 +36,14 @@ export function wornLoot(g: GearState): EquipDef[] {
 /** Wie viele Stücke eines Sets liegen im Beutel / sind angelegt */
 export const setCount = (setId: string, ids: readonly string[]) => ids.filter((i) => EQUIP_BY_ID[i]?.set === setId).length;
 
-/** Setbonus für die angelegten Stücke: ab drei der kleine, bei allen der große (ersetzt den kleinen) */
+/** Setbonus für die angelegten Stücke: ab drei (6.0: ab `smallAt`) der kleine, bei allen der große (ersetzt den kleinen) */
 export function setBonuses(worn: readonly EquipDef[]): { set: string; n: number; total: number; bonus: GearBonus | null }[] {
   const counts = new Map<string, number>();
   for (const d of worn) if (d.set) counts.set(d.set, (counts.get(d.set) ?? 0) + 1);
   return [...counts].map(([id, n]) => {
     const set = GEAR_SET_BY_ID[id];
     const total = Object.keys(set.pieces).length;
-    return { set: id, n, total, bonus: n >= total ? set.bonusAll : n >= 3 ? set.bonus3 : null };
+    return { set: id, n, total, bonus: n >= total ? set.bonusAll : n >= (set.smallAt ?? 3) ? set.bonus3 : null };
   });
 }
 
@@ -107,14 +108,19 @@ export function rollGearByTier(tier: Tier, owned: readonly string[], rnd: () => 
   return fresh.length ? fresh[Math.min(fresh.length - 1, Math.floor(rnd() * fresh.length))] : null;
 }
 
+/** Güte zum Vergleichen: Mythisches steht über Legendärem (6.0) */
+export const gearRank = (d: EquipDef): number => rarityRank(d.rarity) + (d.mythic ? 1 : 0);
+
 /** Ins Beutel legen; legt an, wenn der Platz leer ist oder das Stück seltener ist als das getragene */
 export function grantLoot(g: GearState, d: EquipDef): boolean {
   ensureLoot(g);
   if (g.loot!.includes(d.id)) return false;
   g.loot!.push(d.id);
+  // 6.0: einmal gefunden = Aussehen im Kleiderschrank für immer frei
+  unlockLook(g, d.id);
   const c = catOf(d);
   const cur = lootDef(g.outfit![c]);
-  const better = !cur || rarityRank(d.rarity) > rarityRank(cur.rarity);
+  const better = !cur || gearRank(d) > gearRank(cur);
   if (better) wearLoot(g, d.id);
   return true;
 }

@@ -33,7 +33,7 @@ export const COSMETIC_HATS = {
 /** Brillen (4.6G): eigene Kategorie – Hut und Brille lassen sich zusammen tragen */
 export const GLASSES = { keine: 'Keine', flieger: 'Fliegerbrille', rund: 'Runde Brille', monokel: 'Monokel' } as const;
 export type Glasses = keyof typeof GLASSES;
-/** Helme der Ausrüstung (gear/rigid.ts): kommen nur als Beute und aus dem Laden, nicht aus dem Editor */
+/** Helme der alten Ausrüstungs-Sets: kommen nur als Beute und aus dem Laden, nicht aus dem Editor */
 export const GEAR_HATS = {
   helm_kappe: 'Eisenkappe', helm_ritter: 'Ritterhelm', helm_hoerner: 'Hörnerhelm', helm_fluegel: 'Flügelhelm', helm_krone: 'Krone',
   helm_kapuze: 'Kapuze', helm_samurai: 'Kabuto', helm_drache: 'Drachenhelm', helm_sturmkrone: 'Sturmkrone',
@@ -154,11 +154,18 @@ export interface CharacterLook {
   shape?: string;
   /** 4.9.5b: Gesichts-Bemalung der Hero-Figuren – Brauen, Wimpern, Make-up, Zeichen (data/heroFaceData.ts `encodePaint`) */
   facePaint?: string;
+  /** 6.0: Bartton einer festen Figur (Offiziere mit grauem Haar); Spielerfiguren wählen ihn weiter über `facePaint` */
+  beardColor?: string;
   /**
    * Zusätzliche Ausrüstung aus dem Inventar (IDs aus data/equipment.ts). Wird nur für die Anzeige gesetzt und nie
    * gespeichert – im Spielstand steht sie unter gear.
    */
   extra?: string[];
+  /** 6.0: Haupt- und Zierfarbe des Grund-Outfits (Hero-Kleidung); fehlt = Farben der getragenen Rüstung, sonst ab Werk; 'natur' = immer ab Werk */
+  clothA?: string;
+  /** 6.0: eigene Hauptfarbe der Hose (nur Bewohner der Häfen, nie im Spielstand); fehlt = wie `clothA` */
+  clothLegs?: string;
+  clothB?: string;
   /** Eigene Farben für Ausrüstung (Stück-ID → Hauptfarbe, Zierfarbe); nur zur Anzeige */
   dye?: Record<string, [string, string]>;
 }
@@ -308,6 +315,8 @@ export function sanitizeLook(raw: unknown, faction: Faction): CharacterLook {
   if (typeof r.hairModel === 'string' && /^frisur_[a-z0-9_]+$/.test(r.hairModel)) out.hairModel = r.hairModel;
   // 4.9.5: Hero-Kleidung und Regler (unbekannte Teile verwirft `heroOutfit`, das Format hier nur grob)
   for (const k of ['top', 'legs', 'feet', 'hands', 'cape'] as const) if (typeof r[k] === 'string' && /^[a-z0-9_]{1,24}$/.test(r[k] as string)) out[k] = r[k];
+  // 6.0: Farben des Grund-Outfits (nur, wenn gewählt)
+  for (const k of ['clothA', 'clothB'] as const) if (typeof r[k] === 'string' && /^(#[0-9a-f]{6}|natur)$/i.test(r[k] as string)) out[k] = (r[k] as string).toLowerCase();
   if (typeof r.shape === 'string' && /^[0-9a-y]{1,24}$/.test(r.shape)) out.shape = r.shape;
   // 4.9.5b: Gesichts-Bemalung (data/heroFaceData.ts)
   if (typeof r.facePaint === 'string' && /^[0-9a-y]{1,24}$/.test(r.facePaint)) out.facePaint = r.facePaint;

@@ -1,13 +1,10 @@
-// Kampfeffekte in der 3D-Szene: Trefferfunken, Schmier-Bögen der Schwerthiebe, Druckringe, Warnkreise, Partikel, Boden-Decals.
-// 4.93A-Fix: alle sichtbaren Teile laufen über feste Instanz-Pools (`render/instancedFxPool.ts`) – früher entstand je Treffer ein neues
-// Sprite samt geklontem Material, je Schwerthieb ein eigenes ShaderMaterial, je Druckring und Warnkreis ein neues MeshBasicMaterial (und je
-// Effekt ein neuer Eintrag im Lebensliste-Array). Jetzt: vier Instanz-Netze mit geteilten Materialien, lebende Effekte in festen Feldern,
-// keine Speicheranforderung im Kampf (Zero-GC) und höchstens vier Zeichenaufrufe für alle Kampfeffekte zusammen. Die Materialien teilen
-// sich die Programme der Effekt-Schmiede (Textur × Eckpunktfarbe × Instanzfarbe, ein Durchgang); nur die Schmier-Bögen haben ihren
-// eigenen Shader (instanziert statt je Hieb neu).
+// Kampfeffekte in der 3D-Szene: Trefferrisse, Schmier-Bögen der Schwerthiebe, Druckwellen, Warnzeichen, Partikel, Boden-Decals.
+// Update 6.0 (1.4): Sterne, Ringe und Scheiben aus glatten Grundformen gibt es nicht mehr. Treffer zeichnet `vfx/elementVfx.ts` (Bilderfolgen im
+// gemeinsamen Atlas), Druckwellen und Warnflächen `vfx/groundSigns.ts` (Zackenrand und Feuerfront auf dem Gelände). Hier bleibt der Schmier-Bogen:
+// ein Instanz-Netz mit eigenem Shader, jetzt als geschärfte Sichel mit Pinselfasern. Nichts Neues je Treffer (Zero-GC).
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, DataTexture, DoubleSide, Euler, MeshBasicMaterial, NormalBlending,
-  Quaternion, RGBAFormat, RingGeometry, CircleGeometry, ShaderMaterial, Vector3, InstancedBufferAttribute, DynamicDrawUsage, type Scene,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, DataTexture, DoubleSide, Euler,
+  Quaternion, RGBAFormat, ShaderMaterial, Vector3, InstancedBufferAttribute, DynamicDrawUsage, type Scene,
 } from 'three';
 import type { FxKind } from '../data/combat';
 import type { EmitOpts, ParticleSystem } from '../world/particles';
@@ -16,47 +13,16 @@ import { DecalSystem } from '../render/decals';
 import { heatShared } from '../render/heat';
 import { InstancedFxPool } from '../render/instancedFxPool';
 import { singlePass } from '../render/shaderPool';
+import { SIGN, flipbooks } from '../render/vfxFlipbookPool';
+import { VFX_PAL } from '../vfx/aaaVfxShaders';
+import { battleFx } from '../vfx/battleFx';
+import { hitFlash, palOfHex } from '../vfx/elementVfx';
+import { groundSigns, type SignOpts, type WaveOpts } from '../vfx/groundSigns';
 
 // Wiederverwendete Farben (Partikel und Materialien kopieren den Wert)
 const TMP_COL = new Color();
 const DUST_COL = new Color(0.9, 0.82, 0.65);
 const PUFF_COL = new Color(0.92, 0.85, 0.7);
-
-function canvasTex(size: number, draw: (ctx: CanvasRenderingContext2D, s: number) => void) {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  draw(c.getContext('2d')!, size);
-  // einmal gemalt, von allen Treffern geteilt – nie freigeben
-  return markShared(new CanvasTexture(c));
-}
-
-let SPARK_TEX: CanvasTexture | null = null;
-/** Anime-Trefferstern: spitze Strahlen und heller Kern (einmal gemalt, sobald das erste Kampfeffekt-System entsteht) */
-function sparkTex(): CanvasTexture {
-  if (SPARK_TEX) return SPARK_TEX;
-  SPARK_TEX = canvasTex(128, (ctx, s) => {
-    ctx.translate(s / 2, s / 2);
-    ctx.fillStyle = '#ffffff';
-    for (let i = 0; i < 10; i++) {
-      const long = i % 2 === 0 ? s * 0.48 : s * 0.3;
-      ctx.save();
-      ctx.rotate((i / 10) * Math.PI * 2);
-      ctx.beginPath();
-      ctx.moveTo(0, -long);
-      ctx.lineTo(s * 0.045, 0);
-      ctx.lineTo(-s * 0.045, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, s * 0.22);
-    g.addColorStop(0, 'rgba(255,255,255,1)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(0, 0, s * 0.22, 0, Math.PI * 2); ctx.fill();
-  });
-  return SPARK_TEX;
-}
 
 let WHITE_TEX: DataTexture | null = null;
 /** 1×1 weiße Textur: einfarbige Ringe und Kreise teilen so das Programm der Effekt-Schmiede (Textur × Eckpunktfarbe × Instanzfarbe) */
@@ -66,29 +32,6 @@ export function whiteTex(): DataTexture {
   t.needsUpdate = true;
   WHITE_TEX = markShared(t);
   return WHITE_TEX;
-}
-
-/** Geometrie ohne Normalen, mit Eckpunktfarbe 1 (gleiche Attribut-Ausstattung wie die Grundformen der Effekt-Schmiede) */
-function fxGeo(src: BufferGeometry): BufferGeometry {
-  const g = new BufferGeometry();
-  g.setAttribute('position', src.getAttribute('position'));
-  g.setAttribute('uv', src.getAttribute('uv'));
-  const n = src.getAttribute('position').count;
-  g.setAttribute('color', new BufferAttribute(new Float32Array(n * 3).fill(1), 3));
-  if (src.index) g.setIndex(src.index);
-  g.computeBoundingSphere();
-  return markShared(g);
-}
-
-/** Viereck x, y ∈ [−0,5, 0,5] für Sterne */
-function quadGeo(): BufferGeometry {
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3));
-  g.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
-  g.setAttribute('color', new BufferAttribute(new Float32Array(12).fill(1), 3));
-  g.setIndex([0, 1, 2, 0, 2, 3]);
-  g.computeBoundingSphere();
-  return markShared(g);
 }
 
 /**
@@ -137,37 +80,40 @@ const SMEAR_FRAG = /* glsl */ `
   varying vec3 vCol;
   varying float vProg;
   varying float vAlpha;
+  float skH(float n){ return fract(sin(n * 12.9898) * 43758.5453); }
   void main(){
     // UV begrenzen: am Innenrand entstehen durch Rundung winzige negative Werte, und pow(negativ, 2.4)
     // ergibt NaN – das hat die Nachbearbeitung (Bloom) übers ganze Bild verschmiert (schwarzer Bildschirm)
     vec2 uv = clamp(vUv, 0.0, 1.0);
-    float a = uv.x;           // 0 = Anfang, 1 = Ende des Bogens
-    float d = vProg - a;
+    float d = vProg - uv.x;   // Abstand hinter der Klingenspitze (Anteil des Bogens)
     if (d < 0.0) discard;
-    float trail = 1.0 - smoothstep(0.0, 0.5, d);
-    // Sichel: außen (Klingenspitze) hell und scharf, nach innen weich auslaufend
-    float body = pow(max(uv.y, 1e-4), 2.4) * (1.0 - smoothstep(0.93, 1.0, uv.y));
-    float rim = smoothstep(0.82, 0.93, uv.y) * (1.0 - smoothstep(0.93, 1.0, uv.y));
-    vec3 c = mix(vCol, vec3(1.0), rim);
-    gl_FragColor = vec4(c * 1.25, clamp((body * 0.8 + rim * 0.6) * trail * vAlpha, 0.0, 1.0));
+    float t = clamp(d / 0.58, 0.0, 1.0);
+    // Update 6.0: Sichel mit zwei Spitzen – vorn sofort voll, nach hinten läuft die Innenkante zur Außenkante
+    float ends = smoothstep(0.0, 0.10, uv.x) * smoothstep(1.0, 0.94, uv.x);
+    float inner = mix(0.985, mix(0.34, 0.95, pow(max(t, 1e-4), 0.75)), smoothstep(0.0, 0.07, d) * ends);
+    // Pinselfasern: jede reißt an anderer Stelle ab
+    float s = uv.y * 26.0, i = floor(s), f = fract(s);
+    float fib = mix(skH(i), skH(i + 1.0), f * f * (3.0 - 2.0 * f));
+    float tear = 1.0 - smoothstep(0.34 + 0.62 * fib - 0.10, 0.34 + 0.62 * fib, t);
+    float cutE = 1.0 - smoothstep(0.962, 0.985, uv.y);
+    float body = smoothstep(inner, inner + 0.10 + 0.25 * (1.0 - t), uv.y) * cutE * mix(1.0, tear * (0.55 + 0.45 * fib), smoothstep(0.86, 0.72, uv.y) * smoothstep(0.02, 0.25, t));
+    // weißglühende Schneide: haarfein an der Außenkante, an der Spitze breit
+    float edge = smoothstep(0.90 - 0.06 * (1.0 - t), 0.955, uv.y) * cutE * (1.0 - smoothstep(0.55, 1.0, t)) * ends;
+    float head = (1.0 - smoothstep(0.0, 0.10, d)) * body;
+    vec3 c = vCol * (0.75 + 0.7 * uv.y) * body + mix(vCol, vec3(1.0), 0.85) * (edge * 1.5 + head * 0.9);
+    float a = clamp((body * (0.85 - 0.55 * t) + edge + head * 0.5) * vAlpha, 0.0, 1.0);
+    gl_FragColor = vec4(c * 1.45, a);
   }`;
 
 /** Größe der festen Felder je Effektart */
-export const COMBAT_FX_CAP = { stars: 96, smears: 32, waves: 32, tele: 32 } as const;
+export const COMBAT_FX_CAP = { smears: 32 } as const;
 
 // Felder je lebendem Effekt (Struktur aus Feldern statt Objekten: kein neues Objekt je Treffer)
-const SF = 11; // Stern: x y z size life max rot r g b weiß
 const MF = 14; // Bogen: x y z yaw tilt range arc r g b life max flip front
-const WF = 9;  // Ring: x y z radius r g b life max
-const TF = 9;  // Warnkreis: x y z radius r g b life max
 
 const _q = new Quaternion();
 const _qz = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2);
-const _qx = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
 const _e = new Euler(0, 0, 0, 'YXZ');
-const _r = new Vector3();
-const _u = new Vector3();
-const _f = new Vector3();
 const _v = new Vector3();
 /** wiederverwendete Partikel-Optionen (der Partikel-Pool liest sie sofort) */
 const EO: EmitOpts = { speed: 0, up: 0, life: 0, color: new Color(), gravity: 0, spread: 0.3 };
@@ -176,40 +122,29 @@ const eo = (speed: number, up: number, life: number, color: Color, gravity: numb
   return EO;
 };
 
-/** Kamera für die Ausrichtung der Sterne (Lage und Drehung, je Bild gelesen) */
+/** wiederverwendete Optionen der Bodenwellen und Warnzeichen */
+const WO: WaveOpts = { cell: 0, pal: 0, a: 1, delay: 0, spin: 0 };
+const TO: SignOpts = { time: 0, friend: false, pal: 0 };
+
+/** Kamera für die Ausrichtung der Kampfeffekte (Lage und Drehung, je Bild gelesen) */
 export interface CombatFxCamera { readonly position: Vector3; readonly quaternion: Quaternion }
 
 /** Alle Kampfeffekte in der 3D-Szene. Menge richtet sich nach der Grafikstufe. */
 export class CombatFx {
   scale = 1;
-  /** Kamera der Szene (Sterne drehen sich zu ihr); ohne Kamera stehen sie in der XY-Ebene */
-  cam: CombatFxCamera | null = null;
 
   /** Boden-Decals (Risse, Brandflecken, Frost, Siegel) – die Welt setzt die Bodenhöhe */
   readonly decals: DecalSystem;
 
-  private readonly starPool: InstancedFxPool;
   private readonly smearPool: InstancedFxPool;
-  private readonly wavePool: InstancedFxPool;
-  private readonly ringPool: InstancedFxPool;
-  private readonly fillPool: InstancedFxPool;
   private readonly smearArc: InstancedBufferAttribute;
-  private readonly stars = new Float32Array(COMBAT_FX_CAP.stars * SF);
   private readonly smears = new Float32Array(COMBAT_FX_CAP.smears * MF);
-  private readonly waves = new Float32Array(COMBAT_FX_CAP.waves * WF);
-  private readonly teles = new Float32Array(COMBAT_FX_CAP.tele * TF);
-  private nStar = 0; private nSmear = 0; private nWave = 0; private nTele = 0;
+  private nSmear = 0;
   /** Zähler (Prüfungen): erzeugte Effekte je Art */
-  readonly stats = { stars: 0, smears: 0, waves: 0, tele: 0 };
+  readonly stats = { hits: 0, smears: 0, waves: 0, tele: 0 };
 
   constructor(private scene: Scene, private sparks: ParticleSystem, private dust: ParticleSystem) {
     this.decals = new DecalSystem(scene);
-    const add = (map: CanvasTexture | DataTexture) => singlePass(markShared(new MeshBasicMaterial({ map, vertexColors: true, side: DoubleSide, fog: false, transparent: true, depthWrite: false, blending: AdditiveBlending })));
-    const norm = (opacity: number) => singlePass(markShared(new MeshBasicMaterial({ map: whiteTex(), vertexColors: true, side: DoubleSide, fog: false, transparent: true, depthWrite: false, blending: NormalBlending, opacity })));
-    this.starPool = new InstancedFxPool(quadGeo(), add(sparkTex()), COMBAT_FX_CAP.stars, 'fx-hitstar', 10);
-    this.wavePool = new InstancedFxPool(fxGeo(new RingGeometry(0.8, 1, 48)), add(whiteTex()), COMBAT_FX_CAP.waves, 'fx-wave', 9);
-    this.ringPool = new InstancedFxPool(fxGeo(new RingGeometry(0.92, 1, 48)), norm(0.9), COMBAT_FX_CAP.tele, 'fx-tele', 9);
-    this.fillPool = new InstancedFxPool(fxGeo(new CircleGeometry(1, 48)), norm(0.25), COMBAT_FX_CAP.tele, 'fx-telefill', 9);
     const smearMat = singlePass(markShared(new ShaderMaterial({
       vertexShader: SMEAR_VERT, fragmentShader: SMEAR_FRAG, transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide,
     })));
@@ -218,7 +153,7 @@ export class CombatFx {
     this.smearArc = new InstancedBufferAttribute(new Float32Array(COMBAT_FX_CAP.smears * 3), 3);
     this.smearArc.setUsage(DynamicDrawUsage);
     strip.setAttribute('aArc', this.smearArc);
-    for (const p of [this.starPool, this.smearPool, this.wavePool, this.ringPool, this.fillPool]) scene.add(p.mesh);
+    scene.add(this.smearPool.mesh);
   }
 
   /** Brandfleck mit kurzer Glut (Feuer, Meteore, Blitzeinschläge) */
@@ -245,23 +180,11 @@ export class CombatFx {
     return best;
   }
 
-  private addStar(x: number, y: number, z: number, size: number, life: number, rot: number, r: number, g: number, b: number) {
-    const i = this.slot(this.stars, this.nStar, COMBAT_FX_CAP.stars, SF, 4);
-    if (i === this.nStar) this.nStar++;
-    const s = this.stars, o = i * SF;
-    s[o] = x; s[o + 1] = y; s[o + 2] = z; s[o + 3] = size; s[o + 4] = life; s[o + 5] = life; s[o + 6] = rot; s[o + 7] = r; s[o + 8] = g; s[o + 9] = b; s[o + 10] = 0;
-    this.stats.stars++;
-  }
-
-  /** Trefferfunke am Trefferpunkt: farbiger Stern, darüber ein weißer, um 45° gedreht (mehr Punch), dazu Funken */
+  /** Treffer am Trefferpunkt: gezackter Lichtriss in der Palette der Farbe (Schnitt, Druckstern oder Strahlenkranz je nach Art), dazu Funken */
   hit(pos: Vector3, kind: FxKind, color: string, big = false) {
-    const c = TMP_COL.set(color);
-    const k = kind === 'magic' ? 3 : 2.2;
-    const size = big ? 3.2 : kind === 'punch' ? 1.6 : 2.0;
-    const rot = Math.random() * Math.PI;
-    this.addStar(pos.x, pos.y, pos.z, size, 0.16, rot, c.r * k, c.g * k, c.b * k);
-    this.addStar(pos.x, pos.y, pos.z, size * 0.6, 0.1, rot + Math.PI / 4, 3, 3, 3);
-    this.sparks.emit(big ? 22 : 12, pos.x, pos.y, pos.z, eo(big ? 11 : 8, 4, 0.35, c.multiplyScalar(1.6), 12, 0.2));
+    this.stats.hits++;
+    hitFlash(kind, pos.x, pos.y, pos.z, big ? 2.6 : kind === 'punch' ? 1.4 : 1.7, palOfHex(color), big);
+    this.sparks.emit(big ? 22 : 12, pos.x, pos.y, pos.z, eo(big ? 11 : 8, 4, 0.35, TMP_COL.set(color).multiplyScalar(1.6), 12, 0.2));
   }
 
   /**
@@ -279,16 +202,21 @@ export class CombatFx {
     this.stats.smears++;
   }
 
-  /** Schockwelle am Boden */
+  /** Schockwelle am Boden: zerrissene Druckfront in der Farbe des Schlags, darunter Staub (an Land) bzw. ein Schaumring (auf dem Wasser) */
   shockwave(pos: Vector3, radius: number, color = '#ffffff') {
-    const i = this.slot(this.waves, this.nWave, COMBAT_FX_CAP.waves, WF, 7);
-    if (i === this.nWave) this.nWave++;
-    const c = TMP_COL.set(color), s = this.waves, o = i * WF;
-    s[o] = pos.x; s[o + 1] = pos.y + 0.08; s[o + 2] = pos.z; s[o + 3] = radius; s[o + 4] = c.r * 2; s[o + 5] = c.g * 2; s[o + 6] = c.b * 2; s[o + 7] = 0.45; s[o + 8] = 0.45;
     this.stats.waves++;
+    const wet = pos.y < 1.2 && !battleFx().land(pos.x, pos.z);
+    WO.cell = SIGN.shock; WO.pal = palOfHex(color); WO.a = 1; WO.delay = 0; WO.spin = 0;
+    groundSigns().wave(pos.x, pos.y, pos.z, radius, 0.45, WO);
     // Refraktion: die Druckwelle verzerrt kurz das Bild (nur Grafikstufen mit Hitzeeffekt)
     if (radius >= 2.2) heatShared.add(pos.x, pos.y + 0.6, pos.z, radius * 0.9, Math.min(0.7, 0.25 + radius * 0.06), 0.5);
-    this.dust.emit(Math.round(26 * this.scale), pos.x, pos.y + 0.2, pos.z, eo(radius * 2.2, 1.5, 0.8, DUST_COL, 2, 0.6));
+    if (wet) {
+      WO.pal = VFX_PAL.water; WO.a = 0.8; WO.delay = 0.06;
+      groundSigns().wave(pos.x, pos.y, pos.z, radius * 1.15, 0.8, WO);
+      return;
+    }
+    if (radius >= 3) battleFx().dustWave(pos.x, pos.y, pos.z, radius * 0.7);
+    this.dust.emit(Math.round((radius >= 3 ? 14 : 26) * this.scale), pos.x, pos.y + 0.2, pos.z, eo(radius * 2.2, 1.5, 0.8, DUST_COL, 2, 0.6));
   }
 
   /** Bodenriss nach schweren Schlägen: Decal, das sich ans Gelände legt und nach einigen Sekunden verblasst */
@@ -297,13 +225,10 @@ export class CombatFx {
     this.decals.spawn('crack', pos.x, pos.y, pos.z, Math.min(size, 8), '#ffffff', 4.5, 2);
   }
 
-  /** Warnkreis für Flächenangriffe; füllt sich bis zum Einschlag */
-  telegraph(pos: Vector3, radius: number, time: number, color = '#FF3A2A') {
-    const i = this.slot(this.teles, this.nTele, COMBAT_FX_CAP.tele, TF, 7);
-    if (i === this.nTele) this.nTele++;
-    const c = TMP_COL.set(color), s = this.teles, o = i * TF;
-    s[o] = pos.x; s[o + 1] = pos.y; s[o + 2] = pos.z; s[o + 3] = radius; s[o + 4] = c.r; s[o + 5] = c.g; s[o + 6] = c.b; s[o + 7] = Math.max(0.05, time); s[o + 8] = Math.max(0.05, time);
-    this.stats.tele++;
+  /** Warnzeichen für Flächenangriffe: Zackenrand und Feuerfront, die beim Einschlag am Rand ankommt; `friend` = Wirkfläche der eigenen Seite */
+  telegraph(pos: Vector3, radius: number, time: number, color = '#FF3A2A', friend = false) {
+    TO.time = Math.max(0.05, time); TO.friend = friend; TO.pal = friend ? palOfHex(color) : VFX_PAL.warn;
+    if (groundSigns().open('circle', pos.x, pos.y, pos.z, 0, radius, TO)) this.stats.tele++;
   }
 
   /** Farbige Partikel (Brand, Gift) */
@@ -317,14 +242,12 @@ export class CombatFx {
   }
 
   /** Lebende Effekte (Prüfungen) */
-  get alive(): number { return this.nStar + this.nSmear + this.nWave + this.nTele; }
+  get alive(): number { return this.nSmear; }
 
   update(dt: number) {
+    battleFx().daylight(this.decals.light);
     this.decals.update(dt);
-    this.updateStars(dt);
     this.updateSmears(dt);
-    this.updateWaves(dt);
-    this.updateTele(dt);
   }
 
   /** Abgelaufene Einträge eines Felds nach vorn zusammenschieben (an Ort und Stelle) */
@@ -336,32 +259,6 @@ export class CombatFx {
       w++;
     }
     return w;
-  }
-
-  private updateStars(dt: number) {
-    const s = this.stars, P = this.starPool;
-    for (let i = 0; i < this.nStar; i++) s[i * SF + 4] -= dt;
-    this.nStar = CombatFx.compact(s, this.nStar, SF, 4);
-    P.begin();
-    if (this.nStar) {
-      // Kamera-Achsen einmal je Bild (rechts, oben, vorn)
-      const cam = this.cam;
-      if (cam) { _r.set(1, 0, 0).applyQuaternion(cam.quaternion); _u.set(0, 1, 0).applyQuaternion(cam.quaternion); _f.set(0, 0, 1).applyQuaternion(cam.quaternion); }
-      else { _r.set(1, 0, 0); _u.set(0, 1, 0); _f.set(0, 0, 1); }
-      for (let i = 0; i < this.nStar; i++) {
-        const o = i * SF, k = Math.max(0, s[o + 4] / s[o + 5]);
-        const sz = s[o + 3] * (0.4 + (1 - k) * 0.9);
-        const ca = Math.cos(s[o + 6]) * sz, sa = Math.sin(s[o + 6]) * sz;
-        // Viereck in der Bildebene, um `rot` gedreht; additiv: Ausblenden über die Farbe
-        P.putAxes(
-          _r.x * ca + _u.x * sa, _r.y * ca + _u.y * sa, _r.z * ca + _u.z * sa,
-          -_r.x * sa + _u.x * ca, -_r.y * sa + _u.y * ca, -_r.z * sa + _u.z * ca,
-          _f.x * sz, _f.y * sz, _f.z * sz,
-          s[o], s[o + 1], s[o + 2], s[o + 7] * k, s[o + 8] * k, s[o + 9] * k,
-        );
-      }
-    }
-    P.end();
   }
 
   private updateSmears(dt: number) {
@@ -386,57 +283,25 @@ export class CombatFx {
     if (P.n) { this.smearArc.clearUpdateRanges(); this.smearArc.addUpdateRange(0, P.n * 3); this.smearArc.needsUpdate = true; }
   }
 
-  private updateWaves(dt: number) {
-    const s = this.waves, P = this.wavePool;
-    for (let i = 0; i < this.nWave; i++) s[i * WF + 7] -= dt;
-    this.nWave = CombatFx.compact(s, this.nWave, WF, 7);
-    P.begin();
-    for (let i = 0; i < this.nWave; i++) {
-      const o = i * WF, k = Math.max(0, s[o + 7] / s[o + 8]);
-      const sc = 0.5 + (1 - k) * s[o + 3];
-      P.putTRS(s[o], s[o + 1], s[o + 2], _qx, sc, sc, sc, s[o + 4] * k, s[o + 5] * k, s[o + 6] * k);
-    }
-    P.end();
-  }
-
-  private updateTele(dt: number) {
-    const s = this.teles, R = this.ringPool, F = this.fillPool;
-    for (let i = 0; i < this.nTele; i++) s[i * TF + 7] -= dt;
-    this.nTele = CombatFx.compact(s, this.nTele, TF, 7);
-    R.begin(); F.begin();
-    for (let i = 0; i < this.nTele; i++) {
-      const o = i * TF, life = s[o + 7], k = Math.max(0, life / s[o + 8]);
-      const rad = s[o + 3];
-      // Ring pulsiert (früher über die Deckkraft 0,5 … 0,9, jetzt über die Helligkeit), die Füllung wächst bis zum Einschlag
-      const pulse = (0.5 + 0.4 * Math.sin(life * 30)) / 0.9 * 1.5;
-      R.putTRS(s[o], s[o + 1] + 0.06, s[o + 2], _qx, rad, rad, rad, s[o + 4] * pulse, s[o + 5] * pulse, s[o + 6] * pulse);
-      const f = Math.max(0.01, (1 - k)) * rad;
-      F.putTRS(s[o], s[o + 1] + 0.05, s[o + 2], _qx, f, f, f, s[o + 4], s[o + 5], s[o + 6]);
-    }
-    R.end(); F.end();
-  }
-
   /**
    * Für das Vorwärmen der Shader: je Pool ein unsichtbar kleines Teil weit unter dem Meer (die Programme entstehen vor dem ersten Treffer).
    * Im nächsten Bild läuft es aus.
    */
   prewarm(x: number, z: number) {
     _v.set(x, -2000, z);
-    this.addStar(_v.x, _v.y, _v.z, 0.01, 0.05, 0, 0, 0, 0);
     this.smear(_v, 0, 0, 0.01, 1, '#000000');
-    this.shockwave(_v, 0.01, '#000000');
-    this.telegraph(_v, 0.01, 0.05, '#000000');
+    flipbooks().ensureBattle();
     this.update(0.001);
   }
 
   /** Alles sofort beenden (Szenenwechsel) */
   clear() {
-    this.nStar = this.nSmear = this.nWave = this.nTele = 0;
-    for (const p of [this.starPool, this.smearPool, this.wavePool, this.ringPool, this.fillPool]) p.clear();
+    this.nSmear = 0;
+    this.smearPool.clear();
   }
 
   dispose() {
-    for (const p of [this.starPool, this.smearPool, this.wavePool, this.ringPool, this.fillPool]) p.dispose();
+    this.smearPool.dispose();
     void this.scene;
   }
 }

@@ -28,7 +28,9 @@ export interface ConvoySite {
 }
 
 /** Rolle eines Schiffs eines Ereignisses oder Konvois */
-export type SeaShipRole = 'frachter' | 'eskorte' | 'korsar' | 'galeone' | 'wache' | 'boss' | 'schmuggler';
+export type SeaShipRole = 'frachter' | 'eskorte' | 'korsar' | 'galeone' | 'wache' | 'boss' | 'schmuggler'
+  /** Update 6.0: Geisterschiff der Leucht-Nächte, Havarist im Sturm, Piratenjäger auf Streife */
+  | 'geist' | 'havarist' | 'jaeger';
 
 /**
  * Ein Schiff als reine Daten: so steht es im Spielstand und im Mehrspieler-Abgleich. Ist es „echt“ (`live` des Konvois bzw. Ereignisses), schreibt
@@ -84,6 +86,8 @@ export interface ConvoyState {
   live: boolean;
   /** Der Spieler hat auf den Konvoi selbst geschossen (dann zählt keine Verteidigung) */
   playerHitConvoy: boolean;
+  /** Update 6.0: abgerechnete Kauffahrer (Kennungen): aufgebracht oder verloren, ihre Ladung ist fort */
+  settled?: string[];
   startedAt: number;
   endedAt: number;
 }
@@ -92,11 +96,17 @@ export type ConvoyNotice =
   | { type: 'convoyArrived'; convoy: ConvoyState }
   | { type: 'convoyThreat'; convoy: ConvoyState }
   | { type: 'convoyDefended'; convoy: ConvoyState; reward: DefenseReward }
-  | { type: 'convoyPlundered'; convoy: ConvoyState; byPlayer: boolean; boarded: boolean };
+  /** `units` = Ladung dieses einen Kauffahrers; `last` = es war der letzte des Konvois (dann ist er geplündert bzw. verloren) */
+  | { type: 'convoyPlundered'; convoy: ConvoyState; byPlayer: boolean; boarded: boolean; units: number; last: boolean };
 
 // ---------- Hilfen ----------
 
-const freighterOf = (c: ConvoyState): SeaShipRec | undefined => c.ships.find((s) => s.role === 'frachter');
+/** Der führende Kauffahrer: der erste, der noch schwimmt (Update 6.0: ein Konvoi hat bis zu zwei), sonst der erste der Liste */
+const freighterOf = (c: ConvoyState): SeaShipRec | undefined => c.ships.find((s) => s.role === 'frachter' && !s.down) ?? c.ships.find((s) => s.role === 'frachter');
+/** Anzahl der Kauffahrer eines Konvois */
+export const freighterCount = (c: Pick<ConvoyState, 'ships'>): number => c.ships.reduce((n, s) => n + (s.role === 'frachter' ? 1 : 0), 0);
+/** Ladung, die noch ankommen kann (Update 6.0: verlorene Kauffahrer fehlen im Zielhafen) */
+export const unitsLeft = (c: Pick<ConvoyState, 'ships' | 'units'>): number => { const n = freighterCount(c); return n ? Math.round((c.units * c.ships.filter((s) => s.role === 'frachter' && !s.down).length) / n) : 0; };
 
 /** Stufe eines Konvois aus der Gefahr der Strecke (erste Gegnerstufe des Bandes + 1) */
 export const convoyLevel = (t: DangerTier): number => DANGER[t].levelMin + 1;
@@ -141,6 +151,9 @@ export function convoyLoot(c: Pick<ConvoyState, 'good' | 'units'>, borderDist: n
   }
   return out;
 }
+
+/** Update 6.0: Kaufmannskasse eines aufgebrachten Kauffahrers (Gold je Gefahrenstufe; versenkt treibt nur ein Teil herüber) */
+export const convoyPurse = (c: Pick<ConvoyState, 'dangerTier'>, boarded: boolean): number => Math.round(CONVOY.purse * c.dangerTier * (boarded ? 1 : CONVOY.purseSunk));
 
 export interface DefenseReward { gold: number; standing: number; honor: number; power: FactionId | null }
 
@@ -220,10 +233,12 @@ export class TradeConvoySystem {
     const ships: SeaShipRec[] = [];
     const ti = dangerTier - 1;
     ships.push(shipRec(`${id}-f`, 'frachter', CONVOY.freighterClass[ti], x, z, heading, 0));
+    // Update 6.0: ab Gefahrenstufe 2 ein zweiter Kauffahrer im Kielwasser des ersten (Platz 5: hinter dem Führer, zwischen den Geleitschiffen)
+    for (let k = 1; k < CONVOY.freighters[ti]; k++) ships.push(shipRec(`${id}-f${k}`, 'frachter', Math.max(1, CONVOY.freighterClass[ti] - 1), x, z, heading, 4 + k));
     for (let k = 0; k < CONVOY.escorts[ti]; k++) ships.push(shipRec(`${id}-e${k}`, 'eskorte', CONVOY.escortClass[ti], x, z, heading, k + 1));
     const threat = rnd() < CONVOY.threatChance;
     return {
-      id, from: from.id, to: to.id, fromName: from.name, toName: to.name, power, dangerTier, level, good, units: convoyUnits(good),
+      id, from: from.id, to: to.id, fromName: from.name, toName: to.name, power, dangerTier, level, good, units: convoyUnits(good) * CONVOY.freighters[ti],
       route, leg: 1, x, z, heading, progress: 0, length: routeLength(route), status: 'unterwegs',
       threatAt: threat ? 0.25 + rnd() * 0.5 : -1, threatDone: !threat, ships, corsairs: [], live: false, playerHitConvoy: false, startedAt: now, endedAt: -1,
     };
@@ -250,21 +265,28 @@ export class TradeConvoySystem {
     if (!fr) return null;
     if (!c.live) {
       advanceOnRoute(c, CONVOY.speed * dt);
-      for (const s of c.ships) if (!s.down) { s.x = c.x; s.z = c.z; s.heading = c.heading; }
+      // Update 6.0: in Formation (der zweite Kauffahrer 80 m dahinter, das Geleit seitlich): so entstehen die echten Schiffe nie ineinander
+      for (const s of c.ships) if (!s.down) { const side = s.role === 'eskorte' ? (s.slot % 2 ? 42 : -42) : 0, back = s.role === 'eskorte' ? 40 + 22 * Math.floor((s.slot - 1) / 2) : s !== fr ? 80 : 0; const fx = Math.sin(c.heading), fz = Math.cos(c.heading); s.x = c.x + fz * side - fx * back; s.z = c.z - fx * side - fz * back; s.heading = c.heading; }
     } else { c.x = fr.x; c.z = fr.z; c.heading = fr.heading; updateLeg(c); }
     c.progress = progressOf(c);
-    // Frachter erledigt: vom Spieler (geplündert) oder von Korsaren (verloren)
-    if (fr.down) {
-      const byPlayer = fr.byPlayer || fr.boarded;
-      c.status = byPlayer ? 'gepluendert' : 'verloren';
-      return { type: 'convoyPlundered', convoy: c, byPlayer, boarded: fr.boarded };
+    // Kauffahrer erledigt: vom Spieler (geplündert) oder von Korsaren (verloren); jeder wird einzeln abgerechnet, mit dem letzten ist der Konvoi zu Ende
+    const lost = c.ships.find((s) => s.role === 'frachter' && s.down && !c.settled?.includes(s.id));
+    if (lost) {
+      const byPlayer = lost.byPlayer || lost.boarded, last = fr.down;
+      (c.settled ??= []).push(lost.id);
+      if (last) {
+        // stehen noch welche zur Abrechnung aus, kommen sie zuerst dran (der Konvoi endet mit der letzten Meldung)
+        const more = c.ships.some((s) => s.role === 'frachter' && s.down && !c.settled!.includes(s.id));
+        if (!more) { c.status = byPlayer ? 'gepluendert' : 'verloren'; return { type: 'convoyPlundered', convoy: c, byPlayer, boarded: lost.boarded, units: Math.round(c.units / freighterCount(c)), last: true }; }
+      }
+      return { type: 'convoyPlundered', convoy: c, byPlayer, boarded: lost.boarded, units: Math.round(c.units / freighterCount(c)), last: false };
     }
     // Überfall
     if (!c.threatDone && c.threatAt >= 0 && c.progress >= c.threatAt) {
       if (!c.live) {
         // fern vom Spieler entscheidet der Würfel: die Hälfte der überfallenen Konvois geht verloren, die anderen schlagen die Korsaren selbst ab
         c.threatDone = true;
-        if (rnd() < CONVOY.lostFar) { c.status = 'verloren'; fr.down = true; return { type: 'convoyPlundered', convoy: c, byPlayer: false, boarded: false }; }
+        if (rnd() < CONVOY.lostFar) { c.status = 'verloren'; for (const s of c.ships) if (s.role === 'frachter') s.down = true; return { type: 'convoyPlundered', convoy: c, byPlayer: false, boarded: false, units: c.units, last: true }; }
         return null;
       }
       if (c.status !== 'bedroht') { c.status = 'bedroht'; this.spawnCorsairs(c); return { type: 'convoyThreat', convoy: c }; }

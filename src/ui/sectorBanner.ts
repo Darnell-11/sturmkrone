@@ -1,5 +1,6 @@
 import type { SectorLabel } from '../data/regions';
 import { esc } from './dom';
+import { sign } from './nautical/signs';
 
 /** Wie lange die Einblendung steht (Sekunden) */
 const SHOW_FOR = 6;
@@ -14,6 +15,8 @@ const TRACK_GAP = 45;
 export class SectorBanner {
   readonly el: HTMLElement;
   enabled = true;
+  /** 6.0: Eintritt in ein neues Gewässer (Titel-Plakette); fehlt der Rückruf, zeigt der Streifen Name und Beiname selbst */
+  onEnter: ((s: SectorLabel) => void) | null = null;
   private key = '';
   private trackTitle: string | null = null;
   private hideAt = 0;
@@ -22,7 +25,7 @@ export class SectorBanner {
 
   constructor(parent: HTMLElement) {
     this.el = document.createElement('div');
-    this.el.className = 'hud-sector';
+    this.el.className = 'hud-sector hud-strip';
     this.el.setAttribute('role', 'status');
     this.el.hidden = true;
     parent.appendChild(this.el);
@@ -36,7 +39,7 @@ export class SectorBanner {
       const first = this.key === '';
       this.key = sector.key;
       // der erste Sektor nach dem Laden (oder nach einem Landgang) ist keine „neue“ Grenze: ohne Einblendung merken
-      if (!first && this.enabled) this.show(sector, t);
+      if (!first && this.enabled) { this.lastSector = sector; if (this.onEnter) this.onEnter(sector); else this.show(sector, t); }
       else if (first) this.lastSector = sector;
     }
     if (this.hideAt && t >= this.hideAt) { this.hideAt = 0; this.el.classList.remove('on'); window.setTimeout(() => { if (!this.hideAt) this.el.hidden = true; }, 600); }
@@ -63,7 +66,7 @@ export class SectorBanner {
   }
 
   private render(s: SectorLabel, trackOnly = false) {
-    const track = this.trackTitle ? `<em class="track">♪ ${esc(this.trackTitle)}</em>` : '';
+    const track = this.trackTitle ? `<em class="track">${sign('♪')}${esc(this.trackTitle)}</em>` : '';
     this.el.style.setProperty('--c', s.color);
     this.el.innerHTML = trackOnly
       ? `<i class="flag"></i><div><span>${esc(s.name)}</span>${track}</div>`

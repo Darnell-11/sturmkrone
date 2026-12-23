@@ -139,6 +139,13 @@ export function planPopulation(bp: IslandLifeBlueprint, roster: readonly FillAge
       }
     }
     a.act = act;
+    if (act === 'carry') {
+      // 6.0: eine Person je Trägerstrecke; Standplatz = Landende (die Engine führt den Mann mit seiner Last hin und her)
+      const c = P.carry?.[ag.roleIndex];
+      if (!c) { placeDoor(bp, a); continue; }
+      a.loop = ag.roleIndex; a.x = c.a.at[0]; a.z = c.a.at[1]; a.yaw = c.a.at[2];
+      continue;
+    }
     if (act === 'patrol') {
       const n = P.patrolLoops.length;
       if (!n) { placeDoor(bp, a); continue; }

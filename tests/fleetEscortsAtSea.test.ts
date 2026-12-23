@@ -17,6 +17,7 @@ import { aiMayRam, ramContact, ramDamage, ramImpulse, type Kin } from '../src/na
 import {
   PredictiveMaritimeSteering, STEER, aiSpreadK, arriveRadius, createAiNav, fireRangeOf, newSteerCommand, newSteerSelf, newSteerTarget, noteRam, standoffOf, type SteerCommand, type SteerEnv, type SteerSelf,
 } from '../src/naval/shipSteering';
+import { yardRail } from '../src/ui/views/yardView';
 import { IslandGround, shelfOf, type WalkIsland } from '../src/world/islandGround';
 
 const DT = 1 / 60;
@@ -507,7 +508,12 @@ describe('Verdrahtung der Flotte', () => {
     expect(menus).toMatch(/Vorschau zurücksetzen/);
     expect(menus).toMatch(/showFleet\(/);
     expect(menus).toMatch(/openHarborMaster\(/);
-    expect(menus).toMatch(/data-id="fleet"/);
+    // 6.0: die Reiter der Werft stehen in ui/views/yardView.ts; der Reiter muss gezeichnet sein UND zum Hafenmeister führen
+    const rail = yardRail('yard', 3);
+    expect(rail).toMatch(/data-a="tab" data-id="fleet"/);
+    expect(rail).toContain('Flotte');
+    expect(menus).toMatch(/if \(id === 'fleet'\) \{ this\.showFleet\(/);
+    expect(menus).toMatch(/tab: \(id\) => this\.yardTab\(id, back\)/);
     expect(menus).not.toMatch(/FLEET_RESTING/);
   });
 

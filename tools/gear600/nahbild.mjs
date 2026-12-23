@@ -1,0 +1,35 @@
+// Nahbild eines Kleidungsstücks ohne Browser: Ruhelage, weiche Eckpunkt-Normalen, Farb-, Relief- und Rauheitskarte, Sonne + Himmel, doppelt abgetastet.
+// node tools/gear600/nahbild.mjs <ziel.jpg> <stück_sex[+stück_sex…]> x0 x1 y0 y1 yaw… [--roh] [--grau] [--raster]
+import sharp from 'sharp'; import { existsSync, readFileSync } from 'node:fs'; import { pathToFileURL } from 'node:url'; import { applyPatch, liftCape, wearMesh } from './patch_wear.mjs'; import { sheet } from './cloth_view.mjs';
+const OWN = 'public/assets/gear600/wear/', HERO = 'public/assets/characters/hero495/wear/', cache = new Map();
+export async function maps3(stem) { if (!cache.has(stem)) { const o = {}; for (const k of ['col', 'nrm', 'orm']) { const f = [`${OWN}${stem}_${k}.webp`, `${HERO}${stem}_${k}.webp`].find(existsSync), { data, info } = await sharp(f).removeAlpha().raw().toBuffer({ resolveWithObject: true }); o[k] = data; o.T = info.width; } cache.set(stem, o); } return cache.get(stem); }
+const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], lin = (c) => (c / 255) ** 2.2;
+/** sets: [{ pos, nor, uv, idx, maps }] */
+export function shade(sets, { yaw = 0, y0, y1, W, H, cx = 0, cz = 0, grau = false, ss = 2 }) {
+  const w = W * ss, h = H * ss, PX = h / (y1 - y0), c = Math.cos(yaw), s = Math.sin(yaw), zb = new Float32Array(w * h).fill(-9), out = new Float32Array(w * h * 3).fill(0.12), sun = unit([-0.45, 0.62, 0.64]), HV = unit([sun[0], sun[1], sun[2] + 1]);
+  for (const m of sets) { const n = m.pos.length / 3, X = new Float32Array(n), Y = new Float32Array(n), Z = new Float32Array(n), N = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const x = m.pos[i * 3] - cx, z = m.pos[i * 3 + 2] - cz; X[i] = (x * c - z * s) * PX + w / 2; Y[i] = (y1 - m.pos[i * 3 + 1]) * PX; Z[i] = x * s + z * c; N[i * 3] = m.nor[i * 3] * c - m.nor[i * 3 + 2] * s; N[i * 3 + 1] = m.nor[i * 3 + 1]; N[i * 3 + 2] = m.nor[i * 3] * s + m.nor[i * 3 + 2] * c; }
+    const { T, col, nrm, orm } = m.maps;
+    for (let t = 0; t < m.idx.length; t += 3) { const I = [m.idx[t], m.idx[t + 1], m.idx[t + 2]], [a, b, d] = I, D = (X[b] - X[a]) * (Y[d] - Y[a]) - (X[d] - X[a]) * (Y[b] - Y[a]); if (Math.abs(D) < 1e-9) continue; const back = D > 0; if (back && m.one) continue;
+      // Tangente aus der Abwicklung (Bildraum)
+      const P = I.map((i) => [X[i] / PX, -Y[i] / PX, Z[i]]), U = I.map((i) => [m.uv[i * 2], m.uv[i * 2 + 1]]), e1 = P[1].map((v, k) => v - P[0][k]), e2 = P[2].map((v, k) => v - P[0][k]), du1 = U[1][0] - U[0][0], dv1 = U[1][1] - U[0][1], du2 = U[2][0] - U[0][0], dv2 = U[2][1] - U[0][1], q = du1 * dv2 - du2 * dv1, tg = Math.abs(q) > 1e-14 ? unit(e1.map((v, k) => (v * dv2 - e2[k] * dv1) / q)) : null, bt = tg ? unit(e1.map((v, k) => (e2[k] * du1 - v * du2) / q)) : null;
+      const cr = unit([e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]);
+      for (let y = Math.max(0, Math.floor(Math.min(Y[a], Y[b], Y[d]))); y <= Math.min(h - 1, Math.max(Y[a], Y[b], Y[d])); y++) for (let x = Math.max(0, Math.floor(Math.min(X[a], X[b], X[d]))); x <= Math.min(w - 1, Math.max(X[a], X[b], X[d])); x++) {
+        const f = ((x + .5 - X[a]) * (Y[d] - Y[a]) - (X[d] - X[a]) * (y + .5 - Y[a])) / D, r = ((X[b] - X[a]) * (y + .5 - Y[a]) - (x + .5 - X[a]) * (Y[b] - Y[a])) / D; if (f < 0 || r < 0 || f + r > 1) continue; const g = 1 - f - r, z = Z[a] * g + Z[b] * f + Z[d] * r, o = y * w + x; if (z <= zb[o]) continue; zb[o] = z;
+        const u = U[0][0] * g + U[1][0] * f + U[2][0] * r, v = U[0][1] * g + U[1][1] * f + U[2][1] * r, p = (Math.min(T - 1, Math.floor((((v % 1) + 1) % 1) * T)) * T + Math.min(T - 1, Math.floor((((u % 1) + 1) % 1) * T))) * 3;
+        let nn = unit([0, 1, 2].map((k) => N[a * 3 + k] * g + N[b * 3 + k] * f + N[d * 3 + k] * r)); if (back) nn = nn.map((k) => -k); if (tg) { const mx = nrm[p] / 127.5 - 1, my = nrm[p + 1] / 127.5 - 1, mz = nrm[p + 2] / 127.5 - 1; nn = unit([0, 1, 2].map((k) => tg[k] * mx - bt[k] * my + nn[k] * mz)); }
+        const rough = orm[p + 1] / 255, met = orm[p + 2] / 255, ao = orm[p] / 255, C = grau ? [0.45, 0.45, 0.45] : [lin(col[p]), lin(col[p + 1]), lin(col[p + 2])], dif = Math.max(0, dot(nn, sun)), sky = (0.5 + 0.5 * nn[1]) * 0.42 * ao + 0.1, nh = Math.max(0, dot(nn, HV)), e = 2 / Math.max(0.02, rough ** 4) - 2, sp = ((e + 2) / 8) * nh ** e * dif, F = [0, 1, 2].map((k) => 0.04 * (1 - met) + C[k] * met), refl = 0.35 + 0.4 * nn[1];
+        for (let k = 0; k < 3; k++) out[o * 3 + k] = C[k] * (1 - met) * (dif * 1.5 + sky * (k === 2 ? 1.15 : 1)) + F[k] * (Math.min(sp, 6) * 1.2 + refl * (1.2 - rough)); if (back) for (let k = 0; k < 3; k++) out[o * 3 + k] *= 0.5; void cr; } } }
+  const img = Buffer.alloc(W * H * 3); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let k = 0; k < 3; k++) { let q = 0; for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const v = out[((y * ss + j) * w + x * ss + i) * 3 + k]; q += Math.min(1, (v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14)); } img[(y * W + x) * 3 + k] = Math.round(255 * (q / ss / ss) ** (1 / 2.2)); }
+  return { img, W, H };
+}
+/** Probestück aus einem Ordner (`<ordner>/<stück>_<sex>.glb`, Karten in `<ordner>/karten/<stück>/`) */
+export async function loadFrom(dir, tag) { const m = /^(.*)_(male|female)$/.exec(tag), raw = await wearMesh(m[1], m[2], `${dir}/`), o = {}; for (const k of ['col', 'nrm', 'orm']) { const { data, info } = await sharp(`${dir}/karten/${m[1]}/${m[1]}_${k}.png`).removeAlpha().raw().toBuffer({ resolveWithObject: true }); o[k] = data; o.T = info.width; } return raw.map((q) => ({ ...q, maps: o })); }
+/** `top` = Oberteil darunter (ein neu gebauter Umhang hebt sich darüber wie im Spiel) */
+export async function load(tag, roh = false, top = '') { const m = /^(.*)_(male|female)$/.exec(tag), raw = await wearMesh(m[1], m[2]), f = `${OWN}${tag}.json`, maps = await maps3(m[1]); return (roh || !existsSync(f) ? raw : ((j) => applyPatch(raw, j).map((q) => (top ? liftCape(q, j, top) : q)))(JSON.parse(readFileSync(f)))).map((q) => ({ ...q, maps })); }
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const a = process.argv.slice(2).filter((x) => !x.startsWith('--')), has = (x) => process.argv.includes(x), dir = process.argv.find((x) => x.startsWith('--ordner='))?.slice(9), [out, tags, x0, x1, y0, y1, ...yaws] = a, sets = (await Promise.all(tags.split('+').map((t) => (dir ? loadFrom(dir, t) : load(t, has('--roh'), /^cape_/.test(t) ? /top_([a-z]+)_/.exec(tags)?.[1] : ''))))).flat(), H = 760, W = Math.round((H * (x1 - x0)) / (y1 - y0));
+  const tiles = yaws.map((y) => shade(sets, { yaw: +y, y0: +y0, y1: +y1, W, H, cx: ((+x0 + +x1) / 2) * Math.cos(+y), grau: has('--grau') }));
+  if (has('--raster')) for (const t of tiles) for (let v = Math.ceil(y0 * 20) / 20; v < y1; v += 0.05) { const r = Math.round(((y1 - v) / (y1 - y0)) * H); if (r >= 0 && r < H) for (let x = 0; x < 14; x++) t.img.set([255, 255, 0], (r * W + x) * 3); }
+  await sheet(tiles, tiles.length, out, yaws.map((y) => `${tags} ${y}`));
+}

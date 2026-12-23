@@ -13,7 +13,7 @@
 // eine zweite Mischung. `toneMapped` bleibt aus (gleicher Programm-Schlüssel mit und ohne Bildpuffer der Nachbearbeitung). Farben, Zeit, Wind
 // und das Rauschbild sind GETEILTE Uniform-Objekte (`VFX_U`): ein Wert für alle Materialien, nichts Neues je Bild.
 import {
-  AddEquation, CustomBlending, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, OneFactor, OneMinusSrcAlphaFactor,
+  AddEquation, CustomBlending, DataTexture, DoubleSide, DstAlphaFactor, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, OneFactor, OneMinusSrcAlphaFactor,
   RepeatWrapping, ShaderMaterial, Vector3, type Texture,
 } from 'three';
 import { markShared } from '../render/dispose';
@@ -22,9 +22,13 @@ import { singlePass } from '../render/shaderPool';
 // ------------------------------------------------------------------------------------------------ Paletten (linear, HDR)
 
 /** Paletten-Index je Effekt (Uniform-Feld, je Palette Kern/Mitte/Rand) */
-export const VFX_PAL = { hellfire: 0, ghostfire: 1, storm: 2, royal: 3, blood: 4, smoke: 5, abyss: 6, ember: 7 } as const;
+export const VFX_PAL = {
+  hellfire: 0, ghostfire: 1, storm: 2, royal: 3, blood: 4, smoke: 5, abyss: 6, ember: 7,
+  // 6.0 (1.4): Meer, Erde, Pulverdampf, Ruß (Faktor = Szenenlicht), Frost, Warnfarbe der Bodenzeichen
+  water: 8, earth: 9, powder: 10, soot: 11, frost: 12, warn: 13, mark: 14,
+} as const;
 export type VfxPalette = keyof typeof VFX_PAL;
-export const VFX_PAL_COUNT = 8;
+export const VFX_PAL_COUNT = 15;
 
 type RGB = readonly [number, number, number];
 /** Kern (heiß, > 1,6 HDR bei den leuchtenden Paletten) · Mittelkörper · zerfranste Spitze / dunkler Rand */
@@ -45,6 +49,20 @@ export const VFX_PALETTES: Readonly<Record<VfxPalette, readonly [RGB, RGB, RGB]>
   abyss: [[0.22, 0.03, 0.05], [0.05, 0.008, 0.014], [0.004, 0.0, 0.002]],
   // Glutfunken
   ember: [[3.0, 2.5, 1.6], [2.0, 0.9, 0.2], [0.6, 0.12, 0.02]],
+  // Wasser: Schaum im Licht · Schaum im Schatten · Meer hinter dünnen Stellen
+  water: [[1.02, 1.08, 1.1], [0.6, 0.73, 0.79], [0.17, 0.29, 0.35]],
+  // Erde und Sand
+  earth: [[0.66, 0.54, 0.4], [0.34, 0.26, 0.18], [0.075, 0.055, 0.04]],
+  // Pulverdampf
+  powder: [[0.92, 0.9, 0.86], [0.52, 0.52, 0.54], [0.16, 0.16, 0.18]],
+  // Ruß und Teer
+  soot: [[0.21, 0.19, 0.18], [0.075, 0.068, 0.066], [0.013, 0.012, 0.014]],
+  // Reif: Eisweiß · kaltes Cyan · Tiefblau
+  frost: [[2.2, 2.75, 3.0], [0.42, 1.15, 1.6], [0.05, 0.12, 0.3]],
+  // Gefahr: Weißglut am Rand · Signalrot-Orange · dunkles Rot
+  warn: [[3.0, 2.35, 1.6], [2.1, 0.42, 0.07], [0.55, 0.035, 0.012]],
+  // Zielmarken: neutral, die Teilchenfarbe gibt den Ton (Feind, Freund, Gruppe)
+  mark: [[2.0, 2.0, 2.0], [1.05, 1.05, 1.05], [0.2, 0.2, 0.2]],
 };
 
 /** Rampe auf der CPU (Tests, Vorschau): gleiche Rechnung wie `skRamp` im GLSL */
@@ -55,7 +73,7 @@ export function vfxRamp(pal: VfxPalette, h: number, out: [number, number, number
   return out;
 }
 
-const PAL_ORDER: VfxPalette[] = ['hellfire', 'ghostfire', 'storm', 'royal', 'blood', 'smoke', 'abyss', 'ember'];
+const PAL_ORDER = (Object.keys(VFX_PAL) as VfxPalette[]).sort((a, b) => VFX_PAL[a] - VFX_PAL[b]);
 function palUniform(): Vector3[] {
   const v: Vector3[] = [];
   for (const p of PAL_ORDER) for (const c of VFX_PALETTES[p]) v.push(new Vector3(c[0], c[1], c[2]));
@@ -240,7 +258,8 @@ void main() {
   float heat = s.r, dens = s.g, ero = s.b;
   // Erosion ab 55 % der Lebenszeit: die Schwelle steigt, dünne Stellen zerfallen zuerst; am Schnitt ein Glut-Saum
   float th = smoothstep(0.55, 1.0, vFx.y) * 1.02;
-  float keep = smoothstep(th, th + 0.1, ero);
+  // Leuchtendes reißt hart auf (Glut), Staub, Rauch und Wasser lösen sich weich: sonst stehen sie wie ausgeschnittene Watte im Bild
+  float keep = vFx.w < 0.0 ? smoothstep(th - 0.02, th + 0.1 + 0.55 * min(th * 2.0, 1.0), ero) * (1.0 - 0.45 * smoothstep(0.62, 1.0, vFx.y)) : smoothstep(th, th + 0.1, ero);
   float rim = th > 0.001 ? (1.0 - smoothstep(th + 0.02, th + 0.11, ero)) * smoothstep(th - 0.06, th + 0.02, ero) : 0.0;
   float a = dens * keep * vCol.a;
   vec3 c = skRamp(heat, vFx.z) * vCol.rgb;
@@ -295,6 +314,8 @@ function base(name: string, vertexShader: string, fragmentShader: string, unifor
     lights: false, toneMapped: false, blending: CustomBlending,
   });
   m.blendEquation = AddEquation; m.blendSrc = OneFactor; m.blendDst = OneMinusSrcAlphaFactor;
+  // Deckung auf den Alpha-Kanal schlagen wie der Rauch (`world/smoke.ts` smokeMask): keine Umgebungsverdeckung auf Säulen, Erde und Ruß
+  m.blendSrcAlpha = DstAlphaFactor; m.blendDstAlpha = OneFactor;
   m.premultipliedAlpha = false;
   m.userData.vfx12 = name;
   return singlePass(markShared(m));
@@ -308,12 +329,22 @@ export function ribbonMaterial(): ShaderMaterial {
   return (_ribbon = base('VfxErosionRibbonShader', RIBBON_VERT, RIBBON_FRAG, { uTime: U.uTime, uWind: U.uWind, uShipSpeed: U.uShipSpeed, uPal: U.uPal, uNoise: U.uNoise }));
 }
 
+/** `VfxTurbulentFlipbookShader`: die eine Stelle, an der dieser Shader entsteht (jeder Atlas bekommt sein Material, alle teilen das Programm) */
+function flipbookBase(): ShaderMaterial {
+  const U = shared(), m = base('VfxTurbulentFlipbookShader', FLIPBOOK_VERT, FLIPBOOK_FRAG, { uAtlas: { value: U.uNoise.value }, uPal: U.uPal });
+  return m;
+}
+
 let _flip: ShaderMaterial | null = null;
 /** `VfxTurbulentFlipbookShader` (ein Material, beide Schichten des Flipbook-Pools) */
 export function flipbookMaterial(): ShaderMaterial {
-  if (_flip) return _flip;
-  const U = shared();
-  return (_flip = base('VfxTurbulentFlipbookShader', FLIPBOOK_VERT, FLIPBOOK_FRAG, { uAtlas: { value: U.uNoise.value }, uPal: U.uPal }));
+  return (_flip ??= flipbookBase());
+}
+
+let _battle: ShaderMaterial | null = null;
+/** 6.0: zweites Material desselben Shaders für den Gefechts-Atlas und die Bodenzeichen (gleicher Quelltext, gleiche Schalter = gleiches Programm) */
+export function battleMaterial(): ShaderMaterial {
+  return (_battle ??= flipbookBase());
 }
 
 let _bolt: ShaderMaterial | null = null;

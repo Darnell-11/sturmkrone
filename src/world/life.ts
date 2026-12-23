@@ -1,34 +1,59 @@
 import {
-  BoxGeometry,
   CanvasTexture,
   Color,
-  CylinderGeometry,
-  DoubleSide,
-  Group,
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
   Object3D,
   PlaneGeometry,
-  SphereGeometry,
   type Scene,
 } from 'three';
 import type { IslandDef } from '../data/regions';
-import { addOutlines } from '../render/outline';
-import { toon } from '../render/toon';
 import type { ParticleSystem } from './particles';
 import { markShared } from '../render/dispose';
-import { keepIf } from '../core/arrays';
-import { DolphinModel } from './dolphin';
 import { createGulls } from './gull';
 import { clamp01 } from '../core/mathUtil';
+import { BOTTLE, bottleField } from './bottle600';
 
 const GULLS = 28;
 
-interface Floater { g: Group; x: number; z: number; kind: 'raft' | 'bottle'; t: number }
-/** Delfin neben dem Schiff: Lage relativ zum Schiff (seitlich und längs), Sprung-Takt und Schwimmphase */
-interface Dolphin { m: DolphinModel; t: number; side: number; lat: number; along: number; off: number; period: number; jump: number; air: boolean; life: number; idx: number }
-const DOLPHIN_SPRAY = new Color(0.95, 0.98, 1);
+interface Floater { x: number; z: number; kind: 'raft' | 'bottle'; t: number }
+/** Treibendes Floß (gezeichnet von `worldEventView.ts` mit dem modellierten Floß und seinen Leuten) */
+export interface DriftRaft { x: number; z: number; heading: number; survivors: number }
+
+/** Brutplatz: über einem Hafenbecken oder rund um eine Insel ohne Steg */
+export interface Roost { x: number; z: number; r: number; harbor: boolean }
+/** Möwen: Umkreis (m), in dem sie um den Spieler brüten; Abstand, ab dem ein Platz verwaist; höchstens so viele je Platz; Takt der Umsiedlung (s) */
+export const ROOST = { near: 1700, leave: 1900, max: 9, tick: 0.3 } as const;
+/** 6.0 – Brutplätze aller Inseln außer Ankerglück (dort lebt die eigene Tierwelt): am Steg über dem Hafenbecken, sonst rund um die Insel */
+export function gullRoosts(islands: readonly { x: number; z: number; r: number; kind: string }[], piers: readonly { ax: number; az: number; bx: number; bz: number }[]): Roost[] {
+  const out: Roost[] = [];
+  for (const i of islands) {
+    if (i.kind === 'camp' || i.kind === 'town') continue;
+    let best: Roost | null = null, bd = Infinity;
+    for (const p of piers) {
+      const da = Math.hypot(p.ax - i.x, p.az - i.z), db = Math.hypot(p.bx - i.x, p.bz - i.z), d = Math.min(da, db);
+      if (d > i.r * 1.7 + 40 || d >= bd) continue;
+      // über dem Wasser neben dem seeseitigen Ende
+      bd = d; const k = db > da ? 0.72 : 0.28;
+      best = { x: p.ax + (p.bx - p.ax) * k, z: p.az + (p.bz - p.az) * k, r: 34, harbor: true };
+    }
+    out.push(best ?? { x: i.x, z: i.z, r: i.r, harbor: false });
+  }
+  return out;
+}
+/** Platz für eine heimatlose Möwe: nah am Spieler und noch nicht überlaufen (−1 = keiner in Reichweite) */
+export function pickRoost(roosts: readonly Roost[], count: ArrayLike<number>, x: number, z: number): number {
+  let at = -1, bs = Infinity;
+  for (let i = 0; i < roosts.length; i++) {
+    const d = Math.hypot(roosts[i].x - x, roosts[i].z - z) - roosts[i].r;
+    if (d > ROOST.near || count[i] >= ROOST.max) continue;
+    const s = d + count[i] * 190;
+    if (s < bs) { bs = s; at = i; }
+  }
+  return at;
+}
+const GULL_SPRAY = new Color(0.95, 0.98, 1);
 export interface DigSpot { island: string; x: number; z: number; marker: Mesh }
 
 /**
@@ -41,48 +66,51 @@ export interface DigSpot { island: string; x: number; z: number; marker: Mesh }
 interface Gull {
   cx: number; cz: number; r: number; h: number; dir: number; ph: number; fl: number;
   x: number; y: number; z: number; yaw: number; roll: number; pitch: number; spd: number;
-  mode: "orbit" | "escort" | "sit" | "dive" | "climb"; timer: number; ahead: number; side: number; tidy: number; homeX?: number; homeZ?: number;
+  mode: "orbit" | "escort" | "sit" | "dive" | "climb"; timer: number; ahead: number; side: number; tidy: number; homeX?: number; homeZ?: number; /** 6.0: Nummer des Brutplatzes */ roost: number;
 }
 
-/** Möwen, Delfine, Wal, Fischerboote, Schiffbrüchige, Flaschenpost und Grabstellen. */
+/** Möwen, Schiffbrüchige, Flaschenpost und Grabstellen (Wal, Delfine und Fischschwärme: `world/seaFauna.ts`). */
 export class SeaLife {
   private gulls: InstancedMesh;
   private gullFlap: import('three').InstancedBufferAttribute;
   private gullData: Gull[] = [];
   private gullJoinT = 2;
-  private dolphins: Dolphin[] = [];
-  private dolphinPool: DolphinModel[] = [];
+  /** 6.0: ein Tier durchbricht die Oberfläche (Halbmesser in m) */
+  onSplash: ((x: number, z: number, r: number) => void) | null = null;
   private floaters: Floater[] = [];
+  /** 6.0: treibende Flöße (Lage; gezeichnet von der Ereignis-Darstellung) */
+  readonly rafts: DriftRaft[] = [];
+  /** 6.0: Flaschenpost (Modell nach dem Hauptmenü) */
+  readonly bottles = bottleField();
+  private readonly roosts: Roost[];
+  private readonly roostN: Uint8Array;
+  private roostT = 0;
   digs: DigSpot[] = [];
-  private whale: Group;
-  private whaleT = 20;
-  private dolphinT = 6;
   private dummy = new Object3D();
   private t = 0;
   /** 4.9.8b: Wetter-Tor der Möwen (Anteil sichtbar, Höhenfaktor; Orkan 0, Sturm wenige und tief) – setzt die Seewelt aus `faunaState` */
   readonly gate = { shown: 1, height: 1 };
   private readonly gullVis = new Float32Array(GULLS).fill(1);
 
-  constructor(private scene: Scene, islands: IslandDef[], private spray: ParticleSystem) {
+  constructor(private scene: Scene, islands: IslandDef[], private spray: ParticleSystem, piers: readonly { ax: number; az: number; bx: number; bz: number }[] = [], at: { x: number; z: number } = { x: 0, z: 0 }) {
     // Möwen: kleines Modell mit schlagenden Flügeln (Flügelschlag auf der Grafikkarte)
     const swarm = createGulls(GULLS);
     this.gulls = swarm.mesh;
     this.gullFlap = swarm.flap;
-    scene.add(this.gulls);
-    const homes = islands.filter((i) => i.kind !== 'camp');
-    const townHome = islands.find((i) => i.kind === 'town');
+    scene.add(this.gulls, this.bottles.root);
+    // 6.0: Möwen brüten an den Häfen und Inseln um den Spieler und ziehen mit ihm um (vorher saßen sie fest an den ersten 28 Inseln der Liste)
+    this.roosts = gullRoosts(islands, piers);
+    this.roostN = new Uint8Array(this.roosts.length);
     for (let i = 0; i < GULLS; i++) {
-      // die ersten zehn kreisen über der Bucht der Hafenstadt (Hafenbecken südlich der Inselmitte)
-      // 4.9.8b: das Hafenbecken von Ankerglück gehört der Insel-Tierwelt (`life/islandWildlife.ts`), hier nur die übrigen Inseln
-      const bay = null as typeof townHome | null;
-      void townHome;
-      const h = bay ? { x: bay.x - 10, z: bay.z - 128, r: 70 } : homes[i % homes.length];
-      const a = Math.random() * Math.PI * 2, r = h.r * (0.6 + Math.random());
-      this.gullData.push({
-        cx: h.x, cz: h.z, r, h: 12 + Math.random() * 14, dir: Math.random() < 0.5 ? -1 : 1, ph: Math.random() * 6.28, fl: 0.5,
-        x: h.x + Math.cos(a) * r, y: 12 + Math.random() * 14, z: h.z + Math.sin(a) * r, yaw: a + Math.PI / 2, roll: 0, pitch: 0, spd: 6 + Math.random() * 3,
-        mode: 'orbit', timer: 0, ahead: 0, side: 0, tidy: Math.random(),
-      });
+      const at0 = Math.max(0, pickRoost(this.roosts, this.roostN, at.x, at.z));
+      const d: Gull = {
+        cx: 0, cz: 0, r: 40, h: 12, dir: Math.random() < 0.5 ? -1 : 1, ph: Math.random() * 6.28, fl: 0.5,
+        x: 0, y: 0, z: 0, yaw: 0, roll: 0, pitch: 0, spd: 6 + Math.random() * 3,
+        mode: 'orbit', timer: 0, ahead: 0, side: 0, tidy: Math.random(), roost: at0,
+      };
+      this.roostN[at0]++;
+      this.settle(d, this.roosts[at0]);
+      this.gullData.push(d);
     }
     // Startstellung gleich setzen: Instanzmatrizen beginnen als Einheitsmatrix. Ohne das säßen alle Möwen im Startbildschirm
     // (vor dem ersten `update`) als weißer Klumpen übereinander am Weltursprung
@@ -91,51 +119,45 @@ export class SeaLife {
     this.gulls.instanceMatrix.needsUpdate = true;
     this.gullFlap.needsUpdate = true;
 
-    // Wal
-    this.whale = new Group();
-    const body = new Mesh(new SphereGeometry(1, 16, 10), toon('#3A4A5A'));
-    body.scale.set(3, 1.6, 9);
-    const tail = new Mesh(new BoxGeometry(5, 0.3, 1.6), toon('#3A4A5A'));
-    tail.position.z = -9;
-    this.whale.add(body, tail);
-    addOutlines(this.whale);
-    this.whale.visible = false;
-    scene.add(this.whale);
-
     // Fischerboote: seit 4.9.6e instanzierte Segel-Fischerboote der Hafenstadt (world/anker/ankerLife.ts)
   }
 
-  private addDolphin(): DolphinModel {
-    const m = new DolphinModel();
-    this.scene.add(m.group);
-    return m;
+  /** Möwe an ihrem Brutplatz auf die Kreisbahn setzen */
+  private settle(d: Gull, h: Roost | undefined) {
+    if (!h) return;
+    const a = Math.random() * Math.PI * 2, r = h.harbor ? h.r * (0.6 + Math.random() * 1.1) : h.r * (0.6 + Math.random() * 0.7);
+    d.cx = h.x; d.cz = h.z; d.r = r; d.h = 10 + Math.random() * 15;
+    d.x = h.x + Math.cos(a) * r; d.z = h.z + Math.sin(a) * r; d.y = d.h; d.yaw = d.dir > 0 ? -a : Math.PI - a;
+    d.mode = 'orbit'; d.homeX = d.homeZ = undefined;
+  }
+  /** Verwaiste Möwen siedeln zur nächsten Insel um den Spieler um: höchstens eine je Takt, sie wächst am neuen Platz weich ein */
+  private rehome(dt: number, x: number, z: number) {
+    if ((this.roostT -= dt) > 0 || !this.roosts.length) return;
+    this.roostT = ROOST.tick;
+    let far = -1, fd: number = ROOST.leave;
+    for (let i = 0; i < this.gullData.length; i++) {
+      const g = this.gullData[i], h = this.roosts[g.roost];
+      if (g.mode === 'escort' || g.mode === 'sit') continue;
+      const d = Math.min(Math.hypot(g.x - x, g.z - z), Math.hypot(h.x - x, h.z - z) - h.r);
+      if (d > fd) { fd = d; far = i; }
+    }
+    if (far < 0) return;
+    const at = pickRoost(this.roosts, this.roostN, x, z);
+    if (at < 0) return;
+    const g = this.gullData[far];
+    this.roostN[g.roost]--; this.roostN[at]++; g.roost = at;
+    this.settle(g, this.roosts[at]);
+    this.gullVis[far] = 0;
   }
 
   /** Schiffbrüchiger auf einem Floß oder eine Flaschenpost */
   spawnFloater(kind: 'raft' | 'bottle', x: number, z: number) {
-    const g = new Group();
     if (kind === 'raft') {
-      for (let i = 0; i < 5; i++) { const log = new Mesh(new CylinderGeometry(0.25, 0.25, 3, 6), toon('#8A5A2B')); log.rotation.z = Math.PI / 2; log.position.z = (i - 2) * 0.5; g.add(log); }
-      const person = new Mesh(new CylinderGeometry(0.3, 0.35, 1.3, 8), toon('#E8BE96'));
-      person.position.y = 0.9;
-      const head = new Mesh(new SphereGeometry(0.3, 10, 8), toon('#E8BE96'));
-      head.position.y = 1.8;
-      const flag = new Mesh(new PlaneGeometry(0.9, 0.6), toon({ color: '#FFFFFF', side: DoubleSide }));
-      flag.position.set(0.8, 2.4, 0);
-      flag.userData.noOutline = true;
-      g.add(person, head, flag);
-    } else {
-      const bottle = new Mesh(new CylinderGeometry(0.18, 0.22, 0.8, 8), new MeshBasicMaterial({ color: new Color(0.6, 1.4, 0.8), transparent: true, opacity: 0.85, depthWrite: false }));
-      bottle.rotation.z = 1.2;
-      const cork = new Mesh(new CylinderGeometry(0.1, 0.1, 0.2, 6), toon('#C8A27A'));
-      cork.position.set(0.45, 0.17, 0);
-      g.add(bottle, cork);
+      this.rafts.push({ x, z, heading: (x * 0.013 + z * 0.007) % (Math.PI * 2), survivors: 2 });
+      this.floaters.push({ x, z, kind, t: 0 });
+      return;
     }
-    addOutlines(g);
-    // gleich an den Ort setzen (die Höhe folgt im `update`); sonst läge das Treibgut bis dahin am Weltursprung
-    g.position.set(x, 0.05, z);
-    this.scene.add(g);
-    this.floaters.push({ g, x, z, kind, t: Math.random() * 10 });
+    this.floaters.push({ x, z, kind, t: Math.random() * 10 });
   }
 
   /** Grabstelle (rotes X) auf einer Insel */
@@ -159,7 +181,11 @@ export class SeaLife {
   collect(x: number, z: number, range: number): Floater['kind'][] {
     const got: Floater['kind'][] = [];
     this.floaters = this.floaters.filter((f) => {
-      if (Math.hypot(f.x - x, f.z - z) < range) { got.push(f.kind); f.g.removeFromParent(); return false; }
+      if (Math.hypot(f.x - x, f.z - z) < range) {
+        got.push(f.kind);
+        if (f.kind === 'raft') { const i = this.rafts.findIndex((r) => r.x === f.x && r.z === f.z); if (i >= 0) this.rafts.splice(i, 1); }
+        return false;
+      }
       return true;
     });
     return got;
@@ -183,6 +209,7 @@ export class SeaLife {
     this.stillT = sailing && ship.speed < 1.5 ? this.stillT + dt : 0;
     const sh = Math.sin(ship.heading), ch = Math.cos(ship.heading);
     // Begleiter anwerben: je schneller das Schiff, desto mehr; sie kommen aus der Nähe (kein Aufpoppen aus dem Nichts)
+    this.rehome(dt, ship.x, ship.z);
     this.gullJoinT -= dt;
     if (this.gullJoinT <= 0) {
       this.gullJoinT = 1.5 + Math.random() * 2.5;
@@ -248,9 +275,10 @@ export class SeaLife {
         const dist = Math.hypot(tx - d.x, tz - d.z);
         if (dist < 1.6 && d.y < wy + 0.5) {
           // gelandet: auf dem Wasser, Flügel angelegt (aFlap.y < 0), wippt mit den Wellen
-          d.spd = 0; d.y = wy + 0.12 + Math.sin(this.t * 1.3 + i) * 0.06; d.pitch = 0; d.roll *= 0.9;
+          // 6.0: der Rumpf schwimmt halb eingetaucht (Ursprung der sitzenden Möwe = Füße), die Flügel legen sich in einem Zug an
+          d.spd = 0; d.y += (wy - 0.115 + Math.sin(this.t * 1.3 + i) * 0.02 - d.y) * Math.min(1, dt * 5); d.pitch *= 0.9; d.roll *= 0.9; d.fl = Math.max(-1, d.fl - dt * 2.6);
           d.yaw += Math.sin(this.t * 0.2 + i * 3) * 0.2 * dt;
-          fa[i * 2] = d.ph; fa[i * 2 + 1] = -1;
+          fa[i * 2] = d.ph; fa[i * 2 + 1] = d.fl;
           this.placeGull(i, d);
           return;
         }
@@ -262,7 +290,8 @@ export class SeaLife {
         tx = d.x + Math.sin(d.yaw) * 10; tz = d.z + Math.cos(d.yaw) * 10; ty = wy + 0.15;
         wantSpd = 15; rate = 0.6;
         if (d.y < wy + 0.6) {
-          this.spray.emit(5, d.x, wy + 0.1, d.z, { speed: 0.9, up: 3.2, life: 0.6, color: DOLPHIN_SPRAY, gravity: 11, spread: 0.6, size: 0.3 });
+          this.spray.emit(5, d.x, wy + 0.1, d.z, { speed: 0.9, up: 3.2, life: 0.6, color: GULL_SPRAY, gravity: 11, spread: 0.6, size: 0.3 });
+          this.onSplash?.(d.x, d.z, 0.7);
           d.mode = 'climb'; d.timer = 2.5 + Math.random();
         }
       } else if (d.mode === 'climb') {
@@ -299,7 +328,7 @@ export class SeaLife {
       const cyc = Math.sin(this.t * 0.35 + d.ph + i * 1.7);
       let wantFl = 0.12 + 0.88 * clamp01((cyc + 0.2) / 0.6) + Math.max(0, vy) * 0.25;
       wantFl = Math.min(1, Math.max(flapBase, wantFl) + flapBoost);
-      d.fl += (wantFl - d.fl) * Math.min(1, dt * 2.5);
+      if (d.fl < 0) d.fl = Math.min(0, d.fl + dt * 5); else d.fl += (wantFl - d.fl) * Math.min(1, dt * 2.5);
       d.ph += dt * (7 + (i % 4) * 0.9) * (0.35 + 0.65 * d.fl);
       fa[i * 2] = d.ph;
       fa[i * 2 + 1] = d.fl;
@@ -324,88 +353,18 @@ export class SeaLife {
     this.t += dt;
     this.updateGulls(dt, heightAt, ship, sailing);
 
-    // Delfine begleiten das Schiff, tauchen in Bögen auf und springen (Bahn aus Wurfparabel, Neigung folgt der Flugbahn)
-    this.dolphinT -= dt;
-    if (sailing && ship.speed > 3 && this.dolphinT <= 0 && this.dolphins.length === 0) {
-      this.dolphinT = 10 + Math.random() * 18;
-      // Vier Auftrittsarten mit Logik: Bugwelle (bei schneller Fahrt, dicht vor dem Bug), Rudel an der Seite, Mutter mit Kalb, einzelner großer
-      // Sprung weiter draußen
-      const r = Math.random();
-      const variant = ship.speed > 8 && r < 0.3 ? 'bow' : r < 0.55 ? 'side' : r < 0.8 ? 'pair' : 'breach';
-      const side = Math.random() < 0.5 ? -1 : 1;
-      const n = variant === 'breach' ? 1 : variant === 'pair' ? 2 : variant === 'bow' ? 2 + Math.floor(Math.random() * 2) : 2 + Math.floor(Math.random() * 3);
-      for (let i = 0; i < n; i++) {
-        const m = this.dolphinPool[i] ?? (this.dolphinPool[i] = this.addDolphin());
-        const period = 2.1 + Math.random() * 0.5;
-        let lat = 9 + i * 3.2 + Math.random() * 2, along = 4 - i * 5 + Math.random() * 3, jump = 0.5, idx = i, sc = 1, sd = side;
-        if (variant === 'bow') { lat = 2.2 + Math.random() * 1.3; along = 9 + i * 2.6 + Math.random() * 1.5; jump = 0.34; idx = 0; sd = i % 2 ? 1 : -1; }
-        else if (variant === 'pair') { lat = 7 + i * 1.7; along = 2 + i * 2.2; sc = i ? 0.62 : 1; idx = i ? 0 : 1; }
-        else if (variant === 'breach') { lat = 22 + Math.random() * 14; along = -8 + Math.random() * 28; jump = 0.62; idx = 4; }
-        this.dolphins.push({ m, t: 0, side: sd, lat, along, off: Math.random() * period, period: variant === 'breach' ? 3.1 : period, jump, air: false, life: 0, idx });
-        m.group.scale.setScalar(sc);
-        m.group.visible = true;
-      }
-    }
-    for (const d of this.dolphins) {
-      d.t += dt;
-      d.life += dt;
-      // Höhe der Körpermitte über dem Wasser: Sprung als Parabel, dazwischen Auftauchen mit der Rückenflosse
-      const hAt = (tt: number) => {
-        const ph = ((tt + d.off) % d.period) / d.period;
-        if (ph < d.jump) { const u = ph / d.jump; return -0.7 + (2.9 + 0.35 * d.idx) * 4 * u * (1 - u); }
-        const v = (ph - d.jump) / (1 - d.jump);
-        return -0.7 + 0.5 * Math.sin(Math.PI * v);
-      };
-      const f = ship;
-      const sh = Math.sin(f.heading), ch = Math.cos(f.heading);
-      const lat = d.side * (d.lat + Math.sin(d.life * 0.6 + d.idx * 2) * 1.4);
-      const al = d.along + Math.sin(d.life * 0.45 + d.idx) * 2.5;
-      const x = f.x + sh * al + ch * lat;
-      const z = f.z + ch * al - sh * lat;
-      const wy = heightAt(x, z);
-      const y = hAt(d.t);
-      const sp = Math.max(6, f.speed);
-      const slope = (hAt(d.t + 0.06) - y) / 0.06;
-      // sinkt am Ende wieder ab und verschwindet unter Wasser
-      const sink = d.life > 11 ? (d.life - 11) * 1.6 : 0;
-      d.m.group.position.set(x, wy + y - sink, z);
-      d.m.group.rotation.set(-Math.atan2(slope, sp), f.heading + Math.sin(d.life * 0.8 + d.idx) * 0.06, Math.sin(d.life * 1.1 + d.idx) * 0.08, 'YXZ');
-      const above = y > 0.2;
-      d.m.swim(d.life, above ? 1 : 0.55);
-      if (above !== d.air) {
-        d.air = above;
-        // Gischt beim Auftauchen und Eintauchen
-        this.spray.emit(above ? 6 : 10, x, wy + 0.1, z, { speed: 0.9, up: above ? 2.5 : 3.8, life: 0.7, color: DOLPHIN_SPRAY, gravity: 11, spread: 0.7, size: 0.4 });
-      }
-    }
-    for (const d of this.dolphins) if (d.life > 12.5) d.m.group.visible = false;
-    keepIf(this.dolphins, (d) => d.life <= 12.5);
-
-    // Wal taucht in der Ferne auf und bläst eine Fontäne
-    this.whaleT -= dt;
-    if (this.whaleT <= 0 && sailing) {
-      this.whaleT = 40 + Math.random() * 40;
-      const a = Math.random() * Math.PI * 2;
-      this.whale.userData = { x: ship.x + Math.cos(a) * 90, z: ship.z + Math.sin(a) * 90, t: 0, dir: Math.random() * Math.PI * 2 };
-      this.whale.visible = true;
-    }
-    if (this.whale.visible) {
-      const w = this.whale.userData;
-      w.t += dt;
-      w.x += Math.sin(w.dir) * 3 * dt; w.z += Math.cos(w.dir) * 3 * dt;
-      const k = Math.sin(Math.min(1, w.t / 10) * Math.PI);
-      this.whale.position.set(w.x, heightAt(w.x, w.z) - 2.4 + k * 1.6, w.z);
-      this.whale.rotation.y = w.dir;
-      if (w.t > 3 && w.t < 6 && Math.random() < dt * 25) this.spray.emit(4, w.x, this.whale.position.y + 2, w.z, { speed: 0.6, up: 9, life: 1.2, color: new Color(0.95, 0.98, 1), spread: 0.2 });
-      if (w.t > 10) this.whale.visible = false;
-    }
-
-    // Treibgut schaukelt
+    // Flaschenpost dümpelt mit der See: nickt, rollt, dreht sich langsam (gezeichnet mit dem gebackenen Glas, `bottle600.ts`)
+    this.bottles.begin();
     for (const f of this.floaters) {
       f.t += dt;
-      f.g.position.set(f.x, heightAt(f.x, f.z) + 0.05, f.z);
-      f.g.rotation.set(Math.sin(f.t * 1.4) * 0.12, f.t * 0.2, Math.cos(f.t * 1.1) * 0.12);
+      if (f.kind !== 'bottle' || Math.hypot(f.x - ship.x, f.z - ship.z) > 420) continue;
+      const a = f.t * 0.09, hx = heightAt(f.x + 0.6, f.z) - heightAt(f.x - 0.6, f.z), hz = heightAt(f.x, f.z + 0.6) - heightAt(f.x, f.z - 0.6);
+      this.dummy.position.set(f.x, heightAt(f.x, f.z) + 0.02 + Math.sin(f.t * 1.9) * 0.015, f.z);
+      this.dummy.rotation.set(Math.atan2(hz, 1.2) + Math.sin(f.t * 1.4) * 0.07, a, -Math.atan2(hx, 1.2) + BOTTLE.tilt + Math.cos(f.t * 1.1) * 0.08, 'XZY');
+      this.dummy.scale.setScalar(0.78); this.dummy.updateMatrix(); this.dummy.rotation.order = 'XYZ';
+      this.bottles.put(this.dummy.matrix, 0);
     }
+    this.bottles.end();
     for (const d of this.digs) d.marker.rotation.z += dt * 0.6;
   }
 }

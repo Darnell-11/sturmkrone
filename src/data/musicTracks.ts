@@ -89,7 +89,7 @@ export const MUSIC_TRACKS: MusicTrack[] = [
   th('theme_boss_apex', 'Boss-Klimax – Krone oder Untergang', 172, 44.6512),
   th('theme_victory_tavern', 'Sieg – Runde für die ganze Crew', 120, 32.0),
   // ---- boarding
-  t('boarding', 'main', 'Black Flag – Entern!', 'boarding', null, 150, 25.6),
+  t('boarding', 'main', 'Schwarze Flagge – Entern!', 'boarding', null, 150, 25.6),
   // ---- siege
   t('siege_a', 'base', 'Belagerung – Die Bresche', 'siege', null, 108, 35.5556),
   t('siege_a', 'intense', 'Belagerung – Die Bresche', 'siege', null, 108, 35.5556),

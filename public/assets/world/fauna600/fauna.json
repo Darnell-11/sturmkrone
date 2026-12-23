@@ -1,0 +1,90 @@
+{
+ "version": 1,
+ "animals": {
+  "delfin": {
+   "file": "delfin.glb",
+   "maps": [
+    "delfin_c.webp",
+    "delfin_n.webp",
+    "delfin_orm.webp"
+   ],
+   "size": [
+    1024,
+    512
+   ],
+   "tris": [
+    7133,
+    2334,
+    557
+   ]
+  },
+  "wal": {
+   "file": "wal.glb",
+   "maps": [
+    "wal_c.webp",
+    "wal_n.webp",
+    "wal_orm.webp"
+   ],
+   "size": [
+    2048,
+    1024
+   ],
+   "tris": [
+    15934,
+    4531,
+    895
+   ]
+  },
+  "fisch": {
+   "file": "fisch.glb",
+   "maps": [
+    "fisch_c.webp",
+    "fisch_n.webp",
+    "fisch_orm.webp"
+   ],
+   "size": [
+    512,
+    256
+   ],
+   "tris": [
+    1493,
+    447,
+    114
+   ]
+  },
+  "krabbe": {
+   "file": "krabbe.glb",
+   "maps": [
+    "krabbe_c.webp",
+    "krabbe_n.webp",
+    "krabbe_orm.webp"
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "tris": [
+    6400,
+    3362,
+    418
+   ]
+  },
+  "schildkroete": {
+   "file": "schildkroete.glb",
+   "maps": [
+    "schildkroete_c.webp",
+    "schildkroete_n.webp",
+    "schildkroete_orm.webp"
+   ],
+   "size": [
+    768,
+    768
+   ],
+   "tris": [
+    6998,
+    1996,
+    420
+   ]
+  }
+ }
+}

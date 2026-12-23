@@ -381,6 +381,11 @@ export function stairKeep(feet: readonly { poly: readonly (readonly [number, num
 }
 export const RIDGE = { rise: 0.3, reach: 2, floor: 1.0, maxDrop: 1.6, passes: 2 } as const;
 export function flattenAnkerRidges(inTown: (x: number, z: number) => boolean, inLot: (x: number, z: number) => boolean, keep: (x: number, z: number) => boolean, log?: number[]): number {
+  const it = flattenAnkerRidgeSteps(inTown, inLot, keep, log);
+  for (;;) { const r = it.next(); if (r.done) return r.value; }
+}
+/** 6.0: dieselbe Rechnung zeilenweise (die Stadt entsteht auch hinter dem Startbildschirm, dort darf kein Bild auf sie warten) */
+export function* flattenAnkerRidgeSteps(inTown: (x: number, z: number) => boolean, inLot: (x: number, z: number) => boolean, keep: (x: number, z: number) => boolean, log?: number[]): Generator<void, number> {
   const f = fine;
   if (!f) return 0;
   const { nx, nz, x0, z0, h, cob } = f, lim = RIDGE.rise * 100;
@@ -393,10 +398,13 @@ export function flattenAnkerRidges(inTown: (x: number, z: number) => boolean, in
   let n = 0;
   for (let pass = 0; pass < RIDGE.passes; pass++) {
     const h0 = pass ? h.slice() : orig;
-    for (let j = RIDGE.reach; j < nz - RIDGE.reach; j++) for (let i = RIDGE.reach; i < nx - RIDGE.reach; i++) {
+    for (let j = RIDGE.reach; j < nz - RIDGE.reach; j++, yield) for (let i = RIDGE.reach; i < nx - RIDGE.reach; i++) {
       const k = j * nx + i, x = x0 + i, z = z0 + j, y0 = h0[k];
+      // 6.0: billige Vorprüfung, gleiches Ergebnis – liegt ringsum nichts tiefer, ist der Punkt weder Grat noch Sockelrand
+      let low = false;
+      for (let q = 0; q < nb.length && !low; q++) { const s = nb[q][1] * nx + nb[q][0]; low = y0 - h0[k + s] > LOT_EDGE_CM || y0 - h0[k + 2 * s] > lim; }
+      if (!low || !inTown(x, z) || keep(x, z)) continue;
       const lot = inLot(x, z);
-      if (!inTown(x, z) || keep(x, z)) continue;
       let best = Infinity;
       if (lot) {
         // Randpunkt unter einem Haussockel: liegt ein Nachbar außerhalb des Bauplatzes mehr als `LOT_EDGE_CM` tiefer, kippte die Zelle

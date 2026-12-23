@@ -525,6 +525,8 @@ class AudioEngine {
     q.x = p.x; q.y = p.y; q.z = p.z; q.onLand = p.onLand; q.island = p.island; q.inRoom = p.inRoom; q.hour = p.hour;
   }
 
+  /** 6.0: Pegel der Raumklänge auf der Bühne des Startbildschirms (1 = normal) */
+  stageK = 1;
   /** Welt betreten: ab jetzt Insel-, Wetter- und Kampfklang (vorher nur Oberfläche und Menümusik) */
   enterWorld() { this.worldOn = true; }
 
@@ -616,6 +618,8 @@ class AudioEngine {
    * Sample noch, schweigt der Klang dieses eine Mal.
    */
   play(name: Sfx, vol = 1, at?: SoundPos, weapon?: WeaponSound) {
+    // 6.0: Kampfklänge der Kinoszenen im Startbildschirm bleiben leise im Hintergrund
+    if (at) vol *= this.stageK;
     // 4.9.8a: Schritte gibt es erst nach „Welt betreten“ (die Figuren der Titelbühne, Krypta und Vorschau laufen stumm – nichts der Welt lädt vorher)
     if (name === 'step' && !this.worldOn) return;
     const cue = this.cueFor(name, weapon);

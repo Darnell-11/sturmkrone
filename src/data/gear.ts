@@ -2,11 +2,13 @@
 // Stücken (Kopf, Schultern, Oberkörper, Umhang, Hände, Beine, Füße). Die Stücke setzen sich aus Hüllen (Stoff, Leder, Stahl
 // mit Borten und Mustern) und starren Teilen zusammen; Farben sind färbbar (Palette: Haupt- und Zierfarbe).
 // Neues Set: unten in SETS eintragen – Werte, Preise, Namen und Beschreibungen entstehen daraus.
+import { fmtDec } from '../core/format';
 import type { EquipDef, EquipPart, GearBonus, GearCat, ShellLook, Tint } from './equipment';
 import type { TopUnder } from '../entities/character/vroid';
 import type { Hat } from './characterParts';
 import type { Rarity } from './rarity';
 import { slotBudget, type Tier } from './balanceConfig';
+import { SOCKET_SETS } from '../gear600/catalog';
 
 type Finish = NonNullable<ShellLook['finish']>;
 const L = (finish: Finish, o: Omit<ShellLook, 'finish'> = {}): ShellLook => ({ finish, ...o });
@@ -27,6 +29,11 @@ interface Piece {
   /** Zusatzwert des Stücks (zusätzlich zur Grundverteilung) */
   extra?: GearBonus;
   d?: string;
+  /** 6.0: eigene Güte und Stufe eines Stücks (Socket-Ausrüstung); fehlt = wie das Set */
+  rarity?: Rarity;
+  tier?: Tier;
+  /** 6.0: Mythisch (zählt in den vier alten Güten als Legendär) */
+  mythic?: boolean;
 }
 
 export interface GearSet {
@@ -39,7 +46,7 @@ export interface GearSet {
   /** Kurzbeschreibung des Stils */
   d: string;
   pieces: Partial<Record<GearCat, Piece>>;
-  /** Setbonus ab 3 und ab allen Stücken */
+  /** Setbonus ab 3 (bzw. ab `smallAt`) und ab allen Stücken */
   bonus3: GearBonus;
   bonusAll: GearBonus;
   /** Nur aus Raids: fällt nie aus zufälliger Beute, taucht in keinem Laden auf und wird nur von Endbossen getragen (raid/raidLoot.ts) */
@@ -50,6 +57,10 @@ export interface GearSet {
   secret?: boolean;
   /** Herkunft für Kompendium und Rüstkammer */
   source?: string;
+  /** 6.0: ab so vielen Stücken gilt der kleine Bonus (Standard 3) */
+  smallAt?: number;
+  /** 6.0: starre Teile an Sockets (src/gear600) – sichtbar an der Figur, Vergabe nur über die Drop-Tabelle `gear600/drops.ts` */
+  socketGear?: boolean;
 }
 
 /** Modell aus Blender (public/models/gear/<name>.glb): Rollen im Modell → Oberfläche und Farbe */
@@ -457,6 +468,8 @@ export const SETS: GearSet[] = [
     },
     bonus3: { faji: 0.15, crit: 0.04 }, bonusAll: { faji: 0.25, atk: 0.1, crit: 0.06 },
   },
+  // ---------- 6.0: Socket-Ausrüstung (vier Sets zu vier Stücken, dazu das Admirals-Paar) ----------
+  ...SOCKET_SETS,
 ];
 
 
@@ -496,7 +509,7 @@ export function endgameEarned(ctx: { level: number; ascended: boolean; kaiserDef
 }
 /** Anzeigezeilen eines Bonus: Name, Wert („+40“, „6 %“) und der Satz („+40 Leben“, „6 % weniger Schaden“) */
 const BONUS_ROWS: { k: keyof GearBonus; label: string; value: (v: number) => string; text: (v: number) => string }[] = [
-  { k: 'armor', label: 'Rüstung', value: (v) => `${Math.round(v * 10) / 10}`, text: (v) => `Rüstung ${Math.round(v * 10) / 10}` },
+  { k: 'armor', label: 'Rüstung', value: (v) => fmtDec(v), text: (v) => `Rüstung ${fmtDec(v)}` },
   { k: 'hp', label: 'Leben', value: (v) => `+${Math.round(v)}`, text: (v) => `+${Math.round(v)} Leben` },
   { k: 'atk', label: 'Angriff', value: (v) => `+${Math.round(v * 100)} %`, text: (v) => `+${Math.round(v * 100)} % Angriff` },
   { k: 'crit', label: 'Volltreffer', value: (v) => `+${Math.round(v * 100)} %`, text: (v) => `+${Math.round(v * 100)} % Volltreffer` },
@@ -509,13 +522,19 @@ export function bonusRows(b: GearBonus): { label: string; value: string; text: s
   return BONUS_ROWS.filter((r) => b[r.k]).map((r) => ({ label: r.label, value: r.value(b[r.k]!), text: r.text(b[r.k]!) }));
 }
 
+/** 6.0: Bonusstufen eines Sets (ab wie vielen Stücken, welcher Bonus) – eine Stufe, wenn klein und komplett zusammenfallen */
+export function setSteps(set: GearSet): { n: number; bonus: GearBonus }[] {
+  const total = Object.keys(set.pieces).length, small = set.smallAt ?? 3;
+  return small < total ? [{ n: small, bonus: set.bonus3 }, { n: total, bonus: set.bonusAll }] : [{ n: total, bonus: set.bonusAll }];
+}
+
 export function describeBonus(b: GearBonus): string {
   return bonusRows(b).map((r) => r.text).join(', ');
 }
 
 /** Grundwerte eines Stücks aus Seltenheit, Stufe und Platz; das Set gibt dem Stück seinen Schwerpunkt */
-function bonusFor(set: GearSet, cat: GearCat): GearBonus {
-  const bud = slotBudget(tierOfSet(set), cat);
+function bonusFor(set: GearSet, cat: GearCat, tier: Tier): GearBonus {
+  const bud = slotBudget(tier, cat);
   const b: GearBonus = { hp: bud.hp, armor: bud.armor };
   // Schwerpunkt aus dem Setbonus: Volltreffer, Angriff, Faji oder Gold fließen in Kopf, Hände, Schultern und Umhang
   const focus = set.bonusAll;
@@ -531,14 +550,15 @@ function bonusFor(set: GearSet, cat: GearCat): GearBonus {
 /** Alle Stücke aller Sets als Ausrüstungsdaten (wird in data/equipment.ts eingehängt) */
 export const GEAR_CATALOG: EquipDef[] = SETS.flatMap((set) =>
   (Object.entries(set.pieces) as [GearCat, Piece][]).map(([cat, p]): EquipDef => {
-    const bonus = bonusFor(set, cat);
+    const tier = p.tier ?? tierOfSet(set);
+    const bonus = bonusFor(set, cat, tier);
     if (p.extra) for (const [k, v] of Object.entries(p.extra)) (bonus as Record<string, number>)[k] = ((bonus as Record<string, number>)[k] ?? 0) + v;
     const socket = cat === 'head' ? 'head' : cat === 'hands' ? 'hands' : cat === 'legs' ? 'legs' : cat === 'feet' ? 'feet' : cat === 'mainhand' ? 'mainHand' : cat === 'offhand' ? 'offHand' : 'chest';
     return {
-      id: `${set.id}_${cat}`, n: p.n, socket, cat, replace: true, set: set.id, rarity: set.rarity, level: set.level,
+      id: `${set.id}_${cat}`, n: p.n, socket, cat, replace: true, set: set.id, rarity: p.rarity ?? set.rarity, level: set.level, ...(p.mythic ? { mythic: true } : {}),
       // Waffen aus Modellen wirken nur beim Schwertkämpfer mit Säbel (sonst bleibt die Waffe des Kampfstils)
       d: p.d ?? (describeBonus(bonus) + (cat === 'mainhand' ? ' · ersetzt den Säbel' : cat === 'offhand' ? ' · mit Säbel in der Linken' : '')), bonus, palette: set.palette,
-      price: slotBudget(tierOfSet(set), cat).price, tier: tierOfSet(set),
+      price: slotBudget(tier, cat).price, tier,
       parts: p.parts, top: p.top, coat: p.coat, slimUnder: p.slimUnder,
     };
   }));

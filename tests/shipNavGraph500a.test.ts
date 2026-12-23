@@ -5,11 +5,13 @@ import { goldMasterLayout, gmOpenOf } from '../src/data/shipGoldMaster';
 import { hullFnsOf } from '../src/entities/ship/hullMath';
 import { ShipNavGraph, navPlanOf, navClear, deckLevel } from '../src/crew/shipNavGraph';
 
+/** Arbeit beim Aufbau: Abfragen der Decksbreite (jede Prüfung „frei?“ fragt sie einmal) */
+let asked = 0;
 function graphOf(id: string, cannonTier = 5) {
   const c = SHIP_CLASSES.find((k) => k.id === id)!;
   const gm = goldMasterLayout(c)!;
   const fn = hullFnsOf(c.id);
-  const hw = (z: number) => Math.max(0.05, fn.widthAt(z / (c.L / 2))) * c.W / 2;
+  const hw = (z: number) => (asked++, 1) * Math.max(0.05, fn.widthAt(z / (c.L / 2))) * c.W / 2;
   return new ShipNavGraph(navPlanOf(gm as never, hw, gmOpenOf(c.id, cannonTier)));
 }
 
@@ -59,9 +61,10 @@ describe('ShipNavGraph · alle 7 Klassen', () => {
     expect(few).toBeGreaterThan(0);
   });
 
-  it('Aufbau ist schnell genug für einen Klassenwechsel (Leviathan < 120 ms auch im Test-Runner)', () => {
-    const t0 = performance.now();
-    graphOf('leviathan');
-    expect(performance.now() - t0).toBeLessThan(120);
+  it('Aufbau ist schnell genug für einen Klassenwechsel (Arbeit gezählt statt Wanduhr: die läuft unter Last der ganzen Suite davon)', () => {
+    asked = 0;
+    const g = graphOf('leviathan');
+    expect(g.nodes.length).toBeGreaterThan(80);
+    expect(asked).toBeLessThan(160000);
   });
 });

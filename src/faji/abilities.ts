@@ -1,21 +1,9 @@
-import {
-  AdditiveBlending,
-  BufferAttribute,
-  BufferGeometry,
-  Color,
-  ConeGeometry,
-  DoubleSide,
-  Mesh,
-  MeshBasicMaterial,
-  RingGeometry,
-  SphereGeometry,
-  Vector3,
-  type Scene,
-} from 'three';
+import { Color, Vector3, type Scene } from 'three';
 import type { CombatFx } from '../combat/fx';
 import { actAt, ELEMENT_COLORS, type ActiveDef, type Element, type Passives, type SkillDef, type Status } from '../data/skills';
 import type { ParticleSystem } from '../world/particles';
-import { ElementFx, zigzagGeometry } from './elementFx';
+import { ELEMENT_PAL, arcBolt, dashTrail, elementComet, flyingBlade, groundSpike, vortex } from '../vfx/elementVfx';
+import { ElementFx } from './elementFx';
 import { keepIf } from '../core/arrays';
 
 /** Etwas, das von Fähigkeiten getroffen werden kann (Gegner, Übungspuppe) */
@@ -64,16 +52,9 @@ const dist2 = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax 
 const angleTo = (fx: number, fz: number, yaw: number, tx: number, tz: number) =>
   Math.abs(((Math.atan2(tx - fx, tz - fz) - yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
 
-/** Blitz-Band zwischen zwei Punkten */
-const UP = new Vector3(0, 1, 0);
 /** Wiederverwendeter Punkt für Effekte, die die Position sofort kopieren (Partikel, Treffer, Spuren) */
 const PV = new Vector3();
 const pv = (x: number, y: number, z: number) => PV.set(x, y, z);
-const BOLT_COL = new Color();
-function boltMesh(a: Vector3, b: Vector3, color: Color, width = 0.35): Mesh {
-  const g = zigzagGeometry(a, b, 8, 1.2, 1.2, 1.2, width, UP, null);
-  return new Mesh(g, new MeshBasicMaterial({ color: BOLT_COL.copy(color).multiplyScalar(3), transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide }));
-}
 
 /** Führt Fähigkeiten aus – im Spiel und in der Vorschau des Skillbaums. */
 export class AbilityRunner {
@@ -233,22 +214,10 @@ export class AbilityRunner {
     const ult = !!a.ult;
     // Sichel: Bogen nach vorn gewölbt, waagrecht – beim Himmelsspalter steht sie senkrecht und ist riesig
     const R = ult ? width * 2.2 : width * 1.5;
-    const geo = new RingGeometry(R * 0.72, R, 40, 1, Math.PI * 0.12, Math.PI * 0.76).rotateX(Math.PI / 2);
-    const mat = new MeshBasicMaterial({ color: col(a.el, 3.2), transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
-    const mesh = new Mesh(geo, mat);
-    const core = new Mesh(new RingGeometry(R * 0.86, R * 0.94, 40, 1, Math.PI * 0.18, Math.PI * 0.64).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: new Color(2.4, 2.4, 2.4), transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide }));
-    mesh.add(core);
-    c.scene.add(mesh);
     const roll = ult ? Math.PI / 2 : (Math.random() - 0.5) * 0.5;
-    const place = (m: Mesh, x: number, y: number, z: number, dir: number) => {
-      m.position.set(x, y, z);
-      m.lookAt(x + f.x * dir, y, z + f.z * dir);
-      m.rotateZ(roll);
-    };
     if (ult) { c.hitstop(0.12); c.shake(0.7); this.efx.impact(start, a.el, 1.2); }
-    const ghosts: { m: Mesh; t: number }[] = [];
     const hit = new Set<AbilityTarget>();
-    let t = 0, ghostT = 0, scarT = 0;
+    let t = 0, drawn = 0, scarT = 0;
     const speed = ult ? 36 : 30;
     const leg = range / speed;
     const total = leg * passes;
@@ -260,23 +229,9 @@ export class AbilityRunner {
       const back = passes > 1 && phase > 1;
       const along = back ? range * Math.max(0, 2 - phase) : Math.min(range, t * speed);
       const x = start.x + f.x * along, z = start.z + f.z * along;
-      place(mesh, x, y0, z, back ? -1 : 1);
-      mesh.scale.setScalar(0.6 + Math.min(1, t * 6) * 0.4);
-      // Nachbilder: kurz stehenbleibende, verblassende Kopien – der Hieb zieht eine Spur
-      ghostT -= dt;
-      if (ghostT <= 0) {
-        ghostT = 0.03;
-        const g = new Mesh(geo, new MeshBasicMaterial({ color: col(a.el, 1.8), transparent: true, opacity: 0.55, blending: AdditiveBlending, depthWrite: false, side: DoubleSide }));
-        place(g, x, y0, z, back ? -1 : 1);
-        g.scale.copy(mesh.scale);
-        c.scene.add(g);
-        ghosts.push({ m: g, t: 0 });
-      }
-      for (const gh of ghosts) {
-        gh.t += dt;
-        (gh.m.material as MeshBasicMaterial).opacity = Math.max(0, 0.55 - gh.t * 2.6);
-        if (gh.t > 0.22) { gh.m.removeFromParent(); (gh.m.material as MeshBasicMaterial).dispose(); }
-      }
+      // Sichel mit dunklem Mantel, weißer Schneide und stehenbleibenden Nachbildern (Effekt-Schmiede, keine eigenen Netze)
+      const v = back ? -speed : speed;
+      drawn = flyingBlade(ELEMENT_COLORS[a.el], x, y0, z, f.x * v, f.z * v, R * (0.6 + Math.min(1, t * 6) * 0.4), roll, dt, drawn);
       // Bodenspur: Staub, beim Ultimate ein Riss durch den Boden
       scarT -= dt;
       if (scarT <= 0) {
@@ -295,10 +250,6 @@ export class AbilityRunner {
       }
       if (t >= total) {
         r.done = true;
-        mesh.removeFromParent(); mat.dispose(); (core.material as MeshBasicMaterial).dispose(); core.geometry.dispose();
-        for (const gh of ghosts) { gh.m.removeFromParent(); (gh.m.material as MeshBasicMaterial).dispose(); }
-        // Geometrie erst freigeben, wenn kein Nachbild sie mehr nutzt
-        this.later(0.3, () => geo.dispose());
         if (ult) this.efx.impact(new Vector3(x, start.y, z), a.el, 1.8);
       }
     } };
@@ -316,20 +267,19 @@ export class AbilityRunner {
       const spread = n > 1 ? (i / (n - 1) - 0.5) * 0.9 : 0;
       const yaw = n === 1 && targets[0] ? Math.atan2(targets[0].x - p0.x, targets[0].z - p0.z) : c.caster.yaw + spread;
       const dir = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-      const geo: BufferGeometry = a.el === 'eis' ? new ConeGeometry(0.18, 1.2, 6).rotateX(Math.PI / 2) : new SphereGeometry(0.35, 10, 8);
-      const m = new Mesh(geo, new MeshBasicMaterial({ color: col(a.el, 3), transparent: true, blending: AdditiveBlending, depthWrite: false }));
-      if (a.el === 'eis') m.lookAt(dir);
-      m.position.set(p0.x, p0.y + 1.2, p0.z).addScaledVector(dir, 0.8);
-      c.scene.add(m);
+      // Kopf und Schweif der Kraft zeichnet `elementComet` (Bilderfolgen in der Palette des Elements)
+      const at = new Vector3(p0.x, p0.y + 1.2, p0.z).addScaledVector(dir, 0.8);
+      let drawn = 1;
       let t = 0;
       const r: Running = { t: 0, done: false, update: (dt) => {
         t += dt; r.t = t;
-        m.position.addScaledVector(dir, 26 * dt);
-        if (Math.random() < dt * 30) this.burst(m.position, a.el, 1, 0.5, 0.5);
+        at.addScaledVector(dir, 26 * dt);
+        drawn = elementComet(a.el, at.x, at.y, at.z, dir.x * 26, 0, dir.z * 26, 0.4, dt, drawn);
+        if (Math.random() < dt * 30) this.burst(at, a.el, 1, 0.5, 0.5);
         for (const tg of c.targets()) {
-          if (tg.alive && dist2(tg.x, tg.z, m.position.x, m.position.z) < tg.radius + 0.5) { this.hitTarget(tg, dmg, a, m.position.x - dir.x, m.position.z - dir.z); t = 99; break; }
+          if (tg.alive && dist2(tg.x, tg.z, at.x, at.z) < tg.radius + 0.5) { this.hitTarget(tg, dmg, a, at.x - dir.x, at.z - dir.z); t = 99; break; }
         }
-        if (t > range / 26) { r.done = true; m.removeFromParent(); m.geometry.dispose(); }
+        if (t > range / 26) r.done = true;
       } };
       this.running.push(r);
     }
@@ -363,10 +313,8 @@ export class AbilityRunner {
   }
 
   private flashBolt(from: Vector3, to: Vector3, el: Element) {
-    const m = boltMesh(from, to, col(el), 0.18);
-    this.ctx.scene.add(m);
+    arcBolt(from.x, from.y, from.z, to.x, to.y, to.z, 0.18, 0.18, ELEMENT_PAL[el]);
     this.burst(to, el, 10, 4, 3);
-    this.later(0.18, () => { m.removeFromParent(); m.geometry.dispose(); });
   }
 
   private dash(a: ActiveDef, dmg: number) {
@@ -396,25 +344,7 @@ export class AbilityRunner {
         c.hitstop(0.07);
         // leuchtende Spur entlang des Weges, die langsam verglimmt
         const end = this.feet();
-        const len = Math.hypot(end.x - start.x, end.z - start.z);
-        if (len > 1) {
-          const streak = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: col(a.el, 2.6), transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide }));
-          const w = a.el === 'klinge' ? 0.12 : 0.35;
-          const nx = -f.z * w, nz = f.x * w, y = start.y + 1;
-          streak.geometry.setAttribute('position', new BufferAttribute(new Float32Array([
-            start.x - nx, y, start.z - nz, start.x + nx, y, start.z + nz, end.x + nx, y, end.z + nz,
-            start.x - nx, y, start.z - nz, end.x + nx, y, end.z + nz, end.x - nx, y, end.z - nz,
-          ]), 3));
-          c.scene.add(streak);
-          let st = 0;
-          const sr: Running = { t: 0, done: false, update: (dt2) => {
-            st += dt2; sr.t = st;
-            (streak.material as MeshBasicMaterial).opacity = Math.max(0, 1 - st / 0.45);
-            streak.scale.y = 1;
-            if (st > 0.45) { sr.done = true; streak.removeFromParent(); streak.geometry.dispose(); (streak.material as MeshBasicMaterial).dispose(); }
-          } };
-          this.running.push(sr);
-        }
+        dashTrail(a.el, start.x, start.y, start.z, end.x, end.y, end.z);
         // Klinge: der Schnitt „kommt erst an“, nachdem du vorbei bist – kurze Stille, dann reißen die Treffer auf
         if (a.el === 'klinge' && hit.size) this.later(0.18, () => {
           c.hitstop(0.09);
@@ -464,20 +394,17 @@ export class AbilityRunner {
       const y = c.ground(x, z);
       const delay = 0.25 + i * 0.16;
       const p = new Vector3(x, y, z);
-      c.fx.telegraph(p, 2.4, delay + 0.35, ELEMENT_COLORS[a.el]);
+      c.fx.telegraph(p, 2.4, delay + 0.35, ELEMENT_COLORS[a.el], true);
       if (a.el === 'meteor' || a.el === 'feuer') {
         // Fallender Meteor
-        const m = new Mesh(new SphereGeometry(a.el === 'meteor' ? 0.9 : 0.5, 10, 8), new MeshBasicMaterial({ color: col(a.el, 3), transparent: true, blending: AdditiveBlending, depthWrite: false }));
-        const sx = x - 14, sy = y + 40, sz = z - 6;
-        m.position.set(sx, sy, sz);
-        c.scene.add(m);
-        let t2 = 0;
-        const fall = delay + 0.35;
+        const sx = x - 14, sy = y + 40, sz = z - 6, big = a.el === 'meteor' ? 1.15 : 0.7;
+        let t2 = 0, drawn = 1;
+        const fall = delay + 0.35, vx = (x - sx) / fall, vy = (y - sy) / fall, vz = (z - sz) / fall;
         this.running.push({ t: 0, done: false, update(this: Running, dt: number) {
           t2 += dt; this.t = t2;
           const k = Math.min(1, t2 / fall);
-          m.position.set(sx + (x - sx) * k, sy + (y - sy) * k, sz + (z - sz) * k);
-          if (k >= 1) { this.done = true; m.removeFromParent(); m.geometry.dispose(); }
+          drawn = elementComet(a.el, sx + (x - sx) * k, sy + (y - sy) * k, sz + (z - sz) * k, vx, vy, vz, big, dt, drawn);
+          if (k >= 1) this.done = true;
         } } as Running);
       }
       this.later(delay + 0.35, () => {
@@ -498,17 +425,11 @@ export class AbilityRunner {
     const radius = a.radius ?? 10;
     const cx = c.caster.x + f.x * 5, cz = c.caster.z + f.z * 5;
     const cy = c.ground(cx, cz);
-    const core = new Mesh(new SphereGeometry(0.9, 16, 12), new MeshBasicMaterial({ color: new Color(0.05, 0, 0.1) }));
-    const halo = new Mesh(new RingGeometry(1, 1.6, 32), new MeshBasicMaterial({ color: col(a.el, 2.5), transparent: true, blending: AdditiveBlending, side: DoubleSide, depthWrite: false }));
-    core.position.set(cx, cy + 1.5, cz);
-    halo.position.copy(core.position);
-    c.scene.add(core, halo);
-    let t = 0;
+    let t = 0, drawn = 1;
     const dur = 1.1;
     const r: Running = { t: 0, done: false, update: (dt) => {
       t += dt; r.t = t;
-      halo.lookAt(c.caster.x, c.caster.y + 1.5, c.caster.z);
-      halo.scale.setScalar(1 + Math.sin(t * 20) * 0.1);
+      drawn = vortex(a.el, cx, cy + 1.5, cz, Math.min(6, radius * 0.6), dt, drawn);
       for (let i = 0; i < 3; i++) {
         const ang = Math.random() * Math.PI * 2;
         c.particles.emit(1, cx + Math.cos(ang) * radius * 0.6, cy + 0.5 + Math.random() * 2, cz + Math.sin(ang) * radius * 0.6, { speed: 0.2, up: 0.5, life: 0.5, color: col(a.el, 2.5), gravity: 0, spread: 0.1 });
@@ -520,7 +441,6 @@ export class AbilityRunner {
       }
       if (t >= dur) {
         r.done = true;
-        core.removeFromParent(); halo.removeFromParent();
         c.fx.shockwave(pv(cx, cy, cz), radius * 0.6, ELEMENT_COLORS[a.el]);
         this.efx.impact(new Vector3(cx, cy, cz), a.el, a.ult ? 2.2 : 1.6);
         for (const tg of c.targets()) if (tg.alive && dist2(tg.x, tg.z, cx, cz) < radius * 0.5) this.hitTarget(tg, dmg, a, cx, cz);
@@ -563,22 +483,12 @@ export class AbilityRunner {
     const start = this.feet();
     const hit = new Set<AbilityTarget>();
     const steps = Math.round(range / 1.4);
-    const color = a.el === 'eis' ? 0x9fe8ff : 0x8a6a4a;
     for (let i = 1; i <= steps; i++) {
       this.later(i * 0.045, () => {
         const x = start.x + f.x * i * 1.4 + (Math.random() - 0.5) * 0.6;
         const z = start.z + f.z * i * 1.4 + (Math.random() - 0.5) * 0.6;
         const y = c.ground(x, z);
-        const spike = new Mesh(new ConeGeometry(0.45, 2.2, 5), new MeshBasicMaterial({ color }));
-        spike.position.set(x, y - 1.2, z);
-        spike.rotation.set((Math.random() - 0.5) * 0.4, 0, (Math.random() - 0.5) * 0.4);
-        c.scene.add(spike);
-        let t = 0;
-        this.running.push({ t: 0, done: false, update(this: Running, dt: number) {
-          t += dt; this.t = t;
-          spike.position.y = y - 1.2 + Math.min(1, t * 12) * 1.5 - Math.max(0, t - 0.8) * 3;
-          if (t > 1.2) { this.done = true; spike.removeFromParent(); spike.geometry.dispose(); }
-        } } as Running);
+        groundSpike(a.el, x, y, z, c.caster.yaw);
         this.burst(pv(x, y + 0.3, z), a.el, 6, 2, 4);
         if (i % 3 === 0) this.efx.impact(new Vector3(x, y, z), a.el, 0.6);
         for (const tg of c.targets()) if (tg.alive && !hit.has(tg) && dist2(tg.x, tg.z, x, z) < 1.4 + tg.radius) { hit.add(tg); this.hitTarget(tg, dmg, a, x - f.x, z - f.z); }
@@ -607,7 +517,6 @@ export class AbilityRunner {
   }
 
   update(dt: number) {
-    this.efx.update(dt);
     for (const r of this.running) if (!r.done) r.update(dt);
     keepIf(this.running, (r) => !r.done);
   }

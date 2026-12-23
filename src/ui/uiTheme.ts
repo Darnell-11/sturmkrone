@@ -8,9 +8,9 @@ export const THEME_CLASS = 'skt';
 /** Werte des Themes – dieselben Zahlen wie die `--skt-*`-Eigenschaften in theme.css (Test gleicht ab) */
 export const UI_THEME = {
   color: {
-    'slate-950': '#0b0e12', 'slate-900': '#11151b', 'slate-800': '#1a1f26', 'slate-700': '#232a33', leather: '#14181e',
+    'slate-950': '#0d0b09', 'slate-900': '#11151b', 'slate-800': '#241b13', 'slate-700': '#302419', leather: '#14181e',
     'gold-100': '#e2c48a', 'gold-300': '#c29b57', 'gold-500': '#8c6d38', 'gold-700': '#4a3a1e', amber: '#c29b57',
-    ink: '#eae3d2', 'ink-dim': '#98a0aa', 'ink-faint': '#69717b', 'ink-dark': '#14110b', danger: '#c0634b',
+    ink: '#eae3d2', 'ink-dim': '#b8a684', 'ink-faint': '#8a7857', 'ink-dark': '#14110b', danger: '#c0634b',
   },
   /** Ecken, Glas-Weichzeichnung (px), Dauer der Übergänge (s) */
   radius: 1, radiusLg: 2, blur: 12, transition: 0.18,
@@ -18,8 +18,8 @@ export const UI_THEME = {
 
 /** 4.9.7a: Palette des AAA-Designsystems – dieselben Werte wie die `--aaa-*`-Eigenschaften in ui/css/aaa.css (Test gleicht ab) */
 export const AAA_THEME = {
-  obsidian: '#0b0e12', glass: 'rgba(11, 14, 18, 0.84)', iron: '#1a1f26', gold: '#c29b57', 'gold-dim': '#8c6d38', 'gold-hi': '#e2c48a',
-  ink: '#eae3d2', 'ink-2': '#98a0aa', 'ink-3': '#69717b', danger: '#c0634b',
+  obsidian: '#0d0b09', glass: 'rgba(13, 11, 9, 0.84)', iron: '#241b13', gold: '#c29b57', 'gold-dim': '#8c6d38', 'gold-hi': '#e2c48a',
+  ink: '#eae3d2', 'ink-2': '#b8a684', 'ink-3': '#8a7857', danger: '#c0634b',
 } as const;
 
 /** Rahmen-Maße und Bühnen-Versatz stehen im schlanken Modul `editorLooks.ts` (das Spiel braucht sie vor dem Laden des Editors) */
@@ -35,6 +35,7 @@ export const ICON = {
   body: svg('<circle cx="12" cy="4.600" r="2.300"/><path d="M6.300 9.800c1.900-1.300 9.500-1.300 11.400 0l-1.300 6.700h-2.200l-.5 5h-3.400l-.5-5H7.600z"/>'),
   coat: svg('<path d="M9 3.500L4 6.300l1.800 4 1.700-.9v11.100h9V9.400l1.700.9 1.800-4-5-2.800c-.4 1.400-1.500 2.300-3 2.300s-2.600-.9-3-2.300z"/><path d="M12 5.800v14.700"/>'),
   blades: svg('<path d="M4.500 4l10.200 10.200M12.300 16.600l4.300-4.300M15.600 15.600l3.900 3.900"/><path d="M19.500 4L9.300 14.200M11.700 16.600l-4.300-4.300M8.400 15.600l-3.900 3.900"/>'),
+  chest: svg('<path d="M4 11V8.500A3.500 3.500 0 0 1 7.500 5h9A3.500 3.500 0 0 1 20 8.500V11M4 11h16v8H4zM10 11v2.500a2 2 0 0 0 4 0V11M7 19v1.500M17 19v1.500"/>'),
   turnL: svg('<path d="M4.500 12a7.500 7.500 0 1 0 2.400-5.500"/><path d="M4.300 4.300v4.400h4.400"/>'),
   turnR: svg('<path d="M19.500 12a7.500 7.500 0 1 1-2.400-5.500"/><path d="M19.700 4.300v4.400h-4.400"/>'),
   spin: svg('<path d="M12 4.500a7.500 7.500 0 0 1 7.300 5.700M12 19.500a7.500 7.500 0 0 1-7.300-5.700"/><path d="M19.700 5.800v4.600h-4.600M4.300 18.200v-4.600h4.600"/>'),

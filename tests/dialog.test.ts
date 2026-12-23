@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DialogSession, type DialogCtx } from '../src/story/dialog';
+import { DialogSession, PANEL_CHARS, PANEL_SENTENCES, sentences, type DialogCtx } from '../src/story/dialog';
 import { QUEST_BY_ID, TOWN_NPCS, VILLAGE_NPCS } from '../src/data/quests';
 import { TALKS } from '../src/data/dialogs';
 
@@ -62,7 +62,10 @@ describe('Gespräche', () => {
     const q = QUEST_BY_ID['pluenderer'];
     const s = new DialogSession(ctx('toni', { done: [q] }));
     const v = s.start();
-    expect(v.lines).toEqual([q.outro]);
+    // 6.0: der ganze Dank, in Tafeln von höchstens drei Sätzen
+    expect(v.lines.join(' ')).toBe(q.outro);
+    for (const l of v.lines) { expect(sentences(l).length, l).toBeLessThanOrEqual(PANEL_SENTENCES); expect(l.length, l).toBeLessThanOrEqual(PANEL_CHARS + 40); }
+    expect(v.cues.length).toBe(v.lines.length);
     expect(v.note).toContain('Auftrag erfüllt');
   });
 

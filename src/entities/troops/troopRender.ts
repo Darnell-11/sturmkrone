@@ -1,287 +1,379 @@
-// Darstellung der Massentruppen: ein InstancedMesh je Truppentyp (geteilte Geometrie, ein Zeichenaufruf je Typ), höchstens ~120 Köpfe
-// sichtbar. Jeder Kopf ist nur eine Matrix (Ort in der Aufstellung, Wippen beim Gehen, Ausfallschritt beim Angriff) – keine Skelette,
-// keine Einzel-KI. Gefallene Köpfe liegen kurz am Boden (kleiner Ringpuffer) und sinken dann weg.
-import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Euler, Group, InstancedBufferAttribute, InstancedMesh,
-  Matrix4, Mesh, Object3D, Quaternion, SphereGeometry, Vector3, type MeshToonMaterial, type Material,
-} from 'three';
-import { buildSoldier, type SoldierPalette } from './soldierGeometry';
-import { markWind } from '../../render/wind';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { TROOP_TYPES, TROOPS, type TroopType } from '../../data/troops';
-import { disposeObject, markShared } from '../../render/dispose';
-import { toon } from '../../render/toon';
+// Darstellung der Massentruppen (Update 6.0): je Körper vier Entfernungsstufen als `InstancedMesh`, gebeugt auf der Grafikkarte (`troopShader.ts`), Netze
+// und Bewegungen aus dem gemeinsamen Paket (`troopKit.ts`), Bewegung je Kopf in `troopAnim.ts`. Kein Skelett, keine Einzel-KI, nichts Neues je Bild.
+import { DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Object3D, Sphere, Vector3, type BufferAttribute, type Material } from 'three';
+import { TROOP_TYPES, type TroopType } from '../../data/troops';
+import { disposeObject } from '../../render/dispose';
+import { registerWarmWorld } from '../../render/shaderPool';
+import { Fallen, FALLEN, SquadAnim, type Head, type HeadGround, type TroopView } from './troopAnim';
+import { hatFor, loadTroopKit, setTroopBlocks, TROOP_LODS, troopGeometry, troopIndex, troopKit, type TroopBody, type TroopKit, type TroopLod, type TroopPalette, type TroopParts } from './troopKit';
+import { bindTroopKit, plainPalette, troopMaterial } from './troopShader';
+import { LandingBoats, type BoatPose } from './landingBoat';
 
-/** Was die Darstellung von einem Trupp braucht (plain Objekt, vom Spiel je Bild gefüllt) */
-export interface TroopView {
-  typ: TroopType;
-  heads: number;
-  x: number; y: number; z: number; yaw: number;
-  /** Lauftempo 0 … 1, Angriffsimpuls 1 → 0 */
-  move: number;
-  pulse: number;
-  seed: number;
-  /** Dichte der Aufstellung (1 normal, kleiner = enger, z. B. im Boot) */
-  compact: number;
-}
+export type { TroopPalette } from './troopKit';
+export type { TroopView } from './troopAnim';
+export { formationOffset, syncView, viewOfSquad } from './troopAnim';
 
 /** Höchstzahl Instanzen je Typ (alle Köpfe eines Typs + Gefallene), Standard */
 const CAP = 150;
+/** Entfernungsstufen: Grenzen in Metern mit Spielraum (ein Mann auf der Grenze springt nicht hin und her); Plätze der nahen Stufen */
+export const TROOP_LOD = {
+  /** ab hier (m) mittel, fern, fernst */
+  mid: 7, far: 17, horizon: 42, hyst: 0.08,
+  /** Plätze der vorderen drei Stufen; ist eine voll, zeigt der Nächste die gröbere */
+  cap: [24, 90, 150] as readonly number[],
+  /** erste Stufe ohne Schatten */
+  noShadow: 3,
+};
+const LODS = TROOP_LODS.length, LAST = LODS - 1;
 
-/** Farben der Uniform für Verbände einer Weltmacht (Verteidiger, Wachen): Rock, Hose, Kopfbedeckung, Zierfarbe (Schild, Bandelier) */
-export type TroopPalette = SoldierPalette;
-const CORPSE_MAX = 24;
-const CORPSE_LIFE = 2.6;
-
-// ---------- Geometrie ----------
-
-const _o = new Object3D();
-
-/** Teil des Beiboots: Vorlage verschoben, gedreht, skaliert, mit Eckpunktfarbe */
-function part(src: BufferGeometry, col: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1): BufferGeometry {
-  const g = src.index ? src.toNonIndexed() : src.clone();
-  _o.position.set(x, y, z); _o.rotation.set(rx, ry, rz); _o.scale.set(sx, sy, sz); _o.updateMatrix();
-  g.applyMatrix4(_o.matrix);
-  g.deleteAttribute('uv');
-  const n = g.attributes.position.count, c = new Color(col), arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
-  g.setAttribute('color', new BufferAttribute(arr, 3));
-  return g;
+/** Entfernungsstufe eines Kopfes: `now` = bisherige Stufe */
+export function troopLod(d: number, now: number): TroopLod {
+  const h = TROOP_LOD.hyst;
+  // jede Grenze liegt für den, der schon davor steht, etwas weiter draußen als für den, der von hinten kommt
+  if (d < TROOP_LOD.mid * (now < 1 ? 1 + h : 1 - h)) return 0;
+  if (d < TROOP_LOD.far * (now < 2 ? 1 + h : 1 - h)) return 1;
+  return d < TROOP_LOD.horizon * (now < 3 ? 1 + h : 1 - h) ? 2 : 3;
 }
 
-/** Geteilter Pool: ein Netz je Truppentyp und Uniform für alle Trupps, Verbände und Decks der Sitzung (nie freigegeben) */
-const geoCache = new Map<string, BufferGeometry>();
+// ---------- Netz-Sätze ----------
 
-/** Ein Soldat (~1,75 m) aus `soldierGeometry.ts` (4.4A: verjüngte Glieder, Gesicht, Kragen, Gürtel, Stulpen, Hüte je Macht) */
-function soldierGeometry(typ: TroopType, pal?: TroopPalette): BufferGeometry {
-  const key = `${typ}:${pal?.id ?? ''}`;
-  const hit = geoCache.get(key);
+interface Range { start: number; count: number }
+
+/**
+ * Vier Netze eines Körpers (nah, mittel, fern, fernst) mit Platz für `cap` Köpfe. Die Eckpunkte gehören allen gemeinsam (`troopGeometry`), eigen sind nur die
+ * Instanz-Daten. Sätze werden nie freigegeben, sondern gehen nach Gebrauch in einen Vorrat zurück (`release`).
+ */
+class LodSet {
+  readonly mesh: InstancedMesh[] = [];
+  private readonly anim: InstancedBufferAttribute[] = [];
+  private readonly range: Range[] = [];
+  private readonly min = TROOP_LODS.map(() => new Vector3());
+  private readonly max = TROOP_LODS.map(() => new Vector3());
+  private readonly n = TROOP_LODS.map(() => 0);
+
+  constructor(kit: TroopKit, readonly body: TroopBody, readonly cap: number) {
+    for (const lod of TROOP_LODS) {
+      const c = Math.min(cap, TROOP_LOD.cap[lod] ?? cap);
+      const geo = troopGeometry(kit, body, lod, { hat: null });
+      const anim = new InstancedBufferAttribute(new Float32Array(c * 4), 4);
+      anim.setUsage(DynamicDrawUsage);
+      geo.setAttribute('aAnim', anim);
+      const m = new InstancedMesh(geo, undefined as unknown as Material, c);
+      m.instanceMatrix.setUsage(DynamicDrawUsage);
+      m.instanceColor = new InstancedBufferAttribute(new Float32Array(c * 3).fill(1), 3).setUsage(DynamicDrawUsage) as InstancedBufferAttribute;
+      m.count = 0; m.visible = false;
+      m.boundingSphere = new Sphere();
+      m.receiveShadow = true;
+      m.userData.noOutline = true; m.userData.instanced = true;
+      m.name = `truppen_${body}_${lod}`;
+      this.mesh.push(m); this.anim.push(anim);
+      for (let k = 0; k < 3; k++) this.range.push({ start: 0, count: 0 });
+    }
+  }
+
+  /** Uniform, Hut, Teile und Schatten einstellen (nur Zeiger, keine neuen Daten) */
+  dress(kit: TroopKit, mat: Material, parts: TroopParts, shadows: boolean) {
+    this.mesh.forEach((m, lod) => {
+      m.material = mat;
+      m.geometry.setIndex(troopIndex(kit, this.body, lod as TroopLod, parts));
+      // ferne Männer werfen keinen Schatten: er wäre kleiner als ein Bildpunkt der Schattenkarte
+      m.castShadow = shadows && lod < TROOP_LOD.noShadow;
+    });
+  }
+
+  begin() { for (let l = 0; l < LODS; l++) { this.n[l] = 0; this.min[l].setScalar(Infinity); this.max[l].setScalar(-Infinity); } }
+
+  /** Einen Kopf eintragen; ist die gewünschte Stufe voll, rückt er in die gröbere. `p` = Überschlag um die Querachse mit Drehpunkt-Höhe `pv` */
+  put(lod: number, x: number, y: number, z: number, yaw: number, size: number, a: number, b: number, m: number, face: number, build: number, tone: number, p = 0, pv = 0) {
+    while (lod < LODS && this.n[lod] >= this.mesh[lod].instanceMatrix.count) lod++;
+    if (lod > LAST) return;
+    const i = this.n[lod]++, M = this.mesh[lod].instanceMatrix.array as Float32Array, o = i * 16;
+    const c = Math.cos(yaw) * size, s = Math.sin(yaw) * size;
+    if (p === 0) {
+      M[o] = c; M[o + 1] = 0; M[o + 2] = -s; M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = size; M[o + 6] = 0; M[o + 7] = 0; M[o + 8] = s; M[o + 9] = 0; M[o + 10] = c; M[o + 11] = 0; M[o + 12] = x; M[o + 13] = y; M[o + 14] = z;
+    } else {
+      // erst um die Querachse der Figur, dann in die Blickrichtung; der Drehpunkt (Körpermitte) bleibt auf der Flugbahn
+      const cp = Math.cos(p), sp = Math.sin(p);
+      M[o] = c; M[o + 1] = 0; M[o + 2] = -s; M[o + 3] = 0;
+      M[o + 4] = s * sp; M[o + 5] = size * cp; M[o + 6] = c * sp; M[o + 7] = 0;
+      M[o + 8] = s * cp; M[o + 9] = -size * sp; M[o + 10] = c * cp; M[o + 11] = 0;
+      M[o + 12] = x - M[o + 4] * pv; M[o + 13] = y + pv * size - M[o + 5] * pv; M[o + 14] = z - M[o + 6] * pv;
+    }
+    M[o + 15] = 1;
+    this.traits(lod, i, x, y, z, a, b, m, face, build, tone);
+  }
+
+  /** Einen Menschen mit freier Lage eintragen (Floß auf den Wellen: es nickt und krängt) */
+  putAt(lod: number, at: Matrix4, a: number, b: number, m: number, face: number, build: number, tone: number) {
+    while (lod < LODS && this.n[lod] >= this.mesh[lod].instanceMatrix.count) lod++;
+    if (lod > LAST) return;
+    const i = this.n[lod]++, e = at.elements;
+    at.toArray(this.mesh[lod].instanceMatrix.array as Float32Array, i * 16);
+    this.traits(lod, i, e[12], e[13], e[14], a, b, m, face, build, tone);
+  }
+
+  private traits(lod: number, i: number, x: number, y: number, z: number, a: number, b: number, m: number, face: number, build: number, tone: number) {
+    const A = this.anim[lod].array as Float32Array, q = i * 4;
+    A[q] = a + 2; A[q + 1] = b + 2; A[q + 2] = m; A[q + 3] = face + build * 0.9;
+    const C = this.mesh[lod].instanceColor!.array as Float32Array, r = i * 3;
+    C[r] = tone; C[r + 1] = tone; C[r + 2] = tone;
+    const lo = this.min[lod], hi = this.max[lod];
+    if (x < lo.x) lo.x = x; if (y < lo.y) lo.y = y; if (z < lo.z) lo.z = z;
+    if (x > hi.x) hi.x = x; if (y > hi.y) hi.y = y; if (z > hi.z) hi.z = z;
+  }
+
+  end() {
+    for (let l = 0; l < LODS; l++) {
+      const m = this.mesh[l], n = this.n[l];
+      m.count = n; m.visible = n > 0;
+      if (!n) continue;
+      const lo = this.min[l], hi = this.max[l];
+      // Mitte auf Brusthöhe, 1,7 m Zuschlag für Waffen, Arme und Überschläge
+      m.boundingSphere!.center.set((lo.x + hi.x) / 2, (lo.y + hi.y) / 2 + 0.9, (lo.z + hi.z) / 2);
+      m.boundingSphere!.radius = Math.hypot(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z) / 2 + 1.7;
+      this.upload(m.instanceMatrix, n * 16, l * 3); this.upload(m.instanceColor!, n * 3, l * 3 + 1); this.upload(this.anim[l], n * 4, l * 3 + 2);
+    }
+  }
+
+  /** Nur die belegten Plätze hochladen */
+  private upload(a: BufferAttribute, count: number, k: number) {
+    const r = this.range[k];
+    r.start = 0; r.count = count;
+    a.updateRanges.length = 0; a.updateRanges.push(r);
+    a.needsUpdate = true;
+  }
+
+  get drawn(): number { let c = 0; for (const n of this.n) c += n; return c; }
+  get calls(): number { let c = 0; for (const m of this.mesh) if (m.visible) c++; return c; }
+  /** Gezeichnete Dreiecke (ohne Schatten) */
+  get triangles(): number { let t = 0; for (const m of this.mesh) if (m.visible) t += (m.geometry.index!.count / 3) * m.count; return t; }
+}
+
+const spareSets = new Map<string, LodSet[]>();
+/** Alle je angelegten Sätze (Speicher-Angabe der Prüfungen) */
+const allSets: LodSet[] = [];
+function takeSet(kit: TroopKit, body: TroopBody, cap: number): LodSet {
+  const hit = spareSets.get(`${body}:${cap}`)?.pop();
   if (hit) return hit;
-  const geo = markShared(buildSoldier(typ, pal));
-  geoCache.set(key, geo);
-  return geo;
+  const s = new LodSet(kit, body, cap);
+  allSets.push(s);
+  return s;
+}
+function releaseSet(s: LodSet) {
+  for (const m of s.mesh) { m.removeFromParent(); m.count = 0; m.visible = false; }
+  const key = `${s.body}:${s.cap}`, l = spareSets.get(key);
+  if (l) l.push(s); else spareSets.set(key, [s]);
 }
 
-
-let sharedMat: MeshToonMaterial | null = null;
-function troopMat(): MeshToonMaterial {
-  // Stoff-Oberfläche der Figuren: Kantenlicht, Fresnel-Rand, Köperstoff aus der PBR-Schmiede; Rockschöße wehen im Wind (aWind)
-  return sharedMat ??= markShared(markWind(toon({ color: 0xffffff, vertexColors: true, surface: 'cloth', unique: true })) as MeshToonMaterial);
+/** Speicher der Massentruppen in Bytes: gemeinsames Paket (Netze, Bewegungen, Bilder) und Instanz-Daten aller Sätze */
+export function troopMemory() {
+  const k = troopKit();
+  let inst = 0;
+  for (const s of allSets) for (const m of s.mesh) inst += m.instanceMatrix.array.byteLength + m.instanceColor!.array.byteLength + (m.geometry.getAttribute('aAnim') as BufferAttribute).array.byteLength;
+  return { netze: k?.bytes.netze ?? 0, bewegung: k?.bytes.bewegung ?? 0, bilder: k?.bytes.bilder ?? 0, instanzen: inst, saetze: allSets.length };
 }
 
-// ---------- Aufstellung ----------
-
-/** Zufallswert 0 … 1 aus Trupp-Zufall und Kopfnummer (stabil: kein Flackern, keine Zuweisung) */
-function hash(a: number, i: number): number {
-  const s = Math.sin(a * 91.7 + i * 12.9898) * 43758.5453;
-  return s - Math.floor(s);
+let bound: TroopKit | null = null;
+/** Paket, sobald es da ist (stößt das Laden an und reicht die Texturen weiter) */
+function readyKit(): TroopKit | null {
+  const k = troopKit();
+  if (!k) { void loadTroopKit(); return null; }
+  if (bound !== k) { bound = k; bindTroopKit(k); }
+  return k;
+}
+/** Vor dem Spielstart: Paket laden (Bilder blockweise verdichtet, wenn die Karte beide Formate kennt) und Texturen anschließen */
+export async function prepareTroops(gl?: { extensions: { has(n: string): boolean } }): Promise<void> {
+  if (gl) setTroopBlocks((n) => gl.extensions.has(n));
+  await loadTroopKit();
+  readyKit();
 }
 
-const _off = { lat: 0, fwd: 0, row: 0 };
-/** Platz von Kopf `i` in einem Trupp aus `n` Köpfen: Reihen quer zur Blickrichtung (Reihe 0 vorn) */
-export function formationOffset(i: number, n: number, spacing: number, seed: number, out = _off) {
-  const cols = Math.max(1, Math.round(Math.sqrt(n * 1.7)));
-  const rows = Math.ceil(n / cols);
-  const row = Math.floor(i / cols), col = i % cols;
-  const rn = row < rows - 1 ? cols : n - cols * (rows - 1);
-  out.lat = (col - (rn - 1) / 2) * spacing + (hash(seed, i) - 0.5) * spacing * 0.22;
-  out.fwd = ((rows - 1) / 2 - row) * spacing * 0.85 + (hash(seed, i + 500) - 0.5) * spacing * 0.2;
-  out.row = row;
-  return out;
-}
+// Das Programm der Massentruppen steht vor dem ersten Verband (sonst entstand es mitten im Anmarsch)
+registerWarmWorld(() => {
+  const k = readyKit();
+  if (!k) return new Object3D();
+  const m = new InstancedMesh(troopGeometry(k, 'schwert', LAST as TroopLod, { hat: 'dreispitz' }), troopMaterial(plainPalette('schwert')), 1);
+  m.geometry.setAttribute('aAnim', new InstancedBufferAttribute(new Float32Array([2, 2, 0, 0]), 4));
+  m.instanceColor = new InstancedBufferAttribute(new Float32Array(3).fill(1), 3);
+  m.setMatrixAt(0, new Matrix4()); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.userData.noOutline = true; m.userData.instanced = true;
+  return m;
+});
 
-/** Gefallener Kopf; `vx/vy/vz` > 0 = weggeschleudert (fliegt im Bogen, überschlägt sich, landet auf `gy`) */
-interface Corpse { on: boolean; typ: TroopType; x: number; y: number; z: number; yaw: number; t: number; spin: number; vx: number; vy: number; vz: number; gy: number; fly: boolean; roll: number }
+// ---------- Truppen ----------
 
 /** Quelle einer Wucht (TroopSquad nach `fling`): Richtung und Stärke, wird beim Abholen geleert */
-export interface FlingSource { flingX: number; flingZ: number; flingP: number }
+export interface FlingSource { flingX: number; flingZ: number; flingP: number; /** Fallhöhe unter dem eigenen Stand (m): über Bord geht es bis ins Meer */ deep?: number }
 
-const _m = new Matrix4(), _q = new Quaternion(), _e = new Euler(), _p = new Vector3(), _s = new Vector3();
+const _eye = new Vector3();
+const _down: Head[] = [];
 
 export class TroopRenderer {
-  private meshes = new Map<TroopType, InstancedMesh>();
-  private counts = new Map<TroopType, number>();
-  private corpses: Corpse[] = Array.from({ length: CORPSE_MAX }, () => ({ on: false, typ: 'schwert' as TroopType, x: 0, y: 0, z: 0, yaw: 0, t: 0, spin: 0, vx: 0, vy: 0, vz: 0, gy: 0, fly: false, roll: 0 }));
-  private corpseAt = 0;
-  private boats: Mesh[] = [];
+  /** Kamera-Ort der Welt: bestimmt die Entfernungsstufen (setzt die Seewelt je Bild) */
+  static readonly eye = new Vector3();
+  private sets: Record<TroopType, LodSet> | null = null;
+  private readonly squads = new Map<TroopView, SquadAnim>();
+  private readonly fallen: Fallen[] = Array.from({ length: FALLEN.max }, () => new Fallen());
+  private fallenAt = 0;
+  private stamp = 0;
+  private boats: LandingBoats | null = null;
   readonly root = new Group();
   private readonly cap: number;
+  private readonly palette: TroopPalette | undefined;
+  private readonly ground: HeadGround | null;
+  private readonly shield: boolean;
 
   /**
    * `parent`: die Szene (Weltkoordinaten) oder die Schiffsgruppe (Schiffskoordinaten, für die Deck-Anzeige).
-   * `opts.palette`: Uniform einer Weltmacht (Verteidiger, Wachen); `opts.cap`: Platz für mehr Köpfe je Typ (Raid-Verbände).
+   * `opts.palette`: Uniform einer Weltmacht (Verteidiger, Wachen); `opts.cap`: Platz für mehr Köpfe je Typ (Raid-Verbände);
+   * `opts.ground`: Bodenhöhe je Mann (sonst stehen alle auf der Höhe ihres Trupps); `opts.shield` = false: ohne Schilde (Schiffsvolk).
    */
-  constructor(parent: Object3D, shadows = true, opts: { palette?: TroopPalette; cap?: number } = {}) {
+  constructor(parent: Object3D, private readonly shadows = true, opts: { palette?: TroopPalette; cap?: number; ground?: HeadGround; shield?: boolean } = {}) {
     this.root.name = 'truppen';
     this.cap = opts.cap ?? CAP;
-    for (const typ of TROOP_TYPES) {
-      const m = new InstancedMesh(soldierGeometry(typ, opts.palette), troopMat(), this.cap);
-      m.instanceColor = new InstancedBufferAttribute(new Float32Array(this.cap * 3).fill(1), 3);
-      m.count = 0;
-      m.frustumCulled = false;
-      m.castShadow = shadows;
-      m.receiveShadow = true;
-      m.userData.noOutline = true;
-      m.userData.instanced = true;
-      m.name = `truppen_${typ}`;
-      this.root.add(m);
-      this.meshes.set(typ, m);
-    }
+    this.palette = opts.palette;
+    this.ground = opts.ground ?? null;
+    this.shield = opts.shield !== false;
     parent.add(this.root);
+    this.build();
+  }
+
+  /** Netze anlegen, sobald das Paket geladen ist */
+  private build(): boolean {
+    if (this.sets) return true;
+    const k = readyKit();
+    if (!k) return false;
+    const s = {} as Record<TroopType, LodSet>;
+    for (const typ of TROOP_TYPES) {
+      s[typ] = takeSet(k, typ, this.cap);
+      s[typ].dress(k, troopMaterial(this.palette ?? plainPalette(typ)), { hat: hatFor(typ, this.palette?.id), shield: this.shield }, this.shadows);
+      for (const m of s[typ].mesh) this.root.add(m);
+    }
+    this.sets = s;
+    return true;
   }
 
   set visible(v: boolean) { this.root.visible = v; }
 
+  private sum(f: (s: LodSet) => number): number { let n = 0; if (this.sets) for (const typ of TROOP_TYPES) n += f(this.sets[typ]); return n; }
   /** Instanzen der Köpfe aktuell gezeichnet (für Prüfungen) */
-  get drawn(): number { let n = 0; for (const m of this.meshes.values()) n += m.count; return n; }
-  /** Zeichenaufrufe dieser Darstellung (ein Netz je Typ mit Köpfen) */
-  get drawCalls(): number { let n = 0; for (const m of this.meshes.values()) if (m.count > 0 && this.root.visible) n++; return n; }
+  get drawn(): number { return this.sum((s) => s.drawn); }
+  /** Zeichenaufrufe dieser Darstellung (je Typ und Entfernungsstufe mit Köpfen einer) */
+  get drawCalls(): number { return this.root.visible ? this.sum((s) => s.calls) : 0; }
+  /** Gezeichnete Dreiecke ohne Schatten */
+  get triangles(): number { return this.root.visible ? this.sum((s) => s.triangles) : 0; }
+
+  private squadOf(v: TroopView): SquadAnim {
+    let s = this.squads.get(v);
+    if (!s) { s = new SquadAnim(v.seed); this.squads.set(v, s); }
+    return s;
+  }
 
   /**
-   * `k` Köpfe eines Trupps sind gefallen: sie bleiben als Gefallene am Boden liegen. Mit `src` (Wucht eines Flächen-Finishers) fliegen sie
-   * vorher im Bogen davon und überschlagen sich; die Wucht der Quelle ist damit abgeholt.
+   * `k` Köpfe eines Trupps sind gefallen: sie brechen an Ort und Stelle zusammen und bleiben einige Sekunden liegen. Mit `src` (Wucht eines
+   * Flächen-Finishers) fliegen sie vorher im Bogen davon und überschlagen sich; die Wucht der Quelle ist damit abgeholt.
    */
   fall(v: TroopView, k: number, src: FlingSource | null = null) {
-    const d = TROOPS[v.typ];
-    const n = v.heads + k;
-    const cs = Math.cos(v.yaw), sn = Math.sin(v.yaw);
-    const p = src ? src.flingP : 0;
-    for (let j = 0; j < Math.min(k, p > 0 ? 10 : 6); j++) {
-      const o = formationOffset(v.heads + j, n, d.spacing * v.compact, v.seed);
-      const c = this.corpses[this.corpseAt++ % CORPSE_MAX];
-      c.on = true; c.typ = v.typ; c.t = 0; c.yaw = v.yaw; c.spin = (hash(v.seed, j) - 0.5) * 1.2;
-      c.x = v.x + o.lat * cs + o.fwd * sn; c.z = v.z - o.lat * sn + o.fwd * cs; c.y = v.y; c.gy = v.y;
-      c.fly = p > 0; c.roll = 0;
-      if (c.fly) {
-        const h = hash(v.seed, j + 211), sp = p * (0.55 + 0.6 * h);
-        // etwas auffächern: nicht alle exakt in Stoßrichtung
-        const a = (hash(v.seed, j + 97) - 0.5) * 0.9, ca = Math.cos(a), sa = Math.sin(a);
-        c.vx = (src!.flingX * ca - src!.flingZ * sa) * sp; c.vz = (src!.flingX * sa + src!.flingZ * ca) * sp;
-        c.vy = 4 + p * 0.45 + h * 3;
-        c.yaw = Math.atan2(-c.vx, -c.vz);
-      } else { c.vx = c.vy = c.vz = 0; }
+    const kit = troopKit();
+    if (kit) {
+      const s = this.squadOf(v), p = src ? src.flingP : 0;
+      if (!s.heads.length) s.step({ ...v, heads: v.heads + k }, 0, kit.clips[v.typ], null);
+      s.fall(v, k, kit.clips[v.typ], _down);
+      for (const h of _down) {
+        const c = this.fallen[this.fallenAt++ % this.fallen.length];
+        c.clear();
+        c.start(h, v.typ, kit.clips[v.typ], p, src?.flingX ?? 0, src?.flingZ ?? 0, src?.deep ?? 0);
+      }
+      _down.length = 0;
     }
     if (src) src.flingP = 0;
   }
 
   /** Alle Köpfe schreiben. `t` = Spielzeit (s), `dt` = Bildzeit */
   update(views: readonly TroopView[], t: number, dt: number) {
-    for (const typ of TROOP_TYPES) this.counts.set(typ, 0);
+    void t;
+    if (!this.build()) return;
+    const sets = this.sets!, kit = troopKit()!;
+    _eye.copy(TroopRenderer.eye);
+    if (this.root.parent?.parent) this.root.worldToLocal(_eye);
+    for (const typ of TROOP_TYPES) sets[typ].begin();
+    this.stamp++;
     for (const v of views) {
-      if (v.heads <= 0) continue;
-      const mesh = this.meshes.get(v.typ)!;
-      let c = this.counts.get(v.typ)!;
-      const d = TROOPS[v.typ];
-      const n = v.heads, sp = d.spacing * v.compact;
-      const cs = Math.cos(v.yaw), sn = Math.sin(v.yaw);
-      const arr = mesh.instanceMatrix.array as Float32Array, col = mesh.instanceColor!.array as Float32Array;
-      for (let i = 0; i < n && c < this.cap - CORPSE_MAX; i++, c++) {
-        const o = formationOffset(i, n, sp, v.seed);
-        const ph = v.seed * 40 + i * 1.7;
-        let fwd = o.fwd, lean = 0, bob = 0;
-        if (v.move > 0.04) { bob = Math.abs(Math.sin(t * (7 + v.move * 3) + ph)) * 0.07 * v.move; lean = 0.14 * v.move; }
-        if (v.pulse > 0) {
-          const u = 1 - v.pulse;
-          if (d.ranged) lean -= 0.3 * v.pulse;
-          else if (o.row <= 1) { const k = Math.sin(Math.min(1, u * 1.6) * Math.PI); fwd += k * 0.5; lean += 0.4 * k; }
-        }
-        const sway = Math.sin(t * 1.3 + ph) * 0.012;
-        const x = v.x + o.lat * cs + fwd * sn, z = v.z - o.lat * sn + fwd * cs;
-        _e.set(lean, v.yaw + (hash(v.seed, i + 900) - 0.5) * 0.35, sway * 3 + (v.move > 0.04 ? Math.sin(t * 4 + ph) * 0.05 * v.move : 0), 'YXZ');
-        _q.setFromEuler(_e);
-        _m.compose(_p.set(x, v.y + bob, z), _q, _s.set(1, 1 + sway, 1));
-        _m.toArray(arr, c * 16);
-        const b = 0.86 + hash(v.seed, i + 77) * 0.28, tint = (hash(v.seed, i + 33) - 0.5) * 0.12;
-        col[c * 3] = b * (1 + tint); col[c * 3 + 1] = b; col[c * 3 + 2] = b * (1 - tint);
-      }
-      this.counts.set(v.typ, c);
+      const s = this.squadOf(v);
+      s.stamp = this.stamp;
+      if (v.heads <= 0) { s.clear(); continue; }
+      s.step(v, dt, kit.clips[v.typ], this.ground);
+      for (const h of s.heads) this.write(sets[v.typ], h, 0, 0);
     }
-    // Gefallene: kippen, liegen, sinken weg (weggeschleuderte fliegen zuerst im Bogen und überschlagen sich)
-    for (const k of this.corpses) {
-      if (!k.on) continue;
-      if (k.fly) {
-        k.vy -= 20 * dt;
-        k.x += k.vx * dt; k.y += k.vy * dt; k.z += k.vz * dt;
-        k.roll += dt * 11;
-        if (k.y <= k.gy && k.vy < 0) { k.y = k.gy; k.fly = false; k.t = 0.15; }
-        const mesh = this.meshes.get(k.typ)!;
-        const c = this.counts.get(k.typ)!;
-        if (c >= this.cap) continue;
-        _e.set(-k.roll, k.yaw + k.spin, k.spin * 0.6, 'YXZ');
-        _q.setFromEuler(_e);
-        _m.compose(_p.set(k.x, k.y + 0.4, k.z), _q, _s.set(1, 1, 1));
-        _m.toArray(mesh.instanceMatrix.array as Float32Array, c * 16);
-        const col = mesh.instanceColor!.array as Float32Array;
-        col[c * 3] = col[c * 3 + 1] = col[c * 3 + 2] = 0.8;
-        this.counts.set(k.typ, c + 1);
-        continue;
-      }
-      k.t += dt;
-      if (k.t > CORPSE_LIFE) { k.on = false; continue; }
-      const mesh = this.meshes.get(k.typ)!;
-      const c = this.counts.get(k.typ)!;
-      if (c >= this.cap) continue;
-      const fall = Math.min(1, k.t * 3.5), sink = Math.max(0, k.t - 1.4) / (CORPSE_LIFE - 1.4);
-      _e.set(-Math.PI / 2 * fall, k.yaw + k.spin, 0, 'YXZ');
-      _q.setFromEuler(_e);
-      _m.compose(_p.set(k.x, k.y + 0.12 * fall - sink * 0.35, k.z), _q, _s.set(1 - sink * 0.6, 1 - sink * 0.6, 1 - sink * 0.6));
-      _m.toArray(mesh.instanceMatrix.array as Float32Array, c * 16);
-      const col = mesh.instanceColor!.array as Float32Array;
-      col[c * 3] = col[c * 3 + 1] = col[c * 3 + 2] = 0.7;
-      this.counts.set(k.typ, c + 1);
-    }
-    for (const typ of TROOP_TYPES) {
-      const m = this.meshes.get(typ)!;
-      m.count = this.counts.get(typ)!;
-      m.instanceMatrix.needsUpdate = true;
-      m.instanceColor!.needsUpdate = true;
-    }
+    for (const c of this.fallen) if (c.h && c.step(dt)) this.write(sets[c.typ], c.h!, c.pitch, c.pivot);
+    for (const typ of TROOP_TYPES) sets[typ].end();
+    // Trupps, die nicht mehr gemeldet werden, geben ihre Köpfe zurück
+    if (this.squads.size > views.length) for (const [v, s] of this.squads) if (s.stamp !== this.stamp) { s.clear(); this.squads.delete(v); }
   }
 
-  /** Beiboot Nr. `i` setzen (Weltkoordinaten); null = ausblenden */
-  boat(i: number, pose: { x: number; y: number; z: number; yaw: number; s: number } | null) {
-    let b = this.boats[i];
-    if (!pose) { if (b) b.visible = false; return; }
-    if (!b) { b = new Mesh(boatGeometry(), boatMaterial()); b.castShadow = true; b.receiveShadow = true; b.userData.noOutline = true; this.root.add(b); this.boats[i] = b; }
-    b.visible = true;
-    b.position.set(pose.x, pose.y, pose.z);
-    b.rotation.set(0, pose.yaw, Math.sin(pose.x * 0.7 + pose.z * 0.5) * 0.03);
-    b.scale.setScalar(pose.s);
+  private write(set: LodSet, h: Head, pitch: number, pivot: number) {
+    h.lod = troopLod(Math.hypot(h.x - _eye.x, h.y + 1 - _eye.y, h.z - _eye.z), h.lod);
+    set.put(h.lod, h.x, h.y, h.z, h.yaw, h.size, h.a, h.b, h.m, h.face, h.build, h.tone, pitch, pivot);
   }
 
-  clearCorpses() { for (const c of this.corpses) c.on = false; }
+  /** Landungsboot Nr. `i` setzen (`y` = Wasserlinie, in den Koordinaten der Darstellung); null = ausblenden */
+  boat(i: number, pose: BoatPose | null, t: number) {
+    if (!pose && !this.boats) return;
+    (this.boats ??= new LandingBoats(this.root)).set(i, pose, t);
+  }
+
+  clearCorpses() { for (const c of this.fallen) c.clear(); }
 
   dispose() {
     this.root.removeFromParent();
-    for (const m of this.meshes.values()) m.dispose();
-    for (const b of this.boats) b?.removeFromParent();
-    this.meshes.clear();
-    this.boats = [];
+    if (this.sets) for (const typ of TROOP_TYPES) releaseSet(this.sets[typ]);
+    this.sets = null;
+    for (const s of this.squads.values()) s.clear();
+    this.squads.clear();
+    this.clearCorpses();
+    this.boats?.dispose();
+    this.boats = null;
     disposeObject(this.root);
   }
 }
 
-// ---------- Beiboot ----------
+// ---------- Schiffbrüchige ----------
 
-let boatGeo: BufferGeometry | null = null;
-let boatMat: Material | null = null;
-function boatGeometry(): BufferGeometry {
-  if (boatGeo) return boatGeo;
-  const cyl = new CylinderGeometry(1, 1, 1, 10, 1);
-  const box = new BoxGeometry(1, 1, 1);
-  const sph = new SphereGeometry(1, 10, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
-  const parts: BufferGeometry[] = [
-    part(sph, '#6A4A2A', 0, 0.55, 0, 0, 0, 0, 1.15, 0.7, 3.0),     // Rumpf (Halbschale)
-    part(box, '#8A6A3A', 0, 0.62, 0.0, 0, 0, 0, 2.0, 0.07, 0.14), // Ruderbank
-    part(box, '#8A6A3A', 0, 0.62, 1.0, 0, 0, 0, 1.7, 0.07, 0.14),
-    part(box, '#8A6A3A', 0, 0.62, -1.0, 0, 0, 0, 1.7, 0.07, 0.14),
-    part(cyl, '#C9B38A', 1.3, 0.75, 0.3, 0, 0, 1.2, 0.05, 1.8, 0.05), // Riemen
-    part(cyl, '#C9B38A', -1.3, 0.75, 0.3, 0, 0, -1.2, 0.05, 1.8, 0.05),
-  ];
-  boatGeo = markShared(mergeGeometries(parts, false) ?? new BufferGeometry());
-  for (const p of parts) p.dispose();
-  return boatGeo;
-}
-function boatMaterial(): Material {
-  return boatMat ??= markShared(toon({ color: 0xffffff, vertexColors: true, side: 2 }));
+export const CASTAWAY_POSES = ['winkend', 'sitzend', 'kniend', 'treibend', 'liegend'] as const;
+export type CastawayPose = typeof CASTAWAY_POSES[number];
+const CASTAWAY_CLOTH: TroopPalette = { id: 'schiffbruch', cloth: '#CFC4AC', pants: '#4C4238', hat: '#8E2F24', trim: '#8A6A24' };
+
+/**
+ * Überlebende auf Flößen und im Wasser: dieselben Körper und dasselbe Programm wie die Truppen, eigene Bewegungen (`CASTAWAY_POSES`). Je Bild `begin`,
+ * für jeden Menschen `put`, dann `end`. Zwei Netz-Sätze: mit Kopftuch und barhäuptig.
+ */
+export class CastawayCrowd {
+  readonly root = new Group();
+  private sets: LodSet[] | null = null;
+  private readonly lods: Uint8Array;
+
+  constructor(private readonly cap: number) { this.root.name = 'schiffbruechige'; this.lods = new Uint8Array(cap).fill(LAST); }
+
+  begin(): boolean {
+    if (!this.sets) {
+      const k = readyKit();
+      if (!k) return false;
+      this.sets = [null, 'bandana' as const].map((hat) => { const s = takeSet(k, 'ueberlebend', this.cap); s.dress(k, troopMaterial(CASTAWAY_CLOTH), { hat }, true); for (const m of s.mesh) this.root.add(m); return s; });
+    }
+    for (const s of this.sets) s.begin();
+    return true;
+  }
+
+  /** `who` = Nummer des Menschen (Gesicht, Statur, Kopftuch), `at` = Lage (Fußpunkt, Blick +z), `t` = Spielzeit */
+  put(who: number, pose: CastawayPose, at: Matrix4, t: number) {
+    const k = troopKit();
+    if (!k || !this.sets) return;
+    const c = k.clips.ueberlebend[pose], r = Math.abs(Math.sin(who * 127.1 + 3.7)), u = ((((t / c.d + r * 7) % 1) + 1) % 1) * c.n, i = Math.floor(u) % c.n, id = who % this.cap;
+    const e = at.elements, lod = troopLod(Math.hypot(e[12] - TroopRenderer.eye.x, e[13] + 1 - TroopRenderer.eye.y, e[14] - TroopRenderer.eye.z), this.lods[id]);
+    this.lods[id] = lod;
+    this.sets[who % 3 === 1 ? 1 : 0].putAt(lod, at, c.z + i, c.z + ((i + 1) % c.n), u - Math.floor(u), Math.floor(r * 41) % 4, (r * 17) % 1, 0.88 + r * 0.2);
+  }
+
+  end() { if (this.sets) for (const s of this.sets) s.end(); }
+
+  dispose() { this.root.removeFromParent(); if (this.sets) for (const s of this.sets) releaseSet(s); this.sets = null; }
 }

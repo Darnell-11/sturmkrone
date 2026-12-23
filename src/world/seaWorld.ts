@@ -2,25 +2,23 @@ import { ANKER_DUMMIES, ANKER_NPC } from '../data/ankerIsland';
 import { audio } from '../audio/audio';
 import type { SoundPlace } from '../audio/islandSoundscape';
 import type { TroopFoe, TroopSquad, TroopWorld } from '../entities/troops/squad';
+import { TroopRenderer } from '../entities/troops/troopRender';
 import { navForIsland, releaseNavForIsland } from '../ai/navGrid';
 import {
   Color,
   Fog,
-  CylinderGeometry,
   Group,
   MathUtils,
   Matrix3,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
-  OctahedronGeometry,
   PerspectiveCamera,
   Raycaster,
   Scene,
   Sphere,
-  SphereGeometry,
   Vector3,
   type Camera,
+  type InstancedMesh,
   type Intersection,
   type Line,
 } from 'three';
@@ -43,6 +41,8 @@ import { visibleSeaDepth } from '../data/oceanLook';
 import { showLimit } from '../render/lodBand';
 import { WATER_RESCUE, pierLandEnd, playerWaterY, rescueKind } from '../data/waterWalk';
 import { FLAGSHIP, GRADES, TUTORIAL } from '../data/prologue';
+import { buildOccFlag, updateOccFlag, type OccFlag } from './occupationFlag';
+import { highestTower } from '../raid/raidSites';
 import { PrologueLive, type PrologueHost, type PrologueUi } from './prologueLive';
 import type { WorldGates } from '../story/tutorialInstance';
 import { SharedPresence, type PresenceHost } from './sharedPresence';
@@ -66,15 +66,16 @@ import { chartAround, seedStartCharts, seeRange, type ChartZone } from './mapDis
 import { MEGA_BY_ID, clearDistrict, commanderRoam, commanderShouldAppear, districtWorld, districtsToWake, isMegaId, megaFromSave, megaLevel, megaToSave, newMegaRuntime, type MegaId, type MegaRuntime, type MegaSaveState } from '../data/megaIslands';
 import { FAST_TRAVEL, findBerth } from './fastTravel';
 import type { CharacterAssets } from '../entities/character/assets';
-import { LampPool, lampShared } from '../render/lamps';
+import { LAMP_LOOK, LampPool, lampShared } from '../render/lamps';
+import { TalkLights } from './talkLights';
 import { lampShadowCull } from '../render/lampShadowCull';
 import { installMatrixSkip } from '../render/matrixSkip';
-import { GlowSystem, glowHub, makeEmitter, type GlowEmitter, type GlowPlaced } from '../render/glow';
+import { GlowSystem, glowHub, makeEmitter, tiltPool, type GlowPlaced } from '../render/glow';
 import { assetPool } from '../core/assetStreamingPool';
 import { forgeUpgrade, TERRAIN_2K_BYTES, TERRAIN_2K_KINDS } from '../graphics/pbrMaterialForge';
 import { godRayShared } from '../render/renderer';
 import { Character } from '../entities/character/character';
-import { CLOTH_WIND, NPC_LIFE, type HandPoseId } from '../data/characterRig';
+import { CLOTH_WIND, type HandPoseId } from '../data/characterRig';
 import { shieldFor, weaponsFor } from '../entities/character/weapons';
 import { heroWeaponOf, holdHeroWeapon, streamHeroSabre, type HeroWeaponId } from '../entities/character/heroWeapons';
 
@@ -84,9 +85,15 @@ const REMOTE_STYLES: readonly StyleId[] = ['faust', 'saebel', 'langklinge', 'zwe
 const mmoHolders = new WeakMap<object, string>();
 let mmoHolderN = 0;
 const mmoHolder = (c: object): string => { let k = mmoHolders.get(c); if (!k) { k = `mmo:${mmoHolderN++}`; mmoHolders.set(c, k); } return k; };
+import { villagerLook } from '../life/castLook';
 import { TownFolk } from '../life/townFolk';
+import { CargoView } from '../life/cargoView';
+import { HarborLife } from '../life/harborLife';
 import { IslandLife } from '../life/islandLife';
+import type { Porters } from '../life/porters';
 import { HarborMasterNpc } from './harborMaster';
+import { harborPartner, officerPartner, TalkStage, townPartner, type TalkPartner } from './talkStage';
+import { TALK_CAM } from '../graphics/talkCam';
 import { HARBOR_MASTER } from '../fleet/harborMasterSpot';
 import { lifePauseNext } from '../life/lifeRules';
 import { IslandWildlife } from '../life/islandWildlife';
@@ -95,16 +102,20 @@ import { weatherMode } from '../life/npcSchedule';
 import { LIFE_BLUEPRINTS } from '../data/lifeBlueprints';
 import { PlayerFoot } from '../entities/player/playerFoot';
 import { addOutlinesSteps } from '../render/outline';
-import { toon, toonShared } from '../render/toon';
+import { toonShared } from '../render/toon';
 import { GearAura } from '../graphics/gearAura';
 import { disposeObject, markShared } from '../render/dispose';
 import { HorizonLayer } from './islandHorizon';
-import { buildBlueprints, isVolcanic, islandForm, shapeOf, walkOf, type IslandBlueprint } from './islandBlueprint';
+import { buildBlueprints, islandForm, shapeOf, walkOf, type IslandBlueprint } from './islandBlueprint';
 import { WorldStreamer, type StreamHost } from './worldStreamer';
 import { EDGE_WARNING, applyEdgeDrift, clampToHardRadius, edgeWarningLevel, newEdgeZone } from './stormEdge';
 import { Environment, type EnvState } from './environment';
+import { BIOLUM_HOUR, SeaGlowLive } from './seaGlowLive';
+import { glowNightK, type BiolumNews } from './biolum';
 import { coastK, deckHeight, IslandGround, type Blocker, type WalkIsland } from './islandGround';
 import { BLEND_ARM, CINE_ARM, CameraBlend, DampedValue, dynamicFovExtra, FocusPulse, FOOT_ARM, HitShake, navalFrame, NearFade, orbitBlend, SEA_ARM, SpringArm, SwellFollow, YARD_ARM, smoothK, type CameraWorld, type NavalFrame } from '../graphics/cameraRig';
+import { deckGlide, deckGlideShape } from '../graphics/deckGlide';
+import { helmOffset } from './deckSwap';
 import { FactionWarEngine, NationRegistry, cleanFactionWar, warWorldFromDefs, type FactionWarState, type WarNotice } from './factionWarEngine';
 import { FactionWarLive } from './factionWarLive';
 import { factionBanner } from './factionArch';
@@ -114,12 +125,14 @@ import { baseFov } from '../render/lens';
 import type { IslandShape } from './ocean';
 import { ParticleSystem, type EmitOpts } from './particles';
 import { hashId, seeded } from './waves';
-import { dressIslandSteps, plantFactionBanners } from './islandDress';
 import { SITES } from '../data/settlements';
-import { buildSiteSteps } from './settlement';
 import { setSiteNight } from './architecture';
-import { cachedProto, floraProto, Scatter, type Biome, type VegChunk } from './vegetation';
-import { harborLoad, loadHarbor496d } from './harbor496d';
+import { lampPhase, paneCount } from '../render/lampPhase';
+import { Scatter, type VegChunk } from './vegetation';
+import { harborLoad, loadHarbor496d, type HarborAssets } from './harbor496d';
+import { SkirmishLive, type SkirmishIsland } from '../raid/skirmishLive';
+import type { AssaultHost } from '../raid/assault';
+import type { RaidHooks } from '../raid/raidHooks';
 import { ankerBuild, ankerShell, type AnkerTown } from './anker/ankerTown';
 import { Object3D, type BufferGeometry, type Material, type Texture } from 'three';
 
@@ -152,13 +165,13 @@ import { loadSabreVfx } from '../graphics/vfxMeshes';
 import { bearingTo, cannonStationFor, combatModeOf, stationSide, type CannonStation, type CombatMode } from '../combat/combatModes';
 import { CombatSystem } from '../combat/combat';
 import type { LootDrop } from '../data/loot';
-import { EVENT, WorldEvents } from './events';
+import { eventAllowed, WorldEvents } from './events';
 import { ENEMIES, type EnemyKind } from '../data/combat';
 import type { Faction } from '../core/save/types';
 import type { CombatOverlay } from '../ui/combatOverlay';
 import type { Enemy } from '../entities/enemy';
 import { pointAt, polyLength } from './riftMath';
-import type { MapTopo } from '../ui/minimap';
+import type { MapTopo } from '../ui/map/mapMarks';
 import { FajiController } from '../faji/fajiController';
 import type { SkillState } from '../core/save/types';
 import { Ship, type SeaEnv } from '../entities/ship/ship';
@@ -176,7 +189,11 @@ import type { ShipEvolution } from '../data/shipEvolution';
 import { AMMO, AMMO_IDS, DEFAULT_SHIP_LOOK, FLAGS, factionShipLook, SEA_SPEED, SHIP_CLASSES, TITLE_SHIP, type AmmoId, type FlagId, type ShipLook } from '../data/ships';
 import { COSMETIC_QA } from '../data/shipCosmetics';
 import { TitleDirector } from './titleDirector';
+import { TitleStage } from './titleStage';
 import { NavalSystem, type BattleMark, type BattleResult, type EnemyShip } from '../naval/naval';
+import { cutsLeft, type AiBoardEnd } from '../naval/aiBoarding';
+import { crewHorn, crewThud } from '../crew/crewSound';
+import { officerDef } from '../crew/crewOfficers';
 import { CompositeGround, DeckGround, type BridgeRt, type DeckLocal, type Ground, type Pier } from './islandGround';
 import { MAX_DRY, dryHullSpec, dryInside, toHullSpace, type DryHullSpec } from './dryHull';
 import { bilgeSurfaceAt, updateTestHull } from '../entities/ship/testHull';
@@ -185,7 +202,6 @@ import { deckGate, deckWalkHalf, frameHeight, type BoardingPhase } from './docki
 import { berthModeOf } from '../data/berthPlan';
 import { fallreepSide, pierTenderSpot, stepTenderHop, TENDER, tenderLabel, type PierTenderSpot, type TenderDir, type TenderHop, type TenderStep } from './tenderBoat';
 import { TenderLive, type TenderPose } from './tenderLive';
-import { hasArch } from './envModels';
 import { actAt, ELEMENT_COLORS } from '../data/skills';
 import { BERNSTEINSEE, REGIONS, regionAt, seaLevelAt, type IslandDef, type RegionDef } from '../data/regions';
 import { FACTIONS, marineStance, type FactionId } from '../data/factions';
@@ -194,16 +210,23 @@ import { KaiserLive } from './kaiserLive';
 import type { KaiserSaveState } from '../data/kaiserBattle';
 import type { KaiserId } from '../data/kaiserIslands';
 import { Garrison, makePlayerBanner, playerPalette } from './garrison';
-import { flattenTerrainFootprint, type RaidWorld } from '../raid/raidWorld';
+import { beaconFade, GoalBeacon } from './goalBeacon';
+import type { RaidWorld } from '../raid/raidWorld';
 import type { RaidPartyContext } from '../raid/raidTypes';
 import type { LootOwned } from '../raid/raidLoot';
 import { MARINE_SERVICE_STANDING } from '../raid/raidRules';
 import { SmokeSystem, type PuffOpts } from './smoke';
+import { HearthSmoke } from '../vfx/hearthSmoke';
 import { setShipFxHost } from '../entities/ship/shipEffects';
 import { flipbooks } from '../render/vfxFlipbookPool';
+import { battleFx } from '../vfx/battleFx';
+import { crystalGlow } from '../vfx/elementVfx';
+import { fajiCrystal } from './fajiCrystal';
+import { groundSigns } from '../vfx/groundSigns';
 import { aaaVfx } from '../vfx/aaaVfxPools';
 import { setElementPool, setElementSmoke } from '../faji/elementFx';
 import { distToSegment, wrapAngle } from '../core/mathUtil';
+import { fmtDist } from '../core/format';
 import { DebrisSystem } from './debris';
 import { DamageControlLive, type DamageLiveHost } from './damageControlLive';
 import { BOARD_X } from '../crew/crewBoarding';
@@ -213,25 +236,39 @@ const NO_LOOK = { x: 0, y: 0 } as const;
 import type { CrewCommand } from '../crew/crewCommand';
 import type { RailArchetype } from '../crew/crewData';
 import type { ShipDamageNet } from '../net/mmoProtocol';
-import { islandLabel, islandTerrainSteps, OUTPOST_PIER, outpost, plant, ROCK_TYPES, rockFormation, styleKit, volcano, type StyleKit } from './islandStyle';
+import { islandLabel, styleKit, type StyleKit } from './islandStyle';
+import { build600Steps, emptySink } from './islands600/build600';
+import { hasInnerWater, lagoonShore } from './islands600/island600';
+import { chartHills, horizon600 } from './islands600/horizon600';
+import { glowBay, type Mark } from './islands600/plan600';
+import { propField, type Prop600 } from './islands600/props600';
+import { grassCarpet } from './grassCarpet';
+import { loadKit600 } from './islands600/kit600';
+import { kitProbe } from './kitProbe';
+import { flyFlags, hoist, updateMastFlags } from './islands600/flags600';
 import type { Sprite } from 'three';
 import type { TexUpload } from '../naval/naval';
 import { ABYSS_LAIR, SeaBoss } from '../naval/seaBoss';
 import { SEA } from '../naval/seaState';
 import { WorldEventsLive } from './worldEventsLive';
 import { TreasureHuntView, MAX_SITES, type HuntSiteView } from './treasureHunt';
-import { HUNT } from '../data/seaEvents';
+import { DIRECTOR, HUNT } from '../data/seaEvents';
+import type { FarSite } from './farBattle';
+import { nationFlare } from './worldEventView';
 import type { SupplyFront, WorldEvent } from './worldEventDirector';
 import type { WorldEventState } from './worldEventDirector';
 import { mergeByMaterialSteps } from './town';
 import { updateBeams } from './lighthouseBeam';
 import { updateFountains } from './fountain';
 import { SeaLife } from './life';
-import { warmupExtras, warmupHeroWorld, warmupShaders } from '../core/warmup';
+import { windShared } from '../render/wind';
+import { SeaFauna, type SeaFaunaCtx } from './seaFauna';
+import { warmupExtras, warmupHeroWorld, warmupRest, warmupShaders } from '../core/warmup';
 import { clamp01 } from '../core/mathUtil';
 import type { WebGLRenderer } from 'three';
 import { VILLAGE_NPCS, type TownNpcDef } from '../data/quests';
 import { SKYFALL_ULTIMATE } from '../data/cataclysms';
+import { CABIN_MIRROR, cabinMirrorX } from '../gear600/cabinMirror';
 /** 4.9.8c-2: Laternenlicht im Unterdeck (Kajütenlicht-Anker): Höhe unter der Deckendecke, Spielraum zu Heck und Bug, Nachführen (1/s), Stärke */
 const LOW_DECK_LAMP = { below: 0.75, aft: 4, fore: 1.8, follow: 2.5, intensity: 5 } as const;
 
@@ -248,6 +285,7 @@ const HELD_INPUT = {
 /** 4.7A: Kennung des Kurogane-Stoßtrupps der Einführung */
 export const TUTORIAL_RAID_TAG = 'einfuehrung:kurogane';
 const FOAM_COL = new Color(0.95, 0.98, 1);
+/** Gischt am Leib des Tiefenschlunds (ein geteiltes Wertepaket, je Bild nichts Neues) */
 /** 4.7D: Funken an Bodos Amboss, Mündungsfeuer und Rauch des Kurogane-Überfalls */
 const FORGE_SPARK = new Color(3.2, 1.7, 0.5);
 const FORGE_GLOW = new Color(3.4, 1.2, 0.3);
@@ -259,7 +297,7 @@ const _splash = new Color();
 const WHEEL_L = new Vector3();
 const WHEEL_R = new Vector3();
 const EMBER_COL = new Color(3.2, 1.3, 0.3);
-const CRYSTAL_COL = new Color(1.4, 0.8, 2.4);
+const CRYSTAL_COL = new Color(1.4, 0.8, 2.4), DOM_P = new Vector3();
 /** 4.7B: Lebenslicht der Heilung (Priester, Lebensstrom-Fokus) */
 const HEAL_COL = new Color(0.6, 3, 1.2);
 const DIG_COL = new Color(0.9, 0.8, 0.6);
@@ -293,10 +331,15 @@ interface IslandVis {
   lamps: Mesh[];
   /** Lichtquellen (Hof, Flamme, Bodenlicht): Beschreibung bis zum Tausch, danach `carriers` (Träger für echte Lichter) */
   glows: { list: GlowPlaced[]; ox: number; oz: number }[];
-  objEmitters: { obj: Mesh; opts: Partial<GlowEmitter> }[];
   carriers: Object3D[];
   fauna: { def: IslandDef; x: number; z: number; r: number; trees: V3[]; bushes: V3[]; style: IslandStyle; edge: (a: number) => number } | null;
   entry: { g: Group; x: number; z: number; r: number; id: string } | null;
+  /** 6.0: Requisiten der Insel für das gemeinsame Instanz-Feld (`propField`) */
+  props: Prop600[];
+  /** 6.0: Mastflaggen (färben sich mit dem Besitzer) */
+  flags: Mesh[];
+  /** Landmarken der Insel (Inselkoordinaten, aus dem Bauplan) */
+  marks: readonly Mark[];
   committed: boolean;
   /** Herr, den das Namensschild zeigt (4.5A: wechselt mit der Insel) */
   labelOwner?: string;
@@ -315,7 +358,7 @@ interface IslandSlot {
   detailDone: boolean;
 }
 
-const newIslandVis = (): IslandVis => ({ group: new Group(), vegChunks: [], label: null, lamps: [], glows: [], objEmitters: [], carriers: [], fauna: null, entry: null, committed: false });
+const newIslandVis = (): IslandVis => ({ group: new Group(), vegChunks: [], label: null, lamps: [], glows: [], carriers: [], fauna: null, entry: null, props: [], flags: [], marks: [], committed: false });
 
 /** Register der Nationen des Mächte-Ökosystems (Phase 4.5A): alle Mächte aus data/nations.ts; neue Nationen kämen hier mit `register` dazu */
 export const WAR_REGISTRY = new NationRegistry();
@@ -346,6 +389,8 @@ export type YardView = 'all' | 'bow' | 'sail' | 'gun' | 'figure';
 
 /** Grundton der Gischtfahnen (mit dem Horizont gemischt) */
 const SPRAY_WHITE = new Color(1, 1, 1);
+/** Gischt in Leucht-Nächten: dasselbe Blau wie die See, aus der sie gerissen wird */
+const SPRAY_GLOW = new Color(0.1, 0.62, 1.05);
 /**
  * Sichtprüfung der Kino-Kamera (4.6I): Strecke Kamera → Motiv gegen nahe Schiffe. Netze über das Sicht-Raster (`graphics/sightGrid.ts`,
  * je Geometrie einmal gebaut), die Takelage als Linie über den Raycaster (6 cm Toleranz, Standard wäre 1 m). Läuft nur beim Akt-Wechsel;
@@ -411,6 +456,7 @@ const OWN_SINK = { release: 1.2, end: 6.5 } as const;
 /** 4.9.8c-3: Hafenschutz um Ankerglück (Inselmitte, Umkreis in m) */
 const ANKER_CENTER = { x: 0, z: 160, guard: 550 } as const;
 const _groundHit = new Vector3();
+const NO_SPOTS: readonly { x: number; y: number; z: number }[] = [];
 /** 4.9.8c-6: Lage der Galionsfigur für die Werft-Kamera (je Bild wiederverwendet) */
 const _yardFig = new Vector3();
 
@@ -420,7 +466,7 @@ export class SeaWorld {
   readonly horizon = new HorizonLayer(this.scene);
   /** Was der WorldStreamer von der Darstellung verlangt (die Netze kommen und gehen, die Daten bleiben) */
   private readonly streamHost: StreamHost = {
-    showHorizon: (i) => { const sl = this.slots[i]; this.horizon.show(i, sl.walk, sl.spec.def.kind, sl.spec.x, sl.spec.z); },
+    showHorizon: (i) => { const sl = this.slots[i]; this.horizon.show(i, sl.walk, sl.spec.def.kind, sl.spec.x, sl.spec.z, sl.spec.def.kind === 'town' ? undefined : () => horizon600(sl.spec.def, sl.bp.style, sl.walk, sl.bp.piers)); },
     hideHorizon: (i) => this.horizon.hide(i),
     buildActive: (i) => this.islandStages(this.slots[i], !this.slots[i].detailDone),
     commitActive: (i) => this.commitIsland(this.slots[i]),
@@ -454,7 +500,7 @@ export class SeaWorld {
   /** Text der Kontextaktion (z. B. „An Land gehen“) oder null */
   contextLabel: string | null = null;
   /** 4.9.8c-3: Taste der Kontext-Plakette – `talk` (E) für die Arbeit an Lecks, Pumpe, Plankenkiste und Eimer, sonst `interact` */
-  contextKey: 'interact' | 'talk' = 'interact';
+  contextKey: 'interact' | 'talk' | 'work' = 'interact';
   /** 4.9.8c-3: Schadenskontrolle des eigenen Schiffs (Strahlen, Arbeit an Bord, Pumpe, Hafenschutz, Mitspieler-Paket) */
   readonly damageLive: DamageControlLive;
   /** 5.0a: Crew-Revolution – Regeln (`Game.crewCmd`) und Deckleben (Figuren, Wege, Schadenskontrolle, Reling-Effekte) */
@@ -467,6 +513,8 @@ export class SeaWorld {
   crewLevel: () => number = () => 1;
   /** Kartentisch in der Kajüte geöffnet ([E], nach dem Kamera-Fokus) */
   onCrewTable: (() => void) | null = null;
+  /** Spiegel in der Kajüte ([E]): Kleiderschrank/Editor */
+  onMirror: (() => void) | null = null;
   /** Befehlsrad offen: Maus/Stick wählen den Befehl, die Seekamera dreht nicht mit */
   camFreeze = false;
   private tableT = 0;
@@ -496,6 +544,8 @@ export class SeaWorld {
   /** 5.0b: Kamera an den Rekrutierungstisch der Taverne – zum Gesprächspartner (Wirt), tief und nah; aus = zurück wie beim Hafenmeister */
   tavernFocus(on: boolean) {
     const n = this.talkNpc, f = this.foot;
+    // 6.0: aus dem Gespräch heraus steht der Wirt schon groß im Bild
+    if (this.talk.on) return;
     if (!on) { this.harborFocus(false); return; }
     if (this.harborCam || !n || !f) return;
     this.harborCam = { yaw: this.footYaw, pitch: this.footPitch, dist: this.footDist };
@@ -538,8 +588,13 @@ export class SeaWorld {
   /** Seeschlacht an einer Grenze beginnt in der Nähe / endet (nur wenn der Spieler eingriff: Bilanz); Kopfgeld je Macht kommt aus dem Spielstand */
   onBattleStart: (m: BattleMark, where: string) => void = () => {};
   onBattleEnd: (r: BattleResult) => void = () => {};
+  /** 6.0: Beginn und Ende der „Leuchtenden See“ am Ort des Spielers */
+  onBiolum: (n: BiolumNews) => void = () => {};
   bountyOf: (id: FactionId) => number = () => 0;
   onTalk: (npc: TownNpcDef) => void = () => {};
+  /** 6.0 (Geschichte): steht mit dem Hafenmeister bzw. einem Offizier an Deck ein Gespräch an? Dann nennt [E] diese Person (`uid` nur beim Offizier) */
+  storyWaits: (who: 'hafenmeister' | 'offizier') => { name: string; uid: string } | null = () => null;
+  onStoryTalk: (who: 'hafenmeister' | 'offizier') => void = () => {};
   onDig: (island: string) => void = () => {};
   onEnterIsland: (def: IslandDef) => void = () => {};
   onIslandCleared: (id: string) => void = () => {};
@@ -705,6 +760,8 @@ export class SeaWorld {
   private readonly camWant = new Vector3();
   private readonly footWant = new Vector3();
   private footWantInit = false;
+  /** 6.0: weicher Seitenschritt der Deckkamera vor dem Flaggenstock (m quer); der Blickpunkt geht mit */
+  private deckDodge = 0;
   /**
    * 4.9.8c-1: Spielfigur im Schiffsraum. An Bord ist die Lage (lx, ly, lz, Zone) des Decks die einzige Wahrheit: die Logik setzt den Fuß exakt auf
    * die Fläche, die Darstellung rechnet die Figur mit der GEZEICHNETEN Rumpfmatrix in die Welt (0,0 cm Abheben/Einsinken auch im Orkan).
@@ -849,6 +906,9 @@ export class SeaWorld {
   islandDefs: IslandDef[] = [];
   town: AnkerTown | null = null;
   life: SeaLife | null = null;
+  /** 6.0 (2.2): Wal, Delfinschule, Fischschwärme (`world/seaFauna.ts`) */
+  seaFauna: SeaFauna | null = null;
+  private readonly faunaCtx: SeaFaunaCtx = { ship: { x: 0, z: 0, heading: 0, speed: 0, L: 30, W: 8 }, focus: { x: 0, z: 0 }, cam: { x: 0, y: 0, z: 0 }, sailing: false, storm: 0 };
   /** Die Inseln der Hauptkarte (Daten dauerhaft, Darstellung gestreamt); entdeckte Inseln (IDs) setzt das Spiel */
   private slots: IslandSlot[] = [];
   discovered = new Set<string>();
@@ -868,6 +928,8 @@ export class SeaWorld {
   private campfires: { x: number; y: number; z: number }[] = [];
   /** Schornsteine der Dörfer */
   private chimneys: { x: number; y: number; z: number }[] = [];
+  private readonly hearths = new HearthSmoke();
+  private readonly hearthLists: (readonly { x: number; y: number; z: number }[])[] = [[], []];
   /** Kacheln mit Gras, Blumen, Farn und Büschen: jenseits ihrer Sichtweite ausgeblendet */
   private vegChunks: VegChunk[] = [];
   private vegLod = 1;
@@ -878,6 +940,8 @@ export class SeaWorld {
   private spray: ParticleSystem;
   /** Gischtfahnen von den Wellenkämmen bei Sturm (4.4B) */
   private seaSpray!: SeaSpray;
+  /** 6.0: Spuren im Wasser und Leuchtende See (`world/seaGlowLive.ts`) */
+  seaGlow!: SeaGlowLive;
   private sparks: ParticleSystem;
   /** Pulverdampf, Schornsteine, Vulkane, Rauchsäulen */
   readonly smoke: SmokeSystem;
@@ -915,32 +979,105 @@ export class SeaWorld {
   townLife: IslandLife | null = null;
   /** 4.9.8b: Tierwelt der Heimatinsel */
   wildlife: IslandWildlife | null = null;
+  /** 6.0: Hafenleben der übrigen Welt (leiht sich die Bewohner von Ankerglück, solange die Stadt ruht) und die Lasten aller Kistenträger */
+  harborLife: HarborLife | null = null;
+  readonly cargo = new CargoView();
+  private readonly cargoSets: (Porters | null)[] = [null, null];
   private readonly faunaSt: FaunaState = { gullsFly: 1, gullsShown: 1, gullHeight: 1, fishDepth: 1, dogsShelter: false, catsShelter: false, crabs: true };
   /** Gesprächspartner zu Fuß (4.6F): spricht und gestikuliert, solange das Dialogfenster offen ist */
   private talkNpc: TownFolk | null = null;
 
-  /** Während des Gesprächs (Spiel pausiert): nur Partner und Spielfigur leben weiter – Atem, Blinzeln, Mund, Gesten, Blickkontakt */
-  dialogTick(dt: number) {
-    const n = this.talkNpc, p = this.player;
-    if (!n || !p) return;
-    const py = this.foot ? this.foot.y : p.holder.position.y;
-    // 4.9.8b: ruhig zur Spielfigur drehen (kein Sprung), Blick über das begrenzte Profil
-    n.faceToward(p.holder.position.x, p.holder.position.z, dt);
-    n.char.lookAt(p.holder.position.x, py + 1.55, p.holder.position.z);
-    p.lookAt(n.char.holder.position.x, n.char.holder.position.y + 1.55, n.char.holder.position.z);
-    n.char.update(dt);
-    p.update(dt);
+  /** 6.0: Gesprächs-Bühne – Kamera über die Schulter, Gegenschuss, Mund, Mienen, Blickkontakt */
+  readonly talk = new TalkStage({
+    player: () => (this.mode === 'foot' ? this.player : null),
+    face: (x, z, dt) => {
+      const f = this.foot;
+      if (!f) return;
+      const d = MathUtils.euclideanModulo(Math.atan2(x - f.x, z - f.z) - f.yaw + Math.PI, Math.PI * 2) - Math.PI;
+      f.drive(f.x, f.y, f.z, f.yaw + d * (1 - Math.exp(-7 * dt)), false);
+    },
+    aspect: () => this.camera.aspect,
+    gather: () => {
+      const A = this.cineAnchors, h = this.player!.holder.position;
+      for (const p of [A.feet, A.impact, A.threat]) { p.x = h.x; p.y = h.y; p.z = h.z; }
+      this.cineGather();
+    },
+    sight: {
+      free: (ax, ay, az, bx, by, bz) => this.cineSight.free(ax, ay, az, bx, by, bz, 0.3),
+      room: (x, y, z) => {
+        const r = TALK_CAM.clear;
+        this.gatherCam(x, z, 3);
+        if (this.camSolid(x, y, z) || y < this.camFloor(x, z, y + 0.4) + r) return false;
+        for (const [dx, dy, dz] of [[r, 0, 0], [-r, 0, 0], [0, 0, r], [0, 0, -r], [0, r, 0]]) if (this.cineSight.free(x + dx, y + dy, z + dz, x, y, z, 0) < 1) return false;
+        return true;
+      },
+    },
+    others: (visit) => {
+      for (const n of this.npcs) visit(n.char.holder);
+      for (const n of this.visitors) visit(n.char.holder);
+      for (const n of this.captains) visit(n.char.holder);
+      if (this.harborMaster) visit(this.harborMaster.holder);
+      if (this.crewDeck) for (const a of this.crewDeck.agents) if (a.slot) visit(a.slot.char.holder);
+    },
+  });
+  private readonly spot = { x: 0, y: 0, z: 0 };
+  private officerWaits: { name: string; uid: string } | null = null;
+  /** Wartet ein Offizier in Reichweite auf ein Gespräch der Geschichte? */
+  private storyOfficer(x: number, y: number, z: number): boolean {
+    const o = this.officerWaits = this.storyWaits('offizier');
+    if (!o || !this.crewDeck?.figureOf(o.uid, this.spot)) return false;
+    return Math.abs(this.spot.y - y) < 1.4 && Math.hypot(this.spot.x - x, this.spot.z - z) < 2.4;
+  }
+  private talkOfficer() {
+    const o = this.officerWaits, ch = o && this.crewDeck?.figureOf(o.uid, this.spot);
+    if (ch) { this.beginTalk(officerPartner(this.crewDeck!, o!.uid, ch)); this.onStoryTalk('offizier'); }
+  }
+  /** 6.0: wartender Offizier in Sprechweite der Spielfigur (Zeichen über dem Kopf); Ergebnis nicht festhalten */
+  officerNear(): boolean { const f = this.foot; return !!f && this.mode === 'foot' && this.ownDeck && !this.boarding && this.threat < 0.1 && this.storyOfficer(f.x, f.y, f.z); }
+  /** 6.0 (Filmlicht): Decke oder Dach bis 7 m über dem Kopf (Taverne, Kathedrale, Kajüte) */
+  private roofOver(p: { x: number; y: number; z: number }): boolean {
+    if (this.deckGround?.inCabin) return true;
+    this.gatherCam(p.x, p.z, 2);
+    for (let h = 0.5; h < 7; h += 0.3) if (this.camSolid(p.x, p.y + h, p.z)) return true;
+    return false;
+  }
+  /** 6.0 (Filmlicht): fällt die Sonne auf diesen Punkt? Häuser, Mauern, Gelände und Rümpfe bis 26 m in Richtung Sonne */
+  private sunReaches(p: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }): boolean {
+    this.gatherCam(p.x + d.x * 12, p.z + d.z * 12, 15);
+    for (let s = 0.8; s < 26; s += 0.8) if (this.camSolid(p.x + d.x * s, p.y + d.y * s, p.z + d.z * s)) return false;
+    return true;
+  }
+  /** Steht ein wartender Offizier näher als das Steuerrad? Dann gilt ihm die Taste (sonst käme man beim Navigator am Rad nie ins Gespräch) */
+  private officerBefore(x: number, y: number, z: number, helm: number): boolean {
+    return !this.boarding && this.threat < 0.1 && this.storyOfficer(x, y, z) && Math.hypot(this.spot.x - x, this.spot.z - z) < helm;
+  }
+  /** 6.0: Lage eines Offiziers an Deck des eigenen Schiffs (Kompass); `null` = nicht zu sehen. Ergebnis nicht festhalten. */
+  officerSpot(uid: string | null): { x: number; y: number; z: number } | null { return uid && this.crewDeck?.figureOf(uid, this.spot) ? this.spot : null; }
+
+  /** 6.0: Gespräch beginnen – die Kamera gleitet hinter die Schulter der Spielfigur und kommt später auch dorthin zurück */
+  private beginTalk(p: TalkPartner) {
+    this.talk.begin(p, this.camera.position);
+    const f = this.foot, q = p.char.holder.position;
+    f?.restWeapon();
+    if (f) this.footYaw = Math.atan2(q.x - f.x, q.z - f.z);
+    this.rider.px = this.rider.lx; this.rider.py = this.rider.ly; this.rider.pz = this.rider.lz;
   }
 
-  /** Neue Seite im Gespräch: der Partner spricht wieder ein paar Sekunden */
-  talkPulse() { this.talkNpc?.char.talk(3.2, NPC_LIFE[this.talkNpc.role].gesture); }
+  /** Während des Gesprächs (Spiel pausiert): Kampf, Fahrt und Uhrzeit stehen; Seegang, Bewohner, Mannschaft und Flammen leben weiter */
+  dialogTick(dt: number) {
+    if (!this.talk.on) return;
+    this.env.clock += dt;
+    this.stepSeaShips(dt);
+    this.updateNpcs(dt);
+    this.crewDeck?.step(dt);
+    this.talk.tick(dt);
+    this.env.talkLight(dt);
+  }
 
   /** Gespräch beendet: Mund zu, Blick frei */
   endTalk() {
-    const n = this.talkNpc;
     this.talkNpc = null;
-    if (n) { n.addressed = false; n.char.talk(0); n.char.lookAt(null); n.char.setMood(NPC_LIFE[n.role].face, 0.8); }
-    this.player?.lookAt(null);
+    this.talk.end();
   }
   private outlineNpcs = true;
 
@@ -959,12 +1096,15 @@ export class SeaWorld {
   private camIdle = 0;
   /** Geglättete Seekamera: Blickwinkel, Abstand, Höhe und Ankerpunkt werden einzeln nachgeführt (sonst schneidet die Kamera beim Umschwenken durchs Schiff) */
   private lampPool!: LampPool;
+  private talkLights!: TalkLights;
   private shipLights!: ShipLightRig;
   private glow!: GlowSystem;
   private glowNight = 0;
   /** Unsichtbare feste Träger für echte Lichter an Feuern und Fackeln (LampPool wählt die nächsten) */
   private fireCarriers: Object3D[] = [];
   private windowCarriers = 0;
+  /** Lichtträger und Fahnen der Raid-Insel, solange sie die Hauptkarte ersetzt */
+  private raidVis: { carriers: Object3D[]; flags: Mesh[] } | null = null;
   private lampList: Object3D[] = [];
   private camAz = 0;
   /** Kameraradius und Höhenwinkel der Schiffskamera (geglättet) */
@@ -992,6 +1132,7 @@ export class SeaWorld {
   private footDist = FOOT_DIST_REF;
   /** Titelbild: Kamerafahrt des Prachtschiffs in drei Stimmungen (siehe titleDirector.ts) */
   readonly title: TitleDirector;
+  readonly titleStage: TitleStage;
   private tmp = new Vector3();
   private fwdTmp = new Vector3();
   private npcTmp = new Vector3();
@@ -1026,6 +1167,8 @@ export class SeaWorld {
     this.fauna = new IslandFauna(this.scene);
     // 4.9.8a-Hotfix: ohne Raum-Drossel (siehe `LAMP_LOOK`): die sechs nächsten Laternen, Feuer und Fenster bekommen echtes Licht
     this.lampPool = new LampPool(this.scene, 6);
+    this.talkLights = new TalkLights(this.lampPool, this.talk.sight, (p, d) => this.sunReaches(p, d), (p) => this.roofOver(p));
+    this.scene.add(propField.group, grassCarpet.group);
     // 4.9.8a-Hotfix: im Orkan leuchtet der Regen im Schein dieser Lichter auf
     this.env.weather.lamps = this.lampPool.lights;
     // feste Lichter des eigenen Schiffs (Laternen, Kajüte): die Lichtzahl der Szene ändert sich nie mehr mit dem Schiff (4.4B)
@@ -1035,12 +1178,20 @@ export class SeaWorld {
     this.ground.piers = this.piers;
     // Blueprint-Phase: alle Inseln als reine Daten (kein Netz, kein Material)
     this.prepareIslands();
-    this.spray = new ParticleSystem(this.scene, false, 0.8);
+    this.spray = new ParticleSystem(this.scene, false, 0.8, 'nass');
     this.seaSpray = new SeaSpray(this.scene);
     this.sparks = new ParticleSystem(this.scene, true, 0.32);
     this.dust = new ParticleSystem(this.scene, false, 0.7);
     this.fauna.spray = this.spray;
     this.fauna.sparks = this.sparks;
+    // 6.0: Spuren aller Schiffe, Einschlagringe, Leuchtende See und Licht der Gischt
+    this.seaGlow = new SeaGlowLive({
+      env: this.env, spray: this.spray, sparks: this.sparks,
+      ship: (i) => (i === 0 ? this.ship ?? null : this.naval?.enemies[i - 1]?.ship ?? null),
+      focus: () => this.focus,
+      free: () => this.gates.traffic && !this.raid && !this.title.active && !this.prologue,
+      news: (n) => this.onBiolum(n),
+    });
     this.smoke = new SmokeSystem(this.scene);
     setElementSmoke(this.smoke);
     this.installShipFxHost();
@@ -1064,6 +1215,7 @@ export class SeaWorld {
     this.debris.onSplash = (x, z, big) => {
       // 4.9.8c-3: viele kleine Tropfen statt großer Teilchen (die wirkten auf dem Meer als weiße Kugeln um jedes Wrack)
       this.spray.emit(big ? 18 : 7, x, this.env.heightAt(x, z) + 0.1, z, { speed: big ? 2.5 : 1.5, up: big ? 4.6 : 2.8, life: 0.7, color: FOAM_COL, spread: 0.4, size: big ? 0.42 : 0.34 });
+      this.seaGlow.splash(x, z, big ? 1.9 : 0.9, 0.8);
     };
     this.cataclysmFx = new CataclysmFx(this.scene);
     // 4.93A-Fix: Element-Einschläge (Faji, Seekräfte) zeichnen über die Instanz-Netze dieses Pools
@@ -1074,15 +1226,31 @@ export class SeaWorld {
     this.cataclysmFx.setCamera(this.camera);
     // 4.9.8c-11: globaler Flipbook-Pool (zwei Netze; der Atlas lädt erst beim ersten Ausstoß)
     flipbooks().attach(this.scene);
+    flipbooks().sea = (x, z) => this.env.heightAt(x, z);
+    // 6.0 (1.4): Effekt-Baukasten der Seeschlacht und die glühenden Bodenzeichen (beide auf den Pools darüber)
+    battleFx().bind({
+      spray: this.spray, sparks: this.sparks, dust: this.dust, smoke: this.smoke, debris: this.debris, sea: (x, z) => this.env.heightAt(x, z),
+      land: (x, z) => { const i = this.ground.islandAt(x, z); return !!i && this.ground.height(x, z) > 0.3; },
+      ground: (x, z, y) => this.ground.height(x, z, y),
+      scorch: (x, y, z, size, crater) => { this.fx?.decals.spawn(crater ? 'crack' : 'burn', x, y, z, size, '#ffffff', crater ? 7 : 9, 4); },
+      soil: (x, z, out) => this.soilAt(x, z, out),
+    });
+    const signs = groundSigns();
+    signs.attach(this.scene);
+    signs.sea = (x, z) => this.env.heightAt(x, z);
+    signs.ground = (x, z, y) => this.ground.height(x, z, y);
     // 4.9.8c-12: Erosions-Bänder und 3D-Blitze (zwei Netze, vorgewärmt über Mini-Stellvertreter)
     aaaVfx().attach(this.scene);
     this.vfx = new AnimeVfxForge(this.cataclysmFx);
     this.cataclysm = this.makeCataclysm();
+    if (this.vfx.surface) this.vfx.surface.dust = (x, z, out) => battleFx().dustTone(x, z, out);
     // Meereswerte für die Fahrphysik im Titelbild: ohne Sturmschaden an den Segeln (dort reißt nichts), ein Objekt für alle Schritte
     const titleSea: SeaEnv = { heightAt: (x, z) => this.env.heightAt(x, z), windDir: 0, windStrength: 0, storm: 0, time: 0 };
+    this.titleStage = this.makeTitleStage();
     this.title = new TitleDirector({
       env: this.env,
       ship: this.ship,
+      scenery: this.titleStage,
       seaEnv: () => { titleSea.windDir = this.env.windDir; titleSea.windStrength = this.env.weather.p.wind; titleSea.time = this.env.clock; return titleSea; },
       sea: (x, z) => this.env.heightAt(x, z),
       free: (x, z, r) => !this.ground.islandAt(x, z, r) && !this.piers.some((p) => distToSegment(x, z, p.ax, p.az, p.bx, p.bz) < r + p.hw),
@@ -1093,6 +1261,42 @@ export class SeaWorld {
       },
     });
     if (!deferred) for (const _ of this.buildSteps()) { /* alles in einem Zug */ }
+  }
+
+  /** 6.0: Farbe des Bodens für Einschläge: heller Sand am Strand und auf Plätzen, sonst feuchte Erde unter der Wiese */
+  private soilAt(x: number, z: number, out: Color): boolean {
+    const i = this.ground.islandAt(x, z), kit = i ? this.slots.find((s) => s.walk === i)?.spec.kit : undefined;
+    if (!i || !kit) return false;
+    out.copy((kit.sand as unknown as { color: Color }).color);
+    const T = i.turf, tx = T ? Math.round((x - i.x - T.x0) / T.cell) : 0, tz = T ? Math.round((z - i.z - T.x0) / T.cell) : 0;
+    if ((i.lift?.(x - i.x, z - i.z) ?? 0) > 0.05 || (T && tx >= 0 && tz >= 0 && tx < T.n && tz < T.n && T.v[tz * T.n + tx] > 0)) { out.r = out.r * 0.3 + 0.1; out.g = out.g * 0.27 + 0.07; out.b = out.b * 0.25 + 0.045; }
+    return true;
+  }
+
+  /** 6.0: Bühne des Startbildschirms (Begleitschiffe, Gegner, Delfine, Achterdeck-Crew, Vorladen von Hafen und Festungsinsel) */
+  private makeTitleStage(): TitleStage {
+    const w = this;
+    return new TitleStage({
+      scene: w.scene, spray: w.spray, smoke: w.smoke, mist: w.seaSpray,
+      outline: () => w.outlineNpcs, naval: () => w.naval, assets: () => w.assets,
+      height: (x, z) => w.env.heightAt(x, z),
+      splash: (x, z, r, power) => w.seaGlow.splash(x, z, r, power),
+      veil: (x, y, z, vx, vy, vz, size, life, alpha, fall) => w.seaSpray.jet(x, y, z, vx, vy, vz, size, life, alpha, fall),
+      bolt: () => (w.env.weather as unknown as { bolt: Mesh }).bolt ?? null,
+      camera: () => w.camera.position,
+      harbour: () => w.harborReady().then(() => w.islandKitP ?? undefined),
+      warm: (o) => w.warmHook?.(o),
+      warmed: (o) => w.warmAsyncHook?.(o) ?? Promise.resolve(),
+      heavy: () => { const h = w.slots[0]?.vis; return w.town ? [w.town.group, propField.group, ...(h ? [h.group, ...h.vegChunks.map((c) => c.mesh)] : [])] : []; }, upload: () => w.texHook,
+      folk: () => [...w.npcs, ...w.visitors, ...w.captains].map((n) => n.char).concat(w.harborMaster ? [w.harborMaster.char] : []),
+      lampShadow: () => { const l = w.lampPool.lights[0]; if (l.shadow.intensity > 0) l.shadow.needsUpdate = true; },
+      pool: (x, z, r, power) => w.seaGlow['addRing'](x, z, r, 0.6, w.env.biolum.at(x, z) * power),
+      trace: (ax, az, bx, bz, r, foam, glow) => w.env.ocean.trace.add(ax, az, bx, bz, r, foam, glow),
+      lamp: (i) => w.lampPool.lent(i), lend: (n) => w.lampPool.lend(n), shafts: (k) => { godRayShared.low = k; },
+      live: () => w.title.active,
+      island: (id) => { const s = w.slots.find((q) => q.spec.def.id === id); return !!s?.vis?.committed && propField.ready; },
+      lean: () => { const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection; return !!c && (!!c.saveData || /^(slow-)?2g$|^3g$/.test(c.effectiveType ?? '')); },
+    });
   }
 
   /**
@@ -1131,6 +1335,9 @@ export class SeaWorld {
     st.addInterest(this.x, this.z);
     if (this.mode === 'foot' && this.foot) st.addInterest(this.foot.x, this.foot.z);
     st.addInterest(this.camera.position.x, this.camera.position.z);
+    // 6.0: die Festungsinsel der Morgenrot-Szene baut sich schon während der Szenen davor auf
+    const ti = this.title.active ? this.titleStage.interest() : null;
+    if (ti) st.addInterest(ti.x, ti.z);
     // Die aktiven Flottenschiffe (und Begleiter) halten ihre Umgebung geladen: wie später das Interest-Management der Spieler im Mehrspielerbetrieb
     const en = this.naval?.enemies;
     if (en) for (let i = 0; i < en.length; i++) { const e = en[i]; if (e.fleetId || e.companion) st.addInterest(e.ship.x, e.ship.z); }
@@ -1236,10 +1443,10 @@ export class SeaWorld {
       // Aufprall: auf Wasser ein Ring (und nur ein feiner Spritzer), auf festem Grund (Deck, Sand, Steg) ein kleiner Spritzkranz mit Streuung
       const water = !Number.isFinite(gy) || gy <= wy + 0.02;
       if (water) {
-        this.spray.emit(1, x, y + 0.03, z, { speed: 0.45, up: 0.9, life: 0.2, color: _splash, gravity: 14, spread: 0.02, size: 0.12 });
+        this.spray.emit(1, x, y + 0.03, z, { speed: 0.45, up: 0.9, life: 0.2, color: _splash, gravity: 14, spread: 0.02, size: 0.12, lit: true });
       } else {
         const big = Math.random() < 0.2;
-        this.spray.emit(big ? 2 : 1, x, y + 0.03, z, { speed: big ? 0.9 : 0.6, up: big ? 1.5 : 1.1, life: big ? 0.26 : 0.2, color: _splash, gravity: 16, spread: big ? 0.05 : 0.03, size: big ? 0.17 : 0.13 });
+        this.spray.emit(big ? 2 : 1, x, y + 0.03, z, { speed: big ? 0.9 : 0.6, up: big ? 1.5 : 1.1, life: big ? 0.26 : 0.2, color: _splash, gravity: 16, spread: big ? 0.05 : 0.03, size: big ? 0.17 : 0.13, lit: true });
       }
       this.rainSplashN++;
     }
@@ -1264,6 +1471,8 @@ export class SeaWorld {
       const bp = this.blueprints[this.slots.length];
       const slot: IslandSlot = { index: this.slots.length, spec, bp, walk: walkOf(bp), shape: shapeOf(bp), vis: null, detailDone: false };
       this.slots.push(slot);
+      // 6.0: Atolle – das Meer kennt den Uferabstand in der Lagune (türkises Flachwasser statt Brandungsschaum über der ganzen Insel)
+      if (hasInnerWater(spec.def)) slot.shape.shore = lagoonShore(spec.def, bp.style, slot.walk, bp.piers);
       shapes.push(slot.shape);
       this.ground.add(slot.walk);
       for (const p of bp.piers) this.piers.push(p);
@@ -1271,6 +1480,8 @@ export class SeaWorld {
       this.streamer.addIsland({ id: bp.id, x: bp.x, z: bp.z, r: bp.r }, { pinned: spec.def.kind === 'town' });
     }
     this.islands = shapes;
+    // 6.0: Leuchtbuchten der Ruinen- und Schatzinseln
+    this.env.biolum.setBays(this.slots.flatMap((s) => glowBay(s.spec.def, s.bp.style, s.walk.coast, s.bp.piers) ?? []));
   }
 
   /**
@@ -1291,11 +1502,7 @@ export class SeaWorld {
     try {
       const town = s.def.kind === 'town';
       // Form aus dem Blueprint (dieselbe Rechnung wie dort: gleiche Zufallsfolge aus der Kennung); der Aufbau würfelt danach weiter
-      const { coast, hills, shapeRnd } = islandForm(s.def);
-      const form = { coast, hills };
-      // Zufall für Felsen und Palmen: je Insel eine eigene Folge (früher eine gemeinsame für alle, dann hinge das Bild einer Insel von der Aufbau-Reihenfolge ab)
-      const rnd = seeded(hashId(s.def.id) ^ 0x2024);
-      const volcanic = isVolcanic(s.def);
+      const form = { coast: islandForm(s.def).coast };
       // Handgebaute Länder (Festland, Themen-Inseln) bringen Küste und Hügel aus ihren Daten mit
       const site = s.def.site ? SITES[s.def.site] : null;
       let walk: WalkIsland;
@@ -1305,15 +1512,14 @@ export class SeaWorld {
         walk.blockers.length = 0; walk.pads = undefined; walk.lift = undefined; walk.addPad = undefined; walk.decks = undefined; walk.roofs = undefined;
       } else {
         // Kopie der Insel für den Neuaufbau: gleiche Form, leere Hindernisse und Einebnungen (die Rechnung füllt sie noch einmal, die Kopie wird verworfen)
-        walk = { ...slot.walk, blockers: [], pads: undefined, lift: undefined, addPad: undefined, walkways: undefined, decks: undefined, roofs: undefined };
+        walk = { ...slot.walk, blockers: [], pads: undefined, lift: undefined, addPad: undefined, walkways: undefined, decks: undefined, roofs: undefined, field: undefined, fieldRaw: undefined };
       }
       // Bau-Daten sammeln sich hier; nach einem vollständigen ersten Aufbau wandern sie in die Welt (Stege liefert der Blueprint)
-      const sink = { piers: [] as Pier[], campfires: [] as V3[], chimneys: [] as V3[], smokeVents: [] as V3[], villages: new Map<string, { x: number; z: number; r: number }>(), patrols: new Map<string, { x: number; z: number }[][]>() };
+      const sink = emptySink();
 
       const isl = new Group();
       isl.position.set(s.x, 0, s.z);
       vis.group = isl;
-      const kit = s.kit;
       const glow = new Set<Mesh>();
       if (town) {
         // 4.9.6e: Ankerglück ist eine Großinsel mit gebackenem Höhenfeld. Hier (vor dem Menü, ohne Datei) entstehen nur die grobe Silhouette,
@@ -1331,127 +1537,14 @@ export class SeaWorld {
         ok = true;
         return;
       }
-      // Grasfläche: üppig bis fast an den Strand oder karg mit viel Sand – je nach Region und Inselart
       const style = s.def.biome ?? styleOf(s.def.region);
-      const lushK = style === 'tropisch' || style === 'nord' ? 1 : style === 'nebel' ? 0.8 : style === 'schlund' ? 0.6 : 0.35;
-      const grassFrac = site ? site.grass : town ? 0.8 : s.def.kind === 'citadel' || s.def.kind === 'marinefort' ? 0.8 : s.def.kind === 'treasure' ? 0.35 + shapeRnd() * 0.25 : (0.45 + shapeRnd() * 0.4) * lushK + (1 - lushK) * 0.2;
-      /** Bodenhöhe in Inselkoordinaten – dieselbe Rechnung wie beim Laufen */
-      const solo = new IslandGround();
-      solo.add(walk);
-      const terrain = yield* islandTerrainSteps(kit, r, form.coast, form.hills, grassFrac, shapeRnd, town || site ? 0 : 0.45 + shapeRnd() * 0.55, walk.shelf, (lx, lz) => { const v = solo.height(s.x + lx, s.z + lz); return Number.isFinite(v) ? v : -1.7; });
-      isl.add(terrain.beach, ...terrain.hills);
-      // ab jetzt zählt die Wiesendecke zur Laufhöhe (Figuren, Häuser, Pflanzen stehen auf ihr); das Mesh ist schon gebaut
-      walk.lift = terrain.liftAt;
-      // Gelände-Meshes nicht mit anderem verschmelzen: sie werden nach dem Aufbau an eingeebnete Standflächen angepasst (terrain.refresh)
-      glow.add(terrain.beach);
-      for (const m of terrain.hills) glow.add(m);
-      const hAt = (lx: number, lz: number) => Math.max(-2, solo.height(s.x + lx, s.z + lz));
-      const hillTop = Math.max(...walk.hills.map((h) => h.r * h.h));
-      // Eingeebnete Standflächen unter Bauten (siehe Pad in islandGround.ts); das Gelände-Mesh wird nach dem Aufbau nachgeführt
-      walk.pads = [];
-      walk.decks = [];
-      const padBounds: [number, number, number, number][] = [];
-      // dieselbe Rechnung wie in der Raid-Instanz (`flattenTerrainFootprint`); Spalten der Mega-Inseln geben eine feste Sohlenhöhe vor
-      walk.addPad = (wx, wz, w, d, yaw, blend = 2.4, round = false, fixedY) => flattenTerrainFootprint(walk, solo, padBounds, wx, wz, w, d, yaw, blend, round, fixedY);
-      lap('1 Gelände');
-      yield; // ---- Stufe 1: Gelände und Boden der Insel
-
-      // Bäume, Sträucher, Gras und Felsen der Insel: gesammelt und am Ende als InstancedMesh gebaut
+      // 6.0: Höhenfeld, Stege, Bauten, Landmarken, Bewuchs und Geländenetz (`world/islands600/build600.ts`)
       const veg = new Scatter();
-      const rocks = s.def.rocks ?? (rnd() < 0.4 && !s.tower && !town ? 1 : 0);
-      const rockPick = hashId(s.def.id + 'fels');
-      for (let k = 0; k < rocks; k++) {
-        const a = rnd() * Math.PI * 2, rr = r * (0.35 + rnd() * 0.3);
-        // Felsformation in menschlichem Maß (vorher überall dieselbe Felsnadel, bis über 30 m hoch):
-        // jede Insel hat eine Hauptform aus ihrem Namen, dazwischen einzelne andere
-        const size = Math.min(6.5, r * (0.065 + rnd() * 0.04));
-        const kinds = ROCK_TYPES[style];
-        const type = rnd() < 0.65 ? kinds[rockPick % kinds.length] : kinds[Math.floor(rnd() * kinds.length)];
-        const f = rockFormation(type, kit, rnd, size);
-        const fx = Math.cos(a) * rr, fz = Math.sin(a) * rr;
-        f.g.position.set(fx, hAt(fx, fz) - 0.3, fz);
-        isl.add(f.g);
-        for (const b of f.blocks) walk.blockers.push({ x: s.x + fx + b.x, z: s.z + fz + b.z, r: b.r });
-        yield;
-      }
-      for (let k = 0; k < s.palms; k++) {
-        const pa = town ? (k / s.palms) * Math.PI * 2 + rnd() * 0.2 : rnd() * Math.PI * 2;
-        const pr = r * (town ? 0.84 + rnd() * 0.08 : 0.3 + rnd() * 0.55);
-        const px = Math.cos(pa) * pr, pz = Math.sin(pa) * pr;
-        // Tropen: geschwungene Palmen mit Kokosnüssen (die geraden Stangenpalmen der alten Karte sind Geschichte)
-        const proto = style === 'tropisch' ? floraProto('tropisch', 'palme', Math.floor(rnd() * 4)) : cachedProto(`kit:${style}:plant:${Math.floor(rnd() * 4)}`, (prnd) => plant(kit, prnd), { collide: 0.45 });
-        veg.add(proto, px, hAt(px, pz) - 0.1, pz, rnd() * Math.PI * 2, 1, 1, 0, (rnd() - 0.5) * (kit.flora === 'palme' ? 0.4 : 0.15));
-        walk.blockers.push({ x: s.x + px, z: s.z + pz, r: 0.45 });
-        if ((k & 7) === 7) yield;
-      }
-      lap('2a Felsen und Palmen');
-      if (s.tower && !hasArch('leuchtturm')) {
-        const stone = toon(0xe8e2d4);
-        const red = toon(0xa8322a);
-        const tower = new Mesh(new CylinderGeometry(1.6, 2.4, 16, 12), stone);
-        tower.position.set(0, 9, 0);
-        const band = new Mesh(new CylinderGeometry(1.95, 2.05, 2, 12), red);
-        band.position.set(0, 10, 0);
-        const lamp = new Mesh(new SphereGeometry(1.4, 16, 10), new MeshBasicMaterial({ color: new Color(6, 5, 2.5) }));
-        lamp.position.set(0, 18, 0);
-        lamp.userData.noOutline = true;
-        glow.add(lamp);
-        vis.lamps.push(lamp);
-        vis.objEmitters.push({ obj: lamp, opts: { size: 3.2 } });
-        isl.add(tower, band, lamp);
-        walk.blockers.push({ x: s.x, z: s.z, r: 2.5 });
-      }
-      // Vulkan-Glut auf den Hügeln des Glutrings
-      if (volcanic) {
-        const v = volcano(kit, r, 1.2 + r * 0.75 * s.hill * 0.5, s.def.kind === 'boss');
-        isl.add(v.g);
-        v.g.traverse((o) => { if (o.userData.noOutline) glow.add(o as Mesh); });
-        walk.blockers.push({ x: s.x, z: s.z, r: v.radius * 0.95 });
-        sink.smokeVents.push({ x: s.x, y: v.top + 1, z: s.z });
-      }
-      // Außenposten-Hafen in den Regionen (Häfen mit Siedlung bauen ihren Kai selbst)
-      if (s.def.kind === 'harbor' && !site) {
-        const lanterns: Mesh[] = [];
-        const facing = Math.atan2(-s.x, -s.z);
-        // Hafeninseln haben jetzt eine eigene Küstenform: der Steg setzt an der echten Wasserlinie an
-        const e = r * coastK(form.coast, Math.atan2(Math.cos(facing), Math.sin(facing)));
-        isl.add(outpost(e, facing, lanterns));
-        const fx = Math.sin(facing), fz = Math.cos(facing);
-        sink.piers.push({ ax: s.x + fx * (e + OUTPOST_PIER.from), az: s.z + fz * (e + OUTPOST_PIER.from), bx: s.x + fx * (e + OUTPOST_PIER.to), bz: s.z + fz * (e + OUTPOST_PIER.to), hw: 1.5, y: 1.45 });
-        for (const l of lanterns) { glow.add(l); vis.objEmitters.push({ obj: l, opts: { size: 0.8, glint: true } }); }
-        // Pfähle beiderseits und Laternenmast sind fest (Positionen wie in outpost())
-        for (let d = e + 2; d <= e + OUTPOST_PIER.to - 1; d += 5) for (const sd of [-1, 1]) walk.blockers.push({ x: s.x + fx * d + fz * 1.6 * sd, z: s.z + fz * d - fx * 1.6 * sd, r: 0.22 });
-        walk.blockers.push({ x: s.x + fx * (e + OUTPOST_PIER.to - 3) + fz * 1.2, z: s.z + fz * (e + OUTPOST_PIER.to - 3) - fx * 1.2, r: 0.16 });
-      }
-      lap('2b Turm, Vulkan, Hafen');
-      // Natur, Bauten und Treibgut passend zu Region und Inselart
-      if (site) {
-        // Dörfer, Höfe, Türme und Ruinen mit Kollisions-Gitter, danach der Bewuchs des Bioms
-        const hNat = (lx: number, lz: number) => solo.islandHeight(walk, s.x + lx, s.z + lz, true, false);
-        const built = yield* buildSiteSteps({ group: isl, def: s.def, site, biome: style as Biome, walk, hAt, hNat, veg, density: texDetail.density });
-        sink.smokeVents.push(...built.vents);
-        plantFactionBanners(isl, s.def, walk, hAt, glow);
-        sink.campfires.push(...built.fires.map((f) => ({ x: s.x + f.x, y: f.y, z: s.z + f.z })));
-        vis.glows.push({ list: built.glows, ox: s.x, oz: s.z });
-        sink.chimneys.push(...built.chimneys.map((f) => ({ x: s.x + f.x, y: f.y, z: s.z + f.z })));
-        sink.piers.push(...built.piers);
-        sink.villages.set(s.def.id, built.village);
-        vis.fauna = { def: s.def, x: s.x, z: s.z, r, trees: built.trees.map((t) => ({ x: s.x + t.x, y: t.y, z: s.z + t.z })), bushes: built.bushes.map((b) => ({ x: s.x + b.x, y: b.y, z: s.z + b.z })), style, edge: (ang) => r * coastK(form.coast, ang) };
-      } else if (!town) {
-        const dressed = yield* dressIslandSteps({ group: isl, def: s.def, kit, walk, hAt, glow, density: texDetail.density, style, veg, liftAt: terrain.liftAt });
-        sink.campfires.push(...dressed.fires.map((f) => ({ x: s.x + f.x, y: f.y, z: s.z + f.z })));
-        if (dressed.patrols.length) sink.patrols.set(s.def.id, dressed.patrols.map((rt) => rt.map((p) => ({ x: s.x + p.x, z: s.z + p.z }))));
-        vis.glows.push({ list: dressed.glows, ox: s.x, oz: s.z });
-        vis.fauna = { def: s.def, x: s.x, z: s.z, r, trees: dressed.trees.map((t) => ({ x: s.x + t.x, y: t.y, z: s.z + t.z })), bushes: dressed.bushes.map((b) => ({ x: s.x + b.x, y: b.y, z: s.z + b.z })), style, edge: (ang) => r * coastK(form.coast, ang) };
-      }
-      lap('2c Bauten (Siedlung oder Ausstattung)');
-      // Gelände unter den Bauten einebnen: Mesh an die Standflächen anpassen (Laufhöhe folgt automatisch)
-      if (walk.pads.length) {
-        const Hn = (lx: number, lz: number) => { const v = solo.islandHeight(walk, s.x + lx, s.z + lz, false, true); return Number.isFinite(v) ? v : -1.7; };
-        yield* terrain.refreshSteps(Hn, padBounds);
-        padBounds.length = 0;
-      }
-      lap('2d Einebnen');
+      const b600 = yield* build600Steps({ def: s.def, style, walk, piers: slot.bp.piers, group: isl, keep: glow, veg, density: texDetail.density, sink, lap });
+      const hillTop = b600.top;
+      vis.props = b600.props; vis.flags = b600.flags; vis.marks = b600.comp.I.plan.marks;
+      for (const list of b600.glows) vis.glows.push({ list, ox: s.x, oz: s.z });
+      vis.fauna = { def: s.def, x: s.x, z: s.z, r, trees: b600.trees, bushes: b600.bushes, style, edge: (ang) => r * coastK(form.coast, ang) };
       yield; // ---- Stufe 2: Bauten, Stege, Felsen, Palmen
 
       yield* mergeByMaterialSteps(isl, glow);
@@ -1533,7 +1626,7 @@ export class SeaWorld {
       if (!ok) {
         this.disposeIsland(slot);
         // abgebrochener erster Aufbau: halbe Bau-Daten nicht stehen lassen (der nächste Versuch beginnt sauber)
-        if (first) { const w = slot.walk; w.blockers.length = 0; w.pads = undefined; w.lift = undefined; w.addPad = undefined; w.decks = undefined; w.roofs = undefined; }
+        if (first) { const w = slot.walk; w.blockers.length = 0; w.pads = undefined; w.lift = undefined; w.addPad = undefined; w.decks = undefined; w.roofs = undefined; w.field = undefined; w.fieldRaw = undefined; }
       }
     }
   }
@@ -1552,9 +1645,10 @@ export class SeaWorld {
     this.islandGroups.push(vis.entry);
     for (const c of vis.vegChunks) this.vegChunks.push(c);
     for (const l of vis.lamps) this.lamps.push(l);
-    for (const e of vis.objEmitters) glowHub.add(makeEmitter('lamp', 0, 0, 0, { ...e.opts, obj: e.obj, owner: vis }));
     for (const g of vis.glows) this.addGlows(g.list, g.ox, g.oz, vis);
     if (vis.label) this.scene.add(vis.label);
+    propField.register(vis, vis.props, s.x, s.z, s.r); grassCarpet.register(vis, vis.group, s.x, s.z, s.r, slot.walk);
+    flyFlags(vis.flags, true);
     const f = vis.fauna;
     // 4.9.8b: Inseln mit Inselleben-Blueprint haben ihre eigene, wettergesteuerte Tierwelt (`life/islandWildlife.ts`)
     if (f && !LIFE_BLUEPRINTS[f.def.id]) this.fauna.addIsland(f.def, f.x, f.z, f.r, f.trees, f.bushes, f.style, f.edge);
@@ -1576,8 +1670,11 @@ export class SeaWorld {
       for (const l of vis.lamps) swapRemove(this.lamps, l);
       if (vis.vegChunks.length) { const gone = new Set(vis.vegChunks); this.vegChunks = this.vegChunks.filter((c) => !gone.has(c)); }
       if (vis.entry) swapRemove(this.islandGroups, vis.entry);
+      propField.unregister(vis); grassCarpet.unregister(vis);
+      flyFlags(vis.flags, false);
       this.fauna.removeIsland(s.def.id);
       this.bannerTwins.delete(s.def.id);
+      this.occFlags.delete(s.def.id);
     }
     // Konturen und Beleuchtung hängen am Baum: den ganzen Baum auf einmal freigeben (nie Kinder vorher abhängen)
     disposeObject(vis.group);
@@ -1587,7 +1684,7 @@ export class SeaWorld {
 
   /** Spielfigur und Bewohner erzeugen, sobald die Figuren-Daten geladen sind */
   /** Shader aller Figuren- und Effektarten vorkompilieren (beim Laden, hinter dem Ladebildschirm) */
-  async warmup(renderer: WebGLRenderer, renderFrame: () => void, progress: (k: number) => void, onBlocking?: (on: boolean) => void, precompile?: () => Promise<void>) {
+  async warmup(renderer: WebGLRenderer, renderFrame: () => void, progress: (k: number) => void, onBlocking?: (on: boolean) => void, precompile?: (only?: readonly Object3D[]) => Promise<void>, prepare?: () => void) {
     if (!this.assets || !this.fx) { progress(1); return; }
     // Partikelsysteme einmal anstoßen (Puffer, Attribute, erste Aktualisierung), dann sofort ablaufen lassen
     const at = this.camera.position;
@@ -1598,12 +1695,25 @@ export class SeaWorld {
     this.seaEvents?.prewarm(true, at);
     this.huntView?.prewarm(true, at);
     const balls = this.naval?.prewarmProps(at) ?? null;
-    if (balls) this.scene.add(balls);
-    await warmupShaders({ renderer, scene: this.scene, camera: this.camera, renderFrame, onBlocking, precompile }, progress);
+    if (balls) { balls.name = 'warmProps'; this.scene.add(balls); this.warmProps = balls; }
+    // 6.0 – Kaltstart: vor dem Menü nur, was das Startbild zeigt; Ereignisse, Beute und Kugeln (tief unter dem Meer) folgen in `warmupRest`
+    await warmupShaders({ renderer, scene: this.scene, camera: this.camera, renderFrame, onBlocking, precompile, prepare, cull: () => this.cullFigures(), whole: [this.ship.model.group], later: ['seaEvents', 'leviathan', 'treasureHunt', 'warmProps'] }, progress);
     this.spray.update(10); this.dust.update(10);
-    this.seaEvents?.prewarm(false, at);
-    this.huntView?.prewarm(false, at);
-    if (balls) { balls.removeFromParent(); }
+  }
+
+  private warmProps: Group | null = null;
+  /**
+   * 6.0 – Kaltstart: gleich nach dem Startbild der Rest der Szene. Der Auftrag geht sofort an die Grafikkarte (vor `settleStreaming`: solange alle Inseln
+   * stehen); danach zeichnen einige Bilder die Vorwärm-Objekte einmal unsichtbar tief unter dem Meer, dann verschwinden sie.
+   */
+  async warmupRest(precompile: () => Promise<void>): Promise<void> {
+    try { await warmupRest(precompile); await new Promise((r) => setTimeout(r, 150)); } finally {
+      const at = this.camera.position;
+      this.seaEvents?.prewarm(false, at);
+      this.huntView?.prewarm(false, at);
+      this.warmProps?.removeFromParent();
+      this.warmProps = null;
+    }
   }
 
   /**
@@ -1618,7 +1728,7 @@ export class SeaWorld {
   /** 4.9.6c-2: beim ersten Spielstart Weltfiguren auf echtes PBR umstellen und ihre Programme vorübersetzen (siehe `warmupHeroWorld`) */
   warmupHeroWorld(renderer: WebGLRenderer, warmObj: (o: Object3D) => Promise<void>): Promise<void> {
     if (!this.assets || !this.fx) return Promise.resolve();
-    return warmupHeroWorld({ renderer, scene: this.scene, camera: this.camera, assets: this.assets, fx: this.fx, particles: this.sparks, cataclysm: this.cataclysmFx }, warmObj);
+    return warmupHeroWorld({ renderer, scene: this.scene, camera: this.camera, assets: this.assets, fx: this.fx, particles: this.sparks, cataclysm: this.cataclysmFx }, warmObj, () => { this.lampPool.lights[0].shadow.needsUpdate = true; });
   }
 
   setCharacters(assets: CharacterAssets, look: CharacterLook, style: StyleId, overlay?: CombatOverlay) {
@@ -1637,7 +1747,6 @@ export class SeaWorld {
     if (!this.combat && this.overlay) {
       this.fx = new CombatFx(this.scene, this.sparks, this.dust);
       this.fx.decals.ground = (x, z) => this.groundProxy.height(x, z);
-      this.fx.cam = this.camera;
       this.actionFx = new ActionFx(this.scene);
       this.actionFx.cam = this.camera;
       this.naval = new NavalSystem(this.scene, this.seaEnv, this.fx, this.overlay, this.spray, this.sparks, this.ground, {
@@ -1655,6 +1764,12 @@ export class SeaWorld {
         // 4.9: geteilte Gegner – Treffer eines eigenen Gegners auf ein Mitspieler-Schiff, Übertragung von Breitseiten und Bugschüssen
         entPeerHit: (e, id, dmg) => this.sharedEnts?.peerHit(e, id, dmg),
         volley: (s, side, n, tx, tz, bow) => this.sharedEnts?.volley(s, side, n, tx, tz, bow),
+        waterHit: (x, z) => { this.seaGlow.splash(x, z, 3.4); },
+        // 6.0: Schlacht am Horizont (Blitz, verspäteter Donner) und was von ihr bleibt (Trümmer, Überlebende)
+        farShot: (x, y, z, dx, dz) => this.seaEvents?.view.far.shot(x, y, z, dx, dz),
+        battleLoss: (e) => { if (!this.raid) this.seaEvents?.battleLoss(e); },
+        boardReady: () => this.boardReady(),
+        aiBoard: (e, what) => this.onAiBoard(e, what),
       });
       this.naval.player = this.ship;
       this.naval.bountyOf = (id) => this.bountyOf(id);
@@ -1694,7 +1809,7 @@ export class SeaWorld {
       this.combat.onPeerStrike = (e, peer, dmg) => this.sharedEnts?.peerHitFoe(e, peer, dmg);
       this.combat.onTelegraph = (e, shape, x, z, yaw, size, width, delay) => this.sharedEnts?.sendTele(e, shape, x, z, yaw, size, width, delay);
       const home = this.ground.islands[0];
-      for (const [dx, dz] of ANKER_DUMMIES) this.combat.addDummy(home.x + dx, home.z + dz);
+      for (const [dx, dz] of ANKER_DUMMIES) this.combat.addDummy(home.x + dx, home.z + dz, Math.atan2(-dx, -dz));
     }
     this.combat?.leaveIsland();
     this.events.cancel();
@@ -1723,7 +1838,7 @@ export class SeaWorld {
       onChain: (ax, ay, az, bx, by, bz, c) => this.cataclysm.chain(ax, ay, az, bx, by, bz, c),
       onKingWave: (x, y, z, r) => this.cataclysm.kingWave(x, y, z, r),
       // 4.7C: Wasserlauf – Kräuselringe und Fontänen
-      onWater: (x, y, z, kind) => { this.cataclysm.waterStepFx(x, y, z, kind); if (kind === 4) audio.play('splash', 0.6, { x, y, z }); },
+      onWater: (x, y, z, kind) => { this.cataclysm.waterStepFx(x, y, z, kind); this.seaGlow.splash(x, z, kind === 4 ? 2.4 : 0.9, kind === 4 ? 1 : 0.75); if (kind === 4) audio.play('splash', 0.6, { x, y, z }); },
       onExhausted: (x, y, z) => this.onExhausted(x, y, z),
       // 4.7B: Heilung (Priester, Lebensstrom) – Funken, Verbündete im Radius; Geistes-Faji – Darstellung und Klang
       onHeal: (k, r, f) => {
@@ -1842,6 +1957,21 @@ export class SeaWorld {
         life.wireStrikes();
         this.townLife = life;
         for (const f of life.all) this.npcs.push(f);
+        this.scene.add(this.cargo.group);
+        this.harborLife = new HarborLife({
+          assets, ground: this.ground,
+          slots: this.slots.filter((s) => (s.spec.def.kind === 'harbor' || s.spec.def.kind === 'quiet') && !s.spec.def.skerry && s.bp.piers.length > 0)
+            .map((s) => ({ id: s.spec.def.id, x: s.spec.def.x, z: s.spec.def.z, piers: s.bp.piers })),
+          props: (id) => { const s = this.slots.find((q) => q.spec.def.id === id); return s?.vis?.committed && s.detailDone ? s.vis.props : null; },
+          blockers: (id) => this.slots.find((q) => q.spec.def.id === id)?.walk.blockers ?? [],
+          calm: (id) => {
+            const def = this.islandDefs.find((d) => d.id === id);
+            if (!def || this.war?.siegeOf(id) || this.skirmish?.current?.e.islandId === id) return false;
+            return !def.kaiser || (!!this.team && (this.ownerFaction(def) ?? def.factionId) === this.team);
+          },
+          foes: (x, z, r) => !!this.combat?.enemies.some((e) => e.alive && Math.hypot(e.x - x, e.z - z) < r),
+          tread: (spots) => grassCarpet.tread(spots),
+        });
         // 5.0b: der Hafenmeister im Holzstand am Hauptsteg (gleiche Figur-Technik wie die Bewohner)
         this.harborMaster = new HarborMasterNpc(assets, home.x, home.z, (x, z) => this.ground.height(x, z), this.outlineNpcs);
         this.scene.add(this.harborMaster.holder);
@@ -1849,13 +1979,62 @@ export class SeaWorld {
         this.wildlife = new IslandWildlife(bp, home.x, home.z, life.nav, {
           height: (x, z, y) => this.ground.height(x, z, y),
           water: (x, z) => this.env.heightAt(x, z),
+          blocked: (x, z, r, y) => { const c = this.ground.constrain(x, z, r, y); return Math.abs(c.x - x) + Math.abs(c.z - z) > 0.04; },
+          warm: (o) => this.warmHook?.(o),
+          upload: (t) => { this.texHook?.upload(t); },
         }, this.scene);
+        this.wildlife.folk = life.all;
       }
     }
     if (!this.life) {
-      this.life = new SeaLife(this.scene, this.islandDefs, this.spray);
+      this.life = new SeaLife(this.scene, this.islandDefs, this.spray, this.ground.piers, HOME_SPAWN);
+      this.seaFauna ??= this.makeSeaFauna();
+      this.life.onSplash = (x, z, r) => { this.seaGlow.splash(x, z, r); };
+      if (this.seaEvents) this.seaEvents.drift = this.life.rafts;
       for (let i = 0; i < 2; i++) this.spawnFloaterSomewhere('raft');
       this.spawnFloaterSomewhere('bottle');
+    }
+  }
+
+  private makeSeaFauna(): SeaFauna {
+    return new SeaFauna({
+      scene: this.scene,
+      height: (x, z) => this.env.heightAt(x, z),
+      shore: (x, z) => this.env.ocean.shoreDist(x, z),
+      depth: (x, z) => visibleSeaDepth(x, z, this.env.ocean.shoreDist(x, z)),
+      splash: (x, z, r, p) => this.seaGlow.splash(x, z, r, p),
+      wake: (ax, az, bx, bz, r, foam, glow) => this.env.ocean.trace.add(ax, az, bx, bz, r, foam, glow),
+      jet: (x, y, z, vx, vy, vz, size, life, alpha, fall, floor) => this.seaSpray.jet(x, y, z, vx, vy, vz, size, life, alpha, fall, floor),
+      puff: (x, y, z, o) => this.smoke.puff(x, y, z, o),
+      light: (x, y, z, vx, vy, vz, size, life, k, fall) => this.sparks.light(x, y, z, vx, vy, vz, size, life, k, fall),
+      clock: () => windShared.uSkTime.value,
+      glow: () => this.env.biolum.k,
+      warm: (o) => this.warmHook?.(o),
+      upload: (t) => { this.texHook?.upload(t); },
+    });
+  }
+
+  /** Je Bild, nach den Schiffen: Meerestiere (ruhen im Raid, im Titelbild und in der privaten Instanz) */
+  private frameSeaFauna(dt: number, s: Ship) {
+    const f = this.seaFauna;
+    if (!f) return;
+    if (this.raid || this.title.active || this.prologue || !this.gates.traffic) { f.rest(); return; }
+    const c = this.faunaCtx, p = this.focus, cam = this.camera.position, q = c.ship;
+    q.x = s.hullFx.x; q.z = s.hullFx.z; q.heading = s.hullFx.h; q.speed = s.speed; q.L = s.cls.L; q.W = s.cls.W;
+    c.focus.x = p.x; c.focus.z = p.z; c.cam.x = cam.x; c.cam.y = cam.y; c.cam.z = cam.z;
+    c.sailing = this.mode === 'sail'; c.storm = Math.max(this.env.weather.p.fury ?? 0, this.env.weather.p.rain * 0.55);
+    f.frame(dt, c);
+  }
+
+  /** 6.0: Schlachten und Belagerungen des Kriegs der Mächte, die gerade nur als Daten laufen (Blitze, Rauch und Donner am Horizont) */
+  private warSites(out: FarSite[]) {
+    const s = this.war?.state;
+    if (!s || this.raid) return;
+    const near = (x: number, z: number) => Math.hypot(x - this.x, z - this.z) < DIRECTOR.beaconRange;
+    for (const b of s.battles) if (!b.ended && !b.live && near(b.x, b.z)) out.push({ id: b.id, x: b.x, z: b.z, a: nationFlare(b.nationA), b: nationFlare(b.nationB), r: 170 });
+    for (const g of s.sieges) {
+      const a = s.armadas.find((q) => q.id === g.armadaId);
+      if (a && !a.live && g.progress < 1 && near(a.x, a.z)) out.push({ id: g.id, x: a.x, z: a.z, a: nationFlare(g.attacker), b: nationFlare(g.defender), r: 110 });
     }
   }
 
@@ -1872,6 +2051,7 @@ export class SeaWorld {
       smoke: this.smoke,
       spray: this.spray,
       heightAt: (x, z) => this.env.heightAt(x, z),
+      foam: (ax, az, bx, bz, r, k) => this.env.ocean.trace.add(ax, az, bx, bz, r, k, 0),
       get ship() { return w.ship; },
       focus: () => this.playerPos,
       sailing: () => this.mode === 'sail' && !this.ship.moored,
@@ -1881,8 +2061,14 @@ export class SeaWorld {
       fog: () => { const f = this.scene.fog as Fog; return { color: f.color, far: f.far }; },
       // Kriegs-Nachschub (4.5C): die laufenden Belagerungen des Kriegs der Mächte
       fronts: () => this.war?.supplyFronts(this.frontsTmp) ?? [],
+      // 6.0: in Leucht-Nächten zieht das Geisterschiff
+      glowNight: () => this.env.biolum.tonight(this.env.day, this.env.time) && glowNightK(this.env.time) > 0.35,
+      warSites: (out) => this.warSites(out),
+      warShips: (add) => { if (!this.raid) this.warLive?.farShips(add); },
     }, this.islandDefs, this.pendingSeaEvents.state, this.pendingSeaEvents.seed);
     this.seaEvents.onNews = (n) => this.onSeaNews(n);
+    this.eventKit();
+    if (this.life) this.seaEvents.drift = this.life.rafts;
     this.huntView = new TreasureHuntView(this.scene);
     this.createWarLive();
   }
@@ -2054,6 +2240,7 @@ export class SeaWorld {
     if (occ) this.swapBanners(def.id, occ.look);
     else if (shifted || this.bannerTwins.has(def.id)) this.swapBanners(def.id, null, fid);
     this.swapLanterns(vis.group, fid);
+    for (const f of vis.flags) hoist(f, fid, occ ? { flag: occ.look.flag, color: occ.look.flagColor, power: null } : null);
     const want = this.ownerName(def);
     if (vis.label && vis.labelOwner !== want) {
       if (vis.labelOwner !== undefined || shifted) {
@@ -2297,7 +2484,7 @@ export class SeaWorld {
     const tl = mv ? directorTimeline(mv.id) : null;
     if (tl && mv) { this.kinoFootBegin(tl, mv, f); return; }
     const st = ACTION_STYLES[f.style];
-    this.cataclysm.formCharge(formCinema(slot), f.x, f.y, f.z, mv?.color || st.color, st.accent);
+    this.cataclysm.formCharge(formCinema(slot), f.x, f.y, f.z, mv?.color || st.color, st.accent, 1, mv?.vfx || st.element);
     this.formStats.charges++;
     // 4.93A: die Form geht beim Start an die Mitspieler (Clip an der Figur, Wirkung im Treffermoment)
     { const reach = st.faji ? 14 : 2.2, tx = f.x + Math.sin(f.yaw) * reach, tz = f.z + Math.cos(f.yaw) * reach;
@@ -2347,7 +2534,7 @@ export class SeaWorld {
     if (this.cine.active) return;
     const st = ACTION_STYLES[f.style], c = geistCinema(kind);
     const col = kind === 2 ? '#3AE89A' : kind === 1 || kind === 4 ? '#FFD27A' : '#9A6AFF';
-    this.cataclysm.formCharge(c, f.x, f.y, f.z, col, st.accent);
+    this.cataclysm.formCharge(c, f.x, f.y, f.z, col, st.accent, 1, kind === 2 ? 'sonne' : kind === 4 ? 'koenig' : st.element);
     this.cataclysm.formImpact(c, f.x, f.y, f.z, f.yaw, col, kind === 2 ? '#FFE9A8' : st.accent, kind === 2 ? 'sonne' : kind === 4 ? 'koenig' : st.element);
     this.formStats.geist++;
   }
@@ -2715,7 +2902,7 @@ export class SeaWorld {
     if (nav) {
       const erd = hit.style === 'erdspalter';
       if (t && t.ship.alive && t.ship.sinking <= 0) {
-        nav.artHit(t, hit.dmg);
+        nav.artHit(t, hit.dmg, 'crit');
         this.helmStats.hits++;
         const dx = Math.sin(A.yaw), dz = Math.cos(A.yaw);
         // Zusatzwirkung je Form: der Sog reißt das Zielschiff quer, der Käfig lässt es das Feuer einstellen, die Fessel hält es fest,
@@ -2740,7 +2927,7 @@ export class SeaWorld {
             const ex = e.ship.x - t.ship.x, ez = e.ship.z - t.ship.z, along = ex * dx + ez * dz, across = Math.abs(ex * dz - ez * dx);
             if (along > 4 && along < bd && across < e.ship.cls.L * 0.5 + 8) { bd = along; best = e; }
           }
-          if (best) { nav.artHit(best, hit.dmg * 0.7); this.helmStats.hits++; this.cataclysm.kino.formImpact(tl, best.ship.x, best.ship.model.group.position.y + best.ship.model.deckY * 0.6, best.ship.z, A.yaw, SEA_CINE_SCALE * 0.8, true); }
+          if (best) { nav.artHit(best, hit.dmg * 0.7, 'crit'); this.helmStats.hits++; this.cataclysm.kino.formImpact(tl, best.ship.x, best.ship.model.group.position.y + best.ship.model.deckY * 0.6, best.ship.z, A.yaw, SEA_CINE_SCALE * 0.8, true); }
         }
       } else if (hit.slot === 3 || (hit.style === 'saebel' && hit.slot === 7)) {
         // Parade bzw. Bollwerk am eigenen Schiff (4.93B-1: auch die Gezeiten-Parade und die Wirbelklinge des Säbels): Feinde im Umkreis stellen
@@ -2748,7 +2935,7 @@ export class SeaWorld {
         for (const e of nav.harmableAround(s.x, s.z, 150, this.helmAround)) e.ship.ceasefire = Math.max(e.ship.ceasefire, 2.2);
       } else if (erd && hit.slot === 10) {
         // Weltbeben-Stoß: das ganze Schlachtfeld bebt
-        for (const e of nav.harmableAround(s.x, s.z, 220, this.helmAround)) { nav.artHit(e, hit.dmg * 0.55); e.ship.frozen = Math.max(e.ship.frozen, 0.8); this.helmStats.hits++; }
+        for (const e of nav.harmableAround(s.x, s.z, 220, this.helmAround)) { nav.artHit(e, hit.dmg * 0.55, 'crit'); e.ship.frozen = Math.max(e.ship.frozen, 0.8); this.helmStats.hits++; }
       }
     }
     if (this.kino.id === tl.id && this.kino.impactNow()) this.kinoImpactFx(tl);
@@ -2761,7 +2948,9 @@ export class SeaWorld {
   private fireCannons(nav: NavalSystem, s: Ship): CannonStation | null {
     const at = nav.aimTarget;
     const foe = at && at.ship.alive && at.ship.sinking <= 0 && nav.playerMayHarm(at) ? at.ship : this.nearestFoe(s.x, s.z, this.seaRange * 1.25);
-    const st = cannonStationFor(foe ? bearingTo(s.x, s.z, s.heading, foe.x, foe.z) : null);
+    // 6.0: kein Feindschiff in Reichweite, aber ein Küstenturm oder eine Batterie im Fächer → Breitseite dorthin
+    const spot = foe ? null : nav.sideAim(1, this.seaRange) ?? nav.sideAim(-1, this.seaRange), aim = foe ?? spot;
+    const st = cannonStationFor(aim ? bearingTo(s.x, s.z, s.heading, aim.x, aim.z) : null);
     if (st === 'bugjagd') {
       if (this.cdBow > 0) return null;
       this.cdBow = 1.2 * s.reloadScale;
@@ -3384,6 +3573,9 @@ export class SeaWorld {
     return out.set(pl.holder.position.x, pl.holder.position.y + 1.62, pl.holder.position.z);
   }
 
+  /** 6.0: Programme der Spielfigur (Haut, Stoff, Bart, Waffe) parallel übersetzen, bevor eine Bühne sie zeigt */
+  warmPlayer(warm: (o: Object3D) => Promise<void>): Promise<void> { return this.player ? warm(this.player.holder) : Promise.resolve(); }
+
   /** Aussehen und Kampfstil der Spielfigur ändern (`action`: Action-Stil, sonst der passende zum Kampfstil) */
   updatePlayer(look: CharacterLook, style: StyleId, action?: ActionStyleId) {
     if (!this.player || !this.foot) return;
@@ -3449,9 +3641,16 @@ export class SeaWorld {
 
   /** Figuren weiter weg als das werden nicht gezeichnet (je Grafikstufe) */
   private figureDist = 110;
+  /** 6.0: Figuren warten unsichtbar, bis die Vorwärm-Stufe hinter dem Menü ihre Programme übersetzt hat (sonst stand das Titelbild beim allerersten Start) */
+  private figuresWait = false;
+  holdFigures(on: boolean) {
+    if (this.figuresWait && !on && this.player) this.player.holder.visible = true;
+    this.figuresWait = on;
+  }
   private cullFigures() {
     const cp = this.camera.position;
-    const lim = this.figureDist * this.figureDist;
+    const lim = this.figuresWait ? 0 : this.figureDist * this.figureDist;
+    if (this.figuresWait && this.player) this.player.holder.visible = false;
     const set = (h: { position: Vector3; visible: boolean } | undefined) => { if (h) h.visible = (h.position.x - cp.x) ** 2 + (h.position.z - cp.z) ** 2 < lim; };
     this.townLife?.cull(cp, lim);
     set(this.harborMaster?.holder);
@@ -3473,8 +3672,14 @@ export class SeaWorld {
       swap--;
     }
     for (const e of this.combat?.enemies ?? []) set(e.char.holder);
+    // 6.0: Lasten der Kistenträger hängen an den fertig gestellten Figuren dieses Bildes
+    this.cargoSets[0] = this.townLife && !this.lifePause.paused && !this.raid ? this.townLife.porters : null;
+    this.cargoSets[1] = this.harborLife?.porters ?? null;
+    this.cargo.update(this.cargoSets, cp);
     // Raid: die Hauptkarte ruht (Inseln, Bewuchs, Stadt unsichtbar; matrixSkip überspringt unsichtbare Teilbäume), nur die Instanz wird gezeichnet
     this.horizon.root.visible = !this.raid;
+    // 6.0: das Instanz-Feld bleibt an (die Raid-Insel meldet ihre Bauten dort an, die Hauptkarte ist währenddessen abgemeldet: `suspendMain`)
+    propField.group.visible = true;
     if (this.raid) {
       for (const i of this.islandGroups) i.g.visible = false;
       for (const c of this.vegChunks) c.mesh.visible = false;
@@ -3515,6 +3720,7 @@ export class SeaWorld {
     this.glow.heat = !!c.post.heat;
     // Sparstufen des Leistungs-Wächters kürzen die Sichtweite von Gras, Büschen und Blumen (weniger Zeichenaufrufe)
     this.vegLod = Math.max(0.4, Math.min(1.25, c.viewDistance / 800)) * (1 - 0.17 * (c.budget ?? 0));
+    propField.detail = this.vegLod; propField.invalidate();
     this.env.applyQuality(c);
     // Kaskaden-Lichter sofort anlegen (nicht erst im ersten Bild): alles, was ab jetzt übersetzt wird, kennt die endgültige Lichtzahl (4.4B)
     this.env.ensureCsm(this.camera);
@@ -3540,6 +3746,8 @@ export class SeaWorld {
   }
 
   setState(s: Partial<SeaState>) {
+    // Laden, Titelbild, neues Spiel: ein laufender Überfall verfällt (der Posten baut sich beim nächsten Anfahren neu auf)
+    this.skirmish?.clear();
     if (s.boat) {
       this.x = s.boat.x; this.z = s.boat.z; this.heading = s.boat.heading;
       // nie an Land aufwachen (alte Spielstände nach dem Umbau der Karte, Teleport): an die nächste Küste hinaus
@@ -3630,8 +3838,10 @@ export class SeaWorld {
     const f = this.foot, old = this.ownDG;
     if (this.mode !== 'foot' || !this.ownDeck || !f || !old || this.deckGround !== old) return null;
     const own = this.ship;
+    const loc = old.localOf(f.x, f.z, f.y, { lx: 0, ly: 0, lz: 0 });
+    const zone = old.zoneAt(f.x, f.z, f.y);
     return {
-      loc: old.localOf(f.x, f.z, f.y, { lx: 0, ly: 0, lz: 0 }), zone: old.zoneAt(f.x, f.z, f.y),
+      loc, zone, helm: helmOffset(loc.lx, loc.lz, own.model.helm.z, zone === (own.model.quarter ? 1 : 0)),
       yawRel: f.yaw - own.heading, camRel: this.footYaw - own.heading, reede: this.docking?.reede ?? null,
     };
   }
@@ -3649,13 +3859,14 @@ export class SeaWorld {
   /** 4.9.8c-10: Figur nach einem Umbau auf das neue Deck setzen (gleiche Lage im Schiffsraum und Zone, sonst ans Steuerrad) */
   private deckRestore(k: NonNullable<ReturnType<SeaWorld['deckKeep']>>) {
     const f = this.foot!, own = this.ship;
-    const { loc, zone, yawRel, camRel, reede } = k;
+    const { loc, zone, yawRel, camRel, reede, helm } = k;
     if (reede && this.docking && !this.docking.reede && !own.moored) this.docking.reede = reede;
     const dg = this.ownDeckGround();
     this.deckGround = dg;
     const M = own.model, Q = M.quarter, lo = M.lower;
     const ly = zone === 1 && Q ? Q.top : zone === 3 && lo ? lo.drop : 0;
-    const w = dg.worldOf(loc.lx, ly, loc.lz, { x: 0, y: 0, z: 0 });
+    // 6.0: wer am Steuerrad stand, steht auch am neuen wieder dahinter (jede Klasse trägt es an einer anderen Stelle)
+    const w = dg.worldOf(loc.lx, ly, helm === null ? loc.lz : M.helm.z + helm, { x: 0, y: 0, z: 0 });
     let c = dg.constrain(w.x, w.z, f.radius, w.y + 0.05);
     let y = dg.height(c.x, c.z, w.y + 0.05);
     if (dg.zoneAt(c.x, c.z, y + 0.02) !== zone) {
@@ -3742,7 +3953,7 @@ export class SeaWorld {
 
   /** 4.6J: MMO-Ziel-Erfassung (Tab, Umschalt+Tab, rechter Stick, Ziel-Knopf, Klick, Antippen; Zielring, Ziel-Fenster, Zielhilfe) */
   private _targets: TargetLockLive | null = null;
-  get targets(): TargetLockLive { return (this._targets ??= new TargetLockLive(this.scene, this.targetHost())); }
+  get targets(): TargetLockLive { return (this._targets ??= new TargetLockLive(this.targetHost())); }
 
   private targetHost(): TargetHost {
     const w = this;
@@ -3841,6 +4052,22 @@ export class SeaWorld {
   /** 4.9.8a-Final: Anlegesperre im Orkan */
   dockLocked(): boolean { return orkanDockBlocked(this.env.weather.p.fury); }
 
+  /** 6.0: Regeln der Biolumineszenz (`k`, `event`, `areas()`, `splash()`, `hold`; siehe `world/biolum.ts`) */
+  get biolum() { return this.env.biolum; }
+
+  /**
+   * 6.0: „Die Leuchtende See“ sofort auslösen (Admin, Ereignisse): klare Nacht am Ort des Spielers, das Gebiet liegt um ihn herum. `false`, solange
+   * Prolog, Raid oder ein erzwungener Orkan läuft.
+   */
+  triggerBiolum(): boolean {
+    const e = this.env, w = e.weather;
+    if (this.prologue || this.raid || w.forcedSeconds > 0) return false;
+    if (glowNightK(e.time) < 0.98) e.time = BIOLUM_HOUR;
+    w.setState('klarheit', w.p.rain > 0.1 || w.p.cloudDark > 0.2 ? 6 : 12);
+    e.biolum.trigger(this.focus.x, this.focus.z);
+    return true;
+  }
+
   solidUnder(x: number, z: number, y: number): boolean {
     return playerWaterY(this.groundProxy.height(x, z, y), 0) !== 0;
   }
@@ -3913,6 +4140,9 @@ export class SeaWorld {
     return out;
   }
 
+  /** 6.0: Aussehen eines Gesprächspartners in der Welt (Bildnis im Gespräch) */
+  talkLook(id: string) { return (this.npcs.find((n) => n.townDef?.id === id) ?? this.visitors.find((n) => n.townDef?.id === id))?.char.look ?? null; }
+
   /** Sprechende in der Nähe (Stadt und Dörfer), nächste zuerst */
   talkables(x: number, z: number, maxDist: number): { npc: TownFolk; dist: number }[] {
     const out: { npc: TownFolk; dist: number }[] = [];
@@ -3921,19 +4151,38 @@ export class SeaWorld {
     return out.sort((a, b) => a.dist - b.dist);
   }
 
+  private wyrmPrep: Generator<void> | null = null;
+  private wyrmLamp = false;
+  /** Geliehene Lampe der Rachenglut zurückgeben (Abnahme wieder wie bei allen Laternen) */
+  private wyrmLampOff() {
+    if (!this.wyrmLamp) return;
+    this.wyrmLamp = false;
+    const l = this.lampPool.lent(0); if (l) { l.intensity = 0; l.decay = LAMP_LOOK.decay; }
+    this.lampPool.lend(0);
+  }
   private updateSeaBoss(dt: number) {
-    const nearLair = Math.hypot(this.x - ABYSS_LAIR.x, this.z - ABYSS_LAIR.z) < 420;
+    const lairD = Math.hypot(this.x - ABYSS_LAIR.x, this.z - ABYSS_LAIR.z), nearLair = lairD < 420, fine = (this.naval?.detail ?? 1) >= 1;
+    // 6.0: die Formen der Schlange entstehen auf der Anfahrt, je Logikschritt höchstens ein Teil
+    if (this.bossWanted && !this.seaBoss && lairD < 900) { this.wyrmPrep ??= SeaBoss.prepare(fine); this.wyrmPrep.next(); }
     if (!this.seaBoss && this.bossWanted && nearLair) {
-      this.seaBoss = new SeaBoss(this.scene, 15);
+      this.seaBoss = new SeaBoss(this.scene, 15, fine);
       if (this.naval) this.naval.extraTarget = this.seaBoss;
     }
     const b = this.seaBoss;
     if (!b) return;
     b.update(dt, (x, z) => this.env.heightAt(x, z), this.mode === 'sail' ? this.ship : null, {
       shake: (a) => { this.shake = Math.max(this.shake, a); },
-      splash: (x, z, big) => { this.spray.emit(big ? 80 : 30, x, 0.5, z, { speed: big ? 8 : 4, up: big ? 14 : 9, life: 1.6, color: FOAM_COL, spread: big ? 6 : 1.5 }); audio.play('splash', big ? 1.4 : 1, { x, z }); },
+      splash: (x, z, big) => { battleFx().waterColumn(x, z, big ? 2 : 0.8); audio.play('splash', big ? 1.4 : 1, { x, z }); },
       hitPlayer: (dmg) => { this.ship.damage(dmg, 'kugel', null); this.shake = Math.max(this.shake, 0.5); this.overlay?.hurt(); this.overlay?.number(new Vector3(this.ship.x, 4, this.ship.z), dmg, 'hurt'); },
       roar: () => audio.play('roar'),
+      jet: (x, y, z, vx, vy, vz, size, life, alpha, fall) => this.seaSpray.jet(x, y, z, vx, vy, vz, size, life, alpha, fall),
+      foam: (ax, az, bx, bz, r, k) => this.env.ocean.trace.add(ax, az, bx, bz, r, k, 0),
+      glow: (at, k) => {
+        // Glut im Rachen als echtes Licht: eine geliehene Lampe des LampPool (gleiche Lichtzahl); im Gespräch gehören die Lampen dem Filmlicht
+        if (this.talk.framed) return;
+        const want = k > 0 && b.alive; if (want) this.lampPool.lend(1); else this.wyrmLampOff(); this.wyrmLamp = want;
+        const l = want ? this.lampPool.lent(0) : null; if (l) { l.position.copy(at); l.color.setRGB(0.2, 0.86, 0.8); l.intensity = 11 * k * (0.9 + 0.1 * Math.sin(this.env.clock * 23)); l.distance = 24; l.decay = 1.1; }
+      },
     });
     const show = b.alive && nearLair && this.mode === 'sail';
     this.overlay?.setBoss(show ? { name: 'Der Tiefenschlund', title: 'Herr der Tiefe', frac: b.frac } : null);
@@ -3948,24 +4197,23 @@ export class SeaWorld {
       this.bossGone -= dt;
       if (this.bossGone <= 0) { b.dispose(); this.seaBoss = null; if (this.naval) this.naval.extraTarget = null; this.bossWanted = false; this.bossGone = -1; }
     }
-    if (!nearLair && !this.bossWanted && b.alive) { b.dispose(); this.seaBoss = null; if (this.naval) this.naval.extraTarget = null; }
+    if (!nearLair && !this.bossWanted && b.alive) { this.wyrmLampOff(); b.dispose(); this.seaBoss = null; if (this.naval) this.naval.extraTarget = null; }
   }
 
   /** Reichweite der Breitseiten wie in 1.0 (72 + 3 je Schiffsklasse, Ausguck mehr) */
   /** Faji-Kristall auf einer befreiten Ruine (wie in 1.0) */
-  private crystal: { mesh: Mesh; x: number; z: number; y: number; id: string } | null = null;
+  private domGlow = 0;
+  private crystal: { mesh: Mesh; x: number; z: number; y: number; id: string; glow: number } | null = null;
   showCrystal(id: string) {
     const def = this.islandDefs.find((i) => i.id === id);
     if (!def || this.crystal?.id === id) return;
     this.crystal?.mesh.removeFromParent();
     const h = this.ground.height(def.x, def.z);
-    const y = (Number.isFinite(h) ? h : 1.3) + 2.6;
-    const m = new Mesh(new OctahedronGeometry(1.1, 0), new MeshBasicMaterial({ color: new Color(1.8, 1.0, 3.2) }));
-    const halo = new Mesh(new SphereGeometry(1.9, 16, 12), new MeshBasicMaterial({ color: new Color(0.8, 0.45, 1.6), transparent: true, opacity: 0.25, depthWrite: false }));
-    m.add(halo);
+    const y = (Number.isFinite(h) ? h : 1.3) + 1.95;
+    const m = fajiCrystal();
     m.position.set(def.x, y, def.z);
     this.scene.add(m);
-    this.crystal = { mesh: m, x: def.x, z: def.z, y, id };
+    this.crystal = { mesh: m, x: def.x, z: def.z, y, id, glow: 0 };
     this.onMessage('Ein Faji-Kristall leuchtet in der Mitte der Insel!');
   }
 
@@ -4002,40 +4250,18 @@ export class SeaWorld {
       : 'Ein Übungsschiff! Bring es seitlich in einen der Fächer und feuere mit „Links“ oder „Rechts“.');
   }
 
-  /** Lichtsäule und Ring am Ziel der aktuellen Aufgabe (wie in 1.0) */
-  private beacon: Group | null = null;
+  /** 6.0: Zielmarke der aktuellen Aufgabe (weiche Lichtsäule, `world/goalBeacon.ts`) */
+  private beacon: GoalBeacon | null = null;
   private beaconTarget: { x: number; z: number; r: number } | null = null;
   setBeacon(t: { x: number; z: number; r: number } | null) { this.beaconTarget = t; }
-  private updateBeacon(dt: number) {
-    const t = this.beaconTarget;
-    const pos = this.playerPos;
+  private updateBeacon() {
+    const t = this.beaconTarget, pos = this.playerPos, d = t ? Math.hypot(t.x - pos.x, t.z - pos.z) : 0;
     // 4.7D: keine Lichtsäule, solange der Prolog läuft (Ego-Sicht am Strand) – sie erscheint mit der Steuerung
-    const show = !!t && !this.prologueRunning && Math.hypot(t.x - pos.x, t.z - pos.z) > t.r + 40;
-    if (!show) { if (this.beacon) this.beacon.visible = false; return; }
-    if (!this.beacon) {
-      const g = new Group();
-      // 4.9.6e-1b: dezenter Marker statt Lichtstrahl bis in die Wolken – drei kurze, nach oben blasser werdende Ringe einer weichen Säule
-      // (zusammen 18 m über dem Boden des Ziels, warm, unter der Bloom-Schwelle; ein Material je Stufe, alle im selben Programm)
-      for (const [y0, h, op] of [[0, 7, 0.13], [7, 6, 0.07], [13, 5, 0.03]] as const) {
-        const seg = new Mesh(new CylinderGeometry(0.95 - y0 * 0.02, 1.25 - y0 * 0.02, h, 16, 1, true), new MeshBasicMaterial({ color: new Color(1.05, 0.82, 0.42), transparent: true, opacity: op, depthWrite: false, fog: false }));
-        seg.position.y = y0 + h / 2;
-        g.add(seg);
-      }
-      const ring = new Mesh(new CylinderGeometry(1, 1, 0.4, 48, 1, true), new MeshBasicMaterial({ color: new Color(1.2, 0.95, 0.45), transparent: true, opacity: 0.45, depthWrite: false, fog: false }));
-      ring.position.y = 0.6;
-      g.add(ring);
-      g.userData.ring = ring;
-      g.renderOrder = 5;
-      this.scene.add(g);
-      this.beacon = g;
-    }
-    const b = this.beacon;
-    b.visible = true;
-    const gy = this.ground.height(t!.x, t!.z);
-    b.position.set(t!.x, Number.isFinite(gy) ? Math.max(0, gy) : 0, t!.z);
-    const ring = b.userData.ring as Mesh;
-    ring.scale.set(t!.r * 1.15, 1, t!.r * 1.15).multiplyScalar(1 + Math.sin(this.env.clock * 3) * 0.04);
-    b.rotation.y += dt * 0.3;
+    // im Kampf gegen den Tiefenschlund ist das Tier selbst das Ziel: keine Lichtsäule quer durch seinen Leib
+    if (!t || this.prologueRunning || beaconFade(t.r, d) <= 0 || (this.seaBoss?.alive && Math.hypot(t.x - ABYSS_LAIR.x, t.z - ABYSS_LAIR.z) < 60)) { this.beacon?.hide(); return; }
+    if (!this.beacon) this.scene.add((this.beacon = new GoalBeacon()).group);
+    const gy = this.ground.height(t.x, t.z);
+    this.beacon.place(t.x, Number.isFinite(gy) ? Math.max(0, gy) : 0, t.z, t.r, d, this.camera.position.x, this.camera.position.z, this.env.clock, this.env.palette.sunVis);
   }
 
   /** Liegt ein Gegner im Feuerfächer dieser Seite? (Knopf-Hervorhebung) */
@@ -4113,6 +4339,11 @@ export class SeaWorld {
   private topoCache = new Map<string, MapTopo>();
   private readonly topoPt = { x: 0, z: 0, dx: 0, dz: 0 };
 
+  /** 6.0: Inseldaten für das Kartenwerk (nur lesen): bleibt auch während einer Belagerung die ganze offene Welt */
+  get mapSlots(): readonly { readonly spec: { readonly def: IslandDef }; readonly bp: IslandBlueprint; readonly walk: WalkIsland; readonly detailDone: boolean }[] { return this.slots; }
+  /** Schatztruhe einer laufenden Schatzsuche, sobald sie gefunden ist */
+  get treasureSpot(): { readonly x: number; readonly z: number } | null { return this.huntChest; }
+
   /** Seekarten-Topografie einer Insel (4.3.6): Hügel und Spalten (Inselkoordinaten), Stege (Welt); einmal gerechnet und gemerkt */
   topoOf(id: string): MapTopo | undefined {
     const hit = this.topoCache.get(id);
@@ -4121,7 +4352,7 @@ export class SeaWorld {
     if (!slot) return undefined;
     const site = slot.spec.def.site ? SITES[slot.spec.def.site] : null;
     const t: MapTopo = {
-      hills: slot.bp.hills,
+      hills: chartHills(slot.spec.def, slot.bp.style, slot.walk, slot.bp.piers),
       piers: slot.bp.piers,
       rifts: (site?.rifts ?? []).map((r) => {
         const L = polyLength(r.pts);
@@ -4442,7 +4673,7 @@ export class SeaWorld {
         };
       },
     });
-    this.partyMarks = new PartyMarkers(this.scene, {
+    this.partyMarks = new PartyMarkers({
       live: () => this.mmoLive,
       waterY: (x, z) => this.env.heightAt(x, z),
       camPos: (out) => { const p = this.camera.position; out.x = p.x; out.y = p.y; out.z = p.z; },
@@ -4505,7 +4736,7 @@ export class SeaWorld {
     if (!sk) return false;
     // 4.91: Ziel = angewähltes Schiff (Tab/Klick) bis 650 m, sonst das nächste voraus; ein angewähltes Ziel außer Reichweite kostet nichts
     const t = nav.pickArtTarget(SEA_ART.range, SEA_ART.cone);
-    if (!t && nav.lockFar > 0) { this.helmStats.far++; this.onMessage(`Ziel außer Reichweite: ${Math.round(nav.lockFar)} m – Kräfte am Steuer reichen ${SEA_ART.range} m.`); return false; }
+    if (!t && nav.lockFar > 0) { this.helmStats.far++; this.onMessage(`Ziel außer Reichweite: ${fmtDist(nav.lockFar)} – Kräfte am Steuer reichen ${fmtDist(SEA_ART.range)}.`); return false; }
     this.helmCd[slot - 1] = seaArtCd(sk.cd);
     s.noteAttack();
     this.helmStats.arts++;
@@ -4530,7 +4761,7 @@ export class SeaWorld {
     const v = this.cataclysm.vfx, col = this.helmCol, acc = this.helmAcc, ink = this.helmInk;
     // 4.91 Akt 1: Aufladung am Steuer – Energiesäule, Aura-Wirbel, dunkler Himmel, die Kamera rückt heran
     const cc = formCinema(slot);
-    this.cataclysm.formCharge(cc, s.x - Math.sin(s.heading) * s.cls.L * 0.3, sy, s.z - Math.cos(s.heading) * s.cls.L * 0.3, st.color, st.accent, 1.6);
+    this.cataclysm.formCharge(cc, s.x - Math.sin(s.heading) * s.cls.L * 0.3, sy, s.z - Math.cos(s.heading) * s.cls.L * 0.3, st.color, st.accent, 1.6, st.element);
     this.formStats.sea++;
     if (fam === 'faust') {
       v.pressureRing(ox, oy, oz, yaw, true, 2.4 * k, acc, 0.3);
@@ -4602,7 +4833,7 @@ export class SeaWorld {
     if (!foot || !g || !s.alive || this.helmGeistCd[slot - 1] > 0) return false;
     // 4.91: die Donnerlanze trifft das angewählte Schiff bis 650 m – ein angewähltes Ziel außer Reichweite kostet nichts
     const lance = g.effect === 'thunder' ? nav.pickArtTarget(g.range, SEA_ART.cone) : null;
-    if (g.effect === 'thunder' && !lance && nav.lockFar > 0) { this.helmStats.far++; this.onMessage(`Ziel außer Reichweite: ${Math.round(nav.lockFar)} m – Kräfte am Steuer reichen ${g.range} m.`); return false; }
+    if (g.effect === 'thunder' && !lance && nav.lockFar > 0) { this.helmStats.far++; this.onMessage(`Ziel außer Reichweite: ${fmtDist(nav.lockFar)} – Kräfte am Steuer reichen ${fmtDist(g.range)}.`); return false; }
     this.helmGeistCd[slot - 1] = g.cd;
     // Lebensstrom-Fokus heilt nur – kein Angriff, keine Sperre der Feld-Reparatur
     if (g.effect !== 'heal') s.noteAttack();
@@ -4616,7 +4847,7 @@ export class SeaWorld {
     // 4.91 Akt 1 am Steuer (Aufladung); Akt 2 + 3 am Schiff (Wille, Heilung, Beben) bzw. am Ziel der Donnerlanze
     const gc = geistCinema(slot), gcol = slot === 2 ? '#3AE89A' : slot === 3 ? '#9A6AFF' : '#FFD27A';
     const st = ACTION_STYLES[f.style];
-    this.cataclysm.formCharge(gc, s.x - Math.sin(s.heading) * s.cls.L * 0.3, sy, s.z - Math.cos(s.heading) * s.cls.L * 0.3, gcol, st.accent, 1.6);
+    this.cataclysm.formCharge(gc, s.x - Math.sin(s.heading) * s.cls.L * 0.3, sy, s.z - Math.cos(s.heading) * s.cls.L * 0.3, gcol, st.accent, 1.6, slot === 2 ? 'sonne' : slot === 4 ? 'koenig' : st.element);
     if (g.effect !== 'thunder') this.cataclysm.formImpact(gc, s.x, sy, s.z, s.heading, gcol, slot === 2 ? '#FFE9A8' : st.accent, slot === 2 ? 'sonne' : slot === 4 ? 'koenig' : st.element, g.effect === 'quake' ? 2 : 1.6);
     // 4.92: dieselbe Geistes-Regie wie zu Fuß (Willens-Korona, Lebensstrom, Erwachter Donner, Königsdruck-Kuppel) – am Schiff bzw. am Ziel der
     // Donnerlanze, im Maßstab des Meeres
@@ -4682,7 +4913,7 @@ export class SeaWorld {
     // feindlichen Flotte); ein angewähltes Ziel außer Reichweite kostet nichts
     const nav = this.naval;
     const t = nav ? nav.pickArtTarget(SEA_ULT.range, SEA_ART.cone) : null;
-    if (!t && nav && nav.lockFar > 0) { this.helmStats.far++; this.onMessage(`Ziel außer Reichweite: ${Math.round(nav.lockFar)} m – das Ultimate am Steuer reicht ${SEA_ULT.range} m.`); return false; }
+    if (!t && nav && nav.lockFar > 0) { this.helmStats.far++; this.onMessage(`Ziel außer Reichweite: ${fmtDist(nav.lockFar)} – das Ultimate am Steuer reicht ${fmtDist(SEA_ULT.range)}.`); return false; }
     const fromHelm = this.mode === 'sail';
     if (fromHelm) this.goDeck();
     this.helmUlt.target = t; this.helmUlt.back = fromHelm; this.helmUlt.wait = 0; this.helmUlt.live = true;
@@ -5286,6 +5517,7 @@ export class SeaWorld {
 
   update(dt: number, input: Input) {
     this.env.update(dt, this.focus);
+    this.seaGlow.step();
     this.stepGoldMaster(dt);
     // 4.9.8c-1: Seegang aller aktiven Schiffe im festen 60-Hz-Takt (vor Fuß und Steuer: das Deck kennt so schon die Lage dieses Schritts)
     this.stepSeaShips(dt);
@@ -5323,6 +5555,7 @@ export class SeaWorld {
       }
     }
     this.docking.update(dt);
+    this.stepAiBoard(dt);
     this.updateTender(dt);
     this.updateWhere(dt);
     this.stepWaterRescue(dt);
@@ -5335,10 +5568,14 @@ export class SeaWorld {
       this.updateWorldEvents();
       this.updateMega(dt);
       this.ensureKaiser()?.update(dt);
+      this.ensureSkirmish()?.update(dt);
       this.updateHunt(dt);
       this.life?.update(dt, (x, z) => this.env.heightAt(x, z), this.ship, this.mode === 'sail');
     }
-    if (this.town?.crystal) { this.town.crystal.rotation.y += dt; this.town.crystal.position.y += Math.sin(this.env.clock * 2) * dt * 0.3; }
+    if (this.town?.crystal) {
+      const p = this.town.crystal.getWorldPosition(DOM_P);
+      if (Math.hypot(p.x - this.x, p.z - this.z) < 140) this.domGlow = crystalGlow(p.x, p.y, p.z, dt, this.domGlow, 0.6);
+    }
     // Vulkane: dicke Aschesäulen mit Glut am Krater, weithin sichtbar
     if (Math.random() < dt * 3) for (const p of this.smokeVents) if (Math.hypot(p.x - this.x, p.z - this.z) < 900) this.smoke.puff(p.x, p.y, p.z, { size: 5, grow: 26, life: 14, tone: 0.28, vy: 5, spread: 1.5, rise: 0.5, drag: 0.5, alpha: 0.65, glow: 0.6, wind: 0.8, jitter: 3 });
     // Lagerfeuer auf den Inseln: dünne Rauchfahne und Funken
@@ -5348,13 +5585,9 @@ export class SeaWorld {
       if (Math.random() < dt * 2.5) this.smoke.puff(f.x, f.y + 0.6, f.z, { size: 0.4, grow: 3, life: 5, tone: 0.34, vy: 1.8, spread: 0.12, rise: 0.7, alpha: 0.32, glow: 0.4, wind: 0.6 });
       if (dd < 120 && Math.random() < dt * 8) this.sparks.emit(1, f.x, f.y + 0.3, f.z, { speed: 0.4, up: 2.5, life: 0.9, color: EMBER_COL, gravity: -1.5, spread: 0.4 });
     }
-    // Schornsteine der Hafenstadt
-    if (this.town && Math.random() < dt * 5) for (const p of this.town.smoke) if (Math.hypot(p.x - this.x, p.z - this.z) < 400) this.smoke.puff(p.x, p.y, p.z, { size: 0.5, grow: 3.5, life: 6, tone: 0.62, vy: 1.2, spread: 0.15, rise: 0.3, alpha: 0.5, wind: 0.7 });
-    // Schornsteine der Dörfer auf dem Festland und den Inseln
-    if (this.chimneys.length && Math.random() < dt * 5) {
-      const pp = this.playerPos;
-      for (const p of this.chimneys) if (Math.hypot(p.x - pp.x, p.z - pp.z) < 420) this.smoke.puff(p.x, p.y, p.z, { size: 0.5, grow: 3.5, life: 6, tone: 0.62, vy: 1.2, spread: 0.15, rise: 0.3, alpha: 0.5, wind: 0.7 });
-    }
+    // Schornsteine der Hafenstadt, der Dörfer und der Inseln: gemeinsames Kontingent (`vfx/hearthSmoke.ts`)
+    this.hearthLists[0] = this.town?.smoke ?? NO_SPOTS; this.hearthLists[1] = this.chimneys;
+    this.hearths.update(dt, this.hearthLists, this.playerPos.x, this.playerPos.z, this.env.time, this.smoke);
     this.updateWake(dt);
     // Flotte: liegt das Flaggschiff am Steg oder vor der Küste (Bordleiter) oder ist der Spieler von Bord, ankern die Begleitschiffe auf Abstand
     if (this.naval) this.naval.fleetAnchored = this.mode !== 'sail' || !!this.ship.moored || !!this.docking.ladderId;
@@ -5381,16 +5614,16 @@ export class SeaWorld {
     }
     this.raid?.update(dt);
     this.updateGarrisons(dt);
+    if (this.occFlags.size) this.updateOccFlags(dt);
     this.updateWar(dt);
     this.regen(dt);
     this.checkZone();
     if (this.crystal) {
       const c = this.crystal;
-      c.mesh.rotation.y += dt * 1.5;
-      c.mesh.position.y = c.y + Math.sin(this.env.clock * 2) * 0.3;
+      c.glow = crystalGlow(c.x, c.mesh.position.y, c.z, dt, c.glow);
       if (Math.random() < dt * 8) this.sparks.emit(1, c.x + (Math.random() - 0.5) * 1.5, c.y - 1, c.z + (Math.random() - 0.5) * 1.5, { speed: 0.3, up: 2.5, life: 1, color: CRYSTAL_COL, gravity: -1, spread: 0.2 });
     }
-    this.updateBeacon(dt);
+    this.updateBeacon();
     this.naval?.updateBars(this.camera, this.mode === 'sail');
     this.naval?.updateAim(dt, this.mode === 'sail' && this.cinematic <= 0 && this.ship.alive, this.seaRange, this.ship.reloadL <= 0, this.ship.reloadR <= 0);
     this.spray.update(dt);
@@ -5404,7 +5637,7 @@ export class SeaWorld {
       // Leuchtturm: nur abends und nachts oder bei schlechter Sicht (Nebel, Regen, Sturm); klarer Tag = aus
       const wp = this.env.weather.p, bad = Math.max(wp.grey * 1.25, wp.rain * 1.2, wp.lightning);
       updateBeams(dt, clamp01((0.75 - this.env.palette.sunVis) * 2.2), clamp01((bad - 0.3) / 0.35));
-      this.fauna.update(dt, pp.x, pp.z, 1 - this.env.palette.sunVis, (x, z) => this.ground.height(x, z), (x, z) => this.env.heightAt(x, z));
+      this.fauna.update(dt, pp.x, pp.z, 1 - this.env.palette.sunVis, (x, z) => this.ground.height(x, z), (x, z) => this.env.heightAt(x, z), this.camera.position);
     }
     this.updateNpcs(dt);
     // 4.93A-Fix: ferne Schattenkaskaden während der Kino-Regie eines Ultimates seltener zeichnen
@@ -5450,6 +5683,7 @@ export class SeaWorld {
         this.onPlayerDown();
       } else if (!this.raid) {
         this.naval?.clear();
+        this.skirmish?.shipLost();
         this.teleportHome();
         this.onMessage('Dein Schiff ist gesunken! Es wurde zurück in den Hafen geschleppt.');
         this.onPlayerDown();
@@ -5848,8 +6082,10 @@ export class SeaWorld {
     if (!c || !f) return;
     const isl = c.activeIsland ?? this.ground.islandAt(f.x, f.z);
     const def = isl ? this.islandDefs[this.ground.islands.indexOf(isl)] : null;
-    const allowed = !!isl && !!def && def.kind !== 'boss' && def.kind !== 'ruin' && !this.boarding && !this.ownDeck
-      && f.onFoot && f.state !== 'down' && this.downT <= 0 && c.campLeft === 0 && c.mods.playerLevel >= EVENT.minLevel;
+    const allowed = eventAllowed({
+      island: isl && def ? def.kind : null, onFoot: f.onFoot, down: f.state === 'down' || this.downT > 0, boarding: !!this.boarding, ownDeck: this.ownDeck,
+      campLeft: c.campLeft, raid: !!this.raid, skirmish: !!this.skirmish?.running, kaiser: !!this.kaiserLive?.assaulting, level: c.mods.playerLevel,
+    });
     this.events.update(dt, { allowed, combat: c, isl, level: c.mods.playerLevel, faction: this.playerFaction, px: f.x, pz: f.z });
   }
 
@@ -5863,6 +6099,13 @@ export class SeaWorld {
     if (this.mode === 'sail') {
       // Enterhaken, Heranziehen und Gleiten an den Liegeplatz laufen von selbst
       if (this.docking.session) return;
+      // 6.0: ein Gegner hat Haken geworfen – die Gegenwehr geht vor
+      const ab = this.naval?.aiBoard;
+      if (ab?.phase === 'haken') {
+        this.contextLabel = `Taue kappen! (noch ${cutsLeft(ab)}×)`;
+        if (input.pressed('interact')) { this.naval!.cutRopes(); this.shake = Math.max(this.shake, 0.1); crewThud(0.3, false); }
+        return;
+      }
       const dock = ship.moored;
       if (dock) {
         // Festgemacht: im Hafen öffnet die Taste das Hafenmenü, sonst geht es über die Gangway an Land (Ablegen steht am Steuerrad)
@@ -5884,6 +6127,9 @@ export class SeaWorld {
         if (input.pressed('interact')) this.board(prey);
         return;
       }
+      // 6.0: Arbeit längsseits (Schatzwrack, Havarist) läuft von selbst; die Plakette zeigt Stand und Hinweis
+      const wk = this.seaEvents?.work;
+      if (wk && !this.docking.ladderId) { this.contextLabel = wk.label; this.contextKey = 'work'; return; }
       if (this.docking.ladderId) {
         this.contextLabel = 'Anker lichten';
         if (input.pressed('interact')) { this.docking.raiseLadder(); this.onMessage('Anker gelichtet – die Leiter ist eingeholt.'); }
@@ -5997,7 +6243,10 @@ export class SeaWorld {
           else { this.player.play('idle', { fade: 0.2 }); this.onFish(false); }
           this.fishing = null;
         }
-      } else if (onOwn && !this.boarding && dg!.onQuarter(f.x, f.z, f.y) && dg!.distTo(f.x, f.z, 0, ship.model.helm.z) < 1.5) {
+      } else if (input.pressed('talk') && onOwn && !this.boarding && this.threat < 0.1 && this.storyOfficer(f.x, f.y, f.z)) {
+        // 6.0 (Geschichte): „Sprechen“ gilt immer dem wartenden Offizier, auch direkt am Steuerrad
+        this.talkOfficer();
+      } else if (onOwn && !this.boarding && dg!.onQuarter(f.x, f.z, f.y) && dg!.distTo(f.x, f.z, 0, ship.model.helm.z) < 1.5 && !this.officerBefore(f.x, f.y, f.z, dg!.distTo(f.x, f.z, 0, ship.model.helm.z))) {
         // am Steuerrad: festgemacht = Ablegen (Gangway und Taue werden eingeholt), vor Anker = Anker lichten, sonst ans Steuer
         this.contextLabel = ship.moored ? 'Ablegen' : this.docking.ladderId ? 'Anker lichten' : 'Ans Steuer';
         if (input.pressed('interact')) {
@@ -6005,6 +6254,14 @@ export class SeaWorld {
           else if (this.docking.ladderId) { this.docking.raiseLadder(); this.onMessage('Anker gelichtet – die Leiter ist eingeholt.'); }
           this.toHelm();
         }
+      } else if (onOwn && !this.boarding && this.threat < 0.1 && this.storyOfficer(f.x, f.y, f.z)) {
+        // 6.0 (Geschichte): ein Offizier an Deck hat etwas zu sagen
+        this.contextLabel = `Sprechen: ${this.officerWaits!.name}`; this.contextKey = 'talk';
+        if (input.pressed('interact')) this.talkOfficer();
+      } else if (onOwn && !this.boarding && dg!.inCabin && this.onMirror && dg!.distTo(f.x, f.z, cabinMirrorX(ship.model.quarter.doorHalf), ship.model.quarter.cabin.zB) < CABIN_MIRROR.reach) {
+        // 6.0: Spiegel neben der Kajütentür – Kleiderschrank und Aussehen
+        this.contextLabel = 'Spiegel (Aussehen)';
+        if (input.pressed('interact')) this.onMirror();
       } else if (onOwn && !this.boarding && dg!.inCabin && this.onCrewTable) {
         // 5.0a: Kartentisch der Kajüte – Offiziere, Moral, Mannschaft (die Kamera beugt sich erst über den Tisch)
         this.contextLabel = 'Kartentisch (Crew)';
@@ -6036,6 +6293,13 @@ export class SeaWorld {
         }
         return;
       }
+      // 6.0: Beutekiste eines gestürmten Außenpostens
+      const loot = this.skirmish?.chestLabel(f.x, f.z);
+      if (loot) {
+        this.contextLabel = loot;
+        if (input.pressed('interact') && this.skirmish!.openChest()) this.player.play('pickup', { restart: true, onDone: () => this.player?.play('idle') });
+        return;
+      }
       const cr = this.crystal && Math.hypot(this.crystal.x - f.x, this.crystal.z - f.z) < 3.2 && !this.combat?.hostilesLeft ? this.crystal : null;
       const dig = this.life?.digs.find((dd) => Math.hypot(dd.x - f.x, dd.z - f.z) < 2.6);
       if (cr) {
@@ -6053,6 +6317,13 @@ export class SeaWorld {
       // 5.0b: Hafenmeister am Tresen – [E] richtet die Kamera auf den Stand und öffnet Flotte & Werft
       const hm = this.harborMaster;
       if (hm && this.onHarborMaster && hm.holder.visible && !dig && hm.counterDist(f.x, f.z) < HARBOR_MASTER.talkR && Math.abs(f.y - hm.y) < 1.6) {
+        // 6.0: steht eine Szene der Geschichte an, spricht er zuerst
+        const wait = this.storyWaits('hafenmeister');
+        if (wait) {
+          this.contextLabel = `Sprechen: ${wait.name}`; this.contextKey = 'talk';
+          if (input.pressed('interact') || input.pressed('talk')) { this.beginTalk(harborPartner(hm)); this.onStoryTalk('hafenmeister'); }
+          return;
+        }
         this.contextLabel = HARBOR_MASTER.prompt;
         if (input.pressed('interact') && this.harborT <= 0) { this.harborFocus(true); this.harborT = 0.45; }
         return;
@@ -6068,14 +6339,11 @@ export class SeaWorld {
           this.onDig(dig.island);
         }
       } else if (npc?.townDef) {
-        this.contextLabel = `Sprechen: ${npc.townDef.name}`;
+        this.contextLabel = `Sprechen: ${npc.townDef.name}`; this.contextKey = 'talk';
         if (input.pressed('interact') || input.pressed('talk')) {
           // 4.9.8b: die Person bleibt stehen und dreht sich ruhig zur Spielfigur (kein Sprung, keine Geste aus der Clip-Kiste)
-          npc.addressed = true;
-          // 4.6F: Gesprächspartner spricht mit Mund und Händen, beide halten Blickkontakt
           this.talkNpc = npc;
-          npc.char.setMood('gespraech');
-          npc.char.talk(4.2, NPC_LIFE[npc.role].gesture);
+          this.beginTalk(townPartner(npc));
           this.onTalk(npc.townDef);
         }
       }
@@ -6282,7 +6550,8 @@ export class SeaWorld {
       fury: () => this.env.weather.p.fury,
       frozen: () => this.damageFrozen(),
       // 4.9.8c-5: auch vor Anker auf der Reede (Linienschiff, Leviathan) lenzt die Hafenmannschaft – sie rudert mit dem Beiboot herüber
-      docked: () => !!this.ship.moored || this.docking.reede?.phase === 'anchored',
+      // 6.0: stürmt der Kapitän einen Posten oder eine Festung, hält die Ankerwache das Schiff derweil über Wasser
+      docked: () => !!this.ship.moored || this.docking.reede?.phase === 'anchored' || (this.mode === 'foot' && !this.ownDeck && (!!this.raid || !!this.skirmish?.running || !!this.kaiserLive?.assaulting)),
       spray: this.spray,
       dust: this.dust,
       sparks: this.sparks,
@@ -6429,8 +6698,7 @@ export class SeaWorld {
     const lx = side * (s.cls.W * 0.5 + 4);
     const wx = s.x + lx * ch + lz * sh, wz = s.z - lx * sh + lz * ch;
     this.ownDeck = false; this.landed = true; this.footIsland = null; this.deckGround = null; this.fishing = null;
-    this.rider.on = false; this.rider.deck = null; this.rider.flip = 0; this.rider.fresh = true;
-    this.bridgeHold.b = null;
+    this.forgetRider();
     f.place(wx, wz, Math.atan2(wx - s.x, wz - s.z), this.groundProxy);
     this.footYaw = f.yaw;
     this.setSailFade(s, false);
@@ -6438,6 +6706,13 @@ export class SeaWorld {
     this.spray.emit(24, wx, y + 0.2, wz, { speed: 2.6, up: 4.5, life: 1, color: FOAM_COL, spread: 0.6 });
     audio.play('splash', 1, { x: wx, z: wz });
     this.onMessage('Über Bord! Schwimm weg vom sinkenden Schiff.');
+  }
+
+  /** 6.0: gemerkte Lage auf Deck und Brücke vergessen (die Figur wird neu aufgestellt und nicht mitgenommen) */
+  private forgetRider() {
+    const r = this.rider;
+    r.on = false; r.deck = null; r.flip = 0; r.fresh = true;
+    this.bridgeHold.b = null;
   }
 
   private goDeck() {
@@ -6452,6 +6727,8 @@ export class SeaWorld {
     const start = dg.world(0, this.ship.model.helm.z - 0.15);
     this.footDist = FOOT_DIST_REF;
     this.footPitch = FOOT_CAM.pitch;
+    // 6.0: die Merkstelle vom letzten Gang an Deck verwerfen – lag sie unter 2 m entfernt, zog `carryDeck` die Figur im nächsten Schritt dorthin zurück
+    this.forgetRider();
     this.foot.place(start.x, start.z, this.ship.heading, this.groundProxy);
     this.foot.onFoot = true;
     this.footYaw = this.ship.heading;
@@ -6572,6 +6849,28 @@ export class SeaWorld {
     this.onMessage('Zu weit vom Ufer: lege an einem Steg an oder fahre näher an den Strand heran.');
   }
 
+  /** 6.0 Master-Admin: Spielfigur an Land stellen (Prüfsprung vor eine Festung; das Schiff bleibt vor Anker) */
+  adminLand(x: number, z: number, yaw: number): boolean {
+    if (!this.player || !this.foot) return false;
+    if (this.mode !== 'foot') this.goDeck();
+    this.ownDeck = false;
+    this.deckGround = null;
+    this.foot.place(x, z, yaw, this.groundProxy);
+    this.footYaw = yaw;
+    this.arriveAshore();
+    return true;
+  }
+
+  /** 6.0 Master-Admin: nach dem Sprung vor eine Landungsbucht liegt das Schiff ohne Fahrt, Bug zum Strand (mit halbem Segel trieb es sonst an der Küste entlang) */
+  adminBay(bx: number, bz: number) {
+    const s = this.ship, dx = bx - s.x, dz = bz - s.z;
+    if (Math.hypot(dx, dz) > 2) { this.heading = this.seaYaw = s.heading = s.prev.heading = Math.atan2(dx, dz); this.camYaw = 0; }
+    this.speed = s.speed = s.throttle = 0;
+  }
+
+  /** 6.0 Master-Admin: Kamera in eine Himmelsrichtung drehen (Sonnenaufgang, Mond) */
+  faceYaw(yaw: number) { if (this.mode === 'foot') this.footYaw = yaw; else this.camYaw = wrapAngle(yaw - this.seaYaw); }
+
   /** Die Spielfigur hat Gangway oder Watweg verlassen und steht an Land: Insel-Ereignisse beginnen */
   private arriveAshore(hint: WalkIsland | null = null) {
     const f = this.foot;
@@ -6584,7 +6883,11 @@ export class SeaWorld {
     this.setSailFade(this.ship, false);
     if (!isl) return;
     if (this.raid) this.raid.onAshore(this.ship.x, this.ship.z);
-    else this.spawnCamp(isl);
+    else {
+      this.spawnCamp(isl);
+      const k = this.ground.islands.indexOf(isl);
+      if (k >= 0) this.skirmish?.onAshore(this.islandDefs[k].id);
+    }
   }
 
   // ---------- 4.9.8c-5: Beiboot der Reede ----------
@@ -6709,6 +7012,7 @@ export class SeaWorld {
     }
     this.leaveMega();
     this.kaiserLive?.leaveIsland();
+    this.skirmish?.leaveIsland();
     this.events.cancel();
     this.foot?.stopEffects();
     for (const n of this.visitors) n.dispose();
@@ -6743,6 +7047,20 @@ export class SeaWorld {
 
   /** Zwillinge der Banner (Flagge des Spielers) je besetzter Insel */
   private bannerTwins = new Map<string, Object3D[]>();
+  /** 6.0: große Sturmkrone-Flagge auf dem höchsten Turm je besetzter Insel (steht mit den Netzen der Insel) */
+  private readonly occFlags = new Map<string, OccFlag>();
+  /** Die Flagge steigt jetzt am Mast auf (nach der Wahl „Flagge hissen“) */
+  raiseOccFlag(id: string) { const f = this.occFlags.get(id); if (f) f.t = 0; }
+  private updateOccFlags(dt: number) {
+    for (const f of this.occFlags.values()) updateOccFlag(f, dt, this.env.windDir, 0.35 + this.env.weather.p.wind * 0.65);
+  }
+  private dropOccFlag(id: string) {
+    const f = this.occFlags.get(id);
+    if (!f) return;
+    this.occFlags.delete(id);
+    f.root.removeFromParent();
+    disposeObject(f.root);
+  }
 
   /**
    * Banner der Macht gegen die Flagge des Spielers tauschen (und zurück). Die Banner-Meshes sind beim Verschmelzen der Insel eigene Netze geblieben
@@ -6753,6 +7071,7 @@ export class SeaWorld {
     if (!grp) return;
     for (const t of this.bannerTwins.get(id) ?? []) { t.removeFromParent(); if (!t.userData.playerBanner) disposeObject(t); }
     this.bannerTwins.delete(id);
+    this.dropOccFlag(id);
     const poses = new Set<{ x: number; y: number; z: number; yaw: number; k: number }>();
     const swap = !!look || !!fid;
     grp.g.traverse((o) => { const p = o.userData.bannerPose; if (p) { poses.add(p); o.visible = !swap; } });
@@ -6767,6 +7086,12 @@ export class SeaWorld {
       twins.push(t);
     }
     this.bannerTwins.set(id, twins);
+    const walk = look ? this.slots.find((s) => s.spec.def.id === id)?.walk : null, top = walk ? highestTower(walk.blockers) : null;
+    if (look && top) {
+      const f = buildOccFlag(look, { x: top.x - grp.x, y: top.y, z: top.z - grp.z }, false);
+      grp.g.add(f.root);
+      this.occFlags.set(id, f);
+    }
   }
 
   /** Wachen der besetzten Inseln: erscheinen, wenn der Spieler näher als 520 m ist, verschwinden jenseits von 780 m */
@@ -6867,7 +7192,8 @@ export class SeaWorld {
   /** Kino-Effekt-Netze – 4.9.7a: erst im Welt-Ladebildschirm (`Game.awaitWarm`); Boss-Modelle seit 4.9.8b-MemOpt nur auf Abruf (`ON_DEMAND_MODELS`) */
   streamDeferred(): Promise<void> {
     if (this.deferred) return this.deferred;
-    this.deferred = this.streamVfx().then(() => {}, (e) => { console.warn('Nachladen nach dem Hauptmenü unvollständig', e); });
+    // 6.0: der Gefechts-Atlas (Säulen, Mündungen, Bodenzeichen) steht, bevor die erste Kanone spricht
+    this.deferred = Promise.all([this.streamVfx(), flipbooks().ensureBattle()]).then(() => {}, (e) => { console.warn('Nachladen nach dem Hauptmenü unvollständig', e); });
     return this.deferred;
   }
 
@@ -6900,12 +7226,26 @@ export class SeaWorld {
   private harborDone = false;
   private harborBuilt = false;
   private harborBuildK = 0;
+  /** 6.0: Modelle der Ereignisse auf See (Hafen-Satz als Instanzen, Floß), sobald der Hafen-Satz geladen ist */
+  private eventKit() {
+    if (!this.harborModels || !this.seaEvents) return;
+    this.seaEvents.setKit(this.harborModels);
+    const h = { warm: (o: Object3D) => this.warmHook?.(o), upload: (t: Texture) => { this.texHook?.upload(t); } };
+    this.seaEvents.view.rafts.load(h);
+    this.life?.bottles.load(h);
+    this.wildlife?.load();
+    this.fauna.load(h);
+  }
+  /** 6.0: Hafen-Modelle für die Außenposten der kleinen Überfälle (nur als Instanzen, nie freigeben) */
+  private harborModels: HarborAssets['models'] | null = null;
   private async streamHarbor(): Promise<void> {
     const town = this.town;
     if (!town || this.harborDone) { this.harborBuilt = true; return; }
     try {
       const lite = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
       const a = await loadHarbor496d(lite);
+      this.harborModels = a.models;
+      this.eventKit();
       if (this.harborDone) return;
       this.harborDone = true;
       const slot = this.slots.find((q) => q.spec.def.kind === 'town');
@@ -6913,8 +7253,9 @@ export class SeaWorld {
       await ankerBuild(town, a, {
         progress: (k) => { this.harborBuildK = k; },
         walk: slot.walk,
-        warm: this.warmAsyncHook ?? this.warmIsland,
-        upload: this.texHook ? (t) => { this.texHook!.upload(t); } : null,
+        // 6.0: hinter dem Startbildschirm lädt die noch versteckte Stadt nach dem Übersetzen in Portionen auf die Grafikkarte
+        warm: async (o) => { await (this.warmAsyncHook ?? this.warmIsland)?.(o); await this.titleStage.cradle(o); },
+        upload: this.texHook ? (t) => { if (!this.titleStage.gentle) this.texHook!.upload(t); } : null,
         addVeg: (chunks) => { for (const c of chunks) this.vegChunks.push(c); },
         addPierBlockers: (list) => { this.ground.pierBlockers.push(...list); },
         seaHeight: (x, z) => this.env.heightAt(x, z),
@@ -6923,10 +7264,34 @@ export class SeaWorld {
         landMask: (data, w, h, x0, z0, calm) => this.env.ocean.setLandMask(data, w, h, x0, z0, calm),
       });
       this.ground.reindex();
+      this.islandKitP ??= this.streamIslandKit(a);
     } catch (e) {
       console.warn('Ankerglück (4.9.6e): Stadt nicht geladen – es bleibt die grobe Insel', e);
     }
+    // Start vor einer anderen Insel als Ankerglück: ihre Häuser und Bäume gehören noch hinter den Ladebildschirm
+    const near = this.slots.find((q) => q.spec.def.kind !== 'town' && Math.hypot(q.spec.x - this.x, q.spec.z - this.z) - q.spec.r < 700);
+    if (near && this.islandKitP) await this.islandKitP;
     this.harborBuilt = true;
+  }
+
+  private islandKitP: Promise<void> | null = null;
+  /** gemeinsames Instanz-Feld der Insel-Requisiten (Prüfskripte lesen `stats`) */
+  readonly islandProps = propField;
+  /** 6.0: Gras um die Kamera (Prüfzugang wie `islandProps`) */
+  readonly grassCarpet = grassCarpet;
+  /** 6.0: Insel-Kit (Klippen, Festungen, Häuser, Bäume) nach dem Hafen im Hintergrund laden; danach erscheinen die Requisiten aller Inseln */
+  private async streamIslandKit(a: HarborAssets): Promise<void> {
+    try {
+      const kit = await loadKit600(a, () => new Promise((r) => setTimeout(r, 0)));
+      // Texturen einzeln hochladen, bevor die ersten Instanzen gezeichnet werden (sonst alle im selben Bild)
+      // 6.0: erst die Programme der Requisiten (je Material ein Probe-Netz), sonst wartet das erste Bild mit Bäumen und Häusern auf sie
+      const probe = kitProbe(kit);
+      await this.warmAsyncHook?.(probe);
+      await this.titleStage.cradle(probe);
+      if (this.texHook) for (const t of kit.textures) { if (!this.texHook.ready(t)) this.texHook.upload(t); await new Promise((r) => setTimeout(r, 20)); }
+      propField.setKit(kit);
+      this.cargo.setParts((k) => propField.partsOf(k));
+    } catch (e) { console.warn('Insel-Kit nicht geladen – die Inseln bleiben karg', e); }
   }
 
   startRaid(def: IslandDef, ctx: RaidPartyContext, opts: { level: number; playerId: string; firstClear: boolean; conquestsBefore?: number; owned?: () => LootOwned }): boolean {
@@ -6935,6 +7300,7 @@ export class SeaWorld {
     // eine laufende Kaiser-Schlacht räumt das Feld (die Instanz ersetzt die Hauptkarte)
     this.kaiserLive?.leaveIsland();
     this.kaiserLive?.deactivate();
+    this.skirmish?.clear();
     this.raid = new RaidDirector(this.raidHost(), def, ctx, { ...opts, align });
     audio.bank.enterScene('raid', ['ship.cannon', 'ship.broadside', 'ship.splinter', 'ship.mastbreak', 'fist.shockwave', 'sea.spray']);
     // 4.92: Bauwerke einer gemeinsamen Belagerung an die Mitspieler der Instanz
@@ -6974,9 +7340,108 @@ export class SeaWorld {
       setRaidPiers: (p) => { this.piers.length = 0; this.piers.push(...p); this.ground.touchPiers(); this.docking.clearBerthCache(); },
       setWeather: (id) => { this.env.weather.auto = false; this.env.weather.setWeather(id, false); },
       view: (v) => this.onRaidView(v),
+      // 6.0: Offiziere und Enter-Matrosen an Land, Mörser und Küsten-Bombardement
+      ...(this.raidHooks ? { assault: () => this.assaultHost() } : {}),
       // Rückkehr aus der Belagerung: das Schiff steht wieder am Ausgangsort (teleportShip lief noch mit gesetztem `raid`), jetzt die Inseln dort sofort fertig bauen
       ended: (i) => { this.raid = null; audio.bank.enterScene(''); if (this.streamReady) this.streamer.forceSyncAround(this.x, this.z); this.onRaidEnd(i); },
     };
+  }
+
+  // ---------- 6.0: Landungstruppe, Bombardement und kleine Überfälle ----------
+
+  /** Anschluss an das Spiel (Spielstand, Talente, Lohn); setzt `Game` beim Aufbau */
+  raidHooks: RaidHooks | null = null;
+  /** Kleine Überfälle in der offenen Welt (`raid/skirmishLive.ts`) */
+  skirmish: SkirmishLive | null = null;
+  private assaultHostObj: AssaultHost | null = null;
+
+  /** Welt-Seite der Landungstruppe und des Küsten-Bombardements (Raid und Überfall teilen sie) */
+  assaultHost(): AssaultHost {
+    const w = this, k = this.raidHooks!;
+    const ld = { entityId: this.foot!.entityId, x: 0, y: 0, z: 0, yaw: 0, hp: 0, maxHp: 0, ill: false };
+    return this.assaultHostObj ??= {
+      scene: w.scene, combat: w.combat!, ground: w.ground, naval: w.naval!, smoke: w.smoke,
+      nav: () => w.combat?.nav ?? null,
+      deck: () => w.crewDeck,
+      roster: () => k.roster(),
+      tier: () => Math.max(0, SHIP_CLASSES.indexOf(w.ship.cls)),
+      time: () => k.time(),
+      boarding: () => k.boarding(),
+      party: () => k.party(),
+      leader: () => {
+        const f = w.foot;
+        if (w.mode !== 'foot' || !f || w.deckGround || f.state === 'down') return null;
+        ld.entityId = f.entityId; ld.x = f.x; ld.y = f.y; ld.z = f.z; ld.yaw = f.yaw; ld.hp = f.hp; ld.maxHp = f.maxHp; ld.ill = f.bound;
+        return ld;
+      },
+      healLeader: (q) => { const f = w.foot; if (f && f.hp > 0) f.hp = Math.min(f.maxHp, f.hp + q * f.maxHp); },
+      cleanseLeader: () => w.foot?.unbind(),
+      vfx: () => w.cataclysm.vfx,
+      camera: () => w.camera.position,
+      message: (t) => w.onMessage(t),
+      changed: () => k.changed(),
+      ship: () => w.ship,
+      seaY: (x, z) => w.env.heightAt(x, z),
+      landY: (x, z) => w.ground.height(x, z),
+      shake: (q) => { w.shake = Math.max(w.shake, q); },
+    };
+  }
+
+  /** [F1] an Land: Küsten-Bombardement der ankernden Flotte. null = hier nicht zuständig, sonst '' oder der Grund */
+  callBombardment(): string | null { return this.raid ? this.raid.callBombardment() : this.skirmish?.callBombardment() ?? this.kaiserLive?.callBombardment() ?? null; }
+
+  private ensureSkirmish(): SkirmishLive | null {
+    if (this.skirmish) return this.skirmish;
+    const n = this.naval, c = this.combat, k = this.raidHooks, w = this;
+    if (!n || !c || !k) return null;
+    const wind = { dir: 0, strength: 0 };
+    return this.skirmish = new SkirmishLive({
+      scene: w.scene, ground: w.ground, naval: n, combat: c, smoke: w.smoke, sparks: w.sparks, debris: w.debris,
+      ship: () => w.ship,
+      defs: () => w.islandDefs,
+      island: (id) => w.skirmishIsland(id),
+      foot: () => { const f = w.foot; return w.mode === 'foot' && f && !w.deckGround ? f : null; },
+      enabled: (id) => w.gates.traffic && w.gates.presence && !w.raid && !w.prologue && !w.title.active && !w.war?.siegeOf(id),
+      owner: (id) => { const d = w.islandDefs.find((q) => q.id === id); return d ? w.ownerFaction(d) : null; },
+      friendly: (f) => k.friendly(f),
+      raids: () => k.raids(),
+      time: () => k.time(),
+      align: () => (w.playerFaction === 'pirat' ? 'marine' : 'pirat'),
+      models: () => w.harborModels,
+      assault: () => w.assaultHost(),
+      light: (x, y, z, seed, fire) => {
+        const q = new Object3D();
+        q.position.set(x, y, z); q.userData.seed = seed; q.userData.fire = fire; q.userData.fixed = true;
+        w.scene.add(q); q.updateMatrixWorld(true);
+        w.fireCarriers.push(q);
+        return () => { q.removeFromParent(); swapRemove(w.fireCarriers, q); };
+      },
+      wind: () => { wind.dir = w.env.windDir; wind.strength = 0.35 + w.env.weather.p.wind * 0.65; return wind; },
+      groupSize: () => w.groupSize(),
+      playerId: () => w.playerEntityId,
+      siegeK: () => w.bastionK,
+      look: () => w.ship.look,
+      message: (t) => w.onMessage(t),
+      banner: (t, s) => w.overlay?.showBanner(t, s),
+      view: (v) => w.onRaidView(v),
+      won: (e, s, downed) => k.won(e, s, downed),
+    });
+  }
+
+  private skirmishIsland(id: string): SkirmishIsland | null {
+    const s = this.slots.find((q) => q.spec.def.id === id);
+    if (!s?.vis?.committed || !s.detailDone) return null;
+    const keepOut: { x: number; z: number; r: number }[] = [];
+    for (const p of s.bp.piers) for (let i = 0; i <= 5; i++) keepOut.push({ x: p.ax + ((p.bx - p.ax) * i) / 5 - s.walk.x, z: p.az + ((p.bz - p.az) * i) / 5 - s.walk.z, r: 24 });
+    const v = this.villages.get(id);
+    if (v) keepOut.push({ x: v.x - s.walk.x, z: v.z - s.walk.z, r: v.r * 0.8 });
+    const veg: InstancedMesh[] = [];
+    s.vis.group.traverse((o) => { if ((o as InstancedMesh).isInstancedMesh) veg.push(o as InstancedMesh); });
+    const vis = s.vis;
+    return { walk: s.walk, keepOut, veg, props: vis.props, hide: (gone, x, z, r) => {
+      grassCarpet.keepClear(vis, x, z, r);
+      if (s.vis === vis && vis.committed && vis.props.length) propField.register(vis, gone ? vis.props.filter((p) => !gone.has(p)) : vis.props, s.spec.x, s.spec.z, s.spec.r);
+    } };
   }
 
   /** Hauptkarte pausieren: Inseln, Definitionen, Stege, Küstenformen und Dampfquellen tauschen gegen die Raid-Insel (Ausblenden besorgt `cullFigures`) */
@@ -6993,15 +7458,38 @@ export class SeaWorld {
     this.ground.islands.push(w.walk);
     this.ground.reindex();
     this.islandDefs = [def];
-    this.smokeVents = []; this.campfires = []; this.chimneys = [];
+    this.dressRaid(w, true);
     this.env.setIslands([w.shape]);
     this.docking.clearBerthCache();
+  }
+
+  /** Lichter, Fahnen, Feuer und Rauch der Raid-Insel an die Welt hängen (`on`) bzw. wieder abnehmen; die Requisiten der Hauptkarte ruhen solange */
+  private dressRaid(w: RaidWorld | null, on: boolean) {
+    for (const s of this.slots) if (s.vis?.committed) {
+      if (on) { propField.unregister(s.vis); grassCarpet.unregister(s.vis); }
+      else { propField.register(s.vis, s.vis.props, s.spec.x, s.spec.z, s.spec.r); grassCarpet.register(s.vis, s.vis.group, s.spec.x, s.spec.z, s.spec.r, s.walk); }
+      flyFlags(s.vis.flags, !on);
+    }
+    if (on && w) {
+      const i = w.isle, at = (p: { x: number; y: number; z: number }) => ({ x: w.walk.x + p.x, y: p.y, z: w.walk.z + p.z });
+      this.raidVis = { carriers: [], flags: i.flags };
+      this.addGlows(i.glows, w.walk.x, w.walk.z, this.raidVis);
+      flyFlags(i.flags, true);
+      this.smokeVents = i.vents.map(at); this.campfires = i.fires.map(at); this.chimneys = i.smokes.map(at);
+    } else if (this.raidVis) {
+      const v = this.raidVis;
+      this.raidVis = null;
+      glowHub.removeOwner(v);
+      for (const c of v.carriers) { c.removeFromParent(); swapRemove(this.fireCarriers, c); }
+      flyFlags(v.flags, false);
+    }
   }
 
   /** Hauptkarte wieder einsetzen (Raid-Insel ist schon aus der Szene entfernt oder wird es sofort) */
   private resumeMain() {
     const m = this.mainSaved;
     if (!m) return;
+    this.dressRaid(null, false);
     this.ground.islands.length = 0;
     this.ground.islands.push(...m.islands);
     this.ground.reindex();
@@ -7055,6 +7543,8 @@ export class SeaWorld {
     this.kaiserLive?.setState(saved);
   }
 
+  /** 6.0: wer aus der Landungstruppe beim letzten Kaiser-Sieg zu Boden ging */
+  get kaiserDowned(): number { return this.kaiserLive?.lastDowned.length ?? 0; }
   /** Für Karte und Inselinfo */
   kaiserInfo(id: KaiserId) { return this.ensureKaiser()?.info(id) ?? null; }
 
@@ -7062,10 +7552,14 @@ export class SeaWorld {
     if (this.kaiserLive) return this.kaiserLive;
     const n = this.naval, c = this.combat;
     if (!n || !c) return null;
+    const w = this;
     this.kaiserLive = new KaiserLive({
       bastionK: () => this.bastionK,
       groupSize: () => this.groupSize(),
-      scene: this.scene, ground: this.ground, naval: n, combat: c, smoke: this.smoke, sparks: this.sparks, playerShip: this.ship,
+      assault: () => (this.raidHooks ? this.assaultHost() : null),
+      view: (v) => this.onRaidView(v),
+      scene: this.scene, ground: this.ground, naval: n, combat: c, smoke: this.smoke, sparks: this.sparks,
+      get playerShip() { return w.ship; },
       defs: () => this.islandDefs,
       footOnIsland: () => {
         const f = this.foot;
@@ -7295,13 +7789,16 @@ export class SeaWorld {
       // 4.9.8b: Dorfleute stehen ruhig an freien Plätzen rund ums Dorf (fest aus der Inselkennung, kein Schlendern, keine Gesten)
       const folk: NpcRole[] = ['fischer', 'buerger', 'buerger', 'haendler', 'buerger', 'fischer', 'buerger', 'haendler'];
       const named = VILLAGE_NPCS[def.id] ?? [];
-      const nFolk = Math.max(1, (site ? site.villagers : 3) - named.length);
+      // 6.0: am belebten Hafen kommen nur die Leute mit Namen dazu, der Rest hat dort schon sein Tagwerk
+      const nFolk = this.harborLife?.island === def.id ? 0 : Math.max(1, (site ? site.villagers : 3) - named.length);
       const people: { role: NpcRole; d: TownNpcDef | null }[] = [...named.map((d) => ({ role: d.role, d })), ...folk.slice(0, nFolk).map((role) => ({ role, d: null }))];
       const rng = seeded(hashId(def.id) ^ 0x498b);
       for (const p of people) {
         const spot = this.villageSpot(home, rng);
         if (!spot) continue;
-        const n = new TownFolk(this.assets!, randomLook(rng, p.role), this.ground, p.role, (rng() * 4294967296) >>> 0, this.outlineNpcs, 1.1, !!p.d);
+        // der Wurf bleibt auch bei Benannten stehen (gleiche Plätze); ihr Gesicht ist fest (dasselbe wie im Logbuch)
+        const rolled = randomLook(rng, p.role);
+        const n = new TownFolk(this.assets!, p.d ? villagerLook(p.d.id, p.role) : rolled, this.ground, p.role, (rng() * 4294967296) >>> 0, this.outlineNpcs, 1.1, !!p.d);
         n.townDef = p.d;
         n.station = { x: spot[0], z: spot[1], yaw: spot[2] };
         n.tgt.x = spot[0]; n.tgt.z = spot[1]; n.tgt.yaw = spot[2]; n.tgt.act = 'stand';
@@ -7310,7 +7807,8 @@ export class SeaWorld {
         this.visitors.push(n);
       }
       this.onMessage(`${where}: ${def.info}`);
-      this.onVillage(def.id);
+      // 6.0: solange dort ein Außenposten steht, verstecken sich die Leute (kein Geschenk mitten im Sturm)
+      if (this.skirmish?.current?.e.islandId !== def.id) this.onVillage(def.id);
       return;
     }
     if (def.kind === 'marinefort' || def.kind === 'citadel') { this.spawnFortress(isl, def, idx); return; }
@@ -7368,6 +7866,56 @@ export class SeaWorld {
     this.overlay?.speedlines(1);
     // 4.93-Audio: Enterhaken-Wurf, Haken schlägt ein, Seilzug – „Enterhaken los!“
     audio.grapple({ x: e.ship.x, z: e.ship.z });
+  }
+
+  // ---------- 6.0 · Ein Gegner will uns entern ----------
+
+  private readonly boardGuard = { hands: 0, officer: false };
+  private boarderT = 0;
+
+  /** Abwehr am Enter-Posten – oder null, wenn gerade niemand entern darf (nicht am Steuer, festgemacht, vor Anker, im Raid, beim Überfall …) */
+  private boardReady(): { hands: number; officer: boolean } | null {
+    const s = this.ship;
+    if (this.mode !== 'sail' || !this.player || this.prologue || this.raid || this.boarding || this.docking.session || this.docking.ladderId || this.docking.reede || s.moored || this.skirmish?.running
+      || s.sinking > 0 || !s.alive || !this.gates.traffic || this.rideE) return null;
+    const g = this.boardGuard, c = this.crewCmd;
+    g.hands = c?.plan.entern ?? 0;
+    g.officer = !!c?.crew.officers.some((x) => officerDef(x.o.def)?.role === 'enterer');
+    return g;
+  }
+
+  /** Ankündigung, fliegende Haken, Ausgang */
+  private onAiBoard(e: EnemyShip | null, what: 'anlauf' | 'haken' | AiBoardEnd) {
+    const name = e?.name ? `Die „${e.name}“` : 'Der Gegner';
+    if (what === 'anlauf') {
+      crewHorn(0.22);
+      this.onMessage(`${name} geht längsseits – sie wollen uns entern! Halt Abstand oder zerschieß ihren Rumpf.`);
+      return;
+    }
+    if (what === 'haken') {
+      this.boarderT = 0;
+      this.overlay?.showCutin('Enterhaken!', '#A8322A');
+      audio.grapple({ x: this.ship.x, z: this.ship.z });
+      this.onMessage('Enterhaken liegen auf unserer Reling! Taue kappen, volle Fahrt oder eine Breitseite aus nächster Nähe.');
+      return;
+    }
+    this.docking.foeHooks(null);
+    if (what === 'bord') {
+      if (e && this.boardReady()) { this.board(e); this.onMessage(`${name} liegt Bord an Bord. Räum ihr Deck – dann gehört ihr Schiff uns!`); }
+      return;
+    }
+    if (!what) return;
+    crewThud(0.36, true);
+    this.onMessage({ gekappt: 'Taue gekappt! Der Angriff ist abgewehrt.', losgerissen: 'Losgerissen! Ihre Haken klatschen ins Wasser.', zerschossen: 'Volltreffer aus nächster Nähe – sie lassen die Taue fahren.', aufgegeben: 'Der Gegner bricht den Enterversuch ab.' }[what]);
+  }
+
+  /** Je Schritt: Taue nachführen, solange Haken liegen */
+  private stepAiBoard(dt: number) {
+    const N = this.naval, b = N?.aiBoard;
+    if (!b || b.phase !== 'haken') return;
+    this.boarderT += dt;
+    const e = N!.enemies.find((o) => o.ship.entityId === b.attackerId);
+    if (e) this.docking.foeHooks(e.ship, this.boarderT, b.cut);
   }
 
   /** Phasenwechsel des Enterkampfs (aus `DockingSystem`) */
@@ -7519,6 +8067,7 @@ export class SeaWorld {
   }
 
   private rescueToShip() {
+    this.skirmish?.leaveIsland(true);
     if (this.boarding) { this.docking.abortBoarding(); }
     const c = this.combat;
     if (c?.activeIsland) {
@@ -7548,16 +8097,19 @@ export class SeaWorld {
     if (this.ownDeck && !onOwn && !this.composite.onBridge(f.x, f.z, f.y)) {
       if (this.ship.moored || this.docking.ladderId) { if (Number.isFinite(this.ground.height(f.x, f.z))) this.arriveAshore(); }
       // 4.7C: über die Reling ins Meer gesprungen (auf See, ohne Gangway): das Schiff ist verlassen, zurück geht es übers Deck
-      else if (f.onWater) { this.ownDeck = false; this.landed = true; this.footIsland = null; this.setSailFade(this.ship, false); }
+      // 6.0: oder ohne festzumachen direkt auf einen Steg oder den Strand gesprungen – auch das ist ein Landgang (sonst blieb die Insel ohne Leben und Wachen)
+      else if (f.onWater || (!this.deckGround && f.fighter.grounded && this.ground.islandAt(f.x, f.z, 8))) { this.ownDeck = false; this.landed = true; this.footIsland = null; this.setSailFade(this.ship, false); }
     } else if (this.landed && onOwn && this.ship.sinking <= 0) this.returnedToShip();
     // 4.7C: zu Fuß übers Wasser an einer (anderen) Insel angekommen – dort beginnt das Leben der Insel wie nach einer Landung
     if (this.landed && !this.deckGround && !f.onWater && !this.raid && f.fighter.grounded) {
       const isl = this.ground.islandAt(f.x, f.z, 0);
       if (isl && isl !== this.footIsland) {
         this.footIsland = isl;
-        if (this.combat?.activeIsland !== isl) { this.leaveIslandOnFoot(); this.spawnCamp(isl); }
+        if (this.combat?.activeIsland !== isl) { this.leaveIslandOnFoot(); this.spawnCamp(isl); this.skirmish?.onAshore(this.islandDefs[this.ground.islands.indexOf(isl)]?.id ?? ''); }
       }
     }
+    // 6.0: im Groß-Raid übers Wasser an den Strand gelaufen – die Landung zählt, sobald sie offen ist (Truppe und Garnison wie beim Beiboot)
+    if (this.raid?.session.state.landingOpen && this.landed && !this.footIsland && !this.deckGround && !f.onWater && f.fighter.grounded && this.ground.islandAt(f.x, f.z, 0)) this.arriveAshore();
   }
 
   /** 4.7C: die Insel zu Fuß verlassen (übers Wasser): Lager, Ereignisse und Besucher der alten Insel enden */
@@ -7570,6 +8122,7 @@ export class SeaWorld {
     }
     this.leaveMega();
     this.kaiserLive?.leaveIsland();
+    this.skirmish?.leaveIsland();
     this.events.cancel();
     for (const n of this.visitors) n.dispose();
     this.visitors = [];
@@ -7593,6 +8146,7 @@ export class SeaWorld {
       this.lifePause.paused = lifePauseNext(was, shore);
       if (was && !this.lifePause.paused) {
         this.lifePause.resumes++;
+        this.harborLife?.release();
         this.townLife!.resume(this.env.time, this.env.weather.target, this.env.weather.p.fury ?? 0);
       }
     }
@@ -7603,6 +8157,15 @@ export class SeaWorld {
       if (hm && hm.holder.visible) hm.update(dt, p, Math.hypot(cam.x - hm.x, cam.z - hm.z));
       audio.setLife(this.townLife.audio(this.env.time, this.lifeLv));
     }
+    // 6.0: ruht Ankerglück, arbeiten seine Leute im nächsten freundlichen Hafen (außerhalb der Sicht gesetzt und gelöst)
+    const hl = this.harborLife;
+    if (hl && this.townLife) {
+      const free = paused && !this.raid && !this.title.active && !this.prologue && this.gates.traffic;
+      hl.update(dt, p ? p.x : this.x, p ? p.z : this.z, free, this.harborPool(), this.figureDist, this.figureDist < 90 ? 0.6 : 1, this.env.time, this.env.weather.target, this.env.weather.p.fury ?? 0);
+      const l = hl.life;
+      // Marktstimmen, Schmiede, Schenke folgen Stunde und Wetter des Hafens, in dem gerade Leute sind
+      if (l) { l.update(dt, this.env.time, this.env.weather.target, this.env.weather.p.fury ?? 0, p, sp, cam); audio.setLife(l.audio(this.env.time, this.lifeLv)); }
+    }
     if (!paused) this.wildlife?.update(dt, this.env.time, this.env.weather.target, this.env.weather.p.fury ?? 0, p, sp, this.ship ? this.ship : null, cam);
     // Möwen der übrigen See folgen demselben Wetter-Tor (Orkan: keine, Sturm: wenige und tief)
     if (this.life) {
@@ -7611,6 +8174,14 @@ export class SeaWorld {
     }
     for (const n of this.captains) n.update(dt, p, sp, this.noOthers, 0, Math.hypot(cam.x - n.x, cam.z - n.z));
     for (const n of this.visitors) n.update(dt, p, sp, this.noOthers, 0, Math.hypot(cam.x - n.x, cam.z - n.z));
+  }
+
+  /** 6.0: Fill-Bewohner mit ihrer Rolle (fest nach dem Aufbau der Stadt) */
+  private poolMemo: { f: TownFolk; role: string }[] | null = null;
+  private harborPool() {
+    const t = this.townLife!;
+    if (!this.poolMemo || this.poolMemo.length !== t.fill.length) this.poolMemo = t.fill.map((f, i) => ({ f, role: t.roster[i].def.role }));
+    return this.poolMemo;
   }
 
   /** 4.9.8b: Kapitäne der geteilten Welt in der Stadt (stehen ruhig, eigene Liste neben dem Inselleben) */
@@ -7641,6 +8212,7 @@ export class SeaWorld {
    * (siehe titleDirector.ts). Das Schiff steht auf einem neuen Platz und das eigene Schiff kommt beim Spielstart aus dem Spielstand zurück.
    */
   titleMood() {
+    this.title.stop();
     this.setState({ boat: null });
     this.setShip(TITLE_SHIP.tier, TITLE_SHIP.look, 'kugel', 1, 'pirat', 1);
     // Inselschilder gehören zum Spiel (nach „Zurück zum Titel“ blieben die zuletzt gezeigten stehen und sähen aus der Ferne wie dunkle Striche aus)
@@ -7686,9 +8258,15 @@ export class SeaWorld {
       a.gates = { ...this.gates };
       this.setGates({ traffic: false, presence: false, leash: false, stage: false });
       a.on = true;
+      // 6.0: immer heller Vormittag bei klarem Wetter, egal welche Titelszene gerade lief
+      this.env.setState({ time: ARENA.hour, weather: 'klar' });
+      this.env.timeSpeed = 0;
+      this.env.weather.auto = false;
     }
     this.setArenaClass(look, style, action);
     this.setArenaSea(sea, true);
+    // 6.0: harter Schnitt vom Titelbild – die Überblendung quer über die Bucht ließ die Figur beim Öffnen sekundenlang als Punkt im Fenster stehen
+    this.camCutOnce = true;
   }
 
   /** Klasse der Vorschau wechseln (Aussehen bleibt) */
@@ -7758,7 +8336,7 @@ export class SeaWorld {
     foot.onFoot = true;
     this.landed = true;
     this.footIsland = this.ground.islandAt(fx, fz, 8);
-    this.footYaw = a.spot.yaw;
+    this.footYaw = a.spot.yaw + ARENA.view;
     this.setSailFade(this.ship, false);
     this.setMode('foot');
     a.stats.land++;
@@ -7861,6 +8439,8 @@ export class SeaWorld {
     this.camera.updateProjectionMatrix();
     if (a.gates) this.setGates(a.gates);
     a.gates = null;
+    this.env.timeSpeed = 1;
+    this.env.weather.auto = true;
     if (title) this.titleMood();
   }
 
@@ -8381,6 +8961,7 @@ export class SeaWorld {
   render(alpha: number, frameDt: number, inMenu: boolean) {
     // 4.9.8c-2: Fern-Stufe der Gold-Master-Schiffe nach der Kamera des letzten Bildes
     Ship.viewX = this.camera.position.x; Ship.viewZ = this.camera.position.z;
+    TroopRenderer.eye.copy(this.camera.position);
     // 4.9.8c-8: Lage der Spielfigur für die Nah-Deckelung der Schiffslichter (nie weiß ausgebrannte Haut am Steuer)
     if (this.player && (this.mode === 'foot' || this.ownDeck)) { const fp = this.player.holder.position; Ship.figX = fp.x; Ship.figY = fp.y + 1.2; Ship.figZ = fp.z; }
     else Ship.figX = NaN;
@@ -8390,13 +8971,15 @@ export class SeaWorld {
     if (inMenu) {
       if (!this.title.active) this.title.start();
       this.title.update(frameDt);
+      this.titleStage.tick(frameDt);
     }
     this.streamTick();
     this.cullFigures();
+    if (inMenu) this.titleStage.late();
     // 4.6J: laufende Schiffs-Zerlegungen mit festem Budget je Bild weiterführen (statt eines 20 – 35-ms-Bilds)
     pumpShipSplits();
     // 4.6J: Zielring (im Menü und während der Kino-Regie eines Ultimates verborgen)
-    this._targets?.render(frameDt, inMenu || this.cine.active);
+    this._targets?.render(inMenu || this.cine.active);
     // 4.9: Gruppenmitglieder: Ringe auf Boden/Wasser und Lage der Namensschilder (im Menü, in der Kino-Regie und im Prolog verborgen)
     this.partyMarks?.render(frameDt, inMenu || this.cine.active || !!this.prologue);
     const s = this.ship;
@@ -8458,6 +9041,9 @@ export class SeaWorld {
     if (!inMenu) {
       this.damageLive.render(frameDt);
       this.crewDeck?.render(frameDt, alpha);
+      this.raid?.render();
+      this.skirmish?.render();
+      this.kaiserLive?.render();
       const sl = this.sinkList;
       sl.length = 0;
       if (s.sinking > 0) sl.push(s);
@@ -8473,8 +9059,13 @@ export class SeaWorld {
       if (hulls.length && this.wake.length > 1) hulls[0].trail = true;
       const near = (this.naval?.enemies ?? []).map((e) => e.ship).filter((sh) => sh !== s && sh.alive && Math.hypot(sh.hullFx.x - x, sh.hullFx.z - z) < 360);
       near.sort((p, q) => Math.hypot(p.hullFx.x - x, p.hullFx.z - z) - Math.hypot(q.hullFx.x - x, q.hullFx.z - z));
+      // 6.0: auch der Rücken des Wals teilt das Wasser (gleicher Schaum wie an einem Rumpf)
+      const wal = this.seaFauna?.whaleHull;
+      if (wal && wal.vis > 0 && hulls.length) hulls.push(wal);
       for (let i = 0; i < near.length && hulls.length < 6; i++) add(near[i]);
       this.env.ocean.setHulls(hulls);
+      this.seaGlow.frame(frameDt);
+      this.frameSeaFauna(frameDt, s);
       this.feedDryHulls();
     }
     const L = s.cls.L;
@@ -8497,16 +9088,18 @@ export class SeaWorld {
       }
       if (Math.random() < frameDt * 26 * sp) {
         const px = x - f.x * L * 0.48, pz = z - f.z * L * 0.48;
-        this.spray.emit(1, px, this.env.heightAt(px, pz) + 0.1, pz, { speed: 0.6, up: 0.9, life: 1.1, color: FOAM_COL, gravity: 3, spread: W * 0.6, size: 0.55 });
+        this.spray.emit(4, px, this.env.heightAt(px, pz) + 0.1, pz, { speed: 0.7, up: 1.1, life: 0.6, color: FOAM_COL, gravity: 6, spread: W * 0.6, size: 0.18 });
       }
       // 4.94A – V-förmiges Heck-Kielwasser: Schaumflocken auf den beiden Armen hinter dem Heck (gleicher Öffnungswinkel wie die Kelvin-Kämme
       // im Meeres-Shader), mit der Fahrt dichter; gepoolte Instanzen der Gischt, nichts Neues je Bild
-      if (Math.random() < frameDt * 46 * sp) {
-        const behind = L * (0.08 + Math.random() * 1.25);
+      // Update 6.0: den Schaum der Arme malt jetzt die Spur im Wasser (render/seaTrace.ts); hier fliegen nur noch feine Spritzer nah am Heck
+      // (über die ganze Länge verstreut lagen die Tropfen als weiße Perlen auf dem Meer)
+      if (Math.random() < frameDt * 30 * sp) {
+        const behind = L * (0.05 + Math.random() * 0.4);
         const side = Math.random() < 0.5 ? -1 : 1;
         const lat = W * 0.35 + behind * 0.34;
         const px = x - f.x * (L * 0.5 + behind) + rx * side * lat, pz = z - f.z * (L * 0.5 + behind) + rz * side * lat;
-        this.spray.emit(1, px, this.env.heightAt(px, pz) + 0.08, pz, { speed: 0.25, up: 0.5 + 0.9 * sp, life: 0.8 + 0.5 * sp, color: FOAM_COL, gravity: 3.6, spread: 0.5, size: 0.38 + 0.3 * sp, vx: rx * side * (0.6 + 1.2 * sp), vz: rz * side * (0.6 + 1.2 * sp) });
+        this.spray.emit(3, px, this.env.heightAt(px, pz) + 0.05, pz, { speed: 0.5, up: 0.5 + 0.7 * sp, life: 0.3 + 0.2 * sp, color: FOAM_COL, gravity: 7, spread: 0.9, size: 0.07 + 0.04 * sp, vx: rx * side * (0.6 + 1.2 * sp), vz: rz * side * (0.6 + 1.2 * sp) });
       }
       // 4.94A – Eintauchen bei hoher Fahrt (Ship.bowPlunge): der Bug sticht in die Welle, eine Gischtwand schlägt zu beiden Seiten hoch und
       // weht als Schleier über das Vorschiff
@@ -8564,7 +9157,10 @@ export class SeaWorld {
       const rough = clamp01((wp.waves - 1.05) / 1.3) * (0.45 + 0.55 * wp.wind);
       if (rough > 0.02 && !this.raid) {
         // 4.9.8a-Polish: im Orkan reißt der Wind mehr und schneller Gischt von den Kämmen
-        let n = rough * 46 * frameDt * this.seaSpray.scale * (1 + 1.2 * wp.fury);
+        // Update 6.0: viele Proben, wenige Treffer – nur auf der Lippe eines echten Kamms (davor und dahinter fällt das Wasser ab). Dort reißt eine
+        // zusammenhängende Fahne aus fünf Schleiern ab; einzelne Schleier mitten im Hang standen als helle Wischer auf dunklem Wasser
+        let n = rough * 170 * frameDt * this.seaSpray.scale * (1 + 1.2 * wp.fury);
+        const ux = Math.sin(env.windDir), uz = Math.cos(env.windDir);
         const wk = 4 + 10 * wp.wind + 6 * wp.fury;
         const wdx = Math.sin(env.windDir) * wk, wdz = Math.cos(env.windDir) * wk;
         while (n > 0 && Math.random() < n) {
@@ -8572,8 +9168,17 @@ export class SeaWorld {
           const a = Math.random() * Math.PI * 2, r = 12 + Math.random() * 120;
           const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
           const hy = env.heightAt(px, pz);
-          if (hy < 0.45 * wp.waves) continue;
-          this.seaSpray.emit(px, hy + 0.3, pz, wdx, wdz, rough);
+          if (hy < 0.6 * wp.waves || env.heightAt(px + ux * 5, pz + uz * 5) > hy - 0.3 || env.heightAt(px - ux * 7, pz - uz * 7) > hy - 0.15) continue;
+          // Update 6.0: erst der Sturm reißt Fahnen ab. Bei frischem Wind standen die wenigen Schleier als einzelne weiße Kleckse über dem Wasser;
+          // dort trägt der Kammschaum im Meeres-Shader die Brecher
+          const torn = clamp01((rough - 0.3) / 0.45);
+          // (die Schleier überlappen zu einer durchgehenden, dünnen Fahne; steil von oben gesehen ist sie nur ein Hauch über dem Schaum)
+          const cp = this.camera.position, steep = clamp01((cp.y - hy) / Math.max(Math.hypot(cp.x - px, cp.y - hy, cp.z - pz), 1) * 1.7);
+          const veil = torn * torn * 0.42 * (1 - 0.75 * steep);
+          if (veil > 0.01) for (let k = -3; k <= 3; k++) {
+            const o = k * 1.35 + (Math.random() - 0.5) * 0.8, qx = px + uz * o, qz = pz - ux * o;
+            this.seaSpray.emit(qx, env.heightAt(qx, qz) + 0.15, qz, wdx, wdz, rough, undefined, veil * (1 - 0.24 * Math.abs(k)), 0.95);
+          }
         }
       }
       // Brandungsgischt (4.4C): an Küsten, Schären und Mega-Klippen schlägt die Brandung bei Seegang hoch. Stichproben rund um das Schiff,
@@ -8592,15 +9197,29 @@ export class SeaWorld {
           this.seaSpray.emit(px, env.heightAt(px, pz) + 0.4, pz, Math.sin(env.windDir) * (2 + 5 * wp.wind), Math.cos(env.windDir) * (2 + 5 * wp.wind), 0.5 + 0.5 * surf);
         }
       }
-      this.seaSpray.color.copy((this.scene.fog as Fog).color).lerp(SPRAY_WHITE, 0.72).multiplyScalar(0.78 + 0.3 * env.weather.p.light);
+      {
+        // Update 6.0: Gischt ist nur so hell wie das Licht, das auf sie fällt – nachts und im Orkan stand sie als leuchtend weißer Fleck am Heck;
+        // ein Blitz reißt sie kurz aus dem Dunkel
+        const w = env.weather, day = env.palette.sunVis * (1 - 0.9 * clamp01(w.p.fury));
+        this.seaSpray.color.copy((this.scene.fog as Fog).color).lerp(SPRAY_WHITE, 0.07 + 0.65 * day + 0.1 * env.moonLight * (1 - w.p.grey))
+          .multiplyScalar(0.78 + 0.3 * w.p.light).addScalar(0.5 * Math.min(1, w.flash) * clamp01(w.p.fury))
+          .lerp(SPRAY_GLOW, 0.8 * clamp01(env.biolum.k));
+      }
       // 4.9.8c-1: im Unterdeck keine Gischt (die Deck-Schleier fliegen unter der Planke quer durch den Raum)
       // 4.9.8c-2: ebenso in der Kajüte (Dach ausgeblendet, die Kamera steht über dem Raum – die Schleier über dem Achterdeck flogen durchs Bild)
       this.seaSpray.update(frameDt, this.camera.position, this.mode === 'foot' && this.deckGround?.inCabin ? 1 : this.lowDeckK.value);
     }
     for (const l of this.lamps) l.scale.setScalar(0.6 + night * 0.7);
     setSiteNight(night);
+    propField.setNight(night);
     if (this.town) {
-      for (const l of this.town.lights) l.visible = night > 0.2;
+      // 6.0: Fenster für Fenster (Scheiben nach Schwelle geordnet, nur die Zahl der gezeichneten ändert sich)
+      for (const l of this.town.lights) {
+        const at = l.userData.panes as Float32Array | undefined;
+        if (!at) { l.visible = night > 0.2; continue; }
+        const n = paneCount(at, night);
+        l.visible = n > 0; l.geometry.drawRange.count = n * 6;
+      }
       this.town.update?.(0, this.env.clock, night, this.camera.position.x, this.camera.position.z);
     }
 
@@ -8719,6 +9338,19 @@ export class SeaWorld {
       const pyC = py + this.pivot.step(ownDy, frameDt);
       this.pivotPrevY = py;
       this.tmp.set(px - Math.sin(camYaw) * distF * cp + rx, pyC + hgt + Math.sin(fPitch) * distF, pz - Math.cos(camYaw) * distF * cp + rz);
+      // 6.0: an Deck gleitet die Wunschlage vor der Heckreling und über Laternen und Bordwand (vorher steckte sie auf der Schaluppe am Steuerrad im Heck)
+      let dodge = 0;
+      if (rdg && drawM && rd.zone < 2) {
+        const hs = rdg.host as Ship, shape = deckGlideShape(hs.cls);
+        if (shape) {
+          const F = rdg.localWith(drawM, px, py, pz, this.riderL), fz = F.lz, fx = F.lx, L = rdg.localWith(drawM, this.tmp.x, this.tmp.y, this.tmp.z, this.riderL);
+          dodge = deckGlide(shape, L, fz, hs.model.halfWidth(L.lz), fx);
+          const w = rdg.pointWith(drawM, L.lx, L.ly, L.lz, this.riderW);
+          this.tmp.set(w.x, w.y, w.z);
+        }
+      }
+      this.deckDodge += (dodge - this.deckDodge) * smoothK(9, frameDt);
+      if (Math.abs(this.deckDodge) < 1e-3) this.deckDodge = 0;
       // Wunschposition weich nachführen, dann Spring-Arm vom Kopf der Figur: Fels, Hänge, Bauten, Brücken (darüber und darunter), Stege und Rümpfe
       if (!this.footWantInit) { this.footWant.copy(this.tmp); this.footWantInit = true; }
       else {
@@ -8771,6 +9403,7 @@ export class SeaWorld {
         if (dl > 0.5) { const w = kf.whipK * Math.min(3.2, dl * 0.35) / dl; wx = dx * w; wz = dz * w; }
       }
       // 4.9.6c: Blickpunkt auf Brust-/Schulterhöhe (leicht zum Horizont statt steil herab), mit dem Schritt-Impuls verschoben (keine Nickbewegung)
+      if (this.deckDodge !== 0 && drawM) { wx += drawM[0] * this.deckDodge; wz += drawM[2] * this.deckDodge; }
       cam.lookAt(px + this.lockDX * shift + Math.sin(this.footYaw) * sky * 4 + wx + rx, pyC + FOOT_CAM.lookY + (hgt - 1.3) * 0.6 + sky * 3.2 + rig.bobY, pz + this.lockDZ * shift + Math.cos(this.footYaw) * sky * 4 + wz + rz);
       // Sprint-Roll (Nahkampf, Erkundung): die Kamera neigt sich in Sprint, Kurve und Ausweichrolle
       if (Math.abs(rig.roll) > 1e-4 && !inCab) cam.rotateZ(rig.roll);
@@ -8779,9 +9412,9 @@ export class SeaWorld {
       this.camSailInit = false;
       // Segel aus der Draufsicht wieder undurchsichtig machen (zu Fuß an Land oder im Menü sieht man sonst durch sie hindurch)
       if (this.sailFaded && !this.ownDeck) this.setSailFade(this.ship, false);
-      // Titelbild: die Kamerafahrt der Regie; auf breiten Bildschirmen steht das Schiff links neben dem Menü, im Hochformat darüber
+      // Titelbild: die Kamerafahrt der Regie; auf breiten Bildschirmen steht das Motiv rechts neben dem Menü, im Hochformat darüber
       this.title.frame(cam, innerWidth / innerHeight);
-      this.focus.set(x, wy + 2, z);
+      this.focus.copy(this.title.focus);
     } else {
       // Kampfkamera wie in 1.0: das nächste Feindschiff kommt mit ins Bild
       const portrait = innerHeight > innerWidth;
@@ -8854,12 +9487,11 @@ export class SeaWorld {
       this.focus.set(x, wy + 2, z);
     }
     if (this.cinematic > 0 && !inMenu) {
-      // Zwischensequenz: Kamera kreist nah um die Figur
-      const p = this.mode === 'foot' && this.foot ? new Vector3(this.foot.x, this.foot.y, this.foot.z) : new Vector3(x, wy + 1.3, z);
-      const a = (3.6 - this.cinematic) * 1.1;
-      const r = 4.5 + this.cinematic * 0.8;
-      cam.position.set(p.x + Math.sin(a) * r, p.y + 1.2 + (3.6 - this.cinematic) * 0.5, p.z + Math.cos(a) * r);
-      cam.lookAt(p.x, p.y + 1.3, p.z);
+      // Zwischensequenz: Kamera kreist nah um die Figur – am Steuer um das ganze Schiff (6.0: der enge Kreis um die Schiffsmitte lief durch den Rumpf)
+      const f = this.mode === 'foot' ? this.foot : null, L = this.ship.cls.L, t = 3.6 - this.cinematic, a = t * 1.1;
+      const px = f ? f.x : x, pz = f ? f.z : z, r = f ? 4.5 + this.cinematic * 0.8 : L * 0.72 + this.cinematic * 2;
+      cam.position.set(px + Math.sin(a) * r, f ? f.y + 1.2 + t * 0.5 : wy + Math.max(6, L * 0.28) + t, pz + Math.cos(a) * r);
+      cam.lookAt(px, f ? f.y + 1.3 : wy + L * 0.16, pz);
     }
     // 4.6I: Kino-Regie der Ultimates (Echtzeit: Akte, Zeitmaß, Kamera, Pose), Kataklysmus-Regie (Spielzeit für die Effekte, Echtzeit für
     // Aufladen und Himmel). Bleibt der Treffer der Welt aus, setzt die Regie ihn selbst – dann zeigt die Welt die Impact-Bilder hier.
@@ -8875,10 +9507,14 @@ export class SeaWorld {
     if (!inMenu && this.prologue) this.prologue.frame(frameDt);
     const proCam = !inMenu && !!this.prologue && this.prologue.camera(cam, frameDt);
     if (proCam && this.prologue) this.focus.copy(this.prologue.focus);
+    // 6.0: Gespräch – Kamera über die Schulter bzw. im Gegenschuss (harter Schnitt nur zwischen den beiden, hinein und hinaus gleitet sie)
+    const talkCam = this.talk.camera(cam, frameDt) && !inMenu && !proCam;
     {
       const hs = this.hitstop;
       const gameK = this.cine.active ? this.cine.timeScale : hs.freeze > 0 ? 0 : hs.t > 0 ? hs.scale : 1;
+      battleFx().update(frameDt * gameK, cam, this.scene.fog as Fog | null);
       flipbooks().update(frameDt * gameK, cam);
+      groundSigns().update(frameDt * gameK);
       aaaVfx().update(frameDt * gameK, cam, this.smoke.wind.x, this.smoke.wind.z, this.ship ? Math.max(0, this.ship.speed) : 0);
       this.cataclysm.update(frameDt * gameK, frameDt);
     }
@@ -8906,11 +9542,12 @@ export class SeaWorld {
       let fov = rigFov + extra + this.focusPulse.fovDelta + (this.cine.active ? 0 : this.kino.fovDelta);
       // Zwischensequenz: Sichtfeld der Einstellung (Gesicht eng, Himmel weit)
       if (this.rigFovK > 0) fov += (this.rigFov - fov) * this.rigFovK;
+      if (talkCam) fov = this.talk.fov;
       if (Math.abs(cam.fov - fov) > 0.01) cam.fov = fov;
     }
     // Weiche Perspektivwechsel (Anlegen, Bordleiter, Entern, Landgang, Schnellreise, Werft): Wechsel der Kameraart oder Sprung des Fokus
     {
-      const key = inMenu ? 'menu' : proCam ? 'cine' : this.yardOn ? 'yard' : this.cinematic > 0 ? 'cine' : this.mode === 'foot' ? 'foot' : 'sail';
+      const key = inMenu ? 'menu' : proCam ? 'cine' : talkCam ? 'talk' : this.yardOn ? 'yard' : this.cinematic > 0 ? 'cine' : this.mode === 'foot' ? 'foot' : 'sail';
       const jump = this.camBlend.focusJump(this.focus);
       if (this.camCutOnce) {
         // 4.9.8c-5: Überfahrt im Beiboot – harter Schnitt unter der Schwarzblende (keine Überblendung quer über die Reede)
@@ -8933,17 +9570,18 @@ export class SeaWorld {
         // 4.93B-1: solange die Kino-Regie eines Ultimates die Kamera führt, schneidet sie selbst – ein Fokus-Sprung (die Landung des Säbel-
         // Kapitäns 13 m hinter dem Ziel) startet keine Überblendung (sonst hing die Kamera 0,7 s an der alten Stelle, die Figur blieb im Bild aus)
         // 4.93A-Fix: vom Deck ans Steuerrad gleitet die Kamera in 0,35 s auf das erhöhte Achterdeck (Steuerrad-Kommando)
-        if (this.camKey !== '' && !(key === 'menu' && this.camKey === 'menu')) this.camBlend.start(this.focus, jump > 60 ? 1.1 : this.camKey === 'menu' ? 1.0 : key === 'sail' && this.camKey === 'foot' ? CAM_STAGES.helm.blend : 0.7);
+        if (this.camKey !== '' && !(key === 'menu' && this.camKey === 'menu')) this.camBlend.start(this.focus, jump > 60 ? 1.1 : this.camKey === 'menu' ? 1.0 : key === 'talk' || this.camKey === 'talk' ? TALK_CAM.blend : key === 'sail' && this.camKey === 'foot' ? CAM_STAGES.helm.blend : 0.7);
         this.camKey = key;
         this.armFoot.reset(); this.armSea.reset(); this.armYard.reset(); this.armBlend.reset(); this.swell.reset();
         this.footWantInit = false;
       }
+      if (this.talk.cut) { this.talk.cut = false; if (talkCam && this.camBlend.blending) this.camBlend.cancel(); }
       this.camBlend.apply(cam, this.focus, frameDt);
       // auch der überblendete Weg steckt nie im Gelände, unter Wasser oder in einem Rumpf: zu Fuß wird die Sichtlinie vom Kopf geprüft
       // (Kugelbahn um den Fokus, darum nie durch den Kopf), danach der Punkt über Boden und aus festem Material gehoben
       if (this.camBlend.blending && key !== 'menu' && key !== 'cine') {
         const c = cam.position;
-        if (key === 'foot') {
+        if (key === 'foot' || key === 'talk') {
           this.gatherCam(this.camAnchor.x, this.camAnchor.z, this.camAnchor.distanceTo(c) + 4);
           this.camWant.copy(c);
           // eigene Glättung, immer weich heran (sonst flackert die Länge, wenn die Bahn hinter einer Kante entlangläuft); Boden und Ausweg inklusive
@@ -8961,7 +9599,7 @@ export class SeaWorld {
     cam.updateProjectionMatrix();
     // Nahbereichs-Ausblenden (4.5A): rückt die Kamera an einer engen Wand näher als 0,70 m an den Kopf, blendet die eigene Figur weich aus
     if (this.player) {
-      const near = this.mode === 'foot' && !inMenu && !proCam && !this.yardOn && this.cinematic <= 0 && this.cine.camK < 0.02 ? cam.position.distanceTo(this.camAnchor) : 99;
+      const near = this.mode === 'foot' && !inMenu && !proCam && !talkCam && !this.yardOn && this.cinematic <= 0 && this.cine.camK < 0.02 ? cam.position.distanceTo(this.camAnchor) : 99;
       this.player.setNearFade(this.nearFade.update(near, frameDt));
     }
     // Treffer-Erschütterung (gerichteter Stoß, Schwingung, Zittern) – läuft in Echtzeit, auch im Standbild; im Menü aus
@@ -8979,6 +9617,13 @@ export class SeaWorld {
       for (const ch of Character.lamped) if (ch.lamp && ch.lamp.visible && ch.holder.visible) list.push(ch.lamp);
       for (const c of this.fireCarriers) list.push(c);
       this.lampPool.update(frameDt, cam.position.distanceTo(this.focus) < 60 ? this.focus : cam.position, list);
+      this.talkLights.frame(frameDt, this.talk, env.palette.sunVis, Math.min(1, env.phases.goldeneStunde + env.phases.morgengrauen * 0.6), env.palette.sunVis > 0.1 ? env.palette.sunDir : env.palette.moonDir);
+      env.faceRoom = this.talkLights.fill;
+      // 6.0: Requisiten der Inseln (Detailstufen nach Abstand) und ihre Mastflaggen im selben Wind wie die Schiffe
+      const wind = 0.35 + env.weather.p.wind * 0.65;
+      propField.setLamp(this.lampPool.lights[0] ?? null);
+      propField.update(cam, frameDt, wind); grassCarpet.update(cam, this.ground, this.vegLod, true);
+      updateMastFlags(frameDt, env.windDir, wind);
       // 4.9.8a-Polish: Würfel-Schatten der Laterne nur aus nahen Instanzen der Stadt (statt ganzer Kacheln: am Kai 6,1 Mio. Dreiecke je Bild)
       lampShadowCull.update(this.lampPool.lights[0] ?? null);
     }
@@ -8999,6 +9644,7 @@ export class SeaWorld {
     }
     this.glow.update(frameDt, cam, this.glowNight, env.weather.p.rain);
     // Lebendiges Meer: Schaumlinien der Strömungen, Horizont-Signale, Wolken- und Nebelwände (nicht im Titelbild und im Raid)
+    if (this.seaEvents && this.spray.tint) this.seaEvents.view.laneLight.copy(this.spray.tint);
     this.seaEvents?.render(frameDt, cam, pal.sunVis * (1 - env.weather.p.grey * 0.6), !inMenu && !this.raid);
     // 4.9.8a-Fix: unter Decken (Kathedrale, Taverne, Schmiede, Höhle, Kapitänskajüte) fällt kein Regen – Anteil = geglättete Innenraum-Kamera
     // 4.9.8c-1: ebenso im Unterdeck (Zone 3 des Prüfrumpfs; geglättet wie die Innenraum-Kamera)
@@ -9008,12 +9654,16 @@ export class SeaWorld {
     env.render(cam, this.focus);
   }
 
+  /** 6.0: Bodenhöhe unter dem Bodenlicht der Laternen */
+  private readonly poolFloor = (x: number, z: number) => this.ground.height(x, z);
+
   /** Lichtquellen einer Insel anmelden (Inselkoordinaten + Versatz); Feuer und Fackeln bekommen zusätzlich ein echtes Licht */
-  private addGlows(list: GlowPlaced[], ox: number, oz: number, vis: IslandVis) {
+  private addGlows(list: GlowPlaced[], ox: number, oz: number, vis: { carriers: Object3D[] }) {
     for (const g of list) {
       const x = ox + g.x, z = oz + g.z;
       // `owner` = die Darstellung der Insel: beim Abbau meldet `glowHub.removeOwner` alle Lichter der Insel auf einmal ab
       const em = glowHub.add(makeEmitter(g.kind, x, g.y, z, { ground: g.ground, size: g.size, pool: g.pool, pdx: g.pdx, pdz: g.pdz, glint: g.glint, owner: vis }));
+      tiltPool(em, this.poolFloor);
       // Fenster: nur die unteren (mit Bodenlicht) und davon jedes zweite bekommen ein echtes Licht, sonst gäbe es hunderte Träger
       if (g.kind === 'window' && (g.ground === null || (this.windowCarriers++ & 1))) continue;
       const c = new Object3D();
@@ -9021,7 +9671,10 @@ export class SeaWorld {
       const soft = g.kind === 'lamp' || g.kind === 'window';
       // Laternen und Fenster leuchten als weiche, warme Punktlichter (kein Feuer): der LampPool wählt die nächsten und blendet sie weich über
       c.position.set(x, soft ? g.y - 0.1 : g.y + Math.max(0.6, (g.size ?? 1) * 0.5), z);
+      if (g.kind !== 'fire') c.userData.ph = lampPhase(x, z);
       c.userData.fire = !soft; c.userData.fixed = true; if (g.day && g.room) { c.userData.dayK = g.day; c.userData.dayRoom = [ox + g.room[0], oz + g.room[1], Math.cos(g.room[2]), Math.sin(g.room[2]), g.room[3], g.room[4]]; } c.userData.lightK = g.kind === 'fire' ? 1.7 : g.kind === 'lamp' ? 1.15 : g.kind === 'window' ? 0.55 : 0.3;
+      // 6.0 (C2): Laternen, die tief stehen (Treppenstufen, Geländer), leuchten aus Kopfhöhe und kräftiger: sonst streift ihr Licht nur das Pflaster
+      if (g.kind === 'lamp' && g.ground !== null && g.y - g.ground < 1.6 && !g.room) { c.position.y = g.ground + 2; c.userData.lightK = 1.75; }
       this.scene.add(c);
       c.updateMatrixWorld(true);
       this.fireCarriers.push(c);

@@ -3,7 +3,8 @@ import { ANKER_NPC } from '../data/ankerIsland';
 import { DamageHud } from '../ui/damageHud';
 import { HULL_DAMAGE } from '../data/hullDamage';
 import { SEA_WEAR } from '../naval/seaWear';
-import { armHeroWeapons, armPlayerHeroWeapon } from '../entities/character/heroWeapons';
+import { armHeroWeapons, armPlayerHeroWeapon, heroWeaponFor, streamHeroSabre } from '../entities/character/heroWeapons';
+import { heroMissing } from '../entities/character/heroKit';
 import { TargetFrame } from '../ui/targetFrame';
 import { MmoClient, type PartyWarn, type PendingInvite } from '../net/mmoClient';
 import { PartyPlates } from '../ui/partyPlates';
@@ -47,12 +48,21 @@ import { ADMIN_ORKAN_HOURS, ADMIN_TIME, adminGrantAll, adminOnly, effectiveCosme
 import { FAJI_ART_IDS, FORM_NAMES, MASTERY_CAP, WILL, WILL_AURAS, cleanFaji, formOf, formProgress, isFajiArt, type AuraId, type FajiArtId, type FajiSave } from '../data/fajiArts';
 import { FORM_THRESHOLDS } from '../data/fajiArts';
 import { harborStandardLook, type CharacterLook } from '../data/characterParts';
-import { WEATHER, type WeatherId } from '../data/world';
+import type { WeatherId } from '../data/world';
+import { castName, setPlaqueEnabled, showPlaque } from '../ui/nautical';
+import { setOwnWeapon } from '../ui/nautical/itemPics';
+import { itemArt } from '../ui/views/shopView';
+import { SOCKET_BY_ID, SOCKET_IDS_ALL, type SocketDropSource, type SocketPiece } from '../gear600/catalog';
+import { SOCKET_COINS, resolveSocketRarities, rollSocketDrop, socketOffers, type SocketOffer } from '../gear600/drops';
+import { clothColors, setTransmog, shownPiece, unlockLook, visibleGear, withTryOn } from '../gear600/wardrobe';
+import { DECK_SCOPE } from '../gear600/deckLayout';
+import type { WardrobeHost } from '../gear600/wardrobeView';
+import { RARITY_INFO } from '../crew/crewData';
 import { CharacterAssets } from '../entities/character/assets';
 import { Character } from '../entities/character/character';
 import { setHeroAnisotropy } from '../entities/character/heroFace';
-import { Vector3, type ShaderMaterial } from 'three';
-import { assetPool } from './assetStreamingPool';
+import { Vector3, type ShaderMaterial, type Texture } from 'three';
+import { assetPool, isMobile } from './assetStreamingPool';
 import { vfxMeshesReady } from '../graphics/vfxMeshes';
 import { SkyProbe } from '../render/ibl';
 import { enterStudio, holdStudio, leaveStudio } from '../render/studioLook';
@@ -94,6 +104,14 @@ import type { CharacterEditor, EditorGearHost, EditorResult } from '../ui/editor
 import { editorStageShift, heroFixedLook, styleIdOf, underwearLook } from '../ui/editorLooks';
 
 /** Block C2: der Charakter-Editor (Code, Theme-Bausteine, Editor-Daten) ist ein eigener Teil des Builds und lädt erst beim Öffnen */
+/** 6.0: Achterdeck der Editor-Bühne aufbauen, sobald es geladen ist (`still` = die Bühne steht noch) */
+async function dressEditorStage(stage: EditorStage, mirror: boolean, upload: (t: Texture) => void, still: () => boolean, gone: () => boolean) {
+  try {
+    const m = await import('../world/deckSet'), kit = await m.loadDeckKit(isMobile(), upload);
+    if (still()) stage.dress(m.DeckSet, kit, mirror); else if (gone()) assetPool.leaveScope(DECK_SCOPE);
+  } catch (e) { console.warn('Editor-Bühne nicht geladen', e); }
+}
+function undressEditorStage(stage: EditorStage | null) { stage?.undress(); assetPool.leaveScope(DECK_SCOPE); }
 type EditorModule = typeof import('../ui/editor');
 let editorModule: EditorModule | null = null;
 let editorLoading: Promise<EditorModule> | null = null;
@@ -104,6 +122,9 @@ import { Hud, type SeaView } from '../ui/hud';
 import { SectorBanner } from '../ui/sectorBanner';
 import { EdgeWarning } from '../ui/edgeWarning';
 import { Menus } from '../ui/menus';
+import { PortraitStudio } from '../graphics/portraitStudio';
+import { facePic, lookFace, portraits } from '../ui/portraitRenderer';
+import { faceMemo, memoWho, shrinkFace } from '../ui/faceMemo';
 import { TouchControls } from '../ui/touchControls';
 import { EditorStage } from '../world/editorStage';
 import { SeaWorld, WAR_REGISTRY, type SeaMode } from '../world/seaWorld';
@@ -114,14 +135,19 @@ import { formatClock } from '../world/timeOfDay';
 import { Input } from './input/input';
 import { GameLoop } from './loop';
 import { SaveManager } from './save/saveManager';
-import { createSave, type SaveData } from './save/types';
+import { createSave, type GearState, type SaveData } from './save/types';
 import { DialogOverlay } from '../ui/dialogOverlay';
 import { InventoryScreen, type InvItem, type InventoryHost } from '../ui/inventory';
 import { addItem, armorEq, bagConsumables, computeStats, ensureGear, headEq, itemCount, takeItem, weaponEq, wornGear, type StatSheet } from './inventory';
 import { ARMOR, ARMOR_LOOK, BAR_SLOTS, CONSUMABLE_BY_ID, CONSUMABLES, GEAR, GEAR_BY_ID, GEAR_SLOTS, GLOBAL_ITEM_CD, HEADS, HEAD_BY_ID, HEAD_ICON, PROVIANT, REST_PRICE, SHRINE_PRICE, TRINKET_ICON, WEAPON_LINES, WEAPONS, type GearSlot, type SlotId } from '../data/items';
 import { NpcMarkers, type NpcMark } from '../ui/npcMarkers';
 import { QuestLog } from '../ui/questLog';
-import { DialogSession } from '../story/dialog';
+import { DialogSession, type DialogNpc } from '../story/dialog';
+import { MasterAdmin } from './masterAdmin';
+import { EVENING, StoryCommand, type ChapterCard } from './storyCommand';
+import { headingWord } from '../story/storyGoals';
+import { ACTS, chapterLabel } from '../data/storyActs';
+import { HARBOR_MASTER_ID, OFFICER_ID } from '../data/storyScenes';
 import type { StyleId } from '../data/animations';
 import { SettingsStore } from './settings';
 import { StateMachine } from './state';
@@ -132,8 +158,9 @@ import { BANK_PRELOAD, MENU_PRELOAD } from '../audio/AudioSampleBank';
 import { MOCAP_SFX_PRELOAD } from '../data/mocap496b';
 import { EDGE_WALL } from '../data/world';
 import { QuestSystem, stepText } from '../story/questSystem';
-import { TOWN_NPCS, VILLAGE_NPC_BY_ID, VILLAGE_NPCS, type QuestDef, type TownNpcDef } from '../data/quests';
+import { TOWN_NPCS, VILLAGE_NPCS, type QuestDef, type TownNpcDef } from '../data/quests';
 import { BERNSTEINSEE, REGIONS, regionAt, sectorLabel, type IslandDef, type RegionDef } from '../data/regions';
+import { SEA_REGION_DEFS, seaRegionAt } from '../data/seaRegions';
 import { IDLE_MUSIC, type MusicContext } from '../audio/musicDirector';
 import type { MusicSector } from '../data/musicTracks';
 import { FACTIONS, FACTION_IDS, STANCE_LABEL, STANDING_EVENTS, borderDistance, clampStanding, marineStance, sectorAt, type FactionId, type PowerId } from '../data/factions';
@@ -143,12 +170,19 @@ import { REP, applyOutcome, battleOutcome, blueprintDiscount, emptyReputation, h
 import type { BattleMark, BattleResult, EnemyShip } from '../naval/naval';
 import { ENEMIES, type EnemyKind } from '../data/combat';
 import { createRaidContext } from '../raid/raidSession';
-import { newRaidInstanceId, type RaidEnd, type RaidView } from '../raid/raidDirector';
-import { RAID_SHARE_TTL, parseRaidShare, raidInstanceOf, raidShareFits, raidShareRef } from '../raid/raidShare';
+import { type RaidEnd, type RaidView } from '../raid/raidDirector';
+import { RAID_SHARE_TTL, parseRaidShare, plotOf, raidInstanceOf, raidShareFits, raidShareRef, siegePlot, siegeSeed } from '../raid/raidShare';
 import { ESCORT_MAX, MARINE_RAID_PENALTY, MERCENARY_ESCORT_PRICE, mercenarySlots, raidAccess } from '../raid/raidRules';
 import { RaidPanel } from '../ui/raidPanel';
 import { OccupationBanner } from '../ui/occupationBanner';
 import { OccupationSystem } from './occupationSystem';
+import { RaidCommand } from './raidCommand';
+import { raidTribute, siegeScene } from './raidView';
+import { approachView, kaiserChart, outpostChart, siegeChart, siegePlanSource, type ApproachView } from '../raid/raidChart';
+import { RAID_BY_ID } from '../raid/raidCatalog';
+import { toneOf } from '../ui/map/chartData';
+import { styleOfDef } from '../world/islandBlueprint';
+import { clampWaypoint } from '../ui/map/waypoint';
 import { emptyUnlocks } from '../raid/occupation';
 import { SHARD_NAME } from '../data/crafting';
 import { TIER_DEFS, groupBonusRarities, playerCannonDmg, tierOfRank, type Tier } from '../data/balanceConfig';
@@ -156,9 +190,12 @@ import { UPGRADE_RECIPE, WEAPON_RECIPE, craftCheck, paySeals, payRecipe, payWeap
 import type { PersonalLoot } from '../raid/raidLoot';
 import { mintEntityId, type EntityId } from '../sim/entityId';
 import { PerfWatchdog } from '../render/watchdog';
-import { drawMiniMap, mapPalette, type MapMarkers, type MapOpts, type Poi, type WorldMapData } from '../ui/minimap';
-import { Compass, type CompassPoi } from '../ui/compass';
-import { WorldMapScreen } from '../ui/worldMap';
+import { drawMiniMap, type MapOpts } from '../ui/minimap';
+import { mapPalette, type MapMarkers, type Poi, type PoiKind, type WorldMapData } from '../ui/map/mapMarks';
+import { MapDesk } from '../ui/map/mapDesk';
+import { MapScreen } from '../ui/map/mapScreen';
+import type { IslandPreview } from '../ui/map/mapService';
+import { Compass } from '../ui/compass';
 import { ART_ACTIONS, GEIST_ACTIONS, HELM_GEIST_ACTIONS, PAD_CHORD_LABEL, artOnKey, type ActionId } from '../data/actions';
 import { FleetCommand } from '../fleet/fleetCommand';
 import { emptyArmada } from '../fleet/fleetRules';
@@ -171,10 +208,9 @@ import { CAT_LABEL, EQUIP_BY_ID, GEAR_CATS, catOf, type GearCat } from '../data/
 import { endgameEarned, GEAR_SET_BY_ID } from '../data/gear';
 import { clearOld, ensureLoot, grantLoot, lootDef, rollGearByTier, rollLootGear, setLine, wearLoot, wornLoot } from './gearBag';
 import { ACHIEVEMENTS } from '../data/achievements';
-import { ABYSS_LAIR } from '../naval/seaBoss';
 import { needsRepair, REPAIR_MATERIALS, shipTooltip, type ShipSimState } from '../naval/shipSim';
 import { fmtDist, fmtInt } from './format';
-import { DIRECTOR, HUNT, RESCUE, SMUGGLER, SUPPLY, WEATHER_CELL_DEFS, WORLD_BOSSES } from '../data/seaEvents';
+import { AFTERMATH, BLOCKADE_RUN, CONVOY, DIRECTOR, GHOST, HUNT, JAEGER, RESCUE, SMUGGLER, STORM_RESCUE, SUPPLY, WEATHER_CELL_DEFS, WORLD_BOSSES, WRECK } from '../data/seaEvents';
 import type { RescueChoice, WorldEvent } from '../world/worldEventDirector';
 import type { EncounterView } from '../ui/menus';
 import { chartLevel, chartOnLoad, chartToSave, chartsSurroundings } from '../world/mapDiscovery';
@@ -182,26 +218,28 @@ import { MEGA_BY_ID, rollMegaLoot, type MegaId } from '../data/megaIslands';
 import { KAISER_SPEC_BY_ID, isKaiserId, type KaiserId } from '../data/kaiserIslands';
 import { rollKaiserLoot } from '../data/kaiserBattle';
 import { travelQuote, type TravelQuote } from '../world/fastTravel';
-import { convoyLoot, deliverConvoy } from '../world/tradeConvoys';
+import { convoyLoot, convoyPurse, deliverConvoy, unitsLeft } from '../world/tradeConvoys';
 import { rollWorldBossLoot } from '../naval/worldBosses';
 import { compassWord } from '../naval/battleRules';
-import { CAMPAIGNS, COMMANDER_BY_ID, OPEN_HORIZON, flagshipName } from '../data/campaigns';
+import { CAMPAIGNS, OPEN_HORIZON, flagshipName } from '../data/campaigns';
 import { PLEDGE_STANDING, TEAM_IDS, TEAM_PITCH, councilCards, newAllegiance, pledge, type AllegianceSave } from '../data/allegiance';
 import { WAR_QUEST, WAR_QUEST_LABEL, WarQuestDirector, cleanWarQuests, newWarQuestState, type WarQuest, type WarQuestEvent, type WarQuestKind, type WarQuestReward } from '../story/warQuests';
 import { RadioBanner } from '../ui/radioBanner';
+import { TitleGhost } from '../ui/titleGhost';
+import { TITLE_FIGHT_VOL, TitleAmbience } from '../audio/titleAmbience';
+import type { TitleDirector } from '../world/titleDirector';
 import type { SeaEventNews } from '../world/worldEventsLive';
-import type { PoiKind } from '../ui/minimap';
 import { wrapAngle } from './mathUtil';
 import type { RepairMaterial } from '../sim/intents';
 import { QUESTS, QUEST_BY_ID, retireQuests } from '../data/quests';
-import { hostileLegends, LEGEND_BY_ID, rankRows } from '../data/legends';
+import { hostileLegends, legendBerth, LEGEND_BY_ID, rankRows } from '../data/legends';
 import { clamp01 } from './mathUtil';
 import {
-  applyXp, ascend, captainFx, claimMilestone, defenseFx, emptyTalents, formFloor, freePoints, grantBonus, kaiserWinAscended,
+  applyXp, ascend, ascensionRevealed, ascensionRows, captainFx, chooseUltimate, claimMilestone, cosmicTotal, defenseFx, emptyTalents, formFloor, freeCosmic, freePoints, learn, learnBlock, grantBonus, kaiserWinAscended,
   poolTotal, syncKaiser, techSpentOf, xpNeedAt, type TalentSave, type TalentWorld,
 } from './talentRules';
 import { buildTalentCombat, talentKey } from '../combat/talentCombat';
-import { MILESTONE_BY_ID, TALENT, COSMIC_SOURCES } from '../data/talentTrees';
+import { MILESTONE_BY_ID, NODE_BY_ID, TALENT, COSMIC_SOURCES, TREE_BY_ID } from '../data/talentTrees';
 import type { TradeTalent } from './economyEngine';
 import { Ship } from '../entities/ship/ship';
 import { CrewCommand } from '../crew/crewCommand';
@@ -260,6 +298,19 @@ export class Game {
   readonly crewCmd: CrewCommand;
   /** 5.0b: die Armada (Flottenschiffe, Begleiter 4 − N, Hafenmeister, Kartentisch, Expeditionen) – EINE Datenquelle `SaveData.armada` */
   readonly fleetCmd: FleetCommand;
+  /** 6.0: die Geschichte in drei Akten: Folgen der Antworten, Geschenke, Kartenziele */
+  readonly story: StoryCommand;
+  /** 6.0: Testknöpfe des Master-Admins (Himmel, Startbildschirm, Groß-Raid, Geschichte) */
+  readonly master: MasterAdmin;
+  /** 6.0: Story-Tafeln neuer Kapitel, die auf ruhiges Spiel warten (nach Gespräch, Sieg, Fenster) */
+  private readonly chapterCards: ChapterCard[] = [];
+  /** 6.0: stilles Kapitel, dessen Name nach dem Gespräch als Plakette erscheint */
+  private quietChapter: QuestDef | null = null;
+  /** 6.0: Raids und Überfälle – Beute, Wahl nach dem Sieg, Kajüten-Kasse, Raid-Planer */
+  readonly raidCmd: RaidCommand;
+  /** Letzte Belagerung (Bilanz und Beute für „Festung erobert!“) und Wartezeit, bis das Bild aufgeht */
+  private lastSiege: { end: RaidEnd; loot: PersonalLoot | null } | null = null;
+  private choiceT = 2.2;
   /** Admin: 8-Spieler-Verdrängungs-Simulator (zusätzliche Spieler an Bord, 0 = aus) */
   crewSimPlayers = 0;
   /** 5.0a: Befehlsrad (G auf See halten) */
@@ -314,6 +365,11 @@ export class Game {
   private uiRoot: HTMLElement;
   /** Schwarzblende zwischen den Einstellungen des Titelbilds (liegt unter den Menüs, über der 3D-Welt) */
   private titleFade!: HTMLElement;
+  /** 6.0: Überblendung der Kinoszenen (`ui/titleGhost.ts`) und ihr leiser Szenenklang */
+  private titleGhost!: TitleGhost;
+  private readonly titleAmb = new TitleAmbience();
+  /** Bildnisse dürfen schon im Startbildschirm entstehen (zweite Vorwärm-Stufe durch) */
+  private menuReady = false;
   private fadeShown = -1;
   /** 4.7A: Anzeige des Gewitter-Prologs und der Einführung (Titelkarte, Untertitel, Banner, Schwarzblende, Überspringen, Lehrtafel) */
   private prologueUi!: PrologueOverlay;
@@ -384,14 +440,19 @@ export class Game {
   private raidView: RaidView | null = null;
   /** Spielerkennung in Raid-Gruppen (im Mehrspielerbetrieb ersetzt sie die des Servers) */
   private localPlayerId: EntityId = mintEntityId('foot');
-  private worldMap: WorldMapScreen | null = null;
-  private shapeById: Map<string, import('../ui/minimap').ShapeLike> | null = null;
+  /** 6.0: Kartentisch (Taste M) und das Pult, das ihn, Minikarte, Kompass und Wegpunkt mit der Welt verbindet */
+  private worldMap: MapScreen | null = null;
+  private desk!: MapDesk;
   /** Laufende Stärkungen (Güter), Abklingzeiten je Gut und die gemeinsame Pause der Leiste (Sekunden, nicht gespeichert) */
   private buffs: { id: string; t: number }[] = [];
   private itemCd = new Map<string, number>();
   private globalCd = 0;
   private dialogSession: DialogSession | null = null;
-  private dialogNpc: TownNpcDef | null = null;
+  private dialogNpc: DialogNpc | null = null;
+  /** 6.0: wohin das Ende eines Gesprächs führt, das aus einem Fenster kam (Hafenmenü, Tresen, Kartentisch) */
+  private dialogAfter: (() => void) | null = null;
+  /** 6.0: Auftragsstände zu Beginn des Gesprächs (Kennung → Schritt) */
+  private readonly dialogGoals = new Map<string, number>();
   private markPos = new Map<string, Vector3>();
   private quests: QuestSystem | null = null;
   /** Im laufenden Gespräch abgeschlossene Aufträge (für die Abschlusstexte) */
@@ -450,9 +511,7 @@ export class Game {
     this.world.warmHook = (o) => this.renderer.warmObject(o);
     // 4.7D: der Pre-Warm-Ladescreen des Prologs wartet, bis alle Programme seiner Bühnen bereitstehen
     this.world.warmAsyncHook = (o) => this.renderer.warmObjectAsync(o);
-    this.world.texHook = { ready: (t) => this.renderer.textureReady(t), upload: (t) => this.renderer.uploadTexture(t) };
-    // Streaming (4.3B): Shader einer neu gebauten Insel parallel vorübersetzen, der Tausch wartet darauf
-    this.world.warmIsland = (o) => this.renderer.warmObjectAsync(o);
+    this.world.texHook = { ready: (t) => this.renderer.textureReady(t), upload: (t) => this.renderer.uploadTexture(t), uniforms: (m) => (this.renderer.gl.properties.get(m) as { uniforms?: Record<string, { value: unknown }> }).uniforms };
     // Spiegelungen (IBL): der Himmel wird regelmäßig als vorgefilterte Umgebungskarte aufgenommen
     this.skyProbe = new SkyProbe(this.renderer.gl, this.world.env.sky.dome.material as ShaderMaterial);
     this.renderer.onQualityChange((c) => this.world.applyQuality(c));
@@ -468,10 +527,12 @@ export class Game {
     this.hud = new Hud(uiRoot);
     this.damageHud = new DamageHud(this.hud.regions.tl);
     this.touch = new TouchControls(uiRoot, this.input);
+    this.touch.onSeat = () => this.hud?.relayout();
     this.touch.setLayout(SEA_TOUCH);
     this.titleFade = document.createElement('div');
     this.titleFade.className = 'title-fade';
     uiRoot.appendChild(this.titleFade);
+    this.titleGhost = new TitleGhost(uiRoot);
     this.prologueUi = new PrologueOverlay(uiRoot, canvas);
     this.prologueUi.onSkip = (all) => this.skipIntroClicked(all);
     this.menus = new Menus(uiRoot, this);
@@ -480,8 +541,18 @@ export class Game {
     // Zonen des HUD: oben Mitte stapeln sich Kompass, Sektor, Besatzungsbanner und Boss-Leiste (in dieser Reihenfolge angelegt)
     const zone = this.hud.regions;
     this.compass = new Compass(zone.tc);
+    const deskWorld = () => this.world;
+    this.desk = new MapDesk({
+      foreignPlan: (id) => this.siegePlan(id),
+      get world() { return deskWorld(); },
+      save: () => this.save, quests: () => this.quests, pois: () => this.mapPois(),
+      target: () => this.questTarget() ?? this.warTarget(), targetName: () => (this.raidView?.goal ? this.raidView.goal.title : this.questTarget() ? this.story.goalName() ?? this.quests?.tracked()?.q.title : this.warTarget() ? 'Kriegsauftrag' : undefined),
+      raidInfo: () => this.raidCmd.info(), party: () => this.partyMapMarks(), toast: (t) => { this.hud.toast(t, 3); audio.play('map'); }, persist: () => { this.persist(); },
+    }, uiRoot);
     this.targetFrame = new TargetFrame(zone.tc);
     this.sectorBanner = new SectorBanner(zone.tc);
+    // 6.0: neues Gewässer als Film-Titel in der Bildmitte; der Streifen oben bleibt dem Musiktitel
+    this.sectorBanner.onEnter = (s) => showPlaque(s.name.replace(/^Sektor /, '').split(' · ')[0], s.epithet);
     this.edgeWarning = new EdgeWarning(zone.tc);
     this.occBanner = new OccupationBanner(zone.tc);
     this.warBanner = new WarBanner(zone.tc);
@@ -489,6 +560,7 @@ export class Game {
     this.radio = new RadioBanner(zone.tc);
     this.radio.onOpen = () => this.openQuestLog('krieg');
     this.overlay = new CombatOverlay(uiRoot, zone.tc);
+    this.overlay.blocks = () => this.hud.blocks();
     this.overlay.setVisible(false);
     // 4.6B: Impact-Frames und Mini-Zwischensequenz (Vollbild über dem 3D-Bild, unter dem HUD)
     this.impactOverlay = new AnimeImpactOverlay(uiRoot, canvas);
@@ -515,7 +587,8 @@ export class Game {
     });
     this.chatUi.setVisible(false);
     // 4.8B: Beutewürfel (rechts unter Karte und Auftrag, endet über den unteren Leisten; am Handy einklappbar)
-    this.lootUi = new LootRollWindow(zone.tr, (id, choice) => this.mmo?.roll(id, choice), (it) => this.describeLoot(it), () => [zone.bc, zone.br, zone.bl, document.querySelector<HTMLElement>('div.touch') ?? zone.br]);
+    this.lootUi = new LootRollWindow(zone.tr, (id, choice) => this.mmo?.roll(id, choice), (it) => this.describeLoot(it), () => this.hud.obstacles('.loot-rolls, .hud-notice, .nt-plaque'));
+    this.hud.onLayout = () => { this.lootUi.fit(); this.chatUi.refit(); };
     this.playerMenuUi = new PlayerMenuUi(uiRoot);
     this.inspectUi = new InspectPanel(uiRoot);
     // Rechtsklick auf die Spielwelt (ohne Ziehen: Ziehen mit gedrückter rechter Taste dreht die Kamera) und auf das Zielfenster
@@ -540,11 +613,59 @@ export class Game {
       toast: (t, secs) => this.hud.toast(t, secs),
       banner: (t, sub) => this.overlay.showBanner(t, sub),
       fame: (n) => this.grantXp(0, n),
-      provisions: (n) => { if (this.save) addItem(this.save.gear, 'proviant', n); },
       persist: () => this.persist(),
       cue: (k) => { audio.play(k); if (k === 'horn') audio.director?.sting('alarm'); },
       tributeK: () => 1 + this.capFx().tribute,
     });
+    this.raidCmd = new RaidCommand({
+      save: () => this.save, world: this.world, occupation: this.occupation,
+      boarding: () => this.capFx().boarding,
+      party: () => this.raidParty(),
+      friendly: (f) => f === this.teamId() || !!this.world.naval?.allyPowers.has(f) || isPeaceful(this.save?.progress.standing?.[f] ?? 0),
+      xp: (n) => this.grantXp(n, Math.round(n * 0.08)),
+      wood: (n) => (this.save ? n - (applySalvage(this.eco(), [{ good: 'hartholz', units: n }], this.save.ship.tier).taken[0]?.units ?? 0) : n),
+      gear: (r, src) => this.grantSocketGear(r, src, -1),
+      toast: (t, d) => this.hud.toast(t, d ?? 3),
+      persistNow: () => this.persistNow(),
+      showOutpost: (p) => {
+        audio.play('win'); audio.director?.sting('conquest');
+        this.after(() => { if (this.state.is('play')) { this.state.set('pause'); this.menus.showOutpost(p, () => this.resume()); } else this.hud.toast(`${p.entry.name} ist genommen: +${fmtInt(p.spoils.gold)} Gold.`, 4); }, 1400);
+      },
+    });
+    this.world.raidHooks = this.raidCmd.hooks();
+    // 6.0: die Geschichte in drei Akten
+    this.story = new StoryCommand({
+      save: () => this.save, quests: () => this.quests, world: this.world,
+      open: () => !!this.save && !isPrivate(this.save.progress.instance ?? legacyInstance()) && !this.world.raid,
+      raidInfo: () => this.raidCmd.info(),
+      giveSocket: (id) => { const p = SOCKET_BY_ID[id]; if (p) this.giveSockets([p], -1); },
+      xp: (n, fame) => this.grantXp(n, fame),
+      standing: (id, d) => this.shiftStanding(id, d),
+      fleetChanged: () => { this.syncFleet(); this.persist(); },
+      event: (e, only) => this.questEvent(e, only),
+      startNext: (q) => this.startAutoChapters(q),
+      rewardText: (q) => this.rewardText(q),
+      war: (kind) => {
+        if (kind === 'flagship') return this.nearestFlagship();
+        const q = kind === 'war' ? this.trackedWarQuest() ?? this.nearestWarQuest(null) : this.nearestWarQuest(['invasion', 'gegenangriff']);
+        return q ? { x: q.x, z: q.z } : null;
+      },
+      persist: () => this.persist(),
+    });
+    // 6.0: Testknöpfe des Master-Admins
+    this.master = new MasterAdmin({
+      save: () => this.save, world: this.world, quests: () => this.quests,
+      busy: () => (!this.save ? 'Kein Spielstand.' : this.world.prologueRunning ? 'Im Vorspiel führt die Geschichte Regie.'
+        : isPrivate(this.save.progress.instance ?? legacyInstance()) ? 'Erst nach der Einführung in Ankerglück.' : this.world.isBoarding ? 'Erst das Entern beenden.' : ''),
+      beginRaid: (def) => this.beginRaid(def, 0),
+      play: () => { this.menus.hide(); this.resume(); },
+      goal: () => this.story.goal(), storyState: () => this.story.state(),
+      storyMoved: () => { const late = this.story.loaded(); this.startAutoChapters(); this.refreshDigs(); return late; },
+      title: (i) => { this.quitToMenu(); this.playTitleScene(i); },
+      persist: () => this.persist(),
+    });
+    this.world.storyWaits = (who) => this.story.waiting(who);
+    this.world.onStoryTalk = (who) => this.talkStory(who);
     this.world.onMessage = (m) => this.hud.toast(m);
     this.world.onModeChange = (m) => this.onModeChange(m);
     this.world.onFleetLost = (id) => this.fleetCmd.onLost(id);
@@ -556,6 +677,12 @@ export class Game {
     this.world.onBattleStart = (m, where) => this.battleStarted(m, where);
     this.world.onBattleEnd = (r) => this.battleEnded(r);
     this.world.onSeaNews = (n) => this.seaNews(n);
+    // 6.0: „Die Leuchtende See“ – Titel-Plakette und Bordbuch-Zeile
+    this.world.onBiolum = (n) => {
+      if (!this.state.is('play')) return;
+      if (n.kind === 'start') { showPlaque(n.name, n.sub, { dur: 5, force: n.forced }); this.hud.toast('Das Meer beginnt zu leuchten. Jede Welle, jeder Schlag des Ruders zieht Licht hinter sich her.', 6); }
+      else this.hud.toast('Das Leuchten im Wasser verlischt.', 4);
+    };
     this.world.onHuntAmbush = (ev, hunters) => {
       audio.play('horn');
       this.overlay.showBanner('Hinterhalt!', `${hunters} Schatzjäger auf ${ev.islandName} – vertreibe sie, dann birg die Truhe`);
@@ -578,6 +705,7 @@ export class Game {
         else if (e.power !== 'marine') this.shiftStanding(e.power, REP.sinkOutside);
       }
       if (!e.companion) { this.salvageShip(e, false); this.crewCmd.victory(); this.crewLoot(e.level, e.role === 'legende' || !!e.legendId); }
+      if (e.ghost && !e.companion) this.questEvent({ type: 'ghost' });
       if (e.legendId) { this.defeatLegend(e.legendId, false); return; }
       if (e.ghost && Math.random() < 0.4) this.dropTrinket('selten', 0.15);
       // Seegefechte sind seltener geworden – dafür zählt jedes einzelne mehr
@@ -601,6 +729,7 @@ export class Game {
       // ein geenterter Kopfgeldjäger zählt wie ein versenkter: das Kopfgeld sinkt
       if (e.hunter && e.power) this.payBountyDown(e.power, 120);
       this.questEvent({ type: 'board' });
+      if (e.ghost && !e.companion) this.questEvent({ type: 'ghost' });
       // 5.0a-3: Prise und Enterkampf sammelt der Bericht der Kaper-Übersicht „Schiff geentert!“ (statt einzelner Meldungen)
       if (!e.companion) {
         const rep = emptyBoardReport(e.name);
@@ -608,8 +737,10 @@ export class Game {
         if (sv) { splitGoods(sv.taken.map((d) => ({ good: d.good, name: GOOD_BY_ID[d.good].n, units: d.units })), rep); rep.lostUnits = sv.lost; }
         this.crewCmd.victory();
         const tr = this.crewLoot(e.level, e.role === 'legende' || !!e.legendId, true);
-        if (tr) rep.trinkets.push({ name: tr.name, rarity: tr.rarity });
+        if (tr) rep.trinkets.push({ name: tr.name, rarity: tr.rarity, slot: tr.slot });
         this.boardPrize(e, rep);
+        // 6.0: Socket-Ausrüstung aus der Kapitänskajüte (Legenden und Kriegsschiffe öfter als Händler)
+        this.socketDrop('entern', 4200, e.role === 'legende' || !!e.legendId ? 4 : e.role === 'haendler' ? 0.6 : 1);
         this.openBoarding(rep, 1400);
       }
       // Legenden: genau ein Sieg (früher zählte Entern zusätzlich als „versenkt“ – und damit als Revanche)
@@ -631,7 +762,7 @@ export class Game {
       if (list.includes(id)) return;
       s.progress.flags.disc = [...list, id];
       const def = this.world.islandDefs.find((i) => i.id === id);
-      if (def && this.state.is('play')) this.hud.toast(`Insel entdeckt: ${def.name}`, 2.5);
+      if (def && this.state.is('play')) showPlaque(def.name, 'Neue Insel entdeckt');
     };
     this.world.onSeaBossDown = () => {
       if (!this.save) return;
@@ -688,6 +819,7 @@ export class Game {
     this.world.ammoLockText = (id) => { const v = this.ammoView(id); return v.gate || `${AMMO[id].n} ist noch nicht freigeschaltet: beim Munitionsmeister in der Werft (${v.price} Gold).`; };
     this.hud.onAmmo = (id) => this.world.selectAmmo(id);
     this.hud.onFleetOrder = (o) => this.setFleetStance(o);
+    this.hud.onFleetFormation = () => this.wheelPick('f:formation');
     this.crewCmd = new CrewCommand({
       roster: () => this.save?.roster ?? null,
       tier: () => this.save?.ship.tier ?? 0,
@@ -728,10 +860,12 @@ export class Game {
       wallNow: () => Date.now(),
       dormant: () => !this.save || isPrivate(this.save.progress.instance ?? legacyInstance()),
       renewAll: () => this.crewCmd.renewAll(),
+      // 6.0: Tiefsee-Beute – die Expedition würfelt nur die Güten, das Stück kommt aus der gemeinsamen Drop-Tabelle
+      grantGear: (rarities) => this.grantSocketGear(rarities, 'tiefsee', -1),
       toast: (t, d) => this.hud.toast(t, d ?? 3),
       persist: () => this.persist(),
     });
-    this.world.crewSalvoK = () => this.crewCmd.salvoK();
+    this.world.crewSalvoK = () => this.crewCmd.salvoK() * this.story.cannonK;
     this.world.crewArchetype = () => { const sl = this.save?.player.cls?.slots[0]; return (sl?.spec && SPEC_ARCHETYPE[sl.spec]) || (sl ? CLASS_ARCHETYPE[sl.base] : null) || 'inferno'; };
     this.world.crewLevel = () => this.save?.player.level ?? 1;
     this.hud.onCrewOpen = () => this.openCrewTable('stab');
@@ -740,6 +874,8 @@ export class Game {
     this.crewWheel.onPick = (o) => { this.crewWheel.close(); this.world.camFreeze = false; this.wheelHold = 0; this.wheelPick(o); };
     // 5.0a: [E] am Kartentisch der Kajüte – die Kamera beugt sich über den Tisch, dann öffnet er sich
     this.world.onCrewTable = () => this.openCrewTable('stab', true);
+    // 6.0: [E] am Spiegel der Kajüte – Kleiderschrank und Aussehen
+    this.world.onMirror = () => this.openMirror();
     // 5.0b: [E] am Tresen des Hafenmeisters (die Kamera richtet sich erst auf den Stand)
     this.world.onHarborMaster = () => this.openHarborMaster('buy');
     this.hud.onPause = () => this.pause();
@@ -758,6 +894,7 @@ export class Game {
       this.hud.setVisible(next === 'play');
       // 4.6G.2: im Charakter-Editor keine Welt-, Handels- oder Ereignismeldungen über der Bühne
       this.hud.setQuiet(next === 'editor');
+      this.hud.holdInMenus = next !== 'menu' && next !== 'editor';
       this.overlay.setVisible(next === 'play' || next === 'pause');
       this.updateTouchVisibility();
       if (next !== 'play') this.input.releaseAll();
@@ -822,13 +959,23 @@ export class Game {
       preload.step('prepare', 1);
       // Shader vorkompilieren, damit Gegner, Treffer und Fähigkeiten beim ersten Mal nicht ruckeln
       preload.setPhase('Effekte werden vorbereitet …');
-      await this.world.warmup(this.renderer.gl, () => this.render(1, 1 / 60), (k) => preload.step('shaders', k), (on) => loading.setBlocking(on), () => this.renderer.precompile(this.world.scene, this.world.camera));
+      await this.world.warmup(this.renderer.gl, () => this.render(1, 1 / 60), (k) => preload.step('shaders', k), (on) => loading.setBlocking(on), (only) => this.renderer.precompile(this.world.scene, this.world.camera, only), () => {
+        // zweimal: das erste Bild stellt die Kamera, das zweite die Detailstufen danach (Nah-Modell des Schiffs)
+        this.renderer.mute = true;
+        try { this.render(1, 1 / 60); this.render(1, 1 / 60); } finally { this.renderer.mute = false; }
+      });
     } catch (e) {
       console.error(e);
       this.hud.toast('Figuren konnten nicht geladen werden – prüfe die Verbindung.', 5);
     }
+    // Streaming (4.3B): Shader einer neu gebauten Insel parallel vorübersetzen, der Tausch wartet darauf. Erst ab hier (6.0): die Inseln des Starts
+    // übersetzten sonst schon beim Aufbau Programme, die das Startbild gar nicht zeigt (Wildgras)
+    this.world.warmIsland = (o) => this.renderer.warmObjectAsync(o);
+    // 6.0 – Kaltstart: was das Startbild nicht zeigt, übersetzt die Grafikkarte ab jetzt neben dem Menü (Auftrag, solange noch alle Inseln stehen)
+    const rest = this.world.warmupRest(() => this.renderer.precompile(this.world.scene, this.world.camera)).catch((e) => { console.error(e); });
     // Alle Inseln standen bis hierher ganz da (damit alle Shader übersetzt sind): jetzt streamt der WorldStreamer, nur die Inseln in der Nähe behalten ihre Netze
     this.world.settleStreaming();
+    this.world.holdFigures(true);
     // Die Spielschleife erst jetzt starten: hinter dem deckenden Ladebildschirm kostete jedes Bild nur Zeit
     this.loop.start();
     await loading.finish();
@@ -844,17 +991,50 @@ export class Game {
     // Menü schon bedienbar ist (früher stand dafür der Ladebildschirm rund 4 s länger). Ein Spielstart wartet darauf (`awaitWarm`).
     // 4.9.5: Figuren-Dateien (Animationen, Waffen, Körper, Starter-Kleidung) erst jetzt; die Vorwärm-Stufe braucht sie (angezogene Figuren)
     const chars = this.assets ? this.assets.load().catch((e) => { console.error(e); this.hud.toast('Figuren konnten nicht geladen werden – prüfe die Verbindung.', 5); }) : Promise.resolve();
-    this.warmExtras = chars.then(() => this.world.warmupExtras(this.renderer.gl, () => this.renderer.precompile(this.world.scene, this.world.camera))).catch((e) => { console.error(e); });
+    this.warmExtras = chars.then(() => this.world.warmupExtras(this.renderer.gl, () => this.renderer.precompile(this.world.scene, this.world.camera))).catch((e) => { console.error(e); }).then(() => rest);
     // 4.9.8a: im Hauptmenü nur die Oberflächen-Klicks – Insel-, Wetter- und Kampfklang erst nach „Welt betreten“ (`worldAudio`)
+    void this.warmExtras.then(() => this.world.holdFigures(false));
     void this.warmExtras?.then(() => audio.bank.prefetch(MENU_PRELOAD));
     // 4.9.5b, Block B: Meshy-Waffen der Figuren (Spielfigur, Editor, Mitspieler) laden erst ab hier auf Abruf
     void this.warmExtras?.then(() => armHeroWeapons());
     // 4.94A: prozedurale 2K-Geländekarten (nur „Kino Ultra“) erst nach Hauptmenü UND Vorwärmen – im Hintergrund, 0 Bytes Download
     void this.warmExtras?.then(() => this.world.armTerrain2k());
-    // 4.9.7a: Kino-Effekt-Netze, Raid-Boss-Modelle und der Hafen-Umbau von Ankerglück (47 MB) laden NICHT mehr hinter dem Hauptmenü – erst
-    // der Welt-Ladebildschirm nach „Welt betreten“ bzw. „Segel setzen“ (`enterWorld` → `awaitWarm`): Menü, Seitenwahl, Charakterwahl und Editor
-    // bleiben frei von Hafen-Bytes und ruckelfrei
+    // 6.0: danach die Kulissen der übrigen Kinoszenen, eine nach der anderen; der Spielstart findet sie fertig vor
+    void this.warmExtras?.then(() => this.prepareTitleScenes());
+    // 4.9.7a: Kino-Effekt-Netze und Raid-Boss-Modelle laden erst im Welt-Ladebildschirm nach „Welt betreten“ bzw. „Segel setzen“
+    // (`enterWorld` → `awaitWarm`)
   }
+
+  /**
+   * 6.0: Kulissen der Kinoszenen im Hintergrund des Startbildschirms bauen (`world/titleStage.ts`: Delfine, Crew, Schiffe, Ankerglück, Festungsinsel).
+   * Szene 1 läuft längst; jede weitere kommt in den Reigen, sobald ihre Kulissen stehen. Ankerglück und das Insel-Kit braucht der Spielstart ohnehin.
+   */
+  private prepareTitleScenes() {
+    this.menuReady = true;
+    this.world.title.onStrike = (d) => this.titleAmb.thunder(d);
+    this.world.titleStage.arm();
+  }
+
+  /** 6.0: Szene des Startbildschirms zeigen (0 … 6; Szenen-Wechsler, Admin). Sie beginnt, sobald ihre Kulissen stehen. false = nicht im Startbildschirm */
+  playTitleScene(index: number): boolean { return this.state.is('menu') && this.world.title.choose(index); }
+  /** Szenen des Startbildschirms wieder von selbst wechseln lassen */
+  resumeTitleScenes() { this.world.title.resume(); }
+  /** 6.0: das eben entwickelte Gesicht des eigenen Kapitäns klein merken („Weiter“ im Hauptmenü zeigt es beim nächsten Start sofort) */
+  private rememberFace(key: string, c: HTMLCanvasElement) {
+    const m = /^(me|stand:(\d+))#(\w+)$/.exec(key), slot = !m ? null : m[2] ? Number(m[2]) : this.slotPlaying;
+    if (!m || slot === null) return;
+    const name = m[2] && this.slotPlaying !== slot ? this.saves.load(slot).data?.player.name : this.save?.player.name;
+    if (!name || faceMemo.has(memoWho(slot, name), m[3])) return;
+    const url = shrinkFace(c);
+    if (url) faceMemo.put(memoWho(slot, name), m[3], url);
+  }
+
+  /** Fortsetzen-Vorschau: der Kapitän des Stands mit angelegter Ausrüstung, sein Schiff, der letzte Ort und die Spielzeit */
+  continuePreview(d: SaveData): { look: CharacterLook; ship: string; place: string; time: string } {
+    return { look: this.displayLook(d), ship: SHIP_CLASSES[d.ship.tier]?.n ?? SHIP_CLASSES[0].n, place: this.placeName(d.world.boat), time: formatPlayTime(d.meta.playTime) };
+  }
+  /** Regie des Startbildschirms (Szenen-Wechsler) */
+  get titleShow(): TitleDirector { return this.world.title; }
 
   /** 4.9.5: Körper, Kleidung, Animationen und Waffen sind da – wartende Figuren anziehen und ihre Waffen gegen die Modelle tauschen */
   private heroAssetsArrived() {
@@ -863,6 +1043,10 @@ export class Game {
 
   /** Läuft die zweite Vorwärm-Stufe noch? (null = fertig) */
   private warmExtras: Promise<void> | null = null;
+  /** 6.0: Atelier der gerenderten Bildnisse (`ui/portraitRenderer.ts`) */
+  private atelier: PortraitStudio | null = null;
+  /** Stand des Aussehens, zu dem das Gesicht im HUD-Medaillon gehört */
+  private faceV = -1;
 
   /**
    * Vor dem Spielstart (hinter dem Welt-Ladebildschirm): zweite Vorwärm-Stufe, dann Kino-Effekte und Raid-Bosse, dann der Hafen-Umbau von
@@ -870,6 +1054,7 @@ export class Game {
    */
   private async awaitWarm(step: (s: WorldLoadStep) => void = () => {}) {
     const p = this.warmExtras;
+    this.world.titleStage.rush();
     step('warm');
     if (p) {
       await p;
@@ -944,7 +1129,8 @@ export class Game {
       // Flottenbefehle auf See (6 / 7 / Z seit 4.9, Gamepad R3 + Kreuz): nur mit mindestens einem aktiven Begleitschiff
       // 5.0a: die alte Begleitflotte ruht bis Etappe 5.0b (Tasten 6/7/Z ohne Wirkung); 5.0a-2: Stationen F1 – F5 Mann für Mann auf See und an Deck
       this.crewKeyT += dt;
-      if (this.save && this.world.crewPresent()) this.crewKeyStep(); else this.crewKeys.reset();
+      if (this.save && this.world.crewPresent()) this.crewKeyStep(); else { this.crewKeys.reset(); if (this.save) this.raidKeyStep(); }
+      this.stepChoice(dt);
       this.tickItems(dt);
       this.legendT -= dt;
       if (this.legendT <= 0) { this.legendT = 1; this.updateLegends(); this.checkAchievements(); }
@@ -964,6 +1150,8 @@ export class Game {
       this.occT -= dt;
       if (this.occT <= 0) { this.occT = 0.4; this.refreshOccBanner(); this.warBanner.update(this.warHudView()); this.checkBlockadeDelivery(); }
       this.autosaveTimer += dt;
+      // Ausgefallene oder geheilte Offiziere eines Raids stehen bald im Spielstand (gesammelt, nicht bei jedem Treffer)
+      if (this.raidCmd.dirty) { this.raidCmd.dirty = false; this.autosaveTimer = Math.max(this.autosaveTimer, AUTOSAVE_SECONDS - 4); }
       if (this.autosaveTimer >= AUTOSAVE_SECONDS) this.persist();
     } else if (this.state.is('editor') && this.arenaOn) {
       // 4.91: Klassen-Vorschau in der Welt – die Welt läuft (Figur, Schiffe, Kampf, Effekte), gespeichert wird nichts
@@ -983,11 +1171,12 @@ export class Game {
     if (this.qualitySwitching) return;
     this.updateAudio(frameDt);
     this.prologueUi.update(frameDt);
-    // Titelbild: Blende der Regie (nur im Menü; in allen anderen Zuständen sofort klar, auch im Editor)
     const inMenu = this.state.is('menu', 'boot');
+    // 6.0: die eingefrorene Ebene der Szenen-Überblendung gehört nur dem Startbildschirm
+    if (!inMenu && this.titleGhost.busy) this.titleGhost.clear();
     {
-      // 4.9.8c-5: im Spiel dieselbe Schicht als Schwarzblende der Überfahrt im Beiboot
-      const fade = Math.round((inMenu ? this.world.title.fade : this.state.is('play') ? this.world.tenderFade : 0) * 200) / 200;
+      // 4.9.8c-5: Schwarzblende der Überfahrt im Beiboot
+      const fade = Math.round((this.state.is('play') ? this.world.tenderFade : 0) * 200) / 200;
       if (fade !== this.fadeShown) { this.fadeShown = fade; this.titleFade.style.opacity = String(fade); this.titleFade.hidden = fade === 0; }
     }
     // 4.6G: Welt-Meldungen (Ereignisse, Krieg) nicht über die Studio-Bühne legen – Klasse nur beim Wechsel setzen
@@ -1001,6 +1190,8 @@ export class Game {
     }
     // 4.9.7a: die Seitenwahl ist reines DOM/SVG und deckt das ganze Bild – darunter wird nichts gezeichnet
     if (this.sideSelect) { this.compass.setVisible(false); return; }
+    // 6.0: ebenso die offene Karte (der Wetter-, Wellen- und Figurenstand bleibt bis zum Schließen stehen)
+    if (this.worldMap) { this.compass.setVisible(false); this.desk.frame(frameDt, false, this.world.camera); return; }
     if (this.state.is('editor') && this.stage) {
       holdStudio(this.renderer.gl);
       // Kompassleiste gehört zum Spiel: im Editor und in den Fenstern (Inventar, Fähigkeiten) nicht darüber zeigen
@@ -1015,10 +1206,11 @@ export class Game {
       // 4.9.5b: Seitenverhältnis aus der echten Canvas-Größe (die Bühnen verschieben den Ausschnitt jetzt ohne es zu verbiegen)
       const vw = this.renderer.viewWidth(), vh = this.renderer.viewHeight();
       const portrait = vh > vw || vw < 700;
-      const sk = this.stage instanceof SkillStage;
       // Block C2: der Charakter-Editor liegt in einem zentrierten Rahmen (ui/uiTheme.ts) – die Figur steht in dessen freier Fläche
-      if (this.editor) { const fs = editorStageShift(vw, vh); this.stage.frame(vw / Math.max(1, vh), fs.portrait, fs.fraction); }
-      else this.stage.frame(vw / Math.max(1, vh), portrait, portrait ? (sk ? 0.64 : 0.48) : Math.min(sk ? 520 : 420, vw * (sk ? 0.52 : 0.44)) / vw);
+      if (this.editor) { const fs = editorStageShift(vw, vh); this.stage.frame(vw / Math.max(1, vh), fs.portrait, fs.fraction, this.editor.free); }
+      // 6.0: im Inventar steht sie zwischen den Ausrüstungsplätzen
+      else if (this.inventoryUi) this.stage.frame(vw / Math.max(1, vh), portrait, portrait ? 0.6 : Math.min(592, vw * 0.46) / vw, this.inventoryUi.free);
+      else this.stage.frame(vw / Math.max(1, vh), portrait, portrait ? 0.48 : Math.min(420, vw * 0.44) / vw);
       this.renderer.render(frameDt);
       return;
     }
@@ -1038,7 +1230,16 @@ export class Game {
       if (pts < 0.999 && !cine.active) this.loop.timeScale = Math.min(this.loop.timeScale, pts);
       this.world.prologuePaused = this.state.is('pause');
     }
-    const a = this.state.is('play', 'pause') ? alpha : 1;
+    // 6.0: im Gespräch steht die Fahrt still, der Seegang nicht: ohne Zwischenwert zittert kein Schiff unter der ruhigen Kamera
+    const a = this.state.is('play', 'pause') && !this.dialogNpc ? alpha : 1;
+    // 6.0: Bildnisse der Offiziere, Matrosen und Stadtleute – je Bild höchstens ein kleiner Schritt, nie in Gefecht, Kino oder Titelbild
+    if (inMenu ? this.menuReady : !this.warmExtras) {
+      this.atelier ??= this.assets ? new PortraitStudio({ gl: this.renderer.gl, scene: this.world.scene, camera: this.world.camera, assets: this.assets, probeOn: () => this.skyProbe.enabled }) : null;
+      portraits.attach(this.atelier);
+      portraits.onPrint ??= (f, c) => this.rememberFace(f.key, c);
+      // im Startbildschirm nur, solange keine Überblendung läuft (die Fortsetzen-Vorschau zeigt den eigenen Kapitän)
+      portraits.pump(cine.active || this.world.prologueRunning || (this.state.is('play') && this.world.threat > 0.12) || this.titleGhost.busy);
+    }
     this.world.render(a, frameDt, inMenu);
     // das eben neu berechnete Zeitmaß der Kino-Regie gilt schon für die nächsten Logikschritte; ihr Impact-Frame ersetzt den weißen Blitz
     if (cine.active) this.loop.timeScale = cine.timeScale;
@@ -1056,14 +1257,15 @@ export class Game {
       if (proCine !== this.proCineShown) { this.proCineShown = proCine; document.documentElement.classList.toggle('pro-cine', proCine); }
       this.prologueUi.setPlay(!inMenu && this.world.prologueRunning && !proCine);
     }
-    this.skyProbe.update(frameDt);
+    if (!this.renderer.mute) this.skyProbe.update(frameDt);
     {
       // Farbstimmung der Nachbearbeitung nach Tageszeit (Mondlicht-Blau nachts, Bernstein zur goldenen Stunde)
       const pal = this.world.env.palette;
       const dark = 1 - pal.sunVis;
       const nightK = clamp01((dark - 0.2) / 0.7);
       const lowSun = clamp01((0.5 - pal.sunDir.y) / 0.38);
-      this.renderer.setMood(nightK, pal.sunVis * lowSun);
+      // 6.0: am Tag füllt der Himmel die Schatten (nicht im Orkan, nicht unter der Regie und nicht im verdunkelten Ultimate)
+      this.renderer.setMood(nightK, pal.sunVis * lowSun, pal.sunVis * (1 - this.world.env.weather.p.fury) * (1 - this.world.env.grade.k) * (1 - this.world.darkK));
       // Belichtung je Tagesphase (Environment.exposureK, 4.4C)
       // Ultimates verdunkeln kurz das Bild (Blutmond-Finsternis, Gewitterwolke, Schwarzes Loch)
       // 4.6J: Akt-2-Bildregelung der Kino-Regie (Himmelsspalter, Sintflutdrache: weniger Überstrahlung, schärfere Konturen)
@@ -1075,17 +1277,27 @@ export class Game {
     Character.present(a);
     // Tiefenunschärfe: beim Erfassen eines Gegners auf ihn scharfstellen
     // 4.6I: in der Kino-Regie eines Ultimates liegt die Schärfe auf dem Motiv der Einstellung (Hand, Gefahr, Einschlag)
-    this.renderer.dofTarget = this.state.is('play') ? this.world.cineFocus ?? this.world.lockFocus : null;
-    this.renderer.dofSnap = this.state.is('play') && !!this.world.cineFocus;
+    // 6.0: im Gespräch liegt die Schärfe auf dem Gesicht der sprechenden Figur
+    const talk = this.dialogNpc && this.world.talk.framed ? this.world.talk : null;
+    this.renderer.dofTarget = this.state.is('play') ? this.world.cineFocus ?? this.world.lockFocus : talk ? talk.focus : null;
+    this.renderer.dofPortrait += ((talk ? 1 : 0) - this.renderer.dofPortrait) * (1 - Math.exp(-4 * frameDt));
+    this.renderer.dofSnap = (this.state.is('play') && !!this.world.cineFocus) || (!!talk && talk.sharp);
     // Waffenschweife nach dem Ausrichten aller Figuren abtasten (Echtzeit, bei jedem Bild glatt)
     Character.renderTrails(frameDt);
+    // 6.0: nach einem Szenenschnitt des Startbildschirms liegt die Schärfe sofort auf dem neuen Motiv
+    if (inMenu) this.renderer.dofSnap = this.world.title.time < 0.25;
     this.renderer.render(frameDt);
+    // 6.0: Szene zu Ende – das eben gezeichnete Bild bleibt als Ebene stehen, darunter beginnt die nächste (kein Schwarz, kein zweites Rendern)
+    this.titleGhost.drawn();
+    if (inMenu && this.world.title.cutDue) { this.titleGhost.grab(this.renderer.gl.domElement); this.world.title.cut(); }
     this.overlay.update(this.state.is('play') ? frameDt * this.loop.timeScale : 0, this.world.camera);
     this.updateNpcMarkers();
     // 4.9: Namensschilder der Gruppe (Lage aus `SeaWorld.partyMarks`, je gezeichnetem Bild)
     const pm = this.world.partyMarks;
     this.partyPlates.update(pm ? pm.views : NO_PARTY_VIEWS, pm && this.state.is('play') && !this.dialogUi.isOpen ? pm.count : 0, this.world.camera);
     this.updateCompass();
+    // 6.0: Karten in kleinen Häppchen vorbereiten, Weltmarke des eigenen Wegpunkts führen
+    this.desk.frame(frameDt, this.state.is('play') && !!this.save && !this.world.prologueRunning, this.world.camera);
     // 4.6J: Ziel-Fenster (nur im Spiel; während der Kino-Regie blendet das HUD ohnehin aus)
     this.targetFrame.update(this.state.is('play') ? this.world.targets.view : null);
     if (!this.state.is('play')) this.damageHud.update(null, false, frameDt);
@@ -1103,6 +1315,7 @@ export class Game {
         // Sektor-Einblendung beim Überqueren einer Grenze (Kurs, Wind und Fahrt stehen seit 4.9.7b-Polish in der Schiffstafel: `seaView`)
         const where = sectorLabel(this.world.playerPos.x, this.world.playerPos.z);
         this.sectorBanner.update(sailing && !this.world.raid ? where : null);
+        if (sailing && !this.world.raid) this.enterSea();
         this.edgeWarning.update(sailing && !this.world.raid ? this.world.edgeWarning : null);
         this.updateFleetHud(sailing);
         this.updateCrewHud();
@@ -1124,17 +1337,19 @@ export class Game {
       this.hud.setFps(s.showFps, `${this.loop.fps} fps · ${QUALITY_TIERS[this.renderer.tier].label}${this.renderer.budget ? ` · Spar ${this.renderer.budget}` : ''}${dyn < 0.999 ? ` · ${Math.round(dyn * 100)} %` : ''}`);
       const env = this.world.env;
       const cell = this.world.seaEvents?.playerCell;
-      const wLabel = cell?.cell && cell.k > 0.35 ? WEATHER_CELL_DEFS[cell.cell.kind].label : WEATHER[env.weather.target].label;
+      const wLabel = cell?.cell && cell.k > 0.35 ? WEATHER_CELL_DEFS[cell.cell.kind].label : env.biolum.event > 0.35 ? 'Leuchtende See' : env.weather.label;
       this.hud.setEnv(`${formatClock(env.time)} · ${env.timeName} · ${wLabel}`);
       // 4.9.8c-3: Arbeit an Lecks, Pumpe, Kiste und Eimer zeigt die Taste „Sprechen“ (E); Gamepad und Handy nutzen die Aktions-Taste
       const kb = this.input.getKeyBindings();
       const kCode = (this.world.contextKey === 'talk' ? kb.talk[0] : undefined) ?? kb.interact[0] ?? 'KeyR';
       const key = this.input.lastDevice === 'keyboard' ? this.input.keyLabel(kCode)
         : this.input.lastDevice === 'gamepad' ? 'X' : null;
-      this.hud.setContext(this.world.contextLabel, key);
+      // 6.0: Arbeit längsseits (Schatzwrack, Havarist) läuft von selbst; das Ankerzeichen trägt den Fortschrittsring
+      const work = this.world.contextKey === 'work' ? this.world.seaEvents?.work ?? null : null;
+      this.hud.setContext(this.world.contextLabel, work ? '⚓' : key);
       // 4.9.8c-3: Fortschrittsring der gehaltenen Arbeit und Kapitänstafel der Schadenskontrolle
       const dl = this.world.damageLive;
-      this.hud.setContextProgress(this.world.contextKey === 'talk' && dl.task !== 'none' ? dl.progress : null);
+      this.hud.setContextProgress(work ? work.p : this.world.contextKey === 'talk' && dl.task !== 'none' ? dl.progress : null);
       this.damageHud.update(dl.hudView(this.damageHud.scratch), !this.world.prologueRunning, frameDt);
       this.updateQuestHud(frameDt);
       {
@@ -1253,7 +1468,8 @@ export class Game {
       const coastal = Math.max(0, 1 - coast / 340);
       const calmDock = sailing && !!w.ship.moored;
       audio.setAmbience({
-        waves: w.mode === 'foot' ? 0.55 : 0.95, wind: 0.15 + wp.wind * 0.85, rain: wp.rain,
+        // 6.0: in der Flaute wird auch das Meer still (Seegang unter 1 dämpft das Rauschen)
+        waves: (w.mode === 'foot' ? 0.55 : 0.95) * (0.5 + 0.5 * Math.min(1, wp.waves)), wind: 0.06 + wp.wind * 0.94, rain: wp.rain,
         town: Math.max(0, 1 - dTown / 170),
         // 4.9.6b: Hafen-Atmosphäre (eigene Aufnahme) nah am Hafen voll, auf See ausgeblendet
         harbor: clamp01(1 - (dTown - 60) / 260),
@@ -1272,6 +1488,12 @@ export class Game {
       // 4.9.8a: Hauptmenü und Vorschau ohne Insel-, Wetter- oder Kampfklang (nur Menümusik und Oberflächen-Klicks)
       audio.setMood('menu');
       audio.setMusicContext(IDLE_MUSIC);
+    }
+    // 6.0: leiser Szenenklang des Startbildschirms (erst nach der ersten Eingabe); Kampfklänge der Bühne gedämpft
+    {
+      const t = w.title, on = this.state.is('menu') && t.active;
+      audio.stageK = on ? TITLE_FIGHT_VOL : 1;
+      this.titleAmb.update(dt, on ? t.shot.id : null);
     }
     audio.update(dt);
   }
@@ -1309,7 +1531,7 @@ export class Game {
   // ---------- Fortschritt ----------
 
   /** Alle Werte der Spielfigur aus Ausrüstung, Talisman und Stärkungen (Inventar zeigt sie, applyPower wendet sie an) */
-  playerStats(gearOverride?: Partial<import('./save/types').GearState>): StatSheet {
+  playerStats(gearOverride?: Partial<GearState>): StatSheet {
     const s = this.save!;
     const buff = { atk: 0, reduce: 0, crit: 0 };
     for (const b of this.buffs) {
@@ -1340,13 +1562,20 @@ export class Game {
     // einzeln angelegte Stücke: Schienen als zusätzliche Teile, Stiefel ersetzen das Schuhwerk
     // Beute-Ausrüstung: ersetzt auf ihrem Platz, was sonst getragen wird; Farben je Stück aus dem Spielstand
     const loot = wornLoot(g);
-    if (loot.length) { for (const d of loot) extra.push(d.id); if (g.dyes && Object.keys(g.dyes).length) look.dye = g.dyes; }
+    if (loot.length && g.dyes && Object.keys(g.dyes).length) look.dye = g.dyes;
+    // 6.0: Kleiderschrank – das gewählte Aussehen ersetzt je Platz das angelegte Stück (Werte bleiben beim angelegten)
+    extra.push(...visibleGear(g, loot.map((l) => l.id)));
     for (const d of wornGear(g)) {
       if (d.slot === 'feet') { look.shoes = 'stiefel'; if (d.shoesColor) look.shoesColor = d.shoesColor; } else if (d.equip) extra.push(d.equip);
     }
     // Anprobe: zusätzliche Stücke nur zur Anzeige (ersetzen auf ihrem Platz, ohne etwas anzulegen)
-    if (tryOn?.length) extra.push(...tryOn);
-    if (extra.length) look.extra = extra;
+    const shown = tryOn?.length ? withTryOn(extra, tryOn) : extra;
+    if (shown.length) look.extra = shown;
+    // 6.0 Schicht 1: Rumpf-, Umhang- und Bein-Ausrüstung kleidet das Grund-Outfit in ihre Farben (eigene Farben des Editors gehen vor)
+    const cloth = clothColors(look, shown, g.dyes, al ? [al.outfitColor ?? '#7A5230', al.coatColor ?? '#C9A24A'] : null);
+    delete look.clothA; delete look.clothB;
+    if (cloth.clothA) look.clothA = cloth.clothA;
+    if (cloth.clothB) look.clothB = cloth.clothB;
     return look;
   }
 
@@ -1559,6 +1788,79 @@ export class Game {
     gold();
   }
 
+  // ---------- 6.0: Socket-Ausrüstung (eine Drop-Tabelle: gear600/drops.ts) ----------
+
+  /** Wurf aus einer Beutequelle (höchstens ein neues Stück je Ereignis), Meldung nach `delay` ms; null = nichts gefallen */
+  socketDrop(src: SocketDropSource, delay = 2600, chanceK = 1): SocketPiece | null {
+    const s = this.save;
+    if (!s) return null;
+    ensureLoot(s.gear);
+    const p = rollSocketDrop(src, s.gear.loot!, Math.random, chanceK);
+    if (p) this.giveSockets([p], delay);
+    return p;
+  }
+
+  /** Fertige Güten einer Beute (Überfälle, Tiefsee-Expeditionen) als Stücke gutschreiben; ist eine Güte vollständig, gibt es Gold. Liefert die Namen. */
+  grantSocketGear(rarities: readonly string[], src: SocketDropSource, delay = 2600): string[] {
+    const s = this.save;
+    if (!s || !rarities.length) return [];
+    ensureLoot(s.gear);
+    const r = resolveSocketRarities(src, rarities, s.gear.loot!, Math.random);
+    s.player.gold += r.gold;
+    this.giveSockets(r.pieces, delay);
+    return [...r.pieces.map((p) => p.n), ...(r.gold ? [`${fmtInt(r.gold)} Gold`] : [])];
+  }
+
+  /** Stücke in den Beutel (angelegt, wenn der Platz frei oder das Stück besser ist), Aussehen für immer frei; `delay` < 0 = ohne Meldung */
+  private giveSockets(list: readonly SocketPiece[], delay: number) {
+    const s = this.save;
+    if (!s || !list.length) return;
+    for (const p of list) { const d = EQUIP_BY_ID[p.id]; if (d) grantLoot(s.gear, d); }
+    this.world.updatePlayer(this.displayLook(), this.activeStyle());
+    this.applyPower();
+    this.persist();
+    if (delay < 0) return;
+    list.forEach((p, i) => this.after(() => {
+      audio.play('treasure');
+      showPlaque(p.n, `${RARITY_INFO[p.rarity].label} · ${GEAR_SET_BY_ID[p.set]?.n ?? ''}`, { dur: 4.5, force: true });
+    }, delay + i * 900));
+  }
+
+  /** Auslage des Kaper-Münzen-Kontors: drei Stücke je See-Tag, nur noch nicht gefundene */
+  socketOffers(): SocketOffer[] {
+    const s = this.save;
+    return s ? socketOffers(Math.floor(s.meta.playTime / 1200), s.gear.loot ?? []) : [];
+  }
+
+  /** Stück im Kontor gegen Kaper-Münzen kaufen; leerer Text = gekauft */
+  buySocket(id: string): string {
+    const s = this.save, o = this.socketOffers().find((x) => x.piece.id === id);
+    if (!s?.roster || !o) return 'Dieses Stück liegt heute nicht aus.';
+    if (s.roster.coins < o.coins) return 'Zu wenig Kaper-Münzen.';
+    s.roster.coins -= SOCKET_COINS[o.piece.rarity];
+    this.giveSockets([o.piece], -1);
+    this.persistNow();
+    return '';
+  }
+
+  /** Admin: alle 18 Socket-Teile samt Sets in den Beutel und den Kleiderschrank (angelegt bleibt, was angelegt ist) */
+  adminAllSockets(): number {
+    const s = this.save;
+    if (!s) return 0;
+    ensureLoot(s.gear);
+    let n = 0;
+    for (const id of SOCKET_IDS_ALL) { if (!s.gear.loot!.includes(id)) { s.gear.loot!.push(id); n++; } unlockLook(s.gear, id); }
+    this.persistNow();
+    return n;
+  }
+
+  /** Kleiderschrank gilt für alle Kapitäne dieses Rechners: Aussehen, das irgendein Spielstand gefunden hat */
+  private sharedLooks(): string[] {
+    const all = new Set<string>();
+    for (const x of this.saves.list()) for (const id of [...(x.data?.gear.wardrobe ?? []), ...(x.data?.gear.loot ?? [])]) if (SOCKET_BY_ID[id]) all.add(id);
+    return SOCKET_IDS_ALL.filter((id) => all.has(id));
+  }
+
   /** Rüstungsteil als Beute: genau in der Seltenheit der Säule; leer ausgehen gibt es nur, wenn alles dieser Seltenheit schon gefunden ist */
   private dropGear(rarity: Rarity): boolean {
     const s = this.save;
@@ -1609,8 +1911,11 @@ export class Game {
     if (s && nav) {
       const night = this.world.env.time < 5 || this.world.env.time > 21;
       const ghosts = nav.enemies.filter((e) => e.ghost && e.ship.alive).length;
-      if (!night && ghosts) nav.clearGhosts();
-      else if (night && this.region.id === 'nebel' && this.world.mode === 'sail' && ghosts < 2 && Math.random() < 0.03) {
+      // 6.0: das Geisterschiff der Geschichte wartet im Nebel zu jeder Tageszeit, genau eines
+      const story = this.story.wantsGhost;
+      if (!night && ghosts && !story) nav.clearGhosts();
+      else if (story ? !ghosts && this.region.id === 'nebel' && this.world.mode === 'sail' && Math.random() < 0.2
+        : night && this.region.id === 'nebel' && this.world.mode === 'sail' && ghosts < 2 && Math.random() < 0.03) {
         if (nav.spawnGhost(this.world.playerPos.x, this.world.playerPos.z, Math.max(5, s.player.level))) {
           audio.play('roar', 0.5);
           this.overlay.showBanner('Ein Geisterschiff!', 'Aus dem Nebel gleitet ein Schiff ohne Crew …');
@@ -1633,8 +1938,8 @@ export class Game {
       if (nav.enemies.some((e) => e.legendId === l.id)) continue;
       const home = this.world.islandDefs.find((i) => i.id === l.home);
       if (!home || Math.hypot(home.x - pos.x, home.z - pos.z) > home.r + 260) continue;
-      const a = Math.atan2(pos.z - home.z, pos.x - home.x) + (Math.random() - 0.5);
-      const e = nav.spawnLegend(l, home.x + Math.cos(a) * (home.r + 70), home.z + Math.sin(a) * (home.r + 70), revenge ? 4 : 0);
+      const hull = SHIP_CLASSES[Math.min(l.tier, SHIP_CLASSES.length - 1)], at = legendBerth(home, pos, hull.L, (x, z) => nav.freeWater(x, z, hull.W, 12), Math.random);
+      const e = at && nav.spawnLegend(l, at.x, at.z, revenge ? 4 : 0);
       if (!e) continue;
       this.legendCd.set(l.id, t + 600);
       this.legendCd.set('*', t + 180);
@@ -1702,8 +2007,14 @@ export class Game {
   /** Platz des laufenden Spiels (null = Hauptmenü) */
   get slotPlaying(): number | null { return this.save ? this.slot : null; }
 
-  private questEvent(e: Parameters<QuestSystem['event']>[0]) {
-    if (this.quests?.event(e)) { this.refreshDigs(); this.persist(); }
+  private questEvent(e: Parameters<QuestSystem['event']>[0], only?: (quest: string) => boolean) {
+    if (this.quests?.event(e, only)) { this.refreshDigs(); this.persist(); }
+  }
+
+  /** Lohn eines Auftrags in Worten (Gespräch, Auftragsbuch) */
+  rewardText(q: QuestDef): string {
+    const r = q.reward;
+    return [`${fmtInt(r.gold)} Gold`, `${fmtInt(r.xp)} EP`, `${fmtInt(r.fame)} Ruhm`, r.sp ? `${r.sp} Talentpunkt${r.sp > 1 ? 'e' : ''}` : '', r.letters ? `${r.letters} Kaperbrief${r.letters > 1 ? 'e' : ''}` : ''].filter(Boolean).join(' · ');
   }
 
   private onQuestDone(q: QuestDef) {
@@ -1711,24 +2022,28 @@ export class Game {
     if (!s) return;
     s.player.gold += q.reward.gold;
     if (q.reward.sp) this.grantTalentBonus(q.reward.sp);
+    if (q.reward.letters && s.roster) s.roster.letters += q.reward.letters;
     if (this.justDone) this.justDone.push(q);
-    else this.hud.toast(`Auftrag erfüllt: ${q.title}`, 3.5);
+    else if (!this.dialogSession) this.hud.toast(`Auftrag erfüllt: ${q.title}`, 3.5);
     // Hauptgeschichte: nächstes Kapitel startet von selbst
     this.after(() => this.startAutoChapters(q), 3200);
     if (q.id === 'k5') this.after(() => this.storyAwakening(), 2400);
-    if (q.id === 'k7') { s.progress.flags.krone = true; this.after(() => this.ending(), 3500); }
+    // 6.0: das Ende der drei Akte ist die Entscheidung über die Krone (Gespräch mit Gerstenkorn)
+    // Der Abspann wartet, bis Gerstenkorn ausgeredet hat (stepChapterCards); der Merker übersteht auch ein Beenden mitten im Gespräch
+    if (q.id === 'a3_epilog') s.progress.flags.abspann = true;
     // 4.7E: letztes Kapitel der Hauptkampagne – kein Abspann, sondern der offene Horizont
     if (q.campaign === 7) this.after(() => this.openHorizon(), 3600);
     audio.play('questDone');
-    this.overlay.showBanner(q.main ? 'Kapitel abgeschlossen!' : 'Auftrag erfüllt!', q.title);
+    // im Gespräch steht der Abschluss schon unter dem Text
+    if (!this.dialogSession) this.overlay.showBanner(q.main ? 'Kapitel abgeschlossen!' : 'Auftrag erfüllt!', q.title);
     this.grantXp(q.reward.xp, q.reward.fame);
   }
 
   /** Kapitel, die nach einem Auftrag (oder beim Laden) von selbst beginnen */
-  private startAutoChapters(after?: QuestDef) {
+  private startAutoChapters(after?: QuestDef): QuestDef[] {
     const s = this.save;
-    const qs = this.quests;
-    if (!s || !qs) return;
+    const qs = this.quests, out: QuestDef[] = [];
+    if (!s || !qs) return out;
     // 4.9: entfallene Aufträge (alte Schaluppen-Startquest bei Ilse) räumen; Stände ohne Team bekommen den Rat der Gesandten direkt,
     // sobald sie in der geteilten Welt sind (auch Stände vor 4.7A ohne Einführung)
     if (!after) {
@@ -1741,14 +2056,32 @@ export class Game {
       if (n.team && n.team !== this.teamId()) continue;
       if (!s.progress.done.includes(n.after) || qs.isActive(n.id) || qs.isDone(n.id)) continue;
       qs.accept(n.id);
+      out.push(n);
+      // 6.0: ein neues Kapitel der drei Akte rückt an die erste Stelle; stille Kapitel (Gespräch führt direkt weiter) zeigen nur ihren Namen
+      if (n.act) qs.setTracked(null);
       this.refreshDigs();
       this.persist();
-      if (this.state.is('play')) {
-        audio.play('horn');
-        this.state.set('pause');
-        this.menus.showStory(n.title, qs.introOf(n), () => this.resume());
-      }
+      if (!n.quiet) this.chapterCards.push(this.story.card(n, qs.introOf(n), after && !this.dialogSession ? after : undefined));
+      else this.quietChapter = n;
     }
+    this.stepChapterCards();
+    return out;
+  }
+
+  /** 6.0: wartende Story-Tafel zeigen, sobald das Spiel ruhig läuft (0,5-s-Takt und nach Gesprächen) */
+  private stepChapterCards(): boolean {
+    if (!this.save || !this.state.is('play') || this.world.prologueRunning || this.world.raid || this.world.threat > 0.2) return false;
+    if (this.save.progress.flags.abspann) { this.ending(); return true; }
+    if (this.quietChapter && !this.chapterCards.length) { const q = this.quietChapter; this.quietChapter = null; showPlaque(q.title, chapterLabel(q.id), { dur: 4.5, force: true }); }
+    if (!this.chapterCards.length) return false;
+    const c = this.chapterCards.shift()!;
+    audio.play('horn');
+    this.state.set('pause');
+    this.menus.showStory(c.title, c.text, () => {
+      this.resume();
+      if (c.act) { audio.director?.sting('conquest'); showPlaque(ACTS[c.act].title, `Akt ${ACTS[c.act].roman}`, { dur: 6, force: true }); }
+    }, c.kicker, c.art);
+    return true;
   }
 
   /** Faji-Erwachen als Story-Moment (Kapitel 5) */
@@ -1759,18 +2092,24 @@ export class Game {
     if (branch) this.checkAwakening(branch);
   }
 
-  /** Abspann nach Kapitel 7 */
+  /** Abspann nach der Entscheidung über die Krone (6.0); die Welt bleibt offen */
   private ending() {
     const s = this.save;
     if (!s) return;
+    delete s.progress.flags.abspann;
     audio.play('win');
-    this.hud.setPlayer(s.player.name, `${FACTION_LABELS[s.player.faction]} · ${rankName(s.player.faction, s.player.fame)} · Stufe ${s.player.level} · 👑`);
-    const text = s.player.faction === 'pirat'
-      ? `Die Meere flüstern deinen Namen: ${s.player.name}, Trägerin oder Träger der Sturmkrone. Kein Admiral, keine Legende kann dir noch Befehle geben. Ankerglück feiert drei Tage lang – Pippo hat schon zwölf Lieder über dich geschrieben. Doch am Horizont ziehen neue Stürme auf … und mit der Krone kannst du sie rufen. Die See gehört dir. Segle, wohin du willst.`
-      : `Die Admiralität verneigt sich vor dir, ${s.player.name}. Mit der Sturmkrone in sicheren Händen kehrt Frieden in die fünf Meere ein – zumindest fast. Die letzten Piratenlegenden haben geschworen, sie dir abzunehmen. Sollen sie kommen. Die Flotte folgt deinem Signal. Die See ist frei. Segle, wohin du willst.`;
-    this.state.set('pause');
-    this.menus.showStory('Die Sturmkrone gehört dir', text, () => { this.resume(); this.overlay.showBanner('Ende der Hauptgeschichte', 'Die Welt bleibt offen: Legenden, Revanchen, Schätze und Aufträge warten.'); });
+    this.showPlayer();
+    const c = this.story.ending(), done = () => { this.resume(); this.overlay.showBanner('Ende der Hauptgeschichte', 'Die Welt bleibt offen: Legenden, Revanchen, Schätze und Aufträge warten.'); };
+    if (this.state.is('play')) this.state.set('pause');
+    this.menus.showStory(c.title, c.text, done, c.kicker, c.art);
     this.persist();
+  }
+
+  /** Name, Rang und Stufe im HUD (6.0: mit dem Titel aus der Entscheidung über die Krone) */
+  private showPlayer(rank?: string, level?: number) {
+    const p = this.save?.player;
+    if (!p) return;
+    this.hud.setPlayer(p.name, [this.story.title() || FACTION_LABELS[p.faction], rank ?? rankName(p.faction, p.fame), `Stufe ${level ?? p.level}`].join(' · '));
   }
 
   /** Grabstellen: Schatz-Aufträge und gefundene Schatzkarten */
@@ -1782,25 +2121,49 @@ export class Game {
   /** Gespräch zu Fuß: Anime-Dialogfenster mit Schreibmaschinentext und Antworten */
   private talkTo(npc: TownNpcDef) {
     const qs = this.quests;
-    const save = this.save;
-    if (!qs || !save || !this.state.is('play')) return;
+    if (!qs || !this.save || !this.state.is('play')) return;
     this.justDone = [];
     // Stadtbewohner: wer hier spricht, ist in Ankerglück angekommen; Dorfbewohner melden nur das Gespräch
     if (TOWN_NPCS.some((n) => n.id === npc.id)) this.questEvent({ type: 'enter', island: 'ankerglueck' });
-    this.questEvent({ type: 'talk', npc: npc.id });
-    const done = this.justDone;
+    this.openDialog(npc, { look: this.world.talkLook(npc.id) });
+  }
+
+  /** 6.0: Hafenmeister oder Offizier an Deck haben etwas zu sagen (Schritt der Geschichte); `after` = danach (Tresen-Fenster, Kartentisch) */
+  private talkStory(who: string, after?: () => void) {
+    const p = this.story.person(who);
+    if (!p || !this.quests || !this.save) { after?.(); return; }
+    this.justDone = [];
+    this.openDialog(p.npc, { look: p.look, face: p.face, after });
+  }
+
+  /**
+   * Gespräch öffnen. Steht mit der Person eine Szene der Geschichte an, schließt erst ihr letzter Knoten den Auftragsschritt ab (Abbrechen geht
+   * jederzeit, die Szene beginnt dann neu); alle anderen Aufträge zählen das Ansprechen sofort.
+   */
+  private openDialog(npc: DialogNpc, o: { look?: CharacterLook | null; face?: string; after?: () => void } = {}) {
+    const qs = this.quests!, save = this.save!, scene = this.story.sceneFor(npc.id);
+    this.dialogGoals.clear();
+    for (const p of save.progress.quests) this.dialogGoals.set(p.id, p.step);
+    this.questEvent({ type: 'talk', npc: npc.id }, scene ? (id) => id !== scene.q.id : undefined);
+    const done = this.justDone ?? [];
     this.justDone = null;
-    this.state.set('pause');
+    if (!this.state.is('pause')) this.state.set('pause');
     this.dialogNpc = npc;
+    this.dialogAfter = o.after ?? null;
     this.dialogSession = new DialogSession({
-      npc, done,
+      npc, done, scene, facts: this.story.facts(npc.id === OFFICER_ID ? this.story.role() : undefined),
       offers: () => qs.available(npc.id),
       running: () => save.progress.quests.map((p) => QUEST_BY_ID[p.id]).filter((q) => q && q.giver === npc.id).map((q) => ({ q, step: qs.step(q.id)?.text ?? '' })),
       introOf: (q) => qs.introOf(q),
-      rewardText: (q) => [`${q.reward.gold} Gold`, `${q.reward.xp} EP`, `${q.reward.fame} Ruhm`, q.reward.sp ? `${q.reward.sp} Talentpunkt${q.reward.sp > 1 ? 'e' : ''}` : ''].filter(Boolean).join(' · '),
+      rewardText: (q) => this.rewardText(q),
       accept: (id) => this.acceptQuest(id),
     });
-    this.dialogUi.show(this.dialogSession.start(), (id) => this.dialogChoose(id), () => this.endDialog());
+    const talk = this.world.talk;
+    this.dialogUi.show(this.dialogSession.start(), (id) => this.dialogChoose(id), () => this.endDialog(), {
+      id: o.face ?? npc.id, look: o.look,
+      self: { name: save.player.name, title: 'Kapitän', look: this.displayLook() },
+      stage: { line: (c, sec) => talk.line(c, sec), hush: () => talk.hush(), answers: (m, turn) => talk.answers(m, turn) },
+    });
   }
 
   private dialogChoose(id: string) {
@@ -1812,11 +2175,15 @@ export class Game {
       this.dialogUi.hide();
       this.menus.dialogExit = () => this.endDialog();
       // aus dem Laden zurück ins Gespräch
-      this.menus.openShop(npc, () => { this.menus.hide(); this.dialogUi.show(s.menu(), (c) => this.dialogChoose(c), () => this.endDialog()); });
+      const back = () => { this.menus.hide(); this.dialogUi.show(s.menu(), (c) => this.dialogChoose(c), () => this.endDialog()); };
+      const town = TOWN_NPCS.find((n) => n.id === npc.id);
+      if (r.table) this.menus.showTavern(back);
+      else if (town?.shop === 'tavern') this.menus.showDialog(town);
+      else if (town) this.menus.openShop(town, back);
+      else back();
       return;
     }
     this.dialogUi.set(r.view);
-    this.world.talkPulse();
   }
 
   private endDialog() {
@@ -1825,9 +2192,35 @@ export class Game {
     this.dialogSession = null;
     this.dialogNpc = null;
     this.menus.hide();
+    const after = this.dialogAfter;
+    this.dialogAfter = null;
     // 4.7E: der Bürgermeister hat in den Ratssaal geführt – der Rat der Gesandten tagt
-    if (this.takeCouncilDue()) { this.openCouncil(); return; }
+    if (this.takeCouncilDue()) { this.openCouncil(after ?? undefined); return; }
+    this.followGoal();
+    if (after) { after(); return; }
     this.resume();
+    this.stepChapterCards();
+  }
+
+  /**
+   * 6.0: Ein Gespräch hat einen Auftrag gebracht oder weitergeführt: genau der wird verfolgt, sein Ziel steht damit von selbst auf Insel- und
+   * Weltkarte, Minikarte und Kompass. Ein eigener Wegpunkt des Spielers ist ein getrenntes Feld und bleibt unberührt.
+   */
+  private followGoal() {
+    const s = this.save, qs = this.quests;
+    if (!s || !qs) return;
+    const moved = s.progress.quests.filter((p) => this.dialogGoals.get(p.id) !== p.step);
+    this.dialogGoals.clear();
+    if (!moved.length) return;
+    const next = moved.find((p) => QUEST_BY_ID[p.id]?.act) ?? moved[moved.length - 1];
+    qs.setTracked(next.id);
+    this.persist();
+    const step = qs.step(next.id), g = this.story.goal(), pos = this.world.playerPos;
+    if (!step) return;
+    // der Name steht oft schon im Auftragstext („Sprich mit Hafenmeister Lotblei …“): dann nur Entfernung und Richtung
+    const named = g?.name && !step.text.includes(g.name.split(' ').pop()!) ? `${g.name}, ` : '';
+    const at = g ? `${named}${fmtDist(Math.hypot(g.x - pos.x, g.z - pos.z))} nach ${headingWord(g.x - pos.x, g.z - pos.z)}` : '';
+    this.after(() => { if (this.state.is('play')) this.hud.toast(`${stepText(step, next.count)}${at ? ` · ${at}` : ''}`, 5); }, 700);
   }
 
   // ---------- Inventar ----------
@@ -1836,6 +2229,7 @@ export class Game {
     this.inventoryUi?.dispose();
     this.inventoryUi = null;
     this.stage?.releaseKit();
+    undressEditorStage(this.stage);
     this.stage = null;
     this.useWorldView();
     this.renderer.resize();
@@ -1864,7 +2258,7 @@ export class Game {
       const out: InvItem[] = [];
       HEADS.forEach((h) => { if (g.heads!.includes(h.id)) out.push({ key: `head:${h.id}`, cat: 'head', name: h.n, icon: HEAD_ICON, color: rar(h.rarity), desc: h.d, stat: '', equipped: g.head === h.id }); });
       ARMOR.forEach((a, i) => { if (i <= g.armor) out.push({ key: `armor:${i}`, cat: 'armor', name: a.n, icon: a.icon, color: '#8AA0B8', desc: `Rüstungsstufe ${i + 1}`, stat: `+${a.hp} Leben`, equipped: armorEq(g) === i }); });
-      WEAPONS.forEach((w, i) => { if (i <= g.weapon) out.push({ key: `weapon:${i}`, cat: 'weapon', name: wl().names[i] ?? w.n, icon: wl().icon, color: w.col, desc: `Waffenstufe ${i + 1}`, stat: wl().stat(w, i), equipped: weaponEq(g) === i }); });
+      WEAPONS.forEach((w, i) => { if (i <= g.weapon) out.push({ key: `weapon:${i}`, art: `weapon:${s.player.style}:${i}`, cat: 'weapon', name: wl().names[i] ?? w.n, icon: wl().icon, color: w.col, desc: `Waffenstufe ${i + 1}`, stat: wl().stat(w, i), equipped: weaponEq(g) === i }); });
       GEAR.forEach((d) => { if (g.owned!.includes(d.id)) out.push({ key: `gear:${d.id}`, cat: d.slot, name: d.n, icon: d.icon, color: rar(d.rarity), desc: d.d, stat: '', equipped: g.worn![d.slot] === d.id }); });
       for (const id of g.loot ?? []) {
         const d = lootDef(id);
@@ -1912,8 +2306,10 @@ export class Game {
         const ov = key ? overrideFor(key) : null;
         return { cur, next: ov ? this.playerStats(ov) : null };
       },
-      bar: () => (g.bar ?? []).map((id) => { const d = id ? CONSUMABLE_BY_ID[id] : null; return d ? { name: d.n, icon: d.icon, color: d.color, count: itemCount(g, d.id) } : null; }),
+      bar: () => (g.bar ?? []).map((id) => { const d = id ? CONSUMABLE_BY_ID[id] : null; return d ? { id: d.id, name: d.n, icon: d.icon, color: d.color, count: itemCount(g, d.id) } : null; }),
       gold: () => s.player.gold,
+      turn: (dx, dy) => stage.rotate(dx, dy),
+      aura: (color) => stage.setAura(color),
       equip: (key) => {
         const [kind, id] = key.split(':');
         if (kind === 'head') { g.head = id; g.outfit!.head = null; }
@@ -1946,6 +2342,8 @@ export class Game {
       close: () => this.closeInventory(),
     };
     this.inventoryUi = new InventoryScreen(this.uiRoot, host);
+    // 6.0: dasselbe Achterdeck wie im Charakter-Editor (auf Abruf; die Figur steht schon, der Hafen blendet ein)
+    void dressEditorStage(stage, false, (t) => this.renderer.uploadTexture(t), () => this.stage === stage && this.state.is('editor'), () => !this.state.is('editor'));
   }
 
   /** Auftragsbuch (Taste L); 4.7E: mit Reiter „Krieg“ (Live-Einsätze des Teams) und der Hauptkampagne */
@@ -1960,12 +2358,12 @@ export class Game {
     };
     this.questLog = new QuestLog(this.uiRoot, {
       qs, progress: s.progress,
-      giverName: (id) => TOWN_NPCS.find((n) => n.id === id)?.name ?? VILLAGE_NPC_BY_ID[id]?.name ?? COMMANDER_BY_ID[id]?.name ?? id,
+      giverName: (id) => castName(id) || id,
       onTrack: (id) => { qs.setTracked(id); delete s.progress.flags.trackWar; this.persist(); this.hud.toast('Auftrag wird verfolgt.', 1.6); },
       onClose: close,
       tab,
       war: () => this.warQuestViews(),
-      onTrackWar: (id) => { s.progress.flags.trackedWar = id; s.progress.flags.trackWar = true; this.persist(); this.updateRadioTrack(); this.hud.toast('Live-Einsatz wird verfolgt – der Kompass zeigt hin.', 2); },
+      onTrackWar: (id) => { s.progress.flags.trackedWar = id; s.progress.flags.trackWar = true; this.persist(); this.updateRadioTrack(); this.hud.toast('Kriegseinsatz wird verfolgt – der Kompass zeigt hin.', 2); },
       campaign: this.campaignView(),
     });
   }
@@ -1986,6 +2384,13 @@ export class Game {
       p.copy(npc.char.holder.position).y += 2.5;
       return { id: d.id, name: d.name, pos: p, mark, near: i === 0 && dist < 3.2 };
     });
+    // Offizier an Deck, der etwas zu sagen hat (auch wenn er am Steuerrad steht und dort „Ans Steuer“ angeboten wird)
+    const of = this.world.officerNear() ? this.story.waiting(OFFICER_ID) : null, os = of && this.world.officerSpot(of.uid);
+    if (of && os) {
+      const p = this.markPos.get(OFFICER_ID) ?? new Vector3();
+      this.markPos.set(OFFICER_ID, p);
+      marks.push({ id: OFFICER_ID, name: of.name, pos: p.set(os.x, os.y + 2.5, os.z), mark: '?', near: true });
+    }
     this.markers.update(marks, this.world.camera, key);
   }
 
@@ -1995,6 +2400,8 @@ export class Game {
     this.justDone = [];
     // wer im Hafen mit den Leuten spricht, ist in Ankerglück angekommen
     this.questEvent({ type: 'enter', island: 'ankerglueck' });
+    // 6.0: steht eine Szene der Geschichte an, spielt sie auch hier (danach zurück ins Hafenmenü)
+    if (this.story.waits(npc.id)) { const back = this.menus.dialogExit; this.menus.hide(); this.openDialog(npc, { look: this.world.talkLook(npc.id), after: back }); return; }
     this.questEvent({ type: 'talk', npc: npc.id });
     const done = this.justDone;
     this.justDone = null;
@@ -2015,6 +2422,18 @@ export class Game {
     this.harborDef = def;
     this.chartFrom(def, 'Anlegen');
     this.afterDocking(def);
+    // 6.0: trotz der Sperre festgemacht: Lohn für den Durchbruch, einmal je Blockade
+    const run = this.world.seaEvents?.director.runBlockade(def.id);
+    if (run && this.save) {
+      const B = BLOCKADE_RUN, gold = Math.round(B.gold * run.dangerTier * this.goldMult(true));
+      this.save.player.gold += gold;
+      const u = (this.save.progress.unlocks ??= emptyUnlocks());
+      u.shards = Math.min(9999, u.shards + B.shards);
+      if (fid) { this.shiftStanding(fid, B.standing); this.addHonor(fid, B.honor); }
+      this.grantXp(B.xp + run.level * 14, B.fame);
+      this.overlay.showBanner('Blockadebrecher!', `${def.name} jubelt: +${fmtInt(gold)} Gold · ${B.shards} Relikt-Splitter · Ruhm +${B.fame}${fid ? ` · ${FACTIONS[fid].name} +${B.standing} Ansehen` : ''}`);
+      audio.play('win');
+    }
     if (this.world.seaEvents?.director.blockadeOf(def.id)) this.hud.toast(`Blockade vor ${def.name}: alle Handelspreise sind doppelt so hoch, die Schnellreise hierher ist gesperrt – bis jemand die Blockade bricht.`, 6);
     audio.play('bell');
     this.state.set('pause');
@@ -2068,10 +2487,10 @@ export class Game {
     const fid = def.factionId ?? 'marine';
     // 4.92: gemeinsame Belagerung – hat ein Gruppenmitglied eben dieselbe Festung belagert, dieselbe Instanz (gleicher Startwert, gleiche Festung,
     // dieselben Gegner über das geteilte Register); sonst eine neue, die in einer Gruppe gleich an alle geht
-    const offer = this.raidOffer && raidShareFits(def.id, this.raidOffer.defHash) && performance.now() / 1000 - this.raidOffer.t < RAID_SHARE_TTL ? this.raidOffer : null;
-    const fresh = newRaidInstanceId(def.id, s.meta.created + Math.floor(s.meta.playTime));
-    const seed = offer ? offer.seed : fresh.seed;
-    const raidInstanceId = offer ? raidInstanceOf(def.id, offer.seed) : fresh.raidInstanceId;
+    const offer = this.raidInvite(def.id);
+    // 6.0: der Grundriss steht vorher fest (Angriffskarte im Raid-Planer), nur der Versuch ist neu
+    const seed = offer ? offer.seed : siegeSeed(this.siegePlotOf(def), s.meta.created + s.meta.playTime);
+    const raidInstanceId = raidInstanceOf(def.id, seed);
     const ctx = createRaidContext({ raidInstanceId, factionId: fid, seed, leaderPlayerId: this.localPlayerId, escorts: b.own, mercenaries: m, flagshipId: this.world.ship.entityId });
     const party = (this.mmo?.partySize ?? 0) > 1;
     if (party || offer) ctx.shared = true;
@@ -2103,20 +2522,24 @@ export class Game {
       const r = info.reward;
       s.player.gold += r.gold;
       this.grantXp(r.xp, r.fame);
+      const firstWin = !s.progress.flags[`raidwon_${info.defId}`];
       s.progress.flags[`raidwon_${info.defId}`] = true;
       this.milestone(`raid_${info.defId}`);
       // 4.9.8c-6: Raid-Endboss – Galionsfigur, Effekt oder Gold-Fassung (persönlicher Wurf)
       this.cosmeticDrop('raidBoss', 5200);
+      this.socketDrop('raidboss', 7400);
       // Marine-Hauptquartier erobert: die Marine ist dein erbitterter Feind
       if (info.factionId === 'marine') s.progress.standing.marine = -100;
       // Persönliche Beute dieses Spielers (jeder Teilnehmer hat seinen eigenen Wurf) und die Besatzung der Insel
       const mine = info.loot.find((l) => l.participantId === this.localPlayerId);
       if (mine) this.applyRaidLoot(mine);
-      const rec = def ? this.occupation.conquer(def, info.factionId ?? 'marine') : null;
+      // 6.0: erst die Wahl entscheidet über Besatzung oder Plünderung („Festung erobert!“, `stepChoice`)
+      this.lastSiege = { end: info, loot: mine ?? null };
+      this.choiceT = 2.6;
+      this.raidCmd.fortressTaken(info.defId, { first: firstWin, batteries: info.batteries, down: info.downed.length });
       this.overlay.showBanner(`${name} erobert!`, `+${r.gold.toLocaleString('de-DE')} Gold · +${r.xp.toLocaleString('de-DE')} Erfahrung${info.route ? ` · Route ${info.route}` : ''}`);
       audio.play('win');
       audio.director?.sting('conquest');
-      if (mine && rec) this.after(() => { if (this.state.is('play')) { this.state.set('pause'); this.menus.showRaidLoot({ island: name, boss: info.bossId, items: mine.items, minutes: Math.round(((rec.occupiedUntil ?? 0) - s.meta.playTime) / 60), conquests: rec.conquestCount }); } }, 2200);
     } else this.hud.toast(`Rückzug von ${name}: deine Flotte kehrt um. Die Festung steht noch.`, 4);
     this.persistNow();
   }
@@ -2165,6 +2588,21 @@ export class Game {
   /** Besatzung einer Insel für Menüs (Hafen, Werft) */
   islandOccupation(id: string) { return this.occupation.views().find((v) => v.islandId === id) ?? null; }
 
+  /** 6.0: benanntes Meer befahren (data/seaRegions.ts) – beim ersten Mal mit Banner, danach nur der Name; am Rand kein Hin und Her */
+  private seaName: string | null | undefined = undefined;
+  private enterSea() {
+    const s = this.save, { x, z } = this.world.playerPos, r = seaRegionAt(x, z), id = r?.id ?? null;
+    if (!s || id === this.seaName) return;
+    const first = this.seaName === undefined;
+    if (!first && !r) { const old = SEA_REGION_DEFS.find((q) => q.id === this.seaName); if (old && Math.hypot(x - old.x, z - old.z) < old.r + 160) return; }
+    this.seaName = id;
+    if (first || !r) return;
+    const key = `meer_${r.id}`;
+    if (s.progress.flags[key]) { this.hud.toast(r.name, 2.5); return; }
+    s.progress.flags[key] = true;
+    if (r.id !== 'smaragd') { audio.play('horn'); this.overlay.showBanner(r.name, r.info); }
+  }
+
   /** Region betreten: Banner beim ersten Mal, vorherrschendes Wetter, Musik */
   region: RegionDef = BERNSTEINSEE;
   private enterRegion(r: RegionDef) {
@@ -2208,8 +2646,8 @@ export class Game {
     const key = `seen_${def.id}`;
     if (!s.progress.flags[key]) {
       s.progress.flags[key] = true;
-      this.overlay.showBanner(def.name, def.info ?? '');
-    } else this.hud.toast(def.name, 2);
+      showPlaque(def.name, def.info ?? '', { dur: 4.5, force: true });
+    } else showPlaque(def.name);
     this.questEvent({ type: 'enter', island: def.id });
   }
 
@@ -2290,7 +2728,12 @@ export class Game {
     this.grantEndgame(6000);
     // 4.9.8c-6: Kaiser-Kosmetik (Königsglut bzw. eine Gold-Fassung) und Meilensteine (erster Kaiser: Blitze, drei: Gekrönter Tod)
     this.cosmeticDrop('kaiser', 9000);
+    this.socketDrop('raidboss', 10600, 1.5);
     this.grantMilestoneCosmetics(11800);
+    // 6.0: der Thronschatz (Wahl entfällt: der Kaiser kehrt zurück), zählt für die Trophäen-Offiziere
+    this.lastSiege = null;
+    this.choiceT = 9;
+    this.raidCmd.fortressTaken(id, { first, batteries: 2, down: this.world.kaiserDowned });
     // 4.8B: Gruppen-Bonus (zusätzliche Würfel-Beute, mehr Kapitäne = höhere Chance auf Episch/Legendär)
     this.groupBonusLoot(k.boss.name);
     audio.play('victory');
@@ -2655,9 +3098,12 @@ export class Game {
     s.player.gold -= price;
     this.world.healPlayer();
     const env = this.world.env;
-    env.time = 7;
-    if (env.weather.target === 'sturm' || env.weather.target === 'orkan') env.weather.setWeather('klar', true);
+    // 6.0: wer das leuchtende Meer sucht, schläft bis zum Abend
+    const eve = this.story.running('glow');
+    env.time = eve ? EVENING : 7;
+    if (env.weather.target === 'sturm' || env.weather.target === 'orkan' || eve) env.weather.setWeather('klar', true);
     this.persist();
+    if (eve) return 'Du schläfst, bis die Sonne im Meer versinkt. Draußen ist es dunkel genug für jedes Leuchten.';
     return 'Du schläfst tief und fest. Ein neuer Morgen bricht an – Leben voll aufgefüllt.';
   }
 
@@ -2668,40 +3114,14 @@ export class Game {
     // 4.7A: auf dem Deck des Flaggschiffs zeigt der Pfeil zur Treppe auf das Achterdeck
     const pg = this.world.prologueGoal;
     if (pg) return pg;
-    const t = this.quests?.tracked();
-    if (!t) return null;
-    const pos = this.world.playerPos;
-    const isl = (id: string) => { const d = this.world.islandDefs.find((i) => i.id === id); return d ? { x: d.x, z: d.z } : null; };
-    const nearest = (list: { x: number; z: number }[]) => list.reduce<{ x: number; z: number } | null>((b, p) => (!b || Math.hypot(p.x - pos.x, p.z - pos.z) < Math.hypot(b.x - pos.x, b.z - pos.z) ? p : b), null);
-    switch (t.step.type) {
-      case 'talk': return this.world.npcPos(t.step.npc) ?? (isl(Object.keys(VILLAGE_NPCS).find((k) => VILLAGE_NPCS[k].some((n) => n.id === (t.step as { npc: string }).npc)) ?? ''));
-      case 'goto': case 'clear': case 'treasure': return isl(t.step.island);
-      case 'sink': case 'board': return nearest(this.world.enemyShips.filter((e) => !e.ally));
-      case 'rescue': return this.world.nearestFloater('raft');
-      case 'slay': return ABYSS_LAIR;
-      case 'kill': return nearest(this.world.islandDefs.filter((i) => i.kind === 'camp' && Math.hypot(i.x - BERNSTEINSEE.x, i.z - BERNSTEINSEE.z) < BERNSTEINSEE.r));
-      // 4.7A: Handlungen der Einführung zeigen auf ihren Ort (Übungspuppen, Hafenmeisterin, Schiff, Angreifer)
-      case 'act': return this.world.tutorialTarget(t.step.act);
-      // 4.7E: Rat der Gesandten, Live-Einsätze, Kommandoschiffe, Kaiser und Horizont
-      case 'pledge': return this.world.npcPos('gerstenkorn') ?? isl('ankerglueck');
-      case 'war': { const q = this.trackedWarQuest() ?? this.nearestWarQuest(null); return q ? { x: q.x, z: q.z } : null; }
-      case 'liberate': { const q = this.nearestWarQuest(['invasion', 'gegenangriff']); return q ? { x: q.x, z: q.z } : null; }
-      case 'flagship': return this.nearestFlagship();
-      case 'kaiser': return t.step.kaiser ? isl(t.step.kaiser) : null;
-      case 'horizon': { const d = Math.hypot(pos.x, pos.z) || 1; const k = (t.step.dist + 300) / d; return { x: pos.x * k, z: pos.z * k }; }
-      default: return null;
-    }
+    // 6.0: im Raid führen Kompass, Karte und Auftragszeile zum Raid-Ziel, der fremde Auftrag ruht
+    if (this.raidView?.goal) return this.raidView.goal;
+    // 6.0: eine Tabelle für alle Schritte (story/storyGoals.ts); am Ziel verschwindet die Marke
+    return this.story.goal();
   }
 
-  /** Inselformen für die Karten (Küstenlinie wie in der Welt) */
-  get mapOpts(): MapOpts {
-    if (!this.shapeById) {
-      this.shapeById = new Map();
-      this.world.islandDefs.forEach((d, i) => { const sh = this.world.islands[i]; if (sh) this.shapeById!.set(d.id, sh); });
-    }
-    const m = this.shapeById;
-    return { shape: (id) => m.get(id) };
-  }
+  /** Küstenformen und vorgemalte Kacheln für die Minikarte (6.0: aus dem Kartenpult) */
+  private readonly mapOpts: MapOpts = { shape: (id) => this.desk.shape(id), slate: (id) => this.desk.service.slate(id) };
 
   /** Auftragszeichen je Insel: ! = hier wartet ein Auftrag, ? = hier lässt sich einer abgeben (Stadt und Dörfer) */
   private questIslandMarks(): Map<string, 'quest' | 'turnin'> {
@@ -2714,7 +3134,7 @@ export class Game {
       const m = marks.includes('turnin') ? 'turnin' : marks.includes('quest') ? 'quest' : null;
       if (m) out.set(island, m);
     };
-    put('ankerglueck', TOWN_NPCS.map((n) => n.id));
+    put('ankerglueck', [...TOWN_NPCS.map((n) => n.id), HARBOR_MASTER_ID]);
     for (const [island, npcs] of Object.entries(VILLAGE_NPCS)) put(island, npcs.map((n) => n.id));
     return out;
   }
@@ -2761,7 +3181,7 @@ export class Game {
       const pos = this.world.playerPos;
       // 5.0b: Hafenmeister (Messing-Anker im Ring) – Flotte & Werft
       const hm = this.world.harborMaster;
-      if (hm && Math.hypot(hm.x - pos.x, hm.z - pos.z) < 600) out.push({ x: hm.x, z: hm.z, kind: 'harbormaster', name: 'Hafenmeister' });
+      if (hm && Math.hypot(hm.x - pos.x, hm.z - pos.z) < 600) out.push(this.story.waits(HARBOR_MASTER_ID) ? { x: hm.x, z: hm.z, kind: 'turnin', name: 'Hafenmeister Lotblei' } : { x: hm.x, z: hm.z, kind: 'harbormaster', name: 'Hafenmeister' });
       if (qs && s) for (const { npc } of this.world.talkables(pos.x, pos.z, 400)) {
         const id = npc.townDef!.id;
         const k = qs.available(id).length ? 'quest' as const : s.progress.quests.some((p) => { const st = qs.step(p.id); return st?.type === 'talk' && st.npc === id; }) ? 'turnin' as const : null;
@@ -2801,14 +3221,15 @@ export class Game {
       digs: (this.world.life?.digs ?? []).map((d) => ({ x: d.x, z: d.z })),
       view: this.world.cameraYaw,
       range: foot ? 85 : 420,
-      pois: this.mapPois(),
+      pois: this.desk.pois(),
+      waypoint: this.desk.waypoint,
     };
   }
 
   /** Lebendiges Meer auf der Weltkarte: alle laufenden Ereignisse und Konvois, Strömungen und Wetterzellen */
   private seaMapData(): Pick<WorldMapData, 'seaEvents' | 'convoys' | 'currents' | 'cells'> {
     const live = this.world.seaEvents;
-    if (!live || this.world.raid) return {};
+    if (!live || this.world.raid) return { seaEvents: [], convoys: [], currents: [], cells: [] };
     const pois: Poi[] = [];
     this.seaPois(pois, Infinity, 0);
     return {
@@ -2990,20 +3411,23 @@ export class Game {
     return null;
   }
 
-  /** Weltkarte (Taste M): ganze Welt im Vollbild, ziehen und zoomen */
-  openWorldMap() {
+  /** Kartentisch (Taste M): an Land, am Steg und im Hafen zuerst die Ortskarte, auf See die Weltseekarte; `focus` = Insel, die gezeigt werden soll */
+  openWorldMap(focus?: string) {
     if (!this.save || !this.state.is('play') || this.worldMap) return;
     this.state.set('pause');
     this.menus.hide();
     audio.play('map');
-    const data = this.worldMapData();
     const close = () => {
       this.worldMap?.dispose();
       this.worldMap = null;
       this.resume();
     };
-    this.worldMap = new WorldMapScreen(this.uiRoot, {
-      data: () => data,
+    const id = focus ?? this.desk.here() ?? undefined;
+    this.worldMap = new MapScreen(this.uiRoot, {
+      service: this.desk.service,
+      data: () => this.desk.world(this.worldMapData()), chart: () => this.desk.chart(),
+      here: () => this.desk.here(), local: (i) => this.desk.local(i), setWaypoint: (w) => this.desk.setWaypoint(w),
+      onLayers: (l) => this.desk.setLayers(l), onSize: (w, h) => this.desk.notePort(w, h),
       close,
       logbook: () => { this.worldMap?.dispose(); this.worldMap = null; this.resume(); this.openQuestLog(); },
       travelQuote: (id) => this.fastTravelQuote(id),
@@ -3016,7 +3440,7 @@ export class Game {
         this.overlay.showBanner('Seekarten-Reise', dest ? `Du erreichst ${dest.name}` : 'Angekommen');
         return null;
       },
-    });
+    }, id && (focus || this.desk.prefersLocal()) ? { layer: 'local', id } : { layer: 'world', id: focus });
   }
 
   /** Anzeige der Schiffstafel (Rumpf, Segel, Geschützdeck, Munition) */
@@ -3082,6 +3506,12 @@ export class Game {
         if ((n.dist > DIRECTOR.beaconRange && !(ev.kind === 'schatzjagd' && ev.mapped)) || !playing) return;
         const txt = ev.kind === 'schatzgaleone' ? `Am Horizont steigt eine goldene Leuchtrakete auf: eine Schatz-Galeone auf dem Weg nach ${ev.destName} (${where(ev.x, ev.z)}).`
           : ev.kind === 'blockade' ? `Schwarzer Rauch vor ${ev.islandName}: eine Flotte blockiert den Hafen (${where(ev.x, ev.z)}). Dort kostet alles das Doppelte.`
+          : ev.kind === 'schatzwrack' ? `Möwen kreisen über einem Riff: dort liegt ein zerbrochenes Schatzschiff (${where(ev.x, ev.z)}). Leg dich längsseits, dann holt das Beiboot die Truhe.`
+          : ev.kind === 'geisterschiff' ? `Grüne Irrlichter über dem leuchtenden Meer: ein Schiff ohne Mannschaft zieht seine Bahn (${where(ev.x, ev.z)}). Lass es ziehen – oder weck es auf.`
+          : ev.kind === 'sturmbergung' ? `Rote Notraketen im Gewitter: ein Kauffahrer mit gebrochenem Mast läuft voll Wasser (${where(ev.x, ev.z)}). Leg dich längsseits, bevor er sinkt.`
+          : ev.kind === 'piratenjaeger' ? `Weiße und blaue Raketen: Piratenjäger${ev.power ? ` (${FACTIONS[ev.power].name})` : ''} auf Streife (${where(ev.x, ev.z)}). Wer keine Rechnung offen hat, den lassen sie ziehen.`
+          : ev.kind === 'treibgut' && ev.battle ? `Die Kanonen schweigen. Trümmer der Schlacht treiben ${where(ev.x, ev.z)}: wer zuerst kommt, birgt.`
+          : ev.kind === 'schiffbruch' && ev.battle ? `Zwischen den Trümmern winken Überlebende${ev.power ? ` (${FACTIONS[ev.power].name})` : ''} von einem Floß (${where(ev.x, ev.z)}). Fahr langsam heran.`
           : ev.kind === 'treibgut' ? (ev.name === 'Wrackfeld' ? `Das Wrackfeld liegt ${where(ev.x, ev.z)}: Möwen kreisen über Fässern und Kisten der gesunkenen Ladung.` : `Möwen kreisen über treibenden Trümmern: ein Treibgut-Feld (${where(ev.x, ev.z)}).`)
           : ev.kind === 'schiffbruch' ? `Rote Notruf-Fackeln am Horizont: Schiffbrüchige treiben auf einem Floß (${where(ev.x, ev.z)}). Fahr langsam heran, um sie anzusprechen.`
           : ev.kind === 'schmuggler' ? `Violett-goldene Leuchtraketen: ein Schmuggler-Rendezvous${ev.islandName ? ` vor ${ev.islandName}` : ''} (${where(ev.x, ev.z)}). Langsam heranfahren, um zu handeln.`
@@ -3112,10 +3542,16 @@ export class Game {
       case 'convoyPlundered': {
         const c = n.convoy;
         const near = Math.hypot(c.x - pos.x, c.z - pos.z) < 2600;
-        if (!n.byPlayer) { if (near && playing) this.hud.toast(`Korsaren haben den Konvoi ${c.fromName} → ${c.toName} geplündert – ${c.toName} bleibt knapp an ${GOOD_BY_ID[c.good].n}.`, 6); return; }
-        const got = this.takeGoods(convoyLoot(c, borderDistance(c.x, c.z).dist, n.boarded, Math.random));
-        this.overlay.showBanner('Konvoi geplündert!', `${got} · ${c.toName} bleibt knapp an ${GOOD_BY_ID[c.good].n}`);
-        this.hud.toast(`Beute aus dem Frachter: ${got}.`, 6);
+        if (!n.byPlayer) { if (near && playing) this.hud.toast(n.last ? `Korsaren haben den Konvoi ${c.fromName} → ${c.toName} geplündert – ${c.toName} bleibt knapp an ${GOOD_BY_ID[c.good].n}.` : `Korsaren haben einen Kauffahrer des Konvois ${c.fromName} → ${c.toName} versenkt. Der andere segelt weiter.`, 6); return; }
+        // 6.0: jeder Kauffahrer bringt seine Ladung, seine Kaufmannskasse und mit Glück einen Relikt-Splitter (geentert mehr als versenkt)
+        const got = this.takeGoods(convoyLoot({ good: c.good, units: n.units }, borderDistance(c.x, c.z).dist, n.boarded, Math.random));
+        const gold = Math.round(convoyPurse(c, n.boarded) * this.goldMult(true));
+        s.player.gold += gold;
+        const lucky = Math.random() < CONVOY.shardChance[c.dangerTier - 1];
+        if (lucky) { const u = (s.progress.unlocks ??= emptyUnlocks()); u.shards = Math.min(9999, u.shards + 1); }
+        this.grantXp(80 + c.level * 12, 10 + c.dangerTier * 4);
+        this.overlay.showBanner(n.last ? 'Konvoi geplündert!' : 'Kauffahrer aufgebracht!', `+${fmtInt(gold)} Gold · ${got}${lucky ? ' · 1 Relikt-Splitter' : ''} · ${n.last ? `${c.toName} bleibt knapp an ${GOOD_BY_ID[c.good].n}` : 'ein weiterer Kauffahrer flieht noch'}`);
+        this.hud.toast(`Beute aus dem ${n.boarded ? 'geenterten' : 'versenkten'} Kauffahrer: ${fmtInt(gold)} Gold, ${got}.`, 6);
         this.persist();
         return;
       }
@@ -3124,7 +3560,7 @@ export class Game {
         const def = this.world.islandDefs.find((i) => i.id === c.to);
         const site = def ? this.marketSite(def) : null;
         if (!def || !site) return;
-        const d = deliverConvoy(this.eco(), site, s.meta.playTime, c.good, c.units);
+        const d = deliverConvoy(this.eco(), site, s.meta.playTime, c.good, unitsLeft(c));
         const near = Math.hypot(def.x - pos.x, def.z - pos.z) < 2200 || this.harborDef?.id === def.id;
         if (near && d.units > 0) this.hud.toast(`Ein Konvoi aus ${c.fromName} ist in ${def.name} eingelaufen: ${GOOD_BY_ID[c.good].n} +${Math.round(d.units)} (Preis ${Math.round(d.priceBefore)} → ${Math.round(d.priceAfter)} Gold).`, 6);
         return;
@@ -3155,9 +3591,36 @@ export class Game {
         this.inventoryUi?.refresh();
         return;
       }
+      // 6.0: das Beiboot hat die Truhe aus dem Schatzwrack geholt
+      case 'salvaged': {
+        const ev = n.event;
+        const gold = Math.round((WRECK.gold + WRECK.goldPerLevel * ev.level) * this.goldMult(true));
+        s.player.gold += gold;
+        const shards = WRECK.shards[0] + Math.floor(Math.random() * (WRECK.shards[1] - WRECK.shards[0] + 1));
+        const u = (s.progress.unlocks ??= emptyUnlocks());
+        u.shards = Math.min(9999, u.shards + shards);
+        s.progress.stats.treasures++;
+        this.grantXp(170 + ev.level * 16, 16 + ev.level);
+        audio.play('treasure');
+        this.overlay.showBanner('Schatzwrack geborgen!', `+${fmtInt(gold)} Gold · ${shards} Relikt-Splitter`);
+        if (Math.random() < WRECK.gearChance) this.dropGear(ev.dangerTier >= 4 ? 'episch' : ev.dangerTier >= 2 ? 'selten' : 'gewoehnlich');
+        this.cosmeticDrop('treasure', 3400);
+        this.socketDrop('truhe', 5200);
+        // in der Kajüte lag vielleicht noch eine Karte: ein Suchbereich auf einer Insel der Gegend
+        if (Math.random() < WRECK.mapChance) {
+          const busy = this.quests?.treasureIslands() ?? [];
+          let best: IslandDef | null = null, bd = 6000;
+          for (const i of this.world.islandDefs) { const d = Math.hypot(i.x - ev.x, i.z - ev.z); if (d > 900 && d < bd && !i.mega && !i.kaiser && !i.uncharted && !busy.includes(i.id) && !s.progress.maps.includes(i.id)) { bd = d; best = i; } }
+          if (best && this.world.seaEvents?.treasureMap(best.id)) this.hud.toast(`In der Truhe lag eine Schatzkarte: ein Suchbereich auf ${best.name}.`, 6);
+        }
+        this.persist();
+        this.inventoryUi?.refresh();
+        return;
+      }
       case 'eventEnd': {
         const ev = n.event;
         const near = n.dist < DIRECTOR.beaconRange;
+        if (ev.kind === 'schatzwrack' || ev.kind === 'geisterschiff' || ev.kind === 'sturmbergung' || ev.kind === 'piratenjaeger') { this.seaDramaEnd(ev, near && playing); return; }
         // die vier Begegnungen der Phase 4.5C haben eigene Ausgänge und Belohnungen (siehe encounterEnd)
         if (ev.kind === 'schiffbruch' || ev.kind === 'schmuggler' || ev.kind === 'schatzjagd' || ev.kind === 'nachschub') { this.encounterEnd(ev, near && playing); return; }
         if (ev.outcome !== 'gesiegt' || !ev.byPlayer) {
@@ -3179,6 +3642,7 @@ export class Game {
           this.overlay.showBanner('Schatz-Galeone aufgebracht!', `+${fmtInt(gold)} Gold · ${shards} Relikt-Splitter · ${got}`);
           audio.play('treasure');
           this.cosmeticDrop('treasure', 3400);
+          this.socketDrop('truhe', 5200, 2);
           if (this.playerRank >= 5) this.dropWarlord(0.35, 'Schatz-Galeone');
         } else if (ev.kind === 'blockade') {
           const gold = Math.round(800 * ev.dangerTier * this.goldMult(true));
@@ -3238,8 +3702,8 @@ export class Game {
       const owner = pdef ? this.world.ownerFaction(pdef) : null;
       const gold = Math.round(RESCUE.escortGold * ev.dangerTier * n * this.goldMult(true));
       this.menus.showEncounter({
-        kicker: 'Notruf-Fackeln', title: 'Schiffbrüchige!', color: '#E8624A',
-        text: `${n} Seeleute klammern sich an ein Floß aus Wrackteilen. Ihr Schiff ist vor zwei Tagen gesunken, das Trinkwasser geht zur Neige. „Nehmt uns mit, Käpt’n – wir tun alles, was Ihr sagt!“`,
+        kicker: ev.battle ? 'Nach der Schlacht' : 'Notruf-Fackeln', title: ev.battle ? 'Überlebende!' : 'Schiffbrüchige!', color: '#E8624A',
+        text: ev.battle ? `${n} Seeleute${ev.power ? ` (${FACTIONS[ev.power].name})` : ''} klammern sich an ein Floß aus Wrackteilen. Ihr Schiff ist eben in der Schlacht gesunken, der Pulverdampf hängt noch über dem Wasser. „Ihr müsst uns nicht helfen, Käpt’n. Aber wir vergessen es Euch nie.“` : `${n} Seeleute klammern sich an ein Floß aus Wrackteilen. Ihr Schiff ist vor zwei Tagen gesunken, das Trinkwasser geht zur Neige. „Nehmt uns mit, Käpt’n – wir tun alles, was Ihr sagt!“`,
         msg,
         choices: [
           { id: 'eskorte', label: port ? `Nach ${port.name} bringen` : 'In einen Hafen bringen', tag: `${fmtInt(gold)} Gold`, button: 'An Bord nehmen',
@@ -3359,9 +3823,12 @@ export class Game {
           const def = this.world.islandDefs.find((i) => i.id === ev.rescue!.portId);
           const owner = def ? this.world.ownerFaction(def) : null;
           if (owner) { this.shiftStanding(owner, RESCUE.escortStanding); this.addHonor(owner, RESCUE.escortHonor); }
+          // 6.0: Überlebende einer Seeschlacht: auch ihre eigene Flotte vergisst das nicht
+          const fleet = ev.battle ? ev.power : null;
+          if (fleet) { this.shiftStanding(fleet, AFTERMATH.standing); this.addHonor(fleet, AFTERMATH.honor); }
           this.grantXp(120 + ev.level * 14, 12 + ev.level);
           audio.play('win');
-          this.overlay.showBanner('Schiffbrüchige gerettet!', `${ev.rescue.portName}: +${fmtInt(gold)} Gold${owner ? ` · ${FACTIONS[owner].name} +${RESCUE.escortStanding} Ansehen · Ehre +${RESCUE.escortHonor}` : ''}`);
+          this.overlay.showBanner('Schiffbrüchige gerettet!', `${ev.rescue.portName}: +${fmtInt(gold)} Gold${owner ? ` · ${FACTIONS[owner].name} +${RESCUE.escortStanding} Ansehen · Ehre +${RESCUE.escortHonor}` : ''}${fleet ? ` · Flotte (${FACTIONS[fleet].name}) +${AFTERMATH.standing} Ansehen` : ''}`);
         } else this.hud.toast(`Die Frist ist um: die Schiffbrüchigen gehen am nächsten Ufer von Bord – ohne Lohn für dich.`, 5);
         break;
       }
@@ -3392,6 +3859,7 @@ export class Game {
         // Ausrüstung: Seltenheit nach der Gefahr der Insel (nie über dem eigenen Rang, das regelt die Beute selbst)
         if (Math.random() < HUNT.gearChance) this.dropGear(ev.dangerTier >= 4 ? 'episch' : ev.dangerTier >= 2 ? 'selten' : 'gewoehnlich');
         this.cosmeticDrop('treasure', 3400);
+        this.socketDrop('truhe', 5200);
         this.questEvent({ type: 'treasure', island: ev.islandId ?? '' });
         break;
       }
@@ -3431,12 +3899,64 @@ export class Game {
     this.inventoryUi?.refresh();
   }
 
+  /** 6.0: Ausgang von Schatzwrack, Geisterschiff, Sturm-Bergung und Piratenjägern (die Truhe des Wracks zahlt `salvaged` aus) */
+  private seaDramaEnd(ev: WorldEvent, near: boolean) {
+    const s = this.save;
+    if (!s) return;
+    const mine = ev.outcome === 'gesiegt' && ev.byPlayer;
+    if (ev.kind === 'schatzwrack') {
+      if (near && !ev.claimed) this.hud.toast('Die Brandung hat das Schatzwrack zerschlagen. Nur die Möwen sind noch da.', 4);
+      return;
+    }
+    if (ev.kind === 'geisterschiff') {
+      if (!mine) { if (near && ev.outcome === 'abgelaufen') this.hud.toast('Das Leuchten vergeht, und mit ihm das Geisterschiff. Nur Nebel bleibt über dem Wasser.', 5); return; }
+      const gold = Math.round((GHOST.gold + GHOST.goldPerLevel * ev.level) * this.goldMult(true));
+      s.player.gold += gold;
+      const shards = GHOST.shards[0] + Math.floor(Math.random() * (GHOST.shards[1] - GHOST.shards[0] + 1));
+      const u = (s.progress.unlocks ??= emptyUnlocks());
+      u.shards = Math.min(9999, u.shards + shards);
+      this.grantXp(320 + ev.level * 26, GHOST.fame);
+      audio.play('treasure');
+      this.overlay.showBanner('Geisterschiff gebannt!', `+${fmtInt(gold)} Gold · ${shards} Relikt-Splitter · Ruhm +${GHOST.fame}`);
+      if (Math.random() < 0.5) this.dropGear(ev.dangerTier >= 3 ? 'episch' : 'selten');
+      this.cosmeticDrop('ghostFleet', 3600);
+      this.socketDrop('truhe', 5200, 2);
+    } else if (ev.kind === 'sturmbergung') {
+      const R = STORM_RESCUE;
+      if (ev.outcome === 'gerettet') {
+        const gold = Math.round(R.gold * ev.dangerTier * this.goldMult(true));
+        s.player.gold += gold;
+        if (ev.power) { this.shiftStanding(ev.power, R.standing); this.addHonor(ev.power, R.honor); }
+        s.progress.stats.rescued++;
+        this.grantXp(200 + ev.level * 18, 20 + ev.level);
+        audio.play('win');
+        this.overlay.showBanner('Havarist gerettet!', `Der Kapitän dankt mit ${fmtInt(gold)} Gold${ev.power ? ` · ${FACTIONS[ev.power].name} +${R.standing} Ansehen · Ehre +${R.honor}` : ''}`);
+      } else if (mine) {
+        // wer einen Wehrlosen ausraubt, bekommt die Ladung – und den Ruf dazu
+        const lo = R.units[0], hi = R.units[1], n = () => lo + Math.floor(Math.random() * (hi - lo + 1));
+        const got = this.takeGoods([{ good: 'gewuerze', units: n() }, { good: 'stoffe', units: n() }]);
+        if (ev.power) this.shiftStanding(ev.power, -R.plunderStanding);
+        this.overlay.showBanner('Havarist ausgeraubt', `${got}${ev.power ? ` · ${FACTIONS[ev.power].name} −${R.plunderStanding} Ansehen` : ''}`);
+        audio.play('bell');
+      } else { if (near && ev.outcome === 'verloren') this.hud.toast('Zu spät: der Kauffahrer ist gesunken. Seine Ladung treibt noch auf dem Wasser.', 5); return; }
+    } else if (ev.kind === 'piratenjaeger') {
+      if (!mine) return;
+      const gold = Math.round(JAEGER.gold * ev.dangerTier * ev.ships.length * this.goldMult(true));
+      s.player.gold += gold;
+      this.grantXp(180 + ev.level * 18, 22 + ev.dangerTier * 6);
+      audio.play('win');
+      this.overlay.showBanner('Piratenjäger besiegt!', `Ihre Kopfgeldkasse: +${fmtInt(gold)} Gold`);
+    }
+    this.persist();
+    this.inventoryUi?.refresh();
+  }
+
   /** Zeichen des lebendigen Meeres für Kompass und Karten: Ereignisse in Sichtweite der Signale, Konvois in der Nähe */
   private seaPois(out: Poi[], range: number, convoyRange: number) {
     const live = this.world.seaEvents;
     if (!live || this.world.raid) return;
     const pos = this.world.playerPos;
-    const KIND: Record<string, PoiKind> = { schatzgaleone: 'galeone', blockade: 'blockade', treibgut: 'flotsam', weltboss: 'worldboss', schiffbruch: 'castaway', schmuggler: 'smuggler', schatzjagd: 'hunt', nachschub: 'supply' };
+    const KIND: Record<string, PoiKind> = { schatzgaleone: 'galeone', blockade: 'blockade', treibgut: 'flotsam', weltboss: 'worldboss', schiffbruch: 'castaway', schmuggler: 'smuggler', schatzjagd: 'hunt', nachschub: 'supply', schatzwrack: 'wreck', geisterschiff: 'ghost', sturmbergung: 'distress', piratenjaeger: 'hunters' };
     // eine Eskorte Schiffbrüchiger zeigt ihren Zielhafen immer, eine Schatzkarte ihren Suchbereich auch fern
     for (const m of live.marks()) if (m.escort || Math.hypot(m.x - pos.x, m.z - pos.z) < range || (m.kind === 'schatzjagd' && live.director.eventById(m.id)?.mapped)) out.push({ x: m.x, z: m.z, kind: KIND[m.kind], name: m.name, color: m.kind === 'nachschub' && m.power ? FACTIONS[m.power].color : undefined });
     for (const c of live.convoyMarks()) if (Math.hypot(c.x - pos.x, c.z - pos.z) < convoyRange) out.push({ x: c.x, z: c.z, kind: 'convoy', name: c.name, color: c.threatened ? '#FF4A3A' : undefined });
@@ -3448,18 +3968,7 @@ export class Game {
     this.compass.setVisible(on);
     if (!on) return;
     const pos = this.world.playerPos;
-    const list: CompassPoi[] = [];
-    const add = (x: number, z: number, kind: CompassPoi['kind'], color?: string) => {
-      const dx = x - pos.x, dz = z - pos.z;
-      list.push({ bearing: Math.atan2(dx, dz), dist: Math.hypot(dx, dz), kind, color });
-    };
-    const foot = this.world.mode === 'foot';
-    // Gruppenmitglieder zeigt der Kompass immer (auch weit weg), die übrigen Zeichen nach Entfernung
-    for (const p of this.mapPois()) if (p.kind === 'party' || (foot ? Math.hypot(p.x - pos.x, p.z - pos.z) < (p.kind === 'enemy' ? 70 : 400) : p.kind === 'fort' ? Math.hypot(p.x - pos.x, p.z - pos.z) < 2600 : true)) add(p.x, p.z, p.kind, p.color);
-    if (!foot) for (const e of this.world.enemyShips) if (!e.ally && Math.hypot(e.x - pos.x, e.z - pos.z) < 300) add(e.x, e.z, e.legend ? 'boss' : 'enemy');
-    const t = this.questTarget() ?? this.warTarget();
-    if (t) add(t.x, t.z, 'target');
-    this.compass.update(this.world.cameraYaw, list, sectorLabel(pos.x, pos.z));
+    this.compass.update(this.world.cameraYaw, this.desk.compass(), sectorLabel(pos.x, pos.z));
   }
 
   /** Ansehen bei einer Weltmacht ändern (−100 … 100); wechselt die Haltung der Marine, meldet das eine Nachricht */
@@ -3506,10 +4015,22 @@ export class Game {
     const f = this.harborFid;
     if (!f) return null;
     const st = this.save?.progress.standing?.[f] ?? 0;
-    return { name: FACTIONS[f].name, color: FACTIONS[f].color, tier: repTier(st).label, discount: Math.max(0, this.tariff().discount), surcharge: Math.max(0, -this.tariff().discount), blueprints: blueprintDiscount(this.save?.progress.reputation?.blueprints ?? []) };
+    return { id: f, name: FACTIONS[f].name, color: FACTIONS[f].color, tier: repTier(st).label, discount: Math.max(0, this.tariff().discount), surcharge: Math.max(0, -this.tariff().discount), blueprints: blueprintDiscount(this.save?.progress.reputation?.blueprints ?? []) };
   }
 
   get inHarbor() { return !!this.harborFid; }
+
+  /** In Ankerglück: alle anderthalb Minuten die Bildnisse der Taverne auffrischen (Bewerber und Anwärter wechseln); drei kleine Schritte über drei Takte */
+  private warmFaces() {
+    if (this.faceStep < 0) { if (performance.now() < this.faceAt) return; this.faceStep = 0; }
+    const p = this.world.playerPos;
+    if (!this.state.is('play') || this.world.threat > 0.12 || Math.hypot(p.x - HOME_SPAWN.x, p.z - HOME_SPAWN.z) > 260) return;
+    this.faceStep = this.menus.warmTavern(this.faceStep);
+    if (this.faceStep < 0) this.faceAt = performance.now() + 90_000;
+  }
+  private faceStep = 0;
+  private faceAsk = 0;
+  private faceAt = 0;
 
   /** Daten für das Fenster „Ruf & Ehre“ */
   reputationView() {
@@ -3601,13 +4122,15 @@ export class Game {
     const s = this.save;
     if (!s) return;
     this.hud.setPotions(s.gear.potions);
-    const t = this.quests?.tracked();
+    const goal = this.raidView?.goal ?? null, t = goal || this.raidCmd.pending ? null : this.quests?.tracked();
     // Übungsschiff wie in 1.0, sobald eine frühe Aufgabe Versenken oder Entern verlangt
-    if (t && (t.q.id === 'k1' || t.q.id === 'k2') && (t.step.type === 'sink' || t.step.type === 'board')) this.world.ensureTraining(t.step.type === 'board');
+    if (t && (t.q.id === 'k1' || t.q.id === 'a1_prise') && (t.step.type === 'sink' || t.step.type === 'board')) this.world.ensureTraining(t.step.type === 'board');
     const bt = t ? this.questTarget() : null;
-    const bdef = bt && t && 'island' in t.step ? this.world.islandDefs.find((i) => i.id === (t.step as { island: string }).island) : null;
-    this.world.setBeacon(bt ? { x: bt.x, z: bt.z, r: bdef?.r ?? 12 } : null);
-    if (!t) this.hud.setQuest(null);
+    this.world.setBeacon(bt ? { x: bt.x, z: bt.z, r: this.story.goal()?.r ?? 12 } : null);
+    if (goal) {
+      const pos = this.world.playerPos, dx = goal.x - pos.x, dz = goal.z - pos.z;
+      this.hud.setQuest({ title: goal.title, step: goal.step, angle: wrapAngle(this.world.cameraYaw - Math.atan2(dx, dz)), dist: Math.hypot(dx, dz), frac: goal.frac, raid: true });
+    } else if (!t) this.hud.setQuest(null);
     else {
       const target = bt;
       const pos = this.world.playerPos;
@@ -3625,7 +4148,14 @@ export class Game {
     // Minikarte etwa 10× pro Sekunde
     this.mapT -= frameDt;
     if (this.mapT <= 0) {
+      // eigenes Gesicht: bis das Bild da ist, alle 2 s neu bestellen (der jüngste Wunsch kommt zuerst dran, ein Fehlversuch bleibt nicht stehen)
+      if (this.faceV !== this.world.lookVersion && this.world.playerLook && performance.now() > this.faceAsk) {
+        const f = facePic(lookFace('me', this.world.playerLook));
+        this.hud.setFace(f);
+        if (f.img) this.faceV = this.world.lookVersion; else this.faceAsk = performance.now() + 2000;
+      }
       this.mapT = 0.1;
+      this.warmFaces();
       const c = this.hud.miniCanvas();
       if (c) drawMiniMap(c.ctx, c.size, this.chartIslands(), this.knownIsland, this.mapMarkers(), this.mapOpts);
     }
@@ -3661,7 +4191,7 @@ export class Game {
     } else if (rankAfter !== rankBefore) {
       this.overlay.showBanner(rankAfter, 'Neuer Rang!');
     }
-    this.hud.setPlayer(p.name, `${FACTION_LABELS[p.faction]} · ${rankAfter} · Stufe ${p.level}`);
+    this.showPlayer(rankAfter);
   }
 
   // ---------- Faji ----------
@@ -3928,6 +4458,13 @@ export class Game {
     return which === 'tag' ? 'Es ist Mittag.' : 'Es ist Mitternacht.';
   }
 
+  /** 6.0: „Die Leuchtende See“ – klare Nacht am Ort des Spielers, das Meer ringsum leuchtet einige Minuten */
+  adminBiolum(): string {
+    // der 24-h-Orkan aus dem Werkzeug weicht der klaren Nacht
+    if (this.world.env.weather.forcedSeconds > 0 && !this.world.prologueRunning && !this.world.raid) this.world.env.weather.force('klar', 0);
+    return this.world.triggerBiolum() ? 'Die Leuchtende See: klare Nacht, das Meer ringsum antwortet mit Licht.' : 'Gerade nicht möglich: im Vorspiel und während einer Belagerung ruht die Leuchtende See.';
+  }
+
   /** „24-h-Orkan“: Orkan für 24 Spielstunden (Regionen und Wetterzellen ruhen so lange), danach kehrt das gewohnte Wetter zurück; nie im Spielstand */
   adminOrkan(): string {
     if (this.world.prologueRunning) return '';
@@ -4138,6 +4675,92 @@ export class Game {
     const h = g.holding;
     if (h) this.crewKeyAct(inp.down(CREW_ORDER_ACTIONS[h]) ? g.tick(t) : g.up(h, t));
   }
+  /** 6.0: [F1] an Land ruft das Küsten-Bombardement der ankernden Flotte (an Bord bleibt F1 der Kanonen-Posten) */
+  private raidKeyStep() {
+    if (this.world.mode === 'foot' && this.input.pressed(CREW_ORDER_ACTIONS.feuer)) this.callBombardment();
+  }
+  callBombardment() {
+    const why = this.world.callBombardment();
+    if (why) this.hud.toast(why, 2.2);
+  }
+  /** Gruppe an Land: anwesende Spieler und eigener Platz (0 = Anführer), aus den Kennungen sortiert – bei allen gleich */
+  private raidParty(): { players: number; index: number } {
+    const n = this.partyPresent(), m = this.mmo;
+    if (!m || n < 2) return { players: 1, index: 0 };
+    const pp = this.world.playerPos, ids: string[] = [m.id];
+    for (const v of m.vitals.values()) if (v.id !== m.id && Math.hypot(v.x - pp.x, v.z - pp.z) <= MMO.lootSea) ids.push(v.id);
+    ids.sort();
+    return { players: Math.max(n, 1), index: Math.min(n - 1, ids.indexOf(m.id)) };
+  }
+  /** Offene Wahl nach einem Groß-Raid: das Bild geht auf, sobald das Spiel ruhig läuft (auch nach Neuladen) */
+  private stepChoice(dt: number) {
+    const p = this.raidCmd.pending;
+    if (!p || this.world.raid || this.worldLoading || !!this.world.prologuePhase) { this.choiceT = 2.2; return; }
+    this.choiceT -= dt;
+    if (this.choiceT > 0 || !this.state.is('play')) return;
+    this.choiceT = 6;
+    const e = RAID_BY_ID[p.raidId], def = this.world.islandDefs.find((d) => d.id === e.islandId);
+    if (!def || !this.save) return;
+    const last = this.lastSiege?.end.defId === p.raidId ? this.lastSiege : null;
+    this.state.set('pause');
+    this.menus.showFortress(siegeScene(e, p, last?.end ?? null, last?.loot ?? null, e.kind === 'kaiser' ? null : raidTribute(def, this.occupation.conquests(def.id) + 1)), (c) => {
+      const w = this.raidCmd.choose(c);
+      if (w) this.story.verdict(c);
+      this.lastSiege = null;
+      if (w?.choice === 'flagge') { audio.play('fanfareEpic'); this.world.raiseOccFlag(def.id); }
+      return w;
+    }, () => this.resume());
+  }
+  /** Gültige Einladung der Gruppe zur Belagerung dieser Insel */
+  private raidInvite(defId: string) { const o = this.raidOffer; return o && raidShareFits(defId, o.defHash) && performance.now() / 1000 - o.t < RAID_SHARE_TTL ? o : null; }
+  /** Grundriss der nächsten Belagerung (der einer Einladung geht vor) */
+  private siegePlotOf(def: IslandDef): number { const o = this.raidInvite(def.id), s = this.save; return o ? plotOf(o.seed) : siegePlot(def.id, s?.meta.created ?? 0, s?.progress.raids?.stats.big ?? 0); }
+  /** Festungsinsel einer Belagerung für das Kartenwerk (Kennung `festung:<Insel>`) */
+  private siegePlan(id: string) {
+    if (!id.startsWith('festung:')) return null;
+    const def = this.world.islandDefs.find((d) => d.id === id.slice(8));
+    if (!def) return null;
+    const plot = this.siegePlotOf(def);
+    return { stamp: `festung:${plot}`, source: () => siegePlanSource(def, plot, toneOf(styleOfDef(def, REGIONS))) };
+  }
+  /** Raid-Planer und Lage-Tafel: Angriffskarte der Zielinsel (Landestrand, Batterien, Tore, Endboss, Anmarsch) auf dem gemalten Ortsblatt */
+  raidChart(raidId: string, size = 300): ApproachView | null {
+    const e = RAID_BY_ID[raidId], def = e && this.world.islandDefs.find((d) => d.id === e.islandId);
+    if (!def) return null;
+    const siege = e.kind === 'festung', isle = siege ? `festung:${def.id}` : def.id, pv = this.desk.islandPreview(isle, size);
+    const c = siege ? siegeChart(def, this.siegePlotOf(def), e.captain) : e.kind === 'kaiser' ? kaiserChart(def.id, e.captain) : outpostChart(this.world.skirmish?.spots.get(raidId) ?? null, e.captain);
+    return pv && c ? approachView(c, isle, size, pv.at) : null;
+  }
+  /** Gemalte Vorschau einer Insel (Küste, Berge, Mauern) für andere Fenster, siehe `IslandPreview` im Kartenwerk */
+  islandPreview(islandId: string, w: number, h = w): IslandPreview | null { return this.desk.islandPreview(islandId, w, h); }
+  /** Kurs auf ein Raid-Ziel: eigener Wegpunkt auf Karte und Kompass */
+  raidCourse(raidId: string): string {
+    const e = RAID_BY_ID[raidId], def = e && this.world.islandDefs.find((d) => d.id === e.islandId), s = this.save;
+    if (!def || !s) return '';
+    s.world.waypoint = { ...clampWaypoint(def.x, def.z), name: e.name };
+    this.persist();
+    return `Kurs gesetzt: ${e.name} auf ${def.name}.`;
+  }
+  /** Warum eine Belagerung gerade nicht vom Kartentisch aus beginnen kann (null = sie kann) */
+  siegeBlock(): string | null {
+    const s = this.save, w = this.world;
+    if (!s || isPrivate(s.progress.instance ?? legacyInstance())) return 'Die offene See wartet noch auf dich.';
+    if (w.raid) return 'Du steckst mitten in einer Belagerung.';
+    if (w.skirmish?.running) return 'Bring erst den laufenden Überfall zu Ende.';
+    if (!w.crewPresent()) return 'Geh zuerst an Bord deines Schiffs.';
+    return w.travelState().inCombat ? 'Im Gefecht lässt sich keine Belagerung planen.' : null;
+  }
+  /** Vom Raid-Planer zur Lage-Tafel der Festung; liefert den Hinderungsgrund oder '' */
+  planSiege(raidId: string): string {
+    const def = this.world.islandDefs.find((d) => d.id === RAID_BY_ID[raidId]?.islandId), why = this.siegeBlock();
+    if (!def || why) return why ?? 'Dieses Ziel ist gerade nicht erreichbar.';
+    this.world.crewTableFocus(false);
+    this.menus.showRaid(def);
+    return '';
+  }
+  /** Kartentisch mit aufgeschlagenem Raid-Planer (Weltkarte) */
+  openRaidPlanner(raidId: string | null = null) { this.menus.aimRaid(raidId); this.openCrewTable('flotte'); }
+
   private crewKeyAct(r: CrewKeyResult | null) {
     if (r) this.crewStation(r.station, r.action);
   }
@@ -4252,9 +4875,9 @@ export class Game {
     const sc = adminBoardScene(r, s.ship.tier, s.meta.playTime);
     const rep = emptyBoardReport('Prüf-Brigg „Seeschwalbe“');
     rep.gold = 640; rep.planks = 6; rep.planksLost = 2; rep.bandages = 2; rep.rum = 1; rep.letters = 1; rep.lostUnits = 3;
-    rep.ammo.push({ name: 'Schießpulver', units: 4 }); rep.goods.push({ name: 'Gewürze', units: 6 }, { name: 'Tuch', units: 3 });
+    splitGoods([{ good: 'schiesspulver', name: 'Schießpulver', units: 4 }, { good: 'gewuerze', name: 'Gewürze', units: 6 }, { good: 'tuch', name: 'Tuch', units: 3 }], rep);
     const tr = this.crewCmd.loot(2, false);
-    if (tr) rep.trinkets.push({ name: tr.name, rarity: tr.rarity });
+    if (tr) rep.trinkets.push({ name: tr.name, rarity: tr.rarity, slot: tr.slot });
     s.player.gold += rep.gold; r.bandages += rep.bandages; r.rum += rep.rum; r.letters += rep.letters;
     Object.assign(rep.before, sc.before); rep.fallen.push(...sc.fallen); rep.downed.push(...sc.downed);
     this.crewCmd.refresh();
@@ -4274,20 +4897,22 @@ export class Game {
   }
 
   /** 5.0b Admin „Flotte, Gacha & UI“: Werkzeug ausführen (Meldung für das Fenster) */
-  adminFleet(kind: 'riches' | 'armada' | 'finish' | 'sim', arg = 0): string {
+  adminFleet(kind: 'riches' | 'wood' | 'armada' | 'finish' | 'sim', arg = 0): string {
     const s = this.save, r = s?.roster;
     if (!s || !r) return 'Kein Spielstand.';
     const f = this.fleetCmd;
     let m = '';
     switch (kind) {
-      case 'riches': {
-        s.player.gold += 250_000;
+      case 'riches':
+        s.player.gold += 500_000;
+        r.letters += 100;
+        m = '+500 000 Gold und +100 Goldene Kaperbriefe.';
+        break;
+      case 'wood':
         // am Frachtraum-Deckel vorbei (Admin): das Hartholz liegt für Ausbau und Klassen-Aufstieg bereit
         (this.eco().cargo.hartholz ??= { n: 0, cost: 0 }).n += 500;
-        r.letters += 50;
-        m = '+250 000 Gold, +500 Hartholz im Frachtraum und +50 Goldene Kaperbriefe.';
+        m = '+500 Hartholz im Frachtraum.';
         break;
-      }
       case 'armada': m = f.testArmada(() => adminSpareOfficer(r)) || 'Die Armada ist voll (5 Schiffe neben dem Flaggschiff).'; break;
       case 'finish': {
         const n = f.finishAll();
@@ -4322,6 +4947,8 @@ export class Game {
   openCrewTable(tab: 'stab' | 'mannschaft' | 'flotte' = 'stab', atDesk = false) {
     if (!this.save?.roster) { this.world.crewTableFocus(false); return; }
     if (isPrivate(this.save.progress.instance ?? legacyInstance())) { this.world.crewTableFocus(false); this.hud.toast('Deine Crew wartet in Ankerglück – erst nach der Einführung.', 3); return; }
+    // 6.0: will ein Offizier etwas besprechen, der gerade nicht an Deck zu finden ist, kommt er an den Tisch
+    { const o = this.story.waiting(OFFICER_ID); if (o && !this.world.officerSpot(o.uid)) { const go = this.state.is('play'); this.menus.hide(); this.talkStory(OFFICER_ID, () => { if (go) this.resume(); this.openCrewTable(tab); }); return; } }
     const was = this.state.is('play');
     if (was) this.pause();
     this.menus.showCrewTable(tab, () => { this.world.crewTableFocus(false); if (was) this.resume(); else this.menus.showPause(); });
@@ -4335,6 +4962,8 @@ export class Game {
   openHarborMaster(tab: 'buy' | 'werft' = 'buy', back?: () => void) {
     if (!this.save) { this.world.harborFocus(false); return; }
     if (isPrivate(this.save.progress.instance ?? legacyInstance())) { this.world.harborFocus(false); this.hud.toast('Der Hafenmeister empfängt dich nach der Einführung.', 3); return; }
+    // 6.0: hat Lotblei etwas zu erzählen, spricht er zuerst (danach öffnet sich das Fenster wie gewohnt)
+    if (this.story.waits(HARBOR_MASTER_ID)) { this.menus.hide(); this.talkStory(HARBOR_MASTER_ID, () => this.openHarborMaster(tab, back ?? (() => { this.world.harborFocus(false); this.resume(); }))); return; }
     const was = this.state.is('play');
     if (was) this.pause();
     this.fleetCmd.pullState();
@@ -4609,8 +5238,8 @@ export class Game {
     this.applyAllegiance();
     this.questEvent({ type: 'pledge' });
     audio.play('horn');
-    this.overlay.showBanner(`Treue geschworen: ${FACTIONS[team].name}`, `„${TEAM_PITCH[team].motto}“ · Hauptkampagne „${CAMPAIGNS[team].title}“`);
-    this.hud.setPlayer(s.player.name, `${FACTION_LABELS[s.player.faction]} · ${rankName(s.player.faction, s.player.fame)} · Stufe ${s.player.level}`);
+    this.overlay.showBanner(`Treue geschworen: ${FACTIONS[team].name}`, `„${TEAM_PITCH[team].motto}“ · Feldzug „${CAMPAIGNS[team].title}“`);
+    this.showPlayer();
     this.persist();
     if (back) back(); else this.resume();
     return true;
@@ -4621,6 +5250,7 @@ export class Game {
    * Abfrage-Schritte der Kampagne (Stufe, Entfernung vom Weltzentrum).
    */
   private stepWarQuests(dt: number) {
+    this.radio.hush = this.overlay.bossUp;
     this.radio.update(dt);
     this.warQuestT -= dt;
     if (this.warQuestT > 0) return;
@@ -4634,7 +5264,9 @@ export class Game {
     const pos = this.world.playerPos;
     if (team && !this.world.raid) this.warQuestDir.presence(team, this.world.playerEntityId, pos.x, pos.z, step);
     for (let i = 0; i < ev.length; i++) this.warQuestEvent(ev[i]);
-    if (this.quests && shared) this.quests.poll({ level: s.player.level, dist: this.world.raid ? 0 : Math.hypot(pos.x, pos.z) });
+    if (this.quests && shared && !this.dialogSession && this.quests.poll(this.story.poll(s.player.level, this.world.raid ? 0 : Math.hypot(pos.x, pos.z)))) this.persist();
+    this.story.tick();
+    this.stepChapterCards();
     this.updateRadioTrack();
   }
 
@@ -4645,7 +5277,7 @@ export class Game {
     const q = e.quest;
     const team = this.teamId();
     const color = team ? FACTIONS[team].color : '#E3B04B';
-    const sender = team ? `Funkspruch · Admiralität ${FACTIONS[team].name}` : 'Funkspruch';
+    const sender = team ? `Depesche · Admiralität ${FACTIONS[team].name}` : 'Depesche';
     const playing = this.state.is('play') && !this.world.raid;
     if (e.type !== 'ende') {
       if (playing) {
@@ -4753,7 +5385,7 @@ export class Game {
     const q = this.trackedWarQuest();
     const team = this.teamId();
     if (!q || !team || this.world.raid || !this.state.is('play') || !this.warBanner.el.hidden) { this.radio.track(null); return; }
-    this.radio.track({ kicker: `Live-Einsatz · ${WAR_QUEST_LABEL[q.kind]}`, title: q.islandName, line: `${this.warQuestLine(q)} · ${this.whereWord(q.x, q.z)}`, color: FACTIONS[team].color, kind: q.kind });
+    this.radio.track({ kicker: `Kriegseinsatz · ${WAR_QUEST_LABEL[q.kind]}`, title: q.islandName, line: `${this.warQuestLine(q)} · ${this.whereWord(q.x, q.z)}`, color: FACTIONS[team].color, kind: q.kind });
   }
 
   /** Kompass und Minikarte: Marker der laufenden Live-Einsätze */
@@ -4808,7 +5440,7 @@ export class Game {
     this.overlay.showBanner(OPEN_HORIZON.title, 'Die Sturmmauer reißt auf – die Geschichte geht weiter');
     if (this.state.is('play')) {
       this.state.set('pause');
-      this.menus.showStory(OPEN_HORIZON.title, OPEN_HORIZON.text, () => this.resume());
+      this.menus.showStory(OPEN_HORIZON.title, OPEN_HORIZON.text, () => this.resume(), '', 'armada');
     }
     this.persist();
   }
@@ -5313,7 +5945,7 @@ export class Game {
     s.player.level += levels;
     this.applyPower();
     this.world.faji?.refresh(s.player.level, this.activeStyle());
-    this.hud.setPlayer(s.player.name, `${FACTION_LABELS[s.player.faction]} · ${rankName(s.player.faction, s.player.fame)} · Stufe ${s.player.level}`);
+    this.showPlayer();
     this.persist();
   }
 
@@ -5373,6 +6005,7 @@ export class Game {
     const c = this.classSave(d)!;
     const act = this.classAction(d);
     d.player.actionStyle = act;
+    setOwnWeapon(act, ACTION_STYLES[act].visual);
     // Faji-Wirker: das Element ist die ausgerüstete Kunst (Meisterschaft, Element-Finisher); alle anderen tragen keine
     const fs = this.fajiSave(d);
     if (fs) fs.equipped = classElement(c);
@@ -5403,7 +6036,39 @@ export class Game {
       keys: { forms: ART_ACTIONS.map(key), ult: key('awaken'), geist: GEIST_ACTIONS.map(key) },
       // Faustkämpfer wählen ihren Pfad in der Einführung bei Konrad (ab dem Talent-Schritt), sonst jederzeit einmal
       canChoose: classBase(c) === 'faji' || !isPrivate(inst) || !!this.quests?.isDone('t2'),
+      ...this.kosmosView(),
     };
+  }
+
+  /** 6.0: Prüfung der fünf Kaiser (nur Fortschritt, bis alle gefallen sind) und – nach dem Aufstieg – der Kosmos-Pfad für das Klassenfenster */
+  private kosmosView(): Pick<ClassView, 'trial' | 'cosmos'> {
+    const t = this.talentSave(), w = this.talentWorld();
+    const trial = { beaten: t.kaiserDefeated, rows: !t.ascended && ascensionRevealed(t) ? ascensionRows(t, w) : null, ascended: t.ascended };
+    if (!t.ascended) return { trial, cosmos: null };
+    const nodes = TREE_BY_ID.kosmos.nodes;
+    const block: Record<string, string | null> = {};
+    for (const n of nodes) block[n.id] = learnBlock(t, w, n.id);
+    return { trial, cosmos: { free: freeCosmic(t), total: cosmicTotal(t), lit: nodes.filter((n) => (t.nodes[n.id] ?? 0) > 0).map((n) => n.id), block, ult: t.ult } };
+  }
+
+  /** Stern des Kosmos-Pfads entzünden; Rückgabe: Meldung */
+  cosmicLearn(id: string): string {
+    const n = NODE_BY_ID[id];
+    if (!this.save || !n || n.tree !== 'kosmos') return '';
+    const r = learn(this.talentSave(), this.talentWorld(), id);
+    if (!r.ok) return r.reason;
+    this.classChanged();
+    audio.play('level', 0.8);
+    return `${n.name} leuchtet.`;
+  }
+
+  /** Ultimate wählen: das der Klasse oder den Himmelssturz (erst, wenn seine Krone leuchtet) */
+  cosmicUltimate(ult: 'stil' | 'kosmos'): string {
+    if (!this.save) return '';
+    const e = chooseUltimate(this.talentSave(), ult);
+    if (e) return e;
+    this.classChanged();
+    return ult === 'kosmos' ? 'Der Himmelssturz antwortet auf dein Erwachen.' : 'Dein Klassen-Ultimate ist wieder bereit.';
   }
 
   /** Nächsten Knoten des Klassenbaums lernen; Rückgabe: Meldung */
@@ -5598,7 +6263,7 @@ export class Game {
         this.touch.show(a, shown);
         if (!shown) continue;
         const lock = v.locked[i];
-        this.touch.setArt(a, lock ? '🔒' : k.icon, lock ? `Kn. ${v.lockForm[i]}` : k.short, lock ? 0 : 1 - (v.cd[i] ?? 0), !lock && (v.cd[i] ?? 0) <= 0, st.accent);
+        this.touch.setArt(a, lock ? '🔒' : k.id, lock ? `Kn. ${v.lockForm[i]}` : k.short, lock ? 0 : 1 - (v.cd[i] ?? 0), !lock && (v.cd[i] ?? 0) <= 0, st.accent);
       }
       this.touch.show('formPage', true);
       this.touch.setButton('formPage', page === 0 ? '6–10' : page === 1 && helmTouch ? 'Geist' : '1–5', 1, true, '#FFD27A');
@@ -5606,7 +6271,7 @@ export class Game {
       for (let i = 0; i < 4; i++) {
         const on = (v.geistRank[i] ?? 0) > 0 && (!helmTouch || page === 2), a = helmTouch ? HELM_GEIST_ACTIONS[i] : `geist${i + 1}`;
         this.touch.show(a, on);
-        if (on) this.touch.setArt(a, GEIST[i].icon, GEIST[i].short, 1 - (v.geist[i] ?? 0), (v.geist[i] ?? 0) <= 0, GEIST[i].color);
+        if (on) this.touch.setArt(a, GEIST[i].id, GEIST[i].short, 1 - (v.geist[i] ?? 0), (v.geist[i] ?? 0) <= 0, GEIST[i].color);
       }
       // Sturm-Erwachen: füllt sich mit der Willenskraft; im Erwachen läuft die Restzeit, mit Ultimate leuchtet der Knopf
       // (4.91: am Steuer erwacht die Figur an Deck und entfesselt das Ultimate in einem – der Knopf heißt dort immer „Ultimate“)
@@ -5775,7 +6440,7 @@ export class Game {
     this.after(() => this.overlay.showBanner('Stufe 101 – Aufstieg', `Der Kosmos-Baum ist offen · +${r.cosmic} kosmische Punkte · das 15. Ultimate „Himmelssturz“ wartet in seiner Krone`), 900);
     // 4.6G: verborgene Belohnung des Aufstiegs (Kosmos-Umhang samt Sternenreif und Sternbild-Schultern)
     this.grantEndgame(4800);
-    this.hud.setPlayer(s.player.name, `${FACTION_LABELS[s.player.faction]} · ${rankName(s.player.faction, s.player.fame)} · Stufe ${s.player.level}`);
+    this.showPlayer();
     this.persist();
     return null;
   }
@@ -5792,6 +6457,19 @@ export class Game {
   // ---------- Charakter-Editor ----------
 
   /** Editor öffnen: für ein neues Spiel (slot) oder um das Aussehen zu ändern */
+  /** 6.0: Ort des Editors im Spiel (Überschrift) und wohin es danach geht; Vorgabe = Pausenmenü */
+  private editorPlace: { label: string; back: () => void; mirror?: boolean } | null = null;
+  /** Spiegel der Kapitänskajüte ([E]) */
+  openMirror() { this.editorPlace = { label: 'Kapitänskajüte · Spiegel', back: () => this.resume(), mirror: true }; this.openEditor(null); }
+  /** Schneiderei im Hafen (Hafenfenster, Gespräch mit der Händlerin) */
+  openTailor(back: () => void) { this.editorPlace = { label: 'Hafen · Schneiderei', back }; this.openEditor(null); }
+  private leaveEditorPlace() {
+    const p = this.editorPlace;
+    this.editorPlace = null;
+    this.state.set('pause');
+    if (p) p.back(); else this.menus.showPause();
+  }
+
   openEditor(newSlot: number | null, resume: EditorResult | null = null) {
     if (!this.assets) { this.hud.toast('Figuren werden noch geladen …'); return; }
     const isNew = newSlot !== null;
@@ -5804,7 +6482,13 @@ export class Game {
     this.menus.hide();
     this.stage ??= new EditorStage();
     // Vorschau mit der angelegten Ausrüstung: eigener Look aus dem Editor, darüber Beute, Schienen, Helm und die Anprobe
-    const gearLook = (look: CharacterLook, tryOn: string[] | null) => (this.save ? this.displayLook(this.save, look, tryOn) : (tryOn?.length ? { ...look, extra: tryOn } : look));
+    // 6.0: eine neue Figur trägt, was sie im Kleiderschrank wählt (Aussehen, das ein Kapitän dieses Rechners schon gefunden hat)
+    const fresh = isNew ? { wardrobe: this.sharedLooks(), transmog: { ...(resume?.transmog ?? {}) } } as unknown as GearState : null;
+    const gearLook = (look: CharacterLook, tryOn: string[] | null): CharacterLook => {
+      if (!isNew && this.save) return this.displayLook(this.save, look, tryOn);
+      const extra = withTryOn(fresh ? visibleGear(fresh, []) : [], tryOn ?? []);
+      return { ...look, ...clothColors(look, extra, undefined), ...(extra.length ? { extra } : {}) };
+    };
     // 4.6G: Studio beginnt in der Hafen-Haltung bei Sonne; Aura und Sturm-Erwachen nutzen die (ausgeliehenen) Effekt-Pools der Welt
     this.stage.setPose('hafen');
     this.stage.setLight('sonne');
@@ -5812,6 +6496,7 @@ export class Game {
     this.stage.attachVfx(this.world.lendVfx(this.stage.scene, this.stage.camera));
     const baseAct = isNew ? null : this.world.actionStyle;
     this.stage.armBare = false;
+    this.stage.gearBare = isNew;
     this.stage.show(this.assets, gearLook(initial.look, null), styleIdOf(initial.style, initial.blade), baseAct);
     this.stage.preset('ganz');
     this.renderer.setView(this.stage.scene, this.stage.camera);
@@ -5823,11 +6508,22 @@ export class Game {
       this.stage?.setAura(null);
       this.stage?.attachVfx(null);
       this.stage?.releaseKit();
+      undressEditorStage(this.stage);
       this.world.lendVfx(null, null);
       this.useWorldView();
       this.renderer.resize();
     };
-    const s = this.save;
+    const s = isNew ? null : this.save;
+    // Kleiderschrank: Abbrechen stellt die alte Wahl wieder her
+    const wg = fresh ?? s?.gear ?? null;
+    const before = { ...(wg?.transmog ?? {}) };
+    if (s) for (const id of this.sharedLooks()) unlockLook(s.gear, id);
+    const wardrobe: WardrobeHost | undefined = wg ? {
+      looks: () => wg.wardrobe ?? [],
+      chosen: () => wg.transmog ?? {},
+      worn: (cat) => (wg.outfit ? shownPiece({ ...wg, transmog: {} }, cat) : null),
+      pick: (cat, id) => { if (setTransmog(wg, cat, id)) audio.play('equip'); },
+    } : undefined;
     const gear = !isNew && s ? ((): EditorGearHost => {
       const g = s.gear;
       ensureLoot(g);
@@ -5845,11 +6541,14 @@ export class Game {
       anime: true,
       initial,
       gear,
+      wardrobe,
+      place: this.editorPlace?.label,
       // Block C2: `weapon` = Waffe nur zur Ansicht (Reiter „Waffen“) – dann auch in Unterwäsche sichtbar; sonst die Waffe der Klasse
       onChange: (r, sid, tryOn, weapon) => {
         const st = this.stage;
         if (!st) return;
         st.armBare = !!weapon;
+        st.gearBare = isNew || !!tryOn?.length || this.editor?.section === 'schrank';
         st.show(this.assets!, gearLook(r.look, tryOn), sid, weapon ? weapon.act : baseAct);
       },
       onPreview: (k) => this.stage?.preview(k),
@@ -5865,6 +6564,7 @@ export class Game {
       onAuraLevel: (v) => this.settings.update({ gearAura: v }),
       onDone: (r) => {
         close();
+        if (fresh) r.transmog = { ...fresh.transmog };
         // 4.7D.1: im Einstieg folgt auf das Aussehen der Klassen-Showcase (Stufe C), erst „Abenteuer starten“ beginnt das Spiel
         if (isNew && this.creation) { this.stage = null; this.openShowcase(newSlot!, r); return; }
         if (isNew) void this.newGame(newSlot!, r);
@@ -5874,12 +6574,12 @@ export class Game {
         close();
         if (isNew && this.creation) { this.creation.back(); this.stage = null; this.openSideSelect(); return; }
         if (isNew) this.backToRoster();
-        else { this.state.set('pause'); this.menus.showPause(); }
+        else { if (wg) wg.transmog = before; this.leaveEditorPlace(); }
       },
       // Block C2: „Zurück zum Menü“ – die Erschaffung endet ganz (Hauptmenü), im Spiel geht es ins Pausenmenü (Änderungen verworfen)
       onMenu: () => {
         close();
-        if (!isNew) { this.state.set('pause'); this.menus.showPause(); return; }
+        if (!isNew) { if (wg) wg.transmog = before; this.leaveEditorPlace(); return; }
         if (this.creation) { this.leaveCreationViews(); this.creation = null; this.stage = null; this.useWorldView(); this.renderer.resize(); }
         this.state.set('menu');
         this.menus.showMain();
@@ -5888,6 +6588,8 @@ export class Game {
     // Block C2: Editor-Modul erst jetzt laden (beim ersten Öffnen wenige Millisekunden, die Bühne steht schon); wurde die Ansicht
     // inzwischen verlassen, entsteht kein Editor mehr
     const stageAtOpen = this.stage;
+    // 6.0: Achterdeck mit Hafen im Rücken (auf Abruf, Karten einzeln hochgeladen; die Bühne steht schon und blendet um)
+    void dressEditorStage(stageAtOpen, !!this.editorPlace?.mirror, (t) => this.renderer.uploadTexture(t), () => this.stage === stageAtOpen && this.state.is('editor'), () => !this.state.is('editor'));
     const mount = (m: EditorModule) => {
       if (this.editor || this.stage !== stageAtOpen || !this.state.is('editor')) return;
       this.editor = buildEditor(m.CharacterEditor);
@@ -5961,6 +6663,7 @@ export class Game {
       return {
         slot: x.slot, kind: 'char', name: p.name, level: p.level, faction: FACTION_LABELS[p.faction], cls: c ? classTitle(c) : 'Ohne Klasse',
         gear: [weapon, armor].filter(Boolean).join(' · '), rank: rankName(p.faction, p.fame), playTime: formatPlayTime(d.meta.playTime),
+        crest: c?.slots[0]?.spec ? SPECS[c.slots[0].spec].crest : undefined, navy: p.faction === 'marine',
         saved: formatDate(d.meta.updated), error: x.error,
       };
     });
@@ -6075,7 +6778,7 @@ export class Game {
   private leavePreGame() {
     this.sideSelect?.dispose(); this.sideSelect = null;
     // ein noch offener Aussehens-Editor (Prüfpfade, Doppelklick) – samt geliehener Effekt-Pools
-    if (this.editor) { this.editor.dispose(); this.editor = null; this.stage?.setAura(null); this.stage?.attachVfx(null); this.stage?.releaseKit(); }
+    if (this.editor) { this.editor.dispose(); this.editor = null; this.stage?.setAura(null); this.stage?.attachVfx(null); this.stage?.releaseKit(); undressEditorStage(this.stage); }
     this.closeCharacterSelect();
     this.leaveCreationViews();
     this.menus.hide();
@@ -6153,16 +6856,27 @@ export class Game {
   openClassPreview() {
     if (!this.assets) { this.hud.toast('Figuren werden noch geladen …'); return; }
     if (this.save || this.creation || this.showcase) return;
-    // 4.93A-Fix: die Vorschau zeigt die Kino-Effekte – sind ihre Netze noch unterwegs (AssetStreamingPool), kurz warten und dann öffnen
-    if (!vfxMeshesReady()) {
-      this.hud.toast('Effekte werden geladen …', 1.5);
-      void this.world.streamVfx().then(() => { if (this.state.is('menu') && !this.save && !this.creation && !this.showcase) this.openClassPreview(); });
+    // 6.0: erst öffnen, wenn Kino-Effekte (4.93A-Fix, AssetStreamingPool), Figur, Säbel und ihre Shader bereit sind – sonst zeigte das Fenster anfangs nur Laterne und Riemen ohne Figur
+    // und das Bild stand beim allerersten Öffnen bis zu 16 s still (Bart- und Waffen-Programm am Stück übersetzt)
+    const look = this.world.playerLook ?? harborStandardLook();
+    if (!this.previewPass && (!this.previewReady || !vfxMeshesReady() || heroMissing(look))) {
+      if (this.previewWait) return;
+      this.previewWait = true;
+      const still = this.menus.previewBusy();
+      const open = () => {
+        this.previewWait = false; this.previewReady = true;
+        // nur, wenn das Hauptmenü noch offen ist (der Spieler kann inzwischen etwas anderes gewählt haben)
+        if (!still() || !this.state.is('menu')) { assetPool.leaveScope('preview:saebel'); return; }
+        this.previewPass = true;
+        this.openClassPreview();
+        this.previewPass = false;
+      };
+      void this.preparePreview(look).then(open, open);
       return;
     }
     this.leaveCreationViews();
     this.menus.hide();
     this.classPreviewOn = true;
-    const look = this.world.playerLook ?? harborStandardLook();
     this.openShowcase(-1, { name: 'Kapitän', faction: 'pirat', style: 'schwert', blade: 'saebel', look }, new CreationFlow(previewCreation()));
   }
 
@@ -6175,6 +6889,23 @@ export class Game {
     this.renderer.resize();
     this.state.set('menu');
     this.menus.showMain();
+  }
+
+  /** 6.0: Klassenvorschau vorbereitet (einmal je Seite) bzw. gerade in Vorbereitung */
+  private previewReady = false;
+  private previewWait = false;
+  /** zweiter Anlauf nach der Vorbereitung: nicht noch einmal warten (auch nicht, wenn eine Datei dauerhaft fehlt) */
+  private previewPass = false;
+
+  /**
+   * 6.0: alles, was die Klassenvorschau im ersten Bild zeigt, vorher bereitlegen – dieselbe Regel wie beim Spielstart (`awaitWarm`): Vorwärm-Stufe,
+   * Effekt-Netze, Körper und Kleidung, der echte Säbel und ihre Programme, alles gleichzeitig (das Menü läuft währenddessen flüssig weiter).
+   */
+  private async preparePreview(look: CharacterLook): Promise<void> {
+    const warm = (o: Parameters<GameRenderer['warmObjectAsync']>[0]) => this.renderer.warmObjectAsync(o);
+    const figure = async () => { await heroMissing(look); await this.world.warmPlayer(warm); };
+    const blade = async () => { await streamHeroSabre('preview:saebel'); const b = heroWeaponFor('w_saebel', this.world.weaponLook, 'r'); if (b) await warm(b); };
+    await Promise.all([this.warmExtras, this.world.streamVfx(), figure(), blade()]);
   }
 
   /** 4.92: läuft die Klassenvorschau vom Startbildschirm (Prüfungen) */
@@ -6212,13 +6943,8 @@ export class Game {
       this.world.updatePlayer(look, this.activeStyle(), this.currentAction());
       this.applyPower();
       this.persistNow();
-      this.state.set('pause');
-      this.menus.showPause();
-      this.hud.toast('Neuer Look gespeichert.');
-      return;
     }
-    this.state.set('pause');
-    this.menus.showPause();
+    this.leaveEditorPlace();
     this.hud.toast('Neuer Look gespeichert.');
   }
 
@@ -6236,6 +6962,9 @@ export class Game {
     data.player.style = r.style;
     data.player.blade = r.blade;
     data.player.look = r.look;
+    // 6.0: gemeinsamer Kleiderschrank aller Kapitäne dieses Rechners und die Wahl aus dem Editor
+    for (const id of this.sharedLooks()) unlockLook(data.gear, id);
+    for (const [cat, id] of Object.entries(r.transmog ?? {})) setTransmog(data.gear, cat as GearCat, id);
     // 4.7A: man beginnt als Schiffsjunge ohne Gold und mit bloßen Fäusten – die erste Klinge schmiedet Bodo in der Einführung
     data.player.gold = 0;
     data.player.actionStyle = 'sturmfaust';
@@ -6386,7 +7115,7 @@ export class Game {
       if (qi >= 0 && qi !== data.ship.tier) { this.qaRealTier = data.ship.tier; data.ship.tier = qi; }
     }
     this.world.leaveTitle();
-    this.world.setState({ boat: data.world.boat, env: { time: data.world.time, weather: data.world.weather as WeatherId } });
+    this.world.setState({ boat: data.world.boat, env: { time: data.world.time, weather: data.world.weather as WeatherId, day: data.world.day ?? 0 } });
     // Lebendiges Meer (Phase 4.3C): Ereignisse, Konvois und Wetterzellen aus dem Spielstand; der Zufall hängt am Spielstand (gleiche Welt nach dem Laden)
     this.world.seedSeaEvents(data.world.seaEvents ?? null, ((data.meta.created % 4294967296) ^ 0x5eaf00d) >>> 0);
     // Mega-Inseln (4.4A): Ruhezeiten geräumter Bezirke und besiegter Kommandanten überdauern das Laden
@@ -6420,7 +7149,7 @@ export class Game {
     this.quests = new QuestSystem(data.progress, p.faction, {
       completed: (q) => this.onQuestDone(q),
       // 4.7E: der Schwur-Schritt öffnet den Rat der Gesandten, sobald das Gespräch vorbei ist
-      advanced: (_q, next) => { this.hud.toast(`Neues Ziel: ${next.text}`, 3.5); if (next.type === 'pledge') this.councilDue = true; },
+      advanced: (_q, next) => { if (!this.dialogSession && !this.justDone) this.hud.toast(`Neues Ziel: ${next.text}`, 3.5); if (next.type === 'pledge') this.councilDue = true; },
     }, () => this.teamId());
     // 4.7E: Live-Kriegs-Quests und Team-Treue aus dem Spielstand (Engine, Seesystem, Kampagnen-Kriegsziel)
     this.warQuestDir.state = data.world.warQuests ? cleanWarQuests(data.world.warQuests) : newWarQuestState();
@@ -6435,11 +7164,21 @@ export class Game {
     }
     this.occupation.reset();
     this.occupation.sync();
-    this.after(() => this.startAutoChapters(), 2500);
+    // 6.0: eingeordnete alte Stände bekommen einen Rückblick und die Geschenke, die ihre übersprungenen Kapitel vergeben hätten
+    this.chapterCards.length = 0;
+    this.quietChapter = null;
+    this.after(() => {
+      if (!isPrivate(data.progress.instance ?? legacyInstance())) {
+        const late = this.story.loaded(), back = this.story.recap();
+        if (back) this.chapterCards.unshift(back);
+        if (late.length) this.after(() => this.hud.toast(`Nachgereicht aus der Geschichte: ${late.join(' · ')}`, 7), 1200);
+      }
+      this.startAutoChapters();
+    }, 2500);
     this.applyPower();
     this.syncFleet(true);
     this.world.healPlayer();
-    this.hud.setPlayer(p.name, `${FACTION_LABELS[p.faction]} · ${rankName(p.faction, p.fame)} · Stufe ${p.level}`);
+    this.showPlayer();
     this.refreshWeaponHud();
     this.menus.hide();
     this.input.flush();
@@ -6540,7 +7279,7 @@ export class Game {
     const inst = (s.progress.instance ??= legacyInstance());
     this.world.setGates(worldGates(inst));
     // Ankerglück am Morgen nach dem Gewitter; die Schaluppe aus dem Spielstand – bis zur Übergabe verstaut (man hat noch kein Schiff)
-    if (fresh || !inst.ship) this.world.setState({ boat: { x: HOME_SPAWN.x, z: HOME_SPAWN.z, heading: HOME_SPAWN.heading }, env: { time: fresh ? 8 : s.world.time, weather: fresh ? 'klar' : (s.world.weather as WeatherId) } });
+    if (fresh || !inst.ship) this.world.setState({ boat: { x: HOME_SPAWN.x, z: HOME_SPAWN.z, heading: HOME_SPAWN.heading }, env: { time: fresh ? 8 : s.world.time, weather: fresh ? 'klar' : (s.world.weather as WeatherId), day: s.world.day ?? 0 } });
     this.restoreShip();
     if (!inst.ship) this.world.stowShip(true);
     // nur Leinen am Leib, bis der Bürgermeister ordentliche Seemannskleidung schenkt; was die Brandung nicht genommen hat, ist nichts (kein Gold)
@@ -6559,7 +7298,7 @@ export class Game {
       const t1 = QUEST_BY_ID.t1;
       audio.play('bell');
       this.state.set('pause');
-      this.menus.showStory('Gestrandet', qs && t1 ? qs.introOf(t1) : '', () => this.resume());
+      this.menus.showStory('Gestrandet', qs && t1 ? qs.introOf(t1) : '', () => this.resume(), '', 'bucht');
     } else this.hud.toast('Einführung: Ankerglück', 3);
   }
 
@@ -6608,7 +7347,7 @@ export class Game {
     if (!this.quests?.isDone('rat') && !this.teamId()) { this.quests?.accept('rat'); this.quests?.setTracked('rat'); }
     this.world.healPlayer();
     this.refreshWeaponHud();
-    this.hud.setPlayer(s.player.name, `${FACTION_LABELS[s.player.faction]} · ${rankName(s.player.faction, s.player.fame)} · Stufe ${s.player.level}`);
+    this.showPlayer();
     this.touch.setLayout(SEA_TOUCH);
     this.persist();
     this.hud.toast('Prolog und Einführung übersprungen – die Bernsteinsee steht dir offen.', 4);
@@ -6642,7 +7381,7 @@ export class Game {
       offerPath: () => g.tutorialPathCard(),
       geistUses: () => g.world.playerFoot?.tally.geist ?? 0,
       spawnRaid: (extra) => {
-        // der Trupp kommt vom Hafen her (Hafenmeisterin Ilse) und landet ein Stück vor der Figur
+        // der Trupp kommt vom Hafen her (Hafenkapitänin Ilse) und landet ein Stück vor der Figur
         const home = g.world.homeIsland, p = g.world.playerPos;
         const lx = p.x - home.x, lz = p.z - home.z, dx = ANKER_NPC.ilse[0] - lx, dz = ANKER_NPC.ilse[1] - lz, d = Math.hypot(dx, dz) || 1, k = Math.min(14, d) / d;
         return g.world.spawnRaid([...(extra ? TUTORIAL.raidExtra : TUTORIAL.raid)], TUTORIAL.raidLevel, lx + dx * k, lz + dz * k);
@@ -6667,7 +7406,7 @@ export class Game {
     this.world.faji?.refresh(n, this.activeStyle());
     audio.play('level');
     this.overlay.showBanner(`Stufe ${n}!`, '+1 Talentpunkt (Taste N oder K) · mehr Leben und Angriffskraft');
-    this.hud.setPlayer(s.player.name, `${FACTION_LABELS[s.player.faction]} · ${rankName(s.player.faction, s.player.fame)} · Stufe ${n}`);
+    this.showPlayer(undefined, n);
     this.persist();
   }
 
@@ -6821,6 +7560,9 @@ export class Game {
     // die Touch-Belegung wechselt mit der Bedienart: das ausgeklappte Fenster neu über die Knöpfe legen (nach dem Neuaufbau der Knöpfe)
     requestAnimationFrame(() => this.chatUi.refit());
     this.partyUi.el.classList.toggle('compact', m === 'sail');
+    // 6.0: am Steuer füllt die Schiffstafel samt Flotte die linke Spalte – die Gruppe steht dann rechts unter Karte und Auftrag
+    const partyZone = m === 'sail' ? this.hud.regions.tr : this.hud.regions.ml;
+    if (this.partyUi.el.parentElement !== partyZone) partyZone.append(this.partyUi.el);
   }
 
   /** Lebt die MMO-Schicht? (Prüfungen) */
@@ -6856,7 +7598,7 @@ export class Game {
       onHit: (from, name, dmg, land) => this.pvpHit(from, name, dmg, land),
       onLootShare: (m) => this.lootShared(m.name, m.gold, m.rep, m.power, m.n),
       onLootGet: (m) => this.grantNetItem(m.item, m.how, m.name),
-      onRolls: () => this.lootUi.sync(this.mmo?.rolls ?? []),
+      onRolls: () => { this.lootUi.sync(this.mmo?.rolls ?? []); this.hud.relayout(); },
       onRide: (ok, _ship, text) => this.rideAnswer(ok, text),
       onRideRequest: () => this.requestRide(),
       onUnrideRequest: () => this.endRideNow(),
@@ -7118,21 +7860,21 @@ export class Game {
       const d = EQUIP_BY_ID[it.ref];
       const cat = d ? catOf(d) : null;
       const GLYPH: Record<string, GlyphKind> = { head: 'helm', shoulder: 'shoulder', chest: 'chest', cloak: 'cloak', hands: 'glove', legs: 'greave', feet: 'boot', mainhand: 'sword', offhand: 'dagger' };
-      out.glyph = glyphSvg(cat ? GLYPH[cat] ?? 'chest' : 'chest', col);
+      out.glyph = (d && itemArt(`set:${d.id}`)) || glyphSvg(cat ? GLYPH[cat] ?? 'chest' : 'chest', col);
       if (d && s) {
         const cur = lootDef(s.gear.outfit?.[cat!]);
         compare((d.bonus ?? {}) as Record<string, number>, ((cur?.bonus) ?? {}) as Record<string, number>);
         out.owned = !!s.gear.loot?.includes(d.id);
       }
     } else if (it.kind === 'trinket') {
-      out.glyph = glyphSvg('amulet', col);
+      out.glyph = itemArt(`trinket:${it.ref}`) || glyphSvg('amulet', col);
       const t = TRINKET_BY_ID[it.ref];
       if (t && s) {
         const cur = s.gear.trinket ? TRINKET_BY_ID[s.gear.trinket] : null;
         compare(t.bonus as Record<string, number>, (cur?.bonus ?? {}) as Record<string, number>);
         out.owned = s.gear.trinkets.includes(t.id);
       }
-    } else out.glyph = glyphSvg('flask', col);
+    } else out.glyph = itemArt(`item:${it.ref}`) || glyphSvg('flask', col);
     return out;
   }
 
@@ -7227,7 +7969,7 @@ export class Game {
       const f = m.team ? FACTIONS[m.team as FactionId] : null;
       const row = rows[n] ?? (rows[n] = { id: '', name: '', level: 0, icon: '', role: '', crest: '', leader: false, hpFrac: 1, willFrac: 0, where: '', near: false, targeted: false });
       row.id = m.id; row.name = m.name; row.level = mmo.profiles.get(m.id)?.level ?? m.level;
-      row.icon = spec?.crest ?? '•'; row.role = m.role || 'Rolle offen'; row.crest = f?.color ?? '#9AA3AE'; row.leader = party.leader === m.id;
+      row.icon = spec?.crest ?? '•'; row.look = this.world.mmoLive?.rigOf(m.id)?.look ?? null; row.role = m.role || 'Rolle offen'; row.crest = f?.color ?? '#9AA3AE'; row.leader = party.leader === m.id;
       row.hpFrac = v ? v.hp / Math.max(1, v.mhp) : r ? r.last.hp / Math.max(1, r.last.mhp) : 1;
       row.willFrac = v ? v.will / Math.max(1, v.mwill) : 0;
       row.where = v?.ride ? `an Bord bei ${mmo.nameOf(v.ride)}` : `${v?.zone || r?.last.zone || 'unterwegs'} · ${d < 15 ? 'in der Nähe' : fmtDist(d)}`;
@@ -7278,7 +8020,7 @@ export class Game {
     if (leader === mmo.id) { mmo.system('Du führst die Gruppe selbst – deine Mitstreiter können bei dir an Bord kommen.'); return; }
     if (!this.world.canRide()) { mmo.system('Mitfahren geht nur von deinem Schiff aus (am Steuer oder an Deck).'); return; }
     const e = this.rideTargetShip(leader);
-    if (!e) { mmo.system(`Das Schiff von ${mmo.nameOf(leader)} ist zu weit weg – höchstens ${MMO.rideRange} m.`); return; }
+    if (!e) { mmo.system(`Das Schiff von ${mmo.nameOf(leader)} ist zu weit weg – höchstens ${fmtDist(MMO.rideRange)}.`); return; }
     const k = Math.max(0, mmo.party.members.findIndex((m) => m.id === mmo.id) - 1);
     const slot = rideSlot(k, e.ship.cls.L, e.ship.cls.W, { x: 0, z: 0 });
     this.pendingRide = { e, rx: slot.x, rz: slot.z };
@@ -7571,7 +8313,7 @@ export class Game {
     if (this.world.prologueRunning) return this.writeSave();
     this.fleetCmd.pullState();
     const ws = this.world.getState();
-    this.save.world = { boat: ws.boat, time: ws.env.time, weather: ws.env.weather, seaEvents: this.world.seaEvents?.snapshot() ?? null, chart: chartToSave(this.world.discovered, this.world.chartZones), mega: this.world.megaSnapshot(), kaiser: this.world.kaiserSnapshot(), factionWar: this.world.factionWarSnapshot(), warQuests: this.warQuestDir.state };
+    this.save.world = { boat: ws.boat, time: ws.env.time, weather: ws.env.weather, day: ws.env.day ?? 0, seaEvents: this.world.seaEvents?.snapshot() ?? null, chart: chartToSave(this.world.discovered, this.world.chartZones), mega: this.world.megaSnapshot(), kaiser: this.world.kaiserSnapshot(), factionWar: this.world.factionWarSnapshot(), warQuests: this.warQuestDir.state, waypoint: this.save.world.waypoint ?? null };
     const sh = this.world.ship;
     this.save.ship.hull = sh.maxHull > 0 ? Math.max(0.05, sh.hull / sh.maxHull) : 1;
     this.save.ship.sail = sh.sail;
@@ -7654,6 +8396,7 @@ export class Game {
     document.documentElement.style.setProperty('--hud-scale', String(s.hudScale));
     this.touch.setScale(s.hudScale);
     this.sectorBanner.enabled = s.sectorBanner;
+    setPlaqueEnabled(s.sectorBanner);
     this.overlay.numbers = s.damageNumbers;
     this.hud.setCrewDock(s.crewDock);
     // Regler „Kamera-Erschütterung“ (0 … 100 %)
@@ -7679,7 +8422,10 @@ export class Game {
     const show = this.state.is('play') && (mode === 'on' || (mode === 'auto' && this.input.lastDevice === 'touch'));
     this.touch.setVisible(show);
     // die Oberfläche lässt unten Platz für die Touch-Knöpfe (css/hud.css)
+    const was = document.documentElement.classList.contains('touch');
     document.documentElement.classList.toggle('touch', show);
+    // 6.0: erst am Steuer auf Touch gewechselt (oder zurück): Chat, Beutewurf und Gruppe in die Zone der neuen Bedienart, sonst liegt der Chat auf „Ruder verlassen“
+    if (was !== show && this.mmo) this.dockSocial(this.world.mode);
   }
 
   private controlsHint(): string {

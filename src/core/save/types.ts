@@ -9,7 +9,9 @@ import { emptyEconomy, type EconomyState } from '../../data/economy';
 import { neutralEvolution, starterEvolution, type ShipEvolution } from '../../data/shipEvolution';
 import { emptyCosmetics, type ShipCosmeticsSave } from '../../data/shipCosmetics';
 import { newInstance, type InstanceSave } from '../../story/tutorialInstance';
+import { emptyStory, type StoryState } from '../../story/storyState';
 import { emptyUnlocks, type ConquestRecord, type Unlocks } from '../../raid/occupation';
+import { emptyRaidSave, type RaidSave } from '../../raid/raidSave';
 import { emptyReputation, type FactionReputationState } from '../../data/reputation';
 import type { WorldEventState } from '../../world/worldEventDirector';
 import type { FactionWarState } from '../../world/factionWarEngine';
@@ -17,12 +19,13 @@ import { emptyChart, type ChartState } from '../../world/mapDiscovery';
 import { emptyTalents, type TalentSave } from '../talentRules';
 import { newAllegiance, type AllegianceSave } from '../../data/allegiance';
 import type { WarQuestState } from '../../story/warQuests';
+import type { Waypoint } from '../../ui/map/waypoint';
 import type { CrewRoster } from '../../crew/crewTypes';
 import { starterRoster } from '../../crew/crewRules';
 import type { ArmadaState } from '../../fleet/fleetTypes';
 import { emptyArmada } from '../../fleet/fleetRules';
 
-export const SAVE_VERSION = 30;
+export const SAVE_VERSION = 31;
 
 export interface QuestProgress { id: string; step: number; count: number }
 
@@ -45,6 +48,10 @@ export interface ProgressState {
   conquest?: Record<string, ConquestRecord>;
   /** Dauerhafte Freischaltungen aus Raids: Fraktions-Segel, Verzierungen und erbeutete Boss-Stücke – gehen bei einer Rückeroberung nie verloren */
   unlocks?: Unlocks;
+  /** 6.0 (seit Version 31): kleine Überfälle, Kajüten-Kasse, Raid-Zähler und Trophäen-Offiziere (raid/raidSave.ts); fehlt in älteren Ständen (dann leer) */
+  raids?: RaidSave;
+  /** 6.0 (seit Version 31): Gedächtnis der Hauptgeschichte – Entscheidungen, Geschenke, übersprungene Kapitel (story/storyState.ts); fehlt es, ordnet `placeStory` den Stand ein */
+  story?: StoryState;
   /** Fraktions-Ehre, Kopfgeld und Baupläne aus Seeschlachten (seit Version 14); das Ansehen steht in `standing`. Fehlt in älteren Spielständen (dann leer). */
   reputation?: FactionReputationState;
   /** Handel, Fracht, Unterhalt, Fahndungsdruck und freigeschaltete Munition (seit Version 16, data/economy.ts); fehlt in älteren Spielständen */
@@ -89,6 +96,10 @@ export interface GearState {
   loot?: string[];
   outfit?: Partial<Record<'head' | 'shoulder' | 'chest' | 'cloak' | 'hands' | 'legs' | 'feet' | 'mainhand' | 'offhand', string | null>>;
   dyes?: Record<string, [string, string]>;
+  /** 6.0 (seit Version 31): Kleiderschrank – für immer freigeschaltete Aussehen der Socket-Ausrüstung (gear600/wardrobe.ts) */
+  wardrobe?: string[];
+  /** 6.0: gezeigtes Aussehen je Platz, getrennt von den Werten (fehlt = wie angelegt, 'aus' = nichts zeigen) */
+  transmog?: Partial<Record<'head' | 'shoulder' | 'chest' | 'cloak' | 'hands' | 'legs' | 'feet' | 'mainhand' | 'offhand', string>>;
 }
 
 export interface ShipState {
@@ -194,6 +205,8 @@ export interface SaveData {
     time: number;
     /** Wetter-ID aus data/world.ts */
     weather: string;
+    /** 6.0: Spieltag seit Beginn (Mondphase, Leuchtnächte); fehlt in alten Ständen = 0 */
+    day?: number;
     /**
      * Das lebendige Meer (seit Version 19, Phase 4.3C): Welt-Ereignisse, Handelskonvois und Wetterzellen als reine Daten (world/worldEventDirector.ts).
      * null = noch keins (es entsteht beim Spielstart neu).
@@ -224,6 +237,8 @@ export interface SaveData {
      * Beiträge je Spieler, getrennt vom Rendering (Gruppen in Phase 4.8A).
      */
     warQuests?: WarQuestState | null;
+    /** 6.0 (seit Version 31): eigener Wegpunkt auf der Karte in Weltkoordinaten (ui/map/waypoint.ts); null oder fehlend = keiner */
+    waypoint?: Waypoint | null;
   };
   progress: ProgressState;
   gear: GearState;
@@ -268,10 +283,10 @@ export function createSave(name: string, faction: Faction, gameVersion: string, 
       // 4.7B: feste Klasse (das Spiel setzt sie bei der Erschaffung aus Kampfstil und Klinge)
       cls: classOfCreation('schwert', 'saebel'),
     },
-    world: { boat: null, time: 9, weather: 'klar', seaEvents: null, chart: emptyChart(), mega: {}, kaiser: {}, factionWar: null, warQuests: null },
+    world: { boat: null, time: 9, weather: 'klar', day: 0, seaEvents: null, chart: emptyChart(), mega: {}, kaiser: {}, factionWar: null, warQuests: null, waypoint: null },
     // 4.7A: neue Spiele beginnen im Gewitter-Prolog (danach die private Einführung „Ankerglück“); 4.7E: der Rat der Gesandten wartet
-    progress: { ...defaultProgress(faction), instance: newInstance(), allegiance: newAllegiance() },
-    gear: { weapon: 0, armor: 0, potions: 3, shrine: 0, trinkets: [], trinket: null, items: {}, heads: [], head: null, bar: ['proviant', null, null, null], owned: [], worn: {} },
+    progress: { ...defaultProgress(faction), instance: newInstance(), allegiance: newAllegiance(), raids: emptyRaidSave((now % 2147483647) | 1), story: emptyStory() },
+    gear: { weapon: 0, armor: 0, potions: 3, shrine: 0, trinkets: [], trinket: null, items: {}, heads: [], head: null, bar: ['proviant', null, null, null], owned: [], worn: {}, wardrobe: [], transmog: {} },
     // 4.6H: ein gemeinsamer Punktetopf – der Startpunkt (früher ein Faji-Punkt) liegt als Bonus-Talentpunkt bereit
     skills: { learned: {}, slots: [null, null, null], sp: 0, awakened: [] },
     ship: defaultShip(faction),

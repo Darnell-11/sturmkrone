@@ -23,9 +23,11 @@ import { migrateSave } from '../src/core/save/migrations';
 import { SAVE_VERSION, createSave } from '../src/core/save/types';
 import { legacyIslandPos, migratePoint } from '../src/core/save/worldMigration';
 import { DISCOVERY } from '../src/world/mapDiscovery';
-import { LABEL_ZOOM, MAP_MARGIN, discMargins, fitAll, fitScale, setMapSafeArea } from '../src/ui/mapView';
-import { defaultLayers, drawWorldMap, lastLabels } from '../src/ui/worldMapDraw';
-import type { WorldMapData } from '../src/ui/minimap';
+import { LABEL_ZOOM, MAP_MARGIN } from '../src/ui/mapView';
+import { chartSheetOf } from '../src/ui/map/chartArt';
+import { defaultLayers, drawChartLive, lastLabels } from '../src/ui/map/chartLive';
+import type { WorldMapData } from '../src/ui/map/mapMarks';
+import { chartView, fakeCtx, overlaps } from './helpers/mapCanvas';
 
 const ALL = REGIONS.flatMap((r) => r.islands);
 const MAIN = ALL.filter((i) => !i.skerry);
@@ -280,15 +282,16 @@ describe('WorldEventDirector 4.5C: 6 – 8 Ereignisse, 2 200 m Abstand, über di
       for (const o of before) if (d.active().some((e) => e.id === o.id) && Math.hypot(o.x - ev.x, o.z - ev.z) < DIRECTOR.minSpacing - 1e-6) spacingBad++;
       if (Math.hypot(ev.x - P[0].x, ev.z - P[0].z) < DIRECTOR.spawnMin - 1e-6) nearBad++;
     }
-    counts.push(d.active().length);
+    // Trümmer und Flöße nach Schlachten und Schiffsuntergängen (6.0) sind Folgen und belegen keinen Platz
+    counts.push(d.active().filter((e) => !e.battle).length);
   }
 
-  it('6 bis 8 laufen gleichzeitig (nach dem Auffüllen), nie mehr als 8', () => {
-    expect(DIRECTOR.minActive).toBe(6);
-    expect(DIRECTOR.maxActive).toBe(8);
-    expect(Math.max(...counts)).toBeLessThanOrEqual(8);
+  it('7 bis 11 laufen gleichzeitig (seit 6.0, nach dem Auffüllen), nie mehr als 11', () => {
+    expect(DIRECTOR.minActive).toBe(7);
+    expect(DIRECTOR.maxActive).toBe(11);
+    expect(Math.max(...counts)).toBeLessThanOrEqual(11);
     const after = counts.slice(120);
-    expect(after.filter((c) => c >= 6).length / after.length).toBeGreaterThan(0.9);
+    expect(after.filter((c) => c >= 7).length / after.length).toBeGreaterThan(0.9);
   });
 
   it('Mindestabstand 2 200 m, nie näher als 1 100 m am Spieler, kein Spawn-Spam (Abstand zwischen zwei neuen ≥ 3 s)', () => {
@@ -501,44 +504,21 @@ describe('Begegnungen im Spielstand: JSON-Rundlauf ohne Verlust', () => {
 
 // ---------- 7. Weltkarte ----------
 
-function fakeCtx(texts: string[]): CanvasRenderingContext2D {
-  const grad = { addColorStop() {} };
-  const target: Record<string, unknown> = {
-    measureText: (t: string) => ({ width: t.length * 6.5 }),
-    fillText: (t: string) => { texts.push(t); },
-    createRadialGradient: () => grad, createLinearGradient: () => grad,
-  };
-  return new Proxy(target, { get: (o, k: string) => (k in o ? o[k] : () => undefined), set: (o, k: string, v) => { o[k] = v; return true; } }) as unknown as CanvasRenderingContext2D;
-}
-function overlaps(): number {
-  const L = lastLabels(), a: number[] = [], b: number[] = [];
-  let bad = 0;
-  for (let i = 0; i < L.count; i++) for (let j = i + 1; j < L.count; j++) { L.at(i, a); L.at(j, b); if (a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]) bad++; }
-  return bad;
-}
-
-describe('Weltkarte (M): 7,5 % Rand bei 1,00× (4.5D), nichts abgeschnitten, Beschriftung ohne Überlappung', () => {
-  it('bei 1,00× bleibt auf der kürzeren Seite des freien Bands je 7,5 % Rand; Albion und Ring 5 liegen im freien Band zwischen den Leisten', () => {
-    expect(MAP_MARGIN).toBeCloseTo(0.075, 9);
-    // Leistenhöhen wie im Spiel gemessen (Playwright, 4.5D): Desktop oben 112 px (zweizeilige Kopfleiste), unten frei (Legende links neben der Scheibe); Handy oben 150, unten 120
-    for (const [W, H, top, bottom] of [[1440, 900, 112, 0], [390, 844, 150, 120]]) {
-      setMapSafeArea(top, bottom);
-      const v = fitAll({ cx: 0, cz: 0, scale: 1 }, W, H, top, bottom);
-      expect(v.scale).toBeCloseTo(fitScale(W, H), 12);
-      const m = discMargins(v, W, H, WORLD_RADIUS);
-      const short = Math.min(W, H - top - bottom);
-      expect(Math.min(m.left, m.right)).toBeGreaterThanOrEqual(short * MAP_MARGIN - 1);
-      expect(m.top - top).toBeGreaterThanOrEqual(short * MAP_MARGIN - 1);
-      expect(m.bottom - bottom).toBeGreaterThanOrEqual(short * MAP_MARGIN - 1);
-      // Weltscheibe mittig im freien Band: Albion, die nördlichsten Inseln und Bauplätze von Ring 5 liegen unter der Titelleiste, die südlichsten über der Legende
+describe('Weltkarte (M): 5,5 % Rand bei 1,00× (6.0), nichts abgeschnitten, Beschriftung ohne Überlappung', () => {
+  it('bei 1,00× bleibt auf der kürzeren Seite des Blatts je 5,5 % Rand; Albion, Ring 5 und die Kaiser-Bauplätze liegen ganz auf dem Blatt', () => {
+    expect(MAP_MARGIN).toBeCloseTo(0.055, 9);
+    // Kartenflächen des Kartentischs: 1440 × 900 (Kopfleiste und Seitenspalte abgezogen), Handy hoch und quer – die Leisten liegen seit 6.0 neben dem Blatt
+    for (const [W, H] of [[1144, 838], [390, 760], [844, 341]]) {
+      const v = chartView(W, H, 1), short = Math.min(W, H), r = WORLD_RADIUS * v.scale;
+      expect(v.cx).toBeCloseTo(0, 6); expect(v.cz).toBeCloseTo(0, 6);
+      expect(short / 2 - r).toBeGreaterThanOrEqual(short * MAP_MARGIN - 1);
+      expect(chartSheetOf(W, H, 1).sz * v.scale).toBeGreaterThanOrEqual(H / 2 - 1e-6);
       const yOf = (z: number) => H / 2 - (z - v.cz) * v.scale;
-      expect(yOf(byId('albion').z + byId('albion').r)).toBeGreaterThan(top);
       const north = Math.max(...ALL.map((i) => i.z + i.r), ...KAISER_SITES.map((k) => k.z));
       const south = Math.min(...ALL.map((i) => i.z - i.r), ...KAISER_SITES.map((k) => k.z));
-      expect(yOf(north)).toBeGreaterThan(top);
-      expect(yOf(south)).toBeLessThan(H - bottom);
-      expect(yOf(byId('weisswacht').z - byId('weisswacht').r)).toBeLessThan(H - bottom);
-      setMapSafeArea(0, 0);
+      expect(yOf(byId('albion').z + byId('albion').r)).toBeGreaterThan(0);
+      expect(yOf(north)).toBeGreaterThan(0);
+      expect(yOf(south)).toBeLessThan(H);
     }
   });
 
@@ -556,7 +536,7 @@ describe('Weltkarte (M): 7,5 % Rand bei 1,00× (4.5D), nichts abgeschnitten, Bes
     };
     for (const [W, H] of [[1440, 900], [390, 844]]) for (const zoom of [1, 2.5]) {
       const texts: string[] = [];
-      drawWorldMap(fakeCtx(texts), W, H, 1, { cx: 0, cz: 0, scale: fitScale(W, H) * zoom }, d, { selected: null, layers: defaultLayers(), fog: null, zoom });
+      drawChartLive(fakeCtx(texts), W, H, 1, chartView(W, H, zoom), d, { selected: null, layers: defaultLayers(), zoom, t: 0 });
       expect(overlaps(), `${W}×${H} bei ${zoom}×`).toBe(0);
       expect(texts.length).toBeGreaterThan(zoom >= LABEL_ZOOM ? 20 : 8);
       // der Rechteckspeicher läuft nie über (sonst fielen Namen still weg)

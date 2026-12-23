@@ -32,5 +32,5 @@ export function sliderHtml(o: { label: string; input: string; id?: string; min: 
 export function tierBadge(tier: number, o: { rank?: string; source?: string } = {}): string {
   const d = TIER_DEFS[clampTier(tier)];
   const tip = [o.rank ? `Rang: ${o.rank}` : '', o.source ?? d.sourceText].filter(Boolean).join(' · ');
-  return `<span class="tier" data-t="${d.tier}" title="${esc(tip)}">Stufe ${d.tier} · ${esc(d.name)}</span>`;
+  return `<span class="tier" data-t="${d.tier}" data-tip="${esc(tip)}">Stufe ${d.tier} · ${esc(d.name)}</span>`;
 }

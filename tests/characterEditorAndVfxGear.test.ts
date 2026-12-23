@@ -1,23 +1,21 @@
 // Phase 4.6G: Charakter-Editor (Reiter, Vorlagen, deutsche Beschriftungen), Kopfteile und Rückenwaffen an den Sockets ohne Clipping-Ausreißer,
 // leere Ärmel des Schultermantels an eigenen Feder-Ketten, Endgame-Ausrüstung mit Effekten ohne neue Shader, Spielstände aus Version 22.
-import { Group, Matrix4, Object3D, Quaternion, ShaderLib, Vector3 } from 'three';
+import { Group, Matrix4, Object3D, ShaderLib, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   ACCESSORY_SOCKET, ARM_RELAX, BUILDS, CHAIN_LAYOUT, CLOTH, ROT_BUDGET, SHEATH, SHEATH_LEN, SOCKET_BOUNDS, SOCKET_DEFS, SOCKET_IDS,
-  sheathPose, type CharacterSocketId,
+  sheathPose,
 } from '../src/data/characterRig';
 import {
-  BEARD_STYLES, BODY_TYPES, COATS, COSMETIC_HATS, GLASSES, HATS, HAIR_STYLES, OUTFITS, defaultLook, randomLook, sanitizeLook, type CharacterLook,
+  BEARD_STYLES, BODY_TYPES, COATS, COSMETIC_HATS, GLASSES, HATS, HAIR_STYLES, OUTFITS, defaultLook, randomLook, sanitizeLook,
 } from '../src/data/characterParts';
-import { EQUIP_BY_ID, GLASSES_ITEM, PATTERN_NO, TRIM_STYLES, loadoutFromLook, resolveLoadout } from '../src/data/equipment';
+import { EQUIP_BY_ID, PATTERN_NO, TRIM_STYLES, loadoutFromLook, resolveLoadout } from '../src/data/equipment';
 import { ENDGAME_SETS, GEAR_SET_BY_ID, SETS, WARLORD_LEVELS, endgameEarned, endgamePieces, gearForNpc, tierOfSet } from '../src/data/gear';
 import { rollGearByTier, rollLootGear } from '../src/core/gearBag';
 import {
   ARMOR_SUBS, BLADES, BODY_INFO, CAM_FOCUS, EDITOR_LABEL_MAX, EDITOR_TABS, MOOD_PREVIEW, STAGE_LIGHTS, STAGE_POSES, STYLES, armorySets,
 } from '../src/ui/editor';
 import { STAGE_FOCUS, STAGE_LIGHTING } from '../src/data/editorStudio';
-import { attachHeadgear, buildHeadgear, CAPPED } from '../src/entities/character/animeHats';
-import type { Anchors } from '../src/entities/character/vroid';
 import { capeCutLift } from '../src/entities/character/vroid';
 import { SpringChains, addCapsule } from '../src/entities/character/rig/springChain';
 import { GearAura, GEAR_AURA, type AuraHost } from '../src/graphics/gearAura';
@@ -45,13 +43,13 @@ function germanLabel(l: string, where: string) {
 }
 
 describe('Charakter-Editor 4.6G: Reiter, Vorlagen und Beschriftungen', () => {
-  it('sechs Reiter in der vorgegebenen Reihenfolge, Kamera-Fokus, Haltungen und Licht', () => {
-    // Block C2 (4.9.5b): sechs neu geordnete Haupt-Reiter; die Garderobe fasst Hüte, Kleidung, Umhänge und Zubehör, „Waffen“ ist reine Ansicht
-    expect(EDITOR_TABS.map((t) => t.label)).toEqual(['Gesicht & Herkunft', 'Augen, Brauen & Narben', 'Haare & Bärte', 'Körperbau', 'Garderobe', 'Waffen']);
-    expect(CAM_FOCUS.map((c) => c.label)).toEqual(['Gesicht (Nahaufnahme)', 'Oberkörper & Mantel', 'Ganzkörper']);
+  it('sieben Reiter in der vorgegebenen Reihenfolge, Kamera-Fokus, Haltungen und Licht', () => {
+    // Block C2 (4.9.5b): sechs neu geordnete Haupt-Reiter, seit 6.0 dazu der Kleiderschrank (Socket-Teile); die Garderobe fasst Hüte, Kleidung, Umhänge und Zubehör, „Waffen“ ist reine Ansicht
+    expect(EDITOR_TABS.map((t) => t.label)).toEqual(['Gesicht & Herkunft', 'Augen, Brauen & Narben', 'Haare & Bärte', 'Körperbau', 'Garderobe', 'Kleiderschrank', 'Waffen']);
+    expect(CAM_FOCUS.map((c) => c.label)).toEqual(['Kopf', 'Oberkörper', 'Ganzkörper']);
     expect(STAGE_POSES.map((p) => p.label)).toEqual(['Entspannte Hafen-Haltung', 'Kampfbereitschaft', 'Sturm-Erwachen']);
-    // Block C2: drei Lichtstimmungen auf dem Schiffsdeck (Abenddeck = die bisherige Sonne, dazu Tageslicht)
-    expect(STAGE_LIGHTS.map((l) => l.label)).toEqual(['Abenddeck', 'Tageslicht', 'Nacht-Laterne']);
+    // 6.0: drei Lichtstimmungen – Tag, Goldene Stunde (die bisherige Sonne) und Kerzenlicht
+    expect(STAGE_LIGHTS.map((l) => l.label)).toEqual(['Tageslicht', 'Goldene Stunde', 'Kerzenlicht']);
     // jeder Kamera-Fokus hat Werte im Studio
     for (const c of CAM_FOCUS) expect(STAGE_FOCUS[c.id], c.id).toBeTruthy();
     for (const f of Object.values(STAGE_FOCUS)) { expect(f.zoom).toBeGreaterThan(0.1); expect(f.zoom).toBeLessThanOrEqual(1.3); }
@@ -79,37 +77,6 @@ describe('Charakter-Editor 4.6G: Reiter, Vorlagen und Beschriftungen', () => {
     for (const m of MOOD_PREVIEW) expect(EXPRESSIONS[m.id], m.id).toBeTruthy();
     // vertauschte Bezeichnung von früher: der Oberkörper-Knopf hieß „Rüstung“
     expect(CAM_FOCUS.find((c) => c.id === 'oberkoerper')!.label).not.toMatch(/Rüstung/);
-  });
-
-  it('jede Kopfbedeckung des Editors lässt sich bauen; die Brille ist keine Kopfbedeckung mehr', () => {
-    const base = defaultLook('pirat');
-    for (const hat of Object.keys(COSMETIC_HATS)) {
-      if (hat === 'keiner') continue;
-      const g = buildHeadgear({ ...base, hat: hat as CharacterLook['hat'] }, 0.12, false);
-      expect(g.children.length, hat).toBeGreaterThan(0);
-    }
-    expect('brille' in HATS).toBe(false);
-    for (const k of Object.keys(GLASSES)) {
-      if (k === 'keine') continue;
-      const id = GLASSES_ITEM[k as keyof typeof GLASSES_ITEM];
-      expect(EQUIP_BY_ID[id], k).toBeTruthy();
-      const R = resolveLoadout(loadoutFromLook({ ...base, glasses: k as CharacterLook['glasses'] }));
-      expect(R.glasses?.kind, k).toBe(k);
-    }
-    // Brille und Hut zusammen (vorher schloss die Fliegerbrille als „Hut“ jeden Hut aus)
-    const both = resolveLoadout(loadoutFromLook({ ...base, hat: 'dreispitz', glasses: 'rund' }));
-    expect(both.hat).toBe('dreispitz');
-    expect(both.glasses?.kind).toBe('rund');
-  });
-
-  it('Hutfarbe wirkt bei jeder färbbaren Kopfbedeckung (Marine- und Kochmütze waren fest weiß)', () => {
-    const colorOf = (hat: string, color: string) => {
-      const g = buildHeadgear({ ...defaultLook('pirat'), hat: hat as CharacterLook['hat'], hatColor: color }, 0.12, false);
-      const cols = new Set<string>();
-      g.traverse((o) => { const m = (o as unknown as { material?: { color?: { getHexString(): string } } }).material; if (m?.color) cols.add(m.color.getHexString()); });
-      return cols;
-    };
-    for (const hat of ['marine', 'kochmuetze', 'dreispitz', 'bandana', 'muetze', 'suedwester']) expect(colorOf(hat, '#2f6e4f').has('2f6e4f'), hat).toBe(true);
   });
 
   it('Zufallsfiguren und alte Werte ergeben immer gültige Kategorien', () => {
@@ -152,107 +119,6 @@ describe('Sockets 4.6G: Kopfteile und Rückenwaffen ohne Clipping-Ausreißer', (
     expect(SOCKET_DEFS.beardJaw.label).toMatch(/Ohrring/);
   });
 
-  /** Kopf mit gemessenen Werten der männlichen Grundfigur (4.6G, Kopfraum: das Gesicht schaut nach −Z) und Socket-Knoten wie im Spiel */
-  function headRig() {
-    const head = new Object3D();
-    const eyeL = new Object3D(); eyeL.position.set(-0.0217, 0.0625, -0.0312);
-    const eyeR = new Object3D(); eyeR.position.set(0.0217, 0.0625, -0.0312);
-    head.add(eyeL, eyeR);
-    const an: Anchors = { earLobe: new Vector3(0.0825, 0.0227, -0.0132), eyeY: 0.0625, shoulders: [new Vector3(), new Vector3()], faceZ: -0.109, templeX: 0.068 };
-    // Socket-Raum: +Z vorn (Kopfraum −Z), +X links – also 180° um Y gedreht
-    const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
-    const at: Partial<Record<CharacterSocketId, [number, number, number]>> = {
-      headTop: [0, 0.19, 0.0], faceFront: [0, 0.0625, -0.124], eyeLeft: [-0.0217, 0.0625, -0.112], eyeRight: [0.0217, 0.0625, -0.112], beardJaw: [0, -0.035, -0.09],
-    };
-    const nodes = new Map<CharacterSocketId, Object3D>();
-    for (const [id, p] of Object.entries(at) as [CharacterSocketId, [number, number, number]][]) {
-      const n = new Object3D();
-      n.position.set(...p);
-      n.quaternion.copy(turn);
-      head.add(n);
-      nodes.set(id, n);
-    }
-    return { head, eyeL, eyeR, an, sockets: { get: (id: CharacterSocketId) => nodes.get(id) ?? null }, nodes };
-  }
-
-  /** Hülle eines Teils im Raum seines Sockets */
-  function boxIn(part: Object3D, node: Object3D) {
-    node.parent!.updateMatrixWorld(true);
-    const inv = new Matrix4().copy(node.matrixWorld).invert();
-    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
-    part.traverse((o) => {
-      const g = (o as unknown as { geometry?: { boundingBox: { min: Vector3; max: Vector3 } | null; computeBoundingBox(): void } }).geometry;
-      if (!g) return;
-      g.computeBoundingBox();
-      const bb = g.boundingBox!;
-      for (let k = 0; k < 8; k++) {
-        const v = new Vector3(k & 1 ? bb.max.x : bb.min.x, k & 2 ? bb.max.y : bb.min.y, k & 4 ? bb.max.z : bb.min.z).applyMatrix4(o.matrixWorld).applyMatrix4(inv);
-        mn[0] = Math.min(mn[0], v.x); mn[1] = Math.min(mn[1], v.y); mn[2] = Math.min(mn[2], v.z);
-        mx[0] = Math.max(mx[0], v.x); mx[1] = Math.max(mx[1], v.y); mx[2] = Math.max(mx[2], v.z);
-      }
-    });
-    return { mn, mx };
-  }
-
-  it('Brille, Monokel, Augenklappe, Ohrring sitzen an ihren Sockets, innerhalb der Grenzen und vor der Gesichtshaut', () => {
-    for (const look of [
-      { glasses: 'rund' as const, eyepatch: false }, { glasses: 'monokel' as const, eyepatch: false }, { glasses: 'monokel' as const, eyepatch: true }, { glasses: 'keine' as const, eyepatch: true },
-    ]) {
-      const { head, eyeL, eyeR, an, sockets, nodes } = headRig();
-      const parts = attachHeadgear(head, eyeL, eyeR, { ...defaultLook('pirat'), hat: 'keiner', earring: true, beard: 'keiner', scar: false, ...look }, false, null, an, null, sockets);
-      expect(parts.length, JSON.stringify(look)).toBeGreaterThan(0);
-      head.updateMatrixWorld(true);
-      for (const p of parts) {
-        const id = p.userData.socket as CharacterSocketId;
-        expect(SOCKET_IDS as readonly string[]).toContain(id);
-        const node = nodes.get(id)!;
-        expect(p.parent, `${id} hängt am Socket`).toBe(node);
-        const { mn, mx } = boxIn(p, node);
-        const B = SOCKET_BOUNDS[id];
-        for (let a = 0; a < 3; a++) {
-          expect(mn[a], `${JSON.stringify(look)} ${id} min[${a}]`).toBeGreaterThanOrEqual(B.min[a] - 1e-4);
-          expect(mx[a], `${JSON.stringify(look)} ${id} max[${a}]`).toBeLessThanOrEqual(B.max[a] + 1e-4);
-        }
-      }
-      // Kein Clipping ins Gesicht (Kopfraum: vorn = kleineres z): jedes Teil ragt sichtbar vor die gemessene Haut, und die Fassungen von Brille
-      // und Monokel liegen ganz davor (vorher steckten sie 2 – 3 cm im Gesicht)
-      const toHead = new Matrix4().copy(head.matrixWorld).invert();
-      for (const p of parts.filter((q) => q.userData.socket !== 'beardJaw')) {
-        let front = Infinity;
-        p.traverse((o) => {
-          const g = (o as unknown as { geometry?: { boundingBox: { min: Vector3; max: Vector3 } | null; computeBoundingBox(): void; type?: string } }).geometry;
-          if (!g) return;
-          g.computeBoundingBox();
-          const bb = g.boundingBox!;
-          for (let k = 0; k < 8; k++) front = Math.min(front, new Vector3(k & 1 ? bb.max.x : bb.min.x, k & 2 ? bb.max.y : bb.min.y, k & 4 ? bb.max.z : bb.min.z).applyMatrix4(o.matrixWorld).applyMatrix4(toHead).z);
-          // Fassungen (Ringe ab 1 cm Halbmesser, nicht die Kettenglieder des Monokels) ganz vor der Haut
-          const tg = (o as unknown as { geometry: { type: string; parameters?: { radius?: number } } }).geometry;
-          if (tg.type === 'TorusGeometry' && (tg.parameters?.radius ?? 0) > 0.01 && (tg.parameters?.radius ?? 1) < 0.05) {
-            const c = new Vector3().addVectors(bb.min, bb.max).multiplyScalar(0.5).applyMatrix4(o.matrixWorld).applyMatrix4(toHead);
-            expect(c.z, `${JSON.stringify(look)} Fassung vor der Haut`).toBeLessThan(an.faceZ - 0.003);
-          }
-        });
-        expect(front, `${JSON.stringify(look)} ${p.userData.socket} sichtbar vor der Haut`).toBeLessThan(an.faceZ - 0.003);
-      }
-    }
-  });
-
-  it('Ohrring hängt am Ohrläppchen (Kiefer-Socket), Bügel der Brille enden am Ohr', () => {
-    const { head, eyeL, eyeR, an, sockets } = headRig();
-    const parts = attachHeadgear(head, eyeL, eyeR, { ...defaultLook('pirat'), hat: 'keiner', earring: true, glasses: 'rund', beard: 'keiner', scar: false, eyepatch: false }, false, null, an, null, sockets);
-    head.updateMatrixWorld(true);
-    const toHead = new Matrix4().copy(head.matrixWorld).invert();
-    const ring = parts.find((p) => p.userData.socket === 'beardJaw')!;
-    const rp = new Vector3().setFromMatrixPosition(ring.matrixWorld).applyMatrix4(toHead);
-    expect(rp.distanceTo(an.earLobe)).toBeLessThan(0.012);
-    const glasses = parts.find((p) => p.userData.socket === 'faceFront')!;
-    let maxX = 0, backZ = -Infinity;
-    glasses.traverse((o) => { if ((o as unknown as { geometry?: unknown }).geometry) { const v = new Vector3().setFromMatrixPosition(o.matrixWorld).applyMatrix4(toHead); maxX = Math.max(maxX, Math.abs(v.x)); backZ = Math.max(backZ, v.z); } });
-    // Bügel reichen bis an die Ohren, nicht weiter hinaus
-    expect(maxX).toBeLessThan(Math.abs(an.earLobe.x) + 0.02);
-    expect(backZ).toBeGreaterThan(an.faceZ + 0.03);
-  });
-
   it('Rückenwaffen: jede Klinge sitzt im Rücken-Socket, über dem Boden, nie im Körper; lange Klingen steiler', () => {
     // Socket in Höhe des oberen Brustkorbs der Grundfigur (gut 1,3 m über dem Boden)
     const socketY = 1.3;
@@ -276,11 +142,6 @@ describe('Sockets 4.6G: Kopfteile und Rückenwaffen ohne Clipping-Ausreißer', (
     expect(SHEATH.clear.mantelLang).toBeGreaterThan(SHEATH.clear.hemd);
   });
 
-  it('Hüte mit gemessener Kappe oder Sitzhöhe: jede Kopfbedeckung ist erfasst', () => {
-    const measured = new Set([...Object.keys(CAPPED), 'dreispitz', 'zweispitz', 'marine', 'kochmuetze', 'suedwester', 'helm', 'bandana', 'muetze']);
-    // 4.9.5: der Strohhut gibt es nur als Hero-Modell (eigene Hut-Frisur), nicht im alten VRoid-Hutsystem
-    for (const hat of Object.keys(COSMETIC_HATS)) if (hat !== 'keiner' && hat !== 'stroh') expect(measured.has(hat), hat).toBe(true);
-  });
 });
 
 describe('Haltung 4.6G: entspannte Arme und begrenzte Zusatz-Drehungen', () => {

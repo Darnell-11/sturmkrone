@@ -730,6 +730,894 @@
      "peak": 1.0
     }
    ]
+  },
+  "ground_signs": {
+   "file": "vfx_flipbook_ground_signs.webp",
+   "cols": 4,
+   "rows": 4,
+   "frames": 16,
+   "fps": 0,
+   "loop": false,
+   "blendMode": "additive",
+   "channels": "R=heat|light G=density B=erosion",
+   "mode": "add",
+   "palette": "hellfire",
+   "tintable": true,
+   "cell": 256,
+   "padding": 18,
+   "order": "row-major-top-left",
+   "ease": 1.0,
+   "aspect": 1.0,
+   "stats": [
+    {
+     "cover": 0.393,
+     "extent": 1.0,
+     "w": 1.0,
+     "h": 0.516,
+     "edge": 1.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.55,
+     "extent": 1.0,
+     "w": 1.0,
+     "h": 0.828,
+     "edge": 1.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.859,
+     "extent": 1.0,
+     "w": 1.0,
+     "h": 0.859,
+     "edge": 1.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.583,
+     "extent": 1.0,
+     "w": 1.0,
+     "h": 0.707,
+     "edge": 1.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.261,
+     "extent": 0.859,
+     "w": 0.727,
+     "h": 0.859,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.339,
+     "extent": 0.789,
+     "w": 0.789,
+     "h": 0.766,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.391,
+     "extent": 0.832,
+     "w": 0.832,
+     "h": 0.785,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.376,
+     "extent": 0.734,
+     "w": 0.719,
+     "h": 0.734,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.116,
+     "extent": 0.672,
+     "w": 0.664,
+     "h": 0.672,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.336,
+     "extent": 0.812,
+     "w": 0.812,
+     "h": 0.805,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.136,
+     "extent": 0.75,
+     "w": 0.285,
+     "h": 0.75,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.441,
+     "extent": 1.0,
+     "w": 1.0,
+     "h": 0.793,
+     "edge": 0.6929,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.184,
+     "extent": 0.797,
+     "w": 0.797,
+     "h": 0.797,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.593,
+     "extent": 1.0,
+     "w": 1.0,
+     "h": 0.699,
+     "edge": 1.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.214,
+     "extent": 0.73,
+     "w": 0.688,
+     "h": 0.73,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.242,
+     "extent": 0.812,
+     "w": 0.812,
+     "h": 0.809,
+     "edge": 0.0,
+     "peak": 1.0
+    }
+   ]
+  },
+  "water_ring": {
+   "file": "vfx_flipbook_water_ring.webp",
+   "cols": 4,
+   "rows": 4,
+   "frames": 16,
+   "fps": 0,
+   "loop": false,
+   "blendMode": "premultiplied",
+   "channels": "R=heat|light G=density B=erosion",
+   "mode": "smoke",
+   "palette": "water",
+   "tintable": true,
+   "cell": 256,
+   "padding": 18,
+   "order": "row-major-top-left",
+   "ease": 1.0,
+   "aspect": 1.0,
+   "stats": [
+    {
+     "cover": 0.055,
+     "extent": 0.309,
+     "w": 0.301,
+     "h": 0.309,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.074,
+     "extent": 0.367,
+     "w": 0.367,
+     "h": 0.359,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.103,
+     "extent": 0.422,
+     "w": 0.422,
+     "h": 0.422,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.133,
+     "extent": 0.488,
+     "w": 0.488,
+     "h": 0.477,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.164,
+     "extent": 0.543,
+     "w": 0.543,
+     "h": 0.535,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.195,
+     "extent": 0.602,
+     "w": 0.602,
+     "h": 0.578,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.222,
+     "extent": 0.641,
+     "w": 0.641,
+     "h": 0.621,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.247,
+     "extent": 0.691,
+     "w": 0.691,
+     "h": 0.66,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.261,
+     "extent": 0.73,
+     "w": 0.73,
+     "h": 0.707,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.268,
+     "extent": 0.754,
+     "w": 0.754,
+     "h": 0.738,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.273,
+     "extent": 0.766,
+     "w": 0.766,
+     "h": 0.762,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.273,
+     "extent": 0.777,
+     "w": 0.773,
+     "h": 0.777,
+     "edge": 0.0,
+     "peak": 0.984
+    },
+    {
+     "cover": 0.26,
+     "extent": 0.793,
+     "w": 0.785,
+     "h": 0.793,
+     "edge": 0.0,
+     "peak": 0.858
+    },
+    {
+     "cover": 0.227,
+     "extent": 0.801,
+     "w": 0.785,
+     "h": 0.801,
+     "edge": 0.0,
+     "peak": 0.677
+    },
+    {
+     "cover": 0.179,
+     "extent": 0.801,
+     "w": 0.785,
+     "h": 0.801,
+     "edge": 0.0,
+     "peak": 0.52
+    },
+    {
+     "cover": 0.151,
+     "extent": 0.797,
+     "w": 0.785,
+     "h": 0.797,
+     "edge": 0.0,
+     "peak": 0.449
+    }
+   ]
+  },
+  "foam_whirl": {
+   "file": "vfx_flipbook_foam_whirl.webp",
+   "cols": 4,
+   "rows": 4,
+   "frames": 16,
+   "fps": 12,
+   "loop": true,
+   "blendMode": "premultiplied",
+   "channels": "R=heat|light G=density B=erosion",
+   "mode": "smoke",
+   "palette": "water",
+   "tintable": true,
+   "cell": 256,
+   "padding": 18,
+   "order": "row-major-top-left",
+   "ease": 1.0,
+   "aspect": 1.0,
+   "stats": [
+    {
+     "cover": 0.317,
+     "extent": 0.789,
+     "w": 0.77,
+     "h": 0.789,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.316,
+     "extent": 0.789,
+     "w": 0.766,
+     "h": 0.789,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.313,
+     "extent": 0.789,
+     "w": 0.766,
+     "h": 0.789,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.312,
+     "extent": 0.789,
+     "w": 0.777,
+     "h": 0.789,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.315,
+     "extent": 0.789,
+     "w": 0.777,
+     "h": 0.789,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.319,
+     "extent": 0.789,
+     "w": 0.781,
+     "h": 0.789,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.323,
+     "extent": 0.789,
+     "w": 0.789,
+     "h": 0.789,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.329,
+     "extent": 0.789,
+     "w": 0.789,
+     "h": 0.789,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.335,
+     "extent": 0.789,
+     "w": 0.785,
+     "h": 0.789,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.339,
+     "extent": 0.789,
+     "w": 0.781,
+     "h": 0.789,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.338,
+     "extent": 0.789,
+     "w": 0.777,
+     "h": 0.789,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.333,
+     "extent": 0.785,
+     "w": 0.766,
+     "h": 0.785,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.333,
+     "extent": 0.785,
+     "w": 0.77,
+     "h": 0.785,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.331,
+     "extent": 0.789,
+     "w": 0.77,
+     "h": 0.789,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.324,
+     "extent": 0.785,
+     "w": 0.77,
+     "h": 0.785,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.32,
+     "extent": 0.789,
+     "w": 0.77,
+     "h": 0.789,
+     "edge": 0.0,
+     "peak": 1.0
+    }
+   ]
+  },
+  "water_column": {
+   "file": "vfx_flipbook_water_column.webp",
+   "cols": 4,
+   "rows": 4,
+   "frames": 16,
+   "fps": 0,
+   "loop": false,
+   "blendMode": "premultiplied",
+   "channels": "R=heat|light G=density B=erosion",
+   "mode": "smoke",
+   "palette": "water",
+   "tintable": true,
+   "cell": 256,
+   "padding": 18,
+   "order": "row-major-top-left",
+   "ease": 1.6,
+   "aspect": 1.4,
+   "stats": [
+    {
+     "cover": 0.011,
+     "extent": 0.152,
+     "w": 0.152,
+     "h": 0.086,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.015,
+     "extent": 0.16,
+     "w": 0.16,
+     "h": 0.109,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.025,
+     "extent": 0.184,
+     "w": 0.184,
+     "h": 0.172,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.041,
+     "extent": 0.25,
+     "w": 0.23,
+     "h": 0.25,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.063,
+     "extent": 0.332,
+     "w": 0.297,
+     "h": 0.332,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.094,
+     "extent": 0.418,
+     "w": 0.387,
+     "h": 0.418,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.128,
+     "extent": 0.504,
+     "w": 0.504,
+     "h": 0.504,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.158,
+     "extent": 0.629,
+     "w": 0.629,
+     "h": 0.574,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.183,
+     "extent": 0.688,
+     "w": 0.688,
+     "h": 0.656,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.199,
+     "extent": 0.695,
+     "w": 0.645,
+     "h": 0.695,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.206,
+     "extent": 0.734,
+     "w": 0.727,
+     "h": 0.734,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.202,
+     "extent": 0.758,
+     "w": 0.719,
+     "h": 0.758,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.187,
+     "extent": 0.746,
+     "w": 0.746,
+     "h": 0.711,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.159,
+     "extent": 0.727,
+     "w": 0.727,
+     "h": 0.707,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.095,
+     "extent": 0.695,
+     "w": 0.695,
+     "h": 0.594,
+     "edge": 0.0,
+     "peak": 0.953
+    },
+    {
+     "cover": 0.037,
+     "extent": 0.516,
+     "w": 0.516,
+     "h": 0.328,
+     "edge": 0.0,
+     "peak": 0.52
+    }
+   ]
+  },
+  "earth_burst": {
+   "file": "vfx_flipbook_earth_burst.webp",
+   "cols": 4,
+   "rows": 4,
+   "frames": 16,
+   "fps": 0,
+   "loop": false,
+   "blendMode": "premultiplied",
+   "channels": "R=heat|light G=density B=erosion",
+   "mode": "smoke",
+   "palette": "earth",
+   "tintable": true,
+   "cell": 256,
+   "padding": 18,
+   "order": "row-major-top-left",
+   "ease": 1.6,
+   "aspect": 0.85,
+   "stats": [
+    {
+     "cover": 0.012,
+     "extent": 0.145,
+     "w": 0.145,
+     "h": 0.102,
+     "edge": 0.0,
+     "peak": 0.709
+    },
+    {
+     "cover": 0.016,
+     "extent": 0.172,
+     "w": 0.172,
+     "h": 0.121,
+     "edge": 0.0,
+     "peak": 0.929
+    },
+    {
+     "cover": 0.031,
+     "extent": 0.266,
+     "w": 0.266,
+     "h": 0.164,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.057,
+     "extent": 0.402,
+     "w": 0.402,
+     "h": 0.238,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.096,
+     "extent": 0.52,
+     "w": 0.52,
+     "h": 0.32,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.142,
+     "extent": 0.625,
+     "w": 0.625,
+     "h": 0.402,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.187,
+     "extent": 0.691,
+     "w": 0.691,
+     "h": 0.484,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.231,
+     "extent": 0.746,
+     "w": 0.746,
+     "h": 0.555,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.268,
+     "extent": 0.781,
+     "w": 0.781,
+     "h": 0.609,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.294,
+     "extent": 0.816,
+     "w": 0.816,
+     "h": 0.645,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.303,
+     "extent": 0.828,
+     "w": 0.828,
+     "h": 0.656,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.294,
+     "extent": 0.832,
+     "w": 0.832,
+     "h": 0.641,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.28,
+     "extent": 0.836,
+     "w": 0.836,
+     "h": 0.598,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.269,
+     "extent": 0.84,
+     "w": 0.84,
+     "h": 0.516,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.269,
+     "extent": 0.832,
+     "w": 0.832,
+     "h": 0.512,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.266,
+     "extent": 0.828,
+     "w": 0.828,
+     "h": 0.512,
+     "edge": 0.0,
+     "peak": 1.0
+    }
+   ]
+  },
+  "muzzle_jet": {
+   "file": "vfx_flipbook_muzzle_jet.webp",
+   "cols": 4,
+   "rows": 4,
+   "frames": 16,
+   "fps": 0,
+   "loop": false,
+   "blendMode": "additive",
+   "channels": "R=heat|light G=density B=erosion",
+   "mode": "add",
+   "palette": "hellfire",
+   "tintable": true,
+   "cell": 256,
+   "padding": 18,
+   "order": "row-major-top-left",
+   "ease": 1.0,
+   "aspect": 1.0,
+   "stats": [
+    {
+     "cover": 0.056,
+     "extent": 0.312,
+     "w": 0.242,
+     "h": 0.312,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.115,
+     "extent": 0.523,
+     "w": 0.324,
+     "h": 0.523,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.165,
+     "extent": 0.664,
+     "w": 0.383,
+     "h": 0.664,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.196,
+     "extent": 0.754,
+     "w": 0.43,
+     "h": 0.754,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.211,
+     "extent": 0.824,
+     "w": 0.48,
+     "h": 0.824,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.259,
+     "extent": 0.82,
+     "w": 0.605,
+     "h": 0.82,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.265,
+     "extent": 0.832,
+     "w": 0.691,
+     "h": 0.832,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.249,
+     "extent": 0.824,
+     "w": 0.586,
+     "h": 0.824,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.26,
+     "extent": 0.828,
+     "w": 0.645,
+     "h": 0.828,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.278,
+     "extent": 0.824,
+     "w": 0.691,
+     "h": 0.824,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.254,
+     "extent": 0.828,
+     "w": 0.664,
+     "h": 0.828,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.268,
+     "extent": 0.832,
+     "w": 0.727,
+     "h": 0.832,
+     "edge": 0.0,
+     "peak": 1.0
+    },
+    {
+     "cover": 0.248,
+     "extent": 0.836,
+     "w": 0.719,
+     "h": 0.836,
+     "edge": 0.0,
+     "peak": 0.992
+    },
+    {
+     "cover": 0.232,
+     "extent": 0.828,
+     "w": 0.727,
+     "h": 0.828,
+     "edge": 0.0,
+     "peak": 0.976
+    },
+    {
+     "cover": 0.232,
+     "extent": 0.781,
+     "w": 0.734,
+     "h": 0.781,
+     "edge": 0.0,
+     "peak": 0.961
+    },
+    {
+     "cover": 0.211,
+     "extent": 0.812,
+     "w": 0.812,
+     "h": 0.773,
+     "edge": 0.0,
+     "peak": 0.984
+    }
+   ]
   }
  }
 }

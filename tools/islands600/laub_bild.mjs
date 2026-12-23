@@ -1,0 +1,47 @@
+// Insel-Kit 6.0 – Vorschau der Bäume ohne Grafikkarte: alphaTest 0,5 mit Bildpyramide, Normalen-Umkehr der Rückseiten wie im Spiel, Sonne mit Schattenkarte, Himmelslicht × Verdeckung
+// Aufruf: node tools/islands600/laub_bild.mjs [id …] [--nah]  → qa_tmp/…/kit/prev/<id>_{a,s}.jpg
+import fs from 'node:fs'; import sharp from 'sharp'; import { V, clamp, lerp, smooth, dreieck, pyramide } from './raster.mjs'; import { BAEUME, baue } from './laub.mjs';
+const Q = 'qa_tmp/600_aaa_masterwork/c/kit/', W0 = 2048; const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), gam = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+const lade = async (s, C) => { const b = await sharp(`${Q}natur/laub_${s}.png`).raw().toBuffer(), f = new Float32Array(W0 * W0 * C); for (let i = 0; i < f.length; i++) { const v = b[i] / 255; f[i] = s === 'c' && i % 4 !== 3 ? lin(v) : v; } return pyramide(f, W0, W0, C); };
+const T = { c: await lade('c', 4), n: await lade('n', 3), o: await lade('orm', 3) };
+const hol = (P, C, u, v, lod, out) => { lod = clamp(lod, 0, P.length - 1.001); const a = Math.floor(lod), f = lod - a; for (let c = 0; c < C; c++) out[c] = 0; for (const [l, g] of [[a, 1 - f], [a + 1, f]]) { if (g < 1e-3) continue; const t = P[l], x = u * t.W - 0.5, y = v * t.H - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0; for (const [dx, dy, w] of [[0, 0, (1 - fx) * (1 - fy)], [1, 0, fx * (1 - fy)], [0, 1, (1 - fx) * fy], [1, 1, fx * fy]]) { const i = (clamp(y0 + dy, 0, t.H - 1) * t.W + clamp(x0 + dx, 0, t.W - 1)) * C; for (let c = 0; c < C; c++) out[c] += t.d[i + c] * w * g; } } return out; };
+const SONNE = V.norm([-0.55, 0.72, 0.62]);
+
+function kamera(eye, look, fov, W, H) { const z = V.norm(V.sub(eye, look)), x = V.norm(V.cross([0, 1, 0], z)), y = V.cross(z, x), f = H / 2 / Math.tan((fov * Math.PI) / 360); return { eye, x, y, z, f, W, H, p: (v) => { const d = V.sub(v, eye), w = -V.dot(d, z); return [W / 2 + (V.dot(d, x) * f) / w, H / 2 - (V.dot(d, y) * f) / w, 1 / w]; } }; }
+function schatten(k, r, h) {
+  const S = 1100, Z = new Float32Array(S * S).fill(-1e9), x = V.norm(V.cross([0, 1, 0], SONNE)), y = V.cross(SONNE, x), g = Math.max(r * 2.2, h * 1.2), m = [0, h / 2, 0], p = (v) => { const d = V.sub(v, m); return [(V.dot(d, x) / g + 0.5) * S, (0.5 - V.dot(d, y) / g) * S, V.dot(d, SONNE)]; }; const o = [0, 0, 0, 0];
+  for (let t = 0; t < k.I.length; t += 3) { const [a, b, c] = [k.I[t], k.I[t + 1], k.I[t + 2]], P = [a, b, c].map((i) => p([k.P[i * 3], k.P[i * 3 + 1], k.P[i * 3 + 2]])); const U = [a, b, c].map((i) => [k.U[i * 2], k.U[i * 2 + 1]]); const lod = stufe(P, U); dreieck(Z, S, S, ...P, (i, b0, b1, b2) => { hol(T.c, 4, U[0][0] * b0 + U[1][0] * b1 + U[2][0] * b2, U[0][1] * b0 + U[1][1] * b1 + U[2][1] * b2, lod, o); return o[3] >= 0.5; }); }
+  return (v) => { const q = p(v), X = q[0], Y = q[1]; let s = 0; for (const [a, b] of [[0, 0], [1.3, 0.4], [-0.9, 1.1], [0.5, -1.3], [-1.2, -0.6]]) { const i = Math.floor(Y + b) * S + Math.floor(X + a); s += X < 1 || Y < 1 || X > S - 2 || Y > S - 2 || !(Z[i] > q[2] + 0.07) ? 1 : 0; } return s / 5; };
+}
+const stufe = (P, U) => { const ap = Math.abs((P[1][0] - P[0][0]) * (P[2][1] - P[0][1]) - (P[1][1] - P[0][1]) * (P[2][0] - P[0][0])), at = Math.abs((U[1][0] - U[0][0]) * (U[2][1] - U[0][1]) - (U[1][1] - U[0][1]) * (U[2][0] - U[0][0])) * W0 * W0; return 0.5 * Math.log2(Math.max(1e-6, at / Math.max(1e-6, ap))); };
+
+export async function bild(k, cam, SS = 2, boden = true, sch) {
+  const { W, H } = cam, w = W * SS, h = H * SS, K = kamera(cam.eye, cam.look, cam.fov, w, h), Z = new Float32Array(w * h), B = new Float32Array(w * h * 3), A = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, d = V.norm(V.add(V.add(V.mul(K.x, (x - w / 2) / K.f), V.mul(K.y, (h / 2 - y) / K.f)), V.mul(K.z, -1))); let c; if (d[1] < -0.002 && boden) { const t = -K.eye[1] / d[1], p = V.mad(K.eye, d, t), s = sch ? lerp(0.34, 1, sch(p)) : 1, f = 1 - Math.exp(-t / 420); c = V.mix(V.mul([0.30, 0.31, 0.17], s), [0.46, 0.60, 0.76], f); } else { const t = clamp(d[1] * 1.6); c = [lerp(0.52, 0.16, t), lerp(0.66, 0.34, t), lerp(0.80, 0.66, t)]; } B.set(c, i * 3); }
+  const o = [0, 0, 0, 0], nm = [0, 0, 0], om = [0, 0, 0];
+  for (let t = 0; t < k.I.length; t += 3) {
+    const ix = [k.I[t], k.I[t + 1], k.I[t + 2]], Pw = ix.map((i) => [k.P[i * 3], k.P[i * 3 + 1], k.P[i * 3 + 2]]), N = ix.map((i) => [k.N[i * 3], k.N[i * 3 + 1], k.N[i * 3 + 2]]), U = ix.map((i) => [k.U[i * 2], k.U[i * 2 + 1]]), P = Pw.map(K.p); if (P.some((q) => q[2] <= 0)) continue; const lod = stufe(P, U);
+    const e1 = V.sub(Pw[1], Pw[0]), e2 = V.sub(Pw[2], Pw[0]), gn = V.cross(e1, e2), vorn = V.dot(gn, V.sub(K.eye, Pw[0])) > 0 ? 1 : -1; const du1 = U[1][0] - U[0][0], dv1 = -(U[1][1] - U[0][1]), du2 = U[2][0] - U[0][0], dv2 = -(U[2][1] - U[0][1]), det = du1 * dv2 - du2 * dv1 || 1e-9; const Tg = V.norm(V.mul(V.sub(V.mul(e1, dv2), V.mul(e2, dv1)), Math.sign(det))), Bt = V.norm(V.mul(V.sub(V.mul(e2, du1), V.mul(e1, du2)), Math.sign(det)));
+    dreieck(Z, w, h, ...P, (i, b0, b1, b2, z) => {
+      const c0 = (b0 * P[0][2]) / z, c1 = (b1 * P[1][2]) / z, c2 = (b2 * P[2][2]) / z, u = U[0][0] * c0 + U[1][0] * c1 + U[2][0] * c2, v = U[0][1] * c0 + U[1][1] * c1 + U[2][1] * c2; hol(T.c, 4, u, v, lod, o); if (o[3] < 0.5) return false; hol(T.n, 3, u, v, lod, nm); hol(T.o, 3, u, v, lod, om);
+      let n = V.norm(V.add(V.add(V.mul(N[0], c0), V.mul(N[1], c1)), V.mul(N[2], c2))); n = V.mul(n, vorn); const tx = (nm[0] * 2 - 1) * vorn, ty = (nm[1] * 2 - 1) * vorn; n = V.norm(V.add(V.add(V.mul(n, Math.max(0.2, nm[2] * 2 - 1)), V.mul(Tg, tx)), V.mul(Bt, ty)));
+      const p = V.add(V.add(V.mul(Pw[0], c0), V.mul(Pw[1], c1)), V.mul(Pw[2], c2)); if (p[1] < 0) return false; const s = sch ? sch(p) : 1, nl = Math.max(0, V.dot(n, SONNE)), hi = 0.5 + 0.5 * n[1]; const sk = [lerp(0.20, 0.40, hi), lerp(0.20, 0.52, hi), lerp(0.14, 0.70, hi)]; const vv = V.norm(V.sub(K.eye, p)), hh = V.norm(V.add(vv, SONNE)), sp = Math.pow(Math.max(0, V.dot(n, hh)), 22) * 0.10 * s * (1 - om[1]) * 2; for (let q = 0; q < 3; q++) B[i * 3 + q] = o[q] * (nl * s * [2.7, 2.45, 2.0][q] + sk[q] * om[0] * 1.25) + sp; A[i] = 1; return true;
+    });
+  }
+  const out = Buffer.alloc(W * H * 3), sil = Buffer.alloc(W * H * 3); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = [0, 0, 0]; let a = 0; for (let b = 0; b < SS; b++) for (let q = 0; q < SS; q++) { const i = (y * SS + b) * w + x * SS + q; a += A[i]; for (let e = 0; e < 3; e++) { const v = B[i * 3 + e] * 0.95; c[e] += gam(clamp((v * (2.51 * v * 0.6 + 0.03)) / (v * 0.6 * (2.43 * v + 0.59) + 0.14 * 0.6))); } } const j = (y * W + x) * 3; for (let e = 0; e < 3; e++) { out[j + e] = Math.round((c[e] / SS / SS) * 255); sil[j + e] = Math.round(235 - (a / SS / SS) * 215); } }
+  return { out, sil, W, H };
+}
+if (process.argv[1]?.endsWith('laub_bild.mjs')) {
+  const ids = process.argv.slice(2).filter((a) => !a.startsWith('--')); fs.mkdirSync(Q + 'prev', { recursive: true });
+  for (const id of ids.length ? ids : Object.keys(BAEUME)) {
+    const [, , [bx, , bh]] = BAEUME[id], K = baue(id), R = Math.max(bx * 0.62, bh * 0.60), mitte = [0, bh * 0.50, 0], fov = 34, dist = (R * 1.06) / Math.tan((fov * Math.PI) / 360); const auge = (az, el, d) => [mitte[0] + Math.sin(az) * Math.cos(el) * d, Math.max(0.25, mitte[1] + Math.sin(el) * d), mitte[2] + Math.cos(az) * Math.cos(el) * d];
+    const S = K.map((k) => schatten(k, bx * 0.7, bh)), T0 = 640, teile = []; const add = (b, x, y, g = 1, feld = 'out') => teile.push({ b, x, y, g, feld });
+    add(await bild(K[0], { eye: auge(0.35, 0.05, dist), look: mitte, fov, W: T0, H: T0 }, 2, true, S[0]), 0, 0); add(await bild(K[0], { eye: auge(2.3, 0.42, dist), look: mitte, fov, W: T0, H: T0 }, 2, true, S[0]), T0, 0);
+    const nah = bh < 2 ? 0.9 : 1.8; add(await bild(K[0], { eye: [Math.sin(0.9) * (bx * 0.5 + nah * 1.4), bh < 2 ? 1.2 : 1.7, Math.cos(0.9) * (bx * 0.5 + nah * 1.4)], look: [0, bh * (bh < 2 ? 0.35 : 0.42), 0], fov: 55, W: T0, H: T0 }, 2, true, S[0]), T0 * 2, 0);
+    for (let L = 0; L < 3; L++) { const g = 320; add(await bild(K[L], { eye: auge(0.35, 0.05, dist), look: mitte, fov, W: g, H: g }, 2, true, S[L]), L * g, T0); add(await bild(K[L], { eye: auge(0.35, 0.05, dist), look: mitte, fov, W: g, H: g }, 2, false), L * g, T0 + g, 1, 'sil'); }
+    // wie auf dem Schirm: 1080 Zeilen, 50° – LOD1 auf 110 m, LOD2 auf 300 m, vierfach vergrößert
+    let y = T0; for (const [L, d] of [[1, 60], [1, 120], [2, 120], [2, 300]]) { const px = 1080 / 2 / Math.tan((25 * Math.PI) / 180) / d, n = Math.max(24, Math.min(160, Math.ceil((R * 2.1 * px) / 2) * 2)), f = (Math.atan(n / 2 / (px * d)) * 360) / Math.PI, i = [[1, 60], [1, 120], [2, 120], [2, 300]].findIndex((q) => q[0] === L && q[1] === d); add(await bild(K[L], { eye: auge(0.35, 0.05, d), look: mitte, fov: f, W: n, H: n }, 1, true, S[L]), 960 + (i % 2) * 320, T0 + (i >> 1) * 320, 0); }
+    const W = T0 * 3, H = T0 + 640; const comp = await Promise.all(teile.map(async (t) => ({ left: t.x, top: t.y, input: await sharp(t.b[t.feld], { raw: { width: t.b.W, height: t.b.H, channels: 3 } }).resize(t.g ? t.b.W : 318, t.g ? t.b.H : 318, { kernel: t.g ? 'lanczos3' : 'nearest' }).png().toBuffer() })));
+    await sharp({ create: { width: W, height: H, channels: 3, background: '#223' } }).composite(comp).jpeg({ quality: 91 }).toFile(`${Q}prev/${id}_a.jpg`); console.log('BILD', id, K.map((k) => k.tris).join('/'));
+  }
+}

@@ -14,7 +14,7 @@ import { mintEntityId, type EntityId } from '../sim/entityId';
 import type { IslandGround } from '../world/islandGround';
 import type { CharacterLook } from '../data/characterParts';
 import type { LifeAct, WeatherMode } from './islandLifeBlueprint';
-import { GAZE, GazeTracker, SPACE, avoidStep, npcClipAllowed, type NpcClip } from './lifeRules';
+import { GAZE, GazeTracker, PORCH, SPACE, avoidStep, npcClipAllowed, type NpcClip } from './lifeRules';
 
 /** Zahlen der Bewegung */
 export const FOLK = {
@@ -55,7 +55,7 @@ export const WORK_CLIP: Record<string, NpcClip> = {
   mayor: 'Idle_B', drill: 'Idle_A', host: 'Working_A', dock: 'Working_A', guard: 'Idle_A',
 };
 
-type Mode = 'walk' | 'stand' | 'work' | 'talk' | 'sitDown' | 'sit' | 'standUp' | 'hidden';
+type Mode = 'walk' | 'stand' | 'work' | 'talk' | 'sitDown' | 'sit' | 'standUp' | 'hidden' | 'carry';
 
 export interface FolkTarget {
   x: number; z: number; yaw: number;
@@ -126,6 +126,9 @@ export class TownFolk {
   wantsRepath = false;
   /** Ziel liegt in einem Innenraum (Taverne, Kathedrale, Schmiede): am Platz von draußen nicht zu sehen */
   indoor = false;
+  /** 6.0: Gehtempo mit Last (Faktor) und Fortschritt des Bückens (0 … 1, 1 = fertig) – der Träger-Ablauf steht in `porters.ts` */
+  burden = 1;
+  private bending = false;
 
   constructor(assets: CharacterAssets, look: CharacterLook, private ground: IslandGround, readonly role: NpcRole, seed: number, outline: boolean,
     readonly pace: number, readonly hero: boolean) {
@@ -151,11 +154,15 @@ export class TownFolk {
   }
 
   /** Sofort an einen Ort stellen (Laden der Welt, Figur unsichtbar) – nie während die Figur zu sehen ist */
-  placeAt(x: number, z: number, yaw: number) {
+  placeAt(x: number, z: number, yaw: number, porch = false) {
     this.x = x; this.z = z; this.yaw = yaw;
-    const y = this.ground.height(x, z);
+    let y = this.ground.height(x, z);
+    // 6.0: in den Häfen führen Wege auch über die Podeste der Häuser (Kontor: 0,9 m mit Rampe)
+    if (porch && Number.isFinite(y)) y = this.ground.height(x, z, y + PORCH);
     this.y = Number.isFinite(y) ? y : 0;
     this.pathN = 0; this.pathI = 0; this.vel = 0;
+    // 6.0: wer im Haus verschwunden war, ist an seinem neuen Platz wieder da (sonst blieb er nach einer Pause des Inselebens unsichtbar)
+    this.shown = true;
     this.arrive(true);
   }
 
@@ -198,8 +205,21 @@ export class TownFolk {
 
   private clipDone(name: string) {
     if (name === 'Sit_Chair_Down' && this.mode === 'sitDown') { this.mode = 'sit'; this.clipNow = ''; this.play('Sit_Chair_Idle', true, 0.25); }
+    else if (name === 'PickUp' && this.bending) { this.bending = false; this.clipNow = ''; if (this.mode === 'carry') this.play('Idle_A', true, 0.25); }
     else if (name === 'Sit_Chair_StandUp' && this.mode === 'standUp') { this.clipNow = ''; if (this.pathN) this.startWalk(); else this.arrive(false); }
   }
+
+  /** 6.0: Träger bückt sich einmal (Last absetzen oder aufnehmen); `bendAt` = Fortschritt, danach steht er wieder ruhig */
+  bend() { this.bending = true; this.clipNow = ''; this.play('PickUp', false, 0.22); }
+  /** Ohne Aufgabe unsichtbar abstellen (Häfen leihen sich die Bewohner); `placeAt` holt sie wieder hervor */
+  stow() { this.clearLoad(); this.lamp(false); this.indoor = false; this.tgt.act = 'inside'; this.tgt.work = null; this.arrive(true); }
+  /** Hände frei (Figur wechselt ihre Aufgabe oder ihren Hafen) */
+  clearLoad() {
+    this.burden = 1; this.bending = false;
+    const c = this.char.rigX?.carry;
+    if (c) { c.k = 0; c.u = 0; }
+  }
+  get bendAt(): number { return this.bending ? Math.min(0.999, this.char.progress) : 1; }
 
   private startWalk() {
     this.mode = 'walk';
@@ -225,6 +245,10 @@ export class TownFolk {
         this.mode = t.gn >= 2 ? 'talk' : 'stand';
         this.play(this.idleB ? 'Idle_B' : 'Idle_A', true, 0.5);
         return;
+      case 'carry':
+        this.mode = 'carry';
+        this.play('Idle_A', true, 0.35);
+        return;
       case 'work':
         this.mode = 'work';
         this.play(t.work ?? 'Working_A', true, 0.5);
@@ -234,6 +258,13 @@ export class TownFolk {
         this.mode = 'stand';
         this.play(this.idleB ? 'Idle_B' : 'Idle_A', true, 0.5);
     }
+  }
+
+  /** 6.0: angesprochen (steht still, dreht sich zur Spielfigur, legt die Arbeit hin) bzw. wieder an seinem Tagwerk */
+  converse(on: boolean) {
+    this.addressed = on;
+    if (this.mode === 'work') this.play(on ? 'Idle_A' : this.tgt.work ?? 'Working_A', true, 0.35);
+    else if (this.mode === 'walk') { if (on) this.play('Idle_A', true, 0.35); else this.startWalk(); }
   }
 
   /**
@@ -261,6 +292,8 @@ export class TownFolk {
         this.talkT -= dt;
         if (this.talkT <= 0) { this.talkT = 3 + this.rnd() * 4; this.char.talk(1.6 + this.rnd() * 1.6, 0.25); }
       }
+    } else if (this.mode === 'carry') {
+      if (!this.bending) this.yaw = turnToward(this.yaw, this.tgt.yaw, FOLK.turnTalk * dt);
     } else if (this.mode === 'sitDown' || this.mode === 'sit' || this.mode === 'standUp') {
       this.yaw = turnToward(this.yaw, this.tgt.yaw, FOLK.turnStand * 2 * dt);
     }
@@ -274,7 +307,7 @@ export class TownFolk {
     let shoulder = 0;
     if (this.shoulderT > 0) { this.shoulderT -= dt; const u = 1 - this.shoulderT / FOLK.shoulderT; shoulder = Math.sin(Math.PI * Math.min(1, u)) * FOLK.shoulder * this.shoulderS; }
     // Blick: nur in Reichweite und im Sichtfeld, Kopf und Hals, hart begrenzt (Blick-Profil am Rig)
-    const busy = this.mode === 'work' || this.mode === 'talk' || this.mode === 'walk';
+    const busy = this.mode === 'work' || this.mode === 'carry' || this.mode === 'talk' || this.mode === 'walk';
     const rel = player ? wrap(Math.atan2(px - this.x, pz - this.z) - this.yaw) : 0;
     const look = this.addressed || (player !== null && this.gaze.update(dt, this.shoulderT > 0 ? Math.min(pd, GAZE.range - 0.01) : pd, rel, busy, this.rnd));
     if (look && player) this.char.lookAt(px, player.y + 1.55, pz);
@@ -329,7 +362,7 @@ export class TownFolk {
       return;
     }
     // 4.9.8b-Polish: Tempo aus dem natürlichen Gang der Figur (Schritt passt immer); Regen zügiger im Gehen, Orkan im Jog
-    const pace = this.hurry ? this.char.gait(_gait).jog * FOLK.hurry : this.char.naturalSpeed('02_walk') * this.tempo * (this.brisk ? FOLK.brisk : 1);
+    const pace = this.hurry ? this.char.gait(_gait).jog * FOLK.hurry : this.char.naturalSpeed('02_walk') * this.tempo * (this.brisk ? FOLK.brisk : 1) * this.burden;
     // Ausweichen: geplanter Seitenversatz relativ zur Gehrichtung
     const vx = Math.sin(this.yaw) * this.vel, vz = Math.cos(this.yaw) * this.vel;
     avoidStep(this.x, this.z, vx, vz, others, n, this.avoid);

@@ -7,10 +7,11 @@
 // Funken, Glut, Eis, Tropfen und Rauch drehen sich zur Kamera (Funken und Tropfen entlang ihrer Flugbahn), Blitz-Abschnitte um ihre Achse.
 import {
   BufferAttribute, BufferGeometry, Color, Euler, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Sphere,
-  SphereGeometry, Vector3, DynamicDrawUsage, type MeshBasicMaterial, type Scene,
+  Vector3, DynamicDrawUsage, type MeshBasicMaterial, type Scene,
 } from 'three';
-import { advanceVfxScroll, vfxMaterial, INK_LEVELS, type VfxBlend, type VfxTexKey } from '../graphics/animeVfxForge';
+import { advanceVfxScroll, vfxMaterial, INK_LEVELS, type VfxBlend, type VfxMapKey } from '../graphics/animeVfxForge';
 import { vfxMeshGeometry, type VfxMeshPart } from '../graphics/vfxMeshes';
+import { boxUv, brokenRock } from '../vfx/brokenRock';
 import { markShared } from '../render/dispose';
 
 export type FxPrim =
@@ -78,19 +79,19 @@ const CAP = FX_CAP;
  * Darstellung je Grundform: Textur der Schmiede, Mischung (`add` additiv, `ink` normal mit Deckkraft-Stufen, `solid` fest), UV-Lauf
  * (je s entlang v), Ausrichtung (0 Euler, 1 zur Kamera, 2 entlang der Flugbahn zur Kamera, 3 um die eigene Achse zur Kamera).
  */
-export interface PrimLook { tex: VfxTexKey; blend: VfxBlend; scroll: number; bb: 0 | 1 | 2 | 3 }
+export interface PrimLook { tex: VfxMapKey; blend: VfxBlend; scroll: number; bb: 0 | 1 | 2 | 3 }
 export const PRIM_LOOK: Readonly<Record<FxPrim, PrimLook>> = {
   arc: { tex: 'flameBrush', blend: 'add', scroll: 0.9, bb: 0 },
   ring: { tex: 'flameBrush', blend: 'add', scroll: 0.6, bb: 0 },
   column: { tex: 'flameBrush', blend: 'add', scroll: 1.4, bb: 0 },
   bolt: { tex: 'lightningJagged', blend: 'add', scroll: 3.5, bb: 0 },
   shard: { tex: 'runeCrack', blend: 'add', scroll: 0, bb: 0 },
-  orb: { tex: 'flameBrush', blend: 'add', scroll: 0.8, bb: 0 },
+  orb: { tex: 'flameBrush', blend: 'add', scroll: 0.8, bb: 1 },
   blade: { tex: 'slashArc', blend: 'add', scroll: 0, bb: 0 },
   cannon: { tex: 'flameBrush', blend: 'add', scroll: 0.7, bb: 0 },
-  rock: { tex: 'flameBrush', blend: 'solid', scroll: 0, bb: 0 },
+  rock: { tex: 'stone', blend: 'solid', scroll: 0, bb: 0 },
   wall: { tex: 'waterFoam', blend: 'add', scroll: 0.5, bb: 0 },
-  void: { tex: 'flameBrush', blend: 'solid', scroll: 0, bb: 0 },
+  void: { tex: 'flameBrush', blend: 'solid', scroll: 0, bb: 1 },
   disc: { tex: 'waterFoam', blend: 'solid', scroll: 0, bb: 0 },
   cloud: { tex: 'flameBrush', blend: 'solid', scroll: 0, bb: 0 },
   sickle: { tex: 'slashArc', blend: 'add', scroll: 0, bb: 0 },
@@ -107,7 +108,7 @@ export const PRIM_LOOK: Readonly<Record<FxPrim, PrimLook>> = {
   ember: { tex: 'emberSpark', blend: 'add', scroll: 0, bb: 1 },
   ice: { tex: 'emberSpark', blend: 'add', scroll: 0, bb: 1 },
   drop: { tex: 'emberSpark', blend: 'ink', scroll: 0, bb: 2 },
-  smoke: { tex: 'emberSpark', blend: 'ink', scroll: 0, bb: 1 },
+  smoke: { tex: 'puff', blend: 'ink', scroll: 0, bb: 1 },
   funnel: { tex: 'flameBrush', blend: 'add', scroll: 1.8, bb: 0 },
   funnelInk: { tex: 'flameBrush', blend: 'ink', scroll: 1.1, bb: 0 },
   glass: { tex: 'runeCrack', blend: 'add', scroll: 0, bb: 0 },
@@ -120,15 +121,15 @@ export const PRIM_LOOK: Readonly<Record<FxPrim, PrimLook>> = {
   shockconeInk: { tex: 'waterFoam', blend: 'ink', scroll: -1.5, bb: 0 },
   barrage: { tex: 'flameBrush', blend: 'add', scroll: -2.4, bb: 0 },
   barrageInk: { tex: 'flameBrush', blend: 'ink', scroll: -1.3, bb: 0 },
-  fissureRock: { tex: 'flameBrush', blend: 'solid', scroll: 0, bb: 0 },
+  fissureRock: { tex: 'stone', blend: 'solid', scroll: 0, bb: 0 },
   fissureGlow: { tex: 'flameBrush', blend: 'add', scroll: 0.7, bb: 0 },
-  colossusRock: { tex: 'flameBrush', blend: 'solid', scroll: 0, bb: 0 },
+  colossusRock: { tex: 'stone', blend: 'solid', scroll: 0, bb: 0 },
   colossusPlasma: { tex: 'flameBrush', blend: 'add', scroll: -2.2, bb: 0 },
-  shardRock0: { tex: 'flameBrush', blend: 'solid', scroll: 0, bb: 0 },
-  shardRock1: { tex: 'flameBrush', blend: 'solid', scroll: 0, bb: 0 },
-  shardRock2: { tex: 'flameBrush', blend: 'solid', scroll: 0, bb: 0 },
-  shardRock3: { tex: 'flameBrush', blend: 'solid', scroll: 0, bb: 0 },
-  shardRock4: { tex: 'flameBrush', blend: 'solid', scroll: 0, bb: 0 },
+  shardRock0: { tex: 'stone', blend: 'solid', scroll: 0, bb: 0 },
+  shardRock1: { tex: 'stone', blend: 'solid', scroll: 0, bb: 0 },
+  shardRock2: { tex: 'stone', blend: 'solid', scroll: 0, bb: 0 },
+  shardRock3: { tex: 'stone', blend: 'solid', scroll: 0, bb: 0 },
+  shardRock4: { tex: 'stone', blend: 'solid', scroll: 0, bb: 0 },
   shardPlasma0: { tex: 'flameBrush', blend: 'add', scroll: -3, bb: 0 },
   shardPlasma1: { tex: 'flameBrush', blend: 'add', scroll: -3, bb: 0 },
   shardPlasma2: { tex: 'flameBrush', blend: 'add', scroll: -3, bb: 0 },
@@ -175,25 +176,30 @@ function arcGeo(): BufferGeometry {
   return geo(pos, col, uv, idx);
 }
 
-/** Flacher Energiering in der XZ-Ebene (innen 0,72, außen 1): Flammen-Kranz, der nach außen züngelt */
+/** Flacher Energiering in der XZ-Ebene (innen 0,72, außen höchstens 1): Flammen-Kranz mit ungleich langen Zungen nach außen und innen */
 function ringGeo(): BufferGeometry {
-  const seg = 48, rad = [0.72, 0.86, 1], lum = [0.2, 1.25, 0.15];
+  const seg = 64, lum = [0, 1.3, 0];
   const pos: number[] = [], col: number[] = [], uv: number[] = [], idx: number[] = [];
   for (let i = 0; i <= seg; i++) {
-    const a = (i / seg) * Math.PI * 2;
-    for (let r = 0; r < 3; r++) { pos.push(Math.sin(a) * rad[r], 0, Math.cos(a) * rad[r]); col.push(lum[r], lum[r], lum[r]); uv.push((i / seg) * 4, (rad[r] - 0.72) / 0.28); }
+    const a = (i / seg) * Math.PI * 2, j = i % seg, h = Math.sin(j * 78.233) * 43758.5453, n = h - Math.floor(h);
+    const rad = [j % 2 ? 0.72 + 0.05 * n : 0.8 + 0.03 * n, 0.865, j % 2 ? 0.98 + 0.02 * n : 0.9 + 0.05 * n];
+    for (let r = 0; r < 3; r++) { const l = r === 1 ? lum[1] * (0.8 + 0.3 * n) : lum[r]; pos.push(Math.sin(a) * rad[r], 0, Math.cos(a) * rad[r]); col.push(l, l, l); uv.push((i / seg) * 4, r / 2); }
   }
   stripIndex(seg, 3, idx);
   return geo(pos, col, uv, idx);
 }
 
-/** Offene Lichtsäule (Radius 1, Höhe 0 … 1), unten hell, oben ausblendend; Energie strömt nach oben */
+/** Offene Lichtsäule (Radius höchstens 1, Höhe 0 … 1), unten hell, oben ausblendend; Energie strömt nach oben. 6.0: gefalteter Mantel mit
+ *  ungleich hohen Zungen statt eines glatten Zylinders */
 function columnGeo(): BufferGeometry {
-  const seg = 20, rows = [0, 0.15, 0.6, 1], lum = [0.6, 1.3, 0.8, 0];
+  const seg = 22, rows = [0, 0.15, 0.6, 1], lum = [0.6, 1.3, 0.8, 0];
   const pos: number[] = [], col: number[] = [], uv: number[] = [], idx: number[] = [];
   for (let i = 0; i <= seg; i++) {
-    const a = (i / seg) * Math.PI * 2;
-    for (let r = 0; r < rows.length; r++) { pos.push(Math.sin(a), rows[r], Math.cos(a)); col.push(lum[r], lum[r], lum[r]); uv.push((i / seg) * 2, rows[r] * 3); }
+    const a = (i / seg) * Math.PI * 2, j = i % seg, h = Math.sin(j * 12.9898) * 43758.5453, n = h - Math.floor(h), fold = (j % 2 ? 0.74 : 0.94) + 0.06 * n;
+    for (let r = 0; r < rows.length; r++) {
+      const R = fold * (1 - 0.18 * rows[r] * (0.4 + n)), l = lum[r] * (j % 2 ? 1.15 : 0.8);
+      pos.push(Math.sin(a) * R, r === 3 ? 0.78 + 0.22 * n : r === 2 ? 0.5 + 0.14 * n : rows[r], Math.cos(a) * R); col.push(l, l, l); uv.push((i / seg) * 2, rows[r] * 3);
+    }
   }
   stripIndex(seg, rows.length, idx);
   return geo(pos, col, uv, idx);
@@ -240,14 +246,39 @@ function shardGeo(): BufferGeometry {
   return geo(pos, col, uv, idx);
 }
 
-/** Kugel mit Kugel-UV (Flammen laufen über die Oberfläche): Glutkerne, Sonnen, Wasserballen */
+/**
+ * Entladung (6.0, früher eine glatte Leuchtkugel): zerrissener Flammenstern in der XY-Ebene, dreht sich zur Kamera. Zwei gegeneinander versetzte
+ * Kränze aus ungleich langen Zungen, Mitte weißglühend, Spitzen laufen auf null – nirgends eine Kreiskante. Radius 1 = längste Zunge.
+ */
 function orbGeo(): BufferGeometry {
-  const g = new SphereGeometry(1, 18, 12);
-  g.deleteAttribute('normal');
-  const n = g.getAttribute('position').count;
-  g.setAttribute('color', new BufferAttribute(new Float32Array(n * 3).fill(1), 3));
-  g.computeBoundingSphere();
-  return markShared(g);
+  const pos: number[] = [], col: number[] = [], uv: number[] = [], idx: number[] = [];
+  let s = 41;
+  const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  for (const [n, long, valley, lum] of [[11, 1, 0.3, 1.5], [17, 0.72, 0.4, 1.1]] as const) {
+    const c = pos.length / 3, off = rnd() * 6;
+    pos.push(0, 0, 0); col.push(lum * 1.5, lum * 1.5, lum * 1.5); uv.push(0.5, 0.05);
+    for (let i = 0; i < n * 2; i++) {
+      const tip = i % 2 === 1, a = off + ((i + (rnd() - 0.5) * (tip ? 0.9 : 0.35)) / (n * 2)) * Math.PI * 2;
+      const r = tip ? long * (0.62 + 0.38 * rnd()) : valley * (0.8 + 0.4 * rnd()), l = tip ? 0 : lum * 0.62;
+      pos.push(Math.cos(a) * r, Math.sin(a) * r, 0); col.push(l, l, l); uv.push((i / (n * 2)) * 4, r * 1.3);
+    }
+    for (let i = 0; i < n * 2; i++) idx.push(c, c + 1 + i, c + 1 + ((i + 1) % (n * 2)));
+  }
+  return geo(pos, col, uv, idx);
+}
+
+/** Nichts (Kern eines Schwarzen Lochs, 6.0 statt einer glatten Kugel): ausgefranste Scheibe zur Kamera, steht vor ihrem Lichtkranz */
+function voidGeo(): BufferGeometry {
+  const pos: number[] = [0, 0, 0.12], col: number[] = [0.2, 0.2, 0.2], uv: number[] = [0.5, 0.5], idx: number[] = [];
+  let s = 17;
+  const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  const n = 46;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2, r = (i % 2 ? 0.99 : 0.86) + (rnd() - 0.5) * 0.12;
+    pos.push(Math.cos(a) * r, Math.sin(a) * r, 0.12); col.push(1, 1, 1); uv.push(0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5);
+  }
+  for (let i = 0; i < n; i++) idx.push(0, 1 + i, 1 + ((i + 1) % n));
+  return geo(pos, col, uv, idx);
 }
 
 /** Sichel (Mond, Klingenwelle) flach in der XZ-Ebene, Öffnung nach −Z: zeigt nach vorn (+Z); u entlang, v quer (Schneide außen) */
@@ -306,34 +337,20 @@ function cannonGeo(): BufferGeometry {
 }
 
 /** Planare UV aus der Lage (Felsen, Wolke: die Textur gibt Gestein bzw. Wolkenstruktur) */
-function planarUv(g: BufferGeometry, ku: number, kv: number, mixY = 0) {
-  const p = g.getAttribute('position');
-  const uv = new Float32Array(p.count * 2);
-  for (let i = 0; i < p.count; i++) { uv[i * 2] = 0.5 + (p.getX(i) + p.getZ(i) * 0.5) * ku; uv[i * 2 + 1] = 0.5 + (p.getZ(i) * (1 - mixY) + p.getY(i) * mixY) * kv; }
-  g.setAttribute('uv', new BufferAttribute(uv, 2));
-}
-
-/** Fels (Erdspalter): unregelmäßiger Block, oben heller (gebackene Schattierung, kein Licht nötig), Gesteinsstruktur aus der Textur */
+/** Fels (Erdspalter, Trümmer): gebrochener Block mit Graten und abgestoßenen Kanten (`vfx/brokenRock`), Licht je Fläche eingebacken (kein Licht nötig) */
 function rockGeo(): BufferGeometry {
-  const g = new IcosahedronGeometry(1, 1);
-  const p = g.getAttribute('position');
-  const col = new Float32Array(p.count * 3);
-  let s = 11;
-  const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  const jit = new Map<string, number>();
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const k = `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`;
-    let j = jit.get(k);
-    if (j === undefined) { j = 0.75 + rnd() * 0.45; jit.set(k, j); }
-    const yy = (y * 0.5 + 0.5) * j;
-    p.setXYZ(i, x * j * 0.8, yy * 1.6, z * j * 0.8);
-    const l = 0.42 + 0.5 * (y * 0.5 + 0.5);
-    col[i * 3] = l * 0.62; col[i * 3 + 1] = l * 0.55; col[i * 3 + 2] = l * 0.48;
+  const r = brokenRock(4711, 19, 0.3, 2), n = r.shade.length;
+  const g = new BufferGeometry(), pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const nx = r.normal[i * 3], ny = r.normal[i * 3 + 1], nz = r.normal[i * 3 + 2];
+    pos[i * 3] = r.pos[i * 3] * 0.82; pos[i * 3 + 1] = (r.pos[i * 3 + 1] * 0.5 + 0.5) * 1.6; pos[i * 3 + 2] = r.pos[i * 3 + 2] * 0.98;
+    // Himmel von oben, Sonne von einer Seite, warmer Widerschein vom Boden
+    const sky = 0.5 + 0.5 * ny, sun = Math.max(0, nx * 0.55 + ny * 0.5 + nz * 0.67), l = r.shade[i] * 1.3;
+    col[i * 3] = l * (0.13 + 0.15 * sky + 0.52 * sun); col[i * 3 + 1] = l * (0.105 + 0.15 * sky + 0.44 * sun); col[i * 3 + 2] = l * (0.075 + 0.165 * sky + 0.34 * sun);
   }
+  g.setAttribute('position', new BufferAttribute(pos, 3));
   g.setAttribute('color', new BufferAttribute(col, 3));
-  g.deleteAttribute('normal'); g.deleteAttribute('uv');
-  planarUv(g, 0.45, 0.45, 0.6);
+  g.setAttribute('uv', new BufferAttribute(boxUv(pos, r.normal, 1, 1, 1, 0.75), 2));
   g.computeBoundingSphere();
   return markShared(g);
 }
@@ -409,19 +426,20 @@ function wallGeo(): BufferGeometry {
 
 /** Gewundenes Energieband (Helix um die Y-Achse, Radius 1, Höhe 0 … 1, 1¼ Windungen): Spiralen, Drachenleib, Tornado-Bänder, Flammenzungen */
 function ribbonGeo(): BufferGeometry {
-  const seg = 64, turns = 1.25;
+  const seg = 48, turns = 0.72;
   const pos: number[] = [], col: number[] = [], uv: number[] = [], idx: number[] = [];
+  // Querschnitt schräg (unten innen, oben außen): auch am Umriss bleibt das Band eine weiche Fläche statt einer senkrechten Schnittkante
+  const rows = [[-1, 0], [-0.55, 0.4], [-0.1, 1], [0.4, 0.55], [1, 0]] as const;
   for (let i = 0; i <= seg; i++) {
     const t = i / seg;
     const th = t * Math.PI * 2 * turns;
-    const hw = 0.075 * Math.sin(Math.PI * t) ** 0.6 + 0.008;
+    // Sichelzunge: vorn voll und breit, hinten fein auslaufend; beide Enden vergehen im Nichts
+    const hw = 0.012 + 0.17 * Math.sin(Math.PI * t ** 0.8) ** 0.9, l = Math.sin(Math.PI * t ** 0.75) ** 1.5 * 1.05;
     const c = Math.cos(th), s = Math.sin(th);
-    pos.push(c, t - hw, s, c, t + hw, s);
-    const l = 0.35 + 0.75 * Math.sin(Math.PI * t);
-    col.push(l, l, l, l, l, l);
-    uv.push(0, t * 3, 1, t * 3);
+    for (const [q, k] of rows) { const r = 1 + 0.14 * q * (hw / 0.18); pos.push(c * r, t * 0.8 + 0.1 + hw * q, s * r); col.push(l * k, l * k, l * k); uv.push(0.3 + (q + 1) * 0.2, t * 1.2); }
   }
-  for (let i = 0; i < seg; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 2, a + 3, a + 1); }
+  const R = rows.length;
+  for (let i = 0; i < seg; i++) for (let r = 0; r < R - 1; r++) { const a = i * R + r; idx.push(a, a + R, a + 1, a + R, a + R + 1, a + 1); }
   return geo(pos, col, uv, idx);
 }
 
@@ -481,9 +499,10 @@ function splashGeo(): BufferGeometry {
 
 /** Viereck (x, y ∈ [−0,5, 0,5]) auf eine Zelle des Funken-Atlas (0 Funke, 1 Glut/Rauch, 2 Eis, 3 Tropfen) */
 function quadGeo(cell: number): BufferGeometry {
-  const u0 = (cell % 2) * 0.5, v0 = cell < 2 ? 0.5 : 0;
+  // Viertel des Funken-Atlas; −1 = ganzes Bild (Staubballen)
+  const all = cell < 0, u0 = all ? 0 : (cell % 2) * 0.5, v0 = all ? 0 : cell < 2 ? 0.5 : 0, w = all ? 1 : 0.5;
   const pos = [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0];
-  const uv = [u0, v0, u0 + 0.5, v0, u0 + 0.5, v0 + 0.5, u0, v0 + 0.5];
+  const uv = [u0, v0, u0 + w, v0, u0 + w, v0 + w, u0, v0 + w];
   return geo(pos, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], uv, [0, 1, 2, 0, 2, 3]);
 }
 
@@ -544,10 +563,10 @@ function coneGeo(): BufferGeometry {
 
 const GEOS: Record<FxPrim, () => BufferGeometry> = {
   arc: arcGeo, ring: ringGeo, column: columnGeo, bolt: boltGeo, shard: shardGeo, orb: orbGeo, blade: bladeGeo, cannon: cannonGeo, rock: rockGeo,
-  wall: wallGeo, void: orbGeo, disc: () => discGeo(17, 0.78), cloud: cloudGeo,
+  wall: wallGeo, void: voidGeo, disc: () => discGeo(17, 0.78), cloud: cloudGeo,
   sickle: sickleGeo, sickleInk: sickleGeo, ribbon: ribbonGeo, ribbonInk: ribbonGeo, jag: jagGeo, jagInk: jagGeo,
   shock: () => planarRingGeo(0.3, 1, [0.9, 1.1, 1]), crater: craterGeo, foam: () => planarRingGeo(0.45, 1.6, [0.55, 1, 0.3]), splash: splashGeo,
-  spark: () => quadGeo(0), ember: () => quadGeo(1), ice: () => quadGeo(2), drop: () => quadGeo(3), smoke: () => quadGeo(1),
+  spark: () => quadGeo(0), ember: () => quadGeo(1), ice: () => quadGeo(2), drop: () => quadGeo(3), smoke: () => quadGeo(-1),
   funnel: funnelGeo, funnelInk: funnelGeo, glass: glassGeo, cone: coneGeo, arcInk: arcGeo,
   // 4.93A: Blender-Netze aus dem gemeinsamen Vorrat (vor dem Laden die leere Grundform – nie ein Ersatz-Zylinder)
   shockcone: () => vfxMeshGeometry('shockcone'), shockconeInk: () => vfxMeshGeometry('shockcone'),
@@ -744,6 +763,8 @@ export class CataclysmFx {
     const c = pool.c, oc = i * 4;
     c[oc] = b.r * b.k; c[oc + 1] = b.g * b.k; c[oc + 2] = b.b * b.k; c[oc + 3] = 1;
     pool.flick[i] = b.flicker;
+    // Sterne und Scheiben zur Kamera: jede steht anders (goldener Winkel), sonst wiederholt sich der Umriss
+    if (pool.bb === 1 && b.roll === 0) d[o + ROL] = (this.emitted * 2.39996) % 6.28318;
     this.emitted++;
     return i;
   }

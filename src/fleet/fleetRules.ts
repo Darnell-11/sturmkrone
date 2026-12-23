@@ -12,7 +12,7 @@ import {
 import type { CrewRarity, CrewRoster, Officer, Sailor } from '../crew/crewTypes';
 import { BRANCH_FIELD, EVO_MAX, cleanEvolution, evoCost, evoMaterial, evoValue, newShipEvolution, type EvoBranch, type EvoTier, type ShipEvolution } from '../data/shipEvolution';
 import {
-  ARMADA_MAX, BUY_PRICES, CHANCE_MAX, CHANCE_MIN, CLOCK_SKEW_MS, ESCORT_MIN_HP, ESCORT_SLOTS, NAME_MAX, OUTCOME_LOOT, PROMOTE_COST, REPAIR_GOLD,
+  ARMADA_MAX, BUY_PRICES, CHANCE_MAX, CHANCE_MIN, CLOCK_SKEW_MS, DEEP_GEAR, ESCORT_MIN_HP, ESCORT_SLOTS, LOG_MAX, NAME_MAX, OUTCOME_LOOT, PROMOTE_COST, REPAIR_GOLD,
   CLASS_LABEL, ROUTE_BY_ID, SALVAGE_K, SELL_K, TRIUMPH_SHARE, isFormation, isRoute, isStance,
 } from './fleetData';
 import type { ArmadaShip, ArmadaState, ArmadaStatus, Expedition, ExpeditionOutcome, LogLoot, Logbook, RouteId } from './fleetTypes';
@@ -84,13 +84,13 @@ export function cleanArmada(raw: unknown, roster?: CrewRoster | null, now = 0): 
       if (s.slot < 0 || s.slot >= ESCORT_SLOTS || taken.has(s.slot)) s.slot = [0, 1, 2].find((i) => !taken.has(i)) ?? -1;
       if (s.slot < 0) s.status = 'dock'; else taken.add(s.slot);
     }
-    for (const l of Array.isArray(raw.logs) ? raw.logs.slice(-10) : []) {
+    for (const l of Array.isArray(raw.logs) ? raw.logs.slice(-LOG_MAX) : []) {
       if (!isRec(l) || typeof l.uid !== 'string' || !isRoute(l.route)) continue;
       const out: ExpeditionOutcome = l.outcome === 'triumph' || l.outcome === 'flucht' ? l.outcome : 'erfolg';
       a.logs.push({
         uid: l.uid.slice(0, 24), ship: typeof l.ship === 'string' ? l.ship : '', shipName: cleanName(l.shipName) || 'Flottenschiff', route: l.route, outcome: out,
         loot: (Array.isArray(l.loot) ? l.loot : []).filter(isRec).slice(0, 12).map((x: Record<string, any>) => ({
-          kind: (['gold', 'good', 'letters', 'bandages', 'rum', 'trinket'] as const).includes(x.kind) ? x.kind : 'gold', n: Math.max(0, Math.floor(fin(x.n, 0))),
+          kind: (['gold', 'good', 'letters', 'bandages', 'rum', 'trinket', 'gear'] as const).includes(x.kind) ? x.kind : 'gold', n: Math.max(0, Math.floor(fin(x.n, 0))),
           ...(typeof x.good === 'string' ? { good: x.good.slice(0, 24) } : {}), ...(CREW_RARITIES.includes(x.rarity) ? { rarity: x.rarity } : {}),
         })) as LogLoot[],
         xp: Math.max(0, Math.floor(fin(l.xp, 0))), damage: clamp(fin(l.damage, 0), 0, 1), captain: typeof l.captain === 'string' ? l.captain : null, at: fin(l.at, 0),
@@ -410,6 +410,7 @@ export function startExpedition(a: ArmadaState, r: CrewRoster, uid: string, rout
   if (!isRoute(route)) return fail('Unbekannte Route.');
   const why = readyWhy(r, s);
   if (why) return fail(`${s.name}: ${why}.`);
+  if (a.logs.length + a.expeditions.length >= LOG_MAX) return fail('Zu viele ungelesene Logbücher: erst Beute einsammeln.');
   const seed = (Math.imul(a.seq + 0x9e37, 2654435761) ^ Math.floor(now / 997)) | 0 || 7;
   const exp: Expedition = { uid: `x${(a.seq++).toString(36)}`, ship: uid, route, startedAt: now, duration: expeditionDuration(r, s, route), seed, chance: expeditionChance(r, s, route) };
   a.expeditions.push(exp);
@@ -462,6 +463,8 @@ export function resolveExpedition(a: ArmadaState, r: CrewRoster, e: Expedition, 
     add({ kind: 'letters', n: outcome === 'flucht' ? 1 : span(u, 2, 4) + (outcome === 'triumph' ? 1 : 0) });
     const nT = outcome === 'flucht' ? 0 : outcome === 'triumph' ? 2 : span(u, 1, 2);
     for (let i = 0; i < nT; i++) add({ kind: 'trinket', n: 1, rarity: rollRar(u(), [['episch', 0.6], ['legendaer', 0.3], ['mythisch', 0.1]]) });
+    // 6.0: Socket-Ausrüstung aus der Tiefe (eigener Würfel am Ende der Folge: ältere Startwerte behalten ihre übrige Beute)
+    if (outcome !== 'flucht' && rng(e.seed ^ 0x51ed)() < DEEP_GEAR[outcome]) add({ kind: 'gear', n: 1, rarity: rollRar(rng(e.seed ^ 0x2f1b)(), DEEP_GEAR.table as unknown as [CrewRarity, number][]) });
   }
   const [lo, hi] = d.dmg[outcome];
   const damage = clamp(lo + (hi - lo) * u(), 0, 0.95);
@@ -483,7 +486,7 @@ export function stepExpeditions(a: ArmadaState, r: CrewRoster, now: number): Log
     a.logs.push(log);
     out.push(log);
   }
-  while (a.logs.length > 10) a.logs.shift();
+  // nie Beute verlieren: das Limit greift schon beim Auslaufen (`startExpedition`)
   return out;
 }
 
@@ -494,7 +497,7 @@ export function finishAllExpeditions(a: ArmadaState, now: number): number {
 }
 
 /** Beute eines Logbuchs einsammeln: Briefe, Verbände, Rum und Schmuck gehen in die Crew, Erfahrung an den Kapitän; Gold und Waren bucht der Aufrufer */
-export function collectLog(a: ArmadaState, r: CrewRoster, logUid: string): FleetResult<{ gold: number; goods: { id: string; n: number }[]; trinkets: string[]; ups: number; log: Logbook }> {
+export function collectLog(a: ArmadaState, r: CrewRoster, logUid: string): FleetResult<{ gold: number; goods: { id: string; n: number }[]; trinkets: string[]; gear: CrewRarity[]; ups: number; log: Logbook }> {
   const i = a.logs.findIndex((l) => l.uid === logUid);
   if (i < 0) return fail('Dieses Logbuch gibt es nicht.');
   const log = a.logs[i];
@@ -502,15 +505,17 @@ export function collectLog(a: ArmadaState, r: CrewRoster, logUid: string): Fleet
   let gold = 0;
   const goods: { id: string; n: number }[] = [];
   const trinkets: string[] = [];
+  const gear: CrewRarity[] = [];
   for (const x of log.loot) {
     if (x.kind === 'gold') gold += x.n;
     else if (x.kind === 'good' && x.good) goods.push({ id: x.good, n: x.n });
     else if (x.kind === 'letters') r.letters += x.n;
     else if (x.kind === 'bandages') r.bandages += x.n;
     else if (x.kind === 'rum') r.rum += x.n;
+    else if (x.kind === 'gear' && x.rarity) { for (let k = 0; k < x.n; k++) gear.push(x.rarity as CrewRarity); }
     else if (x.kind === 'trinket' && x.rarity) { const k = makeTrinket(r, null, x.rarity as CrewRarity); r.trinkets.push(k); trinkets.push(k.uid); }
   }
   const cap = (log.captain ? officerOf(r, log.captain) : null) ?? captainOf(r, log.ship);
   const ups = cap ? grantXpTo(cap, log.xp) : 0;
-  return { ok: true, gold, goods, trinkets, ups, log };
+  return { ok: true, gold, goods, trinkets, gear, ups, log };
 }

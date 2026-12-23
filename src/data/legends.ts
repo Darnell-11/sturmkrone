@@ -54,6 +54,22 @@ export const LEGENDS: LegendDef[] = [
 export const LEGEND_BY_ID: Record<string, LegendDef> = Object.fromEntries(LEGENDS.map((l) => [l.id, l]));
 
 /** Welche Legenden greifen dich an? Piraten jagt jeder, die Marine jagt nur Piraten. */
+/** Platz einer auftauchenden Legende rund um ihre Heimatinsel: in Sichtweite, aber nie auf dem Schiff des Spielers */
+export const LEGEND_BERTH = { out: 70, clear: 130 } as const;
+const BERTH_TURNS = [0.35, 0.8, 1.25, 1.7, 2.2, 2.8] as const;
+/**
+ * 6.0: Wer am Steg oder dicht vor der Küste lag (Reise zum Ziel der Geschichte, Schnellreise), bekam die Legende bisher mitten in den Rumpf gesetzt.
+ * `len` = Länge ihres Schiffs; `free` prüft das Fahrwasser. null = gerade kein Platz (später noch einmal).
+ */
+export function legendBerth(home: { x: number; z: number; r: number }, pos: { x: number; z: number }, len: number, free: (x: number, z: number) => boolean, rnd: () => number): { x: number; z: number } | null {
+  const a = Math.atan2(pos.z - home.z, pos.x - home.x), s = rnd() < 0.5 ? 1 : -1, need = LEGEND_BERTH.clear + len * 0.5;
+  for (const out of [LEGEND_BERTH.out, LEGEND_BERTH.out + 60]) for (const turn of BERTH_TURNS) for (const k of [s, -s]) {
+    const b = a + turn * k, x = home.x + Math.cos(b) * (home.r + out), z = home.z + Math.sin(b) * (home.r + out);
+    if (Math.hypot(x - pos.x, z - pos.z) >= need && free(x, z)) return { x, z };
+  }
+  return null;
+}
+
 export function hostileLegends(faction: Faction): LegendDef[] {
   return faction === 'pirat' ? LEGENDS : LEGENDS.filter((l) => l.faction === 'pirat');
 }

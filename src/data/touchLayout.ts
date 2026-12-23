@@ -50,7 +50,7 @@ export const TOUCH_FOOT: TouchButtonDef[] = [
   { action: 'art3', label: '3', size: 50, right: 124, bottom: 152, color: 'seal' },
   { action: 'art4', label: '4', size: 50, right: 172, bottom: 118, color: 'seal' },
   { action: 'art5', label: '5', size: 46, right: 18, bottom: 264, color: 'seal' },
-  { action: 'formPage', label: '6–10', size: 40, right: 70, bottom: 300, color: 'gilt' },
+  { action: 'formPage', label: '6–10', size: 40, right: 88, bottom: 286, color: 'gilt' },
   // 4.7B Geistes-Faji: Willens-Entfesselung, Lebensstrom, Erwachter Wille, Königsdruck
   { action: 'geist1', label: 'Wille', size: 44, right: 122, bottom: 214, color: 'gilt' },
   { action: 'geist2', label: 'Leben', size: 44, right: 174, bottom: 182, color: 'ok' },

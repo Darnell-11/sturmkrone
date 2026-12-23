@@ -89,9 +89,9 @@ export const WEAPON_GROUPS: readonly { id: WeaponPreview['group']; label: string
 ];
 
 /** Unterbereiche der Garderobe (Hero-Teile); `angelegt` und `kammer` (Beute-Ausrüstung, Rüstkammer) hängt der Editor an */
-export type WardrobeSub = 'sets' | 'huete' | 'oberteile' | 'hosen' | 'stiefel' | 'umhaenge' | 'zubehoer';
+export type WardrobeSub = 'sets' | 'farben' | 'huete' | 'oberteile' | 'hosen' | 'stiefel' | 'umhaenge' | 'zubehoer';
 export const WARDROBE_SUBS: readonly { id: WardrobeSub; label: string }[] = [
-  { id: 'sets', label: 'Sets' }, { id: 'huete', label: 'Hüte' }, { id: 'oberteile', label: 'Oberteile' }, { id: 'hosen', label: 'Hosen' },
+  { id: 'sets', label: 'Sets' }, { id: 'farben', label: 'Farben' }, { id: 'huete', label: 'Hüte' }, { id: 'oberteile', label: 'Oberteile' }, { id: 'hosen', label: 'Hosen' },
   { id: 'stiefel', label: 'Stiefel' }, { id: 'umhaenge', label: 'Umhänge' }, { id: 'zubehoer', label: 'Zubehör' },
 ];
 

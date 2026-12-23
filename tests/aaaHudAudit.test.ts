@@ -37,26 +37,23 @@ describe('4.9.7b · Altlasten (Holz, Pergament, Messing)', () => {
 });
 
 describe('4.9.7b · genau ein Kartensystem', () => {
-  it('eine Zeichenlogik: Minikarte und Weltkarte holen Inselbild, Farben und Spielerpfeil aus ui/seaChart.ts', () => {
-    const mini = read('src/ui/minimap.ts'), world = read('src/ui/worldMapDraw.ts');
-    expect(mini).toMatch(/from '\.\/seaChart'/);
-    expect(world).toMatch(/from '\.\/seaChart'/);
-    for (const src of [mini, world]) {
-      expect(src).toContain('chartIsland');
-      expect(src).toContain('chartPlayer');
-      // keine eigenen Inselfarben-Tabellen mehr
-      expect(src).not.toMatch(/KIND_(COLOR|FILL)\s*[:=]/);
-    }
-    // nur seaChart zeichnet Inseln
-    const painters = UI_TS.filter((f) => /export function chartIsland\b|function drawIsland\b/.test(read(f)));
-    expect(painters).toEqual(['src/ui/seaChart.ts']);
+  it('eine Zeichenlogik (6.0): Ortskarte, Seekarte, Minikarte und Kompass holen ihre Zeichen aus ui/map/glyphs.ts; die alte Karte ist gelöscht', () => {
+    for (const f of ['src/ui/worldMap.ts', 'src/ui/worldMapDraw.ts', 'src/ui/seaChart.ts']) expect(existsSync(join(ROOT, f)), f).toBe(false);
+    expect(read('src/ui/minimap.ts')).toMatch(/import \{[^}]*drawPoi[^}]*\} from '\.\/map\/glyphs'/);
+    expect(read('src/ui/compass.ts')).toMatch(/import \{[^}]*drawPoi[^}]*\} from '\.\/map\/glyphs'/);
+    for (const f of ['src/ui/map/chartLive.ts', 'src/ui/map/planLive.ts']) expect(read(f), f).toMatch(/import \{[^}]*drawPoi[^}]*\} from '\.\/glyphs'/);
+    const painters = UI_TS.filter((f) => /export function (drawPoi|paintGlyph)\b/.test(read(f)));
+    expect(painters).toEqual(['src/ui/map/glyphs.ts']);
+    // keine Reste der alten Karte: weder Regeln noch Klassen
+    for (const f of CSS) expect(read(f), f).not.toMatch(/\.wmap\b/);
+    for (const f of UI_TS) expect(read(f), f).not.toMatch(/\bwmap\b/);
   });
 
   it('keine zweite Karte: kein Logbuch-/Regionskarten-Fenster, keine Modi „region“/„world“, keine doppelte Umrechnung', () => {
     expect(read('src/ui/menus.ts')).not.toMatch(/showMap\s*\(/);
     expect(read('src/ui/minimap.ts')).not.toMatch(/export function drawMap\b|'region'|worldToScreen\b|screenToWorld\b/);
-    const transforms = UI_TS.filter((f) => /export (const|function) (worldToScreen|screenToWorld)/.test(read(f)));
-    expect(transforms).toEqual(['src/ui/mapView.ts']);
+    const transforms = UI_TS.filter((f) => /export (const|function) (worldToScreen|screenToWorld|planToScreen|planFromScreen)/.test(read(f)));
+    expect(transforms).toEqual(['src/ui/map/planView.ts']);
   });
 
   it('eine Datenquelle: beide Karten nutzen Game.chartIslands()', () => {
@@ -66,7 +63,7 @@ describe('4.9.7b · genau ein Kartensystem', () => {
   });
 
   it('der Nebel der Weltkarte nutzt den Startradius der Regel', () => {
-    expect(read('src/ui/worldMapDraw.ts')).toContain('DISCOVERY.startRadius');
+    expect(read('src/ui/map/chartArt.ts')).toContain('DISCOVERY.startRadius');
   });
 });
 
@@ -172,7 +169,7 @@ describe('4.9.7b · Logo und Sicherheitszone', () => {
     // 16:9 und 21:9 an den Rändern, erst ab 12:5 (32:9) begrenzt
     expect(hud).toMatch(/@media \(min-aspect-ratio: 12\/5\) \{ \.hud \{ max-width: var\(--hud-safe-max\); \} \}/);
     expect(hud).not.toMatch(/backdrop-filter/);
-    expect(read('src/ui/css/tokens.css')).toMatch(/--glass: rgba\(11, 14, 18, 0\.8\)/);
+    expect(read('src/ui/css/tokens.css')).toMatch(/--glass: rgba\(13, 11, 9, 0\.8\)/);
   });
 
   it('Schiffstafel nimmt den Zeiger an (Erklärung beim Überfahren/Antippen), Chat auf See am unteren Rand der linken Spalte', () => {
@@ -230,38 +227,31 @@ describe('4.9.7b-Polish · zentrale AAA-Oberflächen (surface.css)', () => {
     expect(css).not.toMatch(/^\s*["'`][.#a-z]/m);
   });
 
-  it('die Bausteine sind da: Fläche, Eckornamente, angedockt, schlank, Königskopf, Vignette, Altgold-Schein', () => {
-    const css = noComments(surface());
-    for (const sel of ['.aaa-surface', '.aaa-surface.orn', '.aaa-surface.dock-r', '.aaa-slim', '.aaa-head', '.aaa-vignette', '--aaa-glow', '--aaa-iron-line']) expect(css, sel).toContain(sel);
-    // doppelte Haarlinie: Altgold außen (border), Eisen innen (outline); tiefer Innenschatten
-    expect(css).toMatch(/\.aaa-surface \{[^}]*border: 1px solid var\(--aaa-line\)/);
-    expect(css).toMatch(/\.aaa-surface::before \{[^}]*outline: 1px solid var\(--aaa-iron-line\)/);
-    expect(css).toMatch(/\.aaa-surface \{[^}]*inset 0 0 64px/);
+  it('die Bausteine sind da: Flächen und Rahmen seit 6.0 in nauticalTheme.css (Mahagoni, Messingrahmen, Rauchglas), Kopfzeile und Schein in surface.css', () => {
+    const css = noComments(surface()), nt = noComments(read('src/ui/css/nauticalTheme.css'));
+    for (const sel of ['.aaa-head', '.aaa-vignette', '--aaa-glow', '--aaa-iron-line']) expect(css, sel).toContain(sel);
+    for (const sel of ['.aaa-surface', '.aaa-surface.orn::before', '.aaa-surface.dock-r', '.aaa-surface.aaa-slim']) expect(nt, sel).toContain(sel);
+    // Bohlen unter abdunkelnden Verläufen, gehämmerter Rahmen mit Eckbeschlägen als Randbild – in genau einer Datei
+    expect(nt).toMatch(/\.nt-window, \.aaa-surface \{[^}]*var\(--nt-mat-oak\)/);
+    expect(nt).toMatch(/\.aaa-surface\.orn::before \{[^}]*border-image: var\(--nt-art-frame\)/);
+    expect(css).not.toMatch(/(^|\})\s*\.aaa-surface\s*\{/);
   });
 
-  it('Sicherung: kein feTurbulence, kein Filter-SVG, kein Weichzeichnen hinter Flächen – der Stein besteht aus leichten Verläufen', () => {
-    for (const f of ['src/ui/css/surface.css', 'src/ui/css/aaa.css', 'src/ui/css/hud.css']) {
+  it('Sicherung: kein feTurbulence, kein Filter-SVG, kein Weichzeichnen hinter Flächen – die Werkstoffe sind fertige Bilder und leichte Verläufe', () => {
+    for (const f of ['src/ui/css/surface.css', 'src/ui/css/aaa.css', 'src/ui/css/hud.css', 'src/ui/css/nauticalTheme.css']) {
       const css = noComments(read(f));
       expect(css, f).not.toMatch(/backdrop-filter\s*:\s*(?!none)\S/);
       expect(css, f).not.toMatch(/feTurbulence|<filter|%3Cfilter/);
     }
     expect(noComments(read('src/ui/css/aaa.css'))).not.toMatch(/--aaa-blur/);
-    // Körnung und Maserung: mehrere weiche radial-gradient-Ebenen plus ein schräger Lichtschleier
-    expect((noComments(surface()).match(/radial-gradient\(/g) ?? []).length).toBeGreaterThanOrEqual(6);
   });
 
-  it('die vier Eckornamente sind EINE Zeichnung (Vektor-Daten-URI), gespiegelt – keine Bilddatei', () => {
-    const css = surface();
-    const got: Record<string, string> = {};
-    for (const m of css.matchAll(/--orn-(tl|tr|bl|br):\s*url\("data:image\/svg\+xml,([^"]+)"\)/g)) got[m[1]] = decodeURIComponent(m[2]);
-    expect(Object.keys(got).sort()).toEqual(['bl', 'br', 'tl', 'tr']);
-    for (const svg of Object.values(got)) { expect(svg).toContain('<svg'); expect(svg).toContain("viewBox='0 0 32 32'"); expect(svg.length).toBeLessThan(1400); }
-    expect(got.tl).not.toContain('matrix(');
-    for (const k of ['tr', 'bl', 'br']) expect(got[k], k).toContain('matrix(');
-    // gleiche Zeichnung: nach dem Entfernen der Spiegelung sind alle vier gleich
-    const plain = (s: string) => s.replace(/<g transform='matrix\([^']*\)'>/, '<g >');
-    for (const k of ['tr', 'bl', 'br']) expect(plain(got[k]), k).toBe(plain(got.tl));
-    expect(css).not.toMatch(/url\(["']?(?!data:)[^)]*\.(png|webp|jpe?g|svg)/);
+  it('Rahmen und Beschläge sind errechnete Bilder (ein Bausatz, zusammen unter 300 KB); die alten Vektor-Ecken sind restlos weg', () => {
+    const dir = join(ROOT, 'src/ui/nautical/art');
+    const files = readdirSync(dir).filter((f) => f.endsWith('.webp'));
+    for (const n of ['frame', 'slim', 'oak', 'slate', 'leather', 'sheet', 'seal', 'ring', 'bar', 'tab', 'plate_gilt', 'plate_dark', 'plate_red']) expect(files, n).toContain(`${n}.webp`);
+    expect(files.reduce((a, f) => a + statSync(join(dir, f)).size, 0)).toBeLessThan(300 * 1024);
+    for (const f of CSS) expect(noComments(read(f)), f).not.toMatch(/var\(--orn/);
   });
 
   it('alle Fenster tragen die zentralen Klassen: Menükarten, Auftragsbuch, Inventar, Dialog, Tooltip, Meldung, Zielfenster, Kartenlegenden', () => {
@@ -272,12 +262,11 @@ describe('4.9.7b-Polish · zentrale AAA-Oberflächen (surface.css)', () => {
     expect(read('src/ui/inventory.ts')).toMatch(/inv-panel aaa-surface orn dock-r/);
     expect(read('src/ui/dialogOverlay.ts')).toMatch(/dlgx-main aaa-surface orn/);
     const hud = read('src/ui/hud.ts');
-    expect(hud).toMatch(/hud-tip aaa-surface aaa-slim orn/);
+    // 6.0: die Schiffstafel nutzt den gemeinsamen Tooltip (deckend, letzte Schicht), kein eigener Kasten mehr in der Tafel
+    expect(hud).not.toMatch(/hud-tip/);
+    expect(hud).toMatch(/shipEl\.dataset\.tip = v\.tip/);
     expect(hud).toMatch(/hud-toast aaa-surface aaa-slim/);
     expect(read('src/ui/targetFrame.ts')).toMatch(/hud-target aaa-surface aaa-slim/);
-    const wm = read('src/ui/worldMap.ts');
-    expect(wm.match(/wmap-legend[^"]*aaa-surface aaa-slim/g)).toHaveLength(2);
-    expect(wm).toMatch(/wmap-info panel aaa-surface orn/);
     // Königskopf: Auftragsbuch und Inventar tragen ihn in der Kopfzeile
     expect(read('src/ui/questLog.ts')).toMatch(/editor-head aaa-head/);
     expect(read('src/ui/inventory.ts')).toMatch(/editor-head aaa-head/);
@@ -296,16 +285,15 @@ describe('4.9.7b-Polish · zentrale AAA-Oberflächen (surface.css)', () => {
     expect(css).not.toMatch(/\.skt-|\.editor-stage|\.editor-3d/);
   });
 
-  it('Seekarte: Goldrahmen mit Ornamenten, Rumbenlinien und Kompassrose – ein Kartensystem, Namen weichen der Rose aus', () => {
-    expect(noComments(surface())).toMatch(/\.wmap::before \{[^}]*z-index: 5[^}]*var\(--orn-tl\)/s);
-    const draw = read('src/ui/worldMapDraw.ts');
+  it('Seekarte (6.0): Rumbenlinien, Kompassrose, Seeungeheuer und Rahmen sind Teil des gemalten Blatts, nicht der Oberfläche', () => {
+    const draw = read('src/ui/map/chartArt.ts');
     expect(draw).toMatch(/function drawRhumbs\(/);
-    expect(draw).toMatch(/function drawRose\(/);
-    expect(draw).toMatch(/drawRhumbs\(ctx\);/);
-    expect(draw).toMatch(/drawRose\(ctx, roseX, roseY, roseR\)/);
-    expect(draw).toMatch(/placer\.tryPlace\(roseX - roseR/);
-    // die alten Rahmenregeln der Karte sind weg: genau ein Besitzer für ::before/::after
-    expect(noComments(read('src/ui/css/screens.css'))).not.toMatch(/\.wmap::(before|after)/);
+    expect(draw).toMatch(/drawRhumbs\(g, X, Y, sheet, lw\);/);
+    expect(draw).toMatch(/compassRose\(g/);
+    expect(draw).toMatch(/serpent, whale, kraken, galleon/);
+    // die Kartenkunst entsteht im Worker, das Fenster legt nur fertige Blätter auf
+    expect(read('src/ui/map/mapScreen.ts')).not.toMatch(/paintChart|paintPlan/);
+    expect(read('src/ui/map/mapService.ts')).toMatch(/new Worker\(new URL\('\.\/mapWorker\.ts'/);
   });
 
   it('Chat und Kompassleiste: der Chat endet vor dem Flügel der Fähigkeitsleiste, der Sektorname verdrängt keine Himmelsrichtung', () => {

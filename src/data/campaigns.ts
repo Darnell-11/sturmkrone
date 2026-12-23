@@ -118,17 +118,18 @@ export function campaignQuests(c: CampaignDef): QuestDef[] {
   const [RA, RB] = COMMANDERS[c.rival];
   const step = (s: QuestStep) => s;
   const q = (n: number, title: string, giver: Commander, intro: string, outro: string, steps: QuestStep[], reward: QuestDef['reward']): QuestDef => ({
-    id: chapterId(c.team, n), title: `Kapitel ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][n - 1]}: ${title}`, giver: giver.id, main: true, team: c.team, campaign: n,
-    auto: true, after: n === 1 ? 'rat' : chapterId(c.team, n - 1), noOffer: true, intro, outro, steps, reward,
+    id: chapterId(c.team, n), title: `Feldzug ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][n - 1]}: ${title}`, giver: giver.id, main: true, team: c.team, campaign: n,
+    // 6.0: der Feldzug des Teams beginnt nach Akt I der Hauptgeschichte (Grimmbart) – vorher gäbe es zwei Geschichten auf einmal
+    auto: true, after: n === 1 ? 'k2' : chapterId(c.team, n - 1), noOffer: true, intro, outro, steps, reward,
   });
   return [
     q(1, 'Unter neuer Flagge', A,
-      `${A.name} erwartet dich in ${c.hub.name}: „Ein Schwur ist ein Anfang, Kapitän – kein Verdienst. Zeig mir, dass ${T.name} sich auf dich verlassen ${T.pl ? 'können' : 'kann'}.“`,
+      `${A.name} erwartet dich in ${c.hub.name}: „Du suchst Splitter, heißt es. Gut, such sie. Aber ein Schwur ist ein Anfang, Kapitän, kein Verdienst: Zeig mir, dass ${T.name} sich auf dich verlassen ${T.pl ? 'können' : 'kann'}.“`,
       `„Gut gefochten.“ ${A.short} heftet dir das Abzeichen der Flotte an. „${cap(T.name)} ${T.pl ? 'vergessen ihre' : 'vergisst seine'} Kapitäne nicht.“`,
       [
         step({ type: 'goto', island: c.hub.id, text: `Segle nach ${c.hub.name} und melde dich bei ${A.short}` }),
         step({ type: 'sink', count: 2, text: 'Versenke 2 feindliche Schiffe' }),
-        step({ type: 'war', count: 1, text: `Kämpfe in einem Live-Kriegs-Einsatz für ${T.name} (Funkspruch und Kompass-Marker)` }),
+        step({ type: 'war', count: 1, text: `Kämpfe in einem Kriegseinsatz für ${T.name} (Depesche und Marke am Kompass)` }),
       ],
       { gold: 500, xp: 600, fame: 60, sp: 1 }),
     q(2, 'Pulverdampf an der Grenze', B,
@@ -137,7 +138,7 @@ export function campaignQuests(c: CampaignDef): QuestDef[] {
       [
         step({ type: 'level', level: CHAPTER_LEVELS[1], text: `Erreiche Stufe ${CHAPTER_LEVELS[1]}` }),
         step({ type: 'flagship', count: 1, text: 'Versenke ein feindliches Kommandoschiff (Tab erfasst das Flaggschiff)' }),
-        step({ type: 'war', count: 2, text: 'Bestehe 2 Live-Kriegs-Einsätze deines Teams' }),
+        step({ type: 'war', count: 2, text: 'Bestehe 2 Kriegseinsätze deines Teams' }),
       ],
       { gold: 1200, xp: 1600, fame: 140, sp: 2 }),
     q(3, `Audienz in ${c.capital.name}`, A,
@@ -146,7 +147,7 @@ export function campaignQuests(c: CampaignDef): QuestDef[] {
       [
         step({ type: 'level', level: CHAPTER_LEVELS[2], text: `Erreiche Stufe ${CHAPTER_LEVELS[2]}` }),
         step({ type: 'goto', island: c.capital.id, text: `Segle nach ${c.capital.name} – die Admiralität erwartet dich` }),
-        step({ type: 'war', count: 2, text: 'Schütze Konvois oder Inseln deines Teams in 2 Live-Kriegs-Einsätzen' }),
+        step({ type: 'war', count: 2, text: 'Schütze Konvois oder Inseln deines Teams in 2 Kriegseinsätzen' }),
         step({ type: 'board', count: 1, text: 'Entere ein feindliches Schiff' }),
       ],
       { gold: 2200, xp: 3200, fame: 260, sp: 2 }),
@@ -164,7 +165,7 @@ export function campaignQuests(c: CampaignDef): QuestDef[] {
       `Das Kommandoschiff von ${RA.short} brennt bis zur Wasserlinie, ${RB.short}s Konvois treiben führerlos. ${cap(R.name)} ${R.pl ? 'wanken' : 'wankt'} – die Kaiserzitadelle liegt offen.`,
       [
         step({ type: 'level', level: CHAPTER_LEVELS[4], text: `Erreiche Stufe ${CHAPTER_LEVELS[4]}` }),
-        step({ type: 'war', count: 3, text: 'Bestehe 3 Live-Kriegs-Einsätze an der Front' }),
+        step({ type: 'war', count: 3, text: 'Bestehe 3 Kriegseinsätze an der Front' }),
         step({ type: 'flagship', count: 2, text: `Versenke 2 Kommandoschiffe – eines führt ${RA.short}` }),
         step({ type: 'liberate', count: 1, text: 'Befreie mit deinem Team eine weitere Insel' }),
       ],

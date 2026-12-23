@@ -46,9 +46,10 @@ export const STAGE_LIGHTING: Record<StageLight, {
     key: [0xfff3e0, 2.7], back: [0xa9c8ff, 1.1], fill: [0xc2d3ea, 0.85], hemi: [0xbfd6f2, 0x6e6252, 1.15], lantern: 0, accent: 0,
     bgTop: 0x2f6fb4, bgBottom: 0x9cc3e4, glow: [0xfff1d2, 0.22], sea: 0x163f60, lamps: 0, lampGlow: 0, rim: [0xffffff, 0.22], floor: 0xa48f6e,
   },
+  // 6.0 – Kerzenlicht: warmer Kajüten-Schein von vorn (Kerzen und Laterne ≈ 2 000 K), Mondblau nur noch als schmale Kante von hinten
   laterne: {
-    key: [0x9db4ff, 0.5], back: [0x6f93ff, 1.4], fill: [0x8a9ad8, 0.16], hemi: [0x2a3a66, 0x120e14, 0.4], lantern: 5.5, accent: 0,
-    bgTop: 0x03050b, bgBottom: 0x131b30, glow: [0xff8a3a, 0.1], sea: 0x04060c, lamps: 1.4, lampGlow: 1, rim: [0xa8c0ff, 0.6], floor: 0x7d6d58,
+    key: [0xffb06a, 1.15], back: [0x7f96e8, 1.0], fill: [0xff9c5a, 0.36], hemi: [0x6a4a34, 0x2c1a10, 0.6], lantern: 6.5, accent: 0,
+    bgTop: 0x080608, bgBottom: 0x2c1b14, glow: [0xff9440, 0.34], sea: 0x0a0708, lamps: 1.4, lampGlow: 1, rim: [0xffc890, 0.42], floor: 0x8a6846,
   },
 };
 

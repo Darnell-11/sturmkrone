@@ -875,10 +875,17 @@ let debugCache: { lot: Lot; why: string }[] = [];
 /** Alle Bauplätze (deterministisch): Einzelbauten zuerst, dann die Blöcke; zu tiefe Häuser werden flacher, was dann noch schneidet, entfällt */
 export function ankerLots(): Lot[] {
   if (lotsCache) return lotsCache;
-  const out: Lot[] = [...ANKER_SINGLE_LOTS];
-  debugCache = [];
-  ANKER_BLOCKS.forEach((b, bi) => {
-    for (const l0 of b.rough ? roughCandidates(b, bi) : stripCandidates(b, bi)) {
+  const it = ankerLotSteps();
+  for (;;) { const r = it.next(); if (r.done) return r.value; }
+}
+/** Dieselbe Belegung in kleinen Schritten (die Karte vermisst die Stadt im laufenden Spiel) */
+export function* ankerLotSteps(): Generator<void, Lot[]> {
+  if (lotsCache) return lotsCache;
+  const out: Lot[] = [...ANKER_SINGLE_LOTS], debug: typeof debugCache = [];
+  for (let bi = 0; bi < ANKER_BLOCKS.length; bi++) {
+    const b = ANKER_BLOCKS[bi], cands = b.rough ? roughCandidates(b, bi) : stripCandidates(b, bi);
+    yield;
+    for (const l0 of cands) {
       let why = '';
       for (const k of [1, 0.8, 0.62]) {
         const l = k === 1 ? l0 : shallower(l0, k);
@@ -886,11 +893,12 @@ export function ankerLots(): Lot[] {
         if (!why) { out.push(l); break; }
         if (why !== 'nachbar' && why !== 'gasse') break;
       }
-      debugCache.push({ lot: l0, why });
+      debug.push({ lot: l0, why });
+      yield;
     }
-  });
-  lotsCache = out;
-  return out;
+  }
+  if (!lotsCache) { lotsCache = out; debugCache = debug; }
+  return lotsCache;
 }
 
 

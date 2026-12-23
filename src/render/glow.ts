@@ -1,3 +1,4 @@
+import { lampPhase, lampStage, seedPhase } from './lampPhase';
 import {
   AdditiveBlending,
   Color,
@@ -57,6 +58,8 @@ export interface GlowEmitter {
   pool: number;
   /** Versatz des Bodenlichts zur Quelle (Weltachsen), etwa vor einem Fenster */
   pdx: number; pdz: number;
+  /** 6.0: Neigung des Bodens unter dem Bodenlicht (Anstieg je Meter in x und z) und Anhebung über seine Wölbung (m), siehe `tiltPool` */
+  tx?: number; tz?: number; tl?: number;
   /** Spiegelt sich als Lichtstreifen im Wasser (Schiffe, Bojen, Stege) */
   glint: boolean;
   /** Zufallsphase */
@@ -69,6 +72,8 @@ export interface GlowEmitter {
   owner?: unknown;
   /** Wie stark die Quelle am Tag leuchtet 0 … 1 (Feuer 1, Laternen 0) */
   day: number;
+  /** 6.0: Reihenfolge 0 … 1 beim Angehen in der Dämmerung (`lampPhase.ts`; beim ersten Zeichnen aus Ort bzw. Zufallsphase bestimmt) */
+  ph?: number;
   /** Ein- und Ausschalten (0 … 1) für Quellen, die nur zeitweise brennen */
   on: number;
   /**
@@ -124,6 +129,35 @@ export function makeEmitter(kind: GlowKind, x: number, y: number, z: number, o: 
   };
 }
 
+const TILT = { n: 10, r: 0.62, far: 0.3, max: 0.24, fit: 0.16, lift: 0.07 } as const;
+const _th = new Float64Array(TILT.n), _tu = new Uint8Array(TILT.n);
+/**
+ * 6.0: Bodenlicht an den Boden legen. Der Fleck ist eine Ebene; auf geneigtem Pflaster verschwand die bergseitige Hälfte unter dem Boden und
+ * ließ eine harte, gerade Lichtkante stehen. Gemessen wird rundum die Bodenhöhe (`h`), daraus die Ausgleichsebene durch den Fußpunkt; Stufen,
+ * Mauern und Podeste fallen als Ausreißer heraus. Einmal beim Anmelden, nichts je Bild. Liegt der Fuß nicht auf dem Gelände (Balkon,
+ * Deck), bleibt der Fleck waagrecht.
+ */
+export function tiltPool(e: GlowEmitter, h: (x: number, z: number) => number): GlowEmitter {
+  if (e.ground === null) return e;
+  const cx = e.x + e.pdx, cz = e.z + e.pdz, R = e.pool * TILT.r;
+  if (!(Math.abs(h(cx, cz) - e.ground) < TILT.far)) return e;
+  for (let i = 0; i < TILT.n; i++) { const a = (i / TILT.n) * Math.PI * 2; _th[i] = h(cx + Math.cos(a) * R, cz + Math.sin(a) * R) - e.ground; _tu[i] = Number.isFinite(_th[i]) ? 1 : 0; }
+  for (let left = TILT.n; left >= 5; left--) {
+    let xx = 0, zz = 0, xz = 0, xh = 0, zh = 0;
+    for (let i = 0; i < TILT.n; i++) if (_tu[i]) { const a = (i / TILT.n) * Math.PI * 2, x = Math.cos(a) * R, z = Math.sin(a) * R; xx += x * x; zz += z * z; xz += x * z; xh += x * _th[i]; zh += z * _th[i]; }
+    const det = xx * zz - xz * xz;
+    if (det < 1e-6) return e;
+    const sx = (xh * zz - zh * xz) / det, sz = (zh * xx - xh * xz) / det;
+    let bad = -1, worst = 0, up = 0;
+    for (let i = 0; i < TILT.n; i++) if (_tu[i]) { const a = (i / TILT.n) * Math.PI * 2, r = _th[i] - (sx * Math.cos(a) + sz * Math.sin(a)) * R; up = Math.max(up, r); if (Math.abs(r) > worst) { worst = Math.abs(r); bad = i; } }
+    if (worst > TILT.fit) { _tu[bad] = 0; continue; }
+    if (Math.hypot(sx, sz) > TILT.max) return e;
+    e.tx = sx; e.tz = sz; e.tl = Math.min(TILT.lift, up);
+    return e;
+  }
+  return e;
+}
+
 /** Gemeinsame Anmeldestelle: jedes Bauteil meldet seine Lichter hier an, das GlowSystem der Welt zeichnet sie */
 class GlowHub {
   readonly list: GlowEmitter[] = [];
@@ -173,7 +207,8 @@ const haloVert = /* glsl */ `${VERT_HEAD}
 
 const haloFrag = /* glsl */ `${COMMON_FRAG}
   void main() {
-    float d = length(vUv - 0.5) * 2.0;
+    vec2 hq = vUv - 0.5;
+    float d = length(hq) * 2.0;
     if (d > 1.0) discard;
     // weicher Kern, breiter Hof, ganz außen ein Hauch Streuung (Dunst in der Luft); 4.9.8a-Hotfix: Kern 0,85 → 0,5 und breiter (vorher
     // ein harter heller Punkt mit dünnem Saum), der Hof trägt mehr
@@ -181,14 +216,29 @@ const haloFrag = /* glsl */ `${COMMON_FRAG}
     g *= 1.0 - smoothstep(0.82, 1.0, d);
     // Farbe auf Höchstwert 1 normieren, damit der Hof orange bleibt und nicht im Bloom zu Weiß ausbrennt
     vec3 hc = vCol / max(max(vCol.r, vCol.g), vCol.b) * 1.45;
+    // 6.0: keine glatte Scheibe mehr – feine Strahlen (Beugung an Dunst und Wimpern) aus Rauschen auf dem Einheitskreis (ohne Naht), langsam
+    // wandernd, dazu ein hauchdünner Kranz; nach außen wird das Licht wärmer. Der Kern bleibt ruhig.
+    vec2 hu = hq / max(length(hq), 1e-4);
+    float ray = gN(hu * 5.0 + vSeed + uTime * 0.05) * 0.6 + gN(hu.yx * 13.0 - vSeed * 1.7 - uTime * 0.08) * 0.4;
+    float mid = smoothstep(0.05, 0.4, d);
+    float ringD = (d - 0.56) * 8.0;
+    g = g * mix(1.0, 0.5 + 1.0 * ray, mid) + exp(-ringD * ringD) * 0.028 * (0.5 + ray);
+    hc *= mix(vec3(1.0), vec3(1.08, 0.8, 0.58), smoothstep(0.15, 0.85, d));
     vec3 col = hc * g * vI;
     gl_FragColor = vec4(col, g * vI);
   }`;
 
 const poolVert = /* glsl */ `${VERT_HEAD}
+  attribute vec3 iFx;     // Bodenlicht: x, z = Neigung des Bodens, y = Anhebung
   void main() {
     vUv = uv; vCol = iCol; vI = iSize.z; vSeed = iSize.w;
-    vec3 wp = iPos + vec3(position.x * iSize.x, 0.0, -position.y * iSize.x);
+    // 6.0: nah liegt der Fleck fast auf dem Boden (sonst schneidet er Stiefel und Kisten in Knöchelhöhe ab), fern höher gegen Flimmern; von
+    // der Kante gesehen oder von unten (Hang, Treppe) blendet er aus, statt als leuchtender Strich in der Luft zu stehen
+    vec3 cd = cameraPosition - iPos;
+    float dist = max(length(cd), 0.5);
+    vI *= smoothstep(0.004, 0.04, (cd.y - dot(cd.xz, iFx.xz)) / dist);
+    vec2 po = vec2(position.x, -position.y) * iSize.x;
+    vec3 wp = iPos + vec3(po.x, clamp(0.0035 * dist - 0.045, -0.04, 0.0) + dot(po, iFx.xz) + iFx.y, po.y);
     gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
   }`;
 
@@ -410,8 +460,8 @@ export class GlowSystem {
     this.wind3.value.set(this.wind.x, Math.min(1, ws / 9), this.wind.z);
     const cp = cam.position;
     // Lampen gehen mit der Dämmerung an, volle Helligkeit in der Nacht; im Regen etwas matter (nasse Luft streut, Funken fehlen)
-    const lampOn = smoothstep(0.04, 0.55, night);
-    this.lampNight = lampOn;
+    const allOn = smoothstep(0.04, 0.55, night);
+    this.lampNight = allOn;
     const wetK = 1 - 0.18 * rain;
     const mist = this.mist;
     // 4.9.8c-6: eigene Zeichner zuerst (nur nahe Schiffe schreiben, sie haben Vorrang vor fernen Laternen)
@@ -441,6 +491,8 @@ export class GlowSystem {
       if (e.obj && d < 520 && !visibleUp(e.obj)) continue;
       const calm = e.kind === 'window' ? 0.15 : e.kind === 'lamp' ? 0.3 : 1;
       const fl = (flickerOf(t, e.seed) - 1) * calm + 1;
+      // 6.0: Laternen, Fackeln und Fenster gehen nacheinander an, jede mit eigener Schwelle; Feuer folgen dem gemeinsamen Wert
+      const lampOn = e.kind === 'fire' ? allOn : lampStage(night, e.ph ??= e.obj ? seedPhase(e.seed) : lampPhase(e.x, e.z));
       const dayK = e.day + (1 - e.day) * lampOn;           // Tagesleuchtkraft: Feuer immer, Lampen erst mit der Dämmerung
       const lit = dayK * e.on * wetK;
       if (lit < 0.02) continue;
@@ -497,7 +549,7 @@ export class GlowSystem {
         // der Hof wächst mit der Entfernung (aus der Ferne bleibt eine Lampe als Lichtpunkt sichtbar), tagsüber klein und flach
         const far = 1 + Math.min(2.4, d * 0.012);
         const r = e.size * (e.kind === 'lamp' ? 2.0 : e.kind === 'window' ? 1.6 : 2.1) * far * (0.85 + 0.15 * fl) * (1 + 0.7 * mist);
-        const nearK = 0.2 + 0.8 * smoothstep(0.8, 7, d);                          // ganz nah gehört das Bild der Flamme und dem Modell, nicht dem Hof
+        const nearK = 0.42 + 0.58 * smoothstep(0.8, 4.5, d);                          // ganz nah gehört das Bild der Flamme und dem Modell, nicht dem Hof
         const inten = k * lit * fl * nearK * (0.1 + 0.55 * sky) * (e.kind === 'fire' ? 0.5 : e.kind === 'torch' ? 0.6 : e.kind === 'window' ? 0.5 : 0.85) * (1 + 0.55 * mist);
         put(H, e.x, e.y + cy, e.z, r, r, inten * haloK, e.seed, e.color);
       }
@@ -518,6 +570,7 @@ export class GlowSystem {
           const o = P.n++;
           P.pos.array[o * 3] = e.x + e.pdx; P.pos.array[o * 3 + 1] = e.ground + 0.06; P.pos.array[o * 3 + 2] = e.z + e.pdz;
           P.size.array[o * 4] = e.pool * (0.94 + 0.08 * fl) * 2; P.size.array[o * 4 + 1] = 0; P.size.array[o * 4 + 2] = li; P.size.array[o * 4 + 3] = e.seed;
+          P.fx.array[o * 3] = e.tx ?? 0; P.fx.array[o * 3 + 1] = e.tl ?? 0; P.fx.array[o * 3 + 2] = e.tz ?? 0;
           P.col.array[o * 3] = e.color.r * 0.55; P.col.array[o * 3 + 1] = e.color.g * 0.5; P.col.array[o * 3 + 2] = e.color.b * 0.42;
         }
       }

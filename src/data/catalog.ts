@@ -4,7 +4,7 @@
 // raid/raidBosses.ts (Beute der sechs Endbosse). Neue Einträge in diesen Quellen erscheinen hier von selbst, jeder genau einmal
 // (ein Test prüft Kennungen und Namen).
 import type { SaveData } from '../core/save/types';
-import { fmtInt, fmtNum, fmtPct } from '../core/format';
+import { fmtDec, fmtInt, fmtNum, fmtPct } from '../core/format';
 import { itemCount } from '../core/inventory';
 import { AMMO, AMMO_IDS, FLAGS, FLAG_DESC, SHIP_CLASSES, SHIP_UPGRADES, SHIP_UPGRADE_IDS, type FlagId } from './ships';
 import { BRANCH_LABEL, evoEffectText, evoMaterial, evolutionOf, tierOf, type EvoBranch } from './shipEvolution';
@@ -13,7 +13,7 @@ import { ARMOR, CONSUMABLES, GEAR, HEADS, WEAPONS, WEAPON_LINES, type GearSlot }
 import { TIER_DEFS, tierOfRank, type Tier } from './balanceConfig';
 import { SHARD_NAME, WEAPON_RECIPE, recipeOf } from './crafting';
 import { CAT_LABEL, type GearCat } from './equipment';
-import { bonusRows, GEAR_CATALOG, GEAR_SET_BY_ID } from './gear';
+import { bonusRows, GEAR_CATALOG, GEAR_SET_BY_ID, setSteps } from './gear';
 import { TRINKETS } from './trinkets';
 import { RARITIES, RARITY, type Rarity } from './rarity';
 import { FIGUREHEAD_DEFS, FIGUREHEAD_MODELS, STORY_FIGUREHEADS, type FigureheadModelId } from './figureheads';
@@ -39,7 +39,19 @@ export type GlyphKind =
   | 'sword' | 'fist' | 'focus' | 'dagger' | 'shield' | 'helm' | 'shoulder' | 'chest' | 'cloak' | 'glove' | 'greave' | 'boot'
   | 'amulet' | 'flask' | 'ship' | 'figurehead' | 'fig_dragon' | 'fig_valkyrie' | 'fig_skull' | 'fig_griffin'
   | 'flag_totenkopf' | 'flag_krone' | 'flag_anker' | 'flag_welle' | 'flag_stern' | 'flag_marine'
-  | 'sail' | 'cannonball' | 'cannon' | 'hull';
+  | 'sail' | 'cannonball' | 'cannon' | 'hull'
+  | 'armor_0' | 'armor_1' | 'armor_2' | 'armor_3' | 'armor_4'
+  | 'hat_tuch' | 'hat_muetze' | 'hat_dreispitz' | 'hat_krone' | 'hat_brille' | 'pistol' | 'halberd';
+
+/** 6.0: Kopfbedeckungen und besondere Waffen bekommen ihr eigenes Bild statt eines Einheitszeichens; der Name entscheidet, sonst gilt `base` */
+export const namedGlyph = (name: string, base: GlyphKind): GlyphKind =>
+  base === 'helm' ? /brille/i.test(name) ? 'hat_brille' : /kopftuch|kapuze|haube/i.test(name) ? 'hat_tuch' : /mütze|kappe/i.test(name) ? 'hat_muetze'
+    : /spitz|hut\b/i.test(name) ? 'hat_dreispitz' : /krone|reif\b/i.test(name) ? 'hat_krone' : 'helm'
+    : base === 'dagger' && /pistole/i.test(name) ? 'pistol' : base === 'sword' && /hellebarde/i.test(name) ? 'halberd' : base === 'sword' && /faust/i.test(name) ? 'fist' : base;
+
+/** 6.0: jede Rüstungsstufe hat ihr eigenes Bild (Hemd, Weste, Kettenhemd, Küraß, Harnisch) */
+const ARMOR_GLYPH: readonly GlyphKind[] = ['armor_0', 'armor_1', 'armor_2', 'armor_3', 'armor_4'];
+const ARMOR_TINT = ['#D9C8A2', '#8A5A34', '#9AA4AE', '#3F8FA6', '#7A5BD0'];
 
 /** Vorschau-Zeichen einer Galionsfigur und einer Flagge (Katalog und Werft nutzen dieselben) */
 export const figureheadGlyph = (id: FigureheadModelId): GlyphKind => ({ storm_dragon: 'fig_dragon', valkyrie: 'fig_valkyrie', leviathan_skull: 'fig_skull', royal_griffin: 'fig_griffin', crowned_kraken: 'fig_skull' } as const)[id];
@@ -107,22 +119,22 @@ function build(): CatalogEntry[] {
 
   // ---------- Rüstungsstufen, Kopfbedeckungen, Schienen, Stiefel und Schilde ----------
   ARMOR.forEach((a, i) => out.push({
-    id: `armor:${i}`, cat: 'ruestung', group: 'Rüstungsstufen', name: a.n, rarity: TIER_RARITY[i] ?? 'legendaer', glyph: 'chest', color: '#8AA0B8',
+    id: `armor:${i}`, cat: 'ruestung', group: 'Rüstungsstufen', name: a.n, rarity: TIER_RARITY[i] ?? 'legendaer', glyph: ARMOR_GLYPH[i] ?? 'chest', color: ARMOR_TINT[i] ?? '#8AA0B8',
     desc: `Rüstungsstufe ${i + 1}: schwerer wird der Stoff, tiefer die Verteidigung.`,
     stats: [{ label: 'Leben', value: `+${a.hp}`, good: true }, { label: 'Benötigter Rang', value: rank(a.rank) }, { label: 'Preis', value: i === 0 ? 'Ausgangsstück' : price(a.price) }],
     origin: i === 0 ? 'Jeder Kämpfer beginnt mit dieser Stufe.' : 'Schmiede von Ankerglück (Grete Amboss).',
     own: (s) => ({ state: s.gear.armor >= i ? 'owned' : 'locked' }),
   }));
   for (const h of HEADS) out.push({
-    id: `head:${h.id}`, cat: 'ruestung', group: 'Kopfbedeckungen', name: h.n, rarity: h.rarity, glyph: 'helm', color: h.color,
+    id: `head:${h.id}`, cat: 'ruestung', group: 'Kopfbedeckungen', name: h.n, rarity: h.rarity, glyph: namedGlyph(h.n, 'helm'), color: h.color,
     desc: h.d,
-    stats: [{ label: 'Leben', value: `+${h.hp}`, good: true }, { label: 'Rüstung', value: String(h.armor), good: true }, ...(h.crit ? [{ label: 'Volltreffer', value: `+${fmtPct(h.crit)}` }] : []), { label: 'Benötigter Rang', value: rank(h.rank) }, { label: 'Preis', value: price(h.price) }],
+    stats: [{ label: 'Leben', value: `+${h.hp}`, good: true }, { label: 'Rüstung', value: fmtDec(h.armor), good: true }, ...(h.crit ? [{ label: 'Volltreffer', value: `+${fmtPct(h.crit)}` }] : []), { label: 'Benötigter Rang', value: rank(h.rank) }, { label: 'Preis', value: price(h.price) }],
     origin: 'Markt von Ankerglück.', own: (s) => has(s.gear.heads, h.id),
   });
   for (const g of GEAR) out.push({
     id: `piece:${g.id}`, cat: 'ruestung', group: 'Schienen, Stiefel und Schilde', name: g.n, rarity: g.rarity, glyph: GEAR_GLYPH[g.slot], color: g.shield ?? g.shoesColor ?? '#9aa4ae',
     desc: g.d,
-    stats: [{ label: 'Leben', value: `+${g.hp}`, good: true }, { label: 'Rüstung', value: String(g.armor), good: true }, ...(g.crit ? [{ label: 'Volltreffer', value: `+${fmtPct(g.crit)}` }] : []), { label: 'Benötigter Rang', value: rank(g.rank) }, { label: 'Preis', value: price(g.price) }],
+    stats: [{ label: 'Leben', value: `+${g.hp}`, good: true }, { label: 'Rüstung', value: fmtDec(g.armor), good: true }, ...(g.crit ? [{ label: 'Volltreffer', value: `+${fmtPct(g.crit)}` }] : []), { label: 'Benötigter Rang', value: rank(g.rank) }, { label: 'Preis', value: price(g.price) }],
     origin: 'Markt von Ankerglück.', own: (s) => has(s.gear.owned, g.id),
   });
 
@@ -133,16 +145,15 @@ function build(): CatalogEntry[] {
     const weapon = cat === 'mainhand' || cat === 'offhand';
     const boss = Object.values(RAID_BOSSES).find((b) => `boss_${b.factionId}` === set.id);
     const citadel = boss ? CITADELS.find((c) => c.factionId === boss.factionId) : null;
-    const sold = !set.raid && (d.tier ?? 1) <= 3;
+    const sold = !set.raid && !set.socketGear && (d.tier ?? 1) <= 3;
     out.push({
-      id: `set:${d.id}`, cat: weapon ? 'waffen' : 'ruestung', group: `${set.n} · ${CAT_LABEL[cat]}`, name: d.n, rarity: set.rarity, glyph: SLOT_GLYPH[cat],
+      id: `set:${d.id}`, cat: weapon ? 'waffen' : 'ruestung', group: `${set.n} · ${CAT_LABEL[cat]}`, name: d.n, rarity: d.rarity ?? set.rarity, glyph: namedGlyph(d.n, SLOT_GLYPH[cat]),
       color: d.palette?.[0] ?? '#8a8f96', color2: d.palette?.[1],
       desc: set.d,
       stats: [
         ...bonusRows(d.bonus ?? {}).map((r) => ({ label: r.label, value: r.value, good: true })),
         { label: 'Set', value: set.n },
-        { label: 'Setbonus (3 Teile)', value: bonusRows(set.bonus3).map((r) => `${r.value} ${r.label}`).join(', ') || '–' },
-        { label: 'Set komplett', value: bonusRows(set.bonusAll).map((r) => `${r.value} ${r.label}`).join(', ') || '–' },
+        ...setSteps(set).map((st, i, a) => ({ label: i === a.length - 1 ? 'Set komplett' : `Setbonus (${st.n} Teile)`, value: bonusRows(st.bonus).map((r) => `${r.value} ${r.label}`).join(', ') || '–' })),
         { label: 'Stufe', value: String(d.level ?? 1) },
         ...(sold ? [{ label: 'Preis', value: price(d.price ?? 0) }] : []),
       ],

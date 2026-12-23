@@ -5,8 +5,6 @@ import {
   FORGE_KINDS, FORGE_RECIPES, forgeDisposeAll, forgeMaps, forgeSet, forgeSizeForTier, forgeStats, hullForgeKind, rockForgeKind, type ForgeKind,
 } from '../src/graphics/pbrMaterialForge';
 import { disposeObject } from '../src/render/dispose';
-import { SOLDIER_JOINTS, buildSoldier, hatFor, nearGeometry, type SoldierPalette } from '../src/entities/troops/soldierGeometry';
-import { TROOP_TYPES } from '../src/data/troops';
 import {
   MEGA_BY_ID, MEGA_COMBAT, MEGA_IDS, cleanMegaSave, clearDistrict, districtWorld, districtsToWake, megaFromSave, megaToSave, newMegaRuntime,
 } from '../src/data/megaIslands';
@@ -137,56 +135,6 @@ describe('PBR-Schmiede: geteilter Cache und Schutz vor Freigabe', () => {
     expect(events).toBe(1);
     // danach entsteht der Satz neu (neue Texturen)
     expect(forgeSet('mauerwerk', S).orm).not.toBe(set.orm);
-  });
-});
-
-describe('Soldaten: Gelenk-Integrität (Massentruppen)', () => {
-  const pals: (SoldierPalette | undefined)[] = [
-    undefined,
-    { id: 'kurogane', cloth: '#0E0E12', pants: '#1A1A1E', hat: '#1A1A1E', trim: '#E03030' },
-    { id: 'england', cloth: '#B4202A', pants: '#F4EFE0', hat: '#14284A', trim: '#E3B04B' },
-    { id: 'deutschland', cloth: '#1B2F5B', pants: '#2A2A2E', hat: '#3A3A44', trim: '#D4A82A' },
-  ];
-
-  it('Waffenhand und Waffenplatz liegen dort, wo die alte Form sie hatte', () => {
-    expect(SOLDIER_JOINTS.handR).toEqual([0.29, 0.88, 0.28]);
-    expect(SOLDIER_JOINTS.weapon).toEqual([0.3, 0.9, 0.18]);
-  });
-
-  it('jeder Typ und jede Uniform: Füße am Boden, Kopf oben, alle Gelenke im Körper, gleiche Attribute für das Instanz-Netz', () => {
-    for (const typ of TROOP_TYPES) for (const pal of pals) {
-      const g = buildSoldier(typ, pal);
-      g.computeBoundingBox();
-      const bb = g.boundingBox!;
-      expect(bb.min.y).toBeGreaterThanOrEqual(-0.01);
-      expect(bb.min.y).toBeLessThan(0.05);
-      expect(bb.max.y).toBeGreaterThan(1.7);
-      expect(bb.max.y).toBeLessThan(2.1);
-      for (const k of ['color', 'aWind', 'normal', 'position']) expect(g.getAttribute(k), k).toBeTruthy();
-      expect(g.getAttribute('uv')).toBeFalsy();
-      const J = SOLDIER_JOINTS;
-      // Gliedmaßen-Gelenke liegen an der Oberfläche (Hand, Fuß, Knie, Ellbogen, Schulter, Waffe), Rumpf-Gelenke im Inneren (Hüfte, Brust, Hals, Kopf)
-      const inner = new Set(['hip', 'chest', 'neck', 'head']);
-      for (const [name, p] of Object.entries(J)) expect(nearGeometry(g, p, inner.has(name) ? 0.26 : 0.09), `${typ}/${pal?.id}: ${name}`).toBe(true);
-      // linke Seite spiegelbildlich (Hand, Schulter, Knie, Fuß)
-      for (const p of [J.handR, J.shoulderR, J.kneeR, J.footR]) expect(nearGeometry(g, [-p[0], p[1], p[2]], 0.09)).toBe(true);
-      // Wind nur an Rockschößen und Schurz: unterhalb der Taille, höchstens 8 cm Ausschlag
-      const w = g.getAttribute('aWind'), pos = g.getAttribute('position');
-      let maxW = 0;
-      for (let i = 0; i < w.count; i++) { const v = w.getX(i); if (v > 0) expect(pos.getY(i)).toBeLessThan(0.92); maxW = Math.max(maxW, v); }
-      expect(maxW).toBeGreaterThan(0);
-      expect(maxW).toBeLessThanOrEqual(0.08);
-      // Speicher: höchstens 6 000 Eckpunkte je Soldat (150 Instanzen je Typ bleiben im Rahmen)
-      expect(pos.count).toBeLessThan(6000);
-      g.dispose();
-    }
-  });
-
-  it('Kopfbedeckungen je Macht und Truppe', () => {
-    expect(hatFor('musketier')).toBe('dreispitz');
-    expect(hatFor('schwert', pals[2])).toBe('zweispitz');
-    expect(hatFor('schlaeger', pals[1])).toBe('kabuto');
-    expect(hatFor('musketier', pals[3])).toBe('morion');
   });
 });
 

@@ -1,47 +1,68 @@
 // Darstellung des lebendigen Meeres (Phase 4.3C): Schaumlinien der Windstraßen, Horizont-Signale der Welt-Ereignisse (goldene Leuchtraketen, schwarze
-// Rauchfahnen, kreisende Möwen über Treibgut, Gewitterwirbel über den Weltbossen) und die Wolken- und Nebelwände der wandernden Wetterzellen.
+// Rauchfahnen, kreisende Möwen über Treibgut, Wasserhosen über den Weltbossen). Wandernde Wetterzellen zeichnet seit 6.0 der Himmel (Wolkentürme, Regenvorhang, Nebelbank im Dunst): diese
+// Klasse trägt nur ihre Lage in `skyCells` ein (render/atmosphere.ts) – nie wieder Zylinder, Scheiben oder Kugeln über der See.
 //
 // Alles ist beim Start angelegt und wird nur ein- und ausgeblendet (Objekt-Pools, keine Netze und Materialien zur Laufzeit): so übersetzt der Ladebildschirm
 // alle Shader vor (`prewarm`), und das Auftauchen eines Ereignisses kostet kein Bild. Je Bild entstehen keine neuen Objekte (Arbeitsvektoren im Modul).
 // Die Daten kommen aus dem reinen `WorldEventState` (world/worldEventDirector.ts); diese Klasse liest sie nur.
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, Color, CustomBlending, CylinderGeometry, DoubleSide, DynamicDrawUsage, Group, InstancedMesh,
-  Matrix4, Mesh, MeshBasicMaterial, OneFactor, OneMinusSrcAlphaFactor, Points, PointsMaterial, Quaternion, SrcAlphaFactor, Vector3, ZeroFactor,
-  BoxGeometry, CapsuleGeometry, SphereGeometry, type Camera, type Scene,
+  Euler, InstancedBufferAttribute, Matrix4, Mesh, MeshBasicMaterial, OneFactor, OneMinusSrcAlphaFactor, Points, PointsMaterial, Quaternion, SrcAlphaFactor, Vector3, ZeroFactor,
+  type Camera, type Scene, type Texture,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FACTIONS, type FactionId } from '../data/factions';
-import { GERSTNER_GLSL } from './ocean';
+import { FOAM_GLSL, GERSTNER_GLSL } from './ocean';
 import type { CurrentLane } from './oceanCurrents';
 import type { WorldEvent, WorldEventState } from './worldEventDirector';
 import type { SmokeSystem } from './smoke';
 import { markShared } from '../render/dispose';
-import { toon } from '../render/toon';
-import { DIRECTOR } from '../data/seaEvents';
+import { createGulls } from './gull';
+import { EventPropField } from './eventProps';
+import { RAFT, raftField } from './raft600';
+import type { DriftRaft } from './life';
+import { FarBattle, type FarSite } from './farBattle';
+import { FarFleet } from './farFleet';
+import { NO_MIRROR_LAYER } from '../render/planarReflection';
+import type { HarborAssets } from './harbor496d';
+import { CASTAWAY_POSES, CastawayCrowd } from '../entities/troops/troopRender';
+import { SKY_CELLS, skyCells } from '../render/atmosphere';
+import { DIRECTOR, WRECK, blockadeHulk } from '../data/seaEvents';
+import { glowHub, makeEmitter, type GlowEmitter } from '../render/glow';
 import { clamp01, smoothstep } from '../core/mathUtil';
+import { pointSizeUniform } from '../render/planarReflection';
+import { FLARE_BURST, flareSpark, type FlareSpark } from './flareBurst';
 
 /** Uniforms des Ozeans, die die Schaumlinien mitbenutzen (Zeit, Wellenhöhe, Kamera): so liegen sie auf denselben Wellen */
-export interface OceanUniformRefs { uTime: { value: number }; uWaveScale: { value: number }; uCamPos: { value: Vector3 } }
+export interface OceanUniformRefs { uTime: { value: number }; uWaveScale: { value: number }; uCamPos: { value: Vector3 }; uFoamN: { value: Texture } }
 
 /** Was die Darstellung je Bild von der Welt braucht */
 export interface ViewHost {
   heightAt(x: number, z: number): number;
   /** Tageslicht 0 (Nacht) … 1 */
   light: number;
-  /** Blitz-Helligkeit 0 … 1 (Wolkenwände leuchten auf) */
+  /** Blitz-Helligkeit 0 … 1 (Wasserhosen leuchten auf) */
   flash: number;
-  /** Dunst: Farbe des Horizonts und Sichtweite (m); ferne Wände und Wirbel verblassen darin wie Inseln am Horizont */
+  /** Dunst: Farbe des Horizonts und Sichtweite (m); ferne Wasserhosen verblassen darin wie Inseln am Horizont */
   fogColor: Color;
   fogFar: number;
+  /** 6.0: Schlachten im Krieg der Mächte, die nur als Daten laufen (Blitze, Rauch und Donner am Horizont) */
+  farSites?: readonly FarSite[];
+  /** 6.0: Schiffe echter Schlachten samt Flagge: alle paar Sekunden ein Leuchtsignal über einem davon */
+  signals?: readonly { x: number; z: number; power: FactionId | null; seed: number }[];
+  /** 6.0: einzelne Flöße abseits der Ereignisse (`SeaLife.rafts`) */
+  drift?: readonly DriftRaft[];
+  /** 6.0: Schaumspur in die Spurkarte der See (Strecke, halbe Breite, Schaum) */
+  foam?(ax: number, az: number, bx: number, bz: number, r: number, foam: number): void;
 }
 
 // Arbeitsobjekte (nichts je Bild neu anlegen)
 const _m = new Matrix4();
 const _q = new Quaternion();
 const _v = new Vector3();
+const _spark: FlareSpark = { x: 0, y: 0, z: 0, k: 0, s: 1 };
 const _s = new Vector3();
-const _c = new Color();
-const UP = new Vector3(0, 1, 0);
+const _e = new Euler(0, 0, 0, 'YXZ');
+const NO_SITES: readonly FarSite[] = [];
 
 /** Normal mischen, ohne den Alpha-Kanal zu verändern (er markiert Wasser für Konturen und Schattierung) */
 const MIX_KEEP_ALPHA = { blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor } as const;
@@ -53,38 +74,45 @@ const FACE_GLSL = /* glsl */ `
     vec3 wp = (modelMatrix * vec4(position, 1.0)).xyz;
     return abs(dot(wn, normalize(cameraPosition - wp)));
   }`;
-const STORM_COL = new Color('#2C3038');
-const FOG_COL = new Color('#E4E8EC');
 const VORTEX_COL = new Color('#2A2F38');
+/** Höhe der Wasserhose (m): bis in die Wolkenbasis */
+const VORTEX_TOP = 880;
 
-const MAX_FLARE_PTS = 192;
+const MAX_FLARE_PTS = 900;
 const FLARE_PERIOD = 7;
-const GULLS_PER = 24;
-const MAX_FIELDS = 3;
-const PLANKS_PER = 12;
-const BARRELS_PER = 5;
-const CRATES_PER = 8;
+/** Möwen je Schwarm; Schwärme zugleich: Treibgut, Trümmerfelder und Schatzwracks (6.0) */
+const GULLS_PER = 18;
+const MAX_FIELDS = 5;
+/** 6.0: brennende Rümpfe der Hafenblockaden und ihre Feuer (Lage im Wrackmodell: längs, hoch, quer – auf der gemessenen Holzoberfläche, das dritte im aufgerissenen Laderaum; Flammenhöhe in m) */
+const MAX_HULKS = 2;
+const HULK_FIRES: readonly (readonly [number, number, number, number])[] = [[-5.3, 7.5, -0.6, 3.4], [-2.2, 5.5, -1.2, 4.2], [3.9, 2.5, 0.7, 4.4]];
+const _hk = { x: 0, z: 0 };
+const DRIFT_PER = 5;
+const LOGS_PER = 3;
+const BARRELS_PER = 6;
+const ROCKS_PER = 15;
 const MAX_VORTEX = 3;
-const MAX_WALLS = 8;
 /** Flöße der Schiffbrüchigen (4.5C) und Personen je Floß */
-const MAX_RAFTS = 3;
+const MAX_RAFTS = RAFT.max;
 const CASTAWAYS_PER = 6;
 
 /** Farben der Leuchtraketen (Werte über 1 leuchten im Bloom): golden (Schatz-Galeone), rot (Notruf), violett und gold im Wechsel (Schmuggler) */
 const FLARE_GOLD: readonly [number, number, number] = [2.8, 1.5, 0.2];
 const FLARE_RED: readonly [number, number, number] = [3.2, 0.42, 0.22];
 const FLARE_VIOLET: readonly [number, number, number] = [2.1, 0.55, 3.1];
+/** 6.0: Notraketen eines Havaristen (rot und weiß im Wechsel), Erkennungsraketen der Piratenjäger (weiß und blau), Irrlichter des Geisterschiffs */
+const FLARE_WHITE: readonly [number, number, number] = [2.6, 2.6, 2.7];
+const FLARE_BLUE: readonly [number, number, number] = [0.5, 1.1, 3.2];
+const WISP: readonly [number, number, number] = [0.35, 2.3, 1.55];
 /** Signalfeuer in der Farbe der Nation (Kriegs-Nachschub): einmal beim Start ausgerechnet */
 const NATION_FLARE: Partial<Record<FactionId, [number, number, number]>> = {};
+/** Leuchtsignal in der Farbe einer Nation (fremde Kennungen: weiß) */
+export const nationFlare = (id: string | null | undefined): readonly [number, number, number] => (id && NATION_FLARE[id as FactionId]) || FLARE_WHITE;
 for (const f of Object.values(FACTIONS)) {
   const c = new Color(f.color);
   const m = Math.max(c.r, c.g, c.b, 0.2);
   NATION_FLARE[f.id] = [(c.r / m) * 2.6 + 0.2, (c.g / m) * 2.6 + 0.2, (c.b / m) * 2.6 + 0.2];
 }
-
-const CRATE_COL: Record<string, Color> = {
-  planken: new Color('#8A5A2B'), segeltuch: new Color('#D8CCB0'), ware: new Color('#7A2E22'), karte: new Color('#E3B04B'),
-};
 
 /** Weicher runder Lichtfleck (Leuchtraketen) */
 function glowTexture(): CanvasTexture {
@@ -92,7 +120,11 @@ function glowTexture(): CanvasTexture {
   c.width = c.height = 64;
   const g = c.getContext('2d')!;
   const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(255,255,255,0.75)'); r.addColorStop(0.6, 'rgba(255,255,255,0.18)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  // Update 6.0: gleißender Punkt mit zartem Hof statt eines gefüllten Flecks
+  for (let i = 0; i <= 16; i++) {
+    const x = i / 16, a = Math.min(1, Math.exp(-x * x * 90) + 0.2 * Math.exp(-x * x * 14) + 0.05 * (1 - x) * (1 - x)) * (1 - x * x * x);
+    r.addColorStop(x, `rgba(255,255,255,${a.toFixed(4)})`);
+  }
   g.fillStyle = r; g.fillRect(0, 0, 64, 64);
   return markShared(new CanvasTexture(c));
 }
@@ -139,7 +171,15 @@ function laneGeometry(lanes: readonly CurrentLane[]): BufferGeometry {
 export class WorldEventView {
   readonly root = new Group();
   private readonly lanesMesh: Mesh | null = null;
-  private readonly laneU = { uLight: { value: 1 }, uOpacity: { value: 1 } };
+  private readonly laneU = { uLight: { value: new Color(1, 1, 1) }, uOpacity: { value: 1 } };
+  /** 6.0: Schlachten am Horizont (Blitze, Rauch, verspäteter Donner) */
+  readonly far: FarBattle;
+  /** 6.0: Silhouetten der Schiffe, die jenseits der Schiffs-Reichweite nur als Daten fahren */
+  readonly fleet = new FarFleet();
+  /** 6.0: Kisten, Treibholz, Wracks und Riffe aus dem Hafen-Satz */
+  readonly props = new EventPropField();
+  /** Licht auf dem Schaum (Tageszeit, Mond); die Umgebung schreibt es je Bild */
+  get laneLight(): Color { return this.laneU.uLight.value; }
 
   // Leuchtraketen: eine Punktwolke für alle (ein Zeichenaufruf)
   private readonly flarePts: Points;
@@ -147,36 +187,39 @@ export class WorldEventView {
   private readonly flareCol: Float32Array;
   private readonly flareSize: Float32Array;
 
-  // Möwen, Trümmer, Kisten
+  // Möwen (dasselbe Modell wie über den Inseln)
   private readonly gulls: InstancedMesh;
-  private readonly planks: InstancedMesh;
-  private readonly barrels: InstancedMesh;
-  readonly crates: InstancedMesh;
+  private readonly gullFlap: InstancedBufferAttribute;
 
   // Flöße der Schiffbrüchigen und die Personen darauf (4.5C)
-  private readonly rafts: InstancedMesh;
-  private readonly castaways: InstancedMesh;
+  /** 6.0: Flöße (Modell aus Blender, lädt nach dem Hauptmenü) */
+  readonly rafts = raftField();
+  /** je Haltung (stehend-winkend, sitzend, kniend) ein Netz */
+  private readonly castaways = new CastawayCrowd(MAX_RAFTS * CASTAWAYS_PER);
 
-  // Gewitterwirbel und Wolken-/Nebelwände
+  // Wasserhosen
   private readonly vortices: Mesh[] = [];
   private readonly vortexU = { uTime: { value: 0 }, uFlash: { value: 0 } };
-  private readonly walls: Mesh[] = [];
-  private readonly wallMats: MeshBasicMaterial[] = [];
 
   private prewarming = false;
-  private smokeT = 0;
   private time = 0;
+  /** 6.0: Flammen auf den brennenden Rümpfen der Blockaden (fest angemeldet, `on` schaltet) */
+  private readonly hulkFires: GlowEmitter[] = [];
 
   constructor(scene: Scene, lanes: readonly CurrentLane[], ocean: OceanUniformRefs, private readonly smoke: SmokeSystem | null) {
     this.root.name = 'seaEvents';
     scene.add(this.root);
+    this.root.add(this.props.root);
+    this.far = new FarBattle(smoke);
+    this.root.add(this.fleet.root);
+    for (let i = 0; i < MAX_HULKS; i++) for (const f of HULK_FIRES) this.hulkFires.push(glowHub.add(makeEmitter('fire', 0, -50, 0, { size: f[3], glint: true, on: 0, owner: this })));
 
     // ---- Schaumlinien der Windstraßen ----
     if (lanes.length) {
       const mat = new MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: DoubleSide, fog: false, ...MIX_KEEP_ALPHA });
       const lu = this.laneU;
       mat.onBeforeCompile = (sh) => {
-        sh.uniforms.uTime = ocean.uTime; sh.uniforms.uWaveScale = ocean.uWaveScale; sh.uniforms.uCamPos = ocean.uCamPos;
+        sh.uniforms.uTime = ocean.uTime; sh.uniforms.uWaveScale = ocean.uWaveScale; sh.uniforms.uCamPos = ocean.uCamPos; sh.uniforms.uFoamN = ocean.uFoamN;
         sh.uniforms.uLight = lu.uLight; sh.uniforms.uOpacity = lu.uOpacity;
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', `#include <common>
@@ -187,15 +230,16 @@ export class WorldEventView {
           .replace('#include <begin_vertex>', `
             vec3 skN; float skC;
             vec3 transformed = position + skGerstner(position.xz, skN, skC);
-            // etwas über dem Wasser: das Meer zeichnet seine Wellen über ein gröberes Gitter, Kämme stächen sonst durch die Fäden
-            transformed.y += 0.55;
             vFlow = aFlow;
             vW = transformed;`);
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>
-            uniform float uTime;
-            uniform float uLight, uOpacity;
-            uniform vec3 uCamPos;
+            ${GERSTNER_GLSL}
+            uniform mat4 projectionMatrix;
+            uniform sampler2D uFoamN;
+            ${FOAM_GLSL}
+            uniform vec3 uLight;
+            uniform float uOpacity;
             varying vec3 vFlow;
             varying vec3 vW;
             float fHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -210,19 +254,36 @@ export class WorldEventView {
               for (int i = 0; i < 6; i++) {
                 float fi = float(i);
                 float off = -0.75 + fi * 0.3 + 0.1 * sin(sAl * 0.0063 + fi * 2.1) + 0.04 * sin(sAl * 0.031 + fi * 4.3);
-                float w = 0.013 + 0.012 * fNoise(vec2(sAl * 0.02, fi * 3.1));
-                float line = 1.0 - smoothstep(w * 0.25, w, abs(acr - off));
+                float w = 0.02 + 0.03 * fNoise(vec2(sAl * 0.02, fi * 3.1));
+                float line = 1.0 - smoothstep(0.0, w, abs(acr - off)); line *= line;
                 float n = fNoise(vec2((sAl - uTime * (4.5 + fi * 0.7)) / 24.0, fi * 7.7)) * 0.7 + fNoise(vec2((sAl - uTime * 5.0) / 7.0, fi * 2.3)) * 0.3;
-                lines += line * smoothstep(0.45, 0.72, n);
+                lines += line * smoothstep(0.4, 0.95, n);
               }
               lines = min(lines, 1.0);
               float edge = 1.0 - smoothstep(0.7, 1.0, abs(acr));
               float ends = smoothstep(0.0, 160.0, vFlow.x) * smoothstep(0.0, 160.0, vFlow.z - vFlow.x);
               float dist = length(vW.xz - uCamPos.xz);
-              float far = 1.0 - smoothstep(900.0, 1700.0, dist);
-              float a = lines * 0.45 * edge * ends * far * uOpacity;
+              float far = 1.0 - smoothstep(420.0, 1100.0, dist);
+              float pre = lines * 0.42 * edge * ends * far * uOpacity;
+              if (pre < 0.004) discard;
+              // Das Band ist viel gröber als die Wellen: seine Dreiecke tauchten unter die Kämme, der Schaum endete dort mit einem harten Bogen und die
+              // Adern zogen sich in die Länge. Darum sucht jeder Bildpunkt auf seiner Sehlinie die wirkliche Wasseroberfläche (drei Schritte) und
+              // nimmt Muster und Tiefe von dort. Flach geschaut verdecken nähere Kämme ihn wie jedes Wasser.
+              vec3 skRd = normalize(vW - cameraPosition), skP = vW, skNn; float skCn; vec2 skO = vec2(0.0);
+              for (int i = 0; i < 3; i++) {
+                vec3 skG = skGerstner(skP.xz - skO, skNn, skCn);
+                skO = skG.xz;
+                skP += skRd * clamp((skG.y - skP.y) / min(skRd.y, -0.05), -12.0, 12.0);
+              }
+              float skDp = length(skP - cameraPosition);
+              vec4 skCl = projectionMatrix * (viewMatrix * vec4(cameraPosition + skRd * max(skDp - 0.4 - skDp * 0.012, 0.2), 1.0));
+              gl_FragDepth = clamp(skCl.z / skCl.w * 0.5 + 0.5, 0.0, 1.0);
+              // dieselbe Schaumspitze aus Blasen wie im Kielwasser (vorher eigenes, stark verwirbeltes Rauschen: es zog glatte Schlieren)
+              skLodC = max(log2(max(skDp * 0.012 / sqrt(max(-skRd.y, 0.05)), 1e-3)), 0.0);
+              float tt = 0.86 - lines * 0.5;
+              float a = pre * 1.9 * mix(smoothstep(tt, tt + 0.42, skLace(skP.xz * 1.15 - vec2(uTime * 0.2, 0.0))), 0.3, smoothstep(50.0, 260.0, dist));
               if (a < 0.004) discard;
-              diffuseColor = vec4(vec3(0.9, 0.97, 1.0) * (0.35 + 0.65 * uLight), a);
+              diffuseColor = vec4(vec3(0.9, 0.97, 1.0) * uLight, a);
             }`);
       };
       const mesh = new Mesh(laneGeometry(lanes), mat);
@@ -244,11 +305,10 @@ export class WorldEventView {
       g.setAttribute('color', new BufferAttribute(this.flareCol, 3).setUsage(DynamicDrawUsage));
       g.setAttribute('aSize', new BufferAttribute(this.flareSize, 1).setUsage(DynamicDrawUsage));
       g.setDrawRange(0, 0);
-      const mat = new PointsMaterial({ size: 1, sizeAttenuation: true, map: glowTexture(), vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false, ...MIX_KEEP_ALPHA });
+      const mat = new PointsMaterial({ size: 1, sizeAttenuation: true, map: glowTexture(), vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false, ...MIX_KEEP_ALPHA, blendDst: OneFactor });
       mat.onBeforeCompile = (sh) => {
-        sh.vertexShader = sh.vertexShader
-          .replace('#include <common>', '#include <common>\nattribute float aSize;')
-          .replace('gl_PointSize = size;', 'gl_PointSize = size * aSize;');
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aSize;');
+        pointSizeUniform(sh, 'size * aSize');
       };
       this.flarePts = new Points(g, mat);
       this.flarePts.frustumCulled = false;
@@ -257,74 +317,53 @@ export class WorldEventView {
       this.root.add(this.flarePts);
     }
 
-    // ---- Möwen: V-förmige Schwingen ----
+    // ---- Möwen ----
     {
-      const g = new BufferGeometry();
-      g.setAttribute('position', new BufferAttribute(new Float32Array([0, 0, 0.35, -1.3, 0.35, -0.15, 0, 0, -0.3, 0, 0, 0.35, 0, 0, -0.3, 1.3, 0.35, -0.15]), 3));
-      g.computeVertexNormals();
-      this.gulls = new InstancedMesh(g, new MeshBasicMaterial({ color: '#F1EFE8', side: DoubleSide, fog: false }), MAX_FIELDS * GULLS_PER);
+      const g = createGulls(MAX_FIELDS * GULLS_PER);
+      this.gulls = g.mesh; this.gullFlap = g.flap;
       this.gulls.instanceMatrix.setUsage(DynamicDrawUsage);
       this.gulls.count = 0;
-      this.gulls.frustumCulled = false;
       this.gulls.userData.noOutline = true;
       this.root.add(this.gulls);
     }
-    // ---- Trümmer und Kisten ----
-    this.planks = new InstancedMesh(new BoxGeometry(3.2, 0.22, 0.7), toon('#6E4A28'), MAX_FIELDS * PLANKS_PER);
-    this.barrels = new InstancedMesh(new CylinderGeometry(0.45, 0.45, 1.1, 10), toon('#7A5532'), MAX_FIELDS * BARRELS_PER);
-    this.crates = new InstancedMesh(new BoxGeometry(1.3, 1.0, 1.3), toon('#FFFFFF'), MAX_FIELDS * CRATES_PER);
-    for (const im of [this.planks, this.barrels, this.crates]) {
-      im.instanceMatrix.setUsage(DynamicDrawUsage);
-      im.count = 0;
-      im.frustumCulled = false;
-      im.userData.noOutline = true;
-      this.root.add(im);
-    }
-    for (let i = 0; i < MAX_FIELDS * CRATES_PER; i++) this.crates.setColorAt(i, CRATE_COL.planken);
+    // ---- Flöße der Schiffbrüchigen und die Leute darauf (6.0: Figuren, Bewegungen und Programm der Massentruppen, `CastawayCrowd`) ----
+    this.root.add(this.rafts.root, this.castaways.root);
 
-    // ---- Flöße der Schiffbrüchigen: fünf Planken mit Querlatten und ein Mast mit Fetzen; Personen als schlichte Figuren (4.5C) ----
+    // ---- Wasserhose über einem Weltboss: schlanker Rüssel, der oben in den Wolkenturm der Zelle übergeht (Update 6.0: weiche Ränder, Dunst) ----
     {
-      const parts: BufferGeometry[] = [];
-      for (let k = 0; k < 5; k++) parts.push(new BoxGeometry(0.62, 0.24, 4.2).translate(-1.3 + k * 0.65, 0, 0));
-      parts.push(new BoxGeometry(3.4, 0.16, 0.3).translate(0, 0.18, -1.4), new BoxGeometry(3.4, 0.16, 0.3).translate(0, 0.18, 1.4));
-      parts.push(new CylinderGeometry(0.07, 0.09, 2.6, 6).translate(0.9, 1.3, 0.6), new BoxGeometry(0.06, 0.9, 1.1).translate(0.9, 2.0, 1.1));
-      const raft = mergeGeometries(parts.map((g) => g.toNonIndexed()));
-      for (const g of parts) g.dispose();
-      this.rafts = new InstancedMesh(raft, toon('#7A5532'), MAX_RAFTS);
-      const body = new CapsuleGeometry(0.26, 0.85, 3, 8).translate(0, 0.72, 0);
-      const head = new SphereGeometry(0.2, 8, 6).translate(0, 1.42, 0);
-      const person = mergeGeometries([body.toNonIndexed(), head.toNonIndexed()]);
-      body.dispose(); head.dispose();
-      this.castaways = new InstancedMesh(person, toon('#E8DCC4'), MAX_RAFTS * CASTAWAYS_PER);
-      for (const im of [this.rafts, this.castaways]) {
-        im.instanceMatrix.setUsage(DynamicDrawUsage);
-        im.count = 0;
-        im.frustumCulled = false;
-        im.userData.noOutline = true;
-        this.root.add(im);
+      const g = new CylinderGeometry(1, 1, 1, 40, 26, true);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const h = p.getY(i) + 0.5;
+        // Fuß mit Gischtkragen, enge Taille, oben weit in die Wolke geöffnet
+        const r = 13 + 34 * Math.exp(-h * 26) + 150 * Math.pow(h, 3.2);
+        p.setXYZ(i, p.getX(i) * r + Math.sin(h * 5.2) * 26 * h, h * VORTEX_TOP, p.getZ(i) * r + Math.cos(h * 4.1) * 20 * h);
       }
-      const shirts = ['#C8B48A', '#8A3A2A', '#2F4F6E', '#D8D0BC', '#5A6A3A', '#9A6A3A'];
-      for (let i = 0; i < MAX_RAFTS * CASTAWAYS_PER; i++) this.castaways.setColorAt(i, _c.set(shirts[i % shirts.length]));
-    }
-
-    // ---- Gewitterwirbel (Weltbosse) ----
-    {
-      const g = new CylinderGeometry(200, 24, 340, 40, 10, true);
-      g.translate(0, 170, 0);
+      g.computeVertexNormals();
       const vu = this.vortexU;
       const mat = new MeshBasicMaterial({ color: '#2A2F38', transparent: true, depthWrite: false, side: DoubleSide, fog: false, ...MIX_KEEP_ALPHA });
       mat.onBeforeCompile = (sh) => {
         sh.uniforms.uTime = vu.uTime; sh.uniforms.uFlash = vu.uFlash;
         sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec2 vSp;\nvarying float vFace;\n${FACE_GLSL}`).replace('#include <uv_vertex>', '#include <uv_vertex>\nvSp = uv;\nvFace = skFace();');
         sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform float uTime, uFlash;\nvarying vec2 vSp;\nvarying float vFace;')
+          .replace('#include <common>', `#include <common>
+            uniform float uTime, uFlash;
+            varying vec2 vSp;
+            varying float vFace;
+            float wHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+            float wNoise(vec2 p, float wrap) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); float x0 = mod(i.x, wrap), x1 = mod(i.x + 1.0, wrap);
+              return mix(mix(wHash(vec2(x0, i.y)), wHash(vec2(x1, i.y)), f.x), mix(wHash(vec2(x0, i.y + 1.0)), wHash(vec2(x1, i.y + 1.0)), f.x), f.y); }`)
           .replace('#include <color_fragment>', `#include <color_fragment>
             {
-              float sp = fract(vSp.x * 4.0 + vSp.y * 1.7 - uTime * 0.09);
-              float band = smoothstep(0.0, 0.35, sp) * (1.0 - smoothstep(0.55, 1.0, sp));
+              // Schlieren laufen als Schraube nach oben; das Rauschen schließt am Umfang nahtlos
               float h = vSp.y;
-              float a = (0.35 + 0.65 * band) * smoothstep(0.0, 0.03, h) * (1.0 - smoothstep(0.82, 1.0, h)) * smoothstep(0.05, 0.55, vFace);
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 1.0), uFlash * 0.7) * (0.75 + 0.35 * band);
+              float n = wNoise(vec2(vSp.x * 10.0 + h * 9.0 - uTime * 1.1, h * 11.0 - uTime * 0.5), 10.0) * 0.62 + wNoise(vec2(vSp.x * 24.0 + h * 26.0 - uTime * 2.6, h * 25.0 - uTime * 1.3), 24.0) * 0.38;
+              float body = smoothstep(0.12, 0.8, vFace);
+              float a = (0.4 + 0.6 * smoothstep(0.25, 0.75, n)) * body * (1.0 - smoothstep(0.62, 1.0, h)) * smoothstep(0.0, 0.015, h);
+              // heller Gischtkragen am Fuß, nach oben die Farbe der Wolke
+              float foot = exp(-h * 22.0);
+              diffuseColor.rgb = mix(diffuseColor.rgb * (0.8 + 0.5 * n), diffuseColor.rgb * 2.4 + 0.05, foot * 0.7);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 1.0), uFlash * 0.6);
               diffuseColor.a *= a;
             }`);
       };
@@ -337,51 +376,6 @@ export class WorldEventView {
         this.root.add(m);
       }
     }
-
-    // ---- Wolken- und Nebelwände der Wetterzellen ----
-    {
-      const g = new CylinderGeometry(1, 1, 1, 48, 6, true);
-      g.translate(0, 0.5, 0);
-      for (let i = 0; i < MAX_WALLS; i++) {
-        const mat = new MeshBasicMaterial({ color: '#30343C', transparent: true, depthWrite: false, side: DoubleSide, fog: false, opacity: 0.8, ...MIX_KEEP_ALPHA });
-        const vu = this.vortexU;
-        mat.onBeforeCompile = (sh) => {
-          sh.uniforms.uTime = vu.uTime; sh.uniforms.uFlash = vu.uFlash;
-          sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec2 vSp;\nvarying float vFace;\n${FACE_GLSL}`).replace('#include <uv_vertex>', '#include <uv_vertex>\nvSp = uv;\nvFace = skFace();');
-          sh.fragmentShader = sh.fragmentShader
-            .replace('#include <common>', `#include <common>
-              uniform float uTime, uFlash;
-              varying vec2 vSp;
-              varying float vFace;
-              float wHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-              float wNoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-                return mix(mix(wHash(i), wHash(i + vec2(1, 0)), f.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), f.x), f.y); }`)
-            .replace('#include <color_fragment>', `#include <color_fragment>
-              {
-                vec2 p = vec2(vSp.x * 28.0, vSp.y * 4.0);
-                float n = wNoise(p + vec2(uTime * 0.05, 0.0)) * 0.6 + wNoise(p * 2.3 - vec2(uTime * 0.08, uTime * 0.02)) * 0.4;
-                float h = vSp.y;
-                // 4.9.8c-8: Wolkenkante oben in großen Türmen ausgefranst (eigenes grobes Rauschen längs des Umfangs), Seiten breit weich:
-                // aus der Ferne blieb sonst ein dunkler, oben gerader Zylinder stehen, den die Tiefenunschärfe zu einem Kasten verwischte
-                float tower = wNoise(vec2(vSp.x * 9.0 + uTime * 0.01, 3.7));
-                float top = 1.0 - smoothstep(0.18 + 0.5 * tower * n, 0.82, h);
-                float a = smoothstep(0.2, 0.8, n) * top * (0.5 + 0.5 * (1.0 - h)) * smoothstep(0.15, 0.85, vFace);
-                // Regenvorhang im unteren Teil (nur Gewitter: Farbe dunkel), weiche Schlieren statt harter Einzel-Linien (kein Flimmern in der Ferne)
-                float rs = fract(vSp.x * 70.0 + h * 3.0 - uTime * 1.6);
-                float rain = smoothstep(0.35, 0.6, rs) * (1.0 - smoothstep(0.65, 0.95, rs)) * (1.0 - smoothstep(0.0, 0.4, h)) * step(diffuseColor.r, 0.5);
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 1.0), uFlash * 0.6 * step(diffuseColor.r, 0.5));
-                diffuseColor.a *= clamp(a + rain * 0.14 * smoothstep(0.15, 0.85, vFace), 0.0, 1.0);
-              }`);
-        };
-        const m = new Mesh(g, mat);
-        m.renderOrder = 5;
-        m.userData.noOutline = true;
-        m.frustumCulled = false;
-        this.walls.push(m);
-        this.wallMats.push(mat);
-        this.root.add(m);
-      }
-    }
   }
 
   /** Beim Laden alles sichtbar halten, damit der Ladebildschirm alle Shader vorübersetzt (danach blendet `update` aus, was nicht gebraucht wird) */
@@ -389,10 +383,10 @@ export class WorldEventView {
     this.prewarming = on;
     if (!on) return;
     const x = at?.x ?? 0, z = at?.z ?? 0;
-    for (const o of [...this.vortices, ...this.walls]) { o.visible = true; o.position.set(x, -2000, z); }
-    this.gulls.count = 1; this.planks.count = 1; this.barrels.count = 1; this.crates.count = 1; this.rafts.count = 1; this.castaways.count = 1;
+    for (const o of this.vortices) { o.visible = true; o.position.set(x, -2000, z); }
     _m.makeTranslation(x, -2000, z);
-    for (const im of [this.gulls, this.planks, this.barrels, this.crates, this.rafts, this.castaways]) { im.setMatrixAt(0, _m); im.instanceMatrix.needsUpdate = true; }
+    { const im = this.gulls; im.count = 1; im.visible = true; im.setMatrixAt(0, _m); im.instanceMatrix.needsUpdate = true; }
+    this.props.prewarm(true, _m);
     this.flarePts.geometry.setDrawRange(0, 1);
     this.flarePos.set([x, -2000, z]); this.flareSize[0] = 1;
     if (this.lanesMesh) this.lanesMesh.visible = true;
@@ -409,13 +403,29 @@ export class WorldEventView {
     const cam = camera.position;
     this.vortexU.uTime.value = t;
     this.vortexU.uFlash.value = host.flash;
-    this.laneU.uLight.value = 0.25 + 0.75 * clamp01(host.light);
     if (this.lanesMesh) this.lanesMesh.visible = showLanes;
 
-    let nFlare = 0, nGull = 0, nPlank = 0, nBarrel = 0, nCrate = 0, nVortex = 0, nWall = 0, fields = 0, nRaft = 0, nCast = 0;
-    this.smokeT -= frameDt;
-    const puff = this.smokeT <= 0;
-    if (puff) this.smokeT = 0.55;
+    let nFlare = 0, nGull = 0, nVortex = 0, nCell = 0, fields = 0, nRaft = 0;
+    this.castaways.begin();
+    this.props.begin(); this.rafts.begin();
+    // 6.0: Schlachten am Horizont zuerst (ihre Blitze sollen nie an der Punktzahl scheitern)
+    const sites = host.farSites ?? NO_SITES;
+    this.far.step(frameDt, cam.x, cam.z, sites);
+    nFlare = this.far.draw(nFlare, cam.x, cam.z, this.put);
+    this.fleet.frame(frameDt, host.light, host.fogColor);
+    // am Tag wirft eine ferne Leuchtkugel keinen Schein aufs Wasser (im Spiegelbild stand sie als rosa Fleck vor dem Bug), nachts schon
+    this.flarePts.layers.set(host.light > 0.5 ? NO_MIRROR_LAYER : 0);
+    nFlare = this.fleet.lanterns(nFlare, 1 - host.light, cam.x, cam.z, this.put);
+    for (const s of sites) {
+      const alt = Math.floor((t + s.x) / 14) % 2 === 0;
+      nFlare = this.flare(s.x + (alt ? 90 : -90), s.z + (alt ? -60 : 60), s.x * 0.01, t, Math.hypot(s.x - cam.x, s.z - cam.z), nFlare, alt ? s.a : s.b, 14, 110);
+    }
+    if (host.signals?.length) {
+      // echte Schlachten: das Signal steigt reihum über einem der Schiffe auf
+      const k = Math.floor(t / 14) % host.signals.length, s = host.signals[k], d = Math.hypot(s.x - cam.x, s.z - cam.z);
+      if (d > 300) nFlare = this.flare(s.x, s.z, 0, t, d, nFlare, (s.power && NATION_FLARE[s.power]) || FLARE_WHITE, 14, 105);
+    }
+    let nHulk = 0;
     for (const ev of state.events) {
       if (ev.phase === 'beendet') continue;
       const d = Math.hypot(ev.x - cam.x, ev.z - cam.z);
@@ -430,7 +440,7 @@ export class WorldEventView {
           // an Bord (Eskorte) gibt es kein Floß und keine Fackeln mehr
           if (ev.rescue) break;
           nFlare = this.flare(ev.x, ev.z, ev.createdAt, t, d, nFlare, FLARE_RED, 9, 120);
-          if (d < 1600 && nRaft < MAX_RAFTS) { nCast = this.raft(ev, t, host, nRaft, nCast); nRaft++; }
+          if (d < 1600 && nRaft < MAX_RAFTS) this.raft(ev, t, host, nRaft++, d);
           break;
         }
         case 'schmuggler': {
@@ -446,14 +456,30 @@ export class WorldEventView {
           nFlare = this.flare(fr ? fr.x : ev.x, fr ? fr.z : ev.z, ev.createdAt * 1.3, t, d, nFlare, (ev.power && NATION_FLARE[ev.power]) || FLARE_GOLD, 11, 140);
           break;
         }
-        case 'schatzjagd': if (puff && ev.site && d < 3600) this.huntSmoke(ev.site.x, ev.site.z, d); break;
-        case 'blockade': if (puff) this.smokeColumn(ev.x, ev.z, d); break;
+        case 'schatzjagd': if (ev.site && d < 3600) this.smoke?.plume(ev.id, ev.site.x, 12, ev.site.z, 'lager', state.t - ev.createdAt > 20); break; // die Säule beginnt über den Kuppen (die Geländehöhe ist hier nicht bekannt)
+        case 'blockade': if (nHulk < MAX_HULKS) this.hulk(ev, t, host, nHulk++, state.t - ev.createdAt > 20, cam); break;
         case 'treibgut':
-          if (fields < MAX_FIELDS && d < 2600) {
-            const r = this.flotsam(ev, t, host, fields, nGull, nPlank, nBarrel, nCrate, d);
-            nGull = r[0]; nPlank = r[1]; nBarrel = r[2]; nCrate = r[3]; fields++;
-          }
+          if (fields < MAX_FIELDS && d < 2600) { nGull = this.swarm(ev, t, nGull, d, 0); this.flotsam(ev, t, host, d); fields++; }
           break;
+        // ---- 6.0 ----
+        case 'schatzwrack':
+          if (fields < MAX_FIELDS && d < 3000) { nGull = this.swarm(ev, t, nGull, d, 1); this.flotsam(ev, t, host, d); this.wreck(ev, d); fields++; }
+          break;
+        case 'sturmbergung': {
+          const h = ev.ships[0], alt = Math.floor((t + ev.createdAt) / 8) % 2 === 0;
+          if (h && !h.down) nFlare = this.flare(h.x, h.z, ev.createdAt * 0.9, t, d, nFlare, alt ? FLARE_RED : FLARE_WHITE, 8, 130);
+          break;
+        }
+        case 'piratenjaeger': {
+          const l = ev.ships.find((x) => !x.down), alt = Math.floor((t + ev.createdAt) / 18) % 2 === 0;
+          if (l) nFlare = this.flare(l.x, l.z, ev.createdAt * 0.6, t, d, nFlare, alt ? FLARE_WHITE : FLARE_BLUE, 18, 120);
+          break;
+        }
+        case 'geisterschiff': {
+          const g = ev.ships[0];
+          if (g && !g.down) nFlare = this.wisps(g.x, g.z, t, d, nFlare, host);
+          break;
+        }
         case 'weltboss':
           if (nVortex < MAX_VORTEX) {
             const m = this.vortices[nVortex++];
@@ -465,47 +491,44 @@ export class WorldEventView {
             const vm = m.material as MeshBasicMaterial;
             vm.opacity = 0.85 * near;
             // Dunst: in der Ferne verblasst der Wirbel zur Farbe des Horizonts (bleibt aber als dunkle Säule erkennbar)
-            vm.color.copy(VORTEX_COL).lerp(host.fogColor, 0.55 * smoothstep(host.fogFar * 0.5, host.fogFar * 3, d));
+            vm.color.copy(VORTEX_COL).multiplyScalar(0.25 + 0.75 * clamp01(host.light)).lerp(host.fogColor, 0.15 + 0.7 * smoothstep(host.fogFar * 0.2, host.fogFar * 1.6, d));
           }
           break;
       }
     }
+    // Wetterzellen: nur Lage und Stärke für Himmel und Dunst (Ein- und Ausblenden mit der Zelle)
     for (const c of state.cells) {
-      if (nWall >= MAX_WALLS || c.kind === 'flaute') continue;
+      if (nCell >= SKY_CELLS || c.kind === 'flaute') continue;
       const d = Math.hypot(c.x - cam.x, c.z - cam.z);
       if (d - c.r > DIRECTOR.beaconRange) continue;
-      const m = this.walls[nWall], mat = this.wallMats[nWall];
-      nWall++;
-      const storm = c.kind === 'gewitter';
-      const rr = c.r * (storm ? 0.72 : 0.8);
-      m.visible = true;
-      m.position.set(c.x, storm ? -4 : -2, c.z);
-      m.scale.set(rr, storm ? 430 : 80, rr);
-      // 4.9.8c-8: die Gewitterwand nimmt immer einen Teil der Himmelsfarbe an (in der Dämmerung stand sie sonst fast schwarz vor dem Abendhimmel)
-      mat.color.copy(storm ? STORM_COL : FOG_COL).lerp(host.fogColor, (storm ? 0.15 : 0) + (storm ? 0.6 : 0.7) * smoothstep(host.fogFar * 0.4, host.fogFar * 2.5, Math.max(0, d - rr)));
-      // Ein- und Ausblenden mit der Zelle; von innen verschwindet die Wand (dann zeigt das Wetter selbst Nebel und Regen)
-      const life = c.bossEventId ? Math.min(1, c.age / 60) : clamp01(Math.min(c.age, c.life - c.age) / 60);
-      const inside = smoothstep(rr * 0.85, rr * 1.25, d);
-      mat.opacity = (storm ? 0.72 : 0.75) * life * inside * (1 - smoothstep(DIRECTOR.beaconRange * 0.8, DIRECTOR.beaconRange, d - c.r));
+      const o = skyCells[nCell++];
+      o.kind = c.kind === 'gewitter' ? 'gewitter' : 'nebel';
+      o.x = c.x; o.z = c.z; o.r = c.r;
+      o.k = (c.bossEventId ? Math.min(1, c.age / 60) : clamp01(Math.min(c.age, c.life - c.age) / 60)) * (1 - smoothstep(DIRECTOR.beaconRange * 0.75, DIRECTOR.beaconRange, d - c.r));
     }
     for (let i = nVortex; i < MAX_VORTEX; i++) this.vortices[i].visible = false;
-    for (let i = nWall; i < MAX_WALLS; i++) this.walls[i].visible = false;
+    for (let i = nCell; i < SKY_CELLS; i++) skyCells[i].k = 0;
     const pg = this.flarePts.geometry;
     pg.setDrawRange(0, nFlare);
     if (nFlare) { pg.attributes.position.needsUpdate = true; pg.attributes.color.needsUpdate = true; pg.attributes.aSize.needsUpdate = true; }
     this.flarePts.visible = nFlare > 0;
-    this.gulls.count = nGull; this.planks.count = nPlank; this.barrels.count = nBarrel; this.crates.count = nCrate; this.rafts.count = nRaft; this.castaways.count = nCast;
-    for (const im of [this.gulls, this.planks, this.barrels, this.crates, this.rafts, this.castaways]) {
-      im.visible = im.count > 0;
-      if (im.count) im.instanceMatrix.needsUpdate = true;
-    }
-    if (nCrate && this.crates.instanceColor) this.crates.instanceColor.needsUpdate = true;
+    if (host.drift) for (const f of host.drift) { const d = Math.hypot(f.x - cam.x, f.z - cam.z); if (d < 1200 && nRaft < MAX_RAFTS) this.raft(f, t, host, nRaft++, d); }
+    for (let i = nHulk * HULK_FIRES.length; i < this.hulkFires.length; i++) { this.hulkFires[i].on = 0; this.hulkFires[i].y = -50; }
+    this.gulls.count = nGull; this.rafts.end();
+    this.castaways.end();
+    this.gulls.visible = nGull > 0;
+    if (nGull) { this.gulls.instanceMatrix.needsUpdate = true; this.gullFlap.needsUpdate = true; }
+    this.props.end();
   }
+
+  /** 6.0: der Hafen-Satz ist geladen: Kisten, Treibholz, Wrack und Riff bekommen ihre Modelle */
+  setKit(models: HarborAssets['models']) { this.props.setKit(models); }
 
   /**
    * Punkt der Leuchtraketen setzen. `size` = Größe in der Nähe (m), `dk` = Anteil des Abstands, der die Größe in der Ferne bestimmt: so bleibt das
    * Signal am Horizont etwa gleich groß auf dem Bildschirm (ein Stern von rund 30 Bildpunkten bis 4 km).
    */
+  private readonly put = (i: number, x: number, y: number, z: number, r: number, g: number, b: number, size: number, dk: number, d: number) => this.pt(i, x, y, z, r, g, b, size, dk, d);
   private pt(i: number, x: number, y: number, z: number, r: number, g: number, b: number, size: number, dk: number, d: number): number {
     if (i >= MAX_FLARE_PTS) return i;
     this.flarePos[i * 3] = x; this.flarePos[i * 3 + 1] = y; this.flarePos[i * 3 + 2] = z;
@@ -535,99 +558,141 @@ export class WorldEventView {
       const k = (ph - rise) / (period - rise);
       const fade = 1 - k * 0.8;
       const y = top - k * 30;
-      n = this.pt(n, x, y, z, cr * 0.93 * fade + 0.6, cg * 0.97 * fade + 0.3, cb * fade + 0.2, 22 + 12 * (1 - k), 0.085 * (0.7 + 0.3 * fade), d);
-      const r0 = (10 + 30 * Math.sqrt(k)) * Math.max(1, d / 1500);
-      for (let j = 0; j < 14; j++) {
-        const a = (j / 14) * Math.PI * 2;
-        n = this.pt(n, x + Math.cos(a) * r0, y - k * k * 22 * Math.max(1, d / 1500) + Math.sin(a * 3) * 2, z + Math.sin(a) * r0, cr * 0.86 * fade, cg * 0.87 * fade, cb * 0.9 * fade, 8 * fade + 2, 0.05 * fade, d);
+      n = this.pt(n, x, y, z, cr * 0.93 * fade + 0.6, cg * 0.97 * fade + 0.3, cb * fade + 0.2, 26 + 12 * (1 - k), 0.075 * (0.7 + 0.3 * fade), d);
+      // Funkenkugel statt waagerechtem Ring (der stand von der Seite als Klötzchenreihe am Himmel); in der Ferne wächst sie mit dem Abstand mit
+      const far = Math.max(1, d / 1500), tail = d > 2400 ? 1 : d > 1300 ? 2 : FLARE_BURST.tail;
+      for (let j = 0; j < FLARE_BURST.sparks; j++) for (let i = 0; i < tail; i++) {
+        const p = flareSpark(j, i, k, t, _spark), b = p.k * (0.35 + 0.65 * fade);
+        if (b < 0.02) continue;
+        n = this.pt(n, x + p.x * far, y + p.y * far, z + p.z * far, cr * 0.9 * b, cg * 0.9 * b, cb * 0.92 * b, 6.5 * p.s, 0.0115 * p.s, d);
       }
     }
     return n;
   }
 
-  /** Floß der Schiffbrüchigen auf den Wellen, die Leute darauf winken (4.5C) */
-  private raft(ev: WorldEvent, t: number, host: ViewHost, k: number, nC: number): number {
-    const x = ev.x, z = ev.z, hd = ev.heading ?? 0;
-    const y = host.heightAt(x, z);
-    _q.setFromAxisAngle(UP, hd + Math.sin(t * 0.3 + k) * 0.08);
-    _m.compose(_v.set(x, y + 0.08, z), _q, _s.set(1, 1, 1));
-    this.rafts.setMatrixAt(k, _m);
+  /** Floß der Schiffbrüchigen auf den Wellen: es nickt und krängt mit der See, die Leute sitzen, knien und winken darauf (4.5C, modelliert seit 6.0) */
+  private raft(ev: Pick<WorldEvent, 'x' | 'z' | 'heading' | 'survivors'>, t: number, host: ViewHost, k: number, d: number) {
+    const x = ev.x, z = ev.z, hd = (ev.heading ?? 0) + Math.sin(t * 0.11 + k) * 0.12, fx = Math.sin(hd), fz = Math.cos(hd);
+    const hf = host.heightAt(x + fx * 2, z + fz * 2), hb = host.heightAt(x - fx * 2, z - fz * 2), hl = host.heightAt(x + fz * 1.6, z - fx * 1.6), hr = host.heightAt(x - fz * 1.6, z + fx * 1.6);
+    _q.setFromEuler(_e.set(-Math.atan2(hf - hb, 4) * 0.8, hd, Math.atan2(hl - hr, 3.2) * 0.8));
+    _m.compose(_v.set(x, (hf + hb + hl + hr) * 0.25 + 0.02, z), _q, _s.set(1, 1, 1));
+    this.rafts.put(_m, d);
+    if (d < 130 && host.foam) {
+      // die See schwappt an die Stämme: Schaumsaum rundum, auf der Seite, die gerade eintaucht, stärker
+      for (let e = 0; e < 4; e++) {
+        const s = e % 2 ? 1 : -1, end = e < 2, wet = clamp01(0.62 + s * (end ? hf - hb : hl - hr) * 0.9);
+        const al = end ? s * 2.5 : -2.3, ar = end ? -1.6 : s * 1.9, bl = end ? s * 2.5 : 2.3, br = end ? 1.6 : s * 1.9;
+        host.foam(x + fx * al + fz * ar, z + fz * al - fx * ar, x + fx * bl + fz * br, z + fz * bl - fx * br, 0.34, wet * 0.8);
+      }
+    }
+    // gerettetes Wasserfass und eine Proviantkiste (Hafen-Satz) auf dem Heck
+    this.props.put('fass', _m2.compose(_v.set(-1.12, RAFT.deck, -1.62), _q2.setFromEuler(_e.set(0, 0.6, 0)), _s.setScalar(0.62)).premultiply(_m));
+    this.props.put('kiste', _m2.compose(_v.set(-0.5, RAFT.deck, -1.66), _q2.setFromEuler(_e.set(0, 0.25 + k, 0)), _s.setScalar(0.52)).premultiply(_m));
     const n = Math.min(CASTAWAYS_PER, ev.survivors ?? 3);
-    const cs = Math.cos(hd), sn = Math.sin(hd);
     for (let j = 0; j < n; j++) {
-      const lx = -1.1 + (j % 3) * 1.1, lz = j < 3 ? -0.7 : 0.8;
-      const px = x + lx * cs + lz * sn, pz = z - lx * sn + lz * cs;
-      // sitzen, knien, stehen: abwechselnd; wer steht, winkt (Neigung hin und her)
-      const stand = j % 2 === 0;
-      _q.setFromAxisAngle(_v.set(cs, 0, -sn), stand ? Math.sin(t * 3.2 + j * 1.7) * 0.18 : 0);
-      _m.compose(_v.set(px, y + 0.2, pz), _q, _s.set(1, stand ? 1 : 0.62, 1));
-      this.castaways.setMatrixAt(k * CASTAWAYS_PER + j, _m);
-      nC = Math.max(nC, k * CASTAWAYS_PER + j + 1);
+      // einer steht am Bug und winkt, die anderen sitzen und knien auf den Stämmen, einer liegt erschöpft; Atem, Winken und Schwanken stecken in den Bewegungen
+      const [lx, lz, yaw, pose] = SEATS[j];
+      _m2.compose(_v.set(lx, RAFT.deck, lz), _q2.setFromEuler(_e.set(0, yaw + (pose === 0 ? Math.sin(t * 0.35 + k) * 0.3 : 0), 0)), _s.set(1, 1, 1)).premultiply(_m);
+      this.castaways.put(k * CASTAWAYS_PER + j, CASTAWAY_POSES[pose], _m2, t);
     }
-    // freie Plätze dieses Floßes unsichtbar (unter dem Meer)
-    for (let j = n; j < CASTAWAYS_PER; j++) { _m.makeTranslation(x, -500, z); this.castaways.setMatrixAt(k * CASTAWAYS_PER + j, _m); }
-    return Math.max(nC, (k + 1) * CASTAWAYS_PER);
   }
 
-  /** Dünne, helle Rauchsäule über dem Lager der Schatzjäger (Schatzsuche, 4.5C) */
-  private huntSmoke(x: number, z: number, d: number) {
-    const sm = this.smoke;
-    if (!sm) return;
-    // die Säule beginnt über den Kuppen (die Darstellung kennt die Geländehöhe nicht; aus der Ferne zählt nur die Säule)
-    const y = 12;
-    sm.puff(x + (Math.random() - 0.5) * 4, y, z + (Math.random() - 0.5) * 4, { n: 1, size: 1.6, grow: 10, life: 12, tone: 0.62, vy: 4, spread: 0.6, rise: 1.6, drag: 0.4, alpha: d < 900 ? 0.4 : 0.55, wind: 0.9, jitter: 2, glow: 0.15 });
+  /** 6.0: Irrlichter um das Geisterschiff: grüne Lichter steigen von der See auf, umkreisen die Masten und vergehen */
+  private wisps(x: number, z: number, t: number, d: number, n: number, host: ViewHost): number {
+    const [r, g, b] = WISP;
+    for (let j = 0; j < 13; j++) {
+      const life = 7 + (j % 4) * 1.7, ph = ((t + j * 3.77) % life) / life, a = j * 2.4 + t * (0.16 + (j % 3) * 0.05) * (j % 2 ? 1 : -1), rad = 9 + ((j * 7) % 5) * 5 + ph * 6;
+      const px = x + Math.cos(a) * rad, pz = z + Math.sin(a) * rad, k = Math.sin(ph * Math.PI) * (0.75 + 0.25 * Math.sin(t * 5 + j * 1.9));
+      const y = (d < 700 ? host.heightAt(px, pz) : 0) + 1.5 + ph * ph * 26 + Math.sin(t * 1.3 + j) * 1.2;
+      n = this.pt(n, px, y, pz, r * k, g * k, b * k, 3.4 + (j % 3), 0.011, d);
+      n = this.pt(n, px, y, pz, r * k * 0.22, g * k * 0.2, b * k * 0.22, 14 + (j % 3) * 3, 0.03, d);
+    }
+    return n;
   }
 
-  /** Dichte schwarze Rauchfahne vor dem blockierten Hafen (am Fuß Glut) */
-  private smokeColumn(x: number, z: number, d: number) {
-    const sm = this.smoke;
-    if (!sm) return;
-    sm.puff(x + (Math.random() - 0.5) * 30, 6, z + (Math.random() - 0.5) * 30, { n: 1, size: 4, grow: 22, life: 16, tone: 0.08, vy: 9, spread: 3, rise: 3, drag: 0.4, alpha: 0.82, wind: 1.1, jitter: 10, glow: d < 900 ? 0.5 : 0.2 });
+  /** 6.0: brennender Rumpf vor dem blockierten Hafen: Flammen auf dem Deck, darüber EINE zusammenhängende schwarze Rauchfahne */
+  private hulk(ev: WorldEvent, t: number, host: ViewHost, k: number, standing: boolean, cam: Vector3) {
+    const p = blockadeHulk(ev, _hk), d = Math.hypot(p.x - cam.x, p.z - cam.z);
+    if (d > DIRECTOR.beaconRange) return;
+    const hd = (ev.x * 0.013 + ev.z * 0.007) % 6.28, near = d < 1400, h = near ? host.heightAt(p.x, p.z) : 0;
+    // ohne Führung in der Dünung: träge gegen die See, vorn tiefer
+    _q.setFromEuler(_e.set(0.1 + Math.sin(t * 0.31 + k) * 0.012, hd, -0.13 + Math.sin(t * 0.43 + k * 2) * 0.02));
+    _m.compose(_v.set(p.x, h * 0.6 - 3.3, p.z), _q, _s.set(1, 1, 1));
+    this.props.put('wrack', _m);
+    for (let j = 0; j < HULK_FIRES.length; j++) {
+      const f = HULK_FIRES[j], e = this.hulkFires[k * HULK_FIRES.length + j];
+      if (!e) continue;
+      _v.set(f[0], f[1], f[2]).applyMatrix4(_m);
+      e.x = _v.x; e.y = _v.y; e.z = _v.z; e.on = 1;
+    }
+    _v.set(-3, 7.5, 0).applyMatrix4(_m);
+    this.smoke?.plume(ev.id, _v.x, _v.y, _v.z, 'brand', standing);
   }
 
-  /** Treibgut-Feld: Möwen kreisen darüber, Planken und Fässer treiben, bergbare Kisten (Farbe nach Inhalt) */
-  private flotsam(ev: WorldEvent, t: number, host: ViewHost, field: number, nG: number, nP: number, nB: number, nC: number, d: number): [number, number, number, number] {
-    const seed = field * 7.31 + ev.createdAt * 0.017;
-    // Möwen: zwei Kreise in 25 – 45 m Höhe, Flügelschlag über die Höhe der V-Form
+  /**
+   * Möwenschwarm über einer Fundstelle: zwei gegenläufige Kreise, jede Möwe gleitet mit Schräglage und schlägt in Schüben. Aus der Ferne wächst der
+   * Schwarm, damit er als kreisende Wolke heller Punkte zu erkennen bleibt. `wreck` = 1: ein Teil sitzt auf dem Wrack.
+   */
+  private swarm(ev: WorldEvent, t: number, nG: number, d: number, wreck: number): number {
+    const seed = (ev.createdAt * 0.017 + ev.x * 0.003) % 6.28, k = Math.min(6, Math.max(1.15, d / 330));
+    const flap = this.gullFlap.array as Float32Array;
     for (let j = 0; j < GULLS_PER; j++) {
-      const ring = j % 2, sp = ring ? 0.32 : -0.25;
-      const a = t * sp + j * 0.83 + seed;
-      const r = 34 + ring * 22 + Math.sin(j * 1.9) * 8;
-      const x = ev.x + Math.cos(a) * r, z = ev.z + Math.sin(a) * r;
-      const y = 26 + ring * 14 + Math.sin(t * 0.7 + j) * 3;
-      const flap = 0.35 + 0.65 * Math.abs(Math.sin(t * 6 + j * 1.3));
-      // der Schwarm wächst mit dem Abstand: aus der Ferne eine kreisende Wolke heller Punkte über dem Treibgut
-      const k = Math.max(1.3, d / 300);
-      _q.setFromAxisAngle(UP, a + (sp > 0 ? Math.PI : 0));
-      _s.set(k, flap * k, k);
-      _m.compose(_v.set(x, y, z), _q, _s);
-      this.gulls.setMatrixAt(nG++, _m);
+      const ring = j % 2, dir = ring ? 1 : -1, sp = dir * (0.2 + ((j * 13) % 7) * 0.012), a = t * sp + j * 0.83 + seed;
+      const r = 24 + ring * 17 + Math.sin(j * 1.9 + t * 0.13) * 8;
+      const burst = clamp01(Math.sin(t * 0.55 + j * 2.3) * 1.6);
+      _q.setFromEuler(_e.set(-0.04 - burst * 0.07, Math.atan2(-Math.sin(a) * dir, Math.cos(a) * dir), dir * -0.42));
+      _m.compose(_v.set(ev.x + Math.cos(a) * r, 15 + wreck * 6 + ring * 11 + Math.sin(t * 0.4 + j) * 3.5 + ((j * 5) % 4) * 2, ev.z + Math.sin(a) * r), _q, _s.setScalar(k));
+      this.gulls.setMatrixAt(nG, _m);
+      flap[nG * 2] = t * (7.5 + (j % 3)) + j * 1.7; flap[nG * 2 + 1] = burst;
+      nG++;
     }
-    // Trümmer und Fässer treiben auf den Wellen (nur in der Nähe)
-    if (d < 1500) {
-      for (let j = 0; j < PLANKS_PER; j++) {
-        const a = seed * 3 + j * 2.4, r = 10 + ((j * 37) % 60);
-        const x = ev.x + Math.cos(a) * r, z = ev.z + Math.sin(a) * r;
-        _q.setFromAxisAngle(UP, a * 1.7 + Math.sin(t * 0.2 + j) * 0.2);
-        _m.compose(_v.set(x, host.heightAt(x, z) + 0.05, z), _q, _s.set(1, 1, 1));
-        this.planks.setMatrixAt(nP++, _m);
-      }
-      for (let j = 0; j < BARRELS_PER; j++) {
-        const a = seed * 5 + j * 1.31, r = 14 + ((j * 53) % 50);
-        const x = ev.x + Math.cos(a) * r, z = ev.z + Math.sin(a) * r;
-        _q.setFromAxisAngle(_v.set(Math.cos(a), 0, Math.sin(a)), Math.PI / 2 + Math.sin(t + j) * 0.15);
-        _m.compose(_v.set(x, host.heightAt(x, z) + 0.15, z), _q, _s.set(1, 1, 1));
-        this.barrels.setMatrixAt(nB++, _m);
-      }
-      for (const c of ev.crates ?? []) {
-        if (c.taken || nC >= MAX_FIELDS * CRATES_PER) continue;
-        _q.setFromAxisAngle(UP, (c.x * 0.3 + c.z * 0.7) % 6.28 + Math.sin(t * 0.4 + c.x) * 0.25);
-        _m.compose(_v.set(c.x, host.heightAt(c.x, c.z) + 0.25, c.z), _q, _s.set(1, 1, 1));
-        this.crates.setMatrixAt(nC, _m);
-        this.crates.setColorAt(nC, _c.copy(CRATE_COL[c.kind] ?? CRATE_COL.planken));
-        nC++;
-      }
+    return nG;
+  }
+
+  /** 6.0: das Schatzwrack: gebrochenes Schiff mit Schlagseite, halb gesunken auf einem Riff aus Felsen (deterministisch aus der Lage) */
+  private wreck(ev: WorldEvent, d: number) {
+    const hd = ev.heading ?? 0, seed = Math.abs(ev.x * 0.37 + ev.z * 0.11);
+    _q.setFromEuler(_e.set(-0.13, hd, 0.2));
+    this.props.put('wrack', _m.compose(_v.set(ev.x, -2.6, ev.z), _q, _s.set(1, 1, 1)));
+    if (d > 2200) return;
+    for (let j = 0; j < ROCKS_PER; j++) {
+      const h = (seed + j * 0.618) % 1, h2 = (seed * 1.7 + j * 0.377) % 1, a = (j / ROCKS_PER) * 6.283 + h * 0.5;
+      // ein Kranz unter dem Rumpf, dazu einzelne Klippen, die höher herausragen
+      const tall = j % 5 === 2, r = (tall ? WRECK.reefR - 1.5 : 5 + 7 * h2), s = (tall ? 2.1 : 1.5) + h * 1.1;
+      _q.setFromEuler(_e.set(h * 0.7 - 0.35, h2 * 6.28, (h2 - 0.5) * 0.7));
+      this.props.put('fels', _m.compose(_v.set(ev.x + Math.cos(a) * r, -s * (tall ? 0.75 : 1.5) - 0.2, ev.z + Math.sin(a) * r), _q, _s.set(s, s * (tall ? 1.15 : 0.9), s)));
     }
-    return [nG, nP, nB, nC];
+  }
+
+  /** Treibgut: Balken, Stämme und Fässer treiben auf den Wellen, dazwischen bergbare Kisten (Schatzkarten liegen in einer eisernen Truhe) */
+  private flotsam(ev: WorldEvent, t: number, host: ViewHost, d: number) {
+    if (d > 1500) return;
+    const seed = (ev.createdAt * 0.017 + ev.x * 0.0031) % 6.28, near = ev.kind === 'schatzwrack' ? WRECK.reefR + 9 : ev.battle ? 5 : 10, span = ev.battle ? 34 : 56, P = this.props;
+    const float = (x: number, z: number, dy: number, rx: number, ry: number, rz: number, s: number) => {
+      _q.setFromEuler(_e.set(rx + Math.sin(t * 0.9 + x) * 0.06, ry + Math.sin(t * 0.17 + z) * 0.25, rz + Math.sin(t * 0.7 + z) * 0.08));
+      return _m.compose(_v.set(x, host.heightAt(x, z) + dy + Math.sin(t * 1.3 + x) * 0.05, z), _q, _s.setScalar(s));
+    };
+    for (let j = 0; j < DRIFT_PER; j++) {
+      const a = seed * 3 + j * 2.4, r = near + ((j * 37) % span);
+      P.put('treibholz', float(ev.x + Math.cos(a) * r, ev.z + Math.sin(a) * r, -0.42, 0.05, a * 1.7, 0.04, 0.8 + (j % 3) * 0.2));
+    }
+    for (let j = 0; j < LOGS_PER; j++) {
+      const a = seed * 2 + j * 2.1 + 0.9, r = near + 4 + ((j * 23) % span);
+      P.put('baumstamm', float(ev.x + Math.cos(a) * r, ev.z + Math.sin(a) * r, -0.72, 0, a * 2.3, 0, 0.9));
+    }
+    for (let j = 0; j < BARRELS_PER; j++) {
+      const a = seed * 5 + j * 1.31, r = near + 2 + ((j * 53) % span), up = j % 3 === 0;
+      P.put('fass', float(ev.x + Math.cos(a) * r, ev.z + Math.sin(a) * r, up ? -0.55 : 0.02, up ? 0.2 : Math.PI / 2, a, 0.1, 1.05));
+    }
+    for (const c of ev.crates ?? []) {
+      if (c.taken) continue;
+      const chest = c.kind === 'karte';
+      P.put(chest ? 'eisentruhe' : 'kiste', float(c.x, c.z, chest ? -0.22 : -0.3, 0.12, (c.x * 0.3 + c.z * 0.7) % 6.28, 0.1, chest ? 1.45 : 1.35));
+    }
   }
 }
+
+/** Plätze auf dem Floß: x, z, Blickrichtung (rad), Haltung (Nummer in `CASTAWAY_POSES`: 0 winkend, 1 sitzend, 2 kniend, 4 liegend) */
+const SEATS: readonly (readonly [number, number, number, number])[] = [[-0.55, 1.35, 0.1, 0], [-1.1, -0.55, 0.5, 1], [1.05, 0.95, -0.35, 2], [0.1, -1.05, 0.05, 4], [-1.05, 0.55, 1.1, 2], [1.2, -0.7, -0.7, 1]];
+const _m2 = new Matrix4();
+const _q2 = new Quaternion();

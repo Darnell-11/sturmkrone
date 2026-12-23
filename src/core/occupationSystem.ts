@@ -4,9 +4,10 @@
 import { FACTIONS, type FactionId } from '../data/factions';
 import type { IslandDef } from '../data/regions';
 import {
-  OCCUPATION, beginOccupation, clockText, dispatchFleet, emptyUnlocks, fleetDue, fleetProgress, fleetShips, isLost, isOccupied, loseIsland, payTribute,
+  beginOccupation, beginPlunder, clockText, dispatchFleet, emptyUnlocks, fleetDue, fleetProgress, fleetShips, isLost, isOccupied, loseIsland, payTribute,
   phase, repelFleet, tributeAmount, tributeDue, viewOf, type ConquestRecord, type OccupationView,
 } from '../raid/occupation';
+import { depositTribute, emptyRaidSave, type RaidSave } from '../raid/raidSave';
 import type { SeaWorld } from '../world/seaWorld';
 import type { SaveData } from './save/types';
 
@@ -17,11 +18,12 @@ export interface OccHost {
   toast(t: string, secs?: number): void;
   banner(t: string, sub: string): void;
   fame(n: number): void;
-  provisions(n: number): void;
   persist(): void;
   cue(kind: 'horn' | 'win' | 'bell'): void;
   /** Talente (4.6E, Tributordnung): Faktor auf das Tribut-Gold (fehlt er, gilt 1) */
   tributeK?(): number;
+  /** 6.0: eine Rückeroberungs-Flotte wurde abgewehrt (Zähler der Trophäen-Offiziere steht schon) */
+  repelled?(islandId: string): void;
 }
 
 /** Wo die Rückeroberungs-Flotte gerade ist (in Weltkoordinaten) */
@@ -42,6 +44,11 @@ export class OccupationSystem {
     s.progress.conquest ??= {};
     s.progress.unlocks ??= emptyUnlocks();
     return s.progress.conquest;
+  }
+  /** Raid-Stand (Kajüten-Kasse, Zähler) */
+  raids(): RaidSave | null {
+    const s = this.h.save();
+    return s ? (s.progress.raids ??= emptyRaidSave(s.meta.created)) : null;
   }
   private now(): number { return this.h.save()?.meta.playTime ?? 0; }
   private def(id: string): IslandDef | undefined { return this.h.world.islandDefs.find((d) => d.id === id); }
@@ -64,6 +71,20 @@ export class OccupationSystem {
     this.fleet.delete(def.id);
     this.h.world.clearRecon(def.id);
     this.h.world.setOccupied(def.id, s.ship.look, def.level ?? 15);
+    this.h.persist();
+    return rec;
+  }
+
+  /** 6.0: der Raid wurde gewonnen und die Festung geplündert: Zählung +1, die Mauern stehen eine Weile leer, keine Besatzung */
+  plunder(def: IslandDef, fid: FactionId): ConquestRecord | null {
+    const s = this.h.save();
+    if (!s) return null;
+    const recs = this.recs();
+    const rec = beginPlunder(recs[def.id], def.id, fid, s.meta.playTime);
+    recs[def.id] = rec;
+    this.fleet.delete(def.id);
+    this.h.world.clearRecon(def.id);
+    this.h.world.setOccupied(def.id, null);
     this.h.persist();
     return rec;
   }
@@ -99,14 +120,13 @@ export class OccupationSystem {
       let rec = recs[id];
       if (rec.occupiedUntil === null) continue;
       const def = this.def(id);
-      // Tribut: Gold und Proviant in regelmäßigen Abständen
+      // Tribut: Gold, Hartholz und Nachschub in regelmäßigen Abständen in die Kajüten-Kasse (abzuholen am Kartentisch)
       if (tributeDue(rec, now)) {
         const t = tributeAmount(def?.level ?? 15, rec.conquestCount);
         t.gold = Math.round(t.gold * (this.h.tributeK?.() ?? 1));
-        s.player.gold += t.gold;
-        this.h.provisions(t.proviant);
+        const got = depositTribute(this.raids()!, t);
         recs[id] = rec = payTribute(rec, now);
-        this.h.toast(`Tribut aus ${def?.name ?? 'der besetzten Insel'}: +${t.gold.toLocaleString('de-DE')} Gold, +${t.proviant} Proviant`, 3.5);
+        this.h.toast(got.gold > 0 ? `Tribut aus ${def?.name ?? 'der besetzten Insel'}: ${got.gold.toLocaleString('de-DE')} Gold liegen in der Kajüten-Kasse` : 'Die Kajüten-Kasse ist voll: hol den Tribut am Kartentisch ab.', 3.5);
       }
       // Endspurt: die Macht schickt ihre Flotte
       if (fleetDue(rec, now)) {
@@ -155,9 +175,12 @@ export class OccupationSystem {
     this.recs()[rec.islandId] = r.rec;
     this.fleet.delete(rec.islandId);
     this.h.world.clearRecon(rec.islandId);
+    const rs = this.raids();
+    if (rs) rs.stats.repelled++;
     this.h.fame(r.fame);
     this.h.cue('win');
     this.h.banner('Rückeroberungs-Flotte versenkt!', `${def?.name ?? 'Die Insel'} bleibt in deiner Hand${r.extended ? ` · +${clockText(r.extended)} Besatzung` : ''} · +${r.fame} Ruhm`);
+    this.h.repelled?.(rec.islandId);
     this.h.persist();
   }
 
@@ -211,4 +234,3 @@ export class OccupationSystem {
   phaseOf(id: string) { return phase(this.recs()[id], this.now()); }
 }
 
-void OCCUPATION;

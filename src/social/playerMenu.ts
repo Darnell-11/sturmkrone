@@ -4,6 +4,7 @@
 // wer anführt. Die Oberfläche (`ui/playerMenuUi.ts`) zeigt die Einträge nur an.
 import { MMO, type InspectInfo } from '../net/mmoProtocol';
 import { STANCE_LABEL, STANCE_TONE, groupAllowed, type PartyStance } from '../net/partyRules';
+import { fmtDist } from '../core/format';
 import { TIER_DEFS, type Tier } from '../data/balanceConfig';
 import { SHIP_CLASSES } from '../data/ships';
 
@@ -79,8 +80,6 @@ export interface InspectView {
   whereText: string;
   partyText: string;
 }
-
-const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} km` : `${Math.round(m)} m`);
 
 /** Betrachten: Name, Stufe, Klasse & Rolle, Team-Wappen, Diplomatie, Ausrüstungs- und Schiffs-Stufe */
 export function inspectView(info: InspectInfo, nation: (team: string) => { name: string; color: string }): InspectView {

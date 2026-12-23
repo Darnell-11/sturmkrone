@@ -1,7 +1,12 @@
 import type { ProgressState } from '../core/save/types';
 import { QUEST_BY_ID, type QuestDef } from '../data/quests';
+import { ACTS, chapterLabel, chapterNo, type ActNo } from '../data/storyActs';
 import { stepText, type QuestSystem } from '../story/questSystem';
+import { fmtInt } from '../core/format';
 import { esc } from './dom';
+import { bar, btn, chip, coin, glyph, kicker, purse, seal, sheet, tabs } from './nautical/parts';
+import { fadeSwitched, tabsBefore } from './tabFade';
+import { castMedal } from './nautical/cast';
 
 /** 4.7E: ein Live-Kriegs-Einsatz im Auftragsbuch (Worte und Zahlen baut das Spiel aus dem Auftrag) */
 export interface WarQuestLogEntry {
@@ -55,7 +60,10 @@ export interface QuestLogOptions {
 
 type Tab = 'laufend' | 'erledigt' | 'krieg';
 
-/** Auftragsbuch (Taste L): Hauptkampagne, Legende der Sturmkrone, Nebenaufträge und (4.7E) Live-Kriegs-Einsätze; Schritte mit Haken, Lohn, Verfolgen. */
+/**
+ * Auftragsbuch (Taste L): die drei Akte der Geschichte, der Feldzug des Teams, Nebenaufträge und (4.7E) Live-Kriegs-Einsätze. 6.0: ein aufgeschlagenes
+ * Logbuch – links die Kapitel, rechts das Pergament mit Bildnis des Auftraggebers, Weg in Etappen, Lohn und Siegel.
+ */
 export class QuestLog {
   private root: HTMLElement;
   private tab: Tab = 'laufend';
@@ -91,7 +99,7 @@ export class QuestLog {
   private onClick(e: Event) {
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-a]');
     if (!el) return;
-    const v = el.dataset.v ?? '';
+    const v = el.dataset.id ?? '';
     switch (el.dataset.a) {
       case 'close': this.o.onClose(); return;
       case 'tab':
@@ -109,34 +117,42 @@ export class QuestLog {
   private row(q: QuestDef, tracked: boolean) {
     const step = this.o.qs.step(q.id);
     const prog = this.o.progress.quests.find((p) => p.id === q.id);
-    return `<button class="ql-row${this.sel === q.id ? ' sel' : ''}${q.main ? ' main' : ''}${q.campaign ? ' campaign' : ''}" data-a="sel" data-v="${q.id}">
-      <b>${tracked ? '➤ ' : ''}${esc(q.title)}</b>
-      <span>${step && prog ? esc(stepText(step, prog.count)) : 'Erledigt'}</span></button>`;
+    const n = q.steps.length, at = prog ? prog.step : n;
+    return `<button class="ql-row${this.sel === q.id ? ' sel' : ''}${prog ? '' : ' done'}" data-a="sel" data-id="${q.id}" aria-pressed="${this.sel === q.id}">
+      <span class="ql-no">${prog ? (q.act ? chapterNo(q.id) : q.campaign ? ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][q.campaign - 1] ?? q.campaign : glyph(q.main ? 'crown' : 'letter')) : glyph('check')}</span>
+      <span class="tx"><b>${esc(q.title)}</b><small>${step && prog ? esc(stepText(step, prog.count)) : 'Erledigt'}</small>${prog && n > 1 ? `<i class="ql-dots">${Array.from({ length: n }, (_, i) => `<u class="${i < at ? 'on' : ''}"></u>`).join('')}</i>` : ''}</span>${tracked ? `<em>${glyph('map')}</em>` : ''}</button>`;
+  }
+
+  /** Lohn als Münzreihe (Zahlen aus den Auftragsdaten) */
+  private reward(rw: QuestDef['reward']): string {
+    return `<div class="ql-reward">${coin('gold', fmtInt(rw.gold), 'Gold')}${coin('star', fmtInt(rw.xp), 'Erfahrung')}${rw.fame ? coin('flag', fmtInt(rw.fame), 'Ruhm') : ''}${rw.sp ? coin('book', rw.sp, rw.sp > 1 ? 'Talentpunkte' : 'Talentpunkt') : ''}${rw.letters ? coin('letter', rw.letters, rw.letters > 1 ? 'Kaperbriefe' : 'Kaperbrief') : ''}</div>`;
   }
 
   private detail(q: QuestDef | undefined, tracked: boolean) {
-    if (!q) return '<p class="soft">Kein Auftrag ausgewählt. Sprich mit den Leuten in den Dörfern und Häfen (Taste E) – wer ein „!“ trägt, hat Arbeit für dich.</p>';
+    if (!q) return this.blank('Leere Seite', 'Sprich mit den Leuten in den Dörfern und Häfen. Wer ein Zeichen über dem Kopf trägt, hat Arbeit für dich.');
     const done = this.o.progress.done.includes(q.id);
     const prog = this.o.progress.quests.find((p) => p.id === q.id);
     const cur = prog?.step ?? q.steps.length;
-    const rw = q.reward;
-    const intro = this.o.qs.introOf(q);
-    const kind = q.campaign ? `Hauptkampagne · Kapitel ${q.campaign} von 7` : q.main ? 'Hauptgeschichte' : 'Nebenauftrag';
-    return `<div class="ql-head"><h3 class="fell">${esc(q.title)}</h3><span>${kind} · ${esc(this.o.giverName(q.giver))}</span></div>
-      <p class="ql-intro">„${esc(intro)}“</p>
-      <ul class="ql-steps">${q.steps.map((s, i) => {
+    // 6.0: Kapitel, die ein alter Stand beim Einordnen übersprungen hat, zeigen ihre Geschichte ohne Lohn
+    const skipped = done && !!this.o.progress.story?.skipped.includes(q.id);
+    const kind = q.act ? chapterLabel(q.id) : q.campaign ? `Feldzug · Kapitel ${q.campaign} von 7` : q.main ? 'Hauptgeschichte' : 'Nebenauftrag';
+    return sheet(`<header class="ql-head">${castMedal(q.giver, 'xl')}<div>${kicker(kind)}<h3 class="nt-title">${esc(q.title)}</h3><p class="nt-sub">Auftrag von ${esc(this.o.giverName(q.giver))}</p></div></header>
+      <p class="ql-intro">„${esc(this.o.qs.introOf(q))}“</p>
+      <ol class="ql-steps">${q.steps.map((s, i) => {
         const state = done || i < cur ? 'ok' : i === cur ? 'now' : 'todo';
-        return `<li class="${state}"><i>${state === 'ok' ? '✓' : state === 'now' ? '➤' : '○'}</i>${esc(i === cur && prog ? stepText(s, prog.count) : s.text)}</li>`;
-      }).join('')}</ul>
-      <p class="ql-reward"><b>Belohnung:</b> ${rw.gold} Gold · ${rw.xp} EP${rw.fame ? ` · ${rw.fame} Ruhm` : ''}${rw.sp ? ` · ${rw.sp} Talentpunkt${rw.sp > 1 ? 'e' : ''}` : ''}</p>
-      ${!done && prog ? `<button class="mini ${tracked ? 'gilt' : ''}" data-a="track" data-v="${q.id}">${tracked ? 'Wird verfolgt ✓' : 'Verfolgen'}</button>` : ''}`;
+        return `<li class="${state}"><i>${state === 'ok' ? glyph('check') : state === 'now' ? glyph('arrow') : ''}</i><span>${esc(i === cur && prog ? stepText(s, prog.count) : s.text)}</span></li>`;
+      }).join('')}</ol>
+      ${done && !skipped ? `<p class="ql-intro ql-outro">${esc(q.outro)}</p>` : ''}
+      <footer class="ql-foot"><div><h4>Lohn</h4>${skipped ? '<p>Diesen Weg bist du schon früher gegangen, darum ist er ohne Lohn eingetragen.</p>' : this.reward(q.reward)}</div>${done ? seal('check', { wax: '#4d7a34', size: 'lg' }) : prog ? btn(tracked ? 'Wird verfolgt' : 'Verfolgen', 'track', { id: q.id, tone: tracked ? 'gilt' : 'dark', icon: tracked ? 'check' : 'map', pressed: tracked }) : ''}</footer>`);
   }
 
-  /** Kopf der Hauptkampagne (Team und Bilanz) bzw. Hinweis auf den Rat der Gesandten */
+  private blank(title: string, text: string): string { return sheet(`<div class="ql-blank">${glyph('book')}<h3 class="nt-title">${esc(title)}</h3><p>${esc(text)}</p></div>`); }
+
+  /** Kopf der Hauptkampagne (Team und Bilanz) */
   private campaignHead(): string {
     const c = this.o.campaign;
     if (!c) return '';
-    return `<div class="ql-campaign" style="--c:${esc(c.color)}"><b>Team ${esc(c.team)}</b><span>Hauptkampagne „${esc(c.title)}“</span><small>${esc(c.stats)}</small></div>`;
+    return `<div class="ql-campaign" style="--c:${esc(c.color)}">${seal('flag', { wax: c.color, size: 'sm' })}<div><small>Feldzug · Team ${esc(c.team)}</small><b>${esc(c.title)}</b><span>${esc(c.stats)}</span></div></div>`;
   }
 
   /** Offener Horizont: nach Kapitel VII ein bleibender Eintrag (kein Ende – Fortsetzung folgt) */
@@ -147,23 +163,23 @@ export class QuestLog {
   }
 
   private warRow(w: WarQuestLogEntry) {
-    return `<button class="ql-row war ${w.status}${this.sel === w.id ? ' sel' : ''}" data-a="sel" data-v="${esc(w.id)}" style="--c:${esc(w.color)}">
-      <b>${w.tracked ? '➤ ' : ''}${esc(w.title)}</b><span>${esc(w.status === 'aktiv' ? `${w.line} · ${w.where}` : `${w.status === 'erfolg' ? 'Erfolg' : 'Gescheitert'}: ${w.line}`)}</span></button>`;
+    return `<button class="ql-row war ${w.status}${this.sel === w.id ? ' sel' : ''}" data-a="sel" data-id="${esc(w.id)}" aria-pressed="${this.sel === w.id}" style="--c:${esc(w.color)}">
+      <span class="ql-no">${glyph(w.status === 'aktiv' ? 'swords' : w.status === 'erfolg' ? 'check' : 'cross')}</span><span class="tx"><b>${esc(w.title)}</b><small>${esc(w.status === 'aktiv' ? `${w.line} · ${w.where}` : `${w.status === 'erfolg' ? 'Erfolg' : 'Gescheitert'}: ${w.line}`)}</small></span>${w.tracked ? `<em>${glyph('map')}</em>` : ''}</button>`;
   }
 
   private warDetail(w: WarQuestLogEntry | undefined) {
     if (!w) {
       return this.o.campaign
-        ? '<p class="soft">Gerade kein Live-Einsatz. Sobald dein Team angegriffen wird, eine Invasion startet, ein großer Konvoi ausläuft oder ein Hafen blockiert wird, kommt ein Funkspruch – und der Einsatz erscheint hier.</p>'
-        : '<p class="soft">Live-Kriegs-Einsätze gibt es, sobald du vor dem Rat der Gesandten in Ankerglück einem Team die Treue geschworen hast.</p>';
+        ? this.blank('Ruhige See', 'Sobald dein Team angegriffen wird, eine Invasion startet, ein großer Konvoi ausläuft oder ein Hafen blockiert wird, kommt eine Depesche – und der Einsatz steht hier.')
+        : this.blank('Noch kein Treueschwur', 'Kriegs-Einsätze gibt es, sobald du vor dem Rat der Gesandten in Ankerglück einem Team die Treue geschworen hast.');
     }
-    const st = w.status === 'aktiv' ? 'Läuft' : w.status === 'erfolg' ? 'Erfolgreich' : 'Gescheitert';
-    return `<div class="ql-head"><h3 class="fell">${esc(w.title)}</h3><span>Live-Kriegs-Einsatz · ${esc(w.kind)} · ${st}</span></div>
+    const st = w.status === 'aktiv' ? chip('Läuft', { tone: 'warn', dot: true }) : w.status === 'erfolg' ? chip('Erfolgreich', { tone: 'ok', dot: true }) : chip('Gescheitert', { tone: 'bad', dot: true });
+    const enough = w.contrib >= w.need;
+    return sheet(`<header class="ql-head">${seal('swords', { wax: w.color, size: 'lg' })}<div>${kicker(`Kriegs-Einsatz · ${w.kind}`)}<h3 class="nt-title">${esc(w.title)}</h3><p class="nt-sub">${st}</p></div></header>
       <p class="ql-intro">${esc(w.text)}</p>
-      <ul class="ql-steps"><li class="${w.status === 'aktiv' ? 'now' : w.status === 'erfolg' ? 'ok' : 'todo'}"><i>${w.status === 'aktiv' ? '➤' : w.status === 'erfolg' ? '✓' : '✕'}</i>${esc(w.line)}${w.where ? ` · ${esc(w.where)}` : ''}</li>
-        <li class="${w.contrib >= w.need ? 'ok' : 'now'}"><i>${w.contrib >= w.need ? '✓' : '○'}</i>Dein Beitrag: ${w.contrib} (Lohn ab ${w.need}) · ${w.members} ${w.members === 1 ? 'Kapitän' : 'Kapitäne'} im Einsatz</li></ul>
-      <p class="ql-reward"><b>Belohnung:</b> ${esc(w.reward)}</p>
-      ${w.status === 'aktiv' ? `<button class="mini ${w.tracked ? 'gilt' : ''}" data-a="trackwar" data-v="${esc(w.id)}">${w.tracked ? 'Wird verfolgt ✓' : 'Verfolgen'}</button>` : ''}`;
+      <ol class="ql-steps"><li class="${w.status === 'aktiv' ? 'now' : w.status === 'erfolg' ? 'ok' : 'todo'}"><i>${glyph(w.status === 'aktiv' ? 'arrow' : w.status === 'erfolg' ? 'check' : 'cross')}</i><span>${esc(w.line)}${w.where ? ` · ${esc(w.where)}` : ''}</span></li></ol>
+      <div class="ql-share"><h4>Dein Beitrag</h4>${bar(w.need > 0 ? w.contrib / w.need : 1, { tone: enough ? 'ok' : 'gilt', text: `${w.contrib} von ${w.need}`, label: 'Beitrag' })}<p>${enough ? 'Der Lohn ist dir sicher.' : `Lohn ab ${w.need}.`} ${w.members} ${w.members === 1 ? 'Kapitän' : 'Kapitäne'} im Einsatz.</p></div>
+      <footer class="ql-foot"><div><h4>Lohn</h4><p>${esc(w.reward)}</p></div>${w.status === 'aktiv' ? btn(w.tracked ? 'Wird verfolgt' : 'Verfolgen', 'trackwar', { id: w.id, tone: w.tracked ? 'gilt' : 'dark', icon: w.tracked ? 'check' : 'map', pressed: w.tracked }) : ''}</footer>`);
   }
 
   render() {
@@ -173,30 +189,29 @@ export class QuestLog {
     const activeWars = wars.filter((w) => w.status === 'aktiv').length;
     let list = '', detail = '';
     if (this.tab === 'krieg') {
-      list = wars.length ? `<h4>Live-Kriegs-Einsätze</h4>${wars.map((w) => this.warRow(w)).join('')}` : `<p class="soft small">${this.o.campaign ? 'Gerade kein Einsatz – die Welt rechnet weiter.' : 'Noch kein Team gewählt.'}</p>`;
+      list = wars.length ? `<h4>Einsätze deines Teams</h4>${wars.map((w) => this.warRow(w)).join('')}` : `<p class="ql-none">${this.o.campaign ? 'Gerade kein Einsatz.' : 'Noch kein Team gewählt.'}</p>`;
       detail = this.warDetail(wars.find((w) => w.id === this.sel));
     } else {
       const ids = this.tab === 'laufend' ? p.quests.map((x) => x.id) : p.done;
       const qs = ids.map((id) => QUEST_BY_ID[id]).filter(Boolean) as QuestDef[];
-      const campaign = qs.filter((q) => q.campaign || q.id === 'rat'), legend = qs.filter((q) => q.main && !q.campaign && q.id !== 'rat'), side = qs.filter((q) => !q.main);
+      const campaign = qs.filter((q) => q.campaign), start = qs.filter((q) => q.main && !q.campaign && !q.act), side = qs.filter((q) => !q.main);
+      const acts = ([3, 2, 1] as ActNo[]).map((a) => ({ a, g: qs.filter((q) => q.act === a).sort((x, y) => chapterNo(x.id) - chapterNo(y.id)) }));
       const group = (title: string, g: QuestDef[]) => g.length ? `<h4>${title}</h4>${g.map((q) => this.row(q, q.id === tr)).join('')}` : '';
       list = qs.length || this.o.campaign?.horizon
-        ? this.horizonRow() + group('Hauptkampagne', campaign) + group('Legende der Sturmkrone', legend) + group('Nebenaufträge', side)
-        : `<p class="soft small">${this.tab === 'laufend' ? 'Gerade kein Auftrag. Sprich mit Leuten mit „!“.' : 'Noch nichts erledigt.'}</p>`;
-      const sel = this.sel ? QUEST_BY_ID[this.sel] : undefined;
-      detail = this.detail(sel, !!sel && sel.id === tr);
+        ? this.horizonRow() + acts.map(({ a, g }) => group(`Akt ${ACTS[a].roman} · ${ACTS[a].title}`, g)).join('') + group('Feldzug deines Teams', campaign) + group('Nebenaufträge', side) + group('Vorspiel', start)
+        : `<p class="ql-none">${this.tab === 'laufend' ? 'Gerade kein Auftrag.' : 'Noch nichts erledigt.'}</p>`;
+      const sel = this.sel && ids.includes(this.sel) ? QUEST_BY_ID[this.sel] : undefined;
+      detail = !sel && this.tab === 'erledigt' && !ids.length ? this.blank('Noch kein Eintrag', 'Jeder vollbrachte Auftrag wird hier mit Geschichte und Lohn verwahrt.') : this.detail(sel, !!sel && sel.id === tr);
     }
-    this.root.innerHTML = `<div class="ql-panel card aaa-surface orn">
-      <div class="editor-head aaa-head"><h2 class="fell">Auftragsbuch</h2><button class="icon-btn" data-a="close" aria-label="Schließen">✕</button></div>
-      ${this.campaignHead()}
-      <div class="tabs"><button data-a="tab" data-v="laufend" aria-pressed="${this.tab === 'laufend'}">Laufend <small>${p.quests.length}</small></button>
-        <button data-a="tab" data-v="krieg" aria-pressed="${this.tab === 'krieg'}">Krieg <small>${activeWars}</small></button>
-        <button data-a="tab" data-v="erledigt" aria-pressed="${this.tab === 'erledigt'}">Erledigt <small>${p.done.length}</small></button></div>
-      <div class="ql-body">
-        <div class="ql-list">${list}</div>
-        <div class="ql-detail">${detail}</div>
-      </div>
-      <p class="soft small">L oder Esc schließt das Auftragsbuch.</p></div>`;
+    const y = this.root.querySelector('.ql-list')?.scrollTop ?? 0;
+    const chosen = tabsBefore(this.root);
+    this.root.innerHTML = `<div class="ql-panel card aaa-surface orn nt-win">
+      <header class="editor-head aaa-head nt-win-head"><div class="txt-col">${kicker('Logbuch des Kapitäns')}<h2 class="nt-title">Aufträge</h2></div>${purse(coin('letter', p.quests.length, 'laufend') + coin('check', p.done.length, 'erledigt'))}<button class="nt-close" data-a="close" data-id="" aria-label="Schließen">${glyph('cross')}</button></header>
+      ${tabs([{ id: 'laufend', label: 'Laufend', badge: p.quests.length || undefined }, { id: 'krieg', label: 'Krieg', badge: activeWars || undefined }, { id: 'erledigt', label: 'Erledigt' }], this.tab, 'tab')}
+      <div class="ql-body nt-win-body"><nav class="ql-list">${this.tab === 'krieg' ? '' : this.campaignHead()}${list}</nav><div class="ql-detail">${detail}</div></div></div>`;
+    const l = this.root.querySelector('.ql-list');
+    if (l) l.scrollTop = y;
+    fadeSwitched(this.root, chosen);
   }
 
   dispose() {

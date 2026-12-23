@@ -25,6 +25,10 @@ export function newParticipant(playerId: string, leader: boolean, escorts = 0, m
 
 type Listener = (e: RaidEvent) => void;
 
+/** 6.0: so viel der Wachflotte muss fallen, bis die Blockade bricht und der Rest abdreht (3 von 5) */
+export const BLOCKADE_SHARE = 0.6;
+export const blockadeNeed = (guards: number): number => (guards <= 0 ? 0 : Math.max(1, Math.ceil(guards * BLOCKADE_SHARE - 1e-9)));
+
 export class RaidInstanceSession {
   readonly state: RaidSessionState;
   private listeners: Listener[] = [];
@@ -42,14 +46,16 @@ export class RaidInstanceSession {
       };
     }
     const requiredStructures = layout.structures.filter((s) => s.required).length;
+    const batteries = layout.structures.filter((s) => s.kind === 'battery').length;
     ctx.sharedObjectives = [
-      { id: 'fleet', label: 'Wachflotte versenken', required: layout.guard.length, progress: 0, done: false, route: 'both' },
+      { id: 'fleet', label: 'Seeblockade brechen', required: blockadeNeed(layout.guard.length), progress: 0, done: layout.guard.length === 0, route: 'both' },
+      { id: 'batteries', label: 'Haupt-Seebatterien einreißen', required: batteries, progress: 0, done: batteries === 0, route: 'both' },
       { id: 'breach', label: 'Seetor und Mauerflügel einreißen', required: requiredStructures, progress: 0, done: false, route: 'A' },
       { id: 'districts', label: 'Vier Stadtviertel erobern', required: layout.districts.length, progress: 0, done: false, route: 'B' },
       { id: 'keep', label: 'Burg stürmen und den Kommandanten besiegen', required: 1, progress: 0, done: false, route: 'both' },
     ];
     this.state = {
-      ctx, phase: 'briefing', route: null, structures, slots, districts, fleetTotal: layout.guard.length, fleetDown: 0,
+      ctx, phase: 'briefing', route: null, structures, slots, districts, fleetTotal: layout.guard.length, fleetDown: 0, batteryTotal: batteries, batteryDown: 0, batteryIds: layout.structures.filter((s) => s.kind === 'battery').map((s) => s.structureId),
       landingOpen: false, breached: false, keepFallen: false, startedAt: now, endedAt: null, outcome: null,
     };
   }
@@ -151,7 +157,7 @@ export class RaidInstanceSession {
 
   // ---------- Seeschlacht ----------
 
-  /** Ein Schiff der Wachflotte ist gesunken oder erobert; sind alle weg, sind die Landungszonen frei (Strand sofort, Burghafen nach dem Durchbruch) */
+  /** Ein Schiff der Wachflotte ist gesunken oder erobert (die Landung öffnet `checkLanding`) */
   guardDown(by: string | null = null) {
     if (this.state.phase !== 'sea' && this.state.phase !== 'assault') return;
     if (this.state.fleetDown >= this.state.fleetTotal) return;
@@ -159,12 +165,24 @@ export class RaidInstanceSession {
     const p = by ? this.participant(by) : null;
     if (p) p.shipsSunk++;
     this.progress('fleet', this.state.fleetDown);
-    if (this.state.fleetDown >= this.state.fleetTotal && !this.state.landingOpen) {
-      this.state.landingOpen = true;
-      this.unlock('beach');
-      if (this.state.breached) this.unlock('harbor');
-      this.setPhase('assault');
-    }
+    this.checkLanding();
+  }
+
+  /** Bricht die Blockade: genug Wachschiffe gefallen (der Rest dreht ab) */
+  get blockadeBroken(): boolean { return this.state.fleetDown >= blockadeNeed(this.state.fleetTotal); }
+  /** Haupt-Seebatterien, die noch feuern können */
+  get batteriesLeft(): number { return Math.max(0, (this.state.batteryTotal ?? 0) - (this.state.batteryDown ?? 0)); }
+
+  /**
+   * 6.0: Erst wenn die Blockade gebrochen ist UND alle Haupt-Seebatterien in Trümmern liegen, öffnen sich die Landungszonen (Strand sofort, Burghafen
+   * nach dem Durchbruch). Dadurch wird ein ankerndes Schiff nie mehr von einer übersehenen Batterie versenkt, während der Kapitän an Land kämpft.
+   */
+  private checkLanding() {
+    if (this.state.landingOpen || this.over || this.state.phase === 'briefing' || !this.blockadeBroken || this.batteriesLeft > 0) return;
+    this.state.landingOpen = true;
+    this.unlock('beach');
+    if (this.state.breached) this.unlock('harbor');
+    this.setPhase('assault');
   }
 
   // ---------- Bauwerke ----------
@@ -189,7 +207,14 @@ export class RaidInstanceSession {
     const changed = s.state !== before;
     if (changed) {
       this.emit({ type: 'structure', structureId, state: s.state, previous: before, hp: s.hp });
-      if (s.state === 'BREACHED') this.checkBreach();
+      if (s.state === 'BREACHED') {
+        if (this.state.batteryIds?.includes(structureId)) {
+          this.state.batteryDown = (this.state.batteryDown ?? 0) + 1;
+          this.progress('batteries', this.state.batteryDown);
+          this.checkLanding();
+        }
+        this.checkBreach();
+      }
     }
     return { state: s.state, hp: s.hp, changed };
   }
@@ -251,7 +276,7 @@ export class RaidInstanceSession {
     p.slotId = null;
   }
 
-  /** Darf an dieser Stelle jemand anlegen oder an Land gehen? (Die Wachflotte muss gefallen sein; im Burghafen zusätzlich der Durchbruch.) */
+  /** Darf an dieser Stelle jemand anlegen oder an Land gehen? (Blockade und Batterien müssen gefallen sein; im Burghafen zusätzlich der Durchbruch.) */
   canLand(x: number, z: number, reach: number): RaidSlotState | null {
     return this.slotNear(x, z, reach);
   }
@@ -294,7 +319,7 @@ export class RaidInstanceSession {
 
   // ---------- Endboss ----------
 
-  /** Aktuelle Kampfphase des Endbosses (1 oder 2) und ob er schon aufgetreten ist */
+  /** Aktuelle Kampfphase des Endbosses (1 … 3) und ob er schon aufgetreten ist */
   bossPhase = 0;
   bossId: string | null = null;
   bossAppeared(id: string) { this.bossId = id; this.bossPhase = 1; this.emit({ type: 'boss', what: 'appeared', phase: 1, bossId: id }); }

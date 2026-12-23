@@ -51,6 +51,12 @@ export const WIND_PARS = /* glsl */ `
  * Verschiebung im Vertex-Shader (nach <begin_vertex>). Instanzierte Netze (InstancedMesh): die Weltposition kommt aus der
  * Instanzmatrix, und die Verschiebung wird aus dem Weltraum in den Raum der Instanz zurückgerechnet – so weht der Wind
  * für alle Instanzen in dieselbe Richtung, egal wie sie gedreht oder skaliert sind.
+ *
+ * Update 6.0 – Meerestiere (`world/fauna600.ts`) nutzen dieselbe Stelle, damit sie kein eigenes Programm brauchen: ein NEGATIVES Gewicht heißt
+ * „dieses Tier schwimmt“. Ganzer Teil = Bewegungsart (0 = Körperwelle auf und ab wie Delfin und Wal, 1 = Körperwelle seitlich wie Fische,
+ * 2 = Flossenschlag der Schildkröte, 3 = Trippeln der Krabbenbeine), Bruchteil = Lage am Körper (0 Nase … 1 Schwanz bzw. Flossen- oder Beinspitze).
+ * Bei 2 und 3 heißt die Wölbung „an Land“ (Flossen flach am Boden) bzw. „läuft“ (0 = steht still). Gilt nur für Instanzen; Geometrie mit
+ * Länge 1 und Nase nach +z. Den Takt bestimmt die Größe, die Wölbung im Sprung steckt im Verhältnis der Achsen (`FaunaSchwarm.put`).
  */
 export const WIND_VERTEX = /* glsl */ `
   {
@@ -64,6 +70,34 @@ export const WIND_VERTEX = /* glsl */ `
       skWo = (skWo * skWm) / max(vec3(dot(skWm[0], skWm[0]), dot(skWm[1], skWm[1]), dot(skWm[2], skWm[2])), vec3(1e-6));
     #endif
     transformed += skWo;
+    #ifdef USE_INSTANCING
+      if (aWind < 0.0) {
+        float skM = floor(-aWind), skW = fract(-aWind), skSz = max(length(skWm[1]), 1e-3);
+        float skP = uSkTime * min(24.0 / skSz, 13.0) + float(gl_InstanceID) * 2.17;
+        float skArch = (length(skWm[0]) / skSz - 1.0) * 25.0;
+        vec3 skN = objectNormal;
+        if (skM < 1.5) {
+          float skA = 0.092 * (0.05 + 0.95 * skW * skW), skQ = skP - skW * 3.4;
+          float skD = skA * sin(skQ), skS = -(0.092 * 1.9 * skW * sin(skQ) - 3.4 * skA * cos(skQ));
+          if (skM < 0.5) {
+            float skZ = transformed.z;
+            transformed.y += skD - skArch * skZ * skZ;
+            skN.z -= (skS - 2.0 * skArch * skZ) * skN.y;
+          } else { transformed.x += skD; skN.z -= skS * skN.x; }
+        } else if (skM < 2.5) {
+          float skL = clamp(skArch * 2.5, 0.0, 1.0), skF = sin(skP * 0.5) * skW * (1.0 - 0.86 * skL);
+          transformed.y += 0.34 * skF * skW + 0.03 * skL * skW; transformed.z -= 0.12 * abs(skF) - 0.09 * skL * skW * cos(skP * 0.5 + step(0.0, transformed.x) * 3.1416);
+          skN.x -= 0.5 * skF * sign(transformed.x) * skN.y;
+        } else {
+          float skG = clamp(skArch * 2.5, 0.0, 1.0) * skW, skB = skP * 1.5 + transformed.z * 22.0 + step(0.0, transformed.x) * 3.1416;
+          transformed.y += 0.085 * skG * max(0.0, sin(skB)); transformed.x += 0.055 * skG * cos(skB);
+        }
+        #ifndef FLAT_SHADED
+          skN /= vec3(dot(skWm[0], skWm[0]), dot(skWm[1], skWm[1]), dot(skWm[2], skWm[2]));
+          vNormal = normalize(normalMatrix * (skWm * skN));
+        #endif
+      }
+    #endif
   }
 `;
 

@@ -4,7 +4,7 @@
 // (bis 1,8 m unter den tiefsten Geländepunkt: am Hang schwebt nichts), Wänden mit echten Öffnungen (Laibung, zurückgesetzte Scheibe), Gesimsen,
 // Sattel- oder Flachdach mit Überstand bzw. Brüstung. Alles Wiederholte kommt aus fünf instanzierten Modulen: Fenster mit 3D-Läden, Balkon,
 // Arkaden-Joch, Portal, Schornstein (`cityModules`). Farben: Havanna-Palette als Eckpunkt- bzw. Instanzfarbe über die Poly-Haven-Sätze.
-import { Color, MeshBasicMaterial, type Material } from 'three';
+import { Color, MeshBasicMaterial, type Material, Vector3 } from 'three';
 import { pointInPoly } from '../../data/ankerIsland';
 import { harborMaterial, toon, type HarborLook, type RealSurface } from '../../render/toon';
 import type { Blocker } from '../islandGround';
@@ -53,9 +53,10 @@ export const CITY_LOOK: Record<string, HarborLook> = {
   holz: { env: 0.4, grime: 0.45 },
 };
 
-/** Materialien der Stadt: je Oberfläche EIN Material (Farbe je Haus über Eckpunkt-/Instanzfarbe); `peel` = Bruchstein-Satz für den Putz */
-export function cityMats(peel?: RealSurface): CityMats {
-  const hv = (k: string, m: Material) => harborMaterial(m, { ...CITY_LOOK[k], ...(k === 'putz' && peel ? { peelTex: peel.color, peelGain: peel.gain, peelSize: peel.size } : { peel: Math.min(0, CITY_LOOK[k]?.peel ?? 0) }) });
+/** Materialien der Stadt: je Oberfläche EIN Material (Farbe je Haus über Eckpunkt-/Instanzfarbe); `peel` = Bruchstein-Satz für den Putz;
+ *  `bounce` (6.0, Inseln): im Schatten sehen die Mauern besonnten Boden statt nur blauen Himmel – Ankerglück bleibt, wie es ist */
+export function cityMats(peel?: RealSurface, bounce = false): CityMats {
+  const hv = (k: string, m: Material) => harborMaterial(m, { ...CITY_LOOK[k], ...(bounce ? { grime: CITY_LOOK[k]?.grime ? 1 + CITY_LOOK[k].grime! : -0.45 } : {}), ...(k === 'putz' && peel ? { peelTex: peel.color, peelGain: peel.gain, peelSize: peel.size } : { peel: Math.min(0, CITY_LOOK[k]?.peel ?? 0) }) });
   return {
     putz: hv('putz', toon({ color: '#ffffff', detail: 'plaster', vertexColors: true })),
     stein: hv('stein', toon({ color: '#ffffff', detail: 'stone', vertexColors: true })),
@@ -828,6 +829,8 @@ function building(c: CityCtx, l: LotL): void {
     if (rnd() < 0.7 && ns >= 2) {
       const t = 0.25 + rnd() * 0.5, m0 = mix(R[0], R[ns - 1], t), s0 = mix(S[0], S[ns - 1], t), p = mix(m0, s0, 0.35);
       mod.put('schornstein', p[0], yr - rise * 0.35, p[1], Math.atan2(S[ns - 1][0] - S[0][0], S[ns - 1][1] - S[0][1]), 1, 1, 1, wood, [col[0] * 0.95, col[1] * 0.95, col[2] * 0.95]);
+      // 6.0 (1.4): Mündung für den Herdrauch (`vfx/hearthSmoke.ts`)
+      c.sink.smoke.push(new Vector3(c.sink.ox + p[0], yr - rise * 0.35 + 1.85, c.sink.oz + p[1]));
     }
   }
 }

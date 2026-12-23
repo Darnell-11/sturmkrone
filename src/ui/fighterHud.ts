@@ -2,6 +2,8 @@
 // Kampfkünste des Stils mit Taste, Symbol und Abklingzeit. Nicht einengend: kein Rahmen über dem Bild, blendet sich ohne Kampf zurück.
 // Am Handy liegen die vier Kampfkünste als Knöpfe in der Touch-Gruppe (data/touchLayout.ts); das HUD zeigt dort nur Zähler und Stil.
 import { esc } from './dom';
+import { keyCap, sign } from './nautical/signs';
+import { artSign } from './nautical/artSigns';
 import { ACTION_STYLES, type ActionStyleId } from '../data/actionStyles';
 import { FORM_NAMES, WILL_AURAS, type AuraId } from '../data/fajiArts';
 import { GEIST } from '../data/classes';
@@ -97,7 +99,7 @@ export class FighterHud {
         <div class="fh-geist" role="group" aria-label="Geistes-Faji" hidden></div>
       </div>
       <div class="fh-will" data-st="fill">
-        <span class="fh-aura" title=""></span>
+        <span class="fh-aura"></span>
         <span class="fh-wt">Willenskraft</span>
         <u><i></i></u>
         <kbd class="fh-wk" hidden></kbd>
@@ -131,8 +133,9 @@ export class FighterHud {
       b.type = 'button';
       b.className = 'fh-art geist';
       b.style.setProperty('--fa', GEIST[i].color);
-      b.title = GEIST[i].label;
-      b.innerHTML = `<kbd>${GEIST[i].key}</kbd><i class="ic">${GEIST[i].icon}</i><span class="nm">${GEIST[i].short}</span><s class="cd"></s>`;
+      b.dataset.tip = GEIST[i].label;
+      b.setAttribute('aria-label', GEIST[i].label);
+      b.innerHTML = `<kbd>${GEIST[i].key}</kbd><i class="ic">${artSign(GEIST[i].id, GEIST[i].icon)}</i><span class="nm">${GEIST[i].short}</span><s class="cd"></s>`;
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.onGeist(i); });
       gbox.appendChild(b);
       this.geistEls.push(b);
@@ -154,8 +157,9 @@ export class FighterHud {
       const el = this.geistEls[i];
       el.style.setProperty('--cd', f.toFixed(3));
       el.classList.toggle('cool', f > 0);
-      el.querySelector('kbd')!.textContent = keys[i] ?? GEIST[i].key;
-      el.title = `${GEIST[i].label} · Rang ${v.geistRank[i]} – ${GEIST[i].desc(Math.max(1, v.geistRank[i]))}`;
+      el.querySelector('kbd')!.innerHTML = keyCap(keys[i] ?? GEIST[i].key);
+      el.dataset.tipH = `${GEIST[i].label} · Rang ${v.geistRank[i]}`;
+      el.dataset.tip = GEIST[i].desc(Math.max(1, v.geistRank[i]));
       if (f <= 0 && was && !was.startsWith('r')) { el.classList.remove('ready'); void el.offsetWidth; el.classList.add('ready'); }
     }
   }
@@ -179,8 +183,10 @@ export class FighterHud {
       this.classK = '';
       st.skills.forEach((k, i) => {
         const el = this.slots[i];
-        el.title = `${k.label} – ${k.desc} (Abklingzeit ${k.cd} s)`;
-        el.querySelector('.ic')!.textContent = k.icon;
+        el.dataset.tipH = k.label;
+        el.dataset.tip = `${k.desc}\nAbklingzeit ${k.cd} s`;
+        el.setAttribute('aria-label', k.label);
+        el.querySelector('.ic')!.innerHTML = artSign(k.id, k.icon);
         setName(el, k.short);
       });
       this.lastFrac.fill('');
@@ -190,11 +196,12 @@ export class FighterHud {
     if (ck !== this.classK) {
       this.classK = ck;
       this.styleEl.querySelector('b')!.textContent = v.classLabel || st.label;
-      this.styleEl.querySelector('small')!.textContent = v.role ? `Rolle: ${v.role}` : st.title;
+      // 6.0: die Rolle steht schon in der Kapitänstafel – doppelt schien sie hinter der Crew-Zeile durch
+      this.styleEl.querySelector('small')!.textContent = v.role ? '' : st.title;
     }
     this.updateGeist(v, geistKeys);
     const ks = keys.join('|');
-    if (ks !== this.keyStr) { this.keyStr = ks; this.slots.forEach((el, i) => { el.querySelector('kbd')!.textContent = keys[i] ?? ''; }); }
+    if (ks !== this.keyStr) { this.keyStr = ks; this.slots.forEach((el, i) => { el.querySelector('kbd')!.innerHTML = keyCap(keys[i] ?? ''); }); }
     for (let i = 0; i < 10; i++) {
       const f = Math.max(0, Math.min(1, v.cd[i] ?? 0));
       const k = f <= 0 ? 'r' : f.toFixed(2);
@@ -252,8 +259,9 @@ export class FighterHud {
     if (v.aura !== this.auraK) {
       this.auraK = v.aura;
       const a = WILL_AURAS[v.aura] ?? WILL_AURAS[0];
-      this.auraEl.textContent = a.icon;
-      this.auraEl.title = `${a.label}: ${a.desc}`;
+      this.auraEl.innerHTML = sign(a.icon);
+      this.auraEl.dataset.tipH = a.label;
+      this.auraEl.dataset.tip = a.desc;
       this.auraEl.style.setProperty('--ac', a.color);
       this.auraEl.classList.toggle('on', v.aura > 0);
     }
@@ -270,11 +278,14 @@ export class FighterHud {
     for (let i = 0; i < 10; i++) lk += v.locked[i] ? '1' : '0';
     if (lk !== this.lockK) {
       this.lockK = lk;
+      const st600 = ACTION_STYLES[v.style].skills;
       for (let i = 0; i < 10; i++) {
         const el = this.slots[i];
         const lockedNow = !!v.locked[i];
         el.classList.toggle('locked', lockedNow);
         el.dataset.form = lockedNow ? String(v.lockForm[i] ?? '') : '';
+        const k = st600[i];
+        if (k) el.dataset.tip = `${k.desc}\n${lockedNow ? `Öffnet sich mit Knoten ${v.lockForm[i] ?? '?'} im Klassenbaum` : `Abklingzeit ${k.cd} s`}`;
       }
     }
   }

@@ -8,7 +8,9 @@ import type { PowerId } from './factions';
 import type { EnemyKind } from './combat';
 import type { GoodId } from './economy';
 import type { ClusterDef, RiftDef, SiteDef, StructureDef, StructureType } from './settlements';
-import { HOME, S, scatterOf, themeItems, type SiteBiome, type Theme } from './openWorld';
+import { HOME, S, themeItems, type SiteBiome, type Theme } from './openWorld';
+import { harborFront } from './harborPlans';
+import { windCourse } from './riftCourse';
 import { dangerOfDistance, type DangerTier } from './balanceConfig';
 
 /** Die fünf Kaiser-Inseln in Ring 5 (Phase 4.5D, data/kaiserIslands.ts): sie benutzen dieselben Daten wie die Mega-Inseln (Küste, Bauplätze, Spalten, Bezirke) */
@@ -58,7 +60,8 @@ export interface MegaIslandSpec {
   plots: MegaPlot[];
   /** Wege zusätzlich zu den selbst verlegten (Serpentinen, Marmorwege) */
   roads?: SiteDef['roads'];
-  rifts: (Omit<RiftDef, 'cross'> & { crossAt: [number, number][] })[];
+  /** `wind`: größte seitliche Auslenkung des gewachsenen Laufs in Metern (die Linie der Daten bleibt an den Brücken und bei `join` liegen, `data/riftCourse.ts`) */
+  rifts: (Omit<RiftDef, 'cross'> & { crossAt: [number, number][]; wind?: number; join?: [number, number][] })[];
   districts: MegaDistrictDef[];
   commander: MegaCommanderDef;
   skerries: SkerrySpec[];
@@ -86,7 +89,7 @@ export const MEGA_ISLANDS: readonly MegaIslandSpec[] = [
       { theme: 'batterie', deg: 100, d: 0.85 }, { theme: 'batterie', deg: 258, d: 0.85 }, { theme: 'leuchtfeuer', deg: 24, d: 0.86 }, { theme: 'dorf', at: [135, -150] },
       { theme: 'kontorviertel', at: [-30, -250] }, { theme: 'deckung', at: [0, 100] }, { theme: 'deckung', at: [-120, -195], turn: 40 }, { theme: 'wachturm', deg: 322, d: 0.7 },
     ],
-    rifts: [{ kind: 'kluft', w: 16, name: 'Kronenkluft', bridge: 'stein', pts: [[-460, 150], [-220, 138], [0, 150], [210, 140], [460, 158]], crossAt: [[0, 150]] }],
+    rifts: [{ kind: 'kluft', w: 26, neck: 16, form: 'arm', wind: 34, name: 'Kronenkluft', bridge: 'stein', pts: [[-460, 150], [-220, 138], [0, 150], [210, 140], [460, 158]], crossAt: [[0, 150]] }],
     districts: [
       { id: 'garnison', name: 'Hafen-Garnison', kind: 'garnison', at: [-125, -205], r: 46, squad: ['hauptmann', 'musketier', 'musketier', 'schildtraeger', 'schlaeger'], lvl: 0 },
       { id: 'engpass', name: 'Brücken-Engpass', kind: 'engpass', at: [0, 105], r: 34, squad: ['schildtraeger', 'schildtraeger', 'musketier', 'fajiwirker'], lvl: 1 },
@@ -115,8 +118,8 @@ export const MEGA_ISLANDS: readonly MegaIslandSpec[] = [
       { theme: 'deckung', at: [0, -262] },
     ],
     rifts: [
-      { kind: 'kanal', w: 12, name: 'Herengracht', bridge: 'holz', pts: [[-440, 40], [-200, 30], [0, 40], [200, 50], [440, 40]], crossAt: [[-210, 31], [-60, 37], [90, 44], [235, 49]] },
-      { kind: 'kanal', w: 10, name: 'Keizersgracht', bridge: 'stein', pts: [[0, 40], [10, 200], [0, 440]], crossAt: [[5, 120], [7, 300]] },
+      { kind: 'kanal', w: 20, neck: 12, form: 'arm', wind: 26, join: [[0, 40]], name: 'Herengracht', bridge: 'holz', pts: [[-440, 40], [-200, 30], [0, 40], [200, 50], [440, 40]], crossAt: [[-210, 31], [-60, 37], [90, 44], [235, 49]] },
+      { kind: 'kanal', w: 18, neck: 10, form: 'arm', wind: 26, join: [[0, 40]], name: 'Keizersgracht', bridge: 'stein', pts: [[0, 40], [10, 200], [0, 440]], crossAt: [[5, 120], [7, 300]] },
     ],
     districts: [
       { id: 'kontor', name: 'Kontor-Garnison', kind: 'garnison', at: [125, -150], r: 46, squad: ['hauptmann', 'musketier', 'schlaeger', 'schlaeger', 'schildtraeger'], lvl: 0 },
@@ -149,7 +152,7 @@ export const MEGA_ISLANDS: readonly MegaIslandSpec[] = [
       // Serpentinen vom Hafen durch beide Wehrmauern zur Gipfelfestung
       { w: 3.4, surface: 'stein', pts: [[-235, -145], [-185, -95], [-120, -70], [-150, -30], [-80, -50], [-40, -110], [-20, -60], [-60, -20], [-20, -10], [0, 10]] },
     ],
-    rifts: [{ kind: 'kluft', w: 12, name: 'Drachenschlucht', bridge: 'stein', pts: [[165, 440], [152, 220], [96, 110]], crossAt: [[140, 197]] }],
+    rifts: [{ kind: 'kluft', w: 24, neck: 12, form: 'arm', tip: 'ende', wind: 28, name: 'Drachenschlucht', bridge: 'stein', pts: [[165, 440], [152, 220], [96, 110]], crossAt: [[140, 197]] }],
     districts: [
       { id: 'minen', name: 'Erzminen-Terrassen', kind: 'mine', at: [-80, 110], r: 42, squad: ['schlaeger', 'schlaeger', 'musketier', 'schildtraeger', 'hauptmann'], lvl: 0 },
       { id: 'tor', name: 'Serpentinen-Tor', kind: 'engpass', at: [-120, -85], r: 34, squad: ['schildtraeger', 'schildtraeger', 'musketier', 'musketier'], lvl: 1 },
@@ -181,7 +184,7 @@ export const MEGA_ISLANDS: readonly MegaIslandSpec[] = [
       { w: 3.6, surface: 'marmor', pts: [[0, 40], [-50, 95], [-105, 145]] },
       { w: 3.6, surface: 'marmor', pts: [[0, 40], [60, 90], [115, 125]] },
     ],
-    rifts: [{ kind: 'kanal', w: 10, name: 'Grand Canal', bridge: 'marmor', pts: [[420, -20], [250, -14], [150, -6], [95, 0]], crossAt: [[225, -13]] }],
+    rifts: [{ kind: 'kanal', w: 16, neck: 10, form: 'arm', tip: 'ende', wind: 9, join: [[95, 0]], name: 'Grand Canal', bridge: 'marmor', pts: [[424, -66], [372, -34], [318, -36], [268, -8], [225, -13], [186, -30], [150, -14], [122, 6], [95, 0]], crossAt: [[225, -13]] }],
     districts: [
       { id: 'arena', name: 'Arena der Duellanten', kind: 'arena', at: [-160, -110], r: 40, squad: ['hauptmann', 'schlaeger', 'schlaeger', 'fajiwirker', 'musketier'], lvl: 0 },
       { id: 'garten', name: 'Garten-Terrassen', kind: 'engpass', at: [-100, 140], r: 40, squad: ['musketier', 'musketier', 'schildtraeger', 'fajiwirker'], lvl: 1 },
@@ -210,8 +213,8 @@ export const MEGA_ISLANDS: readonly MegaIslandSpec[] = [
       { theme: 'dorf', at: [-235, 230] }, { theme: 'mine', at: [250, -170], turn: 120 }, { theme: 'deckung', at: [100, 52] },
     ],
     rifts: [
-      { kind: 'lava', w: 10, name: 'Glutspalte', bridge: 'obsidian', pts: [[-160, -42], [-50, -12], [50, 20], [160, 62]], crossAt: [[-95, -24], [95, 37]] },
-      { kind: 'lava', w: 8, name: 'Ascheader', bridge: 'obsidian', pts: [[-32, -165], [0, -60], [10, 40], [42, 155]], crossAt: [[-14, -105], [26, 98]] },
+      { kind: 'lava', w: 15, neck: 10, form: 'arm', tip: 'beide', wind: 20, name: 'Glutspalte', bridge: 'obsidian', pts: [[-160, -42], [-50, -12], [50, 20], [160, 62]], crossAt: [[-95, -24], [95, 37]] },
+      { kind: 'lava', w: 13, neck: 8, form: 'arm', tip: 'beide', wind: 20, name: 'Ascheader', bridge: 'obsidian', pts: [[-32, -165], [0, -60], [10, 40], [42, 155]], crossAt: [[-14, -105], [26, 98]] },
     ],
     districts: [
       { id: 'lager', name: 'Korsaren-Lager', kind: 'lager', at: polarPt(140, 318), r: 42, squad: ['hauptmann', 'schlaeger', 'schlaeger', 'musketier', 'matrose'], lvl: 0 },
@@ -241,8 +244,8 @@ export const MEGA_ISLANDS: readonly MegaIslandSpec[] = [
     ],
     rifts: [
       // Kaiserring um den Tempelberg und vier Meeresarme bis an die Küste: fünf Felsinseln, verbunden durch uralte Brücken
-      { kind: 'sund', w: 16, name: 'Kaiserring', bridge: 'ruine', pts: ringPts(165, 24), crossAt: [polarPt(45, 165), polarPt(135, 165), polarPt(225, 165), polarPt(315, 165)] },
-      ...[0, 90, 180, 270].map((b) => ({ kind: 'sund' as const, w: 14, name: 'Meeresarm', bridge: 'ruine', pts: [polarPt(b, 165), polarPt(b, 320), polarPt(b, 520)], crossAt: [polarPt(b, 300)] })),
+      { kind: 'sund', w: 30, neck: 16, form: 'arm', wind: 30, join: [0, 90, 180, 270].map((b) => polarPt(b, 165)), name: 'Kaiserring', bridge: 'ruine', pts: ringPts(165, 24), crossAt: [polarPt(45, 165), polarPt(135, 165), polarPt(225, 165), polarPt(315, 165)] },
+      ...[0, 90, 180, 270].map((b) => ({ kind: 'sund' as const, w: 30, neck: 14, form: 'arm' as const, wind: 34, join: [polarPt(b, 165)], name: 'Meeresarm', bridge: 'ruine', pts: [polarPt(b, 165), polarPt(b, 320), polarPt(b, 520)], crossAt: [polarPt(b, 300)] })),
     ],
     districts: [
       { id: 'tempel', name: 'Tempel-Arena', kind: 'tempel', at: [0, 0], r: 46, squad: ['hauptmann', 'fajiwirker', 'fajiwirker', 'schildtraeger', 'schlaeger'], lvl: 1 },
@@ -441,10 +444,22 @@ export function megaRoads(m: MegaIslandSpec): SiteDef['roads'] {
 // ---------- Siedlungen ----------
 
 /** Die Siedlungsdaten einer Mega-Insel */
-export function megaSite(m: MegaIslandSpec): SiteDef {
+export function megaSite(m: MegaIslandSpec, n = 0): SiteDef {
   const clusters: ClusterDef[] = m.plots.map((pl, i) => {
     const t = megaItems(pl.theme, m.biome);
+    t.items = harborFront(pl.theme, t.items, HOME[m.biome], n * 5 + i * 7);
     return { name: `${m.name} · ${pl.theme}`, ...(pl.at ? { at: pl.at } : { deg: pl.deg ?? 0, d: pl.d ?? 0.7 }), turn: pl.turn, clear: t.clear * (i === 0 ? 1 : 0.92), items: t.items };
+  });
+  // Lauf der Spalten: gewunden, aber mit Abstand zu Bauplätzen, Bezirken und Wegen
+  const roads = megaRoads(m);
+  const rifts = m.rifts.map((r, i): RiftDef => {
+    const h = r.w / 2;
+    const pts = r.wind ? windCourse(r.pts, {
+      amp: r.wind, seed: m.r * 0.013 + m.deg * 0.37 + i * 5.3, hold: [...r.crossAt, ...(r.join ?? [])], still: 18,
+      keep: [...m.plots.map((pl, k) => { const [x, z] = megaPlotCenter(m, pl); return { x, z, r: clusters[k].clear + h + 3 }; }), ...m.districts.map((d) => ({ x: d.at[0], z: d.at[1], r: h + 9 }))],
+      roads: roads.map((w) => ({ pts: w.pts, r: h + w.w / 2 + 4 })),
+    }) : r.pts;
+    return { kind: r.kind, w: r.w, pts, cross: r.crossAt.map((c) => polylineT(pts, c)), bridge: r.bridge, name: r.name, ...(r.neck ? { neck: r.neck } : {}), ...(r.form ? { form: r.form } : {}), ...(r.tip ? { tip: r.tip } : {}) };
   });
   return {
     label: m.label,
@@ -452,9 +467,8 @@ export function megaSite(m: MegaIslandSpec): SiteDef {
     hills: m.hills,
     grass: m.grass,
     clusters,
-    roads: megaRoads(m),
-    rifts: m.rifts.map((r) => ({ kind: r.kind, w: r.w, pts: r.pts, cross: r.crossAt.map((c) => polylineT(r.pts, c)), bridge: r.bridge, name: r.name })),
-    scatter: scatterOf(m.biome).map((l) => ({ ...l, perHa: l.flora === 'gras' || l.flora === 'halme' || l.flora === 'blume' ? l.perHa * 0.6 : l.perHa })),
+    roads,
+    rifts,
     villagers: m.villagers,
     themed: m.power !== null,
   };
@@ -476,7 +490,7 @@ export function polylineT(pts: readonly [number, number][], c: [number, number])
   return best;
 }
 
-export const MEGA_SITES: Record<string, SiteDef> = Object.fromEntries(MEGA_ISLANDS.map((m) => [m.id, megaSite(m)]));
+export const MEGA_SITES: Record<string, SiteDef> = Object.fromEntries(MEGA_ISLANDS.map((m, i) => [m.id, megaSite(m, i)]));
 
 // ---------- Inseln und Schären als Insel-Definitionen ----------
 

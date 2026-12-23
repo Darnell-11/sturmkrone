@@ -45,7 +45,7 @@ export class CrewWheel {
     const R = 6.5;
     this.el.innerHTML = `<div class="cwh-ring" role="menu" aria-label="Crew-Besetzung">${CREW_PRESETS.map((o) => {
       const [dx, dy] = DIRS[o.id];
-      return `<button type="button" role="menuitem" data-order="${o.id}" title="${esc(o.desc)}" style="transform:translate(${dx * R}em,${dy * R}em)"><kbd></kbd>${esc(o.label)}</button>`;
+      return `<button type="button" role="menuitem" data-order="${o.id}" data-tip="${esc(o.desc)}" style="transform:translate(${dx * R}em,${dy * R}em)"><kbd></kbd>${esc(o.label)}</button>`;
     }).join('')}${FLEET_WHEEL.map((o) => {
       const [dx, dy] = o.dir, F = 6.9;
       return `<button type="button" role="menuitem" class="cwh-fleet" data-order="f:${o.id}" style="transform:translate(${dx * F}em,${dy * F}em)"><i class="cwh-flag k-${o.id}" aria-hidden="true"></i><span>${esc(o.label)}</span><small></small></button>`;

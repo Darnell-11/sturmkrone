@@ -3,14 +3,14 @@
    ========================================================================== */
 
 /* ---------- Obsidian-Tafel (HUD) ----------
-   Halbtransparentes Obsidian (rgba(11, 14, 18, 0.80)) mit Altgold-Haarlinie und zwei Eckkerben. Kein `backdrop-filter`:
+   Halbtransparentes Obsidian (rgba(13, 11, 9, 0.80)) mit Altgold-Haarlinie und zwei Eckkerben. Kein `backdrop-filter`:
    Weichzeichnen hinter dem HUD kostet je Bild Füllrate (Hafen-Bildzeit ≤ 13,5 ms), ein klarer Verlauf liest sich genauso ruhig. */
 .panel {
   position: relative;
   padding: 0.5em 0.75em 0.6em;
   border: 1px solid var(--glass-edge-soft);
   border-radius: 0;
-  background: linear-gradient(180deg, rgba(17, 21, 26, 0.84), var(--glass) 55%, rgba(8, 10, 13, 0.82));
+  background: linear-gradient(180deg, rgba(25, 19, 14, 0.84), var(--glass) 55%, rgba(10, 8, 6, 0.82));
   box-shadow: var(--shadow-1);
 }
 /* Eckkerben: oben links und unten rechts ein kurzer Winkel in Altgold */
@@ -23,7 +23,7 @@
 }
 .panel::before { left: -1px; top: -1px; border-left: 1px solid; border-top: 1px solid; }
 .panel::after { right: -1px; bottom: -1px; border-right: 1px solid; border-bottom: 1px solid; }
-html[data-fx='lite'] .panel { background: rgba(11, 14, 18, 0.9); }
+html[data-fx='lite'] .panel { background: rgba(13, 11, 9, 0.9); }
 .panel > * { position: relative; }
 
 /* ---------- Menükarte ----------
@@ -36,7 +36,7 @@ html[data-fx='lite'] .panel { background: rgba(11, 14, 18, 0.9); }
   margin: auto;
   padding: 26px 22px 22px;
   border: 1px solid var(--glass-edge-soft);
-  background: linear-gradient(180deg, rgba(17, 21, 26, 0.96), var(--glass-strong) 60%, rgba(8, 10, 13, 0.95));
+  background: linear-gradient(180deg, rgba(25, 19, 14, 0.96), var(--glass-strong) 60%, rgba(10, 8, 6, 0.95));
   box-shadow: var(--shadow-2);
   color: var(--ink);
 }
@@ -46,18 +46,17 @@ html[data-fx='lite'] .panel { background: rgba(11, 14, 18, 0.9); }
 .card::after { right: -1px; bottom: -1px; border-right: 1px solid; border-bottom: 1px solid; }
 .card.wide { max-width: 38rem; }
 .card h1 { font-size: clamp(2.6rem, 13vw, 3.8rem); line-height: 0.95; margin: 0 0 0.15em; }
-.card h2 {
+.card:not(.nt-win) h2 {
   margin: 0 0 0.7em;
   font: 400 1.7rem/1.1 var(--font-serif); letter-spacing: 0.1em;
   color: var(--ink);
 }
-.card h3 {
+.card:not(.nt-win) h3 {
   margin: 1.2em 0 0.5em;
   font: 600 0.74rem/1.2 var(--font-num); letter-spacing: 0.3em; text-transform: uppercase;
   color: var(--gold-300);
 }
-.card p { line-height: 1.5; margin: 0 0 0.85em; font-size: 1.03rem; }
-.card .dlg-line, .story .dlg-line { font-style: italic; color: var(--ink); }
+.card:not(.nt-win) p { line-height: 1.5; margin: 0 0 0.85em; font-size: 1.03rem; }
 
 /* ---------- Anzeigebalken ----------
    Ein Baustein für HUD, Raid-Tafel und Menüs: <div class="gauge" style="--v:.4"><i class="fill"></i></div>
@@ -89,7 +88,7 @@ html[data-fx='lite'] .panel { background: rgba(11, 14, 18, 0.9); }
   pointer-events: none;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 45%),
-    repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(5, 7, 10, 0.45) calc(10% - 1px) 10%);
+    repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(7, 6, 4, 0.45) calc(10% - 1px) 10%);
 }
 /* Nachlauf: der helle Streifen bleibt kurz stehen und zieht dann dem Füllstand nach (zeigt, wie viel verloren ging) */
 .gauge > .lag { background: var(--gold-100); opacity: 0.55; transition: transform 0.45s ease-out 0.35s; }
@@ -113,7 +112,7 @@ html[data-fx='lite'] .panel { background: rgba(11, 14, 18, 0.9); }
   border: 1px solid var(--glass-edge-soft);
   border-left: 3px solid var(--c, var(--gold-400));
   border-radius: var(--r-sm);
-  background: rgba(26, 31, 38, 0.5);
+  background: rgba(36, 27, 19, 0.5);
 }
 .slot.main { border-color: var(--gold-300); border-left-color: var(--gold-200); background: linear-gradient(180deg, rgba(194, 155, 87, 0.1), rgba(0, 0, 0, 0.2)); }
 .slot.legend.beaten { opacity: 0.6; }
@@ -123,20 +122,11 @@ html[data-fx='lite'] .panel { background: rgba(11, 14, 18, 0.9); }
 .slot .meta { margin: 3px 0 8px; font-size: 0.9rem; color: var(--ink-dim); line-height: 1.4; }
 .slot .meta .warn { color: var(--danger-hi); }
 /* Kriegsaufträge (4.5B): beendete blass, erfüllte mit goldenem Rand */
-.war-order.gescheitert, .war-order.aufgegeben { opacity: 0.62; }
-.war-order.erfuellt { border-color: var(--gold-300); }
-.war-order .slot-head b { overflow-wrap: anywhere; }
 /* Warn-Schild mitten im Text (Kopfgeld, Krieg, Hegemon): kompakt statt Hinweis-Kasten, sonst überdeckt sein Rand die Nachbarzeilen */
 .slot .meta .warn, .slot-head .warn { display: inline-block; margin: 2px 0 4px; padding: 0 7px; font-size: inherit; line-height: 1.5; }
 .slot .row { margin-top: 4px; }
 
-.menu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 8px; margin-top: 10px; }
-.menu-grid .secondary { margin: 0; min-height: 46px; padding: 10px 12px; font-size: 0.97rem; }
 /* 4.9.7b: im Pausenmenü füllt ein ungerader letzter Knopf die Zeile (keine Lücke neben „Einstellungen“) */
-.pause-brand ~ .menu-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-.grid2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin-bottom: 8px; }
-.grid2 button { margin: 0; text-align: left; display: grid; gap: 1px; }
-.grid2 button small { font-weight: 500; color: var(--ink-dim); font-size: 0.74rem; }
 
 /* Hinweise */
 .note, .warn {
@@ -153,11 +143,7 @@ html[data-fx='lite'] .panel { background: rgba(11, 14, 18, 0.9); }
 .tier-desc { font-size: 0.92rem; color: var(--ink-dim); margin: 8px 0 0; }
 .ver { margin-top: 14px; font: 600 0.78rem var(--font-num); letter-spacing: 0.08em; color: var(--ink-faint); }
 
-.pip { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 4px; vertical-align: middle; border-radius: 50%; background: var(--danger); color: #fff; font: 700 0.72rem var(--font-num); }
-.pip.ok { background: var(--gold-300); color: var(--ink-on-gold); }
 .pips { letter-spacing: 2px; color: var(--gold-300); }
-.loy { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 0.8rem; margin: 6px 0; }
-.loy .gauge { --c: var(--gold-300); }
 
 /* Rangliste */
 .rank { list-style: none; counter-reset: r; padding: 0; margin: 8px 0 14px; }
@@ -169,39 +155,16 @@ html[data-fx='lite'] .panel { background: rgba(11, 14, 18, 0.9); }
 .rank li.me { background: rgba(194, 155, 87, 0.2); box-shadow: inset 3px 0 0 var(--gold-300); }
 
 /* Erfolge */
-.ach { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin-bottom: 12px; }
-.ach-i { display: grid; gap: 3px; padding: 8px 10px; border: 1px solid var(--glass-edge-soft); border-radius: var(--r-sm); background: rgba(0, 0, 0, 0.2); font-size: 0.84rem; }
-.ach-i span { color: var(--ink-dim); font-size: 0.76rem; }
-.ach-i.ok { background: rgba(194, 155, 87, 0.12); border-color: var(--gold-500); }
-.ach-i .gauge { --c: var(--gold-300); height: 0.32rem; }
 
 /* Erzähltafel */
 .story { text-align: center; padding: 8px 4px 4px; }
 .story .kicker { margin: 0; letter-spacing: 0.3em; text-transform: uppercase; font-size: 0.72rem; color: var(--gold-300); }
 .story h2 { margin: 4px 0 12px; border: 0; }
-.story .dlg-line { font-size: 1.05rem; line-height: 1.6; text-align: left; }
 
 /* Gespräch in Menüs */
-.dlg-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-.dlg-head > div:last-child { display: grid; }
-.dlg-head b { font: 400 1.25rem var(--font-serif); color: var(--gold-100); }
-.dlg-face { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--gold-300); background: var(--obsidian); color: var(--gold-200); font: 700 1.4rem var(--font-serif); box-shadow: var(--shadow-1); }
-.dlg-done { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--gold-400); border-radius: var(--r-sm); background: rgba(194, 155, 87, 0.1); }
 
 /* Ruf & Ehre */
 .slot.rep { border-left-width: 4px; }
-.repbar { display: block; position: relative; height: 8px; margin: 6px 0; border-radius: 4px; background: linear-gradient(90deg, #7a1f1a 0%, #3a4048 50%, #2f7a4f 100%); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55); }
-.repbar::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: rgba(244, 226, 184, 0.5); }
-.repbar i { position: absolute; top: -3px; width: 5px; height: 14px; margin-left: -2.5px; border-radius: 3px; background: var(--gold-100); box-shadow: 0 0 0 1.5px #0b0e12; }
-
-/* Erfassen einer Taste */
-.capture {
-  position: fixed; inset: 0; z-index: var(--z-capture);
-  display: grid; place-items: center; padding: 24px;
-  background: var(--scrim); color: var(--gold-100);
-  font: 400 1.5rem/1.4 var(--font-serif); text-align: center;
-  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
-}
 
 /* Qualitätsstufe 1 … 5 der Ausrüstung (data/balanceConfig.ts): Farben folgen den Seltenheiten, Stufe 5 in Gold */
 .tier { display: inline-block; padding: 0 0.45em; border: 1px solid var(--tier-c, var(--ink-dim)); border-radius: 3px; font: 600 0.72rem var(--font-num); letter-spacing: 0.04em; color: var(--tier-c, var(--ink-dim)); white-space: nowrap; }
@@ -216,12 +179,10 @@ html[data-fx='lite'] .panel { background: rgba(11, 14, 18, 0.9); }
 .trend { font: 700 0.8rem var(--font-num); color: var(--ink-dim); }
 .trend.down { color: var(--ok); }
 .trend.up { color: var(--gold-300); }
-.role { font: 600 0.68rem var(--font-num); letter-spacing: 0.04em; padding: 0 0.35em; border: 1px solid currentColor; border-radius: 3px; vertical-align: middle; }
+.role { font: 600 0.7rem var(--font-num); letter-spacing: 0.04em; padding: 0 0.35em; border: 1px solid currentColor; border-radius: 3px; vertical-align: middle; }
 .role.produce { color: var(--ok); }
 .role.demand { color: var(--gold-300); }
 .role.war { color: var(--danger); }
-.kontor-row.war { border-left: 3px solid var(--danger); }
-.kontor-scroll { overflow-x: auto; }
 table.kontor { border-collapse: collapse; width: 100%; font: 600 0.78rem var(--font-num); color: var(--ink-dim); }
 table.kontor th, table.kontor td { padding: 0.25em 0.5em; border-bottom: 1px solid var(--glass-edge-soft); text-align: right; white-space: nowrap; }
 table.kontor th:first-child { text-align: left; color: var(--ink); font-weight: 600; }

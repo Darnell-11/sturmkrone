@@ -450,7 +450,8 @@ export class WorldStreamer {
       if (s.target !== 2 || s.level === 2) continue;
       if (!s.job && !s.ready) { s.job = this.host.buildActive(i); s.steps = 0; this.addResident(i); }
       if (s.job) {
-        for (let guard = 0; guard < 10000; guard++) { if (this.stepJob(i, true)) break; if (!s.job) break; }
+        // weit über dem Bedarf (größte Insel 6.0: gut 6 000 Teilschritte): bräche die Schleife hier ab, bliebe die Insel für immer „im Bau“
+        for (let guard = 0; guard < 200000; guard++) { if (this.stepJob(i, true)) break; if (!s.job) break; }
       }
       if (s.ready) { this.commit(i); built++; }
     }

@@ -8,6 +8,9 @@
 import { AaaMotes } from './aaaAtmos';
 import { worldLoaderStage } from './worldLoaderArt';
 import { LORE_LINES } from '../data/worldLore';
+import { LOADING_TIPS } from '../data/loadingTips';
+import { esc } from './dom';
+import { seal, sheet } from './nautical/parts';
 
 export class WorldLoadingScreen {
   readonly el: HTMLElement;
@@ -23,6 +26,8 @@ export class WorldLoadingScreen {
   private last = performance.now();
   private loreT = 0;
   private loreI = Math.floor(Math.random() * LORE_LINES.length);
+  private readonly note: HTMLElement;
+  private tipI = Math.floor(Math.random() * LOADING_TIPS.length);
   private ending = false;
   private gone = false;
 
@@ -34,6 +39,7 @@ export class WorldLoadingScreen {
     el.setAttribute('aria-valuemax', '100');
     el.setAttribute('aria-label', `${opts.destination} wird geladen`);
     el.innerHTML = `${worldLoaderStage()}<div class="wl-fx"></div><div class="wl-vig"></div><div class="wl-veil"></div><div class="wl-bars"></div>
+      <aside class="wl-note"></aside>
       <div class="wl-ui">
         <p class="aaa-kicker"></p>
         <h2 class="wl-dest"></h2>
@@ -51,10 +57,18 @@ export class WorldLoadingScreen {
     this.status = el.querySelector('.wl-status')!;
     this.lore = el.querySelector('.wl-lore')!;
     this.lore.textContent = LORE_LINES[this.loreI];
+    this.note = el.querySelector('.wl-note')!;
+    this.showTip();
     const fx = el.querySelector<HTMLElement>('.wl-fx')!;
     this.motes = new AaaMotes(fx, { count: 34, rgb: [196, 210, 228], rise: -4, size: 1.3 });
     this.sparks = new AaaMotes(fx, { count: 20, rgb: [242, 182, 110], rise: 12, size: 1.6, band: [0.56, 0.98] });
     this.raf = requestAnimationFrame(this.tick);
+  }
+
+  /** 6.0: Ratschlag auf einem angehefteten Pergament (wechselt mit der Lore-Zeile) */
+  private showTip() {
+    const t = LOADING_TIPS[this.tipI];
+    this.note.innerHTML = sheet(`<h3>${esc(t.head)}</h3><p>${esc(t.text)}</p>${seal('anchor')}`);
   }
 
   /** Einblenden; erfüllt, sobald der Bildschirm ganz deckt (darunter darf die Ansicht wechseln) */
@@ -85,10 +99,14 @@ export class WorldLoadingScreen {
     if (this.loreT > 6.5) {
       this.loreT = 0;
       this.lore.classList.add('swap');
+      this.note.classList.add('swap');
       setTimeout(() => {
         this.loreI = (this.loreI + 1) % LORE_LINES.length;
         this.lore.textContent = LORE_LINES[this.loreI];
         this.lore.classList.remove('swap');
+        this.tipI = (this.tipI + 1) % LOADING_TIPS.length;
+        this.showTip();
+        this.note.classList.remove('swap');
       }, 820);
     }
     this.raf = requestAnimationFrame(this.tick);

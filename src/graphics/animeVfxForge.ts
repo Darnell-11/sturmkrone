@@ -85,11 +85,13 @@ function slashArcFn(): PixelFn {
     const edge = sstep(0.6, 0.9, v) * (1 - sstep(0.955, 1, v));
     const core = Math.exp(-(((v - 0.91) / 0.022) ** 2));
     const body = v ** 1.05 * (1 - sstep(0.96, 1, v));
-    const fray = sstep(0, 0.45, u + (st - 0.5) * 0.6);
-    const tip = 1 - sstep(0.9, 1, u);
-    const streak = 0.3 + 0.7 * sstep(0.35, 0.7, st);
-    o[1] = (body * streak * 0.85 + edge * 0.75 + core) * fray * tip;
-    o[0] = 0.4 + 0.6 * Math.max(edge * 0.75, core) + 0.12 * st * body;
+    // 6.0: gerissener Schweif und feine Schnittlinien entlang der Bahn; der Körper bleibt durchscheinend (Klassenfarbe), nur die Schneide gleißt
+    const fray = sstep(0, 0.5, u + (st - 0.5) * 0.95);
+    const tip = 1 - sstep(0.93, 1, u);
+    const streak = sstep(0.4, 0.68, st);
+    const fine = 0.5 + 0.5 * Math.sin(v * 92 + st * 7);
+    o[1] = (body * (0.1 + 0.42 * streak * (0.45 + 0.55 * fine)) + edge * 0.5 + core) * fray * tip;
+    o[0] = 0.34 + 0.66 * Math.max(edge * 0.4, core) + 0.12 * st * body;
   };
 }
 
@@ -241,6 +243,148 @@ export const VFX_TEX_WRAP: Readonly<Record<VfxTexKey, [boolean, boolean]>> = {
   slashArc: [false, false], flameBrush: [true, true], lightningJagged: [false, true], waterFoam: [true, true], runeCrack: [false, false], emberSpark: [false, false],
 };
 
+/** Karten der Grundformen: die sechs Texturen, dazu `stone` für festes Gestein (Flammen-Pinselstriche auf Fels lasen sich als bemalte Pappe) */
+export type VfxMapKey = VfxTexKey | 'stone' | 'puff';
+/**
+ * Bruchstein, kachelbar: kantige Bruchfelder (Zellen mit eigener Neigung, zwei Größen), dazwischen Fugen mit wechselnder Tiefe, darüber Körnung;
+ * Licht von oben links. Werte linear (keine Farbraum-Wandlung), Mittel rund 0,55, damit die Eckpunktfarben gelten.
+ */
+export function stonePixels(size = VFX_TEX_SIZE): Uint8Array { const data = new Uint8Array(size * size * 4); for (const _ of stoneSteps(data, size)); return data; }
+/** dieselben Pixel in Teilschritten (eine Zeile je Schritt): am Stück kostet der Stein gut 100 ms */
+function* stoneSteps(data: Uint8Array, size: number): Generator<void> {
+  const A = lattice(211), B = lattice(223), C = lattice(227), h = new Float32Array(size * size), tone = new Float32Array(size * size);
+  /** Zellen im Raster n × n: [Höhe der geneigten Bruchfläche, Abstand zur Fuge, Ton] */
+  const cells = (u: number, v: number, n: number, L: Float32Array, o: number, out: Float32Array) => {
+    const X = u * n, Y = v * n, ix = Math.floor(X), iy = Math.floor(Y);
+    let d1 = 9, d2 = 9, bx = 0, by = 0, dx1 = 0, dy1 = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const cx = (((ix + i) % n) + n) % n, cy = (((iy + j) % n) + n) % n, q = ((cy + o) % LAT) * LAT + cx;
+      const px = ix + i + 0.12 + 0.76 * L[q], py = iy + j + 0.12 + 0.76 * L[q + 20], dx = X - px, dy = Y - py, d = Math.sqrt(dx * dx + dy * dy);
+      if (d < d1) { d2 = d1; d1 = d; bx = cx; by = cy; dx1 = dx; dy1 = dy; } else if (d < d2) d2 = d;
+    }
+    const q = ((by + o) % LAT) * LAT + bx;
+    out[0] = (L[q + 30] - 0.5) * dx1 * 1.5 + (L[q + 40] - 0.5) * dy1 * 1.5 + (L[q + 10] - 0.5) * 0.35; out[1] = d2 - d1; out[2] = L[q + 50] - 0.5;
+  };
+  const g = new Float32Array(3), k = new Float32Array(3);
+  for (let y = 0; y < size; y++, yield) for (let x = 0; x < size; x++) {
+    const u = (x + 0.5) / size, v = (y + 0.5) / size, wx = fbm(B, u, v, 6, 6, 4) - 0.5, wy = fbm(C, u, v, 6, 6, 4) - 0.5, i = y * size + x;
+    cells(u + wx * 0.09, v + wy * 0.09, 4, A, 3, g); cells(u + wx * 0.05, v + wy * 0.05, 11, C, 17, k);
+    const open = sstep(0.35, 0.7, fbm(A, u, v, 4, 4, 2)), open2 = sstep(0.45, 0.75, fbm(B, u, v, 7, 7, 2));
+    h[i] = 0.62 * g[0] + 0.26 * k[0] + 0.3 * fbm(A, u, v, 8, 8, 4) + 0.12 * vn(B, u * 60, v * 60, 60, 60) - (0.05 + 0.16 * open) * (1 - sstep(0, 0.07, g[1])) - 0.1 * open2 * (1 - sstep(0, 0.12, k[1]));
+    tone[i] = 0.1 * g[2] + 0.08 * k[2] + 0.22 * (fbm(C, u, v, 8, 8, 4) - 0.5);
+  }
+  const at = (x: number, y: number) => h[((y + size) % size) * size + ((x + size) % size)];
+  for (let y = 0; y < size; y++, yield) for (let x = 0; x < size; x++) {
+    const c = at(x, y), relief = (c - at(x + 1, y + 1)) * 2.1 + (c - at(x + 3, y + 3)) * 0.9 + (c - at(x + 7, y + 7)) * 0.35, i = y * size + x;
+    const l = Math.pow(sat(0.7 + tone[i] + (c - 0.2) * 0.3 + Math.max(-0.42, Math.min(0.3, relief))), 1.5), o = i * 4;
+    data[o] = Math.round(l * 255); data[o + 1] = Math.round(l * 0.975 * 255); data[o + 2] = Math.round(l * 0.94 * 255); data[o + 3] = 255;
+  }
+}
+let STONE: DataTexture | null = null;
+export function stoneTexture(): DataTexture {
+  if (STONE) return STONE;
+  // ebenes Steingrau, bis `bakeStone` nach dem Hauptmenü die Bruchfelder einträgt (die Startzeit zahlt nichts)
+  const px = new Uint8Array(VFX_TEX_SIZE * VFX_TEX_SIZE * 4); for (let i = 0; i < px.length; i += 4) { px[i] = 146; px[i + 1] = 142; px[i + 2] = 137; px[i + 3] = 255; }
+  const t = new DataTexture(px, VFX_TEX_SIZE, VFX_TEX_SIZE, RGBAFormat, UnsignedByteType);
+  t.wrapS = t.wrapT = RepeatWrapping; t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.name = 'vfx-stone'; t.needsUpdate = true;
+  return (STONE = markShared(t));
+}
+
+/**
+ * Staubballen für Rauch, Nebel und Staub der Forge (6.0): weich verschmolzene Kuppen, darin Schwaden mit helleren Graten, der Rand franst über Rauschen aus. Ohne
+ * gerichtetes Licht, denn jeder Ballen liegt gedreht im Bild. Vorher die „Glut“ des Funken-Atlas: ein runder, glatter Tupfer.
+ */
+export function puffPixels(size = VFX_TEX_SIZE): Uint8Array { const data = new Uint8Array(size * size * 4); for (const _ of puffSteps(data, size)); return data; }
+function* puffSteps(data: Uint8Array, size: number): Generator<void> {
+  const A = lattice(307), B = lattice(311), C = lattice(313), n = 22, L = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const a = i * 2.39996 + A[i * 5], r = 0.6 * Math.sqrt((i + 0.3) / n); L[i * 3] = Math.cos(a) * r; L[i * 3 + 1] = Math.sin(a) * r * 0.86; L[i * 3 + 2] = (0.44 - 0.3 * r) * (0.6 + 0.8 * A[i * 7]); }
+  for (let y = 0; y < size; y++, yield) for (let x = 0; x < size; x++) {
+    const u = (x + 0.5) / size, v = (y + 0.5) / size, wx = fbm(A, u, v, 5, 5, 4) - 0.5, wy = fbm(B, u, v, 5, 5, 4) - 0.5, w2 = fbm(C, u, v, 13, 13, 3) - 0.5;
+    const X = u * 2 - 1 + wx * 0.75 + w2 * 0.16, Y = v * 2 - 1 + wy * 0.75 - w2 * 0.16;
+    // Kuppen weich vereinigt (p-Norm): Wölbung ohne harte Fugen
+    let s = 0;
+    for (let i = 0; i < n; i++) { const dx = X - L[i * 3], dy = Y - L[i * 3 + 1], R = L[i * 3 + 2], q = 1 - (dx * dx + dy * dy) / (R * R); if (q > 0) { const h = q * R; s += h * h * h; } }
+    const h = Math.cbrt(s), r = Math.hypot(u * 2 - 1, v * 2 - 1);
+    // Schwaden: gefaltetes Rauschen, vom selben Wirbel verzogen
+    const f1 = 1 - Math.abs(2 * fbm(B, u + wx * 0.2, v + wy * 0.2, 9, 9, 4) - 1), f2 = fbm(A, u + wy * 0.12, v - wx * 0.12, 20, 20, 3), fine = 0.65 * f1 + 0.35 * f2;
+    const a = sstep(0.0, 0.34, h + (fine - 0.66) * 0.42) * sstep(0, 0.08, h) * (1 - sstep(0.55, 0.98, r + (0.6 - fine) * 0.5)) * (1 - sstep(0.86, 0.98, r)), o = (y * size + x) * 4;
+    const l = Math.round(255 * sat(0.68 + 0.42 * h + (fine - 0.66) * 0.6 + (w2 + wx) * 0.12));
+    data[o] = data[o + 1] = data[o + 2] = l; data[o + 3] = Math.round(255 * sat(a));
+  }
+}
+let PUFF: DataTexture | null = null;
+export function puffTexture(): DataTexture {
+  if (PUFF) return PUFF;
+  // weicher Ballen, bis `bakeStone` nach dem Hauptmenü die Kuppen einträgt
+  const S = VFX_TEX_SIZE, px = new Uint8Array(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const u = (x + 0.5) / S * 2 - 1, v = (y + 0.5) / S * 2 - 1, q = Math.max(0, 1 - u * u - v * v), o = (y * S + x) * 4; px[o] = px[o + 1] = px[o + 2] = 225; px[o + 3] = Math.round(255 * q * q); }
+  const t = new DataTexture(px, S, S, RGBAFormat, UnsignedByteType);
+  t.wrapS = t.wrapT = ClampToEdgeWrapping; t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.name = 'vfx-puff'; t.needsUpdate = true;
+  return (PUFF = markShared(t));
+}
+/** Maße des Nachbild-Vierecks in Metern (Figur 1,75 m, seitlich Platz für die Schleier) */
+export const GHOST_W = 1.5, GHOST_H = 1.9;
+/** Ausfallschritt aus Kapseln [x0, y0, x1, y1, Radius] in Metern, Füße bei y = 0 */
+const GHOST_POSE = [
+  [0.12, 1.6, 0.13, 1.64, 0.1], [0.07, 1.4, -0.02, 1, 0.15], [0.1, 1.38, 0.34, 1.24, 0.05], [0.34, 1.24, 0.5, 1.36, 0.045], [0.02, 1.38, -0.24, 1.16, 0.05], [-0.24, 1.16, -0.4, 0.98, 0.045],
+  [0.02, 0.94, 0.27, 0.56, 0.08], [0.27, 0.56, 0.22, 0.1, 0.06], [-0.04, 0.94, -0.24, 0.5, 0.08], [-0.24, 0.5, -0.5, 0.14, 0.055],
+] as const;
+
+/**
+ * Nachbild einer Figur im Ausfallschritt (6.0): waagrecht zerrissene Windschleier in der Gestalt, die zu beiden Seiten ausfransen, der Umriss glimmt nur stellenweise (RGBA, Zeilen von
+ * unten nach oben, nur Alpha trägt das Bild). Eine gefüllte weiße Gestalt las sich als Piktogramm.
+ */
+export function ghostPixels(h = VFX_TEX_SIZE): Uint8Array { const data = new Uint8Array(h * h * 2); for (const _ of ghostSteps(data, h)); return data; }
+function* ghostSteps(out: Uint8Array, h: number): Generator<void> {
+  const w = h / 2, d = new Float32Array(w), ss = sstep;
+  const hash = (x: number, y: number) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+  const noise = (x: number, y: number) => { const X = Math.floor(x), Y = Math.floor(y), u = ss(0, 1, x - X), v = ss(0, 1, y - Y); return (hash(X, Y) * (1 - u) + hash(X + 1, Y) * u) * (1 - v) + (hash(X, Y + 1) * (1 - u) + hash(X + 1, Y + 1) * u) * v; };
+  const sm = new Float32Array(w), px = GHOST_W / w;
+  for (let j = 0; j < h; j++, yield) {
+    // der Umriss flattert waagrecht, damit keine glatten Röhren stehen bleiben
+    const y = ((j + 0.5) / h) * GHOST_H, flutter = (noise(3, y * 15) - 0.5) * 0.11 + (noise(9, y * 44) - 0.5) * 0.05 - GHOST_W / 2;
+    for (let i = 0; i < w; i++) {
+      const x = (i + 0.5) * px + flutter;
+      let m = 9;
+      for (const [ax, ay, bx, by, r] of GHOST_POSE) { const ex = bx - ax, ey = by - ay, t = sat(((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey)), qx = x - ax - ex * t, qy = y - ay - ey * t; m = Math.min(m, Math.sqrt(qx * qx + qy * qy) - r); }
+      d[i] = m;
+    }
+    // Schleier: Deckung der Gestalt, die nach beiden Seiten abklingt
+    let r = 0; for (let i = 0; i < w; i++) sm[i] = r = Math.max(r - px * 2.1, ss(0.03, -0.05, d[i]));
+    r = 0; for (let i = w - 1; i >= 0; i--) { r = Math.max(r - px * 2.1, ss(0.03, -0.05, d[i])); if (r > sm[i]) sm[i] = r; }
+    const row = ss(0, 0.04, j / h) * ss(0, 0.03, 1 - j / h);
+    for (let i = 0; i < w; i++) {
+      const m = d[i], u = i / w, s = 0.62 * noise(u * 3 + 11, y * 22) + 0.38 * noise(u * 7 + 5, y * 55), tear = ss(0.4, 0.8, s);
+      const rim = Math.exp(-((m / 0.035) ** 2)) * ss(0.35, 0.75, noise(u * 6 + 31, y * 9)), body = ss(0.03, -0.09, m), o = (j * w + i) * 4;
+      out[o] = out[o + 1] = out[o + 2] = 255;
+      out[o + 3] = Math.round(255 * sat(row * ss(0, 0.12, u) * ss(0, 0.12, 1 - u) * (0.26 * rim + body * (0.07 + 0.42 * tear) + (1 - body) * sm[i] * sm[i] * tear * 0.5)));
+    }
+  }
+}
+let GHOST: DataTexture | null = null;
+/** Bild der Nachbilder (`combat/actionFx.ts`); leer, bis `bakeStone` es nach dem Hauptmenü rechnet */
+export function ghostTexture(): DataTexture {
+  if (GHOST) return GHOST;
+  const t = new DataTexture(new Uint8Array(VFX_TEX_SIZE * VFX_TEX_SIZE * 2), VFX_TEX_SIZE / 2, VFX_TEX_SIZE, RGBAFormat, UnsignedByteType);
+  t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.name = 'vfx-ghost'; t.needsUpdate = true;
+  return (GHOST = markShared(t));
+}
+let baking: Promise<void> | null = null;
+/** Bruchfelder der Stein-Textur, Schwaden der Staubballen und das Nachbild in Scheiben von wenigen Millisekunden rechnen und je einmal hochladen (ruft das Laden der Effekt-Netze auf) */
+export function bakeStone(slice = 4): Promise<void> {
+  return (baking ??= (async () => {
+    for (const [t, steps] of [[stoneTexture(), stoneSteps], [puffTexture(), puffSteps], [ghostTexture(), ghostSteps]] as const) {
+      const px = t.image.data as Uint8Array, next = new Uint8Array(px.length), it = steps(next, VFX_TEX_SIZE);
+      for (let done = false; !done;) {
+        const end = performance.now() + slice;
+        while (!(done = !!it.next().done) && performance.now() < end);
+        if (!done) await new Promise((r) => setTimeout(r, 0));
+      }
+      px.set(next); t.needsUpdate = true;
+    }
+  })());
+}
+
 let TEXTURES: Record<VfxTexKey, DataTexture> | null = null;
 /** Zeit für das Erzeugen der sechs Texturen (ms, Startzeit-Prüfung) */
 export let vfxTextureMs = 0;
@@ -292,11 +436,11 @@ function scrollTexture(key: VfxTexKey, speed: number): Texture {
 }
 
 /** Material einer Effekt-Schicht (geteilt, im Cache): Textur, Mischung, UV-Lauf (je s entlang v), Stufe der Deckkraft (nur `ink`) */
-export function vfxMaterial(key: VfxTexKey, blend: VfxBlend, scroll = 0, level = 0): MeshBasicMaterial {
+export function vfxMaterial(key: VfxMapKey, blend: VfxBlend, scroll = 0, level = 0): MeshBasicMaterial {
   const id = `${key}|${blend}|${scroll}|${level}`;
   let m = MATS.get(id);
   if (!m) {
-    const map = scroll !== 0 ? scrollTexture(key, scroll) : vfxTextures()[key];
+    const map = key === 'stone' ? stoneTexture() : key === 'puff' ? puffTexture() : scroll !== 0 ? scrollTexture(key, scroll) : vfxTextures()[key];
     m = new MeshBasicMaterial({
       map, vertexColors: true, side: DoubleSide, fog: false,
       transparent: blend !== 'solid', depthWrite: blend === 'solid',
@@ -331,14 +475,17 @@ export interface VfxSurface {
   isLand(x: number, z: number): boolean;
   groundY(x: number, z: number, y: number): number;
   waterY(x: number, z: number): number;
+  /** Farbe des aufgewirbelten Bodens im Licht der Tageszeit; false = unbekannt (es gilt die Farbe des Aufrufers) */
+  dust?(x: number, z: number, out: Color): boolean;
 }
 
-const WHITE = new Color(1, 1, 1);
+const WHITE = new Color(1, 1, 1), DUSTY = new Color();
 const FOAM = new Color(0.92, 0.97, 1);
 const DUST = new Color(0.62, 0.55, 0.45);
 const ROCK = new Color(0.55, 0.5, 0.46);
 const SPLINTER = new Color(0.5, 0.36, 0.22);
 const C1 = new Color();
+const VIVID = new Color();
 const C2 = new Color();
 const rnd = Math.random;
 /** Zwischenspeicher der Fraktal-Blitze (Hauptader bis 64 Abschnitte, Äste bis 16) – kein Speicher je Aufruf */
@@ -429,6 +576,12 @@ export class AnimeVfxForge {
     return out.setRGB(0.02 + c.r * 0.07, 0.015 + c.g * 0.045, 0.03 + c.b * 0.09);
   }
 
+  /** satte Fassung einer Farbe (Farbton bleibt, Pastell wird kräftig) – eigener Arbeitsspeicher, gilt bis zum nächsten Aufruf */
+  private vivid(c: Color): Color {
+    const m = Math.max(c.r, c.g, c.b, 1e-3);
+    return VIVID.setRGB((c.r / m) ** 3, (c.g / m) ** 3, (c.b / m) ** 3).multiplyScalar(m);
+  }
+
   private n(k: number): number { return Math.max(1, Math.round(k * this.detail)); }
 
   // ---------- Schicht 1 + 2 + 3: Klingen- und Faustbögen ----------
@@ -445,7 +598,8 @@ export class AnimeVfxForge {
     // 1 – Tusche-Mantel
     b.reset().at(x, y, z).rot(yaw, pitch, roll).vel(vx, vy, vz).spin(sp).size(r * 0.75, 1, r * 0.75, r * 1.2, 1, r * 1.2).span(life * 1.35, delay).col(ink, 1).fade(0.02, 0.55);
     fx.emit('sickleInk');
-    // 2 – Energiekern und weiße Schneide
+    // 2 – Energiekern in der satten Klassenfarbe (Pastelltöne wären additiv nur weiß) und gleißende Schneide
+    core = this.vivid(core);
     b.reset().at(x, y, z).rot(yaw, pitch, roll).vel(vx, vy, vz).spin(sp).size(r * 0.62, 1, r * 0.62, r, 1, r).span(life, delay).col(core, 2.5 * k).fade(0.01, 0.55);
     fx.emit('sickle');
     b.reset().at(x, y, z).rot(yaw, pitch, roll).vel(vx, vy, vz).spin(sp).size(r * 0.6, 1, r * 0.6, r * 0.96, 1, r * 0.96).span(life * 0.7, delay).col(WHITE, 1.5 * k).fade(0.01, 0.6);
@@ -624,13 +778,16 @@ export class AnimeVfxForge {
           fx.emit('drop');
           break;
         case 'rock': case 'splinter': {
-          const r = sz * (0.6 + rnd() * 0.9);
+          // viele kleine, wenige große Brocken
+          const q = rnd(), r = sz * (0.4 + q * q * 1.0);
           b.reset().at(px, py, pz).vel(vx * s, Math.abs(vy) * s * 0.6 + up, vz * s).rot(rnd() * 6, rnd() * 6, rnd() * 6).spin(rnd() * 10, rnd() * 10).size(kind === 'splinter' ? r * 0.35 : r, kind === 'splinter' ? r * 1.6 : r, kind === 'splinter' ? r * 0.3 : r).span(o.life ?? 1.1 + rnd() * 0.6, delay).col(kind === 'splinter' ? SPLINTER : color, 1).fade(0.01, 0.2);
           b.grav = o.grav ?? 20;
           fx.emit('rock');
           break;
         }
         case 'smoke': case 'mist': case 'dust':
+          // Staub trägt die Farbe des Bodens (Sand, Wiese, Pflaster), Rauch und Nebel die des Aufrufers
+          if (kind === 'dust' && i === 0 && this.surface?.dust?.(px, pz, DUSTY)) color = DUSTY;
           b.reset().at(px, py, pz).vel(vx * s * 0.5, Math.abs(vy) * s * 0.3 + up, vz * s * 0.5).rot(0, 0, rnd() * 6).spin(0, 0, (rnd() - 0.5) * 1.5).size(sz * 0.5, sz * 0.5, 1, sz * 1.6, sz * 1.6, 1).span(o.life ?? 1 + rnd() * 0.6, delay).col(color, 1).fade(0.08, 0.6);
           b.grav = o.grav ?? -0.4; b.drag = 1.4;
           fx.emit('smoke');
@@ -645,12 +802,18 @@ export class AnimeVfxForge {
   /** Aufsteigende Energie-Spirale (Launcher, Wirbel): gewundene Bänder mit dunklem Rauchband dahinter, Glut steigt mit */
   spiral(x: number, y: number, z: number, radius: number, height: number, core: Color, life: number, n = 3, spin = 7) {
     const fx = this.fx, b = fx.brush;
-    const ink = this.inkOf(core, C1);
+    const ink = this.inkOf(core, C1), tiers = Math.min(4, Math.max(1, Math.round(height / (radius * 3.2))));
+    C2.copy(core).lerp(WHITE, 0.4);
     b.reset().at(x, y, z).rot(rnd() * 6).spin(spin * 0.8).size(radius * 0.9, height * 0.3, radius * 0.9, radius * 1.35, height * 1.05, radius * 1.35).span(life * 1.2).col(ink, 1).fade(0.05, 0.5);
     fx.emit('ribbonInk');
     for (let i = 0; i < n; i++) {
-      b.reset().at(x, y, z).rot((i / n) * Math.PI * 2 + rnd() * 0.3).spin(spin).size(radius * 0.6, height * 0.2, radius * 0.6, radius * 1.15, height, radius * 1.15).span(life).col(i % 2 ? WHITE : core, i % 2 ? 1.5 : 2.4).fade(0.03, 0.55);
-      fx.emit('ribbon');
+      // hohe Wirbel aus gestapelten Zungen: ein einzelnes Band wäre meterbreit und kreuzte sich mit seiner Rückseite zu einem Drahtkorb
+      const a0 = (i / n) * Math.PI * 2 + rnd() * 0.3, hs = height / tiers;
+      for (let j = 0; j < tiers; j++) {
+        const w = radius * (1 + 0.16 * rnd()) * (0.92 + (0.24 * j) / tiers), up = j / tiers;
+        b.reset().at(x, y + up * height * 0.94, z).rot(a0 + j * 2.1).spin(spin * (1 + 0.25 * up)).size(w * 0.6, hs * 0.3, w * 0.6, w * 1.12, hs * 1.3, w * 1.12).span(life * (0.8 + 0.2 * rnd()), up * life * 0.22).col(i % 2 ? C2 : core, i % 2 ? 0.75 : 1.25).fade(0.05, 0.6);
+        fx.emit('ribbon');
+      }
     }
     this.burst('ember', x, y + height * 0.3, z, 5, 1.5, core, bu(height * 1.6, 0.22, undefined, radius * 1.4));
     this.stats.spirals++;
@@ -696,7 +859,8 @@ export class AnimeVfxForge {
       const ax = x + rx * O[i], ay = y + O[i + 1], az = z + rz * O[i];
       const bx = x + rx * O[i + 2], by = y + O[i + 3], bz = z + rz * O[i + 2];
       const n = this.fractal(BPT, ax, ay, az, bx, by, bz, 2, 0.16);
-      this.segments(BPT, n, core, ink, 0.07, life, 0.6, 2.4);
+      // feine Risse in der Luft: breiter und heller liefen sie zu einem weißen Männchen zusammen
+      this.segments(BPT, n, core, ink, 0.034, life, 0.6, 1.5);
     }
     this.burst('spark', x, y + 1, z, 6, 6, core, bu(1.5, undefined, undefined, 0.8));
     this.stats.silhouettes++;

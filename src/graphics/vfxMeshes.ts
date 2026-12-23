@@ -12,6 +12,9 @@
 // Phase: die fließenden Texturen laufen so vom Kern zum Schweif bzw. von Stufe zu Stufe.
 import { BufferAttribute, BufferGeometry, type Material, type Mesh } from 'three';
 import { markShared } from '../render/dispose';
+import { boxUv, slabRow } from '../vfx/brokenRock';
+import { bakeStone } from './animeVfxForge';
+import { bakeCrystal } from '../world/fajiCrystal';
 
 /**
  * Die Blender-Dateien (ohne Endung). 4.93B-1: `vfx_sabre_flurry_arcs` (sieben verschränkte Korsaren-Schnittbögen + Druckwellen-Kern,
@@ -121,6 +124,7 @@ export const vfxMeshesReady = (): boolean => CORE_PARTS.every((p) => GEOS.has(p)
  * vierter Kanal schaltete ein anderes Programm), Normalen und alles Übrige weglassen.
  */
 export function bakeVfxGeometry(src: BufferGeometry, kind: HeatKind): BufferGeometry {
+  if (kind === 'rock' && src.index) return bakeVfxGeometry(src.toNonIndexed(), kind);
   const pos = src.getAttribute('position'), col = src.getAttribute('color'), uv = src.getAttribute('uv');
   const n = pos.count;
   const g = new BufferGeometry();
@@ -133,8 +137,27 @@ export function bakeVfxGeometry(src: BufferGeometry, kind: HeatKind): BufferGeom
   g.setAttribute('color', new BufferAttribute(bakeHeat(raw, 3, n, kind), 3));
   const t = new Float32Array(n * 2);
   if (uv) for (let i = 0; i < n; i++) { t[i * 2] = uv.getX(i); t[i * 2 + 1] = uv.getY(i); }
+  if (kind === 'rock') {
+    // Gestein trägt die Stein-Textur als Kasten-Abwicklung je Bruchfläche (Lage der Fläche aus dem Dreieck selbst)
+    const N = new Float32Array(n * 3);
+    for (let i = 0; i + 2 < n; i += 3) {
+      const a = i * 3, ux = p[a + 3] - p[a], uy = p[a + 4] - p[a + 1], uz = p[a + 5] - p[a + 2], vx = p[a + 6] - p[a], vy = p[a + 7] - p[a + 1], vz = p[a + 8] - p[a + 2];
+      for (let k = 0; k < 9; k += 3) { N[a + k] = uy * vz - uz * vy; N[a + k + 1] = uz * vx - ux * vz; N[a + k + 2] = ux * vy - uy * vx; }
+    }
+    t.set(boxUv(p, N, 1, 1, 1, ROCK_REPEAT));
+  }
   g.setAttribute('uv', new BufferAttribute(t, 2));
   if (src.index) g.setIndex(Array.from(src.index.array as ArrayLike<number>));
+  g.computeBoundingSphere();
+  return markShared(g);
+}
+
+/** Wiederholungen der Stein-Textur über einen Brocken (Durchmesser 1) */
+const ROCK_REPEAT = 1.6;
+/** Aufgebrochener Boden der Spalte: Schollen aus Bruchstein statt der glatten Keile der Datei (gleiche Maße, gleiche Grundform im Pool) */
+function slabGeometry(): BufferGeometry {
+  const r = slabRow(1213), g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(r.pos, 3)); g.setAttribute('color', new BufferAttribute(r.color, 3)); g.setAttribute('uv', new BufferAttribute(r.uv, 2));
   g.computeBoundingSphere();
   return markShared(g);
 }
@@ -143,7 +166,7 @@ export function bakeVfxGeometry(src: BufferGeometry, kind: HeatKind): BufferGeom
 export function adoptVfxMesh(name: string, geo: BufferGeometry): VfxMeshPart | null {
   const part = VFX_MESH_NODES[name.replace(/\.\d+$/, '')];
   if (!part) return null;
-  const baked = bakeVfxGeometry(geo, heatKindOf(part));
+  const baked = part === 'fissureRock' ? slabGeometry() : bakeVfxGeometry(geo, heatKindOf(part));
   GEOS.set(part, baked);
   vfxMeshStats.tris[part] = (baked.index ? baked.index.count : baked.getAttribute('position').count) / 3;
   return part;
@@ -182,6 +205,7 @@ async function loadVfxFile(file: VfxMeshFile): Promise<VfxMeshPart[]> {
 export function loadVfxMeshes(): Promise<void> {
   if (loading) return loading;
   loading = (async () => {
+    void bakeStone().then(() => bakeCrystal());
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
     const { assetPool, geometryBytes } = await import('../core/assetStreamingPool');
     await Promise.all(CORE_VFX_FILES.map((file) => assetPool.get(`vfx:${file}`, () => loadVfxFile(file), {

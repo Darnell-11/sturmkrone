@@ -1,61 +1,10 @@
-// Etappe 5.0b · Bildbausteine des Nautik-Designs (rein, ohne DOM): Schiffs-Silhouetten je Klasse, Posten-Wappen, Kompassrose,
+// Etappe 5.0b · Bildbausteine des Nautik-Designs (rein, ohne DOM): Posten-Wappen, Kompassrose,
 // Messing-Ecken und Status-Siegel als Inline-SVG-Text. Kein WebGL, keine Bilddateien: alles skaliert mit der Schrift und färbt sich über
 // `currentColor` bzw. CSS-Variablen (`ui/css/crew.css`). Gebraucht von Hafenmeister, Kartentisch, Taverne, Enter-Übersicht und HUD.
 
 import type { OfficerRole } from '../crew/crewTypes';
 
 const f1 = (v: number) => (Math.round(v * 10) / 10).toString();
-
-/** Masten je Klasse (Schaluppe … Leviathan) */
-export const SHIP_MASTS: readonly number[] = [1, 2, 2, 3, 3, 3, 4];
-/** Stückpforten je Seite in der Silhouette */
-export const SHIP_PORTS: readonly number[] = [2, 3, 4, 5, 6, 7, 8];
-/** Rumpflänge der Silhouette (Einheiten im 160 × 90-Feld) */
-export const SHIP_LEN: readonly number[] = [70, 82, 94, 106, 118, 130, 146];
-
-/**
- * Seitenansicht eines Schiffs der Klasse `cls` (0 … 6): Rumpf mit Deckssprung und Achterkastell, Stückpforten, Masten mit Rahsegeln, Wimpel.
- * `ports` = sichtbare Pforten (z. B. Kanonen-Stufe), Standard = alle der Klasse. Feld 160 × 90, Wasserlinie bei y = 74.
- */
-export function shipSilhouette(cls: number, opts: { ports?: number; cls?: string; title?: string } = {}): string {
-  const c = Math.max(0, Math.min(6, Math.round(cls)));
-  const L = SHIP_LEN[c];
-  const x0 = 80 - L / 2, x1 = 80 + L / 2;
-  const deck = 60 - c * 0.9;
-  const castle = 5 + c * 0.6;
-  const hull = `M${f1(x0)} ${f1(deck - castle)} L${f1(x0 + L * 0.22)} ${f1(deck - castle)} L${f1(x0 + L * 0.25)} ${f1(deck)} L${f1(x1 - L * 0.14)} ${f1(deck)} `
-    + `L${f1(x1 + 2)} ${f1(deck - 4)} Q${f1(x1 - 3)} 70 ${f1(x1 - L * 0.2)} 75 L${f1(x0 + L * 0.1)} 75 Q${f1(x0 + 1)} 70 ${f1(x0)} ${f1(deck - castle)}Z`;
-  const nP = Math.max(0, Math.min(SHIP_PORTS[c], opts.ports ?? SHIP_PORTS[c]));
-  const portSpan = L * 0.56, px0 = x0 + L * 0.26;
-  let ports = '';
-  for (let i = 0; i < nP; i++) {
-    const x = px0 + (SHIP_PORTS[c] > 1 ? (portSpan * i) / (SHIP_PORTS[c] - 1) : portSpan / 2);
-    ports += `<rect x="${f1(x - 1.6)}" y="${f1(deck + 4.5)}" width="3.2" height="2.6" rx="0.4"/>`;
-  }
-  const masts = SHIP_MASTS[c];
-  const mx0 = x0 + L * 0.3, mx1 = x1 - L * 0.24;
-  let rig = '';
-  for (let m = 0; m < masts; m++) {
-    const x = masts === 1 ? (mx0 + mx1) / 2 : mx0 + ((mx1 - mx0) * m) / (masts - 1);
-    const main = masts === 1 || m === Math.floor((masts - 1) / 2) + (masts === 4 ? 1 : 0);
-    const h = (main ? 50 : 42) + c * 1.6;
-    const top = deck - h;
-    rig += `<line class="mast" x1="${f1(x)}" y1="${f1(deck)}" x2="${f1(x)}" y2="${f1(top)}"/>`;
-    const w = 13 + c * 1.4 - (m === masts - 1 && masts > 1 ? 2 : 0);
-    const tiers = c >= 3 ? 3 : 2;
-    for (let k = 0; k < tiers; k++) {
-      const yb = deck - 5 - k * (h - 8) / tiers, yt = yb - (h - 12) / tiers + 1.5;
-      const wb = w * (1 - k * 0.18), wt = wb * 0.82;
-      rig += `<path class="sail" d="M${f1(x - wt / 2)} ${f1(yt)} L${f1(x + wt / 2)} ${f1(yt)} Q${f1(x + wb / 2 + 1.2)} ${f1((yt + yb) / 2)} ${f1(x + wb / 2)} ${f1(yb)} L${f1(x - wb / 2)} ${f1(yb)} Q${f1(x - wb / 2 + 1.2)} ${f1((yt + yb) / 2)} ${f1(x - wt / 2)} ${f1(yt)}Z"/>`;
-    }
-    if (main) rig += `<path class="pennant" d="M${f1(x)} ${f1(top)} L${f1(x + 9)} ${f1(top + 1.6)} L${f1(x)} ${f1(top + 3.2)}Z"/>`;
-  }
-  // Bugspriet und Klüver (nur als Linie, keine Vorsegel)
-  const sprit = `<line class="mast" x1="${f1(x1 - 2)}" y1="${f1(deck - 3)}" x2="${f1(x1 + 12 + c)}" y2="${f1(deck - 10 - c * 0.6)}"/>`;
-  const title = opts.title ? `<title>${opts.title.replace(/[<&>]/g, '')}</title>` : '';
-  return `<svg class="nx-ship${opts.cls ? ` ${opts.cls}` : ''} c${c}" viewBox="0 0 170 90" role="img" aria-hidden="${opts.title ? 'false' : 'true'}">${title}`
-    + `<path class="wake" d="M4 78 Q40 74 80 78 T160 77"/>${rig}${sprit}<path class="hull" d="${hull}"/><g class="ports">${ports}</g></svg>`;
-}
 
 /** Wappen der Posten (24 × 24): gekreuzte Kanonen · Kompassrose · Zimmermannsaxt · Enterklinge · Kelch */
 export const CREST_PATHS: Record<OfficerRole, string> = {

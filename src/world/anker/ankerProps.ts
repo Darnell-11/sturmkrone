@@ -13,7 +13,7 @@ import { clusterLod } from './meshLod';
 import { addAnkerFloor, ankerFine, ankerFloorAt, fineGround, fineMask, sinkAnkerGround, sinkPatioRim, stairHeight, stairKeep } from './ankerField';
 import { ankerGreenAt, GROVE, groundTintAt, groveK } from './ankerTerrain';
 import { seededOf, type Batch, type RGB, type V3 } from './ankerGeo';
-import { patioWallSteps, xform, type BastionFrame } from './ankerFort';
+import { patioWallSteps, wallTopNear, xform, type BastionFrame } from './ankerFort';
 import { DOOR, modelLots } from './ankerCity';
 import type { PropPlace } from './ankerHeroes';
 import type { AnkerLayout, AnkerSink } from './ankerTown';
@@ -1687,8 +1687,11 @@ export function* floraSteps(veg: Scatter, c: PropsCtx): Generator<void, void> {
     for (let u = 3 + r() * 4; u < L - 2; u += 7 + r() * 6) {
       const x = a[0] + ux * u + nx * 1.62, z = a[1] + uz * u + nz * 1.62, g = gh(Hh, x, z);
       const s = ivyS * (0.8 + r() * 0.35);
-      put(c, 'efeu', x, g + 5.4 + 1.1 - HARBOR_DIMS.efeu[2] * s * 0.98, z, Math.atan2(nx, nz) + (r() - 0.5) * 0.4, s);
-      if (r() < 0.45) put(c, 'efeu', x + ux * 0.9, g + 5.4 + 1.1 - HARBOR_DIMS.efeu[2] * s * 1.2, z + uz * 0.9, Math.atan2(nx, nz) + (r() - 0.5) * 0.4, s * 0.85);
+      // Update 6.0: hängt von der Innenkante des Wehrgangs (dort steht keine Brüstung). Vorher zählte Boden + 6,5 m: die Ranken schwebten bis
+      // über einen Meter über der Mauerkrone. Wo die Mauer innen niedriger als die Ranke ist (Hangfuß am Tor), wächst keine.
+      const top = wallTopNear(Hh, W, x, z) + 0.14, h1 = HARBOR_DIMS.efeu[2] * s, y1 = (r() - 0.5) * 0.4, room = top - g > h1 + 0.2;
+      if (room) put(c, 'efeu', x, top - h1, z, Math.atan2(nx, nz) + y1, s);
+      if (r() < 0.45) { const y2 = (r() - 0.5) * 0.4, x2 = x + ux * 0.9, z2 = z + uz * 0.9, t2 = wallTopNear(Hh, W, x2, z2) + 0.1; if (room) put(c, 'efeu', x2, t2 - h1 * 0.85, z2, Math.atan2(nx, nz) + y2, s * 0.85); }
     }
   }
   for (const [x, z, deg] of ANKER_SPOTS.arches) {
@@ -1812,6 +1815,11 @@ export interface PropMesh { mesh: InstancedMesh; near: number; shade: number; lo
 
 /** Instanz-Netze je Art und Kachel (alle Modelle teilen ein Programm: gleiche Karten-Belegung, immer instanziert) */
 export function buildProps(parent: Group, models: Map<HarborAsset, ModelPart[]>, places: readonly PropPlace[], tile = 80): PropMesh[] {
+  const it = buildPropsSteps(parent, models, places, tile);
+  for (;;) { const r = it.next(); if (r.done) return r.value; }
+}
+/** 6.0: dasselbe Netz für Netz (Zeitscheiben) */
+export function* buildPropsSteps(parent: Group, models: Map<HarborAsset, ModelPart[]>, places: readonly PropPlace[], tile = 80): Generator<void, PropMesh[]> {
   const bins = new Map<string, PropPlace[]>();
   for (const p of places) {
     const near = NEAR[p.kind] ?? 0, t = LOD[p.kind]?.tile ?? TILE[p.kind] ?? tile, key = near ? `${p.kind}|${Math.floor(p.x / t)}|${Math.floor(p.z / t)}` : p.kind;
@@ -1853,6 +1861,7 @@ export function buildProps(parent: Group, models: Map<HarborAsset, ModelPart[]>,
         e.lodRange = lod.range;
       }
       out.push(e);
+      yield;
     }
   }
   return out;

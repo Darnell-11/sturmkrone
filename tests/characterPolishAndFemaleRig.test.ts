@@ -2,21 +2,16 @@
 // an Beinen/Mänteln, Brust/Rüstung und Hüten/Haaren, Strähnen-Bärte, rechtwinklige Brillenbügel, gefaltete Schultermantel-Ärmel, Ornament-Rüstungen,
 // keine Welt-Toasts im offenen Editor, abwärtskompatible Spielstände (Version 23).
 import { readFileSync } from 'node:fs';
-import { Bone, BufferGeometry, Mesh, Object3D, ShaderLib, Skeleton, SkinnedMesh, Vector3, type Group } from 'three';
+import { Bone, BufferGeometry, ShaderLib, Skeleton, SkinnedMesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  BEARD_STYLES, FEMALE_HAIR, FEMALE_SHARE, GENDERS, LEGACY_FEMALE_HAIR, LOOK_OPTIONS, LOOK_PRESETS, MALE_HAIR, defaultLook, genderOf, randomLook, sanitizeLook,
+  FEMALE_HAIR, FEMALE_SHARE, GENDERS, LEGACY_FEMALE_HAIR, LOOK_OPTIONS, LOOK_PRESETS, MALE_HAIR, defaultLook, genderOf, randomLook, sanitizeLook,
   type CharacterLook, type Gender, type PresetTab,
 } from '../src/data/characterParts';
 import { CHAIN_LAYOUT, CLOTH, FIGURE_POSE, LEG_CAPS } from '../src/data/characterRig';
 import { BASE_CM, EDITOR_LABEL_MAX, GENDER_INFO, lookForGender } from '../src/ui/editor';
-import { COAT_FLARE, COAT_VENT, HAIR_CONTRAST, HAT_SQUEEZE, classWeights, garmentOffset, type Anchors, type GarmentCtx, type Region } from '../src/entities/character/vroid';
-import {
-  BEARD_KINDS, buildBeardGeometry, buildFaceField, fieldRadius, jawFromField, strandLayout, templePath, type FaceField, type FaceMarks,
-} from '../src/entities/character/beardStrands';
-import { attachHeadgear, CAPPED, EYEPATCH_DEPTH, LENS_GAP, hairSqueezeFor, roundGlasses, templeHinge } from '../src/entities/character/animeHats';
+import { COAT_FLARE, COAT_VENT, HAIR_CONTRAST, classWeights, garmentOffset, type GarmentCtx, type Region } from '../src/entities/character/vroid';
 import { sleeveGeo, type ChainGroupLayout } from '../src/entities/character/rig/clothRig';
-import { SHOULDERS } from '../src/entities/character/gear/rigid';
 import { GEAR_SET_BY_ID, SETS } from '../src/data/gear';
 import { PATTERN_NO } from '../src/data/equipment';
 import { ORNAMENT_SIZE, RUNE_CELLS, RUNE_KINDS, runeLayout } from '../src/graphics/gearOrnaments';
@@ -40,28 +35,6 @@ function compiled(mat: ReturnType<typeof toon>) {
 function seeded(seed: number) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
 
 // ---------- Gesichtsfeld zum Prüfen: ein Kopf als Ellipsoid (Kopfraum, Gesicht nach −Z) ----------
-const EYE_Y = 0.06, ZC = 0.0;
-/** Hautpunkte eines Kopfes: Gesicht vorn 9 cm vor der Achse, seitlich 7,5 cm, Kinn bei −0,035, darunter ein schmalerer Hals */
-function headPoints(): number[] {
-  const pts: number[] = [];
-  for (let y = -0.16; y <= EYE_Y + 0.03; y += 0.002) {
-    const neck = y < -0.04;
-    for (let a = -Math.PI; a < Math.PI; a += 0.02) {
-      const rx = neck ? 0.045 : 0.075, rz = neck ? 0.045 : 0.09;
-      // Kinn: unten etwas schmaler
-      const k = neck ? 1 : 1 - Math.max(0, -0.01 - y) * 3;
-      pts.push(Math.sin(a) * rx * k, y, ZC - Math.cos(a) * rz * k);
-    }
-  }
-  return pts;
-}
-const FIELD: FaceField = buildFaceField(headPoints(), ZC, EYE_Y - 0.22, EYE_Y + 0.02);
-const MARKS: FaceMarks = {
-  eyeY: EYE_Y, mouthY: -0.003, chinY: -0.035, ear: { x: 0.08, y: 0.02, z: 0.0 },
-  jawY: (th) => jawFromField(FIELD, th, -0.003, -0.07),
-};
-
-const anchors = (): Anchors => ({ earLobe: new Vector3(0.08, 0.02, 0.0), eyeY: EYE_Y, shoulders: [new Vector3(), new Vector3()], faceZ: -0.09, templeX: 0.062, skullX: 0.07, earTopY: 0.07 });
 
 describe('4.6G.2 Geschlechtswahl: Männlich und Weiblich', () => {
   it('zwei Geschlechter mit deutschen Namen; Standard männlich, alte Stände mit langer Grundfrisur bleiben weiblich', () => {
@@ -238,118 +211,6 @@ describe('4.6G.2 Null-Clipping: Brust, Rüstung und Kragen', () => {
   });
 });
 
-describe('4.6G.2 Null-Clipping: Hüte und Haare', () => {
-  it('Haar unter aufgesetzten Hüten wird gestaucht, Kappen schneiden wie bisher ab', () => {
-    expect(HAT_SQUEEZE.radius).toBeLessThan(1);
-    expect(HAT_SQUEEZE.radius).toBeGreaterThan(0.85);
-    expect(HAT_SQUEEZE.flat).toBeLessThan(1);
-    expect(HAT_SQUEEZE.flat).toBeGreaterThan(0.4);
-    expect(hairSqueezeFor('dreispitz')).not.toBeNull();
-    expect(hairSqueezeFor('marine')).not.toBeNull();
-    expect(hairSqueezeFor('keiner')).toBeNull();
-    // Kappen aus der Frisurform (Kopftuch, Mütze …) behalten ihr Abschneiden
-    for (const k of ['bandana', 'muetze', 'kochmuetze', 'suedwester']) expect(CAPPED[k], k).toBeTruthy();
-  });
-});
-
-describe('4.6G.2 Brillenbügel und Augenklappe', () => {
-  it('Scharnier knapp außen an Glas und Schläfe, Bügel laufen im rechten Winkel nach hinten an der Kopfseite entlang', () => {
-    const an = anchors();
-    expect(templeHinge(0.034, an, 0.042)).toBeCloseTo(Math.max(0.037, an.templeX + 0.002), 6);
-    const path = templePath(FIELD, EYE_Y + 0.004, an.faceZ - 0.002, an.earLobe.z + 0.006, 0.0025);
-    for (let i = 1; i < path.length; i++) {
-      expect(path[i][1]).toBeGreaterThan(path[i - 1][1]);
-      expect(path[i][0]).toBeGreaterThanOrEqual(path[i - 1][0]);
-    }
-    // nie im Kopf: jeder Punkt liegt außerhalb der Haut
-    for (const [x, z] of path) {
-      const th = Math.atan2(x, -(z - FIELD.zc));
-      expect(Math.hypot(x, z - FIELD.zc)).toBeGreaterThanOrEqual(fieldRadius(FIELD, th, EYE_Y + 0.004, false) - 1e-3);
-    }
-  });
-
-  it('runde Brille: kein Teil steht seitlich weit über den Kopf hinaus, Bügel zeigen nach hinten', () => {
-    const l = new Vector3(-0.021, EYE_Y, -0.028), r = new Vector3(0.021, EYE_Y, -0.028);
-    const g = roundGlasses(l, r, anchors(), -0.09, false, 0, FIELD);
-    let maxX = 0, minZ = Infinity, maxZ = -Infinity;
-    g.updateMatrixWorld(true);
-    g.traverse((o) => {
-      const m = o as Mesh;
-      if (!m.isMesh) return;
-      m.geometry.computeBoundingBox();
-      const bb = m.geometry.boundingBox!.clone().applyMatrix4(m.matrixWorld);
-      maxX = Math.max(maxX, Math.abs(bb.min.x), Math.abs(bb.max.x));
-      minZ = Math.min(minZ, bb.min.z); maxZ = Math.max(maxZ, bb.max.z);
-    });
-    // seitlich höchstens gut 1 cm über die Kopfbreite (Schädel 7,5 cm) – vorher standen Stangen bis über die Frisur hinaus
-    expect(maxX).toBeLessThan(0.075 + 0.015);
-    // Bügel reichen von den Gläsern bis hinter das Ohr
-    expect(minZ).toBeLessThan(-0.09);
-    expect(maxZ).toBeGreaterThan(0.0);
-  });
-
-  it('Augenklappe und Brille zusammen: die Brille rückt vor die Klappe statt sie zu schneiden', () => {
-    const head = new Object3D();
-    const eyeL = new Object3D(), eyeR = new Object3D();
-    eyeL.position.set(-0.021, EYE_Y, -0.028); eyeR.position.set(0.021, EYE_Y, -0.028);
-    const look = { ...defaultLook('pirat'), hat: 'keiner' as const, eyepatch: true, glasses: 'rund' as const, earring: false, beard: 'keiner' as const };
-    const parts = attachHeadgear(head, eyeL, eyeR, look, false, null, anchors());
-    head.updateMatrixWorld(true);
-    let patchFront = Infinity, lensZ = Infinity;
-    for (const p of parts) p.traverse((o) => {
-      const m = o as Mesh;
-      if (!m.isMesh) return;
-      m.geometry.computeBoundingBox();
-      const bb = m.geometry.boundingBox!.clone().applyMatrix4(m.matrixWorld);
-      const type = m.geometry.type;
-      if (p.userData.socket === 'eyeRight' && type === 'SphereGeometry') patchFront = Math.min(patchFront, bb.min.z);
-      if (p.userData.socket === 'faceFront' && type === 'TorusGeometry' && Math.abs((bb.min.x + bb.max.x) / 2 - 0.021) < 0.004) lensZ = Math.min(lensZ, (bb.min.z + bb.max.z) / 2);
-    });
-    expect(Number.isFinite(patchFront)).toBe(true);
-    expect(Number.isFinite(lensZ)).toBe(true);
-    // Glas liegt vor der Klappe (Gesicht schaut nach −Z)
-    expect(lensZ).toBeLessThan(patchFront - 0.0015);
-    expect(EYEPATCH_DEPTH).toBeLessThan(0.012);
-    expect(LENS_GAP).toBeGreaterThan(0);
-  });
-});
-
-describe('4.6G.2 Bärte aus Strähnen', () => {
-  it('jede Bartform hat Strähnen (Stoppeln als Feld), alle Punkte liegen außen auf dem Gesicht', () => {
-    for (const k of BEARD_KINDS) {
-      expect(k in BEARD_STYLES, k).toBe(true);
-      const geo = buildBeardGeometry(k, FIELD, MARKS)!;
-      expect(geo, k).toBeTruthy();
-      const p = geo.attributes.position;
-      expect(p.count, k).toBeGreaterThan(30);
-      let inside = 0;
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-        const th = Math.atan2(x, -(z - FIELD.zc));
-        if (Math.hypot(x, z - FIELD.zc) < fieldRadius(FIELD, th, y, true) - 0.0015) inside++;
-      }
-      // höchstens die Unterseite einzelner Ringe berührt die Haut
-      expect(inside / p.count, k).toBeLessThan(0.3);
-      // keine Ecken ohne Normale (weich schattiert)
-      const n = geo.attributes.normal;
-      for (let i = 0; i < n.count; i += 7) expect(Math.hypot(n.getX(i), n.getY(i), n.getZ(i))).toBeCloseTo(1, 3);
-    }
-  });
-
-  it('Strähnen folgen Lippe und Kiefer: Schnurrbart über dem Mund, Kinnbart unter der Unterlippe, Lippen frei; Spitzen verjüngt', () => {
-    const my = MARKS.mouthY;
-    for (const s of strandLayout('schnurrbart', MARKS, FIELD.zc)) { expect(s.a[1]).toBeGreaterThan(my); expect(s.b[1]).toBeGreaterThan(my - 0.004); }
-    for (const s of strandLayout('kinnbart', MARKS, FIELD.zc)) expect(s.a[1]).toBeLessThan(my - 0.01);
-    // Vollbart: keine Wurzel mitten auf den Lippen
-    for (const s of strandLayout('vollbart', MARKS, FIELD.zc)) {
-      const u = Math.abs(s.a[0]) * 0.075;
-      if (u < 0.018) expect(s.a[1] < my - 0.008 || s.a[1] > my + 0.009, `Wurzel bei u=${u.toFixed(3)} y=${s.a[1].toFixed(3)}`).toBe(true);
-    }
-    // Koteletten vor den Ohren
-    for (const s of strandLayout('koteletten', MARKS, FIELD.zc)) expect(Math.abs(s.a[0])).toBeGreaterThan(0.8);
-  });
-});
-
 describe('4.6G.2 Schultermantel-Ärmel', () => {
   it('gefaltete, konisch verjüngte Röhren mit runder Schulterkappe, flach gedrückt', () => {
     const anchor = new Bone(); anchor.name = 'J_Bip_C_UpperChest';
@@ -412,14 +273,6 @@ describe('4.6G.2 Endgame- und Samurai-Rüstungen', () => {
       expect(parts, id).not.toContain('schulter_fluegel3');
       expect(parts, id).toMatch(/"type":"rigid","build":"schulter_(kaiser|souveraen|kosmos)"/);
     }
-    for (const b of ['schulter_kaiser', 'schulter_souveraen', 'schulter_kosmos']) {
-      const grp = SHOULDERS[b]('#5C1224', '#F2C24A') as Group;
-      let tris = 0, meshes = 0;
-      grp.traverse((o) => { const m = o as Mesh; if (m.isMesh) { meshes++; tris += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3; } });
-      expect(meshes, b).toBeGreaterThanOrEqual(3);
-      // sparsam (Handy): unter 3 000 Dreiecke je Schulterseite
-      expect(tris, b).toBeLessThan(3000);
-    }
     const flat = SETS.filter((s) => JSON.stringify(s.pieces).includes('schulter_fluegel3'));
     expect(flat.map((s) => s.id)).toEqual([]);
     expect(JSON.stringify(GEAR_SET_BY_ID.kaiser_regalia.pieces.chest)).toContain('filigran');
@@ -444,6 +297,8 @@ describe('4.6G.2 Editor: keine Welt-Toasts', () => {
     const cls = new Set<string>(['on']);
     const fake = {
       quiet: false, toastTimer: 0, hintTimer: 0,
+      // 6.0: Meldungen weichen Fenstern aus oder warten; hier ist immer Platz, eine wartet noch von vorher
+      waiting: [{ text: 'Wartet', seconds: 2, at: 0 }], dodge: () => true, held: () => false, headSwap: () => {}, pollWait: () => {}, nextToast: () => {},
       toastEl: { textContent: 'Alt', classList: { add: (c: string) => cls.add(c), remove: (c: string) => cls.delete(c), contains: (c: string) => cls.has(c) } },
       hintEl: { textContent: '', hidden: false, style: { opacity: '1' } },
     };
@@ -456,6 +311,7 @@ describe('4.6G.2 Editor: keine Welt-Toasts', () => {
     expect(cls.has('on')).toBe(false);
     expect(fake.toastEl.textContent).toBe('');
     expect(fake.hintEl.hidden).toBe(true);
+    expect(fake.waiting).toEqual([]); // auch Wartendes erscheint nicht nachträglich im Editor
     hud.toast.call(fake, 'Schwarzer Rauch vor Eichenhain', 6);
     hud.hint.call(fake, 'Taste E', 5);
     expect(cls.has('on')).toBe(false);

@@ -49,7 +49,7 @@ export interface Expedition {
 }
 
 /** Eine Beute-Zeile des Logbuchs */
-export interface LogLoot { kind: 'gold' | 'good' | 'letters' | 'bandages' | 'rum' | 'trinket'; n: number; good?: string; rarity?: string }
+export interface LogLoot { kind: 'gold' | 'good' | 'letters' | 'bandages' | 'rum' | 'trinket' | 'gear'; n: number; good?: string; rarity?: string }
 
 /** Logbuch einer heimgekehrten Expedition (wartet auf „Beute einsammeln“) */
 export interface Logbook {

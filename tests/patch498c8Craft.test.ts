@@ -266,13 +266,31 @@ describe('4.9.8c-8 Schiffs-Pool: Klassenwechsel im Admin-Menü', () => {
 });
 
 describe('4.9.8c-8 Gewitterwand ohne dunklen Kasten am Himmel', () => {
-  it('weiche Seiten, Wolkentürme oben, Himmelsfarbe und gedämpfte Deckkraft', () => {
+  it('Update 6.0: gar keine Wand mehr – Zellen sind Wolkentürme am Himmel und weiche Dunstkörper', () => {
     const src = readFileSync('src/world/worldEventView.ts', 'utf8');
-    expect(src).toMatch(/float tower = wNoise\(/);
-    expect(src).toMatch(/smoothstep\(0\.15, 0\.85, vFace\)/);
-    expect(src).not.toMatch(/step\(0\.6, fract\(vSp\.x \* 220\.0/);
-    const op = /mat\.opacity = \(storm \? ([\d.]+) :/.exec(src);
-    expect(op && Number(op[1])).toBeLessThanOrEqual(0.75);
-    expect(src).toMatch(/lerp\(host\.fogColor, \(storm \? 0\.15 : 0\)/);
+    // keine Zylinder, Kugeln oder Scheiben für Wetterzellen: die Klasse trägt nur Lage und Stärke ein
+    expect(src).toMatch(/skyCells\[nCell\+\+\]/);
+    expect(src).not.toMatch(/storm \? [\d.]+ :/);
+    expect(src).not.toMatch(/wallMat|cellWall|makeWall/);
+    // der Himmel formt daraus einen Turm, der zum Rand ausläuft (nie eine Kante über die ganze Höhe)
+    const march = readFileSync('src/render/cloudPass.ts', 'utf8');
+    expect(march).toMatch(/e\.w \* \(1\.0 - smoothstep\(0\.75, 1\.75, d \+ \(w - 0\.5\) \* 0\.7\)\)/);
+    expect(readFileSync('src/world/environment.ts', 'utf8')).toMatch(/skyCells/);
+  });
+  it('Update 6.0: Dunstkörper haben keinen Rand – die Deckung läuft an der Silhouette stetig auf null aus', () => {
+    // CPU-Zwilling von skFogBanks (Dichte (1 − r²)² im Ellipsoid, entlang des Blickstrahls ausgerechnet)
+    const cover = (off: number, density: number, r: number, height: number, dist: number, y: number) => {
+      const v = [0, 0, 1 / r], o = [off / r, y / height, -dist / r];
+      const C = v[2] * v[2], B = o[2] * v[2], D = 1 - (o[0] ** 2 + o[1] ** 2 + o[2] ** 2) + (B * B) / C;
+      if (D <= 0) return 0;
+      const h = Math.sqrt(D / C), F = (s: number) => s * (D * D - s * s * (0.6666667 * D * C - 0.2 * C * C * s * s));
+      return 1 - Math.exp(-density * Math.max(F(h) - F(Math.max(B / C, -h)), 0));
+    };
+    expect(readFileSync('src/render/atmosphere.ts', 'utf8')).toContain('0.6666667 * D * C - 0.2 * C * C * s2');
+    let prev = cover(0, 0.0012, 900, 900, 4000, 5), top = prev, step = 0;
+    for (let x = 5; x <= 905; x += 5) { const c = cover(x, 0.0012, 900, 900, 4000, 5); step = Math.max(step, Math.abs(c - prev)); expect(c).toBeLessThanOrEqual(prev + 1e-9); prev = c; }
+    expect(top).toBeGreaterThan(0.4);          // in der Mitte deutlich da …
+    expect(step).toBeLessThan(0.03);           // … aber nirgends eine Kante (je 5 m unter 3 %)
+    expect(prev).toBe(0);
   });
 });

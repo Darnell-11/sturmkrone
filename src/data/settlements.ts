@@ -14,8 +14,8 @@ export type StructureType =
   | 'zaun' | 'mauer' | 'steg'
   | 'kisten' | 'fass' | 'faesser'
   | 'brunnen' | 'laterne' | 'feld' | 'heu' | 'boot' | 'netz' | 'feuer'
-  // Mega-Inseln (4.3.6): Brücke über Kanal, Lavaspalte oder Kluft (Länge = Spannweite, Art in `v`), Monumentalstatue, Dojo-Halle, Fahnenmast
-  | 'bruecke' | 'statue' | 'pagode' | 'fahne';
+  // Monumentalstatue, Dojo-Halle, Fahnenmast (Bausteine in `islands600/`)
+  | 'statue' | 'pagode' | 'fahne';
 
 export interface StructureDef {
   t: StructureType;
@@ -26,7 +26,7 @@ export interface StructureDef {
   yaw?: number;
   /** Länge in Metern (Zaun, Mauer, Steg) */
   len?: number;
-  /** Bauart (Brücke: 'stein', 'obsidian', 'holz', 'ruine', 'marmor'; Statue: Gestalt) */
+  /** Bauart (Statue: Gestalt) */
   v?: string;
 }
 
@@ -37,8 +37,12 @@ export interface StructureDef {
  */
 export interface RiftDef {
   kind: 'kanal' | 'lava' | 'kluft' | 'sund';
-  /** Breite der Sohle in Metern */
+  /** Breite der Sohle in Metern (mit `neck`: größte Breite abseits der Brücken) */
   w: number;
+  /** Engstelle: Breite an den Brücken (sonst `w`) */
+  neck?: number;
+  /** läuft im Land spitz aus: nur am Ende der Linie oder an beiden Enden */
+  tip?: 'ende' | 'beide';
   pts: [number, number][];
   cross: number[];
   /** Bauart der Brücken (sonst nach Art: Kanal Holz, Lava Obsidian, Kluft und Sund Stein) */
@@ -46,6 +50,8 @@ export interface RiftDef {
   name?: string;
   /** Breite Brücken (Kaiser-Inseln, 4.5D): doppelt so breite Fahrbahn für die Verbände, weitere Öffnung in den Randsperren */
   wide?: boolean;
+  /** Gewachsenes Ufer (Archipele, 6.0): Meeresarm mit unruhiger Breite oder rund auslaufendes Becken statt gerader Rinne (world/riftMath.ts `riftHalf`) */
+  form?: 'arm' | 'becken';
 }
 
 /** Eine Siedlung oder ein einzelnes Bauwerk: Lage auf der Insel und alles, was dort steht */
@@ -63,25 +69,6 @@ export interface ClusterDef {
   items: StructureDef[];
 }
 
-/** Pflanzen und Felsen aus world/vegetation.ts */
-export type FloraId = 'palme' | 'laubbaum' | 'birke' | 'windkiefer' | 'busch' | 'farn' | 'gras' | 'halme' | 'blume' | 'fels' | 'basalt' | 'basaltblock' | 'treibholz' | 'klippe' | 'banane' | 'agave' | 'schilf';
-
-export interface ScatterLayer {
-  flora: FloraId;
-  /** Stück je Hektar (100 m × 100 m) bei normaler Detailstufe */
-  perHa: number;
-  /** Gürtel als Anteil des Küstenradius: 0 = Inselmitte, 1 = Wasserlinie */
-  zone: [number, number];
-  /** Größe (Faktor) von … bis */
-  size: [number, number];
-  /** Haine statt Gleichverteilung: [Größe der Flecken in Metern, Schwelle 0 … 1 (höher = weniger, dichtere Flecken)] */
-  grove?: [number, number];
-  /** Mindestabstand zu anderen Objekten in Metern */
-  space: number;
-  /** Nur auf Hängen (true) oder nur im Flachen (false); ohne Angabe überall */
-  slope?: boolean;
-}
-
 export interface SiteDef {
   /** Unterzeile des Inselschilds */
   label: string;
@@ -96,7 +83,6 @@ export interface SiteDef {
   roads: { w: number; pts: [number, number][]; surface?: 'erde' | 'stein' | 'marmor' }[];
   /** Spalten, Kanäle und Meeresarme mit Brücken (Mega-Inseln) */
   rifts?: RiftDef[];
-  scatter: ScatterLayer[];
   /** Bewohner, die beim Landgang um die erste Siedlung schlendern */
   villagers: number;
   /** Bauten der Weltmächte tragen die Farben des Besitzers (Tore, Türme, Mauern, Kräne, Lagerhäuser; architecture.ts `THEMED_TYPES`) */
@@ -205,19 +191,6 @@ export const SITES: Record<string, SiteDef> = {
       // zum Fähranleger
       { w: 2.4, pts: [[-84, 44], [-130, 82], [-168, 120], [-186, 138]] },
     ],
-    scatter: [
-      { flora: 'laubbaum', perHa: 30, zone: [0.05, 0.86], size: [0.75, 1.25], grove: [70, 0.5], space: 2.6 },
-      { flora: 'laubbaum', perHa: 2.2, zone: [0.05, 0.86], size: [1, 1.45], space: 6 },
-      { flora: 'birke', perHa: 10, zone: [0.1, 0.88], size: [0.8, 1.3], grove: [45, 0.62], space: 2.2 },
-      { flora: 'busch', perHa: 22, zone: [0.04, 0.9], size: [0.7, 1.5], grove: [60, 0.42], space: 1.4 },
-      { flora: 'farn', perHa: 26, zone: [0.05, 0.86], size: [0.7, 1.3], grove: [70, 0.52], space: 0.9 },
-      { flora: 'gras', perHa: 520, zone: [0.02, 0.8], size: [0.7, 1.5], space: 0.3 },
-      { flora: 'halme', perHa: 55, zone: [0.02, 0.8], size: [0.8, 1.4], grove: [38, 0.55], space: 0.4 },
-      { flora: 'halme', perHa: 60, zone: [0.8, 0.95], size: [0.7, 1.2], grove: [26, 0.5], space: 0.4 },
-      { flora: 'blume', perHa: 70, zone: [0.03, 0.8], size: [0.8, 1.3], grove: [28, 0.6], space: 0.3 },
-      { flora: 'fels', perHa: 4.5, zone: [0.1, 1.06], size: [0.6, 2.2], space: 2 },
-      { flora: 'fels', perHa: 8, zone: [0.15, 0.8], size: [0.5, 1.4], slope: true, space: 1.6 },
-    ],
   },
 
   // ---------- Tropen-Küste: viel Sand, Palmen, Fischerdorf auf Stelzen ----------
@@ -251,16 +224,6 @@ export const SITES: Record<string, SiteDef> = {
       },
     ],
     roads: [],
-    scatter: [
-      { flora: 'palme', perHa: 105, zone: [0.3, 0.93], size: [0.8, 1.35], grove: [34, 0.36], space: 2.2 },
-      { flora: 'palme', perHa: 30, zone: [0.8, 0.97], size: [0.7, 1.1], space: 2.6 },
-      { flora: 'busch', perHa: 60, zone: [0.05, 0.66], size: [0.7, 1.4], grove: [30, 0.4], space: 1.3 },
-      { flora: 'farn', perHa: 150, zone: [0.05, 0.72], size: [0.8, 1.5], grove: [26, 0.4], space: 0.8 },
-      { flora: 'gras', perHa: 420, zone: [0.02, 0.44], size: [0.7, 1.3], space: 0.3 },
-      { flora: 'halme', perHa: 120, zone: [0.6, 0.9], size: [0.7, 1.2], grove: [18, 0.5], space: 0.4 },
-      { flora: 'blume', perHa: 160, zone: [0.03, 0.44], size: [0.9, 1.5], grove: [20, 0.5], space: 0.3 },
-      { flora: 'fels', perHa: 14, zone: [0.5, 1.08], size: [0.6, 1.8], space: 2 },
-    ],
   },
 
   // ---------- Sturm-Klippe: Basaltsäulen, windschiefe Kiefern, Ruinen einer Warte ----------
@@ -292,16 +255,6 @@ export const SITES: Record<string, SiteDef> = {
       },
     ],
     roads: [{ w: 2, pts: [[60, -50], [46, -30], [30, -14], [14, -2]] }],
-    scatter: [
-      { flora: 'basalt', perHa: 62, zone: [0.72, 1.07], size: [0.8, 1.7], grove: [22, 0.34], space: 2.4 },
-      { flora: 'basalt', perHa: 26, zone: [0.12, 0.7], size: [0.7, 1.5], slope: true, grove: [26, 0.45], space: 2.6 },
-      { flora: 'basaltblock', perHa: 70, zone: [0.1, 1.05], size: [0.6, 1.6], space: 1.5 },
-      { flora: 'windkiefer', perHa: 34, zone: [0.1, 0.84], size: [0.8, 1.3], grove: [28, 0.5], space: 2.4 },
-      { flora: 'busch', perHa: 34, zone: [0.05, 0.8], size: [0.6, 1.1], space: 1.3 },
-      { flora: 'gras', perHa: 330, zone: [0.02, 0.5], size: [0.7, 1.4], space: 0.3 },
-      { flora: 'halme', perHa: 130, zone: [0.05, 0.86], size: [0.8, 1.5], grove: [20, 0.45], space: 0.4 },
-      { flora: 'fels', perHa: 26, zone: [0.3, 1.1], size: [0.7, 2.4], space: 2 },
-    ],
   },
 
   // ---------- Fährholm: Hirtenhof mit Steinhäusern, Mauern und Zäunen ----------
@@ -329,15 +282,6 @@ export const SITES: Record<string, SiteDef> = {
       },
     ],
     roads: [{ w: 2.2, pts: [[44, -34], [28, -20], [14, -8]] }],
-    scatter: [
-      { flora: 'laubbaum', perHa: 38, zone: [0.1, 0.84], size: [0.8, 1.3], grove: [26, 0.5], space: 2.6 },
-      { flora: 'birke', perHa: 22, zone: [0.1, 0.88], size: [0.8, 1.2], space: 2.2 },
-      { flora: 'busch', perHa: 50, zone: [0.05, 0.88], size: [0.7, 1.3], space: 1.3 },
-      { flora: 'gras', perHa: 420, zone: [0.02, 0.78], size: [0.7, 1.4], space: 0.3 },
-      { flora: 'halme', perHa: 90, zone: [0.02, 0.9], size: [0.8, 1.3], grove: [18, 0.5], space: 0.4 },
-      { flora: 'blume', perHa: 140, zone: [0.03, 0.78], size: [0.8, 1.3], grove: [16, 0.5], space: 0.3 },
-      { flora: 'fels', perHa: 16, zone: [0.2, 1.06], size: [0.6, 1.7], space: 2 },
-    ],
   },
 };
 

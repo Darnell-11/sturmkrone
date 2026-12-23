@@ -149,7 +149,7 @@ describe('Spielstände', () => {
       expect(boat.heading).toBe(1);
       expect(Math.hypot(boat.x, boat.z - 160)).toBeGreaterThanOrEqual(255 - 1e-6); expect(Math.hypot(boat.x, boat.z - 160)).toBeLessThan(275);
       expect(boat.z).toBeLessThan(0);
-      expect(r.data.world).toEqual({ boat, time: 22, weather: 'klar', seaEvents: null, chart: { islands: [], zones: [] }, mega: {}, kaiser: {}, factionWar: null, warQuests: null });
+      expect(r.data.world).toEqual({ boat, time: 22, weather: 'klar', seaEvents: null, chart: { islands: [], zones: [] }, mega: {}, kaiser: {}, factionWar: null, warQuests: null, day: 0, waypoint: null });
     }
   });
 
@@ -199,7 +199,7 @@ describe('Spielstände', () => {
       if (!r.ok) throw new Error(r.error);
       expect(r.migratedFrom).toBe(27);
       expect(r.data.version).toBe(SAVE_VERSION);
-      expect(SAVE_VERSION).toBe(30);
+      expect(SAVE_VERSION).toBeGreaterThanOrEqual(31);
       // 5.0a: die neue Crew steht daneben in `roster` (Starter-Offizier, volle Matrosen, 10 Kaperbriefe)
       expect(r.data.roster?.letters).toBe(10);
       expect(r.data.crew).toEqual(old.crew);

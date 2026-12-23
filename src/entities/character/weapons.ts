@@ -82,6 +82,7 @@ function glbWeapon(model: string, look: WeaponLook, trail: [number, number, numb
   if (!m) return null;
   const g = new Group();
   const col = new Color(look.blade);
+  let longest: Mesh | null = null;
   for (const [role, geo] of m.roles) {
     let mat;
     switch (role) {
@@ -101,11 +102,14 @@ function glbWeapon(model: string, look: WeaponLook, trail: [number, number, numb
       default: mat = finishMat('stahl', '#B8C0C8');
     }
     const mesh = new Mesh(geo, mat);
-    mesh.castShadow = true;
+    // Schatten wirft nur die längste Rolle (6.0): Schneide, Beschläge und Wicklung liegen in ihrem Umriss, kosteten aber je Kaskade einen Aufruf
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    if (!longest || geo.boundingSphere!.radius > longest.geometry.boundingSphere!.radius) longest = mesh;
     // 4.93B-1: Rolle merken – das Randlicht der Klinge (Gezeiten-Rhythmus) leuchtet nur auf Klinge und Schneide
     mesh.userData.role = role;
     g.add(mesh);
   }
+  if (longest) longest.castShadow = true;
   addOutlines(g, 0.7);
   trailMarks(g, trail[0], trail[1], trail[2]);
   return g;

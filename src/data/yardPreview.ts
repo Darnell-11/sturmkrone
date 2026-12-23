@@ -1,5 +1,6 @@
 // Werft-Vorschau (Phase 4.2C): Vorher → Nachher-Vergleich der Ausbaustufen und Schiffsklassen sowie der Gesamtplan (Gold, Material, Siegel) bis zu einer
 // gewählten Stufe. Rein und ohne three.js: die Werft-Oberfläche (`ui/menus.ts`) zeigt es, `core/game.ts` ergänzt Tarif, Tore und Sold.
+import { fmtNum } from '../core/format';
 import { hullArmorOf } from './balanceConfig';
 import { UPGRADE_RECIPE } from './crafting';
 import type { GoodId } from './economy';
@@ -40,7 +41,7 @@ export function evoCompareRows(classIndex: number, branch: EvoBranch, from: Ship
   if (branch === 'sail') {
     return [
       num(a.sailHpK, b.sailHpK, pct, 'Segel-HP'),
-      num(c.spd * a.speedK, c.spd * b.speedK, (n) => n.toFixed(1), 'Tempo'),
+      num(c.spd * a.speedK, c.spd * b.speedK, (n) => fmtNum(n), 'Tempo'),
       num(a.turnK, b.turnK, pct, 'Wendigkeit'),
       num(1 - a.upwindK, 1 - b.upwindK, pct, 'Besser am Wind'),
     ];
@@ -62,7 +63,7 @@ export function classCompareRows(fromIndex: number, fromEvo: ShipEvolution, toIn
   return [
     num(hullPointsOf(fromIndex, fromEvo), hullPointsOf(toIndex, toEvo), (n) => `${n}`, 'Rumpf-HP'),
     num(a.can, b.can, (n) => `${n}`, 'Kanonen je Seite'),
-    num(a.spd * sa.speedK, b.spd * sb.speedK, (n) => n.toFixed(1), 'Tempo'),
+    num(a.spd * sa.speedK, b.spd * sb.speedK, (n) => fmtNum(n), 'Tempo'),
   ];
 }
 

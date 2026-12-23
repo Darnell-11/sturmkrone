@@ -11,7 +11,7 @@
 import { Euler, Object3D, Quaternion, Vector3, type SkinnedMesh } from 'three';
 import { SABRE_TUNING, strikeCurve, strikeStep, type SabreMotion } from '../../../data/sabreForms';
 import { FREE_HAND, type FingerTune } from '../../../data/heroHandTuned';
-import { ARM_RELAX, BUILDS, COMBAT_STANCE, FENCE_POSE, FIGURE_POSE, FOOT_PIN, GAIT_LEAN, HOLD_POSE, RUN_POSTURE, type CombatStance, LEG_CAPS, HAND_BLEND, HAND_POSES, LIFE, RIG_BONES, ROT_BUDGET, type BuildId, type ExpressionId, type FigurePose, type HandPoseId, type RigBone, type StanceId } from '../../../data/characterRig';
+import { ARM_RELAX, BUILDS, CARRY_POSE, COMBAT_STANCE, FENCE_POSE, FIGURE_POSE, FOOT_PIN, GAIT_LEAN, HOLD_POSE, RUN_POSTURE, type CombatStance, LEG_CAPS, HAND_BLEND, HAND_POSES, LIFE, RIG_BONES, ROT_BUDGET, type BuildId, type ExpressionId, type FigurePose, type HandPoseId, type RigBone, type StanceId } from '../../../data/characterRig';
 import { BodyLife, type LifeInput } from './bodyLife';
 import { MOCAP_TUNING } from '../../../data/mocap496b';
 import { FaceMixer, morphMap, NCH } from './faceRig';
@@ -159,6 +159,12 @@ export class CharacterRig {
   private slots: { l: Object3D | null; r: Object3D | null } = { l: null, r: null };
   private readonly holdW = [0, 0];
   /** Block C2.5: Einblendung der Zweihand-Wachhaltung (rechte Hand vor der Körpermitte) */
+  /**
+   * 6.0: Last in den Händen (Kistenträger): `k` Anteil der Arme, `u` 0 = steht am Ablageplatz (`s…`, Welt, Mitte der Last), 1 = vor der Brust;
+   * `half`/`hh` halbe Breite und Höhe. Ergebnis `x…yaw` = Mitte und Drehung der Last im Raum des Halters (die Darstellung hängt sie dort ein).
+   */
+  readonly carry = { k: 0, u: 0, half: 0.24, hh: 0.22, sx: 0, sy: 0, sz: 0, syaw: 0, x: 0, y: 1.1, z: 0.42, yaw: 0 };
+  private carryDrop = 0;
   private guardW = 0;
   /** Block C2.5: Einblendung der Kampfpose je Waffenart, Kauern daraus (m), Wirkhand (Seite und vorige Handhaltung) */
   private stanceW = 0;
@@ -168,6 +174,8 @@ export class CharacterRig {
   private stanceHandPrev: HandPoseId = 'offen';
   /** Art der Haltung je Seite (Prüfungen): 0 keine, 1 Stab, 2 Buch, 3 Zweihand-Griff (linke Hand am Griff der rechten Waffe) */
   readonly holdKind = [0, 0];
+  /** 6.0: die linke Hand hält gerade den Griff eines Zweihänders */
+  private twoGrip = false;
   private faceInf: number[] | null = null;
   private morph: Int16Array | null = null;
   private readonly lifeIn: LifeInput = { speed: 0, turn: 0, accel: 0, grounded: true, busy: false, hasLook: false, lookYaw: 0, lookPitch: 0, ready: 0 };
@@ -677,6 +685,7 @@ export class CharacterRig {
       this.strikeLayer();
       this.holdLayer(dt);
       this.stanceLayer(dt);
+      this.carryBody();
       // Fit-Studio: Handgelenk der nachgestellten Waffe (nach der Halte-Schicht, die Hand ist ein Clip-Knochen und wird je Schritt zurückgesetzt)
       if (this.wristOn.l) this.b[I.handL]?.quaternion.multiply(this.wristQ.l);
       if (this.wristOn.r) this.b[I.handR]?.quaternion.multiply(this.wristQ.r);
@@ -685,7 +694,7 @@ export class CharacterRig {
       let drop = 0;
       if (feetOn && this.ground) drop = this.sampleFeet(dt);
       else { this.footOff[0] *= 0.8; this.footOff[1] *= 0.8; this.footPitch[0] *= 0.8; this.footPitch[1] *= 0.8; }
-      const dy = -o.crouch - this.cine.k * this.cine.crouch - this.fenceDrop - this.strikeDrop - this.stanceDrop + o.landDip + drop;
+      const dy = -o.crouch - this.cine.k * this.cine.crouch - this.fenceDrop - this.strikeDrop - this.stanceDrop - this.carryDrop + o.landDip + drop;
       const fw = this.strikeFwd;
       if (hips && hips.parent && (Math.abs(o.hipX) > 1e-4 || Math.abs(dy) > 1e-4 || Math.abs(fw) > 1e-4)) {
         // im Raum des Hüft-Elternknotens (Achsen der Figur aus der Ruhelage): ohne Weltmatrizen, nichts summiert sich auf
@@ -709,6 +718,7 @@ export class CharacterRig {
       if (mid) { this.refreshBody(); fresh = true; }
       if (feetOn) this.legs(_q2, hs);
     }
+    if (this.carry.k > 0.001) this.carryArms(near, mid);
     this.hands(dt);
     this.faceStep(dt);
     // Stoff und Haar: nah in jedem Schritt, mittlere Entfernung im halben Takt, weiter weg in Ruhelage
@@ -933,6 +943,11 @@ export class CharacterRig {
     const kr = kindOf(or, vr);
     const kl = kindOf(ol, vl) || (vr && !vl && typeof or!.userData.twoHand === 'number' ? 3 : 0);
     this.holdKind[0] = kl; this.holdKind[1] = kr;
+    // 6.0: die zweite Hand am Zweihänder schließt sich um den Griff (sie blieb in der offenen Haltung der freien Hand: Finger gestreckt neben dem Griff)
+    const two = kl === 3 && vr;
+    if (two && this.hand.l.id !== 'griff' && this.stanceHand !== 'l' && this.gestureU < 0) this.setHand('l', 'griff');
+    else if (!two && this.twoGrip && this.hand.l.id === 'griff' && !vl) this.setHand('l', 'offen');
+    this.twoGrip = two;
     const calm = !this.busy && this.grounded;
     const sp = Math.min(1, dt * HOLD_POSE.speed);
     // Hero-Figur im ruhigen Stand: Arme hängen weiter vorn neben den Oberschenkeln (Weltachse quer zur Figur; im Knochenraum wäre es Verdrillung)
@@ -1311,6 +1326,63 @@ export class CharacterRig {
     _hq.multiply(_hq2);
     if (hn.parent) { hn.parent.matrixWorld.decompose(_hS, _hq2, _s); hn.quaternion.copy(_hq2.invert().multiply(_hq)); } else hn.quaternion.copy(_hq);
     hn.updateMatrixWorld(true);
+  }
+
+  /** 6.0: Rumpf des Trägers: mit Last leicht zurückgelehnt, beim Aufnehmen und Absetzen tief gebeugt und in den Knien */
+  private carryBody() {
+    const c = this.carry;
+    if (!(c.k > 0.001)) { this.carryDrop = 0; return; }
+    const low = c.k * (1 - c.u), up = c.k * c.u, P = CARRY_POSE;
+    this.carryDrop = low * P.drop;
+    this.rot(I.spine, AX_X, cap(low * P.bend[0] - up * P.lean, 0.5));
+    this.rot(I.chest, AX_X, cap(low * P.bend[1], 0.5));
+  }
+
+  /** 6.0: Lage der Last (Halter-Raum) und beide Arme an ihre Seiten – nach der Hüfte, damit die Hände auch gebeugt am Holz bleiben */
+  private carryArms(near: boolean, mid: boolean) {
+    const c = this.carry, P = CARRY_POSE, holder = this.host.holder, ch = this.b[I.chest];
+    const e = holder.matrixWorld.elements, sc = Math.hypot(e[0], e[1], e[2]) || 1, half = c.half / sc; // Lasten sind nicht größer, weil der Mann es ist
+    let hy = 1.09, hz = 0.18 + half;
+    if (near && ch) {
+      if (!mid) this.refreshBody();
+      holder.worldToLocal(_v.setFromMatrixPosition(ch.matrixWorld));
+      hy = _v.y + P.up; hz = _v.z + P.fwd + half;
+    }
+    const u = c.u;
+    if (u < 0.999) {
+      holder.worldToLocal(_v2.set(c.sx, c.sy, c.sz));
+      const dy = c.syaw - Math.atan2(e[8], e[10]);
+      c.x = _v2.x * (1 - u); c.y = _v2.y + (hy - _v2.y) * u; c.z = _v2.z + (hz - _v2.z) * u;
+      // ein Viertel Drehung sieht an Kiste und Fass gleich aus: der kürzeste Weg
+      c.yaw = (dy - Math.PI * 0.5 * Math.round(dy / (Math.PI * 0.5))) * (1 - u);
+    } else { c.x = 0; c.y = hy; c.z = hz; c.yaw = 0; }
+    if (!near) return;
+    _hx.set(e[0], e[1], e[2]).normalize(); _hy.set(e[4], e[5], e[6]).normalize(); _hz.set(e[8], e[9], e[10]).normalize();
+    _v3.set(c.x, c.y, c.z); holder.localToWorld(_v3);
+    const sl = this.slots;
+    for (let s = 0; s < 2; s++) {
+      const ua = this.b[s ? I.upperArmR : I.upperArmL], la = this.b[s ? I.lowerArmR : I.lowerArmL], hn = this.b[s ? I.handR : I.handL], slot = s ? sl.r : sl.l;
+      if (!ua || !la || !hn) continue;
+      const out = s ? -1 : 1, k = c.k;
+      ua.updateMatrixWorld(true);
+      _hsave[0].copy(ua.quaternion); _hsave[1].copy(la.quaternion); _hsave[2].copy(hn.quaternion);
+      _hT.copy(_v3).addScaledVector(_hx, out * (half + P.side) * sc).addScaledVector(_hy, -P.low * sc).addScaledVector(_hz, -half * P.back * sc);
+      _hP.setFromMatrixPosition(ua.matrixWorld).addScaledVector(_hx, out * P.pole[0]).addScaledVector(_hy, P.pole[1]).addScaledVector(_hz, P.pole[2]);
+      this.reach(ua, la, hn, _hT, _hP);
+      if (slot) {
+        // Finger nach vorn an der Seite der Last, Daumen oben, Handfläche nach innen
+        _hD.copy(_hy).addScaledVector(_hz, -0.25).normalize();
+        this.turnHand(hn, slot, 0, 1, 0, _hD);
+        _hU.copy(_hx).multiplyScalar(-out).addScaledVector(_hD, out * _hx.dot(_hD)).normalize();
+        this.turnHand(hn, slot, 0, 0, -1, _hU);
+      }
+      if (k < 0.999) {
+        _hq.copy(ua.quaternion); ua.quaternion.copy(_hsave[0]).slerp(_hq, k);
+        _hq.copy(la.quaternion); la.quaternion.copy(_hsave[1]).slerp(_hq, k);
+        _hq.copy(hn.quaternion); hn.quaternion.copy(_hsave[2]).slerp(_hq, k);
+      }
+      ua.updateMatrixWorld(true);
+    }
   }
 
   /**

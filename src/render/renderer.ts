@@ -54,6 +54,7 @@ import { SsrEffect, SsrPass } from './ssr';
 import { DynamicResolution } from './dynamicResolution';
 import { installShaderLogFilter } from './shaderLog';
 import { clamp01 } from '../core/mathUtil';
+import { patchPortraitDof, PORTRAIT_DOF, portraitBlend } from './portraitDof';
 import { PostChainCache } from './postChainCache';
 import { installShadowMapScrub, markShared } from './dispose';
 import { installShaderPool, singlePass, singlePassTree } from './shaderPool';
@@ -68,9 +69,11 @@ export const MIRROR_MIN_R = 2.4;
 
 /** Grundstärke der Sonnenstrahlen */
 const GOD_WEIGHT = 0.26;
+const _talk = new Vector3();
 
 /** `uGodRayAlpha`: gemeinsame Stärke aller Sonnenstrahlen (Bildraum-Streuung und Lichtkegel); die Welt setzt sie je Bild aus Sonnenstand und Wetter */
-export const godRayShared = { uGodRayAlpha: { value: 1 } };
+/** `low` (6.0): Strahlen im Bildraum auch bei tiefer Sonne, nur für die Morgenrot-Szene des Startbildschirms (im Spiel 0: dort lägen Streifen übers Meer) */
+export const godRayShared = { uGodRayAlpha: { value: 1 }, low: 0 };
 
 /**
  * Schutz vor „schwarzen Blöcken": Ein einziger ungültiger Bildpunkt (NaN/Unendlich aus irgendeinem Material) würde
@@ -130,6 +133,9 @@ export class GameRenderer {
   dofTarget: Vector3 | null = null;
   /** 4.6I: Schärfe springt sofort auf das Ziel (Kino-Regie der Ultimates: Hand, Welle, Einschlag wechseln in Zehntelsekunden) */
   dofSnap = false;
+  /** 6.0: Gespräch – enger Schärfebereich um das Gesicht, sanft weicher Hintergrund (0 … 1) */
+  dofPortrait = 0;
+  readonly portrait = PORTRAIT_DOF;
   private time = 0;
 
   /**
@@ -301,14 +307,12 @@ export class GameRenderer {
 
     // 3. Tiefenunschärfe (braucht als Weichzeichner einen eigenen Durchgang)
     {
-      // Nur der ferne Hintergrund wird weich: Vordergrund und alles bis zur Figur bleiben scharf.
+      // Nur der ferne Hintergrund wird weich: Vordergrund und alles bis zur Figur bleiben scharf (6.0: im Gespräch auch die Schulter vorn, `portraitDof.ts`).
       const dof = new DepthOfFieldEffect(cam, { focusDistance: 25, focusRange: 120, bokehScale: 1.3, resolutionScale: 0.5 });
       // Fokus gleitet weich zum Ziel (Spielfigur oder erfasster Gegner)
       if (this.focus) this.dofFocus.copy(this.focus);
       dof.target = this.dofFocus;
-      const coc = dof.cocMaterial;
-      coc.fragmentShader = coc.fragmentShader.replace('magnitude*vec2(step(signedDistance,0.0),step(0.0,signedDistance))', 'magnitude*vec2(0.0,step(0.0,signedDistance))');
-      coc.needsUpdate = true;
+      patchPortraitDof(dof);
       this.dof = dof;
       this.dofPass = new EffectPass(cam, dof);
       composer.addPass(this.dofPass);
@@ -531,15 +535,19 @@ export class GameRenderer {
   }
 
   /** Stimmung für die Farbkorrektur: Nacht (Mondlicht-Blau) und goldene Stunde (warme Lichter), je 0 … 1 */
-  setMood(night: number, gold: number) {
+  setMood(night: number, gold: number, lift = 0) {
     const u = this.grade?.uniforms;
     if (!u) return;
     u.get('uNight')!.value = night;
     u.get('uGold')!.value = gold;
+    u.get('uLift')!.value = lift;
   }
 
+  /** Nur rechnen, nicht zeichnen (6.0, Kaltstart): Kamera, Licht und Detailstufen des Startbilds stehen fest, bevor das erste Programm in Auftrag geht */
+  mute = false;
+
   render(dt: number) {
-    if (!this.scene || !this.camera) return;
+    if (!this.scene || !this.camera || this.mute) return;
     // Sonnenstrahlen nur bei höherer Sonne: tief stehend werfen Schiffe sonst riesige Streifen übers Meer
     if (this.godRays) {
       let k = 0;
@@ -547,7 +555,7 @@ export class GameRenderer {
         const cp = this.camera.position, sp = this.sun.position;
         const elev = (sp.y - cp.y) / (Math.hypot(sp.x - cp.x, sp.y - cp.y, sp.z - cp.z) || 1);
         // ab etwa 6° Sonnenhöhe einblenden (auch Abendlicht), sehr tief wären es Streifen übers ganze Meer
-        k = clamp01((elev - 0.1) / 0.25);
+        k = Math.max(clamp01((elev - 0.1) / 0.25), godRayShared.low * clamp01(elev / 0.04));
       }
       // Bühnen ohne Sonne (Face-Off, Editor, Showcase): Strahlen aus, ohne den Durchgang zu wechseln
       this.godRays.godRaysMaterial.uniforms.weight.value = GOD_WEIGHT * k * this.config.fx.godRays * godRayShared.uGodRayAlpha.value;
@@ -562,10 +570,17 @@ export class GameRenderer {
       // Nahaufnahme (Kamera nah an der Figur, z. B. zu Fuß oder beim Lock-on): Hintergrund deutlich weicher;
       // weit weg (auf See): nur der Horizont wird weich
       const close = clamp01((14 - d) / 10);
-      const range = MathUtils.lerp(Math.max(70, d * 7), Math.max(11, d * 3.2), Math.max(close * 0.8, this.dofTarget ? 0.6 : 0));
+      const pk = this.dofPortrait;
+      const range = MathUtils.lerp(MathUtils.lerp(Math.max(70, d * 7), Math.max(11, d * 3.2), Math.max(close * 0.8, this.dofTarget ? 0.6 : 0)), Math.max(PORTRAIT_DOF.min, d * PORTRAIT_DOF.k), pk);
       this.dofRange += (range - this.dofRange) * k;
       this.dof.cocMaterial.focusRange = this.dofRange;
-      this.dof.bokehScale = MathUtils.lerp(0.9, 1.35, close); // dezent: Tiefenschärfe war zu stark, die Stadt hinter der Figur verschwamm
+      // Seitenlage des Gesichts im Blickraum: im Gespräch wird auch die Hausecke neben der Figur weich
+      const side = pk > 0 ? _talk.copy(this.dofFocus).applyMatrix4(this.camera.matrixWorldInverse) : null, slope = side && side.z < -0.1 ? side.x / side.z : 0;
+      this.dof.bokehScale = portraitBlend(this.dof, pk, MathUtils.lerp(0.9, 1.35, close), slope); // dezent: Tiefenschärfe war zu stark, die Stadt hinter der Figur verschwamm
+      this.aoEffect?.fadeBehind(d, PORTRAIT_DOF.zone, PORTRAIT_DOF.zone + 0.4, PORTRAIT_DOF.ao * pk);
+      if (side) { const w = this.camera.projectionMatrix.elements[0]; this.aoEffect?.fadeBeside(0.5 - 0.5 * slope * w, 2 / w, PORTRAIT_DOF.side); }
+      // die Nah-Spiegelung des Wassers kommt ebenfalls nach der Unschärfe ins Bild: im Gespräch blendet sie aus
+      this.ssrEffect?.setStrength(this.config.post.ssr ? 1 - pk : 0);
     }
     this.time += dt;
     heatShared.update(dt);
@@ -637,13 +652,17 @@ export class GameRenderer {
    * ein Programm hängt vom Farbraum des Ziels ab. Ohne diesen Puffer übersetzte compileAsync für den Bildschirm, und das erste echte
    * Bild musste alles noch einmal übersetzen (am Stück, mehrere Sekunden bis über eine Viertelminute beim allerersten Start).
    */
-  async precompile(scene: Scene, camera: Camera) {
+  async precompile(scene: Scene, camera: Camera, only?: readonly Object3D[]) {
     singlePassTree(scene);
     const prev = this.gl.getRenderTarget();
     const rt = (this.composer as unknown as { inputBuffer?: WebGLRenderTarget } | null)?.inputBuffer ?? null;
+    // 6.0 – Kaltstart: ALLE Aufträge in einem Zug absetzen und erst danach warten (vorher wartete jeder Durchgang auf den vorigen: die Übersetzer der
+    // Grafikkarte standen derweil still). `only` = nur diese Objekte der Szene (Startbild), mit den Lichtern der ganzen Szene
+    const jobs: Promise<unknown>[] = [];
+    const root = only ? ({ traverse: (f: (o: Object3D) => void) => { for (const o of only) f(o); }, traverseVisible: () => {} } as unknown as Object3D) : scene;
     try {
       if (rt) this.gl.setRenderTarget(rt);
-      await this.gl.compileAsync(scene, camera);
+      jobs.push(this.gl.compileAsync(root, camera, scene).catch(() => {}));
       // Auch die Vollbild-Durchgänge (Bloom, Tiefenunschärfe, Umgebungsverdeckung, Spiegelungen, Farbkorrektur …): jeder hat eigene Szene
       // und Kamera mit einem Vollbild-Netz; sie übersetzen sonst erst beim ersten Bild und zwar nacheinander.
       // 4.9.6a: Ziel JE Durchgang neu setzen – nach jedem `await` hat das laufende Bild das Ziel zurückgesetzt (Bildschirm), und die Durchgänge
@@ -653,13 +672,16 @@ export class GameRenderer {
       for (const p of passes) {
         if (!p.scene || !p.camera || p.scene === scene) continue;
         this.gl.setRenderTarget(p.renderToScreen ? null : rt);
-        try { await this.gl.compileAsync(p.scene, p.camera); } catch { /* wird beim ersten Bild übersetzt */ }
+        try { jobs.push(this.gl.compileAsync(p.scene, p.camera).catch(() => {})); } catch { /* wird beim ersten Bild übersetzt */ }
       }
     } catch {
       try { this.gl.compile(scene, camera); } catch { /* wird beim ersten Bild übersetzt */ }
     } finally {
       this.gl.setRenderTarget(prev);
     }
+    // sofort festhalten: das Streaming gibt gleich danach ferne Inseln frei, ihre Programme bleiben
+    this.pinPrograms();
+    await Promise.all(jobs);
   }
 
   /**

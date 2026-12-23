@@ -2,18 +2,25 @@
 // Balken in Echtzeit, Anführer-Krone, Wappenfarbe der Nation, Ort und Entfernung. Ein Klick visiert das Mitglied an (gezielte Heilungen),
 // Rechtsklick bzw. langer Druck öffnet das Spielermenü, „⋯“ im Kopf das Gruppenmenü (Gruppe verlassen). Geschrieben wird nur bei Änderung.
 
+import type { CharacterLook } from '../data/characterParts';
+import { glyph } from './nautical/parts';
+import { lookMedal } from './nautical/people';
+import { sign } from './nautical/signs';
+
 export interface PartyFrameView {
   id: string;
   name: string;
   level: number;
   /** Klassen-Zeichen (Wappen der Spezialisierung) und Rolle („Kombo-DPS“, „DPS/Heal“ …) */
   icon: string;
+  /** 6.0: Aussehen der Figur in Sicht (Porträt im Medaillon); fehlt: Sinnbild der Klasse */
+  look?: CharacterLook | null;
   role: string;
   crest: string;
   leader: boolean;
   hpFrac: number;
   willFrac: number;
-  /** „Ankerglück · 40 m“, „auf See · 1,2 km“, „an Bord bei …“ */
+  /** „Ankerglück · 40 m“, „auf See · 1,2 sm“, „an Bord bei …“ */
   where: string;
   /** in Sichtweite (sonst gedämpft) */
   near: boolean;
@@ -42,10 +49,10 @@ export class PartyFrames {
 
   constructor(parent: HTMLElement) {
     const el = document.createElement('section');
-    el.className = 'hud-party panel';
+    el.className = 'hud-party';
     el.hidden = true;
     el.setAttribute('aria-label', 'Gruppe');
-    el.innerHTML = '<header class="pf-head"><b>Gruppe</b><span class="pf-count"></span><button class="pf-more" type="button" aria-label="Gruppenmenü">⋯</button></header>'
+    el.innerHTML = '<header class="pf-head"><b>Gruppe</b><span class="pf-count"></span><button class="pf-more" type="button" aria-label="Gruppenmenü"></button></header>'
       + '<div class="pf-warn" hidden></div><div class="pf-list"></div>';
     parent.appendChild(el);
     this.el = el;
@@ -108,14 +115,15 @@ export class PartyFrames {
     for (let i = 0; i < rows.length; i++) {
       const v = rows[i], r = this.row(i);
       r.el.hidden = false;
-      const key = `${v.id}|${v.name}|${v.level}|${v.icon}|${v.role}|${v.crest}|${v.leader ? 1 : 0}`;
+      const key = `${v.look ? 1 : 0}|${v.id}|${v.name}|${v.level}|${v.icon}|${v.role}|${v.crest}|${v.leader ? 1 : 0}`;
       if (key !== r.key) {
         r.key = key;
         r.el.dataset.id = v.id;
-        r.name.textContent = v.leader ? `♛ ${v.name}` : v.name;
+        r.name.textContent = v.name;
+        r.el.classList.toggle('lead', v.leader);
         r.lvl.textContent = `${v.level}`;
-        r.icon.textContent = v.icon;
-        r.icon.title = v.role;
+        r.icon.innerHTML = (v.look ? lookMedal(`mate:${v.id}`, v.name, v.look, { size: 'xs', color: v.crest }) : `<span class="pf-sign">${sign(v.icon)}</span>`) + (v.leader ? glyph('crown') : '');
+        r.el.dataset.tip = v.role;
         r.el.style.setProperty('--crest', v.crest);
         r.el.setAttribute('aria-label', `${v.name}, Stufe ${v.level}, ${v.role}${v.leader ? ', Anführer' : ''} – anvisieren`);
         r.hpK = -1; r.wK = -1;

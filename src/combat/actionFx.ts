@@ -2,28 +2,13 @@
 // Vorstoßes. 4.93A-Fix: zwei Instanz-Netze statt 14 Sprites und 6 Zylinder mit je eigenem Material – ein Zeichenaufruf je Art, die Farbe
 // und das Ausblenden stehen in der Instanzfarbe, lebende Teile in festen Feldern (keine Speicheranforderung im Kampf).
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, CylinderGeometry, DoubleSide, MeshBasicMaterial, Quaternion, Color, Vector3, type Scene,
+  AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, MeshBasicMaterial, Quaternion, Color, Vector3, type DataTexture, type Scene,
 } from 'three';
+import { GHOST_H, GHOST_W, ghostTexture } from '../graphics/animeVfxForge';
 import { markShared } from '../render/dispose';
 import { InstancedFxPool } from '../render/instancedFxPool';
 import { singlePass } from '../render/shaderPool';
 import { whiteTex, type CombatFxCamera } from './fx';
-
-/** Silhouette einer Figur im Sprung-Schritt als weiches Leuchtbild (für die Nachbilder) */
-function ghostTexture(): CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 64; c.height = 128;
-  const g = c.getContext('2d')!;
-  g.filter = 'blur(3px)';
-  g.fillStyle = '#ffffff';
-  // Kopf, Rumpf, Arme, Beine – grob, das Nachbild lebt nur Sekundenbruchteile
-  g.beginPath(); g.arc(32, 18, 9, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.moveTo(20, 30); g.lineTo(44, 30); g.lineTo(40, 70); g.lineTo(24, 70); g.closePath(); g.fill();
-  g.lineCap = 'round'; g.strokeStyle = '#ffffff';
-  g.lineWidth = 7; g.beginPath(); g.moveTo(22, 34); g.lineTo(10, 58); g.moveTo(42, 34); g.lineTo(55, 54); g.stroke();
-  g.lineWidth = 9; g.beginPath(); g.moveTo(27, 70); g.lineTo(20, 120); g.moveTo(37, 70); g.lineTo(46, 118); g.stroke();
-  return markShared(new CanvasTexture(c));
-}
 
 /** Viereck (x ∈ [−0,5, 0,5], y ∈ [−0,5, 0,5]) ohne Normalen, Eckpunktfarbe 1 */
 function quad(): BufferGeometry {
@@ -36,14 +21,24 @@ function quad(): BufferGeometry {
   return markShared(g);
 }
 
-/** offener Zylinder (Radius 1, Höhe 1 um die Mitte) ohne Normalen, Eckpunktfarbe 1 */
-function tube(): BufferGeometry {
-  const src = new CylinderGeometry(1, 1, 1, 8, 1, true);
+/** Schnittspur (Halbbreite 1, Höhe 1 um die Mitte) ohne Normalen: vier gekreuzte Klingen, beidseitig spitz, vorn am hellsten, der Rand läuft auf null */
+function slashGeo(): BufferGeometry {
+  const pos: number[] = [], col: number[] = [], uv: number[] = [], idx: number[] = [];
+  const row = [[-0.5, 0, 0], [-0.2, 0.55, 0.35], [0.22, 1, 1], [0.4, 0.62, 1.5], [0.5, 0, 0.4]];
+  for (let q = 0; q < 4; q++) {
+    const a = (q / 4) * Math.PI, c = Math.cos(a), s = Math.sin(a), b = pos.length / 3, k = q ? 0.6 : 1;
+    for (const [y, w, l] of row) for (const e of [-1, 0, 1]) {
+      pos.push(c * w * e * k, y, s * w * e * k);
+      const v = e ? 0 : l;
+      col.push(v, v, v); uv.push(e * 0.5 + 0.5, y + 0.5);
+    }
+    for (let r = 0; r < row.length - 1; r++) for (let e = 0; e < 2; e++) { const i = b + r * 3 + e; idx.push(i, i + 1, i + 3, i + 1, i + 4, i + 3); }
+  }
   const g = new BufferGeometry();
-  g.setAttribute('position', src.getAttribute('position'));
-  g.setAttribute('uv', src.getAttribute('uv'));
-  g.setAttribute('color', new BufferAttribute(new Float32Array(src.getAttribute('position').count * 3).fill(1), 3));
-  g.setIndex(src.index);
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
+  g.setIndex(idx);
   g.computeBoundingSphere();
   return markShared(g);
 }
@@ -74,9 +69,9 @@ export class ActionFx {
   private si = 0;
 
   constructor(private scene: Scene) {
-    const add = (map: CanvasTexture | ReturnType<typeof whiteTex>) => singlePass(markShared(new MeshBasicMaterial({ map, vertexColors: true, side: DoubleSide, fog: false, transparent: true, depthWrite: false, blending: AdditiveBlending })));
+    const add = (map: DataTexture) => singlePass(markShared(new MeshBasicMaterial({ map, vertexColors: true, side: DoubleSide, fog: false, transparent: true, depthWrite: false, blending: AdditiveBlending })));
     this.ghostPool = new InstancedFxPool(quad(), add(ghostTexture()), ACTION_FX_CAP.ghosts, 'fx-afterimage', 8);
-    this.streakPool = new InstancedFxPool(tube(), add(whiteTex()), ACTION_FX_CAP.streaks, 'fx-streak', 8);
+    this.streakPool = new InstancedFxPool(slashGeo(), add(whiteTex()), ACTION_FX_CAP.streaks, 'fx-streak', 8);
     scene.add(this.ghostPool.mesh, this.streakPool.mesh);
   }
 
@@ -124,7 +119,7 @@ export class ActionFx {
       g[o + 4] -= dt;
       if (g[o + 4] <= 0) continue;
       const k = g[o + 4] / g[o + 5], a = 0.85 * k * k, sz = g[o + 3];
-      const w = 0.95 * sz * (1 + (1 - k) * 0.25), h = 1.9 * sz * (1 + (1 - k) * 0.08);
+      const w = GHOST_W * sz * (1 + (1 - k) * 0.35), h = GHOST_H * sz * (1 + (1 - k) * 0.05);
       G.putAxes(_r.x * w, _r.y * w, _r.z * w, _u.x * h, _u.y * h, _u.z * h, _f.x, _f.y, _f.z, g[o], g[o + 1], g[o + 2], g[o + 6] * a, g[o + 7] * a, g[o + 8] * a);
     }
     G.end();

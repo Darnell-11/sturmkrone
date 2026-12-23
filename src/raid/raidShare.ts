@@ -33,3 +33,15 @@ export function raidScope(raidInstanceId: string): string { return `rs.${hashStr
  * Wachflotte (`wache-<n>`) – gleich für alle Teilnehmer, darum führt der Shard ihre Gegner zusammen
  */
 export const raidEntityKey = (scope: string, place: string): string => `raid:${scope}:${place}`;
+
+// ---------- Startwert einer Belagerung ----------
+
+/**
+ * Der Startwert einer Instanz trägt zwei Teile: den Grundriss (obere 20 Bit) und den Versuch (untere 12). Der Grundriss bleibt gleich, bis wieder eine
+ * Festung fällt – so zeigt die Angriffskarte genau die Insel, die dich erwartet, und wer sich zurückzieht, kennt beim nächsten Mal den Weg.
+ */
+const TRY_BITS = 12;
+export const plotOf = (seed: number): number => seed >>> TRY_BITS;
+/** Grundriss-Kennung aus Festung, Spielstand und Zahl der bisher gefallenen Festungen */
+export const siegePlot = (defId: string, saveSalt: number, won: number): number => hashString(`${defId}:${Math.floor(saveSalt)}:${won}`) >>> TRY_BITS;
+export const siegeSeed = (plot: number, now: number): number => ((plot << TRY_BITS) | (hashString(`versuch:${now}`) & ((1 << TRY_BITS) - 1))) >>> 0;

@@ -25,9 +25,10 @@ import { migrateSave } from '../src/core/save/migrations';
 import { SAVE_VERSION, createSave } from '../src/core/save/types';
 import { cleanUnlocks } from '../src/raid/occupation';
 import { WORLD_RADIUS } from '../src/data/world';
-import { fitScale, setMapSafeArea } from '../src/ui/mapView';
-import { defaultLayers, drawWorldMap, lastLabels } from '../src/ui/worldMapDraw';
-import type { WorldMapData } from '../src/ui/minimap';
+import { pointAt, polyLength, riftHalf } from '../src/world/riftMath';
+import { defaultLayers, drawChartLive } from '../src/ui/map/chartLive';
+import type { WorldMapData } from '../src/ui/map/mapMarks';
+import { chartView, fakeCtx, overlaps } from './helpers/mapCanvas';
 
 const ALL = REGIONS.flatMap((r) => r.islands);
 const KAISERS = ALL.filter((i) => i.kaiser);
@@ -249,12 +250,13 @@ describe('Phase 2 · doppelter Festungsring und Phase 3 · der Kaiser', () => {
     expect(st.wins).toBe(2);
   });
 
-  it('Kaiser: zwei Phasen bei 50 %, Aura-Angriffe in Phase 2, Anti-One-Shot strenger als bei Raid-Bossen', () => {
+  it('Kaiser: drei Phasen bei 60 % und 25 %, Aura-Angriffe ab Phase 2, Anti-One-Shot strenger als bei Raid-Bossen', () => {
     for (const id of KAISER_IDS) {
       const d = kaiserBossDef(id);
       expect(d.raid).toBe('boss');
-      expect(d.phases).toBe(2);
-      expect(d.phaseAt).toEqual([0.5, -1]);
+      expect(d.phases).toBe(3);
+      expect(d.phaseAt).toEqual([0.6, 0.25]);
+      expect(d.phaseAttacks?.[3]?.some((a) => (a.label ?? '').includes('Aura'))).toBe(true);
       expect(d.hitCap).toBe(KAISER_BOSS_HIT_CAP);
       expect(d.aura).toBeTruthy();
       expect(d.phaseAttacks?.[2]?.some((a) => (a.label ?? '').includes('Aura'))).toBe(true);
@@ -347,16 +349,13 @@ describe('Zwölf Archipel-Inseln, Sturmkrone-Ruinen Stufe 4, Kriegsreichweite 6 
 
   it('kein Bauplatz steht im Wasser: jeder Platz bleibt mit seinem Freiraum vom Meeresarm bzw. der Lagune weg', () => {
     for (const s of archs) {
-      const coast = coastOf(s), rf = s.rifts![0];
+      // gebauter Lauf (gewunden, örtliche Breite), nicht die grobe Linie der Daten
+      const coast = coastOf(s), rf = SITES[s.id].rifts![0], L = polyLength(rf.pts), p = { x: 0, z: 0, dx: 0, dz: 0 };
       s.plots.forEach((pl) => {
         const [x, z] = plotCenter(s, pl, coast);
         let d = Infinity;
-        for (let i = 1; i < rf.pts.length; i++) {
-          const [ax, az] = rf.pts[i - 1], [bx, bz] = rf.pts[i];
-          const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
-          d = Math.min(d, Math.hypot(x - (ax + dx * t), z - (az + dz * t)));
-        }
-        expect(d - rf.w / 2, `${s.id} · ${pl.theme}`).toBeGreaterThan(themeItems(pl.theme, s.biome).clear * 0.55);
+        for (let q = 0; q <= L; q += 1) { pointAt(rf.pts, q, p); d = Math.min(d, Math.hypot(x - p.x, z - p.z) - Math.max(riftHalf(rf, q, L, 1), riftHalf(rf, q, L, -1))); }
+        expect(d, `${s.id} · ${pl.theme}`).toBeGreaterThan(themeItems(pl.theme, s.biome).clear * 0.55);
       });
     }
   });
@@ -386,24 +385,12 @@ describe('Zwölf Archipel-Inseln, Sturmkrone-Ruinen Stufe 4, Kriegsreichweite 6 
 
 // ---------- 6. Weltkarte ----------
 
-function fakeCtx(texts: string[]): CanvasRenderingContext2D {
-  const grad = { addColorStop() {} };
-  const target: Record<string, unknown> = {
-    measureText: (t: string) => ({ width: t.length * 6.5 }),
-    fillText: (t: string) => { texts.push(t); },
-    createRadialGradient: () => grad, createLinearGradient: () => grad,
-  };
-  return new Proxy(target, { get: (o, k: string) => (k in o ? o[k] : () => undefined), set: (o, k: string, v) => { o[k] = v; return true; } }) as unknown as CanvasRenderingContext2D;
-}
-
 describe('Weltkarte (M): größere Scheibe, Kaiser-Kronen, keine Platzhalter mehr', () => {
-  it('Desktop 1440 × 900: zweizeilige Kopfleiste und 7,5 % Rand machen die Scheibe bei 1,00× rund 35 – 45 % größer als in 4.5C', () => {
+  it('Desktop 1440 × 900: die Leisten liegen neben dem Blatt, die Scheibe ist bei 1,00× über die Hälfte größer als in 4.5C', () => {
     const before = (900 - 220 - 84) * (1 - 2 * 0.1);
-    setMapSafeArea(112, 0);
-    const now = 2 * WORLD_RADIUS * fitScale(1440, 900);
-    setMapSafeArea(0, 0);
-    expect(now / before).toBeGreaterThanOrEqual(1.35);
-    expect(now / before).toBeLessThanOrEqual(1.45);
+    // Kartenfläche des Kartentischs: Kopfleiste 3,9 rem, Seitenspalte 18,5 rem
+    const now = 2 * WORLD_RADIUS * chartView(1440 - 296, 900 - 62, 1).scale;
+    expect(now / before).toBeGreaterThanOrEqual(1.5);
   });
 
   it('bei 1,00× und 2,50× (Desktop und Handy): alle fünf Kaiser beschriftet, keine „Verbotenen Gewässer“, keine Überlappung', () => {
@@ -411,13 +398,9 @@ describe('Weltkarte (M): größere Scheibe, Kaiser-Kronen, keine Platzhalter meh
     for (const [W, H] of [[1440, 900], [390, 844]]) for (const zoom of [1, 2.5]) {
       const texts: string[] = [];
       // Ansicht wie im Spiel: 1,00× = ganze Welt; 2,50× auf Britannia (Norden) gerichtet
-      const v = { cx: 0, cz: zoom > 1 ? 13000 : 0, scale: fitScale(W, H) * zoom };
-      drawWorldMap(fakeCtx(texts), W, H, 1, v, d, { selected: null, layers: defaultLayers(), fog: null, zoom });
+      drawChartLive(fakeCtx(texts), W, H, 1, chartView(W, H, zoom, 0, zoom > 1 ? 13000 : 0), d, { selected: null, layers: defaultLayers(), zoom, t: 0 });
       expect(texts.some((t) => t.includes('Verbotene'))).toBe(false);
-      const L = lastLabels(), a: number[] = [], b: number[] = [];
-      let bad = 0;
-      for (let i = 0; i < L.count; i++) for (let j = i + 1; j < L.count; j++) { L.at(i, a); L.at(j, b); if (a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]) bad++; }
-      expect(bad, `${W}×${H} ${zoom}×`).toBe(0);
+      expect(overlaps(), `${W}×${H} ${zoom}×`).toBe(0);
       if (zoom === 1 && W > H) for (const k of KAISERS) expect(texts, k.name).toContain(k.name);
       if (zoom > 1) expect(texts).toContain('Kaiserzitadelle Britannia');
     }

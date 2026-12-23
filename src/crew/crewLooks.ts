@@ -8,6 +8,7 @@ import { seeded } from '../world/waves';
 import type { CrewRarity } from './crewTypes';
 import type { OfficerDef } from './crewOfficers';
 import type { Sailor } from './crewTypes';
+import { officerGear } from '../gear600/officerGear';
 
 /**
  * Kleidung je Seltenheit: Jacke → Beschläge → Gehrock → Goldborte → Sturmkrone-Karmesin. Kapitänsmantel und Kapitänshut bleiben der Spielfigur
@@ -45,6 +46,9 @@ export const SAILOR_HAT_LOOK: readonly Hat[] = ['bandana', 'dreispitz', 'stroh',
 
 const pick = <T,>(a: readonly T[], u: number): T => a[Math.min(a.length - 1, Math.floor(u * a.length))];
 
+/** Bart zu grauem Haar: Eisengrau mit warmem Stich – im Haarton selbst las er sich an Deck als heller, eckiger Fleck */
+const IRON_BEARD = '#5C5650';
+
 /** Aussehen eines Offiziers (fest aus seiner Tabelle, Kleidung nach Seltenheit) */
 export function officerLook(d: OfficerDef): CharacterLook {
   const l = defaultLook('pirat');
@@ -55,12 +59,16 @@ export function officerLook(d: OfficerDef): CharacterLook {
   l.hair = (hairs.includes(d.hair) ? d.hair : hairs[0]) as CharacterLook['hair'];
   l.hairColor = d.hairColor;
   l.beard = (d.female ? 'keiner' : d.beard) as CharacterLook['beard'];
+  if (l.beard !== 'keiner' && d.hairColor === '#8C8A88') l.beardColor = IRON_BEARD;
   l.top = w.top; l.legs = w.legs; l.feet = w.feet; l.hands = w.hands ?? 'keiner'; l.cape = w.cape ?? 'keiner';
   l.hat = CREW_BARE_HAIR.includes(l.hair) ? 'keiner' : w.hat;
   l.coat = 'lang';
   l.coatColor = w.coat; l.accentColor = w.accent; l.outfitColor = '#E8DCC0'; l.pantsColor = '#2A2420'; l.hatColor = w.hatColor; l.shoesColor = '#2A1C12';
   l.eyepatch = false; l.scar = d.rarity === 'mythisch' || d.rarity === 'legendaer'; l.earring = !d.female && d.rarity !== 'gewoehnlich';
   l.glasses = 'keine';
+  // 6.0: ab Episch Hut, Schultern und ein Stück nach dem Posten aus dem gemeinsamen Bestand der Socket-Ausrüstung
+  const gear = officerGear({ id: d.id, rarity: d.rarity, role: d.role, hair: l.hair }, CREW_BARE_HAIR.includes(l.hair));
+  if (gear.length) l.extra = gear;
   return l;
 }
 

@@ -17,7 +17,7 @@ import {
   promoteShip, remainingOf, repairShip, sellShip, startExpedition, stepExpeditions, swapFlagship, upgradeShip, wreckEscort,
 } from '../src/fleet/fleetRules';
 import type { ArmadaState } from '../src/fleet/fleetTypes';
-import { PORTRAIT_BUDGET } from '../src/ui/portraitMedallion';
+import { PORTRAIT_BUDGET } from '../src/ui/portraitRenderer';
 
 const src = (f: string) => readFileSync(f, 'utf8');
 const MIN = 60_000;
@@ -341,31 +341,40 @@ describe('5.0b Admin „Flotte, Gacha & UI“', () => {
     expect(res.some((p) => rarityRank(p.rarity) >= rarityRank('episch'))).toBe(true);
   });
 
-  it('Test-Armada: Schaluppe 1/1/1, Fregatte 3/3/3, Leviathan 5/5/5 mit Kapitänen und Matrosen, auf Begleiter-Plätzen', () => {
+  it('Test-Armada (6.0: vier Schiffe): Schaluppe 1/1/1, Fregatte 3/3/3, Leviathan 5/5/5 auf Begleiter-Plätzen, Brigg 2/2/2 im Hafen, alle mit Kapitän und Matrosen', () => {
     const a = emptyArmada(), r = starterRoster(4, 6);
     const { host } = fakeHost(a, r, 0);
     const f = new FleetCommand(host);
-    expect(f.testArmada(() => adminSpareOfficer(r))).toMatch(/3 Schiffe/);
-    expect(a.ships.map((s) => [s.cls, s.evo.hullTier, s.evo.sailTier, s.evo.cannonTier])).toEqual([[0, 1, 1, 1], [3, 3, 3, 3], [6, 5, 5, 5]]);
+    expect(f.testArmada(() => adminSpareOfficer(r))).toMatch(/4 Schiffe/);
+    expect(a.ships.map((s) => [s.cls, s.evo.hullTier, s.evo.sailTier, s.evo.cannonTier])).toEqual([[0, 1, 1, 1], [3, 3, 3, 3], [6, 5, 5, 5], [1, 2, 2, 2]]);
     for (const s of a.ships) {
       expect(r.officers.some((o) => o.ship === s.uid), s.name).toBe(true);
       expect(crewOf(r, s.uid).length, s.name).toBeGreaterThan(0);
     }
     expect(a.ships.filter((s) => s.status === 'escort')).toHaveLength(3);
+    // zweiter Druck: sie steht schon, kein fünftes Schiff; ein verkauftes Schiff kommt einzeln zurück
+    expect(f.testArmada(() => adminSpareOfficer(r))).toMatch(/steht schon: 4 Schiffe/);
+    expect(a.ships).toHaveLength(4);
+    a.ships.splice(a.ships.findIndex((s) => s.name === 'Nebelhorn'), 1);
+    expect(f.testArmada(() => adminSpareOfficer(r))).toMatch(/^1 Schiff in die Armada/);
+    expect(a.ships).toHaveLength(4);
   });
 
   it('das Fenster bietet alle Werkzeuge aus dem Brief (Enter-Übersicht bleibt)', () => {
-    const m = src('src/ui/menus.ts');
+    // 6.0: Bereich „Flotte, Gacha & UI“ des Master-Admins; die Vorräte sind zwei Knöpfe (500 000 Gold und 100 Briefe, 500 Hartholz)
+    const m = src('src/ui/masterAdmin.ts');
     for (const label of [
-      'Flotte, Gacha &amp; UI (Admin)', '+250 000 Gold, +500 Holz &amp; +50 Kaperbriefe', 'Test: Mythische Gacha-Zeremonie sofort auslösen (inkl. Siegel-Durchbruch)',
-      'Test-Armada spawnen (1× Schaluppe 1/1/1, 1× Fregatte 3/3/3, 1× Leviathan 5/5/5 + Kapitäne &amp; Matrosen)', 'Alle laufenden Expeditionen sofort abschließen',
-      'Multiplayer-Schiffs-Simulator (1–8 Spielerschiffe → 4−N Formel)', 'Test: Enter-Übersicht öffnen',
-    ]) expect(m, label).toContain(label);
+      'Flotte, Gacha &amp; UI', '+500 000 Gold &amp; +100 Kaperbriefe', '+500 Hartholz', 'Test: Mythische Gacha-Zeremonie sofort auslösen (inkl. Siegel-Durchbruch)',
+      'Test-Armada spawnen', 'Schaluppe 1/1/1, Fregatte 3/3/3, Leviathan 5/5/5 mit Kapitänen und Matrosen', 'Alle laufenden Expeditionen sofort abschließen',
+      'Multiplayer-Schiffs-Simulator', '(Regel 4−N)', '[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => pickChip(\'sim\'', 'Test: Enter-Übersicht öffnen',
+    ]) expect(m, label).toContain(label.replace(/&amp;/g, m.includes(label) ? '&amp;' : '&'));
+    // 6.0: `btn(text, aktion)` maskiert die Beschriftung selbst; jede Handlung ist weiter verdrahtet
+    for (const a of ['riches', 'wood', 'mythic', 'armada', 'finish']) { expect(m, a).toContain(`'${a}'`); expect(m, a).toMatch(new RegExp(`\\b${a}: \\(`)); }
   });
 });
 
 describe('5.0b Leitplanken der Oberfläche', () => {
-  const NEW = ['src/ui/nauticArt.ts', 'src/ui/portraitMedallion.ts', 'src/ui/harborScreens.ts', 'src/ui/armadaScreens.ts', 'src/ui/crewScreens.ts', 'src/ui/boardingScreen.ts',
+  const NEW = ['src/ui/nauticArt.ts', 'src/ui/portraitRenderer.ts', 'src/ui/nautical/parts.ts', 'src/ui/nautical/people.ts', 'src/ui/nautical/signs.ts', 'src/ui/harborScreens.ts', 'src/ui/armadaScreens.ts', 'src/ui/crewScreens.ts', 'src/ui/boardingScreen.ts',
     'src/fleet/fleetSound.ts', 'src/fleet/fleetCommand.ts', 'src/fleet/fleetRules.ts', 'src/fleet/fleetData.ts', 'src/fleet/fleetFormation.ts'];
 
   it('kein WebGL, keine Shader, keine Morph-Ziele, keine Texturen, keine Bezahldienste in den neuen Modulen', () => {
@@ -384,11 +393,21 @@ describe('5.0b Leitplanken der Oberfläche', () => {
     const card = css.slice(css.indexOf('.card.aaa.crew-desk {'), css.indexOf('}', css.indexOf('.card.aaa.crew-desk {')));
     // das Siegel-Overlay ist position: fixed im Fenster: keine CSS-Eigenschaft transform/filter am Fenster selbst (SVG-Attribute in Daten-URIs zählen nicht)
     expect(card).not.toMatch(/^\s*(backdrop-filter|transform|filter)\s*:/m);
-    // Anti-Excel: dunkler Grund (Mahagoni/Schiefer), Messing-Rahmen; Pergament nur für Briefe, Siegel und Plaketten
-    expect(card).toMatch(/#130f0c/);
-    expect(card).toMatch(/#1e1711/);
-    expect(css).toMatch(/\.nx-btn::after \{[^}]*translateX\(-130%\)/);
-    expect(css).toMatch(/\.nx-btn:not\(:disabled\):active \{[^}]*translateY\(1px\)/);
+    // Anti-Excel: dunkler Grund (Mahagoni/Schiefer), Messing-Rahmen; Pergament nur für Briefe, Siegel und Plaketten. Seit 6.0 trägt ihn das
+    // Designsystem für ALLE Fenster (`.nt-window, .aaa-surface`) statt nur für den Kartentisch: Holz-Textur, Rahmen, dunkle Grundtöne.
+    const theme = src('src/ui/css/nauticalTheme.css'), tokens = src('src/ui/css/tokens.css');
+    const win = theme.slice(theme.indexOf('.nt-window, .aaa-surface {'), theme.indexOf('}', theme.indexOf('.nt-window, .aaa-surface {')));
+    expect(win).toMatch(/var\(--nt-mat-oak\)/);
+    expect(win).not.toMatch(/^\s*(backdrop-filter|transform|filter)\s*:/m);
+    expect(theme).toMatch(/\.nt-window::before, \.aaa-surface\.orn::before \{[^}]*var\(--nt-art-frame\)/);
+    for (const t of ['--nt-oak-0', '--nt-oak-1', '--nt-oak-2', '--nt-slate-0']) {
+      const hex = new RegExp(`${t}: #([0-9a-f]{6})`).exec(tokens)?.[1] ?? 'ffffff';
+      expect(Math.max(...[0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16))), `${t} ist dunkel`).toBeLessThan(0x24);
+    }
+    // Goldglanz beim Überfahren und fühlbares Einrasten beim Drücken: für jeden Knopf des Designsystems
+    expect(theme).toMatch(/\.nt-btn\.nt-btn\.nt-btn:not\(:disabled\):hover::after[^{]*\{[^}]*animation: nt-sheen/);
+    expect(theme).toMatch(/@keyframes nt-sheen/);
+    expect(theme).toMatch(/\.nt-btn\.nt-btn\.nt-btn:not\(:disabled\):active[^{]*\{[^}]*translateY\(2px\)/);
   });
 
   it('Porträt-Medaillons: Zeichenflächen-Cache unter 2 MB', () => {
@@ -396,7 +415,12 @@ describe('5.0b Leitplanken der Oberfläche', () => {
   });
 
   it('Messing-Klick beim Drücken (WebAudio), die F1 – F5-Leiste behält ihr Messing', () => {
-    expect(src('src/ui/menus.ts')).toMatch(/addEventListener\('pointerdown'[\s\S]{0,200}crew-desk[\s\S]{0,200}brassClick/);
+    // 6.0: der Klang beim Drücken sitzt einmal für alle Fenster in ui/nautical/index.ts (main.ts schaltet ihn ein), nicht mehr nur am Kartentisch
+    const nt = src('src/ui/nautical/index.ts');
+    expect(nt).toMatch(/addEventListener\('pointerdown'[\s\S]{0,300}nauticalSound\([\s\S]{0,120}'latch'\)/);
+    expect(nt).toMatch(/PRESS =[^;]*button/);
+    expect(src('src/main.ts')).toMatch(/installNautical\(/);
+    expect(src('src/ui/nautical/sounds.ts')).not.toMatch(/new (window\.)?(webkit)?AudioContext|new Audio\(/);
     const css = src('src/ui/css/crew.css');
     expect(css).toMatch(/\.hud-orders \{ display: flex; flex-direction: column;/);
     expect(css).toMatch(/\.cap-crew \.cc-alert \{[^}]*color: #9c1426/);

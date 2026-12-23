@@ -11,10 +11,14 @@ import {
 } from '../src/data/megaIslands';
 import { buildBlueprints, sitePiers } from '../src/world/islandBlueprint';
 import { coastK } from '../src/world/islandGround';
-import { RIFT_GAP, inCrossing, pointAt, polyLength, riftBlockHalf, riftWallOff } from '../src/world/riftMath';
+import { RIFT_GAP, inCrossing, pointAt, polyLength, riftBlockHalf, riftHalf, riftWallOff } from '../src/world/riftMath';
 import { STREAM, WorldStreamer, nextLevel, streamLead, type StreamHost } from '../src/world/worldStreamer';
-import { LabelPlacer, centerOn, labelShown, worldToScreenInto, type MapView } from '../src/ui/mapView';
-import { labelRank } from '../src/ui/worldMapDraw';
+import { LabelPlacer, labelShown } from '../src/ui/mapView';
+import { labelRank } from '../src/ui/map/chartLive';
+import { planToScreen } from '../src/ui/map/planView';
+import { planSteps } from '../src/ui/map/islandPlan';
+import { planSourceOf } from './helpers/mapPlan';
+import { chartView } from './helpers/mapCanvas';
 
 const ALL: IslandDef[] = REGIONS.flatMap((r) => r.islands);
 // die fünf Kaiser-Zitadellen (4.5D) nutzen das Format der Mega-Inseln, zählen hier aber nicht mit (eigene Prüfung: tests/kaiserCitadels.test.ts)
@@ -111,8 +115,8 @@ function reachable(m: MegaIslandSpec, withBridges: boolean): (x: number, z: numb
     for (let s = 0; s <= L; s += 0.5) {
       if (withBridges && inCrossing(r, L, s)) continue;
       pointAt(r.pts, s, p);
-      const half = riftBlockHalf(r.w);
-      for (let o = -half; o <= half; o += cell / 2) {
+      const l = riftBlockHalf(2 * riftHalf(r, s, L, 1)), rr = riftBlockHalf(2 * riftHalf(r, s, L, -1));
+      for (let o = -rr; o <= l; o += cell / 2) {
         const x = p.x - p.dz * o, z = p.z + p.dx * o;
         const i = Math.floor((x + R) / cell), j = Math.floor((z + R) / cell);
         if (i >= 0 && j >= 0 && i < n && j < n) blocked[j * n + i] = 1;
@@ -347,7 +351,7 @@ describe('Open-World-Landkämpfe: Bezirke, Kommandant, Beute', () => {
 
 describe('Weltkarte: aufgeräumte Mitte, Mega-Inseln als Orientierungspunkte', () => {
   it('die alten Meeresnamen in der Kartenmitte sind fort', () => {
-    const draw = readFileSync(new URL('../src/ui/worldMapDraw.ts', import.meta.url), 'utf8');
+    const draw = ['chartArt', 'chartLive', 'chartData', 'mapLinks'].map((f) => readFileSync(new URL(`../src/ui/map/${f}.ts`, import.meta.url), 'utf8')).join('\n');
     expect(draw).not.toContain('r.name.toUpperCase()');
     for (const n of ['NEBELARCHIPEL', 'NORDWACHT', 'GLUTRING', 'STURMGÜRTEL', 'SCHLUNDRIFF']) expect(draw).not.toContain(n);
   });
@@ -359,17 +363,16 @@ describe('Weltkarte: aufgeräumte Mitte, Mega-Inseln als Orientierungspunkte', (
 
   it('bei 1× und 2,5× überlappt keine Beschriftung; alle sechs Mega-Namen finden bei 1× ihren Platz (Desktop und Handy)', () => {
     for (const [W, H] of [[1440, 900], [390, 844]] as const) for (const zoom of [1, 2.5]) {
-      const v: MapView = { cx: 0, cz: 0, scale: 1 };
-      centerOn(v, W, H, 0, 0, zoom);
+      const q0 = chartView(W, H, zoom), v = { cx: q0.cx, cz: q0.cz, s: q0.scale, w: W, h: H };
       const p = new LabelPlacer(400);
       const s = { x: 0, y: 0 };
       const sorted = ALL.slice().sort((a, b) => labelRank(b) - labelRank(a) || b.r - a.r);
       const placedMegas = new Set<string>();
       for (const i of sorted) {
         if (!labelShown(labelRank(i), zoom)) continue;
-        worldToScreenInto(v, W, H, i.x, i.z, s);
+        planToScreen(v, i.x, i.z, s);
         if (s.x < -80 || s.x > W + 80 || s.y < -60 || s.y > H + 60) continue;
-        const w = i.name.length * (i.mega ? 8.2 : 6.6), y = s.y - i.r * v.scale * 1.15 - 8;
+        const w = i.name.length * (i.mega ? 8.2 : 6.6), y = s.y - i.r * v.s * 1.15 - 8;
         if (p.tryPlace(s.x - w / 2, y - 13, s.x + w / 2, y + 3) && i.mega && !i.kaiser) placedMegas.add(i.id);
       }
       const r: number[] = [], q: number[] = [];
@@ -381,10 +384,16 @@ describe('Weltkarte: aufgeräumte Mitte, Mega-Inseln als Orientierungspunkte', (
     }
   });
 
-  it('die Karte zeigt Topografie: Höhenlinien, Spalten mit Brücken und Stege; Sprungziele sind die Mega-Inseln', () => {
-    const draw = readFileSync(new URL('../src/ui/worldMapDraw.ts', import.meta.url), 'utf8');
-    expect(draw).toContain('function drawTopo(');
-    const map = readFileSync(new URL('../src/ui/worldMap.ts', import.meta.url), 'utf8');
+  it('die Ortskarten zeigen Topografie: Höhenlinien, Spalten mit Brücken und Stege; Sprungziele der Seekarte sind die Mega-Inseln', () => {
+    for (const id of MEGA_IDS) {
+      const it = planSteps(planSourceOf(id));
+      let r = it.next(); while (!r.done) r = it.next();
+      expect(r.value.contours.length, id).toBeGreaterThan(2);
+      expect(r.value.piers.length, id).toBeGreaterThan(0);
+      expect(r.value.rifts.length, id).toBe(SITES[MEGA_BY_ID[id].id]?.rifts?.length ?? 0);
+      expect(r.value.rifts.every((q) => q.cross.length > 0), id).toBe(true);
+    }
+    const map = readFileSync(new URL('../src/ui/map/mapScreen.ts', import.meta.url), 'utf8');
     expect(map).toContain("data-a=\"jump\"");
     expect(map).not.toContain("data-a=\"region\"");
   });

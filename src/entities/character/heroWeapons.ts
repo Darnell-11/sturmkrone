@@ -192,11 +192,16 @@ let armed = false;
  */
 let playerArmed = false;
 const mayLoad = (holder: string) => armed && (holder !== 'player' || playerArmed);
+/** 6.0: dieselbe Freigabe für die Socket-Ausrüstung (nie vor dem Hauptmenü; Figuren der Welt erst ab dem ersten Spielzustand, Bühnen sofort) */
+export const heroWeaponsMayLoad = (world: boolean): boolean => armed && (!world || playerArmed);
+const armCbs: (() => void)[] = [];
+export function onHeroWeaponsArmed(cb: () => void) { armCbs.push(cb); }
 /** Ab jetzt dürfen Waffen-Dateien laden (nach Hauptmenü und zweiter Vorwärm-Stufe, `Game`): die gemerkten Wünsche der Halter laden sofort */
 export function armHeroWeapons() {
   if (armed) return;
   armed = true;
   for (const [h, id] of holders) if (mayLoad(h)) void streamHeroWeapon(id, `hw:${h}`);
+  for (const cb of armCbs) cb();
 }
 /** Erster Spielzustand ('play', `Game`): ab jetzt lädt auch die Waffe der Spielfigur (vorher nur merken) */
 export function armPlayerHeroWeapon() {
@@ -204,6 +209,7 @@ export function armPlayerHeroWeapon() {
   playerArmed = true;
   const id = holders.get('player');
   if (armed && id) void streamHeroWeapon(id, 'hw:player');
+  for (const cb of armCbs) cb();
 }
 /**
  * Waffe eines Halters (Spielfigur 'player', Editor-Bühne 'editor', Mitspieler 'mmo:<id>'): lädt sie in den Bereich `hw:<halter>` und gibt die
@@ -303,7 +309,7 @@ export function heroWeaponFor(id: HeroWeaponId, look: { blade: string; glow?: bo
     g.userData.bladeLen = M.bladeLen;
     if (k.scabbard) g.userData.hipScab = id;
     // 3B-Abschluss: Großschwert und Langschwert führt die linke Hand am Griff unter der rechten (Rig-Halte-Schicht, Lage entlang +Y)
-    if ((id === 'w_grossschwert' || id === 'w_langschwert') && typeof M.pommelY === 'number') g.userData.twoHand = M.pommelY * HOLD_POSE.two.grip;
+    if ((id === 'w_grossschwert' || id === 'w_langschwert') && typeof M.pommelY === 'number') g.userData.twoHand = Math.max(M.pommelY * HOLD_POSE.two.grip, -HOLD_POSE.two.max);
   } else if (M.kind === 'staff') {
     // Stäbe und Zepter: am Steuer schräg über den Rücken (Kopf über der Schulter)
     g.userData.carryLen = M.len;

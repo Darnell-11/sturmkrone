@@ -4,6 +4,8 @@ import { cleanMegaSave } from '../../data/megaIslands';
 import { cleanKaiserSave } from '../../data/kaiserBattle';
 import { genderOf, sanitizeLook } from '../../data/characterParts';
 import { cleanConquest, cleanUnlocks } from '../../raid/occupation';
+import { cleanRaidSave } from '../../raid/raidSave';
+import { cleanWardrobe } from '../../gear600/wardrobe';
 import { cleanReputation } from '../../data/reputation';
 import { ARMOR, WEAPONS } from '../../data/items';
 import { AMMO_UNLOCK, cleanEconomy } from '../../data/economy';
@@ -24,9 +26,11 @@ import { cleanTalents, mergeFajiPoints, milestonesEarned, poolTotal, techSpentOf
 import { TALENT } from '../../data/talentTrees';
 import { endgameEarned } from '../../data/gear';
 import { cleanInstance, isPrivate, legacyInstance } from '../../story/tutorialInstance';
+import { cleanStory, placeStory } from '../../story/storyState';
 import { autoFill, awakenGeist, classFromLegacy, cleanClass, fitClass } from '../../data/classes';
 import { cleanAllegiance, newAllegiance } from '../../data/allegiance';
 import { cleanWarQuests } from '../../story/warQuests';
+import { cleanWaypoint } from '../../ui/map/waypoint';
 
 type Migration = (data: Record<string, any>) => Record<string, any>;
 
@@ -241,6 +245,14 @@ export const MIGRATIONS: Record<number, Migration> = {
   // 30: Etappe 5.0b – EINE Flotten-Datenquelle. Begleitschiffe der Flotte aus 4.3.1 werden Flottenschiffe der Armada (Klasse, Ausbau, Rumpf, im Dock,
   // ohne Kapitän); ihre Klassen verlassen die Liste der besessenen Flaggschiff-Klassen. Die alte `fleet` und der leere Platzhalter `fleet5` fallen weg.
   29: (d) => armadaFromLegacy(d),
+  // 31: Update 6.0 – Kleiderschrank der Socket-Ausrüstung (`gear.wardrobe`, `gear.transmog`) und Raids (`progress.raids`). Nichts ändert sich an Werten,
+  // Beutel oder Aussehen; die neuen Felder legen `cleanWardrobe` und `cleanRaidSave` unten leer an. Das Gedächtnis der Geschichte
+  // (`progress.story`) entsteht unten mit `placeStory`: laufende Kapitel bleiben, was davor liegt, gilt als erledigt.
+  30: (d) => {
+    const progress = isRecord(d.progress) ? { ...d.progress } : d.progress;
+    if (isRecord(progress)) delete progress.story;
+    return { ...d, ...(progress ? { progress } : {}), version: 31 };
+  },
 };
 
 /** 29 → 30: alte Flotte (4.3.1) in die Armada umwandeln */
@@ -332,6 +344,8 @@ export function migrateSave(raw: unknown, gameVersion: string): MigrationResult 
   const rawInstance = isRecord(data.progress) ? data.progress.instance : undefined;
   // 4.7E: Treue ebenso nur aus dem Stand selbst (die Standardwerte tragen „kein Team“; ein gewähltes Team bleibt für immer)
   const rawAllegiance = isRecord(data.progress) ? data.progress.allegiance : undefined;
+  // 6.0: Gedächtnis der Geschichte nur aus dem Stand selbst (fehlt es, wird der Stand in die drei Akte eingeordnet)
+  const rawStory = isRecord(data.progress) ? data.progress.story : undefined;
   // 5.0a: die Crew nur aus dem Stand selbst (die Standardwerte tragen eine neue Startbesetzung)
   const rawRoster = data.roster;
   // 5.0b: die Armada ebenso nur aus dem Stand selbst
@@ -343,18 +357,27 @@ export function migrateSave(raw: unknown, gameVersion: string): MigrationResult 
   delete (filled as unknown as Record<string, unknown>).fleet;
   delete (filled as unknown as Record<string, unknown>).fleet5;
   filled.progress.allegiance = cleanAllegiance(rawAllegiance);
+  if (isRecord(rawStory)) filled.progress.story = cleanStory(rawStory); else placeStory(filled.progress);
   // 4.7E: Live-Kriegs-Quests säubern (fremd oder kaputt: leer)
   filled.world.warQuests = filled.world.warQuests ? cleanWarQuests(filled.world.warQuests) : null;
   if (filled.player.faction !== 'pirat' && filled.player.faction !== 'marine') filled.player.faction = 'pirat';
   filled.player.look = sanitizeLook({ ...filled.player.look, gender }, filled.player.faction);
+  // 6.0: Spieltag (Mondphase, Leuchtnächte) – ganze Zahl ab 0
+  filled.world.day = Number.isFinite(filled.world.day) ? Math.min(99999, Math.max(0, Math.floor(filled.world.day as number))) : 0;
   // Lebendiges Meer: fremde oder kaputte Daten fallen weg (dann beginnt es neu)
   filled.world.seaEvents = cleanWorldEvents(filled.world.seaEvents);
   // Weltkarte: gespeicherte Entdeckungen säubern; was der Stand schon weiß (besucht, erobert), gilt immer als entdeckt – auch bei frühen Ständen der Version 19
   filled.world.chart = chartOnLoad(filled.world.chart, filled.progress);
+  // 6.0: eigener Wegpunkt der Karte (fehlt oder kaputt = keiner)
+  filled.world.waypoint = cleanWaypoint(filled.world.waypoint);
   // Mega-Inseln (4.4A): Ruhezeiten säubern (fehlt das Feld in älteren Ständen, bleibt es leer: alles bereit)
   filled.world.mega = cleanMegaSave(filled.world.mega);
   // Kaiser-Zitadellen (4.5D): Ruhezeiten und Siege säubern (fehlt das Feld, stehen alle fünf in voller Stärke)
   filled.world.kaiser = cleanKaiserSave(filled.world.kaiser);
+  // 6.0: Kleiderschrank der Socket-Ausrüstung säubern (Besessenes ist immer freigeschaltet)
+  cleanWardrobe(filled.gear);
+  // 6.0: Überfälle, Kajüten-Kasse und Trophäen-Offiziere säubern (fehlt das Feld: leer)
+  filled.progress.raids = cleanRaidSave(filled.progress.raids, (Math.floor(filled.meta.created) % 2147483647) | 1);
   // Ökosystem der Mächte (4.5A): nur die Form prüfen; den Inhalt säubert das Spiel beim Laden mit Register und Inseldaten (`cleanFactionWar`)
   const fw = filled.world.factionWar as unknown;
   filled.world.factionWar = fw && typeof fw === 'object' && (fw as { v?: unknown }).v === 1 ? (fw as SaveData['world']['factionWar']) : null;

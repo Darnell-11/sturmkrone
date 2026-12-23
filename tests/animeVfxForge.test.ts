@@ -8,7 +8,7 @@ import { ActionCombatEngine, createFighter, makeInput, type ActionBody, type Act
 import { ACTION_STYLES, type ActionHit, type ActionMove, type ActionStyleId } from '../src/data/actionStyles';
 import { ULTIMATES, ULTIMATE_ORDER } from '../src/data/cataclysms';
 import { CataclysmFx, FX_CAP, FX_PRIMS, PRIM_LOOK, type FxPrim } from '../src/combat/cataclysmFx';
-import { AnimeVfxForge, INK_LEVELS, VFX_TEX_KEYS, VFX_TEX_SIZE, VFX_TEX_WRAP, vfxTexturePixels, vfxTextures } from '../src/graphics/animeVfxForge';
+import { AnimeVfxForge, INK_LEVELS, ghostPixels, puffPixels, puffTexture, stonePixels, stoneTexture, VFX_TEX_KEYS, VFX_TEX_SIZE, VFX_TEX_WRAP, vfxTexturePixels, vfxTextures } from '../src/graphics/animeVfxForge';
 import { CATACLYSM_DUR, CataclysmDirector, type CataclysmHost } from '../src/world/cataclysmDirector';
 import { splitShipModel, updateShipSplit } from '../src/entities/ship/shipSplit';
 import type { NavalSystem } from '../src/naval/naval';
@@ -41,6 +41,17 @@ describe('Die sechs prozeduralen Anime-VFX-Texturen', () => {
       expect(maxL, key).toBeGreaterThan(240);
       expect(minA, key).toBeLessThan(10);
     }
+  });
+
+  it('Bruchstein (6.0): deckend, mittlere Helligkeit, klare Fugen und nahtlos in beide Richtungen', () => {
+    const S = VFX_TEX_SIZE, px = stonePixels(), at = (x: number, y: number) => px[(y * S + x) * 4];
+    let sum = 0, lo = 0, hi = 0, edge = 0, inner = 0;
+    for (let i = 0; i < px.length; i += 4) { expect(px[i + 3]).toBe(255); sum += px[i]; if (px[i] < 70) lo++; if (px[i] > 200) hi++; }
+    const n = S * S;
+    expect(sum / n / 255).toBeGreaterThan(0.45); expect(sum / n / 255).toBeLessThan(0.7);
+    expect(lo / n).toBeGreaterThan(0.01); expect(hi / n).toBeGreaterThan(0.03);
+    for (let i = 0; i < S; i++) { edge += Math.abs(at(i, 0) - at(i, S - 1)) + Math.abs(at(0, i) - at(S - 1, i)); for (const k of [60, 130, 200]) inner += (Math.abs(at(i, k) - at(i, k - 1)) + Math.abs(at(k, i) - at(k - 1, i))) / 3; }
+    expect(edge).toBeLessThan(inner * 1.8);
   });
 
   it('rein und deterministisch: jeder Start erzeugt dieselben Pixel', () => {
@@ -96,18 +107,43 @@ function programKey(m: InstancedMesh): string {
   return [mat.type, !!mat.map, mat.vertexColors, mat.side, mat.fog, opaque, mat.alphaTest > 0, !!g.attributes.normal, !!g.attributes.uv, g.attributes.color?.itemSize, !!m.instanceColor].join('|');
 }
 
+describe('Staubballen (6.0)', () => {
+  it('zerrissener Umriss statt runder Tupfer, innen Struktur, am Bildrand leer', () => {
+    const S = VFX_TEX_SIZE, px = puffPixels(), a = (x: number, y: number) => px[(y * S + x) * 4 + 3];
+    for (let i = 0; i < S; i++) for (const v of [a(i, 0), a(i, S - 1), a(0, i), a(S - 1, i)]) expect(v).toBe(0);
+    // Abstand der Kante (halbe Deckung) von der Mitte in 48 Richtungen: ein runder Ball streut dort um null
+    const R: number[] = [];
+    for (let k = 0; k < 48; k++) { const t = (k / 48) * Math.PI * 2; let r = S * 0.49; while (r > 0 && a(Math.round(S / 2 + Math.cos(t) * r), Math.round(S / 2 + Math.sin(t) * r)) < 110) r--; R.push(r / S); }
+    const m = R.reduce((s, r) => s + r, 0) / R.length, dev = Math.sqrt(R.reduce((s, r) => s + (r - m) ** 2, 0) / R.length);
+    expect(m).toBeGreaterThan(0.18); expect(dev / m).toBeGreaterThan(0.08);
+    const L: number[] = []; for (let y = 80; y < 176; y += 3) for (let x = 80; x < 176; x += 3) L.push(px[(y * S + x) * 4]);
+    const lm = L.reduce((s, l) => s + l, 0) / L.length; expect(lm).toBeGreaterThan(170); expect(Math.sqrt(L.reduce((s, l) => s + (l - lm) ** 2, 0) / L.length)).toBeGreaterThan(9);
+    expect(puffTexture()).toBe(puffTexture());
+  });
+
+  it('das Nachbild ist ein zerrissener Schleier: nirgends deckend, waagrecht gestreift, am Rand leer', () => {
+    const W = VFX_TEX_SIZE / 2, H = VFX_TEX_SIZE, px = ghostPixels(), a = (x: number, y: number) => px[(y * W + x) * 4 + 3] / 255;
+    let max = 0, sum = 0, dx = 0, dy = 0;
+    for (let y = 1; y < H; y++) for (let x = 1; x < W; x++) { const v = a(x, y); max = Math.max(max, v); sum += v; dx += Math.abs(v - a(x - 1, y)); dy += Math.abs(v - a(x, y - 1)); }
+    // eine gefüllte weiße Gestalt (Alpha 1) las sich als Piktogramm
+    expect(max).toBeLessThan(0.78); expect(max).toBeGreaterThan(0.35); expect(sum / (W * H)).toBeGreaterThan(0.04);
+    expect(dy).toBeGreaterThan(dx * 1.3);
+    for (let y = 0; y < H; y++) { expect(a(0, y)).toBe(0); expect(a(W - 1, y)).toBeLessThan(0.02); }
+  });
+});
+
 describe('Ein Programm für alle durchscheinenden Schichten (keine neuen Shader)', () => {
   const fx = new CataclysmFx(new Scene());
   const meshes: InstancedMesh[] = [];
   for (const p of FX_PRIMS) meshes.push(...fx.meshesOf(p));
 
-  it('jede Grundform trägt eine der sechs Texturen – kein glattes Einzel-Primitiv mehr', () => {
+  it('jede Grundform trägt eine der sechs Texturen, festes Gestein die Stein-Textur – kein glattes Einzel-Primitiv mehr', () => {
     const tex = vfxTextures();
-    const sources = new Set<unknown>(VFX_TEX_KEYS.map((k) => tex[k].source));
+    const sources = new Set<unknown>(VFX_TEX_KEYS.map((k) => tex[k].source)), stone = stoneTexture().source, puff = puffTexture().source;
     for (const m of meshes) {
       const mat = m.material as MeshBasicMaterial;
       expect(mat.map, m.name).toBeTruthy();
-      expect(sources.has(mat.map!.source), m.name).toBe(true);
+      expect(/rock/i.test(m.name) ? mat.map!.source === stone : m.name === 'fx-smoke' ? mat.map!.source === puff : sources.has(mat.map!.source), m.name).toBe(true);
       expect(mat.vertexColors, m.name).toBe(true);
       expect(mat.side, m.name).toBe(DoubleSide);
       expect(mat.fog, m.name).toBe(false);

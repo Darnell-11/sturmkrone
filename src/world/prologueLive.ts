@@ -505,7 +505,7 @@ export class PrologueLive {
   /** Schwarzbarts Piraten-Crew: Geschützmannschaften an jeder Kanone, Läufer mittschiffs, Takler – instanziert, nicht die Truppen der Figur */
   private spawnCrew() {
     const ship = this.host.ship();
-    const tr = new TroopRenderer(ship.model.group, true, { palette: RAID_TROOPS.crew, cap: 90 });
+    const tr = new TroopRenderer(ship.model.group, true, { palette: RAID_TROOPS.crew, cap: 90, shield: false });
     this.crew = tr;
     const deckY = ship.model.deckY;
     const L = ship.cls.L, W = ship.cls.W;
@@ -537,8 +537,9 @@ export class PrologueLive {
     this.deckStart = { lx: DECK_CREW.startSide * W * 0.5, lz: DECK_CREW.startAt * L };
     tr.visible = true;
     // Raid-Truppen von Grünmarkt (Szene 3): Marine gegen Bürgerwehr (Welt-Koordinaten)
-    this.raidMarine = new TroopRenderer(this.host.scene, true, { palette: RAID_TROOPS.marine, cap: 60 });
-    this.raidWehr = new TroopRenderer(this.host.scene, true, { palette: RAID_TROOPS.wehr, cap: 40 });
+    const ground = (x: number, z: number, y: number) => this.host.groundY(x, z, y);
+    this.raidMarine = new TroopRenderer(this.host.scene, true, { palette: RAID_TROOPS.marine, cap: 60, ground });
+    this.raidWehr = new TroopRenderer(this.host.scene, true, { palette: RAID_TROOPS.wehr, cap: 40, ground });
     this.raidMarine.visible = false; this.raidWehr.visible = false;
   }
 
@@ -1321,7 +1322,7 @@ export class PrologueLive {
     if (this.crew) {
       for (const v of this.crewViews) {
         const side = v.tx >= 0 ? 1 : -1;
-        this.crew.fall(v, v.heads, { flingX: side, flingZ: 0, flingP: 9 + this.rnd() * 5 });
+        this.crew.fall(v, v.heads, { flingX: side, flingZ: 0, flingP: 9 + this.rnd() * 5, deep: 14 });
         v.heads = 0;
       }
     }

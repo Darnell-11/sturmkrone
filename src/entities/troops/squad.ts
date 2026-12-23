@@ -3,10 +3,10 @@
 // Gestaffelte KI: jeder Trupp denkt nur alle ~0,25 s (versetzt), Bewegung und Angriffstakt laufen jedes Bild.
 // Verbündete blockieren die Spielfigur nie: es gibt keine Kollision mit ihr, nur weiche Trennung der Trupps und Offiziere untereinander.
 import { NavAgent, unstick, type NavGrid } from '../../ai/navGrid';
+import { backoffSpot } from '../../ai/landRoles';
 import type { CommandState, TroopType } from '../../data/troops';
 import { TROOPS, troopHeadStats } from '../../data/troops';
 import { mintEntityId, type EntityId } from '../../sim/entityId';
-import { routeDone, stepRoute, type Route } from '../../world/docking';
 import type { AllyTarget } from '../../combat/allyTarget';
 import { wrapAngle } from '../../core/mathUtil';
 
@@ -43,7 +43,7 @@ export interface TroopWorld {
 /** Ein Hindernis, dem Trupps weich ausweichen (andere Trupps, Offiziere) – nie die Spielfigur */
 export interface SoftBody { x: number; z: number; radius: number; /** der Trupp selbst (wird übersprungen) */ owner?: object }
 
-/** Ankunft: Übersetzen im Beiboot vom Schiff zum Strand (Küste ohne Steg). Über Gangway, Planken und Leitern geht der Trupp zu Fuß (`route`). */
+/** Ankunft: Übersetzen im Beiboot vom Schiff zum Strand (Küste ohne Steg). */
 export interface Landing {
   /** Wartezeit bis zum Start, Dauer und Fortschritt (s) */
   delay: number;
@@ -55,6 +55,7 @@ export interface Landing {
 }
 
 const _steer = { x: 0, z: 0 };
+const _back = { x: 0, z: 0 };
 const _unstuck = { x: 0, z: 0 };
 const _slot = { x: 0, z: 0 };
 
@@ -92,11 +93,6 @@ export class TroopSquad implements AllyTarget {
   deadT = 0;
   /** Übersetzen im Beiboot (null = an Land oder an Deck) */
   landing: Landing | null = null;
-  /** Laufweg über Gangway, Planken oder Leitern (null = frei); `homeBound`: geht zurück an Bord und verschwindet dort (zählt nicht mehr als Ziel) */
-  route: Route | null = null;
-  homeBound = false;
-  /** Heimweg beendet: der Trupp kann entfernt werden */
-  arrivedHome = false;
   readonly radius = 0.6;
   /** Enge der Aufstellung 0,5 … 1: auf schmalem Boden (Steg, Deck an der Reling) rücken die Köpfe zusammen, statt ins Wasser zu ragen */
   squeeze = 1;
@@ -108,6 +104,8 @@ export class TroopSquad implements AllyTarget {
   private readonly hpHead: number;
   private readonly dmgHead: number;
   private atkT: number;
+  /** Ziel in Reichweite: der Angriffstakt läuft */
+  private inReach = false;
   private thinkT: number;
   private target: TroopFoe | null = null;
   private goalX = 0; private goalZ = 0;
@@ -130,7 +128,7 @@ export class TroopSquad implements AllyTarget {
   }
 
   /** Lebt der Trupp und steht an Land/Deck (nicht mehr im Boot)? Nur dann können Gegner ihn treffen. */
-  get alive() { return this.heads > 0 && !this.landing && !this.homeBound; }
+  get alive() { return this.heads > 0 && !this.landing; }
   /** Sind noch Köpfe da (auch im Boot)? */
   get present() { return this.heads > 0; }
   get taunt() { return false; }
@@ -157,6 +155,8 @@ export class TroopSquad implements AllyTarget {
   auraSpeed = 1;
   /** Hat der Verband gerade ein Ziel? */
   get engaged() { return !!this.target && this.target.alive; }
+  /** Sekunden bis zum nächsten Schlag oder Schuss (groß = keiner steht bevor); die Darstellung holt damit rechtzeitig aus */
+  get swingIn(): number { return this.inReach && this.heads > 0 ? Math.max(0, this.atkT) : 99; }
   /** Ziel des Verbandes (Anzeige, Prüfung) */
   get focus(): TroopFoe | null { return this.target; }
   get def() { return TROOPS[this.typ]; }
@@ -229,9 +229,6 @@ export class TroopSquad implements AllyTarget {
     this.holdX = this.x; this.holdZ = this.z;
   }
 
-  /** Laufweg beginnen (z. B. über die Gangway); die Aufstellung rückt auf der Brücke eng zusammen */
-  startRoute(r: Route, homeBound = false) { this.route = r; this.homeBound = homeBound; this.arrivedHome = false; this.target = null; this.hasGoal = false; }
-
   /** Ort des Trupps im Boot (0 … 1 Fortschritt); null, wenn der Trupp schon an Land ist */
   landingPose(): { x: number; z: number; y: number; waiting: boolean } | null {
     const L = this.landing;
@@ -263,17 +260,6 @@ export class TroopSquad implements AllyTarget {
       if (L.t >= L.total) this.finish();
       return;
     }
-    // Laufweg (Gangway, Planke, Leiter): marschiert in enger Aufstellung, ohne zu kämpfen; hängt er an der Kante, rückt er nach (Wächter in `stepRoute`)
-    if (this.route) {
-      if (routeDone(this.route)) { this.route = null; if (this.homeBound) this.arrivedHome = true; this.holdX = this.x; this.holdZ = this.z; }
-      else {
-        const st = stepRoute(this, this.route, dt, this.def.speed * 1.2, w.ground, 1.5);
-        if (st.moving) this.faceTo(st.heading, dt);
-        this.move = st.moving ? 0.6 : 0;
-        this.squeeze += (0.45 - this.squeeze) * Math.min(1, dt * 6);
-        return;
-      }
-    }
     const d = this.def;
     // Verluste melden (gesammelt, nicht bei jedem Treffer)
     this.textT -= dt;
@@ -287,6 +273,7 @@ export class TroopSquad implements AllyTarget {
     if (this.target && !this.target.alive) { this.target = null; this.thinkT = Math.min(this.thinkT, 0.05); }
 
     // --- Bewegen ---
+    this.inReach = false;
     let speed = 0;
     const tg = this.target;
     let reach = 0;
@@ -294,7 +281,7 @@ export class TroopSquad implements AllyTarget {
       const dx = tg.x - this.x, dz = tg.z - this.z, dist = Math.hypot(dx, dz) || 1;
       reach = d.ranged ? d.range * 0.85 : d.range * 0.85 + tg.radius;
       this.faceTo(Math.atan2(dx, dz), dt);
-      if (d.ranged && dist < 4.5) { this.goalX = this.x - (dx / dist) * 3; this.goalZ = this.z - (dz / dist) * 3; this.hasGoal = true; speed = d.speed * 0.8; }
+      if (d.ranged && dist < Math.min(6.5, reach * 0.5) && backoffSpot(w.nav(), this.x, this.z, tg.x, tg.z, this.radius, this.seed < 0.5 ? -1 : 1, _back)) { this.goalX = _back.x; this.goalZ = _back.z; this.hasGoal = true; speed = d.speed * 0.9; }
       else if (dist > reach) { this.goalX = tg.x - (dx / dist) * Math.max(0.5, reach * 0.8); this.goalZ = tg.z - (dz / dist) * Math.max(0.5, reach * 0.8); this.hasGoal = true; speed = d.speed; }
       else { this.hasGoal = false; this.attack(dt, tg, dx / dist, dz / dist, w); }
     }
@@ -423,6 +410,7 @@ export class TroopSquad implements AllyTarget {
   /** Angriffstakt: der Trupp schlägt oder schießt gemeinsam; Schaden = Köpfe × Wert je Kopf (Nahkampf: etwa die Hälfte steht an der Front) */
   private attack(dt: number, tg: TroopFoe, dx: number, dz: number, w: TroopWorld) {
     const d = this.def;
+    this.inReach = true;
     this.atkT -= dt;
     if (this.atkT > 0) return;
     this.atkT = d.cd * (0.9 + this.seed * 0.2);

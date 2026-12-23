@@ -133,11 +133,35 @@ export function groundTintAt(f: AnkerFine, i: number, j: number): [number, numbe
   return GT;
 }
 
+/**
+ * 6.0 – winzige Grasinseln (höchstens `TINY_GREEN` Rasterpunkte): sie standen als einzelne Dreiecke mit hellem Rand im Boden. Ihre Netze bleiben
+ * unverändert, sie tragen nur den Randwert −1, und der Shader lässt sie weg (darunter liegt überall das Grundnetz)
+ */
+export const TINY_GREEN = 4;
+const TINY_STACK = new Int32Array(TINY_GREEN + 1);
+export function tinyGreen(v: Float32Array, nx: number, k: number): boolean {
+  if (!(v[k] > 0)) return false;
+  const S = TINY_STACK;
+  let n = 1;
+  S[0] = k;
+  // Nachbarn wie im Netz: waagrecht, senkrecht und über die Diagonale der Zelle
+  for (let i = 0; i < n; i++) for (let d = 0; d < 6; d++) {
+    const q = S[i] + (d === 0 ? 1 : d === 1 ? -1 : d === 2 ? nx : d === 3 ? -nx : d === 4 ? nx - 1 : 1 - nx);
+    if (!(v[q] > 0)) continue;
+    let known = false;
+    for (let e = 0; e < n; e++) if (S[e] === q) { known = true; break; }
+    if (known) continue;
+    if (n === TINY_GREEN) return false;
+    S[n++] = q;
+  }
+  return true;
+}
+
 class Layer {
   pos: number[] = []; nor: number[] = []; uv: number[] = []; col: number[] = []; hv: number[] = []; idx: number[] = [];
   private ids = new Map<number, number>();
   /** 4.9.6e-Fix: `edge` = Feld der Schicht je Rasterpunkt (0 an der Kante): ergibt `aSkHv` = Abstand zur Kante (0 … 1 ab `EDGE_SPAN` Einheiten innen) */
-  constructor(private f: AnkerFine, private nrm: Float32Array, private lift: number, private uvK: number, private edge: Float32Array | null = null) {}
+  constructor(private f: AnkerFine, private nrm: Float32Array, private lift: number, private uvK: number, private edge: Float32Array | null = null, private tiny: Uint8Array | null = null) {}
   /** Rasterpunkt */
   corner(i: number, j: number): number {
     const key = (j * this.f.nx + i) * 4;
@@ -163,7 +187,7 @@ class Layer {
     const l = Math.hypot(nx, ny, nz) || 1;
     nx /= l; ny /= l; nz /= l;
     this.nor.push(nx, ny, nz);
-    if (this.edge) { const e = this.edge[a] + (this.edge[b] - this.edge[a]) * t; this.hv.push(Math.max(0, Math.min(1, e / EDGE_SPAN))); }
+    if (this.edge) { const e = this.edge[a] + (this.edge[b] - this.edge[a]) * t; this.hv.push(this.tiny && (this.tiny[a] || this.tiny[b]) ? -1 : Math.max(0, Math.min(1, e / EDGE_SPAN))); }
     if (this.uvK) {
       this.uv.push(x * this.uvK, z * this.uvK);
       // Pflaster: großflächige Helligkeits- und Farbschwankung (alte, geflickte, ausgetretene Flächen) – bricht die Kachel-Wiederholung
@@ -261,6 +285,11 @@ export function* ankerTerrainSteps(f: AnkerFine, m: AnkerTerrainMats): Generator
     }
     if ((j & 63) === 63) yield;
   }
+  const tiny = new Uint8Array(n);
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) if (vegN[j * nx + i] > 0 && tinyGreen(vegN, nx, j * nx + i)) tiny[j * nx + i] = 1;
+    if ((j & 63) === 63) yield;
+  }
   const vid = new Int32Array((TILE + 1) * (TILE + 1));
   for (let tj = 0; tj < nz - 1; tj += TILE) for (let ti = 0; ti < nx - 1; ti += TILE) {
     const i1 = Math.min(nx - 1, ti + TILE), j1 = Math.min(nz - 1, tj + TILE);
@@ -278,7 +307,7 @@ export function* ankerTerrainSteps(f: AnkerFine, m: AnkerTerrainMats): Generator
       col.push(t[0], t[1], t[2]);
       return (vid[q] = pos.length / 3 - 1);
     };
-    const grass = new Layer(f, nrm, 0.03, 0, vegN), cob = new Layer(f, nrm, COB_LIFT, 1 / m.cobSize);
+    const grass = new Layer(f, nrm, 0.03, 0, vegN, tiny), cob = new Layer(f, nrm, COB_LIFT, 1 / m.cobSize);
     for (let j = tj; j < j1; j++) for (let i = ti; i < i1; i++) {
       const k = j * nx + i;
       if (Math.max(h[k], h[k + 1], h[k + nx], h[k + nx + 1]) <= SEA_CUT) continue;

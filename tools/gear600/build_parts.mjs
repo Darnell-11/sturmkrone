@@ -1,0 +1,30 @@
+// Bausteine für neue Kleiderteile (`add`/`drop` in den Flicken): Vektoren, Strahlen und nächste Punkte auf Dreiecken, Raster-Sammler, Ablage.
+import { clamp } from './chart.mjs';
+export const TAU = Math.PI * 2, sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); }, mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+/** Treffer eines Strahls auf Dreiecke: Entfernungen, nah nach fern */
+export function hits(pos, tris, o, d, far = 0.45, front = false) { const out = []; for (let t = 0; t < tris.length; t += 3) { const a = tris[t] * 3, b = tris[t + 1] * 3, c = tris[t + 2] * 3, ax = pos[a], ay = pos[a + 1], az = pos[a + 2], e1x = pos[b] - ax, e1y = pos[b + 1] - ay, e1z = pos[b + 2] - az, e2x = pos[c] - ax, e2y = pos[c + 1] - ay, e2z = pos[c + 2] - az, px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x, det = e1x * px + e1y * py + e1z * pz; if (front ? det > -1e-13 : Math.abs(det) < 1e-13) continue; const sx = o[0] - ax, sy = o[1] - ay, sz = o[2] - az, u = (sx * px + sy * py + sz * pz) / det; if (u < -1e-4 || u > 1.0001) continue; const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x, v = (d[0] * qx + d[1] * qy + d[2] * qz) / det; if (v < -1e-4 || u + v > 1.0001) continue; const r = (e2x * qx + e2y * qy + e2z * qz) / det; if (r > 0 && r < far) out.push(r); } return out.sort((a, b) => a - b); }
+/** nächster Punkt auf Dreiecken → Ecken und Anteile */
+export function nearest(pos, tris, q) { let best = 1e9, o = null; for (let t = 0; t < tris.length; t += 3) { const I = [tris[t], tris[t + 1], tris[t + 2]], A = [pos[I[0] * 3], pos[I[0] * 3 + 1], pos[I[0] * 3 + 2]]; if (Math.abs(A[0] - q[0]) > 0.16 || Math.abs(A[1] - q[1]) > 0.16) continue; const B = [pos[I[1] * 3], pos[I[1] * 3 + 1], pos[I[1] * 3 + 2]], C = [pos[I[2] * 3], pos[I[2] * 3 + 1], pos[I[2] * 3 + 2]], ab = sub(B, A), ac = sub(C, A), n = cross(ab, ac), nn = dot(n, n); if (nn < 1e-16) continue; const ap = sub(q, A); let v = dot(cross(ap, ac), n) / nn, w = dot(cross(ab, ap), n) / nn;
+  if (v < 0 || w < 0 || v + w > 1) { const seg = (p, e, f) => clamp(dot(p, e) / f), c1 = seg(ap, ab, dot(ab, ab)), c2 = seg(ap, ac, dot(ac, ac)), bc = sub(C, B), c3 = seg(sub(q, B), bc, dot(bc, bc)), cand = [[c1, 0], [0, c2], [1 - c3, c3]]; let bd = 1e9; for (const [a, b] of cand) { const p = add(add(A, ab, a), ac, b), d = Math.hypot(...sub(p, q)); if (d < bd) { bd = d; v = a; w = b; } } }
+  const p = add(add(A, ab, v), ac, w), d = Math.hypot(...sub(p, q)); if (d < best) { best = d; o = { s: I, w: [1 - v - w, v, w] }; } } return o; }
+/** Sammler der neuen Teile */
+export class Build { constructor() { this.p = []; this.n = []; this.uv = []; this.t = []; this.src = []; }
+  /** Raster P[i][j] mit Kartenstellen; `out(p)` = grobe Außenrichtung; Normalen weich über gleiche Lagen des Rasters */
+  grid(P, UV, src, out, skip = null) { const a = P.length, b = P[0].length, at = this.p.length, N = new Map(), key = (p) => p.map((v) => Math.round(v * 5e4)).join(), tris = [];
+    for (let i = 0; i < a - 1; i++) for (let j = 0; j < b - 1; j++) { const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]]; for (const [x, y, z] of [[0, 1, 2], [0, 2, 3]]) { const [A, B, C] = [q[x], q[y], q[z]].map(([u, v]) => P[u][v]), f = cross(sub(B, A), sub(C, A)); if (Math.hypot(...f) < 1e-12 || (skip && skip(A) && skip(B) && skip(C))) continue; tris.push([q[x], q[y], q[z], f]); } }
+    let side = 0; for (const [A, B, C, f] of tris) { const m = P[A[0]][A[1]]; side += dot(f, out(m)); void B; void C; } const s = side < 0 ? -1 : 1;
+    for (const [A, B, C, f] of tris) for (const q of [A, B, C]) { const k = key(P[q[0]][q[1]]), v = N.get(k) ?? [0, 0, 0]; for (let e = 0; e < 3; e++) v[e] += f[e] * s; N.set(k, v); }
+    for (let i = 0; i < a; i++) for (let j = 0; j < b; j++) { this.p.push(P[i][j]); this.n.push(unit(N.get(key(P[i][j])) ?? out(P[i][j]))); this.uv.push(UV[i][j]); this.src.push(typeof src === 'function' ? src(P[i][j], i, j) : src); }
+    for (const [A, B, C] of tris) { const I = [A, B, C].map(([i, j]) => at + i * b + j); if (s < 0) I.reverse(); this.t.push(...I); } } }
+export const grid = (a, b, f) => Array.from({ length: a }, (_, i) => Array.from({ length: b }, (_, j) => f(i, j, i / (a - 1), j / (b - 1))));
+
+const b64 = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64');
+/** Neue Teile und weggefallene Dreiecke in den Flicken schreiben (Datei-Achsen: die Figur schaut nach −Z); `drop` = Merker je fertigem Dreieck */
+export function store(part, G, drop) {
+  // `G.at` = neue Nummer je alter Nummer (unbenutzte Punkte fallen weg)
+  { const use = [...new Set(G.t)], at = G.at = new Map(use.map((v, i) => [v, i])); for (const k of ['p', 'n', 'uv', 'src']) G[k] = use.map((v) => G[k][v]); G.t = G.t.map((v) => at.get(v)); }
+  const m = G.p.length, s = new Uint16Array(m * 4), w = new Uint8Array(m * 4), p = new Int16Array(m * 3), n = new Int8Array(m * 3), uv = new Uint16Array(m * 2);
+  for (let i = 0; i < m; i++) { const q = G.src[i]; let left = 255; q.s.forEach((v, k) => { const x = k === q.s.length - 1 ? 0 : Math.min(left, Math.round(clamp(q.w[k]) * 255)); s[i * 4 + k] = v; w[i * 4 + k] = x; left -= x; }); w[i * 4 + q.s.length - 1] += left; for (let k = q.s.length; k < 4; k++) s[i * 4 + k] = q.s[0]; [-1, 1, -1].forEach((g, e) => { p[i * 3 + e] = Math.round(G.p[i][e] * g * 1e4); n[i * 3 + e] = Math.round(clamp(G.n[i][e] * g, -1, 1) * 127); }); for (let e = 0; e < 2; e++) uv[i * 2 + e] = Math.round(clamp(G.uv[i][e]) * 65535); }
+  const runs = []; for (let t = 0; t < drop.length; t++) if (drop[t]) { if (runs.length && runs.at(-2) + runs.at(-1) === t) runs[runs.length - 1]++; else runs.push(t, 1); }
+  part.drop = runs; part.add = { s: b64(s), w: b64(w), p: b64(p), n: b64(n), uv: b64(uv), t: b64(Uint16Array.from(G.t)) };
+}

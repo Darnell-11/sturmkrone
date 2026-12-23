@@ -15,7 +15,6 @@ import './ui/css/panels.css';
 import './ui/css/hud.css';
 import './ui/css/screens.css';
 import './ui/css/yard.css';
-import './ui/css/talents.css';
 import './ui/css/classes.css';
 import './ui/css/touch.css';
 import './ui/css/prologue.css';
@@ -25,13 +24,23 @@ import './ui/css/theme.css';
 import './ui/css/editor.css';
 import './ui/css/aaa.css';
 import './ui/css/surface.css';
+import './ui/css/nauticalTheme.css';
+import './ui/css/map.css';
+import './ui/css/views.css';
+import './ui/css/codex.css';
+import './ui/css/inventory.css';
+import './ui/css/logbook.css';
 import './ui/css/crew.css';
+import './ui/css/raids.css';
+import './ui/css/title.css';
+import './ui/css/respond.css';
 import { Game } from './core/game';
 import { WebGLUnavailableError } from './render/renderer';
 import { loadArchModels, loadEnvModels } from './world/envModels';
 import { loadWorldProps, WORLD_PROPS } from './world/worldProps';
 import { preloadGoldMaster } from './entities/ship/goldMasterModel';
 import { LoadingScreen } from './ui/loadingScreen';
+import { installNautical } from './ui/nautical';
 import { preload } from './core/preload';
 import { tick } from './core/yield';
 import { forgeSizeForTier, forgeStart } from './graphics/pbrMaterialForge';
@@ -95,6 +104,8 @@ try {
   SHIP_QA.cls = readShipParam(location.search, SHIP_CLASSES.map((c) => c.id));
   // 4.9.8c-6: Galionsfigur und Schiffs-Effekt für Prüfungen (`?figurehead=<id>&gold=0|1&effect=<id>`, `none` = nichts)
   COSMETIC_QA.look = cosmeticQuery(location.search);
+  // 6.0: Tooltips, Plaketten, Mauszeiger und Tastenklänge der Nautik-Oberfläche (ein Einstieg für alle Fenster)
+  installNautical(document.getElementById('ui')!);
   const game = new Game(document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, true);
   if (TEST_HULL.on) {
     void import('./ui/testHullPanel').then((m) => m.mountTestHullPanel({

@@ -26,11 +26,11 @@ describe('4.9.7a · Designsystem: eine Quelle der Farben', () => {
       expect(m, `--aaa-${k} fehlt`).toBeTruthy();
       expect(m![1].trim().toLowerCase()).toBe(v.toLowerCase());
     }
-    expect(AAA_THEME.obsidian).toBe('#0b0e12');
+    expect(AAA_THEME.obsidian).toBe('#0d0b09');
     expect(AAA_THEME.gold).toBe('#c29b57');
     expect(AAA_THEME['gold-dim']).toBe('#8c6d38');
     expect(AAA_THEME.ink).toBe('#eae3d2');
-    expect(AAA_THEME['ink-2']).toBe('#98a0aa');
+    expect(AAA_THEME['ink-2']).toBe('#b8a684');
   });
 
   it('Editor-Skin: die `--skt-*`-Werte in theme.css stimmen mit UI_THEME überein (Editor-Kern unverändert, nur die Haut)', () => {

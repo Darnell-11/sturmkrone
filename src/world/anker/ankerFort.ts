@@ -913,7 +913,8 @@ interface WallOpts {
   /** Glättungsläufe (Standard 3; die Nordmauer glättet vollständig, auch rückwärts von der Terrassenkante in die Senke) */
   passes?: number;
 }
-function wallRun(B: Batch, sink: AnkerSink, Hh: H, line: P2, cx: number, cz: number, opts: WallOpts = {}): WallNode[] {
+/** Knoten einer Mauerlinie: Grundhöhe und geglättete Höhe des Wehrgangs (Bau der Mauer und alles, was an ihr hängt, rechnen gleich) */
+function wallNodes(Hh: H, line: P2, opts: WallOpts = {}): WallNode[] {
   const nodes: WallNode[] = [], base = opts.base ?? ((x: number, z: number) => gh(Hh, x, z, 0)), slope = opts.slope ?? 0.3;
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1], b = line[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ns = Math.max(1, Math.round(L / 7));
@@ -923,6 +924,22 @@ function wallRun(B: Batch, sink: AnkerSink, Hh: H, line: P2, cx: number, cz: num
   for (let pass = 0; pass < (opts.passes ?? 3); pass++) for (let i = 0; i < nodes.length; i++) {
     for (const j of [i - 1, i + 1]) if (nodes[j]) { const d = Math.hypot(nodes[j].x - nodes[i].x, nodes[j].z - nodes[i].z); nodes[i].yW = Math.max(nodes[i].yW, nodes[j].yW - d * slope); }
   }
+  return nodes;
+}
+
+/** Update 6.0: Höhe des Wehrgangs der Stadtmauer an der Stelle neben (x, z) – Efeu hängt von dort, nicht von einer geschätzten Höhe */
+export function wallTopNear(Hh: H, line: P2, x: number, z: number): number {
+  const n = wallNodes(Hh, line);
+  let best = Infinity, y = 0;
+  for (let i = 1; i < n.length; i++) {
+    const a = n[i - 1], b = n[i], dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz))), d = Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
+    if (d < best) { best = d; y = a.yW + (b.yW - a.yW) * t; }
+  }
+  return y;
+}
+
+function wallRun(B: Batch, sink: AnkerSink, Hh: H, line: P2, cx: number, cz: number, opts: WallOpts = {}): WallNode[] {
+  const nodes = wallNodes(Hh, line, opts);
   const th = WALL.th / 2;
   // Knicke: 0,9 m vor und hinter jedem Knick läuft der Wehrgang eben – im Überlappungs-Keil zweier geneigter Platten wich die Laufhöhe sonst
   // bis 0,19 m von der sichtbaren Platte ab

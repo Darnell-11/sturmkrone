@@ -1,6 +1,7 @@
 // Patch 4.9.5 – Katalog der Hero-Figuren: Grundkörper (Mann 1,76 m, Frau 1,60 m), Schieberegler (Shape Keys), Frisuren, Bärte, Kleidung und Zubehör.
 // Rein (ohne three.js): Daten, die Zuordnung alter Aussehen-Felder auf die neuen Teile und die Kodierung der Schieberegler für Spielstand und Netz.
 // Modelle: public/assets/characters/hero495/ (body_<sex>.glb) und wear/<teil>_<sex>.glb, Karten wear/<textur>_{col,nrm,orm}.webp.
+import { SOCKET_BY_ID } from '../gear600/catalog';
 import { FEMALE_HAIR, HAIR_STYLES, MALE_HAIR, heroHair, type CharacterLook, type Gender } from './characterParts';
 
 /**
@@ -202,6 +203,8 @@ const HAT_MAP: Record<string, string | null> = {
 /** Was eine Figur trägt (Kennungen je Platz, null = nichts) */
 export interface HeroOutfit {
   top: string | null; legs: string | null; feet: string | null; hands: string | null; cape: string | null; hat: string | null; hair: string | null; beard: string | null; acc: string[];
+  /** 6.0: ein Kopfteil der Socket-Ausrüstung sitzt auf dem Kopf – das Haar liegt flach wie unter einem Hut (nicht unter der offenen Krone) */
+  flatHair?: boolean;
   /** Block C2: der Bart entsteht nur auf der Gesichts-Leinwand (fein gestrichelte Strähnen, kein 3D-Netz, keine Datei) */
   beardFlat?: boolean;
 }
@@ -248,24 +251,29 @@ export function heroOutfit(look: CharacterLook): HeroOutfit {
   const covered = heroItem('top', top)?.covers ?? [];
   if (covered.includes('legs')) legs = null;
   if (covered.includes('feet')) feet = null;
-  const hat = HAT_MAP[look.hat] ?? null;
+  // 6.0: Socket-Ausrüstung – Kopfteile ersetzen den Hut, Schulterteile den Schulterpanzer, Rückenteile den langen Umhang (Null-Clipping)
+  const gear = (look.extra ?? []).map((id) => SOCKET_BY_ID[id]).filter((p) => !!p);
+  const headGear = gear.find((p) => p.kind === 'head') ?? null, mask = headGear?.model === 'gear_mask_ghost_corsair';
+  const hat = headGear ? null : HAT_MAP[look.hat] ?? null;
   // Glatze = keine Frisur; 4.9.5b: Frisuren gibt es nur für ihre Grundfigur, alte Kennungen übersetzt `heroHair`
   const hh = heroHair(look.hair, g);
   const hair = hh === 'glatze' ? null : hh;
-  const beard = g === 'male' && look.beard && look.beard !== 'keiner' ? look.beard : null;
+  const beard = g === 'male' && look.beard && look.beard !== 'keiner' && !mask ? look.beard : null;
   const acc: string[] = [];
-  if (look.glasses && look.glasses !== 'keine') acc.push('brille');
-  if (look.eyepatch) acc.push('augenklappe');
+  if (look.glasses && look.glasses !== 'keine' && !mask) acc.push('brille');
+  if (look.eyepatch && !mask) acc.push('augenklappe');
   // Block C1: beide Grundfiguren tragen `acc_ohrring` – bis Block B bekam die Frau das Paar `acc_ohrringe`, ihr von Hand im Fit-Studio
   // nachgestellter `acc_ohrring_female` wurde im Spiel nie gezeigt. Fit-Studio und Spiel zeigen jetzt dasselbe Modell.
   if (look.earring) acc.push('ohrring');
   // Block C1: Umhang – eigener Platz, unabhängig vom Oberteil (alte Stände ohne Feld: keiner); nicht über dem Waffenmeister-Gewand
-  const cape = look.cape && look.cape !== 'keiner' && !heroItem('top', top)?.covers ? look.cape : null;
+  const cape = look.cape && look.cape !== 'keiner' && !heroItem('top', top)?.covers
+    && !(look.cape === 'kapitaen' && gear.some((p) => p.kind === 'back')) && !(look.cape === 'schulterpanzer' && gear.some((p) => p.kind === 'shoulder')) ? look.cape : null;
   return {
     top: heroItem('top', top) ? top : null, legs: heroItem('legs', legs) ? legs : null, feet: heroItem('feet', feet) ? feet : null,
     hands: heroItem('hands', hands) ? hands : null, cape: heroItem('cape', cape) ? cape : null, hat: heroItem('hat', hat) ? hat : null, hair: hair && heroItem('hair', hair) ? hair : null,
     beard: beard && heroItem('beard', beard) ? beard : null, acc,
     beardFlat: !!beard && CANVAS_BEARDS.includes(beard) && canvasLook(look),
+    ...(headGear && !headGear.openHair ? { flatHair: true } : {}),
   };
 }
 
@@ -276,7 +284,7 @@ export function outfitFiles(o: HeroOutfit): { slot: HeroSlot; item: HeroItem; fi
     const it = heroItem(slot, id);
     if (!it) return;
     // ein oben offener Hut (Kronenreif) sitzt auf der normalen Frisur
-    const flat = slot === 'hair' && !!o.hat && !heroItem('hat', o.hat)?.keepHair;
+    const flat = slot === 'hair' && (!!o.flatHair || (!!o.hat && !heroItem('hat', o.hat)?.keepHair));
     out.push({ slot, item: it, file: flat ? `${it.file}_hat` : it.file });
   };
   add('top', o.top); add('legs', o.legs); add('feet', o.feet); add('hands', o.hands); add('cape', o.cape); add('hat', o.hat); add('hair', o.hair);

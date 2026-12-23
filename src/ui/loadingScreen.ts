@@ -11,6 +11,7 @@
  * 4.9.7a-Boot-Finish: geschmiedete Altgold-Leiste (Doppelrahmen, Spitz-Ornamente, Kompass-Raute, Glut-Füllung mit Funken-Kopf) auf einer
  * Obsidian-Bühne; Funken und Bokeh-Glut in zwei Ebenen, atmende Lichtkegel, Goldglanz über der Krone, Nebel, Wetterleuchten.
  */
+import { LOADING_TIPS } from '../data/loadingTips';
 import { BootEmbers } from './bootEmbers';
 
 /** Aufbau des Boot-Ladebildschirms – gleich wie in index.html (dort steht er fest, damit er vor allen Skripten da ist) */
@@ -39,15 +40,7 @@ export function bootLoaderHtml(base: string): string {
     </div>`;
 }
 
-const TIPS = [
-  'Halte den schweren Angriff gedrückt – aufgeladen trifft er mit voller Wucht.',
-  'Eine Rolle macht dich kurz unverwundbar. Gedrückt während eines Schlags, folgt sie direkt danach.',
-  'Breitseiten treffen alles, was im leuchtenden Fächer neben deinem Schiff liegt.',
-  'Schwache Schiffe kannst du entern – dann kämpfst du an Deck um die Beute.',
-  'Faji-Fähigkeiten lernst du im Faji-Baum (Stern oben rechts).',
-  'Im Sturm sind die Wellen höher – und die Beute fetter.',
-  'In Tavernen hört man Gerüchte über Schätze und Legenden.',
-];
+const TIPS: readonly string[] = LOADING_TIPS.map((t) => t.text);
 
 export class LoadingScreen {
   private el: HTMLElement;

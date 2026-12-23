@@ -1,7 +1,7 @@
 // Phase 4.6J – MMO-Ziel-Erfassung, Ziel-Fenster, Zielhilfe und Verbündeten-Schutz, entkoppelte Schiffs-Zerlegung ohne Bild-Spitze,
 // Akt-2-Bildregelung der Kino-Regie und die Trennung von Monitor-Auflösung und Grafikstufen.
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial } from 'three';
 import {
   RELATION_RING, TARGET, TargetPool, aimYaw, broadsideSide, canHarm, cleanTargetState, cycleTarget, frameView, newFrameView, newTargetState,
@@ -354,16 +354,17 @@ describe('Schiffs-Zerlegung über mehrere Bilder (kein 20 – 35-ms-Bild mehr)',
     expect(SPLIT_FRAME_MS).toBeLessThanOrEqual(3);
     const ships = [bigShip(60), bigShip(60)];
     const sts = ships.map((s, i) => beginShipSplit(s.root, i ? 'length' : 'cross', 30, 6, 2.5, i + 1, 0, i ? 4 : 2));
-    let frames = 0;
-    const spans: number[] = [];
-    while (pendingShipSplits() && frames < 200) { const t0 = performance.now(); pumpShipSplits(); spans.push(performance.now() - t0); frames++; }
+    let frames = 0, now = 0, most = 0;
+    // Arbeit zählen statt Wanduhr (die maß unter Last der ganzen Suite die Nachbarn mit): jeder Blick auf die Uhr kostet hier genau TICK ms,
+    // ein Bild darf also höchstens so oft nachsehen, wie Ticks ins Budget passen (plus das Teilstück, das gerade läuft)
+    const TICK = 0.25, watch = vi.spyOn(performance, 'now').mockImplementation(() => (now += TICK));
+    try {
+      while (pendingShipSplits() && frames < 200) { const t0 = now; pumpShipSplits(); most = Math.max(most, now - t0); frames++; }
+    } finally { watch.mockRestore(); }
     expect(sts.every((s) => s.ready)).toBe(true);
-    // 4.9.8c-8 (Stabilität): Wanduhr-Spitzen unter Last der ganzen Suite (GC, parallele Worker) sind kein Fehler der Zerlegung.
-    // Geprüft wird darum das mittlere Bild (im Budget) und ein grober Deckel für den Ausreißer; dass ein Auftrag sich über mehrere
-    // Bilder verteilt, prüft der Test davor mit kleinem Budget deterministisch.
-    spans.sort((x, y) => x - y);
-    expect(spans[Math.floor(spans.length / 2)]).toBeLessThan(SPLIT_FRAME_MS + 6);
-    for (const s of sts) expect(s.maxStepMs).toBeLessThan(80);
+    expect(frames).toBeGreaterThan(1);
+    expect(most).toBeLessThanOrEqual(SPLIT_FRAME_MS + 4 * TICK);
+    for (const s of sts) expect(s.maxStepMs).toBeLessThanOrEqual(SPLIT_FRAME_MS + 2 * TICK);
   });
 
   it('abgebaute Schiffe: der Auftrag verfällt, Teile hängen nirgends fest', () => {
@@ -533,11 +534,14 @@ describe('Ozean: kein Kachel-/Gitter-Muster in der Ferne', () => {
     const o = readFileSync('src/world/ocean.ts', 'utf8');
     expect(o).not.toMatch(/vec2 fp = vSkW\.xz \* 0\.05 \+ skOsc/);
     expect(o).toMatch(/for \(int i = 0; i < 12; i\+\+\)[\s\S]{0,200}2\.39996/);
-    expect(o).toMatch(/smoothstep\(2\.5, 5\.0, len \/ max\(foot, 1e-3\)\)/);
+    // Wellenzüge unter gut vier Bildpunkten blenden aus (kein Flimmern, kein Moiré). 6.0: der Fußabdruck zählt je Laufrichtung – längs zum Blick
+    // `skFoot`, quer dazu die Breite eines Bildpunkts; die Schwelle bleibt
+    expect(o).toMatch(/float fq = camD \* 0\.0011;/);
+    expect(o).toMatch(/smoothstep\(2\.5, 5\.0, len \/ max\(length\(vec2\(skFoot \* dot\(d, fv\), fq \* \(d\.x \* fv\.y - d\.y \* fv\.x\)\)\), 1e-3\)\)/);
     expect(o).toMatch(/vec2 skWarp = /);
     expect(o).toMatch(/rq \/ 61\.7/);
     expect(o).toMatch(/float skHgtK = 1\.0 - smoothstep\(140\.0, 520\.0, camD\)/);
-    // 4.9.8c-1: Schlüssel sk-ocean34 (trockene Rümpfe), Programmzahl unverändert
-    expect(o).toMatch(/sk-ocean34-/);
+    // 6.0: Schlüssel sk-ocean60 (Leuchten, Wolkenschatten, Spurenkarte), Programmzahl unverändert
+    expect(o).toMatch(/sk-ocean60-/);
   });
 });

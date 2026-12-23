@@ -63,6 +63,7 @@ import { deckGates } from '../../world/docking';
 import { holeSockets, lowerDeckFloorOf, lowerDeckLayout, STAIR_RUN, type LowerDeck } from '../../data/shipSockets';
 import { bilgeMaterial } from '../../world/fountain';
 import { buildBilgeOnly, buildTestInterior, hatchSpot, lowerPillars, TEST_HULL, type TestHullView } from './testHull';
+import { CABIN_MIRROR, cabinMirrorX, mirrorFrameGeos, mirrorGlassGeo } from '../../gear600/cabinMirror';
 import { DECK_LANDING, gmBulwarkInner, gmOuterTop, gmRailY, gmUpperX, goldMasterLayout, hasGoldMaster } from '../../data/shipGoldMaster';
 import { peekGoldMaster, zoneTints } from './goldMasterModel';
 import { GM_LID_OPEN, GM_LOD, lidKey, placeGoldMaster } from './goldMasterShip';
@@ -246,6 +247,9 @@ const _up = new Vector3(0, 1, 0), _dir = new Vector3(), _q = new Quaternion();
 /** 4.9.8c-2: Grate der Oberlicht-Pyramide (Ausrichtung beim Bau, keine Speicheranforderung je Grat) */
 const _ribZ = new Vector3(0, 0, 1), _ribDir = new Vector3();
 // Metalle aus der PBR-Schmiede (4.4A): gehämmerter Kanonenstahl für Eisen und Bronze, gebürstetes Messing für Gold
+/** Spiegelglas der Kajüte (geteilt): glattes Metall spiegelt Himmel und Laterne */
+let mirrorGlass: Material | null = null;
+const MIRROR_GLASS = () => (mirrorGlass ??= markShared(toon({ color: '#8B979C', spec: 1, metalness: 0.92, roughness: 0.2 })));
 const IRON = () => toon({ color: '#4A3326', spec: 0.9, metalness: 0.85, roughness: 0.78, forge: 'kanonenstahl' });
 /** 4.7D: veredelte Oberflächen der Schwarzen Krone (Rezepte aus graphics/pbrMaterialForge.ts) */
 const finishMat = (k: keyof typeof FLAGSHIP_FINISH) => { const f = FLAGSHIP_FINISH[k]; return toon({ color: f.color, spec: f.spec, metalness: f.metalness, roughness: f.roughness, forge: f.forge, ...(f.emissive ? { emissive: f.emissive } : {}) }); };
@@ -1480,8 +1484,9 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
     const zc = (z0 + z1) / 2, yc = (yb + yp) / 2;
     if (GL) { sg2.translate(-zc, -yc, 0); sg2.computeVertexNormals(); }
     const sm = toon({ color: 0xffffff, side: DoubleSide, map: sailTex(false, 120, false), unique: true, micro: 'cloth', forge: 'segeltuch', roughness: 0.92, normalMap: forgeSet('segeltuch').normal, normalScale: 0.55 });
-    // Gold-Master ohne Alpha-Test (wie die Rahsegel: `alphaTest` ist ein Programm-Merkmal und kostete ein eigenes Programm)
-    if (!GL) sm.alphaTest = 0.5;
+    // 6.0: Alpha-Test genau wie bei den Rahsegeln (`alphaTest` ist ein Programm-Merkmal): ohne ihn hatte allein dieses Segel ein eigenes Programm,
+    // das erst beim ersten Dreimaster in Sicht übersetzt wurde (5,7 s Stillstand beim allerersten Spielstart)
+    sm.alphaTest = 0.5;
     const spU = GL ? makeSailUniforms(z0 - z1, yp - yb, yc * 0.7, sailGlow) : null;
     const sp2 = new Mesh(sg2, spU ? sailMaterial(sm, spU) : sm);
     sp2.rotation.y = -Math.PI / 2;
@@ -2045,6 +2050,16 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
           addGeo(new BoxGeometry(ww, 0.03, 0.03).translate(wx, wy - hh * 0.1, zA + 0.055), FR);
         }
       }
+      // 6.0: Spiegel neben der Tür ([E] öffnet den Kleiderschrank)
+      {
+        const mx = cabinMirrorX(GL ? GL.quarter.doorHalf : doorWC / 2), my = D + Math.min(CABIN_MIRROR.y, castleH - 0.85);
+        for (const g of mirrorFrameGeos()) addGeo(g.translate(mx, my, zB), '#C9983C');
+        const glass = new Mesh(mirrorGlassGeo(), MIRROR_GLASS());
+        glass.position.set(mx, my, zB);
+        glass.userData.noOutline = true;
+        group.add(glass);
+        keepExtra.push(glass);
+      }
       if (gfit) cabinLight = gfit.cabinLight;
       else if (hero) {
         cabinLight = new LightAnchor(0xffc27a, 12 + R * 0.8, 1.6);
@@ -2303,7 +2318,8 @@ export function* buildShipSteps(c: ShipClass, look: ShipLook, hero = false, evo:
       const px = 0, pz = GL ? GL.points.ensign[2] : castleZ0 + 0.4;
       const ey = GL ? GL.points.ensign[1] - 0.1 : qy;
       const stk = Math.min(1.5, sc * 0.5 + 0.4);
-      put(group, cyl(0.04, 0.05, 3.4 * stk, 6), wood, px, ey + 1.7 * stk, pz);
+      // 6.0: am Gold-Master ohne Plankentextur (auf dem fingerdicken Stab unsichtbar): das eine Netz brauchte sonst beim Start ein eigenes großes Programm
+      put(group, cyl(0.04, 0.05, 3.4 * stk, 6), GL ? toon('#6E482B') : wood, px, ey + 1.7 * stk, pz);
       if (GL) block(px, pz, 0.12, 0.12);
       put(group, new SphereGeometry(0.1, 10, 8), gold, px, ey + 3.45 * stk, pz);
       // 4.9.8c-13: Messingbänder als kurze Zylinder (kein Torus)

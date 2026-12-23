@@ -44,7 +44,11 @@ describe('Startbildschirm: Knopf „Klassenvorschau“', () => {
     expect(menus).toMatch(/<div class="aaa-nav-minor">\s*\n\s*<button class="aaa-link" data-a="preview"[^>]*>Klassenvorschau<\/button>/);
     expect(menus).toContain('preview: () => g.openClassPreview(),');
     // die Vorschau lädt nur die Effekt-Netze nach (nie Hafen-Dateien)
-    expect(src('core/game.ts')).toMatch(/void this\.world\.streamVfx\(\)\.then\(\(\) => \{ if \(this\.state\.is\('menu'\)/);
+    // 6.0: der Aufruf steht in der gemeinsamen Vorbereitung; geöffnet wird nur, solange das Hauptmenü noch offen ist
+    const game = src('core/game.ts'), prep = game.slice(game.indexOf('  private async preparePreview('), game.indexOf('  /** 4.92: läuft die Klassenvorschau vom Startbildschirm'));
+    expect(prep).toContain('this.world.streamVfx()');
+    for (const bad of ['streamDeferred', 'harborReady', 'awaitWarm(', 'armPlayerHeroWeapon']) expect(prep, bad).not.toContain(bad);
+    expect(game).toMatch(/if \(!still\(\) \|\| !this\.state\.is\('menu'\)\)/);
   });
 
   it('der Ablauf der Vorschau legt nie eine Klasse fest und beginnt kein Spiel; „Zurück“ beendet ihn (Hauptmenü)', () => {

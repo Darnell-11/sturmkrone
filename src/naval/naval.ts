@@ -4,8 +4,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   DynamicDrawUsage,
-  IcosahedronGeometry,
-  BoxGeometry,
   Color,
   CustomBlending,
   OneFactor,
@@ -18,8 +16,6 @@ import {
   MeshBasicMaterial,
   RingGeometry,
   ShaderMaterial,
-  PlaneGeometry,
-  CanvasTexture,
   SphereGeometry,
   Vector3,
   type Camera,
@@ -28,13 +24,15 @@ import {
 import { registerWarm } from '../render/shaderPool';
 /** Netz für die Vorwärm-Stufe vormerken und zurückgeben */
 const registerWarmMesh = <T extends import('three').Object3D>(o: T): T => { registerWarm(o); return o; };
-import { NoColorSpace, type Texture } from 'three';
+import { NoColorSpace, type Material, type Object3D, type Texture } from 'three';
 import type { CombatFx } from '../combat/fx';
 import { AMMO, DEFAULT_SHIP_LOOK, factionShipLook, HULL_COLORS, SAIL_COLORS, SEA_SPEED, SHIP_CLASSES, type AmmoId, type NavalRole, type ShipLook } from '../data/ships';
 import { BORDER_FORTS, BORDERS, FACTIONS, borderDistance, marineStance, sectorAt, type FactionId, type PowerId } from '../data/factions';
 import { BATTLE, battleSite, compassWord, nextDelay, sideSize, type BattleSite } from './battleRules';
 import { cannotBeSunk } from './shipSim';
-import { PredictiveMaritimeSteering, aiSpreadK, arriveRadius, createAiNav, fireRangeOf, newSteerCommand, newSteerSelf, newSteerTarget, noteRam, resetGoal, type AiNavState, type SteerCommand, type SteerSelf, type SteerTarget } from './shipSteering';
+import { spotInFan, type AimSpot } from './aimSpot';
+import { AI_BOARD, startAiBoard, stepAiBoard, wantsBoard, type AiBoardEnd, type AiBoardInput, type AiBoardState, type AiBoardWish } from './aiBoarding';
+import { PredictiveMaritimeSteering, aiSpreadK, arriveRadius, createAiNav, fireRangeOf, newSteerCommand, newSteerSelf, newSteerTarget, noteRam, resetGoal, FLANK, flankGoal, standoffOf, type AiNavState, type SteerCommand, type SteerSelf, type SteerTarget } from './shipSteering';
 import { clamp, clamp01, distToSegment, wrapAngle } from '../core/mathUtil';
 import { ESCORT_DMG_K, FIRE_LINE_MARGIN, FLEET_ANCHOR_CLEAR, FLEET_RECALL_DIST, STANCE_RANGE } from '../fleet/fleetData';
 import { fleetSpawnPoint, formationPoint, lineOfFireClear, type FlagMotion, type FlagPose, type FormationOffset, type Hull2, type HullPose } from '../fleet/fleetFormation';
@@ -43,7 +41,7 @@ import { aiCannon, aiHullFactor, capVolley, dangerOfLevel, WORLD_BOSS_HIT_CAP, t
 import { canSplitShip, type ShipSplitInfo } from '../data/cataclysms';
 import type { ShipCut } from '../data/actionKit';
 import type { SeaShipRole } from '../world/tradeConvoys';
-import type { WorldBossId } from '../data/seaEvents';
+import { JAEGER, type WorldBossId } from '../data/seaEvents';
 import type { ShipEvolution } from '../data/shipEvolution';
 import { portIndices, aiEvolution, evoStats } from '../data/shipEvolution';
 import { gmSalvoK } from '../data/shipEvoLook';
@@ -54,16 +52,20 @@ import { broadsideSide, canHarm, relationOf, type RelationContext, type TargetRe
 import { PLAYABLE_RADIUS } from '../data/world';
 import { Ship, type SeaEnv } from '../entities/ship/ship';
 import type { SwivelMount } from '../entities/ship/shipEvoParts';
-import { cloneToon, toon } from '../render/toon';
+import { toon } from '../render/toon';
 import type { CombatOverlay } from '../ui/combatOverlay';
 import type { IslandGround, Pier } from '../world/islandGround';
 import type { ParticleSystem } from '../world/particles';
 import type { SmokeSystem } from '../world/smoke';
-import type { DebrisSystem } from '../world/debris';
+import { crateGeo, type DebrisSystem } from '../world/debris';
+import { hasProp, propGroup } from '../world/worldProps';
+import { CRYSTAL_FOOT, fajiCrystal } from '../world/fajiCrystal';
+import { battleFx } from '../vfx/battleFx';
+import { groundSigns, type GroundSign } from '../vfx/groundSigns';
+import { seaHalo, elementComet, ghostBroadside, ghostVeil, palOfHex, seaRush } from '../vfx/elementVfx';
 import { BERNSTEINSEE, regionAt, seaLevelAt } from '../data/regions';
 import { ElementFx } from '../faji/elementFx';
 import { ELEMENT_COLORS, type ActiveDef, type Element } from '../data/skills';
-import { markShared } from '../render/dispose';
 import { keepIf } from '../core/arrays';
 import { pickHelmTarget } from '../data/seaArts';
 
@@ -72,6 +74,8 @@ const BALL_SPEED = 46;
 /** 4.9.8c-3: Zielbogen – Abschnitte und halbe Breite des Bands (m) */
 const ARC_SEG = 32;
 const ARC_HALF_W = 0.42;
+/** Zielmarke der Breitseite: Altgold */
+const MARK_GOLD = { r: 1.15, g: 0.72, b: 0.22 } as const;
 
 /** Ab dieser Entfernung zum Spieler (Meter) bekommen Schüsse und Treffer der KI untereinander nur den kleinen Rauchfleck */
 const FAR_FX = 240;
@@ -80,20 +84,19 @@ export const SHOWCASE_LEVEL = 12;
 /** Hilfsvektoren der Drehbassen-Darstellung (nichts in der Spielschleife neu anlegen) */
 const _mz = new Vector3();
 const AXIS_UP = new Vector3(0, 1, 0);
-const SWIVEL_FLASH = new Color(4, 2, 0.5);
 const SWIVEL_TRACER = new Color(3.4, 2.2, 0.6);
 /** Schwenkzeit vor dem Schuss und Haltezeit auf dem Ziel (Sekunden) */
 const SWIVEL_AIM_T = 0.4;
 /** Geisterfeuer der Spektral-Breitseite */
 const SPECTRAL_COL = new Color(0.6, 3.2, 2.4);
 /** 4.9.8a-Fix: Einschlag an Land – Erdbrocken, Steinfunken, Staub (statt Wassersäule) */
-const DIRT_COL = new Color(0.42, 0.32, 0.22);
-const STONE_SPARK = new Color(2.4, 1.5, 0.6);
-const PIER_WOOD = '#7a5a3a';
+const PIER_WOOD = '#7a5a3a', CRATE_WOOD = '#6F4C2B';
 const SWIVEL_HOLD_T = 2.4;
 
 /** Ort eines Ultimate-Einschlags in Festungen (wiederverwendet) */
 const _blast = new Vector3();
+/** Lage eines fliegenden Druckschlags (nur im selben Takt gelesen) */
+const SHOT_P = new Vector3();
 
 /** 5.0b: ein Begleitschiff auf See (aus der Armada, `Game.syncFleet`): Kennung = uid des Flottenschiffs */
 export interface EscortSpec { id: string; name: string; cls: number; evo: ShipEvolution; hp: number; look: ShipLook; slot: number }
@@ -137,6 +140,12 @@ export interface EnemyShip {
   raid?: 'guard' | 'recon';
   /** Rückeroberungs-Flotte (Besatzung): Kennung der Insel, die sie zurückholen will */
   reconId?: string;
+  /** 6.0: die Blockade ist gebrochen – das übrige Wachschiff stellt das Feuer ein, läuft zum Ziel ab und verschwindet am Horizont */
+  routed?: { t: number; x: number; z: number };
+  /** 6.0: Wachschiff eines schlafenden Außenpostens – liegt vor Anker und wehrt sich erst, wenn jemand den Posten oder das Schiff angreift */
+  dormant?: boolean;
+  /** 6.0: laufendes Flankenmanöver eines Begleitschiffs (`on` = unterwegs auf die Gegenseite, `t` = Sekunden darin bzw. Pause danach) */
+  flank?: { on: boolean; t: number };
   home?: { x: number; z: number };
   /** 4.7A: Bühnen-Schiff einer Inszenierung (Prolog): sinkt sichtbar, zählt aber nie als Abschuss (keine Beute, keine Erfahrung, kein Auftrag) */
   stage?: boolean;
@@ -181,6 +190,8 @@ export interface SharedLink { id: string; key: string; owner: boolean; aggro: Sh
 export interface EventShipSpec {
   x: number; z: number; heading: number; classTier: number; level: number; look: ShipLook; role: NavalRole; power?: FactionId; name: string;
   evo: ShipEvolution; hullFrac: number; sailFrac: number; maxHull?: number; link: EventShipLink; ghost?: boolean;
+  /** 6.0: Tiefgang der Ladung (m), Schlagseite (rad), gebrochene Masten (Havarist) */
+  laden?: number; listing?: number; masts?: number;
 }
 
 /**
@@ -216,6 +227,9 @@ export interface SeaBattle {
   stats: BattleStats;
   marineDone: boolean;
   smokeT: number;
+  /** 6.0: Schiff, aus dem die Rauchfahne steigt, und Kennungen von Fahne und Pulverdampf */
+  smoker?: Ship | null;
+  smokeId?: readonly [string, string];
   announced: boolean;
   /** Der Spieler hat mindestens einmal getroffen */
   engaged: boolean;
@@ -232,30 +246,12 @@ export interface BattleMark { id: number; x: number; z: number; a: FactionId; b:
 /** Ergebnis einer Seeschlacht an das Spiel (nur wenn der Spieler eingegriffen hat): Bilanz und Grund des Endes */
 export interface BattleResult { id: number; stats: BattleStats; reason: 'besiegt' | 'zeit' | 'verlassen'; sides: [FactionId, FactionId] }
 
-/** Verlauf für Faji-Wellen: hell in der Mitte, mit Schlieren in Laufrichtung */
-const WAVE_TEX = (() => {
-  const c = document.createElement('canvas');
-  c.width = 128; c.height = 64;
-  const g = c.getContext('2d')!;
-  const v = g.createLinearGradient(0, 0, 0, 64);
-  v.addColorStop(0, 'rgba(255,255,255,0)'); v.addColorStop(0.5, 'rgba(255,255,255,1)'); v.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = v; g.fillRect(0, 0, 128, 64);
-  g.globalCompositeOperation = 'destination-in';
-  const h = g.createLinearGradient(0, 0, 128, 0);
-  h.addColorStop(0, 'rgba(255,255,255,0.15)'); h.addColorStop(0.85, 'rgba(255,255,255,1)'); h.addColorStop(1, 'rgba(255,255,255,0.6)');
-  g.fillStyle = h; g.fillRect(0, 0, 128, 64);
-  g.globalCompositeOperation = 'source-over';
-  g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = 2;
-  for (let i = 0; i < 6; i++) { const y = 18 + i * 5.5; g.beginPath(); g.moveTo(10 + i * 9, y); g.lineTo(120, y); g.stroke(); }
-  return markShared(new CanvasTexture(c));
-})();
-
 /** Ein Gegner in Teilschritten (queueEnemy) */
 interface SpawnJob { it: Generator<SpawnYield, EnemyShip | null>; hunter: boolean; done?: (e: EnemyShip) => void }
 /** Was ein Bauschritt meldet: nichts (weiter, solange Zeit ist), `'gpu'` (Textur hochgeladen: Schluss für dieses Bild), `'wait'` (wartet auf den Browser) */
 export type SpawnYield = void | 'gpu' | 'wait';
 /** Textur-Upload der Grafikkarte (Renderer) */
-export interface TexUpload { ready(t: Texture): boolean; upload(t: Texture): boolean }
+export interface TexUpload { ready(t: Texture): boolean; upload(t: Texture): boolean; /** Uniforms eines schon übersetzten Materials (6.0, Vorladen der Titelbühne) */ uniforms?(m: Material): Record<string, { value: unknown }> | undefined }
 interface Ball {
   mesh: Mesh; vel: Vector3; /** null: Kugel einer Küstenbatterie */ owner: Ship | null; dmg: number; ammo: AmmoId; life: number; trail: number;
   /** 4.9: nur Darstellung (Breitseite eines Mitspielers bzw. seines Gegners): Einschlag zeigen, nichts verrechnen */
@@ -265,8 +261,14 @@ interface Ball {
 }
 
 /** Bauwerke, die Kugeln der eigenen Flotte treffen können (Seetor, Mauern, Batterien der Raid-Insel) */
-export interface BallTarget { hitBall(p: Vector3, dmg: number, ammo: AmmoId): boolean }
-interface Crate { mesh: Mesh; x: number; z: number; gold: number; shard: boolean; t: number }
+export interface BallTarget {
+  hitBall(p: Vector3, dmg: number, ammo: AmmoId): boolean;
+  /** 6.0: Ziele, die der Feuerfächer des Spielers aufnimmt (immer dieselbe Liste, `alive`/`hot` werden nachgeführt) */
+  aims?(): readonly AimSpot[];
+}
+const NO_SPOTS: readonly AimSpot[] = [];
+const spotY = (t: Ship | AimSpot): number => (t as Partial<AimSpot>).aimY ?? 0.6;
+interface Crate { mesh: Object3D; x: number; z: number; gold: number; shard: boolean; t: number; glow: number; foam: number }
 
 export interface NavalHooks {
   shake(a: number): void;
@@ -289,6 +291,16 @@ export interface NavalHooks {
   entPeerHit?(e: EnemyShip, playerId: string, dmg: number): void;
   /** 4.9: eine Breitseite bzw. ein Bugschuss wurde abgefeuert (Spieler oder KI): Übertragung an die Mitspieler */
   volley?(ship: Ship, side: number, n: number, tx: number, tz: number, bow: boolean): void;
+  /** 6.0: eine Kugel schlägt ins Wasser (Schaumring, in leuchtenden Nächten eine Licht-Fontäne) */
+  waterHit?(x: number, z: number): void;
+  /** 6.0: ein Schiff feuert weit weg vom Spieler (Seeschlacht am Horizont): Blitz und verspäteter Donner (world/farBattle.ts) */
+  farShot?(x: number, y: number, z: number, dx: number, dz: number): void;
+  /** 6.0: ein Schiff einer Macht ist in einer Schlacht gesunken (ohne den Spieler): Trümmer und Überlebende */
+  battleLoss?(e: EnemyShip): void;
+  /** 6.0: Kann das Schiff des Spielers gerade geentert werden (am Steuer, frei auf See)? Liefert die Abwehr am Enter-Posten, sonst null */
+  boardReady?(): { hands: number; officer: boolean } | null;
+  /** 6.0: Enter-Versuch eines Gegners – Ankündigung, fliegende Haken, Ausgang (`e` fehlt, wenn der Angreifer verschwunden ist) */
+  aiBoard?(e: EnemyShip | null, what: 'anlauf' | 'haken' | AiBoardEnd): void;
 }
 
 
@@ -327,12 +339,14 @@ export class NavalSystem {
     const calm = this.peaceful(e);
     return relationOf({
       own: !!(e.companion || e.fleetId || e.captured), ally: !!(e.helper || e.peer) || this.isTeamShip(e), provoked: !!e.provoked,
-      hostile: !!(e.raid || e.hunter) || (!calm && !(e.power && this.allyPowers.has(e.power))) || (!!e.power && this.warFoes.has(e.power)), power: e.power, civilian: calm,
+      hostile: !!((e.raid && !e.dormant) || e.hunter) || (!calm && !(e.power && this.allyPowers.has(e.power))) || (!!e.power && this.warFoes.has(e.power)), power: e.power, civilian: calm,
     }, this.relCtx);
   }
 
   /** 4.6J: darf der Spieler (bzw. seine Flotte) dieses Schiff beschädigen? (Treffer-Prüfung `canHarm`) */
   playerMayHarm(e: EnemyShip): boolean { return e.peer?.mmo ? !!e.peer.harm : canHarm('friendly', this.shipRelation(e)); }
+  /** 6.0: Riffe auf offener See (Schatzwracks): Hindernisse für die Fühler der KI; das Spielerschiff schiebt die Seewelt selbst zurück */
+  readonly reefs: { id: string; x: number; z: number; r: number }[] = [];
   /** Raid-Instanz aktiv: keine natürlichen Begegnungen, keine Grenzpatrouillen, Wachschiffe bleiben bestehen */
   raidMode = false;
   /**
@@ -377,20 +391,30 @@ export class NavalSystem {
   private balls: Ball[] = [];
   private crates: Crate[] = [];
   private spawnT = 20;
-  private ballGeo = new SphereGeometry(0.3, 8, 6);
+  private ballGeo = new SphereGeometry(0.3, 14, 10);
   // Beutekisten und Brandkugeln teilen sich Netz und Material (vorher je Stück neu angelegt und nie freigegeben)
-  private crateGeo = new BoxGeometry(1.2, 0.9, 1.2);
-  private shardMat = new MeshBasicMaterial({ color: new Color(1.6, 0.9, 2.6) });
+  private crateGeo = crateGeo();
   private fireMat = new MeshBasicMaterial({ color: new Color(4, 1.6, 0.4) });
   // Zielfächer wie in 1.0: hell links und rechts, rot, sobald ein Gegner darin ist
   private fanGroup = new Group();
   private fans: Mesh[] = [];
   private fanMats = [0, 1].map(() => new ShaderMaterial({
-    uniforms: { uColor: { value: new Color(0xffffff) }, uOpacity: { value: 0.06 }, uIn: { value: 8 }, uOut: { value: 72 } },
-    vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    // Weicher Verlauf nach außen, heller Rand – wie ein Lichtkegel auf dem Wasser
-    // kaum sichtbare Fläche, dafür ein feiner heller Saum am Rand der Reichweite (wirkt nicht wie ein grauer Schleier)
-    fragmentShader: 'uniform vec3 uColor; uniform float uOpacity, uIn, uOut; varying vec3 vP; void main(){ float t = clamp((length(vP.xz) - uIn) / (uOut - uIn), 0.0, 1.0); float fill = smoothstep(0.0, 0.3, t) * (1.0 - smoothstep(0.85, 0.97, t)) * (0.2 + 0.5 * t) * 0.45; float rim = smoothstep(0.9, 0.965, t) * (1.0 - smoothstep(0.975, 1.0, t)) * 1.6; gl_FragColor = vec4(uColor, (fill + rim) * uOpacity); }',
+    uniforms: { uColor: { value: new Color(0xffffff) }, uOpacity: { value: 0.06 }, uIn: { value: 8 }, uOut: { value: 72 }, uArc: { value: 0 }, uTime: { value: 0 }, uLen: { value: 6 } },
+    vertexShader: 'varying vec3 vP; varying vec2 vU; void main(){ vP = position; vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    // Fächer: kaum sichtbare Fläche (sie färbt sonst den Rumpf des Ziels), dafür ein feiner heller Saum am Rand der Reichweite.
+    // Zielbogen (`uArc`): Leuchtspur mit hellem Kern und weichen Rändern, Lichtpunkte laufen auf der Wurfbahn zum Ziel
+    fragmentShader: `uniform vec3 uColor; uniform float uOpacity, uIn, uOut, uArc, uTime, uLen; varying vec3 vP; varying vec2 vU;
+      void main() {
+        float t = clamp((length(vP.xz) - uIn) / (uOut - uIn), 0.0, 1.0);
+        float fill = smoothstep(0.0, 0.3, t) * (1.0 - smoothstep(0.85, 0.97, t)) * (0.2 + 0.5 * t) * 0.16;
+        float rim = smoothstep(0.9, 0.965, t) * (1.0 - smoothstep(0.975, 1.0, t)) * 1.6;
+        float c = 1.0 - abs(vU.y * 2.0 - 1.0), run = fract(vU.x * uLen - uTime);
+        float core = smoothstep(0.5, 0.95, c) * (0.35 + 0.65 * smoothstep(0.0, 0.5, run) * (1.0 - smoothstep(0.62, 0.9, run)));
+        // ohne Ziel (uArc 2) wandern nur Lichtpunkte die Bahn entlang: als durchgehende Linie stand sie wie ein Draht über dem Meer
+        float frei = step(1.5, uArc), punkt = smoothstep(0.15, 0.9, c) * smoothstep(0.42, 0.485, run) * (1.0 - smoothstep(0.49, 0.515, run)) * (1.0 - 0.7 * vU.x);
+        float arc = mix(c * c * 0.26 + core, punkt, frei) * smoothstep(0.0, 0.06, vU.x) * (1.0 - 0.5 * smoothstep(0.94, 1.0, vU.x));
+        gl_FragColor = vec4(uColor * mix(1.0, 1.0 + 0.9 * core, min(uArc, 1.0)), mix(fill + rim, arc, min(uArc, 1.0)) * uOpacity);
+      }`,
     transparent: true, depthWrite: false, side: DoubleSide, toneMapped: false,
     // Alpha-Kanal nicht verändern: er markiert Wasser für Konturen und Schattierung
     blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
@@ -398,13 +422,8 @@ export class NavalSystem {
   private fanRange = 0;
   /** 4.93A-Fix: ein Fächer-Netz für die Vorwärm-Stufe (das Programm der Zielfächer entstand sonst beim ersten Zielen auf See) */
   readonly fanWarm = registerWarmMesh(new Mesh(new RingGeometry(8, 72, 40, 1, 0, 1.24).rotateX(-Math.PI / 2), this.fanMats[0]));
-  private rings = [0, 1].map(() => {
-    // dezenter Messingring statt grellem Rot – wirkt wie eine Markierung auf der Seekarte
-    const m = new Mesh(new RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: new Color(1.5, 1.05, 0.45), transparent: true, opacity: 0.55, depthWrite: false, side: DoubleSide, fog: false, blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor }));
-    m.visible = false;
-    m.renderOrder = 4;
-    return m;
-  });
+  /** Zielmarken der beiden Breitseiten auf den Wellen um das Ziel (`vfx/groundSigns.ts`) */
+  private readonly marks: (GroundSign | null)[] = [null, null];
   /**
    * 4.9.8c-3: Zielbogen am Steuer – die echte Wurfbahn der aktiven Breitseite je Seite (Mündung → Aufschlag, gleiche Ballistik wie `broadside`)
    * als waagrechtes, halbdurchsichtiges Band. Warmes Gold, wenn die Salve ein feindliches Schiff sicher trifft, sonst ein blasser Bogen bis zur
@@ -415,10 +434,14 @@ export class NavalSystem {
     const pos = new BufferAttribute(new Float32Array((ARC_SEG + 1) * 2 * 3), 3);
     pos.setUsage(DynamicDrawUsage);
     geo.setAttribute('position', pos);
+    const uv = new Float32Array((ARC_SEG + 1) * 4);
+    for (let k = 0; k <= ARC_SEG; k++) { uv[k * 4] = uv[k * 4 + 2] = k / ARC_SEG; uv[k * 4 + 3] = 1; }
+    geo.setAttribute('uv', new BufferAttribute(uv, 2));
     const idx: number[] = [];
     for (let k = 0; k < ARC_SEG; k++) { const a = k * 2, b = a + 1, c = a + 2, d = a + 3; idx.push(a, c, b, b, c, d); }
     geo.setIndex(idx);
     const mat = this.fanMats[0].clone();
+    mat.uniforms.uArc.value = 1;
     const m = new Mesh(geo, mat);
     m.name = 'zielbogen';
     m.renderOrder = 4;
@@ -432,17 +455,34 @@ export class NavalSystem {
   private aimT = 0;
   /** Steht ein Ziel im Schussfeld einer Breitseite (Zielkreis sichtbar)? Die Segelkamera hebt sich dann etwas (cameraRig.navalFrame) */
   aiming = false;
-  /** Sichtbare Faji-Wellen vom eigenen Schiff zum Ziel (wie seaWave in 1.0) */
-  private waves: { mesh: Mesh; t: number; max: number }[] = [];
   private trainCd = 0;
 
   /** Elementeffekte der Faji-Kräfte auf See (dieselbe Effektsprache wie an Land, nur in Schiffsgröße) */
   private efx: ElementFx;
   /** Fallende Meteore und fliegende Druckschläge */
-  private shots: { mesh: Mesh; from: Vector3; to: Vector3; t: number; dur: number; arc: number; trail: Element; done: () => void }[] = [];
+  private shots: { size: number; drawn: number; from: Vector3; to: Vector3; t: number; dur: number; arc: number; trail: Element; done: () => void }[] = [];
   /** Verzögerte Treffer in Spielzeit (stehen in der Pause still, anders als setTimeout) */
   private timers: { t: number; fn: () => void }[] = [];
   private later(sec: number, fn: () => void) { this.timers.push({ t: sec, fn }); }
+  /** Fällige Aufgaben ausführen */
+  private stepTimers(dt: number) {
+    if (!this.timers.length) return;
+    // nur wenn wirklich etwas fällig ist, eine kleine Liste bilden (sonst kein neues Array pro Schritt)
+    let anyDue = false;
+    for (const x of this.timers) { x.t -= dt; if (x.t <= 0) anyDue = true; }
+    if (!anyDue) return;
+    const due = this.timers.filter((x) => x.t <= 0);
+    keepIf(this.timers, (x) => x.t > 0);
+    for (const x of due) x.fn();
+  }
+  /** 6.0: Kugeln, Einschläge und Zeitgeber ohne Spielbetrieb weiterführen (Orkan-Gefecht im Startbildschirm; keine KI, kein Schaden) */
+  stageStep(dt: number) { this.updateBalls(dt); this.updateShots(dt); this.stepTimers(dt); }
+  /** 6.0: Bühne zu Ende: fliegende Schein-Kugeln und ihre Zeitgeber verwerfen */
+  stageEnd() {
+    for (const b of this.balls) b.mesh.removeFromParent();
+    this.balls.length = 0;
+    this.timers.length = 0;
+  }
   /** 4.9: Aufgabe in Spielzeit planen (Kräfte am Steuer: Treffer, wenn die Projektion ankommt) */
   schedule(sec: number, fn: () => void) { this.later(sec, fn); }
   /** Vorausschauende KI-Lenkung (Fühler, Wendekreis, Gefechts-Zustandsmaschine) */
@@ -453,10 +493,10 @@ export class NavalSystem {
   private readonly friendly = new Set<Ship>();
 
   constructor(private scene: Scene, private env: SeaEnv, private fx: CombatFx, private overlay: CombatOverlay, private spray: ParticleSystem, private sparks: ParticleSystem, private ground: IslandGround, private hooks: NavalHooks) {
-    this.efx = new ElementFx(scene, fx, sparks, { shake: (a) => hooks.shake(a), hitstop: (t) => hooks.hitstop(t), speedlines: (v) => overlay.speedlines(v) });
+    this.efx = new ElementFx(scene, fx, sparks, { shake: (a) => hooks.shake(a), hitstop: (t) => hooks.hitstop(t), speedlines: (v) => overlay.speedlines(v) }, (x, z) => env.heightAt(x, z));
     this.steering = new PredictiveMaritimeSteering(ground, env, PLAYABLE_RADIUS);
     this.fanGroup.renderOrder = 3;
-    scene.add(this.fanGroup, ...this.rings);
+    scene.add(this.fanGroup);
   }
 
   // ---------- Zielhilfe (wie in 1.0) ----------
@@ -485,6 +525,16 @@ export class NavalSystem {
     return best;
   }
 
+  /** 6.0: worauf die Breitseite dieser Seite zielt: Feindschiff oder Bauwerk (Turm, Batterie, Seetor, Bastion). Das angewählte Schiff geht immer vor. */
+  sideAim(side: number, range: number): Ship | AimSpot | null {
+    const s = this.sideTarget(side, range), p = this.player, L = this.raidTargets?.aims?.() ?? NO_SPOTS;
+    const b = p && L.length ? spotInFan(L, p, side, range) : null;
+    if (!b || !p) return s;
+    if (!s) return b;
+    if (!b.hot || s === this.aimTarget?.ship) return s;
+    return Math.hypot(b.x - p.x, b.z - p.z) < Math.hypot(s.x - p.x, s.z - p.z) ? b : s;
+  }
+
   /** 4.6J: darf ein Schuss des Spielers dieses Schiff beschädigen? (fremde Schiffe ohne Eintrag: ja) */
   private harmableByPlayer(s: Ship): boolean {
     for (const e of this.enemies) if (e.ship === s) return this.playerMayHarm(e);
@@ -492,7 +542,7 @@ export class NavalSystem {
   }
 
   /** Liegt gerade ein Gegner im Feuerfächer dieser Seite? (für die Knöpfe „Links“/„Rechts“) */
-  inFan(side: number, range: number) { return !!this.sideTarget(side, range); }
+  inFan(side: number, range: number) { return !!this.sideAim(side, range); }
 
   /**
    * Übungsschiff für die Einführung: taucht vor dem Bug auf, wenn die aktuelle Aufgabe Versenken
@@ -529,9 +579,8 @@ export class NavalSystem {
     const p = this.player;
     this.aimT += dt;
     this.fanGroup.visible = show && !!p;
-    for (const r of this.rings) r.visible = false;
     for (const a of this.arcs) a.visible = false;
-    if (!show || !p) return;
+    if (!show || !p) { this.unmark(0); this.unmark(1); return; }
     if (Math.abs(range - this.fanRange) > 0.5) {
       this.fanRange = range;
       for (const f of this.fans) { this.fanGroup.remove(f); f.geometry.dispose(); }
@@ -559,19 +608,18 @@ export class NavalSystem {
     this.hullWas = hf;
     this.aiming = false;
     [1, -1].forEach((side, i) => {
-      const t = this.sideTarget(side, range);
+      const t = this.sideAim(side, range);
       const m = this.fanMats[i];
       const ready = side > 0 ? readyL : readyR;
       if (t) {
         this.aiming = true;
         m.uniforms.uColor.value.setHex(0xffc27a);
         m.uniforms.uOpacity.value = ready ? 0.32 + Math.sin(this.aimT * 5) * 0.06 : 0.12;
-        const ring = this.rings[i];
-        ring.visible = true;
-        ring.position.set(t.x, 1.5, t.z);
-        ring.scale.setScalar(t.cls.L * 0.7 + Math.sin(this.aimT * 4) * 0.3);
-        (ring.material as MeshBasicMaterial).opacity = ready ? 0.55 : 0.25;
+        // Schiffe: Marke auf den Wellen; Bauwerke: auf Treffhöhe
+        const sea = !('aimY' in t);
+        this.marks[i] = groundSigns().mark(this.marks[i], t.x, sea ? 0 : Math.max(1.5, spotY(t)), t.z, t.cls.L * 0.7, sea, MARK_GOLD, ready ? 1 : 0.42, ready ? 0.22 : 0.05);
       } else {
+        this.unmark(i);
         m.uniforms.uColor.value.setHex(0xfff2dc);
         m.uniforms.uOpacity.value = near ? 0.05 : 0;
       }
@@ -579,8 +627,10 @@ export class NavalSystem {
     });
   }
 
+  private unmark(i: number) { const m = this.marks[i]; if (m) { groundSigns().close(m); this.marks[i] = null; } }
+
   /** 4.9.8c-3: Band des Zielbogens einer Seite nachführen (Raum der Fächergruppe: Ursprung Schiffsmitte auf 1,15 m, gedreht mit dem Kurs) */
-  private aimArc(p: Ship, i: number, side: number, range: number, t: Ship | null, ready: boolean) {
+  private aimArc(p: Ship, i: number, side: number, range: number, t: Ship | AimSpot | null, ready: boolean) {
     const arc = this.arcs[i];
     const mz = side > 0 ? p.model.muzzlesL : p.model.muzzlesR;
     if (!mz.length) return;
@@ -598,7 +648,7 @@ export class NavalSystem {
     const ux = ddx / D, uz = ddz / D, hw = ARC_HALF_W * (t ? 1.45 : 1);
     const speed = BALL_SPEED * ammo.speed, T = D / speed;
     // gleiche Bahn wie die Kugeln: Abschuss in Mündungshöhe, Aufschlag auf 0,6 m (Wasserlinie des Ziels)
-    const vy = 0.5 * G * T - (y0 - 0.6) / T;
+    const vy = 0.5 * G * T - (y0 - (t ? spotY(t) : 0.6)) / T;
     const P = (arc.geometry.getAttribute('position') as BufferAttribute).array as Float32Array;
     for (let k = 0; k <= ARC_SEG; k++) {
       const f = k / ARC_SEG, tau = T * f;
@@ -613,14 +663,17 @@ export class NavalSystem {
     const r0 = Math.hypot(x0, z0), r1 = Math.hypot(x1, z1);
     mat.uniforms.uIn.value = Math.min(r0, r1 - 1);
     mat.uniforms.uOut.value = Math.max(r1, r0 + 1) * 1.01;
+    mat.uniforms.uTime.value = (this.aimT * (ready ? 1.5 : 0.5)) % 1000;
+    mat.uniforms.uLen.value = Math.max(2, Math.round(D / 9));
+    mat.uniforms.uArc.value = t ? 1 : 2;
     if (t) {
       // kräftiges Bernstein-Gold (blassere Töne mischen sich über blauem Meer zu Beige)
       mat.uniforms.uColor.value.setRGB(1.0, 0.58, 0.12);
-      mat.uniforms.uOpacity.value = ready ? 2.2 + Math.sin(this.aimT * 5) * 0.2 : 0.8;
+      mat.uniforms.uOpacity.value = ready ? 0.95 : 0.34;
       this.arcStats.gold++;
     } else {
       mat.uniforms.uColor.value.setHex(0xfff2dc);
-      mat.uniforms.uOpacity.value = ready ? 0.5 : 0.22;
+      mat.uniforms.uOpacity.value = ready ? 0.3 : 0.12;
     }
     arc.visible = true;
     this.arcStats.shown++;
@@ -640,7 +693,7 @@ export class NavalSystem {
 
   /** Spieler-Breitseite: zielt automatisch auf den Gegner im Fächer (mit Vorhalt) */
   playerBroadside(ship: Ship, side: number, range: number, dmg: number, ammo: AmmoId) {
-    this.broadside(ship, side, range, dmg, ammo, this.sideTarget(side, range));
+    this.broadside(ship, side, range, dmg, ammo, this.sideAim(side, range));
     this.hooks.shake(0.3);
     // Rückstoß: die Kamera weicht von der feuernden Seite weg (Feuerrichtung = (cos h, −sin h) × Seite)
     this.hooks.kick?.(-Math.cos(ship.heading) * side, Math.sin(ship.heading) * side, 0.55);
@@ -649,7 +702,7 @@ export class NavalSystem {
   // ---------- Feuern ----------
 
   /** Breitseite: alle Kanonen einer Seite; mit Ziel wird Vorhalt berechnet */
-  broadside(ship: Ship, side: number, range: number, dmg: number, ammo: AmmoId, target: Ship | null = null) {
+  broadside(ship: Ship, side: number, range: number, dmg: number, ammo: AmmoId, target: Ship | AimSpot | null = null) {
     const all = side > 0 ? ship.model.muzzlesL : ship.model.muzzlesR;
     // Stückpforten: Kanonen-Stufe 1 bestückt nur die Hälfte, Stufe 2 drei Viertel, ab Stufe 3 alle.
     // 4.9.8c-4 Gold-Master: die Listen enthalten nur die offenen, bestückten Pforten der Stufe (1 / 3 / 5 / 7 / 8); die Kugeln teilen sich den
@@ -684,7 +737,7 @@ export class NavalSystem {
         r = range * AMMO[ammo].range * (0.97 + (Math.random() - 0.5) * 0.1 * sk);
       }
       const t = r / speed;
-      const vel = dir.multiplyScalar(speed).add(new Vector3(Math.sin(ship.heading) * ship.speed * 0.5 * carry, 0.5 * G * t - (w.y - 0.6) / t, Math.cos(ship.heading) * ship.speed * 0.5 * carry));
+      const vel = dir.multiplyScalar(speed).add(new Vector3(Math.sin(ship.heading) * ship.speed * 0.5 * carry, 0.5 * G * t - (w.y - (target ? spotY(target) : 0.6)) / t, Math.cos(ship.heading) * ship.speed * 0.5 * carry));
       // gestaffelt in Spielzeit (setTimeout lief in der Pause weiter und feuerte auch nach dem Untergang)
       this.later((i * 40) / 1000, () => { if (ship.alive) { this.spawnBall(w, vel, ship, dmg, ammo); ship.gunFired(side, i, w, vel); } });
     });
@@ -749,6 +802,7 @@ export class NavalSystem {
     const r = dir.length() * (0.95 + Math.random() * 0.1);
     dir.normalize().applyAxisAngle(new Vector3(0, 1, 0), (Math.random() - 0.5) * 0.05);
     const t = Math.max(0.2, r / BALL_SPEED);
+    battleFx().muzzle(from.x, from.y, from.z, dir.x, dir.z, 1.15);
     const vel = dir.multiplyScalar(BALL_SPEED).setY(0.5 * G * t - (from.y - 0.6) / t);
     audio.play('boom', 1, { x: from.x, z: from.z });
     this.spawnBall(from.clone(), vel, null, dmg, 'kugel');
@@ -768,6 +822,21 @@ export class NavalSystem {
     ship.x = d.x; ship.z = d.z; ship.heading = d.heading;
     ship.prev = { x: d.x, z: d.z, heading: d.heading };
     const e: EnemyShip = { ship, role: 'jaeger', level, state: 'patrol', wander: { x: d.x, z: d.z }, aiT: 0, name: d.name, power, raid: 'guard', home: { x: d.x, z: d.z }, guardId: d.guardId };
+    this.enemies.push(e);
+    return e;
+  }
+
+  /**
+   * 6.0: Wachschiff eines Außenpostens in Teilschritten (kein Ruckler in der offenen Welt): schläft vor Anker (`dormant`), bis der Posten
+   * angegriffen wird. Rumpf und Tuch wie bei `spawnGuard`, nur schwächer gepanzert.
+   */
+  *spawnSentrySteps(d: { guardId: string; tier: number; x: number; z: number; heading: number; hull: number; name: string }, look: ShipLook, level: number, power: FactionId | null): Generator<SpawnYield, EnemyShip> {
+    const tier = Math.max(0, Math.min(SHIP_CLASSES.length - 1, d.tier)), cls = SHIP_CLASSES[tier];
+    const ship = yield* Ship.buildSteps(this.scene, tier, look, power === 'marine' ? 'marine' : 'pirat', Math.round(cls.hp * Math.max(0, d.hull - 1 + level * 0.03)), false, aiEvolution('patrouille', dangerOfLevel(level)));
+    yield* this.uploadSteps(ship);
+    ship.x = d.x; ship.z = d.z; ship.heading = d.heading;
+    ship.prev = { x: d.x, z: d.z, heading: d.heading };
+    const e: EnemyShip = { ship, role: 'jaeger', level, state: 'patrol', wander: { x: d.x, z: d.z }, aiT: 0, name: d.name, power: power ?? undefined, raid: 'guard', home: { x: d.x, z: d.z }, guardId: d.guardId, dormant: true };
     this.enemies.push(e);
     return e;
   }
@@ -816,6 +885,22 @@ export class NavalSystem {
       out.push(e);
     }
     return out;
+  }
+
+  /**
+   * 6.0: Die Blockade ist gebrochen – was von der Wachflotte noch schwimmt, streicht das Gefecht und läuft von der Insel (Mitte cx, cz) weg auf See hinaus.
+   * Sonst versenkte der Rest das ankernde Flaggschiff, während der Kapitän an Land stürmt. Liefert die Zahl der Abziehenden.
+   */
+  routGuards(cx: number, cz: number): number {
+    let n = 0;
+    for (const e of this.enemies) {
+      if (e.raid !== 'guard' || e.routed || !e.ship.alive || e.ship.disabled || e.captured) continue;
+      const dx = e.ship.x - cx, dz = e.ship.z - cz, d = Math.hypot(dx, dz) || 1;
+      e.routed = { t: 0, x: cx + (dx / d) * 2600, z: cz + (dz / d) * 2600 };
+      e.ship.ceasefire = 999;
+      n++;
+    }
+    return n;
   }
 
   /** Wachschiffe abziehen, deren Kennung mit `prefix` beginnt (Seesperre einer Kaiser-Zitadelle, wenn man fortsegelt) */
@@ -891,19 +976,10 @@ export class NavalSystem {
     // Mündungsfeuer
     const h = Math.hypot(vel.x, vel.z) || 1;
     const dx = vel.x / h, dz = vel.z / h;
-    // Schüsse fremder Schiffe weit weg vom Spieler (Seeschlacht am Horizont): nur eine kleine Pulverwolke, die Rauchsäule trägt das Bild
-    const pl = this.player;
-    if (owner !== pl && pl && Math.hypot(pos.x - pl.x, pos.z - pl.z) > FAR_FX) {
-      this.smoke?.puff(pos.x + dx * 1.2, pos.y, pos.z + dz * 1.2, { n: 1, size: 2.4, grow: 9, life: 5, tone: 0.84, vx: dx * 8, vy: 0.5, vz: dz * 8, spread: 1, rise: 0.3, drag: 1.4, alpha: 0.5, wind: 0.9, jitter: 0.8 });
-      return;
-    }
-    this.sparks.emit(8, pos.x + dx * 0.6, pos.y, pos.z + dz * 0.6, { speed: 6, up: 1, life: 0.3, color: new Color(4, 1.9, 0.5), gravity: 0, spread: 0.3 });
-    this.fx.hit(pos.clone().addScaledVector(new Vector3(dx, 0, dz), 0.8), 'punch', '#FFB45A', true);
-    if (this.smoke) {
-      // dichter Pulverdampf, der aus der Stückpforte schießt und dann mit dem Wind abzieht
-      this.smoke.puff(pos.x + dx * 1.2, pos.y, pos.z + dz * 1.2, { n: 4, size: 1.6, grow: 8, life: 6, tone: 0.86, vx: dx * 12, vy: 0.5, vz: dz * 12, spread: 1.1, rise: 0.3, drag: 1.6, alpha: 0.62, glow: 0.25, wind: 0.9, jitter: 0.6 });
-      this.smoke.puff(pos.x + dx * 5, pos.y + 0.4, pos.z + dz * 5, { n: 2, size: 3, grow: 11, life: 8, tone: 0.82, vx: dx * 4, vy: 0.4, vz: dz * 4, spread: 0.8, rise: 0.2, drag: 1.1, alpha: 0.38, wind: 1, jitter: 1.5 });
-    } else this.spray.emit(10, pos.x, pos.y, pos.z, { speed: 2, up: 1.5, life: 1.2, color: new Color(0.75, 0.75, 0.78), gravity: -0.5, spread: 1 });
+    // Blitz, Feuerlanze und Pulverdampf (6.0: `vfx/battleFx.ts`; ferne Schüsse der Seeschlacht bekommen von selbst die sparsame Fassung)
+    battleFx().muzzle(pos.x, pos.y, pos.z, dx, dz, 1, owner === this.player);
+    // 6.0: Schlacht am Horizont: heller Blitz und der Donner erst nach seiner Laufzeit (world/farBattle.ts)
+    if (owner && owner !== this.player && this.player && Math.hypot(pos.x - this.player.x, pos.z - this.player.z) > FAR_FX) this.hooks.farShot?.(pos.x + dx * 1.5, pos.y, pos.z + dz * 1.5, dx, dz);
     if (owner === this.player) this.hooks.shake(0.18);
   }
 
@@ -1135,6 +1211,7 @@ export class NavalSystem {
     if (!e.ev && e.power && this.warFoes.has(e.power)) return false;
     // Welt-Ereignisse und Konvois (Opt-In): friedlich, bis der Spieler zuerst schießt oder sie ihn angreifen (Korsaren nie)
     if (e.ev) return !e.provoked && e.ev.role !== 'korsar' && e.state !== 'engage';
+    if (e.dormant && !e.provoked) return true;
     if (e.provoked || e.companion || e.raid || e.hunter || !e.power) return false;
     if (e.power === 'marine') return marineStance(this.standingOf('marine')) !== 'feindlich';
     // andere Mächte: friedliche Durchfahrt im Sektor ab gutem Ansehen (Ehre aus Seeschlachten)
@@ -1298,6 +1375,26 @@ export class NavalSystem {
     return n ? { id: b.id, x: x / n, z: z / n, a: b.site.a, b: b.site.b, left, borderIndex: b.site.borderIndex } : null;
   }
 
+  /** Rauch einer Schlacht: die Quelle bleibt bei einem Schiff, bis es sinkt oder ein anderes deutlich schlechter dran ist (Prüfung einmal je Sekunde) */
+  private battleSmoke(b: SeaBattle, dt: number, m: BattleMark) {
+    b.smokeT -= dt;
+    if (b.smokeT <= 0 || (b.smoker && b.smoker.sinking > 6)) {
+      b.smokeT = 1;
+      let best: Ship | null = null, lo = 0.55;
+      for (const e of this.enemies) {
+        const s = e.ship;
+        if (e.battle?.id !== b.id || !s.alive || s.sinking > 0) continue;
+        const f = s.hull / Math.max(1, s.maxHull) - (s === b.smoker ? 0.2 : 0);
+        if (f < lo) { lo = f; best = s; }
+      }
+      b.smoker = best;
+    }
+    b.smokeId ??= [`schlacht${b.id}`, `dampf${b.id}`];
+    const s = b.smoker, old = b.t > 25;
+    if (s) this.smoke!.plume(b.smokeId[0], s.x, s.model.group.position.y + s.model.deckY + 1.5, s.z, 'schlacht', false);
+    this.smoke!.plume(b.smokeId[1], m.x, 6, m.z, 'dampf', old);
+  }
+
   /** Alle laufenden Schlachten für Kompass und Weltkarte */
   battleMarks(): BattleMark[] {
     const out: BattleMark[] = [];
@@ -1321,12 +1418,8 @@ export class NavalSystem {
       b.t += dt;
       const m = this.battleMark(b);
       if (!b.war && !b.marineDone && b.t >= BATTLE.marineAfter) { b.marineDone = true; if (Math.random() < BATTLE.marineChance) this.marineStep(b); }
-      // Rauchsäule über der Schlacht: von weitem sichtbar, dichter, je länger sie dauert
-      b.smokeT -= dt;
-      if (m && b.smokeT <= 0 && this.smoke && Math.hypot(m.x - p.x, m.z - p.z) < 3200) {
-        b.smokeT = this.detail < 1 ? 1.1 : 0.7;
-        this.smoke.puff(m.x + (Math.random() - 0.5) * 40, 10, m.z + (Math.random() - 0.5) * 40, { n: 1, size: 3.2, grow: 18, life: 12, tone: 0.2, vy: 8, spread: 3, rise: 2.4, drag: 0.5, alpha: 0.66, wind: 1.2, jitter: 12, glow: 0.35 });
-      }
+      // 6.0: von weitem sichtbar: eine zusammenhängende Rauchfahne aus dem am schwersten getroffenen Schiff, dazu der Pulverdampf über dem Kampfplatz
+      if (m && this.smoke && Math.hypot(m.x - p.x, m.z - p.z) < 3200) this.battleSmoke(b, dt, m);
       let reason: BattleResult['reason'] | null = null;
       // Großschlachten beendet die Seewelt (die Engine entscheidet über Sieg, Rückzug und Vernichtung)
       if (b.war) continue;
@@ -1425,12 +1518,10 @@ export class NavalSystem {
   /** Beginn der Enterphase (Wirkung auf die Welt: Knall, Trümmer, Meldung, Bilanz der Schlacht) */
   private onDisabled(e: EnemyShip, byPlayer: boolean) {
     const s = e.ship;
-    const p = new Vector3(s.x, s.model.deckY + 2, s.z);
     audio.play('sink', 0.7, s);
-    this.fx.shockwave(new Vector3(s.x, 0.5, s.z), s.cls.L * 0.5, '#FF9A3A');
-    this.sparks.emit(60, s.x, s.model.deckY + 1, s.z, { speed: 9, up: 9, life: 1.3, color: new Color(3.5, 1.4, 0.35), gravity: 6, spread: s.cls.W });
-    this.debris?.splinters(p.x, p.y, p.z, 0, 1, 24, s.look.hull);
-    this.smoke?.puff(p.x, p.y, p.z, { n: 8, size: 3, grow: 14, life: 9, tone: 0.2, vy: 3, spread: 2.5, rise: 1.6, alpha: 0.8, glow: 0.9, jitter: s.cls.L * 0.25 });
+    // 6.0: der Knall reißt das Deck an drei Stellen auf
+    const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
+    for (let i = -1; i <= 1; i++) battleFx().hullHit(s.x + fx * i * s.cls.L * 0.24, s.model.deckY + 1.2, s.z + fz * i * s.cls.L * 0.24, i * 0.4, 1, s.look.hull, true, 1.5);
     this.hooks.shake(byPlayer ? 0.6 : 0.25);
     if (!byPlayer) return;
     const bt = e.battle && e.battle.side !== 2 ? this.battles.find((x) => x.id === e.battle!.id) : undefined;
@@ -1486,27 +1577,26 @@ export class NavalSystem {
       const gt = this.gmTier(Math.min(4, 1 + Math.floor(level / 3)), 1, 4);
       if (gt < 0) return null;
       const ship = new Ship(this.scene, gt, look, 'pirat', 120, false, aiEvolution('grenze', dangerOfLevel(level)));
-      this.ghostify(ship);
+      ship.haunt();
       ship.x = x; ship.z = z; ship.heading = Math.atan2(px - x, pz - z);
       ship.prev = { x, z, heading: ship.heading };
       this.enemies.push({ ship, role: 'jaeger', level, state: 'engage', wander: { x, z }, aiT: 0, name: 'Geisterschiff', ghost: true });
-      this.spray.emit(60, x, 1, z, { speed: 3, up: 4, life: 2.5, color: new Color(0.6, 1, 0.9), gravity: -0.5, spread: 8 });
+      ghostVeil(x, z, ship.heading, ship.cls.L, ship.cls.W);
       return true;
     }
     return false;
   }
 
-  /** Schiff durchscheinend und geisterhaft leuchtend machen (Geisterschiffe, der Fliegende Klabautermann) */
-  private ghostify(ship: Ship, opacity = 0.62) {
-    ship.model.group.traverse((o) => {
-      const m = o as Mesh;
-      if (!m.isMesh || Array.isArray(m.material)) return;
-      // Kopie behält Anime-Shading und Schatten-Schalter (ein einfaches clone() verliert beides)
-      const mat = cloneToon(m.material) as MeshBasicMaterial;
-      mat.transparent = true; mat.opacity = opacity; mat.depthWrite = false;
-      if ('emissive' in mat) (mat as unknown as { emissive: Color }).emissive.set('#1E5A50');
-      m.material = mat;
-    });
+  /** 6.0: Geisterschiff abtauchen lassen (`k` 0 = fährt, 1 = ganz unter Wasser) */
+  diveGhost(e: EnemyShip, k: number) { e.ship.dive = clamp01(k); e.ship.speedCap = 2.2; }
+
+  /** 6.0: ein Schiff geht ohne Zutun unter (vollgelaufener Havarist): kein Lohn, keine Bilanz */
+  founder(e: EnemyShip) {
+    if (!e.ship.alive || e.ship.sinking > 0) return;
+    if (e.ev) e.ev.owner = '';
+    e.ship.hull = 0;
+    e.ship.sinking = 0.01;
+    audio.play('sink', 0.8, e.ship);
   }
 
   /**
@@ -1529,7 +1619,11 @@ export class NavalSystem {
     const bonus = o.maxHull ? Math.max(0, o.maxHull - cls.hp) : Math.round(cls.hp * (aiHullFactor(o.level) - 1));
     const ship = yield* Ship.buildSteps(this.scene, tier, o.look, style, bonus, false, o.evo);
     yield* this.uploadSteps(ship);
-    if (o.ghost) this.ghostify(ship, 0.7);
+    if (o.ghost) ship.haunt();
+    // 6.0: beladene Kauffahrer liegen tief; ein Havarist hängt zur Seite und hat Masten verloren
+    ship.laden = o.laden ?? 0;
+    ship.listing = o.listing ?? 0;
+    if (o.masts) ship.blowMasts(o.masts);
     ship.hull = Math.max(1, ship.maxHull * clamp01(o.hullFrac));
     ship.sail = clamp01(o.sailFrac);
     ship.x = o.x; ship.z = o.z; ship.heading = o.heading;
@@ -1546,10 +1640,10 @@ export class NavalSystem {
    */
   prewarmProps(at: Vector3): Group {
     const g = new Group();
-    const put = (m: Mesh) => { m.position.set(at.x, at.y - 2000, at.z); m.frustumCulled = false; g.add(m); };
+    const put = (m: Object3D) => { m.position.set(at.x, at.y - 2000, at.z); m.traverse((o) => { o.frustumCulled = false; }); g.add(m); };
     for (const id of Object.keys(AMMO) as AmmoId[]) put(new Mesh(this.ballGeo, id === 'brand' ? this.fireMat : toon({ color: AMMO[id].color, spec: 1 })));
-    put(new Mesh(this.crateGeo, this.shardMat));
-    put(new Mesh(this.crateGeo, toon('#8A5A2B')));
+    put(this.shardCrate());
+    put(this.lootCrate());
     return g;
   }
 
@@ -1645,7 +1739,7 @@ export class NavalSystem {
   /** Bei Tagesanbruch lösen sich Geisterschiffe auf */
   clearGhosts() {
     for (const e of this.enemies) if (e.ghost && e.ship.alive) {
-      this.spray.emit(60, e.ship.x, 2, e.ship.z, { speed: 3, up: 5, life: 2.5, color: new Color(0.6, 1, 0.9), gravity: -0.5, spread: 8 });
+      ghostVeil(e.ship.x, e.ship.z, e.ship.heading, e.ship.cls.L, e.ship.cls.W);
       e.ship.dispose();
       e.ship.sinking = 99;
     }
@@ -1682,7 +1776,7 @@ export class NavalSystem {
   private readonly friendHulls: HullPose[] = Array.from({ length: 8 }, () => ({ x: 0, z: 0, heading: 0, L: 0, W: 0 }));
   private readonly friendView: HullPose[] = [];
   /** Zähler für Tests und Prüfrunde */
-  readonly fleetStats = { holdFire: 0, ceaseBoard: 0, credited: 0, retreats: 0 };
+  readonly fleetStats = { holdFire: 0, ceaseBoard: 0, credited: 0, retreats: 0, flanks: 0, flanked: 0, siege: 0 };
 
   /**
    * Die Begleitschiffe auf See, Formation und Haltung setzen (Spielstand, Hafenmeister, Kartentisch, Flottenrad). Schiffe, die nicht mehr fahren sollen,
@@ -1801,7 +1895,7 @@ export class NavalSystem {
   }
 
   /** Gesetz 3: liegt ein befreundeter Rumpf (Flaggschiff, andere Begleiter, Helfer, Prisen) in der Schusslinie von `s` nach `target`? */
-  private fireLineClear(s: Ship, target: Ship): boolean {
+  private fireLineClear(s: Ship, target: { x: number; z: number }): boolean {
     const v = this.friendView;
     v.length = 0;
     const put = (o: Ship) => {
@@ -1842,6 +1936,51 @@ export class NavalSystem {
       if (d < best) { best = d; foe = o.ship; }
     }
     return foe;
+  }
+
+  /**
+   * 6.0, Flankenmanöver: Kämpft das Flaggschiff selbst gegen das Ziel, fährt der Begleiter im Bogen auf dessen Gegenseite, statt daneben zu kreisen – das Ziel
+   * steht dann zwischen zwei Breitseiten. Höchstens `FLANK.maxT` Sekunden je Anlauf, danach `FLANK.rest` Pause. True = der Befehl steht in `steerCmd`.
+   */
+  private flankRun(e: EnemyShip, nav: AiNavState, foe: Ship, p: Ship, slot: number, dt: number): boolean {
+    const s = e.ship, f = (e.flank ??= { on: false, t: FLANK.rest });
+    const R = standoffOf(Math.max(0, SHIP_CLASSES.indexOf(s.cls))) * 1.1, g = this.steerGoal;
+    const open = flankGoal(foe, p, s, R, slot % 2 ? 1 : -1, g);
+    const far = Math.hypot(foe.x - p.x, foe.z - p.z) > FLANK.reach || Math.hypot(foe.x - s.x, foe.z - s.z) > FLANK.reach;
+    f.t += dt;
+    if (!f.on) {
+      if (far || open > FLANK.start || f.t < FLANK.rest || s.hull < s.maxHull * 0.4) return false;
+      f.on = true; f.t = 0;
+      this.fleetStats.flanks++;
+      resetGoal(nav);
+    } else if (far || open > FLANK.done || f.t > FLANK.maxT) { f.on = false; f.t = 0; if (open > FLANK.done) this.fleetStats.flanked++; return false; }
+    const cmd = this.steerCmd, self = this.steerSelf;
+    this.steering.reachableGoal(self, g.x, g.z, g);
+    this.steering.cruise(nav, self, g.x, g.z, 1, 16, null, dt, cmd);
+    s.aiSail = cmd.sail;
+    return true;
+  }
+
+  /** Nächste stehende Küstenbatterie an der Leine des Flaggschiffs */
+  private siegeTargetOf(s: Ship, p: Ship, leash: number): AimSpot | null {
+    let best: AimSpot | null = null, bd = 420;
+    for (const t of this.raidTargets?.aims?.() ?? NO_SPOTS) {
+      if (!t.alive || !t.fleet || !t.hot || Math.hypot(t.x - p.x, t.z - p.z) > leash) continue;
+      const d = Math.hypot(t.x - s.x, t.z - s.z);
+      if (d < bd) { bd = d; best = t; }
+    }
+    return best;
+  }
+
+  /** Breitseite eines Begleitschiffs auf eine Küstenbatterie (gleiche Regeln wie `duelFire`: Seite zeigt, geladen, Schussweite, kein Freund davor) */
+  private siegeFire(e: EnemyShip, t: AimSpot, dist: number, tier: number) {
+    const s = e.ship, rel = wrapAngle(Math.atan2(t.x - s.x, t.z - s.z) - s.heading), side = rel > 0 ? 1 : -1;
+    if (Math.abs(Math.abs(rel) - Math.PI / 2) > 0.3 || (side > 0 ? s.reloadL : s.reloadR) > 0 || dist > fireRangeOf(tier) + 12 || s.ceasefire > 0 || s.frozen > 0) return;
+    if (!this.fireLineClear(s, t)) { this.fleetStats.holdFire++; return; }
+    this.broadside(s, side, dist, this.fleetDamage(e), 'kugel', t);
+    this.fleetStats.siege++;
+    const reload = aiCannon(e.level, false).reload * s.reloadScale;
+    if (side > 0) s.reloadL = reload; else s.reloadR = reload;
   }
 
   /** Breitseite auf ein Ziel, wenn die Seite zeigt (quer zum Kurs, ±0,3 rad), geladen ist und es in Schussweite steht; `dmg` null = Wert der KI-Stufe */
@@ -1900,13 +2039,33 @@ export class NavalSystem {
     const stance = this.fleetStance;
     const foe = stance === 'rueckzug' ? null : this.fleetFoe(e, p, stance);
     const tier = Math.max(0, SHIP_CLASSES.indexOf(s.cls));
-    if (foe && (stance === 'aggressiv' || stance === 'fokus')) {
+    const hunt = stance === 'aggressiv' || stance === 'fokus';
+    if (foe && hunt) {
+      const fd = Math.hypot(foe.x - s.x, foe.z - s.z);
+      if (this.flankRun(e, nav, foe, p, slot, dt)) {
+        // auf dem Weg zur Gegenseite: Breitseite im Vorbeifahren, wenn die Seite gerade zeigt
+        e.state = 'engage';
+        this.duelFire(e, foe, fd, tier, this.fleetDamage(e));
+        return cmd.turn;
+      }
       this.fillSteerTarget(foe, tgt);
       this.stagger(nav, s);
       this.steering.fight(nav, self, tgt, dt, cmd);
       s.aiSail = cmd.sail;
       e.state = cmd.state === 'DISENGAGE' ? 'flee' : 'engage';
       if (cmd.state !== 'DISENGAGE') this.duelFire(e, foe, cmd.dist, tier, this.fleetDamage(e));
+      return cmd.turn;
+    }
+    const fort = !foe && hunt ? this.siegeTargetOf(s, p, STANCE_RANGE[stance].leash) : null;
+    if (fort) {
+      // 6.0: kein Schiff mehr im Weg – die Begleiter nehmen die Küstenbatterien unter Feuer (ein stehendes Ziel: umkreisen, Seite zeigen, Salve)
+      tgt.id = fort.id; tgt.x = fort.x; tgt.z = fort.z; tgt.heading = 0; tgt.speed = 0; tgt.L = 14; tgt.W = 14; tgt.mass = 1e9; tgt.disabled = false;
+      self.canRam = false;
+      this.stagger(nav, s);
+      this.steering.fight(nav, self, tgt, dt, cmd);
+      s.aiSail = cmd.sail;
+      e.state = 'engage';
+      if (cmd.state !== 'DISENGAGE') this.siegeFire(e, fort, cmd.dist, tier);
       return cmd.turn;
     }
     const ef = this.escortFlag;
@@ -1979,7 +2138,7 @@ export class NavalSystem {
     const dmg = s.damage(base, ammo, null, zone, pen);
     const p = new Vector3(s.x, s.model.deckY + 1.5, s.z);
     if (dmg > 0) {
-      this.overlay.number(p.clone().setY(p.y + 1.5), dmg, 'hit');
+      this.overlay.number(p.clone().setY(p.y + 1.5), dmg, 'hull');
       this.fx.hit(p, 'heavy', ammo === 'brand' ? '#FF7A2A' : '#FFD08A');
     }
     if (!wasDisabled && s.disabled) this.onDisabled(e, true);
@@ -1988,7 +2147,7 @@ export class NavalSystem {
   }
 
   /** 4.9: schwebende Schadenszahl über einem Schiff (Treffer eines Mitspielers auf einen geteilten Gegner) */
-  showNumber(x: number, y: number, z: number, n: number) { this.overlay.number(new Vector3(x, y, z), n, 'hit'); }
+  showNumber(x: number, y: number, z: number, n: number) { this.overlay.number(new Vector3(x, y, z), n, 'hull'); }
 
   /** Kopie versenken (nur Darstellung: Wrack, Rauch, Gischt; keine Beute) */
   sinkMirror(e: EnemyShip) {
@@ -2010,11 +2169,9 @@ export class NavalSystem {
   private fakeImpact(s: Ship, b: Ball, sailHit: boolean) {
     const p = b.mesh.position;
     audio.play('crack', 0.8, p);
-    this.fx.hit(p.clone(), 'heavy', '#FFD08A');
-    this.sparks.emit(8, p.x, p.y, p.z, { speed: 6, up: 5, life: 0.9, color: new Color(0.55, 0.36, 0.2), gravity: 14, spread: 0.3 });
     const h = Math.hypot(b.vel.x, b.vel.z) || 1;
-    this.debris?.splinters(p.x, p.y, p.z, b.vel.x / h, b.vel.z / h, sailHit ? 2 : 7, sailHit ? s.look.sail : s.look.hull);
-    this.smoke?.puff(p.x, p.y, p.z, { n: 2, size: 0.9, grow: 4.5, life: 2.4, tone: 0.55, vx: b.vel.x / h * 2, vz: b.vel.z / h * 2, spread: 0.8, rise: 0.8, alpha: 0.65 });
+    if (sailHit) battleFx().sailHit(p.x, p.y, p.z, b.vel.x / h, b.vel.z / h, s.look.sail, b.ammo === 'brand');
+    else battleFx().hullHit(p.x, p.y, p.z, b.vel.x / h, b.vel.z / h, s.look.hull, b.ammo === 'brand');
   }
 
   // ---------- Schleife ----------
@@ -2048,12 +2205,13 @@ export class NavalSystem {
     this.registerObstacles();
     this.updateFlagMotion(dt);
     for (const e of this.enemies) this.ai(e, dt);
+    this.tickAiBoard(dt);
     for (const e of this.enemies) this.damageFx(e.ship, dt);
     if (p) this.damageFx(p, dt);
     // Weit entfernte entfernen, gesunkene aufräumen
     // Schiffe der Welt-Ereignisse und Konvois baut die Seewelt selbst ab (sie werden wieder zu Daten), hier nur, wenn sie gesunken sind
     // 4.7D: Bühnen-Schiffe einer Inszenierung (Prolog-Flotten vor Grünmarkt, kilometerweit vom eigenen Schiff) baut ihre Regie selbst ab
-    const gone = (e: EnemyShip) => (e.retreatT !== undefined && e.retreatT <= 0) || (e.ship.sinking > 9 && !e.stage) || (!!p && !e.companion && !e.raid && !e.ev?.owner && !e.stage && Math.hypot(e.ship.x - p.x, e.ship.z - p.z) > (e.battle ? 1900 : e.state === 'engage' || e.legendId ? 1200 : 900));
+    const gone = (e: EnemyShip) => (!!e.routed && (e.routed.t > 150 || (!!p && Math.hypot(e.ship.x - p.x, e.ship.z - p.z) > 1000))) || (e.retreatT !== undefined && e.retreatT <= 0) || (e.ship.sinking > 9 && !e.stage) || (!!p && !e.companion && !e.raid && !e.ev?.owner && !e.stage && Math.hypot(e.ship.x - p.x, e.ship.z - p.z) > (e.battle ? 1900 : e.state === 'engage' || e.legendId ? 1200 : 900));
     keepIf(this.enemies, (e) => {
       if (!gone(e)) return true;
       e.ship.dispose();
@@ -2063,26 +2221,8 @@ export class NavalSystem {
     if (p && active) { this.updateRamming(); this.updateSwivels(dt); }
     this.updateBalls(dt);
     this.updateCrates(dt);
-    this.efx.update(dt);
     this.updateShots(dt);
-    if (this.timers.length) {
-      // nur wenn wirklich etwas fällig ist, eine kleine Liste bilden (sonst kein neues Array pro Schritt)
-      let anyDue = false;
-      for (const x of this.timers) { x.t -= dt; if (x.t <= 0) anyDue = true; }
-      if (anyDue) {
-        const due = this.timers.filter((x) => x.t <= 0);
-        keepIf(this.timers, (x) => x.t > 0);
-        for (const x of due) x.fn();
-      }
-    }
-    for (const w of this.waves) {
-      w.t += dt;
-      const k = w.t / w.max;
-      (w.mesh.material as MeshBasicMaterial).opacity = Math.max(0, 1 - k) * 0.95;
-      w.mesh.scale.y = 1 + k * 0.6;
-      if (k >= 1) { w.mesh.removeFromParent(); w.mesh.geometry.dispose(); (w.mesh.material as MeshBasicMaterial).dispose(); }
-    }
-    keepIf(this.waves, (w) => w.t < w.max);
+    this.stepTimers(dt);
   }
 
   // ---------- Rammsporn und Deck-Drehbassen (Schiffs-Evolution, naval/ramming.ts) ----------
@@ -2094,7 +2234,7 @@ export class NavalSystem {
 
   private kin(s: Ship): Kin { return { x: s.x, z: s.z, heading: s.heading, course: s.course, speed: s.speed, L: s.cls.L, W: s.cls.W }; }
   /** Schiff, das den Spieler angreifen darf: im Gefecht, Jäger, gereizt oder Raid-Wache (friedliche Schiffe rammen und beschießen nie von selbst) */
-  private hostileAI(e: EnemyShip) { return e.state === 'engage' || !!e.hunter || !!e.provoked || !!e.raid; }
+  private hostileAI(e: EnemyShip) { return !e.routed && !e.dormant && (e.state === 'engage' || !!e.hunter || !!e.provoked || !!e.raid); }
 
   /** Der Spieler hat ein Schiff gerammt oder mit Drehbassen beschossen: Marine und Mächte werden feindlich (wie bei Kanonenschüssen) */
   private provokeBy(s: Ship, how: string) {
@@ -2164,9 +2304,10 @@ export class NavalSystem {
     const imp = ramImpulse(c, a.maxHull, b.maxHull);
     a.x += imp.sepA.x; a.z += imp.sepA.z; b.x += imp.sepB.x; b.z += imp.sepB.z;
     a.shoveX += imp.shoveA.x; a.shoveZ += imp.shoveA.z; b.shoveX += imp.shoveB.x; b.shoveZ += imp.shoveB.z;
-    this.debris?.splinters(c.x, 1.3, c.z, fx, fz, d.ram ? 18 : 9, b.look.hull);
-    this.smoke?.puff(c.x, 1.5, c.z, { n: 3, size: 1.8, grow: 6, life: 3, tone: 0.5, spread: 1.2, rise: 0.8, alpha: 0.7 });
-    this.sparks.emit(d.ram ? 16 : 8, c.x, 1.4, c.z, { speed: 6, up: 4, life: 0.8, color: new Color(0.55, 0.36, 0.2), gravity: 14, spread: 0.4 });
+    // 6.0: berstende Planken an der Bruchstelle, das Wasser schießt zwischen den Rümpfen hoch
+    battleFx().hullHit(c.x, 1.4, c.z, fx, fz, b.look.hull, false, d.ram ? 1.5 : 1);
+    this.debris?.splinters(c.x, 1.3, c.z, fx, fz, d.ram ? 12 : 4, b.look.hull, 0.4);
+    battleFx().waterColumn(c.x, c.z, d.ram ? 0.55 : 0.35);
     audio.play('crack', 1, { x: c.x, z: c.z });
     if (a === this.player || b === this.player) {
       this.hooks.shake(d.ram && byPlayer ? 0.75 : 0.55);
@@ -2174,8 +2315,8 @@ export class NavalSystem {
       this.hooks.kick?.(fx, fz, d.ram ? 1.25 : 0.8);
       this.hooks.hitstop(0.07);
       if (b === this.player || (a === this.player && self > 0)) this.overlay.hurt();
-      if (dealt > 0) this.overlay.number(new Vector3(c.x, 3, c.z), Math.round(dealt), b === this.player ? 'hurt' : 'hit');
-      if (self > 0) this.overlay.number(new Vector3(a.x, 3.6, a.z), Math.round(self), a === this.player ? 'hurt' : 'hit');
+      if (dealt > 0) this.overlay.number(new Vector3(c.x, 3, c.z), Math.round(dealt), b === this.player ? 'hurt' : 'hull');
+      if (self > 0) this.overlay.number(new Vector3(a.x, 3.6, a.z), Math.round(self), a === this.player ? 'hurt' : 'hull');
       if (byPlayer) this.hooks.message(d.ram ? `Rammstoß! ${Math.round(dealt)} Rumpfschaden, dein Rammsporn hält.` : `Zusammenstoß! Ohne Rammsporn leidet dein Schiff selbst (${Math.round(self)} Rumpfschaden).`);
     }
     if (byPlayer) { this.provokeBy(b, 'Du hast gerammt:'); this.noteBattleHit(b, dealt); }
@@ -2258,7 +2399,7 @@ export class NavalSystem {
     this.swivelFx(s, t, dx / dl, dz / dl);
     audio.play('crack', 0.45, { x: s.x, z: s.z });
     if (s === p || t === p) {
-      if (dealt > 0) this.overlay.number(new Vector3(t.x, 3.2, t.z), Math.round(dealt), t === p ? 'hurt' : 'hit');
+      if (dealt > 0) this.overlay.number(new Vector3(t.x, 3.2, t.z), Math.round(dealt), t === p ? 'hurt' : 'hull');
       if (t === p) this.overlay.hurt();
     }
     if (s === p) { this.provokeBy(t, 'Deine Drehbassen haben auf'); this.noteBattleHit(t, dealt); }
@@ -2276,10 +2417,9 @@ export class NavalSystem {
       const w = this.swivelMuzzle(s, m, _mz);
       n++;
       const ox = t.x - w.x, oz = t.z - w.z, ol = Math.hypot(ox, oz) || 1, ux = ox / ol, uz = oz / ol;
-      if (far) { if (n === 1) this.smoke?.puff(w.x, w.y, w.z, { n: 1, size: 1.6, grow: 6, life: 4, tone: 0.84, vx: ux * 6, vz: uz * 6, spread: 0.6, rise: 0.3, drag: 1.4, alpha: 0.45, wind: 0.9, jitter: 0.5 }); continue; }
-      this.sparks.emit(6, w.x + ux * 0.4, w.y, w.z + uz * 0.4, { speed: 4, up: 0.8, life: 0.22, color: SWIVEL_FLASH, gravity: 0, spread: 0.25 });
-      if (n === 1) this.fx.hit(new Vector3(w.x + ux * 0.7, w.y, w.z + uz * 0.7), 'punch', '#FFB45A', true);
-      this.smoke?.puff(w.x + ux * 0.6, w.y, w.z + uz * 0.6, { n: 2, size: 0.8, grow: 3.4, life: 2.2, tone: 0.78, vx: ux * 5, vy: 0.3, vz: uz * 5, spread: 0.4, rise: 0.5, drag: 1.4, alpha: 0.5, wind: 0.9, jitter: 0.3 });
+      if (far && n > 1) continue;
+      battleFx().muzzle(w.x, w.y, w.z, ux, uz, 0.45, s === pl);
+      if (far) continue;
       // Leuchtspur: fünf schnelle Funken entlang der Schusslinie bis kurz vor die Bordwand des Ziels, nach hinten breiter (Kartätschenstreuung)
       const reach = Math.max(2, Math.min(SWIVEL.range, ol - t.cls.W * 0.45));
       for (let i = 0; i < 5; i++) {
@@ -2290,72 +2430,39 @@ export class NavalSystem {
     if (n === 0 && !far) {
       // ohne sichtbare Rohre (Sicherheitsnetz): wie bisher aus Schiffsmitte in Zielrichtung
       const mx = s.x + nx * s.cls.W * 0.4, mz = s.z + nz * s.cls.W * 0.4;
-      this.smoke?.puff(mx, 2.2, mz, { n: 2, size: 0.9, grow: 3.5, life: 1.6, tone: 0.6, vx: nx * 4, vz: nz * 4, spread: 0.6, rise: 0.6, alpha: 0.6 });
-      this.sparks.emit(6, mx, 2.2, mz, { speed: 5, up: 1.5, life: 0.4, color: SWIVEL_FLASH, gravity: 8, spread: 0.5 });
+      battleFx().muzzle(mx, 2.2, mz, nx, nz, 0.45, s === pl);
     }
   }
 
   /** Rauch und Glut über beschädigten, brennenden und sinkenden Schiffen – von weitem sichtbar */
   private damageFx(s: Ship, dt: number) {
-    const sm = this.smoke;
-    if (!sm || (!s.alive && s.sinking <= 0) || s.sinking > 8) return;
+    if (!this.smoke || (!s.alive && s.sinking <= 0) || s.sinking > 9) return;
     const frac = s.maxHull > 0 ? s.hull / s.maxHull : 0;
-    const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
     const deck = s.model.group.position.y + s.model.deckY;
-    const at = () => { const k = (Math.random() - 0.5) * s.cls.L * 0.6; return { x: s.x + fx * k, z: s.z + fz * k }; };
-    if (s.disabled && s.sinking <= 0) {
-      // Enterphase: das ganze Deck brennt – Flammenzungen an mehreren Stellen, dicker schwarzer Qualm, Funkenflug
-      for (let k = 0; k < 3; k++) {
-        if (Math.random() < dt * 14) {
-          const q = at();
-          sm.puff(q.x, deck + 0.4, q.z, { n: 1, size: 1.3, grow: 5, life: 1.3, tone: new Color(1.0, 0.5, 0.12), vy: 4, spread: 0.5, rise: 2.2, drag: 0.6, alpha: 0.9, glow: 2, wind: 0.6, jitter: s.cls.W * 0.28 });
-        }
-      }
-      if (Math.random() < dt * 12) {
-        const q = at();
-        sm.puff(q.x, deck + 1.2, q.z, { size: 2.2, grow: 16, life: 10, tone: 0.1, vy: 3, spread: 0.6, rise: 1.8, drag: 0.8, alpha: 0.85, glow: 0.4, wind: 1.1, jitter: s.cls.W * 0.3 });
-      }
-      if (Math.random() < dt * 24) {
-        const q = at();
-        this.sparks.emit(3, q.x, deck + 0.6, q.z, { speed: 1.2, up: 6, life: 1.1, color: new Color(3.4, 1.3, 0.3), gravity: -2.5, spread: s.cls.W * 0.35 });
-      }
+    if (s.sinking > 0) { battleFx().sinking(s, dt, s.sinking); return; }
+    if (s.disabled) {
+      // Enterphase: das ganze Deck brennt – Flammen an festen Brandherden, dicker schwarzer Qualm, Funkenflug (6.0: `vfx/battleFx.ts`)
+      battleFx().burning(s, dt, 1);
       if (s.crashed) {
         s.crashed = false;
-        this.debris?.splinters(s.x, deck + 1, s.z, 0, 1, 20, s.look.hull);
-        this.spray.emit(40, s.x, 1, s.z, { speed: 6, up: 8, life: 1.6, color: new Color(0.95, 0.98, 1), spread: s.cls.W });
+        this.debris?.splinters(s.x, deck + 1, s.z, 0, 1, 20, s.look.hull, 0.4);
+        const side = s.cls.W * 0.7;
+        battleFx().waterColumn(s.x + Math.cos(s.heading) * side, s.z - Math.sin(s.heading) * side, 0.6);
         audio.play('crack', 0.9, s);
       }
       return;
     }
-    if (s.fire > 0 || s.sinking > 0) {
-      if (Math.random() < dt * 9) {
-        const q = at();
-        sm.puff(q.x, deck + 0.8, q.z, { size: 1.8, grow: 13, life: 8, tone: 0.16, vy: 2.5, spread: 0.6, rise: 1.5, drag: 0.9, alpha: 0.75, glow: 0.9, wind: 1, jitter: s.cls.W * 0.25 });
-      }
-      if (Math.random() < dt * 18) {
-        const q = at();
-        this.sparks.emit(2, q.x, deck + 0.5, q.z, { speed: 0.8, up: 4.5, life: 0.9, color: new Color(3.2, 1.3, 0.3), gravity: -2.5, spread: s.cls.W * 0.3 });
-      }
-    } else if (frac < 0.55) {
-      // je schlimmer der Schaden, desto dichter der Qualm
-      if (Math.random() < dt * (1.5 + (0.55 - frac) * 10)) {
-        const q = at();
-        sm.puff(q.x, deck + 0.5, q.z, { size: 1, grow: 6, life: 5, tone: frac < 0.3 ? 0.3 : 0.5, vy: 1.5, spread: 0.4, rise: 1, alpha: 0.5, wind: 1, jitter: s.cls.W * 0.2 });
-      }
-    }
+    // offenes Feuer brennt an mehreren Herden; schwere Schäden (unter 30 %) schwelen mit einer Flamme, leichtere rauchen nur – je schlimmer, desto dichter
+    if (s.fire > 0) battleFx().burning(s, dt, 0.7);
+    else if (frac < 0.3) battleFx().burning(s, dt, 0.32);
+    else if (frac < 0.55) battleFx().smoulder(s, dt, (0.55 - frac) / 0.25);
   }
 
   /** Leuchtende Welle vom eigenen Schiff zum Ziel, mit Gischt am Einschlag */
   private seaWave(t: Ship, color: string, big = false) {
     const p = this.player;
     if (!p) return;
-    const dx = t.x - p.x, dz = t.z - p.z, d = Math.hypot(dx, dz);
-    const m = new Mesh(new PlaneGeometry(d, big ? 22 : 9).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: WAVE_TEX, color: new Color(color).multiplyScalar(1.6), transparent: true, opacity: 0.95, depthWrite: false, side: DoubleSide, fog: false, blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor }));
-    m.position.set(p.x + dx / 2, 1.6, p.z + dz / 2);
-    m.rotation.y = Math.atan2(-dz, dx);
-    m.renderOrder = 6;
-    this.scene.add(m);
-    this.waves.push({ mesh: m, t: 0, max: 0.55 });
+    seaRush(palOfHex(color), p.x, p.z, t.x, t.z, big);
     this.spray.emit(big ? 70 : 35, t.x, 1, t.z, { speed: big ? 9 : 6, up: big ? 12 : 8, life: 1.4, color: new Color(color).lerp(new Color(1, 1, 1), 0.5), spread: t.cls.W });
   }
 
@@ -2418,6 +2525,21 @@ export class NavalSystem {
     const p = this.player;
     const self = this.steerSelf, tgt = this.steerTgt, cmd = this.steerCmd;
     let turn = 0;
+    if (e.dormant) {
+      // 6.0: Wachschiff vor Anker – kein Tuch, der Bug schwoit langsam in den Wind
+      if (e.provoked) e.dormant = false;
+      else { s.ceasefire = Math.max(s.ceasefire, 0.5); s.aiSail = 0; s.speed *= Math.max(0, 1 - dt * 0.6); e.state = 'patrol'; return 0; }
+    }
+    if (e.routed) {
+      // 6.0: gebrochene Blockade – mit allem Tuch hinaus aufs Meer, ohne zu feuern
+      e.routed.t += dt;
+      s.ceasefire = 99; s.speedCap = null;
+      this.fillSteerSelf(e, self);
+      this.steering.cruise(nav, self, e.routed.x, e.routed.z, 1, 60, null, dt, cmd);
+      turn = this.applyCmd(e, cmd, false);
+      e.state = 'flee';
+      return turn;
+    }
     // Ziel: Begleiter kämpfen gegen Feinde, Feinde gegen den Spieler (und Begleiter); Schiffe einer Seeschlacht gegeneinander
     let target: Ship | null = null;
     /** Schiff gegen Schiff (Seeschlacht, Marine-Hilfe): kämpft wie ein Begleiter gegen sein Ziel */
@@ -2494,6 +2616,74 @@ export class NavalSystem {
     return turn;
   }
 
+  // ---------- 6.0 · Ein Gegner will entern (Regeln: naval/aiBoarding.ts) ----------
+
+  /** Laufender Enter-Versuch gegen das Schiff des Spielers: höchstens einer, danach haben alle Gegner Pause */
+  aiBoard: AiBoardState | null = null;
+  private aiBoardRest = 45;
+  private aiBoardSeen = 0;
+  private cutPresses = 0;
+  /** Tastendruck „Taue kappen“: zählt im nächsten Logikschritt */
+  cutRopes(): void { this.cutPresses++; }
+
+  /** Wer überhaupt entern darf: Kriegsschiffe auf offener See – keine Händler, Legenden, Bosse, Wachschiffe, Geister, Mitspieler oder Schiffe einer Seeschlacht */
+  private mayBoard(e: EnemyShip): boolean {
+    return this.playerLevel >= 4 && !this.raidMode && e.role !== 'haendler' && e.role !== 'legende' && !e.companion && !e.raid && !e.training && !e.ghost && !e.peer && !e.shared
+      && !e.battle && !e.showcase && !e.ev?.bossId && !e.boarded && !e.ship.disabled && !e.ship.noKill;
+  }
+
+  /** Längsseits gehen und Haken werfen. Liefert das Ruder, solange dieses Schiff es versucht, sonst null. */
+  private boardRun(e: EnemyShip, nav: AiNavState, p: Ship, dt: number): number | null {
+    let b = this.aiBoard;
+    const s = e.ship;
+    if (b && b.attackerId !== s.entityId) return null;
+    const dx = s.x - p.x, dz = s.z - p.z, sh = Math.sin(p.heading), ch = Math.cos(p.heading);
+    const lat = dx * ch - dz * sh, over = Math.max(0, Math.abs(dx * sh + dz * ch) - (s.cls.L + p.cls.L) * 0.36);
+    const gap = Math.hypot(over, Math.max(0, Math.abs(lat) - (s.cls.W + p.cls.W) * 0.5));
+    if (!b) {
+      if (this.aiBoardRest > 0 || !this.mayBoard(e)) return null;
+      const w = this.boardWish;
+      w.selfFrac = s.hull / Math.max(1, s.maxHull); w.selfMax = s.maxHull; w.foeFrac = p.hull / Math.max(1, p.maxHull); w.foeMax = p.maxHull;
+      w.gap = gap; w.foeSpeed = p.speed; w.rest = this.aiBoardRest;
+      if (!wantsBoard(w) || !this.hooks.boardReady?.()) return null;
+      b = this.aiBoard = startAiBoard(s.entityId, p.entityId, lat >= 0 ? 1 : -1);
+      this.cutPresses = 0;
+      this.hooks.aiBoard?.(e, 'anlauf');
+    }
+    this.aiBoardSeen = this.clock;
+    const crew = this.hooks.boardReady?.() ?? null, was = b.phase, inp = this.boardIn;
+    inp.gap = gap; inp.slip = p.speed - s.speed * Math.cos(s.heading - p.heading); inp.hull = s.hull / Math.max(1, s.maxHull);
+    inp.presses = this.cutPresses; inp.hands = crew?.hands ?? 0; inp.officer = !!crew?.officer; inp.off = !crew || s.disabled || s.sinking > 0 || !s.alive || e.boarded === true;
+    this.cutPresses = 0;
+    const end = stepAiBoard(b, inp, dt);
+    if (was === 'anlauf' && b.phase === 'haken') { this.boardPace = s.speed; this.hooks.aiBoard?.(e, 'haken'); }
+    if (end) { this.endAiBoard(e, end); return null; }
+    // an den Tauen hält der Angreifer nur noch mit, was er beim Wurf an Fahrt hatte: wer Tuch setzt, reißt sich los
+    const tier = Math.max(0, SHIP_CLASSES.indexOf(s.cls));
+    s.speedCap = b.phase === 'haken' ? Math.max(3.5, this.boardPace + 1.5) : 16 - tier * 0.35;
+    this.fillSteerSelf(e, this.steerSelf, false, false);
+    this.fillSteerTarget(p, this.steerTgt);
+    this.steering.alongside(nav, this.steerSelf, this.steerTgt, b.side, 2.2, dt, this.steerCmd);
+    return this.applyCmd(e, this.steerCmd);
+  }
+  private readonly boardWish: AiBoardWish = { selfFrac: 0, selfMax: 0, foeFrac: 0, foeMax: 0, gap: 0, foeSpeed: 0, rest: 0 };
+  private readonly boardIn: AiBoardInput = { gap: 0, slip: 0, hull: 0, presses: 0, hands: 0, officer: false, off: false };
+  private boardPace = 0;
+
+  private endAiBoard(e: EnemyShip | null, end: AiBoardEnd) {
+    this.aiBoard = null;
+    this.aiBoardRest = end === 'aufgegeben' ? AI_BOARD.rest : AI_BOARD.restBeaten;
+    this.hooks.aiBoard?.(e, end);
+  }
+
+  /** Je Schritt: Pause zählen; ist der Angreifer weg oder hat er ein anderes Ziel, endet der Versuch (nie hängende Taue) */
+  private tickAiBoard(dt: number) {
+    if (this.aiBoardRest > 0) this.aiBoardRest -= dt;
+    const b = this.aiBoard;
+    if (!b || this.clock - this.aiBoardSeen < 0.5) return;
+    this.endAiBoard(this.enemies.find((o) => o.ship.entityId === b.attackerId) ?? null, 'aufgegeben');
+  }
+
   /**
    * Gefecht gegen den Spieler (wie in 1.0: in Breitseitenabstand umkreisen, feuern, sobald eine Seite zeigt – mit der Zustandsmaschine aus Anmarsch,
    * Umkreisen, Rammen und Rückzug). Liefert das Ruder.
@@ -2501,9 +2691,10 @@ export class NavalSystem {
   private fightHostile(e: EnemyShip, nav: AiNavState, target: Ship, dist: number, dt: number): number {
     const s = e.ship;
     const self = this.steerSelf, tgt = this.steerTgt, cmd = this.steerCmd;
+    if (target === this.player) { const run = this.boardRun(e, nav, target, dt); if (run !== null) return run; }
     const tier = Math.max(0, SHIP_CLASSES.indexOf(s.cls));
     s.speedCap = (14.5 - tier * 0.4 + (e.role === 'legende' ? 2 : 0) + (e.ghost ? 1 : 0)) * (this.isWeak(e) ? 0.45 : 1);
-    if (this.isWeak(e) && !e.weakNoted) { e.weakNoted = true; this.hooks.message(`${e.name ?? 'Das Schiff'} ist schwer angeschlagen – fahr heran und entere es!`); }
+    if (!e.weakNoted && !e.boarded && !this.aiBoard && (e.ev?.role !== 'havarist' || e.provoked) && this.isWeak(e)) { e.weakNoted = true; this.hooks.message(`${e.name ?? 'Das Schiff'} ist schwer angeschlagen – fahr heran und entere es!`); }
     this.fillSteerSelf(e, self);
     this.fillSteerTarget(target, tgt);
     this.stagger(nav, s);
@@ -2551,7 +2742,8 @@ export class NavalSystem {
     const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
     for (let i = -2; i <= 2; i++) {
       const x = s.x + lx * (s.cls.W * 0.6) + fx * i * s.cls.L * 0.15, z = s.z + lz * (s.cls.W * 0.6) + fz * i * s.cls.L * 0.15;
-      this.sparks.emit(6, x, s.model.deckY, z, { speed: 7, up: 2, life: 0.9, color: SPECTRAL_COL, gravity: -0.5, spread: 0.6 });
+      ghostBroadside(x, s.model.deckY - 0.6, z, lx, lz);
+      this.sparks.emit(4, x, s.model.deckY, z, { speed: 5, up: 2, life: 0.9, color: SPECTRAL_COL, gravity: -0.5, spread: 0.6, vx: lx * 9, vz: lz * 9 });
     }
   }
 
@@ -2581,6 +2773,18 @@ export class NavalSystem {
     let best = range, foe: Ship | null = null;
     for (const o of this.enemies) {
       if (o.ev?.role !== 'korsar' || o.ev.owner !== owner || !o.ship.alive || o.ship.disabled || o.ship.sinking > 0) continue;
+      const d = Math.hypot(o.ship.x - s.x, o.ship.z - s.z);
+      if (d < best) { best = d; foe = o.ship; }
+    }
+    return foe;
+  }
+
+  /** 6.0: nächster Pirat für die Piratenjäger: Korsaren der Konvois und Schwarzsegler der Kurogane (nie die Flotte des Spielers) */
+  private pirateNear(s: Ship, range: number): Ship | null {
+    let best = range, foe: Ship | null = null;
+    for (const o of this.enemies) {
+      if (o.companion || o.fleetId || o.helper || o.captured || o.boarded || o.peer || o.battle || o.raid || o.ghost || !o.ship.alive || o.ship.disabled || o.ship.sinking > 0) continue;
+      if (!(o.ev ? o.ev.role === 'korsar' : o.power === 'kurogane')) continue;
       const d = Math.hypot(o.ship.x - s.x, o.ship.z - s.z);
       if (d < best) { best = d; foe = o.ship; }
     }
@@ -2629,7 +2833,8 @@ export class NavalSystem {
     const pAlive = !!p && p.alive && p.sinking <= 0;
     const dp = pAlive ? Math.hypot(p!.x - s.x, p!.z - s.z) : 9999;
     // die Zone einer Blockade liegt fest vor dem Hafen, die eines Weltbosses zieht mit ihm
-    const zx = L.role === 'boss' ? s.x : L.zone?.x ?? 0, zz = L.role === 'boss' ? s.z : L.zone?.z ?? 0;
+    const moves = L.role === 'boss' || L.role === 'geist' || L.role === 'jaeger';
+    const zx = moves ? s.x : L.zone?.x ?? 0, zz = moves ? s.z : L.zone?.z ?? 0;
     const inZone = pAlive && !!L.zone && Math.hypot(p!.x - zx, p!.z - zz) < L.zone.r;
     let foe: Ship | null = null, vsPlayer = false;
     if (L.role === 'korsar') {
@@ -2642,6 +2847,13 @@ export class NavalSystem {
       // in der Nebelbank des Klabautermanns sieht man ihn später kommen – und er einen selbst
       const reach = (L.role === 'boss' ? 900 : 700) * Math.max(0.6, this.sightK(s.x, s.z));
       if ((inZone || e.provoked) && dp < reach) { foe = p; vsPlayer = true; }
+    } else if (L.role === 'geist') {
+      // 6.0: das Geisterschiff schläft, bis ihm jemand zu nahe kommt oder es trifft
+      if ((inZone || e.provoked) && dp < 700) { foe = p; vsPlayer = true; }
+    } else if (L.role === 'jaeger') {
+      // 6.0: Piratenjäger stürzen sich auf Korsaren – und auf Kapitäne mit Kopfgeld ihrer Macht (nie auf das eigene Team)
+      if (dp < 700 && (e.provoked || (inZone && !!e.power && !this.isTeamShip(e) && this.bountyOf(e.power) > 0 && !this.peaceful(e)))) { foe = p; vsPlayer = true; }
+      else foe = this.pirateNear(s, JAEGER.hunt);
     }
     if (foe && vsPlayer) return this.fightHostile(e, nav, foe, dp, dt);
     if (foe) return this.fightDuel(e, nav, foe, Math.hypot(foe.x - s.x, foe.z - s.z), dt);
@@ -2649,6 +2861,19 @@ export class NavalSystem {
       case 'frachter': case 'galeone': {
         const threat = (pAlive && !!e.provoked && dp < 260) || !!this.corsairOf(L.owner, s, 240);
         s.speedCap = L.role === 'galeone' ? 9.5 : 9;
+        // 6.0: der zweite Kauffahrer eines Konvois fährt im Kielwasser des ersten
+        if (L.slot > 0 && !threat) {
+          const lead = this.shipByEntity(L.leadId);
+          if (lead && lead !== s && lead.alive && lead.sinking <= 0 && !lead.disabled) {
+            const back = lead.cls.L * 0.5 + s.cls.L * 0.5 + 34;
+            this.fillSteerSelf(e, self);
+            const f = this.escortFlag;
+            f.heading = lead.heading; f.speed = lead.speed; f.yawRate = 0; f.side = 0;
+            s.speedCap = 11;
+            this.steering.escort(nav, self, lead.x - Math.sin(lead.heading) * back, lead.z - Math.cos(lead.heading) * back, f, false, dt, cmd);
+            return this.applyCmd(e, cmd);
+          }
+        }
         if (threat && pAlive && e.provoked) {
           // Flucht vor dem Spieler: mit allem Tuch weg, mindestens eine Haltezeit lang
           this.fillSteerSelf(e, self, true);
@@ -2685,6 +2910,20 @@ export class NavalSystem {
         return this.applyCmd(e, cmd);
       }
       case 'boss': s.speedCap = 7; return this.followRoute(e, nav, dt, 0.5);
+      // 6.0: Geisterschiff zieht langsam und ohne Ziel; Piratenjäger fahren ihre Streife in Kiellinie; ein Havarist treibt
+      case 'geist': s.speedCap = 5; return this.followRoute(e, nav, dt, 0.4);
+      case 'havarist': s.speedCap = 0.8; s.aiSail = 0; return 0;
+      case 'jaeger': {
+        const lead = this.shipByEntity(L.leadId);
+        s.speedCap = 13;
+        if (!lead || lead === s || !lead.alive || lead.sinking > 0 || lead.disabled) return this.followRoute(e, nav, dt, 0.9);
+        const back = 46 * L.slot;
+        this.fillSteerSelf(e, self);
+        const f = this.escortFlag;
+        f.heading = lead.heading; f.speed = lead.speed; f.yawRate = 0; f.side = 0;
+        this.steering.escort(nav, self, lead.x - Math.sin(lead.heading) * back, lead.z - Math.cos(lead.heading) * back, f, false, dt, cmd);
+        return this.applyCmd(e, cmd);
+      }
       // Schmuggler-Rendezvous (4.5C): vor Anker, die Segel geborgen – bis jemand das Treffen hochnimmt (dann kämpft er wie eine Wache)
       case 'schmuggler': s.speedCap = 1.2; s.aiSail = 0; return 0;
       default: {
@@ -2736,7 +2975,11 @@ export class NavalSystem {
     for (const e of this.enemies) {
       const s = e.ship;
       if (s.alive) st.addObstacle(s.entityId, s.x, s.z, Math.sin(s.course) * s.speed, Math.cos(s.course) * s.speed, Math.max(s.cls.W * 0.5, s.cls.L * 0.32));
+      // 6.0: sinkende Rümpfe treiben noch eine Weile im Weg – auch ein Wrack ist ein Hindernis
+      else if (s.sinking > 0) st.addObstacle(s.entityId, s.x, s.z, 0, 0, Math.max(s.cls.W * 0.5, s.cls.L * 0.36));
     }
+    // 6.0: Riffe der Schatzwracks (die Seewelt trägt sie ein)
+    for (const r of this.reefs) st.addObstacle(r.id, r.x, r.z, 0, 0, r.r);
     const p = this.player;
     if (p?.alive) st.addObstacle(p.entityId, p.x, p.z, Math.sin(p.course) * p.speed, Math.cos(p.course) * p.speed, Math.max(p.cls.W * 0.5, p.cls.L * 0.32));
   }
@@ -2753,7 +2996,7 @@ export class NavalSystem {
       b.vel.y -= G * dt;
       b.mesh.position.addScaledVector(b.vel, dt);
       const p = b.mesh.position;
-      if (b.ammo === 'brand' && Math.random() < dt * 30) this.sparks.emit(1, p.x, p.y, p.z, { speed: 0.3, up: 0.5, life: 0.4, color: new Color(3, 1.2, 0.3), gravity: -1, spread: 0.1 });
+      b.mesh.scale.setScalar(battleFx().ballScale(p.x, p.z));
       // 4.9: fremde Kugeln pfeifen, wenn sie dicht am eigenen Schiff vorbeifliegen (einmal je Kugel)
       const pl = this.player;
       if (!b.whistled && b.owner !== pl && pl && Math.abs(p.x - pl.x) < 32 && Math.abs(p.z - pl.z) < 32) { b.whistled = true; audio.play('ballWhistle', 0.8, p); }
@@ -2761,7 +3004,7 @@ export class NavalSystem {
       b.trail -= dt;
       if (this.smoke && b.trail <= 0) {
         b.trail = 0.07;
-        this.smoke.puff(p.x, p.y, p.z, { size: 0.35, grow: 1.6, life: 1.3, tone: b.ammo === 'brand' ? 0.4 : 0.9, spread: 0.15, rise: 0.2, alpha: 0.35, wind: 0.5 });
+        battleFx().ballTrail(p.x, p.y, p.z, b.vel.x, b.vel.y, b.vel.z, b.ammo === 'brand');
       }
       for (const s of this.shipsForHit()) {
         if (s === b.owner || !s.alive) continue;
@@ -2789,8 +3032,8 @@ export class NavalSystem {
         if (b.life > 0 && p.y < this.env.heightAt(p.x, p.z)) {
           b.life = 0;
           audio.play('splash', 0.8, p);
-          this.spray.emit(22, p.x, p.y + 0.2, p.z, { speed: 1.2, up: 13, life: 1.5, color: new Color(0.95, 0.98, 1), spread: 0.6 });
-          this.spray.emit(14, p.x, p.y + 0.2, p.z, { speed: 5, up: 5, life: 1.1, color: new Color(0.9, 0.96, 1), spread: 0.8 });
+          battleFx().waterColumn(p.x, p.z);
+          this.hooks.waterHit?.(p.x, p.z);
         }
         if (b.life <= 0) b.mesh.removeFromParent();
         continue;
@@ -2801,7 +3044,7 @@ export class NavalSystem {
         const dealt = this.bossTarget.damage(b.dmg * AMMO[b.ammo].hull, b.owner.penTier);
         audio.play('heavy', 1, p);
         this.fx.hit(p.clone(), 'heavy', '#9FE8FF');
-        if (b.owner === this.player) { this.overlay.number(p.clone().setY(p.y + 1.5), Math.round(dealt), 'hit'); this.hooks.hitstop(0.03); }
+        if (b.owner === this.player) { this.overlay.number(p.clone().setY(p.y + 1.5), Math.round(dealt), 'hull'); this.hooks.hitstop(0.03); }
       }
       if (b.life > 0 && b.owner === this.player && this.extraTarget?.hitTest(p)) {
         b.life = 0;
@@ -2817,10 +3060,9 @@ export class NavalSystem {
       if (b.life > 0 && p.y < this.env.heightAt(p.x, p.z)) {
         b.life = 0;
         audio.play('splash', 0.9, p);
-        // Wassersäule: schmaler, hoher Strahl, breiter Kranz und feiner Sprühnebel
-        this.spray.emit(26, p.x, p.y + 0.2, p.z, { speed: 1.2, up: 14, life: 1.6, color: new Color(0.95, 0.98, 1), spread: 0.6 });
-        this.spray.emit(18, p.x, p.y + 0.2, p.z, { speed: 5, up: 5, life: 1.1, color: new Color(0.9, 0.96, 1), spread: 0.8 });
-        this.smoke?.puff(p.x, p.y + 1.5, p.z, { n: 2, size: 1.2, grow: 4.5, life: 1.8, tone: 1.05, vy: 3, spread: 0.6, rise: -1.2, drag: 2, alpha: 0.5, wind: 0.6 });
+        // Wassersäule: Körper, Krone, Zusammenfall und Ringe auf der See (6.0: `vfx/battleFx.ts`)
+        battleFx().waterColumn(p.x, p.z);
+        this.hooks.waterHit?.(p.x, p.z);
       }
       if (b.life <= 0) b.mesh.removeFromParent();
     }
@@ -2839,23 +3081,16 @@ export class NavalSystem {
     if (!(gh > -1e6) || p.y > gh + 0.1) return false;
     if (gh < this.env.heightAt(p.x, p.z) - 0.05) return false;
     const y = gh + 0.15;
-    const near = this.player ? Math.hypot(p.x - this.player.x, p.z - this.player.z) < FAR_FX : true;
     if (!this.ground.islandAt(p.x, p.z)) {
       // Steg: Bohlen splittern
       this.landHits.pier++;
       audio.play('woodImpact', 0.9, p);
-      if (near) this.debris?.splinters(p.x, y, p.z, 0, 1, 10, PIER_WOOD);
-      this.smoke?.puff(p.x, y + 0.6, p.z, { n: 1, size: 1, grow: 3, life: 1.4, tone: 0.7, vy: 2, spread: 0.4, rise: 0.4, alpha: 0.4, wind: 0.6 });
+      battleFx().hullHit(p.x, y, p.z, 0, 0, PIER_WOOD);
       return true;
     }
     this.landHits.land++;
     audio.play('landhit', 1, p);
-    if (near) {
-      // Erdbrocken nach oben, Steinfunken, dann eine Staubwolke in Bodenfarbe
-      this.sparks.emit(16, p.x, y, p.z, { speed: 5, up: 7, life: 1, color: DIRT_COL, gravity: 16, spread: 0.6 });
-      this.sparks.emit(6, p.x, y, p.z, { speed: 7, up: 3, life: 0.35, color: STONE_SPARK, gravity: 8, spread: 0.3 });
-    }
-    this.smoke?.puff(p.x, y + 0.8, p.z, { n: near ? 3 : 1, size: 1.6, grow: 6, life: 2.6, tone: 0.62, vy: 2.5, spread: 1, rise: 0.2, drag: 2, alpha: 0.6, wind: 0.6 });
+    battleFx().landHit(p.x, gh, p.z);
     return true;
   }
 
@@ -2883,7 +3118,7 @@ export class NavalSystem {
     // wer gerade geentert wird, geht den anderen Schiffen nicht unter den Füßen des Spielers verloren
     // Kampfunfähige Schiffe erledigt nur der Spieler (Gnadenstoß); Schüsse anderer Schiffe prallen auf Wrack und Flammen
     if (target?.ship.disabled && b.owner !== this.player) {
-      this.smoke?.puff(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z, { n: 1, size: 1.2, grow: 5, life: 2.4, tone: 0.3, spread: 0.8, rise: 1, alpha: 0.6 });
+      battleFx().hullHit(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z, 0, 0, s.look.hull, false, 0.8);
       return;
     }
     const wasDisabled = s.disabled;
@@ -2914,14 +3149,12 @@ export class NavalSystem {
     }
     // 4.9: Rumpftreffer krachen in Holz (Bruch, Splitter, dumpfer Stoß); Tuchtreffer bleiben ein trockenes Reißen
     audio.play(sailHit ? 'crack' : 'woodImpact', 1, p);
-    this.fx.hit(p, 'heavy', b.ammo === 'brand' ? '#FF7A2A' : '#FFD08A');
-    this.sparks.emit(10, p.x, p.y, p.z, { speed: 6, up: 5, life: 0.9, color: new Color(0.55, 0.36, 0.2), gravity: 14, spread: 0.3 });
-    // Holzsplitter fliegen in Schussrichtung weiter, dazu eine Staub- und Rauchwolke
+    // 6.0: Lichtriss, Glutball und brennende Splitter in Schussrichtung – im Tuch dagegen Fetzen und Fasern
     const h = Math.hypot(b.vel.x, b.vel.z) || 1;
-    this.debris?.splinters(p.x, p.y, p.z, b.vel.x / h, b.vel.z / h, sailHit ? 2 : 9, sailHit ? s.look.sail : s.look.hull);
-    this.smoke?.puff(p.x, p.y, p.z, { n: 2, size: 0.9, grow: 4.5, life: 2.6, tone: b.ammo === 'brand' ? 0.25 : 0.55, vx: b.vel.x / h * 2, vz: b.vel.z / h * 2, spread: 0.8, rise: 0.8, alpha: 0.7, glow: b.ammo === 'brand' ? 0.8 : 0.3 });
+    if (sailHit) battleFx().sailHit(p.x, p.y, p.z, b.vel.x / h, b.vel.z / h, s.look.sail, b.ammo === 'brand');
+    else battleFx().hullHit(p.x, p.y, p.z, b.vel.x / h, b.vel.z / h, s.look.hull, b.ammo === 'brand');
     // die Zahlen der KI-Schlacht würden nur den Bildschirm füllen: sie zeigen nur, was der Spieler austeilt oder einsteckt
-    if (dmg > 0 && !foeBattle) this.overlay.number(p.clone().setY(p.y + 1.5), dmg, s === this.player ? 'hurt' : 'hit');
+    if (dmg > 0 && !foeBattle) this.overlay.number(p.clone().setY(p.y + 1.5), dmg, s === this.player ? 'hurt' : sailHit ? 'hit' : 'hull');
     if (s === this.player) {
       this.hooks.shake(0.45);
       // gerichtet in Flugrichtung der Kugel; schwere Treffer (Bosse, Breitseiten großer Schiffe) stoßen stärker
@@ -2937,13 +3170,13 @@ export class NavalSystem {
     s.sinking = 0.01;
     audio.play('sink', 1, s);
     const e = this.enemies.find((x) => x.ship === s);
-    // Wrackteile, Fässer und eine Rauchwolke – auch beim eigenen Schiff
+    // Wrackteile, Fässer und die letzte Explosion – auch beim eigenen Schiff; Brand, Blasen, Strudel und auftauchende Trümmer führt `damageFx` weiter
     this.debris?.wreck(s.x, s.z, s.cls.L, s.cls.W, s.heading, s.look.hull);
-    this.smoke?.puff(s.x, s.model.deckY + 1, s.z, { n: 8, size: 3, grow: 14, life: 8, tone: 0.3, vy: 2, spread: 2.5, rise: 1.2, alpha: 0.75, glow: 0.7, jitter: s.cls.L * 0.3 });
+    const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
+    for (let i = -1; i <= 1; i++) battleFx().hullHit(s.x + fx * i * s.cls.L * 0.26, s.model.deckY + 0.8, s.z + fz * i * s.cls.L * 0.26, 0, 0, s.look.hull, true, 1.9);
     if (s === this.player) return;
-    this.fx.shockwave(new Vector3(s.x, 0.5, s.z), s.cls.L * 0.6, '#FFB45A');
-    this.spray.emit(60, s.x, 1, s.z, { speed: 6, up: 10, life: 2, color: new Color(0.95, 0.98, 1), spread: s.cls.W });
-    this.sparks.emit(50, s.x, s.model.deckY + 1, s.z, { speed: 9, up: 9, life: 1.2, color: new Color(3.5, 1.4, 0.35), gravity: 6, spread: s.cls.W });
+    battleFx().waterColumn(s.x + fz * s.cls.W * 0.7, s.z - fx * s.cls.W * 0.7, 0.8);
+    battleFx().waterColumn(s.x - fz * s.cls.W * 0.7, s.z + fx * s.cls.W * 0.7, 0.7);
     if (e?.fleetId) this.hooks.fleetLost?.(e.fleetId);
     // 4.9: Kopie eines geteilten Gegners: Beute und Wertung kommen über den Shard (Abschuss mit Gutschrift)
     if (e && !e.companion && !e.stage && !(e.shared && !e.shared.owner)) {
@@ -2956,6 +3189,8 @@ export class NavalSystem {
         lootK = judgeBattle(bt.stats).kind === 'both' ? REP.both.lootMult : byPlayer ? 1 : 0.7;
       }
       if (!e.battle || byPlayer) this.hooks.sunk(e);
+      // 6.0: Verluste einer Schlacht zwischen Mächten lassen Trümmer und Überlebende zurück
+      if (e.battle && !byPlayer) this.hooks.battleLoss?.(e);
       // Beute: deutlich mehr als früher (weniger, aber bedeutendere Gefechte); Händler sind am reichsten
       const n = 2 + Math.floor(s.cls.L / 12) + (lootK > 1 ? 2 : 0);
       const total = (45 + e.level * 26) * lootK * (1 + Math.max(0, SHIP_CLASSES.indexOf(s.cls)) * 0.25) * (e.role === 'haendler' ? 2.6 : e.role === 'legende' ? 4 : 1);
@@ -2963,11 +3198,29 @@ export class NavalSystem {
     }
   }
 
+  /** treibende Beutetruhe: Holz, Eisenbeschläge und Schloss wie die Kisten am Kai (gleiche Materialien); ohne Modell die Bretterkiste */
+  private lootCrate(): Group {
+    const g = new Group();
+    if (!hasProp('kiste')) { g.add(new Mesh(this.crateGeo, toon(CRATE_WOOD))); return g; }
+    const k = propGroup('kiste', (role) => role === 'iron' ? toon({ color: '#3A3C40', spec: 0.6, forge: 'kanonenstahl' }) : role === 'brass' ? toon({ color: '#E3B04B', spec: 1, metalness: 1, roughness: 0.4 })
+      : toon({ color: role === 'darkwood' ? '#4A3220' : '#8A6A44', forge: 'fachwerk' }));
+    k.scale.setScalar(1.2); k.position.y = -0.5; g.add(k);
+    return g;
+  }
+
+  /** Truhe mit Faji-Splitter: ein Kristall hat den Deckel durchwachsen (früher leuchtete die ganze Kiste flach violett) */
+  private shardCrate(): Group {
+    const g = this.lootCrate(), k = fajiCrystal();
+    k.scale.setScalar(0.3); k.position.set(0.05, 0.5 + CRYSTAL_FOOT * 0.3 - 0.06, -0.04); k.rotation.set(0.1, 0.7, -0.12);
+    g.add(k);
+    return g;
+  }
+
   private spawnCrate(x: number, z: number, gold: number, shard: boolean) {
-    const m = new Mesh(this.crateGeo, shard ? this.shardMat : toon('#8A5A2B'));
+    const m = shard ? this.shardCrate() : this.lootCrate();
     m.position.set(x, 0, z);
     this.scene.add(m);
-    this.crates.push({ mesh: m, x, z, gold, shard, t: 0 });
+    this.crates.push({ mesh: m, x, z, gold, shard, t: 0, glow: 0, foam: Math.random() * 0.5 });
   }
 
   private updateCrates(dt: number) {
@@ -2976,8 +3229,10 @@ export class NavalSystem {
       c.t += dt;
       // Beute treibt zum Schiff (wie in 1.0)
       if (p) { const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz) || 1; if (d < p.cls.L * 2.2) { const k = Math.min(d, 26 * dt); c.x += (dx / d) * k; c.z += (dz / d) * k; } }
-      c.mesh.position.set(c.x, this.env.heightAt(c.x, c.z) + 0.1, c.z);
+      c.mesh.position.set(c.x, this.env.heightAt(c.x, c.z) - 0.06, c.z);
+      c.foam += dt; if (c.foam > 0.5) { c.foam = 0; battleFx().collar(c.x, c.z, 3); }
       c.mesh.rotation.set(Math.sin(c.t * 1.3) * 0.2, c.t * 0.3, Math.cos(c.t) * 0.2);
+      if (c.shard && p && Math.hypot(p.x - c.x, p.z - c.z) < 260) c.glow = seaHalo(c.x, c.mesh.position.y + 0.9, c.z, dt, c.glow, 0.62);
       if (p && Math.hypot(p.x - c.x, p.z - c.z) < p.cls.W + 6) {
         c.t = -1;
         this.hooks.loot(c.gold, c.shard);
@@ -3013,6 +3268,8 @@ export class NavalSystem {
       // 4.9: Kopien geteilter Gegner entert nur, wer sie steuert (der Besitzer); Mitspieler-Schiffe nie
       if ((e.shared && !e.shared.owner) || e.peer) continue;
       if (!this.isWeak(e)) continue;
+      // 6.0: einem Havaristen hilft man längsseits; entern lässt er sich erst, wenn der Spieler ihn angegriffen hat
+      if (e.ev?.role === 'havarist' && !e.provoked) continue;
       const d = Math.hypot(s.x - p.x, s.z - p.z);
       if (d < (s.cls.L + p.cls.L) / 2 + 20 && d < bd) { bd = d; best = e; }
     }
@@ -3087,13 +3344,13 @@ export class NavalSystem {
   }
 
   /** Treffer einer Kraft des Spielers auf ein Schiff (Zahl, Enterphase, Untergang; Mitspieler und geteilte Kopien über den Shard) */
-  artHit(e: EnemyShip, dmg: number): number {
+  artHit(e: EnemyShip, dmg: number, style: 'elem' | 'crit' = 'elem'): number {
     if (!e.ship.alive || e.ship.sinking > 0) return 0;
     if (e.peer?.mmo) { if (e.peer.harm) this.hooks.peerHit?.(e, dmg); return 0; }
     const was = e.ship.disabled;
     if (e.power && !e.provoked && !e.companion && !this.isTeamShip(e)) e.provoked = true;
     const real = e.ship.damage(dmg, 'kugel', null, 'hull', this.player?.penTier ?? 3);
-    if (real > 0) this.overlay.number(new Vector3(e.ship.x, e.ship.model.deckY + 6, e.ship.z), real, 'crit');
+    if (real > 0) this.overlay.number(new Vector3(e.ship.x, e.ship.model.deckY + 6, e.ship.z), real, style);
     e.lastPlayerHit = this.clock;
     if (!was && e.ship.disabled) this.onDisabled(e, true);
     if (!e.ship.alive) this.sink(e.ship);
@@ -3118,37 +3375,23 @@ export class NavalSystem {
 
   /** Geschoss von a nach b (Meteor aus dem Himmel, Druckschlag übers Wasser), ruft am Ziel done() */
   private shoot(from: Vector3, to: Vector3, el: Element, size: number, dur: number, arc: number, done: () => void) {
-    const c = new Color(ELEMENT_COLORS[el]);
-    const hot = el === 'meteor' || el === 'feuer';
-    const mesh = new Mesh(new SphereGeometry(size, 14, 10), new MeshBasicMaterial({ color: hot ? new Color(3, 1.4, 0.4) : c.clone().multiplyScalar(2.4), transparent: true, opacity: hot ? 1 : 0.75, depthWrite: false }));
-    if (hot) {
-      // glühender Gesteinskern in der Flamme
-      const core = new Mesh(new IcosahedronGeometry(size * 0.7, 0), toon({ color: '#3A2418', flatShading: true }));
-      mesh.add(core);
-    }
-    mesh.position.copy(from);
-    this.scene.add(mesh);
-    this.shots.push({ mesh, from: from.clone(), to: to.clone(), t: 0, dur, arc, trail: el, done });
+    this.shots.push({ size, drawn: 1, from: from.clone(), to: to.clone(), t: 0, dur, arc, trail: el, done });
   }
 
   private updateShots(dt: number) {
     for (const s of this.shots) {
       s.t += dt;
-      const k = Math.min(1, s.t / s.dur);
-      s.mesh.position.lerpVectors(s.from, s.to, k);
-      s.mesh.position.y += Math.sin(k * Math.PI) * s.arc;
-      s.mesh.rotation.x += dt * 6; s.mesh.rotation.y += dt * 4;
+      const k = Math.min(1, s.t / s.dur), q = SHOT_P.lerpVectors(s.from, s.to, k);
+      q.y += Math.sin(k * Math.PI) * s.arc;
+      // Kopf, Flammen- bzw. Schleierschweif und Ruß in der Signatur des Elements; Tempo aus der Bahn
+      const vy = (s.to.y - s.from.y + Math.cos(k * Math.PI) * Math.PI * s.arc) / s.dur;
+      s.drawn = elementComet(s.trail, q.x, q.y, q.z, (s.to.x - s.from.x) / s.dur, vy, (s.to.z - s.from.z) / s.dur, s.size, dt, s.drawn);
       const hot = s.trail === 'meteor' || s.trail === 'feuer';
       if (Math.random() < dt * 50) {
-        const q = s.mesh.position;
         this.sparks.emit(3, q.x, q.y, q.z, { speed: 2, up: 1, life: 0.7, color: new Color(ELEMENT_COLORS[s.trail]).multiplyScalar(2.2), gravity: hot ? -2 : 0, spread: 0.8 });
         if (hot) this.smoke?.puff(q.x, q.y, q.z, { n: 1, size: 2.5, grow: 6, life: 2.4, tone: 0.2, vy: 1, spread: 1, rise: 0.4, alpha: 0.7, glow: 0.8 });
       }
-      if (k >= 1) {
-        s.mesh.removeFromParent();
-        s.mesh.traverse((o) => { const m = o as Mesh; m.geometry?.dispose(); if (m.material && !(m.material as { userData?: { toon?: boolean } }).userData?.toon) (m.material as MeshBasicMaterial).dispose(); });
-        s.done();
-      }
+      if (k >= 1) s.done();
     }
     keepIf(this.shots, (s) => s.t < s.dur);
   }
@@ -3173,7 +3416,7 @@ export class NavalSystem {
       if (e.peer?.mmo) { if (e.peer.harm) this.hooks.peerHit?.(e, d); return; }
       const was = e.ship.disabled;
       const real = e.ship.damage(d, 'kugel', null);
-      this.overlay.number(new Vector3(e.ship.x, e.ship.model.deckY + 6, e.ship.z), real, 'crit');
+      this.overlay.number(new Vector3(e.ship.x, e.ship.model.deckY + 6, e.ship.z), real, a.ult ? 'crit' : 'elem');
       e.lastPlayerHit = this.clock;
       if (!was && e.ship.disabled) this.onDisabled(e, true);
       else if (was && e.ship.noKill && e.ship.disabledFor >= 2 && this.clock - (e.noKillHint ?? -99) > 8) { e.noKillHint = this.clock; this.hooks.message('Dieses Schiff geht durch Kräfte nie unter – nur Entern besiegt es!'); }
@@ -3415,7 +3658,5 @@ export class NavalSystem {
     this.balls = [];
     for (const c of this.crates) c.mesh.removeFromParent();
     this.crates = [];
-    for (const w of this.waves) { w.mesh.removeFromParent(); w.mesh.geometry.dispose(); (w.mesh.material as MeshBasicMaterial).dispose(); }
-    this.waves = [];
   }
 }

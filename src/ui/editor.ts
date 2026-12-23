@@ -1,9 +1,10 @@
 import type { StyleId } from '../data/animations';
 import { CLOTH_COLORS, GENDERS, genderOf, heroHair, randomLook, type CharacterLook, type Gender } from '../data/characterParts';
 import type { ExpressionId } from '../data/characterRig';
+import type { FreeRect } from '../data/stageFrame';
 import type { Faction, FightStyle } from '../core/save/types';
 import { CAT_LABEL, EQUIP_BY_ID, GEAR_CATS, catOf, type EquipDef, type GearCat } from '../data/equipment';
-import { SETS, describeBonus, type GearSet } from '../data/gear';
+import { SETS, describeBonus, setSteps, type GearSet } from '../data/gear';
 import { RARITY, type Rarity } from '../data/rarity';
 import { setBonuses } from '../core/gearBag';
 import { HERO_SETS, HERO_SLIDERS, decodeShape, encodeShape, heroChoices, heroHairColor, type HeroSlot } from '../data/heroWear';
@@ -16,6 +17,10 @@ import {
   BODY_PRESETS, BODY_SLIDER_ENDS, FACE_PRESET_INFO, FACE_SLIDER_GROUPS, HERO_WEAPON_PREVIEWS, WARDROBE_SUBS, WEAPON_GROUPS, applyBodyPreset, bodyPresetOf,
   type WardrobeSub, type WeaponPreview,
 } from '../data/heroEditorData';
+import { SOCKET_BY_ID, SOCKET_PIECES } from '../gear600/catalog';
+import { wardrobeHtml, type WardrobeHost } from '../gear600/wardrobeView';
+import { CLOTH_TONES } from '../data/clothTones';
+import { CLOTH_PLAIN } from '../gear600/wardrobe';
 import { esc } from './dom';
 import { styleIdOf } from './editorLooks';
 import { ICON, THEME_CLASS, sliderFill, themeSection, themeSegment, themeSlider, type IconId } from './uiTheme';
@@ -82,6 +87,8 @@ export interface EditorResult {
   style: FightStyle;
   blade: string;
   look: CharacterLook;
+  /** 6.0: Kleiderschrank einer neuen Figur (gewähltes Aussehen je Platz; im Spiel schreibt der Spielstand selbst) */
+  transmog?: Partial<Record<GearCat, string>>;
 }
 
 /** Was der Editor vom Spielstand braucht, um Ausrüstung anzulegen und zu färben (nur beim Ändern einer bestehenden Figur) */
@@ -93,25 +100,26 @@ export interface EditorGearHost {
   dye(id: string, colors: [string, string] | null): void;
 }
 
-/** Kamera-Fokus (4.6G): Gesicht, Oberkörper samt Mantel, ganze Figur – Kopf, Beine und Rücken wählt der Editor je Bereich selbst */
+/** Kamera-Fokus (6.0: Kopf, Oberkörper, Ganzkörper) – Nahaufnahme des Gesichts, Beine und Rücken wählt der Editor je Bereich selbst */
 export type CamPreset = 'gesicht' | 'kopf' | 'oberkoerper' | 'ganz' | 'beine' | 'ruecken';
 export type StagePoseId = 'hafen' | 'kampf' | 'erwachen';
 export type StageLightId = 'sonne' | 'tag' | 'laterne';
 
-/** Die sechs Haupt-Reiter des Editors (Block C2) */
-export type Tab = 'gesicht' | 'augen' | 'haare' | 'koerper' | 'garderobe' | 'waffen';
+/** Die Haupt-Reiter des Editors (Block C2, seit 6.0 mit Kleiderschrank) */
+export type Tab = 'gesicht' | 'augen' | 'haare' | 'koerper' | 'garderobe' | 'schrank' | 'waffen';
 export const EDITOR_TABS: readonly { id: Tab; icon: IconId; label: string }[] = [
   { id: 'gesicht', icon: 'face', label: 'Gesicht & Herkunft' },
   { id: 'augen', icon: 'eye', label: 'Augen, Brauen & Narben' },
   { id: 'haare', icon: 'hair', label: 'Haare & Bärte' },
   { id: 'koerper', icon: 'body', label: 'Körperbau' },
   { id: 'garderobe', icon: 'coat', label: 'Garderobe' },
+  { id: 'schrank', icon: 'chest', label: 'Kleiderschrank' },
   { id: 'waffen', icon: 'blades', label: 'Waffen' },
 ];
 /** Kamera-Knöpfe auf der Bühne */
 export const CAM_FOCUS: readonly { id: CamPreset; label: string }[] = [
-  { id: 'gesicht', label: 'Gesicht (Nahaufnahme)' },
-  { id: 'oberkoerper', label: 'Oberkörper & Mantel' },
+  { id: 'kopf', label: 'Kopf' },
+  { id: 'oberkoerper', label: 'Oberkörper' },
   { id: 'ganz', label: 'Ganzkörper' },
 ];
 /** Haltungen auf dem Drehteller */
@@ -122,9 +130,9 @@ export const STAGE_POSES: readonly { id: StagePoseId; label: string }[] = [
 ];
 /** Licht auf dem Schiffsdeck */
 export const STAGE_LIGHTS: readonly { id: StageLightId; label: string }[] = [
-  { id: 'sonne', label: 'Abenddeck' },
   { id: 'tag', label: 'Tageslicht' },
-  { id: 'laterne', label: 'Nacht-Laterne' },
+  { id: 'sonne', label: 'Goldene Stunde' },
+  { id: 'laterne', label: 'Kerzenlicht' },
 ];
 /** Mimik zur Vorschau (nicht gespeichert: die Figur wechselt im Spiel selbst je nach Lage) */
 export const MOOD_PREVIEW: readonly { id: ExpressionId; label: string }[] = [
@@ -176,6 +184,10 @@ export interface EditorOptions {
   anime?: boolean;
   initial: EditorResult;
   gear?: EditorGearHost;
+  /** 6.0: Kleiderschrank (Aussehen getrennt von den Werten; auch bei einer neuen Figur) */
+  wardrobe?: WardrobeHost;
+  /** 6.0: Ort des Editors im Spiel (Spiegel der Kajüte, Schneiderei im Hafen) */
+  place?: string;
   /** 4.7B: Klasse und Rolle der Figur im Spiel (Anzeige; die Klasse steht seit der Erschaffung fest) */
   classInfo?: string;
   /**
@@ -204,9 +216,9 @@ export interface EditorOptions {
   onMenu?: () => void;
 }
 
-/** Sichtbare Sets der Rüstkammer: verborgene erst, wenn ein Stück im Besitz ist */
+/** Sichtbare Sets der Rüstkammer: verborgene erst, wenn ein Stück im Besitz ist; die sichtbaren Socket-Sets hängen im Kleiderschrank (6.0) */
 export function armorySets(owned: readonly string[]): GearSet[] {
-  return SETS.filter((s) => !s.secret || Object.keys(s.pieces).some((c) => owned.includes(`${s.id}_${c}`)));
+  return SETS.filter((s) => !s.socketGear).filter((s) => !s.secret || Object.keys(s.pieces).some((c) => owned.includes(`${s.id}_${c}`)));
 }
 
 /** Unterbereiche der Garderobe: Hero-Teile, dazu Beute-Ausrüstung und Rüstkammer */
@@ -216,9 +228,9 @@ const TAB_ALIAS: Readonly<Record<string, readonly [Tab, WSub?]>> = {
   kleidung: ['garderobe', 'oberteile'], accessoires: ['garderobe', 'huete'], ruestung: ['waffen'],
 };
 /** Kurze Beschriftungen der Bühnenleiste (die vollen Namen stehen als Titel am Knopf) */
-const CAM_SHORT: Record<string, string> = { gesicht: 'Gesicht', oberkoerper: 'Oberkörper', ganz: 'Ganzkörper' };
+const CAM_SHORT: Record<string, string> = {};
 const POSE_SHORT: Record<StagePoseId, string> = { hafen: 'Stand', kampf: 'Kampfhaltung', erwachen: 'Erwachen' };
-const LIGHT_SHORT: Record<StageLightId, string> = { sonne: 'Abenddeck', tag: 'Tag', laterne: 'Laterne' };
+const LIGHT_SHORT: Record<StageLightId, string> = { tag: 'Tag', sonne: 'Goldene Stunde', laterne: 'Kerzenlicht' };
 /** Gesten der Figur (Vorschau) */
 const GESTURES = new Set(['attack', 'heavy', 'roll']);
 /** Haut-Charakter, der beim Wechsel des Geschlechts bleibt – Wimpern, Lidstrich, Lippen und Brauenform folgen den Grundwerten des Geschlechts */
@@ -243,6 +255,8 @@ export class CharacterEditor {
   /** Aussehen beim Öffnen („Zurücksetzen“) */
   private startLook: CharacterLook;
   private slot: GearCat = 'chest';
+  /** Platz im Kleiderschrank */
+  private wcat: GearCat = 'head';
   private tryOn: string[] | null = null;
   private tryName = '';
   private weapon: WeaponPreview | null = null;
@@ -259,6 +273,10 @@ export class CharacterEditor {
   private viewKey = '';
   private readonly stopTurn = () => { if (this.turnT) { clearInterval(this.turnT); this.turnT = 0; } };
 
+  /** 6.0: freie Fläche der Bühne als Anteile des Fensters (null = noch nicht gemessen) */
+  free: FreeRect | null = null;
+  private freeWatch: ResizeObserver | null = null;
+
   constructor(parent: HTMLElement, private o: EditorOptions) {
     this.r = structuredClone(o.initial);
     // Block C2: der Editor arbeitet immer mit der vollen Bemalung (alle Felder; damit trägt die Figur die Gesichts-Leinwand)
@@ -274,7 +292,7 @@ export class CharacterEditor {
       <div class="ed4-shade"></div>
       <div class="ed4-frame">
         <header class="ed4-top">
-          <div class="ed4-brand"><span class="skt-kicker">${o.isNew ? 'Schritt 2 von 3 · Dein Aussehen' : 'Kapitänskajüte · Spiegel'}</span><h1 class="skt-h">${o.isNew ? 'Charakter-Erschaffung' : 'Aussehen &amp; Ausrüstung'}</h1></div>
+          <div class="ed4-brand"><span class="skt-kicker">${o.isNew ? 'Schritt 2 von 3 · Dein Aussehen' : esc(o.place ?? 'Kapitänskajüte · Spiegel')}</span><h1 class="skt-h">${o.isNew ? 'Charakter-Erschaffung' : 'Aussehen &amp; Ausrüstung'}</h1></div>
           <nav class="ed4-tabs skt-panel" aria-label="Bereiche">${EDITOR_TABS.map((t) => `<button class="skt-tab" data-a="tab" data-v="${t.id}" aria-pressed="${t.id === this.tab}" title="${esc(t.label)}">${ICON[t.icon]}<span>${esc(t.label)}</span></button>`).join('')}</nav>
           ${o.isNew ? '<div class="ed4-step" aria-hidden="true"><span class="skt-kicker">Seite · Aussehen · Klasse</span><i class="done"></i><i class="on"></i><i></i></div>' : '<div class="ed4-step"></div>'}
         </header>
@@ -292,12 +310,19 @@ export class CharacterEditor {
             <button class="skt-btn" data-a="random" title="Würfelt ein neues Aussehen (das Geschlecht bleibt)">${ICON.dice}<span class="lbl">Zufalls-${o.initial.faction === 'marine' ? 'Rekrut' : 'Pirat'}</span></button>
             <button class="skt-btn" data-a="reset" title="Aussehen wie beim Öffnen des Editors" aria-label="Zurücksetzen">${ICON.reset}<span class="lbl ed4-opt">Zurücksetzen</span></button>
             ${o.isNew ? `<button class="skt-btn quiet" data-a="cancel" title="Einen Schritt zurück zur Wahl der Seite" aria-label="Zurück zur Seitenwahl">${ICON.prev}</button>` : ''}
-            <button class="skt-btn" data-a="menu" title="${o.isNew ? 'Erschaffung abbrechen und zurück ins Hauptmenü' : 'Änderungen verwerfen und zurück ins Menü'}" aria-label="Zurück zum Menü">${ICON.back}<span class="lbl">Zurück zum Menü</span></button>
+            <button class="skt-btn" data-a="menu" title="${o.isNew ? 'Erschaffung abbrechen und zurück ins Hauptmenü' : o.place ? 'Änderungen verwerfen und zurück' : 'Änderungen verwerfen und zurück ins Menü'}" aria-label="${o.place ? 'Zurück' : 'Zurück zum Menü'}">${ICON.back}<span class="lbl">${o.place ? 'Zurück' : 'Zurück zum Menü'}</span></button>
             <button class="skt-btn primary" data-a="done">${o.isNew ? ICON.anchor : ICON.check}<span class="tx lbl"><small>${o.isNew ? 'Weiter zur Klassenwahl' : 'Aussehen übernehmen'}</small>${o.isNew ? 'In See stechen' : 'Bestätigen'}</span></button>
           </div>
         </footer>
       </div>`;
     parent.appendChild(this.root);
+    // 6.0: die Bühne passt die Figur in die wirklich freie Fläche (zwischen Kopfleiste, Tafel und Fußleiste) – gemessen nur bei Größenwechsel
+    const area = this.root.querySelector<HTMLElement>('.ed4-free')!;
+    this.freeWatch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      const b = area.getBoundingClientRect(), w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+      this.free = b.width > 40 && b.height > 40 ? { x: Math.max(0, b.left / w), y: b.top / h, w: Math.min(w, b.width + Math.min(b.left, 0)) / w, h: b.height / h } : null;
+    });
+    this.freeWatch?.observe(area); this.freeWatch?.observe(this.root);
     this.panel = this.root.querySelector('.ed4-panel')!;
     this.banner = this.root.querySelector('.ed4-banner')!;
 
@@ -408,7 +433,8 @@ export class CharacterEditor {
     this.tryName = name;
     const rar = ids.map((i) => EQUIP_BY_ID[i]?.rarity).find(Boolean);
     this.o.onAura(rar ? RARITY[rar].col : null);
-    if (ids.length > 2) this.setCam('ganz'); else if (ids.length === 1) this.setCam(this.camFor(catOf(EQUIP_BY_ID[ids[0]])));
+    if (ids.length > 2) this.setCam('ganz');
+    else if (ids.length === 1) { const c = catOf(EQUIP_BY_ID[ids[0]]); this.setCam(SOCKET_BY_ID[ids[0]] ? this.wardrobeCam(c) : this.camFor(c)); }
     this.changed();
   }
 
@@ -432,6 +458,7 @@ export class CharacterEditor {
     switch (this.tab) {
       case 'gesicht': case 'augen': return 'gesicht';
       case 'haare': return 'kopf';
+      case 'schrank': return this.wardrobeCam(this.wcat);
       case 'garderobe':
         switch (this.wsub) {
           case 'huete': return 'kopf';
@@ -443,6 +470,14 @@ export class CharacterEditor {
       default: return 'ganz';
     }
   }
+
+  /** 6.0: Blick auf einen Platz des Kleiderschranks (Gürtel und Pistole sitzen an der Hüfte, Waffen brauchen die ganze Figur) */
+  private wardrobeCam(c: GearCat): CamPreset {
+    return c === 'head' ? 'kopf' : c === 'shoulder' ? 'oberkoerper' : c === 'cloak' ? 'ruecken' : c === 'legs' || c === 'offhand' ? 'beine' : 'ganz';
+  }
+
+  /** Offener Bereich (die Bühne richtet sich danach) */
+  get section(): string { return this.tab; }
 
   private openTab(t: Tab, sub?: WSub) {
     const prev = this.tab;
@@ -456,6 +491,10 @@ export class CharacterEditor {
       if (had) this.push();
     }
     if (t === 'waffen' && prev !== 'waffen') { this.poseBack = this.pose === 'hafen' ? 'hafen' : null; if (this.pose === 'hafen') this.setPose('kampf'); }
+    // eine Anprobe aus dem Kleiderschrank oder der Rüstkammer endet mit dem Bereich
+    if (this.tryOn && (t !== prev || !!sub)) { this.tryOn = null; this.o.onAura(null); this.push(); }
+    // 6.0: ohne Kleidung zeigt die Figur ihre Ausrüstung nur im Kleiderschrank
+    else if (t !== prev && (t === 'schrank' || prev === 'schrank')) this.push();
     this.setCam(this.camForView());
     this.render();
   }
@@ -550,6 +589,7 @@ export class CharacterEditor {
       }
       case 'set': look[k] = v; break;
       case 'toggle': look[k] = !look[k]; break;
+      case 'cloth': if (v) look[k] = v; else delete look[k]; break;
       case 'mood': this.mood = v as ExpressionId; this.o.onMood?.(this.mood); this.render(); return;
       case 'gender': {
         // 4.6G.2: Geschlecht wechseln – Grundfigur, Haltung und Schnitte folgen, die übrigen Werte bleiben
@@ -627,6 +667,32 @@ export class CharacterEditor {
       }
       case 'trypiece': { const d = EQUIP_BY_ID[v]; if (d) this.startTry([v], d.n); return; }
       case 'tryoff': this.endTry(); return;
+      // 6.0: Kleiderschrank – Platz wählen, Aussehen wählen (erneut antippen = wieder wie angelegt), ganzes Set, Sprung zu einem Stück
+      case 'wslot': this.wcat = v as GearCat; this.tryOn = null; this.setCam(this.wardrobeCam(this.wcat)); break;
+      case 'wmode': this.o.wardrobe?.pick(this.wcat, v === '-' ? null : v); this.tryOn = null; break;
+      case 'wlook': {
+        const w = this.o.wardrobe, p = SOCKET_BY_ID[v];
+        if (!w || !p) return;
+        w.pick(p.cat, w.chosen()[p.cat] === v ? null : v);
+        this.tryOn = null;
+        break;
+      }
+      case 'wgoto': {
+        const p = SOCKET_BY_ID[v];
+        if (!p) return;
+        this.wcat = p.cat;
+        this.setCam(this.wardrobeCam(p.cat));
+        this.panel.querySelector('.ed4-body')?.scrollTo({ top: 0 });
+        if (!this.o.wardrobe?.looks().includes(v)) { this.startTry([v], p.n); return; }
+        this.tryOn = null;
+        break;
+      }
+      case 'wsetlook': {
+        for (const p of SOCKET_PIECES) if (p.set === v) this.o.wardrobe?.pick(p.cat, p.id);
+        this.tryOn = null;
+        this.setCam('ganz');
+        break;
+      }
       case 'wearset': {
         const set = SETS.find((s) => s.id === v), owned = this.o.gear?.owned() ?? [];
         if (!set) return;
@@ -796,7 +862,7 @@ export class CharacterEditor {
       dye = sec(`Farben · ${cur.n}`, `${row(0, 'Hauptfarbe')}${row(1, 'Zierfarbe (Borten, Metall, Leuchten)')}<button class="skt-btn" data-a="dyereset">Werksfarben</button>`);
     }
     const sb = setBonuses(GEAR_CATS.map((c) => worn[c]).filter(Boolean).map((id) => EQUIP_BY_ID[id!]));
-    const bonus = sb.length ? sec('Setbonus', `<ul class="ed4-bonus">${sb.map((s) => { const set = SETS.find((x) => x.id === s.set)!; return `<li><b>${esc(set.n)}</b> ${s.n}/${s.total} ${s.bonus ? `<i>${esc(describeBonus(s.bonus))}</i>` : `<span>ab 3 Teilen: ${esc(describeBonus(set.bonus3))}</span>`}</li>`; }).join('')}</ul>`) : '';
+    const bonus = sb.length ? sec('Setbonus', `<ul class="ed4-bonus">${sb.map((s) => { const set = SETS.find((x) => x.id === s.set)!; return `<li><b>${esc(set.n)}</b> ${s.n}/${s.total} ${s.bonus ? `<i>${esc(describeBonus(s.bonus))}</i>` : `<span>ab ${setSteps(set)[0].n} Teilen: ${esc(describeBonus(setSteps(set)[0].bonus))}</span>`}</li>`; }).join('')}</ul>`) : '';
     return doll + list + dye + bonus;
   }
 
@@ -811,7 +877,7 @@ export class CharacterEditor {
       <p>${esc(set.d)}</p>
       ${set.source ? `<p>${esc(set.source)}</p>` : ''}
       <div class="ed4-pieces">${cats.map((c) => { const id = `${set.id}_${c}`, d = EQUIP_BY_ID[id], own = owned.includes(id); return `<button class="ed4-piece${own ? ' own' : ''}" data-a="trypiece" data-v="${id}" title="${esc(d.n)} – anprobieren" aria-label="${esc(d.n)} anprobieren">${SLOT_ICON[c]}<i>${own ? '✓' : '🔒'}</i></button>`; }).join('')}</div>
-      <p>Setbonus: ab 3 Teilen ${esc(describeBonus(set.bonus3))} · komplett ${esc(describeBonus(set.bonusAll))}</p>
+      <p>Setbonus: ${setSteps(set).map((x) => `${x.n === cats.length ? 'komplett' : `ab ${x.n} Teilen`} ${esc(describeBonus(x.bonus))}`).join(' · ')}</p>
       <div class="ed4-row"><button class="skt-btn" data-a="${trying ? 'tryoff' : 'try'}" data-v="${set.id}">${trying ? 'Anprobe beenden' : 'Ganzes Set anprobieren'}</button>${have && this.o.gear ? `<button class="skt-btn" data-a="wearset" data-v="${set.id}">Anlegen (${have}/${cats.length})</button>` : ''}</div>
     </div>`;
   }
@@ -826,6 +892,7 @@ export class CharacterEditor {
   private wardrobeTab(): string {
     const r = this.r, female = genderOf(r.look) === 'female';
     switch (this.wsub) {
+      case 'farben': return this.colorTab();
       case 'huete': return sec('Kopfbedeckung', this.heroChips('hat', 'hat', 'keiner', 'Keine') + note('Unter dem Hut liegt die Frisur flach an – der oben offene Kronenreif sitzt auf der vollen Frisur.'));
       case 'oberteile': return sec('Oberteil', this.heroChips('top', 'top', 'keiner', 'Keins'));
       case 'hosen': return sec('Hose', this.heroChips('legs', 'legs', 'keiner', 'Unterwäsche'));
@@ -844,6 +911,26 @@ export class CharacterEditor {
       }
       default: return sec('Starter-Sets', this.heroSets() + note('Ein Set legt Oberteil, Hose und Schuhe auf einmal an – jedes Teil lässt sich danach einzeln tauschen.'));
     }
+  }
+
+  /** 6.0: zwei Farben des Grund-Outfits (Uniforms auf den vorhandenen Stoffen – Webung, Nähte und Abnutzung bleiben) */
+  private colorTab(): string {
+    const row = (k: 'clothA' | 'clothB', label: string, plain: string, info: string) => {
+      const cur = String(this.val(k) ?? '').toUpperCase(), tone = CLOTH_TONES.find((t) => t.hex.toUpperCase() === cur);
+      const gear = 'Wie die Ausrüstung', raw = cur === CLOTH_PLAIN.toUpperCase() || (this.o.isNew && !cur);
+      return sec(label, `<div class="skt-chips">${this.o.isNew ? '' : `<button class="skt-chip" data-a="cloth" data-k="${k}" data-v="" aria-pressed="${!cur}">${gear}</button>`}<button class="skt-chip" data-a="cloth" data-k="${k}" data-v="${this.o.isNew ? '' : CLOTH_PLAIN}" aria-pressed="${raw}">${plain}</button></div><div class="ed4-gap"></div><div class="skt-sws">${CLOTH_TONES.map((t) =>
+        `<button class="skt-sw" style="--c:${t.hex}" data-a="cloth" data-k="${k}" data-v="${t.hex}" aria-pressed="${cur === t.hex.toUpperCase()}" aria-label="${label}: ${esc(t.label)}" title="${esc(t.label)}"></button>`).join('')}</div>
+        <p class="skt-swname">${esc(tone?.label ?? (raw ? plain : cur ? 'Eigene Farbe' : gear))}</p>${note(info)}`);
+    };
+    const L = this.r.look, bare = [L.top, L.legs, L.cape].every((v) => !v || v === 'keiner');
+    return (bare ? note('Deine Figur trägt noch keine Kleidung. Wähle zuerst unter <b>Sets</b> oder <b>Oberteile</b> etwas aus, dann siehst du die Farben sofort.') + '<div class="ed4-gap"></div>' : '') + row('clothA', 'Hauptfarbe', 'Wie vom Schneider', 'Färbt den Stoff von Oberteil, Hose und Umhang – Falten, Nähte und Flicken bleiben, wie sie sind.')
+      + row('clothB', 'Zierfarbe', 'Wie vom Schneider', 'Färbt Schärpen, Borten, Säume und Lederzeug.');
+  }
+
+  /** 6.0 · Kleiderschrank: das Aussehen der sichtbaren Ausrüstung, getrennt von ihren Werten */
+  private closetTab(): string {
+    const w = this.o.wardrobe;
+    return w ? wardrobeHtml(w, { cat: this.wcat, tryOn: this.tryOn, style: this.o.isNew ? '' : this.stageStyle(), isNew: this.o.isNew }) : '';
   }
 
   /** 6 · Waffen: alle 15 Waffen zur Ansicht in der Hand oder im Holster – gewählt wird nichts (die Klasse bestimmt die Waffe) */
@@ -874,6 +961,7 @@ export class CharacterEditor {
         body = this.wardrobeTab();
         break;
       }
+      case 'schrank': body = this.closetTab(); break;
       case 'waffen': body = this.weaponTab(); break;
     }
     const i = EDITOR_TABS.findIndex((t) => t.id === this.tab);
@@ -892,10 +980,14 @@ export class CharacterEditor {
       }
     }
     this.root.querySelectorAll<HTMLElement>('.ed4-tabs [data-a="tab"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === this.tab)));
+    // schmale Fenster: die Reiterleiste rollt, der offene Bereich steht in ihrer Mitte
+    const nav = this.root.querySelector<HTMLElement>('.ed4-tabs'), on = nav?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (nav && on && nav.scrollWidth > nav.clientWidth + 2) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
     this.paintBanner();
   }
 
   dispose() {
+    this.freeWatch?.disconnect();
     if (this.pushT) { clearTimeout(this.pushT); this.pushT = 0; }
     this.stopTurn();
     window.removeEventListener('pointerup', this.stopTurn);

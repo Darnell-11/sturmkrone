@@ -56,6 +56,11 @@ export interface WalkIsland extends IslandShape {
   reliefSeed?: number;
   /** Straßen und Wege (Weltkoordinaten): Bewohner spazieren darauf statt quer durch Häuser */
   walkways?: { pts: [number, number][]; w: number }[];
+  /** 6.0: Lavaströme, Glutseen (geschlossener Zug) und Glutspalten der Vulkaninseln, Inselkoordinaten, `w` = halbe Breite: die Ortskarte zeichnet sie */
+  lava?: { pts: [number, number][]; w: number; pool?: boolean }[];
+  /** 6.0: Boden für die Ortskarte (Inselkoordinaten): `turf` = Wiesen-Anteil je Rasterpunkt (über 0 Wiese, Zeile = z), `trails` = Mittellinien der Trampelpfade */
+  turf?: { n: number; x0: number; cell: number; v: Int8Array };
+  trails?: [number, number][][];
   /** Dicke der Wiesendecke über dem Grundgelände (Inselkoordinaten): wer auf der Wiese steht, steht auf ihr, nicht 15 bis 19 cm darin */
   lift?: (lx: number, lz: number) => number;
   /** Eingeebnete Standflächen (Welt) unter Bauten; Gelände-Mesh wird nach dem Aufbau der Insel nachgeführt */
@@ -77,6 +82,8 @@ export interface WalkIsland extends IslandShape {
    * Wiesendecke: Großinseln mit gebackener Topografie (Ankerglück) liefern Gelände und Laufhöhe aus derselben Tabelle.
    */
   field?: (lx: number, lz: number) => number;
+  /** 6.0: dasselbe Höhenfeld ohne die Einebnungen der Bauten (nur während des Aufbaus: Uferhöhen der Brücken und Mauerkronen) */
+  fieldRaw?: (lx: number, lz: number) => number;
 }
 
 /** 4.9.6e: Küste als Tabelle statt als Sinus-Summe – das Feld hängt an der (leeren) Küstenliste: Faktor je Richtung, `n` Stufen ab −π */
@@ -139,6 +146,8 @@ export interface Blocker {
    * Fuß des Blocks an, der Fels selbst wölbt sich weiter heraus – die Kamera stand sonst im Fels)
    */
   camR?: number;
+  /** 6.0: Name des Bausteins, zu dem der Kollider gehört (`klippe_a`, `haus_b`, `trockenmauer` …) – die Ortskarte zeichnet danach Fels, Mauer oder Haus */
+  part?: string;
 }
 
 /**
@@ -1008,7 +1017,7 @@ export class IslandGround implements Ground {
         if (y > -Infinity) return Math.max(y, this.islandHeight(i, x, z, withLift, withPads, false));
       }
     }
-    if (i.field) return i.field(x - i.x, z - i.z);
+    if (i.field) return !withPads && i.fieldRaw ? i.fieldRaw(x - i.x, z - i.z) : i.field(x - i.x, z - i.z);
     const e = this.edge(i, x, z);
     if (d > e * (1 + i.shelf)) return -Infinity;
     // Plateau bis zur Küste, dann gleichmäßig 3 m über die Böschung hinab (wie das Strand-Mesh)

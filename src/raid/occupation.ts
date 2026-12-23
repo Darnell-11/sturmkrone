@@ -23,6 +23,8 @@ export const OCCUPATION = {
   fleetTravel: 150,
   /** Ehre (Ruhm) für eine abgewehrte Flotte */
   fameBonus: 150,
+  /** 6.0: nach „Komplett plündern“ steht die Festung so lange leer (Sekunden aktiver Spielzeit), dann kehrt die Besatzung zurück */
+  plunderRest: 25 * 60,
 } as const;
 
 /** Sekunden Besatzung insgesamt */
@@ -49,6 +51,8 @@ export interface ConquestRecord {
   lastTribute: number | null;
   /** Wie viele Flotten in der laufenden Besatzung abgewehrt wurden (steigert die nächste Flotte) */
   repelled: number;
+  /** 6.0: geplündert statt besetzt – bis zu diesem Zeitpunkt (playTime) steht die Festung leer; fehlt in älteren Ständen */
+  plunderedUntil?: number | null;
 }
 
 export const newRecord = (islandId: string, factionId: FactionId): ConquestRecord => ({
@@ -74,9 +78,19 @@ export function beginOccupation(prev: ConquestRecord | undefined, islandId: stri
   r.conquestCount += 1;
   r.occupiedAt = now;
   r.occupiedUntil = now + occupationSeconds();
-  r.counter = 'none'; r.counterAt = null; r.extensions = 0; r.lastTribute = now; r.repelled = 0;
+  r.counter = 'none'; r.counterAt = null; r.extensions = 0; r.lastTribute = now; r.repelled = 0; r.plunderedUntil = null;
   return r;
 }
+
+/** 6.0: der Raid wurde gewonnen und die Festung geplündert – die Zählung wächst, aber es gibt keine Besatzung und keinen Tribut */
+export function beginPlunder(prev: ConquestRecord | undefined, islandId: string, factionId: FactionId, now: number, rest: number = OCCUPATION.plunderRest): ConquestRecord {
+  const r = loseIsland({ ...(prev ?? newRecord(islandId, factionId)) });
+  r.islandId = islandId; r.factionId = factionId;
+  r.conquestCount += 1;
+  r.plunderedUntil = now + rest;
+  return r;
+}
+export const isPlundered = (r: ConquestRecord | undefined | null, now: number): boolean => !!r?.plunderedUntil && r.plunderedUntil > now;
 
 /** Muss jetzt die Rückeroberungs-Flotte aufbrechen? (letzte Minuten und noch keine unterwegs) */
 export const fleetDue = (r: ConquestRecord, now: number): boolean => phase(r, now) === 'endgame' && r.counter === 'none';
@@ -118,9 +132,9 @@ export function tributeDue(r: ConquestRecord, now: number): boolean {
 }
 export const payTribute = (r: ConquestRecord, now: number): ConquestRecord => ({ ...r, lastTribute: now });
 
-/** Höhe des Tributs: Gold nach Stufe, dazu ein Vorrat (Proviant) bei jedem zweiten Tribut */
-export function tributeAmount(level: number, conquests: number): { gold: number; proviant: number } {
-  return { gold: Math.round(180 + level * 14 + Math.min(5, conquests) * 40), proviant: 1 + (conquests >= 3 ? 1 : 0) };
+/** Höhe eines Tributs: Gold nach Stufe, dazu Hartholz und Nachschub (Proviant und Verbände); alles wandert in die Kajüten-Kasse (`raidSave.ts`) */
+export function tributeAmount(level: number, conquests: number): { gold: number; holz: number; nachschub: number } {
+  return { gold: Math.round(180 + level * 14 + Math.min(5, conquests) * 40), holz: 1 + Math.floor(level / 12), nachschub: 1 + (conquests >= 3 ? 1 : 0) };
 }
 
 // ---------- Anzeige ----------
@@ -182,6 +196,7 @@ export function cleanConquest(raw: unknown): Record<string, ConquestRecord> {
       conquestCount: Math.max(0, Math.floor(finiteOrNull(v.conquestCount) ?? 0)), occupiedUntil: finiteOrNull(v.occupiedUntil), occupiedAt: finiteOrNull(v.occupiedAt),
       counter: v.counter === 'inbound' || v.counter === 'repelled' ? v.counter : 'none', counterAt: finiteOrNull(v.counterAt),
       extensions: Math.max(0, Math.floor(finiteOrNull(v.extensions) ?? 0)), lastTribute: finiteOrNull(v.lastTribute), repelled: Math.max(0, Math.floor(finiteOrNull(v.repelled) ?? 0)),
+      ...(finiteOrNull(v.plunderedUntil) !== null ? { plunderedUntil: finiteOrNull(v.plunderedUntil) } : {}),
     };
   }
   return out;

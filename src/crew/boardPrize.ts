@@ -14,10 +14,12 @@ export interface BoardReport {
   bandages: number;
   rum: number;
   letters: number;
-  trinkets: { name: string; rarity: string }[];
+  /** Schmuck der Mannschaft; `slot` = Platz (Amulett, Siegelring, Talisman) und damit das Bild */
+  trinkets: { name: string; rarity: string; slot?: string }[];
   /** Kriegsware aus dem Frachtraum (Pulver, Waffenkisten) */
-  ammo: { name: string; units: number }[];
-  goods: { name: string; units: number }[];
+  ammo: { name: string; units: number; id?: string }[];
+  /** Waren; `id` = Kennung aus `data/economy.ts` für das Bild */
+  goods: { name: string; units: number; id?: string }[];
   /** Einheiten, die der volle Frachtraum nicht mehr aufnahm */
   lostUnits: number;
   /** Verlauf des Enterkampfs: HP vorher (uid → HP), Gefallene, schwer Verwundete */
@@ -57,6 +59,6 @@ export function emptyBoardReport(ship = ''): BoardReport {
 
 /** Beute-Zeilen in Munition und Waren teilen */
 export function splitGoods(taken: readonly { good: string; name: string; units: number }[], r: BoardReport): BoardReport {
-  for (const d of taken) (BOARD_PRIZE.ammoGoods.includes(d.good) ? r.ammo : r.goods).push({ name: d.name, units: d.units });
+  for (const d of taken) (BOARD_PRIZE.ammoGoods.includes(d.good) ? r.ammo : r.goods).push({ name: d.name, units: d.units, id: d.good });
   return r;
 }

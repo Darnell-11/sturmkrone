@@ -13,6 +13,8 @@ import { NO_MIRROR_LAYER, PlanarReflection, mirrorY, noMirror, planarShared } fr
 import { SHAFT, shaftAngleK, shaftHash } from '../src/render/glow';
 import { toon, toonShared } from '../src/render/toon';
 import { Ocean } from '../src/world/ocean';
+import { sampleSky, newSkySample } from '../src/data/skyLook';
+import { buildCoverField } from '../src/render/cloudField';
 import { TERRAIN_2K_KINDS, TERRAIN_2K_SIZE, forgeSizeForTier } from '../src/graphics/pbrMaterialForge';
 
 const src = (p: string) => readFileSync(p, 'utf8');
@@ -295,13 +297,26 @@ describe('4.94A Wolken und Sonnenstrahlen', () => {
   });
 
   it('der Himmel zeichnet Kumulus mit Silberrand und goldener Lichtkurve; die Luft streut Rayleigh und Mie', () => {
-    const s = src('src/world/sky.ts');
-    expect(s).toContain('skBil = 1.0 - abs(2.0 * skFbm(');
-    expect(s).toContain('skLining');
-    expect(s).toContain('skGold');
+    // Update 6.0: die Wolken sind echte Körper (Strahlenmarsch in render/cloudPass.ts) statt gemalter Schichten – die Absicht bleibt dieselbe
+    const s = src('src/world/sky.ts'), m = src('src/render/cloudPass.ts');
+    // Kumulus: quellende Ballen (Worley), Eigenschatten zum Licht, runde Kuppen über flacher Basis
+    expect(m).toMatch(/float worley\(vec3 p, float per\)/);
+    expect(m).toMatch(/lp \+= uLight \* ls;/);
+    expect(m).toMatch(/smoothstep\(0\.0, 0\.05, hn\)/);
+    // Silberrand: dünne, durchleuchtete Säume zur Sonne hin
+    expect(s).toMatch(/lining = uSunCol \* a \* thin \* pow\(max\(cs, 1e-4\)/);
+    expect(s).toMatch(/c \+= lining \*/);
+    // goldene Lichtkurve: abends sind die Wolken klar wärmer als mittags (Rot gegen Blau, linear)
+    const day = sampleSky(12.5, newSkySample()), eve = sampleSky(17.7, newSkySample());
+    expect(eve[30] / eve[32]).toBeGreaterThan(3 * (day[30] / day[32]));
+    // Bedeckung: das Feld ist gleichverteilt, eine Schwelle 1 − x lässt genau den Anteil x bewölkt
+    const f = buildCoverField(96);
+    for (const x of [0.2, 0.5, 0.8]) expect(f.filter((v) => v / 256 > 1 - x).length / f.length).toBeCloseTo(x, 1);
+    // Luft: Rayleigh und Mie, im Dunst der Welt und am Himmel
     const a = src('src/render/atmosphere.ts');
     expect(a).toContain('skMie');
     expect(a).toContain('skRay');
+    expect(s).toContain('skMieG');
     expect(QUALITY_TIERS.mobile.fx.cloudOctaves).toBeLessThan(5); // Mobil: eine Wolkenschicht
     expect(QUALITY_TIERS.ultra.fx.cloudOctaves).toBe(6);
   });

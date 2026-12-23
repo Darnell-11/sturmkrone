@@ -107,7 +107,8 @@ export interface GmTextures { albedo: Texture; normal: Texture; orm: Texture }
 export interface GmPart { geo: BufferGeometry; role: string }
 export interface GmNode { name: string; pos: Vector3; quat: Quaternion; parts: GmPart[] }
 /** Eine Glasscheibe (Heckgalerie, Seitengalerien): Geometrie um ihre Mitte, Normalen nach außen */
-export interface GmPane { geo: BufferGeometry; center: Vector3 }
+/** `room`: die Scheibe trägt Raumdaten (Farbe und UV, siehe `paneRooms`) und zeigt einen Innenraum; sonst (Oberlicht) leuchtet sie als Fläche */
+export interface GmPane { geo: BufferGeometry; center: Vector3; room: boolean }
 
 export interface GoldMasterAsset {
   klasse: string;
@@ -542,12 +543,56 @@ function glassPanes(node: GmNode | undefined): GmPane[] {
       const g = new BufferGeometry();
       g.setAttribute('position', new Float32BufferAttribute(arr, 3));
       g.computeVertexNormals();
-      out.push({ geo: markShared(g), center: center.add(node.pos) });
+      out.push({ geo: markShared(g), center: center.add(node.pos), room: false });
     }
     src.dispose();
     p.geo.dispose();
   }
+  paneRooms(out);
   return out;
+}
+
+/** Fensterbank über dem Fußboden und kleinste halbe Raumbreite (m) */
+const PANE_SILL = 0.62, PANE_ROOM_MIN = 2.1;
+/**
+ * 6.0: Raumdaten der Scheiben für den gerechneten Innenraum (`render/windowPart.ts`). Scheiben derselben Seite und Höhe gehören zu EINER Reihe und
+ * blicken in denselben Raum. `uv` = Lage in der Scheibe (−1 … 1), `color` = [Mitte der Scheibe entlang der Reihe, Höhe über dem Fußboden,
+ * ± halbe Raumbreite (positiv = Kapitänskajüte: oberste Reihe am Heck)]. Achsen wie im Shader: x = (az.z, 0, −az.x) mit az = Blick nach außen.
+ */
+export function paneRooms(panes: GmPane[]): void {
+  interface Info { p: GmPane; ax: number; az: number; s: number; y: number; hw: number; hh: number; ms: number; mh: number }
+  const list: Info[] = [];
+  for (const p of panes) {
+    const pos = p.geo.getAttribute('position'), nor = p.geo.getAttribute('normal');
+    let nx = 0, ny = 0, nz = 0;
+    for (let i = 0; i < nor.count; i++) { nx += nor.getX(i); ny += nor.getY(i); nz += nor.getZ(i); }
+    if (Math.abs(ny) > Math.hypot(nx, nz)) continue;
+    const stern = Math.abs(nz) > Math.abs(nx), ax = stern ? Math.sign(nz) : 0, az = stern ? 0 : -Math.sign(nx);
+    let s0 = Infinity, s1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i < pos.count; i++) { const s = pos.getX(i) * ax + pos.getZ(i) * az, y = pos.getY(i); s0 = Math.min(s0, s); s1 = Math.max(s1, s); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    list.push({ p, ax, az, s: p.center.x * ax + p.center.z * az, y: p.center.y, hw: Math.max(0.05, (s1 - s0) / 2), hh: Math.max(0.05, (y1 - y0) / 2), ms: (s0 + s1) / 2, mh: (y0 + y1) / 2 });
+  }
+  let top = -Infinity;
+  for (const o of list) if (o.ax !== 0) top = Math.max(top, o.y);
+  const done = new Set<Info>();
+  for (const o of list) {
+    if (done.has(o)) continue;
+    const row = list.filter((q) => !done.has(q) && q.ax === o.ax && q.az === o.az && Math.abs(q.y - o.y) < 0.75);
+    let a = Infinity, b = -Infinity, sill = Infinity, high = -Infinity;
+    for (const q of row) { done.add(q); a = Math.min(a, q.s + q.ms - q.hw); b = Math.max(b, q.s + q.ms + q.hw); sill = Math.min(sill, q.y + q.mh - q.hh); high = Math.max(high, q.y); }
+    const mid = (a + b) / 2, half = Math.max(PANE_ROOM_MIN, (b - a) / 2) * (o.ax !== 0 && high >= top - 0.01 ? 1 : -1);
+    for (const q of row) {
+      const pos = q.p.geo.getAttribute('position'), n = pos.count, uv = new Float32Array(n * 2), col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        uv[i * 2] = (pos.getX(i) * q.ax + pos.getZ(i) * q.az - q.ms) / q.hw;
+        uv[i * 2 + 1] = (pos.getY(i) - q.mh) / q.hh;
+        col[i * 3] = q.s - mid; col[i * 3 + 1] = q.y - sill + PANE_SILL; col[i * 3 + 2] = half;
+      }
+      q.p.geo.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+      q.p.geo.setAttribute('color', new Float32BufferAttribute(col, 3));
+      q.p.room = true;
+    }
+  }
 }
 
 /** Anstrich-Schlüssel eines Aussehens (Varianten werden geteilt) */

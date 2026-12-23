@@ -78,14 +78,23 @@ export interface SailUniforms {
   uDmg: { value: number };
   /** 4.9.8c-9: Leuchten der Goldstickerei (Stufe-5-Segel: Wappen und Borte strahlen über die Bloom-Schwelle; 0 = aus, gleiches Programm) */
   uGlow: { value: number };
+  /** 6.0: Tageswert des Goldleuchtens; `Ship.render` führt `uGlow` daraus mit der Nacht nach */
+  uGoldDay: { value: number };
   /** 4.9.8c-12: Glühen der Unterkante von unten (Schiffs-Effekt, lineare HDR-Farbe; Schwarz = aus, gleiches Programm) */
   uHem: { value: Color };
 }
 export function makeSailUniforms(sw: number, sh: number, ph: number, glow = 0): SailUniforms {
-  return { uRip: { value: 0 }, uGust: { value: 0.5 }, uAmp: { value: 0.1 }, uPh: { value: ph }, uSw: { value: sw }, uSh: { value: sh }, uDmg: { value: 0 }, uGlow: { value: glow }, uHem: { value: new Color(0, 0, 0) } };
+  return { uRip: { value: 0 }, uGust: { value: 0.5 }, uAmp: { value: 0.1 }, uPh: { value: ph }, uSw: { value: sw }, uSh: { value: sh }, uDmg: { value: 0 }, uGlow: { value: glow }, uGoldDay: { value: glow }, uHem: { value: new Color(0, 0, 0) } };
 }
 /** 4.9.8c-9: Goldleuchten der Stufe-5-Segel (Faktor auf die Tuchfarbe, nur wo das Tuch golden ist) */
 export const SAIL_GOLD_GLOW = 1.6;
+/** 6.0: Anteil des Goldleuchtens in tiefer Nacht – das Bild ist dort offener belichtet, der Tageswert stand als weißgelbe Neonfläche im Himmel */
+export const SAIL_GOLD_NIGHT = 0.17;
+/** 6.0: Goldleuchten zur Nachtstärke `night` (0 Tag … 1 Nacht): bei Tag voll, nachts ein warmes Glimmen, das unter den Laternen bleibt */
+export function sailGoldGlow(base: number, night: number): number {
+  const n = Math.min(1, Math.max(0, night));
+  return base * (1 - (1 - SAIL_GOLD_NIGHT) * n * n * (3 - 2 * n));
+}
 /** 4.9.8c-9: Anteil der Gegenlicht-Durchleuchtung (`Ship.render`, Emissive) beim Ebenholz-Tuch der Stufe 5 */
 export const SAIL_DARK_SSS = 0.12;
 
@@ -168,7 +177,13 @@ export function sailMaterial<T extends Material>(m: T, u: SailUniforms): T {
         // 4.9.8c-9: Goldstickerei leuchtet (Maske aus der Tuchfarbe: warm, gesättigt, hell; dunkles Tuch und Weiß bleiben unbeleuchtet)
         if (uGlow > 0.001) {
           float skGold = clamp((diffuseColor.r - diffuseColor.b) * 3.2 - 0.35, 0.0, 1.0) * clamp(diffuseColor.r * 2.4 - 0.55, 0.0, 1.0);
-          outgoingLight += diffuseColor.rgb * skGold * uGlow * (1.0 - 0.6 * uDmg);
+          if (skGold > 0.0) {
+            // 6.0: gestickter Metallfaden statt gleichmäßig heller Fläche – der Glanz folgt den Falten des Tuchs (Normale gegen den Himmel), feine
+            // Fadenlagen brechen ihn; im Mittel so hell wie vorher
+            float skFold = smoothstep(0.3, 0.95, 0.5 + 0.5 * dot(normal, vec3(0.32, 0.81, 0.49)));
+            float skThr = 0.72 + 0.56 * skSN(vSailP * vec2(7.0, 38.0)) * (0.6 + 0.8 * skSN(vSailP * 1.3 + 4.0));
+            outgoingLight += diffuseColor.rgb * skGold * uGlow * (0.42 + 1.1 * skFold) * skThr * (1.0 - 0.6 * uDmg);
+          }
         }
         // 4.9.8c-12: die Unterkante glüht von unten (Flammenvorhang darunter) – nur das untere Drittel, nie das ganze Tuch einfärben;
         // gerefft rollt das Band mit dem Tuch zur Rah (kompaktes Glimmen)

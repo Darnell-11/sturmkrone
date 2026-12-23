@@ -9,7 +9,7 @@ import { clamp, clamp01, distToSegment, lerp, wrapAngle } from '../core/mathUtil
 import { RAM, RAM_MIN_TIER } from '../data/balanceConfig';
 import { escortSpeed, slotSpeed } from '../fleet/fleetFormation';
 import type { Blocker, Pier } from '../world/islandGround';
-import { heavyOf, turnRadius, windSpeedK } from './shipMotion';
+import { heavyOf, maxYawRate, turnRadius, windSpeedK } from './shipMotion';
 
 const D2R = Math.PI / 180;
 
@@ -59,11 +59,15 @@ export const STEER = {
   ramRunMax: 11,
   /** Abstand zum Weltrand, ab dem er als Hindernis gilt (m) */
   edge: 120,
+  /** 6.0 · Eindrehen: so viele Sekunden Annäherung höchstens vorausrechnen, damit die volle Breitseite beim Erreichen der Schussweite steht */
+  turnInMax: 5,
+  /** 6.0 · Rückzug vor dem Wind: Fächer der geprüften Kurse beiderseits der Fluchtrichtung (Schritte zu 0,2 rad) */
+  fleeFan: 4,
 } as const;
 
 // ---------- Zustand (serialisierbar) ----------
 
-export type AiManeuver = 'TRANSIT' | 'APPROACH' | 'BROADSIDE_ORBIT' | 'RAM_CHARGE' | 'DISENGAGE';
+export type AiManeuver = 'TRANSIT' | 'APPROACH' | 'BROADSIDE_ORBIT' | 'RAM_CHARGE' | 'DISENGAGE' | 'BOARD_RUN';
 
 /**
  * Zustand der KI-Lenkung eines Schiffs: nur Zahlen, Zeichenketten und kleine Listen (`JSON.stringify` verlustfrei), keine Verweise auf Netze oder Schiffe.
@@ -241,6 +245,46 @@ export const radiusAt = (self: SteerSelf, speed: number): number => turnRadius(s
 export function arriveRadius(self: SteerSelf): number {
   const v = Math.min(self.vFull * STEER.slowMin, self.speedCap);
   return Math.max(30, self.L * 0.8, 2.3 * radiusAt(self, v));
+}
+
+/**
+ * Rückzugskurs (6.0): weg vom Verfolger, aber auf dem Kurs im Fächer, der die meiste Strecke gutmacht – vor dem Wind läuft ein Schiff spürbar schneller als
+ * dagegen. Der bisherige Kurs zählt ein wenig mit, damit der Bug nicht zwischen zwei gleich guten Kursen pendelt.
+ */
+export function retreatHeading(self: SteerSelf, tgt: { x: number; z: number }, env: SteerEnv): number {
+  const away = Math.atan2(self.x - tgt.x, self.z - tgt.z), v0 = Math.max(0.1, self.vFull);
+  let best = away, bs = -1e9;
+  for (let k = -STEER.fleeFan; k <= STEER.fleeFan; k++) {
+    const a = away + k * 0.2;
+    const s = Math.cos(k * 0.2) * (speedAtSail(self, 1, a, env) / v0) + 0.05 * Math.cos(a - self.heading);
+    if (s > bs) { bs = s; best = a; }
+  }
+  return best;
+}
+
+/**
+ * Eindrehen (6.0): Entfernung, in der ein anlaufendes Schiff den Bug herumnehmen muss, damit die Breitseite steht, sobald das Ziel in Schussweite ist:
+ * Gefechtsabstand plus der Weg, den beide in der Drehzeit aufeinander zu machen. Nie weiter als kurz vor der Grenze, an der das Umkreisen wieder endet.
+ */
+export function turnInDist(self: SteerSelf, tgt: SteerTarget, od: number): number {
+  const bearing = Math.atan2(tgt.x - self.x, tgt.z - self.z), rel = Math.abs(wrapAngle(bearing - self.heading));
+  const closing = Math.max(0, self.speed * Math.cos(rel) - tgt.speed * Math.cos(tgt.heading - bearing));
+  const yaw = Math.max(0.05, maxYawRate(self.L, self.turnMult, self.turnK, self.perfTurn, self.speed));
+  const t = Math.min(STEER.turnInMax, Math.max(0, Math.PI / 2 - rel) / yaw);
+  return Math.min(od * STEER.orbitLeave * 0.85, od * STEER.orbitEnter + closing * t * 0.6);
+}
+
+/**
+ * Flankenmanöver eines Begleitschiffs (6.0): nächster Wegpunkt auf einem Bogen im Abstand `R` um das Ziel, hinüber zur Seite, die dem Flaggschiff gegenüber
+ * liegt. Liefert den Winkel (0 … π) zwischen Flaggschiff und Begleiter, vom Ziel aus gesehen: ab `FLANK.done` steht das Ziel zwischen zwei Breitseiten.
+ */
+export const FLANK = { start: 70 * D2R, done: 105 * D2R, step: 0.85, maxT: 24, rest: 18, reach: 340 } as const;
+export function flankGoal(foe: { x: number; z: number }, flag: { x: number; z: number }, self: { x: number; z: number }, R: number, prefer: 1 | -1, out: { x: number; z: number }): number {
+  const bf = Math.atan2(flag.x - foe.x, flag.z - foe.z), bs = Math.atan2(self.x - foe.x, self.z - foe.z);
+  const d = wrapAngle(bs - bf), side = Math.abs(d) < 0.2 ? prefer : Math.sign(d);
+  const a = bf + side * Math.min(Math.PI * 0.8, Math.abs(d) + FLANK.step);
+  out.x = foe.x + Math.sin(a) * R; out.z = foe.z + Math.cos(a) * R;
+  return Math.abs(d);
 }
 
 export interface Point { x: number; z: number; t: number }
@@ -759,6 +803,10 @@ export class PredictiveMaritimeSteering {
       // Gefecht beginnt: kein Warten auf eine Haltezeit
       this.chooseSide(nav, self, tgt);
       this.enter(nav, dist <= od * STEER.orbitEnter ? 'BROADSIDE_ORBIT' : 'APPROACH');
+    } else if (st === 'BOARD_RUN') {
+      // Enter-Versuch vorbei: sofort zurück ins Gefecht
+      this.chooseSide(nav, self, tgt);
+      this.enter(nav, 'BROADSIDE_ORBIT');
     } else if (st === 'DISENGAGE') {
       if (nav.stateLockTimer <= 0) { this.chooseSide(nav, self, tgt); this.enter(nav, dist <= od * STEER.orbitEnter ? 'BROADSIDE_ORBIT' : 'APPROACH'); }
     } else if (st === 'RAM_CHARGE') {
@@ -771,7 +819,7 @@ export class PredictiveMaritimeSteering {
       }
     } else if (nav.stateLockTimer <= 0) {
       if (ramWindow(self, tgt, nav.ramCooldown, env)) this.enter(nav, 'RAM_CHARGE');
-      else if (st === 'APPROACH' && dist <= od * STEER.orbitEnter && !(ramEligible(self, tgt, nav.ramCooldown) && nav.stateTime < STEER.ramRunMax)) {
+      else if (st === 'APPROACH' && dist <= turnInDist(self, tgt, od) && !(ramEligible(self, tgt, nav.ramCooldown) && nav.stateTime < STEER.ramRunMax)) {
         // ein Anlauf, der nicht zum Stoß kam, wird erst nach einer halben Pause wiederholt
         if (ramEligible(self, tgt, nav.ramCooldown)) nav.ramCooldown = Math.max(nav.ramCooldown, STEER.ramRetry * 0.5);
         this.chooseSide(nav, self, tgt); this.enter(nav, 'BROADSIDE_ORBIT');
@@ -803,7 +851,7 @@ export class PredictiveMaritimeSteering {
         break;
       }
       case 'DISENGAGE': {
-        let away = Math.atan2(self.x - tgt.x, self.z - tgt.z);
+        let away = retreatHeading(self, tgt, env);
         const r = Math.hypot(self.x, self.z), edge = Math.sqrt(this.edgeR2) - 230;
         if (r > edge) away += wrapAngle(Math.atan2(-self.x, -self.z) - away) * clamp01((r - edge) / 200);
         this.seekHeading(nav, self, away, 1, out);
@@ -812,6 +860,32 @@ export class PredictiveMaritimeSteering {
       default: this.orbit(nav, self, tgt, dist, od, out);
     }
     this.avoid(nav, self, rel, dt, out);
+    this.finish(nav, self, out);
+  }
+
+  /**
+   * Längsseits gehen (6.0, Enter-Versuch der KI): Platz `gap` Meter neben der Bordwand `side` des Ziels (+1 = Backbord) anfahren und dort Kurs und Fahrt des
+   * Ziels annehmen. Das Ziel selbst ist kein Hindernis, alles andere schon.
+   */
+  alongside(nav: AiNavState, self: SteerSelf, tgt: SteerTarget, side: 1 | -1, gap: number, dt: number, out: SteerCommand): void {
+    this.track(nav, self, dt);
+    nav.targetShipId = tgt.id;
+    if (nav.aiState !== 'BOARD_RUN') this.enter(nav, 'BOARD_RUN');
+    this.sense(nav, self, tgt.id, dt);
+    const sh = Math.sin(tgt.heading), ch = Math.cos(tgt.heading), off = ((self.W + tgt.W) * 0.5 + gap) * side;
+    const px = tgt.x + ch * off, pz = tgt.z - sh * off, dx = px - self.x, dz = pz - self.z, dist = Math.hypot(dx, dz);
+    const bearing = Math.atan2(tgt.x - self.x, tgt.z - self.z);
+    out.rel = wrapAngle(bearing - self.heading); out.dist = Math.hypot(tgt.x - self.x, tgt.z - self.z); out.standoff = standoffOf(self.classTier); out.arrived = dist < 6;
+    const fwd = dx * sh + dz * ch, lat = dx * ch - dz * sh;
+    if (dist > Math.max(45, arriveRadius(self))) {
+      // Vorhalt: der Platz fährt mit dem Ziel weiter
+      const t = Math.min(6, dist / Math.max(6, self.speed));
+      this.seekPoint(nav, self, px + sh * tgt.speed * t, pz + ch * tgt.speed * t, 1, 10, dt, out);
+    } else {
+      const v = Math.max(0, tgt.speed + clamp(fwd * 0.18, -5, 5));
+      this.seekHeading(nav, self, tgt.heading + clamp(lat * 0.045, -0.6, 0.6), sailForSpeed(self, v, self.heading, this.env), out);
+    }
+    this.avoid(nav, self, wrapAngle(Math.atan2(dx, dz) - self.heading), dt, out);
     this.finish(nav, self, out);
   }
 
@@ -826,7 +900,9 @@ export class PredictiveMaritimeSteering {
     if (tgt.speed > 2) {
       // Parallelkurs: Fahrtrichtung des Ziels oder ihr Gegenteil, je nachdem, was näher am Umkreisungskurs liegt
       const same = wrapAngle(tgt.heading - orbitHeading), opp = wrapAngle(tgt.heading + Math.PI - orbitHeading);
-      des = orbitHeading + (Math.abs(same) <= Math.abs(opp) ? same : opp) * 0.55 * (1 - Math.abs(bias)) * clamp01(tgt.speed / 6);
+      // 6.0: ist die Seite geladen und das Ziel in Schussweite, dreht das Schiff voll auf die Breitseite ein, statt nur mitzulaufen
+      const ready = (nav.side > 0 ? self.reloadL : self.reloadR) < 0.5 && dist < od * STEER.fireReach;
+      des = orbitHeading + (Math.abs(same) <= Math.abs(opp) ? same : opp) * (ready ? 0.42 : 0.55) * (1 - Math.abs(bias)) * clamp01(tgt.speed / 6);
     }
     // Praktisch im Ziel (nach einem Stoß): die Peilung taugt nichts mehr, der Kurs bleibt, bis die Rümpfe getrennt sind
     if (dist < 8) des = self.heading;

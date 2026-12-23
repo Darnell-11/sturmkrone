@@ -102,6 +102,8 @@ export function clampGaze(rel: number): number { return Math.max(-GAZE.yawMax, M
 
 // ---------- Ausweichen ----------
 
+/** 6.0: Zuschlag beim Aufstellen in den Häfen (m): Podeste bis `PORCH` + Dachstufe über dem Gelände zählen als Boden */
+export const PORCH = 0.45;
 /** Persönlicher Raum: Abstand zwischen zwei Figuren, Spielfigur bekommt mehr Platz; Vorausschau in Sekunden */
 export const SPACE = { npc: 0.85, player: 1.15, horizon: 2.4, look: 6, maxSide: 0.9, sprint: 4.2, shoulder: 1.5 } as const;
 

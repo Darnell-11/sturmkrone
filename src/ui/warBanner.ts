@@ -1,4 +1,5 @@
 import { esc } from './dom';
+import { sign } from './nautical/signs';
 
 /** Eine Seite im Schlacht-Banner */
 export interface WarHudSide {
@@ -47,7 +48,7 @@ export class WarBanner {
 
   constructor(parent: HTMLElement) {
     this.el = document.createElement('aside');
-    this.el.className = 'hud-war panel';
+    this.el.className = 'hud-war hud-strip';
     this.el.hidden = true;
     parent.appendChild(this.el);
     this.el.addEventListener('click', (e) => {
@@ -60,7 +61,7 @@ export class WarBanner {
 
   update(v: WarHudView | null) {
     if (!v) { if (!this.el.hidden) { this.el.hidden = true; this.last = ''; } return; }
-    const side = (s: WarHudSide, cls: string) => `<div class="wb-side ${cls}" style="--c:${s.color}"><b>${esc(s.name)}</b><span>${s.role ? `${esc(s.role)} · ` : ''}${esc(s.line)}</span></div>`;
+    const side = (s: WarHudSide, cls: string) => `<div class="wb-side ${cls}" style="--c:${s.color}">${s.role ? `<em>${esc(s.role)}</em>` : ''}<b>${esc(s.name)}</b><span>${esc(s.line)}</span></div>`;
     const bar = (label: string, value: number, color: string) => `<div class="wb-bar"><span>${esc(label)}</span><i style="--p:${Math.max(0, Math.min(1, value)).toFixed(3)};--c:${color}"></i><b>${pct(value)}</b></div>`;
     const points = v.points.length
       ? `<div class="wb-points">${v.points.map((p) => `<span class="wb-pt ${p.hold >= 0.999 ? 'att' : p.hold <= -0.999 ? 'def' : 'mid'}" style="--h:${((p.hold + 1) / 2).toFixed(3)}"><i></i>${esc(p.name)} <em>${esc(p.label)}</em></span>`).join('')}</div>`
@@ -68,10 +69,10 @@ export class WarBanner {
     const you = v.side
       ? `<div class="wb-you">Du kämpfst für die ${v.side === 'angreifer' ? 'Angreifer' : 'Verteidiger'} (${esc(v.side === 'angreifer' ? v.a.name : v.b.name)})${v.kp > 0 ? ` · ${v.kp} Kriegspunkte` : ''}</div>`
       : v.canJoin
-        ? `<div class="wb-join"><button class="mini gilt" data-side="angreifer">Für ${esc(v.a.name)} kämpfen</button><button class="mini gilt" data-side="verteidiger">Für ${esc(v.b.name)} kämpfen</button></div>`
+        ? `<div class="wb-join"><p>Auf welcher Seite kämpfst du?</p><button class="nt-btn sm" data-side="angreifer">Für ${esc(v.a.name)}</button><button class="nt-btn sm" data-side="verteidiger">Für ${esc(v.b.name)}</button></div>`
         : '';
-    const html = `<div class="wb-head"><b>${v.kind === 'belagerung' ? '⚑' : '⚔'} ${esc(v.title)}</b><span class="wb-clock">${esc(v.clock)}</span></div>
-      <div class="wb-sides">${side(v.a, 'a')}<em class="wb-vs">gegen</em>${side(v.b, 'b')}</div>
+    const html = `<div class="wb-head"><i class="wb-ico">${sign(v.kind === 'belagerung' ? '⚑' : '⚔')}</i><b>${esc(v.title)}</b><span class="wb-clock">${esc(v.clock)}</span></div>
+      <div class="wb-sides">${side(v.a, 'a')}<i class="wb-vs">${sign('⚔')}</i>${side(v.b, 'b')}</div>
       ${v.progress !== null ? bar('Belagerung', v.progress, v.a.color) : ''}${v.morale.map((m) => bar(m.label, m.value, m.color)).join('')}
       ${points}${you}`;
     if (html === this.last) return;

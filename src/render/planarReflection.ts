@@ -20,6 +20,18 @@ export const planarShared = {
   uUsePlanarReflection: { value: 0 },
 };
 
+/**
+ * Update 6.0: Größe von `Points` im laufenden Durchgang. three.js rechnet `gl_PointSize` immer in Bildpunkten der Leinwand; im kleineren Spiegelbild
+ * wurde jeder Punkt dadurch um den Kehrwert des Anteils zu groß (Leuchtkugeln und Leuchtfeuer standen als breite Blöcke im Wasser).
+ * 1 im Hauptbild, Anteil der Puffergröße im Spiegelbild. Punkt-Materialien binden ihn mit `pointSizeUniform` ein.
+ */
+export const pointTarget = { value: 1 };
+/** `gl_PointSize` eines Punkt-Materials an die Puffergröße binden; `expr` = Größe im Shader. Kein neues Programm (nur eine Uniform). */
+export function pointSizeUniform(sh: { uniforms: Record<string, { value: unknown }>; vertexShader: string }, expr = 'size') {
+  sh.uniforms.uPtK = pointTarget;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uPtK;').replace('gl_PointSize = size;', `gl_PointSize = ${expr} * uPtK;`);
+}
+
 /** Zähler für Prüfungen */
 export const planarStats = { renders: 0, skipped: 0, width: 0, height: 0 };
 
@@ -51,6 +63,7 @@ export class PlanarReflection {
   /** nur jedes n-te Bild neu zeichnen (1 = jedes Bild) */
   every = 1;
   private frame = 0;
+  private ptK = 1;
   private readonly pos = new Vector3();
   private readonly look = new Vector3();
   private readonly up = new Vector3();
@@ -69,6 +82,7 @@ export class PlanarReflection {
 
   /** Puffergröße aus der Bildgröße (Pixel) und dem Anteil der Stufe */
   setSize(width: number, height: number, scale: number) {
+    this.ptK = Math.min(1, scale);
     const w = Math.max(4, Math.round(width * scale)), h = Math.max(4, Math.round(height * scale));
     if (this.target.width !== w || this.target.height !== h) this.target.setSize(w, h);
     planarStats.width = w; planarStats.height = h;
@@ -133,8 +147,10 @@ export class PlanarReflection {
       gl.setClearColor(0x000000, 0);
       gl.autoClear = false;
       gl.clear(true, true, false);
+      pointTarget.value = this.ptK;
       gl.render(scene, cam);
     } finally {
+      pointTarget.value = 1;
       gl.autoClear = prevAuto;
       gl.setClearColor(clearPrev, prevAlpha);
       gl.setRenderTarget(prevTarget);

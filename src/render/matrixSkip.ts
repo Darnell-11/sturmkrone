@@ -59,7 +59,8 @@ export function updateCulledHolders(camera: Camera) {
   for (const h of culled) {
     h.userData.skipKids = false;
     // vom Spiel selbst ausgeblendet (zum Beispiel zu weit weg): nichts zu tun
-    if (!h.visible) continue;
+    // 6.0: der Vorlader des Startbildschirms zeichnet eine Figur einmal tief unter dem Meer (world/stagePrimer.ts), sie muss dafür gezeichnet werden
+    if (!h.visible || h.userData.priming) continue;
     // Die Weltmatrix des Halters jetzt frisch rechnen (in einem ausgeblendeten Halter tut das die Szenenaktualisierung nicht)
     h.updateWorldMatrix(true, false);
     const e = h.matrixWorld.elements;

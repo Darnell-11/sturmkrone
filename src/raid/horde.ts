@@ -5,7 +5,7 @@
 import type { Scene } from 'three';
 import { FACTIONS, type FactionId } from '../data/factions';
 import { TroopSquad, type SoftBody, type TroopFoe, type TroopWorld } from '../entities/troops/squad';
-import { TroopRenderer, type TroopPalette, type TroopView } from '../entities/troops/troopRender';
+import { syncView, TroopRenderer, viewOfSquad, type TroopPalette, type TroopView } from '../entities/troops/troopRender';
 import { disposeObject } from '../render/dispose';
 import type { RaidSquadDef } from './raidTypes';
 import type { NavGrid } from '../ai/navGrid';
@@ -26,7 +26,8 @@ export interface HordeMember {
 /** Uniform der Verteidiger aus den Daten der Macht (Rock, Hose, Kopfbedeckung, Zierfarbe) */
 export function hordePalette(f: FactionId): TroopPalette {
   const u = FACTIONS[f].uniform, P = FACTIONS[f].palette;
-  return { id: f, cloth: u.coatColor, pants: u.pantsColor, hat: u.hatColor, trim: P.accent };
+  // Zier (Schild, Bandelier, Schärpe): fällt der Akzent der Macht mit dem Rock zusammen, trägt der Mann ihre zweite Farbe
+  return { id: f, cloth: u.coatColor, pants: u.pantsColor, hat: u.hatColor, trim: P.accent === u.coatColor ? u.accentColor : P.accent };
 }
 
 /** Was der Verband von der Welt braucht: Boden, Begehbarkeitsnetz, Ziele und was ein Treffer bewirkt */
@@ -57,7 +58,7 @@ export class Horde {
 
   constructor(scene: Scene, palette: TroopPalette, private host: HordeHost, private level: number, private ownerId: string) {
     // Platz für 3 Typen × bis zu 300 Köpfe: Route B hält bis zu rund 180 Soldaten, dazu Verstärkung des Bosses
-    this.renderer = new TroopRenderer(scene, true, { palette, cap: 330 });
+    this.renderer = new TroopRenderer(scene, true, { palette, cap: 330, ground: (x, z, y) => host.ground.height(x, z, y) });
     const h = host;
     this.world = {
       enemies: () => h.targets(),
@@ -79,7 +80,7 @@ export class Horde {
     q.place(wx, wz, def.yaw, this.host.ground);
     const m: HordeMember = {
       q, origin, base: def.heads, credited: 0,
-      view: { typ: q.typ, heads: q.heads, x: q.x, y: q.y, z: q.z, yaw: q.yaw, move: 0, pulse: 0, seed: q.seed, compact: 1 },
+      view: viewOfSquad(q),
     };
     this.members.push(m);
     this.squads.push(q);
@@ -119,8 +120,7 @@ export class Horde {
       if (Math.hypot(q.x - camX, q.z - camZ) > far && !q.engaged) { v.move = 0; continue; }
       q.update(dt, ref, this.world, this.soft);
       for (const b of this.soft) if (b.owner === q) { b.x = q.x; b.z = q.z; }
-      v.heads = q.heads; v.typ = q.typ; v.seed = q.seed; v.move = q.move; v.pulse = q.pulse;
-      v.x = q.x; v.y = q.y; v.z = q.z; v.yaw = q.yaw; v.compact = q.squeeze;
+      syncView(v, q);
       if (q.lostHeads > 0) { this.renderer.fall(v, q.lostHeads, q); q.lostHeads = 0; }
     }
     this.renderer.update(this.views, t, dt);

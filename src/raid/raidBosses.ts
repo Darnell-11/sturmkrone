@@ -1,5 +1,5 @@
 // Endbosse und Hauptmänner der sechs Belagerungs-Festungen: reine Daten ohne three.js (JSON-tauglich, testbar).
-// Jede Festung hat EINEN einzigartigen Endboss mit zwei Kampfphasen, roten Boden-Warnflächen (`zones`), besonderen Fähigkeiten (`mech`)
+// Jede Festung hat EINEN einzigartigen Endboss mit drei Kampfphasen (Wechsel bei 60 % und 25 %, 6.0), roten Boden-Warnflächen (`zones`), besonderen Fähigkeiten (`mech`)
 // und einem eigenen Beute-Set (data/gear.ts, `kit`; Modelle aus Blender in public/models/bosses/). Dazu 3 bis 4 stark gepanzerte
 // Hauptmänner mit Aura. Boss und Hauptmänner wählen ihr Ziel über die Bedrohungstabelle (combat/threat.ts), nicht fest.
 import { ENEMIES, EA, type AuraDef, type EnemyAttack, type EnemyDef } from '../data/combat';
@@ -85,15 +85,20 @@ export interface RaidBossDef {
   /** Banner beim Auftritt und beim Phasenwechsel */
   intro: string;
   phase2: string;
+  /** Banner der dritten Phase (unter 25 %): kurze Verstärkungswelle, dann der letzte Kampf */
+  phase3: string;
   /** Wiederkehr-Zeile der Beute-Anzeige */
   trophy: string;
   def: EnemyDef;
 }
 
-/** Gemeinsame Grundwerte der Endbosse (zäher und härter als eine Legende, zwei Phasen statt drei); Statur 1,36–1,5 × (4.6F: Präsenz) */
+/**
+ * Gemeinsame Grundwerte der Endbosse (zäher und härter als eine Legende); Statur 1,36–1,5 × (4.6F: Präsenz). 6.0: drei Phasen, Wechsel bei 60 % und 25 %.
+ * `rage` gleicht den Schaden aus: 0,40 · 1 + 0,35 · 1,15 + 0,25 · 1,15 · 0,95 = 1,076 – im Mittel genau wie vorher mit zwei Phasen (0,5 + 0,5 · 1,15 = 1,075).
+ */
 const boss = (o: Partial<EnemyDef> & Pick<EnemyDef, 'label' | 'weapon' | 'attacks' | 'phaseAttacks' | 'kit'>): EnemyDef => ({
   ...ENEMIES.legende, hp: 2100, dmg: 22, poise: 240, speed: 4.1, keep: 2.2, radius: 0.7, scale: 1.4, role: 'offizier', elite: true, boss: true, xp: 900, gold: [600, 900],
-  raid: 'boss', armor: 0.2, phaseAt: [0.5, -1], phases: 2, ...o,
+  raid: 'boss', armor: 0.2, phaseAt: [0.6, 0.25], phases: 3, rage: [1.15, 0.95], ...o,
 });
 
 const FAN = (n: number, spread: number): { shape: 'line'; size: number; width: number; turn: number }[] =>
@@ -225,25 +230,49 @@ const VALKEN = boss({
   },
 });
 
+/**
+ * Dritte Phase (unter 25 %): je Boss ein eigener Schlussangriff aus Kegel- und Ringschlägen, lange angekündigt (Ausholen ≥ 1,1 s, jede weitere Fläche füllt
+ * sich nacheinander), dazu die besten Angriffe der zweiten Phase. Die Ringe lassen immer eine sichere Zone: innen nah am Boss oder außen.
+ */
+const FINALE: Record<FactionId, EnemyAttack> = {
+  england: EA({ label: 'Die letzte Order!', clip: 'Melee_1H_Attack_Slice_Horizontal', speed: 1.0, windup: 1.2, range: 14, arc: 6.3, dmg: 1.2, knock: 10, fx: 'heavy',
+    zones: [{ shape: 'cone', size: 11, arc: 1.7 }, { shape: 'cone', size: 11, arc: 1.7, turn: 2.1, extra: 0.6 }, { shape: 'cone', size: 11, arc: 1.7, turn: -2.1, extra: 1.2 }] }),
+  niederlande: EA({ label: 'Hellebarden-Mühle', clip: 'Melee_2H_Attack_Spin', speed: 1.0, windup: 1.2, range: 13, arc: 6.3, dmg: 1.25, knock: 12, fx: 'spin',
+    zones: [{ shape: 'ring', size: 12, inner: 6.5 }, { shape: 'circle', size: 6.5, extra: 0.9 }, { shape: 'cone', size: 13, arc: 1.5, extra: 1.7 }] }),
+  deutschland: EA({ label: 'Gericht des Komturs', clip: 'Melee_2H_Attack_Chop', speed: 0.95, windup: 1.25, range: 15, arc: 6.3, dmg: 1.3, knock: 13, fx: 'heavy',
+    zones: [{ shape: 'cone', size: 13, arc: 1.4 }, { shape: 'ring', size: 9, inner: 3.5, extra: 0.8 }, { shape: 'ring', size: 15, inner: 9, extra: 1.5 }] }),
+  frankreich: EA({ label: 'Letzter Walzer', clip: 'Melee_1H_Attack_Slice_Diagonal', speed: 1.2, windup: 1.1, range: 12, arc: 6.3, dmg: 1.1, knock: 8, fx: 'heavy',
+    zones: [{ shape: 'cone', size: 9.5, arc: 2.0 }, { shape: 'cone', size: 9.5, arc: 2.0, turn: Math.PI, extra: 0.6 }, { shape: 'ring', size: 12, inner: 5, extra: 1.3 }] }),
+  kurogane: EA({ label: 'Mondfinsternis', clip: 'Ranged_Magic_Raise', speed: 1.05, windup: 1.2, range: 18, arc: 6.3, dmg: 1.2, knock: 10, fx: 'magic',
+    zones: [{ shape: 'ring', size: 16, inner: 9, prop: 'rune' }, { shape: 'ring', size: 9, inner: 3.5, extra: 0.8 }, { shape: 'cone', size: 13, arc: 1.3, extra: 1.6 }] }),
+  marine: EA({ label: 'Urteil ohne Berufung', clip: 'Melee_2H_Attack_Chop', speed: 0.95, windup: 1.25, range: 16, arc: 6.3, dmg: 1.3, knock: 13, fx: 'heavy',
+    zones: [{ shape: 'cone', size: 14, arc: 1.5 }, { shape: 'ring', size: 7, inner: 2.5, extra: 0.8 }, { shape: 'ring', size: 14, inner: 7, extra: 1.5 }] }),
+};
+([['england', BLACKWOOD], ['niederlande', VAN_DER_BERG], ['deutschland', EISENSTEIN], ['frankreich', DE_VALOIS], ['kurogane', KUROGANE], ['marine', VALKEN]] as const).forEach(([f, d]) => {
+  const two = d.phaseAttacks![2]!;
+  // Rufe nach Verstärkung gehören in Phase 2; die dritte beginnt mit einer einzigen kurzen Welle (raidDirector), danach steht der Boss allein
+  d.phaseAttacks![3] = [FINALE[f], ...two.filter((a) => a.mech?.kind !== 'summon')];
+});
+
 export const RAID_BOSSES: Record<FactionId, RaidBossDef> = {
   england: { id: 'blackwood', factionId: 'england', islandId: 'albion', name: 'Lord-Admiral Blackwood', title: 'Oberbefehlshaber der Royal Navy', def: BLACKWOOD,
-    intro: 'Die Admiralität feuert ihre Salven nach Plan.', phase2: 'Blackwood ruft die Flotte zur Breitseite', trophy: 'Admiralsrock der Royal Navy' },
+    intro: 'Die Admiralität feuert ihre Salven nach Plan.', phase2: 'Blackwood ruft die Flotte zur Breitseite', phase3: 'Blackwood zieht den Säbel für die letzte Order', trophy: 'Admiralsrock der Royal Navy' },
   niederlande: { id: 'vanderberg', factionId: 'niederlande', islandId: 'oranjehaven', name: 'Generalgouverneur Van Der Berg', title: 'Herr der Handelskompanie', def: VAN_DER_BERG,
-    intro: 'Das Kontor kennt für jede Rechnung eine Hellebarde.', phase2: 'Van Der Berg wirft die Söldner in die Schlacht', trophy: 'Hellebarde des Generalgouverneurs' },
+    intro: 'Das Kontor kennt für jede Rechnung eine Hellebarde.', phase2: 'Van Der Berg wirft die Söldner in die Schlacht', phase3: 'Die Kasse ist leer – Van Der Berg kämpft selbst', trophy: 'Hellebarde des Generalgouverneurs' },
   deutschland: { id: 'eisenstein', factionId: 'deutschland', islandId: 'adlerstein', name: 'Großkomtur von Eisenstein', title: 'Hochmeister der Preußischen Marine', def: EISENSTEIN,
-    intro: 'Granit weicht nicht. Der Komtur auch nicht.', phase2: 'Eisenstein legt den Panzerhandschuh an', trophy: 'Eisenhelm des Großkomturs' },
+    intro: 'Granit weicht nicht. Der Komtur auch nicht.', phase2: 'Eisenstein legt den Panzerhandschuh an', phase3: 'Der Granit bekommt Risse – Eisenstein weicht nicht', trophy: 'Eisenhelm des Großkomturs' },
   frankreich: { id: 'devalois', factionId: 'frankreich', islandId: 'soleilmont', name: 'Marquis-Amiral De Valois', title: 'Erster Degen der Armada Royale', def: DE_VALOIS,
-    intro: 'Eleganz ist die tödlichste Waffe.', phase2: 'De Valois zieht die zweite Klinge der Königsgarde', trophy: 'Hofdegen des Marquis' },
+    intro: 'Eleganz ist die tödlichste Waffe.', phase2: 'De Valois zieht die zweite Klinge der Königsgarde', phase3: 'De Valois bittet zum letzten Walzer', trophy: 'Hofdegen des Marquis' },
   kurogane: { id: 'kurogane', factionId: 'kurogane', islandId: 'yamikura', name: 'Schattenfürst Kurogane', title: 'Herr der dunklen Klinge', def: KUROGANE,
-    intro: 'Das Licht der roten Laternen erlischt.', phase2: 'Die Schatten des Fürsten erheben sich', trophy: 'Doppelkatana der Nacht' },
+    intro: 'Das Licht der roten Laternen erlischt.', phase2: 'Die Schatten des Fürsten erheben sich', phase3: 'Der Mond erlischt über dem Schattenfürsten', trophy: 'Doppelkatana der Nacht' },
   marine: { id: 'valken', factionId: 'marine', islandId: 'weisswacht', name: 'Großadmiral Valken', title: 'Oberster Gefängniswärter der Marine', def: VALKEN,
-    intro: 'Wer hier einsitzt, kommt nie wieder hinaus.', phase2: 'Valken ruft die Eliten der Marine', trophy: 'Kanonenfaust der Gerechtigkeit' },
+    intro: 'Wer hier einsitzt, kommt nie wieder hinaus.', phase2: 'Valken ruft die Eliten der Marine', phase3: 'Valken spricht das letzte Urteil', trophy: 'Kanonenfaust der Gerechtigkeit' },
 };
 
 // Der Titel steht nur hier (RaidBossDef.title); die Boss-Leiste liest ihn aus der Definition des Gegners
 for (const b of Object.values(RAID_BOSSES)) b.def.title = b.title;
 
-/** Alle Angriffe eines Bosses (beide Phasen) – für Prüfungen und Anzeigen */
+/** Alle Angriffe eines Bosses (alle Phasen) – für Prüfungen und Anzeigen */
 export function allBossAttacks(b: RaidBossDef): EnemyAttack[] {
   return [...b.def.attacks, ...(b.def.phaseAttacks?.[2] ?? []), ...(b.def.phaseAttacks?.[3] ?? [])];
 }

@@ -62,8 +62,9 @@ describe('4.9.8c-11 – Segel', () => {
   it('Besan am hintersten Mast ab drei Masten (Gold-Master), keine Vorsegel', () => {
     const b = src('src/entities/ship/shipBuilder.ts');
     expect(b).toMatch(/gmSpanker = !!GL && c\.masts\.length >= 3/);
-    // gleiches Programm wie die Rahsegel: kein Alpha-Test am Gold-Master-Besan
-    expect(b).toMatch(/if \(!GL\) sm\.alphaTest = 0\.5;/);
+    // 6.0: gleiches Programm wie die Rahsegel, also derselbe Alpha-Test an jedem Segel (sonst ein eigenes, spät übersetztes Programm)
+    expect(b.match(/(sailMat|tMat|sm)\.alphaTest = 0\.5;/g)).toHaveLength(3);
+    expect(b).not.toMatch(/if \(!?GL\) sm\.alphaTest/);
     expect(b).not.toMatch(/jibSail|foreStaysail|vorsegel\(/i);
   });
 });

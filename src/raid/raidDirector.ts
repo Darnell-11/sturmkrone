@@ -21,7 +21,7 @@ import type { Blocker, IslandGround, Pier } from '../world/islandGround';
 import { audio } from '../audio/audio';
 import { Horde, hordePalette, HORDE_DMG, type HordeOrigin } from './horde';
 import { captainDef, RAID_BOSSES } from './raidBosses';
-import { buildRaidLayout, hashString } from './raidLayout';
+import { buildRaidLayout } from './raidLayout';
 import { rollRaidLoot, type LootOwned, type PersonalLoot } from './raidLoot';
 import { raidReward, type RaidReward } from './raidRules';
 import { RaidInstanceSession } from './raidSession';
@@ -30,8 +30,13 @@ import type {
   CaptainPost, DistrictId, EnemyKindId, RaidEvent, RaidLayout, RaidOutcome, RaidPartyContext, RaidRoute, RaidSlotState, RaidSquadDef, RaidWaveDef, StructureState,
 } from './raidTypes';
 import { SIEGE_DAMAGE_MULT, STRUCTURE_AMMO_MULT } from './raidTypes';
-import { raidEntityKey, raidScope } from './raidShare';
+import { plotOf, raidEntityKey, raidScope } from './raidShare';
 import { clamp01 } from '../core/mathUtil';
+import { Assault, type AssaultHost } from './assault';
+import { landModeOf, partyLeaves, type LandMode } from './landingRules';
+import type { LandView } from './landingParty';
+import { nearestPoint, type GoalPoint, type RaidGoal } from './raidGoal';
+import { siteFromLayout } from './raidSites';
 
 /** Was die Welt dem Raid zur Verfügung stellt (SeaWorld baut diese Schnittstelle aus ihren privaten Teilen) */
 export interface RaidHostWorld {
@@ -60,6 +65,8 @@ export interface RaidHostWorld {
   setRaidPiers(piers: Pier[]): void;
   /** Wetter für die Belagerung festlegen (klare Sicht: Nebel würde Wachflotte und Batterien verbergen); das Spiel stellt es danach wieder her */
   setWeather(id: 'klar' | 'bewoelkt'): void;
+  /** 6.0: Zugriff der Sturm-Ausrüstung auf Crew, Flotte und Effekte (Landungstruppe, Bombardement, Mörser); fehlt sie, läuft der Raid ohne */
+  assault?(): AssaultHost;
   /** Dem Spiel die Oberfläche melden (Ziele, Hinweise) */
   view(v: RaidView | null): void;
   /** Der Raid ist zu Ende: Welt ist wiederhergestellt, Lohn und Folgen setzt das Spiel */
@@ -74,12 +81,21 @@ export interface RaidEnd {
   level: number;
   /** Teilnehmer am Raid (für Mehrspieler: wer Beute bekommt) */
   participants: string[];
+  /** 6.0: eingerissene Haupt-Seebatterien, schwer verwundete Crew und die Bilanz der Truppe an Land (Beutebild) */
+  batteries: number;
+  downed: string[];
+  tally: RaidTally;
 }
+
+/** Bilanz eines Raids für das Bild „Festung erobert!“ */
+export interface RaidTally { ships: number; batteries: number; kills: number; crewDmg: number; crewHeals: number; salvos: number; mortarDodged: number }
 
 /** Anzeige-Daten der Oberfläche (reine Daten) */
 export interface RaidView {
   title: string;
   phase: RaidInstanceSession['phase'];
+  /** 6.0: eigene Phasenzeile (kleine Überfälle) */
+  phaseLabel?: string;
   route: RaidRoute | null;
   hint: string;
   objectives: { label: string; progress: number; required: number; done: boolean }[];
@@ -92,6 +108,12 @@ export interface RaidView {
   boss: { name: string; phase: number; threat: string[] } | null;
   /** Hauptmänner im Kampf: Name, Aura und Lebensanteil */
   captains: { name: string; aura: string; frac: number }[];
+  /** 6.0: die Truppe an Land (leer, solange sie an Bord ist) */
+  party: LandView[];
+  /** Küsten-Bombardement der Flotte ([F1] an Land): Rest der Abklingzeit in Sekunden; null = nicht an Land */
+  bombard: { cd: number; busy: boolean } | null;
+  /** 6.0: Ziel für Auftragszeile, Kompass und Karte (der verfolgte Auftrag ruht solange) */
+  goal?: RaidGoal | null;
 }
 
 /** Abstand (m), ab dem ein Spieler zu weit vom Raid wegsegelt: Rückzug */
@@ -135,10 +157,16 @@ export class RaidDirector {
   private foeBuf: TroopFoe[] = [];
   /** Die Spielfigur als Ziel der Verbände (Werte werden jedes Mal frisch gelesen) */
   private readonly playerFoe: TroopFoe;
+  /** 6.0: Landungstruppe, Bombardement und Mörser */
+  assault: Assault | null = null;
+  /** Sekunden, seit denen die Spielfigur nicht mehr an Land ist (K.O.-Rettung, zurück an Bord): die Truppe geht mit */
+  private awayT = 0;
+  /** Truppe ist zurück an Bord, während der Kapitän fort war: sie kommt wieder, sobald er an Land steht */
+  private recalled = false;
 
   constructor(private host: RaidHostWorld, readonly def: IslandDef, ctx: RaidPartyContext, private opts: { level: number; align: Faction; playerId: string; firstClear: boolean; conquestsBefore?: number; owned?: () => LootOwned }) {
     const seaAngle = Math.atan2(-def.z, -def.x);
-    this.layout = buildRaidLayout(def.factionId ?? 'marine', ctx.seed, seaAngle);
+    this.layout = buildRaidLayout(def.factionId ?? 'marine', plotOf(ctx.seed), seaAngle);
     this.session = new RaidInstanceSession(ctx, this.layout);
     this.origin = host.shipPos();
     this.session.on((e) => this.onEvent(e));
@@ -203,8 +231,18 @@ export class RaidDirector {
     const look = factionShipLook(fid);
     for (const g of L.guard) n.spawnGuard({ ...g, x: this.def.x + g.x, z: this.def.z + g.z }, { ...look }, this.opts.level, fid, this.session.partyScale);
     this.session.start(this.time);
+    // 6.0: Mörser im Burghof werfen Zielkreise ins Wasser, bis die Landungszonen offen sind; Begleitschiffe kennen die Batterien als Ziele
+    const as = h.assault?.();
+    if (as) {
+      this.assault = new Assault(as);
+      const scale = 1 + Math.max(0, this.opts.level - 10) * 0.04;
+      this.assault.setMortars(siteFromLayout(this.def.id, L).mortars.map((m) => {
+        const x = this.def.x + m.x, z = this.def.z + m.z, g = this.world!.solo.height(x, z);
+        return { id: m.id, x, z, y: (Number.isFinite(g) ? g : 6) + m.h, min: m.min, range: m.range, dmg: m.dmg * scale, reload: m.reload, radius: m.radius };
+      }));
+    }
     h.banner(`Belagerung von ${this.def.name}`, `${FACTIONS[fid].name} · Stufe ${this.opts.level}`);
-    h.message('Die Wachflotte hält die Zufahrt. Versenke sie, dann sind die Landungszonen frei.');
+    h.message(`Phase 1 · Seeblockade: Versenke ${this.session.objective('fleet').required} der ${L.guard.length} Wachschiffe und reiße die ${this.session.state.batteryTotal ?? 0} Haupt-Seebatterien ein. Glühende Kreise im Wasser sind Mörserziele – fahr heraus!`);
     this.pushView(true);
   }
 
@@ -223,6 +261,25 @@ export class RaidDirector {
     else (t as unknown as { receive(d: number, x: number, z: number): void }).receive(dmg * HORDE_DMG.crew, dx, dz);
   }
 
+  /** 6.0 Master-Admin: wie weit ist die Belagerung? 1 Seeblockade, 2 Landung offen, 3 vor dem Burgtor oder am Endboss */
+  get progressStage(): 1 | 2 | 3 { return this.spawnedGate || this.spawnedCastle ? 3 : this.session.state.landingOpen ? 2 : 1; }
+
+  /**
+   * 6.0 Master-Admin: bis zur Landung (2) oder bis vor das Burgtor (3) vorspulen – über dieselben Wege wie im Gefecht (Zählung, Trümmer, Meldungen).
+   * Liefert den Platz des Schiffs an der Landungsbucht und (3) der Spielfigur vor dem Tor, in Weltkoordinaten.
+   */
+  skipTo(phase: 2 | 3): { ship: { x: number; z: number; heading: number }; foot: { x: number; z: number; yaw: number } | null } {
+    const s = this.session, L = this.layout, c = this.center;
+    while (!s.blockadeBroken) s.guardDown(null);
+    for (const d of L.structures) if (d.kind === 'battery' || (phase === 3 && d.required)) this.applyRemoteStructure(d.structureId, 0);
+    const b = L.slots.find((q) => q.zone === 'beach')!;
+    const ship = { x: c.x + b.x, z: c.z + b.z, heading: Math.atan2(-Math.sin(b.approach), Math.cos(b.approach)) };
+    if (phase === 2) return { ship, foot: null };
+    this.spawnedGate = true;
+    const g = L.castle.gateN, dx = g.x - L.castle.x, dz = g.z - L.castle.z, k = 1 + 16 / (Math.hypot(dx, dz) || 1);
+    return { ship, foot: { x: c.x + L.castle.x + dx * k, z: c.z + L.castle.z + dz * k, yaw: Math.atan2(-dx, -dz) } };
+  }
+
   // ---------- Schaden an Bauwerken ----------
 
   private damage(id: string, dmg: number, ammo: AmmoId) {
@@ -239,17 +296,28 @@ export class RaidDirector {
   private onEvent(e: RaidEvent) {
     const h = this.host;
     switch (e.type) {
-      case 'structure': this.world?.setState(e.structureId, e.state); this.pushView(true); break;
+      case 'structure':
+        this.world?.setState(e.structureId, e.state);
+        if (e.state === 'BREACHED') {
+          const left = this.session.batteriesLeft;
+          if (this.session.state.batteryIds?.includes(e.structureId) && left > 0) h.message(`Noch ${left} ${left === 1 ? 'Seebatterie' : 'Seebatterien'} bis zur Landung.`);
+        }
+        this.pushView(true);
+        break;
       case 'slots':
         if (e.zone === 'harbor') {
           // Burghafen frei: Stege anmelden, damit man anlegen kann
           if (this.world) h.setRaidPiers(this.world.piers.map((p, i) => ({ ...p, id: `raid-pier-${i + 1}` })));
           h.banner('Der Burghafen ist offen!', 'Lege an einem der Burgstege an – direkt vor dem Burgtor');
-        } else h.message('Die Wachflotte ist gefallen: die Landungsbuchten am Strand sind frei!');
+        } else h.message('Blockade gebrochen, die Batterien liegen in Trümmern: Die Landungsbuchten am Strand sind frei!');
         this.pushView(true);
         break;
       case 'phase':
-        if (e.phase === 'assault') h.banner('Landungszonen frei', 'Route A: Seetor einreißen · Route B: am Strand landen');
+        if (e.phase === 'assault') {
+          h.banner('Phase 2 · Landungszonen frei', 'Route A: Seetor einreißen · Route B: am Strand landen');
+          if (this.assault) this.assault.mortarsOn = false;
+          if (h.naval.routGuards(this.def.x, this.def.z) > 0) h.message('Der Rest der Wachflotte streicht das Gefecht und läuft ab – deine Schiffe ankern sicher vor der Küste.');
+        }
         break;
       case 'route': h.message(e.route === 'A' ? 'Route A: der Weg zum Burgtor ist kurz, aber die Burg ist stark besetzt.' : 'Route B: durch vier Stadtviertel hinauf zur Burg – ein langer Marsch.'); break;
       case 'district':
@@ -258,7 +326,7 @@ export class RaidDirector {
         this.pushView(true);
         break;
       case 'boss':
-        if (e.what === 'phase') { const B = RAID_BOSSES[this.fid]; h.banner(B.name, B.phase2); }
+        if (e.what === 'phase') { const B = RAID_BOSSES[this.fid]; h.banner(B.name, e.phase >= 3 ? B.phase3 : B.phase2); }
         this.pushView(true);
         break;
       case 'end': this.onEnd(e.outcome); break;
@@ -272,7 +340,11 @@ export class RaidDirector {
   landing(x: number, z: number): { ok: boolean; reason: string; slot: RaidSlotState | null } {
     const s = this.session;
     if (s.over) return { ok: false, reason: 'Der Raid ist beendet.', slot: null };
-    if (!s.state.landingOpen) return { ok: false, reason: 'Die Wachflotte hält die Küste: versenke zuerst ihre Kriegsschiffe.', slot: null };
+    if (!s.state.landingOpen) {
+      const left = s.batteriesLeft, ships = Math.max(0, s.objective('fleet').required - s.state.fleetDown);
+      const need = [ships > 0 ? `${ships} ${ships === 1 ? 'Wachschiff' : 'Wachschiffe'}` : '', left > 0 ? `${left} ${left === 1 ? 'Seebatterie' : 'Seebatterien'}` : ''].filter(Boolean).join(' und ');
+      return { ok: false, reason: `Die Seeblockade steht noch: Schalte zuerst ${need || 'die Verteidiger'} aus.`, slot: null };
+    }
     // Landungsplätze liegen in Inselkoordinaten, Orte der Welt in Weltkoordinaten
     const slot = s.slotNear(x - this.def.x, z - this.def.z, 150, 'beach');
     if (!slot) return { ok: false, reason: 'Hier ist keine Landungsbucht frei: segle zu einer markierten Bucht am Strand – oder reiße das Seetor ein und lege im Burghafen an.', slot: null };
@@ -286,6 +358,7 @@ export class RaidDirector {
     if (slot) s.claimSlot(slot.slotId, this.opts.playerId);
     this.reviveOrphans();
     if (this.world) this.host.combat.beginEvent(this.world.walk);
+    this.musterParty();
     // Route B: die Verbände der vier Viertel stehen schon auf ihren Posten (instanziert, kaum Kosten) – sie rücken erst vor, wenn jemand näher kommt
     if (s.route === 'B' && !this.spawnedDistricts) {
       this.spawnedDistricts = true;
@@ -294,11 +367,45 @@ export class RaidDirector {
     this.pushView(true);
   }
 
+  /** Offiziere und Enter-Matrosen springen aus dem Beiboot und folgen dem Kapitän (Schalter „An Land begleiten“ am Kajüten-Tisch) */
+  private musterParty() {
+    const a = this.assault, at = this.host.footOnIsland();
+    if (!a || !at || a.party.active) return;
+    const r = a.h.roster(), mode: LandMode = r ? landModeOf(r) : 'begleiten';
+    const list = a.party.muster(mode, at), again = this.recalled;
+    this.awayT = 0; this.recalled = false;
+    if (list.length && again) this.host.message('Deine Landungstruppe ist wieder bei dir.');
+    else if (list.length) {
+      const off = list.filter((u) => u.kind === 'offizier').length, sail = list.length - off;
+      this.host.message(`${off ? `${off} ${off === 1 ? 'Offizier' : 'Offiziere'}` : ''}${off && sail ? ' und ' : ''}${sail ? `${sail} Enter-Matrosen` : ''} stürmen mit dir. [F1] ruft das Bombardement der Flotte.`);
+    }
+  }
+
+  /** [F1] an Land: Küsten-Bombardement. '' = unterwegs, sonst der Grund, warum es nicht geht; null = hier nicht zuständig */
+  callBombardment(): string | null {
+    if (!this.assault || this.over || !this.host.footOnIsland()) return null;
+    return this.assault.call();
+  }
+
+  /** Kontaktschatten der Truppe (je gezeichnetem Bild) */
+  render() { this.assault?.render(); }
+
+  /** Truppe, Mörser und Bombardement. Steht der Kapitän an Deck (oder ist er am Boden), kehren seine Leute nach 2 s an Bord zurück; ist er nur draußen auf
+   *  dem Wasser (Wasserlauf, Rückstoß), warten sie am Ufer. Zurück an Land sind sie in jedem Fall wieder bei ihm */
+  private updateAssault(dt: number) {
+    const a = this.assault;
+    if (!a) return;
+    if (this.host.footOnIsland()) { this.awayT = 0; if (this.recalled && !this.over) this.musterParty(); }
+    else if (partyLeaves((this.awayT += dt), !!a.h.leader()) && a.party.active) { a.party.recall(); this.recalled = true; }
+    a.update(dt);
+  }
+
   // ---------- Schleife ----------
 
   update(dt: number) {
     if (this.disposed || !this.began) return;
     this.time += dt;
+    this.updateAssault(dt);
     if (this.endT >= 0) { this.endT -= dt; if (this.endT <= 0) this.finish(); return; }
     const s = this.session;
     if (s.over) return;
@@ -341,6 +448,8 @@ export class RaidDirector {
       for (const x of list) if (x.guardId === g.guardId) { e = x; break; }
       if (e && e.ship.alive && !e.captured) continue;
       this.countedGuards.add(g.guardId);
+      // 6.0: abgezogene Wachschiffe (Blockade gebrochen) sind entkommen, nicht gefallen
+      if (!e && this.session.state.landingOpen) continue;
       this.session.guardDown(this.opts.playerId);
       this.host.message(`${e?.name ?? g.name ?? 'Wachschiff'} ist gefallen (${this.session.state.fleetDown}/${this.session.state.fleetTotal}).`);
     }
@@ -459,12 +568,10 @@ export class RaidDirector {
     const lvl = this.opts.level - 2 + d.order;
     this.host.banner(d.label, `Viertel ${d.order} von 4`);
     d.waves.forEach((wave, wi) => this.enqueue(wave, id, lvl - this.opts.level, wi));
-    // Dachschützen: Musketiere stehen fest auf den flachen Dächern der Schützenhäuser
+    // Schützen: Musketiere stehen fest auf den Kronen der Wehrgänge (Treppe an der Rückseite)
     const c = this.center;
     d.perches.forEach((p, pi) => {
-      const gy = w.solo.height(c.x + p.x, c.z + p.z);
-      const roofY = (Number.isFinite(gy) ? gy : 1.3) + p.h + 0.55;
-      this.spawnQ.push({ kind: 'musketier', level: lvl, district: id, x: c.x + p.x, z: c.z + p.z, perchY: roofY, key: `dach.${id}.${pi}` });
+      this.spawnQ.push({ kind: 'musketier', level: lvl, district: id, x: c.x + p.x, z: c.z + p.z, perchY: w.isle.perchY.get(p.perchId) ?? 6, key: `dach.${id}.${pi}` });
     });
     if (id === 'hafen' || id === 'markt' || id === 'aufstieg') this.queueCaptain(id);
   }
@@ -517,6 +624,8 @@ export class RaidDirector {
   private bossPhase(e: Enemy, phase: number) {
     if (e !== this.boss) return;
     this.session.bossPhaseChanged(phase);
+    // 6.0: die dritte Phase beginnt mit einer kurzen Verstärkungswelle an beiden Flanken, danach steht der Boss allein
+    if (phase >= 3) this.summon(e, { kind: 'summon', what: 'squad', typ: 'schwert', heads: 6, shape: 'flank', n: 2, label: 'Letztes Aufgebot' });
   }
 
   /** Verstärkung des Bosses: Verbände erscheinen als Schildwall vor ihm, als Flanke neben ihm oder als Ring (gerufen mit `summon`) */
@@ -618,10 +727,19 @@ export class RaidDirector {
     const info: RaidEnd = {
       outcome: this.session.state.outcome ?? 'retreat', route: this.session.route, reward: this.reward, factionId: this.def.factionId, defId: this.def.id,
       seconds: Math.round(this.time), loot: this.loot, bossId: B.id, level: this.opts.level, participants: this.session.participants.map((p) => p.playerId),
+      batteries: this.session.state.batteryDown ?? 0, downed: this.assault ? [...this.assault.party.downed] : [], tally: this.tally(),
     };
     this.dispose();
     this.host.teleportShip(this.origin.x, this.origin.z, this.origin.heading);
     this.host.ended(info);
+  }
+
+  private tally(): RaidTally {
+    const s = this.session, a = this.assault;
+    return {
+      ships: s.state.fleetDown, batteries: s.state.batteryDown ?? 0, kills: s.participant(this.opts.playerId)?.kills ?? 0,
+      crewDmg: Math.round(a?.party.stats.dmg ?? 0), crewHeals: a?.party.stats.heals ?? 0, salvos: a?.stats.bombards ?? 0, mortarDodged: a?.stats.mortarMisses ?? 0,
+    };
   }
 
   /** Alles abbauen: Gegner, Verbände, Wachschiffe, Batterien, Stege, Kollider, Welt – danach ist die Hauptkarte wie vorher */
@@ -629,6 +747,8 @@ export class RaidDirector {
     if (this.disposed) return;
     this.disposed = true;
     const h = this.host;
+    this.assault?.dispose();
+    this.assault = null;
     h.combat.leaveIsland();
     h.combat.mass = [];
     h.combat.onSummon = null;
@@ -660,15 +780,62 @@ export class RaidDirector {
   private hint(): string {
     const s = this.session;
     if (s.over) return s.state.outcome === 'victory' ? 'Sieg! Die Burg ist erobert.' : 'Rückzug: die Flotte kehrt zurück.';
-    if (!s.state.landingOpen) return `Wachflotte versenken (${s.state.fleetDown}/${s.state.fleetTotal}). Küstenbatterien feuern auf Schiffe in Reichweite.`;
+    if (!s.state.landingOpen) {
+      const need = s.objective('fleet').required, left = s.batteriesLeft;
+      if (!s.blockadeBroken) return `Blockade brechen: ${s.state.fleetDown}/${need} Wachschiffe versenkt${left > 0 ? `, ${left} Seebatterien feuern noch` : ''}. Weiche den glühenden Mörserkreisen aus!`;
+      return `Die Blockade wankt: noch ${left} ${left === 1 ? 'Seebatterie' : 'Seebatterien'} mit Breitseiten einreißen. Haltung „Aggressiv“ (G) schickt deine Flotte mit.`;
+    }
     if (!s.route) return 'Route A: Seetor und beide Mauerflügel von See einreißen, dann im Burghafen anlegen. Route B: an einer Landungsbucht am Strand an Land gehen.';
-    if (s.bossPhase > 0) return `Besiege ${RAID_BOSSES[this.fid].name}${s.bossPhase > 1 ? ' – er ist in Phase 2' : ''}. Weiche den roten Flächen aus!`;
+    if (s.bossPhase > 0) return `Besiege ${RAID_BOSSES[this.fid].name}${s.bossPhase > 1 ? ` – Phase ${s.bossPhase} von 3` : ''}. Weiche den roten Flächen aus!`;
     if (s.route === 'A') {
       if (!s.breached) return `Seetor und Mauerflügel zusammenschießen (${s.objective('breach').progress}/${s.objective('breach').required}).`;
       return this.host.footOnIsland() ? 'Hinauf zum Burgtor und die Burg stürmen!' : 'Der Burghafen ist offen: lege an einem Burgsteg an.';
     }
     const next = Object.values(s.state.districts).sort((a, b) => a.order - b.order).find((d) => !d.cleared);
+    if (next?.entered) {
+      const roofs = this.roofShooters(next.districtId);
+      if (roofs) return `Nur noch ${roofs === 1 ? 'ein Schütze' : `${roofs} Schützen`} auf dem Wehrgang (${next.label}): Hinten führt eine Treppe hinauf, deine Schützen treffen sie auch von unten.`;
+    }
     return next ? `Weiter durch die Viertel: ${next.label}.` : 'Alle Viertel erobert: hinauf zur Burg!';
+  }
+
+  /** Halten in diesem Viertel nur noch Dachschützen stand? Dann ihre Zahl, sonst 0 */
+  private roofShooters(id: DistrictId): number {
+    const d = this.session.state.districts[id];
+    if (!d || d.cleared || this.spawnQ.length) return 0;
+    let n = 0;
+    for (const t of this.tracked) if (t.district === id && !t.counted && t.e.alive && t.e.perch) n++;
+    return n > 0 && d.fallen + n >= d.total ? n : 0;
+  }
+
+  /** Nächstes Ziel mit Ort: Wachschiff, Batterie, Landungsbucht, Seetor, Viertel, Burgtor, Endboss */
+  private goal(): RaidGoal | null {
+    const s = this.session, L = this.layout, c = this.center, h = this.host;
+    if (s.state.phase === 'retreat') return null;
+    const fp = h.footOnIsland(), from = fp ?? h.playerShip, title = this.def.name;
+    const go = (step: string, p: GoalPoint | null, frac: number | null = null, world = false): RaidGoal | null => (p ? { title, step, x: (world ? 0 : c.x) + p.x, z: (world ? 0 : c.z) + p.z, frac } : null);
+    const near = <T extends GoalPoint>(list: T[]) => nearestPoint(list, from.x - c.x, from.z - c.z), standing = (kind: string) => L.structures.filter((b) => b.kind === kind && s.structure(b.structureId)?.state !== 'BREACHED');
+    // gesiegt: bis zur Wahl zwischen Beute und Flagge bleibt die Burg das Ziel, der fremde Auftrag ruht noch
+    if (s.over) return go('Die Burg ist dein. Gleich entscheidest du über sie', L.castle.arena);
+    if (!s.state.landingOpen) {
+      const need = s.objective('fleet').required;
+      if (!s.blockadeBroken) {
+        const foes = h.naval.enemies.filter((e) => e.raid === 'guard' && e.ship.sinking <= 0 && !e.ship.disabled).map((e) => e.ship);
+        return go(`Brich die Seeblockade: ${s.state.fleetDown}/${need} Wachschiffe`, nearestPoint(foes, from.x, from.z), s.state.fleetDown / Math.max(1, need), true) ?? go('Brich die Seeblockade', L.castle);
+      }
+      return go(`Reiße die Seebatterien ein (noch ${s.batteriesLeft})`, near(standing('battery')) ?? L.castle);
+    }
+    if (s.bossPhase > 0) return this.boss?.alive ? go(`Besiege ${RAID_BOSSES[this.fid].name}`, this.boss, null, true) : go('Der Burgherr erwartet dich im Hof', L.castle.arena);
+    if (!s.route) return go('Geh in einer Landungsbucht an Land', near(s.unlockedSlots()) ?? L.castle);
+    if (s.route === 'A') {
+      const o = s.objective('breach');
+      if (!s.breached) return go(`Seetor und Mauerflügel einreißen (${o.progress}/${o.required})`, near([...standing('seagate'), ...standing('wall')]), o.progress / Math.max(1, o.required));
+      return fp ? go('Stürme das Burgtor', L.castle.gateN) : go('Lege im Burghafen an', near(s.unlockedSlots()) ?? L.castle);
+    }
+    const all = Object.values(s.state.districts).sort((a, b) => a.order - b.order), next = all.find((d) => !d.cleared), done = all.filter((d) => d.cleared).length;
+    if (!next) return go('Alle Viertel erobert: Stürme die Burg', L.castle.gateE);
+    const q = L.districts.find((d) => d.districtId === next.districtId) ?? null;
+    return go(next.entered ? `${next.label} erobern: ${next.fallen}/${next.total} gefallen` : `Vorrücken: ${next.label}`, q, next.entered ? next.fallen / Math.max(1, next.total) : done / Math.max(1, all.length));
   }
 
   private pushView(_force = false) {
@@ -689,7 +856,7 @@ export class RaidDirector {
     const be = this.boss && this.boss.alive ? this.boss : null;
     const names = new Map<string, string>();
     names.set(this.host.combat.player?.entityId ?? '', 'Du');
-    for (const a of this.host.combat.allies) if (a.entityId) names.set(a.entityId, (a as unknown as { def?: { name?: string } }).def?.name ?? 'Trupp');
+    for (const a of this.host.combat.allies) if (a.entityId) names.set(a.entityId, a.label ?? 'Trupp');
     const captains: RaidView['captains'] = [];
     for (const t of this.tracked) if (!t.counted && t.e.alive && t.e.def.raid === 'captain') captains.push({ name: t.e.name ?? t.e.def.label, aura: t.e.def.aura?.label ?? '', frac: t.e.hp / t.e.maxHp });
     const view: RaidView = {
@@ -704,6 +871,9 @@ export class RaidDirector {
       marks,
       boss: be ? { name: B.name, phase: s.bossPhase || 1, threat: be.threat ? be.threat.ranked().slice(0, 3).map((r) => `${names.get(r.id) ?? 'Mitstreiter'} ${Math.round(r.value)}`) : [] } : null,
       captains: captains.slice(0, 4),
+      party: this.assault?.party.view() ?? [],
+      bombard: this.assault && this.host.footOnIsland() ? { cd: Math.ceil(this.assault.cooldown), busy: this.assault.bombard.t >= 0 } : null,
+      goal: this.goal(),
     };
     this.host.view(view);
   }
@@ -712,8 +882,3 @@ export class RaidDirector {
 const _from = new Vector3();
 const _shotColor = new Color();
 
-/** Neue Raid-Kennung aus Insel und Zeit (eindeutig je Instanz) */
-export function newRaidInstanceId(defId: string, now: number): { raidInstanceId: string; seed: number } {
-  const seed = hashString(`${defId}:${now}`);
-  return { raidInstanceId: `raid-${defId}-${seed.toString(36)}`, seed };
-}

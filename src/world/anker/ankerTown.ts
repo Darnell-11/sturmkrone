@@ -4,6 +4,8 @@
 // Nach dem Menü (`ankerBuild`): Hafen-Dateien (Modelle, echte Oberflächen, `terrain.bin`, `layout.json`), dann in Zeitscheiben das feine Gelände,
 // die Stadt (ankerCity), die drei begehbaren Bauten (ankerHeroes), Ausstattung (ankerProps) und Leben (ankerLife). Alles hängt in EINER Gruppe
 // an der Inselmitte (Inselkoordinaten = Koordinaten des Generators `data/ankerIsland.ts`).
+import { stagePanes } from '../../render/lampPhase';
+import { fajiCrystal } from '../fajiCrystal';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, OctahedronGeometry, Vector2, Vector3, type Material, type Object3D, type Texture } from 'three';
 import type { IslandDef } from '../../data/regions';
 import { ANKER_CAPE_PAVE, ANKER_LANES, ANKER_PIER_1E, ANKER_PIRATE_ZONE, ANKER_REEF, ANKER_SPOTS, ANKER_TERRACES, ANKER_TOWN_BASE, hauptFrame, pointInPoly, type Lot } from '../../data/ankerIsland';
@@ -14,13 +16,13 @@ import type { Blocker, Deck, WalkIsland } from '../islandGround';
 import type { Roof } from '../roofFields';
 import type { GlowPlaced } from '../../render/glow';
 import { HARBOR, type HarborAssets } from '../harbor496d';
-import { ankerFloorAt, ankerHeight, clearAnkerFloors, fineGround, fineMask, flattenAnkerRidges, landCalmMask, setAnkerFine, settleAnkerGround, sinkAnkerGround, stairHeight, stairKeep, type AnkerFine } from './ankerField';
+import { ankerFloorAt, ankerHeight, clearAnkerFloors, fineGround, fineMask, flattenAnkerRidgeSteps, landCalmMask, setAnkerFine, settleAnkerGround, sinkAnkerGround, stairHeight, stairKeep, type AnkerFine } from './ankerField';
 import { Batch, splitByColor, Modules, seededOf } from './ankerGeo';
 import { ankerCitySteps, cityMats, cityModules, type CityCtx } from './ankerCity';
 import { dropFloatingAprons, edgeWallSteps, fieldStepSteps, floorWallSteps, fortSteps } from './ankerFort';
 import { heroSteps } from './ankerHeroes';
 import { inCathedral } from './ankerCathedral';
-import { buildProps, floraSteps, propSteps, type PropsCtx } from './ankerProps';
+import { buildPropsSteps, floraSteps, propSteps, type PropsCtx } from './ankerProps';
 import { buildBoats, buildCloth } from './ankerLife';
 import { buildLionFountainWater } from '../fountain';
 import { Scatter, type VegChunk } from '../vegetation';
@@ -279,7 +281,7 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   const inTownZone = (x: number, z: number) => !pointInPoly(ANKER_CAPE_PAVE, x, z) && (pointInPoly(ANKER_TOWN_BASE, x, z) || pointInPoly(ANKER_PIRATE_ZONE, x, z) || ANKER_TERRACES.some((t) => pointInPoly(t.poly, x, z)) || fineMask(fine, fine.cob, x, z) > 0);
   // 4.9.8a-Wall-Fix: schmale Grate und Sockel-Randpunkte bündig senken, bevor Böden und Hangkanten ihre Mauern bekommen
   const keepStairs = stairKeep(sink.stairFeet ?? []);
-  flattenAnkerRidges(inTownZone, inLot, (x, z) => keepStairs(x, z) || inKath(x, z));
+  await runSteps(flattenAnkerRidgeSteps(inTownZone, inLot, (x, z) => keepStairs(x, z) || inKath(x, z)));
   await runSteps(floorWallSteps(ctx.b, sink, ankerHeight, inLot, inHall));
   sinkAnkerGround(inLot);
   await runSteps(fieldStepSteps(ctx.b, sink, inTownZone, inLot));
@@ -310,6 +312,7 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   // Geländenetz erst jetzt: es zeigt das abgesenkte Feld (Laufhöhe und Netz bleiben eins)
   root.add(await runSteps(ankerTerrainSteps(fine, mats)));
   prog(0.86);
+  await slice();
   const cloth = buildCloth(root, ctx.b, sink, ankerHeight, seededOf('ankerglueck:tuch'));
   // Innenräume: dieselben Oberflächen mit warmem Grundlicht (Laternen- und Kerzenschein; Uniform, kein neues Programm)
   // Innenräume: warmer Grundton, fast kein Himmelslicht (4.9.6e-1c: 0,2 – Kamin, Kerzen und Laternen tragen den Raum auch mittags)
@@ -339,7 +342,8 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
     dl.roughness *= 0.82;
     all.tavDieleI = dl;
   }
-  const built = ctx.b.build(root, all, { cast: (m) => m !== 'glas' && m !== 'sandRand' && !m.endsWith('I') });
+  await slice();
+  const built = await runSteps(ctx.b.buildSteps(root, all, { cast: (m) => m !== 'glas' && m !== 'sandRand' && !m.endsWith('I') }));
   // 4.9.6e-1d: Decken werfen jetzt Schatten (kein Sonnenkeil auf den Dielen) – bei Tag trägt warmes Streulicht von Fenstern und Tür
   // den Raum (Eigenleuchten ×2,4, nachts ×1: dann übernehmen Kamin, Kerzen und Laternen); ein Wert je Material, nichts Neues je Bild
   const innerMats = new Set(['putzI', 'steinI', 'holzI', 'terrakottaI', 'koralleI'].map((k) => all[k] as Material & { emissiveIntensity: number }));
@@ -374,7 +378,7 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   kath.mergeInto('holz', 'holzKI');
   kath.mergeInto('terrakotta', 'ziegel');
   // 4.9.6e-1d: Gewölbe/Kuppeln (kathPI, Innenseite = Rückseite zum Licht) werfen Schatten – die einseitigen Dächer tun es nicht, sonst schiene die Sonne hinein
-  kath.build(root, kathMats, { cast: (m) => m === 'kathPI' || (m !== 'glas' && !m.endsWith('I')), name: 'anker:kathedrale' });
+  await runSteps(kath.buildSteps(root, kathMats, { cast: (m) => m === 'kathPI' || (m !== 'glas' && !m.endsWith('I')), name: 'anker:kathedrale' }));
   // Goldstaub in den Lichtstrahlen: ein Punkte-Netz, das langsam schwebt (Bewegung über die Objektmatrix, nichts Neues je Bild)
   if (hero.dust?.length) {
     // 4.9.6e-1d: winzige Achtflächner im Lichtstrahl-Material (dasselbe Programm wie die Strahlen; Punkte mit Textur kosteten ein eigenes)
@@ -415,7 +419,8 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
     }
     src.dispose();
   }
-  const propMeshes = buildProps(root, a.models, [...hero.props, ...(ctx.models ?? [])]);
+  await slice();
+  const propMeshes = await runSteps(buildPropsSteps(root, a.models, [...hero.props, ...(ctx.models ?? [])]));
   // 4.9.6e-1d: weiche Kontaktschatten unter Türtreppen und neuer Ausstattung: drei gestapelte Achtecke je Fleck (Rand 16 %, Mitte ~40 %),
   // je Lage ein zusammengefasstes Netz ohne Textur (dasselbe Grundprogramm wie die Lichtstrahlen; eine Fleck-Textur kostete ein eigenes)
   if (props.ao.length) {
@@ -442,6 +447,7 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
     }
   }
   // 4.9.6e-1e: das blaue Ruderboot am Hauptsteg (West, an Dalbe und Leiter vertäut), Längsachse entlang des Stegs
+  await slice();
   const HF = hauptFrame(), rowAt = HF.at(ANKER_PIER_1E.boat[0], ANKER_PIER_1E.boat[1]);
   const boats = buildBoats(root, a.models, def.x, def.z, seededOf('ankerglueck:boote'), [[rowAt[0], rowAt[1], Math.atan2(-HF.uz, HF.ux)]]);
   // Wasser des Löwenbrunnens, Faji-Kristall
@@ -451,14 +457,14 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   water.scale.setScalar(HARBOR.fountain.scale);
   water.updateMatrix();
   root.add(water);
-  const crystal = new Mesh(new OctahedronGeometry(1.1, 0), new MeshBasicMaterial({ color: new Color(1.8, 1.0, 3.2) }));
+  const crystal = fajiCrystal(); crystal.scale.setScalar(0.8);
   crystal.position.set(props.crystal[0], props.crystal[1], props.crystal[2]);
-  crystal.userData.noOutline = true;
   root.add(crystal);
   town.crystal = crystal;
   void cloth;
-  for (const m of ctx.lit.build(root, cm, { cast: () => false, name: 'anker:licht' })) { m.visible = false; sink.lights.push(m); }
-  const mods = ctx.mod.build(root, cityModules(cm));
+  for (const m of ctx.lit.build(root, cm, { cast: () => false, name: 'anker:licht' })) { m.visible = false; m.userData.panes = stagePanes(m.geometry); sink.lights.push(m); }
+  await slice();
+  const mods = await runSteps(ctx.mod.buildSteps(root, cityModules(cm)));
   town.stats = { ...ctx.mod.count, module: mods.length, props: hero.props.length, propNetze: propMeshes.length, bewuchs: veg.count };
   town.doors = sink.doors;
   town.edges = sink.edges ?? [];
@@ -467,8 +473,12 @@ export async function ankerBuild(town: AnkerTown, a: HarborAssets, host: AnkerHo
   town.group.add(root);
   host.addVeg(veg.build(town.group));
   town.group.updateMatrixWorld(true);
+  // 6.0: versteckt, bis alle Programme bereitstehen (sonst wartet das erste Bild auf sie)
+  root.visible = false;
   prog(0.9);
+  await slice();
   if (host.warm) await host.warm(root);
+  root.visible = true;
   prog(0.98);
   // Tausch: grobe Silhouette weg, Daten in die Welt
   if (town.coarse) { town.coarse.visible = false; town.coarse.traverse((o) => { const m = o as Mesh; if (m.isMesh) m.geometry.dispose(); }); town.coarse.removeFromParent(); town.coarse = null; }

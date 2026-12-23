@@ -4,6 +4,7 @@
 // (keine Zuweisungen je Bild); Environment übernimmt die Werte in Uniforms – keine neuen Shader-Varianten.
 import { BERNSTEINSEE, REGIONS } from '../data/regions';
 import { MEGA_ISLANDS } from '../data/megaIslands';
+import { SEA_REGION_DEFS } from '../data/seaRegions';
 
 export type Rgb3 = [number, number, number];
 
@@ -42,10 +43,14 @@ const kurogane = MEGA_ISLANDS.find((m) => m.id === 'kuroganeschlund');
 const kPos = kurogane ? polar(kurogane.deg, kurogane.dist) : { x: 0, z: 0 };
 
 /** Brennpunkte: die Lavaspalten von Kurogane-Schlund werfen ihren Ascheschein weit über das Meer */
-export const ATMO_SPOTS: AtmoSpot[] = kurogane ? [{
+export const ATMO_SPOTS: AtmoSpot[] = [
+// 6.0 (A3): die benannten Meere – volle Nuance bis zum halben Halbmesser, am Rand der Karten-Markierung ausgelaufen (data/seaRegions.ts); Orte in
+// ihnen stehen danach und gewinnen
+...SEA_REGION_DEFS.flatMap((s): AtmoSpot[] => (s.atmo ? [{ id: s.id, x: s.x, z: s.z, r: s.r * 0.5, fade: s.r * 0.55, p: s.atmo }] : [])),
+...(kurogane ? [{
   id: 'kuroganeschlund', x: kPos.x, z: kPos.z, r: kurogane.r + 250, fade: 1500,
   p: { sky: [0.62, 0.38, 0.3], skyK: 0.3, fog: [0.46, 0.33, 0.3], fogK: 0.42, light: [1.0, 0.74, 0.52], lightK: 0.28, lightMul: 0.9, haze: 0.74, glow: [1.0, 0.3, 0.08], glowK: 0.42, sea: [0.14, 0.12, 0.14], seaK: 0.3 },
-}] : [];
+} as AtmoSpot] : [])];
 
 /** Ergebnis an einem Ort (wird überschrieben, nie neu angelegt) */
 export interface AtmoState {

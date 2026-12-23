@@ -2,13 +2,14 @@
 // Alle Werte der Ausrüstung an einer Stelle: Waffen- und Rüstungsstufen (Schmied), Kopfbedeckungen, Schienen, Stiefel und Schilde, Verbrauchsgüter
 // und die Preise der Läden. Talismane stehen in data/trinkets.ts, Rüstungssets in data/gear.ts, Seltenheiten in data/rarity.ts.
 import type { Coat, Glasses, Hat, Outfit } from './characterParts';
+import { fmtDec } from '../core/format';
 import type { Rarity } from './rarity';
 import type { RepairMaterial } from '../sim/intents';
 import { WEAPON_DMG, slotBudget, type SlotKey, type Tier } from './balanceConfig';
 
 /** Werte eines Stücks als Satz („+36 Leben · Rüstung 5 · +3 % Volltreffer“) */
 export const statText = (s: { hp?: number; armor?: number; crit?: number }): string =>
-  [s.hp ? `+${s.hp} Leben` : '', s.armor ? `Rüstung ${s.armor}` : '', s.crit ? `+${Math.round(s.crit * 100)} % Volltreffer` : ''].filter(Boolean).join(' · ');
+  [s.hp ? `+${s.hp} Leben` : '', s.armor ? `Rüstung ${fmtDec(s.armor)}` : '', s.crit ? `+${Math.round(s.crit * 100)} % Volltreffer` : ''].filter(Boolean).join(' · ');
 
 /** Plätze für einzeln gekaufte Ausrüstungsstücke (seit Spielstand 11) */
 export type GearSlot = 'hands' | 'legs' | 'feet' | 'offhand';
@@ -184,21 +185,21 @@ export const WEAPON_LINES: Record<'faust' | 'schwert' | 'effekt', WeaponLine> = 
     title: 'Klingen',
     icon: '🗡',
     names: WEAPONS.map((w) => w.n),
-    stat: (w) => `+${w.dmg} Schaden${w.glow ? ' · leuchtet' : ''}`,
+    stat: (w) => `${w.dmg ? `+${w.dmg} Schaden` : 'Grundschaden'}${w.glow ? ' · leuchtet' : ''}`,
     flavor: 'Grete schmiedet dir jede Klingenform – Säbel, Langklinge, Zweihänder oder Doppelklingen.',
   },
   faust: {
     title: 'Kampfhandschuhe',
     icon: '🥊',
     names: ['Lederwickel', 'Eisenknöchel', 'Stahlfäuste', 'Sturmfäuste', 'Gezeitenfäuste', 'Himmelsfäuste'],
-    stat: (w, t) => `+${w.dmg} Schlagkraft · +${t * 2} % Volltreffer${w.glow ? ' · leuchtet' : ''}`,
+    stat: (w, t) => `${w.dmg ? `+${w.dmg} Schlagkraft · +${t * 2} % Volltreffer` : 'Grundkraft'}${w.glow ? ' · leuchtet' : ''}`,
     flavor: 'Beschlagene Handschuhe: jeder Schlag sitzt härter, Volltreffer werden häufiger.',
   },
   effekt: {
     title: 'Faji-Foki',
     icon: '🔮',
     names: ['Holzamulett', 'Bernsteinfokus', 'Runenstein', 'Sturmkristall', 'Gezeitenperle', 'Himmelsauge'],
-    stat: (w, t) => `+${w.dmg} Faji-Kraft · +${t * 5} % Faji-Erholung${w.glow ? ' · leuchtet' : ''}`,
+    stat: (w, t) => `${w.dmg ? `+${w.dmg} Faji-Kraft · +${t * 5} % Faji-Erholung` : 'Grundkraft'}${w.glow ? ' · leuchtet' : ''}`,
     flavor: 'Ein Fokus bündelt dein Faji: stärkere Geschosse, schneller wieder bereit.',
   },
 };

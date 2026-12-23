@@ -1,0 +1,27 @@
+// Weiche Knochengewichte für neue Kleiderteile: Mittel der Gewichte des alten Stoffs im Umkreis eines Punkts (alle Lagen übereinander bekommen so dieselbe Bewegung),
+// ausgedrückt durch höchstens vier alte Punkte des Netzes – mehr trägt ein Flicken je Punkt nicht (`WearAdd.s/w`).
+import { clamp } from './chart.mjs'; import { HERO, loadFigure } from './figure.mjs';
+/** `p` = Flicken des Stücks (für nachträglich angelegte Punkte), `g` = Netz nach dem Flicken */
+export async function weigher(stem, sex, g, p) {
+  const P = (await loadFigure(`${HERO}wear/${stem}_${sex}.glb`)).parts[0], n0 = P.pos.length / 3, n = g.pos.length / 3, nb = P.jn.length, W = new Float32Array(n * nb), split = p.split;
+  if (split) throw new Error('Netz mit Zwischenpunkten: hier nicht vorgesehen'); for (let i = 0; i < n; i++) { const s = i < n0 ? i : p.v[i - n0]; for (let c = 0; c < 4; c++) W[i * nb + P.ji[s][c]] += P.jw[s][c]; }
+  for (const m of [p.move, p.hem]) if (m?.j) throw new Error('Netz mit neuen Gewichten: hier nicht vorgesehen');
+  const area = new Float32Array(n); for (let t = 0; t < g.idx.length; t += 3) { const [a, b, c] = [0, 1, 2].map((e) => g.idx[t + e] * 3), u = [0, 1, 2].map((e) => g.pos[b + e] - g.pos[a + e]), v = [0, 1, 2].map((e) => g.pos[c + e] - g.pos[a + e]), f = Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 6; for (const i of [a, b, c]) area[i / 3] += f; }
+  const bone = (name) => P.jn.map((b, k) => (name.test(b) ? k : -1)).filter((k) => k >= 0), at = (i, B) => B.reduce((s, b) => s + W[i * nb + b], 0);
+  /** Zielgewichte auf vier Knochen kürzen */
+  const cut4 = (t) => { const o = [...t.keys()].sort((a, b) => t[b] - t[a]), q = new Float64Array(nb); let s = 0; for (const k of o.slice(0, 4)) s += t[k]; for (const k of o.slice(0, 4)) q[k] = t[k] / (s || 1); return q; };
+  /** höchstens vier alte Punkte, deren Mischung `t` ergibt */
+  const fit = (t, cand) => { const S = [], w = []; const cur = new Float64Array(nb), sum = () => { cur.fill(0); S.forEach((i, k) => { for (let b = 0; b < nb; b++) cur[b] += w[k] * W[i * nb + b]; }); };
+    for (let q = 0; q < 4; q++) { let best = 1e9, bi = -1, bl = 0; for (const i of cand) { const o = i * nb; let dd = 0, rd = 0, rr = 0; for (let b = 0; b < nb; b++) { const d = W[o + b] - cur[b], r = t[b] - cur[b]; dd += d * d; rd += r * d; rr += r * r; } const l = q ? clamp(rd / (dd || 1)) : 1, e = q ? rr - 2 * l * rd + l * l * dd : (() => { let z = 0; for (let b = 0; b < nb; b++) z += (t[b] - W[o + b]) ** 2; return z; })(); if (e < best - 1e-12) { best = e; bi = i; bl = l; } }
+      if (bi < 0 || (q && bl < 1e-4)) break; const k = S.indexOf(bi); w.forEach((v, e) => { w[e] = v * (1 - bl); }); if (k >= 0) w[k] += bl; else { S.push(bi); w.push(bl); } sum();
+      // Anteile der gewählten Punkte paarweise nachstellen
+      for (let r = 0; r < 12; r++) for (let a = 0; a < S.length; a++) for (let c = a + 1; c < S.length; c++) { let dd = 0, rd = 0; for (let b = 0; b < nb; b++) { const d = W[S[a] * nb + b] - W[S[c] * nb + b]; dd += d * d; rd += (t[b] - cur[b]) * d; } const l = clamp(rd / (dd || 1), -w[a], w[c]); if (Math.abs(l) < 1e-6) continue; for (let b = 0; b < nb; b++) cur[b] += l * (W[S[a] * nb + b] - W[S[c] * nb + b]); w[a] += l; w[c] -= l; }
+      if (best < 1e-6) break; } let err = 0; for (let b = 0; b < nb; b++) err = Math.max(err, Math.abs(cur[b] - t[b])); return { s: S, w, err }; };
+  const stat = { n: 0, err: 0, max: 0 }, memo = new Map();
+  /** weiche Quelle: `use(i)` = welche alten Punkte zählen, `sigma` in m; `mixTo(q)` = Anteil der genauen Gewichte `near(q)` am Rand */
+  const soft = (use, sigma, near, share) => { const V = []; for (let i = 0; i < n; i++) if (area[i] > 0 && use(i)) V.push(i); const grid = new Map(), st = sigma * 3, key = (x, y, z) => `${Math.floor(x / st)},${Math.floor(y / st)},${Math.floor(z / st)}`; for (const i of V) { const k = key(g.pos[i * 3], g.pos[i * 3 + 1], g.pos[i * 3 + 2]); let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(i); }
+    const cand = V.filter((_, k) => V.length < 1400 || k % Math.ceil(V.length / 1400) === 0); for (let b = 0; b < nb; b++) { let m = 0, o = -1; for (const i of V) if (W[i * nb + b] > m) { m = W[i * nb + b]; o = i; } if (o >= 0 && !cand.includes(o)) cand.push(o); }
+    return (q, i, j) => { const h = `${q.map((v) => Math.round(v * 2e4)).join()}`; const sh = share ? clamp(share(q, i, j)) : 0, hk = `${h},${sh.toFixed(2)},${sigma}`; const m = memo.get(hk); if (m) return m; const t = new Float64Array(nb); let s = 0; for (let r = 1; r < 4 && s < 1e-9; r++) { const x = Math.floor(q[0] / st), y = Math.floor(q[1] / st), z = Math.floor(q[2] / st); for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) for (let c = -r; c <= r; c++) for (const i of grid.get(`${x + a},${y + b},${z + c}`) ?? []) { const d2 = (g.pos[i * 3] - q[0]) ** 2 + (g.pos[i * 3 + 1] - q[1]) ** 2 + (g.pos[i * 3 + 2] - q[2]) ** 2, w = area[i] * Math.exp((-0.5 * d2) / (sigma * sigma * r * r)); if (d2 > (3 * sigma * r) ** 2) continue; s += w; for (let e = 0; e < nb; e++) t[e] += w * W[i * nb + e]; } } if (!(s > 0)) return near(q); for (let e = 0; e < nb; e++) t[e] /= s;
+      if (sh > 0) { const o = near(q); if (o) for (let e = 0; e < nb; e++) t[e] = t[e] * (1 - sh) + sh * o.s.reduce((a, v, k) => a + o.w[k] * W[v * nb + e], 0); } const o = fit(cut4(t), cand); stat.n++; stat.err += o.err; stat.max = Math.max(stat.max, o.err); const res = { s: o.s, w: o.w }; memo.set(hk, res); return res; }; };
+  return { soft, bone, at, stat, W, nb, jn: P.jn };
+}

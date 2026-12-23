@@ -2,6 +2,7 @@
    Touch-Bedienung: virtueller Joystick, Kamerafläche, runde Metallknöpfe
    ========================================================================== */
 
+html.touch { --fs-min: 9px; }
 .touch { position: fixed; inset: 0; pointer-events: none !important; }
 .touch-zone { position: absolute; top: 0; bottom: 0; pointer-events: auto; touch-action: none; }
 .touch-move { left: 0; width: 50%; top: 120px; }
@@ -9,7 +10,7 @@
 .touch-stick {
   position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px;
   border: 2px solid rgba(232, 199, 119, 0.7); border-radius: 50%;
-  background: radial-gradient(circle, rgba(17, 21, 26, 0.35), rgba(17, 21, 26, 0.1));
+  background: radial-gradient(circle, rgba(25, 19, 14, 0.35), rgba(25, 19, 14, 0.1));
   box-shadow: inset 0 0 0 6px rgba(0, 0, 0, 0.25), 0 0 14px rgba(0, 0, 0, 0.4);
   pointer-events: none;
 }
@@ -30,25 +31,30 @@
 .touch-btn span {
   display: grid; place-items: center; width: 100%; height: 100%; padding: 2px;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 28%, #232a33, #0b0e12 75%);
+  background: radial-gradient(circle at 50% 28%, #302419, #0d0b09 75%);
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.7);
   font: 800 0.82rem/1.05 var(--font-text); letter-spacing: 0.02em; white-space: pre-line; overflow: hidden; color: var(--ink);
 }
-.touch-btn[data-action^='skill'] span { font-size: 0.62rem; }
-/* Kampfkünste (4.6A): Symbol groß, Kurzname klein darunter */
+.touch-btn[data-action^='skill'] span { font-size: 0.62rem; } .touch-btn[data-action='formPage'] span { font-size: 0.7rem; white-space: nowrap; } @media (max-height: 480px) { .touch-btn[data-action='formPage'] span { font-size: 0.6rem; letter-spacing: -0.02em; } }
+/* 6.0: Sinnbild in der Fläche, der Name als kleine Banderole – bei großen Knöpfen unter dem Bild, bei kleinen auf dem unteren Rand */
+.touch-btn.has-art span { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.12rem; }
+.touch-btn .nt-g { display: block; width: 58%; height: 58%; color: color-mix(in srgb, var(--rim) 30%, #fff3d6); filter: drop-shadow(0 1px 1px #000); }
+.touch-btn.big .nt-g { width: 46%; height: 46%; }
+.touch-btn .tb-cap { font: 700 0.7rem/1 var(--font-text); letter-spacing: 0.01em; color: #fff0cc; text-shadow: 0 1px 2px #000, 0 0 4px #000; white-space: nowrap; }
+@media (max-height: 480px) { .touch-btn:not(.big) > .tb-cap.tb-cap { padding: 0.08rem 0.24rem 0.12rem; font-size: 0.5625rem; letter-spacing: -0.015em; } } /* Handy quer: lange Namen („Sturmschritt“) stoßen nicht an den Nachbarknopf */
+.touch-btn:not(.big) > .tb-cap { position: absolute; left: 50%; bottom: -0.3rem; z-index: 1; max-width: 4.4rem; padding: 0.1rem 0.36rem 0.14rem; overflow: hidden; text-overflow: ellipsis; translate: -50% 0; border-radius: 0.5rem; background: rgba(13, 11, 9, 0.88); box-shadow: 0 0 0 1px color-mix(in srgb, var(--rim) 55%, transparent); font-size: 0.6rem; pointer-events: none; }
+/* Kampfkünste (4.6A): Symbol groß, Kurzname auf dem Rand */
 .touch-btn[data-action^='art'] span { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; letter-spacing: 0; }
-.touch-btn .art-ic { font: 700 1.35rem/1 var(--font-text); text-shadow: 0 0 8px var(--c, #fff); }
-.touch-btn .art-nm { font: 800 0.5rem/1 var(--font-text); text-transform: uppercase; color: var(--gold-100); }
-.touch-btn[data-action='repair'] span { font-size: 0.7rem; }
+.touch-btn .art-ic { display: grid; place-items: center; width: 100%; height: 100%; font: 700 1.35rem/1 var(--font-text); } .touch-btn .art-ic .nt-g { color: #fff; filter: drop-shadow(0 0 5px var(--c, #fff)); }
 .touch-btn.on { transform: scale(0.93); }
-.touch-btn.on span { background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--gold-500) 55%, #1a1f26), #1a1f26 75%); color: #fff; }
+.touch-btn.on span { background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--gold-500) 55%, #241b13), #241b13 75%); color: #fff; }
 .c-seal { --rim: #b8503a; }
 .c-teal { --rim: var(--verdigris); }
 .c-gilt { --rim: var(--gold-300); }
 .c-ok { --rim: #7aa35e; }
 /* Fähigkeit lädt: dunkler Kreisausschnitt; bereit: Farbe leuchtet */
-.touch-btn.cd span { background: conic-gradient(rgba(0, 0, 0, 0.62) calc((1 - var(--p, 1)) * 360deg), #11151a 0); }
-.touch-btn.rdy span { background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--c, #b98cff) 60%, #232a33), color-mix(in srgb, var(--c, #b98cff) 25%, #0b0e12) 80%); }
+.touch-btn.cd span { background: conic-gradient(rgba(0, 0, 0, 0.62) calc((1 - var(--p, 1)) * 360deg), #17120e 0); }
+.touch-btn.rdy span { background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--c, #b98cff) 60%, #302419), color-mix(in srgb, var(--c, #b98cff) 25%, #0d0b09) 80%); }
 .touch-btn.dim { opacity: 0.4; filter: grayscale(0.8); }
 /* Gegner im Fächer: Feuerknopf glüht */
 .touch-btn.aim { box-shadow: 0 0 0 3px var(--gold-100), 0 0 18px 4px rgba(232, 199, 119, 0.6); animation: aimgilt 0.8s ease-in-out infinite; }

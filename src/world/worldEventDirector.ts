@@ -10,7 +10,7 @@
 // Zone fährt (Blockade, Weltboss) oder zuerst schießt.
 import {
   CONVOY, DIRECTOR, FLOTSAM, FLOTSAM_GOODS, WEATHER_CELL_DEFS, WEATHER_CELLS, WORLD_BOSSES, WORLD_BOSS_IDS, WORLD_EVENT_DEFS, WORLD_EVENT_KINDS,
-  BLOCKADE_RIVAL, HUNT, RESCUE, SMUGGLER, SUPPLY, type BeaconKind, type CrateKind, type WeatherCellKind, type WorldBossId, type WorldEventKind,
+  AFTERMATH, BLOCKADE_RIVAL, GHOST, HUNT, JAEGER, RESCUE, SMUGGLER, STORM_RESCUE, SUPPLY, WRECK, type BeaconKind, type CrateKind, type WeatherCellKind, type WorldBossId, type WorldEventKind,
 } from '../data/seaEvents';
 import { DANGER, clampTier, dangerOfDistance, dangerOfLevel, type DangerTier } from '../data/balanceConfig';
 import { GOOD_BY_ID, GOOD_IDS, type GoodId } from '../data/economy';
@@ -18,6 +18,7 @@ import { FACTION_IDS, type FactionId } from '../data/factions';
 import { PLAYABLE_RADIUS } from '../data/world';
 import { ringAtDistance, RINGS } from '../data/worldRings';
 import { ISLAND_REACH } from '../data/regions';
+import { seaCellK, seaEventK } from '../data/seaRegions';
 import { routeAround } from './oceanCurrents';
 import { TradeConvoySystem, advanceOnRoute, newShipRec, routeLength, updateLeg, type ConvoyNotice, type ConvoySite, type ConvoyState, type SeaShipRec, type SeaShipRole } from './tradeConvoys';
 import { stepCells, strongestCell, type CellSample, type WeatherCell } from './weatherCells';
@@ -27,9 +28,9 @@ import { stepCells, strongestCell, type CellSample, type WeatherCell } from './w
 export type EventPhase = 'aktiv' | 'gefecht' | 'beendet';
 /**
  * Ausgang: besiegt/aufgebracht, Zeit abgelaufen, entkommen (Galeone am Ziel), alle Kisten bzw. die Schatztruhe geborgen; seit 4.5C dazu gerettet
- * (Schiffbrüchige) und angekommen (Kriegs-Nachschub an der Front)
+ * (Schiffbrüchige) und angekommen (Kriegs-Nachschub an der Front); seit 6.0 verloren (der Havarist ist gesunken)
  */
-export type EventOutcome = 'gesiegt' | 'abgelaufen' | 'entkommen' | 'geborgen' | 'gerettet' | 'angekommen';
+export type EventOutcome = 'gesiegt' | 'abgelaufen' | 'entkommen' | 'geborgen' | 'gerettet' | 'angekommen' | 'verloren';
 
 /** Antworten auf Schiffbrüchige (4.5C): als Crew anheuern, zum nächsten Hafen eskortieren, Wrack-Koordinaten bergen */
 export type RescueChoice = 'crew' | 'eskorte' | 'wrack';
@@ -134,6 +135,14 @@ export interface WorldEvent {
   tripT?: number;
   /** Kriegs-Nachschub: die Gegenseite hat Kaperschiffe geschickt (einmal je Fahrt, sobald ein Spieler den Transport begleitet) */
   raided?: boolean;
+  // ----- Update 6.0 -----
+  /** Schatzwrack und Havarist: Fortschritt der Bergung bzw. Hilfe 0 … 1; Wrack: die Truhe ist geholt (das Wrack bleibt liegen, bis niemand mehr nah ist) */
+  work?: number;
+  claimed?: boolean;
+  /** Blockade: ein Spieler hat sie durchbrochen (Lohn nur einmal) */
+  ran?: boolean;
+  /** Treibgut oder Floß aus einer Seeschlacht (zählt nicht gegen die Plätze des Planers) */
+  battle?: boolean;
 }
 
 export interface WorldEventState {
@@ -192,6 +201,8 @@ export interface DirectorWorld {
   sites: readonly ConvoySite[];
   /** Laufende Belagerungen für den Kriegs-Nachschub (4.5C); fehlt der Krieg, gibt es keinen Nachschub */
   fronts?: () => readonly SupplyFront[];
+  /** Update 6.0: ist gerade eine Leucht-Nacht (nur dann erscheint das Geisterschiff)? */
+  glowNight?: () => boolean;
 }
 
 export interface Interest { x: number; z: number }
@@ -200,7 +211,9 @@ export type DirectorNotice =
   | ConvoyNotice
   | { type: 'eventStart'; event: WorldEvent }
   | { type: 'eventEnd'; event: WorldEvent }
-  | { type: 'supplyRaid'; event: WorldEvent };
+  | { type: 'supplyRaid'; event: WorldEvent }
+  /** Update 6.0: die Truhe eines Schatzwracks ist geborgen (Lohn; das Wrack selbst bleibt noch liegen) */
+  | { type: 'salvaged'; event: WorldEvent };
 
 // ---------- Hilfen ----------
 
@@ -345,6 +358,44 @@ export class WorldEventDirector {
           }
           break;
         }
+        // ---- Update 6.0 ----
+        case 'schatzwrack': {
+          // ein Riff verschwindet nicht vor den Augen: solange jemand in der Nähe ist, bleibt das Wrack liegen
+          if (this.interestNear(ev.x, ev.z, WRECK.keepNear)) continue;
+          if (ev.claimed) { this.end(ev, 'geborgen', true); continue; }
+          break;
+        }
+        case 'geisterschiff': {
+          const g = ev.ships[0];
+          if (!g || g.down) { this.end(ev, 'gesiegt', !!g && (g.byPlayer || g.boarded)); continue; }
+          // im Morgengrauen löst es sich auf (mitten im Gefecht nicht)
+          if (!this.world.glowNight?.() && ev.phase !== 'gefecht') { this.end(ev, 'abgelaufen', false); continue; }
+          if (!ev.live) this.moveAlong(ev, GHOST.speed * dt);
+          else { ev.x = g.x; ev.z = g.z; ev.heading = g.heading; updateLeg(ev as { route: number[]; leg: number; x: number; z: number }); }
+          if (ev.leg! >= ev.route!.length / 2 - (ev.live ? 1 : 0)) { ev.route = this.drift(ev.x, ev.z, ev.heading ?? 0); ev.leg = 1; }
+          break;
+        }
+        case 'sturmbergung': {
+          const h = ev.ships[0];
+          if (h && ev.live) { ev.x = h.x; ev.z = h.z; }
+          if (!h || h.down) { const mine = !!h && (h.byPlayer || h.boarded); this.end(ev, mine ? 'gesiegt' : 'verloren', mine); continue; }
+          if (s.t >= ev.expiresAt && ev.phase !== 'gefecht') {
+            this.end(ev, 'verloren', false);
+            // was von ihm bleibt, treibt dort: Ladung und vielleicht ein Floß
+            if (this.interestNear(ev.x, ev.z, DIRECTOR.beaconRange)) this.aftermath(ev.x, ev.z, ev.power);
+            continue;
+          }
+          break;
+        }
+        case 'piratenjaeger': {
+          const lead = ev.ships.find((x) => !x.down);
+          if (!lead) { this.end(ev, 'gesiegt', ev.ships.some((x) => x.byPlayer || x.boarded)); continue; }
+          if (!ev.live) this.moveAlong(ev, JAEGER.speed * dt);
+          else { ev.x = lead.x; ev.z = lead.z; ev.heading = lead.heading; updateLeg(ev as { route: number[]; leg: number; x: number; z: number }); }
+          const r = ev.route!;
+          if (Math.hypot(r[r.length - 2] - ev.x, r[r.length - 1] - ev.z) < 160 && ev.phase !== 'gefecht') { this.end(ev, 'entkommen', false); continue; }
+          break;
+        }
       }
       if (s.t >= ev.expiresAt && ev.phase !== 'gefecht') this.end(ev, 'abgelaufen', false);
     }
@@ -399,6 +450,37 @@ export class WorldEventDirector {
     ev.leg = 1;
   }
 
+  /** Update 6.0: ziellose Fahrt des Geisterschiffs: ein Bogen von rund 1,2 km durch freies Wasser */
+  private drift(x: number, z: number, heading: number): number[] {
+    const out = [x, z];
+    let a = heading, px = x, pz = z;
+    const turn = (this.rnd() - 0.5) * 0.7;
+    for (let k = 0; k < 6; k++) {
+      let ok = false;
+      for (let t = 0; t < 8 && !ok; t++) {
+        const b = a + turn * 0.6 + (t % 2 ? -1 : 1) * Math.ceil(t / 2) * 0.5;
+        const nx = px + Math.sin(b) * 200, nz = pz + Math.cos(b) * 200;
+        if (!this.freeWater(nx, nz, 120)) continue;
+        a = b; px = nx; pz = nz; ok = true;
+      }
+      if (!ok) break;
+      out.push(px, pz);
+    }
+    if (out.length < 4) out.push(x + Math.sin(heading) * 60, z + Math.cos(heading) * 60);
+    return out;
+  }
+
+  /** Update 6.0: Gewitterzelle, in der noch lange genug ein Havarist treiben kann (nicht die eines Weltbosses) */
+  private stormCell(interest: readonly Interest[]): WeatherCell | null {
+    let best: WeatherCell | null = null, bd = Infinity;
+    for (const c of this.state.cells) {
+      if (c.kind !== 'gewitter' || c.bossEventId || c.life - c.age < 420) continue;
+      const d = interest.length ? Math.min(...interest.map((q) => Math.hypot(q.x - c.x, q.z - c.z))) : 0;
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best;
+  }
+
   /** Weg um Inseln (Wegpunkte etwa alle 240 m) */
   private path(ax: number, az: number, bx: number, bz: number): number[] {
     const obs = this.world.islands.map((i) => ({ x: i.x, z: i.z, c: i.r * ISLAND_REACH + 90 }));
@@ -410,7 +492,8 @@ export class WorldEventDirector {
 
   private activeCount(kind?: WorldEventKind): number {
     let n = 0;
-    for (const e of this.state.events) if (e.phase !== 'beendet' && (!kind || e.kind === kind)) n++;
+    // Trümmerfelder und Flöße einer Seeschlacht (6.0) nehmen dem Planer keinen Platz weg
+    for (const e of this.state.events) if (e.phase !== 'beendet' && !e.battle && (!kind || e.kind === kind)) n++;
     return n;
   }
 
@@ -438,17 +521,26 @@ export class WorldEventDirector {
   private spawnEvents(interest: readonly Interest[]): void {
     const s = this.state;
     const active = this.activeCount();
-    if (active >= DIRECTOR.maxActive || s.t < s.nextSpawnAt) return;
+    if (s.t < s.nextSpawnAt) return;
+    // 6.0: jede Leucht-Nacht hat ihr Geisterschiff – es kommt zuerst, nah am Kapitän, und nimmt keinem anderen Ereignis den Platz weg
+    const ghost = !!this.world.glowNight?.() && !this.activeCount('geisterschiff') && !this.cooling('geisterschiff');
+    if (active >= DIRECTOR.maxActive && !ghost) return;
+    // 6.0: das Meer, in dem der Kapitän fährt, bestimmt mit, was ihm begegnet (Handelsstraße: Galeonen, Friedhof der Kronen: Wracks und Schätze …)
+    const at = interest[0], seaK = (k: WorldEventKind) => (at ? seaEventK(k, at.x, at.z) : 1);
     const kinds: { kind: WorldEventKind; w: number }[] = [];
     for (const k of WORLD_EVENT_KINDS) {
       const def = WORLD_EVENT_DEFS[k];
-      if (k === 'weltboss') { if (this.activeCount(k) < def.max && this.bossAvailable().length) kinds.push({ kind: k, w: def.weight }); continue; }
+      if (k === 'weltboss') { if (this.activeCount(k) < def.max && this.bossAvailable().length) kinds.push({ kind: k, w: def.weight * seaK(k) }); continue; }
       if (this.activeCount(k) + this.cooling(k) >= def.max) continue;
       // Kriegs-Nachschub nur, solange irgendwo eine Belagerung läuft
       if (k === 'nachschub' && !(this.world.fronts?.().length)) continue;
-      kinds.push({ kind: k, w: def.weight });
+      // 6.0: das Geisterschiff nur in Leucht-Nächten, ein Havarist nur, wo ein Gewitter steht
+      if (k === 'geisterschiff' && !this.world.glowNight?.()) continue;
+      if (k === 'sturmbergung' && !this.stormCell(interest)) continue;
+      kinds.push({ kind: k, w: def.weight * seaK(k) });
     }
-    let made: WorldEvent | null = null;
+    let made: WorldEvent | null = ghost ? this.create('geisterschiff', interest) : null;
+    if (ghost && !made && active >= DIRECTOR.maxActive) { s.nextSpawnAt = s.t + 5; return; }
     while (kinds.length && !made) {
       const total = kinds.reduce((a, b) => a + b.w, 0);
       let x = this.rnd() * total, pick = 0;
@@ -499,6 +591,49 @@ export class WorldEventDirector {
         ev.offers = this.makeOffers(id, ev.dangerTier);
         return ev;
       }
+      // ---- Update 6.0 ----
+      case 'schatzwrack': {
+        const p = this.placeOpenWater(def.rings, interest, DIRECTOR.islandClear + 70);
+        if (!p) return null;
+        const ev = base(p.x, p.z, this.levelAt(p.x, p.z), null);
+        ev.heading = this.rnd() * Math.PI * 2;
+        ev.work = 0; ev.claimed = false;
+        ev.crates = this.makeCrates(id, p.x, p.z, WRECK.crates);
+        // die Kisten treiben rings um das Riff, nicht darin
+        for (const c of ev.crates) { const dx = c.x - p.x, dz = c.z - p.z, d = Math.hypot(dx, dz) || 1, r = Math.max(WRECK.reefR + 14, d); c.x = p.x + (dx / d) * r; c.z = p.z + (dz / d) * r; }
+        return ev;
+      }
+      case 'geisterschiff': {
+        const p = this.placeOpenWater(def.rings, interest, DIRECTOR.islandClear + 90, true);
+        if (!p) return null;
+        const ev = base(p.x, p.z, this.levelAt(p.x, p.z) + GHOST.levelPlus, null);
+        const hd = this.rnd() * Math.PI * 2;
+        ev.route = this.drift(p.x, p.z, hd); ev.leg = 1;
+        ev.heading = Math.atan2(ev.route[2] - p.x, ev.route[3] - p.z);
+        ev.ships.push(newShipRec(`${id}-g`, 'geist', GHOST.classTier[ev.dangerTier - 1], p.x, p.z, ev.heading, 0));
+        return ev;
+      }
+      case 'sturmbergung': {
+        const c = this.stormCell(interest);
+        if (!c) return null;
+        for (let t = 0; t < 24; t++) {
+          const a = this.rnd() * Math.PI * 2, d = Math.sqrt(this.rnd()) * c.r * 0.6;
+          const x = c.x + Math.sin(a) * d, z = c.z + Math.cos(a) * d;
+          if (!this.freeWater(x, z, DIRECTOR.islandClear) || !this.spacingOk(x, z) || !interest.every((q) => Math.hypot(q.x - x, q.z - z) >= DIRECTOR.spawnMin)) continue;
+          const powers = FACTION_IDS.filter((p) => p !== 'kurogane' && p !== 'marine');
+          const ev = base(x, z, this.levelAt(x, z), powers[Math.floor(this.rnd() * powers.length) % powers.length]);
+          ev.heading = this.rnd() * Math.PI * 2;
+          ev.work = 0;
+          const sh = newShipRec(`${id}-h`, 'havarist', STORM_RESCUE.classTier[ev.dangerTier - 1], x, z, ev.heading, 0);
+          sh.hull = STORM_RESCUE.hull; sh.sail = STORM_RESCUE.sail;
+          ev.ships.push(sh);
+          // das Gewitter wandert nicht unter ihm weg: er treibt mit seiner Zelle, solange er auf Hilfe wartet
+          c.life = Math.max(c.life, c.age + (ev.expiresAt - s.t) + 60);
+          return ev;
+        }
+        return null;
+      }
+      case 'piratenjaeger': return this.createHunters(id, interest);
       case 'schatzjagd': return this.createHunt(id, null, interest, false, life);
       case 'nachschub': return this.createSupply(id, interest, life);
       case 'treibgut': {
@@ -641,14 +776,14 @@ export class WorldEventDirector {
    * Ort auf offener See: in einem der Ringe, frei, mit Mindestabstand zu Ereignissen und Spielern. Ein Teil (`DIRECTOR.nearShare`) entsteht in
    * Sichtweite eines Spielers, der Rest im Ring mit den wenigsten Ereignissen (gleichmäßige Verteilung über die Welt).
    */
-  private placeOpenWater(rings: readonly number[], interest: readonly Interest[], clear: number): { x: number; z: number } | null {
-    const near = interest.length > 0 && this.rnd() < DIRECTOR.nearShare;
+  private placeOpenWater(rings: readonly number[], interest: readonly Interest[], clear: number, always = false): { x: number; z: number } | null {
+    const near = interest.length > 0 && (this.rnd() < DIRECTOR.nearShare || always);
     const target = this.pickRing(rings);
     for (let tries = 0; tries < 80; tries++) {
       let x: number, z: number;
-      if (near && tries < 36) {
+      if (near && tries < (always ? 76 : 36)) {
         const q = interest[Math.floor(this.rnd() * interest.length) % interest.length];
-        const a = this.rnd() * Math.PI * 2, d = DIRECTOR.spawnMin + this.rnd() * (DIRECTOR.spawnMax - DIRECTOR.spawnMin);
+        const a = this.rnd() * Math.PI * 2, d = DIRECTOR.spawnMin + this.rnd() * (DIRECTOR.spawnMax - DIRECTOR.spawnMin) * (always && tries < 40 ? 0.45 : 1);
         x = q.x + Math.sin(a) * d; z = q.z + Math.cos(a) * d;
       } else {
         const ring = RINGS[(tries < 64 ? target : rings[Math.floor(this.rnd() * rings.length) % rings.length] ?? 1) - 1];
@@ -756,6 +891,73 @@ export class WorldEventDirector {
     return null;
   }
 
+  /**
+   * Update 6.0: Piratenjäger auf Streife zwischen zwei Häfen (dieselben Wege wie die Handelskonvois). Meist die Marine, sonst die Macht des Abfahrtshafens;
+   * die Kurogane jagen keine Piraten. Zwei Drittel der Streifen fahren dort, wo ein Spieler sie sehen kann.
+   */
+  private createHunters(id: string, interest: readonly Interest[]): WorldEvent | null {
+    const S = this.world.sites, near = interest.length > 0 && this.rnd() < 0.66;
+    for (let t = 0; t < 60; t++) {
+      const A = S[Math.floor(this.rnd() * S.length) % Math.max(1, S.length)], B = S[Math.floor(this.rnd() * S.length) % Math.max(1, S.length)];
+      if (!A || !B || A === B) continue;
+      const d = Math.hypot(A.x - B.x, A.z - B.z);
+      if (d < JAEGER.minTrip || d > JAEGER.maxTrip) continue;
+      const mx = (A.x + B.x) / 2, mz = (A.z + B.z) / 2;
+      if (near && t < 40 && !interest.some((q) => Math.hypot(q.x - mx, q.z - mz) < 3600)) continue;
+      const route = this.convoys.planRoute(A, B);
+      if (route.length < 4) continue;
+      const x = route[0], z = route[1];
+      if (!this.spacingOk(x, z) || !interest.every((q) => Math.hypot(q.x - x, q.z - z) >= DIRECTOR.spawnMin)) continue;
+      const own = A.factionId && A.factionId !== 'kurogane' ? A.factionId : 'marine';
+      const power: FactionId = this.rnd() < 0.55 ? 'marine' : own;
+      const ev = this.baseEvent(id, 'piratenjaeger', x, z, this.levelAt(x, z) + 1, power, 0);
+      ev.route = route; ev.leg = 1; ev.heading = Math.atan2(route[2] - x, route[3] - z);
+      ev.fromName = A.name; ev.destName = B.name;
+      ev.expiresAt = this.state.t + routeLength(route) / JAEGER.speed + 420;
+      const n = JAEGER.ships[ev.dangerTier - 1], cls = JAEGER.classTier[ev.dangerTier - 1];
+      for (let k = 0; k < n; k++) ev.ships.push(newShipRec(`${id}-j${k}`, 'jaeger', k === 0 ? cls : Math.max(1, cls - 1), x, z, ev.heading, k));
+      return ev;
+    }
+    return null;
+  }
+
+  /**
+   * Update 6.0: was nach einer Seeschlacht zwischen Mächten bleibt. Wo ein Schiff untergeht, treiben Kisten, und manchmal klammern sich Überlebende
+   * daneben an ein Floß (sie gehören zu `power`: ihre Rettung bringt dort Ansehen). Zählt nicht gegen die Plätze des Planers; nie mehr als
+   * `maxFields` Felder und `maxRafts` Flöße zugleich, nie zwei an derselben Stelle.
+   */
+  aftermath(x: number, z: number, power: FactionId | null): WorldEvent | null {
+    const s = this.state, A = AFTERMATH;
+    const mine = s.events.filter((e) => e.battle && e.phase !== 'beendet');
+    if (mine.filter((e) => e.kind === 'treibgut').length >= A.maxFields || mine.some((e) => e.kind === 'treibgut' && Math.hypot(e.x - x, e.z - z) < A.spacing)) return null;
+    if (!this.freeWater(x, z, 30)) return null;
+    const put = (kind: WorldEventKind, px: number, pz: number): WorldEvent => {
+      const ev = this.baseEvent(`ev${++s.seq}`, kind, px, pz, this.levelAt(px, pz), kind === 'schiffbruch' ? power : null, A.life);
+      ev.battle = true;
+      return ev;
+    };
+    const field = put('treibgut', x, z);
+    field.name = 'Trümmer der Schlacht';
+    field.crates = this.makeCrates(field.id, x, z, A.crates).map((c) => (c.kind === 'karte' ? { ...c, kind: 'planken' as CrateKind, islandId: null, units: 2 } : c));
+    // dichter beieinander als ein altes Treibgut-Feld
+    for (const c of field.crates) { c.x = x + (c.x - x) * 0.55; c.z = z + (c.z - z) * 0.55; }
+    s.events.push(field);
+    s.stats.spawned++;
+    this.notices.push({ type: 'eventStart', event: field });
+    if (mine.filter((e) => e.kind === 'schiffbruch').length < A.maxRafts && this.rnd() < A.survivors) {
+      const a = this.rnd() * Math.PI * 2, rx = x + Math.sin(a) * A.raftOff, rz = z + Math.cos(a) * A.raftOff;
+      if (this.freeWater(rx, rz, 30)) {
+        const raft = put('schiffbruch', rx, rz);
+        raft.survivors = RESCUE.survivors[0] + Math.floor(this.rnd() * (RESCUE.survivors[1] - RESCUE.survivors[0] + 1));
+        raft.heading = this.rnd() * Math.PI * 2;
+        s.events.push(raft);
+        s.stats.spawned++;
+        this.notices.push({ type: 'eventStart', event: raft });
+      }
+    }
+    return field;
+  }
+
   /** Kaperschiffe der Gegenseite gegen einen begleiteten Nachschub-Transport: sie kommen quer zur Fahrt aus 420 m und jagen den Transporter */
   private raidSupply(ev: WorldEvent): void {
     ev.raided = true;
@@ -843,7 +1045,7 @@ export class WorldEventDirector {
       if (n) {
         this.notices.push(n);
         if (n.type === 'convoyArrived') { c.endedAt = s.t; s.stats.convoysArrived++; }
-        else if (n.type === 'convoyPlundered') { c.endedAt = s.t; if (n.byPlayer) s.stats.convoysPlundered++; else s.stats.convoysLost++; }
+        else if (n.type === 'convoyPlundered' && n.last) { c.endedAt = s.t; if (n.byPlayer) s.stats.convoysPlundered++; else s.stats.convoysLost++; }
       }
     }
     let running = 0;
@@ -872,10 +1074,11 @@ export class WorldEventDirector {
     if (free >= WEATHER_CELLS.count || s.t < s.nextCellAt) return;
     s.nextCellAt = s.t + (free + 1 < WEATHER_CELLS.count ? 3 : WEATHER_CELLS.spawnGap * (0.7 + 0.6 * this.rnd()));
     const kinds = Object.values(WEATHER_CELL_DEFS);
-    const total = kinds.reduce((a, b) => a + b.weight, 0);
+    const at = interest[0], w = (d: { kind: WeatherCellKind; weight: number }) => d.weight * (at ? seaCellK(d.kind, at.x, at.z) : 1);
+    const total = kinds.reduce((a, b) => a + w(b), 0);
     let x = this.rnd() * total;
     let kind: WeatherCellKind = 'gewitter';
-    for (const d of kinds) { x -= d.weight; if (x <= 0) { kind = d.kind; break; } }
+    for (const d of kinds) { x -= w(d); if (x <= 0) { kind = d.kind; break; } }
     const def = WEATHER_CELL_DEFS[kind];
     for (let tries = 0; tries < 20; tries++) {
       let px: number, pz: number;
@@ -934,7 +1137,8 @@ export class WorldEventDirector {
     const c = ev?.crates?.find((k) => k.id === crateId);
     if (!ev || !c || c.taken || ev.phase === 'beendet') return null;
     c.taken = true;
-    if (ev.crates!.every((k) => k.taken)) this.end(ev, 'geborgen', true);
+    // die Kisten rund um ein Schatzwrack (6.0) sind nur Zugabe: es endet erst mit seiner Truhe
+    if (ev.kind === 'treibgut' && ev.crates!.every((k) => k.taken)) this.end(ev, 'geborgen', true);
     return c;
   }
 
@@ -1074,13 +1278,46 @@ export class WorldEventDirector {
     return ev;
   }
 
+  /**
+   * Update 6.0: das Schiff des Spielers liegt längsseits und arbeitet (`dt` s): am Schatzwrack holt das Beiboot die Truhe, beim Havaristen helfen die
+   * Pumpen. Liefert den Fortschritt 0 … 1; bei 1 ist die Truhe geborgen (`salvaged`) bzw. das Schiff gerettet (`eventEnd` mit „gerettet“).
+   */
+  workOn(evId: string, dt: number): number {
+    const ev = this.eventById(evId);
+    if (!ev || ev.phase === 'beendet') return 0;
+    if (ev.kind === 'schatzwrack') {
+      if (ev.claimed) return 1;
+      ev.work = Math.min(1, (ev.work ?? 0) + dt / WRECK.time);
+      this.engage(evId, 20);
+      if (ev.work >= 1) { ev.claimed = true; this.notices.push({ type: 'salvaged', event: ev }); }
+      return ev.work;
+    }
+    if (ev.kind === 'sturmbergung') {
+      // wer ihn beschossen hat, dem reicht niemand eine Leine
+      if (ev.ships.some((x) => x.byPlayer)) return 0;
+      ev.work = Math.min(1, (ev.work ?? 0) + dt / STORM_RESCUE.time);
+      this.engage(evId, 20);
+      if (ev.work >= 1) this.end(ev, 'gerettet', true);
+      return ev.work;
+    }
+    return 0;
+  }
+
+  /** Update 6.0: das Schiff des Spielers macht trotz laufender Blockade in diesem Hafen fest: liefert sie beim ersten Mal (Lohn für den Durchbruch) */
+  runBlockade(islandId: string): WorldEvent | null {
+    const ev = this.blockadeOf(islandId);
+    if (!ev || ev.ran) return null;
+    ev.ran = true;
+    return ev;
+  }
+
   /** Der ganze Zustand als JSON-Kopie (Spielstand, Mehrspieler-Abgleich) */
   snapshot(): WorldEventState { return JSON.parse(JSON.stringify(this.state)) as WorldEventState; }
 }
 
 // ---------- Säubern (Laden, Import) ----------
 
-const ROLES: readonly SeaShipRole[] = ['frachter', 'eskorte', 'korsar', 'galeone', 'wache', 'boss', 'schmuggler'];
+const ROLES: readonly SeaShipRole[] = ['frachter', 'eskorte', 'korsar', 'galeone', 'wache', 'boss', 'schmuggler', 'geist', 'havarist', 'jaeger'];
 const isFaction = (v: unknown): v is FactionId => typeof v === 'string' && (FACTION_IDS as readonly string[]).includes(v);
 const numArr = (v: unknown, max = 4000): number[] => (Array.isArray(v) ? v.slice(0, max).map((x) => num(x, 0)) : []);
 
@@ -1102,7 +1339,7 @@ export function cleanWorldEvents(raw: unknown): WorldEventState | null {
   if (o.cooldowns && typeof o.cooldowns === 'object') for (const [k, v] of Object.entries(o.cooldowns)) s.cooldowns[str(k)] = (Array.isArray(v) ? v : [v]).slice(0, 8).map((x) => num(x, 0));
   if (o.bossKills && typeof o.bossKills === 'object') for (const [k, v] of Object.entries(o.bossKills)) if ((WORLD_BOSS_IDS as readonly string[]).includes(k)) s.bossKills[k] = Math.round(num(v, 0, 0, 1e6));
   if (o.stats && typeof o.stats === 'object') for (const k of Object.keys(s.stats) as (keyof WorldEventState['stats'])[]) s.stats[k] = Math.round(num(o.stats[k], 0, 0, 1e9));
-  if (Array.isArray(o.events)) for (const e of o.events.slice(0, 16)) {
+  if (Array.isArray(o.events)) for (const e of o.events.slice(0, 24)) {
     if (!e || typeof e !== 'object' || !(WORLD_EVENT_KINDS as readonly string[]).includes(e.kind)) continue;
     const kind = e.kind as WorldEventKind;
     const ev: WorldEvent = {
@@ -1142,6 +1379,13 @@ export function cleanWorldEvents(raw: unknown): WorldEventState | null {
     if (typeof e.escortT === 'number') ev.escortT = num(e.escortT, 0, 0, 1e6);
     if (typeof e.tripT === 'number') ev.tripT = num(e.tripT, 0, 0, 1e6);
     if (e.raided === true) ev.raided = true;
+    // Update 6.0
+    if (typeof e.work === 'number') ev.work = num(e.work, 0, 0, 1);
+    if (typeof e.claimed === 'boolean') ev.claimed = e.claimed;
+    if (e.ran === true) ev.ran = true;
+    if (e.battle === true) ev.battle = true;
+    if ((kind === 'geisterschiff' || kind === 'piratenjaeger') && (!ev.route || ev.route.length < 4 || !ev.ships.length)) continue;
+    if (kind === 'sturmbergung' && !ev.ships.length) continue;
     // unvollständige Einträge verwerfen (Route fehlt, Boss ohne Schiff, Suche ohne Insel, Nachschub ohne Transporter)
     if ((kind === 'schatzgaleone' || kind === 'weltboss' || kind === 'nachschub') && (!ev.route || ev.route.length < 4)) continue;
     if (kind === 'nachschub' && (!ev.siegeId || !ev.ships.some((x) => x.role === 'frachter'))) continue;
@@ -1162,7 +1406,7 @@ export function cleanWorldEvents(raw: unknown): WorldEventState | null {
       status: (['unterwegs', 'bedroht', 'angekommen', 'gepluendert', 'verloren'] as const).includes(c.status) ? c.status : 'unterwegs',
       threatAt: num(c.threatAt, -1, -1, 1), threatDone: c.threatDone !== false, ships,
       corsairs: Array.isArray(c.corsairs) ? c.corsairs.slice(0, 4).map(cleanShip).filter((x: SeaShipRec | null): x is SeaShipRec => !!x) : [],
-      live: false, playerHitConvoy: c.playerHitConvoy === true, startedAt: num(c.startedAt, 0), endedAt: num(c.endedAt, -1),
+      live: false, playerHitConvoy: c.playerHitConvoy === true, ...(Array.isArray(c.settled) ? { settled: c.settled.slice(0, 4).map((x: unknown) => str(x)) } : {}), startedAt: num(c.startedAt, 0), endedAt: num(c.endedAt, -1),
     });
   }
   if (Array.isArray(o.cells)) for (const c of o.cells.slice(0, 12)) {

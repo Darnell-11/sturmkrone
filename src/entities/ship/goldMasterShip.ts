@@ -4,6 +4,7 @@
 import { Group, type Material, Mesh, type Object3D } from 'three';
 import type { ShipLook } from '../../data/ships';
 import { cloneToon } from '../../render/toon';
+import { cabinWindow } from '../../render/lampMaterials';
 import { evoNodeLook, evoNodeOn } from '../../data/shipEvoLook';
 import { GM_ZONE, paintKey, paintedGeometry, zoneTints, type GoldMasterAsset } from './goldMasterModel';
 
@@ -161,7 +162,8 @@ export function placeGoldMaster(a: GoldMasterAsset, look: ShipLook, hullTier: nu
     if (n.name !== 'fern') near.push(...holder);
   }
   for (const p of a.panes) {
-    const m = new Mesh(p.geo, winMat);
+    // 6.0: Fenster zeigen einen Innenraum (dasselbe Programm wie Glut und Rauch), nur waagerechtes Glas leuchtet als Fläche
+    const m = new Mesh(p.geo, p.room ? cabinWindow : winMat);
     m.name = 'gm_glas';
     m.position.copy(p.center);
     m.userData.noOutline = true;

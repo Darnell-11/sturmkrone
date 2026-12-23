@@ -1,8 +1,8 @@
 import {
   BufferAttribute,
   BufferGeometry,
+  Color,
   ConeGeometry,
-  CylinderGeometry,
   DodecahedronGeometry,
   Euler,
   Group,
@@ -13,14 +13,12 @@ import {
   Mesh,
   OctahedronGeometry,
   Quaternion,
-  SphereGeometry,
   Vector3,
   type Material,
   type MeshToonMaterial,
   type Object3D,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { FloraId, ScatterLayer } from '../data/settlements';
 import { markShared } from '../render/dispose';
 import { toon } from '../render/toon';
 import { markWind, windify } from '../render/wind';
@@ -70,7 +68,8 @@ let vegMaterial: MeshToonMaterial | null = null;
 /** Das eine Material für allen instanzierten Bewuchs: Eckpunktfarben, Wind, Toon-Licht */
 export function vegMat(): MeshToonMaterial {
   if (!vegMaterial) {
-    vegMaterial = markShared(markWind(toon({ color: 0xffffff, vertexColors: true })) as MeshToonMaterial);
+    // eigenes Material (`unique`): sonst bekommt jedes andere weiße Netz mit Eckpunktfarben über den Zwischenspeicher denselben Bewuchs-Shader (Kajüten-Möbel, Pfähle)
+    vegMaterial = markShared(markWind(toon({ color: 0xffffff, vertexColors: true, unique: true })) as MeshToonMaterial);
     patchVeg(vegMaterial);
   }
   return vegMaterial;
@@ -120,7 +119,8 @@ if (uSkThin > 0.5) { vec3 skIp = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)
   float skKeep = 1.0 - smoothstep(24.0, 54.0, skCamD);
   float skRnd = fract(sin(dot(skIp.xz, vec2(12.9898, 78.233))) * 43758.5453);
   // 4.93B-1-Overhaul: Büschel direkt an der Kamera schrumpfen weg (unter 1,2 m ganz, ab 2,6 m voll)
-  transformed *= clamp(1.0 + (skKeep * 1.1 - skRnd) * 5.0, 0.0, 1.0) * smoothstep(1.2, 2.6, skCamD); }
+  // 6.0: Wert 2 = Grasteppich (grassCarpet.ts): eigene Ausdünnung, erst dicht vor der Linse weg
+  transformed *= uSkThin > 1.5 ? smoothstep(0.35, 0.8, skCamD) : clamp(1.0 + (skKeep * 1.1 - skRnd) * 5.0, 0.0, 1.0) * smoothstep(1.2, 2.6, skCamD); }
 #endif
 { vec4 skVp = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
@@ -128,7 +128,9 @@ skVp = instanceMatrix * skVp;
 #endif
 vSkVW = (modelMatrix * skVp).xyz; }`);
     shader.fragmentShader = shader.fragmentShader
+      // 6.0 – Leuchtende See: Bewuchs und Kiesel stehen auf dem Trockenen. Mit dem Unterlicht der Schiffe lagen die Strandkiesel als türkise Scheiben im Sand
       .replace('#include <common>', `#include <common>
+#define SK_BIO_K (0.5 * exp(-3.0 * max(vSkWorld.y, 0.0)))
 varying float vSkSurf;
 varying vec2 vSkBk;
 varying vec3 vSkVW;
@@ -140,6 +142,8 @@ float skvN(vec2 p) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
   float skSf = vSkSurf;
+  // derselbe kühle Nachtton wie Sand, Wiese und Fels (render/toon.ts)
+  if (uSkBio.w > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.56, 0.80) * dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), min(uSkBio.b * 0.2, 0.7));
   bool skBark = skSf > 0.5 && skSf < 1.5;
   float skBu = vSkBk.x, skBv = vSkBk.y;
   // Borke: Rillen längs des Stamms, Platten durch Rauschen unterbrochen
@@ -177,8 +181,9 @@ if (vSkSurf > 1.5 && vSkSurf < 2.5) {
   float skBack = clamp(-dot(skV, skL), 0.0, 1.0);
   float skSun = clamp(dot(directionalLights[0].color, vec3(0.333)) * 1.3, 0.0, 1.0);
   float skThin = 1.0 - smoothstep(-0.15, 0.65, dot(normal, skL));
-  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.95, 0.32) * pow(skBack, 1.4) * skSun * 1.25
-    + diffuseColor.rgb * vec3(0.5, 0.9, 0.18) * skThin * skSun * (0.1 + 0.34 * pow(skBack, 0.8));
+  // 6.0: 2 = volle Durchleuchtung, bis 2,5 schwächer (Fernstufen des Grasteppichs: dort steht ein Halm für viele, die einander verdecken)
+  totalEmissiveRadiance += min(1.0, 5.0 - 2.0 * vSkSurf) * (diffuseColor.rgb * vec3(1.0, 0.95, 0.32) * pow(skBack, 1.4) * skSun * 1.25
+    + diffuseColor.rgb * vec3(0.5, 0.9, 0.18) * skThin * skSun * (0.1 + 0.34 * pow(skBack, 0.8)));
 }
 #endif`);
   };
@@ -253,6 +258,17 @@ function protoFrom(id: string, obj: Object3D, o: ProtoOpts): Proto {
 export function cachedProto(id: string, make: (rnd: () => number) => Object3D, o: ProtoOpts = {}): Proto {
   let p = protos.get(id);
   if (!p) { p = protoFrom(id, make(seeded(hashId(id))), o); protos.set(id, p); }
+  return p;
+}
+
+/** Vorlage aus einer fertigen Form (Farben, Wind und Oberfläche je Eckpunkt schon gesetzt, indiziert): Kleinpflanzen der Inseln (`islands600/flora600.ts`) */
+export function rawProto(id: string, make: (rnd: () => number) => BufferGeometry, o: ProtoOpts = {}): Proto {
+  let p = protos.get(id);
+  if (!p) {
+    const geo = make(seeded(hashId(id))), b = geo.boundingBox!;
+    p = { id, geo, glow: null, collide: 0, near: o.near ?? 0, cast: o.cast ?? true, outline: o.outline ?? true, soft: !!o.soft, minY: b.min.y, rad: (b.max.x - b.min.x + b.max.z - b.min.z) / 4 };
+    protos.set(id, p);
+  }
   return p;
 }
 
@@ -343,6 +359,8 @@ export class Scatter {
 
 // ---------- Vorlagen der neuen Biome ----------
 
+/** Kleinpflanzen, die noch aus diesem Baukasten kommen; Bäume, Felsen und Klippen liefert das Insel-Kit (`islands600/wild600.ts`) */
+export type Flora = 'busch' | 'halme' | 'blume' | 'banane';
 /** Bewuchs-Paletten: die drei der handgebauten Länder, seit 4.3B dazu Nordwald, Glut (Asche), Kreide, Atoll und Weinland für die Themen-Inseln */
 export type Biome = 'festland' | 'tropisch' | 'klippe' | 'nord' | 'glut' | 'kreide' | 'atoll' | 'weinland';
 interface Pal { trunk: string; leaf: string[]; bush: string[]; grass: string[]; reed: string; rock: string[]; flowers: string[] }
@@ -362,129 +380,12 @@ const PAL: Record<Biome, Pal> = {
   weinland: { trunk: '#6A4A30', leaf: ['#6A8A3A', '#7A9A44', '#5E7E34', '#8AA250'], bush: ['#6E8A40', '#7E964A', '#64803A'], grass: ['#B8A650', '#C8B45E', '#A89848'], reed: '#D8C27A', rock: ['#C08A62', '#D09A70', '#B07A56'], flowers: ['#8A5AC8', '#C84A6A', '#E8D44A', '#F2F0E6'] },
 };
 
+/** Palette einer Landschaft (Grasteppich, `grassCarpetGeo.ts`) */
+export const biomePal = (b: Biome): Readonly<Pal> => PAL[b];
+
 const flat = (c: string) => toon({ color: c, flatShading: true });
-const smooth = (c: string) => toon(c);
 
-/** Stamm als gebogene Kette von Zylindern: lehnt sich um `lean` Meter in +x. Liefert die Spitze. */
-function bentTrunk(g: Group, h: number, lean: number, r0: number, r1: number, mat: Material, n = 6): { x: number; y: number } {
-  for (let i = 0; i < n; i++) {
-    const t0 = i / n, t1 = (i + 1) / n;
-    const x0 = lean * t0 * t0, x1 = lean * t1 * t1, y0 = h * t0, y1 = h * t1;
-    const len = Math.hypot(x1 - x0, y1 - y0);
-    const seg = new Mesh(new CylinderGeometry(r0 + (r1 - r0) * t1, r0 + (r1 - r0) * t0, len * 1.05, 6), mat);
-    seg.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0);
-    seg.rotation.z = -Math.atan2(x1 - x0, y1 - y0);
-    g.add(seg);
-  }
-  return { x: lean, y: h };
-}
-
-/** Blatt/Wedel: flacher Kegel, der vom Ursprung aus nach außen zeigt (pitch = Winkel zur Senkrechten) */
-function blade(len: number, wid: number, mat: Material, pitch: number, yaw: number, thick = 0.22): Mesh {
-  const geo = new ConeGeometry(wid, len, 4);
-  geo.translate(0, len / 2, 0);
-  const m = new Mesh(geo, mat);
-  m.scale.z = thick;
-  m.rotation.set(pitch, yaw, 0, 'YXZ');
-  return m;
-}
-
-const MAKERS: Record<FloraId, (pal: Pal, rnd: () => number, v: number) => Group> = {
-  treibholz: (_pal, rnd) => {
-    const g = new Group();
-    const log = new Mesh(new CylinderGeometry(0.14, 0.18, 2.2 + rnd(), 6), toon('#9C8A6E'));
-    log.rotation.z = Math.PI / 2;
-    log.position.y = 0.15;
-    g.add(log);
-    return g;
-  },
-  klippe: (pal, rnd, v) => MAKERS.fels(pal, rnd, v),
-  palme: (pal, rnd) => {
-    const g = new Group();
-    const h = 6.2 + rnd() * 2.6;
-    const top = bentTrunk(g, h, 0.6 + rnd() * 1.9, 0.36, 0.19, smooth(pal.trunk));
-    const crown = new Group();
-    crown.position.set(top.x, top.y, 0);
-    const a0 = rnd() * 6;
-    for (let i = 0; i < 6; i++) crown.add(blade(3.9 + rnd() * 0.7, 0.62, flat(pal.leaf[i % 2]), 1.05 + rnd() * 0.25, a0 + (i / 6) * Math.PI * 2));
-    for (let i = 0; i < 6; i++) crown.add(blade(3.3 + rnd() * 0.6, 0.56, flat(pal.leaf[2 + (i % 2)]), 1.75 + rnd() * 0.3, a0 + 0.5 + (i / 6) * Math.PI * 2));
-    for (let i = 0; i < 3; i++) crown.add(blade(2.2, 0.4, flat(pal.leaf[3]), 0.35 + rnd() * 0.3, a0 + i * 2.1));
-    for (let i = 0; i < 3; i++) {
-      const nut = new Mesh(new SphereGeometry(0.2, 6, 5), smooth('#5A3E22'));
-      nut.position.set(Math.cos(i * 2.1) * 0.3, -0.25, Math.sin(i * 2.1) * 0.3);
-      crown.add(nut);
-    }
-    g.add(crown);
-    windify(g, 0.55, h + 1.5);
-    return g;
-  },
-  laubbaum: (pal, rnd) => {
-    const g = new Group();
-    const h = 3.4 + rnd() * 1.6;
-    const top = bentTrunk(g, h, (rnd() - 0.5) * 0.7, 0.46, 0.26, smooth(pal.trunk), 4);
-    // Äste tragen die Krone
-    for (let i = 0; i < 3; i++) {
-      const b = new Mesh(new CylinderGeometry(0.1, 0.19, 2.4, 5), smooth(pal.trunk));
-      b.position.set(top.x, h - 0.5, 0);
-      b.rotation.set(0, i * 2.1 + rnd(), 0.75 + rnd() * 0.3, 'YXZ');
-      b.translateY(1.1);
-      g.add(b);
-    }
-    const n = 6 + Math.floor(rnd() * 2);
-    for (let i = 0; i < n; i++) {
-      const s = i === 0 ? 2.3 + rnd() * 0.5 : 1.4 + rnd() * 0.9;
-      const a = (i / (n - 1)) * Math.PI * 2 + rnd();
-      const d = i === 0 ? 0 : 1.5 + rnd() * 0.9;
-      const blob = new Mesh(new IcosahedronGeometry(s, i === 0 ? 1 : 0), flat(pal.leaf[i === 0 ? 1 : Math.floor(rnd() * pal.leaf.length)]));
-      blob.position.set(top.x + Math.cos(a) * d, h + (i === 0 ? 2.1 : 0.7 + rnd() * 1.5), Math.sin(a) * d);
-      blob.scale.y = 0.78;
-      blob.rotation.set(rnd(), rnd() * 3, rnd());
-      g.add(blob);
-    }
-    windify(g, 0.34, h + 4);
-    return g;
-  },
-  birke: (_pal, rnd) => {
-    const g = new Group();
-    const h = 5.6 + rnd() * 1.8;
-    const top = bentTrunk(g, h, (rnd() - 0.5) * 0.9, 0.2, 0.1, smooth('#E4E0D4'), 5);
-    for (let i = 0; i < 4; i++) {
-      const ring = new Mesh(new CylinderGeometry(0.19, 0.2, 0.12, 6), smooth('#3A3632'));
-      ring.position.set(top.x * ((0.2 + i * 0.16) ** 2), h * (0.2 + i * 0.16), 0);
-      g.add(ring);
-    }
-    for (let i = 0; i < 5; i++) {
-      const s = 0.9 + rnd() * 0.5;
-      const blob = new Mesh(new IcosahedronGeometry(s, 0), flat(i % 2 ? '#7CAE4A' : '#8EBC52'));
-      blob.position.set(top.x + (rnd() - 0.5) * 1.6, h - 0.6 + rnd() * 1.8 - (i > 2 ? 1.2 : 0), (rnd() - 0.5) * 1.6);
-      blob.scale.y = 1.35;
-      blob.rotation.set(rnd(), rnd() * 3, rnd());
-      g.add(blob);
-    }
-    windify(g, 0.5, h + 2);
-    return g;
-  },
-  windkiefer: (pal, rnd) => {
-    const g = new Group();
-    const h = 4.2 + rnd() * 1.8;
-    const top = bentTrunk(g, h, 1.4 + rnd() * 1.2, 0.34, 0.14, smooth(pal.trunk));
-    // flache Nadelschirme, vom Wind nach Lee gedrückt
-    for (let i = 0; i < 4; i++) {
-      const s = 1.7 - i * 0.28 + rnd() * 0.3;
-      const pad = new Mesh(new IcosahedronGeometry(s, 0), flat(pal.leaf[i % pal.leaf.length]));
-      pad.scale.set(1.5, 0.3, 1);
-      pad.position.set(top.x * (0.62 + i * 0.13) + 0.5 + i * 0.5, h * (0.66 + i * 0.12), (rnd() - 0.5) * 0.9);
-      pad.rotation.y = rnd() * 0.6;
-      g.add(pad);
-    }
-    const dead = new Mesh(new CylinderGeometry(0.03, 0.09, 1.6, 4), smooth(pal.trunk));
-    dead.position.set(top.x * 0.3, h * 0.55, 0);
-    dead.rotation.z = 1.1;
-    dead.translateY(0.7);
-    g.add(dead);
-    windify(g, 0.24, h + 1);
-    return g;
-  },
+const MAKERS: Record<Flora, (pal: Pal, rnd: () => number, v: number) => Group> = {
   busch: (pal, rnd) => {
     const g = new Group();
     for (let k = 0; k < 3 + Math.floor(rnd() * 3); k++) {
@@ -496,25 +397,6 @@ const MAKERS: Record<FloraId, (pal: Pal, rnd: () => number, v: number) => Group>
       g.add(m);
     }
     windify(g, 0.08, 1.2);
-    return g;
-  },
-  farn: (pal, rnd) => {
-    const g = new Group();
-    const n = 7 + Math.floor(rnd() * 3);
-    for (let i = 0; i < n; i++) g.add(blade(1 + rnd() * 0.5, 0.2, flat(pickOne(pal.bush, rnd)), 0.85 + rnd() * 0.45, (i / n) * Math.PI * 2 + rnd() * 0.4, 0.3));
-    windify(g, 0.13, 0.8);
-    return g;
-  },
-  gras: (pal, rnd) => {
-    const g = new Group();
-    for (let k = 0; k < 6; k++) {
-      const h = 0.38 + rnd() * 0.45;
-      const b = new Mesh(new ConeGeometry(0.07, h, 3, 1, true), flat(pickOne(pal.grass, rnd)));
-      b.position.set((rnd() - 0.5) * 0.5, h / 2, (rnd() - 0.5) * 0.5);
-      b.rotation.set((rnd() - 0.5) * 0.6, rnd() * 3, (rnd() - 0.5) * 0.6);
-      g.add(b);
-    }
-    windify(g, 0.17, 0.8);
     return g;
   },
   halme: (pal, rnd) => {
@@ -554,108 +436,31 @@ const MAKERS: Record<FloraId, (pal: Pal, rnd: () => number, v: number) => Group>
     windify(g, 0.09, 0.5);
     return g;
   },
-  fels: (pal, rnd, v) => {
-    const g = new Group();
-    const mk = (s: number) => {
-      const geo = new DodecahedronGeometry(s, 0);
-      const pos = geo.attributes.position;
-      // Ecken verschieben (gleiche Lage = gleiche Verschiebung, sonst reißt das Netz auf)
-      for (let i = 0; i < pos.count; i++) {
-        const k = 1 + (Math.sin(pos.getX(i) * 12.9 + pos.getY(i) * 78.2 + pos.getZ(i) * 37.7 + v * 5.1) * 0.5) * 0.36;
-        pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k, pos.getZ(i) * k);
-      }
-      return new Mesh(geo, flat(pal.rock[v % pal.rock.length]));
-    };
-    const main = mk(1);
-    main.scale.set(1.15 + rnd() * 0.3, 0.7 + rnd() * 0.35, 1);
-    main.position.y = 0.3;
-    main.rotation.y = rnd() * 3;
-    const side = mk(0.45);
-    side.position.set(0.95 + rnd() * 0.3, 0.12, (rnd() - 0.5) * 0.8);
-    side.rotation.set(rnd(), rnd() * 3, rnd());
-    g.add(main, side);
-    return g;
-  },
-  basalt: (pal, rnd) => {
-    const g = new Group();
-    const rr = 0.62;
-    const HEX: [number, number][] = [[0, 0], [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1], [2, -1], [1, 1], [-2, 1], [-1, -1], [2, 0]];
-    const n = 7 + Math.floor(rnd() * 5);
-    const peak = 4.4 + rnd() * 2.6;
-    for (let i = 0; i < n; i++) {
-      const [q, r] = HEX[i];
-      const x = Math.sqrt(3) * rr * (q + r / 2), z = 1.5 * rr * r;
-      const h = Math.max(0.5, (peak - Math.hypot(x, z) * 1.5) * (0.55 + rnd() * 0.6));
-      const col = new Mesh(new CylinderGeometry(rr, rr, h + 1.6, 6), flat(pal.rock[Math.floor(rnd() * pal.rock.length)]));
-      col.position.set(x, (h - 1.6) / 2, z);
-      // verwitterte, hellere Deckfläche
-      const cap = new Mesh(new CylinderGeometry(rr * 0.9, rr * 0.99, 0.08, 6), flat('#7A7C84'));
-      cap.position.set(x, h + 0.03, z);
-      g.add(col, cap);
-    }
-    return g;
-  },
-  banane: (pal, rnd, v) => MAKERS.palme(pal, rnd, v),
-  agave: (pal, rnd, v) => MAKERS.busch(pal, rnd, v),
-  schilf: (pal, rnd, v) => MAKERS.halme(pal, rnd, v),
-  basaltblock: (pal, rnd) => {
-    const g = new Group();
-    const rr = 0.55;
-    for (let i = 0; i < 1 + Math.floor(rnd() * 3); i++) {
-      const h = 0.3 + rnd() * 0.7;
-      const x = i === 0 ? 0 : Math.sqrt(3) * rr * (i === 1 ? 1 : 0.5), z = i === 2 ? 1.5 * rr : 0;
-      const col = new Mesh(new CylinderGeometry(rr, rr, h + 0.8, 6), flat(pal.rock[Math.floor(rnd() * pal.rock.length)]));
-      col.position.set(x, (h - 0.8) / 2, z);
-      const cap = new Mesh(new CylinderGeometry(rr * 0.9, rr * 0.99, 0.06, 6), flat('#7A7C84'));
-      cap.position.set(x, h + 0.02, z);
-      g.add(col, cap);
-    }
-    return g;
-  },
+  banane: (pal, rnd, v) => MAKERS.busch(pal, rnd, v),
 };
 
-interface FloraSpec extends ProtoOpts { variants: number; sink: number; tint: number; tilt: number; tree?: boolean; bush?: boolean; lee?: boolean }
-const FLORA: Record<FloraId, FloraSpec> = {
-  palme: { surf: 'tree', variants: 6, collide: 0.42, sink: 0.15, tint: 0.14, tilt: 0.1, tree: true, outline: false },
-  laubbaum: { surf: 'tree', variants: 6, collide: 0.5, sink: 0.2, tint: 0.16, tilt: 0.05, tree: true },
-  birke: { surf: 'tree', variants: 2, collide: 0.3, sink: 0.15, tint: 0.12, tilt: 0.06, tree: true },
-  windkiefer: { surf: 'tree', variants: 3, collide: 0.4, sink: 0.2, tint: 0.12, tilt: 0.05, tree: true, lee: true },
-  busch: { surf: 'plant', variants: 4, near: 230, sink: 0.05, tint: 0.18, tilt: 0, bush: true },
-  farn: { surf: 'plant', variants: 2, near: 150, cast: false, outline: false, soft: true, sink: 0.02, tint: 0.2, tilt: 0 },
-  gras: { surf: 'plant', variants: 3, near: 105, cast: false, outline: false, soft: true, sink: 0.02, tint: 0.22, tilt: 0 },
+interface FloraSpec extends ProtoOpts { variants: number; sink: number; tint: number; tilt: number }
+const FLORA: Record<Flora, FloraSpec> = {
+  busch: { surf: 'plant', variants: 4, near: 230, sink: 0.05, tint: 0.18, tilt: 0 },
   halme: { surf: 'plant', variants: 2, near: 140, cast: false, outline: false, soft: true, sink: 0.02, tint: 0.16, tilt: 0 },
   blume: { surf: 'plant', variants: 3, near: 85, cast: false, outline: false, soft: true, sink: 0, tint: 0.08, tilt: 0 },
-  fels: { surf: 'rock', variants: 5, collide: 0.9, sink: 0.12, tint: 0.14, tilt: 0.12 },
-  basalt: { variants: 4, collide: 1.75, sink: 0.1, tint: 0.12, tilt: 0.03 },
-  basaltblock: { variants: 3, collide: 0.7, sink: 0.05, tint: 0.12, tilt: 0 },
-  treibholz: { surf: 'tree', variants: 3, cast: false, near: 190, sink: 0.02, tint: 0.1, tilt: 0 },
-  klippe: { surf: 'rock', variants: 2, collide: 3.2, sink: 0.4, tint: 0.1, tilt: 0.02 },
-  banane: { surf: 'plant', variants: 2, near: 260, sink: 0.05, tint: 0.15, tilt: 0.04, bush: true },
-  agave: { surf: 'plant', variants: 1, near: 200, sink: 0.03, tint: 0.12, tilt: 0, bush: true },
-  schilf: { surf: 'plant', variants: 2, near: 150, cast: false, outline: false, soft: true, sink: 0.02, tint: 0.15, tilt: 0 },
+  banane: { surf: 'plant', variants: 2, near: 260, sink: 0.05, tint: 0.15, tilt: 0.04 },
 };
 
 /** Modellname und Windausschlag der Blender-Fassung einer Flora-Art (die übrigen bleiben Eigenbau) */
-const ENV_FLORA: Partial<Record<FloraId, { name: string; wind: number }>> = {
-  palme: { name: 'palme', wind: 0.55 }, laubbaum: { name: 'laubbaum', wind: 0.34 }, busch: { name: 'busch', wind: 0.08 },
-  farn: { name: 'farn', wind: 0.13 }, fels: { name: 'fels', wind: 0 }, treibholz: { name: 'treibholz', wind: 0 }, klippe: { name: 'klippe', wind: 0 },
-  birke: { name: 'birke', wind: 0.3 }, windkiefer: { name: 'kiefer', wind: 0.22 }, gras: { name: 'gras', wind: 0.18 }, blume: { name: 'blume', wind: 0.1 },
-  banane: { name: 'banane', wind: 0.2 }, agave: { name: 'agave', wind: 0.04 }, schilf: { name: 'schilf', wind: 0.16 },
+const ENV_FLORA: Partial<Record<Flora, { name: string; wind: number }>> = {
+  busch: { name: 'busch', wind: 0.08 }, blume: { name: 'blume', wind: 0.1 }, banane: { name: 'banane', wind: 0.2 },
 };
 
 /** Farbe je Rolle des Blender-Modells aus der Palette des Biomes */
-function envColors(pal: Pal, flora: FloraId, k: number) {
-  const low = flora === 'busch' || flora === 'farn' || flora === 'agave';
-  const leaf = low ? pal.bush : flora === 'gras' || flora === 'schilf' ? pal.grass : pal.leaf;
+function envColors(pal: Pal, flora: Flora, k: number) {
+  const leaf = flora === 'busch' ? pal.bush : pal.leaf;
   return (role: string): string => {
     switch (role) {
       case 'trunk': return pal.trunk;
       case 'leaf': return leaf[0];
       case 'leaf2': return leaf[1 % leaf.length];
       case 'leaf3': return leaf[2 % leaf.length];
-      case 'nut': return flora === 'schilf' ? '#5A3C26' : '#5A3E22';
-      case 'drift': return '#9C8A6E';
-      case 'bark2': return '#E4E0D2';
       case 'fruit': return flora === 'blume' ? '#E8C84A' : '#D8B83A';
       case 'flower': return pal.flowers[k % pal.flowers.length];
       case 'flower2': return pal.flowers[(k + 2) % pal.flowers.length];
@@ -671,8 +476,8 @@ export function envProto(id: string, name: string, color: (role: string) => stri
   return cachedProto(id, () => envGroup(name, color, o.wind ?? 0)!, o);
 }
 
-/** Zufallsvariante einer Flora-Art; Palme, Laubbaum, Busch, Farn, Fels, Treibholz und Klippe kommen aus Blender */
-export function floraProto(biome: Biome, flora: FloraId, v: number): Proto {
+/** Zufallsvariante einer Kleinpflanze (Büsche, Blumen und Bananenstauden aus Blender, Kornhalme aus Kegeln) */
+export function floraProto(biome: Biome, flora: Flora, v: number): Proto {
   const spec = FLORA[flora];
   // der dürre Strauch (Variante 4) gehört nur auf Klippen, nicht in grüne Wiesen
   const k = flora === 'busch' && biome !== 'klippe' ? v % 3 : v % spec.variants;
@@ -690,7 +495,7 @@ const HAFEN_PAL: Pal = {
   trunk: '#6A5844', leaf: ['#5C6B3A', '#6A7642', '#525F36', '#7A8250'], bush: ['#5E6A3C', '#6C7446', '#7A7C4E'], grass: ['#7C7E4A', '#8C8752', '#6C7044'],
   reed: '#B49E68', rock: ['#8C887E', '#9A958A', '#7C7870'], flowers: ['#D6CCA4', '#C49A4A', '#A86A54'],
 };
-export function coastFloraProto(flora: FloraId, k: number): Proto {
+export function coastFloraProto(flora: Flora, k: number): Proto {
   const spec = FLORA[flora];
   const v = k % spec.variants;
   const env = ENV_FLORA[flora];
@@ -703,8 +508,8 @@ export function coastFloraProto(flora: FloraId, k: number): Proto {
  * 4.9.6e-Fix – ein weich gebogener, spitz zulaufender Halm (beidseitig, fünf Glieder): Neigung wächst zur Spitze hin (überhängend), die
  * Breite fällt nach `1 − t^1,4`; die Eckpunktfarbe (Kanal R) trägt den Verlauf dunkler Fuß → helle Spitze als Umgebungsverdeckung
  */
-function curvedBlade(rnd: () => number, len: number, width: number): BufferGeometry {
-  const seg = 5, a = rnd() * Math.PI * 2, r0 = rnd() * 0.11, dx = Math.cos(a), dz = Math.sin(a);
+function curvedBlade(rnd: () => number, len: number, width: number, seg = 5, spread = 0.11): BufferGeometry {
+  const a = rnd() * Math.PI * 2, r0 = (spread > 0.11 ? Math.sqrt(rnd()) : rnd()) * spread, dx = Math.cos(a), dz = Math.sin(a);
   // weich nach außen fallende Halme (Fontänen-Wuchs): flach angesetzt, zur Spitze stärker gebogen
   const th0 = 0.22 + rnd() * 0.4, th1 = th0 + 0.75 + rnd() * 1.0, tw = (rnd() - 0.5) * 0.9;
   const pts: [number, number, number, number, number, number][] = [];
@@ -718,7 +523,7 @@ function curvedBlade(rnd: () => number, len: number, width: number): BufferGeome
     x += dx * Math.sin(th) * ds; y += Math.cos(th) * ds; z += dz * Math.sin(th) * ds;
   }
   const pos: number[] = [], ao: number[] = [];
-  const v = (p: number[], o: number, t: number) => { pos.push(p[o], p[o + 1], p[o + 2]); const k = 0.5 + 0.5 * t; ao.push(k, k, k); };
+  const v = (p: number[], o: number, t: number) => { pos.push(p[o], p[o + 1], p[o + 2]); const k = seg === 1 ? 0.74 + 0.26 * t : 0.5 + 0.5 * t; ao.push(k, k, k); };
   for (let k = 0; k < seg; k++) {
     const A = pts[k], B = pts[k + 1], ta = k / seg, tb = (k + 1) / seg;
     // Vorder- und Rückseite (das Bewuchs-Material zeichnet einseitig)
@@ -749,6 +554,20 @@ export function tropicGrassProto(v: number): Proto {
     windify(g, 0.11, 0.75);
     return g;
   }, { surf: 'plant', near: 140, cast: false, outline: false, soft: true });
+}
+
+/** 6.0 – Wildgras der Inseln: gebogene Halme in den Tönen der Landschaft, Blütenrispen und dürre Halme dazwischen (drei Varianten je Biom) */
+export function wildGrassProto(biome: Biome, v: number): Proto {
+  const k = ((v % 3) + 3) % 3;
+  return cachedProto(`wildgras:${biome}:${k}`, (rnd) => {
+    const g = new Group(), pal = PAL[biome], cols = [...pal.grass, ...pal.grass, pal.leaf[0], pal.reed], n = 13 + k * 2 + Math.floor(rnd() * 4), c = new Color();
+    for (let b = 0; b < n; b++) {
+      const len = (0.26 + rnd() * 0.4) * (k === 2 ? 1.3 : 1);
+      g.add(new Mesh(curvedBlade(rnd, len, 0.03 + rnd() * 0.026), flat(`#${c.set(cols[Math.floor(rnd() * cols.length)]).multiplyScalar(0.92).getHexString()}`)));
+    }
+    windify(g, 0.11, 0.75);
+    return g;
+  }, { surf: 'plant', near: 125, cast: false, outline: false, soft: true });
 }
 
 /** 4.9.6e-Fix – Bodenkiesel (zwei Varianten): 5 – 9 flache, gedrehte Steine in Grau, Ocker und Braun, halb im Boden */
@@ -819,85 +638,3 @@ export function noise(x: number, z: number, seed: number): number {
 }
 
 export interface Spot { x: number; y: number; z: number }
-
-export interface ScatterSiteOpts {
-  layers: ScatterLayer[];
-  biome: Biome;
-  r: number;
-  /** Mittelpunkt der Insel in Weltkoordinaten (Belegung und Kollider sind Weltkoordinaten) */
-  wx: number;
-  wz: number;
-  /** Küstenradius in einer Richtung (Winkel wie atan2(z, x)) */
-  edge: (a: number) => number;
-  /** Bodenhöhe in Inselkoordinaten */
-  hAt: (x: number, z: number) => number;
-  veg: Scatter;
-  occ: Occupancy;
-  /** Lichtungen (Inselkoordinaten): hier wachsen keine Bäume, Büsche und Felsen */
-  clear: { x: number; z: number; r: number }[];
-  blockers: Blocker[];
-  rnd: () => number;
-  density: number;
-  seed: number;
-}
-
-
-/** Dasselbe in Teilschritten (Streaming, Phase 4.3A): gibt je 160 Versuche ab; gleiche Zufallsfolge, gleiches Ergebnis */
-export function* scatterSiteSteps(o: ScatterSiteOpts): Generator<void, { trees: Spot[]; bushes: Spot[] }> {
-  const { rnd, hAt, veg, occ } = o;
-  const trees: Spot[] = [], bushes: Spot[] = [];
-  const dens = Math.max(0.4, Math.min(1.6, o.density));
-  // vorherrschende Windrichtung der Insel: Windkiefern lehnen alle nach Lee
-  const lee = rnd() * Math.PI * 2;
-  for (const [li, L] of o.layers.entries()) {
-    const spec = FLORA[L.flora];
-    const solid = (spec.collide ?? 0) > 0 || spec.bush;
-    const area = Math.PI * o.r * o.r * (Math.min(1, L.zone[1]) ** 2 - L.zone[0] ** 2);
-    // Kleinkram folgt der Detailstufe ganz, Bäume und Felsen nur halb (die Insel soll überall gleich aussehen)
-    // Kleinkram (Gras, Blumen, Farn, Schilf) deutlich dichter: aus der Nähe soll die Wiese ein Teppich sein, nicht Einzelhalme; Bäume und Felsen wie bisher
-    const dense = solid ? 1 : L.flora === 'gras' ? 4.2 : L.flora === 'blume' ? 2.2 : L.flora === 'farn' ? 1.8 : 1.6;
-    const want = Math.round((area / 10000) * L.perHa * dense * (solid ? 0.5 + dens * 0.5 : dens));
-    let placed = 0;
-    for (let t = 0; t < want * 8 && placed < want; t++) {
-      if ((t & 127) === 127) yield;
-      const a = rnd() * Math.PI * 2;
-      const f = Math.sqrt(L.zone[0] ** 2 + rnd() * (L.zone[1] ** 2 - L.zone[0] ** 2));
-      const d = o.edge(a) * f;
-      const x = Math.cos(a) * d, z = Math.sin(a) * d;
-      if (L.grove) {
-        const n = noise(x / L.grove[0] + 31.7, z / L.grove[0] - 12.3, o.seed + li * 7);
-        if (n < L.grove[1] || rnd() > 0.25 + (n - L.grove[1]) / (1 - L.grove[1]) * 1.6) continue;
-      }
-      if (solid && o.clear.some((c) => (x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r)) continue;
-      const s = L.size[0] + rnd() * (L.size[1] - L.size[0]);
-      if (occ.hit(o.wx + x, o.wz + z, Math.max(L.space, (spec.collide ?? 0) * s))) continue;
-      const y = hAt(x, z);
-      if (L.slope !== undefined) {
-        const steep = Math.hypot(hAt(x + 1, z) - hAt(x - 1, z), hAt(x, z + 1) - hAt(x, z - 1)) / 2 > 0.13;
-        if (steep !== L.slope) continue;
-      }
-      // Pflanzen wachsen nicht im Wasser (Felsen und Basalt schon)
-      if (y < 1 && (spec.tree || spec.bush || !solid)) continue;
-      const v = Math.floor(rnd() * spec.variants);
-      const tint = 1 + (rnd() - 0.5) * 2 * spec.tint;
-      const warm = (rnd() - 0.5) * spec.tint;
-      const yaw = spec.lee ? lee + (rnd() - 0.5) * 0.5 : rnd() * Math.PI * 2;
-      const proto = floraProto(o.biome, L.flora, v);
-      const sy = s * (0.88 + rnd() * 0.26);
-      // Felsen aus Blender stehen im Modell mit angehobenem Boden (min.y bis +0,3 m): ihre echte Unterkante kommt exakt auf den Boden, 8 cm verankert
-      // (Zufallsfolge unverändert: sy wird an derselben Stelle gezogen wie vorher im Aufruf)
-      const rocky = proto.minY >= -0.05 && (spec.surf === 'rock' || L.flora === 'basalt' || L.flora === 'basaltblock');
-      veg.add(proto, x, rocky ? groundY(proto, hAt, x, z, s, sy) : y - spec.sink * s, z, yaw, s, sy,
-        (rnd() - 0.5) * 2 * spec.tilt, (rnd() - 0.5) * 2 * spec.tilt, tint + warm, tint, tint - warm);
-      if (solid) {
-        const b: Blocker = { x: o.wx + x, z: o.wz + z, r: Math.max(0.4, (spec.collide ?? 0.5) * s) };
-        occ.add(b);
-        if ((spec.collide ?? 0) > 0) o.blockers.push(b);
-      }
-      if (spec.tree) trees.push({ x, y, z });
-      else if (spec.bush) bushes.push({ x, y, z });
-      placed++;
-    }
-  }
-  return { trees, bushes };
-}

@@ -6,7 +6,8 @@
 [hidden] { display: none !important; }
 
 /* große Bildschirme (1600p, 4K): Schrift und Oberfläche wachsen leicht mit, Handys und Full HD bleiben bei 16 px */
-html { height: 100%; font-size: calc(clamp(16px, 9px + 0.45vmin, 20px) * var(--text-scale)); }
+/* 6.0: bis 1080 Zeilen 16 px; auf größeren Schirmen wächst alles mit (1440: 19 px, 2160: 24 px), damit Fenster und Tafeln dort nicht verloren wirken */
+html { height: 100%; font-size: calc(clamp(16px, 7px + 0.834vmin, 24px) * var(--text-scale)); }
 body {
   height: 100%;
   margin: 0;
@@ -71,7 +72,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   color: var(--ink);
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
 }
-@media (hover: hover) { .secondary:hover { border-color: var(--glass-edge); background: rgba(35, 42, 51, 0.88); color: var(--gold-100); } }
+@media (hover: hover) { .secondary:hover { border-color: var(--glass-edge); background: rgba(50, 38, 26, 0.88); color: var(--gold-100); } }
 .secondary:active { transform: translateY(1px); }
 .danger {
   border: 1px solid rgba(192, 99, 75, 0.55);
@@ -107,7 +108,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   padding: 0;
   border-radius: 50%;
   border: 1px solid var(--glass-edge);
-  background: radial-gradient(circle at 50% 35%, rgba(35, 42, 51, 0.92), rgba(11, 14, 18, 0.9) 70%);
+  background: radial-gradient(circle at 50% 35%, rgba(50, 38, 26, 0.92), rgba(13, 11, 9, 0.9) 70%);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 4px 10px rgba(0, 0, 0, 0.45);
   color: var(--gold-200);
   transition: border-color var(--t-med), color var(--t-med);
@@ -131,7 +132,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   padding: 8px 14px;
   border: 1px solid var(--glass-edge-soft);
   border-radius: 0;
-  background: rgba(26, 31, 38, 0.55);
+  background: rgba(36, 27, 19, 0.55);
   font: 600 0.88rem var(--font-num);
   letter-spacing: 0.08em;
   color: var(--ink-dim);

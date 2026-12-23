@@ -103,7 +103,7 @@ describe('5.0a-4 Messing-Leiste: nie abgeschnitten, Sofort-Hinweise', () => {
     expect(s.bonus).toMatch(/Matrosen \(1\/4\)/);
     expect(s.next).toMatch(/\+1 Mann/);
     expect(s.officer).toMatch(/Navigator/);
-    expect(s.controls).toBe('LMB +1 · RMB −1 · Dbl Alle · G Presets');
+    expect(s.controls).toBe('Linksklick +1 · Rechtsklick −1 · Doppelklick: alle Mann · G halten: Befehlsrad');
     expect(STATION_CONTROLS).toBe(s.controls);
     // der Hinweis öffnet nach innen und wird an den Bildrand geklemmt
     expect(src('ui/hud.ts')).toMatch(/paintCrewTip/);

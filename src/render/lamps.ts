@@ -1,6 +1,7 @@
 import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, LatheGeometry, Mesh, MeshBasicMaterial, Object3D, PointLight, SRGBColorSpace, SphereGeometry, TorusGeometry, Vector2, Vector3, type Scene } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { markShared } from './dispose';
+import { lampStage } from './lampPhase';
 import { lampFx } from './lampMaterials';
 import { flickerOf } from './glow';
 import { clamp01 } from '../core/mathUtil';
@@ -111,6 +112,42 @@ function lampGeometry(): BufferGeometry {
 }
 
 let geo: BufferGeometry | null = null;
+/** 6.0: Laternen mit längerem Haken-Arm, je Rasterstufe ein geteiltes Netz */
+const longGeo = new Map<number, BufferGeometry>();
+/** Raster und Grenzen der Arm-Verlängerung (Meter vor der Skalierung) */
+const REACH = { step: 0.004, min: -0.02, max: 0.12 } as const;
+/** Abstand der Laternen-Achse zur Rückseite der Gürtelplatte (Meter vor der Skalierung) */
+export const LAMP_BACK_X = LAMP_ARM + 0.004;
+/** Haken-Arm um `reach` (Meter vor der Skalierung) nach innen verlängern: nur Platte und Innenende der Stange rücken, die Laterne bleibt */
+export function setLampReach(lamp: Mesh, reach: number): number {
+  const k = Math.round(Math.min(REACH.max, Math.max(REACH.min, reach)) / REACH.step), base = geo ??= markShared(lampGeometry());
+  let g = k ? longGeo.get(k) : base;
+  if (!g) {
+    g = markShared(base.clone());
+    const p = g.getAttribute('position');
+    for (let i = 0; i < p.count; i++) if (p.getY(i) > -0.085 && p.getX(i) > -0.02) p.setX(i, p.getX(i) + k * REACH.step);
+    longGeo.set(k, g);
+  }
+  lamp.geometry = g;
+  return k * REACH.step;
+}
+
+/** 6.0: Drehpunkt der Kette (Öse am Ende des Arms, Meter vor der Skalierung) */
+const LEAN_AT = [-LAMP_ARM, -0.0325] as const;
+/** Laterne samt Kette um die Öse nach außen neigen (rad); Haken und Platte bleiben am Stoff. Der Wert steht in der eigenen Materialkopie (gleiches Programm) */
+export function setLampLean(lamp: Mesh, rad: number) {
+  if (lamp.material === mat) {
+    if (rad < 0.01) return;
+    const m = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }), u = { value: 0 };
+    lampShader(m, u); m.userData.lean = u; lamp.material = m;
+  }
+  const u = (lamp.material as MeshBasicMaterial).userData.lean as { value: number } | undefined, a = lamp.userData.glowAnchor as Object3D | undefined;
+  if (!u) return;
+  u.value = rad;
+  if (a) { const d = FLAME_Y - LEAN_AT[1]; a.position.set(LEAN_AT[0] + d * Math.sin(rad), LEAN_AT[1] + d * Math.cos(rad), 0); }
+}
+/** Materialkopie der Laterne freigeben (die geteilte Grundfassung bleibt) */
+export function freeLamp(lamp: Mesh) { if (lamp.material !== mat) { (lamp.material as MeshBasicMaterial).dispose(); lamp.material = mat; } }
 
 /** Licht für die Laternen-Körper (die Umgebung setzt es je Bild): Sonnen- oder Mondrichtung und -farbe, Umgebungslicht */
 export const lampLight = {
@@ -124,68 +161,80 @@ export const lampLight = {
  * Randlicht, nachts warmer Schein der eigenen Flamme auf Dach, Käfig und Behälter; Glas glüht nachts von innen und flackert leise.
  */
 const mat = markShared(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
-mat.onBeforeCompile = (shader) => {
-  shader.uniforms.uSunDir = lampLight.sunDir;
-  shader.uniforms.uSunCol = lampLight.sunCol;
-  shader.uniforms.uAmb = lampLight.amb;
-  shader.uniforms.uNight = lampFx.uNight;
-  shader.uniforms.uTime = lampFx.uTime;
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', `#include <common>
-      attribute float aMat;
-      varying float vMat;
-      varying vec3 vWn;
-      varying vec3 vWp;
-      varying vec3 vLp;`)
-    .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vMat = aMat;
-      vLp = position;
-      vWn = normalize(mat3(modelMatrix) * normal);
-      vWp = (modelMatrix * vec4(position, 1.0)).xyz;`);
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>
-      uniform vec3 uSunDir;
-      uniform vec3 uSunCol;
-      uniform vec3 uAmb;
-      uniform float uNight;
-      uniform float uTime;
-      varying float vMat;
-      varying vec3 vWn;
-      varying vec3 vWp;
-      varying vec3 vLp;`)
-    .replace('#include <color_fragment>', `#include <color_fragment>
-      {
-        const vec3 FC = vec3(${(-LAMP_ARM).toFixed(4)}, ${FLAME_Y.toFixed(4)}, 0.0);
-        vec3 n = normalize(vWn);
-        if (!gl_FrontFacing) n = -n;
-        vec3 v = normalize(cameraPosition - vWp);
-        float ndv = clamp(dot(n, v), 0.0, 1.0);
-        vec3 l = normalize(uSunDir);
-        float w = dot(n, l) * 0.5 + 0.5;
-        vec3 light = uAmb * (0.75 + 0.25 * n.y) + uSunCol * w * w;
-        float df = distance(vLp, FC);
-        float night = clamp(uNight, 0.0, 1.0);
-        // nachts leuchtet die Flamme Dach, Käfig und Behälter von innen warm an
-        vec3 inner = vec3(1.0, 0.52, 0.18) * night * 1.4 * (1.0 - smoothstep(0.02, 0.14, df));
-        float metal = step(0.5, vMat) * (1.0 - step(2.5, vMat));
-        float brass = step(1.5, vMat) * (1.0 - step(2.5, vMat));
-        float glass = step(2.5, vMat);
-        vec3 h = normalize(l + v);
-        float sun = max(max(uSunCol.r, uSunCol.g), uSunCol.b);
-        float sp = pow(max(dot(n, h), 0.0), mix(26.0, 54.0, brass)) * (0.3 + 0.7 * brass) * (0.25 + sun);
-        vec3 spc = mix(vec3(0.85, 0.9, 1.0), vec3(1.0, 0.82, 0.5), brass);
-        float rim = pow(1.0 - ndv, 3.0);
-        vec3 col = diffuseColor.rgb * (light + inner) + spc * sp * metal + uAmb * rim * (0.2 + 0.5 * metal);
-        // Glas: tags dunkles Bernsteinglas mit Glanz, nachts von innen glühend (Kern auf Flammenhöhe am hellsten, zum Rand kühler)
-        float fl = 0.93 + 0.07 * sin(uTime * 7.3 + vWp.x * 3.1 + vWp.z * 2.3);
-        float core = exp(-df * df * 420.0);
-        vec3 gDay = vec3(0.4, 0.23, 0.08) * (0.4 + 0.55 * ndv) * (0.35 + 0.35 * min(light, vec3(1.6))) + vec3(0.9, 0.7, 0.35) * core * 0.12;
-        vec3 gNight = (vec3(1.3, 0.56, 0.13) * (0.5 + 0.7 * ndv) + vec3(1.9, 1.05, 0.34) * core) * fl;
-        vec3 g = mix(gDay, gNight, night) + vec3(1.0, 0.95, 0.85) * pow(max(dot(n, h), 0.0), 60.0) * sun * 0.6 * (1.0 - night);
-        diffuseColor.rgb = mix(col, g, glass);
-      }`);
-};
-mat.customProgramCacheKey = () => 'sk-lamp2';
+lampShader(mat, { value: 0 });
+function lampShader(m: MeshBasicMaterial, lean: { value: number }) {
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uLean = lean;
+    shader.uniforms.uSunDir = lampLight.sunDir;
+    shader.uniforms.uSunCol = lampLight.sunCol;
+    shader.uniforms.uAmb = lampLight.amb;
+    shader.uniforms.uNight = lampFx.uNight;
+    shader.uniforms.uTime = lampFx.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute float aMat;
+        uniform float uLean;
+        varying float vMat;
+        varying vec3 vWn;
+        varying vec3 vWp;
+        varying vec3 vLp;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vMat = aMat;
+        vLp = position;
+        vec3 lNor = normal;
+        {
+          float a = uLean * smoothstep(0.040, 0.052, -position.y), c = cos(a), s = sin(a);
+          vec2 d = position.xy - vec2(${LEAN_AT[0].toFixed(4)}, ${LEAN_AT[1].toFixed(4)});
+          transformed.xy += vec2(d.x * c + d.y * s, d.y * c - d.x * s) - d;
+          lNor.xy = vec2(normal.x * c + normal.y * s, normal.y * c - normal.x * s);
+        }
+        vWn = normalize(mat3(modelMatrix) * lNor);
+        vWp = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform vec3 uSunDir;
+        uniform vec3 uSunCol;
+        uniform vec3 uAmb;
+        uniform float uNight;
+        uniform float uTime;
+        varying float vMat;
+        varying vec3 vWn;
+        varying vec3 vWp;
+        varying vec3 vLp;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          const vec3 FC = vec3(${(-LAMP_ARM).toFixed(4)}, ${FLAME_Y.toFixed(4)}, 0.0);
+          vec3 n = normalize(vWn);
+          if (!gl_FrontFacing) n = -n;
+          vec3 v = normalize(cameraPosition - vWp);
+          float ndv = clamp(dot(n, v), 0.0, 1.0);
+          vec3 l = normalize(uSunDir);
+          float w = dot(n, l) * 0.5 + 0.5;
+          vec3 light = uAmb * (0.75 + 0.25 * n.y) + uSunCol * w * w;
+          float df = distance(vLp, FC);
+          float night = clamp(uNight, 0.0, 1.0);
+          // nachts leuchtet die Flamme Dach, Käfig und Behälter von innen warm an
+          vec3 inner = vec3(1.0, 0.52, 0.18) * night * 1.4 * (1.0 - smoothstep(0.02, 0.14, df));
+          float metal = step(0.5, vMat) * (1.0 - step(2.5, vMat));
+          float brass = step(1.5, vMat) * (1.0 - step(2.5, vMat));
+          float glass = step(2.5, vMat);
+          vec3 h = normalize(l + v);
+          float sun = max(max(uSunCol.r, uSunCol.g), uSunCol.b);
+          float sp = pow(max(dot(n, h), 0.0), mix(26.0, 54.0, brass)) * (0.3 + 0.7 * brass) * (0.25 + sun);
+          vec3 spc = mix(vec3(0.85, 0.9, 1.0), vec3(1.0, 0.82, 0.5), brass);
+          float rim = pow(1.0 - ndv, 3.0);
+          vec3 col = diffuseColor.rgb * (light + inner) + spc * sp * metal + uAmb * rim * (0.2 + 0.5 * metal);
+          // Glas: tags dunkles Bernsteinglas mit Glanz, nachts von innen glühend (Kern auf Flammenhöhe am hellsten, zum Rand kühler)
+          float fl = 0.93 + 0.07 * sin(uTime * 7.3 + vWp.x * 3.1 + vWp.z * 2.3);
+          float core = exp(-df * df * 420.0);
+          vec3 gDay = vec3(0.4, 0.23, 0.08) * (0.4 + 0.55 * ndv) * (0.35 + 0.35 * min(light, vec3(1.6))) + vec3(0.9, 0.7, 0.35) * core * 0.12;
+          vec3 gNight = (vec3(1.3, 0.56, 0.13) * (0.5 + 0.7 * ndv) + vec3(1.9, 1.05, 0.34) * core) * fl;
+          vec3 g = mix(gDay, gNight, night) + vec3(1.0, 0.95, 0.85) * pow(max(dot(n, h), 0.0), 60.0) * sun * 0.6 * (1.0 - night);
+          diffuseColor.rgb = mix(col, g, glass);
+        }`);
+  };
+  m.customProgramCacheKey = () => 'sk-lamp3';
+}
 /**
  * 4.9.8a-Hotfix: Laternen in Bernstein (Kerzen-/Öllicht 2 800 K, sRGB 255/173/94), Feuer etwas tiefer (2 600 K) – eine warme Familie.
  * Die Polish-Fassung (lineares 1,0/0,58/0,26 ≈ 3 400 K) wirkte neben dem Mondblau gelblich-weiß.
@@ -207,10 +256,13 @@ export const LAMP_SHADOW = { every: 2, still: 0.05 } as const;
 export const lampShared = {
   /** Abend und Nacht 0 … 1 (steuert Glühen und Licht) */
   night: 0,
+  /** 6.0: ungekürzter Nachtwert für die Reihenfolge fester Laternen (`lampPhase.ts`) */
+  dusk: 0,
   /** Tag/Nacht setzen: Glas glüht ab der Dämmerung */
   set(night: number) {
     this.night = clamp01((night - 0.12) / 0.55);
     lampFx.uNight.value = this.night;
+    lampFx.uDusk.value = this.dusk = clamp01(night);
   },
 };
 
@@ -314,7 +366,8 @@ export class LampPool {
   update(dt: number, focus: Vector3, lamps: Iterable<Object3D>) {
     this.t += dt;
     const night = lampShared.night;
-    const n = this.active;
+    const n = Math.min(this.active, this.max - this.lentN);
+    for (let i = n; i < this.active; i++) if (this.target[i]) { const l = this.lights[i]; l.intensity *= Math.max(0, 1 - dt * 12); if (l.intensity < 0.03) { l.intensity = 0; this.target[i] = null; } }
     // Schatten aus (Mobil): die Karte entsteht ein einziges Mal und friert dann ein
     if (!this.shadowOn) this.lights[0].shadow.autoUpdate = !this.lights[0].shadow.map;
     if (n === 0) return;
@@ -379,7 +432,9 @@ export class LampPool {
       // (Kamin 0,22 → 0,67, Lampen Tageswert + 30 % des Rests) und alle übrigen Träger halb so stark – nachts addierten sich sechs volle
       // Lichter (Kamin 9,2) in 15 × 11 m zu einer ausgebrannten Stube; draußen gilt weiter die volle Nachtstärke
       const dk = tg.userData.dayK as number | undefined;
-      const lvl = dk && inDayRoom(tg, focus) ? (fire ? 0.22 + 0.45 * night : dk + (1 - dk) * 0.3 * night) : (fire ? Math.max(night, 0.22) : night) * (roomFocus ? 1 - 0.5 * night : 1);
+      // 6.0: feste Laternen, Fenster und Fackeln gehen nacheinander an (Schwelle am Ort, wie Flamme und Glas); Feuerstellen brennen immer
+      const ph = tg.userData.ph as number | undefined, on = ph === undefined ? night : lampStage(lampShared.dusk, ph);
+      const lvl = dk && inDayRoom(tg, focus) ? (fire ? 0.22 + 0.45 * night : dk + (1 - dk) * 0.3 * night) : (fire ? Math.max(on, 0.22) : on) * (roomFocus ? 1 - 0.5 * night : 1);
       const want = (fire ? LAMP_LOOK.fire : LAMP_LOOK.lamp) * lvl * k * fl2;
       l.color.copy(fire ? FIRE_L : WARM);
       l.distance = fire ? LAMP_LOOK.fireDist : LAMP_LOOK.lampDist;
@@ -420,6 +475,22 @@ export class LampPool {
       l.position.z += (oz / ol) * 0.55;
       l.position.y += 0.1;
     }
+  }
+
+  /** 6.0: so viele Lichter vom Ende der Liste sind verliehen (Filmlicht der Gespräche, `world/talkLights.ts`); sie blenden erst aus und sind dann frei */
+  private lentN = 0;
+  lend(n: number) { this.lentN = Math.max(0, Math.min(this.max - 1, n)); }
+  /** Verliehenes Licht `i`, sobald es dunkel und ohne Träger ist */
+  lent(i: number): PointLight | null { const k = this.max - 1 - i; return i < this.lentN && !this.target[k] ? this.lights[k] : null; }
+
+  /** 6.0: Helligkeit der eigenen (nicht verliehenen) Lichter an einem Ort, gleiche Abnahme wie im Shader – für das Filmlicht der Gespräche */
+  lightAt(p: { x: number; y: number; z: number }): number {
+    let e = 0;
+    for (let i = this.max - this.lentN - 1; i >= 0; i--) {
+      const l = this.lights[i], d = Math.hypot(l.position.x - p.x, l.position.y - p.y, l.position.z - p.z), q = l.distance > 0 ? d / l.distance : 0;
+      if (l.intensity > 0 && q < 1) e += (l.intensity * (1 - q ** 4) ** 2) / Math.max(0.6, d) ** l.decay;
+    }
+    return e;
   }
 
   /** Alle Lichter aus (Menü, Ladebild) */

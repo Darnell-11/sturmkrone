@@ -102,5 +102,7 @@ export interface CrewRoster {
   dayAcc: number;
   /** zuletzt gesehene Spielzeit (Verträge laufen mit der Spielzeit) */
   lastT: number;
+  /** 6.0: Schalter am Kartentisch – Offiziere und Enter-Trupp begleiten an Land (Standard, fehlt) oder bewachen das Schiff */
+  land?: 'begleiten' | 'wache';
 }
 

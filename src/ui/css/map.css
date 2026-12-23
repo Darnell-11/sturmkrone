@@ -1,0 +1,195 @@
+/* Update 6.0 · Kartentisch: Ortskarte und Seekarte. Die Kartenkunst malt ui/map/*, hier liegen nur Tisch, Leisten und Tafeln (Nautik-Design). */
+
+.mapx {
+  position: fixed; inset: 0; z-index: var(--z-overlay); display: flex; flex-direction: column; color: var(--nt-ink); font-family: var(--font-text); touch-action: none; user-select: none; -webkit-user-select: none;
+  background: linear-gradient(180deg, rgba(20, 16, 12, 0.2), rgba(9, 7, 5, 0.6)), var(--nt-mat-oak) center / 640px;
+}
+
+/* ---------- Kopfleiste ---------- */
+.mapx-bar {
+  position: relative; z-index: 3; flex: none; display: flex; align-items: center; gap: 1.2rem; height: 3.9rem; padding: 0 max(1rem, env(safe-area-inset-right)) 0 max(1.4rem, env(safe-area-inset-left));
+  background: radial-gradient(40rem 9rem at 8% -10%, rgba(255, 188, 100, 0.22), rgba(255, 188, 100, 0) 70%), linear-gradient(180deg, rgba(20, 16, 12, 0.1), rgba(8, 6, 5, 0.62));
+  box-shadow: 0 0.5rem 1.2rem rgba(0, 0, 0, 0.6);
+}
+.mapx-bar::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: linear-gradient(180deg, var(--nt-gilt-hi), var(--nt-gilt) 40%, var(--nt-gilt-lo)); box-shadow: 0 1px 0 #000; }
+.mapx-title { flex: 0 1 auto; min-width: 9rem; overflow: hidden; }
+.mapx-title .nt-kicker { font-size: 0.74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mapx-title .nt-title { margin: 0.05rem 0 0; font-size: 1.72rem; line-height: 1.12; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mapx-switch { flex: none; align-self: flex-end; display: flex; gap: 0.25rem; margin: 0 auto; }
+.mapx-tab.mapx-tab {
+  position: relative; min-width: 9.4rem; height: 2.85rem; margin: 0; padding: 0 1rem 0.1rem; border: 0.9rem solid transparent; border-bottom-width: 0; border-image: var(--nt-art-tab) 36 36 8 36 fill / 0.9rem 0.9rem 0 stretch; background: none; box-shadow: none; border-radius: 0;
+  font: 400 1.12rem/1 var(--font-serif); letter-spacing: 0.04em; text-transform: none; color: var(--nt-ink-2); text-shadow: 0 1px 0 #000; cursor: pointer; filter: brightness(0.74) saturate(0.8); transform: translateY(4px); transition: filter 0.12s, transform 0.12s cubic-bezier(0.3, 1.6, 0.6, 1), color 0.12s;
+}
+.mapx-tab.mapx-tab.on { color: var(--nt-gilt-hi); filter: brightness(1.18) drop-shadow(0 0 10px rgba(255, 190, 100, 0.28)); transform: none; }
+@media (hover: hover) { .mapx-tab.mapx-tab:not(.on):hover { filter: brightness(1); color: var(--nt-ink); } }
+.mapx-tools { flex: none; display: flex; align-items: center; gap: 0.35rem; }
+.mapx-tools .nt-btn.icon { font-size: 1.3rem; line-height: 1; }
+.mapx-zoom { min-width: 3.1rem; text-align: center; font: 600 0.95rem var(--font-num); color: var(--nt-gilt-hi); }
+.mapx-close { flex: none; }
+
+/* ---------- Tisch: Karte links, Tafeln rechts ---------- */
+.mapx-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(17.5rem, 21rem); }
+.mapx-body { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #17130e; }
+/* Schatten der Tischkante auf dem Blatt */
+.mapx-body::after { content: ''; position: absolute; inset: 0; pointer-events: none !important; box-shadow: inset 0 0.7rem 1rem -0.5rem rgba(0, 0, 0, 0.7), inset -0.8rem 0 1.1rem -0.6rem rgba(0, 0, 0, 0.75); }
+.mapx-art, .mapx-live { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mapx-art { pointer-events: none; }
+.mapx-live { cursor: inherit; outline: 0; touch-action: none; }
+.mapx-live.grab { cursor: grabbing; }
+.mapx-wait { position: absolute; left: 0; right: 0; top: 46%; margin: 0; text-align: center; pointer-events: none; font: italic 400 1.35rem var(--font-serif); color: var(--nt-gilt); letter-spacing: 0.03em; }
+.mapx-tip { position: absolute; left: 0; top: 0; z-index: 2; max-width: 21rem; padding: 0.55rem 0.8rem 0.6rem; pointer-events: none; font-size: 0.9rem; line-height: 1.35; }
+.mapx-tip[hidden] { display: none; }
+.mapx-tip b { display: block; font: 400 1.08rem/1.2 var(--font-serif); letter-spacing: 0.02em; color: var(--nt-gilt-hi); }
+.mapx-tip span { display: block; margin-top: 0.12rem; color: var(--nt-ink-2); }
+/* Gamepad: Fadenkreuz in der Kartenmitte */
+.mapx.pad .mapx-body::before { content: ''; position: absolute; left: 50%; top: 50%; width: 2.2rem; height: 2.2rem; margin: -1.1rem; z-index: 1; pointer-events: none; border: 2px solid var(--nt-gilt-hi); border-radius: 50%; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6), inset 0 0 0 2px rgba(0, 0, 0, 0.4); }
+
+.mapx-side { position: relative; z-index: 2; min-height: 0; display: flex; flex-direction: column; gap: 0.7rem; padding: 0.85rem max(0.9rem, env(safe-area-inset-right)) 0.9rem 0.9rem; overflow-y: auto; border-left: 3px solid transparent; border-image: linear-gradient(90deg, var(--nt-gilt-lo), var(--nt-gilt) 60%, var(--nt-gilt-lo)) 1; touch-action: pan-y; }
+.mapx-legend { flex: none; }
+.mapx-ll { display: none; }
+.mapx[data-layer='local'] .mapx-ll { display: block; }
+.mapx[data-layer='local'] .mapx-lw { display: none; }
+.mapx-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin-top: 0.35rem; }
+.mapx-row.mapx-row {
+  display: flex; align-items: center; gap: 0.6rem; width: 100%; min-height: 1.95rem; margin: 0; padding: 0.1rem 0.35rem; border: 0; border-radius: 3px; background: none; box-shadow: none; text-align: left; text-transform: none; cursor: pointer;
+  font: 500 0.98rem/1.2 var(--font-text); letter-spacing: 0; color: var(--nt-ink); transition: background 0.12s, opacity 0.12s;
+}
+.mapx-row .mapg { flex: none; width: 1.45rem; height: 1.45rem; }
+.mapx-row > span { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mapx-row > em { flex: none; display: flex; gap: 0.1rem; font-style: normal; }
+.mapx-row > em u { display: block; text-decoration: none; }
+.mapx-row > em .mapg { width: 1.15rem; height: 1.15rem; opacity: 0.85; }
+/* Ortskarte: fünf Zeichen je Zeile – die Beschriftung bleibt ganz, die Zeichen rücken zusammen */
+.mapx-ll .mapx-row.mapx-row { gap: 0.42rem; } .mapx-ll .mapx-row > span { flex-shrink: 0; } .mapx-ll .mapx-row > em { flex: 0 1 auto; min-width: 0; gap: 0; } .mapx-ll .mapx-row > em .mapg { width: 1.05rem; height: 1.05rem; }
+/* Schalter: Siegelpunkt, erloschen = ausgeblendet */
+.mapx-row > i { flex: none; width: 0.72rem; height: 0.72rem; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffe9b0, var(--nt-gilt) 55%, var(--nt-gilt-lo)); box-shadow: 0 0 6px rgba(241, 200, 120, 0.5), 0 0 0 1px rgba(0, 0, 0, 0.6); }
+.mapx-row[aria-pressed='false'] { color: var(--nt-ink-3); }
+.mapx-row[aria-pressed='false'] :is(.mapg, .mapx-aa) { opacity: 0.35; filter: grayscale(0.8); }
+.mapx-row[aria-pressed='false'] > i { background: #15110d; box-shadow: inset 0 0 0 1px var(--nt-line); }
+@media (hover: hover) { .mapx-row.mapx-row:hover { background: linear-gradient(90deg, rgba(201, 160, 82, 0.2), rgba(201, 160, 82, 0)); } }
+.mapx-aa { flex: none; width: 1.45rem; text-align: center; font: 400 1.05rem/1 var(--font-serif); color: var(--nt-gilt-hi); }
+.mapx-jumps { display: flex; flex-wrap: wrap; gap: 0.3rem 0.35rem; margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--nt-line-soft); }
+.mapx-jump.mapx-jump {
+  display: inline-flex; align-items: center; gap: 0.35rem; min-height: 1.7rem; margin: 0; padding: 0.05rem 0.6rem; border: 0; border-radius: 999px; background: rgba(0, 0, 0, 0.42); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cc) 55%, transparent); cursor: pointer;
+  font: 500 0.86rem/1.2 var(--font-text); letter-spacing: 0; text-transform: none; color: var(--nt-ink); transition: box-shadow 0.12s, background 0.12s;
+}
+.mapx-jump i { width: 0.5rem; height: 0.5rem; transform: rotate(45deg); background: var(--cc); box-shadow: 0 0 5px var(--cc); }
+@media (hover: hover) { .mapx-jump.mapx-jump:hover { background: rgba(60, 44, 20, 0.6); box-shadow: inset 0 0 0 1px var(--nt-gilt-hi); } }
+
+/* Wegpunkt */
+.mapx-wpbox { flex: none; }
+.mapx-wpnone { margin: 0 0.2rem; font-size: 0.86rem; line-height: 1.35; color: var(--nt-ink-2); text-shadow: 0 1px 2px #000; }
+.mapx-wp { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0.4rem 0.35rem 0.7rem; background: var(--nt-smoke); box-shadow: inset 0 0 0 1px var(--nt-line), 0 0.3rem 0.8rem rgba(0, 0, 0, 0.45); border-radius: 3px; }
+.mapx-wp .mapg { flex: none; width: 1.8rem; height: 1.8rem; }
+.mapx-wp > span { flex: 1; min-width: 0; }
+.mapx-wp b { display: block; font: 600 0.98rem/1.2 var(--font-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mapx-wp small { font: 600 0.84rem var(--font-num); color: #8ccbe8; }
+
+/* Besetzte Inseln */
+.mapx-occ { flex: none; display: grid; gap: 0.35rem; }
+.mapx-occ[hidden] { display: none; }
+.mapx-oc { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; padding: 0.45rem 0.75rem 0.5rem; background: var(--nt-smoke); box-shadow: inset 3px 0 0 var(--nt-gilt), inset 0 0 0 1px var(--nt-line-soft); }
+.mapx-oc b { flex: 1 1 100%; font: 400 1.08rem/1.15 var(--font-serif); color: var(--nt-gilt-hi); }
+.mapx-oc span:last-child { font: 600 0.88rem var(--font-num); color: var(--nt-ink-2); }
+.mapx-oc.warn { box-shadow: inset 3px 0 0 var(--danger-hi), inset 0 0 0 1px rgba(224, 90, 60, 0.4); }
+
+/* Inselblatt */
+.mapx-dossier { flex: none; }
+.mapx-dossier .nt-kicker { padding-right: 2rem; }
+.mapx-name { margin: 0.15rem 1.8rem 0 0; font: 400 1.5rem/1.15 var(--font-serif); letter-spacing: 0.02em; text-transform: none; color: var(--nt-gilt-hi); text-shadow: 0 1px 0 #000; }
+.mapx-epithet { margin: 0.05rem 0 0; font: italic 400 1.02rem/1.25 var(--font-serif); color: var(--nt-ink-2); }
+.mapx-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.55rem 0 0; }
+.mapx-info { margin: 0.6rem 0 0.7rem; font-size: 0.96rem; line-height: 1.42; color: var(--nt-ink); }
+.mapx-warn { margin: 0 0 0.6rem; padding: 0.35rem 0.65rem; font-size: 0.92rem; line-height: 1.35; color: #ffd0a8; background: linear-gradient(90deg, rgba(150, 40, 24, 0.5), rgba(150, 40, 24, 0.12)); box-shadow: inset 2px 0 0 var(--danger-hi); }
+.mapx-dist { margin: 0.5rem 0 0; font: italic 400 0.95rem/1.35 var(--font-serif); color: var(--nt-ink-2); }
+.mapx-trade { display: grid; gap: 0.35rem; margin-top: 0.7rem; padding-top: 0.65rem; border-top: 1px solid var(--nt-line-soft); font-size: 0.92rem; }
+.mapx-trade > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.6rem; }
+.mapx-trade b { flex: 0 0 5.4rem; font: 600 0.84rem var(--font-num); letter-spacing: 0.03em; color: #9fce86; }
+.mapx-trade > div + div b { color: #eeb37c; }
+.mapx-good { display: inline-flex; align-items: center; gap: 0.25rem; }
+.mapx-good .mapg { width: 1.3rem; height: 1.3rem; }
+.mapx-good em, .mapx-trade > div > em { font-style: normal; color: var(--nt-ink-2); }
+.mapx-black { margin: 0.1rem 0 0; color: #dcb4f2; }
+.mapx-act { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.8rem; }
+.mapx-act .nt-btn { flex: 1 1 7rem; }
+.mapx-travel { margin-top: 0.6rem; }
+.mapx-why { margin: 0.45rem 0 0; padding: 0; list-style: none; display: grid; gap: 0.2rem; font-size: 0.9rem; line-height: 1.35; color: #ffc3ab; }
+.mapx-why li { padding-left: 1rem; position: relative; }
+.mapx-why li::before { content: ''; position: absolute; left: 0.15rem; top: 0.45em; width: 0.4rem; height: 0.4rem; transform: rotate(45deg); background: var(--danger-hi); }
+.mapx-note { margin: 0.6rem 0 0; font-size: 0.92rem; color: #ffc27c; }
+.mapx-x.mapx-x { position: absolute; right: 0.55rem; top: 0.55rem; z-index: 2; width: 2rem; height: 2rem; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--nt-ink-2); font-size: 0.95rem; cursor: pointer; }
+@media (hover: hover) { .mapx-x.mapx-x:hover { color: var(--nt-gilt-hi); } }
+
+/* ---------- schmale Fenster und Handy: Tafeln als Schublade über der Karte ---------- */
+.mapx.no-legend .mapx-legend, .mapx.no-legend .mapx-wpbox { display: none; }
+.mapx .mapx-t4 { display: none; }
+@media (max-width: 1500px) {
+  .mapx-main { grid-template-columns: minmax(0, 1fr) 19.5rem; } .mapx-bar { gap: 0.8rem; } .mapx-tab.mapx-tab { min-width: 8rem; }
+  .mapx-ll .mapx-row.mapx-row { gap: 0.34rem; padding-inline: 0.12rem; font-size: 0.95rem; } .mapx-ll .mapx-row > .mapg { width: 1.35rem; height: 1.35rem; } .mapx-ll .mapx-row > em .mapg { width: 1rem; height: 1rem; }
+}
+@media (max-width: 1280px) { .mapx-tools :is(.mapx-t1, .mapx-t2, .mapx-t3) .nt-bi { font-size: 0; gap: 0; } .mapx-tools :is(.mapx-t1, .mapx-t2, .mapx-t3) .nt-g { font-size: 1.05rem; } }
+@media (max-width: 999px), (max-height: 519px) {
+  .mapx-bar { height: 3.05rem; gap: 0.5rem; }
+  .mapx-title { flex: 1 1 5rem; min-width: 0; }
+  .mapx-title .nt-kicker { display: none; }
+  .mapx-title .nt-title { font-size: 1.22rem; }
+  .mapx-switch { margin: 0; }
+  .mapx-tab.mapx-tab { min-width: 0; height: 2.4rem; padding: 0 0.45rem; font-size: 0.98rem; }
+  .mapx-tools { gap: 0.2rem; }
+  .mapx-zoom { display: none; }
+  .mapx-tools .nt-btn .nt-bi { font-size: 0; gap: 0; }
+  .mapx-tools .nt-btn .nt-g { font-size: 1.05rem; }
+  .mapx .mapx-t4 { display: inline-flex; }
+  .mapx-main { display: block; position: relative; }
+  .mapx-body { position: absolute; inset: 0; }
+  .mapx-side { position: absolute; right: 0; top: 0; bottom: 0; width: min(19rem, 86vw); padding: 0.55rem max(0.6rem, env(safe-area-inset-right)) 0.6rem 0.6rem; gap: 0.5rem; background: linear-gradient(270deg, rgba(10, 8, 6, 0.9), rgba(10, 8, 6, 0.55)); border: 0; }
+  .mapx.no-legend:not(.has-isle) .mapx-side { display: none; }
+  .mapx.no-legend .mapx-side { top: auto; max-height: 100%; background: none; pointer-events: none; }
+  .mapx.no-legend .mapx-side > * { pointer-events: auto; }
+  .mapx-dossier { flex: none; }
+  .mapx-row.mapx-row { min-height: 2.2rem; }
+}
+@media (max-width: 999px) and (orientation: portrait) {
+  /* zwei Zeilen: oben Titel, Werkzeuge und Schließen, darunter die beiden Reiter über die ganze Breite */
+  .mapx-bar { flex-wrap: wrap; height: auto; padding-top: max(0.35rem, env(safe-area-inset-top)); row-gap: 0.2rem; }
+  .mapx-title { flex: 1 1 4rem; }
+  .mapx-switch { order: 5; flex: 1 0 100%; }
+  .mapx-tab.mapx-tab { flex: 1; }
+}
+/* Schmales Hochformat: − und + entfallen (zwei Finger zoomen), damit Schließen in der ersten Zeile bleibt */
+@media (max-width: 560px) and (orientation: portrait) {
+  .mapx-tools .nt-btn.icon { display: none; }
+  .mapx-tools .nt-btn.nt-btn { width: 2.75rem; min-width: 0; padding-inline: 0; }
+  .mapx-bar { column-gap: 0.4rem; padding-inline: 0.7rem; }
+}
+/* Handy: Inselblatt als Leiste am Kartenfuß, aufgeklappt mit allen Angaben */
+.mapx-more { display: none; }
+@media (max-width: 720px), (max-height: 519px) {
+  .mapx-more.mapx-more { position: absolute; inset: 0; z-index: 1; display: block; width: auto; height: auto; min-height: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; cursor: pointer; }
+  .mapx-more i { position: absolute; right: 3.4rem; top: 1.2rem; width: 0.6rem; height: 0.6rem; border: solid var(--nt-gilt-hi); border-width: 2px 0 0 2px; transform: rotate(45deg); transition: transform 0.12s; }
+  .mapx.info-open .mapx-more.mapx-more { bottom: auto; height: 3.2rem; }
+  .mapx.info-open .mapx-more i { transform: translateY(-0.3rem) rotate(225deg); }
+  .mapx-x.mapx-x { right: 0.35rem; top: 0.35rem; width: 2.5rem; height: 2.5rem; }
+  .mapx.has-isle:not(.info-open) .mapx-dossier { min-height: 3.2rem; padding: 0.5rem 5.4rem 0.45rem 0.9rem; }
+  .mapx.has-isle:not(.info-open) .mapx-dossier > :not(.nt-kicker, .mapx-name, .mapx-more, .mapx-x) { display: none; }
+  .mapx.has-isle:not(.info-open) .mapx-dossier .mapx-name { margin: 0; font-size: 1.15rem; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mapx.has-isle:not(.info-open) .mapx-dossier .nt-kicker { margin: 0; padding: 0; font-size: 0.72rem; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mapx.no-legend:not(.info-open) .mapx-side { width: min(16rem, 72vw); }
+}
+
+/* Eigener Wegpunkt in der Welt: Name, Entfernung und Nadel über dem Punkt (eine einzige Marke, geführt von map/mapDesk.ts) */
+.wpmark {
+  position: fixed; left: 0; top: 0; z-index: var(--z-npc); display: grid; justify-items: center; line-height: 1.06; white-space: nowrap;
+  pointer-events: none !important; will-change: transform; transition: opacity 0.3s; text-shadow: 0 0 2px #0a0704, 0 0 3px #0a0704, 0 1px 4px rgba(10, 7, 4, 0.95);
+  padding: 0.35rem 1.5rem 0; background: radial-gradient(ellipse 50% 1.5rem at 50% 1.35rem, rgba(12, 8, 5, 0.72), rgba(12, 8, 5, 0.5) 55%, rgba(12, 8, 5, 0) 100%);
+}
+.wpmark b { font: 400 1.12rem/1.05 var(--font-serif); color: #e2f3ff; letter-spacing: 0.02em; }
+.wpmark span { font: 600 1rem/1.1 var(--font-num); color: #f1e0b8; font-variant-numeric: tabular-nums; }
+.wpmark img { width: 2.2rem; height: 2.2rem; margin-top: 0.12rem; filter: drop-shadow(0 2px 3px rgba(10, 7, 4, 0.7)); }
+.menu-open .wpmark, html.in-studio .wpmark, html.pro-cine .wpmark { visibility: hidden !important; }
+/* Unter einer Titel-Plakette („Neue Insel entdeckt“) macht die Marke Platz */
+.nt-plaque-layer:has(.nt-plaque) ~ .wpmark, .anime-impact.cine ~ .wpmark { opacity: 0; }
+
+/* Insel-Vorschau für andere Fenster (MapDesk.islandPreview): blendet ein, sobald sie gemalt ist */
+.isle-preview { display: block; opacity: 0; transition: opacity 0.3s; pointer-events: none; } .isle-preview.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .isle-preview { transition: none; } }

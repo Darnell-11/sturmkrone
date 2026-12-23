@@ -8,12 +8,14 @@
 // Spielerschiff deckelt der Gastgeber pro Salve (`capVolley`, data/balanceConfig.ts).
 // Je Bild entsteht nichts Neues: Matrizen, Vektoren und Quaternionen sind Modulvariablen, Schläge liegen in einem festen Vorrat, es gibt keine Abschlüsse.
 import {
-  BufferGeometry, Color, ConeGeometry, CustomBlending, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, OneFactor, Quaternion,
-  RingGeometry, SphereGeometry, SrcAlphaFactor, Vector3, ZeroFactor, type Material, type Scene,
+  BufferGeometry, Color, ConeGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion,
+  SphereGeometry, Vector3, type Material, type Scene,
 } from 'three';
 import { toon } from '../render/toon';
 import { disposeObject, markShared } from '../render/dispose';
 import { sharedGeo } from '../render/geoCache';
+import { battleFx } from '../vfx/battleFx';
+import { groundSigns, type GroundSign, type SignOpts } from '../vfx/groundSigns';
 import { capBossHit, dangerScale } from '../data/balanceConfig';
 import type { Ship } from '../entities/ship/ship';
 
@@ -46,7 +48,11 @@ const UP = new Vector3(0, 1, 0);
 const _bp = new Float32Array(LEVIATHAN_SEGS * 3);
 const _br = new Float32Array(LEVIATHAN_SEGS);
 const _tp = new Float32Array(LEVIATHAN_TSEG * 3);
-const KEEP_ALPHA = { blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor } as const;
+/** Warnfläche eines Tentakel-Schlags: liegt auf den Wellen und füllt sich bis zum Schlag */
+const SLAM_SIGN: SignOpts = { sea: true, time: 0 };
+const SLAM_R = 16;
+/** Schritt der Wellenfront (m), in dem neue Kämme brechen */
+const WAVE_STEP = 10;
 /** Winkel der vier Schuppenplatten je Glied (rad, von oben zur Seite: − innen, + außen) */
 const PLATE_ANGLE = [-0.95, -0.32, 0.32, 0.95] as const;
 
@@ -77,7 +83,7 @@ function levKit(): LevKit {
 }
 
 /** Ein Tentakel-Schlag; die Einträge liegen im festen Vorrat `pool` und werden nur ein- und ausgeschaltet */
-interface Slam { x: number; z: number; t: number; tent: number; hit: boolean; ring: Mesh; on: boolean }
+interface Slam { x: number; z: number; t: number; tent: number; hit: boolean; sign: GroundSign | null; on: boolean }
 
 export class LeviathanBoss {
   readonly group = new Group();
@@ -88,8 +94,6 @@ export class LeviathanBoss {
   private readonly glows: InstancedMesh;
   private readonly head = new Group();
   private readonly eyes: Mesh[] = [];
-  private readonly rings: Mesh[] = [];
-  private readonly wave: Mesh;
   /** Fester Vorrat der Schläge (einer je Warnring) und die gerade laufenden daraus */
   private readonly pool: Slam[] = [];
   private readonly slams: Slam[] = [];
@@ -107,6 +111,7 @@ export class LeviathanBoss {
   private waveT = 9;
   private waveR = -1;
   private wavePrev = 0;
+  private waveStep = 0;
   private diveT = 18;
   private diving = 0;
   private flash = 0;
@@ -161,18 +166,9 @@ export class LeviathanBoss {
       }
     }
     this.head.traverse((o) => { o.castShadow = o !== this.head; o.userData.noOutline = true; });
-    const ringMat = () => new MeshBasicMaterial({ color: new Color(2.6, 0.25, 0.15), transparent: true, depthWrite: false, side: DoubleSide, fog: false, toneMapped: false, ...KEEP_ALPHA });
-    for (let i = 0; i < TELE; i++) {
-      const r = new Mesh(new RingGeometry(0.78, 1, 48).rotateX(-Math.PI / 2), ringMat());
-      r.visible = false; r.renderOrder = 4; r.userData.noOutline = true;
-      this.rings.push(r);
-      this.pool.push({ x: 0, z: 0, t: 0, tent: 0, hit: false, ring: r, on: false });
-      this.group.add(r);
-    }
+    for (let i = 0; i < TELE; i++) this.pool.push({ x: 0, z: 0, t: 0, tent: 0, hit: false, sign: null, on: false });
     for (let i = 0; i < TENT; i++) this.slamOf.push(null);
-    this.wave = new Mesh(new RingGeometry(0.975, 1, 128).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: new Color(0.95, 1.15, 1.3), transparent: true, depthWrite: false, side: DoubleSide, fog: false, toneMapped: false, ...KEEP_ALPHA }));
-    this.wave.visible = false; this.wave.renderOrder = 4; this.wave.userData.noOutline = true;
-    this.group.add(this.body, this.plates, this.spikes, this.tents, this.glows, this.head, this.wave);
+    this.group.add(this.body, this.plates, this.spikes, this.tents, this.glows, this.head);
     this.group.name = 'leviathan';
     scene.add(this.group);
   }
@@ -197,7 +193,7 @@ export class LeviathanBoss {
   remoteSlam(x: number, z: number) {
     const sl = this.takeSlam();
     if (!sl) return;
-    sl.x = x; sl.z = z; sl.t = 0; sl.tent = this.slams.length % TENT; sl.hit = false; sl.on = true; sl.ring.visible = true;
+    sl.x = x; sl.z = z; sl.t = 0; sl.tent = this.slams.length % TENT; sl.hit = false; sl.on = true; sl.sign = groundSigns().open('circle', sl.x, 0, sl.z, 0, SLAM_R, SLAM_SIGN);
     this.slams.push(sl);
   }
   get headPos() { return this.head.position; }
@@ -216,12 +212,10 @@ export class LeviathanBoss {
     this.group.position.set(0, 0, 0);
     this.head.position.set(at.x, -3000, at.z);
     for (const im of [this.body, this.plates, this.spikes, this.tents, this.glows]) LeviathanBoss.park(im, at);
-    for (const r of this.rings) { r.visible = true; r.position.set(at.x, -3000, at.z); }
-    this.wave.visible = true; this.wave.position.set(at.x, -3000, at.z);
   }
 
   private clearSlams() {
-    for (let i = 0; i < this.pool.length; i++) { this.pool[i].on = false; this.pool[i].ring.visible = false; }
+    for (let i = 0; i < this.pool.length; i++) { const s = this.pool[i]; s.on = false; groundSigns().close(s.sign); s.sign = null; }
     this.slams.length = 0;
   }
 
@@ -236,7 +230,6 @@ export class LeviathanBoss {
     this.sub = 0; this.diving = 0; this.slamT = 4; this.waveT = 9; this.waveR = -1; this.diveT = 18;
     // nach dem Vorwärmen (alles sichtbar) sind Warnringe und Welle frei
     this.clearSlams();
-    this.wave.visible = false;
     this.group.visible = true;
   }
 
@@ -246,7 +239,6 @@ export class LeviathanBoss {
     this.mirrorUp = -1;
     this.group.visible = false;
     this.clearSlams();
-    this.wave.visible = false;
   }
 
   /** Trifft eine Kanonenkugel den Körper? (nur aufgetaucht) */
@@ -319,13 +311,13 @@ export class LeviathanBoss {
           const lead = 1.8;
           sl.x = ship.x + Math.sin(ship.heading) * ship.speed * lead + (Math.random() - 0.5) * 8;
           sl.z = ship.z + Math.cos(ship.heading) * ship.speed * lead + (Math.random() - 0.5) * 8;
-          sl.t = 0; sl.tent = this.slams.length % TENT; sl.hit = false; sl.on = true; sl.ring.visible = true;
+          sl.t = 0; sl.tent = this.slams.length % TENT; sl.hit = false; sl.on = true; sl.sign = groundSigns().open('circle', sl.x, 0, sl.z, 0, SLAM_R, SLAM_SIGN);
           this.slams.push(sl);
           h.slam?.(sl.x, sl.z);
         }
       }
       this.waveT -= dt;
-      if (this.waveT <= 0 && this.waveR < 0) { this.waveT = 9 + Math.random() * 4; this.waveR = 4; this.wavePrev = 0; h.splash(this.x, this.z, true); }
+      if (this.waveT <= 0 && this.waveR < 0) { this.waveT = 9 + Math.random() * 4; this.waveR = 4; this.wavePrev = 0; this.waveStep = 0; h.splash(this.x, this.z, true); }
     }
     // Wellenstoß: Ring breitet sich aus, wer ihn kreuzt, wird weggedrückt
     if (this.waveR >= 0) {
@@ -336,28 +328,25 @@ export class LeviathanBoss {
         h.hitShip(this.dmgBase * 3.2, nx * 9, nz * 9);
         h.shake(0.5);
       }
-      this.wave.visible = true;
-      this.wave.position.set(this.x, heightAt(this.x, this.z) + 0.4, this.z);
-      this.wave.scale.setScalar(this.waveR);
-      (this.wave.material as MeshBasicMaterial).opacity = 0.5 * (1 - this.waveR / 300);
-      if (this.waveR > 300) { this.waveR = -1; this.wave.visible = false; }
+      // brechende Kämme laufen mit der Front (früher ein glatter weißer Reif)
+      if (this.waveR >= this.waveStep) { this.waveStep = this.waveR + WAVE_STEP; battleFx().surge(this.x, this.z, this.waveR, Math.max(0, 1 - this.waveR / 300)); }
+      if (this.waveR > 300) this.waveR = -1;
     }
     // Tentakel-Schläge: Warnring (1,8 s), dann Schlag
     for (let i = this.slams.length - 1; i >= 0; i--) {
       const s = this.slams[i];
       s.t += dt;
       const k = Math.min(1, s.t / 1.8);
-      s.ring.position.set(s.x, heightAt(s.x, s.z) + 0.3, s.z);
-      s.ring.scale.setScalar(16 * (0.55 + 0.45 * k));
-      (s.ring.material as MeshBasicMaterial).opacity = 0.25 + 0.65 * k * (0.75 + 0.25 * Math.sin(this.t * 18));
+      if (s.sign) s.sign.k = k;
       if (!s.hit && s.t >= 1.8) {
         s.hit = true;
+        groundSigns().close(s.sign); s.sign = null;
         h.splash(s.x, s.z, true);
         h.shake(0.45);
         if (ship && Math.hypot(ship.x - s.x, ship.z - s.z) < 17 + ship.cls.W * 0.5) h.hitShip(this.dmgBase * 9, 0, 0);
       }
       if (s.t > 2.6) {
-        s.ring.visible = false; s.on = false;
+        s.on = false;
         // Abtausch mit dem letzten Eintrag: nichts wird neu angelegt
         const last = this.slams.length - 1;
         if (i !== last) this.slams[i] = this.slams[last];

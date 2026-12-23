@@ -12,7 +12,9 @@ import type { HeroNpcDef, IslandLifeBlueprint, LifeAct, WeatherMode } from './is
 import { LifeNav } from './lifeNav';
 import { SPACE, lifeAudioLevels, npcHair, type LifeAudioLevels } from './lifeRules';
 import { hashN, heroPlan, planPopulation, rosterOf, SLOT_HOURS, weatherMode, dayPhase, type Assignment, type FillAgent, type HeroPlan } from './npcSchedule';
+import { Porters } from './porters';
 import { TownFolk, WORK_CLIP } from './townFolk';
+import { folkCloth, lcg, townLook, townSeed } from './castLook';
 
 export interface IslandLifeHost {
   assets: CharacterAssets;
@@ -35,7 +37,13 @@ export class IslandLife {
   readonly heroes: TownFolk[] = [];
   readonly fill: TownFolk[] = [];
   readonly all: TownFolk[] = [];
-  private readonly roster: FillAgent[];
+  readonly roster: FillAgent[];
+  /** 6.0: Kistenträger (Strecken des Bauplans) */
+  readonly porters: Porters;
+  /** 6.0: Alarm (Kampf im Hafen): alle in Deckung wie im Orkan */
+  alarm = false;
+  /** 6.0: Podeste und Vorbauten zählen beim Aufstellen als Boden (selbst entstandene Hafenpläne) */
+  porch = false;
   private readonly plan: Assignment[] = [];
   private readonly heroDefs: HeroNpcDef[] = [];
   private readonly hp: HeroPlan = { at: [0, 0, 0], working: false, sheltered: false };
@@ -57,6 +65,37 @@ export class IslandLife {
     this.nav = new LifeNav(bp.nav);
     this.roster = rosterOf(bp);
     for (const z of bp.fillPopulation.zones) if (z.indoor) this.indoorZones.add(z.id);
+    this.porters = new Porters(bp.fillPopulation.carry ?? [], ox, oz, host.ground, (f, x, z, yaw) => this.aim(f, x, z, yaw, 'carry', null, 0, false));
+  }
+
+  /**
+   * 6.0: vorhandene Figuren übernehmen (Häfen leihen sich die Bewohner von Ankerglück, während die Stadt ruht: kein Speicher, keine neuen
+   * Shader, alles vorgewärmt). Je Person die Figur ihrer Rolle, versetzt nach dem Startwert der Insel; ohne passende Figur bleibt der Platz leer.
+   */
+  adopt(pool: readonly { f: TownFolk; role: string }[], hour: number, weatherId: string, fury: number, max = 99) {
+    const taken = new Set<TownFolk>(), n = pool.length;
+    this.fill.length = 0; this.all.length = 0;
+    // weniger Leute (Sparstufe): gleichmäßig aus allen Rollen, der erste Träger bleibt
+    const R = this.roster.length, take = Math.min(R, max);
+    for (const p of pool) p.f.stow();
+    for (const ag of this.roster) {
+      let got: TownFolk | null = null;
+      if (Math.floor(((ag.index + R - 1) * take) / R) < Math.floor(((ag.index + R) * take) / R)) {
+        const o = hashN(this.bp.seed, ag.def.role.length, 5) % Math.max(1, n);
+        for (let k = 0; k < n && !got; k++) { const p = pool[(o + k) % n]; if (p.role === ag.def.role && !taken.has(p.f)) got = p.f; }
+      }
+      this.fill.push(got as TownFolk);
+      if (got) { taken.add(got); this.all.push(got); }
+    }
+    this.alarm = false;
+    this.resume(hour, weatherId, fury);
+  }
+
+  /** 6.0: geliehene Figuren zurückgeben (unsichtbar, ohne Last); die Stadt stellt sie bei `resume` wieder an ihre Plätze */
+  release() {
+    this.porters.reset();
+    for (const f of this.all) f.stow();
+    this.fill.length = 0; this.all.length = 0;
   }
 
   /** Figuren anlegen (Teilschritte für den Ladebildschirm; liefert den Fortschritt 0 … 1) */
@@ -67,9 +106,8 @@ export class IslandLife {
     for (const h of this.bp.heroNpcs) {
       const def = TOWN_NPCS.find((d) => d.id === h.id);
       if (!def) continue;
-      const seed = hashN(this.bp.seed, strHash(h.id), 13);
-      let look = randomLook(lcg(seed), def.role);
-      look.hairColor = npcHair(seed);
+      const seed = townSeed(this.bp.seed, h.id);
+      let look = townLook(this.bp.seed, h.id, def.role);
       look = this.host.dress?.(h.id, look) ?? look;
       const f = new TownFolk(this.host.assets, look, this.host.ground, def.role, seed, this.host.outline, 1.05 + (seed % 7) * 0.03, true);
       f.townDef = def;
@@ -87,6 +125,7 @@ export class IslandLife {
         look.outfitColor = MUTED[ag.lookSeed % MUTED.length];
         look.coatColor = MUTED[(ag.lookSeed >>> 4) % MUTED.length];
         if (look.hat === 'kochmuetze' || look.hat === 'suedwester') look.hat = 'keiner';
+        folkCloth(look, this.bp.seed, ag.index);
       }
       const f = new TownFolk(this.host.assets, look, this.host.ground, npc, ag.lookSeed, this.host.outline, ag.pace, false);
       this.fill.push(f); this.all.push(f);
@@ -120,21 +159,42 @@ export class IslandLife {
       f.setWeather(this.weather);
     }
     planPopulation(this.bp, this.roster, hour, this.weather, this.plan);
-    const P = this.bp.fillPopulation;
-    for (const ag of this.roster) {
+    if (instant) this.porters.reset();
+    this.slot = slot;
+    for (const ag of this.roster) this.assign(ag, instant);
+  }
+  private slot = 0;
+
+  /** Ziel einer Person nach ihrem Plan */
+  private assign(ag: FillAgent, instant: boolean) {
+    const P = this.bp.fillPopulation, slot = this.slot;
+    {
       const f = this.fill[ag.index], a = this.plan[ag.index];
+      if (!f) return;
       f.setWeather(this.weather);
+      // 6.0: Kistenträger – im Dienst führt ihn `Porters`; wird er abgelöst, bringt er zuerst seine Last ans Ziel
+      if (ag.def.schedule.mittag.act === 'carry' && P.carry && ag.roleIndex < P.carry.length) {
+        const r = ag.roleIndex;
+        if (a.act === 'carry') {
+          f.lamp(false); f.indoor = false; f.tgt.gn = 0;
+          const on = this.porters.routes[r].f === f;
+          if (!on) { const at = this.porters.startAt(r); this.aim(f, at[0], at[1], at[2], 'carry', null, 0, instant); }
+          this.porters.begin(r, f);
+          return;
+        }
+        if (!this.porters.end(r)) return;
+      }
       f.lamp(this.night && ag.def.role === 'wache');
       let seatY = 0, work: string | null = null;
       if (a.act === 'sit' && a.seat >= 0) seatY = P.seatAnchors[a.seat].y;
       const zid = a.act === 'sit' && a.seat >= 0 ? P.seatAnchors[a.seat].zone : a.zone;
       f.indoor = !!zid && this.indoorZones.has(zid);
-      if (a.act === 'work') work = WORK_CLIP[ag.def.role === 'dock' ? 'dock' : 'guard'];
+      if (a.act === 'work') work = WORK_CLIP[(a.zone && P.zones.find((z) => z.id === a.zone)?.clip) || (ag.def.role === 'dock' ? 'dock' : 'guard')];
       if (a.act === 'patrol') {
         this.loopAt[ag.index] = (hashN(this.bp.seed, ag.index, slot) % P.patrolLoops[a.loop].pts.length);
         const p = P.patrolLoops[a.loop].pts[this.loopAt[ag.index]];
         this.aim(f, p[0], p[1], 0, 'patrol', null, 0, instant);
-        continue;
+        return;
       }
       // Gesprächsrunde: Mitte der Runde (Platz der Zone)
       const tg = f.tgt;
@@ -151,20 +211,20 @@ export class IslandLife {
     const t = f.tgt, x = this.wx(lx), z = this.wz(lz);
     const same = Math.abs(t.x - x) < 0.05 && Math.abs(t.z - z) < 0.05 && t.act === act;
     t.x = x; t.z = z; t.yaw = yaw; t.act = act; t.work = (work as never) ?? null; t.seatY = seatY;
-    if (instant) { f.placeAt(x, z, yaw); return; }
+    if (instant) { f.placeAt(x, z, yaw, this.porch); return; }
     if (same && Math.hypot(f.x - x, f.z - z) < 0.5) { f.settle(); return; }
     const n = this.nav.path(f.x - this.ox, f.z - this.oz, lx, lz, this.tmpPath);
     for (let i = 0; i < n; i++) { this.tmpPath[i * 2] += this.ox; this.tmpPath[i * 2 + 1] += this.oz; }
     this.stats.paths++;
     if (n) f.goTo(this.tmpPath, n);
-    else f.placeAt(x, z, yaw);
+    else f.placeAt(x, z, yaw, this.porch);
   }
 
   /**
    * Ein Schritt: `hour` 0 … 24, Wetterkennung und Orkan-Stärke, Spielfigur zu Fuß (Welt, y = Fuß) mit Tempo, Kamera.
    */
   update(dt: number, hour: number, weatherId: string, fury: number, player: Vector3 | null, pSpeed: number, cam: Vector3) {
-    const w = weatherMode(weatherId, fury);
+    const w = this.alarm ? 'orkan' : weatherMode(weatherId, fury);
     if (w !== this.weather) { this.weather = w; this.key = ''; }
     this.replan(hour, false);
     const P = this.bp.fillPopulation;
@@ -180,7 +240,7 @@ export class IslandLife {
     // Streifen: am Ziel den nächsten Punkt der Runde nehmen
     for (const ag of this.roster) {
       const f = this.fill[ag.index], a = this.plan[ag.index];
-      if (a.act !== 'patrol' || f.moving) continue;
+      if (!f || a.act !== 'patrol' || f.moving) continue;
       const pts = P.patrolLoops[a.loop].pts;
       if (Math.hypot(f.x - this.wx(pts[this.loopAt[ag.index]][0]), f.z - this.wz(pts[this.loopAt[ag.index]][1])) > 1.2) continue;
       this.loopAt[ag.index] = (this.loopAt[ag.index] + 1) % pts.length;
@@ -191,6 +251,7 @@ export class IslandLife {
       t.x = this.wx(p[0]); t.z = this.wz(p[1]); t.yaw = 0;
       if (n) f.goTo(this.tmpPath, n);
     }
+    if (this.porters.routes.length) this.porters.update(this.porterFreed);
     const o = this.others, max = o.length / 5;
     for (const f of this.all) {
       if (!f.shown) continue;
@@ -207,6 +268,11 @@ export class IslandLife {
       this.stats.ticks++;
     }
   }
+
+  /** 6.0: Träger abgelöst (Last steht): jetzt nach seinem Plan weiter */
+  private readonly porterFreed = (route: number) => {
+    for (const ag of this.roster) if (ag.def.schedule.mittag.act === 'carry' && ag.roleIndex === route) { this.assign(ag, false); return; }
+  };
 
   /**
    * 4.9.8b-MemOpt: nach einer Pause (Spieler auf hoher See, `SeaWorld.updateNpcs`) nahtlos weiter – jede Figur steht sofort dort, wo sie zur
@@ -254,9 +320,3 @@ export class IslandLife {
   }
 }
 
-function strHash(s: string): number { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }
-/** kleiner deterministischer Zufall für das Aussehen */
-function lcg(seed: number): () => number {
-  let s = (seed >>> 0) || 1;
-  return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
-}

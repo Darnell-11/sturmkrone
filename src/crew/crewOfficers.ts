@@ -78,7 +78,20 @@ export const OFFICER_DEFS: readonly OfficerDef[] = [
     { name: 'Gezeitenruf', desc: 'Heilende Wellen, Äther-Salven auf Feinde, halbe Verwundungszeit und Heilkosten.' }),
 ];
 
-export const OFFICER_BY_ID: Readonly<Record<string, OfficerDef>> = Object.fromEntries(OFFICER_DEFS.map((d) => [d.id, d]));
+/**
+ * 6.0: Trophäen-Offiziere – je Posten einer, legendär, nur über Raid-Meilensteine (`raid/raidSave.ts`). Bewusst NICHT in `OFFICER_DEFS`: Taverne,
+ * Wunschliste und Kaper-Münzen-Laden würfeln nur aus der Tabelle oben.
+ */
+export const TROPHY_OFFICERS: readonly OfficerDef[] = [
+  O('philippa', 'Philippa Bastionsfall', 'kanonier', 'legendaer', true, 1, 'f_pirate_braidwaves', '#A8442A', 'keiner', 'inferno', 'Mauern sind nur Holz, das länger braucht.'),
+  O('ingmar', 'Ingmar Riffleser', 'navigator', 'legendaer', false, 2, 'm_corsair_waves', '#8C8A88', 'vollbart', 'sturm', 'Jede Festung hat eine Fahrrinne. Man muss sie nur überleben.'),
+  O('balduin', 'Balduin Flaggenmast', 'zimmermann', 'legendaer', false, 5, 'm_pirate_halfup', '#3A2618', 'kinnbart', 'koenigslicht', 'Wo ich einen Mast setze, da bleibt er stehen.'),
+  O('wulfgar', 'Wulfgar Torbrecher', 'enterer', 'legendaer', false, 3, 'm_pirate_braids', '#A8442A', 'vollbart', 'blut', 'Anklopfen ist für Leute ohne Axt.'),
+  O('oda', 'Doktor Oda Lazarus', 'arzt', 'legendaer', true, 4, 'f_corsair_bun', '#F0E6C8', 'keiner', 'geister', 'Mir ist noch niemand liegen geblieben.'),
+];
+export const isTrophyOfficer = (id: string): boolean => TROPHY_OFFICERS.some((d) => d.id === id);
+
+export const OFFICER_BY_ID: Readonly<Record<string, OfficerDef>> = Object.fromEntries([...OFFICER_DEFS, ...TROPHY_OFFICERS].map((d) => [d.id, d]));
 export const officerDef = (id: string): OfficerDef | null => OFFICER_BY_ID[id] ?? null;
 /** Starter-Offizier jedes Spielstands */
 export const STARTER_OFFICER = 'tjark';

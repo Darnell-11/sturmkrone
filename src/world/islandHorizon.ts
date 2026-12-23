@@ -8,6 +8,7 @@ import {
 } from 'three';
 import { markShared } from '../render/dispose';
 import { fogUniforms } from '../render/atmosphere';
+import { pointSizeUniform } from '../render/planarReflection';
 import { coastK, WATERLINE, type WalkIsland } from './islandGround';
 
 /** Was die Silhouette von einer Insel wissen muss (die Felder von `WalkIsland`) */
@@ -30,8 +31,8 @@ export interface HorizonData {
 
 const SEGMENTS = 28;
 const HILL_SEGMENTS = 10;
-/** Höhe des Gischtbands (m): bei 2 600 m Abstand knapp ein Bildpunkt */
-const FOAM_HEIGHT = 2.2;
+/** Höhe des Gischtbands (m): eine feine Linie an der Kimm (2,2 m standen auf flachen Schären als weißer Balken über dem Wasser) */
+const FOAM_HEIGHT = 1.2;
 
 /** Silhouette und Gischtband einer Insel als reine Zahlenfelder (deterministisch, nur aus den Inselwerten) */
 export function buildHorizonData(isl: HorizonShape, kind: string): HorizonData {
@@ -118,19 +119,28 @@ function materials() {
     // (früher standen sie ohne Nebel als scharfe Schatten hinter einer Nebelwand)
     silMat = markShared(new MeshBasicMaterial({ color: 0x3a4a44, fog: true, side: DoubleSide }));
     foamMat = markShared(new MeshBasicMaterial({ color: 0xf2fbff, fog: true, side: DoubleSide }));
-    silMat.onBeforeCompile = fogUniforms;
-    foamMat.onBeforeCompile = fogUniforms;
+    // Update 6.0: `skSil` = Schatten der Gewitterwand (atmosphere.ts); gleicher Programmschlüssel wie alle Materialien mit `fogUniforms`, also kein neues Programm
+    for (const mt of [silMat, foamMat]) { mt.onBeforeCompile = (sh) => { fogUniforms(sh); sh.uniforms.skSil = { value: 1 }; }; mt.customProgramCacheKey = () => fogUniforms.toString(); }
     const c = document.createElement('canvas');
     c.width = c.height = 64;
     const g = c.getContext('2d')!;
     const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.25, 'rgba(255,230,170,0.85)'); grad.addColorStop(1, 'rgba(255,170,60,0)');
+    grad.addColorStop(0, 'rgba(255,250,235,1)'); grad.addColorStop(0.1, 'rgba(255,232,180,0.9)'); grad.addColorStop(0.24, 'rgba(255,190,100,0.26)'); grad.addColorStop(0.55, 'rgba(255,160,70,0.06)'); grad.addColorStop(1, 'rgba(255,150,60,0)');
     g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
     beaconTex = markShared(new CanvasTexture(c));
     // Feuer als Punkte fester Bildgröße (wie ein Stern am Horizont); Helligkeit je Feuer über die Eckpunktfarbe
     beaconMat = markShared(new PointsMaterial({ map: beaconTex, size: 13, sizeAttenuation: false, vertexColors: true, blending: AdditiveBlending, depthWrite: false, transparent: true, fog: false, toneMapped: false }));
+    beaconMat.onBeforeCompile = (sh) => pointSizeUniform(sh);
   }
   return { sil: silMat!, foam: foamMat!, beacon: beaconMat! };
+}
+
+/** Eigenes Material mit demselben Programm wie die Silhouetten (6.0: Schiffe am Horizont, `farFleet.ts`); Farbe setzt der Nutzer je Bild */
+export function horizonMaterial(): MeshBasicMaterial {
+  const m = markShared(new MeshBasicMaterial({ color: 0xffffff, fog: true, side: DoubleSide }));
+  m.onBeforeCompile = (sh) => { fogUniforms(sh); sh.uniforms.skSil = { value: 1 }; };
+  m.customProgramCacheKey = () => fogUniforms.toString();
+  return m;
 }
 
 /** Eine Insel auf HORIZON_LOD: ihre Zahlenfelder und ihr Platz in der Welt */
@@ -168,15 +178,16 @@ export class HorizonLayer {
 
   isShown(i: number): boolean { return this.shown.has(i); }
 
-  data(i: number, isl: HorizonShape, kind: string): HorizonData {
+  data(i: number, isl: HorizonShape, kind: string, make?: () => HorizonData): HorizonData {
     let d = this.cache.get(i);
-    if (!d) { d = buildHorizonData(isl, kind); this.cache.set(i, d); }
+    if (!d) { d = make ? make() : buildHorizonData(isl, kind); this.cache.set(i, d); }
     return d;
   }
 
-  show(i: number, isl: HorizonShape, kind: string, x: number, z: number): void {
+  /** `make`: eigene Silhouette (6.0: aus dem Bauplan der Insel, islands600/horizon600.ts), einmal gerechnet */
+  show(i: number, isl: HorizonShape, kind: string, x: number, z: number, make?: () => HorizonData): void {
     if (this.shown.has(i)) return;
-    this.shown.set(i, { x, z, d: this.data(i, isl, kind) });
+    this.shown.set(i, { x, z, d: this.data(i, isl, kind, make) });
     this.dirty = true;
   }
 
@@ -240,7 +251,8 @@ export class HorizonLayer {
     const m = materials();
     this.tmp.copy(LAND).multiplyScalar(0.3 + 0.7 * sun).lerp(fog, 0.22).lerp(HAZE_BLUE, 0.12 * sun).lerp(NIGHT_TINT, 0.6 * night);
     m.sil.color.copy(this.tmp);
-    m.foam.color.copy(fog).lerp(WHITE, 0.55).multiplyScalar(0.7 + 0.3 * sun);
+    // Update 6.0: die ferne Brandung bekommt das Licht des Dunstes (früher leuchtete sie nachts und im Abendrot als weißer Balken)
+    m.foam.color.copy(fog).lerp(WHITE, 0.08 * sun * sun);
     const clear = Math.min(1, Math.max(0, (fogFar - 700) / 1900));
     const bp = this.beacons;
     if (!bp) return;
@@ -249,7 +261,8 @@ export class HorizonLayer {
     const flicker = 0.9 + 0.1 * Math.sin(time * 7.3);
     for (let j = 0; j < this.beaconInfo.length; j++) {
       const info = this.beaconInfo[j];
-      const k = Math.max(info.dayK, night) * info.size * flicker * 0.32 * clear;
+      // Update 6.0: ein Feuer ist ein Lichtpunkt – solange der Himmel noch hell ist, sieht man es kaum (keine schwebenden Kugeln im Abendrot)
+      const k = Math.max(info.dayK * 0.5, night * night) * info.size * flicker * 0.4 * clear;
       arr[j * 3] = BEACON_COL.r * k; arr[j * 3 + 1] = BEACON_COL.g * k; arr[j * 3 + 2] = BEACON_COL.b * k;
     }
     col.needsUpdate = true;

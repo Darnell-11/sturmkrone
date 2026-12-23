@@ -7,6 +7,7 @@ import {
   ShaderMaterial,
   Uniform,
   Vector2,
+  Vector4,
   WebGLRenderTarget,
   type DepthPackingStrategies,
   type PerspectiveCamera,
@@ -58,7 +59,8 @@ const AO_FRAG = /* glsl */ `
     ivec2 p = clamp(ivec2(vUv * fsize), ivec2(1), size - 2);
     float d = skDepth(p);
     // Himmel und Wasser (Alpha-Markierung) bekommen keine Verdeckung
-    if (d >= SK_SKY_DEPTH || textureLod(tColor, (vec2(p) + 0.5) / fsize, 0.0).a < 0.5) { gl_FragColor = vec4(1.0, 1e4, 0.0, 1.0); return; }
+    float srcA = textureLod(tColor, (vec2(p) + 0.5) / fsize, 0.0).a;
+    if (d >= SK_SKY_DEPTH || srcA < 0.5) { gl_FragColor = vec4(1.0, 1e4, 0.0, 1.0); return; }
     vec3 P = skViewPos(p, d, fsize);
     float dist = max(-P.z, cameraNear);
     vec3 N = skNormalAt(p, P, fsize);
@@ -95,6 +97,9 @@ const AO_FRAG = /* glsl */ `
     }
     occ = clamp(occ / float(DIRS) * 1.8, 0.0, 1.0);
     occ *= 1.0 - smoothstep(fadeFar * 0.55, fadeFar, dist);
+    // Update 6.0 (1.4): Alpha über 1 = Rauch, Gischt oder Staub davor (smokeMask in world/smoke.ts): dort verschwindet die Verdeckung mit der Deckung
+    // der Wolke. Nur hier möglich: die Tiefenunschärfe danach begrenzt Alpha auf 1
+    occ *= clamp(1.0 - 2.4 * (srcA - 1.0), 0.0, 1.0);
     gl_FragColor = vec4(1.0 - occ, dist, 0.0, 1.0);
   }
 `;
@@ -179,6 +184,8 @@ const COMPOSITE_FRAG = /* glsl */ `
   uniform sampler2D tAo;
   uniform vec2 aoTexel;
   uniform float intensity;
+  uniform vec4 aoBehind;
+  uniform vec4 aoSide;
   // eine Probe genau auf der Ecke zwischen vier Bildpunkten des Verdeckungsbildes (bilinear = Mittel dieser vier);
   // nur ähnliche Tiefe zählt (keine dunklen Höfe an Silhouetten)
   void aoTap(const in vec2 corner, const in float weight, const in float dist, const in float tol, inout float sum, inout float wsum) {
@@ -202,6 +209,9 @@ const COMPOSITE_FRAG = /* glsl */ `
     aoTap(k + vec2(0.0, 1.0), (1.0 - t.x) * t.y, dist, tol, sum, wsum);
     aoTap(k + vec2(1.0, 1.0), t.x * t.y, dist, tol, sum, wsum);
     float ao = wsum > 1e-4 ? clamp(sum / wsum, 0.0, 1.0) : 1.0;
+    // Update 6.0: Porträt-Unschärfe der Gespräche – außerhalb der Schärfe (Hintergrund und Schulter vorn) keine scharfen Verdeckungskanten (z = 0: ohne Wirkung)
+    // (aoSide: ebenso, was gleich weit weg, aber weit neben dem Gesicht liegt: x = Bildstelle, y = Bildbreite in m je Meter Abstand, z/w = von … bis)
+    ao = mix(ao, 1.0, aoBehind.z * max(smoothstep(aoBehind.x, aoBehind.y, abs(dist - aoBehind.w)), smoothstep(aoSide.z, aoSide.w, abs(uv.x - aoSide.x) * aoSide.y * dist)));
     // Figuren (4.6G.2): Haut, Haar und Augen (Alpha 0,99) bleiben frei, Kleidung (0,98) bekommt nur gut die Hälfte – sonst legt die
     // halbe Auflösung unter Haarsträhnen und Krempen schmutzige Flecken aufs Gesicht. Alpha aus dem unbearbeiteten Szenenbild.
     float srcA = texture2D(inputBuffer, uv).a;
@@ -224,6 +234,8 @@ export class AoEffect extends Effect {
         ['tAo', new Uniform(pass.target.texture)],
         ['aoTexel', new Uniform(new Vector2(1, 1))],
         ['intensity', new Uniform(intensity)],
+        ['aoBehind', new Uniform(new Vector4(0, 1, 0, 0))],
+        ['aoSide', new Uniform(new Vector4(0.5, 0, 1, 2))],
       ]),
     });
     this.pass = pass;
@@ -232,6 +244,11 @@ export class AoEffect extends Effect {
 
   /** Grundstärke der Stufe (0 = aus: der Hilfsdurchgang läuft dann nicht) */
   setBase(intensity: number) { this.base = intensity; }
+
+  /** 6.0: Verdeckung abseits der Schärfe (`focus`, von … bis m davor und dahinter) um den Anteil `k` zurücknehmen (Gespräche) */
+  fadeBehind(focus: number, from: number, to: number, k: number) { (this.uniforms.get('aoBehind')!.value as Vector4).set(from, to, k, focus); }
+  /** … und seitlich vom Gesicht: `u` = seine Bildstelle 0 … 1, `width` = Bildbreite in Metern je Meter Abstand */
+  fadeBeside(u: number, width: number, side: readonly [number, number]) { (this.uniforms.get('aoSide')!.value as Vector4).set(u, width, side[0], side[1]); }
 
   override update() {
     this.uniforms.get('intensity')!.value = Math.min(1.25, this.base * aoShared.boost);

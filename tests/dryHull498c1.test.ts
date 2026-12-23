@@ -93,7 +93,7 @@ describe('4.9.8c-1 trockener Rumpf', () => {
     }
   });
 
-  it('Shader-Text: feste Schleife über MAX_DRY ≥ 4, gleiche Konstanten wie der CPU-Zwilling; Ozean-Schlüssel sk-ocean34', () => {
+  it('Shader-Text: feste Schleife über MAX_DRY ≥ 4, gleiche Konstanten wie der CPU-Zwilling; Ozean-Schlüssel sk-ocean60', () => {
     expect(MAX_DRY).toBeGreaterThanOrEqual(4);
     expect(DRY_GLSL).toContain(`uniform mat4 uDry[${MAX_DRY}]`);
     expect(DRY_GLSL).toContain(`float edge = ${DRY_INSET};`);
@@ -112,7 +112,7 @@ describe('4.9.8c-1 trockener Rumpf', () => {
     expect(DRY_GLSL.match(/bool skDry\(vec3 w\)/g)?.length).toBe(1);
     expect(DRY_GLSL.match(/bool skDryFoot\(vec3 w, vec3 dx, vec3 dy\)/g)?.length).toBe(1);
     expect(DRY_GLSL).toContain(`* ${DRY_FOOT_K.grow} + ${DRY_FOOT_K.pad};`);
-    expect(o).toMatch(/sk-ocean34-\$\{wakeN\}/);
+    expect(o).toMatch(/sk-ocean60-\$\{wakeN\}/);
     expect(o).not.toMatch(/sk-ocean33/);
   });
 

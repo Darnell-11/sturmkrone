@@ -3,6 +3,7 @@
 // keine Handlung ansteht), „/“ (mit Befehl) oder Taste R (Antwort auf ein frisches Flüstern); Esc schließt. Am Handy eingeklappt als kleiner
 // Knopf mit Zähler für ungelesene Zeilen – ausgeklappt liegt das Fenster am Fuß der linken Spalte, nie über den Touch-Knöpfen.
 // Texte der Mitspieler landen nur als `textContent` im DOM (kein HTML aus dem Netz).
+import { glyph } from './nautical/parts';
 import { CHAT_DEF, linePrefix, type ChatLine } from '../social/chat';
 
 export interface ChatWindowOpts {
@@ -45,10 +46,10 @@ export class ChatWindow {
     const el = document.createElement('section');
     el.className = 'hud-chat';
     el.setAttribute('aria-label', 'Chat');
-    el.innerHTML = '<button class="chat-pill" type="button" aria-label="Chat öffnen"><span class="chat-ico" aria-hidden="true">✉</span><b>Chat</b><span class="chat-unread" hidden></span></button>'
-      + '<div class="chat-box"><div class="chat-head"><span>Chat</span><button class="chat-close" type="button" aria-label="Chat einklappen">▾</button></div>'
+    el.innerHTML = '<button class="chat-pill" type="button" aria-label="Chat öffnen"><span class="chat-ico" aria-hidden="true">' + glyph('letter') + '</span><b>Chat</b><span class="chat-unread" hidden></span></button>'
+      + '<div class="chat-box"><div class="chat-head"><span>Chat</span><button class="chat-close" type="button" aria-label="Chat einklappen">' + glyph('cross') + '</button></div>'
       + '<div class="chat-log" role="log" aria-live="polite"></div>'
-      + '<form class="chat-form" autocomplete="off"><span class="chat-chan"></span><input class="chat-in" type="text" maxlength="200" enterkeyhint="send" spellcheck="false" aria-label="Chat-Nachricht" placeholder="Nachricht … (/hilfe)"><button class="chat-send" type="submit" aria-label="Senden">➤</button></form></div>';
+      + '<form class="chat-form" autocomplete="off"><span class="chat-chan"></span><input class="chat-in" type="text" maxlength="200" enterkeyhint="send" spellcheck="false" aria-label="Chat-Nachricht" placeholder="Nachricht … (/hilfe)"><button class="chat-send" type="submit" aria-label="Senden">' + glyph('arrow') + '</button></form></div>';
     parent.appendChild(el);
     this.el = el;
     const q = <T extends HTMLElement>(s: string) => el.querySelector<T>(s)!;
@@ -182,7 +183,7 @@ export class ChatWindow {
     const host = this.el.getBoundingClientRect();
     const r0 = box.getBoundingClientRect();
     let top = innerHeight;
-    for (const b of document.querySelectorAll<HTMLElement>('.touch-btn')) {
+    for (const b of document.querySelectorAll<HTMLElement>('.touch-btn, .hud-ctx')) {
       if (!b.offsetParent) continue;
       const r = b.getBoundingClientRect();
       if (r.right <= r0.left || r.left >= r0.right || r.bottom <= 0) continue;

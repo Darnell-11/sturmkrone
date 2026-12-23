@@ -85,6 +85,8 @@ export interface HarborAssets {
   bytes: number;
 }
 
+/** Update 6.0: Farbkarte des Bruchsteins ohne den hellen Quader, der auf großen Mauern alle 2,5 m wiederkehrte (`tools/world/retouch_stone600.py`) */
+const REAL_COLOR: Partial<Record<RealKind, string>> = { stein: '../../islands_600/bruchstein_c' };
 const texLoader = new TextureLoader();
 async function tex(name: string, color: boolean): Promise<Texture> {
   const t = await texLoader.loadAsync(`${BASE}tex/${name}.webp`);
@@ -174,7 +176,7 @@ export function loadHarbor496d(lite: boolean): Promise<HarborAssets> {
     const sfx = lite ? '_1k' : '';
     const [models, surf, uvTex] = await Promise.all([
       Promise.all(HARBOR_ASSETS.map(async (id) => [id, await counted(model(id))] as const)),
-      Promise.all((['stein', 'putz', 'ziegel', 'schiefer', 'balken', 'koralle', 'terrakotta', 'marmor', 'gewebe'] as RealKind[]).map(async (k) => [k, await counted(tex(`${k}_c`, true)), await counted(tex(`${k}_m`, false))] as const)),
+      Promise.all((['stein', 'putz', 'ziegel', 'schiefer', 'balken', 'koralle', 'terrakotta', 'marmor', 'gewebe'] as RealKind[]).map(async (k) => [k, await counted(tex(REAL_COLOR[k] ?? `${k}_c`, true)), await counted(tex(`${k}_m`, false))] as const)),
       Promise.all([tex(`planken_c${sfx}`, true), tex(`planken_n${sfx}`, false), tex('planken_m', false), tex(`pflaster_c${sfx}`, true), tex(`pflaster_n${sfx}`, false), tex('pflaster_m', false)].map(counted)),
     ]);
     const surfaces: Partial<Record<RealKind, RealSurface>> = {};

@@ -11,6 +11,7 @@ import { activePorts, evoStats, neutralEvolution, type EvoStats, type ShipEvolut
 import { AMMO, SEA_SPEED, SHIP_CLASSES, type AmmoId, type ShipClass, type ShipLook } from '../../data/ships';
 import { buildShip, buildShipSteps, CABIN_WINDOW, GLOW_LAMP, type ShipModel } from './shipBuilder';
 import { ensureGmProps, goldMasterFailed, goldMasterHold, goldMasterRelease, gmPropsReady, gmReady, peekGoldMaster, requestGoldMaster } from './goldMasterModel';
+import { divePose, hauntLights, hauntMaterials, SPECTRE } from './spectre';
 import { cosmeticKeys, gmCoreNeeds, shipCosmeticPlan } from './cosmeticFit';
 import { fremdKey } from './shipProps';
 import { hasGoldMaster } from '../../data/shipGoldMaster';
@@ -18,7 +19,7 @@ import { glowHub, makeEmitter } from '../../render/glow';
 import { ShipFxRig, type ShipFxState } from './shipEffects';
 import { disposeObject } from '../../render/dispose';
 import { wetShared } from '../../render/wetness';
-import type { SailUniforms } from '../../render/flags';
+import { sailGoldGlow, type SailUniforms } from '../../render/flags';
 import { mintEntityId, type EntityId } from '../../sim/entityId';
 import type { SailRepairIntent } from '../../sim/intents';
 import type { DockingState } from '../../world/docking';
@@ -50,6 +51,7 @@ const _motionP: MotionParams = { L: 0, turnMult: 1, turnK: 1, perfTurn: 1, perfA
 const _fxSt: ShipFxState = { heading: 0, speed: 0, sinkT: 0, storm: 0, dt: 0, visible: true, camX: NaN, camZ: NaN, sail: 0 };
 /** 4.9.8c-8: Effektfarbe für das Tuch-Leuchten (wiederverwendet) */
 const _fxTint = new Color();
+const _dive = { y: 0, p: 0 };
 const _hemTint = new Color();
 
 export interface SeaEnv {
@@ -125,6 +127,13 @@ export class Ship {
    * Setzt das Seesystem aus `WORLD_BOSS_HIT_CAP` (data/balanceConfig.ts).
    */
   hitCap = 0;
+  /** 6.0: Ladung im Bauch: so viel tiefer (m) liegt das Schiff im Wasser, und so weit (rad) hängt es zu einer Seite (Kauffahrer, Havarist) */
+  laden = 0;
+  listing = 0;
+  /** 6.0: Geisterschiff (`spectre.ts`): bleiches Holz, schimmerndes Tuch, Geisterfeuer; `dive` 0 … 1 = es taucht mit dem Bug voran ab */
+  private spectral = false;
+  dive = 0;
+  haunt() { this.spectral = true; hauntMaterials(this.model); hauntLights(this, this.model, this.cls.L); this.updateSailDamage(); }
   fire = 0;
   reloadL = 0;
   reloadR = 0;
@@ -534,6 +543,7 @@ export class Ship {
     // Fenster (Heckgalerie, Stückpforten) leuchten nachts: Hof an der Fläche, sichtbar nur, wenn das Schiff sie anzeigt
     for (const w of this.model.windows) if (!w.userData.noHalo) glowHub.add(makeEmitter('window', 0, 0, 0, { obj: w, size: 0.5, owner: this }));
     this.fxRig?.tintLamps();
+    if (this.spectral) this.haunt();
   }
 
   get hull() { return this.sim.hull; }
@@ -942,7 +952,7 @@ export class Ship {
     const dmg = 1 - this.sail;
     for (const s of this.model.sails) {
       const su = s.userData.sailU as SailUniforms | undefined;
-      if (su) su.uDmg.value = dmg;
+      if (su) su.uDmg.value = this.spectral ? Math.max(SPECTRE.tatter, dmg) : dmg;
       const m = s.material as unknown as { color: Color };
       m.color.set(this.look.sail).lerp(_sc.set('#5A4A3A'), dmg * 0.45);
     }
@@ -1052,7 +1062,7 @@ export class Ship {
     // 4.9.8c-3: Wasser im Schiff – tieferer Tiefgang (bis +1,1 m bei 90 %) und Krängung zur Seite der offenen Lecks
     const bilge = this.hullDamage.bilge;
     if (this.floodSeen !== this.hullDamage.version) this.floodLean();
-    const tgtY = -BUOY.draft - floodDraftOf(bilge) + buoy.heave * (1 - 0.85 * this.calm);
+    const tgtY = -BUOY.draft - this.laden - floodDraftOf(bilge) + buoy.heave * (1 - 0.85 * this.calm);
     // Bug hebt sich mit Fahrt (Gleiten), das Heck sackt leicht ein
     const lift = Math.min(1, this.speed / 14);
     // Eintauchen bei hoher Fahrt: steht die anlaufende Welle über der Bug-Wasserlinie, sticht der Bug hinein und nickt tiefer (Punkt 1 = Bug)
@@ -1060,7 +1070,7 @@ export class Ship {
     // 4.9.8a-Hotfix: im Orkan legt sich das Schiff tiefer in die Hänge (zusätzlich zu den höheren Wellen)
     const heavy = 1 + ORKAN.heave * (env.fury ?? 0);
     const tgtP = (buoy.pitch * heavy - lift * 0.02 + this.bowPlunge * BUOY.plungePitch) * calmK;
-    const tgtR = buoy.roll * heavy * calmK - this.floodSide * HULL_DAMAGE.floodList * Math.min(1, bilge / 90);
+    const tgtR = buoy.roll * heavy * calmK - this.floodSide * HULL_DAMAGE.floodList * Math.min(1, bilge / 90) + this.listing;
     // Kurvenneigung: das Schiff legt sich beim Drehen nach außen
     const lean = -(this.yawRate * 0.22 + this.turnInput * 0.05) * Math.min(1, this.speed / 10);
     stepSeaBody(b, tgtY, tgtP, tgtR, lean, L, dt);
@@ -1135,6 +1145,7 @@ export class Ship {
     const recoil = this.recoilA * Math.exp(-2.4 * this.recoilT) * Math.cos(this.recoilT * 6.5);
     const vis = this.vis;
     vis.dy = -depth; vis.dp = this.sinkPitch * tilt * tilt; vis.dr = this.sinkRoll * tilt - recoil;
+    if (this.dive > 0) { divePose(this.dive, this.cls.L, _dive); vis.dy += _dive.y; vis.dp += _dive.p; }
     g.position.set(x, pose.y + vis.dy, z);
     const pitch = pose.p + vis.dp;
     const roll = pose.r + pose.lean + vis.dr;
@@ -1168,9 +1179,9 @@ export class Ship {
     const gust = 0.5 + 0.5 * Math.sin(env.time * 0.9 + this.x * 0.01);
     this.ripple += frameDt * (2.2 + wind * 3.5);
     // 4.9.8c-8: Schiffs-Effekt im Tuch (Emissive-Zusatz, kein neues Programm): gerafft leise, gesetzt kräftiger
-    const fxGlow = this.fxRig ? this.fxRig.sailTint(_fxTint) : 0;
+    const fxGlow = this.spectral ? (_fxTint.setRGB(...SPECTRE.sail), SPECTRE.sailK * (0.8 + 0.2 * Math.sin(env.time * 1.7 + this.x * 0.02))) : this.fxRig ? this.fxRig.sailTint(_fxTint) : 0;
     // 4.9.8c-12: die Unterkante glüht von unten (Uniform `uHem` im Segel-Shader, gleiches Programm)
-    const hem = this.fxRig ? this.fxRig.hemTint(_hemTint) : 0;
+    const hem = this.spectral ? (_hemTint.setRGB(...SPECTRE.hem), 0.85 + 0.15 * Math.sin(env.time * 2.3 + this.z * 0.02)) : this.fxRig ? this.fxRig.hemTint(_hemTint) : 0;
     for (const s of this.model.sails) {
       // 4.9.8c-11: gestuft reffen – obere Segel zuerst, jedes rollt zur Rah hinauf (Oberkante bleibt, der Fuß steigt)
       const lvl = s.userData.lvl as number | undefined;
@@ -1181,6 +1192,7 @@ export class Ship {
       const su = s.userData.sailU as SailUniforms | undefined;
       if (!su) continue;
       su.uRip.value = this.ripple;
+      if (su.uGoldDay.value > 0) su.uGlow.value = sailGoldGlow(su.uGoldDay.value, night);
       if (su.uHem) su.uHem.value.copy(_hemTint).multiplyScalar(hem);
       su.uGust.value = gust;
       su.uAmp.value = (0.05 + wind * 0.16) * (this.cls.L / 15) * (1.1 - k * 0.5);

@@ -38,7 +38,7 @@ export interface HeroNpcDef {
 export type FillRole = 'dock' | 'kunde' | 'seemann' | 'wache' | 'buerger';
 
 /** Was eine Fill-Figur gerade tut */
-export type LifeAct = 'stand' | 'work' | 'talk' | 'sit' | 'patrol' | 'inside' | 'shelter' | 'stroll';
+export type LifeAct = 'stand' | 'work' | 'talk' | 'sit' | 'patrol' | 'inside' | 'shelter' | 'stroll' | 'carry';
 
 /** Ort-Gruppe mit Standplätzen (eine Person je Platz; `talk`-Zonen: Plätze = Mitte einer Gesprächsrunde aus 2 – 3 Leuten) */
 export interface LifeZone {
@@ -49,7 +49,19 @@ export interface LifeZone {
   covered?: boolean;
   /** Innenraum (Taverne, Kathedrale, Schmiede): drinnen gezählt, Regen fällt dort nie */
   indoor?: boolean;
+  /** 6.0: Arbeit an diesen Plätzen (`WORK_CLIP`), wenn sie von der Rolle abweicht (Netze flicken) */
+  clip?: HeroWork | 'dock' | 'guard';
 }
+
+/** 6.0: Lasten der Kistenträger */
+export type CargoKind = 'kiste' | 'fass';
+/** Ende einer Trägerstrecke: Standplatz und zwei Ablageplätze vor den Füßen */
+export interface CarryEnd { at: Spot; slots: readonly [Spot, Spot] }
+/**
+ * 6.0: Strecke eines Kistenträgers (Lager ↔ Steg). Drei Lasten sind unterwegs: je eine wartet an jedem Ende, eine trägt der Mann – am Ziel stellt
+ * er seine ab und nimmt die andere mit zurück. So entsteht und verschwindet nie eine Kiste vor den Augen des Spielers.
+ */
+export interface CarryRoute { id: string; a: CarryEnd; b: CarryEnd; loads: readonly [CargoKind, CargoKind, CargoKind] }
 
 /** Streifenrunde der Wache (geschlossene Schleife); `post` = trockener Posten im Orkan */
 export interface PatrolLoop { id: string; pts: readonly P2[]; post: Spot }
@@ -90,10 +102,12 @@ export interface FillPopulation {
   doors: readonly DoorAnchor[];
   /** Wachen, die im Orkan ihren Posten halten (Rest geht ins Trockene) */
   orkanGuards: number;
+  /** 6.0: Strecken der Kistenträger (Tätigkeit `carry`; eine Person je Strecke) */
+  carry?: readonly CarryRoute[];
 }
 
 /** Wege: Linienzüge (Gassen, Kai, Stege, Hallen); die Engine verbindet Punkte, die sich treffen (≤ 1,2 m) */
-export interface LifeNavDef { paths: readonly { id: string; pts: readonly P2[] }[] }
+export interface LifeNavDef { paths: readonly { id: string; pts: readonly P2[] }[]; /** 6.0: Abstand, ab dem Punkte verschiedener Linien ein Knoten werden (m; Standard `NAV.join`) */ join?: number }
 
 export interface GullPerch { x: number; y: number; z: number; yaw: number }
 export interface WildlifeDef {
@@ -105,8 +119,8 @@ export interface WildlifeDef {
   fishZones: readonly { x: number; z: number; r: number; depth: number }[];
   /** Hunde: Plätze (stehen/liegen) und Unterstand */
   dogZones: readonly { spots: readonly Spot[]; shelter: Spot }[];
-  /** Katzen: Sitzplätze mit Höhe (Kiste, Mäuerchen, Fischersteg) und Unterstand */
-  catZones: readonly { spots: readonly (readonly [number, number, number, number])[]; shelter: Spot }[];
+  /** Katzen: Sitzplätze x, z, Höhe, Blickrichtung (Kiste, Mäuerchen, Fischersteg), dazu der Absprungpunkt am Boden (fehlt er: gleicher Ort), und Unterstand */
+  catZones: readonly { spots: readonly (readonly [number, number, number, number, number?, number?])[]; shelter: Spot }[];
   /** Krabben: Linien auf nassem Sand (Wasserlinie) */
   crabZones: readonly { pts: readonly P2[] }[];
 }

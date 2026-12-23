@@ -51,7 +51,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   A('aw4', 'Meister aller Wege', 'Lass alle vier Faji-Zweige erwachen.', 3000, 200, (s) => s.skills.awakened.length, 4),
   A('fish', 'Petri Heil', 'Fange 20 Fische.', 300, 20, (s) => num(s, 'fish'), 20),
   A('dice', 'Glückspilz', 'Gewinne 10-mal beim Würfeln.', 300, 10, (s) => num(s, 'dicewins'), 10),
-  A('k3', 'Durch den Nebel', 'Schließe Kapitel 3 ab.', 500, 50, (s) => (s.progress.done.includes('k3') ? 1 : 0), 1),
+  A('k3', 'Durch den Nebel', 'Schließe das Kapitel „Stimmen im Nebel“ ab.', 500, 50, (s) => (s.progress.done.includes('k3') ? 1 : 0), 1),
   A('krone', 'Die Sturmkrone', 'Schließe die Hauptgeschichte ab.', 5000, 500, (s) => (s.progress.flags.krone ? 1 : 0), 1),
   A('rev', 'Keine zweite Chance', 'Gewinne eine Revanche gegen eine Legende.', 800, 60, (s) => Object.keys(s.progress.flags).filter((k) => k.startsWith('rev_')).length, 1),
 ];

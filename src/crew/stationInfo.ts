@@ -44,7 +44,7 @@ export const STATION_TITLE: Record<CrewOrder, { title: string; task: string }> =
 };
 
 /** Bedienung (Maus; Tasten stehen am Knopf) */
-export const STATION_CONTROLS = 'LMB +1 · RMB −1 · Dbl Alle · G Presets';
+export const STATION_CONTROLS = 'Linksklick +1 · Rechtsklick −1 · Doppelklick: alle Mann · G halten: Befehlsrad';
 
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 const num = (x: number, d = 2) => x.toFixed(d).replace('.', ',');
@@ -88,7 +88,7 @@ export function freeInfo(free: number, hands: number): StationInfo {
   return {
     title: 'Freiwache', task: 'Ruht, hält Ausguck und springt ein, wo Hände fehlen',
     bonus: `${free} von ${hands} Matrosen frei`, officer: '',
-    next: free > 0 ? 'LMB auf eine Station holt den nächsten Mann von hier' : 'Alle Hände sind eingeteilt – RMB auf eine Station gibt einen frei',
+    next: free > 0 ? 'Ein Linksklick auf eine Station holt den nächsten Mann von hier' : 'Alle Hände sind eingeteilt – ein Rechtsklick auf eine Station gibt einen frei',
     status: free > 0 ? 'Freie Matrosen arbeiten nicht an den Stationen' : 'Keine Reserve', warn: false, controls: STATION_CONTROLS,
   };
 }

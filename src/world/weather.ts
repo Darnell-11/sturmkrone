@@ -13,6 +13,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   ShaderMaterial,
+  Vector2,
   Vector3,
   Vector4,
   type Camera,
@@ -20,16 +21,32 @@ import {
 } from 'three';
 import { nofogMaterial, withNormal } from '../render/fxUber';
 import { resetWetness } from '../render/wetness';
-import { NOFOG_PART } from '../render/fxShaderParts';
-import { WEATHER, WEATHER_IDS, type WeatherDef, type WeatherId } from '../data/world';
+import { NOFOG_PART, RAIN_FALL } from '../render/fxShaderParts';
+import { lightningBolt } from './lightningBolt';
+import { WEATHER, type WeatherId } from '../data/world';
+import {
+  blendK, bowWindow, enterState, MOOD_KEYS, newWeatherRun, PARAM_KEYS, stateOf, stateParams, stepRun, WEATHER_STATES,
+  type WeatherMood, type WeatherParams as Params, type WeatherStateId,
+} from './weatherDirector';
 
-type Params = Omit<WeatherDef, 'label' | 'weight'>;
-const PARAM_KEYS: (keyof Params)[] = ['clouds', 'cloudDark', 'visibility', 'grey', 'rain', 'waves', 'wind', 'lightning', 'light', 'fury'];
 /**
  * 4.9.8a-Polish: Orkan – Regen-Menge ×(1 + `drops`) und Schräge ×(1 + `slant`) bei voller Orkan-Stärke (`p.fury`); die Menge bleibt unter
  * `MAX_DROPS` und dem Budget der Grafikstufe ×(1 + `drops`)
  */
 export const ORKAN_RAIN = { drops: 0.9, slant: 1.8 } as const;
+/**
+ * Update 6.0: Neigung des Regens im Weltraum. `tilt` = größter Winkel gegen das Lot (Grad), `away`/`toward` = größter Anteil vom Betrachter weg
+ * bzw. auf ihn zu (m/s). Vorher lag der Orkan-Regen 47° schräg und lief in Blickrichtung davon: von oben gesehen zielten alle Fäden auf einen
+ * Punkt im Bild (Sternentunnel) statt zu fallen. Quer zum Blick peitscht er weiter schräg; die Menge ist davon unberührt.
+ */
+export const RAIN_TILT = { tilt: 28, away: 2.5, toward: 8, ease: 0.9 } as const;
+/** Windanteil des Regens (m/s) aus Windstärke, Orkan-Stärke, Windrichtung und Blickrichtung (beide normiert, waagrecht); schreibt in `out` */
+export function rainWind(wind: number, fury: number, dirX: number, dirZ: number, viewX: number, viewZ: number, out: { x: number; z: number }) {
+  const m = Math.min(10.8 * wind * (1 + ORKAN_RAIN.slant * fury), RAIN_FALL * Math.tan(RAIN_TILT.tilt * Math.PI / 180));
+  const along = Math.min(RAIN_TILT.away, Math.max(-RAIN_TILT.toward, (dirX * viewX + dirZ * viewZ) * m)), across = (dirX * viewZ - dirZ * viewX) * m;
+  out.x = viewX * along + viewZ * across; out.z = viewZ * along - viewX * across;
+  return out;
+}
 /**
  * 4.9.8a-Hotfix: Regen im Laternenlicht – die vier hellsten echten Lichter (LampPool) hellen Tropfen im Umkreis `r` (m) auf (Bernstein-Schleier
  * um jede Laterne, wie Regen im Scheinwerfer); `gain` = Aufhellung bei voller Lampe. Nur Uniforms im vorhandenen Regen-Teil, kein neues Programm.
@@ -52,6 +69,7 @@ const RAIN_LAYERS = [
 ] as const;
 
 const WHITE = new Color(1, 1, 1);
+const DRAW_SIZE = new Vector2();
 /** 4.9.8a-Fix Blitze: Lebensdauer mit Nachblitzen (s), Anteil im Bild und halber Bogen um die Blickrichtung */
 export const BOLT_LIFE = 0.62;
 export const BOLT_IN_VIEW = 0.75;
@@ -69,6 +87,8 @@ export interface RainLook {
   sunK: number;
   /** Richtung zur Lichtquelle (normiert) */
   sunDir: Vector3;
+  /** Windrichtung (rad, wohin er weht); fehlt sie, gilt eine feste */
+  windDir?: number;
 }
 
 /** Wetterzustand mit weichen Übergängen, Regen und Blitzen. */
@@ -76,7 +96,18 @@ export class Weather {
   target: WeatherId = 'klar';
   /** Aktuelle (überblendete) Werte */
   readonly p: Params;
-  /** Automatischer Wetterwechsel */
+  /** Update 6.0: überblendete Stimmung für Himmel und Meer (Wolkenwand, Regenbogen, Lichtfächer, Zirren, Spiegelglätte, Turmhöhe) */
+  readonly mood: WeatherMood = { ...WEATHER_STATES.klarheit.mood };
+  /** Stimmung der Zustandsmaschine ohne Regie (darüber legt sich `holdMood`) */
+  private readonly baseM: WeatherMood = { ...WEATHER_STATES.klarheit.mood };
+  private heldM: Partial<WeatherMood> | null = null;
+  private moodK = 0;
+  private moodOn = false;
+  /** Update 6.0: laufende Zustandsmaschine (reine Daten, world/weatherDirector.ts) */
+  readonly run = newWeatherRun((Math.random() * 0xffffffff) >>> 0);
+  /** Uhrzeit 0 … 24 (setzt die Umgebung): manche Zustände gibt es nur abends oder morgens */
+  hour = 12;
+  /** Automatischer Wetterwechsel (die Abfolge der Zustandsmaschine) */
   auto = true;
   /** Blitzhelligkeit 0 … 1, klingt schnell ab */
   flash = 0;
@@ -88,7 +119,16 @@ export class Weather {
    * Sie gilt über dem Wetter-Typ und überblendet wie jede Wetteränderung in rund zwölf Sekunden.
    */
   cell: { k: number; params: Partial<Params> } | null = null;
-  /** Wetterzellen ersetzen den zufälligen Wetterwechsel (kein einheitliches Globalwetter mehr; setzt die Seewelt, nicht im Titelbild) */
+  /** Update 6.0: Übergang der Zustandsmaschine – Ausgangswerte beim letzten Wechsel, Ziel und der gemischte Stand dazwischen */
+  private readonly fromP: Params;
+  private readonly toP: Params;
+  private readonly baseP: Params;
+  private readonly goalP: Params;
+  private readonly fromM: WeatherMood = { ...WEATHER_STATES.klarheit.mood };
+  /**
+   * Wandernde Wetterzellen sind in der offenen Welt aktiv (setzt die Seewelt). Seit 6.0 legen sie sich über die Abfolge der Zustandsmaschine
+   * (die Abfolge selbst hält nur `auto = false` an: Raid, Titelbild).
+   */
   cellsDrive = false;
   /** Wird bei jedem Blitz aufgerufen (Donner kommt in Meilenstein 8) */
   onLightning: (pos: Vector3) => void = () => {};
@@ -114,7 +154,6 @@ export class Weather {
   private viewX = 0;
   private viewZ = 1;
 
-  private changeTimer = 240;
   /**
    * 4.9.8c-7: erzwungenes Wetter des Admin-Menüs („24-h-Orkan“): Restzeit in Sekunden Spielzeit und das Wetter, das danach (oder beim Speichern)
    * gilt. Solange es läuft, merkt sich `setWeather` den Wunsch nur vor (Regionen, Rasten), Wetterzellen wirken nicht.
@@ -128,6 +167,9 @@ export class Weather {
   /** Aufsummierte Fallzeit und Winddrift: ändert sich der Wind, treibt der Regen sanft mit statt zu springen */
   private fall = 0;
   private readonly drift = new Vector3();
+  private readonly rainTo = { x: 0, z: 0 };
+  private readonly rainV = { x: 0, z: 0 };
+  private rainOn = false;
   private lastT = -1;
   private readonly tint = new Color();
   private maxDrops = 3000;
@@ -137,7 +179,9 @@ export class Weather {
   private reStrobe = [0, 0, 0];
 
   constructor(scene: Scene) {
-    this.p = { ...this.paramsOf('klar') };
+    const z = { ...WEATHER.klar } as Params & { label?: string; weight?: number };
+    delete z.label; delete z.weight;
+    this.p = { ...z }; this.fromP = { ...z }; this.toP = { ...z }; this.baseP = { ...z }; this.goalP = { ...z };
 
     // Instanzierte Regentropfen: ein Quad je Tropfen (zur Kamera gedrehter Streifen), Bahn rechnet die Grafikkarte
     const seeds = new Float32Array(MAX_DROPS * 3);
@@ -165,6 +209,7 @@ export class Weather {
         uColor: { value: new Color(0.75, 0.82, 0.95) },
         uLen: { value: L.len },
         uWidth: { value: L.width },
+        uPxH: { value: 2 / 1080 },
         uFade: { value: new Vector3(L.fade[0], L.fade[1], 0) },
         uSunDir: { value: new Vector3(0, 1, 0) },
         uSunK: { value: 0 },
@@ -182,32 +227,63 @@ export class Weather {
       mesh.frustumCulled = false;
       mesh.visible = false;
       mesh.layers.set(1); // nicht im Planar-Spiegelbild des Meeres (NO_MIRROR_LAYER)
+      // Bildhöhe des gerade gezeichneten Ziels: daraus folgt die Mindestbreite der Fäden (jede Auflösung, Trailer, Vorschau)
+      mesh.onBeforeRender = (gl) => { mat.uniforms.uPxH.value = 2 / Math.max(64, gl.getRenderTarget()?.height ?? gl.getDrawingBufferSize(DRAW_SIZE).y); };
       scene.add(mesh);
       this.layers.push({ mesh, geo, mat, share: L.share, alpha: L.alpha });
     }
 
-    this.bolt = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: new Color(9, 9, 12), transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false }));
+    // mit Lage-Feld: ohne kompiliert das Vorwärmen ein anderes Programm als der erste echte Blitz
+    this.bolt = new Mesh(new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(9), 3)), new MeshBasicMaterial({ color: new Color(9, 9, 12), transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false }));
     this.bolt.frustumCulled = false;
     this.bolt.visible = false;
     scene.add(this.bolt);
   }
 
-  private paramsOf(id: WeatherId): Params {
-    const d = WEATHER[id];
-    const out = {} as Params;
-    for (const k of PARAM_KEYS) out[k] = d[k];
-    return out;
+  /** Zustand des Wetters (Update 6.0) und sein Name für Anzeigen */
+  get state(): WeatherStateId { return this.run.state; }
+  get label(): string { return WEATHER_STATES[this.run.state].label; }
+  /** Fortschritt des laufenden Übergangs 0 … 1 */
+  get transition(): number { return blendK(this.run); }
+  /** Regenbogen 0 … 1 nach Zustand und Zeitfenster (Sonnenstand rechnet die Umgebung dazu) */
+  get bowK(): number { return this.mood.bow * (this.bowHeld ?? bowWindow(this.run)); }
+  /** Regie (Titelbild): Regenbogen fest halten (0 … 1), `null` = Zeitfenster des Aufklarens */
+  bowHeld: number | null = null;
+
+  /** Gezielt in einen Zustand wechseln (Titelszenen, Admin, Ereignisse); `blend` = Dauer des Übergangs in s (0 = sofort, Standard des Zustands) */
+  setState(id: WeatherStateId, blend?: number) {
+    if (this.forcedLeft > 0) { this.afterForce = WEATHER_STATES[id].id; return; }
+    this.go(id, blend);
+    if (blend === 0) this.settle();
+  }
+  private go(id: WeatherStateId, blend?: number) {
+    Object.assign(this.fromP, this.baseP); Object.assign(this.fromM, this.baseM);
+    enterState(this.run, id, blend ?? WEATHER_STATES[id].blend);
+    stateParams(id, this.toP);
+    this.target = WEATHER_STATES[id].id;
+  }
+  /** Übergang der Zustandsmaschine auf dem Stand ihrer Uhr (Werte und Stimmung) */
+  private mix() {
+    const k = blendK(this.run), a = this.fromP, b = this.toP, o = this.baseP, ma = this.fromM, mb = WEATHER_STATES[this.run.state].mood, m = this.baseM;
+    for (const key of PARAM_KEYS) o[key] = a[key] + (b[key] - a[key]) * k;
+    for (const key of MOOD_KEYS) m[key] = ma[key] + (mb[key] - ma[key]) * k;
+    // gehaltene Stimmung der Regie darüber (blendet ein und nach der Freigabe wieder aus)
+    const h = this.heldM, q = this.moodK * this.moodK * (3 - 2 * this.moodK);
+    for (const key of MOOD_KEYS) { const v = h?.[key]; this.mood[key] = v === undefined ? m[key] : m[key] + (v - m[key]) * q; }
+  }
+  /** Alles sofort auf den Zielstand */
+  private settle() {
+    this.run.t = Math.max(this.run.t, this.run.blend);
+    this.mix();
+    Object.assign(this.p, this.goalOf());
+    if (this.isClear()) resetWetness();
   }
 
   setWeather(id: WeatherId, instant = false) {
     if (this.forcedLeft > 0) { this.afterForce = id; return; }
-    this.target = id;
-    this.changeTimer = 180 + Math.random() * 240;
-    if (instant) {
-      Object.assign(this.p, this.goalOf());
-      // 4.9.8a-Hotfix: ein harter Wechsel auf klares Wetter nimmt auch Nässe und Pfützen mit
-      if (this.isClear()) resetWetness();
-    }
+    this.go(stateOf(id), instant ? 0 : undefined);
+    // 4.9.8a-Hotfix: ein harter Wechsel auf klares Wetter nimmt auch Nässe und Pfützen mit
+    if (instant) this.settle();
   }
 
   /**
@@ -218,8 +294,8 @@ export class Weather {
     if (seconds <= 0) { if (this.forcedLeft > 0) this.endForce(); return; }
     if (this.forcedLeft <= 0) this.afterForce = this.target;
     this.forcedLeft = seconds;
-    this.target = id;
-    if (instant) Object.assign(this.p, this.goalOf());
+    this.go(stateOf(id), instant ? 0 : undefined);
+    if (instant) this.settle();
   }
 
   /** Restzeit des erzwungenen Wetters in Sekunden (0 = keines) */
@@ -230,8 +306,7 @@ export class Weather {
 
   private endForce() {
     this.forcedLeft = 0;
-    this.target = this.afterForce;
-    this.changeTimer = 180 + Math.random() * 240;
+    this.go(stateOf(this.afterForce));
   }
 
   /**
@@ -239,7 +314,8 @@ export class Weather {
    * (`updateWetness(…, clear)`), auch nach einem Orkan
    */
   isClear(): boolean {
-    if (this.target !== 'klar' || this.edgeStorm > 0.02) return false;
+    // Update 6.0: beim Aufklaren glänzt die Welt noch tropfnass und trocknet langsam in der Sonne
+    if (this.target !== 'klar' || this.run.state === 'aufklaren' || this.edgeStorm > 0.02) return false;
     if (this.held && (this.held.rain ?? 0) > 0.02) return false;
     const c = this.held || this.forcedLeft > 0 ? null : this.cell;
     return !(c && c.k > 0.02 && (c.params.rain ?? 0) > 0.02);
@@ -254,6 +330,58 @@ export class Weather {
   }
 
   /**
+   * Update 6.0: Stimmung von Himmel und Meer festhalten (Titelszenen, Zwischenbilder) – wie `hold`, nur für `WeatherMood`: genannte Werte gelten
+   * über dem Zustand (`deck` = tiefe Sturmdecke, `bank` = Wolkenwand in Luv, `tower`, `rays`, `cirrus` …), `null` gibt sie frei. Blendet in
+   * rund fünf Sekunden, mit `instant` sofort.
+   */
+  holdMood(values: Partial<WeatherMood> | null, instant = false) {
+    if (values) this.heldM = { ...values };
+    this.moodOn = !!values;
+    if (instant) { this.moodK = values ? 1 : 0; if (!values) this.heldM = null; }
+    this.mix();
+  }
+
+  /**
+   * Update 6.0: Wetterleuchten – eine Entladung tief in den Wolken an dieser Stelle, ohne sichtbaren Kanal: sie reißt die Türme und Rollen von innen
+   * auf und flackert zwei-, dreimal nach. `k` = Stärke (1 = kräftig). Kein Donner, kein Kamerastoß.
+   */
+  glowAt(x: number, z: number, k = 1) {
+    this.glowX = x; this.glowZ = z; this.glowK = k; this.glowT = 0;
+    this.glowB = 0.1 + Math.random() * 0.09; this.glowC = 0.27 + Math.random() * 0.16;
+    this.sheets++;
+  }
+  /** Ort und Helligkeit des laufenden Wetterleuchtens (0 = aus) */
+  glowX = 0;
+  glowZ = 0;
+  glow = 0;
+  /** Wetterleuchten seit dem Start (Prüfungen) */
+  sheets = 0;
+  private glowK = 0;
+  private glowT = 9;
+  private glowB = 0.14;
+  private glowC = 0.33;
+  private sheetTimer = 4;
+  private windX = 0;
+  private windZ = 1;
+  private stepGlow(dt: number, focus: Vector3) {
+    // Von selbst: in der dunklen Wand in Luv, unter der Sturmdecke und bei Gewitter leuchtet es fern in den Wolken auf (der sichtbare Blitz bleibt selten)
+    const hot = Math.max(this.mood.bank * 0.8, this.mood.deck * 0.9, Math.min(1, this.p.lightning * 0.7));
+    if (hot > 0.3 && !this.held && this.auto) {
+      this.sheetTimer -= dt * hot;
+      if (this.sheetTimer <= 0) {
+        this.sheetTimer = 3 + Math.random() * 7;
+        const up = Math.atan2(-this.windX, -this.windZ), wall = this.mood.bank > this.mood.deck;
+        const a = wall ? up + (Math.random() - 0.5) * 1.5 : Math.random() * Math.PI * 2, d = 2600 + Math.random() * 3600;
+        this.glowAt(focus.x + Math.sin(a) * d, focus.z + Math.cos(a) * d, 0.55 + Math.random() * 0.5);
+      }
+    }
+    if (this.glowT > 1.2) { this.glow = 0; return; }
+    const t = this.glowT, q = (t0: number, a: number, r: number) => (t < t0 ? 0 : a * Math.min(1, (t - t0) / 0.02) * Math.exp(-(t - t0) * r));
+    this.glow = this.glowK * Math.max(q(0, 0.75, 11), q(this.glowB, 1, 7), q(this.glowC, 0.6, 5));
+    this.glowT += dt;
+  }
+
+  /**
    * Sturmsee am Weltrand (Phase 4.3A), Anteil 0 … 1: zieht das Wetter zu den Werten des Sturms hin (Gewitterwolken, Seegang, Wind, Blitze,
    * Regen, schlechte Sicht). Gilt über Wetter-Typ und gehaltenen Werten und überblendet wie jede Wetteränderung in rund zwölf Sekunden.
    */
@@ -261,8 +389,8 @@ export class Weather {
 
   /** Zielwerte: Vorgabe des Wetter-Typs, darüber die gehaltenen Werte (ohne neue Objekte je Schritt) */
   private goalOf(): Params {
-    const base = this.paramsOf(this.target);
-    const goal = this.held ? Object.assign(base, this.held) : base;
+    const goal = Object.assign(this.goalP, this.baseP);
+    if (this.held) Object.assign(goal, this.held);
     const c = this.held || this.forcedLeft > 0 ? null : this.cell;
     if (c && c.k > 0.001) for (const key of PARAM_KEYS) { const v = c.params[key]; if (v !== undefined) goal[key] += (v - goal[key]) * c.k; }
     const k = this.edgeStorm;
@@ -275,16 +403,26 @@ export class Weather {
 
   /** Logik (feste Schritte) */
   update(dt: number, focus: Vector3) {
+    // Update 6.0: die Zustandsmaschine läuft in der offenen Welt von selbst (unter den Wetterzellen), sonst nur auf Zuruf
+    if (stepRun(this.run, dt, this.hour, this.auto && this.forcedLeft <= 0 && !this.held)) {
+      Object.assign(this.fromP, this.baseP); Object.assign(this.fromM, this.baseM);
+      stateParams(this.run.state, this.toP);
+      this.target = WEATHER_STATES[this.run.state].id;
+    }
+    if (this.moodOn ? this.moodK < 1 : this.moodK > 0) {
+      this.moodK = Math.min(1, Math.max(0, this.moodK + (this.moodOn ? dt : -dt) / 5));
+      if (this.moodK <= 0) this.heldM = null;
+    }
+    this.mix();
+    this.stepGlow(dt, focus);
     const goal = this.goalOf();
-    const k = Math.min(1, dt / 12); // ca. 12 s bis zum größten Teil des Übergangs
+    // Zellen, Sturmrand und gehaltene Werte ziehen in rund zwölf Sekunden nach, der Zustand selbst folgt seiner eigenen, weichen Kurve
+    const k = Math.min(1, dt / (this.held || (this.cell && this.cell.k > 0.001) || this.edgeStorm > 0.001 ? 12 : 5));
     for (const key of PARAM_KEYS) this.p[key] += (goal[key] - this.p[key]) * k;
 
     if (this.forcedLeft > 0) {
       this.forcedLeft -= dt;
       if (this.forcedLeft <= 0) this.endForce();
-    } else if (this.auto && !this.cellsDrive) {
-      this.changeTimer -= dt;
-      if (this.changeTimer <= 0) this.setWeather(this.pickNext());
     }
 
     if (this.p.lightning > 0.3) {
@@ -307,14 +445,6 @@ export class Weather {
     }
   }
 
-  private pickNext(): WeatherId {
-    const opts = WEATHER_IDS.filter((w) => w !== this.target);
-    const total = opts.reduce((s, w) => s + WEATHER[w].weight, 0);
-    let r = Math.random() * total;
-    for (const w of opts) { r -= WEATHER[w].weight; if (r <= 0) return w; }
-    return 'klar';
-  }
-
   /** Blitz in sicherer Entfernung vom Spieler – meist im Bild (±40° um die Blickrichtung), sonst irgendwo rundum */
   private strike(focus: Vector3) {
     const view = Math.atan2(this.viewZ, this.viewX);
@@ -328,45 +458,14 @@ export class Weather {
     // 4.9.8a-Final: letzter Einschlag (die Seewelt lässt die Kamera bei nahen Blitzen im Orkan kurz zittern)
     this.boltX = x; this.boltZ = z;
     const base = new Vector3(x, 0, z);
-    const pts: Vector3[] = [];
-    let p = base.clone().setY(230);
-    pts.push(p.clone());
-    while (p.y > 0) {
-      p = p.clone().add(new Vector3((Math.random() - 0.5) * 22, -12 - Math.random() * 14, (Math.random() - 0.5) * 22));
-      p.y = Math.max(0, p.y);
-      pts.push(p);
-    }
-    // 4.9.8a-Fix: zwei Seitenäste vom oberen Drittel (sichtbarer Blitz statt einer dünnen Linie)
-    const branches: Vector3[][] = [];
-    for (let b = 0; b < 2; b++) {
-      const from = pts[Math.min(pts.length - 2, 2 + Math.floor(Math.random() * Math.max(1, pts.length / 3)))];
-      const ang = Math.random() * Math.PI * 2, br: Vector3[] = [from.clone()];
-      let q = from.clone();
-      for (let i = 0; i < 4 + Math.floor(Math.random() * 3); i++) {
-        q = q.clone().add(new Vector3(Math.cos(ang) * (8 + Math.random() * 10), -10 - Math.random() * 10, Math.sin(ang) * (8 + Math.random() * 10)));
-        br.push(q);
-      }
-      branches.push(br);
-    }
-    // Band aus Dreiecken, quer zur Blickrichtung zum Spieler (Hauptkanal 2,4 → 0,9 m halbe Breite, Äste schmaler)
-    const side = new Vector3(-(base.z - focus.z), 0, base.x - focus.x).normalize();
-    const pos: number[] = [];
-    const band = (P: Vector3[], wTop: number, wEnd: number) => {
-      for (let i = 0; i < P.length - 1; i++) {
-        const w0 = wTop * (1 - i / P.length) + wEnd;
-        const w1 = wTop * (1 - (i + 1) / P.length) + wEnd;
-        const a0 = P[i].clone().addScaledVector(side, -w0), b0 = P[i].clone().addScaledVector(side, w0);
-        const a1 = P[i + 1].clone().addScaledVector(side, -w1), b1 = P[i + 1].clone().addScaledVector(side, w1);
-        pos.push(...a0.toArray(), ...b0.toArray(), ...a1.toArray(), ...b0.toArray(), ...b1.toArray(), ...a1.toArray());
-      }
-    };
-    // 4.9.8a-Hotfix: im Orkan dickere Kanäle
+    // Update 6.0 (B3, mit Agent B): feiner, verästelter Kanal wie im Startbildschirm (`lightningBolt.ts`) statt des breiten Bands. Die Breite wächst mit der
+    // Entfernung (überall wenige Bildpunkte, den Hof macht der Bloom), oben läuft er spitz in die Wolken aus. 4.9.8a-Hotfix: im Orkan kräftiger
     const fk = 1 + 0.45 * MathUtils.clamp(this.p.fury, 0, 1);
-    band(pts, 2.4 * fk, 0.9 * fk);
-    for (const br of branches) band(br, 0.9 * fk, 0.3 * fk);
+    const shape = lightningBolt(focus, x, z, { top: 300 + Math.random() * 120, width: 0.0022 * fk, fade: true });
     this.bolt.geometry.dispose();
     const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('position', new BufferAttribute(shape.positions, 3));
+    g.setIndex(new BufferAttribute(shape.index, 1));
     this.bolt.geometry = g;
     this.bolt.visible = true;
     this.boltLife = BOLT_LIFE;
@@ -403,8 +502,14 @@ export class Weather {
     if (look) this.tint.copy(look.horizon).lerp(WHITE, 0.45 + 0.2 * lit).multiplyScalar(0.28 + 0.72 * lit);
     else this.tint.setRGB(0.75, 0.82, 0.95);
     this.tint.addScalar(flash * (0.55 + 0.35 * MathUtils.clamp(this.p.fury, 0, 1)));
-    const slant = 1 + ORKAN_RAIN.slant * fury;
-    const windX = 10 * this.p.wind * slant, windZ = 4 * this.p.wind * slant;
+    // Update 6.0: der Regen fällt mit dem echten Wind, aber sichtbar von oben nach unten (`rainWind`); dreht sich der Blick, schwenkt er träge nach
+    const wd = look?.windDir ?? 1.19;
+    this.windX = Math.sin(wd); this.windZ = Math.cos(wd);
+    const rw = rainWind(this.p.wind, fury, Math.sin(wd), Math.cos(wd), this.viewX, this.viewZ, this.rainTo);
+    const ek = this.rainOn ? 1 - Math.exp(-dt / RAIN_TILT.ease) : 1;
+    this.rainOn = visible;
+    this.rainV.x += (rw.x - this.rainV.x) * ek; this.rainV.z += (rw.z - this.rainV.z) * ek;
+    const windX = this.rainV.x, windZ = this.rainV.z;
     if (visible) {
       this.fall += dt;
       this.drift.x += windX * dt; this.drift.z += windZ * dt;
@@ -422,7 +527,10 @@ export class Weather {
       u.uDrift.value.copy(this.drift);
       u.uCenter.value.copy(camera.position);
       u.uWind.value.set(windX, 0, windZ);
-      u.uAlpha.value = L.alpha * (0.75 + 0.35 * rainK) * (1 + flash * (0.8 + 0.7 * fury));
+      // Update 6.0: die ersten Tropfen sind fein und durchsichtig (einzelne volle Striche lasen sich als weiße Kapseln); ab Regen 0,35 und im
+      // Orkan gilt die volle Deckkraft wie bisher – die Menge bleibt immer unangetastet
+      const onset = fury > 0 ? 1 : 0.22 + 0.78 * MathUtils.smoothstep(rainK, 0.02, 0.35);
+      u.uAlpha.value = L.alpha * (0.75 + 0.35 * rainK) * onset * (1 + flash * (0.8 + 0.7 * fury));
       u.uColor.value.copy(this.tint);
       if (look) { u.uSunDir.value.copy(look.sunDir); u.uSunK.value = look.sunK; }
     }

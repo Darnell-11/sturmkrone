@@ -80,3 +80,14 @@ export function ensureCsm(mat: Material): boolean {
   }
   return csmDefines(mat);
 }
+
+/**
+ * 6.0: Schatten im Gespräch. Die nächste Kaskade reicht sonst rund 60 m weit (Rasterpunkte von 3 cm): in der Nahaufnahme lag der Schatten der Hutkrempe
+ * als gerastertes Feld auf Stirn und Revers. Hier endet sie kurz hinter den Köpfen (m), ihre Punkte sind dann 4 mm groß.
+ */
+export const FACE_SHADOW = { near: 9, mid: 80 } as const;
+export function faceSplits(n: number, near: number, far: number, out: number[]) {
+  const a = Math.max(near * 2, FACE_SHADOW.near), b = Math.min(far * 0.6, FACE_SHADOW.mid);
+  for (let i = 0; i < n - 1; i++) out.push((n < 3 ? a : a * (b / a) ** (i / (n - 2))) / far);
+  out.push(1);
+}

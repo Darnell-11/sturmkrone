@@ -315,7 +315,7 @@ describe('5.0a Migration', () => {
     expect(m.ok).toBe(true);
     if (!m.ok) return;
     expect(m.data.version).toBe(SAVE_VERSION);
-    expect(SAVE_VERSION).toBe(30);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(30);
     expect(m.data.player.gold).toBe(12345);
     expect(m.data.player.level).toBe(37);
     expect(m.data.ship.tier).toBe(3);

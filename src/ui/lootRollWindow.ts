@@ -2,11 +2,14 @@
 // Reihe („+2 weitere“). Jede Karte zeigt Zeichen, Seltenheits-Rahmen, Name, Platz, den Werte-Vergleich zum angelegten Stück und den
 // 30-s-Balken; „Bedarf“ ist gesperrt, wenn das Stück nicht zur eigenen Klasse bzw. Schiffsstufe passt (Hinweis im Knopf und im Tooltip).
 // Am Handy lässt sich das Fenster über den Kopf einklappen (dann bleibt eine Leiste mit Zahl und kürzester Frist).
-// Platz: rechts unter Karte und Auftrags-Tracker (Zone `tr`); die Höhe endet immer über den Leisten am unteren Rand (`fit`, misst nur bei
-// Änderungen und Größenwechsel), weitere Karten rollen in der Liste. Nur die vorderste Karte zeigt den Werte-Vergleich, die übrigen sind kompakt.
+// Platz: `fit` sucht über `freeSlot` die freie Fläche, die der Wunschlage (PC: rechts unter Karte und Auftrag, Handy: Bildmitte bzw. links) am
+// nächsten liegt, und verkleinert dafür notfalls Breite und Höhe – nie über Kriegsbanner, Boss-Leiste, Gruppe oder Knöpfen. Weitere Karten rollen
+// in der Liste. Nur die vorderste Karte zeigt den Werte-Vergleich, die übrigen sind kompakt.
 // Je Bild ändert sich nur der Balken (transform) und die Sekunden-Zahl, wenn sie springt; Texte aus dem Netz nur als `textContent`.
 import { MMO, type LootItemNet, type RollChoice, type RollView } from '../net/mmoProtocol';
 import { CHOICE_LABEL, GRADE_LABEL } from '../net/groupLoot';
+import { freeSlot, type Box } from './freeArea';
+import { glyph } from './nautical/parts';
 
 /** Karte, wie der Client sie führt (Uhr des Clients) */
 export type ClientRoll = RollView & { until: number; choice: RollChoice | '' };
@@ -49,12 +52,12 @@ export class LootRollWindow {
   private collapsed = false;
   private headSecs = -1;
 
-  constructor(parent: HTMLElement, private readonly onChoose: (id: string, choice: RollChoice) => void, private readonly describe: (item: LootItemNet) => RollCardInfo, private readonly avoid: () => readonly HTMLElement[] = () => []) {
+  constructor(parent: HTMLElement, private readonly onChoose: (id: string, choice: RollChoice) => void, private readonly describe: (item: LootItemNet) => RollCardInfo, private readonly blocks: () => readonly Box[] = () => []) {
     const el = document.createElement('section');
     el.className = 'loot-rolls';
     el.hidden = true;
     el.setAttribute('aria-label', 'Beutewürfel');
-    el.innerHTML = `<button class="lr-head" type="button" aria-expanded="true"><span class="lr-title">🎲 Beute würfeln</span><b class="lr-count">0</b><span class="lr-time"></span><span class="lr-fold" aria-hidden="true">▾</span></button>
+    el.innerHTML = `<button class="lr-head" type="button" aria-expanded="true">${glyph('dice')}<span class="lr-title">Beute würfeln</span><b class="lr-count">0</b><span class="lr-time"></span><span class="lr-fold" aria-hidden="true">${glyph('arrow')}</span></button>
       <div class="lr-list"></div><p class="lr-more" hidden></p>`;
     this.el = el;
     this.head = el.querySelector('.lr-head')!;
@@ -64,12 +67,12 @@ export class LootRollWindow {
     const listEl = el.querySelector('.lr-list')!;
     for (let i = 0; i < MMO.rollCards; i++) {
       const c = document.createElement('article');
-      c.className = 'lr-card panel';
+      c.className = 'lr-card';
       c.hidden = true;
       c.innerHTML = `<div class="lr-top"><span class="lr-icon" aria-hidden="true"></span><div class="lr-info"><b class="lr-name"></b><span class="lr-meta"></span></div><span class="lr-secs"></span></div>
         <ul class="lr-cmp"></ul>
         <div class="lr-timer"><i></i></div>
-        <div class="lr-btns"><button type="button" class="lr-need" data-c="bedarf">Bedarf</button><button type="button" class="lr-greed" data-c="gier">Gier</button><button type="button" class="lr-pass" data-c="passen">Passen</button></div>
+        <div class="lr-btns"><button type="button" class="nt-btn sm lr-need" data-c="bedarf">Bedarf</button><button type="button" class="nt-btn sm gilt lr-greed" data-c="gier">Gier</button><button type="button" class="nt-btn sm ghost lr-pass" data-c="passen">Passen</button></div>
         <p class="lr-state" hidden></p>`;
       listEl.appendChild(c);
       const card: Card = {
@@ -124,29 +127,38 @@ export class LootRollWindow {
   }
 
   /**
-   * Höhe begrenzen: das Fenster endet über allem Sichtbaren, das in den unteren Zonen unter ihm liegt (Kampfleiste samt Beschriftung,
-   * Schiffstafel, Touch-Knöpfe). Die vorderste Karte bleibt immer ganz sichtbar (Knöpfe erreichbar), die übrigen rollen. Messung nur bei
-   * Änderungen, nie je Bild.
+   * Freien Platz suchen: erst für alle Karten in voller Breite, dann schmaler, dann nur für die vorderste Karte (die übrigen rollen), zuletzt als
+   * zugeklappte Leiste. Am PC bleibt die Mitte frei (rechte Bildhälfte). Gemessen wird nur bei Änderungen und einmal je Sekunde.
    */
   fit() {
     if (this.el.hidden) return;
-    this.el.style.maxHeight = '';
-    const me = this.el.getBoundingClientRect();
-    let limit = innerHeight - 6;
-    for (const zone of this.avoid()) {
-      for (const k of Array.from(zone.querySelectorAll<HTMLElement>('*'))) {
-        // nur Blätter und Bedienelemente: große, leere Hüllen der Leisten würden sonst alles sperren
-        if (this.el.contains(k) || (k.childElementCount > 0 && !k.matches('button, canvas, .gauge'))) continue;
-        const q = k.getBoundingClientRect();
-        if (q.width <= 0 || q.height <= 0 || q.right <= me.left || q.left >= me.right || q.bottom <= me.top) continue;
-        // unsichtbare Elemente (verborgen, Deckkraft 0) zählen nicht
-        if (k.checkVisibility && !k.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-        limit = Math.min(limit, q.top - 8);
-      }
-    }
+    const s = this.el.style, W = innerWidth, H = innerHeight, touch = document.documentElement.classList.contains('touch'), tall = H > W;
+    const m = 8, blocks = this.blocks(), col = touch ? null : this.el.parentElement;
+    let right = W - m, under = 0;
+    if (col) { right = col.getBoundingClientRect().right; for (const e of Array.from(col.children) as HTMLElement[]) if (e !== this.el && !e.hidden) under = Math.max(under, e.getBoundingClientRect().bottom); }
+    s.maxHeight = ''; this.el.classList.remove('tight');
+    const em = parseFloat(getComputedStyle(this.el).fontSize);
+    const sizes: { w: number; full: number; one: number }[] = [];
     const first = this.cards.find((c) => !c.el.hidden);
-    const need = this.head.offsetHeight + (first ? first.el.offsetHeight : 0) + 12;
-    this.el.style.maxHeight = `${Math.max(need, Math.round(limit - me.top))}px`;
+    for (const k of touch ? [17, 15.5, 14.2] : [21, 19, 17, 15.5]) {
+      const w = Math.round(Math.min(W - 2 * m, k * em));
+      s.width = `${w}px`;
+      sizes.push({ w, full: this.el.offsetHeight, one: this.collapsed ? this.head.offsetHeight : this.head.offsetHeight + (first ? first.el.offsetHeight : 0) + 12 });
+    }
+    const want = (w: number) => touch ? { x: tall ? 10 : W / 2 - w / 2, y: tall ? H * 0.4 : 106 } : { x: right - w, y: under + 8 };
+    const near: Box = { l: touch ? m : W * 0.52, t: m, r: W - m, b: H - m }, all: Box = { ...near, l: m };
+    const put = (w: number, h: number, area: Box) => {
+      const p = freeSlot(w, h, area, blocks, want(w));
+      if (!p) return false;
+      let end = H - m;
+      for (const q of blocks) if (q.l < p.x + w && q.r > p.x && q.t >= p.y + h) end = Math.min(end, q.t - 6);
+      s.width = `${w}px`; s.left = `${Math.round(p.x)}px`; s.top = `${Math.round(p.y)}px`; s.maxHeight = `${Math.max(h, Math.floor(end - p.y))}px`;
+      return true;
+    };
+    for (const area of [near, all]) for (const key of ['full', 'one'] as const) for (const z of sizes) if (put(z.w, z[key], area)) return;
+    // nirgends Platz für eine Karte: nur der Kopf mit Zahl und Frist, bis wieder etwas frei ist
+    this.el.classList.add('tight');
+    for (const z of sizes) if (put(z.w, this.head.offsetHeight, all)) return;
   }
 
   private fill(c: Card, r: ClientRoll) {
@@ -155,7 +167,7 @@ export class LootRollWindow {
     const it = r.item, info = this.describe(it);
     c.el.dataset.grade = it.grade;
     c.icon.innerHTML = info.glyph;
-    c.name.textContent = `[${it.name}]`;
+    c.name.textContent = it.name;
     c.meta.textContent = `${GRADE_LABEL[it.grade]} · ${info.cat || it.cat}${it.tier ? ` · Stufe ${it.tier}` : ''} · gefunden von ${r.from}`;
     c.cmp.textContent = '';
     for (const l of info.lines.slice(0, 4)) {
@@ -169,11 +181,11 @@ export class LootRollWindow {
     }
     if (info.owned) { const li = document.createElement('li'); li.className = 'owned'; li.textContent = `Schon im Besitz – Gewinn bringt ${it.value} Gold`; c.cmp.appendChild(li); }
     c.need.disabled = !r.needOk;
-    c.need.title = r.needOk ? 'Bedarf gewinnt immer vor Gier' : r.needWhy;
-    c.need.textContent = r.needOk ? 'Bedarf' : 'Bedarf ✕';
+    c.need.dataset.tip = r.needOk ? 'Bedarf gewinnt immer vor Gier' : r.needWhy;
+    c.need.textContent = 'Bedarf';
     c.need.setAttribute('aria-label', r.needOk ? 'Bedarf' : `Bedarf gesperrt: ${r.needWhy}`);
-    c.greed.title = 'Gier: würfelt mit, wenn niemand Bedarf hat';
-    c.pass.title = 'Passen: verzichtet sofort';
+    c.greed.dataset.tip = 'Gier: würfelt mit, wenn niemand Bedarf hat';
+    c.pass.dataset.tip = 'Passen: verzichtet sofort';
     c.el.querySelector('.lr-need-why')?.remove();
     if (!r.needOk) { const p = document.createElement('p'); p.className = 'lr-need-why'; p.textContent = r.needWhy; c.need.parentElement!.after(p); }
     c.choice = '';
@@ -205,6 +217,7 @@ export class LootRollWindow {
       if (s !== c.shownSecs) { c.shownSecs = s; c.secs.textContent = `${s} s`; c.el.classList.toggle('urgent', s <= 5); }
     }
     const hs = Number.isFinite(min) ? Math.ceil(min) : 0;
-    if (hs !== this.headSecs) { this.headSecs = hs; this.timeEl.textContent = `${hs} s`; }
+    // im Sekundentakt prüfen, ob inzwischen Boss, Banner oder Gruppe dazugekommen sind
+    if (hs !== this.headSecs) { this.fit(); this.headSecs = hs; this.timeEl.textContent = `${hs} s`; }
   }
 }

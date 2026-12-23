@@ -1,14 +1,19 @@
-import { AdditiveBlending, Color, CylinderGeometry, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments, CircleGeometry, Mesh, MeshBasicMaterial, PlaneGeometry, RingGeometry, SphereGeometry, TorusGeometry, type BufferGeometry, type Scene } from 'three';
+import { CylinderGeometry, Group, LatheGeometry, Mesh, TorusGeometry, Vector2, type BufferGeometry, type Scene } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ZoneSpec } from '../data/combat';
-import { q, sharedGeo } from '../render/geoCache';
+import { sharedGeo } from '../render/geoCache';
 import type { Enemy } from '../entities/enemy';
 import { markShared } from '../render/dispose';
 import { toon } from '../render/toon';
+import { VFX_PAL } from '../vfx/aaaVfxShaders';
+import { zoneGlow } from '../vfx/elementVfx';
+import { groundSigns, type GroundSign, type SignOpts } from '../vfx/groundSigns';
+import { barrelGeo } from '../world/debris';
 
 /**
- * Warnflächen der Boss-Angriffe: rote, sich füllende Flächen am Boden (Kreis, Ring, Linie, Kegel). Beim Einschlag
- * werden alle Spieler in der Fläche getroffen; wer vorher herauslief, nicht. Netze sind geteilt, Materialien je Fläche
- * und werden mit ihr freigegeben.
+ * Warnflächen der Boss-Angriffe (Kreis, Ring, Linie, Kegel). Beim Einschlag werden alle Spieler in der Fläche getroffen; wer vorher herauslief,
+ * nicht. Seit 6.0 zeichnet sie `vfx/groundSigns.ts`: Zackenrand auf Ruß, Glutadern und eine Feuerfront, die beim Einschlag am Rand ankommt –
+ * lesbar an der Form, nicht nur am Rot. Hier bleiben Regel, Zeit und die festen Requisiten (Fass, Granate, Kette); Rune und Signal sind Effekte.
  */
 export interface WarnZone {
   spec: ZoneSpec;
@@ -20,9 +25,11 @@ export interface WarnZone {
   from: Enemy;
   /** Angriffsnummer des Gegners beim Ausholen: ändert sie sich (Angriff abgebrochen), verfällt die Fläche */
   seq: number;
-  group: Group;
-  prog: Mesh;
-  mats: (MeshBasicMaterial | LineBasicMaterial)[];
+  /** Requisit (Fass, Granate, Kette) oder null; das Zeichen am Boden */
+  group: Group | null;
+  sign: GroundSign | null;
+  /** Restzeit bis zum nächsten Glimmen */
+  glow: number;
   /** Bleibt bestehen, auch wenn der Gegner schon den nächsten Angriff begonnen hat (Streuflächen, Fässer, Ketten) – verfällt nur bei Tod, Break und Phasenwechsel */
   sticky: boolean;
   /** Trifft unabhängig von den anderen Flächen desselben Angriffs (jede Streufläche für sich) */
@@ -32,34 +39,42 @@ export interface WarnZone {
   propKind: ZoneSpec['prop'] | null;
 }
 
-// ---------- Bilder der Flächen (geteilte Netze und Materialien, nie freigeben) ----------
-const PROP_MATS = new Map<string, MeshBasicMaterial | ReturnType<typeof toon>>();
-function propMat(kind: string): MeshBasicMaterial | ReturnType<typeof toon> {
+const TAU = Math.PI * 2;
+
+// ---------- Requisiten der Flächen (geteilte Netze und Materialien, nie freigeben) ----------
+const PROP_MATS = new Map<string, ReturnType<typeof toon>>();
+function propMat(kind: string): ReturnType<typeof toon> {
   let m = PROP_MATS.get(kind);
   if (m) return m;
-  switch (kind) {
-    case 'fass': m = markShared(toon({ color: 0x7a4a26, spec: 0.3 })); break;
-    case 'granate': m = markShared(toon({ color: 0x2a2a30, spec: 0.6, emissive: 0x7a1408 })); break;
-    case 'rune': m = markShared(new MeshBasicMaterial({ color: new Color(1.7, 0.4, 3.0), transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false })); break;
-    case 'kette': m = markShared(toon({ color: 0x5a6a80, spec: 0.8, emissive: 0x16304a })); break;
-    default: m = markShared(new MeshBasicMaterial({ color: new Color(3.2, 1.5, 0.5), transparent: true, opacity: 0.7, blending: AdditiveBlending, depthWrite: false, fog: false }));
-  }
+  m = markShared(kind === 'fass' ? toon({ color: 0x7a4a26, spec: 0.3 }) : kind === 'granate' ? toon({ color: 0x2a2a30, spec: 0.6, emissive: 0x7a1408 }) : toon({ color: 0x5a6a80, spec: 0.8, emissive: 0x16304a }));
   PROP_MATS.set(kind, m);
   return m;
 }
-function propMesh(kind: NonNullable<ZoneSpec['prop']>, radius: number): Mesh {
-  switch (kind) {
-    case 'fass': return new Mesh(sharedGeo('zprop:fass', () => new CylinderGeometry(0.42, 0.46, 0.9, 10)), propMat('fass'));
-    case 'granate': return new Mesh(sharedGeo('zprop:granate', () => new SphereGeometry(0.55, 12, 8)), propMat('granate'));
-    case 'rune': return new Mesh(sharedGeo('zprop:rune', () => new RingGeometry(0.55, 0.62, 6, 1).rotateX(-Math.PI / 2)), propMat('rune'));
-    case 'kette': return new Mesh(sharedGeo('zprop:kette', () => new TorusGeometry(0.85, 0.09, 6, 18).rotateX(Math.PI / 2)), propMat('kette'));
-    default: { const m = new Mesh(sharedGeo('zprop:signal', () => new CylinderGeometry(0.16, 0.16, 26, 8, 1, true).translate(0, 13, 0)), propMat('signal')); void radius; return m; }
-  }
+/** Eisenbombe: zwei verschraubte Halbschalen mit Naht, Zündhals und Lunte */
+function bombGeo(): BufferGeometry {
+  const p: [number, number][] = [[0, -0.5], [0.2, -0.47], [0.36, -0.36], [0.47, -0.2], [0.51, -0.07], [0.57, -0.06], [0.57, 0.06], [0.51, 0.07], [0.47, 0.2], [0.36, 0.36], [0.22, 0.45], [0.22, 0.52], [0.16, 0.52], [0.13, 0.62], [0, 0.62]];
+  const list: BufferGeometry[] = [new LatheGeometry(p.map(([x, y]) => new Vector2(x, y)), 14).toNonIndexed()];
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; list.push(new CylinderGeometry(0.05, 0.05, 0.18, 6).translate(Math.cos(a) * 0.55, 0, Math.sin(a) * 0.55).toNonIndexed()); }
+  list.push(new CylinderGeometry(0.025, 0.035, 0.22, 5).rotateZ(0.5).translate(-0.05, 0.7, 0).toNonIndexed());
+  return mergeGeometries(list, false) ?? list[0];
 }
-
-const TAU = Math.PI * 2;
-const WARN = new Color(1.7, 0.16, 0.08);
-const EDGE = new Color(3.4, 0.7, 0.4);
+/** Kettenkranz: ovale Glieder, abwechselnd liegend und stehend */
+function chainGeo(): BufferGeometry {
+  const n = 22, list: BufferGeometry[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU, g = new TorusGeometry(0.1, 0.028, 5, 10).scale(1.55, 1, 1);
+    if (i % 2) g.rotateX(Math.PI / 2);
+    list.push(g.rotateY(-a - Math.PI / 2).translate(Math.cos(a) * 0.85, 0.02 * (i % 2), Math.sin(a) * 0.85));
+  }
+  return mergeGeometries(list, false) ?? list[0];
+}
+function propMesh(kind: 'fass' | 'granate' | 'kette'): Mesh {
+  const m = new Mesh(kind === 'fass' ? sharedGeo('zprop:fass', barrelGeo) : kind === 'granate' ? sharedGeo('zprop:granate', bombGeo) : sharedGeo('zprop:kette', chainGeo), propMat(kind));
+  m.userData.noOutline = true;
+  return m;
+}
+/** wiederverwendete Optionen der Bodenzeichen */
+const SO: SignOpts = {};
 
 /** Liegt ein Punkt (Spieler mit Radius r) in der Fläche? Reine Rechnung, ohne Grafik. */
 export function zoneContains(z: { spec: ZoneSpec; x: number; z: number; yaw: number }, px: number, pz: number, r: number): boolean {
@@ -83,48 +98,26 @@ export function zoneContains(z: { spec: ZoneSpec; x: number; z: number; yaw: num
   }
 }
 
-/** Füllung der Form als Netz in der Bodenebene, Größe 1 (wird skaliert); Linie: von z = 0 bis 1 */
-function fillGeo(s: ZoneSpec): BufferGeometry {
-  switch (s.shape) {
-    case 'circle': return sharedGeo('zone:c', () => new CircleGeometry(1, 56).rotateX(-Math.PI / 2));
-    case 'ring': { const k = q((s.inner ?? 0) / s.size, 0.02); return sharedGeo(`zone:r:${k}`, () => new RingGeometry(k, 1, 64).rotateX(-Math.PI / 2)); }
-    case 'line': return sharedGeo('zone:l', () => new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5));
-    case 'cone': { const a = q(s.arc ?? 2, 0.05); return sharedGeo(`zone:k:${a}`, () => new CircleGeometry(1, 40, -a / 2 - Math.PI / 2, a).rotateX(-Math.PI / 2)); }
-  }
-}
-
 export class ZoneSystem {
   readonly zones: WarnZone[] = [];
   constructor(private scene: Scene) {}
 
   spawn(from: Enemy, spec: ZoneSpec, x: number, z: number, y: number, yaw: number, time: number, dmg: number, knock: number, seq: number, opts: { sticky?: boolean; solo?: boolean } = {}) {
-    const fill = new MeshBasicMaterial({ color: WARN, transparent: true, opacity: 0.18, depthWrite: false, side: DoubleSide, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-    const prog = new MeshBasicMaterial({ color: WARN, transparent: true, opacity: 0.3, depthWrite: false, side: DoubleSide, fog: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
-    const edge = new LineBasicMaterial({ color: EDGE, transparent: true, opacity: 0.95, depthWrite: false, fog: false });
-    const geo = fillGeo(spec);
-    const group = new Group();
-    const wide = spec.shape === 'line' ? spec.width ?? 2 : spec.size;
-    const long = spec.size;
-    const base = new Mesh(geo, fill);
-    const progMesh = new Mesh(geo, prog);
-    const outline = new LineSegments(sharedGeo(`${geo.uuid}:e`, () => new EdgesGeometry(geo)), edge);
-    for (const m of [base, outline]) m.scale.set(wide, 1, long);
-    progMesh.scale.set(wide, 1, 0.001);
-    base.renderOrder = 3; progMesh.renderOrder = 4; outline.renderOrder = 5;
-    group.add(base, progMesh, outline);
-    group.position.set(x, y + 0.09, z);
-    group.rotation.y = yaw;
-    // Bild am Boden: Fässer und Granaten fallen aus der Höhe, Runen und Ketten drehen sich, das Signal steigt als Leuchtstrahl
-    let prop: Mesh | null = null;
-    if (spec.prop) {
-      prop = propMesh(spec.prop, spec.size);
-      prop.userData.noOutline = true;
-      if (spec.prop === 'rune' || spec.prop === 'kette') prop.scale.setScalar(Math.max(1, spec.size * 0.9));
-      prop.rotation.y = -yaw;
+    SO.inner = spec.inner ?? 0; SO.width = spec.width ?? 2; SO.arc = spec.arc ?? 2; SO.time = 0; SO.sea = false; SO.friend = false;
+    SO.pal = spec.prop === 'rune' ? VFX_PAL.abyss : VFX_PAL.warn;
+    const sign = groundSigns().open(spec.shape, x, y, z, yaw, spec.size, SO);
+    // Requisit: Fässer und Granaten fallen aus der Höhe, Ketten ziehen sich drehend zu
+    let prop: Mesh | null = null, group: Group | null = null;
+    const kind = spec.prop ?? null;
+    if (kind === 'fass' || kind === 'granate' || kind === 'kette') {
+      prop = propMesh(kind);
+      if (kind === 'kette') prop.scale.setScalar(Math.max(1, spec.size * 0.9));
+      group = new Group();
+      group.position.set(x, y + 0.09, z);
       group.add(prop);
+      this.scene.add(group);
     }
-    this.scene.add(group);
-    this.zones.push({ spec, x, z, y, yaw, t: time, max: time, dmg, knock, from, seq, group, prog: progMesh, mats: [fill, prog, edge], sticky: !!opts.sticky, solo: !!opts.solo, prop, propKind: spec.prop ?? null });
+    this.zones.push({ spec, x, z, y, yaw, t: time, max: time, dmg, knock, from, seq, group, sign, glow: 0, sticky: !!opts.sticky, solo: !!opts.solo, prop, propKind: kind });
   }
 
   /** validate false: Angriff abgebrochen (Fläche verschwindet ohne Schaden); boom: Einschlag */
@@ -135,45 +128,33 @@ export class ZoneSystem {
       const ok = validate(z);
       if (ok && z.t <= 0) boom(z);
       if (!ok || z.t <= 0) { this.release(z); continue; }
-      const k = 1 - z.t / z.max;
-      const pulse = 0.5 + 0.5 * Math.sin(z.t * 22);
-      // auf hellem Sand und Stein gut lesbar: Grundfläche kräftig, Füllung steigert sich bis zum Einschlag
-      (z.mats[0] as MeshBasicMaterial).opacity = 0.24 + 0.1 * pulse + 0.12 * k;
-      (z.mats[1] as MeshBasicMaterial).opacity = 0.25 + 0.45 * k;
-      const s = z.spec;
-      const full = s.shape === 'line' ? s.width ?? 2 : s.size;
-      // Füllung wächst bis zum Einschlag: Kreis und Kegel nach außen, Linie nach vorn, Ring pulsiert
-      if (s.shape === 'line') z.prog.scale.set(full, 1, Math.max(0.001, s.size * k));
-      else if (s.shape === 'ring') z.prog.scale.set(full, 1, s.size);
-      else z.prog.scale.set(Math.max(0.001, full * k), 1, Math.max(0.001, s.size * k));
-      if (z.prop) this.animateProp(z, dt);
+      if (z.sign) z.sign.k = 1 - z.t / z.max;
+      if (z.propKind) this.animateProp(z, dt);
       this.zones[n++] = z;
     }
     this.zones.length = n;
   }
 
-  /** Fass und Granate fallen herab und landen kurz vor dem Einschlag; Runen und Ketten drehen sich; das Signal flackert */
+  /** Fass und Granate fallen herab und landen kurz vor dem Einschlag; Ketten drehen sich; Rune und Signal sind reine Effekte */
   private animateProp(z: WarnZone, dt: number) {
-    const p = z.prop!;
-    const k = 1 - z.t / z.max;
-    switch (z.propKind) {
-      case 'fass': case 'granate': {
-        const drop = Math.max(0, z.t - 0.45) * 7;
-        p.position.set(0, 0.5 + drop, 0);
-        p.rotation.x += dt * (z.propKind === 'fass' ? 5 : 3) * (drop > 0 ? 1 : 0);
-        const blink = z.t < 0.45 ? 1 + 0.12 * Math.sin(z.t * 40) : 1;
-        p.scale.setScalar(blink);
-        break;
-      }
-      case 'rune': p.rotation.y += dt * 2.4; p.position.y = 0.06; break;
-      case 'kette': p.rotation.y += dt * 1.5; p.scale.setScalar(Math.max(0.4, z.spec.size * 0.9) * (0.4 + 0.6 * k)); p.position.y = 0.1; break;
-      default: p.scale.set(1, 0.4 + 0.6 * k, 1); (p.material as MeshBasicMaterial).opacity = 0.45 + 0.35 * Math.sin(z.t * 18);
+    const k = 1 - z.t / z.max, p = z.prop;
+    let y = z.y;
+    if (p && (z.propKind === 'fass' || z.propKind === 'granate')) {
+      const drop = Math.max(0, z.t - 0.45) * 7;
+      p.position.set(0, 0.5 + drop, 0);
+      p.rotation.x += dt * (z.propKind === 'fass' ? 5 : 3) * (drop > 0 ? 1 : 0);
+      p.scale.setScalar(z.t < 0.45 ? 1 + 0.12 * Math.sin(z.t * 40) : 1);
+      y += 0.5 + drop;
+    } else if (p) {
+      p.rotation.y += dt * 1.5; p.scale.setScalar(Math.max(0.4, z.spec.size * 0.9) * (0.4 + 0.6 * k)); p.position.y = 0.1;
     }
+    z.glow = zoneGlow(z.propKind!, z.x, y, z.z, z.propKind === 'signal' ? 0 : z.spec.size * 0.85, k, dt, z.glow);
   }
 
   private release(z: WarnZone) {
-    z.group.removeFromParent();
-    for (const m of z.mats) m.dispose();
+    z.group?.removeFromParent();
+    groundSigns().close(z.sign);
+    z.sign = null;
   }
 
   clear() {

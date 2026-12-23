@@ -99,12 +99,12 @@ describe('Hafenmeister: Stand-Ausstattung und Verdrahtung', () => {
   });
 
   it('[E] am Tresen öffnet Flotte & Werft (Kamera auf den Stand), Symbol auf Karte und Kompass', () => {
-    const w = src('src/world/seaWorld.ts'), g = src('src/core/game.ts'), mm = src('src/ui/minimap.ts');
+    const w = src('src/world/seaWorld.ts'), g = src('src/core/game.ts'), mm = src('src/ui/map/glyphs.ts');
     expect(w).toMatch(/this\.contextLabel = HARBOR_MASTER\.prompt/);
     expect(HARBOR_MASTER.prompt).toBe('Hafenmeister — Flotte & Werft');
     expect(w).toMatch(/harborFocus\(true\); this\.harborT = 0\.45/);
     expect(g).toMatch(/onHarborMaster = \(\) => this\.openHarborMaster\('buy'\)/);
     expect(g).toMatch(/kind: 'harbormaster'/);
-    expect(mm).toMatch(/case 'harbormaster'/);
+    expect(mm).toMatch(/^\s*harbormaster: \{/m);
   });
 });

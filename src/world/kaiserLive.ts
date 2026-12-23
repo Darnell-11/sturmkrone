@@ -6,6 +6,7 @@
 import { BoxGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, Mesh, Object3D, PlaneGeometry, TorusGeometry, Vector3, type Scene } from 'three';
 import type { CombatSystem } from '../combat/combat';
 import type { NavalSystem, BallTarget } from '../naval/naval';
+import { aimSpot, type AimSpot } from '../naval/aimSpot';
 import type { IslandDef } from '../data/regions';
 import type { Faction } from '../core/save/types';
 import type { AmmoId } from '../data/ships';
@@ -21,10 +22,15 @@ import type { SmokeSystem } from './smoke';
 import { boxBlocker, type Blocker, type IslandGround, type WalkIsland } from './islandGround';
 import { toon } from '../render/toon';
 import { disposeObject } from '../render/dispose';
+import { battleFx } from '../vfx/battleFx';
 import { audio } from '../audio/audio';
 import { Horde, hordePalette, HORDE_DMG, type HordeMember } from '../raid/horde';
+import { Assault, type AssaultHost } from '../raid/assault';
+import { siteOfKaiser } from '../raid/raidSites';
+import type { RaidView } from '../raid/raidDirector';
+import { kaiserGoal, type RaidGoal } from '../raid/raidGoal';
 import {
-  KAISER_IDS, KAISER_LEVEL, KAISER_SPEC_BY_ID, kaiserBlockade, kaiserRingPosts, kaiserThrone, type KaiserBlockade, type KaiserId, type KaiserIslandSpec, type KaiserRingPosts,
+  KAISER_IDS, KAISER_LEVEL, KAISER_SPEC_BY_ID, kaiserBlockade, kaiserLayout, kaiserRingPosts, kaiserThrone, type KaiserBlockade, type KaiserId, type KaiserIslandSpec, type KaiserRingPosts,
 } from '../data/kaiserIslands';
 import {
   KAISER, bossAppeared, bossDefeated, bossPhase, bossShouldAppear, canLand, clearRing, damageBastion, enterRing, guardDown, kaiserBossDef, kaiserCooldownLeft,
@@ -55,7 +61,13 @@ export interface KaiserHost {
   victory(id: KaiserId, first: boolean): void;
   /** 4.8B: anwesende Gruppenmitglieder samt Spieler (1 … 5) – Leben, Haltung und Elite-Wellen wachsen mit (fehlt es, gilt 1) */
   groupSize?(): number;
+  /** 6.0: Landungstruppe, Mörser und Küsten-Bombardement (fehlt es, kämpft die Spielfigur allein) */
+  assault?(): AssaultHost | null;
+  /** 6.0: Raid-Tafel links (dieselbe Anzeige wie bei Belagerung und Überfall) */
+  view?(v: RaidView | null): void;
 }
+
+const NO_AIMS: readonly AimSpot[] = [];
 
 interface BastionLive { x: number; z: number; r: number; tower: Group; ruin: Mesh; reload: number; blocker: Blocker; down: boolean }
 
@@ -73,6 +85,8 @@ interface ActiveKaiser {
   /** Absinken der Kette (s seit dem Fall der zweiten Bastion; -1 = steht) */
   sinkT: number;
   guardIds: string[];
+  /** Ankündigung (Banner, Horn): erst, wenn der Kapitän wirklich auf die Zitadelle zuhält – nicht schon beim Nachbarhafen */
+  hail: (() => void) | null;
   counted: Set<string>;
 }
 
@@ -98,6 +112,9 @@ export function scaleDef(d: EnemyDef, k: number): EnemyDef {
 const CHAIN_LINK = 1.25;
 const _from = new Vector3();
 const _o = new Object3D();
+const _post = { x: 0, z: 0 };
+/** Bruchstein der Ketten-Bastionen (Staub und Brocken) */
+const BASTION_STONE = '#8A8278';
 const _shotColor = new Color();
 
 /** Kaiser-Zitadellen: Seesperre, Festungsringe und Kaiser in der offenen Welt */
@@ -115,6 +132,13 @@ export class KaiserLive implements BallTarget {
   private readonly foes: TroopFoe[] = [];
   private readonly playerFoe: TroopFoe;
   private scanT = 0;
+  /** 6.0: Offiziere und Enter-Matrosen an Land, Mörser der Zitadelle, Salven der Flotte */
+  private assault: Assault | null = null;
+  private viewT = 0;
+  private shown = false;
+
+  /** Truppe, die beim letzten Sieg zu Boden ging (Zähler der Trophäen-Offiziere) */
+  lastDowned: string[] = [];
 
   constructor(private host: KaiserHost) {
     const cb = host.combat;
@@ -168,7 +192,9 @@ export class KaiserLive implements BallTarget {
       const s = h.playerShip, fp = h.footOnIsland();
       const px = fp?.x ?? s.x, pz = fp?.z ?? s.z;
       if (this.active) {
-        if (Math.hypot(px - this.active.cx, pz - this.active.cz) > KAISER.sleepDist) this.deactivate();
+        const dd = Math.hypot(px - this.active.cx, pz - this.active.cz);
+        if (dd > KAISER.sleepDist) this.deactivate();
+        else if (this.active.hail && dd < this.active.spec.r + KAISER.hail) { this.active.hail(); this.active.hail = null; }
       } else {
         for (const d of h.defs()) {
           if (!d.kaiser) continue;
@@ -193,6 +219,52 @@ export class KaiserLive implements BallTarget {
       if (a.sinkT >= 0) this.sinkChain(a, dt);
     }
     this.updateLand(dt);
+    this.assault?.update(dt);
+    this.viewT -= dt;
+    if (this.viewT <= 0) { this.viewT = 0.25; this.show(); }
+  }
+  /** Truppe zeichnen (nach der Crew an Deck) */
+  render() { this.assault?.render(); }
+
+  /** [F1] an Land: Küsten-Bombardement der ankernden Flotte; null = hier nicht zuständig, '' = unterwegs, sonst der Grund */
+  callBombardment(): string | null {
+    if (!this.assault || !this.land || !this.host.footOnIsland()) return null;
+    return this.assault.call();
+  }
+
+  /** Raid-Tafel: Seesperre, Festungsringe und Kaiser als die drei Phasen des Groß-Raids */
+  private show() {
+    const h = this.host, a = this.active;
+    if (!h.view) return;
+    const st = a ? this.state(a.id) : null;
+    if (!a || !st || st.phase === 'besiegt') { if (this.shown) { this.shown = false; h.view(null); } return; }
+    const s = h.playerShip, fp = h.footOnIsland(), px = fp?.x ?? s.x, pz = fp?.z ?? s.z, sea = st.phase === 'seesperre';
+    // außer Sichtweite der Zitadelle schweigt die Tafel (Opt-in)
+    if (!this.land && Math.hypot(px - a.cx, pz - a.cz) > a.spec.r + KAISER.hail) { if (this.shown) { this.shown = false; h.view(null); } return; }
+    this.shown = true;
+    const down = st.bastions.filter((q) => q <= 0).length, rings = st.rings.filter((q) => q === 'geraeumt').length, b = this.land?.boss;
+    const left = sea ? 'Zerschieße beide Ketten-Bastionen. Meide die glühenden Kreise der Mörser.' : !this.land ? 'Die Bucht ist offen: Lege an und stürme die Festungsringe.'
+      : st.phase === 'thron' ? 'Der Kaiser erwartet dich im Hof der Thron-Zitadelle.' : 'Räume beide Festungsringe. [F1] ruft das Bombardement deiner Flotte.';
+    h.view({
+      title: a.spec.name, phase: sea ? 'sea' : 'assault', phaseLabel: sea ? 'Phase 1 · Seesperre' : b ? 'Phase 3 · Der Kaiser' : 'Phase 2 · Festungsringe', route: null, hint: left,
+      objectives: [
+        { label: 'Ketten-Bastionen', progress: down, required: 2, done: down === 2 },
+        { label: 'Wachgeschwader', progress: st.guardsDown, required: KAISER.guards, done: st.guardsDown >= KAISER.guards },
+        { label: 'Festungsringe', progress: rings, required: 2, done: rings === 2 },
+        { label: a.spec.boss.name, progress: 0, required: 1, done: false },
+      ],
+      structures: sea ? st.bastions.map((q, i) => ({ label: i ? 'Bastion Steuerbord' : 'Bastion Backbord', frac: Math.max(0, q / KAISER.bastionHp), state: q <= 0 ? 'BREACHED' as const : q < KAISER.bastionHp ? 'DAMAGED' as const : 'INTACT' as const, required: true })).filter((q) => q.state !== 'BREACHED') : [],
+      districts: [], participants: h.groupSize?.() ?? 1, marks: [], boss: b?.alive ? { name: a.spec.boss.name, phase: b.phase, threat: [] } : null, captains: [],
+      party: this.assault?.party.view() ?? [], bombard: this.assault && fp ? { cd: Math.ceil(this.assault.cooldown), busy: this.assault.bombard.t >= 0 } : null,
+      goal: this.goal(a, st, px, pz),
+    });
+  }
+
+  /** Ziel der Auftragszeile: erst, wenn der Kapitän den Sturm begonnen hat (Treffer, Landgang) oder dicht vor der Bucht liegt (Opt-in) */
+  private goal(a: ActiveKaiser, st: KaiserBattleState, x: number, z: number): RaidGoal | null {
+    const spec = a.spec, b = this.land?.boss, T = kaiserThrone(spec);
+    if (!this.land && !st.guardsDown && st.phase === 'seesperre' && st.bastions.every((q) => q >= KAISER.bastionHp) && Math.hypot(x - a.cx, z - a.cz) > spec.r + 420) return null;
+    return kaiserGoal({ st, L: kaiserLayout(spec), cx: a.cx, cz: a.cz, r: spec.r, name: spec.name, bossName: spec.boss.name, bastions: a.bl.bastions, from: { x, z }, ashore: !!this.land && !!this.host.footOnIsland(), boss: b?.alive ? b : null, throne: { x: a.cx + T.x, z: a.cz + T.z } });
   }
 
   // ---------- Seesperre ----------
@@ -212,7 +284,7 @@ export class KaiserLive implements BallTarget {
     };
     const group = new Group();
     group.name = `kaiser-${id}`;
-    const a: ActiveKaiser = { id, spec, def, cx: def.x, cz: def.z, bl, group, bastions: [], chain: null, chainBlockers: [], sinkT: -1, guardIds: [], counted: new Set() };
+    const a: ActiveKaiser = { id, spec, def, cx: def.x, cz: def.z, bl, group, bastions: [], chain: null, chainBlockers: [], sinkT: -1, guardIds: [], hail: null, counted: new Set() };
     const color = FACTIONS[spec.power].color;
     bl.bastions.forEach((b, i) => {
       const live = this.buildBastion(b.x, b.z, b.r, color);
@@ -224,6 +296,16 @@ export class KaiserLive implements BallTarget {
     });
     if (st.chainUp) this.buildChain(a);
     h.scene.add(group);
+    // 6.0: zwei Mörser hinter der äußeren Mauer zielen auf glühende Kreise im Wasser, solange die Seesperre steht
+    const as = h.assault?.();
+    if (as && st.phase !== 'besiegt') {
+      this.assault = new Assault(as);
+      const site = siteOfKaiser(id);
+      if (st.phase === 'seesperre' && site) this.assault.setMortars(site.mortars.map((m) => {
+        const x = def.x + m.x, z = def.z + m.z, y = h.ground.height(x, z);
+        return { id: m.id, x, z, y: (Number.isFinite(y) ? Math.max(2, y) : 6) + m.h, min: m.min, range: m.range, dmg: m.dmg, reload: m.reload, radius: m.radius };
+      }));
+    }
     // Wachflotte: nur in Phase 1 und nur die Schiffe, die noch nicht gefallen sind
     if (st.phase === 'seesperre') {
       const look = factionShipLook(spec.power);
@@ -237,12 +319,13 @@ export class KaiserLive implements BallTarget {
         a.guardIds.push(gid);
       }
       h.naval.raidTargets = this;
-      h.banner(spec.name, `Kaiserliche Seesperre · ${n} Wachschiffe · zwei Ketten-Bastionen`);
-      h.message(`${spec.name}: Eine Hafenkette zwischen zwei Bastionen sperrt die Bucht, die Wachflotte des Kaisers läuft aus! Zerschieße die Ketten-Bastionen, um anlanden zu können.`);
-      audio.play('horn', 0.8);
+      a.hail = () => {
+        h.banner(spec.name, `Kaiserliche Seesperre · ${n} Wachschiffe · zwei Ketten-Bastionen`);
+        h.message(`${spec.name}: Eine Hafenkette zwischen zwei Bastionen sperrt die Bucht, die Wachflotte des Kaisers läuft aus! Zerschieße die Ketten-Bastionen, um anlanden zu können.`);
+        audio.play('horn', 0.8);
+      };
     } else if (st.phase === 'besiegt') {
-      const min = Math.ceil(kaiserCooldownLeft(st, h.clock()) / 60);
-      h.message(`${spec.name} liegt still – der Kaiser ist besiegt. In etwa ${min} Minuten stehen Flotte und Garde wieder.`);
+      a.hail = () => { const min = Math.max(1, Math.ceil(kaiserCooldownLeft(st, h.clock()) / 60)); h.message(`${spec.name} liegt still – der Kaiser ist besiegt. In etwa ${min} Minuten stehen Flotte und Garde wieder.`); };
     }
     this.active = a;
   }
@@ -274,7 +357,10 @@ export class KaiserLive implements BallTarget {
     this.dropChainBlockers(a);
     a.group.removeFromParent();
     disposeObject(a.group);
+    this.assault?.dispose();
+    this.assault = null;
     this.active = null;
+    this.show();
   }
 
   private buildBastion(x: number, z: number, r: number, color: string): BastionLive {
@@ -365,6 +451,18 @@ export class KaiserLive implements BallTarget {
   }
 
   /** Kanonenkugel des Spielers oder seiner Flotte: trifft sie eine stehende Ketten-Bastion? */
+  private spotFor: ActiveKaiser | null = null;
+  private spots: AimSpot[] = [];
+  /** Ketten-Bastionen als Ziele des Feuerfächers, solange die Seesperre steht */
+  aims(): readonly AimSpot[] {
+    const a = this.active;
+    if (!a) return NO_AIMS;
+    if (this.spotFor !== a) { this.spotFor = a; this.spots = a.bastions.map((b, i) => aimSpot(`${a.id}:bastion${i}`, b.x, b.z, 8, b.r * 1.6)); }
+    const on = this.state(a.id).phase === 'seesperre';
+    for (let i = 0; i < this.spots.length; i++) this.spots[i].alive = on && !a.bastions[i].down;
+    return this.spots;
+  }
+
   hitBall(p: Vector3, dmg: number, ammo: AmmoId): boolean {
     void ammo;
     const a = this.active;
@@ -377,8 +475,7 @@ export class KaiserLive implements BallTarget {
       const dx = p.x - b.x, dz = p.z - b.z;
       if (dx * dx + dz * dz > (b.r + 1.5) * (b.r + 1.5)) continue;
       const res = damageBastion(st, i as 0 | 1, dmg * (this.host.bastionK?.() ?? 1));
-      this.host.sparks.emit(8, p.x, p.y, p.z, { speed: 6, up: 2, life: 0.6, color: _shotColor.set(1, 0.7, 0.4).multiplyScalar(2), gravity: -9, spread: 1 });
-      if (Math.random() < 0.35) this.host.smoke.puff(p.x, p.y, p.z, { size: 2.2, grow: 6, life: 3, tone: 0.3, vy: 1.5, alpha: 0.5 });
+      { const l = Math.hypot(dx, dz) || 1; battleFx().wallHit(p.x, p.y, p.z, -dx / l, -dz / l, BASTION_STONE, 1.2); }
       if (res.destroyed) this.bastionDown(a, i);
       if (res.opened) this.chainFalls(a);
       return true;
@@ -391,8 +488,7 @@ export class KaiserLive implements BallTarget {
     b.down = true;
     b.tower.visible = false;
     b.ruin.visible = true;
-    for (let k = 0; k < 6; k++) h.smoke.puff(b.x + (Math.random() - 0.5) * b.r, 6 + Math.random() * 8, b.z + (Math.random() - 0.5) * b.r, { size: 6, grow: 18, life: 9, tone: 0.25, vy: 3, alpha: 0.7, glow: 0.4 });
-    h.sparks.emit(40, b.x, 12, b.z, { speed: 14, up: 8, life: 1.4, color: _shotColor.set(1, 0.55, 0.2).multiplyScalar(3), gravity: -9, spread: 6 });
+    battleFx().collapse(b.x, 0.5, b.z, b.r * 2, 22, BASTION_STONE);
     audio.play('crack', 1, { x: b.x, y: 8, z: b.z });
     h.message(`Ketten-Bastion ${i === 0 ? 'Backbord' : 'Steuerbord'} ist gefallen!`);
   }
@@ -401,6 +497,7 @@ export class KaiserLive implements BallTarget {
     const h = this.host;
     this.dropChainBlockers(a);
     a.sinkT = 0;
+    if (this.assault) this.assault.mortarsOn = false;
     if (h.naval.raidTargets === this) h.naval.raidTargets = null;
     audio.play('sink', 1, { x: (a.bl.chain.ax + a.bl.chain.bx) / 2, z: (a.bl.chain.az + a.bl.chain.bz) / 2 });
     h.banner('Die Hafenkette sinkt!', `${a.spec.name}: Die Bucht ist offen – lande an und stürme die Festungsringe`);
@@ -478,6 +575,11 @@ export class KaiserLive implements BallTarget {
       this.land = { id, isl, horde, posts: [kaiserRingPosts(spec, 0), kaiserRingPosts(spec, 1)], ringMembers: [[], []], boss: null, sealedMsgT: 0, time: 0, group: 1 };
     }
     h.combat.mass = this.land.horde.squads;
+    const as = this.assault, fp = h.footOnIsland();
+    if (as && fp && !as.party.active) {
+      const p = as.party.muster(as.h.roster()?.land, fp), n = p.filter((u) => u.kind === 'offizier').length;
+      if (p.length) h.message(`${n ? `${n} Offizier${n === 1 ? '' : 'e'}` : 'Keine Offiziere'}${p.length > n ? ` und ${p.length - n} Enter-Matrosen` : ''} folgen dir an Land.`);
+    }
     h.combat.onBossPhase = (e, phase) => this.onBossPhase(e, phase);
     h.combat.onSummon = (e, mech) => this.summon(e, mech);
     h.banner(spec.name, st.phase === 'thron' ? 'Phase 3: Der Kaiser erwartet dich im Thronsaal' : 'Phase 2: Doppelter Festungsring');
@@ -495,8 +597,12 @@ export class KaiserLive implements BallTarget {
     c.onBossPhase = null;
     c.onSummon = null;
     l.horde.dispose();
+    this.assault?.party.recall();
     this.land = null;
   }
+
+  /** Der Kapitän kämpft gerade auf der Zitadelle */
+  get assaulting(): boolean { return !!this.land; }
 
   private targets(): readonly TroopFoe[] {
     const b = this.foes;
@@ -504,6 +610,13 @@ export class KaiserLive implements BallTarget {
     if (this.playerFoe.alive) b.push(this.playerFoe);
     for (const a of this.host.combat.allies) if (a.alive) b.push(a);
     return b;
+  }
+
+  /** Standplatz in Weltkoordinaten: ein Posten in Mauer, Graben oder Baum rückt auf den nächsten freien Fleck (höchstens 9 m), sonst bleibt er */
+  private post(x: number, z: number, r: number): { x: number; z: number } {
+    const nav = this.host.combat.nav;
+    if (!nav || !nav.snap(x, z, r, _post) || Math.hypot(_post.x - x, _post.z - z) > 9) { _post.x = x; _post.z = z; }
+    return _post;
   }
 
   private hordeHit(t: TroopFoe, dmg: number, dx: number, dz: number, heavy: boolean) {
@@ -534,7 +647,7 @@ export class KaiserLive implements BallTarget {
       if (!near || !enterRing(st, r)) continue;
       const origin = r === 0 ? 'ring1' as const : 'ring2' as const;
       l.ringMembers[r].length = 0;
-      P.squads.forEach((q, i) => l.ringMembers[r].push(l.horde.spawn({ squadId: `${l.id}-r${r}-${i}`, typ: q.typ, heads: q.heads, x: 0, z: 0, yaw: q.yaw }, ox + q.x, oz + q.z, origin, 1, 26)));
+      P.squads.forEach((q, i) => { const p = this.post(ox + q.x, oz + q.z, 1.6); l.ringMembers[r].push(l.horde.spawn({ squadId: `${l.id}-r${r}-${i}`, typ: q.typ, heads: q.heads, x: 0, z: 0, yaw: q.yaw }, p.x, p.z, origin, 1, 26)); });
       const lv = KAISER_LEVEL + KAISER.lvl.officer + r;
       // 4.8B: in der Gruppe sind die Offiziere zäher, ab drei Kapitänen kommen weitere Elite-Offiziere dazu
       const grp = h.groupSize?.() ?? 1, gk = groupScale(grp);
@@ -542,7 +655,8 @@ export class KaiserLive implements BallTarget {
       officers.forEach((o, i) => {
         const d = scaleDef(kaiserOfficerDef(l.id, (r * 2 + i) % 4), gk);
         const off = i >= P.officers.length ? 5 : 0;
-        h.combat.spawnWave(['hauptmann'], lv, align, `kaiser:${l.id}:ring${r}`, { x: ox + o.x + off, z: oz + o.z + off }, 0, { power: spec.power, name: d.label, def: d });
+        const p = this.post(ox + o.x + off, oz + o.z + off, 0.8);
+        h.combat.spawnWave(['hauptmann'], lv, align, `kaiser:${l.id}:ring${r}`, { x: p.x, z: p.z }, 0, { power: spec.power, name: d.label, def: d });
       });
       const heads = P.squads.reduce((n, q) => n + q.heads, 0);
       h.banner(r === 0 ? 'Äußerer Festungsring' : 'Innerer Festungsring', `${heads} Gardisten und ${P.officers.length} Elite-Offiziere halten die Tore (Stufe ${KAISER_LEVEL + (r === 0 ? KAISER.lvl.ring1 : KAISER.lvl.ring2)})`);
@@ -580,18 +694,21 @@ export class KaiserLive implements BallTarget {
     const b = l.boss;
     if (b && !b.alive && st.boss.state === 'kampf') {
       l.boss = null;
+      this.lastDowned = this.assault ? [...this.assault.party.downed] : [];
       const first = bossDefeated(st, h.clock());
       h.victory(l.id, first);
     }
   }
 
-  /** Phasenwechsel des Kaisers (bei 50 %): Verstärkungswelle und zwei weitere Offiziere mit Aura */
+  /** Phasenwechsel des Kaisers (bei 60 % und 25 %): beim ersten Verstärkungswelle und zwei weitere Offiziere mit Aura */
   private onBossPhase(e: Enemy, phase: number) {
     const l = this.land;
     if (!l || e !== l.boss) return;
     const st = this.state(l.id), h = this.host, spec = KAISER_SPEC_BY_ID[l.id];
-    if (!bossPhase(st, phase)) return;
-    h.banner(spec.boss.name, spec.boss.phase2);
+    const first = bossPhase(st, phase);
+    if (phase >= 3) h.banner(spec.boss.name, `${spec.boss.name} setzt alles auf den letzten Schlag`);
+    if (!first) return;
+    if (phase < 3) h.banner(spec.boss.name, spec.boss.phase2);
     const toT = Math.atan2((h.combat.player?.x ?? e.x) - e.x, (h.combat.player?.z ?? e.z + 1) - e.z);
     const lx = Math.cos(toT), lz = -Math.sin(toT);
     for (let i = 0; i < 4; i++) {

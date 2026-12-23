@@ -24,6 +24,7 @@ import type { FormCinema } from '../graphics/formCinema';
 import { DIRECTOR_TIMELINES, ultimateActionOf } from '../graphics/endgameDirector';
 import { deflectsOffHull, type CombatMode } from '../combat/combatModes';
 import { KinoFx, type KinoBridge } from './kinoFx';
+import { formFlash, formRise, formSpot, formStrike, handOf, lightShaft } from '../vfx/elementVfx';
 
 /** Was die Regie von der Welt braucht (SeaWorld baut es) */
 export interface CataclysmHost {
@@ -271,8 +272,7 @@ export class CataclysmDirector {
   /** 4.92: Lichtsäule aus dem Himmel (Flotten-Segen des Priesters): Säule, Ring am Fuß, aufsteigende Funken – nur Bausteine der Pools */
   lightPillar(x: number, y: number, z: number, colHex: string, accHex: string, r: number) {
     const fx = this.host.fx, b = fx.brush, col = this.color(colHex), acc = this.color(accHex), w = Math.max(1.6, r);
-    b.reset().at(x, y - 1, z).size(0.4, 60, 0.4, w, 60, w).span(1.1).col(col, 2.2).fade(0.04, 0.5);
-    fx.emit('column');
+    if (!lightShaft(colHex, x, y, z, 46, w * 1.6)) { b.reset().at(x, y - 1, z).size(0.4, 60, 0.4, w, 60, w).span(1.1).col(col, 2.2).fade(0.04, 0.5); fx.emit('column'); }
     b.reset().at(x, y + 0.15, z).size(1, 1, 1, w * 2.4, 1, w * 2.4).span(0.8).col(acc, 1.8).fade(0.02, 0.6);
     fx.emit('ring');
     this.vfx.burst('spark', x, y + 1, z, 18, 3, acc, bu(6, undefined, 1.2, undefined, -1));
@@ -458,6 +458,8 @@ else if (spec.kind === 'thunderJudgment') {
         const s = 0.12 + 0.1 * u;
         b.reset().at(p.rx, p.ry + 0.12, p.rz).size(s, s, s).span(0.06 * g).col(DARK, 1).fade(0.01, 0.01);
         fx.emit('void');
+        b.reset().at(p.rx, p.ry + 0.12, p.rz).size(s * 1.9, s * 1.9, s * 1.9).span(0.06 * g).col(c.col, 2).fade(0.01, 0.4);
+        fx.emit('orb');
         b.reset().at(p.rx, p.ry + 0.12, p.rz).rot(rnd() * 6, 0.35, 0).size(s * 1.6, 1, s * 1.6, s * 2.1, 1, s * 2.1).span(0.06 * g).col(c.col, 2.4).fade(0.01, 0.5);
         fx.emit('ring');
         if (rnd() < 0.35) vf.glass(p.rx, p.ry + 0.12, p.rz, c.yaw, 1, 0.25, c.col, 0.2 * g);
@@ -774,6 +776,8 @@ else if (spec.kind === 'thunderJudgment') {
         const L = c.lag + 0.14;
         b.reset().at(c.cx, cy, c.cz).size(0.2, 0.2, 0.2, 4.6, 4.6, 4.6).span(L).col(DARK, 1).fade(0.12, 0.12);
         fx.emit('void');
+        b.reset().at(c.cx, cy, c.cz).size(0.4, 0.4, 0.4, 7.4, 7.4, 7.4).span(L).col(c.col, 1.8).fade(0.12, 0.12).spin(0, 0, 1.6);
+        fx.emit('orb');
         b.reset().at(c.cx, cy, c.cz).rot(0, 0.35, 0).size(2, 1, 2, 10, 1, 10).span(L).col(c.col, 2.4).fade(0.1, 0.15).spin(4.5);
         fx.emit('ring');
         b.reset().at(c.cx, cy, c.cz).rot(0, -0.25, 0.2).size(3, 1, 3, 14, 1, 14).span(L).col(c.acc.r > 0.2 ? c.acc : c.col, 1.4).fade(0.1, 0.15).spin(-3);
@@ -1840,17 +1844,19 @@ else if (spec.kind === 'thunderJudgment') {
     const el = h.vfx || element;
     const ec = ELEMENT_COL[el] ? this.color(ELEMENT_COL[el]) : col;
     const ink = this.ink(ec);
+    const hand = handOf(el, colorHex);
     const fwdX = Math.sin(f.yaw), fwdZ = Math.cos(f.yaw);
     const dur = Math.max(0.12, h.t1 - h.t0);
     this.stats.swings++;
     if (h.projectile) {
       // Mündung: Kern-Glut, dunkler Rauchkranz, Funkengarbe in Schussrichtung
       const mx = f.x + fwdX * 0.9, my = f.y + 1.3, mz = f.z + fwdZ * 0.9;
-      b.reset().at(mx, my, mz).size(0.2, 0.2, 0.2, 1.3, 1.3, 1.3).span(0.16).col(ec, 2.4).fade(0.01, 0.7);
-      fx.emit('orb');
-      // 4.9: Lichtblitz (kurz, weiß) und Druckwelle quer zur Schussrichtung
-      b.reset().at(mx, my, mz).size(0.4, 0.4, 0.4, 2.4, 2.4, 2.4).span(0.07).col(WHITE, 2.6).fade(0.005, 0.5);
-      fx.emit('orb');
+      // 6.0: gezackter Lichtriss in der Palette der Kraft; der alte Kern nur noch, solange die Bilderfolgen laden
+      if (!formFlash(hand, mx, my, mz, 2.6)) {
+        b.reset().at(mx, my, mz).size(0.2, 0.2, 0.2, 1.3, 1.3, 1.3).span(0.16).col(ec, 2.4).fade(0.01, 0.7);
+        fx.emit('orb');
+      }
+      // 4.9: Druckwelle quer zur Schussrichtung
       vf.pressureRing(mx, my, mz, f.yaw, true, 0.95, ec, 0.24);
       vf.burst('smoke', mx, my, mz, 3, 1.2, ink, bu(undefined, 0.8, 0.5));
       vf.burst('spark', mx, my, mz, 8, 11, ec, bd(fwdX, 0.1, fwdZ, 0.75, 0.5));
@@ -1861,17 +1867,17 @@ else if (spec.kind === 'thunderJudgment') {
       const sp = h.range / (dur + 0.12);
       const w = Math.max(1.2, h.width);
       vf.slash(f.x + fwdX * 0.8, f.y + 0.9, f.z + fwdZ * 0.8, f.yaw, 0, 0, w * 0.95, ec, ink, { life: dur + 0.14, vx: fwdX * sp, vz: fwdZ * sp, sparks: 4 });
-      vf.slash(f.x + fwdX * 0.8, f.y + 1.1, f.z + fwdZ * 0.8, f.yaw, -1.15, 0, w * 0.8, WHITE, ink, { life: dur + 0.12, vx: fwdX * sp, vz: fwdZ * sp, sparks: 0, k: 0.8 });
+      vf.slash(f.x + fwdX * 0.8, f.y + 1.1, f.z + fwdZ * 0.8, f.yaw, -1.15, 0, w * 0.8, col, ink, { life: dur + 0.12, vx: fwdX * sp, vz: fwdZ * sp, sparks: 0, k: 0.8 });
       const n = Math.min(9, Math.max(3, Math.round(h.range / 2)));
       for (let i = 0; i < n; i++) {
         const d = ((i + 1) / n) * h.range, px = f.x + fwdX * d, pz = f.z + fwdZ * d;
         const gy = this.host.groundY(px, pz, f.y);
-        this.elementBurst(el, px, gy, pz, ec, 0.7, d / sp);
+        if (!formSpot(hand, px, gy, pz, 0.7, d / sp)) this.elementBurst(el, px, gy, pz, ec, 0.7, d / sp);
+        else if (el === 'erde' || el === 'eis') this.elementBurst(el, px, gy, pz, ec, 0.6, d / sp);
       }
       vf.surfaceHit(f.x + fwdX * h.range, f.y, f.z + fwdZ * h.range, Math.max(1.2, w * 0.6), ec, 0.8, (h.range * 0.9) / sp);
       // 4.9: Lichtblitz am Ansatz, Energiespur dicht über dem Boden, Druckwelle am Ende der Welle
-      b.reset().at(f.x + fwdX * 0.9, f.y + 1, f.z + fwdZ * 0.9).size(0.4, 0.4, 0.4, 2, 2, 2).span(0.06).col(WHITE, 2.4).fade(0.005, 0.5);
-      fx.emit('orb');
+      if (!formFlash(hand, f.x + fwdX * 0.9, f.y + 1, f.z + fwdZ * 0.9, 2.4)) { b.reset().at(f.x + fwdX * 0.9, f.y + 1, f.z + fwdZ * 0.9).size(0.4, 0.4, 0.4, 2, 2, 2).span(0.06).col(WHITE, 2.4).fade(0.005, 0.5); fx.emit('orb'); }
       const ex = f.x + fwdX * h.range, ez = f.z + fwdZ * h.range, ey = this.host.groundY(ex, ez, f.y);
       vf.bolt(f.x + fwdX * 0.8, f.y + 0.55, f.z + fwdZ * 0.8, ex, ey + 0.5, ez, ec, 0.16, dur + 0.16, bo(3, 0, 0.03));
       b.reset().at(ex, ey + 0.12, ez).rot(f.yaw).size(0.5, 1, 0.5, Math.max(2, w * 1.6), 1, Math.max(2, w * 1.6)).span(0.32, (h.range * 0.9) / sp).col(ec, 2).fade(0.01, 0.6);
@@ -1885,8 +1891,7 @@ else if (spec.kind === 'thunderJudgment') {
       b.reset().at(cx, gy + 0.12, cz).size(0.6, 1, 0.6, h.range * 1.05, 1, h.range * 1.05).span(0.45).col(ec, 2).fade(0.01, 0.6);
       fx.emit('ring');
       // 4.9: Lichtblitz in der Mitte und eine flache Druckwelle, die über den Kranz hinausläuft
-      b.reset().at(cx, gy + 0.8, cz).size(0.5, 0.5, 0.5, Math.min(4, h.range * 0.7), Math.min(4, h.range * 0.7), Math.min(4, h.range * 0.7)).span(0.07).col(WHITE, 2.4).fade(0.005, 0.5);
-      fx.emit('orb');
+      if (!formFlash(hand, cx, gy + 0.8, cz, Math.min(5, h.range))) { b.reset().at(cx, gy + 0.8, cz).size(0.5, 0.5, 0.5, Math.min(4, h.range * 0.7), Math.min(4, h.range * 0.7), Math.min(4, h.range * 0.7)).span(0.07).col(WHITE, 2.4).fade(0.005, 0.5); fx.emit('orb'); }
       vf.pressureRing(cx, gy + 0.25, cz, 0, false, h.range * 1.35, ec, 0.38);
       // 4.7C: heilende Wellen (Priester) reißen den Boden nicht auf – nur Lichtring und Funken
       if (!soft) vf.surfaceHit(cx, gy, cz, h.range * (meteor ? 0.9 : 0.6), ec, meteor ? 1.8 : 1);
@@ -1898,9 +1903,10 @@ else if (spec.kind === 'thunderJudgment') {
       const n = Math.min(8, Math.max(3, Math.round(h.range)));
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + rnd() * 0.4, r = h.range * (0.35 + rnd() * 0.6);
-        this.elementBurst(el, cx + Math.sin(a) * r, gy, cz + Math.cos(a) * r, ec, 0.8, rnd() * 0.08);
+        const px = cx + Math.sin(a) * r, pz = cz + Math.cos(a) * r, dl = rnd() * 0.08;
+        if (!formSpot(hand, px, gy, pz, 0.85, dl) || el === 'erde' || el === 'eis') this.elementBurst(el, px, gy, pz, ec, 0.7, dl);
       }
-      this.elementBurst(el, cx, gy, cz, ec, 1.3, 0);
+      if (!formSpot(hand, cx, gy, cz, 1.4, 0)) this.elementBurst(el, cx, gy, cz, ec, 1.3, 0);
       return;
     }
     // Bogen: Sichelschnitt in drei Schichten (voller Kreis = drei Sicheln rundum, als Wirbel)
@@ -1911,7 +1917,7 @@ else if (spec.kind === 'thunderJudgment') {
       const a = f.yaw + (full ? (i * Math.PI * 2) / 3 : 0);
       // nie ganz waagrecht: flach liegende Sicheln sieht die Kamera hinter der Figur nur als Strich
       const rl = (rnd() < 0.5 ? -1 : 1) * (0.35 + rnd() * 0.5);
-      vf.slash(f.x, f.y + 0.9 + rnd() * 0.5, f.z, a, full ? -0.35 : -0.95, rl, r, i ? ec : WHITE, ink, { life: 0.2, spin: full ? 14 : 0, sparks: 4 });
+      vf.slash(f.x, f.y + 0.9 + rnd() * 0.5, f.z, a, full ? -0.35 : -0.95, rl, r, i === 1 ? ec : col, ink, { life: 0.2, spin: full ? 14 : 0, sparks: 4 });
     }
     if (h.range >= 6) this.elementBurst(el, f.x + fwdX * h.range * 0.6, this.host.groundY(f.x + fwdX * h.range * 0.6, f.z + fwdZ * h.range * 0.6, f.y), f.z + fwdZ * h.range * 0.6, ec, 0.9, 0.05);
   }
@@ -1937,7 +1943,7 @@ else if (spec.kind === 'thunderJudgment') {
     const n = full ? 2 : 1;
     for (let i = 0; i < n; i++) {
       // aufgerichtet (vorn angehoben): die Sichel steht als Bogen vor der Figur und ist von der Kamera dahinter voll zu sehen
-      vf.slash(f.x + fwdX * 0.15, f.y + (air ? 1.1 : 0.95), f.z + fwdZ * 0.15, f.yaw + (full ? i * Math.PI : 0), air ? -0.75 : -1.0, roll, r, i ? WHITE : ec, ink,
+      vf.slash(f.x + fwdX * 0.15, f.y + (air ? 1.1 : 0.95), f.z + fwdZ * 0.15, f.yaw + (full ? i * Math.PI : 0), air ? -0.75 : -1.0, roll, r, i ? col : ec, ink,
         { life: fist ? 0.14 : 0.17, fist, spin: full ? (step % 2 ? -16 : 16) : 0, sparks: fist ? 3 : 5 });
     }
     this.stats.slashes++;
@@ -2123,11 +2129,13 @@ else if (spec.kind === 'thunderJudgment') {
    * 4.91 – Akt 1 einer Form bzw. eines Geistes-Faji (beim Start): der Himmel verdunkelt sich, eine Energiesäule mit weißem Kern steigt auf,
    * Aura-Wirbel und eine Spirale umkreisen die Figur, Funken steigen; die Kamera rückt über den Fokus-Puls heran. `scale` > 1 auf See.
    */
-  formCharge(c: FormCinema, x: number, y: number, z: number, colorHex: string, accentHex: string, scale = 1) {
+  formCharge(c: FormCinema, x: number, y: number, z: number, colorHex: string, accentHex: string, scale = 1, element = 'klinge') {
     const fx = this.host.fx, b = fx.brush, vf = this.vfx;
     const col = this.color(colorHex), acc = this.color(accentHex);
     if (c.darken > 0) { this.formDarkK = Math.max(this.formDarkT > 0 ? this.formDarkK : 0, c.darken); this.formDarkT = 0.55 + c.tier * 0.2; }
-    if (c.pillar > 0) {
+    // 6.0: die Kraft sammelt sich in der Handschrift der Klasse (Flammen, Blitze, Schleier, Lichtfäden …) statt in einem glatten Leuchtrohr
+    const own = formRise(handOf(element, colorHex, accentHex), x, y, z, c.pillar, scale, c.tier);
+    if (!own && c.pillar > 0) {
       const h = c.pillar * (scale > 1 ? 1.4 : 1), w = (0.8 + c.tier * 0.35) * scale;
       b.reset().at(x, y - 0.5, z).size(w * 0.3, h, w * 0.3, w, h, w).span(0.45 + c.tier * 0.12).col(col, 1.6).fade(0.06, 0.5);
       fx.emit('column');
@@ -2138,7 +2146,7 @@ else if (spec.kind === 'thunderJudgment') {
     vf.spiral(x, y, z, 0.9 * scale, Math.max(2.4, c.pillar * 0.35) * scale, col, 0.5 + c.tier * 0.1, 1 + c.tier, 8);
     vf.burst('spark', x, y + 0.6, z, 6 + c.tier * 6, 2.4 * scale, acc, bu(4 * scale, 0.12 * scale, 0.7, 0.6 * scale));
     b.reset().at(x, y + 0.08, z).size(1, 1, 1, (1.6 + c.tier) * scale, 1, (1.6 + c.tier) * scale).span(0.4).col(acc, 1.7).fade(0.02, 0.6);
-    fx.emit('ring');
+    if (!own) fx.emit('ring');
     this.host.focus?.(c.focus, 0.35 + c.tier * 0.15);
     this.stats.formCharges++;
   }
@@ -2155,13 +2163,14 @@ else if (spec.kind === 'thunderJudgment') {
     const gy = land ? this.host.groundY(x, z, y) : this.host.waterY(x, z);
     const R = c.shock * scale;
     this.host.formStop?.(c);
-    // Kernblitz mit weißer Mitte
-    b.reset().at(x, gy + 1.1 * scale, z).size(0.3, 0.3, 0.3, (1.2 + c.tier * 0.6) * scale, (1.2 + c.tier * 0.6) * scale, (1.2 + c.tier * 0.6) * scale).span(0.2).col(WHITE, 2.4).fade(0.01, 0.7);
-    fx.emit('orb');
-    // gestaffelte radiale Druckwellen (abwechselnd Akzent und Weiß), dazu ein stehender Ring in Schlagrichtung
+    // 6.0: gezackter Kernblitz und Einschlag in der Handschrift der Klasse; der alte Kern nur, solange die Bilderfolgen laden
+    const own = formStrike(handOf(element, colorHex, accentHex), x, gy + 0.6, z, gy, R, scale, c.tier);
+    if (!own) b.reset().at(x, gy + 1.1 * scale, z).size(0.3, 0.3, 0.3, (1.2 + c.tier * 0.6) * scale, (1.2 + c.tier * 0.6) * scale, (1.2 + c.tier * 0.6) * scale).span(0.2).col(WHITE, 2.4).fade(0.01, 0.7);
+    if (!own) fx.emit('orb');
+    // gestaffelte radiale Druckwellen (abwechselnd Akzent und Klassenfarbe), dazu ein stehender Ring in Schlagrichtung
     for (let k = 1; k <= c.rings; k++) {
       const r = R * (0.35 + k * (0.65 / c.rings));
-      b.reset().at(x, gy + 0.15, z).rot(rnd() * 6).size(1, 1, 1, r, 1, r).span(0.32 + k * 0.1, (k - 1) * 0.06).col(k % 2 ? acc : WHITE, 2).fade(0.01, 0.6);
+      b.reset().at(x, gy + 0.15, z).rot(rnd() * 6).size(1, 1, 1, r, 1, r).span(0.32 + k * 0.1, (k - 1) * 0.06).col(k % 2 ? acc : col, 1.7).fade(0.01, 0.6);
       fx.emit('shock');
     }
     vf.pressureRing(x, gy + 0.4 * scale, z, 0, false, R, acc, 0.45);
@@ -2174,14 +2183,14 @@ else if (spec.kind === 'thunderJudgment') {
       vf.surfaceHit(px, py, pz, (0.9 + c.tier * 0.3) * scale, col, 0.9, 0.03 * i);
     }
     vf.surfaceHit(x, gy, z, R * 0.32, col, 1 + c.tier * 0.2);
-    this.elementBurst(element, x, gy + 0.6, z, col, (0.7 + c.tier * 0.3) * scale, 0);
+    if (!own) this.elementBurst(element, x, gy + 0.6, z, col, (0.7 + c.tier * 0.3) * scale, 0);
     // Nachbeben: zwei verzögerte Wellen aus Funken bzw. Glut, an Land Staub, auf See Tropfen
     const kind = element === 'eis' ? 'ice' : element === 'feuer' || element === 'sonne' ? 'ember' : 'spark';
     vf.burst(kind, x, gy + 0.4, z, c.after, 5 * scale, acc, bu(4.5 * scale, 0.14 * scale, 1, R * 0.25, undefined, 0.18));
     vf.burst(land ? 'dust' : 'drop', x, gy + 0.3, z, Math.max(2, c.after >> 2), 2.6 * scale, land ? TMP.setRGB(0.6, 0.54, 0.46) : SPRAY, bu(land ? 1 : 5 * scale, land ? 1 * scale : 0.3 * scale, 0.9, R * 0.3, undefined, 0.42));
     if (c.tier === 3) {
       // Stufe 3: ein Blitz fährt aus dem verdunkelten Himmel in den Einschlag
-      vf.bolt(x + (rnd() - 0.5) * 2, gy + 26 * scale, z + (rnd() - 0.5) * 2, x, gy + 0.3, z, WHITE, 0.3 * scale, 0.22, bo(5, 3, 0.12));
+      vf.bolt(x + (rnd() - 0.5) * 2, gy + 26 * scale, z + (rnd() - 0.5) * 2, x, gy + 0.3, z, acc, 0.3 * scale, 0.22, bo(5, 3, 0.12));
     }
     this.host.shake(c.shake);
     this.stats.formImpacts++;
@@ -2252,8 +2261,7 @@ else if (spec.kind === 'thunderJudgment') {
       vf.pressureRing(x, y + 0.8, z, 0, false, r, GOLD, 0.7);
       b.reset().at(x, y + 0.1, z).size(1, 1, 1, r * 1.05, 1, r * 1.05).span(0.8).col(WILL_INK, 1).fade(0.02, 0.6);
       fx.emit('shock');
-      b.reset().at(x, y - 1, z).size(0.5, 40, 0.5, 2.4, 40, 2.4).span(0.7).col(GOLD, 1.6).fade(0.04, 0.5);
-      fx.emit('column');
+      if (!lightShaft('#FFD27A', x, y, z, 26, 2.6)) { b.reset().at(x, y - 1, z).size(0.5, 40, 0.5, 2.4, 40, 2.4).span(0.7).col(GOLD, 1.6).fade(0.04, 0.5); fx.emit('column'); }
       for (let i = 0; i < 18; i++) {
         const a = rnd() * Math.PI * 2, d = 2 + rnd() * r * 0.7;
         b.reset().at(x + Math.sin(a) * d, y + 0.2, z + Math.cos(a) * d).vel(0, 1.5 + rnd() * 2.5, 0).spin(rnd() * 3, rnd() * 3).size(0.3, 0.6, 0.3, 0.2, 0.4, 0.2).span(1.4 + rnd() * 0.6).col(i % 3 ? STONE : GOLD, 1.3).fade(0.1, 0.5);

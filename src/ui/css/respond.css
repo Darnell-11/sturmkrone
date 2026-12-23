@@ -1,0 +1,50 @@
+/* 6.0 – Antwort auf Zeiger und Tasten: jedes Bedienteil in Fenstern reagiert in höchstens 0,12 s sichtbar auf Darüberfahren und Fokus. Hier stehen die Teile,
+   deren eigenes Kleid das nicht schon tut; die Messing-Platten, Reiter und Karten antworten in nauticalTheme.css. Die Datei wird zuletzt geladen. */
+@media (hover: hover) {
+  .aaa-surface .v-setrow.v-setrow:hover { background: linear-gradient(90deg, rgba(201, 160, 82, 0.22), rgba(201, 160, 82, 0.03)); box-shadow: inset 3px 0 0 var(--nt-gilt); }
+  .aaa-surface .v-setrow.v-setrow.on:hover { background: linear-gradient(90deg, rgba(222, 180, 98, 0.42), rgba(201, 160, 82, 0.08)); box-shadow: inset 3px 0 0 var(--nt-gilt-hi), inset 0 0 0 1px rgba(241, 213, 144, 0.3); }
+  .v-setrow:hover > .sw { box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.35), 0 0 0 1px var(--rc), 0 0 0.6rem color-mix(in srgb, var(--rc) 65%, transparent); }
+  button.nt-chip:hover { color: var(--nt-gilt-hi); background: rgba(74, 52, 24, 0.72); box-shadow: inset 0 0 0 1px var(--nt-gilt), 0 0 0.6rem rgba(255, 200, 110, 0.22); }
+  button.nt-chip:is(.on, [aria-pressed='true']):hover { filter: brightness(1.14); }
+  .rd-mode.rd-mode:not(.on):hover { background: rgba(62, 45, 24, 0.62); box-shadow: inset 0 0 0 1px var(--nt-gilt); color: var(--nt-ink); } .rd-mode:hover svg { fill: var(--nt-gilt); }
+  .rd-row.rd-row.s-unentdeckt:hover { box-shadow: inset 0 0 0 1px rgba(201, 160, 82, 0.6); }
+  .iv-x:hover { filter: brightness(1.3); }
+  .aaa-surface .iv-cats button:hover { background: rgba(74, 52, 24, 0.6); box-shadow: inset 0 0 0 1px rgba(226, 180, 100, 0.55); } .iv-cats button:hover span { color: var(--nt-ink); }
+  .sw:is(button):hover { box-shadow: 0 0 0 2px var(--iron-950), 0 0 0 3px var(--gold-200), 0 0 0.7rem rgba(255, 214, 140, 0.45); }
+  .cx-find input[type='search']:hover { filter: brightness(1.18); }
+  /* gewählte Reiter und Karten: ein Hauch heller, damit auch sie antworten */
+  .yd-rail button[aria-selected='true']:hover, .yd-pick[aria-pressed='true']:hover, .ar-sub.ar-sub.on:hover, .rd-mode.rd-mode.on:hover, .v-pick[aria-pressed='true']:hover, .iv-cats button[aria-pressed='true']:hover { filter: brightness(1.14); }
+  .mapx-tab.mapx-tab.on:hover { filter: brightness(1.32) drop-shadow(0 0 10px rgba(255, 190, 100, 0.4)); }
+}
+.sw:is(button):focus-visible, button.nt-chip:focus-visible, .iv-x:focus-visible { outline: 1px solid var(--nt-gilt-hi); outline-offset: 3px; }
+/* Hauptmenü: „Weiter“ ist beim Öffnen schon gewählt; unter dem Zeiger leuchten Rahmen und Gesicht deshalb zusätzlich auf */
+.aaa-nav-item.ttl-save .ttl-face { transition: filter 0.12s, scale 0.12s; }
+.aaa-nav-item.ttl-save:focus-visible .ttl-face { filter: drop-shadow(0 0 0.5rem rgba(255, 206, 120, 0.4)); }
+@media (hover: hover) {
+  .aaa-nav-item.ttl-save:hover .ttl-face { filter: brightness(1.14) drop-shadow(0 0 0.75rem rgba(255, 206, 120, 0.65)); scale: 1.03; } .aaa-nav-item.ttl-save:hover .ttl-log { color: var(--aaa-gold-hi); }
+  .aaa-main .aaa-link:hover { color: var(--aaa-gold-hi); text-shadow: 0 0 0.7rem rgba(240, 200, 120, 0.45); }
+}
+/* zweiter Durchgang (105 Fenster): Regler, gewählte Zeilen, Gruppenmenü, Chat */
+@media (hover: hover) {
+  :is(.aaa-surface, .nt-window, .n.n.n.n) input[type='range']:not(:disabled):hover { filter: brightness(1.16); }
+  .aaa-surface .v-face.v-face.has:hover { background: linear-gradient(90deg, rgba(226, 180, 100, 0.36), rgba(201, 160, 82, 0.04)) !important; }
+  .aaa-surface .v-powerbtn.v-powerbtn:hover { filter: brightness(1.18); }
+  .aaa-surface .v-trinket.v-trinket:not(.dark):hover { filter: brightness(1.14); } .aaa-surface .v-trinket.v-trinket.dark:hover { box-shadow: inset 0 0 0 1px rgba(201, 160, 82, 0.6); }
+  .ar-flag.ar-flag.on:hover, .showcase .sc-spec.sc-spec[aria-pressed='true']:hover { filter: brightness(1.16); }
+  .yd-step.yd-step[aria-pressed='true']:hover::before { box-shadow: 0 0 0 3px #fff3d2, 0 0 1.3rem rgba(255, 215, 140, 0.95); }
+  .hud-mini:hover { box-shadow: 0 0.55em 1.25em rgba(0, 0, 0, 0.62), 0 0 0.9em rgba(241, 200, 120, 0.5); }
+  .hud-party .pf-more:hover { filter: brightness(1.45); } .hud-chat .chat-send:hover { filter: brightness(1.35); } .hud-chat .chat-form:hover { box-shadow: inset 0 0 0 1px rgba(226, 196, 138, 0.5); }
+  .aaa-chars .ch-row[aria-pressed='true']:hover, .aaa-chars .ch-row.on:hover, .aaa-chars .ch-row.sel:hover { filter: brightness(1.16); }
+  .aaa-side .sd-card.sd-card.sd-card:hover { border-color: var(--aaa-gold); }
+}
+.aaa-side .sd-card.sd-card.sd-card:focus-visible { border-color: var(--aaa-gold); outline: 1px solid var(--nt-gilt-hi); outline-offset: 3px; }
+.hud-chat .chat-form:focus-within { box-shadow: inset 0 0 0 1px var(--nt-gilt-hi); }
+.aaa-chars .aaa-btn.gold.gold:focus-visible { outline: 1px solid var(--nt-gilt-hi); outline-offset: 3px; }
+:is(.toggle, .fl-o, .icon-btn, .hud-orders .cmd, .hud-ctx) { --t-med: 0.12s; }
+.lr-head .lr-fold.lr-fold, .online-badge .online-tip.online-tip, .aaa-main .aaa-nav-item.aaa-nav-item, .aaa-chars .ch-row.ch-row, .showcase .sc-play :is(.sc-fb, .sc-gb), .showcase .sc-spec.sc-spec.sc-spec, .showcase .sc-spec .cr.cr, .showcase .sc-form.sc-form.sc-form { transition-duration: 0.12s; }
+/* Handy quer: lange Namen (Gezeitenpanzer) bleiben ganz in ihrer Kachel */
+@media (max-height: 520px) and (orientation: landscape) { .iv-grid .cx-tile > b { font-size: min(0.84rem, calc(100cqi / (var(--wl, 8) * 0.64))); } }
+/* Studios (Inventar, Editor) halten die Welt an: Auftragszeichen und Namensschilder blieben sonst an ihrer letzten Stelle über dem Fenster stehen */
+html.in-studio :is(.npcm, .pplates) { visibility: hidden !important; }
+/* Touch: Auftragszeichen der Welt liegen hinter den Knöpfen, nicht darauf */
+html.touch .npcm { z-index: calc(var(--z-hud) - 1); }

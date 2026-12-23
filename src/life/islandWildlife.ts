@@ -2,15 +2,15 @@
  * Patch 4.9.8b – Tierwelt einer belebten Insel, rein aus dem Blueprint (`WildlifeDef`): Möwen über Hafen, Kai, Kathedrale und Mauern (sitzen auf
  * echten Kanten, fliegen bei Annäherung auf), Fischschwärme unter Wasser am Steg, Hunde, Katzen und Krabben.
  *
- * Darstellung nur über Instanz-Netze mit vorhandenen Materialien: Möwen mit dem Möwen-Material (`createGulls`), alles andere mit dem
- * Bewuchs-Material (`vegMat`: Eckpunktfarben, Toon-Licht; `aWind`/`aSurf` = 0 → kein Wind, keine Sonder-Oberfläche) – kein neues Programm.
+ * Darstellung nur über Instanz-Netze mit vorhandenen Materialien: Möwen mit dem Möwen-Material (`createGulls`), Hund, Katze und Krabbe seit 6.0 aus
+ * Blender (`cityAnimals600.ts`: Fell je Bildpunkt, ein Kartenblatt), Hafenfische als Schwarm der Meerestiere (`fauna600.ts`) – kein neues Programm.
+ * Die Modelle kommen nach dem Hauptmenü (`load`); bis dahin fehlen nur ihre Netze, die Tiere selbst leben schon.
  * Nichts Neues je Bild: alle Zustände liegen in vorab angelegten Feldern, Matrizen über ein modulweites `Object3D`.
  */
-import { BoxGeometry, BufferAttribute, ConeGeometry, SphereGeometry, type BufferGeometry, Color, InstancedMesh, Object3D, type Material, type Scene, type Vector3 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Object3D, type InstancedMesh, type Material, type Scene, type Texture, type Vector3 } from 'three';
 import { createGulls } from '../world/gull';
-import { vegMat } from '../world/vegetation';
-import { markShared } from '../render/dispose';
+import { FaunaSchwarm, loadFauna } from '../world/fauna600';
+import { CAT_HIPS, CAT_TAIL, cityInstances, DOG_NECK, loadCityAnimals } from './cityAnimals600';
 import type { IslandLifeBlueprint, P2 } from './islandLifeBlueprint';
 import type { LifeNav } from './lifeNav';
 import { FAUNA, faunaState, type FaunaState } from './lifeRules';
@@ -20,41 +20,12 @@ import { hashN, weatherMode } from './npcSchedule';
 export interface WildlifeHost {
   height(x: number, z: number, y?: number): number;
   water(x: number, z: number): number;
+  /** Steht dort eine Wand, Kiste oder anderes festes Hindernis (Kreis mit Radius r)? */
+  blocked?(x: number, z: number, r: number, y: number): boolean;
+  /** Netze vor dem ersten Zeigen übersetzen und Karten einzeln hochladen (nach dem Hauptmenü) */
+  warm?(o: Object3D): void;
+  upload?(t: Texture): void;
 }
-
-/** Teil eines Tiers: Maße (Hüllquader), Lage, Farbe, Form (`e` Ellipsoid = Standard, `k` Kegel nach oben, `b` Quader) */
-type Part = [w: number, h: number, d: number, x: number, y: number, z: number, color: string, shape?: 'e' | 'k' | 'b'];
-const _c = new Color();
-/**
- * Netz aus gerundeten Teilen (Ellipsoide, Kegel, wenige Quader) mit Eckpunktfarben und den Attributen des Bewuchs-Materials
- * (Wind und Oberfläche 0): gleiches Material, gleiches Programm – runde Körper kosten nur Eckpunkte, keinen Shader
- */
-function boxes(parts: readonly Part[]): BufferGeometry {
-  const geos = parts.map(([w, h, d, x, y, z, col, shape = 'e']) => {
-    const base = shape === 'b' ? new BoxGeometry(w, h, d) : shape === 'k' ? new ConeGeometry(0.5, 1, 8, 1) : new SphereGeometry(0.5, 12, 8);
-    if (shape !== 'b') base.scale(w, h, d);
-    const g = base.index ? base.toNonIndexed() : base;
-    if (g !== base) base.dispose();
-    g.translate(x, y, z);
-    _c.set(col);
-    const n = g.getAttribute('position').count, c = new Float32Array(n * 3);
-    // Unterseiten etwas dunkler (Eigenschatten)
-    const ny = g.getAttribute('normal');
-    for (let i = 0; i < n; i++) { const k = ny.getY(i) < -0.5 ? 0.7 : 1; c[i * 3] = _c.r * k; c[i * 3 + 1] = _c.g * k; c[i * 3 + 2] = _c.b * k; }
-    g.setAttribute('color', new BufferAttribute(c, 3));
-    g.deleteAttribute('uv');
-    return g;
-  });
-  const m = mergeGeometries(geos, false)!;
-  for (const g of geos) g.dispose();
-  const n = m.getAttribute('position').count;
-  m.setAttribute('aWind', new BufferAttribute(new Float32Array(n), 1));
-  m.setAttribute('aSurf', new BufferAttribute(new Float32Array(n), 1));
-  m.setAttribute('aBk', new BufferAttribute(new Float32Array(n * 2), 2));
-  return markShared(m);
-}
-
-let GEO: { fish: BufferGeometry; dogBody: BufferGeometry; dogLeg: BufferGeometry; dogHead: BufferGeometry; catBody: BufferGeometry; catTail: BufferGeometry; crab: BufferGeometry } | null = null;
 
 /** 4.9.8b-Polish: Hüftgelenke der vier Hundebeine im Körperraum (vorn links, vorn rechts, hinten links, hinten rechts) */
 export const DOG_HIPS: readonly (readonly [number, number, number])[] = [[0.085, 0.45, 0.22], [-0.085, 0.45, 0.22], [0.085, 0.45, -0.22], [-0.085, 0.45, -0.22]];
@@ -80,44 +51,31 @@ export function catTailPose(t: number, moving: boolean, phase: number, yaw: numb
     pitch[i] = moving ? [0.55, 0.3, -0.35][i] : [-0.22, 0, 0.04][i];
   }
 }
-function geos() {
-  return GEO ??= {
-    // Hering: schlank, silbern mit dunklem Rücken, Schwanzflosse
-    fish: boxes([[0.05, 0.06, 0.2, 0, 0, 0, '#a9b8bf'], [0.03, 0.025, 0.15, 0, 0.022, -0.005, '#3e5560'], [0.012, 0.06, 0.07, 0, 0, -0.12, '#7d8e96']]),
-    // Hund: Rumpf mit Brust und hellem Bauch, vier Beine mit Pfoten, Rute; Kopf eigenes Netz (dreht zur Spielfigur), Drehpunkt am Hals
-    dogBody: boxes([
-      [0.27, 0.27, 0.66, 0, 0.5, -0.02, '#8a5a34'], [0.26, 0.3, 0.3, 0, 0.53, 0.2, '#8a5a34'], [0.2, 0.12, 0.46, 0, 0.42, 0.02, '#c9a47a'],
-      // Schulter- und Keulenansatz (die Beine selbst sind ein eigenes Netz: 4.9.8b-Polish, Trab)
-      [0.1, 0.14, 0.13, 0.085, 0.43, 0.22, '#7a4e2c'], [0.1, 0.14, 0.13, -0.085, 0.43, 0.22, '#7a4e2c'],
-      [0.11, 0.16, 0.15, 0.085, 0.44, -0.22, '#7a4e2c'], [0.11, 0.16, 0.15, -0.085, 0.44, -0.22, '#7a4e2c'],
-      [0.06, 0.07, 0.3, 0, 0.64, -0.44, '#8a5a34'],
-    ]),
-    // ein Bein mit Pfote, Drehpunkt an der Hüfte (oben), hängt nach unten
-    dogLeg: boxes([[0.09, 0.44, 0.105, 0, -0.22, 0, '#7a4e2c'], [0.08, 0.05, 0.11, 0, -0.42, 0.02, '#5e3c22']]),
-    dogHead: boxes([
-      [0.2, 0.19, 0.22, 0, 0.07, 0.1, '#8a5a34'], [0.11, 0.1, 0.17, 0, 0.02, 0.25, '#c9a47a'], [0.05, 0.04, 0.03, 0, 0.05, 0.335, '#1d1a18'],
-      [0.07, 0.13, 0.04, 0.07, 0.19, 0.05, '#5e3c22', 'k'], [0.07, 0.13, 0.04, -0.07, 0.19, 0.05, '#5e3c22', 'k'],
-      [0.025, 0.025, 0.02, 0.05, 0.1, 0.2, '#14110f'], [0.025, 0.025, 0.02, -0.05, 0.1, 0.2, '#14110f'],
-    ]),
-    // Katze: liegender Laib (Pfoten unter dem Körper), Kopf mit Ohren und heller Schnauze; Schwanz eigenes Netz (zuckt), Drehpunkt an der Wurzel
-    catBody: boxes([
-      [0.2, 0.17, 0.38, 0, 0.09, 0, '#6f6a66'], [0.14, 0.08, 0.3, 0, 0.15, -0.01, '#4f4a47'],
-      [0.06, 0.04, 0.08, 0.05, 0.02, 0.17, '#d8d2c8'], [0.06, 0.04, 0.08, -0.05, 0.02, 0.17, '#d8d2c8'],
-      [0.15, 0.13, 0.13, 0, 0.21, 0.2, '#6f6a66'], [0.06, 0.04, 0.04, 0, 0.19, 0.265, '#d8d2c8'],
-      [0.05, 0.07, 0.03, 0.045, 0.3, 0.19, '#4f4a47', 'k'], [0.05, 0.07, 0.03, -0.045, 0.3, 0.19, '#4f4a47', 'k'],
-      [0.02, 0.02, 0.01, 0.03, 0.225, 0.262, '#b8c23a'], [0.02, 0.02, 0.01, -0.03, 0.225, 0.262, '#b8c23a'],
-    ]),
-    // ein Schwanzglied (drei je Katze), Drehpunkt an der Wurzel, zeigt nach −z
-    catTail: boxes([[0.04, 0.04, 0.13, 0, 0, -0.055, '#4f4a47']]),
-    // Krabbe: flacher Panzer, Scheren, Beine
-    crab: boxes([
-      [0.17, 0.06, 0.13, 0, 0.05, 0, '#a5482c'], [0.06, 0.045, 0.06, 0.1, 0.04, 0.08, '#b9573a'], [0.06, 0.045, 0.06, -0.1, 0.04, 0.08, '#b9573a'],
-      [0.26, 0.015, 0.02, 0, 0.025, 0.02, '#7d3520', 'b'], [0.26, 0.015, 0.02, 0, 0.025, -0.03, '#7d3520', 'b'],
-      [0.015, 0.03, 0.015, 0.03, 0.09, 0.05, '#1d1a18'], [0.015, 0.03, 0.015, -0.03, 0.09, 0.05, '#1d1a18'],
-    ]),
-  };
+/** Bewohner, denen die Hunde ausweichen (`TownFolk` erfüllt das von selbst) */
+export interface FolkSpot { readonly x: number; readonly z: number; readonly shown: boolean }
+/** 6.0: Hund als liegende Kapsel: Schnauze und Hinterteil auf der Längsachse (m), Halbmesser samt Beinen einer stehenden Person, höchstes Ausweichtempo */
+export const DOG_BODY = { nose: 0.62, tail: -0.38, r: 0.5, step: 1.5 } as const;
+/**
+ * 6.0: Schritt, mit dem ein Hund an (x, z) mit Blick `yaw` einer Person an (px, pz) aus dem Weg geht: quer und längs weg von der nächsten Stelle seiner
+ * Längsachse; liegt sie genau mittig, nach rechts. Rein, getestet; `out` = Verschiebung in Metern, Rückgabe = Überlappung (0 = frei).
+ */
+export function dogClear(x: number, z: number, yaw: number, px: number, pz: number, out: { x: number; z: number }): number {
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), dx = px - x, dz = pz - z, s = Math.max(DOG_BODY.tail, Math.min(DOG_BODY.nose, dx * fx + dz * fz));
+  let nx = fx * s - dx, nz = fz * s - dz;
+  const d = Math.hypot(nx, nz), over = DOG_BODY.r - d;
+  out.x = 0; out.z = 0;
+  if (over <= 0) return 0;
+  // steht die Person fast auf der Längsachse, wäre „weg“ nur rückwärts: seitlich ausweichen
+  const side = nx * fz - nz * fx, k = 1 - Math.min(1, Math.abs(side) / 0.2), sg = side < -0.01 ? -1 : 1;
+  if (d > 1e-4) { nx /= d; nz /= d; } else { nx = 0; nz = 0; }
+  nx += fz * sg * k; nz -= fx * sg * k;
+  const l = Math.hypot(nx, nz) || 1;
+  out.x = (nx / l) * over; out.z = (nz / l) * over;
+  return over;
 }
-
+const _clear = { x: 0, z: 0 };
+/** Felltöne der Hunde und Katzen (Faktoren auf die Karte) */
+const DOG_COATS = [[1, 1, 1], [0.62, 0.55, 0.52], [1.22, 1.1, 0.92]] as const, CAT_COATS = [[1, 1, 1], [1.75, 1.05, 0.62], [0.5, 0.5, 0.54], [1.2, 1.12, 1.02]] as const;
 const D = new Object3D();
 const wrap = (a: number) => a - Math.PI * 2 * Math.floor((a + Math.PI) / (Math.PI * 2));
 const turn = (cur: number, want: number, max: number) => { const d = wrap(want - cur); return cur + (d > max ? max : d < -max ? -max : d); };
@@ -125,7 +83,7 @@ const turn = (cur: number, want: number, max: number) => { const d = wrap(want -
 interface Gull { mode: 0 | 1 | 2 | 3; up: number; zone: number; perch: number; x: number; y: number; z: number; yaw: number; roll: number; pitch: number; spd: number; ph: number; fl: number; vis: number; dir: number; t: number; seed: number }
 const G_FLY = 0, G_LAND = 1, G_SIT = 2, G_UP = 3;
 
-interface Walker { x: number; y: number; z: number; yaw: number; path: Float32Array; pi: number; pn: number; t: number; spot: number; head: number; home: number; seed: number; hop: number; perchY: number; flee: number; gait: number; trot: number }
+interface Walker { x: number; y: number; z: number; yaw: number; path: Float32Array; pi: number; pn: number; t: number; spot: number; head: number; home: number; seed: number; hop: number; perchY: number; flee: number; gait: number; trot: number; lx: number; lz: number; on: number; amp: number }
 const _legs = [0, 0, 0, 0], _ty = [0, 0, 0], _tp = [0, 0, 0];
 
 /**
@@ -139,17 +97,15 @@ export class IslandWildlife {
   private readonly gullAttr: { needsUpdate: boolean };
   private readonly gulls: Gull[] = [];
   private readonly perchTaken: Int16Array;
-  private readonly fish: InstancedMesh;
+  private fish: FaunaSchwarm | null = null;
+  private crabs: FaunaSchwarm | null = null;
   private readonly fishSt: Float32Array;
   private readonly fishOff: Float32Array;
   private readonly dogs: Walker[] = [];
   private readonly cats: Walker[] = [];
-  private readonly dogBody: InstancedMesh;
-  private readonly dogLeg: InstancedMesh;
-  private readonly dogHead: InstancedMesh;
-  private readonly catBody: InstancedMesh;
-  private readonly catTail: InstancedMesh;
-  private readonly crab: InstancedMesh;
+  /** Netze aus Blender (null, bis `load` fertig ist); Beine: vorn und hinten je ein Netz, je Tier links und rechts */
+  private m: Record<'dogBody' | 'dogHead' | 'dogLegF' | 'dogLegH' | 'catLie' | 'catWalk' | 'catLegF' | 'catLegH' | 'catTail', InstancedMesh> | null = null;
+  private asked = false;
   private readonly crabSt: Float32Array;
   private readonly st: FaunaState = { gullsFly: 1, gullsShown: 1, gullHeight: 1, fishDepth: 1, dogsShelter: false, catsShelter: false, crabs: true };
   private crabK = 1;
@@ -157,14 +113,8 @@ export class IslandWildlife {
   /** Zähler für Prüfungen (sichtbare Tiere je Art) */
   readonly counts = { gullsFlying: 0, gullsPerched: 0, gullsShown: 0, fish: 0, fishMinDepth: 99, dogs: 0, cats: 0, crabs: 0, dogsSheltered: 0, catsSheltered: 0 };
 
-  constructor(private readonly bp: IslandLifeBlueprint, private readonly ox: number, private readonly oz: number, private readonly nav: LifeNav, private readonly host: WildlifeHost, scene: Scene) {
-    const W = bp.wildlife, g = geos(), mat = vegMat() as Material;
-    const inst = (geo: BufferGeometry, n: number, shadow: boolean) => {
-      const m = new InstancedMesh(geo, mat, Math.max(1, n));
-      m.count = n; m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = true; m.userData.noOutline = true;
-      scene.add(m); this.group.push(m);
-      return m;
-    };
+  constructor(private readonly bp: IslandLifeBlueprint, private readonly ox: number, private readonly oz: number, private readonly nav: LifeNav, private readonly host: WildlifeHost, private readonly scene: Scene) {
+    const W = bp.wildlife;
     // Möwen
     const swarm = createGulls(FAUNA.gulls);
     this.gullMesh = swarm.mesh; this.gullMesh.userData.noOutline = true;
@@ -178,7 +128,6 @@ export class IslandWildlife {
     }
     // Fische: je Schwarm feste Bahnen (Radius, Winkel, Tempo) plus Fluchtversatz
     const nf = W.fishZones.length * FAUNA.fishPer;
-    this.fish = inst(g.fish, nf, false);
     this.fishSt = new Float32Array(nf * 4);
     this.fishOff = new Float32Array(nf * 2);
     for (let i = 0; i < nf; i++) {
@@ -187,20 +136,43 @@ export class IslandWildlife {
       this.fishSt[i * 4 + 2] = (0.5 + ((s >>> 16) % 100) / 120) * (s & 1 ? 1 : -1); this.fishSt[i * 4 + 3] = ((s >>> 20) % 100) / 100;
     }
     // Hunde und Katzen
-    const walker = (x: number, z: number, yaw: number, home: number, seed: number, perchY = 0): Walker => ({ x, y: perchY, z, yaw, path: new Float32Array(160), pi: 0, pn: 0, t: 2 + (seed % 9), spot: 0, head: 0, home, seed, hop: 0, perchY, flee: 0, gait: (seed % 628) / 100, trot: 0 });
+    const walker = (x: number, z: number, yaw: number, home: number, seed: number, perchY = 0): Walker => ({ x, y: perchY, z, yaw, path: new Float32Array(160), pi: 0, pn: 0, t: 2 + (seed % 9), spot: 0, head: 0, home, seed, hop: 0, perchY, flee: 0, gait: (seed % 628) / 100, trot: 0, lx: x, lz: z, on: 0, amp: 0 });
     const gy = (x: number, z: number) => { const h = host.height(x, z); return Number.isFinite(h) ? h : 1; };
     W.dogZones.forEach((dz, i) => { const s = dz.spots[0]; this.dogs.push(walker(ox + s[0], oz + s[1], s[2], i, hashN(bp.seed, 0xd06, i), gy(ox + s[0], oz + s[1]))); });
-    W.catZones.forEach((cz, i) => { const s = cz.spots[0]; if (s) this.cats.push(walker(ox + s[0], oz + s[1], s[3], i, hashN(bp.seed, 0xca7, i), gy(ox + s[0], oz + s[1]))); });
-    this.dogBody = inst(g.dogBody, this.dogs.length, true);
-    this.dogLeg = inst(g.dogLeg, this.dogs.length * 4, true);
-    this.dogHead = inst(g.dogHead, this.dogs.length, true);
-    this.catBody = inst(g.catBody, this.cats.length, true);
-    this.catTail = inst(g.catTail, this.cats.length * FAUNA.catTail.segs, false);
+    W.catZones.forEach((cz, i) => { const s = cz.spots[0]; if (!s) return; const fx = ox + (s[4] ?? s[0]), fz = oz + (s[5] ?? s[1]), c = walker(fx, fz, s[3], i, hashN(bp.seed, 0xca7, i), gy(fx, fz)); c.hop = 1; this.cats.push(c); });
     // Krabben: Lage auf der Linie (0 … 1), Tempo, Pause
     const nc = W.crabZones.length * FAUNA.crabsPer;
-    this.crab = inst(g.crab, nc, false);
     this.crabSt = new Float32Array(nc * 4);
     for (let i = 0; i < nc; i++) { const s = hashN(bp.seed, 0xc4ab, i); this.crabSt[i * 4] = ((s % 1000) / 1000); this.crabSt[i * 4 + 2] = (s >>> 10) % 3; }
+  }
+
+  /** Modelle holen (einmal, nach dem Hauptmenü); Karten gehen einzeln hoch, die Netze werden vor dem Zeigen übersetzt */
+  load(): void {
+    if (this.asked) return;
+    this.asked = true;
+    void (async () => {
+      try {
+        const [m, f, kr] = await Promise.all([loadCityAnimals(), loadFauna('fisch'), loadFauna('krabbe')]), W = this.bp.wildlife;
+        for (const t of [...m.textures, ...kr.textures]) { this.host.upload?.(t); await new Promise((r) => setTimeout(r, 60)); }
+        const nd = this.dogs.length, nc = this.cats.length, dog = (i: number) => DOG_COATS[i % DOG_COATS.length], cat = (i: number) => CAT_COATS[i % CAT_COATS.length];
+        const set = {
+          dogBody: cityInstances(m, 'hund_rumpf', nd, true, dog), dogHead: cityInstances(m, 'hund_kopf', nd, true, dog),
+          dogLegF: cityInstances(m, 'hund_bein_v', nd * 2, true, (i) => dog(i >> 1)), dogLegH: cityInstances(m, 'hund_bein_h', nd * 2, true, (i) => dog(i >> 1)),
+          catLie: cityInstances(m, 'katze_liegt', nc, true, cat), catWalk: cityInstances(m, 'katze_laeuft', nc, true, cat),
+          catLegF: cityInstances(m, 'katze_bein_v', nc * 2, false, (i) => cat(i >> 1)), catLegH: cityInstances(m, 'katze_bein_h', nc * 2, false, (i) => cat(i >> 1)),
+          catTail: cityInstances(m, 'katze_schwanz', nc * FAUNA.catTail.segs * CAT_TAIL.sub, false, (i) => cat(Math.floor(i / (FAUNA.catTail.segs * CAT_TAIL.sub)))),
+        };
+        const fish = new FaunaSchwarm('fisch', f, W.fishZones.length * FAUNA.fishPer), crabs = new FaunaSchwarm('krabbe', kr, Math.max(1, W.crabZones.length * FAUNA.crabsPer), true), g = new Object3D();
+        // wie die Fischschwärme der Lagunen: das Meer verschluckt Rot
+        for (let i = 0; i < fish.cap; i++) { const k = 0.88 + 0.12 * Math.sin(i * 7.3); fish.tint(i, 0.4 * k, 1.35 * k, 1.25 * k); }
+        for (const im of Object.values(set)) g.add(im);
+        g.add(fish.group, crabs.group);
+        this.host.warm?.(g);
+        for (const im of Object.values(set)) { im.visible = false; this.scene.add(im); this.group.push(im); }
+        this.scene.add(fish.group, crabs.group); this.group.push(fish.group, crabs.group);
+        this.m = set; this.fish = fish; this.crabs = crabs;
+      } catch (e) { console.warn('Stadttiere:', e); }
+    })();
   }
 
   update(dt: number, hour: number, weatherId: string, fury: number, player: Vector3 | null, pSpeed: number, hull: { x: number; z: number } | null, cam: Vector3) {
@@ -214,9 +186,19 @@ export class IslandWildlife {
     c.gullsFlying = c.gullsPerched = c.gullsShown = c.fish = c.dogs = c.cats = c.crabs = c.dogsSheltered = c.catsSheltered = 0; c.fishMinDepth = 99;
     this.updateGulls(dt, st, player);
     this.updateFish(dt, st, player, hull);
-    this.updateDogs(dt, st, player);
-    this.updateCats(dt, st, player, pSpeed);
-    this.updateCrabs(dt, st, player);
+    this.fish?.commit(cam);
+    this.seen = Infinity; this.updateDogs(dt, st, player, cam); this.show(this.seen, 'dogBody', 'dogHead', 'dogLegF', 'dogLegH');
+    this.seen = Infinity; this.updateCats(dt, st, player, pSpeed, cam); this.show(this.seen, 'catLie', 'catWalk', 'catLegF', 'catLegH', 'catTail');
+    this.updateCrabs(dt, st, player, cam);
+  }
+
+  /** Kleinste Entfernung (Quadrat) eines Tiers der Art zur Kamera im laufenden Bild; darüber hinaus wird die Art nicht gezeichnet */
+  private seen = Infinity;
+  private near(x: number, z: number, cam: Vector3) { const d = (x - cam.x) ** 2 + (z - cam.z) ** 2; if (d < this.seen) this.seen = d; }
+  private show(d2: number, ...part: (keyof NonNullable<IslandWildlife['m']>)[]) {
+    if (!this.m) return;
+    const r = part[0] === 'catLie' ? 90 : 170;
+    for (const p of part) { const im = this.m[p]; im.visible = d2 < r * r; if (im.visible) im.instanceMatrix.needsUpdate = true; }
   }
 
   // ---------- Möwen ----------
@@ -246,9 +228,10 @@ export class IslandWildlife {
       let tx: number, ty: number, tz: number, wantSpd = FAUNA.gullSpeed + (i % 4) * 0.4, rate = 1.4;
       if (g.mode === G_SIT) {
         const p = P[g.perch];
-        g.x = this.ox + p.x; g.z = this.oz + p.z; g.y = p.y + 0.02; g.pitch = 0; g.roll = 0;
-        g.yaw = p.yaw + Math.sin(this.t * 0.3 + i) * 0.35;
-        fa[i * 2] = g.ph; fa[i * 2 + 1] = -1;
+        // 6.0: steht auf den Füßen; die Flügel legen sich in einem Zug an
+        const sk = Math.min(1, dt * 6); g.x += (this.ox + p.x - g.x) * sk; g.z += (this.oz + p.z - g.z) * sk; g.y += (p.y - g.y) * sk; g.pitch *= 1 - sk; g.roll *= 1 - sk; g.fl = Math.max(-1, g.fl - dt * 2.6);
+        g.yaw = turn(g.yaw, p.yaw + Math.sin(this.t * 0.3 + i) * 0.35, 2.5 * dt);
+        fa[i * 2] = g.ph; fa[i * 2 + 1] = g.fl;
         this.placeGull(i, g); c_count(this.counts, 'gullsPerched', g.vis);
         continue;
       }
@@ -294,7 +277,7 @@ export class IslandWildlife {
       // Flügel: asynchrones Schlagen und Gleiten (eigene Phase je Möwe), beim Steigen und Landen kräftig
       const cyc = Math.sin(this.t * 0.4 + g.seed % 7 + i * 1.3);
       const wantFl = Math.min(1, (g.mode !== G_FLY ? 0.7 : 0.1) + 0.9 * Math.max(0, Math.min(1, (cyc + 0.15) / 0.6)) + Math.max(0, vy) * 0.2);
-      g.fl += (wantFl - g.fl) * Math.min(1, dt * 2.5);
+      if (g.fl < 0) g.fl = Math.min(0, g.fl + dt * 5); else g.fl += (wantFl - g.fl) * Math.min(1, dt * 2.5);
       g.ph += dt * (7.5 + (i % 4) * 0.8) * (0.35 + 0.65 * g.fl);
       fa[i * 2] = g.ph; fa[i * 2 + 1] = g.fl;
       this.placeGull(i, g); c_count(this.counts, 'gullsFlying', g.vis);
@@ -345,18 +328,39 @@ export class IslandWildlife {
         const under = !(Number.isFinite(bed) && bed > wy - FAUNA.fishMinDepth - 0.1);
         // Blick in Schwimmrichtung (Tangente der Kreisbahn), Schwanzschlag als kleines Pendeln
         const sg = S[k * 4 + 2] > 0 ? 1 : -1, yaw = Math.atan2(-Math.sin(a) * sg, Math.cos(a) * sg);
-        D.position.set(x, y, zz); D.rotation.set(0, yaw + Math.sin(this.t * 6 + k) * 0.15, 0);
-        D.scale.setScalar(under ? 0.8 + S[k * 4 + 3] * 0.4 : 1e-4);
-        D.updateMatrix(); this.fish.setMatrixAt(k, D.matrix);
+        if (under) this.fish?.put(k, x, y, zz, yaw, 0, 0, 0.24 + S[k * 4 + 3] * 0.12); else this.fish?.hide(k);
         if (under) { this.counts.fish++; this.counts.fishMinDepth = Math.min(this.counts.fishMinDepth, wy - y); }
       }
     }
-    this.fish.instanceMatrix.needsUpdate = true;
   }
 
   // ---------- Hunde ----------
-  private updateDogs(dt: number, st: FaunaState, player: Vector3 | null) {
-    const W = this.bp.wildlife;
+  /** Bewohner der Insel (setzt die Seewelt): Hunde stehen und laufen nie durch sie hindurch */
+  folk: readonly FolkSpot[] = [];
+  /** 6.0: Platz machen: weicht Bewohnern und der Spielfigur aus, im Lauf wie im Stand; steht jemand auf seinem Platz, sucht er sich bald den nächsten */
+  private dogRoom(d: Walker, dt: number, player: Vector3 | null) {
+    let mx = 0, mz = 0, over = 0;
+    const F = this.folk;
+    for (let i = player ? -1 : 0; i < F.length; i++) {
+      const px = i < 0 ? player!.x : F[i].x, pz = i < 0 ? player!.z : F[i].z;
+      if (i >= 0 && !F[i].shown) continue;
+      if (Math.abs(px - d.x) > 1.3 || Math.abs(pz - d.z) > 1.3) continue;
+      const o = dogClear(d.x, d.z, d.yaw, px, pz, _clear);
+      if (o > 0) { mx += _clear.x; mz += _clear.z; over = Math.max(over, o); }
+    }
+    if (over <= 0.01) return;
+    const l = Math.hypot(mx, mz);
+    if (l < 1e-4) return;
+    const s = Math.min(l, DOG_BODY.step * dt) / l, x = d.x + mx * s, z = d.z + mz * s;
+    const gy = this.host.height(x, z, d.y + 0.3);
+    // nie ins Wasser, von einer Mauer oder in ein Hindernis
+    if (!Number.isFinite(gy) || Math.abs(gy - d.y) > 0.35 || this.host.blocked?.(x, z, 0.24, d.y)) { d.yaw += (d.seed & 1 ? 1 : -1) * 1.6 * dt; d.t -= dt * 6; return; }
+    d.x = x; d.z = z; d.y = gy;
+    if (d.pn === 0) d.t -= dt * 4;
+  }
+
+  private updateDogs(dt: number, st: FaunaState, player: Vector3 | null, cam: Vector3) {
+    const W = this.bp.wildlife, m = this.m;
     this.dogs.forEach((d, i) => {
       const zone = W.dogZones[d.home];
       d.t -= dt;
@@ -367,6 +371,7 @@ export class IslandWildlife {
       else if (d.pn === 0 && !st.dogsShelter && d.t <= 0) { d.spot = (d.spot + 1 + (d.seed >>> (i + 3)) % 2) % zone.spots.length; d.t = 25 + (d.seed % 30); }
       const x0 = d.x, z0 = d.z;
       const moving = this.walk(d, dt, 1.5, target[2]);
+      this.dogRoom(d, dt, player);
       // Trab: Phase läuft mit der Strecke (kein Gleiten), Ein-/Ausblenden über `trot`
       d.gait += Math.hypot(d.x - x0, d.z - z0) * FAUNA.dogTrot.stepsPerM * Math.PI;
       d.trot += ((moving ? 1 : 0) - d.trot) * Math.min(1, dt * 6);
@@ -379,67 +384,95 @@ export class IslandWildlife {
       d.head += (hw - d.head) * Math.min(1, dt * 3);
       // Körper hebt sich zweimal je Schrittfolge (jedes diagonale Paar stößt ab), im Stand nur Atmen
       const bob = Math.abs(Math.cos(d.gait)) * 0.025 * d.trot + Math.sin(this.t * 1.6 + i) * 0.006 * (1 - d.trot);
-      D.position.set(d.x, d.y + bob, d.z); D.rotation.set(0, d.yaw, 0); D.scale.setScalar(1); D.updateMatrix(); this.dogBody.setMatrixAt(i, D.matrix);
+      D.position.set(d.x, d.y + bob, d.z); D.rotation.set(0, d.yaw, 0); D.scale.setScalar(1); D.updateMatrix(); m?.dogBody.setMatrixAt(i, D.matrix); this.near(d.x, d.z, cam);
       const sy = Math.sin(d.yaw), cy = Math.cos(d.yaw);
       dogLegAngles(d.gait, d.trot, _legs);
       for (let l = 0; l < 4; l++) {
         const [hx, hy, hz] = DOG_HIPS[l];
         D.position.set(d.x + hx * cy + hz * sy, d.y + bob + hy, d.z - hx * sy + hz * cy);
-        D.rotation.set(_legs[l], d.yaw, 0, 'YXZ'); D.updateMatrix(); this.dogLeg.setMatrixAt(i * 4 + l, D.matrix);
+        D.rotation.set(_legs[l], d.yaw, 0, 'YXZ'); D.updateMatrix(); (l < 2 ? m?.dogLegF : m?.dogLegH)?.setMatrixAt(i * 2 + (l & 1), D.matrix);
       }
       D.rotation.order = 'XYZ';
-      D.position.set(d.x + sy * 0.33, d.y + 0.62 + bob, d.z + cy * 0.33); D.rotation.set(moving ? 0.1 : -0.05, d.yaw + d.head, 0); D.updateMatrix(); this.dogHead.setMatrixAt(i, D.matrix);
+      D.position.set(d.x + sy * DOG_NECK[1], d.y + DOG_NECK[0] + bob, d.z + cy * DOG_NECK[1]); D.rotation.set(moving ? 0.08 : -0.04 + Math.sin(this.t * 0.31 + i * 2) * 0.1, d.yaw + d.head, 0, 'YXZ'); D.updateMatrix(); m?.dogHead.setMatrixAt(i, D.matrix); D.rotation.order = 'XYZ';
       this.counts.dogs++;
       if (st.dogsShelter && Math.hypot(tx - d.x, tz - d.z) < 0.8) this.counts.dogsSheltered++;
     });
-    this.dogBody.instanceMatrix.needsUpdate = true; this.dogHead.instanceMatrix.needsUpdate = true; this.dogLeg.instanceMatrix.needsUpdate = true;
   }
 
   // ---------- Katzen ----------
-  private updateCats(dt: number, st: FaunaState, player: Vector3 | null, pSpeed: number) {
-    const W = this.bp.wildlife;
+  private updateCats(dt: number, st: FaunaState, player: Vector3 | null, pSpeed: number, cam: Vector3) {
+    const W = this.bp.wildlife, m = this.m;
     this.cats.forEach((c, i) => {
       const zone = W.catZones[c.home];
       c.t -= dt;
-      // Sprint dicht vorbei: abspringen und ein Stück wegtraben
-      if (player && pSpeed > 4.2 && c.flee <= 0 && Math.hypot(player.x - c.x, player.z - c.z) < FAUNA.catFlee) {
-        const a = Math.atan2(c.x - player.x, c.z - player.z);
-        c.flee = 9; this.route(c, c.x + Math.sin(a) * 3.5, c.z + Math.cos(a) * 3.5, true);
-      }
+      const nS = zone.spots.length, sh = st.catsShelter, up1 = c.hop >= 1;
+      // Sprint dicht vorbei: abspringen und zum nächsten Platz traben (übers Wegenetz, nie blind durch Mauern oder ins Wasser)
+      if (player && pSpeed > 4.2 && c.flee <= 0 && Math.hypot(player.x - c.x, player.z - c.z) < FAUNA.catFlee) { c.flee = 9; c.spot = (c.spot + 1) % nS; c.t = 40 + (c.seed % 40); }
       if (c.flee > 0) c.flee -= dt;
-      const spot = zone.spots[c.spot % zone.spots.length];
-      const sh = st.catsShelter;
-      const tx = this.ox + (sh ? zone.shelter[0] : spot[0]), tz = this.oz + (sh ? zone.shelter[1] : spot[1]);
-      if (c.pn === 0 && c.flee <= 0 && Math.hypot(tx - c.x, tz - c.z) > 0.5) this.route(c, tx, tz);
-      else if (c.pn === 0 && !sh && c.t <= 0 && c.flee <= 0) { c.spot = (c.spot + 1) % zone.spots.length; c.t = 40 + (c.seed % 40); }
-      const moving = this.walk(c, dt, 1.1, sh ? zone.shelter[2] : spot[3]);
-      // Sitzhöhe: auf der Kiste nur am eigenen Platz (weicher Sprung hinauf und hinunter), sonst Boden
-      const atPerch = !sh && c.flee <= 0 && c.pn === 0 && Math.hypot(tx - c.x, tz - c.z) < 0.5;
-      const gy = c.y;
-      c.hop += ((atPerch ? 1 : 0) - c.hop) * Math.min(1, dt * 5);
-      const yy = gy + (spot[2] - gy) * c.hop * (atPerch ? 1 : 0) + Math.sin(Math.PI * c.hop) * 0.15 * (c.hop > 0.02 && c.hop < 0.98 ? 1 : 0);
-      D.position.set(c.x, atPerch ? Math.max(gy, yy) : gy, c.z); D.rotation.set(0, c.yaw, 0); D.scale.setScalar(moving ? 1.04 : 1); D.updateMatrix(); this.catBody.setMatrixAt(i, D.matrix);
+      else if (up1 && !sh && c.t <= 0) { c.spot = (c.spot + 1) % nS; c.t = 40 + (c.seed % 40); }
+      // `on` = Platz, auf dem sie sitzt oder zu dem sie springt; gelaufen wird nur am Boden, zwischen den Absprungpunkten
+      const P = zone.spots[c.on % nS], px0 = this.ox + P[0], pz0 = this.oz + P[1];
+      const T = zone.spots[c.spot % nS], tx = this.ox + (sh ? zone.shelter[0] : T[4] ?? T[0]), tz = this.oz + (sh ? zone.shelter[1] : T[5] ?? T[1]);
+      const here = Math.hypot(tx - c.x, tz - c.z) < 0.5, wantUp = !sh && c.on === c.spot % nS && c.pn === 0 && here;
+      const face = Math.atan2(px0 - c.x, pz0 - c.z);
+      let moving = false, busy = true;
+      if (c.hop > 0 || wantUp) {
+        if (wantUp && up1) { c.yaw = turn(c.yaw, P[3], 1.2 * dt); busy = false; }
+        else if (c.hop <= 0 || up1) {
+          // vor dem Sprung: aufstehen, zum Platz bzw. zum Absprungpunkt drehen
+          const f = up1 ? face + Math.PI : face;
+          c.yaw = turn(c.yaw, f, 3.4 * dt);
+          if (Math.abs(wrap(f - c.yaw)) < 0.15 && c.trot > 0.95) c.hop = up1 ? 0.999 : 0.001;
+        } else c.hop = wantUp ? Math.min(1, c.hop + dt / 0.5) : Math.max(0, c.hop - dt / 0.46);
+      } else {
+        c.on = c.spot % nS;
+        if (c.pn === 0 && !here) this.route(c, tx, tz, 0);
+        moving = this.walk(c, dt, c.flee > 5 ? 2.2 : 1.1, sh ? zone.shelter[2] : Math.atan2(this.ox + T[0] - c.x, this.oz + T[1] - c.z));
+        busy = moving;
+      }
+      // Sprungbahn: erst hoch, dann hinüber (hinab dieselbe Bahn rückwärts); der Körper kippt mit der Bahn
+      const h = c.hop, k = h * h * (3 - 2 * h), air = h > 0 && h < 1, lift = Math.sin(Math.min(1, k * 1.25) * Math.PI * 0.5), over = Math.max(0, (k - 0.22) / 0.78);
+      const cx = c.x + (px0 - c.x) * over, cz = c.z + (pz0 - c.z) * over, cy = c.y + (P[2] - c.y) * lift + (air ? Math.sin(Math.PI * k) * 0.14 : 0);
+      const pitch = air ? (wantUp ? -0.95 * Math.cos(Math.min(1, k * 1.1) * Math.PI * 0.62) : 0.75 * Math.sin(Math.PI * Math.min(1, (1 - k) * 1.15))) * Math.min(1, k * 4, (1 - k) * 4) : 0;
+      // Aufstehen und Hinlegen (`trot` 0 liegt … 1 steht): bis zur Mitte streckt sich der liegende Körper, danach richtet sich der laufende auf
+      const step = Math.hypot(c.x - c.lx, c.z - c.lz); c.lx = c.x; c.lz = c.z;
+      if (step < 1) c.gait += step * 15;
+      c.trot += ((busy ? 1 : 0) - c.trot) * Math.min(1, dt * 7);
+      c.amp += ((moving ? 1 : 0) - c.amp) * Math.min(1, dt * 8);
+      const up = c.trot > 0.4, rise = up ? (c.trot - 0.4) / 0.6 : c.trot / 0.4, sink = up ? (1 - rise) * 0.07 : 0, bob = Math.abs(Math.cos(c.gait)) * 0.008 * c.amp, base = cy - sink + bob;
+      D.position.set(cx, cy, cz); D.rotation.set(0, c.yaw, 0); D.scale.set(1, 1 + 0.22 * rise + Math.sin(this.t * 1.9 + i) * 0.012, 1); if (up) D.scale.setScalar(0); D.updateMatrix(); m?.catLie.setMatrixAt(i, D.matrix);
+      D.position.y = base; D.rotation.set(pitch, c.yaw, 0, 'YXZ'); D.scale.setScalar(up ? 1 : 0); D.updateMatrix(); m?.catWalk.setMatrixAt(i, D.matrix); this.near(cx, cz, cam);
+      dogLegAngles(c.gait, c.amp * 1.05, _legs);
+      // im Sprung greifen die Vorderläufe voraus, die Hinterläufe strecken sich nach
+      if (air) { const s = Math.sin(Math.PI * h); _legs[0] = _legs[1] = -0.95 * s; _legs[2] = _legs[3] = (wantUp ? 1 : 0.55) * s; }
+      const csy = Math.sin(c.yaw), ccy = Math.cos(c.yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
+      for (let l = 0; l < 4; l++) {
+        const [hx, hy, hz] = CAT_HIPS[l], fy = hy * cp - hz * sp, fz = hy * sp + hz * cp;
+        D.position.set(cx + hx * ccy + fz * csy, base + fy, cz - hx * csy + fz * ccy);
+        D.rotation.set(pitch + _legs[l], c.yaw, 0, 'YXZ'); D.scale.set(up ? 1 : 0, up ? Math.max(0.4, (hy - sink) / hy) : 0, up ? 1 : 0); D.updateMatrix(); (l < 2 ? m?.catLegF : m?.catLegH)?.setMatrixAt(i * 2 + (l & 1), D.matrix);
+      }
       // 4.9.8b-Polish: Schwanz aus drei Gliedern – liegende S-Kurve mit Welle (Ruhe), angehobenes Fragezeichen (Traben); die Spitze zuckt
-      const flick = moving ? 0 : (Math.sin(this.t * 7.1 + i) > 0.85 ? 0.35 : 0);
-      catTailPose(this.t, moving, i * 2.1, _ty, _tp);
-      const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), L = 0.11, S = FAUNA.catTail.segs;
-      let px = c.x - sy * 0.17, py = D.position.y + 0.11, pz = c.z - cy * 0.17;
-      D.scale.setScalar(1);
-      for (let k = 0; k < S; k++) {
-        const ya = c.yaw + _ty[k] + (k === S - 1 ? flick : 0), pa = _tp[k];
-        D.position.set(px, py, pz); D.rotation.set(pa, ya, 0, 'YXZ'); D.updateMatrix(); this.catTail.setMatrixAt(i * S + k, D.matrix);
+      const flick = busy ? 0 : (Math.sin(this.t * 7.1 + i) > 0.85 ? 0.35 : 0);
+      catTailPose(this.t, up, i * 2.1, _ty, _tp);
+      // 6.0: je Glied der Haltung drei kurze Stücke, Winkel dazwischen weich – ein Bogen statt drei gerader Stäbe; zur Spitze hin dünner
+      const Q = CAT_TAIL.sub, L = CAT_TAIL.seg / Q, S = FAUNA.catTail.segs, n = S * Q, root = up ? CAT_TAIL.walk : CAT_TAIL.lie;
+      _ty[S - 1] += flick;
+      const rz = root[0] * sp - root[1] * cp;
+      let px = cx + csy * rz, py = base + root[0] * cp + root[1] * sp, pz = cz + ccy * rz;
+      for (let q = 0; q < n; q++) {
+        const u = Math.min(S - 1, Math.max(0, (q + 0.5) / Q - 0.5)), a = Math.min(S - 2, u | 0), w = u - a, ya = c.yaw + _ty[a] + (_ty[a + 1] - _ty[a]) * w, pa = _tp[a] + (_tp[a + 1] - _tp[a]) * w + pitch * 0.7, dk = 1.08 - 0.045 * q;
+        D.position.set(px, py, pz); D.rotation.set(pa, ya, 0, 'YXZ'); D.scale.set(dk, dk, 1); D.updateMatrix(); m?.catTail.setMatrixAt(i * n + q, D.matrix);
         px -= L * Math.cos(pa) * Math.sin(ya); py += L * Math.sin(pa); pz -= L * Math.cos(pa) * Math.cos(ya);
       }
-      D.rotation.order = 'XYZ';
+      D.rotation.order = 'XYZ'; D.scale.setScalar(1);
       this.counts.cats++;
       if (sh && Math.hypot(tx - c.x, tz - c.z) < 0.8) this.counts.catsSheltered++;
     });
-    this.catBody.instanceMatrix.needsUpdate = true; this.catTail.instanceMatrix.needsUpdate = true;
   }
 
   /** Weg übers Wegenetz der Insel (direkt, wenn kurz) */
-  private route(w: Walker, tx: number, tz: number, direct = false) {
-    if (direct || Math.hypot(tx - w.x, tz - w.z) < 4) { w.path[0] = tx; w.path[1] = tz; w.pn = 1; w.pi = 0; return; }
+  private route(w: Walker, tx: number, tz: number, direct = 4) {
+    if (Math.hypot(tx - w.x, tz - w.z) < direct) { w.path[0] = tx; w.path[1] = tz; w.pn = 1; w.pi = 0; return; }
     const n = this.nav.path(w.x - this.ox, w.z - this.oz, tx - this.ox, tz - this.oz, w.path);
     for (let i = 0; i < n; i++) { w.path[i * 2] += this.ox; w.path[i * 2 + 1] += this.oz; }
     w.pn = n; w.pi = 0;
@@ -465,15 +498,16 @@ export class IslandWildlife {
   }
 
   // ---------- Krabben ----------
-  private updateCrabs(dt: number, st: FaunaState, player: Vector3 | null) {
-    const W = this.bp.wildlife, S = this.crabSt;
+  private updateCrabs(dt: number, st: FaunaState, player: Vector3 | null, cam: Vector3) {
+    const W = this.bp.wildlife, S = this.crabSt, H = this.crabs;
+    if (!H) return;
     // im Unwetter graben sie sich ein (sinken weich in den Sand), danach kommen sie zurück
     this.crabK += ((st.crabs ? 1 : 0) - this.crabK) * Math.min(1, dt * 0.8);
     let k = 0;
     for (const zone of W.crabZones) {
       const pts = zone.pts, n = pts.length;
       for (let c = 0; c < FAUNA.crabsPer; c++, k++) {
-        if (n < 2) { D.scale.setScalar(1e-4); D.updateMatrix(); this.crab.setMatrixAt(k, D.matrix); continue; }
+        if (n < 2) { H.hide(k); continue; }
         // Seitwärts-Huschen: kurze Läufe, dann Pause; vor der Spielfigur schnell weg
         S[k * 4 + 2] -= dt;
         let v = 0;
@@ -490,15 +524,14 @@ export class IslandWildlife {
         const [x, z] = this.alongLine(pts, S[k * 4]);
         const gy = this.host.height(x, z);
         const ok = Number.isFinite(gy);
-        D.position.set(x, (ok ? gy : 0) - (1 - this.crabK) * 0.12, z);
-        // quer zur Laufrichtung: Krabben laufen seitwärts
-        D.rotation.set(0, ang + Math.PI / 2 + Math.sin(this.t * 0.7 + k) * 0.2, 0);
-        D.scale.setScalar(ok && this.crabK > 0.02 ? 0.9 + (k % 3) * 0.12 : 1e-4);
-        D.updateMatrix(); this.crab.setMatrixAt(k, D.matrix);
+        // quer zur Laufrichtung: Krabben laufen seitwärts; die vierte Zahl des Platzes hält, wie sehr die Beine gerade trippeln
+        S[k * 4 + 3] += ((v ? 1 : 0) - S[k * 4 + 3]) * Math.min(1, dt * 12);
+        if (ok && this.crabK > 0.02 && Math.hypot(x - cam.x, z - cam.z) < 55) H.put(k, x, gy - 0.004 - (1 - this.crabK) * 0.12, z, ang + Math.PI / 2 + Math.sin(this.t * 0.7 + k) * 0.2, 0, 0, 0.32 + (k % 3) * 0.05, 0.4 * S[k * 4 + 3]);
+        else H.hide(k);
         if (ok && this.crabK > 0.5) this.counts.crabs++;
       }
     }
-    this.crab.instanceMatrix.needsUpdate = true;
+    H.commit(cam);
   }
 
   private lineLen(pts: readonly P2[]): number {
@@ -526,7 +559,8 @@ export class IslandWildlife {
   }
 
   dispose() {
-    for (const m of this.group) { m.removeFromParent(); (m as InstancedMesh).dispose(); }
+    for (const m of this.group) { m.removeFromParent(); (m as InstancedMesh).dispose?.(); }
+    this.fish?.dispose(); this.fish = null; this.crabs?.dispose(); this.crabs = null; this.m = null;
     this.gullMesh.geometry.dispose();
     (this.gullMesh.material as Material).dispose();
   }

@@ -285,7 +285,7 @@ export const CHAIN_LAYOUT = {
   /**
    * 4.6H: Rückensträhnen der Frisur „Mehrlagig“ (Frau): eigene Ketten nebeneinander von az0 bis az1 (Grad um den Kopf, 0 = Gesicht; gleiche
    * Spanne wie die Rückensträhnen), je drei Glieder. Wurzel im Nacken (`root` m unter den Augen), die Punkte liegen auf der mittleren Bahn der
-   * Strähnen in der Nähe (`maneRest` in `layeredHair.ts`) bis zur tiefsten Spitze – die Gelenke sitzen also im Haar, nicht davor.
+   * Strähnen in der Nähe bis zur tiefsten Spitze – die Gelenke sitzen also im Haar, nicht davor.
    */
   mane: { chains: 5, links: 3, az0: 126, az1: 234, root: -0.055 },
   /** Schalenden und Schärpenbänder: zwei Bänder mit je so vielen Gliedern */
@@ -408,6 +408,11 @@ export const ARM_RELAX = {
  * [außen, auf, vor]. Stäbe stehen im ruhigen Stand aufrecht vor der Hüfte (Ellbogen gebeugt), das Buch liegt vor der Brust auf der Handfläche,
  * das Großschwert und das Langschwert führt die linke Hand am Griff unter der rechten (`grip` = Anteil Hand → Knauf).
  */
+/**
+ * 6.0: Kistenträger der Häfen (`life/porters.ts`): Lage der Last vor der Brust (m ab Brustknochen, Figurenraum), Griff der Hände an den Seiten
+ * (Handgelenk ab Seitenfläche, Tiefe, Höhe), Ellbogen-Pol, Gegenlehnen beim Tragen und das Einknicken beim Absetzen
+ */
+export const CARRY_POSE = { up: -0.13, fwd: 0.17, side: 0.035, back: 0.42, low: 0.05, pole: [0.35, -0.55, -0.25], lean: 0.05, bend: [0.3, 0.26], drop: 0.2 } as const;
 export const HOLD_POSE = {
   staff: { down: 0.66, fwd: 0.34, out: 0.3, dir: [0.22, 1, 0.08] as const, pole: [0.5, -0.5, -0.35] as const, busyAim: 0.55 },
   /**
@@ -421,9 +426,10 @@ export const HOLD_POSE = {
    * linken Armlänge von der linken Schulter zum Griff – trägt ein Schwung-Clip die Klinge weiter weg (gemessen bis 1,8 Armlängen), führt die
    * rechte Hand die Waffe so weit heran (Handlage bleibt), dass die linke den Griff hält. Die linke Hand greift im selben Bild zu, in dem
    * die Waffe in der Hand erscheint (das Ziehen ist ein Schnitt; jedes Einblenden ließ die Hand 1 – 3 Bilder bis 34 cm neben dem Griff). `clear` = Mindestabstand des Griffs
-   * über die Rumpf-Kapsel hinaus (m): liegt er im Schwung näher, rückt die rechte Hand die Waffe hinaus, sonst steckte das linke Handgelenk im Bauch
+   * über die Rumpf-Kapsel hinaus (m): liegt er im Schwung näher, rückt die rechte Hand die Waffe hinaus, sonst steckte das linke Handgelenk im Bauch.
+   * `max` = größter Abstand der zweiten Hand (6.0: direkt unter der ersten; am langen Griff des Großschwerts lag sie sonst am Knauf)
    */
-  two: { grip: 0.56, reach: 0.93, clear: 0.09 },
+  two: { grip: 0.56, reach: 0.93, clear: 0.09, max: 0.138 },
   /**
    * Block C2.5: Wachhaltung der Zweihänder (ruhiger Kampfstand und Hafen-Stand): die rechte Hand führt den Griff vor die Körpermitte, die
    * linke folgt am Griff darunter – beide Arme laufen VOR Brust und Bauch, Ellbogen nach außen unten (`pole` = [außen, auf, vor] je Seite
@@ -631,6 +637,8 @@ export const SHEATH_LEN: Record<SheathKind, number> = { saebel: 0.78, langklinge
 export const SHEATH = {
   /** Griffpunkt (Mitte der Hand) über der rechten Schulter und Neigung der Klinge aus der Senkrechten (rad) */
   hiltX: -0.115, hiltY: 0.16, tilt: 0.5,
+  /** 6.0: ab dieser Länge (m) hängt eine einzelne Klinge steiler und näher an der Wirbelsäule – mit 0,5 rad lag die Spitze in der Bahn der linken Hand (Gehen: Hand durch die Klinge) */
+  longFrom: 0.85, longTilt: 0.27, longX: -0.088,
   /** Doppelklingen: beide Griffe über den Schultern, gekreuzt */
   doubleX: 0.11, doubleTilt: 0.52,
   /** Abstand der Klinge zum Rücken (m) je äußerster Kleidung (Klingendicke eingerechnet) */
@@ -642,10 +650,10 @@ export const SHEATH = {
 /** Wo eine Rückenwaffe sitzt (rein): Griffpunkt, Drehung um die Socket-z-Achse (rad) und Spitze, Raum des Sockets */
 export function sheathPose(len: number, side: 'r' | 'l', double: boolean, clear: number): { hx: number; hy: number; z: number; rotZ: number; tipX: number; tipY: number } {
   // lange Klingen steiler (ein Zweihänder ragt sonst einen halben Meter zur Seite)
-  const tilt = (double ? SHEATH.doubleTilt : SHEATH.tilt) * Math.min(1, Math.max(0.6, Math.pow(0.9 / Math.max(0.3, len), 0.8)));
+  const tilt = !double && len >= SHEATH.longFrom ? SHEATH.longTilt : (double ? SHEATH.doubleTilt : SHEATH.tilt) * Math.min(1, Math.max(0.6, Math.pow(0.9 / Math.max(0.3, len), 0.8)));
   // rechte Hand (Hauptwaffe): Griff über der rechten Schulter (−X), Klinge nach unten links (+X); links gespiegelt
   const s = side === 'r' ? 1 : -1;
-  const hx = double ? -s * SHEATH.doubleX : SHEATH.hiltX * s;
+  const hx = double ? -s * SHEATH.doubleX : (len >= SHEATH.longFrom ? SHEATH.longX : SHEATH.hiltX) * s;
   const hy = SHEATH.hiltY;
   // lange Klingen tiefer, damit der Griff nicht über den Kopf ragt
   const lift = Math.max(0, len - 0.9) * 0.18;

@@ -4,7 +4,7 @@
 import { CanvasTexture, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, PlaneGeometry, type Scene } from 'three';
 import type { ShipLook } from '../data/ships';
 import { TroopSquad, type TroopWorld } from '../entities/troops/squad';
-import { TroopRenderer, type TroopPalette, type TroopView } from '../entities/troops/troopRender';
+import { syncView, TroopRenderer, viewOfSquad, type TroopPalette, type TroopView } from '../entities/troops/troopRender';
 import { markShared } from '../render/dispose';
 import { toon } from '../render/toon';
 import { flagTexture } from '../entities/ship/shipBuilder';
@@ -74,7 +74,7 @@ export class Garrison {
   private disposed = false;
 
   constructor(scene: Scene, palette: TroopPalette, routes: Waypoint[][], level: number, ownerId: string, private world: TroopWorld, nav: NavGrid | null) {
-    this.renderer = new TroopRenderer(scene, true, { palette, cap: 90 });
+    this.renderer = new TroopRenderer(scene, true, { palette, cap: 90, ground: (x, z, y) => world.ground.height(x, z, y) });
     const spot = { x: 0, z: 0 };
     routes.slice(0, 4).forEach((route, ri) => {
       // Wegpunkte auf begehbaren Boden ziehen (Gebäude und Mauern liegen auf den Rundgängen)
@@ -91,7 +91,7 @@ export class Garrison {
         // Umlaufrichtung wechselt, damit die Wachen einander begegnen
         q.patrol = ri % 2 ? [...pts].reverse() : pts;
         this.squads.push(q);
-        this.views.push({ typ: q.typ, heads: q.heads, x: q.x, y: q.y, z: q.z, yaw: q.yaw, move: 0, pulse: 0, seed: q.seed, compact: 1 });
+        this.views.push(viewOfSquad(q));
       });
     });
   }
@@ -105,8 +105,7 @@ export class Garrison {
       const q = this.squads[i], v = this.views[i];
       q.update(dt, ref, this.world, soft);
       for (const b of soft) if (b.owner === q) { b.x = q.x; b.z = q.z; }
-      v.heads = q.heads; v.typ = q.typ; v.seed = q.seed; v.move = q.move; v.pulse = q.pulse;
-      v.x = q.x; v.y = q.y; v.z = q.z; v.yaw = q.yaw; v.compact = q.squeeze;
+      syncView(v, q);
       if (q.lostHeads > 0) { this.renderer.fall(v, q.lostHeads, q); q.lostHeads = 0; }
     }
     this.renderer.update(this.views, t, dt);

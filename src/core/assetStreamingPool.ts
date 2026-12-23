@@ -175,7 +175,7 @@ export const ASSET_BUDGET = { mobile: 96 * 1024 * 1024, desktop: 384 * 1024 * 10
 /** Obergrenze des Arbeitsspeichers des Spiels (JS-Halde + geschätzter Grafikspeicher der Pools), gemessen in den Prüfungen */
 export const RAM_LIMIT_MB = 900;
 
-const isMobile = (): boolean => typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+export const isMobile = (): boolean => typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 
 /** Der eine Pool des Spiels */
 export const assetPool = new AssetStreamingPool(isMobile() ? ASSET_BUDGET.mobile : ASSET_BUDGET.desktop);

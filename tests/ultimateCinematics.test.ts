@@ -656,7 +656,7 @@ describe('Zero-GC und keine neuen Shader', () => {
     // große Banner („Schiff versenkt!“) treten zurück und warten bis nach der Sequenz
     expect(css).toMatch(/\.cbt-banner\.hush \{[^}]*visibility:\s*hidden/);
     const ov = readFileSync(new URL('../src/ui/combatOverlay.ts', import.meta.url), 'utf8');
-    expect(ov).toMatch(/if \(this\.quietOn \|\| now < this\.bannerUntil\)/);
+    expect(ov).toMatch(/if \(this\.quietOn \|\| now < this\.bannerUntil \|\| plaqueShown\(\)\)/);
   });
 });
 

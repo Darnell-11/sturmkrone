@@ -182,10 +182,12 @@ describe('Erzwungenes Wetter (Admin: 24-h-Orkan)', () => {
 });
 
 describe('Admin-Menü im Spiel', () => {
-  it('Pausenmenü → „Schiffe & Kosmetik (Admin)“ mit allen Knöpfen, deutsch beschriftet', () => {
-    const menus = read('src/ui/menus.ts');
-    expect(menus).toMatch(/<button class="secondary" data-a="admin">Schiffe &amp; Kosmetik \(Admin\)<\/button>/);
-    expect(menus).toMatch(/showAdmin\(/);
+  it('Pausenmenü → „Update 6.0 Master-Admin“ → „Schiffe & Kosmetik“ mit allen Knöpfen, deutsch beschriftet', () => {
+    // 6.0: die Seite ist ein Bereich des Master-Admins (ui/masterAdmin.ts); jeder Knopf wird in tests/masterAdmin600.test.ts gedrückt
+    const pause = read('src/ui/menus.ts'), menus = read('src/ui/masterAdmin.ts');
+    expect(pause).toMatch(/btn\('Update 6\.0 Master-Admin', 'admin'/);
+    expect(pause).toMatch(/showMasterAdmin\(/);
+    expect(menus).toContain("'Schiffe & Kosmetik'");
     for (const label of ['Alles freischalten', 'Admin-Freischaltungen zurücksetzen', 'Tag', 'Nacht', '24-h-Orkan', 'Schadens-Test (Lecks)', 'Rumpf', 'Segel', 'Kanonen', 'Galionsfigur', 'Schiffs-Effekt']) {
       expect(menus, label).toContain(label);
     }

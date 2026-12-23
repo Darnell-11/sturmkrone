@@ -27,8 +27,9 @@ export class LifeNav {
     const xs: number[] = [], zs: number[] = [], E: [number, number][] = [];
     // Kreuzungen nur zwischen verschiedenen Linien: innerhalb einer Linie bleibt jeder Knick erhalten (Umwege an Treppenfüßen, Absätzen)
     let base = 0;
+    const join = def.join ?? NAV.join;
     const node = (x: number, z: number) => {
-      for (let i = 0; i < xs.length; i++) if (Math.hypot(xs[i] - x, zs[i] - z) < (i < base ? NAV.join : 0.05)) return i;
+      for (let i = 0; i < xs.length; i++) if (Math.hypot(xs[i] - x, zs[i] - z) < (i < base ? join : 0.05)) return i;
       xs.push(x); zs.push(z);
       return xs.length - 1;
     };

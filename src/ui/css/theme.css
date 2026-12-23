@@ -9,14 +9,14 @@
 
 .skt {
   /* Flächen (Obsidian, geschwärztes Eisen) */
-  --skt-slate-950: #0b0e12;
+  --skt-slate-950: #0d0b09;
   --skt-slate-900: #11151b;
-  --skt-slate-800: #1a1f26;
-  --skt-slate-700: #232a33;
+  --skt-slate-800: #241b13;
+  --skt-slate-700: #302419;
   --skt-leather: #14181e;
-  --skt-glass: rgba(11, 14, 18, 0.84);
-  --skt-glass-strong: rgba(11, 14, 18, 0.93);
-  --skt-glass-soft: rgba(11, 14, 18, 0.6);
+  --skt-glass: rgba(13, 11, 9, 0.84);
+  --skt-glass-strong: rgba(13, 11, 9, 0.93);
+  --skt-glass-soft: rgba(13, 11, 9, 0.6);
   /* gealtertes Messing / Altgold (Aktivzustände matt, ohne Bernstein-Glühen) */
   --skt-gold-100: #e2c48a;
   --skt-gold-300: #c29b57;
@@ -31,8 +31,8 @@
   --skt-hair: rgba(234, 227, 210, 0.07);
   /* Schrift */
   --skt-ink: #eae3d2;
-  --skt-ink-dim: #98a0aa;
-  --skt-ink-faint: #69717b;
+  --skt-ink-dim: #b8a684;
+  --skt-ink-faint: #8a7857;
   --skt-ink-dark: #14110b;
   --skt-danger: #c0634b;
   --skt-font-display: var(--aaa-font-title, 'IM Fell English SC', Georgia, serif);
@@ -88,7 +88,7 @@ html[data-fx='lite'] .skt-panel, html[data-fx='lite'] .skt-seg, html[data-fx='li
 
 .skt-h { margin: 0; font: 400 1.5rem/1.1 var(--skt-font-display); letter-spacing: 0.05em; color: var(--skt-gold-100); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7); }
 .skt-h.sm { font-size: 1.16rem; }
-.skt-kicker { display: block; font: 700 0.64rem/1.2 var(--skt-font-ui); letter-spacing: 0.2em; text-transform: uppercase; color: var(--skt-ink-dim); }
+.skt-kicker { display: block; font: 700 0.7rem/1.2 var(--skt-font-ui); letter-spacing: 0.2em; text-transform: uppercase; color: var(--skt-ink-dim); }
 .skt-note { margin: 0.45rem 0 0; font-size: 0.86rem; line-height: 1.4; color: var(--skt-ink-dim); }
 .skt-note b { color: var(--skt-gold-100); font-weight: 700; }
 /* Zierlinie: Messing läuft nach außen aus, in der Mitte eine Raute */
@@ -97,7 +97,7 @@ html[data-fx='lite'] .skt-panel, html[data-fx='lite'] .skt-seg, html[data-fx='li
 
 /* Abschnitt mit kleiner Überschrift und Haarlinie */
 .skt-sec { margin: 0 0 1.05rem; }
-.skt-sec > .skt-lab { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.5rem; font: 700 0.68rem/1.2 var(--skt-font-ui); letter-spacing: 0.17em; text-transform: uppercase; color: var(--skt-gold-300); }
+.skt-sec > .skt-lab { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.5rem; font: 700 0.7rem/1.2 var(--skt-font-ui); letter-spacing: 0.17em; text-transform: uppercase; color: var(--skt-gold-300); }
 .skt-sec > .skt-lab::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, var(--skt-line-soft), transparent); }
 .skt-sub { margin: 0.7rem 0 0.35rem; font: 700 0.76rem/1.2 var(--skt-font-ui); letter-spacing: 0.05em; color: var(--skt-ink-dim); }
 
@@ -163,7 +163,7 @@ html[data-fx='lite'] .skt-panel, html[data-fx='lite'] .skt-seg, html[data-fx='li
   padding: 0.55rem 0.65rem 0.6rem;
   border: 1px solid var(--skt-line-soft);
   border-radius: var(--skt-r);
-  background: rgba(26, 31, 38, 0.5);
+  background: rgba(36, 27, 19, 0.5);
   text-align: left;
   transition: border-color var(--skt-t), background var(--skt-t), box-shadow var(--skt-t), transform var(--skt-t);
 }
@@ -197,7 +197,7 @@ html[data-fx='lite'] .skt-panel, html[data-fx='lite'] .skt-seg, html[data-fx='li
 /* ---------- Regler ---------- */
 .skt-slider { display: grid; grid-template-columns: minmax(5.6rem, 34%) minmax(0, 1fr) 3.6rem; align-items: center; column-gap: 0.6rem; margin: 0 0 0.42rem; font: 600 0.86rem/1.15 var(--skt-font-ui); color: var(--skt-ink); }
 .skt-slider .skt-track { display: grid; min-width: 0; }
-.skt-slider .skt-ends { display: flex; justify-content: space-between; margin-top: -0.12rem; font: 600 0.62rem var(--skt-font-ui); letter-spacing: 0.03em; color: var(--skt-ink-faint); pointer-events: none; }
+.skt-slider .skt-ends { display: flex; justify-content: space-between; margin-top: -0.12rem; font: 600 0.7rem var(--skt-font-ui); letter-spacing: 0.03em; color: var(--skt-ink-faint); pointer-events: none; }
 .skt-slider .skt-ends i { font-style: normal; }
 .skt-slider output { text-align: right; font: 600 0.9rem var(--skt-font-num); color: var(--skt-gold-100); font-variant-numeric: tabular-nums; }
 .skt-slider input[type='range'] { -webkit-appearance: none; appearance: none; width: 100%; height: 1.5rem; margin: 0; background: transparent; cursor: pointer; touch-action: pan-y; }
@@ -246,7 +246,7 @@ html[data-fx='lite'] .skt-panel, html[data-fx='lite'] .skt-seg, html[data-fx='li
   text-transform: uppercase;
   box-shadow: inset 0 0 0 1px rgba(20, 17, 11, 0.55), 0 10px 28px rgba(0, 0, 0, 0.45);
 }
-.skt-btn.primary small { display: block; font: 600 0.6rem/1.1 var(--skt-font-num); letter-spacing: 0.16em; text-transform: uppercase; opacity: 0.72; }
+.skt-btn.primary small { display: block; font: 600 0.7rem/1.1 var(--skt-font-num); letter-spacing: 0.16em; text-transform: uppercase; opacity: 0.72; }
 .skt-btn.primary .tx { display: grid; gap: 0.12rem; text-align: left; }
 @media (hover: hover) { .skt .skt-btn.primary:hover { color: #0b0905; border-color: #ecd29b; background: linear-gradient(180deg, #d4b06c 0%, #bb9453 100%); box-shadow: inset 0 0 0 1px rgba(20, 17, 11, 0.55), 0 10px 28px rgba(0, 0, 0, 0.45); } }
 .skt .skt-btn.primary:active { filter: brightness(0.94); }

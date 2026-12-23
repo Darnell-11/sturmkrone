@@ -47,12 +47,13 @@ export default defineConfig({
         // 4.9.5: Figuren (Hero-Körper und -Kleidung, KayKit-Animationen) und Ausrüstungsmodelle lädt das Spiel erst nach dem Hauptmenü – nie im
         // Vorab-Paket (sonst lüde der Service Worker gut 60 MB parallel zum Start); sie landen beim ersten Laden im Laufzeit-Cache `sturmkrone-figures`
         // 4.9.6d: Hafen-Modelle und -Texturen von Ankerglück (rund 20 MB) laden nach dem Hauptmenü (`world/harbor496d.ts`), nie im Vorab-Paket
+        // 6.0: das Insel-Kit (rund 15 MB) lädt ebenfalls erst nach dem Hauptmenü (`world/islands600/kit600.ts`)
         // 4.9.8b-MemOpt: die Kopien von Draco und Basis, die three.js über `new URL(…, import.meta.url)` ins Bündel zieht, braucht das Vorab-Paket
         // nicht (Draco läuft über libs/draco, Basis nur bei einer KTX2-Datei)
         // 4.9.8c-2: Gold-Master-Schiffe (`assets/ships/`, 3,6 / 10,7 MB je Klasse) laden auf Abruf über den Pool `ship:<klasse>`
-        globIgnores: ['**/assets/draco_*', '**/assets/basis_transcoder-*', '**/audio/**', '**/models/gear/**', '**/models/vfx/vfx_sabre_flurry_arcs.glb', '**/assets/characters/**', '**/assets/world/harbor_496d/**', '**/assets/ships/**', '**/assets/vfx/**'],
-        // 5.0a: das Hauptbündel trägt jetzt die Crew (5,3 MB) – Grenze 6 MiB, damit es offline vorgeladen bleibt
-        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        globIgnores: ['**/assets/draco_*', '**/assets/basis_transcoder-*', '**/audio/**', '**/models/gear/**', '**/models/vfx/vfx_sabre_flurry_arcs.glb', '**/assets/characters/**', '**/assets/world/harbor_496d/**', '**/assets/world/islands_600/**', '**/assets/world/fauna600/**', '**/assets/world/events600/**', '**/assets/ships/**', '**/assets/vfx/**', '**/assets/gear600/**', '**/models/troops/**'],
+        // 6.0: das Hauptbündel ist 6,8 MB groß (5.0a: 5,3 MB) – Grenze 8 MiB, damit es offline vorgeladen bleibt
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         // Klangdateien (Musik, Effekte, Stimmen: rund 30 MB Ogg) gehören nicht ins Offline-Paket, werden aber beim ersten Hören zwischengespeichert;
         // ohne Datei spielt die prozedurale Synthese. Das Manifest wird bei jedem Start im Hintergrund aufgefrischt.
         runtimeCaching: [{
@@ -63,6 +64,11 @@ export default defineConfig({
           urlPattern: ({ url }: { url: URL }) => url.pathname.endsWith('/audio/audio-manifest.json'),
           handler: 'StaleWhileRevalidate',
           options: { cacheName: 'sturmkrone-audio-manifest', cacheableResponse: { statuses: [200] } },
+        }, {
+          // 6.0: Socket-Ausrüstung auf Abruf (18 Teile zu je Netz, drei Karten und Bild) – nach dem ersten Laden auch offline da
+          urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/assets/gear600/'),
+          handler: 'CacheFirst',
+          options: { cacheName: 'sturmkrone-gear600', expiration: { maxEntries: 200 }, cacheableResponse: { statuses: [200] } },
         }, {
           // 4.93B-1: Klassen-Kits auf Abruf – beim ersten Laden zwischengespeichert (danach auch offline da)
           urlPattern: ({ url }: { url: URL }) => /\/models\/(gear\/w_saebel_scheide|vfx\/vfx_sabre_flurry_arcs)\.glb$/.test(url.pathname),
@@ -77,18 +83,33 @@ export default defineConfig({
           // 4.9.6d: Hafen-Umbau (Modelle und Oberflächen) nach dem Hauptmenü – beim ersten Laden zwischengespeichert
           urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/assets/world/harbor_496d/'),
           handler: 'CacheFirst',
-          options: { cacheName: 'sturmkrone-harbor', expiration: { maxEntries: 64 }, cacheableResponse: { statuses: [200] } },
+          options: { cacheName: 'sturmkrone-harbor', expiration: { maxEntries: 128 }, cacheableResponse: { statuses: [200] } },
+        }, {
+          // 6.0: Insel-Kit, Meerestiere und Ereignis-Modelle nach dem Hauptmenü – beim ersten Laden zwischengespeichert (danach auch offline da)
+          urlPattern: ({ url }: { url: URL }) => /\/assets\/world\/(islands_600|fauna600|events600)\//.test(url.pathname),
+          handler: 'CacheFirst',
+          options: { cacheName: 'sturmkrone-islands', expiration: { maxEntries: 200 }, cacheableResponse: { statuses: [200] } },
         }, {
           // 4.9.8c-2: Gold-Master-Schiffe laden erst auf Abruf (eigenes Schiff der Klasse oder eins in der Nähe) – nie im Vorab-Paket,
           // beim ersten Laden zwischengespeichert
           urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/assets/ships/'),
           handler: 'CacheFirst',
-          options: { cacheName: 'sturmkrone-ships', expiration: { maxEntries: 16 }, cacheableResponse: { statuses: [200] } },
+          options: { cacheName: 'sturmkrone-ships', expiration: { maxEntries: 160 }, cacheableResponse: { statuses: [200] } },
         }, {
-          // 4.9.8c-11: Flipbook-Atlanten (fünf WebP, < 1 MB) laden erst beim ersten Schiffs-Effekt
+          // 6.0: Massentruppen – Netz, Beschreibung und Bilder gehören zusammen, deshalb alle im selben Speicher und nicht im Vorab-Paket
+          urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/models/troops/'),
+          handler: 'CacheFirst',
+          options: { cacheName: 'sturmkrone-troops', expiration: { maxEntries: 16 }, cacheableResponse: { statuses: [200] } },
+        }, {
+          // 4.9.8c-11, 6.0: Flipbook-Atlanten (14 Dateien) laden erst beim ersten Schiffs-Effekt
           urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/assets/vfx/'),
           handler: 'CacheFirst',
-          options: { cacheName: 'sturmkrone-vfx', expiration: { maxEntries: 8 }, cacheableResponse: { statuses: [200] } },
+          options: { cacheName: 'sturmkrone-vfx', expiration: { maxEntries: 40 }, cacheableResponse: { statuses: [200] } },
+        }, {
+          // 6.0: Bilder der Fenster (Szenen, Vorräte, Gegenstände) laden erst, wenn ein Fenster sie zeigt; danach auch ohne Netz da
+          urlPattern: ({ url }: { url: URL }) => /\/ui\/(scenes|goods|items)\//.test(url.pathname),
+          handler: 'StaleWhileRevalidate',
+          options: { cacheName: 'sturmkrone-ui', expiration: { maxEntries: 480 }, cacheableResponse: { statuses: [200] } },
         }],
       },
     }),

@@ -109,15 +109,24 @@ describe('Die sechs Endbosse', () => {
     }
   });
 
-  it('haben genau zwei Kampfphasen mit eigenen Angriffen', () => {
+  it('haben drei Kampfphasen (Wechsel bei 60 % und 25 %) mit eigenen Angriffen, im Mittel so hart wie vorher mit zwei', () => {
     for (const id of POWERS) {
       const d = RAID_BOSSES[id].def;
       expect(d.raid, id).toBe('boss');
-      expect(d.phases, id).toBe(2);
-      expect(d.phaseAt![0], id).toBeCloseTo(0.5);
-      expect(d.phaseAt![1], id).toBeLessThan(0);          // nie eine dritte Phase
+      expect(d.phases, id).toBe(3);
+      expect(d.phaseAt, id).toEqual([0.6, 0.25]);
+      // Schaden über den ganzen Kampf: 6.0 mit drei Phasen gegen den Altstand (50 % ruhig, 50 % × 1,15)
+      const [a, b] = d.rage!;
+      expect(0.4 + 0.35 * a + 0.25 * a * b, id).toBeCloseTo(0.5 + 0.5 * 1.15, 2);
       expect(d.phaseAttacks?.[2]?.length, id).toBeGreaterThanOrEqual(3);
-      expect(d.phaseAttacks?.[3], id).toBeUndefined();
+      // Phase 3: Schlussangriff aus Kegel- und Ringschlägen, lange angekündigt, ohne weitere Rufe nach Verstärkung
+      const last = d.phaseAttacks![3]!;
+      expect(last.length, id).toBeGreaterThanOrEqual(3);
+      expect(last[0].windup, id).toBeGreaterThanOrEqual(1.1);
+      expect(last[0].zones!.some((z) => z.shape === 'cone'), id).toBe(true);
+      expect(last[0].zones!.every((z) => z.shape !== 'line'), id).toBe(true);
+      expect(last.every((x) => x.mech?.kind !== 'summon'), id).toBe(true);
+      expect(Math.max(...last.map((x) => x.dmg)), id).toBeLessThanOrEqual(Math.max(...d.phaseAttacks![2]!.map((x) => x.dmg)));
       expect(d.attacks.length, id).toBeGreaterThanOrEqual(3);
     }
   });
@@ -508,7 +517,8 @@ describe('Insel-Besatzung', () => {
     expect(tributeDue(r, T0 + OCCUPATION.tributeEvery + 6)).toBe(false);
     const t = tributeAmount(17, 3);
     expect(t.gold).toBeGreaterThan(400);
-    expect(t.proviant).toBeGreaterThanOrEqual(1);
+    expect(t.holz).toBeGreaterThanOrEqual(1);
+    expect(t.nachschub).toBeGreaterThanOrEqual(1);
   });
 
   it('Anzeige: Countdown und Ingame-Tage', () => {

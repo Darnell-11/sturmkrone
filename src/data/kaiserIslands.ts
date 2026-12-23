@@ -9,9 +9,10 @@ import type { IslandDef } from './regions';
 import type { PowerId } from './factions';
 import type { GoodId } from './economy';
 import type { ClusterDef, SiteDef, StructureDef } from './settlements';
-import { S, scatterOf, themeItems, type SiteBiome } from './openWorld';
+import { harborFront } from './harborPlans';
+import { HOME, S, themeItems, type SiteBiome } from './openWorld';
 import { KAISER_SITES, KAISER_SITE_DIST } from './worldRings';
-import { C, V, fine, megaItems, polarPt, polylineT, registerMegaSpec, ringPts, wallLine, type KaiserId, type MegaIslandSpec, type MegaPlot } from './megaIslands';
+import { C, V, fine, megaItems, polarPt, polylineT, registerMegaSpec, wallLine, type KaiserId, type MegaIslandSpec, type MegaPlot } from './megaIslands';
 
 export type { KaiserId } from './megaIslands';
 export const KAISER_IDS: readonly KaiserId[] = ['britannia', 'batavia', 'kaiserdom', 'solis', 'tenkoku'];
@@ -45,6 +46,8 @@ export interface KaiserIslandSpec {
   flag: string;
   statue: string;
   keep: 'bergfried' | 'pagode';
+  /** Hauptbau der Thron-Zitadelle: Hochburg mit Turmhelmen, Kuppelresidenz oder fünfstöckiger Burgturm des Ostens */
+  burg: 'zitadelle' | 'domfeste' | 'tenshu';
   /** Gräben vor dem äußeren und dem inneren Ring (Art, Brücke, Name) */
   moats: [{ kind: RiftKind; bridge: string; name: string }, { kind: RiftKind; bridge: string; name: string }];
   /** Besonderer Bau zwischen den Ringen (gegenüber der Bucht) und weitere Bauplätze der Insel */
@@ -68,7 +71,7 @@ export const bayOf = (power: PowerId): number => (deg(power) + 180) % 360;
 export const KAISER_SPECS: readonly KaiserIslandSpec[] = [
   {
     id: 'britannia', power: 'england', name: 'Kaiserzitadelle Britannia', title: 'Thron der Seekaiser', r: 610, biome: 'kreide',
-    label: 'Kaiserzitadelle der Krone', flag: 'krone', statue: 'koenig', keep: 'bergfried',
+    label: 'Kaiserzitadelle der Krone', flag: 'krone', statue: 'koenig', keep: 'bergfried', burg: 'zitadelle',
     info: 'Weiße Bastionsmauern auf Kreideklippen, zwei Hafenmolen und der Admiralspalast der Seekaiser. Eine Hafenkette zwischen zwei Bastionen sperrt die Bucht; dahinter wachen zwei Festungsringe über den Thronsaal.',
     moats: [{ kind: 'sund', bridge: 'stein', name: 'Kronengraben' }, { kind: 'sund', bridge: 'marmor', name: 'Thronkanal' }],
     special: 'admiralspalast',
@@ -80,7 +83,7 @@ export const KAISER_SPECS: readonly KaiserIslandSpec[] = [
   },
   {
     id: 'batavia', power: 'niederlande', name: 'Imperiale Kontor-Festung Batavia', title: 'Schatzkammer der Kompanie', r: 560, biome: 'festland',
-    label: 'Seefestung der Kompanie', flag: 'kompanie', statue: 'koenig', keep: 'bergfried',
+    label: 'Seefestung der Kompanie', flag: 'kompanie', statue: 'koenig', keep: 'bergfried', burg: 'domfeste',
     info: 'Eine Seefestung aus Backstein: Kanal-Zitadelle, Zugbrücken und die Schatzgewölbe der Kompanie. Zwei Ketten-Bastionen sperren die Hafeneinfahrt.',
     moats: [{ kind: 'kanal', bridge: 'holz', name: 'Keizersgracht' }, { kind: 'kanal', bridge: 'stein', name: 'Schatzgracht' }],
     special: 'schatzgewoelbe',
@@ -92,7 +95,7 @@ export const KAISER_SPECS: readonly KaiserIslandSpec[] = [
   },
   {
     id: 'kaiserdom', power: 'deutschland', name: 'Eiserner Kaiserdom', title: 'Hochofen-Zitadelle der Hanse', r: 540, biome: 'klippe',
-    label: 'Eiserne Kaiserfestung', flag: 'hanse', statue: 'krieger', keep: 'bergfried',
+    label: 'Eiserne Kaiserfestung', flag: 'hanse', statue: 'krieger', keep: 'bergfried', burg: 'zitadelle',
     info: 'Schwarzer Stahl und Granit: Artillerietürme, eine glühende Hochofen-Zitadelle und ein Dom aus Eisen. Über die Kluft und den Glutgraben führen nur breite Steinbrücken.',
     moats: [{ kind: 'kluft', bridge: 'stein', name: 'Eisenkluft' }, { kind: 'lava', bridge: 'obsidian', name: 'Glutgraben' }],
     special: 'hochofen',
@@ -104,7 +107,7 @@ export const KAISER_SPECS: readonly KaiserIslandSpec[] = [
   },
   {
     id: 'solis', power: 'frankreich', name: 'Palais Impérial Solis', title: 'Sonnenthron der Armada', r: 580, biome: 'weinland',
-    label: 'Terrassen-Zitadelle der Armada', flag: 'lilie', statue: 'koenigin', keep: 'bergfried',
+    label: 'Terrassen-Zitadelle der Armada', flag: 'lilie', statue: 'koenigin', keep: 'bergfried', burg: 'domfeste',
     info: 'Eine Terrassen-Zitadelle aus Marmor: Kolonnaden, goldene Kuppeln und die Kaiserliche Garde. Hinter der Hafenkette liegen zwei Ringe aus Marmormauern.',
     moats: [{ kind: 'sund', bridge: 'marmor', name: 'Canal Impérial' }, { kind: 'sund', bridge: 'marmor', name: 'Canal du Trône' }],
     special: 'kolonnade',
@@ -116,7 +119,7 @@ export const KAISER_SPECS: readonly KaiserIslandSpec[] = [
   },
   {
     id: 'tenkoku', power: 'kurogane', name: 'Shogunats-Zitadelle Tenkoku', title: 'Himmelsfestung des Vulkans', r: 620, biome: 'glut',
-    label: 'Vulkan-Pagodenfestung', flag: 'kurogane', statue: 'krieger', keep: 'pagode',
+    label: 'Vulkan-Pagodenfestung', flag: 'kurogane', statue: 'krieger', keep: 'pagode', burg: 'tenshu',
     info: 'Eine Pagodenfestung im Krater eines Vulkans: Lavagräben, Obsidianbrücken und der Thron des Shōguns über glühendem Fels.',
     moats: [{ kind: 'lava', bridge: 'obsidian', name: 'Feuergraben' }, { kind: 'lava', bridge: 'obsidian', name: 'Himmelsgraben' }],
     special: 'pagodenburg',
@@ -178,29 +181,75 @@ const TANGENT_YAW = (b: number): number => {
   return (Math.atan2(Math.cos(t), -Math.sin(t)) * 180) / Math.PI - 90;
 };
 
+const RAD = Math.PI / 180;
+const angDist = (a: number, b: number) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+const h01 = (k: number): number => { const x = Math.sin(k * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const ease = (a: number, b: number, v: number): number => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** Punkt in Peilung `b` und Abstand `d` auf den Dezimeter (feiner als `polarPt`) */
+const fineP = (b: number, d: number): [number, number] => [Math.round(Math.sin(b * RAD) * d * 10) / 10, Math.round(Math.cos(b * RAD) * d * 10) / 10];
+
 /**
- * Mauerring aus Zinnenmauer-Modulen (je 6,1 m) mit Türmen alle 30° und offenen Toren: am äußeren Ring flankieren zwei Türme ein 20 m breites Kaiser-Tor
- * (Platz für die Verbände), am inneren Ring steht ein Torhaus im Tor.
+ * Grundriss eines Mauerrings: unregelmäßiges Zwölfeck statt Kreis. Die Tore liegen genau in der Mitte ihrer Seite und genau auf dem Radius R, die übrigen
+ * Ecken springen verschieden weit vor – nie hinter R zurück, damit Ringweg und Verbände dahinter ihren Platz behalten.
+ */
+export function ringCorners(R: number, gate: number): { b: number; d: number }[] {
+  return Array.from({ length: 12 }, (_, k) => {
+    const gateSide = k === 0 || k === 11 || k === 5 || k === 6;
+    return { b: gate + 15 + 30 * k, d: (R / Math.cos(15 * RAD)) * (gateSide ? 1 : 1.012 + 0.08 * h01(R * 0.37 + k * 2.3)) };
+  });
+}
+/** Abstand der Mauer von der Mitte in Peilung `b` */
+export function ringRadius(R: number, gate: number, b: number, C12 = ringCorners(R, gate)): number {
+  const u = ((((b - gate - 15) % 360) + 360) % 360) / 30, i = Math.floor(u) % 12, p = C12[i], q = C12[(i + 1) % 12], f = (u - Math.floor(u)) * 30;
+  return (p.d * q.d * Math.sin(30 * RAD)) / (p.d * Math.sin(f * RAD) + q.d * Math.sin((30 - f) * RAD));
+}
+/** Wo zwischen den Festungsringen liegt ein Ort: 0 Oberstadt, 1 Stadtgürtel, 2 Umland, −1 auf Mauer, Berme oder Graben */
+export function ringZone(def: { r: number; factionId?: string | null }, x: number, z: number): number {
+  const L = kaiserLayout({ r: def.r, power: def.factionId as PowerId }), d = Math.hypot(x, z), b = Math.atan2(x, z) / RAD;
+  const o = ringRadius(L.outerWall, L.outerGates[0], b), i = ringRadius(L.innerWall, L.innerGates[0], b);
+  return d < i - 7 ? 0 : d < i + 27 ? -1 : d < o - 11 ? 1 : d < o + 46 ? -1 : 2;
+}
+/** Graben vor einem Mauerring: folgt mit `off` Metern Abstand dem Vieleck und holt dazwischen wie ein alter Flussarm in Bögen aus (bis `lobe` Meter, nur nach außen; `free` = auch quer zu den Toren); vor den Toren genau R + off */
+export function moatPts(R: number, off: number, gate: number, step: number, lobe: number, free = false): [number, number][] {
+  const C12 = ringCorners(R, gate), n = Math.round(360 / step), at = (i: number) => gate + 45 + (((i % n) + n) % n) * step;
+  let d = Array.from({ length: n }, (_, i) => {
+    const b = at(i), th = Math.min(angDist(b, gate), angDist(b, gate + 180));
+    let m = 0;
+    for (let k = -3; k <= 3; k++) m += ringRadius(R, gate, b + k * 6, C12) / 7;
+    const wob = 0.5 + 0.3 * Math.sin(b * RAD * 3 + R) + 0.13 * Math.sin(b * RAD * 7 + R * 0.3) + 0.12 * Math.sin(b * RAD * 11 + R * 0.7);
+    const wall = ringRadius(R, gate, b, C12);
+    return Math.max(wall + (off + (free ? 3 : 1)) * ease(5, 12, th), R + off + (free ? 5 : 3) * ease(8, 14, th) + (m - R) * ease(5, 15, th) + lobe * Math.max(0, wob) * (free ? ease(13, 36, th) : Math.sin(2 * th * RAD) ** 2));
+  });
+  // keine Knicke an den Mauerecken; vor den Toren bleibt der Abstand genau
+  for (let it = 0; it < 3; it++) d = d.map((v, i) => { const b = at(i), k = ease(3, 9, Math.min(angDist(b, gate), angDist(b, gate + 180))); return v + ((d[(i + n - 1) % n] + 2 * v + d[(i + 1) % n]) / 4 - v) * k; });
+  return Array.from({ length: n + 1 }, (_, i) => fineP(at(i), d[i % n]));
+}
+
+/**
+ * Mauerring aus Zinnenmauer-Modulen (je 6,1 m) auf einem unregelmäßigen Vieleck, Türme an den Ecken und in der Mitte langer Seiten, offene Tore: am äußeren
+ * Ring flankieren zwei Türme ein 20 m breites Kaiser-Tor (Platz für die Verbände), am inneren Ring steht ein Torhaus im Tor.
  */
 export function ringWall(R: number, gates: readonly number[], flag: string, gatehouse: boolean): StructureDef[] {
-  const out: StructureDef[] = [];
-  const n = Math.round((2 * Math.PI * R) / 6.1);
-  const half = ((gatehouse ? 9 : 12) / R) * (180 / Math.PI);
-  const angDist = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
-  for (let i = 0; i < n; i++) {
-    const b = ((i + 0.5) / n) * 360;
-    if (gates.some((g) => angDist(b, g) < half)) continue;
-    const [x, z] = polarPt(b, R);
-    out.push({ t: 'zinnenmauer', x, z, yaw: TANGENT_YAW(b) });
-  }
-  // Türme im Ring (nicht an den Toren)
-  for (let b = 15; b < 360; b += 30) {
-    if (gates.some((g) => angDist(b, g) < half + 6)) continue;
-    const [x, z] = polarPt(b, R);
-    out.push(S('zinnenturm', x, z));
+  const out: StructureDef[] = [], C12 = ringCorners(R, gates[0]), post = gatehouse ? 10 : 13.5;
+  const run = (ax: number, az: number, bx: number, bz: number) => {
+    const l = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(l / 6.1 - 0.05)), yaw = Math.atan2(bx - ax, bz - az) / RAD - 90;
+    for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; out.push({ t: 'zinnenmauer', x: Math.round((ax + (bx - ax) * t) * 100) / 100, z: Math.round((az + (bz - az) * t) * 100) / 100, yaw }); }
+  };
+  for (let k = 0; k < 12; k++) {
+    const p = C12[k], q = C12[(k + 1) % 12], [ax, az] = fineP(p.b, p.d), [bx, bz] = fineP(q.b, q.d), g = gates.find((v) => angDist(v, p.b + 15) < 1);
+    out.push(S('zinnenturm', ax, az));
+    if (g === undefined) {
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      if (R > 200) out.push(S('zinnenturm', Math.round(mx * 10) / 10, Math.round(mz * 10) / 10));
+      run(ax, az, bx, bz);
+      continue;
+    }
+    // Torseite: beide Hälften enden an den Tortürmen
+    const [gx, gz] = fineP(g, R), l = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / l, uz = (bz - az) / l;
+    run(ax, az, gx - ux * post, gz - uz * post); run(gx + ux * post, gz + uz * post, bx, bz);
   }
   for (const g of gates) {
-    const side = ((gatehouse ? 10 : 13.5) / R) * (180 / Math.PI);
+    const side = (post / R) * (180 / Math.PI);
     for (const s of [-1, 1]) { const [x, z] = polarPt(g + s * side, R); out.push(S('zinnenturm', x, z)); }
     const [fx, fz] = polarPt(g + side * 0.55, R - 6), [gx, gz] = polarPt(g - side * 0.55, R - 6);
     out.push(V('fahne', fx, fz, TANGENT_YAW(g), flag), V('fahne', gx, gz, TANGENT_YAW(g), flag));
@@ -212,17 +261,17 @@ export function ringWall(R: number, gates: readonly number[], flag: string, gate
 }
 
 /** Bauten eines Kaiser-Bausteins (+z = vorn) und der Freiraum, den er braucht */
-export function kaiserItems(theme: string, k: Pick<KaiserIslandSpec, 'flag' | 'statue' | 'keep' | 'biome'>): { items: StructureDef[]; clear: number } {
+export function kaiserItems(theme: string, k: Pick<KaiserIslandSpec, 'flag' | 'statue' | 'keep' | 'burg' | 'biome'>): { items: StructureDef[]; clear: number } {
   const f = k.flag;
   switch (theme as KaiserTheme) {
     case 'thronsaal': return { clear: 48, items: [
-      // Thron-Zitadelle: Mauergeviert 56 × 56 m mit Torhaus vorn, Ecktürme, Bergfried (oder Pagode) hinten, Hof als Kampfplatz des Kaisers
-      ...wallLine(-28, -28, 28, -28), ...wallLine(-28, -28, -28, 28), ...wallLine(28, -28, 28, 28), ...wallLine(-28, 28, -9, 28), ...wallLine(9, 28, 28, 28),
-      S('torhaus', 0, 28, 0), S('zinnenturm', -29, -29), S('zinnenturm', 29, -29), S('zinnenturm', -29, 29), S('zinnenturm', 29, 29),
-      ...(k.keep === 'pagode' ? [S('pagode', 0, -15, 0), S('pagode', -17, -18, 20), S('pagode', 17, -18, -20)] : [S('bergfried', 0, -15), S('zinnenturm', -17, -15), S('zinnenturm', 17, -15)]),
-      V('statue', -9, 4, 0, k.statue), V('statue', 9, 4, 0, k.statue), V('statue', 0, -5, 0, 'kaiser'),
-      V('fahne', -22, 22, 0, f), V('fahne', 22, 22, 0, f), V('fahne', -22, -4, 0, f), V('fahne', 22, -4, 0, f),
-      S('feuer', -14, 12), S('feuer', 14, 12), S('laterne', -5, 24, 0), S('laterne', 5, 24, 0), S('laterne', -20, 8, 0), S('laterne', 20, 8, 0),
+      // Thron-Zitadelle: Mauergeviert 56 × 60 m mit Torhaus vorn und Ecktürmen, dahinter die Hochburg (36 – 53 m), davor der Hof als Kampfplatz des Kaisers
+      V(k.keep, 0, -17.5, 0, k.burg),
+      ...wallLine(28, -32, -28, -32), ...wallLine(-28, -32, -28, 28), ...wallLine(28, 28, 28, -32), ...wallLine(-28, 28, -9, 28), ...wallLine(9, 28, 28, 28),
+      S('torhaus', 0, 28, 0), S('zinnenturm', -29, -33), S('zinnenturm', 29, -33), S('zinnenturm', -29, 29), S('zinnenturm', 29, 29), S('zinnenturm', -28.5, -2), S('zinnenturm', 28.5, -2),
+      V('statue', -13.5, 21.5, 0, k.statue), V('statue', 13.5, 21.5, 0, k.statue),
+      V('fahne', -22, 22, 0, f), V('fahne', 22, 22, 0, f), V('fahne', -22, -6, 0, f), V('fahne', 22, -6, 0, f),
+      S('feuer', -18, 2), S('feuer', 18, 2), S('laterne', -5, 24, 0), S('laterne', 5, 24, 0), S('laterne', -20, 8, 0), S('laterne', 20, 8, 0),
     ] };
     case 'admiralspalast': return { clear: 40, items: [
       S('bergfried', 0, -10), S('zinnenturm', -18, -10), S('zinnenturm', 18, -10), S('kolonialhaus', -16, 8, 0), S('kolonialhaus', 16, 8, 0), S('kapelle', 0, -30, 0),
@@ -254,9 +303,10 @@ export function kaiserItems(theme: string, k: Pick<KaiserIslandSpec, 'flag' | 's
 function kaiserHills(k: KaiserIslandSpec, L: KaiserLayout): SiteDef['hills'] {
   // Thronhügel: rund 50 m über dem Gürtel, die Thron-Zitadelle thront weithin sichtbar über beiden Ringen
   const hills: SiteDef['hills'] = [{ x: 0, z: 0, r: Math.round(L.innerWall * 0.82), h: 0.42 }];
-  const belt = Math.round((L.outerMoat + 8 + k.r * 0.93) / 2), hr = Math.round((k.r * 0.93 - L.outerMoat - 8) / 2 * 0.95);
+  const belt = Math.round((L.outerMoat + 30 + k.r * 0.93) / 2), hr = Math.round((k.r * 0.93 - L.outerMoat - 30) / 2 * 0.95);
   const rim = k.id === 'tenkoku';
-  const bearings = rim ? [70, 110, 150, 180, 210, 250, 290] : [125, 235];
+  // Kraterrand mit Lücken für Geschütze, Leuchtfeuer und Küstenstraße
+  const bearings = rim ? [87, 135, 158, 202, 225, 273] : [125, 235];
   for (const b of bearings) {
     const [x, z] = polarPt(L.bay + b, belt);
     hills.push({ x, z, r: hr, h: rim ? 0.55 : 0.45 });
@@ -284,16 +334,23 @@ function kaiserPlots(k: KaiserIslandSpec, L: KaiserLayout): MegaPlot[] {
 /** Wege: vom Hafen durch das äußere Tor, im Gürtel um den inneren Ring zu seinen Toren und hinauf zur Thron-Zitadelle; Küstenweg zu den Geschützen */
 function kaiserRoads(k: KaiserIslandSpec, L: KaiserLayout): SiteDef['roads'] {
   const B = L.bay, surface = k.biome === 'weinland' ? 'marmor' as const : 'stein' as const;
-  const coast = Math.round(k.r * 0.74);
+  const coast = Math.round(k.r * 0.74), reach = k.id === 'tenkoku' ? 70 : 100, lane = L.road - 49.5;
+  // Gassen der Stadt: ein zweiter Ring zwischen den hinteren Häuserzeilen (Lücken an den Deckungen vor den Toren) und Stichstraßen zum Ringweg
+  const town: SiteDef['roads'] = [];
+  for (const s of [-1, 1]) {
+    for (const [a, b] of [[16, 47.5], [76, 109], [133, 160]]) town.push({ w: 3.2, surface, pts: arcPts(lane, B + s * a, B + s * b, 5) });
+    for (const b of [47.5, 133]) town.push({ w: 3.2, surface, pts: [polarPt(B + s * b, L.road), polarPt(B + s * b, lane)] });
+  }
   return [
-    { w: 5, surface, pts: [polarPt(B, k.r * 0.8), polarPt(B, L.outerMoat + 30), polarPt(B, L.outerMoat), polarPt(B, L.outerWall - 20)] },
-    { w: 4.4, surface, pts: [polarPt(B, L.outerWall - 20), ...arcPts(L.road, B + 4, B + 176), polarPt(B + 180, L.outerWall - 20)] },
-    { w: 4.4, surface, pts: [polarPt(B, L.outerWall - 20), ...arcPts(L.road, B - 4, B - 176), polarPt(B + 180, L.outerWall - 20)] },
+    ...town,
+    { w: 5, surface, pts: [polarPt(B, k.r * 0.8), polarPt(B, L.outerMoat + 30), polarPt(B, L.outerMoat), polarPt(B, L.road)] },
+    { w: 4.4, surface, pts: arcPts(L.road, B, B + 180, 4.5) },
+    { w: 4.4, surface, pts: arcPts(L.road, B, B - 180, 4.5) },
     { w: 4.6, surface, pts: [polarPt(B + 90, L.road), polarPt(B + 90, L.innerMoat + 14), polarPt(B + 90, L.innerMoat), polarPt(B + 90, L.innerWall - 14), polarPt(B + 40, 30)] },
     { w: 4.6, surface, pts: [polarPt(B - 90, L.road), polarPt(B - 90, L.innerMoat + 14), polarPt(B - 90, L.innerMoat), polarPt(B - 90, L.innerWall - 14), polarPt(B - 40, 30)] },
-    { w: 4.2, surface, pts: [polarPt(B + 180, L.outerWall - 20), polarPt(B + 180, L.outerMoat), polarPt(B + 180, L.outerMoat + 30), polarPt(B + 180, k.r * 0.84)] },
-    { w: 3.4, surface, pts: [polarPt(B, k.r * 0.8), ...arcPts(coast, B + 8, B + 100)] },
-    { w: 3.4, surface, pts: [polarPt(B, k.r * 0.8), ...arcPts(coast, B - 8, B - 100)] },
+    { w: 4.2, surface, pts: [polarPt(B + 180, L.road), polarPt(B + 180, L.outerMoat), polarPt(B + 180, L.outerMoat + 30), polarPt(B + 180, k.r * 0.84)] },
+    { w: 3.4, surface, pts: [polarPt(B, k.r * 0.8), ...arcPts(coast, B + 8, B + reach, 5)] },
+    { w: 3.4, surface, pts: [polarPt(B, k.r * 0.8), ...arcPts(coast, B - 8, B - reach, 5)] },
   ];
 }
 
@@ -310,8 +367,8 @@ export function kaiserMegaSpec(k: KaiserIslandSpec): MegaIslandSpec {
     plots: kaiserPlots(k, L),
     roads: kaiserRoads(k, L),
     rifts: [
-      { kind: k.moats[0].kind, w: 14, name: k.moats[0].name, bridge: k.moats[0].bridge, wide: true, pts: ringPts(L.outerMoat, 40), crossAt: L.outerGates.map((g) => polarPt(g, L.outerMoat)) },
-      { kind: k.moats[1].kind, w: 12, name: k.moats[1].name, bridge: k.moats[1].bridge, wide: true, pts: ringPts(L.innerMoat, 28), crossAt: L.innerGates.map((g) => polarPt(g, L.innerMoat)) },
+      { kind: k.moats[0].kind, w: 24, neck: 14, form: 'arm', name: k.moats[0].name, bridge: k.moats[0].bridge, wide: true, pts: moatPts(L.outerWall, 20, L.outerGates[0], 3, 27, true), crossAt: L.outerGates.map((g) => polarPt(g, L.outerMoat)) },
+      { kind: k.moats[1].kind, w: 15, neck: 12, form: 'arm', name: k.moats[1].name, bridge: k.moats[1].bridge, wide: true, pts: moatPts(L.innerWall, 16.5, L.innerGates[0], 5, 14), crossAt: L.innerGates.map((g) => polarPt(g, L.innerMoat)) },
     ],
     districts: [
       { id: 'ring1', name: 'Äußerer Festungsring', kind: 'garnison', at: polarPt(L.bay, L.outerWall), r: 60, squad: ['hauptmann', 'schildtraeger', 'musketier'], lvl: 0 },
@@ -327,18 +384,91 @@ export function kaiserMegaSpec(k: KaiserIslandSpec): MegaIslandSpec {
 export const KAISER_ISLANDS: readonly MegaIslandSpec[] = KAISER_SPECS.map(kaiserMegaSpec);
 for (const m of KAISER_ISLANDS) registerMegaSpec(m);
 
-/** Siedlungsdaten einer Kaiser-Insel: Bauplätze, beide Mauerringe, Thron-Zitadelle, Wege und Gräben */
-export function kaiserSite(k: KaiserIslandSpec): SiteDef {
+/**
+ * Stadt der Kaiser-Insel: acht Viertel im Gürtel zwischen den Mauerringen (Häuserzeilen beiderseits des Ringwegs, dahinter eine Gasse, je Viertel ein Platz
+ * mit Brunnen und Markt oder ein Turm) und die Hafenvorstadt an Hafen- und Küstenstraße. Frei bleiben Tore, Brücken, Deckungen, der Sonderbau und die
+ * Aufstellung der Festungsringe. Jedes Viertel ist ein eigener Bauplatz (Inselachsen, keine Drehung).
+ */
+export function kaiserTown(k: KaiserIslandSpec, plots: readonly MegaPlot[]): ClusterDef[] {
+  const L = kaiserLayout(k), B = L.bay, H = HOME[k.biome], out: ClusterDef[] = [];
+  let seed = KAISER_IDS.indexOf(k.id) * 97 + 13;
+  const rnd = () => h01(++seed);
+  // Bauplätze mit eigener Lage zwischen den Ringen: dort beginnt kein Haus
+  const taken = plots.map((p) => { const [x, z] = p.at ?? fineP(p.deg ?? 0, (p.d ?? 0.7) * k.r); return { x, z, r: kaiserItems(p.theme, k).clear * 0.8 + 6 }; });
+  /** schon gesetzte Häuser aller Viertel: keins steht dem anderen vor der Tür */
+  const homes: { x: number; z: number; r: number }[] = [];
+  const build = (list: StructureDef[], t: StructureDef['t'], x: number, z: number, rot: number) => {
+    const r = t === 'lagerhaus' ? 7.4 : t === H || t === 'gasthaus' || t === 'scheune' ? 5.7 : 0;
+    if (r && homes.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r)) return;
+    if (r) homes.push({ x, z, r });
+    list.push(S(t, x, z, rot));
+  };
+  const open = (x: number, z: number, r = 5) => taken.every((t) => Math.hypot(x - t.x, z - t.z) > t.r + r);
+  const quarter = (name: string, items: StructureDef[]) => {
+    if (!items.length) return;
+    const cx = Math.round(items.reduce((s, i) => s + i.x, 0) / items.length), cz = Math.round(items.reduce((s, i) => s + i.z, 0) / items.length);
+    out.push({ name: `${k.name} · ${name}`, at: [cx, cz], turn: 0, clear: 1, items: items.map((i) => ({ ...i, x: Math.round((i.x - cx) * 10) / 10, z: Math.round((i.z - cz) * 10) / 10 })) });
+  };
+  /** Bau in Peilung `b`, Abstand `d`; Tür nach außen (0) oder innen (180) */
+  const put = (list: StructureDef[], t: StructureDef['t'], b: number, d: number, turn: number, wob = 1) => {
+    const [x, z] = fineP(b + (rnd() - 0.5) * wob * (120 / d), d + (rnd() - 0.5) * 2.4 * wob);
+    const rot = Math.round(b + turn + (rnd() - 0.5) * 9 * wob);
+    if (open(x, z)) build(list, t, x, z, rot);
+  };
+  const pickHouse = (): StructureDef['t'] => { const v = rnd(); return v < 0.8 ? H : v < 0.9 ? 'gasthaus' : 'scheune'; };
+  // ---- Viertel im Gürtel: von – bis (Peilung ab der Bucht), dazwischen Gärten und die Straßen zu den inneren Toren
+  const inner = L.innerMoat + 33;
+  [[16, 45.5], [51, 81], [99, 130.5], [136, 162]].forEach(([b0, b1], q) => {
+    for (const s of [-1, 1]) {
+      const items: StructureDef[] = [], mid = b0 + (b1 - b0) * (0.35 + 0.3 * rnd()), sq = 15 / L.road / RAD;
+      const zeile = (d: number, turn: number, fill: number, gap: boolean) => {
+        const st = 13.6 / d / RAD;
+        for (let b = b0 + st * 0.5 * rnd(); b <= b1; b += st * (0.96 + 0.16 * rnd())) if ((!gap || Math.abs(b - mid) > sq) && rnd() < fill) put(items, pickHouse(), B + s * b, d, turn);
+      };
+      zeile(L.road + 15.5, 180, 0.86, false);
+      zeile(L.road - 15.5, 0, 0.9, true);
+      if (L.road - 38 > inner) zeile(L.road - 38, 180, 0.72, false);
+      if (L.road - 61 > inner) zeile(L.road - 61, 0, 0.55, false);
+      // Platz in der Lücke der inneren Zeile
+      const P = (t: StructureDef['t'], db: number, d: number, turn = 0) => put(items, t, B + s * (mid + db / L.road / RAD), d, turn, 0);
+      P('brunnen', 0, L.road - 14);
+      if ((q + (s > 0 ? 1 : 0)) % 2) { P('marktstand', -7, L.road - 11, 20); P('marktstand', 6.5, L.road - 12, -30); P('marktstand', 7, L.road - 18, -80); P('kisten', -7, L.road - 17); } else P('kapelle', 0, L.road - 27, 0);
+      P('laterne', -4, L.road - 8); P('laterne', 4, L.road - 20); P('faesser', 9, L.road - 7);
+      quarter(`Viertel ${q * 2 + (s > 0 ? 2 : 1)}`, items);
+    }
+  });
+  // ---- Hafenvorstadt: Zeilen an der Straße vom Hafen zum Kaiser-Tor (frei bleibt das Feld vor der Brücke), dahinter Hinterhöfe
+  for (const s of [-1, 1]) {
+    const items: StructureDef[] = [];
+    for (const [off, fill, turn] of [[16.5, 0.95, -90], [36.5, 0.85, 90], [59, 0.8, -90]] as const) {
+      for (let d = L.outerMoat + 47; d <= k.r * 0.8 - 6; d += 13.4 + rnd() * 1.8) if (rnd() < fill) {
+        const b = B + (s * off) / d / RAD, [x, z] = fineP(b, Math.hypot(d, off) + (rnd() - 0.5) * 2);
+        build(items, d > k.r * 0.72 && rnd() < 0.5 ? 'lagerhaus' : pickHouse(), x, z, Math.round(B + s * -turn + 180 + (rnd() - 0.5) * 8));
+      }
+    }
+    quarter(`Hafenvorstadt ${s > 0 ? 2 : 1}`, items);
+    // Küstenstraße: lockere Zeile auf der Landseite bis kurz vor die Geschütze
+    const row: StructureDef[] = [], R = k.r * 0.74, st = 15 / R / RAD;
+    for (let b = 12; b < 55; b += st * (0.95 + 0.25 * rnd())) { if (rnd() < 0.86) put(row, pickHouse(), B + s * b, R - 15, 0); if (rnd() < 0.6) put(row, pickHouse(), B + s * (b + st * 0.4), R + 15, 180); }
+    quarter(`Küstenstraße ${s > 0 ? 2 : 1}`, row);
+  }
+  return out;
+}
+
+/** Siedlungsdaten einer Kaiser-Insel: Bauplätze, beide Mauerringe, Thron-Zitadelle, Stadtviertel, Wege und Gräben */
+export function kaiserSite(k: KaiserIslandSpec, n = 0): SiteDef {
   const m = KAISER_ISLANDS.find((x) => x.id === k.id)!;
   const L = kaiserLayout(k);
   const clusters: ClusterDef[] = m.plots.map((pl, i) => {
     const t = kaiserItems(pl.theme, k);
+    t.items = harborFront(pl.theme, t.items, HOME[k.biome], (6 + n) * 5 + i * 7);
     return { name: `${k.name} · ${pl.theme}`, ...(pl.at ? { at: pl.at } : { deg: pl.deg ?? 0, d: pl.d ?? 0.7 }), turn: pl.turn, clear: t.clear * (i === 0 ? 1 : 0.92), items: t.items };
   });
   // Thron-Zitadelle (Front zum ersten inneren Tor) und die beiden Mauerringe (Mitte der Insel, ohne Drehung)
   clusters.push({ name: `${k.name} · Thronsaal`, at: [0, 0], turn: L.innerGates[0], clear: 46, items: kaiserItems('thronsaal', k).items });
   clusters.push({ name: `${k.name} · Äußerer Ring`, at: [0, 0], turn: 0, clear: 1, items: ringWall(L.outerWall, L.outerGates, k.flag, false) });
   clusters.push({ name: `${k.name} · Innerer Ring`, at: [0, 0], turn: 0, clear: 1, items: ringWall(L.innerWall, L.innerGates, k.flag, true) });
+  clusters.push(...kaiserTown(k, m.plots));
   return {
     label: m.label,
     coast: m.coast,
@@ -347,14 +477,12 @@ export function kaiserSite(k: KaiserIslandSpec): SiteDef {
     clusters,
     roads: m.roads ?? [],
     rifts: m.rifts.map((r) => ({ kind: r.kind, w: r.w, pts: r.pts, cross: r.crossAt.map((c) => polylineT(r.pts, c)), bridge: r.bridge, name: r.name, wide: r.wide })),
-    // Festungsinseln: weniger Bewuchs als die Mega-Inseln (Mauern, Plätze, Wege), Gras nur halb so dicht
-    scatter: scatterOf(k.biome).map((l) => ({ ...l, perHa: l.perHa * (l.flora === 'gras' || l.flora === 'halme' || l.flora === 'blume' ? 0.4 : 0.55) })),
     villagers: 0,
     themed: true,
   };
 }
 
-export const KAISER_SITE_DEFS: Record<string, SiteDef> = Object.fromEntries(KAISER_SPECS.map((k) => [k.id, kaiserSite(k)]));
+export const KAISER_SITE_DEFS: Record<string, SiteDef> = Object.fromEntries(KAISER_SPECS.map((k, i) => [k.id, kaiserSite(k, i)]));
 
 /** Die Kaiser-Inseln als Insel-Definitionen (fertige Weltkoordinaten, Ring 5, Gefahrenstufe 5) */
 export function kaiserIslandDefs(): IslandDef[] {
@@ -407,11 +535,12 @@ export function kaiserRingPosts(k: Pick<KaiserIslandSpec, 'r' | 'power'>, ring: 
   const posts: KaiserRingPosts = { squads: [], officers: [], wake: [] };
   const facing = (b: number) => ((b + 180) * Math.PI) / 180;
   if (ring === 0) {
-    // Äußerer Ring: das Kaiser-Tor zur Bucht – zwei Verbände davor, zwei im Tor, zwei an den Flanken dahinter, zwei Elite-Offiziere
+    // Äußerer Ring: das Kaiser-Tor zur Bucht – zwei Verbände vor der Grabenbrücke, zwei im Tor, zwei an den Flanken dahinter, zwei Elite-Offiziere
     const g = L.outerGates[0];
     const at = (b: number, d: number): [number, number] => polarPt(g + b, d);
     const put = (b: number, d: number, typ: 'schwert' | 'musketier' | 'schlaeger', heads: number) => { const [x, z] = at(b, d); posts.squads.push({ x, z, yaw: facing(g), typ, heads }); };
-    put(-1.6, L.outerWall + 14, 'schwert', 14); put(1.6, L.outerWall + 14, 'schwert', 14);
+    const field = L.outerMoat + 21, wing = (9 / field) * (180 / Math.PI);
+    put(-wing, field, 'schwert', 14); put(wing, field, 'schwert', 14);
     put(0, L.outerWall - 22, 'schwert', 12); put(0, L.outerWall - 40, 'schlaeger', 12);
     put(-7, L.outerWall - 30, 'musketier', 10); put(7, L.outerWall - 30, 'musketier', 10);
     for (const s of [-1, 1]) { const [x, z] = at(s * 3, L.outerWall - 16); posts.officers.push({ x, z }); }

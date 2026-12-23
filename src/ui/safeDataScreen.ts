@@ -5,6 +5,7 @@ import type { RollInfo, RollReason, UrBackup } from '../db/safeBackup';
 import type { SaveStatus } from '../db/saveSystem';
 import { fmtInt } from '../core/format';
 import { downloadText, esc, formatDate, formatPlayTime, pickFile } from './dom';
+import { btn, seal, tip } from './nautical/parts';
 
 const REASON: Record<RollReason, string> = {
   start: 'zu Beginn', zeit: 'während des Spielens', import: 'vor einem Import', zurueck: 'vor einer Wiederherstellung',
@@ -33,9 +34,6 @@ export function urCharacters(b: UrBackup): string {
   return out.join(' · ') || 'keine lesbaren Charaktere';
 }
 
-/** Knöpfe nie schmaler als ihr längstes Wort: auf dem Handy rutscht der zweite dann in die nächste Zeile */
-const FIT = 'style="min-width:min-content"';
-
 export function safeDataHtml(st: SaveStatus, urs: readonly UrBackup[], rolls: readonly RollInfo[], loaded: boolean): string {
   const local = st.local === 'ok' ? 'aktiv' : st.local === 'voll' ? 'voll – die Datenbank trägt den Stand' : 'nicht dauerhaft (privates Fenster)';
   const db = st.db === null ? (st.dbAt ? `aktiv, zuletzt ${formatDate(st.dbAt)}` : 'aktiv') : DB_TEXT[st.db];
@@ -46,15 +44,15 @@ export function safeDataHtml(st: SaveStatus, urs: readonly UrBackup[], rolls: re
           <div>Gesichert am<b>${formatDate(b.at)}</b></div>
           <div>Spielversion<b>${esc(urVersionText(b))}</b></div>
           <div>Charaktere<b>${esc(urCharacters(b))}</b></div>
-          <div>Prüfsumme<b title="${esc(b.sum)}">${esc(b.sum.slice(0, 12))} …</b></div>
+          <div>Prüfsumme<b${tip(b.sum, 'Prüfsumme')}>${esc(b.sum.slice(0, 12))} …</b></div>
         </div>
-        <div class="row"><button class="secondary" ${FIT} data-a="urback" data-id="${i}">Notfall-Backup wiederherstellen</button><button class="secondary" ${FIT} data-a="urexport" data-id="${i}">Notfall-Backup exportieren</button></div>`).join('')
+        <div class="nt-rowx">${btn('Notfall-Backup wiederherstellen', 'urback', { id: String(i), tone: 'red' })}${btn('Notfall-Backup exportieren', 'urexport', { id: String(i) })}</div>`).join('')
       + (st.urDb ? '' : '<p class="note">Diese Sicherung liegt zurzeit nur im Browser-Speicher. Exportiere sie, dann bist du auf der sicheren Seite.</p>')
       + (st.urDb && st.urLocal === 'voll' ? '<p class="note">Im Browser-Speicher war kein Platz für eine zweite Kopie – die Sicherung liegt vollständig in der Datenbank.</p>' : '')
     : `<p class="note">${loaded ? 'Beim ersten Start dieser Version gab es noch keinen Spielstand, der gesichert werden musste.' : 'Sicherungen werden gelesen …'}</p>`;
   const list = rolls.length
     ? `<ul class="binds">${rolls.map((r) => `<li><span>Platz ${r.slot}: ${esc(r.name)}, Stufe ${fmtInt(r.level)}<br><small class="soft">${formatDate(r.at)} · ${esc(REASON[r.reason] ?? '')} · ${formatPlayTime(r.playTime)}</small></span>
-        <button class="mini" data-a="rollback" data-id="${esc(r.id)}">Zurückholen</button></li>`).join('')}</ul>`
+        ${btn('Zurückholen', 'rollback', { id: r.id, size: 'sm' })}</li>`).join('')}</ul>`
     : `<p class="note">${!loaded ? 'Sicherungen werden gelesen …' : st.db === null ? 'Noch keine – die erste entsteht, sobald du eine Weile gespielt hast.' : 'Ohne Datenbank legt dieser Browser keine weiteren Sicherungen an.'}</p>`;
   return `<div class="safe-data">
       <div class="set-group"><h3>Speicherorte</h3><div class="facts">
@@ -62,11 +60,11 @@ export function safeDataHtml(st: SaveStatus, urs: readonly UrBackup[], rolls: re
         <div>Datenbank<b>${esc(db)}</b></div>
       </div>${warn}
       <p class="note">Dein Fortschritt wird ständig an beiden Orten gesichert. Beim Start gilt der neuere unversehrte Stand.</p></div>
-      <div class="set-group"><h3>Notfall-Backup</h3>
+      <div class="set-group v-ur">${seal('anchor', { size: 'lg' })}<h3>Notfall-Backup</h3>
         <p class="note">Dein kompletter Spielstand, wie er vor dem ersten Start dieser Version war. Er wird nie verändert oder gelöscht.</p>${ur}</div>
       <div class="set-group"><h3>Letzte Sicherungen</h3>${list}</div>
       <div class="set-group"><h3>Datei</h3>
-        <div class="row"><button class="secondary" ${FIT} data-a="dexport">Spielstand exportieren (.json)</button><button class="secondary" ${FIT} data-a="dimport">Spielstand importieren</button></div></div>
+        <div class="nt-rowx">${btn('Spielstand exportieren (.json)', 'dexport', { icon: 'letter' })}${btn('Spielstand importieren', 'dimport')}</div></div>
     </div>`;
 }
 

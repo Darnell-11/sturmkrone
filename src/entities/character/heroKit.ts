@@ -6,6 +6,13 @@
 //  • Haut unter der Kleidung wird nicht gezeichnet: je Kleidungs-Kombination ein verdichtetes Körpernetz (nur sichtbare Punkte), geteilt von allen
 //    Figuren mit derselben Kombination (die Morph-Textur bleibt so klein und entsteht je Kombination nur einmal).
 import { surfaceDetail, type DetailKind } from './heroSurfaceDetail';
+import { HERO_CLOTH_TINT } from '../../data/heroClothTint';
+import { keepBackHull } from '../../gear600/backLay';
+import { FigureCloth, weighGrid } from '../../gear600/clothFigure';
+import type { ClothGridData } from '../../gear600/clothSolve';
+import { LIFT_UNIT, liftDir, liftOf, type CapeLift } from '../../gear600/capeLift';
+import { patchWear, type WearPatch, type WearVest } from '../../gear600/wearPatch';
+import { clothTintOf, type ClothTintUniforms } from '../../render/clothTintGlsl';
 import {
   AnimationClip, Bone, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, ImageBitmapLoader, Matrix4, NoColorSpace, Object3D, Quaternion,
   RepeatWrapping, SRGBColorSpace, Skeleton, SkinnedMesh, Texture, TextureLoader, Vector3,
@@ -18,12 +25,14 @@ import { beardHexOf, hasFaceCanvas, HERO_SKIN_REF, paintOf } from '../../data/he
 import { preload } from '../../core/preload';
 import { smoothstep } from '../../core/mathUtil';
 import { markShared } from '../../render/dispose';
-import { extendToon, toon, type Surface } from '../../render/toon';
+import { extendToon, LAYERED, ONE_SIDED, toon, type Surface } from '../../render/toon';
 import { capImage, capSceneTextures, closeAfterUpload, figureTex, loadFigureBitmap } from '../../render/figureTex';
 import { applyFaceFields, heroAnisotropy, HeroFace, loadFaceTex, type FaceExtra } from './heroFace';
 import { boneCorrections, retargetClip, slotTurn, type RetargetCtx } from './vroid';
 
 const BASE = `${import.meta.env.BASE_URL}assets/characters/hero495/`;
+/** 6.0: eigene Karten neben den geschützten Urdateien */
+const BASE600 = `${import.meta.env.BASE_URL}assets/gear600/wear/`;
 const v1 = new Vector3();
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -170,13 +179,17 @@ export function heroBaseFor(look: CharacterLook): HeroBase { return heroBases()[
 // Laden (nach dem Hauptmenü)
 
 /** Ein Netz aus einer Hero-Datei: geteilte Geometrie, Bindung, Gelenke (Namen) und ob seine Gewichte schon auf die Körper-Reihenfolge zeigen */
-interface HeroPart { geo: BufferGeometry; joints: string[]; ibm: Matrix4[]; bind: Matrix4; canonical: boolean; name: string }
+interface HeroPart { geo: BufferGeometry; joints: string[]; ibm: Matrix4[]; bind: Matrix4; canonical: boolean; name: string;
+  /** 6.0: Stoffgitter (Rock, Umhang); die Gewichte zeigen dann auf Knoten hinter der Knochenliste */
+  grid?: ClothGridData }
 /**
  * cover = Körperpunkte unter dem Teil (Haut dort aus, samt Futter-Punkten); lining = Futter unter Rissen der Hosen, je Punkt fünf Zahlen
  * (Hautpunkt, nächster Stoffpunkt, Anhebung x/y/z in 1/10 mm; aus tools/blender/hero495/fix495.py); liningGeo = daraus gebautes Netz (geteilt).
  */
 interface HeroPiece {
   parts: HeroPart[]; cover: Uint32Array | null; lining: Int32Array | null; liningGeo?: BufferGeometry | null;
+  /** 6.0: Leibchen unter offenen Hemden (gear600/wearPatch.ts), vestGeo = daraus gebautes Netz (geteilt) */
+  vest?: WearVest | null; vestGeo?: BufferGeometry | null;
   /** Block C1 (Umhänge): Anhebung je Oberteil – tops = Kennungen, pts = je Punkt `6 + tops.length` Zahlen (siehe `capeOver`) */
   over?: CapeOver | null;
   /** Schaftstiefel: die Hose steckt im Schaft (`tuckedLegs`) */
@@ -624,17 +637,21 @@ function loadBody(sex: Gender): Promise<HeroBody> {
   return p;
 }
 
+/** 6.0: Stücke mit bereinigtem Kartensatz (lose Farbfetzen der gebackenen Karten entfernt, `tools/gear600/clean_coat.mjs`) – die Urdateien in `wear/` bleiben unverändert */
+const WEAR_MAPS_600: Readonly<Record<string, readonly string[]>> = { top_robe: ['col', 'nrm', 'orm'], top_gehrock: ['col', 'nrm', 'orm'], top_waffenrock: ['col', 'nrm', 'orm'], top_marine: ['col', 'nrm', 'orm'], feet_stulpen: ['col', 'orm'], legs_beinschienen: ['col', 'orm'], legs_leder: ['col', 'orm'], cape_schal: ['col', 'orm'], cape_kapitaen: ['col', 'nrm', 'orm'], top_leinenhemd: ['col'] };
+const wearMapUrl = (stem: string, k: string) => (WEAR_MAPS_600[stem]?.includes(k) ? `${BASE600}${stem}_${k}.webp` : `${BASE}wear/${stem}_${k}.webp`);
+
 function loadMaps(stem: string): Promise<HeroMaps | null> {
   let p = maps.get(stem);
   if (!p) {
     // 4.9.8c-1: Hoch/Mobil laden als verkleinertes ImageBitmap (1024²), Ultra unverändert über den TextureLoader (Bildelement, 2048²)
-    const one = (k: string, srgb: boolean) => (figureTex.maxSide ? loadFigureBitmap(`${BASE}wear/${stem}_${k}.webp`, srgb).then((bmp) => {
+    const one = (k: string, srgb: boolean) => (figureTex.maxSide ? loadFigureBitmap(wearMapUrl(stem, k), srgb).then((bmp) => {
       const t = new Texture(bmp as unknown as HTMLImageElement);
       t.premultiplyAlpha = false;
       t.needsUpdate = true;
       closeAfterUpload(t);
       return t;
-    }) : texLoader.loadAsync(`${BASE}wear/${stem}_${k}.webp`)).then((t) => {
+    }) : texLoader.loadAsync(wearMapUrl(stem, k))).then((t) => {
       t.flipY = false;
       t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
       t.wrapS = t.wrapT = RepeatWrapping;
@@ -737,26 +754,34 @@ function loadPiece(sex: Gender, file: string, item: HeroItem): Promise<HeroPiece
   if (!p) {
     const info = item.slot === 'hair' || item.slot === 'beard' ? Promise.resolve(null)
       : fetch(`${BASE}wear/${key}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) as Promise<{ cover?: number[]; lining?: number[][]; tuck?: boolean; over?: { tops: string[]; pts: number[][] } } | null>;
-    p = Promise.all([loadBody(sex), preload.loadGltf(`${BASE}wear/${key}.glb`), info, item.slot === 'beard' ? loadBeardTex() : loadMaps(item.tex)])
-      .then(([body, g, j]) => {
+    // 6.0: Flicken für Löcher in der äußeren Stofflage (gear600/wearPatch.ts)
+    const mend = /^(top|legs|feet|hands|cape|hat)_/.test(file) ? fetch(`${BASE600}${key}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) as Promise<WearPatch | null> : Promise.resolve(null);
+    p = Promise.all([loadBody(sex), preload.loadGltf(`${BASE}wear/${key}.glb`), info, item.slot === 'beard' ? loadBeardTex() : loadMaps(item.tex), mend])
+      .then(([body, g, j, , fix]) => {
         const parts = partsOf(g.scene);
+        const grids = parts.map((part) => fix?.parts.find((q) => q?.n === part.geo.attributes.position.count)?.grid);
+        if (fix) for (const part of parts) patchWear(part.geo, fix);
         // 4.9.5b Abschluss-Lauf: linker Arm wie die Haut (Gewichte vom rechten gespiegelt, Bind-Lage der gespiegelten Gelenke)
         const ref = { joints: body.joints, ibm: body.ibmFile };
         for (const part of parts) { mirrorArmWeights(part); armBulk(part, sex, ref); shiftArmIbm(part.joints, part.ibm, sex, ref); }
         // 4.9.5b 3B: Teile mit Finger-Gewichten (Handschuhe, Bandagen) beugen ihre Finger wie die Haut
         for (const part of parts) if (addFingerJoints(part.joints, part.ibm)) splitFingers(part.geo, part.joints, part.ibm, part.bind);
         for (const part of parts) canonize(part, body);
+        // 6.0: lange Kleider hängen an einem Stoffgitter (nach `canonize`: die Knoten zählen hinter der endgültigen Knochenliste)
+        if (fix) parts.forEach((part, k) => { const grid = grids[k]; if (grid) { weighGrid(part.geo, grid, part.canonical ? body.joints : part.joints); part.grid = grid; } });
         // 4.9.5b: Gesichtsfelder auch für Haar, Bart, Hut, Brille und Kleidung (gleiche Felder wie der Körper: alles folgt den Zügen)
         const bodyBindInv = body.parts[0] ? body.parts[0].bind.clone().invert() : null;
         for (const part of parts) applyFaceFields(part.geo, sex, bodyBindInv ? bodyBindInv.clone().multiply(part.bind) : null);
         // 4.9.5b Piloten: Frisuren behalten nur ihre HAIR_MORPHS stärksten Formschlüssel (Speicher: 20 dichte Ziele kosteten 18 – 20 MB je Frisur)
-        if (item.slot === 'hair') for (const part of parts) { trimHairMorphs(part.geo); freeAfterUpload(part.geo); }
+        if (item.slot === 'hair') for (const part of parts) { trimHairMorphs(part.geo); keepBackHull(part.geo, part.bind); freeAfterUpload(part.geo); }
         const lining = j?.lining?.length ? Int32Array.from(j.lining.flat()) : null;
+        // 6.0: Futterpunkte neben den Schärpen-Zipfeln tragen den Hosenstoff statt der roten Schärpe (tools/gear600/lining.mjs)
+        if (lining && fix?.lining) for (let k = 0; k < fix.lining.length; k += 2) if (fix.lining[k] * 5 < lining.length) lining[fix.lining[k] * 5 + 1] = fix.lining[k + 1];
         // Futter-Punkte zählen zur Abdeckung: die Haut darunter fällt weg, das Futter tritt an ihre Stelle
-        const cov = [...(j?.cover ?? [])];
+        const bare = fix?.vest ? new Set(fix.vest.bare) : null, cov = (j?.cover ?? []).filter((i) => !bare?.has(i));
         if (lining) for (let i = 0; i < lining.length; i += 5) cov.push(lining[i]);
-        const over = j?.over?.tops?.length && j.over.pts?.length ? { tops: j.over.tops, stride: 6 + j.over.tops.length, pts: Int32Array.from(j.over.pts.flat()) } : null;
-        return { parts, cover: cov.length ? Uint32Array.from(cov) : null, lining, tuck: !!j?.tuck, over } as HeroPiece;
+        const over = j?.over?.tops?.length && j.over.pts?.length ? { tops: j.over.tops, stride: 6 + j.over.tops.length, pts: Int32Array.from(j.over.pts.flat()), add: fix?.over ?? null } : null;
+        return { parts, cover: cov.length ? Uint32Array.from(cov) : null, lining, tuck: !!j?.tuck, over, vest: fix?.vest ?? null } as HeroPiece;
       })
       .catch((e) => { console.warn(`Hero-Teil ${key} nicht geladen`, e); return null; })
       .then((pc) => { pieceDone.set(key, pc); return pc; });
@@ -806,7 +831,17 @@ const HERO_PBR: Partial<Record<Surface, { r: number; m: number }>> = {
  * Detail-Texturen (Haut-Poren, Leinwandbindung) über `forgeTex` – nur Uniforms, kein neues Programm.
  */
 const HERO_ENV: Partial<Record<Surface, number>> = { skin: 0.4, cloth: 0.25, leather: 0.5 };
-const HERO_DETAIL: Partial<Record<Surface, DetailKind>> = { skin: 'skin', cloth: 'cloth' };
+const HERO_DETAIL: Partial<Record<Surface, DetailKind>> = { skin: 'skin', cloth: 'cloth', leather: 'leather', steel: 'steel' };
+/** 6.0 Schicht 1: schweres Wolltuch und Filz (Röcke, Kapitänsmantel, Dreispitz) tragen Köper statt Leinwandbindung */
+/** 6.0 – Lagen-Ordnung im Bild (m, nur Tiefe): Hose hinter Rock und Schaft, Futter und Beinhaut noch so viel hinter der Hose; `lowShoe` = Höhe, ab der es über niedrigen Schuhen gilt (Schuhe reichen bis 0,12, die Robe bis 0,23); `shaft` = Anteil, den der Stiefelschaft unter langen Röcken zurücktritt */
+const PUSH = { legs: 0.015, lining: 0.011, skin: 0.015, lowShoe: 0.2, shaft: 0.7 } as const;
+/** lange Schöße, die dem Schritt nicht ganz folgen: so weit tritt die Hose dahinter zurück (statt durch den Stoff zu stechen) */
+const PUSH_UNDER: Record<string, number> = { robe: 0.075, gehrock: 0.04, waffenrock: 0.03 };
+/** Pluderhose bauscht sich weiter als das Leinenhemd darüber: ohne Rücktritt fraß sie dessen Saum aus */
+const PUSH_PUFF: Record<string, number> = { leinenhemd: 0.045 };
+/** Röcke mit eigenem Futter: rundum geschlossene Hüllen, ihre Rückseiten bleiben weg (`ONE_SIDED`, geprüft mit tools/gear600/stride.mjs) */
+const CLOSED_TOPS = new Set(['gehrock', 'waffenrock']);
+const TWILL_ITEMS = new Set(['top_gehrock', 'top_marine', 'top_waffenrock', 'cape_kapitaen', 'hat_dreispitz', 'hat_kapitaen']);
 /**
  * 4.9.5b: Realismus statt Anime-Fighter (Black-Flag-Ziel): weiches Lambert ohne Cel-Stufen, kein Zusatzglanz auf Haut und Leder (`real`),
  * Kantenlicht nur noch ein Hauch (vorher 0,5: brannte Stirn, Schultern und helle Stoffe weiß aus).
@@ -846,7 +881,7 @@ export function beardTone(hairC: Color): Color {
 
 const BAKED_HAIR = { normalScale: 0.62, relief: 0.2, cavity: 0.12, envK: 0.4, gloss: 0.55, r: 1.25 } as const;
 
-function heroMat(color: Color, m: HeroMaps | { col: Texture | null; nrm: Texture | null; orm: Texture | null }, surface: Surface, face: HeroFace | null = null, hairC?: [number, number, number], baked = false, pbr = false): Material {
+function heroMat(color: Color, m: HeroMaps | { col: Texture | null; nrm: Texture | null; orm: Texture | null }, surface: Surface, face: HeroFace | null = null, hairC?: [number, number, number], baked = false, pbr = false, tex = '', tint: ClothTintUniforms | null = null, push: [number, number] | null = null): Material {
   const p = HERO_PBR[surface] ?? { r: 1, m: 0 };
   const b = baked ? BAKED_HAIR : null;
   return toon({
@@ -855,10 +890,13 @@ function heroMat(color: Color, m: HeroMaps | { col: Texture | null; nrm: Texture
     ...(pbr ? { heroPbr: true, aoMap: m.orm } : {}),
     roughness: b ? b.r : p.r, metalness: p.m, rim: HERO_RIM, real: HERO_REAL, ...(hairC ? { hairC } : {}),
     ...(HERO_ENV[surface] !== undefined ? { envK: HERO_ENV[surface] } : {}),
-    ...(HERO_DETAIL[surface] ? surfaceDetail(HERO_DETAIL[surface]!) : {}),
+    ...(HERO_DETAIL[surface] ? surfaceDetail(TWILL_ITEMS.has(tex) ? 'twill' : HERO_DETAIL[surface]!) : {}),
     ...(b ? { normalScale: b.normalScale, relief: b.relief, cavity: b.cavity, envK: b.envK, gloss: b.gloss } : {}),
     // die Haut mit Gesicht gehört einer Figur (eigene Uniforms, gleiches Programm)
     ...(face ? { face: face.u, unique: true } : {}),
+    // 6.0: umgefärbte Kleidung ebenso (sonst sammelte der Vorrat je Farbwahl ein Material an)
+    ...(tint ? { tint, unique: true } : {}),
+    ...(push ? { push } : {}),
   });
 }
 
@@ -1059,7 +1097,7 @@ function culledBody(body: HeroBody, k: string, covers: Uint32Array[], hide: Set<
  * Knochen, 18 relative Morph-Ziele) – mit dem Material der Hose gezeichnet ist es dasselbe Shader-Programm. Dreiecke: alle Haut-Dreiecke, deren
  * drei Ecken im Futter liegen (die Haut darunter fällt über die Abdeckung weg). Rein, ohne Szene; Ergebnis gehört dem Aufrufer.
  */
-export function liningGeometry(skin: BufferGeometry, garment: BufferGeometry, lining: Int32Array): BufferGeometry | null {
+export function liningGeometry(skin: BufferGeometry, garment: BufferGeometry, lining: Int32Array | Float32Array): BufferGeometry | null {
   const sp = skin.attributes.position as BufferAttribute;
   const guv = garment.attributes.uv as BufferAttribute | undefined;
   const idx = skin.index;
@@ -1105,6 +1143,16 @@ export function liningGeometry(skin: BufferGeometry, garment: BufferGeometry, li
   out.setIndex(new BufferAttribute(n > 65535 ? new Uint32Array(tris) : new Uint16Array(tris), 1));
   out.computeBoundingSphere();
   return out;
+}
+
+/** Anhebung des Leibchens über der Haut (0,1 mm) */
+const VEST_LIFT = 15;
+/** 6.0: Ausschnitt der Leibwäsche des Körpers mit dem Stoff des Hemds – sonst sah man durch das offene Leinenhemd in das hohle Innere (gleiches Material, gleiches Programm) */
+export function vestGeometry(tops: BufferGeometry, garment: BufferGeometry, vest: WearVest): BufferGeometry | null {
+  const nor = tops.attributes.normal as BufferAttribute | undefined; if (!nor) return null;
+  const list = new Float32Array(vest.b.length * 5);
+  vest.b.forEach((b, i) => { list[i * 5] = b; list[i * 5 + 1] = vest.g; for (let c = 0; c < 3; c++) list[i * 5 + 2 + c] = b < nor.count ? nor.getComponent(b, c) * VEST_LIFT : 0; });
+  return liningGeometry(tops, garment, list);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -1545,7 +1593,9 @@ export function underOuter(key: string, inner: TuckSrc, outers: TuckSrc[], axis:
  * Haut; je Oberteil steht für jeden betroffenen Punkt, wie weit er entlang einer festen Richtung hinaus muss, damit der Umhang über diesem
  * Oberteil liegt. `pts` je Punkt: x, y, z (Bindungs-Lage, y oben, 1/10 mm), Richtung × 1000, dann die Anhebung je Oberteil (1/10 mm).
  */
-export interface CapeOver { tops: string[]; stride: number; pts: Int32Array }
+export interface CapeOver { tops: string[]; stride: number; pts: Int32Array;
+  /** 6.0: neu gebauter Umhang – die letzten Punkte des Netzes heben sich nach dieser Tabelle (`gear600/capeLift.ts`) */
+  add?: CapeLift | null }
 
 const caped = new Map<string, BufferGeometry | null>();
 /** Suchweite der Zuordnung Netzpunkt → Tabellenpunkt (Draco rundet auf 0,1 mm, `armBulk` rückt Schulterpunkte um wenige Millimeter) */
@@ -1561,7 +1611,8 @@ export function capeOver(key: string, cape: TuckSrc, over: CapeOver, top: string
   let out: BufferGeometry | null = null;
   const ti = over.tops.indexOf(top), S = over.stride, T = over.pts, n = T.length / S;
   const src = cape.geo.attributes.position as BufferAttribute | undefined;
-  if (ti >= 0 && n > 0 && src && src.count > 0) {
+  const own = over.add ? liftOf(over.add, top) : null, from = src && own ? src.count - own.length : src?.count ?? 0;
+  if ((ti >= 0 && n > 0 || own) && src && src.count > 0) {
     // Tabellenpunkte in ein Raster (Zellgröße = Suchweite)
     const cell = CAPE_MATCH, grid = new Map<number, number[]>();
     const ck = (x: number, y: number, z: number) => ((Math.floor(x / cell) + 4096) * 8192 + Math.floor(y / cell) + 4096) * 8192 + Math.floor(z / cell) + 4096;
@@ -1575,7 +1626,16 @@ export function capeOver(key: string, cape: TuckSrc, over: CapeOver, top: string
     const pos = src.clone();
     const inv = cape.bind.clone().invert();
     let moved = 0;
-    for (let i = 0; i < src.count; i++) {
+    if (own && over.add) for (let i = Math.max(0, from), d = [0, 0, 0]; i < src.count; i++) {
+      const lift = own[i - from] * LIFT_UNIT;
+      if (!lift) continue;
+      const x = bp[i * 3], y = bp[i * 3 + 1], z = bp[i * 3 + 2];
+      liftDir(x, y, z, over.add.y * 1e-4, over.add.z * 1e-4, over.add.h * 1e-4, d);
+      _tv.set(x + d[0] * lift, y + d[1] * lift, z + d[2] * lift).applyMatrix4(inv);
+      pos.setXYZ(i, _tv.x, _tv.y, _tv.z);
+      moved++;
+    }
+    if (ti >= 0) for (let i = 0; i < from; i++) {
       const x = bp[i * 3], y = bp[i * 3 + 1], z = bp[i * 3 + 2];
       let best = -1, bd = cell * cell;
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
@@ -1809,6 +1869,8 @@ export class HeroDress {
   meshes: SkinnedMesh[] = [];
   /** Skelette dieser Figur (das gemeinsame zuerst; Teile mit abweichender Ruhelage bekommen ein eigenes) */
   skeletons: Skeleton[] = [];
+  /** 6.0: Stoffgitter der getragenen langen Kleider (`Character.update` rechnet sie nach dem Rig) */
+  cloth: FigureCloth[] = [];
   /** Gewichte der 20 Morph-Ziele – alle Netze der Figur teilen dieses Feld */
   readonly inf: number[] = new Array<number>(HERO_KEYS.length).fill(0);
   /** Netze mit eigenen, gekürzten Formschlüsseln (Frisuren): Gewichte über `morphTargetDictionary` aus `inf` */
@@ -1855,7 +1917,7 @@ export function heroPbrStale(d: HeroDress): boolean { return d.meshes.length > 0
 /** Kennung eines Aussehens für die Hero-Netze (Änderungen außerhalb davon brauchen kein neues Anziehen) */
 export function heroDressKey(look: CharacterLook): string {
   const o = heroOutfit(look);
-  return [genderOf(look), o.top, o.legs, o.feet, o.hands, o.cape, o.hat, o.hair, o.beard, o.acc.join('+'), look.skin, look.hairColor, o.beard ? beardHexOf(look) ?? '' : ''].join('|');
+  return [genderOf(look), o.top, o.legs, o.feet, o.hands, o.cape, o.flatHair ? 'flach' : o.hat, o.hair, o.beard, o.acc.join('+'), look.skin, look.hairColor, o.beard ? beardHexOf(look) ?? '' : '', look.clothA ?? '', look.clothB ?? ''].join('|');
 }
 
 /**
@@ -1885,6 +1947,13 @@ export function dressHero(d: HeroDress, look: CharacterLook, bones: Map<string, 
     if (!part.canonical) {
       sk = new Skeleton(part.joints.map((n) => bones.get(n) ?? new Bone()), part.ibm);
       d.skeletons.push(sk);
+    }
+    if (part.grid) {
+      // Stoffgitter: eigenes Skelett mit den Knoten hinter den Knochen (gleiches Programm, eine Knochen-Textur mehr)
+      const names = part.canonical ? body.joints : part.joints, own = names.map((n) => bones.get(n) ?? new Bone()), inv = part.canonical ? body.ibm : part.ibm, cloth = new FigureCloth(part.grid, names, own, inv, root);
+      sk = new Skeleton([...own, ...cloth.nodes], [...inv, ...cloth.nodes.map(() => new Matrix4())]);
+      d.skeletons.push(sk);
+      d.cloth.push(cloth);
     }
     m.bind(sk, part.bind);
     if ((geo.userData as { cpuFree?: boolean }).cpuFree && geo.boundingSphere) {
@@ -1925,12 +1994,13 @@ export function dressHero(d: HeroDress, look: CharacterLook, bones: Map<string, 
   const cb = culledBody(body, d.cullKey, covers, hide);
   const skin = new Color(look.skin);
   const tint = new Color(Math.min(1.15, skin.r / SKIN_REF.r), Math.min(1.15, skin.g / SKIN_REF.g), Math.min(1.15, skin.b / SKIN_REF.b));
+  const legPush = Math.max(PUSH_UNDER[o.top ?? ''] ?? PUSH.legs, o.legs === 'schaerpe' ? PUSH_PUFF[o.top ?? ''] ?? 0 : 0);
   body.parts.forEach((p, i) => {
     const geo = cb.geo[i];
     if (!geo) return;
     const isSkin = p.role === 'skin';
     // 4.9.5b: die Haut trägt die Gesichts-Ebene dieser Figur (eigenes Material, gleiches Programm)
-    const mat = heroMat(isSkin ? tint : new Color(0xffffff), { col: p.mat.map, nrm: p.mat.normalMap, orm: p.mat.roughnessMap ?? p.mat.metalnessMap }, isSkin ? 'skin' : 'cloth', isSkin ? d.face : null, undefined, false, pbr);
+    const mat = heroMat(isSkin ? tint : new Color(0xffffff), { col: p.mat.map, nrm: p.mat.normalMap, orm: p.mat.roughnessMap ?? p.mat.metalnessMap }, isSkin ? 'skin' : 'cloth', isSkin ? d.face : null, undefined, false, pbr, '', null, isSkin && o.legs ? [-(legPush + PUSH.skin), 0.1] : null);
     if (isSkin) d.ownMats.push(mat);
     add(geo, p, mat);
   });
@@ -1946,7 +2016,7 @@ export function dressHero(d: HeroDress, look: CharacterLook, bones: Map<string, 
   const topEntry = loaded.find((x) => x.f.slot === 'top'), handsEntry = loaded.find((x) => x.f.slot === 'hands'), legsEntry = loaded.find((x) => x.f.slot === 'legs');
   for (const { f, pc } of loaded) {
     if (!pc) continue;
-    let mat: Material | null = null;
+    let mat: Material | null = null, linMat: Material | null = null;
     if (f.slot === 'beard') {
       // 4.9.5b: gleiche Helligkeit wie das Haupthaar (Bart-Shader ≈ ×0,76) – dunkle Bärte waren schwarze Flächen ohne Strähnen
       // Block C2: natürliches Dunkelbraun statt Schwarz – etwas heller und mit warmem Boden (schwarzes Haar wird Tiefbraun-Schwarz)
@@ -1957,7 +2027,16 @@ export function dressHero(d: HeroDress, look: CharacterLook, bones: Map<string, 
       // Haar: graue Farbkarte × Haarfarbe (×2,2 wie in den Prüfbildern, farbtreu begrenzt)
       const isHair = f.slot === 'hair';
       const c = isHair ? boostHue(hairC, 2.2, 0.018) : new Color(0xffffff);
-      mat = heroMat(c, m, SURF[f.item.surface], null, isHair ? headC : undefined, isHair && !!f.item.baked, pbr);
+      const tint = isHair ? null : clothTintOf(HERO_CLOTH_TINT[f.item.tex], f.slot === 'legs' ? look.clothLegs ?? look.clothA : look.clothA, look.clothB);
+      // 6.0: die Hose verliert die Tiefenprüfung gegen Rockschoß und Stiefelschaft (über niedrigen Schuhen erst ab Kniehöhe: dort liegt der
+      // Saum über den Riemen); ihr Futter liegt noch eine Spur tiefer
+      const push: [number, number] | null = f.slot === 'legs' ? [legPush, bootPc?.tuck ? -1 : PUSH.lowShoe] : f.slot === 'feet' && PUSH_UNDER[o.top ?? ''] ? [PUSH_UNDER[o.top ?? ''] * PUSH.shaft, PUSH.lowShoe] : f.slot === 'top' && CLOSED_TOPS.has(o.top ?? '') ? ONE_SIDED : f.slot === 'cape' ? LAYERED : null;
+      mat = heroMat(c, m, SURF[f.item.surface], null, isHair ? headC : undefined, isHair && !!f.item.baked, pbr, f.item.tex, tint, push);
+      if (tint) d.ownMats.push(mat);
+      if (push && f.slot === 'legs' && pc.lining) {
+        linMat = heroMat(c, m, SURF[f.item.surface], null, undefined, false, pbr, f.item.tex, tint, [legPush + PUSH.lining, -1]);
+        if (tint) d.ownMats.push(linMat);
+      }
     }
     if (!mat) continue;
     // Hose im Schaft eines Schaftstiefels: gekapptes, in die Öffnung gelegtes Netz je Kombination (geteilt)
@@ -1988,9 +2067,17 @@ export function dressHero(d: HeroDress, look: CharacterLook, bones: Map<string, 
         pc.liningGeo = liningGeometry(skinPart.geo, pc.parts[0].geo, pc.lining);
         if (pc.liningGeo) markShared(pc.liningGeo);
       }
-      if (pc.liningGeo) { add(pc.liningGeo, skinPart, mat, false); d.meshes[d.meshes.length - 1].userData.heroSlot = 'lining'; }
+      if (pc.liningGeo) { add(pc.liningGeo, skinPart, linMat ?? mat, false); d.meshes[d.meshes.length - 1].userData.heroSlot = 'lining'; }
+    }
+    const topsPart = pc.vest && f.slot === 'top' ? body.parts.find((p) => p.role === 'tops') : undefined;
+    if (pc.vest && topsPart && pc.parts[0]) {
+      if (pc.vestGeo === undefined) { pc.vestGeo = vestGeometry(topsPart.geo, pc.parts[0].geo, pc.vest); if (pc.vestGeo) markShared(pc.vestGeo); }
+      if (pc.vestGeo) { add(pc.vestGeo, topsPart, mat, false); d.meshes[d.meshes.length - 1].userData.heroSlot = 'lining'; }
     }
   }
+  // 6.0: der Umhang hängt über dem Rock des Oberteils (Rock zuerst rechnen)
+  const skirt = d.cloth.find((c) => c.skirt), cloak = d.cloth.find((c) => !c.skirt);
+  if (skirt && cloak) { cloak.over(skirt); d.cloth = [skirt, cloak]; }
   setHeroShape(d, look);
   trimDerived();
   return true;
@@ -2037,6 +2124,8 @@ export function undressHero(d: HeroDress, trim = true) {
   d.ownMats = [];
   for (const s of d.skeletons) s.dispose();
   d.skeletons = [];
+  for (const c of d.cloth) c.dispose();
+  d.cloth = [];
   if (d.cullKey) releaseCulled(d.cullKey);
   d.cullKey = '';
   d.outfit = null;

@@ -4,35 +4,13 @@
 // auf den Tresen. Er wird nur gezeichnet und bewegt, solange Ankerglück lebt (Inselleben nicht pausiert, Figuren-Sichtweite).
 
 import type { Vector3 } from 'three';
-import { defaultLook, type CharacterLook } from '../data/characterParts';
+import { harborMasterLook } from '../life/castLook';
 import type { CharacterAssets } from '../entities/character/assets';
 import { Character } from '../entities/character/character';
 import { HARBOR_MASTER, harborMasterPose, harborMasterStep, type HarborMasterMood } from '../fleet/harborMasterSpot';
 import { NPC_LIFE } from '../data/characterRig';
 
-/** Aussehen: Rock (lang), Dreispitz, grauer Vollbart – aus denselben Teilen wie die Bewohner der Stadt */
-export function harborMasterLook(): CharacterLook {
-  const l = defaultLook('pirat');
-  l.gender = 'male';
-  l.body = 'kraeftig';
-  l.height = 1.0;
-  l.skin = '#DDA77F';
-  l.hair = 'm_rogue_crop' as CharacterLook['hair'];
-  l.hairColor = '#8C8A88';
-  l.beard = 'vollbart';
-  l.outfit = 'weste';
-  l.outfitColor = '#D8C8A8';
-  l.accentColor = '#8A6A3A';
-  l.pantsColor = '#2A2420';
-  l.coat = 'lang';
-  l.coatColor = '#1F3A5A';
-  l.hat = 'dreispitz';
-  l.hatColor = '#1E1A20';
-  l.shoes = 'stiefel';
-  l.shoesColor = '#2A1C12';
-  l.scar = false; l.eyepatch = false; l.earring = true; l.scarf = false;
-  return l;
-}
+export { harborMasterLook } from '../life/castLook';
 
 const WRITE = 'Working_B', LOOK = 'Idle_A', POINT = 'Interact';
 

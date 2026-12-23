@@ -1,0 +1,143 @@
+/* Startbildschirm 6.0: Überblendung der Kinoszenen (ui/titleGhost.ts), Szenen-Wechsler (ui/titleScenes.ts), Fortsetzen-Vorschau. */
+
+/*
+ * Eingefrorenes letztes Bild der alten Szene: über der Welt, unter den Menüs. `!important`, weil `#ui > *` sonst alle Zeigerereignisse einschaltet
+ * (die Ebene schluckte dann Tipp und Klick). Deckkraft und Zoom setzt eine Animation des Browsers.
+ */
+.title-ghost { position: fixed; inset: 0; z-index: var(--z-fade); width: 100%; height: 100%; transform-origin: 62% 52%; pointer-events: none !important; will-change: opacity, transform; }
+.title-ghost[hidden] { display: none; }
+
+/* Das Logo misst sich an seiner Breite `--lw`, nie an der Unterzeile darunter (sonst bekommt es auf flachen Bildschirmen eine zu hohe Zeile) */
+.aaa-brand { grid-template-columns: minmax(0, 1fr); }
+
+/*
+ * Leuchtende Nachtsee: der neutrale dunkle Verlauf des Menüs machte aus dem hellen Meeresleuchten ein stumpfes Grau. Diese zweite Ebene liegt nur in
+ * dieser Szene darüber und tönt es tiefblau: helles Leuchten wird dunkler und farbig, Schwarz bleibt fast schwarz. Nur Deckkraft, kein Neuzeichnen.
+ */
+.aaa-main-shade::after { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity 1.8s ease; pointer-events: none;
+  background: linear-gradient(90deg, rgba(0, 40, 74, 0.34) 0%, rgba(0, 44, 80, 0.26) 30%, rgba(0, 44, 80, 0) 62%), linear-gradient(0deg, rgba(0, 40, 76, 0.3) 0%, rgba(0, 40, 76, 0) 34%); }
+.aaa-main[data-scene='leuchtnacht'] .aaa-main-shade::after { opacity: 1; }
+
+/* ---------- Fortsetzen-Vorschau: Bildnis, Name, Schiff, Ort, Spielzeit ---------- */
+
+.aaa-nav-item.first.ttl-save { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 1.15rem; padding-block: 0.35rem 1.05rem; }
+.ttl-save .ttl-face { --m: 5.6rem; }
+.ttl-save .ttl-id { display: grid; gap: 0.42rem; justify-items: start; min-width: 0; }
+.ttl-save .ttl-log { display: flex; flex-wrap: wrap; gap: 0.3rem 1.05rem; margin-top: 0.12rem; font: 500 0.86rem/1.2 var(--aaa-font-text); letter-spacing: 0.01em; color: var(--aaa-ink); }
+.ttl-save .ttl-log > span { display: inline-flex; align-items: center; gap: 0.42em; white-space: nowrap; }
+.ttl-save .ttl-log .nt-g { width: 1.05em; height: 1.05em; flex: none; color: var(--aaa-gold); }
+.aaa-nav-item.ttl-save::before { top: 1.95rem; }
+
+/* ---------- Szenen-Wechsler unten rechts ---------- */
+
+.aaa-foot-r { display: grid; gap: 0.7rem; justify-items: end; margin-left: auto; }
+.ttl-scenes { display: grid; grid-template-columns: auto minmax(0, 15.5rem) auto auto; align-items: center; column-gap: 0.35rem; padding: 0.5rem 0.55rem 0.55rem 0.7rem;
+  background: linear-gradient(180deg, rgba(13, 11, 9, 0.62), rgba(9, 8, 6, 0.74)); border: 1px solid var(--aaa-line-soft); box-shadow: 0 0.6rem 1.8rem rgba(0, 0, 0, 0.42); }
+.ts-btn { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; margin: 0; padding: 0; border: 1px solid transparent; background: none; color: var(--aaa-gold); cursor: pointer; transition: color var(--aaa-t), border-color var(--aaa-t), background-color var(--aaa-t); }
+.ts-btn svg { width: 1.35rem; height: 1.35rem; }
+@media (hover: hover) { .ts-btn:hover { color: var(--aaa-gold-hi); border-color: var(--aaa-line); background: rgba(194, 155, 87, 0.1); } }
+.ts-btn:focus-visible { outline: none; color: var(--aaa-gold-hi); border-color: var(--aaa-gold); box-shadow: var(--aaa-focus); }
+.ts-auto { margin-left: 0.25rem; }
+.ts-auto[aria-pressed='true'] { color: var(--aaa-gold-hi); border-color: var(--aaa-line); }
+.ts-name { display: grid; gap: 0.28rem; margin: 0; min-width: 0; text-align: center; }
+.ts-name small { font: 600 0.82rem/1 var(--aaa-font-ui); letter-spacing: 0.1em; color: var(--aaa-gold); }
+.ts-name b { overflow-wrap: break-word; text-wrap: balance; font: 400 1.02rem/1.15 var(--aaa-font-title); letter-spacing: 0.05em; color: var(--aaa-ink); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8); }
+.ts-marks { grid-column: 1 / -1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.4rem; margin-top: 0.3rem; padding: 0 0.3rem; }
+.ts-mark { position: relative; display: block; height: 1rem; cursor: pointer; }
+.ts-mark::before, .ts-mark > i { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - 1px); height: 2px; background: rgba(214, 196, 158, 0.3); transition: background-color var(--aaa-t); }
+.ts-mark > i { background: linear-gradient(90deg, var(--aaa-gold), var(--aaa-gold-hi)); transform: scaleX(0); transform-origin: left center; }
+.ts-mark.wait::before { background: rgba(214, 196, 158, 0.12); }
+.ts-mark.due::before { background: var(--aaa-gold); animation: ts-due 0.9s ease-in-out infinite alternate; }
+@media (hover: hover) { .ts-mark:hover::before { background: rgba(232, 214, 176, 0.62); } }
+@keyframes ts-due { from { opacity: 0.35; } to { opacity: 1; } }
+
+/* Lesbarkeit des Hauptmenüs: keine Schrift unter 0,82 rem */
+.aaa-main .aaa-nav-item small { font-size: 0.82rem; letter-spacing: 0.13em; }
+.aaa-main :is(.aaa-link, .aaa-ver, .online-badge) { font-size: 0.82rem; letter-spacing: 0.13em; }
+.aaa-main .aaa-ver { color: var(--aaa-ink-2); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); }
+
+/*
+ * Handy hochkant: oben das Logo, darunter bleibt ein freies Fenster für die Szene (die Regie setzt das Schiff genau dorthin, `layoutShift`),
+ * unten die Navigation – Fortsetzen über die ganze Breite, die übrigen vier Einträge in zwei Spalten –, der Wechsler in Daumengröße.
+ */
+@media (max-width: 720px) {
+  .aaa-nav { align-self: end; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 0.9rem; padding: 0.3rem 0 0.2rem 1.1rem; }
+  .aaa-nav > :is(.first, .aaa-nav-sep, .aaa-nav-minor) { grid-column: 1 / -1; }
+  .aaa-nav-item { font-size: min(1.06rem, 4.4vw); letter-spacing: 0.04em; padding: 0.42rem 0; white-space: nowrap; }
+  .aaa-nav-item:not(.first) { min-height: 2.5rem; align-content: center; }
+  .aaa-nav-item::before { left: calc(-1.1rem - 3.5px); }
+  .aaa-nav-item:is(:nth-child(3), :nth-child(5))::before { display: none; }
+  .aaa-nav-item::after { left: 0; }
+  .aaa-main .aaa-nav-item:not(.first) small { display: none; }
+  .aaa-nav-item.first.ttl-save { column-gap: 0.85rem; padding-block: 0.2rem 0.5rem; }
+  .ttl-save .ttl-face { --m: 4.2rem; }
+  .ttl-save .ttl-id { gap: 0.32rem; }
+  .ttl-save .ttl-log { gap: 0.2rem 0.75rem; }
+  .aaa-nav-sep { margin: 0.2rem 0; }
+  .aaa-nav-minor { margin-top: 0; }
+  .aaa-foot { gap: 0.6rem; margin-top: 0.7rem; }
+  .aaa-foot-l { width: 100%; gap: 0.35rem; }
+  .aaa-foot .aaa-row { gap: 0.1rem 0.9rem; }
+  .aaa-main .aaa-link { letter-spacing: 0.06em; }
+  .aaa-foot-r { width: 100%; justify-items: stretch; gap: 0.45rem; }
+  .aaa-foot { position: relative; }
+  .aaa-foot-r .aaa-ver { position: absolute; top: 0.45rem; right: 0; letter-spacing: 0.04em; }
+  .ttl-scenes { grid-template-columns: auto minmax(0, 1fr) auto auto; padding: 0.3rem 0.4rem 0.35rem; }
+  /* immer zwei Zeilen hoch: lange Namen heben sonst beim Szenenwechsel das ganze Menü an */
+  .ts-name b { display: grid; align-content: center; min-height: 2.1em; font-size: 0.92rem; line-height: 1.05; letter-spacing: 0.01em; white-space: normal; text-wrap: balance; }
+  .ts-btn { width: 2.75rem; height: 2.75rem; }
+  .ts-marks { margin-top: 0; }
+  .ts-mark { height: 0.8rem; }
+}
+@media (max-width: 720px) and (orientation: portrait) {
+  .aaa-main { padding-top: max(0.8rem, env(safe-area-inset-top, 0px)); }
+  .aaa-brand { --lw: min(66vw, 31vh, 17rem); justify-self: center; grid-template-columns: minmax(0, 1fr); }
+  .aaa-brand .aaa-tagline { font-size: 0.86rem; letter-spacing: 0.03em; text-indent: 0; color: var(--aaa-gold-hi); text-shadow: 0 0 0.3rem rgba(4, 3, 2, 0.95), 0 1px 0.7rem rgba(4, 3, 2, 0.9); }
+  .aaa-main .ttl-save :is(b, small, span) { text-shadow: 0 0 0.35rem rgba(4, 3, 2, 0.95), 0 1px 0.6rem rgba(4, 3, 2, 0.9); } .aaa-main .ttl-save small { color: var(--aaa-gold-hi); }
+  .aaa-main-shade { background:
+    linear-gradient(0deg, rgba(7, 6, 4, 0.95) 0%, rgba(7, 6, 4, 0.84) 42%, rgba(7, 6, 4, 0.55) 52%, rgba(7, 6, 4, 0) 62%),
+    linear-gradient(180deg, rgba(7, 6, 4, 0.62) 0%, rgba(7, 6, 4, 0.44) 17%, rgba(7, 6, 4, 0) 27%); }
+}
+/* Notebook: mit Bildnis-Zeile und Wechsler enger, damit Navigation und Fußzeile ohne Rollen sitzen */
+@media (min-width: 721px) and (min-height: 561px) and (max-height: 960px) { .aaa-nav-item { padding-block: 0.52rem; } .aaa-nav-item.first.ttl-save { padding-block: 0.2rem 0.8rem; } }
+@media (min-width: 721px) and (min-height: 561px) and (max-height: 800px) { .aaa-nav-item { padding-block: 0.3rem; } .aaa-nav-item.first.ttl-save { padding-block: 0.1rem 0.5rem; } .ttl-save .ttl-face { --m: 4.6rem; } .aaa-nav-sep { margin-block: 0.2rem; } .aaa-nav-minor { margin-top: 0.2rem; }
+  .aaa-main { padding-block: 1.2rem 1rem; }
+  .aaa-brand .aaa-tagline { letter-spacing: 0.1em; text-indent: 0.1em; } .aaa-foot-r { display: flex; align-items: center; gap: 1rem; } .aaa-foot-r .aaa-ver { order: -1; white-space: nowrap; } }
+@media (min-width: 721px) and (min-height: 561px) and (max-height: 680px) { .aaa-main { padding-top: 1rem; } .aaa-main .aaa-nav-item:not(.first) small { display: none; } .aaa-brand { --lw: calc(20vh * 960 / 515); } .aaa-foot { flex-wrap: nowrap; } .aaa-foot-r .aaa-ver span { display: none; } }
+@media (max-width: 720px), (max-height: 560px) { .aaa-ver span { display: none; } }
+/* Handy quer: Navigation in zwei Spalten unter dem Logo, damit alles ohne Rollen sitzt; rechts bleibt die Szene frei */
+@media (max-height: 560px) {
+  .aaa-main { padding: max(0.7rem, env(safe-area-inset-top, 0px)) max(1.2rem, env(safe-area-inset-right, 0px)) max(0.6rem, env(safe-area-inset-bottom, 0px)) max(1.4rem, env(safe-area-inset-left, 0px)); }
+  .aaa-main-shade { background:
+    linear-gradient(90deg, rgba(7, 6, 4, 0.9) 0%, rgba(7, 6, 4, 0.66) 28%, rgba(7, 6, 4, 0.2) 48%, rgba(7, 6, 4, 0) 62%),
+    linear-gradient(0deg, rgba(7, 6, 4, 0.7) 0%, rgba(7, 6, 4, 0) 26%); }
+  .aaa-main .aaa-brand { --lw: min(10rem, 38vh); }
+  .aaa-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; width: min(24rem, 52vw); padding: 0.1rem 0 0 1.1rem; }
+  .aaa-nav > :is(.first, .aaa-nav-sep, .aaa-nav-minor) { grid-column: 1 / -1; }
+  .aaa-nav-item { font-size: 1.04rem; letter-spacing: 0.05em; padding: 0.34rem 0; }
+  .aaa-nav-item:not(.first) { min-height: 2.5rem; align-content: center; }
+  .aaa-nav-item::before { left: calc(-1.1rem - 3.5px); }
+  .aaa-nav-item:is(:nth-child(3), :nth-child(5))::before { display: none; }
+  .aaa-nav-item::after { left: 0; }
+  .aaa-main .aaa-nav-item:not(.first) small { display: none; }
+  .aaa-nav-item.first.ttl-save { padding-block: 0.15rem 0.4rem; }
+  .ttl-save .ttl-face { --m: 3.7rem; }
+  .ttl-save .ttl-id { gap: 0.26rem; }
+  .ttl-save .ttl-log { gap: 0.2rem 0.8rem; }
+  .aaa-nav-sep { margin: 0.1rem 0; }
+  .aaa-nav-minor { margin-top: 0; }
+  .aaa-main .aaa-link { padding: 0.2rem 0; letter-spacing: 0.06em; }
+  .aaa-foot { gap: 0.6rem; flex-wrap: nowrap; }
+  .aaa-foot-l { gap: 0.2rem; }
+  .aaa-foot .aaa-row { flex-wrap: nowrap; gap: 0 0.85rem; white-space: nowrap; }
+  .aaa-foot-r { display: flex; align-items: center; gap: 0.9rem; }
+  .aaa-foot-r .aaa-ver { order: -1; letter-spacing: 0.04em; white-space: nowrap; }
+  .ttl-scenes { grid-template-columns: auto minmax(0, 13.5rem) auto auto; padding: 0.15rem 0.35rem 0.2rem; }
+  .ts-name { gap: 0.15rem; }
+  .ts-name b { font-size: 0.92rem; line-height: 1.05; letter-spacing: 0.01em; white-space: normal; text-wrap: balance; }
+  .ts-marks { margin-top: 0; }
+  .ts-mark { height: 0.6rem; }
+}
+/* kleines Handy quer: Version weicht dem Wechsler */
+@media (max-width: 720px) and (max-height: 560px) { .aaa-main .aaa-ver { display: none; } .aaa-main { padding-top: 0.4rem; } .aaa-foot { margin-top: 0; } }
+@media (prefers-reduced-motion: reduce) { .ts-mark.due::before { animation: none; } }

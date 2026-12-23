@@ -926,7 +926,8 @@ describe('4.7A „Prolog überspringen“ und Spielstand-Migration', () => {
     expect(d.player.gold).toBe(12345);
     expect(d.player.fame).toBe(4300);
     expect(d.progress.quests).toEqual([{ id: 'k3', step: 1, count: 0 }]);
-    expect(d.progress.done).toEqual(['k0', 'k1', 'k2']);
+    // 6.0: der alte Stand wird in die drei Akte eingeordnet; alles Erreichte bleibt, dazu kommen nur die übersprungenen neuen Kapitel (ohne Lohn)
+    expect(d.progress.done.filter((id) => !d.progress.story!.skipped.includes(id))).toEqual(['k0', 'k1', 'k2']);
     expect(d.crew.hired).toEqual(['nav', 'koch']);
     expect(d.ship.tier).toBe(3);
     expect(d.world.boat).toEqual({ x: 1200, z: -800, heading: 1 });

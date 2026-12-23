@@ -36,6 +36,13 @@ export const ARENA = {
   seaBack: 1.5, seaSide: 0.9, seaUp: 0.85, lookK: 0.55, seaFov: 50,
   /** an Land: Abstand Figur → Puppen (m); die Kamera ist seit 4.93B-1-Overhaul die echte Spielkamera (frei laufen wie im Spiel) */
   landDist: 5.5,
+  /**
+   * 6.0: eigenes Licht der Vorschau (Uhrzeit, klares Wetter, die Uhr steht) – sonst ginge sie je nach Titelszene bei Nacht oder im Orkan auf.
+   * Am Vormittag steht die Sonne hinter der Kamera: Figur, Puppen und Boden sind hell und lesbar.
+   */
+  hour: 8.4,
+  /** 6.0: Blick beim Öffnen schräg über die Schulter (rad) – die Puppen stehen neben der Figur statt genau hinter ihrem Kopf */
+  view: 0.5,
   /** ohne Klick beginnt nach `idle` s die Vorführung (Abstand der Teile in s) */
   idle: 8, demoGap: 4.2,
   /** Ultimate: Erwachen, dann nach `chain` s das Ultimate */

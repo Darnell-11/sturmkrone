@@ -32,7 +32,7 @@ export interface RaidParticipant {
 }
 
 export interface RaidObjective {
-  id: 'fleet' | 'breach' | 'districts' | 'keep';
+  id: 'fleet' | 'batteries' | 'breach' | 'districts' | 'keep';
   label: string;
   required: number;
   progress: number;
@@ -119,7 +119,8 @@ export interface RaidWaveDef {
 }
 
 /** Straßensperre: Sperre quer zum Weg mit einer Lücke (Engstelle, Deckung für Gegner) */
-export interface RaidBarricadeDef { barricadeId: string; x: number; z: number; yaw: number; w: number }
+/** Straßensperre quer zum Weg; `yaw` zeigt landeinwärts, `wings` = wie weit die Linie links (−) und rechts (+) schon bebaut ist (m ab Wegmitte) */
+export interface RaidBarricadeDef { barricadeId: string; x: number; z: number; yaw: number; w: number; wings?: [number, number] }
 
 /** Dachschütze: Musketier auf dem flachen Dach eines Schützenhauses (y = Standhöhe) */
 export interface RaidPerchDef { perchId: string; x: number; z: number; yaw: number; w: number; d: number; h: number }
@@ -212,7 +213,11 @@ export interface RaidSessionState {
   districts: Record<string, RaidDistrictState>;
   fleetTotal: number;
   fleetDown: number;
-  /** Wachflotte besiegt: die Landungszonen sind frei */
+  /** 6.0: Haupt-Seebatterien (gesamt und eingerissen); fehlt in älteren Zuständen */
+  batteryTotal?: number;
+  batteryDown?: number;
+  batteryIds?: string[];
+  /** Blockade gebrochen und alle Haupt-Seebatterien in Trümmern: die Landungszonen sind frei */
   landingOpen: boolean;
   breached: boolean;
   keepFallen: boolean;

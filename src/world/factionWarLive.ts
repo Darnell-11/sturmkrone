@@ -6,7 +6,10 @@
 // Ereignis-Schiffe des lebendigen Meeres), jenseits von `LIVE_OUT` (2 300 m) werden sie wieder zu Daten. Eine Großschlacht erscheint immer mit beiden
 // Seiten; erst wenn beide Armadas echt fahren, rechnet die Seewelt (die Engine wartet so lange). Wie viele Schiffe je Armada echt fahren, bestimmt die
 // Grafikstufe (`NavalSystem.detail`); die übrigen bleiben Reserve in den Daten und rücken nach, wenn eines sinkt.
-import { BoxGeometry, Color, CylinderGeometry, Group, Mesh, MeshBasicMaterial, TorusGeometry, type BufferGeometry, type Object3D, type Scene } from 'three';
+import { VFX_PAL } from '../vfx/aaaVfxShaders';
+import { palOfHex } from '../vfx/elementVfx';
+import { groundSigns, type GroundSign } from '../vfx/groundSigns';
+import { BoxGeometry, Color, CylinderGeometry, Group, Mesh, MeshBasicMaterial, type BufferGeometry, type Object3D, type Scene } from 'three';
 import { factionShipLook, SHIP_CLASSES } from '../data/ships';
 import { PURPOSE_LABEL, ROLE_LABEL, WAR } from '../data/nations';
 import { flagshipName } from '../data/campaigns';
@@ -17,7 +20,7 @@ import type { EnemyShip, EventShipLink, NavalSystem, SpawnYield } from '../naval
 import type { Ship } from '../entities/ship/ship';
 import type { ShipEvolution, EvoTier } from '../data/shipEvolution';
 import { TroopSquad, type TroopFoe, type TroopWorld } from '../entities/troops/squad';
-import { TroopRenderer, type TroopView } from '../entities/troops/troopRender';
+import { syncView, TroopRenderer, viewOfSquad, type TroopView } from '../entities/troops/troopRender';
 import { hordePalette } from '../raid/horde';
 import type { NavGrid } from '../ai/navGrid';
 import type { WalkIsland } from './islandGround';
@@ -62,13 +65,12 @@ export interface WarLiveHost {
 interface BuildJob { armadaId: string; shipId: string; it: Generator<SpawnYield, EnemyShip> }
 
 /** Netze der Kontrollpunkt-Markierungen (einmal angelegt, geteilt, nie freigegeben) */
-let MARK_GEO: { pole: BufferGeometry; flag: BufferGeometry; ring: BufferGeometry } | null = null;
+let MARK_GEO: { pole: BufferGeometry; flag: BufferGeometry } | null = null;
 function markGeo() {
   if (!MARK_GEO) {
     MARK_GEO = {
       pole: markShared(new CylinderGeometry(0.09, 0.13, 6.6, 6).translate(0, 3.3, 0)),
       flag: markShared(new BoxGeometry(2.4, 1.5, 0.06).translate(1.25, 5.7, 0)),
-      ring: markShared(new TorusGeometry(WAR.pointRadius, 0.16, 4, 56).rotateX(Math.PI / 2)),
     };
   }
   return MARK_GEO;
@@ -96,12 +98,16 @@ class SiegeTroops {
   private disposed = false;
   /** Kontrollpunkte auf begehbarem Boden (Reihenfolge wie in der Engine) */
   readonly pts: { x: number; y: number; z: number }[] = [];
-  private readonly marks: { group: Group; flag: MeshBasicMaterial; ring: MeshBasicMaterial }[] = [];
+  private readonly marks: { group: Group; flag: MeshBasicMaterial; ring: GroundSign | null }[] = [];
+  /** Fangringe als Runenband in der Farbe der haltenden Seite (umkämpft: Gold) */
+  private palA: number = VFX_PAL.royal;
+  private palD: number = VFX_PAL.royal;
   private readonly colA: Color;
   private readonly colD: Color;
   /** Punkt je Trupp (Angreifer rücken vor, Verteidiger halten) */
   private readonly assign: number[][] = [[], []];
   private readonly foeBuf: TroopFoe[][] = [[], []];
+  private readonly boat = { x: 0, y: 0, z: 0, yaw: 0 };
   private readonly att = new Float32Array(4);
   private readonly def = new Float32Array(4);
   private readonly credited = new Set<TroopSquad>();
@@ -111,10 +117,12 @@ class SiegeTroops {
 
   constructor(private readonly ctx: SiegeCtx, scene: Scene, readonly siegeId: string, attacker: FactionId, defender: FactionId, base: TroopWorld, nav: NavGrid | null, isl: WalkIsland,
     from: { x: number; z: number }, troops: number, garrison: number, level: number, ownerId: string, points: readonly SiegePoint[]) {
-    this.renderers = [new TroopRenderer(scene, true, { palette: hordePalette(attacker), cap: 60 }), new TroopRenderer(scene, true, { palette: hordePalette(defender), cap: 60 })];
+    const ground = (x: number, z: number, y: number) => base.ground.height(x, z, y);
+    this.renderers = [new TroopRenderer(scene, true, { palette: hordePalette(attacker), cap: 60, ground }), new TroopRenderer(scene, true, { palette: hordePalette(defender), cap: 60, ground })];
     this.units0 = [troops, garrison];
     this.colA = new Color(FACTIONS[attacker].color);
     this.colD = new Color(FACTIONS[defender].color);
+    this.palA = palOfHex(FACTIONS[attacker].color); this.palD = palOfHex(FACTIONS[defender].color);
     const host = ctx.host;
     this.worlds = [0, 1].map((side) => ({
       ...base,
@@ -140,15 +148,9 @@ class SiegeTroops {
       const pole = new Mesh(g.pole, new MeshBasicMaterial({ color: POLE }));
       const flagMat = new MeshBasicMaterial({ color: NEUTRAL.clone() });
       const flag = new Mesh(g.flag, flagMat);
-      const ringMat = new MeshBasicMaterial({ color: NEUTRAL.clone() });
-      const ring = new Mesh(g.ring, ringMat);
-      // der Ring liegt knapp über dem höchsten Bodenpunkt seines Umfangs (kein Versinken im Hang)
-      let top = y;
-      for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; const h = base.ground.height(x + Math.sin(a) * WAR.pointRadius, z + Math.cos(a) * WAR.pointRadius); if (Number.isFinite(h) && h > top) top = h; }
-      ring.position.y = Math.min(top - y, 2.5) + 0.12;
-      grp.add(pole, flag, ring);
+      grp.add(pole, flag);
       scene.add(grp);
-      this.marks.push({ group: grp, flag: flagMat, ring: ringMat });
+      this.marks.push({ group: grp, flag: flagMat, ring: groundSigns().aura(x, y, z, WAR.pointRadius, VFX_PAL.royal) });
     }
     const npts = Math.max(1, this.pts.length);
     // Landeplatz: Strand auf der Seite der Flotte, Verteidigung an den Kontrollpunkten
@@ -169,7 +171,7 @@ class SiegeTroops {
     }
     for (const side of [0, 1] as const) {
       let h = 0;
-      for (const q of this.sides[side]) { h += q.heads; this.views[side].push(this.viewOf(q)); }
+      for (const q of this.sides[side]) { h += q.heads; this.views[side].push(viewOfSquad(q)); }
       this.heads0[side] = h;
     }
   }
@@ -186,10 +188,6 @@ class SiegeTroops {
     let x = m.isl.x + Math.sin(a) * r, z = m.isl.z + Math.cos(a) * r;
     if (m.nav) { m.nav.snap(x, z, 1.2, this.spot); x = this.spot.x; z = this.spot.z; }
     return { x, z };
-  }
-
-  private viewOf(q: TroopSquad): TroopView {
-    return { typ: q.typ, heads: q.heads, x: q.x, y: q.y, z: q.z, yaw: q.yaw, move: 0, pulse: 0, seed: q.seed, compact: 1 };
   }
 
   /** Trupp aufstellen: Angreifer setzen im Beiboot von der Flotte über, Verteidiger kommen aus dem Ort an ihren Kontrollpunkt */
@@ -254,7 +252,7 @@ class SiegeTroops {
         if (old.heads > 0 || old.deadT < 2.5) continue;
         const q = this.makeSquad(side, k, list.length, 0.3);
         list[k] = q;
-        this.views[side][k] = this.viewOf(q);
+        this.views[side][k] = viewOfSquad(q);
         this.credited.delete(old);
         this.reinforceT[side] = WAR.reinforceEvery;
         break;
@@ -273,10 +271,17 @@ class SiegeTroops {
         const q = list[i], v = views[i];
         q.update(dt, ref, this.worlds[side], soft);
         for (const b of soft) if (b.owner === q) { b.x = q.x; b.z = q.z; }
-        v.heads = q.heads; v.typ = q.typ; v.seed = q.seed; v.move = q.move; v.pulse = q.pulse;
+        syncView(v, q);
         const lp = q.landingPose();
-        if (lp) { v.x = lp.x; v.y = lp.y; v.z = lp.z; } else { v.x = q.x; v.y = q.y; v.z = q.z; }
-        v.yaw = q.yaw; v.compact = q.compact * q.squeeze;
+        if (lp) {
+          // im Landungsboot: es fährt bis an den Strand und bleibt dort liegen, der Trupp geht die letzten Schritte zu Fuß
+          v.x = lp.x; v.y = lp.y; v.z = lp.z;
+          const L = q.landing!;
+          if (!lp.waiting && L.boat && L.t < L.total * 0.8) {
+            const b = this.boat; b.x = lp.x; b.z = lp.z; b.y = Math.max(0, lp.y - L.fromY); b.yaw = Math.atan2(q.x - L.fromX, q.z - L.fromZ);
+            this.renderers[side].boat(i, b, t);
+          }
+        }
         if (q.lostHeads > 0) { this.renderers[side].fall(v, q.lostHeads, q); q.lostHeads = 0; }
       }
       this.renderers[side].update(views, t, dt);
@@ -286,7 +291,7 @@ class SiegeTroops {
     if (sg) for (let i = 0; i < this.marks.length && i < sg.points.length; i++) {
       const h = sg.points[i].hold, m = this.marks[i];
       if (h >= 0) m.flag.color.lerpColors(NEUTRAL, this.colA, h); else m.flag.color.lerpColors(NEUTRAL, this.colD, -h);
-      m.ring.color.copy(m.flag.color);
+      if (m.ring) m.ring.pal = h > 0.15 ? this.palA : h < -0.15 ? this.palD : VFX_PAL.royal;
     }
   }
 
@@ -381,7 +386,7 @@ class SiegeTroops {
     this.disposed = true;
     if (this.hostile >= 0) this.ctx.host.setMass(null);
     for (const r of this.renderers) r.dispose();
-    for (const m of this.marks) { m.group.removeFromParent(); disposeObject(m.group); }
+    for (const m of this.marks) { groundSigns().close(m.ring); m.group.removeFromParent(); disposeObject(m.group); }
     this.marks.length = 0;
     this.sides[0].length = 0; this.sides[1].length = 0;
   }
@@ -585,6 +590,23 @@ export class FactionWarLive {
     out.z = a.z - Math.sin(a.heading) * side * 46 - Math.cos(a.heading) * back;
     return out;
   }
+
+  /** 6.0: Schiffe, die gerade nur als Daten fahren, für die Silhouetten am Horizont (je Verband höchstens so viele wie echte) */
+  farShips(add: (key: string, x: number, z: number, heading: number, tier: number, sails?: boolean) => void) {
+    const cap = this.cap();
+    for (const a of this.engine.state.armadas) {
+      if (a.status === 'aufgeloest') continue;
+      let n = 0;
+      for (const r of a.ships) {
+        if (r.down) continue;
+        if (++n > cap) break;
+        if (this.ships.has(r.id)) continue;
+        const p = this.slotPos(a, r.slot, this.farTmp);
+        add(r.id, p.x, p.z, a.heading, r.cls, r.sail > 0.3);
+      }
+    }
+  }
+  private readonly farTmp = { x: 0, z: 0 };
 
   private startJob(armadaId: string, shipId: string): BuildJob | null {
     const a = this.engine.armadaById(armadaId);

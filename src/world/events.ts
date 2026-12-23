@@ -47,6 +47,25 @@ export const EVENT = {
   minLevel: 2,
 };
 
+/** Lage der Spielfigur, soweit sie für Zonen-Ereignisse zählt */
+export interface EventGate {
+  /** Art der Insel unter den Füßen (null = keine) */
+  island: string | null;
+  onFoot: boolean; down: boolean; boarding: boolean; ownDeck: boolean;
+  /** lebende Gegner des Lagers, Belagerungs-Raid, Überfall oder Kaisersturm im Gang */
+  campLeft: number; raid: boolean; skirmish: boolean; kaiser: boolean;
+  level: number;
+}
+
+/**
+ * Darf ein Zonen-Ereignis laufen? Nur in Ruhe: zu Fuß, lebendig, auf einer Insel ohne Lager (kein Boss, keine Ruine) – und nie mitten in einer Belagerung,
+ * einem Überfall oder dem Sturm auf einen Kaiser (dort platzten sonst Elite-Jäger in den Endkampf).
+ */
+export function eventAllowed(g: EventGate): boolean {
+  return g.island !== null && g.island !== 'boss' && g.island !== 'ruin' && g.onFoot && !g.down && !g.boarding && !g.ownDeck
+    && g.campLeft === 0 && !g.raid && !g.skirmish && !g.kaiser && g.level >= EVENT.minLevel;
+}
+
 interface Run { kind: EventKind; tag: string; stage: 'warn' | 'fight' | 'gap'; t: number; wave: number; isl: WalkIsland }
 
 let counter = 0;

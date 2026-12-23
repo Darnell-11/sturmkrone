@@ -2,7 +2,7 @@
 // Schiffen, wertet Tab / Umschalt+Tab / rechten Stick / Ziel-Knopf, Mausklick und Antippen aus, hält das angewählte Ziel lebendig (Lage,
 // Leben, Haltung, Beziehung) und zeichnet den Zielring am Boden bzw. auf dem Wasser. Alle Regeln (Freund/Feind, Reihenfolge, Treffer-Prüfung,
 // Fenster-Daten) stehen rein in `combat/targetLock.ts`; hier entsteht je Bild nichts Neues (Pool, Ring, Hilfsvektoren sind vorab angelegt).
-import { BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, Mesh, MeshBasicMaterial, OneFactor, OneMinusSrcAlphaFactor, SrcAlphaFactor, Vector3, ZeroFactor, type PerspectiveCamera, type Scene } from 'three';
+import { Color, Vector3, type PerspectiveCamera } from 'three';
 import {
   TARGET, TargetPool, RELATION_RING, cycleTarget, frameView, makeCandidate, newFrameView, newTargetState, pickTarget, ringTone, setTarget,
   type CycleView, type TargetCandidate, type TargetFrameView, type TargetLockState,
@@ -16,7 +16,7 @@ import type { NavalSystem } from '../naval/naval';
 import { FACTIONS, type FactionId } from '../data/factions';
 import { SHIP_CLASSES } from '../data/ships';
 import type { NpcRole } from '../data/characterParts';
-import { markShared } from '../render/dispose';
+import { groundSigns, type GroundSign } from '../vfx/groundSigns';
 import { MMO } from '../net/mmoProtocol';
 import type { RemoteTarget } from './mmoLive';
 
@@ -74,27 +74,6 @@ const RING_COL = {
 const _view: CycleView = { x: 0, z: 0, yaw: 0, range: 0, half: 0 };
 const _me = { x: 0, y: 0, z: 0, yaw: 0 };
 
-/** Ring: Kreisband (0,9 … 1) mit drei kleinen Zacken nach innen, flach in der XZ-Ebene; nur Lage, keine UV (gleiches Programm wie die Breitseiten-Ringe) */
-function ringGeometry(): BufferGeometry {
-  const seg = 72, pos: number[] = [], idx: number[] = [];
-  for (let i = 0; i <= seg; i++) {
-    const a = (i / seg) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-    pos.push(c * 0.9, 0, s * 0.9, c, 0, s);
-    if (i < seg) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
-  }
-  for (let t = 0; t < 3; t++) {
-    const a = t * (Math.PI * 2 / 3) + Math.PI / 2, w = 0.07;
-    const base = pos.length / 3;
-    pos.push(Math.cos(a - w) * 0.9, 0, Math.sin(a - w) * 0.9, Math.cos(a + w) * 0.9, 0, Math.sin(a + w) * 0.9, Math.cos(a) * 0.74, 0, Math.sin(a) * 0.74);
-    idx.push(base, base + 1, base + 2);
-  }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  g.setIndex(idx);
-  g.computeBoundingSphere();
-  return g;
-}
-
 export class TargetLockLive {
   readonly state: TargetLockState = newTargetState();
   readonly view: TargetFrameView = newFrameView();
@@ -106,25 +85,12 @@ export class TargetLockLive {
   private readonly sy = new Float32Array(160);
   private readonly sr = new Float32Array(160);
   private readonly sd = new Float32Array(160);
-  readonly ring: Mesh;
-  private readonly ringMat: MeshBasicMaterial;
-  private ringT = 0;
+  /** Zielmarke am Boden bzw. auf den Wellen (`vfx/groundSigns.ts`) */
+  private mark: GroundSign | null = null;
   /** Zahlen für Prüfungen */
   readonly stats = { cycles: 0, picks: 0, cleared: 0, gathered: 0 };
 
-  constructor(scene: Scene, private readonly host: TargetHost) {
-    // dieselben Werte wie die Breitseiten-Ringe in NavalSystem: gleiches Programm, kein neuer Shader
-    this.ringMat = markShared(new MeshBasicMaterial({
-      color: new Color(1, 0.3, 0.25), transparent: true, opacity: 0.6, depthWrite: false, side: DoubleSide, fog: false,
-      blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
-    }));
-    this.ring = new Mesh(markShared(ringGeometry()), this.ringMat);
-    this.ring.visible = false;
-    this.ring.renderOrder = 4;
-    this.ring.frustumCulled = false;
-    this.ring.name = 'zielring';
-    scene.add(this.ring);
-  }
+  constructor(private readonly host: TargetHost) {}
 
   get active(): boolean { return !!this.state.id && this.sel.alive; }
 
@@ -408,23 +374,14 @@ export class TargetLockLive {
     return true;
   }
 
-  /** Zielring je gezeichnetem Bild (Echtzeit): Lage, Größe, Farbe, leichtes Pulsieren */
-  render(frameDt: number, hidden: boolean) {
-    const r = this.ring;
-    if (hidden || !this.state.id || !this.sel.alive) { r.visible = false; return; }
-    const c = this.sel;
-    this.ringT += frameDt;
-    const sea = c.domain === 'sea';
-    const y = sea ? this.host.waterY(c.x, c.z) + TARGET.ringSeaLift : this.host.groundY(c.x, c.z, c.y) + TARGET.ringLift;
+  /** Zielmarke je gezeichnetem Bild: Lage, Größe, Farbe der Beziehung */
+  render(hidden: boolean) {
+    if (hidden || !this.state.id || !this.sel.alive) { this.dispose(); return; }
+    const c = this.sel, sea = c.domain === 'sea';
+    const y = sea ? this.host.waterY(c.x, c.z) : this.host.groundY(c.x, c.z, c.y);
     const rad = sea ? c.radius * 2 * TARGET.ringShip : Math.max(0.55, c.radius * 1.6 * TARGET.ringLand + 0.25);
-    const pulse = 1 + Math.sin(this.ringT * 3.2) * 0.035;
-    r.position.set(c.x, y, c.z);
-    r.scale.setScalar(rad * pulse);
-    r.rotation.y = this.ringT * 0.35;
-    this.ringMat.color.copy(RING_COL[ringTone(c)]);
-    this.ringMat.opacity = 0.5 + Math.sin(this.ringT * 3.2) * 0.08;
-    r.visible = true;
+    this.mark = groundSigns().mark(this.mark, c.x, y, c.z, rad, sea, RING_COL[ringTone(c)], 1, 0.35);
   }
 
-  dispose() { this.ring.removeFromParent(); }
+  dispose() { if (this.mark) { groundSigns().close(this.mark); this.mark = null; } }
 }

@@ -15,19 +15,24 @@ import type { ShipEvolution } from './shipEvolution';
 export type WorldEventKind =
   | 'schatzgaleone' | 'blockade' | 'treibgut' | 'weltboss'
   // Phase 4.5C: interaktive Begegnungen zu Wasser und an Land
-  | 'schiffbruch' | 'schmuggler' | 'schatzjagd' | 'nachschub';
-export const WORLD_EVENT_KINDS: readonly WorldEventKind[] = ['schatzgaleone', 'blockade', 'treibgut', 'weltboss', 'schiffbruch', 'schmuggler', 'schatzjagd', 'nachschub'];
+  | 'schiffbruch' | 'schmuggler' | 'schatzjagd' | 'nachschub'
+  // Update 6.0: Wrack mit Schatzkammer auf einem Riff, Geisterschiff der Leucht-Nächte, Havarist im Gewitter, Piratenjäger auf Streife
+  | 'schatzwrack' | 'geisterschiff' | 'sturmbergung' | 'piratenjaeger';
+export const WORLD_EVENT_KINDS: readonly WorldEventKind[] = ['schatzgaleone', 'blockade', 'treibgut', 'weltboss', 'schiffbruch', 'schmuggler', 'schatzjagd', 'nachschub',
+  'schatzwrack', 'geisterschiff', 'sturmbergung', 'piratenjaeger'];
 
 /**
  * Signal am Horizont, an dem man ein Ereignis von weitem erkennt. Seit 4.5C: rote Notruf-Fackeln (Schiffbrüchige), violett-goldene Leuchtraketen
  * (Schmuggler-Rendezvous), eine dünne Rauchsäule über dem Lager der Schatzjäger (Schatzsuche) und Signalfeuer in der Farbe der Nation (Kriegs-Nachschub).
  */
-export type BeaconKind = 'goldrakete' | 'rauchfahne' | 'moewen' | 'gewitterwirbel' | 'notfackel' | 'violettrakete' | 'schatzrauch' | 'signalfeuer';
+export type BeaconKind = 'goldrakete' | 'rauchfahne' | 'moewen' | 'gewitterwirbel' | 'notfackel' | 'violettrakete' | 'schatzrauch' | 'signalfeuer'
+  // Update 6.0: Irrlichter (Geisterschiff), rot-weiße Notraketen (Havarist im Sturm), weiß-blaue Erkennungsraketen (Piratenjäger)
+  | 'irrlicht' | 'notrakete' | 'erkennungsrakete';
 
 export const DIRECTOR = {
-  /** So viele Ereignisse laufen gleichzeitig auf der Weltkarte (Weltbosse zählen mit; seit 4.5C 6 bis 8, über die Ringe 1 bis 4 verteilt) */
-  minActive: 6,
-  maxActive: 8,
+  /** So viele Ereignisse laufen gleichzeitig auf der Weltkarte (Weltbosse zählen mit; seit 6.0 7 bis 11, über die Ringe 1 bis 4 verteilt) */
+  minActive: 7,
+  maxActive: 11,
   /** Mindestabstand zweier Ereignisse (m, Mitte zu Mitte; seit 4.5C 2 200 m) */
   minSpacing: 2200,
   /** Abstand zu jedem Spieler beim Erscheinen (m): nie näher (kein Überfall), möglichst in Sichtweite der Horizont-Signale */
@@ -84,7 +89,7 @@ export const WORLD_EVENT_DEFS: Record<WorldEventKind, WorldEventDef> = {
     info: 'Kreisende Möwen über treibenden Trümmern: bergbare Kisten mit Planken, Segeltuch, Handelswaren und manchmal einer Schatzkarte.',
   },
   weltboss: {
-    kind: 'weltboss', name: 'Weltboss', beacon: 'gewitterwirbel', weight: 1.6, cooldown: 900, life: [1500, 2400], rings: [4], max: 3, zone: 380,
+    kind: 'weltboss', name: 'Weltboss', beacon: 'gewitterwirbel', weight: 2.2, cooldown: 900, life: [1500, 2400], rings: [4], max: 3, zone: 380,
     info: 'Ein Gewitterwirbel über der Tiefsee und ein tiefes Nebelhorn: dort zieht ein Weltboss seine Bahn.',
   },
   schiffbruch: {
@@ -103,7 +108,104 @@ export const WORLD_EVENT_DEFS: Record<WorldEventKind, WorldEventDef> = {
     kind: 'nachschub', name: 'Kriegs-Nachschub', beacon: 'signalfeuer', weight: 1.8, cooldown: 240, life: [900, 1800], rings: [2, 3, 4], max: 2, zone: 0,
     info: 'Ein schwer bewachter Transport bringt Kanonenstahl, Hartholz, Medizin und Proviant von einer Rohstoff-Insel an eine belagerte Front. Eskortiere ihn – oder fang ihn ab.',
   },
+  // ---- Update 6.0 ----
+  schatzwrack: {
+    kind: 'schatzwrack', name: 'Schatzwrack', beacon: 'moewen', weight: 2, cooldown: 240, life: [1200, 1800], rings: [1, 2, 3, 4], max: 2, zone: 0,
+    info: 'Ein altes Schatzschiff liegt zerbrochen auf einem Riff, Möwen kreisen darüber. Leg dich längsseits und lass das Beiboot die Truhe aus der Kajüte holen.',
+  },
+  geisterschiff: {
+    kind: 'geisterschiff', name: 'Geisterschiff', beacon: 'irrlicht', weight: 4, cooldown: 420, life: [900, 1500], rings: [1, 2, 3, 4], max: 1, zone: 340,
+    info: 'Nur in Leucht-Nächten: ein durchscheinendes Schiff ohne lebende Mannschaft, umgeben von grünen Irrlichtern. Wer ihm zu nahe kommt, weckt es. Im Morgengrauen löst es sich auf.',
+  },
+  sturmbergung: {
+    kind: 'sturmbergung', name: 'Havarist im Sturm', beacon: 'notrakete', weight: 3, cooldown: 300, life: [540, 720], rings: [1, 2, 3, 4], max: 1, zone: 0,
+    info: 'In einem Gewitter treibt ein Handelsschiff mit gebrochenem Mast und vollem Laderaum. Leg dich längsseits, bis seine Pumpen das Wasser schaffen – sonst sinkt es.',
+  },
+  piratenjaeger: {
+    kind: 'piratenjaeger', name: 'Piratenjäger', beacon: 'erkennungsrakete', weight: 2.2, cooldown: 200, life: [900, 1800], rings: [1, 2, 3, 4], max: 2, zone: 420,
+    info: 'Zwei schnelle Kriegsschiffe auf Streife entlang der Handelswege. Sie stürzen sich auf jeden Korsaren – und auf Kapitäne, auf die ihre Macht ein Kopfgeld ausgesetzt hat.',
+  },
 };
+
+// ---------- Update 6.0: Wrack, Geisterschiff, Havarist, Piratenjäger, Durchbruch, Folgen einer Schlacht ----------
+
+/** Schatzwrack: Annäherung längsseits (m bis zum Rumpf), Höchstfahrt (m/s), Dauer der Bergung (s), Lohn; Halbmesser des Riffs (m) */
+/**
+ * 6.0: der ausgebrannte Kauffahrer, der den Durchbruch durch eine Hafenblockade nicht geschafft hat: er liegt hinter der Linie der Wachschiffe (zum Hafen
+ * hin, zwischen zwei Schiffen) und brennt – aus ihm steigt die schwarze Rauchfahne. Der Blockadeort liegt auf der Seite des Hafens, die zur Weltmitte zeigt.
+ */
+export function blockadeHulk(ev: { x: number; z: number }, out: { x: number; z: number }): { x: number; z: number } {
+  const l = Math.hypot(ev.x, ev.z) || 1, ux = ev.x / l, uz = ev.z / l;
+  out.x = ev.x + ux * 105 + uz * 55; out.z = ev.z + uz * 105 - ux * 55;
+  return out;
+}
+/** Halbmesser des brennenden Rumpfs als Hindernis (m) */
+export const HULK_R = 15;
+
+export const WRECK = {
+  reach: 46,
+  slow: 3.6,
+  time: 12,
+  reefR: 15,
+  gold: 900,
+  goldPerLevel: 65,
+  shards: [1, 3] as readonly [number, number],
+  mapChance: 0.5,
+  gearChance: 0.35,
+  crates: [3, 5] as readonly [number, number],
+  /** Nach der Bergung bleibt das Wrack liegen, bis niemand mehr näher ist (m) */
+  keepNear: 1000,
+} as const;
+
+/** Geisterschiff: Klasse je Gefahrenstufe, Aufschlag auf die Stufe, Fahrt als reine Daten (m/s), Lohn */
+export const GHOST = {
+  classTier: [2, 3, 3, 4, 4] as readonly number[],
+  levelPlus: 2,
+  speed: 3.4,
+  /** Dauer (s), in der es im Morgengrauen mit dem Bug voran abtaucht */
+  dive: 9,
+  gold: 1100,
+  goldPerLevel: 90,
+  shards: [2, 4] as readonly [number, number],
+  fame: 60,
+} as const;
+
+/** Havarist im Sturm: Annäherung, Höchstfahrt, Dauer der Hilfe, Lohn für die Rettung und Folgen einer Plünderung */
+export const STORM_RESCUE = {
+  reach: 50,
+  slow: 4.2,
+  time: 16,
+  classTier: [2, 2, 3, 3, 4] as readonly number[],
+  /** Rumpf und Segel, mit denen er treibt; Tiefgang (m) und Schlagseite (rad), solange er voll Wasser steht */
+  hull: 0.34,
+  sail: 0.08,
+  laden: 0.95,
+  listing: 0.17,
+  gold: 620,
+  standing: 7,
+  honor: 18,
+  units: [5, 9] as readonly [number, number],
+  /** Wer ihn stattdessen ausraubt oder versenkt, verliert Ansehen */
+  plunderStanding: 9,
+} as const;
+
+/** Piratenjäger: Schiffe und Klasse je Gefahrenstufe, Tempo als reine Daten (m/s), Strecke (m), Sichtweite auf Korsaren (m) */
+export const JAEGER = {
+  ships: [2, 2, 2, 3, 3] as readonly number[],
+  classTier: [1, 2, 3, 3, 4] as readonly number[],
+  speed: 8.5,
+  minTrip: 1400,
+  maxTrip: 5200,
+  hunt: 620,
+  /** Kopfgeldkasse je Schiff und Gefahrenstufe, wenn sie den Spieler gestellt und verloren haben */
+  gold: 260,
+} as const;
+
+/** Durchbruch durch eine Hafen-Blockade: Lohn (einmal je Blockade), wenn das Schiff trotz der Sperre im Hafen festmacht */
+export const BLOCKADE_RUN = { gold: 640, xp: 220, fame: 34, standing: 5, honor: 14, shards: 1 } as const;
+
+/** Nach einer Seeschlacht zwischen Mächten: Trümmerfeld (Kisten von … bis) und die Chance auf Überlebende; so viele Felder und Flöße höchstens zugleich */
+export const AFTERMATH = { crates: [3, 5] as readonly [number, number], survivors: 0.55, life: 480, maxFields: 3, maxRafts: 2, spacing: 160, raftOff: 95, standing: 6, honor: 14 } as const;
 
 // ---------- Interaktive Begegnungen (Phase 4.5C) ----------
 
@@ -270,6 +372,13 @@ export const CONVOY = {
   speed: 7.5,
   /** Ladung: Wert zu Grundpreisen je Konvoi (Gold) */
   cargoValue: 2400,
+  /** Update 6.0: Kauffahrer je Konvoi nach Gefahrenstufe (jeder trägt die volle Ladung) und Tiefgang eines beladenen Rumpfs (m tiefer als leer) */
+  freighters: [1, 2, 2, 2, 2] as readonly number[],
+  laden: 0.55,
+  /** Update 6.0: Kaufmannskasse je aufgebrachtem Kauffahrer (Gold je Gefahrenstufe; versenkt bleibt nur ein Teil davon) und Chance auf einen Relikt-Splitter */
+  purse: 560,
+  purseSunk: 0.4,
+  shardChance: [0.05, 0.12, 0.2, 0.3, 0.4] as readonly number[],
   /** Eskorten je Gefahrenstufe (1 … 5) */
   escorts: [1, 1, 2, 2, 2] as readonly number[],
   /** Klasse des Frachters und der Eskorten je Gefahrenstufe */

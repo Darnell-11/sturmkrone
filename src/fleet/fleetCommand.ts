@@ -34,6 +34,8 @@ export interface FleetHost {
   cargo(good: string): number;
   takeCargo(good: string, n: number): boolean;
   addGoods(list: readonly { id: string; n: number }[]): void;
+  /** 6.0: Socket-Ausrüstung einer Expedition gutschreiben (je Seltenheit ein Stück); liefert die Namen */
+  grantGear?(rarities: readonly string[], source: string): string[];
   /** Werft-Tarif des Hafens */
   yardK(): number;
   /** Preisfaktor für Matrosen (Truppenpreis, Hafen) */
@@ -423,6 +425,7 @@ export class FleetCommand {
     if (!res.ok) return res.why;
     if (res.gold) this.host.addGold(res.gold);
     if (res.goods.length) this.host.addGoods(res.goods);
+    const parts = res.gear.length ? this.host.grantGear?.(res.gear, 'tiefsee') ?? [] : [];
     // Schiff instandsetzen: der Schaden der Fahrt wird zum Werft-Tarif behoben (soweit das Gold reicht)
     const s = shipOf(a, res.log.ship);
     let fixed = '';
@@ -433,7 +436,7 @@ export class FleetCommand {
     this.unread = Math.max(0, this.unread - 1);
     stampThud(0.26);
     this.host.persist();
-    return `Beute eingesammelt: ${res.gold.toLocaleString('de-DE')} Gold${res.trinkets.length ? `, ${res.trinkets.length} Schmuckstück${res.trinkets.length === 1 ? '' : 'e'}` : ''}${res.ups ? ', Kapitän steigt auf' : ''}.${fixed}`;
+    return `Beute eingesammelt: ${res.gold.toLocaleString('de-DE')} Gold${res.trinkets.length ? `, ${res.trinkets.length} Schmuckstück${res.trinkets.length === 1 ? '' : 'e'}` : ''}${parts.length ? `, Ausrüstung: ${parts.join(', ')}` : ''}${res.ups ? ', Kapitän steigt auf' : ''}.${fixed}`;
   }
 
   finishAll(): number {
@@ -490,7 +493,7 @@ export class FleetCommand {
     if (!a || !r) return [];
     return r.officers.filter((o) => o.ship !== uid && !(o.ship && isLocked(shipOf(a, o.ship) ?? { status: 'dock' } as ArmadaShip))).map((o) => {
       const d = officerDef(o.def);
-      return { uid: o.uid, name: d?.name ?? 'Offizier', rarity: d?.rarity ?? 'gewoehnlich', level: o.level, stars: o.stars, where: o.ship ? shipOf(a, o.ship)?.name ?? '' : r.posts.includes(o.uid) ? 'Flaggschiff' : 'Reserve', rank: RARITY_INFO[d?.rarity ?? 'gewoehnlich']?.coins ?? 0 };
+      return { uid: o.uid, def: o.def, name: d?.name ?? 'Offizier', rarity: d?.rarity ?? 'gewoehnlich', level: o.level, stars: o.stars, where: o.ship ? shipOf(a, o.ship)?.name ?? '' : r.posts.includes(o.uid) ? 'Flaggschiff' : 'Reserve', rank: RARITY_INFO[d?.rarity ?? 'gewoehnlich']?.coins ?? 0 };
     }).sort((x, y) => y.rank - x.rank || y.level - x.level);
   }
 
@@ -523,13 +526,15 @@ export class FleetCommand {
 
   // ---------- Admin ----------
 
-  /** Test-Armada: Schaluppe 1/1/1, Fregatte 3/3/3, Leviathan 5/5/5 mit Kapitänen und Mindest-Crew auf den Begleiter-Plätzen */
+  /** Test-Armada (6.0: vier Schiffe): Schaluppe 1/1/1, Fregatte 3/3/3, Leviathan 5/5/5 auf den Begleiter-Plätzen, Brigg 2/2/2 im Hafen für Expeditionen */
   testArmada(newOfficer: () => Officer | null): string {
     const a = this.host.armada(), r = this.host.roster(), f = this.host.flag();
     if (!a || !r || !f) return '';
-    const plan: [number, 1 | 3 | 5, string][] = [[0, 1, 'Möwenschrei'], [3, 3, 'Eisenwind'], [6, 5, 'Tiefenzorn']];
+    const plan: [number, 1 | 2 | 3 | 5, string][] = [[0, 1, 'Möwenschrei'], [3, 3, 'Eisenwind'], [6, 5, 'Tiefenzorn'], [1, 2, 'Nebelhorn']];
     let made = 0;
+    // schon aufgestellt (derselbe Name und dieselbe Klasse): nur Fehlendes ergänzen, nie ein weiteres Schiff nachlegen
     for (const [cls, t, name] of plan) {
+      if (a.ships.some((s) => s.name === name && s.cls === cls)) continue;
       if (a.ships.length >= 5) break;
       let nm = name;
       for (let k = 2; a.ships.some((s) => s.name === nm); k++) nm = `${name} ${k}`;
@@ -544,7 +549,9 @@ export class FleetCommand {
     for (const s of a.ships) if (slot < ESCORT_SLOTS && s.status === 'dock' && setEscort(a, r, s.uid, slot).ok) slot++;
     this.sync();
     this.host.persist();
-    return `${made} Schiffe in der Armada, ${slot} auf Begleiter-Plätzen.`;
+    const out = a.ships.filter((s) => s.status === 'escort').length, seats = `${out} auf Begleiter-Plätzen`;
+    if (!made) return plan.every(([cls, , name]) => a.ships.some((s) => s.name === name && s.cls === cls)) ? `Die Test-Armada steht schon: ${a.ships.length} Schiffe, ${seats}.` : '';
+    return `${made === 1 ? '1 Schiff' : `${made} Schiffe`} in die Armada gestellt, ${seats}.`;
   }
 }
 

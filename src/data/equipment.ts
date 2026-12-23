@@ -1,6 +1,6 @@
 // Ausrüstung als Daten: was an welchem Platz (Socket) der Figur sitzt und woraus es besteht.
 // Neue Teile: hier eintragen. Hüllen („shell“) entstehen aus dem Körper (vroid.ts, garmentOffset), starre Teile („rigid“)
-// baut animeHats.ts, Hüte ebenfalls. Das Aussehen einer Figur (CharacterLook) wird mit loadoutFromLook übersetzt.
+// waren Bausteine der Figuren bis 4.9.4. Sichtbare starre Teile der Figur 4.9.5 baut seit 6.0 `src/gear600/`. Das Aussehen einer Figur (CharacterLook) wird mit loadoutFromLook übersetzt.
 import type { GarmentCtx, GarmentKind, TopUnder } from '../entities/character/vroid';
 import type { CharacterLook, Glasses, Hat } from './characterParts';
 import type { Rarity } from './rarity';
@@ -16,7 +16,7 @@ export type TintSource = 'outfit' | 'accent' | 'pants' | 'shoes' | 'coat' | 'hat
 export type ItemTint = 'item' | 'item2';
 export type Tint = TintSource | ItemTint | `#${string}`;
 
-/** Starre Teile: Schärpenknoten, Schnalle, Schulterstücke … (Bausteine in entities/character/gear/rigid.ts) */
+/** Starre Teile: Schärpenknoten, Schnalle, Schulterstücke … (nur noch als Daten der alten Sets; die Bausteine sind seit 6.0 entfernt) */
 export type RigidKind = string;
 
 /** Oberfläche eines Stücks: bestimmt Glanz, Feinrelief und wie das Licht darauf spielt */
@@ -68,7 +68,7 @@ export type EquipPart =
   | { type: 'base'; slot: 'top' | 'shoes' }
   /** starres Teil auf einem Haut-Anker (tint: Farbe, wo das Teil eine hat) */
   | { type: 'rigid'; build: RigidKind; tint?: Tint; tint2?: Tint }
-  /** 4.6H: Frisur, im Spiel um den gemessenen Schädel gebaut (`entities/character/layeredHair.ts`; ersetzt das Haar der Grundfigur) */
+  /** 4.6H: Frisur, im Spiel um den gemessenen Schädel gebaut (bis 4.9.4; seit 4.9.5 trägt die Figur eigene Frisur-Modelle) */
   | { type: 'hairCut'; cut: 'mehrlagig' }
   /** Kopfbedeckung */
   | { type: 'hat'; hat: Hat; tint?: Tint; tint2?: Tint };
@@ -93,6 +93,8 @@ export interface EquipDef {
   /** Teil eines Sets (data/gear.ts) */
   set?: string;
   rarity?: Rarity;
+  /** 6.0: Mythisch (in den vier alten Güten Legendär) */
+  mythic?: boolean;
   /** Qualitätsstufe 1 … 5 (data/balanceConfig.ts) */
   tier?: Tier;
   /** Mindeststufe */

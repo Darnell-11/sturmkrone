@@ -5,8 +5,13 @@
 import { ROMAN, SHOWCASE_GROUPS, showcaseOf } from '../data/classShowcase';
 import type { SpecId } from '../data/classes';
 import { ACT_LABEL, CINE_ACTS } from '../graphics/ultimateCinematics';
-import { roleBadge } from './classScreen';
+import { defs, roleBadge } from './classScreen';
 import { esc } from './dom';
+import { emblemSvg } from './classTreeGraph';
+import { SPECS } from '../data/classes';
+import { glyph } from './nautical/parts';
+import { sign, signText } from './nautical/signs';
+import { artSign } from './nautical/artSigns';
 import { LEGEND_BUTTON, LEGEND_LABEL, LEGEND_STAGES, freeWindowHeight, type ArenaKind, type ArenaPhase } from '../data/showcaseArena';
 import { DIRECTOR_PHASES, DIRECTOR_TIMELINES, PHASE_LABEL, ultimateActionOf } from '../graphics/endgameDirector';
 
@@ -14,6 +19,9 @@ import { DIRECTOR_PHASES, DIRECTOR_TIMELINES, PHASE_LABEL, ultimateActionOf } fr
 const ACT_SHORT = ['Aufladung', 'Aufbau', 'Einschlag'] as const;
 /** Anzeige der drei Akte (ältere Regie) */
 const ACT_CHIPS: readonly string[] = ACT_SHORT.map((a, i) => `Akt ${i + 1} · ${a}`);
+
+/** 6.0: gezeichnetes Klassen-Emblem (dasselbe wie im Klassenbaum) statt Schriftzeichen */
+const crest = (id: SpecId, pattern = 'impact', key = 'sc'): string => { const s = SPECS[id], g = `${key}${id}`; return `<svg viewBox="-24 -24 48 48" aria-hidden="true">${defs(g, s.color, s.accent)}${emblemSvg(id, pattern, `${g}-em`)}</svg>`; };
 
 export interface ShowcaseOptions {
   initial: SpecId;
@@ -47,20 +55,21 @@ export class ClassShowcase {
     this.spec = o.initial;
     this.root = document.createElement('div');
     this.root.className = 'showcase';
+    const backLabel = `${o.preview ? '◀ Zurück zum Hauptmenü' : '◀ Zurück zum Aussehen'}`;
     this.root.innerHTML = `
-      <div class="sc-top"><button class="mini" data-a="back">${o.preview ? '◀ Zurück zum Hauptmenü' : '◀ Zurück zum Aussehen'}</button><span class="sc-step">${o.preview ? 'Klassenvorschau · alle 15 Spezialisierungen · nichts wird gespeichert' : 'Schritt 3 von 3 · Klasse, Formen &amp; Ultimate'}</span></div>
-      <nav class="sc-list card" aria-label="Klassen und Pfade">${SHOWCASE_GROUPS.map((g) => `
-        <div class="sc-group"><h3><span class="ic">${g.icon}</span>${esc(g.label)}</h3>
-          <div class="sc-specs">${g.specs.map((id) => { const e = showcaseOf(id); return `<button class="sc-spec" data-spec="${id}" style="--cc:${e.color};--ca:${e.accent}" aria-pressed="${id === this.spec}"><span class="cr">${esc(e.crest)}</span><span class="tx"><b>${esc(e.label)}</b><small>${esc(e.role)}</small></span></button>`; }).join('')}</div>
+      <div class="sc-top"><button class="mini nt-btn sm" data-a="back">${signText(backLabel)}</button><span class="sc-step">${o.preview ? 'Klassenvorschau · alle 15 Spezialisierungen · nichts wird gespeichert' : 'Schritt 3 von 3 · Klasse, Formen &amp; Ultimate'}</span></div>
+      <nav class="sc-list nt-window" aria-label="Klassen und Pfade">${SHOWCASE_GROUPS.map((g) => `
+        <div class="sc-group"><h3>${sign(g.icon)}${esc(g.label)}</h3>
+          <div class="sc-specs">${g.specs.map((id) => { const e = showcaseOf(id); return `<button class="sc-spec" data-spec="${id}" style="--cc:${e.color};--ca:${e.accent}" aria-pressed="${id === this.spec}"><span class="cr">${crest(id)}</span><span class="tx"><b>${esc(e.label)}</b><small>${esc(e.role)}</small></span></button>`; }).join('')}</div>
         </div>`).join('')}
       </nav>
       <section class="sc-stage" aria-label="Vorschau">
         <div class="sc-window"></div>
         ${o.landHint ? `<p class="sc-hint">${esc(o.landHint)}</p>` : ''}
-        <div class="sc-part" aria-live="polite"><b></b><ol class="sc-acts">${CINE_ACTS.map((a, i) => `<li data-act="${i}" title="${esc(ACT_LABEL[a])}">Akt ${i + 1} · ${ACT_SHORT[i]}</li>`).join('')}</ol></div>
-        <div class="sc-play"><button class="mini sc-sea" data-a="sea" aria-pressed="false" title="Vorschau an Land (Übungsplatz) oder auf See (am Steuer gegen ein Zielschiff)">Vorschau: An Land</button><button class="mini" data-a="attack" title="Standardangriff: an Land die Kampf-Kombo, auf See eine Breitseite">⚔ Standardangriff</button><span class="sc-forms-bar" role="group" aria-label="Formen I bis X">${ROMAN.map((r, i) => `<button class="mini sc-fb" data-form="${i + 1}" data-roman="${r}" title="Form ${r} abspielen">${r}</button>`).join('')}</span><span class="sc-geist-bar" role="group" aria-label="Geistes-Faji">${[1, 2, 3, 4].map((g) => `<button class="mini sc-gb" data-geist="${g}" title="Geistes-Faji ${g} abspielen">G${g}</button>`).join('')}</span><button class="mini gilt" data-a="ult" title="Level-60-Ultimate in drei Akten">✪ Ultimate</button><button class="mini sc-legend" data-a="legend" title="Legendäres Ultimate der Stufe 101 (${LEGEND_LABEL}) – für jede Klasse">${esc(LEGEND_BUTTON)}</button></div>
+        <div class="sc-part" aria-live="polite"><b></b><ol class="sc-acts">${CINE_ACTS.map((a, i) => `<li data-act="${i}" data-tip="${esc(ACT_LABEL[a])}">Akt ${i + 1} · ${ACT_SHORT[i]}</li>`).join('')}</ol></div>
+        <div class="sc-play"><button class="mini nt-btn sm sc-sea" data-a="sea" aria-pressed="false" data-tip="Vorschau an Land (Übungsplatz) oder auf See (am Steuer gegen ein Zielschiff)">Vorschau: An Land</button><button class="mini nt-btn sm" data-a="attack" data-tip="Standardangriff: an Land die Kampf-Kombo, auf See eine Breitseite">${glyph('swords')}Standardangriff</button><span class="sc-forms-bar" role="group" aria-label="Formen I bis X">${ROMAN.map((r, i) => `<button class="mini sc-fb" data-form="${i + 1}" data-roman="${r}" data-tip="Form ${r} abspielen">${r}</button>`).join('')}</span><span class="sc-geist-bar" role="group" aria-label="Geistes-Faji">${[1, 2, 3, 4].map((g) => `<button class="mini sc-gb" data-geist="${g}" data-tip="Geistes-Faji ${g} abspielen">G${g}</button>`).join('')}</span><button class="mini nt-btn sm gilt" data-a="ult" data-tip="Level-60-Ultimate in drei Akten">${glyph('star')}Ultimate</button><button class="mini nt-btn sm sc-legend" data-a="legend" data-tip="Legendäres Ultimate der Stufe 101 (${LEGEND_LABEL}) – für jede Klasse">${signText(LEGEND_BUTTON)}</button></div>
       </section>
-      <aside class="sc-info card"><div class="sc-body"></div>
+      <aside class="sc-info nt-window"><div class="sc-body"></div>
         <div class="sc-foot"><button class="primary sc-start" data-a="${o.preview ? 'menu' : 'start'}">${o.preview ? '◀ Zurück zum Hauptmenü' : 'Abenteuer starten ▶'}</button></div>
       </aside>`;
     parent.appendChild(this.root);
@@ -151,24 +160,24 @@ export class ClassShowcase {
     const kinoAct = ultimateActionOf(e.ultimate.kind);
     const kinoUlt = kinoAct ? DIRECTOR_TIMELINES[kinoAct] : null;
     body.innerHTML = `
-      <header class="sc-head"><span class="sc-crest">${esc(e.crest)}</span><div><small>${esc(e.baseLabel)}</small><h2>${esc(e.label)}</h2></div></header>
+      <header class="sc-head"><span class="sc-crest">${crest(this.spec, 'impact', 'sh')}</span><div><small>${esc(e.baseLabel)}</small><h2>${esc(e.label)}</h2></div></header>
       <p class="sc-role">${roleBadge(e.role)} <span>${esc(e.roleInfo)}</span></p>
       <p class="sc-desc">${esc(e.desc)}</p>
       <h3>Worin diese Klasse glänzt</h3>
       <ul class="sc-strengths">${e.strengths.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
       <h3>Alle 10 Formen <small class="soft">(frei über den Klassenbaum)</small></h3>
-      <div class="sc-forms">${e.forms.map((f) => `<button class="sc-form" data-form="${f.nr}" data-roman="${f.roman}" title="Form ${f.roman} ansehen"><span class="rn">Form ${f.roman}</span><span class="ic">${esc(f.icon)}</span><b>${esc(f.label)}</b><small>${esc(f.desc)}</small></button>`).join('')}</div>
+      <div class="sc-forms">${e.forms.map((f) => `<button class="sc-form" data-form="${f.nr}" data-roman="${f.roman}" data-tip="Form ${f.roman} ansehen"><span class="rn">Form ${f.roman}</span><span class="ic">${artSign(`${e.style}.k${f.nr}`, f.icon)}</span><b>${esc(f.label)}</b><small>${esc(f.desc)}</small></button>`).join('')}</div>
       <h3>Level-60-Ultimate</h3>
       <div class="sc-ult" style="--uc:${e.ultimate.color};--ua:${e.ultimate.accent}">
-        <b>✪ ${esc(e.ultimate.label)}</b>
+        <b>${glyph('star')}${esc(e.ultimate.label)}</b>
         <ol>${kinoUlt ? kinoUlt.beats.map((b, i) => `<li><em>${esc(PHASE_LABEL[DIRECTOR_PHASES[i]])}</em> ${esc(b)}</li>`).join('') : e.ultimate.beats.map((b, i) => `<li><em>${esc(ACT_LABEL[CINE_ACTS[i]])}</em> ${esc(b)}</li>`).join('')}</ol>
-        <button class="mini gilt" data-a="ult">▶ Vorschau abspielen</button>
+        <button class="mini gilt" data-a="ult">Vorschau abspielen</button>
       </div>
       <h3>Legendäres Ultimate <small class="soft">(Stufe 101, für jede Klasse)</small></h3>
       <div class="sc-ult sc-legend-card" style="--uc:#FFE6B0;--ua:#B07DFF">
-        <b>✦ ${esc(LEGEND_LABEL)}</b>
+        <b>${glyph('star')}${esc(LEGEND_LABEL)}</b>
         <ol>${LEGEND_STAGES.map(([t, d]) => `<li><em>${esc(t)}</em> ${esc(d)}</li>`).join('')}</ol>
-        <button class="mini" data-a="legend">${esc(LEGEND_BUTTON)}</button>
+        <button class="mini" data-a="legend">${signText(LEGEND_BUTTON)}</button>
       </div>
       <p class="sc-choice small soft">${esc(e.choice)} Kein Waffen- oder Stilwechsel: deine Klasse und ihr 60-Punkte-Klassenbaum begleiten dich das ganze Spiel.</p>`;
     body.scrollTop = 0;

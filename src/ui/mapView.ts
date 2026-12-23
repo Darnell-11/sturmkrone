@@ -1,115 +1,23 @@
-// Ansicht der Weltkarte (Phase 4.3D): Zoom, Verschieben, Klemmung, Klick-oder-Ziehen und überlappungsfreie Beschriftung. Rein (ohne DOM, ohne three.js),
-// alles ohne neue Objekte je Aufruf: Ergebnisse gehen in vorbereitete `out`-Felder, der Zeichenweg legt je Bild nichts an.
+// Grundregeln der Karte: Maß der Welt auf dem Blatt, Klick oder Ziehen, überlappungsfreie Beschriftung und Bündelung. Rein (ohne DOM, ohne three.js) und
+// ohne neue Objekte je Aufruf. Kamera, Klemmung und Umrechnung beider Karten stehen in `map/planView.ts`.
 import { WORLD_RADIUS } from '../data/world';
 
-/** Ansicht: Mittelpunkt (Weltkoordinaten) und Pixel je Meter (gleiche Form wie `WorldView` in minimap.ts) */
+/** Ansicht: Mittelpunkt (Weltkoordinaten) und Bildpunkte je Meter */
 export interface MapView { cx: number; cz: number; scale: number }
 
-/** Zoom relativ zur Gesamtansicht (1× = die ganze Welt passt ins Fenster) */
-export const MAP_ZOOM_MIN = 0.65;
-/** seit 4.5C 7× (die Welt ist 1,5-mal so groß, beim Hineinzoomen bleibt die Feinheit wie zuvor) */
+/** Höchster Zoom der Seekarte relativ zur Gesamtansicht (1× = die ganze Welt); darüber hinaus öffnet sich die Ortskarte */
 export const MAP_ZOOM_MAX = 7;
 /** Ab diesem Zoom erscheinen die kleineren Inselnamen und die Markt-Abzeichen */
 export const LABEL_ZOOM = 1.15;
 /** Bis zu dieser Strecke (Pixel) vom Berührungspunkt zählt eine Geste als Klick (Inselwahl), darüber als Verschieben */
 export const CLICK_SLOP = 5;
 /**
- * Außenabstand der Gesamtansicht: bei 1,00× bleiben auf der kürzeren Seite des freien Bands je 7,5 % frei (die Weltscheibe füllt 85 %). Seit 4.5D zusammen
- * mit der zweizeiligen Kopfleiste: die Scheibe ist am Desktop (1440 × 900) rund 40 % größer als in 4.5C (10 % Rand, Leisten 220 / 84 px).
+ * Außenabstand der Gesamtansicht: bei 1,00× bleiben auf der kürzeren Seite je 5,5 % frei (die Weltscheibe füllt 89 %, der Rest gehört Wogenkranz und
+ * Gradleiste). Seit 6.0 liegt die Kopfleiste über dem Blatt statt darauf, darum füllt die Scheibe mehr als in 4.5D (7,5 %).
  */
-export const MAP_MARGIN = 0.075;
+export const MAP_MARGIN = 0.055;
 /** Halbe Kantenlänge der Karte (Meter): die Welt samt Rand */
 export const MAP_EXTENT = WORLD_RADIUS / (1 - 2 * MAP_MARGIN);
-
-/**
- * Freies Band der Karte (4.5C): Höhe der Bedienleisten oben und unten (Pixel), die über der Weltscheibe liegen. Setzt die Weltkarte nach dem Messen
- * ihrer Leisten (`setMapSafeArea`); ohne Leisten (Tests, Minikarte) 0. So passt die Welt bei 1,00× samt 10 % Rand immer ins sichtbare Band.
- */
-let safeTop = 0, safeBottom = 0;
-export function setMapSafeArea(top: number, bottom: number): void {
-  safeTop = Number.isFinite(top) ? Math.max(0, top) : 0;
-  safeBottom = Number.isFinite(bottom) ? Math.max(0, bottom) : 0;
-}
-
-/** Pixel je Meter bei 1× (die ganze Welt samt 10 % Rand passt in die kürzere Seite des freien Bands) */
-export const fitScale = (w: number, h: number): number => Math.max(80, Math.min(w, h - safeTop - safeBottom)) / 2 / MAP_EXTENT;
-export const zoomOf = (v: MapView, w: number, h: number): number => v.scale / fitScale(w, h);
-export const scaleOfZoom = (zoom: number, w: number, h: number): number => Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, zoom)) * fitScale(w, h);
-
-/**
- * Ansicht in die Grenzen zwingen: Zoom 0,65× … 4,5×. Ist die Karte in einer Richtung größer als das Fenster, bleibt das Fenster ganz auf der Karte. Ist sie
- * kleiner (oder etwa gleich groß), darf sie im Fenster wandern, aber höchstens zur Hälfte hinaus – so stimmt der Zoom um den Zeiger auch bei kleinem Zoom.
- */
-export function clampView(v: MapView, w: number, h: number): MapView {
-  const f = fitScale(w, h);
-  v.scale = Math.max(MAP_ZOOM_MIN * f, Math.min(MAP_ZOOM_MAX * f, v.scale));
-  const lx = panLimit(w / 2 / v.scale);
-  const lz = panLimit(h / 2 / v.scale);
-  v.cx = Math.max(-lx, Math.min(lx, v.cx));
-  // die Leisten oben und unten verdecken einen Streifen: so weit darf man zusätzlich schieben, bis Nord- und Südrand (Albion, Ring 5) frei liegen (4.5C)
-  v.cz = Math.max(-lz - safeBottom / v.scale, Math.min(lz + safeTop / v.scale, v.cz));
-  return v;
-}
-
-/** Größter Abstand der Fenstermitte von der Kartenmitte bei halber Fensterbreite `half` (Meter) */
-export const panLimit = (half: number): number => (half <= MAP_EXTENT ? Math.max(MAP_EXTENT - half, half * 0.5) : Math.max(half - MAP_EXTENT, MAP_EXTENT * 0.5));
-
-/** Bildschirm → Welt (x gespiegelt wie überall im Spiel); `out` wird gefüllt */
-export function screenToWorldInto(v: MapView, w: number, h: number, sx: number, sy: number, out: { x: number; z: number }): { x: number; z: number } {
-  out.x = v.cx - (sx - w / 2) / v.scale;
-  out.z = v.cz - (sy - h / 2) / v.scale;
-  return out;
-}
-
-/** Welt → Bildschirm; `out` wird gefüllt */
-export function worldToScreenInto(v: MapView, w: number, h: number, x: number, z: number, out: { x: number; y: number }): { x: number; y: number } {
-  out.x = w / 2 - (x - v.cx) * v.scale;
-  out.y = h / 2 - (z - v.cz) * v.scale;
-  return out;
-}
-
-const _p = { x: 0, z: 0 };
-
-/** Zoomen um den Faktor `f`, der Punkt unter (sx, sy) bleibt dort (Mausrad: Zeiger, Pinch: Mitte der Finger, Knöpfe: Fenstermitte) */
-export function zoomAtPoint(v: MapView, w: number, h: number, sx: number, sy: number, f: number): MapView {
-  screenToWorldInto(v, w, h, sx, sy, _p);
-  const bx = _p.x, bz = _p.z;
-  const fit = fitScale(w, h);
-  v.scale = Math.max(MAP_ZOOM_MIN * fit, Math.min(MAP_ZOOM_MAX * fit, v.scale * f));
-  v.cx = bx + (sx - w / 2) / v.scale;
-  v.cz = bz + (sy - h / 2) / v.scale;
-  return clampView(v, w, h);
-}
-
-/** Karte um (dx, dy) Pixel mit dem Finger oder der Maus schieben */
-export function panByPixels(v: MapView, w: number, h: number, dx: number, dy: number): MapView {
-  v.cx += dx / v.scale;
-  v.cz += dy / v.scale;
-  return clampView(v, w, h);
-}
-
-/** Auf einen Weltpunkt zentrieren (optional mit neuem Zoom, sonst der jetzige) */
-export function centerOn(v: MapView, w: number, h: number, x: number, z: number, zoom?: number): MapView {
-  if (zoom !== undefined) v.scale = scaleOfZoom(zoom, w, h);
-  v.cx = x; v.cz = z;
-  return clampView(v, w, h);
-}
-
-/**
- * Gesamtansicht (1×, Mitte der Welt). `top`/`bottom` = Höhe der Bedienleisten oben und unten (Pixel): die Weltscheibe steht dann mittig im freien Band
- * dazwischen, damit weder die nördlichsten Inseln (Albion, Ring 5) unter der Titelleiste noch die südlichsten unter der Legende verschwinden.
- */
-export function fitAll(v: MapView, w: number, h: number, top = 0, bottom = 0): MapView {
-  v.cx = 0; v.scale = fitScale(w, h);
-  v.cz = (Math.max(0, top) - Math.max(0, bottom)) / 2 / v.scale;
-  return clampView(v, w, h);
-}
-
-/** Bildschirm-Abstand (Pixel) der Weltscheibe vom oberen und unteren Rand in der Gesamtansicht – für Tests und die Abnahme */
-export function discMargins(v: MapView, w: number, h: number, radius: number): { top: number; bottom: number; left: number; right: number } {
-  const cy = h / 2 + v.cz * v.scale, cx = w / 2 + v.cx * v.scale, r = radius * v.scale;
-  return { top: cy - r, bottom: h - (cy + r), left: cx - r, right: w - (cx + r) };
-}
 
 // ---------- Klick oder Ziehen ----------
 
@@ -153,11 +61,21 @@ export type LabelRank = 1 | 2 | 3;
 /** Werden Namen dieses Ranges bei diesem Zoom gezeigt? Kleinere Inselnamen und Markt-Abzeichen erst ab 1,15× */
 export const labelShown = (rank: LabelRank, zoom: number): boolean => rank >= 3 || zoom >= LABEL_ZOOM;
 
+/** Mitte einer Schrift der Breite `w` ganz ins Blatt der Breite `W` geschoben; NaN, wenn sie dafür zu weit von ihrem Ort rutschen müsste (dann entfällt sie, statt am Rand abgeschnitten zu stehen) */
+export function slideIn(x: number, w: number, W: number): number {
+  const lo = w / 2 + 6, hi = W - w / 2 - 6;
+  if (lo > hi) return NaN;
+  const nx = x < lo ? lo : x > hi ? hi : x;
+  return Math.abs(nx - x) <= w * 0.42 ? nx : NaN;
+}
+
 /** Rechteckspeicher für bereits gesetzte Beschriftungen eines Bildes (feste Größe, kein Wachstum) */
 export class LabelPlacer {
   private readonly r: Float32Array;
+  /** 1 = nur freigehaltene Fläche (`reserve`), keine gesetzte Beschriftung */
+  private readonly kept: Uint8Array;
   n = 0;
-  constructor(readonly cap = 256) { this.r = new Float32Array(cap * 4); }
+  constructor(readonly cap = 256) { this.r = new Float32Array(cap * 4); this.kept = new Uint8Array(cap); }
   clear(): void { this.n = 0; }
   /** Rechteck setzen, wenn es kein gesetztes berührt (`pad` Pixel Luft); false = überlappt oder Speicher voll */
   tryPlace(x0: number, y0: number, x1: number, y1: number, pad = 2): boolean {
@@ -169,8 +87,15 @@ export class LabelPlacer {
     }
     const o = this.n * 4;
     r[o] = x0; r[o + 1] = y0; r[o + 2] = x1; r[o + 3] = y1;
-    this.n++;
+    this.kept[this.n++] = 0;
     return true;
+  }
+  /** Platz belegen, auch wenn das Rechteck schon Gesetztes berührt (Bogenschriften bestehen aus sich überlappenden Kästen) */
+  reserve(x0: number, y0: number, x1: number, y1: number): void {
+    if (this.n >= this.cap) return;
+    const r = this.r, o = this.n * 4;
+    this.kept[this.n++] = 1;
+    r[o] = x0; r[o + 1] = y0; r[o + 2] = x1; r[o + 3] = y1;
   }
   /** Ist das Rechteck frei (ohne es zu setzen)? */
   free(x0: number, y0: number, x1: number, y1: number, pad = 2): boolean {
@@ -181,6 +106,8 @@ export class LabelPlacer {
     }
     return true;
   }
+  /** Ist das i-te Rechteck nur eine freigehaltene Fläche? */
+  reserved(i: number): boolean { return this.kept[i] === 1; }
   /** Rechteck für Tests: i-tes gesetztes (x0, y0, x1, y1) */
   at(i: number, out: number[]): number[] { const o = i * 4; out[0] = this.r[o]; out[1] = this.r[o + 1]; out[2] = this.r[o + 2]; out[3] = this.r[o + 3]; return out; }
 }

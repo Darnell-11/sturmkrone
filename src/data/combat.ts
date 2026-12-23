@@ -156,6 +156,11 @@ export interface EnemyDef {
   /** Phasenwechsel bei diesen Lebensanteilen statt `BOSS.phaseAt`; `phases` = 2: nach der zweiten Phase folgt keine dritte */
   phaseAt?: [number, number];
   phases?: 2 | 3;
+  /**
+   * 6.0: Schadensfaktor beim Eintritt in Phase 2 und 3 statt zweimal 1,15. Damit bringt die dritte Phase der Raid-Endbosse neue Angriffe, aber keine neue
+   * Härte: Tempo und Vorwarnzeit bleiben wie in Phase 2, und der Schaden über den ganzen Kampf bleibt wie mit zwei Phasen (Test `raids600`).
+   */
+  rage?: [number, number];
   /** Ehrentitel unter dem Namen in der Boss-Leiste (Raid-Endbosse: aus `RAID_BOSSES`) */
   title?: string;
   /** Aura: wirkt auf Verbündete im Umkreis (Hauptmänner, Bosse) */

@@ -20,6 +20,8 @@ import { SABRE_COMBO } from '../data/sabreForms';
 import type { ShipCut } from '../data/actionKit';
 import type { EnemyShip } from '../naval/naval';
 import type { Cast } from './cataclysmDirector';
+import { battleFx } from '../vfx/battleFx';
+import { FIST_HAND, type Handwriting, fistLance, formSpot, formStrike, galeBurst, galeDome, windShade } from '../vfx/elementVfx';
 
 /** Maße der Blender-Netze (normiert): Kegel-Radius und -Länge, Bündel-Radius und -Länge, Breite der Spalte */
 const CONE_R = 1.3, CONE_L = 1.4, BARR_R = 0.9, BARR_L = 1.68, FISS_W = 0.66;
@@ -134,8 +136,16 @@ export class KinoFx {
   // Netz-Bausteine (je drei Schichten: Tusche-Mantel, leuchtender Kern, weißglühende Mitte bzw. festes Gestein + Glut)
   // ---------------------------------------------------------------------------------------------------------------
 
+  /** Handschrift, solange `formRelease`/`formImpact` eines Faustkämpfers zeichnen */
+  private fist: Handwriting | null = null;
+
   /** Gestaffelte Mach-Luftdruckkegel: Spitze in Richtung (yaw, pitch), Ursprung des Netzes an (x, y, z); fliegt mit (vx, vy, vz) */
   cone(x: number, y: number, z: number, yaw: number, pitch: number, radius: number, length: number, p: Pal, life: number, k = 2, delay = 0, vx = 0, vy = 0, vz = 0, spin = 5) {
+    // Formen der Faustkämpfer (6.0): fliegende Windschleier mit Blitz bzw. Glut; die Kegelnetze bleiben für die großen Ultimates (sie laufen in Zeitlupe) und als Ersatz, solange die Bilderserien laden
+    if (this.fist && radius <= 3.2) {
+      const cp = Math.cos(pitch), v = Math.hypot(vx, vy, vz);
+      if (fistLance(this.fist, x, y, z, Math.sin(yaw) * cp, -Math.sin(pitch), Math.cos(yaw) * cp, radius, length, v, life, delay)) { this.stats.cones++; return; }
+    }
     const fx = this.fx, b = fx.brush, sr = radius / CONE_R, sl = length / CONE_L;
     b.reset().at(x, y, z).rot(yaw, pitch, 0).vel(vx, vy, vz).spin(0, 0, spin * 0.6).size(sr * 0.5, sr * 0.5, sl * 0.55, sr * 1.14, sr * 1.14, sl * 1.08).span(life * 1.25, delay).col(p.ink, 1).fade(0.03, 0.5);
     fx.emit('shockconeInk');
@@ -299,6 +309,7 @@ export class KinoFx {
     const hy = oy + 1.2 * scale;
     const k = tl.kind === 'auto' ? 1.5 : 1.7 + tl.slot * 0.07;
     if (tl.style === 'saebel') { this.sabreRelease(tl, relOf(tl), ox, oy, oz, tx, ty, tz, yaw, scale, sea); this.stats.releases++; return; }
+    this.fist = tl.style === 'erdspalter' ? FIST_HAND.erdspalter : tl.style === 'sturmfaust' ? FIST_HAND.sturmfaust : null;
     switch (relOf(tl)) {
       case 'airball': {
         // Vakuum-Stoß: komprimierte blaue Luftdruckkugel – ein kurzer, dichter Kegel, der bis 18 m weit schießt
@@ -330,22 +341,22 @@ export class KinoFx {
         break;
       }
       case 'dome': {
-        // Windmühlen-Parade: vier Kegel kreisen als Kuppel um die Figur bzw. das Schiff, zwei Druckringe laufen gegenläufig
+        // Windmühlen-Parade: Windschleier jagen als Kuppel um die Figur bzw. das Schiff (Update 6.0: vorher vier Kegelnetze übereinander – ein weißer Stachelball)
         const R = 2.4 * scale;
-        for (let i = 0; i < 4; i++) {
-          b.reset().at(ox, oy + 0.2 * scale, oz).rot(yaw + i * (Math.PI / 2), -0.95, 0).spin(7, 0, 4).size(R / CONE_R * 0.6, R / CONE_R * 0.6, (R * 1.5) / CONE_L * 0.6, R / CONE_R, R / CONE_R, (R * 1.5) / CONE_L).span(D + 0.3).col(i % 2 ? p.acc : p.core, k * 0.8).fade(0.08, 0.45);
-          fx.emit('shockcone');
+        if (!galeDome(FIST_HAND.sturmfaust.pal, ox, oy, oz, R, scale, D + 0.3)) {
+          for (let i = 0; i < 2; i++) { b.reset().at(ox, oy + (0.6 + i * 1.1) * scale, oz).rot(rnd() * 6).spin(i ? -9 : 9).size(R * 0.5, 1, R * 0.5, R * 1.25, 1, R * 1.25).span(D + 0.25).col(p.acc, 1.6).fade(0.06, 0.5); fx.emit('ring'); }
         }
-        b.reset().at(ox, oy + 0.2 * scale, oz).rot(yaw, -0.95, 0).spin(-5, 0, 0).size(R / CONE_R * 1.1, R / CONE_R * 1.1, (R * 1.5) / CONE_L * 1.05).span(D + 0.4).col(p.ink, 1).fade(0.08, 0.45);
-        fx.emit('shockconeInk');
-        for (let i = 0; i < 2; i++) { b.reset().at(ox, oy + (0.6 + i * 1.1) * scale, oz).rot(rnd() * 6).spin(i ? -9 : 9).size(R * 0.5, 1, R * 0.5, R * 1.25, 1, R * 1.25).span(D + 0.25).col(p.acc, 1.6).fade(0.06, 0.5); fx.emit('ring'); }
         vf.auraSwirl(ox, oy, oz, p.core, p.acc, 1.6 * scale, D + 0.2);
         this.stats.domes++;
         break;
       }
       case 'dash': {
         // Schallmauer-Schritt: blaue Blitz-Nachbilder entlang des Vorstoßes, Mach-Kegel an der Spitze
-        for (let i = 0; i < 3; i++) vf.silhouette(ox + dx * dist * (i / 3), oy, oz + dz * dist * (i / 3), yaw, p.core, D + 0.1 + i * 0.05);
+        for (let i = 0; i < 3; i++) {
+          const X = ox + dx * dist * (i / 3), Z = oz + dz * dist * (i / 3), l = D + 0.1 + i * 0.05;
+          windShade(FIST_HAND.sturmfaust.pal, X, oy, Z, dx, dz, l + 0.12, 0.75 + 0.15 * i);
+          vf.silhouette(X, oy, Z, yaw, p.core, l);
+        }
         this.cone(ox + dx * scale, hy, oz + dz * scale, yaw, 0, 1.0 * scale, 3.2 * scale, p, D + 0.12, k, 0, dx * sp, 0, dz * sp, 9);
         this.trail(ox, oy, oz, dx, dz, dist, D, scale, 4);
         break;
@@ -382,11 +393,17 @@ export class KinoFx {
       }
       case 'cage': {
         // Kugelblitz-Käfig: drei Großkreise schließen sich zur Hochspannungs-Kuppel, Kettenblitze springen über
-        const R = 6 * scale, cy = ty + R * 0.35;
-        for (let i = 0; i < 3; i++) {
-          b.reset().at(tx, cy, tz).rot(yaw + i * 1.05, Math.PI / 2, i * 0.6).spin(i % 2 ? -3 : 3, 0, 1.2).size(R * 0.35, 1, R * 0.35, R, 1, R).span(D + 0.35).col(i === 1 ? WHITE : p.core, 1.7).fade(0.1, 0.4);
-          b.flicker = 0.3;
-          fx.emit('ring');
+        // (Update 6.0: sechs Längengrade aus echten Blitzen; die breiten Leuchtreifen standen als weiße Tücher dicht vor der Kamera)
+        const R = 6 * scale;
+        for (let m = 0; m < 6; m++) {
+          const a = yaw + m * (Math.PI / 3) + rnd() * 0.2, sa = Math.sin(a), ca = Math.cos(a), dl = m * 0.02;
+          let r0 = R, h0 = 0.1;
+          for (let q = 1; q <= 2; q++) {
+            const lat = q * 0.72, r1 = R * Math.cos(lat), h1 = R * 0.8 * Math.sin(lat);
+            vf.bolt(tx + sa * r0, ty + h0, tz + ca * r0, tx + sa * r1, ty + h1, tz + ca * r1, m % 3 ? p.core : WHITE, 0.13 * scale, D + 0.3 - dl, bo(3, 0, 0.13));
+            r0 = r1; h0 = h1;
+          }
+          formSpot(FIST_HAND.sturmfaust, tx + sa * R, ty, tz + ca * R, 0.55 * scale, dl);
         }
         for (let i = 0; i < this.n(5); i++) {
           const a0 = rnd() * Math.PI * 2, a1 = a0 + 1.4 + rnd() * 1.6;
@@ -485,6 +502,7 @@ export class KinoFx {
       }
       default: break;
     }
+    this.fist = null;
     this.stats.releases++;
   }
 
@@ -511,12 +529,16 @@ export class KinoFx {
     const rel = relOf(tl), erd = tl.style === 'erdspalter';
     const fwX = Math.sin(yaw), fwZ = Math.cos(yaw);
     if (tl.style === 'saebel') { this.sabreImpact(tl, rel, x, gy, z, yaw, scale, sea, land); return; }
-    // Stoßkrone: Kegel schießt aus dem Einschlag nach oben
-    this.cone(x, gy + 0.1, z, yaw, -Math.PI / 2, R * 0.36, R * 0.85, p, 0.3 + tier * 0.06, 1.7 + tier * 0.2, 0, 0, R * 1.2, 0, 6);
-    for (let k = 1; k <= 1 + tier; k++) {
-      const r = R * (0.4 + k * (0.6 / (1 + tier)));
-      b.reset().at(x, gy + 0.14, z).rot(rnd() * 6).size(1, 1, 1, r, 1, r).span(0.3 + k * 0.1, (k - 1) * 0.05).col(k % 2 ? p.acc : WHITE, 2).fade(0.01, 0.6);
-      fx.emit('shock');
+    this.fist = erd ? FIST_HAND.erdspalter : tl.style === 'sturmfaust' ? FIST_HAND.sturmfaust : null;
+    // Einschlag in der Handschrift der Klasse (Blitz bzw. Erde und Glut). Die Stoßkrone aus Kegelscheiben bleibt nur der Ersatz, solange die Bilderserien laden:
+    // aufrecht im Bild las sie sich als leuchtender Tannenbaum
+    if (!formStrike(erd ? FIST_HAND.erdspalter : FIST_HAND.sturmfaust, x, gy + 0.6 * scale, z, gy, R, scale, tier)) {
+      this.cone(x, gy + 0.1, z, yaw, -Math.PI / 2, R * 0.36, R * 0.85, p, 0.3 + tier * 0.06, 1.7 + tier * 0.2, 0, 0, R * 1.2, 0, 6);
+      for (let k = 1; k <= 1 + tier; k++) {
+        const r = R * (0.4 + k * (0.6 / (1 + tier)));
+        b.reset().at(x, gy + 0.14, z).rot(rnd() * 6).size(1, 1, 1, r, 1, r).span(0.3 + k * 0.1, (k - 1) * 0.05).col(k % 2 ? p.acc : WHITE, 2).fade(0.01, 0.6);
+        fx.emit('shock');
+      }
     }
     vf.pressureRing(x, gy + 1.0 * scale, z, yaw, true, R * 0.42, p.core, 0.3);
     vf.surfaceHit(x, gy, z, R * 0.34, p.core, 1 + tier * 0.25);
@@ -534,7 +556,7 @@ export class KinoFx {
       case 'dome': case 'armor': case 'quake': {
         // radial: sechs flache Kegel laufen nach außen (Kuppel zerplatzt, Konter-Druckwelle, Weltbeben)
         const n = rel === 'quake' ? 8 : 5;
-        for (let i = 0; i < n; i++) {
+        if (rel !== 'dome' || !galeBurst(FIST_HAND.sturmfaust.pal, x, gy, z, R, scale)) for (let i = 0; i < n; i++) {
           const a = yaw + (i / n) * Math.PI * 2;
           this.cone(x + Math.sin(a) * R * 0.25, gy + 0.7 * scale, z + Math.cos(a) * R * 0.25, a, 0, R * 0.3, R * 0.7, p, 0.36, 1.8, 0, Math.sin(a) * R * 2.2, 0, Math.cos(a) * R * 2.2, 3);
         }
@@ -555,7 +577,7 @@ export class KinoFx {
           const a = rnd() * Math.PI * 2, r = R * (0.6 + rnd() * 0.6);
           vf.bolt(x, gy + 0.4, z, x + Math.sin(a) * r, this.yOf(x + Math.sin(a) * r, z + Math.cos(a) * r, gy) + 0.2, z + Math.cos(a) * r, p.core, 0.16 * scale, 0.2 + rnd() * 0.15, bo(3, 1, 0.2));
         }
-        if (rel === 'cage') for (let i = 0; i < 3; i++) { b.reset().at(x, gy + R * 0.35, z).rot(yaw + i * 1.05, Math.PI / 2, i * 0.6).size(R * 0.9, 1, R * 0.9, R * 1.5, 1, R * 1.5).span(0.3).col(WHITE, 2).fade(0.01, 0.7); fx.emit('ring'); }
+        if (rel === 'cage') for (let i = 0; i < 7; i++) { const a = yaw + i * 0.9, r = 6 * scale * (0.55 + 0.4 * rnd()), px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; formSpot(FIST_HAND.sturmfaust, px, this.yOf(px, pz, gy), pz, 0.9 * scale, i * 0.035); }
         break;
       }
       case 'vortex': {
@@ -564,7 +586,8 @@ export class KinoFx {
         break;
       }
       case 'dash': {
-        vf.silhouette(x, gy, z, yaw, WHITE, 0.3);
+        windShade(FIST_HAND.sturmfaust.pal, x, gy, z, fwX, fwZ, 0.36);
+        vf.silhouette(x, gy, z, yaw, p.acc, 0.3);
         this.cone(x, gy + 1.1 * scale, z, yaw, 0, R * 0.5, R * 1.2, p, 0.26, 2.1, 0, fwX * R * 2.6, 0, fwZ * R * 2.6, 9);
         break;
       }
@@ -609,6 +632,7 @@ export class KinoFx {
     vf.burst(erd ? 'ember' : 'spark', x, gy + 0.4, z, 6 + slot * 2, 5 * scale, p.core, bu(4.5 * scale, 0.16 * scale, 0.9, R * 0.35, undefined, 0.18));
     vf.burst(land ? 'dust' : 'mist', x, gy + 0.3, z, 2 + tier, 2.4 * scale, land ? DUST : SPRAY, bu(land ? 1 : 2.5, (land ? 1.2 : 1.5) * scale, 1, R * 0.4, undefined, 0.3));
     if (!erd && tier >= 2) vf.burst('spark', x, gy + 0.2, z, 6 + slot, 3 * scale, WHITE, bu(1.5, 0.12 * scale, 0.5, R * 0.7, undefined, 0.45));
+    this.fist = null;
     this.stats.impacts++;
   }
 
@@ -1081,8 +1105,7 @@ export class KinoFx {
         // Ozean-Reißer: meterhohe Gischt-Fontäne vor dem Kapitän, dann eine hohe vertikale Klingenwelle zum Ziel
         const fxp = ox + dx * 1.6 * scale, fzp = oz + dz * 1.6 * scale, fy = helm ? oy : this.yOf(fxp, fzp, oy);
         vf.burst('drop', fxp, fy + 0.3, fzp, 36, 10 * scale, SALT, bu(11 * scale, 0.2 * scale, 1.0, 0.7 * scale, 9));
-        b.reset().at(fxp, fy, fzp).size(0.3 * scale, scale, 0.3 * scale, 1.4 * scale, 7 * scale, 1.4 * scale).span(D + 0.5).col(SALT, 1.6).fade(0.05, 0.5);
-        fx.emit('column');
+        battleFx().waterColumn(fxp, fzp, 0.62 * scale, fy);
         vf.slash(fxp, fy + 2.4 * scale, fzp, yaw, 0, Math.PI / 2, 3.4 * scale, WHITE, p.ink, { life: D + 0.12, vx: dx * sp, vz: dz * sp, sparks: 10, k: 1.8 });
         this.trail(ox, oy, oz, dx, dz, dist, D, scale, 6);
         break;
@@ -1241,8 +1264,7 @@ export class KinoFx {
           const sh = e.ship, hx = Math.sin(sh.heading), hz = Math.cos(sh.heading), side = i % 2 ? 1 : -1;
           const ox = sh.x + hz * sh.cls.W * 0.5 * side + hx * sh.cls.L * (0.35 - 0.1 * i), oz = sh.z - hx * sh.cls.W * 0.5 * side + hz * sh.cls.L * (0.35 - 0.1 * i);
           vf.burst('splinter', ox, cy + sh.model.deckY, oz, 14, 7, WOOD, bu(6, 0.2, 1.0, 1.6, 9));
-          b.reset().at(ox + hz * 2 * side, cy, oz - hx * 2 * side).size(0.6 * k, 1, 0.6 * k, 1.6 * k, 4.5 * k, 1.6 * k).span(0.9).col(SALT, 1.7).fade(0.05, 0.5);
-          fx.emit('column');
+          battleFx().waterColumn(ox + hz * 2 * side, oz - hx * 2 * side, 0.4 * k, cy);
         }
       }
       this.stats.teleportCuts++;
@@ -1281,8 +1303,7 @@ export class KinoFx {
       vf.pressureRing(c.cx, cy + 1.4 * k, c.cz, c.yaw, false, R * 1.25, PAL_SABRE.core, 0.5);
       for (let i = 0; i < 7; i++) {
         const u = 0.25 + 0.5 * rnd(), px = this.cutL[i * 4] + (this.cutL[i * 4 + 2] - this.cutL[i * 4]) * u, pz = this.cutL[i * 4 + 1] + (this.cutL[i * 4 + 3] - this.cutL[i * 4 + 1]) * u;
-        b.reset().at(px, this.yOf(px, pz, cy), pz).size(0.5 * k, 1, 0.5 * k, 1.3 * k, (3.8 + rnd() * 2) * k, 1.3 * k).span(1.1).col(SALT, 1.6).fade(0.05, 0.5);
-        fx.emit('column');
+        battleFx().waterColumn(px, pz, (0.36 + rnd() * 0.16) * k, this.yOf(px, pz, cy));
       }
       if (!this.surf.isLand(c.cx, c.cz)) vf.burst('drop', c.cx, cy + 0.5, c.cz, 50, 13 * k, SALT, bu(13 * k, 0.3 * k, 1.3, R * 0.45, 9));
       d.shake(1.45);
@@ -1472,10 +1493,17 @@ export class KinoFx {
     // Fontäne in drei Schichten: breiter Fuß, hohe Säule, weißglühender bzw. schaumweißer Kern
     b.reset().at(x, y - 2, z).size(9, F * 0.12, 9, 24, F * 0.55, 24).span(1.5).col(col, land ? 1.5 : 0.9).fade(0.02, 0.5);
     fx.emit(land ? 'column' : 'splash');
-    b.reset().at(x, y - 2, z).size(5, F * 0.2, 5, 13, F, 13).span(1.35).col(col, land ? 1.9 : 1).fade(0.02, 0.5);
-    fx.emit('column');
-    b.reset().at(x, y - 2, z).size(2, F * 0.25, 2, 6, F * 1.04, 6).span(1.1).col(WHITE, 1.8).fade(0.02, 0.55);
-    fx.emit('column');
+    if (land) {
+      b.reset().at(x, y - 2, z).size(5, F * 0.2, 5, 13, F, 13).span(1.35).col(col, 1.9).fade(0.02, 0.5);
+      fx.emit('column');
+      b.reset().at(x, y - 2, z).size(2, F * 0.25, 2, 6, F * 1.04, 6).span(1.1).col(WHITE, 1.8).fade(0.02, 0.55);
+      fx.emit('column');
+      for (let i = 0; i < 5; i++) { const a = i * 1.257 + yaw, d = C * 0.34; battleFx().landHit(x + Math.sin(a) * d, y, z + Math.cos(a) * d, 3, 1, true); }
+    } else {
+      // 6.0: echte Wassermassen (Bilderserie mit Körper, Krone und Zusammenfall) – hohe Mitte, Kranz niedrigerer Säulen
+      battleFx().waterColumn(x, z, F / 11, y);
+      for (let i = 0; i < 6; i++) { const a = i * 1.047 + yaw, d = C * 0.42; battleFx().waterColumn(x + Math.sin(a) * d, z + Math.cos(a) * d, (F / 11) * (0.45 + 0.2 * rnd()), y); }
+    }
     if (!land) { b.reset().at(x, y - 1, z).rot(rnd() * 6).size(12, 6, 12, C * 1.1, 34, C * 1.1).span(1.6).col(SPRAY, 1).fade(0.03, 0.45); fx.emit('splash'); }
     // Stoßkrone und acht Kegel nach außen
     this.cone(x, y + 0.5, z, yaw, -Math.PI / 2, C * 0.5, F * 0.5, p, 0.9, 2.2, 0, 0, F * 0.7, 0, 5);

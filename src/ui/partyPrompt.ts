@@ -17,12 +17,12 @@ export class PartyPrompt {
 
   constructor(parent: HTMLElement) {
     const inv = document.createElement('section');
-    inv.className = 'hud-invite panel';
+    inv.className = 'hud-invite nt-window';
     inv.hidden = true;
     inv.setAttribute('role', 'alertdialog');
     inv.setAttribute('aria-label', 'Gruppeneinladung');
     inv.innerHTML = '<div class="pi-kicker">Gruppeneinladung</div><div class="pi-text"></div><i class="pi-bar"><s></s></i>'
-      + '<div class="pi-btns"><button class="pi-yes" type="button">Annehmen</button><button class="pi-no" type="button">Ablehnen</button></div>';
+      + '<div class="pi-btns"><button class="nt-btn gilt sm pi-yes" type="button">Annehmen</button><button class="nt-btn ghost sm pi-no" type="button">Ablehnen</button></div>';
     parent.appendChild(inv);
     this.inv = inv;
     this.invText = inv.querySelector('.pi-text')!;
@@ -31,7 +31,7 @@ export class PartyPrompt {
     inv.querySelector('.pi-no')!.addEventListener('click', () => this.onDecline?.());
 
     const warn = document.createElement('section');
-    warn.className = 'hud-partywarn panel';
+    warn.className = 'hud-partywarn nt-window';
     warn.hidden = true;
     warn.setAttribute('role', 'alert');
     warn.innerHTML = '<b class="pw-title">Kriegsausbruch in deiner Gruppe!</b><span class="pw-text"></span><span class="pw-time"></span>';
